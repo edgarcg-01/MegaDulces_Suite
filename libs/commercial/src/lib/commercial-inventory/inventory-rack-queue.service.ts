@@ -39,6 +39,8 @@ import {
   type RepartoDelAnaquel,
 } from './inventory-level-help.service';
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
+import { METODO_13_13 } from './trece-mas-trece/metodo';
+import { reconciliar13, type ResultadoReconciliacion } from './trece-mas-trece/reconciliador';
 
 /**
  * ⭐⭐ `[ICR.M8]` — **UN RACK TIENE UN SOLO DUEÑO A LA VEZ.**
@@ -131,8 +133,14 @@ export interface TomarSiguienteRespuesta {
    * `ayuda` (`[ICR.Z1.16]`) = no había anaquel libre: la cola te dio niveles de un anaquel tomado
    * (`ayuda`). `recontador` = tampoco había qué partir: ve con tu supervisor por la lista de recuento.
    * `sin_libres`/`terminado` sólo salen sin la migración `20261202071719` (comportamiento anterior).
+   *
+   * ⭐ `[ICR.13+13.O6.C1]` En un folio 13+13: `terminado` = la cola no tiene nada para ti y tu trabajo de
+   * conteo quedó cerrado (de ahí se sortea tu muestra); `pausado` = alto temprano (D-F10), la cola no entrega
+   * anaqueles hasta `pausa.hasta`; un recontador de fuera recibe `recontador` (no cuenta anaqueles).
    */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador';
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  /** `[ICR.13+13.O6.C1]` Sólo en `pausado`: hasta cuándo y por qué. */
+  pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`: el anaquel, mis niveles, de quién salieron y los que él sigue contando. */
   ayuda?: AyudaPorNiveles;
   rack: RackDeLaCola | null;
@@ -155,6 +163,8 @@ interface FolioDeConteo {
   blind_double_count: boolean | null;
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles (`undefined` sin la migración 20261202105205). */
   es_prueba?: boolean | null;
+  /** `[ICR.13+13.O6]` `trece_mas_trece` o `dos_vueltas` (`undefined` sin la migración 20261204163437). */
+  method?: string | null;
 }
 
 /** Lo que devuelve el `RETURNING` de tomar un rack, y lo que `rackDe` lee de la fila. */
@@ -239,10 +249,28 @@ export interface CerrarRackPedido {
    * con nivel en esta vuelta. Ausente y sin capturas con nivel = la pantalla vieja: cierra como hoy.
    */
   niveles_vacios?: string[];
+  /**
+   * ⛔ `[ICR.13+13.O5]` (D2, G7) Cuántas capturas tiene el teléfono SIN SUBIR al momento de cerrar. En un folio
+   * 13+13 es obligatorio y tiene que ser 0: el servidor no puede ver la cola del teléfono, pero sí puede negarse a
+   * cerrar si el teléfono no declara que está vacía (409 `CIERRE_SIN_POR_SUBIR` sin el dato, `CAPTURAS_POR_SUBIR`
+   * con pendientes). Una pantalla vieja no lo manda y no puede cerrar: tiene que actualizarse. En los demás
+   * folios se ignora.
+   */
+  por_subir?: number;
 }
+
+/** `[ICR.13+13.O5]` Llaves de los dos 409 del cierre con capturas por subir. */
+export const CIERRE_SIN_POR_SUBIR = 'CIERRE_SIN_POR_SUBIR';
+export const CAPTURAS_POR_SUBIR = 'CAPTURAS_POR_SUBIR';
 
 /** `[ICR.Z1.2]` Llave estable del 409 de «cerrar vacío» con capturas: la pantalla la distingue de los demás 409. */
 export const RACK_VACIO_CON_CAPTURAS = 'RACK_VACIO_CON_CAPTURAS';
+
+/** `[ICR.13+13.O6.C1]` Llave del 409 de «unirse» en un folio 13+13 (regla 4: un nivel, un dueño). */
+export const TRECE_UN_NIVEL_UN_DUENO = 'TRECE_UN_NIVEL_UN_DUENO';
+
+/** `[ICR.13+13.O6.C1]` Lo que lee el contador 13+13 cuando la cola ya no tiene nada para él. */
+export const TERMINADO_13 = 'Terminaste: ya no queda anaquel ni nivel para ti. Avisa a tu supervisor.';
 
 export interface UnirseRespuesta {
   ok: true;
@@ -339,7 +367,7 @@ export class InventoryRackQueueService {
    */
   private async ensureQueue(
     trx: Knex.Transaction,
-    folio: { id: string; warehouse_id: string; type?: string | null; es_prueba?: boolean | null },
+    folio: { id: string; warehouse_id: string; type?: string | null; es_prueba?: boolean | null; method?: string | null },
     uid: string,
   ): Promise<void> {
     // ⭐⭐ `[ICR.Z1.15]` En un folio TOTAL la cola reparte **todo el mapa**. Va por su propio camino.
@@ -480,7 +508,7 @@ export class InventoryRackQueueService {
    */
   private async ensureQueueTotal(
     trx: Knex.Transaction,
-    folio: { id: string; warehouse_id: string; es_prueba?: boolean | null },
+    folio: { id: string; warehouse_id: string; es_prueba?: boolean | null; method?: string | null },
     uid: string,
   ): Promise<void> {
     // ⭐ `[ICR.Z.PRUEBA]` Un folio de prueba reparte SÓLO sus anaqueles (`test_aisle_ids`), con todos
@@ -523,7 +551,16 @@ export class InventoryRackQueueService {
         [folio.id],
       )
     ).rows as { hay_monton: boolean }[];
-    if (!faltan.length && hayMonton) return;
+    /*
+      ⛔ `[ICR.13+13.O6.C1]` **Un folio 13+13 no tiene montón.** El 13+13 cuenta por NIVEL del croquis (§2 paso 0:
+      croquis con anaqueles y niveles), y el motor no puede representar lo contado fuera de un nivel: lo declara
+      «no modelado». Con el montón en la cola, a quien cierra su anaquel le tocaba el montón en vez de terminar
+      (su muestra no se sorteaba), y el acta habría dicho «todos los anaqueles cerrados» con el montón abierto.
+      Lo que esté fuera de los anaqueles (piso, andén) tiene que estar en el croquis como un nivel más.
+      Lo encontró `trece-mas-trece/enganches.it.spec.ts` con los servicios reales.
+    */
+    const sinMonton = folio.method === METODO_13_13;
+    if (!faltan.length && (hayMonton || sinMonton)) return;
 
     if (faltan.length) {
       const { rowCount } = await trx.raw(
@@ -542,7 +579,7 @@ export class InventoryRackQueueService {
             : 'el folio total reparte TODO el mapa, tenga o no producto asignado'),
       );
     }
-    if (!hayMonton)
+    if (!hayMonton && !sinMonton)
       await trx.raw(
         `INSERT INTO commercial.inventory_count_rack_state
            (tenant_id, count_id, aisle_id, pass, status, created_by, updated_by)
@@ -578,13 +615,31 @@ export class InventoryRackQueueService {
    */
   async takeNext(countId: string): Promise<TomarSiguienteRespuesta> {
     const uid = this.userId();
-    return this.tk.run(async (trx) => {
+    // `[ICR.13+13.O6.C1]` true = esta petición cerró el trabajo de un contador 13+13: corre el motor al final.
+    let recienTermino = false;
+    const respuesta = await this.tk.run(async (trx): Promise<TomarSiguienteRespuesta> => {
       const folio = await this.folioOrThrow(trx, countId);
 
       // ⚠️ Candado por persona, como en `[GP.3]`: dos peticiones del mismo contador (dos
       // pestañas, un reintento de la red) veían las dos «no traigo ninguno» y se llevaban DOS
       // racks. Con el candado la segunda espera y ve el que ya tiene.
       await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`icr-m8-rack:${countId}:${uid}`]);
+
+      // ⭐ `[ICR.13+13.O6.C1]` En un 13+13 el recontador de fuera no cuenta anaqueles, y el contador que la cola ya
+      // dio por terminado no recibe más (su muestra ya se sorteó sobre lo que contó).
+      const es13 = folio.method === METODO_13_13;
+      if (es13) {
+        const yo = await this.rolEn13(trx, countId, uid);
+        if (yo.recontador)
+          return {
+            estado: 'recontador',
+            rack: null,
+            libres: await this.libres(trx, countId),
+            puedes_unirte: [],
+            motivo: 'En este inventario eres recontador: tu trabajo es la lista de recuentos, no contar anaqueles.',
+          };
+        if (yo.terminado) return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: TERMINADO_13 };
+      }
 
       await this.ensureQueue(trx, folio, uid);
       // `[ICR.Z1.16]` Sin la migración de la ayuda por niveles, la cola se comporta como antes.
@@ -607,6 +662,21 @@ export class InventoryRackQueueService {
       const ayudaAbierta = ayudaLista ? await ayudaAbiertaDe(trx, countId, uid) : null;
       if (ayudaAbierta)
         return { estado: 'ayuda', ayuda: ayudaAbierta, rack: null, libres: await this.libres(trx, countId), puedes_unirte: [] };
+
+      // ⭐ `[ICR.13+13.O6.C1]` Alto temprano (D-F10): se pausa la ASIGNACIÓN —anaqueles y ayuda—, no a quien ya
+      // tiene uno (arriba) ni los recuentos. La pausa la escribe el motor; aquí sólo se respeta.
+      if (es13) {
+        const pausa = await this.pausa13(trx, countId);
+        if (pausa)
+          return {
+            estado: 'pausado',
+            rack: null,
+            pausa,
+            libres: await this.libres(trx, countId),
+            puedes_unirte: [],
+            motivo: 'Pausa de la cola: tu supervisor está repasando los errores más frecuentes. Espera su aviso.',
+          };
+      }
 
       // ⭐⭐ LA CARRERA SE RESUELVE ACÁ, EN LA BASE.
       //
@@ -688,6 +758,13 @@ export class InventoryRackQueueService {
           );
           return { estado: 'ayuda', ayuda: r.ayuda, rack: null, libres: await this.libres(trx, countId), puedes_unirte: [] };
         }
+        // ⭐ `[ICR.13+13.O6.C1]` En un 13+13 quien se queda sin nada TERMINÓ (paso 4: se sortea su muestra); no pasa a
+        // recontar, porque recontar es de los recontadores de fuera. ⚠️ `asignarAyudaPorNiveles` ya lo anotó en
+        // «Atiende ahora»: la pantalla del supervisor 13+13 (C3) lo tiene que mostrar como «terminó».
+        if (es13) {
+          recienTermino = await this.terminar13(trx, countId, uid, folio.folio);
+          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: TERMINADO_13 };
+        }
         return { estado: 'recontador', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: r.motivo };
       }
 
@@ -710,6 +787,80 @@ export class InventoryRackQueueService {
         motivo: 'No queda nada por contar que te toque a ti.',
       };
     });
+    if (recienTermino) await this.motor13(countId, 'terminó su trabajo');
+    return respuesta;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  // 1b. El 13+13 en la cola (`[ICR.13+13.O6.C1]`)
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Qué es la persona en este folio 13+13. Recontador gana: no puede ser las dos cosas (igual que el motor). */
+  private async rolEn13(trx: Knex.Transaction, countId: string, uid: string): Promise<{ recontador: boolean; terminado: boolean }> {
+    const filas = (await trx('commercial.inventory_count_assignments')
+      .where({ count_id: countId, user_id: uid })
+      .select('assignment_role', 'work_finished_at')) as { assignment_role: string; work_finished_at: Date | string | null }[];
+    return {
+      recontador: filas.some((f) => f.assignment_role === 'recounter'),
+      terminado: filas.some((f) => f.assignment_role === 'counter' && f.work_finished_at != null),
+    };
+  }
+
+  /** La pausa vigente del folio (la hora la compara la base, no el reloj de este proceso). `null` = sin pausa. */
+  private async pausa13(trx: Knex.Transaction, countId: string): Promise<{ hasta: string; motivo: string | null } | null> {
+    const { rows } = await trx.raw(
+      `SELECT paused_until, paused_reason FROM commercial.inventory_counts WHERE id = ? AND paused_until > now()`,
+      [countId],
+    );
+    const f = rows?.[0];
+    return f ? { hasta: new Date(f.paused_until).toISOString(), motivo: f.paused_reason ?? null } : null;
+  }
+
+  /**
+   * El contador terminó: se escribe `work_finished_at`, que es de donde el motor saca CUÁNDO sortear su muestra.
+   * ⚠️ Quien contó sin estar asignado como contador no tiene fila que marcar: su muestra sale al cerrar el último
+   * anaquel (el motor termina a todos ahí). Se registra, no se calla.
+   */
+  private async terminar13(trx: Knex.Transaction, countId: string, uid: string, folio: string): Promise<boolean> {
+    const n = await trx('commercial.inventory_count_assignments')
+      .where({ count_id: countId, user_id: uid, assignment_role: 'counter' })
+      .whereNull('work_finished_at')
+      .update({ work_finished_at: trx.fn.now() });
+    if (n) this.logger.log(`[ICR.13+13] folio ${folio}: ${uid} terminó su conteo; se sortea su muestra.`);
+    else
+      this.logger.warn(
+        `[ICR.13+13] folio ${folio}: ${uid} se quedó sin anaquel y no está asignado como contador: su muestra se sortea al cerrar el último anaquel.`,
+      );
+    return n > 0;
+  }
+
+  /**
+   * ⭐⭐ El motor del 13+13 (`reconciliar13`), DESPUÉS de que la acción del piso ya se confirmó y en su propia
+   * transacción: no alarga los candados de la tabla caliente, y un fallo del motor no revierte un cierre.
+   * ⛔ Nunca frena el conteo: si falla, se registra NO MEDIDO y la siguiente acción lo reintenta (compara estado
+   * deseado contra real, así que no se pierde nada). ⛔ Al contador no se le devuelve nada del motor: veredictos,
+   * pausa y acta son del supervisor, y el conteo es ciego.
+   */
+  private async motor13(countId: string, origen: string): Promise<ResultadoReconciliacion | null> {
+    try {
+      const r = await this.tk.run((trx) => reconciliar13(trx, countId, this.tenantCtx.get()?.userId ?? null));
+      this.logger.log(
+        `[ICR.13+13] folio ${countId} (${origen}): ${r.insertadas} tarea(s) nueva(s), ${r.canceladas} cancelada(s)` +
+          `${r.pausa?.nueva ? `, PAUSA hasta ${r.pausa.hasta}` : ''} · ${r.ms} ms`,
+      );
+      if (r.inconsistencias.length || r.capturas_vs_count_1.no_cuadran.length || r.no_modelado.length)
+        this.logger.warn(
+          `[ICR.13+13] folio ${countId}: ${r.inconsistencias.length} inconsistencia(s), ${r.no_modelado.length} hecho(s) sin modelar ` +
+            `y ${r.capturas_vs_count_1.no_cuadran.length} renglón(es) cuyo count_1 no cuadra con sus capturas.`,
+        );
+      return r;
+    } catch (e) {
+      this.logger.error(
+        `[ICR.13+13] NO MEDIDO: el motor falló tras «${origen}» en el folio ${countId}: ${(e as Error)?.message ?? e}. ` +
+          'El conteo sigue; la siguiente acción lo reintenta.',
+      );
+      return null;
+    }
   }
 
   // ───────────────────────────────────────────────────────────────────────────────────────────
@@ -750,8 +901,26 @@ export class InventoryRackQueueService {
       declaradosAhora = new Set(dto.niveles_vacios.map((b) => b.toLowerCase()));
     }
 
+    let es13 = false;
     const cerrado = await this.tk.run(async (trx): Promise<CerrarRackRespuesta['cerrado']> => {
       const folio = await this.folioOrThrow(trx, countId);
+      es13 = folio.method === METODO_13_13;
+
+      // ⛔ `[ICR.13+13.O5]` (D2c, G7) El anaquel no se cierra —ni mi parte— con capturas sin subir, y el teléfono
+      // lo tiene que DECIR. Va antes de tocar nada: si se rechaza, el anaquel sigue siendo de quien lo tiene.
+      if (es13) {
+        const porSubir = dto?.por_subir;
+        if (typeof porSubir !== 'number' || !Number.isInteger(porSubir) || porSubir < 0)
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CIERRE_SIN_POR_SUBIR,
+            message: 'Tu aplicación no dijo cuántas capturas le faltan por subir. Actualízala (cierra y vuelve a abrir) y toca «Terminé» otra vez.',
+          });
+        if (porSubir > 0)
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CAPTURAS_POR_SUBIR, por_subir: porSubir,
+            message: `Faltan ${porSubir} captura(s) por subir. Espera a que suban y toca «Terminé» otra vez.`,
+          });
+      }
 
       // ⭐ `[ICR.Z1.16]` Anaquel partido: cada dueño cierra SUS niveles; el anaquel se cierra entero
       // (abajo, por el camino de siempre) sólo cuando ya no quedan niveles de otra persona.
@@ -836,6 +1005,30 @@ export class InventoryRackQueueService {
       }
 
       /*
+        ⛔ `[ICR.13+13.O5]` (D2b, regla 3) En un 13+13, «Está vacío» para el anaquel entero se guarda como un vacío
+        POR NIVEL con el nombre de quien lo confirmó. El motor lee los vacíos por nivel: un anaquel cerrado vacío
+        sin ellos quedaba con niveles sin captura ni declaración, y la muestra no podía caer ahí.
+      */
+      let vaciosDelAnaquel: CerrarRackRespuesta['cerrado']['niveles'] = null;
+      if (vacio && es13 && fila.aisle_id) {
+        const niveles = await nivelesDelRack(trx, fila.aisle_id);
+        const yaVacios = await nivelesDeclaradosVacios(trx, countId, fila.aisle_id, Number(fila.pass));
+        for (const n of niveles) {
+          if (yaVacios.has(n.bin_id)) continue; // quien lo declaró primero sigue siendo su autor
+          await trx.raw(
+            `INSERT INTO commercial.inventory_count_level_state
+               (tenant_id, count_id, aisle_id, pass, bin_id, empty, declared_by, declared_at, created_by, updated_by)
+             VALUES (public.current_tenant_id(), ?, ?::uuid, ?, ?::uuid, true, ?::uuid, now(), ?::uuid, ?::uuid)
+             ON CONFLICT (tenant_id, count_id, bin_id, pass)
+             DO UPDATE SET empty = true, declared_by = EXCLUDED.declared_by, declared_at = now(),
+                           updated_at = now(), updated_by = EXCLUDED.updated_by`,
+            [countId, fila.aisle_id, Number(fila.pass), n.bin_id, uid, uid, uid],
+          );
+        }
+        if (niveles.length) vaciosDelAnaquel = { total: niveles.length, contados: 0, vacios: niveles.length };
+      }
+
+      /*
         ⭐⭐ `[ICR.Z1.3]` **Un rack no se cierra con un nivel sin visitar y sin declarar.** Edgar,
         2026-12-02: el contador lee la etiqueta de cada nivel y cuenta, «y así hasta terminar los
         niveles del rack». Al tocar «Terminé», la pantalla pregunta por cada nivel sin captura
@@ -846,12 +1039,14 @@ export class InventoryRackQueueService {
         Se exige cuando la pantalla cuenta por nivel (manda `niveles_vacios`) o el rack ya tiene
         alguna captura con nivel. La pantalla vieja (sin la lista y sin niveles) cierra como hoy.
       */
-      let resumenNiveles: CerrarRackRespuesta['cerrado']['niveles'] = null;
+      let resumenNiveles: CerrarRackRespuesta['cerrado']['niveles'] = vaciosDelAnaquel;
       if (!vacio && fila.aisle_id) {
         const niveles = await nivelesDelRack(trx, fila.aisle_id);
         const pase = Number(fila.pass);
         const visitados = await nivelesVisitados(trx, countId, fila.aisle_id, pase);
-        const exigir = declaradosAhora !== undefined || visitados.size > 0;
+        // ⛔ `[ICR.13+13.O5]` (D2a, G1) En un 13+13 se exige SIEMPRE: un anaquel sin capturas, cerrado desde una
+        // pantalla que no manda la lista, cerraba con todos sus niveles sin visitar.
+        const exigir = es13 || declaradosAhora !== undefined || visitados.size > 0;
         if (exigir && niveles.length) {
           const yaVacios = await nivelesDeclaradosVacios(trx, countId, fila.aisle_id, pase);
           const ahora = declaradosAhora ?? new Set<string>();
@@ -958,6 +1153,10 @@ export class InventoryRackQueueService {
     });
     if (vacio) this.logger.log(`[ICR.Z1.2] folio ${countId}: rack ${cerrado.aisle_id ?? SIN_RACK} (vuelta ${cerrado.pass}) cerrado VACÍO por ${uid}`);
 
+    // ⭐ `[ICR.13+13.O6.C1]` Cerrar un anaquel dispara el reparto (paso 2) y el sorteo del barrido (paso 5). Sólo
+    // si se cerró ENTERO: cerrar mi parte de un anaquel partido no cierra el anaquel.
+    if (es13 && !cerrado.mi_parte) await this.motor13(countId, 'cerró un anaquel');
+
     // Paso 4 de la regla madre: «el sistema le entrega el siguiente libre». Va en su propia
     // transacción porque `takeNext` toma su propio candado por persona.
     const siguiente = await this.takeNext(countId);
@@ -996,7 +1195,16 @@ export class InventoryRackQueueService {
     if (pedido && !UUID.test(pedido)) throw new BadRequestException('aisle_id inválido');
 
     return this.tk.run(async (trx) => {
-      await this.folioOrThrow(trx, countId);
+      const folio = await this.folioOrThrow(trx, countId);
+      // ⛔ `[ICR.13+13.O6.C1]` Regla 4: un nivel tiene un solo dueño a la vez. Unirse a un anaquel ENTERO pone a dos
+      // personas sobre los mismos niveles; en el 13+13 la ayuda es sólo por niveles, y la reparte la cola.
+      if (folio.method === METODO_13_13)
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          code: TRECE_UN_NIVEL_UN_DUENO,
+          message: 'En este inventario nadie se une a un anaquel entero: la ayuda es por niveles y la reparte «Dame el siguiente».',
+        });
       await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`icr-m8-rack:${countId}:${uid}`]);
 
       const mio = await this.rackDe(trx, countId, uid);

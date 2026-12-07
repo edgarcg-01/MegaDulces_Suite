@@ -187,19 +187,155 @@ export function pareceEscaneoEnCantidad(tiempos: readonly number[], cantidad: nu
   return true;
 }
 
+/*
+  ⛔ `[ICR.13+13.O5]` (D4) **Un nivel es vacío sólo si alguien lo confirma.**
+
+  Aquí vivía la regla del 2026-12-02: un nivel cuya etiqueta se escaneó —o se tocó en la tira— y que no tenía
+  captura se declaraba vacío SOLO, sin preguntar (un toque menos por nivel). Dejaba pasar el caso que más cuesta:
+  escanear la etiqueta, distraerse y tocar «Terminé». Ese nivel quedaba en la base como «vacío, confirmado por
+  Fulano» sin que Fulano hubiera dicho nada, y el método 13+13 lo lee como un hecho. Se retira: «Terminé» pregunta
+  por TODO nivel sin captura (`nivelesSinVisitar`), sin excepción.
+
+  Y «Todos están vacíos» deja de cerrar: MARCA cada nivel a la vista, y el cierre lo pide otro botón, que nombra
+  los niveles que se van a guardar como vacíos.
+*/
+
+/** «Todos están vacíos»: la respuesta «vacío» para cada nivel preguntado. ⛔ Marcar no es cerrar. */
+export function marcarTodosVacios(preguntados: readonly { bin_id: string }[]): Record<string, RespuestaDeNivel> {
+  const r: Record<string, RespuestaDeNivel> = {};
+  for (const n of preguntados) r[n.bin_id] = 'vacio';
+  return r;
+}
+
+/** ¿Cada nivel preguntado está marcado «vacío»? Sin niveles preguntados, no: no hay nada que confirmar. */
+export function todosMarcadosVacios(
+  preguntados: readonly { bin_id: string }[],
+  respuestas: Readonly<Record<string, RespuestaDeNivel | undefined>>,
+): boolean {
+  return preguntados.length > 0 && preguntados.every((n) => respuestas[n.bin_id] === 'vacio');
+}
+
 /**
- * ⭐ `[ICR.Z1.3]` (regla del PM, 2026-12-02) **Un nivel cuya etiqueta se escaneó está VISITADO.** Si
- * además no tiene captura, el contador lo miró y no había nada: se declara vacío SOLO, sin preguntar
- * (un toque menos por nivel). Sólo se pregunta por los que no se escanearon ni se tocaron.
+ * Una respuesta en la ventana de niveles: las respuestas como quedan y, si con ESTA respuesta se decide algo, la
+ * decisión (`decisionDeCierre`).
+ *
+ * ⛔ Volver a tocar «Vacío» en un nivel que ya estaba marcado no decide nada. Después de «Todos están vacíos»
+ * todos están marcados, y ese toque cerraría el anaquel por la puerta de atrás: ahí cierra sólo el botón que
+ * nombra los niveles. Contestar «Vacío» nivel por nivel sí cierra al contestar el último: cada nivel tuvo su toque.
  */
-export function repartirSinVisitar(
-  sinVisitar: readonly NivelDeLaTira[],
-  escaneados: ReadonlySet<string>,
-): { preguntar: NivelDeLaTira[]; vaciosSolos: string[] } {
-  return {
-    preguntar: sinVisitar.filter((n) => !escaneados.has(n.bin_id)),
-    vaciosSolos: sinVisitar.filter((n) => escaneados.has(n.bin_id)).map((n) => n.bin_id),
-  };
+export function responderUnNivel(
+  preguntados: readonly { bin_id: string }[],
+  respuestas: Readonly<Record<string, RespuestaDeNivel | undefined>>,
+  binId: string,
+  respuesta: RespuestaDeNivel,
+): { respuestas: Record<string, RespuestaDeNivel>; decision: ReturnType<typeof decisionDeCierre> } {
+  const yaEstabaVacio = respuesta === 'vacio' && respuestas[binId] === 'vacio';
+  const nuevas: Record<string, RespuestaDeNivel> = {};
+  for (const [k, v] of Object.entries(respuestas)) if (v) nuevas[k] = v;
+  nuevas[binId] = respuesta;
+  return { respuestas: nuevas, decision: yaEstabaVacio ? null : decisionDeCierre(preguntados, nuevas) };
+}
+
+/**
+ * El texto del botón que confirma los vacíos: NOMBRA los niveles, para que quien lo toca lea lo que va a guardar.
+ * «Confirmar vacío: nivel 4» · «Confirmar vacíos: niveles 3, 4 y 5». Sin número de nivel, su código.
+ */
+export function textoConfirmarVacios(niveles: readonly { nivel: number | null; code: string }[]): string {
+  const nombres = niveles.map((n) => String(n.nivel ?? n.code));
+  if (!nombres.length) return '';
+  if (nombres.length === 1) return `Confirmar vacío: nivel ${nombres[0]}`;
+  return `Confirmar vacíos: niveles ${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+}
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (D5) **El anaquel no se cierra con capturas por subir.** Lo que se le dice a quien tocó
+ * «Terminé»; `null` = no falta nada, se puede cerrar.
+ *
+ * ⛔ Un número que no se pudo leer NO es cero: si la base del teléfono no dejó contar, se dice y no se cierra.
+ */
+export function avisoPorSubir(porSubir: number | null | undefined, boton = 'Terminé'): string | null {
+  // (revisión a ciegas, H10) `boton` = el que la persona tocó: «Sí, está vacío» pasa por la misma compuerta.
+  if (typeof porSubir !== 'number' || !Number.isInteger(porSubir) || porSubir < 0) return `No se pudo revisar si todo subió. Toca «${boton}» otra vez.`;
+  if (porSubir === 0) return null;
+  return porSubir === 1 ? `Falta 1 captura por subir. Toca «${boton}» cuando suba.` : `Faltan ${porSubir} capturas por subir. Toca «${boton}» cuando suban.`;
+}
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H1) **Un nivel con una captura que no ha entrado NO se pregunta «¿vacío?».**
+ *
+ * La tira del teléfono da por contado un nivel en cuanto tiene una captura local, haya subido o no. Si esa captura
+ * se quedó en el teléfono (espera a que la persona diga el producto o la unidad, o el servidor la rechazó), el
+ * servidor ve el nivel sin contar y se niega a cerrar. La pantalla contestaba preguntando «Nivel 3: ¿vacío?» por un
+ * nivel que la persona SÍ contó: un toque en «Vacío» lo declaraba vacío con su nombre y con mercancía.
+ *
+ * De los niveles que se iban a preguntar, devuelve los que tienen en este teléfono una captura de ESTE anaquel y
+ * ESTA vuelta que el servidor no tiene. `sinEntrar` = las capturas del folio sin subir ni descartar (sin los deshacer).
+ */
+export function nivelesConCapturaSinEntrar<T extends { bin_id: string }>(
+  preguntados: readonly T[],
+  sinEntrar: readonly { bin_id?: string | null; aisle_id?: string | null; capture_pass?: number | null }[],
+  rack: { aisle_id: string | null; pass: number },
+): T[] {
+  const niveles = new Set(
+    sinEntrar
+      .filter((c) => !!c.bin_id && (c.aisle_id ?? null) === (rack.aisle_id ?? null) && c.capture_pass === rack.pass)
+      .map((c) => c.bin_id as string),
+  );
+  return preguntados.filter((n) => niveles.has(n.bin_id));
+}
+
+/** `[ICR.13+13.O5]` (H1) Lo que se dice en lugar de preguntar «¿vacío?». `null` = ningún nivel en ese caso. */
+export function avisoCapturaSinEntrar(niveles: readonly { nivel: number | null; code: string }[]): string | null {
+  const nombres = niveles.map((n) => String(n.nivel ?? n.code));
+  if (!nombres.length) return null;
+  // (segunda revisión a ciegas) Decía «Revisa los avisos de arriba»: están plegados bajo el chip «Falta que hagas
+  // algo», y un escaneo «sin nombre» lo destraba el supervisor (o la persona, si sabe qué producto es). Se dice
+  // dónde y a quién.
+  if (nombres.length === 1) return `El nivel ${nombres[0]} tiene una captura que no ha entrado al folio. ${COMO_SE_DESTRABA.una} Luego toca «Terminé».`;
+  return `Los niveles ${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]} tienen capturas que no han entrado al folio. ${COMO_SE_DESTRABA.varias} Luego toca «Terminé».`;
+}
+
+// (tercera revisión a ciegas) «Si no sube sola»: en un folio de dos vueltas la captura puede estar sólo esperando
+// señal, y entonces no hay nada que resolver ni chip que abrir. La frase vale para los dos casos.
+const COMO_SE_DESTRABA = {
+  una: 'Si no sube sola, resuélvela en «Falta que hagas algo» o avisa a tu supervisor.',
+  varias: 'Si no suben solas, resuélvelas en «Falta que hagas algo» o avisa a tu supervisor.',
+} as const;
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (segunda revisión a ciegas, H-F) Cuántas capturas de ESTE anaquel y ESTA vuelta tiene el
+ * teléfono que el servidor no tiene, con nivel o sin él. Con una sola, el anaquel no se puede declarar vacío: el
+ * servidor no la ve —por eso no lo impide— y la lista local con la que la pantalla ofrece «vacío» puede faltar.
+ */
+export function capturasSinEntrarDelAnaquel(
+  sinEntrar: readonly { aisle_id?: string | null; capture_pass?: number | null }[],
+  rack: { aisle_id: string | null; pass: number },
+): number {
+  return sinEntrar.filter((c) => (c.aisle_id ?? null) === (rack.aisle_id ?? null) && c.capture_pass === rack.pass).length;
+}
+
+/** `[ICR.13+13.O5]` (H-F) Lo que se dice en lugar de cerrar el anaquel como vacío. `null` = no hay ninguna. */
+export function avisoAnaquelConCapturaSinEntrar(n: number): string | null {
+  if (!(n > 0)) return null;
+  return n === 1
+    ? `Este anaquel no está vacío: tiene una captura que no ha entrado al folio. ${COMO_SE_DESTRABA.una}`
+    : `Este anaquel no está vacío: tiene ${n} capturas que no han entrado al folio. ${COMO_SE_DESTRABA.varias}`;
+}
+
+/** `[ICR.13+13.O5]` (H-F) La cola del teléfono no se pudo leer: ni se pregunta «¿vacío?» ni se cierra a ciegas. */
+export function avisoColaSinLeer(boton = 'Terminé'): string {
+  return `No se pudo revisar lo que este teléfono tiene sin subir. Toca «${boton}» otra vez.`;
+}
+
+/**
+ * `[ICR.13+13.O5]` (segunda revisión a ciegas, H-H) El servidor dice que este anaquel ya no lo tiene esta persona
+ * (lo cerró un intento que el teléfono dio por perdido, o lo soltó el supervisor). ⚠️ Se reconoce por la FRASE: el
+ * servidor no manda un código propio para este rechazo. Si la frase cambia, la pantalla vuelve a lo de antes: se
+ * queda en ese anaquel hasta recargar.
+ */
+export function esRackNoTomado(e: unknown): boolean {
+  const x = e as { status?: unknown; error?: { message?: unknown } } | null | undefined;
+  return x?.status === 409 && typeof x?.error?.message === 'string' && /No tienes ese rack tomado/.test(x.error.message);
 }
 
 /**

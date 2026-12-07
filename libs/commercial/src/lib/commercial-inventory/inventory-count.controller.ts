@@ -37,8 +37,8 @@ import {
   isPlatformAdminRole,
   SinGodMode,
 } from '@megadulces/platform-core';
-import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
-import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
+import { ContarOAsignadoGuard, PapelesDelFolio } from './contar-o-asignado.guard';
+import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
 import type { AnaquelParaPrueba } from './inventory-count.service';
 
@@ -243,6 +243,9 @@ export class InventoryCountController {
   @ContadorPuede()
   @Get(':id/products/search')
   @UseGuards(ContarOAsignadoGuard)
+  // ⭐ `[ICR.13+13.O6.C3]` El barrido del 13+13 anota lo que ve buscándolo aquí: lo usan también el recontador de
+  // fuera y el supervisor del folio. Es ciega (sin existencia), así que abrirla no le enseña nada a nadie.
+  @PapelesDelFolio('counter', 'recounter', 'supervisor')
   @ApiOperation({ summary: 'Buscar productos DEL FOLIO por nombre, SKU o código; con aisle_id, los del anaquel primero (ciego, sin existencia)' })
   buscarProductos(
     @Param('id') id: string,
@@ -321,6 +324,8 @@ export class InventoryCountController {
    * superadmin tienen las dos). Se rompe en el momento en que `encargado_tienda` recibe
    * `ASIGNAR` — que es exactamente lo que hace la migración de esta fase.
    */
+  // ⭐ `[ICR.13+13.O6.C3]` El equipo no lleva cantidades: quien arma el equipo de un 13+13 puede ser su supervisor.
+  @SupervisorDelFolioPuede()
   @Get(':id/assignments')
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
@@ -331,12 +336,14 @@ export class InventoryCountController {
     return this.service.listAssignments(id);
   }
 
+  @SupervisorDelFolioPuede()
   @Post(':id/assignments')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
   @ApiOperation({ summary: 'Reemplazar la lista de asignados de un rol (body: {role, user_ids})' })
   setAssignments(
     @Param('id') id: string,
-    @Body() body: { role: 'counter' | 'supervisor'; user_ids: string[] },
+    // `[ICR.13+13.O6.C3]` `recounter` = recontador de fuera, sólo en un 13+13.
+    @Body() body: { role: 'counter' | 'supervisor' | 'recounter'; user_ids: string[] },
   ) {
     return this.service.setAssignments(id, body?.role, body?.user_ids || []);
   }

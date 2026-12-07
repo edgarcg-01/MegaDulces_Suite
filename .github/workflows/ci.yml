@@ -1358,6 +1358,108 @@ jobs:
             echo "Las 65 suites HTTP (\`needsApi: true\`) siguen fuera: necesitan el API arriba."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # ⭐⭐ `[ICR.13+13.O3]` El inventario contra Postgres real, y ESTE sí se pone en rojo.
+  #
+  # Medido el 2026-12-04 en la corrida 47408137122 de `main`: dentro de `pruebas-db`, **19 pruebas del
+  # inventario en rojo y 19 saltadas**, con el job en verde. Dos causas: el paso guarda `rc=$?` después de
+  # `| tee` (es el código de `tee`, siempre 0) y el job tiene `continue-on-error`. El 8-dic se cuenta La
+  # Piedad con este código («Inventario 13+13»), así que una prueba roja del inventario tiene que significar algo.
+  #
+  # Qué decide el rojo: `scripts/check-pruebas-del-inventario.js` lee el reporte JSON de vitest. Rojo si
+  # una prueba falla o se SALTA sin estar declarada en `check-pruebas-del-inventario.deuda.json` (cada
+  # una con su motivo y el objetivo que la saca), si un archivo no carga, si no corrió nada, o si una
+  # declarada ya pasa o ya no existe (trinquete: la deuda se borra al pagarse). Antes de usarla se corre
+  # su prueba negativa (`--self`): cada regla rota a propósito tiene que dar rojo.
+  #
+  # ⚠️ Sin `continue-on-error` y FUERA de `sellar` por ahora: pone `main` en rojo, pero no frena `ci-green`.
+  # Meterlo en `needs` de `sellar` frenaría el despliegue de TODO por una prueba del inventario; se decide
+  # cuando acumule corridas verdes en `main`. Antes de soltar algo del inventario, este job se mira.
+  #
+  # Sin semillas y sin la base legacy: el inventario sólo usa `TP_IT_DB`, y así el CI es la MISMA base que
+  # la de prueba local (`dev-bootstrap-empty-db.js` sobre un Postgres vacío). En serie
+  # (`--no-file-parallelism`): en paralelo, varios archivos crean la misma vista o índice en su `beforeAll`
+  # y se interbloquean (medido el 2026-12-04: 33 pruebas saltadas por `deadlock` y `lock timeout`).
+  pruebas-inventario:
+    name: Inventario contra Postgres real (bloquea)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/megadulces_logistica
+      DATABASE_URL_NEW: postgresql://postgres:postgres@localhost:5432/postgres_platform
+      DATABASE_URL_NEW_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/postgres_platform
+      TP_IT_DB: postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform
+      ENABLE_MULTITENANT: 'true'
+      NX_DAEMON: 'false'
+      TZ: America/Mexico_City
+      # De juguete, igual que en `pruebas-db`: la base es efímera y nadie firma nada que salga del runner.
+      JWT_SECRET: 'ci-only-no-firma-nada-fuera-del-runner-de-github-actions-64b'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache de node_modules (clave exacta por package-lock)
+        id: cache-nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.cache-nm.outputs.cache-hit != 'true'
+        run: npm ci
+        env:
+          npm_config_onnxruntime_node_install_cuda: 'skip'
+
+      - name: La compuerta se pone en rojo (prueba negativa)
+        run: node scripts/check-pruebas-del-inventario.js --self
+
+      - name: Crear la base y los roles
+        run: |
+          set -e
+          export PGPASSWORD=postgres
+          psql -h localhost -U postgres -c "CREATE DATABASE megadulces_logistica;"
+          psql -h localhost -U postgres -c "CREATE DATABASE postgres_platform;"
+          psql -h localhost -U postgres -c "CREATE ROLE app_runtime LOGIN PASSWORD 'app_runtime';"
+          psql -h localhost -U postgres -c "CREATE ROLE dev_ro NOLOGIN;"
+
+      - name: Levantar la base multi-tenant desde cero
+        run: |
+          node database/scripts/dev-bootstrap-empty-db.js \
+            --url postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform \
+            --cluster-compartido --max-skips 220
+
+      - name: Pruebas del inventario (todas, en serie)
+        run: |
+          # El código de vitest NO decide (las declaradas lo pondrían rojo siempre): decide la compuerta,
+          # que lee el JSON. Si vitest muere antes de escribirlo, la compuerta no encuentra el archivo y da rojo.
+          npx vitest run --root libs/commercial --no-file-parallelism src/lib/commercial-inventory/ \
+            --reporter=dot --reporter=json --outputFile.json="$GITHUB_WORKSPACE/inventario.json" 2>&1 | tee inventario.log || true
+
+      - name: La compuerta del inventario
+        if: ${{ !cancelled() }}
+        run: node scripts/check-pruebas-del-inventario.js --reporte "$GITHUB_WORKSPACE/inventario.json" | tee -a "$GITHUB_STEP_SUMMARY"
+        # `shell: bash` explícito = `bash -eo pipefail`: el código que cuenta es el de la compuerta, no el de `tee`.
+        shell: bash
+
   sellar:
     name: Sellar CI verde (ci-green)
     needs: [build, secret-scan]

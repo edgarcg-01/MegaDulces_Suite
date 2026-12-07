@@ -188,6 +188,19 @@ export interface InventoryScanPending {
   intentos_fallidos: number;
   ultimo_intento: string;
   /**
+   * ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H2) El último envío terminó SIN respuesta del servidor (se agotó el
+   * minuto, se cayó la red, 5xx): la captura **quizá sí entró**. Mientras sea `true`, «Deshacer» no la borra de este
+   * teléfono: manda el deshacer. `false` = después el servidor la rechazó con motivo (no entró). No indexada.
+   */
+  sin_respuesta?: boolean;
+  /**
+   * ⛔ `[ICR.13+13.O5]` (tercera revisión a ciegas) El servidor contestó «sin producto para ese código» y GUARDÓ el
+   * escaneo como «sin nombre»: entra al folio cuando el supervisor lo nombre. Mientras no suba, «Deshacer» no lo
+   * borra de este teléfono aunque después cambie de estado (la persona eligió un producto y el servidor lo rechazó).
+   * No indexada.
+   */
+  guardada_sin_nombre?: boolean;
+  /**
    * `pendiente` = la red la va a subir sola (o, si `capture_pass` es `null`, en cuanto se lea la
    * fase del folio).
    * `descartado` = `[ICR.T0]` el folio ya no admite conteos (cerrado, cancelado, reconciliado):

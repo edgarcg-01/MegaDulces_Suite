@@ -1,0 +1,504 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
+import { FormsModule } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { ComercialService, type BuscadorProducto } from '../comercial.service';
+import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
+import {
+  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError, vistosParaEnviar,
+  type VistoEnPantalla,
+} from './recuento-13.logic';
+
+/**
+ * ⭐⭐ `[ICR.13+13.O6.C3]` **«Recontar»: el teléfono del recontador de fuera** (y del supervisor del folio, para el
+ * tercer conteo). Diseño escrito antes de construir: `FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md` §10, C3, superficie 1.
+ *
+ * Propósito: cerrar UN recuento ciego. La pantalla muestra la tarea que la persona trae —qué, dónde, qué se pide y en
+ * qué unidad— y un solo botón. La respuesta del servidor trae la siguiente tarea ya tomada: cero clics entre una y otra.
+ *
+ * ⛔ Ciega: el contrato no trae el teórico ni el primer conteo, y la pantalla no dice si el recuento coincidió. Todas
+ * las reglas (quién puede tomar qué, la regla 5 y la 6) las decide el modelo en el servidor antes de escribir.
+ * ⛔ En línea: sin red no se envía, y lo escrito se queda en el campo (lo dice el aviso). Plan B: la lista (§6).
+ */
+@Component({
+  selector: 'app-comercial-inventory-recuento',
+  standalone: true,
+  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="rc-page">
+      <header class="rc-head">
+        <div class="rc-head-text">
+          <h1>Recontar</h1>
+          @if (folio(); as f) {
+            <span class="rc-folio">{{ f.folio }}@if (f.sucursal) { · {{ f.sucursal }} }@if (f.es_prueba) { · PRUEBA }</span>
+          }
+          @if (leidoEn(); as l) { <app-freshness-pill class="rc-leido" measures="fetch" [since]="l" label="Leído" /> }
+        </div>
+        <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="salir()" aria-label="Salir de Recontar">
+          <span class="p-button-icon p-button-icon-left pi pi-arrow-left" aria-hidden="true"></span><span class="p-button-label">Salir</span>
+        </button>
+      </header>
+
+      <app-load-state class="rc-cuerpo" [loading]="folios() === null" [error]="errorFolios()" [isEmpty]="!!folios() && !folios()!.length"
+                      [skeletonRows]="3" errorTitle="No se pudieron leer tus folios" emptyTitle="No tienes folios 13+13 para recontar."
+                      emptyHint="Si ya abrieron uno, pídele a quien arma el equipo que te agregue como recontador." (retry)="cargarFolios()">
+      @if (!folioId()) {
+        <p class="rc-pregunta">¿En qué folio recuentas?</p>
+        <div class="rc-folios">
+          @for (f of folios()!; track f.id) {
+            <button pButton type="button" severity="secondary" class="rc-folio-btn" (click)="elegir(f.id)">
+              <span class="p-button-label">{{ f.folio }}@if (f.sucursal) { · {{ f.sucursal }} }</span>
+            </button>
+          }
+        </div>
+      } @else {
+        @if (hecho(); as h) {
+          <p class="rc-hecho" role="status"><i class="pi pi-check" aria-hidden="true"></i> Listo: {{ h }}.</p>
+        }
+        @if (retirada(); as a) {
+          <p class="rc-aviso rc-aviso--atencion" role="status">{{ a }}</p>
+        }
+        @if (motorNoMedido()) {
+          <p class="rc-aviso rc-aviso--atencion" role="status">Tu recuento quedó guardado, pero el sistema no alcanzó a repartir lo que sigue. Avísale a tu supervisor.</p>
+        }
+
+        @if (tarea(); as t) {
+          <section class="rc-tarea" [attr.aria-label]="rotulo(t.tipo)">
+            <p class="rc-tipo">{{ rotulo(t.tipo) }}</p>
+            @if (t.producto; as p) {
+              <h2 class="rc-producto">{{ p.nombre || 'Producto sin nombre' }}</h2>
+              @if (p.sku) { <p class="rc-sku">{{ p.sku }}</p> }
+            } @else if (t.tipo !== 'barrido') {
+              <h2 class="rc-producto">Nivel declarado vacío</h2>
+            }
+            @if (lugar(t); as l) { <p class="rc-donde"><i class="pi pi-map-marker" aria-hidden="true"></i> {{ l }}</p> }
+            <p class="rc-instruccion">{{ texto(t) }}</p>
+            @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
+          </section>
+
+          @if (t.pide !== 'vistos') {
+            <label class="rc-campo">
+              <span class="rc-campo-et">{{ preguntaDe(t) }}</span>
+              <input #campo type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off"
+                     class="rc-num" [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event); error.set(null)"
+                     (keydown.enter)="listo()" [attr.aria-invalid]="!!errorCantidad()" aria-describedby="rc-error" />
+            </label>
+          } @else {
+            <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
+            <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
+              @for (n of t.niveles; track n.id) {
+                <button type="button" class="rc-nivel" [class.rc-nivel--sel]="n.id === nivelId()" [attr.aria-pressed]="n.id === nivelId()"
+                        (click)="nivelId.set(n.id)">{{ n.codigo || 'Nivel' }}</button>
+              }
+            </div>
+            @if (!elegido()) {
+              <label class="rc-campo">
+                <span class="rc-campo-et">Código o nombre del producto</span>
+                <input #buscador type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="rc-texto"
+                       [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); error.set(null)" (keydown.enter)="buscar()" />
+              </label>
+              <button pButton type="button" severity="secondary" size="small" [loading]="buscando()" (click)="buscar()">
+                <span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span>
+              </button>
+              @if (candidatos().length) {
+                <ul class="rc-candidatos" aria-label="Productos encontrados">
+                  @for (c of candidatos(); track c.product_id) {
+                    <li><button type="button" class="rc-candidato" (click)="elegir1(c)">{{ c.nombre }}@if (c.sku) { <span class="rc-sku"> · {{ c.sku }}</span> }</button></li>
+                  }
+                </ul>
+              }
+            } @else {
+              <div class="rc-elegido">
+                <span><b>{{ elegido()!.nombre }}</b>@if (elegido()!.sku) { <span class="rc-sku"> · {{ elegido()!.sku }}</span> }</span>
+                <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="elegido.set(null)"><span class="p-button-label">Cambiar</span></button>
+              </div>
+              <label class="rc-campo">
+                <span class="rc-campo-et">¿Cuántas hay en {{ nivelCodigo() }}?</span>
+                <input #campoVisto type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" class="rc-num"
+                       [ngModel]="cantidadVisto()" (ngModelChange)="cantidadVisto.set($event); error.set(null)" (keydown.enter)="anotar()" />
+              </label>
+              <button pButton type="button" severity="secondary" (click)="anotar()"><span class="p-button-label">Anotar</span></button>
+            }
+            @if (vistos().length) {
+              <ul class="rc-vistos" aria-label="Lo que anotaste">
+                @for (v of vistos(); track v.bin_id + v.product_id) {
+                  <li>
+                    <span class="rc-vistos-n">{{ v.nivel }}</span>
+                    <span class="rc-vistos-p">{{ v.nombre }}</span>
+                    <span class="rc-vistos-q">{{ v.cantidad }}</span>
+                    <button pButton type="button" [text]="true" size="small" severity="danger" [attr.aria-label]="'Quitar ' + v.nombre" (click)="quitar(v)">
+                      <span class="p-button-icon pi pi-times" aria-hidden="true"></span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+          }
+
+          @if (error() || errorCantidad(); as e) { <p id="rc-error" class="rc-error" role="alert">{{ e }}</p> }
+
+          <div class="rc-barra">
+            <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="listo()">
+              <span class="p-button-label">{{ textoDelBoton(t) }}</span>
+            </button>
+            <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="soltar(t)">
+              <span class="p-button-label">Soltar</span>
+            </button>
+          </div>
+        } @else {
+          <div class="rc-vacio" role="status">
+            @if (pidiendo()) {
+              <p><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando un recuento…</p>
+            } @else {
+              @if (soltada()) { <p>Soltaste la tarea: volvió a la fila. Si pides otra en seguida, puede tocarte la misma.</p> }
+              @else if (sig()?.motivo; as m) { <p>{{ m }}</p> }
+              @if (error(); as e) { <p class="rc-error" role="alert">{{ e }}</p> }
+            }
+          </div>
+          <div class="rc-barra">
+            <button pButton type="button" class="rc-listo" [disabled]="pidiendo()" [loading]="pidiendo()" (click)="pedir()">
+              <span class="p-button-label">{{ sig() ? 'Buscar otra vez' : 'Pedir un recuento' }}</span>
+            </button>
+          </div>
+        }
+      }
+      </app-load-state>
+    </div>
+  `,
+  styles: [`
+    :host { display: block; }
+    .rc-page { max-width: 35rem; margin: 0 auto; padding: var(--sp-3) var(--sp-4) 0; min-height: 100dvh; display: flex; flex-direction: column; gap: var(--sp-3);
+      container-type: inline-size; }
+    /* El cuerpo va dentro de la pieza de estados: sigue siendo la columna que empuja la barra de «Listo» al fondo. */
+    .rc-cuerpo { flex: 1; display: flex; flex-direction: column; gap: var(--sp-3); }
+    .rc-leido { display: block; margin-top: var(--sp-1); }
+    /* En un teléfono angosto (360 px o menos) el nombre del producto baja un paso: uno largo ya no ocupa media pantalla
+       y el campo de la cantidad queda a la vista sin desplazar. */
+    @container (max-width: 22rem) {
+      .rc-producto { font-size: var(--fs-h3); }
+      .rc-tarea { padding: var(--sp-3); }
+    }
+    .rc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+    .rc-head h1 { margin: 0; font-size: var(--fs-h3); font-weight: 700; color: var(--text-main); }
+    .rc-folio { display: block; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-pregunta { margin: 0; color: var(--text-muted); font-size: var(--fs-body); }
+    .rc-vacio { padding: var(--sp-6) var(--sp-2); text-align: center; color: var(--text-muted); }
+    .rc-vacio p { margin: 0 0 var(--sp-2); }
+    .rc-folios { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .rc-folio-btn { justify-content: flex-start; min-height: 2.75rem; }
+    .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-fg); }
+    .rc-tarea { border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); padding: var(--sp-4); }
+    .rc-tipo { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
+    .rc-producto { margin: 0; font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; color: var(--text-main); }
+    .rc-sku { margin: var(--sp-1) 0 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-donde { margin: var(--sp-3) 0 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); }
+    .rc-instruccion { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-aviso { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); }
+    .rc-aviso--atencion { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border: 1px solid var(--warn-border); }
+    .rc-campo { display: flex; flex-direction: column; gap: var(--sp-1); }
+    .rc-campo-et { font-size: var(--fs-body); font-weight: 600; color: var(--text-main); }
+    .rc-num, .rc-texto { width: 100%; min-height: 3rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
+      background: var(--card-bg); color: var(--text-main); font-size: var(--fs-lg); }
+    .rc-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); }
+    .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
+    .rc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
+    .rc-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+    .rc-nivel { min-height: 2.75rem; min-width: 3.5rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
+      background: var(--card-bg); color: var(--text-main); font-family: var(--font-mono); font-size: var(--fs-body); cursor: pointer; }
+    .rc-nivel--sel { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); font-weight: 700; }
+    .rc-nivel:focus-visible, .rc-candidato:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
+    .rc-candidatos, .rc-vistos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .rc-candidato { width: 100%; min-height: 2.75rem; text-align: left; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color);
+      border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); cursor: pointer; }
+    .rc-elegido { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+    .rc-vistos li { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: var(--sp-2); padding: var(--sp-1) 0;
+      border-bottom: 1px solid var(--border-color); font-size: var(--fs-sm); }
+    .rc-vistos-n { font-family: var(--font-mono); color: var(--text-muted); }
+    .rc-vistos-q { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; }
+    /* La acción principal pegada abajo, al alcance del pulgar y sobre el indicador del iPhone (M.3, M.7). */
+    .rc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1);
+      padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
+    .rc-listo { width: 100%; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
+  `],
+})
+export class ComercialInventoryRecuentoComponent {
+  private readonly api = inject(TreceMasTreceApi);
+  private readonly comercial = inject(ComercialService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
+  @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
+  @ViewChild('buscador') private buscador?: ElementRef<HTMLInputElement>;
+  @ViewChild('campoVisto') private campoVisto?: ElementRef<HTMLInputElement>;
+
+  /** `null` = todavía no se sabe (cargando); nunca se pinta «no tienes» antes de saberlo. */
+  readonly folios = signal<FolioDondeRecuento[] | null>(null);
+  readonly errorFolios = signal<string | null>(null);
+  readonly folioId = signal<string | null>(null);
+  readonly folio = computed(() => this.folios()?.find((f) => f.id === this.folioId()) ?? null);
+
+  readonly sig = signal<Siguiente13 | null>(null);
+  readonly tarea = computed(() => this.sig()?.tarea ?? null);
+  readonly pidiendo = signal(false);
+  /** Cuándo contestó el servidor por última vez qué tarea toca (o que no hay): la edad de lo que se ve. */
+  readonly leidoEn = signal<Date | null>(null);
+  readonly enviando = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly hecho = signal<string | null>(null);
+  readonly motorNoMedido = signal(false);
+  readonly soltada = signal(false);
+  /** `[ICR.13+13.O4]` La tarea que estaba en pantalla dejó de ser mía (el motor la canceló o volvió a la fila): el aviso. */
+  readonly retirada = signal<string | null>(null);
+
+  readonly cantidad = signal('');
+  /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
+  readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
+
+  // Barrido
+  readonly nivelId = signal<string | null>(null);
+  readonly nivelCodigo = computed(() => this.tarea()?.niveles.find((n) => n.id === this.nivelId())?.codigo ?? 'este nivel');
+  readonly busqueda = signal('');
+  readonly buscando = signal(false);
+  readonly candidatos = signal<BuscadorProducto[]>([]);
+  readonly elegido = signal<BuscadorProducto | null>(null);
+  readonly cantidadVisto = signal('');
+  readonly vistos = signal<VistoEnPantalla[]>([]);
+  /** Un barrido sin nada anotado pide un segundo toque: «no vi nada» se confirma, no se manda por accidente. */
+  readonly confirmarVacio = signal(false);
+
+  readonly rotulo = rotuloDeTarea;
+  readonly lugar = donde;
+  readonly texto = instruccion;
+  readonly aviso = avisoDeUnidad;
+  readonly preguntaDe = pregunta;
+
+  constructor() {
+    this.cargarFolios();
+  }
+
+  cargarFolios(): void {
+    this.errorFolios.set(null);
+    this.folios.set(null);
+    this.api
+      .misFolios()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fs) => {
+          this.folios.set(fs);
+          // `?folio=` lo pone el panel del supervisor («Hacer un tercer conteo»): sólo si es uno de SUS folios.
+          const pedido = this.route.snapshot.queryParamMap.get('folio');
+          const deAhi = pedido ? fs.find((f) => f.id === pedido) : undefined;
+          if (deAhi) this.elegir(deAhi.id);
+          else if (fs.length === 1) this.elegir(fs[0].id);
+        },
+        error: (e) => {
+          this.folios.set([]);
+          // Un 403 es «no estás en el equipo de ningún 13+13»: lo dice el vacío, sin un Reintentar que no sirve.
+          this.errorFolios.set(e?.status === 403 ? null : textoDeError(e));
+        },
+      });
+  }
+
+  elegir(id: string): void {
+    this.folioId.set(id);
+    this.pedir();
+  }
+
+  pedir(): void {
+    const id = this.folioId();
+    if (!id || this.pidiendo()) return;
+    this.pidiendo.set(true);
+    this.error.set(null);
+    this.soltada.set(false);
+    this.retirada.set(null);
+    this.api
+      .siguiente(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (s) => {
+          this.pidiendo.set(false);
+          this.ponerTarea(s);
+        },
+        error: (e) => {
+          this.pidiendo.set(false);
+          this.error.set(textoDeError(e));
+        },
+      });
+  }
+
+  textoDelBoton(t: TareaCiega13): string {
+    if (t.pide !== 'vistos') return 'Listo';
+    if (!this.vistos().length) return this.confirmarVacio() ? 'Confirmo: no vi nada' : 'Terminé el barrido';
+    return 'Terminé el barrido';
+  }
+
+  /** ⛔ Idempotencia visual: `enviando` se prende ANTES de la llamada; un doble toque no envía dos veces. */
+  listo(): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    if (!t || !id || this.enviando()) return;
+    let dto: { cantidad?: number; encontrado?: number; vistos?: ReturnType<typeof vistosParaEnviar> };
+    if (t.pide === 'vistos') {
+      if (!this.vistos().length && !this.confirmarVacio()) {
+        this.confirmarVacio.set(true);
+        this.error.set('No anotaste nada. Toca otra vez para confirmar que no viste ningún producto.');
+        return;
+      }
+      dto = { vistos: vistosParaEnviar(this.vistos()) };
+    } else {
+      const { valor, error } = leerCantidad(this.cantidad());
+      if (valor === null) {
+        this.error.set(error ?? 'Escribe cuántas hay (0 si no hay ninguna).');
+        this.campo?.nativeElement.focus();
+        return;
+      }
+      dto = t.pide === 'encontrado' ? { encontrado: valor } : { cantidad: valor };
+    }
+    this.enviando.set(true);
+    this.error.set(null);
+    this.api
+      .hacer(id, t.tarea_id, dto)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (h) => {
+          this.enviando.set(false);
+          this.retirada.set(null);
+          this.hecho.set(rotuloDeTarea(h.hecho.tipo));
+          this.motorNoMedido.set(h.motor === 'NO_MEDIDO');
+          this.ponerTarea(h.siguiente);
+        },
+        error: (e) => {
+          this.enviando.set(false);
+          if (this.retirar(e)) return;
+          // Lo escrito se queda: el campo no se limpia ante un error.
+          this.error.set(textoDeError(e));
+        },
+      });
+  }
+
+  soltar(t: TareaCiega13): void {
+    const id = this.folioId();
+    if (!id || this.enviando()) return;
+    this.enviando.set(true);
+    this.api
+      .soltar(id, t.tarea_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.enviando.set(false);
+          this.sig.set(null);
+          this.limpiar();
+          this.soltada.set(true);
+        },
+        error: (e) => {
+          this.enviando.set(false);
+          if (this.retirar(e)) return;
+          this.error.set(textoDeError(e));
+        },
+      });
+  }
+
+  buscar(): void {
+    const q = this.busqueda().trim();
+    const id = this.folioId();
+    const t = this.tarea();
+    if (!q || !id || !t || this.buscando()) return;
+    this.buscando.set(true);
+    this.candidatos.set([]);
+    this.comercial
+      .buscarProductosDelFolio(id, q, t.anaquel?.id ?? null, 8)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.buscando.set(false);
+          const ps = r.productos ?? [];
+          // Un código leído que da UN producto se toma solo; lo demás se elige.
+          if (ps.length === 1 && ps[0].por === 'codigo') return this.elegir1(ps[0]);
+          if (!ps.length) {
+            this.error.set('No está en la lista del folio. Anótalo en papel y avísale a tu supervisor.');
+            return;
+          }
+          this.candidatos.set(ps);
+        },
+        error: (e) => {
+          this.buscando.set(false);
+          this.error.set(textoDeError(e));
+        },
+      });
+  }
+
+  elegir1(p: BuscadorProducto): void {
+    this.elegido.set(p);
+    this.candidatos.set([]);
+    this.cantidadVisto.set('');
+    setTimeout(() => this.campoVisto?.nativeElement.focus());
+  }
+
+  anotar(): void {
+    const p = this.elegido();
+    const nivel = this.nivelId();
+    if (!p || !nivel) return;
+    const { valor, error } = leerCantidad(this.cantidadVisto());
+    if (valor === null || valor < 1) {
+      this.error.set(error ?? 'Escribe cuántas hay (de 1 en adelante).');
+      return;
+    }
+    this.vistos.set(agregarVisto(this.vistos(), { bin_id: nivel, product_id: p.product_id, cantidad: valor, nombre: p.nombre, nivel: this.nivelCodigo() }));
+    this.confirmarVacio.set(false);
+    this.elegido.set(null);
+    this.busqueda.set('');
+    this.cantidadVisto.set('');
+    this.error.set(null);
+    setTimeout(() => this.buscador?.nativeElement.focus());
+  }
+
+  quitar(v: VistoEnPantalla): void {
+    this.vistos.set(quitarVisto(this.vistos(), v.bin_id, v.product_id));
+  }
+
+  salir(): void {
+    this.router.navigateByUrl('/mi-trabajo');
+  }
+
+  /**
+   * `[ICR.13+13.O4]` Si el servidor dice que la tarea ya no es mía, se retira de la pantalla, se dice por qué y se
+   * pide la siguiente sin otro toque. Lo tecleado era de esa tarea: no se conserva.
+   */
+  private retirar(e: unknown): boolean {
+    const aviso = tareaRetirada(e);
+    if (!aviso) return false;
+    this.hecho.set(null);
+    this.motorNoMedido.set(false);
+    this.sig.set(null);
+    this.limpiar();
+    this.pedir();
+    this.retirada.set(aviso);
+    return true;
+  }
+
+  private ponerTarea(s: Siguiente13): void {
+    const antes = this.tarea()?.tarea_id;
+    this.sig.set(s);
+    this.leidoEn.set(new Date());
+    if (s.tarea?.tarea_id !== antes) this.limpiar();
+    const t = s.tarea;
+    if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
+    setTimeout(() => (t?.pide === 'vistos' ? this.buscador : this.campo)?.nativeElement.focus());
+  }
+
+  private limpiar(): void {
+    this.cantidad.set('');
+    this.vistos.set([]);
+    this.elegido.set(null);
+    this.candidatos.set([]);
+    this.busqueda.set('');
+    this.cantidadVisto.set('');
+    this.confirmarVacio.set(false);
+    this.nivelId.set(null);
+  }
+}

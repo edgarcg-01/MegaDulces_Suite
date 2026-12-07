@@ -1,0 +1,95 @@
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { ApiOperation } from '@nestjs/swagger';
+import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import { Recuento13Service } from './recuento13.service';
+import type { Estado13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
+import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
+import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
+
+/**
+ * ⭐⭐ `[ICR.13+13.O6.C2]` La puerta del recuento 13+13.
+ *
+ * ── Las dos clases de ruta ───────────────────────────────────────────────────────────────────────────────────
+ *
+ *  · **Recuento** (`siguiente`, `hacer`, `soltar`): las usa quien recuenta —el recontador de fuera y, para el
+ *    tercer conteo, el supervisor del folio—. Van `@ContadorPuede()` porque NO devuelven el teórico ni el primer
+ *    conteo (el guard de ceguera, que ahora también cierra al recontador, las deja pasar), y con
+ *    `ContarOAsignadoGuard` + `@PapelesDelFolio('recounter', 'supervisor')`: la llave es la asignación en el equipo
+ *    del folio, como la del contador. ⛔ Abrir la ruta no es dejar hacer: qué tarea puede tomar cada quien lo
+ *    decide el modelo antes de escribir.
+ *  · **Supervisor** (`estado`, `teorico`): `SUPERVISAR`, y el guard de ceguera de la clase las niega a quien cuenta
+ *    o recuenta ESE folio (no están marcadas). `teorico` deja huella antes de responder (regla 6).
+ */
+@UseGuards(NoContadorDelFolioGuard)
+@Controller('commercial/inventory/counts')
+export class Recuento13Controller {
+  constructor(private readonly service: Recuento13Service) {}
+
+  /*
+    `[ICR.13+13.O6.C3]` Los folios 13+13 en los que la persona recuenta (recontador de fuera o supervisor del folio).
+    La pantalla «Recontar» y su puerta en «Mi trabajo» los piden. Sin `:id`: `trece/mios` no choca con ninguna ruta
+    `:id/<algo>` en GET.
+    ⭐ Sin `ContarOAsignadoGuard` a propósito: la consulta sólo lee las asignaciones de QUIEN pregunta (sin
+    cantidades), así que no tiene nada que proteger de esa persona, y el JWT global sigue exigiendo sesión. Con el
+    guard, a quien no tiene folio se le contesta 403 y se anota un «Bloqueo 403 al contar» en la bitácora del
+    servidor; «Mi trabajo» lo pregunta por CADA persona que entra a la Suite, y casi nadie tiene un 13+13. Sin el
+    guard, a esa persona se le contesta lo que es cierto: una lista vacía.
+  */
+  @ContadorPuede()
+  @Get('trece/mios')
+  @ApiOperation({ summary: 'Folios 13+13 donde recuento (recontador de fuera o supervisor del folio) — ICR.13+13' })
+  mios(): Promise<FolioDondeRecuento[]> {
+    return this.service.misFolios();
+  }
+
+  @ContadorPuede()
+  @Post(':id/trece/recuento/siguiente')
+  @UseGuards(ContarOAsignadoGuard)
+  @PapelesDelFolio('recounter', 'supervisor')
+  @ApiOperation({ summary: 'Dame el siguiente recuento que puedo hacer (lo toma a mi nombre). Sin teórico ni primer conteo — ICR.13+13' })
+  siguiente(@Param('id') id: string): Promise<Siguiente13> {
+    return this.service.siguiente(id);
+  }
+
+  @ContadorPuede()
+  @Post(':id/trece/recuento/:tareaId/hacer')
+  @UseGuards(ContarOAsignadoGuard)
+  @PapelesDelFolio('recounter', 'supervisor')
+  @ApiOperation({
+    summary:
+      'Hice el recuento de mi tarea: `cantidad` (recuentos), `encontrado` (búsqueda) o `vistos` (barrido). ' +
+      'El modelo lo acepta o contesta 409 con su código; en la misma respuesta llega la siguiente tarea — ICR.13+13',
+  })
+  hacer(@Param('id') id: string, @Param('tareaId') tareaId: string, @Body() dto: HacerRecuento13Dto): Promise<Hecho13> {
+    return this.service.hacer(id, tareaId, dto ?? {});
+  }
+
+  @ContadorPuede()
+  @Post(':id/trece/recuento/:tareaId/soltar')
+  @UseGuards(ContarOAsignadoGuard)
+  @PapelesDelFolio('recounter', 'supervisor')
+  @ApiOperation({ summary: 'Devolver a la fila una tarea tomada (la mía, o cualquiera si soy supervisor del folio) — ICR.13+13' })
+  soltar(@Param('id') id: string, @Param('tareaId') tareaId: string): Promise<{ soltada: true; tarea_id: string }> {
+    return this.service.soltar(id, tareaId);
+  }
+
+  // `[ICR.13+13.O6.C3]` Sin cantidades: es LA pantalla del supervisor del folio, que en las demás rutas del folio es ciego.
+  @SupervisorDelFolioPuede()
+  @Get(':id/trece/estado')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Cómo va el 13+13: veredictos, tareas, quién trae qué, acta y lo que el motor no reconstruyó. Sin cantidades — ICR.13+13' })
+  estado(@Param('id') id: string): Promise<Estado13> {
+    return this.service.estado(id);
+  }
+
+  // `[ICR.13+13.O6.C3]` El supervisor del folio sí puede pedirlo: deja huella, y con ella el modelo ya no le da ese recuento.
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/teorico')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'El teórico de UN producto. Deja huella antes de responder: quien lo ve ya no lo recuenta (regla 6) — ICR.13+13' })
+  teorico(@Param('id') id: string, @Body() dto: { product_id: string; source?: string }): Promise<Teorico13> {
+    return this.service.teorico(id, dto?.product_id, dto?.source);
+  }
+}

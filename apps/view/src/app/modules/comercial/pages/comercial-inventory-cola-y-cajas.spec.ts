@@ -331,8 +331,9 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     expect(metodo).toContain("const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');");
     // `[ICR.T0]` «Espera a una persona» es el ambiguo y la unidad sin declarar; la regla vive en
     // `esperaAUnaPersona` (su conducta la ejerce `core/services/inventory-offline.service.spec.ts`).
+    // `[ICR.13+13.O5]` Se cuenta salvo que la persona ya lo haya deshecho (su deshacer es el que queda a la vista).
     expect(metodo, 'el ambiguo se volvió invisible en el contador').toContain(
-      'this.esperandoEleccion.set(vivas.filter(esperaAUnaPersona).length);',
+      'this.esperandoEleccion.set(vivas.filter((s) => esperaAUnaPersona(s) && !deshechas.has(s.scan_uuid)).length);',
     );
     expect(SERVICIO).toContain("return s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.solo_manual === 'fase_cambio';");
     // La pantalla lo dice y no deja salir como si nada.

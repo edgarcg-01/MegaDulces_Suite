@@ -1965,6 +1965,17 @@ export const routes: Routes = [
         canDeactivate: [countFocusGuard]
       },
       {
+        /**
+         * ⭐ `[ICR.13+13.O6.C3]` **«Recontar»**: el teléfono del recontador de fuera y del supervisor del folio
+         * (tercer conteo) en un inventario 13+13. Pantalla de foco, fuera del shell, por la misma razón que el conteo.
+         * Sin guard propio a propósito: la llave es la asignación en el folio y la decide el servidor
+         * (`GET trece/mios`, `ContarOAsignadoGuard`); la pantalla dice por qué cuando no hay folio, en vez de
+         * mandar a «sin acceso» a quien sólo falta agregar al equipo.
+         */
+        path: 'inventory/recuento',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-recuento.component').then(m => m.ComercialInventoryRecuentoComponent),
+      },
+      {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
         // una sola fecha. El vale se trabaja en el Andén; la URL vieja queda viva como redirect.
         path: 'inventory/recepcion-sesiones/:id',
@@ -2289,6 +2300,13 @@ export const routes: Routes = [
         // fila. Quien sólo asigna va a `:id/teams` (abajo), que es su pantalla.
         path: 'inventory/sessions/:id',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-session-detail.component').then(m => m.ComercialInventorySessionDetailComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+      },
+      {
+        // ⭐ `[ICR.13+13.O6.C3]` El supervisor del 13+13: qué detiene el acta, lo que espera y quién trae qué. Ciega
+        // (`trece/estado` no trae cantidades). Sólo se asigna como supervisor a quien tiene SUPERVISAR.
+        path: 'inventory/sessions/:id/trece',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-trece.component').then(m => m.ComercialInventoryTreceComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
       },
       {

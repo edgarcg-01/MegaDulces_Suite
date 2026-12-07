@@ -1,0 +1,107 @@
+[
+  {
+    "archivo": "compuerta/compuerta.it.spec.ts",
+    "prueba": "⛔ `[ICR.T0]` un renglón contado SIN equivalencia entra NO MEDIDO, nunca con su cantidad cruda; fijado a mano por una persona, vuelve a medirse",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.it.spec.ts",
+    "prueba": "CONTROL: con la cola cerrada y las piezas que faltan provistas, la misma lectura SÍ abre la compuerta",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⛔ forzar sin motivo → 400; forzando CON motivo un folio total sin acta → 409, y el folio sigue contando",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⛔ NEGATIVA: con la compuerta roja NO se firma (409 con la compuerta) y no queda acta",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⛔ sin las tablas (migración no aplicada): las piezas salen NO MEDIDAS, nunca verde, y no se firma",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⛔ un recuento de quien SÍ contó el producto se rechaza; de otra persona cuenta para la compuerta",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⭐ [ICR.Z1.5] la muestra: ciega y estable; coincide lo calcula el servidor; > 2 diferencias = falla y ronda nueva",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⭐ CONTROL: con las cinco en verde se firma, con la sesión de quien firma y la vuelta; y el folio total pasa a revisión",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "⭐ la compuerta medida en el servidor: las 5 condiciones con su estado, listas ciegas con dónde buscar y quién NO recuenta",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "compuerta/compuerta.service.it.spec.ts",
+    "prueba": "fuera de recorrido: nota corta → 400; los tres declarados cumplen la condición 4",
+    "motivo": "ICR.Z1.24/Z1.25 (prueba de campo del 2-dic): el acta sólo la frenan los anaqueles abiertos y lo anotado sin nombre, y el folio pasa solo a revisión al cerrar el último anaquel. La prueba sigue esperando las cinco condiciones y un folio que sigue contando. El 13+13 (§2 paso 8, D-F3, D-F12) vuelve a exigir las cinco, y la regla 5 (nadie recuenta lo suyo) hoy no se ejerce.",
+    "objetivo": "O6 · firma condicionada del 13+13: las cinco condiciones vuelven a frenar en el método sample_13_13",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "lotes-fefo-por-evento.it.spec.ts",
+    "prueba": "down deja el disparador de la copia EXACTAMENTE como estaba, y up es idempotente",
+    "motivo": "Una migración posterior redefinió la función del disparador de kepler_ods.kdil; el down de CANON.7.4c ya no devuelve la versión vigente. No es del conteo.",
+    "objetivo": "CANON.7.4c (lotes FEFO): fuera del 13+13, queda con su fase",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "simulacion-inventario-total.it.spec.ts",
+    "prueba": "9 · Exportación (E), reporte (G) y rastro de P4: la tabla esperado vs obtenido",
+    "motivo": "La mini-simulación de punta a punta llega a la exportación y el ajuste sale vacío (9 de 10 productos sin documento N-A/N-D); P7 cuenta 9 contra 15 esperados.",
+    "objetivo": "O15 · el escritor del ajuste. Decía O4: el simulador de piso (O4) se construyó sobre el 13+13 y termina en el acta, no exporta; esta prueba es de la exportación del método de dos vueltas y la saca quien rehace el ajuste",
+    "desde": "2026-12-04"
+  },
+  {
+    "archivo": "trece-mas-trece/catalogo-de-escenarios.it.spec.ts",
+    "prueba": "F-12 · debe: frena con motivo, y el producto va a búsqueda (O7-1: el servidor acepta una captura que llega con el anaquel ya cerrado (regla 3))",
+    "motivo": "Hallazgo O7-1 del catálogo de escenarios: `submitCount` acepta una captura que llega después de que su dueño cerró el anaquel (Yurécuaro F7: 36 capturas). La regla 3 del 13+13 dice que nada entra a un anaquel cerrado. El número queda bien; la regla, rota, y la captura entra sin que nadie la revise.",
+    "objetivo": "Espera la decisión D-O7-1 del PM (¿entra antes del 8?). El arreglo está diseñado en O5 (D9) y NO construido: rechazar con motivo la captura que llega con el anaquel cerrado. Al construirlo, la prueba hermana «F-12 · Una captura sube…» pasa a rojo y se actualiza lo que fija",
+    "desde": "2026-12-06"
+  },
+  {
+    "archivo": "trece-mas-trece/catalogo-de-escenarios.it.spec.ts",
+    "prueba": "F-12b · debe: frena con motivo, y la búsqueda lo resuelve (O7-1: el servidor acepta una captura que llega con el anaquel ya cerrado (regla 3))",
+    "motivo": "El mismo hallazgo O7-1, con todo el piso ya cerrado: la captura tardía entra cuando la búsqueda de ese producto ya está abierta.",
+    "objetivo": "Espera la decisión D-O7-1 del PM (¿entra antes del 8?). El arreglo está diseñado en O5 (D9) y NO construido: rechazar con motivo la captura que llega con el anaquel cerrado",
+    "desde": "2026-12-06"
+  },
+  {
+    "archivo": "trece-mas-trece/catalogo-de-escenarios.it.spec.ts",
+    "prueba": "F-17 · debe: frena: ese nivel ya lo contó otra persona (O7-2: el servidor acepta, y suma, la recaptura de un nivel que ya contó quien tuvo el anaquel antes (regla 4))",
+    "motivo": "Hallazgo O7-2 del catálogo de escenarios: quien retoma un anaquel que el supervisor soltó puede volver a capturar el nivel que ya contó quien se fue, y el servidor lo SUMA (el conteo queda al doble). La pantalla enseña la tira de niveles, pero nada lo impide. La regla 4 dice que un nivel lo cuenta una sola persona. Hoy lo arregla el recuento dirigido, y sólo porque el doble no cuadra con Kepler.",
+    "objetivo": "Espera la decisión D-O7-1 del PM (¿entra antes del 8?). El arreglo está diseñado en O5 (D9) y NO construido: rechazar la captura en un nivel que ya contó otra persona (un 13+13 sólo suma: no hay «corregir» que ofrecer)",
+    "desde": "2026-12-06"
+  }
+]

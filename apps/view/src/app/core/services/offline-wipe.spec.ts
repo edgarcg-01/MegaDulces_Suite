@@ -1,4 +1,6 @@
-import { decidirBorradoOffline, esDeCampo } from './offline-wipe';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { contarTrabajoSinSubir, decidirBorradoOffline, esDeCampo } from './offline-wipe';
 import { Permission } from '../constants/permissions';
 
 /**
@@ -51,5 +53,64 @@ describe('[SEG.3] decidirBorradoOffline', () => {
     expect(esDeCampo(conPermiso(Permission.VISITAS_REGISTRAR))).toBe(true);
     expect(esDeCampo({ permissions: { [Permission.VISITAS_REGISTRAR]: false } })).toBe(false);
     expect(esDeCampo({ permissions: {} })).toBe(false);
+  });
+});
+
+/**
+ * `[ICR.13+13.O5]` (D7) — Las capturas de inventario sin subir también son trabajo.
+ *
+ * Hasta aquí la única prueba le pasaba el número a `decidirBorradoOffline` a mano, y quien lo calculaba
+ * (`AuthService`) sumaba sólo las visitas de los vendedores: con capturas de inventario sin subir, cerrar
+ * sesión —o que la sesión venciera— borraba la base del teléfono.
+ */
+describe('[ICR.13+13.O5] (D7) contarTrabajoSinSubir: lo del inventario también cuenta', () => {
+  const base = (
+    visitas: { visitasPendientes?: number; visitasMuertas?: number },
+    capturas: { sincronizado: boolean; estado?: string }[],
+  ) => ({ getEstadisticasOffline: async () => visitas, inventoryScans: { toArray: async () => capturas } });
+  const contador = conPermiso(Permission.COMMERCIAL_INVENTORY_CONTAR);
+
+  it('⛔ con UNA captura de inventario sin subir, cerrar sesión no borra la base', async () => {
+    const n = await contarTrabajoSinSubir(base({ visitasPendientes: 0, visitasMuertas: 0 }, [{ sincronizado: false, estado: 'pendiente' }]));
+    expect(n).toBe(1);
+    const v = decidirBorradoOffline(contador, n);
+    expect(v.borrar).toBe(false);
+    expect(v.motivo).toMatch(/sin sincronizar/i);
+  });
+
+  it('CONTROL: con todo arriba, la cuenta es cero y la base se borra', async () => {
+    const n = await contarTrabajoSinSubir(base({ visitasPendientes: 0, visitasMuertas: 0 }, [{ sincronizado: true, estado: 'pendiente' }, { sincronizado: true }]));
+    expect(n).toBe(0);
+    expect(decidirBorradoOffline(contador, n).borrar).toBe(true);
+  });
+
+  it('cuenta lo que el servidor no ha contestado y lo que espera a una persona; no lo que ya subió ni lo descartado', async () => {
+    const capturas = [
+      { sincronizado: false, estado: 'pendiente' }, // la red la sube sola
+      { sincronizado: false }, // guardada por una versión anterior, sin estado
+      { sincronizado: false, estado: 'rechazado' }, // el servidor dijo que no: alguien la tiene que atender
+      { sincronizado: false, estado: 'ambiguo' }, // espera a que digan qué producto es
+      { sincronizado: false, estado: 'falta_unidad' }, // espera la unidad
+      { sincronizado: false, estado: 'descartado' }, // el folio ya no admite conteos: terminal
+      { sincronizado: true, estado: 'pendiente' }, // ya subió
+    ];
+    expect(await contarTrabajoSinSubir(base({}, capturas))).toBe(5);
+  });
+
+  it('las visitas siguen contando, vivas y muertas, y se suman a lo del inventario', async () => {
+    expect(await contarTrabajoSinSubir(base({ visitasPendientes: 2, visitasMuertas: 1 }, []))).toBe(3);
+    expect(await contarTrabajoSinSubir(base({ visitasPendientes: 2, visitasMuertas: 1 }, [{ sincronizado: false, estado: 'pendiente' }]))).toBe(4);
+  });
+
+  it('si la base no se deja leer, el error sube: quien llama lo trata como «no se pudo contar» y no borra', async () => {
+    const rota = { getEstadisticasOffline: async () => ({}), inventoryScans: { toArray: async () => { throw new Error('la base está cerrada'); } } };
+    await expect(contarTrabajoSinSubir(rota)).rejects.toThrow(/cerrada/);
+  });
+
+  it('estructura: el cierre de sesión cuenta con esta función y ya no suma las visitas a mano', () => {
+    // ⚠️ Mide PRESENCIA en el código fuente, no conducta: `AuthService` no tiene una prueba montada de su cierre.
+    const fuente = readFileSync(join(__dirname, 'auth.service.ts'), 'utf8');
+    expect(fuente).toContain('pendientes = await contarTrabajoSinSubir(db);');
+    expect(fuente).not.toMatch(/pendientes = \(e\.visitasPendientes/);
   });
 });

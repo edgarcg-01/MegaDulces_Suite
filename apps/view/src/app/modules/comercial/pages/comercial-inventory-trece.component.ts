@@ -1,0 +1,498 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { interval } from 'rxjs';
+import { MessageService } from 'primeng/api';
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { ToastModule } from 'primeng/toast';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
+import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { AuthService } from '../../../core/services/auth.service';
+import { ComercialService, type BuscadorProducto, type InventoryRackBoard } from '../comercial.service';
+import { TreceMasTreceApi, type Estado13, type Teorico13 } from '../components/trece-mas-trece.api';
+import { textoDeError } from './recuento-13.logic';
+import {
+  esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
+  tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
+} from './trece-panel.logic';
+
+/**
+ * ⭐⭐ `[ICR.13+13.O6.C3]` **El supervisor del 13+13** — `/almacen/inventory/sessions/:id/trece`. Diseño escrito antes de
+ * construir: `FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md` §10, C3, superficie 2.
+ *
+ * La pregunta: *«¿qué detiene el acta ahora?»*. Nivel 0 = el veredicto del acta (cumple, o la PRIMERA condición que
+ * falta, o NO MEDIDA) y, si hay un tercer conteo esperando y la persona es supervisor del folio, UN botón que la lleva a
+ * «Recontar». Después, lo que espera (tareas por tipo y las tomadas hace más de 15 minutos, con «Soltar»), las
+ * condiciones, las personas y los anaqueles. Primario = el veredicto; secundario = lo que espera; terciario = el resto.
+ *
+ * ⛔ Ciega: `estado` no trae cantidades ni teórico (C2-5). El teórico de UN producto se pide aparte, el aviso dice
+ *    antes lo que cuesta, y el servidor deja la huella ANTES de responder (regla 6): quien lo ve ya no lo recuenta.
+ * ⛔ El supervisor del folio recibe 403 en las demás pantallas del folio que revelan el teórico (C3-3, en el guard).
+ *    Esta pantalla no ofrece «Detalle del folio» a quien supervisa este folio: lo llevaría a un 403.
+ */
+@Component({
+  selector: 'app-comercial-inventory-trece',
+  standalone: true,
+  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  providers: [MessageService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <p-toast></p-toast>
+    <div class="surf-page t13">
+      <header class="surf-page-head t13-head">
+        <div>
+          <a routerLink="/almacen/inventory/sessions" class="t13-volver"><i class="pi pi-arrow-left" aria-hidden="true"></i> Folios</a>
+          <h1 class="t13-titulo">Inventario 13+13 @if (estado(); as e) { · {{ e.folio.folio }} }</h1>
+          @if (estado(); as e) {
+            <p class="t13-meta">
+              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}
+              @if (e.folio.es_prueba) { · <b>PRUEBA</b> }
+            </p>
+          }
+        </div>
+        <div class="t13-acciones">
+          @if (cargadoEn()) { <app-freshness-pill measures="fetch" [since]="cargadoEn()" label="Leído" /> }
+          <p-button label="Actualizar" icon="pi pi-refresh" [outlined]="true" size="small" [loading]="cargando()" (onClick)="cargar()" />
+          <app-context-help topic="inventario-13-13" />
+          @if (estado() && !soySupervisor()) {
+            <a [routerLink]="['/almacen/inventory/sessions', countId]" class="t13-liga">Detalle del folio</a>
+          }
+        </div>
+      </header>
+
+      <app-load-state [loading]="cargando() && !estado()" [error]="error()" [skeletonRows]="6"
+                      errorTitle="No se pudo leer el 13+13" (retry)="cargar()">
+        @if (estado(); as e) {
+          @if (e.pausa) {
+            <p class="t13-pausa" role="alert">
+              <i class="pi pi-pause-circle" aria-hidden="true"></i>
+              Conteo en pausa hasta las {{ e.pausa.hasta | date: 'HH:mm' : 'America/Mexico_City' }}@if (e.pausa.motivo) {: {{ e.pausa.motivo }}}.
+            </p>
+          }
+
+          <!-- Nivel 0: el veredicto del acta -->
+          <section class="t13-veredicto" [class.is-cumple]="veredicto().tono === 'cumple'" [class.is-falta]="veredicto().tono === 'falta'"
+                   [class.is-nomedida]="veredicto().tono === 'no_medida'" aria-labelledby="t13-v-tit">
+            <p id="t13-v-tit" class="t13-v-tit">
+              <i class="pi" [class.pi-check-circle]="veredicto().tono === 'cumple'" [class.pi-times-circle]="veredicto().tono === 'falta'"
+                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" aria-hidden="true"></i>
+              {{ veredicto().titulo }}
+            </p>
+            @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
+            @if (veredicto().tono === 'cumple') { <p class="t13-v-det">La firma del acta 13+13 todavía no está en la Suite.</p> }
+            @if (puedeTercerConteo()) {
+              <p-button label="Hacer un tercer conteo" icon="pi pi-mobile" (onClick)="irARecontar()" styleClass="t13-v-btn" />
+            }
+          </section>
+          @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
+
+          <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
+          <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
+
+          <!-- Secundario: lo que espera -->
+          <section class="t13-sec" aria-labelledby="t13-espera">
+            <h2 id="t13-espera" class="t13-h2">Lo que espera · {{ espera() }}</h2>
+            <!-- Una lista y no una rejilla: son pocos renglones, sin acciones, y en el teléfono del supervisor una tabla de
+                 cuatro columnas no cabe. Cada número dice qué es (nunca una columna sin encabezado). -->
+            @if (lineas().length) {
+              <ul class="t13-lista">
+                @for (l of lineas(); track l.tipo) {
+                  <li [class.is-quieta]="!l.espera">
+                    <b>{{ l.nombre }}</b>
+                    <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p class="t13-nada">Todavía no hay tareas de recuento: salen cuando se cierran los anaqueles.</p>
+            }
+
+            @if (viejas().length) {
+              <h3 class="t13-h3">Tomadas hace más de {{ limite }} minutos</h3>
+              <ul class="t13-lista">
+                @for (t of viejas(); track t.tarea_id) {
+                  <li>
+                    <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
+                    @if (soySupervisor()) {
+                      <p-button label="Soltar" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
+                                [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+
+          <!-- Terciario: las condiciones del acta -->
+          <section class="t13-sec t13-acta" aria-labelledby="t13-acta">
+            <h2 id="t13-acta" class="t13-h2">El acta</h2>
+            <ol class="t13-conds">
+              @for (c of e.acta.condiciones; track c.numero) {
+                <li [class.is-ok]="c.medida && c.cumple">
+                  <span class="t13-c-est" [class.is-mal]="c.medida && !c.cumple" [class.is-nm]="!c.medida">{{ textoDeCondicion(c) }}</span>
+                  <span><b>{{ c.nombre }}</b><span class="t13-c-det"> · {{ c.detalle }}</span></span>
+                </li>
+              }
+            </ol>
+          </section>
+
+          <section class="t13-sec" aria-labelledby="t13-gente">
+            <h2 id="t13-gente" class="t13-h2">Personas</h2>
+            <div class="t13-gente">
+              <div>
+                <h3 class="t13-h3">Contadores · {{ e.contadores.length }}</h3>
+                <ul class="t13-lista">
+                  @for (c of contadores(); track c.user_id) {
+                    <li>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : 'contando' }}</span>
+                      @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
+                    </li>
+                  } @empty { <li class="t13-nada">Sin contadores asignados.</li> }
+                </ul>
+              </div>
+              <div>
+                <h3 class="t13-h3">Recontadores de fuera · {{ e.recontadores.length }}</h3>
+                <ul class="t13-lista">
+                  @for (r of e.recontadores; track r.user_id) { <li>{{ r.nombre || 'Sin nombre' }}</li> }
+                  @empty { <li class="t13-nada">Sin recontadores: los recuentos los toma sólo el supervisor.</li> }
+                </ul>
+                <h3 class="t13-h3">Supervisores · {{ e.supervisores.length }}</h3>
+                <ul class="t13-lista">
+                  @for (s of e.supervisores; track s.user_id) { <li>{{ s.nombre || 'Sin nombre' }}</li> }
+                  @empty { <li class="t13-nada">Sin supervisor: nadie puede hacer el tercer conteo.</li> }
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          <section class="t13-sec" aria-labelledby="t13-anaq">
+            <h2 id="t13-anaq" class="t13-h2">Anaqueles</h2>
+            @if (tableroFalla()) {
+              <p class="t13-aviso" role="status">NO MEDIDO: no se pudo leer el tablero de anaqueles.</p>
+            } @else if (tablero(); as b) {
+              <p class="t13-resumen">{{ b.resumen.libres }} sin tomar · {{ b.resumen.tomados }} contándose · {{ b.resumen.terminados }} cerrados</p>
+              @if (anaquelesTomados().length) {
+                <ul class="t13-lista">
+                  @for (a of anaquelesTomados(); track a.code) {
+                    <li>
+                      <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
+                      <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </section>
+
+          @if (e.inconsistencias.length || e.no_modelado.length || e.capturas_vs_count_1.no_cuadran.length) {
+            <details class="t13-det">
+              <summary>Lo que el motor no pudo reconstruir · {{ e.inconsistencias.length + e.no_modelado.length + e.capturas_vs_count_1.no_cuadran.length }}</summary>
+              <ul class="t13-lista">
+                @for (i of e.inconsistencias; track $index) { <li><b>{{ i.codigo }}</b> · {{ i.motivo }}</li> }
+                @for (n of e.no_modelado; track $index) { <li>{{ n }}</li> }
+                @if (e.capturas_vs_count_1.no_cuadran.length) {
+                  <li>{{ e.capturas_vs_count_1.no_cuadran.length }} de {{ e.capturas_vs_count_1.renglones }} renglones no cuadran entre las capturas y el primer conteo.</li>
+                }
+              </ul>
+            </details>
+          }
+
+          <details class="t13-det">
+            <summary>Ver el teórico de un producto</summary>
+            <p class="t13-aviso" role="note"><i class="pi pi-eye" aria-hidden="true"></i>
+              Queda registrado que lo viste, y ya no podrás recontar ese producto: su tercer conteo lo hará otro supervisor.</p>
+            @if (!teorico()) {
+              <form class="t13-busca" (ngSubmit)="buscar()">
+                <label for="t13-q">Producto</label>
+                <input pInputText id="t13-q" name="q" [(ngModel)]="q" autocomplete="off" placeholder="Nombre, clave o código" />
+                <p-button type="submit" label="Buscar" size="small" [outlined]="true" [loading]="buscando()" />
+              </form>
+              @if (candidatos().length) {
+                <ul class="t13-lista">
+                  @for (p of candidatos(); track p.product_id) {
+                    <li>
+                      <span><b>{{ p.nombre }}</b> · {{ p.sku || 'sin clave' }}</span>
+                      <p-button label="Ver su teórico" size="small" severity="secondary" [loading]="pidiendoTeorico() === p.product_id"
+                                [disabled]="!!pidiendoTeorico()" (onClick)="verTeorico(p)" />
+                    </li>
+                  }
+                </ul>
+              } @else if (busquedaVacia()) {
+                <p class="t13-nada">Ese producto no está en el folio.</p>
+              }
+            } @else {
+              @if (teorico(); as t) {
+                <p><b>{{ teoricoNombre() }}</b></p>
+                <ul class="t13-lista">
+                  @for (r of t.renglones; track r.item_id) {
+                    <li><span>{{ r.sku || 'sin clave' }}</span><span class="num"><b>{{ r.esperado }}</b> {{ r.unidad || 'sin unidad' }}</span></li>
+                  } @empty { <li class="t13-nada">Sin renglones de este producto en el folio.</li> }
+                </ul>
+                <p class="t13-gris">{{ t.aviso }}</p>
+                @if (t.soltadas) { <p class="t13-gris">Se soltaron {{ t.soltadas }} tareas tuyas de este producto.</p> }
+                <p-button label="Otro producto" size="small" [text]="true" (onClick)="otroTeorico()" />
+              }
+            }
+          </details>
+        }
+      </app-load-state>
+    </div>
+  `,
+  styles: [
+    `
+      :host { display: block; }
+      .t13 { max-width: 64rem; }
+      .t13-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
+      .t13-volver, .t13-liga { font-size: var(--fs-sm); color: var(--text-muted); text-decoration: none; }
+      .t13-volver:hover, .t13-liga:hover { color: var(--text-main); text-decoration: underline; }
+      .t13-titulo { font-size: var(--fs-h2); font-weight: 700; margin: var(--sp-1) 0 0; color: var(--text-main); }
+      .t13-meta { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+      .t13-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+      .t13-pausa { display: flex; gap: var(--sp-2); align-items: center; margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
+        border: 1px solid var(--warn-border); background: var(--warn-soft-bg); color: var(--warn-soft-fg); border-radius: var(--r-md); }
+      .t13-veredicto { padding: var(--sp-4); border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); margin-bottom: var(--sp-3); }
+      .t13-veredicto.is-falta { border-color: var(--bad-border); }
+      .t13-veredicto.is-nomedida { border-color: var(--warn-border); }
+      .t13-v-tit { margin: 0; font-size: var(--fs-h3); font-weight: 700; color: var(--text-main); display: flex; gap: var(--sp-2); align-items: baseline; }
+      .t13-veredicto.is-cumple .t13-v-tit .pi { color: var(--ok-fg); }
+      .t13-veredicto.is-falta .t13-v-tit .pi { color: var(--bad-fg); }
+      .t13-veredicto.is-nomedida .t13-v-tit .pi { color: var(--warn-soft-fg); }
+      .t13-v-det { margin: var(--sp-1) 0 0; color: var(--text-muted); font-size: var(--fs-body); }
+      :host ::ng-deep .t13-v-btn { margin-top: var(--sp-3); min-height: 44px; }
+      .t13-aviso { display: flex; gap: var(--sp-2); align-items: baseline; margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm);
+        border: 1px solid var(--warn-border); background: var(--warn-soft-bg); color: var(--warn-soft-fg); border-radius: var(--r-md); }
+      .t13-sec { margin-top: var(--sp-5); }
+      .t13-h2 { font-size: var(--fs-lg); font-weight: 700; margin: 0 0 var(--sp-2); color: var(--text-main); }
+      .t13-h3 { font-size: var(--fs-sm); font-weight: 600; margin: var(--sp-3) 0 var(--sp-1); color: var(--text-muted); }
+      .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .t13-lista li.is-quieta, .t13-lista li.is-quieta b { color: var(--text-faint); font-weight: 400; }
+      .t13-nada { color: var(--text-faint); font-size: var(--fs-sm); margin: 0; }
+      .t13-gris { color: var(--text-faint); font-size: var(--fs-sm); }
+      .t13-lista { list-style: none; margin: 0; padding: 0; }
+      .t13-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); align-items: center;
+        padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
+      .t13-conds { list-style: none; margin: 0; padding: 0; }
+      .t13-conds li { display: flex; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); color: var(--text-main); }
+      .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; color: var(--ok-fg); }
+      .t13-c-est.is-mal { color: var(--bad-fg); }
+      .t13-c-est.is-nm { color: var(--warn-soft-fg); }
+      .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
+      .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
+      .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
+      .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
+      .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
+      .t13-det summary:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
+      .t13-busca { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
+      .t13-busca label { font-size: var(--fs-sm); color: var(--text-muted); }
+      /* En angosto (panel junto al menú abierto, o un teléfono) cada condición del acta se apila: su estado arriba y su
+         texto debajo, en vez de una columna de 6.5rem que deja el texto en tres palabras por renglón. El contenedor es
+         la sección del acta y no la página: la ayuda abre un cajón fijo y no debe quedar dentro de un contenedor. */
+      .t13-acta { container-type: inline-size; }
+      @container (max-width: 34rem) {
+        .t13-conds li { flex-direction: column; gap: var(--sp-1); }
+        .t13-c-est { min-width: 0; }
+      }
+      @media (pointer: coarse) {
+        :host ::ng-deep .t13 .p-button { min-height: 44px; }
+      }
+    `,
+  ],
+})
+export class ComercialInventoryTreceComponent {
+  private readonly api = inject(TreceMasTreceApi);
+  private readonly svc = inject(ComercialService);
+  private readonly auth = inject(AuthService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly toast = inject(MessageService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly countId = this.route.snapshot.paramMap.get('id') ?? '';
+  readonly limite = MINUTOS_DE_TOMADA_VIEJA;
+
+  readonly estado = signal<Estado13 | null>(null);
+  readonly cargando = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly cargadoEn = signal<number | null>(null);
+  readonly tablero = signal<InventoryRackBoard | null>(null);
+  readonly tableroFalla = signal(false);
+  readonly soltando = signal<string | null>(null);
+  /** La hora con la que se calcula «hace N minutos»; se mueve con cada lectura, no con un reloj propio. */
+  private readonly ahora = signal(Date.now());
+
+  q = '';
+  readonly buscando = signal(false);
+  readonly candidatos = signal<BuscadorProducto[]>([]);
+  readonly busquedaVacia = signal(false);
+  readonly pidiendoTeorico = signal<string | null>(null);
+  readonly teorico = signal<Teorico13 | null>(null);
+  readonly teoricoNombre = signal('');
+
+  readonly veredicto = computed(() => veredictoDelActa(this.estado()?.acta));
+  readonly motor = computed(() => textoDelMotor(this.estado()?.motor));
+  readonly lineas = computed(() => lineasDeTareas(this.estado()?.tareas));
+  readonly espera = computed(() => totalQueEspera(this.estado()?.tareas));
+  readonly viejas = computed(() => tomadasViejas(this.estado()?.tomadas, this.ahora()));
+  readonly soySupervisor = computed(() => esSupervisorDelFolio(this.estado()?.supervisores, this.auth.user()?.sub));
+  readonly puedeTercerConteo = computed(() => this.soySupervisor() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa);
+  /** Cada contador con su último veredicto de muestra (la ronda más alta). */
+  readonly contadores = computed(() => {
+    const e = this.estado();
+    if (!e) return [];
+    return e.contadores.map((c) => {
+      const v = e.veredictos.filter((x) => x.user_id === c.user_id).sort((a, b) => b.ronda - a.ronda)[0];
+      return {
+        user_id: c.user_id,
+        nombre: c.nombre || 'Sin nombre',
+        termino: c.termino,
+        muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
+      };
+    });
+  });
+  /** La tira de cifras: lo que espera, el tercer conteo, lo atorado y los anaqueles. ⛔ Sin tablero, NO MEDIDO (no «0 de 0»). */
+  readonly cifras = computed<MetricStripItem[]>(() => {
+    const e = this.estado();
+    const tercer = (e?.tareas ?? []).find((t) => t.tipo === 'tercer_conteo')?.pendiente ?? 0;
+    const b = this.tablero();
+    const anaqueles: MetricStripItem = this.tableroFalla() || !b
+      ? { label: 'Anaqueles cerrados', value: '—', format: 'text', state: 'no_medido', stateNote: 'No se pudo leer el tablero de anaqueles.' }
+      : { label: 'Anaqueles cerrados', value: `${b.resumen.terminados} de ${b.resumen.libres + b.resumen.tomados + b.resumen.terminados}`, format: 'text' };
+    return [
+      { label: 'Tareas que esperan', value: this.espera(), format: 'number' },
+      { label: 'Terceros conteos sin tomar', value: tercer, format: 'number', tone: tercer ? 'warn' : 'default' },
+      { label: `Tomadas hace más de ${this.limite} min`, value: this.viejas().length, format: 'number', tone: this.viejas().length ? 'warn' : 'default' },
+      anaqueles,
+    ];
+  });
+  readonly anaquelesTomados = computed(() =>
+    (this.tablero()?.racks ?? []).filter((r) => r.holder).sort((a, b) => (b.minutos_sin_capturar ?? -1) - (a.minutos_sin_capturar ?? -1)),
+  );
+
+  readonly textoDeCondicion = textoDeCondicion;
+
+  constructor() {
+    this.cargar();
+    // Se relee sola cada minuto mientras la pestaña está a la vista; el botón «Actualizar» queda para no esperar.
+    interval(60_000)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') this.cargar();
+      });
+  }
+
+  cargar(): void {
+    if (!this.countId || this.cargando()) return;
+    this.cargando.set(true);
+    this.api
+      .estado(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (e) => {
+          this.estado.set(e);
+          this.error.set(null);
+          this.cargando.set(false);
+          this.cargadoEn.set(Date.now());
+          this.ahora.set(Date.now());
+        },
+        error: (e) => {
+          this.cargando.set(false);
+          this.error.set(e?.status === 403 ? 'No tienes permiso para supervisar este folio.' : e?.status === 404 ? 'Ese folio no existe.' : e?.error?.code === 'NO_ES_13_13' ? 'Este folio no es un inventario 13+13.' : textoDeError(e));
+        },
+      });
+    this.svc
+      .rackBoard(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (b) => {
+          this.tablero.set(b);
+          this.tableroFalla.set(false);
+        },
+        error: () => {
+          this.tablero.set(null);
+          this.tableroFalla.set(true);
+        },
+      });
+  }
+
+  textoDeStatus(s: string): string {
+    return ({ counting: 'contando', review: 'en revisión', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
+  }
+
+  irARecontar(): void {
+    this.router.navigate(['/almacen/inventory/recuento'], { queryParams: { folio: this.countId } });
+  }
+
+  soltar(tareaId: string, quien: string): void {
+    if (this.soltando()) return;
+    this.soltando.set(tareaId);
+    this.api
+      .soltar(this.countId, tareaId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.soltando.set(null);
+          this.toast.add({ severity: 'success', summary: 'Tarea soltada', detail: `La tarea de ${quien} vuelve a estar libre.` });
+          this.cargar();
+        },
+        error: (e) => {
+          this.soltando.set(null);
+          this.toast.add({ severity: 'warn', summary: 'No se soltó', detail: textoDeError(e) });
+          this.cargar();
+        },
+      });
+  }
+
+  buscar(): void {
+    const q = this.q.trim();
+    if (!q || this.buscando()) return;
+    this.buscando.set(true);
+    this.busquedaVacia.set(false);
+    this.svc
+      .buscarProductosDelFolio(this.countId, q, null, 8)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.buscando.set(false);
+          this.candidatos.set(r.productos ?? []);
+          this.busquedaVacia.set(!(r.productos ?? []).length);
+        },
+        error: (e) => {
+          this.buscando.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se pudo buscar', detail: textoDeError(e) });
+        },
+      });
+  }
+
+  verTeorico(p: BuscadorProducto): void {
+    if (this.pidiendoTeorico()) return;
+    this.pidiendoTeorico.set(p.product_id);
+    this.api
+      .teorico(this.countId, p.product_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (t) => {
+          this.pidiendoTeorico.set(null);
+          this.teorico.set(t);
+          this.teoricoNombre.set(p.nombre);
+          this.candidatos.set([]);
+          this.cargar();
+        },
+        error: (e) => {
+          this.pidiendoTeorico.set(null);
+          this.toast.add({ severity: 'warn', summary: 'No se mostró el teórico', detail: textoDeError(e) });
+        },
+      });
+  }
+
+  otroTeorico(): void {
+    this.teorico.set(null);
+    this.teoricoNombre.set('');
+    this.q = '';
+    this.busquedaVacia.set(false);
+  }
+}

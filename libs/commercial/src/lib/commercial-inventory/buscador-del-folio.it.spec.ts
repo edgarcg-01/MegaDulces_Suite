@@ -13,7 +13,7 @@
  *  6. Por código: el código de barras de la CAJA encuentra el producto, con su presentación.
  *  7. `resolveProduct` (el otro consumidor de la consulta movida) sigue identificando por nombre.
  *
- * ⛔ Sólo corre con `TP_IT_DB` apuntando a la base LOCAL conocida (se compara el `system_identifier`).
+ * ⛔ Sólo corre con `TP_IT_DB` apuntando a una base LOCAL que no sea prod (se compara el `system_identifier`).
  */
 import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
@@ -23,7 +23,6 @@ import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
-const LOCAL_SYSTEM_ID = '7643983601831929032';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = (f: string) => `../../../../../database/migrations-newdb/${f}`;
 
@@ -78,7 +77,8 @@ suite('[ICR.Z1.18] buscador de productos del folio (Postgres real, transacción 
     knex = knexFactory({ client: 'pg', connection: URL, pool: { min: 1, max: 1 } });
     const { rows } = await knex.raw('SELECT system_identifier::text AS sid FROM pg_control_system()');
     if (rows[0].sid === PROD_SYSTEM_ID) throw new Error('⛔ TP_IT_DB apunta a PRODUCCIÓN. Abortado.');
-    if (rows[0].sid !== LOCAL_SYSTEM_ID) throw new Error(`⛔ TP_IT_DB no es la base local conocida (${rows[0].sid}). Abortado.`);
+    // `[ICR.13+13.O3]` Antes exigía UNA base local (la de una laptop): en el CI y en otra máquina abortaba y las
+    // pruebas salían SALTADAS, que se leían igual que verdes. La guarda es: host local (arriba) y no-prod (esta línea).
     trx = await knex.transaction();
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
     if (!(await existe('commercial.v_product_bin_location'))) await migUp(MIG('20261127150434_icr_c0_v_product_bin_location.js'), trx);

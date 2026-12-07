@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4122 KB, 17173 líneas, 78 secciones.
+> **Índice navegable** — 4135 KB, 17184 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -10,81 +10,81 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
-| 227 | 4982 | 1125 | 🎯 EN PROGRESO |
-| 4999 | 5036 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
-| 5037 | 5070 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
-| 5071 | 5155 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
-| 5156 | 5259 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
-| 5260 | 5326 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
-| 5327 | 5430 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
-| 5431 | 5514 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
-| 5515 | 5684 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
-| 5685 | 5747 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
-| 5748 | 5820 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
-| 5821 | 5872 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 5873 | 6896 | 329 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 6897 | 6910 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 6911 | 6935 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 6936 | 6958 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 6959 | 6997 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 6998 | 8031 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 8032 | 8216 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 8217 | 8259 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 8260 | 8337 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 8338 | 8431 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 8432 | 8567 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8568 | 8584 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8585 | 8639 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8640 | 8707 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8708 | 8960 | 20 | Fase CH — Checadores / Control de asistencia |
-| 8961 | 9026 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 9027 | 9054 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 9055 | 9221 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 9222 | 9250 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 9251 | 9661 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9662 | 9724 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9725 | 9854 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 9855 | 9917 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 9918 | 10078 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 10079 | 10149 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 10150 | 10198 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 10199 | 10231 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 10232 | 11300 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 11301 | 11432 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11433 | 11486 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11487 | 11526 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11527 | 11579 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11580 | 11646 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11647 | 11809 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11810 | 12093 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 12094 | 12261 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 12262 | 14692 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14693 | 14701 | 1 | Fase RR — Ventas por ruta |
-| 14702 | 15021 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 15022 | 15032 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 15033 | 15053 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 15054 | 15064 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 15065 | 15076 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 15077 | 15136 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 15137 | 15564 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15565 | 15579 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15580 | 15621 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15622 | 15792 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15793 | 15824 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15825 | 16133 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16134 | 16209 | 111 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16210 | 16218 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16219 | 16340 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16347 | 16356 | 1 | 📝 Convenciones |
-| 16357 | 16396 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16397 | 16415 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16416 | 16468 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16469 | 16948 | 240 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 16949 | 16979 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 16980 | 17001 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17002 | 17051 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17052 | 17103 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17104 | 17263 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 4993 | 1138 | 🎯 EN PROGRESO |
+| 5010 | 5047 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5048 | 5081 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5082 | 5166 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5167 | 5270 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5271 | 5337 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5338 | 5441 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5442 | 5525 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5526 | 5695 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5696 | 5758 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5759 | 5831 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5832 | 5883 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5884 | 6907 | 329 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6908 | 6921 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6922 | 6946 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6947 | 6969 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 6970 | 7008 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7009 | 8042 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8043 | 8227 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8228 | 8270 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8271 | 8348 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8349 | 8442 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8443 | 8578 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8579 | 8595 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8596 | 8650 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8651 | 8718 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8719 | 8971 | 20 | Fase CH — Checadores / Control de asistencia |
+| 8972 | 9037 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9038 | 9065 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9066 | 9232 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9233 | 9261 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9262 | 9672 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9673 | 9735 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9736 | 9865 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9866 | 9928 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9929 | 10089 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10090 | 10160 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10161 | 10209 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10210 | 10242 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10243 | 11311 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11312 | 11443 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11444 | 11497 | 38 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11498 | 11537 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11538 | 11590 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11591 | 11657 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11658 | 11820 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11821 | 12104 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12105 | 12272 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12273 | 14703 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14704 | 14712 | 1 | Fase RR — Ventas por ruta |
+| 14713 | 15032 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15033 | 15043 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15044 | 15064 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15065 | 15075 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15076 | 15087 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15088 | 15147 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15148 | 15575 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15576 | 15590 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15591 | 15632 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15633 | 15803 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15804 | 15835 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15836 | 16144 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16145 | 16220 | 111 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16221 | 16229 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16230 | 16351 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16358 | 16367 | 1 | 📝 Convenciones |
+| 16368 | 16407 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16408 | 16426 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16427 | 16479 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16480 | 16959 | 240 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16960 | 16990 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 16991 | 17012 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17013 | 17062 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17063 | 17114 | 58 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17115 | 17274 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -239,6 +239,17 @@ Y se actualiza el símbolo al avanzar:
 - [ ] **[ICR.Z.A3]** 🧪 2026-12-02 Una sola fuente de los indicadores en libs (los scripts la importan; mismas filas contra prod), `GET :id/indicators` con el **reporte final** (resultado neto y bruto sin IVA, cascada por causa, diferencias por producto con «qué se hace», controles) y `GET :id/items/:itemId/trail` (rastro de un producto). Agente G (`d9745c9d6`), 34 pruebas. El rastro bajó de ~1.0 s a 121–229 ms con resultado idéntico contra prod. Sin soltar ([bitácora](FASES/FASE_ICR_ANEXO_BITACORA_DE_AGENTES_2026-12-02.md)).
 - [x] **[ICR.Z.D1]** ✅ 2026-12-01 Se adopta el cuadre a cero (firmada por Edgar).
 - [ ] **[ICR.Z.D]** 🔨 Decisiones (al 2026-12-04, [plan §20](FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md)). ✅ Edgar, 3-dic: D-F1 (opción C) y D-F8 (muestra por contador). ✅ Edgar, 4-dic: D-F2 (±2 % o 1 pieza), D-F3 (exactitud ≥ 95 %), D-F6 (13 + 13; 3 % y 15 %), D-F9 (se conserva el filtro de Kepler), D-F10 (alto temprano de 15 min), D-F11 (el cierre se niega por estructura; el mapa es una lista de un toque), D-F12 (forzar con motivo y marca), D-F13 (el folio real sólo se abre con la firma de Edgar), D-F14 (ayuda por niveles, nunca el mismo nivel a dos personas). Ya no aplican: D-Z2 (la reemplazó D-F1), D-Z3 (la reemplazó D-F2) y D-Z8 (la piloto se hizo en Yurécuaro). ✅ Edgar, 4-dic: D-F7 (dueños Edgar y Claude; ensayo lun 2027-01-04, inventario mar 2027-01-05 en La Piedad Abastos; tablero #129). Abiertas sin bloquear: D-Z4 aprobación (después de medir costos), D-Z5 contar en domingo, D-Z7 donataria, D-Z9 y D-Z10 fiscales.
+- [ ] **[ICR.13+13.O3]** 🧪 2026-12-04 Red de pruebas del inventario: job `pruebas-inventario` en el CI (bloquea, sin `continue-on-error`) y compuerta `scripts/check-pruebas-del-inventario.js` (rojo ante una falla o un salto no declarado, una deuda vencida o huérfana; `--self` 12 de 12). Línea base local contra Postgres real: 897 pruebas, 877 verdes, 20 rojas, todas declaradas con su objetivo. Falta: verlo verde en el CI real. [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md)
+- [ ] **[ICR.13+13.O2]** 🧪 2026-12-04 Modelo ejecutable del 13+13 (`commercial-inventory/trece-mas-trece/`): reglas, folio con bitácora, las 8 invariantes recalculadas por un segundo camino independiente y un piso simulado con semilla; 29 pruebas, 5 de 5 mutaciones cazadas. Wilson y sorteo con semilla en `platform-core` (10 pruebas). Hallazgos M1–M4 en la [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md).
+- [ ] **[ICR.13+13.O6.C0]** 🧪 2026-12-04 La estructura del 13+13 en la base (migración `20261204163437`, pedido de Edgar: «lo primero es generar la estructura»): método, parámetros y semilla en el folio; la cola de recuento ciego extiende `inventory_count_recounts`; el acta con sus cinco condiciones extiende `inventory_count_coverage_acts`; rol `recounter` y `work_finished_at` (cuándo la cola terminó al contador; sólo un contador); nueva `inventory_count_book_views` (quién vio el teórico). Las reglas 5 y 8 son CHECK; el nivel declarado vacío es un renglón sin producto (índice único con COALESCE). 20 pruebas negativas en verde (`estructura.it.spec.ts`); cazaron un CHECK que un NULL dejaba pasar. Falta: aplicarla en prod (fuera de horario, una por una). [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md)
+- [ ] **[ICR.13+13.O6.C1]** 🧪 2026-12-04 El motor del 13+13: el modelo decide y la base es su bitácora. `reconciliador.ts` reconstruye el folio desde la base (`entradas-de-la-base.ts` + `repeticion.ts`) y escribe la diferencia: inserta lo que el modelo pide, cancela con motivo lo que ya no pide, pausa el folio en el alto temprano; idempotente. Enganchado en la cola real: `openCount` con `method: 'trece_mas_trece'` (parámetros, firmante y semilla congelados), `takeNext` (el recontador no cuenta, respeta la pausa, al quedarse sin nada TERMINA al contador y se sortea su muestra), `finish` (motor al cerrar), `join` negado (regla 4) y sin montón. El motor nunca frena el conteo (corre después, en su transacción; si falla, NO MEDIDO y lo reintenta la siguiente acción). Modelo indexado: folio de 60×2,500×12 de 42.5 s a 38–68 ms con las mismas decisiones. Pruebas: `repeticion.spec` 13, `reconciliador.it.spec` 11, `enganches.it.spec` 9, con 10 mutaciones cazadas. Falta: C3 y O4 con una transacción por acción (C2 en el renglón siguiente). Hallazgos C1-1…C1-6 en la [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md)
+- [ ] **[ICR.13+13.O6.C2]** 🧪 2026-12-04 La API del recuento 13+13: cada acción pasa por el modelo ANTES de escribir (una sola implementación de las reglas). `trece-mas-trece/recuento13.service.ts` + `recuento13.controller.ts` bajo `counts/:id/trece/`: `recuento/siguiente` (FIFO de lo que el modelo deja tomar a esa persona; sin tareas dice por qué), `recuento/:tarea/hacer` (cantidad, encontrado o vistos; motor en la misma respuesta y la siguiente tarea ya tomada), `recuento/:tarea/soltar` (dueño o supervisor del folio), `estado` y `teorico` (SUPERVISAR; la huella va antes de responder y suelta la tarea de ese producto). Ninguna respuesta de recuento ni el estado llevan cantidades. Guards: `NoContadorDelFolioGuard` ahora cierra al contador Y al recontador en un 13+13 (antes sólo folios de doble vuelta: hueco de ceguera); `ContarOAsignadoGuard` abre por ruta a otros papeles con `@PapelesDelFolio` (sin tocar su constructor, #414). Modelo: el barrido perdía el segundo nivel del mismo producto y el testigo de la regla 7 copiaba el defecto; corregidos los dos. Pruebas: `recuento13.it.spec` 12 contra la base (el recorrido completo llega a la verdad y el acta cumple las 5), +3 y +1 en los guards, +1 en el modelo; 14 mutaciones cazadas. Falta: que las pantallas de supervisor existentes dejen huella del teórico en un 13+13 (C3/O5), el alta de producto desde el barrido (deuda con nombre), C3 y O4. Hallazgos C2-1…C2-5 en la [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md)
+- [ ] **[ICR.13+13.O6.C3]** 🧪 2026-12-05 Las pantallas del 13+13. «Recontar» en el teléfono (`/almacen/inventory/recuento`: la tarea, su unidad y un botón; la siguiente llega en la misma respuesta); el panel del supervisor (`/almacen/inventory/sessions/:id/trece`: la primera condición que detiene el acta, lo que espera por tipo, «Soltar», y el teórico de un producto con el aviso antes); «Abrir folio» con método y «Asignar» con recontadores de fuera; la entrada en «Mi trabajo»; la ayuda `inventario-13-13`. En el servidor: `POST :id/assignments` acepta `recounter` (C3-1); el cuerpo de «Abrir folio» se ejerce contra la base con el literal de la pantalla (C3-2, regla 13); el guard de ceguera cierra al supervisor del folio las rutas sin marca (C3-3, `SUPERVISOR_CIEGO_DEL_13_13`); `GET trece/mios`; la unidad de la tarea y del teórico sale del resolvedor del conteo (`unit_label` viene vacío en un folio total). Teléfono del contador: en la pausa del alto temprano dice cuándo se reanuda y vuelve a pedir anaquel solo (antes se quedaba sin salida). Pruebas: 91 de frontend (86 en 7 archivos nuevos, 5 en `mi-trabajo`) y 9 de backend (`recuento13.it.spec` 18 contra la base, 3 de arranque); 41 mutaciones en rojo (27 de frontend, 14 de backend), cada una con su control; compuerta del inventario 980 pruebas, sólo las 20 rojas declaradas. Hallazgos C3-4…C3-11. ⛔ Sin validación visual (390 px, 44 px: se mide en el ensayo). Falta: la firma del acta 13+13 (ruta y firmante: D-F13, de Edgar), O4 y el commit. Detalle en la [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md).
+- [ ] **[ICR.13+13.O4]** 🧪 2026-12-05 El simulador de piso: la jornada 13+13 completa con los servicios reales y sin gente (`trece-mas-trece/simulador-de-piso.it.spec.ts`, `simulador-de-piso.arnes-it.ts`, `base-desechable.arnes-it.ts`). Cada corrida vive en una copia de la base de prueba que se borra al terminar; cada acción es una transacción confirmada; ningún identificador sale al azar, así que la misma semilla da la misma huella en dos bases. Escenarios: K2 (a mano, cada caso de §2), K1 (piso perfecto), K3 (el que se equivoca siempre), K4 (alto temprano) y K5 (tamaño La Piedad: 60 anaqueles, 2,500 productos, 12 contadores; a pedido con `SIM13_K5=1`, 5 minutos). Arreglado en el producto: la tarea de recuento de un folio total salía sin la clave del producto (O4-1); una tarea que el motor cancela mientras alguien la trae dejaba a esa persona atorada, y ahora el servicio contesta `TAREA_CANCELADA` y la pantalla «Recontar» la retira y pide la siguiente (O4-2); el orden de la fila de recuento dependía del identificador (O4-3). ⚠️ Medido y sin decidir: el alto temprano llega con todos los anaqueles cerrados y no pausa nada (O4-4, D-O4-1); un producto que está en dos lugares, con uno brincado, se da de baja en parte: 11 de 2,575 en K5, todos de menos (O4-5, D-O4-2). Pruebas: 42 del simulador (más 3 de K5 a pedido), 1 nueva en `recuento13.it.spec`, 1 en `reconciliador.it.spec` y 4 de frontend; 8 roturas de la base, cada una con su veredicto; 18 mutaciones de servicios (el simulador ve 15; las otras 3 las ven la API, el motor y los enganches) y 10 de la pantalla, en rojo; compuerta del inventario 1,024 pruebas, sólo las 20 rojas declaradas (la de la mini-simulación se re-apuntó de O4 a O15). Con el folio de La Piedad, en la base local: anotar un renglón 15 ms, hacer un recuento 0.2 s. ⛔ Sin validación visual del cambio de «Recontar»; el simulador no ejerce guards, RLS, dos acciones a la vez ni el teléfono sin red; falta verlo en el CI y el commit. Detalle en la [spec §10](FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md).
+- [ ] **[ICR.13+13.O7]** 🧪 2026-12-06 El catálogo de escenarios del 13+13: 385 escenarios con ID y semilla sobre el simulador de piso (`trece-mas-trece/catalogo-de-escenarios.arnes-it.ts`, `revision-del-catalogo.arnes-it.ts`, `respuestas-de-las-fallas.arnes-it.ts`, `catalogo-de-escenarios.it.spec.ts`, `catalogo-de-escenarios.spec.ts`). Cuatro familias: 35 fallas simples, 228 variantes del camino normal, 120 combinadas y 2 repeticiones sintéticas de Yurécuaro. Medido en la base local: 385 de 385 pasan (cada producto fuera de su verdad tiene una causa admitida o un defecto declarado); de 33 fallas simples el servicio frena 6, el método corrige 16, el acta avisa 3 y 8 no se cubren; la repetición de tamaño real deja 97.5 % de los productos en su verdad con 27 de 28 contadores escalados. Diez hallazgos (O7-1 a O7-10); el que dejaba un número mal (O7-10) se arregló después en `[ICR.13+13.O5]`. 30 mutaciones, la familia F ve 25 y las otras 5 tienen su razón escrita. ⛔ Falta: verlo en el CI; O7-1 y O7-2 siguen rojas declaradas y esperan D-O7-1; permisos, simultaneidad y teléfono NO MEDIDOS aquí. Detalle en la especificación, §10 «O7 · hecho en local».
+- [ ] **[ICR.13+13.O5]** 🧪 2026-12-06 Los arreglos del conteo del 13+13, en el servidor (`trece-mas-trece/no-aplica-al-13.ts`, `inventory-count.service.ts`, `inventory-rack-queue.service.ts`, `compuerta/compuerta.service.ts`, `trece-mas-trece/recuento13.service.ts`) y en el teléfono (`inventory-offline.service.ts`, `offline-wipe.ts`, `conteo-niveles.ts`, `comercial-inventory-count.component.ts`). Diez arreglos, cada uno de rojo a verde: en un 13+13 las puertas del método anterior contestan 409; el anaquel no cierra sin sus niveles ni con capturas por subir; la captura sólo suma; todo nivel sin captura se pregunta y los vacíos se confirman nombrándolos; el envío tiene tiempo límite; cerrar sesión no borra lo que no ha subido; «Anotar» dice cuando no guardó; la tarea de recuento dice dónde vio el producto un barrido (O7-10). Seis revisiones a ciegas y cinco rondas de arreglos sobre lo que encontraron; casi todo cayó en «Deshacer» una captura de la que el teléfono no sabe si entró al folio. La última ronda metió dos regresiones, la sexta revisión las mostró y se retiraron. Medido en local: servidor 1,120 pruebas con 15 rojas declaradas (saldadas las 8 con deuda de O5); teléfono 102 archivos y 1,251 pruebas, todas verdes; mutaciones del servidor 20 de 20, del teléfono 103 de 103 (102 en la pasada completa; la que faltaba pidió una prueba nueva), y las 30 de O7 igual que antes (25 vistas); catálogo 384 de 384, con 11 escenarios mejor y ninguno peor; «el barrido lo vio y se perdió» pasa a cero. ⛔ Falta: verlo en el CI y en un teléfono real (sin validación visual); el servidor no cancela una captura «sin nombre» deshecha (D-O5-3); D-O5-1 (preguntar cada nivel sin captura aplica a todos los folios) y D-O5-2 esperan a Edgar; O7-1 y O7-2 siguen declaradas. Detalle en la especificación, §10 «O5 · Los arreglos del conteo — hechos en local».
+- [ ] **[ICR.13+13.O8]** 🧪 2026-12-06 El plan B del 13+13 y el defecto del motor que encontró. Un script de sólo lectura (`database/scripts/icr/plan-b-13-13.js`) saca de la base las listas de recuento dirigido, búsqueda, muestra y barrido **sin usar el motor** (copia propia de la tolerancia, los cajones, el pliegue y el sorteo, amarrada con prueba de paridad en `trece-mas-trece/plan-b.spec.ts`); las listas son ciegas y dicen quién no puede recontar cada renglón. Medido en la base local (`plan-b.it.spec.ts`): en 20 pisos terminados, 9 detenidos a medio contar y 6 tecleados en cajas, cada lista es idéntica a las tareas vivas del motor. ⛔ **Hallazgo O8-1, corregido:** el motor (`trece-mas-trece/entradas-de-la-base.ts`) repartía con `quantity` (lo tecleado, «7» cajas) y no con `quantity_native` (lo convertido a la unidad de Kepler, «70», que es lo que el servicio suma en `count_1`); todo lo tecleado en cajas se habría ido a recuento. Lo vio la corrida sobre el folio real de Yurécuaro (prod, sólo lectura), no la paridad: el script copiaba la misma lectura y el simulador nunca tecleaba en cajas. De rojo a verde: el mismo piso en piezas y en cajas abría 122 y 212 tareas; ahora las mismas 122. Yurécuaro contra el resultado conocido, después del arreglo: 2,305 de 2,319 renglones en el mismo cajón y 14 con causa (4 ceros tecleados que hoy se buscan, 10 que sólo cambian de nombre); la suma de capturas vivas da el `count_1` guardado en 2,319 de 2,319. Mutaciones: 28 de 28 del script (23 en la pasada; 5 cerradas con cuatro pruebas nuevas y un arreglo del instrumento) y 2 de 2 del motor. Suite del inventario: 1,188 pruebas, las mismas 15 rojas declaradas. **Declarado:** de los nueve scripts de O8 se construyeron cuatro (los cinco de vigilancia y el de exactitud, no); el script no recibe recuentos en papel ni hace el escalamiento; la segunda ronda sin paridad contra el motor; una captura sin equivalencia de unidad entra con el número tecleado y se declara (D-O8-1); el catálogo completo no se volvió a correr tras el arreglo; nada en producción ni visto en un teléfono. Detalle: especificación §10 «O8 · hecho en local».
+- [ ] **[ICR.13+13.O9]** 🔨 2026-12-06 La tabla pieza por pieza del 13+13, en borrador: para cada paso del flujo, la evidencia medida, lo que no se midió, su plan B y la propuesta (especificación §10 «O9»). Cuatro piezas no tienen plan B construido (abrir el folio, el conteo, el alto temprano y el acta) y la vigilancia por regla no tiene herramienta. **Espera la firma de Edgar**; la decisión de cada pieza se toma al terminar el ensayo (O14). Junto con ella, el protocolo del día en una página (§10 «O13»), que espera su revisión y los nombres.
 - [ ] **[ICR.Z.P]** ⬜ Procedimiento operativo (§5 del plan, no es software): instructivo (P0.1), mapa con cuenta física del capitán (P1.3), presentaciones verificadas (P1.4), saneamiento de negativos (P1.6), preconteo sellado (P1.9), actas de inicio y cobertura, expediente fiscal, y **correr el análisis después de cada evento** (P3.4).
 - [ ] **[ICR.Z.P2]** ⬜ Carteles de ubicación con código de barras impresos por el sistema (para abrir y cerrar la ubicación escaneándola).
 - [ ] **[ICR.Z.T0]** 🧪 2026-12-01 Tanda de higiene y defectos vivos, **en local, sin soltar** (se suelta después del conteo del 2-dic): pantalla del contador tras 4 verificaciones independientes (la captura nunca se pierde ni pisa una más nueva; sube en orden; rechazos que se resuelven solos o en un toque); motivo obligatorio al avanzar/cancelar y reparto sólo por la cola (2 verificaciones; ya en `main`); D1–D5 (el ajuste no se aplica dos veces; cajas normalizadas; lo dado de baja no entra) + códigos de error estables; red de 26 casos contra Postgres real; 33 pruebas rancias reparadas. Pendiente: `listItems`/`getProgress`/compuerta sin equivalencia (en curso), «Fijar a mano» y notas en la pantalla del supervisor, `--no-file-parallelism` para las integraciones de commercial en el CI.

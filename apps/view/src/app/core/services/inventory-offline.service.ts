@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry } from './offline-database.service';
 import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
@@ -23,6 +23,15 @@ export interface CatalogoDelTelefono {
   units_available: { unit: string; factor: number | null; factor_origen: string | null; es_nativa: boolean }[];
   barcodes: { barcode: string; unit: string | null }[];
 }
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (D6) **El envío de una captura tiene un minuto**, igual que el de una visita. Sin límite, un
+ * envío que el servidor nunca contesta detenía a todos los demás: la cola manda de una en una.
+ */
+export const ENVIO_DE_CAPTURA_TIMEOUT_MS = 60_000;
+
+/** Lo que pasó en una tanda de envío. */
+export interface ResultadoDeSubir { synced: number; failed: number; discarded: number; ambiguous: number; rejected: number }
 
 /** `[ICR.T0]` Una captura con el nombre del producto, para no mostrarle a nadie un UUID. */
 export type CapturaConNombre = InventoryScanPending & { nombre: string | null };
@@ -247,7 +256,8 @@ export class InventoryOfflineService {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
     const ahora = Date.now();
     const bandeja = (await this.db.inventoryScans.toArray())
-      .filter((x) => x.count_id === countId && x.estado === 'ambiguo' && !x.sincronizado && !!x.barcode && !!x.scan_uuid)
+      // (tercera revisión a ciegas, 4) Nunca un deshacer: aquí se reenvía SIN `undo_of`, y entraría como una captura.
+      .filter((x) => x.count_id === countId && x.estado === 'ambiguo' && !x.sincronizado && !!x.barcode && !!x.scan_uuid && !(x as CapturaEnCola).undo_of)
       .filter((x) => ahora - (this.ultimaConsultaPorEscaneo.get(x.scan_uuid) ?? 0) >= 30_000);
     for (const x of bandeja) this.ultimaConsultaPorEscaneo.set(x.scan_uuid, ahora);
     let nombradas = 0;
@@ -260,6 +270,9 @@ export class InventoryOfflineService {
           }),
         );
         if (res?.duplicate) {
+          // (cuarta revisión a ciegas) Primero se suelta el deshacer: si la aplicación muere entre las dos
+          // escrituras, queda un deshacer que sale solo, no uno que espera media hora.
+          await this.soltarElDeshacerDe(x.scan_uuid);
           await this.db.inventoryScans.update(x.scan_uuid, { sincronizado: true, estado: 'pendiente', motivo_descarte: undefined, candidatos: undefined });
           this.nombradasPorElSupervisor.update((a) => [...a.filter((y) => y.scan_uuid !== x.scan_uuid), { scan_uuid: x.scan_uuid, nombre: res.product_name ?? null }]);
           nombradas++;
@@ -268,6 +281,24 @@ export class InventoryOfflineService {
     }
     if (nombradas) await this.refreshPending();
     return nombradas;
+  }
+  /**
+   * ⛔ `[ICR.13+13.O5]` (tercera revisión a ciegas, 1) Lo que la persona deshizo YA entró al folio (el supervisor lo
+   * nombró): su deshacer, que el servidor venía rechazando con «esa captura no está en el folio», deja de esperar
+   * el reintento (hasta 30 min) y sale en la siguiente tanda. Sin esto el 12 quedaba vivo en el folio media hora.
+   */
+  private async soltarElDeshacerDe(scanUuid: string): Promise<void> {
+    const suyos = ((await this.db.inventoryScans.toArray()) as CapturaEnCola[])
+      .filter((u) => u.undo_of === scanUuid && !u.sincronizado && u.estado === 'rechazado');
+    for (const u of suyos)
+      await this.db.inventoryScans.update(u.scan_uuid, { estado: 'pendiente', motivo_descarte: undefined, proximo_intento: undefined, solo_manual: undefined, rechazos: 0 });
+  }
+  /** (tercera revisión a ciegas) La captura y su deshacer salen de la cola JUNTAS: un corte entre los dos borrados dejaba un deshacer huérfano, rechazado sin fin. */
+  private tirarLasDos(captura: string, deshacer: string): Promise<void> {
+    return this.db.transaction('rw', this.db.inventoryScans, async () => {
+      await this.db.inventoryScans.delete(captura);
+      await this.db.inventoryScans.delete(deshacer);
+    });
   }
   quitarLoCuentaOtro(scanUuid: string) {
     this.loCuentaOtro.update((a) => a.filter((x) => x.scan_uuid !== scanUuid));
@@ -311,6 +342,8 @@ export class InventoryOfflineService {
   }
 
   private flushing = false;
+  /** `[ICR.13+13.O5]` (D5) La tanda de envío que va en camino, para que quien pide esperar la espere. */
+  private enCurso: Promise<ResultadoDeSubir> | null = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -492,10 +525,15 @@ export class InventoryOfflineService {
     // ⛔ `[ICR.T0]` Y lo RECHAZADO también va aparte: sin esto la línea decía «todo subido» en
     // verde con capturas que el servidor no aceptó.
     // `[ICR.T0]` Y lo REEMPLAZADO (hay una más nueva del mismo producto) no es ni rechazo ni pendiente.
-    const esperando = sinSubir.filter((s) => esperaAUnaPersona(s)).length;
-    const reemplazadas = sinSubir.filter(esReemplazada).length;
-    const rechazadas = sinSubir.filter((s) => s.estado === 'rechazado').length - reemplazadas;
-    const pendientes = sinSubir.length - esperando - rechazadas - reemplazadas;
+    // (cuarta revisión a ciegas, 4) Lo que la persona ya deshizo y no sube solo no se le pide a nadie: no cuenta
+    // como «esperan que digas…» ni como rechazada (las listas tampoco lo muestran). Su deshacer sí cuenta.
+    const deshechas = deshechasDe(todas);
+    const oculta = (s: InventoryScanPending) => deshechas.has(s.scan_uuid) && !subeSola(s);
+    const ocultas = sinSubir.filter(oculta).length;
+    const esperando = sinSubir.filter((s) => !oculta(s) && esperaAUnaPersona(s)).length;
+    const reemplazadas = sinSubir.filter((s) => !oculta(s) && esReemplazada(s)).length;
+    const rechazadas = sinSubir.filter((s) => !oculta(s) && s.estado === 'rechazado').length - reemplazadas;
+    const pendientes = sinSubir.length - esperando - rechazadas - reemplazadas - ocultas;
     const sinFase = sinSubir.filter((s) => subeSola(s) && !tieneFase(s)).length;
     return { total: vivas.length, pendientes, sinFase, esperando, rechazadas, reemplazadas, subidas: vivas.length - sinSubir.length };
   }
@@ -566,21 +604,58 @@ export class InventoryOfflineService {
       ...(scan.codigo_cruzado ? { codigo_cruzado: true } : {}),
     };
     await this.db.inventoryScans.put(fila);
-    await this.refreshPending();
+    // ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H4) La captura YA está guardada. Si refrescar los contadores falla no
+    // se le dice a la pantalla «no se guardó»: la persona la anotaría otra vez y entraría doble. El contador se pone
+    // al día con el siguiente refresco.
+    try { await this.refreshPending(); } catch { /* la fila está en la base */ }
   }
 
   /**
    * ⭐ `[ICR.Z1.14]` **Deshacer lo que todavía no subió**: si la captura sigue en este teléfono y
    * no se está mandando, se quita de la cola — nunca llegó al folio, así que deshacerla es que no
    * exista. Devuelve `false` si ya subió (o se está subiendo): entonces se encola un `undo_of`.
+   *
+   * ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H2) **Y también `false` si quizá sí entró**: su último envío terminó
+   * sin respuesta del servidor (se agotó el minuto, se cayó la red, 5xx). Cortar la espera en el teléfono no
+   * cancela lo que el servidor ya estaba guardando. Borrarla aquí la dejaba viva en el folio y fuera de este
+   * teléfono: «tecleé 60, deshice, anoté 6» terminaba en 66 sin que nada lo delatara. Se queda en la cola y se
+   * manda el deshacer, que sale después de ella (ver `enviarTanda`).
    */
   async quitarSiNoSubio(scanUuid: string): Promise<boolean> {
     if (this.flushing) return false;
-    const s = await this.db.inventoryScans.get(scanUuid);
-    if (!s || s.sincronizado) return false;
-    await this.db.inventoryScans.delete(scanUuid);
-    await this.refreshPending();
+    /*
+      ⛔ `[ICR.13+13.O5]` (segunda revisión a ciegas, H-E) **Leer y borrar van en UNA transacción.** Entre «no se está
+      mandando» y el borrado podía arrancar una tanda con esta fila en su foto: se borraba aquí, se mandaba allá, y
+      la captura quedaba en el folio y fuera de este teléfono. La tanda marca cada fila en otra transacción antes de
+      mandarla (`marcarEnVuelo`): o gana ésta y la tanda ya no la encuentra, o gana la tanda y aquí se ve la marca.
+      (H-A) Y un escaneo «sin nombre» tampoco se quita de aquí: el servidor lo tiene guardado.
+    */
+    const quitada = await this.db.transaction('rw', this.db.inventoryScans, async () => {
+      const s = await this.db.inventoryScans.get(scanUuid);
+      if (!s || s.sincronizado || s.sin_respuesta || esSinNombre(s)) return false;
+      await this.db.inventoryScans.delete(scanUuid);
+      return true;
+    });
+    if (!quitada) return false;
+    // (H-J) Ya se quitó: si refrescar los contadores falla no se dice «no se pudo deshacer».
+    try { await this.refreshPending(); } catch { /* la fila ya no está */ }
     return true;
+  }
+
+  /**
+   * ⛔ `[ICR.13+13.O5]` (segunda revisión a ciegas, H-B) **La marca «quizá entró» se pone ANTES de mandar.** Antes se
+   * ponía al fallar el envío: si la aplicación moría con la petición en camino (pantalla apagada, batería), la fila
+   * quedaba igual que una que nunca salió, y «Deshacer» la borraba aunque el servidor ya la hubiera guardado. La
+   * quita sólo una respuesta que demuestre que no entró. Devuelve `false` si la fila ya no está (la quitó
+   * «Deshacer» mientras arrancaba la tanda) o ya subió: entonces no se manda.
+   */
+  private marcarEnVuelo(scanUuid: string): Promise<boolean> {
+    return this.db.transaction('rw', this.db.inventoryScans, async () => {
+      const viva = await this.db.inventoryScans.get(scanUuid);
+      if (!viva || viva.sincronizado) return false;
+      if (!viva.sin_respuesta) await this.db.inventoryScans.update(scanUuid, { sin_respuesta: true });
+      return true;
+    });
   }
 
   /**
@@ -646,6 +721,19 @@ export class InventoryOfflineService {
       .filter((s) => !s.sincronizado && subeSola(s));
   }
 
+  /**
+   * `[ICR.13+13.O5]` (revisión a ciegas, H1) Las capturas de este folio que este teléfono tiene y el servidor NO:
+   * lo que sube solo, lo que espera a una persona y lo rechazado. Sin lo ya subido, sin lo descartado (su folio ya
+   * no admite conteos), sin los deshacer (no son un conteo) y sin lo que la persona ya deshizo (no cuenta). Con
+   * esto la pantalla no pregunta «¿vacío?» por un nivel cuya captura sigue aquí.
+   */
+  async sinEntrarFor(countId: string): Promise<CapturaEnCola[]> {
+    const vivas = ((await this.db.inventoryScans.where('count_id').equals(countId).toArray()) as CapturaEnCola[])
+      .filter((s) => !s.sincronizado && s.estado !== 'descartado');
+    const deshechas = new Set(vivas.map((s) => s.undo_of).filter((u): u is string => !!u));
+    return vivas.filter((s) => !s.undo_of && !deshechas.has(s.scan_uuid));
+  }
+
   /** `[ICR.T0]` Las del folio cerrado (el único rechazo terminal), con el nombre del producto. */
   async discardedFor(countId: string): Promise<CapturaConNombre[]> {
     const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
@@ -655,22 +743,20 @@ export class InventoryOfflineService {
 
   /** `[ICR.T0]` Las que el servidor rechazó por una causa que puede cambiar, con su nombre. */
   async rechazadasFor(countId: string): Promise<CapturaConNombre[]> {
-    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
-      .filter((s) => s.estado === 'rechazado' && !s.sincronizado);
-    return this.conNombre(countId, filas);
+    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    return this.conNombre(countId, sinLoDeshecho(todas.filter((s) => s.estado === 'rechazado' && !s.sincronizado), todas));
   }
 
   /** `[ICR.T0]` Las que esperan que una persona diga en qué unidad contó (409 `UNIDAD_NO_DECLARADA`). */
   async faltaUnidadFor(countId: string): Promise<CapturaConNombre[]> {
-    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
-      .filter((s) => s.estado === 'falta_unidad' && !s.sincronizado);
-    return this.conNombre(countId, filas);
+    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    return this.conNombre(countId, sinLoDeshecho(todas.filter((s) => s.estado === 'falta_unidad' && !s.sincronizado), todas));
   }
 
   /** `[ICR.M10]` Los escaneos detenidos esperando que una persona diga qué producto contó. */
   async ambiguousFor(countId: string): Promise<InventoryScanPending[]> {
-    return (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
-      .filter((s) => s.estado === 'ambiguo' && !s.sincronizado);
+    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    return sinLoDeshecho(todas.filter((s) => s.estado === 'ambiguo' && !s.sincronizado), todas);
   }
 
   /**
@@ -814,9 +900,11 @@ export class InventoryOfflineService {
     const porFolio: Record<string, number> = {};
     for (const x of sinFase) porFolio[x.count_id] = (porFolio[x.count_id] ?? 0) + 1;
     this.esperandoFasePorFolio.set(porFolio);
-    this.esperandoEleccion.set(vivas.filter(esperaAUnaPersona).length);
-    this.rechazadas.set(rechazadas.length);
-    this.reemplazadas.set(vivas.filter(esReemplazada).length);
+    // (cuarta revisión a ciegas, 4) Igual que en `resumenDelFolio`: lo deshecho que no sube solo no se cuenta.
+    const deshechas = deshechasDe(all);
+    this.esperandoEleccion.set(vivas.filter((s) => esperaAUnaPersona(s) && !deshechas.has(s.scan_uuid)).length);
+    this.rechazadas.set(rechazadas.filter((s) => !deshechas.has(s.scan_uuid)).length);
+    this.reemplazadas.set(vivas.filter((s) => esReemplazada(s) && !deshechas.has(s.scan_uuid)).length);
     const proximos = rechazadas
       .filter((s) => !s.solo_manual)
       .map((s) => (s.proximo_intento ? Date.parse(s.proximo_intento) : 0))
@@ -843,10 +931,34 @@ export class InventoryOfflineService {
       forzar?: string[];
       /** `[ICR.T0]` Reenviadas desde SU fila: salen aunque ya haya subido una más nueva (la persona vio el aviso). */
       aunqueHayaMasNueva?: string[];
+      /**
+       * ⛔ `[ICR.13+13.O5]` (D5) **Esperar al envío que ya va en camino.** Sin esto, pedir «sube lo pendiente»
+       * mientras otro envío está en curso regresa de inmediato sin haber subido nada, y quien preguntó —«Terminé»—
+       * cerraba el anaquel creyendo que el teléfono estaba al día. Con `esperar`, se espera a que termine y se
+       * manda una tanda propia. Los disparadores automáticos (cada 15 s, volver la red) no esperan: no se encolan.
+       */
+      esperar?: boolean;
     } = {},
-  ): Promise<{ synced: number; failed: number; discarded: number; ambiguous: number; rejected: number }> {
-    const out = { synced: 0, failed: 0, discarded: 0, ambiguous: 0, rejected: 0 };
-    if (this.flushing || (typeof navigator !== 'undefined' && !navigator.onLine)) return out;
+  ): Promise<ResultadoDeSubir> {
+    const nada: ResultadoDeSubir = { synced: 0, failed: 0, discarded: 0, ambiguous: 0, rejected: 0 };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return nada;
+    if (this.enCurso) {
+      if (!opts.esperar) return nada;
+      // Uno tras otro, nunca dos tandas a la vez: cada quien que espera vuelve a mirar al despertar.
+      while (this.enCurso) await this.enCurso.catch(() => undefined);
+    }
+    const tanda = this.enviarTanda(opts);
+    this.enCurso = tanda;
+    try {
+      return await tanda;
+    } finally {
+      if (this.enCurso === tanda) this.enCurso = null;
+    }
+  }
+
+  /** Una tanda de envío. ⛔ Sólo la llama `flush`, que cuida que no haya dos a la vez. */
+  private async enviarTanda(opts: { forzar?: string[]; aunqueHayaMasNueva?: string[] }): Promise<ResultadoDeSubir> {
+    const out: ResultadoDeSubir = { synced: 0, failed: 0, discarded: 0, ambiguous: 0, rejected: 0 };
     this.flushing = true;
     this.syncing.set(true);
     try {
@@ -893,7 +1005,46 @@ export class InventoryOfflineService {
         }
         pend.push(s);
       }
+      // (tercera revisión a ciegas, 3) Las que en ESTA tanda salieron y se quedaron sin respuesta: su deshacer no
+      // sale detrás (la petición puede seguir viva en el servidor, y un «no está en el folio» aún no probaría nada).
+      const sinRespuestaAhora = new Set<string>();
+      // (cuarta revisión a ciegas, 3) Las capturas que tienen un deshacer en este teléfono: al entrar, lo sueltan.
+      const conDeshacer = deshechasDe(all);
       for (const s of pend) {
+        /*
+          ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H2) **Un deshacer no sale antes que lo que deshace**, mientras lo
+          que deshace vaya a salir solo: espera a que entre. Si el servidor ya dijo con motivo que NO entró, no hay
+          nada que deshacer: se van las dos (la persona ya la había quitado). Y si lo que deshace NO va a salir solo,
+          el deshacer sale a preguntar (tercera revisión, abajo).
+        */
+        const deshace = (s as CapturaEnCola).undo_of;
+        // El blanco, si sigue en este teléfono SIN subir (si ya subió, el deshacer es un envío cualquiera).
+        let blancoSinSubir: InventoryScanPending | null = null;
+        if (deshace) {
+          const blanco = await this.db.inventoryScans.get(deshace);
+          if (blanco && !blanco.sincronizado) {
+            if (noEntro(blanco)) {
+              await this.tirarLasDos(blanco.scan_uuid, s.scan_uuid);
+              // (segunda revisión) Salieron de la cola sin entrar: quien llamó refresca sus listas.
+              out.discarded++;
+              continue;
+            }
+            /*
+              ⛔ (tercera revisión a ciegas, 3) **El deshacer sólo espera a lo que va a salir solo** (`pendiente`).
+              Esperar a un blanco que no sale —rechazado con un envío en duda, o parado en la bandeja— era esperar para
+              siempre: el deshacer quedaba «por subir» y, en un 13+13, ese teléfono no cerraba ningún anaquel.
+              En cualquier otro caso SALE, y lo que conteste el servidor es la respuesta a «¿entró?»:
+              lo aplica → sí había entrado; «esa captura no está en el folio» → no entró (abajo); un 403 → no dice nada.
+              (segunda revisión, H-A) El de un «sin nombre» también sale: su escaneo entra cuando el supervisor lo
+              nombre, y hasta entonces el servidor lo rechaza y aquí queda para reintento.
+            */
+            // Una fila de una versión anterior puede no traer `estado`: es una pendiente.
+            if ((blanco.estado ?? 'pendiente') === 'pendiente' || sinRespuestaAhora.has(blanco.scan_uuid)) continue;
+            blancoSinSubir = blanco;
+          }
+        }
+        // ⛔ (segunda revisión, H-B y H-E) Marcada ANTES de mandar; si ya no está en la cola, no se manda.
+        if (!(await this.marcarEnVuelo(s.scan_uuid))) continue;
         try {
           // ⭐ `[ICR.M13]` La respuesta se LEE. Antes se descartaba y con ella el aviso de que
           // alguien más ya había contado ese producto en otro rack.
@@ -922,8 +1073,21 @@ export class InventoryOfflineService {
               ...((s as CapturaEnCola).partes?.length ? { partes: (s as CapturaEnCola).partes } : {}),
               // `[ICR.T0]` La hora del teléfono. El servidor todavía no la lee (T2): es opcional.
               captured_at: s.captured_at ?? s.client_ts,
-            }),
+            }).pipe(timeout(ENVIO_DE_CAPTURA_TIMEOUT_MS)), // `[ICR.13+13.O5]` (D6)
           );
+          // (tercera revisión a ciegas, 3) El servidor APLICÓ el deshacer de una captura que aquí seguía «sin
+          // subir»: sí estaba en el folio. Deja de reintentarse y de listarse como rechazada. (cuarta revisión) Va
+          // ANTES de marcar el deshacer: si la aplicación muere en medio, el deshacer se reenvía y el servidor lo
+          // reconoce; al revés, la captura reaparecía como «rechazada, no ha entrado».
+          if (blancoSinSubir)
+            await this.db.inventoryScans.update(blancoSinSubir.scan_uuid, {
+              sincronizado: true, estado: 'pendiente', sin_respuesta: false,
+              motivo_descarte: undefined, candidatos: undefined, proximo_intento: undefined, solo_manual: undefined,
+            });
+          // ⛔ (cuarta revisión a ciegas, 3) Entró una captura que la persona ya había deshecho: su deshacer, que
+          // el servidor venía rechazando, deja de esperar el reintento. Queda «por subir» (un 13+13 no cierra el
+          // anaquel con el número deshecho vivo) y sale en la siguiente tanda.
+          if (!deshace && conDeshacer.has(s.scan_uuid)) await this.soltarElDeshacerDe(s.scan_uuid);
           await this.db.inventoryScans.update(s.scan_uuid, {
             sincronizado: true,
             // `[ICR.T0]` Una rechazada que por fin entró deja de estarlo.
@@ -936,9 +1100,43 @@ export class InventoryOfflineService {
           if (res?.duplicate && res.product_id && s.product_id && res.product_id !== s.product_id)
             this.nombradasPorElSupervisor.update((a) => [...a.filter((y) => y.scan_uuid !== s.scan_uuid), { scan_uuid: s.scan_uuid, nombre: res.product_name ?? null }]);
         } catch (e: any) {
+          /*
+            ⛔ `[ICR.13+13.O5]` (D6) **El servidor no contestó en un minuto.** La captura queda como estaba —pendiente:
+            se vuelve a intentar— y la TANDA SE CORTA: si la red no contesta, las que siguen esperarían lo mismo una
+            por una. Reenviarla no duplica: el servidor la reconoce por su `scan_uuid`.
+          */
+          if (e instanceof TimeoutError) {
+            // (revisión a ciegas, H2) `sin_respuesta`: quizá sí entró. «Deshacer» ya no la borra de aquí.
+            await this.db.inventoryScans.update(s.scan_uuid, { intentos_fallidos: (s.intentos_fallidos || 0) + 1, ultimo_intento: new Date().toISOString(), sin_respuesta: true });
+            out.failed++;
+            break;
+          }
+          /*
+            ⛔ (tercera revisión a ciegas, 3) **«Esa captura no está en el folio»**, contestado al deshacer de una
+            captura que NO es un «sin nombre»: el servidor la buscó por su identificador y no la tiene. Es la prueba
+            que le faltaba a «quizá entró»: no entró. Se van las dos — si la captura se quedara, volvería a salir
+            sola más tarde y entraría sin su deshacer.
+          */
+          // ⛔ (cuarta revisión a ciegas, 2) Y sólo si la captura salió con su PRODUCTO. Una que salió sólo con su
+          // código pudo quedar guardada allá como «sin nombre» y perderse esa respuesta: este teléfono no lo sabría, y
+          // «no está en el folio» sería cierto y no probaría nada.
+          if (blancoSinSubir && !!blancoSinSubir.product_id && !esSinNombre(blancoSinSubir) && e?.status === 404 && e?.error?.code === 'CAPTURA_NO_ENCONTRADA') {
+            await this.tirarLasDos(blancoSinSubir.scan_uuid, s.scan_uuid);
+            out.discarded++;
+            continue;
+          }
           // `[ICR.T0]` Una sola regla decide, escrita y probada en `cola-de-captura.fallo.ts`.
           const fallo = this.clasificar(e, s);
           const marca = { intentos_fallidos: (s.intentos_fallidos || 0) + 1, ultimo_intento: new Date().toISOString() };
+          // ⛔ `[ICR.13+13.O5]` (H2) El servidor CONTESTÓ con motivo: esta captura no entró. Deja de ser «quizá entró».
+          // ⛔ (segunda revisión, H-D) Salvo un 403: lo contesta la guarda de la ruta, ANTES de que el servicio mire si
+          // la captura ya estaba en el folio. Dice que ESTE envío no entró; de uno anterior que quedó sin respuesta no
+          // dice nada. Con 403 la marca vuelve a lo que era antes de este envío (`s` es la foto de antes de marcar).
+          // (tercera revisión a ciegas) La marca viaja en la MISMA escritura que el estado nuevo: en dos, un corte
+          // entre ambas dejaba «no entró» sobre una fila que el servidor acababa de guardar como «sin nombre».
+          const duda: { sin_respuesta?: boolean } = fallo.destino !== 'reintentar'
+            ? { sin_respuesta: (e as { status?: unknown })?.status === 403 ? !!s.sin_respuesta : false }
+            : {};
           switch (fallo.destino) {
             case 'ambiguo':
               /*
@@ -951,6 +1149,7 @@ export class InventoryOfflineService {
                 estado: 'ambiguo',
                 motivo_descarte: fallo.motivo ?? 'El código coincide con más de un producto',
                 candidatos: Array.isArray(e?.error?.candidates) ? e.error.candidates : [],
+                ...duda,
               });
               out.ambiguous++;
               break;
@@ -964,6 +1163,10 @@ export class InventoryOfflineService {
                 estado: 'ambiguo',
                 motivo_descarte: fallo.motivo ?? 'El código no casa con ningún producto',
                 candidatos: [],
+                // ⛔ (tercera revisión a ciegas, 2) El servidor la GUARDÓ como «sin nombre». Se anota como dato:
+                // deducirlo de «ambiguo sin candidatos» se perdía en cuanto la persona elegía un producto aquí.
+                guardada_sin_nombre: true,
+                ...duda,
               });
               out.ambiguous++;
               break;
@@ -980,6 +1183,7 @@ export class InventoryOfflineService {
                 estado: 'falta_unidad',
                 motivo_descarte: fallo.motivo ?? 'Di en qué unidad contaste.',
                 unidades_posibles,
+                ...duda,
               });
               out.ambiguous++;
               break;
@@ -990,6 +1194,7 @@ export class InventoryOfflineService {
                 estado: 'descartado',
                 motivo_descarte: fallo.motivo ?? 'El folio ya no admite conteos',
                 ...marca,
+                ...duda,
               });
               out.discarded++;
               break;
@@ -1001,6 +1206,7 @@ export class InventoryOfflineService {
                 motivo_descarte: fallo.motivo ?? 'Este producto lo debe contar otra persona en esta vuelta.',
                 solo_manual: 'segregacion',
                 ...marca,
+                ...duda,
               });
               out.rejected++;
               break;
@@ -1013,18 +1219,24 @@ export class InventoryOfflineService {
               const rechazos = (s.rechazos || 0) + 1;
               await this.db.inventoryScans.update(s.scan_uuid, {
                 estado: 'rechazado',
-                motivo_descarte: fallo.motivo ?? 'El servidor rechazó la captura',
+                // (quinta revisión a ciegas, 1) El deshacer de un «sin nombre» no es un rechazo cualquiera: espera.
+                motivo_descarte: blancoSinSubir && esSinNombre(blancoSinSubir) && e?.error?.code === 'CAPTURA_NO_ENCONTRADA'
+                  ? ESPERA_A_QUE_LA_NOMBREN
+                  : (fallo.motivo ?? 'El servidor rechazó la captura'),
                 rechazos,
                 proximo_intento: new Date(Date.now() + esperaTrasRechazoMs(rechazos)).toISOString(),
                 solo_manual: undefined,
                 ...marca,
+                ...duda,
               });
               out.rejected++;
               break;
             }
             default:
               // Transitorio (red, 5xx, 401/408/429, respuesta que no es de la API) → reintentar luego.
-              await this.db.inventoryScans.update(s.scan_uuid, marca);
+              // ⛔ `[ICR.13+13.O5]` (H2) Sin respuesta que diga que NO entró: quizá sí entró.
+              await this.db.inventoryScans.update(s.scan_uuid, { ...marca, sin_respuesta: true });
+              sinRespuestaAhora.add(s.scan_uuid);
               out.failed++;
           }
         }
@@ -1065,6 +1277,46 @@ function esReemplazada(s: InventoryScanPending): boolean {
   return s.estado === 'rechazado' && s.solo_manual === 'reemplazada';
 }
 
+/**
+ * `[ICR.13+13.O5]` (revisión a ciegas, H2) El servidor ya dijo, con motivo, que esta captura NO entró al folio (la
+ * rechazó, o espera a que una persona diga el producto o la unidad) y ningún envío posterior quedó sin respuesta.
+ */
+function noEntro(s: InventoryScanPending): boolean {
+  if (s.sincronizado || s.sin_respuesta || esSinNombre(s)) return false;
+  return s.estado === 'rechazado' || s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.estado === 'descartado';
+}
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (segunda revisión a ciegas, H-A) **Un escaneo «sin nombre»**: el código no casó con ningún
+ * producto (va a la bandeja de ambiguos SIN candidatos). No entró al folio, pero el servidor lo GUARDÓ como
+ * pendiente y entra cuando el supervisor le pone nombre. Para este teléfono no es «no entró»: borrarlo de aquí lo
+ * dejaba vivo allá («anoté 12, deshice, anoté 2» terminaba en 14 al nombrarlo). El ambiguo CON candidatos es otra
+ * cosa: el servidor contestó «elige cuál» y no guardó nada.
+ */
+/** `[ICR.13+13.O5]` (quinta revisión a ciegas) Lo que dice la fila del deshacer de un escaneo «sin nombre». */
+const ESPERA_A_QUE_LA_NOMBREN = 'Se deshace cuando el supervisor le ponga nombre a ese código. Avísale.';
+function esSinNombre(s: InventoryScanPending): boolean {
+  // (tercera revisión a ciegas, 2) Primero el DATO (`guardada_sin_nombre`, lo anota la respuesta del servidor); la
+  // deducción queda para las filas que guardó la versión anterior, que no lo traen.
+  return !s.sincronizado && (s.guardada_sin_nombre === true || (s.estado === 'ambiguo' && !(s.candidatos?.length)));
+}
+/**
+ * `[ICR.13+13.O5]` (tercera revisión a ciegas, 1) Las listas de «falta que hagas algo», sin lo que la persona ya
+ * deshizo (ofrecerle «Buscar el producto» por algo deshecho lo metía al folio).
+ */
+function sinLoDeshecho<T extends InventoryScanPending>(filas: T[], todas: InventoryScanPending[]): T[] {
+  // ⛔ (cuarta revisión a ciegas, 1) El DESHACER nunca se esconde. Escondido mientras su captura no subía, un
+  // deshacer rechazado con 403 de una captura que sí había entrado dejaba la pantalla en «todo lo que contaste ya
+  // se subió» con el número deshecho vivo en el folio. La fila dice «Deshacer de…».
+  const deshechas = deshechasDe(todas);
+  return filas.filter((f) => !deshechas.has(f.scan_uuid));
+}
+/** Los `scan_uuid` de las capturas que tienen en este teléfono un deshacer que todavía no sube. */
+function deshechasDe(todas: InventoryScanPending[]): Set<string> {
+  return new Set(
+    (todas as CapturaEnCola[]).filter((s) => !!s.undo_of && !s.sincronizado && s.estado !== 'descartado').map((s) => s.undo_of as string),
+  );
+}
 /** Lo que sube solo con señal (con fase ya, o en cuanto se lea): ni espera a nadie ni fue rechazado. */
 function subeSola(s: InventoryScanPending): boolean {
   return !s.sincronizado && s.estado !== 'descartado' && s.estado !== 'rechazado' && !esperaAUnaPersona(s);

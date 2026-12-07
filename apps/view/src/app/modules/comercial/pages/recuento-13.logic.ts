@@ -1,0 +1,134 @@
+import type { TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+
+/**
+ * ⭐ `[ICR.13+13.O6.C3]` Las reglas y los textos de «Recontar» (el teléfono del recontador de fuera y del supervisor en
+ * su tercer conteo), aparte del componente para probarlos sin DOM.
+ *
+ * ⛔ Nada de aquí sabe el teórico ni el primer conteo, y ningún texto dice si un recuento «coincidió»: la persona
+ * recuenta a ciegas (regla 6). Tampoco se nombra de quién es una muestra ni que un contador «escaló».
+ */
+
+/** El nombre de la tarea en el piso. Las de renglón (muestra, escalamiento, anaquel, recuento completo) se dicen igual: a quien recuenta no le toca saber por qué. */
+export function rotuloDeTarea(tipo: TipoTarea13): string {
+  switch (tipo) {
+    case 'dirigido':
+      return 'Recuento del producto';
+    case 'tercer_conteo':
+      return 'Tercer conteo';
+    case 'busqueda':
+      return 'Búsqueda';
+    case 'barrido':
+      return 'Barrido del anaquel';
+    default:
+      return 'Recuento en un nivel';
+  }
+}
+
+const porProducto = (t: Pick<TareaCiega13, 'tipo'>) => t.tipo === 'dirigido' || t.tipo === 'tercer_conteo';
+
+/** Qué hacer, en una línea. */
+export function instruccion(t: TareaCiega13): string {
+  if (t.tipo === 'barrido') return 'Anota todo producto que veas en el anaquel, nivel por nivel, con cuántas hay.';
+  if (t.tipo === 'busqueda') return 'Nadie lo encontró al contar. Búscalo en toda la sucursal y cuenta lo que encuentres.';
+  if (porProducto(t)) return 'Cuenta TODO lo que haya de este producto, esté donde esté.';
+  if (!t.producto) return 'Este nivel se declaró vacío. Revisa si de verdad no hay nada.';
+  return 'Cuenta este producto sólo en este nivel.';
+}
+
+/** La unidad en palabras para la pregunta; sin unidad no se inventa una. */
+export function palabraDeUnidad(unidad: string | null | undefined): string | null {
+  const u = (unidad ?? '').trim();
+  return u ? u : null;
+}
+
+/** La pregunta del campo de captura. */
+export function pregunta(t: TareaCiega13): string {
+  if (!t.producto) return '¿Cuántas piezas hay en el nivel? (0 si está vacío)';
+  const u = palabraDeUnidad(t.producto.unidad);
+  const verbo = t.pide === 'encontrado' ? 'encontraste' : 'hay';
+  return u ? `¿Cuántas ${u} ${verbo}?` : `¿Cuántas ${verbo}?`;
+}
+
+/** ⛔ Si el servidor no pudo leer la unidad se DICE, para que nadie cuente cajas creyendo que son piezas. */
+export function avisoDeUnidad(t: TareaCiega13): string | null {
+  if (!t.producto || t.pide === 'vistos') return null;
+  return palabraDeUnidad(t.producto.unidad) ? null : 'No se pudo leer la unidad de este producto: pregúntale a tu supervisor antes de contar.';
+}
+
+/** Dónde ir. Los códigos de anaquel y nivel son del cartel; nunca se inventa uno que no vino. */
+export function donde(t: TareaCiega13): string | null {
+  if (t.tipo === 'busqueda') return null;
+  if (porProducto(t)) {
+    const cods = t.donde_se_anoto.map((x) => x.codigo).filter((x): x is string => !!x);
+    // `[ICR.13+13.O5]` (O7-10) Donde un barrido lo vio también se cuenta: si no se dice, esa parte se vuelve a perder.
+    const barrido = (t.donde_lo_vio_el_barrido ?? []).map((x) => x.codigo).filter((x): x is string => !!x && !cods.includes(x));
+    const partes = [cods.length ? `Se anotó en: ${cods.join(' · ')}` : null, barrido.length ? `Un barrido lo vio en: ${barrido.join(' · ')}` : null].filter(Boolean);
+    return partes.length ? partes.join('. ') : 'No se sabe dónde se anotó: búscalo en toda la sucursal.';
+  }
+  if (t.tipo === 'barrido') return t.anaquel?.codigo ? `Anaquel ${t.anaquel.codigo}` : null;
+  const partes = [t.anaquel?.codigo ? `Anaquel ${t.anaquel.codigo}` : null, t.nivel?.codigo ? `nivel ${t.nivel.codigo}` : null].filter(Boolean);
+  return partes.length ? partes.join(' · ') : null;
+}
+
+/**
+ * La cantidad tecleada. Liberal en la FORMA (espacios, separador de miles con coma), estricta en el SIGNIFICADO:
+ * entero de 0 en adelante. `2.5` no se redondea: se rechaza y se dice por qué (Postel, sin adivinar).
+ */
+export function leerCantidad(texto: string | number | null | undefined): { valor: number | null; error: string | null } {
+  if (texto === null || texto === undefined || String(texto).trim() === '') return { valor: null, error: null };
+  const limpio = String(texto).trim().replace(/\s+/g, '').replace(/,(?=\d{3}(\D|$))/g, '');
+  if (!/^\d+$/.test(limpio)) return { valor: null, error: 'Escribe un número entero, de 0 en adelante.' };
+  const n = Number(limpio);
+  if (!Number.isSafeInteger(n)) return { valor: null, error: 'Ese número es demasiado grande.' };
+  return { valor: n, error: null };
+}
+
+/** Un renglón de lo anotado en el barrido, con lo que la pantalla necesita para mostrarlo. */
+export interface VistoEnPantalla extends VistoDelBarrido {
+  nombre: string;
+  nivel: string;
+}
+
+/**
+ * Agregar a lo anotado: el mismo producto en el mismo nivel se SUMA (el servidor niega dos renglones iguales), y en otro
+ * nivel queda aparte (C2-3: cuentan los dos niveles).
+ */
+export function agregarVisto(lista: readonly VistoEnPantalla[], v: VistoEnPantalla): VistoEnPantalla[] {
+  const i = lista.findIndex((x) => x.bin_id === v.bin_id && x.product_id === v.product_id);
+  if (i < 0) return [...lista, v];
+  const out = [...lista];
+  out[i] = { ...out[i], cantidad: out[i].cantidad + v.cantidad };
+  return out;
+}
+
+export function quitarVisto(lista: readonly VistoEnPantalla[], binId: string, productId: string): VistoEnPantalla[] {
+  return lista.filter((x) => !(x.bin_id === binId && x.product_id === productId));
+}
+
+/** Lo que viaja al servidor: sólo nivel, producto y cantidad. */
+export function vistosParaEnviar(lista: readonly VistoEnPantalla[]): VistoDelBarrido[] {
+  return lista.map((x) => ({ bin_id: x.bin_id, product_id: x.product_id, cantidad: x.cantidad }));
+}
+
+/**
+ * `[ICR.13+13.O4]` La tarea que está en pantalla dejó de ser de la persona: el motor la canceló (el 2.º error de una
+ * muestra cancela lo que faltaba de ella) o alguien la devolvió a la fila. Con ella ya no hay nada que hacer —ni
+ * «Listo» ni «Soltar» la aceptan—: la pantalla la retira y pide la siguiente. Devuelve el aviso, o `null` si el
+ * error es otro. Lo encontró el simulador de piso: antes la persona se quedaba con una tarea que no podía cerrar.
+ */
+export function tareaRetirada(e: unknown): string | null {
+  const codigo = (e as { error?: { code?: unknown } } | null)?.error?.code;
+  if (codigo === 'TAREA_CANCELADA') return 'Esa tarea ya no hacía falta. Va la siguiente.';
+  if (codigo === 'TAREA_NO_ES_TUYA' || codigo === 'TAREA_NO_TOMADA') return 'Esa tarea ya no la tienes tú. Va la siguiente.';
+  return null;
+}
+
+/** El error de una acción, en palabras. ⛔ Sin red no se pierde lo escrito: se dice que sigue ahí. */
+export function textoDeError(e: unknown): string {
+  const x = e as { status?: number; error?: { message?: string | string[] } } | null;
+  if (!x || x.status === 0) return 'Sin conexión. Lo que escribiste sigue aquí: vuelve a intentar.';
+  const m = x.error?.message;
+  if (Array.isArray(m)) return m.join(' ');
+  if (typeof m === 'string' && m.trim()) return m;
+  return x.status && x.status >= 500 ? 'El servidor falló. Lo que escribiste sigue aquí: vuelve a intentar.' : 'No se pudo.';
+}

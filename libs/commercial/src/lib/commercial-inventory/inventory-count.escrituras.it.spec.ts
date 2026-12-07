@@ -1104,7 +1104,9 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
 
     it('⭐ `getProgress` devuelve las notas; `cancel` agrega su motivo AL FINAL, en su línea, después del avance forzado', async () => {
       const e = await escenario([{ key: 'a', erp: 3 }, { key: 'b', erp: 4 }]);
-      const { id: folio } = await abrir(e, { notes: 'Conteo total de prueba' });
+      // `[ICR.13+13.O5]` Cíclico: la línea «[Avance forzado]» de producto por producto ya no la escribe un
+      // folio total (desde `[ICR.Z1.24]` su vuelta termina por anaqueles cerrados).
+      const { id: folio } = await abrirCiclo(e, { notes: 'Conteo total de prueba' });
       expect((await svc(U.sup).getProgress(folio)).notes).toBe('Conteo total de prueba');
 
       await contar(folio, U.ana, e.p['a'], 3);
@@ -1134,15 +1136,13 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
 
     it('⛔ el log del avance a revisión DICE cuántos no se compararon por la unidad (un cero redondo no se publica)', async () => {
       const e = await escenario([{ key: 'p', erp: 10 }]);
-      const { id: folio } = await abrir(e);
+      // `[ICR.13+13.O5]` Cíclico: un folio total ya no avanza por productos contados sino por anaqueles
+      // cerrados (`[ICR.Z1.24]`), y aquí no se reparte ninguno. Lo que se mide —la línea del log— es la misma.
+      const { id: folio } = await abrirCiclo(e);
       await contar(folio, U.ana, e.p['p'], 10, { unit: 'CJA' });
       expect(await svc(U.sup).advancePass(folio, { desde_fase: 1 })).toMatchObject({ current_pass: 2 });
       await contar(folio, U.beto, e.p['p'], 10, { unit: 'CJA' });
-      // `[ICR.UI.1]` Un folio TOTAL no pasa a revisión sin acta de cobertura de su vuelta (la firma
-      // la ejerce `compuerta/compuerta.service.it.spec.ts`; acá se da por firmada para probar el log).
-      if (!(await existe('commercial.inventory_count_coverage_acts')))
-        await migUp(MIG('20261202000427_icr_z1_6_compuerta_recuentos_muestras_fuera_y_acta.js'), trx);
-      await trx('commercial.inventory_count_coverage_acts').insert({ tenant_id: M, count_id: folio, pass: 2, signed_by: U.sup, read_at: trx.fn.now(), gate: '{}' });
+      // (Un cíclico pasa a revisión sin acta de cobertura: ésa es del folio total, `[ICR.UI.1]`.)
 
       const s = svc(U.sup);
       const logs: string[] = [];

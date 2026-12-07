@@ -38,6 +38,7 @@ import {
 } from './compuerta';
 import { cteCapturasVivas, leerCompuertaConDetalle, MUESTRA_MAX_FALLAS, MUESTRA_RENGLONES, resultadoDeMuestra } from './compuerta.sql';
 import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
+import { negarEn1313 } from '../trece-mas-trece/no-aplica-al-13';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -206,6 +207,8 @@ interface FolioDeLaCompuertaSrv {
   status: string;
   current_pass: number | null;
   blind_double_count?: boolean | null;
+  /** `[ICR.13+13.O5]` El método del folio; `null` si la base todavía no tiene la columna. */
+  method?: string | null;
 }
 
 interface FilaVueltaAnaquel {
@@ -354,7 +357,10 @@ export class InventoryGateService {
   /** El folio, o 404. Con `paraEscribir`, bloqueado (`FOR UPDATE`). */
   private async folio(trx: Knex.Transaction, countId: string, paraEscribir = false): Promise<FolioDeLaCompuertaSrv> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
-    const q = trx('commercial.inventory_counts').where({ id: countId }).first('id', 'folio', 'type', 'status', 'current_pass', 'blind_double_count');
+    // `[ICR.13+13.O5]` El método se lee por `to_jsonb` para no exigir la columna: sin la migración del 13+13 sale NULL.
+    const q = trx('commercial.inventory_counts')
+      .where({ id: countId })
+      .first('id', 'folio', 'type', 'status', 'current_pass', 'blind_double_count', trx.raw("to_jsonb(inventory_counts.*)->>'method' AS method"));
     const f = (await (paraEscribir ? q.forUpdate() : q)) as FolioDeLaCompuertaSrv | undefined;
     if (!f) throw new NotFoundException('Folio no encontrado');
     return f;
@@ -588,6 +594,8 @@ export class InventoryGateService {
     return this.tk.run(async (trx) => {
       const f = await this.folio(trx, countId, true);
       await this.exigirSupervisorDelFolio(trx, countId, uid);
+      // ⛔ `[ICR.13+13.O5]` (D1) El acta de un 13+13 es la de sus cinco condiciones, no ésta.
+      negarEn1313(f, 'firmar el acta de cobertura');
       if (f.status !== 'counting')
         throw new ConflictException(`El folio está en '${f.status}': el acta de cobertura se firma mientras se cuenta.`);
       if (!(await existe(trx, 'commercial.inventory_count_coverage_acts')))
@@ -649,6 +657,8 @@ export class InventoryGateService {
     return this.tk.run(async (trx) => {
       const f = await this.folio(trx, countId);
       await this.exigirSupervisorDelFolio(trx, countId, uid);
+      // ⛔ `[ICR.13+13.O5]` (D1, S2) «Sí está» no guarda cantidad: en un 13+13 el recuento va por su cola, a ciegas y con número.
+      negarEn1313(f, 'registrar un recuento «Sí está / No está»');
       if (f.status !== 'counting') throw new ConflictException(`El folio está en '${f.status}': los recuentos se registran mientras se cuenta.`);
       if (!(await existe(trx, 'commercial.inventory_count_recounts')))
         throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_COMPUERTA.sinMigracion, message: 'Falta la migración de recuentos (20261202000427).' });
@@ -711,6 +721,7 @@ export class InventoryGateService {
     return this.tk.run(async (trx) => {
       const f = await this.folio(trx, countId);
       await this.exigirSupervisorDelFolio(trx, countId, uid);
+      negarEn1313(f, 'declarar «fuera de recorrido»'); // `[ICR.13+13.O5]` (D1)
       if (f.status !== 'counting') throw new ConflictException(`El folio está en '${f.status}': ya no se declara.`);
       if (!(await existe(trx, 'commercial.inventory_count_out_of_route')))
         throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_COMPUERTA.sinMigracion, message: 'Falta la migración (20261202000427).' });
@@ -868,6 +879,7 @@ export class InventoryGateService {
     return this.tk.run(async (trx) => {
       const f = await this.folio(trx, countId);
       await this.exigirSupervisorDelFolio(trx, countId, uid);
+      negarEn1313(f, 'guardar la muestra por zona'); // `[ICR.13+13.O5]` (D1): la muestra del 13+13 la sortea el motor
       if (f.status !== 'counting') throw new ConflictException(`El folio está en '${f.status}': la muestra se hace mientras se cuenta.`);
       const propuesta = await this.muestra(trx, countId, z);
       if (ronda !== propuesta.ronda)

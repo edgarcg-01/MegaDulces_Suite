@@ -15,7 +15,7 @@ import type { LoCuentaOtro } from './niveles-del-rack';
 import type { PersonaEnEspera } from './inventory-level-help.service';
 import type { FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
-import { ContadorPuede, NoContadorDelFolioGuard } from './no-contador-del-folio.guard';
+import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from './no-contador-del-folio.guard';
 
 /**
  * ⭐⭐ `[ICR.M8b]` — **La puerta de la cola de racks.** Edgar, 2026-11-30: *«debemos asignar todo
@@ -113,6 +113,8 @@ export class InventoryRackQueueController {
     return this.service.release(id, body ?? {});
   }
 
+  // ⭐ `[ICR.13+13.O6.C3]` El tablero no lleva cantidades: el supervisor de un 13+13 lo usa (quién tiene qué anaquel).
+  @SupervisorDelFolioPuede()
   @Get(':id/rack/board')
   @UseGuards(RolesGuard)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)

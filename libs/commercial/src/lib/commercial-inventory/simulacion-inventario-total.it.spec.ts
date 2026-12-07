@@ -359,13 +359,13 @@ suite('[ICR.SIM] Mini-simulación de un inventario total, de punta a punta (Post
     await trx('kepler_ods.kdm1').insert({ sucursal: kcOrigen, c1: kcOrigen, c2: 'U', c3: 'D', c4: 41, c5: 1, c6: 'SIMTR1', c9: ayer, c10: destino, c43: 'N', c68: ayer, c69: '10:00' });
     await trx('kepler_ods.kdm2').insert({ sucursal: kcOrigen, c1: kcOrigen, c2: 'U', c3: 'D', c4: 41, c5: 1, c6: 'SIMTR1', c7: 1, c8: SKU.P4, c9: 8, c11: 'PZA' });
     const libro = await trx('analytics.v_inventory_count_book').where({ warehouse_id: wh }).select('sku', 'qty_stock_units');
-    nota(`libro al corte (vista del libro): ${libro.map((x: any) => `${x.sku.slice(-3)}=${Number(x.qty_stock_units)}`).join(' ')}`);
+    nota(`libro al corte (vista del libro): ${libro.map((x: any) => `${String(x.sku ?? "∅").slice(-3)}=${Number(x.qty_stock_units)}`).join(' ')}`);
     const costos = await trx('analytics.v_erp_unit_cost').where({ warehouse_id: wh }).select('sku', 'costo_unitario', 'veredicto');
-    nota(`costos (v_erp_unit_cost): ${costos.map((x: any) => `${x.sku.slice(-3)}=${x.costo_unitario}/${x.veredicto}`).join(' ')}`);
+    nota(`costos (v_erp_unit_cost): ${costos.map((x: any) => `${String(x.sku ?? "∅").slice(-3)}=${x.costo_unitario}/${x.veredicto}`).join(' ')}`);
     // (integración, [ICR.Z0.5]) El costo que de verdad valúa: el confiable de O (sólo `usable`).
     if ((await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)).rows[0].ok) {
       const conf = (await trx.raw(`SELECT p.sku::text AS sku, c.costo_unitario, c.usable, c.veredicto FROM analytics.v_inventory_unit_cost c JOIN catalog.products p ON p.id = c.product_id WHERE c.warehouse_id = ?`, [wh])).rows;
-      nota(`costo confiable (v_inventory_unit_cost): ${conf.map((x: any) => `${x.sku.slice(-3)}=${x.costo_unitario}/${x.usable ? 'usable' : 'NO'}/${x.veredicto}`).join(' ')}`);
+      nota(`costo confiable (v_inventory_unit_cost): ${conf.map((x: any) => `${String(x.sku ?? "∅").slice(-3)}=${x.costo_unitario}/${x.usable ? 'usable' : 'NO'}/${x.veredicto}`).join(' ')}`);
     }
   }, 180_000);
 

@@ -1,0 +1,98 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import {
+  LINEA_DEL_13_13, METODOS_DEL_TOTAL, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio,
+} from './comercial-inventory-sessions.component';
+
+/**
+ * `[ICR.13+13.O6.C3]` (C3-1, C3-2) La lista de folios abre un 13+13, arma su equipo con recontadores de fuera, y lleva
+ * cada 13+13 en curso a su panel.
+ *
+ * ⛔ Regla 13: el cuerpo de «Abrir folio» se fija aquí con un literal, y ese MISMO literal se ejerce contra una base
+ * real en `libs/commercial/.../trece-mas-trece/recuento13.it.spec.ts` («C3-2»). Si cambia uno, cambia el otro.
+ *
+ * ⚠️ Sin `import` de `vitest`: el runner inyecta los globales.
+ */
+const fuente = readFileSync(join(__dirname, 'comercial-inventory-sessions.component.ts'), 'utf8').split(String.fromCharCode(13)).join('');
+
+describe('[ICR.13+13.O6.C3] «Abrir folio»: el cuerpo que se manda', () => {
+  it('⭐ un 13+13: una sola vuelta y el método; ⛔ sin firmante inventado (lo firma Edgar, D-F13) — el literal que prueba la base', () => {
+    expect(cuerpoDelTotal({ warehouse_id: 'W', metodo: 'trece_mas_trece', capitan: 'U', prueba: false, anaqueles: [] })).toEqual({
+      warehouse_id: 'W',
+      type: 'full',
+      freeze_movements: true,
+      blind_double_count: false,
+      recount_threshold_pct: 5,
+      captain_user_id: 'U',
+      method: 'trece_mas_trece',
+    });
+  });
+
+  it('CONTROL: el total de siempre no cambia (doble vuelta a ciegas, sin método)', () => {
+    expect(cuerpoDelTotal({ warehouse_id: 'W', metodo: 'dos_vueltas', capitan: 'U', prueba: true, anaqueles: ['a1'] })).toEqual({
+      warehouse_id: 'W',
+      type: 'full',
+      freeze_movements: true,
+      blind_double_count: true,
+      recount_threshold_pct: 5,
+      captain_user_id: 'U',
+      aisle_ids: ['a1'],
+    });
+  });
+
+  it('el método se elige: «Dos vueltas» primero (es el de siempre) y el 13+13 dice que es de una vuelta', () => {
+    expect(METODOS_DEL_TOTAL.map((m) => m.value)).toEqual(['dos_vueltas', 'trece_mas_trece']);
+    expect(fuente).toContain("formMetodo = signal<'dos_vueltas' | 'trece_mas_trece'>('dos_vueltas');");
+    expect(LINEA_DEL_13_13).toMatch(/una sola vez/);
+    expect(LINEA_DEL_13_13).not.toMatch(/dos veces/);
+  });
+
+  it('⛔ «Abrir» de un total manda cuerpoDelTotal, no un cuerpo armado a mano al lado', () => {
+    expect(fuente).toContain('this.svc.openInventoryCount(cuerpoDelTotal({');
+    expect(fuente.split('this.svc.openInventoryCount(').length - 1).toBe(1);
+  });
+});
+
+describe('[ICR.13+13.O6.C3] «Asignar quién cuenta» en un 13+13', () => {
+  it('quien está a la vez en Contadores y en Recontadores se detecta antes de guardar', () => {
+    expect(contadoresQueRecuentan(['a', 'b'], ['b', 'c'])).toEqual(['b']);
+    expect(contadoresQueRecuentan(['a'], ['c'])).toEqual([]);
+  });
+
+  it('un cambio sólo en recontadores es un cambio (pide confirmar al descartar); sin recontadores, igual que antes', () => {
+    const base = { contadores: ['a'], supervisores: ['s'], recontadores: ['r1'] };
+    expect(hayCambiosAlAsignar(base, { ...base, recontadores: ['r1', 'r2'] })).toBe(true);
+    expect(hayCambiosAlAsignar(base, { ...base, recontadores: ['r1'] })).toBe(false);
+    expect(hayCambiosAlAsignar({ contadores: ['a'], supervisores: [] }, { contadores: ['a'], supervisores: [] })).toBe(false);
+  });
+
+  it('la tercera lista sólo sale en un 13+13, y el guardado de un 13+13 va en el orden que el servidor acepta', () => {
+    expect(fuente).toContain('@if (asignarFolio()?.method === metodo13) {');
+    expect(fuente).toContain('Recontadores de fuera');
+    const guardar = fuente.slice(fuente.indexOf('  guardarAsignacion() {'), fuente.indexOf('  load() {'));
+    // Primero las salidas de recontadores, luego contadores y supervisores, y al final los recontadores completos.
+    const iSalen = guardar.indexOf("this.svc.inventorySetAssignments(c.id, 'recounter', quedan)");
+    const iEquipo = guardar.indexOf('          equipo,');
+    const iEntran = guardar.indexOf("this.svc.inventorySetAssignments(c.id, 'recounter', this.selRecounters())");
+    expect(iSalen).toBeGreaterThan(-1);
+    expect(iEquipo).toBeGreaterThan(iSalen);
+    expect(iEntran).toBeGreaterThan(iEquipo);
+    expect(guardar).toContain('concat(');
+  });
+});
+
+describe('[ICR.13+13.O6.C3] cada 13+13 en curso se abre en su panel', () => {
+  it('en conteo o revisión, al panel; cerrado, cancelado o de dos vueltas, al detalle de siempre', () => {
+    expect(rutaDelFolio({ id: 'f', status: 'counting', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f', 'trece']);
+    expect(rutaDelFolio({ id: 'f', status: 'review', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f', 'trece']);
+    expect(rutaDelFolio({ id: 'f', status: 'cancelled', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f']);
+    expect(rutaDelFolio({ id: 'f', status: 'counting', method: 'dos_vueltas' })).toEqual(['/almacen/inventory/sessions', 'f']);
+    expect(rutaDelFolio({ id: 'f', status: 'counting' })).toEqual(['/almacen/inventory/sessions', 'f']);
+  });
+
+  it('⛔ la fila, su folio, su botón «Abrir» y el teclado van al MISMO lugar', () => {
+    expect(fuente.split('multitarea.enlaceDetalle(rutaDelFolio(c))').length - 1).toBe(3);
+    expect(fuente).toContain('this.router.navigate(rutaDelFolio(c));');
+    expect(fuente).not.toContain("multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id])");
+  });
+});

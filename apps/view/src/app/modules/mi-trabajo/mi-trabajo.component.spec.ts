@@ -2,7 +2,7 @@ import type { Mock, MockInstance } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { Observable, Subject, of, throwError } from 'rxjs';
 import type { AccesoMedido, MeContext, MePendiente, MeWork, MeZona, MisAccesos } from '@megadulces/contracts';
@@ -1831,6 +1831,61 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       const motivo = q<HTMLElement>('.mt-veredicto')[0]?.getAttribute('title') ?? '';
       expect(motivo).toContain('más de esperando');
       expect(motivo).not.toContain('NaN');
+    });
+  });
+
+  // ── `[ICR.13+13.O6.C3]` La entrada al recuento del 13+13 ──────────────────────────────────────
+  // Un recontador de fuera no trae la clave de contar ni la de supervisar: su única puerta es este aviso, y sale
+  // de sus ASIGNACIONES (`trece/mios`), no de sus permisos. Se mide con la pantalla pintada.
+  describe('[ICR.13+13.O6.C3] entrada al recuento del 13+13', () => {
+    const F = { id: 'f13', folio: 'INV-2026-00042', status: 'counting', sucursal: 'La Piedad Abastos', es_prueba: false };
+    const contestar = (cuerpo: object | null, falla?: { status: number; statusText: string }) => {
+      const r = TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/commercial/inventory/counts/trece/mios'));
+      if (falla) r.flush({ message: 'x' }, falla);
+      else r.flush(cuerpo);
+      fix.detectChanges();
+    };
+    const entradas = () => [...q<HTMLAnchorElement>('a.mt-conteo')];
+
+    it('⭐ se pregunta SIN la clave de contar, y a quien recuenta lo lleva a «Recontar»', async () => {
+      await montar({ role: 'auxiliar', perms: [], stay: true });
+      // Sin la clave CONTAR no se pregunta por conteos propios; por recuentos sí.
+      TestBed.inject(HttpTestingController).expectNone((req) => req.url.endsWith('/commercial/inventory/counts/mine'));
+      contestar([{ ...F, papeles: ['recounter'] }]);
+      expect(entradas().length).toBe(1);
+      expect(entradas()[0].textContent).toContain('Tienes recuentos en el inventario 13+13');
+      expect(entradas()[0].textContent).toContain('INV-2026-00042');
+      expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/recuento');
+    });
+
+    it('quien sólo supervisa va a SU panel, y el aviso no le dice que recuenta', async () => {
+      await montar({ role: 'auxiliar', perms: [], stay: true });
+      contestar([{ ...F, papeles: ['supervisor'] }]);
+      expect(entradas().length).toBe(1);
+      expect(entradas()[0].textContent).toContain('Supervisas el inventario 13+13');
+      expect(entradas()[0].textContent).not.toContain('Tienes recuentos');
+      expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/sessions/f13/trece');
+    });
+
+    it('con dos folios gana aquel donde recuenta (es donde tiene trabajo esperando)', async () => {
+      await montar({ role: 'auxiliar', perms: [], stay: true });
+      contestar([{ ...F, id: 'otro', folio: 'INV-2026-00041', papeles: ['supervisor'] }, { ...F, papeles: ['recounter'] }]);
+      expect(entradas().length).toBe(1);
+      expect(entradas()[0].textContent).toContain('INV-2026-00042');
+      expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/recuento');
+    });
+
+    it('CONTROL: sin folios no se pinta nada', async () => {
+      await montar({ role: 'auxiliar', perms: [], stay: true });
+      contestar([]);
+      expect(entradas().length).toBe(0);
+    });
+
+    it('si la consulta falla no hay aviso ni error en pantalla: la puerta no existe, y el resto de la página sigue', async () => {
+      await montar({ role: 'auxiliar', perms: [], stay: true });
+      contestar(null, { status: 500, statusText: 'Server Error' });
+      expect(entradas().length).toBe(0);
+      expect((fix.nativeElement as HTMLElement).querySelector('.mt-page')).not.toBeNull();
     });
   });
 });

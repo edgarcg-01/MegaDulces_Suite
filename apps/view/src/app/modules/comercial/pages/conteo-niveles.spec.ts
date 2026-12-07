@@ -85,13 +85,156 @@ describe('criterios de Edgar: qué hacer ahora, vocabulario y el Enter del lecto
   });
 });
 
-describe('[ICR.Z1.3] regla del PM: un nivel escaneado está visitado', () => {
-  it('escaneado y sin captura → vacío solo; no escaneado → se pregunta', async () => {
-    const { repartirSinVisitar } = await import('./conteo-niveles');
-    const t = tiraDeNiveles(rack, [], 'F', null);
-    const sin = nivelesSinVisitar(t);
-    expect(repartirSinVisitar(sin, new Set(['b2']))).toEqual({ preguntar: [sin[0]], vaciosSolos: ['b2'] });
-    expect(repartirSinVisitar(sin, new Set())).toEqual({ preguntar: sin, vaciosSolos: [] });
+/**
+ * ⛔ `[ICR.13+13.O5]` (D4) **Un nivel es vacío sólo si alguien lo confirma.**
+ *
+ * Aquí vivía la prueba que FIJABA el defecto («regla del PM, 2-dic: escaneado y sin captura → vacío solo»): escanear
+ * la etiqueta de un nivel, distraerse y tocar «Terminé» lo dejaba declarado vacío sin que nadie lo dijera. Se
+ * invierte: todo nivel sin captura se pregunta; «Todos están vacíos» marca y NO cierra; cierra el botón que nombra
+ * los niveles.
+ */
+describe('[ICR.13+13.O5] (D4) un nivel es vacío sólo si alguien lo confirma', async () => {
+  const m = await import('./conteo-niveles');
+  const sin = nivelesSinVisitar(tiraDeNiveles(rack, [], 'F', null)); // b1 y b2; b3 ya está declarado vacío
+
+  it('⛔ escanear o tocar la etiqueta ya no declara nada: la regla que lo hacía no existe, y el nivel donde estás parado se pregunta igual', () => {
+    expect((m as Record<string, unknown>)['repartirSinVisitar']).toBeUndefined();
+    // «b2» es el nivel actual (su etiqueta se escaneó) y no tiene captura: sigue pendiente, se pregunta.
+    expect(nivelesSinVisitar(tiraDeNiveles(rack, [], 'F', 'b2')).map((n) => n.bin_id)).toEqual(['b1', 'b2']);
+  });
+
+  it('«Todos están vacíos» MARCA cada nivel preguntado; no devuelve ninguna decisión de cierre', () => {
+    const marcadas = m.marcarTodosVacios(sin);
+    expect(marcadas).toEqual({ b1: 'vacio', b2: 'vacio' });
+    expect(m.todosMarcadosVacios(sin, marcadas)).toBe(true);
+    // Y con eso sale el botón que confirma, nombrando los niveles.
+    expect(m.textoConfirmarVacios(sin)).toBe('Confirmar vacíos: niveles 1 y 2');
+  });
+
+  it('⛔ después de «Todos están vacíos», volver a tocar «Vacío» en un nivel NO cierra (sería cerrar por la puerta de atrás)', () => {
+    const marcadas = m.marcarTodosVacios(sin);
+    const r = m.responderUnNivel(sin, marcadas, 'b1', 'vacio');
+    expect(r.decision).toBeNull();
+    expect(r.respuestas).toEqual(marcadas);
+  });
+
+  it('CONTROL: contestar «Vacío» nivel por nivel sí cierra al contestar el último (cada nivel tuvo su toque)', () => {
+    const uno = m.responderUnNivel(sin, {}, 'b1', 'vacio');
+    expect(uno.decision).toBeNull();
+    expect(m.todosMarcadosVacios(sin, uno.respuestas)).toBe(false);
+    const dos = m.responderUnNivel(sin, uno.respuestas, 'b2', 'vacio');
+    expect(dos.decision).toEqual({ cerrar: true, niveles_vacios: ['b1', 'b2'] });
+  });
+
+  it('«Me falta contarlo» manda de vuelta a ese nivel, también después de marcar todos', () => {
+    expect(m.responderUnNivel(sin, m.marcarTodosVacios(sin), 'b2', 'falta').decision).toEqual({ cerrar: false, volver_a: 'b2' });
+    expect(m.responderUnNivel(sin, {}, 'b1', 'falta').decision).toEqual({ cerrar: false, volver_a: 'b1' });
+  });
+
+  it('sin niveles preguntados no hay nada «todo marcado» (no sale un botón de confirmar vacío de nada)', () => {
+    expect(m.todosMarcadosVacios([], {})).toBe(false);
+    expect(m.todosMarcadosVacios(sin, { b1: 'vacio' })).toBe(false);
+    expect(m.todosMarcadosVacios(sin, { b1: 'vacio', b2: 'falta' })).toBe(false);
+  });
+
+  it('el botón de confirmar NOMBRA los niveles: uno, dos, varios, y el código si el nivel no tiene número', () => {
+    const n = (nivel: number | null, code = 'TC06' + nivel) => ({ nivel, code });
+    expect(m.textoConfirmarVacios([n(4)])).toBe('Confirmar vacío: nivel 4');
+    expect(m.textoConfirmarVacios([n(3), n(4)])).toBe('Confirmar vacíos: niveles 3 y 4');
+    expect(m.textoConfirmarVacios([n(3), n(4), n(5)])).toBe('Confirmar vacíos: niveles 3, 4 y 5');
+    expect(m.textoConfirmarVacios([n(null, 'TC069')])).toBe('Confirmar vacío: nivel TC069');
+  });
+});
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (D5) **El anaquel no se cierra con capturas por subir**, y un número que no se pudo leer no es
+ * cero. Lo que se le dice a quien tocó «Terminé»; `null` = nada falta, se puede cerrar.
+ */
+describe('[ICR.13+13.O5] (D5) lo que se dice al tocar «Terminé» con capturas por subir', async () => {
+  const { avisoPorSubir } = await import('./conteo-niveles');
+  it('con cero por subir no hay aviso: se cierra', () => {
+    expect(avisoPorSubir(0)).toBeNull();
+  });
+  it('con capturas por subir dice CUÁNTAS y qué hacer', () => {
+    expect(avisoPorSubir(1)).toBe('Falta 1 captura por subir. Toca «Terminé» cuando suba.');
+    expect(avisoPorSubir(3)).toBe('Faltan 3 capturas por subir. Toca «Terminé» cuando suban.');
+  });
+  it('⛔ si no se pudo contar, NO se toma como cero: se dice y no se cierra', () => {
+    for (const raro of [null, undefined, Number.NaN, -1, 1.5]) {
+      expect(avisoPorSubir(raro as number | null | undefined), String(raro)).toBe('No se pudo revisar si todo subió. Toca «Terminé» otra vez.');
+    }
+  });
+});
+
+describe('[ICR.13+13.O5] (revisión a ciegas) el aviso nombra el botón que se tocó, y un nivel con una captura sin entrar no se pregunta «¿vacío?»', async () => {
+  const { avisoPorSubir, nivelesConCapturaSinEntrar, avisoCapturaSinEntrar } = await import('./conteo-niveles');
+  it('(H10) «Sí, está vacío» pasa por la misma compuerta, y el aviso nombra ESE botón', () => {
+    expect(avisoPorSubir(1, 'Sí, está vacío')).toBe('Falta 1 captura por subir. Toca «Sí, está vacío» cuando suba.');
+    expect(avisoPorSubir(2, 'Sí, está vacío')).toBe('Faltan 2 capturas por subir. Toca «Sí, está vacío» cuando suban.');
+    expect(avisoPorSubir(null, 'Sí, está vacío')).toBe('No se pudo revisar si todo subió. Toca «Sí, está vacío» otra vez.');
+    expect(avisoPorSubir(0, 'Sí, está vacío')).toBeNull();
+  });
+  const niveles = [{ bin_id: 'n2', nivel: 2, code: 'TC062' }, { bin_id: 'n3', nivel: 3, code: 'TC063' }, { bin_id: 'n4', nivel: null, code: 'TC06X' }];
+  const rack = { aisle_id: 'a6', pass: 1 };
+  it('⛔ (H1) el nivel con una captura de ESTE anaquel y ESTA vuelta que no ha entrado se aparta de los que se iban a preguntar', () => {
+    const sinEntrar = [{ bin_id: 'n3', aisle_id: 'a6', capture_pass: 1 }];
+    expect(nivelesConCapturaSinEntrar(niveles, sinEntrar, rack).map((n) => n.bin_id)).toEqual(['n3']);
+    // Varias capturas en el mismo nivel no lo repiten, y el orden es el de la pregunta.
+    const varias = [{ bin_id: 'n4', aisle_id: 'a6', capture_pass: 1 }, { bin_id: 'n2', aisle_id: 'a6', capture_pass: 1 }, { bin_id: 'n2', aisle_id: 'a6', capture_pass: 1 }];
+    expect(nivelesConCapturaSinEntrar(niveles, varias, rack).map((n) => n.bin_id)).toEqual(['n2', 'n4']);
+  });
+  it('CONTROL: otra vuelta, otro anaquel, sin nivel, o un nivel que no se preguntó, no apartan nada', () => {
+    const sinEntrar = [
+      { bin_id: 'n3', aisle_id: 'a6', capture_pass: 2 },
+      { bin_id: 'n3', aisle_id: 'a7', capture_pass: 1 },
+      { bin_id: 'n2', aisle_id: null, capture_pass: 1 },
+      { bin_id: null, aisle_id: 'a6', capture_pass: 1 },
+      { bin_id: 'n9', aisle_id: 'a6', capture_pass: 1 },
+    ];
+    expect(nivelesConCapturaSinEntrar(niveles, sinEntrar, rack)).toEqual([]);
+    expect(nivelesConCapturaSinEntrar(niveles, [], rack)).toEqual([]);
+  });
+  it('lo que se dice en lugar de preguntar: nombra el nivel (o su código, si no tiene número) y qué hacer', () => {
+    expect(avisoCapturaSinEntrar([])).toBeNull();
+    // (segunda revisión) Dice DÓNDE se resuelve (el chip «Falta que hagas algo») y a quién avisar: «los avisos de
+    // arriba» están plegados bajo ese chip, y un «sin nombre» sólo lo destraba el supervisor.
+    expect(avisoCapturaSinEntrar([niveles[1]])).toBe('El nivel 3 tiene una captura que no ha entrado al folio. Si no sube sola, resuélvela en «Falta que hagas algo» o avisa a tu supervisor. Luego toca «Terminé».');
+    expect(avisoCapturaSinEntrar(niveles.slice(0, 2))).toBe('Los niveles 2 y 3 tienen capturas que no han entrado al folio. Si no suben solas, resuélvelas en «Falta que hagas algo» o avisa a tu supervisor. Luego toca «Terminé».');
+    expect(avisoCapturaSinEntrar(niveles)).toBe('Los niveles 2, 3 y TC06X tienen capturas que no han entrado al folio. Si no suben solas, resuélvelas en «Falta que hagas algo» o avisa a tu supervisor. Luego toca «Terminé».');
+  });
+});
+
+describe('[ICR.13+13.O5] (segunda revisión a ciegas) un anaquel con una captura que no ha entrado no se declara vacío, y lo que no se leyó no es cero', async () => {
+  const { capturasSinEntrarDelAnaquel, avisoAnaquelConCapturaSinEntrar, avisoColaSinLeer, esRackNoTomado } = await import('./conteo-niveles');
+  const rack = { aisle_id: 'a6', pass: 1 };
+  it('⛔ (H-F) cuenta las capturas de ESTE anaquel y ESTA vuelta que el teléfono tiene y el servidor no, con nivel o sin él', () => {
+    const sinEntrar = [
+      { bin_id: 'n3', aisle_id: 'a6', capture_pass: 1 },
+      { bin_id: null, aisle_id: 'a6', capture_pass: 1 },
+      { bin_id: 'n3', aisle_id: 'a6', capture_pass: 2 },
+      { bin_id: 'n3', aisle_id: 'a7', capture_pass: 1 },
+      { bin_id: 'n1', aisle_id: null, capture_pass: 1 },
+    ];
+    expect(capturasSinEntrarDelAnaquel(sinEntrar, rack)).toBe(2);
+    expect(capturasSinEntrarDelAnaquel([], rack)).toBe(0);
+    // El montón «sin anaquel» es su propio anaquel.
+    expect(capturasSinEntrarDelAnaquel(sinEntrar, { aisle_id: null, pass: 1 })).toBe(1);
+  });
+  it('(H-F) lo que se dice en lugar de cerrar como vacío; cero = nada que decir', () => {
+    expect(avisoAnaquelConCapturaSinEntrar(0)).toBeNull();
+    expect(avisoAnaquelConCapturaSinEntrar(1)).toBe('Este anaquel no está vacío: tiene una captura que no ha entrado al folio. Si no sube sola, resuélvela en «Falta que hagas algo» o avisa a tu supervisor.');
+    expect(avisoAnaquelConCapturaSinEntrar(3)).toBe('Este anaquel no está vacío: tiene 3 capturas que no han entrado al folio. Si no suben solas, resuélvelas en «Falta que hagas algo» o avisa a tu supervisor.');
+  });
+  it('(H-F) si la cola no se pudo leer se dice, con el botón que se tocó', () => {
+    expect(avisoColaSinLeer()).toBe('No se pudo revisar lo que este teléfono tiene sin subir. Toca «Terminé» otra vez.');
+    expect(avisoColaSinLeer('Sí, está vacío')).toBe('No se pudo revisar lo que este teléfono tiene sin subir. Toca «Sí, está vacío» otra vez.');
+  });
+  it('(H-H) reconoce el rechazo «ese anaquel ya no lo tienes tú», y sólo ése', () => {
+    expect(esRackNoTomado({ status: 409, error: { statusCode: 409, message: 'No tienes ese rack tomado. Toca «Dame el siguiente».' } })).toBe(true);
+    expect(esRackNoTomado({ status: 409, error: { code: 'NIVELES_SIN_DECLARAR', message: 'Faltan niveles por contar o declarar vacíos.' } })).toBe(false);
+    expect(esRackNoTomado({ status: 500, error: { message: 'No tienes ese rack tomado.' } })).toBe(false);
+    expect(esRackNoTomado({ name: 'TimeoutError' })).toBe(false);
+    expect(esRackNoTomado(null)).toBe(false);
   });
 });
 

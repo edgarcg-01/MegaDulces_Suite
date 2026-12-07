@@ -240,7 +240,8 @@ describe('[ICR.Z1.14] la pantalla: suma por defecto, «¿Otra vez 9?», «Deshac
     expect(p).toContain('El anaquel {{ r.code }} está vacío');
     expect(p).toContain('Sí, está vacío');
     const m = metodoDe(CONTEO, 'confirmarVacio() {', 'soltarRack() {');
-    expect(m).toContain('{ vacio: true }');
+    // `[ICR.13+13.O5]` (D5) «Está vacío» también declara cuántas capturas le quedan por subir: el número LEÍDO.
+    expect(m).toContain('{ vacio: true, por_subir: alDia.porSubir ?? undefined }');
     expect(m).toContain('RACK_VACIO_CON_CAPTURAS');
   });
 });

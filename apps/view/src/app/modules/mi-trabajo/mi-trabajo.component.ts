@@ -249,6 +249,12 @@ export class MiTrabajoComponent {
    * aviso de arriba la lleva directo. Sin la clave no se pregunta nada al servidor.
    */
   readonly folioDeConteo = signal<string | null>(null);
+  /**
+   * ⭐ `[ICR.13+13.O6.C3]` El folio 13+13 donde la persona recuenta: recontador de fuera (va a «Recontar») o sólo
+   * supervisor del folio (va a su panel). Se pregunta a TODOS: el recontador de fuera es gente de otra sucursal que
+   * casi nunca trae la clave CONTAR, y `trece/mios` sólo lee las asignaciones de quien pregunta.
+   */
+  readonly folioDeRecuento = signal<{ id: string; folio: string; recuenta: boolean } | null>(null);
   /*
    * `[JZ.5]` ⚠️ **Deuda con nombre, no acoplamiento de módulo.** `StoreSocketService` es
    * `providedIn: 'root'` —un singleton de la app por declaración— pero vive físicamente en
@@ -983,6 +989,15 @@ export class MiTrabajoComponent {
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({ next: (fs) => this.folioDeConteo.set(fs?.[0]?.folio ?? null), error: () => this.folioDeConteo.set(null) });
     }
+    this.http.get<{ id: string; folio: string; papeles: string[] }[]>(`${environment.apiUrl}/commercial/inventory/counts/trece/mios`)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fs) => {
+          const f = fs?.find((x) => x.papeles?.includes('recounter')) ?? fs?.[0];
+          this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: !!f.papeles?.includes('recounter') } : null);
+        },
+        error: () => this.folioDeRecuento.set(null),
+      });
     this.cargarContexto();
     this.cargarTrabajo();
     this.escucharVentaEnVivo();

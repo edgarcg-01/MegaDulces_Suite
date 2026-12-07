@@ -3605,4 +3605,43 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // [ICR.13+13.O6.C3] El panel del supervisor del 13+13. Las definiciones siguen a
+  // docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md §1–§3: si la regla cambia allá, cambia acá.
+  'inventario-13-13': {
+    title: 'Inventario 13+13 — cómo leer el panel',
+    intro: 'El 13+13 se cuenta una sola vez, a ciegas. Lo dudoso lo recuenta otra persona, también a ciegas, y de cada contador se recuentan 13 renglones al azar. El panel dice qué detiene el acta y qué espera. No muestra el teórico ni las diferencias mientras se cuenta.',
+    groups: [
+      {
+        heading: 'Lo que espera',
+        entries: [
+          { term: 'Sin tomar · tomada · hecha', def: 'Sin tomar: la tarea espera a alguien. Tomada: una persona la tiene en su teléfono. Hecha: ya se contó. Las tareas las reparte el sistema; el supervisor no las asigna.' },
+          { term: 'Recuento dirigido', def: 'El total de un producto no coincidió con Kepler y lo cuenta otra persona, sin ver el primer conteo ni Kepler.' },
+          { term: 'Tercer conteo', def: 'El primer conteo, el recuento y Kepler dieron tres números distintos. Lo cuenta un supervisor del folio que no haya visto el teórico de ese producto.' },
+          { term: 'Búsqueda', def: 'Kepler dice que hay y nadie lo encontró. Otra persona lo busca; sólo pasa a cero si no aparece.' },
+          { term: 'Muestra', def: 'De lo que contó cada persona se sortean 13 renglones y los recuenta gente de fuera. Con un error se sortean 13 más.' },
+          { term: 'Recuento de escalados', def: 'La muestra de un contador salió con dos errores: se recuenta todo lo suyo que faltaba de revisar.' },
+          { term: 'Recuento completo', def: 'El contador anotó tan pocos renglones que no alcanza para sortear una muestra: se recuenta todo lo suyo.' },
+          { term: 'Recuento de anaquel', def: 'Un anaquel juntó dos errores y se recuenta completo.' },
+          { term: 'Barrido', def: 'En uno de cada diez anaqueles cerrados, otra persona escanea todo lo que ve. Atrapa lo que estaba ahí y nadie anotó.' },
+          { term: 'Tomada hace más de 15 minutos', def: 'Alguien tomó la tarea y no la ha terminado. «Soltar» la devuelve a la cola para que la tome otra persona.' },
+        ],
+      },
+      {
+        heading: 'El acta',
+        entries: [
+          { term: 'Las cinco condiciones', def: 'El acta se firma sólo si se cumplen las cinco: todos los anaqueles cerrados; recuentos, búsquedas y terceros conteos resueltos; exactitud de 95 % o más; nadie escalado con recuento pendiente; y el barrido hecho.' },
+          { term: 'NO MEDIDA', def: 'La condición todavía no se puede calcular; por ejemplo, la exactitud sin muestra revisada. No es «cumple» ni «falta», y el acta no cumple mientras una esté así.' },
+          { term: 'Exactitud, límite inferior', def: 'De los renglones revisados en la muestra, la parte que coincidió al recontarlos. Se toma el extremo bajo de su intervalo: con pocos renglones revisados el número sale más bajo.' },
+          { term: 'Conteo en pausa', def: 'Si 4 de los primeros 5 contadores salen escalados, se detiene 15 minutos el reparto de anaqueles para repasar los errores más frecuentes. Los recuentos siguen.' },
+        ],
+      },
+      {
+        heading: 'El teórico',
+        entries: [
+          { term: 'Ver el teórico de un producto', def: 'Lo que Kepler dice que hay de ese producto. Queda registrado quién lo vio, y esa persona ya no puede hacer su tercer conteo: lo hará otro supervisor.' },
+          { term: 'El motor no está al día', def: 'El sistema todavía no termina de repartir lo capturado. Lo que el panel muestra puede estar incompleto; se actualiza solo cada minuto.' },
+        ],
+      },
+    ],
+  },
 };

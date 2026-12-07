@@ -1,39 +1,43 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 64 KB, 689 líneas, 24 secciones.
+> **Índice navegable** — 94 KB, 998 líneas, 28 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 36 | 68 | 2 | Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa |
-| 69 | 80 | 1 | Por qué, en cinco datos |
-| 81 | 96 | 1 | Las nueve etapas |
-| 97 | 113 | 1 | Etapa 0 · Reglas madre |
-| 114 | 134 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
-| 135 | 155 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
-| 156 | 173 | 1 | Etapa 3 · Corte (la hora cero) |
-| 174 | 194 | 2 | Etapa 4 · Conteo |
-| 195 | 213 | 2 | Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla) |
-| 214 | 240 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
-| 241 | 262 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
-| 263 | 287 | 2 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
-| 288 | 303 | 1 | 9. Errores típicos y la etapa que los previene |
-| 304 | 317 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
-| 318 | 328 | 1 | 11. Cómo se va a expandir este plan |
-| 329 | 370 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
-| 371 | 420 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
-| 421 | 483 | 8 | 14. Capa 2 · Desarrollo, etapa por etapa |
-| 484 | 514 | 3 | 15. Dos principios que atraviesan todo el trabajo |
-| 515 | 542 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
-| 543 | 577 | 5 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 578 | 667 | 11 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
-| 668 | 716 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
-| 717 | 725 | 2 | Bitácora |
+| 40 | 133 | 7 | Fase ICR — Inventario físico total con «cuadre a cero»: qué se busca, cómo se construye y cuándo está terminad |
+| 134 | 149 | 2 | Por qué, en nueve datos |
+| 150 | 163 | 1 | Qué NO incluye |
+| 164 | 179 | 1 | Las nueve etapas |
+| 180 | 198 | 2 | Etapa 0 · Reglas madre |
+| 199 | 220 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
+| 221 | 241 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
+| 242 | 259 | 1 | Etapa 3 · Corte (la hora cero) |
+| 260 | 288 | 3 | Etapa 4 · Conteo |
+| 289 | 317 | 3 | Etapa 5 · Cobertura, recuento dirigido y muestra (antes de liberar a la cuadrilla) |
+| 318 | 344 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
+| 345 | 366 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
+| 367 | 395 | 3 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
+| 396 | 420 | 2 | 9. Errores típicos y la etapa que los previene |
+| 421 | 435 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
+| 436 | 448 | 1 | 11. Cómo se va a expandir este plan |
+| 449 | 490 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
+| 491 | 540 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
+| 541 | 709 | 14 | 14. Capa 2 · Construcción por capas: la opción C y lo que falló |
+| 710 | 740 | 3 | 15. Dos principios que atraviesan todo el trabajo |
+| 741 | 768 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
+| 769 | 803 | 5 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
+| 804 | 893 | 11 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
+| 894 | 942 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
+| 943 | 969 | 2 | 20. Decisiones |
+| 970 | 984 | 2 | 21. Riesgos y bloqueos |
+| 985 | 1019 | 2 | 22. Definición de terminado |
+| 1020 | 1038 | 7 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
-# Fase ICR — Inventario físico total trimestral con «cuadre a cero»: qué se busca, etapa por etapa
+# Fase ICR — Inventario físico total con «cuadre a cero»: qué se busca, cómo se construye y cuándo está terminado
 
 > **Qué es este documento.** El plan de **qué se busca en cada etapa** de un inventario físico total
 > con cuadre a cero, de las reglas madre a los indicadores. Es la **primera capa** de un plan que se
@@ -45,28 +49,89 @@
 > - **[A1]…[A9]**: el [análisis de línea base](FASE_ICR_ANEXO_ANALISIS_LINEA_BASE_2026-12-01.md), generado contra prod en sólo lectura por [`analisis-cuadre-a-cero.js`](../../../database/scripts/icr/analisis-cuadre-a-cero.js).
 > - **[A10]**: la medición del evento, que todavía no existe.
 > - **[R]**: recomendación propia, sin fuente directa.
+> - **[opción C]**, **[todo]**, **[por qué falló]**, **[PREV]** y **[errores]**: los anexos del 2 al 4 de diciembre (tabla «Cómo está armado este plan», abajo).
 > - Una cifra sin corchete **no existe**: se escribe **NO MEDIDO**.
 >
 > Reemplaza a [`FASE_ICR_INVENTARIO_POR_RECORRIDO`](FASE_ICR_INVENTARIO_POR_RECORRIDO.md), que queda
 > como historia. Pedido por Edgar el 2026-12-01: *«necesito primero un plan de lo que se busca etapa
 > por etapa»*.
 
+> ⭐ **Reestructurado el 2026-12-04 con el método nuevo**, a pedido de Edgar (*«estructura nuevamente el
+> plan en base a la nueva metodología»*). Tres cosas cambiaron desde el 1-dic:
+>
+> 1. **El método de conteo es la opción C** (D-F1 y D-F8, Edgar, 2026-12-03). Se cuenta una vez, se
+>    recuenta lo dudoso y se firma por un número medido. Antes se contaba todo dos veces.
+> 2. **Se midió en qué falló el sistema**: 101 hallazgos más 3 defectos que ya estaban escritos y se
+>    repitieron. Cada uno entra aquí como pieza con su prueba.
+> 3. **El plan se ordena por capas** (C0 dato → C1 reglas → C2 servicios → C3 pantallas), como manda el
+>    [método de trabajo](../../METODO_DE_TRABAJO.md), y cierra con su definición de terminado (§22).
+>
+> Las etapas 0 a 8 («qué se busca») se conservan, con la 4 y la 5 reescritas para la opción C. La §14
+> anterior (tandas T0–T4, construidas en una noche entre el 1 y el 2 de diciembre) se reemplaza; la
+> versión anterior está en git, `46d753d88`.
+
 ```
-OBJETIVO: que cada tienda cierre su inventario físico total trimestral con «cuadre a cero» —la
-          existencia queda en lo contado y nada no contado conserva saldo—, sin borrar mercancía
-          real y con cada peso de diferencia explicado o declarado.
-MÉTRICA:  Inventarios totales cerrados en la Suite con cuadre a cero — HOY: 0 de 14 folios
-          (12 cancelados, 2 abiertos, 0 reconciliados) [A6] → META: 1 en la piloto, luego las 8
-          tiendas. Fechas: <por fijar — Edgar>.
+OBJETIVO: que cada tienda cierre su inventario físico total con «cuadre a cero» contando UNA vez, y que
+          se firme sólo cuando un número medido dice que quedó exacto: sin borrar mercancía real, sin
+          perder capturas y con cada peso de diferencia explicado o declarado.
+MÉTODO:   opción C (D-F1 y D-F8, Edgar, 2026-12-03): una vuelta ciega · recuento dirigido con tres
+          testigos · muestra 13 + 13 por contador · filtro de Kepler · firma si la exactitud del
+          inventario llega a la meta.
+MÉTRICAS: (1) inventarios totales cerrados con acta de cobertura y firma por exactitud
+              HOY 0 (2026-12-04): Yurécuaro se ajustó en Kepler sin acta firmada; PH se contó en Kepler,
+              en papel → META 1, en la siguiente sucursal
+          (2) exactitud del inventario que se firma (límite inferior)
+              HOY NO MEDIDA (89.2 % en la simulación sobre Yurécuaro) → META ≥ 95 % (D-F3)
+          (3) desacuerdos causados por el sistema (anaquel, unidad, captura doble)
+              HOY 63 % de los desacuerdos (Yurécuaro) → META < 10 %
+          (4) capturas rechazadas o descartadas sin motivo guardado en el servidor
+              HOY 327 de 1,711 en la tarde de Yurécuaro, sin motivo en ninguna → META 0
+          (5) contado de menos con prueba de venta
+              HOY al menos 13.6 % (PH, Kepler, 11-sep) → META ≤ 5 %, medido de 60 a 90 días después
+CAPA TOPE: C3
 ÁREA:      Comercial (Operaciones de tienda) + Contraloría/Fiscal
-DUEÑO:     Claude como PM, por delegación de Edgar (2026-12-01) · Edgar suelta a prod
-CIERRE:    piloto con cuadre a cero en Yurécuaro el domingo 28-feb-2027 (trimestral de febrero)
-ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
+DUEÑO:     Edgar (firma) y Claude (PM del día a día) — D-F7, Edgar, 2026-12-04. Tablero PM #129
+CIERRE:    ensayo de piso el lunes 2026-12-07 (R6); «Inventario 13+13» el martes 2026-12-08 en
+           La Piedad Abastos (02) — D-F7. Cierre comprometido en el tablero: 2026-12-08.
+           Trabajo por objetivos y entregables: FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md §9
+ESTADO:    🔨 · etapas 0–8 escritas (1-dic) · método opción C (3-dic) · plan por capas (4-dic) ·
+           construcción de la opción C ⬜
 ```
+
+### Cómo está armado este plan
+
+| Parte | Secciones | Qué contesta |
+|---|---|---|
+| **1 · Qué se busca** | Etapas 0 a 8, §9 a §11 | Qué tiene que pasar en cada etapa del inventario y cuándo está terminada |
+| **2 · Cómo se construye** | §12 a §19 | Quién construye, cómo se evalúa una interfaz, **las capas C0→C3 con cada pieza** (§14), usuarios y diseño |
+| **3 · Cómo se cierra** | §20 a §22 | Decisiones pendientes, riesgos con dueño y la definición de terminado con sus siete niveles de verificación |
+
+**Los anexos y para qué sirve cada uno.** Este plan manda sobre ellos. El detalle vive en el anexo; aquí
+sólo va lo que ordena el trabajo.
+
+| Anexo | Qué tiene | Su papel hoy |
+|---|---|---|
+| [Opción C](FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md) | El método paso a paso, la simulación sobre Yurécuaro, las piezas con su prueba y los requisitos (§13) | **Fuente del método** y del detalle de cada pieza |
+| [Todo en lo que fallamos](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md) | 101 hallazgos con `archivo:línea`, el orden de arreglo, V1–V7 y el cruce con lo ya escrito (§10) | **Fuente de lo que se arregla** |
+| [Por qué falló](FASE_ICR_ANEXO_POR_QUE_FALLO_Y_COMO_NO_VUELVE_2026-12-04.md) | Las fallas de PH y Yurécuaro contra el plan; las piezas G1–G8 | Cruce falla → pieza |
+| [Prevención y depuración](FASE_ICR_ANEXO_PREVENCION_Y_DEPURACION_2026-12-03.md) | La cadena C1–C7 que produjo el faltante publicado | Casos de prueba (Q5) |
+| [Errores del día](FASE_ICR_ANEXO_ERRORES_INVENTARIO_YURECUARO_2026-12-02.md) | Lo que pasó el 2 y 3 de diciembre, hora por hora | Historia |
+| [Auditoría del proceso](FASE_ICR_ANEXO_AUDITORIA_DE_PROCESO_2026-12-03.md) | Los 12 patrones de ingeniería que produjeron el módulo | Reglas de construcción (§14.1) |
+| [`inventario-fisico.md`](../../MODULOS/inventario-fisico.md) | Los 41 defectos medidos del 25 al 27 de noviembre | Deuda escrita; los abiertos bloquean (D-F13) |
+| Capas 3 y 4, brechas, investigación, línea base | Los anexos del 1-dic | Siguen vigentes donde este plan no dice otra cosa |
+
+**Las piezas tienen un prefijo por origen:**
+
+- **R, F, Q, P**: del anexo de la opción C.
+- **G1–G12**: de las fallas medidas.
+- **S, T, I**: hallazgos del anexo «todo en lo que fallamos» (servidor, teléfono, interfaces).
+- **M-F**: defectos de `inventario-fisico.md`.
+- **DG1–DG5**: decisiones de diseño de §17. Se llamaban G1–G5 y se renombraron para no chocar con las
+  piezas de las fallas.
 
 ---
 
-## Por qué, en cinco datos
+## Por qué, en nueve datos
 
 | # | Dato | Medición |
 |---|---|---|
@@ -74,7 +139,25 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | 2 | ⭐ **Lo no contado conserva su saldo y casi todo es fantasma**: después del último inventario, **48–550 productos por tienda** no se contaron y siguen en positivo; **77–95 %** no se ha vendido desde entonces, contra **10–23 %** de lo que sí se contó (control) | [A3] |
 | 3 | **Hay 191–794 productos en negativo por tienda** | [A2] |
 | 4 | ⛔ **El valor de las diferencias de Kepler no es confiable**: un producto de 60 g quedó valuado a $949.25 la pieza (costo de caja) | [A1b] |
-| 5 | **La Suite nunca terminó un inventario**: 14 folios, 0 reconciliados | [A6] |
+| 5 | **La Suite nunca terminó un inventario**: 14 folios, 0 reconciliados (al 1-dic). Yurécuaro, el 2-dic, se ajustó en Kepler sin acta de cobertura firmada | [A6] · [errores §3] |
+| 6 | ⭐ **Contar dos veces no dio seguridad**: en Yurécuaro las dos vueltas ciegas coincidieron en **66.8 %** de los productos, y la segunda se equivocó más que la primera | [opción C §2] |
+| 7 | **El faltante publicado salió de lo que nunca se resolvió**: **$147,125 de $234,106 (63 %)** vienen de renglones sin cantidad fijada, y **415** renglones pasaron a cero sin recuento | [prevención] · [todo §1, F9] |
+| 8 | **En PH, al menos 13.6 % se contó de menos**, con prueba de venta, y sólo 7 de 120 hojas salieron limpias | [opción C §2b] |
+| 9 | **El sistema falló en código, teléfono, interfaces y pruebas**: 101 hallazgos. Ejemplos: el anaquel equivocado aceptado sin aviso, 1 de cada 5 capturas de la tarde rechazada sin que el teléfono lo dijera, y pruebas que no pueden ponerse en rojo. **3 de esos defectos ya estaban escritos y abiertos** | [todo §0, §10] |
+
+---
+
+## Qué NO incluye
+
+| Lo que alguien podría suponer | Por qué no entra |
+|---|---|
+| El cuadre a cero en los conteos **cíclicos** | Sólo aplica a folios totales. Los cíclicos conservan su regla (§14.1, principio 4) |
+| Contar todo dos veces | Lo reemplaza la opción C. La vuelta 2 ciega **se retira del código**, no sólo del plan (G11) |
+| Un porcentaje de acierto por persona | La muestra 13 + 13 **separa**, no mide: dice «aprobado» o «a recuento» (opción C §3, paso 4) |
+| Escribir en Kepler sin acuse ni fecha del corte | El ajuste va contra la foto del corte, idempotente y con acuse (etapa 7) |
+| Rehacer los expedientes de Prevención | Se integran como catálogo de causa raíz (§16, U6); su pantalla propia queda fuera |
+| Otras sucursales antes del ensayo | Sin ensayo, la sucursal cuenta con la versión anterior o se mueve la fecha (R1, R6) |
+| Arreglar todo lo que reportaron las cuatro revisiones antes de contar | Entra lo del mínimo (§14.5). Lo demás va al grupo 8, con nombre en el tracker |
 
 ---
 
@@ -86,8 +169,8 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | **1 · Planeación** | Que el día del conteo no haya improvisación | T-4 a T-2 semanas |
 | **2 · Preparación física** | Que lo que se va a contar esté ordenado, separado y sin pendientes | T-2 semanas a T-1 día |
 | **3 · Corte** | Saber exactamente qué cifra se compara y qué movimientos quedan fuera | El día, hora cero |
-| **4 · Conteo** | Contar todo lo que existe, una sola vez, sin ver el teórico | El día |
-| **5 · Cobertura y auditoría** | **Probar que no se saltó nada** antes de aplicar el cero | El día, antes de liberar a la cuadrilla |
+| **4 · Conteo** | Contar todo lo que existe, una sola vez, sin ver el teórico, sin poder anotar mal ni perder una captura | El día |
+| **5 · Cobertura, recuento y muestra** | **Probar que no se saltó nada y medir qué tan exacto quedó** antes de aplicar el cero | El día, mientras se cuenta y antes de liberar a la cuadrilla |
 | **6 · Conciliación** | Que cada diferencia tenga su causa | Mismo día o el siguiente |
 | **7 · Ajuste y cierre** | Que el resultado quede en el ERP, en la contabilidad y defendible ante el SAT | Día +1 a +10 |
 | **8 · Indicadores y lecciones** | Saber si mejoró, y por qué | Antes de 14 días, y cada trimestre |
@@ -106,8 +189,10 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | **No se ajusta antes de investigar** | Primero recuentos e investigación, después el ajuste | GAO, textual [I] |
 | **Cero diferencias sin explicar** | Cada peso tiene una causa. Lo que no se explica se declara como **merma desconocida**; nunca se fuerza | Conciliación bancaria; un ajuste sin causa es señal de fraude [I] |
 | **Neta y bruta, juntas** | Se publican la diferencia neta y la bruta | Un faltante y un sobrante se cancelan y esconden errores [I] |
+| **Se cuenta una vez y se firma por exactitud** | Una vuelta ciega; el segundo conteo es dirigido y una muestra por contador. El acta se firma sólo si la exactitud del inventario llega a la meta, no porque se terminó de contar | D-F1, D-F8 (Edgar, 2026-12-03). Contar dos veces dio 66.8 % de acuerdo en Yurécuaro [opción C §2] |
+| **Lo escrito y abierto bloquea** | Un defecto documentado y abierto sobre el camino de captura impide abrir un folio real sin la firma de Edgar | D-F13, propuesta. Tres defectos escritos se repitieron en Yurécuaro [todo §10.1] |
 
-**Terminada cuando:** las seis reglas están escritas en el instructivo y firmadas por Edgar. La primera ya la firmó (2026-12-01).
+**Terminada cuando:** las ocho reglas están escritas en el instructivo y firmadas por Edgar. Ya firmó la primera (2026-12-01) y la séptima (2026-12-03).
 
 ---
 
@@ -124,6 +209,7 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | **Cuadrilla dimensionada con el ritmo propio** | No hay estándar público confiable: el ritmo se mide en la piloto | [I] · ritmo propio **NO MEDIDO** (27 capturas en el arranque [A7]) |
 | **Roles** | Coordinador, capitán, supervisor (**1 por cada 8 contadores**), contadores, recuento, mesa de control, encargado (sólo atestigua), Contraloría | [I: GAO] |
 | **Equipo de recuento dimensionado** | Por el tamaño esperado de la lista de «pasan a cero»: **48–550 productos por tienda** | [A3] |
+| **Verificación del día anterior** | Cuentas activas, permisos por las tres vías (rol, persona y asignación al folio), catálogo descargado en cada teléfono y que cada quien aterrice en «Contar». La apertura lo exige | R10, G10 · el 2-dic, 11 contadores tenían la cuenta inactiva y se arregló contando [errores §1] |
 | **Tolerancias** | Clase A: investigar **todo** (281–811 productos por tienda). B y C: doble llave (%, pesos o unidades) | [A9] · [I: 4 de 6 sitios del GAO investigaban todo] |
 | **Varias tiendas: una tras otra** | Piloto primero; corregir el instructivo; luego las demás. Contadores de otras sucursales | [R] |
 | **Convenio con un banco de alimentos** | Para caduco y dañado: evita avisar al SAT caso por caso | RLISR art. 109 [I] |
@@ -173,41 +259,59 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 
 ## Etapa 4 · Conteo
 
-**Qué se busca:** **contar todo lo que existe, una sola vez, sin ver el teórico**, dejando dicho dónde estaba cada cosa y quién la contó.
+**Qué se busca:** **contar todo lo que existe, una sola vez, sin ver el teórico**, dejando dicho dónde
+estaba cada cosa y quién la contó, **sin que el sistema deje anotar mal ni pierda una captura**.
 
-| Qué se hace | Detalle | Fuente |
+Reescrita el 2026-12-04 para la opción C. El paso a paso completo, con la regla de cada cajón, está en el
+[anexo de la opción C](FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md) §3, pasos 0 y 1.
+
+| Qué se hace | Detalle | Pieza · fuente |
 |---|---|---|
-| **Por ubicación, en recorrido** | Rack por rack siguiendo el mapa; cada ubicación tiene un solo dueño a la vez | [I: GAO, 9 de 12 sitios] |
-| **Ciego** | El contador nunca ve el teórico | [I: GAO, 10 de 12 sitios] |
-| **Cada ubicación se cierra, aunque esté vacía** | El vacío se captura como **0 a propósito**; no capturar no es lo mismo que cero | [I: PICS] |
+| **Prevenir en la captura (paso 0)** | Renglón **producto × anaquel**, unidad de **lista cerrada** con su factor y aviso de captura doble. En Yurécuaro estas tres causas fueron el 63 % de los desacuerdos | R3a, R3b, P2 · [opción C §2] |
+| **Una sola vuelta, a ciegas (paso 1)** | Cada contador recibe su anaquel de la cola; nunca ve el teórico. **No hay segunda vuelta** | G11 · [I: GAO, 10 de 12 sitios] |
+| **Llegar a contar sin buscar la puerta** | Quien tiene CONTAR o está asignado al folio aterriza en «Contar» | G10 · [todo §10.2] |
+| **Se está en el anaquel correcto** | La ubicación se abre escaneando su cartel (DG4). Una captura de un producto que no es del mapa de ese anaquel pregunta; si la mayoría es de otro anaquel, el teléfono frena | G9, DG4 · [todo §1, F1] |
+| **Cada ubicación se cierra, aunque esté vacía** | El cierre se **niega** mientras haya un nivel sin captura y sin «vacío» marcado. El mapa no manda, porque los productos cambian de anaquel: sale como «la última vez estaba aquí» y cada producto se resuelve en un toque; lo que no está va a búsqueda. El conteo reescribe el mapa. **Un cero no se teclea** | G1, G2 · [PREV C1, C4] |
+| **No se cierra con capturas sin subir** | Sin red, el cierre espera y se completa solo | G7 · [todo T3, T4] |
+| **Nada se pierde ni se borra sin rastro** | Cerrar sesión no borra capturas sin subir. Todo lo que el teléfono quita o descarta llega al servidor con su motivo. El rechazo **se oye**: aviso que no se va solo | T1, T2, G6, S13, I1 · [todo §3, §10.2] |
 | **Se escanea el producto que se tiene en la mano** | Nunca se elige de una lista ni se toma de la etiqueta del anaquel | [I] |
-| **Se anota lo que se ve** | «3 cajas + 2 displays + 7 piezas», y el sistema convierte con el factor verificado | [R] |
-| **Caja abierta, por pieza** | Un exhibidor con varios productos se cuenta producto por producto | [I] |
+| **Se anota lo que se ve** | «3 cajas + 2 displays + 7 piezas». El sistema convierte con el factor verificado | DG5 · [R] |
 | **Productos parecidos** | Al anotar se confirma sabor y tamaño, no sólo la marca | [I: guía MX] |
-| **Bandera física** | Tarjeta de color en el rack: contado o auditado | [I] |
-| **Segundo conteo** | Por otra persona, ciego. ¿Todo, o sólo lo dirigido (lista de «pasan a cero», sobrantes y muestra)? **Se decide con el dato de la piloto** | [I] · **NO MEDIDO**: ningún folio tiene segunda vuelta [A6] |
-| **Supervisión** | 1 supervisor por cada 8 contadores; ve qué ubicación tiene cada quien y desde hace cuánto | [I: GAO] |
+| **Supervisión** | 1 supervisor por cada 8 contadores. Ve quién tiene qué anaquel y desde hace cuánto. **No ve el teórico ni las diferencias** mientras se cuenta. No reparte: el sistema reparte | DG1 · §19 |
+| **Al terminar, nadie espera sin trabajo** | La ayuda es por nivel, uno por persona y nunca el mismo a dos (D-F14). Quien no alcanza nivel recibe recuento, búsqueda o muestra; nadie espera con trabajo pendiente. En Yurécuaro, 26 de 28 personas esperaron 19 minutos | G12 · [todo §10.6] |
+| **Durante el conteo no se suelta nada** que no arregle el conteo | Cada soltada recargaba todos los teléfonos | R9 · [errores §1] |
 
-**Terminada cuando:** todas las ubicaciones del mapa tienen captura o están cerradas como vacías, en cada vuelta que se haya decidido.
+**Terminada cuando:** todas las ubicaciones del mapa están cerradas con captura o con «aquí no está»
+firmado, y **ningún teléfono tiene capturas sin subir**.
 
 ---
 
-## Etapa 5 · Cobertura y auditoría (antes de liberar a la cuadrilla)
+## Etapa 5 · Cobertura, recuento dirigido y muestra (antes de liberar a la cuadrilla)
 
-**Qué se busca:** **probar que no se saltó nada** antes de aplicar el cero. Con cuadre a cero, ésta es la etapa que más importa.
+**Qué se busca:** **probar que no se saltó nada y medir qué tan exacto quedó**, antes de aplicar el cero.
+Con cuadre a cero, ésta es la etapa que más importa. En la opción C, **aquí vive el segundo conteo**: ya
+no es una vuelta completa, es un recuento dirigido más una muestra.
 
-| Control | Detalle | Fuente |
+El detalle está en el [anexo de la opción C](FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md) §3,
+pasos 2 a 6.
+
+| Qué se hace | Detalle | Pieza · fuente |
 |---|---|---|
-| **100 % de ubicaciones cerradas** | Contra el mapa: ninguna abierta | [I: GAO, PICS] |
-| ⭐ **Lista de «pasan a cero»** | Todo producto con existencia en la foto y sin captura (o capturado en 0) se **recuenta por otro equipo en todas sus ubicaciones posibles** antes de borrarlo. Se espera del orden de **48–550 por tienda** | [I: PICS, «la bandera roja más útil»] · [A3] |
-| **Cómo se prioriza esa lista** | **Primero lo que SÍ se vendió** desde el último conteo, y después por valor: haberse vendido prueba que la mercancía existía, así que es lo que más probablemente estaba en un lugar saltado. Lo que no se vende desde entonces (77–95 % de lo no contado, contra 10–23 % de control) es lo más probablemente fantasma y va al final. *Corregido el 2026-12-01 por la observación ICR.UI.5 de la capa 4: el orden anterior era el inverso de lo que protege* | [A3] · capa 4 |
-| **Lista de sobrantes** | Lo encontrado que el sistema no tenía o tenía en negativo. Es el espejo de la anterior | [R] |
-| **Muestra en dos sentidos** | Del anaquel a la captura (lo físico quedó capturado) y de la captura al anaquel (lo capturado existe). Mitad al azar y mitad dirigida (clase A, familias parecidas, granel) | [I: NIA 501 A7] |
-| **La zona que falla la muestra se recuenta entera** | Por otro equipo | [I: práctica de firmas] |
-| **Reconteo rápido** | En menos de 8 horas; si la diferencia sigue grande, se cuenta el producto en **todas** sus ubicaciones | [I: GAO] |
+| **Reparto al cerrar cada anaquel (paso 2)** | El sistema compara el **total del producto** en todas sus ubicaciones contra Kepler y reparte en aceptado, recontar, sobrante por verificar, buscar o pasa a cero solo. Lo que va de menos espera a que se cierren las otras ubicaciones del producto. El recuento empieza mientras otros siguen contando | F1, F11 · [opción C §3] |
+| **Kepler sirve de testigo, o se declara que no** | Antes de abrir se mira si la sucursal tuvo carga inicial o un inventario anterior. Sin punto de partida, Kepler no filtra | G8, R3d · [por qué falló §1] |
+| **Tres testigos deciden lo recontado (paso 3)** | El primer conteo, el recuento y Kepler. El recuento es **ciego**: no ve el primer conteo ni Kepler. Si los tres difieren, hay tercer conteo del supervisor | F2 · [opción C §3] |
+| ⭐ **La muestra por contador (paso 4)** | **13** renglones al azar de todo lo que contó cada persona, y **13** más si sale un error. Con 2 errores se recuenta todo lo suyo. Se sortea con semilla registrada y la cuenta gente de fuera, a ciegas | F3, Q3 · D-F6, D-F8 |
+| **Barrido de completitud** | En 1 de cada 10 anaqueles cerrados, otra persona escanea todo lo que ve. Atrapa lo que estaba y nadie anotó | F10 |
+| **Escalamiento (paso 5)** | Persona con 2 errores o más: se recuenta todo lo suyo. Anaquel con 2 errores: se recuenta completo | F4 |
+| **Alto temprano** | Si 4 de los primeros 5 contadores escalan, se pausa la asignación y se repasan los errores | D-F10 · [por qué falló §5.3] |
+| **Nada pasa a cero sin buscarlo** | Pasa a cero sólo lo que Kepler tenía en 0 o negativo sin nada encontrado, o lo que otra persona buscó y no encontró. Se retira `cerrarNoContadosTrasActa` | G4 · [PREV C7] |
+| **Ninguna vuelta ni recuento empieza sin la orden del supervisor** | Nace bloqueado y lo libera él | G11 · [todo §10.2] |
 | **Lo que está fuera del recorrido** | Tránsito, mercancía en manos de terceros y camionetas de ruta, declarados antes del cero | [I] |
+| **El acta sólo se firma si (paso 6)…** | (1) todos los anaqueles están cerrados; (2) recuentos, búsquedas y terceros conteos están resueltos; (3) la **exactitud del inventario** (límite inferior) llega a la meta; (4) nadie escalado tiene recuento pendiente; (5) el barrido está hecho. Lo forzado queda marcado y cuenta como no verificado | F5, G5 · D-F3, D-F12 |
 
-**Terminada cuando:** las cinco condiciones —cobertura 100 %, «pasan a cero» recontados, sobrantes revisados, fuera de recorrido declarado y la muestra por zona aprobada (§17)— están cumplidas y el **acta de cobertura** está firmada. **Sin acta, el cero no se aplica.**
+**Terminada cuando:** el **acta de cobertura** está firmada con las cinco condiciones cumplidas. El panel
+dice «cumple» sólo si se midió; si falta la muestra, dice «muestra incompleta». **Sin acta, el cero no se
+aplica.**
 
 ---
 
@@ -277,7 +381,11 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | **Faltante sin explicar / costo del inventario** | Contra el 3 % del CFF art. 55 | NO MEDIDO | [A10] |
 | **Ritmo** | Renglones por hora-persona | NO MEDIDO (27 capturas) | [A7] → [A10] |
 | **Tiempo del corte al ajuste** | Horas | NO MEDIDO | [A10] |
-| **Renglones que cambian entre vueltas** | % — decide si el segundo conteo es total o dirigido | NO MEDIDO | [A10] |
+| **Exactitud del inventario que se firma** | Límite inferior: lo verificado cuenta como verificado; lo aceptado sin revisar carga el error estimado con la muestra | NO MEDIDA (89.2 % en la simulación sobre Yurécuaro) | [opción C §3, §5] |
+| **Tareas de la segunda pasada / productos del folio** | Recuentos, búsquedas y muestra | 100 % más terceros conteos (Yurécuaro, dos vueltas) | [opción C §6] |
+| **Desacuerdos causados por el sistema** | Anaquel, unidad y captura doble / desacuerdos | 63 % (Yurécuaro) | [opción C §2] |
+| **Capturas sin motivo guardado** | Rechazadas o descartadas sin fila en el servidor | 327 rechazadas en la tarde de Yurécuaro, ninguna con motivo | [todo F5, S13] |
+| **Contado de menos con prueba de venta** | Lo vendido antes de la siguiente entrada superó lo contado | al menos 13.6 % (PH, 11-sep) | [opción C §2b] |
 
 **Lecciones:** reunión con la lista de diferencias por causa y cambios al instructivo antes de la siguiente tienda [R].
 
@@ -298,6 +406,15 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | Valor de la diferencia falso | Costo coherente con la unidad [A1b] | 7 |
 | Ajustar sin investigar | No se ajusta hasta terminar + código de causa obligatorio | 0, 6 |
 | Quien contó, aprueba | Separación de funciones | 0, 7 |
+| ⛔ **Contar el anaquel equivocado** (Yurécuaro: TA13 eran los productos de TA01) | Abrir la ubicación con su cartel (DG4) + pregunta con producto de otro anaquel (G9) | 4 |
+| ⛔ **Cerrar un anaquel con productos sin contar** | El cierre se niega y nombra lo que falta (G1) | 4 |
+| **Un cero tecleado como «aquí no hay»** | «Aquí no hay» es un botón con firma (G2) | 4 |
+| ⛔ **Pasar a cero sin buscar** (415 en Yurécuaro) | Sólo Kepler ≤ 0 o «buscar» terminado por otra persona (G4) | 5 |
+| ⛔ **Capturas perdidas o rechazadas sin que nadie lo sepa** | Nada se borra en el teléfono sin avisar al servidor; el rechazo se oye; el anaquel no cierra con cola sucia (T1, G6, G7, S13) | 4 |
+| **Pasar a otra vuelta sin la orden del supervisor** | Ninguna vuelta ni recuento sin su orden (G11) | 4, 5 |
+| **Gente esperando al final mientras otros terminan solos** | Un nivel por persona y quien espera recibe trabajo (G12) | 4, 5 |
+| **El contador no encuentra dónde contar** | Aterriza en «Contar» (G10) + verificación del día anterior (R10) | 1, 4 |
+| **Soltar una versión a media cuenta** | No se despliega con un total en conteo (R9) | 4 |
 
 ---
 
@@ -306,7 +423,8 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | Hueco | Cómo se cierra |
 |---|---|
 | Ritmo de conteo propio | [A10] en la piloto |
-| Si el segundo conteo debe ser total | [A10]: % de renglones que cambian entre vueltas |
+| ~~Si el segundo conteo debe ser total~~ | ✅ Decidido: una muestra por contador (D-F8). Falta calibrar sus umbrales y la meta con el anaquel de referencia del ensayo (R6) |
+| La exactitud real de un conteo (no el acuerdo entre dos) | El anaquel de referencia del ensayo (R6) |
 | Cuántas ubicaciones físicas tiene cada tienda | Cuenta física del capitán (etapa 1) |
 | Cuántos costos vienen en otra unidad | Nueva consulta del análisis |
 | Umbrales de auditoría de las firmas de conteo | No los publican [I]; se fijan con el dato de la piloto |
@@ -323,6 +441,8 @@ ESTADO:    🔨 · capa 1 (qué se busca) escrita · capas 2–4 ⬜
 | **2 · Capas de desarrollo** | Por etapa: dato (C0), reglas (C1), servicios (C2) y pantallas (C3) que la sostienen, con lo que ya existe en la Suite y lo que falta | ✅ 2026-12-01 → **§14** |
 | **3 · Usuarios e interfaces** | Por etapa: qué persona actúa, qué tiene que ver y hacer, y en qué interfaz | ✅ 2026-12-01 → **§16** y su [anexo](FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md) |
 | **4 · Diseño de interfaz por usuario** | Por usuario: las cinco preguntas de `diseno` §0b, densidad, dispositivo y orden de lectura | ✅ 2026-12-01 → **§17** y su [anexo](FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.md) |
+| **5 · Método de conteo** | La opción C: una vuelta, recuento dirigido, muestra por contador y firma por exactitud | ✅ 2026-12-03 → etapas 4 y 5 y su [anexo](FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md) |
+| **6 · Lo que falló y el plan por capas** | Cada falla medida como pieza con su prueba, ordenada C0→C3, con decisiones, riesgos y terminado | ✅ 2026-12-04 → §14 y §20 a §22 |
 
 ---
 
@@ -418,66 +538,172 @@ con más se repiten.
 
 ---
 
-## 14. Capa 2 · Desarrollo, etapa por etapa
+## 14. Capa 2 · Construcción por capas: la opción C y lo que falló
 
-> **Base:** lo que corre en prod, `origin/main` `a60facf67` (verificado en `/api/health`), leído en
-> sólo lectura por tres analistas. El detalle con `archivo:línea` está en los anexos de brecha:
-> [backend](FASE_ICR_ANEXO_BRECHA_BACKEND_2026-12-01.md) ·
+> **Reescrita el 2026-12-04.** La versión del 1-dic (análisis de brecha por etapa y tandas T0–T4) se
+> construyó entera entre el 1 y el 2 de diciembre y se usó en Yurécuaro el mismo día. Ninguna de sus
+> compuertas se ejerció ([auditoría del proceso](FASE_ICR_ANEXO_AUDITORIA_DE_PROCESO_2026-12-03.md) §3).
+> Sigue en git (`46d753d88`), y sus anexos de brecha siguen sirviendo como mapa del código
+> ([backend](FASE_ICR_ANEXO_BRECHA_BACKEND_2026-12-01.md) ·
 > [pantallas](FASE_ICR_ANEXO_BRECHA_PANTALLAS_2026-12-01.md) ·
-> [decisiones del piloto](FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md).
+> [decisiones](FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md)).
 >
-> **Veredicto general:** de lo construido en el frente rápido (M1–M59), cerca de **40 piezas se
-> conservan, 15 se mejoran y 3 se reemplazan**. Lo que falta construir son las etapas **1 a 3 y 5 a 7**.
-> El conteo mismo (etapa 4) es lo más avanzado.
+> **Cómo se lee esta sección:**
+> - **La capa dice el orden**: C0 → C1 → C2 → C3. Una capa no sube hasta que la de abajo está
+>   verificada (método §1).
+> - **El grupo dice la prioridad** dentro de cada capa: es el orden de arreglo del anexo
+>   [todo en lo que fallamos](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md) §7.
+>   1. que las pruebas muerdan;
+>   2. no perder capturas;
+>   3. no publicar lo que no se sabe;
+>   4. frenar en el momento;
+>   5. que el rechazo se oiga;
+>   6. la unidad;
+>   7. el supervisor ve lo que importa;
+>   8. lo demás.
+> - **«Mín.»** marca lo que va sí o sí antes de la siguiente sucursal.
+> - El detalle de cada pieza, con su «terminado cuando», está en el anexo que la nombra. Aquí sólo va
+>   lo que ordena el trabajo.
+> - **Las secciones anteriores todavía citan las tandas viejas.** Se leen así: T0 → §14.2,
+>   T1 → §14.3 (C0), T2 → §14.4 (C1), T3 → §14.5 (C2) y T4 → §14.6 (C3).
 
-### 14.1 Cinco principios de orden, y por qué
+### 14.1 Principios de orden
+
+Los cinco del 1-dic siguen vigentes. Se agregan cinco que salieron de las fallas.
 
 | # | Principio | Por qué |
 |---|---|---|
-| 1 | **La red de seguridad va primero**: prueba contra base real para los 7 endpoints que escriben y no la tienen (`open`, `count`, `compute`, `resolve`, `reconcile`, `advance-pass`, `assignments`), **antes** de cambiar su lógica | Sólo los 4 de la cola de racks la tienen. Cambiar una regla sin red es adivinar si se rompió algo |
-| 2 | **La compuerta antes del cero**: la regla «un no contado no es cero» no se toca hasta que la compuerta exista y se haya roto a propósito | El código ya tiene `advance-pass {forzar:true}`, que avanza sin motivo. Hoy no mueve dinero porque `reconcile` frena; si se quita el freno primero, `forzar` borra lo no recorrido |
-| 3 | **La foto del corte va aparte**: la siembra lee una vista nueva, sin piso en 0, y **no se toca** `analytics.v_erp_stock_on_hand` | Esa vista alimenta otras pantallas; quitarle el `GREATEST(...,0)` cambiaría números ajenos |
-| 4 | **El cuadre a cero sólo aplica a folios totales** (`full`, trimestral) | Los cíclicos conservan su regla actual |
-| 5 | **Nada escribe en Kepler sin fecha del corte y sin ser idempotente**; `reconcile` deja de escribir en `commercial.stock` | El escritor actual calcula contra el Kepler vivo (borraría lo vendido después del corte), no está registrado en el módulo y escribe la diferencia contraria si corre dos veces. `commercial.stock` está muerta desde el 2026-11-25 |
+| 1 | **La red de seguridad va primero**: prueba contra base real para cada endpoint que escribe, **antes** de cambiar su lógica | Cambiar una regla sin red es adivinar si se rompió algo |
+| 2 | **La compuerta antes del cero**: ninguna regla que ponga en cero se activa sin la compuerta que la frena, rota a propósito una vez | En Yurécuaro, `cerrarNoContadosTrasActa` puso **415** renglones en cero sin recuento (todo F9) |
+| 3 | **La foto del corte va aparte**: la siembra lee una vista sin piso en 0, sin tocar `analytics.v_erp_stock_on_hand` | Esa vista alimenta otras pantallas |
+| 4 | **El cuadre a cero sólo aplica a folios totales** | Los cíclicos conservan su regla |
+| 5 | **Nada escribe en Kepler sin fecha del corte, sin ser idempotente y sin acuse** | Un escritor contra el Kepler vivo borra lo vendido después del corte |
+| 6 ⭐ | **Primero, que las pruebas puedan ponerse en rojo** | Hoy el CI se traga el código de salida de las pruebas contra base real, y 22 specs leen el texto del código en vez de ejercerlo (todo P1, P2). Ningún defecto de Yurécuaro frenó una soltada |
+| 7 | **Lo nuevo no entra a `inventory-count.service.ts`** (6,435 líneas): nace en su propio archivo, y el estado del folio, del anaquel y de la vuelta vive en **una máquina de estados en `libs/`** | Auditoría del proceso, patrones 4.1 y 4.3. Las fallas de captura en anaquel cerrado, vuelta sin autorizar y acta forzada son transiciones que nadie declaró |
+| 8 | **Una sola definición de «lo contado»**, en `libs/`, que sólo vale lo resuelto | Cuatro lugares calculaban `COALESCE(final_qty, count_3, count_2, count_1)` sin mirar el estado (G3) |
+| 9 | **Un defecto escrito y abierto en el camino de captura bloquea abrir un folio real** (D-F13: sólo se abre con la firma de Edgar) | `[ICR.M5]`, `[ICR.M18]` y `[ICR.M19]` estaban escritos y abiertos el 2-dic y se repitieron (todo §10.1) |
+| 10 | **Un default de seguridad nace encendido**, y lo que no se pudo medir **no deja firmar** | El umbral de recuento en 0 apagaba la red (M-F36). La compuerta bloqueaba sólo por ubicaciones (S20) |
+| 11 | **El mapa producto → anaquel es información, no verdad absoluta** (Edgar, 2026-12-04): sirve para mostrar «la última vez estaba aquí» y ordenar la búsqueda; nada se niega, se acepta ni pasa a cero porque el mapa lo diga | Los productos cambian de anaquel. El de Yurécuaro, hecho 2 a 4 días antes, acertó 90 %, y 6 de 8 sucursales no tienen mapa ([todo §10.7](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md)) |
 
-### 14.2 Por etapa: qué existe, veredicto y qué se construye
+### 14.2 Antes de C0 · La red y las reglas del proceso
 
-| Etapa | Existe hoy | Veredicto | Se construye |
+| Id | Qué | Corrige | Grupo | Mín. |
+|---|---|---|---:|:---:|
+| **P1** | El job de pruebas contra base real puede salir en **rojo**: `pipefail`, código de salida propio, y su rojo se ve en el PR | Todo P1 | 1 | ✅ |
+| **P2** | Las specs del módulo que leen el texto del código pasan a **ejercerlo** | Todo P2, P4 | 1 | ✅ |
+| **Q5** | Banco de casos de Yurécuaro como pruebas de regresión. Incluye **repetir las 4,779 capturas** contra una base de prueba (V4) | Por qué falló §3 | 1 | ✅ |
+| **R1** | El acta de apertura anota el commit ensayado; otro commit da 409 | Auditoría §3 | 1 | ✅ |
+| **R9** | No se despliega con un inventario total en conteo, salvo arreglo del conteo | Errores §1 (18:34) | 2 | ✅ |
+| **R10** | El día anterior se verifican cuentas, permisos por las tres vías y catálogo en el teléfono; la apertura lo exige | Errores §1 (14:09); todo §10.2 #1 | 4 | ✅ |
+| **Q6** | La apertura de un folio real lista los items abiertos del camino de captura y pide la firma de Edgar (D-F13) | Todo §10.1 | 1 | ✅ |
+| **R11, Q1, Q2** | Firmante en cada decisión; cada pieza con código en el tracker y ADR de la opción C; la fase en 🔨 sólo con dueño y fecha | Método §3.0b | — | ✅ |
+
+### 14.3 C0 · Dato
+
+| Id | Qué | Corrige | Grupo | Mín. |
+|---|---|---|---:|:---:|
+| **R3a** | Renglón **producto × anaquel**, identidad de la captura **por nivel**; el total por producto se suma solo. Recorre todos los caminos que insertan (regla 14) | M-F33 / `[ICR.M18]`, todo S8 y F14 (252 piezas borradas) | 3 | ✅ |
+| **R3b** | Cantidad con unidad de **lista cerrada** y su factor | PREV C3; todo I10, T10, F15; M-F26 | 6 | ✅ |
+| **R3c** | Costo congelado al corte en cada renglón | Valor de desacuerdos NO MEDIDO | 8 | ✅ |
+| **R3d** | La existencia al corte arbitrada contra el kárdex de la sucursal (ADR-059) | Opción C §11 | 3 | ✅ |
+| **G8** | ¿Kepler sirve de testigo? Carga inicial o inventario anterior | Por qué falló §1 (PH) | 3 | ✅ |
+| **G3** ⭐⭐ | Una sola definición de «lo contado» en `libs/` | PREV C5 | 3 | ✅ |
+| **F0** | Tabla de la muestra y del barrido, con `tenant_id`, auditoría y RLS; vista con los dos números por folio, anaquel y persona | Opción C §3 | 3 | ✅ |
+
+### 14.4 C1 · Reglas
+
+| Id | Qué | Corrige | Grupo | Mín. |
+|---|---|---|---:|:---:|
+| **R2** | **Máquina de estados** del folio, el anaquel y la vuelta, en `libs/`. Ninguna transición fuera de ella; una prueba las recorre todas | Todo S4, S11; auditoría 4.1 | 4 | ✅ |
+| **G11** | Ninguna vuelta ni recuento empieza sin la orden del supervisor. Lo capturado para una vuelta no abierta se rechaza con motivo guardado. La vuelta 2 ciega se retira del código | Todo §10.2 #5 | 4 | ✅ |
+| **G1** | El cierre del anaquel se **niega por estructura** (cada nivel con captura o «vacío»); el mapa es una lista de un toque y el conteo lo reescribe (D-F11) | PREV C1; todo §10.7 | 4 | ✅ |
+| **G2** | Un cero no se teclea: «aquí no hay» es un botón con firma | PREV C4; todo F16 | 4 | ✅ |
+| **G9** | Producto fuera del mapa del anaquel: pregunta; con mayoría de otro anaquel, frena | Todo F1 (TA13, TB07) | 4 | ✅ |
+| **G12** | La ayuda sigue por nivel, uno por persona, nunca el mismo a dos (D-F14); al supervisor le llega «N esperando, M por liberar» | Todo §10.6 (26 de 28 esperando) | 7 | ✅ |
+| **G4** ⭐⭐ | Pasa a cero sólo Kepler ≤ 0 sin nada encontrado, o «buscar» terminado por otra persona. Se retira `cerrarNoContadosTrasActa` | PREV C7; M-F20; todo F9 | 3 | ✅ |
+| **G5** | Lo forzado se marca y cuenta como no verificado (D-F12) | PREV C2 | 3 | ✅ |
+| **F1, F11** | Reparto en cajones con el total del producto en todas sus ubicaciones | Opción C §3, paso 2 | 3 | ✅ |
+| **F2** | Tres testigos, recuento **ciego** | Opción C §3, paso 3 | 3 | ✅ |
+| **F3, F4, F10** | Muestra 13 + 13 por contador, escalamiento y barrido de completitud | Opción C §3, pasos 4 y 5 | 3 | ✅ |
+| **F5** | La firma del acta con sus cinco condiciones y la exactitud del inventario | PREV C6; todo S20 | 3 | ✅ |
+| **Q3** | Intervalo y sorteo con semilla, en `libs/` | Regla 16 | 3 | ✅ |
+| **R5** | Cada tipo de folio es una política; el folio de prueba pasa a un almacén de práctica | Auditoría 4.4; todo F23 | 8 | después |
+
+### 14.5 C2 · Servicios
+
+| Id | Qué | Corrige | Grupo | Mín. |
+|---|---|---|---:|:---:|
+| **S1, S2** | El número final se recalcula cuando llega otra captura; «encontrado» sin cantidad no pasa a cero | Todo S1, S2 | 3 | ✅ |
+| **S13, G6** | Todo rechazo y todo lo que el teléfono quita o descarta queda en el servidor con su motivo | M-F37 / `[ICR.M5]`; todo F5, S13 | 5 | ✅ |
+| **G7** ⭐ | El anaquel no se cierra ni reparte con capturas sin subir | Todo T3, T4; errores §1b #9 | 2 | ✅ |
+| **P2s** | Aviso de recaptura en el servidor (P2 de la opción C) | Todo F3, F14 | 4 | ✅ |
+| **F6** | Servicios `recuento-dirigido` y `fiabilidad`: colas de recuento, búsqueda y muestra a la par del conteo | Opción C §8 | 3 | ✅ |
+| **G12s** | Quien espera recibe recuento, búsqueda, muestra o barrido, nunca de lo suyo; si sólo hay recuentos bloqueados (G11), el supervisor ve «N esperando, M por liberar» | Todo §10.6 | 7 | ✅ |
+| **R7** | El escritor a Kepler, comparado contra un documento capturado a mano en un Kepler de práctica | Todo S9; errores §4 | 3 | antes del ajuste |
+| **R8** | El monitoreo manda sólo lo que cambió; las pantallas no recargan todo | Todo T19; errores §1 (18:20) | 8 | después |
+| **R4** | Partir el servicio viejo por estado, cada parte con su red | Auditoría 4.3 | 8 | después |
+| **S6** | Nombrar un «sin nombre» verifica el resultado | Todo S6, F17 | 3 | ✅ |
+
+⛔ Todo servicio que escribe se ejerce contra Postgres real con el payload de la pantalla (regla 13),
+nunca desde la laptop contra prod.
+
+### 14.6 C3 · Pantallas y teléfono
+
+**El teléfono del contador**
+
+| Id | Qué | Corrige | Grupo | Mín. |
+|---|---|---|---:|:---:|
+| **T1, T2** | Cerrar sesión, o que la sesión venza, **no borra** capturas sin subir; «Anotar» no se queda girando | Todo T1, T2 | 2 | ✅ |
+| **T3, T4, T12** | La cola tiene tiempo límite, no corre dos vaciados a la vez y no quita nada sin avisar al servidor | Todo T3, T4, T12 | 2 | ✅ |
+| **T7** | Sin red y sin catálogo, el teléfono lo dice **antes** de empezar y no deja iniciar | Todo T7, T18; errores §1b #2 | 2 | ✅ |
+| **G10** | Quien tiene CONTAR o está asignado aterriza en «Contar» | Todo §10.2 #1 | 4 | ✅ |
+| **I2, I3, I4** | «Vacío» nunca con un toque de más; «Todos están vacíos» deja de ser el botón principal | Todo I2, I3, I4 | 4 | ✅ |
+| **I1, I5, I12, T11, T22** | El rechazo **se oye**: aviso que no se va solo, con qué renglón y por qué | M-F37; todo F5 | 5 | ✅ |
+| **I10, T10** | La unidad no se preselecciona por la última usada y siempre dice su factor | M-F26; todo I10 | 6 | ✅ |
+| **F7** | Recontar, revisar y buscar: el renglón ya elegido y «dónde buscar» | Opción C §8 | 3 | ✅ |
+
+**El supervisor, el cierre y el informe**
+
+| Id | Qué | Corrige | Grupo | Mín. |
+|---|---|---|---:|:---:|
+| **F8** | Panel de cierre: exactitud del inventario, completitud y lo que falta para firmar | Opción C §4 | 7 | ✅ |
+| **I14** | Un anaquel cerrado con faltantes nunca se pinta «Cerrado» en verde | Todo I14 | 3 | ✅ |
+| **I15** | La lista de personas y el **historial general de lecturas** (quién leyó qué, dónde y cuándo) | M-F34 / `[ICR.M19]`; errores §1b #4 | 7 | ✅ |
+| **I16, I17, I24** | El avance cuenta las dos fases de trabajo; el supervisor ve quién está detenido y qué se cerró mal | `[ICR.M19]`; todo I16, I17, I24 | 7 | ✅ |
+| **I20** | Resolver no propone `count_1`; la causa es obligatoria | M-F3, M-F4; todo I20, F8 | 7 | ✅ |
+| **I25, I27** | «Inventario terminado» y «la existencia quedó en lo contado» sólo con el acuse de Kepler leído, no tecleado | Todo I25, I27 | 3 | ✅ |
+| **F9, I28** | Los dos números en el acta y el informe final, con entrada desde el menú | Opción C §8; todo I28 | 8 | después |
+
+⛔ Cada pantalla, antes de darse por buena:
+
+- La skill `diseno` y las cinco preguntas, por escrito, antes de escribir.
+- `check:pantalla` antes y después, más menos de 500 ms por consulta.
+- El permiso repartido en prod.
+- Probada **en los teléfonos reales con lector**, con alguien sin capacitación.
+- Auditada en pantalla viva por otro agente (§13.1, momento 3).
+
+### 14.7 El ensayo
+
+| Id | Qué | Mín. |
+|---|---|:---:|
+| **R6** | Inventario total en el almacén de práctica, con 10 personas o más, sus teléfonos y lectores, y red lenta: vuelta única, recuento, muestra, acta y ajuste ensayado. **Un anaquel de referencia** contado con calma por dos personas es la verdad contra la que se calibran D-F2, D-F3 y D-F6 | ✅ |
+| **V6** | Antes del ensayo: el teléfono forzado sin red, bloqueado y recargado, y una prueba de carga con 28 contadores y 4 supervisores simulados | ✅ |
+
+⛔ **Sin ensayo, la sucursal no cuenta con la versión nueva** (R1): se cuenta con la anterior o se mueve la
+fecha.
+
+### 14.8 Conflictos con lo que se decidió en el piloto (1-dic), al día
+
+| # | Decisión del piloto | Resolución del 1-dic | Hoy (4-dic) |
 |---|---|---|---|
-| **0 · Reglas** | «Un no contado no es cero»: bloqueos por `sin_contar` y `continue` en `reconcile`; el contrato del escritor a Kepler lo dice textual; specs que congelan la regla | **Reconstruir**, después de la compuerta | C1: regla del cuadre a cero para folios `full`; reescribir las specs que fijan la regla vieja |
-| **1 · Planeación** | No hay evento, calendario, capitán ni hora de corte. El reparto por pasillo valida contra el catálogo viejo y **probablemente da 500** (NO VERIFICADO) | **Falta** | C0: evento (fecha, hora de corte, capitán, tolerancias). C3: calendario y alta del evento |
-| **2 · Preparación** | El mapa son las ubicaciones del almacén (Yurécuaro: 286 de tienda y 38 de bodega [A5]); **faltan los tipos** devolución, consignación, terceros y ruta. Factor de caja declarado por quien cuenta (M44). No hay preconteo | **Mejorar** el mapa · **Falta** el preconteo | C0: tipos de ubicación; mapa contra cuenta física. C2/C3: preconteo sellado. Resolver la contradicción del factor (4.1 % según M44 contra 17 de 17 según M56) |
-| **3 · Corte** | La foto es el teórico al abrir; la siembra es `qty > 0` ∪ ubicados (M26), sobre una vista que aplasta negativos | **Reconstruir** la siembra · **Falta** el corte | C0: vista de existencia sin piso; documentos del corte (último y primer folio, tránsito). C2: abrir el evento |
-| **4 · Conteo** | Cola de racks con dueño (M8b), captura sin red, conteo ciego, unidad declarada (M44). **Lo más sólido** | **Conservar y mejorar** | C1: cerrar una ubicación **vacía como 0 a propósito**; en folios `full`, la cola recorre **todos** los racks del mapa (hoy deja fuera 8 de 56 en Yurécuaro); identidad de captura por **nivel**; captura con varias unidades. Medición: hora de la captura en el teléfono (hoy sólo la de subida); «borrar» deja de guardarse como «contado en 0» |
-| **5 · Cobertura** | La «cobertura» se cuenta por productos × vueltas, no por ubicaciones. `forzar:true` avanza sin motivo | **Reconstruir** | C1: la compuerta de 4 condiciones, las listas de «pasan a cero» y sobrantes, `forzar` no salta la compuerta y exige motivo. C2: acta de cobertura. C3: pantalla de la compuerta |
-| **6 · Conciliación** | Dos catálogos de causa distintos; la causa es opcional; la discrepancia se califica sola (M53) | **Mejorar** | C1: un solo catálogo, obligatorio en `full`; sospechas sugeridas; regla del documento previo al corte. C3: investigación por causa |
-| **7 · Ajuste** | `reconcile` escribe en `commercial.stock`; el escritor a Kepler existe pero no está registrado ni probado; exportación y acuse sin pantalla; valúa sin mirar el aviso de costo contradicho; costo faltante como $0 | **Reconstruir** | C1: ajuste contra la foto; separación custodio ≠ aprobador y por monto; costo coherente. C2: escritor con fecha del corte, idempotente y registrado. C3: aprobación y exportación con acuse |
-| **8 · Indicadores** | Cobertura por producto; el IRA toma $0 cuando falta el costo | **Reconstruir** | [A10] y `ICR.Z.A3`; eventos de uso (§13.3) |
-
-### 14.3 Las tandas de construcción
-
-| Tanda | Qué | Cambia el método | Requisito para empezar |
-|---|---|---|---|
-| **T0 · Higiene y defectos vivos** | El rótulo «sin unidad» que se pinta siempre (un `@if (false)` del commit de M46); el avance que publica «0/0» cuando la consulta falla; los errores 4xx que se reintentan para siempre mientras la pantalla promete que «se sube solo»; «avanzar igual» y «cancelar» sin motivo; el posible 500 del reparto por pasillo; la pestaña «Pasillos» que lee un catálogo muerto; las filas M13–M59 que faltan en el tracker y el `ICR.M12` duplicado; **la red de seguridad** del principio 1 | No | Árbol al día con `origin` |
-| **T1 · Dato (C0)** | Vista sin piso para la siembra; tipos de ubicación; documentos del corte; costo coherente (consulta A11); familias; evento | No | T0 |
-| **T2 · Reglas (C1)** | Cierre explícito de ubicación; identidad por nivel y varias unidades; unirse partiendo por niveles; **compuerta**, listas y `forzar`; un solo catálogo de causas; separación de funciones ampliada; **y al final** la regla del cuadre a cero, el ajuste contra la foto y las specs nuevas | **Sí, al final** | T1; compuerta rota a propósito antes de la regla |
-| **T3 · Servicios (C2)** | Endpoints nuevos; escritor a Kepler con fecha del corte, idempotente y registrado; exportación; [A10] | — | T2 |
-| **T4 · Pantallas (C3)** | Contador y supervisor (mejorar); compuerta, investigación, aprobación y exportación, mapa contra cuenta física, evento y calendario, indicadores (nuevas) | — | T3 **y las capas 3 y 4 del plan escritas** |
-
-Entre tandas manda la compuerta de calidad de §12.3.
-
-### 14.4 Conflictos con lo que se decidió en el piloto, resueltos por el PM
-
-| # | Decisión del piloto | Choca con | Resolución |
-|---|---|---|---|
-| K1 | Los negativos no entran al folio | Cuadre a cero (D-Z1) | **Entran**, por la vista nueva sin piso (principio 3) |
-| K2 | El escritor a Kepler calcula contra el Kepler vivo | Ajuste contra la foto | Se calcula **contra la foto del corte** y se aplica como diferencia |
-| K3 | La cola deja fuera los racks sin productos asignados (M24) | Cobertura del 100 % | En folios `full` entran **todos** los racks del mapa; en los cíclicos se queda como está |
-| K4 | «Un no contado nunca es cero» | Cuadre a cero | Se conserva **hasta el acta de cobertura**; después, sólo en folios `full`, una acción lleva a 0 lo que ya se recontó |
-| K5 | El que queda libre puede unirse a un rack ocupado | Un dueño por ubicación | Se conserva **partiendo el rack por niveles**: cada nivel tiene un solo dueño |
-| K6 | Una captura en el mismo rack reemplaza a la anterior | «3 cajas + 2 displays + 7 piezas» y producto en dos repisas (3 de 61 se pierden) | La identidad baja al **nivel** y una captura acepta **varias unidades** |
-| K7 | Cuentan oficinas **y la propia sucursal** | Quien custodia no cuenta | Se conserva con los controles del GAO: **el encargado nunca cuenta**; la gente de la tienda cuenta sólo **en pareja con alguien de fuera**; el recuento de «pasan a cero» lo hace siempre personal ajeno a la tienda |
-| K8 | Excepción para probar desde la laptop contra prod | «Nunca la laptop contra prod» | **No se repite** en esta fase: las pruebas van al CI o al stack de desarrollo. El folio `INV-2026-00011` (68 renglones con teórico falso) se declara dato de prueba |
+| K1 | Los negativos no entran al folio | Entran, por la vista sin piso | Sigue |
+| K2 | El escritor a Kepler calcula contra el Kepler vivo | Contra la foto del corte | Hecho (`[ICR.K8]`); falta R7 |
+| K3 | La cola deja fuera los racks sin productos asignados | En folios totales entran todos | Sigue |
+| K4 | «Un no contado nunca es cero» | Hasta el acta; después, lo recontado pasa a 0 | **Se reemplaza por G4**: lo que se construyó puso en cero sin recontar |
+| K5 | El que queda libre se une a un rack ocupado | Partiendo el rack por niveles | Sigue; depende de R3a |
+| K6 | Una captura en el mismo rack reemplaza a la anterior | La identidad baja al nivel | **No se hizo y costó 252 piezas**: R3a |
+| K7 | Cuentan oficinas y la propia sucursal | El encargado nunca cuenta; recuento siempre de fuera | Sigue; también la muestra (D-F5) |
+| K8 | Probar desde la laptop contra prod | No se repite | Sigue |
 
 ---
 
@@ -547,15 +773,15 @@ humanas.
 > el sistema solo y el texto literal: [anexo de la capa 4](FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.md).
 > Nivel C: lo visual queda NO MEDIDO hasta construir.
 
-**Decisiones del diseño que el PM adopta:**
+**Decisiones del diseño que el PM adopta** (DG1–DG5; hasta el 2026-12-04 se llamaban G1–G5):
 
 | # | Decisión | Por qué |
 |---|---|---|
-| G1 | **El supervisor nunca ve el teórico ni las diferencias durante el conteo**; las diferencias aparecen en la etapa 6, para quien investiga | El supervisor habla con los contadores: si ve el teórico, la ceguera se rompe por voz. Contradice el «nivel 2» del [anexo del supervisor](FASE_ICR_ANEXO_SUPERVISOR_2026-12-01.md); gana este plan, que es más nuevo |
-| G2 | **«Sin señal» se distingue de «detenido»** en la supervisión | Un teléfono sin red no está detenido; reasignar su ubicación duplicaría el conteo |
-| G3 | **La cuenta física del capitán es ciega**: el número del mapa aparece después de que cuenta la zona | Si ve el número antes, la cuenta deja de ser testigo |
-| G4 | **La ubicación se cierra escaneando su cartel**, con «Cerrar sin cartel» y «Reabrir» como excepción | Cero clics extra en el caso normal, y el cierre prueba que la persona estaba ahí |
-| G5 | **Una captura admite varias presentaciones del mismo producto** | Es lo que se ve en el anaquel («3 cajas + 2 displays + 7 piezas») |
+| DG1 | **El supervisor nunca ve el teórico ni las diferencias durante el conteo**; las diferencias aparecen en la etapa 6, para quien investiga | El supervisor habla con los contadores: si ve el teórico, la ceguera se rompe por voz. Contradice el «nivel 2» del [anexo del supervisor](FASE_ICR_ANEXO_SUPERVISOR_2026-12-01.md); gana este plan, que es más nuevo |
+| DG2 | **«Sin señal» se distingue de «detenido»** en la supervisión | Un teléfono sin red no está detenido; reasignar su ubicación duplicaría el conteo |
+| DG3 | **La cuenta física del capitán es ciega**: el número del mapa aparece después de que cuenta la zona | Si ve el número antes, la cuenta deja de ser testigo |
+| DG4 | **La ubicación se cierra escaneando su cartel**, con «Cerrar sin cartel» y «Reabrir» como excepción | Cero clics extra en el caso normal, y el cierre prueba que la persona estaba ahí |
+| DG5 | **Una captura admite varias presentaciones del mismo producto** | Es lo que se ve en el anaquel («3 cajas + 2 displays + 7 piezas») |
 
 **Sus 4 observaciones 🔴 entran como items obligatorios antes de que una pantalla salga a prod:**
 
@@ -628,7 +854,7 @@ ningún producto asignado (55 de tienda, 16 de bodega) y 67 productos asignados 
 
 | Riesgo | Control | Dónde |
 |---|---|---|
-| Contar en el rack equivocado | La ubicación **se abre y se cierra escaneando su cartel** (G4); las capturas quedan en la ubicación del cartel, no en la que el sistema creía | Etapa 4 · T2/T4 |
+| Contar en el rack equivocado | La ubicación **se abre y se cierra escaneando su cartel** (DG4); las capturas quedan en la ubicación del cartel, no en la que el sistema creía | Etapa 4 · T2/T4 |
 | Escanear un producto que el mapa pone en otro lado | **Aviso, no negación** (regla de Edgar): «Este producto también está en B-03; ¿estás en T-12?» — dice **dónde**, nunca **cuánto** | Etapa 4 · nuevo `ICR.Z1.13` |
 | Cerrar un rack a medias | Al cerrar, **«faltan 3 del mapa en este rack»** antes de confirmar (ya existe, `[ICR.M20]`) | Etapa 4 · conservar |
 | No saber qué ya contó | La lista de **lo recién contado en ese rack**, con corregir o borrar (ya existe, `[ICR.M37]`) | Etapa 4 · conservar |
@@ -702,15 +928,92 @@ Lo midió la capa 3: **11 decisiones humanas por inventario**, más los **testig
 | # | Tarea | Por qué es suya |
 |---|---|---|
 | 1 | **Ver el veredicto de su zona**: «faltan 12 ubicaciones; nadie detenido» o «Juan lleva 25 min en B-07» | Es la única pregunta que contesta su pantalla (P3a, capa 4) |
-| 2 | **Distinguir «detenido» de «sin señal»** antes de actuar | Reasignar a alguien que sólo perdió la señal duplica el conteo (G2) |
+| 2 | **Distinguir «detenido» de «sin señal»** antes de actuar | Reasignar a alguien que sólo perdió la señal duplica el conteo (DG2) |
 | 3 | **Liberar o reasignar una ubicación** cuando de verdad alguien se fue o no avanza | Es una decisión: el sistema no sabe por qué se detuvo |
 | 4 | **Hacer la muestra por zona** en los dos sentidos (anaquel → captura y captura → anaquel) | Es la quinta condición del acta (§17). Si su zona no pasa, manda recontarla entera con otro equipo |
 | 5 | **Resolver dudas en el piso**: un producto que nadie reconoce, una caja abierta, mercancía que no es de la tienda | Atención en persona; no se automatiza |
 | 6 | Avisar a la mesa de control cuando su zona está cerrada | Alimenta la compuerta |
 
-**Lo que NO hace:** contar su propia zona; ver el teórico o las diferencias durante el conteo (G1: rompería el conteo ciego por voz); aprobar el ajuste; firmar el acta (la firma el capitán).
+**Lo que NO hace:** contar su propia zona; ver el teórico o las diferencias durante el conteo (DG1: rompería el conteo ciego por voz); aprobar el ajuste; firmar el acta (la firma el capitán).
 
 ⚠️ **Hoy la empresa tiene un solo «Supervisor de inventarios»** (capa 3) y en el ensayo del 1-dic supervisó Prevención, que choca con «quien audita no opera». Para la piloto hacen falta **dos personas con la llave de supervisar** que no sean de Prevención ni encargados de la tienda. Los nombres son de Edgar.
+
+---
+
+## 20. Decisiones
+
+Cada decisión llega con su recomendación (método §3.0c). Las de la opción C tienen su detalle en el
+[anexo](FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md) §7.
+
+| # | Decisión | Recomendación | Estado |
+|---|---|---|---|
+| **D-Z1** | Adoptar el cuadre a cero | — | ✅ Edgar, 2026-12-01 |
+| **D-F1** | Cómo se hace el segundo conteo | Opción C | ✅ Edgar, 2026-12-03 |
+| **D-F8** | Qué es el segundo conteo | Una muestra de todo lo que contó cada contador | ✅ Edgar, 2026-12-03 |
+| **D-F7** ⭐ | **Dueño de la fase y fecha de la siguiente sucursal** | — | ✅ **Edgar y Claude; ensayo lun 2026-12-07 e «Inventario 13+13» mar 2026-12-08 en La Piedad Abastos** — Edgar, 2026-12-04 (corregida el mismo día: primero se escribió enero por error) |
+| **D-F2** | Tolerancia de «coincide con Kepler» | ±2 % o 1 pieza; granel ±1 % por peso | ✅ Edgar, 2026-12-04 |
+| **D-F3** | Meta para firmar | Exactitud del inventario, límite inferior ≥ 95 % | ✅ Edgar, 2026-12-04 |
+| **D-F6** | Umbrales de la muestra 13 + 13 | Bueno hasta 3 %, a recuento desde 15 % | ✅ Edgar, 2026-12-04 |
+| **D-F9** | ¿Se conserva el filtro de Kepler? | Sí | ✅ Edgar, 2026-12-04 |
+| **D-F10** | Qué hace el alto temprano | Pausar 15 min la asignación y repasar los 3 errores más frecuentes | ✅ Edgar, 2026-12-04 |
+| **D-F11** | ¿El cierre del anaquel se niega? Revisada el 4-dic: los productos de cada anaquel cambian | Sí, **por estructura** (cada nivel); el mapa sólo como lista de un toque (G1, todo §10.7) | ✅ Edgar, 2026-12-04 |
+| **D-F12** | ¿Se puede forzar un cierre o una firma? | Sí, con motivo y marca en cada renglón (G5) | ✅ Edgar, 2026-12-04 |
+| **D-F13** | ¿Un defecto escrito y abierto en el camino de captura impide abrir un folio real? | Sí: el folio real sólo se abre con la firma de Edgar (Q6) | ✅ Edgar, 2026-12-04 |
+| **D-F14** | Cómo se reparte el final | Por niveles; nunca el mismo nivel a dos personas (G12) | ✅ Edgar, 2026-12-04 |
+| D-Z2, D-Z3, D-Z4, D-Z8 | Las del 1-dic (§16, §18) | En sus secciones | Edgar |
+
+⭐ **Todas las que bloqueaban están decididas** (D-F1 a D-F14, al 2026-12-04). Los umbrales (D-F2, D-F3,
+D-F6) se calibran en el ensayo del lunes 7 de diciembre.
+
+---
+
+## 21. Riesgos y bloqueos
+
+| Riesgo o bloqueo | Dueño | Causa | Qué lo destraba |
+|---|---|---|---|
+| ⛔ **La Piedad Abastos tiene 0 ubicaciones en la Suite** (medido el 2026-12-04, sólo lectura) | PM | Sin anaqueles ni niveles no hay cola de conteo, ni ayuda por nivel (G12), ni cierre por estructura (G1). Yurécuaro tenía 324 ubicaciones en 56 anaqueles; PH, 471 en 93 | Croquis de la sucursal capturado y carteles impresos **antes del ensayo**: el croquis es estructura y se puede levantar en 2 o 3 días (Yurécuaro lo hizo del 28 al 30 de noviembre). El mapa de productos es opcional (principio 11) |
+| ⛔ **Un solo día entre el ensayo y el inventario** (7 y 8 de diciembre) | PM | Lo que el ensayo encuentre no se arregla a tiempo, y es el patrón del 1 y 2 de diciembre | Las pruebas técnicas (V4 repetir Yurécuaro, V6 teléfono forzado y carga) van por objetivos (especificación 13+13, §9: O3 a O9) y se cierran **antes** del ensayo; el 7 sólo se ensaya, no se construye, y cierra con **sigue / no sigue** por pieza: la pieza que falla el ensayo se apaga el 8 y va por plan B (§6 de la especificación), no se parcha |
+| Con el error de hoy, la muestra 13 + 13 manda a recontar casi a todos | PM | En Yurécuaro, 27 de 28 contadores escalarían | Bajar el error antes de contar: R3a, R3b, G9 y la bodega primero. El ensayo mide cuánto bajó |
+| **El ensayo necesita un almacén de práctica** separado del real | PM + Sistemas | El folio de prueba ensució el día real (todo F23) | R5, en su mínimo: el almacén de práctica |
+| Los permisos «temporales» del 2-dic pueden seguir vigentes | PM | Sólo lo dicen en una nota; no vencen | Medirlo en prod en sólo lectura, y R10 |
+| La meta D-F3 queda mal calibrada | PM | Una sola sucursal simulada | El anaquel de referencia del ensayo |
+| Se repite construir todo en una noche y usarlo al día siguiente | PM | Pasó el 1 y 2 de diciembre | R1 (commit ensayado), R6 (ensayo), Q6 (lo abierto bloquea) |
+| Lo que sólo se ve en un teléfono real no se prueba | PM | Las pantallas se probaron en navegador | Ensayo con los teléfonos y lectores del equipo (V7) |
+
+---
+
+## 22. Definición de terminado
+
+La fase se marca ✅ cuando se cumplen las siete del [método](../../METODO_DE_TRABAJO.md) §5 y los siete
+niveles de verificación del anexo
+[todo en lo que fallamos](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md) §8.
+
+**Las siete del método:**
+
+- [ ] 1. **Las cinco métricas de la cabecera, remedidas** sobre el folio de la siguiente sucursal, con
+  antes y después publicados. La (5) se mide de 60 a 90 días después.
+- [ ] 2. Cada capa (§14.3 a §14.6) verificada o declarada **NO MEDIDA**.
+- [ ] 3. Todo endpoint que escribe, ejercido contra base real con el payload de la pantalla.
+- [ ] 4. Toda compuerta nueva rota a propósito una vez: G1, G4, G7, G9, G11, G12, F5 y Q6 como mínimo.
+- [ ] 5. Los primitivos (máquina de estados, «lo contado», intervalo y sorteo) en `libs/`, o deuda con
+  nombre.
+- [ ] 6. Tracker, `03_LOG_REVISIONES.md`, roadmap de `CLAUDE.md` y el ADR de la opción C, al día.
+- [ ] 7. En prod, contado en la siguiente sucursal y firmado por exactitud, o escrito por qué no.
+
+**Los siete niveles de verificación:**
+
+| Nivel | Qué prueba | Cuándo |
+|---|---|---|
+| **V1** | Cada pieza con su criterio y su prueba negativa | Al cerrar cada pieza |
+| **V2** | Pruebas de propiedad: el reparto, la muestra y «lo contado» con datos generados | C1 |
+| **V3** | Pruebas contra Postgres real en el CI, **obligatorias** (P1) | Desde el principio |
+| **V4** | Repetir las 4,779 capturas de Yurécuaro contra una base de prueba: no se repite ninguna falla del banco Q5 | Antes del ensayo |
+| **V5** | Pruebas de mutación sobre el reparto, la firma y el paso a cero | C1 y C2 |
+| **V6** | El teléfono forzado (sin red, bloqueado, recargado) y carga con 28 contadores y 4 supervisores | Antes del ensayo |
+| **V7** | El ensayo de piso con el anaquel de referencia (R6) | Antes de la sucursal |
+
+**Mientras se cuenta**, una conciliación: lo enviado por los teléfonos es igual a lo aceptado más lo
+rechazado con motivo. Si no cuadra, se detiene la asignación.
 
 ---
 
@@ -718,6 +1021,16 @@ Lo midió la capa 3: **11 decisiones humanas por inventario**, más los **testig
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-04 | **D-F7 decidida por Edgar**: dueños Edgar y Claude; ensayo el lunes 2027-01-04 e inventario el martes 2027-01-05 en La Piedad Abastos. Tarjeta #129 en el Tablero PM (antes ICR no tenía tarjeta y la caducidad la mandaba a ⏸️). Dos riesgos nuevos en §21: la sucursal tiene 0 ubicaciones capturadas, y hay un solo día entre ensayo e inventario | Claude, pedido por Edgar |
+| 2026-12-04 | Principio 11 (§14.1), de Edgar: el mapa producto → anaquel es información, no verdad absoluta | Claude, pedido por Edgar |
+| 2026-12-04 | **Edgar decidió D-F2, D-F3, D-F6 y D-F9 a D-F14** (§20): D-F13, el folio real sólo se abre con su firma; D-F14, la ayuda por niveles y nunca el mismo nivel a dos personas; las demás como se recomendaban. Queda abierta **D-F7** (dueño y fecha) | Claude, pedido por Edgar |
+| 2026-12-04 | **D-F11 revisada**: Edgar dijo que no se sabe qué productos tiene cada anaquel porque cambian. Medido ([anexo §10.7](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md)): el mapa de Yurécuaro, hecho 2 a 4 días antes, acertó 1,764 de 1,963 pares (90 %), y 6 de 8 sucursales no tienen mapa. G1 pasa a negar el cierre por estructura (cada nivel) y el mapa queda como lista de un toque que el conteo reescribe; D-F14 decidida por Edgar: por niveles, nunca el mismo a dos personas | Claude, pedido por Edgar |
+| 2026-12-04 | **Al terminar no cabía más gente en un anaquel** ([anexo §10.6](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md)), reportado por Edgar: la ayuda se parte por nivel, con un dueño por nivel y sólo si quedan dos pendientes. De 18:48 a 19:07, 26 de 28 personas esperaron sin trabajo mientras 11 anaqueles cerraban. Entran G12 (etapa 4, §14.4, §14.5) y D-F14 | Claude, pedido por Edgar |
+| 2026-12-04 | **Plan reestructurado con el método nuevo**, pedido por Edgar: cabecera con las cinco métricas de la opción C y el dueño pendiente (D-F7); etapas 4 y 5 reescritas para la opción C (una vuelta, recuento dirigido, muestra por contador, firma por exactitud); etapa 0 con dos reglas nuevas; §9 con los errores de Yurécuaro; **§14 rehecha por capas C0→C3** con cada pieza, su falla, su grupo de prioridad y si es mínima (reemplaza las tandas T0–T4 del 1-dic, en `46d753d88`); nuevas §20 decisiones, §21 riesgos con dueño y §22 terminado con V1–V7. Las decisiones de diseño de §17 pasan a DG1–DG5 | Claude |
+| 2026-12-04 | **Cruce con lo que ya estaba escrito** ([anexo §10](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md)), pedido por Edgar: de los 41 defectos de `inventario-fisico.md` (25 al 27 de noviembre), 6 seguían abiertos al contar y 3 se repitieron en Yurécuaro con el mismo mecanismo (`[ICR.M5]` capturas rechazadas sin aviso, `[ICR.M18]` recaptura que pisa, `[ICR.M19]` historial). De los 9 errores que reportó la operación, dos no tenían pieza: **G10** (quien va a contar llega a «Contar»: el menú lo mandaba a Diferencias o a «sin acceso») y **G11** (la vuelta 2 la abre el servidor por anaquel sin el supervisor). Decisión nueva D-F13: un defecto escrito y abierto en el camino de captura impide abrir un folio real | Claude |
+| 2026-12-04 | **Todo en lo que fallamos** ([anexo](FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md)), pedido por Edgar: cuatro revisiones independientes (servidor, teléfono, interfaces, datos de prod) con 101 hallazgos. Lo más grave: dos cuadrillas contaron el anaquel equivocado en la vuelta 2 y el sistema lo aceptó; 1 de cada 5 capturas de la tarde fue rechazada sin que el teléfono lo dijera; cerrar sesión borra capturas sin subir; el número final no se recalcula; «Inventario terminado» sale sin leer Kepler; las pruebas contra base real no pueden ponerse en rojo. Orden de arreglo y 7 niveles de verificación (V1–V7) | Claude |
+| 2026-12-04 | **Por qué fallaron los inventarios y cómo no se repite** ([anexo](FASE_ICR_ANEXO_POR_QUE_FALLO_Y_COMO_NO_VUELVE_2026-12-04.md)), pedido por Edgar: las fallas de PH (Kepler en papel, libro sin punto de partida) y de Yurécuaro, cruzadas contra el plan de la opción C. 5 no tenían pieza y 3 la tenían a medias: entran G1–G8 (negar el cierre del anaquel incompleto, una sola definición de «lo contado», nada a cero sin búsqueda, lo forzado marcado, capturas sin subir frenan el cierre…) y el banco de casos de Yurécuaro (Q5). Regla de alto temprano para el día del conteo. Medido en `main`: 0 de 7 arreglos de la cadena hechos. Decisiones D-F10 a D-F12 a Edgar | Claude |
+| 2026-12-03 | **El segundo conteo deja de ser total** ([anexo](FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md)), pedido por Edgar: en Yurécuaro las dos vueltas coincidieron en 66.8 % y la 2.ª fue peor testigo que la 1.ª. **Edgar eligió la opción C**: se cuenta una vez; Kepler decide qué se recuenta, una muestra al azar mide la fiabilidad del primer conteo y la persona o el anaquel que falla se recuenta completo. Plan de los 11 cambios por tandas, con el ensayo antes de la siguiente sucursal. **Cruzado el mismo día contra los requisitos y el estándar de calidad** (anexo §13): 12 hallazgos corregidos; la firma se decide con la **exactitud del inventario**, no con la del primer conteo, que recontar no sube; recuento ciego, barrido de completitud y 26 requisitos con su prueba. **Edgar decidió (D-F8) que el segundo conteo es una muestra por contador** (13 + 13 sobre todo lo que contó), y se midió la línea base en el último inventario de Kepler de PH: al menos 13.6 % contado de menos. D-F2, D-F3 (propuesta: ≥ 95 %), D-F6 (umbrales), D-F7 y D-F9 esperan a Edgar | Claude, pedido por Edgar |
 | 2026-12-03 | **Auditoría del proceso** ([anexo](FASE_ICR_ANEXO_AUDITORIA_DE_PROCESO_2026-12-03.md)): las compuertas de este plan (§12.4 capas en orden y archivo compartido en serie, §14.1 la red primero, §14.3 tandas T0→T4, l.625 nada se suelta antes del conteo, CIERRE en febrero) **no se ejercieron**: el plan se construyó entero la noche del 1-dic y se usó en Yurécuaro el 2-dic. Doce patrones de error de ingeniería con evidencia y once cambios de proceso con criterio verificable | Claude, pedido por Edgar |
 | 2026-12-01 | **Capa 2 escrita** (§14) sobre tres análisis de brecha contra `origin/main` `a60facf67`: ~40 piezas se conservan, 15 se mejoran, 3 se reemplazan; faltan las etapas 1–3 y 5–7. Cinco principios de orden (red de seguridad, compuerta antes del cero, foto aparte, sólo folios totales, Kepler con fecha del corte), cinco tandas T0–T4 y ocho conflictos con el piloto resueltos por el PM (K1–K8). Edgar delegó la conducción de la fase: *«tú eres el PM… sólo consúltame en caso de preguntas muy complejas»* | Claude (PM) |
 | 2026-12-01 | **Capa 1: qué se busca, etapa por etapa.** Edgar pidió partir del resumen de la investigación (etapas 0–8 del inventario) y expandir después con capas de desarrollo, usuarios e interfaces, y diseño por usuario. Cada etapa con su qué se busca, técnicas con fuente, cifras del análisis y criterio de terminado. La versión anterior, organizada por fases de construcción, se reutilizará en la capa 2 | Claude, pedido por Edgar |

@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { NEVER, Subject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { InventoryOfflineService } from './inventory-offline.service';
+import { ENVIO_DE_CAPTURA_TIMEOUT_MS, InventoryOfflineService, type CapturaEnCola } from './inventory-offline.service';
 import { OfflineDatabaseService, type InventoryCatalogEntry, type InventoryScanPending } from './offline-database.service';
 import {
   CLASIFICADOR_DE_FALLOS, clasificarFalloDeCaptura, esperaTrasRechazoMs, hayCapturaMasNuevaSincronizada, mismaCaptura,
@@ -141,7 +141,10 @@ function dobleDeDexie(filas: InventoryScanPending[], catalogo: InventoryCatalogE
   const inventoryCatalog = {
     where: (_campo: string) => ({ equals: (v: string) => ({ toArray: async () => catalogo.filter((c) => c.count_id === v) }) }),
   };
-  return { db: { inventoryScans, inventoryCatalog }, tabla, borradas };
+  // `[ICR.13+13.O5]` La cola lee-y-escribe dentro de una transacción de Dexie. Aquí corre de corrido: el doble no
+  // da la atomicidad (ésa es de IndexedDB), sólo deja pasar el camino.
+  const transaction = async <T>(_modo: string, _tabla: unknown, fn: () => Promise<T>): Promise<T> => fn();
+  return { db: { inventoryScans, inventoryCatalog, transaction }, tabla, borradas };
 }
 
 const captura = (scan_uuid: string, extra: Partial<InventoryScanPending> = {}): InventoryScanPending => ({
@@ -810,5 +813,713 @@ describe('[ICR.Z1.14] una captura que SUMA (o un deshacer) no puede pisar a nadi
     await svc.queueScan({ scan_uuid: 'des', count_id: 'f', product_id: 't', quantity: 6, capture_pass: 1, undo_of: 'x' });
     await svc.flush();
     expect(svc.avisosDeCaptura().map((a) => a.scan_uuid).sort()).toEqual(['otro', 'vieja']);
+  });
+});
+
+// ───────────── `[ICR.13+13.O5]` Subir lo pendiente: esperar al envío en curso (D5) y tiempo límite (D6) ─────────────
+
+describe('[ICR.13+13.O5] la cola del teléfono: esperar al envío en curso (D5) y tiempo límite del envío (D6)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    TestBed.resetTestingModule();
+  });
+
+  function montar(filas: InventoryScanPending[], post: (url: string, body: { scan_uuid: string }) => unknown) {
+    const doble = dobleDeDexie(filas);
+    const espia = vi.fn(post);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: OfflineDatabaseService, useValue: doble.db },
+        { provide: HttpClient, useValue: { post: espia } },
+      ],
+    });
+    return { svc: TestBed.inject(InventoryOfflineService), doble, post: espia };
+  }
+  /** Deja correr lo que ya está en fila (las lecturas de la base de mentira son promesas). */
+  const respirar = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const enviadas = (post: ReturnType<typeof vi.fn>) => post.mock.calls.map((c) => (c[1] as { scan_uuid: string }).scan_uuid);
+
+  it('⛔ D5 · subir pidiendo ESPERAR, mientras otro envío va en camino, espera a que termine y entonces manda lo suyo', async () => {
+    const enCamino = new Subject<unknown>();
+    const { svc, doble, post } = montar([captura('a')], (_u, body) => (body.scan_uuid === 'a' ? enCamino.asObservable() : of({})));
+    const primero = svc.flush();
+    await respirar();
+    expect(enviadas(post)).toEqual(['a']); // el primer envío ya salió y no ha contestado
+    // Mientras tanto la persona anota otra y toca «Terminé».
+    await doble.db.inventoryScans.put(captura('b', { client_ts: '2026-12-01T10:05:00Z' }));
+    let delSegundo: unknown = 'esperando';
+    const segundo = svc.flush({ esperar: true }).then((r) => (delSegundo = r));
+    await respirar();
+    expect(delSegundo, 'no regresa mientras el primero sigue en camino').toBe('esperando');
+    expect(enviadas(post)).toEqual(['a']);
+    enCamino.next({});
+    enCamino.complete();
+    await primero;
+    await segundo;
+    expect(delSegundo).toMatchObject({ synced: 1, failed: 0 }); // «b» subió en la tanda de quien esperó
+    expect(enviadas(post)).toEqual(['a', 'b']);
+    expect([doble.tabla.get('a')?.sincronizado, doble.tabla.get('b')?.sincronizado]).toEqual([true, true]);
+    expect(svc.pending()).toBe(0);
+  });
+
+  it('CONTROL · sin pedir esperar, la petición regresa de inmediato y no manda nada (el disparador de cada 15 s no se encola)', async () => {
+    const enCamino = new Subject<unknown>();
+    const { svc, post } = montar([captura('a')], () => enCamino.asObservable());
+    const primero = svc.flush();
+    await respirar();
+    const r = await svc.flush();
+    expect(r).toEqual({ synced: 0, failed: 0, discarded: 0, ambiguous: 0, rejected: 0 });
+    expect(enviadas(post)).toEqual(['a']);
+    enCamino.next({});
+    enCamino.complete();
+    expect(await primero).toMatchObject({ synced: 1 });
+  });
+
+  it('⛔ D5 · dos que esperan salen uno tras otro, nunca a la vez (cada captura se manda una sola vez)', async () => {
+    /*
+      (revisión a ciegas, P1) Antes esta prueba pasaba CON el defecto: sin nada nuevo que mandar, dos tandas a la
+      vez tampoco mandaban nada dos veces. Ahora, mientras «a» va en camino, llega «b»: los dos que esperan tienen
+      algo que mandar, y «b» tarda en contestar — si las dos tandas corrieran a la vez, «b» saldría dos veces.
+    */
+    const enCamino = new Subject<unknown>();
+    const deB = new Subject<unknown>();
+    const { svc, doble, post } = montar([captura('a')], (_u, body) => (body.scan_uuid === 'a' ? enCamino.asObservable() : deB.asObservable()));
+    const primero = svc.flush();
+    await respirar();
+    await doble.db.inventoryScans.put(captura('b', { client_ts: '2026-12-01T10:05:00Z' }));
+    const [x, y] = [svc.flush({ esperar: true }), svc.flush({ esperar: true })];
+    await respirar();
+    expect(enviadas(post)).toEqual(['a']);
+    enCamino.next({});
+    enCamino.complete();
+    await primero;
+    await respirar();
+    expect(enviadas(post), 'los dos que esperaban mandaron «b» a la vez').toEqual(['a', 'b']);
+    deB.next({});
+    deB.complete();
+    await Promise.all([x, y]);
+    expect(enviadas(post)).toEqual(['a', 'b']);
+    expect(doble.tabla.get('b')?.sincronizado).toBe(true);
+  });
+
+  it('⛔ D6 · un envío que nunca contesta se corta al minuto: la captura queda para reintento, la tanda se corta y la siguiente petición sí envía', async () => {
+    vi.useFakeTimers();
+    let colgado = true;
+    const { svc, doble, post } = montar(
+      [captura('a'), captura('b', { client_ts: '2026-12-01T10:05:00Z' })],
+      () => (colgado ? NEVER : of({})),
+    );
+    let fin: unknown = 'colgado';
+    void svc.flush().then((r) => (fin = r));
+    await vi.advanceTimersByTimeAsync(ENVIO_DE_CAPTURA_TIMEOUT_MS - 1_000);
+    expect(fin, 'antes del límite sigue esperando').toBe('colgado');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fin).toMatchObject({ synced: 0, failed: 1, rejected: 0 });
+    expect(enviadas(post), 'la tanda se cortó: la segunda no se intentó').toEqual(['a']);
+    // No se perdió ni se marcó como rechazada: sigue pendiente y la red la vuelve a intentar.
+    expect(doble.tabla.get('a')).toMatchObject({ sincronizado: false, estado: 'pendiente', intentos_fallidos: 1 });
+    expect(doble.tabla.get('b')).toMatchObject({ sincronizado: false, estado: 'pendiente', intentos_fallidos: 0 });
+    expect(svc.pending()).toBe(2);
+    expect(svc.ultimoEnvioFallo()).toBe(true);
+    colgado = false;
+    let otra: unknown = 'colgado';
+    void svc.flush().then((r) => (otra = r));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(otra).toMatchObject({ synced: 2, failed: 0 });
+    expect(svc.pending()).toBe(0);
+  });
+
+  it('D6 · el límite es de un minuto, como el de las visitas', () => {
+    expect(ENVIO_DE_CAPTURA_TIMEOUT_MS).toBe(60_000);
+  });
+});
+
+// ───── `[ICR.13+13.O5]` (revisión a ciegas) Lo que quizá sí entró, el deshacer que espera y el guardado sin aviso falso ─────
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H2) **«Tecleé 60, deshice, anoté 6» no puede terminar en 66.**
+ *
+ * Cortar la espera en el teléfono no cancela lo que el servidor ya estaba guardando. Una captura cuyo envío terminó
+ * SIN respuesta (se agotó el minuto, se cayó la red, 5xx) quizá sí entró al folio. «Deshacer» la borraba de este
+ * teléfono como si nunca hubiera salido: quedaba viva en el folio y nada lo delataba. Ahora:
+ *  · esa captura queda marcada `sin_respuesta` y «Deshacer» no la borra: manda el deshacer;
+ *  · el deshacer no sale antes que su captura (el servidor contestaría «esa captura no está en el folio»);
+ *  · si el servidor contesta CON motivo que la captura no entró, ya no hay nada que deshacer: se van las dos.
+ */
+describe('[ICR.13+13.O5] (revisión a ciegas) lo que quizá sí entró no se borra del teléfono, y un deshacer no sale antes que lo que deshace', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  /** Una fila de la cola con los campos que `InventoryScanPending` no declara (`undo_of`, `bin_id`, `capture_kind`). */
+  const enCola = (scan_uuid: string, extra: Partial<CapturaEnCola> = {}) => captura(scan_uuid, extra as Partial<InventoryScanPending>);
+  const NO_ASIGNADO = errApi(403, { message: 'No estás asignado a este conteo. Pídele a quien arma el equipo que te agregue como contador.' });
+  // Un rechazo que da el SERVICIO, después de mirar si la captura ya estaba en el folio: ése sí demuestra que no entró.
+  const DEL_SERVICIO = errApi(409, { code: 'RACK_AJENO', message: 'Ese anaquel no lo tienes tú.' });
+  const mandadas = (post: ReturnType<typeof vi.fn>) => enviados(post).map((b) => String(b['scan_uuid']));
+
+  it('⛔ (H2) el envío que se queda sin respuesta al minuto marca la captura «quizá entró», y «Deshacer» ya NO la borra de aquí', async () => {
+    vi.useFakeTimers();
+    const doble = dobleDeDexie([enCola('a', { capture_kind: 'add' })]);
+    const svc = montarCon(doble, vi.fn(() => NEVER));
+    let fin: unknown = 'colgado';
+    void svc.flush().then((r) => (fin = r));
+    await vi.advanceTimersByTimeAsync(ENVIO_DE_CAPTURA_TIMEOUT_MS + 1_000);
+    expect(fin).toMatchObject({ synced: 0, failed: 1 });
+    expect(doble.tabla.get('a')).toMatchObject({ sincronizado: false, estado: 'pendiente', sin_respuesta: true });
+    expect(await svc.quitarSiNoSubio('a'), 'se borró del teléfono una captura que quizá sí entró al folio').toBe(false);
+    expect(doble.tabla.has('a')).toBe(true);
+  });
+
+  it('⛔ (H2) red caída (estado 0) y 503: tampoco hay respuesta que diga que NO entró → «quizá entró»', async () => {
+    for (const [nombre, fallo] of [['red caída', errCrudo(0, null)], ['503', errApi(503)]] as const) {
+      const doble = dobleDeDexie([enCola('a')]);
+      const svc = montarCon(doble, respondeCon(() => fallo));
+      await svc.flush();
+      expect(doble.tabla.get('a'), nombre).toMatchObject({ sincronizado: false, estado: 'pendiente', sin_respuesta: true });
+      expect(await svc.quitarSiNoSubio('a'), nombre).toBe(false);
+      expect(doble.tabla.has('a'), nombre).toBe(true);
+    }
+  });
+
+  it('CONTROL: la que nunca se intentó y la que el servidor rechazó CON motivo no entraron: «Deshacer» sí las quita de aquí', async () => {
+    const nueva = dobleDeDexie([enCola('nueva')]);
+    expect(await montarCon(nueva, respondeCon(() => ({}))).quitarSiNoSubio('nueva')).toBe(true);
+    expect(nueva.tabla.has('nueva')).toBe(false);
+    const rech = dobleDeDexie([enCola('rech')]);
+    const svc = montarCon(rech, respondeCon(() => NO_ASIGNADO));
+    await svc.flush();
+    expect(rech.tabla.get('rech')).toMatchObject({ sincronizado: false, estado: 'rechazado' });
+    expect(rech.tabla.get('rech')?.sin_respuesta ?? false).toBe(false);
+    expect(await svc.quitarSiNoSubio('rech')).toBe(true);
+    expect(rech.tabla.has('rech')).toBe(false);
+  });
+
+  it('⛔ (H2) sin respuesta y DESPUÉS un rechazo con motivo: el servidor ya dijo que no entró, deja de ser «quizá entró»', async () => {
+    let n = 0;
+    const doble = dobleDeDexie([enCola('a')]);
+    const svc = montarCon(doble, respondeCon(() => (++n === 1 ? errApi(503) : DEL_SERVICIO)));
+    await svc.flush();
+    expect(doble.tabla.get('a')).toMatchObject({ estado: 'pendiente', sin_respuesta: true });
+    await svc.flush();
+    expect(doble.tabla.get('a')).toMatchObject({ estado: 'rechazado', sin_respuesta: false });
+    expect(await svc.quitarSiNoSubio('a')).toBe(true);
+  });
+
+  it('⛔ (H2) rechazada y, en el reintento, SIN respuesta: vuelve a ser «quizá entró» — ni «Deshacer» la borra ni su deshacer se tira', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { estado: 'rechazado', rechazos: 1, proximo_intento: '2026-01-01T00:00:00Z', capture_kind: 'add', client_ts: '2026-12-01T10:00:00Z' }),
+    ]);
+    const post = respondeCon(() => errApi(503));
+    const svc = montarCon(doble, post);
+    await svc.flush(); // el reintento automático (ya le tocaba) se queda sin respuesta
+    expect(mandadas(post)).toEqual(['a']);
+    expect(doble.tabla.get('a')).toMatchObject({ estado: 'rechazado', sin_respuesta: true });
+    expect(await svc.quitarSiNoSubio('a')).toBe(false);
+    await doble.db.inventoryScans.put(enCola('u', { undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }));
+    await svc.flush();
+    expect(doble.tabla.has('a'), 'se tiró una captura que quizá sí entró').toBe(true);
+    expect(doble.tabla.has('u'), 'se tiró el deshacer de una captura que quizá sí entró').toBe(true);
+    expect(mandadas(post), 'el deshacer salió antes que su captura').not.toContain('u');
+  });
+
+  it('⛔ (H2) el deshacer ESPERA a su captura y sale en cuanto entra: «60, deshacer, 6» termina en 6, no en 66', async () => {
+    // «a» (60) se quedó sin respuesta: quizá entró. La persona la deshizo («u») y anotó 6 («b»).
+    let servidorContesta = false;
+    const doble = dobleDeDexie([
+      enCola('a', { quantity: 60, capture_kind: 'add', sin_respuesta: true, intentos_fallidos: 1, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { quantity: 60, undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }),
+      enCola('b', { quantity: 6, capture_kind: 'add', client_ts: '2026-12-01T10:02:00Z' }),
+    ]);
+    const post = respondeCon((uuid) => (uuid === 'a' && !servidorContesta ? errApi(503) : {}));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    // «a» sigue sin respuesta: su deshacer NO salió (el servidor habría contestado «esa captura no está en el folio»
+    // y el deshacer quedaría rechazado para siempre, con el 60 vivo si «a» entra después).
+    expect(mandadas(post)).toEqual(['a', 'b']);
+    expect(doble.tabla.get('u')).toMatchObject({ sincronizado: false, estado: 'pendiente' });
+    expect(svc.pending(), 'el deshacer que espera cuenta como «por subir»: el anaquel de un 13+13 no cierra sin él').toBe(2);
+    servidorContesta = true;
+    await svc.flush();
+    expect(mandadas(post)).toEqual(['a', 'b', 'a', 'u']);
+    expect(enviados(post)[3]).toMatchObject({ scan_uuid: 'u', undo_of: 'a' });
+    expect(['a', 'u', 'b'].map((k) => doble.tabla.get(k)?.sincronizado)).toEqual([true, true, true]);
+    expect(svc.pending()).toBe(0);
+  });
+
+  it('(H2) si el servidor contesta con motivo que la captura NO entró, no hay nada que deshacer: se van las dos', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { quantity: 60, capture_kind: 'add', sin_respuesta: true, intentos_fallidos: 1, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { quantity: 60, undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon((uuid) => (uuid === 'a' ? DEL_SERVICIO : {}));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post), 'se mandó el deshacer de algo que nunca entró').toEqual(['a']);
+    expect(doble.tabla.has('a')).toBe(false);
+    expect(doble.tabla.has('u')).toBe(false);
+    expect(svc.pending()).toBe(0);
+    expect(svc.rechazadas()).toBe(0);
+  });
+
+  it('CONTROL: el deshacer de una captura que YA subió, o que este teléfono ya no tiene, sale como siempre', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { sincronizado: true, capture_kind: 'add', client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }),
+      enCola('v', { undo_of: 'de-otro-dia', client_ts: '2026-12-01T10:02:00Z' }),
+    ]);
+    const post = respondeCon(() => ({}));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post)).toEqual(['u', 'v']);
+    expect([doble.tabla.get('u')?.sincronizado, doble.tabla.get('v')?.sincronizado]).toEqual([true, true]);
+  });
+
+  it('⛔ (H4) si la captura SE GUARDÓ y sólo falla refrescar los contadores, no se avisa «no se guardó» (la persona la anotaría dos veces)', async () => {
+    const doble = dobleDeDexie([]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    for (let i = 0; i < 20; i++) await Promise.resolve(); // la lectura inicial del servicio
+    doble.db.inventoryScans.toArray = async () => { throw new Error('la base no contestó'); };
+    await expect(svc.queueScan({ scan_uuid: 'x', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, capture_kind: 'add' })).resolves.toBeUndefined();
+    expect(doble.tabla.has('x'), 'la captura sí quedó guardada').toBe(true);
+  });
+
+  it('CONTROL (T2): si lo que falla es GUARDAR, sí se avisa: la captura no quedó', async () => {
+    const doble = dobleDeDexie([]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    doble.db.inventoryScans.put = async () => { throw new Error('sin espacio'); };
+    await expect(svc.queueScan({ scan_uuid: 'x', count_id: 'f', product_id: 'p', quantity: 9, capture_pass: 1, capture_kind: 'add' })).rejects.toThrow('sin espacio');
+    expect(doble.tabla.has('x')).toBe(false);
+  });
+
+  it('(H1) `sinEntrarFor`: lo que este teléfono tiene y el folio no — sin lo subido, lo descartado, los deshacer ni lo ya deshecho', async () => {
+    const doble = dobleDeDexie([
+      enCola('pend', { bin_id: 'n1' }),
+      enCola('ambi', { estado: 'ambiguo', bin_id: 'n2' }),
+      enCola('unid', { estado: 'falta_unidad', bin_id: 'n3' }),
+      enCola('rech', { estado: 'rechazado', bin_id: 'n4' }),
+      enCola('subida', { sincronizado: true, bin_id: 'n5' }),
+      enCola('desc', { estado: 'descartado', bin_id: 'n6' }),
+      enCola('deshecha', { bin_id: 'n7', sin_respuesta: true }),
+      enCola('undo', { undo_of: 'deshecha' }),
+      enCola('otro-folio', { count_id: 'folio-2', bin_id: 'n8' }),
+    ]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    const lista = await svc.sinEntrarFor('folio-1');
+    expect(lista.map((s) => s.scan_uuid).sort()).toEqual(['ambi', 'pend', 'rech', 'unid']);
+    expect(lista.find((s) => s.scan_uuid === 'ambi')).toMatchObject({ bin_id: 'n2' });
+  });
+});
+
+describe('[ICR.13+13.O5] (segunda revisión a ciegas) la marca «quizá entró» va ANTES de mandar, un 403 no la quita, y un «sin nombre» no se borra de aquí', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  const enCola = (scan_uuid: string, extra: Partial<CapturaEnCola> = {}) => captura(scan_uuid, extra as Partial<InventoryScanPending>);
+  const mandadas = (post: ReturnType<typeof vi.fn>) => enviados(post).map((b) => String(b['scan_uuid']));
+  const NO_ASIGNADO = errApi(403, { message: 'No estás asignado a este conteo. Pídele a quien arma el equipo que te agregue como contador.' });
+  const DEL_SERVICIO = errApi(409, { code: 'RACK_AJENO', message: 'Ese anaquel no lo tienes tú.' });
+  const SIN_PRODUCTO = errApi(404, { code: 'CODIGO_DESCONOCIDO', message: 'Sin producto para el código 999' });
+  const NO_ESTA_EN_EL_FOLIO = errApi(404, { code: 'CAPTURA_NO_ENCONTRADA', message: 'Esa captura no está en el folio.' });
+  const DOS_CANDIDATOS = [
+    { product_id: 'p1', sku: 'A', product_name: 'Cuchara', barcode: '7501' },
+    { product_id: 'p2', sku: 'B', product_name: 'Tenedor', barcode: '7501' },
+  ];
+
+  it('⛔ (H-B) con el envío EN CAMINO la captura ya está marcada: si la aplicación muere ahí, al volver «Deshacer» no la borra', async () => {
+    const doble = dobleDeDexie([enCola('a', { capture_kind: 'add' })]);
+    let marcaAlMandar: unknown = 'no se mandó';
+    const svc = montarCon(doble, vi.fn(() => { marcaAlMandar = doble.tabla.get('a')?.sin_respuesta; return NEVER; }));
+    vi.useFakeTimers();
+    void svc.flush();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(marcaAlMandar, 'la petición salió con la captura todavía sin marcar').toBe(true);
+    // La aplicación «muere» con la petición en camino: lo único que queda es la base del teléfono. Reabre sin señal.
+    const alVolver = dobleDeDexie([...doble.tabla.values()]);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const otra = montarCon(alVolver, respondeCon(() => ({})));
+    expect(await otra.quitarSiNoSubio('a'), 'se borró del teléfono una captura cuyo envío quedó en camino: quizá entró').toBe(false);
+    expect(alVolver.tabla.has('a')).toBe(true);
+  });
+
+  it('⛔ (H-E) una captura que salió de la cola después de armada la tanda NO se manda', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('b', { client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    // «Deshacer» quita «b» mientras «a» va en camino: la tanda ya tenía su foto de la cola, con las dos.
+    const post = respondeCon((uuid) => { if (uuid === 'a') doble.tabla.delete('b'); return {}; });
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post), 'se mandó una captura que la persona ya había quitado de este teléfono').toEqual(['a']);
+  });
+
+  it('CONTROL (H-E): si nadie la quita, salen las dos', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('b', { client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon(() => ({}));
+    await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['a', 'b']);
+  });
+
+  it('⛔ (H-D) sin respuesta y DESPUÉS un 403 de la guarda: sigue siendo «quizá entró» (la guarda contesta sin mirar si ya estaba en el folio)', async () => {
+    let n = 0;
+    const doble = dobleDeDexie([enCola('a')]);
+    const svc = montarCon(doble, respondeCon(() => (++n === 1 ? errApi(503) : NO_ASIGNADO)));
+    await svc.flush();
+    await svc.flush();
+    expect(doble.tabla.get('a')).toMatchObject({ estado: 'rechazado', sin_respuesta: true });
+    expect(await svc.quitarSiNoSubio('a'), 'un 403 se tomó como prueba de que la captura no entró').toBe(false);
+    expect(doble.tabla.has('a')).toBe(true);
+  });
+
+  it('CONTROL (H-D): un 403 a la primera, sin ningún envío anterior en duda, sí es «no entró»', async () => {
+    const doble = dobleDeDexie([enCola('a')]);
+    const svc = montarCon(doble, respondeCon(() => NO_ASIGNADO));
+    await svc.flush();
+    expect(doble.tabla.get('a')).toMatchObject({ estado: 'rechazado', sin_respuesta: false });
+    expect(await svc.quitarSiNoSubio('a')).toBe(true);
+  });
+
+  it('⛔ (H-A) un escaneo «sin nombre» no se borra de aquí: el servidor lo guardó y entra cuando lo nombren', async () => {
+    const doble = dobleDeDexie([enCola('sn', { barcode: '999', product_id: null, quantity: 12 })]);
+    const svc = montarCon(doble, respondeCon(() => SIN_PRODUCTO));
+    await svc.flush();
+    expect(doble.tabla.get('sn')).toMatchObject({ estado: 'ambiguo', candidatos: [] });
+    expect(await svc.quitarSiNoSubio('sn'), 'se borró del teléfono un escaneo que el servidor tiene guardado como «sin nombre»').toBe(false);
+    expect(doble.tabla.has('sn')).toBe(true);
+  });
+
+  it('CONTROL (H-A): el ambiguo CON candidatos sí se quita (el servidor contestó «elige cuál» y no guardó nada)', async () => {
+    const doble = dobleDeDexie([enCola('amb')]);
+    const svc = montarCon(doble, respondeCon(() => errApi(409, { code: 'CODIGO_AMBIGUO', message: 'El código coincide con más de un producto', candidates: DOS_CANDIDATOS })));
+    await svc.flush();
+    expect(doble.tabla.get('amb')).toMatchObject({ estado: 'ambiguo' });
+    expect(doble.tabla.get('amb')?.candidatos).toHaveLength(2);
+    expect(await svc.quitarSiNoSubio('amb')).toBe(true);
+  });
+
+  it('⛔ (H-A) el deshacer de un «sin nombre» SALE (ni espera ni se tira): el servidor lo rechaza y queda para reintento, sin contar como «por subir»', async () => {
+    const doble = dobleDeDexie([
+      enCola('sn', { estado: 'ambiguo', candidatos: [], barcode: '999', quantity: 12, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'sn', quantity: 12, client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon((uuid) => (uuid === 'u' ? NO_ESTA_EN_EL_FOLIO : {}));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post), 'el deshacer de un «sin nombre» se quedó esperando (o se tiró)').toEqual(['u']);
+    expect(doble.tabla.has('sn'), 'se tiró un escaneo que el servidor tiene guardado').toBe(true);
+    expect(doble.tabla.get('u')).toMatchObject({ estado: 'rechazado', sincronizado: false });
+    expect(svc.pending(), 'un deshacer que no sube solo dejó al anaquel de un 13+13 sin poder cerrar').toBe(0);
+  });
+
+  const BLANCOS: [string, Partial<CapturaEnCola>][] = [
+    ['rechazado', { estado: 'rechazado', rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z' }],
+    ['ambiguo con candidatos', { estado: 'ambiguo', candidatos: DOS_CANDIDATOS }],
+    ['falta de unidad', { estado: 'falta_unidad' }],
+    ['descartado', { estado: 'descartado' }],
+  ];
+
+  it.each(BLANCOS)('(H2) blanco %s, sin ningún envío en duda: no entró → se van las dos, nada se manda y la pantalla se entera', async (_nombre, extra) => {
+    const doble = dobleDeDexie([
+      enCola('a', { ...extra, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon(() => ({}));
+    const r = await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual([]);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')]).toEqual([false, false]);
+    expect(r.discarded, 'salieron de la cola y quien llamó no se entera (sus listas siguen mostrando la fila)').toBeGreaterThan(0);
+  });
+
+  // (tercera revisión a ciegas, 3) Antes el deshacer se quedaba esperando: ninguno de estos blancos sale solo, así
+  // que esperaba para siempre y contaba como «por subir». Ahora sale a preguntar; con un 403 no se tira nada.
+  it.each(BLANCOS)('⛔ (H2) blanco %s, pero con un envío en duda: NO se tiran (el deshacer sale a preguntar y un 403 no prueba nada)', async (_nombre, extra) => {
+    const doble = dobleDeDexie([
+      enCola('a', { ...extra, sin_respuesta: true, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon(() => NO_ASIGNADO);
+    await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')]).toEqual([true, true]);
+  });
+
+  it('(H-J) si la captura SE QUITÓ y sólo falla refrescar los contadores, «Deshacer» no falla (el segundo intento encolaba el deshacer de algo que ya no existe)', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const doble = dobleDeDexie([enCola('a')]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    doble.db.inventoryScans.toArray = async () => { throw new Error('la base no contestó'); };
+    await expect(svc.quitarSiNoSubio('a')).resolves.toBe(true);
+    expect(doble.tabla.has('a')).toBe(false);
+  });
+});
+
+describe('[ICR.13+13.O5] (tercera revisión a ciegas) un deshacer nunca espera a algo que no va a salir solo, y «sin nombre» es un dato guardado, no una deducción', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  const enCola = (scan_uuid: string, extra: Partial<CapturaEnCola> = {}) => captura(scan_uuid, extra as Partial<InventoryScanPending>);
+  const mandadas = (post: ReturnType<typeof vi.fn>) => enviados(post).map((b) => String(b['scan_uuid']));
+  const NO_ASIGNADO = errApi(403, { message: 'No estás asignado a este conteo. Pídele a quien arma el equipo que te agregue como contador.' });
+  const DEL_SERVICIO = errApi(409, { code: 'RACK_AJENO', message: 'Ese anaquel no lo tienes tú.' });
+  const SIN_PRODUCTO = errApi(404, { code: 'CODIGO_DESCONOCIDO', message: 'Sin producto para el código 999' });
+  const NO_ESTA_EN_EL_FOLIO = errApi(404, { code: 'CAPTURA_NO_ENCONTRADA', message: 'Esa captura no está en el folio.' });
+  /** Rechazada por un 403 DESPUÉS de un envío sin respuesta: «quizá entró», y no vuelve a salir sola en esta tanda. */
+  const EN_DUDA_Y_RECHAZADA: Partial<CapturaEnCola> = { product_id: 'p1', barcode: null, estado: 'rechazado', sin_respuesta: true, rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z', client_ts: '2026-12-01T10:00:00Z' };
+  const SU_DESHACER: Partial<CapturaEnCola> = { undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' };
+
+  it('⛔ (2) un «sin nombre» que la persona resuelve AQUÍ y el servidor rechaza sigue guardado allá: «Deshacer» no lo borra de este teléfono', async () => {
+    let n = 0;
+    const doble = dobleDeDexie([enCola('sn', { barcode: '999', product_id: null, quantity: 12 })]);
+    const svc = montarCon(doble, respondeCon(() => (++n === 1 ? SIN_PRODUCTO : DEL_SERVICIO)));
+    await svc.flush();
+    expect(doble.tabla.get('sn')).toMatchObject({ estado: 'ambiguo', guardada_sin_nombre: true, sin_respuesta: false });
+    await svc.resolveAmbiguous('sn', 'p1');
+    await svc.flush();
+    expect(doble.tabla.get('sn')).toMatchObject({ estado: 'rechazado', sin_respuesta: false, guardada_sin_nombre: true });
+    expect(await svc.quitarSiNoSubio('sn'), 'se borró de aquí un escaneo que el servidor conserva como «sin nombre»: entra cuando lo nombren y nadie puede anularlo').toBe(false);
+    expect(doble.tabla.has('sn')).toBe(true);
+  });
+
+  it('CONTROL (2): una captura CON producto que el servidor rechaza a la primera sí se quita (allá no quedó nada)', async () => {
+    const doble = dobleDeDexie([enCola('a', { product_id: 'p1', barcode: null })]);
+    const svc = montarCon(doble, respondeCon(() => DEL_SERVICIO));
+    await svc.flush();
+    expect(doble.tabla.get('a')?.guardada_sin_nombre).toBeFalsy();
+    expect(await svc.quitarSiNoSubio('a')).toBe(true);
+  });
+
+  it('⛔ (3) el deshacer de una captura «quizá entró» que el servidor ya no deja pasar SALE: no se queda «por subir» para siempre', async () => {
+    const doble = dobleDeDexie([enCola('a', EN_DUDA_Y_RECHAZADA), enCola('u', SU_DESHACER)]);
+    const post = respondeCon(() => NO_ASIGNADO);
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post), 'el deshacer se quedó esperando a una captura que no va a salir').toEqual(['u']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')], 'un 403 no prueba nada: ninguna se tira').toEqual([true, true]);
+    expect(doble.tabla.get('u')).toMatchObject({ estado: 'rechazado', sincronizado: false });
+    expect(svc.pending(), 'un deshacer que no sube solo dejó a este teléfono sin poder cerrar ningún anaquel de un 13+13').toBe(0);
+  });
+
+  it('⛔ (3) …y si el servidor contesta «esa captura no está en el folio», es la prueba de que NO entró: se van las dos', async () => {
+    const doble = dobleDeDexie([enCola('a', EN_DUDA_Y_RECHAZADA), enCola('u', SU_DESHACER)]);
+    const post = respondeCon(() => NO_ESTA_EN_EL_FOLIO);
+    const r = await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')], 'el servidor dijo que no entró y la captura sigue aquí, lista para entrar después sin su deshacer').toEqual([false, false]);
+    expect(r.discarded).toBeGreaterThan(0);
+  });
+
+  it('CONTROL (3): un 404 que NO es «esa captura no está en el folio» no prueba nada: no se tira ninguna', async () => {
+    const doble = dobleDeDexie([enCola('a', EN_DUDA_Y_RECHAZADA), enCola('u', SU_DESHACER)]);
+    const post = respondeCon(() => errApi(404, { message: 'Folio no encontrado' }));
+    await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')], 'cualquier 404 se tomó como prueba de que la captura no entró').toEqual([true, true]);
+  });
+
+  it('⛔ (3) …y si el servidor ACEPTA el deshacer, la captura sí había entrado: queda como subida (y deshecha), no como rechazada', async () => {
+    const doble = dobleDeDexie([enCola('a', EN_DUDA_Y_RECHAZADA), enCola('u', SU_DESHACER)]);
+    const post = respondeCon(() => ({ ok: true, undone: true }));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect(doble.tabla.get('u')).toMatchObject({ sincronizado: true });
+    expect(doble.tabla.get('a'), 'el servidor la encontró en el folio y este teléfono la sigue reintentando como rechazada').toMatchObject({ sincronizado: true, estado: 'pendiente', sin_respuesta: false });
+  });
+
+  it('CONTROL (3): si la captura todavía SALE sola (pendiente, sin respuesta), el deshacer la espera: primero ella', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { sin_respuesta: true, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', SU_DESHACER),
+    ]);
+    const post = respondeCon(() => errApi(503));
+    await montarCon(doble, post).flush();
+    expect(mandadas(post), 'el deshacer salió antes que su captura').toEqual(['a']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')]).toEqual([true, true]);
+  });
+
+  it('⛔ (mutación T-C3g) si el reloj del teléfono se ATRASÓ, el deshacer queda antes que su captura en la tanda: igual la espera', async () => {
+    // El orden de la tanda sale del reloj del teléfono. Si el reloj se atrasó entre la captura y su «Deshacer»
+    // (cambio de hora, ajuste automático), el deshacer va PRIMERO: lo único que lo detiene es que su captura
+    // todavía sale sola. Sin esa espera saldría antes que lo que deshace.
+    const doble = dobleDeDexie([
+      enCola('a', { sin_respuesta: true, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'a', client_ts: '2026-12-01T09:59:00Z' }),
+    ]);
+    const post = respondeCon(() => errApi(503));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post), 'el deshacer salió antes que su captura').toEqual(['a']);
+    expect(doble.tabla.get('u')).toMatchObject({ sincronizado: false, estado: 'pendiente' });
+    expect([doble.tabla.has('a'), doble.tabla.has('u')]).toEqual([true, true]);
+  });
+
+  it('⛔ (3) el deshacer de un «sin nombre» que el servidor no encuentra NO tira nada: el escaneo sigue guardado allá', async () => {
+    const doble = dobleDeDexie([
+      enCola('sn', { estado: 'rechazado', guardada_sin_nombre: true, product_id: 'p1', barcode: null, rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z', client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'sn', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon(() => NO_ESTA_EN_EL_FOLIO);
+    await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect([doble.tabla.has('sn'), doble.tabla.has('u')], '«no está en el folio» se tomó como «no existe»: un «sin nombre» no está en el folio y sí está guardado').toEqual([true, true]);
+    // (quinta revisión, 1) La fila se ve, y dice qué espera: no «el servidor la rechazó (404)».
+    expect(doble.tabla.get('u')?.motivo_descarte, 'el deshacer que espera a que nombren el código se pinta como un rechazo cualquiera').toMatch(/supervisor le ponga nombre/);
+  });
+
+  it('CONTROL (quinta revisión, 1): si a ese deshacer lo rechazan por OTRA causa, la fila dice esa causa, no «espera nombre»', async () => {
+    const doble = dobleDeDexie([
+      enCola('sn', { estado: 'rechazado', guardada_sin_nombre: true, product_id: 'p1', barcode: null, rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z', client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'sn', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    await montarCon(doble, respondeCon(() => NO_ASIGNADO)).flush();
+    expect(doble.tabla.get('u')).toMatchObject({ estado: 'rechazado' });
+    expect(doble.tabla.get('u')?.motivo_descarte).not.toMatch(/supervisor le ponga nombre/);
+    expect(doble.tabla.get('u')?.motivo_descarte).toMatch(/asignado/);
+  });
+
+  it('CONTROL (quinta revisión, 1): el deshacer de una captura que NO es «sin nombre» y que el servidor no encuentra tampoco dice «espera nombre»', async () => {
+    // Salió sólo con su código y quedó en duda; después un 403 (que no prueba nada) la dejó rechazada y en duda.
+    const doble = dobleDeDexie([
+      enCola('a', { barcode: '999', product_id: null, sin_respuesta: true, estado: 'rechazado', rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z' }),
+      enCola('u', { barcode: '999', product_id: null, undo_of: 'a', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon(() => NO_ESTA_EN_EL_FOLIO);
+    await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')]).toEqual([true, true]);
+    expect(doble.tabla.get('u')?.motivo_descarte).not.toMatch(/supervisor le ponga nombre/);
+  });
+
+  it('⛔ (sexta revisión, 2) una captura «sólo código» en duda SÍ deja de estarlo con un rechazo con motivo: guardar la duda la dejaba rechazada para siempre', async () => {
+    // El servidor reconoce la repetida ANTES de cualquier rechazo del servicio, y el código lo busca antes de
+    // revisar el anaquel: un rechazo con motivo dice que no está en el folio. Lo único que no prueba nada es el 403.
+    let n = 0;
+    const AMBIGUO = errApi(409, { code: 'CODIGO_AMBIGUO', message: 'El código coincide con más de un producto', candidates: [{ id: 'p1', nombre: 'A' }, { id: 'p2', nombre: 'B' }] });
+    for (const respuesta of [DEL_SERVICIO, AMBIGUO]) {
+      n = 0;
+      const doble = dobleDeDexie([enCola('a', { barcode: '999', product_id: null })]);
+      const svc = montarCon(doble, respondeCon(() => (++n === 1 ? errApi(503) : respuesta)));
+      await svc.flush();
+      expect(doble.tabla.get('a')?.sin_respuesta).toBe(true);
+      await svc.flush();
+      expect(doble.tabla.get('a')?.sin_respuesta, 'la duda sobrevivió a un rechazo con motivo').toBe(false);
+      expect(await svc.quitarSiNoSubio('a')).toBe(true);
+    }
+  });
+
+  it('⛔ (1) cuando el supervisor NOMBRA un «sin nombre» deshecho, su deshacer deja de esperar el reintento y sale en la siguiente tanda', async () => {
+    const doble = dobleDeDexie([
+      enCola('sn', { estado: 'ambiguo', candidatos: [], guardada_sin_nombre: true, barcode: '999', quantity: 12, client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'sn', barcode: '999', quantity: 12, estado: 'rechazado', rechazos: 3, proximo_intento: '2099-01-01T00:00:00Z', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon((uuid) => (uuid === 'sn' ? { duplicate: true, product_id: 'p9', product_name: 'Paleta' } : { ok: true, undone: true }));
+    const svc = montarCon(doble, post);
+    expect(await svc.consultarNombradasPorElSupervisor('folio-1')).toBe(1);
+    expect(mandadas(post), 'se preguntó también por el deshacer, como si fuera una captura').toEqual(['sn']);
+    expect(doble.tabla.get('u'), 'el 12 ya está en el folio y su deshacer sigue esperando hasta 30 minutos').toMatchObject({ estado: 'pendiente' });
+    expect(doble.tabla.get('u')?.proximo_intento).toBeUndefined();
+    await svc.flush();
+    expect(mandadas(post)).toEqual(['sn', 'u']);
+    expect(doble.tabla.get('u')).toMatchObject({ sincronizado: true });
+  });
+
+  it('⛔ (4) un deshacer nunca se consulta como «¿ya tiene nombre?»: reenviarlo sin `undo_of` lo metería como una captura', async () => {
+    const doble = dobleDeDexie([enCola('u', { undo_of: 'sn', barcode: '999', quantity: 12, estado: 'ambiguo', candidatos: [] })]);
+    const post = respondeCon(() => ({}));
+    await montarCon(doble, post).consultarNombradasPorElSupervisor('folio-1');
+    expect(mandadas(post)).toEqual([]);
+  });
+
+  it('⛔ (cuarta revisión, 2) …pero si la captura salió SÓLO con su código, «no está en el folio» no prueba nada: el servidor pudo guardarla como «sin nombre» y esa respuesta perderse', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { ...EN_DUDA_Y_RECHAZADA, product_id: null, barcode: '999' }),
+      enCola('u', { ...SU_DESHACER, barcode: '999' }),
+    ]);
+    const post = respondeCon(() => NO_ESTA_EN_EL_FOLIO);
+    await montarCon(doble, post).flush();
+    expect(mandadas(post)).toEqual(['u']);
+    expect([doble.tabla.has('a'), doble.tabla.has('u')], 'se borró de aquí un escaneo que el servidor quizá guardó como «sin nombre»').toEqual([true, true]);
+    expect(doble.tabla.get('u')).toMatchObject({ estado: 'rechazado' });
+  });
+
+  it('⛔ (cuarta revisión, 3) cuando la captura deshecha ENTRA por la tanda, su deshacer deja de esperar: cuenta como «por subir» y sale en la siguiente', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { product_id: 'p1', barcode: null, estado: 'rechazado', sin_respuesta: true, rechazos: 1, proximo_intento: '2026-01-01T00:00:00Z', capture_kind: 'add', client_ts: '2026-12-01T10:00:00Z' }),
+      enCola('u', { undo_of: 'a', product_id: 'p1', barcode: null, estado: 'rechazado', rechazos: 2, proximo_intento: '2099-01-01T00:00:00Z', client_ts: '2026-12-01T10:01:00Z' }),
+    ]);
+    const post = respondeCon(() => ({}));
+    const svc = montarCon(doble, post);
+    await svc.flush();
+    expect(mandadas(post)).toEqual(['a']);
+    expect(doble.tabla.get('a')).toMatchObject({ sincronizado: true });
+    expect(doble.tabla.get('u'), 'la captura ya está en el folio y su deshacer sigue esperando hasta 30 minutos').toMatchObject({ estado: 'pendiente' });
+    expect(doble.tabla.get('u')?.proximo_intento).toBeUndefined();
+    expect(doble.tabla.get('u')?.rechazos ?? 0, 'si lo vuelven a rechazar, salta directo a la espera larga').toBe(0);
+    expect(svc.pending(), 'con el número deshecho vivo en el folio, «por subir» dice 0: un 13+13 cerraría el anaquel con ese total').toBe(1);
+    await svc.flush();
+    expect(mandadas(post)).toEqual(['a', 'u']);
+  });
+
+  it('⛔ (cuarta revisión, 4) lo deshecho que no sube solo no se cuenta como «esperan que digas qué producto», ni como rechazada, ni como reemplazada; su deshacer sí', async () => {
+    // (quinta revisión, 4) Con una deshecha en CADA estado que no sube solo: con sólo la ambigua, la prueba pasaba
+    // con el filtro de las rechazadas quitado.
+    const ESPERA: Partial<CapturaEnCola> = { estado: 'rechazado', rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z' };
+    const doble = dobleDeDexie([
+      enCola('sn', { estado: 'ambiguo', candidatos: [], guardada_sin_nombre: true, barcode: '999', quantity: 12 }),
+      enCola('u', { undo_of: 'sn', barcode: '999', quantity: 12, ...ESPERA }),
+      enCola('a', { product_id: 'p1', barcode: null, sin_respuesta: true, ...ESPERA }),
+      enCola('ua', { undo_of: 'a', product_id: 'p1', barcode: null, ...ESPERA }),
+      enCola('r', { product_id: 'p2', barcode: null, sin_respuesta: true, estado: 'rechazado', solo_manual: 'reemplazada' }),
+      enCola('ur', { undo_of: 'r', product_id: 'p2', barcode: null, ...ESPERA }),
+    ]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    const r = await svc.resumenDelFolio('folio-1');
+    expect([r.esperando, r.rechazadas, r.reemplazadas, r.pendientes], 'el resumen cuenta algo que las listas ya no muestran').toEqual([0, 3, 0, 0]);
+    await svc.flush();
+    expect([svc.esperandoEleccion(), svc.rechazadas(), svc.reemplazadas(), svc.pending()]).toEqual([0, 3, 0, 0]);
+  });
+
+  it('CONTROL (cuarta revisión, 4): sin deshacer, el «sin nombre» sí se cuenta como esperando', async () => {
+    const doble = dobleDeDexie([enCola('sn', { estado: 'ambiguo', candidatos: [], guardada_sin_nombre: true, barcode: '999', quantity: 12 })]);
+    const r = await montarCon(doble, respondeCon(() => ({}))).resumenDelFolio('folio-1');
+    expect([r.esperando, r.rechazadas, r.pendientes]).toEqual([1, 0, 0]);
+  });
+
+  it('⛔ (1) lo que la persona ya deshizo no se le vuelve a preguntar; su deshacer SIEMPRE se ve mientras no suba (cuarta revisión, 1)', async () => {
+    const doble = dobleDeDexie([
+      enCola('sn', { estado: 'ambiguo', candidatos: [], guardada_sin_nombre: true, barcode: '999', quantity: 12 }),
+      enCola('u', { undo_of: 'sn', barcode: '999', quantity: 12, estado: 'rechazado', rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z' }),
+      enCola('otra', { estado: 'ambiguo', candidatos: [], guardada_sin_nombre: true, barcode: '998' }),
+      enCola('fu', { estado: 'falta_unidad', sin_respuesta: true }),
+      enCola('ufu', { undo_of: 'fu' }),
+    ]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    expect((await svc.ambiguousFor('folio-1')).map((s) => s.scan_uuid), 'la bandeja ofrece «Buscar el producto» por algo deshecho: elegirlo lo mete al folio').toEqual(['otra']);
+    // (cuarta revisión, 1) El deshacer rechazado NO se esconde: escondido, la pantalla decía «todo lo que contaste
+    // ya se subió» con un número deshecho vivo en el folio. La fila dice «Deshacer de…» (prueba de pantalla).
+    expect((await svc.rechazadasFor('folio-1')).map((s) => s.scan_uuid), 'un deshacer que no se ha aplicado quedó invisible').toEqual(['u']);
+    expect((await svc.faltaUnidadFor('folio-1')).map((s) => s.scan_uuid)).toEqual([]);
+  });
+
+  it('CONTROL (1): un deshacer que el servidor rechazó de una captura que SÍ está en el folio se sigue viendo (no se aplicó)', async () => {
+    const doble = dobleDeDexie([
+      enCola('a', { sincronizado: true, product_id: 'p1', barcode: null }),
+      enCola('u', { undo_of: 'a', product_id: 'p1', barcode: null, estado: 'rechazado', rechazos: 1, proximo_intento: '2099-01-01T00:00:00Z' }),
+    ]);
+    const svc = montarCon(doble, respondeCon(() => ({})));
+    expect((await svc.rechazadasFor('folio-1')).map((s) => s.scan_uuid)).toEqual(['u']);
   });
 });

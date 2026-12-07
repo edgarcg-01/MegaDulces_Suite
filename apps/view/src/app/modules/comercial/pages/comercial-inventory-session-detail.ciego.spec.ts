@@ -93,7 +93,8 @@ describe('ICR.Z1.6 · mientras se cuenta, el panel del supervisor va PRIMERO (au
 });
 
 describe('ICR.Z1.1 · un folio TOTAL no dice «lo no contado no se toma como cero» (auditoría visual, ronda 3)', () => {
-  const bloque = tramo(DET, '@if (esTotal() && progress()?.status === \'counting\')', '<!-- [ICR.Z1.10]');
+  // `[ICR.13+13.O5]` La rama del folio total va ahora DESPUÉS de la del 13+13 (que no pinta esta frase): es un «si no».
+  const bloque = tramo(DET, '} @else if (esTotal() && progress()?.status === \'counting\')', '<!-- [ICR.Z1.10]');
   it('en un total contando: una sola línea, la verdadera; la lista vieja va en la rama «si no»', () => {
     expect(bloque).toContain('Para cerrar: firma el acta de cada conteo; lo que nadie encontró pasa a cero después del recuento.');
     expect(bloque.indexOf('} @else if (!isTerminal() && progress(); as pr)')).toBeGreaterThan(-1);

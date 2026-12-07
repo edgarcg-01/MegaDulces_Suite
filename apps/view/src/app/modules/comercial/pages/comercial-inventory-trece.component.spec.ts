@@ -1,0 +1,227 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
+import { AuthService } from '../../../core/services/auth.service';
+import { ComercialInventoryTreceComponent } from './comercial-inventory-trece.component';
+import type { Estado13 } from '../components/trece-mas-trece.api';
+
+/**
+ * `[ICR.13+13.O6.C3]` El panel del supervisor del 13+13, montado con el HTTP falso. Lo que se prueba es lo que la
+ * especificación exige de la pantalla viva: el veredicto del acta arriba, el tercer conteo sólo para el supervisor del
+ * folio y con uno pendiente, «Soltar» sin doble envío, ⛔ ningún teórico sin pedirlo, y el teórico de un producto
+ * sólo después del aviso y de un toque explícito.
+ *
+ * ⚠️ Sin `import` de `vitest`: el runner inyecta los globales.
+ */
+const ID = '22222222-2222-2222-2222-222222222222';
+const hace = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+
+function estado(extra: Partial<Estado13> = {}): Estado13 {
+  return {
+    folio: { id: ID, folio: 'INV-2026-00042', status: 'counting', sucursal: 'La Piedad Abastos', es_prueba: true },
+    pausa: null,
+    acta: {
+      cumple: false,
+      condiciones: [
+        { numero: 1, nombre: 'Todos los anaqueles cerrados', medida: true, cumple: true, detalle: 'todos cerrados' },
+        { numero: 2, nombre: 'Recuentos, búsquedas y terceros conteos resueltos', medida: true, cumple: false, detalle: '3 tareas pendientes, 0 productos en espera' },
+        { numero: 3, nombre: 'Exactitud del inventario, límite inferior ≥ 95 %', medida: false, cumple: false, detalle: 'sin muestra revisada: no medida' },
+        { numero: 4, nombre: 'Nadie escalado con recuento pendiente', medida: true, cumple: true, detalle: '0 recuentos de escalados pendientes' },
+        { numero: 5, nombre: 'Barrido hecho', medida: true, cumple: false, detalle: '0 de 1 barridos hechos' },
+      ],
+      exactitud: { medida: false, inferior: null, verificados: 0, sin_verificar: 0, universo: 0, muestra: { aciertos: 0, revisados: 0 } },
+    },
+    veredictos: [{ user_id: 'c1', nombre: 'Ana', ronda: 1, errores: 0, veredicto: 'aprobado' }],
+    tareas: [
+      { tipo: 'tercer_conteo', pendiente: 1, tomada: 0, hecha: 0, cancelada: 0 },
+      { tipo: 'dirigido', pendiente: 0, tomada: 2, hecha: 5, cancelada: 0 },
+      { tipo: 'barrido', pendiente: 1, tomada: 0, hecha: 0, cancelada: 0 },
+    ],
+    tomadas: [
+      { tarea_id: 't-vieja', tipo: 'dirigido', user_id: 'r1', nombre: 'Rosa', desde: hace(40) },
+      { tarea_id: 't-nueva', tipo: 'dirigido', user_id: 'r2', nombre: 'Raúl', desde: hace(3) },
+    ],
+    contadores: [{ user_id: 'c1', nombre: 'Ana', termino: hace(60) }, { user_id: 'c2', nombre: 'Beto', termino: null }],
+    recontadores: [{ user_id: 'r1', nombre: 'Rosa' }, { user_id: 'r2', nombre: 'Raúl' }],
+    supervisores: [{ user_id: 'u-sup', nombre: 'Sara' }],
+    motor: { al_dia: true, faltan: 0, sobran: 0 },
+    inconsistencias: [],
+    no_modelado: [],
+    capturas_vs_count_1: { renglones: 10, no_cuadran: [] },
+    ...extra,
+  };
+}
+
+const tablero = {
+  folio: 'INV-2026-00042', status: 'counting', current_pass: 1, blind_double_count: false, sin_orden_de_recorrido: false,
+  racks: [
+    { aisle_id: 'a1', code: 'BR01', name: null, pass: 1, status: 'taken', walk_sequence: 1, holder: { user_id: 'c2', name: 'Beto' }, taken_at: null, minutos_tomado: 30, finished_at: null, released_at: null, release_reason: null, personas: 1, productos_capturados: 7, ultima_captura: null, minutos_sin_capturar: 12, closed_empty: null },
+    { aisle_id: 'a2', code: 'BR02', name: null, pass: 1, status: 'done', walk_sequence: 2, holder: null, taken_at: null, minutos_tomado: null, finished_at: null, released_at: null, release_reason: null, personas: 1, productos_capturados: 4, ultima_captura: null, minutos_sin_capturar: null, closed_empty: false },
+  ],
+  resumen: { libres: 0, tomados: 1, terminados: 1 },
+};
+
+describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
+  let http: HttpTestingController;
+  const responder = (pedazo: string, cuerpo: object | null, falla?: { status: number; statusText: string }): number => {
+    const rs = http.match((req) => req.url.includes(pedazo)) as TestRequest[];
+    for (const r of rs) {
+      if (falla) r.flush({ message: 'x' }, falla);
+      else r.flush(cuerpo);
+    }
+    return rs.length;
+  };
+  const montar = async (o: { yo?: string; e?: Estado13; errorEstado?: { status: number; statusText: string }; errorTablero?: boolean } = {}) => {
+    await TestBed.configureTestingModule({
+      imports: [ComercialInventoryTreceComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: ID }), queryParamMap: convertToParamMap({}) } } },
+        { provide: AuthService, useValue: { user: signal({ sub: o.yo ?? 'u-sup', username: 'sara' }) } },
+      ],
+    }).compileComponents();
+    http = TestBed.inject(HttpTestingController);
+    const f = TestBed.createComponent(ComercialInventoryTreceComponent);
+    f.detectChanges();
+    responder(`/counts/${ID}/trece/estado`, o.e ?? estado(), o.errorEstado);
+    responder('/rack/board', tablero, o.errorTablero ? { status: 500, statusText: 'Server Error' } : undefined);
+    f.detectChanges();
+    return f;
+  };
+  const texto = (f: { nativeElement: HTMLElement }): string => (f.nativeElement.textContent ?? '').replace(/\s+/g, ' ');
+  const boton = (f: { nativeElement: HTMLElement }, etiqueta: string): HTMLButtonElement | undefined =>
+    [...f.nativeElement.querySelectorAll('button')].find((b) => (b.textContent ?? '').trim() === etiqueta) as HTMLButtonElement | undefined;
+
+  afterEach(() => {
+    http?.verify({ ignoreCancelled: true });
+    TestBed.resetTestingModule();
+  });
+
+  it('arriba, la PRIMERA condición que detiene el acta, en palabras; debajo, lo que espera y las cinco condiciones', async () => {
+    const f = await montar();
+    const t = texto(f);
+    expect(t).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos');
+    expect(t).toContain('3 tareas pendientes');
+    expect(t).toContain('Lo que espera · 4');
+    // ⛔ La tira dice sus cifras DESDE el primer pintado: se relee cada minuto y con ella se decide; un conteo desde 0
+    // publicaría «0 terceros conteos» de un folio que tiene uno esperando.
+    expect(t).toContain('Tareas que esperan4');
+    expect(t).toContain('Terceros conteos sin tomar1');
+    expect(t).toContain('Tomadas hace más de 15 min1');
+    expect(t).toContain('NO MEDIDA');
+    expect(t).toContain('INV-2026-00042');
+    expect(t).toContain('PRUEBA');
+    // El veredicto va antes que lo que espera (nivel 0 primero).
+    expect(t.indexOf('Falta: Recuentos')).toBeLessThan(t.indexOf('Lo que espera'));
+  });
+
+  it('la ayuda del panel sale del diccionario y se alcanza con un botón con nombre (no de un title)', async () => {
+    const f = await montar();
+    // El diccionario se carga aparte (no pesa en el arranque): el botón aparece cuando llega. ⚠️ Se espera a ESA carga
+    // y no a un reloj: en frío (este archivo corriendo solo) tarda más de un segundo, y con un plazo fijo la prueba
+    // pasaba acompañada y fallaba sola.
+    await import('../../../shared/context-help/context-help.dictionary');
+    await vi.waitFor(() => {
+      f.detectChanges();
+      expect(f.nativeElement.querySelector('button[aria-label="Ayuda: Inventario 13+13 — cómo leer el panel"]')).not.toBeNull();
+    }, { timeout: 5000 });
+  });
+
+  it('⛔ ciega: montar y releer NO piden el teórico, y nada en pantalla dice «esperado» ni el teórico', async () => {
+    const f = await montar();
+    expect(http.match((r) => r.url.includes('/teorico')).length).toBe(0);
+    f.componentInstance.cargar();
+    responder('/trece/estado', estado());
+    responder('/rack/board', tablero);
+    expect(http.match((r) => r.url.includes('/teorico')).length).toBe(0);
+    f.detectChanges();
+    const t = texto(f).toLowerCase();
+    expect(t).not.toContain('esperado');
+    expect(t).not.toMatch(/te[oó]rico: \d/);
+  });
+
+  it('el supervisor DEL folio: «Hacer un tercer conteo» lleva a Recontar con el folio, y «Soltar» sólo en la tomada vieja', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    const router = TestBed.inject(Router);
+    const nav = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    expect(texto(f)).toContain('Rosa · Recuentos dirigidos · hace 40 min');
+    expect(texto(f)).not.toContain('Raúl · Recuentos dirigidos');
+    expect(f.nativeElement.querySelectorAll('[aria-label^="Soltar la tarea de"]').length).toBe(1);
+    // A quien supervisa este folio no se le ofrece el detalle: le contestaría 403.
+    expect(texto(f)).not.toContain('Detalle del folio');
+    boton(f, 'Hacer un tercer conteo')!.click();
+    expect(nav).toHaveBeenCalledWith(['/almacen/inventory/recuento'], { queryParams: { folio: ID } });
+  });
+
+  it('⛔ «Soltar» con doble toque manda UNA petición, avisa y relee', async () => {
+    const f = await montar({ yo: 'u-sup' });
+    const b = f.nativeElement.querySelector('button[aria-label="Soltar la tarea de Rosa"]') as HTMLButtonElement;
+    expect(b).toBeTruthy();
+    b.click();
+    b.click();
+    const soltar = http.match((r) => r.url.endsWith('/trece/recuento/t-vieja/soltar'));
+    expect(soltar.length).toBe(1);
+    expect(soltar[0].request.method).toBe('POST');
+    soltar[0].flush({ soltada: true, tarea_id: 't-vieja' });
+    expect(responder('/trece/estado', estado({ tomadas: [] }))).toBe(1);
+    responder('/rack/board', tablero);
+  });
+
+  it('otro supervisor (no del folio): sin tercer conteo ni Soltar, y con la liga al detalle', async () => {
+    const f = await montar({ yo: 'u-otro' });
+    expect(boton(f, 'Hacer un tercer conteo')).toBeUndefined();
+    expect(f.nativeElement.querySelectorAll('[aria-label^="Soltar la tarea de"]').length).toBe(0);
+    expect(texto(f)).toContain('Detalle del folio');
+  });
+
+  it('CONTROL: sin tercer conteo PENDIENTE no hay botón, aunque sea el supervisor del folio; en pausa, tampoco', async () => {
+    const sinPendiente = estado({ tareas: [{ tipo: 'tercer_conteo', pendiente: 0, tomada: 1, hecha: 0, cancelada: 0 }] });
+    const f = await montar({ yo: 'u-sup', e: sinPendiente });
+    expect(boton(f, 'Hacer un tercer conteo')).toBeUndefined();
+    TestBed.resetTestingModule();
+    const g = await montar({ yo: 'u-sup', e: estado({ pausa: { hasta: hace(-10), motivo: 'alto temprano' } }) });
+    expect(boton(g, 'Hacer un tercer conteo')).toBeUndefined();
+    expect(texto(g)).toContain('Conteo en pausa');
+  });
+
+  it('el teórico de un producto: el aviso va ANTES, y sólo se pide al tocar «Ver su teórico»', async () => {
+    const f = await montar({ yo: 'u-otro' });
+    const t = texto(f);
+    expect(t).toContain('Queda registrado que lo viste, y ya no podrás recontar ese producto');
+    f.componentInstance.q = 'choco';
+    f.componentInstance.buscar();
+    const busq = http.expectOne((r) => r.url.includes(`/counts/${ID}/products/search`));
+    expect(busq.request.params.get('q')).toBe('choco');
+    busq.flush({ q: 'choco', aisle_id: null, modo: 'busqueda', productos: [{ product_id: 'p1', nombre: 'Chocolate', marca: null, sku: '7501', barcode: null, presentaciones: [], en_este_anaquel: false, por: 'nombre' }], total: 1, total_es_minimo: false, aproximado: false, sugerencia: null, en_el_anaquel: null });
+    f.detectChanges();
+    expect(http.match((r) => r.url.includes('/teorico')).length).toBe(0);
+    boton(f, 'Ver su teórico')!.click();
+    const teo = http.expectOne((r) => r.url.endsWith(`/counts/${ID}/trece/teorico`));
+    expect(teo.request.body).toEqual({ product_id: 'p1', source: 'pantalla/supervisor-13+13' });
+    teo.flush({ product_id: 'p1', renglones: [{ item_id: 'i1', sku: '7501', esperado: 24, unidad: 'PZA' }], aviso: 'Quedó registrado.', soltadas: 0 });
+    responder('/trece/estado', estado());
+    responder('/rack/board', tablero);
+    f.detectChanges();
+    expect(texto(f)).toContain('24 PZA');
+  });
+
+  it('un 403 del estado se dice en palabras; el tablero caído es NO MEDIDO, no «0 anaqueles»', async () => {
+    const f = await montar({ errorEstado: { status: 403, statusText: 'Forbidden' } });
+    expect(texto(f)).toContain('No tienes permiso para supervisar este folio.');
+    TestBed.resetTestingModule();
+    const g = await montar({ errorTablero: true });
+    expect(texto(g)).toContain('NO MEDIDO: no se pudo leer el tablero de anaqueles.');
+    // La cifra de anaqueles se declara, no se dibuja como «0 de 0».
+    expect(texto(g)).toContain('Anaqueles cerradosno medido');
+    expect(texto(g)).not.toContain('0 de 0');
+  });
+
+  it('el motor fuera de día se declara arriba de lo que espera', async () => {
+    const f = await montar({ e: estado({ motor: { al_dia: false, faltan: 2, sobran: 0 } }) });
+    expect(texto(f)).toContain('NO MEDIDO: el motor no está al día (faltan 2 tareas, sobran 0)');
+  });
+});

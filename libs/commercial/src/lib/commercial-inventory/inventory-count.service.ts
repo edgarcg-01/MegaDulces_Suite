@@ -70,6 +70,9 @@ import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type Re
 import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
+// `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
+import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
+import { es1313, negarEn1313 } from './trece-mas-trece/no-aplica-al-13';
 
 /**
  * El mismo escaneo (mismo `scan_uuid`) llegó otra vez: no se aplica. `[ICR.Z1.17]` dice a qué producto
@@ -411,6 +414,19 @@ export interface OpenCountDto {
    * la compuerta mide sólo ésos y sus lotes de ajuste NO se exportan a Kepler.
    */
   aisle_ids?: string[];
+  /**
+   * ⭐ `[ICR.13+13.O6.C1]` El método del folio. `trece_mas_trece` = una sola vuelta ciega, reparto contra Kepler,
+   * recuento ciego y muestra 13+13 (`FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md`). Sólo con `type: 'full'` y sin
+   * doble vuelta. Ausente = el de siempre (`dos_vueltas`).
+   */
+  method?: 'dos_vueltas' | 'trece_mas_trece';
+  /** `[ICR.13+13]` Quién firma el acta (D-F13). Se congela en `method_params`. */
+  signer_user_id?: string | null;
+  /**
+   * `[ICR.13+13]` La semilla del sorteo (muestra y barrido). Ausente = una al azar. Se guarda siempre: el sorteo
+   * se puede repetir y auditar. No se devuelve al abrir (quien la conoce puede anticipar la muestra).
+   */
+  sample_seed?: string;
 }
 
 /** `[ICR.Z.PRUEBA]` Tope de anaqueles de un folio de prueba (y el CHECK de la tabla lo repite). */
@@ -1124,7 +1140,21 @@ export class InventoryCountService {
     // y una prueba de 1–3 anaqueles con la tienda abierta no puede parar la operación entera. El
     // cuadre a cero no lo necesita: ajusta contra la FOTO del corte, no contra la existencia viva.
     const freeze = esPrueba ? false : dto.freeze_movements !== false; // default true
-    const blind = dto.blind_double_count !== false; // default true
+    // ⭐ `[ICR.13+13.O6.C1]` El 13+13 se valida aquí, antes de tocar la base: la base lo niega igual (CHECK
+    // `ck_inv_counts_13_13`), pero el 400 dice qué está mal en palabras.
+    const trece = dto.method === METODO_13_13;
+    if (dto.method !== undefined && dto.method !== null && dto.method !== 'dos_vueltas' && !trece)
+      throw new BadRequestException(`method desconocido: ${String(dto.method)}`);
+    let semilla13: string | null = null;
+    if (trece) {
+      if (type !== 'full') throw new BadRequestException('El inventario 13+13 es de un folio total (type full).');
+      if (dto.blind_double_count === true) throw new BadRequestException('El inventario 13+13 es de una sola vuelta: no lleva doble conteo ciego.');
+      if (dto.signer_user_id != null && !UUID.test(String(dto.signer_user_id))) throw new BadRequestException('signer_user_id inválido');
+      if (dto.sample_seed !== undefined && (typeof dto.sample_seed !== 'string' || dto.sample_seed.trim().length < 8))
+        throw new BadRequestException('sample_seed debe tener al menos 8 caracteres');
+      semilla13 = dto.sample_seed?.trim() || randomUUID();
+    }
+    const blind = trece ? false : dto.blind_double_count !== false; // default true
 
     // ── [IC.13] Un folio `cycle` SIN subconjunto es un folio TOTAL con otra etiqueta ──────
     //
@@ -1324,6 +1354,11 @@ export class InventoryCountService {
           // la migración 20261202000453).
           ...(type === 'full' ? { cut_at: trx.fn.now() } : {}),
           ...(captainId ? { captain_user_id: captainId } : {}),
+          // `[ICR.13+13.O6.C1]` Sólo se nombran las columnas en un 13+13: un folio de siempre no depende de la
+          // migración 20261204163437 (su DEFAULT lo deja en `dos_vueltas`).
+          ...(trece
+            ? { method: METODO_13_13, method_params: JSON.stringify(parametrosParaAbrir(dto.signer_user_id ?? null)), sample_seed: semilla13 }
+            : {}),
           created_by: uid,
           updated_by: uid,
         })
@@ -1537,6 +1572,8 @@ export class InventoryCountService {
         es_prueba: esPrueba,
         /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su código. `[]` en un folio real. */
         test_aisles: prueba ? prueba.codigos : [],
+        /** `[ICR.13+13.O6.C1]` El método con que corre el folio. La semilla NO viaja: está en la base. */
+        method: trece ? METODO_13_13 : 'dos_vueltas',
       };
     });
   }
@@ -1889,6 +1926,26 @@ export class InventoryCountService {
             'FOLIO_NO_ADMITE_CONTEOS',
           ),
         );
+
+      /*
+        ⛔ `[ICR.13+13.O5]` (D3) **En un 13+13 la captura sólo SUMA, y sólo en la única vuelta.**
+        «Corregir» (`replace`, o sin tipo: la pantalla vieja) reemplaza todo lo que esa persona anotó de ese producto
+        en el anaquel, sin mirar el nivel (S8): corregir el nivel 4 borra lo anotado en el nivel 2. En un método
+        que cuenta por nivel eso borra un nivel entero sin decirlo. Se deshace la captura y se anota otra vez.
+        Y una captura de «segunda vuelta» o de desempate no existe en un 13+13: el recuento va por su cola
+        (`Recuento13Service`). El motor la dejaría como «no modelado»; aquí se rechaza con su motivo.
+        Va DESPUÉS de la idempotencia: una captura que ya entró se sigue reconociendo como repetida.
+      */
+      if (es1313(count)) {
+        if (dto.recount || dto.capture_pass === 2)
+          throw new ConflictException(
+            cuerpoConCodigo(409, 'Conflict', 'Este inventario es de una sola vuelta: el recuento se hace desde «Recontar».', 'UNA_VUELTA_EN_13_13'),
+          );
+        if (dto.capture_kind !== 'add')
+          throw new ConflictException(
+            cuerpoConCodigo(409, 'Conflict', 'En este inventario no se corrige: deshaz la captura y anótala otra vez.', 'SOLO_SUMA_EN_13_13'),
+          );
+      }
 
       // Opt-in (Fase I.4): si el folio tiene contadores asignados, solo ellos cuentan.
       // PA.4b: si además están asignados a pasillos específicos (tablero PA.3),
@@ -2932,6 +2989,8 @@ ${cal.nota}` : cal.nota } : {}),
       // reconciliara escribiría `review` encima de `reconciled`.
       const count = await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first();
       if (!count) throw new NotFoundException('Folio no encontrado');
+      // ⛔ `[ICR.13+13.O5]` (D1) Un 13+13 no pasa por «calcular diferencias»: su número final lo decide el motor.
+      negarEn1313(count, 'calcular diferencias');
       if (count.status !== 'counting' && count.status !== 'review')
         throw new ConflictException(
           `El folio está en estado '${count.status}'; ya no se calculan diferencias.`,
@@ -3513,6 +3572,8 @@ ${cal.nota}` : cal.nota } : {}),
         type: count.type as string,
         /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes NO se exportan a Kepler. */
         es_prueba: count.es_prueba === true,
+        /** `[ICR.13+13.O6.C3]` En un 13+13 el detalle del folio pinta el panel del 13+13, no el de dos vueltas. */
+        method: (count.method as string | undefined) ?? 'dos_vueltas',
         current_pass: pass,
         blind_double_count: count.blind_double_count,
         coverage_pct: total ? +((counted / total) * 100).toFixed(1) : 0,
@@ -4216,7 +4277,10 @@ ${cal.nota}` : cal.nota } : {}),
                   c.blind_double_count, c.current_pass,
                   c.started_at, c.closed_at, c.created_at, c.updated_at,
                   -- [ICR.Z.PRUEBA] por to_jsonb: la lista no depende de la migración 20261202105205.
-                  COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba
+                  COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba,
+                  -- ⭐ [ICR.13+13.O6.C3] El método, para que la lista lleve un 13+13 a su pantalla. Por to_jsonb, igual
+                  -- que es_prueba: la lista no depende de la migración 20261204163437.
+                  COALESCE(to_jsonb(c)->>'method', 'dos_vueltas') AS method
              FROM commercial.inventory_counts c
             WHERE (?::uuid IS NULL OR c.warehouse_id = ?::uuid)
             ORDER BY c.created_at DESC
@@ -4226,7 +4290,7 @@ ${cal.nota}` : cal.nota } : {}),
                 w.code AS warehouse_code, w.name AS warehouse_name,
                 f.type, f.status, f.freeze_movements,
                 f.blind_double_count, f.current_pass,
-                f.started_at, f.closed_at, f.created_at, f.updated_at, f.es_prueba,
+                f.started_at, f.closed_at, f.created_at, f.updated_at, f.es_prueba, f.method,
                 COALESCE(prog.items_total, 0)     AS items_total,
                 COALESCE(prog.items_counted, 0)   AS items_counted,
                 COALESCE(prog.items_counted_2, 0) AS items_counted_2,
@@ -4429,9 +4493,13 @@ ${cal.nota}` : cal.nota } : {}),
   }
 
   /** Reemplaza la lista de asignados de un rol en el folio. (ASIGNAR) */
-  async setAssignments(countId: string, role: 'counter' | 'supervisor', userIds: string[]) {
+  async setAssignments(
+    countId: string,
+    role: 'counter' | 'supervisor' | 'recounter',
+    userIds: string[],
+  ): Promise<{ ok: boolean; role: 'counter' | 'supervisor' | 'recounter'; count: number }> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
-    if (role !== 'counter' && role !== 'supervisor')
+    if (role !== 'counter' && role !== 'supervisor' && role !== 'recounter')
       throw new BadRequestException('role inválido');
     const ids = (userIds || []).filter((id) => UUID.test(id));
     return this.tk.run(async (trx) => {
@@ -4464,6 +4532,81 @@ ${cal.nota}` : cal.nota } : {}),
             `${fuera.length} de los ${ids.length} seleccionados no es una cuenta de persona activa.`,
           );
       }
+
+      /*
+        ⭐⭐ `[ICR.13+13.O6.C3]` (C3-1) **El 13+13 se arma con diferencias, no borrando y volviendo a insertar.**
+
+        Hasta aquí no había forma de asignar a un recontador de fuera: este método sólo aceptaba contador y
+        supervisor, y las pruebas de C1 y C2 metían al recontador directo en la base. Y el «borrar todo el rol e
+        insertar la lista» que sirve para dos vueltas rompe un 13+13 de dos formas:
+          - se lleva `work_finished_at` (el «terminó» del contador, que dispara su muestra);
+          - el motor reconstruye el folio con el equipo de HOY: quitar a quien ya recontó o hizo un tercer conteo
+            vuelve inválidos sus recuentos al repetirlos (`NO_ES_RECONTADOR`).
+        Por eso en un 13+13 sólo se agrega lo nuevo y se quita lo que sale, y no se puede quitar a quien ya tiene un
+        recuento tomado o hecho en el folio. Tampoco se puede ser contador y recontador a la vez (regla 5: el modelo
+        lo dejaría sólo como recontador y su conteo se quedaría sin muestra).
+      */
+      const trece = String(count.method ?? '') === METODO_13_13;
+      if (role === 'recounter' && !trece)
+        throw new BadRequestException('Los recontadores de fuera son del inventario 13+13.');
+      if (trece) {
+        const actuales: string[] = await trx('commercial.inventory_count_assignments')
+          .where({ count_id: countId, assignment_role: role })
+          .pluck('user_id');
+        const salen = actuales.filter((u) => !ids.includes(u));
+        const entran = [...new Set(ids)].filter((u) => !actuales.includes(u));
+        if (role === 'counter' || role === 'recounter') {
+          const otro = role === 'counter' ? 'recounter' : 'counter';
+          const choque: string[] = entran.length
+            ? await trx('commercial.inventory_count_assignments')
+                .where({ count_id: countId, assignment_role: otro })
+                .whereIn('user_id', entran)
+                .pluck('user_id')
+            : [];
+          if (choque.length)
+            throw new ConflictException({
+              statusCode: 409,
+              error: 'Conflict',
+              code: 'CONTADOR_Y_RECONTADOR',
+              message: `${choque.length} de los seleccionados ya está como ${otro === 'counter' ? 'contador' : 'recontador'} en este folio: nadie recuenta lo que contó.`,
+            });
+        }
+        if (salen.length && role !== 'counter') {
+          const conRecuentos: string[] = await trx('commercial.inventory_count_recounts')
+            .where({ count_id: countId })
+            .andWhere(function () {
+              this.whereIn('taken_by', salen).orWhereIn('recounted_by', salen);
+            })
+            .distinct('taken_by', 'recounted_by')
+            .then((fs: { taken_by: string | null; recounted_by: string | null }[]) =>
+              [...new Set(fs.flatMap((f) => [f.taken_by, f.recounted_by]).filter((u): u is string => !!u && salen.includes(u)))],
+            );
+          if (conRecuentos.length)
+            throw new ConflictException({
+              statusCode: 409,
+              error: 'Conflict',
+              code: 'YA_TIENE_RECUENTOS',
+              message: `${conRecuentos.length} de los que quitas ya tomó o hizo un recuento en este folio: no se puede quitar (sus recuentos dejarían de valer).`,
+            });
+        }
+        if (salen.length)
+          await trx('commercial.inventory_count_assignments')
+            .where({ count_id: countId, assignment_role: role })
+            .whereIn('user_id', salen)
+            .del();
+        if (entran.length)
+          await trx('commercial.inventory_count_assignments').insert(
+            entran.map((userId) => ({
+              tenant_id: trx.raw('public.current_tenant_id()'),
+              count_id: countId,
+              user_id: userId,
+              assignment_role: role,
+              assigned_by: uid,
+            })),
+          );
+        return { ok: true, role, count: actuales.length - salen.length + entran.length };
+      }
+
       await trx('commercial.inventory_count_assignments')
         .where({ count_id: countId, assignment_role: role })
         .del();
@@ -4501,7 +4644,12 @@ ${cal.nota}` : cal.nota } : {}),
               .whereRaw(`a2.count_id = c.id AND a2.assignment_role = 'counter'`);
           });
         })
-        .select('c.id', 'c.folio', 'c.warehouse_id', 'w.code as warehouse_code', 'w.name as warehouse_name', 'c.type', 'c.status')
+        .select(
+          'c.id', 'c.folio', 'c.warehouse_id', 'w.code as warehouse_code', 'w.name as warehouse_name', 'c.type', 'c.status',
+          // `[ICR.13+13.O5]` (D3) El método del folio: con él, el teléfono no enseña «Corregir» en un 13+13. Lectura
+          // tolerante: sin la columna (migración `20261204163437` sin aplicar) todo folio es de dos vueltas.
+          trx.raw("COALESCE(to_jsonb(c)->>'method', 'dos_vueltas') AS method"),
+        )
         .orderBy('c.created_at', 'desc')
         .limit(100);
     });
@@ -4729,7 +4877,10 @@ ${cal.nota}` : cal.nota } : {}),
    * cuando la foto no era 0. `resolved_by` queda NULL: lo resolvió el sistema, no una persona.
    * Idempotente: sólo toca renglones sin ningún conteo Y sin valor final. Devuelve cuántos tocó.
    */
-  private async cerrarNoContadosTrasActa(trx: Knex.Transaction, count: { id: string }): Promise<number> {
+  private async cerrarNoContadosTrasActa(trx: Knex.Transaction, count: { id: string; method?: string | null }): Promise<number> {
+    // ⛔ `[ICR.13+13.O5]` (D1, regla 2) En un 13+13 NADA pasa a cero solo: lo decide una búsqueda hecha por otra
+    // persona. Esta guarda va adentro, aparte de las de las puertas, porque es el único lugar donde ocurre.
+    negarEn1313(count, 'pasar a cero lo que nadie contó');
     const n = await trx('commercial.inventory_count_items')
       .where({ count_id: count.id })
       .whereNull('count_1')
@@ -6127,6 +6278,8 @@ ${cal.nota}` : cal.nota } : {}),
       */
       const count = await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first();
       if (!count) throw new NotFoundException('Folio no encontrado');
+      // ⛔ `[ICR.13+13.O5]` (D1) Un 13+13 tiene UNA vuelta: no hay a dónde avanzar, ni forzando.
+      negarEn1313(count, 'avanzar de vuelta');
       if (count.status !== 'counting')
         throw new ConflictException(`El folio está en '${count.status}'; no admite avanzar de fase.`);
       const pass = Number(count.current_pass) || 1;
