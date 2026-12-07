@@ -53,9 +53,23 @@ export const SOLICITA_SUITE = 'SUITE_BANCOS';
  * mismo día pide siempre la misma marca, y el escritor la busca en el Kepler vivo antes de escribir. Dos días
  * distintos no la comparten (la llave entra entera en el hash).
  */
-export function marcaDeComisiones(sucursal: string, diaVenta: string, acreedor: string): string {
-  const llave = `cb62|${String(sucursal).trim()}|${String(diaVenta).trim()}|${String(acreedor).trim()}`;
-  return `SUITE SG-${createHash('sha256').update(llave).digest('hex').slice(0, 8).toUpperCase()}`;
+export function marcaDeComisiones(sucursal: string, diaVenta: string, acreedor: string, origen: OrigenDelDia = 'deposito'): string {
+  return `SUITE SG-${createHash('sha256').update(`cb62|${llaveDelGrupo(sucursal, diaVenta, acreedor, origen)}`).digest('hex').slice(0, 8).toUpperCase()}`;
+}
+
+/**
+ * `[CB.62.46]` **La llave de un GRUPO del día: el origen entra cuando es `terminal`.** Desde `[CB.62.45]` un mismo día
+ * puede tener dos grupos de cargos (los que tienen su depósito capturado y los que ubica la terminal), cada uno con su
+ * renglón en la bitácora — pero la marca de la solicitud se armaba sólo con sucursal, día y acreedor. Medido en prod el
+ * 2026-12-07: en **7 de 7** días con los dos grupos, el grupo `terminal` encontró en Kepler la solicitud del grupo
+ * `deposito` (misma marca), le tocó su gasto («ya estaba») e intentó pagar un gasto YA pagado: «la factura debe 0.00»,
+ * 6 intentos y declarado — **≈ $1.7 mil** sin escribir, y la pantalla ofreciendo el botón que tampoco podía.
+ * ⛔ El grupo `deposito` conserva la llave de siempre: sus solicitudes ya escritas llevan esa marca, y cambiarla haría
+ * que el motor no las encontrara y escribiera otra.
+ */
+export function llaveDelGrupo(sucursal: string, diaVenta: string, acreedor: string, origen: OrigenDelDia = 'deposito'): string {
+  const base = `${String(sucursal).trim()}|${String(diaVenta).trim()}|${String(acreedor).trim()}`;
+  return origen === 'terminal' ? `${base}|terminal` : base;
 }
 
 /** Lo que el día necesita de su cargo para armar el pago. */
@@ -75,7 +89,7 @@ export interface PagoDeCargo {
 
 /** Las tres entregas de un día, en el orden en que se escriben. El folio de cada paso lo pone C2. */
 export interface EntregasDelDia {
-  /** La llave del día, para la bitácora: `<sucursal>|<día de venta>|<acreedor>`. */
+  /** La llave del grupo, para el registro y el vale: `<sucursal>|<día de venta>|<acreedor>[|terminal]` (`llaveDelGrupo`). */
   llave: string;
   sucursal: string;
   /**
@@ -260,7 +274,8 @@ export function entregasDelDia(
     comentario: `COMISION TARJETA ${p.sucursalNombre} VTAS ${ddmmaaaa(d.dia_venta)}`,
     solicita: SOLICITA_SUITE,
     formaPago: null,
-    marca: marcaDeComisiones(d.sucursal, d.dia_venta, p.acreedor),
+    // [CB.62.46] la marca es del GRUPO: el de la terminal no puede encontrar la solicitud del grupo del depósito.
+    marca: marcaDeComisiones(d.sucursal, d.dia_venta, p.acreedor, d.origen),
     // ⭐ Nace AUTORIZADA, no aplicada: medido en el ODS (16 vivas en `A` con su saldo entero). La deja en `F`
     // con saldo 0 el escritor del gasto, como en PGP.
     estado: 'A',
@@ -270,7 +285,7 @@ export function entregasDelDia(
   return {
     ok: true,
     entregas: {
-      llave: `${d.sucursal}|${d.dia_venta}|${p.acreedor}`,
+      llave: llaveDelGrupo(d.sucursal, d.dia_venta, p.acreedor, d.origen),
       sucursal: d.sucursal,
       origen: d.origen,
       solicitud,
