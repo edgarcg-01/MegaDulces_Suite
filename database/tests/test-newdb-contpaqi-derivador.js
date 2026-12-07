@@ -123,7 +123,8 @@ const noMedido = (m) => { nm++; console.log('  ◻ NO MEDIDO: ' + m); };
     } else {
       noMedido('el carril nunca corrio en prod: falta desplegar la agenda (`ops/vl/deploy.sh`)');
     }
-    noMedido('la ESCRITURA del --apply: necesita el SQL Server de ContPAQi y `dev_ro` es read-only');
+    // [CANON.7.7] Desde el 2026-12-07 el derivador lee la réplica `contpaqi_ods`: ya no pide el SQL Server.
+    noMedido('la ESCRITURA del --apply: el rol de la estación es de sólo lectura');
   } finally {
     await knex.destroy();
   }

@@ -510,3 +510,45 @@ ContPAQi del 17-nov. Credenciales: regla 7, decide Edgar (rotar y quitar el valo
 ⚠️ `[OPS.IO.3]` (2026-12-07) abarató el refresco de una copia que, medido aquí, **no debería existir**: sirve mientras
 viva el mart y se va con él. El `VACUUM FULL` de `mart.ventas` quedó agendado **una sola vez** para el 8-dic a las 00:30
 (pedido de Edgar; `md:~/ops/prod/vacuum-mart-ventas-una-vez.sh`, bitácora en `vacuum-mart-ventas-2026-12-08.log`).
+
+### 6.1 El punto 1, hecho el mismo día (`[CANON.7.7]`), y lo que la tabla de arriba decía de más
+
+> **Pedido (Edgar, 2026-12-07):** «sí, empieza con ContPAQi».
+
+⛔ **Corrección a la fila de ContPAQi:** no son las 14 tablas. La contabilidad (`ct_*`) sí está al día cada ~5 min, pero
+las tablas grandes del ADD (`add_comprobante`, `add_conceptos`, `add_documento`, `add_impuestostotalizados`,
+`add_impuesto_traslado*`: 17 tablas en `_sync_status`) están **«sin carril» desde el 2026-10-30**: pasan de 100 mil filas
+y no tienen llave entera, así que la sincronía no las compara y valen la carga completa de ese día. Y el XML de cada
+CFDI no se replica a propósito (~18 GB). **Los CFDIs no pueden salir hoy de `contpaqi_ods`**: `import-contpaqi-cfdis`
+sigue leyendo el SQL Server. El único otro consumidor de esas tablas (`rep-de-factura.sql.ts`) ya lo declara.
+
+**Lo que cambió**, medido antes contra prod (sólo lectura):
+
+| Carril | Antes | Ahora | Paridad medida |
+|---|---|---|---|
+| Pólizas (`gl_polizas` + `gl_poliza_lines`) | SQL Server, cada minuto | réplica, tras cada vuelta buena de ella | 21,001 de 21,001 firmas iguales; 270,733 de 270,733 patas con la misma llave; en seco, **delta 0** |
+| Bancos (`contpaqi_bank_movements`) | SQL Server, cada minuto | réplica, tras cada vuelta buena | 171,280 de 171,280 versiones de fila iguales; en seco, **delta 0** |
+| Balanza (`contpaqi_ledger_monthly`) | SQL Server, cada 2 h | réplica, cada 2 h | 58,955 renglones iguales; 4 distintos, todos de nov-2026 (la hora de desfase) |
+| Proveedores (`contpaqi_suppliers`) | SQL Server, cada 2 h | réplica, cada 2 h | 3,444 de 3,444 |
+| Derivador de reglas (mensual) | SQL Server | réplica | en seco: 26.8 % de pareo real contra 0.3 % del placebo (104×) |
+
+- **Pólizas y bancos ya no tienen reloj.** El renglón de cada minuto salió de `ops/vl/crontab.feeds`; los corre el carril
+  de la réplica (`32-contpaqi-replica`) **sólo si su vuelta de contabilidad salió bien**. Así el latido `feed_contpaqi`,
+  que la guarda de frescura del libro de compras toma como «el espejo está al día hasta aquí», no puede decir «al día»
+  sobre una réplica parada. Frescura: de ~1 min a ~5 min (lo que tarda la réplica).
+- El CFDI de cada pata se busca por índice en `ct_asoccfdis`; antes se traían las ~1 millón de asociaciones en cada
+  corrida con cambios.
+- Ninguno de los cinco trae ya la contraseña del SQL Server escrita en el código. Queda en `import-contpaqi-cfdis.js` y
+  `add-xml.js` (regla 7: rotarla, decide Edgar).
+
+**Dos defectos previos que la paridad destapó** (iguales con las dos fuentes, no los trae el cambio):
+
+1. ⛔ **La balanza nunca borra.** El importer sólo hace UPSERT: el renglón (cuenta, mes) que contabilidad deja en cero se
+   queda con su valor viejo. Hoy son **49 renglones de jun–nov 2026**, y el grueso es la **«Cuenta de Cuadre» con
+   $12.9 M de abonos (jul–oct)** que en ContPAQi ya está en cero. → `[CANON.7.8]`.
+2. La firma de pólizas no incluye `AsocCFDIs`: si se quita la asociación de un CFDI sin tocar la póliza, `cfdi_uuid`
+   conserva el viejo. Medido: 8 patas de una póliza (2026-07, tipo 2, folio 116). `--full` lo corrige.
+
+**Lo que sigue simplificando** (decide Edgar, porque borra tablas): bancos, balanza y proveedores son copias exactas de
+la réplica que sólo lee la API. Como **vista** sobre `contpaqi_ods` mueren sus tres importers y el defecto 1 desaparece
+solo. Pólizas no puede: `gl_polizas` también guarda las pólizas de Kepler (84 mil de 157 mil).

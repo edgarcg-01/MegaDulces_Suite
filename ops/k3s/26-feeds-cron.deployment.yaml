@@ -72,8 +72,10 @@ spec:
               value: America/Mexico_City   # ⚠️ Alpine ignora TZ sin tzdata ([VL.4], trampa 2).
                                            # La imagen ya lo trae; si alguien la cambia, los 9
                                            # carriles se corren 6 h sin avisar.
+            # [CANON.7.7] `feed_contpaqi` salió de esta lista el 2026-12-07: ya no corre en este pod, sino tras cada
+            # vuelta de la réplica (`32-contpaqi-replica`). Vigilarlo aquí reiniciaría este pod cuando ContPAQi se cae.
             - name: ODS_HB_KEY
-              value: "feed_contpaqi,contpaqi_add_cfdis,health_watchdog"
+              value: "contpaqi_add_cfdis,health_watchdog"
             - name: ODS_HB_MAX_MIN
               value: "10"
             - name: ODS_HB_IGNORE_ERROR

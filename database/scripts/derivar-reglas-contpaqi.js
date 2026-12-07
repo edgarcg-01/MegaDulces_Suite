@@ -45,7 +45,6 @@ const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') });
 
-const sql = require('mssql');
 const { Client } = require('pg');
 
 // ── Parámetros ────────────────────────────────────────────────────────────────────────────────
@@ -102,19 +101,6 @@ const TENANT = process.env.CONTPAQI_TENANT_ID || '00000000-0000-0000-0000-000000
 const DST = process.env.DATABASE_URL_NEW || (() => {
   throw new Error('falta DATABASE_URL_NEW');
 })();
-const MSCFG = {
-  server: process.env.CONTPAQI_SQL_HOST || '192.168.0.35',
-  user: process.env.CONTPAQI_SQL_USER || 'platform_ro',
-  password: process.env.CONTPAQI_SQL_PASSWORD || 'superoot',
-  database: process.env.CONTPAQI_SQL_DB || 'ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ',
-  options: {
-    instanceName: process.env.CONTPAQI_SQL_INSTANCE || 'COMPAC',
-    encrypt: false,
-    trustServerCertificate: true,
-  },
-  requestTimeout: 180000,
-};
-
 const SEP = '\u0000';
 const money = (n) => n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 const pct = (a, b) => (b === 0 ? 0 : +((100 * a) / b).toFixed(1));
@@ -178,37 +164,43 @@ async function leerCb() {
   }
 }
 
-/** Los abonos a cuentas de banco (102*) y TODOS los renglones de esas pólizas. */
+/**
+ * Los abonos a cuentas de banco (102*) y TODOS los renglones de esas pólizas.
+ *
+ * ⭐ [CANON.7.7] Desde el 2026-12-07 se leen de la réplica `contpaqi_ods` (al día cada ~5 min, en la misma base que
+ * CB), no del SQL Server contable. Los importes se redondean como `numeric`, igual que el lado de CB
+ * (`round(m.amount_out, 2)`); el `ROUND` de SQL Server sobre `float` podía diferir por un centavo en el borde.
+ */
 async function leerContpaqi() {
-  const pool = await sql.connect(MSCFG);
+  const pg = new Client({ connectionString: DST });
+  await pg.connect();
   try {
-    const abonos = (await pool.request()
-      .input('d', sql.Date, DESDE).input('h', sql.Date, HASTA)
-      .query(`
-        SELECT p.Id AS idpol,
-               CONVERT(varchar(10), p.Fecha, 23) AS fecha,
-               ROUND(mp.Importe, 2) AS importe,
-               c.Codigo AS cuenta_banco
-          FROM MovimientosPoliza mp
-          JOIN Polizas  p ON p.Id = mp.IdPoliza
-          JOIN Cuentas  c ON c.Id = mp.IdCuenta
-         WHERE p.Fecha >= @d AND p.Fecha < @h
-           AND mp.TipoMovto = 1
-           AND c.Codigo LIKE '102%'`)).recordset;
+    const abonos = (await pg.query(
+      `SELECT p.id AS idpol,
+              to_char(p.fecha, 'YYYY-MM-DD')          AS fecha,
+              round(mp.importe::numeric, 2)::float8   AS importe,
+              c.codigo                                AS cuenta_banco
+         FROM contpaqi_ods.ct_movimientospoliza mp
+         JOIN contpaqi_ods.ct_polizas  p ON p.id = mp.idpoliza
+         JOIN contpaqi_ods.ct_cuentas  c ON c.id = mp.idcuenta
+        WHERE p.fecha >= $1 AND p.fecha < $2
+          AND mp.tipomovto
+          AND c.codigo LIKE '102%'`,
+      [DESDE, HASTA])).rows;
 
-    const renglones = (await pool.request()
-      .input('d', sql.Date, DESDE).input('h', sql.Date, HASTA)
-      .query(`
-        SELECT p.Id AS idpol, c.Codigo AS cuenta, LEFT(c.Nombre, 45) AS nombre,
-               mp.TipoMovto, ROUND(mp.Importe, 2) AS importe
-          FROM MovimientosPoliza mp
-          JOIN Polizas  p ON p.Id = mp.IdPoliza
-          JOIN Cuentas  c ON c.Id = mp.IdCuenta
-         WHERE p.Fecha >= @d AND p.Fecha < @h`)).recordset;
+    // `TipoMovto` conserva el nombre de ContPAQi: `esCargo` lo lee así (boolean en las dos fuentes).
+    const renglones = (await pg.query(
+      `SELECT p.id AS idpol, c.codigo AS cuenta, left(c.nombre, 45) AS nombre,
+              mp.tipomovto AS "TipoMovto", round(mp.importe::numeric, 2)::float8 AS importe
+         FROM contpaqi_ods.ct_movimientospoliza mp
+         JOIN contpaqi_ods.ct_polizas  p ON p.id = mp.idpoliza
+         JOIN contpaqi_ods.ct_cuentas  c ON c.id = mp.idcuenta
+        WHERE p.fecha >= $1 AND p.fecha < $2`,
+      [DESDE, HASTA])).rows;
 
     return { abonos, renglones };
   } finally {
-    await pool.close();
+    await pg.end();
   }
 }
 

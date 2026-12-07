@@ -6,15 +6,18 @@
  *   ⋈ Cuentas (nombre con número de cuenta) ⋈ Polizas (concepto header).
  * Cargo (TipoMovto=0) = depósito · Abono (TipoMovto=1) = retiro (cuenta de activo).
  *
+ * ⭐ [CANON.7.7] Lee la RÉPLICA `contpaqi_ods` (misma base que el destino), no el SQL Server de ContPAQi
+ *   (2026-12-07): la réplica ya trae esas tablas con su `RowVersion` cada ~5 min, y este carril corre justo después de
+ *   cada vuelta buena de ella. Medido antes del cambio: 171,280 de 171,280 movimientos con la misma versión de fila.
+ *
  *   node database/importers/contpaqi/import-contpaqi-bank-movements.js                 # dry-run (desde 2024)
  *   node database/importers/contpaqi/import-contpaqi-bank-movements.js --apply
  *   node database/importers/contpaqi/import-contpaqi-bank-movements.js --from 2018 --apply
  *
- * Env: CONTPAQI_SQL_* (default decode) · DATABASE_URL_NEW · CONTPAQI_TENANT_ID (default mega_dulces).
+ * Env: DATABASE_URL_NEW (origen Y destino: la base de prod) · CONTPAQI_TENANT_ID (default mega_dulces).
  */
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '..', '.env') });
-const sql = require('mssql');
 const { Client } = require('pg');
 const { asegurarColumna } = require('../lib/ensure-column');
 
@@ -25,35 +28,26 @@ const fromArg = process.argv.indexOf('--from');
 const FROM_YEAR = fromArg !== -1 ? Number(process.argv[fromArg + 1]) : Number(process.env.CONTPAQI_BANK_FROM_YEAR || 2024);
 const BATCH = 1000;
 
-const SRC = {
-  server: process.env.CONTPAQI_SQL_HOST || '192.168.0.35',
-  user: process.env.CONTPAQI_SQL_USER || 'platform_ro',
-  password: process.env.CONTPAQI_SQL_PASSWORD || 'superoot',
-  database: process.env.CONTPAQI_SQL_DB || 'ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ',
-  options: { instanceName: process.env.CONTPAQI_SQL_INSTANCE || 'COMPAC', encrypt: false, trustServerCertificate: true },
-  connectionTimeout: 20000, requestTimeout: 300000,
-};
-
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const iso = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
 
 const FULL = process.argv.includes('--full');
 
 (async () => {
-  console.log(`ContPAQi bank movements (INCREMENTAL) → ${APPLY ? 'APPLY' : 'DRY-RUN'}${FULL ? ' FULL' : ''} · desde ${FROM_YEAR}`);
-  const mss = await sql.connect(SRC);
+  console.log(`ContPAQi bank movements (INCREMENTAL, desde la réplica contpaqi_ods) → ${APPLY ? 'APPLY' : 'DRY-RUN'}${FULL ? ' FULL' : ''} · desde ${FROM_YEAR}`);
+  const pgd = new Client({ connectionString: DST, ssl: /rlwy|railway|proxy/i.test(DST) ? { rejectUnauthorized: false } : false });
+  await pgd.connect();
 
   // ── 1) Escaneo LIGERO: (Id, RowVersion) de los movimientos de banco 102x ──
-  const sigs = (await mss.request().query(`
-    SELECT m.Id, m.RowVersion FROM MovimientosPoliza m
-      JOIN Cuentas c ON c.Id = m.IdCuenta AND c.Codigo LIKE '102%' AND c.Afectable = 1
-     WHERE m.Ejercicio >= ${FROM_YEAR}`)).recordset;
+  // Los alias conservan los nombres de columna de ContPAQi: el resto del archivo no cambió de fuente.
+  const sigs = (await pgd.query(`
+    SELECT m.id AS "Id", m.rowversion AS "RowVersion" FROM contpaqi_ods.ct_movimientospoliza m
+      JOIN contpaqi_ods.ct_cuentas c ON c.id = m.idcuenta AND c.codigo LIKE '102%' AND c.afectable = 1
+     WHERE m.ejercicio >= $1`, [FROM_YEAR])).rows;
   const srcRv = new Map(sigs.map((r) => [Number(r.Id), Number(r.RowVersion)]));
   console.log(`  fuente: ${srcRv.size} movimientos de banco (≥ ${FROM_YEAR})`);
 
   // ── 2) Diff vs prod (id_movimiento → src_row_version) ──
-  const pgd = new Client({ connectionString: DST, ssl: /rlwy|railway|proxy/i.test(DST) ? { rejectUnauthorized: false } : false });
-  await pgd.connect();
   await asegurarColumna(pgd, 'contpaqi_bank_movements', 'src_row_version', 'bigint');
   const prodRv = new Map();
   if (!FULL) for (const r of (await pgd.query(`SELECT id_movimiento, src_row_version FROM analytics.contpaqi_bank_movements WHERE tenant_id=$1`, [TENANT])).rows) prodRv.set(Number(r.id_movimiento), r.src_row_version == null ? null : Number(r.src_row_version));
@@ -64,17 +58,23 @@ const FULL = process.argv.includes('--full');
   for (const id of prodRv.keys()) if (!srcRv.has(id)) goneIds.push(id);
   console.log(`  delta: ${deltaIds.length} nuevos/cambiados · ${goneIds.length} borrados`);
 
-  if (!deltaIds.length && !goneIds.length) { console.log('  ✓ sin cambios.'); await mss.close(); await pgd.end(); return; }
-  if (!APPLY) { console.log('  DRY-RUN — no escribe.'); await mss.close(); await pgd.end(); return; }
+  if (!deltaIds.length && !goneIds.length) { console.log('  ✓ sin cambios.'); await pgd.end(); return; }
+  if (!APPLY) { console.log('  DRY-RUN — no escribe.'); await pgd.end(); return; }
 
   // ── 3) Fetch COMPLETO solo del delta ──
   const big = deltaIds.length > 5000;
   const rs = [];
   const append = (t, s) => { for (const r of s) t.push(r); };
-  const FQ = (where) => `SELECT m.Id AS IdMov, c.Codigo AS Cuenta, c.Nombre AS CuentaNombre, m.Fecha, m.TipoMovto, m.Importe, m.Ejercicio, m.Periodo, m.TipoPol, m.Folio, m.Guid, m.Referencia, m.EsConciliado, p.Concepto AS PolConcepto FROM MovimientosPoliza m JOIN Cuentas c ON c.Id=m.IdCuenta AND c.Codigo LIKE '102%' AND c.Afectable=1 LEFT JOIN Polizas p ON p.Ejercicio=m.Ejercicio AND p.Periodo=m.Periodo AND p.TipoPol=m.TipoPol AND p.Folio=m.Folio WHERE ${where}`;
-  if (big) { append(rs, (await mss.request().query(FQ(`m.Ejercicio >= ${FROM_YEAR}`))).recordset); }
-  else for (let i = 0; i < deltaIds.length; i += 2000) append(rs, (await mss.request().query(FQ(`m.Id IN (${deltaIds.slice(i, i + 2000).join(',')})`))).recordset);
-  await mss.close();
+  // `Fecha` como texto 'YYYY-MM-DD': un `timestamp` llega a Node como Date en hora LOCAL y `toISOString()` lo corre a UTC.
+  const FQ = (where) => `SELECT m.id AS "IdMov", c.codigo AS "Cuenta", c.nombre AS "CuentaNombre", m.fecha::date::text AS "Fecha",
+      m.tipomovto AS "TipoMovto", m.importe AS "Importe", m.ejercicio AS "Ejercicio", m.periodo AS "Periodo", m.tipopol AS "TipoPol",
+      m.folio AS "Folio", m.guid AS "Guid", m.referencia AS "Referencia", m.esconciliado AS "EsConciliado", p.concepto AS "PolConcepto"
+    FROM contpaqi_ods.ct_movimientospoliza m
+    JOIN contpaqi_ods.ct_cuentas c ON c.id = m.idcuenta AND c.codigo LIKE '102%' AND c.afectable = 1
+    LEFT JOIN contpaqi_ods.ct_polizas p ON p.ejercicio = m.ejercicio AND p.periodo = m.periodo AND p.tipopol = m.tipopol AND p.folio = m.folio
+    WHERE ${where}`;
+  if (big) { append(rs, (await pgd.query(FQ('m.ejercicio >= $1'), [FROM_YEAR])).rows); }
+  else for (let i = 0; i < deltaIds.length; i += 2000) append(rs, (await pgd.query(FQ('m.id = ANY($1::int[])'), [deltaIds.slice(i, i + 2000)])).rows);
 
   const out = rs.map((r) => {
     const per = Number(r.Periodo) || 0;

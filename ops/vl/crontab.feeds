@@ -19,7 +19,11 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 # ── cada minuto ──────────────────────────────────────────────────────────────
-* * * * *   /app/ops/vl/run-feed.sh contpaqi  "node /app/database/importers/kepler/run-prod-feeds.js contpaqi --apply"
+# ⛔ [CANON.7.7] `contpaqi` (pólizas + bancos) SALIÓ de aquí el 2026-12-07. Corría cada minuto contra el SQL Server de
+#    ContPAQi (1,440 veces al día) para traer lo que la réplica `contpaqi_ods` ya había traído. Ahora sus importers leen
+#    esa réplica y corren tras cada vuelta buena de ella, por evento: `ops/k3s/32-contpaqi-replica.deployment.yaml`.
+#    No volver a ponerlo aquí: correría sobre la réplica aunque la réplica estuviera parada, y el latido `feed_contpaqi`
+#    diría «al día» con datos viejos.
 # CG.22.3 - el corte de caja materializado. La bandeja de /finanzas/caja-general leia la vista
 # viva y pagaba 415-720 ms por consulta (565k paginas) para devolver 100 filas; materializado
 # cuesta 0.4 ms.

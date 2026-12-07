@@ -1,7 +1,17 @@
 /* eslint-disable no-console */
 /**
  * PV.1 (Fase PV, ADR-041) — Detalle de pólizas ContPAQi → analytics.gl_polizas + gl_poliza_lines.
- * INCREMENTAL por firma de cambio (RowVersion) — apto para correr al minuto sin machacar el SoR.
+ * INCREMENTAL por firma de cambio (RowVersion).
+ *
+ * ⭐ [CANON.7.7] LEE LA RÉPLICA `contpaqi_ods`, no el SQL Server de ContPAQi (2026-12-07). La réplica
+ *   (`ops/k3s/32-contpaqi-replica.deployment.yaml`) ya copia `Polizas`, `MovimientosPoliza`, `Cuentas`,
+ *   `AgrupadoresSAT` y `AsocCFDIs` cada ~5 min, con su `RowVersion`, a la MISMA base que este destino; y este carril
+ *   corre justo después de cada vuelta buena de la réplica, no con reloj propio. Antes eran 1,440 corridas al día
+ *   contra el servidor contable para traer lo que la réplica ya había traído. Medido antes del cambio: 21,001 de
+ *   21,001 pólizas con la misma firma en las dos fuentes, y 270,733 de 270,733 patas con la misma llave.
+ *   ⚠️ Declarado: la firma NO incluye `AsocCFDIs`. Si contabilidad quita o cambia la asociación de un CFDI sin tocar
+ *   la póliza, `cfdi_uuid` se queda con el valor viejo (medido: 8 patas de 1 póliza, 2026-07 tipo 2 folio 116).
+ *   Defecto previo, igual con las dos fuentes; `--full` lo corrige.
  *
  * Cómo detecta insert Y update sin re-leer todo:
  *   - ContPAQi trae `RowVersion` (int) por fila en `Polizas` y `MovimientosPoliza`; cambia en
@@ -14,11 +24,10 @@
  *     del delta y delete+insert de sus líneas (por si se borró/renumeró un movimiento).
  *
  * Flags: --apply · --from <año> (default 2025) · --full (ignora firmas, re-procesa todo).
- * READ-ONLY sobre ContPAQi. UPSERT idempotente. Env: CONTPAQI_SQL_* · DATABASE_URL_NEW.
+ * READ-ONLY sobre la réplica. UPSERT idempotente. Env: DATABASE_URL_NEW (origen Y destino: la base de prod).
  */
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '..', '.env') });
-const sql = require('mssql');
 const { Client } = require('pg');
 const { asegurarColumna } = require('../lib/ensure-column');
 
@@ -31,31 +40,24 @@ const FROM_YEAR = fromArg !== -1 ? Number(process.argv[fromArg + 1]) : Number(pr
 const BATCH = 800;
 const FULL_FETCH_THRESHOLD = 3000; // si el delta supera esto (1ª corrida), trae todo sin IN-list
 
-const SRC = {
-  server: process.env.CONTPAQI_SQL_HOST || '192.168.0.35',
-  user: process.env.CONTPAQI_SQL_USER || 'platform_ro',
-  password: process.env.CONTPAQI_SQL_PASSWORD || 'superoot',
-  database: process.env.CONTPAQI_SQL_DB || 'ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ',
-  options: { instanceName: process.env.CONTPAQI_SQL_INSTANCE || 'COMPAC', encrypt: false, trustServerCertificate: true },
-  connectionTimeout: 20000, requestTimeout: 600000,
-};
-
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const iso = (d) => (d ? (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10)) : null);
 const anioMes = (y, p) => `${y}-${Number(p) <= 12 ? String(Number(p)).padStart(2, '0') : Number(p)}`;
 const keyOf = (ej, pe, tp, fo) => `${Number(ej)}|${Number(pe)}|${String(tp)}|${String(fo)}`;
 
 (async () => {
-  console.log(`ContPAQi pólizas (INCREMENTAL) → ${APPLY ? 'APPLY' : 'DRY-RUN'}${FULL ? ' FULL' : ''} · desde ${FROM_YEAR}`);
-  const mss = await sql.connect(SRC);
+  console.log(`ContPAQi pólizas (INCREMENTAL, desde la réplica contpaqi_ods) → ${APPLY ? 'APPLY' : 'DRY-RUN'}${FULL ? ' FULL' : ''} · desde ${FROM_YEAR}`);
+  const pg = new Client({ connectionString: DST, ssl: /rlwy|railway|proxy/i.test(DST) ? { rejectUnauthorized: false } : false });
+  await pg.connect();
 
   // ── 1) Firmas de cambio (ligero): por póliza = Poliza.RowVersion + Σ(movimientos.RowVersion) ──
-  const phead = (await mss.request().query(`
-    SELECT Id, Ejercicio, Periodo, TipoPol, Folio, RowVersion
-      FROM Polizas WHERE Ejercicio >= ${FROM_YEAR}`)).recordset;
-  const pmov = (await mss.request().query(`
-    SELECT IdPoliza, SUM(CAST(RowVersion AS bigint)) AS msig
-      FROM MovimientosPoliza WHERE Ejercicio >= ${FROM_YEAR} GROUP BY IdPoliza`)).recordset;
+  // Los alias conservan los nombres de columna de ContPAQi: el resto del archivo no cambió de fuente.
+  const phead = (await pg.query(`
+    SELECT id AS "Id", ejercicio AS "Ejercicio", periodo AS "Periodo", tipopol AS "TipoPol", folio AS "Folio", rowversion AS "RowVersion"
+      FROM contpaqi_ods.ct_polizas WHERE ejercicio >= $1`, [FROM_YEAR])).rows;
+  const pmov = (await pg.query(`
+    SELECT idpoliza AS "IdPoliza", sum(rowversion::bigint)::text AS msig
+      FROM contpaqi_ods.ct_movimientospoliza WHERE ejercicio >= $1 GROUP BY idpoliza`, [FROM_YEAR])).rows;
   const movSig = new Map(pmov.map((r) => [Number(r.IdPoliza), BigInt(r.msig || 0)]));
   // firma y llave por póliza
   const srcSig = new Map();   // key → sig(bigint como string)
@@ -69,8 +71,6 @@ const keyOf = (ej, pe, tp, fo) => `${Number(ej)}|${Number(pe)}|${String(tp)}|${S
   console.log(`  fuente: ${phead.length} pólizas · ${pmov.length} con movimientos`);
 
   // ── 2) Firmas en prod ──
-  const pg = new Client({ connectionString: DST, ssl: /rlwy|railway|proxy/i.test(DST) ? { rejectUnauthorized: false } : false });
-  await pg.connect();
   await asegurarColumna(pg, 'gl_polizas', 'src_sig', 'bigint');
   const prodSig = new Map();
   if (!FULL) {
@@ -89,38 +89,49 @@ const keyOf = (ej, pe, tp, fo) => `${Number(ej)}|${Number(pe)}|${String(tp)}|${S
 
   if (!deltaKeys.length && !goneKeys.length) {
     console.log('  ✓ sin cambios — nada que traer.');
-    await mss.close(); await pg.end(); return;
+    await pg.end(); return;
   }
-  if (!APPLY) { console.log('  DRY-RUN — no escribe. Corre con --apply.'); await mss.close(); await pg.end(); return; }
+  if (!APPLY) { console.log('  DRY-RUN — no escribe. Corre con --apply.'); await pg.end(); return; }
 
   // ── 4) Trae la DATA COMPLETA solo del delta ──
   const bigDelta = deltaIds.length > FULL_FETCH_THRESHOLD;
   const heads = [], lines = [];
   const appendAll = (t, s) => { for (const r of s) t.push(r); }; // NO spread (17k+ args revienta el stack)
-  const HEAD_Q = (where) => `SELECT p.Id, p.Ejercicio, p.Periodo, p.TipoPol, p.Folio, p.Fecha, p.Concepto, p.Cargos, p.Abonos, p.Guid, p.tieneDoctoBancario FROM Polizas p WHERE ${where}`;
+  // `Fecha` como texto 'YYYY-MM-DD': un `timestamp` llega a Node como Date en hora LOCAL y `toISOString()` lo
+  // corre a UTC (medido: 0 de 112,325 pólizas traen hora, pero la fecha no depende de eso).
+  const HEAD_Q = (where) => `SELECT p.id AS "Id", p.ejercicio AS "Ejercicio", p.periodo AS "Periodo", p.tipopol AS "TipoPol", p.folio AS "Folio",
+      p.fecha::date::text AS "Fecha", p.concepto AS "Concepto", p.cargos AS "Cargos", p.abonos AS "Abonos", p.guid AS "Guid",
+      p.tienedoctobancario AS "tieneDoctoBancario"
+    FROM contpaqi_ods.ct_polizas p WHERE ${where}`;
   // m.Concepto (LC.15): 100 chars, vacío en el 100% de las patas históricas. Ahí metemos
   // NOSOTROS el UUID del CFDI, porque el layout del TXT no tiene campo propio — y hasta hoy
   // no lo leíamos de vuelta, así que no había forma de verificar que llegara.
-  const LINE_Q = (where) => `SELECT m.IdPoliza, m.Ejercicio, m.Periodo, m.TipoPol, m.Folio, m.NumMovto, c.Codigo AS Cuenta, c.Nombre AS CuentaNombre, c.Afectable, a.Codigo AS SatCod, m.TipoMovto, m.Importe, m.Referencia, m.Concepto AS MovConcepto, m.Guid AS Guid FROM MovimientosPoliza m JOIN Cuentas c ON c.Id=m.IdCuenta LEFT JOIN AgrupadoresSAT a ON a.Id=c.IdAgrupadorSAT WHERE ${where}`;
+  //
+  // El CFDI de cada pata, por su GUID: la PRIMERA asociación (menor `Id`) de `AsocCFDIs` con ese GUID, por el índice
+  // `ix_cp93_asoc_guid`. Antes se traían las ~1 millón de asociaciones enteras en cada corrida con delta para armar un
+  // mapa en memoria. Mismo resultado, medido: 270,725 de 270,733 patas con el mismo UUID (las 8 restantes, arriba).
+  const LINE_Q = (where) => `SELECT m.idpoliza AS "IdPoliza", m.ejercicio AS "Ejercicio", m.periodo AS "Periodo", m.tipopol AS "TipoPol",
+      m.folio AS "Folio", m.nummovto AS "NumMovto", c.codigo AS "Cuenta", c.nombre AS "CuentaNombre", c.afectable AS "Afectable",
+      a.codigo AS "SatCod", m.tipomovto AS "TipoMovto", m.importe AS "Importe", m.referencia AS "Referencia",
+      m.concepto AS "MovConcepto", cf.uuid AS "CfdiUuid"
+    FROM contpaqi_ods.ct_movimientospoliza m
+    JOIN contpaqi_ods.ct_cuentas c ON c.id = m.idcuenta
+    LEFT JOIN contpaqi_ods.ct_agrupadoressat a ON a.id = c.idagrupadorsat
+    LEFT JOIN LATERAL (SELECT btrim(x.uuid) AS uuid FROM contpaqi_ods.ct_asoccfdis x
+                        WHERE btrim(m.guid) <> '' AND upper(btrim(x.guidref)) = upper(btrim(m.guid)) AND x.uuid IS NOT NULL
+                        ORDER BY x.id LIMIT 1) cf ON true
+    WHERE ${where}`;
 
   if (bigDelta) {
-    appendAll(heads, (await mss.request().query(HEAD_Q(`p.Ejercicio >= ${FROM_YEAR}`))).recordset);
-    appendAll(lines, (await mss.request().query(LINE_Q(`m.Ejercicio >= ${FROM_YEAR}`))).recordset);
+    appendAll(heads, (await pg.query(HEAD_Q('p.ejercicio >= $1'), [FROM_YEAR])).rows);
+    appendAll(lines, (await pg.query(LINE_Q('m.ejercicio >= $1'), [FROM_YEAR])).rows);
   } else {
     for (let i = 0; i < deltaIds.length; i += 2000) {
-      const inList = deltaIds.slice(i, i + 2000).join(',');
-      appendAll(heads, (await mss.request().query(HEAD_Q(`p.Id IN (${inList})`))).recordset);
-      appendAll(lines, (await mss.request().query(LINE_Q(`m.IdPoliza IN (${inList})`))).recordset);
+      const ids = deltaIds.slice(i, i + 2000);
+      appendAll(heads, (await pg.query(HEAD_Q('p.id = ANY($1::int[])'), [ids])).rows);
+      appendAll(lines, (await pg.query(LINE_Q('m.idpoliza = ANY($1::int[])'), [ids])).rows);
     }
   }
-
-  // CFDI por GUID (solo del delta si es chico; todo si es full)
-  const cfdiByGuid = new Map();
-  try {
-    const asoc = (await mss.request().query(`SELECT GuidRef, UUID FROM AsocCFDIs WHERE UUID IS NOT NULL AND GuidRef IS NOT NULL`)).recordset;
-    for (const r of asoc) { const g = String(r.GuidRef).trim().toUpperCase(); if (g && !cfdiByGuid.has(g)) cfdiByGuid.set(g, String(r.UUID).trim()); }
-  } catch (e) { console.warn(`  ⚠ AsocCFDIs: ${e.message.slice(0, 60)}`); }
-  await mss.close();
 
   // ── 5) Ensamblar (mismo shape que la versión full) ──
   const headOut = heads.map((h) => {
@@ -135,7 +146,7 @@ const keyOf = (ej, pe, tp, fo) => `${Number(ej)}|${Number(pe)}|${String(tp)}|${S
     const ca = l.TipoMovto ? 'A' : 'C';
     return [TENANT, 'contpaqi', '00', Number(l.Ejercicio), Number(l.Periodo), String(l.TipoPol), String(l.Folio), Number(l.NumMovto) || 0,
       cuenta, (l.CuentaNombre || '').trim() || null, l.Afectable == null ? null : !!l.Afectable, cuenta.split('-')[0], cuenta.slice(0, 1), ca,
-      round2(l.Importe), (l.Referencia || '').trim() || null, cfdiByGuid.get(String(l.Guid || '').trim().toUpperCase()) || null,
+      round2(l.Importe), (l.Referencia || '').trim() || null, l.CfdiUuid || null,
       (l.SatCod || '').trim() || null, anioMes(l.Ejercicio, l.Periodo),
       (l.MovConcepto || '').trim() || null];
   });
