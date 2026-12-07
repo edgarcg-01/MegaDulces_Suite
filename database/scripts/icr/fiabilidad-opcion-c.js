@@ -52,7 +52,7 @@ const P = (x) => (100 * x).toFixed(1) + '%';
   // escalamiento por persona: muestra de 20 aceptados, escala si >=2 errores (proxy c2), 300 corridas
   const porP = {}; for (const i of acc2) { const u = S[i.id + 'count_1']?.u || '?'; (porP[u] ||= []).push(i); }
   for (const [nom, errf] of [['hoy', (i) => !eq(i.c1, i.c2)], ['sin defectos', (i) => !eq(i.c1, i.c2) && !defecto(i)]]) {
-    let esc = 0, muestra = 0, runs = 300; const personas = Object.values(porP).filter((v) => v.length >= 5);
+    const runs = 300; let esc = 0, muestra = 0; const personas = Object.values(porP).filter((v) => v.length >= 5);
     for (let r = 0; r < runs; r++) for (const v of personas) { const s = [...v].sort(() => Math.random() - 0.5).slice(0, 20); muestra += s.length; if (s.filter(errf).length >= 2) esc++; }
     const tasas = personas.map((v) => v.filter(errf).length / v.length).sort((a, b) => a - b);
     console.log(`\n[${nom}] personas ${personas.length} | error proxy por persona p50 ${P(tasas[Math.floor(tasas.length / 2)])} p90 ${P(tasas[Math.floor(tasas.length * 0.9)])} | escalan (>=2 de 20) ${(esc / runs).toFixed(1)} | muestra total ${Math.round(muestra / runs)} renglones (${P(muestra / runs / T)})`);

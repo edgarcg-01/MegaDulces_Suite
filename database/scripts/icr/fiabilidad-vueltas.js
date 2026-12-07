@@ -93,7 +93,7 @@ const eq = (a, b) => Math.abs(a - b) < 0.0005;
   const malos = rk.filter((v) => v.filter(Boolean).length / v.length >= 0.15);
   console.log(`\nsimulacion: racks ${rk.length}, renglones ${rk.reduce((s, v) => s + v.length, 0)}, racks malos (>=15% desacuerdo) ${malos.length}`);
   for (const k of [3, 5, 8, 12]) {
-    let det = 0, fp = 0, trials = 300, rec = 0;
+    const trials = 300; let det = 0, fp = 0, rec = 0;
     for (let t = 0; t < trials; t++) {
       for (const v of rk) {
         const s = [...v].sort(() => Math.random() - 0.5).slice(0, k);
