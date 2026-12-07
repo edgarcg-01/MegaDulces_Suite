@@ -9,7 +9,7 @@
  */
 import { CUENTA, centavos } from '@megadulces/contracts';
 import { ReglaInvalida, esSinRegla, type Contexto } from './reglas';
-import { gastoDeSucursal, origenRefDeSalida, type Calendario, type SalidaDeCaja } from './gasto-de-sucursal';
+import { esNombreUtil, gastoDeSucursal, origenRefDeSalida, type Calendario, type SalidaDeCaja } from './gasto-de-sucursal';
 
 const ctx: Contexto = { actor: { kind: 'servicio', service: 'le-e3-gasto-de-sucursal' }, valueAt: '2026-12-06' };
 const cal: Calendario = { jornadaAbierta: '2026-10-27', hoy: '2026-12-06' };
@@ -70,6 +70,19 @@ describe('[LE.E3] el gasto de la sucursal entra a su caja', () => {
   it('NEGATIVA: un centro en blanco NO cuenta como centro', () => {
     const { asiento } = propuesta(gastoDeSucursal(salida({ concepto: '   ' }), cal, ctx));
     expect(asiento.lines.map((l) => l.account)).toContain('SUSPENSO_MXN');
+  });
+
+  it('⛔ un nombre SIN LETRAS (un punto) tampoco es un nombre: 15 salidas reales así, $152,678.64', () => {
+    const { asiento } = propuesta(gastoDeSucursal(salida({ concepto: '.' }), cal, ctx));
+    expect(asiento.lines.map((l) => l.account)).toContain('SUSPENSO_MXN');
+    expect(asiento.lines.map((l) => l.account)).not.toContain('EGRESO:.');
+  });
+
+  it('un nombre con acentos SÍ es un nombre', () => {
+    expect(esNombreUtil('DEVOLUCIÓN A PROVEEDOR')).toBe(true);
+    expect(esNombreUtil('.')).toBe(false);
+    expect(esNombreUtil('  ')).toBe(false);
+    expect(esNombreUtil(null)).toBe(false);
   });
 
   it('NEGATIVA: con centro NO se va a Suspenso ni se marca por clasificar', () => {

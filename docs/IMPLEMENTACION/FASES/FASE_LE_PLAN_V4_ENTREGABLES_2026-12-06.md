@@ -327,6 +327,28 @@ ON CONFLICT (tenant_id, code) DO NOTHING;
 > cuenta pero no puede leer el catálogo.** Ninguna consulta puede pedir los dos permisos a la vez,
 > así que el catálogo se lee **antes** de cambiar de rol y las filas viajan como parámetros.
 > La transacción del aplicador dejó producción **intacta** y nada entró al ledger.
+>
+> ✅ **El centro SÍ se resuelve, y ahora está medido (2026-12-07).** Era lo único de la regla que
+> quedaba en manos de quien la llama, sin cifra. El catálogo es `kepler_ods.kdxv`, **con el código
+> en `c2` y el nombre en `c3`** —no al revés: el primer intento unió por `c1` y dio **0 de 1,637**,
+> que es el aviso de que el nombre de una columna no es su significado—. Resolviendo contra el
+> `kdxv` **de su propia sucursal**:
+>
+> | Caso | Salidas | Monto con impuestos |
+> |---|---:|---:|
+> | nombre útil → `EGRESO:<nombre>` (**26 cuentas distintas**) | **1,590** | **$15,539,728.98** |
+> | sin centro → Suspenso | 30 | $523,850.21 |
+> | nombre que es un punto → Suspenso | 15 | $152,678.64 |
+> | centro que su catálogo no conoce → Suspenso | 2 | $31,536.01 |
+>
+> **96.1 % del dinero cae en una cuenta con nombre**, y el 3.9 % restante va a Suspenso **con su
+> causa separada**, no revuelto. Las 26 cuentas son un catálogo manejable, no una explosión.
+>
+> ⛔ **Y queda probado por qué el código NO sirve como llave global: 8 de 32 códigos significan
+> cosas distintas según la sucursal**, y no por ortografía — `003` es *COMISIONES VENTAS* en una y
+> *COMPRAS MORELIA* en otra; `011` tiene **seis** significados. Usar el código mezclaría comisiones
+> con compra de mercancía. La regla exige **al menos una letra** en el nombre: un `EGRESO:.` no
+> significa nada y además juntaría conceptos de varias sucursales en un renglón.
 
 **Las reglas, una por línea:**
 
@@ -462,6 +484,24 @@ asiento que entra mientras se cuenta convierte un arqueo bueno en una diferencia
 | **Prueba negativa** | capturar un conteo distinto al esperado y verificar que **nace el hallazgo**, no un ajuste |
 | **Compuerta** | `check:arqueo-cadencia` — una caja sin arqueo dentro de su cadencia es rojo |
 | **Criterio** | sucursales con arqueo en los últimos 7 días: **hoy 0 de 9** → 9 de 9 |
+
+> ⛔⛔ **La PRIMERA cuenta de una caja la ABRE; no acusa a nadie.** Este entregable dice —con razón—
+> que la diferencia *«nace como hallazgo con dueño»*. Pero el libro dice que `CAJA_CHICA:0X` tiene
+> cero **porque nunca la miró**, no porque falte el dinero: juntar las dos cosas convertiría el
+> efectivo que la tienda siempre tuvo en un sobrante a nombre de una persona. La apertura es un
+> acto distinto y va **antes** del primer arqueo.
+>
+> ✅ **Construido y probado el 2026-12-07:** `aperturaDeCajaChica` en `reglas.ts` —`CAJA_CHICA:0X`
+> contra Apertura, llave `apertura:<cuenta>:<fecha>` para que no se abra dos veces, el desglose
+> contado guardado en `meta` (la cuenta no lleva piezas a propósito) y su ausencia **declarada**
+> como `NO MEDIDO`—. Contar **cero** es un resultado legítimo y **no produce asiento**: el libro ya
+> dice cero, y que se haya contado vive en el conteo. Es un evento de los que **siempre autoriza
+> otra persona**, así que nadie abre su propia caja solo. **15 pruebas verdes y 8 de 8 mutantes
+> muertos.** ⬜ **NO MEDIDO:** el camino real pasa por `create_request` + `authorize_request` y eso
+> pide base real con el payload de la pantalla.
+>
+> ⭐ **Esto es, además, lo que destraba E3**: la apertura es la que pone el fondo, y el fondo es lo
+> único que falta para que un gasto pueda asentarse. Ver **D-E3**.
 
 ---
 

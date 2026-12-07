@@ -80,6 +80,19 @@ export interface Calendario {
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * ⛔ **Un centro resuelto puede resolver a basura, y eso NO es un nombre.** Medido el 2026-12-07
+ * sobre el catálogo `kepler_ods.kdxv` (donde el código vive en `c2` y el nombre en `c3`, no al
+ * revés): de las 1,637 salidas, **15 ($152,678.64) traen un centro cuyo nombre es un punto** y
+ * **2 ($31,536.01) un centro que el catálogo de su sucursal no conoce**. Un nombre sin una sola
+ * letra abriría la cuenta `EGRESO:.`, que no significa nada y además mezclaría conceptos distintos
+ * de varias sucursales en un solo renglón. Se exige al menos una letra; lo demás va a Suspenso,
+ * que es donde el libro guarda lo que todavía no sabe.
+ */
+export function esNombreUtil(nombre: string | null | undefined): boolean {
+  return !!nombre && /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]/.test(nombre);
+}
+
 /** `sucursal|doc_tipo|folio|0011` — EXACTAMENTE el `origen_ref` que usa la reposición (E4). */
 export function origenRefDeSalida(s: Pick<SalidaDeCaja, 'sucursal' | 'docTipo' | 'folio'>): string {
   return `${s.sucursal}|${s.docTipo}|${s.folio}|${CLAVE_BANCO_CAJA}`;
@@ -110,8 +123,8 @@ export function gastoDeSucursal(s: SalidaDeCaja, cal: Calendario, ctx: Contexto)
   }
 
   const caja = CUENTA.cajaSucursal(s.sucursal, s.nombreSucursal);
-  const contraparte = s.concepto && s.concepto.trim()
-    ? CUENTA.egreso(s.concepto.trim())
+  const contraparte = esNombreUtil(s.concepto)
+    ? CUENTA.egreso((s.concepto as string).trim())
     : CUENTAS_FIJAS.SUSPENSO_MXN;
 
   const meta: MetaAsiento = {
