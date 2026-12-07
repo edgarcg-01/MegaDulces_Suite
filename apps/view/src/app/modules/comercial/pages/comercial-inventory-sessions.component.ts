@@ -421,7 +421,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                              optionLabel="label" optionValue="value"
                              [placeholder]="selCounters().length ? 'Cualquier contador' : 'Primero elige contadores'"
                              [disabled]="!selCounters().length" display="chip"
-                             styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
+                             class="in-w-full" appendTo="body" scrollHeight="45vh"
                              [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
               <small>{{ textoDeReserva(bodegaVigente().length) }}</small>
             }
