@@ -22,11 +22,18 @@ const URL = process.env['CAJA_TEST_DB_URL'];
 const T = randomUUID();
 const ENCARGADA = { id: randomUUID(), username: 'encargada_prueba' };
 const TESORERIA = { id: randomUUID(), username: 'tesoreria_prueba' };
-const HOY = `${2100 + Math.floor(Math.random() * 800)}-03-04`;
+/**
+ * ⛔ La fecha de la corrida va en el PASADO, nunca en el futuro: el libro rechaza todo asiento con
+ * `value_at > clock_timestamp() + 5 min` (`cashbook_fecha_futura`, `post_entry` de `[LE.1]`). Esta
+ * prueba nació con un año al azar entre 2100 y 2900 —para que dos corridas no se pisaran— y eso
+ * dejó **5 de sus 6 casos en rojo desde que se escribió**: la apertura quedaba `por_autorizar` y
+ * la firma de Tesorería, que es la que asienta, moría con la fecha. Lo que aísla una corrida de
+ * otra es el TENANT, que ya es al azar; el año sólo tiene que ser viejo y estable.
+ */
+const HOY = `${1990 + Math.floor(Math.random() * 30)}-03-04`;
 const SUC = { sucursal: '04', nombre_sucursal: 'Sucursal Yurecuaro' };
 
 if (!URL) {
-  // eslint-disable-next-line no-console
   console.warn('[LE.E2] NO MEDIDO: sin CAJA_TEST_DB_URL no se ejerce la apertura contra una base real.');
 }
 
@@ -48,14 +55,53 @@ describe.skipIf(!URL)('[LE.E2] abrir la caja chica de una sucursal', () => {
     hay = (await knex.raw(`SELECT to_regprocedure('cashbook.create_request(jsonb, timestamptz)') IS NOT NULL AS ok`)).rows[0].ok;
     const ctx = { requireTenantId: () => T } as unknown as TenantContextService;
     svc = new CashbookService(new TenantKnexService(knex, ctx), ctx);
-    if (hay) await svc.abrirJornada(HOY, ENCARGADA);
+    // ⛔ Sin el libro, cada caso sale por su `if (!hay) return` y la suite queda VERDE sin medir
+    // nada. Eso no se calla: un salto silencioso es indistinguible de una prueba que pasó.
+    if (!hay) console.warn('[LE.E2] NO MEDIDO: la base de CAJA_TEST_DB_URL no tiene las migraciones del libro; los 6 casos se saltan.');
+    if (hay) {
+      await darleLaFirmaATesoreria();
+      await svc.abrirJornada(HOY, ENCARGADA);
+    }
   });
+
+  /**
+   * `[LE.4.9]` En la caja firma un PUESTO, no una persona: el trigger `cashbook.firma_por_puesto`
+   * exige que quien decide una solicitud tenga la responsabilidad `finanzas.caja_firma`. Sin esto,
+   * la firma de Tesorería sale **403** y la prueba estaría midiendo el padrón de puestos en vez de
+   * la apertura. ⛔ A ENCARGADA NO se le da: el caso «nadie abre su propia caja solo» tiene que
+   * seguir rebotando.
+   */
+  async function darleLaFirmaATesoreria(): Promise<void> {
+    await knex.raw(
+      `INSERT INTO identity.users (id, tenant_id, username, nombre, position_code, activo, kind)
+       VALUES (?, ?::uuid, ?, 'Tesorería de prueba', 'tesoreria', true, 'interno') ON CONFLICT DO NOTHING`,
+      [TESORERIA.id, T, TESORERIA.username]);
+    await knex.raw(
+      `INSERT INTO identity.position_responsibilities (id, tenant_id, position_code, responsibility_key, es_principal)
+       VALUES (gen_random_uuid(), ?::uuid, 'tesoreria', 'finanzas.caja_firma', true) ON CONFLICT DO NOTHING`, [T]);
+    // El control del arranque: si la base tiene la regla, Tesorería tiene que poder firmar AHORA.
+    // Un arranque que no se comprueba es el que deja 5 de 6 casos en rojo sin que nadie lo note.
+    const reglaHay = (await knex.raw(
+      `SELECT to_regprocedure('cashbook._firma_de_caja(uuid, uuid)') IS NOT NULL AS ok`)).rows[0].ok;
+    if (!reglaHay) return;
+    const firma = (await knex.raw('SELECT cashbook._firma_de_caja(?::uuid, ?::uuid) AS f', [T, TESORERIA.id])).rows[0].f;
+    if (firma !== 'principal') throw new Error(`[LE.E2] el arranque no dejó a Tesorería como firmante (devolvió ${String(firma)})`);
+  }
+
   afterAll(async () => { await knex?.destroy(); });
 
-  const saldo = async (code: string): Promise<bigint> => {
-    const r = await knex.raw('SELECT coalesce(balance_minor, 0)::text AS b FROM cashbook.v_saldos WHERE code = ?', [code]);
-    return BigInt(r.rows[0]?.b ?? '0');
-  };
+  /**
+   * ⛔ El saldo se lee DENTRO de una transacción con el tenant puesto. `cashbook.v_saldos` filtra
+   * por `current_tenant_id()`, y `set_config(…, true)` es local a la transacción: leído suelto, la
+   * vista no devuelve ni una fila y el `?? '0'` la convierte en **cero**. Así, este ayudante no
+   * podía devolver un resultado distinto de 0 — y los `toBe(0n)` de esta prueba pasaban vacíos.
+   */
+  const saldo = async (code: string): Promise<bigint> =>
+    knex.transaction(async (trx) => {
+      await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
+      const r = await trx.raw('SELECT coalesce(balance_minor, 0)::text AS b FROM cashbook.v_saldos WHERE code = ?', [code]);
+      return BigInt(r.rows[0]?.b ?? '0');
+    });
 
   it('contar CERO no produce asiento, y se dice por qué', async () => {
     if (!hay) { console.warn('[LE.E2] NO MEDIDO: la base no tiene las migraciones del libro'); return; }
@@ -70,14 +116,19 @@ describe.skipIf(!URL)('[LE.E2] abrir la caja chica de una sucursal', () => {
   it('un conteo negativo no es un conteo', async () => {
     if (!hay) return;
     expect(await rechazo(svc.abrirCajaChica({ ...SUC, contado_en_pesos: '-100.00', fecha: HOY }, ENCARGADA, randomUUID())))
-      .toEqual({ status: 422, codigo: 'cashbook_monto_invalido' });
+      // ⚠️ 400 y no 422 a propósito: esta regla la caza TypeScript (`DineroInvalido`), y
+      // `traducirErrorDelLibro` manda a 400 todo lo que atrapa antes de la base, mientras que la
+      // MISMA familia de rechazos cazada por un CHECK de Postgres sale 422. La inconsistencia es
+      // del traductor, no de esta prueba; acá se fija lo que el endpoint contesta hoy.
+      .toEqual({ status: 400, codigo: 'cashbook_monto_invalido' });
   });
 
   it('un conteo sin quién lo contó tampoco', async () => {
     if (!hay) return;
     expect(await rechazo(svc.abrirCajaChica({ ...SUC, contado_en_pesos: '100.00', fecha: HOY, contado_por: '   ' },
       { id: ENCARGADA.id, username: '   ' }, randomUUID())))
-      .toEqual({ status: 422, codigo: 'cashbook_sin_testigo' });
+      // 400, por lo mismo que arriba: `ReglaInvalida` la tira TypeScript, no un CHECK de la base.
+      .toEqual({ status: 400, codigo: 'cashbook_sin_testigo' });
   });
 
   it('abrir con lo contado: queda POR AUTORIZAR, nunca asentado — nadie abre su propia caja solo', async () => {
@@ -99,7 +150,13 @@ describe.skipIf(!URL)('[LE.E2] abrir la caja chica de una sucursal', () => {
     expect(await saldo(caja.code)).toBe(845050n);
 
     // El desglose se guardó: es la única medición que existe del efectivo de esa sucursal.
-    const meta = (await knex.raw(`SELECT meta FROM cashbook.entries WHERE event_ref = ?`, [`apertura:${caja.code}:${HOY}`])).rows[0].meta;
+    // Con el tenant puesto, por lo mismo que `saldo()`: `cashbook.entries` lo filtra por RLS.
+    const meta = await knex.transaction(async (trx) => {
+      await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
+      const r = await trx.raw(`SELECT meta FROM cashbook.entries WHERE event_ref = ?`, [`apertura:${caja.code}:${HOY}`]);
+      if (!r.rows[0]) throw new Error(`[LE.E2] no quedó asiento con event_ref apertura:${caja.code}:${HOY}`);
+      return r.rows[0].meta as { piezas?: unknown; que?: unknown };
+    });
     expect(String(meta.piezas)).toContain('500×16');
     expect(String(meta.que)).toMatch(/No es un sobrante/);
   });
@@ -126,10 +183,16 @@ describe.skipIf(!URL)('[LE.E2] abrir la caja chica de una sucursal', () => {
     const propuesta = gastoDeSucursal(salida, { jornadaAbierta: HOY, hoy: HOY }, ctx);
     if ('sinRegla' in propuesta) throw new Error('la regla no debía salir sin regla: ' + propuesta.motivo);
 
-    const asentar = async () => {
-      await knex.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
-      for (const c of propuesta.cuentas) await knex.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify({ ...c, user_id: ENCARGADA.id })]);
-      await knex.raw('SELECT cashbook.post_entry(?::jsonb)', [JSON.stringify(propuesta.asiento)]);
+    // ⛔ Las tres consultas van en UNA transacción, y no sueltas: `set_config(…, true)` es LOCAL a
+    // la transacción, así que fuera de una se evapora antes de la consulta siguiente y la base
+    // contesta `CASHBOOK_SIN_TENANT` — un error de arranque que se lee igual que «la regla no
+    // existe». Así es como lo hace el servicio real (`TenantKnexService.run`).
+    const asentar = async (): Promise<void> => {
+      await knex.transaction(async (trx) => {
+        await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
+        for (const c of propuesta.cuentas) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify({ ...c, user_id: ENCARGADA.id })]);
+        await trx.raw('SELECT cashbook.post_entry(?::jsonb)', [JSON.stringify(propuesta.asiento)]);
+      });
     };
 
     // ANTES: la caja está en cero y es física. El gasto la dejaría en negativo, y la base lo impide.

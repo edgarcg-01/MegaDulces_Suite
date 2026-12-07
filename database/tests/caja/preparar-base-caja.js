@@ -133,7 +133,17 @@ const REGLAS_SOBRE_LO_QUE_LEE = ['20261026110741_cga_a55_billetes_por_enlace_de_
   '20261030140503_cga_a65_hoja_cajon_con_conteo.js',
   '20261106102659_le619_hoja_de_zona_se_paga_en_un_acto.js',
   // `[PQ.148]` El código del proveedor como segunda llave de `supplier_item_aliases` (columna e índice).
-  '20261124210829_pq148_alias_por_codigo_del_proveedor.js'];
+  '20261124210829_pq148_alias_por_codigo_del_proveedor.js',
+  // `[LE.E2]` Una caja chica por sucursal. Entra por el titular: ABRE `accounts_holder_kind_check`
+  // a `'sucursal'`, que es el que usa `CUENTA.cajaSucursal`. ⛔ Sin esta migración, `open_account`
+  // rechaza la caja de una sucursal y `apertura-caja-chica.servicio-real` no puede ejercer NADA.
+  // Deriva del catálogo de sucursales, así que el catálogo va antes (y llega vacío del snapshot:
+  // la migración lo dice y sigue, «cajas de sucursal: 0 → 0»).
+  // ⚠️ `20261206233950_le_e3_…` NO entra: aborta a propósito cuando el catálogo no trae ni una
+  //    sucursal, y acá llega vacío. Lo que E3 cambia (la caja de sucursal no lleva piezas) queda
+  //    NO MEDIDO en esta base, y se declara.
+  '20261001230000_erp_branch_catalog.js',
+  '20261206201714_le_e2_una_caja_por_sucursal.js'];
 /**
  * `[LE.6.19]` Tablas que el servicio LEE y ninguna migración del conjunto pide: la hoja de zona busca el
  * depósito de su reposición en el banco al contestar. Llegan vacías desde el snapshot (basta su forma),
