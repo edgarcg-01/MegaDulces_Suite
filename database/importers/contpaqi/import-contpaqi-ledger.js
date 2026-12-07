@@ -2,8 +2,8 @@
 /**
  * CP.1 (Fase CP, ADR-040) — Balanza de ContPAQi Contabilidad → analytics.contpaqi_ledger_monthly.
  *
- * Origen (READ-ONLY): SQL Server ContPAQi instancia COMPAC, empresa
- * `ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ`. Lee la balanza pre-agregada:
+ * Origen (READ-ONLY): la réplica `contpaqi_ods` de ContPAQi Contabilidad (empresa
+ * `ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ`), en la misma base que el destino. Lee la balanza pre-agregada:
  *   SaldosCuentas (Tipo 2=cargos / 3=abonos, Importes1..14 = movimiento por periodo;
  *                  Tipo 1 = saldo, de ahí SaldoIni del ejercicio)
  *   ⋈ Cuentas (Codigo/Nombre/Afectable/IdAgrupadorSAT)
@@ -17,15 +17,12 @@
  *   node database/importers/contpaqi/import-contpaqi-ledger.js            # dry-run
  *   node database/importers/contpaqi/import-contpaqi-ledger.js --apply    # commit
  *
- * Conexión origen por env (default = valores decodificados):
- *   CONTPAQI_SQL_HOST=192.168.0.35  CONTPAQI_SQL_INSTANCE=COMPAC
- *   CONTPAQI_SQL_USER=platform_ro   CONTPAQI_SQL_PASSWORD=superoot
- *   CONTPAQI_SQL_DB=ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ
- * Destino: DATABASE_URL_NEW (postgres_platform). Tenant: CONTPAQI_TENANT_ID (default mega_dulces).
+ * ⭐ [CANON.7.7] Desde el 2026-12-07 lee `contpaqi_ods` (`ct_saldoscuentas`, `ct_cuentas`, `ct_agrupadoressat`,
+ * `ct_ejercicios`), que la réplica mantiene al día cada ~5 min; ya no abre conexión al SQL Server contable.
+ * Origen y destino: DATABASE_URL_NEW (la base de prod). Tenant: CONTPAQI_TENANT_ID (default mega_dulces).
  */
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '..', '.env') });
-const sql = require('mssql');
 const { Client } = require('pg');
 
 const TENANT = process.env.CONTPAQI_TENANT_ID || '00000000-0000-0000-0000-00000000d01c';
@@ -33,37 +30,28 @@ const DST = process.env.DATABASE_URL_NEW || (() => { throw new Error('falta la U
 const APPLY = process.argv.includes('--apply');
 const BATCH = 1000;
 
-const SRC = {
-  server: process.env.CONTPAQI_SQL_HOST || '192.168.0.35',
-  user: process.env.CONTPAQI_SQL_USER || 'platform_ro',
-  password: process.env.CONTPAQI_SQL_PASSWORD || 'superoot',
-  database: process.env.CONTPAQI_SQL_DB || 'ctLUIS_FRANCISCO_LOPEZ_GUTIERREZ',
-  options: { instanceName: process.env.CONTPAQI_SQL_INSTANCE || 'COMPAC', encrypt: false, trustServerCertificate: true },
-  connectionTimeout: 20000, requestTimeout: 180000,
-};
-
 const anioMes = (y, p) => (p <= 12 ? `${y}-${String(p).padStart(2, '0')}` : `${y}-${p}`);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 (async () => {
   console.log(`ContPAQi ledger → ${APPLY ? 'APPLY' : 'DRY-RUN'} · tenant ${TENANT}`);
-  const mss = await sql.connect(SRC);
-  console.log(`  origen: ${SRC.server}\\${SRC.options.instanceName}/${SRC.database}`);
+  const pg = new Client({ connectionString: DST });
+  await pg.connect();
+  console.log('  origen: contpaqi_ods (la réplica de ContPAQi en la base destino)');
 
-  const ejr = (await mss.request().query(`SELECT Id, Ejercicio FROM Ejercicios`)).recordset;
+  // Los alias conservan los nombres de columna de ContPAQi: el resto del archivo no cambió de fuente.
+  const ejr = (await pg.query(`SELECT id AS "Id", ejercicio AS "Ejercicio" FROM contpaqi_ods.ct_ejercicios`)).rows;
   const yearOf = new Map(ejr.map((e) => [e.Id, e.Ejercicio]));
   console.log(`  ejercicios: ${[...yearOf.values()].sort().join(', ')}`);
 
-  const rows = (await mss.request().query(`
-    SELECT sc.IdCuenta, sc.Ejercicio AS EjeId, sc.Tipo, sc.SaldoIni,
-           sc.Importes1,sc.Importes2,sc.Importes3,sc.Importes4,sc.Importes5,sc.Importes6,sc.Importes7,
-           sc.Importes8,sc.Importes9,sc.Importes10,sc.Importes11,sc.Importes12,sc.Importes13,sc.Importes14,
-           c.Codigo, c.Nombre, c.Afectable, a.Codigo AS SatCod, a.Nombre AS SatNom
-      FROM SaldosCuentas sc
-      JOIN Cuentas c ON c.Id = sc.IdCuenta
-      LEFT JOIN AgrupadoresSAT a ON a.Id = c.IdAgrupadorSAT
-     WHERE c.Afectable = 1`)).recordset; // solo cuentas de detalle (hoja); los padres = rollup por prefijo → evita doble conteo
-  await mss.close();
+  const rows = (await pg.query(`
+    SELECT sc.idcuenta AS "IdCuenta", sc.ejercicio AS "EjeId", sc.tipo AS "Tipo", sc.saldoini AS "SaldoIni",
+           ${Array.from({ length: 14 }, (_, i) => `sc.importes${i + 1} AS "Importes${i + 1}"`).join(', ')},
+           c.codigo AS "Codigo", c.nombre AS "Nombre", c.afectable AS "Afectable", a.codigo AS "SatCod", a.nombre AS "SatNom"
+      FROM contpaqi_ods.ct_saldoscuentas sc
+      JOIN contpaqi_ods.ct_cuentas c ON c.id = sc.idcuenta
+      LEFT JOIN contpaqi_ods.ct_agrupadoressat a ON a.id = c.idagrupadorsat
+     WHERE c.afectable = 1`)).rows; // solo cuentas de detalle (hoja); los padres = rollup por prefijo → evita doble conteo
   console.log(`  SaldosCuentas origen: ${rows.length} filas`);
 
   // Pivot → cuenta × año × periodo
@@ -107,10 +95,8 @@ const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
   console.log(`  Σcargos $${round2(totC).toLocaleString()}  Σabonos $${round2(totA).toLocaleString()}  Δ $${round2(totC - totA)}`);
   console.log(`  muestra:`, out.slice(0, 3).map((r) => `${r[1]} ${r[9]} C:${r[11]} A:${r[12]}`).join(' | '));
 
-  if (!APPLY) { console.log('DRY-RUN — nada escrito. Corre con --apply.'); return; }
+  if (!APPLY) { console.log('DRY-RUN — nada escrito. Corre con --apply.'); await pg.end(); return; }
 
-  const pg = new Client({ connectionString: DST });
-  await pg.connect();
   const COLS = 14;
   let done = 0;
   for (let i = 0; i < out.length; i += BATCH) {

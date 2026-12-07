@@ -432,13 +432,14 @@ const STEPS = {
   logistics: [
     path.join(K, 'import-logistics-dims.js'),
   ],
-  // CONTPAQi (cada 1 min): pólizas + bancos INCREMENTALES por firma RowVersion — cada corrida
-  // lee solo las firmas (ligero) y trae/UPSERTea solo el delta (insert+update). No machaca el SoR.
+  // CONTPAQi: pólizas + bancos INCREMENTALES por firma RowVersion — cada corrida lee solo las firmas (ligero) y
+  // trae/UPSERTea solo el delta. ⭐ [CANON.7.7] Desde el 2026-12-07 leen la réplica `contpaqi_ods`, no el SQL Server,
+  // y corren tras cada vuelta buena de la réplica (`ops/k3s/32-contpaqi-replica.deployment.yaml`), no cada minuto.
   contpaqi: [
     path.join(DIR, 'contpaqi', 'import-contpaqi-polizas.js'),        // → analytics.gl_poliza_* (incremental)
     path.join(DIR, 'contpaqi', 'import-contpaqi-bank-movements.js'), // → analytics.contpaqi_bank_movements (incremental)
   ],
-  // CONTPAQi lento (cada ~2h): balanza + proveedores (full, cambian poco). Requiere CONTPAQI_SQL_*.
+  // CONTPAQi lento (cada ~2h): balanza + proveedores (full, cambian poco). Leen la réplica `contpaqi_ods` ([CANON.7.7]).
   'contpaqi-slow': [
     path.join(DIR, 'contpaqi', 'import-contpaqi-ledger.js'),    // → analytics.contpaqi_ledger_monthly (balanza)
     path.join(DIR, 'contpaqi', 'import-contpaqi-suppliers.js'), // → analytics.contpaqi_suppliers (× EFOS)
@@ -495,7 +496,7 @@ const FEED_LABELS = {
   intraday: 'Feed intraday (transaccionales @1h)',
   nightly: 'Feed nightly (batch nocturno)',
   catalog: 'Feed catálogo (semanal/diario)',
-  contpaqi: 'Feed ContPAQi (pólizas+bancos @1min)',
+  contpaqi: 'Feed ContPAQi (pólizas+bancos, tras cada vuelta de la réplica)',
   // prices: RETIRADO 2026-11-14 [CANON.6.19] (ver arriba).
   'contpaqi-slow': 'Feed ContPAQi lento (balanza+prov @2h)',
   finance: 'Feed finanzas (manual)',

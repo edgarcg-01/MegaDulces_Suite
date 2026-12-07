@@ -444,7 +444,7 @@ export class PurchaseBookService {
   /**
    * `[LC.19.2]` La edad de las dos fuentes del mes, por el latido de su carril:
    *   · `cfdis`   ← `contpaqi_add_cfdis` (feed del ADD, cada 5 min)
-   *   · `polizas` ← `feed_contpaqi` (pólizas + bancos, cada minuto)
+   *   · `polizas` ← `feed_contpaqi` (pólizas + bancos, tras cada vuelta de la réplica, ~5 min)
    * Tolerancia 1 h para las dos: con el carril cada 1–5 min, una hora sin latido es una caída.
    * ⚠️ `feed_contpaqi` corre DOS pasos y cierra `ok` si falla uno solo (GX.19); ese carril no
    * tiene bitácora por paso. Es el testigo más fuerte que hay hoy, y queda declarado.
@@ -2392,7 +2392,9 @@ export class PurchaseBookService {
       // Se mira el LATIDO del feed y no `computed_at`: el importer hace DELETE+INSERT sólo
       // del delta por RowVersion, así que una corrida sin cambios no mueve computed_at y la
       // guarda gritaría "espejo viejo" estando al día.
-      // `feed_contpaqi` = "Feed ContPAQi (pólizas+bancos @1min)", verificado contra
+      // `feed_contpaqi` = "Feed ContPAQi (pólizas+bancos)" — [CANON.7.7] desde el 2026-12-07 corre tras cada vuelta
+      // BUENA de la réplica `contpaqi_ods` (~5 min) y sólo entonces late: su `last_finish` queda a lo más lo que dura
+      // esa vuelta (~30 s) delante de lo que la réplica trajo; si la réplica no sincroniza, no late. Verificado contra
       // analytics.cron_runs: es el carril que alimenta gl_poliza_lines. La columna es
       // `last_finish` (la tabla guarda el ÚLTIMO latido por job_key, no un histórico).
       const { rows: latido } = await knex.raw(
