@@ -346,7 +346,9 @@ const STEPS = {
     // RETIRADO 2026-11-13 [CANON.6.17]: repoint-catalog-cost.js — el costo lo mantiene el hop-2 (normalizeCost) al
     // llegar o borrarse kdii/kdik; el nocturno corrigió 3 en 14 noches, las 3 por huecos ya cerrados. Árbitro:
     // catalogo_costo_evento. El .js queda como herramienta manual.
-    path.join(K, 'import-transfers-monthly.js'), // T — traspasos NO-venta (salida CEDIS U/D/13 + consolidación UD06 + recepción UA50; upsert acumulativo)
+    // RETIRADO 2026-12-07 [CANON.7.13]: import-transfers-monthly.js — `analytics.transfers_monthly` es VISTA sobre
+    // kepler_ods.kdm1/kdm2/kdud (mig 20261207220003). La copia sólo traía el año en curso y contaba dos veces 25
+    // salidas de la 01 que son del 00 y el almacén 02 que la base de la 03 trae clonado.
     path.join(K, 'import-expenses-polizas.js'), // GX — egresos contables (pólizas gastos 6xx + compras 5xx) desde kdc2YYMM
     path.join(K, 'import-ap-findings.js'),      // GX v3 — auxiliar de proveedores (201) + hallazgos (iva_bug/203/107)
     path.join(K, 'import-ledger-chain.js'),      // MAAT.1 — balanza fam 1-9 + cadena de gasto → Maat P&L / fiscal / impuestos provisionales
