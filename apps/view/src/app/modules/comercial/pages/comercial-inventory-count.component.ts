@@ -928,7 +928,7 @@ interface CandidatoDeBusqueda {
                 id="ic-code"
                 pInputText
                 type="text"
-                [attr.inputmode]="tecladoEnCodigo() ? 'text' : 'none'"
+                [attr.inputmode]="tecladoNumerico() ? 'numeric' : tecladoEnCodigo() ? 'text' : 'none'"
                 (pointerdown)="tecladoEnCodigo.set(true)"
                 autocomplete="off"
                 autocorrect="off"
@@ -945,6 +945,11 @@ interface CandidatoDeBusqueda {
                 (inputmode none: el lector teclea igual). «Teclear» lo abre para buscar a mano.
               -->
               <!-- [ICR.Z1.18] La lupa «Buscar» abre la hoja de busqueda (agente T) con lo tecleado; ya no se teclea a ciegas en el campo del lector. -->
+              <!-- [ICR.PB.4e] Sólo en la precaptura: el teclado numérico del teléfono para teclear el SKU de la caja. -->
+              @if (precapturando()) {
+                <button pButton type="button" [severity]="tecladoNumerico() ? 'primary' : 'secondary'" [outlined]="!tecladoNumerico()" class="ic-teclado-btn"
+                        (click)="abrirTecladoNumerico()" [attr.aria-pressed]="tecladoNumerico()" aria-label="Teclear el SKU con números"><span class="p-button-icon p-button-icon-left pi pi-hashtag" aria-hidden="true"></span><span class="p-button-label">SKU</span></button>
+              }
               <button pButton type="button" severity="secondary" [outlined]="true" class="ic-teclado-btn ic-buscar-btn"
                       (click)="abrirBuscador(code())" aria-label="Buscar un producto por nombre"><span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span></button>
               @if (scanSupported()) {
@@ -3977,6 +3982,15 @@ export class ComercialInventoryCountComponent {
    * sesión: la pantalla no guarda nada en el equipo, `[ICR.T0]`).
    */
   readonly tecladoEnCodigo = signal<boolean>(false);
+  /** `[ICR.PB.4e]` Teclado numérico en el campo principal (precaptura): se prende y se apaga con el mismo botón. */
+  readonly tecladoNumerico = signal(false);
+  abrirTecladoNumerico() {
+    this.tecladoNumerico.set(!this.tecladoNumerico());
+    const el = this.codeInput?.nativeElement;
+    el?.blur();
+    setTimeout(() => el?.focus(), 30);
+  }
+
   alternarTeclado() {
     const v = !this.tecladoEnCodigo();
     this.tecladoEnCodigo.set(v);
