@@ -1,4 +1,5 @@
 import type { TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+import { nombreDeUnidad } from './conteo-niveles';
 
 /**
  * ⭐ `[ICR.13+13.O6.C3]` Las reglas y los textos de «Recontar» (el teléfono del recontador de fuera y del supervisor en
@@ -35,18 +36,37 @@ export function instruccion(t: TareaCiega13): string {
   return 'Cuenta este producto sólo en este nivel.';
 }
 
-/** La unidad en palabras para la pregunta; sin unidad no se inventa una. */
+/** La sigla de la unidad, limpia; sin unidad no se inventa una. */
 export function palabraDeUnidad(unidad: string | null | undefined): string | null {
   const u = (unidad ?? '').trim();
   return u ? u : null;
 }
 
+/** Las unidades que se cuentan en masculino («¿Cuántos paquetes…?»). */
+const MASCULINAS = new Set(['paquetes', 'kilos', 'bultos', 'exhibidores']);
+
+/**
+ * `[ICR.13+13.SIM]` «¿Cuántas cajas…?», no «¿Cuántas CJA…?»: el piso no lee siglas (el simulacro preguntó «PAQ»).
+ * Sin unidad, la pregunta va sin ella.
+ */
+function cuantas(unidad: string | null | undefined): string {
+  const u = palabraDeUnidad(unidad);
+  if (!u) return '¿Cuántas';
+  const plural = nombreDeUnidad(u, null);
+  return `${MASCULINAS.has(plural) ? '¿Cuántos' : '¿Cuántas'} ${plural}`;
+}
+
 /** La pregunta del campo de captura. */
 export function pregunta(t: TareaCiega13): string {
   if (!t.producto) return '¿Cuántas piezas hay en el nivel? (0 si está vacío)';
-  const u = palabraDeUnidad(t.producto.unidad);
   const verbo = t.pide === 'encontrado' ? 'encontraste' : 'hay';
-  return u ? `¿Cuántas ${u} ${verbo}?` : `¿Cuántas ${verbo}?`;
+  return `${cuantas(t.producto.unidad)} ${verbo}?`;
+}
+
+/** `[ICR.13+13.SIM]` Lo anotado en el barrido, con la unidad en palabras («3 cajas», «1 caja»). */
+export function cantidadEnPalabras(cantidad: number, unidad: string | null | undefined): string {
+  const u = palabraDeUnidad(unidad);
+  return u ? `${cantidad} ${nombreDeUnidad(u, cantidad)}` : String(cantidad);
 }
 
 /**
@@ -59,7 +79,7 @@ export function unidadNativa(p: { presentaciones?: readonly { unidad: string; es
 
 /** `[EA.1.5]` La pregunta del barrido: en qué nivel y en qué unidad. */
 export function preguntaDelVisto(nivel: string, unidad: string | null): string {
-  return unidad ? `¿Cuántas ${unidad} hay en ${nivel}?` : `¿Cuántas hay en ${nivel}?`;
+  return `${cuantas(unidad)} hay en ${nivel}?`;
 }
 
 /** ⛔ Si el servidor no pudo leer la unidad se DICE, para que nadie cuente cajas creyendo que son piezas. */

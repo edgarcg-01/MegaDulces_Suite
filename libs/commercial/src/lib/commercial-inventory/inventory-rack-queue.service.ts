@@ -278,6 +278,11 @@ export const TRECE_UN_NIVEL_UN_DUENO = 'TRECE_UN_NIVEL_UN_DUENO';
 export const TERMINADO_13 = 'Terminaste: ya no queda anaquel ni nivel para ti. Avisa a tu supervisor.';
 /** `[ICR.PB.2]` Lo mismo, cuando en el folio hay tipos de ubicación reservados a otras personas. */
 export const TERMINADO_13_CON_RESERVA = `${TERMINADO_13} Lo que quede sin contar está reservado a otras personas.`;
+/**
+ * `[ICR.13+13.SIM]` Lo mismo, a quien se quedó sin anaquel SIN haber contado nada (simulacro del 7-dic: a quien llegó
+ * tarde le decía «Terminaste» y no había contado un solo producto). Para el modelo terminó igual: su muestra queda vacía.
+ */
+export const SIN_ANAQUEL_13 = 'No quedó anaquel ni nivel para ti: ya los tienen otras personas. Avisa a tu supervisor.';
 
 export interface UnirseRespuesta {
   ok: true;
@@ -665,7 +670,8 @@ export class InventoryRackQueueService {
             puedes_unirte: [],
             motivo: 'En este inventario eres recontador: tu trabajo es la lista de recuentos, no contar anaqueles.',
           };
-        if (yo.terminado) return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: TERMINADO_13 };
+        if (yo.terminado)
+          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: (await this.contoAlgo13(trx, countId, uid)) ? TERMINADO_13 : SIN_ANAQUEL_13 };
       }
 
       await this.ensureQueue(trx, folio, uid);
@@ -804,7 +810,7 @@ export class InventoryRackQueueService {
         // «Atiende ahora»: la pantalla del supervisor 13+13 (C3) lo tiene que mostrar como «terminó».
         if (es13) {
           recienTermino = await this.terminar13(trx, countId, uid, folio.folio);
-          const motivo = prohibidasPara(reserva).length ? TERMINADO_13_CON_RESERVA : TERMINADO_13;
+          const motivo = !(await this.contoAlgo13(trx, countId, uid)) ? SIN_ANAQUEL_13 : prohibidasPara(reserva).length ? TERMINADO_13_CON_RESERVA : TERMINADO_13;
           return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo };
         }
         return { estado: 'recontador', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: r.motivo };
@@ -863,6 +869,19 @@ export class InventoryRackQueueService {
    * ⚠️ Quien contó sin estar asignado como contador no tiene fila que marcar: su muestra sale al cerrar el último
    * anaquel (el motor termina a todos ahí). Se registra, no se calla.
    */
+  /**
+   * `[ICR.13+13.SIM]` ¿Esta persona contó algo en el folio? Una captura con cantidad o un anaquel que cerró (un anaquel
+   * vacío cerrado también es trabajo). Sólo decide el texto que lee: «Terminaste» o «No quedó anaquel para ti».
+   */
+  private async contoAlgo13(trx: Knex.Transaction, countId: string, uid: string): Promise<boolean> {
+    const { rows } = await trx.raw(
+      `SELECT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log WHERE count_id = ? AND applied_by = ? AND quantity_native IS NOT NULL)
+           OR EXISTS (SELECT 1 FROM commercial.inventory_count_rack_state WHERE count_id = ? AND finished_by = ?) AS conto`,
+      [countId, uid, countId, uid],
+    );
+    return rows?.[0]?.conto === true;
+  }
+
   private async terminar13(trx: Knex.Transaction, countId: string, uid: string, folio: string): Promise<boolean> {
     const n = await trx('commercial.inventory_count_assignments')
       .where({ count_id: countId, user_id: uid, assignment_role: 'counter' })

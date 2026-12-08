@@ -128,7 +128,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               @if (fi.firmada) {
                 <p class="t13-v-det"><b>Acta firmada</b> por {{ fi.firmado_por || 'sin nombre' }}{{ fi.como === 'direccion' ? ' (Dirección)' : fi.como === 'capitan' ? ' (capitán)' : '' }}
                   el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
-                <p class="t13-gris">El ajuste en Kepler todavía no está en la Suite.</p>
+                <p class="t13-gris">Falta el ajuste en Kepler.</p>
               } @else if (fi.puede_firmar) {
                 @if (confirmarFirma()) {
                   <div class="t13-motivos" role="group" aria-label="Confirmar la firma del acta">
@@ -142,8 +142,6 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               } @else if (veredicto().tono === 'cumple' && fi.motivo) {
                 <p class="t13-v-det">{{ fi.motivo }}</p>
               }
-            } @else if (veredicto().tono === 'cumple') {
-              <p class="t13-v-det">Este servidor todavía no firma el acta: falta actualizarlo.</p>
             }
             @if (puedeTercerConteo()) {
               <p-button label="Hacer un tercer conteo" icon="pi pi-mobile" (onClick)="irARecontar()" styleClass="t13-v-btn" />
@@ -260,7 +258,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <ul class="t13-lista">
                   @for (c of contadores(); track c.user_id) {
                     <li>
-                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : c.ahora }}@if (c.bodega) { · cuenta la bodega }</span>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City')) : c.ahora }}@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                       <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
                       @if (c.recontar !== null) {
@@ -547,6 +545,8 @@ export class ComercialInventoryTreceComponent {
         user_id: c.user_id,
         nombre: c.nombre || 'Sin nombre',
         termino: c.termino,
+        /** `[ICR.13+13.SIM]` 0 = terminó sin anotar ningún producto (llegó cuando ya no quedaba anaquel). Una API vieja no lo manda: null. */
+        renglones: c.renglones ?? null,
         ahora: queHaceElContador(c.user_id, this.tableroFalla() ? null : (this.tablero()?.racks ?? null)),
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
         bodega: this.bodega().includes(c.user_id),
@@ -681,7 +681,7 @@ export class ComercialInventoryTreceComponent {
         next: () => {
           this.firmando.set(false);
           this.confirmarFirma.set(false);
-          this.toast.add({ severity: 'success', summary: 'Acta firmada', detail: 'El conteo quedó cerrado. El ajuste en Kepler todavía no está en la Suite.', life: 8000 });
+          this.toast.add({ severity: 'success', summary: 'Acta firmada', detail: 'El conteo quedó cerrado. Falta el ajuste en Kepler.', life: 8000 });
           this.cargar();
         },
         error: (e) => {

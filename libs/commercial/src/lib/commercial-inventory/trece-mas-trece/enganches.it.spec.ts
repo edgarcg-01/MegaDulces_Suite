@@ -18,7 +18,7 @@ import knexFactory, { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
 import { InventoryGateService } from '../compuerta/compuerta.service';
 import { InventoryCountService } from '../inventory-count.service';
-import { InventoryRackQueueService, TERMINADO_13, TRECE_UN_NIVEL_UN_DUENO } from '../inventory-rack-queue.service';
+import { InventoryRackQueueService, SIN_ANAQUEL_13, TERMINADO_13, TRECE_UN_NIVEL_UN_DUENO } from '../inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { PARAMETROS_13_13 } from './reglas';
 import { leerParaRepetir } from './entradas-de-la-base';
@@ -100,7 +100,7 @@ suite('[ICR.13+13.O6.C1] Los enganches del 13+13 en la cola y al abrir el folio 
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
     const creado = await asegurarVistasDelCorte(trx);
     if (creado.length) console.log(`[ICR.13+13] creado dentro de la transacción (se revierte): ${creado.join(', ')}`);
-    for (const p of ['c1', 'c2', 'c3', 'r1', 'sup', 'edgar']) {
+    for (const p of ['c1', 'c2', 'c3', 'c4', 'r1', 'sup', 'edgar']) {
       const [u] = await trx('identity.users').insert({ tenant_id: M, username: `i13_${p}_${s().toLowerCase()}`, nombre: `I13 ${p}`, password_hash: 'x', role_name: 'admin' }).returning('id');
       U[p] = u.id;
     }
@@ -263,6 +263,17 @@ suite('[ICR.13+13.O6.C1] Los enganches del 13+13 en la cola y al abrir el folio 
       expect([r.insertadas, r.canceladas, r.inconsistencias, r.no_modelado]).toEqual([0, 0, [], []]);
       expect(r.acta.condiciones[0].cumple).toBe(true); // todos los anaqueles cerrados
       expect(errores.filter((e) => e.includes('[ICR.13+13]'))).toEqual([]);
+    });
+
+    it('⛔ [SIM] quien llega cuando ya no queda anaquel NO lee «Terminaste»: lee que no quedó anaquel para él', async () => {
+      // El simulacro del 7-dic: a quien llegó tarde la pantalla le decía «Terminaste» sin haber contado un producto.
+      await trx('commercial.inventory_count_assignments').insert({ tenant_id: M, count_id: folio, user_id: U.c4, assignment_role: 'counter' });
+      const r = await cola('c4').takeNext(folio);
+      expect([r.estado, r.motivo]).toEqual(['terminado', SIN_ANAQUEL_13]);
+      // Y al volver a pedir, lo mismo (ya está terminado para el modelo).
+      expect((await cola('c4').takeNext(folio)).motivo).toBe(SIN_ANAQUEL_13);
+      // CONTROL: quien sí contó sigue leyendo «Terminaste».
+      expect((await cola('c1').takeNext(folio)).motivo).toBe(TERMINADO_13);
     });
   });
 

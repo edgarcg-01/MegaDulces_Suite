@@ -516,6 +516,11 @@ export class Folio1313 {
    * automático (folios de antes) nadie: ya se les recontó todo al terminar. Tampoco quien ya tiene revisado cada
    * renglón suyo (13 o menos, con la muestra hecha): no queda nada que recontar.
    */
+  /** `[ICR.13+13.SIM]` Cuántos renglones anotó una persona en su conteo (0: no anotó ningún producto). */
+  renglonesDeLaPersona(persona: Persona): number {
+    return this.rPorPersona.get(persona)?.length ?? 0;
+  }
+
   elegiblesParaRecuentoCompleto(): { persona: Persona; renglones: number }[] {
     if (this.p.recuento_completo_automatico === 1) return [];
     const out: { persona: Persona; renglones: number }[] = [];
@@ -925,7 +930,7 @@ export class Folio1313 {
         nombre: 'Recuentos, búsquedas y terceros conteos resueltos',
         medida: abiertos.length === 0,
         cumple: abiertos.length === 0 && deProducto.length === 0 && enEspera.length === 0,
-        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${deProducto.length} tareas pendientes, ${enEspera.length} productos en espera`,
+        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${deProducto.length} recuentos de producto por hacer, ${enEspera.length} productos en espera`,
       },
       {
         numero: 3,

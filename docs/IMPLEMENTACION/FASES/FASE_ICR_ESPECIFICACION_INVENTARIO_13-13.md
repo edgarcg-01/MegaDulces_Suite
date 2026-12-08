@@ -1,46 +1,47 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 229 KB, 2184 líneas, 34 secciones.
+> **Índice navegable** — 232 KB, 2216 líneas, 35 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 46 | 57 | 1 | Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026) |
-| 58 | 69 | 1 | 1. Qué es |
-| 70 | 84 | 3 | 2. El flujo, en orden |
-| 85 | 95 | 1 | 3. Quién hace qué |
-| 96 | 108 | 1 | 4. Las reglas que nunca se rompen |
-| 109 | 115 | 1 | 5. Qué significa «funciona» |
-| 116 | 119 | 1 | 6. Plan B por pieza |
-| 120 | 130 | 1 | 7. Fuera de alcance el 8 (declarado) |
-| 131 | 144 | 1 | 8. Lo que falta para firmar |
-| 145 | 176 | 5 | 9. Objetivos y entregables |
-| 177 | 178 | 1 | 10. Avance y hallazgos |
-| 179 | 202 | 3 | O3 · La red — hecha en local, falta verla en el CI |
-| 203 | 222 | 2 | O2 · El modelo — hecho |
-| 223 | 253 | 3 | O6 · La estructura en la base (C0) — hecha en local |
-| 254 | 322 | 6 | O6 · El motor (C1) — hecho en local |
-| 323 | 381 | 6 | O6 · La API del recuento (C2) — hecha en local |
-| 382 | 457 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
-| 458 | 561 | 13 | O6 · Las pantallas (C3) — hechas en local |
-| 562 | 613 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
-| 614 | 771 | 14 | O4 · El simulador de piso — hecho en local |
-| 772 | 864 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
-| 865 | 1159 | 31 | O7 · El catálogo de escenarios — hecho en local |
-| 1160 | 1232 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
-| 1233 | 1574 | 38 | O5 · Los arreglos del conteo — hechos en local |
-| 1575 | 1634 | 6 | O8 · El plan B — diseño, escrito antes de construir |
-| 1635 | 1770 | 11 | O8 · El plan B — hecho en local |
-| 1771 | 1813 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
-| 1814 | 1873 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
-| 1874 | 1942 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
-| 1943 | 2033 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
-| 2034 | 2074 | 3 | RC · El recuento completo de quien contó poco lo ordena el supervisor — hecho en local |
-| 2075 | 2122 | 4 | F · La firma del acta — hecha en local |
-| 2123 | 2204 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
-| 2205 | 2230 | 11 | Bitácora |
+| 47 | 58 | 1 | Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026) |
+| 59 | 70 | 1 | 1. Qué es |
+| 71 | 85 | 3 | 2. El flujo, en orden |
+| 86 | 96 | 1 | 3. Quién hace qué |
+| 97 | 109 | 1 | 4. Las reglas que nunca se rompen |
+| 110 | 116 | 1 | 5. Qué significa «funciona» |
+| 117 | 120 | 1 | 6. Plan B por pieza |
+| 121 | 131 | 1 | 7. Fuera de alcance el 8 (declarado) |
+| 132 | 145 | 1 | 8. Lo que falta para firmar |
+| 146 | 177 | 5 | 9. Objetivos y entregables |
+| 178 | 179 | 1 | 10. Avance y hallazgos |
+| 180 | 203 | 3 | O3 · La red — hecha en local, falta verla en el CI |
+| 204 | 223 | 2 | O2 · El modelo — hecho |
+| 224 | 254 | 3 | O6 · La estructura en la base (C0) — hecha en local |
+| 255 | 323 | 6 | O6 · El motor (C1) — hecho en local |
+| 324 | 382 | 6 | O6 · La API del recuento (C2) — hecha en local |
+| 383 | 458 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
+| 459 | 562 | 13 | O6 · Las pantallas (C3) — hechas en local |
+| 563 | 614 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
+| 615 | 772 | 14 | O4 · El simulador de piso — hecho en local |
+| 773 | 865 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
+| 866 | 1160 | 31 | O7 · El catálogo de escenarios — hecho en local |
+| 1161 | 1233 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
+| 1234 | 1575 | 38 | O5 · Los arreglos del conteo — hechos en local |
+| 1576 | 1635 | 6 | O8 · El plan B — diseño, escrito antes de construir |
+| 1636 | 1771 | 11 | O8 · El plan B — hecho en local |
+| 1772 | 1814 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
+| 1815 | 1874 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
+| 1875 | 1943 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
+| 1944 | 2034 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
+| 2035 | 2075 | 3 | RC · El recuento completo de quien contó poco lo ordena el supervisor — hecho en local |
+| 2076 | 2123 | 4 | F · La firma del acta — hecha en local |
+| 2124 | 2155 | 4 | SIM · Lo que destapó el simulacro — arreglado en local |
+| 2156 | 2237 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
+| 2238 | 2263 | 11 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026)
@@ -2119,6 +2120,38 @@ corregidos.
   el CHECK de `inventory_counts` no admite (open, counting, review, ready_to_reconcile, reconciled, cancelled). No
   llega nunca, así que no miente; es código muerto.
 - **Sin validación visual.** Contra prod, NO MEDIDO.
+
+### SIM · Lo que destapó el simulacro — arreglado en local
+
+El simulacro en prod de la noche del 7 de diciembre (folio de prueba INV-2026-00024, cancelado al terminar) dejó siete
+hallazgos de pantalla y de proceso, listados en el log del 2026-12-08. Edgar: «arreglemos entonces lo que el simulacro
+destapó». Cada uno, con lo que se hizo:
+
+| # | Lo que se vio | Qué era | Qué se hizo |
+|---|---|---|---|
+| A | Abrir un folio de prueba decía «congela los movimientos… ábrelo con la tienda cerrada» junto a «No congela la tienda» | Real: el texto del método no miraba si era de prueba | La línea del método sale de `lineaDelFolio(método, prueba)`: un folio de prueba dice que no congela, y el aviso de la hora de corte dice que la tienda sigue vendiendo |
+| B | «Guardar equipo» no avisaba | **Falso positivo**: el aviso existe (dura 3 s) y la captura se tomó después | Nada; se declara |
+| C | Quien llegó sin anaquel leía «Terminaste» sin haber contado, y «Escanea un producto» dos veces debajo | Real: la cola daba por terminado a quien nunca tuvo anaquel | La cola distingue: sin una captura ni un anaquel cerrado por esa persona, dice «No quedó anaquel ni nivel para ti: ya los tienen otras personas. Avisa a tu supervisor.» En «Contar», el campo y la instrucción se pliegan en un 13+13 cuando la cola contestó «terminado» (un error de red no pliega) |
+| D | El panel decía «terminó 23:23» de quien no anotó nada | Real | `estado` trae `renglones` por contador; con 0, el panel dice «terminó sin anotar productos». Una API vieja sin el dato sigue mostrando la hora |
+| E | «17 tareas pendientes» contra «Tareas que esperan 36» | Dos universos con el mismo nombre: la condición 2 cuenta los recuentos de producto; la tira, todas las tareas | La condición 2 nombra su universo: «N recuentos de producto por hacer, M productos en espera» |
+| F | El folio decía que el supervisor recuenta y «Recontar» le contestaba «no eres recontador»; la pregunta decía «¿Cuántas PAQ hay?» | Real, dos defectos | Al supervisor sin terceros conteos se le dice «No hay terceros conteos pendientes. Los demás recuentos los hacen los recontadores.», y el texto del folio dice que el tercer conteo lo hace el supervisor. La unidad va en palabras y con su género: «¿Cuántos paquetes hay?», «¿Cuántas cajas hay?», «3 cajas» |
+| G | Un escalado manda a recontar todo lo de esa persona encima de los dirigidos: los mismos productos, dos veces | Regla de negocio, no defecto de pantalla | **D-SIM1, espera a Edgar** (abajo) |
+
+De paso salieron de la pantalla los textos que rompían la regla 18 de `REGLAS_DE_INTERFAZ.md`: «(regla 5)» y
+«(regla 6)» en los motivos y en el aviso del teórico, «todavía no está en la Suite» (ahora «Falta el ajuste en
+Kepler.») y «Este servidor todavía no firma el acta» (con una API vieja ya no se ofrece firmar, sin explicarlo).
+
+**D-SIM1 · ¿El recuento completo de un escalado absorbe los dirigidos abiertos de esa persona?** Recomendación: **sí**.
+Al escalar, los dirigidos todavía pendientes de esa persona se cancelan, porque el recuento completo los cubre, y los
+ya hechos valen como recuento de ese producto. Así nadie recuenta el mismo producto dos veces y el acta no espera dos
+números del mismo renglón. La alternativa, sacar del recuento completo los productos que ya tienen un dirigido, deja
+el recuento completo con huecos que hay que explicar. No se programa nada sin la firma.
+
+**Pruebas:** contra base real, `recuento13.it.spec.ts`, `enganches.it.spec.ts` y `firma-del-acta.it.spec.ts`
+(50 de 50). Cada arreglo tiene su caso: quien llega sin anaquel (y el control de quien sí contó), el supervisor sin
+terceros conteos, y los renglones por contador con la condición 2. En pantalla: el módulo comercial completo
+(1,236 de 1,236), con los casos nuevos del panel, de la lista de folios, de «Recontar» y la conexión de «Contar»
+leída de la fuente, con su prueba negativa. **Sin validación visual.**
 
 ### O8 · La vigilancia — tres listas de pistas, hechas y probadas en local
 

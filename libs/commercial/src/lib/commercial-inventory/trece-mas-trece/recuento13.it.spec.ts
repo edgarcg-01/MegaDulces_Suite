@@ -198,6 +198,20 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     expect(await trx('commercial.inventory_count_recounts').where({ count_id: folio, taken_by: U.c1 }).count('* as n').first()).toEqual({ n: '0' });
   });
 
+  it('⛔ [SIM] el supervisor del folio sin terceros conteos pendientes: se le dice eso, no «no eres recontador»', async () => {
+    const r = await rec('sup').siguiente(folio);
+    expect([r.estado, r.tarea]).toEqual(['sin_tareas', null]);
+    expect(r.rechazos['NO_ES_RECONTADOR']).toBeGreaterThan(0);
+    expect(r.motivo).toBe('No hay terceros conteos pendientes. Los demás recuentos los hacen los recontadores.');
+    expect(await trx('commercial.inventory_count_recounts').where({ count_id: folio, taken_by: U.sup }).count('* as n').first()).toEqual({ n: '0' });
+  });
+
+  it('[SIM] el panel dice cuántos renglones anotó cada contador, y la condición 2 nombra su universo', async () => {
+    const e = await rec('sup').estado(folio);
+    for (const c of e.contadores) expect(c.renglones, c.nombre ?? c.user_id).toBeGreaterThan(0);
+    expect(e.acta.condiciones.find((c) => c.numero === 2)?.detalle).toMatch(/^\d+ recuentos de producto por hacer, \d+ productos en espera$/);
+  });
+
   const equipo = (rol: string) =>
     trx('commercial.inventory_count_assignments').where({ count_id: folio, assignment_role: rol }).orderBy('user_id').select('user_id', 'work_finished_at');
 

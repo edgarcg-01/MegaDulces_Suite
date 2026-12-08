@@ -1,6 +1,6 @@
 import type { TareaCiega13 } from '../components/trece-mas-trece.api';
 import {
-  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError, vistosParaEnviar,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, donde, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError, vistosParaEnviar,
   type VistoEnPantalla,
 } from './recuento-13.logic';
 
@@ -33,16 +33,27 @@ describe('[ICR.13+13.O6.C3] Recontar · qué tarea es y qué se pide', () => {
   });
 
   it('la pregunta lleva la unidad nativa; sin unidad, no se inventa una y se dice que falta', () => {
-    expect(pregunta(tarea())).toBe('¿Cuántas PZA hay?');
+    expect(pregunta(tarea())).toBe('¿Cuántas piezas hay?');
     expect(avisoDeUnidad(tarea())).toBeNull();
     const sin = tarea({ producto: { item_id: 'i1', product_id: 'p1', sku: null, nombre: 'X', unidad: null } });
     expect(pregunta(sin)).toBe('¿Cuántas hay?');
     expect(avisoDeUnidad(sin)).toMatch(/No se pudo leer la unidad/);
     // Una búsqueda pregunta lo que se ENCONTRÓ; un nivel vacío pide piezas y acepta 0.
-    expect(pregunta(tarea({ tipo: 'busqueda', pide: 'encontrado' }))).toBe('¿Cuántas PZA encontraste?');
+    expect(pregunta(tarea({ tipo: 'busqueda', pide: 'encontrado' }))).toBe('¿Cuántas piezas encontraste?');
     expect(pregunta(tarea({ tipo: 'anaquel', producto: null }))).toMatch(/0 si está vacío/);
     // El barrido no pregunta una unidad (cada producto trae la suya).
     expect(avisoDeUnidad(tarea({ tipo: 'barrido', pide: 'vistos', producto: null }))).toBeNull();
+  });
+
+  it('⛔ [SIM] la unidad se dice en palabras y con su género, nunca la sigla («¿Cuántas PAQ hay?» del simulacro)', () => {
+    const con = (unidad: string) => pregunta(tarea({ producto: { item_id: 'i1', product_id: 'p1', sku: null, nombre: 'X', unidad } }));
+    expect(con('PAQ')).toBe('¿Cuántos paquetes hay?');
+    expect(con('CJA')).toBe('¿Cuántas cajas hay?');
+    expect(con('KGS')).toBe('¿Cuántos kilos hay?');
+    expect(preguntaDelVisto('BA091', 'PAQ')).toBe('¿Cuántos paquetes hay en BA091?');
+    expect(preguntaDelVisto('BA091', null)).toBe('¿Cuántas hay en BA091?');
+    expect([cantidadEnPalabras(1, 'CJA'), cantidadEnPalabras(3, 'CJA'), cantidadEnPalabras(2, null)]).toEqual(['1 caja', '3 cajas', '2']);
+    for (const u of ['PAQ', 'CJA', 'PZA', 'KGS']) expect(con(u)).not.toContain(u);
   });
 
   it('dónde ir: el recuento del producto nombra TODOS los lugares donde se anotó; la búsqueda, ninguno', () => {

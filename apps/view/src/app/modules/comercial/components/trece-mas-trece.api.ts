@@ -87,7 +87,8 @@ export interface Estado13 {
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
-  contadores: { user_id: string; nombre: string | null; termino: string | null }[];
+  /** `renglones` (`[ICR.13+13.SIM]`): cuántos anotó; 0 = terminó sin anotar productos. Opcional: una API vieja no lo manda. */
+  contadores: { user_id: string; nombre: string | null; termino: string | null; renglones?: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
   supervisores: { user_id: string; nombre: string | null }[];
   motor: { al_dia: boolean; faltan: number; sobran: number };

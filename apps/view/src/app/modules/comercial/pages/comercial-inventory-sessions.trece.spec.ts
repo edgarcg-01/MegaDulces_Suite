@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  LINEA_DEL_13_13, METODOS_DEL_TOTAL, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio, rutaDeLaFirma, enPreconteoDeBodega,
+  LINEA_DEL_13_13, LINEA_DEL_TOTAL, METODOS_DEL_TOTAL, lineaDelFolio, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio, rutaDeLaFirma, enPreconteoDeBodega,
 } from './comercial-inventory-sessions.component';
 
 /**
@@ -106,6 +106,25 @@ describe('[ICR.13+13.O6.C3] cada 13+13 en curso se abre en su panel', () => {
     expect(fuente).toContain('if (this.puedeSupervisar()) return rutaDelFolio(c);');
     expect(fuente).not.toContain('multitarea.enlaceDetalle(rutaDelFolio(c))');
     expect(fuente).not.toContain("multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id])");
+  });
+});
+
+describe('[ICR.13+13.SIM] el folio de prueba no dice que congela la tienda (simulacro del 7-dic)', () => {
+  it('con «prueba», ninguna línea dice «congela» ni pide la tienda cerrada; sin ella, las de siempre', () => {
+    for (const m of ['trece_mas_trece', 'dos_vueltas']) {
+      expect(lineaDelFolio(m, true), m).toMatch(/no congela la tienda/);
+      expect(lineaDelFolio(m, true), m).not.toMatch(/congela los movimientos/);
+    }
+    expect(lineaDelFolio('trece_mas_trece', false)).toBe(LINEA_DEL_13_13);
+    expect(lineaDelFolio('dos_vueltas', false)).toBe(LINEA_DEL_TOTAL);
+    expect(fuente).toContain('{{ lineaDelFolio(formMetodo(), formPrueba()) }}');
+    // El aviso de la hora de corte tiene su rama de prueba, ANTES de la que pide la tienda cerrada.
+    expect(fuente.indexOf('} @else if (formPrueba()) {')).toBeGreaterThan(-1);
+    expect(fuente.indexOf('} @else if (formPrueba()) {')).toBeLessThan(fuente.indexOf('Ábrelo <b>con la tienda cerrada</b>'));
+  });
+  it('el supervisor del folio hace el tercer conteo; el capitán firma el acta (D-FIRMA)', () => {
+    expect(LINEA_DEL_13_13).toContain('el tercer conteo lo hace el supervisor del folio');
+    expect(fuente).not.toContain('la firma Dirección');
   });
 });
 

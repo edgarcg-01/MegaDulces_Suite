@@ -136,7 +136,19 @@ export const LINEA_DEL_TOTAL =
  * ciegas los recontadores de fuera y el supervisor del folio, y lo decide el motor (no un umbral contra Kepler).
  */
 export const LINEA_DEL_13_13 =
-  'Un 13+13 congela los movimientos del almacén desde el corte y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera y el supervisor del folio.';
+  'Un 13+13 congela los movimientos del almacén desde el corte y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera, y el tercer conteo lo hace el supervisor del folio.';
+
+/**
+ * `[ICR.13+13.SIM]` La línea fija de un folio de PRUEBA. El simulacro del 7-dic: la línea decía «congela los movimientos»
+ * junto a la casilla que dice «No congela la tienda» (el servidor no congela un folio de prueba: `freeze = es_prueba ?
+ * false : …`). Las dos no pueden ser verdad a la vez.
+ */
+export function lineaDelFolio(metodo: string | null | undefined, prueba: boolean): string {
+  if (!prueba) return metodo === METODO_13_13 ? LINEA_DEL_13_13 : LINEA_DEL_TOTAL;
+  return metodo === METODO_13_13
+    ? 'Un 13+13 de prueba no congela la tienda y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera, y el tercer conteo lo hace el supervisor del folio.'
+    : `Un total de prueba no congela la tienda; se cuenta dos veces a ciegas por personas distintas, y lo que difiera de Kepler más de ${UMBRAL_TOTAL_PCT} % se recuenta.`;
+}
 
 /**
  * `[ICR.PB.4]` (segunda auditoría, rojo 3) Un 13+13 en preconteo de bodega. Su avance NO sale de sus renglones: antes del
@@ -215,8 +227,9 @@ export function motivoParaNoAbrir(f: FormAbrir): string | null {
   if (f.tipo === 'full') {
     // `[EA-C1]` Antes nacía en «Dos vueltas»: quien no lo cambiaba abría el método equivocado y nada lo avisaba después.
     if (!f.metodo) return 'Elige el método: 13+13 o dos vueltas.';
-    // ⛔ `[EA.1.5]` (S4-1) En un 13+13 el capitán NO firma: el acta la firma Dirección (`cuerpoDelTotal` no manda firmante).
-    if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y responde por el inventario.' : 'Elige al capitán: firma las actas.';
+    // `[ICR.13+13.F]` (D-FIRMA, 2026-12-08) En un 13+13 el acta la firma el capitán o Dirección; `cuerpoDelTotal` sigue sin
+    // mandar firmante: al capitán lo dice el folio (`captain_user_id`).
+    if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y firma el acta.' : 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
     return null;
@@ -484,7 +497,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
               <p-select inputId="in-capitan-asig" [options]="supervisorOpts()" [ngModel]="capitanAsignar()" (ngModelChange)="cambiarCapitan($event)"
                         optionLabel="label" optionValue="value" [filter]="true" placeholder="Sin capitán"
                         styleClass="in-w-full" appendTo="body" [disabled]="capitanGuardando()"></p-select>
-              <small>{{ asignarFolio()?.method === metodo13 ? 'Ve todas las zonas y las reparte. El acta del 13+13 la firma Dirección. Se guarda al elegirlo.' : 'Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.' }}</small>
+              <small>{{ asignarFolio()?.method === metodo13 ? 'Ve todas las zonas, las reparte y firma el acta (o Dirección). Se guarda al elegirlo.' : 'Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.' }}</small>
             }
           </div>
         }
@@ -529,7 +542,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             <p-select inputId="in-metodo" [options]="metodosDelTotal" [ngModel]="formMetodo()" (ngModelChange)="formMetodo.set($event)"
                       optionLabel="label" optionValue="value" placeholder="Elige el método" class="in-w-full" appendTo="body"></p-select>
             @if (formMetodo()) {
-              <p class="in-fijo">{{ formMetodo() === metodo13 ? lineaDel13 : lineaDelTotal }}</p>
+              <p class="in-fijo">{{ lineaDelFolio(formMetodo(), formPrueba()) }}</p>
             }
             <!-- [ICR.PB.4] La bodega se cuenta un día antes: el folio se abre hoy y se corta el día del inventario. -->
             @if (formMetodo() === metodo13 && !formPrueba()) {
@@ -546,6 +559,8 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
               @if (conPreconteo()) {
                 <span>Lo que dice Kepler se toma <b>al cortar</b>, el día del inventario, con la tienda cerrada.
                   Cada anaquel de bodega que se termina queda sellado: hasta el corte no se le mete ni se le saca nada.</span>
+              } @else if (formPrueba()) {
+                <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte. La tienda sigue vendiendo.</span>
               } @else {
                 <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
                   Ábrelo <b>con la tienda cerrada</b> y sin documentos pendientes de capturar.</span>
@@ -559,7 +574,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             } @else {
               <p class="in-fijo">Tú: <b>{{ yo()?.username }}</b></p>
             }
-            <small>{{ formMetodo() === metodo13 ? 'Reparte las zonas y responde por el inventario. El acta del 13+13 la firma Dirección.' : 'Responde por el inventario y firma las actas.' }}</small>
+            <small>{{ formMetodo() === metodo13 ? 'Reparte las zonas, responde por el inventario y firma el acta (o Dirección).' : 'Responde por el inventario y firma las actas.' }}</small>
 
             <!-- [ICR.Z.PRUEBA] El ensayo del proceso completo con 1 a 3 anaqueles. -->
             <div class="in-toggle-row">
@@ -770,6 +785,7 @@ export class ComercialInventorySessionsComponent {
   formMetodo = signal<'dos_vueltas' | 'trece_mas_trece' | null>(null);
   readonly metodosDelTotal = METODOS_DEL_TOTAL;
   readonly lineaDel13 = LINEA_DEL_13_13;
+  readonly lineaDelFolio = lineaDelFolio;
   /** `[ICR.M7]` `null` = nadie lo decidió todavía. **No** arranca en 0: ése era el defecto. */
   formThreshold = signal<number | null>(null);
   /** `[ICR.M7]` La declaración de que el 0 se eligió. Sale de la casilla, nunca del default. */

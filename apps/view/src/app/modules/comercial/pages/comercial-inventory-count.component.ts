@@ -814,7 +814,8 @@ interface CandidatoDeBusqueda {
             }
             <!-- Criterio (1): que hacer ahora, en una linea. -->
             <!-- (auditoria visual, ronda 4) Con producto en curso la linea del producto SUSTITUYE a la instruccion (contrato §2 fila 2): son 24 px que «Anotar» necesita con el teclado abierto. -->
-            @if (!resolved()) {
+            <!-- [ICR.13+13.SIM] Sin anaquel en un 13+13 ya no hay qué escanear: el motivo de arriba es la única línea. -->
+            @if (!resolved() && !sinTrabajo13()) {
             <p class="ic-instruccion" role="status" aria-live="polite">{{ instruccion() }}</p>
             }
             @if (codigoCruzado() && !resolved() && !notFound()) {
@@ -917,8 +918,8 @@ interface CandidatoDeBusqueda {
               y «Anotar» tienen que caber sin desplazarse. El campo sigue en el DOM (oculto): el lector
               y el foco no dependen de que se vea.
             -->
-            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved()">Escanea un producto</label>
-            <div class="ic-code-row" [class.ic-plegado]="!!resolved()">
+            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinTrabajo13()">Escanea un producto</label>
+            <div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinTrabajo13()">
               <input
                 #codeInput
                 id="ic-code"
@@ -2225,6 +2226,14 @@ export class ComercialInventoryCountComponent {
    * (regla 11: el hueco se declara, no se dibuja como vacío).
    */
   readonly colaAgotada = signal<string | null>(null);
+  /** `[ICR.13+13.SIM]` La cola contestó «terminado» (no un error de red ni una pausa). */
+  readonly colaTermino = signal(false);
+  /**
+   * ⛔ `[ICR.13+13.SIM]` En un 13+13, quien ya no tiene anaquel no tiene qué escanear: el simulacro mostró «Escanea un
+   * producto» dos veces debajo de «No quedó anaquel». Se pliegan el campo y la instrucción; queda el motivo.
+   * Un error de red NO pliega: ahí sí se puede contar sin reparto.
+   */
+  readonly sinTrabajo13 = computed(() => this.esTrece() && !this.rackActual() && !!this.colaAgotada() && this.colaTermino());
   /**
    * ⭐ `[ICR.13+13.O6.C3]` La pausa del alto temprano (D-F10), tal como la manda la cola. Mientras exista, el teléfono
    * vuelve a pedir anaquel SOLO cuando termina, y ofrece «Pedir anaquel»: antes mostraba el motivo y la persona no
@@ -3344,6 +3353,7 @@ export class ComercialInventoryCountComponent {
           this.pidiendoRack.set(false);
           this.rackActual.set(null);
           this.pedirRackFallo.set(true);
+          this.colaTermino.set(false);
           if (this.pausa()) this.ponerPausa(this.pausa());
           if (this.esperaElCorte()) this.esperarElCorte('preconteo');
           // ⚠️ El hueco se DECLARA: sin rack se puede contar igual (cae en el montón), pero la
@@ -3405,6 +3415,7 @@ export class ComercialInventoryCountComponent {
     this.rackActual.set(null);
     this.anaquelPorConfirmar.set(null);
     this.colaAgotada.set(r.motivo ?? 'No queda rack libre para ti');
+    this.colaTermino.set(r.estado === 'terminado');
     // `[ICR.13+13.O6.C3]` Una pausa sin hora legible sigue siendo una pausa: se vuelve a preguntar en un minuto.
     this.ponerPausa(r.estado === 'pausado' ? r.pausa ?? { hasta: '', motivo: null } : null);
     this.esperarElCorte(r.estado);

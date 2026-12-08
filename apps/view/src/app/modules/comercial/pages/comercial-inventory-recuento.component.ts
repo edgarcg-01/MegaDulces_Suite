@@ -8,7 +8,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
 import {
-  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, donde, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
   unidadNativa, vistosParaEnviar,
   type VistoEnPantalla,
 } from './recuento-13.logic';
@@ -131,7 +131,7 @@ import {
                   <li>
                     <span class="rc-vistos-n">{{ v.nivel }}</span>
                     <span class="rc-vistos-p">{{ v.nombre }}</span>
-                    <span class="rc-vistos-q">{{ v.cantidad }}{{ v.unidad ? ' ' + v.unidad : '' }}</span>
+                    <span class="rc-vistos-q">{{ cantidadEnPalabras(v.cantidad, v.unidad) }}</span>
                     <button pButton type="button" [text]="true" size="small" severity="danger" [attr.aria-label]="'Quitar ' + v.nombre" (click)="quitar(v)">
                       <span class="p-button-icon pi pi-times" aria-hidden="true"></span>
                     </button>
@@ -288,6 +288,7 @@ export class ComercialInventoryRecuentoComponent {
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
+  readonly cantidadEnPalabras = cantidadEnPalabras;
   readonly unidadElegida = computed(() => unidadNativa(this.elegido()));
   readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 

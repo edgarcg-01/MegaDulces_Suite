@@ -79,7 +79,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     expect(f.nativeElement.querySelector('section.rc-tarea')?.getAttribute('aria-label')).toBe('Recuento del producto');
     expect(t).toContain('Chocolate Turín 20 g');
     expect(t).toContain('Se anotó en: BR01');
-    expect(t).toContain('¿Cuántas PZA hay?');
+    expect(t).toContain('¿Cuántas piezas hay?');
     const inp = f.nativeElement.querySelector('input.rc-num') as HTMLInputElement;
     expect(inp.getAttribute('inputmode')).toBe('numeric');
   });
@@ -100,7 +100,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     f.detectChanges();
     expect(texto(f)).toContain('Listo: Recuento del producto.');
     expect(texto(f)).toContain('Mazapán');
-    expect(texto(f)).toContain('¿Cuántas CJA hay?');
+    expect(texto(f)).toContain('¿Cuántas cajas hay?');
     // El campo se limpió para la tarea nueva (`ngModel` lo escribe en una microtarea).
     await f.whenStable();
     expect((f.nativeElement.querySelector('input.rc-num') as HTMLInputElement).value).toBe('');
@@ -314,11 +314,11 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
 
   it('⛔ [EA.1.5] barrido: la pregunta y lo anotado dicen la unidad en que se cuenta (la nativa); sin unidad legible, se avisa', async () => {
     const f = await enElBarrido('CJA');
-    expect(texto(f)).toContain('¿Cuántas CJA hay en BA091?');
+    expect(texto(f)).toContain('¿Cuántas cajas hay en BA091?');
     await teclear(f, '3');
     boton(f, 'Anotar')!.click();
     f.detectChanges();
-    expect((f.nativeElement.querySelector('.rc-vistos-q') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()).toBe('3 CJA');
+    expect((f.nativeElement.querySelector('.rc-vistos-q') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()).toBe('3 cajas');
     TestBed.resetTestingModule();
     const g = await enElBarrido(null);
     expect(texto(g)).toContain('¿Cuántas hay en BA091?');

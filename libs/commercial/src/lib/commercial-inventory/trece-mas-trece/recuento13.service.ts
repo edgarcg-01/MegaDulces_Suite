@@ -153,7 +153,8 @@ export interface Estado13 {
   /** Tareas por tipo y estado (sin `barrido_hallazgo`, que son renglones de un barrido). */
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
-  contadores: { user_id: string; nombre: string | null; termino: string | null }[];
+  /** `renglones`: cuántos anotó en su conteo; 0 = terminó sin anotar ningún producto (`[ICR.13+13.SIM]`). */
+  contadores: { user_id: string; nombre: string | null; termino: string | null; renglones: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
   /** `[ICR.13+13.O6.C3]` Quién hace el tercer conteo: la pantalla ofrece «Hacer un tercer conteo» sólo a ellos. */
   supervisores: { user_id: string; nombre: string | null }[];
@@ -178,14 +179,14 @@ const MENSAJES: Record<string, string> = {
   TAREA_NO_DISPONIBLE: 'Esa tarea ya la tomó alguien más.',
   NO_ES_RECONTADOR: 'No eres recontador de este inventario.',
   NO_ES_SUPERVISOR: 'El tercer conteo lo hace un supervisor del folio.',
-  RECONTADOR_YA_LO_CONTO: 'Tú contaste eso: lo recuenta otra persona (regla 5).',
-  RECONTADOR_VIO_EL_TEORICO: 'Viste el teórico de ese producto: ya no puedes recontarlo (regla 6).',
+  RECONTADOR_YA_LO_CONTO: 'Tú contaste eso: lo recuenta otra persona.',
+  RECONTADOR_VIO_EL_TEORICO: 'Viste el teórico de ese producto: ya no puedes recontarlo.',
   TAREA_NO_ES_TUYA: 'Esa tarea no está tomada por ti.',
   TAREA_CANCELADA: 'Esa tarea ya no hace falta: se canceló. Pide la siguiente.',
   TAREA_DE_OTRO_TIPO: 'Esa tarea pide otra captura.',
   CANTIDAD_INVALIDA: 'La cantidad tiene que ser un número entero, de 0 en adelante (en el barrido, de 1 en adelante).',
   NIVEL_DESCONOCIDO: 'Ese nivel no es de este anaquel.',
-  EL_MODELO_NO_LA_PIDE: 'el motor ya no la pide',
+  EL_MODELO_NO_LA_PIDE: 'ya no hace falta',
   // `[ICR.13+13.RC]` La orden de recontar todo lo de quien contó poco.
   NO_ES_SUPERVISOR_DEL_FOLIO: 'Eso lo decide un supervisor de este inventario.',
   RECUENTO_COMPLETO_AUTOMATICO: 'En este inventario a quien contó poco ya se le recuenta todo solo.',
@@ -339,7 +340,8 @@ export class Recuento13Service {
       if (n !== 1) throw new Error(`[ICR.13+13] la tarea ${f.id} dejó de estar pendiente bajo el candado del folio`);
       return { estado: 'asignada', tarea: await this.describir(trx, countId, f.id), motivo: null, rechazos };
     }
-    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos), rechazos };
+    const esSupervisor = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid);
+    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos, esSupervisor), rechazos };
   }
 
   /** Hice el recuento de la tarea que tengo tomada. El modelo lo acepta o lo rechaza ANTES de escribir. */
@@ -531,7 +533,9 @@ export class Recuento13Service {
         tomadas: l.tareas
           .filter((t) => t.status === 'tomada' && TOMABLES.includes(t.list))
           .map((t) => ({ tarea_id: t.id, tipo: t.list, user_id: t.taken_by!, nombre: nombre(t.taken_by!), desde: iso(t.taken_at) })),
-        contadores: l.roles.filter((x) => x.rol === 'counter').map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id), termino: iso(x.work_finished_at) })),
+        contadores: l.roles
+          .filter((x) => x.rol === 'counter')
+          .map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id), termino: iso(x.work_finished_at), renglones: r.folio.renglonesDeLaPersona(x.user_id) })),
         recontadores: l.roles.filter((x) => x.rol === 'recounter').map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id) })),
         supervisores: l.roles.filter((x) => x.rol === 'supervisor').map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id) })),
         motor: { al_dia: d.faltan.length === 0 && d.sobran.length === 0, faltan: d.faltan.length, sobran: d.sobran.length },
@@ -683,7 +687,7 @@ export class Recuento13Service {
       return {
         product_id: productId,
         renglones: renglones.map((x) => ({ item_id: x.id, sku: x.product_sku, esperado: Number(x.expected_qty), unidad: unidades.get(x.product_sku ?? '') ?? x.unit_label })),
-        aviso: 'Ya viste el teórico de este producto: en este inventario ya no puedes recontarlo ni hacer su tercer conteo (regla 6).',
+        aviso: 'Ya viste el teórico de este producto: en este inventario ya no puedes recontarlo ni hacer su tercer conteo.',
         soltadas,
       };
     });
@@ -824,8 +828,13 @@ function numero(v: unknown, campo: string): number {
 }
 
 /** Por qué ninguna de las pendientes es para esta persona, en palabras. */
-export function motivoSinTareas(pendientes: number, rechazos: Record<string, number>): string {
-  if (!pendientes) return 'No hay recuentos pendientes por ahora.';
+export function motivoSinTareas(pendientes: number, rechazos: Record<string, number>, esSupervisor = false): string {
+  if (!pendientes) return 'No hay recuentos pendientes.';
+  // `[ICR.13+13.SIM]` El supervisor del folio sólo hace terceros conteos: si lo único que queda son recuentos de los
+  // recontadores, se le dice eso, no «no eres recontador» (simulacro del 7-dic: parecía que no tenía permiso).
+  const codigos = Object.keys(rechazos);
+  if (esSupervisor && codigos.length && codigos.every((c) => c === 'NO_ES_RECONTADOR' || c === 'EL_MODELO_NO_LA_PIDE') && rechazos['NO_ES_RECONTADOR'])
+    return 'No hay terceros conteos pendientes. Los demás recuentos los hacen los recontadores.';
   const partes = Object.entries(rechazos)
     .sort((a, b) => b[1] - a[1])
     .map(([c, n]) => `${n}: ${(MENSAJES[c] ?? c).replace(/\.$/, '').replace(/^./, (x) => x.toLowerCase())}`);

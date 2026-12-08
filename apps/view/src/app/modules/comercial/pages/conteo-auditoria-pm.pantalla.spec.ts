@@ -39,7 +39,8 @@ function afirmarTecladoAbierto(f: string) {
   expect(p, 'el producto sale dos veces').not.toContain('class="ic-codigo-plegado"');
   expect(p, 'el ancla no se compacta con producto en curso').toContain('[class.ic-anaquel--compacto]="!!resolved()"');
   expect(s).toContain('.ic-anaquel--compacto { flex-direction: row;');
-  expect(p).toContain('[class.ic-plegado]="!!resolved()"');
+  // [ICR.13+13.SIM] También se pliega sin anaquel en un 13+13 (conteo-sin-anaquel-13.spec).
+  expect(p).toContain('[class.ic-plegado]="!!resolved() || sinTrabajo13()"');
   expect(s).toContain('.ic-code-row.ic-plegado, .ic-label.ic-plegado { display: none; }');
   expect(s, 'la unidad vuelve a ir al lado de la cantidad').toContain('.ic-cantidad-fila { flex-direction: column; }');
   expect(s, 'la unidad no va en una sola fila').toContain('.ic-cantidad-fila .ic-unidades { flex-wrap: nowrap; }');

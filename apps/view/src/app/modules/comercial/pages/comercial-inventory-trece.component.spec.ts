@@ -26,7 +26,7 @@ function estado(extra: Partial<Estado13> = {}): Estado13 {
       cumple: false,
       condiciones: [
         { numero: 1, nombre: 'Todos los anaqueles cerrados', medida: true, cumple: true, detalle: 'todos cerrados' },
-        { numero: 2, nombre: 'Recuentos, búsquedas y terceros conteos resueltos', medida: true, cumple: false, detalle: '3 tareas pendientes, 0 productos en espera' },
+        { numero: 2, nombre: 'Recuentos, búsquedas y terceros conteos resueltos', medida: true, cumple: false, detalle: '3 recuentos de producto por hacer, 0 productos en espera' },
         { numero: 3, nombre: 'Exactitud del inventario, límite inferior ≥ 95 %', medida: false, cumple: false, detalle: 'sin muestra revisada: no medida' },
         { numero: 4, nombre: 'Nadie escalado con recuento pendiente', medida: true, cumple: true, detalle: '0 recuentos de escalados pendientes' },
         { numero: 5, nombre: 'Barrido hecho', medida: true, cumple: false, detalle: '0 de 1 barridos hechos' },
@@ -107,7 +107,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const f = await montar();
     const t = texto(f);
     expect(t).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos');
-    expect(t).toContain('3 tareas pendientes');
+    expect(t).toContain('3 recuentos de producto por hacer');
     expect(t).toContain('Lo que espera · 4');
     // ⛔ La tira dice sus cifras DESDE el primer pintado: se relee cada minuto y con ella se decide; un conteo desde 0
     // publicaría «0 terceros conteos» de un folio que tiene uno esperando.
@@ -645,7 +645,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const t = texto(f);
     expect(t).toContain('Acta firmada por Edgar (Dirección)');
     expect(t).toContain('El conteo quedó cerrado.');
-    expect(t).toContain('El ajuste en Kepler todavía no está en la Suite.');
+    expect(t).toContain('Falta el ajuste en Kepler.');
     expect(t).toContain('acta firmada'); // el estado del folio, en palabras (no «ready_to_reconcile»)
     expect(t).not.toContain('ready_to_reconcile');
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
@@ -688,10 +688,23 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
   });
 
-  it('[F] una API de antes de la firma (sin «firma»): no se ofrece firmar y se dice por qué', async () => {
+  it('[F] una API de antes de la firma (sin «firma»): no se ofrece firmar', async () => {
     const f = await montar({ e: estado({ acta: actaQueCumple() }) });
-    expect(texto(f)).toContain('Este servidor todavía no firma el acta: falta actualizarlo.');
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
+    expect(texto(f)).not.toMatch(/servidor|todavía no/);
+  });
+
+  it('⛔ [SIM] quien terminó sin anotar productos no aparece como «terminó HH:mm»; quien sí contó, con su hora', async () => {
+    const e = estado({ contadores: [{ user_id: 'c1', nombre: 'Ana', termino: hace(60), renglones: 12 }, { user_id: 'c3', nombre: 'Luis', termino: hace(5), renglones: 0 }] });
+    const t = texto(await montar({ e }));
+    expect(t).toContain('Luis · terminó sin anotar productos');
+    expect(t).toMatch(/Ana · terminó \d{2}:\d{2}/);
+  });
+
+  it('[SIM] una API vieja sin «renglones»: la hora, como antes (no se afirma que no contó)', async () => {
+    const t = texto(await montar({ e: estado({ contadores: [{ user_id: 'c3', nombre: 'Luis', termino: hace(5) }] }) }));
+    expect(t).toMatch(/Luis · terminó \d{2}:\d{2}/);
+    expect(t).not.toContain('sin anotar productos');
   });
 
   it('⛔ [F] quien sólo firma (Dirección, sin SUPERVISAR): ve el acta y la firma; no pide el tablero, la reserva ni el teórico', async () => {
