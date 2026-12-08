@@ -1,5 +1,6 @@
 import { FIXTURE_KINDS, nombrePieza, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
   id: 'x', warehouse_id: 'w', warehouse_code: '01', code: 'BA051', label: null, familia: 'ubicacion',
@@ -316,5 +317,88 @@ describe('[UB.RF.30] mapa · en qué niveles del rack está el producto', () => 
 
   it('sin lugares acá no se dice nada, en vez de «nivel» sin número', () => {
     expect(nivelesEnElRack([], 'TA01')).toBe('');
+  });
+});
+
+/**
+ * `[UB.VN.7]` **El panel del rack dice su corte con palabras.** ⚠️ Acá el universo es el RACK entero
+ * —no un nivel—, así que este panel NUNCA tuvo el defecto de cortar y después filtrar: ese era de
+ * Contenido y de Asignación. Lo que sí tenía es que el corte sólo se insinuaba con un botón
+ * («Ver los 97 en Asignación»). Ahora se dice, con la misma frase y la misma función que las otras
+ * dos pantallas (ADR-056: una sola implementación).
+ */
+describe('[UB.VN.7] mapa · el corte del panel del rack se dice', () => {
+  it('con el tope de 25 del panel y un rack de 97, lo dice', () => {
+    expect(avisoDeTope(25, 97)).toBe('Se muestran 25 de 97');
+  });
+
+  it('⭐ NEGATIVA: un rack que entra entero no muestra ningún aviso', () => {
+    expect(avisoDeTope(12, 12)).toBeNull();
+  });
+});
+
+/**
+ * `[UB.CR.3.16]` La ayuda del campo de código ya se lee con el campo (`aria-describedby`). Cuando
+ * ADEMÁS era región viva, el lector de pantalla la decía en cada tecla: cinco veces por código, y
+ * cuatro de ellas sobre un código a medias ("Falta el rack", "Falta el nivel"…). Lo que se anuncia
+ * es el veredicto, una vez, cuando ya hay código completo.
+ */
+describe('[UB.CR.3.16] el lector de pantalla no habla en cada tecla', () => {
+  const ayuda = 'Bodega · pasillo A · rack 5 · nivel 3.';
+
+  it('CONTROL: un código completo SÍ se anuncia', () => {
+    expect(loQueSeAnuncia('BA053', ayuda)).toBe(ayuda);
+  });
+
+  it('⛔ NEGATIVA: a media captura no se anuncia NADA', () => {
+    expect(loQueSeAnuncia('B', ayuda)).toBe('');
+    expect(loQueSeAnuncia('BA', ayuda)).toBe('');
+    expect(loQueSeAnuncia('BA0', ayuda)).toBe('');
+    expect(loQueSeAnuncia('BA05', ayuda)).toBe('');
+  });
+
+  it('un código inválido pero COMPLETO sí se anuncia: ahí ya hay algo que decir', () => {
+    expect(loQueSeAnuncia('BA0X3', 'El rack va de 01 a 99.')).toBe('El rack va de 01 a 99.');
+  });
+
+  it('los espacios no cuentan como código', () => {
+    expect(loQueSeAnuncia('  BA0  ', ayuda)).toBe('');
+  });
+});
+
+/**
+ * `[UB.CR.3.18]` Cerrar el panel del mueble —o tocar otra cara— tiraba el nombre, el tipo o los
+ * racks que alguien acababa de teclear, sin avisar y sin manera de recuperarlo.
+ */
+describe('[UB.CR.3.18] lo tecleado no se tira sin preguntar', () => {
+  it('CONTROL: con el panel abierto y algo tecleado, se pregunta', () => {
+    expect(hayQueAvisarDelBorrador({ label: 'Refrigerados' }, true)).toBe(true);
+    expect(hayQueAvisarDelBorrador({ racks: 12 }, true)).toBe(true);
+  });
+
+  it('⛔ NEGATIVA: sin nada tecleado NO se estorba a nadie', () => {
+    expect(hayQueAvisarDelBorrador({}, true)).toBe(false);
+  });
+
+  it('⛔ NEGATIVA: sin panel abierto no hay nada que perder', () => {
+    expect(hayQueAvisarDelBorrador({ label: 'Refrigerados' }, false)).toBe(false);
+  });
+});
+
+/**
+ * `[UB.CR.3.19]` Retirar un mueble del croquis existía en el servidor desde `[UB.VN.5]` y la
+ * pantalla no tenía cómo llamarlo. Lo que se dice después tiene que declarar las ubicaciones DADAS
+ * DE BAJA que seguían colgando: no estorban, pero si no se nombran nadie sabe que quedaron ahí.
+ */
+describe('[UB.CR.3.19] lo que se dice después de retirar un mueble', () => {
+  it('CONTROL: nombra el mueble, sus caras y las bajas que colgaban', () => {
+    expect(textoDeRetiro({ id: 'x', nombre: 'Pasillo A', caras: 2, ubicaciones_de_baja: 3 }))
+      .toBe('Pasillo A salió del croquis con sus 2 caras. Seguían colgando de él 3 ubicación(es) dadas de baja, que no se tocaron.');
+  });
+
+  it('⛔ NEGATIVA: sin bajas colgando NO se inventa la frase', () => {
+    const f = textoDeRetiro({ id: 'x', nombre: 'Caja 3', caras: 1, ubicaciones_de_baja: 0 });
+    expect(f).toBe('Caja 3 salió del croquis con sus 1 cara.');
+    expect(f).not.toContain('baja');
   });
 });

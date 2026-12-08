@@ -39,6 +39,7 @@ import {
   type LocationKind,
   type LocationZone,
   type RackFace,
+  type RetirarPiezaResult,
   type ProductLocationRow,
   type ProductLocationsList,
   type WarehouseFixture,
@@ -183,6 +184,41 @@ export function nombresDeCarasSinLugar(
  * Lo que no tiene formato nuevo (códigos libres del Andén, como `R-12`) no se esconde: se lista
  * aparte como "código libre", porque sigue existiendo y puede tener mercancía.
  */
+/**
+ * Un codigo completo mide 5: zona, pasillo, dos de rack y uno de nivel (`[TB][A-Z][01-99][1-9]`).
+ */
+const LARGO_DE_UN_CODIGO = 5;
+
+/**
+ * `[UB.CR.3.16]` Lo que el lector de pantalla ANUNCIA, que no es lo mismo que lo que se ve. La
+ * ayuda del campo se lee con el campo (`aria-describedby`); si ademas fuera region viva, el lector
+ * la diria en CADA tecla -- cinco veces por codigo, cuatro de ellas sobre un codigo a medias.
+ * Antes de que el codigo este completo no hay veredicto que decir.
+ */
+export function loQueSeAnuncia(codigo: string, ayuda: string): string {
+  return codigo.trim().length >= LARGO_DE_UN_CODIGO ? ayuda : '';
+}
+
+/**
+ * `[UB.CR.3.18]` Si hay algo tecleado y sin guardar, cerrar el panel o saltar a otro mueble no lo
+ * tira solo: se pregunta una vez. Sin panel abierto no hay nada que perder.
+ */
+/**
+ * `[UB.CR.3.19]` Lo que se dice despues de retirar un mueble. Las ubicaciones DADAS DE BAJA que
+ * colgaban de el no estorban, pero se declaran: si no se nombran, nadie sabe que quedaron ahi.
+ */
+export function textoDeRetiro(r: RetirarPiezaResult): string {
+  const caras = r.caras === 1 ? '1 cara' : r.caras + ' caras';
+  const baja = r.ubicaciones_de_baja
+    ? ' Seguían colgando de él ' + r.ubicaciones_de_baja + ' ubicación(es) dadas de baja, que no se tocaron.'
+    : '';
+  return r.nombre + ' salió del croquis con sus ' + caras + '.' + baja;
+}
+
+export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean): boolean {
+  return panelAbierto && Object.keys(borrador).length > 0;
+}
+
 @Component({
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
@@ -349,7 +385,7 @@ export function nombresDeCarasSinLugar(
                     }
                     <button type="button" class="ub-ac-sacar" [disabled]="!tomada() || guardandoAcomodo()"
                       aria-label="Sacar de la planta la cara que tienes en la mano"
-                      (dragover)="$event.preventDefault()" (drop)="soltarCara(null, null, null)" (click)="soltarCara(null, null, null)">sacar de la planta</button>
+                      (dragover)="$event.preventDefault()" (drop)="soltarCara(null, null, null)" (click)="soltarCara(null, null, null)">Sacar de la planta</button>
                   </div>
                   <!-- [UB.PL.12] El panel donde se contesta TODO lo que antes decidía el código:
                        qué es este mueble, cómo se llama, cuántas caras tiene y qué racks lleva cada
@@ -358,8 +394,18 @@ export function nombresDeCarasSinLugar(
                     <div class="ub-ac-config" role="group" [attr.aria-label]="'Configurar ' + nombrePiezaDe(p)">
                       <div class="ub-ac-cfg-head">
                         <h3 class="ub-ph">{{ nombrePiezaDe(p) }}</h3>
-                        <button type="button" class="ub-ac-sacar" (click)="piezaEnMano.set(null)">cerrar</button>
+                        <button type="button" class="ub-ac-sacar" (click)="cerrarPieza()">Cerrar</button>
                       </div>
+                      <!-- [UB.CR.3.18] Cerrar el panel, o tocar otro mueble, tiraba el nombre o los
+                           racks que alguien acababa de teclear, sin avisar y sin manera de volver. -->
+                      @if (descarteEnDuda()) {
+                        <p class="ub-note ub-falta" role="alert">
+                          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                          <span>Tienes cambios sin guardar en este mueble.</span>
+                          <button pButton type="button" class="p-button-sm" (click)="seguirEditando()"><span class="p-button-label">Seguir editando</span></button>
+                          <button pButton type="button" class="p-button-sm p-button-text" (click)="descartarBorrador()"><span class="p-button-label">Descartar cambios</span></button>
+                        </p>
+                      }
                       <div class="ub-ac-cfg-fila">
                         <label class="ub-ac-cfg-campo"><span>Nombre</span>
                           <input pInputText type="text" [ngModel]="p.label ?? ''" (ngModelChange)="borradorPieza.set({ ...borradorPieza(), label: $any($event) })" placeholder="Refrigerados, Caja 3…" />
@@ -393,13 +439,29 @@ export function nombresDeCarasSinLugar(
                           <span class="ub-ac-cfg-cuenta num">{{ cuantosRacks(c, p.racks) }}</span>
                           <span class="ub-ac-cfg-lugar">{{ c.fila ? 'en la planta' : 'sin lugar' }}</span>
                           @if (carasDe(p.id).length > 1) {
-                            <button type="button" class="ub-ac-sacar" [disabled]="guardandoCfg()" (click)="quitarCara(c.id)" [attr.aria-label]="'Quitar ' + nombreDeId(c.id)">quitar</button>
+                            <button type="button" class="ub-ac-sacar" [disabled]="guardandoCfg()" (click)="quitarCara(c.id)" [attr.aria-label]="'Quitar ' + nombreDeId(c.id)">Quitar la cara</button>
                           }
                         </div>
                       }
                       <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg() || carasDe(p.id).length >= 4" (click)="agregarCara(p.id)"><span class="p-button-label">Agregar una cara</span></button>
                       <p class="ub-hint">Un mueble entre dos pasillos lleva dos caras, una para cada corredor. Una isla puede tener cuatro. Un refrigerador o una caja llevan una que no guarda nada.</p>
                       @if (cfgErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
+                      <!-- [UB.CR.3.19] Retirar el mueble del croquis. El servidor lo construyo en
+                           [UB.VN.5] y la pantalla no tenia como llamarlo, asi que un mueble mal
+                           armado se quedaba ahi para siempre. Va al final, lejos de Guardar, y
+                           pregunta antes: lo destructivo nunca es el boton principal. -->
+                      <div class="ub-ac-retiro">
+                        @if (retiroEnDuda()) {
+                          <p class="ub-note ub-falta" role="alert">
+                            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                            <span>Se retira {{ nombrePiezaDe(p) }} del croquis con sus {{ carasDe(p.id).length }} cara(s). Los códigos que ya existen no se tocan.</span>
+                            <button pButton type="button" class="p-button-sm" [disabled]="guardandoCfg()" (click)="retiroEnDuda.set(false)"><span class="p-button-label">Cancelar</span></button>
+                            <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg()" (click)="retirarPieza(p.id)"><span class="p-button-label">Retirar</span></button>
+                          </p>
+                        } @else {
+                          <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg()" (click)="retiroEnDuda.set(true)"><span class="p-button-label">Retirar del croquis</span></button>
+                        }
+                      </div>
                     </div>
                   }
 
@@ -559,10 +621,11 @@ export function nombresDeCarasSinLugar(
                 @if (!acomodando() && carasSinDibujar().length) {
                   <p class="ub-hint" role="status"><b>{{ carasSinDibujar().length }}</b> caras sin lugar todavía: {{ nombresSinDibujar() }}. Falta acomodarlas en el croquis.</p>
                 }
+                @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
                 @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                 <p class="ub-hint">Cada pasillo tiene dos frentes, uno a cada lado del corredor: los racks <b>nones</b> de un lado y los <b>pares</b> del otro, así que el <b class="num">{{ dos(1) }}</b> queda enfrente del <b class="num">{{ dos(2) }}</b>. El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
               } @else {
-                <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.code }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
+                <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.name }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
               }
             </section>
 
@@ -665,7 +728,12 @@ export function nombresDeCarasSinLugar(
                   <label class="ub-field" for="ub-code">Código
                     <input pInputText id="ub-code" name="code" class="mono" autocomplete="off" [ngModel]="codigo()" (ngModelChange)="onCodigo($event)" placeholder="BA053" maxlength="12" [attr.aria-invalid]="codigo() && !parsed().ok" aria-describedby="ub-code-help" />
                   </label>
-                  <span id="ub-code-help" class="ub-sub" [class.ub-bad]="codigo() && !parsed().ok" aria-live="polite">{{ ayudaCodigo() }}</span>
+                  <span id="ub-code-help" class="ub-sub" [class.ub-bad]="codigo() && !parsed().ok">{{ ayudaCodigo() }}</span>
+                  <!-- [UB.CR.3.16] La ayuda se LEE con el campo (aria-describedby). Si ademas es
+                       region viva, el lector la dice en CADA tecla: cinco veces por codigo, cuatro
+                       de ellas sobre un codigo a medias. Aqui solo se anuncia el veredicto, cuando
+                       el codigo ya esta completo. -->
+                  <span class="sr-only" role="status" aria-live="polite">{{ avisoCodigo() }}</span>
                   <label class="ub-field" for="ub-tipo">Tipo
                     <p-select inputId="ub-tipo" [options]="tipos" optionLabel="label" optionValue="key" [ngModel]="tipo()" (onChange)="tipo.set($event.value)" appendTo="body" placeholder="Sin tipo" [showClear]="true" />
                   </label>
@@ -752,6 +820,7 @@ export function nombresDeCarasSinLugar(
     .ub-ac-hueco { min-height:1.6rem; border:1px dashed transparent; border-radius:var(--r-sm); background:none; padding:0; }
     .ub-ac-hueco:not(:disabled) { border-color:var(--action); background:color-mix(in srgb, var(--action) 12%, transparent); cursor:pointer; }
     .ub-ac-hueco:not(:disabled):hover { background:color-mix(in srgb, var(--action) 28%, transparent); }
+    .ub-ac-retiro { margin-top:var(--sp-3); padding-top:var(--sp-2); border-top:1px solid var(--border-color); }
     .ub-ac-bandeja { display:flex; flex-direction:column; gap:var(--sp-2); padding:.5rem .3rem 0; border-top:1px solid var(--border-color); }
     .ub-ac-chips { display:flex; flex-wrap:wrap; gap:.35rem; }
     .ub-ac-sacar { width:auto; padding:.3rem .6rem; font:inherit; font-size:var(--fs-xs); color:var(--text-muted); align-self:flex-start;
@@ -786,17 +855,22 @@ export function nombresDeCarasSinLugar(
        canales y no compiten: ningún tipo se distingue por color. El anaquel de pasillo es el caso
        base —el mueble largo de esquinas rectas— y los demás se apartan de él. */
     .ub-m-anaquel { border-radius:var(--r-sm); }
-    .ub-m-anaquel.doble { border-left:3px solid var(--border-color); border-right:3px solid var(--border-color); }
+    /* [UB.CR.3.14] Medido con la formula de WCAG sobre los tokens: --border-color da 1.27:1 en claro
+       y 1.19:1 en oscuro contra la tarjeta. Sirve para separar, no para DECIR. Estos tres trazos si
+       dicen (dos caras, no guarda codigos con mercancia, acomodo propuesto), asi que pasan a
+       --text-faint: 5.28:1 en claro y 5.25:1 en oscuro, arriba del 3:1 que pide un objeto que porta
+       informacion. Control del instrumento: negro sobre blanco 21.00 y #777 sobre blanco 4.48. */
+    .ub-m-anaquel.doble { border-left:3px solid var(--text-faint); border-right:3px solid var(--text-faint); }
     /* Una cabecera es la punta de un anaquel: una sola cara, redondeada por el lado que da al paso. */
     .ub-m-cabecera { border-radius:var(--r-sm) var(--r-2xl) var(--r-2xl) var(--r-sm); }
     /* Una isla se rodea por los cuatro lados. */
     .ub-m-isla { border-radius:var(--r-2xl); }
     /* Caja y mostrador están en el croquis para ubicarse y NO guardan mercancía con código. */
-    .ub-m-caja, .ub-m-mostrador { border-style:dashed; background:var(--surface-ground); }
+    .ub-m-caja, .ub-m-mostrador { border-style:dashed; border-color:var(--text-faint); background:var(--surface-ground); }
     /* [UB.CR.3.7] Lo propuesto se ve propuesto: un marco punteado alrededor de TODO el dibujo. ⛔ No
        se puntea cada mueble: ahí el punteado ya significa «no guarda mercancía con código», y un
        mismo trazo con dos significados deja de decir cualquiera de los dos. */
-    .ub-croquis.propuesto { border:1px dashed var(--border-color); border-radius:var(--r-md); }
+    .ub-croquis.propuesto { border:1px dashed var(--text-faint); border-radius:var(--r-md); }
     .ub-propuesto { display:flex; align-items:center; gap:.5rem; margin:0 .85rem .25rem; font-size:var(--fs-sm); color:var(--fg-2); }
     .ub-cara-bloque { display:flex; flex-direction:column; gap:.2rem; }
     .ub-pieza { border:1px solid var(--border-color); border-radius:var(--r-md); padding:.5rem .6rem; display:flex; flex-direction:column; gap:.3rem; min-width:min-content; }
@@ -820,7 +894,13 @@ export function nombresDeCarasSinLugar(
     .ub-cell .pi { font-size:var(--fs-xs); }
     /* [GP.RF.12] 11 px es el piso de letra: el dato principal del mapa no puede ir por debajo. */
     .ub-cell-n { font-size:var(--fs-micro); font-weight:700; color:var(--card-bg); }
-    @media (pointer: coarse) { .ub-cell { height:2.75rem; } }
+    /* [UB.CR.3.15] Con el dedo, el cuadro medía 28 px de ancho (1.75rem) por 44 de alto: alto para
+       el pulgar, angosto para el pulgar. Con puntero grueso el ancho minimo sube a 44 y la fila se
+       desliza -- .ub-grid-wrap y .ub-croquis ya tienen overflow-x. */
+    @media (pointer: coarse) {
+      .ub-cell { height:2.75rem; }
+      .ub-nums, .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(2.75rem, 1fr)); }
+    }
     .ub-cell.sel { outline:3px solid var(--action); outline-offset:2px; }
     .ub-c-activa { background:var(--text-muted); border-color:var(--text-muted); }
     .ub-c-contenido { background:var(--warn-soft-bg); border-color:var(--warn-border); color:var(--warn-soft-fg); }
@@ -1222,12 +1302,65 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.cfgErr.set(typeof m === 'string' ? m : 'No se pudo guardar. Nada quedó a medias.');
   }
 
+  /**
+   * `[UB.CR.3.18]` Hay algo tecleado y todavia sin guardar. Mientras lo haya, ni cerrar el panel ni
+   * saltar a otro mueble tiran el borrador solos: se pregunta una vez.
+   */
+  readonly hayBorrador = computed(() => hayQueAvisarDelBorrador(this.borradorPieza(), !!this.piezaEnMano()));
+  /** A donde queriamos ir cuando aparecio el borrador: la cara que se toco, o null por cerrar. */
+  readonly descarteEnDuda = signal<{ hacia: string | null } | null>(null);
+
+  /** `[UB.CR.3.19]` Nadie retira un mueble de un clic: se pregunta, y lo que pasó se dice. */
+  readonly retiroEnDuda = signal(false);
+  readonly retirada = signal<string | null>(null);
+
+  retirarPieza(id: string): void {
+    if (this.guardandoCfg()) return;
+    this.guardandoCfg.set(true);
+    this.api.quitarPieza(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.guardandoCfg.set(false);
+        this.cfgErr.set(null);
+        this.retiroEnDuda.set(false);
+        this.borradorPieza.set({});
+        this.descarteEnDuda.set(null);
+        this.piezaEnMano.set(null);
+        this.retirada.set(textoDeRetiro(r));
+        this.croquis.update((c) => (c ? { ...c, piezas: c.piezas.filter((x) => x.id !== id), caras: c.caras.filter((x) => x.fixture_id !== id) } : c));
+      },
+      error: (e: HttpErrorResponse) => { this.retiroEnDuda.set(false); this.seQuejo(e); },
+    });
+  }
+
+  cerrarPieza(): void {
+    if (this.hayBorrador()) { this.descarteEnDuda.set({ hacia: null }); return; }
+    this.piezaEnMano.set(null);
+  }
+
+  seguirEditando(): void {
+    this.descarteEnDuda.set(null);
+  }
+
+  descartarBorrador(): void {
+    const d = this.descarteEnDuda();
+    this.descarteEnDuda.set(null);
+    this.borradorPieza.set({});
+    if (d?.hacia) this.abrirPiezaDe(d.hacia);
+    else this.piezaEnMano.set(null);
+  }
+
   /** Abre el panel sobre la pieza de esa cara. */
   configurarPiezaDe(caraId: string): void {
+    if (this.hayBorrador()) { this.descarteEnDuda.set({ hacia: caraId }); return; }
+    this.abrirPiezaDe(caraId);
+  }
+
+  private abrirPiezaDe(caraId: string): void {
     const c = this.caras().find((x) => x.id === caraId);
     const p = c ? this.piezasDeZona().find((x) => x.id === c.fixture_id) ?? null : null;
     this.borradorPieza.set({});
     this.cfgErr.set(null);
+    this.descarteEnDuda.set(null);
     this.piezaEnMano.set(p);
   }
 
@@ -1269,6 +1402,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
         this.guardandoCfg.set(false);
         this.cfgErr.set(null);
         this.borradorPieza.set({});
+        this.descarteEnDuda.set(null);
         this.piezaEnMano.set(p);
         this.croquis.update((c) => (c ? { ...c, piezas: c.piezas.map((x) => (x.id === p.id ? p : x)) } : c));
       },
@@ -1573,7 +1707,9 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     queueMicrotask(() => {
       const p = this.host.nativeElement.querySelector<HTMLElement>('.ub-side');
       if (!p) return;
-      try { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
+      // [UB.CR.3.17] Quien pidio menos movimiento en su sistema no recibe un desplazamiento animado.
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      try { p.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
     });
   }
 
@@ -1710,6 +1846,15 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.codigo.set(v);
     this.crearErr.set(null);
     this.creada.set(null);
+  }
+
+  /**
+   * `[UB.CR.3.16]` Lo que se ANUNCIA, que no es lo mismo que lo que se ve. Un codigo completo mide
+   * 5 caracteres (zona, pasillo, dos de rack, uno de nivel); antes de eso cualquier juicio es sobre
+   * algo a medias y no se dice.
+   */
+  avisoCodigo(): string {
+    return loQueSeAnuncia(this.codigo(), this.ayudaCodigo());
   }
 
   ayudaCodigo(): string {

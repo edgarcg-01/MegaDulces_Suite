@@ -213,6 +213,13 @@ reacomodo se ejecuta, **ahí sí** entra con prueba obligatoria contra base real
 | UB.CR.3.11 | 🔴 **El croquis prometía flechas y no tiene `keydown`**: se quitó la promesa | ✅ | — | sin fallas nuevas |
 | UB.CR.3.12 | 🔴 **El `[hidden]` del mapa no escondía nada** (un `display` de autor le gana al del navegador) | ✅ | — | sin fallas nuevas |
 | UB.CR.3.13 | **La entrada en frío pedía las ubicaciones dos veces** (~646 ms contra el presupuesto de 500) | ✅ | — | **el después NO MEDIDO** hasta prod |
+| UB.CR.3.14 | 🔴 **Los trazos que significan iban a 1.27:1** (dos caras, no guarda códigos, propuesta): pasan a `--text-faint`, 5.28:1 | ✅ | — | sin fallas nuevas; **la pantalla viva NO MEDIDA** |
+| UB.CR.3.15 | 🔴 **El cuadro del mapa medía 28 px de ancho** con el dedo (44 de alto): el ancho mínimo sube a 44 y la fila se desliza | ✅ | — | **el teléfono real NO MEDIDO** |
+| UB.CR.3.16 | 🔴 **La ayuda del código se anunciaba en cada tecla** (5 por código, 4 sobre un código a medias) | ✅ | — | prueba negativa ejercida |
+| UB.CR.3.17 | **El salto al detalle ignoraba «menos movimiento»** | ✅ | — | sin fallas nuevas |
+| UB.CR.3.18 | 🔴 **Lo tecleado en el panel del mueble se tiraba sin preguntar** (§10.8, estado sucio) | ✅ | — | prueba negativa ejercida |
+| UB.CR.3.19 | **Retirar un mueble del croquis**: existía en el servidor desde `[UB.VN.5]` y la pantalla no tenía cómo llamarlo | ✅ | — | **el endpoint desde la pantalla, NO MEDIDO** |
+| UB.CR.3.20 | **Los rótulos de acción al vocabulario** y la sucursal nombrada en vez de numerada | ✅ | — | `check:texto` en verde |
 
 Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 
@@ -274,3 +281,4 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | 2026-12-07 | Anexo escrito con la métrica medida el mismo día; espera D1 | Claude |
 | 2026-12-07 | Medido que el croquis sólo se dibujaba en 1 de 8 almacenes (6 caras acomodadas de 34). `[UB.CR.3.5]` sin cascada · `[UB.CR.3.6]` el croquis sigue a la zona · `[UB.CR.1.5]` + `[UB.CR.3.7]` acomodo propuesto · `[UB.CR.3.8]` una silueta por tipo de mueble | Claude |
 | 2026-12-07 | Auditoría de diseño de la pantalla entera: **4 🔴**, los cuatro verificados en el código y arreglados (`[UB.CR.3.9]`–`[UB.CR.3.12]`). Dos eran de `[UB.PL.11]` y el acomodo propuesto los habría repartido de 1 almacén a 6. Más `[UB.CR.3.13]`, que corrige lo afirmado al cerrar `[UB.CR.3.5]` | Claude |
+| 2026-12-08 | Cerrado lo que la auditoría había dejado declarado y sin arreglar: contraste de los trazos que significan (`[UB.CR.3.14]`), ancho táctil (`[UB.CR.3.15]`), el lector hablando en cada tecla (`[UB.CR.3.16]`), movimiento reducido (`[UB.CR.3.17]`), lo tecleado que se perdía (`[UB.CR.3.18]`), el retiro de un mueble que el servidor ya sabía hacer (`[UB.CR.3.19]`) y el vocabulario de las acciones (`[UB.CR.3.20]`). **Queda abierto y es de Edgar:** D1 (dueño y cierre) y D9 (croquis + rejilla dibujan lo mismo) | Claude |
