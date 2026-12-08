@@ -4,7 +4,7 @@ import { TenantContextService, todayMx } from '@megadulces/platform-core';
 import { KeplerGastoSinkAdapter } from '../../expense-proofs/comprobacion-kepler/kepler-gasto-sink.adapter';
 import { KeplerSolicitudGastoSinkAdapter } from '../../expense-proofs/solicitud-kepler/kepler-solicitud-gasto-sink.adapter';
 import { KeplerPagoSinkAdapter } from '../../payment-calendar/kepler-pago/kepler-pago-sink.adapter';
-import { correrPasada, escrituraDeComprasEncendida, type ResultadoPasadaCompras } from './compras-tarjeta.motor';
+import { correrPasada, escrituraAutomaticaDeCompras, escrituraDeComprasEncendida, type ResultadoPasadaCompras } from './compras-tarjeta.motor';
 import { ComprasTarjetaService, horaMx } from './compras-tarjeta.service';
 
 /**
@@ -36,6 +36,8 @@ export class ComprasTarjetaEscritorService {
     return correrPasada({
       ...this.lectura.dependencias(tenantId),
       encendida: escrituraDeComprasEncendida(this.env),
+      // DTJ5 «sin intervención» (Edgar, 2026-12-07): la propuesta completa se escribe sola. Dial aparte, nace apagado.
+      automatico: escrituraAutomaticaDeCompras(this.env),
       escritores: { solicitudes: this.solicitudes, gastos: this.gastos, pagos: this.pagos },
     }, hoy, horaMx());
   }

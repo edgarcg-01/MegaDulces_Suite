@@ -100,6 +100,8 @@ const parte = (c, importe) => ({ concepto: c.concepto, cuenta: c.cuenta, texto: 
         A: ['2026-11-11', '2026-11-10', 1699.55], B: ['2026-11-12', '2026-11-12', 500], C: ['2026-11-13', '2026-11-13', 820.4],
         D: ['2026-10-30', '2026-10-30', 300], E: ['2026-11-14', '2026-11-14', 250], G: ['2026-11-15', '2026-11-15', 120.1], Z: ['2026-11-16', '2026-11-16', 999.99],
         S: ['2026-11-17', '2026-11-17', 77.7],
+        // DTJ5 «sin intervención»: Q trae la propuesta COMPLETA (se escribe sola); P tiene un pendiente (espera a una persona).
+        Q: ['2026-11-18', '2026-11-18', 450.25], P: ['2026-11-19', '2026-11-19', 310.5],
       };
       const ids = {};
       let n = 0;
@@ -142,11 +144,19 @@ const parte = (c, importe) => ({ concepto: c.concepto, cuenta: c.cuenta, texto: 
           return {
             id: ids[k], cuenta: CUENTA, banco: 'BANBAJIO', fecha_banco: DEF[k][0], importe: DEF[k][2],
             estado: ya ? 'ya_en_kepler' : confirmaciones.has(ids[k]) ? 'confirmada' : 'por_confirmar', motivo: ya ?? null,
-            kepler_pago: ya ? { sucursal: '00', doc: ya } : null, compra: compraDe(k), propuesta: null, confirmacion: confirmaciones.get(ids[k]) ?? null,
+            kepler_pago: ya ? { sucursal: '00', doc: ya } : null, compra: compraDe(k), propuesta: propuestaDe(k), confirmacion: confirmaciones.get(ids[k]) ?? null,
           };
         });
         return { medido: true, motivo: null, desde, hasta, compras, resumen: {}, historia: { gastos: 0, desde } };
       };
+      // La propuesta de la Suite para Q y P (para las demás, ninguna: no se pueden escribir solas).
+      const propuestaDe = (k) => (k === 'Q' || k === 'P') ? {
+        compra: compraDe(k), sucursal: { valor: '00', evidencia: 5, de: 5 }, acreedor: { valor: 'G0042', evidencia: 5, de: 5 },
+        // P trae TODO completo y válido salvo un pendiente: así lo único que la frena es la regla «con un pendiente no se escribe sola».
+        factura: { estado: 'una', factura: { uuid: UUIDS[k], rfc: RFC, total: DEF[k][2], fecha: DEF[k][1], serie: 'B', folio: '100' + k.charCodeAt(0) } },
+        reparto: { partes: [parte(VENTAS, DEF[k][2])], de: { sucursal: '00', folio: '0000001', fecha: '2026-11-01' }, base: 'tarjeta_y_comercio', evidencia: 3, de_total: 3 },
+        pendientes: k === 'P' ? ['la tarjeta ••1234 no tiene historia en esta sucursal'] : [],
+      } : null;
       const leerFactura = async (_trx, uuid) => {
         const k = Object.keys(UUIDS).find((x) => UUIDS[x] === uuid);
         // S: la norma fiscal la frena (lo que devolvería leerFrenosDelRegistro para una S01 sin la firma de Contabilidad).
@@ -319,6 +329,29 @@ const parte = (c, importe) => ({ concepto: c.concepto, cuenta: c.cuenta, texto: 
       const fE2 = await fila('E');
       ok(r7.declarados >= 1 && fE2.status === 'declarado' && /espera a Sistemas/.test(fE2.note || ''),
         'J. con 6 intentos se DECLARA y dice a quién espera (un GRANT → Sistemas)', fE2);
+
+      // ── L. DTJ5 «sin intervención»: la propuesta completa se escribe SOLA ───────────────────────────────────────
+      const antesAuto = llamadas.length;
+      const r8 = await pasada();
+      ok(r8.automaticas === 0 && !(await fila('Q')) && llamadas.length === antesAuto,
+        'L. CONTROL: con el dial automático APAGADO, Q (propuesta completa) no se toca: sin confirmación no hay renglón', r8);
+      dep.automatico = true;
+      const r9 = await pasada();
+      const deQ = llamadas.slice(antesAuto).filter((l) => l[1] === 'Q');
+      const fQ = await fila('Q');
+      ok(r9.automaticas === 1 && deQ.map((l) => l[0]).join('>') === 'solicitud>gasto>pago' && fQ && fQ.status === 'escrito'
+        && fQ.confirmed_by_name === 'SUITE (automático)' && fQ.confirmed_by === null && /sin confirmación de una persona \(DTJ5\): revisar el reparto/.test(fQ.note || ''),
+        'L. con el dial ENCENDIDO, Q se confirma sola como «SUITE (automático)» y se escribe en la misma pasada (solicitud > gasto > pago)', { r9, fQ });
+      ok(deQ[0] && deQ[0][2].solicita === 'SUITE (automático)' && deQ[0][2].comprobante.uuid === UUIDS.Q && deQ[0][2].renglones.length === 1,
+        'L. la solicitud dice que la pidió la Suite (c48) y lleva la factura propuesta', deQ[0] && deQ[0][2]);
+      ok(!(await fila('P')) && r9.esperan_persona >= 1 && !llamadas.slice(antesAuto).some((l) => l[1] === 'P'),
+        'L. ⛔ NEGATIVA: P tiene todo menos un pendiente → NO se escribe sola, espera a una persona', r9);
+      const fA3 = await fila('A');
+      ok(fA3.confirmed_by_name === 'persona-de-finanzas', 'L. lo que confirmó una persona no lo pisa la Suite', fA3.confirmed_by_name);
+      const antesOtra = llamadas.length;
+      const r10 = await pasada();
+      ok(r10.automaticas === 0 && llamadas.length === antesOtra, 'L. idempotente: la pasada siguiente no vuelve a confirmar ni a escribir Q', r10);
+      dep.automatico = false;
 
       // ── K. Restricciones, RLS, sin DELETE ───────────────────────────────────────────────────────────────────────
       const base = { tenant_id: T, account_label: CUENTA, bank_date: '2026-11-20', purchase_date: '2026-11-20', amount: 10, kepler_branch: '00', creditor: 'G0042',
