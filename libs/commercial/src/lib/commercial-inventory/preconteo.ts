@@ -120,7 +120,8 @@ export async function sembrarFotoDelLibro(trx: Knex.Transaction, f: FotoDelLibro
      ),
      universo AS (
        SELECT l.tenant_id, l.product_id,
-              l.qty_stock_units               AS expected,
+              -- `[ICR.PB.4b]` Sin foto (el universo del preconteo) el teórico es 0: no se inventa uno.
+              CASE WHEN ?::boolean THEN 0 ELSE l.qty_stock_units END AS expected,
               NULLIF(l.display_box_factor, 0) AS factor,
               l.unit_source
          FROM libro l
@@ -139,7 +140,7 @@ export async function sembrarFotoDelLibro(trx: Knex.Transaction, f: FotoDelLibro
      INSERT INTO commercial.inventory_count_items
        (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status,
         unit_label, unit_factor, unit_source)
-     SELECT un.tenant_id, ?, un.product_id, NULL::uuid, NULL::text, ${f.sinTeorico ? '0' : 'un.expected'}, 'pending',
+     SELECT un.tenant_id, ?, un.product_id, NULL::uuid, NULL::text, un.expected, 'pending',
             NULL, un.factor, un.unit_source
        FROM universo un
       WHERE NOT (un.product_id = ANY(?::uuid[]))
@@ -152,8 +153,8 @@ export async function sembrarFotoDelLibro(trx: Knex.Transaction, f: FotoDelLibro
                 updated_at   = now()`
        : f.sinTeorico ? 'ON CONFLICT (tenant_id, count_id, product_id) DO NOTHING' : ''}`,
     subset
-      ? [f.warehouseId, f.warehouseId, f.warehouseId, f.countId, f.promociones, f.subsetIds]
-      : [f.warehouseId, f.warehouseId, f.warehouseId, f.countId, f.promociones],
+      ? [f.warehouseId, f.warehouseId, f.sinTeorico === true, f.warehouseId, f.countId, f.promociones, f.subsetIds]
+      : [f.warehouseId, f.warehouseId, f.sinTeorico === true, f.warehouseId, f.countId, f.promociones],
   )) as { rowCount?: number };
   return r.rowCount ?? 0;
 }

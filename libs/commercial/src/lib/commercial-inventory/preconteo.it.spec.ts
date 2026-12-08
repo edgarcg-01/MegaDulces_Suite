@@ -192,7 +192,11 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
     expect(r).toMatchObject({ status: 'open', precount: true, cut_at: null, expected_items: 0, freeze_movements: false });
     const f = await trx('commercial.inventory_counts').where({ id: folio }).first();
     expect(f).toMatchObject({ status: 'open', cut_at: null, freeze_movements: false, method: 'trece_mas_trece' });
-    expect(Number((await trx('commercial.inventory_count_items').where({ count_id: folio }).count('* as n'))[0].n)).toBe(0);
+    // ⭐ `[ICR.PB.4b]` (2026-12-08) El folio nace con su UNIVERSO (para que el buscador y la captura tengan productos),
+    // pero SIN teórico: ningún renglón trae lo que dice Kepler hasta el corte.
+    const renglones = await trx('commercial.inventory_count_items').where({ count_id: folio }).select('expected_qty');
+    expect(renglones.length).toBeGreaterThan(0);
+    expect(renglones.every((x: any) => Number(x.expected_qty) === 0)).toBe(true);
 
     await svc('cap').setAssignments(folio, 'counter', [U.b1, U.b2, U.c1, U.c2]);
     await svc('cap').setAssignments(folio, 'recounter', [U.r1]);
@@ -240,10 +244,10 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
     const deBodega = t.racks.filter((r: any) => r.pass === 1 && r.de_la_reserva);
     expect(deBodega.map((r: any) => r.code).sort()).toEqual(['BD01', 'BD02']);
     expect(deBodega.every((r: any) => r.status === 'done')).toBe(true);
-    // ⛔ La lista de folios no puede decir el avance de un preconteo con sus renglones: lo que hay ahí son sólo
-    // los productos ya capturados, todos contados. Por eso la lista dice «en preconteo» y no «N / N (100 %)».
+    // ⛔ La lista de folios no puede decir el avance de un preconteo con sus renglones (`[ICR.PB.4b]`: es el universo
+    // entero, sin teórico, y en preconteo sólo se cuenta la bodega). Por eso la lista dice «en preconteo».
     const enLista: any = (await svc('cap').listCounts(wh)).find((x: any) => x.id === folio);
-    expect(Number(enLista.items_total)).toBe(Number(enLista.items_counted));
+    expect(Number(enLista.items_counted)).toBeLessThan(Number(enLista.items_total));
   });
 
   it('3 · el corte: la foto es la del instante del corte, lo preconteado se conserva y el acta pide revisar los sellos', async () => {
