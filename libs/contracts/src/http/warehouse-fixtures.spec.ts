@@ -15,6 +15,8 @@ import {
   type MiraHacia,
   FIXTURE_KINDS,
   acomodar,
+  acomodoPropuesto,
+  carasConAcomodoPropuesto,
   cabeEnElCroquis,
   expandFixture,
   nombreDeCara,
@@ -555,5 +557,82 @@ describe('[UB.PL.13] la pieza se pone al día con lo que se capturó después', 
     expect(despues).toContain(22);
     // Y siguen sin pisarse: subir no puede crear una colisión.
     expect(carasCoherentes(caras, 22).ok).toBe(true);
+  });
+});
+
+/**
+ * `[UB.CR.1.5]` **El acomodo propuesto.** Lo que lo hace falta, medido en prod el 2026-12-07 sobre
+ * todas las piezas de la empresa: **22 piezas, 34 caras, 6 acomodadas**. Las 28 restantes —las 9
+ * cabeceras incluidas— no tienen lugar, así que `hayCroquis()` es falso y el croquis no se dibuja
+ * en 7 de los 8 almacenes con piezas. La Piedad Abastos, el piloto, tiene 4 caras y **ninguna**.
+ *
+ * ⭐ El control de este instrumento es la ÚNICA planta que acomodó una persona: la tienda de Padre
+ * Hidalgo, con los pasillos A, B y C en las filas 1 a 4 y **dos pasillos compartiendo renglón**
+ * (la fila 2 lleva los pares de C y los nones de B). Si la propuesta no reprodujera esa topología
+ * —anaqueles de dos renglones, corredor en medio, espalda con espalda— estaría proponiendo una
+ * tienda que no existe.
+ */
+describe('[UB.CR.1.5] el croquis que se dibuja antes de que nadie lo acomode', () => {
+  const anaquel = (letra: string) => pieza({ id: `p${letra}`, pasillo: letra, tipo: 'anaquel' });
+  const carasDe = (letra: string): FixtureFace[] => [
+    { id: `${letra}n`, fixture_id: `p${letra}`, slot: 1, racks_modo: 'nones', rack_desde: null, rack_hasta: null, label: null, fila: null, columna: null, mira: null },
+    { id: `${letra}p`, fixture_id: `p${letra}`, slot: 2, racks_modo: 'pares', rack_desde: null, rack_hasta: null, label: null, fila: null, columna: null, mira: null },
+  ];
+
+  it('⭐ CONTROL: tres anaqueles quedan como los acomodó una persona en Padre Hidalgo — dos renglones cada uno, espalda con espalda', () => {
+    const piezas = [anaquel('A'), anaquel('B'), anaquel('C')];
+    const caras = [...carasDe('A'), ...carasDe('B'), ...carasDe('C')];
+    const l = new Map(acomodoPropuesto(piezas, caras).map((x) => [x.cara_id, x]));
+
+    // Cada anaquel ocupa dos renglones, con el corredor en medio.
+    expect(l.get('An')).toEqual({ cara_id: 'An', fila: 1, columna: 1, mira: 'abajo' });
+    expect(l.get('Ap')).toEqual({ cara_id: 'Ap', fila: 2, columna: 1, mira: 'arriba' });
+    expect(l.get('Bn')).toEqual({ cara_id: 'Bn', fila: 2, columna: 1, mira: 'abajo' });
+    expect(l.get('Cp')).toEqual({ cara_id: 'Cp', fila: 4, columna: 1, mira: 'arriba' });
+    // Y dos anaqueles seguidos comparten renglón: es un mueble con dos caras, como en la tienda.
+    expect(l.get('Ap')?.fila).toBe(l.get('Bn')?.fila);
+    expect(l.get('Ap')?.columna).toBe(l.get('Bn')?.columna);
+  });
+
+  it('⭐ lo propuesto se puede LEER con las mismas funciones del croquis acomodado', () => {
+    const piezas = [anaquel('A'), anaquel('B')];
+    const { caras, propuesto } = carasConAcomodoPropuesto(piezas, [...carasDe('A'), ...carasDe('B')]);
+    expect(propuesto).toBe(true);
+    // Los nones de A y los pares de A se miran a través del corredor que queda entre sus filas.
+    expect(queTieneEnfrente(caras, 'An')?.id).toBe('Ap');
+    // Y los pares de A comparten mueble con los nones de B: espalda con espalda.
+    expect(laOtraCaraDelMueble(caras, 'Ap')?.id).toBe('Bn');
+  });
+
+  it('⭐ el caso de La Piedad Abastos: UN anaquel ya es un croquis de dos renglones con su corredor', () => {
+    // Medido en prod el 2026-12-07: la 02 tiene una pieza por zona, de dos caras, sin acomodar.
+    const { caras, propuesto } = carasConAcomodoPropuesto([anaquel('A')], carasDe('A'));
+    expect(propuesto).toBe(true);
+    const planta = plantaDeCaras(caras);
+    // Dos renglones con mueble (y el libre de más que deja plantaDeCaras para poder crecer).
+    const conMueble = planta.filter((r) => r.some((c) => MIRAS.some((m) => c.caras[m])));
+    expect(conMueble).toHaveLength(2);
+  });
+
+  it('una cabecera va en la columna de al lado, no se vuelve un pasillo', () => {
+    const cab = pieza({ id: 'pD', pasillo: 'D', tipo: 'cabecera' });
+    const cara: FixtureFace = { id: 'Du', fixture_id: 'pD', slot: 1, racks_modo: 'todos', rack_desde: null, rack_hasta: null, label: null, fila: null, columna: null, mira: null };
+    const l = acomodoPropuesto([anaquel('A'), cab], [...carasDe('A'), cara]);
+    expect(l.find((x) => x.cara_id === 'Du')).toEqual({ cara_id: 'Du', fila: 1, columna: 2, mira: 'derecha' });
+  });
+
+  it('⛔ NEGATIVA: si YA hay una cara acomodada, no se propone NADA — manda lo que acomodó la persona', () => {
+    const caras = [...carasDe('A'), ...carasDe('B')];
+    const aMano = caras.map((c) => (c.id === 'An' ? { ...c, fila: 7, columna: 3, mira: 'abajo' as MiraHacia } : c));
+    const r = carasConAcomodoPropuesto([anaquel('A'), anaquel('B')], aMano);
+    expect(r.propuesto).toBe(false);
+    expect(r.caras).toEqual(aMano);
+    // Las tres sin lugar siguen sin lugar: la pantalla las nombra, no las inventa.
+    expect(r.caras.filter((c) => c.fila == null)).toHaveLength(3);
+  });
+
+  it('⛔ sin piezas no hay propuesta, y eso NO es un croquis vacío: es que no hay nada que dibujar', () => {
+    expect(acomodoPropuesto([], [])).toEqual([]);
+    expect(carasConAcomodoPropuesto([], [])).toEqual({ caras: [], propuesto: false });
   });
 });

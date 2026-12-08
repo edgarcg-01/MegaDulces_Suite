@@ -135,6 +135,25 @@ export interface CroquisResponse {
   sin_pieza_letras: string[];
 }
 
+/**
+ * `[UB.VN.5]` Lo que devuelve retirar una pieza del croquis. ⭐ **Se retira (`deleted_at`), no se
+ * borra**, igual que una cara: la pieza y sus caras son trabajo de alguien y conviene poder saber
+ * que existieron.
+ *
+ * ⛔ Sólo se retira una pieza **sin ubicaciones vivas colgando**: los códigos son etiquetas pegadas
+ * en el piso. Medido en prod el 2026-12-07: hay **22 piezas** y ninguna se podía quitar, así que una
+ * isla capturada por error quedaba en el croquis para siempre.
+ */
+export interface RetirarPiezaResult {
+  id: string;
+  /** Cómo se llamaba, para que el aviso de la pantalla pueda nombrarla después de retirada. */
+  nombre: string;
+  /** Cuántas caras se retiraron con ella. */
+  caras: number;
+  /** Ubicaciones **dadas de baja** que quedaron colgando de ella (no estorban, pero se declaran). */
+  ubicaciones_de_baja: number;
+}
+
 export interface DerivarPiezasResult {
   piezas: number;
   ubicaciones: number;
@@ -473,6 +492,92 @@ export function queTieneEnfrente(caras: readonly FixtureFace[], id: string): Fix
   if (!c || !caraColocada(c)) return null;
   const d = celdaDeEnfrente({ fila: c.fila as number, columna: c.columna as number }, c.mira as MiraHacia);
   return caras.find((o) => o.fila === d.fila && o.columna === d.columna && o.mira === miraOpuesta(c.mira as MiraHacia)) ?? null;
+}
+
+// ── `[UB.CR.1.5]` El acomodo PROPUESTO: un croquis que se dibuja antes de que nadie lo acomode ──
+
+/** Dónde propone el sistema que vaya una cara. No se guarda: se dibuja y se puede corregir. */
+export interface LugarPropuesto {
+  cara_id: string;
+  fila: number;
+  columna: number;
+  mira: MiraHacia;
+}
+
+/**
+ * `[UB.CR.1.5]` **El croquis que se dibuja solo mientras nadie lo acomoda.**
+ *
+ * ⛔ El problema, medido en prod el 2026-12-07 sobre las **22 piezas y 34 caras** que existen en
+ * toda la empresa: **sólo 6 caras están acomodadas**, las tres anaquelerías de la tienda de Padre
+ * Hidalgo. Las otras 28 —entre ellas **las 9 cabeceras, todas**— no tienen `fila`, `columna` ni
+ * `mira`, y sin las tres `caraColocada` es falso, `hayCroquis()` es falso y **el croquis no se
+ * dibuja**. O sea: de los 8 almacenes con piezas, el croquis existe en **uno**. La Piedad Abastos
+ * —el piloto— tiene 4 caras y **ninguna** acomodada: ahí la pantalla nunca lo mostró.
+ *
+ * ⭐ La salida es la que decidió el anexo del croquis: **derivar primero, la captura corrige.** Las
+ * letras de pasillo ya dicen el orden, y `[UB.RF.18]` ya dice que un pasillo es un corredor con dos
+ * frentes. Con eso alcanza para proponer una planta entera sin preguntar nada:
+ *
+ *  - cada anaquel ocupa **dos renglones**: sus nones arriba mirando al corredor de abajo, sus pares
+ *    abajo mirando al de arriba. Entre los dos queda el corredor, que **es** su pasillo;
+ *  - dos anaqueles seguidos **comparten renglón**, espalda con espalda, que es como está armada una
+ *    tienda de verdad —y es exactamente lo que una persona acomodó a mano en Padre Hidalgo: ahí la
+ *    fila 2 lleva los pares de C y los nones de B;
+ *  - lo de una sola cara (cabecera, isla, caja, mostrador) va en la **columna de al lado**, en el
+ *    orden de su letra, mirando hacia afuera.
+ *
+ * ⛔⛔ **Esto es una PROPUESTA y la pantalla lo dice.** El orden de los pasillos dentro de la tienda
+ * no está en ningún dato: Padre Hidalgo lo tiene al revés del alfabeto porque alguien lo arrastró
+ * así. Un croquis derivado que se presentara como el real sería dibujar una afirmación que nadie
+ * hizo (ADR-056). Por eso se usa **sólo cuando no hay NI UNA cara acomodada**: donde alguien ya
+ * acomodó, manda lo que acomodó.
+ */
+export function acomodoPropuesto(
+  piezas: readonly WarehouseFixture[],
+  caras: readonly FixtureFace[],
+): LugarPropuesto[] {
+  const orden = (p: WarehouseFixture) => `${p.pasillo ?? 'zz'}${p.label ?? ''}`;
+  const carasDe = (p: WarehouseFixture) => caras.filter((c) => c.fixture_id === p.id).slice().sort((a, b) => a.slot - b.slot);
+  const conCorredor = piezas.filter((p) => FIXTURE_KINDS[p.tipo]?.dosFrentes).slice().sort((a, b) => orden(a).localeCompare(orden(b)));
+  const sueltas = piezas.filter((p) => !FIXTURE_KINDS[p.tipo]?.dosFrentes).slice().sort((a, b) => orden(a).localeCompare(orden(b)));
+
+  const out: LugarPropuesto[] = [];
+  conCorredor.forEach((p, i) => {
+    for (const c of carasDe(p)) {
+      // Los pares se van al renglón de abajo y miran hacia arriba: el corredor queda en medio.
+      const abajo = c.racks_modo === 'pares';
+      out.push({ cara_id: c.id, fila: i + 1 + (abajo ? 1 : 0), columna: 1, mira: abajo ? 'arriba' : 'abajo' });
+    }
+  });
+  // Una cara más de las dos esperadas (un anaquel con 3 o 4 caras) no se propone: no hay dónde
+  // ponerla sin inventar. Se queda sin lugar y la pantalla la nombra, como hoy.
+  const propuestas = new Set(out.map((o) => o.cara_id));
+  let fila = 0;
+  for (const p of sueltas) {
+    const primera = carasDe(p)[0];
+    if (!primera) continue;
+    fila += 1;
+    out.push({ cara_id: primera.id, fila, columna: 2, mira: 'derecha' });
+    propuestas.add(primera.id);
+  }
+  return out.filter((o, i, all) => all.findIndex((x) => x.cara_id === o.cara_id) === i);
+}
+
+/**
+ * `[UB.CR.1.5]` Las caras con su lugar propuesto puesto encima, listas para dibujar. Devuelve las
+ * caras **tal cual** —sin tocar nada— cuando ya hay al menos una acomodada.
+ */
+export function carasConAcomodoPropuesto(
+  piezas: readonly WarehouseFixture[],
+  caras: readonly FixtureFace[],
+): { caras: FixtureFace[]; propuesto: boolean } {
+  if (!caras.length || caras.some(caraColocada)) return { caras: caras.slice(), propuesto: false };
+  const lugar = new Map(acomodoPropuesto(piezas, caras).map((l) => [l.cara_id, l]));
+  const puestas = caras.map((c) => {
+    const l = lugar.get(c.id);
+    return l ? { ...c, fila: l.fila, columna: l.columna, mira: l.mira } : c;
+  });
+  return { caras: puestas, propuesto: puestas.some(caraColocada) };
 }
 
 /** El gesto: a qué celda va una cara y hacia dónde mira. `fila: null` la saca de la planta. */
