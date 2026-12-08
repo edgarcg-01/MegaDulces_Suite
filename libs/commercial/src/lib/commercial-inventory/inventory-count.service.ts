@@ -3748,6 +3748,12 @@ ${cal.nota}` : cal.nota } : {}),
           trx.raw(
             `COALESCE(SUM(ABS(COALESCE(i.variance,0)) * COALESCE(uc.costo_unitario, ip.venta_valor_costo_anual / NULLIF(ip.venta_unidad_anual, 0), 0)) FILTER (WHERE i.status='resolved'), 0)::numeric AS value_at_variance`,
           ),
+          // `[ICR.UI.17]` Los resueltos CON diferencia que no tienen costo: arriba suman $0 sin
+          // decirlo (el COALESCE de arriba). La pantalla lo declara junto al valor en riesgo.
+          trx.raw(
+            `COUNT(*) FILTER (WHERE i.status='resolved' AND COALESCE(i.variance,0) <> 0
+               AND COALESCE(uc.costo_unitario, ip.venta_valor_costo_anual / NULLIF(ip.venta_unidad_anual, 0)) IS NULL)::int AS resolved_sin_costo`,
+          ),
         );
 
       /**
@@ -3805,9 +3811,15 @@ ${cal.nota}` : cal.nota } : {}),
             acta: (await this.actaDeCoberturaFirmada(trx, countId)).firmada,
           });
 
+      // `[ICR.UI.17]` El detalle es de UN folio: dice de qué sucursal es (tipo `detalle`, regla 17).
+      const wh = await trx('commercial.warehouses').where({ id: count.warehouse_id }).first('code', 'name');
       return {
         folio: count.folio,
         status: count.status,
+        warehouse_code: (wh?.code as string | undefined) ?? null,
+        warehouse_name: (wh?.name as string | undefined) ?? null,
+        /** `[ICR.UI.17]` Cuándo se cerró (reconciliado o cancelado). `null` mientras sigue abierto. */
+        closed_at: (count.closed_at as string | Date | null | undefined) ?? null,
         /** `[ICR.Z1.6]` (integración) `full` = cierra con cuadre a cero (acta, ajuste a Kepler). */
         type: count.type as string,
         /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes NO se exportan a Kepler. */
@@ -6849,9 +6861,12 @@ ${cal.nota}` : cal.nota } : {}),
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     return this.tk.run(async (trx) => {
       await this.getCountOrThrow(trx, countId);
-      const sessions = await trx('commercial.inventory_count_sessions')
-        .where({ count_id: countId })
-        .orderBy([{ column: 'pass' }, { column: 'started_at' }]);
+      // `[ICR.UI.17]` Con el NOMBRE de la persona: la pantalla decía «brian_zavala».
+      const sessions = await trx('commercial.inventory_count_sessions as s')
+        .leftJoin('identity.users as u', 'u.id', 's.user_id')
+        .where({ 's.count_id': countId })
+        .select('s.*', 'u.nombre as nombre')
+        .orderBy([{ column: 's.pass' }, { column: 's.started_at' }]);
 
       const out = [] as any[];
       for (const s of sessions) {
