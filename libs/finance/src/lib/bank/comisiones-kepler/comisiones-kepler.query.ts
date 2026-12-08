@@ -566,6 +566,18 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   }
   // Primero los gastos y luego las solicitudes: que una comisión quede ligada al gasto si existe.
   renglones.sort((a, b) => Number(b.folio.startsWith('gasto')) - Number(a.folio.startsWith('gasto')));
+  // ⭐⭐ `[CB.62.50]` Lo que la Suite ya escribió, por IDENTIDAD del cargo. Se lee de su propia bitácora:
+  // el `pagos` de cada grupo guarda `{cargo, folio}` con el `id` exacto de la línea del banco. ⛔ Si la tabla no
+  // está (una base de prueba sin el módulo), queda vacío y el cruce se comporta como antes — no se inventa nada.
+  const yaEscritos = new Map<string, string>();
+  if ((await db.raw(`SELECT to_regclass('finance.bank_commission_kepler_days') AS t`)).rows[0]?.t) {
+    const filas = (await db.raw(`
+      SELECT gasto_folio, pagos FROM finance.bank_commission_kepler_days
+       WHERE tenant_id = ? AND gasto_folio IS NOT NULL AND pagos IS NOT NULL
+         AND dia_venta BETWEEN ?::date - 7 AND ?::date + 7`, [tenantId, desde, hasta])).rows as
+      { gasto_folio: string; pagos: ReadonlyArray<{ cargo?: string }> | null }[];
+    for (const f of filas) for (const p of f.pagos ?? []) if (p?.cargo) yaEscritos.set(String(p.cargo), String(f.gasto_folio).trim());
+  }
   const enGasto = cruzarConGastos(grupos.flatMap((g) => g.cargos.filter((c) => c.tipo === 'comision')
     .map((c) => ({ id: c.id, importe: c.importe, sucursal: g.sucursal, diaVenta: g.diaVenta }))), renglones);
 

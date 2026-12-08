@@ -585,10 +585,29 @@ export interface RenglonGastoCapturado {
  */
 export function cruzarConGastos(
   comisiones: readonly { id: string; importe: number; sucursal: string; diaVenta: string }[], renglones: readonly RenglonGastoCapturado[],
+  /**
+   * ⭐⭐ `[CB.62.50]` **Lo que la Suite ya escribió, por IDENTIDAD del cargo** (`id` de la línea del banco →
+   * folio del gasto), tomado de su propia bitácora. ⛔ **Sin esto la Suite re-adivinaba por importe documentos que
+   * ella misma había anotado**, y el pareo se los daba al grupo equivocado del mismo día: medido en prod el
+   * 2026-12-07, **5 de los 13 días frenados** eran grupos `terminal` bloqueados por el gasto que la Suite había
+   * escrito para el grupo `deposito` de ese día. En toda la ventana existía **un solo** cargo de ese importe,
+   * así que el renglón tenía un dueño cierto y el cruce se lo estaba dando a otro.
+   */
+  yaEscritos: ReadonlyMap<string, string> = new Map(),
 ): Map<string, RenglonGastoCapturado> {
   const usados = new Set<number>();
   const out = new Map<string, RenglonGastoCapturado>();
+  // 1 · Por IDENTIDAD. Consume su renglón para que nadie más pueda tomarlo.
   for (const c of comisiones) {
+    const folio = yaEscritos.get(c.id);
+    if (!folio) continue;
+    const j = renglones.findIndex((r, k) => !usados.has(k) && r.sucursal === c.sucursal
+      && r.folio === `gasto ${folio}` && Math.abs(r.importe - c.importe) < 0.005);
+    if (j >= 0) { usados.add(j); out.set(c.id, renglones[j]); }
+  }
+  // 2 · El resto, como siempre: importe exacto, ±7 días, el más cercano, uno a uno.
+  for (const c of comisiones) {
+    if (out.has(c.id)) continue;
     let mejor = -1;
     for (let j = 0; j < renglones.length; j++) {
       const r = renglones[j];
