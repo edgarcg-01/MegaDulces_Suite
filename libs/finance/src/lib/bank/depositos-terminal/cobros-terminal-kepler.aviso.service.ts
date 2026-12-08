@@ -68,6 +68,8 @@ export class CobrosTerminalKeplerAvisoService implements OnModuleInit, OnModuleD
         const r = await this.tenantCtx.run({ tenantId, roleName: 'system' }, () => this.cobros.pasada());
         // [CB.103.3] El cobro doble se grita también con todo apagado: lo ya escrito sigue en Kepler.
         for (const d of r.cobros_dobles) this.logger.error(`cobros de terminal a Kepler (tenant ${tenantId}): COBRO DOBLE — ${d}`);
+        // [CB.103.5] Lo que la Suite canceló del lado de la tienda: cada uno, con sus dos folios.
+        for (const d of r.duplicados_cancelados) this.logger.log(`cobros de terminal a Kepler (tenant ${tenantId}): duplicado cancelado — ${d}`);
         for (const f of r.fallas) this.logger.warn(`cobros de terminal a Kepler (tenant ${tenantId}): ${f}`);
         if (r.apagado) {
           this.logger.log(`cobros de terminal a Kepler: escritura apagada en las nueve sucursales · ${r.vigilados} cobro(s) de la Suite vigilado(s)`);
@@ -75,7 +77,7 @@ export class CobrosTerminalKeplerAvisoService implements OnModuleInit, OnModuleD
         }
         this.logger.log(`cobros de terminal a Kepler (${r.encendidas.join(', ')}): ${r.candidatos} candidatos · ${r.escritos} escritos`
           + ` · ${r.cedidos} cedidos a la tienda · ${r.rechazados} rechazados · ${r.en_duda} en duda · ${r.vigilados} vigilados`
-          + ` · ${r.cobros_dobles.length} cobro(s) doble(s)`);
+          + ` · ${r.cobros_dobles.length} cobro(s) doble(s) · ${r.duplicados_cancelados.length} duplicado(s) de la tienda cancelado(s)`);
       } catch (e: unknown) {
         this.logger.error(`cobros de terminal a Kepler (tenant ${tenantId}): la pasada falló: ${(e as Error)?.message}`);
       }

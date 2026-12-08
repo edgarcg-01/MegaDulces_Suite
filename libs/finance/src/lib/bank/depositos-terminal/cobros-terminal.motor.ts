@@ -4,7 +4,10 @@ import type {
 } from '@megadulces/contracts';
 
 import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
-import type { EntregaCobroTerminal, ResultadoCobroTerminalKepler } from '../../customer-ledger/kepler-cobro-sink.adapter';
+import type {
+  CancelacionDuplicado, EntregaCobroTerminal, ResultadoCancelacionKepler, ResultadoCobroTerminalKepler,
+} from '../../customer-ledger/kepler-cobro-sink.adapter';
+import { duplicadosQueSeCancelan } from './cancelar-duplicado';
 import { depositosConDiaProbado, vecinosDelDeposito } from './detector';
 import {
   cobrosDoblesDeLaSuite, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type DepositoLeido, type EscritoDeLaSuite,
@@ -65,6 +68,9 @@ export interface EscritorDeCobroTerminal {
   sucursalesTerminalEncendidas(): string[];
   configuracionTerminal(sucursal: string): { encendida: boolean; motivos: string[] };
   entregarTerminal(e: EntregaCobroTerminal): Promise<ResultadoCobroTerminalKepler>;
+  /** `[CB.103.5]` El cancelador del duplicado de la tienda, con su interruptor por sucursal. */
+  configuracionCancelador?(sucursal: string): { encendida: boolean; motivos: string[] };
+  cancelarDuplicadoDeTienda?(e: CancelacionDuplicado): Promise<ResultadoCancelacionKepler>;
 }
 
 export interface DependenciasPasada {
@@ -91,6 +97,8 @@ export interface ResultadoPasadaCobrosTerminal {
   vigilados: number;
   /** `[CB.103.3]` Lo que la Suite escribió y la tienda volvió a cobrar, en llano (para el registro del worker). */
   cobros_dobles: string[];
+  /** `[CB.103.5]` Los duplicados de la tienda que la Suite canceló en esta pasada, en llano. */
+  duplicados_cancelados: string[];
 }
 
 export async function tablaExiste(db: Db): Promise<boolean> {
@@ -159,7 +167,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   const encendidas = new Set(dep.escritor.sucursalesTerminalEncendidas());
   const r: ResultadoPasadaCobrosTerminal = {
     apagado: !encendidas.size, encendidas: [...encendidas].sort(), candidatos: 0, escritos: 0, cedidos: 0, rechazados: 0, en_duda: 0, fallas: [],
-    vigilados: 0, cobros_dobles: [],
+    vigilados: 0, cobros_dobles: [], duplicados_cancelados: [],
   };
   const desde = masDias(hoy, -DIAS_DE_LA_PASADA);
   // [CB.103.3] Apagada no escribe, pero lo ya escrito se sigue vigilando; sin nada escrito, ni se leen los hechos.
@@ -172,8 +180,30 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   // [CB.103.3] El vigía, antes de escribir: lo que escriba esta pasada se vigila en la siguiente.
   const vigia = cobrosDoblesDeLaSuite(h, escritosDeLaBitacora(filas).filter((e) => e.diaVenta >= desde));
   r.vigilados = vigia.vigilados;
-  r.cobros_dobles = vigia.dobles.map(detalleDelCobroDoble);
   if (vigia.fueraDeLaVentana) r.fallas.push(`${vigia.fueraDeLaVentana} cobro(s) de la Suite sin su depósito en lo leído: NO se vigilaron`);
+  // [CB.103.5] Lo que la tienda tecleó de un depósito que la Suite ya cobró, y que es sólo ese depósito, se cancela del
+  // lado de la tienda (Edgar, 2026-12-08). Corre también con la escritura apagada: lo escrito sigue ahí.
+  const canceladas = new Set<string>();
+  for (const x of duplicadosQueSeCancelan(vigia, h).cancelar) {
+    if (!dep.escritor.cancelarDuplicadoDeTienda || !dep.escritor.configuracionCancelador?.(x.sucursal).encendida) continue;
+    let res: ResultadoCancelacionKepler;
+    try {
+      res = await dep.escritor.cancelarDuplicadoDeTienda({
+        sucursal: x.sucursal, folioTienda: x.folioTienda, folioSuite: x.folioSuite, importeDeposito: x.deposito.importe, cortesDelDia: x.cortesDelDia,
+      });
+    } catch (e) {
+      res = { estado: 'rechazado', reintentable: true, motivo: `el cancelador falló sin decir qué pasó (${(e as Error)?.message})` };
+    }
+    if (res.estado === 'cancelado' || res.estado === 'ya_estaba') canceladas.add(`${x.sucursal}|${x.folioTienda}`);
+    if (res.estado === 'cancelado') {
+      r.duplicados_cancelados.push(`${x.sucursal}/U-A-5/${x.folioTienda} de la tienda (${pesos(x.deposito.importe)}, depósito del ${x.deposito.fecha}) repetía el U-A-5 ${x.folioSuite} de la Suite`);
+    } else if (res.estado === 'rechazado') {
+      r.fallas.push(`${x.sucursal}/U-A-5/${x.folioTienda}: no se canceló el duplicado: ${res.motivo}`);
+    }
+  }
+  r.cobros_dobles = vigia.dobles
+    .filter((x) => !(x.cobrosTienda.length === 1 && canceladas.has(`${x.cobrosTienda[0].sucursal}|${x.cobrosTienda[0].folio}`)))
+    .map(detalleDelCobroDoble);
   if (!encendidas.size) return r;
 
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
