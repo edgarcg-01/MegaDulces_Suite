@@ -5979,6 +5979,28 @@ export class CommercialAnalyticsService {
     }
   }
 
+  /**
+   * [CANON.7.13] Frescura de un reporte que lee una VISTA sobre `kepler_ods`: la edad es la del último empuje de
+   * cada tabla fuente (`kepler_ods._sync_status`), no un `max()` sobre la vista. Una tabla sin renglón en
+   * `_sync_status` sale `unknown`, nunca fresca.
+   *
+   * ⚠️ `last_push_at` marca el último empuje CON cambios: una tabla quieta se ve vieja aunque el carril esté sano.
+   * Para kdm1/kdm2 (todo documento de Kepler) 26 h sin cambios sólo pasan si el carril está caído.
+   */
+  private async odsTablesFreshness(
+    trx: Knex.Transaction, tablas: string[], label: string, maxHours = 26,
+  ): Promise<Freshness> {
+    try {
+      // En un SAVEPOINT (transacción anidada de knex): si la lectura falla, no aborta la transacción del reporte.
+      const r: { rows: Array<{ table_name: string; last_push_at: unknown }> } = await trx.transaction((sp: Knex.Transaction) => sp.raw(
+        `SELECT table_name, last_push_at FROM kepler_ods._sync_status WHERE table_name = ANY(?)`, [tablas]));
+      const por = new Map<string, unknown>(r.rows.map((x) => [x.table_name, x.last_push_at]));
+      return composeFreshness(tablas.map((t) => evalInput(`kepler_ods.${t}`, `${label} · ${t}`, por.get(t) ?? null, maxHours)));
+    } catch {
+      return FRESHNESS_UNKNOWN;
+    }
+  }
+
   private selloutMonthStart(d: string): string { return d.slice(0, 8) + '01'; }
   private selloutShiftDay(d: string, days: number): string {
     return new Date(new Date(`${d}T00:00:00Z`).getTime() + days * 86400000).toISOString().slice(0, 10);
@@ -9226,11 +9248,12 @@ export class CommercialAnalyticsService {
 
     // [VP.2.2] La frescura se mide DENTRO del mismo tk.run: fuera no hay trx, y abrir otro sólo
     // para preguntar la edad sería una segunda conexión por request.
+    // [CANON.7.13] `transfers_monthly` es una VISTA sobre kepler_ods.kdm1/kdm2 desde el 2026-12-07: su edad es la
+    // del último empuje de esas dos tablas al ODS. `max(updated_at)` sobre la vista la calcularía entera (~5 s),
+    // por encima del tope de 2 s de `tableAt`, y la pantalla diría «no medido» siempre.
     let freshness: Freshness = FRESHNESS_UNKNOWN;
     const rawRows: any[] = await this.tk.run(async (trx) => {
-      freshness = await this.feedFreshness(trx, [
-        ['analytics.transfers_monthly', 'updated_at', 'Traspasos (mensual)'],
-      ]);
+      freshness = await this.odsTablesFreshness(trx, ['kdm1', 'kdm2'], 'Traspasos (Kepler)');
       const qb = trx('analytics.transfers_monthly as t')
         .join('commercial.warehouses as w', 'w.id', 't.warehouse_id')
         .where('t.tenant_id', tenantId)

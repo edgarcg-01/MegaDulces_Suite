@@ -70,6 +70,33 @@ const knex = require('knex')({ client: 'pg', connection: URL, pool: { min: 0, ma
     const sinFiltro = de(venta).replace(/\n\s*AND NOT \(almacen = ANY\(\$3::text\[\]\)[^\n]*/, '');
     const vSin = (await trx.raw(sinFiltro.replace(/\$(\d)/g, (_, n) => `:p${n}`), { p1: p[0], p2: p[1], p3: p[2] })).rows;
     ok(porAlm(vSin, '01-001') === 207, `NEGATIVA: sin el filtro la ruta sale al doble ($${porAlm(vSin, '01-001')})`);
+
+    // [CANON.2.1.6] DE CADA BASE, SÓLO SUS ALMACENES: la base de la 03 trae clonada la historia del 02.
+    ok([venta, tickets].every((q) => /AND NOT COALESCE\(sucursal LIKE 'md\\_%' AND split_part\(almacen, '-', 1\) <> substr\(sucursal, 4\), false\)/.test(q)),
+      'el archivo trae el filtro de base propia en las dos consultas');
+    await trx.raw('DELETE FROM mart.ventas_enriched_prueba_ab40');
+    await trx.raw(`INSERT INTO mart.ventas_enriched_prueba_ab40 VALUES
+      ('md_02',   '02',     'C1', '2025-12-20', 'tienda',  '97245', 'PZA',  4,  40),
+      ('md_03',   '02',     'C1', '2025-12-20', 'tienda',  '97245', 'PZA',  4,  40),
+      ('md_03',   '03',     'T1', '2025-12-20', 'tienda',  '97245', 'PZA',  2,  20),
+      ('md_01',   '01-002', 'K2', '2025-12-20', 'credito', '97245', 'PZA',  1,  11),
+      ('md_04',   NULL,     'N1', '2026-09-20', 'tienda',  '97245', 'PZA',  1,   9),
+      ('mdX03',   '02',     'Z1', '2025-12-20', 'tienda',  '97245', 'PZA',  1,   5)`);
+    const p2 = ['2025-12-01', '2026-01-01', []];
+    const corre = async (q) => (await trx.raw(q.replace(/\$(\d)/g, (_, n) => `:p${n}`), { p1: p2[0], p2: p2[1], p3: p2[2] })).rows;
+    const v2 = await corre(de(venta));
+    ok(porAlm(v2, '02') === 45, `el 02 cuenta una vez (md_02) más el mdX03 que no es base ($${porAlm(v2, '02')}, esperado 45)`);
+    ok(porAlm(v2, '03') === 20, 'lo propio de la 03 no se toca');
+    ok(porAlm(v2, '01-002') === 11, 'un sub-almacén de la propia base (01-002 en md_01) no se toca');
+    // (después del 2026-07-01: antes, el filtro de PH ya descarta el almacén nulo por su cuenta)
+    const vNulo = (await trx.raw(de(venta).replace(/\$(\d)/g, (_, n) => `:p${n}`), { p1: '2026-09-01', p2: '2026-10-01', p3: [] })).rows;
+    ok(vNulo.filter((r) => r.almacen === null).reduce((s, r) => s + Number(r.revenue), 0) === 9, 'un almacén NULO pasa (sólo se quita lo que se sabe ajeno)');
+    const t2 = await corre(de(tickets));
+    ok(t2.filter((r) => r.almacen === '02').reduce((s, r) => s + r.tickets, 0) === 2, 'los tickets del 02: el folio clonado una vez (C1) + Z1');
+    const sinBase = de(venta).replace(/\n\s*AND NOT COALESCE\(sucursal LIKE 'md\\_%'[^\n]*/, '');
+    ok(sinBase !== de(venta), 'la negativa sí quitó el filtro del texto');
+    const v2Sin = await corre(sinBase);
+    ok(porAlm(v2Sin, '02') === 85, `NEGATIVA: sin el filtro el 02 sale al doble ($${porAlm(v2Sin, '02')})`);
     throw new Error('ROLLBACK');
   }).catch((e) => { if (e.message !== 'ROLLBACK') throw e; });
 })().catch((e) => { fail++; console.log('  ✗ error:', e.message); })

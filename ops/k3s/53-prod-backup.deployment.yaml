@@ -29,6 +29,15 @@
 #    El despliegue construye y publica las imágenes `base-*` que falten en el registro, pero NO
 #    aplica este archivo (`migracion: preparado`): se aplica a mano.
 #
+# ⭐⭐ `[OPS.OFF.2–4]` 2026-12-07 — base-80fc78799219 → base-9c2ff5f842b5: TODO vive sólo en R2
+#    (Edgar: «en el disco no sirve de mucho, si falla el disco se mueren las dos»).
+#    · pgBackRest respalda DIRECTO a R2 (`pgbackrest.conf` + el Secret `pgbackrest-r2` montado en
+#      `/etc/pgbackrest/conf.d`); `pgbackrest-run.sh auto` decide por `info --output=json`.
+#    · `backup-prod.sh` sube el volcado a R2 y lo borra del disco sólo al verificarlo (`r2.sh`).
+#    · `offsite-sync.sh` ya no copia el repositorio: VIGILA desde fuera la edad del último
+#      respaldo, el rezago del WAL y el último volcado en R2, y sube `pgvector-md`.
+#    ⚠️ Aplicar DESPUÉS de que `pg-prod` (52) archive a R2, y con ningún trabajo del cron corriendo.
+#
 # ⛔⛔ `[VL.6.6]` 2026-12-06 — base-5a471bf1791b → base-80fc78799219: `offsite-sync.sh` suma
 #    `RCLONE_CONFIG_R2_NO_HEAD=true`. Sin eso la copia fuera de `md` NO SUBE NADA: R2 devuelve
 #    `x-amz-version-id` en el PUT pero no implementa versionado, y el rclone de Debian 13 relee
@@ -71,9 +80,14 @@ spec:
       labels: { app: backup }
     spec:
       terminationGracePeriodSeconds: 120
+      # [OPS.OFF.2] El Secret `pgbackrest-r2` llega con grupo 999 (0440): pgBackRest corre como
+      # `postgres` (su baja de root en `pgbackrest-run.sh`) y tiene que poder leerlo. `fsGroup` no
+      # toca los hostPath (sólo los volúmenes que k8s administra: el Secret).
+      securityContext:
+        fsGroup: 999
       containers:
         - name: backup
-          image: localhost:5000/trade-prod-backup:base-80fc78799219
+          image: localhost:5000/trade-prod-backup:base-9c2ff5f842b5
           imagePullPolicy: IfNotPresent
           env:
             - { name: TZ, value: America/Mexico_City }
@@ -85,6 +99,7 @@ spec:
             - { name: repo,      mountPath: /var/lib/pgbackrest }
             - { name: repolog,   mountPath: /var/log/pgbackrest }
             - { name: fuera,     mountPath: /secrets-fuera, readOnly: true }
+            - { name: pgbr-r2,   mountPath: /etc/pgbackrest/conf.d, readOnly: true }
           resources:
             requests: { memory: "256Mi", cpu: "100m" }
       volumes:
@@ -104,3 +119,7 @@ spec:
         # en vez de dejar los respaldos locales caídos por una credencial que todavía no existe.
         - name: fuera
           hostPath: { path: /home/superoot/secrets/fuera, type: DirectoryOrCreate }
+        # [OPS.OFF.2] Bucket, llaves y clave del repositorio de pgBackRest en R2. `optional`: sin él
+        # el pod arranca y `pgbackrest-run.sh` late «NO MEDIDO» en vez de quedarse sin cron.
+        - name: pgbr-r2
+          secret: { secretName: pgbackrest-r2, optional: true, defaultMode: 0440 }

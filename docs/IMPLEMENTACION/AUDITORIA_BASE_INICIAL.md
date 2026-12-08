@@ -1330,3 +1330,20 @@ reportaban «al escanear, la Suite captura otro producto».
   a vista. Nada mide qué significa la columna que el escáner cuenta.
 - **Arreglo, sin hacer:** una marca de Kepler que sólo avance con un alta o un cambio real (medirla, no suponerla), o
   retirar esa fuente del aviso. ContPAQi ya cuenta por `id_movimiento` (`[CANON.7.9]`).
+
+---
+
+## Addendum — `AUD-DAT.37`: `sales_daily` suma el almacén 02 dos veces del 2025-01-01 al 2026-01-07 (2026-12-07)
+
+**Estado: arreglo aprobado y empujado el 2026-12-07 (`[CANON.2.1.6]`); el dato se corrige con el nocturno del 2026-12-08 y una corrida a mano esa noche.** Lo encontró la medición C0 de `[CANON.2.1.1]`.
+
+- **Qué pasa:** la base de Kepler de la 03 trae clonada la historia del almacén 02 (mismos folios, mismos importes)
+  hasta el 2026-01-07. `mart.ventas` la carga desde las dos bases y `import-sales-fact` agrupa por almacén: el 02
+  entra dos veces. **90 días, $7.65 M de más**; dic-2025 del 02 publica $6.67 M contra $3.33 M de su base.
+- **Por qué importa:** el pedido de Compras prorratea con la venta de «los próximos 30 días de hace un año», y hoy
+  esa ventana cae entera en el periodo duplicado ($3.24 M de más en el 02).
+- **Por qué nadie lo vio:** cada comparación que se hizo fue ODS contra mart **por sucursal**, y los dos tienen el
+  clon: salen iguales. Un control de paridad no ve un defecto compartido; lo vio el desglose por almacén de un día.
+- **Arreglo:** de cada base sólo sus almacenes, en las dos consultas de `import-sales-fact`. El nocturno corrige 59
+  días; los 31 anteriores piden una corrida a mano (`SALES_FACT_MONTHS=15`). Anexo
+  [`FASE_CANON_ANEXO_VENTA_DESDE_EL_ODS_2026-12-07.md`](FASES/FASE_CANON_ANEXO_VENTA_DESDE_EL_ODS_2026-12-07.md) §6.1.

@@ -204,7 +204,7 @@ L (más).
 | A2 ✅ [`VOCABULARIO_DE_PANTALLA.md`](../../VOCABULARIO_DE_PANTALLA.md) | **Contrato de texto** (parte de la hoja): tuteo; botón = verbo + objeto; ningún párrafo que explique cómo funciona el sistema; vocabulario del usuario y sus abreviaturas únicas (pieza, caja, orden de compra); términos vetados (ODS, latido, carril, testigo, motor, feed, nombres de tablas, códigos ADR y del tracker); todo error pasa por `motivoHttp`; lo no medido se dice con un estado visual, no con una frase | T, M | S | Glosario corto de 30–50 términos |
 | A3 🧪 [`check-texto-pantalla.js`](../../../scripts/check-texto-pantalla.js) | **Compuertas de texto que se ejecutan**: conectar `check-voseo.js`; una nueva para términos vetados, códigos internos y error crudo (sólo reglas sin falsos positivos, con su prueba negativa); `check:montos` también lee el rótulo de la celda | T | S | Conectar voseo y medir el rojo de hoy |
 | A4 🧪 [`check-ficha-pantalla.js`](../../../scripts/check-ficha-pantalla.js) | **La ficha de decisión antes de generar**: las cinco preguntas como plantilla corta en el commit o PR de UI; la compuerta verifica que exista (no que sea buena) | M, G | S | Plantilla de 10 líneas |
-| A5 | **`check:pantalla` deja de exigir la misma receta**: tira de cifras y frescura sólo donde el tipo de pantalla lo pide | G, M | S, tras B1 | — |
+| A5 🧪 [`check-pantalla.js`](../../../scripts/check-pantalla.js) | **`check:pantalla` deja de exigir la misma receta**: tira de cifras y frescura sólo donde el tipo de pantalla lo pide. Lee la tabla firmada de B1; la pieza que el tipo no pide sólo avisa | G, M | S, tras B1 | — |
 
 ### B. Necesita una decisión
 

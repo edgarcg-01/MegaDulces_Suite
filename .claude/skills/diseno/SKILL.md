@@ -134,6 +134,29 @@ Antes de la ficha, escoge el tipo en [`TIPOS_DE_PANTALLA.md`](../../../docs/TIPO
 qué lleva y qué no. Lo decide la pregunta de la persona, no el código vecino. Si necesita dos tipos, son dos
 pantallas. Una pantalla nueva se declara en `scripts/tipos-de-pantalla.json`; `npm run check:tipo-pantalla` la
 revisa. *Cifra: en 41 pantallas leídas el 2026-12-07, 15 hacían el trabajo de dos o tres tipos a la vez.*
+Con el tipo declarado, `check:pantalla` pide la tira de cifras y la edad del dato sólo si el tipo las pide
+(`[EA.2.8]`), y avisa (sin frenar) de la pieza que el tipo no lleva: quítala o di por qué se gana el lugar.
+
+### Un estado nuevo se recorre en TODA la pantalla (2026-12-07)
+
+Al agregar un estado (preconteo, pausa, un folio de otro método), recorre la pantalla completa en ese estado,
+no sólo la pieza nueva: cada sección, la tira de cifras, los permisos (`['counting', 'review']` escrito a mano
+deja fuera al estado nuevo) y cada lista que lo muestra. Y cada texto que promete una consecuencia («se cuenta
+otra vez», «se recuenta todo») se contrasta con el servidor y con el doc de la fase antes de escribirlo. La
+ficha se contesta sobre la pantalla entera, no sobre el diff. *Cifra: el preconteo del 13+13 pasó sus
+compuertas, su ficha y una primera revisión del diff; un agente con ojos nuevos, sobre la pantalla entera,
+encontró tres afirmaciones falsas, entre ellas un sello roto que «se cuenta otra vez» y que en realidad
+quedaba sin quien lo contara.*
+
+### La plataforma: `modern-web-guidance` (2026-12-07)
+
+Va después de la hoja, el tipo y `DESIGN.md`, nunca antes. Cuando la pieza toca una capacidad del navegador
+—diálogo, popover, foco, tabla que se desplaza, container query, formulario y autocompletar, modo oscuro, LCP,
+INP o CLS— busca su guía (`npx -y modern-web-guidance@latest search "<capacidad>"`) antes de inventar la
+solución; sin red, las guías están en `.agents/skills/modern-web-guidance/guides/`. Son HTML, CSS y JS sin
+framework: si chocan con una pieza de «Mercado» (PrimeNG, tokens, primitivos de `libs/`), **gana la nuestra**,
+y de la guía se toma lo que no la contradice (accesibilidad, respaldo para navegadores viejos). No decide qué
+va en la pantalla: eso lo deciden la hoja y el tipo.
 
 ## 1. Antes de escribir una línea: medir la pantalla
 

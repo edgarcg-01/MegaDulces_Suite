@@ -321,6 +321,45 @@ ancha es deliberada y documentada, porque Finanzas captura días después y **ju
 **roto un candado que funciona**. ⛔ La lección, que vale más que el caso: **una coincidencia que parece imposible
 se contrasta contra el algoritmo antes de llamarla defecto.**
 
+### ⭐⭐ Y el corte definitivo de los 13, medido en la cuenta por pagar de Kepler
+
+**Los 13 renglones piden algo de verdad: ninguno está completo.** Se midió el saldo vivo (`kdxe.c20`) de cada
+gasto que frena, no el texto de la pantalla:
+
+| | Qué les falta | Renglones | Monto **con IVA** | Decisión |
+|---|---|---:|---:|---|
+| **1** | El gasto de Finanzas existe y **nadie pagó un peso** (saldo vivo = importe entero) | 7 | **$3,248.02** | **D7** — la Suite escribe el `X-D-26` |
+| **2** | El día está escrito **a medias**: 5 por la propia Suite, 1 por Finanzas (su gasto ya está pagado) | 6 | el resto del día | **D8** — gasto propio por lo que falta |
+
+Los seis sin pagar: Canindo `0000338` $2,342.69 · `0000339` $662.16 · `0000340` $27.29 · La Piedad
+Abastos `0000317` $206.85 · Yurécuaro `0000124` $3.36 y `0000125` $5.67. El séptimo renglón lo aporta
+`0000317`, que frena dos días.
+
+⛔ **Se corrige lo dicho antes en este mismo anexo:** se propuso *sacar de la lista* los días «completos» de Finanzas.
+**No hay ninguno completo** — la pantalla decía «ningún pago capturado todavía» y eso es precisamente lo que falta.
+La propuesta salió de leer la pantalla otra vez en vez de medir; medido, los 13 caben en D7 y D8.
+
+### ⭐⭐ `[CB.62.50]` Por qué la Suite se frenaba a sí misma: re-adivinaba por importe lo que ella escribió
+
+`cruzarConGastos` buscaba **cada** comisión como renglón 611-003 por **importe exacto ±7 días**, incluidos los
+gastos que había escrito la propia Suite. Eso es adivinar un dato que ya se tiene: la bitácora guarda, por grupo, el
+`id` exacto de cada cargo y el folio con que se escribió (`pagos` = `[{cargo, folio}]`).
+
+*Medido en prod el 2026-12-07, el caso que lo muestra: en Canindo, el gasto `0000395` tiene **un** renglón de
+**$759.96**, y en toda la ventana existe **un solo** cargo de ese importe —del 02/12, terminal 175096809— que la
+bitácora asigna al grupo `deposito` del 01/12, ya escrito y pagado con los folios `0000740` y `0000741`.
+El grupo `terminal` de ese mismo día se llevaba ese renglón y quedaba frenado.*
+
+**El arreglo: identidad antes que importe.** Lo que la bitácora reclama se asigna por `id` de cargo y **consume**
+su renglón; lo que nadie reclama se parea por importe como siempre. ⛔ El candado no se relaja: un cargo que sí está
+escrito sigue frenando. Lo que deja de pasar es que lo tome **otro** cargo.
+
+⚠️ **Lo que NO se pudo distinguir, y se dice:** si el grupo `terminal` contenía *ese mismo cargo* (los dos grupos
+se solapan) o uno distinto al que el cruce le dio el renglón ajeno. Hacen falta los grupos que arma la propuesta, y no
+se pudo reproducir fuera del servicio. **La cura no depende de cuál sea**: en los dos casos, consultar la bitácora en
+vez de adivinar por importe da el resultado correcto. ⭐ Se declara porque **dos conclusiones de este mismo día salieron
+mal por rellenar con un patrón lo que faltaba medir**.
+
 ⬜ **NO MEDIDO, y por eso se declara en vez de arreglarse de paso:** el mensaje de `ya_en_kepler`
 («Finanzas ya capturó estos pagos en Kepler») tiene **el mismo defecto por la misma razón** —los pagos salen de
 `kdm1` sin que la consulta pida `c26`—, y la Suite **también escribe** `X-D-26`. No se tocó porque

@@ -14,6 +14,18 @@ description: Protocolo para AUDITAR una pantalla ya construida de esta suite (no
 > **Para quién es esto:** la próxima sesión o el próximo dev que tenga que juzgar una pantalla de
 > esta suite. No enseña a diseñar — eso es [`diseno`](../diseno/SKILL.md) y `DESIGN.md`. Enseña a
 > **encontrar lo que está mal en algo que ya existe**, que es otro oficio.
+>
+> ⭐⭐ **Se audita contra lo mismo con que se construye** (Edgar, 2026-12-07: *«debe existir una de
+> creación y una de auditoría»*): la [hoja corta](../../../docs/REGLAS_DE_INTERFAZ.md), el
+> [vocabulario](../../../docs/VOCABULARIO_DE_PANTALLA.md) y los [tipos de pantalla](../../../docs/TIPOS_DE_PANTALLA.md)
+> se leen enteros (unos 13 KB entre los tres) antes de auditar. Un hallazgo que los contradice cita la
+> regla, el término o el tipo. Si la pantalla cumple los tres y aun así está mal, el hallazgo es de la
+> hoja: se propone el cambio a Edgar, que la firma. La accesibilidad y el rendimiento de una pieza del
+> navegador (diálogo, foco, tabla, INP) se contrastan además con su guía de `modern-web-guidance`, citando su id.
+>
+> ⛔ **Se audita la pantalla ENTERA en cada estado, no el diff**, y la hace alguien que no la construyó. Leer sólo
+> lo que cambió dio «nada que rehacer» en el preconteo del 13+13 (2026-12-07); un agente nuevo, sobre la pantalla
+> entera, encontró tres afirmaciones falsas. Cada texto que promete una consecuencia se contrasta con el servidor.
 
 Nace el **2026-10-20**, de una auditoría de `/finanzas/caja-general` en la que el usuario encontró
 **tres defectos graves que la auditoría no vio**, y los encontró *preguntando*. Cada regla de acá
@@ -445,6 +457,11 @@ cosas»*). Antes de cualquier acento o ratio suelto, contesta con la pantalla vi
    información · si está ligada a otro proceso (¿se ve el folio de origen y de destino?) · si este
    proceso la debe ver. *Caso (2026-10-29): `/compras/oc-abiertas` arrancaba por la orden más vieja y
    no decía de qué requisición salía cada OC; se auditó la celda y no se hizo esta pregunta.*
+0b. **El tipo de la pantalla** ([`TIPOS_DE_PANTALLA.md`](../../../docs/TIPOS_DE_PANTALLA.md)): el que declara en
+   `scripts/tipos-de-pantalla.json` o, si no declara, el que decide la pregunta de la persona. Contrasta lo que
+   va arriba, lo que lleva y lo que no lleva contra la anatomía de su tipo. Una pantalla que hace el trabajo
+   de dos tipos es hallazgo de **estructura**, no de detalle. *Cifra: de 41 pantallas leídas el 2026-12-07,
+   15 hacían el de dos o tres.*
 1. **Estructura:** ¿cuánto de la primera pantalla es marco y cuánto trabajo? (medir dónde empieza el trabajo).
 2. **Jerarquía:** mide la escala tipográfica REAL de lo que contesta la pantalla contra lo que la rodea.
    Si un encabezado de columna es más grande que el veredicto, ése es el hallazgo principal.
@@ -492,6 +509,9 @@ done
 # 2 · El contrato de producto (10 reglas). Desde [AUD.3] frena el push si sumás una falla NUEVA.
 npm run check:pantalla -- <modulo>     # una, con chequeo de tipos (~10 s)
 npm run check:pantalla                 # el barrido: sólo lo nuevo pone rojo
+#   desde [EA.2.8] la receta depende del tipo; un aviso TIP.* se lee como pregunta, no como falla
+npm run check:tipo-pantalla            # el tipo declarado existe en la tabla firmada
+npm run check:texto                    # texto prohibido por el vocabulario: código interno, tablas, error crudo
 
 # 3 · Las compuertas estáticas
 npm run check:templates                # el literal cierra, el CSS parsea

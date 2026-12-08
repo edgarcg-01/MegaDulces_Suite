@@ -94,3 +94,62 @@ C3 no aplica: ninguna pantalla cambia; cambian los números que ya muestran (lo 
 | **D-V2** | Al repuntar, `sales_daily` cambia en los 31 sucursal-días que hoy están mal (y lo que salga en 13 meses). El pedido de Compras usa esa venta. ¿Se avisa a Compras antes? | **Sí**: el número de C0 por sucursal, antes de soltar |
 | **D-V3** | D4 (Canindo al ODS): ¿quién y cuándo? Sin D4, el mart vive por el push | Dueño y fecha de Edgar |
 | **D-V4** | Dueño y cierre comprometido de `[CANON.2.1]` | De Edgar |
+
+---
+
+## 6. C0 medido en 13 meses (`[CANON.2.1.1]`, 2026-12-07)
+
+Misma huella por renglón de `[CANON.7.6]` (almacén, folio, forma de pago, sku, producto, unidad, cantidad, precio,
+importe, documento), ahora del **2025-11-01 al 2026-12-06**, por (sucursal, día): `kepler_ods.kdm1/kdm2` en `pg-prod`
+contra `mart.ventas` en `pgvector-md` (`kepler_consolidado`). Sólo lectura; 1–5 s por mes.
+
+| | sucursal-días |
+|---|---:|
+| Comparados | **1,799** |
+| Iguales al renglón | **1,642** (91.3 %) |
+| Distintos | **155** |
+| Sólo en el ODS | **2** |
+| Sólo en el mart | **0** |
+
+**Los 157 distintos, arbitrados contra la base de cada sucursal** (`dblink` desde `kepler_consolidado`, la misma huella):
+**la base coincide con el ODS en 157 y con el mart en 0.** Neto en 13 meses: el ODS trae **$1.55 M más** sobre $298 M.
+
+| Familia | Días | Qué es |
+|---|---:|---|
+| 02 y 03, nov–dic 2025 | 51 + 51 | el mart no trae el documento **tipo 8** de esos meses (la carga vieja no lo tenía); la base y el ODS sí |
+| 08, sep–nov 2026 | 35 | lo que Kepler corrigió después de los 7 días que el mart rehace (es la familia de `[CANON.7.6]`) |
+| 06, ago–nov 2026 | 8 | ídem, con el mart **más alto** (cancelaciones posteriores) |
+| 03, 13-mar y 25/26-abr 2026 | 3 | miles de renglones que el mart nunca recibió ($466 K) |
+| Sueltos (01, 02, 03, 07, 08) | 9 | un día cada uno; dos son días que el mart no tiene (07 el 20-abr, 08 el 10-sep) |
+
+⚠️ **El instrumento tuvo un falso en su primera corrida, y se declara:** en Windows `m_2026-11.out` y `M_2026-11.out`
+son el mismo archivo; el análisis dejó fuera el noviembre del mart y pintó **240 sucursal-días «sólo en el ODS» por
+$64.9 M**. Se corrigió leyendo los nombres sin distinguir mayúsculas; el resultado de arriba es el corregido.
+
+### 6.1 Un defecto que la comparación NO podía ver: el almacén 02 al doble en `sales_daily` (`[CANON.2.1.6]`)
+
+La huella compara ODS contra mart **por sucursal**, y los dos tienen el mismo defecto, así que salen «iguales».
+
+- **Qué es:** la base de la **03** (`192.168.40.40/md_03`) trae **clonada la historia del almacén 02** — mismos folios,
+  mismos importes— del **2025-01-01 al 2026-01-07**. Es la única pareja (sucursal `md_NN`, almacén ajeno) del mart:
+  **90 días, 114,068 renglones, $7.65 M**.
+- **Por qué duplica:** `import-sales-fact` agrupa `mart.ventas_enriched` **por almacén** y suma, sin mirar de qué
+  base vino el renglón. El 02 entra desde `md_02` y desde `md_03`.
+- **Medido en `analytics.sales_daily`:** el 02 en dic-2025 publica **$6,667,585** contra **$3,334,096** de su base;
+  2025-11-25, $140,042 contra $70,021. El exceso total es **$7,605,484.19**, al centavo lo que el filtro quita.
+- **A quién le pega HOY:** el pedido de Compras (`/compras/pedido`, el detalle por producto) lee 24 meses de
+  `sales_daily` y prorratea con **«los próximos 30 días de hace un año»**: hoy esa ventana es del 2025-12-07 al
+  2026-01-06, **entera dentro del periodo duplicado** ($3.24 M de más en el 02). También el ABC y lo demás que lee
+  `sales_daily` en esas fechas.
+- **A quién NO:** `mv_sales_blended` (la mayoría de las pantallas) publica el 02 de dic-2025 en **$3.54 M** —su base
+  más el tipo 8—: la ruta del ODS no duplica.
+- **El arreglo** (aprobado por Edgar el 2026-12-07 y empujado): de cada base `md_NN` sólo se toman sus propios almacenes
+  (`split_part(almacen,'-',1) = NN`; los sub-almacenes `01-00N` de la 01 pasan, un almacén nulo pasa). La prueba
+  `test-localdb-sales-fact-rutas-una-vez.js` lleva 15 casos, con la negativa: sin el filtro el 02 sale al doble.
+  Contra el mart real, la consulta del archivo con y sin el filtro difiere **sólo en el 02**: −$1,648,721.65 (oct),
+  −$2,104,908.85 (nov), −$3,334,095.99 (dic), −$517,757.70 (ene).
+- **Cuándo se corrige el dato:** el nocturno rehace 13 meses (desde el 2025-11-08): **59 días, −$5.29 M** la primera
+  noche después de soltar. Lo de antes (**31 días, −$2.34 M**, del 2025-01-01 y del 9-oct al 7-nov de 2025) queda
+  fuera de la ventana: una corrida a mano con `SALES_FACT_MONTHS=15`, por mes como el nocturno.
+- ⛔ **Si se sigue el camino A, el filtro va también en la consulta sobre el ODS**: el ODS trae el mismo clon bajo
+  la sucursal 03.

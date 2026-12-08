@@ -2,7 +2,8 @@ import { frenoDelRegistro, type CfdiParaNorma } from '@megadulces/contracts/fina
 import { armarSolicitudKepler } from '../../expense-proofs/solicitud-kepler/solicitud-kepler.armador';
 import { CONCEPTOS_DEL_FRENTE, entregasDeLaCompra, type CompraTarjeta, type FacturaRecibida, type ParteReparto } from './compras-tarjeta.armador';
 import {
-  antesDeEscribir, confirmacionDeFila, cuerpoAConfirmacion, dialQueCierra, dtoDeFila, escrituraDeComprasEncendida,
+  antesDeEscribir, confirmacionAutomatica, confirmacionDeFila, cuerpoAConfirmacion, dialQueCierra, dtoDeFila, escrituraAutomaticaDeCompras,
+  escrituraDeComprasEncendida, QUIEN_AUTOMATICO,
   type FilaCompraKepler,
 } from './compras-tarjeta.motor';
 import type { CompraPropuesta } from './compras-tarjeta.query';
@@ -48,6 +49,50 @@ describe('[CB.112] la norma fiscal decide la factura, no un filtro escrito a man
   });
   it('⛔ S01 sí la frena aunque esté vigente: eso lo decide la norma al confirmar, no las candidatas', () => {
     expect(frenoDelRegistro(cfdi({ receptor_uso_cfdi: 'S01' }), 'gasto', '2026-12-07')?.veredicto).toBe('requiere_autorizacion');
+  });
+});
+
+describe('[CB.112] DTJ5 «sin intervención»: sólo la propuesta COMPLETA se escribe sola', () => {
+  const completa = (o: Partial<NonNullable<CompraPropuesta['propuesta']>> = {}): CompraPropuesta => propuesta({
+    estado: 'por_confirmar',
+    propuesta: {
+      compra: compra(), sucursal: { valor: '00', evidencia: 5, de: 5 }, acreedor: { valor: 'G0042', evidencia: 5, de: 5 },
+      factura: { estado: 'una', factura: FACTURA }, pendientes: [],
+      reparto: { partes: [parte(TRASPASO, 1000), parte(VENTAS, 699.55)], de: { sucursal: '00', folio: '0000001', fecha: '2026-11-01' }, base: 'tarjeta_y_comercio', evidencia: 3, de_total: 3 },
+      ...o,
+    },
+  });
+  it('el dial nace apagado: sólo «encendida» exacta', () => {
+    expect(escrituraAutomaticaDeCompras({})).toBe(false);
+    expect(escrituraAutomaticaDeCompras({ KEPLER_COMPRAS_TARJETA_AUTO: 'encendida' })).toBe(true);
+  });
+  it('CONTROL: la propuesta completa, con su factura sin freno → se confirma sola, como «SUITE (automático)»', () => {
+    const r = confirmacionAutomatica(completa(), FACTURA, '2026-12-07T18:00:00.000Z');
+    expect(r).toEqual({ ok: true, conf: {
+      compra: LINEA, sucursal: '00', acreedor: 'G0042', partes: [parte(TRASPASO, 1000), parte(VENTAS, 699.55)], factura: { uuid: UUID },
+      confirmadaPor: QUIEN_AUTOMATICO, confirmadaEn: '2026-12-07T18:00:00.000Z',
+    } });
+    // y lo que confirma, lo acepta la misma entrega que una persona
+    expect(r.ok && entregasDeLaCompra(compra(), r.conf, { factura: FACTURA, banco: 'BANBAJIO', capturadaEn: { fecha: '2026-12-07', hora: '18:00' } }).ok).toBe(true);
+  });
+  it('⛔ con UN pendiente no se escribe sola: la Suite no adivina', () => {
+    expect(confirmacionAutomatica(completa({ pendientes: ['la factura del comercio no ha llegado'] }), FACTURA, 'x'))
+      .toEqual({ ok: false, motivo: 'la factura del comercio no ha llegado' });
+  });
+  it('⛔ sin sucursal, sin acreedor, sin reparto o con varias facturas: incompleta', () => {
+    for (const o of [{ sucursal: null }, { acreedor: null }, { reparto: null }, { factura: { estado: 'varias' as const, candidatas: [] } }]) {
+      expect(confirmacionAutomatica(completa(o as never), FACTURA, 'x').ok).toBe(false);
+    }
+  });
+  it('⛔ la factura que frena la norma, la que no se pudo leer o una distinta a la propuesta: no', () => {
+    expect(confirmacionAutomatica(completa(), { ...FACTURA, freno: 'Es S01' }, 'x')).toEqual({ ok: false, motivo: 'la factura no sirve para registrar el gasto: Es S01' });
+    expect(confirmacionAutomatica(completa(), null, 'x').ok).toBe(false);
+    expect(confirmacionAutomatica(completa(), { ...FACTURA, uuid: 'bbbbbbbb-bbbb-4ccc-8ddd-0123456789ab' }, 'x').ok).toBe(false);
+  });
+  it('⛔ lo que ya está en Kepler, detenido o fuera del frente no se confirma solo', () => {
+    for (const estado of ['ya_en_kepler', 'detenida', 'fuera_del_frente', 'confirmada'] as const) {
+      expect(confirmacionAutomatica({ ...completa(), estado }, FACTURA, 'x').ok).toBe(false);
+    }
   });
 });
 

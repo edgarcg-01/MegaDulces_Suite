@@ -58,6 +58,7 @@ const BASES = {
     'ops/prod/pgbackrest.conf',
     'ops/prod/crontab.backup',
     'ops/prod/offsite-sync.sh', // [OPS.OFF.1] la copia fuera de md (R2)
+    'ops/prod/r2.sh', // [OPS.OFF.3] credencial, remotos y subida verificada a R2
   ],
 };
 

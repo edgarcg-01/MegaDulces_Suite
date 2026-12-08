@@ -272,14 +272,8 @@ export async function confirmar(
     const ent = entregasDeLaCompra(c.compra, conf, { factura, banco: c.banco, capturadaEn: { fecha: hoy, hora } });
     if (!ent.ok) return { ok: false as const, motivos: ent.motivos };
 
-    const campos = {
-      account_label: c.compra.cuenta, bank_date: c.compra.fechaBanco, purchase_date: c.compra.fechaCompra, amount: c.importe,
-      kepler_branch: conf.sucursal, creditor: conf.acreedor, parts: JSON.stringify(conf.partes),
-      invoice_uuid: conf.factura === 'sin_factura' ? null : conf.factura.uuid, without_invoice: conf.factura === 'sin_factura',
-      unit: conf.unidad ?? null, confirmed_by: quien.id, confirmed_by_name: conf.confirmadaPor, confirmed_at: ahora,
-      status: 'confirmada', attempts: 0, next_at: null, note: previo ? 'Corregida por una persona: la escribe la siguiente pasada' : 'Confirmada por una persona: la escribe la siguiente pasada',
-      updated_by: quien.id,
-    };
+    const campos = camposDeConfirmacion(c, conf, quien.id, ahora,
+      previo ? 'Corregida por una persona: la escribe la siguiente pasada' : 'Confirmada por una persona: la escribe la siguiente pasada');
     await trx(TABLA).insert({ tenant_id: dep.tenantId, statement_line_id: conf.compra, ...campos, created_by: quien.id })
       .onConflict(['tenant_id', 'statement_line_id']).merge({ ...campos, updated_at: trx.fn.now() });
     // Dentro de la transacción: Postgres entrega el aviso sólo si la confirmación quedó.
@@ -287,6 +281,99 @@ export async function confirmar(
     const [fila] = await leerBitacora(trx, dep.tenantId, { ids: [conf.compra] });
     return { ok: true as const, escritura: dtoDeFila(fila) };
   });
+}
+
+/** Lo que se guarda de una confirmación, la dé una persona o la Suite. Una sola forma para los dos caminos. */
+function camposDeConfirmacion(c: CompraPropuesta, conf: ConfirmacionCompra, quienId: string | null, ahora: string, nota: string): Record<string, unknown> {
+  const compra = c.compra as NonNullable<CompraPropuesta['compra']>;
+  return {
+    account_label: compra.cuenta, bank_date: compra.fechaBanco, purchase_date: compra.fechaCompra, amount: c.importe,
+    kepler_branch: conf.sucursal, creditor: conf.acreedor, parts: JSON.stringify(conf.partes),
+    invoice_uuid: conf.factura === 'sin_factura' ? null : conf.factura.uuid, without_invoice: conf.factura === 'sin_factura',
+    unit: conf.unidad ?? null, confirmed_by: quienId, confirmed_by_name: conf.confirmadaPor, confirmed_at: ahora,
+    status: 'confirmada', attempts: 0, next_at: null, note: nota, updated_by: quienId,
+  };
+}
+
+// ── La escritura sin intervención (DTJ5, Edgar 2026-12-07) ─────────────────────────────────────────────────────
+
+/**
+ * ⭐ **DTJ5 cambió el 2026-12-07** (Edgar: *«que se escriba sola y la gente solo revisa que esté bien»* y *«sin
+ * intervención»*): la compra cuya propuesta está COMPLETA se escribe sola, sin que nadie la confirme antes. Nace
+ * apagado, aparte del freno global, para poder volver a «confirmar antes» sin tocar código.
+ *
+ * ⚠️ Lo que eso significa, dicho cuando se decidió: el reparto propuesto acierta exacto en ≈ 48 % de las compras (la
+ * sombra de `[CB.112]`); el dinero, la cuenta y la factura cuadran siempre, pero el costo por departamento puede quedar
+ * mal y sólo lo ve quien revisa. Por eso la Suite marca lo que escribió sola (`QUIEN_AUTOMATICO`).
+ */
+export function escrituraAutomaticaDeCompras(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (env['KEPLER_COMPRAS_TARJETA_AUTO'] ?? '').trim() === 'encendida';
+}
+
+/** Quién «confirma» lo que la Suite escribe sola: va a `c48` de la solicitud y a la bitácora, para revisarlo. */
+export const QUIEN_AUTOMATICO = 'SUITE (automático)';
+/** Cuántos días hacia atrás mira la escritura automática, además del corte de DTJ3 de cada cuenta. */
+export const DIAS_AUTOMATICO = 60;
+
+/**
+ * ¿Esta compra se puede escribir sola? Sólo si la propuesta de la Suite está COMPLETA: sucursal, acreedor, una sola
+ * factura sin freno de la norma, un reparto, y ni un pendiente. ⛔ Lo que la Suite no sabe (tarjeta sin historia,
+ * comercio sin acreedor, varias facturas, la factura que no ha llegado) NO se escribe solo: se adivinaría. Puro.
+ */
+export function confirmacionAutomatica(
+  c: CompraPropuesta, factura: FacturaRecibida | null, ahora: string,
+): { ok: true; conf: ConfirmacionCompra } | { ok: false; motivo: string } {
+  if (c.estado !== 'por_confirmar' || !c.compra || !c.propuesta) return { ok: false, motivo: `la compra está «${c.estado}»` };
+  const p = c.propuesta;
+  if (p.pendientes.length) return { ok: false, motivo: p.pendientes.join(' · ') };
+  if (!p.sucursal || !p.acreedor || !p.reparto || p.factura.estado !== 'una') return { ok: false, motivo: 'la propuesta está incompleta' };
+  if (!factura) return { ok: false, motivo: 'la factura propuesta no está en las facturas recibidas' };
+  if (t(factura.uuid).toLowerCase() !== t(p.factura.factura.uuid).toLowerCase()) return { ok: false, motivo: 'la factura leída no es la propuesta' };
+  if (t(factura.freno)) return { ok: false, motivo: `la factura no sirve para registrar el gasto: ${t(factura.freno)}` };
+  return {
+    ok: true,
+    conf: {
+      compra: c.id, sucursal: p.sucursal.valor, acreedor: p.acreedor.valor, partes: p.reparto.partes,
+      factura: { uuid: t(factura.uuid).toLowerCase() }, confirmadaPor: QUIEN_AUTOMATICO, confirmadaEn: ahora,
+    },
+  };
+}
+
+const masDias = (fecha: string, n: number): string => new Date(Date.parse(`${fecha}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * DTJ5: la Suite confirma SOLA cada compra por confirmar cuya propuesta está completa, dentro de los diales (sucursal
+ * encendida, cuenta con fecha de cambio de manos). Lo que no puede, lo cuenta como «espera a una persona». Una compra
+ * que ya tiene renglón en la bitácora —la confirmó una persona, o la Suite antes— no se toca: gana lo que ya está.
+ */
+async function autoconfirmar(
+  dep: DependenciasPasada, r: ResultadoPasadaCompras, interruptores: ReadonlyMap<string, Interruptor>,
+  cuentas: ReadonlyMap<string, string>, hoy: string, hora: string, ahora: () => string,
+): Promise<void> {
+  const limite = masDias(hoy, -DIAS_AUTOMATICO);
+  const primera = [...cuentas.values()].sort()[0] ?? hoy;
+  const desde = primera > limite ? primera : limite;
+  const p = await dep.run((trx) => dep.leerCompras(trx, desde, hoy, new Map()));
+  if (!p.medido) { r.fallas.push(`Sin escritura automática: ${p.motivo ?? 'no se pudo leer la propuesta'}`); return; }
+  const enBitacora = new Set((await dep.run((trx) => leerBitacora(trx, dep.tenantId, { desde, hasta: hoy }))).map((f) => f.statement_line_id));
+  for (const c of p.compras) {
+    if (c.estado !== 'por_confirmar' || !c.compra || enBitacora.has(c.id)) continue;
+    const suc = t(c.propuesta?.sucursal?.valor);
+    const etiqueta = `${suc || 's/suc'} ${c.fecha_banco} $${c.importe.toFixed(2)}`;
+    if (suc && dialQueCierra({ kepler_branch: suc, account_label: c.cuenta, bank_date: c.fecha_banco }, interruptores, cuentas)) { r.esperando++; continue; }
+    const pf = c.propuesta?.factura;
+    const factura = pf?.estado === 'una' ? await dep.run((trx) => dep.leerFactura(trx, pf.factura.uuid)) : null;
+    const a = confirmacionAutomatica(c, factura, ahora());
+    if (!a.ok) { r.esperan_persona++; continue; }
+    // La MISMA validación que una confirmación de persona y que el escritor: lo que no podría escribirse no entra.
+    const ent = entregasDeLaCompra(c.compra, a.conf, { factura, banco: c.banco, capturadaEn: { fecha: hoy, hora } });
+    if (!ent.ok) { r.esperan_persona++; r.fallas.push(`${etiqueta}: no se escribe sola — ${ent.motivos.join(' · ')}`); continue; }
+    const campos = camposDeConfirmacion(c, a.conf, null, ahora(),
+      'Escrita sola: la propuesta de la Suite, completa y sin cambios (DTJ5, Edgar 2026-12-07: «sin intervención»). Revisar el reparto');
+    const ins = await dep.run((trx) => trx(TABLA).insert({ tenant_id: dep.tenantId, statement_line_id: c.id, ...campos, created_by: null })
+      .onConflict(['tenant_id', 'statement_line_id']).ignore().returning('id'));
+    if ((ins as unknown[]).length) r.automaticas++;
+  }
 }
 
 // ── La pasada ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -300,6 +387,8 @@ export interface EscritoresKepler {
 export interface DependenciasPasada extends DependenciasCompras {
   /** `escrituraDeComprasEncendida(process.env)`. */
   encendida: boolean;
+  /** `escrituraAutomaticaDeCompras(process.env)`: la propuesta completa se escribe sin confirmación (DTJ5). */
+  automatico?: boolean;
   escritores: EscritoresKepler;
 }
 
@@ -314,6 +403,10 @@ export interface ResultadoPasadaCompras {
   declarados: number;
   /** Las que esperan un dial (sucursal apagada, cuenta sin fecha, tope): no cuentan como intento. */
   esperando: number;
+  /** `[DTJ5]` Las que la Suite confirmó sola en esta pasada (su propuesta estaba completa). */
+  automaticas: number;
+  /** `[DTJ5]` Las que NO se pueden escribir solas: la Suite no sabe algo y no lo adivina. Esperan a una persona. */
+  esperan_persona: number;
   /** Lo que no se escribió, con su porqué (para el registro del worker). */
   fallas: string[];
 }
@@ -364,7 +457,7 @@ export function antesDeEscribir(f: FilaCompraKepler, c: CompraPropuesta | undefi
  */
 export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: string): Promise<ResultadoPasadaCompras> {
   const ahora = dep.ahora ?? (() => new Date().toISOString());
-  const r: ResultadoPasadaCompras = { apagado: false, motivos: [], candidatos: 0, escritos: 0, cedidos: 0, rechazados: 0, en_duda: 0, declarados: 0, esperando: 0, fallas: [] };
+  const r: ResultadoPasadaCompras = { apagado: false, motivos: [], candidatos: 0, escritos: 0, cedidos: 0, rechazados: 0, en_duda: 0, declarados: 0, esperando: 0, automaticas: 0, esperan_persona: 0, fallas: [] };
   if (!dep.encendida) { r.apagado = true; r.motivos.push('La escritura de compras con tarjeta a Kepler está apagada (KEPLER_COMPRAS_TARJETA)'); return r; }
 
   const leido = await dep.run(async (trx) => {
@@ -390,7 +483,19 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
   r.declarados = leido.agotadas;
   if (![...leido.interruptores.values()].some((x) => x.encendida)) { r.apagado = true; r.motivos.push(`Ninguna sucursal tiene encendido el interruptor ${TIPO_INTERRUPTOR}`); }
   if (!leido.cuentas.size) { r.apagado = true; r.motivos.push('Ninguna cuenta tiene fecha de cambio de manos (DTJ3): todas las sigue capturando Finanzas'); }
-  if (r.apagado || !leido.cola.length) return r;
+  if (r.apagado) return r;
+
+  // ⭐ DTJ5 «sin intervención»: antes de la cola, la Suite confirma SOLA lo que su propuesta ya sabe entero. Pasa por la
+  // misma `entregasDeLaCompra` que una confirmación de persona, y entra a la misma bitácora: desde ahí es una compra
+  // confirmada más, con los mismos candados.
+  if (dep.automatico) {
+    await autoconfirmar(dep, r, leido.interruptores, leido.cuentas, hoy, hora, ahora);
+    if (r.automaticas) leido.cola = await dep.run(async (trx) => (await trx(TABLA).where({ tenant_id: dep.tenantId })
+      .whereIn('status', ESTADOS_RETOMABLES as string[]).where('attempts', '<', TOPE_INTENTOS)
+      .where((w: Knex.QueryBuilder) => w.whereNull('next_at').orWhere('next_at', '<=', trx.fn.now()))
+      .orderBy([{ column: 'bank_date' }, { column: 'id' }]).limit(TOPE_POR_PASADA).select(COLUMNAS(trx))) as FilaCompraKepler[]);
+  }
+  if (!leido.cola.length) return r;
 
   // Las que esperan un dial no se leen ni se reclaman: no son un intento.
   const listas: FilaCompraKepler[] = [];
@@ -504,7 +609,8 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
         continue;
       }
       await anotar(f.id, { status: 'escrito', kepler_pagos: rp.kepler.folios, written_at: ahora(), next_at: null,
-        note: `Escrita por la Suite: solicitud ${solicitud}, gasto ${gasto}, pago ${rp.kepler.folios.join(', ')}` });
+        // DTJ5: lo que escribió sola lo dice también al final, para que quien revisa lo encuentre.
+        note: `Escrita por la Suite${f.confirmed_by_name === QUIEN_AUTOMATICO ? ' sin confirmación de una persona (DTJ5): revisar el reparto' : ''}: solicitud ${solicitud}, gasto ${gasto}, pago ${rp.kepler.folios.join(', ')}` });
       r.escritos++;
     } catch (err) {
       // Un escritor que revienta sin decir qué pasó: el COMMIT pudo salir. No se reintenta sin buscar.

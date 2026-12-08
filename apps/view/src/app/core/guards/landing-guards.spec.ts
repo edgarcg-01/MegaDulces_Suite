@@ -50,6 +50,13 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // días que la persona ya ve en Cortes: sin verlos no hay qué confirmar, y la API de la pestaña (días, simular, pólizas)
   // exige FINANCE_CORTES_VER. Medido en prod el 2026-12-02: 0 de 45 roles activos tienen la llave (D7, sin repartir) y 13
   // tienen VER; quien la reparta la da junto con VER, así que NINGUNO rebota.
+  // `[CB-TR.5]` y `[CB.112]` Confirmar un traspaso o el reparto de una compra con tarjeta es una ACCIÓN sobre lo que la
+  // persona ya ve en Bancos: sin verlo no hay qué confirmar. Medido en prod el 2026-12-07: los 4 roles con cada llave
+  // (tesoreria, finanzas, finanzas_operativo, superadmin) tienen FINANCE_BANK_VER y no hay excepciones por usuario, así
+  // que NINGUNO rebota. La de traspasos estaba sin declarar desde CB-TR.5: esta prueba no corría porque `view` no salía
+  // afectada, y la destapó el commit de CB.112 al tocar contracts.
+  { perm: Permission.FINANCE_BANK_TRASPASO_CONFIRMAR, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER (los 4 roles con la llave la tienen)' },
+  { perm: Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER (los 4 roles con la llave la tienen)' },
   { perm: Permission.FINANCE_CORTES_CONVERTIR, url: '/finanzas/cortes-sucursales', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_CORTES_VER (hoy ningún rol tiene la llave: D7)' },
   // `[ALC]` Escribir la ficha del cliente en Kepler es una ACCIÓN sobre una solicitud ya lista:
   // sin ver el alta no hay nada que escribir. Medido en prod el 2026-11-15: los 42 roles que

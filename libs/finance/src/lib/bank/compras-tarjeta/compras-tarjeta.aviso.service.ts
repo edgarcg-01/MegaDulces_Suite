@@ -76,7 +76,7 @@ export class ComprasTarjetaAvisoService implements OnModuleInit, OnModuleDestroy
         const r = await this.tenantCtx.run({ tenantId, roleName: 'system' }, () => this.escritor.pasada());
         const nota = r.apagado
           ? `apagada: ${r.motivos.join(' · ')}`
-          : `${r.escritos}/${r.candidatos} escritas · ${r.cedidos} cedidas · ${r.rechazados} rechazadas · ${r.en_duda} en duda · ${r.esperando} esperando un dial · ${r.declarados} declaradas`;
+          : `${r.escritos}/${r.candidatos} escritas · ${r.automaticas} confirmadas solas · ${r.esperan_persona} esperan a una persona · ${r.cedidos} cedidas · ${r.rechazados} rechazadas · ${r.en_duda} en duda · ${r.esperando} esperando un dial · ${r.declarados} declaradas`;
         this.logger.log(`compras con tarjeta a Kepler: ${nota}`);
         for (const f of r.fallas) this.logger.warn(`compras con tarjeta a Kepler (tenant ${tenantId}): ${f}`);
         await latirCron(this.knex, {
