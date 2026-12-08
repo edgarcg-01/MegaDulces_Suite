@@ -83,6 +83,20 @@ export class Recuento13Controller {
     return this.service.estado(id);
   }
 
+  /*
+    `[ICR.13+13.RC]` Recontar TODO lo de un contador que contó poco: lo decide el supervisor del folio (Edgar,
+    2026-12-07). Sin cantidades en la respuesta. El servicio exige además la asignación de supervisor en ESE folio,
+    y el modelo decide si la persona califica antes de escribir.
+  */
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/recuento-completo')
+  @UseGuards(RolesGuard)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'El supervisor ordena recontar todo lo de un contador que contó pocos renglones (en vez de su muestra) — ICR.13+13' })
+  recuentoCompleto(@Param('id') id: string, @Body() dto: { user_id: string }): Promise<{ ordenado: true; user_id: string; motor: 'al_dia' | 'NO_MEDIDO' }> {
+    return this.service.ordenarRecuentoCompleto(id, dto?.user_id);
+  }
+
   // `[ICR.13+13.O6.C3]` El supervisor del folio sí puede pedirlo: deja huella, y con ella el modelo ya no le da ese recuento.
   @SupervisorDelFolioPuede()
   @Post(':id/trece/teorico')

@@ -22,7 +22,7 @@ const CANTIDADES = [-5, -1, 0, 0.5, 1, 1.5, 2, 3, 9, 10, 11, 48, 49, 50, 51, 52,
 describe('[ICR.13+13.O8] el plan B (sin base): cada copia de una regla contra su original', () => {
   it('los parámetros que copia son los de la especificación', () => {
     for (const k of Object.keys(planB.PARAMETROS)) expect(planB.PARAMETROS[k], k).toBe(PARAMETROS_13_13[k as keyof Parametros13]);
-    expect(Object.keys(planB.PARAMETROS).sort()).toEqual(['barrido_cada', 'muestra_por_ronda', 'recuento_completo_hasta', 'tolerancia_min_piezas', 'tolerancia_pct']);
+    expect(Object.keys(planB.PARAMETROS).sort()).toEqual(['barrido_cada', 'muestra_por_ronda', 'recuento_completo_automatico', 'recuento_completo_hasta', 'tolerancia_min_piezas', 'tolerancia_pct']);
   });
 
   it('la tolerancia y «coinciden» dan lo mismo en toda la rejilla', () => {
@@ -149,6 +149,11 @@ function folioAMano() {
     personas: { ana: 'Ana', beto: 'Beto', rita: 'Rita' } as Record<string, string>,
   };
 }
+/** `[ICR.13+13.RC]` El mismo folio, abierto con la regla de antes (el recuento completo de quien contó poco, automático). */
+function automatico<T extends { folio: { parametros: unknown } }>(l: T): T {
+  return { ...l, folio: { ...l.folio, parametros: { ...planB.PARAMETROS, recuento_completo_automatico: 1 } } };
+}
+
 /** El folio a mano, con N productos anotados todos por Ana en el anaquel A1 (uno por renglón). */
 function folioDeAna(n: number) {
   const l = folioAMano();
@@ -289,8 +294,8 @@ describe('[ICR.13+13.O8] el plan B (sin base): las listas de un folio escrito a 
     expect(muestraDeAna(planB.armar(l2)).renglones_suyos).toBe(antes.renglones_suyos + 1);
   });
 
-  it('la muestra: 26 renglones o menos se recuentan completos, y el nivel declarado vacío es un renglón de quien lo declaró', () => {
-    const r = planB.armar(folioAMano());
+  it('la muestra (folio de la regla automática): 26 renglones o menos se recuentan completos, y el nivel declarado vacío es un renglón de quien lo declaró', () => {
+    const r = planB.armar(automatico(folioAMano()));
     const beto = r.muestra.find((m: any) => m.persona === 'beto');
     expect(beto).toMatchObject({ estado: 'recuento_completo', renglones_suyos: 3 });
     expect(beto.renglones.map((x: any) => `${x.nivel.codigo}|${x.producto?.clave ?? 'VACÍO'}`)).toEqual(['TA021|K001', 'TA021|K004', 'TA022|VACÍO']);
@@ -299,11 +304,11 @@ describe('[ICR.13+13.O8] el plan B (sin base): las listas de un folio escrito a 
     expect(r.muestra.map((m: any) => m.persona)).toEqual(['ana', 'beto']);
   });
 
-  it('⛔ la frontera: con 26 renglones exactos se recuenta TODO; con 27 ya es muestra de 13', () => {
-    const con26 = muestraDeAna(planB.armar(folioDeAna(26)));
+  it('⛔ la frontera (folio de la regla automática): con 26 renglones exactos se recuenta TODO; con 27 ya es muestra de 13', () => {
+    const con26 = muestraDeAna(planB.armar(automatico(folioDeAna(26))));
     expect(con26).toMatchObject({ estado: 'recuento_completo', renglones_suyos: 26 });
     expect(con26.renglones.length).toBe(26);
-    const con27 = muestraDeAna(planB.armar(folioDeAna(27)));
+    const con27 = muestraDeAna(planB.armar(automatico(folioDeAna(27))));
     expect(con27).toMatchObject({ estado: 'muestra', renglones_suyos: 27 });
     expect(con27.renglones.length).toBe(13);
   });
@@ -365,5 +370,22 @@ describe('[ICR.13+13.O8] el plan B (sin base): las listas de un folio escrito a 
     const r = planB.armar(l);
     expect(r.recuento.map((x: any) => `${x.clave}:${x.en_el_sistema}`)).toEqual(['K002:tomada', 'K004:sin tarea']);
     expect(r.busqueda[0].en_el_sistema).toBe('hecha');
+  });
+});
+
+describe('[ICR.13+13.RC] plan B: el recuento completo de quien contó poco lo ordena el supervisor', () => {
+  it('por omisión quien contó poco lleva su MUESTRA; con la orden del supervisor, recuento completo de todo lo suyo', () => {
+    const sin = muestraDeAna(planB.armar(folioDeAna(20)));
+    expect(sin).toMatchObject({ estado: 'muestra', renglones_suyos: 20 });
+    expect(sin.renglones.length).toBe(13);
+    const l = folioDeAna(20);
+    const conOrden = { ...l, roles: l.roles.map((x: any) => (x.user_id === 'ana' && x.rol === 'counter' ? { ...x, full_recount_ordered_at: hora(30) } : x)) };
+    const con = muestraDeAna(planB.armar(conOrden));
+    expect(con).toMatchObject({ estado: 'recuento_completo', renglones_suyos: 20, ordenado_por_el_supervisor: true });
+    expect(con.renglones.length).toBe(20);
+    // La orden no estira el tope: con 27 renglones sigue siendo muestra.
+    const l27 = folioDeAna(27);
+    const orden27 = { ...l27, roles: l27.roles.map((x: any) => (x.user_id === 'ana' && x.rol === 'counter' ? { ...x, full_recount_ordered_at: hora(30) } : x)) };
+    expect(muestraDeAna(planB.armar(orden27))).toMatchObject({ estado: 'muestra' });
   });
 });

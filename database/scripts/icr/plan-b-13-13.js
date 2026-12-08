@@ -30,6 +30,10 @@
 // Lo que NO hace (declarado en la especificación, §10 «O8»): no recibe los recuentos hechos en papel, no decide
 // con los tres testigos, no aplica los recuentos que el sistema sí registró (cada renglón dice cómo va su tarea)
 // y no hace el escalamiento.
+//
+// `[ICR.13+13.RC]` Quien contó 26 renglones o menos va a recuento completo sólo si el folio es de la regla automática
+// (versión 1) o si el supervisor lo ORDENÓ (`inventory_count_assignments.full_recount_ordered_at`); si no, lleva su
+// muestra normal. Al ordenarlo, la lista trae todos sus renglones: los que ya se revisaron en la muestra lo dicen.
 'use strict';
 const path = require('path');
 
@@ -38,6 +42,9 @@ const PARAMETROS = Object.freeze({
   tolerancia_min_piezas: 1,
   muestra_por_ronda: 13,
   recuento_completo_hasta: 26,
+  // `[ICR.13+13.RC]` 0 = el recuento completo de quien contó poco lo ordena el supervisor (Edgar, 2026-12-07);
+  // 1 = automático, como en los folios abiertos antes (`method_params.version` 1).
+  recuento_completo_automatico: 0,
   barrido_cada: 10,
 });
 /** El «producto» de un nivel declarado vacío: también es un renglón de quien lo declaró. */
@@ -138,7 +145,7 @@ function armar(l, opciones = {}) {
   const ronda = opciones.ronda === 2 ? 2 : 1;
   const declarado = [];
   if (l.folio.sample_seed && opciones.semilla && opciones.semilla !== l.folio.sample_seed) declarado.push('Se dio una semilla por argumento y el folio ya trae la suya: se usó la del folio.');
-  if (l.folio.parametros == null) declarado.push('El folio no trae los parámetros del método: se usan los de la especificación (±2 % o 1 pieza, 13 por ronda, 26 o menos se recuenta completo, barrido de 1 de cada 10).');
+  if (l.folio.parametros == null) declarado.push('El folio no trae los parámetros del método: se usan los de la especificación (±2 % o 1 pieza, 13 por ronda, 26 o menos se recuenta completo sólo si el supervisor lo ordena, barrido de 1 de cada 10).');
   if (!l.folio.sample_seed && opciones.semilla) declarado.push('El folio no trae semilla: se usó la que se dio por argumento. El sorteo sólo se puede repetir con esa misma.');
 
   // El croquis: los anaqueles de la vuelta 1 con sus niveles activos.
@@ -312,9 +319,11 @@ function armar(l, opciones = {}) {
       producto: r.sku === VACIO ? null : etiqueta(r.sku),
       no_lo_recuenta: [...new Set(r.hechos.filter((h) => h.t <= termino).map((h) => h.por))].sort().map((u) => ({ id: u, nombre: nombreDe(u) })),
     });
-    if (suyos.length <= p.recuento_completo_hasta) {
+    const ordenado = l.roles.some((x) => x.rol === 'counter' && x.user_id === persona && x.full_recount_ordered_at);
+    if (suyos.length <= p.recuento_completo_hasta && (p.recuento_completo_automatico === 1 || ordenado)) {
       fila.estado = 'recuento_completo';
-      fila.renglones = suyos.map((r) => ({ ...ciego(r), en_el_sistema: enElSistema(`recuento_completo|${r.llave}`) }));
+      if (ordenado) fila.ordenado_por_el_supervisor = true;
+      fila.renglones = suyos.map((r) => ({ ...ciego(r), en_el_sistema: enElSistema(`recuento_completo|${r.llave}`, `muestra|${r.llave}`) }));
     } else if (!semilla) {
       fila.estado = 'sin_semilla';
     } else {
@@ -394,6 +403,8 @@ async function leer(db, folioTexto) {
   if (f.method_params) {
     const o = typeof f.method_params === 'string' ? JSON.parse(f.method_params) : f.method_params;
     if (o && o.parametros && typeof o.parametros === 'object') parametros = o.parametros;
+    // `[ICR.13+13.RC]` La versión 1 no guardaba el parámetro: su regla era la automática (igual que metodo.ts).
+    if (parametros && o.version === 1 && !('recuento_completo_automatico' in parametros)) parametros = { ...parametros, recuento_completo_automatico: 1 };
   }
   const folio = { id: f.id, folio: f.folio, status: f.status, method: conMetodo ? f.method : null, sample_seed: conMetodo ? f.sample_seed : null, parametros, base_con_metodo: conMetodo };
   const id = f.id;
@@ -445,7 +456,7 @@ async function leer(db, folioTexto) {
   ).rows;
   const roles = (
     await db.raw(
-      `SELECT user_id, assignment_role AS rol${cRoles.has('work_finished_at') ? ', work_finished_at' : ', NULL::timestamptz AS work_finished_at'}
+      `SELECT user_id, assignment_role AS rol${cRoles.has('work_finished_at') ? ', work_finished_at' : ', NULL::timestamptz AS work_finished_at'}${cRoles.has('full_recount_ordered_at') ? ', full_recount_ordered_at' : ', NULL::timestamptz AS full_recount_ordered_at'}
          FROM commercial.inventory_count_assignments WHERE count_id = ?`,
       [id],
     )

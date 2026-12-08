@@ -76,7 +76,8 @@ export interface LecturaParaRepetir {
     /** `[ICR.PB.4]` La hora de corte; `null` = el folio sigue en preconteo (sin foto). */
     cut_at?: Date | string | null;
   };
-  roles: { user_id: string; rol: string; work_finished_at: Date | string | null }[];
+  /** `[ICR.13+13.RC]` `full_recount_*`: la orden del supervisor de recontar todo lo de ese contador (sin la columna, ausente). */
+  roles: { user_id: string; rol: string; work_finished_at: Date | string | null; full_recount_ordered_by?: string | null; full_recount_ordered_at?: Date | string | null }[];
   niveles: { aisle_id: string; bin_id: string }[];
   racks: {
     aisle_id: string | null;
@@ -106,13 +107,25 @@ export async function selloExiste(db: Knex | Knex.Transaction): Promise<boolean>
   return !!rows[0]?.ok;
 }
 
+/** `[ICR.13+13.RC]` ¿La base ya guarda la orden de recuento completo del supervisor? */
+export async function ordenDeRecuentoExiste(db: Knex | Knex.Transaction): Promise<boolean> {
+  const { rows } = (await db.raw(
+    `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_assignments') AND attname = 'full_recount_ordered_at' AND NOT attisdropped) AS ok`,
+  )) as { rows: { ok: boolean }[] };
+  return !!rows[0]?.ok;
+}
+
 /** Sólo lectura. La transacción y el tenant los pone quien llama (RLS). */
 export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: string): Promise<LecturaParaRepetir> {
   const folio = await db('commercial.inventory_counts')
     .where({ id: countId })
     .first('id', 'tenant_id', 'folio', 'status', 'method', 'method_params', 'sample_seed', 'started_at', 'created_at', 'paused_until', 'cut_at');
   if (!folio) throw new Error(`folio ${countId} no existe`);
-  const roles = await db('commercial.inventory_count_assignments').where({ count_id: countId }).select('user_id', 'assignment_role as rol', 'work_finished_at');
+  // `[ICR.13+13.RC]` La orden del supervisor sólo se lee si la base ya tiene la columna (migración 20261207174528).
+  const conOrden = await ordenDeRecuentoExiste(db);
+  const roles = await db('commercial.inventory_count_assignments')
+    .where({ count_id: countId })
+    .select('user_id', 'assignment_role as rol', 'work_finished_at', ...(conOrden ? ['full_recount_ordered_by', 'full_recount_ordered_at'] : []));
   const niveles = (
     await db.raw(
       `SELECT DISTINCT s.aisle_id, b.id AS bin_id
@@ -295,6 +308,12 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
   for (const x of l.roles) {
     if (x.rol !== 'counter' || !x.work_finished_at || !contadores.has(x.user_id)) continue;
     poner(x.work_finished_at, 4, x.user_id, { k: 'termino', en: minuto(x.work_finished_at), persona: x.user_id });
+  }
+
+  // 4b · `[ICR.13+13.RC]` El supervisor ordenó recontar todo lo de un contador. Va DESPUÉS de su término (o = 8).
+  for (const x of l.roles) {
+    if (x.rol !== 'counter' || !x.full_recount_ordered_at || !x.full_recount_ordered_by) continue;
+    poner(x.full_recount_ordered_at, 8, x.user_id, { k: 'ordenar_recuento', en: minuto(x.full_recount_ordered_at), persona: x.user_id, por: x.full_recount_ordered_by });
   }
 
   // 5 · Quién vio el teórico (producto NULL = la lista completa: deja de ser ciego para todo).

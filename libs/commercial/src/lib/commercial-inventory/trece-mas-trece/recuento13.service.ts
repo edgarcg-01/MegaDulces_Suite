@@ -119,6 +119,11 @@ export interface Estado13 {
   pausa: { hasta: string; motivo: string | null } | null;
   acta: EstadoActa;
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
+  /**
+   * `[ICR.13+13.RC]` Quien contó poco y el supervisor PUEDE mandar a «Recontar todo lo suyo» (vacío en los folios con
+   * el recuento automático). `renglones` es cuántos anotó; `hasta`, el tope del folio.
+   */
+  recuento_completo: { hasta: number; automatico: boolean; elegibles: { user_id: string; nombre: string | null; renglones: number }[] };
   /** Tareas por tipo y estado (sin `barrido_hallazgo`, que son renglones de un barrido). */
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
@@ -155,6 +160,16 @@ const MENSAJES: Record<string, string> = {
   CANTIDAD_INVALIDA: 'La cantidad tiene que ser un número entero, de 0 en adelante (en el barrido, de 1 en adelante).',
   NIVEL_DESCONOCIDO: 'Ese nivel no es de este anaquel.',
   EL_MODELO_NO_LA_PIDE: 'el motor ya no la pide',
+  // `[ICR.13+13.RC]` La orden de recontar todo lo de quien contó poco.
+  NO_ES_SUPERVISOR_DEL_FOLIO: 'Eso lo decide un supervisor de este inventario.',
+  RECUENTO_COMPLETO_AUTOMATICO: 'En este inventario a quien contó poco ya se le recuenta todo solo.',
+  NO_HA_TERMINADO: 'Esa persona sigue contando: primero tiene que terminar.',
+  SIN_RENGLONES: 'Esa persona no anotó nada.',
+  CONTO_MAS_DEL_TOPE: 'Esa persona contó más renglones de los que se recuentan completos: lleva su muestra.',
+  YA_SE_RECUENTA_TODO: 'Ya se ordenó recontar todo lo de esa persona.',
+  YA_ESCALADO: 'Esa persona ya escaló: todo lo suyo ya se recuenta.',
+  NADA_QUE_RECONTAR: 'Todo lo de esa persona ya se recontó en su muestra.',
+  SIN_ASIGNACION_DE_CONTADOR: 'Esa persona contó sin estar en el equipo como contador: agrégala en «Quién cuenta» y vuelve a intentarlo.',
 };
 /** Los rechazos que son un dato mal escrito (400), no un conflicto con el estado del folio (409). */
 const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO']);
@@ -375,6 +390,43 @@ export class Recuento13Service {
     });
   }
 
+  /**
+   * `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo de un contador que contó poco (Edgar, 2026-12-07:
+   * «es decisión del supervisor»). Como cada acción: el modelo decide primero; sólo si acepta se escribe la orden
+   * (quién y cuándo, en la asignación de ese contador), y el motor corre en su propio punto de guardado.
+   */
+  async ordenarRecuentoCompleto(countId: string, personaId: string): Promise<{ ordenado: true; user_id: string; motor: Hecho13['motor'] }> {
+    const uid = this.userId();
+    if (!UUID.test(personaId ?? '')) throw new BadRequestException('user_id inválido');
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await this.folio13(trx, countId, true);
+      await candado13(trx, countId);
+      const sup = await trx('commercial.inventory_count_assignments').where({ count_id: countId, user_id: uid, assignment_role: 'supervisor' }).first('user_id');
+      if (!sup) throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: 'NO_ES_SUPERVISOR_DEL_FOLIO', message: MENSAJES['NO_ES_SUPERVISOR_DEL_FOLIO'] });
+      const { a, r } = await reconstruir13(trx, countId);
+      const ahora: Date = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t;
+      try {
+        r.folio.ordenarRecuentoCompleto(personaId, uid, a.minuto(ahora));
+      } catch (e) {
+        if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
+        throw e;
+      }
+      const n = await trx('commercial.inventory_count_assignments')
+        .where({ count_id: countId, user_id: personaId, assignment_role: 'counter' })
+        .whereNull('full_recount_ordered_at')
+        .update({ full_recount_ordered_by: uid, full_recount_ordered_at: ahora });
+      if (!n) throw rechazoHttp('SIN_ASIGNACION_DE_CONTADOR');
+      let motor: Hecho13['motor'] = 'al_dia';
+      try {
+        await trx.transaction((sp) => reconciliar13(sp, countId, uid));
+      } catch (e) {
+        motor = 'NO_MEDIDO';
+        this.logger.error(`[ICR.13+13] NO MEDIDO: el motor falló después de ordenar el recuento completo de ${personaId} en el folio ${countId}: ${(e as Error).message}. La orden quedó; la siguiente acción lo reintenta.`);
+      }
+      return { ordenado: true, user_id: personaId, motor };
+    });
+  }
+
   /** Devolver a la fila una tarea tomada (la mía, o la de cualquiera si soy supervisor del folio). */
   async soltar(countId: string, tareaId: string): Promise<{ soltada: true; tarea_id: string }> {
     const uid = this.userId();
@@ -442,6 +494,11 @@ export class Recuento13Service {
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
+        recuento_completo: {
+          hasta: rec.a.cfg.parametros!.recuento_completo_hasta,
+          automatico: rec.a.cfg.parametros!.recuento_completo_automatico === 1,
+          elegibles: r.folio.elegiblesParaRecuentoCompleto().map((x) => ({ user_id: x.persona, nombre: nombre(x.persona), renglones: x.renglones })),
+        },
         tareas: [...porTipo.values()].sort((x, y) => (x.tipo < y.tipo ? -1 : 1)),
         tomadas: l.tareas
           .filter((t) => t.status === 'tomada' && TOMABLES.includes(t.list))

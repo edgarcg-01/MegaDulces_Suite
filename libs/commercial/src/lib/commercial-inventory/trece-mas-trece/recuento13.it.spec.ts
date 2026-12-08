@@ -136,6 +136,8 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     }
     const abierto: any = await conteo('sup').openCount({ warehouse_id: wh, recount_threshold_pct: 0, recount_threshold_ack: true, method: 'trece_mas_trece', signer_user_id: U.edgar, sample_seed: 'semilla-del-recuento' } as any);
     folio = abierto.id;
+    // `[ICR.13+13.RC]` Este recorrido se escribió con la regla vieja (quien contó poco se recuenta completo solo): se abre con ella.
+    await trx.raw(`UPDATE commercial.inventory_counts SET method_params = jsonb_set(method_params::jsonb, '{parametros,recuento_completo_automatico}', '1') WHERE id = ?`, [folio]);
     // ⭐ `[ICR.13+13.O6.C3]` (C3-1) El equipo se arma con el MISMO camino que la pantalla (`POST :id/assignments`,
     // `{ role, user_ids }`), no insertando en la base: hasta C3 el recontador de fuera no tenía forma de asignarse.
     for (const [rol, ps] of Object.entries({ counter: ['c1', 'c2'], recounter: ['r1'], supervisor: ['sup', 'sup2'] }))
@@ -409,7 +411,7 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
       expect(Number(f.recount_threshold_pct)).toBe(5);
       const params = typeof f.method_params === 'string' ? JSON.parse(f.method_params) : f.method_params;
       // ⛔ La pantalla no inventa al firmante (D-F13: Edgar): el folio nace sin él y nadie puede firmar hasta que se fije.
-      expect(params).toMatchObject({ version: 1, firmante_user_id: null });
+      expect(params).toMatchObject({ version: 2, firmante_user_id: null, parametros: { recuento_completo_automatico: 0 } });
       // CONTROL: la misma pantalla con la doble vuelta encendida en un 13+13 la niega el servidor (por eso la manda apagada).
       const r2 = await rechazo(svc.openCount({ ...pantalla, blind_double_count: true } as any));
       expect(r2.status).toBe(400);
@@ -487,6 +489,8 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
       const marcadas: [unknown, () => unknown][] = [
         [Recuento13Controller, rec.estado],
         [Recuento13Controller, rec.teorico],
+        // `[ICR.13+13.RC]` La orden de recontar todo lo de quien contó poco: del supervisor del folio, nadie más del equipo.
+        [Recuento13Controller, rec.recuentoCompleto],
         [InventoryRackQueueController, cola.board],
       ];
       const ctx = (user: unknown, clase: unknown, handler: () => unknown, id: string | null = folio) => {

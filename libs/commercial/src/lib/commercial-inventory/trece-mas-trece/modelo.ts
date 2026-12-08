@@ -94,6 +94,8 @@ export type Evento =
   | { e: 'busqueda'; tarea: string; por: Persona; encontrado: number }
   | { e: 'barrido'; tarea: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] }
   | { e: 'veredicto'; persona: Persona; veredicto: 'aprobado' | 'escalado' | 'recuento_completo' }
+  /** `[ICR.13+13.RC]` El supervisor ordenó recontar todo lo de una persona que contó poco. */
+  | { e: 'ordenar_recuento_completo'; persona: Persona; por: Persona; en: number }
   | { e: 'alto_temprano'; hasta: number }
   | { e: 'firmar'; por: Persona; cumple: boolean; forzada_motivo: string | null; exactitud_inferior: number | null };
 
@@ -508,6 +510,56 @@ export class Folio1313 {
     this.sortearRonda(persona, 1, en);
   }
 
+  /**
+   * `[ICR.13+13.RC]` Quiénes puede mandar el supervisor a «Recontar todo lo suyo»: terminaron, contaron
+   * `recuento_completo_hasta` renglones o menos, y su muestra sigue en curso o salió aprobada. Con el recuento
+   * automático (folios de antes) nadie: ya se les recontó todo al terminar. Tampoco quien ya tiene revisado cada
+   * renglón suyo (13 o menos, con la muestra hecha): no queda nada que recontar.
+   */
+  elegiblesParaRecuentoCompleto(): { persona: Persona; renglones: number }[] {
+    if (this.p.recuento_completo_automatico === 1) return [];
+    const out: { persona: Persona; renglones: number }[] = [];
+    for (const [persona, m] of this.muestras) {
+      const suyos = this.rPorPersona.get(persona) ?? [];
+      if (m.veredicto !== 'en_curso' && m.veredicto !== 'aprobado') continue;
+      if (suyos.length > this.p.recuento_completo_hasta || !suyos.some((r) => r.revisado === null)) continue;
+      out.push({ persona, renglones: suyos.length });
+    }
+    return out;
+  }
+
+  /**
+   * `[ICR.13+13.RC]` El supervisor ordena recontar TODO lo de una persona que contó poco (Edgar, 2026-12-07: «es
+   * decisión del supervisor»). Lo que quedaba de su muestra se cancela, y cada renglón suyo que nadie ha revisado
+   * todavía pasa a recuento completo, con los mismos excluidos (regla 5). Lo ya revisado en la muestra no se repite:
+   * ese renglón ya tiene su segundo conteo. Es lo mismo que el escalamiento, pero sin errores que lo disparen.
+   * ⛔ Quién puede ordenarlo (supervisor del folio) lo vigila la ruta; aquí se registra quién fue.
+   */
+  ordenarRecuentoCompleto(persona: Persona, por: Persona, en: number): void {
+    this.exigir(this.p.recuento_completo_automatico !== 1, 'RECUENTO_COMPLETO_AUTOMATICO', `${this.cfg.folio}: este folio recuenta solo a quien contó poco`);
+    this.exigir(this.terminados.has(persona), 'NO_HA_TERMINADO', `${persona} sigue contando: su muestra no se ha sorteado`);
+    const m = this.muestras.get(persona);
+    this.exigir(m, 'SIN_RENGLONES', `${persona} no anotó ningún renglón`);
+    const suyos = this.renglonesDe(persona);
+    this.exigir(suyos.length <= this.p.recuento_completo_hasta, 'CONTO_MAS_DEL_TOPE', `${persona} contó ${suyos.length} renglones; el recuento completo es para ${this.p.recuento_completo_hasta} o menos`);
+    this.exigir(m.veredicto !== 'recuento_completo', 'YA_SE_RECUENTA_TODO', `${persona}: ya se ordenó recontar todo lo suyo`);
+    this.exigir(m.veredicto !== 'escalado', 'YA_ESCALADO', `${persona} ya escaló: todo lo suyo ya se recuenta`);
+    this.exigir(suyos.some((r) => r.revisado === null), 'NADA_QUE_RECONTAR', `${persona}: cada renglón suyo ya tiene su segundo conteo`);
+    this.registrar({ e: 'ordenar_recuento_completo', persona, por, en });
+    for (const t of this.tMuestraDe.get(persona) ?? []) {
+      if (t.estado === 'hecha' || t.estado === 'cancelada') continue;
+      t.estado = 'cancelada';
+      if (t.sku !== undefined) this.sucios.add(t.sku);
+      this.registrar({ e: 'cancelar_tarea', tarea: t.id, motivo: 'el supervisor ordenó recontar todo lo de esta persona' });
+    }
+    m.veredicto = 'recuento_completo';
+    this.registrar({ e: 'veredicto', persona, veredicto: 'recuento_completo' });
+    for (const r of suyos) {
+      if (r.revisado !== null) continue;
+      this.nuevaTarea({ tipo: 'recuento_completo', renglon: r.llave, anaquel: r.anaquel, sku: r.sku, excluidos: [...r.contadores], de: persona });
+    }
+  }
+
   /** Los renglones que anotó la persona, en el orden en que nacieron (el sorteo depende de ese orden). */
   private renglonesDe(persona: Persona): Renglon[] {
     const l = this.rPorPersona.get(persona);
@@ -708,12 +760,18 @@ export class Folio1313 {
       },
       this.p,
     );
+    let final = v;
     if (v === 'segunda_ronda') {
       m.ronda = 2;
       this.sortearRonda(persona, 2, en);
-      return;
+      // `[ICR.13+13.RC]` Quien contó 13 renglones o menos ya tuvo TODO revisado en la primera ronda: la segunda no
+      // tiene qué sortear y nadie la cerraría (el folio esperaría para siempre). Un error y nada más que revisar = aprobado.
+      // Antes no pasaba: esa persona iba siempre a recuento completo.
+      if ((this.tMuestraDe.get(persona) ?? []).some((t) => t.ronda === 2)) return;
+      final = 'aprobado';
     }
-    if (v === 'aprobado' || v === 'escalado') {
+    if (final === 'aprobado' || final === 'escalado') {
+      const v = final;
       m.veredicto = v;
       // `[ICR.PB.4]` La muestra de quien preconteó no dice nada del arranque del día: no entra al alto temprano.
       if (!(this.cfg.precontadores ?? []).includes(persona)) this.veredictosEnOrden.push(v);

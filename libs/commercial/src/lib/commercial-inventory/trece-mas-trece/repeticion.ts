@@ -30,7 +30,9 @@ export type Entrada =
   | { k: 'tomar'; en: number; ref: string; llave: string; por: Persona }
   | { k: 'recuento'; en: number; ref: string; por: Persona; cantidad: number }
   | { k: 'busqueda'; en: number; ref: string; por: Persona; encontrado: number }
-  | { k: 'barrido'; en: number; ref: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] };
+  | { k: 'barrido'; en: number; ref: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] }
+  /** `[ICR.13+13.RC]` El supervisor `por` ordenó recontar todo lo de `persona` (contó poco). Pasa por el comando: el modelo es la compuerta. */
+  | { k: 'ordenar_recuento'; en: number; persona: Persona; por: Persona };
 
 export interface Inconsistencia {
   entrada: Entrada;
@@ -88,6 +90,9 @@ export function repetir(cfg: ConfiguracionFolio, entradas: readonly Entrada[]): 
           break;
         case 'barrido':
           folio.barrer(e.por, delModelo(e), e.vistos);
+          break;
+        case 'ordenar_recuento':
+          folio.ordenarRecuentoCompleto(e.persona, e.por, e.en);
           break;
       }
     } catch (err) {
@@ -148,6 +153,9 @@ export function entradasDeLaBitacora(bitacora: readonly Evento[]): Entrada[] {
         break;
       case 'barrido':
         out.push({ k: 'barrido', en, ref: ev.tarea, por: ev.por, vistos: ev.vistos.map((v) => ({ ...v })) });
+        break;
+      case 'ordenar_recuento_completo':
+        out.push({ k: 'ordenar_recuento', en: ev.en, persona: ev.persona, por: ev.por });
         break;
       default:
         break;

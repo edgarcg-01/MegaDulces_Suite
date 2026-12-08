@@ -134,7 +134,8 @@ suite('[ICR.13+13.O6.C1] Los enganches del 13+13 en la cola y al abrir el folio 
       const f = await trx('commercial.inventory_counts').where({ id: r.id }).first('method', 'method_params', 'sample_seed', 'blind_double_count');
       expect(f).toEqual({
         method: 'trece_mas_trece',
-        method_params: { version: 1, parametros: { ...PARAMETROS_13_13 }, firmante_user_id: U.edgar },
+        // `[ICR.13+13.RC]` Versión 2: el recuento completo de quien contó poco lo ordena el supervisor (`recuento_completo_automatico: 0`).
+        method_params: { version: 2, parametros: { ...PARAMETROS_13_13 }, firmante_user_id: U.edgar },
         sample_seed: 'semilla-del-ensayo',
         blind_double_count: false,
       });
@@ -197,6 +198,8 @@ suite('[ICR.13+13.O6.C1] Los enganches del 13+13 en la cola y al abrir el folio 
     beforeAll(async () => {
       a = await almacen({ X: 10, Y: 5, Z: 3, W: 4 }, 3);
       folio = ((await abrir(a.wh, { method: 'trece_mas_trece', signer_user_id: U.edgar, sample_seed: 'semilla-de-la-cola' })) as any).id;
+      // `[ICR.13+13.RC]` Esta cola se escribió con la regla vieja (quien contó poco se recuenta completo solo): se abre con ella.
+      await trx.raw(`UPDATE commercial.inventory_counts SET method_params = jsonb_set(method_params::jsonb, '{parametros,recuento_completo_automatico}', '1') WHERE id = ?`, [folio]);
       for (const [p, rol] of Object.entries({ c1: 'counter', c2: 'counter', c3: 'counter', r1: 'recounter', sup: 'supervisor' }))
         await trx('commercial.inventory_count_assignments').insert({ tenant_id: M, count_id: folio, user_id: U[p], assignment_role: rol });
       const filas = (await trx('commercial.inventory_count_items').where({ count_id: folio }).select('id', 'product_id')) as any[];
