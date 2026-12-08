@@ -7,7 +7,8 @@
 /** Pagos pendientes de los últimos 60 días (hasta hoy) sin prueba de banco. Parámetros: `[tenant, hoy, hoy]`. */
 export const SQL_PENDIENTES_POR_EL_BANCO = `
 SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
-       a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.reference_text AS referencia
+       a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.reference_text AS referencia,
+       a.destination_account_text AS destino
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
  WHERE a.tenant_id = ? AND a.status = 'pending' AND a.paid_bank_movement_id IS NULL
@@ -37,6 +38,32 @@ export function sqlDescargaNoDevuelta(a = 's'): string {
                          AND dv.amount_in = ${a}.amount_out
                          AND dv.concept ~* '${RX_DEVOLUCION}')`;
 }
+/**
+ * `[PGP.256]` La misma regla que `salidaAOtraCuenta` (`pago-por-el-banco.ts`), para el `WHERE` de una consulta: VERDADERO
+ * cuando el concepto dice `Cuenta Beneficiario: N` y el destino del pago trae una cuenta (`cuentasDelDestino`: 10 dígitos
+ * o más, sin `Ref …` ni `(alias)`, con los grupos de dígitos juntos), y ninguna está dentro de la otra. `concepto` y
+ * `destino` son expresiones SQL (una columna, un parámetro). Sin uno de los dos, FALSO.
+ * ⛔ Sin `?` en el texto: la guarda que la usa corre con los `?` de knex como parámetros (por eso `{0,1}` y no `?`).
+ */
+export function sqlSalidaAOtraCuenta(concepto: string, destino: string): string {
+  const beneficiario = `substring(lower(${concepto}) FROM 'cuenta beneficiario: *([0-9]{10,})')`;
+  const limpio = sqlDestinoLimpio(destino);
+  return `(${beneficiario} IS NOT NULL AND ${limpio} ~ '[0-9]{10,}'
+           AND NOT EXISTS (SELECT 1 FROM regexp_matches(${limpio}, '[0-9]{10,}', 'g') AS n(d)
+                            WHERE strpos(${beneficiario}, (n.d)[1]) > 0 OR strpos((n.d)[1], ${beneficiario}) > 0))`;
+}
+
+/**
+ * `[PGP.256]` El texto del destino como lo lee `cuentasDelDestino`, en SQL: las mismas expresiones en el mismo orden, y
+ * también el texto sin juntar seguido del texto con los grupos juntos (juntar sólo agrega lecturas).
+ */
+function sqlDestinoLimpio(destino: string): string {
+  const sinRuido = `regexp_replace(regexp_replace(coalesce(${destino}, ''),
+             '(^|[^a-z])ref(erencia){0,1}([^a-z][^·(]*|$)', '\\1 ', 'gi'),
+             '\\([^)]*\\)', ' ', 'g')`;
+  return `(${sinRuido} || ' | ' || regexp_replace(${sinRuido}, '([0-9])[ -]+([0-9])', '\\1\\2', 'g'))`;
+}
+
 /** Cómo nombra el banco la devolución de una transferencia (Santander, BBVA, Banorte). */
 export const RX_DEVOLUCION = 'DEVUEL|DEVOL|DEV\\. DEPOSITO|RECHAZ';
 
@@ -132,7 +159,8 @@ SELECT jsonb_array_elements_text(h.detail -> 'banco' -> 'grupo') AS id
  */
 export const SQL_RECLAMANTES_DE_LA_DESCARGA = `
 SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
-       a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.status, a.reference_text AS referencia
+       a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.status, a.reference_text AS referencia,
+       a.destination_account_text AS destino
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
  WHERE a.tenant_id = ? AND a.status IN ('pending', 'executed')
