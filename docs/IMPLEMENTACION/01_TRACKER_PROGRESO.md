@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4311 KB, 17331 líneas, 78 secciones.
+> **Índice navegable** — 4320 KB, 17340 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -51,40 +51,40 @@
 | 10262 | 10294 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
 | 10295 | 11363 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
 | 11364 | 11495 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11496 | 11561 | 54 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11562 | 11601 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11602 | 11654 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11655 | 11721 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11722 | 11884 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11885 | 12168 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 12169 | 12336 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 12337 | 14767 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14768 | 14776 | 1 | Fase RR — Ventas por ruta |
-| 14777 | 15096 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 15097 | 15107 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 15108 | 15128 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 15129 | 15139 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 15140 | 15151 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 15152 | 15211 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 15212 | 15639 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15640 | 15654 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15655 | 15696 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15697 | 15867 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15868 | 15899 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15900 | 16208 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16209 | 16284 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16285 | 16293 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16294 | 16454 | 134 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16461 | 16470 | 1 | 📝 Convenciones |
-| 16471 | 16510 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16511 | 16529 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16530 | 16582 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16583 | 17091 | 287 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17092 | 17122 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17123 | 17144 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17145 | 17195 | 21 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17196 | 17261 | 77 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17262 | 17421 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 11496 | 11563 | 57 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11564 | 11603 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11604 | 11656 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11657 | 11723 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11724 | 11886 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11887 | 12170 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12171 | 12338 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12339 | 14769 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14770 | 14778 | 1 | Fase RR — Ventas por ruta |
+| 14779 | 15098 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15099 | 15109 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15110 | 15130 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15131 | 15141 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15142 | 15153 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15154 | 15213 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15214 | 15641 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15642 | 15656 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15657 | 15698 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15699 | 15869 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15870 | 15901 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15902 | 16210 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16211 | 16286 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16287 | 16295 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16296 | 16462 | 139 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16469 | 16478 | 1 | 📝 Convenciones |
+| 16479 | 16518 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16519 | 16537 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16538 | 16590 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16591 | 17100 | 287 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17101 | 17131 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17132 | 17153 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17154 | 17204 | 21 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17205 | 17270 | 77 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17271 | 17430 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -16408,6 +16408,12 @@ migraciones pendientes"; la medición reencuadró las dos mitades del pedido.
   - [x] **[UB.CR.3.17]** 🧪 (2026-12-08) **El salto al detalle del rack ignoraba «menos movimiento»** (FASE_UB anexo croquis, C3). `scrollIntoView({ behavior: smooth })` sin mirar `prefers-reduced-motion`. El patrón ya estaba resuelto en `ubicaciones-revision-mapa`; acá no se había usado.
   - [x] **[UB.CR.3.18]** 🧪 (2026-12-08) **🔴 Lo tecleado en el panel del mueble se tiraba sin preguntar** (FASE_UB anexo croquis, C3). Cerrar el panel —o tocar otra cara, que lo reabre sobre otro mueble— hacía `borradorPieza.set({})` y con eso se iba el nombre, el tipo, los racks o los niveles que alguien acababa de escribir, **sin aviso y sin manera de recuperarlo** (`DESIGN.md` §10.8, estado sucio). Ahora, con algo sin guardar, las dos salidas preguntan una vez: **Seguir editando** o **Descartar cambios**, y si se descarta se va a donde se iba. La decisión vive en `hayQueAvisarDelBorrador()`, afuera de la clase, **con prueba negativa ejercida** (sin nada tecleado no estorba; sin panel abierto no hay nada que perder).
   - [x] **[UB.CR.3.19]** 🧪 (2026-12-08) **Retirar un mueble del croquis existía en el servidor y la pantalla no tenía cómo llamarlo** (FASE_UB anexo croquis, C3). `DELETE /warehouse/locations/fixtures/:id` está construido y **defendido** desde `[UB.VN.5]`: borra en suave la pieza con sus caras, **se niega** si todavía le cuelgan ubicaciones activas y nombra cuáles, y declara las dadas de baja que quedaron. El servicio del front no tenía el método, así que un mueble mal armado se quedaba en el croquis para siempre. Ahora está, al final del panel y **lejos de Guardar**, preguntando antes: lo destructivo nunca es el botón principal. Lo que pasó se dice con `textoDeRetiro()`, probada **con su negativa** (sin bajas colgando no se inventa la frase). ⛔ **NO MEDIDO: el endpoint ejercido contra base real desde esta pantalla** (regla 13); el servidor sí tiene sus pruebas de `[UB.VN.5]`.
+  - [x] **[UB.CR.4.7]** 🧪 (2026-12-08) **La capa en la pantalla, y lo que se tira al cambiar de tienda** (FASE_UB anexo croquis, C4). Un interruptor de dos opciones sobre el croquis —«Estado» y «Cuánto se trabaja»—, su leyenda con **cuántos racks caen en cada tramo**, y el aviso de mezcla cuando hay productos en más de un mueble. ⛔ Al cambiar de almacén o de zona **se tira lo medido antes de pintar**: sin eso, el croquis nuevo pintaría cada cuadro con el trabajo de la tienda anterior. Si la medición falla, la capa **se apaga y vuelve a Estado** en vez de quedarse con ceros. 5 pruebas nuevas, la negativa ejercida: al quitar el guardia de «no medido» caen 2 y nada más. 62 pruebas del mapa en verde, `check:pantalla -- almacen` con **0 fallas nuevas**, y las plantillas de las 4 apps typechequean.
+  - [x] **[UB.CR.4.8]** 🧪 (2026-12-08) **La capa del piso, probada PINTADA** (FASE_UB anexo croquis, C4). Las otras pruebas de la capa ejercen funciones puras; ésta **monta el componente y mira el DOM**, que es donde viven los defectos que una función pura no puede tener: una clase que no se aplica, un color sobre algo que no se midió, una leyenda que cuenta mal. 7 casos sobre el croquis real, **sin levantar backend** (regla 3): el `HttpClient` es el de pruebas y las señales se ponen a mano. Arranca con un **control del instrumento** —el croquis se dibuja y son 6 cuadros— porque sin él una prueba que no encuentra cuadros pasaría por «no hay color de trabajo». Dos negativas, las dos con su rojo verificado una por una: con la capa en «Estado» **ningún** cuadro lleva color de trabajo, y **las dos** puertas de «no se midió» —el rack ausente de la lista y el presente con cero productos ubicados— salen «—» con trazo punteado, nunca `ub-t5`. ⚠️ La primera versión del control miraba **sólo el primer** cuadro sin medir y por eso la segunda puerta pasaba rota: se corrigió a recorrerlos todos. 69 pruebas del mapa y 87 de contratos en verde.
+  - [x] **[UB.CR.4.6]** 🧪 (2026-12-08) **Lo no medido no es un tramo de la escala** (FASE_UB anexo croquis, C4). Un rack sin productos ubicados **no se pinta de color**: va con trazo punteado y «—». Un rack **con** productos y sin una sola venta sí dice **0**, porque eso se midió y es justo lo que decide moverlo de lugar. Y el número va dentro de cada cuadro siempre, no sólo el color: es lo que sobrevive en Alto Contraste. Contraste del texto sobre su tramo, medido con el instrumento y sus dos controles (21.00 y 4.48): **6.47 · 4.91 · 8.14 · 12.13 · 15.71**. ⚠️ El naranja del segundo tramo con texto blanco daba **3.56** y no pasaba AA; lleva texto oscuro.
+  - [x] **[UB.CR.4.3]** 🧪 (2026-12-08) **Los seis tramos del color salen de la distribución real**, no de números redondos (FASE_UB anexo croquis, C4). Medido en prod: La Piedad Abastos va de **0.4 a 65.8 ventas al día por mueble** (mediana 12.6, p90 32.8) y Yurécuaro de **1.4 a 35.7** (mediana 7.7, p90 25.3). Los cortes —30, 15, 8, 3, 1— dejan los seis tramos con población en las dos sucursales, y el de arriba cae cerca del p90 de ambas. La escala es **por día**, no por ventana, para que el mismo color diga lo mismo en otra sucursal y en otro periodo.
+  - [x] **[UB.CR.4.2]** 🧪 (2026-12-08) **El trabajo de los muebles se pide aparte del croquis** (FASE_UB anexo croquis, C4). `GET /warehouse/locations/fixtures/actividad?warehouse_id=&zona=`. Va separado a propósito: el dibujo **no espera a la venta**, y la medición cuesta 150 ms que el croquis no tiene por qué pagar antes de aparecer. Usa la **misma llave de permiso** que ver el catálogo: ver cuánto se trabaja un mueble es parte de ver el catálogo, no un permiso más que repartir (regla 20). Declara además `sin_medir`: cuántos racks dibujados no tienen ningún producto ubicado.
+  - [x] **[UB.CR.4.1]** 🧪 (2026-12-08) **Cuánto se trabaja cada mueble, derivado** (FASE_UB anexo croquis, C4) — migración `20261208100651`, vista `commercial.v_warehouse_fixture_activity`, grano (almacén, zona, pasillo, rack), ventana de 90 días. Vista, no tabla: la alimentan `commercial.v_product_bin_location` y `analytics.sales_daily`, que ya existen. **Ejercida contra la base real con `ROLLBACK`**: el control negativo —Canindo, sin ubicaciones— devuelve **0 renglones**, y las tres con captura dan **90 muebles / 2,642 productos** (Abastos), **48 / 1,963** (Yurécuaro) y **2 / 41** (Padre Hidalgo). Costo con `EXPLAIN (ANALYZE)`: **149.9 ms** para Abastos, con el filtro de almacén entrando por `ix_sales_daily_wh_date`. ⛔⛔ **No publica unidades, y eso no es simplificar:** la venta de 90 días trae **PZA 3.4 M, PAQ 2.8 M, KG 457 mil, CJA, CUB y 11,226 renglones con la unidad sucia** («250», «400», «500»), así que sumar «unidades» por mueble suma piezas con kilos (`VERDAD_ABSOLUTA.md` §31: son tres unidades, no una). Publica **visitas** —cuántas veces se vendió algo ubicado ahí—, que no tiene unidad que mezclar. ⚠️ Y declara en vez de repartir: **923 de 2,642** pares (mueble, producto) de Abastos son de productos que viven en más de un mueble, y su venta se cuenta en los dos porque nadie sabe de cuál se tomaron. ⚠️ **Corrección de una medición propia:** las primeras corridas dieron 43–385 s y se leyeron como «la consulta es lenta»; eran **el entorno** —un `REFRESH MATERIALIZED VIEW CONCURRENTLY` de otra sesión y tres consultas mías que seguían vivas en el servidor después de matar el `ssh`—.
   - [x] **[UB.CR.3.21]** 🚀 (2026-12-08) **Medido en la pantalla viva de producción, que es lo que cerraba los NO MEDIDO** (FASE_UB anexo croquis, C3). Prod sirve `e23c7391b`. **Antes** (prod en `136c1e054`, misma pantalla, navegador sin preferencia): la petición del croquis arrancaba 3 ms después de que terminara la de ubicaciones y el croquis quedaba listo a **1,396 ms**, con **321 ms de pura cola**. **Después:** las dos salen con **1 ms** de diferencia y la de ubicaciones sale **una sola vez**; en Abastos, que en serie serían 553 + 573 = **1,126 ms**, la ventana de datos es **574 ms** — o sea que la cola valía **~552 ms**. ⛔ **El presupuesto de 500 ms NO se cumple, y lo que queda no es cola:** el servidor tarda 553 y 573 ms por petición en Abastos y el arranque de la app pone 1,660 ms de primer pintado con 51 chunks. Eso es otro frente. ⭐ **Lo que sí cambió para quien usa la pantalla:** el croquis **ya se dibuja en La Piedad Abastos**, el piloto donde nunca se había visto, rotulado como propuesta; y en Padre Hidalgo, que alguien acomodó a mano, **no se propone nada** — la negativa, en vivo. Contraste de los trazos que significan: **5.28:1** medido sobre lo pintado, con el control del instrumento en 21.00 y 4.48. Tacto a 390 px con puntero grueso: **44 × 44** el más chico de 160 cuadros, y la rejilla se desliza. Reflujo a 320 px: la página no se desliza de lado. **Alto Contraste medido por primera vez:** la forma sobrevive y el color no, así que el croquis se sostiene y «dada de alta» se sigue distinguiendo por trazo; se pierde el relleno del cuadro de la leyenda, con la palabra al lado. ⛔ **Sigue NO MEDIDO:** lector de pantalla recorrido de verdad, INP, zoom al 400 % y las siluetas de cabecera, isla, caja y mostrador, que ningún almacén tiene acomodadas.
   - [x] **[UB.CR.3.20]** 🧪 (2026-12-08) **Los rótulos de acción al vocabulario, y la sucursal se nombra** (FASE_UB anexo croquis, C3). `docs/VOCABULARIO_DE_PANTALLA.md` pide verbo en infinitivo con su objeto y mayúscula sólo al inicio: «cerrar» → **Cerrar**, «quitar» → **Quitar la cara**, «sacar de la planta» → **Sacar de la planta**. Y el vacío decía «no hay ubicaciones … en **02**»: el número de sucursal es jerga de adentro, ahora dice su nombre. `check:texto` en verde.
   - [x] **[UB.CR.3.5]** 🧪 (2026-12-07) **El croquis dejó de esperar a las ubicaciones** (FASE_UB anexo croquis, C3). `cargarCroquis()` vivía DENTRO del `next` de `api.list()`, y las dos preguntas son independientes: una trae los códigos y la otra los muebles. **Medido en prod ese día al cambiar a La Piedad Abastos:** `warehouse/locations` 254 ms y `warehouse/locations/fixtures` arrancando en el ms 262 para tardar 138 más — **400 ms, de los que 138 eran pura cola**. Ahora salen juntas siempre que ya se sepa de qué almacén se habla, que es como se entra a la pantalla. El croquis lleva **folio propio** para que una respuesta vieja no pise a la nueva cuando la respuesta de arriba corrige la zona (`[UB.RF.5]`). ⚠️ **El después queda NO MEDIDO** hasta que el cambio esté en prod: el presupuesto que puso Edgar es de 500 ms por interfaz y la entrada en frío hoy es **FCP 1,168 ms con 52 chunks**, que esto no toca.

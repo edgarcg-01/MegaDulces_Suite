@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
+  ActividadResponse,
   BulkAssignmentsBody,
   BulkAssignmentsPreview,
   BulkAssignmentsResult,
@@ -82,6 +83,16 @@ export class AlmacenUbicacionesCatalogoService {
   /** Las piezas de un almacén y zona, y cuántas ubicaciones todavía no cuelgan de ninguna. */
   croquis(warehouseId: string, zona: LocationZone): Observable<CroquisResponse> {
     return this.http.get<CroquisResponse>(`${this.base}/fixtures`, {
+      params: new HttpParams().set('warehouse_id', warehouseId).set('zona', zona),
+    });
+  }
+
+  /**
+   * `[UB.CR.4.4]` Cuánto se trabaja cada mueble de la zona, en 90 días. Se pide **aparte** del
+   * croquis: el dibujo no espera a la venta.
+   */
+  actividad(warehouseId: string, zona: LocationZone): Observable<ActividadResponse> {
+    return this.http.get<ActividadResponse>(`${this.base}/fixtures/actividad`, {
       params: new HttpParams().set('warehouse_id', warehouseId).set('zona', zona),
     });
   }

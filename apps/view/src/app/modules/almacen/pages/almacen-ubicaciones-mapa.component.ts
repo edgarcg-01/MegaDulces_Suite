@@ -28,6 +28,10 @@ import {
   rackFace,
   rackOpuesto,
   type CeldaDeLaPlanta,
+  type ActividadResponse,
+  type FixtureActivity,
+  TRAMOS_DE_ACTIVIDAD,
+  tramoDeActividad,
   type CroquisResponse,
   type CaraBody,
   type PiezaBody,
@@ -188,6 +192,29 @@ export function nombresDeCarasSinLugar(
  * Un codigo completo mide 5: zona, pasillo, dos de rack y uno de nivel (`[TB][A-Z][01-99][1-9]`).
  */
 const LARGO_DE_UN_CODIGO = 5;
+
+/**
+ * `[UB.CR.4.5]` Lo que un rack dice cuando el piso se pinta por trabajo. Devuelve **las dos cosas a
+ * la vez**: el numero que se ve y lo que el lector anuncia.
+ *
+ * ⛔ El color NO es el unico portador. Cada cuadro lleva su numero de visitas al dia, asi que en
+ * Alto Contraste —donde el degradado se pierde— la cifra sigue ahi. Y lo que no se midio dice «—»,
+ * nunca cero: un rack sin productos ubicados no es un rack que no se vende (regla 19).
+ */
+export function loQueDiceUnRack(
+  a: { visitas_90d: number; productos: number } | undefined,
+  dias: number,
+): { num: string; aria: string; medido: boolean } {
+  if (!a || !a.productos || !Number.isFinite(dias) || dias <= 0) {
+    return { num: '—', aria: 'sin productos ubicados, no se midió', medido: false };
+  }
+  const porDia = a.visitas_90d / dias;
+  // Menos de una al dia se dice «<1» y no «0»: cero visitas con productos ubicados SI es cero, y
+  // esa diferencia es la que decide si un mueble se mueve de lugar.
+  const num = a.visitas_90d === 0 ? '0' : porDia < 1 ? '<1' : String(Math.round(porDia));
+  const veces = a.visitas_90d === 0 ? 'ninguna venta' : `${num} ventas al día`;
+  return { num, aria: `${veces} en ${dias} días`, medido: true };
+}
 
 /**
  * `[UB.CR.3.16]` Lo que el lector de pantalla ANUNCIA, que no es lo mismo que lo que se ve. La
@@ -487,6 +514,34 @@ export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean)
                 <!-- ⛔ [UB.CR.3.11] El rótulo decía «flechas para moverse» y el croquis NO tiene
                      (keydown): quien usa lector recibía una instrucción falsa. Las flechas viven
                      en el mapa de pasillos de abajo, y eso es lo que dice ahora. -->
+                <!-- [UB.CR.4.6] Qué pinta el piso. Dos opciones, no un menú: lo que se ve es el
+                     estado de cada ubicación o cuánto se trabaja cada rack. -->
+                <div class="ub-capas">
+                  <div class="ub-capa-sw" role="group" aria-label="Qué pinta el croquis">
+                    <button type="button" [class.on]="capa() === 'estado'" [attr.aria-pressed]="capa() === 'estado'"
+                      (click)="verCapa('estado')">Estado</button>
+                    <button type="button" [class.on]="capa() === 'trabajo'" [attr.aria-pressed]="capa() === 'trabajo'"
+                      (click)="verCapa('trabajo')">Cuánto se trabaja</button>
+                  </div>
+                  @if (capa() === 'trabajo') {
+                    @if (actividadCargando()) {
+                      <span class="ub-hint">Midiendo…</span>
+                    } @else if (actividad(); as act) {
+                      <div class="ub-leyenda ub-leyenda-trabajo">
+                        <span class="ub-leyenda-t">Ventas al día, últimos {{ act.dias }} días</span>
+                        @for (l of leyendaTrabajo(); track l.tramo) {
+                          <span class="ub-leyenda-i"><i class="ub-sw ub-t{{ l.tramo }}" aria-hidden="true"></i>{{ l.label }} <span class="num">{{ l.n }}</span></span>
+                        }
+                        @if (trabajoSinMedir() > 0) {
+                          <span class="ub-leyenda-i"><i class="ub-sw ub-tsin" aria-hidden="true"></i>sin productos ubicados, no se midió <span class="num">{{ trabajoSinMedir() }}</span></span>
+                        }
+                      </div>
+                      @if (trabajoMezclado(); as aviso) {
+                        <p class="ub-hint ub-mezcla"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ aviso }}</span></p>
+                      }
+                    }
+                  }
+                </div>
                 <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" role="group" aria-label="Croquis de la sucursal: toca un rack para ver sus niveles">
                   @for (renglon of croquisDibujable(); track renglon.fila; let ri = $index) {
                     @if (ri > 0) {
@@ -514,10 +569,18 @@ export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean)
                                   <div class="ub-nums">@for (c of fr.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
                                   <div class="ub-celdas">
                                     @for (c of fr.celdas; track c.rack) {
-                                      <button type="button" class="ub-cell ub-c-{{ c.estado }}" [class.sel]="selKey() === fr.pasillo + c.rack"
-                                        [attr.aria-label]="c.aria" [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
+                                      <button type="button"
+                                        [class.sel]="selKey() === fr.pasillo + c.rack"
+                                        [class]="capa() === 'trabajo' ? 'ub-cell ub-trab ub-t' + tramoRack(fr.pasillo, c.rack) : 'ub-cell ub-c-' + c.estado"
+                                        [attr.aria-label]="capa() === 'trabajo' ? c.aria + ', ' + diceRack(fr.pasillo, c.rack).aria : c.aria"
+                                        [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
                                         (click)="pickRack(fr.pasillo, c, fr.fi, 0)">
-                                        @if (c.estado === 'bloqueada') { <i class="pi pi-ban" aria-hidden="true"></i> }
+                                        <!-- ⛔ [UB.CR.4.6] Con la capa de trabajo, el numero va SIEMPRE:
+                                             es lo que sobrevive en Alto Contraste, donde el degradado no. -->
+                                        @if (capa() === 'trabajo') {
+                                          <span class="ub-cell-n num" [class.sin]="!diceRack(fr.pasillo, c.rack).medido" aria-hidden="true">{{ diceRack(fr.pasillo, c.rack).num }}</span>
+                                        }
+                                        @else if (c.estado === 'bloqueada') { <i class="pi pi-ban" aria-hidden="true"></i> }
                                         @else if (c.estado === 'contenido') { <i class="pi pi-box" aria-hidden="true"></i> }
                                         @else if (c.productos) { <span class="ub-cell-n num" aria-hidden="true">{{ c.productos }}</span> }
                                         @else if (c.estado === 'baja') { <i class="pi pi-minus" aria-hidden="true"></i> }
@@ -871,6 +934,33 @@ export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean)
        se puntea cada mueble: ahí el punteado ya significa «no guarda mercancía con código», y un
        mismo trazo con dos significados deja de decir cualquiera de los dos. */
     .ub-croquis.propuesto { border:1px dashed var(--text-faint); border-radius:var(--r-md); }
+
+    /* ── [UB.CR.4.6] El piso pintado por trabajo ──────────────────────────────────────────────
+       El color codifica dato (data-viz), que es la unica excepcion a «neutro por defecto». Y NO
+       es el unico portador: cada cuadro lleva su numero, que es lo que sobrevive en Alto Contraste
+       y lo que lee quien no distingue estos tonos. */
+    .ub-capas { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2) var(--sp-3); padding:0 .85rem .5rem; }
+    .ub-capa-sw { display:inline-flex; border:1px solid var(--border-color); border-radius:var(--r-md); overflow:hidden; }
+    .ub-capa-sw button { font:inherit; font-size:var(--fs-xs); padding:.3rem .7rem; min-height:2rem; border:0; background:var(--card-bg); color:var(--text-muted); cursor:pointer; }
+    .ub-capa-sw button.on { background:var(--surface-ground); color:var(--text-main); font-weight:600; }
+    .ub-capa-sw button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+    .ub-leyenda-trabajo { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-1) var(--sp-3); }
+    .ub-leyenda-t { font-size:var(--fs-micro); color:var(--text-muted); text-transform:none; }
+    .ub-mezcla { display:flex; align-items:flex-start; gap:var(--sp-1); margin:0; padding:0 .85rem; }
+    /* La rampa: de lo mas trabajado a lo que casi no se toca. */
+    .ub-trab { border:1px solid var(--border-color); }
+    .ub-t0 { background:#B91C1C; } .ub-t0 .ub-cell-n { color:#fff; }
+    /* Medido: blanco sobre este naranja da 3.56 -- NO pasa AA. Con texto oscuro da 5.90. */
+    .ub-t1 { background:#EA580C; } .ub-t1 .ub-cell-n { color:#1C1917; }
+    .ub-t2 { background:#F59E0B; } .ub-t2 .ub-cell-n { color:#1C1917; }
+    .ub-t3 { background:#FCD34D; } .ub-t3 .ub-cell-n { color:#1C1917; }
+    .ub-t4 { background:#FEF3C7; } .ub-t4 .ub-cell-n { color:#1C1917; }
+    .ub-t5 { background:var(--surface-ground); } .ub-t5 .ub-cell-n { color:var(--text-muted); }
+    /* ⛔ Lo NO MEDIDO no es un tramo: no lleva color de la rampa, lleva trazo punteado y «—». */
+    .ub-t-1 { background:transparent; border:1px dashed var(--text-faint); }
+    .ub-cell-n.sin { color:var(--text-faint); font-weight:400; }
+    .ub-sw { width:.85rem; height:.85rem; border-radius:var(--r-sm); display:inline-block; vertical-align:-2px; margin-right:.25rem; border:1px solid var(--border-color); }
+    .ub-sw.ub-tsin { background:transparent; border:1px dashed var(--text-faint); }
     .ub-propuesto { display:flex; align-items:center; gap:.5rem; margin:0 .85rem .25rem; font-size:var(--fs-sm); color:var(--fg-2); }
     .ub-cara-bloque { display:flex; flex-direction:column; gap:.2rem; }
     .ub-pieza { border:1px solid var(--border-color); border-radius:var(--r-md); padding:.5rem .6rem; display:flex; flex-direction:column; gap:.3rem; min-width:min-content; }
@@ -1189,6 +1279,90 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   /** `[UB.PL.10]` Mientras se arma, el botón no acepta otro clic (la causa del 429 del 26-nov). */
   readonly croquisArmando = signal(false);
 
+  // ── `[UB.CR.4]` El piso dice cómo le va ───────────────────────────────────────────────────
+  // ⭐ Se pide APARTE del croquis y DESPUÉS: el dibujo nunca espera a la venta. Si esto falla o
+  // tarda, el croquis ya está en pantalla y la capa simplemente no se ofrece.
+  readonly actividad = signal<ActividadResponse | null>(null);
+  readonly actividadCargando = signal(false);
+  /** Qué pinta el piso: el estado de cada ubicación (lo de siempre) o cuánto se trabaja. */
+  readonly capa = signal<'estado' | 'trabajo'>('estado');
+
+  /** Para buscar en O(1) desde la plantilla: pasillo+rack → lo que se trabaja ese rack. */
+  private readonly actividadPorRack = computed(() => {
+    const m = new Map<string, FixtureActivity>();
+    for (const a of this.actividad()?.muebles ?? []) m.set(a.pasillo + ':' + a.rack, a);
+    return m;
+  });
+
+  /** La leyenda de la capa de trabajo, con **cuántos racks cae en cada tramo** de los dibujados. */
+  readonly leyendaTrabajo = computed<Array<{ label: string; tramo: number; n: number }>>(() => {
+    const act = this.actividad();
+    if (!act) return [];
+    const cuenta = TRAMOS_DE_ACTIVIDAD.map(() => 0);
+    for (const a of act.muebles) {
+      const t = tramoDeActividad(a.visitas_90d, act.dias, a.productos);
+      if (t != null) cuenta[t]++;
+    }
+    return TRAMOS_DE_ACTIVIDAD.map((t, i) => ({ label: t.label, tramo: i, n: cuenta[i] }));
+  });
+
+  /** ⚠️ Cuántos racks dibujados no se pudieron medir, para decirlo y no pintarlos de un color. */
+  readonly trabajoSinMedir = computed(() => this.actividad()?.sin_medir ?? 0);
+
+  /**
+   * ⚠️ La advertencia de la capa, o `null`. Un producto que vive en dos muebles cuenta su venta en
+   * los dos, y eso **se dice** en vez de repartirse a ojo (ADR-056).
+   */
+  readonly trabajoMezclado = computed(() => {
+    const ms = this.actividad()?.muebles ?? [];
+    const prod = ms.reduce((t, m) => t + m.productos, 0);
+    const comp = ms.reduce((t, m) => t + m.productos_compartidos, 0);
+    if (!prod || !comp) return null;
+    return `${comp} de ${prod} productos están en más de un mueble: su venta se cuenta en cada uno.`;
+  });
+
+  /** Lo que se ve y lo que se anuncia en un rack, con la capa de trabajo encendida. */
+  diceRack(pasillo: string, rack: number): { num: string; aria: string; medido: boolean } {
+    return loQueDiceUnRack(this.actividadPorRack().get(pasillo + ':' + rack), this.actividad()?.dias ?? 0);
+  }
+
+  /** El tramo de color de un rack, o `-1` cuando no se midió (y entonces no se pinta). */
+  tramoRack(pasillo: string, rack: number): number {
+    const a = this.actividadPorRack().get(pasillo + ':' + rack);
+    const act = this.actividad();
+    if (!a || !act) return -1;
+    const t = tramoDeActividad(a.visitas_90d, act.dias, a.productos);
+    return t ?? -1;
+  }
+
+  verCapa(c: 'estado' | 'trabajo'): void {
+    this.capa.set(c);
+    if (c === 'trabajo' && !this.actividad() && !this.actividadCargando()) this.cargarActividad();
+  }
+
+  private consultaActividad = 0;
+  private cargarActividad(): void {
+    const w = this.warehouseId();
+    if (!w) return;
+    const folio = ++this.consultaActividad;
+    this.actividadCargando.set(true);
+    this.api.actividad(w, this.zona()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        if (folio !== this.consultaActividad) return;
+        this.actividad.set(a);
+        this.actividadCargando.set(false);
+      },
+      // ⛔ Si esto falla, la capa NO se queda dibujada con datos viejos ni pinta ceros: se apaga y
+      // la pantalla vuelve al estado, que es lo que sí sabe. Nunca un cero por una lectura fallida.
+      error: () => {
+        if (folio !== this.consultaActividad) return;
+        this.actividad.set(null);
+        this.actividadCargando.set(false);
+        this.capa.set('estado');
+      },
+    });
+  }
+
   /** Las piezas de la zona que se está mirando, ya acomodadas en el croquis. */
   readonly piezasDeZona = computed(() => (this.croquis()?.piezas ?? []).filter((p) => p.zona === this.zona()));
 
@@ -1481,6 +1655,11 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   private cargarCroquis(): void {
     const w = this.warehouseId();
     if (!w) return;
+    // ⛔ [UB.CR.4.6] Al cambiar de almacén o de zona, lo medido ANTES deja de valer. Si no se tira,
+    // el croquis nuevo se pinta con el trabajo del anterior y cada cuadro afirma algo de otra
+    // tienda. Se vuelve a pedir sólo si la capa está encendida.
+    this.actividad.set(null);
+    if (this.capa() === 'trabajo') this.cargarActividad();
     const folio = ++this.consultaCroquis;
     this.api.croquis(w, this.zona()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (c) => {

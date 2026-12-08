@@ -221,6 +221,48 @@ reacomodo se ejecuta, **ahí sí** entra con prueba obligatoria contra base real
 | UB.CR.3.19 | **Retirar un mueble del croquis**: existía en el servidor desde `[UB.VN.5]` y la pantalla no tenía cómo llamarlo | ✅ | — | **el endpoint desde la pantalla, NO MEDIDO** |
 | UB.CR.3.20 | **Los rótulos de acción al vocabulario** y la sucursal nombrada en vez de numerada | ✅ | — | `check:texto` en verde |
 
+### C4 · El piso dice cómo le va (2026-12-08, pedido de Edgar: «que esté hecho para cuando se agreguen»)
+
+> ⭐ Todo esto es **por almacén y derivado del código de ubicación**, así que una sucursal que capture
+> su primera ubicación mañana lo tiene funcionando sin que nadie toque código.
+
+| # | Item | Estado | Medido |
+|---|---|---|---|
+| UB.CR.4.1 | **Vista del trabajo de cada mueble** (`commercial.v_warehouse_fixture_activity`), grano (almacén, zona, pasillo, rack), ventana de 90 días | 🧪 | **149.9 ms** para Abastos con `EXPLAIN (ANALYZE)`; el filtro de almacén entra por el índice `ix_sales_daily_wh_date`. Control negativo en vivo: Canindo, sin ubicaciones, devuelve **0 renglones** |
+| UB.CR.4.2 | **Endpoint aparte del croquis** (`GET /warehouse/locations/fixtures/actividad`): el dibujo no espera a la venta | 🧪 | misma llave de permiso que ver el catálogo (regla 20): no se inventa una clave nueva que después haya que repartir |
+| UB.CR.4.3 | **Los tramos del color salen de la distribución real**, no de números redondos | 🧪 | Abastos 0.4 / 8.2 / 12.6 / 20.3 / 32.8 / 65.8 ventas al día · Yurécuaro 1.4 / 5.6 / 7.7 / 11.6 / 25.3 / 35.7. Seis tramos, ninguno vacío en ninguna de las dos |
+| UB.CR.4.5 | **El número va en cada cuadro**, no sólo el color | 🧪 | es lo que sobrevive en Alto Contraste. Contraste del texto sobre su tramo: **6.47 · 4.91 · 8.14 · 12.13 · 15.71** (controles 21.00 y 4.48). ⚠️ El naranja del segundo tramo con texto blanco daba **3.56** y no pasaba AA: lleva texto oscuro |
+| UB.CR.4.6 | **Lo no medido no es un tramo**: trazo punteado y «—», nunca un cero ni un color | 🧪 | prueba negativa ejercida en las dos puntas (contrato y pantalla), con su rojo verificado |
+| UB.CR.4.7 | **Al cambiar de almacén o zona se tira lo medido** antes de pintar | 🧪 | sin esto, el croquis nuevo afirmaría el trabajo de la tienda anterior |
+| UB.CR.4.8 | **La capa se prueba PINTADA**, no sólo sus funciones: el componente se monta y se mira el DOM | 🧪 | 7 casos sobre el croquis real (6 cuadros). Dos pruebas negativas con su rojo verificado: con la capa en «Estado» ningún cuadro lleva color de trabajo, y **las dos** puertas de «no se midió» —el rack ausente de la lista y el presente con cero productos— salen «—» y sin tramo. ⛔ No levanta backend (regla 3) |
+
+⛔⛔ **Lo que esta capa NO publica, y por qué: unidades.** La maqueta del 7-dic pintaba «unidades
+vendidas» por mueble. Medido el 8-dic en prod, la venta de 90 días trae **PZA (3.4 M), PAQ (2.8 M),
+KG (457 mil), CJA, CUB y 11,226 renglones con la unidad sucia** («250», «400», «500»): sumarlas por
+mueble suma piezas con kilos. El árbitro son las TRES unidades de
+[`VERDAD_ABSOLUTA.md` §31](../../VERDAD_ABSOLUTA.md). Entonces el mueble se mide en **visitas**
+—cuántas veces se vendió algo que vive ahí—, que no tiene unidad que mezclar y además es lo que
+decide un acomodo.
+
+⚠️ **Y lo que declara en vez de repartir:** medido en Abastos, **923 de 2,642** pares (mueble,
+producto) son de productos que viven en **más de un mueble**; su venta se cuenta en los dos porque
+nadie sabe de cuál se tomaron. La pantalla lo dice (ADR-056) en lugar de prorratear a ojo.
+
+⚠️ **El reparto de la captura, medido el 8-dic**, que es lo que decide dónde se ve algo: Abastos
+**90 muebles / 2,642 productos ubicados** · Yurécuaro **48 / 1,963** · Padre Hidalgo **2 / 41**.
+Padre Hidalgo es la única con el croquis acomodado y casi no tiene productos ubicados: la capa ahí
+sale casi vacía, y eso es trabajo de captura, no del código.
+
+⚠️ **NO MEDIDO todavía:** la capa en la pantalla viva de producción (contraste real, tacto, Alto
+Contraste, lector de pantalla) — se mide cuando esté desplegada.
+
+⚠️ **Deja sin efecto a `UB.CR.0.1`** tal como estaba escrito: ese item proponía una vista de
+velocidad sobre `analytics.product_sales_daily`, y la tabla que existe en prod es
+`analytics.sales_daily`, ya agregada por (producto, almacén, día) y con su propia columna de veces
+vendido. No hacía falta una vista más.
+
+---
+
 Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 
 - **La pregunta:** «¿dónde está todo y dónde meto la mano?». Una sola, sin «y».

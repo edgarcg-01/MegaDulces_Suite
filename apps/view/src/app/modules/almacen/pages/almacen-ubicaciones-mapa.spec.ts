@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS, nombrePieza, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
@@ -400,5 +400,43 @@ describe('[UB.CR.3.19] lo que se dice después de retirar un mueble', () => {
     const f = textoDeRetiro({ id: 'x', nombre: 'Caja 3', caras: 1, ubicaciones_de_baja: 0 });
     expect(f).toBe('Caja 3 salió del croquis con sus 1 cara.');
     expect(f).not.toContain('baja');
+  });
+});
+
+describe('[UB.CR.4.7] loQueDiceUnRack — el cuadro dice su número, y «no medido» dice «—»', () => {
+  it('con productos ubicados y venta, dice las ventas al día y el periodo', () => {
+    const r = loQueDiceUnRack({ visitas_90d: 1800, productos: 20 }, 90);
+    expect(r.num).toBe('20');
+    expect(r.medido).toBe(true);
+    expect(r.aria).toBe('20 ventas al día en 90 días');
+  });
+
+  it('⛔ NEGATIVA — SIN productos ubicados dice «—» y declara que no se midió, nunca cero', () => {
+    const r = loQueDiceUnRack({ visitas_90d: 0, productos: 0 }, 90);
+    expect(r.num).toBe('—');
+    expect(r.medido).toBe(false);
+    expect(r.aria).toContain('no se midió');
+    expect(r.num).not.toBe('0');
+    // Y lo mismo cuando el rack no vino en la medición: no se inventa un cero.
+    expect(loQueDiceUnRack(undefined, 90).num).toBe('—');
+    expect(loQueDiceUnRack(undefined, 90).medido).toBe(false);
+  });
+
+  it('⭐ un rack CON productos y SIN una sola venta sí dice cero: eso se midió y es lo que decide moverlo', () => {
+    const r = loQueDiceUnRack({ visitas_90d: 0, productos: 14 }, 90);
+    expect(r.num).toBe('0');
+    expect(r.medido).toBe(true);
+    expect(r.aria).toBe('ninguna venta en 90 días');
+  });
+
+  it('menos de una venta al día se dice «<1», que no es lo mismo que ninguna', () => {
+    const r = loQueDiceUnRack({ visitas_90d: 45, productos: 9 }, 90);
+    expect(r.num).toBe('<1');
+    expect(r.medido).toBe(true);
+  });
+
+  it('⛔ NEGATIVA — una ventana de cero días no se divide: no hay número, hay «—»', () => {
+    expect(loQueDiceUnRack({ visitas_90d: 900, productos: 5 }, 0).num).toBe('—');
+    expect(loQueDiceUnRack({ visitas_90d: 900, productos: 5 }, 0).medido).toBe(false);
   });
 });

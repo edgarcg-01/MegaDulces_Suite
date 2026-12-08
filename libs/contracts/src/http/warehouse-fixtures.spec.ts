@@ -14,6 +14,9 @@ import {
   type FixtureFace,
   type MiraHacia,
   FIXTURE_KINDS,
+  TRAMOS_DE_ACTIVIDAD,
+  tramoDeActividad,
+  confianzaDeMueble,
   acomodar,
   acomodoPropuesto,
   carasConAcomodoPropuesto,
@@ -634,5 +637,70 @@ describe('[UB.CR.1.5] el croquis que se dibuja antes de que nadie lo acomode', (
   it('⛔ sin piezas no hay propuesta, y eso NO es un croquis vacío: es que no hay nada que dibujar', () => {
     expect(acomodoPropuesto([], [])).toEqual([]);
     expect(carasConAcomodoPropuesto([], [])).toEqual({ caras: [], propuesto: false });
+  });
+});
+
+/* ════════════════════════════════════════════════════════════════════════════════════════════
+ * `[UB.CR.4.3]` El piso dice cómo le va: tramos y confianza.
+ * ════════════════════════════════════════════════════════════════════════════════════════════ */
+describe('[UB.CR.4.3] tramoDeActividad — el color sale de visitas POR DÍA, y «no medido» no es cero', () => {
+  it('los cortes son los que dice la leyenda, de más movido a menos', () => {
+    // 90 días, 1 producto ubicado: así la división da el número redondo que se está probando.
+    expect(tramoDeActividad(30 * 90, 90, 1)).toBe(0); // 30/día justo: el corte es inclusivo
+    expect(tramoDeActividad(65 * 90, 90, 1)).toBe(0); // el máximo medido en Abastos (65.8)
+    expect(tramoDeActividad(29 * 90, 90, 1)).toBe(1);
+    expect(tramoDeActividad(15 * 90, 90, 1)).toBe(1);
+    expect(tramoDeActividad(14 * 90, 90, 1)).toBe(2);
+    expect(tramoDeActividad(8 * 90, 90, 1)).toBe(2);
+    expect(tramoDeActividad(7 * 90, 90, 1)).toBe(3);
+    expect(tramoDeActividad(3 * 90, 90, 1)).toBe(3);
+    expect(tramoDeActividad(2 * 90, 90, 1)).toBe(4);
+    expect(tramoDeActividad(1 * 90, 90, 1)).toBe(4);
+  });
+
+  it('⛔ NEGATIVA — un mueble SIN productos ubicados da null, no el tramo de abajo: cero por desuso y cero por no haber medido son cosas distintas', () => {
+    expect(tramoDeActividad(0, 90, 0)).toBeNull();
+    // Y el de abajo, que sí se midió, SÍ es un tramo: vendió poco, pero se sabe.
+    expect(tramoDeActividad(0, 90, 7)).toBe(TRAMOS_DE_ACTIVIDAD.length - 1);
+    expect(tramoDeActividad(45, 90, 7)).toBe(TRAMOS_DE_ACTIVIDAD.length - 1); // 0.5/día
+  });
+
+  it('⛔ NEGATIVA — una ventana de cero días no se divide: da null en vez de infinito', () => {
+    expect(tramoDeActividad(100, 0, 3)).toBeNull();
+    expect(tramoDeActividad(100, -90, 3)).toBeNull();
+    expect(tramoDeActividad(Number.NaN, 90, 3)).toBeNull();
+    expect(tramoDeActividad(-5, 90, 3)).toBeNull();
+  });
+
+  it('⭐ la MISMA venta en una ventana más corta sube de tramo: por eso el corte es por día y no por ventana', () => {
+    expect(tramoDeActividad(900, 90, 1)).toBe(2); // 10 al día
+    expect(tramoDeActividad(900, 30, 1)).toBe(0); // 30 al día, el mismo número de visitas
+  });
+
+  it('los seis tramos van de mayor a menor y el último abre en cero', () => {
+    const desdes = TRAMOS_DE_ACTIVIDAD.map((t) => t.desde);
+    expect(desdes).toEqual([...desdes].sort((a, b) => b - a));
+    expect(desdes[desdes.length - 1]).toBe(0);
+  });
+});
+
+describe('[UB.CR.4.3] confianzaDeMueble — la cifra dice qué tanto es suya', () => {
+  it('sin productos ubicados, la respuesta es «no se midió», no «cero»', () => {
+    const c = confianzaDeMueble({ productos: 0, productos_compartidos: 0 });
+    expect(c.nivel).toBe('sin_medir');
+    expect(c.dice).toContain('no se midió');
+  });
+
+  it('⛔ NEGATIVA — si NINGÚN producto está en otro mueble, NO se habla de mezcla', () => {
+    const c = confianzaDeMueble({ productos: 12, productos_compartidos: 0 });
+    expect(c.nivel).toBe('suya');
+    expect(c.dice).not.toContain('otro mueble');
+  });
+
+  it('con productos compartidos lo dice con su cuenta y su porcentaje (el caso real de Abastos)', () => {
+    const c = confianzaDeMueble({ productos: 30, productos_compartidos: 12 });
+    expect(c.nivel).toBe('mezclada');
+    expect(c.dice).toContain('12 de sus 30');
+    expect(c.dice).toContain('40%');
   });
 });
