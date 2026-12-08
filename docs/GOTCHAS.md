@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 321 KB, 5508 líneas, 120 secciones.
+> **Índice navegable** — 323 KB, 5532 líneas, 120 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/GOTCHAS.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -117,16 +117,16 @@
 | 5256 | 5311 | 4 | 96. ⛔⛔ Todo monto dice si lleva impuestos: una cifra sin base hace dudar del cobro y hace comprar de más |
 | 5312 | 5352 | 3 | 97. ⛔ `CREATE OR REPLACE VIEW` sólo deja AGREGAR columnas al final — y un medidor que filtra por viewport absu |
 | 5353 | 5384 | 2 | 98. ⛔ Una compuerta de trinquete no se mide con `grep`: el número que decide es el del script |
-| 5385 | 5477 | 5 | 99. ⛔⛔ Un kernel nuevo bloqueó las SEÑALES entre procesos: PostgreSQL arranca, recupera y se queda dormido PAR |
-| 5478 | 5479 | 1 | 1. ¿esta corriendo postgres, o solo el entrypoint? (sin `ps` en la imagen) |
-| 5480 | 5481 | 1 | 2. ¿trabaja o duerme?  1 nucleo + 1 MiB = gosu colgado · 0 % + 0 disco = esperando una señal |
-| 5482 | 5483 | 1 | 3. que dice el cluster de si mismo |
-| 5484 | 5484 | 1 | 4. subir el detalle: sin esto el log NO dice nada entre «redo done» y el cuelgue |
-| 5485 | 5489 | 1 |    -c log_min_messages=debug1   -> se ve «resetting unlogged relations», MultiXact… y ahí se corta |
-| 5490 | 5539 | 3 | 100. ⛔⛔ El gasto (X-A-10) NO mueve la caja: deja un cargo por pagar, y «aplicado» no es «el dinero salió» |
-| 5540 | 5598 | 4 | 101. ⛔⛔ `hasTable('esquema.tabla')` devuelve FALSE: la migración se salta a sí misma y dice OK |
-| 5599 | 5612 | 1 | 102. ⛔ `jsonb_set(x, ruta, NULL)` devuelve NULL — y la columna NOT NULL truena (o, si admite NULL, se BORRA en |
-| 5613 | 5640 | 2 | 103. ⛔⛔ `archive-async` de pgBackRest con Postgres como PID 1 del contenedor TUMBA la base |
+| 5385 | 5501 | 7 | 99. ⛔⛔ Un kernel nuevo bloqueó las SEÑALES entre procesos: PostgreSQL arranca, recupera y se queda dormido PAR |
+| 5502 | 5503 | 1 | 1. ¿esta corriendo postgres, o solo el entrypoint? (sin `ps` en la imagen) |
+| 5504 | 5505 | 1 | 2. ¿trabaja o duerme?  1 nucleo + 1 MiB = gosu colgado · 0 % + 0 disco = esperando una señal |
+| 5506 | 5507 | 1 | 3. que dice el cluster de si mismo |
+| 5508 | 5508 | 1 | 4. subir el detalle: sin esto el log NO dice nada entre «redo done» y el cuelgue |
+| 5509 | 5513 | 1 |    -c log_min_messages=debug1   -> se ve «resetting unlogged relations», MultiXact… y ahí se corta |
+| 5514 | 5563 | 3 | 100. ⛔⛔ El gasto (X-A-10) NO mueve la caja: deja un cargo por pagar, y «aplicado» no es «el dinero salió» |
+| 5564 | 5622 | 4 | 101. ⛔⛔ `hasTable('esquema.tabla')` devuelve FALSE: la migración se salta a sí misma y dice OK |
+| 5623 | 5636 | 1 | 102. ⛔ `jsonb_set(x, ruta, NULL)` devuelve NULL — y la columna NOT NULL truena (o, si admite NULL, se BORRA en |
+| 5637 | 5664 | 2 | 103. ⛔⛔ `archive-async` de pgBackRest con Postgres como PID 1 del contenedor TUMBA la base |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5461,6 +5461,30 @@ journalctl -k --since "-10m" | grep -i 'apparmor.*DENIED.*signal' | grep -oE 'si
 
 ⛔ **Las salidas 1 y 2 son un parche, no un arreglo**: con el kernel malo, **cada apagado sucio
 vuelve a trabar la base** y hay que repetir la recuperación a mano. Pasó dos veces la misma mañana.
+
+### ⭐ Corrección del 2026-12-08: no es «el kernel bloquea señales», es el APILADO que el `-44` ya no deja pasar
+
+Medido por arranque en `journalctl -k`:
+
+| arranque | kernel | «converted to stacking» | señales negadas |
+|---|---|---:|---:|
+| 1 → 29 de noviembre | `7.0.0-38` | 1,090,790 | **137** (en 4 semanas) |
+| desde el 30 de noviembre | `7.0.0-44` | sí | **217,684** |
+
+**El apilado ya existía con el `-38`.** `kernel.apparmor_restrict_unprivileged_unconfined = 1` (de
+`/usr/lib/sysctl.d/10-apparmor.conf`, julio) hace que `runc` no ponga el perfil del contenedor solo, sino
+apilado: `cri-containerd.apparmor.d//&unconfined`. Con el `-38` las señales entre dos procesos apilados
+pasaban. Con el `-44` la regla del perfil (`signal peer=cri-containerd.apparmor.d`) ya no casa con el
+apilado, y se niega **toda** señal entre procesos del mismo contenedor.
+
+Por eso no son sólo Postgres y `gosu`. En 24 h, `tini` no reenvió SIGTERM a `node` **106 veces**, así que la api
+y el worker mueren por SIGKILL en cada despliegue. Y `chromium` no pudo matar a sus hijos **915 veces**.
+`gt-valkey` estuvo 8 días con `gosu` colgado quemando **un núcleo entero** mientras el pod decía Running 1/1
+(`[OPS.AA.1]`).
+
+⭐ **Hay una quinta salida, sin reiniciar:** `kernel.apparmor_restrict_unprivileged_unconfined = 0` en
+`/etc/sysctl.d/20-apparmor.conf` + `sysctl -w`. Pide `sudo` (Cockpit), y cada contenedor nuevo nace sin
+apilar. ⚠️ Es **hipótesis** hasta probarla con un pod: `[OPS.AA.2]`.
 
 ### ⭐⭐ Y lo que convirtió una caída en una caída INVISIBLE
 
