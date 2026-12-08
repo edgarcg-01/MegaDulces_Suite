@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4253 KB, 17265 líneas, 78 secciones.
+> **Índice navegable** — 4256 KB, 17273 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -82,9 +82,9 @@
 | 16531 | 17026 | 273 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
 | 17027 | 17057 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
 | 17058 | 17079 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17080 | 17129 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17130 | 17195 | 76 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17196 | 17355 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17080 | 17137 | 24 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17138 | 17203 | 76 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17204 | 17363 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17126,6 +17126,14 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 - [ ] **[ALC.7.5]** ⬜ **NO MEDIDO: por qué `kdlogmov` dejó de registrar la propagación en ene-2026.** Había 2,358 movimientos sobre `KDUD` repetidos en las nueve bases hasta dic-2025 y **cero** desde ene-2026, en bloque y en todas las tablas; el volumen total de la bitácora cayó de **20,268 renglones (oct-2025) a ~1,000 al mes**. La propagación **sigue viva** (ver `[ALC.7]`), así que lo que cambió es el registro. ⛔ Hasta saberlo, `kdlogmov` NO sirve de testigo de que algo se escribió en las nueve.
 - [ ] **[ALC.9]** ⬜ Deuda ADR-056: las 5 regex sueltas de RFC (`commercial-vendor-routes`, `logistics-fleet`, `fiscal/listas`, `hr/talent/registro`, `purchase-book`) pasan a `validarRfc` de `platform-core`.
 - [ ] **[ALC.9b]** ⬜ Deuda ADR-056: el compresor de fotos de `[ALC.4.4]` es el tercero del front (Compras `imagenes-a-pdf.ts`, Finanzas `camera-shot`): unificarlos en `shared/`.
+- [ ] **[ALC.10]** 🔨 **Una identidad, una puerta, una lectura** (Francisco, 2026-12-07: *«me preocupa lo disperso que está nuestro catálogo de clientes… antes de hacer lo siguiente, ¿cómo lo ordenamos?»* → *«sí, avanza»*) — anexo [`FASE_ALC_ANEXO_IDENTIDAD_2026-12-07`](FASES/FASE_ALC_ANEXO_IDENTIDAD_2026-12-07.md). Nació de pedir los clientes en el mapa con DENUE: medido en prod (sólo lectura), el mismo cliente entra por **5 puertas** y la Suite lo lee de **13 vistas y 17 archivos**. ⛔ El mapa pasa a ser el paso 5. **Métrica: clientes activos con identidad limpia — HOY 84 % (1,846 de 2,192).** Espera a Edgar: D-a (la clave es la identidad, el RFC es evidencia), D-b (la app del vendedor deja de crear clientes), D-c (Wincaja), D-e (dueño, meta y fecha).
+- [ ] **[ALC.10.1]** 🧪 **Hacer visible el desorden**: `analytics.v_customer_identity`, vista derivada (sin tabla, sin cron, `security_invoker`), una fila por clave de Kepler y una por cliente de la Suite sin clave, con su estado por prioridad (`no_kepler_code` > `internal` > `disputed_key` > `shared_rfc` > `divergent` > `clean`). Mig `20261207132241`. Su SELECT, medido en prod en sólo lectura: **3,700 identidades, todas únicas** — 2,556 limpias, 567 sin clave de Kepler, 322 con RFC compartido, 178 divergen, 48 en disputa, 29 internas; 0.6–1.2 s. ⛔ Sin tenant, lo de la Suite y de Wincaja sale NULL (no medido), nunca `{}`. Candado `test-newdb-alc10-identidad-cliente.js`: **26 ✓ · 0 ✗** en una base desechable armada como el CI, con 3 negativas (mutantes) y el rojo verificado instalando la regla vieja del genérico (25 ✓ · 1 ✗); `down`/`up`×2 sin error. Falta: aplicar la mig en prod (una por una) y medir las filas después.
+- [ ] **[ALC.10.1b]** ⬜ **NO MEDIDO: el 74 de `[ALC.7.4]` contra el 52 de la vista** (19 entre las claves que están en las 9 bases). La consulta del 74 no está en el repo: se reconcilia antes de abrir la bandeja del paso 4, o se declara qué universo manda.
+- [ ] **[ALC.10.2]** ⬜ **Una sola lectura**: `analytics.v_customer_master` gana RFC, CURP, teléfono y correo (deuda con nombre de `[ALC.10.1]`, que hoy lee el RFC de `kdud`); inventario de las 13 vistas y 17 archivos que leen `kdud` directo, y se repuntan uno por uno. ⛔ Un lector repuntado sin su salida medida antes/después no cuenta (regla 15).
+- [ ] **[ALC.10.3]** ⬜ **Una sola puerta**: la app del vendedor deja de crear `V-…` y manda una solicitud de Alta de clientes **con su ubicación** (espera D-b). Hoy: 560 `V-…` sin clave de Kepler (150 en 90 días), 557 con ubicación. Endpoint que escribe → ejercido contra base real con el payload de la app.
+- [ ] **[ALC.10.4]** ⬜ **Bandejas humanas** sobre la vista: claves con dos RFC (52), RFC compartido (357), divergentes (317). Extiende `[ALC.6.2]`, `[ALC.7.3]` y `[ALC.7.4]` — no inventa una bandeja propia (ADR-056). Nada se fusiona solo (D12). Skill `diseno` obligatoria.
+- [ ] **[ALC.10.5]** ⬜ **Wincaja**: `wincaja.clientes` no se carga desde el 2026-09-22 (27,774 claves de 21 orígenes; 620 identidades se reconocen por RFC). Decidir (D-c) si se declara histórica o vuelve a cargarse. ⛔ No se borra la tabla (regla 5).
+- [ ] **[ALC.10.6]** ⬜ **Domicilios, mapa y DENUE colgados de la identidad** (el pedido original): domicilios de entrega (`kdudent`: 794 clientes, 35 con 2+ domicilios, ~21 donde el mismo domicilio dice otra cosa según la base), ubicación (hoy 331 de 3,133 claves, 11 %) y la liga con DENUE (76 parejas por revisar; la lista lleva nombres y va fuera del repo). Espera la decisión del geocodificador (ADR-025).
 
 ## CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05.md)
 

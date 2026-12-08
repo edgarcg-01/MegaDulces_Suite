@@ -220,6 +220,12 @@ sin dirección. Mientras no se sepa, el diseño **no depende de él** — y por 
 
 ## 7. Bitácora
 
+- **2026-12-07** · Francisco pidió los clientes en el mapa con DENUE, y al medirlo salió que el
+  maestro está repartido en cinco puertas y trece lecturas. Se abrió la extensión
+  [**una identidad, una puerta, una lectura**](FASE_ALC_ANEXO_IDENTIDAD_2026-12-07.md) (`[ALC.10]`):
+  el mapa pasa a ser su paso 5. Construido el paso 1, la vista `analytics.v_customer_identity`
+  (84 % de los clientes activos con identidad limpia). ⚠️ Cuenta **52** claves con dos RFC propios
+  contra las **74** de `[ALC.7.4]`: **no reconciliado** (`[ALC.10.1b]`).
 - **2026-12-03** · Edgar: *«aprobado, hazlo»* sobre D10–D14. Construido en el mismo día:
   **(a)** el concentrador pasó a opcional —y con eso se quitó el freno que tenía parada la escritura
   entera: el `bloqueoDeEscritura` exigía las 10 conexiones, y `SC` no tiene dirección—;
