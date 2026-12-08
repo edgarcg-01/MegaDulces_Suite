@@ -232,8 +232,19 @@ const AJUSTES_REFRESCO: Readonly<Record<string, readonly string[]>> = {
    * El tope de 10 min es margen de 60× y, sobre todo, freno: si el plan vuelve a degradarse, el
    * REFRESH se cancela y el motor DECLARA la edad de su foto (píldora de frescura), en vez de
    * detener la cadena horas.
+   *
+   * ⛔ `[OPS.IO.6]` **Y el plan se volvió a torcer, al revés.** Desde el 2026-11-30 el REFRESH se
+   * cancelaba cada mañana a los 10 min y la matvista se quedó en la foto del **29-nov 07:22** (nueve
+   * días; `analytics_refresh_price_signals` se omitía detrás). Sin nested loops, la subconsulta de
+   * `dias_pago` (aplicaciones de `kdm5` sin las facturas canceladas de `kdm1`) no tiene otro camino
+   * que un hash anti join cuyo lado de `kdm1` es un **escaneo completo de `kdm1` POR CADA RENGLÓN**:
+   * el planificador espera 1 renglón y son 36,491. Apagar también `enable_seqscan` no lo arregla
+   * (lee `kdm1` entera por su llave primaria). Medido en prod (sólo lectura, 2026-12-08,
+   * `EXPLAIN ANALYZE` de la definición completa): con nested loops, **6.0 s y 6,995 filas**, entrando
+   * por los 4,114 encabezados de la ventana y bajando a sus renglones por `kdm2_pkey`.
+   * Las dos direcciones se tuercen con la estimación, así que el tope de 10 min se queda: es el freno.
    */
-  'analytics.mv_price_waterfall_sku': ['SET LOCAL enable_nestloop = off', "SET LOCAL statement_timeout = '600s'"],
+  'analytics.mv_price_waterfall_sku': ['SET LOCAL jit = off', "SET LOCAL statement_timeout = '600s'"],
   /**
    * `[VEX.6]` La venta diaria de Kepler dejó de refrescarse el 2026-11-05: el REFRESH nocturno quedó
    * colgado 30 h (el del 6 esperó detrás) y la matvista se quedó en el 3-nov. Tardaba ~85 s hasta el

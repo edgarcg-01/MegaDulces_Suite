@@ -81,12 +81,12 @@ describe('[NP.13][NP.14] REFRESH con ajustes propios', () => {
     ]);
   });
 
-  it('[PR.V12] la cascada de precio: sin nested loops, con tope de 10 min, en la MISMA transacción', async () => {
+  it('[PR.V12][OPS.IO.6] la cascada de precio: CON nested loops (sin ellos lee kdm1 entera por renglón), tope de 10 min, en la MISMA transacción', async () => {
     const { k, sentencias } = knexFalso();
     const svc = new AnalyticsRefreshService(k) as unknown as ConRefresco;
     await svc.refrescarMv(k, 'analytics.mv_price_waterfall_sku', 'CONCURRENTLY ');
     expect(sentencias).toEqual([
-      '[trx] SET LOCAL enable_nestloop = off',
+      '[trx] SET LOCAL jit = off',
       "[trx] SET LOCAL statement_timeout = '600s'",
       '[trx] REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.mv_price_waterfall_sku',
     ]);
