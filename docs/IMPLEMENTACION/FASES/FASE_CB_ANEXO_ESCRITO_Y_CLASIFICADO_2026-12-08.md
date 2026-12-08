@@ -49,7 +49,7 @@ el cambio es grande: sin la cobranza, **la Suite ya escribe el 80 %**. La cobran
 | Pagos a proveedor (mercancía, logística de compras) | 55 | 53 | 2 | 0 | PGP, desde el Calendario ✅ |
 | Gasto de venta y logístico (incluye compras con tarjeta) | 53 | 44 | 9 | 0 | CB-TJ y PGP ✅ |
 | Sin categoría | 23 | 0 | 0 | 23 | nadie — **E1** |
-| Compra con tarjeta (categoría aparte, sin documento) | 35 | 0 | 0 | 35 | nadie, **sin medir qué es** — E1 |
+| Compras con tarjeta que esperan (categoría compra_tarjeta) | 35 | 0 | 0 | 35 | la bandeja de CB-TJ: esperan a una persona o las captura Finanzas — **E0** |
 | Nómina, servicios, otros | 12 | 3 | 2 | 7 | nómina fuera (§5) |
 | **Cobranza** | **552** | **0** | **275** | **277** | a mano, 5 personas — **E3–E5** |
 
@@ -77,7 +77,7 @@ Las dos palabras del pedido, convertidas en algo que se mide:
 | 1 | «77 de 241 pagos a proveedor se capturan a mano» | En diciembre son **2 de 55**: casi todo ya nace en el Calendario |
 | 2 | «Finanzas captura a mano el 81.5 % de las comisiones» | En diciembre la Suite escribe **320 de 364** con su IVA |
 | 3 | «Los traspasos los teclean 2 personas con días de atraso» | En diciembre los **79** los escribió la Suite |
-| 4 | «Las compras con tarjeta son la categoría compra_tarjeta» | No: la tarjeta 4166 cae en gasto de venta y logístico. La categoría **compra_tarjeta** son otros 35–36 movimientos al mes, **sin documento y sin explicar** |
+| 4 | «Las compras con tarjeta son la categoría compra_tarjeta» | No: una compra de la tarjeta 4166 toma la clase de su gasto (venta, logístico) cuando su documento casa. **compra_tarjeta** es la compra que todavía no tiene documento: del 1-nov al 7-dic son **69, todas de la 4166**, y son exactamente las 56 que esperan a una persona más las 13 que captura Finanzas en la bandeja de `[CB.113]` (medido el 2026-12-08). No es un hueco de clasificación: es lo pendiente de CB-TJ |
 
 ---
 
@@ -88,7 +88,7 @@ Cada uno se cumple cuando **ya** está pasando, no cuando el código existe.
 | # | Entregable: «ya escribimos…» | Clases | Criterio verificable | Estado | Espera |
 |---|---|---|---|---|---|
 | **E0** | **…lo que ya escribe la Suite, y está bien escrito** | traspasos, comisiones e IVA, pagos del Calendario, compras con tarjeta | En un mes cerrado: ≥ 98 % escrito por la Suite **y** ≥ 99 % casa en el Cuadre; cero capturas a mano de esas clases | 🔨 casi: 80 % sin cobranza, 98 % casa | soltar CB.113; D4; D8 |
-| **E1** | **…cada movimiento con su clase** | sin categoría, SPEI devueltos, compra_tarjeta, pago de crédito, traslado de valores | Al cierre de cada mes: 0 sin categoría sin dueño; la clase coincide con el documento de Kepler en ≥ 99 % | ⬜ | nada |
+| **E1** | **…cada movimiento con su clase** | sin categoría, SPEI devueltos, pago de crédito, traslado de valores | Al cierre de cada mes: 0 sin categoría sin dueño; la clase coincide con el documento de Kepler en ≥ 99 % | ⬜ | nada |
 | **E2** | **…los cargos que el banco cobra solo** | cuotas fijas de comisión, arrendamiento, seguros, intereses | En un mes cerrado: 100 % escritos por la Suite, al acreedor y la cuenta que pide Contabilidad | ⬜ (`[PGP.216]`, `[PGP.217]`) | D5 para arrendamiento y créditos |
 | **E3** | **…los depósitos de terminal de las tiendas** | cobranza: abono de terminal → `U-A-5` | En cada tienda encendida: la Suite escribe sus depósitos y la tienda ya no los teclea (cero cobros dobles) | 🔨 código en prod, **apagado** (CB-DT) | **D3** (DDT1, DDT2, DDT3) |
 | **E4** | **…los cobros a clientes de crédito** | cobranza: `U-A-7` | La Suite aplica el cobro el día que llega, al cliente que lo dice su referencia | ⬜ sin código | **D6** |
@@ -129,7 +129,7 @@ Cada uno se cumple cuando **ya** está pasando, no cuando el código existe.
 | Orden | Frente | Por qué va ahí |
 |---|---|---|
 | 1 | **E0** | Ya escribe; falta cerrarlo: soltar CB.113, que Finanzas deje de capturar la tarjeta y medir un mes cerrado. Dinero alto, esfuerzo chico |
-| 2 | **E1** | $8.9 M al mes sin explicar en noviembre; son reglas y un aviso, no escritores nuevos. Alto · S |
+| 2 | **E1** | $8.9 M sin explicar en noviembre; son reglas y un aviso, no escritores nuevos. Alto · S |
 | 3 | **E2** | Cuotas fijas sin decisión pendiente (S–M); arrendamiento y créditos cuando D5. Mientras no se escriban, Kepler no baja el capital de los créditos |
 | 4 | **E3** | El de más volumen (~700 al mes), pero espera D3 |
 | 5 | **E4 · E5** | Esperan D6 y las firmas de CSU; aquí sólo su C0 |
@@ -153,10 +153,32 @@ Cada uno se cumple cuando **ya** está pasando, no cuando el código existe.
 
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| CB.131.1 | C0 | Qué son las sin categoría (91 en noviembre, 23 en diciembre) y las compra_tarjeta sin documento (36 y 35), por concepto; y la **precisión** de la clase contra el documento de Kepler | ⬜ | el documento de Kepler casado |
+| CB.131.1 | C0 | Qué son las sin categoría (91 en noviembre, 23 en diciembre), por concepto; y la **precisión** de la clase contra el documento de Kepler | 🔨 primera vuelta abajo | el documento de Kepler casado |
 | CB.131.2 | C1 | Las reglas que faltan, **en el clasificador que ya existe** (`movement_categories`), sin un clasificador nuevo (ADR-056) | ⬜ | CB.131.1 reproducido después |
 | CB.131.3 | C1 | El SPEI devuelto: la salida y su regreso se casan y se explican juntos (5 por $1.8 M en noviembre); qué se escribe en Kepler se decide con lo medido en CB.131.1 | ⬜ | el par en la descarga |
 | CB.131.4 | C3 | Lo que se queda sin clase aparece, con su dueño, en la bandeja que ya existe en Bancos (movimientos por explicar), no en una nueva | ⬜ | `check:pantalla` sin fallas nuevas |
+
+**`[CB.131.1]`, primera vuelta** (prod, sólo lectura, 2026-12-08, del 1-nov al 7-dic; conceptos con los números
+tapados). Lo que hay dentro de «sin categoría», de mayor a menor:
+
+| Concepto del banco | Movimientos | Importe | Qué parece | Clase que le tocaría |
+|---|---:|---:|---|---|
+| Pago transferencia SPEI | 14 | $2.66 M | sin texto que diga a quién | **sin medir**: hay que casarlo con un documento |
+| SPEI enviado a Santander que **regresó** | 2 | $1.50 M | su par está en «SPEI devuelto» (2 por $1.50 M) | salida y regreso se anulan: devolución |
+| SPEI enviado «traspaso a BB» | 1 | $1.00 M | traspaso entre cuentas propias mal clasificado | traspaso (CB-TR lo escribiría) |
+| Pago interbancario | 2 | $0.64 M | sin medir | sin medir |
+| SPEI a Banamex y a Citi | 6 | $1.35 M | pagos a terceros | pago a proveedor, si casa con el Calendario |
+| Cheques pagados por cámara de compensación | 3 | $0.42 M | cheques | pago con cheque |
+| Retiro de depósito electrónico | 11 | $0.42 M | sin medir | sin medir |
+| SPEI a Santander «S11» que regresó | 1 | $0.34 M | su par: «SPEI devuelto … S11» | devolución |
+| Cobro automático de recibo de préstamo | 1 | $0.34 M | pago de un crédito | pago de crédito (E2) |
+| Pago de tarjeta de crédito | 6 | $0.27 M | pago de tarjeta | **sin medir** de qué tarjeta |
+| Pago a cuenta de tercero | 10 | $0.26 M | sin medir | sin medir |
+| Disposición de crédito líquido | 12 | $0.20 M | cobro del periodo de una línea de crédito | pago de crédito (E2) |
+
+Lo que ya dice: **$3.37 M de los $9.76 M sin categoría de la ventana tienen clase evidente** (las dos devoluciones con su
+par, el traspaso y los cobros de crédito) y entran con reglas. El resto necesita casarse con un documento antes de clasificarse; eso es
+`[CB.131.2]`. La precisión de la clase contra Kepler sigue **sin medir**.
 
 ### E2 · Los cargos que el banco cobra solo
 
@@ -206,3 +228,4 @@ cada uno. E5: lo que ya midió CSU.
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-08 | Anexo propuesto con la medición de noviembre y del 1 al 7 de diciembre. Falta D1–D8 | Claude, a pedido de Edgar |
+| 2026-12-08 | Corregido el mismo día: la categoría compra_tarjeta no es un hueco de clasificación, es lo pendiente de CB-TJ (69 = 56 que esperan a una persona + 13 de Finanzas). Primera vuelta de `[CB.131.1]` | Claude |

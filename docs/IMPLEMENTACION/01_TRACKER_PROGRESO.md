@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4305 KB, 17328 líneas, 78 secciones.
+> **Índice navegable** — 4306 KB, 17328 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -79,7 +79,7 @@
 | 16468 | 16507 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
 | 16508 | 16526 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
 | 16527 | 16579 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16580 | 17088 | 285 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 16580 | 17088 | 286 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
 | 17089 | 17119 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
 | 17120 | 17141 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
 | 17142 | 17192 | 21 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
@@ -17019,7 +17019,7 @@ entregada» el cuadre nunca tiene qué buscar. Firmas pendientes **D1–D5** (§
 - [ ] ⬜ `[CB.130.4]` C1 — **E0: los 3 traspasos de la Suite que no casan** se resuelven con `[CB.120.2]` y el archivo que falta bajar
 - [ ] ⬜ `[CB.130.5]` C1–C3 — **E0: la revisión de lo que la Suite escribe sola** (D4 del anexo EC; el reparto acierta sin cambios en 46 % de las compras)
 - [ ] ⬜ `[CB.130.6]` C0 — **E0: las 32 comisiones e IVA sin documento del 1 al 7 de diciembre**: atraso o detenidas, cada una con su causa
-- [ ] ⬜ `[CB.131.1]` C0 — **E1: qué son las sin categoría y las compra_tarjeta sin documento** (91 y 36 en noviembre; 23 y 35 del 1 al 7 de diciembre), y la precisión de la clase contra el documento de Kepler
+- [ ] 🔨 `[CB.131.1]` C0 — **E1: qué son las sin categoría** (91 en noviembre, 23 del 1 al 7 de diciembre), y la precisión de la clase contra el documento de Kepler. Primera vuelta (2026-12-08, sólo lectura): de $9.76 M sin categoría del 1-nov al 7-dic, **$3.37 M tienen clase evidente** (dos SPEI que regresaron, con su par en «SPEI devuelto»; un traspaso de $1 M; cobros de crédito) y el resto necesita casarse con un documento. ⚠️ Corregido: la categoría compra_tarjeta **no** es un hueco de clasificación, es lo pendiente de CB-TJ (69 = 56 que esperan a una persona + 13 de Finanzas). La precisión, sin medir
 - [ ] ⬜ `[CB.131.2]` C1 — **E1: las reglas que faltan, en el clasificador que ya existe** (sin clasificador nuevo, ADR-056)
 - [ ] ⬜ `[CB.131.3]` C1 — **E1: el SPEI devuelto se casa con su regreso** (5 por $1.8 M en noviembre); qué se escribe en Kepler, con lo medido en `[CB.131.1]`
 - [ ] ⬜ `[CB.131.4]` C3 — **E1: lo que se queda sin clase aparece con su dueño en la bandeja que ya existe** en Bancos
