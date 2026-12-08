@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
-import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
+import { Permission } from '@megadulces/platform-core';
 import { Recuento13Service } from './recuento13.service';
 import type { Estado13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
+import { SupervisorOAsignadoGuard, ClavesDelPanel } from '../supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
 
 /**
@@ -20,7 +21,7 @@ import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from 
  *  · **Supervisor** (`estado`, `teorico`): `SUPERVISAR`, y el guard de ceguera de la clase las niega a quien cuenta
  *    o recuenta ESE folio (no están marcadas). `teorico` deja huella antes de responder (regla 6).
  */
-/** Lo que `RolesGuard` deja en el request: el mapa de claves FRESCO de la base (no el del JWT). */
+/** Lo que `SupervisorOAsignadoGuard` (como `RolesGuard`) deja en el request: el mapa de claves FRESCO de la base (no el del JWT). */
 type ConClaves = { user?: { permissions?: Record<string, boolean> } };
 /** `[ICR.13+13.F]` ¿Trae la clave de Dirección para firmar? (El capitán lo decide el servicio con el folio.) */
 const tieneClaveDeFirma = (req: ConClaves): boolean => req?.user?.permissions?.[Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA] === true;
@@ -82,8 +83,8 @@ export class Recuento13Controller {
   // ⭐ `[ICR.13+13.F]` También la abre `FIRMAR_ACTA` (Dirección): sin cantidades, y es donde se firma el acta.
   @SupervisorDelFolioPuede()
   @Get(':id/trece/estado')
-  @UseGuards(RolesGuard)
-  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
   @ApiOperation({ summary: 'Cómo va el 13+13: veredictos, tareas, quién trae qué, acta, su firma y lo que el motor no reconstruyó. Sin cantidades — ICR.13+13' })
   estado(@Param('id') id: string, @Req() req: ConClaves): Promise<Estado13> {
     return this.service.estado(id, tieneClaveDeFirma(req));
@@ -96,8 +97,8 @@ export class Recuento13Controller {
   */
   @SupervisorDelFolioPuede()
   @Post(':id/trece/acta/firmar')
-  @UseGuards(RolesGuard)
-  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
   @ApiOperation({ summary: 'Firmar el acta 13+13 (capitán del folio o Dirección). Cierra el conteo; no ajusta existencia — ICR.13+13.F' })
   firmarActa(@Param('id') id: string, @Req() req: ConClaves): Promise<Firma13> {
     return this.service.firmarActa(id, tieneClaveDeFirma(req));
@@ -110,8 +111,8 @@ export class Recuento13Controller {
   */
   @SupervisorDelFolioPuede()
   @Post(':id/trece/recuento-completo')
-  @UseGuards(RolesGuard)
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'El supervisor ordena recontar todo lo de un contador que contó pocos renglones (en vez de su muestra) — ICR.13+13' })
   recuentoCompleto(@Param('id') id: string, @Body() dto: { user_id: string }): Promise<{ ordenado: true; user_id: string; motor: 'al_dia' | 'NO_MEDIDO' }> {
     return this.service.ordenarRecuentoCompleto(id, dto?.user_id);
@@ -120,8 +121,8 @@ export class Recuento13Controller {
   // `[ICR.13+13.O6.C3]` El supervisor del folio sí puede pedirlo: deja huella, y con ella el modelo ya no le da ese recuento.
   @SupervisorDelFolioPuede()
   @Post(':id/trece/teorico')
-  @UseGuards(RolesGuard)
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'El teórico de UN producto. Deja huella antes de responder: quien lo ve ya no lo recuenta (regla 6) — ICR.13+13' })
   teorico(@Param('id') id: string, @Body() dto: { product_id: string; source?: string }): Promise<Teorico13> {
     return this.service.teorico(id, dto?.product_id, dto?.source);

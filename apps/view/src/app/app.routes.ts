@@ -17,6 +17,7 @@ import { rutasDelPanel } from './core/panel/panel-routes';
 import { SplitShellComponent } from './core/panel/split-shell.component';
 import { countFocusGuard } from './core/guards/count-focus.guard';
 import { contarInventarioGuard } from './core/guards/contar-inventario.guard';
+import { supervisorTreceGuard } from './core/guards/supervisor-trece.guard';
 import { unsavedChangesGuard } from './core/guards/unsaved-changes.guard';
 
 /** `[LE.6.9]` Quien tiene la clave del cambio entra a la Ventanilla; los demás siguen en Captura (D34). */
@@ -2314,11 +2315,13 @@ export const routes: Routes = [
       },
       {
         // ⭐ `[ICR.13+13.O6.C3]` El supervisor del 13+13: qué detiene el acta, lo que espera y quién trae qué. Ciega
-        // (`trece/estado` no trae cantidades). Sólo se asigna como supervisor a quien tiene SUPERVISAR.
+        // (`trece/estado` no trae cantidades). Se asigna como supervisor a quien tiene SUPERVISAR o es encargado de
+        // tienda (el capitán del folio); abrir el panel es por asignación, no por la clave pesada (`[ICR.13+13.SUP]`).
         path: 'inventory/sessions/:id/trece',
         // [ICR.13+13.F] También FIRMAR_ACTA (Dirección): ve el acta y la firma; no el tablero ni el teórico.
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-trece.component').then(m => m.ComercialInventoryTreceComponent),
-        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)]
+        // [ICR.13+13.SUP] La clave pesada, la de Dirección, O ser el supervisor ASIGNADO a ESTE folio (panel ciego).
+        canActivate: [supervisorTreceGuard]
       },
       {
         // [ICR.Z1.9] [ICR.Z7] Ajuste y exportación a Kepler del inventario total (agente E). Leer

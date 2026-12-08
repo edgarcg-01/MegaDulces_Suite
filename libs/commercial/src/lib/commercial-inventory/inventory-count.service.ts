@@ -4626,6 +4626,11 @@ ${cal.nota}` : cal.nota } : {}),
     const perm = role === 'supervisor'
       ? 'COMMERCIAL_INVENTORY_SUPERVISAR'
       : 'COMMERCIAL_INVENTORY_CONTAR';
+    // ⭐ `[ICR.13+13.SUP]` (Edgar, 2026-12-08) El capitán natural de un 13+13 es el encargado de la tienda, y su rol
+    // trae ASIGNAR/AJUSTAR/VER, **no** SUPERVISAR. Se le deja elegir como supervisor del folio aunque no tenga la
+    // clave pesada: el panel es ciego y la llave para operarlo es la asignación (`SupervisorOAsignadoGuard`), no el
+    // teórico. No se vuelve universal como la de contadores: ser supervisor de folio es responsabilidad.
+    const LIDER_DEL_FOLIO = 'encargado_tienda';
     return this.tk.run(async (trx) => {
       const { rows } = await trx.raw(
         `WITH clave AS (
@@ -4643,7 +4648,11 @@ ${cal.nota}` : cal.nota } : {}),
                             OR rp.role_name IN (SELECT ur.role_name
                                                   FROM identity.user_roles ur
                                                  WHERE ur.user_id = u.id))
-                  )) AS tiene
+                  )) AS tiene,
+                  -- [ICR.13+13.SUP] ¿Es encargado de tienda (perfil base o complemento)? El capitán del folio.
+                  (u.role_name = ?
+                    OR EXISTS (SELECT 1 FROM identity.user_roles ur
+                                WHERE ur.user_id = u.id AND ur.role_name = ?)) AS lider
              FROM identity.users u
             WHERE u.activo = true
          )
@@ -4667,10 +4676,10 @@ ${cal.nota}` : cal.nota } : {}),
             -- cuentas de servicio. Medido: 263 internos de 286 activos.
             AND COALESCE(u.kind, 'interno') = 'interno'
             AND u.deleted_at IS NULL
-            -- El supervisor responsable abre el detalle (teórico): sólo quien tenga la clave.
-            AND (?::boolean OR k.tiene)
+            -- Contador: universal. Supervisor: quien tenga la clave pesada O sea encargado de tienda (capitán).
+            AND (?::boolean OR k.tiene OR (?::boolean AND k.lider))
           ORDER BY u.nombre NULLS LAST, u.username`,
-        [perm, perm, role === 'counter'],
+        [perm, perm, LIDER_DEL_FOLIO, LIDER_DEL_FOLIO, role === 'counter', role === 'supervisor'],
       );
       return rows;
     });

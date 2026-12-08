@@ -602,11 +602,20 @@ export class ComercialInventoryTreceComponent {
   /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
   readonly confirmarFirma = signal(false);
   readonly firmando = signal(false);
+  /** ¿Trae la clave PESADA `SUPERVISAR` (abre el teórico de cualquier folio)? */
+  readonly tieneSupervisar = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true);
   /**
-   * `[ICR.13+13.F]` Quien entra sólo con `FIRMAR_ACTA` (Dirección): ve el acta y la firma, y no el tablero, la reserva de
-   * bodega ni el teórico — esos endpoints piden `SUPERVISAR` y le contestarían 403, que el panel pintaría como «NO MEDIDO».
+   * `[ICR.13+13.SUP]` Panel COMPLETO (tablero, reserva de bodega, teórico): quien trae `SUPERVISAR`,
+   * **o** el supervisor ASIGNADO a ESTE folio (Edgar, 2026-12-08: el encargado es el capitán de su
+   * inventario y su rol no trae `SUPERVISAR`). `soySupervisor()` se sabe recién cuando carga `estado`,
+   * así que el tablero se pide dentro de ese callback (ver `cargar`).
    */
-  readonly soloFirma = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] !== true);
+  readonly panelCompleto = computed(() => this.tieneSupervisar() || this.soySupervisor());
+  /**
+   * `[ICR.13+13.F]` Quien entra sólo con `FIRMAR_ACTA` (Dirección) y no supervisa este folio: ve el acta y la
+   * firma, y no el tablero, la reserva de bodega ni el teórico — esos endpoints le contestarían 403.
+   */
+  readonly soloFirma = computed(() => !this.panelCompleto());
   readonly cortando = signal(false);
   /** Los sellos que nadie ha revisado. Sin tablero, ninguno se afirma (la condición 1 del acta lo sigue diciendo). */
   readonly sellos = computed(() => (this.tableroFalla() ? [] : sellosPorRevisar((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])));
@@ -636,13 +645,21 @@ export class ComercialInventoryTreceComponent {
           this.cargando.set(false);
           this.cargadoEn.set(Date.now());
           this.ahora.set(Date.now());
+          // `[ICR.13+13.SUP]` El tablero y la reserva van DESPUÉS de `estado`: «superviso ESTE folio»
+          // se sabe recién con la lista de supervisores que trae `estado`. Quien sólo firma no los pide
+          // (le contestarían 403 y el panel lo pintaría como «NO MEDIDO»).
+          if (this.panelCompleto()) this.cargarTablero();
         },
         error: (e) => {
           this.cargando.set(false);
           this.error.set(e?.status === 403 ? 'No tienes permiso para supervisar este folio.' : e?.status === 404 ? 'Ese folio no existe.' : e?.error?.code === 'NO_ES_13_13' ? 'Este folio no es un inventario 13+13.' : textoDeError(e));
         },
       });
-    if (this.soloFirma()) return;
+  }
+
+  /** `[ICR.13+13.SUP]` Tablero de racks y lista de asignados — sólo para quien ve el panel completo. */
+  private cargarTablero(): void {
+    if (!this.countId) return;
     // `[ICR.PB.2]` Best-effort: si falla, el panel sigue; lo que no hace es afirmar que no hay reserva.
     this.svc
       .inventoryListAssignments(this.countId)
