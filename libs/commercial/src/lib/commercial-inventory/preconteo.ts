@@ -120,7 +120,7 @@ export async function sembrarFotoDelLibro(trx: Knex.Transaction, f: FotoDelLibro
      ),
      universo AS (
        SELECT l.tenant_id, l.product_id,
-              -- `[ICR.PB.4b]` Sin foto (el universo del preconteo) el teórico es 0: no se inventa uno.
+              -- [ICR.PB.4b] Sin foto (el universo del preconteo) el teórico es 0: no se inventa uno.
               CASE WHEN ?::boolean THEN 0 ELSE l.qty_stock_units END AS expected,
               NULLIF(l.display_box_factor, 0) AS factor,
               l.unit_source
