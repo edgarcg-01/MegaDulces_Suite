@@ -202,6 +202,10 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
   });
 
   it('2 · sólo cuenta la bodega reservada, y sólo la PURA; fuera de la reserva la captura se rechaza; el motor no escribe', async () => {
+    // ⛔ `[ICR.PB.4]` El camino del TELÉFONO: «Contar», «Mi trabajo» y su guard entran por `counts/mine`. Sin el folio
+    // en preconteo ahí, nadie llegaba a precontar (lo encontró la auditoría de diseño; esta prueba llamaba directo).
+    const mios: any[] = await svc('b1').myCountingFolios();
+    expect(mios.map((x) => x.id)).toContain(folio);
     expect(await toma('c1')).toBe('preconteo');
     const de: Record<'b1' | 'b2', string> = { b1: await toma('b1'), b2: await toma('b2') };
     expect(new Set(Object.values(de))).toEqual(new Set(['BD01', 'BD02']));

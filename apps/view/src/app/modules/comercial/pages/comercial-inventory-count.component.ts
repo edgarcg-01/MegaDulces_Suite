@@ -58,6 +58,7 @@ import { historialDelAnaquel, rotuloDelGrupo, tituloDelHistorial } from './conte
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.13+13.O6.C3]` La pausa del alto temprano: cuándo volver a pedir anaquel y qué hora decir.
 import { esperaDeLaPausa, horaDeLaPausa } from './conteo-pausa';
+import { folioAdmiteConteo } from './conteo-folio-vivo';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
 // `[ICR.Z1.4]` La captura mixta («3 cajas + 7 piezas»), reglas y textos probados aparte.
@@ -2996,7 +2997,7 @@ export class ComercialInventoryCountComponent {
           // `[ICR.T0]` Si el avance dice que el folio ya no admite conteos, la cola lo sabe: sus
           // rechazadas se descartan antes de reintentarse (el servidor contesta 403, no 409).
           const estado = String(p?.status ?? '');
-          if (estado && estado !== 'counting' && estado !== 'review') this.offline.marcarFolioInactivo(id, estado);
+          if (estado && !folioAdmiteConteo(estado)) this.offline.marcarFolioInactivo(id, estado);
           // ⭐ `[ICR.T0]` Lectura FRESCA: las capturas guardadas sin fase la toman ahora, y en el
           // feed dejan de decir «esperando la fase».
           const pass = p?.current_pass ?? null;
@@ -3057,7 +3058,7 @@ export class ComercialInventoryCountComponent {
         .subscribe({
           next: (p) => {
             const estado = String(p?.status ?? '');
-            if (estado && estado !== 'counting' && estado !== 'review') this.offline.marcarFolioInactivo(id, estado);
+            if (estado && !folioAdmiteConteo(estado)) this.offline.marcarFolioInactivo(id, estado);
             void this.offline.asignarFase(id, p?.current_pass ?? null)
               .then((r) => {
                 if (r.asignadas && p?.current_pass) this.feedTomaLaFase(id, p.current_pass);

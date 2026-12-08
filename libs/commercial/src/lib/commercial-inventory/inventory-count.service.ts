@@ -4896,7 +4896,14 @@ ${cal.nota}` : cal.nota } : {}),
       const uid = this.userId();
       return trx('commercial.inventory_counts as c')
         .leftJoin('commercial.warehouses as w', 'w.id', 'c.warehouse_id')
-        .whereIn('c.status', ['counting', 'review'])
+        // `[ICR.PB.4]` Un 13+13 en preconteo está 'open' y SE CUENTA (la bodega reservada): sin él aquí, «Contar»,
+        // «Mi trabajo» y su guard no lo ven y nadie llega a precontar. Ningún otro folio nace 'open' (medido en prod
+        // el 2026-12-07: cero folios en ese estado).
+        .where(function () {
+          this.whereIn('c.status', ['counting', 'review']).orWhere(function () {
+            this.where('c.status', 'open').andWhere('c.method', 'trece_mas_trece');
+          });
+        })
         .andWhere(function () {
           this.whereExists(function () {
             this.select(trx.raw('1'))
