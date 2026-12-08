@@ -17,6 +17,9 @@ import {
 // SINONIMOS_CATALOGO) vive en `buscador-del-folio.ts`: la comparten `resolveProduct` y el
 // buscador de la hoja «Buscar producto». No se duplica (regla 16 / ADR-056).
 import { buscarEnElFolio, consultaPorNombreEnElFolio, type ResultadoDelBuscador } from './buscador-del-folio';
+// `[ICR.13+13.E7]` El catálogo completo, ciego, para que el teléfono busque sin red (también lo «movido»).
+import { catalogoCompletoCiego } from './catalogo-completo-ciego';
+import type { FilaDelCatalogoCiego } from '@megadulces/contracts';
 import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 // `[ICR.Z1.3]` El nivel de la captura: se valida contra el rack de la persona (agente H).
 import { horaDelTelefono, laColaTeDioElAnaquel, LO_CUENTA_OTRO, registrarLoCuentaOtro, validarNivelDeLaCaptura } from './niveles-del-rack';
@@ -4108,6 +4111,20 @@ ${cal.nota}` : cal.nota } : {}),
           trx.raw('ub.codigos AS location'),
         )
         .limit(20000);
+    });
+  }
+
+  /**
+   * ⭐⭐ `[ICR.13+13.E7]` `GET :id/catalogo-completo` — TODOS los productos vivos de la empresa, CIEGOS (id, SKU,
+   * nombre, marca, códigos y presentaciones), para que el buscador del contador encuentre sin red también lo que no
+   * está en el folio (lo movido de lugar). El folio sólo sirve de llave: valida que exista y que quien pide lo cuente,
+   * supervise o recuente (el guard). La lógica y la lista blanca viven en `catalogo-completo-ciego.ts`. (CONTAR)
+   */
+  async catalogoCompleto(countId: string): Promise<FilaDelCatalogoCiego[]> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => {
+      await this.getCountOrThrow(trx, countId);
+      return catalogoCompletoCiego(trx);
     });
   }
 

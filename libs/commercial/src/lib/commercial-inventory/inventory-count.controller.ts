@@ -18,6 +18,7 @@ import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 import type { ProductoIdentificado, CorteDelPreconteo, SelloRevisado } from './inventory-count.service';
 import type { CapitanDelFolio } from './capitan-del-folio';
 import type { ResultadoDelBuscador } from './buscador-del-folio';
+import type { FilaDelCatalogoCiego } from '@megadulces/contracts';
 import type {
   OpenCountDto,
   OpenCycleCountDto,
@@ -257,6 +258,17 @@ export class InventoryCountController {
   @ApiOperation({ summary: 'Catálogo blind-safe del folio (sku/barcode/nombre/ubic., SIN existencia) para pre-cache offline' })
   catalog(@Param('id') id: string) {
     return this.service.counterCatalog(id);
+  }
+
+  // ⭐ `[ICR.13+13.E7]` El catálogo COMPLETO, ciego, para que el buscador del contador funcione sin red y encuentre
+  // también lo que no está en el folio (lo movido). Mismos papeles que la búsqueda: es la misma información.
+  @ContadorPuede()
+  @Get(':id/catalogo-completo')
+  @UseGuards(ContarOAsignadoGuard)
+  @PapelesDelFolio('counter', 'recounter', 'supervisor')
+  @ApiOperation({ summary: 'Catálogo completo de la empresa para buscar sin red: id, SKU, nombre, marca, códigos y presentaciones; CIEGO (sin existencia, teórico ni precio) — ICR.13+13.E7' })
+  catalogoCompleto(@Param('id') id: string): Promise<FilaDelCatalogoCiego[]> {
+    return this.service.catalogoCompleto(id);
   }
 
   // `[ICR.Z1.18]` La hoja «Buscar producto»: se teclea en vivo, así que lleva el mismo margen que `resolve`.

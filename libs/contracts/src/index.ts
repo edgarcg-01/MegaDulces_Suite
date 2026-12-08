@@ -384,3 +384,7 @@ export * from './finance/ajuste-abono.contract';
 export * from './finance/facturas-fuera-de-norma.contract';
 // `[ICR.Z7]` «Ajuste y exportación» de un inventario total: lotes N-A-30/N-D-30 contra la foto del corte, con acuse.
 export * from './http/inventory-adjustment-kepler.contract';
+// `[ICR.13+13.E7]` El vocabulario del buscador de productos (sinónimos y relleno), uno para el servidor y el teléfono.
+export * from './busqueda/vocabulario-del-catalogo';
+// `[ICR.13+13.E7]` El catálogo completo de la empresa, CIEGO, para que el contador busque sin red.
+export * from './http/catalogo-completo-ciego.contract';

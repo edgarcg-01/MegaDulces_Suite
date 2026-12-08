@@ -1,5 +1,6 @@
 import Dexie, { Table } from 'dexie';
 import { Injectable } from '@angular/core';
+import type { FilaDelCatalogoCiego } from '@megadulces/contracts';
 
 // Interfaces basadas en tu modelo existente
 export interface TiendaOffline {
@@ -265,6 +266,16 @@ export interface InventoryCatalogEntry {
   units_available?: { unit: string; factor: number | null; factor_origen: string | null; es_nativa: boolean }[];
 }
 
+/**
+ * ⭐⭐ `[ICR.13+13.E7]` Un producto del catálogo COMPLETO de la empresa, ciego (`GET counts/:id/catalogo-completo`),
+ * para que el buscador del contador encuentre sin red también lo que no está en el folio (lo movido de lugar).
+ * Uno por producto (llave `product_id`), de toda la empresa: no depende del folio. `al` = cuándo se bajó.
+ * ⛔ Ciego: ni existencia, ni teórico, ni precio (la forma es la de `contracts`).
+ */
+export interface CatalogoCiegoGuardado extends FilaDelCatalogoCiego {
+  al: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class OfflineDatabaseService extends Dexie {
   tiendas!: Table<TiendaOffline, string>;
@@ -276,6 +287,8 @@ export class OfflineDatabaseService extends Dexie {
   routePings!: Table<RoutePing, string>;
   inventoryScans!: Table<InventoryScanPending, string>;
   inventoryCatalog!: Table<InventoryCatalogEntry, string>;
+  /** `[ICR.13+13.E7]` El catálogo completo, ciego, para buscar sin red (v8). */
+  catalogoCiego!: Table<CatalogoCiegoGuardado, string>;
   /** `[WMS-REC.20]` Andén sin red. Los tipos viven en `modules/almacen/anden/anden-offline.ts`. */
   andenPaquetes!: Table<{ sucursal: string }, string>;
   andenVales!: Table<{ key: string }, string>;
@@ -367,6 +380,24 @@ export class OfflineDatabaseService extends Dexie {
       andenPaquetes: 'sucursal',
       andenVales: 'key, sessionId',
       andenOps: 'id, valeKey, seq',
+    });
+
+    // v8: `[ICR.13+13.E7]` el catálogo COMPLETO de la empresa, ciego, para que el buscador del contador funcione sin
+    // red y encuentre también lo que no está en el folio. Sólo AGREGA una tabla: lo demás queda igual que en v7.
+    this.version(8).stores({
+      tiendas: 'id, nombre, zona, ultima_sincronizacion',
+      visitas: 'id, tiendaId, userId, sincronizado, fecha, intentos_fallidos',
+      catalogos: 'id, tipo, version, ultima_sincronizacion',
+      syncLogs: 'id, tipo, entidad_id, estado, fecha',
+      photos: 'id, visitaId, createdAt',
+      tiendasPendientes: 'id, nombre, sincronizado, intentos_fallidos',
+      routePings: 'id, userId, sincronizado, capturedAt, intentos_fallidos',
+      inventoryScans: 'scan_uuid, count_id, sincronizado, intentos_fallidos',
+      inventoryCatalog: 'id, count_id, barcode',
+      andenPaquetes: 'sucursal',
+      andenVales: 'key, sessionId',
+      andenOps: 'id, valeKey, seq',
+      catalogoCiego: 'product_id',
     });
 
     // Hooks para auditoría
