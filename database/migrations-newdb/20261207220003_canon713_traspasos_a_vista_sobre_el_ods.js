@@ -17,9 +17,11 @@
  *        de más son el almacén 02 que la base de la 03 trae CLONADO del 2025-01-01 al 2026-01-07 (el mismo defecto
  *        que `[CANON.2.1.6]` le quitó a `sales_daily`). Están en la base de la 02.
  *    Por eso la vista excluye todo documento cuyo almacén (`c1`, antes del guion) no es de la sucursal de la base.
- *  · Las unidades (`kdm2.c9`) son `double precision`: se suman como `numeric` para que no salga 89547.5699999999.
+ *  · Las unidades (`kdm2.c9`) son `double precision`: la suma de cada documento se redondea a 4 decimales en
+ *    `numeric`, para que no salga 89547.5699999999. Convertir cada renglón a `numeric` antes de sumar (2.7 M por
+ *    año) subía la pantalla de 2.5 s a 4.2 s.
  *  · El destino de la salida CEDIS se resuelve contra `kdud` por su llave primaria (sucursal, c2): uno o ninguno.
- *  · Costo: la consulta de la pantalla (un año, todas las sucursales) **2.1–2.7 s** con todo en caché; la vista
+ *  · Costo: la consulta de la pantalla (un año, todas las sucursales) **2.5–3.1 s** con todo en caché; la vista
  *    entera ~5 s. Ya no se mide su edad con `max(updated_at)` (costaría calcularla entera y el tope de `tableAt` es
  *    2 s): el servicio lee `kepler_ods._sync_status` de kdm1 y kdm2.
  *  · No depende de ella ninguna vista, función ni matvista; ninguna llave foránea apunta a ella. Respaldo de la
@@ -65,7 +67,7 @@ SELECT md5(g.sucursal || '|' || g.kind || '|' || g.dest_label || '|' || g.mes::t
            coalesce(sum(u.units), 0)::numeric AS units
       FROM kepler_ods.kdm1 h
       LEFT JOIN LATERAL (
-        SELECT sum(coalesce(d.c9, 0)::numeric) AS units
+        SELECT round(sum(coalesce(d.c9, 0))::numeric, 4) AS units
           FROM kepler_ods.kdm2 d
          WHERE d.sucursal = h.sucursal AND d.c1 = h.c1 AND d.c2 = h.c2 AND d.c3 = h.c3
            AND d.c4 = h.c4 AND d.c5 = h.c5 AND d.c6 = h.c6
