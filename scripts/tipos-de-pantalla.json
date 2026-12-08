@@ -1,0 +1,27 @@
+{
+  "$comentario": "El tipo de cada pantalla de operación (docs/TIPOS_DE_PANTALLA.md). Una pantalla nueva agrega aquí su renglón; npm run check:tipo-pantalla lo revisa. Ordenado por ruta.",
+  "pantallas": {
+    "apps/vendor/src/app/modules/vendor/pages/vendor-carga.component.ts": "piso",
+    "apps/vendor/src/app/modules/vendor/pages/vendor-take-order.component.ts": "captura",
+    "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": "catalogo",
+    "apps/view/src/app/modules/almacen/pages/almacen-existencia-historico.component.ts": "lista",
+    "apps/view/src/app/modules/almacen/pages/almacen-rutas-contar.component.ts": "piso",
+    "apps/view/src/app/modules/almacen/pages/almacen-surtir.component.ts": "piso",
+    "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones-mapa.component.ts": "tablero",
+    "apps/view/src/app/modules/auth/login/login.component.ts": "captura",
+    "apps/view/src/app/modules/comercial/pages/comercial-order-detail.component.ts": "detalle",
+    "apps/view/src/app/modules/comercial/pages/comercial-viajes-tlmk.component.ts": "lista",
+    "apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts": "bandeja",
+    "apps/view/src/app/modules/contabilidad/pages/contabilidad-cfdi.component.ts": "lista",
+    "apps/view/src/app/modules/dashboard/admin-promoters/admin-promoters.component.ts": "catalogo",
+    "apps/view/src/app/modules/dashboard/admin-roles/admin-roles-permissions.component.ts": "captura",
+    "apps/view/src/app/modules/dashboard/home/home.component.ts": "tablero",
+    "apps/view/src/app/modules/finanzas/pages/finanzas-aprobacion-gastos.component.ts": "bandeja",
+    "apps/view/src/app/modules/logistica/pages/logistica-fleet.component.ts": "catalogo",
+    "apps/view/src/app/modules/rh/empleo/empleo-liga.component.ts": "captura",
+    "apps/view/src/app/modules/rh/empleo/empleo.component.ts": "captura",
+    "apps/view/src/app/modules/servicio/pages/servicio-bandeja.component.ts": "bandeja",
+    "apps/view/src/app/modules/tareas/pages/tareas-hoy.component.ts": "bandeja",
+    "apps/view/src/app/modules/tienda/pages/tienda-caducidades-expediente.component.ts": "lista"
+  }
+}

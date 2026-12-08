@@ -25,6 +25,11 @@ import { CobrosTerminalKeplerAvisoService } from './depositos-terminal/cobros-te
 import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-terminal-kepler.controller';
 import { KeplerCobroSinkAdapter } from '../customer-ledger/kepler-cobro-sink.adapter';
 import { FinanceCollectionDepositsModule } from '../collection-deposits/finance-collection-deposits.module';
+import { ComprasTarjetaService } from './compras-tarjeta/compras-tarjeta.service';
+import { ComprasTarjetaEscritorService } from './compras-tarjeta/compras-tarjeta.escritor.service';
+import { ComprasTarjetaAvisoService } from './compras-tarjeta/compras-tarjeta.aviso.service';
+import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.controller';
+import { CANAL_COMPRAS_TARJETA } from './compras-tarjeta/compras-tarjeta.motor';
 
 /**
  * `[CB.53.1]` — **Que compile no es que arranque.**
@@ -363,5 +368,64 @@ describe('[CB.103.1] los cobros de terminal a Kepler están registrados y su esc
     Reflect.defineMetadata('imports', [CobranzaSinExport], ModuloConEseImport);
     Reflect.defineMetadata('providers', [CobrosTerminalKeplerService], ModuloConEseImport);
     expect(alcanceDe(ModuloConEseImport).has(KeplerCobroSinkAdapter)).toBe(false);
+  });
+});
+
+/**
+ * `[CB.112]` **Las compras con tarjeta a Kepler arrancan.** La lectura y la confirmación, el escritor, el controlador y el
+ * oyente del worker viven en este módulo; los tres escritores de Kepler NO: los proveen y EXPORTAN los módulos importados,
+ * igual que para las comisiones (`[CB.62.4]`). Si este módulo los declarara también, Nest abriría un segundo pozo de
+ * conexiones contra cada Kepler; si los otros dejaran de exportarlos, la API no arrancaría con el typecheck en verde (#414).
+ */
+describe('[CB.112] las compras con tarjeta a Kepler están registradas y sus escritores al alcance', () => {
+  it('servicio, escritor y oyente entre los providers; el controlador entre los controllers', () => {
+    const providers = meta<unknown>('providers', FinanceBankModule);
+    expect(providers).toContain(ComprasTarjetaService);
+    expect(providers).toContain(ComprasTarjetaEscritorService);
+    expect(providers).toContain(ComprasTarjetaAvisoService);
+    expect(meta<unknown>('controllers', FinanceBankModule)).toContain(ComprasTarjetaController);
+  });
+
+  it('cuántas dependencias pide cada uno (si cambian, revisar el arranque)', () => {
+    expect(ComprasTarjetaService.length).toBe(2);
+    expect(ComprasTarjetaEscritorService.length).toBe(5);
+    expect(ComprasTarjetaAvisoService.length).toBe(4);
+    expect(ComprasTarjetaController.length).toBe(1);
+  });
+
+  it('los tres escritores están al alcance por los imports, y este módulo NO los provee', () => {
+    const alcance = alcanceDe(FinanceBankModule);
+    const providers = meta<unknown>('providers', FinanceBankModule);
+    for (const a of [KeplerSolicitudGastoSinkAdapter, KeplerGastoSinkAdapter, KeplerPagoSinkAdapter]) {
+      expect(alcance.has(a)).toBe(true);
+      expect(providers).not.toContain(a);
+    }
+  });
+
+  it('sólo el worker se suscribe, a la carga del banco Y a la confirmación; DISABLE_COMPRAS_TARJETA_KEPLER lo apaga entero', () => {
+    const anterior = process.env.WORKER;
+    const disable = process.env.DISABLE_COMPRAS_TARJETA_KEPLER;
+    try {
+      for (const [worker, apagado, esperado] of [['false', undefined, []], ['true', undefined, [CANAL_BANCOS, CANAL_COMPRAS_TARJETA]], ['true', 'true', []]] as const) {
+        process.env.WORKER = worker;
+        if (apagado === undefined) delete process.env.DISABLE_COMPRAS_TARJETA_KEPLER; else process.env.DISABLE_COMPRAS_TARJETA_KEPLER = apagado;
+        const escuchar = vi.fn().mockReturnValue(() => undefined);
+        const svc = new ComprasTarjetaAvisoService({} as never, {} as never, {} as never, { escuchar } as never);
+        svc.onModuleInit();
+        expect(escuchar.mock.calls.map((c) => c[0])).toEqual(esperado);
+        svc.onModuleDestroy();
+      }
+    } finally {
+      if (anterior === undefined) delete process.env.WORKER; else process.env.WORKER = anterior;
+      if (disable === undefined) delete process.env.DISABLE_COMPRAS_TARJETA_KEPLER; else process.env.DISABLE_COMPRAS_TARJETA_KEPLER = disable;
+    }
+  });
+
+  it('PRUEBA NEGATIVA: sin los imports, los tres escritores NO están al alcance (la API no arrancaría)', () => {
+    class SinLosImports {}
+    Reflect.defineMetadata('imports', [BancosRealtimeModule], SinLosImports);
+    Reflect.defineMetadata('providers', [ComprasTarjetaEscritorService], SinLosImports);
+    const alcance = alcanceDe(SinLosImports);
+    expect(alcance.has(KeplerSolicitudGastoSinkAdapter) || alcance.has(KeplerGastoSinkAdapter) || alcance.has(KeplerPagoSinkAdapter)).toBe(false);
   });
 });

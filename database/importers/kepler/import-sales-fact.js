@@ -38,7 +38,9 @@ const APPLY = process.argv.includes('--apply');
 const WATCH_ARG = process.argv.find((a) => a === '--watch' || a.startsWith('--watch='));
 const WATCH_SEC = WATCH_ARG ? Math.max(15, Number(WATCH_ARG.split('=')[1] || 60)) : 0;
 const BATCH = 2000;
-const MONTHS = 13;
+// [CANON.2.1.6] `SALES_FACT_MONTHS` sólo para una corrida a mano que repare meses fuera de los 13
+// (sigue partida POR MES: `SALES_FACT_DAYS` grande cargaría todo de un golpe y el pod muere sin heap).
+const MONTHS = parseInt(process.env.SALES_FACT_MONTHS || '', 10) || 13;
 // Ventana refrescada. Default = 13 meses (nightly, refresco completo). El feed LIVE
 // (intradía) pasa SALES_FACT_DAYS=N o corre con --watch (default 2d) para refrescar solo
 // los últimos N días → UPSERT acotado, barato. Los días viejos ya cargados no se tocan.
@@ -220,6 +222,12 @@ async function runCycle(src, db) {
   // PH ('01'): Wincaja manda `< 2026-07-01` (venta real ene–jun), Kepler desde jul 1
   // (Kepler recién tomó PH). Excluir el pre-julio de PH aquí cierra el solape de junio
   // con el feed Wincaja → cero doble conteo. Ver import-wincaja-analytics.js (PH_CUTOVER).
+  // [CANON.2.1.6] DE CADA BASE, SÓLO SUS ALMACENES. La base de la 03 trae CLONADA la historia del
+  // almacén 02 (mismos folios, mismos importes) del 2025-01-01 al 2026-01-07, y el mart la carga
+  // desde md_02 Y desde md_03: como aquí se agrupa por almacén, `sales_daily` sumaba el 02 al doble.
+  // Medido el 2026-12-07: 90 días, 114,068 renglones, $7.65 M de más (dic-2025 del 02: $6.67 M
+  // publicados contra $3.33 M de su base). Es la ÚNICA pareja (sucursal md_NN, almacén ajeno) del
+  // mart. El COALESCE deja pasar lo que no se sabe (almacén nulo): sólo se quita lo que es ajeno.
   const { rows: agg } = await src.query(
     `SELECT almacen, sku, channel, fecha, upper(btrim(coalesce(unidad,''))) AS unidad,
             sum(cantidad)::numeric        AS cant,
@@ -229,6 +237,7 @@ async function runCycle(src, db) {
         AND fecha <  $2::date
         AND NOT (almacen = '01' AND fecha < DATE '2026-07-01')
         AND NOT (almacen = ANY($3::text[]) AND COALESCE(sucursal, '') NOT LIKE 'ruta\\_%')
+        AND NOT COALESCE(sucursal LIKE 'md\\_%' AND split_part(almacen, '-', 1) <> substr(sucursal, 4), false)
       GROUP BY almacen, sku, channel, fecha, upper(btrim(coalesce(unidad,'')))`, [desde, hasta, almacenesDeRuta]);
   // Tickets: aparte, SIN unidad, para no sobrecontar folios con varias unidades.
   const { rows: tk } = await src.query(
@@ -238,6 +247,7 @@ async function runCycle(src, db) {
         AND fecha <  $2::date
         AND NOT (almacen = '01' AND fecha < DATE '2026-07-01')
         AND NOT (almacen = ANY($3::text[]) AND COALESCE(sucursal, '') NOT LIKE 'ruta\\_%')
+        AND NOT COALESCE(sucursal LIKE 'md\\_%' AND split_part(almacen, '-', 1) <> substr(sucursal, 4), false)
       GROUP BY almacen, sku, channel, fecha`, [desde, hasta, almacenesDeRuta]);
   const tkMap = new Map(tk.map((r) => [`${mapAlmacen(r.almacen)}|${r.sku}|${r.channel}|${r.fecha.toISOString().slice(0, 10)}`, r.tickets]));
   console.log(`  origen: ${agg.length} filas (almacen×sku×canal×día×unidad) · ${tk.length} grupos de tickets`);

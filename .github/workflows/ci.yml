@@ -646,6 +646,17 @@ jobs:
           fi
           npm run --silent check:ficha -- --rango "$BASE..HEAD"
 
+      # -- [EA.2.7] EL TIPO DE PANTALLA: toda pantalla nueva declara el suyo (docs/TIPOS_DE_PANTALLA.md) --
+      - name: Tipo de pantalla, prueba negativa
+        id: g-tipo-pantalla-self
+        if: ${{ !cancelled() }}
+        run: npm run check:tipo-pantalla:self
+
+      - name: Tipo de pantalla (cada pantalla nueva declara el suyo)
+        id: g-tipo-pantalla
+        if: ${{ !cancelled() }}
+        run: npm run --silent check:tipo-pantalla
+
       # NOTA: solo el :self. check:jornada necesita leer cashbook.business_days de una base VIVA,
       #       y el runner de GitHub no llega a la LAN. Contra una base efimera diria NO MEDIDO,
       #       que es verdad pero no sirve de compuerta. Se corre contra prod con PROD_DB_URL.

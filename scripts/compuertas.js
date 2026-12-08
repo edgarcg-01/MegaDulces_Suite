@@ -298,6 +298,15 @@ const COMPUERTAS = [
    */
   { nombre: 'ficha', script: 'check-ficha-pantalla.js', que: 'cada commit sin empujar que cambia una pantalla trae su ficha (las cinco preguntas de diseno §0b)', push: false, ms: 400 },
   /**
+   * `[EA.2.7]` EL TIPO DE PANTALLA: cada pantalla ruteada de `view` y `vendor` declara uno de los siete tipos de
+   * `docs/TIPOS_DE_PANTALLA.md` en `scripts/tipos-de-pantalla.json`. Las 342 que ya existían y nadie ha declarado
+   * viven en `check-tipo-pantalla.deuda.json` y no frenan; frena una pantalla NUEVA sin tipo. Los siete salieron de
+   * leer 41 pantallas reales (2026-12-07): la propuesta de seis no alcanzaba (faltaban catálogo y el piso sin
+   * escáner). `push: false` hasta que Edgar decida qué compuertas de UI frenan (D4 del anexo de EA); el CI la marca.
+   * `:self` con 19 casos contra un repo de prueba; 16 de 16 mutantes muertos.
+   */
+  { nombre: 'tipo-pantalla', script: 'check-tipo-pantalla.js', que: 'cada pantalla nueva declara su tipo (bandeja, lista, detalle, captura, catalogo, tablero, piso)', push: false, ms: 800 },
+  /**
    * `[PGP.230]` Si un CFDI sirve lo decide la norma fiscal (`normaFiscalDelCfdi`, anexo NF de PGP), no una comparación
    * a mano. Nace del 2026-11-30: el ajuste de abono filtraba con `estatus_sat <> 'Cancelado'`, que el CHECK de la columna
    * hace imposible (sólo minúsculas): el filtro no excluía nada. Rojo SIEMPRE ante un valor imposible (libs, apps y

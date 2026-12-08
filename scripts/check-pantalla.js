@@ -61,6 +61,55 @@ function leerDeuda() {
 }
 
 /**
+ * `[EA.2.8]` — **La receta depende del TIPO de pantalla** (A5 del anexo de EA, 2026-12-07).
+ *
+ * Hasta acá se le pedía a TODA pantalla la misma receta: tira de cifras arriba (Q.1) y edad del dato
+ * (§9). A un login, a la captura de un pedido o a la pantalla de surtir con el teléfono, eso les
+ * pedía piezas que su tipo **no lleva**, y la deuda lo pagaba: de 254 pantallas selladas, 166 deben
+ * Q.1 y 194 deben §9. Una compuerta que exige lo que no corresponde enseña a sellar sin leer.
+ *
+ * ⭐ La regla NO se copia acá: se LEE de la tabla firmada «Qué pide cada tipo» de
+ * `docs/TIPOS_DE_PANTALLA.md`. Si Edgar cambia una celda, cambia la compuerta; si una celda trae algo
+ * que no se entiende, la tabla entera se declara NO MEDIDA y se aplica la receta de siempre (la más
+ * estricta: nunca esconde una falla).
+ *
+ * Una pantalla SIN tipo declarado (`scripts/tipos-de-pantalla.json`) sigue con la receta de siempre.
+ */
+const TIPOS_FILE = path.join(__dirname, 'tipos-de-pantalla.json');
+const DOC_TIPOS = path.join(RAIZ, 'docs/TIPOS_DE_PANTALLA.md');
+
+/** Las filas de «Qué pide cada tipo» → `{ tipo: { tira, edad: 'no'|'siempre'|'si-vivo', tabla } }`. */
+function pideDelDoc(texto) {
+  const pide = {};
+  for (const m of texto.matchAll(/^\|\s*`([a-z]+)`\s*\|(.*)$/gm)) {
+    const [tira, edad, tabla] = m[2].split('|').map((c) => c.trim().toLowerCase());
+    const e = edad === 'no' ? 'no' : edad === 'sí' ? 'siempre' : /vivo/.test(edad || '') ? 'si-vivo' : null;
+    if (!tira || !e || !tabla) throw new Error(`la fila de \`${m[1]}\` no se entiende: «${m[2].trim()}»`);
+    pide[m[1]] = { tira: tira !== 'no', edad: e, tabla: tabla !== 'no' };
+  }
+  if (!Object.keys(pide).length) throw new Error('no encontré la tabla «Qué pide cada tipo»');
+  return pide;
+}
+
+function leerTipos() {
+  try {
+    const pide = pideDelDoc(fs.readFileSync(DOC_TIPOS, 'utf8'));
+    const mapa = JSON.parse(fs.readFileSync(TIPOS_FILE, 'utf8')).pantallas || {};
+    const raro = Object.entries(mapa).find(([, t]) => !pide[t]);
+    if (raro) throw new Error(`«${raro[1]}» (${raro[0]}) no tiene fila en la tabla`);
+    return { mapa, pide, motivo: null };
+  } catch (e) {
+    return { mapa: {}, pide: {}, motivo: e.message };
+  }
+}
+const TIPOS = leerTipos();
+/** Lo que pide el tipo declarado de esta pantalla, o `null` si no declara (receta de siempre). */
+const pideDe = (f) => TIPOS.pide[TIPOS.mapa[rel(f)]] || null;
+
+/** «El dato es vivo»: la pantalla trae datos del servidor. Era el `soloSi` de §9 y lo sigue siendo. */
+const VIVO = (s) => /signal<|httpResource|\.subscribe\(/.test(s);
+
+/**
  * Las reglas. Cada una dice de dónde sale, qué busca y **por qué importa** — un hallazgo sin
  * su porqué se lee como capricho y se ignora.
  */
@@ -69,6 +118,7 @@ const REGLAS = [
     id: 'Q.1', nombre: 'answer-first',
     busca: (s) => /<app-metric-strip|<app-metric-card/.test(s),
     por: 'La pantalla abre con el veredicto, no con el grid crudo. Sin MetricStrip lo primero que ve el usuario son N filas.',
+    pieza: 'tira',
   },
   {
     id: '§2', nombre: 'matriz de estados',
@@ -79,7 +129,8 @@ const REGLAS = [
     id: '§9', nombre: 'frescura del dato',
     busca: (s) => /<app-freshness-pill/.test(s),
     por: 'Dato volátil sin edad declarada se lee como «al día». Es el defecto que costó seis días de precios viejos.',
-    soloSi: (s) => /signal<|httpResource|\.subscribe\(/.test(s),
+    soloSi: VIVO,
+    pieza: 'edad',
   },
   {
     id: 'P', nombre: 'ayuda contextual',
@@ -126,7 +177,41 @@ const REGLAS = [
     por: 'Una definicion FIJA dentro de un title solo existe para quien tiene mouse. Va al diccionario (regla P).',
     aviso: true,
   },
+  // `[EA.2.8]` Las tres que nacen del tipo: sólo corren en una pantalla que DECLARA el suyo y señalan la
+  // pieza que la tabla firmada no le pide a ese tipo. ⛔ Son AVISO, no falla: «no» en la tabla dice «no se
+  // exige», no «se prohíbe». Medido el 2026-12-07 sobre las 21 declaradas: de 4 avisos, 2 eran piezas que
+  // el propio tipo pide con otro nombre (Puestos cuenta «cuántos hay y cuántos incompletos»; Surtir usa la
+  // edad del dato para decir «sin señal»). Frenar con eso enseña a saltarse la compuerta (D4 del anexo).
+  {
+    id: 'TIP.1', aviso: true, nombre: 'tira de cifras que el tipo no lleva',
+    soloTipo: (p) => !p.tira,
+    busca: (s) => !/<app-metric-strip|<app-metric-card/.test(s),
+    por: 'Su tipo no pide tira de cifras (docs/TIPOS_DE_PANTALLA.md): ¿cada cifra se gana el lugar? Arriba va quién es, qué registras o dónde estás.',
+  },
+  {
+    id: 'TIP.2', aviso: true, nombre: 'edad del dato que el tipo no lleva',
+    soloTipo: (p) => p.edad === 'no',
+    busca: (s) => !/<app-freshness-pill/.test(s),
+    por: 'Su tipo no pide edad del dato: ¿dice algo que la persona necesite, como «sin señal»? Lo que se captura no envejece mientras se mira.',
+  },
+  {
+    id: 'TIP.3', aviso: true, nombre: 'tabla en un tipo sin tabla',
+    soloTipo: (p) => !p.tabla,
+    busca: (s) => !/<p-table|^\s*<table/m.test(s),
+    por: 'Su tipo no lleva tabla: va en el teléfono a 390 px, un renglón a la vez. ¿Cabe sin desplazar de lado?',
+  },
 ];
+
+/**
+ * ¿Esta regla corre en esta pantalla? `p` es lo que pide su tipo, o `null` si no declara.
+ * Sin tipo: la receta de siempre. Con tipo: Q.1 y §9 obedecen a la tabla, y las TIP sólo corren ahí.
+ */
+function aplica(r, s, p) {
+  if (r.soloTipo) return !!p && r.soloTipo(p);
+  if (p && r.pieza === 'tira') return p.tira;
+  if (p && r.pieza === 'edad') return p.edad === 'siempre' || (p.edad === 'si-vivo' && VIVO(s));
+  return !r.soloSi || r.soloSi(s);
+}
 
 
 /**
@@ -195,12 +280,12 @@ const esDeuda = (f, id) => (DEUDA[rel(f)] || []).includes(id);
  */
 const esNueva = (f, id) => esPagina(f) && !esDeuda(f, id);
 
-function auditar(file) {
+function auditar(file, p = pideDe(file)) {
   const s = fs.readFileSync(file, 'utf8');
   const fallas = [];
   const avisos = [];
   for (const r of REGLAS) {
-    if (r.soloSi && !r.soloSi(s)) continue;
+    if (!aplica(r, s, p)) continue;
     if (r.busca(s)) continue;
     (r.aviso ? avisos : fallas).push(r);
   }
@@ -217,8 +302,8 @@ if (process.argv.includes('--self-test')) {
   const buena = `@Component({ template: \`<app-metric-strip /><app-load-state>
     <app-freshness-pill measures="data" /><p-table class="dt-stack"><tr [pSelectableRow]="r"></tr></p-table>
     </app-load-state>\`, }) class Y { x = signal(null); }`;
-  const cazadas = REGLAS.filter((r) => (!r.soloSi || r.soloSi(mala)) && !r.busca(mala));
-  const falsos = REGLAS.filter((r) => (!r.soloSi || r.soloSi(buena)) && !r.busca(buena));
+  const cazadas = REGLAS.filter((r) => aplica(r, mala, null) && !r.busca(mala));
+  const falsos = REGLAS.filter((r) => aplica(r, buena, null) && !r.busca(buena));
   console.log(`  pantalla INVENTADA que viola todo -> ${cazadas.length} regla(s) cazadas: ${cazadas.map((r) => r.id).join(', ')}`);
   console.log(`  pantalla que CUMPLE              -> ${falsos.length} falso(s) positivo(s): ${falsos.map((r) => r.id).join(', ') || 'ninguno'}`);
   /**
@@ -232,7 +317,42 @@ if (process.argv.includes('--self-test')) {
   // ⛔ Se ejerce `esNueva`, la MISMA función que cuenta: si alguien le quita el guardia, esto se pone rojo.
   const poblacionOk = esNueva(dePagina, 'Q.1') === true && esNueva(noPagina, 'Q.1') === false;
   console.log(`  esNueva() en pagina / en no-pagina -> ${esNueva(dePagina, 'Q.1')} / ${esNueva(noPagina, 'Q.1')} (sólo la pagina puede ser NUEVA)`);
-  const ok = cazadas.length >= 5 && falsos.length === 0 && poblacionOk;
+  /**
+   * `[EA.2.8]` La tercera: **la receta depende del tipo, y la tabla se lee del documento FIRMADO.**
+   * Cada caso pide un id exacto: si alguien le quita a `aplica()` la rama del tipo, Q.1 vuelve a caer
+   * sobre la captura y el caso se pone rojo; si le quita la de §9 «siempre», el tablero sin señal pasa.
+   */
+  const ids = (s, p) => REGLAS.filter((r) => (!r.aviso || r.soloTipo) && aplica(r, s, p) && !r.busca(s)).map((r) => r.id).sort().join(',');
+  let pide = null;
+  let docOk = false;
+  try {
+    pide = pideDelDoc(fs.readFileSync(DOC_TIPOS, 'utf8'));
+    docOk = Object.keys(pide).length === 7 && pide.lista.edad === 'siempre' && pide.bandeja.edad === 'si-vivo'
+      && pide.captura.tira === false && pide.piso.tabla === false && pide.tablero.tira === true;
+  } catch (e) { console.log(`  ✖ la tabla del documento no se lee: ${e.message}`); }
+  let rota = false;
+  try { pideDelDoc('| `lista` | sí | a veces | sí | ninguno |\n'); } catch { rota = true; }
+  const lista = `@Component({ template: \`<app-load-state><p-table [pSelectableRow]="r"></p-table></app-load-state>\` }) class L { x = signal<number>(1); }`;
+  const casos = pide ? [
+    ['captura viva sin tira ni edad', lista, pide.captura, ''],
+    ['bandeja viva sin edad', lista, pide.bandeja, 'Q.1,§9'],
+    ['tablero SIN dato vivo y sin edad', lista.replace('signal<number>(1)', '1'), pide.tablero, 'Q.1,§9'],
+    ['captura con tira de cifras', lista.replace('<app-load-state>', '<app-load-state><app-metric-strip/>'), pide.captura, 'TIP.1'],
+    ['catalogo con edad del dato', lista.replace('<app-load-state>', '<app-load-state><app-freshness-pill/>'), pide.catalogo, 'TIP.2'],
+    ['piso con p-table', lista, pide.piso, 'TIP.3'],
+    ['sin tipo: la receta de siempre', lista, null, 'Q.1,§9'],
+  ] : [];
+  let tiposOk = docOk && rota && casos.length === 7;
+  for (const [nom, s, p, esperado] of casos) {
+    const vio = ids(s, p);
+    const bien = vio === esperado;
+    tiposOk = tiposOk && bien;
+    // Las TIP avisan y no frenan: si alguien les quita el `aviso`, el barrido se pone rojo por ruido.
+    if (esperado.startsWith('TIP') && !REGLAS.find((r) => r.id === esperado).aviso) tiposOk = false;
+    console.log(`  ${bien ? '✔' : '✖'} ${nom.padEnd(34)} -> ${vio || 'nada'}${bien ? '' : `  (esperaba ${esperado || 'nada'})`}`);
+  }
+  console.log(`  tabla del doc leída / fila rota rechazada -> ${docOk} / ${rota}`);
+  const ok = cazadas.length >= 5 && falsos.length === 0 && poblacionOk && tiposOk;
   console.log(ok ? '\n  ✔ la compuerta ve el rojo, no inventa, y no llama NUEVA a lo que nunca sello' : '\n  ✖ CONTROL fallido');
   process.exit(ok ? 0 : 1);
 }

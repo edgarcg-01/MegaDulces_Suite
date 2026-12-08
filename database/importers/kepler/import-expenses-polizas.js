@@ -20,12 +20,14 @@
  * Tabla mensual: `kdc2` + YY + MM  (2026-06 → kdc22606, 2025-01 → kdc22501).
  *
  * `[CANON.5.14]` (2026-11-06) — por default lee `kepler_ods` (catálogos, kdm1, kdm2 y pólizas de las 9
- * bases en una consulta cada uno; la columna `sucursal` es la base de origen). `--source=branch`
- * conserva la conexión a cada POS. Los Fix #B, #1 y #2 no cambian.
+ * bases en una consulta cada uno; la columna `sucursal` es la base de origen). Los Fix #B, #1 y #2
+ * no cambian.
+ * `[CANON.7.11]` 2026-12-07: se quitó `--source=branch` (leer el POS de cada sucursal): ningún
+ * horario la usaba; sólo lee `kepler_ods`.
  *
  *   node database/importers/kepler/import-expenses-polizas.js               # dry-run (6 meses)
  *   node database/importers/kepler/import-expenses-polizas.js --apply       # commit
- *   ... --months 12 · --source=branch                                       # ventana de meses · POS
+ *   ... --months 12                                                         # ventana de meses
  *   EXPENSES_BRANCH_MAP='[{"code":"03","url":"..."}]' node ... --apply      # override sucursales
  */
 
@@ -55,8 +57,6 @@ function arg(name, def) {
   return i !== -1 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : def;
 }
 const MONTHS = Math.max(1, Math.min(36, Number(arg('months', 6))));
-const SOURCE = (process.argv.find((a) => a.startsWith('--source=')) || '').split('=')[1] || 'ods';
-if (!['ods', 'branch'].includes(SOURCE)) throw new Error(`--source desconocido: ${SOURCE} (ods | branch)`);
 
 // Fuente única del mapa de sucursales (paso 3 normalización almacén). Las 6 (incluye CEDIS).
 const { stockMap } = require('../lib/kepler-branches');
@@ -123,61 +123,36 @@ const LINEA_WHERE = `c2='X' AND c3='A' AND c4::int=20 AND c5::int=1 AND c6 IS NO
 
 /** Lo crudo de cada base: catálogos, cabeceras (kdm1), pólizas por mes y líneas de compra (kdm2).
  *  Map(code → { kdco, kdc3, plan: [kdc125 rows, kdc126 rows], docs, polizas: Map(tbl → rows), lineas }).
- *  Una base sin conexión (branch) o sin un solo renglón de póliza ni documento (ods) queda fuera. */
+ *  Una base sin un solo renglón de póliza ni documento queda fuera. */
 async function readSource(db, tables) {
   const porBase = new Map();
   const skipped = [];
   const nueva = () => ({ kdco: [], kdc3: [], plan: [[], []], docs: [], polizas: new Map(), lineas: [] });
-  if (SOURCE === 'ods') {
-    const codes = MAP.map((b) => b.code);
-    for (const c of codes) porBase.set(c, nueva());
-    const reparte = (rows, put) => { for (const r of rows) put(porBase.get(r.base), r); };
-    const existe = async (t) => (await db.query(`SELECT to_regclass('kepler_ods.${t}') AS r`)).rows[0].r;
-    reparte((await db.query(`SELECT sucursal AS base, c3, c1, c2 FROM kepler_ods.kdco WHERE sucursal = ANY($1) AND c3 IS NOT NULL`, [codes])).rows, (x, r) => x.kdco.push(r));
-    if (await existe('kdc3')) reparte((await db.query(`SELECT sucursal AS base, c1 AS code, c2 AS nombre FROM kepler_ods.kdc3 WHERE sucursal = ANY($1) AND c1 IS NOT NULL`, [codes])).rows, (x, r) => x.kdc3.push(r));
-    for (const [i, tbl] of ['kdc125', 'kdc126'].entries()) {
-      if (await existe(tbl)) reparte((await db.query(`SELECT sucursal AS base, c1 AS code, c2 AS nombre FROM kepler_ods.${tbl} WHERE sucursal = ANY($1) AND c1 IS NOT NULL`, [codes])).rows, (x, r) => x.plan[i].push(r));
-    }
-    reparte((await db.query(`SELECT sucursal AS base, ${DOC_COLS} FROM kepler_ods.kdm1 WHERE sucursal = ANY($1) AND c63 ~ '^X' AND c6 IS NOT NULL`, [codes])).rows, (x, r) => x.docs.push(r));
-    for (const t of tables) {
-      if (!(await existe(t.tbl))) continue;
-      reparte((await db.query(`SELECT sucursal AS base, ${POLIZA_COLS} FROM kepler_ods.${t.tbl} WHERE sucursal = ANY($1) AND ${POLIZA_WHERE}`, [codes])).rows,
-        (x, r) => { if (!x.polizas.has(t.tbl)) x.polizas.set(t.tbl, []); x.polizas.get(t.tbl).push(r); });
-    }
-    // Un fallo en las líneas (sólo el drill) NO debe abortar el feed de pólizas.
-    try {
-      await db.query('SAVEPOINT lineas');
-      reparte((await db.query(`SELECT sucursal AS base, ${LINEA_COLS} FROM kepler_ods.kdm2 WHERE sucursal = ANY($1) AND ${LINEA_WHERE} ORDER BY c6, c7`, [codes])).rows, (x, r) => x.lineas.push(r));
-      await db.query('RELEASE SAVEPOINT lineas');
-    } catch (e) {
-      await db.query('ROLLBACK TO SAVEPOINT lineas').catch(() => {});
-      for (const x of porBase.values()) { x.lineas = []; x.lineasError = e.message; }
-    }
-    for (const [code, x] of porBase) if (!x.polizas.size && !x.docs.length) { porBase.delete(code); skipped.push({ code, nota: 'sin renglones en el ODS' }); }
-    return { porBase, skipped };
+  const codes = MAP.map((b) => b.code);
+  for (const c of codes) porBase.set(c, nueva());
+  const reparte = (rows, put) => { for (const r of rows) put(porBase.get(r.base), r); };
+  const existe = async (t) => (await db.query(`SELECT to_regclass('kepler_ods.${t}') AS r`)).rows[0].r;
+  reparte((await db.query(`SELECT sucursal AS base, c3, c1, c2 FROM kepler_ods.kdco WHERE sucursal = ANY($1) AND c3 IS NOT NULL`, [codes])).rows, (x, r) => x.kdco.push(r));
+  if (await existe('kdc3')) reparte((await db.query(`SELECT sucursal AS base, c1 AS code, c2 AS nombre FROM kepler_ods.kdc3 WHERE sucursal = ANY($1) AND c1 IS NOT NULL`, [codes])).rows, (x, r) => x.kdc3.push(r));
+  for (const [i, tbl] of ['kdc125', 'kdc126'].entries()) {
+    if (await existe(tbl)) reparte((await db.query(`SELECT sucursal AS base, c1 AS code, c2 AS nombre FROM kepler_ods.${tbl} WHERE sucursal = ANY($1) AND c1 IS NOT NULL`, [codes])).rows, (x, r) => x.plan[i].push(r));
   }
-  for (const b of MAP) {
-    const src = new Client({ connectionString: b.url });
-    try { await src.connect(); }
-    catch (e) { console.log(`  ⚠ sucursal ${b.code}: sin conexión (${e.message}) — skip`); skipped.push({ code: b.code, nota: 'sin conexión' }); continue; }
-    try {
-      const x = nueva();
-      x.kdco = (await src.query(`SELECT c3, c1, c2 FROM md.kdco WHERE c3 IS NOT NULL`)).rows;
-      // Puede no existir en algunas sucursales.
-      try { x.kdc3 = (await src.query(`SELECT c1 AS code, c2 AS nombre FROM md.kdc3 WHERE c1 IS NOT NULL`)).rows; } catch { /* sucursal sin catálogo kdc3 */ }
-      for (const [i, tbl] of ['kdc125', 'kdc126'].entries()) {
-        try { x.plan[i] = (await src.query(`SELECT c1 AS code, c2 AS nombre FROM md.${tbl} WHERE c1 IS NOT NULL`)).rows; } catch { /* sucursal sin ese catálogo */ }
-      }
-      x.docs = (await src.query(`SELECT ${DOC_COLS} FROM md.kdm1 WHERE c63 ~ '^X' AND c6 IS NOT NULL`)).rows;
-      for (const t of tables) {
-        if (!(await src.query(`SELECT to_regclass('md.${t.tbl}') AS r`)).rows[0].r) continue;
-        x.polizas.set(t.tbl, (await src.query(`SELECT ${POLIZA_COLS} FROM md.${t.tbl} WHERE ${POLIZA_WHERE}`)).rows);
-      }
-      try { x.lineas = (await src.query(`SELECT ${LINEA_COLS} FROM md.kdm2 WHERE ${LINEA_WHERE} ORDER BY c6, c7`)).rows; }
-      catch (e) { x.lineasError = e.message; }
-      porBase.set(b.code, x);
-    } finally { await src.end(); }
+  reparte((await db.query(`SELECT sucursal AS base, ${DOC_COLS} FROM kepler_ods.kdm1 WHERE sucursal = ANY($1) AND c63 ~ '^X' AND c6 IS NOT NULL`, [codes])).rows, (x, r) => x.docs.push(r));
+  for (const t of tables) {
+    if (!(await existe(t.tbl))) continue;
+    reparte((await db.query(`SELECT sucursal AS base, ${POLIZA_COLS} FROM kepler_ods.${t.tbl} WHERE sucursal = ANY($1) AND ${POLIZA_WHERE}`, [codes])).rows,
+      (x, r) => { if (!x.polizas.has(t.tbl)) x.polizas.set(t.tbl, []); x.polizas.get(t.tbl).push(r); });
   }
+  // Un fallo en las líneas (sólo el drill) NO debe abortar el feed de pólizas.
+  try {
+    await db.query('SAVEPOINT lineas');
+    reparte((await db.query(`SELECT sucursal AS base, ${LINEA_COLS} FROM kepler_ods.kdm2 WHERE sucursal = ANY($1) AND ${LINEA_WHERE} ORDER BY c6, c7`, [codes])).rows, (x, r) => x.lineas.push(r));
+    await db.query('RELEASE SAVEPOINT lineas');
+  } catch (e) {
+    await db.query('ROLLBACK TO SAVEPOINT lineas').catch(() => {});
+    for (const x of porBase.values()) { x.lineas = []; x.lineasError = e.message; }
+  }
+  for (const [code, x] of porBase) if (!x.polizas.size && !x.docs.length) { porBase.delete(code); skipped.push({ code, nota: 'sin renglones en el ODS' }); }
   return { porBase, skipped };
 }
 
@@ -303,7 +278,7 @@ async function run() {
   const db = new Client({ connectionString: DST });
   await db.connect();
   try {
-    console.log(`\n=== Egresos (pólizas) → analytics.expense_entries (BULK, ${APPLY ? 'APPLY' : 'DRY-RUN'}) · fuente ${SOURCE} ===`);
+    console.log(`\n=== Egresos (pólizas) → analytics.expense_entries (BULK, ${APPLY ? 'APPLY' : 'DRY-RUN'}) · fuente ods ===`);
     console.log(`Ventana: ${MONTHS} meses (${from} … ${to}) · tablas: ${tables.map((t) => t.tbl).join(', ')}\n`);
 
     await db.query('BEGIN');
@@ -510,7 +485,7 @@ async function run() {
       `DELETE FROM analytics.expense_document_lines t
         WHERE t.tenant_id=$1 AND t.sucursal = ANY($2) AND t.fecha >= $3::date AND t.fecha <= $4::date
           AND NOT EXISTS (SELECT 1 FROM stg_docline s WHERE s.sucursal=t.sucursal AND s.doc_tipo=t.doc_tipo AND s.doc_folio=t.doc_folio AND s.linea IS NOT DISTINCT FROM t.linea)
-          ${SOURCE === 'ods' ? ODS_SOLO_FOLIOS_VISTOS : ''}`,
+          ${ODS_SOLO_FOLIOS_VISTOS}`,
       [M, sucursales, from, to]);
 
     await db.query('COMMIT');

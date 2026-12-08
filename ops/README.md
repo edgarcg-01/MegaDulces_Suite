@@ -82,7 +82,7 @@ La agenda vive **versionada en el repo**: [`ops/vl/crontab.feeds`](vl/crontab.fe
 revisa en un diff, que es justo lo que el Programador de Windows no permitía.
 
 ```
-* * * * *          contpaqi
+(en ciclo)         contpaqi              ⭐ [CANON.7.7] las pólizas corren tras cada vuelta de `contpaqi-replica`, ya no cada minuto
 */2 * * * *        refresh-consolidado   ⭐ [NORM.3] era el ÚNICO mudo — ya late (`consolidado_refresh`)
 */5 * * * *        watchdog
 3-58/5 * * * *     contpaqi-cfdis        (incremental del ADD)
@@ -90,7 +90,7 @@ revisa en un diff, que es justo lo que el Programador de Windows no permitía.
 */30 * * * *       live                  ⭐ [NORM.3] de 4 pasos a 2: `sales-fact` y `cash-sessions` los hace `livefast` @60 s
 2,32 * * * *       prices
 15 * * * *         intraday
-25 */2 * * *       contpaqi-slow
+(retirado)         contpaqi-slow         ⭐ [CANON.7.9] balanza, bancos y proveedores son VISTAS sobre `contpaqi_ods`
 0 3 * * *          nightly               ⭐ [NORM.3] su fact COMPLETO (13 m) late aparte: `kepler_sales_fact_full`
 30 4 * * *         receipts              (barrido histórico; era @1 min hasta DB-MEM.2)
 45 5 * * *         contpaqi-cfdis-full   (reconciliador, ~167k CFDIs)

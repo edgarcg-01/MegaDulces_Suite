@@ -346,11 +346,14 @@ const STEPS = {
     // RETIRADO 2026-11-13 [CANON.6.17]: repoint-catalog-cost.js — el costo lo mantiene el hop-2 (normalizeCost) al
     // llegar o borrarse kdii/kdik; el nocturno corrigió 3 en 14 noches, las 3 por huecos ya cerrados. Árbitro:
     // catalogo_costo_evento. El .js queda como herramienta manual.
-    path.join(K, 'import-transfers-monthly.js'), // T — traspasos NO-venta (salida CEDIS U/D/13 + consolidación UD06 + recepción UA50; upsert acumulativo)
+    // RETIRADO 2026-12-07 [CANON.7.13]: import-transfers-monthly.js — `analytics.transfers_monthly` es VISTA sobre
+    // kepler_ods.kdm1/kdm2/kdud (mig 20261207220003). La copia sólo traía el año en curso y contaba dos veces 25
+    // salidas de la 01 que son del 00 y el almacén 02 que la base de la 03 trae clonado.
+    // RETIRADOS 2026-12-07 [CANON.7.15]: import-ap-findings.js e import-expense-requests.js — `analytics.ap_provider`
+    // y `analytics.expense_findings` son VISTAS (mig 20261207222845) sobre gl_poliza_lines/gl_polizas (las mantiene
+    // un disparador sobre kdc2YYMM) y kepler_ods.kdm1. La copia de proveedores iba atrás del ODS en 58 de 1,247.
     path.join(K, 'import-expenses-polizas.js'), // GX — egresos contables (pólizas gastos 6xx + compras 5xx) desde kdc2YYMM
-    path.join(K, 'import-ap-findings.js'),      // GX v3 — auxiliar de proveedores (201) + hallazgos (iva_bug/203/107)
     path.join(K, 'import-ledger-chain.js'),      // MAAT.1 — balanza fam 1-9 + cadena de gasto → Maat P&L / fiscal / impuestos provisionales
-    path.join(K, 'import-expense-requests.js'),  // GX.6 — vínculo solicitud↔gasto (expense_documents.solicitud_*) + hallazgos. `expense_requests` es VISTA (mig 20260819160000); lee de kepler_ods (local, sin timeout) — TRAS expenses-polizas
     path.join(K, 'import-sales-by-channel.js'),  // venta contable 401 reclasificada por canal real (solo CEDIS)
     // RETIRADO 2026-10-27 [OPS-AUD.10]: import-cash-cuts.js — 2º escritor de analytics.cash_cuts.
     // El dueño único es el @Cron de 10 min de libs/reconciliation/cash-cuts-sync.service.ts, que lee
@@ -432,26 +435,22 @@ const STEPS = {
   logistics: [
     path.join(K, 'import-logistics-dims.js'),
   ],
-  // CONTPAQi: pólizas + bancos INCREMENTALES por firma RowVersion — cada corrida lee solo las firmas (ligero) y
-  // trae/UPSERTea solo el delta. ⭐ [CANON.7.7] Desde el 2026-12-07 leen la réplica `contpaqi_ods`, no el SQL Server,
-  // y corren tras cada vuelta buena de la réplica (`ops/k3s/32-contpaqi-replica.deployment.yaml`), no cada minuto.
+  // CONTPAQi: pólizas INCREMENTALES por firma RowVersion — cada corrida lee solo las firmas (ligero) y trae/UPSERTea
+  // solo el delta. ⭐ [CANON.7.7] Desde el 2026-12-07 lee la réplica `contpaqi_ods`, no el SQL Server, y corre tras
+  // cada vuelta buena de la réplica (`ops/k3s/32-contpaqi-replica.deployment.yaml`), no cada minuto.
+  // RETIRADOS [CANON.7.9] (2026-12-07): bancos, balanza y proveedores — `analytics.contpaqi_bank_movements`,
+  // `contpaqi_ledger_monthly` y `contpaqi_suppliers` son VISTAS sobre la réplica (mig 20261207160945): frescas sin
+  // carril. Con ellos se fue el grupo `contpaqi-slow` (balanza + proveedores cada 2 h) y su renglón del crontab.
+  // Correr aquí sus importers pegaría INSERT contra una vista.
   contpaqi: [
     path.join(DIR, 'contpaqi', 'import-contpaqi-polizas.js'),        // → analytics.gl_poliza_* (incremental)
-    path.join(DIR, 'contpaqi', 'import-contpaqi-bank-movements.js'), // → analytics.contpaqi_bank_movements (incremental)
-  ],
-  // CONTPAQi lento (cada ~2h): balanza + proveedores (full, cambian poco). Leen la réplica `contpaqi_ods` ([CANON.7.7]).
-  'contpaqi-slow': [
-    path.join(DIR, 'contpaqi', 'import-contpaqi-ledger.js'),    // → analytics.contpaqi_ledger_monthly (balanza)
-    path.join(DIR, 'contpaqi', 'import-contpaqi-suppliers.js'), // → analytics.contpaqi_suppliers (× EFOS)
   ],
   // FINANCE — feeds contables solos (re-run manual). Mismo set que corre en nightly.
   // Todos idempotentes por UPSERT (no DELETE) para no cargar la red de Railway.
   finance: [
     path.join(K, 'import-expenses-polizas.js'),
-    path.join(K, 'import-ap-findings.js'),
     path.join(K, 'import-ledger-chain.js'),
-    path.join(K, 'import-expense-requests.js'), // tras expenses-polizas (UPDATE a expense_documents)
-    path.join(K, 'import-sales-by-channel.js'),
+    path.join(K, 'import-sales-by-channel.js'), // [CANON.7.15] ap-findings y expense-requests: retirados, son vistas
     // RETIRADO 2026-09-03: import-bank-postings.js → analytics.bank_postings es MATERIALIZED VIEW (mig 20260903130000).
 
     // [CG.9c] El carril NUEVO de la caja general, y va ANTES del importer viejo a propósito.
@@ -496,9 +495,9 @@ const FEED_LABELS = {
   intraday: 'Feed intraday (transaccionales @1h)',
   nightly: 'Feed nightly (batch nocturno)',
   catalog: 'Feed catálogo (semanal/diario)',
-  contpaqi: 'Feed ContPAQi (pólizas+bancos, tras cada vuelta de la réplica)',
+  contpaqi: 'Feed ContPAQi (pólizas, tras cada vuelta de la réplica)',
   // prices: RETIRADO 2026-11-14 [CANON.6.19] (ver arriba).
-  'contpaqi-slow': 'Feed ContPAQi lento (balanza+prov @2h)',
+  // contpaqi-slow: RETIRADO 2026-12-07 [CANON.7.9] (ver arriba).
   finance: 'Feed finanzas (manual)',
   logistics: 'Feed logística (manual)',
   all: 'Feed all (cutover/manual)',

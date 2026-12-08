@@ -204,13 +204,13 @@ L (más).
 | A2 ✅ [`VOCABULARIO_DE_PANTALLA.md`](../../VOCABULARIO_DE_PANTALLA.md) | **Contrato de texto** (parte de la hoja): tuteo; botón = verbo + objeto; ningún párrafo que explique cómo funciona el sistema; vocabulario del usuario y sus abreviaturas únicas (pieza, caja, orden de compra); términos vetados (ODS, latido, carril, testigo, motor, feed, nombres de tablas, códigos ADR y del tracker); todo error pasa por `motivoHttp`; lo no medido se dice con un estado visual, no con una frase | T, M | S | Glosario corto de 30–50 términos |
 | A3 🧪 [`check-texto-pantalla.js`](../../../scripts/check-texto-pantalla.js) | **Compuertas de texto que se ejecutan**: conectar `check-voseo.js`; una nueva para términos vetados, códigos internos y error crudo (sólo reglas sin falsos positivos, con su prueba negativa); `check:montos` también lee el rótulo de la celda | T | S | Conectar voseo y medir el rojo de hoy |
 | A4 🧪 [`check-ficha-pantalla.js`](../../../scripts/check-ficha-pantalla.js) | **La ficha de decisión antes de generar**: las cinco preguntas como plantilla corta en el commit o PR de UI; la compuerta verifica que exista (no que sea buena) | M, G | S | Plantilla de 10 líneas |
-| A5 | **`check:pantalla` deja de exigir la misma receta**: tira de cifras y frescura sólo donde el tipo de pantalla lo pide | G, M | S, tras B1 | — |
+| A5 🧪 [`check-pantalla.js`](../../../scripts/check-pantalla.js) | **`check:pantalla` deja de exigir la misma receta**: tira de cifras y frescura sólo donde el tipo de pantalla lo pide. Lee la tabla firmada de B1; la pieza que el tipo no pide sólo avisa | G, M | S, tras B1 | — |
 
 ### B. Necesita una decisión
 
 | # | Qué | Ataca | Esfuerzo | Depende de |
 |---|---|---|---|---|
-| B1 | **Cinco o seis tipos de pantalla**: bandeja de trabajo, lista-reporte, ficha, captura paso a paso, tablero y escaneo en piso. Cada pantalla declara el suyo | I, G, M | S | D2 |
+| B1 🧪 [`TIPOS_DE_PANTALLA.md`](../../TIPOS_DE_PANTALLA.md) | **Cinco o seis tipos de pantalla** (quedaron siete, medidos contra 41 pantallas): bandeja de trabajo, lista-reporte, ficha, captura paso a paso, tablero y escaneo en piso. Cada pantalla declara el suyo | I, G, M | S | D2 |
 | B2 | **Una pantalla de referencia por tipo**, elegida entre las que ya existen y llevada al estándar (candidatas de piso: Surtir y Revisión de pedidos, que ya no tienen párrafos), con su captura a 390 px y en escritorio | I, G | M | B1 |
 | B3 | **Ver la pantalla antes de soltarla**: extender el arnés de `e2e/inventario-fisico` (bundle de producción, API simulada, sin escrituras, compatible con la regla 3) a las 25 pantallas de más uso; captura por cambio, rúbrica de sí/no y regresión visual de las referencias | I, G, T, M | M | D4 |
 | B4 | **Componentes de página compartidos** en una librería que hospede Angular, para las tres apps | I | L | D1, D3 (toca configuración de Nx) |
@@ -227,7 +227,7 @@ propuesta ataca **cómo se genera** lo que viene.
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
 | D1 | **Base de componentes** | PrimeNG con licencia · quedarse en la versión abierta · nativo + propio | Es tuya, y bloquea B4 y B5. Lo demás (A1–A4, B1–B3) no la espera |
-| D2 | **Los tipos de pantalla** | aprobar la lista de B1 · ajustarla | Aprobarla; corregir es tachar y escribir |
+| D2 | **Los tipos de pantalla** | aprobar la lista de B1 · ajustarla | ✅ **Firmada por Edgar el 2026-12-07**: siete tipos, después de leer 41 pantallas (se agregó `catalogo` y `escaneo` pasó a `piso`) |
 | D3 | **Dónde vive este trabajo** | dentro de EA (firmar su D1 «transversal») · fase nueva | ✅ **Firmada por Edgar el 2026-12-07: dentro de EA**, como frente «cómo se genera», con A1 y A2 primero. Equivale a firmar la D1 (b) del plan de EA |
 | D4 | **Qué compuertas de UI frenan** | ninguna (hoy) · sólo las de texto sin falsos positivos y tokens · todas | **Sólo las sin falsos positivos**: frenar con ruido enseña a saltarse la compuerta |
 | D5 | **Dueño y cierre** | — | Claude levanta, escribe y mide; Edgar firma la hoja (A1–A2) y los tipos (B1) |

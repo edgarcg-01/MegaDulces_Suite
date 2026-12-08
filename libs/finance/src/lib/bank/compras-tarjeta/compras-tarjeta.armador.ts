@@ -1,36 +1,43 @@
-import { ivaProporcional } from '../../payment-calendar/kepler-pago/pago-kepler.armador';
-import type { PolizaKepler } from '../../shared/kepler-contable';
-import { CAPTURISTA_SUITE, type PlanComisionesKepler, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
+import { createHash } from 'node:crypto';
+
+import type { DatosSolicitudKepler } from '../../expense-proofs/solicitud-kepler/solicitud-kepler.armador';
+import type { RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
+import type { PagoDeCargo } from '../comisiones-kepler/comisiones-kepler.escritor';
 
 /**
- * `[CB.111]` — **Las compras con la tarjeta empresarial (gasolina y casetas), de la descarga del banco al idioma
- * de Kepler, sin tocar Kepler.**
+ * `[CB.111]` `[CB.112]` — **Las compras con la tarjeta empresarial (gasolina y casetas), de la descarga del banco a
+ * las entregas que ya saben escribir en Kepler, sin tocar Kepler.**
  *
  * Plan: [`FASE_CB_ANEXO_COMPRAS_CON_TARJETA.md`](../../../../../../docs/IMPLEMENTACION/FASES/FASE_CB_ANEXO_COMPRAS_CON_TARJETA.md).
- * Capa C1: funciones puras. Quien escribe (C2) lee lo vivo —la historia de la tarjeta, el catálogo, las facturas,
- * la plantilla del acreedor— y le pasa aquí los datos; esto devuelve QUÉ se propone, QUÉ documentos van o POR QUÉ no.
+ * Funciones puras. Quien escribe (C2) lee lo vivo —la historia de la tarjeta, las facturas, la confirmación— y le
+ * pasa aquí los datos; esto devuelve QUÉ se propone, QUÉ se le entrega a cada escritor o POR QUÉ no.
  *
  * ── Lo que Finanzas captura hoy a mano (medido en `kepler_ods` el 2026-12-07, 202 gastos de una sola compra) ──
- *   · una solicitud `X-A-15` que espeja al gasto (80 de 80: mismo total y acreedor; `Sol`, estado `F`);
- *   · un gasto `X-A-10` al **acreedor del comercio**: `c14` (IVA) en **cero** —los renglones de combustible y
- *     casetas van sin desglose de IVA en 465 de 471—, `c16` el total, y un renglón `kdm6` por parte del reparto
- *     (cuenta, texto, concepto, proyecto, departamento) cuya suma es el total (202 de 202);
- *   · su póliza `D`: abono al acreedor (201 o 203, el de su último gasto) por el total, y un cargo por parte;
- *   · un pago `X-D-26` con referencia «TARJETA» desde la cuenta de la tarjeta (202 de 202), con la fecha del renglón
- *     del banco (182 de 202) y póliza `E` 201/102 — **siempre 201, aunque el gasto abone 203** (136 de 240). Es lo
- *     que hace Kepler; se copia y se reporta a Contabilidad, no se corrige aquí.
+ *   · una solicitud `X-A-15` que espeja al gasto (80 de 80: mismo total y acreedor);
+ *   · un gasto `X-A-10` al **acreedor del comercio**, **sin IVA** —los renglones de combustible y casetas van sin
+ *     desglose en 465 de 471—, con un renglón por parte del reparto (concepto, proyecto, departamento) que suma el
+ *     total (202 de 202);
+ *   · un pago `X-D-26` con referencia «TARJETA» desde la cuenta de la tarjeta (202 de 202), con la fecha del cargo
+ *     (182 de 202). Su póliza carga 201 aunque el gasto abone 203 (136 de 240): lo hace Kepler, se reporta.
+ *
+ * ── Por qué NO se escribe con un plan propio (ADR-056, la lección de `[CB.62.4]`) ─────────────────────────────
+ * Las comisiones armaron primero `kdm1`, `kdxe` y pólizas a mano, y su plan no ponía el `kdm5` de 2,194 de 2,194
+ * pagos. Los tres documentos ya tienen escritor medido contra el Kepler vivo —`KeplerSolicitudGastoSinkAdapter`,
+ * `KeplerGastoSinkAdapter` y `KeplerPagoSinkAdapter`—, y ellos sacan del catálogo del servidor lo que es suyo: la
+ * cuenta del concepto (`kdco`), el nombre y RFC del acreedor, el concepto de pago, la póliza y los acumulados. Así
+ * que aquí se arma sólo lo que nadie más sabe: **qué compra va, a qué sucursal y acreedor, con qué reparto y qué
+ * factura**, en la forma de sus tres entregas (`entregasDeLaCompra`).
  *
  * ⛔⛔ **El reparto entre departamentos NO se deriva** (`[CB.110.1]`): lo decide la unidad y el viaje, que ninguna
- * fuente trae, y lo mejor acierta el 71 %. **DTJ5 (Edgar, 2026-12-07):** la Suite arma la compra entera y PROPONE el
- * último reparto de esa tarjeta y ese comercio; una persona lo confirma o lo cambia, y sólo entonces se arma el
- * plan. Este armador **nunca** convierte una propuesta en un plan: el plan sale únicamente de una confirmación.
+ * fuente trae. **DTJ5 (Edgar, 2026-12-07):** la Suite arma la compra entera y PROPONE el reparto más frecuente de
+ * esa tarjeta y ese comercio (`repartoPropuesto`); una persona lo confirma o lo cambia. **Nada se entrega sin esa
+ * confirmación**: `entregasDeLaCompra` sólo recibe una `ConfirmacionCompra`, nunca una propuesta.
  *
- * ⛔ Fuera de este armador (se declaran, no se adivinan):
+ * ⛔ Fuera de aquí (se declaran, no se adivinan):
  *  - las compras que no son combustible ni casetas (internet, mobiliario, mantenimiento): llevan IVA y otra cuenta,
- *    y las sigue capturando Finanzas (`fuera_del_frente`);
+ *    y las sigue capturando Finanzas (`fueraDelFrente`);
  *  - el candado contra lo que Finanzas ya capturó: es el de las comisiones (`cruzarConKepler`), y lo corre C2;
- *  - cuántos días espera una compra a su factura antes de pedir confirmación «sin factura»: DTJ1, política de C2;
- *  - folios, números de póliza y acumulados: los resuelve el escritor de `[CB.62]`, igual que en comisiones.
+ *  - cuántos días espera una compra a su factura antes de pedir confirmación «sin factura»: DTJ1, política de C2.
  */
 
 /** El renglón que el banco imprime por cada compra con la tarjeta (407 de 407 en noviembre). */
@@ -140,7 +147,15 @@ export function votos(historia: readonly { llave: string; valor: string }[]): Ma
 }
 
 /** Una factura recibida (`fiscal.cfdis`, rol recibidas, no cancelada). */
-export interface FacturaRecibida { uuid: string; rfc: string; total: number; fecha: string; serie?: string; folio?: string }
+export interface FacturaRecibida {
+  uuid: string; rfc: string; total: number; fecha: string; serie?: string; folio?: string;
+  /**
+   * `[CB.112]` Lo que la norma fiscal dice que DETIENE registrar un gasto con esta factura (`leerFrenosDelRegistro`,
+   * uso «gasto»: cancelada, emitida, S01 o régimen sin la firma de Contabilidad), en llano; `null` o ausente = se
+   * puede. ⛔ Si una factura sirve no lo decide este archivo: lo decide `normaFiscalDelCfdi` (anexo NF §3).
+   */
+  freno?: string | null;
+}
 
 /**
  * Cuánto pueden diferir la compra y su factura. Medido sobre las 400 compras con RFC de noviembre: al centavo y ±3
@@ -226,21 +241,63 @@ export function repartirImporte(pesos: readonly number[], importe: number): numb
   return base.map((c) => c / 100);
 }
 
-/** El reparto que se propone y de qué gasto salió (para que la persona vea en qué se basa). */
-export interface RepartoPropuesto { partes: ParteReparto[]; de: { sucursal: string; folio: string; fecha: string } }
+/**
+ * El reparto que se propone, de qué gasto salió y con cuánta evidencia (para que la persona vea en qué se basa).
+ * `base` dice de dónde salió: de los gastos de esa tarjeta con ese comercio, o —si la pareja no tiene historia— de
+ * los de la tarjeta con cualquier comercio.
+ */
+export interface RepartoPropuesto {
+  partes: ParteReparto[];
+  de: { sucursal: string; folio: string; fecha: string };
+  base: 'tarjeta_y_comercio' | 'tarjeta';
+  /** Cuántos gastos anteriores repartieron igual, de cuántos de esa base. */
+  evidencia: number;
+  de_total: number;
+}
+
+/** La forma de un reparto: qué conceptos, proyectos y departamentos, sin importes. */
+const formaDelReparto = (partes: readonly Pick<ParteReparto, 'concepto' | 'proyecto' | 'departamento'>[]): string =>
+  partes.map((p) => `${t(p.concepto)}|${t(p.proyecto)}|${t(p.departamento)}`).sort().join(' + ');
+const masReciente = (a: GastoAnterior, b: GastoAnterior): number => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : a.folio < b.folio ? 1 : a.folio > b.folio ? -1 : 0);
+
+/** La forma más frecuente de esos gastos (empate: la más reciente) y el gasto más reciente que la tiene. */
+function formaMasFrecuente(gastos: readonly GastoAnterior[]): { gasto: GastoAnterior; evidencia: number; de: number } | null {
+  if (!gastos.length) return null;
+  const formas = new Map<string, { n: number; gasto: GastoAnterior }>();
+  for (const g of [...gastos].sort(masReciente)) {
+    const f = formaDelReparto(g.partes);
+    const e = formas.get(f);
+    if (e) e.n++; else formas.set(f, { n: 1, gasto: g });
+  }
+  const [mejor] = [...formas.values()].sort((a, b) => b.n - a.n || masReciente(a.gasto, b.gasto));
+  return { gasto: mejor.gasto, evidencia: mejor.n, de: gastos.length };
+}
 
 /**
- * **DTJ5:** el último reparto que Finanzas le dio a esa tarjeta y ese comercio, llevado al importe de esta compra en
- * las mismas proporciones. `null` si la pareja no tiene historia: entonces la persona lo elige desde cero.
+ * **DTJ5:** el reparto que Finanzas le da MÁS SEGUIDO a esa tarjeta con ese comercio (si la pareja no tiene historia,
+ * a esa tarjeta con cualquier comercio), con las proporciones de su gasto más reciente, llevado al importe de esta
+ * compra. `null` si la tarjeta no tiene historia: entonces la persona lo reparte desde cero.
+ *
+ * ⭐ **Lo más frecuente, no lo más reciente** — la misma lección de las comisiones (`[CB.62.4]`). Medido en la sombra
+ * de `[CB.112]` (2026-12-07, 103 compras desde el 15-nov, sólo con lo que Kepler tenía antes de cada una): el último
+ * reparto de la pareja acierta la forma en **47**; el más frecuente, en **51**; y con el respaldo de la tarjeta, en
+ * **53** (propone en 93 en vez de 86). Abrir a la sucursal × comercio no gana un acierto más y baja la precisión.
  */
-export function repartoPropuesto(compra: Pick<CompraTarjeta, 'tarjeta' | 'importe'>, acreedor: string, anteriores: readonly GastoAnterior[]): RepartoPropuesto | null {
-  const ultimo = anteriores
-    .filter((g) => g.tarjeta === compra.tarjeta && g.acreedor === acreedor && g.partes.length > 0)
-    .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : a.folio < b.folio ? 1 : -1))[0];
-  if (!ultimo) return null;
-  const importes = repartirImporte(ultimo.partes.map((p) => p.importe), compra.importe);
+export function repartoPropuesto(compra: Pick<CompraTarjeta, 'tarjeta' | 'importe'>, acreedor: string | null, anteriores: readonly GastoAnterior[]): RepartoPropuesto | null {
+  const deLaTarjeta = anteriores.filter((g) => g.tarjeta === compra.tarjeta && g.partes.length > 0);
+  const deLaPareja = acreedor ? deLaTarjeta.filter((g) => g.acreedor === acreedor) : [];
+  const pareja = formaMasFrecuente(deLaPareja);
+  const elegido = pareja ?? formaMasFrecuente(deLaTarjeta);
+  if (!elegido) return null;
+  const importes = repartirImporte(elegido.gasto.partes.map((p) => p.importe), compra.importe);
   if (!importes) return null;
-  return { partes: ultimo.partes.map((p, i) => ({ ...p, importe: importes[i] })), de: { sucursal: ultimo.sucursal, folio: ultimo.folio, fecha: ultimo.fecha } };
+  return {
+    partes: elegido.gasto.partes.map((p, i) => ({ ...p, importe: importes[i] })),
+    de: { sucursal: elegido.gasto.sucursal, folio: elegido.gasto.folio, fecha: elegido.gasto.fecha },
+    base: pareja ? 'tarjeta_y_comercio' : 'tarjeta',
+    evidencia: elegido.evidencia,
+    de_total: elegido.de,
+  };
 }
 
 /** Lo que la Suite propone de una compra, y lo que falta que una persona decida. */
@@ -255,7 +312,7 @@ export interface PropuestaCompra {
 }
 
 /**
- * Arma la propuesta: sucursal por la tarjeta, acreedor por el RFC, factura uno a uno y el último reparto de la
+ * Arma la propuesta: sucursal por la tarjeta, acreedor por el RFC, factura uno a uno y el reparto más frecuente de la
  * pareja. Lo que no se sabe queda en `pendientes`, con su porqué; nada se rellena.
  */
 export function proponerCompra(
@@ -269,8 +326,8 @@ export function proponerCompra(
   if (!acreedor) pendientes.push('el RFC del comercio no tiene acreedor en Kepler: darlo de alta o elegirlo');
   if (ctx.factura.estado === 'varias') pendientes.push(`hay ${ctx.factura.candidatas.length} facturas posibles: elegir la de esta compra`);
   if (ctx.factura.estado === 'ninguna') pendientes.push('la factura del comercio no ha llegado: esperarla o confirmar «sin factura»');
-  const reparto = acreedor ? repartoPropuesto(compra, acreedor.valor, ctx.anteriores) : null;
-  if (!reparto) pendientes.push('esta tarjeta y este comercio no tienen un reparto anterior: repartir el gasto');
+  const reparto = repartoPropuesto(compra, acreedor?.valor ?? null, ctx.anteriores);
+  if (!reparto) pendientes.push('esta tarjeta no tiene un reparto anterior: repartir el gasto');
   else if (reparto.partes.some((p) => !esDelFrente(p))) pendientes.push('el reparto anterior no es de combustible ni casetas: esta compra la captura Finanzas');
   return { compra, sucursal, acreedor, factura: ctx.factura, reparto, pendientes };
 }
@@ -278,7 +335,7 @@ export function proponerCompra(
 const esDelFrente = (p: Pick<ParteReparto, 'concepto' | 'cuenta' | 'texto'>): boolean =>
   CONCEPTOS_DEL_FRENTE.some((c) => c.concepto === t(p.concepto) && c.cuenta === t(p.cuenta) && c.texto === t(p.texto));
 
-/** Lo que una persona confirmó de una compra (DTJ5). Sin esto no hay plan. */
+/** Lo que una persona confirmó de una compra (DTJ5). Sin esto no hay entregas. */
 export interface ConfirmacionCompra {
   /** El `id` de la compra (renglón de la descarga) que confirma. */
   compra: string;
@@ -289,60 +346,99 @@ export interface ConfirmacionCompra {
   factura: { uuid: string } | 'sin_factura';
   /** La unidad, si la persona la sabe (texto libre, va al comentario `c24`). Opcional: no se pide teclear nada. */
   unidad?: string;
+  /** Quién confirmó: va a `c48` de la solicitud (quién la pide), como el usuario de la Suite en los vales de PGP. */
   confirmadaPor: string;
   /** ISO 8601. */
   confirmadaEn: string;
 }
 
-/**
- * Lo que Kepler ya tiene del acreedor del comercio, de sus últimos documentos capturados a mano. Lo lee C2 en
- * vivo, con la MODA (como en comisiones: estos campos son texto tecleado y están llenos de dedazos).
- */
-export interface PlantillaCompraTarjeta {
-  /** `kdm1.c10`: el acreedor del comercio (`G…`). */
-  acreedor: string;
-  /** `kdm1.c32`–`c35` del pago: nombre y domicilio del acreedor. */
-  nombre: string;
-  domicilio: [string, string, string];
-  /** El abono del acreedor en la póliza del gasto, como lo trae su último gasto: `201` o `203`. */
-  cuentaAcreedor: string;
-  /** `kdm1.c30` del gasto (área). */
-  areaGasto: string;
-  /** `kdm1.c48` del gasto y del pago: texto libre que Finanzas pone; se copia, no se interpreta. */
-  textoGasto: string;
-  textoPago: string;
-  /** `kdm1.c90` del gasto (por tarjeta acierta 182 de 197). Semántica NO MEDIDA: se copia, no se interpreta. */
-  claseGasto: string;
-  /** `kdm1.c12` del pago (catálogo `kdxv`; por sucursal: 182 de 200). */
-  conceptoPago: string;
-  /** `kdm1.c85` del pago: el banco de la cuenta (los 3 primeros dígitos de la CLABE; 197 de 202). */
-  bancoPago: string;
+/** Las tres entregas de una compra, en el orden en que se escriben (DTJ2: una compra = un gasto). */
+export interface EntregasDeLaCompra {
+  /** La compra (renglón de la descarga): la llave de la bitácora y del vale. */
+  llave: string;
+  sucursal: string;
+  /** Lo que se le entrega a `KeplerSolicitudGastoSinkAdapter` (le falta sólo `tope_dia`). */
+  solicitud: DatosSolicitudKepler;
+  /** Lo que el escritor del gasto necesita además del folio de la solicitud que acaba de nacer. */
+  gasto: { fecha: string; esperado: { total: number; acreedor: string; fecha: string } };
+  /** UN pago, por el cargo del banco, aplicado al gasto. */
+  pagos: PagoDeCargo[];
+  total: number;
+  iva: 0;
 }
 
-export type ResultadoCompra = { ok: true; plan: PlanComisionesKepler } | { ok: false; fueraDelFrente: boolean; motivos: string[] };
+export type ResultadoEntregasCompra = { ok: true; entregas: EntregasDeLaCompra } | { ok: false; fueraDelFrente: boolean; motivos: string[] };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** `c11` de Kepler: varchar(20) (medido: el más largo de los gastos desde septiembre mide 20). */
+const LARGO_REFERENCIA = 20;
+/** `c24` de Kepler: 60 caracteres. */
+const LARGO_COMENTARIO = 60;
+/** `c48`: quién solicita (≤ 50, el contrato del escritor de la solicitud). */
+const LARGO_SOLICITA = 50;
+/** `c11` del pago, como lo captura Finanzas (197 de 202). */
+export const REFERENCIA_PAGO_TARJETA = 'TARJETA';
+/** `c11` del gasto cuando la persona confirmó que la compra no tiene factura. */
+export const REFERENCIA_SIN_FACTURA = 'SIN FACTURA';
+/**
+ * La forma de pago de la solicitud (`c90`): **tarjeta** (`04`), porque se pagó con tarjeta. ⚠️ Finanzas pone hoy
+ * «01» efectivo (130 de 202) o «07» vales (64), y ninguna de las dos es verdad para una compra con tarjeta; la
+ * Suite no copia lo que afirma algo falso.
+ */
+export const FORMA_PAGO_TARJETA = 'tarjeta';
 
 /**
- * Arma solicitud, gasto y pago de UNA compra (DTJ2: una compra = un gasto) a partir de su **confirmación**, o dice
- * por qué no. Fail-closed: un motivo basta. La forma de cada documento es la que Finanzas captura hoy (ver arriba),
- * en el mismo tipo de plan que las comisiones, para que la escriba el mismo escritor (`[CB.62]`, ADR-056).
+ * La marca de la Suite (`c26`) de una compra, con la forma que exige el escritor de la solicitud
+ * (`^SUITE SG-[0-9A-F]{8}$`). Determinista a partir del renglón del banco: la misma compra pide siempre la misma
+ * marca, y el escritor la busca en el Kepler vivo antes de escribir otra. El prefijo `cb111|` la separa de las
+ * marcas de comisiones (`cb62|…`), aunque compartan el formato.
  */
-export function armarCompraTarjeta(compra: CompraTarjeta, conf: ConfirmacionCompra, p: PlantillaCompraTarjeta): ResultadoCompra {
+export function marcaDeLaCompra(compraId: string): string {
+  return `SUITE SG-${createHash('sha256').update(`cb111|${String(compraId).trim()}`).digest('hex').slice(0, 8).toUpperCase()}`;
+}
+
+/** La referencia del gasto (`c11`): la serie y el folio de la factura, o el final de su UUID si no trae folio. */
+export function referenciaDeLaFactura(f: Pick<FacturaRecibida, 'uuid' | 'serie' | 'folio'> | null): string {
+  if (!f) return REFERENCIA_SIN_FACTURA;
+  const folio = `${t(f.serie)}${t(f.folio)}`.replace(/\s+/g, '');
+  return (folio || t(f.uuid).replace(/-/g, '').slice(-8).toLowerCase()).slice(0, LARGO_REFERENCIA);
+}
+
+/**
+ * Traduce una compra **confirmada** a sus tres entregas, o dice por qué no. Fail-closed: un motivo basta.
+ *
+ * `factura` es la de `fiscal.cfdis` con el UUID que se confirmó (C2 la lee); si no aparece, o no es del mismo
+ * comercio y del mismo importe, la compra no se entrega: un UUID equivocado ligaría el gasto a la factura de otro.
+ */
+export function entregasDeLaCompra(
+  compra: CompraTarjeta,
+  conf: ConfirmacionCompra,
+  ctx: { factura: FacturaRecibida | null; banco: string; capturadaEn: { fecha: string; hora: string } },
+): ResultadoEntregasCompra {
   const motivos: string[] = [];
   if (conf.compra !== compra.id) motivos.push(`La confirmación es de la compra ${conf.compra} y no de ${compra.id}`);
   if (!t(conf.confirmadaPor)) motivos.push('La confirmación no dice quién la dio');
   if (!Number.isFinite(Date.parse(conf.confirmadaEn))) motivos.push(`La confirmación no tiene fecha válida «${conf.confirmadaEn}»`);
   if (!/^\d{2}$/.test(conf.sucursal)) motivos.push(`Sucursal Kepler inválida «${conf.sucursal}»`);
   if (!/^G/.test(t(conf.acreedor))) motivos.push(`El acreedor «${conf.acreedor || '(vacío)'}» no es un acreedor de gasto (G…)`);
-  if (t(p.acreedor) !== t(conf.acreedor)) motivos.push(`La plantilla es del acreedor ${p.acreedor} y la compra se confirmó a ${conf.acreedor}`);
-  for (const k of ['nombre', 'conceptoPago', 'claseGasto', 'bancoPago'] as const) {
-    if (!t(p[k])) motivos.push(`La plantilla del acreedor no trae ${k}: no se copia de otro`);
-  }
-  if (!['201', '203'].includes(t(p.cuentaAcreedor))) motivos.push(`La cuenta del acreedor «${p.cuentaAcreedor || '(vacía)'}» no es 201 ni 203`);
   if (!t(compra.cuenta)) motivos.push('La compra no trae la cuenta de la tarjeta');
-  if (conf.factura !== 'sin_factura' && !UUID.test(t(conf.factura?.uuid))) motivos.push(`La factura «${t((conf.factura as { uuid?: string })?.uuid) || '(vacía)'}» no es un UUID`);
-  if (t(conf.unidad).length > 60) motivos.push('La unidad pasa de 60 caracteres (el comentario de Kepler)');
+  if (!t(ctx.banco)) motivos.push('La cuenta de la tarjeta no dice su banco: el escritor del pago no podría resolverla');
+  if (conf.factura === 'sin_factura') {
+    if (ctx.factura) motivos.push('Se confirmó «sin factura» y sin embargo llegó una factura: la confirmación no es de esta compra');
+  } else {
+    const uuid = t(conf.factura?.uuid);
+    const f = ctx.factura;
+    if (!UUID.test(uuid)) motivos.push(`La factura «${uuid || '(vacía)'}» no es un UUID`);
+    else if (!f || t(f.uuid).toLowerCase() !== uuid.toLowerCase()) motivos.push(`La factura ${uuid} no está en las facturas recibidas`);
+    else {
+      if (t(f.rfc).toUpperCase() !== compra.rfc) motivos.push(`La factura ${uuid} es de otro emisor que el comercio de la compra`);
+      if (Math.abs(cent(f.total) - cent(compra.importe)) > TOLERANCIA_FACTURA.centavos) motivos.push(`La factura ${uuid} es por ${Number(f.total).toFixed(2)} y la compra por ${compra.importe.toFixed(2)}`);
+      if (!/^\d{4}-\d{2}-\d{2}/.test(t(f.fecha))) motivos.push(`La factura ${uuid} no trae fecha: sin ella no hay renglón AMPARA`);
+      // La norma fiscal la decide `normaFiscalDelCfdi` (quien lee la factura la trae en `freno`), no este archivo.
+      if (t(f.freno)) motivos.push(`La factura ${uuid} no se puede usar para registrar el gasto: ${t(f.freno)}`);
+    }
+  }
+  if (t(conf.unidad).length > LARGO_COMENTARIO) motivos.push(`La unidad pasa de ${LARGO_COMENTARIO} caracteres (el comentario de Kepler)`);
   if (!conf.partes?.length) motivos.push('El reparto no tiene partes');
   let fuera = false;
   for (const [i, x] of (conf.partes ?? []).entries()) {
@@ -355,50 +451,39 @@ export function armarCompraTarjeta(compra: CompraTarjeta, conf: ConfirmacionComp
   if (motivos.length) return { ok: false, fueraDelFrente: fuera, motivos };
 
   const total = cent(compra.importe) / 100;
-  const ref = conf.factura === 'sin_factura' ? 'SIN FACTURA' : conf.factura.uuid.replace(/-/g, '').slice(-8).toLowerCase();
-  const comentario = (t(conf.unidad) || `TARJETA ${compra.tarjeta} ${compra.fechaDe === 'concepto' ? 'COMPRA' : 'CARGO'} ${ddmmaaaa(compra.fechaCompra)}`).toUpperCase().slice(0, 60);
-  const cabecera: Record<string, string | number> = {
-    c9: compra.fechaCompra, c18: compra.fechaCompra, c7: 'PESOS', c10: p.acreedor, c11: ref, c14: 0, c16: total, c22: compra.rfc,
-    c24: comentario, c30: t(p.areaGasto), c32: p.nombre, c48: t(p.textoGasto), c67: CAPTURISTA_SUITE,
+  const factura = conf.factura === 'sin_factura' ? null : ctx.factura;
+  const comentario = (t(conf.unidad) || `TARJETA ${compra.tarjeta} ${compra.fechaDe === 'concepto' ? 'COMPRA' : 'CARGO'} ${ddmmaaaa(compra.fechaCompra)}`).toUpperCase().slice(0, LARGO_COMENTARIO);
+  const solicitud: DatosSolicitudKepler = {
+    sucursal: conf.sucursal,
+    acreedor: t(conf.acreedor),
+    fechaSolicitud: compra.fechaCompra,
+    fechaPago: compra.fechaCompra,
+    // La cuenta y el texto del renglón los pone el escritor desde `kdco` del servidor: `esDelFrente` ya verificó
+    // que el concepto es uno de los siete y que su cuenta y su texto son los medidos.
+    renglones: conf.partes.map((x) => ({ concepto: t(x.concepto), proyecto: t(x.proyecto), departamento: t(x.departamento), importe: cent(x.importe) / 100, descripcion: null })),
+    iva: 0,
+    comprobante: factura
+      ? { tipo: 'cfdi', folio: referenciaDeLaFactura(factura), fecha: t(factura.fecha).slice(0, 10), uuid: t(factura.uuid).toLowerCase() }
+      : { tipo: 'ticket', folio: REFERENCIA_SIN_FACTURA, fecha: null, uuid: null },
+    // ⛔ Sin factura se DECLARA (la regla DS15 del escritor exige la fecha del documento): la persona confirmó
+    // expresamente «sin factura», y entonces `c25` queda vacío en vez de afirmar un ticket que nadie vio.
+    sinDocumentoQueAmpare: !factura,
+    comentario,
+    solicita: t(conf.confirmadaPor).slice(0, LARGO_SOLICITA),
+    formaPago: FORMA_PAGO_TARJETA,
+    marca: marcaDeLaCompra(compra.id),
+    // Nace autorizada; el escritor del gasto la deja en `F` con saldo 0, como en comisiones y en PGP.
+    estado: 'A',
+    capturadaEn: ctx.capturadaEn,
   };
-  const renglones = conf.partes.map((x, i) => ({
-    c7: i + 1, c8: t(x.cuenta), c9: t(x.texto), c10: 'C', c11: cent(x.importe) / 100, c12: t(x.concepto), c13: t(x.proyecto), c16: t(x.departamento),
-  }));
-  const asiento = (c3: string, c4: 'C' | 'A', importe: number, c6: string, c7: string, extra: Record<string, string | number> = {}): Record<string, string | number> =>
-    ({ c3, c4, c5: importe, c9: importe, c6, c7, ...extra });
-  const polizaGasto: PolizaKepler = {
-    tipo: 'D', fecha: compra.fechaCompra,
-    renglones: [
-      asiento(t(p.cuentaAcreedor), 'A', total, p.nombre, ref),
-      ...renglones.map((r) => asiento(String(r.c8), 'C', Number(r.c11), String(r.c9), ref, { c13: String(r.c16), c20: String(r.c12), c21: String(r.c13) })),
-    ].map((r, i) => ({ c10: i + 1, ...r })),
-  };
-  const { c81, c82 } = ivaProporcional([{ aplicado: total, iva: 0, ieps: 0, total }]);
-  const REF_PAGO = 'TARJETA';
   return {
     ok: true,
-    plan: {
-      solicitud: { kdm1: { ...cabecera, c31: 'Sol', c43: 'F' }, kdm6: renglones },
-      gasto: {
-        kdm1: { ...cabecera, c31: 'Gas', c36: 'A', c37: 15, c38: 1, c42: total, c43: 'N', c90: t(p.claseGasto) },
-        kdm6: renglones.map((r) => ({ ...r })),
-        kdxe: { c2: p.acreedor, c3: 'A', c4: 10, c5: 1, c7: compra.fechaCompra, c8: 'PESOS', c10: compra.fechaCompra, c11: total, c13: 0, c16: ref, c17: total, c20: 0, c28: 'X', c29: 'A' },
-        poliza: polizaGasto,
-      },
-      pagos: [{
-        cargo: compra.id,
-        kdm1: {
-          c9: compra.fechaBanco, c7: 'PESOS', c10: p.acreedor, c11: REF_PAGO, c12: t(p.conceptoPago), c16: total, c42: total, c43: 'N', c31: 'Tra',
-          c45: t(compra.cuenta), c48: t(p.textoPago), c85: t(p.bancoPago), c32: p.nombre, c33: t(p.domicilio[0]), c34: t(p.domicilio[1]), c35: t(p.domicilio[2]),
-          c67: CAPTURISTA_SUITE, c81, c82,
-        },
-        kdxe: { c2: p.acreedor, c3: 'D', c4: 26, c5: 1, c7: compra.fechaBanco, c8: 'PESOS', c11: total, c16: REF_PAGO, c17: total, c18: t(p.conceptoPago), c20: 0, c22: t(compra.cuenta), c28: 'X', c29: 'C' },
-        kdxf: { c1: conf.sucursal, c2: p.acreedor, c3: compra.fechaBanco, c4: 26, c5: 1, c7: 10, c8: 1, c10: total, c11: total },
-        poliza: {
-          tipo: 'E', fecha: compra.fechaBanco,
-          renglones: [asiento('201', 'C', total, p.nombre, REF_PAGO), asiento('102', 'A', total, p.nombre, REF_PAGO)].map((r, i) => ({ c10: i + 1, ...r })),
-        },
-      }],
+    entregas: {
+      llave: compra.id,
+      sucursal: conf.sucursal,
+      solicitud,
+      gasto: { fecha: compra.fechaCompra, esperado: { total, acreedor: t(conf.acreedor), fecha: compra.fechaCompra } },
+      pagos: [{ cargoId: compra.id, fecha: compra.fechaBanco, importe: total, referencia: REFERENCIA_PAGO_TARJETA, cuenta: t(compra.cuenta), banco: t(ctx.banco) }],
       total,
       iva: 0,
     },

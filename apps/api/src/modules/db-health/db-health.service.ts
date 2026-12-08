@@ -1368,7 +1368,7 @@ export const CRON_JOBS: CronCfg[] = [
   // cadencia es lo que el operador LEE para decidir si un rezago es normal, y le estaba corriendo
   // el día. Verificado carril por carril el 2026-09-25: 18 de 19 coincidían, éste no.
   { key: 'feed_catalog',        label: 'Feed catálogo (semanal)',           cadence: 'semanal sáb 02:00', warnH: 180, critH: 200, maxRunH: 3 },
-  { key: 'feed_contpaqi',       label: 'Feed ContPAQi (pólizas+bancos)',    cadence: 'tras cada vuelta de la réplica (~5 min)', warnH: 0.5, critH: 2 },
+  { key: 'feed_contpaqi',       label: 'Feed ContPAQi (pólizas)',           cadence: 'tras cada vuelta de la réplica (~5 min)', warnH: 0.5, critH: 2 },
   // [PF.6] La foto de "Para cuidar hoy" (Productos). Si se para, la pantalla cae al cálculo en vivo (~3 s) y
   // lo dice; sin este umbral el sensor la daría verde aunque nadie la calcule (OBS.1).
   { key: 'product_flow_watch',  label: 'Foto de Para cuidar hoy (Productos)', cadence: 'cada 1 min', warnH: 0.1, critH: 0.5, maxRunH: 0.05 },
@@ -1382,7 +1382,9 @@ export const CRON_JOBS: CronCfg[] = [
   // RETIRADO 2026-11-14 [CANON.6.19]: `feed_prices` — su último paso, `import-label-data`, salió del carril (la etiqueta y el
   // EAN los escribe el hop-2 al llegar kdii / kdpv_prod_util; lo vigila `etiquetas_evento`). Sin entrada acá, su latido pasa a
   // «retirado» a los 7 días sin latir (`esCarrilRetirado`, [TOR.4]).
-  { key: 'feed_contpaqi-slow',  label: 'Feed ContPAQi lento (balanza+prov)', cadence: 'cada 2 h',    warnH: 5,   critH: 12 },
+  // RETIRADO 2026-12-07 [CANON.7.9]: `feed_contpaqi-slow` (balanza + proveedores cada 2 h). Son VISTAS sobre la réplica
+  // `contpaqi_ods` (mig 20261207160945): su edad es la de `contpaqi_replica_ct`. Sin entrada acá, su latido pasa a
+  // «retirado» a los 7 días sin latir (`esCarrilRetirado`, [TOR.4]).
   // `cdc_wal_00..06` (CDC WAL-decode, ADR-047) SACADOS 2026-09-04 (OBS.8): el carril se retiró y sus
   // slots se dropearon. Sus 7 latidos quedaron congelados en `error` desde el 02-sep y siguieron
   // pintando ROJO durante días sin que nadie fuera a arreglarlos — un rojo permanente que nadie va a

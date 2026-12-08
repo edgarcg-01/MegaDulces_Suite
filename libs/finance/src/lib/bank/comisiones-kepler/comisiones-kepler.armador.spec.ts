@@ -371,6 +371,49 @@ describe('[CB.62] cruzarConKepler — el candado contra duplicados', () => {
   });
 });
 
+describe('[CB.62.50] la Suite reconoce sus propios documentos por identidad', () => {
+  const r = (folio: string, importe: number) => ({ sucursal: '06', folio, fecha: '2026-12-02', importe });
+
+  it('⛔ el renglón que la Suite escribió para un cargo NO se lo lleva otro cargo del mismo importe', () => {
+    // El caso medido: un solo cargo de $759.96 en la ventana, escrito por la Suite para el grupo
+    // del depósito; el grupo de la terminal se lo llevaba y quedaba frenado para siempre.
+    const mio = { id: 'cargo-del-deposito', importe: 759.96, sucursal: '06', diaVenta: '2026-12-01' };
+    const otro = { id: 'cargo-de-la-terminal', importe: 759.96, sucursal: '06', diaVenta: '2026-12-01' };
+    // El de la terminal va PRIMERO a propósito: con el cruce viejo ganaba por orden de llegada.
+    const out = cruzarConGastos([otro, mio], [r('gasto 0000395', 759.96)], new Map([['cargo-del-deposito', '0000395']]));
+    expect(out.get('cargo-del-deposito')?.folio, 'el renglón no volvió a su dueño').toBe('gasto 0000395');
+    expect(out.has('cargo-de-la-terminal'), 'el cargo ajeno se quedó con el renglón de la Suite').toBe(false);
+  });
+
+  it('⛔ NEGATIVA: sin la bitácora, el mismo caso se parea mal — es lo que pasaba en prod', () => {
+    const mio = { id: 'cargo-del-deposito', importe: 759.96, sucursal: '06', diaVenta: '2026-12-01' };
+    const otro = { id: 'cargo-de-la-terminal', importe: 759.96, sucursal: '06', diaVenta: '2026-12-01' };
+    const out = cruzarConGastos([otro, mio], [r('gasto 0000395', 759.96)]);
+    expect(out.has('cargo-de-la-terminal')).toBe(true);
+    expect(out.has('cargo-del-deposito')).toBe(false);
+  });
+
+  it('la identidad NO inventa un pareo: si el importe del renglón no es el del cargo, no casa', () => {
+    const c = { id: 'c1', importe: 100, sucursal: '06', diaVenta: '2026-12-01' };
+    expect(cruzarConGastos([c], [r('gasto 0000395', 999)], new Map([['c1', '0000395']])).has('c1')).toBe(false);
+  });
+
+  it('la identidad NO cruza de sucursal ni de folio', () => {
+    const c = { id: 'c1', importe: 100, sucursal: '07', diaVenta: '2026-12-01' };
+    expect(cruzarConGastos([c], [r('gasto 0000395', 100)], new Map([['c1', '0000395']])).has('c1')).toBe(false);
+    const d = { id: 'c2', importe: 100, sucursal: '06', diaVenta: '2026-12-01' };
+    expect(cruzarConGastos([d], [r('gasto 0000111', 100)], new Map([['c2', '0000395']])).get('c2')?.folio).toBe('gasto 0000111');
+  });
+
+  it('⭐ lo que la bitácora no reclama sigue pareándose por importe, como siempre', () => {
+    const a = { id: 'a', importe: 50, sucursal: '06', diaVenta: '2026-12-01' };
+    const b = { id: 'b', importe: 70, sucursal: '06', diaVenta: '2026-12-01' };
+    const out = cruzarConGastos([a, b], [r('gasto 1', 50), r('gasto 2', 70)], new Map());
+    expect(out.get('a')?.folio).toBe('gasto 1');
+    expect(out.get('b')?.folio).toBe('gasto 2');
+  });
+});
+
 describe('[CB.62] cruzarConGastos — el gasto que Finanzas capturó antes que sus pagos', () => {
   // Morelia Abastos, venta del 31-oct: el gasto 0000321 ya estaba en Kepler (capturado el 9-nov) sin ningún pago.
   const r = (o: Partial<RenglonGastoCapturado> = {}): RenglonGastoCapturado => ({ sucursal: '08', folio: 'gasto 0000321', fecha: '2026-10-31', importe: 93.56, ...o });

@@ -22,13 +22,23 @@ function ok(cond, msg) { if (cond) { pass++; console.log('  ✓', msg); } else {
       `select 1 from information_schema.columns where table_schema='analytics' and table_name='contpaqi_bank_movements' and column_name=?`, [c])).rows.length > 0;
     for (const c of ['tenant_id', 'id_movimiento', 'cuenta', 'fecha', 'flujo', 'importe', 'anio_mes', 'poliza_guid', 'es_conciliado'])
       ok(await hasCol(c), `col ${c}`);
-    const pk = (await knex.raw(
-      `select pg_get_constraintdef(oid) d from pg_constraint where conrelid='analytics.contpaqi_bank_movements'::regclass and contype='p'`)).rows[0];
-    ok(pk && /tenant_id.*id_movimiento/s.test(pk.d), 'PK (tenant_id, id_movimiento)');
+    // [CANON.7.9] Con la réplica `contpaqi_ods` es VISTA sobre ella (mig 20261207160945); sin la réplica (CI, dev) sigue
+    // siendo la tabla de antes. La vista no tiene PK: su llave se mide (una fila por movimiento).
+    const { relkind, def } = (await knex.raw(`select c.relkind, case when c.relkind = 'v' then pg_get_viewdef(c.oid) end def
+      from pg_class c where c.oid = 'analytics.contpaqi_bank_movements'::regclass`)).rows[0];
+    if (relkind === 'v') {
+      ok(/contpaqi_ods\.ct_movimientospoliza/.test(def), 'vista sobre la réplica contpaqi_ods (derivar, no copiar)');
+      const u = (await knex.raw(`select count(*)::bigint n, count(distinct id_movimiento)::bigint d from analytics.contpaqi_bank_movements`)).rows[0];
+      ok(u.n === u.d, `una fila por id_movimiento (${u.n} filas, ${u.d} ids)`);
+    } else {
+      const pk = (await knex.raw(
+        `select pg_get_constraintdef(oid) d from pg_constraint where conrelid='analytics.contpaqi_bank_movements'::regclass and contype='p'`)).rows[0];
+      ok(pk && /tenant_id.*id_movimiento/s.test(pk.d), 'PK (tenant_id, id_movimiento)');
+    }
 
     const n = Number((await knex('analytics.contpaqi_bank_movements').where('tenant_id', T).count('* as c').first()).c);
     if (n === 0) {
-      console.log('  ⚠ sin data importada (corre import-contpaqi-bank-movements.js --apply) — skip aserciones de data');
+      console.log('  ⚠ sin datos (sin la réplica contpaqi_ods en este destino) — skip aserciones de data');
     } else {
       ok(n > 1000, `movimientos del tenant (${n})`);
 

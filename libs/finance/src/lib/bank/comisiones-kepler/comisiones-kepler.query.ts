@@ -42,8 +42,14 @@ export interface CargoPropuesta {
   kepler_sucursal: string | null;
   /** Cuántos centavos capturó Finanzas de más (+) o de menos (−) contra el banco; 0 = exacto, null = sin pago. */
   kepler_ajuste_centavos: number | null;
-  /** La solicitud o el gasto de Finanzas donde ya está esta comisión como renglón 611-003, si lo hay. */
+  /** La solicitud o el gasto donde ya está esta comisión como renglón 611-003, si lo hay. */
   kepler_gasto: string | null;
+  /**
+   * `[CB.62.48]` **De quién es ese documento**: `true` lo escribió la Suite, `false` Finanzas,
+   * `null` no hay documento. Es el mismo dato que `[CB.62.36c]` le dio al candado 3 y que a éste le
+   * faltaba, con la misma razón: **decirle «de Finanzas» a lo nuestro es afirmar lo que no es** (Ley 0).
+   */
+  kepler_gasto_propio: boolean | null;
   /**
    * `[CB.62.9]` La terminal y la clase de tarjeta (`CREDITO`, `DEBITO`, `INTER`, `AMEX_NAL`, `AMEX_INTL`, `BTE`)
    * del bloque al que pertenece el cargo. `null` sólo en un cargo huérfano, que por definición no tiene bloque.
@@ -209,18 +215,25 @@ export interface CapturaDelDia {
 }
 
 export function candadosDelDia(
-  cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[], capturasDelDia: readonly CapturaDelDia[],
+  cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto' | 'kepler_gasto_propio'>[], capturasDelDia: readonly CapturaDelDia[],
 ): { estado: 'ya_en_kepler' | 'parcial'; motivos: string[]; soloPorFecha?: true } | null {
   const capturados = cargos.filter((c) => c.kepler_pago).length;
   const comisiones = cargos.filter((c) => c.tipo === 'comision');
   const enGasto = comisiones.filter((c) => c.kepler_gasto).length;
   if (cargos.length && capturados === cargos.length) return { estado: 'ya_en_kepler', motivos: ['Finanzas ya capturó estos pagos en Kepler'] };
   if (capturados > 0 || enGasto > 0) {
-    const folios = [...new Set(comisiones.map((c) => c.kepler_gasto).filter(Boolean))].join(', ');
+    // ⛔⛔ `[CB.62.48]` **Cada folio con su DUEÑO.** Este motivo decía «Finanzas ya capturó» de TODO documento,
+    // y medido en prod el 2026-12-07 eso era falso en **5 de los 13 días** frenados: el gasto lo había escrito la
+    // Suite. Un cargo sin dueño conocido (sólo en pruebas: en prod el renglón siempre lo trae) **no se atribuye**.
+    const deQuien = (quien: boolean | null) => comisiones.filter((c) => c.kepler_gasto && c.kepler_gasto_propio === quien);
+    const folios = (quien: boolean | null) => [...new Set(deQuien(quien).map((c) => c.kepler_gasto))].join(', ');
+    const nAjenos = deQuien(false).length, nPropios = deQuien(true).length, nSinDueno = deQuien(null).length;
     return {
       estado: 'parcial',
       motivos: [
-        ...(enGasto ? [`Finanzas ya capturó ${enGasto} de ${comisiones.length} comisiones en Kepler (${folios})`] : []),
+        ...(nAjenos ? [`Finanzas ya capturó ${nAjenos} de ${comisiones.length} comisiones en Kepler (${folios(false)})`] : []),
+        ...(nPropios ? [`la Suite ya escribió ${nPropios} de ${comisiones.length} comisiones en Kepler (${folios(true)})`] : []),
+        ...(nSinDueno ? [`ya hay ${nSinDueno} de ${comisiones.length} comisiones en Kepler (${folios(null)}), sin saber quién las escribió`] : []),
         `${capturados ? `${capturados} de ${cargos.length} pagos capturados` : 'ningún pago capturado todavía'}: no se escribe encima`,
       ],
     };
@@ -535,7 +548,8 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
        AND m.sucursal = ANY(?) AND m.c9 BETWEEN ?::date - 7 AND ?::date + 7`,
   [[...new Set(grupos.map((g) => g.sucursal))], diasVenta[0], diasVenta[diasVenta.length - 1]])).rows;
   const renglones: RenglonGastoCapturado[] = capturas.filter((r) => r.cuenta === CUENTA_COMISION)
-    .map((r) => ({ sucursal: r.sucursal, folio: r.folio, fecha: r.fecha, importe: Number(r.importe) }));
+    // `[CB.62.48]` El dueño viaja con el renglón, con el MISMO predicado que usa el candado 3 más abajo.
+    .map((r) => ({ sucursal: r.sucursal, folio: r.folio, fecha: r.fecha, importe: Number(r.importe), propio: /SUITE SG-/i.test(r.marca ?? '') }));
   // `[CB.62.26]` ⛔⛔ La llave lleva el ACREEDOR, no sólo sucursal y fecha. Sin él, el documento de un banco
   // frenaba los cargos de OTRO: medido el 2026-12-04, los 6 días de la 08 cuyos cargos de la cuenta 4176
   // (`GB004`) estaban bloqueados por las solicitudes 0000543/0000545/0000546/0000547/0000549/0000550 — que son
@@ -552,6 +566,18 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   }
   // Primero los gastos y luego las solicitudes: que una comisión quede ligada al gasto si existe.
   renglones.sort((a, b) => Number(b.folio.startsWith('gasto')) - Number(a.folio.startsWith('gasto')));
+  // ⭐⭐ `[CB.62.50]` Lo que la Suite ya escribió, por IDENTIDAD del cargo. Se lee de su propia bitácora:
+  // el `pagos` de cada grupo guarda `{cargo, folio}` con el `id` exacto de la línea del banco. ⛔ Si la tabla no
+  // está (una base de prueba sin el módulo), queda vacío y el cruce se comporta como antes — no se inventa nada.
+  const yaEscritos = new Map<string, string>();
+  if ((await db.raw(`SELECT to_regclass('finance.bank_commission_kepler_days') AS t`)).rows[0]?.t) {
+    const filas = (await db.raw(`
+      SELECT gasto_folio, pagos FROM finance.bank_commission_kepler_days
+       WHERE tenant_id = ? AND gasto_folio IS NOT NULL AND pagos IS NOT NULL
+         AND dia_venta BETWEEN ?::date - 7 AND ?::date + 7`, [tenantId, desde, hasta])).rows as
+      { gasto_folio: string; pagos: ReadonlyArray<{ cargo?: string }> | null }[];
+    for (const f of filas) for (const p of f.pagos ?? []) if (p?.cargo) yaEscritos.set(String(p.cargo), String(f.gasto_folio).trim());
+  }
   const enGasto = cruzarConGastos(grupos.flatMap((g) => g.cargos.filter((c) => c.tipo === 'comision')
     .map((c) => ({ id: c.id, importe: c.importe, sucursal: g.sucursal, diaVenta: g.diaVenta }))), renglones);
 
@@ -578,7 +604,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
 
   const vista = (c: CargoTarjeta): CargoPropuesta => ({
     id: c.id, cuenta: c.cuenta, concepto: conceptoDe.get(c.id) ?? '', fecha: c.fecha, importe: c.importe, tipo: c.tipo,
-    kepler_pago: enKepler.get(c.id)?.folio ?? null, kepler_sucursal: enKepler.get(c.id)?.sucursal ?? null, kepler_ajuste_centavos: enKepler.get(c.id)?.ajusteCentavos ?? null, kepler_gasto: enGasto.get(c.id)?.folio ?? null,
+    kepler_pago: enKepler.get(c.id)?.folio ?? null, kepler_sucursal: enKepler.get(c.id)?.sucursal ?? null, kepler_ajuste_centavos: enKepler.get(c.id)?.ajusteCentavos ?? null, kepler_gasto: enGasto.get(c.id)?.folio ?? null, kepler_gasto_propio: enGasto.get(c.id)?.propio ?? null,
     terminal: origenDe.get(c.id)?.terminal ?? null, clase: origenDe.get(c.id)?.clase ?? null,
     ...conciliacionDe(c.id, enKepler.get(c.id)?.folio ?? null, enKepler.get(c.id)?.sucursal ?? null),
     movimiento_id: movimientoDe.get(c.id) ?? null,
