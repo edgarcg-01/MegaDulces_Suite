@@ -282,6 +282,46 @@ export class AnalyticsRefreshService {
     });
   }
 
+  /** Para avisar UNA vez, y no en cada refresco, que la tabla de sellos falta o no se deja escribir. */
+  private selloAvisado = false;
+
+  /**
+   * `[OPS.WAL.1]` El sello de un refresco bueno, fuera de las filas de la matvista.
+   *
+   * Un `now()` en cada fila hace que TODAS cambien en cada refresco, y `REFRESH … CONCURRENTLY`
+   * reescribe la matvista entera aunque el dato no se haya movido. Medido el 2026-12-08:
+   * `mv_unit_truth` escribía 126 MB de WAL por refresco con **0 de 251,372** filas cambiadas de
+   * verdad; ella y `mv_logistics_guide_cost` eran el 45 % del WAL de la base. El sello vive en
+   * `analytics.mv_refresh_stamps` y lo lee `materializedAt()` de `platform-core`.
+   *
+   * ⭐ `arranque` es la hora de ANTES de mandar el `REFRESH`: la foto es la de su arranque, así que el
+   * sello puede decir «un poco más viejo», nunca «más nuevo». Y nunca retrocede (`WHERE … <`): el
+   * ciclo de 30 min y el nocturno sellan la misma matvista.
+   *
+   * ⚠️ Fallar aquí NO falla el refresco: la copia ya quedó bien, sólo su edad se mide con el otro
+   * testigo (la columna) o se declara no medida. Va después del `REFRESH`, fuera de su transacción.
+   */
+  private async sellarRefresco(admin: Knex, mv: string, arranque: Date, ms: number): Promise<void> {
+    try {
+      await admin.raw(
+        `INSERT INTO analytics.mv_refresh_stamps AS s (mv_name, refreshed_at, duration_ms)
+         VALUES (?, ?::timestamptz, ?)
+         ON CONFLICT (tenant_id, mv_name) DO UPDATE
+            SET refreshed_at = EXCLUDED.refreshed_at, duration_ms = EXCLUDED.duration_ms, updated_at = now()
+          WHERE s.refreshed_at < EXCLUDED.refreshed_at`,
+        [mv, arranque.toISOString(), ms],
+      );
+    } catch (e: any) {
+      if (!this.selloAvisado) {
+        this.selloAvisado = true;
+        this.logger.warn(
+          `No se pudo sellar el refresco de ${mv} en analytics.mv_refresh_stamps (${String(e?.message ?? e).slice(0, 160)}). `
+          + 'La copia quedó bien; su edad se mide con la columna de la matvista o se declara no medida.',
+        );
+      }
+    }
+  }
+
   /**
    * `[NP.14]` ¿La matvista existe y está VACÍA (`WITH NO DATA`, nunca poblada)? Una vacía no espera
    * su cadencia: la pantalla que la lee no tiene nada que mostrar hasta el primer poblado, y con
@@ -732,7 +772,9 @@ export class AnalyticsRefreshService {
           throw new Error(`no es materialized view (relkind=${found.length ? found[0].relkind : 'missing'})`);
         } else {
           const concurrently = found[0].relispopulated ? 'CONCURRENTLY ' : '';
+          const arranque = new Date();
           await this.refrescarMv(admin, mv, concurrently);
+          await this.sellarRefresco(admin, mv, arranque, Date.now() - arranque.getTime());
           await admin.raw(`ANALYZE ${mv}`);
           ok = true;
           this.logger.log(
@@ -864,7 +906,9 @@ export class AnalyticsRefreshService {
             continue;
           }
           const concurrently = found[0].relispopulated ? 'CONCURRENTLY ' : '';
+          const arranque = new Date();
           await this.refrescarMv(this.adminKnex, mv, concurrently);
+          await this.sellarRefresco(this.adminKnex, mv, arranque, Date.now() - arranque.getTime());
           // ANALYZE post-refresh: REFRESH reemplaza los datos pero no actualiza las stats del
           // planner. En MVs de grano fino (p.ej. mv_wincaja_sales_daily ~99k filas/mes) sin stats
           // frescas el planner elige un plan catastrófico al leerlas (verificado: timeout vs 739ms
