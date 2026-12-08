@@ -277,6 +277,60 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 - **Alto Contraste:** el mapa tiene que seguir siendo legible sin color; se mide, y si no se pudo, se
   declara.
 
+### C5 · El croquis en volumen (2026-12-08, abierto por Edgar: «sí, ábrelo»)
+
+> El mismo croquis, dibujado con altura. **No es una pantalla nueva ni una ruta aparte**: es una
+> tercera opción del interruptor que ya existe («Estado» · «Cuánto se trabaja» · **«En volumen»**),
+> sobre los datos que la pantalla ya trajo. Cero peticiones nuevas — ver el riesgo de tiempo abajo.
+
+#### ⭐ La métrica que abre el frente, medida hoy en prod (2026-12-08, sólo lectura)
+
+| Almacén | Muebles del croquis | Ubicaciones | Pasillos | Altura que se deriva sola | Caras acomodadas a mano |
+|---|---:|---:|---:|---|---:|
+| **01 Padre Hidalgo** | 93 | 471 | 11 | sí, pareja: **77 de 93** tienen 5 niveles | **6 de 15** |
+| **02 La Piedad Abastos** | 91 | 369 | 13 | sí, **irregular**: de 1 a 9 niveles | 0 de 4 |
+| **04 Yurécuaro** | 56 | 324 | 8 | sí, pareja: **44 de 56** tienen 6 niveles | 0 de 14 |
+| 00 CEDIS · 03 · 05 | 1 cada uno | 1–3 | 1 | no hay qué derivar | 0 |
+
+⭐⭐ **El hallazgo que decide el frente: de las tres piezas que un volumen necesita, dos ya se
+derivan y la que falta es UNA.**
+
+| La pieza | ¿Existe hoy? | De dónde sale |
+|---|---|---|
+| **Dónde está en el piso** (fila, columna) | sí, **propuesta** | el acomodo automático de `[UB.CR.1.5]`; por eso el croquis plano ya se dibuja en las tres sucursales |
+| **Qué tan alto es** (niveles) | sí, **derivada** | sale sola del código de ubicación: cada (zona, pasillo, rack) sabe cuántos niveles tiene. **Nadie la captura** |
+| **A dónde mira** (`mira`) | ⛔ **no**: 6 de 35 caras, todas en Padre Hidalgo | hoy se asume por convención (nones arriba, pares abajo) |
+
+⛔ **Y esa es exactamente la diferencia entre el plano y el volumen.** En el plano, la convención no
+se nota: un cuadro es un cuadro. En volumen, **un mueble mirando al lado equivocado afirma algo
+falso sobre la tienda** — y el que lo mire va a creer que así se camina ese pasillo. Por eso el
+frente nace con la frontera declarada: **el volumen dibuja lo derivado y rotula la orientación como
+propuesta**, con el mismo marco punteado de `[UB.CR.3.7]`, nunca como medida.
+
+⚠️ **Las siluetas siguen sin denominador.** Sólo hay dos tipos de mueble dados de alta en toda la
+suite —**anaquel (13)** y **cabecera (9)**—; isla, caja y mostrador no existen en ninguna sucursal.
+Lo que `[UB.CR.3.8]` dejó dibujado para esos tres sigue **NO MEDIDO** y no se puede cerrar aquí.
+
+⛔⛔ **El riesgo de tiempo se nombra antes de empezar, porque ya está medido en rojo.** El croquis
+plano **no cumple** el presupuesto de 500 ms que pidió Edgar: el servidor tarda **553 y 573 ms** por
+petición en Abastos y el primer pintado de la app son **1,660 ms** con 51 chunks. Un volumen que
+agregue una petición, una librería de 3D o un lienzo que vuelva a dibujar en cada cuadro **empeora
+un número que ya está mal**. Entonces el frente arranca con el techo escrito: **mismo dato, mismas
+peticiones, y el volumen se mide contra el plano antes de cerrarse**.
+
+| Item | Qué hace | Estado |
+|---|---|---|
+| UB.CR.5.1 | **La altura de cada mueble, derivada** (niveles por zona/pasillo/rack), sin que nadie la capture y sin pedir un dato nuevo | ⬜ |
+| UB.CR.5.2 | **Tercera opción del interruptor, «En volumen»**, sobre los datos ya cargados: ninguna petición nueva | ⬜ |
+| UB.CR.5.3 | **La orientación se ve propuesta**, no medida: marco punteado y rótulo, igual que `[UB.CR.3.7]` | ⬜ |
+| UB.CR.5.4 | **El volumen no es el único camino**: todo lo que se alcanza en el plano se alcanza en volumen, con teclado y con lector; si no, el volumen es decoración | ⬜ |
+| UB.CR.5.5 | **Medición antes/después contra el plano** (pintado, INP, peso del bundle). Si el volumen cuesta más de lo que el plano ya cuesta, **no entra** | ⬜ |
+| UB.CR.5.6 | **Prueba negativa**: una sucursal sin acomodo (Yurécuaro) y una sin muebles (CEDIS) no dibujan un volumen inventado | ⬜ |
+
+⛔ **Lo que este frente NO hace** (y conviene decirlo para que nadie lo espere): no captura la forma
+del local, no mide distancias reales en metros, no propone reacomodos (eso es D4) y no inventa la
+orientación que falta — la pide o la declara.
+
 ---
 
 ## 4. Decisiones
@@ -287,7 +341,10 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | **D2** | ¿Empieza por Abastos o por las tres sucursales con mapa? | **Abastos sola**, y se extiende cuando esté en uso |
 | **D3** | ¿Quién declara el punto de partida del recorrido de cada almacén? | el encargado del almacén; sin eso, el diagnóstico de distancia no se publica |
 | **D4** | ¿El croquis muestra propuestas de reacomodo desde el día uno, o sólo diagnostica? | **sólo diagnostica**; proponer es el frente siguiente |
-| **D5** | ¿Entra el modo isométrico en esta entrega o después? | después: primero que la planta esté en uso |
+| ~~**D5**~~ | ¿Entra el modo isométrico en esta entrega o después? | ✅ **decidida por Edgar el 2026-12-08: «sí, ábrelo»**. El frente es C5, arriba |
+| **D10** | ⛔ **¿Quién es el dueño de C5 y cuándo cierra?** Sin las dos, cae a ⏸️ sola (método §3.0b) | falta — **es de Edgar**, no la inventa el PM |
+| **D11** | La orientación que falta (29 de 35 caras): ¿se **pregunta** al encargado o se **declara propuesta** y el volumen se dibuja igual? | declararla: pedirle a 3 sucursales que acomoden 240 muebles antes de ver nada es cómo murió el croquis la primera vez |
+| **D12** | ¿El volumen **reemplaza** al plano o conviven como dos opciones del mismo interruptor? | conviven: el plano es el que ya se usa y el que cumple el teclado; el volumen se gana su lugar midiéndose contra él (`UB.CR.5.5`) |
 | **D6** | ¿Se abre el frente de ocupación por hueco en paralelo? | sí, es lo que desbloquea la capa de llenado y la ubicación dirigida |
 
 ---
@@ -300,6 +357,8 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | **La capa de llenado no existe** (ocupación con 1 fila) | D6; mientras tanto se declara NO MEDIDA |
 | **El almacén no es una rejilla perfecta** | UB.CR.1.2 dibuja huecos; si no alcanza, se captura la forma (y eso es otro frente) |
 | **Un mapa bonito que nadie usa** | la pantalla nace con una pregunta y un diagnóstico, no como adorno; si en un mes nadie entra, se retira |
+| ⛔ **El volumen encarece una pantalla que YA no cumple su presupuesto** (553 y 573 ms por petición, 1,660 ms de primer pintado) | `UB.CR.5.5`: se mide antes/después contra el plano y, si cuesta más, no entra |
+| **El volumen afirma una orientación que nadie midió** (6 de 35 caras la tienen) | `UB.CR.5.3`: se rotula como propuesta, con el marco punteado de `[UB.CR.3.7]`; y D11 |
 
 ---
 
@@ -325,3 +384,4 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | 2026-12-07 | Auditoría de diseño de la pantalla entera: **4 🔴**, los cuatro verificados en el código y arreglados (`[UB.CR.3.9]`–`[UB.CR.3.12]`). Dos eran de `[UB.PL.11]` y el acomodo propuesto los habría repartido de 1 almacén a 6. Más `[UB.CR.3.13]`, que corrige lo afirmado al cerrar `[UB.CR.3.5]` | Claude |
 | 2026-12-08 | Cerrado lo que la auditoría había dejado declarado y sin arreglar: contraste de los trazos que significan (`[UB.CR.3.14]`), ancho táctil (`[UB.CR.3.15]`), el lector hablando en cada tecla (`[UB.CR.3.16]`), movimiento reducido (`[UB.CR.3.17]`), lo tecleado que se perdía (`[UB.CR.3.18]`), el retiro de un mueble que el servidor ya sabía hacer (`[UB.CR.3.19]`) y el vocabulario de las acciones (`[UB.CR.3.20]`). **Queda abierto y es de Edgar:** D1 (dueño y cierre) y D9 (croquis + rejilla dibujan lo mismo) | Claude |
 | 2026-12-08 | **En prod y medido en la pantalla viva.** Las dos peticiones salen con **1 ms** de diferencia (antes la segunda esperaba a la primera: la cola valía **~552 ms** en Abastos) y la de ubicaciones sale **una sola vez**. El croquis **ya se dibuja en La Piedad Abastos**, el piloto donde nunca se vio, rotulado como propuesta; en Padre Hidalgo **no** se propone nada, que es la negativa en vivo. Contraste de los trazos que significan: **5.28:1** (venían de 1.27). Tacto a 390 px con puntero grueso: **44 × 44** el más chico de 160 cuadros. Reflujo a **320 px**: la página no se desliza de lado. **Alto Contraste (`forced-colors`), medido por primera vez:** el croquis se sostiene —la forma sobrevive, el color no— y «dada de alta» sigue distinguiéndose de «sin dar de alta» por trazo sólido contra punteado (`[UB.RF.17]`); lo que se pierde es el **relleno del cuadro de la leyenda**, aunque la palabra queda al lado. ⛔ **Sigue NO MEDIDO:** lector de pantalla recorrido de verdad, INP, zoom al 400 %, y las siluetas de cabecera, isla, caja y mostrador (ningún almacén las tiene acomodadas todavía). ⛔ **El presupuesto de 500 ms NO se cumple** y lo que falta no es cola: el servidor tarda **553 y 573 ms** por petición en Abastos y el arranque de la app pone **1,660 ms** de primer pintado con 51 chunks | Claude |
+| 2026-12-08 | **D5 decidida por Edgar («sí, ábrelo») y abierto el frente C5, el croquis en volumen.** Medido el mismo día en prod: de las tres piezas que un volumen necesita, **dos ya se derivan** —la posición la propone `[UB.CR.1.5]` y la altura sale sola del código de ubicación, sin que nadie la capture— y la que falta es **la orientación: 6 de 35 caras**, todas en Padre Hidalgo. 240 muebles dibujables entre las 3 sucursales con captura (01: 93 · 02: 91 · 04: 56). ⛔ Nace con el techo escrito: mismo dato, ninguna petición nueva, y se mide contra el plano antes de cerrarse, porque **el plano ya incumple los 500 ms**. **Espera a Edgar: D10 (dueño y cierre), D11 y D12** | Claude |
