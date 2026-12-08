@@ -3,6 +3,7 @@ import { todayMx } from '@megadulces/platform-core';
 import { leerReglaDelLibro } from './descarga-en-movimientos.query';
 import { leerEvidenciaDeKepler } from './evidencia-de-kepler.query';
 import type { MapaDeCuentas } from './cuenta-de-kepler';
+import { DIAS_PARA_DEVOLVER, ES_SPEI_DEVUELTO, ES_SPEI_ENVIADO, bancoDelSpei, salidasDevueltas, type MovimientoDeSpei } from './devolucion-spei';
 import { decidirCategoria, type DecisionDelMotor, type MotivoSinCategoria, type MovimientoParaElMotor } from './motor-de-categoria';
 
 /**
@@ -50,6 +51,35 @@ async function leerMapa(trx: Knex.Transaction): Promise<MapaDeCuentas> {
     .map((r: { account_prefix: string; category_code: string }) => [r.account_prefix, r.category_code] as const);
 }
 
+/**
+ * `[CB.131.2]` De las salidas SPEI de estos renglones, cuáles devolvió el banco: busca en la descarga, en las mismas
+ * cuentas y `DIAS_PARA_DEVOLVER` alrededor, las salidas «SPEI ENVIADO» y los depósitos «SPEI DEVUELTO», y los casa uno a
+ * uno (`salidasDevueltas`). Mira fuera de los renglones dados: la devolución puede caer en el mes siguiente.
+ */
+async function leerSalidasDevueltas(
+  trx: Knex.Transaction, filas: readonly { id: string; cuenta_banco: string; fecha: string; amount_out: number | string; concepto: string | null }[],
+): Promise<Map<string, string>> {
+  const salidas = filas.filter((f) => Number(f.amount_out || 0) > 0 && ES_SPEI_ENVIADO.test(String(f.concepto ?? '').trim().toUpperCase()));
+  if (!salidas.length) return new Map();
+  const cuentas = Array.from(new Set(salidas.map((f) => f.cuenta_banco)));
+  const fechas = salidas.map((f) => f.fecha).sort();
+  const r = await trx.raw(`
+    select bm.id::text as id, bm.bank_account_id::text as cuenta, to_char(bm.movement_date, 'YYYY-MM-DD') as fecha,
+           coalesce(bm.amount_in, 0)::float8 as entra, coalesce(bm.amount_out, 0)::float8 as sale, upper(btrim(bm.concept)) as concepto,
+           exists (select 1 from finance.bank_recon_matches r where r.bank_movement_id = bm.id) as con_documento
+      from finance.bank_movements bm
+     where bm.sync_source = 'banco' and bm.deleted_at is null and bm.bank_account_id = any(?::uuid[])
+       and bm.movement_date between (?::date - ?::int) and (?::date + ?::int)
+       and (upper(btrim(bm.concept)) like 'SPEI ENVIADO%' or upper(btrim(bm.concept)) like 'SPEI DEVUELTO%')`,
+  [cuentas, fechas[0], DIAS_PARA_DEVOLVER, fechas[fechas.length - 1], DIAS_PARA_DEVOLVER]);
+  const rows = (r.rows ?? []) as { id: string; cuenta: string; fecha: string; entra: number; sale: number; concepto: string; con_documento: boolean }[];
+  const todasLasSalidas: MovimientoDeSpei[] = rows.filter((x) => x.sale > 0 && ES_SPEI_ENVIADO.test(x.concepto))
+    .map((x) => ({ id: x.id, cuenta: x.cuenta, fecha: x.fecha, importe: x.sale, conDocumento: !!x.con_documento, banco: bancoDelSpei(x.concepto) }));
+  const devueltos: MovimientoDeSpei[] = rows.filter((x) => x.entra > 0 && ES_SPEI_DEVUELTO.test(x.concepto))
+    .map((x) => ({ id: x.id, cuenta: x.cuenta, fecha: x.fecha, importe: x.entra, banco: bancoDelSpei(x.concepto) }));
+  return salidasDevueltas(todasLasSalidas, devueltos);
+}
+
 async function conColumnasDelMotor(trx: Knex.Transaction): Promise<boolean> {
   return (await trx.raw(`select count(*)::int n from information_schema.columns where table_schema = 'finance'
     and table_name = 'bank_movements' and column_name in ('category_reason', 'category_evidence')`)).rows[0].n === 2;
@@ -63,10 +93,10 @@ export async function aplicarMotorDeCategoria(
   if (!movimientos.length) return res;
   const columnas = await conColumnasDelMotor(trx);
   const { entidad, beneficiario } = await columnasDelDocumento(trx);
-  const filas: (MovimientoParaElMotor & { category_id: string | null; category_reason: string | null; category_evidence: unknown })[] = [];
+  const filas: (MovimientoParaElMotor & { cuenta_banco: string; category_id: string | null; category_reason: string | null; category_evidence: unknown })[] = [];
   for (let i = 0; i < movimientos.length; i += 2000) {
     const r = await trx.raw(`
-      select bm.id::text as id, to_char(bm.movement_date, 'YYYY-MM-DD') as fecha, bm.amount_in, bm.amount_out, bm.concept as concepto,
+      select bm.id::text as id, bm.bank_account_id::text as cuenta_banco, to_char(bm.movement_date, 'YYYY-MM-DD') as fecha, bm.amount_in, bm.amount_out, bm.concept as concepto,
              bm.classified_by, bm.category_id::text as category_id,
              ${columnas ? 'bm.category_reason, bm.category_evidence' : 'null::text as category_reason, null::jsonb as category_evidence'},
              k.doc_tipo, k.entidad, k.beneficiario, k.pase
@@ -86,12 +116,13 @@ export async function aplicarMotorDeCategoria(
   const { hay_ods, evidencia } = await leerEvidenciaDeKepler(trx, filas.map((f) => f.id));
   res.hay_ods = hay_ods;
   const ctx = { mapa: await leerMapa(trx), hoy: opts.hoy ?? todayMx(), hayOds: hay_ods, reglaDelLibro: await leerReglaDelLibro(trx) };
+  const devueltas = await leerSalidasDevueltas(trx, filas);
   const categorias = new Map<string, string>((await trx('finance.movement_categories').select('id', 'code'))
     .map((c: { id: string; code: string }) => [c.code, c.id]));
 
   const cambios: { id: string; cat: string | null; por: string; motivo: string | null; ev: string }[] = [];
   for (const f of filas) {
-    const d = decidirCategoria({ ...f, kepler: evidencia.get(f.id) ?? null, pista: opts.pistas?.get(f.id) ?? null }, ctx) as DecisionDelMotor;
+    const d = decidirCategoria({ ...f, kepler: evidencia.get(f.id) ?? null, pista: opts.pistas?.get(f.id) ?? null, devueltoPor: devueltas.get(f.id) ?? null }, ctx) as DecisionDelMotor;
     // Una categoría que el catálogo no tiene NO se escribe como null mudo: se declara.
     const catId = d.categoria ? categorias.get(d.categoria) ?? null : null;
     const motivo: string | null = d.categoria ? (catId ? null : 'cuenta_sin_categoria') : d.motivo;

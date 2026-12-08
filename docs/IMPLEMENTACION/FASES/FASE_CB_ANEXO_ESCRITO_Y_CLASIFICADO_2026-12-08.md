@@ -142,20 +142,21 @@ Cada uno se cumple cuando **ya** está pasando, no cuando el código existe.
 
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| CB.130.1 | C0 | La medición de las cuatro métricas, reproducible y de sólo lectura, por clase y por mes (la de este anexo, como script del repo) | ⬜ | el Cuadre 3 vías del mismo mes |
+| CB.130.1 | C0 | La medición de las cuatro métricas, reproducible y de sólo lectura, por clase y por mes: `node scripts/medir-escrito-y-clasificado.js [desde] [hasta]` (sin fechas, el mes pasado) | 🧪 2026-12-08: reproduce lo medido a mano (1–7 dic: M1 80.4 %, M2 0 de 552, M3 98.1 %, M4 23); se niega fuera de pg-prod y con fechas imposibles (negativas verificadas) | la medición a mano del mismo día |
 | CB.130.2 | C2+C3 | El Cuadre 3 vías dice, **por clase**, cuánto escribió la Suite, cuánto a mano y cuánto sin documento (la métrica vive en la pantalla fuente de Finanzas, no en un reporte aparte) | ⬜ | CB.130.1 |
-| CB.130.3 | — | Soltar `[CB.113]` y verlo en prod; DTJ3 firmada y Finanzas deja de capturar la cuenta 4166 | 🔨 (`abaab2db1` en `main`, falta soltar) | `/api/health` |
+| CB.130.3 | — | Soltar `[CB.113]` y verlo en prod; DTJ3 firmada y Finanzas deja de capturar la cuenta 4166 | 🚀 2026-12-08: en prod (`abaab2db1`, medido en `/api/health`), vista en escritorio y 390 px, claro y oscuro. La validación y una tercera auditoría encontraron arreglos, ya corregidos:
+el peor estaba en prod: al corregir la sucursal, la ventana decía «no tiene reparto anterior» de una sucursal que sí lo tenía, porque el servidor sólo mandaba las formas de la propuesta (ahora manda las 3 más usadas de cada otra sucursal; medido: 58 de 58 las reciben). Además, el «usado N veces» decía el universo de la sucursal pegado a «esta tarjeta», el distintivo mostraba el departamento cuando lo que difería era el proyecto, la propuesta sin sucursal quedaba elegida sin verse y lo elegido se perdía al recargar. Falta DTJ3 y ver los arreglos en prod | `/api/health` y la pantalla en prod |
 | CB.130.4 | C1 | Los 3 traspasos que no casan: la cuenta sin descarga pasa a «usar el banco» sola cuando cuadra (`[CB.120.2]`) | ⬜ | el Cuadre |
 | CB.130.5 | C1–C3 | La revisión de lo escrito solo (D4) | ⬜ | la lista vacía al cierre de mes |
-| CB.130.6 | C0 | Las 32 comisiones e IVA sin documento de la primera semana: atraso o detenidas, cada una con su causa (CB.62) | ⬜ | la bitácora de CB.62 |
+| CB.130.6 | C0 | Las 32 comisiones e IVA sin documento de la primera semana: atraso o detenidas, cada una con su causa (CB.62) | ✅ 2026-12-08: de las 13 comisiones, **10 son cuotas fijas** (renta de terminal, banca por internet, una penalización) que ningún escritor toma —es `[PGP.216]`— y 3 son variables de CB.62; los 19 IVA son los de esas mismas | el concepto de cada cargo contra quién lo escribió |
 
 ### E1 · Cada movimiento con su clase
 
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| CB.131.1 | C0 | Qué son las sin categoría (91 en noviembre, 23 en diciembre), por concepto; y la **precisión** de la clase contra el documento de Kepler | 🔨 primera vuelta abajo | el documento de Kepler casado |
-| CB.131.2 | C1 | Las reglas que faltan, **en el clasificador que ya existe** (`movement_categories`), sin un clasificador nuevo (ADR-056) | ⬜ | CB.131.1 reproducido después |
-| CB.131.3 | C1 | El SPEI devuelto: la salida y su regreso se casan y se explican juntos (5 por $1.8 M en noviembre); qué se escribe en Kepler se decide con lo medido en CB.131.1 | ⬜ | el par en la descarga |
+| CB.131.1 | C0 | Qué son las sin categoría (91 en noviembre, 23 en diciembre), por concepto, contra el árbitro | ✅ 2026-12-08, abajo: casi todo es **lo que nadie capturó en Kepler**, no una regla que falte | la categoría que puso Tesorería en su libro a esos mismos conceptos |
+| CB.131.2 | C1 | Las reglas que faltan, **en el motor de categoría que ya existe** (`motor-de-categoria.ts`), sin un clasificador nuevo (ADR-056) | 🧪 2026-12-08: sólo una —el SPEI devuelto, abajo—; las de texto se descartaron con el árbitro | CB.131.1 |
+| CB.131.3 | C1 | El SPEI devuelto: la salida y su regreso se casan y se explican juntos (`devolucion-spei.ts`) | 🧪 2026-12-08: casa 3 de 3 en noviembre ($1.84 M), los tres correctos; 10 pruebas puras + 4 contra Postgres real, con dos negativas verificadas | el banco (el depósito dice «devuelto», mismo importe al centavo, mismo banco) |
 | CB.131.4 | C3 | Lo que se queda sin clase aparece, con su dueño, en la bandeja que ya existe en Bancos (movimientos por explicar), no en una nueva | ⬜ | `check:pantalla` sin fallas nuevas |
 
 **`[CB.131.1]`, primera vuelta** (prod, sólo lectura, 2026-12-08, del 1-nov al 7-dic; conceptos con los números
@@ -165,7 +166,7 @@ tapados). Lo que hay dentro de «sin categoría», de mayor a menor:
 |---|---:|---:|---|---|
 | Pago transferencia SPEI | 14 | $2.66 M | sin texto que diga a quién | **sin medir**: hay que casarlo con un documento |
 | SPEI enviado a Santander que **regresó** | 2 | $1.50 M | su par está en «SPEI devuelto» (2 por $1.50 M) | salida y regreso se anulan: devolución |
-| SPEI enviado «traspaso a BB» | 1 | $1.00 M | traspaso entre cuentas propias mal clasificado | traspaso (CB-TR lo escribiría) |
+| SPEI enviado a Bajío «traspaso a BB» | 1 | $1.00 M | traspaso a una cuenta propia que CB-TR no casó (**no** es el que regresó: ese fue el de Santander del mismo día) | traspaso — se revisa en CB-TR |
 | Pago interbancario | 2 | $0.64 M | sin medir | sin medir |
 | SPEI a Banamex y a Citi | 6 | $1.35 M | pagos a terceros | pago a proveedor, si casa con el Calendario |
 | Cheques pagados por cámara de compensación | 3 | $0.42 M | cheques | pago con cheque |
@@ -176,15 +177,34 @@ tapados). Lo que hay dentro de «sin categoría», de mayor a menor:
 | Pago a cuenta de tercero | 10 | $0.26 M | sin medir | sin medir |
 | Disposición de crédito líquido | 12 | $0.20 M | cobro del periodo de una línea de crédito | pago de crédito (E2) |
 
-Lo que ya dice: **$3.37 M de los $9.76 M sin categoría de la ventana tienen clase evidente** (las dos devoluciones con su
-par, el traspaso y los cobros de crédito) y entran con reglas. El resto necesita casarse con un documento antes de clasificarse; eso es
-`[CB.131.2]`. La precisión de la clase contra Kepler sigue **sin medir**.
+**Contra el árbitro** (la categoría que puso Tesorería en su libro a los mismos conceptos, en los meses en que la ponía),
+casi ningún texto decide la clase:
+
+| Concepto | Lo que dijo Tesorería | Conclusión |
+|---|---|---|
+| Pago transferencia SPEI, cheques, pago a cuenta de tercero | compra de mercancía en 80–90 %, **sólo cuando había documento** en Kepler | una regla de texto erraría 1 de cada 5–10. La clase la da el documento, y el que falta **nadie lo capturó**: el motor ya los marca «Kepler no lo tiene», con su responsable |
+| Retiro de depósito electrónico | nómina en 55 de 69 | lo mismo: la nómina que no se capturó (fuera del anexo, D7) |
+| Disposición de crédito líquido | comisión bancaria en 32, traspaso en 6 (por $10 M) | contradictorio: **no** se adivina; lo decide Contabilidad (D5) |
+| Cobro automático de préstamo, pago de tarjeta de crédito | nunca los clasificó (aparecen en diciembre) | sin árbitro: no hay regla posible todavía |
+| SPEI enviado que el banco devolvió | — (el banco lo dice: «SPEI DEVUELTO», mismo importe) | **la única regla con testigo**: `[CB.131.3]` |
+
+**`[CB.131.3]`, el SPEI devuelto.** La salida casa con su regreso si está en la misma cuenta, tiene el mismo importe al
+centavo, va al mismo banco y el regreso llega ese día o hasta 5 después. Además, **nunca casa una salida que ya tiene
+documento en Kepler**. Con prod a la mano hubo que afinarla dos veces:
+
+- el 20-nov salieron dos SPEI iguales a Santander, uno con su traspaso en Kepler y otro sin nada, y el banco devolvió el
+  segundo;
+- el 26-nov salieron dos de $1 M sin documento, uno a Bajío y otro a Santander, y Santander devolvió el suyo.
+
+Ya afinada, casa los 3 de noviembre, los tres correctos: **$1.84 M dejan de estar «sin explicar»**. Corre dentro de la
+conciliación, después del documento, así que lo que Kepler ya tiene manda. Lo demás de E1 deja de ser trabajo de
+clasificación: es captura que falta, y se ve en la bandeja de movimientos por explicar con su responsable.
 
 ### E2 · Los cargos que el banco cobra solo
 
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| `[PGP.216]` | C0→C2 | Cuotas fijas de comisión: cómo las captura hoy Finanzas (C0); el armador de CB.62 y `gasto-kepler.armador.ts`, sin escritor propio (C1); la pasada al llegar la descarga, con su prueba contra base real (C2) | ⬜ | el contrato de `[PGP.210]` y el Cuadre |
+| `[PGP.216]` | C0→C2 | Cuotas fijas de comisión: cómo las captura hoy Finanzas (C0); el armador de CB.62 y `gasto-kepler.armador.ts`, sin escritor propio (C1); la pasada al llegar la descarga, con su prueba contra base real (C2) | 🔨 C0 2026-12-08: CB.62 **no** las toma —del 1 al 7 de diciembre hubo 16 (renta de terminal, afiliación TPV, banca por internet, una penalización): la Suite escribió 0, una persona 6 y 10 siguen sin documento—. Desde el 20-oct (lo que trae la descarga): **32 cuotas, sólo 8 en Kepler (25 %)**, todas de una persona: un pago `X-D-26` **al banco como acreedor** (Santander, Banorte), sucursal 00, casi siempre a la cuenta **702-002** con departamento 1-09-04, y una sola a 611-003 con su IVA (la de CB.62). ⛔ Antes de escribir, Contabilidad decide la cuenta (D5) | el contrato de `[PGP.210]` y el Cuadre |
 | `[PGP.217]` | C0→C2 | Arrendamiento, seguros e intereses, después de D5 | ⬜ | el estado de cuenta del crédito |
 
 ### E3 · Los depósitos de terminal
@@ -229,3 +249,4 @@ cada uno. E5: lo que ya midió CSU.
 |---|---|---|
 | 2026-12-08 | Anexo propuesto con la medición de noviembre y del 1 al 7 de diciembre. Falta D1–D8 | Claude, a pedido de Edgar |
 | 2026-12-08 | Corregido el mismo día: la categoría compra_tarjeta no es un hueco de clasificación, es lo pendiente de CB-TJ (69 = 56 que esperan a una persona + 13 de Finanzas). Primera vuelta de `[CB.131.1]` | Claude |
+| 2026-12-08 | `[CB.113]` en prod y validada en pantalla, con tres arreglos. `[CB.130.1]` (el script de las métricas) y `[CB.130.6]` cerrados. `[CB.131.1]` contra el árbitro: lo sin categoría es captura que falta, no reglas. `[CB.131.3]` (SPEI devuelto) en código: $1.84 M explicados. `[PGP.216]` C0: las cuotas fijas no las escribe nadie | Claude |

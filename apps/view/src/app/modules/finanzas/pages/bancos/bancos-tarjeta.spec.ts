@@ -1,8 +1,8 @@
 import type { CompraTarjetaConEscrituraDto, ComprasTarjetaDto, EscrituraCompraDto, FacturaRecibidaDto, ParteRepartoDto } from '@megadulces/contracts';
 import {
   BLOQUEO_ACREEDOR, QUIEN_AUTOMATICO, alCambiarSucursal, cifras, cuerpo, deFinanzas, eleccionCambio, eleccionInicial, enCamino, escritas,
-  estadoDeCuentaHasta, facturaEnUnaLinea, faltantes, filtrarPendientes, lineaDeConfiguracion, motivoDeConfirmacion, motivoEnPalabras, ofrecerSinFactura,
-  opcionesDe, pendientes, porQueNoSolaEnPalabras, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura, soloFaltaLaFactura, textoDelConcepto,
+  distintivoDeReparto, estadoDeCuentaHasta, facturaEnUnaLinea, faltantes, filtrarPendientes, lineaDeConfiguracion, mismoReparto, motivoDeConfirmacion,
+  motivoEnPalabras, ofrecerSinFactura, opcionesDe, opcionesSinRepetir, pendientes, deDondeSaleLaPropuesta, encabezadoDeOpciones, eleccionTrasRecargar, sucursalDeLaPropuesta, propuestaVisible, porQueNoSolaEnPalabras, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura, soloFaltaLaFactura, textoDelConcepto,
 } from './bancos-tarjeta';
 
 // Datos inventados: el repo es público.
@@ -191,10 +191,12 @@ describe('[CB.113] resolver: lo que la Suite sabe, elegido de entrada; lo que fa
     expect(ofrecerSinFactura(c)).toBe(true);
     expect(ofrecerSinFactura(compra())).toBe(false);
   });
+  // Una opción de reparto como la manda el servidor: con cuántas formas tiene su sucursal.
+  const op = (partes: ParteRepartoDto[], veces: number, sucursal: string, formas = 1) => ({ partes, veces, sucursal, formas_en_sucursal: formas });
   it('sin reparto propuesto, se elige entre las formas DE ESA sucursal; con una sola, viene elegida', () => {
     const c = compra({ id: 'r', opciones_reparto: [
-      { partes: [parte(300), parte(200, { concepto: '514', cuenta: '514-002', texto: 'COMBUSTIBLE TRASPASO MERCANCIA' })], veces: 4, sucursal: '00' },
-      { partes: [parte(500, { proyecto: '9-50-26-05' })], veces: 2, sucursal: '05' },
+      op([parte(300), parte(200, { concepto: '514', cuenta: '514-002', texto: 'COMBUSTIBLE TRASPASO MERCANCIA' })], 4, '00'),
+      op([parte(500, { proyecto: '9-50-26-05' })], 2, '05'),
     ] }, { reparto: null });
     expect(opcionesDe(c, '00').map((x) => x.i)).toEqual([0]);
     expect(eleccionInicial(c).reparto).toBe(0);
@@ -203,9 +205,63 @@ describe('[CB.113] resolver: lo que la Suite sabe, elegido de entrada; lo que fa
     expect(cuerpo(compra({ id: 'r2' }, { reparto: null }), { factura: F1.uuid, reparto: null, sucursal: '00' })).toEqual({ ok: false, falta: 'Elige el reparto' });
   });
   it('⛔ al cambiar de sucursal, un reparto de la otra deja de valer (sus proyectos son de allá)', () => {
-    const c = compra({ opciones_reparto: [{ partes: [parte(500)], veces: 4, sucursal: '00' }, { partes: [parte(500)], veces: 2, sucursal: '05' }] }, { reparto: null });
+    const c = compra({ opciones_reparto: [op([parte(500)], 4, '00'), op([parte(500)], 2, '05')] }, { reparto: null });
     expect(alCambiarSucursal(c, eleccionInicial(c), '05')).toMatchObject({ sucursal: '05', reparto: 1 });
     expect(alCambiarSucursal(compra(), eleccionInicial(compra()), '05').reparto).toBeNull();
+  });
+  it('⛔ la opción de la MISMA FORMA que la propuesta no se lista dos veces, aunque sus importes difieran (medido en prod: 39 de 335)', () => {
+    const mismaForma = op([parte(499.5)], 35, '00');  // misma forma, otras proporciones: el servidor la junta igual
+    const otra = op([parte(500, { proyecto: '9-30-26-02', departamento: '1-09-30-00' })], 7, '00');
+    const c = compra({ opciones_reparto: [mismaForma, otra] });
+    expect(opcionesSinRepetir(c, '00').map((x) => x.i)).toEqual([1]);
+    // CONTROL: en otra sucursal la propuesta no se ve, así que no oculta nada
+    expect(opcionesSinRepetir(compra({ opciones_reparto: [{ ...mismaForma, sucursal: '05' }] }), '05').length).toBe(1);
+  });
+  it('la propuesta dice de dónde sale con su universo verdadero (los gastos de ESTA tarjeta), no las veces de la sucursal', () => {
+    expect(deDondeSaleLaPropuesta({ base: 'tarjeta', evidencia: 4, de_total: 6 })).toBe('con esta tarjeta, 4 de 6 veces');
+    expect(deDondeSaleLaPropuesta({ base: 'tarjeta_y_comercio', evidencia: 1, de_total: 1 })).toBe('con esta tarjeta en este comercio, 1 de 1 vez');
+  });
+  it('⛔ el universo de las demás formas va una vez, con su periodo, y el tope se dice («las 8 más usadas de 31»)', () => {
+    expect(encabezadoDeOpciones('Morelia', 8, 31, true)).toBe('Otras formas usadas en Morelia en los últimos 4 meses · las 8 más usadas de 31');
+    expect(encabezadoDeOpciones('Morelia', 3, 3, false)).toBe('Formas usadas en Morelia en los últimos 4 meses');
+  });
+  it('⛔ dos repartos que se leen igual se distinguen por lo que DE VERDAD difiere: el proyecto (el caso de Morelia) o el departamento', () => {
+    const tlmk = [parte(200, { proyecto: '2-73-26-02', departamento: '1-02-30-73' })];
+    const abastos = [parte(200, { proyecto: '2-30-26-02', departamento: '1-02-30-73' })];
+    expect(distintivoDeReparto(tlmk, [tlmk, abastos])).toBe('proyecto 2-73-26-02');
+    const a = [parte(200, { departamento: '1-02-30-73' })];
+    const b = [parte(200, { departamento: '1-02-30-00' })];
+    expect(distintivoDeReparto(a, [a, b])).toBe('departamento 1-02-30-73');
+    const otro = [parte(200, { texto: 'CASETAS ADMINISTRACION.' })];
+    expect(distintivoDeReparto(otro, [a, b, otro])).toBe('');
+    expect(mismoReparto(a, b)).toBe(false);
+    expect(mismoReparto(a, [parte(150, { departamento: '1-02-30-73' })])).toBe(true);
+  });
+  it('al volver a la sucursal de la propuesta se elige la propuesta, nunca una opción oculta por repetida', () => {
+    const c = compra({ opciones_reparto: [op([parte(500)], 35, '00'), op([parte(500)], 2, '05')] });
+    const en05 = alCambiarSucursal(c, eleccionInicial(c), '05');
+    expect(en05.reparto).toBe(1);
+    expect(alCambiarSucursal(c, { ...en05, reparto: null }, '00').reparto).toBe('propuesta');
+  });
+  it('⛔ la propuesta sin sucursal (votos empatados) no queda elegida sin verse; aparece al elegir la sucursal de su gasto', () => {
+    const c = compra({}, { sucursal: null, pendientes: ['la tarjeta ••1234 no tiene historia que diga su sucursal: elegirla'] });
+    expect(sucursalDeLaPropuesta(c)).toBe('00');  // la del gasto del que salió (reparto.de.sucursal)
+    expect(eleccionInicial(c)).toMatchObject({ sucursal: null, reparto: null });
+    expect(propuestaVisible(c, '00')).toBe(true);
+    expect(alCambiarSucursal(c, eleccionInicial(c), '00').reparto).toBe('propuesta');
+  });
+  it('⛔ al recargar, lo elegido se conserva por su FORMA aunque las opciones cambien de orden', () => {
+    const a = op([parte(500, { departamento: '1-09-01-00' })], 5, '05');
+    const b = op([parte(500, { departamento: '1-09-02-00' })], 4, '05');
+    const vieja = compra({ opciones_reparto: [a, b] }, { reparto: null, sucursal: { valor: '05', evidencia: 2, de: 2 } });
+    const nueva = compra({ opciones_reparto: [{ ...b, veces: 9 }, a] }, { reparto: null, sucursal: { valor: '05', evidencia: 2, de: 2 } });
+    expect(eleccionTrasRecargar(vieja, nueva, { factura: null, reparto: 1, sucursal: '05' }).reparto).toBe(0);
+    expect(eleccionTrasRecargar(vieja, compra({ opciones_reparto: [a] }), { factura: null, reparto: 1, sucursal: '05' }).reparto).toBeNull();
+  });
+  it('⛔ al corregir, la propuesta que es la misma forma que lo ya confirmado no sale dos veces', () => {
+    const c = compra({ escritura: escritura({ estado: 'rechazado', solicitud: null, gasto: null, pagos: [] }) });
+    expect(propuestaVisible(c, '00')).toBe(false);
+    expect(alCambiarSucursal(c, { ...eleccionInicial(c), reparto: null }, '00').reparto).toBe('escritura');
   });
   it('⛔ sin acreedor conocido no se manda nada: la compra se captura en Kepler', () => {
     const c = compra({ id: 'a' }, { acreedor: null });

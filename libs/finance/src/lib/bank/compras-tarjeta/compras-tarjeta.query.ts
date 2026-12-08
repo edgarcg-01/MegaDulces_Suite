@@ -64,9 +64,18 @@ export interface CompraPropuesta {
 }
 
 /** Una forma de reparto ya usada, escalada al importe de la compra (`repartirImporte`: suma la compra al centavo). */
-export interface OpcionReparto { partes: ParteReparto[]; veces: number; /** La sucursal donde se usó esa forma. */ sucursal: string }
-/** Cuántas formas se ofrecen por compra. */
+export interface OpcionReparto {
+  partes: ParteReparto[];
+  veces: number;
+  /** La sucursal donde se usó esa forma. */
+  sucursal: string;
+  /** Cuántas formas distintas tiene esa sucursal en la historia: la pantalla dice «las N más usadas de M», nunca un tope mudo. */
+  formas_en_sucursal: number;
+}
+/** Cuántas formas se ofrecen de la sucursal de la compra. */
 export const OPCIONES_DE_REPARTO = 8;
+/** Cuántas de cada OTRA sucursal: para que corregir la sucursal en la pantalla no se quede sin reparto que elegir. */
+export const OPCIONES_DE_OTRA_SUCURSAL = 3;
 
 export interface PropuestaComprasTarjeta {
   /** `false` = no se pudo medir (sin ODS en esta base): la lista vacía NO significa «nada pendiente». */
@@ -126,7 +135,7 @@ function opcionesDeReparto(formas: readonly { partes: ParteReparto[]; veces: num
     if (out.length >= tope) break;
     const importes = repartirImporte(f.partes.map((p) => Number(p.importe)), importe);
     if (!importes) continue;
-    out.push({ partes: f.partes.map((p, i) => ({ ...p, importe: importes[i] })), veces: f.veces, sucursal });
+    out.push({ partes: f.partes.map((p, i) => ({ ...p, importe: importes[i] })), veces: f.veces, sucursal, formas_en_sucursal: formas.length });
   }
   return out;
 }
@@ -305,10 +314,11 @@ export async function leerComprasTarjeta(
         const fuera = !confirmacion && !!propuesta.reparto && propuesta.reparto.partes.some((p) => !esDelFrente(p));
         const estado = confirmacion ? 'confirmada' : fuera ? 'fuera_del_frente' : 'por_confirmar';
         const suc = propuesta.sucursal?.valor;
-        // Sin sucursal conocida, las formas de CADA sucursal marcadas con la suya: la pantalla muestra las de la que se elija.
+        // Las formas de la sucursal de la compra (8) y, de CADA otra sucursal, sus 3 más usadas, marcadas con la suya: la
+        // pantalla muestra las de la que se elija. ⛔ Antes, con la sucursal conocida sólo iban las suyas, y al corregir la
+        // sucursal la pantalla decía «no tiene reparto anterior» de una sucursal que sí lo tenía (segunda auditoría de CB.113).
         const opciones = estado === 'fuera_del_frente' ? []
-          : suc ? opcionesDeReparto(formas.get(suc) ?? [], base.importe, suc)
-            : [...formas].flatMap(([s, fs]) => opcionesDeReparto(fs, base.importe, s, 3));
+          : [...formas].flatMap(([s, fs]) => opcionesDeReparto(fs, base.importe, s, s === suc ? OPCIONES_DE_REPARTO : OPCIONES_DE_OTRA_SUCURSAL));
         fila = { ...base, estado, motivo: null, kepler_pago: null, compra: r.compra, propuesta, confirmacion, opciones_reparto: opciones };
       }
     }

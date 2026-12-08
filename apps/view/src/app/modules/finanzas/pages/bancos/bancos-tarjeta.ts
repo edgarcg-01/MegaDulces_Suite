@@ -284,8 +284,28 @@ export interface Eleccion {
 }
 
 /**
+ * La sucursal del reparto propuesto: la de la tarjeta o, si los votos de la tarjeta empataron, la del gasto del que salió
+ * la propuesta (`reparto.de.sucursal`). Sin esto, la propuesta quedaba elegida sin poder verse (tercera auditoría).
+ */
+export function sucursalDeLaPropuesta(c: CompraTarjetaConEscrituraDto): string | null {
+  return c.propuesta?.sucursal?.valor ?? c.propuesta?.reparto?.de?.sucursal ?? null;
+}
+
+/** ¿Se ofrece lo que se había confirmado (al corregir una que Kepler no aceptó) en esa sucursal? */
+export function escrituraVisible(c: CompraTarjetaConEscrituraDto, suc: string | null): boolean {
+  return !!suc && !!c.escritura?.partes.length && c.escritura.sucursal === suc && !c.escritura.solicitud;
+}
+
+/** ¿Se ofrece la propuesta en esa sucursal? No si es la misma forma que lo ya confirmado (sería el mismo renglón dos veces). */
+export function propuestaVisible(c: CompraTarjetaConEscrituraDto, suc: string | null): boolean {
+  if (!suc || !c.propuesta?.reparto || sucursalDeLaPropuesta(c) !== suc) return false;
+  return !(escrituraVisible(c, suc) && mismoReparto(c.escritura!.partes, c.propuesta.reparto.partes));
+}
+
+/**
  * Lo que ya se sabe, elegido de entrada (lo que el sistema sabe no se le pregunta a nadie). Para corregir una que Kepler
- * no aceptó, se parte de lo que se había confirmado, no de la propuesta.
+ * no aceptó, se parte de lo que se había confirmado, no de la propuesta. Sin sucursal, nada de reparto: un reparto es de
+ * una sucursal, y elegirlo sin ella dejaba un radio elegido que no se veía.
  */
 export function eleccionInicial(c: CompraTarjetaConEscrituraDto): Eleccion {
   const e = c.escritura;
@@ -294,10 +314,10 @@ export function eleccionInicial(c: CompraTarjetaConEscrituraDto): Eleccion {
   }
   const p = c.propuesta;
   const suc = p?.sucursal?.valor ?? null;
-  const deLaSucursal = opcionesDe(c, suc);
+  const unica = opcionesSinRepetir(c, suc);
   return {
     factura: p?.factura.estado === 'una' ? p.factura.factura.uuid : null,
-    reparto: p?.reparto ? 'propuesta' : deLaSucursal.length === 1 ? deLaSucursal[0].i : null,
+    reparto: propuestaVisible(c, suc) ? 'propuesta' : unica.length === 1 ? unica[0].i : null,
     sucursal: suc,
   };
 }
@@ -308,14 +328,91 @@ export function opcionesDe(c: CompraTarjetaConEscrituraDto, suc: string | null):
   return c.opciones_reparto.map((o, i) => ({ i, o })).filter((x) => x.o.sucursal === suc);
 }
 
+/**
+ * La FORMA de un reparto: qué concepto, proyecto y departamento lleva cada parte, sin importes ni orden. Es la misma firma
+ * con que el servidor junta las formas (`formasPorSucursal`): dos repartos de la misma forma con proporciones distintas
+ * son el mismo para la persona (tercera auditoría: compararlos al centavo y en orden los dejaba como dos).
+ */
+export function firmaDeReparto(partes: readonly ParteRepartoDto[]): string {
+  return partes.map((p) => `${String(p.concepto).trim()}|${String(p.proyecto).trim()}|${String(p.departamento).trim()}`).sort().join('+');
+}
+
+/** ¿Dos repartos son la misma forma? */
+export function mismoReparto(a: readonly ParteRepartoDto[] | null | undefined, b: readonly ParteRepartoDto[] | null | undefined): boolean {
+  return !!a && !!b && firmaDeReparto(a) === firmaDeReparto(b);
+}
+
+/**
+ * Las formas de la sucursal que se ofrecen además de la propuesta (o de lo ya confirmado), sin repetirlas: medido en prod
+ * el 2026-12-08, 39 de 335 opciones eran idénticas a la propuesta y se veían como dos renglones iguales.
+ */
+export function opcionesSinRepetir(c: CompraTarjetaConEscrituraDto, suc: string | null): { i: number; o: OpcionRepartoDto }[] {
+  const yaVisibles = [
+    propuestaVisible(c, suc) ? c.propuesta!.reparto!.partes : null,
+    escrituraVisible(c, suc) ? c.escritura!.partes : null,
+  ].filter((x): x is ParteRepartoDto[] => !!x);
+  return opcionesDe(c, suc).filter((x) => !yaVisibles.some((v) => mismoReparto(v, x.o.partes)));
+}
+
+/** La ventana de historia de las formas: `DIAS_DE_HISTORIA` = 120 días en `compras-tarjeta.query.ts`. */
+export const MESES_DE_HISTORIA = 4;
+
+/** De dónde sale la propuesta, con su universo verdadero: «con esta tarjeta, 4 de 6 veces». */
+export function deDondeSaleLaPropuesta(r: { base: 'tarjeta_y_comercio' | 'tarjeta'; evidencia: number; de_total: number }): string {
+  const quien = r.base === 'tarjeta_y_comercio' ? 'con esta tarjeta en este comercio' : 'con esta tarjeta';
+  return `${quien}, ${r.evidencia} de ${r.de_total} ${r.de_total === 1 ? 'vez' : 'veces'}`;
+}
+
+/** El encabezado de las demás formas: el universo UNA vez (sucursal y periodo), y el tope si lo hay. */
+export function encabezadoDeOpciones(sucursalNombre: string, mostradas: number, total: number, hayOtra: boolean): string {
+  const base = `${hayOtra ? 'Otras formas usadas' : 'Formas usadas'} en ${sucursalNombre} en los últimos ${MESES_DE_HISTORIA} meses`;
+  return total > mostradas ? `${base} · las ${mostradas} más usadas de ${total}` : base;
+}
+
+/** Cuántas formas tiene la sucursal en la historia (para decir «las N más usadas de M»); 0 si no se sabe. */
+export function formasEnSucursal(c: CompraTarjetaConEscrituraDto, suc: string | null): number {
+  return opcionesDe(c, suc)[0]?.o.formas_en_sucursal ?? 0;
+}
+
+/**
+ * Lo que distingue a un reparto de otro que se LEE igual («Combustibles ventas $200.00»): el campo que de verdad difiere
+ * entre los iguales —el proyecto, el departamento o los dos—. Medido en prod: en Morelia, el mismo concepto y departamento
+ * con dos proyectos; mostrar sólo el departamento dejaba los dos renglones idénticos. Vacío si su texto no se repite.
+ */
+export function distintivoDeReparto(partes: readonly ParteRepartoDto[], ofrecidos: readonly (readonly ParteRepartoDto[])[]): string {
+  const texto = repartoEnUnaLinea(partes);
+  const iguales = ofrecidos.filter((o) => repartoEnUnaLinea(o) === texto && firmaDeReparto(o) !== firmaDeReparto(partes));
+  if (!iguales.length) return '';
+  const de = (ps: readonly ParteRepartoDto[], k: 'proyecto' | 'departamento') => Array.from(new Set(ps.map((p) => String(p[k]).trim()))).sort().join(', ');
+  const out: string[] = [];
+  if (iguales.some((o) => de(o, 'proyecto') !== de(partes, 'proyecto'))) out.push(`proyecto ${de(partes, 'proyecto')}`);
+  if (iguales.some((o) => de(o, 'departamento') !== de(partes, 'departamento'))) out.push(`departamento ${de(partes, 'departamento')}`);
+  return out.join(' · ');
+}
+
 /** Al cambiar de sucursal, un reparto de otra sucursal deja de valer (sus proyectos y departamentos son de allá). */
 export function alCambiarSucursal(c: CompraTarjetaConEscrituraDto, e: Eleccion, suc: string | null): Eleccion {
   let reparto = e.reparto;
   if (typeof reparto === 'number' && c.opciones_reparto[reparto]?.sucursal !== suc) reparto = null;
-  if (reparto === 'propuesta' && c.propuesta?.sucursal?.valor !== suc) reparto = null;
-  if (reparto === 'escritura' && c.escritura?.sucursal !== suc) reparto = null;
-  if (reparto === null) { const xs = opcionesDe(c, suc); if (xs.length === 1) reparto = xs[0].i; }
+  if (reparto === 'propuesta' && !propuestaVisible(c, suc)) reparto = null;
+  if (reparto === 'escritura' && !escrituraVisible(c, suc)) reparto = null;
+  // De vuelta en su sucursal: lo ya confirmado primero, luego la propuesta; si no, la única forma VISIBLE (nunca una oculta).
+  if (reparto === null && escrituraVisible(c, suc)) reparto = 'escritura';
+  if (reparto === null && propuestaVisible(c, suc)) reparto = 'propuesta';
+  if (reparto === null) { const xs = opcionesSinRepetir(c, suc); if (xs.length === 1) reparto = xs[0].i; }
   return { ...e, sucursal: suc, reparto };
+}
+
+/**
+ * Al recargar con la ventana abierta, lo elegido se conserva por su FORMA, no por su posición: `opciones_reparto` se
+ * ordena por veces y el número podía señalar otra forma (tercera auditoría). Si la forma ya no está, se vuelve a pedir.
+ */
+export function eleccionTrasRecargar(vieja: CompraTarjetaConEscrituraDto, nueva: CompraTarjetaConEscrituraDto, e: Eleccion): Eleccion {
+  if (typeof e.reparto !== 'number') return e;
+  const forma = vieja.opciones_reparto[e.reparto];
+  const i = forma ? nueva.opciones_reparto.findIndex((o) => o.sucursal === forma.sucursal && mismoReparto(o.partes, forma.partes)) : -1;
+  const visible = i >= 0 && opcionesSinRepetir(nueva, e.sucursal).some((x) => x.i === i);
+  return { ...e, reparto: visible ? i : null };
 }
 
 /** Las partes del reparto elegido. */

@@ -10,7 +10,7 @@ import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { SelectModule } from 'primeng/select';
-import type { CompraTarjetaConEscrituraDto, ComprasTarjetaDto } from '@megadulces/contracts';
+import type { CompraTarjetaConEscrituraDto, ComprasTarjetaDto, ParteRepartoDto } from '@megadulces/contracts';
 
 import { AuthService } from '../../../../core/services/auth.service';
 import { Permission } from '../../../../core/constants/permissions';
@@ -21,9 +21,10 @@ import { SidePeekComponent } from '../../../../shared/components/side-peek/side-
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { ComprasTarjetaApi } from '../../compras-tarjeta.service';
 import {
-  alCambiarSucursal, cifras, cuerpo, deFinanzas, dinero, dmy, eleccionCambio, eleccionInicial, enCamino, escritas,
-  estadoDeCuentaHasta, facturaEnUnaLinea, facturasPosibles, faltantes, filtrarPendientes, lineaDeConfiguracion, motivoDeConfirmacion,
-  ofrecerSinFactura, opcionesDe, partesElegidas, pendientes, porQueFinanzas, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura,
+  MESES_DE_HISTORIA, alCambiarSucursal, cifras, cuerpo, deDondeSaleLaPropuesta, deFinanzas, dinero, distintivoDeReparto, dmy, eleccionCambio,
+  eleccionInicial, eleccionTrasRecargar, encabezadoDeOpciones, enCamino, escritas, escrituraVisible, estadoDeCuentaHasta, facturaEnUnaLinea,
+  facturasPosibles, faltantes, filtrarPendientes, formasEnSucursal, lineaDeConfiguracion, motivoDeConfirmacion,
+  ofrecerSinFactura, opcionesSinRepetir, partesElegidas, pendientes, propuestaVisible, porQueFinanzas, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura,
   sucursal, sucursalDe, textoDelConcepto, type Eleccion, type Escrita, type Pendiente, type VistaTarjeta,
 } from './bancos-tarjeta';
 import { BANCOS_STYLES } from './bancos.styles';
@@ -61,8 +62,8 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
             }
           </p>
           <p class="tj-secondary muted" [class.tj-apagada]="!linea().encendida">
-            <i class="pi" [class.pi-sync]="linea().encendida" [class.pi-power-off]="!linea().encendida" aria-hidden="true"></i>
-            {{ linea().texto }}
+            <!-- El ícono va pegado a su texto: en angosto, solo en su renglón no dice nada. -->
+            <span><i class="pi" [class.pi-sync]="linea().encendida" [class.pi-power-off]="!linea().encendida" aria-hidden="true"></i> {{ linea().texto }}</span>
             @if (enCaminoN()) { <span>· {{ enCaminoN() }} en camino a Kepler</span> }
             @if (hasta(); as h) { <app-freshness-pill measures="data" [since]="h + 'T12:00:00'" label="estado de cuenta" [staleAfterSec]="259200" /> }
           </p>
@@ -97,15 +98,12 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
                   <ng-template #body let-p>
                     <tr>
                       <td data-label="Día del cargo" class="mono">{{ fecha(p.compra.fecha_banco) }}</td>
-                      <td data-label="Comercio">{{ p.compra.compra?.comercio ?? '—' }}
-                        @if (p.compra.compra?.tarjeta) { <span class="muted mono"> · tarjeta {{ p.compra.compra.tarjeta }}</span> }</td>
+                      <!-- Varias piezas en UN <div>: en la tabla apilada la celda es flex y las repartiría como columnas (dense-table.css). -->
+                      <td data-label="Comercio"><div>{{ p.compra.compra?.comercio ?? '—' }}@if (p.compra.compra?.tarjeta) {<span class="muted mono"> · tarjeta {{ p.compra.compra.tarjeta }}</span>}</div></td>
                       <td data-label="Sucursal">{{ suc(sucDe(p.compra)) }}</td>
                       <td data-label="Importe con impuestos" class="comm-num">{{ p.compra.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
-                      <td data-label="Qué le falta" class="tj-motivo">
-                        @if (p.tipo === 'en_duda' || p.tipo === 'corregir') { <i class="pi pi-exclamation-triangle tj-ico-mal" aria-hidden="true"></i> }
-                        {{ p.motivo }}
-                      </td>
-                      <td data-label="Acción">
+                      <td data-label="Qué le falta" class="tj-motivo"><div>@if (p.tipo === 'en_duda' || p.tipo === 'corregir') {<i class="pi pi-exclamation-triangle tj-ico-mal" aria-hidden="true"></i> }{{ p.motivo }}</div></td>
+                      <td class="dt-actions">
                         <button pButton type="button" class="p-button-sm p-button-text p-button-secondary tj-fila-btn" (click)="abrir(p)"
                                 [attr.aria-label]="(puedeAqui(p) ? 'Resolver la compra de ' : 'Ver la compra de ') + (p.compra.compra?.comercio ?? '') + ' del ' + fecha(p.compra.fecha_banco)">
                           {{ puedeAqui(p) ? 'Resolver' : 'Ver' }}
@@ -228,23 +226,29 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
                   @if (repartoPropuestoVisible()) {
                     <label class="tj-op" [class.is-sel]="eleccion().reparto === 'propuesta'" for="tj-reparto-1">
                       <p-radiobutton name="tjReparto" value="propuesta" [ngModel]="eleccion().reparto" (ngModelChange)="elegir({ reparto: $event })" inputId="tj-reparto-1" />
-                      <span>{{ reparto(c.propuesta!.reparto!.partes) }} <span class="muted">· el que se usa con esta tarjeta</span></span>
+                      <span>{{ reparto(c.propuesta!.reparto!.partes) }} <span class="muted">· {{ deDondeLaPropuesta() }}@if (distintivo(c.propuesta!.reparto!.partes); as dd) { · {{ dd }}}</span></span>
                     </label>
                   }
                   @if (repartoEscritoVisible()) {
                     <label class="tj-op" [class.is-sel]="eleccion().reparto === 'escritura'" [attr.for]="repartoPropuestoVisible() ? 'tj-r-e' : 'tj-reparto-1'">
                       <p-radiobutton name="tjReparto" value="escritura" [ngModel]="eleccion().reparto" (ngModelChange)="elegir({ reparto: $event })" [inputId]="repartoPropuestoVisible() ? 'tj-r-e' : 'tj-reparto-1'" />
-                      <span>{{ reparto(c.escritura!.partes) }} <span class="muted">· el que se había confirmado</span></span>
+                      <span>{{ reparto(c.escritura!.partes) }} <span class="muted">· el que se había confirmado@if (distintivo(c.escritura!.partes); as dd) { · {{ dd }}}</span></span>
                     </label>
+                  }
+                  @if (opcionesSuc().length) {
+                    <!-- El universo va UNA vez (sucursal y periodo); cada forma, sólo cuántas veces se usó. -->
+                    <p class="tj-nota muted tj-encabezado-op">{{ encabezadoOpciones() }}</p>
                   }
                   @for (x of opcionesSuc(); track x.i; let primero = $first) {
                     <label class="tj-op" [class.is-sel]="eleccion().reparto === x.i" [attr.for]="idReparto(x.i, primero)">
                       <p-radiobutton name="tjReparto" [value]="x.i" [ngModel]="eleccion().reparto" (ngModelChange)="elegir({ reparto: $event })" [inputId]="idReparto(x.i, primero)" />
-                      <span>{{ reparto(x.o.partes) }} <span class="muted">· usado {{ x.o.veces }} {{ x.o.veces === 1 ? 'vez' : 'veces' }} en {{ suc(x.o.sucursal) }}</span></span>
+                      <span>{{ reparto(x.o.partes) }} <span class="muted">· {{ x.o.veces }} {{ x.o.veces === 1 ? 'vez' : 'veces' }}@if (distintivo(x.o.partes); as dd) { · {{ dd }}}</span></span>
                     </label>
                   }
-                  @if (eleccion().sucursal && !repartoPropuestoVisible() && !repartoEscritoVisible() && !opcionesSuc().length) {
-                    <p class="tj-nota">{{ suc(eleccion().sucursal) }} no tiene un reparto anterior de gasolina o casetas: captúrala en Kepler.</p>
+                  @if (!eleccion().sucursal) {
+                    <p class="tj-nota muted">Elige la sucursal para ver sus repartos.</p>
+                  } @else if (!repartoPropuestoVisible() && !repartoEscritoVisible() && !opcionesSuc().length) {
+                    <p class="tj-nota">{{ suc(eleccion().sucursal) }} no tiene formas de reparto de gasolina o casetas en los últimos {{ mesesHistoria }} meses: captúrala en Kepler.</p>
                   }
                 </div>
                 @if (partes(); as ps) {
@@ -386,15 +390,30 @@ export class BancosTarjetaComponent {
   readonly solaConFactura = computed(() => { const c = this.compraSel(); const d = this.data(); return !!c && !!d && seEscribiraSolaConLaFactura(c, d); });
   readonly facturas = computed(() => { const c = this.compraSel(); return c ? facturasPosibles(c) : []; });
   readonly sinFacturaVisible = computed(() => { const c = this.compraSel(); return c ? ofrecerSinFactura(c) : false; });
-  readonly opcionesSuc = computed(() => { const c = this.compraSel(); return c ? opcionesDe(c, this.eleccion().sucursal) : []; });
-  readonly repartoPropuestoVisible = computed(() => {
+  /** Las formas de la sucursal que no repiten la propuesta ni lo ya confirmado (39 de 335 la repetían, medido en prod). */
+  readonly opcionesSuc = computed(() => { const c = this.compraSel(); return c ? opcionesSinRepetir(c, this.eleccion().sucursal) : []; });
+  /** De dónde sale la propuesta, con su universo verdadero: los gastos de ESTA tarjeta (o de tarjeta y comercio). */
+  readonly deDondeLaPropuesta = computed(() => { const r = this.compraSel()?.propuesta?.reparto; return r ? deDondeSaleLaPropuesta(r) : ''; });
+  /** El universo de las demás formas, una sola vez: sucursal, periodo y, si hay tope, «las N más usadas de M». */
+  readonly encabezadoOpciones = computed(() => {
     const c = this.compraSel();
-    return !!c?.propuesta?.reparto && c.propuesta.sucursal?.valor === this.eleccion().sucursal;
+    const s = this.eleccion().sucursal;
+    if (!c || !s) return '';
+    return encabezadoDeOpciones(this.suc(s), this.opcionesSuc().length, formasEnSucursal(c, s), this.repartoPropuestoVisible() || this.repartoEscritoVisible());
   });
-  readonly repartoEscritoVisible = computed(() => {
+  readonly mesesHistoria = MESES_DE_HISTORIA;
+  /** Todos los repartos que se ofrecen en la ventana: para distinguir los que se leen igual. */
+  private readonly repartosOfrecidos = computed(() => {
     const c = this.compraSel();
-    return !!c?.escritura?.partes.length && c.escritura.sucursal === this.eleccion().sucursal && !c.escritura.solicitud;
+    if (!c) return [];
+    return [
+      this.repartoPropuestoVisible() ? c.propuesta!.reparto!.partes : null,
+      this.repartoEscritoVisible() ? c.escritura!.partes : null,
+      ...this.opcionesSuc().map((x) => x.o.partes),
+    ].filter((x): x is NonNullable<typeof x> => !!x);
   });
+  readonly repartoPropuestoVisible = computed(() => { const c = this.compraSel(); return !!c && propuestaVisible(c, this.eleccion().sucursal); });
+  readonly repartoEscritoVisible = computed(() => { const c = this.compraSel(); return !!c && escrituraVisible(c, this.eleccion().sucursal); });
   readonly partes = computed(() => { const c = this.compraSel(); return c ? partesElegidas(c, this.eleccion()) : null; });
   readonly listo = computed(() => { const c = this.compraSel(); return c ? cuerpo(c, this.eleccion()) : { ok: false as const, falta: '' }; });
   readonly faltaTexto = computed(() => { const l = this.listo(); return l.ok ? '' : l.falta; });
@@ -491,10 +510,12 @@ export class BancosTarjetaComponent {
     });
   }
 
+  /** El foco va a lo primero que falta; si eso no existe o está apagado (la sucursal no tiene repartos), a la sucursal. */
   private enfocarLoQueFalta(): void {
     const e = this.eleccion();
     const id = !e.sucursal ? 'tj-sucursal' : !e.factura ? 'tj-factura-1' : e.reparto === null ? 'tj-reparto-1' : 'tj-confirmar';
-    (document.getElementById(id) ?? document.getElementById('tj-confirmar'))?.focus();
+    const el = document.getElementById(id) as (HTMLElement & { disabled?: boolean }) | null;
+    (el && !el.disabled ? el : document.getElementById('tj-sucursal'))?.focus();
   }
 
   /**
@@ -505,7 +526,12 @@ export class BancosTarjetaComponent {
     const s = this.sel();
     if (s?.tipo !== 'pendiente') return;
     const nueva = this.todos().find((x) => x.compra.id === s.p.compra.id);
-    if (nueva) { this.sel.set({ tipo: 'pendiente', p: nueva }); return; }
+    if (nueva) {
+      // Lo elegido se conserva por su FORMA: las opciones se reordenan por veces y el número podía señalar otra.
+      this.eleccion.set(eleccionTrasRecargar(s.p.compra, nueva.compra, this.eleccion()));
+      this.sel.set({ tipo: 'pendiente', p: nueva });
+      return;
+    }
     this.cerrar();
     this.mensaje.set({ texto: `${s.p.compra.compra?.comercio ?? 'Esa compra'} del ${this.fecha(s.p.compra.fecha_banco)} ya no espera a una persona: la resolvió alguien más o ya se escribió.`, mal: false });
     this.enfocarRespuestaAlCargar = true;
@@ -527,6 +553,7 @@ export class BancosTarjetaComponent {
   sucDe(c: CompraTarjetaConEscrituraDto): string | null { return sucursalDe(c); }
   suc(c: string | null | undefined): string { return sucursal(c); }
   fecha(v: string | null | undefined): string { return dmy(v); }
+  distintivo(partes: readonly ParteRepartoDto[]): string { return distintivoDeReparto(partes, this.repartosOfrecidos()); }
   factura = facturaEnUnaLinea;
   reparto = repartoEnUnaLinea;
   concepto = textoDelConcepto;

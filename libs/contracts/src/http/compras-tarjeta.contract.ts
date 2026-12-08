@@ -101,7 +101,15 @@ export interface EscrituraCompraDto {
 export type EstadoCompraTarjetaDto = 'ya_en_kepler' | 'detenida' | 'fuera_del_frente' | 'por_confirmar' | 'confirmada';
 
 /** Una forma de reparto ya usada en la sucursal, escalada al importe de la compra. */
-export interface OpcionRepartoDto { partes: ParteRepartoDto[]; veces: number; /** La sucursal donde se usó esa forma. */ sucursal: string }
+export interface OpcionRepartoDto {
+  partes: ParteRepartoDto[];
+  /** Cuántos gastos de esa sucursal usaron esa forma en la historia (con cualquier tarjeta). */
+  veces: number;
+  /** La sucursal donde se usó esa forma. */
+  sucursal: string;
+  /** Cuántas formas distintas tiene esa sucursal: «las N más usadas de M». */
+  formas_en_sucursal: number;
+}
 
 /**
  * Por qué una compra sin confirmar no se escribiría sola en la siguiente carga (`null` = sí se escribe sola, o cuando una
