@@ -33,6 +33,17 @@
 #   k3s kubectl -n obs wait --for=condition=complete job/glitchtip-migrate --timeout=600s
 #   admin: k3s kubectl -n obs exec deploy/glitchtip-web -- ./manage.py createsuperuser
 #
+# ── Conexión con la API  [OPS.AA.3] (2026-12-08) ───────────────────────────────────────────
+# ⛔ Hasta el 2026-12-08 GlitchTip NO tenía organización ni proyecto, y la API mandaba sus errores a
+# sentry.io: 47 días instalado y 0 eventos. Se conectó así:
+#   1. `ops/observability/glitchtip-org-proyecto.sql` (organización `mega-dulces`, proyecto `api`, llave).
+#   2. SENTRY_DSN = http://<llave>@glitchtip-web.obs.svc.cluster.local:8000/1 en `prod-env` (con `patch`)
+#      y en `~/secrets/prod.env`, más SENTRY_TRACES_SAMPLE_RATE=0: sólo errores, nada de trazas, en un
+#      servidor cuyo cuello es el disco. Después, `rollout restart deploy/api deploy/worker`.
+# ⚠️ Las particiones diarias las crea el mantenimiento de las 05:00 UTC, por la cola de Valkey. Si
+# GlitchTip estuvo caído varios días, el evento de hoy no tiene partición y se pierde EN SILENCIO
+# (la API recibe 200): correr `ops/observability/glitchtip-particiones.sql`.
+#
 # ── Reversa ─────────────────────────────────────────────────────────────────────────────────
 #   k3s kubectl delete -f ops/k3s/61-glitchtip.yaml   (los datos quedan en /home/superoot/glitchtip)
 #   y quitar SENTRY_DSN de la API: sin DSN el SDK es inerte.
