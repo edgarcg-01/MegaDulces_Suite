@@ -757,6 +757,31 @@ export interface SugerenciasDeCausa {
 export const VARIANCE_REASONS: readonly CausaDeDiferencia[] = CAUSAS_DE_DIFERENCIA;
 export const VARIANCE_REASON_CODES: readonly string[] = VARIANCE_REASONS.map((r) => r.code);
 
+/** `[ICR.PB.4]` Lo que devuelve el corte de un folio en preconteo (ADR-052: el borde se tipa). */
+export interface CorteDelPreconteo {
+  id: string;
+  folio: string;
+  status: 'counting';
+  cut_at: string;
+  freeze_movements: boolean;
+  expected_items: number;
+  /** Anaqueles cerrados en el preconteo: cada uno espera que alguien revise su sello. */
+  anaqueles_preconteados: number;
+  /** Anaqueles que se estaban precontando al cortar: siguen abiertos y se terminan como cualquier otro. */
+  anaqueles_a_medias: number;
+}
+
+/** `[ICR.PB.4]` Lo que devuelve revisar un sello: nunca cantidades. `duplicate` = la misma persona ya lo había revisado igual. */
+export interface SelloRevisado {
+  ok: true;
+  duplicate?: boolean;
+  sello: 'intacto' | 'roto';
+  deshechas: number;
+}
+
+/** Un renglón de `commercial.inventory_count_items` leído entero: sólo `id` tiene forma fija. */
+type FilaDeRenglon = { id: string } & Record<string, unknown>;
+
 @Injectable()
 export class InventoryCountService {
   private readonly logger = new Logger(InventoryCountService.name);
@@ -2889,7 +2914,7 @@ export class InventoryCountService {
    * Después corre el motor del 13+13: con la foto ya puesta, reparte lo preconteado y sortea la muestra de quien
    * preconteó. Si falla, el corte queda hecho y la siguiente acción lo reintenta.
    */
-  async cortarPreconteo(countId: string, dto: { freeze_movements?: boolean } = {}) {
+  async cortarPreconteo(countId: string, dto: { freeze_movements?: boolean } = {}): Promise<CorteDelPreconteo> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     const uid = this.userId();
     const r = await this.tk.run(async (trx) => {
@@ -2962,7 +2987,7 @@ export class InventoryCountService {
    * ⛔ Nadie revisa el sello de un anaquel que él mismo contó (regla 1 del preconteo): así la revisión es un testigo.
    * Sólo se revisa una vez: un sello revisado no se vuelve a revisar.
    */
-  async revisarSello(countId: string, body: { aisle_id?: unknown; sello?: unknown }) {
+  async revisarSello(countId: string, body: { aisle_id?: unknown; sello?: unknown }): Promise<SelloRevisado> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     const { aisleId, sello } = validarPedidoDeSello(body);
     const uid = this.userId();
@@ -3004,7 +3029,7 @@ export class InventoryCountService {
 
       // Sello roto: se deshace cada captura viva del anaquel en la vuelta 1, a nombre de quien la hizo.
       const vivas = capturasVivasConNivel(capturas as unknown as Parameters<typeof capturasVivasConNivel>[0]);
-      const tocados = new Map<string, Record<string, any>>();
+      const tocados = new Map<string, FilaDeRenglon | undefined>();
       for (const c of vivas) {
         await trx('commercial.inventory_count_scan_log')
           .insert({
@@ -3067,7 +3092,7 @@ export class InventoryCountService {
   private async recalcularRenglon(
     trx: Knex.Transaction,
     countId: string,
-    item: Record<string, any>,
+    item: FilaDeRenglon,
     slot: string,
     uid: string,
   ): Promise<Map<string, CapturaDeConteo[]>> {

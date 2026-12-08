@@ -15,7 +15,7 @@ import { InventoryCountService } from './inventory-count.service';
 // `[ICR.Z1.17]` El código desconocido se anota para el supervisor (no cambia la respuesta).
 import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
-import type { ProductoIdentificado } from './inventory-count.service';
+import type { ProductoIdentificado, CorteDelPreconteo, SelloRevisado } from './inventory-count.service';
 import type { CapitanDelFolio } from './capitan-del-folio';
 import type { ResultadoDelBuscador } from './buscador-del-folio';
 import type {
@@ -190,7 +190,7 @@ export class InventoryCountController {
   @Post(':id/cut')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Cortar un folio en preconteo: foto del libro + hora de corte + congelar — ICR.PB.4' })
-  cut(@Param('id') id: string, @Body() body: { freeze_movements?: boolean }) {
+  cut(@Param('id') id: string, @Body() body: { freeze_movements?: boolean }): Promise<CorteDelPreconteo> {
     return this.service.cortarPreconteo(id, body ?? {});
   }
 
@@ -202,7 +202,7 @@ export class InventoryCountController {
   @Post(':id/seal')
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Revisar el sello de un anaquel preconteado (intacto · roto) — ICR.PB.4' })
-  seal(@Param('id') id: string, @Body() body: { aisle_id?: string; sello?: string }) {
+  seal(@Param('id') id: string, @Body() body: { aisle_id?: string; sello?: string }): Promise<SelloRevisado> {
     return this.service.revisarSello(id, body ?? {});
   }
 
