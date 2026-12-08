@@ -4638,10 +4638,13 @@ ${cal.nota}` : cal.nota } : {}),
     const perm = role === 'supervisor'
       ? 'COMMERCIAL_INVENTORY_SUPERVISAR'
       : 'COMMERCIAL_INVENTORY_CONTAR';
-    // ⭐ `[ICR.13+13.SUP]` (Edgar, 2026-12-08) El capitán natural de un 13+13 es el encargado de la tienda, y su rol
-    // trae ASIGNAR/AJUSTAR/VER, **no** SUPERVISAR. Se le deja elegir como supervisor del folio aunque no tenga la
-    // clave pesada: el panel es ciego y la llave para operarlo es la asignación (`SupervisorOAsignadoGuard`), no el
-    // teórico. No se vuelve universal como la de contadores: ser supervisor de folio es responsabilidad.
+    // ⭐ `[ICR.13+13.SUP2]` (Edgar, 2026-12-08, en el simulacro de La Piedad Abastos): *«en los inventarios no importa el
+    // rol anterior, sino el que se les asigne en ese momento»*. La lista de supervisores se vuelve UNIVERSAL, igual que la
+    // de contadores: cualquier persona activa e interna se puede asignar como supervisor del folio. La llave para operar el
+    // panel ciego ya era la asignación (`SupervisorOAsignadoGuard`), y `setAssignments` nunca pidió más que persona
+    // activa; sólo esta lista lo escondía. *Cifra: Jesús Carrillo (finanzas_operativo) no salía en el desplegable aunque
+    // el servidor lo aceptaba — 25 de ~263 internos eran elegibles.* `lider` y `puede_contar` se siguen devolviendo:
+    // informan (quién es encargado, quién trae la clave), ya no filtran.
     const LIDER_DEL_FOLIO = 'encargado_tienda';
     return this.tk.run(async (trx) => {
       const { rows } = await trx.raw(
@@ -4670,6 +4673,7 @@ ${cal.nota}` : cal.nota } : {}),
          )
          SELECT u.id, u.username, u.nombre, u.role_name, u.warehouse_code,
                 k.tiene AS puede_contar,
+                k.lider AS es_encargado,
                 fv.folio AS folio_vivo
            FROM identity.users u
            JOIN clave k ON k.id = u.id
@@ -4688,10 +4692,9 @@ ${cal.nota}` : cal.nota } : {}),
             -- cuentas de servicio. Medido: 263 internos de 286 activos.
             AND COALESCE(u.kind, 'interno') = 'interno'
             AND u.deleted_at IS NULL
-            -- Contador: universal. Supervisor: quien tenga la clave pesada O sea encargado de tienda (capitán).
-            AND (?::boolean OR k.tiene OR (?::boolean AND k.lider))
+            -- [ICR.13+13.SUP2] Contador y supervisor: universales. El papel lo da la asignación, no el rol.
           ORDER BY u.nombre NULLS LAST, u.username`,
-        [perm, perm, LIDER_DEL_FOLIO, LIDER_DEL_FOLIO, role === 'counter', role === 'supervisor'],
+        [perm, perm, LIDER_DEL_FOLIO, LIDER_DEL_FOLIO],
       );
       return rows;
     });
