@@ -51,6 +51,30 @@ export const NO_ES_13_13 = 'NO_ES_13_13';
 export const FOLIO_NO_SE_CUENTA = 'FOLIO_NO_SE_CUENTA';
 /** `[ICR.13+13.O6.C2]` Deuda con nombre: el barrido todavía no da de alta un producto que no está en el folio. */
 export const PRODUCTO_FUERA_DEL_FOLIO = 'PRODUCTO_FUERA_DEL_FOLIO';
+/** `[ICR.13+13.F]` Los códigos de la firma del acta (409 salvo `NO_PUEDE_FIRMAR`, que es 403). */
+export const CODIGOS_FIRMA_13 = {
+  noPuede: 'NO_PUEDE_FIRMAR',
+  noCumple: 'ACTA_NO_CUMPLE',
+  motor: 'MOTOR_NO_AL_DIA',
+  yaFirmada: 'ACTA_YA_FIRMADA',
+} as const;
+
+/**
+ * `[ICR.13+13.F]` La firma del acta 13+13, como la ve el panel. `puede_firmar` lo calcula el servidor para QUIEN
+ * pregunta (capitán del folio o clave de Dirección) y sólo con el folio contándose; el porqué va en `motivo`.
+ */
+export interface Firma13 {
+  firmada: boolean;
+  firmado_por: string | null;
+  firmado_en: string | null;
+  /** Con qué derecho firmó: `capitan` del folio o `direccion` (la clave). */
+  como: 'capitan' | 'direccion' | null;
+  puede_firmar: boolean;
+  /** Por qué quien pregunta no puede firmar todavía (o nunca). `null` si puede o si ya está firmada. */
+  motivo: string | null;
+  /** Quién es el capitán, para decir a quién buscar. */
+  capitan: string | null;
+}
 
 /** Lo que la pantalla del recontador muestra de una tarea. ⛔ Sin cantidades de nadie. */
 export interface TareaCiega13 {
@@ -118,6 +142,8 @@ export interface Estado13 {
   folio: { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean };
   pausa: { hasta: string; motivo: string | null } | null;
   acta: EstadoActa;
+  /** `[ICR.13+13.F]` La firma del acta (D-FIRMA: capitán del folio o Dirección). */
+  firma: Firma13;
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
   /**
    * `[ICR.13+13.RC]` Quien contó poco y el supervisor PUEDE mandar a «Recontar todo lo suyo» (vacío en los folios con
@@ -452,7 +478,8 @@ export class Recuento13Service {
   // ── Supervisor ────────────────────────────────────────────────────────────────────────────────────────────
 
   /** Cómo va el 13+13: veredictos, tareas, quién trae qué, acta y lo que el motor no pudo reconstruir. Sin cantidades. */
-  async estado(countId: string): Promise<Estado13> {
+  async estado(countId: string, tieneClaveDeFirma = false): Promise<Estado13> {
+    const uid = this.tenantCtx.get()?.userId ?? null;
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, false);
       await candado13(trx, countId, 'compartido');
@@ -493,6 +520,7 @@ export class Recuento13Service {
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
+        firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
         recuento_completo: {
           hasta: rec.a.cfg.parametros!.recuento_completo_hasta,
@@ -512,6 +540,104 @@ export class Recuento13Service {
         capturas_vs_count_1: { renglones: d.capturas_vs_count_1.renglones, no_cuadran: d.capturas_vs_count_1.no_cuadran.map((x) => x.item_id) },
       };
     });
+  }
+
+  // ── `[ICR.13+13.F]` La firma del acta ───────────────────────────────────────────────────────────────────────
+
+  /**
+   * Quién firmó, o si quien pregunta puede firmar y por qué no. ⛔ Lee la misma tabla que el acta de cobertura del
+   * total (`inventory_count_coverage_acts`, una fila por firma): un 13+13 se firma una sola vez (vuelta 1).
+   */
+  private async leerFirma(
+    trx: Knex.Transaction,
+    countId: string,
+    status: string,
+    uid: string | null,
+    tieneClave: boolean,
+    actaCumple: boolean,
+    motorAlDia: boolean,
+  ): Promise<Firma13> {
+    const f = (await trx('commercial.inventory_counts as c')
+      .leftJoin('identity.users as u', 'u.id', 'c.captain_user_id')
+      .where('c.id', countId)
+      .first('c.captain_user_id', trx.raw('COALESCE(u.nombre, u.username) AS capitan'))) as { captain_user_id: string | null; capitan: string | null } | undefined;
+    const capitan = f?.capitan ?? null;
+    const fila = (await trx('commercial.inventory_count_coverage_acts as g')
+      .leftJoin('identity.users as u', 'u.id', 'g.signed_by')
+      .where('g.count_id', countId)
+      .orderBy('g.signed_at', 'desc')
+      .first('g.signed_at', 'g.gate', trx.raw('COALESCE(u.nombre, u.username, g.signed_by::text) AS firmado_por'))) as
+      | { signed_at: Date | string; gate: { como?: string } | string | null; firmado_por: string }
+      | undefined;
+    if (fila) {
+      const gate = typeof fila.gate === 'string' ? (JSON.parse(fila.gate) as { como?: string }) : fila.gate;
+      const como = gate?.como === 'capitan' || gate?.como === 'direccion' ? gate.como : null;
+      return { firmada: true, firmado_por: fila.firmado_por, firmado_en: iso(fila.signed_at), como, puede_firmar: false, motivo: null, capitan };
+    }
+    const esCapitan = !!uid && f?.captain_user_id === uid;
+    const motivo = !esCapitan && !tieneClave
+      ? `El acta la firma ${capitan ? `el capitán (${capitan})` : 'el capitán del folio'} o Dirección.`
+      : !CONTABLES.includes(status)
+        ? `El folio ya no se está contando (${status}).`
+        : !motorAlDia
+          ? 'El sistema no ha terminado de repartir los recuentos: toca «Actualizar» en un minuto.'
+          : !actaCumple
+            ? 'El acta todavía no cumple sus 5 condiciones.'
+            : null;
+    return { firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: motivo === null, motivo, capitan };
+  }
+
+  /**
+   * `[ICR.13+13.F]` Firmar el acta 13+13 (D-FIRMA, Edgar 2026-12-08): el capitán del folio o Dirección, una sola firma,
+   * con la sesión (sin volver a pedir la contraseña).
+   *
+   * ⛔⛔ El acta se recalcula AQUÍ, con el folio bloqueado (candado exclusivo del 13+13 + la fila), en el instante de
+   * firmar: lo que la pantalla tenía no cuenta (ICR.UI.3). Si el motor no está al día, el acta del modelo no es la
+   * de la base: no se firma. Si no cumple, no se firma (firmar forzado con motivo NO está: es decisión de Edgar).
+   *
+   * Lo que hace la firma: guarda el acta tal como estaba y pasa el folio a `ready_to_reconcile` —ya no se cuenta ni
+   * se recuenta—. ⛔ No ajusta ninguna existencia: el ajuste del 13+13 (O15) todavía no existe. Un folio de prueba
+   * firmado se queda igual (no va a `reconciled`: `inventory-abc` lee los conciliados sin excluir la prueba y lo
+   * daría por contado en el ciclo ABC); se cancela cuando ya no sirva.
+   */
+  async firmarActa(countId: string, tieneClaveDeFirma: boolean): Promise<Firma13> {
+    const uid = this.userId();
+    await this.tk.run(async (trx: Knex.Transaction) => {
+      const folio = await this.folio13(trx, countId, false);
+      await candado13(trx, countId, 'exclusivo');
+      const f = (await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('status', 'captain_user_id')) as { status: string; captain_user_id: string | null };
+      const como: 'capitan' | 'direccion' | null = f.captain_user_id === uid ? 'capitan' : tieneClaveDeFirma ? 'direccion' : null;
+      if (!como)
+        throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_FIRMA_13.noPuede, message: 'El acta la firma el capitán del folio o Dirección.' });
+      const ya = await trx('commercial.inventory_count_coverage_acts').where({ count_id: countId }).first('id');
+      if (ya) throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.yaFirmada, message: `El acta de ${folio.folio} ya está firmada.` });
+      if (!CONTABLES.includes(f.status))
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: FOLIO_NO_SE_CUENTA, message: `El folio ${folio.folio} ya no se está contando (${f.status}): el acta se firma mientras se cuenta.` });
+      const rec = await reconstruir13(trx, countId);
+      const d = diagnosticar13(rec);
+      if (d.faltan.length || d.sobran.length)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.motor, message: 'El sistema no ha terminado de repartir los recuentos; vuelve a intentarlo en un minuto.' });
+      const acta = rec.r.folio.acta();
+      if (!acta.cumple) {
+        const faltan = acta.condiciones.filter((c) => !c.medida || !c.cumple).map((c) => `${c.numero}. ${c.nombre}`);
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.noCumple, message: `El acta no cumple: ${faltan.join('; ')}.` });
+      }
+      await trx('commercial.inventory_count_coverage_acts').insert({
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        count_id: countId,
+        pass: 1,
+        signed_by: uid,
+        read_at: trx.raw('clock_timestamp()'),
+        gate: JSON.stringify({ metodo: METODO_13_13, como, acta }),
+        created_by: uid,
+        updated_by: uid,
+      });
+      await trx('commercial.inventory_counts')
+        .where({ id: countId })
+        .update({ status: 'ready_to_reconcile', updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
+      this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${como})`);
+    });
+    return (await this.estado(countId, tieneClaveDeFirma)).firma;
   }
 
   /**

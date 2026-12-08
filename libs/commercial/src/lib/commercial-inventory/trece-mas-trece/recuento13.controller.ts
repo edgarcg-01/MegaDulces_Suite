@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
-import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
 import { Recuento13Service } from './recuento13.service';
-import type { Estado13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
+import type { Estado13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
 
@@ -20,6 +20,11 @@ import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from 
  *  · **Supervisor** (`estado`, `teorico`): `SUPERVISAR`, y el guard de ceguera de la clase las niega a quien cuenta
  *    o recuenta ESE folio (no están marcadas). `teorico` deja huella antes de responder (regla 6).
  */
+/** Lo que `RolesGuard` deja en el request: el mapa de claves FRESCO de la base (no el del JWT). */
+type ConClaves = { user?: { permissions?: Record<string, boolean> } };
+/** `[ICR.13+13.F]` ¿Trae la clave de Dirección para firmar? (El capitán lo decide el servicio con el folio.) */
+const tieneClaveDeFirma = (req: ConClaves): boolean => req?.user?.permissions?.[Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA] === true;
+
 @UseGuards(NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
 export class Recuento13Controller {
@@ -74,13 +79,28 @@ export class Recuento13Controller {
   }
 
   // `[ICR.13+13.O6.C3]` Sin cantidades: es LA pantalla del supervisor del folio, que en las demás rutas del folio es ciego.
+  // ⭐ `[ICR.13+13.F]` También la abre `FIRMAR_ACTA` (Dirección): sin cantidades, y es donde se firma el acta.
   @SupervisorDelFolioPuede()
   @Get(':id/trece/estado')
   @UseGuards(RolesGuard)
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
-  @ApiOperation({ summary: 'Cómo va el 13+13: veredictos, tareas, quién trae qué, acta y lo que el motor no reconstruyó. Sin cantidades — ICR.13+13' })
-  estado(@Param('id') id: string): Promise<Estado13> {
-    return this.service.estado(id);
+  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Cómo va el 13+13: veredictos, tareas, quién trae qué, acta, su firma y lo que el motor no reconstruyó. Sin cantidades — ICR.13+13' })
+  estado(@Param('id') id: string, @Req() req: ConClaves): Promise<Estado13> {
+    return this.service.estado(id, tieneClaveDeFirma(req));
+  }
+
+  /*
+    `[ICR.13+13.F]` Firmar el acta (D-FIRMA, Edgar 2026-12-08): el capitán del folio o Dirección (`FIRMAR_ACTA`), con la
+    sesión. La ruta la abre cualquiera de las dos claves; QUIÉN firma lo decide el servicio (capitán o clave), que además
+    recalcula el acta con el folio bloqueado. Marcada `SupervisorDelFolioPuede`: el capitán suele ser supervisor del folio.
+  */
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/acta/firmar')
+  @UseGuards(RolesGuard)
+  @RequireAnyPermission(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Firmar el acta 13+13 (capitán del folio o Dirección). Cierra el conteo; no ajusta existencia — ICR.13+13.F' })
+  firmarActa(@Param('id') id: string, @Req() req: ConClaves): Promise<Firma13> {
+    return this.service.firmarActa(id, tieneClaveDeFirma(req));
   }
 
   /*

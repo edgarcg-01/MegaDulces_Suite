@@ -100,6 +100,22 @@ export interface Estado13 {
    * de antes de RC no lo manda, y entonces no se ofrece nada.
    */
   recuento_completo?: { hasta: number; automatico: boolean; elegibles: { user_id: string; nombre: string | null; renglones: number }[] };
+  /**
+   * `[ICR.13+13.F]` La firma del acta (D-FIRMA, Edgar 2026-12-08): el capitán del folio o Dirección, una sola firma. Opcional: una
+   * API de antes de F no la manda, y entonces la pantalla no ofrece firmar.
+   */
+  firma?: Firma13;
+}
+
+/** `[ICR.13+13.F]` Quién firmó el acta, o por qué esta persona todavía no puede firmarla (`motivo`, en palabras del piso). */
+export interface Firma13 {
+  firmada: boolean;
+  firmado_por: string | null;
+  firmado_en: string | null;
+  como: 'capitan' | 'direccion' | null;
+  puede_firmar: boolean;
+  motivo: string | null;
+  capitan: string | null;
 }
 
 /** `[ICR.13+13.RC]` La respuesta de ordenar un recuento completo. */
@@ -150,6 +166,11 @@ export class TreceMasTreceApi {
   /** `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo que contó una persona (la muestra que tuviera se cancela). */
   recuentoCompleto(countId: string, userId: string): Observable<OrdenDeRecuento13> {
     return this.http.post<OrdenDeRecuento13>(`${this.base}/${countId}/trece/recuento-completo`, { user_id: userId });
+  }
+
+  /** `[ICR.13+13.F]` Firma el acta: el servidor la recalcula al firmar; el folio deja de contarse. No ajusta existencias. */
+  firmarActa(countId: string): Observable<Firma13> {
+    return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, {});
   }
 
   /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */

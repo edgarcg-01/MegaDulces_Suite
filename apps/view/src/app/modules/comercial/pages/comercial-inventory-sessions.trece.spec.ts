@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  LINEA_DEL_13_13, METODOS_DEL_TOTAL, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio, enPreconteoDeBodega,
+  LINEA_DEL_13_13, METODOS_DEL_TOTAL, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio, rutaDeLaFirma, enPreconteoDeBodega,
 } from './comercial-inventory-sessions.component';
 
 /**
@@ -92,12 +92,35 @@ describe('[ICR.13+13.O6.C3] cada 13+13 en curso se abre en su panel', () => {
     expect(rutaDelFolio({ id: 'f', status: 'cancelled', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f']);
     expect(rutaDelFolio({ id: 'f', status: 'counting', method: 'dos_vueltas' })).toEqual(['/almacen/inventory/sessions', 'f']);
     expect(rutaDelFolio({ id: 'f', status: 'counting' })).toEqual(['/almacen/inventory/sessions', 'f']);
+    // [ICR.13+13.F] Con el acta firmada, el panel dice quién y cuándo; un total por reconciliar sigue en su detalle.
+    expect(rutaDelFolio({ id: 'f', status: 'ready_to_reconcile', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f', 'trece']);
+    expect(rutaDelFolio({ id: 'f', status: 'ready_to_reconcile', method: 'dos_vueltas' })).toEqual(['/almacen/inventory/sessions', 'f']);
   });
 
   it('⛔ la fila, su folio, su botón «Abrir» y el teclado van al MISMO lugar', () => {
-    expect(fuente.split('multitarea.enlaceDetalle(rutaDelFolio(c))').length - 1).toBe(3);
-    expect(fuente).toContain('this.router.navigate(rutaDelFolio(c));');
+    // [ICR.13+13.F] Los cuatro salen de UN solo lugar, enlaceDe(c): quien supervisa va a rutaDelFolio; quien sólo firma, a rutaDeLaFirma.
+    expect(fuente.split('multitarea.enlaceDetalle(enlaceDe(c)!)').length - 1).toBe(1);
+    expect(fuente.split('@if (enlaceDe(c); as ruta)').length - 1).toBe(2);
+    expect(fuente.split('multitarea.enlaceDetalle(ruta)').length - 1).toBe(2);
+    expect(fuente).toContain('const ruta = this.enlaceDe(c);');
+    expect(fuente).toContain('if (this.puedeSupervisar()) return rutaDelFolio(c);');
+    expect(fuente).not.toContain('multitarea.enlaceDetalle(rutaDelFolio(c))');
     expect(fuente).not.toContain("multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id])");
+  });
+});
+
+describe('[ICR.13+13.F] quien sólo firma el acta (Dirección) llega al panel del 13+13 y a nada más', () => {
+  it('un 13+13 que se cuenta o ya se firmó lleva al panel; el preconteo, otro método o un cancelado, a ningún lado', () => {
+    for (const status of ['counting', 'review', 'ready_to_reconcile'])
+      expect(rutaDeLaFirma({ id: 'f', status, method: 'trece_mas_trece' }), status).toEqual(['/almacen/inventory/sessions', 'f', 'trece']);
+    expect(rutaDeLaFirma({ id: 'f', status: 'open', method: 'trece_mas_trece' })).toBeNull();
+    expect(rutaDeLaFirma({ id: 'f', status: 'cancelled', method: 'trece_mas_trece' })).toBeNull();
+    expect(rutaDeLaFirma({ id: 'f', status: 'counting', method: 'dos_vueltas' })).toBeNull();
+    expect(rutaDeLaFirma({ id: 'f', status: 'counting' })).toBeNull();
+  });
+  it('sin enlace y sin ASIGNAR, la fila no abre el diálogo de asignar (le contestaría 403)', () => {
+    expect(fuente).toContain('(click)="enlaceDe(c) || !canAssign() ? null : abrirAsignar(c)"');
+    expect(fuente).toContain('else if (this.canAssign()) this.abrirAsignar(c);');
   });
 });
 

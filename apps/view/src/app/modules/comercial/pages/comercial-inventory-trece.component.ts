@@ -79,7 +79,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           @if (cargadoEn()) { <app-freshness-pill measures="fetch" [since]="cargadoEn()" label="Leído" /> }
           <p-button label="Actualizar" icon="pi pi-refresh" [outlined]="true" size="small" [loading]="cargando()" (onClick)="cargar()" />
           <app-context-help topic="inventario-13-13" />
-          @if (estado() && !soySupervisor()) {
+          @if (estado() && !soySupervisor() && !soloFirma()) {
             <a [routerLink]="['/almacen/inventory/sessions', countId]" class="t13-liga">Detalle del folio</a>
           }
         </div>
@@ -123,7 +123,28 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               {{ veredicto().titulo }}
             </p>
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
-            @if (veredicto().tono === 'cumple') { <p class="t13-v-det">La firma del acta 13+13 todavía no está en la Suite.</p> }
+            <!-- [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez. El servidor la recalcula al firmar. -->
+            @if (e.firma; as fi) {
+              @if (fi.firmada) {
+                <p class="t13-v-det"><b>Acta firmada</b> por {{ fi.firmado_por || 'sin nombre' }}{{ fi.como === 'direccion' ? ' (Dirección)' : fi.como === 'capitan' ? ' (capitán)' : '' }}
+                  el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
+                <p class="t13-gris">El ajuste en Kepler todavía no está en la Suite.</p>
+              } @else if (fi.puede_firmar) {
+                @if (confirmarFirma()) {
+                  <div class="t13-motivos" role="group" aria-label="Confirmar la firma del acta">
+                    <span class="t13-gris">Al firmar se cierra el conteo: ya no se aceptan capturas ni recuentos. No cambia la existencia.</span>
+                    <p-button label="Firmar ahora" icon="pi pi-check" [loading]="firmando()" [disabled]="firmando()" (onClick)="firmarActa()" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="firmando()" (onClick)="confirmarFirma.set(false)" />
+                  </div>
+                } @else {
+                  <p-button label="Firmar el acta" icon="pi pi-pencil" (onClick)="confirmarFirma.set(true)" styleClass="t13-v-btn" />
+                }
+              } @else if (veredicto().tono === 'cumple' && fi.motivo) {
+                <p class="t13-v-det">{{ fi.motivo }}</p>
+              }
+            } @else if (veredicto().tono === 'cumple') {
+              <p class="t13-v-det">Este servidor todavía no firma el acta: falta actualizarlo.</p>
+            }
             @if (puedeTercerConteo()) {
               <p-button label="Hacer un tercer conteo" icon="pi pi-mobile" (onClick)="irARecontar()" styleClass="t13-v-btn" />
             }
@@ -285,6 +306,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             </div>
           </section>
 
+          @if (!soloFirma()) {
           <section class="t13-sec" aria-labelledby="t13-anaq">
             <h2 id="t13-anaq" class="t13-h2">Anaqueles</h2>
             @if (tableroFalla()) {
@@ -319,6 +341,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               }
             }
           </section>
+          }
 
           @if (e.inconsistencias.length || e.no_modelado.length || e.capturas_vs_count_1.no_cuadran.length) {
             <details class="t13-det">
@@ -333,6 +356,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             </details>
           }
 
+          @if (!soloFirma()) {
           <details class="t13-det">
             <summary>Ver el teórico de un producto</summary>
             <p class="t13-aviso" role="note"><i class="pi pi-eye" aria-hidden="true"></i>
@@ -371,6 +395,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               }
             }
           </details>
+          }
         }
       </app-load-state>
     </div>
@@ -574,6 +599,14 @@ export class ComercialInventoryTreceComponent {
     () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
   );
   readonly confirmarCorte = signal(false);
+  /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
+  readonly confirmarFirma = signal(false);
+  readonly firmando = signal(false);
+  /**
+   * `[ICR.13+13.F]` Quien entra sólo con `FIRMAR_ACTA` (Dirección): ve el acta y la firma, y no el tablero, la reserva de
+   * bodega ni el teórico — esos endpoints piden `SUPERVISAR` y le contestarían 403, que el panel pintaría como «NO MEDIDO».
+   */
+  readonly soloFirma = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] !== true);
   readonly cortando = signal(false);
   /** Los sellos que nadie ha revisado. Sin tablero, ninguno se afirma (la condición 1 del acta lo sigue diciendo). */
   readonly sellos = computed(() => (this.tableroFalla() ? [] : sellosPorRevisar((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])));
@@ -609,6 +642,7 @@ export class ComercialInventoryTreceComponent {
           this.error.set(e?.status === 403 ? 'No tienes permiso para supervisar este folio.' : e?.status === 404 ? 'Ese folio no existe.' : e?.error?.code === 'NO_ES_13_13' ? 'Este folio no es un inventario 13+13.' : textoDeError(e));
         },
       });
+    if (this.soloFirma()) return;
     // `[ICR.PB.2]` Best-effort: si falla, el panel sigue; lo que no hace es afirmar que no hay reserva.
     this.svc
       .inventoryListAssignments(this.countId)
@@ -633,7 +667,30 @@ export class ComercialInventoryTreceComponent {
   }
 
   textoDeStatus(s: string): string {
-    return ({ open: 'en preconteo de bodega', counting: 'contando', review: 'en revisión', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
+    return ({ open: 'en preconteo de bodega', counting: 'contando', review: 'en revisión', ready_to_reconcile: 'acta firmada', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
+  }
+
+  /** `[ICR.13+13.F]` Firma el acta. El servidor decide (capitán o Dirección, acta que cumple, motor al día); aquí sólo se dice. */
+  firmarActa(): void {
+    if (this.firmando()) return;
+    this.firmando.set(true);
+    this.api
+      .firmarActa(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.firmando.set(false);
+          this.confirmarFirma.set(false);
+          this.toast.add({ severity: 'success', summary: 'Acta firmada', detail: 'El conteo quedó cerrado. El ajuste en Kepler todavía no está en la Suite.', life: 8000 });
+          this.cargar();
+        },
+        error: (e) => {
+          this.firmando.set(false);
+          this.confirmarFirma.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });
+          this.cargar();
+        },
+      });
   }
 
   irARecontar(): void {

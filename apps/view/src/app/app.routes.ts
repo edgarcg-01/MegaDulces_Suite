@@ -2301,7 +2301,8 @@ export const routes: Routes = [
         // lo tienen, y esta pantalla además abre y congela almacenes.
         path: 'inventory/sessions',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-sessions.component').then(m => m.ComercialInventorySessionsComponent),
-        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR)]
+        // [ICR.13+13.F] También FIRMAR_ACTA: Dirección llega por aquí al panel del 13+13 para firmar el acta.
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)]
       },
       {
         // Fase I.3 — supervisor: detalle del folio + reconciliación.
@@ -2315,8 +2316,9 @@ export const routes: Routes = [
         // ⭐ `[ICR.13+13.O6.C3]` El supervisor del 13+13: qué detiene el acta, lo que espera y quién trae qué. Ciega
         // (`trece/estado` no trae cantidades). Sólo se asigna como supervisor a quien tiene SUPERVISAR.
         path: 'inventory/sessions/:id/trece',
+        // [ICR.13+13.F] También FIRMAR_ACTA (Dirección): ve el acta y la firma; no el tablero ni el teórico.
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-trece.component').then(m => m.ComercialInventoryTreceComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)]
       },
       {
         // [ICR.Z1.9] [ICR.Z7] Ajuste y exportación a Kepler del inventario total (agente E). Leer

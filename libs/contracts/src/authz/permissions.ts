@@ -232,6 +232,10 @@ export enum Permission {
   //    abre una pantalla: habilita UNA accion dentro del Anden. Se asigna desde /admin/roles,
   //    que enumera por PERMISSION_META, no por el arbol.
   COMMERCIAL_INVENTORY_CANCELAR_CONTEO = 'COMMERCIAL_INVENTORY_CANCELAR_CONTEO',
+  // `[ICR.13+13.F]` (D-FIRMA, Edgar 2026-12-08) El acta de un 13+13 la firma el capitán del folio O Dirección.
+  // Al capitán lo dice el folio (`captain_user_id`); a Dirección, esta clave, que se reparte por migración al
+  // rol `direccion`. Abre el panel 13+13 (sin cantidades) para firmar; no supervisa ni recuenta.
+  COMMERCIAL_INVENTORY_FIRMAR_ACTA = 'COMMERCIAL_INVENTORY_FIRMAR_ACTA',
   // Auditor de recepción por caducidad (Fase WMS-REC, ADR-044): captura foto+OCR + semáforo en la puerta
   COMMERCIAL_INVENTORY_RECIBIR = 'COMMERCIAL_INVENTORY_RECIBIR',
   // Control de Caducidades (Fase P2.6): inspección de anaquel + captura de caducidad → FEFO

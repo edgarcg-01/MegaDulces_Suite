@@ -81,7 +81,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: ID }), queryParamMap: convertToParamMap({}) } } },
-        { provide: AuthService, useValue: { user: signal({ sub: o.yo ?? 'u-sup', username: 'sara', permissions: o.permisos ?? {} }) } },
+        { provide: AuthService, useValue: { user: signal({ sub: o.yo ?? 'u-sup', username: 'sara', permissions: { COMMERCIAL_INVENTORY_SUPERVISAR: true, ...(o.permisos ?? {}) } }) } },
       ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
@@ -607,5 +607,106 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     f.detectChanges();
     expect(recontarAna(f)).toBeTruthy();
     expect(boton(f, 'Sí, recontar todo')).toBeUndefined();
+  });
+
+  // ── [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez ─────────────────────────────
+  const actaQueCumple = (): Estado13['acta'] => ({
+    cumple: true,
+    condiciones: [1, 2, 3, 4, 5].map((numero) => ({ numero, nombre: `Condición ${numero}`, medida: true, cumple: true, detalle: 'bien' })),
+    exactitud: { medida: true, inferior: 0.97, verificados: 13, sin_verificar: 0, universo: 13, muestra: { aciertos: 13, revisados: 13 } },
+  });
+  const sinFirmar = (o: Partial<NonNullable<Estado13['firma']>> = {}): NonNullable<Estado13['firma']> => ({
+    firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: true, motivo: null, capitan: 'Carlos', ...o,
+  });
+  const firmada: NonNullable<Estado13['firma']> = {
+    firmada: true, firmado_por: 'Edgar', firmado_en: '2026-12-08T18:30:00.000Z', como: 'direccion', puede_firmar: false, motivo: null, capitan: 'Carlos',
+  };
+
+  it('[F] con el acta que cumple y quien puede firmar: «Firmar el acta» pide confirmar, y con doble toque manda UNA firma y relee', async () => {
+    const f = await montar({ e: estado({ acta: actaQueCumple(), firma: sinFirmar() }) });
+    expect(texto(f)).toContain('El acta cumple sus 5 condiciones.');
+    expect(texto(f)).not.toContain('todavía no está en la Suite');
+    boton(f, 'Firmar el acta')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/acta/firmar')).length).toBe(0); // el primer toque sólo pregunta
+    expect(texto(f)).toContain('Al firmar se cierra el conteo: ya no se aceptan capturas ni recuentos. No cambia la existencia.');
+    const si = boton(f, 'Firmar ahora')!;
+    si.click();
+    si.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/acta/firmar`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({});
+    rs[0].flush(firmada);
+    expect(responder('/trece/estado', estado({ folio: { ...estado().folio, status: 'ready_to_reconcile' }, acta: actaQueCumple(), firma: firmada }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    const t = texto(f);
+    expect(t).toContain('Acta firmada por Edgar (Dirección)');
+    expect(t).toContain('El conteo quedó cerrado.');
+    expect(t).toContain('El ajuste en Kepler todavía no está en la Suite.');
+    expect(t).toContain('acta firmada'); // el estado del folio, en palabras (no «ready_to_reconcile»)
+    expect(t).not.toContain('ready_to_reconcile');
+    expect(boton(f, 'Firmar el acta')).toBeUndefined();
+  });
+
+  it('[F] «Todavía no» no firma', async () => {
+    const f = await montar({ e: estado({ acta: actaQueCumple(), firma: sinFirmar() }) });
+    boton(f, 'Firmar el acta')!.click();
+    f.detectChanges();
+    boton(f, 'Todavía no')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/acta/firmar')).length).toBe(0);
+    expect(boton(f, 'Firmar el acta')).toBeTruthy();
+  });
+
+  it('[F] si el servidor la rechaza, se dice y se relee', async () => {
+    const f = await montar({ e: estado({ acta: actaQueCumple(), firma: sinFirmar() }) });
+    boton(f, 'Firmar el acta')!.click();
+    f.detectChanges();
+    boton(f, 'Firmar ahora')!.click();
+    http.expectOne((r) => r.url.endsWith('/acta/firmar')).flush({ code: 'MOTOR_NO_AL_DIA', message: 'El sistema no ha terminado de repartir los recuentos; vuelve a intentarlo en un minuto.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado({ acta: actaQueCumple(), firma: sinFirmar() }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(boton(f, 'Firmar ahora')).toBeUndefined();
+    expect(boton(f, 'Firmar el acta')).toBeTruthy();
+  });
+
+  it('⛔ [F] quien no puede firmar no ve el botón: ve por qué, en palabras del servidor', async () => {
+    const f = await montar({ e: estado({ acta: actaQueCumple(), firma: sinFirmar({ puede_firmar: false, motivo: 'El acta la firma el capitán (Carlos) o Dirección.' }) }) });
+    expect(texto(f)).toContain('El acta la firma el capitán (Carlos) o Dirección.');
+    expect(boton(f, 'Firmar el acta')).toBeUndefined();
+  });
+
+  it('[F] NEGATIVA: con el acta que no cumple no hay botón aunque el servidor lo permitiera, ni se repite el motivo', async () => {
+    const f = await montar({ e: estado({ firma: sinFirmar({ puede_firmar: false, motivo: 'El acta todavía no cumple sus 5 condiciones.' }) }) });
+    expect(texto(f)).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos');
+    expect(texto(f)).not.toContain('El acta todavía no cumple sus 5 condiciones.');
+    expect(boton(f, 'Firmar el acta')).toBeUndefined();
+  });
+
+  it('[F] una API de antes de la firma (sin «firma»): no se ofrece firmar y se dice por qué', async () => {
+    const f = await montar({ e: estado({ acta: actaQueCumple() }) });
+    expect(texto(f)).toContain('Este servidor todavía no firma el acta: falta actualizarlo.');
+    expect(boton(f, 'Firmar el acta')).toBeUndefined();
+  });
+
+  it('⛔ [F] quien sólo firma (Dirección, sin SUPERVISAR): ve el acta y la firma; no pide el tablero, la reserva ni el teórico', async () => {
+    const f = await montar({
+      yo: 'u-direccion',
+      e: estado({ acta: actaQueCumple(), firma: sinFirmar() }),
+      permisos: { COMMERCIAL_INVENTORY_SUPERVISAR: false, COMMERCIAL_INVENTORY_FIRMAR_ACTA: true },
+    });
+    const t = texto(f);
+    expect(boton(f, 'Firmar el acta')).toBeTruthy();
+    expect(t).not.toContain('Ver el teórico de un producto');
+    expect(t).not.toContain('NO MEDIDO: no se pudo leer el tablero');
+    expect(t).not.toContain('Detalle del folio');
+    expect(f.nativeElement.querySelector('#t13-anaq')).toBeNull();
+    // Montar no pidió ni el tablero ni la reserva (afterEach verifica que no quedó ninguna petición sin contestar).
+    expect(http.match((r) => r.url.includes('/rack/board') || r.url.includes('/assignments')).length).toBe(0);
   });
 });

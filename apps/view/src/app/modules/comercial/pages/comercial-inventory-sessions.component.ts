@@ -254,8 +254,18 @@ export function hayCambiosAlAsignar(
  */
 export function rutaDelFolio(c: { id: string; status: string; method?: string | null }): string[] {
   // `[ICR.PB.4]` 'open' = 13+13 en preconteo de bodega: también se lleva desde su panel (ahí se corta).
-  const enCurso = c.status === 'open' || c.status === 'counting' || c.status === 'review';
+  // `[ICR.13+13.F]` 'ready_to_reconcile' = el acta 13+13 ya está firmada: su panel dice quién y cuándo.
+  const enCurso = c.status === 'open' || c.status === 'counting' || c.status === 'review' || c.status === 'ready_to_reconcile';
   return c.method === METODO_13_13 && enCurso ? ['/almacen/inventory/sessions', c.id, 'trece'] : ['/almacen/inventory/sessions', c.id];
+}
+
+/**
+ * `[ICR.13+13.F]` A dónde lleva la fila a quien sólo FIRMA el acta (Dirección, sin SUPERVISAR): al panel del 13+13 que
+ * se está contando o ya se firmó. Cualquier otro folio no es suyo (el detalle pide SUPERVISAR): `null`, la fila no lleva.
+ */
+export function rutaDeLaFirma(c: { id: string; status: string; method?: string | null }): string[] | null {
+  const firmable = c.status === 'counting' || c.status === 'review' || c.status === 'ready_to_reconcile';
+  return c.method === METODO_13_13 && firmable ? ['/almacen/inventory/sessions', c.id, 'trece'] : null;
 }
 
 /** `[ICR.13+13.O6.C3]` Quien queda a la vez en «Contadores» y «Recontadores de fuera» (el servidor lo niega con 409). */
@@ -319,14 +329,14 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             class="comm-row-clickable"
             role="button"
             tabindex="0"
-            [attr.aria-label]="puedeSupervisar() ? ('Abrir folio ' + c.folio) : ('Asignar quién cuenta el folio ' + c.folio)"
-            [routerLink]="puedeSupervisar() ? multitarea.enlaceDetalle(rutaDelFolio(c)) : null"
-            (click)="puedeSupervisar() ? null : abrirAsignar(c)"
+            [attr.aria-label]="enlaceDe(c) ? ('Abrir folio ' + c.folio) : ('Asignar quién cuenta el folio ' + c.folio)"
+            [routerLink]="enlaceDe(c) ? multitarea.enlaceDetalle(enlaceDe(c)!) : null"
+            (click)="enlaceDe(c) || !canAssign() ? null : abrirAsignar(c)"
             (keydown.enter)="activarFila(c)"
             (keydown.space)="$event.preventDefault(); activarFila(c)">
             <td role="cell" data-label="Folio" class="in-mono">
-              @if (puedeSupervisar()) {
-                <a class="surf-cell-link" [routerLink]="multitarea.enlaceDetalle(rutaDelFolio(c))" [target]="multitarea.target()" (click)="$event.stopPropagation()">{{ c.folio }}</a>
+              @if (enlaceDe(c); as ruta) {
+                <a class="surf-cell-link" [routerLink]="multitarea.enlaceDetalle(ruta)" [target]="multitarea.target()" (click)="$event.stopPropagation()">{{ c.folio }}</a>
               } @else {
                 {{ c.folio }}
               }
@@ -387,8 +397,8 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
               @if (canAssign() && !esCerrado(c)) {
                 <button pButton size="small" [text]="true" severity="secondary" (click)="$event.stopPropagation(); abrirAsignar(c)"><span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span><span class="p-button-label">Asignar</span></button>
               }
-              @if (puedeSupervisar()) {
-                <a pButton size="small" [text]="true" [routerLink]="multitarea.enlaceDetalle(rutaDelFolio(c))" [target]="multitarea.target()" (click)="$event.stopPropagation()"><span class="p-button-icon p-button-icon-left pi pi-arrow-right" aria-hidden="true"></span><span class="p-button-label">Abrir</span></a>
+              @if (enlaceDe(c); as ruta) {
+                <a pButton size="small" [text]="true" [routerLink]="multitarea.enlaceDetalle(ruta)" [target]="multitarea.target()" (click)="$event.stopPropagation()"><span class="p-button-icon p-button-icon-left pi pi-arrow-right" aria-hidden="true"></span><span class="p-button-label">Abrir</span></a>
               }
             </td>
           </tr>
@@ -871,6 +881,8 @@ export class ComercialInventorySessionsComponent {
    * tiene que contar igual que uno por rol.
    */
   puedeSupervisar = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true);
+  /** `[ICR.13+13.F]` Dirección firma el acta 13+13 sin supervisar: entra a la lista para llegar al panel. */
+  puedeFirmar = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA] === true);
 
   /**
    * `[IC.23]` La asignación vive ACÁ, en un diálogo de la lista, y no en una pantalla aparte.
@@ -950,8 +962,15 @@ export class ComercialInventorySessionsComponent {
   /** Enter/espacio sobre la fila hace lo MISMO que el clic. Si divergieran, el teclado
    *  mandaría al encargado a una pantalla que le contesta 403. */
   activarFila(c: InventoryCount) {
-    if (this.puedeSupervisar()) this.router.navigate(rutaDelFolio(c));
-    else this.abrirAsignar(c);
+    const ruta = this.enlaceDe(c);
+    if (ruta) this.router.navigate(ruta);
+    else if (this.canAssign()) this.abrirAsignar(c);
+  }
+
+  /** `[ICR.13+13.F]` A dónde lleva la fila: quien supervisa, a su pantalla; quien sólo firma, al panel del 13+13. */
+  enlaceDe(c: InventoryCount): string[] | null {
+    if (this.puedeSupervisar()) return rutaDelFolio(c);
+    return this.puedeFirmar() ? rutaDeLaFirma(c) : null;
   }
 
   /** Un folio cerrado no se re-asigna: `setAssignments` lo rechaza con 409. */

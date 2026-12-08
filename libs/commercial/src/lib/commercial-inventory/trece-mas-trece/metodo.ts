@@ -19,7 +19,7 @@ export const METODO_13_13 = 'trece_mas_trece' as const;
 export interface ParametrosDelMetodo {
   version: 1 | 2;
   parametros: Parametros13;
-  /** Quién firma el acta (D-F13: Edgar). */
+  /** El firmante que se fijó al abrir. ⛔ Ya no decide quién firma: desde D-FIRMA (2026-12-08) firma el capitán del folio o Dirección (`[ICR.13+13.F]`). */
   firmante_user_id: string | null;
 }
 
