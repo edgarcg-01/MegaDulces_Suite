@@ -543,9 +543,10 @@ fi
 # causa comprobada de una caída, y un despliegue que no entra es infinitamente más barato que una
 # base de datos desalojada.
 #
-# El piso es 55 GB y no 49: el kubelet marca `DiskPressure` por debajo del **10% de `nodefs`**
-# (49 GB en los 492 de `md`), y un despliegue se come ~4 GB. Frenar en 49 sería frenar cuando ya
-# es tarde.
+# El piso es 55 GB: el kubelet desaloja por debajo del **5 % de `nodefs`** (`evictionHard`, leído
+# de `configz` el 2026-12-08; antes este comentario decía 10 %, y era falso), y un despliegue se
+# come ~4 GB. Desde [OPS.DISCO.5] (2026-12-08) `/` mide 749 GB: el 5 % son 37 GB y el piso queda
+# 18 GB por encima. Si el disco vuelve a crecer, este número se recalcula.
 PISO_DEPLOY_GB="${AUTO_DEPLOY_PISO_GB:-55}"
 libre_gb_ad() { df -BG --output=avail / 2>/dev/null | tail -1 | tr -dc '0-9'; }
 
