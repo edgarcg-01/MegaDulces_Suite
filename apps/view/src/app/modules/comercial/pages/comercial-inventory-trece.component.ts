@@ -25,6 +25,8 @@ import {
   llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
   estaEnPreconteo, sellosPorRevisar, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
   avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto, type TableroDelPreconteo,
+  enLaManoDelTablero, queHaceElRecontador, puedeIrAComer, sigueEnElFolio, ultimoCierre, textoDeComida, TEXTO_PUEDE_IR_A_COMER,
+  atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel,
 } from './trece-panel.logic';
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
@@ -234,6 +236,39 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 }
               </ul>
             }
+
+            <!-- [ICR.13+13.E14] Lo que nadie del equipo puede recontar sin ser quien lo contó. El supervisor del folio (o el
+                 capitán) autoriza, una por una, a quien lo contó; nunca es automático y queda en el acta. -->
+            @if (atoradas().length) {
+              <h3 class="t13-h3">Sin quién lo recuente · {{ atoradas().length }}</h3>
+              <ul class="t13-lista">
+                @for (t of atoradas(); track t.tarea_id) {
+                  <li>
+                    <span><b>{{ t.titulo }}</b>@if (t.autorizados) { · autorizado a {{ t.autorizados }} } @else if (!t.candidatos.length) { · nadie del equipo puede hacerlo }</span>
+                    @if (puedeAutorizar() && t.candidatos.length) {
+                      @if (elegida()?.tarea_id === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Autorizar a ' + elegida()?.nombre">
+                          <span class="t13-gris">{{ elegida()?.nombre }} lo contó y podrá recontarlo. Queda en el acta.</span>
+                          <p-button label="Sí, autorizar" size="small" severity="secondary" [loading]="!!autorizando()" [disabled]="!!autorizando()" (onClick)="autorizarExcepcion()" />
+                          <p-button label="No" size="small" [text]="true" [disabled]="!!autorizando()" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else if (eligiendo() === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Quién recuenta ' + t.titulo">
+                          <span class="t13-gris">¿Quién lo recuenta?</span>
+                          @for (c of t.candidatos; track c.user_id) {
+                            <p-button [label]="c.nombre" size="small" [outlined]="true" severity="secondary" (onClick)="elegida.set({ tarea_id: t.tarea_id, user_id: c.user_id, nombre: c.nombre })" />
+                          }
+                          <p-button label="No" size="small" [text]="true" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else {
+                        <p-button label="Autorizar excepción" size="small" [outlined]="true" severity="secondary" [disabled]="!!autorizando()"
+                                  (onClick)="empezarExcepcion(t)" [ariaLabel]="'Autorizar excepción en ' + t.titulo" />
+                      }
+                    }
+                  </li>
+                }
+              </ul>
+            }
           </section>
 
           <!-- Terciario: las condiciones del acta -->
@@ -247,18 +282,29 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 </li>
               }
             </ol>
+            <!-- [ICR.13+13.E14] Las excepciones autorizadas van con el acta: nunca se esconden. -->
+            @if (excepciones().length) {
+              <h3 class="t13-h3">Excepciones autorizadas · {{ excepciones().length }}</h3>
+              <ul class="t13-lista">
+                @for (x of excepciones(); track x.tarea_id + x.user_id) {
+                  <li><span>{{ x.texto }} · {{ x.en | date: 'HH:mm' : 'America/Mexico_City' }}</span></li>
+                }
+              </ul>
+            }
           </section>
           }
 
           <section class="t13-sec" aria-labelledby="t13-gente">
             <h2 id="t13-gente" class="t13-h2">Personas</h2>
+            <!-- [ICR.13+13.COMIDA] Sólo si alguien puede ir a comer (nada tomado): a quién, y cuántos a la vez. -->
+            @if (comida(); as m) { <p class="t13-comida" role="status">{{ m }}</p> }
             <div class="t13-gente">
               <div>
                 <h3 class="t13-h3">Contadores · {{ e.contadores.length }}</h3>
                 <ul class="t13-lista">
                   @for (c of contadores(); track c.user_id) {
                     <li>
-                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City')) : c.ahora }}@if (c.bodega) { · cuenta la bodega }</span>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                       <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
                       @if (c.recontar !== null) {
@@ -292,7 +338,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <div>
                 <h3 class="t13-h3">Recontadores de fuera · {{ e.recontadores.length }}</h3>
                 <ul class="t13-lista">
-                  @for (r of e.recontadores; track r.user_id) { <li>{{ r.nombre || 'Sin nombre' }}</li> }
+                  @for (r of recontadores(); track r.user_id) { <li><span><b>{{ r.nombre }}</b>@if (r.ahora) { · {{ r.ahora }} }</span></li> }
                   @empty { <li class="t13-nada">Sin recontadores: los recuentos los toma sólo el supervisor.</li> }
                 </ul>
                 <h3 class="t13-h3">Supervisores · {{ e.supervisores.length }}</h3>
@@ -442,6 +488,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       /* [ICR.PB.4] Intacto y Roto, separados: se tocan de pie frente al anaquel. Los 44 px en táctil, abajo (.t13 .p-button). */
       .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
+      .t13-comida { margin: 0 0 var(--sp-2); color: var(--text-main); font-size: var(--fs-body); }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
       .t13-det summary:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
@@ -523,6 +570,15 @@ export class ComercialInventoryTreceComponent {
   );
   readonly confirmarRecuento = signal<string | null>(null);
   readonly ordenandoRecuento = signal<string | null>(null);
+  /** `[ICR.13+13.E14]` Lo que nadie puede recontar sin excepción, y las excepciones ya autorizadas (van con el acta). */
+  readonly atoradas = computed(() => atoradasDelPanel(this.estado()?.atoradas));
+  readonly excepciones = computed(() => (this.estado()?.excepciones ?? []).map((x) => ({ ...x, texto: textoDeExcepcion(x) })));
+  /** La decide el servidor: supervisor del folio o capitán, con el folio contándose. */
+  readonly puedeAutorizar = computed(() => this.estado()?.puede_autorizar_excepcion === true);
+  /** La tarea para la que se elige quién la recuenta, y la persona elegida (falta confirmar). */
+  readonly eligiendo = signal<string | null>(null);
+  readonly elegida = signal<{ tarea_id: string; user_id: string; nombre: string } | null>(null);
+  readonly autorizando = signal<string | null>(null);
   /**
    * `[EA.1.5]` El tercer conteo sólo lo hace un supervisor del folio. Si quien mira es el ÚNICO, ver el teórico deja ese
    * producto sin quién lo recuente y el acta no cierra: el aviso lo dice y ver el teórico pide un segundo toque.
@@ -535,19 +591,38 @@ export class ComercialInventoryTreceComponent {
   );
   readonly confirmarTeoricoDe = signal<string | null>(null);
   readonly puedeTercerConteo = computed(() => this.soySupervisor() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa);
+  /** `[ICR.13+13.E8]` Los anaqueles del tablero; `null` = sin tablero (no se afirma qué hace nadie). */
+  private readonly racksLeidos = computed(() => (this.tableroFalla() ? null : (this.tablero()?.racks ?? null)));
+  /** `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada quien trae en la mano fuera de su anaquel; `null` = no se sabe. */
+  private readonly mano = computed(() => (this.tableroFalla() ? null : enLaManoDelTablero(this.tablero())));
+  /** `[ICR.13+13.COMIDA]` Mandar a comer sólo se propone con el folio vivo (en preconteo, contando o en revisión). */
+  private readonly folioVivo = computed(() => FOLIO_VIVO.includes(this.estado()?.folio.status ?? ''));
   /** Cada contador con su último veredicto de muestra (la ronda más alta). */
   readonly contadores = computed(() => {
     const e = this.estado();
     if (!e) return [];
+    const racks = this.racksLeidos();
+    const mano = this.mano();
     return e.contadores.map((c) => {
       const v = e.veredictos.filter((x) => x.user_id === c.user_id).sort((a, b) => b.ronda - a.ronda)[0];
+      /** `[ICR.13+13.COMIDA]` Libre (nada tomado), sigue en el folio y con algo ya cerrado. */
+      const comida = this.folioVivo() && puedeIrAComer(c, racks, mano);
+      /**
+       * `[ICR.13+13.E8]` «contando TD06», «ayudando en TE04 · nivel 3», o «libre · puede ir a comer». Quien terminó sólo
+       * dice algo si recuenta lo ajeno (`[ICR.13+13.E9]`); la fila ya dice «terminó HH:mm».
+       */
+      const ahora = comida ? TEXTO_PUEDE_IR_A_COMER : c.termino ? queHaceElRecontador(c.user_id, racks, mano) : queHaceElContador(c.user_id, racks, mano);
       return {
         user_id: c.user_id,
         nombre: c.nombre || 'Sin nombre',
         termino: c.termino,
         /** `[ICR.13+13.SIM]` 0 = terminó sin anotar ningún producto (llegó cuando ya no quedaba anaquel). Una API vieja no lo manda: null. */
         renglones: c.renglones ?? null,
-        ahora: queHaceElContador(c.user_id, this.tableroFalla() ? null : (this.tablero()?.racks ?? null)),
+        ahora,
+        comida,
+        /** `[ICR.13+13.COMIDA]` Para el tope de «no más de N a la vez». */
+        en_el_piso: sigueEnElFolio(c, racks, mano),
+        ultimo: ultimoCierre(c.user_id, mano),
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
         bodega: this.bodega().includes(c.user_id),
         /** `[ICR.13+13.RC]` Cuántos renglones contó, si el supervisor le puede ordenar recontar todo; si no, null. */
@@ -555,6 +630,33 @@ export class ComercialInventoryTreceComponent {
       };
     });
   });
+  /** `[ICR.13+13.COMIDA]` Los recontadores con lo que traen en la mano: «recontando», «libre · puede ir a comer» o nada. */
+  readonly recontadores = computed(() => {
+    const e = this.estado();
+    if (!e) return [];
+    const racks = this.racksLeidos();
+    const mano = this.mano();
+    return e.recontadores.map((r) => {
+      const comida = this.folioVivo() && puedeIrAComer({ user_id: r.user_id, termino: null }, racks, mano);
+      return {
+        user_id: r.user_id,
+        nombre: r.nombre || 'Sin nombre',
+        ahora: comida ? TEXTO_PUEDE_IR_A_COMER : queHaceElRecontador(r.user_id, racks, mano),
+        comida,
+        ultimo: ultimoCierre(r.user_id, mano),
+      };
+    });
+  });
+  /**
+   * ⭐ `[ICR.13+13.COMIDA]` «Buen momento para mandar a comer a: Claudia, David · no más de 2 a la vez», o `null` si nadie
+   * puede ir. Quien sigue en el folio: contadores sin terminar (o que recuentan lo ajeno) y recontadores.
+   */
+  readonly comida = computed(() =>
+    textoDeComida([
+      ...this.contadores().map((c) => ({ user_id: c.user_id, nombre: c.nombre, en_el_piso: c.en_el_piso, comida: c.comida, ultimo: c.ultimo })),
+      ...this.recontadores().map((r) => ({ user_id: r.user_id, nombre: r.nombre, en_el_piso: true, comida: r.comida, ultimo: r.ultimo })),
+    ]),
+  );
   /** La tira de cifras: lo que espera, el tercer conteo, lo atorado y los anaqueles. ⛔ Sin tablero, NO MEDIDO (no «0 de 0»). */
   readonly cifras = computed<MetricStripItem[]>(() => {
     const e = this.estado();
@@ -819,6 +921,43 @@ export class ComercialInventoryTreceComponent {
    * `[ICR.13+13.RC]` «Recontar todo lo suyo»: el supervisor decide, persona por persona, que se recuente completo lo de
    * quien contó poco (Edgar, 2026-12-07). La muestra que tuviera se cancela; el servidor rechaza si ya no aplica.
    */
+  /** `[ICR.13+13.E14]` Con una sola persona que lo contó, no se pregunta quién: se propone y se confirma. */
+  empezarExcepcion(t: AtoradaDelPanel): void {
+    if (t.candidatos.length === 1) this.elegida.set({ tarea_id: t.tarea_id, ...t.candidatos[0] });
+    else {
+      this.elegida.set(null);
+      this.eligiendo.set(t.tarea_id);
+    }
+  }
+
+  cancelarExcepcion(): void {
+    this.eligiendo.set(null);
+    this.elegida.set(null);
+  }
+
+  autorizarExcepcion(): void {
+    const x = this.elegida();
+    if (!x || this.autorizando()) return;
+    this.autorizando.set(x.tarea_id);
+    this.api
+      .autorizarExcepcion(this.countId, x.tarea_id, x.user_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.autorizando.set(null);
+          this.cancelarExcepcion();
+          this.toast.add({ severity: 'success', summary: `${x.nombre} puede recontarlo`, detail: 'Le sale en «Recontar». Queda en el acta.' });
+          this.cargar();
+        },
+        error: (e) => {
+          this.autorizando.set(null);
+          this.cancelarExcepcion();
+          this.toast.add({ severity: 'warn', summary: 'No se autorizó la excepción', detail: motivoHttp(e, 'autorizar la excepción') });
+          this.cargar();
+        },
+      });
+  }
+
   ordenarRecuento(userId: string, nombre: string): void {
     if (this.ordenandoRecuento()) return;
     this.ordenandoRecuento.set(userId);

@@ -353,6 +353,27 @@ export interface TableroDeRacks {
   cut_at?: string | null;
   /** `[ICR.PB.4]` Los tipos reservados a alguien del folio. `medida: false` = la base todavía no guarda reservas. */
   reserva?: { medida: boolean; tipos: string[] };
+  /**
+   * ⭐ `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada persona trae en la mano FUERA del anaquel que tiene tomado
+   * (`racks[].holder`), y cuándo cerró algo por última vez. Con esto el panel dice «ayudando en TE04 · nivel 3» en vez de
+   * «sin anaquel», y sabe quién está libre para ir a comer (nada tomado: ni anaquel, ni nivel, ni recuento).
+   * ⛔ Una base sin la tabla de niveles o sin la columna `taken_by` da su lista vacía: sin ellas la cola no parte
+   * anaqueles ni reparte recuentos, así que nadie puede tenerlos.
+   */
+  en_la_mano: EnLaManoDelTablero;
+}
+
+/** `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Ver `TableroDeRacks.en_la_mano`. Sin cantidades: el conteo sigue ciego. */
+export interface EnLaManoDelTablero {
+  /**
+   * Los niveles VIVOS de un anaquel partido: dueño sin `closed_at`, en un anaquel que no se ha cerrado (la misma regla
+   * que `personasEnEspera` y `ayudaAbiertaDe`). `code` = el anaquel (`TE04`); `bin_code` = la etiqueta del nivel.
+   */
+  niveles: { user_id: string; aisle_id: string; code: string; pass: number; bin_id: string; bin_code: string; nivel: number | null; desde: string }[];
+  /** Los recuentos tomados (`inventory_count_recounts.status = 'tomada'`), por persona. */
+  recuentos: { user_id: string; tomados: number }[];
+  /** La última vez que cada persona cerró algo: un anaquel entero, sus niveles o un recuento. Sin renglón = nunca. */
+  cierres: { user_id: string; ultimo: string }[];
 }
 
 @Injectable()
@@ -1559,8 +1580,98 @@ export class InventoryRackQueueService {
         preconteo: enPreconteo(folio),
         cut_at: corte === null ? null : new Date(corte).toISOString(),
         reserva: { medida: reserva.medida, tipos: reserva.reservadas },
+        en_la_mano: await this.enLaMano(trx, countId),
       };
     });
+  }
+
+  /**
+   * ⭐ `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada quien trae en la mano fuera de su anaquel (ver
+   * `EnLaManoDelTablero`). Va en la MISMA transacción que el tablero: «está libre» sale de una sola foto, no de dos
+   * lecturas que se cruzan. Sólo lee; sin cantidades.
+   */
+  private async enLaMano(trx: Knex.Transaction, countId: string): Promise<EnLaManoDelTablero> {
+    // Una base sin la migración de la ayuda por niveles (`20261202071719`) o sin la del 13+13 (`20261204163437`) no
+    // puede tener niveles partidos ni recuentos tomados: se leen sólo si existen (nunca un 500 en el tablero).
+    const { rows: hay } = await trx.raw(
+      `SELECT to_regclass('commercial.inventory_count_level_owner') IS NOT NULL AS niveles,
+              EXISTS (SELECT 1 FROM pg_attribute
+                       WHERE attrelid = to_regclass('commercial.inventory_count_recounts')
+                         AND attname = 'taken_by' AND NOT attisdropped) AS tomados,
+              EXISTS (SELECT 1 FROM pg_attribute
+                       WHERE attrelid = to_regclass('commercial.inventory_count_recounts')
+                         AND attname = 'recounted_by' AND NOT attisdropped) AS recontados`,
+    );
+    const existe = (hay as { niveles: boolean; tomados: boolean; recontados: boolean }[])[0];
+    const iso = (v: string | Date) => new Date(v).toISOString();
+
+    // E8: los niveles vivos. La misma regla que `personasEnEspera` (`inventory-level-help.service.ts`): la fila sin
+    // cerrar, en un anaquel que no se ha cerrado. Un anaquel cerrado no deja a nadie «ayudando».
+    const niveles: EnLaManoDelTablero['niveles'] = [];
+    if (existe?.niveles) {
+      const { rows } = await trx.raw(
+        `SELECT o.owner_user_id AS user_id, o.aisle_id, o.pass, o.bin_id, o.since,
+                a.code AS rack_code, a.name AS rack_name, b.code AS bin_code, b.nivel
+           FROM commercial.inventory_count_level_owner o
+           JOIN commercial.inventory_count_rack_state s
+             ON s.count_id = o.count_id AND s.aisle_id = o.aisle_id AND s.pass = o.pass AND s.status <> 'done'
+           LEFT JOIN commercial.v_warehouse_racks a ON a.id = o.aisle_id
+           LEFT JOIN commercial.warehouse_bins b ON b.id = o.bin_id
+          WHERE o.count_id = ? AND o.closed_at IS NULL
+          ORDER BY o.owner_user_id, a.code, b.nivel NULLS LAST, b.code`,
+        [countId],
+      );
+      for (const r of rows as {
+        user_id: string; aisle_id: string; pass: number | string; bin_id: string; since: string | Date;
+        rack_code: string | null; rack_name: string | null; bin_code: string | null; nivel: number | string | null;
+      }[]) {
+        niveles.push({
+          user_id: r.user_id,
+          aisle_id: r.aisle_id,
+          code: InventoryRackQueueService.rotulo(r.aisle_id, r.rack_code, r.rack_name),
+          pass: Number(r.pass),
+          bin_id: r.bin_id,
+          bin_code: r.bin_code ?? '—',
+          nivel: r.nivel == null ? null : Number(r.nivel),
+          desde: iso(r.since),
+        });
+      }
+    }
+
+    // COMIDA: los recuentos que cada quien tiene tomados. Con uno tomado nadie está libre: lo deja bloqueado.
+    const recuentos: EnLaManoDelTablero['recuentos'] = [];
+    if (existe?.tomados) {
+      const { rows } = await trx.raw(
+        `SELECT taken_by AS user_id, count(*)::int AS tomados
+           FROM commercial.inventory_count_recounts
+          WHERE count_id = ? AND status = 'tomada' AND taken_by IS NOT NULL
+          GROUP BY taken_by`,
+        [countId],
+      );
+      for (const r of rows as { user_id: string; tomados: number | string }[]) recuentos.push({ user_id: r.user_id, tomados: Number(r.tomados) });
+    }
+
+    // COMIDA: la última vez que cada quien cerró algo. Sin esto, al arrancar el conteo (nadie ha pedido anaquel) el
+    // panel diría que todos pueden ir a comer.
+    const fuentes = [
+      `SELECT finished_by AS user_id, finished_at AS en FROM commercial.inventory_count_rack_state
+        WHERE count_id = ? AND finished_by IS NOT NULL AND finished_at IS NOT NULL`,
+    ];
+    if (existe?.niveles) {
+      fuentes.push(`SELECT closed_by, closed_at FROM commercial.inventory_count_level_owner
+                     WHERE count_id = ? AND closed_by IS NOT NULL AND closed_at IS NOT NULL`);
+    }
+    if (existe?.recontados) {
+      fuentes.push(`SELECT recounted_by, recounted_at FROM commercial.inventory_count_recounts
+                     WHERE count_id = ? AND recounted_by IS NOT NULL AND recounted_at IS NOT NULL`);
+    }
+    const { rows: ultimos } = await trx.raw(
+      `SELECT user_id, max(en) AS ultimo FROM (${fuentes.join(' UNION ALL ')}) x GROUP BY user_id`,
+      fuentes.map(() => countId),
+    );
+    const cierres = (ultimos as { user_id: string; ultimo: string | Date }[]).map((r) => ({ user_id: r.user_id, ultimo: iso(r.ultimo) }));
+
+    return { niveles, recuentos, cierres };
   }
 
   // ───────────────────────────────────────────────────────────────────────────────────────────

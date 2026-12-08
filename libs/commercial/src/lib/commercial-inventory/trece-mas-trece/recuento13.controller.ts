@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/comm
 import { ApiOperation } from '@nestjs/swagger';
 import { Permission } from '@megadulces/platform-core';
 import { Recuento13Service } from './recuento13.service';
-import type { Estado13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
+import type { AutorizarExcepcion13Dto, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
 import { SupervisorOAsignadoGuard, ClavesDelPanel } from '../supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
@@ -15,9 +15,11 @@ import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from 
  *  · **Recuento** (`siguiente`, `hacer`, `soltar`): las usa quien recuenta —el recontador de fuera y, para el
  *    tercer conteo, el supervisor del folio—. Van `@ContadorPuede()` porque NO devuelven el teórico ni el primer
  *    conteo (el guard de ceguera, que ahora también cierra al recontador, las deja pasar), y con
- *    `ContarOAsignadoGuard` + `@PapelesDelFolio('recounter', 'supervisor')`: la llave es la asignación en el equipo
- *    del folio, como la del contador. ⛔ Abrir la ruta no es dejar hacer: qué tarea puede tomar cada quien lo
- *    decide el modelo antes de escribir.
+ *    `ContarOAsignadoGuard` + `@PapelesDelFolio('recounter', 'supervisor', 'counter')`: la llave es la asignación en
+ *    el equipo del folio, como la del contador. ⭐ `[ICR.13+13.E9]` `counter` porque el contador del folio también
+ *    recuenta lo que NO contó (decisión del PM, 2026-12-08), sin cambiarle el papel; sin él, la promotora que cuenta
+ *    sin la clave CONTAR se quedaba en un 403. ⛔ Abrir la ruta no es dejar hacer: si el contador ya terminó lo suyo
+ *    lo decide el servicio (`CONTADOR_PUEDE_RECONTAR`) y qué tarea puede tomar cada quien, el modelo antes de escribir.
  *  · **Supervisor** (`estado`, `teorico`): `SUPERVISAR`, y el guard de ceguera de la clase las niega a quien cuenta
  *    o recuenta ESE folio (no están marcadas). `teorico` deja huella antes de responder (regla 6).
  */
@@ -32,9 +34,9 @@ export class Recuento13Controller {
   constructor(private readonly service: Recuento13Service) {}
 
   /*
-    `[ICR.13+13.O6.C3]` Los folios 13+13 en los que la persona recuenta (recontador de fuera o supervisor del folio).
-    La pantalla «Recontar» y su puerta en «Mi trabajo» los piden. Sin `:id`: `trece/mios` no choca con ninguna ruta
-    `:id/<algo>` en GET.
+    `[ICR.13+13.O6.C3]` Los folios 13+13 en los que la persona recuenta (recontador de fuera o supervisor del folio;
+    `[ICR.13+13.E9]` y el contador que ya terminó lo suyo). La pantalla «Recontar» y su puerta en «Mi trabajo» los
+    piden. Sin `:id`: `trece/mios` no choca con ninguna ruta `:id/<algo>` en GET.
     ⭐ Sin `ContarOAsignadoGuard` a propósito: la consulta sólo lee las asignaciones de QUIEN pregunta (sin
     cantidades), así que no tiene nada que proteger de esa persona, y el JWT global sigue exigiendo sesión. Con el
     guard, a quien no tiene folio se le contesta 403 y se anota un «Bloqueo 403 al contar» en la bitácora del
@@ -43,7 +45,7 @@ export class Recuento13Controller {
   */
   @ContadorPuede()
   @Get('trece/mios')
-  @ApiOperation({ summary: 'Folios 13+13 donde recuento (recontador de fuera o supervisor del folio) — ICR.13+13' })
+  @ApiOperation({ summary: 'Folios 13+13 donde recuento (recontador de fuera, supervisor del folio o contador que ya terminó) — ICR.13+13' })
   mios(): Promise<FolioDondeRecuento[]> {
     return this.service.misFolios();
   }
@@ -51,7 +53,7 @@ export class Recuento13Controller {
   @ContadorPuede()
   @Post(':id/trece/recuento/siguiente')
   @UseGuards(ContarOAsignadoGuard)
-  @PapelesDelFolio('recounter', 'supervisor')
+  @PapelesDelFolio('recounter', 'supervisor', 'counter')
   @ApiOperation({ summary: 'Dame el siguiente recuento que puedo hacer (lo toma a mi nombre). Sin teórico ni primer conteo — ICR.13+13' })
   siguiente(@Param('id') id: string): Promise<Siguiente13> {
     return this.service.siguiente(id);
@@ -60,7 +62,7 @@ export class Recuento13Controller {
   @ContadorPuede()
   @Post(':id/trece/recuento/:tareaId/hacer')
   @UseGuards(ContarOAsignadoGuard)
-  @PapelesDelFolio('recounter', 'supervisor')
+  @PapelesDelFolio('recounter', 'supervisor', 'counter')
   @ApiOperation({
     summary:
       'Hice el recuento de mi tarea: `cantidad` (recuentos), `encontrado` (búsqueda) o `vistos` (barrido). ' +
@@ -73,7 +75,7 @@ export class Recuento13Controller {
   @ContadorPuede()
   @Post(':id/trece/recuento/:tareaId/soltar')
   @UseGuards(ContarOAsignadoGuard)
-  @PapelesDelFolio('recounter', 'supervisor')
+  @PapelesDelFolio('recounter', 'supervisor', 'counter')
   @ApiOperation({ summary: 'Devolver a la fila una tarea tomada (la mía, o cualquiera si soy supervisor del folio) — ICR.13+13' })
   soltar(@Param('id') id: string, @Param('tareaId') tareaId: string): Promise<{ soltada: true; tarea_id: string }> {
     return this.service.soltar(id, tareaId);
@@ -116,6 +118,26 @@ export class Recuento13Controller {
   @ApiOperation({ summary: 'El supervisor ordena recontar todo lo de un contador que contó pocos renglones (en vez de su muestra) — ICR.13+13' })
   recuentoCompleto(@Param('id') id: string, @Body() dto: { user_id: string }): Promise<{ ordenado: true; user_id: string; motor: 'al_dia' | 'NO_MEDIDO' }> {
     return this.service.ordenarRecuentoCompleto(id, dto?.user_id);
+  }
+
+  /*
+    ⭐ `[ICR.13+13.E14]` La excepción a la regla 5 (Edgar, 2026-12-08: «si no existe más gente disponible, hacer la
+    excepción … yo autorizo la excepción»): el supervisor del folio o el capitán autoriza a una persona que contó eso a
+    hacer UNA tarea que nadie más puede hacer. Las claves abren la ruta como la de la firma (el capitán puede no ser
+    supervisor); QUIÉN autoriza (supervisor del folio o capitán) y si de verdad no hay nadie más lo decide el servicio con
+    el folio bloqueado, y el modelo antes de escribir. Sin cantidades en la respuesta.
+  */
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/recuento/:tareaId/excepcion')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({
+    summary:
+      'Autorizar que una persona que contó algo haga SU recuento porque nadie más del equipo puede (excepción a la regla 5). ' +
+      'Supervisor del folio o capitán; 409 si la tarea no está pendiente o si todavía hay quien la haga sin excepción — ICR.13+13',
+  })
+  autorizarExcepcion(@Param('id') id: string, @Param('tareaId') tareaId: string, @Body() dto: AutorizarExcepcion13Dto): Promise<Excepcion13> {
+    return this.service.autorizarExcepcion(id, tareaId, dto ?? {});
   }
 
   // `[ICR.13+13.O6.C3]` El supervisor del folio sí puede pedirlo: deja huella, y con ella el modelo ya no le da ese recuento.

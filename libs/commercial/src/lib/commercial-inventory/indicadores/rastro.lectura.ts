@@ -25,6 +25,7 @@ import type {
 import { RESUELTO_POR_PERSONA, SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
 import { CAUSAS_DE_DIFERENCIA, esCuadreACero } from '../cuadre-a-cero';
 import { queSeHace } from './indicadores';
+import { notaLegible } from '../trece-mas-trece/entradas-de-la-base';
 
 /** Ventana de documentos «alrededor del corte», en días de calendario (fecha del documento). */
 export const DIAS_ANTES_DEL_CORTE = 2;
@@ -215,7 +216,8 @@ export async function leerRastro(db: Knex, countId: string, itemId: string, relo
             ORDER BY x.recounted_at`,
           [countId, itemId],
         )) as { rows: { lista: string; resultado: string; persona: string | null; ubicacion: string | null; en: Date | string; nota: string | null }[] };
-        return rs.map((r) => ({ ...r, ubicacion: r.ubicacion ?? 'toda la tienda', en: iso(r.en) ?? '' }));
+        // `[ICR.13+13.E14]` La nota de una tarea del 13+13 puede guardar la excepción a la regla 5: se dice en palabras.
+        return rs.map((r) => ({ ...r, nota: notaLegible(r.nota), ubicacion: r.ubicacion ?? 'toda la tienda', en: iso(r.en) ?? '' }));
       });
 
       const fijado: FijadoAMano | null = it.fijado

@@ -326,6 +326,63 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(g)).not.toContain('Beto · contando');
   });
 
+  // ─── [ICR.13+13.E8] Ayudando en otro anaquel · [ICR.13+13.COMIDA] Libre para ir a comer ─────────────────────────────
+  /** Claudia ayuda en el nivel 3 de BR01 (de Beto); David no trae nada y acaba de cerrar; Rosa y Raúl traen un recuento. */
+  const conLaMano = (cambios: { recuentos?: { user_id: string; tomados: number }[] } = {}) => ({
+    ...tablero,
+    en_la_mano: {
+      niveles: [{ user_id: 'c3', aisle_id: 'a1', code: 'BR01', pass: 1, bin_id: 'b13', bin_code: 'BR013', nivel: 3, desde: hace(5) }],
+      recuentos: cambios.recuentos ?? [{ user_id: 'r1', tomados: 1 }, { user_id: 'r2', tomados: 1 }],
+      cierres: [{ user_id: 'c4', ultimo: hace(2) }, { user_id: 'c3', ultimo: hace(20) }],
+    },
+  });
+  const conClaudiaYDavid = (status = 'counting') =>
+    estado({
+      folio: { id: ID, folio: 'INV-2026-00042', status, sucursal: 'La Piedad Abastos', es_prueba: true },
+      contadores: [...estado().contadores, { user_id: 'c3', nombre: 'Claudia', termino: null }, { user_id: 'c4', nombre: 'David', termino: null }],
+    });
+
+  it('[E8] quien la cola mandó a ayudar dice anaquel y nivel, no «sin anaquel»', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano() });
+    const t = texto(f);
+    expect(t).toContain('Claudia · ayudando en BR01 · nivel 3');
+    expect(t).not.toContain('Claudia · sin anaquel');
+    expect(t).toContain('Beto · contando BR01');
+    expect(t).toContain('Rosa · recontando');
+  });
+
+  it('[E8] quien terminó y recuenta lo ajeno dice las dos cosas; quien terminó sin nada, sólo la hora', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano({ recuentos: [{ user_id: 'c1', tomados: 1 }] }) });
+    expect(texto(f)).toMatch(/Ana · terminó \d\d:\d\d · recontando/);
+    TestBed.resetTestingModule();
+    const g = await montar({ e: conClaudiaYDavid(), b: conLaMano() });
+    expect(texto(g)).toMatch(/Ana · terminó \d\d:\d\d(?! ·)/);
+  });
+
+  it('[COMIDA] quien no trae nada y ya cerró algo: «libre · puede ir a comer», y arriba de las personas una línea', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano() });
+    const t = texto(f);
+    expect(t).toContain('David · libre · puede ir a comer');
+    // En el folio: Beto, Claudia, David, Rosa y Raúl (Ana ya terminó) → una de cada tres = 1.
+    expect(t).toContain('Buen momento para mandar a comer a: David · no más de 1 a la vez');
+    expect(t.indexOf('Buen momento')).toBeLessThan(t.indexOf('Contadores ·'));
+    expect(t.indexOf('El acta')).toBeLessThan(t.indexOf('Buen momento'));
+  });
+
+  it('⛔ [COMIDA] CONTROL: con un recuento tomado nadie la manda a comer; sin tablero o con el folio cerrado, tampoco', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano({ recuentos: [{ user_id: 'r1', tomados: 1 }, { user_id: 'r2', tomados: 1 }, { user_id: 'c4', tomados: 1 }] }) });
+    expect(texto(f)).toContain('David · recontando');
+    expect(texto(f)).not.toContain('puede ir a comer');
+    expect(texto(f)).not.toContain('Buen momento');
+    TestBed.resetTestingModule();
+    const g = await montar({ e: conClaudiaYDavid(), errorTablero: true });
+    expect(texto(g)).not.toContain('puede ir a comer');
+    expect(texto(g)).toContain('David · sin terminar');
+    TestBed.resetTestingModule();
+    const h = await montar({ e: conClaudiaYDavid('ready_to_reconcile'), b: conLaMano() });
+    expect(texto(h)).not.toContain('Buen momento');
+  });
+
   // ─── [ICR.PB.4] El preconteo de bodega ─────────────────────────────────────────────────────────────────────────────
   const enPreconteo = () => estado({ folio: { id: ID, folio: 'INV-2026-00042', status: 'open', sucursal: 'La Piedad Abastos', es_prueba: false } });
   const tableroPreconteo = {
@@ -721,5 +778,94 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(f.nativeElement.querySelector('#t13-anaq')).toBeNull();
     // Montar no pidió ni el tablero ni la reserva (afterEach verifica que no quedó ninguna petición sin contestar).
     expect(http.match((r) => r.url.includes('/rack/board') || r.url.includes('/assignments')).length).toBe(0);
+  });
+
+  // ── [ICR.13+13.E14] La excepción a «quien contó algo no lo recuenta»: la autoriza el supervisor, una por una ──────────
+  const atorada = (o: Partial<NonNullable<Estado13['atoradas']>[number]> = {}): NonNullable<Estado13['atoradas']>[number] => ({
+    tarea_id: 't-ator', tipo: 'dirigido', que: 'Chocolate grande · TE048', candidatos: [{ user_id: 'c1', nombre: 'Ana' }], autorizados: [], ...o,
+  });
+
+  it('[E14] lo que nadie puede recontar dice qué es y dónde; con una sola persona que lo contó, se propone y se confirma: UNA petición, y relee', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada()], excepciones: [], puede_autorizar_excepcion: true }) });
+    expect(texto(f)).toContain('Sin quién lo recuente · 1');
+    expect(texto(f)).toContain('Recuento dirigido · Chocolate grande · TE048');
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Ana lo contó y podrá recontarlo. Queda en el acta.');
+    expect(http.match((r) => r.url.includes('/excepcion')).length).toBe(0);
+    const b = boton(f, 'Sí, autorizar')!;
+    b.click();
+    b.click();
+    const rs = http.match((r) => r.url.endsWith(`/${ID}/trece/recuento/t-ator/excepcion`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({ persona: 'c1' });
+    rs[0].flush({ tarea_id: 't-ator', tipo: 'dirigido', que: null, estado: 'pendiente', user_id: 'c1', nombre: 'Ana', por: 'u-sup', por_nombre: 'Sara', motivo: 'Sin más gente disponible', en: hace(0) });
+    expect(responder('/trece/estado', estado({ atoradas: [atorada({ candidatos: [], autorizados: [{ user_id: 'c1', nombre: 'Ana' }] })], puede_autorizar_excepcion: true }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).toContain('autorizado a Ana');
+    expect(boton(f, 'Autorizar excepción')).toBeUndefined();
+  });
+
+  it('[E14] con dos personas que lo contaron, pregunta quién; «No» no manda nada', async () => {
+    const dos = atorada({ candidatos: [{ user_id: 'c1', nombre: 'Ana' }, { user_id: 'c2', nombre: 'Beto' }] });
+    const f = await montar({ yo: 'u-sup', e: estado({ atoradas: [dos], puede_autorizar_excepcion: true }) });
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('¿Quién lo recuenta?');
+    boton(f, 'No')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.includes('/excepcion')).length).toBe(0);
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    boton(f, 'Beto')!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Beto lo contó y podrá recontarlo.');
+    boton(f, 'Sí, autorizar')!.click();
+    expect(http.expectOne((r) => r.url.endsWith('/t-ator/excepcion')).request.body).toEqual({ persona: 'c2' });
+  });
+
+  it('⛔ [E14] NEGATIVA: sin el permiso del servidor no hay botón; sin nadie que lo contó lo dice; una API vieja no muestra nada', async () => {
+    let f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada()], puede_autorizar_excepcion: false }) });
+    expect(texto(f)).toContain('Sin quién lo recuente · 1');
+    expect(boton(f, 'Autorizar excepción')).toBeUndefined();
+    TestBed.resetTestingModule();
+    f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada({ candidatos: [] })], puede_autorizar_excepcion: true }) });
+    expect(texto(f)).toContain('nadie del equipo puede hacerlo');
+    expect(boton(f, 'Autorizar excepción')).toBeUndefined();
+    TestBed.resetTestingModule();
+    f = await montar({ yo: 'u-sup', e: estado() });
+    expect(texto(f)).not.toContain('Sin quién lo recuente');
+    expect(texto(f)).not.toContain('Excepciones autorizadas');
+  });
+
+  it('[E14] si el servidor la rechaza, se dice en palabras, vuelve al botón y relee', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada()], puede_autorizar_excepcion: true }) });
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    boton(f, 'Sí, autorizar')!.click();
+    http.expectOne((r) => r.url.endsWith('/excepcion')).flush({ code: 'HAY_QUIEN_LA_HAGA', message: 'Todavía hay quien puede hacerlo sin excepción.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado({ atoradas: [atorada()], puede_autorizar_excepcion: true }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(boton(f, 'Autorizar excepción')).toBeTruthy();
+    expect(boton(f, 'Sí, autorizar')).toBeUndefined();
+  });
+
+  it('[E14] las excepciones autorizadas se leen con el acta: quién recuenta qué, quién lo autorizó, por qué y a qué hora', async () => {
+    const f = await montar({
+      yo: 'u-sup',
+      e: estado({
+        excepciones: [{ tarea_id: 't-ator', tipo: 'muestra', que: 'Chocolate grande · TE048', estado: 'hecha', user_id: 'c1', nombre: 'Ana', por: 'u-sup', por_nombre: 'Sara', motivo: 'Sin más gente disponible', en: '2026-12-08T18:30:00.000Z' }],
+      }),
+    });
+    const t = texto(f);
+    expect(t).toContain('Excepciones autorizadas · 1');
+    expect(t).toContain('Ana recuenta lo que contó (Muestra · Chocolate grande · TE048). Autorizó Sara: Sin más gente disponible · 12:30');
+    // Va dentro de la sección del acta.
+    expect(f.nativeElement.querySelector('.t13-acta')?.textContent).toContain('Excepciones autorizadas');
   });
 });

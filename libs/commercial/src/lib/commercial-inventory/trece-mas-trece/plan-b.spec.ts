@@ -263,11 +263,10 @@ describe('[ICR.13+13.O8] el plan B (sin base): las listas de un folio escrito a 
     expect(r.declarado.join(' | ')).toMatch(/1 captura\(s\) sin equivalencia a la unidad de Kepler/);
   });
 
-  it('una captura deshecha no cuenta; una de un recontador o sin nivel no entra y se DECLARA', () => {
+  it('una captura deshecha no cuenta; una sin nivel no entra y se DECLARA', () => {
     const l = folioAMano();
     const base = l.capturas[2];
     l.capturas.push({ ...base, scan_uuid: 's90', applied_by: 'ana', capture_kind: 'undo', undoes_scan_uuid: 's03', quantity_native: null as unknown as number, quantity: null as unknown as number, applied_at: hora(12) });
-    l.capturas.push({ ...base, scan_uuid: 's91', applied_by: 'rita', quantity: 500, quantity_native: 500, applied_at: hora(13) });
     l.capturas.push({ ...base, scan_uuid: 's92', applied_by: 'beto', bin_id: null as unknown as string, quantity: 500, quantity_native: 500, applied_at: hora(14) });
     // Con nivel, pero un nivel que no es del croquis de este folio (otro almacén, un nivel dado de baja).
     l.capturas.push({ ...base, scan_uuid: 's94', applied_by: 'beto', bin_id: 'NIVEL-DE-OTRO-LADO', aisle_id: 'A9', quantity: 500, quantity_native: 500, applied_at: hora(14.5) });
@@ -276,8 +275,22 @@ describe('[ICR.13+13.O8] el plan B (sin base): las listas de un folio escrito a 
     // El 137 se deshizo y lo demás no entra: «contado de más» queda en cero contra 95 → se busca.
     expect(r.clave.find((c: any) => c.clave === 'K002')).toMatchObject({ contado: 0, cajon: 'buscar' });
     const d = r.declarado.join(' | ');
-    expect(d).toMatch(/1 captura\(s\) de primer conteo hechas por un recontador/);
     expect(d).toMatch(/2 captura\(s\) sin nivel o en un nivel fuera del croquis/);
+  });
+
+  /**
+   * `[ICR.13+13.E13]` (2026-12-08) El plan B sigue al motor: la captura de primer conteo de quien también es recontador
+   * ENTRA (antes se tiraba, y en la prueba de La Piedad Abastos eso borró el primer conteo de los tres contadores).
+   */
+  it('⭐ la captura de quien también es recontador ENTRA al primer conteo, y se DECLARA', () => {
+    const l = folioAMano();
+    const base = l.capturas[2];
+    const antes = planB.armar(l).clave.find((c: any) => c.clave === 'K002').contado;
+    l.capturas.push({ ...base, scan_uuid: 's91', applied_by: 'rita', quantity: 500, quantity_native: 500, applied_at: hora(13) });
+    l.capturas.sort((a, b) => (a.applied_at < b.applied_at ? -1 : 1));
+    const r = planB.armar(l);
+    expect(r.clave.find((c: any) => c.clave === 'K002').contado, 'los 500 de rita se suman a lo ya contado').toBe(antes + 500);
+    expect(r.declarado.join(' | ')).toMatch(/1 captura\(s\) de primer conteo de quien también es recontador: ENTRAN/);
   });
 
   it('un nivel declarado vacío que YA tenía capturas no es un renglón vacío (el método tampoco lo toma)', () => {

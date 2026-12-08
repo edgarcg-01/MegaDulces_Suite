@@ -11,9 +11,15 @@
  *
  * ⛔ Lo que NO entra al modelo, y se declara en `no_modelado` (nunca se dibuja como cero):
  *  · capturas sin nivel (el montón) o en un nivel que no está en el croquis activo;
- *  · capturas de un recontador (no puede ser contador y recontador a la vez);
  *  · anaqueles sin niveles y el montón sin rack (el 13+13 cuenta por nivel);
  *  · vueltas distintas de la 1 (el 13+13 es de una sola vuelta ciega).
+ *
+ * ⭐ `[ICR.13+13.E13]` **Una captura de primer conteo vale por lo que la persona HIZO, no por el papel que tiene hoy.**
+ * Hasta el 2026-12-08 la captura de quien también era recontador se tiraba («no puede ser las dos cosas»). En la prueba
+ * de La Piedad Abastos se les dio el papel de recontador a los tres contadores para que recontaran, y la reconstrucción
+ * dejó de ver lo que habían contado: canceló 97 dirigidos y 39 de muestra y pidió búsquedas para casi todo. Edgar:
+ * «será la misma gente, que se pueda recontar pero no en el que contaron ellos». Ahora quien capturó es contador (y su
+ * muestra se sortea), tenga o no también el papel de recontador; lo que contó se lo excluye cada tarea (regla 5).
  *
  * ⛔ `[ICR.13+13.O8]` **La cantidad de una captura es `quantity_native`, no `quantity`.** `quantity` es lo que se
  * TECLEÓ, en la unidad que eligió quien contó («7» cajas); `quantity_native` es eso convertido a la unidad de Kepler
@@ -53,6 +59,11 @@ export interface FilaDeTarea {
   quantity: number | null;
   parent_id: string | null;
   cancel_reason: string | null;
+  /**
+   * ⭐ `[ICR.13+13.E14]` En una tarea del 13+13, la nota guarda las excepciones a la regla 5 que se le autorizaron
+   * (`notaConExcepcion`): quién, a quién, cuándo y por qué. Ausente en lecturas viejas.
+   */
+  note?: string | null;
   created_at: Date | string;
   /**
    * `[ICR.13+13.O4]` El lugar en la fila: 0 es la más vieja. Lo ordena la BASE (`created_at, id`, con sus
@@ -75,6 +86,8 @@ export interface LecturaParaRepetir {
     paused_until: Date | string | null;
     /** `[ICR.PB.4]` La hora de corte; `null` = el folio sigue en preconteo (sin foto). */
     cut_at?: Date | string | null;
+    /** `[ICR.13+13.E14]` El capitán del folio: también autoriza la excepción a la regla 5. */
+    captain_user_id?: string | null;
   };
   /** `[ICR.13+13.RC]` `full_recount_*`: la orden del supervisor de recontar todo lo de ese contador (sin la columna, ausente). */
   roles: { user_id: string; rol: string; work_finished_at: Date | string | null; full_recount_ordered_by?: string | null; full_recount_ordered_at?: Date | string | null }[];
@@ -119,7 +132,7 @@ export async function ordenDeRecuentoExiste(db: Knex | Knex.Transaction): Promis
 export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: string): Promise<LecturaParaRepetir> {
   const folio = await db('commercial.inventory_counts')
     .where({ id: countId })
-    .first('id', 'tenant_id', 'folio', 'status', 'method', 'method_params', 'sample_seed', 'started_at', 'created_at', 'paused_until', 'cut_at');
+    .first('id', 'tenant_id', 'folio', 'status', 'method', 'method_params', 'sample_seed', 'started_at', 'created_at', 'paused_until', 'cut_at', 'captain_user_id');
   if (!folio) throw new Error(`folio ${countId} no existe`);
   // `[ICR.13+13.RC]` La orden del supervisor sólo se lee si la base ya tiene la columna (migración 20261207174528).
   const conOrden = await ordenDeRecuentoExiste(db);
@@ -174,10 +187,72 @@ export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: stri
         'quantity',
         'parent_id',
         'cancel_reason',
+        'note',
         'created_at',
       )
   ).map((r: Record<string, unknown>, orden: number) => ({ ...(r as unknown as FilaDeTarea), quantity: num(r['quantity']), sample_round: num(r['sample_round']), orden }));
   return { folio, roles, niveles, racks, items, capturas, vacios, vistas, tareas };
+}
+
+// ── `[ICR.13+13.E14]` La excepción a la regla 5, en la nota de su tarea ──────────────────────────────────────────
+/*
+  ⭐ Sin migración (prod no podía recibir una el 2026-12-08): la excepción vive en `inventory_count_recounts.note`, que
+  ya existe y que las tareas del 13+13 no usaban, como JSON `{"excepcion_regla5":[{persona, por, motivo, en}]}`. La
+  reconstrucción la lee y la repite (`k: 'excepcion'`), así que el modelo, el acta y las 8 reglas la ven.
+  ⚠️ Deuda con nombre: una columna propia (o una tabla de autorizaciones) cuando se pueda migrar.
+*/
+const LLAVE_EXCEPCION = 'excepcion_regla5';
+
+/** Una excepción como queda en la nota: personas por su id, `en` como hora ISO. */
+export interface ExcepcionDeLaNota {
+  persona: string;
+  por: string;
+  motivo: string;
+  en: string;
+}
+
+/**
+ * Las excepciones que guarda la nota de una tarea. Una nota vacía o de texto libre no trae ninguna ([]).
+ * `null` = la nota dice traer excepciones y no se entienden: quien llama lo DECLARA, nunca lo calla.
+ */
+export function excepcionesDeLaNota(note: unknown): ExcepcionDeLaNota[] | null {
+  if (typeof note !== 'string' || !note.trim().startsWith('{')) return [];
+  let o: unknown;
+  try {
+    o = JSON.parse(note);
+  } catch {
+    return note.includes(LLAVE_EXCEPCION) ? null : [];
+  }
+  if (!o || typeof o !== 'object' || !(LLAVE_EXCEPCION in o)) return [];
+  const lista = (o as Record<string, unknown>)[LLAVE_EXCEPCION];
+  if (!Array.isArray(lista)) return null;
+  const bien = lista.filter(
+    (x): x is ExcepcionDeLaNota =>
+      !!x && typeof x === 'object' && ['persona', 'por', 'motivo', 'en'].every((k) => typeof (x as Record<string, unknown>)[k] === 'string') && !Number.isNaN(Date.parse((x as ExcepcionDeLaNota).en)),
+  );
+  return bien.length === lista.length ? bien.map((x) => ({ persona: x.persona, por: x.por, motivo: x.motivo, en: x.en })) : null;
+}
+
+/** La nota con una excepción más. Lo que la nota ya traía se conserva (un texto libre queda en `nota`). */
+export function notaConExcepcion(note: string | null | undefined, x: ExcepcionDeLaNota): string {
+  let base: Record<string, unknown> = {};
+  if (typeof note === 'string' && note.trim()) {
+    try {
+      const o = JSON.parse(note);
+      base = o && typeof o === 'object' && !Array.isArray(o) ? o : { nota: note };
+    } catch {
+      base = { nota: note };
+    }
+  }
+  const previas = Array.isArray(base[LLAVE_EXCEPCION]) ? (base[LLAVE_EXCEPCION] as unknown[]) : [];
+  return JSON.stringify({ ...base, [LLAVE_EXCEPCION]: [...previas, { persona: x.persona, por: x.por, motivo: x.motivo, en: x.en }] });
+}
+
+/** Para leerla una persona (el rastro de un producto): la excepción en palabras, sin ids; lo demás, tal cual. */
+export function notaLegible(note: string | null): string | null {
+  const ex = excepcionesDeLaNota(note);
+  if (!ex?.length) return note;
+  return `Excepción a la regla 5 (${[...new Set(ex.map((x) => x.motivo))].join('; ')})`;
 }
 
 /** La llave de contenido de una fila de tarea de la base (la misma que `llaveDeTarea` da para el modelo). */
@@ -250,13 +325,17 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
   const kepler: Record<Sku, number> = {};
   for (const i of l.items) if (i.expected_qty != null) kepler[i.item_id] = i.expected_qty;
 
-  // Roles. ⛔ Quien capturó sin ser contador también contó: entra como contador (su muestra se sortea igual),
-  // salvo que sea recontador, que no puede ser las dos cosas.
+  // Roles. ⛔ Quien capturó sin ser contador también contó: entra como contador (su muestra se sortea igual).
+  // ⭐ `[ICR.13+13.E13]` Aunque también sea recontador: las dos listas comparten gente y el modelo lo acepta.
+  // ⭐ `[ICR.13+13.E9]` Y el CONTADOR del folio también recuenta, sin que se le cambie el papel («será la misma gente»):
+  // entra en las dos listas. CUÁNDO puede (ya terminó y no trae nada tomado) lo vigila la cola de recuentos
+  // (`CONTADOR_PUEDE_RECONTAR`); QUÉ no puede (lo que él contó) lo vigila el modelo en cada tarea (regla 5).
+  // ⚠️ El «terminó» (paso 4) sólo lo guarda la fila de contador: quien la perdió sortea su muestra al cerrar el último
+  // anaquel, como quien contó sin estar asignado.
   const deRol = (r: string) => l.roles.filter((x) => x.rol === r).map((x) => x.user_id);
-  const recontadores = [...new Set(deRol('recounter'))].sort();
+  const recontadores = [...new Set([...deRol('recounter'), ...deRol('counter')])].sort();
   const supervisores = [...new Set(deRol('supervisor'))].sort();
-  const contadores = new Set(deRol('counter').filter((u) => !recontadores.includes(u)));
-  for (const u of deRol('counter')) if (recontadores.includes(u)) no_modelado.push(`${u} es contador Y recontador: queda como recontador`);
+  const contadores = new Set(deRol('counter'));
 
   type Ordenada = { t: number; o: number; id: string; e: Entrada };
   const lista: Ordenada[] = [];
@@ -275,10 +354,7 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
     if (cantidad == null) continue; // el pliegue ya las saca (una captura sin cantidad no cuenta)
     if (c.unit && c.unit_factor === null) no_modelado.push(`captura ${c.scan_uuid} sin equivalencia a la unidad de Kepler: entra con el número tal como se tecleó`);
     const por = c.applied_by ?? '—';
-    if (recontadores.includes(por)) {
-      no_modelado.push(`captura ${c.scan_uuid} de ${por}, que es recontador`);
-      continue;
-    }
+    // `[ICR.13+13.E13]` Su papel de hoy no la descarta: lo que se capturó en el primer conteo es primer conteo.
     contadores.add(por);
     poner(c.applied_at, 1, c.scan_uuid, { k: 'captura', en: minuto(c.applied_at), envio: `db:${c.scan_uuid}`, por, anaquel, nivel, sku: c.item_id, cantidad });
   }
@@ -335,6 +411,11 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
       no_modelado.push(`tarea ${f.id} (${f.list}) sin llave: le falta producto, nivel o anaquel del croquis`);
       continue;
     }
+    // ⭐ `[ICR.13+13.E14]` Las excepciones a la regla 5 de esta tarea, ANTES de que se tome (a la misma hora, también: o = 5.5).
+    const excepciones = excepcionesDeLaNota(f.note);
+    if (excepciones === null) no_modelado.push(`tarea ${f.id} (${f.list}): su nota trae excepciones a la regla 5 que no se entienden`);
+    for (const x of excepciones ?? [])
+      poner(x.en, 5.5, `${f.id}|${x.persona}`, { k: 'excepcion', en: minuto(x.en), ref: f.id, llave, persona: x.persona, por: x.por, motivo: x.motivo });
     if (f.taken_by && f.taken_at) poner(f.taken_at, 6, f.id, { k: 'tomar', en: minuto(f.taken_at), ref: f.id, llave, por: f.taken_by });
     if (f.status !== 'hecha') continue;
     if (!f.recounted_at || !f.recounted_by) {
@@ -380,6 +461,7 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
     recontadores,
     supervisores,
     firmante: m.firmante_user_id ?? '—',
+    ...(l.folio.captain_user_id ? { capitan: l.folio.captain_user_id } : {}),
     parametros: m.parametros,
     ...(sellosPendientes.length ? { sellosPendientes } : {}),
     ...(precontadores.length ? { precontadores } : {}),

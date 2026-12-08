@@ -19,6 +19,19 @@ export interface Lugar13 {
   codigo: string | null;
 }
 
+/** `[ICR.13+13.E12]` Un lugar a donde ir, como se lee en la etiqueta del anaquel. ⛔ Sin cantidades. */
+export interface Parada13 {
+  /** El anaquel por su código (`TE04`); `null` si la ubicación no cuelga de un anaquel. */
+  anaquel: string | null;
+  /** El número de nivel; `null` = el anaquel entero, o la ubicación no lo trae. */
+  nivel: number | null;
+  /** La etiqueta de la ubicación (`TE048`), para cuando no hay anaquel o nivel que decir. */
+  ubicacion: string | null;
+  /** `T` tienda · `B` bodega · `null` sin zona. */
+  zona: string | null;
+  por: 'tarea' | 'anotado' | 'barrido' | 'mapa';
+}
+
 export interface TareaCiega13 {
   tarea_id: string;
   tipo: TipoTarea13;
@@ -31,6 +44,12 @@ export interface TareaCiega13 {
   /** `[ICR.13+13.O5]` Donde un barrido vio el producto y nadie lo había anotado. Opcional: un servidor anterior no lo manda. */
   donde_lo_vio_el_barrido?: Lugar13[];
   niveles: Lugar13[];
+  /**
+   * `[ICR.13+13.E12]` A dónde ir, en el orden del recorrido: el nivel de la tarea, el anaquel del barrido, o todos los
+   * lugares conocidos del producto (anotado, visto en un barrido, en el mapa; bodega incluida). Opcional: un servidor
+   * anterior no lo manda, y la pantalla cae a `donde_se_anoto` y al anaquel de la tarea.
+   */
+  ir_a?: Parada13[];
   tomada_desde: string | null;
 }
 
@@ -65,7 +84,10 @@ export interface FolioDondeRecuento {
   status: string;
   sucursal: string | null;
   es_prueba: boolean;
-  papeles: ('recounter' | 'supervisor')[];
+  /** `[ICR.13+13.E9]` `counter` sólo llega cuando ese contador ya terminó lo suyo y puede recontar lo ajeno. */
+  papeles: ('recounter' | 'supervisor' | 'counter')[];
+  /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador). Opcional: un servidor anterior no lo manda. */
+  recuenta_como_contador?: boolean;
 }
 
 export interface CondicionActa13 {
@@ -106,6 +128,45 @@ export interface Estado13 {
    * API de antes de F no la manda, y entonces la pantalla no ofrece firmar.
    */
   firma?: Firma13;
+  /**
+   * ⭐ `[ICR.13+13.E14]` Recuentos que nadie del equipo puede hacer sin romper «quien contó algo no lo recuenta»: `candidatos`
+   * son quienes lo contaron y podrían hacerlo con una excepción (vacío = ni así). Opcional: una API de antes no lo manda.
+   */
+  atoradas?: Atorada13[];
+  /** ⭐ `[ICR.13+13.E14]` Las excepciones autorizadas: quién, a quién, cuándo y por qué. Nunca se esconden. */
+  excepciones?: Excepcion13[];
+  /** ⭐ `[ICR.13+13.E14]` Quien mira puede autorizar la excepción (supervisor del folio o capitán, con el folio contándose). */
+  puede_autorizar_excepcion?: boolean;
+}
+
+/** `[ICR.13+13.E14]` Una persona del folio por su nombre. */
+export interface PersonaDelFolio13 {
+  user_id: string;
+  nombre: string | null;
+}
+
+/** `[ICR.13+13.E14]` Un recuento pendiente que nadie puede hacer sin excepción. ⛔ Sin cantidades. */
+export interface Atorada13 {
+  tarea_id: string;
+  tipo: string;
+  /** El producto y su ubicación (o el anaquel, en un barrido). */
+  que: string | null;
+  candidatos: PersonaDelFolio13[];
+  autorizados: PersonaDelFolio13[];
+}
+
+/** `[ICR.13+13.E14]` Una excepción a «quien contó algo no lo recuenta», autorizada. */
+export interface Excepcion13 {
+  tarea_id: string;
+  tipo: string;
+  que: string | null;
+  estado: string | null;
+  user_id: string;
+  nombre: string | null;
+  por: string;
+  por_nombre: string | null;
+  motivo: string;
+  en: string;
 }
 
 /** `[ICR.13+13.F]` Quién firmó el acta, o por qué esta persona todavía no puede firmarla (`motivo`, en palabras del piso). */
@@ -143,7 +204,7 @@ export class TreceMasTreceApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/commercial/inventory/counts`;
 
-  /** Los folios 13+13 donde recuento (recontador de fuera o supervisor del folio). */
+  /** Los folios 13+13 donde recuento (recontador de fuera, supervisor del folio o contador que ya terminó lo suyo). */
   misFolios(): Observable<FolioDondeRecuento[]> {
     return this.http.get<FolioDondeRecuento[]>(`${this.base}/trece/mios`);
   }
@@ -172,6 +233,14 @@ export class TreceMasTreceApi {
   /** `[ICR.13+13.F]` Firma el acta: el servidor la recalcula al firmar; el folio deja de contarse. No ajusta existencias. */
   firmarActa(countId: string): Observable<Firma13> {
     return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, {});
+  }
+
+  /**
+   * `[ICR.13+13.E14]` Autoriza que `userId`, que contó eso, haga ESE recuento porque nadie más puede. El servidor lo vuelve a
+   * medir con el folio bloqueado (409 si ya hay quien lo haga o si la tarea ya no espera).
+   */
+  autorizarExcepcion(countId: string, tareaId: string, userId: string): Observable<Excepcion13> {
+    return this.http.post<Excepcion13>(`${this.base}/${countId}/trece/recuento/${tareaId}/excepcion`, { persona: userId });
   }
 
   /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */
