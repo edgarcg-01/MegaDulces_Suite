@@ -1347,3 +1347,22 @@ reportaban «al escanear, la Suite captura otro producto».
 - **Arreglo:** de cada base sólo sus almacenes, en las dos consultas de `import-sales-fact`. El nocturno corrige 59
   días; los 31 anteriores piden una corrida a mano (`SALES_FACT_MONTHS=15`). Anexo
   [`FASE_CANON_ANEXO_VENTA_DESDE_EL_ODS_2026-12-07.md`](FASES/FASE_CANON_ANEXO_VENTA_DESDE_EL_ODS_2026-12-07.md) §6.1.
+
+---
+
+## Addendum — `AUD-UI.9`: los botones de texto del Calendario de pagos miden 22 px, también con el dedo (2026-12-08)
+
+**Estado: ABIERTO (dueño de la pantalla; sin item todavía).** Lo encontró la prueba visual de `[PGP.165.2]`.
+
+- **Qué pasa:** `.pg-saldada-btn` (`finanzas-calendario-pagos.component.ts`, desde `[PGP.48]`/`[PGP.94]`) lleva
+  `padding: 1px var(--sp-2)` y ninguna regla para `pointer: coarse`. Mide **22 px de alto** en escritorio, en el Fold 7
+  abierto (750 px, táctil) y en el celular, contra los 44 px de `--tap-min` al dedo.
+- **Cuánto:** 14 botones de la pantalla usan esa clase (entre ellos «Imprimir cheque», «Póliza», «Hoja de prueba»,
+  «Quitar la autorización» y «Reintentar»). Medidos «Imprimir cheque» (124 × 22) y «Póliza» (67 × 22) en los tres
+  perfiles; los demás, NO MEDIDOS uno por uno.
+- **Evidencia:** nivel A. Playwright sobre el build de la copia limpia del PR de `[PGP.165.2]`, cuya plantilla es la
+  de `origin/main` (`136c1e054`) salvo un comentario.
+- **Por qué nadie lo vio:** `check:pantalla` no mide el tamaño de lo que se toca.
+- **Arreglo, sin hacer:** `@media (pointer: coarse) { .pg-saldada-btn { min-height: var(--tap-min); } }` y una visual
+  de los 14 contextos, porque el renglón crece en el Fold 7. No frena los cheques: se imprimen desde la PC de
+  Tesorería, con mouse.

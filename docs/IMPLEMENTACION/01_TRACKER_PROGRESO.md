@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4253 KB, 17265 líneas, 78 secciones.
+> **Índice navegable** — 4256 KB, 17266 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -10,81 +10,81 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
-| 227 | 5036 | 1194 | 🎯 EN PROGRESO |
-| 5053 | 5090 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
-| 5091 | 5124 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
-| 5125 | 5209 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
-| 5210 | 5313 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
-| 5314 | 5380 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
-| 5381 | 5484 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
-| 5485 | 5568 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
-| 5569 | 5738 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
-| 5739 | 5801 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
-| 5802 | 5874 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
-| 5875 | 5926 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 5927 | 6950 | 329 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 6951 | 6964 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 6965 | 6989 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 6990 | 7012 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 7013 | 7051 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 7052 | 8085 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 8086 | 8270 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 8271 | 8313 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 8314 | 8391 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 8392 | 8485 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 8486 | 8621 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8622 | 8638 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8639 | 8693 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8694 | 8761 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8762 | 9014 | 20 | Fase CH — Checadores / Control de asistencia |
-| 9015 | 9080 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 9081 | 9108 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 9109 | 9275 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 9276 | 9304 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 9305 | 9715 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9716 | 9778 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9779 | 9908 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 9909 | 9971 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 9972 | 10132 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 10133 | 10203 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 10204 | 10252 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 10253 | 10285 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 10286 | 11354 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 11355 | 11486 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11487 | 11548 | 47 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11549 | 11588 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11589 | 11641 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11642 | 11708 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11709 | 11871 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11872 | 12155 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 12156 | 12323 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 12324 | 14754 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14755 | 14763 | 1 | Fase RR — Ventas por ruta |
-| 14764 | 15083 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 15084 | 15094 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 15095 | 15115 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 15116 | 15126 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 15127 | 15138 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 15139 | 15198 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 15199 | 15626 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15627 | 15641 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15642 | 15683 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15684 | 15854 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15855 | 15886 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15887 | 16195 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16196 | 16271 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16272 | 16280 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16281 | 16402 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16409 | 16418 | 1 | 📝 Convenciones |
-| 16419 | 16458 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16459 | 16477 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16478 | 16530 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16531 | 17026 | 273 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17027 | 17057 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17058 | 17079 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17080 | 17129 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17130 | 17195 | 76 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17196 | 17355 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 5037 | 1198 | 🎯 EN PROGRESO |
+| 5054 | 5091 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5092 | 5125 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5126 | 5210 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5211 | 5314 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5315 | 5381 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5382 | 5485 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5486 | 5569 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5570 | 5739 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5740 | 5802 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5803 | 5875 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5876 | 5927 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5928 | 6951 | 329 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6952 | 6965 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6966 | 6990 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 6991 | 7013 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 7014 | 7052 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7053 | 8086 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8087 | 8271 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8272 | 8314 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8315 | 8392 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8393 | 8486 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8487 | 8622 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8623 | 8639 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8640 | 8694 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8695 | 8762 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8763 | 9015 | 20 | Fase CH — Checadores / Control de asistencia |
+| 9016 | 9081 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9082 | 9109 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9110 | 9276 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9277 | 9305 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9306 | 9716 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9717 | 9779 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9780 | 9909 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9910 | 9972 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9973 | 10133 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10134 | 10204 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10205 | 10253 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10254 | 10286 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10287 | 11355 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11356 | 11487 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11488 | 11549 | 47 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11550 | 11589 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11590 | 11642 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11643 | 11709 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11710 | 11872 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11873 | 12156 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12157 | 12324 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12325 | 14755 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14756 | 14764 | 1 | Fase RR — Ventas por ruta |
+| 14765 | 15084 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15085 | 15095 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15096 | 15116 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15117 | 15127 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15128 | 15139 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15140 | 15199 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15200 | 15627 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15628 | 15642 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15643 | 15684 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15685 | 15855 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15856 | 15887 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15888 | 16196 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16197 | 16272 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16273 | 16281 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16282 | 16403 | 107 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16410 | 16419 | 1 | 📝 Convenciones |
+| 16420 | 16459 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16460 | 16478 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16479 | 16531 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16532 | 17027 | 273 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17028 | 17058 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17059 | 17080 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17081 | 17130 | 20 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17131 | 17196 | 76 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17197 | 17356 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -765,6 +765,7 @@ Pedido de Edgar (2026-11-17): *«hagamos que nada se capture a mano»*. Firmó D
 
 - [x] **[PGP.165]** ✅ **en prod 2026-11-20: la letra (#578 `231e8fbeb`) y el cheque impreso de BAJÍO (#587 `00c7a688f`; `/api/health` sirve `51a1d9238`, que lo contiene; sin migración)** — ⚠️ sigue NO MEDIDA la impresión en papel (`calibrada: false`) · — con las medidas (anexo §0 fila 11) se imprime **sobre el cheque** (DCH1-a), no una hoja de llenado. `libs/contracts`: `PLANTILLA_CHEQUE_BAJIO` (160 × 70 mm; posiciones medidas sobre la foto con la plantilla montada en perspectiva y el perfil de cada línea impresa, ±0.5 mm; `calibrada: false`), `camposDelCheque` (fecha con el mes en letra, `**107,446.93**`, la letra entre paréntesis), `dictamenCheque` (cheque + cuenta con plantilla + número + importe = suma de sus facturas al centavo + un solo beneficiario; **no pide la autorización de la Suite**: anexo §3 fila 12). `libs/finance`: `GET allocations/:id/cheque.pdf` (PDF de 160.19 × 69.85 mm, una página; `?prueba=1` hoja de prueba con ese pago; `?dx=&dy=` corrimiento ±15 mm) y `GET cheques/prueba.pdf`, con el permiso de preparar pagos (ya repartido); 409 con el motivo en palabras. Pantalla: «Imprimir cheque» en la fila del pago con cheque y número, «Hoja de prueba» en Preparar, y el motivo del servidor llega al aviso (con el PDF como blob se perdía en TODOS los documentos del Calendario). **Probado:** contrato 20/20 (nada pisa lo impreso; prueba negativa de geometría con la primera versión medida a ojo, roja; dictamen roto a propósito dos veces, rojo), SVG 10/10, `tsc` de `libs/finance` sin errores nuevos (39 TS1272 de antes), `nx build view` ✓, `check:pantalla` sin fallas nuevas. **NO MEDIDO:** la impresión en papel (hoja de prueba contra un cheque cancelado), si la impresora acepta papel de 7 cm, el botón en pantalla (sin validación visual) y el endpoint contra prod. El nombre es el que muestra el Calendario hasta DCH8. · **El importe del cheque lo da la Suite, una vez y al centavo, con su letra bien escrita** — 2026-11-19. **Para:** Jefe de Tesorería · **Por qué:** 3 de 14 cheques cobrados en noviembre llevaban un importe distinto al del Calendario. **Capa:** C1+C2 · **Depende de:** DCH8 (leyenda y nombre). `importeConLetra(centavos)` sube a `libs/` desde `anexo-venta.service.ts` y se corrige («un» delante de mil y millones, «de pesos» en millones exactos; hoy escribe «Sesenta y uno mil … setenta y uno pesos» por $61,471.99, el importe de un cheque real). Importe = Σ aplicado − Σ descuentos en centavos enteros. Hoja de llenado imprimible (cheque, beneficiario del CFDI, fecha, importe con número y con letra) mientras no haya chequera para impresora (DCH1-b). **Criterios:** los 222 importes reales de 90 días convertidos y revisados sin error; 21,000 / 31,000 / 61,471.99 / 1,000,000 / 21,000,000 dicen «veintiún mil», «treinta y un mil», «sesenta y un mil … setenta y un pesos 99/100», «un millón de pesos», «veintiún millones de pesos»; ❌ un importe tecleado por la pantalla se ignora. **¿Escribe?** no.
 - [x] **[PGP.165.1]** ✅ **PROD · 2026-11-26** (PR #630 fusionado como `25ed26452`; prod sirve `f54079d41`, medido en `/api/health`; sin migración; **sin validación en prod con un cheque impreso**) — **El cheque de SANTANDER 2169 sale impreso, en SU papel: 162.3 × 72.1 mm, no 160 × 70** — 2026-11-25, pedido de Francisco (*«avanzamos para los cheques de Santander cuenta 2169 · son las únicas 2 cuentas que se pagan cheque»*). **Para:** Tesorería · **Capa:** C1–C3. `libs/contracts`: `PLANTILLA_CHEQUE_SANTANDER`, medida sobre sus dos fotos con regla (el alto contra la regla a lo ancho, 44 marcas; el largo contra la regla a lo largo, 136 marcas; líneas a ±0.5 mm; `calibrada: false`); el importe va **pegado a la izquierda** del recuadro («INICIE AQUÍ») y la fecha **después** de su rótulo; la prueba de geometría ahora también frena un dato que cruza la línea de otro. Con eso sale impreso el cheque de un pago del Calendario de 2169 (medido ese día: 1, el 17252 del 26-nov, $2,482.40) y «Hoja de prueba» sale de la chequera de la cuenta elegida en Preparar (antes, siempre BanBajío). **Probado:** contrato 24/24 (dos pruebas negativas nuevas de Santander; la plantilla real rota a propósito sale roja con `letra(2) × INICIE AQUÍ`), SVG 12/12, `nx build view` ✓, `check:pantalla` 0 fallas nuevas; PDF de 162.31 × 71.97 mm, una página; la fecha más larga («30 DE SEPTIEMBRE DE 2026») cabe en 2.3 mm y el cheque más alto de 2169 en 90 días ($136,828.17) en un renglón. **NO MEDIDO:** la hoja de prueba sobre un cheque Santander cancelado, si la impresora toma papel de 7.2 cm, el botón en pantalla (sin validación visual) y el endpoint contra prod. **Fuera:** la nómina (121 de los 131 cheques de 2169 en 90 días) no pasa por el Calendario: `[PGP.172]`.
+- [ ] **[PGP.165.2]** 🧪 **2026-12-08 · en código, PROBADO EN PAPEL y en la prueba visual; enviado como PR (falta prod)** — **El cheque sale PARADO: así lo jala la Canon PIXMA G3170 de Tesorería** — Francisco: *«tenemos nueva impresora para cheques… es una canon g3170»*. **Para:** Tesorería · **Capa:** C2 (el PDF). **Por qué:** la G3170 sólo tiene la bandeja de atrás, su papel más chico es 55 × 89 mm y su manual (serie G3010, la familia de la G3110/G3170) pide cargar siempre vertical (*«Loading paper in the landscape orientation can cause paper jams»*): acostado, el cheque mide 70 mm de largo y **no entra**. **Hecho:** `cheque.pdf` sale **parado por omisión** — página de 70 × 160 (las dos chequeras) con el cheque girado un cuarto de vuelta a la izquierda: **el lado del importe entra primero** (en la bandeja: cara impresa hacia la persona, el importe hacia adentro y el logo arriba); `?alimentacion=acostado` deja la página como antes; `dx/dy` siguen en mm del cheque. La hoja de prueba sigue en carta con el cheque acostado (para empalmarlo) y su paso 5 dice cómo meter el de verdad y qué tamaño elegir (70 × 160 mm, escala «Predeterminada»). **Probado:** SVG 19/19 (nuevas: página parada, giro, Santander parado, ningún dato a menos de 5 mm de una orilla de la hoja parada —el margen que la G3170 no pinta— con su negativa: un importe a 3 mm de la orilla sale rojo); mutante del giro (`rotate(90)`) rojo en 2 aserciones; PDF real con el puppeteer y las opciones del servicio: 69.85 × 160.19 mm en los dos bancos (re-medido sobre la copia del PR), una página; el importe cae en Y 8.5–35.6 mm (arriba) y todo queda a ≥ 8 mm de cada orilla; `tsc` de `libs/finance` igual que `HEAD` (41 `TS1272` previos, 0 nuevos). Sin pantalla nueva ni migración; se agregó un `@Query` a dos handlers (no toca inyección). **En papel (2026-12-08, Francisco):** hoja de prueba sobre cheque cancelado y cheque cancelado impreso parado en la G3170: *«pruebas ok en el formato de banbajío»* → sin corrimiento (`dx = dy = 0`; no hace falta guardarlo) y las dos plantillas pasan a `calibrada: true`. **Santander usa el formato de BanBajío** (*«revisando los dos cheques son iguales, la diferencia en el cheque de santander fue una medición mala»*): `PLANTILLA_CHEQUE_SANTANDER` = la geometría de BanBajío con su banco, clave y nombre (el que sale en la póliza); se retira la medida de 162.3 × 72.1 de `[PGP.165.1]` (queda en git, #630). Pruebas: contrato 24/24 + póliza, SVG/póliza 30/30; mutante «Santander vuelve a 162.3 × 72.1 sin calibrar» rojo en 2. **PC de impresión (la de Francisco):** el controlador «Canon G3070 series» ES el de la G3170 (el manual de esa serie la lista); formularios de Windows «Cheque BanBajio 7 x 16 cm» (los dos bancos) y «Media carta 13.97 x 21.59 cm» (la póliza; el controlador no la trae). **NO MEDIDO:** la orilla que se desprende del talón (el giro supone la del logo; la prueba no se atoró). **Dos botones** (Francisco, 2026-12-08: *«lo que sea más simple para el usuario»*): «Imprimir cheque» y «Póliza» siguen separados; un clic con dos PDF depende de que el navegador permita las ventanas emergentes (Chrome bloquea la segunda). **Prueba visual (2026-12-08)**, sobre el build de la copia limpia del PR y los PDF reales que genera su código, sin servidores: escritorio, Fold 7 y celular, **16 de 17 en cada uno**. Cada botón abre su PDF (el cheque sin `alimentacion`, o sea parado; la póliza; el de Santander, el suyo; la hoja de prueba con el `?banco=` de la chequera elegida); un cheque sin número no ofrece imprimir y nada escribe. Negativa (el navegador bloquea las ventanas): roja en las 4 aperturas. La que no pasa es **heredada**: los botones miden 22 px de alto también al dedo → `AUD-UI.9`.
 - [x] **[PGP.166]** ✅ **en prod 2026-11-23** (`/api/health` sirve `2ca4d43b7`; sin migración) · primera pasada del banco (15:18): los 7 cheques cobrados quedaron pagados (8 pagos con Effem); su `X-D-25` no se escribe todavía (`[PGP.171]`) · antes: 🧪 en código 2026-11-23 (lo tomó la sesión de Edgar desde el [anexo CL](FASES/FASE_PGP_ANEXO_CUADRE_DE_LIBROS.md), donde había aparecido como `[PGP.200]`; criterios y diseño, los de este renglón y del anexo CH) — **El cheque se da por cobrado cuando la descarga del banco trae su número** — 2026-11-19. **Para:** Caja General (hoy lo confirma a mano al día siguiente en el estado de cuenta), Tesorería, Dirección · **Por qué:** 6 pagos «pendientes» ya cobrados ($1,523,929.36). **Capa:** C1+C2 · **Depende de:** nada (funciona con los cheques de hoy, número en `reference_text`). Caja General se queda sólo con lo que no casó. Dentro de la pasada de `[PGP.121]`/`[PGP.146]`, no un cron nuevo: 4166 por «numero de cheque | N», 2169 por la referencia. **Criterios:** contra prod, los 12 cheques del Calendario cobrados en nov casan y los mismos números +1000 casan 0; un cobro por importe distinto al emitido es hallazgo en rojo con los dos importes; sin descarga de esos días → «sin medir», nunca «sin cobrar». **¿Escribe?** sí (estado) → prueba con base real en el CI. **Hecho (2026-11-23):** `decidirChequesCobrados` dentro de `decidirPagosPorElBanco` (la misma pasada del worker, sin reloj): un pago con cheque y número casa con la salida de su cuenta cuyo concepto trae «numero de cheque | N» (BanBajío 4166, en el libro y en la descarga), uno a uno; el número gana sobre el importe (el cobro que toma un cheque ya no lo reclama una transferencia). Diferencia de hasta $1 (el centavo de `[PGP.165]`): pagado con el importe del banco, y la bitácora guarda el número y los dos importes; más de $1: no se decide y se dicen los dos importes; sin cobro: «el cheque N todavía no aparece cobrado». **Medido en prod (sólo lectura):** cheques numerados del Calendario en 4166 que casan por número: 7 de 15 pendientes (3 con un centavo), 6 de 13 pagados, 5 de 11 cancelados; con el número +1000: 0. **Ensayo de la regla completa sobre los pendientes de hoy:** la primera pasada después de soltar da por pagados 7 cheques ya cobrados (5377, 5381, 5383, 5384, 5395, 5397, 5400) y el pago de Effem (`[PGP.201]`); 5385 y 5406 siguen sin cobro. **Fuera de alcance, con nombre:** Santander 2169 (el número viene sólo en la referencia de la descarga y el libro no la guarda); el `X-D-25` en Kepler sigue en `[PGP.171]` (el escritor sólo escribe transferencias y lo dice); el «sin medir» por cobertura de la descarga no se distingue todavía de «sin cobro». 7 pruebas y prueba negativa ✔.
 - [ ] **[PGP.167]** ⬜ **La chequera se recibe y se libera en la Suite, y cada folio tiene paradero** — 2026-11-19. **Para:** Jefe de Tesorería · **Por qué:** 17 de 74 folios de 4166 sin paradero; el mismo folio capturado dos veces en Kepler. **Capa:** C1–C3 · **Depende de:** DCH2, DCH6. `finance.checkbooks` (rango de folios, recibida/liberada por y cuándo). **Criterios:** un rango encimado con otro de la misma cuenta se rechaza; un folio fuera de rango o repetido se rechaza; la pantalla dice cuántos folios quedan. **¿Escribe?** sí → prueba con base real.
 - [ ] **[PGP.168]** ⬜ **Del pago autorizado sale el cheque impreso, con el folio confirmado contra el papel** — 2026-11-19. ⚠️ **2026-11-20:** el cheque ya sale impreso desde su pago (`[PGP.165]`); aquí queda la chequera, el folio confirmado contra el papel y la póliza. **Sin exigir la autorización de la Suite** (anexo §3 fila 12: 1 de 29 cheques numerados la tenía; la autoriza la firma de Dirección; lo confirma Edgar). **La póliza es un talonario preimpreso de media carta**, no hoja blanca (DCH10: recomendado, imprimirla completa en hoja blanca de media carta). Al elegir «cheque» como forma de pago se despliega el cheque (folio, fecha = día del Calendario, beneficiario, importe) y la **póliza**: desglose de facturas, notas de crédito y descuentos que dan el importe, y el recibí (nombre, firma, fecha) de quien lo recoge; hoy se llena con papel carbón y el número a mano. **Cómo se imprime** (Francisco, 2026-11-19): el cheque suelto, centrado en la impresora, y detrás **2 hojas blancas de póliza** que repiten el cheque, anexan los documentos pagados y llevan el nombre de **quien recibe el cheque** (del contacto registrado del proveedor, o línea en blanco; al marcar «entregado» se anota quién lo recibió de verdad); los compañeros de hoja del cheque quedan «sueltos en blanco» y la Suite los propone primero. La póliza firmada se fotografía de vuelta a la Suite (prueba de entrega). **Para:** Jefe de Tesorería · **Por qué:** $15.4 M en 90 días se llenan a mano. **Capa:** C1–C3 · **Depende de:** `[PGP.165]`, `[PGP.167]`, DCH1, DCH4. La Suite predice el folio y la persona lo confirma antes de imprimir; un atasco se anula con motivo. **Chequera de libro, 3 cheques por hoja; se desprende la hoja y luego el cheque, que se imprime centrado** (Francisco, 2026-11-19). Calibración con las medidas y la copia de cada cheque (por llegar); mientras, la hoja de llenado de `[PGP.165]`. Calibración con hoja de prueba. Cinco preguntas de `diseno` §0b antes de la pantalla. **Criterios:** el importe impreso = el del servidor al centavo; ❌ un pago no autorizado o con otro método no imprime; reimprimir = anular el folio y usar el siguiente. **¿Escribe?** sí → prueba con base real.

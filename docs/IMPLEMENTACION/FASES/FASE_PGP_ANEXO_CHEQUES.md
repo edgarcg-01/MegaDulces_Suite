@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 48 KB, 386 líneas, 13 secciones.
+> **Índice navegable** — 50 KB, 407 líneas, 13 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_CHEQUES.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -17,9 +17,9 @@
 | 194 | 215 | 3 | 6. El orden |
 | 216 | 308 | 8 | 7. Las capas |
 | 309 | 322 | 1 | 8. Riesgos y bloqueos |
-| 323 | 347 | 2 | 9. NO MEDIDO — preguntas para Tesorería |
-| 348 | 357 | 1 | 10. DoD |
-| 358 | 411 | 5 | 11. Bitácora |
+| 323 | 350 | 2 | 9. NO MEDIDO — preguntas para Tesorería |
+| 351 | 360 | 1 | 10. DoD |
+| 361 | 432 | 7 | 11. Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP — Anexo CH: el cheque nace, se imprime y se sigue en la Suite
@@ -325,8 +325,11 @@ esperar al papel ni a ninguna firma.
 1. ~~Cuántos cheques se devolvieron por diferencia~~ — **sin dato; Francisco estima menos de 2 %** (2026-11-19). Para
    medirlo de aquí en adelante, la Suite registra el estado `devuelto` con su motivo.
 2. ~~El formato del papel~~ — **libro, 3 cheques por hoja; la hoja se desprende y después el cheque** (2026-11-19).
-   ~~Las medidas~~ — **≈ 160 × 70 mm** los dos, con foto y regla (2026-11-20). **Falta:** la hoja de prueba impresa
-   y puesta sobre un cheque cancelado de BAJÍO, y **qué impresora** se usa (modelo, y si tiene bandeja manual).
+   ~~Las medidas~~ — **≈ 160 × 70 mm** los dos, con foto y regla (2026-11-20). ~~Qué impresora~~ — **Canon PIXMA
+   G3170** (2026-12-08): sólo bandeja de atrás, papel desde 55 × 89 mm, siempre vertical → el cheque entra **parado**
+   (`[PGP.165.2]`). ~~La hoja de prueba~~ — **OK en papel el 2026-12-08** (hoja de prueba y cheque cancelado, formato
+   BanBajío, sin corrimiento); **los dos cheques son iguales: Santander usa el formato de BanBajío** (la medida de
+   162.3 × 72.1 fue mala).
 3. ~~Qué es «liberar»~~ — **el banco libera la chequera; Caja General libera cada cheque con número, beneficiario e
    importe** (2026-11-19).
 4. ~~Quién firma~~ — **Dirección General**; **Tesorería programa**; **Caja General libera** (2026-11-19).
@@ -408,3 +411,21 @@ esperar al papel ni a ninguna firma.
   beneficiario (la Suite no la tiene) y el nombre de quien recibe (no hay contacto del proveedor). Medido sobre el PDF:
   con 7 documentos (el máximo de un cheque) cada copia mide 201 mm y cabe en su hoja; la primera versión, con el nombre
   del documento en una columna de 45 mm, medía 227 y se iba a dos hojas.
+- **2026-12-08** — `[PGP.165.2]` la impresora de cheques es una **Canon PIXMA G3170** (Francisco). Su manual (serie
+  G3010) dice papel de 55 × 89 mm para arriba, de 64 a 105 g/m², y **siempre vertical**; acostado el cheque mide 70 mm
+  de largo y no entra. El PDF del cheque sale ahora **parado** (70 × 160; Santander 72.1 × 162.3), con el cheque girado
+  un cuarto de vuelta a la izquierda: cara arriba, el lado del importe entra primero. Medido sobre el PDF real: una
+  página, todo a ≥ 8 mm de cada orilla (la G3170 no pinta los primeros 3–5 mm). El tamaño de papel se da de alta una
+  vez en la PC que imprime. Sin calibrar con papel real; supuesto sin medir: la orilla rasgada del talón es la del logo.
+- **2026-12-08** — **Prueba en papel OK** (Francisco: *«pruebas ok en el formato de banbajío»*): hoja de prueba sobre un
+  cheque cancelado y un cheque cancelado impreso parado, sin corrimiento. Las dos plantillas quedan `calibrada: true`.
+  *«Revisando los dos cheques son iguales, la diferencia en el cheque de santander fue una medición mala»*: Santander 2169
+  imprime con el formato de BanBajío (160 × 70, mismas posiciones; cambian el banco y el nombre de la póliza). La
+  impresora se llama «Canon G3070 series» en Windows y está bien: es el controlador de la serie que incluye la G3170. La
+  póliza (media carta) necesitó su tamaño en Windows: el controlador trae A5 (148 × 210), no media carta.
+- **2026-12-08** — **Se quedan los dos botones, «Imprimir cheque» y «Póliza»** (Francisco: *«si es más sencillo lo
+  dejamos en 2 botones, lo que sea más simple para el usuario»*). Se probó que un clic abriera los dos PDF y se
+  descartó: Chrome abre una ventana por clic y **bloquea la segunda** salvo que cada persona permita las ventanas
+  emergentes del sitio. Además, un solo PDF con los dos documentos no sirve: son dos papeles (7 × 16 cm y media carta)
+  y el diálogo de impresión usa un solo tamaño para todo el trabajo. Con dos botones son dos impresiones de todos modos,
+  cada una con su papel, y ninguna depende de un permiso del navegador.
