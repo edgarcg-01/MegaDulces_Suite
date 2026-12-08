@@ -15,12 +15,12 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ButtonModule } from 'primeng/button';
-import { Observable, Subject, catchError, concat, defer, from, map, merge, of, startWith, switchMap, timer } from 'rxjs';
+import { Observable, Subject, catchError, debounceTime, from, map, merge, of, startWith, switchMap } from 'rxjs';
 import { buscarEnCatalogoLocal, normalizarBusqueda, resaltarCoincidencias, ubicacionesDe, type FilaDelCatalogoLocal, type TramoResaltado } from '@megadulces/ui-web';
 
 import { ComercialService, type BuscadorDelFolioRespuesta, type BuscadorPresentacion } from '../comercial.service';
 import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
-import { OfflineDatabaseService, type InventoryCatalogEntry, type CatalogoCiegoGuardado } from '../../../core/services/offline-database.service';
+import { OfflineDatabaseService } from '../../../core/services/offline-database.service';
 import { palabraDeUnidad } from '../pages/conteo-niveles';
 import { esEtiquetaDelAnaquel } from '../pages/conteo-anaquel';
 
@@ -33,12 +33,6 @@ import { esEtiquetaDelAnaquel } from '../pages/conteo-anaquel';
  * «¿Quisiste decir…?», anotar lo que no aparece) sobre el motor del folio
  * (`GET inventory/counts/:id/products/search`), y sin señal sobre el catálogo guardado en el
  * teléfono (`buscarEnCatalogoLocal`).
- *
- * ⭐⭐ `[ICR.13+13.E7]` (Edgar, 2026-12-08, 13+13 de La Piedad Abastos): **el teléfono PRIMERO**. Cada tecla busca al
- * instante en lo guardado —el folio y el catálogo COMPLETO de la empresa, ciego, para lo movido de lugar— con el
- * tokenizador de la casa (palabras en cualquier orden, sinónimos, plural, pedazo de palabra, un error de dedo si nada
- * casa). Con red, el servidor COMPLETA después, sin mover lo que ya se ve: lo que ya estaba conserva su lugar (con los
- * datos del servidor) y lo nuevo se agrega al final ({@link fusionarVistas}). Sin red funciona igual, sin esperar.
  *
  * ── Las cinco preguntas (skill `diseno` §0b), contestadas antes de la plantilla ─────────────────
  *  1. **Qué ve y en qué orden:** el campo con el foco y, debajo, los productos: primero «En este
@@ -86,79 +80,9 @@ interface Vista {
   /** El servidor respondió con error (no por falta de señal): lo que se ve salió del teléfono. */
   fallaServidor: boolean;
   error: boolean;
-  /** `[ICR.13+13.E7]` Lo que se ve es del teléfono y el servidor todavía puede completarlo. */
-  pendiente: boolean;
-  /** `[ICR.13+13.E7]` Se intentó el servidor y no hubo red (status 0). */
-  sinRed: boolean;
 }
 
-const VACIA: Vista = {
-  q: '', modo: 'nada', renglones: [], total: 0, aproximado: false, sugerencia: null, origen: 'servidor',
-  fallaServidor: false, error: false, pendiente: false, sinRed: false,
-};
-
-/** Cuántos renglones se ven como máximo (el mismo límite que se le pide al servidor). */
-const LIMITE = 20;
-
-const llaveDe = (r: Pick<ProductoElegidoDelBuscador, 'product_id' | 'sku' | 'barcode' | 'nombre'>): string =>
-  String(r.product_id ?? r.sku ?? r.barcode ?? r.nombre);
-
-/**
- * ⭐ `[ICR.13+13.E7]` Lo del servidor sobre lo que ya se ve del teléfono, **sin que la lista salte**: cada renglón que
- * ya estaba conserva su lugar (con los datos del servidor, que son los vivos) y lo que sólo trajo el servidor se
- * agrega al final, hasta el límite. Lo que sólo tiene el teléfono se queda (el servidor no busca por marca).
- * Excepciones: si el teléfono no tenía nada (o falló), manda el servidor; y si el teléfono sólo tenía PARECIDOS
- * (error de dedo) y el servidor sí encontró algo escrito así, manda el servidor. Puro.
- */
-export function fusionarVistas(local: Vista, servidor: Vista): Vista {
-  if (local.error || !local.renglones.length) return servidor;
-  if (local.aproximado && !servidor.aproximado && servidor.renglones.length) return servidor;
-  const delServidor = new Map(servidor.renglones.map((r) => [llaveDe(r), r]));
-  const renglones = local.renglones.map((r) => {
-    const s = delServidor.get(llaveDe(r));
-    return s ? { ...s, presentacion: s.presentacion ?? r.presentacion, marca: s.marca ?? r.marca } : r;
-  });
-  const ya = new Set(renglones.map(llaveDe));
-  for (const s of servidor.renglones) {
-    if (renglones.length >= LIMITE) break;
-    if (ya.has(llaveDe(s))) continue;
-    ya.add(llaveDe(s));
-    renglones.push(s);
-  }
-  return {
-    ...local,
-    renglones,
-    total: Math.max(local.total, servidor.total, renglones.length),
-    origen: 'servidor',
-    pendiente: false,
-    sinRed: false,
-    fallaServidor: false,
-  };
-}
-
-/**
- * `[ICR.13+13.E7]` El catálogo completo (~11 mil productos) ya leído de Dexie se conserva entre aperturas de la hoja:
- * leerlo en cada apertura se notaría. Se vuelve a leer cuando cambia su fecha de descarga. Las filas del folio se leen
- * frescas en cada apertura (son las que cambian durante el conteo).
- */
-let completoEnMemoria: { al: string; filas: FilaDelCatalogoLocal[] } | null = null;
-
-/** Una fila del folio guardada en Dexie, como la lee el buscador (con su presentación, si la trae). */
-function filaDelFolio(e: InventoryCatalogEntry): FilaDelCatalogoLocal {
-  return {
-    product_id: e.product_id, sku: e.sku, barcode: e.barcode || null, product_name: e.product_name, location: e.location,
-    brand_name: e.brand_name ?? null,
-    presentaciones: (e.units_available ?? []).map((u) => ({ unidad: u.unit, factor: u.factor, es_nativa: u.es_nativa })),
-  };
-}
-
-/** Un producto del catálogo completo (fuera del folio, salvo que el folio también lo traiga: entonces gana el folio). */
-function filaDelCatalogoCompleto(c: CatalogoCiegoGuardado): FilaDelCatalogoLocal {
-  return {
-    product_id: c.product_id, sku: c.sku, barcode: null, barcodes: c.barcodes, product_name: c.product_name,
-    brand_name: c.brand_name, presentaciones: c.presentaciones, location: null, fuera_del_folio: true,
-  };
-}
+const VACIA: Vista = { q: '', modo: 'nada', renglones: [], total: 0, aproximado: false, sugerencia: null, origen: 'servidor', fallaServidor: false, error: false };
 
 /**
  * `[ICR.Z1.18]` La presentación legible, con las palabras del piso (`palabraDeUnidad`): la nativa
@@ -205,15 +129,17 @@ let siguienteId = 0;
         <button pButton type="button" class="bp-cerrar" severity="secondary" [text]="true" aria-label="Cerrar" (click)="cerrarHoja()"><span class="p-button-icon pi pi-times" aria-hidden="true"></span></button>
       </header>
 
-      <!-- [ICR.13+13.E7] El teléfono busca con las mismas palabras, sinónimos y un error de dedo que el servidor: ya no
-           hace falta advertir «escribe la palabra completa». Sí se dice de dónde sale la lista. -->
+      <!-- [ICR.Z1.19] El modo teléfono BUSCA igual (mismas palabras, mismo orden, sin acentos) pero NO
+           corrige errores de dedo: sin señal no hay sinónimos ni «¿quisiste decir…?». Decirlo evita que
+           alguien concluya «el producto no está en el inventario» cuando lo que pasó fue una letra. -->
       @if (vista().fallaServidor) {
         <div class="bp-falla">
           <p class="bp-falla-texto"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No pude buscar en el servidor: te muestro lo guardado en el teléfono.</p>
+          <p class="bp-falla-texto bp-sin-correccion">Aquí no corrijo errores de dedo: escribe la palabra completa y bien.</p>
           <button pButton type="button" severity="secondary" [outlined]="true" size="small" class="bp-reintentar" (click)="reintentar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
         </div>
       } @else if (sinSenal()) {
-        <p class="bp-sin-senal"><i class="pi pi-cloud" aria-hidden="true"></i> Sin señal: busco en los productos guardados en el teléfono.</p>
+        <p class="bp-sin-senal"><i class="pi pi-cloud" aria-hidden="true"></i> Sin señal: busco en los productos guardados en el teléfono. Aquí no corrijo errores de dedo: escribe la palabra completa y bien.</p>
       }
 
       <div class="bp-campo">
@@ -360,6 +286,7 @@ let siguienteId = 0;
         font-size: var(--fs-sm, .875rem); background: var(--warn-soft-bg); color: var(--warn-soft-fg);
         text-wrap: pretty;
       }
+      .bp-sin-correccion { margin: var(--sp-1, .25rem) 0 0; }
 
       .bp-campo { position: relative; }
       .bp-lupa { position: absolute; left: var(--sp-3, .75rem); top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
@@ -460,8 +387,8 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   readonly vista = signal<Vista>(VACIA);
   readonly buscando = signal(false);
   readonly activo = signal(-1);
-  /** El teléfono dice que no hay red, o el servidor no se alcanzó (status 0). */
-  readonly sinSenal = computed(() => !this.offline.online() || this.vista().sinRed);
+  /** La última respuesta vino del teléfono por falta de señal (o el teléfono dice que no hay red). */
+  readonly sinSenal = computed(() => !this.offline.online() || (this.vista().origen === 'telefono' && !this.vista().fallaServidor));
   /** Con el dedo, «↑↓ y Enter» no le dice nada a nadie. */
   private readonly tactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   /** «No lo encuentro: anótalo sin nombre» va siempre al final, salvo mientras busca o sin nada que buscar. */
@@ -470,8 +397,6 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   private readonly teclas = new Subject<string>();
   private readonly ahora = new Subject<string>();
   private elegirAlLlegar = false;
-  /** `[ICR.13+13.E7]` La persona movió el resaltado con ↑↓: cuando el servidor complete, se queda en el mismo producto. */
-  private resaltadoPorLaPersona = false;
   private catalogoLocal: Promise<FilaDelCatalogoLocal[]> | null = null;
 
   /** Los grupos que se ven, en orden: «En este anaquel», «En otros lugares» (o «Productos de TC06…»). */
@@ -527,11 +452,10 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   ngOnInit(): void {
     const inicial = (this.textoInicial() ?? '').trim();
     this.texto.set(inicial);
-    // `[ICR.13+13.E7]` Cada tecla busca YA en el teléfono; el servidor espera 250 ms sin teclear (Enter, nada).
-    merge(this.teclas.pipe(map((q) => ({ q, esperaMs: 250 }))), this.ahora.pipe(map((q) => ({ q, esperaMs: 0 }))))
+    merge(this.teclas.pipe(debounceTime(250)), this.ahora)
       .pipe(
-        startWith({ q: inicial, esperaMs: 0 }),
-        switchMap(({ q, esperaMs }) => this.buscar$(q, esperaMs)),
+        startWith(inicial),
+        switchMap((q) => this.buscar$(q)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((v) => this.recibir(v));
@@ -548,7 +472,6 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
     if (!n) return;
     const i = this.activo();
     this.activo.set(i < 0 ? (paso > 0 ? 0 : n - 1) : (i + paso + n) % n);
-    this.resaltadoPorLaPersona = true;
     this.mostrarActivo();
   }
 
@@ -619,11 +542,7 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
   }
 
   private recibir(v: Vista): void {
-    const antes = this.ordenados()[this.activo()] ?? null;
-    const mismaConsulta = v.q === this.vista().q;
-    if (!mismaConsulta) this.resaltadoPorLaPersona = false;
-    // `[ICR.13+13.E7]` «Buscando…» sólo mientras no hay nada que mostrar y el servidor todavía puede traer algo.
-    this.buscando.set(v.pendiente && !v.renglones.length);
+    this.buscando.set(false);
     this.vista.set(v);
     // Resaltado por omisión: el único renglón, o el código exacto de un escaneo. Nunca uno «al azar».
     // ⛔ Lo que marcó el código (mal) nunca queda resaltado por omisión.
@@ -635,19 +554,11 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
       const exactos = elegibles.filter((k) => lista[k].barcode === v.q || lista[k].sku === v.q);
       if (exactos.length === 1) i = exactos[0];
     }
-    // Si la persona movió el resaltado, el servidor no se lo quita: sigue en el mismo producto.
-    if (mismaConsulta && this.resaltadoPorLaPersona && antes) {
-      const j = lista.findIndex((r) => llaveDe(r) === llaveDe(antes));
-      if (j >= 0) i = j;
-    }
     this.activo.set(i);
-    // Enter antes de la respuesta: se elige en cuanto haya uno claro; si lo del teléfono no lo tiene, se espera al servidor.
-    if (this.elegirAlLlegar && v.q === this.texto().trim()) {
-      if (i >= 0) {
-        this.elegirAlLlegar = false;
-        this.elegir(lista[i]);
-      } else if (!v.pendiente) this.elegirAlLlegar = false;
-    } else if (this.elegirAlLlegar && !v.pendiente) this.elegirAlLlegar = false;
+    if (this.elegirAlLlegar) {
+      this.elegirAlLlegar = false;
+      if (i >= 0 && v.q === this.texto().trim()) this.elegir(lista[i]);
+    }
   }
 
   private mostrarActivo(): void {
@@ -658,31 +569,18 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
     });
   }
 
-  /**
-   * ⭐ `[ICR.13+13.E7]` Primero el teléfono (al instante), después —con red y tras `esperaMs` sin teclear— el servidor,
-   * que completa sin mover lo que ya se ve. Sin red, sólo el teléfono, y no se llama al servidor.
-   */
-  private buscar$(q: string, esperaMs: number): Observable<Vista> {
+  private buscar$(q: string): Observable<Vista> {
     const conAnaquel = !!this.aisleId();
     if (q.length < 2 && !conAnaquel) return of({ ...VACIA, q });
-    // Con renglones a la vista no se anuncia «Buscando…» en cada tecla: lo del teléfono llega en milisegundos.
-    if (!this.vista().renglones.length) this.buscando.set(true);
-    const enLinea = this.offline.online();
-    return from(this.buscarLocal(q)).pipe(
-      switchMap((local) => {
-        // ⛔ Sin señal NO se llama al servidor.
-        if (!enLinea) return of(local);
-        const pedir$ = defer(() => this.api.buscarProductosDelFolio(this.folioId(), q.length >= 2 ? q : '', this.aisleId()));
-        // Con Enter (o al abrir) se pide de inmediato; tecleando, tras 250 ms quietos (una tecla nueva lo cancela).
-        const servidor$ = (esperaMs > 0 ? timer(esperaMs).pipe(switchMap(() => pedir$)) : pedir$).pipe(
-          map((r) => fusionarVistas(local, this.deServidor(r, q))),
-          // Sin señal (status 0) o el servidor falló: se queda lo del teléfono, y se dice cuál de las dos.
-          catchError((e: unknown) => {
-            const sinRed = e instanceof HttpErrorResponse && e.status === 0;
-            return of<Vista>({ ...local, pendiente: false, sinRed, fallaServidor: !sinRed && !local.error });
-          }),
-        );
-        return concat(of<Vista>({ ...local, pendiente: true, error: false }), servidor$);
+    this.buscando.set(true);
+    // ⛔ Sin señal NO se llama al servidor: se busca en el catálogo guardado en el teléfono.
+    if (!this.offline.online()) return from(this.buscarLocal(q));
+    return this.api.buscarProductosDelFolio(this.folioId(), q.length >= 2 ? q : '', this.aisleId()).pipe(
+      map((r) => this.deServidor(r, q)),
+      // Sin señal (status 0) o el servidor falló: se busca en lo guardado en el teléfono, y se dice cuál de las dos.
+      catchError((e: unknown) => {
+        const sinRed = e instanceof HttpErrorResponse && e.status === 0;
+        return from(this.buscarLocal(q)).pipe(map((v) => (sinRed || v.error ? v : { ...v, fallaServidor: true })));
       }),
     );
   }
@@ -708,47 +606,16 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
       origen: 'servidor',
       fallaServidor: false,
       error: false,
-      pendiente: false,
-      sinRed: false,
     };
-  }
-
-  /**
-   * `[ICR.13+13.E7]` Lo guardado en el teléfono: las filas del folio PRIMERO (traen ubicación y unidades verificadas) y
-   * después el catálogo completo (lo de fuera del folio). Sin catálogo completo (nunca se bajó), sólo el folio.
-   */
-  private cargarLoGuardado(): Promise<FilaDelCatalogoLocal[]> {
-    this.catalogoLocal ??= (async () => {
-      const folio = this.folioId();
-      const delFolio = this.db.inventoryCatalog.where('count_id').equals(folio);
-      let completo: CatalogoCiegoGuardado[];
-      let al = '';
-      try {
-        al = (await this.db.catalogoCiego.limit(1).first())?.al ?? '';
-      } catch {
-        al = '';
-      }
-      const filasDelFolio = await delFolio.toArray();
-      if (al && completoEnMemoria?.al !== al) {
-        try {
-          completo = await this.db.catalogoCiego.toArray();
-          completoEnMemoria = { al, filas: completo.map(filaDelCatalogoCompleto) };
-        } catch {
-          completoEnMemoria = null;
-        }
-      }
-      const deFuera = al && completoEnMemoria?.al === al ? completoEnMemoria.filas : [];
-      return [...filasDelFolio.map(filaDelFolio), ...deFuera];
-    })();
-    return this.catalogoLocal;
   }
 
   private async buscarLocal(q: string): Promise<Vista> {
     try {
-      const filas = await this.cargarLoGuardado();
+      this.catalogoLocal ??= Promise.resolve(this.db.inventoryCatalog.where('count_id').equals(this.folioId()).toArray());
+      const filas = await this.catalogoLocal;
       const codigo = this.aisleCode();
       const enElAnaquel = codigo ? (f: FilaDelCatalogoLocal) => ubicacionesDe(f.location).some((u) => esEtiquetaDelAnaquel(u, codigo)) : null;
-      const r = buscarEnCatalogoLocal(filas, q, enElAnaquel, LIMITE);
+      const r = buscarEnCatalogoLocal(filas, q, enElAnaquel, 20);
       return {
         q,
         modo: r.modo,
@@ -757,23 +624,20 @@ export class BuscadorDeProductoConteoComponent implements OnInit {
           sku: p.sku,
           barcode: p.barcode,
           nombre: p.nombre,
-          presentacion: presentacionLegible(p.presentaciones),
-          marca: p.marca,
+          presentacion: null,
+          marca: null,
           en_este_anaquel: p.en_este_anaquel,
           origen: 'telefono' as const,
           por: p.por,
         })),
         total: r.total,
-        aproximado: r.aproximado,
+        aproximado: false,
         sugerencia: null,
         origen: 'telefono',
         fallaServidor: false,
         error: false,
-        pendiente: false,
-        sinRed: false,
       };
     } catch {
-      this.catalogoLocal = null; // que la siguiente tecla lo intente de nuevo
       return { ...VACIA, q, modo: 'busqueda', origen: 'telefono', error: true };
     }
   }

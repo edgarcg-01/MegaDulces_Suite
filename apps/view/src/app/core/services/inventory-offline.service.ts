@@ -2,8 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry, type CatalogoCiegoGuardado } from './offline-database.service';
-import type { FilaDelCatalogoCiego } from '@megadulces/contracts';
+import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry } from './offline-database.service';
 import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
 import { llavesDelCatalogo } from './catalogo-llaves';
 import {
@@ -393,57 +392,6 @@ export class InventoryOfflineService {
     for (const [llave, r] of entradas) entries.push({ id: `${countId}:${llave}`, count_id: countId, ...r });
     if (ambiguas.length) await this.db.inventoryCatalog.bulkDelete(ambiguas.map((k) => `${countId}:${k}`));
     if (entries.length) await this.db.inventoryCatalog.bulkPut(entries);
-    // ⭐ `[ICR.13+13.E7]` Con el folio se asegura también el catálogo COMPLETO (de fondo; no detiene nada).
-    void this.asegurarCatalogoCompleto(countId);
-  }
-
-  // ───── ⭐⭐ `[ICR.13+13.E7]` El catálogo COMPLETO, ciego, para buscar sin red ─────
-  //
-  // Edgar, 2026-12-08 (13+13 de La Piedad Abastos): «toda la información de productos se debe almacenar porque
-  // necesitamos que funcione 100 % offline» y «no limitemos el buscador a lo que encontró en los anaqueles: puede que se
-  // haya movido producto». Además del folio, el teléfono guarda TODOS los productos vivos de la empresa (≈ 11.4 mil,
-  // ~3.3 MB sin comprimir, medido el 2026-12-08), ciegos, para que la hoja «Buscar producto» los encuentre sin señal.
-  // Se baja de fondo cuando se guarda el catálogo del folio, y se refresca cada 6 h (los productos nuevos de un día
-  // los trae el servidor mientras haya red).
-
-  /** Cada cuánto se vuelve a bajar el catálogo completo. */
-  static readonly VIGENCIA_DEL_CATALOGO_COMPLETO_MS = 6 * 60 * 60_000;
-  private catalogoCompletoEnCamino: Promise<void> | null = null;
-
-  /** Baja el catálogo completo si no está o ya venció. Nunca falla hacia afuera: sin él se busca con lo del folio. */
-  asegurarCatalogoCompleto(countId: string): Promise<void> {
-    if (!countId || !this.online()) return Promise.resolve();
-    this.catalogoCompletoEnCamino ??= this.bajarCatalogoCompleto(countId).finally(() => { this.catalogoCompletoEnCamino = null; });
-    return this.catalogoCompletoEnCamino;
-  }
-
-  private async bajarCatalogoCompleto(countId: string): Promise<void> {
-    try {
-      const tabla = this.db.catalogoCiego;
-      const uno = await tabla.limit(1).first();
-      if (uno && Date.now() - Date.parse(uno.al) < InventoryOfflineService.VIGENCIA_DEL_CATALOGO_COMPLETO_MS) return;
-      const filas = await firstValueFrom(
-        this.http.get<FilaDelCatalogoCiego[]>(`${this.apiUrl}/commercial/inventory/counts/${countId}/catalogo-completo`).pipe(timeout(120_000)),
-      );
-      // ⛔ Una respuesta vacía no borra lo que había: un catálogo viejo busca mejor que ninguno.
-      if (!Array.isArray(filas) || !filas.length) return;
-      const al = new Date().toISOString();
-      await this.db.transaction('rw', tabla, async () => {
-        await tabla.clear();
-        await tabla.bulkPut(filas.map((f) => ({ ...f, al })));
-      });
-    } catch {
-      /* sin red, sin la ruta o sin espacio: la hoja busca con lo del folio y, con red, con el servidor */
-    }
-  }
-
-  /** El catálogo completo guardado (vacío si nunca se bajó). */
-  async catalogoCompleto(): Promise<CatalogoCiegoGuardado[]> {
-    try {
-      return await this.db.catalogoCiego.toArray();
-    } catch {
-      return [];
-    }
   }
 
   /**
