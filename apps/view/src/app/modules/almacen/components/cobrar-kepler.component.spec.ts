@@ -12,7 +12,7 @@ import { Subject, of, throwError, type Observable } from 'rxjs';
 import type { PresaleKeplerTicketPreview, PresaleKeplerTicketResponse } from '@megadulces/contracts';
 
 import { CobrarKeplerComponent } from './cobrar-kepler.component';
-import { cantidadDe, errorDeCobro, resultadoDe, vistaDe } from './cobrar-kepler.logica';
+import { cantidadDe, errorDeCobro, pesoDe, pesosDe, resultadoDe, vistaDe } from './cobrar-kepler.logica';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
 
 const LISTO: PresaleKeplerTicketPreview = {
@@ -71,10 +71,47 @@ describe('cobrar-kepler.logica · [MCP.40.3.1]', () => {
   });
 });
 
+/**
+ * `[MCP.40.3.1b]` El granel. Control: el ticket `0004003` de Kepler cobró el 17067 por 20.86 kg = $1,221.77 con impuestos;
+ * el pedido decía 22 kg ($1,288.54).
+ */
+const SIN_PESAR: PresaleKeplerTicketPreview = {
+  ...LISTO, can_write: false, reasons: ['Falta el peso real de 17067'], total_with_taxes: 1288.54,
+  lines: [{ line_id: 'l-granel', sku: '17067', description: 'GOMITA A GRANEL', quantity: 22, unit: 'KG', unit_factor: 1, amount_with_taxes: 1288.54, needs_weight: true, ordered_quantity: null }],
+};
+const PESADO: PresaleKeplerTicketPreview = {
+  ...SIN_PESAR, can_write: true, reasons: [], total_with_taxes: 1221.77,
+  lines: [{ ...SIN_PESAR.lines[0], quantity: 20.86, amount_with_taxes: 1221.77, ordered_quantity: 22 }],
+};
+
+describe('cobrar-kepler.logica · el peso del granel [MCP.40.3.1b]', () => {
+  it('un peso es dígitos con punto y hasta 3 decimales; la coma, el cero y el texto no se adivinan', () => {
+    expect(pesoDe(' 20.86 ')).toBe(20.86);
+    expect(pesoDe('5')).toBe(5);
+    for (const mal of ['20,86', '0', '0.000', '-3', '1e3', '20.8601', 'veinte', '', null]) expect(pesoDe(mal)).toBeNull();
+  });
+
+  it('los pesos sólo viajan completos: con uno a medias no se manda ninguno', () => {
+    const dos = [SIN_PESAR.lines[0], { ...SIN_PESAR.lines[0], line_id: 'l-otro', sku: '17068' }, LISTO.lines[0]];
+    expect(pesosDe(dos, { 'l-granel': '20.86' })).toEqual({ completos: false, weights: [] });
+    expect(pesosDe(dos, { 'l-granel': '20.86', 'l-otro': '3,5' })).toEqual({ completos: false, weights: [] });
+    expect(pesosDe(dos, { 'l-granel': '20.86', 'l-otro': '3.5' })).toEqual({ completos: true, weights: [{ line_id: 'l-granel', kg: 20.86 }, { line_id: 'l-otro', kg: 3.5 }] });
+    // Sin granel no hay nada que pesar, y eso es estar completo.
+    expect(pesosDe(LISTO.lines, {})).toEqual({ completos: true, weights: [] });
+  });
+
+  it('el renglón dice si está pesado y qué decía el pedido', () => {
+    expect(cantidadDe(SIN_PESAR.lines[0])).toBe('22 kg en el pedido, sin pesar');
+    expect(cantidadDe(PESADO.lines[0])).toBe('20.86 kg pesados (el pedido decía 22 kg)');
+  });
+});
+
 describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
   let previa: () => Observable<PresaleKeplerTicketPreview>;
   let cobro: () => Observable<PresaleKeplerTicketResponse>;
   let cobros: string[];
+  let previasCon: unknown[];
+  let cobrosCon: unknown[];
 
   function montar() {
     TestBed.configureTestingModule({
@@ -82,8 +119,8 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: AlmacenPreventaService, useValue: {
-          keplerTicketPreview: () => previa(),
-          keplerTicketCharge: (id: string) => { cobros.push(id); return cobro(); },
+          keplerTicketPreview: (_id: string, w?: unknown) => { previasCon.push(w ?? []); return previa(); },
+          keplerTicketCharge: (id: string, w?: unknown) => { cobros.push(id); cobrosCon.push(w ?? []); return cobro(); },
         } },
       ],
     });
@@ -101,6 +138,8 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
 
   beforeEach(() => {
     cobros = [];
+    previasCon = [];
+    cobrosCon = [];
     previa = () => of(LISTO);
     cobro = () => of(ESCRITO);
   });
@@ -114,7 +153,7 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     expect(t).toContain('$21.64 con impuestos');
     expect(t).toContain('Padre Hidalgo · caja 4');
     expect(t).not.toContain('01 · caja');
-    expect(t).toContain('apertura 143 del 2026-12-05');
+    expect(t).toContain('apertura 143 del 5 dic');
     expect(t).toContain('2 CJA');
     expect((f.nativeElement as HTMLElement).querySelectorAll('button.ck-btn-ok').length).toBe(1);
   });
@@ -209,5 +248,74 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     f.detectChanges();
     expect(texto(f)).toContain('No se pudo preguntar si se puede cobrar');
     expect(texto(f)).not.toContain('Todavía no se puede cobrar');
+  });
+
+  describe('el granel [MCP.40.3.1b]', () => {
+    const el = (f: ReturnType<typeof montar>): HTMLElement => f.nativeElement as HTMLElement;
+    const campo = (f: ReturnType<typeof montar>): HTMLInputElement => el(f).querySelector<HTMLInputElement>('.ck-peso-in input')!;
+    const calcular = (f: ReturnType<typeof montar>): HTMLButtonElement | null => el(f).querySelector<HTMLButtonElement>('.ck-pesos button[type=submit]');
+    function teclear(f: ReturnType<typeof montar>, v: string): void {
+      campo(f).value = v;
+      campo(f).dispatchEvent(new Event('input'));
+      f.detectChanges();
+    }
+
+    it('sin pesar: pide el peso de cada renglón suelto, dice lo que decía el pedido y NO ofrece cobrar', async () => {
+      previa = () => of(SIN_PESAR);
+      const f = montar();
+      await f.whenStable();
+      f.detectChanges();
+      expect(texto(f)).toContain('Falta el peso real de 17067');
+      expect(texto(f)).toContain('el pedido dice 22 kg');
+      expect(campo(f)).toBeTruthy();
+      expect(campo(f).getAttribute('inputmode')).toBe('decimal');
+      expect(calcular(f)!.disabled).toBe(true);
+      expect(el(f).querySelector('.ck-pesos ~ button.ck-btn-ok, section > button.ck-btn-ok')).toBeNull();
+      expect(texto(f)).not.toContain('Cobrar en Kepler ·');
+    });
+
+    it('con coma no calcula y dice cómo escribirlo; con punto pregunta al servidor CON el peso y cobra CON el mismo', async () => {
+      let pesado = false;
+      previa = () => of(pesado ? PESADO : SIN_PESAR);
+      const f = montar();
+      await f.whenStable();
+      f.detectChanges();
+      teclear(f, '20,86');
+      expect(calcular(f)!.disabled).toBe(true);
+      expect(texto(f)).toContain('Escríbelo con punto, como 20.86');
+      teclear(f, '20.86');
+      expect(calcular(f)!.disabled).toBe(false);
+      pesado = true;
+      calcular(f)!.click();
+      f.detectChanges();
+      await f.whenStable();
+      f.detectChanges();
+      expect(previasCon.at(-1)).toEqual([{ line_id: 'l-granel', kg: 20.86 }]);
+      expect(texto(f)).toContain('Listo para cobrar');
+      expect(texto(f)).toContain('$1,221.77 con impuestos');
+      expect(texto(f)).toContain('20.86 kg pesados (el pedido decía 22 kg)');
+      aceptar(f);
+      el(f).querySelector<HTMLButtonElement>('button.ck-btn-ok:not([type=submit])')!.click();
+      f.detectChanges();
+      expect(cobrosCon).toEqual([[{ line_id: 'l-granel', kg: 20.86 }]]);
+    });
+
+    it('cambiar el peso ya calculado quita el botón de cobrar hasta volver a calcular, y cobrar() no manda nada', async () => {
+      previa = () => of(PESADO);
+      const f = montar();
+      await f.whenStable();
+      f.detectChanges();
+      teclear(f, '20.86');
+      calcular(f)!.click();
+      f.detectChanges();
+      await f.whenStable();
+      f.detectChanges();
+      expect(el(f).querySelector('button.ck-btn-ok:not([type=submit])')).toBeTruthy();
+      teclear(f, '19.5');
+      expect(el(f).querySelector('button.ck-btn-ok:not([type=submit])')).toBeNull();
+      expect(calcular(f)).toBeTruthy();
+      f.componentInstance.cobrar();
+      expect(cobros).toEqual([]);
+    });
   });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { cuentaDeConversion, type UnidadParaContar } from './conteo-cuenta-de-conversion';
 import { normalizarCodigoDeBarras } from '../../../core/services/codigo-de-barras-normalizado';
+import { llavesDelCatalogo } from '../../../core/services/catalogo-llaves';
 
 /**
  * `[ICR.M5][ICR.M6]` — los dos arreglos de la **pantalla del contador** para el trimestral de
@@ -297,11 +298,12 @@ describe('[ICR.M10] el cero de más del escáner no pierde el producto sin red',
   it('y el catálogo se siembra con las DOS llaves, porque counterCatalog manda un solo código', () => {
     // `[ICR.M39][ICR.M40]` (c97005454) reescribió la siembra en una línea; la regla es la misma:
     // si el código normalizado difiere, se guarda TAMBIÉN bajo esa llave.
-    expect(SERVICIO).toMatch(
-      /if \(norm && norm !== r\.barcode\)\s*\{?\s*entries\.push\(\{ id: `\$\{countId\}:\$\{norm\}`/,
-    );
-    // Y la llave exacta sigue sembrándose (la normalizada es ADEMÁS, no EN VEZ).
-    expect(SERVICIO).toContain('id: `${countId}:${r.barcode}`');
+    // `[EA.1.8]` Las llaves salen de `llavesDelCatalogo` (que además no guarda un código de dos productos): se
+    // prueba su CONDUCTA, no el texto.
+    expect(SERVICIO).toContain('const { entradas, ambiguas } = llavesDelCatalogo(rows);');
+    const llaves = llavesDelCatalogo([{ barcode: '0075010001', product_id: 'p1', sku: null, product_name: null }]).entradas.map(([k]) => k);
+    // La llave exacta sigue sembrándose (la normalizada es ADEMÁS, no EN VEZ).
+    expect(llaves).toEqual(['0075010001', '75010001']);
   });
 });
 
@@ -331,13 +333,15 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     expect(metodo).toContain("const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');");
     // `[ICR.T0]` «Espera a una persona» es el ambiguo y la unidad sin declarar; la regla vive en
     // `esperaAUnaPersona` (su conducta la ejerce `core/services/inventory-offline.service.spec.ts`).
+    // `[ICR.13+13.O5]` Se cuenta salvo que la persona ya lo haya deshecho (su deshacer es el que queda a la vista).
     expect(metodo, 'el ambiguo se volvió invisible en el contador').toContain(
-      'this.esperandoEleccion.set(vivas.filter(esperaAUnaPersona).length);',
+      'this.esperandoEleccion.set(vivas.filter((s) => esperaAUnaPersona(s) && !deshechas.has(s.scan_uuid)).length);',
     );
     expect(SERVICIO).toContain("return s.estado === 'ambiguo' || s.estado === 'falta_unidad' || s.solo_manual === 'fase_cambio';");
     // La pantalla lo dice y no deja salir como si nada.
     expect(PLANTILLA).toContain('@if (ambiguos().length) {');
-    expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.ambiguos().length > 0');
+    // `[EA.1.5]` Lo anotado «sin nombre» ya no es pendiente del contador: la cola sucia cuenta lo que pide elegir.
+    expect(CONTEO).toContain('this.offline.pending() > 0 || this.discarded().length > 0 || this.porElegir().length > 0');
   });
 
   it('PRUEBA NEGATIVA — si el ambiguo deja de contarse en algún lado, el candado se pone ROJO', () => {

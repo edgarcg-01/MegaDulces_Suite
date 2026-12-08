@@ -91,6 +91,8 @@ export * from './finance/contratos-de-cargo.contract';
 export * from './http/charge-contracts.contract';
 export * from './finance/traspasos-entre-cuentas.contract';
 export * from './http/traspasos-kepler.contract';
+// `[CB.103.1]` La lectura de los cobros de terminal que la Suite escribe en Kepler (la pasada del worker).
+export * from './http/cobros-terminal-kepler.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
 export * from './finance/interes-del-credito.contract';
 // [PGP.97] la guía «pagado en el banco, falta en Kepler».

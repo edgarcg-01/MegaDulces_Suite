@@ -16,17 +16,17 @@ import { cortados, medir } from '../reestructura/medir';
  *      la misma consulta pedida por el runner, que no pasa por la página. ⭐ Ese es el cruce que caza el
  *      defecto canónico —una lista que esconde filas mientras el rótulo afirma otra cosa— y el que el
  *      control negativo `E2E_MUTANTE=esconde` ejerce a propósito.
- *   2. ⭐ ¿El **dial** frena de verdad? `POST …/generar` con `KEPLER_COMISIONES_TERMINAL` apagado debe
- *      devolver `escritos: 0` y un motivo por día, sin tocar Kepler ni la bitácora. Hasta que alguien lo
- *      ejerza, «nace apagado» es una intención (regla 12).
+ *   2. ⭐⭐ `[CB.62.41]` ¿Los endpoints que ESCRIBÍAN se retiraron de verdad? `POST …/generar` y
+ *      `POST …/terminar-finanzas` tienen que contestar **404** en el servidor desplegado. Un botón quitado
+ *      del template con el endpoint vivo detrás sigue estando a un `curl` de distancia (D6, D3).
  *
  * ── Lo que esta prueba NO puede decir ────────────────────────────────────────────────────────────────────
  *   - Que el escritor escribe BIEN: eso es el canario de una cuenta real, documento por documento
  *     (`ops/prod/ensayo-comisiones-kepler/README.md`), no esto.
  *   - Que la bitácora quedó en cero filas: desde el navegador no se ve la base. Se mide aparte, leyendo
  *     `finance.bank_commission_kepler_days` en sólo lectura, y se declara en el informe.
- *   - Nada sobre el botón «Generar en Kepler» si el frontend desplegado todavía no lo trae: el caso 3
- *     reporta **cuál de los dos estados vio**, y no afirma el otro.
+ *   - Que el motor esté escribiendo BIEN hoy: el caso 3 lee la línea del motor y la reporta, pero que diga
+ *     «escribió 0» puede ser lo normal (no había nada) o un atasco. Eso se mide en la bitácora, aparte.
  */
 
 const BASE = process.env.E2E_BASE_URL || 'https://megadulcessuite.com';
@@ -36,8 +36,8 @@ const PERIODO = process.env.E2E_PERIODO || new Intl.DateTimeFormat('en-CA', { ti
 const RUTA = `/finanzas/bancos?view=comisiones&period=${PERIODO}`;
 /** Control negativo: la página recibe UN día listo de menos y el resumen intacto. El caso 1 debe salir ROJO. */
 const MUTANTE = process.env.E2E_MUTANTE === 'esconde';
-/** ⛔ La única escritura de toda la prueba, y sólo si se pide explícitamente. Ver el caso 4. */
-const EJERCER_DIAL = process.env.E2E_ESCRIBE_GENERAR === '1';
+/* [CB.62.41] Acá vivia EJERCER_DIAL (E2E_ESCRIBE_GENERAR): el interruptor que hacia falta para que
+   el caso 4 mandara un POST real. Ya no hay POST que mandar, asi que el caso 4 corre SIEMPRE. */
 
 const { token, rol, vence } = sesion();
 const SIN_SESION = !token
@@ -243,7 +243,7 @@ test.describe('[CB.62.4] Comisiones de terminal, contra producción', () => {
     await ctx.close();
   });
 
-  test('3 · el botón dice la verdad sobre lo que puede hacer', async ({ browser }) => {
+  test('3 · ⛔ la pantalla NO ofrece escribir, y dice quién escribe', async ({ browser }) => {
     test.skip(!!SIN_SESION, SIN_SESION || '');
     const ctx = await contexto(browser, token);
     const page = await ctx.newPage();
@@ -252,48 +252,48 @@ test.describe('[CB.62.4] Comisiones de terminal, contra producción', () => {
     await expect(page.locator('#cm-titulo')).toBeVisible({ timeout: 45_000 });
     await quieta(page);
 
-    const boton = page.getByRole('button', { name: /Generar en Kepler/ });
-    await expect(boton, 'la pantalla debe ofrecer «Generar en Kepler»').toHaveCount(1);
-    const apagado = await boton.isDisabled();
-    // ⛔ Los dos ids: `cm-apagado` era el de la versión de sólo lectura, `cm-nota-accion` el de [CB.62.5].
-    // Y se cuenta ANTES de pedir el texto: textContent() sobre un locator vacío no devuelve null, espera
-    // el elemento hasta agotar el timeout — dos minutos colgada por un selector viejo, no por la pantalla.
-    const linea = page.locator('#cm-nota-accion, #cm-apagado').first();
-    const nota = (await linea.count()) ? (await linea.textContent())?.replace(/\s+/g, ' ').trim() ?? null : null;
-    anotar('boton', { apagado, nota });
+    // ⛔⛔ Lo que esta prueba cuida es que la capacidad no vuelva por la puerta de atrás. Un botón
+    //    reintroducido "por comodidad" es Finanzas operando otra vez (D3), y nadie lo notaría.
+    const escriben = page.getByRole('button', { name: /Generar en Kepler|Escribir .* en Kepler|se pueden terminar/ });
+    await expect(escriben, 'la pantalla no puede ofrecer ningún control que escriba en Kepler').toHaveCount(0);
 
-    // Vale cualquiera de los dos estados; lo que NO vale es un botón mudo. Apagado sin decir por qué es un
-    // rótulo que miente por omisión; encendido sin decir qué va a escribir, también.
-    expect(nota, 'el botón tiene que venir con una línea que diga qué pasa si se toca (o por qué no)').toBeTruthy();
-    if (apagado) expect(nota).toMatch(/[Aa]pagad|todavía no|no hay días listos/);
+    // Y a cambio tiene que decir QUIÉN hace el trabajo: una pantalla sin acciones que tampoco lo dice
+    // se lee como abandonada, que es peor que el botón que se quitó.
+    const motor = page.locator('.cm-motor').first();
+    const visto = (await motor.count()) ? (await motor.textContent())?.replace(/\s+/g, ' ').trim() ?? null : null;
+    anotar('motor', { botones_que_escriben: await escriben.count(), linea: visto });
+    expect(visto, 'la banda tiene que decir qué hizo el motor la última vez').toBeTruthy();
+    expect(visto).toMatch(/El motor corrió|no ha corrido|falló/);
     await ctx.close();
   });
-
-  test('4 · ⭐ el dial frena: generar con la escritura apagada no escribe nada', async ({ playwright }) => {
+  /**
+   * ⭐⭐ `[CB.62.41]` **La capacidad se retiró, no se escondió.** Antes este caso mandaba un `POST` real
+   * a `/generar` para comprobar que el dial frenaba, y por eso nacía SALTADO salvo que alguien pusiera
+   * `E2E_ESCRIBE_GENERAR=1`: o sea, NO MEDIDO casi siempre. Ahora mide algo más fuerte y sin riesgo —
+   * que los dos endpoints de escritura **ya no existen en el servidor desplegado**. Un botón quitado del
+   * template con el endpoint vivo detrás sigue estando a un `curl` de distancia.
+   */
+  test('4 · ⛔⛔ los endpoints que escribían comisiones ya no existen', async ({ playwright }) => {
     test.skip(!!SIN_SESION, SIN_SESION || '');
-    test.skip(!EJERCER_DIAL, 'NO MEDIDO: ejercer el dial manda un POST real. Antes de correrlo con '
-      + 'E2E_ESCRIBE_GENERAR=1, verificá en el pod que KEPLER_COMISIONES_TERMINAL sigue AUSENTE — con la '
-      + 'bandera encendida este POST ESCRIBE EN KEPLER.');
-
     const api = await playwright.request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
-    const r = await api.post('/api/finance/bank/comisiones-kepler/generar', { data: { dias: 14 } });
-    const j = (await r.json()) as { candidatos: number; escritos: number; resultados: { estado: string; motivo?: string; sucursal: string; dia_venta: string }[] };
-    anotar('dial', { status: r.status(), candidatos: j.candidatos, escritos: j.escritos, resultados: j.resultados });
+
+    const vistos: { ruta: string; status: number }[] = [];
+    for (const ruta of ['/api/finance/bank/comisiones-kepler/generar', '/api/finance/bank/comisiones-kepler/terminar-finanzas']) {
+      const r = await api.post(ruta, { data: { dias: 14, dry_run: true } });
+      vistos.push({ ruta, status: r.status() });
+    }
+
+    // El GET tiene que seguir vivo: lo que se retiró es la escritura, no la pantalla.
+    const g = await api.get('/api/finance/bank/comisiones-kepler?dias=14');
+    const propuesta = g.ok() ? ((await g.json()) as { motor?: { escribir?: { medido?: boolean; ultima?: string | null } } }) : null;
+    anotar('endpoints_retirados', { vistos, get_status: g.status(), motor: propuesta?.motor ?? null });
     await api.dispose();
 
-    expect(r.status(), 'generar debe contestar, no reventar').toBeLessThan(300);
-    expect(j.escritos, '⛔ con el dial apagado no se escribe NI UN día').toBe(0);
-    // Cada día candidato tiene que decir POR QUÉ no se escribió, y el motivo tiene que ser el dial.
-    for (const x of j.resultados) {
-      expect(x.estado, `${x.sucursal} ${x.dia_venta}: debe quedar «apagado», no rechazado ni en duda`).toBe('apagado');
-      expect(x.motivo, `${x.sucursal} ${x.dia_venta}: el motivo debe nombrar el dial`).toMatch(/KEPLER_COMISIONES_TERMINAL/);
+    for (const v of vistos) {
+      expect(v.status, ``${v.ruta} debe haber desaparecido (404), no contestar``).toBe(404);
     }
-    // Llamarlo dos veces no puede cambiar nada: no hay estado que mover con el dial cerrado.
-    const api2 = await playwright.request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
-    const r2 = await api2.post('/api/finance/bank/comisiones-kepler/generar', { data: { dias: 14 } });
-    const j2 = (await r2.json()) as { escritos: number; candidatos: number };
-    anotar('dial_segunda_vez', { status: r2.status(), candidatos: j2.candidatos, escritos: j2.escritos });
-    await api2.dispose();
-    expect(j2.escritos, 'la segunda llamada tampoco escribe').toBe(0);
+    expect(g.status(), 'el GET de la propuesta sigue vivo: lo que se fue es la escritura').toBe(200);
+    // ⛔ Y trae el latido: sin él la pantalla no podría decir quién escribe, que es lo que reemplazó al botón.
+    expect(propuesta?.motor?.escribir, 'la propuesta tiene que traer el latido del motor').toBeTruthy();
   });
 });

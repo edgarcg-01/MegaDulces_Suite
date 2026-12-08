@@ -28,12 +28,12 @@
  * (kdm1⋈kdm2 con `sucursal`), en la misma conexión de prod. Comparación en seco desde el
  * 2026-09-01 contra la réplica lógica de cada sucursal: 12,860 de 12,860 folio×sku idénticos
  * en cantidad y fecha, en las 9 sucursales; control negativo (01 contra 08) en rojo.
- * `--source=branch` conserva la conexión a cada POS.
+ * `[CANON.7.11]` 2026-12-07: se quitó `--source=branch` (leer el POS de cada sucursal): ningún
+ * horario la usaba; sólo lee `kepler_ods`.
  * ⚠️ El dry-run ESCRIBE dentro de la transacción y hace ROLLBACK: no correrlo contra prod.
  *
  *   node database/importers/kepler/import-auto-received.js          # dry-run
  *   node database/importers/kepler/import-auto-received.js --apply  # commit
- *   node database/importers/kepler/import-auto-received.js --source=branch   # POS por sucursal
  */
 
 const { Client } = require('pg');
@@ -41,8 +41,6 @@ const { Client } = require('pg');
 const M = '00000000-0000-0000-0000-00000000d01c';
 const DST = process.env.DATABASE_URL_NEW || (() => { throw new Error('falta la URL de la DB destino: exporta DATABASE_URL_NEW — la copia local :5433/postgres_platform fue PURGADA 2026-09-08 (ver reference_prod_db_connection_topology)'); })();
 const APPLY = process.argv.includes('--apply');
-const SOURCE = (process.argv.find((a) => a.startsWith('--source=')) || '').split('=')[1] || 'ods';
-if (!['ods', 'branch'].includes(SOURCE)) throw new Error(`--source desconocido: ${SOURCE} (ods | branch)`);
 
 // Fuente única del mapa de sucursales (paso 3 normalización almacén). Con CEDIS '00'.
 const { stockMap } = require('../lib/kepler-branches');
@@ -54,17 +52,11 @@ const dstr = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d
 // Órdenes de entrada X-A-40 agregadas por folio×sku (qty en unidad de presentación Kepler).
 // En el ODS la base de origen es `sucursal`: el renglón se une dentro de la misma base y sólo
 // se toman los documentos propios (c1 = sucursal), igual que al leer el POS de esa sucursal.
-const ENTRADAS_SQL = SOURCE === 'ods' ? `
+const ENTRADAS_SQL = `
   SELECT oe.c6 AS folio, oe.c9 AS doc_date, l.c8 AS sku, SUM(l.c9) AS qty
   FROM kepler_ods.kdm1 oe
   JOIN kepler_ods.kdm2 l ON l.sucursal=oe.sucursal AND l.c1=oe.c1 AND l.c2=oe.c2 AND l.c3=oe.c3 AND l.c4=oe.c4 AND l.c6=oe.c6
   WHERE oe.sucursal=$1 AND oe.c1=$1 AND oe.c2='X' AND oe.c3='A' AND oe.c4='40' AND oe.c9 >= $2
-  GROUP BY oe.c6, oe.c9, l.c8
-  HAVING SUM(l.c9) > 0` : `
-  SELECT oe.c6 AS folio, oe.c9 AS doc_date, l.c8 AS sku, SUM(l.c9) AS qty
-  FROM md.kdm1 oe
-  JOIN md.kdm2 l ON l.c1=oe.c1 AND l.c2=oe.c2 AND l.c3=oe.c3 AND l.c4=oe.c4 AND l.c6=oe.c6
-  WHERE oe.c1=$1 AND oe.c2='X' AND oe.c3='A' AND oe.c4='40' AND oe.c9 >= $2
   GROUP BY oe.c6, oe.c9, l.c8
   HAVING SUM(l.c9) > 0`;
 
@@ -172,12 +164,6 @@ async function run() {
       const orders = [...g.orders.values()].sort((a, b) => dstr(a.created_date).localeCompare(dstr(b.created_date)));
       const minDate = dstr(orders[0].created_date);
 
-      let src = db;
-      if (SOURCE === 'branch') {
-        try { src = new Client({ connectionString: m.url }); await src.connect(); }
-        catch (e) { console.log(`  ⚠ ${m.code}: sin conexión (${e.message}) — skip`); continue; }
-      }
-
       let matched = 0;
       let createdSuc = 0;
       // Un SAVEPOINT por sucursal: si una falla, se deshace SÓLO lo suyo y la transacción sigue
@@ -185,7 +171,7 @@ async function run() {
       // y el COMMIT final era un ROLLBACK silencioso con el resumen diciendo «COMMIT — N OE».
       await db.query('SAVEPOINT por_sucursal');
       try {
-        const entradas = (await src.query(ENTRADAS_SQL, [suc, minDate])).rows;
+        const entradas = (await db.query(ENTRADAS_SQL, [suc, minDate])).rows;
         const receipts = matchEntradasToOrders(orders, entradas, taken);
         matched = receipts.length;
 
@@ -224,7 +210,7 @@ async function run() {
       } catch (e) {
         await db.query('ROLLBACK TO SAVEPOINT por_sucursal').catch(() => {});
         console.log(`  ⚠ ${m.code}: error (${e.message}) — skip (lo suyo se deshizo)`);
-      } finally { if (src !== db) await src.end(); }
+      }
     }
     console.table(summary);
 

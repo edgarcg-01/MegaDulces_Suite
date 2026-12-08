@@ -19,15 +19,17 @@
  * de un solo lado del ODS. Lo que sólo está en la tabla no es de este importer (06 y MD-32 los
  * escribe otro camino) salvo 11 filas de un SKU de la 05 de may–jul que no existe en el ODS en
  * ningún documento. Control (la 01 lee el ODS de la 08): rojo. El ODS no propaga borrados, así que
- * no pierde lo que el POS purga. `--source=branch` conserva la lectura de cada POS.
+ * no pierde lo que el POS purga.
+ * `[CANON.7.11]` 2026-12-07: se quitó `--source=branch` (leer el POS de cada sucursal): ningún
+ * horario la usaba; sólo lee `kepler_ods`.
  *
  *   DST_URL=…railway node database/importers/kepler/import-product-sales-daily.js            # dry-run (180d)
  *   DST_URL=…         node database/importers/kepler/import-product-sales-daily.js --apply    # commit
- *   ... [--days 180] [--source=branch]
+ *   ... [--days 180]
  */
 
 const { Client } = require('pg');
-const { salesMap, clientConfig } = require('../lib/kepler-branches');
+const { salesMap } = require('../lib/kepler-branches');
 
 const M = '00000000-0000-0000-0000-00000000d01c';
 const DST = process.env.DST_URL || process.env.DATABASE_URL_NEW || (() => { throw new Error('falta la URL de la DB destino: exporta DATABASE_URL_NEW — la copia local :5433/postgres_platform fue PURGADA 2026-09-08 (ver reference_prod_db_connection_topology)'); })();
@@ -38,19 +40,12 @@ const DAYS = di !== -1 ? Number(process.argv[di + 1]) : 180;
 const BRANCHES = process.env.SALES_BRANCH_MAP ? JSON.parse(process.env.SALES_BRANCH_MAP) : salesMap();
 
 const SALES = `h.c2='U' AND h.c3='D' AND h.c4=10`;
-const SOURCE = (process.argv.find((a) => a.startsWith('--source=')) || '').split('=')[1] || 'ods';
-if (!['ods', 'branch'].includes(SOURCE)) throw new Error(`--source desconocido: ${SOURCE} (ods | branch)`);
 // En el ODS la base de origen es `sucursal` ($2): el renglón se une dentro de la misma base.
-const DAILY_SQL = SOURCE === 'ods' ? `
+const DAILY_SQL = `
   SELECT d.c8 AS sku, h.c9::date AS dia, sum(d.c9)::numeric AS units
     FROM kepler_ods.kdm2 d JOIN kepler_ods.kdm1 h
       ON h.sucursal=d.sucursal AND h.c1=d.c1 AND h.c4=d.c4 AND h.c5=d.c5 AND h.c6=d.c6
    WHERE ${SALES} AND h.c9 >= $1 AND h.sucursal = $2
-     AND d.c8 NOT IN ('00001','00002') AND btrim(d.c8) <> ''
-   GROUP BY d.c8, 2` : `
-  SELECT d.c8 AS sku, h.c9::date AS dia, sum(d.c9)::numeric AS units
-    FROM md.kdm2 d JOIN md.kdm1 h ON h.c1=d.c1 AND h.c4=d.c4 AND h.c5=d.c5 AND h.c6=d.c6
-   WHERE ${SALES} AND h.c9 >= $1
      AND d.c8 NOT IN ('00001','00002') AND btrim(d.c8) <> ''
    GROUP BY d.c8, 2`;
 
@@ -83,11 +78,9 @@ const DAILY_SQL = SOURCE === 'ods' ? `
     for (const b of BRANCHES) {
       const wid = whTo.get(b.code);
       if (!wid) { console.log(`  ⚠️  sucursal ${b.code} sin warehouse en destino — skip`); continue; }
-      const src = SOURCE === 'ods' ? db : new Client(clientConfig(b, { connectionTimeoutMillis: 8000, statement_timeout: 180000 }));
       const t0 = Date.now();
       try {
-        if (src !== db) await src.connect();
-        const { rows } = await src.query(DAILY_SQL, SOURCE === 'ods' ? [from, b.code] : [from]);
+        const { rows } = await db.query(DAILY_SQL, [from, b.code]);
         let matched = 0;
         for (const r of rows) {
           const pid = skuTo.get(r.sku);
@@ -98,8 +91,6 @@ const DAILY_SQL = SOURCE === 'ods' ? `
         console.log(`  ✅ ${b.db} (${b.code}): ${rows.length} filas sku×día → ${matched} match (${Date.now() - t0}ms)`);
       } catch (e) {
         console.log(`  ❌ ${b.db} (${b.code}): ${e.message}`);
-      } finally {
-        if (src !== db) { try { await src.end(); } catch { /* noop */ } }
       }
     }
     console.log(`\n  total a upsert: ${all.length} (sku sin catálogo: ${noSku})`);

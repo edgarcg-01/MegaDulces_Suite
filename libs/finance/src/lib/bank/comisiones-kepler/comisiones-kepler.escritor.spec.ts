@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PlantillaComisiones } from './comisiones-kepler.armador';
-import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esLaQueSeContinua, esNuestro, LARGO_TEXTO_RENGLON, marcaDeComisiones, referenciaDelCargo, TEXTO_RENGLON_GENERICO, textoDelRenglon } from './comisiones-kepler.escritor';
+import { AREA_COMISIONES, CONCEPTO_COMISION, entregasDelDia, esLaQueSeContinua, esNuestro, LARGO_TEXTO_RENGLON, llaveDelGrupo, marcaDeComisiones, referenciaDelCargo, TEXTO_RENGLON_GENERICO, textoDelRenglon } from './comisiones-kepler.escritor';
 import type { CargoPropuesta, DiaPropuesta } from './comisiones-kepler.query';
 
 /**
@@ -94,6 +95,22 @@ describe('[CB.62.4] la marca del día', () => {
     expect(marcaDeComisiones('04', '2026-11-20', 'GB004')).not.toBe(m);
     expect(marcaDeComisiones('05', '2026-11-19', 'GB004')).not.toBe(m);
     expect(marcaDeComisiones('04', '2026-11-19', 'GB006')).not.toBe(m);
+  });
+
+  // [CB.62.46] Medido en prod el 2026-12-07: en 7 de 7 días con los dos grupos, el de la terminal encontraba la
+  // solicitud del grupo del depósito (misma marca) e intentaba pagar un gasto ya pagado. ≈ $1.7 mil sin escribir.
+  it('[CB.62.46] los dos grupos del mismo día NO comparten marca: el de la terminal lleva su origen', () => {
+    expect(marcaDeComisiones('04', '2026-11-19', 'GB004', 'terminal')).not.toBe(marcaDeComisiones('04', '2026-11-19', 'GB004', 'deposito'));
+    expect(marcaDeComisiones('04', '2026-11-19', 'GB004', 'terminal')).toMatch(/^SUITE SG-[0-9A-F]{8}$/);
+    expect(llaveDelGrupo('04', '2026-11-19', 'GB004', 'terminal')).toBe('04|2026-11-19|GB004|terminal');
+  });
+
+  it('[CB.62.46] CONTROL: la marca del grupo del depósito es la de SIEMPRE (las solicitudes ya escritas la llevan)', () => {
+    // La fórmula anterior, escrita aparte: si cambiara, el motor dejaría de encontrar lo que ya escribió y escribiría otra.
+    const antes = `SUITE SG-${createHash('sha256').update('cb62|04|2026-11-19|GB004').digest('hex').slice(0, 8).toUpperCase()}`;
+    expect(marcaDeComisiones('04', '2026-11-19', 'GB004', 'deposito')).toBe(antes);
+    expect(marcaDeComisiones('04', '2026-11-19', 'GB004')).toBe(antes);
+    expect(llaveDelGrupo('04', '2026-11-19', 'GB004', 'deposito')).toBe('04|2026-11-19|GB004');
   });
 });
 
@@ -291,6 +308,15 @@ describe('[CB.62.45] el origen del día llega hasta la bitácora', () => {
   it('⭐ y un día DERIVADO de su terminal viaja como «terminal», no como «deposito»', () => {
     const derivado = { ...DIA_BUENO, origen: 'terminal' as const };
     expect(ok(entregasDelDia(derivado, PLANTILLA, CAPTURA)).origen).toBe('terminal');
+  });
+
+  it('[CB.62.46] ⛔ los dos grupos del mismo día piden solicitudes DISTINTAS (marca y llave del grupo)', () => {
+    const deposito = ok(entregasDelDia(DIA_BUENO, PLANTILLA, CAPTURA));
+    const terminal = ok(entregasDelDia({ ...DIA_BUENO, origen: 'terminal' as const }, PLANTILLA, CAPTURA));
+    expect(terminal.solicitud.marca).not.toBe(deposito.solicitud.marca);
+    expect(terminal.solicitud.marca).toBe(marcaDeComisiones(DIA_BUENO.sucursal, DIA_BUENO.dia_venta, DIA_BUENO.acreedor, 'terminal'));
+    expect(deposito.solicitud.marca).toBe(marcaDeComisiones(DIA_BUENO.sucursal, DIA_BUENO.dia_venta, DIA_BUENO.acreedor));
+    expect(terminal.llave).not.toBe(deposito.llave);
   });
 
   it('⛔ el servicio GUARDA el origen en la bitácora: sin el dato escrito, la llave de cinco no tendría qué separar', () => {

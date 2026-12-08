@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import { controlesSiSigueAbierta, detenerLector } from '../../../../shared/util/lector-camara.util';
+import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@megadulces/ui-web';
 
 /**
  * **La barra única del Andén — escanear y buscar son el mismo campo.**
@@ -144,6 +145,8 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
   readonly enter = output<void>();
   /** Motivo por el que la cámara no abrió, para que el padre lo muestre. */
   readonly sinCamara = output<string>();
+  /** `[UB.VN.12]` El fallo con su nombre, para que la página lo registre. `output` nuevo: no cambia a nadie. */
+  readonly falloCamara = output<{ motivo: string; seguro: boolean | null }>();
 
   readonly activo = signal(false);
   readonly camaraAbierta = signal(false);
@@ -187,8 +190,9 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
   async abrirCamara(): Promise<void> {
     // `getUserMedia` no existe fuera de contexto seguro: en http de LAN el botón
     // tiene que decir por qué no abre, no quedarse mudo.
-    if (!navigator.mediaDevices?.getUserMedia) {
-      this.sinCamara.emit('Este equipo no da acceso a la cámara (requiere HTTPS). Usa la pistola o teclea el código.');
+    if (!camaraDisponible()) {
+      this.sinCamara.emit(TEXTO_SIN_ACCESO_A_CAMARA);
+      this.falloCamara.emit({ motivo: 'sin_getusermedia', seguro: typeof isSecureContext === 'boolean' ? isSecureContext : null });
       return;
     }
     this.camaraAbierta.set(true);
@@ -209,9 +213,15 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
           v,
           (r) => { if (r) this.leido(r.getText()); },
         ), this.camaraAbierta());
-      } catch {
+      } catch (e) {
+        // `[UB.VN.12]` Ver el comentario gemelo en `product-scan-field`: el motivo real, no uno solo
+        // para todos los casos, y el fallo queda registrado.
         this.cerrarCamara();
-        this.sinCamara.emit('No se pudo abrir la cámara. Revisa los permisos (requiere HTTPS).');
+        this.sinCamara.emit(motivoSinCamara(e));
+        this.falloCamara.emit({
+          motivo: String((e as { name?: unknown } | null)?.name ?? 'desconocido'),
+          seguro: typeof isSecureContext === 'boolean' ? isSecureContext : null,
+        });
       }
     }, 80);
   }

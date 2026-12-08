@@ -4,8 +4,8 @@ import { diaMxDeInstante, type ReposicionSucursales } from '@megadulces/contract
 import { armarReposicion } from './caja-reposicion.engine';
 import { CajaCustodiaService } from './caja-custodia.service';
 import {
-  consultasReposicion, consultasAprobacion, entradaDeCrudos, aprobacionesDeCrudos, cargosDeCrudos, hojasPagadasDeCrudos, sumarDias,
-  type CargoCrudo, type HojaPagadaCruda, type DocCrudo, type EgresoCrudo, type RetiroCrudo, type VinculoCrudo,
+  consultasReposicion, consultasAprobacion, entradaDeCrudos, aprobacionesDeCrudos, pagosOficinasDeCrudos, hojasPagadasDeCrudos, sumarDias,
+  type PagoOficinasCrudo, type HojaPagadaCruda, type DocCrudo, type EgresoCrudo, type RetiroCrudo, type VinculoCrudo,
   type PagoHoraCrudo, type SolicitudCruda, type ValeCrudo,
 } from './caja-reposicion.query';
 import { CashLedgerService } from './cash-ledger.service';
@@ -65,8 +65,9 @@ export class CajaReposicionService {
       return {
         // [CGA-A.65] Lo que espera su hoja de zona se repone con ella: aquí sólo se cuenta.
         ...armarReposicion({ ...entradaDeCrudos(desde, hasta, docs, egresos, vinculos, retiros), aprobaciones, apartarHojas: true, hojasPagadas }),
-        // `[LE.6.25]` Lo que pagó oficinas a cuenta de una sucursal: no se repone, se ve aparte.
-        cargado_por_oficinas: cargosDeCrudos(await consultasReposicion.cargoOficinas(trx, tenantId, desde, hasta) as CargoCrudo[]),
+        // `[LE.E4]` Lo que pagó oficinas EN TOTAL: no se repone —Caja General paga directo lo suyo—,
+        // y por eso se ve aparte. Hasta `[LE.E4]` sólo se veía lo que se carga a una sucursal.
+        pagado_por_oficinas: pagosOficinasDeCrudos(await consultasReposicion.pagosOficinas(trx, tenantId, desde, hasta) as PagoOficinasCrudo[]),
         datos_al: await this.ledger.frescuraCaja(trx),
         caos_al: await this.ledger.frescuraCaos(trx, tenantId),
       };

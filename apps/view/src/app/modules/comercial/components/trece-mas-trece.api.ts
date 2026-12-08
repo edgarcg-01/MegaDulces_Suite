@@ -1,0 +1,141 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import type { Observable } from 'rxjs';
+import { environment } from '../../../../environments/environment';
+
+/**
+ * ⭐ `[ICR.13+13.O6.C3]` El contrato del recuento 13+13 tal como lo publica
+ * `libs/commercial/.../trece-mas-trece/recuento13.service.ts`. Declarado aquí (y no en `libs/contracts`) por la misma
+ * deuda con nombre que `inventory-gate.api.ts` e `inventory-supervisor-lectura.api.ts`: el inventario físico todavía
+ * no tiene contrato compartido.
+ *
+ * ⛔ Ciego por contrato: ninguna respuesta de recuento ni del estado trae el teórico, el primer conteo ni cantidades
+ * de nadie. La única excepción es `teorico`, que el servidor registra ANTES de responder (regla 6).
+ */
+export type TipoTarea13 = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido';
+
+export interface Lugar13 {
+  id: string;
+  codigo: string | null;
+}
+
+export interface TareaCiega13 {
+  tarea_id: string;
+  tipo: TipoTarea13;
+  pide: 'cantidad' | 'encontrado' | 'vistos';
+  /** `unidad` = la nativa de Kepler, en la que se pide el número; `null` = el servidor no la pudo resolver. */
+  producto: { item_id: string; product_id: string | null; sku: string | null; nombre: string | null; unidad: string | null } | null;
+  anaquel: Lugar13 | null;
+  nivel: Lugar13 | null;
+  donde_se_anoto: Lugar13[];
+  /** `[ICR.13+13.O5]` Donde un barrido vio el producto y nadie lo había anotado. Opcional: un servidor anterior no lo manda. */
+  donde_lo_vio_el_barrido?: Lugar13[];
+  niveles: Lugar13[];
+  tomada_desde: string | null;
+}
+
+export interface Siguiente13 {
+  estado: 'asignada' | 'ya_era_tuya' | 'sin_tareas';
+  tarea: TareaCiega13 | null;
+  motivo: string | null;
+  rechazos: Record<string, number>;
+}
+
+export interface VistoDelBarrido {
+  bin_id: string;
+  product_id: string;
+  cantidad: number;
+}
+
+export interface HacerRecuento13 {
+  cantidad?: number;
+  encontrado?: number;
+  vistos?: VistoDelBarrido[];
+}
+
+export interface Hecho13 {
+  hecho: { tarea_id: string; tipo: TipoTarea13 };
+  motor: 'al_dia' | 'NO_MEDIDO';
+  siguiente: Siguiente13;
+}
+
+export interface FolioDondeRecuento {
+  id: string;
+  folio: string;
+  status: string;
+  sucursal: string | null;
+  es_prueba: boolean;
+  papeles: ('recounter' | 'supervisor')[];
+}
+
+export interface CondicionActa13 {
+  numero: 1 | 2 | 3 | 4 | 5;
+  nombre: string;
+  medida: boolean;
+  cumple: boolean;
+  detalle: string;
+}
+
+export interface Estado13 {
+  folio: { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean };
+  pausa: { hasta: string; motivo: string | null } | null;
+  acta: {
+    cumple: boolean;
+    condiciones: CondicionActa13[];
+    exactitud: { medida: boolean; inferior: number | null; verificados: number; sin_verificar: number; universo: number; muestra: { aciertos: number; revisados: number } };
+  };
+  veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
+  tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
+  tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
+  contadores: { user_id: string; nombre: string | null; termino: string | null }[];
+  recontadores: { user_id: string; nombre: string | null }[];
+  supervisores: { user_id: string; nombre: string | null }[];
+  motor: { al_dia: boolean; faltan: number; sobran: number };
+  inconsistencias: { codigo: string; motivo: string; entrada: string; ref: string | null }[];
+  no_modelado: string[];
+  capturas_vs_count_1: { renglones: number; no_cuadran: string[] };
+}
+
+export interface Teorico13 {
+  product_id: string;
+  renglones: { item_id: string; sku: string | null; esperado: number; unidad: string | null }[];
+  aviso: string;
+  soltadas: number;
+}
+
+/** `[ICR.13+13.O6.C3]` El 403 del supervisor de un 13+13 en una pantalla que revela el teórico de su folio. */
+export const CODIGO_SUPERVISOR_DEL_13_13 = 'SUPERVISOR_CIEGO_DEL_13_13' as const;
+/** El método del folio 13+13 (`inventory_counts.method`). */
+export const METODO_13_13 = 'trece_mas_trece' as const;
+
+@Injectable({ providedIn: 'root' })
+export class TreceMasTreceApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/commercial/inventory/counts`;
+
+  /** Los folios 13+13 donde recuento (recontador de fuera o supervisor del folio). */
+  misFolios(): Observable<FolioDondeRecuento[]> {
+    return this.http.get<FolioDondeRecuento[]>(`${this.base}/trece/mios`);
+  }
+
+  siguiente(countId: string): Observable<Siguiente13> {
+    return this.http.post<Siguiente13>(`${this.base}/${countId}/trece/recuento/siguiente`, {});
+  }
+
+  hacer(countId: string, tareaId: string, dto: HacerRecuento13): Observable<Hecho13> {
+    return this.http.post<Hecho13>(`${this.base}/${countId}/trece/recuento/${tareaId}/hacer`, dto);
+  }
+
+  soltar(countId: string, tareaId: string): Observable<{ soltada: true; tarea_id: string }> {
+    return this.http.post<{ soltada: true; tarea_id: string }>(`${this.base}/${countId}/trece/recuento/${tareaId}/soltar`, {});
+  }
+
+  estado(countId: string): Observable<Estado13> {
+    return this.http.get<Estado13>(`${this.base}/${countId}/trece/estado`);
+  }
+
+  /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */
+  teorico(countId: string, productId: string): Observable<Teorico13> {
+    return this.http.post<Teorico13>(`${this.base}/${countId}/trece/teorico`, { product_id: productId, source: 'pantalla/supervisor-13+13' });
+  }
+}

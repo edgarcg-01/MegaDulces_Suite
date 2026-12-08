@@ -13,7 +13,7 @@ import type { Moneda } from '../money/centavos';
 export type ClaseCuenta =
   | 'fisica' | 'custodia' | 'por_rendir' | 'transito' | 'contrapartida' | 'diferencia' | 'puente' | 'sistema';
 
-export type TitularCuenta = 'ninguno' | 'empleado' | 'ruta' | 'concepto';
+export type TitularCuenta = 'ninguno' | 'empleado' | 'ruta' | 'concepto' | 'sucursal';
 
 /** Lo que `cashbook.open_account` recibe. Pedirla otra vez con la misma forma es inofensivo. */
 export interface CuentaPropuesta {
@@ -137,6 +137,27 @@ export const CUENTA = {
   morralla: (): CuentaPropuesta => ({
     code: 'MORRALLA_MXN', name: 'Morralla sin desglose', class: 'fisica', currency: 'MXN',
     tracks_pieces: false, allows_negative: false, holder_kind: 'ninguno', witness: 'morralla del corte',
+  }),
+  /**
+   * `[LE.E3]` El fondo fijo de UNA sucursal: la caja chica desde donde la tienda gasta efectivo.
+   * La siembra la hace la migración `20261206233950` derivándolas del catálogo del ERP; esta
+   * fábrica tiene que decir LA MISMA forma (prueba de paridad), porque `open_account` rechaza una
+   * cuenta que ya existe con otra.
+   *
+   * ⛔ **`tracks_pieces` es false, y es una afirmación, no un descuido**: la Suite
+   * nunca toca los billetes de una sucursal. El gasto que la mueve sale de Kepler y **no trae
+   * desglose por denominación**; exigirle piezas obligaría a inventarlas. El desglose de un
+   * arqueo sigue viviendo donde se midió (`reconciliation.blind_counts`) y viaja en `meta`.
+   *
+   * ⚠️ `allows_negative` es false porque la base lo exige para toda cuenta física
+   * (`cashbook_cuenta_fisica_no_negativa`). Consecuencia medida: **una caja sin fondo no puede
+   * gastar** — el primer asiento rompería `cashbook_saldo_no_negativo`. El fondo es un acto de
+   * Tesorería, no un número que el libro se invente.
+   */
+  cajaSucursal: (sucursal: string, nombre: string): CuentaPropuesta => ({
+    code: `CAJA_CHICA:${parteDeCodigo(sucursal)}`, name: `Caja chica · ${nombre}`, class: 'fisica', currency: 'MXN',
+    tracks_pieces: false, allows_negative: false, holder_kind: 'sucursal', holder_ref: sucursal,
+    witness: 'arqueo ciego',
   }),
   custodia: (empleado: string, nombre: string): CuentaPropuesta => ({
     code: `CUSTODIA:${parteDeCodigo(empleado)}`, name: `En custodia · ${nombre}`, class: 'custodia', currency: 'MXN',
@@ -542,4 +563,88 @@ export interface OrdenPorFirmar {
   pedida_por: string;
   pedida_at: string;
   vence: string;
+}
+
+// ── `[LE.E2]` Abrir la caja chica de una sucursal ───────────────────────────────────────────────
+
+/**
+ * ⛔⛔ **La PRIMERA cuenta de una caja la ABRE; no acusa a nadie.** El libro dice que
+ * `CAJA_CHICA:0X` tiene cero **porque nunca la miró**, no porque falte el dinero. Si ese conteo
+ * entrara como arqueo, E6 lo convertiría —con razón, según su propia regla— en un sobrante a
+ * nombre de una persona. Por eso la apertura es un acto distinto y va **antes** del primer arqueo.
+ *
+ * ⭐ **Y es lo que destraba el gasto (E3):** `CAJA_CHICA:0X` es física, y
+ * `cashbook_cuenta_fisica_no_negativa` impide que una física quede en negativo, así que **una caja
+ * en cero no puede gastar**. El fondo no es un número que alguien elija: es el billete que hay en
+ * el cajón, contado.
+ */
+export interface AperturaDeCajaChica {
+  /** La clave de sucursal (`01`…`08`, `00`). */
+  sucursal: string;
+  /** El nombre de la sucursal: da nombre a la cuenta, no identidad. */
+  nombre_sucursal: string;
+  /** Lo contado, en PESOS con dos decimales. ⛔ Es el billete: no lleva impuestos. */
+  contado_en_pesos: string;
+  /** El desglose por denominación, si se capturó. Su ausencia se declara, no se inventa. */
+  piezas?: Record<string, number>;
+  /** `YYYY-MM-DD` del conteo. */
+  fecha: string;
+  /** Quién contó, si no es quien registra. */
+  contado_por?: string;
+}
+
+/**
+ * Lo que vuelve de abrir una caja. ⛔ **Nunca dice «asentado»**: `apertura` está en
+ * `EVENTOS_SIEMPRE_AUTORIZADOS`, así que *nadie abre su propia caja solo* — siempre queda como
+ * solicitud que firma otra persona.
+ */
+export type ResultadoApertura =
+  | { estado: 'por_autorizar'; request_id: string; contado_minor: string; motivo: string }
+  /** Contar cero es un resultado legítimo y **no** produce asiento: el libro ya dice cero. */
+  | { estado: 'contada_en_cero'; motivo: string }
+  /** Ya tenía apertura: una caja se abre UNA vez, y volver a abrirla duplicaría su fondo. */
+  | { estado: 'ya_abierta'; abierta_el: string; motivo: string };
+
+/** Una caja chica y su estado, para la pantalla que la abre y para el reporte de Dirección. */
+export interface CajaChica {
+  code: string;
+  name: string;
+  /** La clave de sucursal (`holder_ref`). */
+  sucursal: string;
+  /** El saldo del libro, en centavos. Es efectivo contado: no lleva impuestos. */
+  saldo_minor: string;
+  /** `null` = **nunca se abrió**, que no es lo mismo que estar en cero. */
+  abierta_el: string | null;
+  /** El fondo fijo vigente, en centavos. `null` = **NO MEDIDO**: nadie lo ha declarado. */
+  fondo_minor: string | null;
+  /** `YYYY-MM-DD` del último arqueo. `null` = nunca se arqueó. */
+  ultimo_arqueo: string | null;
+}
+
+// ── `[LE.E3]` El gasto de la sucursal que todavía no entró al libro ─────────────────────────────
+
+/** Lo que espera entrar en la caja de una sucursal, leído de Kepler. */
+export interface GastoPorEntrar {
+  sucursal: string;
+  /** Cuántas salidas de efectivo de esa sucursal no están en el libro. */
+  salidas: number;
+  /** El total, en centavos. ⛔ **Con impuestos**: es el importe realmente pagado. */
+  monto_minor: string;
+  /** Cuántas no traen un centro con nombre: van a Suspenso con su causa, no a una cuenta inventada. */
+  a_suspenso: number;
+  /** Cuántas tienen fecha posterior a hoy. ⛔ No se asientan: lo que no pasó no entra. */
+  futuras: number;
+}
+
+/** Lo que devuelve asentar el gasto de una sucursal. Cada renglón cae en uno de los cuatro. */
+export interface ResultadoAsentarGastos {
+  asentados: number;
+  /** En centavos, con impuestos: lo que efectivamente entró al libro. */
+  monto_minor: string;
+  /** No entraron porque la regla lo dice (fecha futura), y el motivo viaja. */
+  sin_regla: { event_ref: string; motivo: string }[];
+  /** La base los rechazó por una regla del libro: quedan en la cola con su causa. */
+  a_la_cola: number;
+  /** Ya estaban, con la misma huella. No es un error ni un trabajo. */
+  ya_estaban: number;
 }

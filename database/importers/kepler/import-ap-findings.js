@@ -11,15 +11,16 @@
  *       anticipo_107 = anticipos a proveedor (cargos a 107, sin aplicar)
  *
  * `[CANON.5.12]` (2026-11-06) — las pólizas se leen por default de `kepler_ods` (una consulta por
- * mes para las 9 bases, columna `sucursal` = base de origen). `--source=branch` conserva la
- * conexión a cada POS. De paso cierra H4: la base de la `03` trae renglones con `c14` de otra
- * sucursal, y la mayoría también están en su base dueña (se contaban dos veces). Con el ODS se
- * descarta el renglón ajeno que existe idéntico en la base dueña; el que sólo vive en la ajena se
- * conserva (un filtro `c14 = propia` lo perdería).
+ * mes para las 9 bases, columna `sucursal` = base de origen). De paso cierra H4: la base de la
+ * `03` trae renglones con `c14` de otra sucursal, y la mayoría también están en su base dueña
+ * (se contaban dos veces). Con el ODS se descarta el renglón ajeno que existe idéntico en la base
+ * dueña; el que sólo vive en la ajena se conserva (un filtro `c14 = propia` lo perdería).
+ * `[CANON.7.11]` 2026-12-07: se quitó `--source=branch` (leer el POS de cada sucursal): ningún
+ * horario la usaba; sólo lee `kepler_ods`.
  *
  *   node database/importers/kepler/import-ap-findings.js            # dry-run (12 meses)
  *   node database/importers/kepler/import-ap-findings.js --apply    # commit
- *   ... --months 12 · --source=branch · EXPENSES_BRANCH_MAP='[...]' # overrides
+ *   ... --months 12 · EXPENSES_BRANCH_MAP='[...]'                   # overrides
  */
 const { Client } = require('pg');
 
@@ -33,8 +34,6 @@ function arg(name, def) {
   return i !== -1 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : def;
 }
 const MONTHS = Math.max(1, Math.min(36, Number(arg('months', 12))));
-const SOURCE = (process.argv.find((a) => a.startsWith('--source=')) || '').split('=')[1] || 'ods';
-if (!['ods', 'branch'].includes(SOURCE)) throw new Error(`--source desconocido: ${SOURCE} (ods | branch)`);
 
 // Fuente única del mapa de sucursales (paso 3 normalización almacén). Las 6 (incluye CEDIS).
 const { stockMap } = require('../lib/kepler-branches');
@@ -91,18 +90,17 @@ const COLS = `c14 AS suc, c2::date AS fecha, c3 AS cuenta, c4 AS ca, c5::numeric
               NULLIF(btrim(c6),'') AS benef, ${DOC} AS doc_tipo, c19 AS folio`;
 const WHERE = `COALESCE(c5,0) <> 0 AND (c3='201' OR c3='203' OR c3='107' OR ${DOC}='XD5501')`;
 
-/** Renglones de póliza por base y mes: Map(base → Map(tabla → rows)). Las bases sin conexión (branch)
- *  o sin un solo renglón en la ventana (ods) quedan fuera de `okCodes`: no se tocan sus filas. */
+/** Renglones de póliza por base y mes: Map(base → Map(tabla → rows)). Las bases sin un solo
+ *  renglón en la ventana quedan fuera de `okCodes`: no se tocan sus filas. */
 async function readRows(db, tables, { dedupH4 = true } = {}) {
   const byBase = new Map(MAP.map((b) => [b.code, new Map()]));
   const skipped = [];
-  if (SOURCE === 'ods') {
-    const codes = MAP.map((b) => b.code);
-    for (const t of tables) {
-      if (!(await db.query(`SELECT to_regclass('kepler_ods.${t}') r`)).rows[0].r) continue;
-      // H4: el renglón con c14 de OTRA base se descarta si su base dueña trae el mismo renglón.
-      const rows = (await db.query(
-        `SELECT x.sucursal AS base, ${COLS.replace(/\bc(\d+)\b/g, 'x.c$1')}
+  const codes = MAP.map((b) => b.code);
+  for (const t of tables) {
+    if (!(await db.query(`SELECT to_regclass('kepler_ods.${t}') r`)).rows[0].r) continue;
+    // H4: el renglón con c14 de OTRA base se descarta si su base dueña trae el mismo renglón.
+    const rows = (await db.query(
+      `SELECT x.sucursal AS base, ${COLS.replace(/\bc(\d+)\b/g, 'x.c$1')}
            FROM kepler_ods.${t} x
           WHERE x.sucursal = ANY($1) AND ${WHERE.replace(/\bc(\d+)\b/g, 'x.c$1')}
             AND NOT (${dedupH4} AND btrim(coalesce(x.c14,'')) NOT IN ('', x.sucursal) AND EXISTS (
@@ -110,23 +108,10 @@ async function readRows(db, tables, { dedupH4 = true } = {}) {
                    WHERE o.sucursal = btrim(x.c14) AND o.c2::date = x.c2::date AND o.c3 = x.c3 AND o.c4 = x.c4
                      AND o.c5 = x.c5 AND o.c19 IS NOT DISTINCT FROM x.c19 AND o.c6 IS NOT DISTINCT FROM x.c6
                      AND ${DOC.replace(/\bc(\d+)\b/g, 'o.c$1')} IS NOT DISTINCT FROM ${DOC.replace(/\bc(\d+)\b/g, 'x.c$1')}))`,
-        [codes])).rows;
-      for (const r of rows) { const m = byBase.get(r.base); if (!m.has(t)) m.set(t, []); m.get(t).push(r); }
-    }
-    for (const [code, m] of byBase) if (!m.size) { byBase.delete(code); skipped.push({ code, nota: 'sin renglones en el ODS' }); }
-    return { byBase, skipped };
+      [codes])).rows;
+    for (const r of rows) { const m = byBase.get(r.base); if (!m.has(t)) m.set(t, []); m.get(t).push(r); }
   }
-  for (const b of MAP) {
-    const src = new Client({ connectionString: b.url });
-    try { await src.connect(); }
-    catch (e) { console.log(`  ⚠ sucursal ${b.code}: sin conexión (${e.message}) — skip`); byBase.delete(b.code); skipped.push({ code: b.code, nota: 'sin conexión' }); continue; }
-    try {
-      for (const t of tables) {
-        if (!(await src.query(`SELECT to_regclass('md.${t}') r`)).rows[0].r) continue;
-        byBase.get(b.code).set(t, (await src.query(`SELECT ${COLS} FROM md.${t} WHERE ${WHERE}`)).rows);
-      }
-    } finally { await src.end(); }
-  }
+  for (const [code, m] of byBase) if (!m.size) { byBase.delete(code); skipped.push({ code, nota: 'sin renglones en el ODS' }); }
   return { byBase, skipped };
 }
 
@@ -216,7 +201,7 @@ async function run() {
   const db = new Client({ connectionString: DST });
   await db.connect();
   try {
-    console.log(`\n=== AP + Hallazgos → analytics (${APPLY ? 'APPLY' : 'DRY-RUN'}) · fuente ${SOURCE} ===`);
+    console.log(`\n=== AP + Hallazgos → analytics (${APPLY ? 'APPLY' : 'DRY-RUN'}) · fuente ods ===`);
     console.log(`Ventana: ${MONTHS} meses (${from} … ${to})\n`);
 
     await db.query('BEGIN');

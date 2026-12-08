@@ -28,19 +28,20 @@
  * la fila con el nombre viejo. El mismo documento queda bajo dos destinos: en enero, 1,110 docs
  * contra 741 folios reales (~$6 M de más por mes en el primer semestre). Esto no lo arregla ni lo
  * empeora el cambio de fuente; lo arregla `--reset` (o volverla vista), y es decisión aparte.
- * `--source=branch` conserva la lectura de cada POS.
  *
  * `[CANON.5.27]` (2026-11-06, D6) — con la fuente ODS el importer REEMPLAZA lo que reconstruye: dentro
  * de su ventana (el año) y por cada sucursal que leyó bien, actualiza lo que cambió y BORRA las llaves
  * que ya no salen (el destino con el nombre viejo). El GREATEST existía porque los POS purgan
  * historia; el ODS no la purga y cubre todos los meses de la tabla, así que con `ods` ya no protege
- * de nada y sólo acumulaba el doble conteo. Con `--source=branch` sigue el GREATEST.
+ * de nada y sólo acumulaba el doble conteo.
  * Guarda: una sucursal que devuelve 0 filas teniendo filas en la tabla no se toca (un ODS vacío por
  * una falla de replicación no borra su historia).
+ * `[CANON.7.11]` 2026-12-07: se quitó `--source=branch` (leer el POS de cada sucursal): ningún
+ * horario la usaba; sólo lee `kepler_ods`. Con ella se fue el GREATEST, que sólo esa rama usaba.
  *
  *   DST_URL=…railway node database/importers/kepler/import-transfers-monthly.js          # dry-run
  *   DST_URL=…             node database/importers/kepler/import-transfers-monthly.js --apply
- *   ... [--year 2026] [--source=branch]
+ *   ... [--year 2026]
  */
 
 const { Client } = require('pg');
@@ -49,16 +50,14 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const DST = process.env.DST_URL || process.env.DATABASE_URL_NEW || (() => { throw new Error('falta la URL de la DB destino: exporta DATABASE_URL_NEW — la copia local :5433/postgres_platform fue PURGADA 2026-09-08 (ver reference_prod_db_connection_topology)'); })();
 const APPLY = process.argv.includes('--apply');
 // --reset: borra las filas del tenant antes de insertar (base 100% limpia). Solo
-// para corrida puntual; el nightly corre SIN --reset (UPSERT-acumulativo GREATEST).
+// para corrida puntual; el nightly corre SIN --reset (UPSERT que reemplaza lo que cambió).
 const RESET = process.argv.includes('--reset');
 const yi = process.argv.indexOf('--year');
 const YEAR = yi !== -1 ? Number(process.argv[yi + 1]) : new Date().getFullYear();
 
 // Fuente única del mapa de sucursales (paso 3 normalización almacén). Las 6 (incluye CEDIS).
-const { salesMap, clientConfig } = require('../lib/kepler-branches');
+const { salesMap } = require('../lib/kepler-branches');
 const BRANCHES = process.env.SALES_BRANCH_MAP ? JSON.parse(process.env.SALES_BRANCH_MAP) : salesMap();
-const SOURCE = (process.argv.find((a) => a.startsWith('--source=')) || '').split('=')[1] || 'ods';
-if (!['ods', 'branch'].includes(SOURCE)) throw new Error(`--source desconocido: ${SOURCE} (ods | branch)`);
 // En el ODS cada tabla trae su base de origen en `sucursal` ($3): cabecera, renglón y catálogo
 // se leen dentro de la misma base, igual que al leer el POS de esa sucursal (ver collect()).
 
@@ -83,9 +82,7 @@ const mkey = (m) => (m instanceof Date ? m.toISOString().slice(0, 10) : String(m
  * @returns {{ rows: Array<[string,string,string,any,number,number,number]>, okWarehouses: string[], from: string, to: string }}
  *   rows = [warehouse_id, kind, dest_label, month, units, value, docs]; okWarehouses = las que leyeron bien.
  */
-async function collect(db, { year = YEAR, source = SOURCE, log = console.log } = {}) {
-  const sch = source === 'ods' ? 'kepler_ods' : 'md';
-  const suc = (alias) => (source === 'ods' ? `AND ${alias}.sucursal = $3` : '');
+async function collect(db, { year = YEAR, log = console.log } = {}) {
   const whs = (await db.query(`SELECT id, code FROM commercial.warehouses WHERE tenant_id=$1`, [M])).rows;
   const whTo = new Map(whs.map((w) => [w.code, w.id]));
   log(`  lookup: ${whTo.size} warehouses`);
@@ -98,33 +95,31 @@ async function collect(db, { year = YEAR, source = SOURCE, log = console.log } =
   for (const b of BRANCHES) {
     const wid = whTo.get(b.code);
     if (!wid) { log(`  ⚠️  sucursal ${b.code} sin warehouse en destino — skip`); continue; }
-    const src = source === 'ods' ? db : new Client(clientConfig(b, { connectionTimeoutMillis: 8000, statement_timeout: 180000 }));
-    const params = source === 'ods' ? [from, to, b.code] : [from, to];
+    const params = [from, to, b.code];
     const t0 = Date.now();
     try {
-      if (src !== db) await src.connect();
       const DEST = `CASE WHEN h.c2='U' AND h.c3='D' AND h.c4=13 THEN coalesce(cat.c3, h.c10) ELSE '' END`;
-      const CAT = `LEFT JOIN (SELECT DISTINCT ON (c2) c2, c3 FROM ${sch}.kdud k WHERE true ${suc('k')} ORDER BY c2) cat ON cat.c2 = h.c10`;
+      const CAT = `LEFT JOIN (SELECT DISTINCT ON (c2) c2, c3 FROM kepler_ods.kdud k WHERE true AND k.sucursal = $3 ORDER BY c2) cat ON cat.c2 = h.c10`;
 
       // A) VALOR + docs desde el HEADER (kdm1.c16). Correcto para todos los kinds,
       //    incl. U/D/13 (cuyo valor NO está en kdm2 sino en el header).
-      const hq = await src.query(
+      const hq = await db.query(
         `SELECT ${KIND} AS kind, ${DEST} AS dest_label,
                 date_trunc('month', h.c9)::date AS mes,
                 count(DISTINCT h.c6) AS docs, sum(coalesce(h.c16,0))::numeric AS value
-           FROM ${sch}.kdm1 h ${CAT}
-          WHERE ${WHERE_TRANSFER} AND h.c9 >= $1 AND h.c9 < $2 ${suc('h')}
+           FROM kepler_ods.kdm1 h ${CAT}
+          WHERE ${WHERE_TRANSFER} AND h.c9 >= $1 AND h.c9 < $2 AND h.sucursal = $3
           GROUP BY 1, 2, 3`, params);
 
       // B) UNIDADES desde kdm2 (donde haya líneas).
-      const uq = await src.query(
+      const uq = await db.query(
         `SELECT ${KIND} AS kind, ${DEST} AS dest_label,
                 date_trunc('month', h.c9)::date AS mes, sum(coalesce(d.c9,0))::numeric AS units
-           FROM ${sch}.kdm2 d
-           JOIN ${sch}.kdm1 h ON h.c1=d.c1 AND h.c2=d.c2 AND h.c3=d.c3 AND h.c4=d.c4 AND h.c5=d.c5 AND h.c6=d.c6
-                ${source === 'ods' ? 'AND h.sucursal=d.sucursal' : ''}
+           FROM kepler_ods.kdm2 d
+           JOIN kepler_ods.kdm1 h ON h.c1=d.c1 AND h.c2=d.c2 AND h.c3=d.c3 AND h.c4=d.c4 AND h.c5=d.c5 AND h.c6=d.c6
+                AND h.sucursal=d.sucursal
            ${CAT}
-          WHERE ${WHERE_TRANSFER} AND h.c9 >= $1 AND h.c9 < $2 ${suc('h')}
+          WHERE ${WHERE_TRANSFER} AND h.c9 >= $1 AND h.c9 < $2 AND h.sucursal = $3
             AND d.c8 NOT IN ('00001','00002') AND btrim(d.c8) <> ''
           GROUP BY 1, 2, 3`, params);
 
@@ -140,8 +135,6 @@ async function collect(db, { year = YEAR, source = SOURCE, log = console.log } =
       log(`  ✅ ${b.db} (${b.code}): ${hq.rows.length} filas [${kinds || '-'}] · $${Math.round(val).toLocaleString()} (${Date.now() - t0}ms)`);
     } catch (e) {
       log(`  ❌ ${b.db} (${b.code}): ${e.message}`);
-    } finally {
-      if (src !== db) { try { await src.end(); } catch { /* noop */ } }
     }
   }
   return { rows, okWarehouses, from, to };
@@ -175,8 +168,7 @@ if (require.main === module) {
     });
     await db.connect();
     try {
-      const REPLACE = SOURCE === 'ods';
-      console.log(`\n=== TRASPASOS mensuales → analytics.transfers_monthly (${APPLY ? 'APPLY' : 'DRY-RUN'}, año ${YEAR}, ${REPLACE ? 'reemplaza' : 'GREATEST'}) ===\n`);
+      console.log(`\n=== TRASPASOS mensuales → analytics.transfers_monthly (${APPLY ? 'APPLY' : 'DRY-RUN'}, año ${YEAR}, reemplaza) ===\n`);
 
       if (APPLY) {
         await db.query(`CREATE SCHEMA IF NOT EXISTS analytics`);
@@ -192,7 +184,7 @@ if (require.main === module) {
       const all = got.rows;
       console.log(`\n  total a upsert: ${all.length} filas`);
       let stale = [];
-      if (REPLACE && !RESET) {
+      if (!RESET) {
         const s = await staleKeys(db, got);
         stale = s.stale;
         if (s.guardadas.length) console.log(`  ⚠️  ${s.guardadas.length} sucursal(es) leyeron 0 filas: no se borra nada suyo (guarda).`);
@@ -212,18 +204,9 @@ if (require.main === module) {
         console.log(`  ${del.rowCount} llaves que ya no salen, borradas.`);
       }
       // ODS: el valor nuevo reemplaza al guardado (sólo si cambió, para no reescribir de más).
-      // POS: GREATEST, porque purgan historia.
-      const SET = REPLACE
-        ? `units = EXCLUDED.units, value = EXCLUDED.value, docs = EXCLUDED.docs, updated_at = now()
+      const SET = `units = EXCLUDED.units, value = EXCLUDED.value, docs = EXCLUDED.docs, updated_at = now()
            WHERE (analytics.transfers_monthly.units, analytics.transfers_monthly.value, analytics.transfers_monthly.docs)
-                 IS DISTINCT FROM (EXCLUDED.units, EXCLUDED.value, EXCLUDED.docs)`
-        : `units = GREATEST(analytics.transfers_monthly.units, EXCLUDED.units),
-           value = GREATEST(analytics.transfers_monthly.value, EXCLUDED.value),
-           docs  = GREATEST(analytics.transfers_monthly.docs,  EXCLUDED.docs),
-           updated_at = now()
-         WHERE EXCLUDED.units > analytics.transfers_monthly.units
-            OR EXCLUDED.value > analytics.transfers_monthly.value
-            OR EXCLUDED.docs  > analytics.transfers_monthly.docs`;
+                 IS DISTINCT FROM (EXCLUDED.units, EXCLUDED.value, EXCLUDED.docs)`;
       const BATCH = 500;
       let upserts = 0;
       for (let i = 0; i < all.length; i += BATCH) {

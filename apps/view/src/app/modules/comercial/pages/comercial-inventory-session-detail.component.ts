@@ -30,6 +30,7 @@ import { InventoryMonitorSocketService } from '../inventory-monitor-socket.servi
 import { AuthService } from '../../../core/services/auth.service';
 import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
 import { Permission } from '../../../core/constants/permissions';
+import { CODIGO_SUPERVISOR_DEL_13_13, METODO_13_13 } from '../components/trece-mas-trece.api';
 
 /**
  * `[ICR.T0]` Largo mínimo del motivo que pide esta pantalla para «avanzar igual» y para
@@ -200,7 +201,15 @@ interface LiveCountEntry {
         lista de anaqueles en curso de [ICR.M54], que ahora vive dentro del mapa (con «detenido»).
         En archivo propio: este detalle lo editan otros frentes.
       -->
-      @if (progress()?.status === 'counting') {
+      @if (progress()?.status === 'counting' && esTrece()) {
+        <!-- ⭐ [ICR.13+13.O6.C3] Un 13+13 no se supervisa con el panel de dos vueltas: su «Atiende ahora» leería a
+             los contadores que terminaron como si esperaran su recuento. Su estado vive en su panel. -->
+        <p class="in-phase-acta" role="status">
+          <i class="pi pi-sitemap" aria-hidden="true"></i>
+          Este folio es un inventario 13+13: su avance y lo que detiene el acta están en su panel.
+          <a [routerLink]="['/almacen/inventory/sessions', countId, 'trece']">Abrir el panel 13+13</a>
+        </p>
+      } @else if (progress()?.status === 'counting') {
         <app-inventory-supervisor-panel [countId]=countId />
         <!-- El siguiente paso de la fase, DESPUÉS del panel. [ICR.Z1.6] Un total no pasa a revisión sin el
              acta de ESTA vuelta (409 ACTA_DE_COBERTURA_SIN_FIRMAR aunque se fuerce): el botón no se ofrece y se
@@ -278,7 +287,11 @@ interface LiveCountEntry {
            panel ya dice qué falta; la lista y su «Van X de Y contados · lo no contado no se toma como cero»
            eran otra cobertura (por producto) y además FALSO en un total: con el cuadre a cero lo que nadie
            encontró SÍ pasa a cero, después del recuento y del acta. Se dice en una línea. -->
-      @if (esTotal() && progress()?.status === 'counting') {
+      @if (esTrece() && progress()?.status === 'counting') {
+        <!-- ⛔ [ICR.13+13.O5] Un 13+13 tiene UNA vuelta y nada pasa a cero solo: ni la frase del folio total
+             («firma el acta de cada conteo… pasa a cero después del recuento») ni la lista de bloqueos de dos
+             vueltas son ciertas aquí. Lo que detiene su acta lo dice su panel (la liga está arriba). -->
+      } @else if (esTotal() && progress()?.status === 'counting') {
         <p class="in-bloqueos-pie in-total-cierre">Para cerrar: firma el acta de cada conteo; lo que nadie encontró pasa a cero después del recuento.</p>
       } @else if (!isTerminal() && progress(); as pr) {
         @if (pr.bloqueos?.length) {
@@ -331,7 +344,8 @@ interface LiveCountEntry {
             reabrirlo. Ademas [ICR.M15] ya corre la comparacion sola al avanzar de fase, asi
             que durante el conteo este boton no aportaba nada y solo agregaba riesgo.
           -->
-          @if (progress()?.status !== 'counting') {
+          <!-- ⛔ [ICR.13+13.O5] (D1) En un 13+13 tampoco: es una puerta del método anterior y el servidor contesta 409 FOLIO_13_13. -->
+          @if (progress()?.status !== 'counting' && !esTrece()) {
             <button pButton size="small" severity="secondary" [loading]="computing()" (click)="compute()"><span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span><span class="p-button-label">Calcular discrepancias</span></button>
           }
           <!--
@@ -342,7 +356,8 @@ interface LiveCountEntry {
             mecanismo: la cola de anaqueles ([ICR.M8b]) sobre los 56 anaqueles reales. Dos
             repartidores para un reparto, y el que se ofrecia era el muerto (ADR-056).
           -->
-          @if (canReconcile()) {
+          <!-- [ICR.13+13.O5] (revision a ciegas, H10) En un 13+13 tampoco: el cierre que hay detras pide el acta de cobertura, que en un 13+13 no se firma (siempre 409). -->
+          @if (canReconcile() && !esTrece()) {
             <button pButton size="small" [loading]="reconciling()"
                     [disabled]="bloqueado()" [pTooltip]="bloqueoResumen()"
                     (click)="confirmReconcile()"><span class="p-button-icon p-button-icon-left pi pi-check-circle" aria-hidden="true"></span><span class="p-button-label">Reconciliar</span></button>
@@ -970,6 +985,8 @@ export class ComercialInventorySessionDetailComponent {
    * discrepancias, valor ni la cantidad del feed), tampoco al capitán. Se ven en revisión.
    */
   readonly ciego = computed(() => esCiego(this.progress()?.status));
+  /** `[ICR.13+13.O6.C3]` El folio es un 13+13: su supervisión vive en `/trece`, no en el panel de dos vueltas. */
+  readonly esTrece = computed(() => this.progress()?.method === METODO_13_13);
   /** `[ICR.Z1.1]` Folio total: cierra con cuadre a cero (`type = 'full'`, lo dice el servidor en `getProgress`). */
   readonly esTotal = computed(() => this.progress()?.type === 'full');
   items = signal<InventoryCountItem[]>([]);
@@ -1431,6 +1448,12 @@ export class ComercialInventorySessionDetailComponent {
             Se reconoce por `code`, no por el texto del mensaje: cambiar una palabra en el
             servidor no puede romper esto en silencio.
           */
+          // `[ICR.13+13.O6.C3]` El supervisor de un 13+13 hace su tercer conteo: esta pantalla le revelaría el
+          // teórico y el servidor la niega (C3-3). Su pantalla es la del 13+13.
+          if (e?.error?.code === CODIGO_SUPERVISOR_DEL_13_13) {
+            this.router.navigate(['/almacen/inventory/sessions', this.countId, 'trece'], { replaceUrl: true });
+            return;
+          }
           if (e?.error?.code === 'ERES_CONTADOR_DE_ESTE_FOLIO') {
             this.toast.add({
               severity: 'info',

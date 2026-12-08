@@ -616,3 +616,52 @@ describe('[UB.RF.11] Ubicar productos', () => {
     expect(api.createAssignment).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * `[UB.VN.7]` **Lo que hay en el nivel se pide POR NIVEL.** Antes se pedía el rack entero cortado en
+ * 50 y se afinaba al nivel en el navegador: cortar primero y filtrar después pierde justo lo que se
+ * busca. Medido en prod el 2026-12-07: 22 de 115 racks pasan de 50 productos (el mayor, 97) y 121
+ * niveles cuelgan de ellos.
+ */
+describe('[UB.VN.7] «Aquí» dice de qué nivel habla y no esconde el corte', () => {
+  beforeEach(() => {
+    gestiona = true;
+    TestBed.resetTestingModule();
+    try { localStorage.clear(); } catch { /* sin almacenamiento */ }
+  });
+
+  it('⭐ pide el NIVEL exacto al servidor, no el rack', async () => {
+    const { api, leer } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    expect(api.products).toHaveBeenLastCalledWith(PH.id, expect.objectContaining({ bin: 'BA053' }));
+    expect(api.products).not.toHaveBeenLastCalledWith(PH.id, expect.objectContaining({ rack: 'BA05' }));
+  });
+
+  it('⭐ NO filtra en el navegador: pinta lo que el servidor devolvió para ese nivel', async () => {
+    // Las dos filas de LISTA() tienen lugares que NO son BA053; antes el filtro del cliente las
+    // borraba y el nivel se leía vacío.
+    const { leer, texto } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    expect(texto()).toContain('BUBBALOO TUTI-FRUTI 239.7GR/47');
+    expect(texto()).not.toContain('BA053 todavía no tiene productos');
+  });
+
+  it('el rótulo nombra el nivel, no «aquí» a secas', async () => {
+    const { leer, texto } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    expect(texto()).toContain('Los 2 de BA053');
+    expect(texto()).not.toContain('productos ya están aquí');
+  });
+
+  it('si se topa, lo dice con palabras', async () => {
+    const { leer, texto } = montar({ lista: LISTA({ total: 97 }) });
+    await leer('BA053');
+    expect(texto()).toContain('Se muestran 2 de 97');
+  });
+
+  it('NEGATIVA: cuando se muestra todo, no aparece ningún aviso de tope', async () => {
+    const { leer, texto } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    expect(texto()).not.toContain('Se muestran');
+  });
+});

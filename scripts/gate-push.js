@@ -387,6 +387,35 @@ ${sinCodigoDelPush.map((t) => '   · ' + t).join('\n')}
     }
   }
 
+  // ─── CAPA 3b — `[EA.2.4]` el commit que cambia una pantalla trae su ficha ──────────────────────
+  // Las cinco preguntas de la skill `diseno` §0b, en el mensaje del commit. Medido el 2026-12-07: de 964
+  // commits de pantalla desde el 2026-10-29, ninguno la traía. ⛔ AVISA, no bloquea, por lo mismo que CAPA 3:
+  // el que FRENA es `.githooks/commit-msg`; acá el commit ya existe. Lo que llega acá evadió el hook
+  // (`commit-tree`, `--no-verify`, una máquina sin `hooks:install`) y queda a la vista; el CI lo marca.
+  try {
+    const { sinFicha, avisoDe, COMO } = require('./check-ficha-pantalla');
+    const sinSuFicha = [];
+    for (const e of empujes) {
+      if (!e.shaLocal || SHA_CERO.test(e.shaLocal)) continue;
+      let base = e.shaRemoto && !SHA_CERO.test(e.shaRemoto) ? e.shaRemoto : null;
+      if (!base) { try { base = git('merge-base', 'origin/main', e.shaLocal); } catch { base = null; } }
+      if (!base) continue; // sin base comparable no se puede acotar: no se inventa un rango
+      sinSuFicha.push(...sinFicha(`${base}..${e.shaLocal}`));
+    }
+    if (sinSuFicha.length) {
+      console.error(`
+⚠️  [EA.2.4] ${sinSuFicha.length} commit(s) cambian una pantalla sin su ficha:
+${avisoDe(sinSuFicha)}
+
+   ⛔ NO los reescribas (--amend/rebase están prohibidos en el checkout compartido); el CI los va a
+   marcar. Para los siguientes, el hook commit-msg ya lo frena (npm run hooks:install si no te frenó).
+${COMO}
+`);
+    }
+  } catch (e) {
+    console.error(`ℹ️  [EA.2.4] ficha de pantalla: NO MEDIDA en este push (${String(e.message).split('\n')[0]}).`);
+  }
+
   // ─── CAPA 2 — los gates, acotados a tus archivos ───────────────────────────
   const mios = empujes.reduce((acc, e) => {
     if (SHA_CERO.test(e.shaLocal || '')) return acc;

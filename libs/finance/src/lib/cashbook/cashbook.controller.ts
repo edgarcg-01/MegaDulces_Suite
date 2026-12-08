@@ -2,8 +2,8 @@ import { Body, Controller, Get, Headers, Param, Post, Query, Req, UseGuards } fr
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
 import type {
-  CobroEnVentanilla, ConteoDeCaja, EstadoDeCobro, ExplicarSuspenso, HechoDePersona, HojaDeReposicion, PedirReposicion, QuienLlevaDeposito, CustodiaAbierta, PersonaDeCustodia, RendirCustodia, ResultadoRendicion, RetiroACustodia, TopeDelCajon, UsuarioDeMaquina, AsignarUsuarioDeMaquina, OrdenPorFirmar, PagoEnVentanilla, PartidaEnSuspenso, PlanDePagoVentanilla,
-  ResultadoCobro, ResultadoConteo, ResultadoHecho, ResultadoPago, SaldosDelLibro, VeredictoDePago,
+  AperturaDeCajaChica, CajaChica, CobroEnVentanilla, GastoPorEntrar, ConteoDeCaja, EstadoDeCobro, ExplicarSuspenso, HechoDePersona, HojaDeReposicion, PedirReposicion, QuienLlevaDeposito, CustodiaAbierta, PersonaDeCustodia, RendirCustodia, ResultadoRendicion, RetiroACustodia, TopeDelCajon, UsuarioDeMaquina, AsignarUsuarioDeMaquina, OrdenPorFirmar, PagoEnVentanilla, PartidaEnSuspenso, PlanDePagoVentanilla,
+  ResultadoApertura, ResultadoAsentarGastos, ResultadoCobro, ResultadoConteo, ResultadoHecho, ResultadoPago, SaldosDelLibro, VeredictoDePago,
 } from '@megadulces/contracts';
 import { CashbookService, type UsuarioDelLibro } from './cashbook.service';
 import { CashbookVentanillaService } from './cashbook-ventanilla.service';
@@ -110,6 +110,37 @@ export class CashbookController {
   @ApiOperation({ summary: '[LE.4.3] Cierra la jornada: la autoriza la sesión; cierra quien hizo el arqueo de cierre' })
   cerrar(@Param('fecha') fecha: string, @Req() req: AuthedRequest): Promise<{ cerro: string; autorizo: string; excedente: string | null }> {
     return this.svc.cerrarJornada(fecha, this.user(req));
+  }
+
+  // ── `[LE.E2]` Las cajas chicas de las sucursales ───────────────────────────────────────────
+
+  @Get('cajas-chicas')
+  @RequirePermissions(Permission.FINANCE_CAJA_VER)
+  @ApiOperation({ summary: '[LE.E2] Las cajas chicas: saldo, si está abierta, su fondo y su último arqueo. null = NO MEDIDO, no cero' })
+  cajasChicas(): Promise<CajaChica[]> {
+    return this.svc.cajasChicas();
+  }
+
+  @Post('cajas-chicas/abrir')
+  @RequirePermissions(Permission.FINANCE_CAJA_GESTIONAR)
+  @ApiOperation({ summary: '[LE.E2] Abre una caja chica con lo contado. Siempre queda por autorizar: nadie abre su propia caja solo' })
+  abrirCajaChica(@Body() body: AperturaDeCajaChica, @Headers('idempotency-key') key: string | undefined,
+    @Req() req: AuthedRequest): Promise<ResultadoApertura> {
+    return this.svc.abrirCajaChica(body, this.user(req), key);
+  }
+
+  @Get('cajas-chicas/gastos-por-entrar')
+  @RequirePermissions(Permission.FINANCE_CAJA_VER)
+  @ApiOperation({ summary: '[LE.E3] Cuánto gasto de cada sucursal espera entrar a su caja (con impuestos)' })
+  gastosPorEntrar(): Promise<GastoPorEntrar[]> {
+    return this.svc.gastosPorEntrar();
+  }
+
+  @Post('cajas-chicas/:sucursal/asentar-gastos')
+  @RequirePermissions(Permission.FINANCE_CAJA_GESTIONAR)
+  @ApiOperation({ summary: '[LE.E3] Asienta el gasto pendiente de una sucursal. Pide su caja abierta' })
+  asentarGastos(@Param('sucursal') sucursal: string, @Req() req: AuthedRequest): Promise<ResultadoAsentarGastos> {
+    return this.svc.asentarGastosDeSucursal(sucursal, this.user(req));
   }
 
   // ── `[LE.4.10]` La Ventanilla: pagar un X-D-26 en un solo acto ─────────────────────────────

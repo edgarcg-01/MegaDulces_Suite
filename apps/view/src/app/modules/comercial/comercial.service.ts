@@ -998,26 +998,6 @@ export interface CycleDueResult {
   items: CycleDueItem[];
 }
 
-export interface WarehouseAisle {
-  id: string;
-  code: string;
-  name: string | null;
-  grid_row: number;
-  grid_col: number;
-  span_rows: number;
-  span_cols: number;
-  active: boolean;
-  sku_count?: number;
-  units?: number | string;
-}
-
-export interface AisleList {
-  aisles: WarehouseAisle[];
-  unassigned: { sku_count: number; units: number | string };
-}
-
-export interface AisleBrand { id: string; nombre: string; sku_count: number; }
-
 export interface AisleTeamPerson { user_id: string; name: string; }
 export interface AisleTeam {
   aisle_id: string; code: string; name: string;
@@ -1525,26 +1505,6 @@ export class ComercialService {
       `${this.base}/inventory/abc/generate-cycle-folios`, body);
   }
 
-  // ── Pasillos 2D (Fase PA) ───────────────────────────────────────────
-  listAisles(warehouseId: string) {
-    return this.http.get<AisleList>(`${this.base}/inventory/aisles`, { params: new HttpParams().set('warehouse_id', warehouseId) });
-  }
-  aisleBrands(warehouseId: string) {
-    return this.http.get<AisleBrand[]>(`${this.base}/inventory/aisles/brands`, { params: new HttpParams().set('warehouse_id', warehouseId) });
-  }
-  createAisle(body: { warehouse_id: string; code: string; name?: string; grid_row?: number; grid_col?: number; span_rows?: number; span_cols?: number }) {
-    return this.http.post<WarehouseAisle>(`${this.base}/inventory/aisles`, body);
-  }
-  updateAisle(id: string, body: Partial<{ code: string; name: string; grid_row: number; grid_col: number; span_rows: number; span_cols: number; active: boolean }>) {
-    return this.http.patch<WarehouseAisle>(`${this.base}/inventory/aisles/${id}`, body);
-  }
-  deleteAisle(id: string) {
-    return this.http.delete<{ ok: boolean }>(`${this.base}/inventory/aisles/${id}`);
-  }
-  assignSkusToAisle(body: { warehouse_id: string; aisle_id: string | null; filter: { product_ids?: string[]; brand_id?: string; abc_class?: string; sku_from?: string; sku_to?: string; only_unassigned?: boolean } }) {
-    return this.http.post<{ updated: number }>(`${this.base}/inventory/aisles/assign`, body);
-  }
-
   // ── Cola de racks del conteo (`[ICR.M8]`) ───────────────────────────
   //
   // ⭐ El contador NO elige rack: el sistema se lo entrega. `rackNext` lo pide, `rackFinish` lo
@@ -1557,13 +1517,17 @@ export class ComercialService {
    * `[ICR.Z1.15]` `vacio: true` = «Está vacío»: se cierra como 0 a propósito. 409
    * `RACK_VACIO_CON_CAPTURAS` si ya tiene capturas (el rack sigue siendo tuyo).
    */
-  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[] } = {}) {
+  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[]; por_subir?: number } = {}) {
     // ⭐ `[ICR.Z1.3]` `niveles_vacios` (aunque sea []) dice que la pantalla cuenta por nivel: el servidor
     //    exige cada nivel contado o declarado (409 NIVELES_SIN_DECLARAR con la lista).
+    // ⛔ `[ICR.13+13.O5]` (D5) `por_subir` = cuántas capturas de este folio no han subido. En un 13+13 el servidor
+    //    no cierra sin el dato (409 CIERRE_SIN_POR_SUBIR) ni con más de cero (409 CAPTURAS_POR_SUBIR). Viaja TAL
+    //    CUAL y sólo si se dio: aquí no se inventa un cero.
+    const porSubir = opciones.por_subir === undefined ? {} : { por_subir: opciones.por_subir };
     return this.http.post<CerrarRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/finish`,
-      opciones.vacio ? { aisle_id: aisleId, vacio: true }
-        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios }
-          : { aisle_id: aisleId });
+      opciones.vacio ? { aisle_id: aisleId, vacio: true, ...porSubir }
+        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios, ...porSubir }
+          : { aisle_id: aisleId, ...porSubir });
   }
   /** `[ICR.Z0.8]` Lo que el conteo agrega al mapa y lo que propone quitar, por rack (supervisor). */
   inventoryCountMap(countId: string) {
@@ -1774,7 +1738,7 @@ export class ComercialService {
    * backend** desde `[IC.13]`: sin `product_ids` el snapshot es el almacén entero, o sea
    * un folio total con la etiqueta equivocada. Para cíclico → `openCycleInventoryCount`.
    */
-  openInventoryCount(body: { warehouse_id: string; type?: 'full' | 'cycle'; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string; /** `[ICR.Z0.4]` Capitán del inventario TOTAL (opcional). */ captain_user_id?: string | null; /** `[ICR.Z.PRUEBA]` 1 a 3 anaqueles: folio de PRUEBA (sólo total). */ aisle_ids?: string[] }) {
+  openInventoryCount(body: { warehouse_id: string; type?: 'full' | 'cycle'; freeze_movements?: boolean; blind_double_count?: boolean; recount_threshold_pct?: number; /** `[ICR.M7]` Obligatorio cuando el umbral es 0: declara que se eligió apagar las dos protecciones. */ recount_threshold_ack?: boolean; notes?: string; /** `[ICR.Z0.4]` Capitán del inventario TOTAL (opcional). */ captain_user_id?: string | null; /** `[ICR.Z.PRUEBA]` 1 a 3 anaqueles: folio de PRUEBA (sólo total). */ aisle_ids?: string[]; /** `[ICR.13+13.O6.C3]` El método del total; `trece_mas_trece` no lleva doble vuelta. */ method?: 'dos_vueltas' | 'trece_mas_trece'; /** `[ICR.13+13]` Quién firma el acta del 13+13. */ signer_user_id?: string | null }) {
     // `[ICR.Z0.1]` Un folio total devuelve además cuántos renglones entraron con teórico NEGATIVO.
     return this.http.post<FolioAbierto>(`${this.base}/inventory/counts/open`, body);
   }
@@ -1856,8 +1820,17 @@ export class ComercialService {
     return this.http.post<CapitanDelFolio>(`${this.base}/inventory/counts/${countId}/captain`, { user_id: userId });
   }
 
-  inventorySetAssignments(countId: string, role: 'counter' | 'supervisor', userIds: string[]) {
+  /** `[ICR.13+13.O6.C3]` `recounter` = recontador de fuera, sólo en un 13+13 (el servidor lo niega en otro folio). */
+  inventorySetAssignments(countId: string, role: 'counter' | 'supervisor' | 'recounter', userIds: string[]) {
     return this.http.post<{ ok: boolean; role: string; count: number }>(`${this.base}/inventory/counts/${countId}/assignments`, { role, user_ids: userIds });
+  }
+
+  /** `[ICR.PB.2]` Reserva tipos de ubicación a un contador del folio (la lista completa; `[]` la quita). */
+  inventorySetReservation(countId: string, userId: string, classes: string[]) {
+    return this.http.post<{ ok: true; user_id: string; reserved_classes: string[] | null }>(
+      `${this.base}/inventory/counts/${countId}/assignments/reservation`,
+      { user_id: userId, classes },
+    );
   }
 
   // Supervisor / reconciliador
@@ -4013,6 +3986,8 @@ export interface InventoryCount {
    * hace es prometerlos como parte del flujo.
    */
   status: 'open' | 'counting' | 'review' | 'ready_to_reconcile' | 'reconciled' | 'cancelled';
+  /** `[ICR.13+13.O6.C3]` `trece_mas_trece` o `dos_vueltas`. Ausente en un deploy viejo: se lee como dos vueltas. */
+  method?: string;
   freeze_movements?: boolean;
   blind_double_count?: boolean;
   started_at?: string;
@@ -4071,9 +4046,12 @@ export interface InventoryCatalogRow {
 
 export interface InventoryAssignment {
   user_id: string;
-  assignment_role: 'counter' | 'supervisor';
+  /** `recounter` = recontador de fuera de un 13+13 (`[ICR.13+13.O6.C3]`). */
+  assignment_role: 'counter' | 'supervisor' | 'recounter';
   username: string | null;
   nombre: string | null;
+  /** `[ICR.PB.2]` Tipos de ubicación reservados a este contador (`bodega`…). null = sin reserva o sin la migración. */
+  reserved_classes?: string[] | null;
 }
 
 export interface InventoryCounterProgress {
@@ -4205,7 +4183,9 @@ export interface MapaDelConteo {
 
 export interface TomarSiguienteRackRespuesta {
   /** `[ICR.Z1.16]` `ayuda` = te tocaron niveles de un anaquel tomado · `recontador` = no había qué repartir. */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador';
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  /** `[ICR.13+13.O6.C3]` Sólo en `pausado` (alto temprano de un 13+13): hasta cuándo no se reparten anaqueles. */
+  pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`. */
   ayuda?: AyudaDeLaCola;
   rack: RackDeLaCola | null;
@@ -4275,6 +4255,8 @@ export interface InventorySupervisorProgress {
   type?: string;
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: el encabezado lo etiqueta PRUEBA. */
   es_prueba?: boolean;
+  /** `[ICR.13+13.O6.C3]` `trece_mas_trece` o `dos_vueltas`. Ausente en un deploy viejo. */
+  method?: string;
   current_pass: number;
   blind_double_count: boolean;
   coverage_pct: number;

@@ -239,7 +239,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
               </div>
               <!-- [MCP.40.3.1] Quien tiene la clave cobra aquí el pedido ya revisado: la Suite escribe el ticket en Kepler. -->
               @if (puedeCobrarEnKepler) {
-                <app-cobrar-kepler [orderId]="d.order.order_id" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
+                <app-cobrar-kepler [orderId]="d.order.order_id" [cliente]="d.order.customer_name || ''" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
               }
             } @else {
               <div class="rv-prog">

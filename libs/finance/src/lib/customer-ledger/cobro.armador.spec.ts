@@ -1,7 +1,7 @@
 import { diaDeVentaDelTexto } from '../bank/comisiones-kepler/comisiones-kepler.armador';
 import {
   ABONO, CAPTURISTA_SUITE, CUENTA_BANCOS, CUENTA_CLIENTES, REFERENCIA_MAX,
-  armarCobro, conceptoDeTerminal, tablaDePoliza, type FacturaDelCobro, type PeticionCobro,
+  armarCobro, conceptoDeTerminal, referenciaDeCobroTerminal, tablaDePoliza, type FacturaDelCobro, type PeticionCobro,
 } from './cobro.armador';
 
 /**
@@ -42,7 +42,7 @@ describe('[CC.33] armarCobro', () => {
     const r = armarCobro(P());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    const [banco, cliente] = r.valor.poliza;
+    const [cliente, banco] = r.valor.poliza;
     expect(banco.cuenta).toBe(CUENTA_BANCOS);
     expect(cliente.cuenta).toBe(CUENTA_CLIENTES);
     expect(banco.campos['c5']).toBe(cliente.campos['c5']);
@@ -56,7 +56,7 @@ describe('[CC.33] armarCobro', () => {
     expect(r.valor.total).toBe(500.5);
     expect(r.valor.kdm5.map((x) => x['c7'])).toEqual([1, 2]);
     expect(r.valor.kdm5.map((x) => x['c12'])).toEqual([300, 200.5]);
-    expect(r.valor.poliza[0].campos['c5']).toBe(500.5);
+    expect(r.valor.poliza[2].campos['c5']).toBe(500.5);
   });
 
   it('⛔ NUNCA abona más de lo que la factura debe hoy', () => {
@@ -110,7 +110,7 @@ describe('[CC.33] armarCobro', () => {
     const r = armarCobro(P({ nombre: 'N'.repeat(120) }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(String(r.valor.poliza[0].campos['c6'])).toHaveLength(40);
+    expect(r.valor.poliza.map((x) => String(x.campos['c6']).length)).toEqual([40, 40]);
   });
 });
 
@@ -167,10 +167,10 @@ describe('[CC.37] un abono 115 por documento', () => {
     const r = armarCobro(P({ facturas: [F('A', 300), F('B', 200.5)] }));
     if (!r.ok) throw new Error(r.motivo);
     expect(r.valor.poliza.map((x) => [x.cuenta, x.campos['c4'], x.campos['c5']])).toEqual([
-      [CUENTA_BANCOS, 'C', 500.5], [CUENTA_CLIENTES, 'A', 300], [CUENTA_CLIENTES, 'A', 200.5],
+      [CUENTA_CLIENTES, 'A', 300], [CUENTA_CLIENTES, 'A', 200.5], [CUENTA_BANCOS, 'C', 500.5],
     ]);
     // El multiconjunto de abonos es el de kdm5.c12: es lo que se midió en Kepler.
-    expect(r.valor.poliza.slice(1).map((x) => x.campos['c5'])).toEqual(r.valor.kdm5.map((x) => x['c12']));
+    expect(r.valor.poliza.slice(0, -1).map((x) => x.campos['c5'])).toEqual(r.valor.kdm5.map((x) => x['c12']));
   });
 
   it('el control: una factura, dos renglones', () => {
@@ -179,10 +179,25 @@ describe('[CC.37] un abono 115 por documento', () => {
     expect(r.valor.poliza).toHaveLength(2);
   });
 
+  /**
+   * `[CB.103]` Medido en noviembre (los dos tipos, 100 %): los abonos son los renglones 1…n en el orden de `kdm5` y el
+   * cargo el n+1; `c9` repite el importe de `c5`. Clonados sin fijarlos, salían con los de la plantilla.
+   */
+  it('⭐ el renglón (c10) y el importe repetido (c9), como los deja Kepler', () => {
+    const r = armarCobro(P({ facturas: [F('A', 300), F('B', 200.5), F('C', 10)] }));
+    if (!r.ok) throw new Error(r.motivo);
+    expect(r.valor.poliza.map((x) => [x.campos['c10'], x.cuenta, x.campos['c9']])).toEqual([
+      [1, CUENTA_CLIENTES, 300], [2, CUENTA_CLIENTES, 200.5], [3, CUENTA_CLIENTES, 10], [4, CUENTA_BANCOS, 510.5],
+    ]);
+    expect(r.valor.poliza.every((x) => x.campos['c9'] === x.campos['c5'])).toBe(true);
+    // El abono del renglón k es la aplicación k (kdm5.c7 = k), con su importe.
+    expect(r.valor.kdm5.map((x) => [x['c7'], x['c12']])).toEqual(r.valor.poliza.slice(0, -1).map((x) => [x.campos['c10'], x.campos['c5']]));
+  });
+
   it('⭐ c7: el cargo lleva la referencia del cobro; en el U-A-7, los abonos el folio', () => {
     const r = armarCobro(P({ facturas: [F('A', 300), F('B', 200.5)] }));
     if (!r.ok) throw new Error(r.motivo);
-    expect(r.valor.poliza.map((x) => x.c7)).toEqual(['referencia', 'folio', 'folio']);
+    expect(r.valor.poliza.map((x) => x.c7)).toEqual(['folio', 'folio', 'referencia']);
     expect(r.valor.poliza.every((x) => x.campos['c23'] === undefined)).toBe(true);   // el U-A-7 no decide c23
   });
 });
@@ -230,7 +245,7 @@ describe('[CB.102.1] el cobro de terminal U-A-5', () => {
       [23, 1, '0000050', 900.25, 'Caja 1-50'], [23, 1, '0000051', 600.25, 'Caja 2-51'],
     ]);
     expect(v.poliza.map((x) => [x.cuenta, x.campos['c4'], x.campos['c5'], x.c7, x.campos['c23']])).toEqual([
-      ['102', 'C', 1500.5, 'referencia', 'S'], ['115', 'A', 900.25, 'referencia', 'S'], ['115', 'A', 600.25, 'referencia', 'S'],
+      ['115', 'A', 900.25, 'referencia', 'S'], ['115', 'A', 600.25, 'referencia', 'S'], ['102', 'C', 1500.5, 'referencia', 'S'],
     ]);
     expect(v.kdc126.movimientos).toEqual([{ cuenta: '102', cargo: 1500.5, abono: 0 }, { cuenta: '115', cargo: 0, abono: 1500.5 }]);
     expect(v.cfdi).toBeNull();
@@ -301,5 +316,21 @@ describe('[CB.102.1] el cobro de terminal U-A-5', () => {
     expect(con.valor.kdm1['c68']).toBe('2026-11-19');
     expect(sin.valor.kdm1['c68']).toBe('2026-11-16');
     expect(armarCobro(T({ capturado: '19/11/2026' })).ok).toBe(false);
+  });
+});
+
+/** `[CB.103]` Lo que el escritor del cobro de terminal le pide al armador. */
+describe('[CB.103] la referencia del U-A-5 y el año de kdc126', () => {
+  it('la referencia sale del renglón del banco: cabe en kdm1.c11, es estable y distingue', () => {
+    const a = referenciaDeCobroTerminal('renglon-1');
+    expect(a).toMatch(/^SUITE-DT-[0-9a-f]{11}$/);
+    expect(a.length).toBeLessThanOrEqual(REFERENCIA_MAX);
+    expect(referenciaDeCobroTerminal('renglon-1')).toBe(a);              // un reintento encuentra lo escrito
+    expect(referenciaDeCobroTerminal('renglon-2')).not.toBe(a);          // el control: otro renglón, otra
+  });
+
+  it('⛔ un cobro de otro año no se escribe: kdc126 acumula el año en curso', () => {
+    expect(armarCobro(P({ fecha: '2026-12-30', capturado: '2027-01-02' })).ok).toBe(false);
+    expect(armarCobro(P({ fecha: '2026-12-30', capturado: '2026-12-31' })).ok).toBe(true);   // el control
   });
 });

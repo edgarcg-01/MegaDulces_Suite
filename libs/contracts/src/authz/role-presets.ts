@@ -163,6 +163,9 @@ export const MODULE_GROUPS: Record<string, Permission[]> = {
   // `contabilidad` lo lleva como primario y `credito_cobranza` como secundario, y las dos heredarían la
   // llave con sólo apretar «Aplicar plantilla», sin que nadie lo hubiera decidido. Grupo propio.
   traspasos_kepler: [Permission.FINANCE_BANK_TRASPASO_CONFIRMAR],
+  // [CB.112] Confirmar una compra con tarjeta ESCRIBE en Kepler (solicitud, gasto y pago): grupo propio, por lo mismo
+  // que `traspasos_kepler`. Va a quien ya lo lleva: Tesorería y Finanzas.
+  compras_tarjeta_kepler: [Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR],
   // Fase TP (ADR-064) — Presupuestos es responsable propio del proceso de pago
   // (capacidad diaria + gastos autorizados), separado de Tesorería/Finanzas.
   presupuestos: [Permission.PRESUPUESTOS_VER, Permission.PRESUPUESTOS_GESTIONAR],
@@ -244,14 +247,14 @@ export const AREA_PRESETS: AreaPreset[] = [
     role: 'tesoreria',
     label: 'Tesorería',
     description: 'Finanzas, pagos y corte de caja de reparto; ve cuadre y analítica.',
-    primary: ['finanzas', 'traspasos_kepler', 'pagos', 'reparto'],
+    primary: ['finanzas', 'traspasos_kepler', 'compras_tarjeta_kepler', 'pagos', 'reparto'],
     secondary: ['cuadre', 'analytics'],
   },
   {
     role: 'finanzas',
     label: 'Finanzas',
     description: 'Maat, egresos y hallazgos; ve compras, analítica y costos.',
-    primary: ['finanzas', 'traspasos_kepler'],
+    primary: ['finanzas', 'traspasos_kepler', 'compras_tarjeta_kepler'],
     secondary: ['compras', 'analytics', 'logistica'],
   },
   {

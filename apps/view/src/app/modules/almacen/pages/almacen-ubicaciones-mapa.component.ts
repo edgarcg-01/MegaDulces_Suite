@@ -52,9 +52,13 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { UbicacionesCapturaComponent } from './ubicaciones-captura.component';
 import { UbicacionesCarretasComponent } from './ubicaciones-carretas.component';
-import { elegirAlmacen, guardarAlmacenPreferido, recordarRollo, rolloRecordado } from '../shared/almacen-preferido';
+import { elegirAlmacen, guardarAlmacenPreferido, rolloRecordado } from '../shared/almacen-preferido';
 import { AndenCartelComponent, type CartelUbicacion, type FormatoCartel } from '../anden/components/anden-cartel.component';
-import { ROLLOS_AMARILLOS, ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
+import { ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
+import { UbicacionesEtiquetasNivelComponent } from '../components/ubicaciones-etiquetas-nivel.component';
+import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-tipo-inventario.component';
+import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
+import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 /** Estado de un rack en el mapa: el más urgente de sus niveles. */
 export type EstadoRack = 'bloqueada' | 'contenido' | 'activa' | 'baja' | 'vacio';
@@ -178,7 +182,7 @@ export function nombresDeCarasSinLugar(
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -195,7 +199,8 @@ export function nombresDeCarasSinLugar(
           @if (data()?.warehouse && !enCaptura() && !enCarretas()) {
             <!-- [UB.RF.10] Carteles para pegar en el rack: uno, un rack, un pasillo o toda la zona. -->
             <!-- [UB.RF.12] En tienda son etiquetas chicas para el canto del anaquel (un cartel le quita vista al producto). -->
-            <button pButton type="button" class="p-button-sm p-button-outlined" [attr.aria-pressed]="imprimirAbierto()" (click)="abrirImpresion()"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">{{ zona() === 'T' ? 'Imprimir etiquetas' : 'Imprimir carteles' }}</span></button>
+            <!-- [ICR.Z.P2] Abre «Etiquetas de nivel»: una por nivel de cada anaquel, para el conteo por nivel. -->
+            <button pButton type="button" class="p-button-sm p-button-outlined" [attr.aria-pressed]="imprimirAbierto()" (click)="abrirImpresion()"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">Imprimir etiquetas</span></button>
           }
           @if (puedeGestionar() && data()?.warehouse) {
             @if (enCaptura()) {
@@ -203,6 +208,10 @@ export function nombresDeCarasSinLugar(
             } @else {
               <button pButton type="button" class="p-button-sm" (click)="verCaptura(true)"><span class="p-button-icon pi pi-table" aria-hidden="true"></span><span class="p-button-label">Captura masiva</span></button>
             }
+          }
+          <!-- [ICR.Z0.2] La revisión del mapa contra el piso, antes del conteo total. -->
+          @if (data()?.warehouse && puedeRevisar() && !enCaptura() && !enCarretas() && !enRevision()) {
+            <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verRevision(true)"><span class="p-button-icon pi pi-check-square" aria-hidden="true"></span><span class="p-button-label">Revisar el mapa</span></button>
           }
           <!-- [GP.11.5] Carretas y carritos: el mismo catálogo, su propia vista. -->
           @if (data()?.warehouse && !enCaptura()) {
@@ -252,24 +261,19 @@ export function nombresDeCarasSinLugar(
               <app-anden-cartel [ubicaciones]="carteles()" [formato]="formatoCartel()" [rollo]="rolloCartel()" (cerrar)="cerrarImpresion()" />
             </section>
           } @else if (imprimirAbierto() && !enCaptura()) {
-            <section class="ub-block ub-step ub-imprimir" aria-labelledby="ub-h-imp">
-              <h3 id="ub-h-imp">Imprimir · {{ zona() === 'B' ? 'bodega' : 'tienda' }}</h3>
-              @if (pasillosCartel().length) {
-                <app-segmented [options]="formatosCartel" [value]="opcionCartel()" (valueChange)="pickFormato($any($event))" ariaLabel="Tamaño del papel" />
-                <app-segmented [options]="pasillosCartel()" [value]="pasilloCartel()" (valueChange)="pasilloCartel.set($any($event))" ariaLabel="Pasillo" />
-                <p class="ub-hint">{{ formatoCartel() === 'etiqueta' ? 'Etiquetas en la TSC TE200, rollo amarillo de ' + medidaRollo().cm + '.' : 'Salen dos por hoja carta; se recorta por la línea punteada.' }} Para uno solo o un rack, tócalo en el mapa.</p>
-                <div class="ub-acts">
-                  <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" (click)="cerrarImpresion()"><span class="p-button-label">Cancelar</span></button>
-                  <button pButton type="button" class="p-button-sm" (click)="verCarteles({ pasillo: pasilloCartel() === '*' ? null : pasilloCartel() })"><span class="p-button-label">Ver {{ cuentaCartel() }} {{ nombreCartel(cuentaCartel()) }}</span></button>
-                </div>
-              } @else {
-                <p class="ub-hint">No hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} dadas de alta: no hay nada que imprimir.</p>
-              }
+            <!-- [ICR.Z.P2] Etiquetas de nivel: uno o varios anaqueles (o todos los de la zona), sólo las que
+                 faltan, en rollo o en hoja carta; se anota qué salió. Reemplaza el panel de alcance de UB.RF.10
+                 (zona/pasillo + rollo/cartel); el cartel de media carta de un nivel o un rack sigue en el mapa. -->
+            <section class="ub-block ub-imprimir">
+              <app-ubicaciones-etiquetas-nivel [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" [zonaInicial]="zona()" (cerrar)="cerrarImpresion()" />
             </section>
           }
 
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
+          } @else if (enRevision()) {
+            <app-ubicaciones-revision-mapa [warehouseId]="d.warehouse.id" [puedeRevisar]="puedeRevisar()" [puedeDarDeBaja]="puedeGestionar()"
+              (cerrar)="verRevision(false)" (imprimir)="imprimirDesdeRevision()" (cambioElMapa)="reload()" />
           } @else if (enCarretas()) {
             <app-ubicaciones-carretas [warehouse]="d.warehouse" [puedeGestionar]="puedeGestionar()" [puedeCoordinar]="puedeCoordinar()" />
           } @else {
@@ -549,6 +553,12 @@ export function nombresDeCarasSinLugar(
                       }
                     </ul>
 
+                    <!-- [ICR.Z1.7] Qué es este rack para el inventario: un toque por rack, nivel o pasillo. -->
+                    @if (data()?.warehouse; as w) {
+                      <app-ubicaciones-tipo-inventario class="ub-ti" [warehouseId]="w.id" [zona]="zona()" [pasillo]="s.pasillo" [rack]="s.celda.rack"
+                        [niveles]="s.celda.niveles" [ubicaciones]="data()?.ubicaciones ?? []" [puedeGestionar]="puedeGestionar()" (cambio)="reload()" />
+                    }
+
                     <!--
                       [UB.RF.30] Los productos que YA están en este rack, acá mismo. Antes el mapa
                       publicaba «N productos» por nivel y no había forma de ver CUÁLES: el número
@@ -588,7 +598,10 @@ export function nombresDeCarasSinLugar(
                               </li>
                             }
                           </ul>
-                          @if (pr.filas.length < pr.total) {
+                          @if (topeDelRack(); as t) {
+                            <!-- [UB.VN.7] El tope se dice con palabras, no sólo con un botón de escape:
+                                 es la misma frase que usan Contenido y Asignación, de la misma función. -->
+                            <p class="ub-sub">{{ t }}</p>
                             <button pButton type="button" class="p-button-sm p-button-text" (click)="verAsignacion()"><span class="p-button-label">Ver los {{ pr.total }} en Asignación</span></button>
                           }
                         } @else {
@@ -755,7 +768,10 @@ export function nombresDeCarasSinLugar(
     .ub-cell.sel { outline:3px solid var(--action); outline-offset:2px; }
     .ub-c-activa { background:var(--text-muted); border-color:var(--text-muted); }
     .ub-c-contenido { background:var(--warn-soft-bg); border-color:var(--warn-border); color:var(--warn-soft-fg); }
-    .ub-c-bloqueada { background:var(--bad-soft-bg); border:2px solid var(--bad-fg); color:var(--bad-fg); }
+    /* [UB.VN.11] El texto va con --bad-soft-fg, no --bad-fg: sobre --bad-soft-bg el crudo da 3.95:1
+       (bajo el piso AA de 4.5) y el soft da 6.80:1 en claro y 7.50:1 en oscuro. El BORDE si queda
+       con --bad-fg: un borde pide 3:1, no 4.5:1, y es lo que hace reconocible la celda de lejos. */
+    .ub-c-bloqueada { background:var(--bad-soft-bg); border:2px solid var(--bad-fg); color:var(--bad-soft-fg); }
     /* [UB.RF.17] «Dada de baja» y «sin dar de alta» se distinguían sólo por un relleno a 1.10:1 y un
        borde a 1.27:1 contra la tarjeta — por debajo del 3:1 que pide un objeto que porta información.
        Ahora: baja = borde sólido + guion; vacío = borde punteado. Trazo e ícono, no sólo color. */
@@ -792,6 +808,7 @@ export function nombresDeCarasSinLugar(
     .ub-sub { font-size:var(--fs-xs); color:var(--text-muted); }
     .ub-sub.ub-bad { color:var(--bad-fg); }
     /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */ .ub-sub.ub-ok { color:var(--ok-soft-fg); }
+    .ub-ti { padding-block:var(--sp-2); border-top:1px solid var(--border-color); }
     .ub-hint { font-size:var(--fs-xs); color:var(--text-muted); margin:0; padding:0 .85rem .7rem; }
     .ub-step .ub-hint { padding:0; }
     /* [UB.RF.10] Imprimir carteles: el panel de alcance y la vista previa ocupan todo el ancho. */
@@ -837,64 +854,23 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly enCaptura = computed(() => this.vista() === 'captura' && this.puedeGestionar());
   /** `[GP.11.5]` `?vista=carretas`: carretas y carritos del almacén. */
   readonly enCarretas = computed(() => this.vista() === 'carretas');
+  /** `[ICR.Z0.2]` `?vista=revision`: la revisión del mapa contra el piso (capitán o supervisor). */
+  readonly enRevision = computed(() => this.vista() === 'revision' && this.puedeRevisar());
 
   // ── [UB.RF.10] Carteles: uno, un rack, un pasillo o toda la zona ────────────────────────────────
   readonly imprimirAbierto = signal(false);
   readonly carteles = signal<CartelUbicacion[]>([]);
-  /** Pasillo elegido para imprimir; '*' = todos los de la zona. */
-  readonly pasilloCartel = signal<string>('*');
-  readonly pasillosCartel = computed<SegOption[]>(() => {
-    const deZona = this.conFormato().filter((u) => u.zona === this.zona() && u.estado !== 'baja');
-    if (!deZona.length) return [];
-    const porPasillo = new Map<string, number>();
-    for (const u of deZona) if (u.pasillo) porPasillo.set(u.pasillo, (porPasillo.get(u.pasillo) ?? 0) + 1);
-    const pasillos = [...porPasillo.keys()].sort((a, b) => aisleOrder(a) - aisleOrder(b));
-    return [{ label: 'Todos', value: '*', count: deZona.length }, ...pasillos.map((p) => ({ label: 'Pasillo ' + p, value: p, count: porPasillo.get(p) }))];
-  });
-  readonly cuentaCartel = computed(() => this.pasillosCartel().find((o) => o.value === this.pasilloCartel())?.count ?? 0);
-
   /**
-   * `[UB.RF.12]` Tamaño de lo que se imprime. Por omisión, el de la zona: en TIENDA etiquetas chicas para el
-   * canto del anaquel (un cartel de media carta le quita vista al producto, Edgar 2026-11-19); en BODEGA el
-   * cartel, que se lee caminando. La persona lo puede cambiar.
+   * `[UB.RF.12]` Lo que imprimen los botones del mapa (un nivel o un rack): en TIENDA la etiqueta chica del
+   * canto del anaquel, en BODEGA el cartel de media carta. `[ICR.Z.P2]` El panel de alcance (zona, pasillo,
+   * papel) lo reemplazó «Etiquetas de nivel» (`app-ubicaciones-etiquetas-nivel`), que también anota lo impreso.
    */
-  readonly formatoElegido = signal<FormatoCartel | null>(null);
-  readonly formatoCartel = computed<FormatoCartel>(() => this.formatoElegido() ?? formatoPorZona(this.zona()));
-  /**
-   * `[UB.RF.20]` Hay **dos rollos amarillos** y conviven: distintas sucursales tienen cargado uno u otro
-   * (Edgar, 2026-11-25), los dos medidos con regla. Las opciones dicen los **milímetros**, no «chica» y
-   * «grande»: la persona tiene el rollo en la mano y lo que puede contrastar es la medida.
-   */
-  readonly formatosCartel: SegOption[] = [
-    { label: 'Etiqueta 55 × 25', value: 'etiqueta:55x25' },
-    { label: 'Etiqueta 60 × 29', value: 'etiqueta:60x29' },
-    { label: 'Cartel · media carta', value: 'cartel' },
-  ];
+  readonly formatoCartel = computed<FormatoCartel>(() => formatoPorZona(this.zona()));
+  /** `[UB.RF.20]` El rollo se recuerda por máquina (el que eligió aquí o en «Etiquetas de nivel»). */
+  rolloCartel(): RolloAmarillo { return rolloRecordado() ?? ROLLO_POR_OMISION; }
 
-  /**
-   * El rollo se recuerda **por máquina**, no por persona ni por sucursal: el rollo está cargado en la
-   * impresora que tiene al lado quien imprime. Quien cambia de equipo elige una vez y queda.
-   */
-  readonly medidaRollo = computed(() => ROLLOS_AMARILLOS[this.rolloCartel()]);
-  readonly rolloCartel = computed<RolloAmarillo>(() => this.rolloElegido() ?? rolloRecordado() ?? ROLLO_POR_OMISION);
-  readonly rolloElegido = signal<RolloAmarillo | null>(null);
-
-  /** El valor del control: formato y rollo en una sola opción, porque elegir «etiqueta» sin el rollo no sirve. */
-  readonly opcionCartel = computed(() => (this.formatoCartel() === 'etiqueta' ? `etiqueta:${this.rolloCartel()}` : 'cartel'));
-
-  pickFormato(v: string): void {
-    if (v === 'cartel') { this.formatoElegido.set('cartel'); return; }
-    const rollo = v.split(':')[1] as RolloAmarillo;
-    this.formatoElegido.set('etiqueta');
-    this.rolloElegido.set(rollo);
-    recordarRollo(rollo);
-  }
-  nombreCartel(n: number): string {
-    return this.formatoCartel() === 'etiqueta' ? (n === 1 ? 'etiqueta' : 'etiquetas') : n === 1 ? 'cartel' : 'carteles';
-  }
-
-  abrirImpresion(): void { this.imprimirAbierto.update((v) => !v); this.pasilloCartel.set('*'); this.formatoElegido.set(null); this.carteles.set([]); }
-  cerrarImpresion(): void { this.imprimirAbierto.set(false); this.formatoElegido.set(null); this.carteles.set([]); }
+  abrirImpresion(): void { this.imprimirAbierto.update((v) => !v); this.carteles.set([]); }
+  cerrarImpresion(): void { this.imprimirAbierto.set(false); this.carteles.set([]); }
   verCarteles(f: { pasillo?: string | null; rack?: number | null; code?: string }): void {
     this.carteles.set(cartelesDe(this.conFormato(), { zona: this.zona(), ...f }, this.data()?.warehouse?.code ?? null));
   }
@@ -914,6 +890,15 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly prodRack = signal<ProductLocationsList | null>(null);
   readonly cargandoProd = signal(false);
   readonly errProd = signal<string | null>(null);
+  /**
+   * `[UB.VN.7]` Si la lista del rack se topó, se dice con palabras y con la misma frase que las otras
+   * dos pantallas. ⚠️ El universo de este panel es el RACK entero, no un nivel: acá nunca se cortó y
+   * después se filtró —ese defecto era de Contenido y Asignación—, pero el corte sí era mudo.
+   */
+  readonly topeDelRack = computed(() => {
+    const pr = this.prodRack();
+    return pr ? avisoDeTope(pr.filas.length, pr.total) : null;
+  });
   /** `[UB.RF.31]` La asignacion que se esta por quitar (confirmacion en linea, sin dialogo que tape el rack). */
   readonly porQuitar = signal<string | null>(null);
   readonly quitando = signal(false);
@@ -1026,6 +1011,10 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   );
   readonly puedeGestionar = computed(
     () => this.perms.isAdmin() || !!this.auth.user()?.permissions?.[Permission.ALMACEN_UBICACIONES_GESTIONAR],
+  );
+  /** `[ICR.Z0.2]` Revisar el mapa: quien gestiona ubicaciones o quien supervisa el inventario (el capitán). */
+  readonly puedeRevisar = computed(
+    () => this.puedeGestionar() || !!this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR],
   );
 
   readonly almacenOpts = computed(() =>
@@ -1375,6 +1364,18 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
       return;
     }
     void this.router.navigate(['/almacen/ubicaciones/asignacion']);
+  }
+
+  /** `[ICR.Z0.2]` Abrir o cerrar la revisión del mapa. */
+  verRevision(si: boolean): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: si ? 'revision' : null }, queryParamsHandling: 'merge' });
+  }
+
+  /** `[ICR.Z0.2]` «Imprimir las que faltan»: vuelve al mapa con «Imprimir etiquetas» abierto. */
+  imprimirDesdeRevision(): void {
+    this.verRevision(false);
+    this.imprimirAbierto.set(true);
+    this.carteles.set([]);
   }
 
   verCaptura(si: boolean): void {

@@ -88,6 +88,13 @@ export interface TotalesDeclarados {
   abonos_centavos: number | null;
   /** null = el archivo no declara totales; true/false = coinciden o no con lo leído. */
   coinciden: boolean | null;
+  /**
+   * `[CB.105]` BanBajío numera sus renglones en la columna «#». Si la numeración es continua del 1 al N, N; si no (o el
+   * banco no numera), null. Es el segundo testigo del conteo cuando el encabezado se equivoca.
+   */
+  numeracion_hasta?: number | null;
+  /** `[CB.105]` Lo que se aceptó a pesar de una discrepancia del banco, en llano (va a los avisos de la revisión). */
+  nota?: string | null;
 }
 
 export interface EstadoDeCuentaLeido {
@@ -496,8 +503,9 @@ function leerBanBajio(wb: ExcelJS.Workbook): Omit<EstadoDeCuentaLeido, 'control'
   const c = {
     fecha: enc.indexOf('FECHA MOVIMIENTO'), hora: enc.indexOf('HORA'), recibo: enc.indexOf('RECIBO'),
     desc: enc.indexOf('DESCRIPCIÓN') >= 0 ? enc.indexOf('DESCRIPCIÓN') : enc.indexOf('DESCRIPCION'),
-    cargo: enc.indexOf('CARGOS'), abono: enc.indexOf('ABONOS'), saldo: enc.indexOf('SALDO'),
+    cargo: enc.indexOf('CARGOS'), abono: enc.indexOf('ABONOS'), saldo: enc.indexOf('SALDO'), num: enc.indexOf('#'),
   };
+  const numeros: number[] = [];
   const ymd = (d: Date) => d.toISOString().slice(0, 10);
   const hm = (d: Date) => d.toISOString().slice(11, 16);
   for (let r = hRow + 1; r <= ws.rowCount; r++) {
@@ -515,6 +523,7 @@ function leerBanBajio(wb: ExcelJS.Workbook): Omit<EstadoDeCuentaLeido, 'control'
     }
     const concepto = texto(f[c.desc]);
     const ho = f[c.hora];
+    if (c.num >= 0 && typeof f[c.num] === 'number') numeros.push(f[c.num] as number);
     movimientos.push({
       linea: r, fecha: ymd(fe), hora: ho instanceof Date ? hm(ho) : oNulo(texto(ho)), concepto,
       cargo_centavos: Math.abs(cargo), abono_centavos: Math.abs(abono), saldo_centavos: saldo,
@@ -524,6 +533,10 @@ function leerBanBajio(wb: ExcelJS.Workbook): Omit<EstadoDeCuentaLeido, 'control'
       texto_original: f.map(texto).join(' | '),
     });
   }
+  // [CB.105] La numeración del banco: continua del 1 al N, uno por renglón leído (ni huecos ni repetidos).
+  const vistos = new Set(numeros);
+  declarado.numeracion_hasta = numeros.length && numeros.length === movimientos.length && vistos.size === numeros.length
+    && Math.min(...numeros) === 1 && Math.max(...numeros) === numeros.length ? numeros.length : null;
   return { banco: 'banbajio', cuenta: null, cliente, movimientos, no_leidos, declarado };
 }
 
@@ -668,10 +681,22 @@ export async function leerEstadoDeCuenta(buf: Buffer): Promise<EstadoDeCuentaLei
   const { movimientos, control } = controlarSaldo(leido.movimientos);
   const declarado = leido.declarado;
   if (declarado && control && (declarado.movimientos !== null || declarado.cargos_centavos !== null || declarado.abonos_centavos !== null)) {
-    declarado.coinciden =
-      (declarado.movimientos === null || declarado.movimientos === movimientos.length) &&
+    const dinero =
       (declarado.cargos_centavos === null || declarado.cargos_centavos === control.cargos_centavos) &&
       (declarado.abonos_centavos === null || declarado.abonos_centavos === control.abonos_centavos);
+    const conteo = declarado.movimientos === null || declarado.movimientos === movimientos.length;
+    // [CB.105] El encabezado de BanBajío a veces cuenta uno de menos (medido el 2026-12-07: declara 144 y él mismo
+    // numera del 1 al 145; las descargas anteriores con renglones de $0 sí los contaban). Si el dinero cuadra al
+    // centavo —los DOS totales declarados—, el saldo encadena y la numeración del banco llega exacto a lo leído, el
+    // conteo lo atestigua el banco por otra vía: se acepta y se dice. Con el dinero cuadrado, un renglón de más o de
+    // menos sólo puede ser de $0: no esconde dinero.
+    const porNumeracion = !conteo && dinero && control.cuadra && declarado.cargos_centavos !== null && declarado.abonos_centavos !== null
+      && declarado.numeracion_hasta === movimientos.length;
+    declarado.coinciden = dinero && (conteo || porNumeracion);
+    if (porNumeracion) {
+      declarado.nota = `El banco declara ${declarado.movimientos} movimientos en el encabezado, pero él mismo los numera del 1 al ${movimientos.length}; `
+        + 'los cargos y abonos coinciden al centavo y el saldo encadena: se toman los del archivo.';
+    }
   }
   return { ...leido, movimientos, control, declarado };
 }

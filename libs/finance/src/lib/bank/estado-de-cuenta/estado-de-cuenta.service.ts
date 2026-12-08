@@ -261,7 +261,9 @@ export class EstadoDeCuentaService {
       cuadra: anclado ? anclado.cuadra : !!ctl?.cuadra, eslabones_rotos: ctl?.eslabones_rotos ?? [],
       totales_declarados_coinciden: leido.declarado?.coinciden ?? null,
       no_leidos: leido.no_leidos.map(({ linea, motivo }) => ({ linea, motivo })),
-      motivos_bloqueo: motivos, avisos: anclado?.avisos ?? [], puede_confirmar: motivos.length === 0 && !!cuenta && !!como,
+      motivos_bloqueo: motivos,
+      // [CB.105] Lo que se aceptó a pesar de una discrepancia del banco (el conteo de BanBajío) se dice, no se calla.
+      avisos: [...(anclado?.avisos ?? []), ...(leido.declarado?.nota ? [leido.declarado.nota] : [])], puede_confirmar: motivos.length === 0 && !!cuenta && !!como,
       ya_subido: previo ? { archivo_id: previo.id, subido_el: new Date(previo.created_at).toISOString(), subido_por: previo.created_by ?? null } : null,
       _lineas: lineas,
     };

@@ -19,8 +19,8 @@ import { NoContadorDelFolioGuard, CODIGO_ERES_CONTADOR } from './no-contador-del
  */
 
 function knexFalso(fila: unknown) {
-  const visto: { tablas: string[]; where: unknown[][]; andWhere: unknown[][]; whereIn: unknown[][] } = {
-    tablas: [], where: [], andWhere: [], whereIn: [],
+  const visto: { tablas: string[]; where: unknown[][]; andWhere: unknown[][]; whereIn: unknown[][]; raw: unknown[][] } = {
+    tablas: [], where: [], andWhere: [], whereIn: [], raw: [],
   };
   const qb: Record<string, unknown> = {};
   Object.assign(qb, {
@@ -28,6 +28,7 @@ function knexFalso(fila: unknown) {
     where: (...a: unknown[]) => { visto.where.push(a); return qb; },
     andWhere: (...a: unknown[]) => { visto.andWhere.push(a); return qb; },
     whereIn: (...a: unknown[]) => { visto.whereIn.push(a); return qb; },
+    andWhereRaw: (...a: unknown[]) => { visto.raw.push(a); return qb; },
     select: () => qb,
     first: async () => fila,
   });
@@ -79,11 +80,21 @@ describe('ICR.M27 · el contador NO ve el teórico de su folio', () => {
     const { knex, visto } = knexFalso(undefined);
     const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
     await g.canActivate(contexto(SUPERADMIN, { id: FOLIO }));
-    const planas = JSON.stringify([...visto.where, ...visto.andWhere, ...visto.whereIn]);
+    const planas = JSON.stringify([...visto.where, ...visto.andWhere, ...visto.whereIn, ...visto.raw]);
     expect(planas).toContain('counter');            // el papel, no cualquier asignación
     expect(planas).toContain('a.user_id');          // esta persona
     expect(planas).toContain('blind_double_count'); // sólo folios ciegos
     expect(planas).toContain('counting');           // y vivos
+  });
+
+  // ⭐ `[ICR.13+13.O6.C2]` El 13+13 es de UNA vuelta y también es ciego, para el contador y para el recontador
+  // de fuera. La prueba que lo ejerce contra la base es `trece-mas-trece/recuento13.it.spec.ts`; ésta fija la forma.
+  it('13+13: también cierra al RECONTADOR y a los folios trece_mas_trece aunque no sean de doble vuelta', async () => {
+    const { knex, visto } = knexFalso(undefined);
+    const g = new NoContadorDelFolioGuard(reflectorFalso(), knex);
+    await g.canActivate(contexto(SUPERADMIN, { id: FOLIO }));
+    expect(JSON.stringify(visto.whereIn)).toContain('recounter');
+    expect(JSON.stringify(visto.raw)).toContain('trece_mas_trece');
   });
 });
 

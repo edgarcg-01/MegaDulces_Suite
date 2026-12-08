@@ -49,6 +49,11 @@ metadata:
   labels:
     carril: ods-reconcile-ancho
     singleton: "true"
+    # ⭐ `[AUD.2026-12-07]` Le faltaba la etiqueta y era el único CronJob sin ella.
+    # `migrado` MEDIDO, no supuesto: `analytics.cron_runs` tiene `cdc_reconcile_ancho` con
+    # estado `ok` el 2026-12-06 a las 03:31 de México — domingo, que es justo el `30 3 * * 0`
+    # de abajo. Y `SERVICIOS_DEF` de `ops/vl/deploy.sh` está vacío desde `[K3S.45]`.
+    migracion: migrado
 spec:
   schedule: "30 3 * * 0"
   timeZone: "America/Mexico_City"   # ⚠️ sin esto corre en UTC = 21:30 MX, en pleno uso

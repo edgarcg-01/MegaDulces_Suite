@@ -9,7 +9,7 @@ import { LINEA_DEL_TOTAL, UMBRAL_TOTAL_PCT, hayCapturaAlAbrir, motivoParaNoAbrir
  *
  * ⚠️ Sin `import` de `vitest`: el runner inyecta los globales.
  */
-const total: FormAbrir = { almacen: 'w1', tipo: 'full', capitan: 'u1', umbral: null, umbralAck: false, abcCargando: false, abcTotal: 0, abcClaseValida: false };
+const total: FormAbrir = { almacen: 'w1', tipo: 'full', metodo: 'trece_mas_trece', capitan: 'u1', umbral: null, umbralAck: false, abcCargando: false, abcTotal: 0, abcClaseValida: false };
 const ciclico: FormAbrir = { ...total, tipo: 'cycle', capitan: null, umbral: 3, abcTotal: 40, abcClaseValida: true };
 
 describe('[ICR.UI.J] abrir un total', () => {
@@ -22,8 +22,25 @@ describe('[ICR.UI.J] abrir un total', () => {
   });
 
   it('⛔ sin capitán no se abre un total, y se dice por qué', () => {
-    expect(motivoParaNoAbrir({ ...total, capitan: null })).toBe('Elige al capitán: firma las actas.');
+    expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas', capitan: null })).toBe('Elige al capitán: firma las actas.');
     expect(motivoParaNoAbrir({ ...total, almacen: null })).toBe('Elige el almacén.');
+  });
+
+  it('⛔ [EA.1.5] (S4-1) en un 13+13 el motivo no dice que el capitán firma: el acta la firma Dirección', () => {
+    const m = motivoParaNoAbrir({ ...total, metodo: 'trece_mas_trece', capitan: null });
+    expect(m).toBe('Elige al capitán: reparte las zonas y responde por el inventario.');
+    expect(m).not.toContain('firma');
+    // CONTROL: en dos vueltas el capitán sí firma, y se sigue diciendo.
+    expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas', capitan: null })).toBe('Elige al capitán: firma las actas.');
+  });
+
+  it('⛔ [EA-C1] sin método no se abre un total: ninguno viene elegido, y el motivo es el método antes que el capitán', () => {
+    expect(motivoParaNoAbrir({ ...total, metodo: null })).toBe('Elige el método: 13+13 o dos vueltas.');
+    expect(motivoParaNoAbrir({ ...total, metodo: undefined })).toBe('Elige el método: 13+13 o dos vueltas.');
+    expect(motivoParaNoAbrir({ ...total, metodo: null, capitan: null })).toBe('Elige el método: 13+13 o dos vueltas.');
+    expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas' })).toBeNull();
+    // El cíclico no tiene método: no se lo pide.
+    expect(motivoParaNoAbrir({ ...ciclico, metodo: null })).toBeNull();
   });
 
   it('CONTROL: el cíclico sigue pidiendo su umbral y el 0 declarado; no pide capitán', () => {

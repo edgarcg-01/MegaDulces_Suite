@@ -827,6 +827,15 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.FINANCE_CAJA_VER, Permission.FINANCE_BANK_VER)]
       },
       {
+        // ⭐⭐ `[LE.E2]` **Cajas chicas**: el efectivo de cada sucursal y el acto que lo pone a
+        // trabajar. La PRIMERA cuenta de una caja la ABRE; no acusa a nadie — el libro dice cero
+        // porque nunca la miró. De la segunda en adelante son arqueos, y ésos viven en «Arqueos».
+        // ⚠️ Mismo gate que Captura: GESTIONAR es quien abre, y la firma la da AUTORIZAR.
+        path: 'caja-general/cajas-chicas',
+        loadComponent: () => import('./modules/finanzas/pages/caja-general/finanzas-cajas-chicas.component').then(m => m.FinanzasCajasChicasComponent),
+        canActivate: [anyPermissionGuard(Permission.FINANCE_CAJA_VER, Permission.FINANCE_CAJA_GESTIONAR, Permission.FINANCE_CAJA_AUTORIZAR)]
+      },
+      {
         // ⚠️ La ruta vieja NO se borra: se redirige. `[CG.105]` la publicó y quien la tenga
         // guardada caería en un 404 que se lee como «la pantalla desapareció».
         path: 'caja-general/expediente',
@@ -1965,6 +1974,17 @@ export const routes: Routes = [
         canDeactivate: [countFocusGuard]
       },
       {
+        /**
+         * ⭐ `[ICR.13+13.O6.C3]` **«Recontar»**: el teléfono del recontador de fuera y del supervisor del folio
+         * (tercer conteo) en un inventario 13+13. Pantalla de foco, fuera del shell, por la misma razón que el conteo.
+         * Sin guard propio a propósito: la llave es la asignación en el folio y la decide el servidor
+         * (`GET trece/mios`, `ContarOAsignadoGuard`); la pantalla dice por qué cuando no hay folio, en vez de
+         * mandar a «sin acceso» a quien sólo falta agregar al equipo.
+         */
+        path: 'inventory/recuento',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-recuento.component').then(m => m.ComercialInventoryRecuentoComponent),
+      },
+      {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
         // una sola fecha. El vale se trabaja en el Andén; la URL vieja queda viva como redirect.
         path: 'inventory/recepcion-sesiones/:id',
@@ -2292,6 +2312,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
       },
       {
+        // ⭐ `[ICR.13+13.O6.C3]` El supervisor del 13+13: qué detiene el acta, lo que espera y quién trae qué. Ciega
+        // (`trece/estado` no trae cantidades). Sólo se asigna como supervisor a quien tiene SUPERVISAR.
+        path: 'inventory/sessions/:id/trece',
+        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-trece.component').then(m => m.ComercialInventoryTreceComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+      },
+      {
         // [ICR.Z1.9] [ICR.Z7] Ajuste y exportación a Kepler del inventario total (agente E). Leer
         // pide SUPERVISAR; generar, exportar y acusar piden RECONCILIAR (lo valida el servidor).
         path: 'inventory/sessions/:id/ajuste',
@@ -2388,12 +2415,6 @@ export const routes: Routes = [
         path: 'inventory/abc',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-abc.component').then(m => m.ComercialInventoryAbcComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
-      },
-      {
-        // PA.1b — editor 2D de pasillos (layout + mapeo bulk SKU→pasillo)
-        path: 'inventory/aisles',
-        loadComponent: () => import('./modules/comercial/pages/comercial-inventory-aisles.component').then(m => m.ComercialInventoryAislesComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_ASIGNAR)]
       },
       {
         // PA.3 — tablero de equipos por folio (staffing por pasillo)

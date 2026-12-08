@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
 import {
-  accionDelMonton, cargosSinMovimiento, cerradosDeComisiones, cuantosSeTerminan, filtrosDeComisiones, montonInicial, movimientosDelDia, notaDeAccion,
-  origenDelEnlace, palabraDelDia, resumenDelSeco, rotuloDelDia, todasLasComisiones,
+  bandaDelMonton, cargosSinMovimiento, cerradosDeComisiones, filtrosDeComisiones, montonInicial, movimientosDelDia,
+  origenDelEnlace, palabraDelDia, rotuloDelDia, testigoDelMotor, todasLasComisiones,
   polizaDelGasto, repartoDeComisiones, segmentosDeComisiones, textoDelEnlace,
   tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal, trabajoDeComisiones, vacioDelMonton, vistaDeComisiones,
   bancoConCuenta, cargosEnDosMeses, cuentaDelCuadre, diaDelCuadre, filtrarComisiones, hayFiltroDeComisiones,
@@ -45,6 +45,12 @@ const PROPUESTA: PropuestaComisiones = {
   ],
   huerfanos: [c('c21', 'comision', 7)],
   resumen: { cargos: 23, listos: 4, ya_en_kepler: 5, gasto_capturado_sin_pago: 2, esperando_sucursal: 6, por_revisar: 6, monto_listo: 177.28 },
+  // `[CB.62.41]` El latido del motor, con los números de prod del 2026-12-07 10:01: corrió, terminó bien
+  // y escribió CERO — que es el caso que más confunde, porque un `ok` en cero no dice cuál de los dos pasó.
+  motor: {
+    escribir: { medido: true, ultima: '2026-12-07T16:01:42.339Z', ok: true, escritos: 0, nota: '0/13 escritos · apagado: ⛔ Este día agotó sus intentos y está DECLARADO (9)', error: null },
+    terminar: { medido: true, ultima: '2026-12-07T16:01:43.611Z', ok: true, escritos: 0, nota: '0/34 terminados · rechazado: El gasto ya no tiene saldo', error: null },
+  },
 };
 
 const cargosDe = (xs: { cargos: number | CargoComision[] }[]): number => xs.reduce((s, x) => s + (typeof x.cargos === 'number' ? x.cargos : x.cargos.length), 0);
@@ -111,44 +117,61 @@ describe('[CB.62] los centavos de Finanzas', () => {
 });
 
 /**
- * `[CB.62.4]` La línea bajo el botón «Generar en Kepler». Lo que se prueba es que **no afirme lo que no sabe**:
- * desde el navegador no se ve si los cinco diales del servidor están encendidos.
+ * `[CB.62.41]` **El testigo del motor, donde estaba la nota del botón.** Lo que se prueba es que
+ * distinga los tres casos que una pantalla sin acciones tiene que separar, porque confundirlos es
+ * exactamente lo que haría que alguien crea que nadie está escribiendo nada (o lo contrario).
  */
-describe('[CB.62.4] la nota del botón Generar en Kepler', () => {
-  it('con días listos dice CUÁNTOS y QUÉ va a escribir', () => {
-    expect(notaDeAccion(PROPUESTA, false)).toBe('Escribe 2 días de venta en Kepler: su solicitud, su gasto y un pago por cargo del banco.');
+describe('[CB.62.41] el testigo del motor', () => {
+  const vivo = { medido: true, ultima: '2026-12-07T16:01:42.339Z', ok: true, escritos: 0, nota: '0/13 escritos', error: null };
+
+  it('⭐ corrió y escribió: lo dice con su número y su unidad', () => {
+    expect(testigoDelMotor({ ...vivo, escritos: 3 }, 'dia').titulo).toBe('El motor corrió y escribió 3 días.');
+    expect(testigoDelMotor({ ...vivo, escritos: 1 }, 'dia').titulo).toBe('El motor corrió y escribió 1 día.');
+    expect(testigoDelMotor({ ...vivo, escritos: 2 }, 'gasto').titulo).toBe('El motor corrió y escribió 2 gastos.');
   });
 
-  it('un solo día va en singular', () => {
-    const uno = { ...PROPUESTA, dias: PROPUESTA.dias.filter((d) => d.estado === 'lista').slice(0, 1) };
-    expect(notaDeAccion(uno, false)).toContain('Escribe 1 día de venta');
+  it('⭐⭐ corrió y NO escribió ninguno NO es lo mismo que no haber corrido', () => {
+    const corrio = testigoDelMotor(vivo, 'dia');
+    const nunca = testigoDelMotor({ ...vivo, medido: false }, 'dia');
+    expect(corrio.tono).toBe('vivo');
+    expect(corrio.titulo).toContain('no escribió ninguno');
+    expect(nunca.tono).toBe('nunca');
+    expect(nunca.titulo).toContain('no ha corrido');
+    expect(corrio.titulo).not.toBe(nunca.titulo);
   });
 
-  it('sin días listos dice POR QUÉ no hay nada que hacer, no «apagado»', () => {
-    const vacia = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0 } };
-    const t = notaDeAccion(vacia, false);
-    expect(t).toContain('No hay días listos');
-    expect(t).toContain('espera a la sucursal');
-  });
-
-  it('⛔ NUNCA afirma que la escritura está apagada ni que está encendida: desde aquí no se ven los diales', () => {
-    const textos = [notaDeAccion(PROPUESTA, false), notaDeAccion(PROPUESTA, true), notaDeAccion(null, false),
-      notaDeAccion({ ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0 } }, false)];
-    for (const t of textos) {
-      expect(t.toLowerCase()).not.toContain('apagad');
-      expect(t.toLowerCase()).not.toContain('encendid');
+  it('⛔ sin latido NO se dibuja una corrida en cero, y se dice a quién avisar', () => {
+    for (const sin of [null, undefined, { ...vivo, medido: false }, { ...vivo, ultima: null }]) {
+      const x = testigoDelMotor(sin, 'dia');
+      expect(x.tono).toBe('nunca');
+      expect(x.ultima).toBeNull();
+      expect(x.titulo).toContain('Sistemas');
     }
   });
 
-  it('mientras escribe lo dice y pide no cerrar', () => {
-    expect(notaDeAccion(PROPUESTA, true)).toContain('Escribiendo en Kepler');
+  it('⛔ una corrida que FALLÓ se ve distinta y publica su error', () => {
+    const x = testigoDelMotor({ ...vivo, ok: false, error: 'no se pudo conectar al Kepler de la 05' }, 'dia');
+    expect(x.tono).toBe('rojo');
+    expect(x.titulo).toContain('falló');
+    expect(x.nota).toContain('Kepler de la 05');
   });
 
-  it('sin datos todavía no invita a escribir', () => {
-    expect(notaDeAccion(null, false)).toContain('No hay días listos');
+  it('⭐⭐ la nota del motor viaja ENTERA: es lo único que separa «no había nada» de «había 13 y ninguno se pudo»', () => {
+    const larga = '0/13 escritos · apagado: ⛔ Este día agotó sus intentos y está DECLARADO: no se reintenta solo (9) · apagado: 4 cargos son anteriores al cambio de manos';
+    expect(testigoDelMotor({ ...vivo, nota: larga }, 'dia').nota).toBe(larga);
+  });
+
+  it('⛔ el testigo NUNCA invita a apretar nada: no hay nada que apretar', () => {
+    const todos = [testigoDelMotor(vivo, 'dia'), testigoDelMotor(null, 'dia'),
+      testigoDelMotor({ ...vivo, ok: false, error: 'x' }, 'gasto'), testigoDelMotor({ ...vivo, escritos: 5 }, 'gasto')];
+    for (const x of todos) {
+      const txt = x.titulo.toLowerCase();
+      for (const palabra of ['genera', 'escribe ', 'apreta', 'haz clic', 'bot\u00f3n']) {
+        expect(txt).not.toContain(palabra);
+      }
+    }
   });
 });
-
 /**
  * `[CB.62.9]` El contexto que la pantalla no publicaba: de qué terminal salió cada comisión y contra cuánta
  * venta se cobró. La tasa medida en noviembre es 2.010 % en crédito y 1.689 % en débito.
@@ -415,79 +438,53 @@ describe('[CB.62.19] todas las comisiones se pueden ver', () => {
 });
 
 /**
- * `[CB.62.11b]` La acción de la banda y el canario dentro de la pantalla.
- *
- * ⛔ El botón que ESCRIBE no existe hasta que la corrida en seco dijo cuántos son, y lleva ese número
- * medido en el rótulo. Un botón que promete «terminar los de Finanzas» sin decir cuántos documentos
- * va a escribir en el ERP es exactamente lo que no queremos que alguien apriete.
+ * `[CB.62.41]` **La banda del montón, ya sin botón.** Lo que se prueba es que siga diciendo cuánto
+ * espera y de qué montón es, y que lo que dice NO invite a apretar algo que no existe.
  */
-describe('[CB.62.11b] la acción del montón', () => {
-  it('⭐ en «La Suite los escribe» la acción es generar, con su importe', () => {
-    const a = accionDelMonton(PROPUESTA, 'suite');
-    expect(a?.tipo).toBe('suite');
-    expect(a?.boton).toBe('Generar en Kepler');
-    expect(a?.texto).toContain('listos para escribir');
+describe('[CB.62.41] la banda del montón', () => {
+  it('⭐ en «La Suite los escribe» dice el importe y que espera AL MOTOR, no a una persona', () => {
+    const b = bandaDelMonton(PROPUESTA, 'suite');
+    expect(b?.tipo).toBe('suite');
+    expect(b?.texto).toContain('esperando al motor');
+    expect(b?.texto).toContain('$177.28');
   });
 
-  it('⭐ en «Finanzas los termina» la acción es MEDIR, no escribir', () => {
-    const a = accionDelMonton(PROPUESTA, 'finanzas');
-    expect(a?.tipo).toBe('finanzas');
-    expect(a?.boton).toBe('Ver cuáles se pueden terminar');
-    expect(a?.texto).toContain('dejó sin pagar');
+  it('⭐ en «Finanzas los termina» dice cuántos gastos quedaron sin pagar', () => {
+    const b = bandaDelMonton(PROPUESTA, 'finanzas');
+    expect(b?.tipo).toBe('finanzas');
+    expect(b?.texto).toContain('dejó sin pagar');
   });
 
-  it('⛔ los demás montones no tienen acción: mirar no es escribir', () => {
+  it('⭐⭐ cada montón lleva el latido de SU motor: son dos trabajos distintos', () => {
+    expect(bandaDelMonton(PROPUESTA, 'suite')?.motor.nota).toContain('escritos');
+    expect(bandaDelMonton(PROPUESTA, 'finanzas')?.motor.nota).toContain('terminados');
+  });
+
+  it('⛔ los demás montones no tienen banda: mirar no es trabajo de nadie', () => {
     for (const m of ['sucursal', 'revisar', 'cerrados', 'todas'] as const) {
-      expect(accionDelMonton(PROPUESTA, m)).toBeNull();
+      expect(bandaDelMonton(PROPUESTA, m)).toBeNull();
     }
   });
 
-  it('⛔ sin dato medido no hay acción, ni siquiera apagada', () => {
-    expect(accionDelMonton(null, 'suite')).toBeNull();
-    expect(accionDelMonton({ ...PROPUESTA, medido: false }, 'suite')).toBeNull();
+  it('⛔ sin dato medido no hay banda', () => {
+    expect(bandaDelMonton(null, 'suite')).toBeNull();
+    expect(bandaDelMonton({ ...PROPUESTA, medido: false }, 'suite')).toBeNull();
   });
 
-  it('⛔ con el montón vacío el botón existe pero NO se puede apretar', () => {
+  it('⭐ con el montón vacío la banda SIGUE, diciendo que no hay nada esperando', () => {
     const p: PropuestaComisiones = { ...PROPUESTA, resumen: { ...PROPUESTA.resumen, listos: 0 }, dias: [] };
-    const a = accionDelMonton(p, 'suite');
-    expect(a).not.toBeNull();
-    expect(a?.habilitado).toBe(false);
+    const b = bandaDelMonton(p, 'suite');
+    expect(b).not.toBeNull();
+    expect(b?.texto).toContain('Ningún día esperando');
+  });
+
+  it('⛔⛔ una propuesta SIN latido no tumba la banda: la pinta como «nunca corrió»', () => {
+    const sinMotor = { ...PROPUESTA } as PropuestaComisiones;
+    delete (sinMotor as { motor?: unknown }).motor;
+    const b = bandaDelMonton(sinMotor, 'suite');
+    expect(b?.motor.tono).toBe('nunca');
   });
 });
-
-describe('[CB.62.11b] el canario dentro de la pantalla', () => {
-  const seco = (n: number, candidatos: number) => ({
-    candidatos, escritos: 0, dry_run: true,
-    resultados: [
-      ...Array.from({ length: n }, (_, i) => ({ estado: 'en_seco', llave: `k${i}`, total: 100 })),
-      ...Array.from({ length: candidatos - n }, (_, i) => ({ estado: 'rechazado', llave: `r${i}` })),
-    ],
-  });
-
-  it('⭐ el resumen dice cuántos SÍ, por cuánto, y cuántos no — nunca binario', () => {
-    expect(resumenDelSeco(seco(27, 56)))
-      .toBe('27 de 56 se pueden terminar, por $2,700.00. Los otros 29 no, y dicen por qué.');
-  });
-
-  it('con todos aceptados no inventa un «los otros»', () => {
-    expect(resumenDelSeco(seco(3, 3))).toBe('3 de 3 se pueden terminar, por $300.00.');
-  });
-
-  it('⛔ con ninguno aceptado lo dice y no ofrece escribir', () => {
-    expect(resumenDelSeco(seco(0, 5))).toContain('Ninguno de los 5');
-    expect(cuantosSeTerminan(seco(0, 5))).toBe(0);
-  });
-
-  it('⛔ sin corrida todavía, el resumen está vacío y no hay número que ofrecer', () => {
-    expect(resumenDelSeco(null)).toBe('');
-    expect(cuantosSeTerminan(null)).toBe(0);
-  });
-
-  it('⛔⛔ el número del botón sale de los ACEPTADOS, no de los candidatos', () => {
-    expect(cuantosSeTerminan(seco(27, 56))).toBe(27);
-  });
-});
-
 /* ──────────────────────────────────────────────────────────────────────────────────────────── */
 
 describe('[CB.62.23] el banco con su cuenta, los filtros y la liga al Cuadre de tres vías', () => {

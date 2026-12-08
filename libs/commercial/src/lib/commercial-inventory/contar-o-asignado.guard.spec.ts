@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
+import { ContarOAsignadoGuard, PapelesDelFolio } from './contar-o-asignado.guard';
 
 /**
  * `[IC.27]` — **La asignación es la llave, y acá se prueba que lo sea SIN dejar de ser un gate.**
@@ -225,5 +225,50 @@ describe('IC.27 · qué rutas abre la asignación', () => {
     ['Post', 'open'],
   ])('%s %s NO se abre por asignación', (metodo, ruta) => {
     expect(gateDe(metodo, ruta)).not.toContain('ContarOAsignadoGuard');
+  });
+});
+
+/**
+ * ⭐ `[ICR.13+13.O6.C2]` Las acciones de recuento del 13+13 abren la ruta al RECONTADOR de fuera y al SUPERVISOR
+ * del folio, no al contador. La ruta lo dice con `@PapelesDelFolio()`; sin la marca, todo queda como antes.
+ */
+// Se aplica a mano, como lo hace Nest al decorar: el transform de las pruebas no compila decoradores.
+const RutasDePrueba = { recontar: (): void => undefined, contar: (): void => undefined };
+(PapelesDelFolio('recounter', 'supervisor') as any)(RutasDePrueba, 'recontar', { value: RutasDePrueba.recontar });
+function contextoDeRuta(user: any, params: any, handler: () => void) {
+  const request = { user, params };
+  return {
+    getType: () => 'http',
+    getHandler: () => handler,
+    switchToHttp: () => ({ getRequest: () => request }),
+    request,
+  } as any;
+}
+const FOLIO_13 = '11111111-2222-3333-4444-555555555555';
+const RECONTADORA = { sub: 'u-7', tenant_id: 't-1', role_name: 'promotor', username: 'rosa' };
+
+describe('ICR.13+13 · @PapelesDelFolio abre la ruta a otros papeles del equipo', () => {
+  it('en una ruta de recuento, la consulta pregunta por recontador o supervisor, NO por contador', async () => {
+    const { knex, llamadas } = knexFalso({ count_id: FOLIO_13 });
+    const guard = new ContarOAsignadoGuard(knex, cacheFalso(SIN_NADA, ['promotor']));
+    await expect(guard.canActivate(contextoDeRuta(RECONTADORA, { id: FOLIO_13 }, RutasDePrueba.recontar))).resolves.toBe(true);
+    expect(llamadas.where[0][0]).toMatchObject({ 'a.user_id': 'u-7', 'a.tenant_id': 't-1' });
+    expect(llamadas.where[0][0]).not.toHaveProperty('a.assignment_role');
+    expect(llamadas.whereIn).toContainEqual(['a.assignment_role', ['recounter', 'supervisor']]);
+    expect(llamadas.whereIn).toContainEqual(['c.status', ['counting', 'review']]);
+  });
+
+  it('negativa: en una ruta de recuento, sin asignación de recontador ni supervisor NO pasa', async () => {
+    const { knex } = knexFalso(undefined);
+    const guard = new ContarOAsignadoGuard(knex, cacheFalso(SIN_NADA, ['promotor']));
+    await expect(guard.canActivate(contextoDeRuta(RECONTADORA, { id: FOLIO_13 }, RutasDePrueba.recontar))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('una ruta SIN la marca sigue pidiendo papel de contador (lo de siempre)', async () => {
+    const { knex, llamadas } = knexFalso({ count_id: FOLIO_13 });
+    const guard = new ContarOAsignadoGuard(knex, cacheFalso(SIN_NADA, ['promotor']));
+    await guard.canActivate(contextoDeRuta(RECONTADORA, { id: FOLIO_13 }, RutasDePrueba.contar));
+    expect(llamadas.where[0][0]).toMatchObject({ 'a.assignment_role': 'counter' });
+    expect(llamadas.whereIn).not.toContainEqual(expect.arrayContaining(['a.assignment_role']));
   });
 });

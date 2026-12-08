@@ -115,9 +115,14 @@ function porSigno(p: PiezasTexto): { entra: PiezasTexto; sale: PiezasTexto } {
 
 // ── El armado: lo que la base exigirá, verificado antes ──────────────────────────────────────
 
-type Pierna = { cuenta: CuentaPropuesta; monto: bigint; piezas?: PiezasTexto };
+/** Una línea del asiento, antes de armarla: la cuenta, el monto con signo y sus piezas. */
+export type Pierna = { cuenta: CuentaPropuesta; monto: bigint; piezas?: PiezasTexto };
 
-function armar(kind: EventoLibro, ctx: Contexto, piernas: Pierna[],
+/**
+ * ⭐ El ÚNICO armador del libro (ADR-056): cuadre por moneda, conservación de piezas y la forma
+ * que la base vuelve a exigir. Una regla nueva lo usa; no escribe su propio asiento.
+ */
+export function armar(kind: EventoLibro, ctx: Contexto, piernas: Pierna[],
   extra: { event_ref?: string; event_version?: number; event_hash?: string; meta?: MetaAsiento } = {}): Propuesta {
   if (piernas.length < 2) throw new ReglaInvalida('cashbook_asiento_minimo', `${kind}: un asiento lleva al menos dos líneas`);
   const porMoneda = new Map<Moneda, bigint>();
@@ -517,4 +522,71 @@ export function apertura(h: { moneda: Moneda; conteos: { cuenta: 'CAJA_MXN' | 'C
   }
   piernas.push({ cuenta: h.moneda === 'USD' ? F.APERTURA_USD : F.APERTURA_MXN, monto: -total });
   return armar('apertura', ctx, piernas, { event_ref: `apertura:${h.fecha}:${h.moneda}` });
+}
+
+// ── E-27b · `[LE.E3]` La PRIMERA cuenta de una caja chica la ABRE; no acusa a nadie ────────────
+
+/**
+ * ⛔⛔ **Sin esta regla, el primer arqueo de una sucursal publica una diferencia enorme a nombre de
+ * una persona.** El libro dice que `CAJA_CHICA:0X` tiene cero **porque nunca la miró**, no porque
+ * falte el dinero; y E6 dice, con razón, que una diferencia *«nace como hallazgo con dueño»*. Las
+ * dos cosas juntas convierten el efectivo que la tienda siempre tuvo en un sobrante con nombre y
+ * apellido. La apertura es un acto distinto del arqueo y va **antes**.
+ *
+ * Abre la caja con lo contado, contra Apertura. `apertura` está en `EVENTOS_SIEMPRE_AUTORIZADOS`,
+ * así que el servicio lo convierte en solicitud: **nadie abre su propia caja solo**.
+ *
+ * ⭐ El desglose viaja en `meta`, no en la pierna: la cuenta **no lleva piezas a propósito** —el
+ * gasto que la mueve viene de Kepler y no trae denominaciones— pero lo que se contó se contó, y
+ * perderlo sería tirar la única medición que existe del efectivo de esa sucursal.
+ */
+export function aperturaDeCajaChica(h: {
+  sucursal: string;
+  nombreSucursal: string;
+  /** Lo contado, en PESOS con dos decimales. Es efectivo: no lleva impuestos, es el billete. */
+  contadoEnPesos: string;
+  /** El desglose tal como se contó, para dejarlo dicho. Opcional: su ausencia se declara. */
+  piezas?: Record<string, number>;
+  /** `YYYY-MM-DD` del conteo. */
+  fecha: string;
+  /** Quién contó. Quién lo autoriza lo pone el carril de autorización, no esta regla. */
+  contadoPor: string;
+}, ctx: Contexto): ResultadoRegla {
+  const caja = CUENTA.cajaSucursal(h.sucursal, h.nombreSucursal);
+  const event_ref = `apertura:${caja.code}:${h.fecha}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(h.fecha)) {
+    throw new ReglaInvalida('cashbook_fecha_invalida', `apertura de ${caja.code}: la fecha no es YYYY-MM-DD («${h.fecha}»)`);
+  }
+  if (!h.contadoPor.trim()) {
+    throw new ReglaInvalida('cashbook_sin_testigo', `apertura de ${caja.code}: un conteo sin quién lo contó no es un conteo`);
+  }
+
+  const monto = pesosACentavos(h.contadoEnPesos);
+  if (monto < 0n) {
+    throw new ReglaInvalida('cashbook_monto_invalido', `apertura de ${caja.code}: lo contado no puede ser negativo (${monto})`);
+  }
+  // ⛔ Contar cero es un resultado LEGÍTIMO, y no produce asiento: el libro ya dice cero. Pero
+  // «contada en cero» y «nunca contada» NO son lo mismo, y el libro solo no las distingue — eso
+  // vive en el registro del conteo, no acá. Se declara en vez de fabricar un asiento de cero.
+  if (monto === 0n) {
+    return { sinRegla: true, event_ref, motivo: `${caja.code} se contó en cero: el libro ya dice cero y un asiento en cero no existe. Que SE CONTÓ se registra en el conteo, no en el libro` };
+  }
+
+  const desglose = h.piezas && Object.keys(h.piezas).length > 0
+    ? Object.entries(h.piezas).filter(([, n]) => n > 0).map(([k, n]) => `${k}×${n}`).join(' ')
+    : '';
+  return armar('apertura', { ...ctx, valueAt: h.fecha }, [
+    { cuenta: caja, monto },
+    { cuenta: F.APERTURA_MXN, monto: -monto },
+  ], {
+    event_ref,
+    meta: {
+      origen: 'conteo',
+      grano: `sucursal ${h.sucursal}`,
+      contado_por: h.contadoPor,
+      piezas: desglose || 'NO MEDIDO: se contó el total, sin desglose por denominación',
+      impuestos: 'es efectivo contado, no un importe facturado',
+      que: 'primera cuenta de esta caja: ABRE el fondo. No es un sobrante ni una diferencia de nadie',
+    },
+  });
 }

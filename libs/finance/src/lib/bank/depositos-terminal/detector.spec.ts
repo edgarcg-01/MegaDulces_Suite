@@ -1,6 +1,7 @@
 import { TOLERANCIA_COMISION, esSuDeposito, llaveDeTerminal } from '../comisiones-kepler/comisiones-kepler.armador';
 import {
-  TOLERANCIA_CANDADO, combinacionesQueCuadran, depositosConDiaProbado, depositosYaCobrados, referenciaDeCorte,
+  CANDADO_SUMADO, TOLERANCIA_CANDADO, combinacionesQueCuadran, depositosConDiaProbado, depositosYaCobrados, diceTarjeta, referenciaDeCorte,
+  sumaQueLoCobra, vecinosDelDeposito,
   type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
 } from './detector';
 
@@ -276,5 +277,91 @@ describe('[CB.102.2] los depósitos que la tienda ya cobró', () => {
     // el control: sin el U-A-5, el mismo día se cobra
     const sin = depositosConDiaProbado(entrada({ depositos: [credito, debito], turnos, cortes, cobrados: depositosYaCobrados([credito, debito], []) }));
     expect(sin.cobros).toHaveLength(2);
+  });
+});
+
+/**
+ * `[CB.103.2]` Sólo la TARJETA de la tienda detiene un día. Dos piezas nuevas, medidas en noviembre:
+ *  - el candado sumado (`sumaQueLoCobra`): un `U-A-5` por la suma de 2 o 3 depósitos, al centavo, de la misma sucursal;
+ *  - el rótulo (`diceTarjeta`): lo que la tienda escribió en la referencia, contra el importe como testigo (95 %).
+ */
+describe('[CB.103.2] la tarjeta de la tienda: el rótulo', () => {
+  it('CONTROL: «tarjeta» y sus erratas medidas, en mayúsculas o no', () => {
+    for (const r of ['TARJETA', 'TARJETAS', 'tarjeta', 'Tarjetas}', 'TARJETA-', 'YTARJETA', 'TRJETA', 'TAJETA', 'TARJTA', 'TARJJETA', 'TARJETAA', ' TARJETA 5-203 ']) {
+      expect(diceTarjeta(r)).toBe(true);
+    }
+  });
+  it('lo que NO es tarjeta: Practicaja, transferencia, efectivo, rutas, números, vacío', () => {
+    for (const r of ['PRACTICAJA', 'PRAXTICAJA', 'TRANSFERENCIA', 'EFECTIVO', 'CONTADO', 'MONEDA', 'RV MORELIA', 'RD CANINDO', 'R321', '12345', '', null, undefined]) {
+      expect(diceTarjeta(r)).toBe(false);
+    }
+  });
+});
+
+describe('[CB.103.2] el candado sumado', () => {
+  const d = dep('2026-11-11', 300.1);
+  const v1 = dep('2026-11-12', 199.95);
+  const v2 = dep('2026-11-09', 50.25);
+  const u = (importe: number, fecha = '2026-11-12', cuenta = '9001') => ({ cuenta, importe, fecha });
+
+  it('CONTROL: el depósito más uno o dos vecinos, al centavo', () => {
+    expect(sumaQueLoCobra(d, [v1, v2], u(500.05))).toEqual([v1]);
+    expect(sumaQueLoCobra(d, [v1, v2], u(550.3))).toEqual([v1, v2]);
+    expect(sumaQueLoCobra(d, [v1, v2], u(500.06))).toEqual([v1]);           // 1 ¢ de redondeo
+  });
+
+  it('los bordes: 2 ¢ no; el cobro a 8 días no; otra cuenta no; tres vecinos no; él mismo no es su vecino', () => {
+    expect(sumaQueLoCobra(d, [v1, v2], u(500.07))).toBeNull();
+    expect(sumaQueLoCobra(d, [v1], u(500.05, '2026-11-19'))).toBeNull();
+    expect(sumaQueLoCobra(d, [v1], u(500.05, '2026-11-18'))).toEqual([v1]); // 7 días, sí
+    expect(sumaQueLoCobra(d, [v1], u(500.05, '2026-11-12', '9002'))).toBeNull();
+    const v3 = dep('2026-11-10', 10);
+    expect(sumaQueLoCobra(d, [v1, v2, v3], u(560.3))).toBeNull();          // d + v1 + v2 + v3: son 4
+    expect(CANDADO_SUMADO.vecinosMax).toBe(2);
+    expect(sumaQueLoCobra(d, [d], u(600.2))).toBeNull();
+  });
+
+  it('un vecino a 4 días no suma (los vecinos son de ±3)', () => {
+    expect(sumaQueLoCobra(d, [dep('2026-11-15', 199.95)], u(500.05, '2026-11-14'))).toBeNull();
+    expect(sumaQueLoCobra(d, [dep('2026-11-14', 199.95)], u(500.05, '2026-11-14'))).not.toBeNull();
+  });
+
+  it('vecinosDelDeposito: misma cuenta, misma sucursal, a ±3 días y no él mismo', () => {
+    const otraCuenta = dep('2026-11-12', 1, 'CREDITO', '9002', '22222222C');   // misma sucursal 01, otra cuenta
+    const otraSuc = dep('2026-11-12', 1, 'CREDITO', '9003', '3333333');         // sucursal 02
+    const lejos = dep('2026-11-15', 1);
+    const sucDe = (x: DepositoTerminal) => terminales.get(llaveDeTerminal(x.cuenta, x.terminal))?.sucursal;
+    expect(vecinosDelDeposito(d, [d, v1, v2, otraCuenta, otraSuc, lejos], sucDe).map((x) => x.id)).toEqual([v1.id, v2.id]);
+    const sinSuc = { ...d, terminal: '0000000' };
+    expect(vecinosDelDeposito(sinSuc, [sinSuc, v1], sucDe)).toEqual([]);
+  });
+
+  it('⛔ la MISMA cuenta en otra sucursal no es vecina: una cuenta de terminal junta los depósitos de hasta 5 tiendas', () => {
+    const otraTienda = dep('2026-11-12', 199.95, 'CREDITO', '9001', '4444444');   // misma cuenta 9001, terminal de la 02
+    const sucDe = (x: DepositoTerminal) => (x.terminal === '4444444' ? '02' : terminales.get(llaveDeTerminal(x.cuenta, x.terminal))?.sucursal);
+    expect(vecinosDelDeposito(d, [d, otraTienda], sucDe)).toEqual([]);
+    expect(depositosYaCobrados([d, otraTienda], [{ ...u(500.05), sucursal: '01' }], TOLERANCIA_CANDADO, { sucursalDe: sucDe }).size).toBe(0);
+    // CONTROL: la misma terminal en la misma tienda, sí
+    const mismaTienda = dep('2026-11-12', 199.95);
+    expect(vecinosDelDeposito(d, [d, mismaTienda], sucDe).map((x) => x.id)).toEqual([mismaTienda.id]);
+  });
+
+  it('depositosYaCobrados con sumado marca a los dos; CONTROL: sin sumado, o con el cobro de otra sucursal, a ninguno', () => {
+    const sucDe = (x: DepositoTerminal) => terminales.get(llaveDeTerminal(x.cuenta, x.terminal))?.sucursal;
+    const cobro = { ...u(500.05), sucursal: '01' };
+    expect([...depositosYaCobrados([d, v1, v2], [cobro], TOLERANCIA_CANDADO, { sucursalDe: sucDe })].sort()).toEqual([d.id, v1.id].sort());
+    expect(depositosYaCobrados([d, v1, v2], [cobro]).size).toBe(0);
+    expect(depositosYaCobrados([d, v1, v2], [{ ...cobro, sucursal: '02' }], TOLERANCIA_CANDADO, { sucursalDe: sucDe }).size).toBe(0);
+    expect(depositosYaCobrados([d, v1, v2], [{ ...u(500.05) }], TOLERANCIA_CANDADO, { sucursalDe: sucDe }).size).toBe(0);
+  });
+
+  it('de punta a punta: el día que la tienda cobró sumado cede entero', () => {
+    const { credito, debito, turnos, cortes } = diaDeControl();
+    const sucDe = (x: DepositoTerminal) => terminales.get(llaveDeTerminal(x.cuenta, x.terminal))?.sucursal;
+    const cobrados = depositosYaCobrados([credito, debito], [{ cuenta: '9001', importe: 1500.5, fecha: '2026-11-11', sucursal: '01' }], TOLERANCIA_CANDADO, { sucursalDe: sucDe });
+    const r = depositosConDiaProbado(entrada({ depositos: [credito, debito], turnos, cortes, cobrados }));
+    expect(r.cobros).toEqual([]);
+    expect(r.detenidos.map((x) => x.motivo)).toEqual(['la_tienda_ya_lo_tecleo']);
+    expect(r.detenidos[0].detalle).toMatch(/solo o sumado/);
   });
 });

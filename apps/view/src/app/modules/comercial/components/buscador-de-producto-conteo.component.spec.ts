@@ -162,6 +162,21 @@ describe('[ICR.Z1.18] hoja «Buscar producto» del contador', () => {
     expect(t.cerradas()).toBe(1);
   });
 
+  it('⛔ [EA.1.5] sin código escaneado no ofrece «anótalo sin nombre» (no hacía nada): dice qué hacer', async () => {
+    const t = await montar({ api: (_f, q) => of(respuesta([], { q })), inputs: { textoInicial: 'turron', puedeSinNombre: false } });
+    await espera(300);
+    t.fix.detectChanges();
+    const botones = Array.from((t.fix.nativeElement as HTMLElement).querySelectorAll('button'));
+    expect(botones.some((b) => b.textContent?.includes('anótalo sin nombre')), 'el botón que no anota nada sigue a la vista').toBe(false);
+    expect(t.html()).toContain('No encontré «turron». Escanea su código de barras; si no tiene, avisa a tu supervisor.');
+    // CONTROL: con código, el botón sigue (el caso de siempre).
+    TestBed.resetTestingModule();
+    const c = await montar({ api: (_f, q) => of(respuesta([], { q })), inputs: { textoInicial: 'turron', puedeSinNombre: true } });
+    await espera(300);
+    c.fix.detectChanges();
+    expect(Array.from((c.fix.nativeElement as HTMLElement).querySelectorAll('button')).some((b) => b.textContent?.includes('anótalo sin nombre'))).toBe(true);
+  });
+
   it('sin texto y con anaquel: hojea «Productos de TC06 según el mapa»; sin anaquel no pide nada', async () => {
     const t = await montar({
       api: () => of(respuesta([prod('a', 'PAL ESCOBON BLUE MARA /40', true, { por: 'anaquel' })], { modo: 'anaquel' })),

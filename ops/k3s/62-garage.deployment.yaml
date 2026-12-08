@@ -104,7 +104,12 @@ kind: Deployment
 metadata:
   name: garage
   namespace: prod
-  labels: { app: garage }
+  # ⭐ `[AUD.2026-12-07]` SINGLETON DE VERDAD, y la razón ya estaba escrita tres renglones abajo:
+  # dos procesos sobre el mismo directorio corrompen el almacén, y el volumen es `RWO`. La
+  # etiqueta sólo lo pone donde la compuerta lo lee. Lo que guarda es evidencia fiscal.
+  # `migracion: migrado` MEDIDO el 2026-12-07: `http://192.168.0.222:30900/` contesta 403, que es
+  # lo que S3 contesta sin credencial — o sea que el pod sirve. No está en ningún `SERVICIOS_DEF`.
+  labels: { app: garage, singleton: "true", migracion: migrado }
 spec:
   replicas: 1
   # ⛔ `Recreate`: dos procesos sobre el mismo directorio corrompen el almacén, y con `RWO`

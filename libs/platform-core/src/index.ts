@@ -168,3 +168,7 @@ export * from './lib/mail/remitente.service';
 export * from './lib/mail/buzones-admin.service';
 export * from './lib/mail/buzones-admin.controller';
 export * from './lib/mail/buzones-admin.module';
+
+// `[ICR.13+13.Q3]` Estadística de muestreo: intervalo de Wilson y sorteo con semilla registrada.
+export * from './lib/estadistica/intervalo-wilson';
+export * from './lib/estadistica/sorteo-con-semilla';

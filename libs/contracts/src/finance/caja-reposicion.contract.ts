@@ -182,18 +182,35 @@ export const SUCURSAL_DE_CENTRO_COMPRA_OFICINAS: Readonly<Record<string, string>
   'C-010': '08', 'C-011': '07', 'C-020': '06', 'C-021': '05',
 });
 
-/** `[LE.6.25]` Un pago de oficinas (caja 0011 de la `00`) cargado a una sucursal: no se le repone a nadie. */
-export interface CargoDeOficinas {
+/**
+ * `[LE.E4]` A quién se carga un pago de oficinas. ⛔ Los tres son distintos y **no se mezclan**:
+ * `desconocido` NO es `oficinas` — es un centro `C-` que el mapa no conoce, y decirle «gasto propio»
+ * sería afirmar lo que no se sabe.
+ */
+export type DestinoPagoOficinas = 'sucursal' | 'oficinas' | 'desconocido';
+
+/**
+ * `[LE.E4]` Un pago en efectivo de oficinas (caja `0011` de la `00`). ⛔ **A oficinas no se le repone**
+ * —Caja General paga directo lo suyo—, y eso es por qué **no está en la lista por sucursal**; pero «no se
+ * le repone» no es «no se ve». Nació en `[LE.6.25]` mirando sólo lo que se carga a una sucursal (medido
+ * el 2026-12-07: **9 de 509 pagos, $403,646.93 de $9,225,255.01** desde el 1-oct), y desde `[LE.E4]` trae
+ * **todo** lo que la `00` paga en efectivo.
+ */
+export interface PagoDeOficinas {
   /** `00|X-D-26|folio|0011`: la misma llave que la cola de Captura. */
   origen_ref: string;
   folio: string;
   fecha_valor: string;
   beneficiario: string | null;
   importe: number;
-  /** El centro de costo de Kepler (`C-010`) y su nombre en el catálogo de la `00`. */
-  centro: string;
+  /** El tipo de documento de Kepler (`X-D-26`, `X-D-60`): dos tipos sacan efectivo de oficinas. */
+  doc_tipo: string;
+  /** El centro de costo de Kepler (`C-010`) y su nombre en el catálogo de la `00`. `null` = sin centro. */
+  centro: string | null;
   centro_nombre: string | null;
-  /** La sucursal a la que se carga; `null` = un `C-` que el mapa no conoce (se ve con su nombre de Kepler). */
+  /** A quién se carga. `'desconocido'` se ve con su centro, nunca se reparte a ojo. */
+  destino: DestinoPagoOficinas;
+  /** La sucursal a la que se carga; `null` salvo cuando `destino === 'sucursal'`. */
   sucursal: string | null;
   referencia: string | null;
 }
@@ -203,11 +220,12 @@ export interface ReposicionSucursales {
   hasta: string;
   grupos: ReposicionGrupo[];
   /**
-   * `[LE.6.25]` Lo que oficinas pagó en efectivo a cuenta de una sucursal en la ventana: NO es reposición
-   * (no se le deposita a nadie) y se ve aparte. Sólo compras: los gastos de oficinas no dicen sucursal.
+   * `[LE.E4]` Lo que oficinas pagó en efectivo en la ventana: NO es reposición (no se le deposita a nadie)
+   * y se ve aparte. ⛔ Incluye **su gasto propio**, que es el grueso: hasta `[LE.E4]` sólo se veía lo que se
+   * carga a una sucursal, y eso dejaba el **95.6 % del efectivo de oficinas sin pantalla**.
    * Opcional: una API anterior no lo manda.
    */
-  cargado_por_oficinas?: CargoDeOficinas[];
+  pagado_por_oficinas?: PagoDeOficinas[];
   /** Los retiros con dinero libre que el motor consideró. */
   retiros: ReposicionRetiro[];
   /** Edad del dato de Kepler (latido del carril que escribe `kdm1`) y de CAOS. `null` = sin medir. */

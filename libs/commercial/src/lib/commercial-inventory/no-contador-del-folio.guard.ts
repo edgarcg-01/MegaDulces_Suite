@@ -23,6 +23,22 @@ export const CONTADOR_PUEDE_KEY = 'contador_puede';
 export const ContadorPuede = (): MethodDecorator & ClassDecorator =>
   SetMetadata(CONTADOR_PUEDE_KEY, true);
 
+/**
+ * ⭐⭐ `[ICR.13+13.O6.C3]` (C3-3) La lista blanca del SUPERVISOR de un folio 13+13.
+ *
+ * En el 13+13 el supervisor del folio hace el tercer conteo, y la regla 6 dice que quien recuenta no vio el primer
+ * conteo ni Kepler. Así que, en las rutas DE ESE FOLIO, el supervisor asignado es tan ciego como quien cuenta: sólo
+ * entra a las marcadas con esta llave, que no revelan el teórico, las diferencias ni el primer conteo —o, como
+ * `trece/teorico`, lo revelan dejando huella—. La marca se pone al escribir la ruta, que es cuando se sabe qué
+ * devuelve; una ruta nueva nace cerrada para él.
+ */
+export const SUPERVISOR_DEL_FOLIO_PUEDE_KEY = 'supervisor_del_folio_puede';
+export const SupervisorDelFolioPuede = (): MethodDecorator & ClassDecorator =>
+  SetMetadata(SUPERVISOR_DEL_FOLIO_PUEDE_KEY, true);
+
+/** `[ICR.13+13.O6.C3]` El código del 403 para el supervisor de un 13+13: la pantalla lo manda a la suya. */
+export const CODIGO_SUPERVISOR_DEL_13_13 = 'SUPERVISOR_CIEGO_DEL_13_13';
+
 /** Un folio en el que todavía se cuenta. Misma lista que `ContarOAsignadoGuard`. */
 const CONTABLES = ['counting', 'review'];
 
@@ -126,16 +142,22 @@ export class NoContadorDelFolioGuard implements CanActivate {
       .join('commercial.inventory_counts as c', 'c.id', 'a.count_id')
       .andWhere('a.user_id', userId)
       .andWhere('a.tenant_id', tenantId)
-      .andWhere('a.assignment_role', 'counter')
+      // ⭐ `[ICR.13+13.O6.C2]` El recontador de fuera también: quien recuenta no vio el primer conteo ni Kepler
+      // (regla 6 del 13+13). Su teórico lo pide el supervisor y queda en `book_views`.
+      .whereIn('a.assignment_role', ['counter', 'recounter'])
       .whereIn('c.status', CONTABLES)
       // ⛔ Sólo los folios CIEGOS. En uno de una sola vuelta el teórico no es un secreto que
       // proteger, y bloquear ahí sería quitarle una pantalla a alguien sin ganar nada.
-      .andWhere('c.blind_double_count', true)
+      // ⭐ `[ICR.13+13.O6.C2]` El 13+13 es de UNA vuelta (`blind_double_count = false`) y AUN ASÍ es ciego:
+      // sin esta segunda condición el guard dejaba pasar a sus contadores. `to_jsonb(c)->>'method'` y no
+      // `c.method`: este guard corre en todas las rutas del inventario y no puede tronar si la migración
+      // 20261204163437 todavía no está en esa base.
+      .andWhereRaw(`(c.blind_double_count OR to_jsonb(c) ->> 'method' = 'trece_mas_trece')`)
       .select('c.folio');
     if (countId) consulta.where('a.count_id', countId);
     const fila = await consulta.first();
 
-    if (!fila) return true;
+    if (!fila) return this.supervisorDel13(context, request, user, countId, userId, tenantId);
 
     this.logger.warn(
       `[ICR.M52] Bloqueo 403: ${user.username} (rol ${user.role_name}) pidió ` +
@@ -153,6 +175,52 @@ export class NoContadorDelFolioGuard implements CanActivate {
       message:
         'Estás contando este folio, así que no puedes ver el teórico: el conteo es ciego. ' +
         'Si necesitas supervisarlo, quítate del equipo de contadores primero.',
+    });
+  }
+
+  /**
+   * `[ICR.13+13.O6.C3]` (C3-3) El supervisor asignado a un folio 13+13 que todavía se cuenta: en las rutas de ESE
+   * folio sólo entra a las marcadas con `@SupervisorDelFolioPuede()`. Sin folio en la URL no se le niega nada: lo que
+   * protege la regla 6 es el teórico de su folio, y quitarle las pantallas de otros folios no ganaría nada.
+   */
+  private async supervisorDel13(
+    context: ExecutionContext,
+    request: { method?: string; route?: { path?: string }; url?: string },
+    user: { username?: string; role_name?: string },
+    countId: string | undefined,
+    userId: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    if (!countId || !this.knex) return true;
+    const puede = this.reflector.getAllAndOverride<boolean>(SUPERVISOR_DEL_FOLIO_PUEDE_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (puede) return true;
+    const fila = await this.knex('commercial.inventory_count_assignments as a')
+      .join('commercial.inventory_counts as c', 'c.id', 'a.count_id')
+      .where('a.count_id', countId)
+      .andWhere('a.user_id', userId)
+      .andWhere('a.tenant_id', tenantId)
+      .andWhere('a.assignment_role', 'supervisor')
+      .whereIn('c.status', CONTABLES)
+      // Por `to_jsonb`, como arriba: este guard no puede tronar si la migración 20261204163437 no está.
+      .andWhereRaw(`to_jsonb(c) ->> 'method' = 'trece_mas_trece'`)
+      .select('c.folio')
+      .first();
+    if (!fila) return true;
+    this.logger.warn(
+      `[ICR.13+13] Bloqueo 403: ${user.username} (rol ${user.role_name}) pidió ` +
+        `${request.method} ${request.route?.path ?? request.url}, y es SUPERVISOR del folio 13+13 ${fila.folio}: ` +
+        `hace el tercer conteo, así que no ve el teórico ni las diferencias de ese folio (regla 6).`,
+    );
+    throw new ForbiddenException({
+      statusCode: 403,
+      error: 'Forbidden',
+      code: CODIGO_SUPERVISOR_DEL_13_13,
+      message:
+        'Supervisas este folio 13+13 y haces su tercer conteo, así que no puedes ver su teórico ni sus diferencias aquí. ' +
+        'Tu pantalla es la del 13+13; el teórico de un producto se pide ahí y queda registrado.',
     });
   }
 }

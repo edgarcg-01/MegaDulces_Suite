@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   Optional,
+  SetMetadata,
 } from '@nestjs/common';
 import { Knex } from 'knex';
 import {
@@ -20,6 +21,18 @@ import {
 const CONTABLES = ['counting', 'review'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Los papeles que una persona puede tener en el equipo de un folio (CHECK `commercial_inv_assign_role_valid`). */
+export type PapelDelFolio = 'counter' | 'recounter' | 'supervisor';
+export const PAPELES_DEL_FOLIO_KEY = 'papeles_del_folio';
+/**
+ * ⭐ `[ICR.13+13.O6.C2]` Qué papel del equipo del folio abre ESTA ruta a quien no trae `CONTAR`. Por omisión,
+ * `counter` (lo de siempre). Las acciones de recuento del 13+13 la abren al recontador de fuera y al supervisor
+ * del folio: el recontador viene de otra sucursal y no tiene por qué traer la clave; su llave es la asignación,
+ * que se apaga sola cuando el folio deja de contarse. ⛔ Abrir la RUTA no es dejar HACER: quién puede tomar
+ * qué tarea lo decide el modelo (`trece-mas-trece/modelo.ts`) antes de escribir.
+ */
+export const PapelesDelFolio = (...papeles: PapelDelFolio[]): MethodDecorator => SetMetadata(PAPELES_DEL_FOLIO_KEY, papeles);
 
 /**
  * `[IC.27]` — **Estar asignado al folio ES la llave para contarlo.**
@@ -110,20 +123,28 @@ export class ContarOAsignadoGuard implements CanActivate {
     // Postgres con un 500 donde corresponde un 403.
     if (countId && !UUID.test(countId))
       throw new ForbiddenException('No estás asignado a este conteo.');
+    // ⭐ `[ICR.13+13.O6.C2]` Los papeles los fija la ruta con `@PapelesDelFolio()`. Se leen con `Reflect` y no con
+    // `Reflector` para no tocar el constructor de un guard que ya usan 10 rutas (#414: una firma inyectada que no
+    // resolvió tiró la API en prod con el CI en verde).
+    const handler = typeof context.getHandler === 'function' ? context.getHandler() : undefined;
+    const marcados = handler ? (Reflect.getMetadata?.(PAPELES_DEL_FOLIO_KEY, handler) as PapelDelFolio[] | undefined) : undefined;
+    const papeles: PapelDelFolio[] = marcados?.length ? marcados : ['counter'];
+    const soloContador = papeles.length === 1 && papeles[0] === 'counter';
     const query = this.knex('commercial.inventory_count_assignments as a')
       .join('commercial.inventory_counts as c', 'c.id', 'a.count_id')
       .where({
         'a.tenant_id': tenantId,
         'a.user_id': userId,
-        'a.assignment_role': 'counter',
+        ...(soloContador ? { 'a.assignment_role': 'counter' } : {}),
       })
       .whereIn('c.status', CONTABLES);
+    if (!soloContador) query.whereIn('a.assignment_role', papeles);
     if (countId) query.andWhere('a.count_id', countId);
     const asignado = await query.first('a.count_id');
     if (!asignado) {
       this.logger.warn(
         `Bloqueo 403 al contar. Usuario: ${user.username} (rol ${user.role_name}). `
-          + `Sin COMMERCIAL_INVENTORY_CONTAR y sin asignación viva${countId ? ` en el folio ${countId}` : ''}.`,
+          + `Sin COMMERCIAL_INVENTORY_CONTAR y sin asignación viva (${papeles.join('/')})${countId ? ` en el folio ${countId}` : ''}.`,
       );
       throw new ForbiddenException(
         'No estás asignado a este conteo. Pídele a quien arma el equipo que te agregue como contador.',

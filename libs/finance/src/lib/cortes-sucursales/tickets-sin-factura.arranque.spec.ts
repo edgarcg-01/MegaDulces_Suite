@@ -124,7 +124,7 @@ describe('[CSU.41] lo que se rechaza antes de tocar la base', () => {
     const anio = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date()).slice(0, 4);
     await expect(svc.confirmar({ sucursal: '03', fecha: `${Number(anio) - 1}-12-15` }, { id: null, nombre: 'x' }))
       .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/se convierten a mano/) });
-    await expect(svc.confirmar({ sucursal: '07', fecha: `${anio}-01-15` }, { id: null, nombre: 'x' }))
+    await expect(svc.confirmar({ sucursal: '00', fecha: `${anio}-01-15` }, { id: null, nombre: 'x' }))
       .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/La v1 sólo convierte 03/) });
     expect(run).not.toHaveBeenCalled();
   });
@@ -152,7 +152,7 @@ describe('[CSU.41] lo que se rechaza antes de tocar la base', () => {
     const anio = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date()).slice(0, 4);
     await expect(svc.validar({ sucursal: '03', fecha: `${Number(anio) - 1}-12-15`, tickets: T1 }))
       .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/se convierten a mano/) });
-    await expect(svc.validar({ sucursal: '07', fecha: `${anio}-01-15`, tickets: T1 }))
+    await expect(svc.validar({ sucursal: '00', fecha: `${anio}-01-15`, tickets: T1 }))
       .resolves.toEqual({ ok: false, motivo: expect.stringMatching(/La v1 sólo convierte 03/) });
     expect(run).not.toHaveBeenCalled();
   });

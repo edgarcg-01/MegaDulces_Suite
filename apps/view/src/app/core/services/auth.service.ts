@@ -14,7 +14,7 @@ import type { RastroLimpiado } from '@megadulces/ui-web';
 // `main` de producción. Un `import type` se borra al compilar y no empaqueta nada; la clase real
 // llega por `await import()` allá abajo, que es lo único que de verdad la saca del arranque.
 import type { OfflineDatabaseService } from './offline-database.service';
-import { decidirBorradoOffline } from './offline-wipe';
+import { contarTrabajoSinSubir, decidirBorradoOffline } from './offline-wipe';
 import { enRutaPublica } from '../auth/rutas-publicas';
 
 export interface JwtPayload {
@@ -277,10 +277,10 @@ export class AuthService {
     try {
       const mod = await import('./offline-database.service');
       db = this.injector.get(mod.OfflineDatabaseService);
-      const e = await db.getEstadisticasOffline();
-      // Las MUERTAS también cuentan: que hayan agotado los reintentos no las vuelve basura,
+      // Las visitas MUERTAS también cuentan: que hayan agotado los reintentos no las vuelve basura,
       // las vuelve trabajo que alguien tiene que rescatar a mano.
-      pendientes = (e.visitasPendientes ?? 0) + (e.visitasMuertas ?? 0);
+      // ⛔ `[ICR.13+13.O5]` (D7) Y las capturas de INVENTARIO sin subir: antes no se contaban y se borraban.
+      pendientes = await contarTrabajoSinSubir(db);
     } catch {
       pendientes = null; // no se pudo contar ⇒ no se borra (ver `decidirBorradoOffline`)
     }

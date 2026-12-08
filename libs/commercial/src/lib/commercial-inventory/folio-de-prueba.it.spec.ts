@@ -251,15 +251,15 @@ suite('[ICR.Z.PRUEBA] Folio de prueba por anaqueles, de punta a punta (Postgres 
   it('3 · Compuerta: la condición 1 mide SÓLO los 2 anaqueles; verde; actas de las dos vueltas', async () => {
     for (const tipo of ['transito', 'camionetas', 'terceros'])
       await compuerta('CAP').declararFuera(folio, { tipo, nota: 'no hay', evidencia: [] } as never);
-    const m: any = await compuerta('CAP').proponerMuestra(folio, 'T');
-    await compuerta('CAP').guardarMuestra(folio, { zona: 'T', ronda: m.ronda, renglones: m.renglones.map((x: any) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: x.direccion === 'captura_a_anaquel' })) } as never);
+    const m: any = await compuerta('CAP').proponerMuestra(folio, 'TA');
+    await compuerta('CAP').guardarMuestra(folio, { zona: 'TA', ronda: m.ronda, renglones: m.renglones.map((x: any) => ({ direccion: x.direccion, elegido: x.elegido, ubicacion_id: x.ubicacion_id, item_id: x.item_id, en_anaquel: x.direccion === 'captura_a_anaquel' })) } as never);
     const g: any = await compuerta('CAP').gate(folio, 200);
     const c1 = g.condiciones.find((c: any) => c.numero === 1);
     notas.push(`compuerta: ${g.condiciones.map((c: any) => `${c.numero}:${c.estado}(${c.cifra?.texto ?? ''})`).join(' · ')} · bloqueos=${JSON.stringify(g.bloqueos)} · c1.universo=${c1?.universo}`);
     expect(c1?.cifra?.de).toBe(2); // TB01 y BA01 no son del folio
     expect(c1?.cifra?.hechas).toBe(2);
     expect(c1?.universo).toMatch(/PRUEBA/);
-    expect(g.condiciones.find((c: any) => c.numero === 5)?.cifra?.de).toBe(1); // sólo la zona T
+    expect(g.condiciones.find((c: any) => c.numero === 5)?.cifra?.de).toBe(1); // sólo la zona TA: desde `[ICR.UI.15]` (2-dic) la zona del supervisor es el pasillo
     expect(g.puede_aplicar_cero).toBe(true);
     const a1 = await rechazo(compuerta('CAP').sign(folio));
     expect(a1).toBeNull();

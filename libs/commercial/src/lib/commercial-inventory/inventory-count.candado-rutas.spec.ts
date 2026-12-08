@@ -104,7 +104,9 @@ describe('AJE-2a · ninguna ruta sin candado', () => {
     // prueba), revisada a mano por el PM el 2-dic: `@RequirePermissions(SUPERVISAR)`, sólo lee el mapa.
     // `[ICR.Z1.29]` 35 → 37: `GET` y `POST :id/captain` (capitán del folio desde la pantalla; antes, SQL
     // directo en prod), los dos con `@RequirePermissions(ASIGNAR)` como `:id/assignments`.
-    expect(RUTAS.length).toBe(37);
+    // `[ICR.PB.2]` 37 → 38: `POST :id/assignments/reservation` (reservar la bodega a contadores con nombre),
+    // con `@RequirePermissions(ASIGNAR)` + `@SupervisorDelFolioPuede()`, igual que `POST :id/assignments`.
+    expect(RUTAS.length).toBe(38);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(
@@ -154,6 +156,7 @@ describe('AJE-2a · quién abre cada puerta, congelado', () => {
     ['Post', ':id/advance-pass', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Get', ':id/interruptions', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Post', ':id/assignments', /COMMERCIAL_INVENTORY_ASIGNAR/],
+    ['Post', ':id/assignments/reservation', /COMMERCIAL_INVENTORY_ASIGNAR/],
     ['Get', ':id/captain', /COMMERCIAL_INVENTORY_ASIGNAR/],
     ['Post', ':id/captain', /COMMERCIAL_INVENTORY_ASIGNAR/],
     ['Get', ':id/aisle-progress', /COMMERCIAL_INVENTORY_SUPERVISAR/],

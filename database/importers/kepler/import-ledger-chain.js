@@ -16,12 +16,13 @@
  *   se infiere por (beneficiario, total, fecha ±10d). confidence: exact|inferred|partial.
  *
  * `[CANON.5.13]` (2026-11-06) — por default lee `kepler_ods` (la columna `sucursal` es la base de
- * origen; el mismo filtro de la propia: c14 en la póliza, c1 en el documento). `--source=branch`
- * conserva la conexión a cada POS.
+ * origen; el mismo filtro de la propia: c14 en la póliza, c1 en el documento).
+ * `[CANON.7.11]` 2026-12-07: se quitó `--source=branch` (leer el POS de cada sucursal): ningún
+ * horario la usaba; sólo lee `kepler_ods`.
  *
  *   node database/importers/kepler/import-ledger-chain.js               # dry-run (12 meses)
  *   node database/importers/kepler/import-ledger-chain.js --apply       # commit
- *   ... --months 19 · --source=branch                                   # ventana balanza · POS
+ *   ... --months 19                                                     # ventana balanza
  *   EXPENSES_BRANCH_MAP='[{"code":"03","url":"..."}]' node ...          # override sucursales
  */
 
@@ -37,8 +38,6 @@ function arg(name, def) {
   return i !== -1 && process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : def;
 }
 const MONTHS = Math.max(1, Math.min(36, Number(arg('months', 12))));
-const SOURCE = (process.argv.find((a) => a.startsWith('--source=')) || '').split('=')[1] || 'ods';
-if (!['ods', 'branch'].includes(SOURCE)) throw new Error(`--source desconocido: ${SOURCE} (ods | branch)`);
 
 // Fuente única del mapa de sucursales (paso 3 normalización almacén). Las 6 (incluye CEDIS).
 const { stockMap } = require('../lib/kepler-branches');
@@ -79,6 +78,9 @@ const DOC_TIPO = `(c2||c3||lpad(c4::text,2,'0')||lpad(c5::text,2,'0'))`;
 // pasar de las bases al ODS). Ahora gana la factura más antigua.
 const DOCS_ORDEN = 'tipo, fecha, folio';
 const CADENA = `('XA3501','XA3701','XA2001','XA4001')`;
+// Solo la sucursal PROPIA (c14 en la póliza, c1 en el documento): las bases arrastran réplicas de
+// otras sucursales (verificado: DB03 tiene las filas '02' de dic/ene 100% duplicadas en DB02, y
+// arrastra ~2k docs de la 02).
 const balanzaSql = (from, suc) => `SELECT ${suc} AS sucursal, c3 AS cuenta,
         SUM(CASE WHEN c4='C' THEN c5 ELSE 0 END)::numeric AS cargos,
         SUM(CASE WHEN c4='A' THEN c5 ELSE 0 END)::numeric AS abonos,
@@ -95,46 +97,25 @@ const docsSql = (from, suc) => `SELECT ${suc} AS sucursal, ${DOC_TIPO} AS tipo, 
     AND ${DOC_TIPO} IN ${CADENA}`;
 
 /** Por base: catálogo de cuentas, balanza por mes y documentos de la cadena.
- *  Map(code → { acc, balanza: Map(tbl → rows), docs }). Una base sin conexión (branch) o sin un
- *  solo renglón (ods) queda fuera: sus filas no se tocan. */
+ *  Map(code → { acc, balanza: Map(tbl → rows), docs }). Una base sin un solo renglón queda
+ *  fuera: sus filas no se tocan. */
 async function readSource(db, tables) {
   const porBase = new Map();
   const skipped = [];
   const nueva = () => ({ acc: new Map(), balanza: new Map(), docs: [] });
-  if (SOURCE === 'ods') {
-    const codes = MAP.map((b) => b.code);
-    for (const c of codes) porBase.set(c, nueva());
-    // catálogo (kdco es sucio: min(c2) por código — un JOIN plano duplica en familia 6)
-    for (const r of (await db.query(`SELECT sucursal, c3 AS code, min(c2) AS nombre FROM kepler_ods.kdco
+  const codes = MAP.map((b) => b.code);
+  for (const c of codes) porBase.set(c, nueva());
+  // catálogo (kdco es sucio: min(c2) por código — un JOIN plano duplica en familia 6)
+  for (const r of (await db.query(`SELECT sucursal, c3 AS code, min(c2) AS nombre FROM kepler_ods.kdco
          WHERE sucursal = ANY($1) AND c3 IS NOT NULL GROUP BY 1, 2`, [codes])).rows) porBase.get(r.sucursal).acc.set(r.code, r.nombre);
-    for (const t of tables) {
-      if (!(await db.query(`SELECT to_regclass('kepler_ods.${t.tbl}') AS r`)).rows[0].r) continue;
-      for (const r of (await db.query(`${balanzaSql(`kepler_ods.${t.tbl}`, 'sucursal')} AND sucursal = ANY($1) GROUP BY 1, 2`, [codes])).rows) {
-        const m = porBase.get(r.sucursal).balanza; if (!m.has(t.tbl)) m.set(t.tbl, []); m.get(t.tbl).push(r);
-      }
+  for (const t of tables) {
+    if (!(await db.query(`SELECT to_regclass('kepler_ods.${t.tbl}') AS r`)).rows[0].r) continue;
+    for (const r of (await db.query(`${balanzaSql(`kepler_ods.${t.tbl}`, 'sucursal')} AND sucursal = ANY($1) GROUP BY 1, 2`, [codes])).rows) {
+      const m = porBase.get(r.sucursal).balanza; if (!m.has(t.tbl)) m.set(t.tbl, []); m.get(t.tbl).push(r);
     }
-    for (const r of (await db.query(`${docsSql('kepler_ods.kdm1', 'sucursal')} AND sucursal = ANY($1) ORDER BY ${DOCS_ORDEN}`, [codes])).rows) porBase.get(r.sucursal).docs.push(r);
-    for (const [code, x] of porBase) if (!x.balanza.size && !x.docs.length) { porBase.delete(code); skipped.push({ code, nota: 'sin renglones en el ODS' }); }
-    return { porBase, skipped };
   }
-  for (const b of MAP) {
-    const src = new Client({ connectionString: b.url });
-    try { await src.connect(); }
-    catch (e) { console.log(`  ⚠ sucursal ${b.code}: sin conexión (${e.message}) — skip`); skipped.push({ code: b.code, nota: 'sin conexión' }); continue; }
-    try {
-      const x = nueva();
-      for (const r of (await src.query(`SELECT c3 AS code, min(c2) AS nombre FROM md.kdco WHERE c3 IS NOT NULL GROUP BY c3`)).rows) x.acc.set(r.code, r.nombre);
-      for (const t of tables) {
-        if (!(await src.query(`SELECT to_regclass('md.${t.tbl}') AS r`)).rows[0].r) continue;
-        // Solo la sucursal PROPIA: las DBs arrastran réplicas de otras sucursales
-        // (verificado: DB03 tiene las filas '02' de dic/ene 100% duplicadas en DB02).
-        x.balanza.set(t.tbl, (await src.query(`${balanzaSql(`md.${t.tbl}`, '$1::text')} GROUP BY 2`, [b.code])).rows);
-      }
-      // c1 = sucursal del documento — filtrar a la propia (DB03 arrastra ~2k docs de la 02).
-      x.docs = (await src.query(`${docsSql('md.kdm1', '$1::text')} ORDER BY ${DOCS_ORDEN}`, [b.code])).rows;
-      porBase.set(b.code, x);
-    } finally { await src.end(); }
-  }
+  for (const r of (await db.query(`${docsSql('kepler_ods.kdm1', 'sucursal')} AND sucursal = ANY($1) ORDER BY ${DOCS_ORDEN}`, [codes])).rows) porBase.get(r.sucursal).docs.push(r);
+  for (const [code, x] of porBase) if (!x.balanza.size && !x.docs.length) { porBase.delete(code); skipped.push({ code, nota: 'sin renglones en el ODS' }); }
   return { porBase, skipped };
 }
 
@@ -220,7 +201,7 @@ async function run() {
   const db = new Client({ connectionString: DST });
   await db.connect();
   try {
-    console.log(`\n=== MAAT.1 balanza + cadena (${APPLY ? 'APPLY' : 'DRY-RUN'}) · fuente ${SOURCE} ===`);
+    console.log(`\n=== MAAT.1 balanza + cadena (${APPLY ? 'APPLY' : 'DRY-RUN'}) · fuente ods ===`);
     console.log(`Balanza: ${MONTHS} meses (${yms[yms.length - 1]} … ${yms[0]})\n`);
 
     await db.query('BEGIN');

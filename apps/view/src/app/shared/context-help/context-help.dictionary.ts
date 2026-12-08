@@ -1843,6 +1843,23 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  bancos_cobros_terminal: {
+    title: 'Cobros de tarjeta de las tiendas',
+    intro: 'Cada venta con tarjeta de una tienda llega al banco como uno o varios depósitos de la terminal, uno o varios días después. En Kepler, ese dinero se registra como un cobro (U-A-5) aplicado al corte de caja de la tienda. Hoy lo teclea la tienda; la Suite puede escribirlo sola cuando el banco y el arqueo del POS prueban juntos, al centavo, de qué día de venta es cada depósito.',
+    groups: [
+      {
+        heading: 'Cómo leerla',
+        entries: [
+          { term: 'Escritos por la Suite', def: 'Depósitos cuyo cobro escribió la Suite en Kepler, con su folio y su póliza. Cada uno lleva en su referencia la marca SUITE-DT para ubicarlo. El cobro de terminal no tiene PDF ni factura.' },
+          { term: 'Cedidos a la tienda', def: 'La Suite iba a escribirlo, volvió a mirar Kepler justo antes y la tienda ya lo había tecleado: no escribe encima.' },
+          { term: 'Días detenidos', def: 'Días de venta cuyo día no se pudo probar. Cada uno dice por qué y quién lo destraba: unos se destraban solos (falta la descarga del banco, hay cajas sin cerrar), otros piden a alguien (un corte que no está en Kepler) y otros no tienen arreglo hoy (la tarjeta que registró el POS no iguala lo que depositó el banco: espera el detalle del banco).' },
+          { term: 'Cobro doble', def: 'La Suite escribió el cobro de un depósito y después la tienda tecleó otro por lo mismo: el corte quedó cobrado dos veces. Se cancela uno en Kepler. Puede ser un aviso falso si dos depósitos distintos tienen casi el mismo importe: por eso se muestran los dos importes.' },
+          { term: 'Encendida o apagada', def: 'La escritura se enciende tienda por tienda. Apagada, la Suite no escribe nada, pero esta vista sigue diciendo qué haría y sigue vigilando lo que ya escribió.' },
+        ],
+      },
+    ],
+  },
+
   bancos_saldo_no_cuadra: {
     title: 'El saldo de una cuenta no cierra',
     intro: 'Saldo inicial + depósitos − retiros debería dar el saldo final del estado de cuenta. Si no da, falta capturar un movimiento o un saldo/monto está mal tecleado.',
@@ -3225,6 +3242,31 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  'cajas-chicas': {
+    title: 'Cajas chicas — qué significa cada estado',
+    intro:
+      'Cada sucursal guarda efectivo para sus gastos del día. Esta pantalla dice cuánto tiene cada una según la Suite, y cuáles todavía no se han contado nunca.',
+    groups: [
+      {
+        heading: 'Los estados',
+        entries: [
+          { term: 'Sin abrir', def: 'Nadie ha contado esa caja todavía, así que la Suite no sabe cuánto tiene. No quiere decir que esté vacía. Mientras siga así, lo que esa sucursal gasta no puede entrar.' },
+          { term: 'Abierta', def: 'Alguien contó el efectivo y otra persona lo firmó. Desde ese momento la Suite lleva la cuenta sola: cada gasto baja el saldo y cada reposición lo sube.' },
+          { term: 'Abrir caja', def: 'La primera cuenta de una caja. Se teclean las piezas que hay y la Suite saca el total. No es un arqueo y no señala a nadie: es el punto de partida.' },
+          { term: 'Efectivo', def: 'Lo que la Suite dice que debe haber en esa caja ahora. Es billete contado: no lleva impuestos.' },
+          { term: 'Fondo', def: 'La cantidad fija con la que se decidió que trabaje esa caja. «Sin dato» quiere decir que nadie la ha fijado todavía.' },
+          { term: 'Último conteo', def: 'Cuándo se contó esa caja por última vez. «—» quiere decir que no se ha contado desde que se abrió.' },
+        ],
+      },
+      {
+        heading: 'Quién hace qué',
+        entries: [
+          { term: 'Quien cuenta', def: 'La persona de la sucursal que abre el cajón y captura las piezas.' },
+          { term: 'Quien firma', def: 'Otra persona, desde Captura. Nadie abre su propia caja solo.' },
+        ],
+      },
+    ],
+  },
   'anticipos-proveedor': {
     title: 'Anticipos a proveedor — qué hacer con cada uno',
     intro:
@@ -3601,6 +3643,45 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         entries: [
           { term: 'Versión firmada', def: 'La primera firma congela el informe. Si después cambia algo, se abre la versión siguiente diciendo qué cambió; la firmada queda como estaba.' },
           { term: 'Papeles que firman', def: 'Capitán del inventario, encargado de la sucursal como testigo, Prevención, Contraloría y Dirección General de enterado. Una persona firma un solo papel.' },
+        ],
+      },
+    ],
+  },
+  // [ICR.13+13.O6.C3] El panel del supervisor del 13+13. Las definiciones siguen a
+  // docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md §1–§3: si la regla cambia allá, cambia acá.
+  'inventario-13-13': {
+    title: 'Inventario 13+13 — cómo leer el panel',
+    intro: 'El 13+13 se cuenta una sola vez, a ciegas. Lo dudoso lo recuenta otra persona, también a ciegas, y de cada contador se recuentan 13 renglones al azar. El panel dice qué detiene el acta y qué espera. No muestra el teórico ni las diferencias mientras se cuenta.',
+    groups: [
+      {
+        heading: 'Lo que espera',
+        entries: [
+          { term: 'Sin tomar · tomada · hecha', def: 'Sin tomar: la tarea espera a alguien. Tomada: una persona la tiene en su teléfono. Hecha: ya se contó. Las tareas las reparte el sistema; el supervisor no las asigna.' },
+          { term: 'Recuento dirigido', def: 'El total de un producto no coincidió con Kepler y lo cuenta otra persona, sin ver el primer conteo ni Kepler.' },
+          { term: 'Tercer conteo', def: 'El primer conteo, el recuento y Kepler dieron tres números distintos. Lo cuenta un supervisor del folio que no haya visto el teórico de ese producto.' },
+          { term: 'Búsqueda', def: 'Kepler dice que hay y nadie lo encontró. Otra persona lo busca; sólo pasa a cero si no aparece.' },
+          { term: 'Muestra', def: 'De lo que contó cada persona se sortean 13 renglones y los recuenta gente de fuera. Con un error se sortean 13 más.' },
+          { term: 'Recuento de escalados', def: 'La muestra de un contador salió con dos errores: se recuenta todo lo suyo que faltaba de revisar.' },
+          { term: 'Recuento completo', def: 'El contador anotó tan pocos renglones que no alcanza para sortear una muestra: se recuenta todo lo suyo.' },
+          { term: 'Recuento de anaquel', def: 'Un anaquel juntó dos errores y se recuenta completo.' },
+          { term: 'Barrido', def: 'En uno de cada diez anaqueles cerrados, otra persona escanea todo lo que ve. Atrapa lo que estaba ahí y nadie anotó.' },
+          { term: 'Tomada hace más de 15 minutos', def: 'Alguien tomó la tarea y no la ha terminado. «Soltar» la devuelve a la cola para que la tome otra persona.' },
+        ],
+      },
+      {
+        heading: 'El acta',
+        entries: [
+          { term: 'Las cinco condiciones', def: 'El acta se firma sólo si se cumplen las cinco: todos los anaqueles cerrados; recuentos, búsquedas y terceros conteos resueltos; exactitud de 95 % o más; nadie escalado con recuento pendiente; y el barrido hecho.' },
+          { term: 'NO MEDIDA', def: 'La condición todavía no se puede calcular; por ejemplo, la exactitud sin muestra revisada. No es «cumple» ni «falta», y el acta no cumple mientras una esté así.' },
+          { term: 'Exactitud, límite inferior', def: 'De los renglones revisados en la muestra, la parte que coincidió al recontarlos. Se toma el extremo bajo de su intervalo: con pocos renglones revisados el número sale más bajo.' },
+          { term: 'Conteo en pausa', def: 'Si 4 de los primeros 5 contadores salen escalados, se detiene 15 minutos el reparto de anaqueles para repasar los errores más frecuentes. Los recuentos siguen.' },
+        ],
+      },
+      {
+        heading: 'El teórico',
+        entries: [
+          { term: 'Ver el teórico de un producto', def: 'Lo que Kepler dice que hay de ese producto. Queda registrado quién lo vio, y esa persona ya no puede hacer su tercer conteo: lo hará otro supervisor.' },
+          { term: 'El motor no está al día', def: 'El sistema todavía no termina de repartir lo capturado. Lo que el panel muestra puede estar incompleto; se actualiza solo cada minuto.' },
         ],
       },
     ],

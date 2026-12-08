@@ -158,7 +158,22 @@ export function avisoDePagoHoja(
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- [LE.6.36] Piezas que se usan en los dos bloques (por pagar y pagadas): una sola plantilla, no dos copias. -->
-    <ng-template #renglonesHoja let-rs>
+    <ng-template #renglonesHoja let-rs let-reparto="reparto">
+      <!-- [LE.E4] La hoja es de ZONA, pero cada peso ya dice de qué caja es: el reparto se PUBLICA, no se
+           deja para que alguien sume. Medido el 2026-12-07: 275 de 275 renglones vigentes traen su
+           sucursal y 11 hojas mezclan la 07 y la 08. Sólo con más de una caja: con una, el total ya lo dice. -->
+      @if (reparto && reparto.length > 1) {
+        <p class="rp-desglose rp-reparto" data-testid="rp-hoja-reparto">
+          <strong>Por caja:</strong>
+          @for (s of reparto; track s.sucursal) {
+            <span>{{ nombre(s.sucursal) }}
+              @if (s.renglones) {
+                <span class="rp-mono">{{ money(s.total) }}</span> · {{ s.renglones }} {{ s.renglones === 1 ? 'pago' : 'pagos' }}
+              } @else { <span class="rp-dim">sin pagos en esta hoja</span> }
+            </span>
+          }
+        </p>
+      }
       <p-table [value]="rs" size="small" class="rp-mini">
         <ng-template #header>
           <tr><th>Sucursal</th><th>Día de pago</th><th>Documento de Kepler</th><th>Beneficiario</th><th class="rp-num-h">Importe</th></tr>
@@ -348,7 +363,7 @@ export function avisoDePagoHoja(
                       Al pagarla, sus {{ f.a.renglones.length }} pagos quedan ligados a un solo retiro y se deposita el total en la cuenta de la zona.
                       Lo que sale del cajón se cuenta por pieza antes de pagar.
                     </p>
-                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.a.renglones }" />
+                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.a.renglones, reparto: f.a.por_sucursal }" />
                     @if (f.a.detenidos.length) {
                       <p class="rp-desglose">Esperan su aprobación y no entran a esta reposición:</p>
                       <p-table [value]="f.a.detenidos" size="small" class="rp-mini" data-testid="rp-detenidos">
@@ -372,7 +387,7 @@ export function avisoDePagoHoja(
                       al pagarla, sus {{ f.h.renglones.length }} pagos quedan ligados a un solo retiro y se deposita el total en la cuenta de la zona.
                     </p>
                     <ng-container *ngTemplateOutlet="depositoHoja; context: { $implicit: f.h }" />
-                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones }" />
+                    <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones, reparto: f.h.por_sucursal }" />
                   }
                 </td>
               </tr>
@@ -457,7 +472,7 @@ export function avisoDePagoHoja(
                       Cerró {{ f.h.cerrada_por_nombre ?? 'sin nombre' }}@if (f.h.aprobada_por_nombre) { · aprobó {{ f.h.aprobada_por_nombre }} }@if (f.h.motivo) { · {{ f.h.motivo }} }.
                     </p>
                   }
-                  <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones }" />
+                  <ng-container *ngTemplateOutlet="renglonesHoja; context: { $implicit: f.h.renglones, reparto: f.h.por_sucursal }" />
                 </td>
               </tr>
             </ng-template>
@@ -682,28 +697,33 @@ export function avisoDePagoHoja(
         </app-load-state>
       </details>
 
-      <!-- [LE.6.25] Lo que oficinas pagó a cuenta de una sucursal: se le CARGA, no se le repone. Va aparte
-           para que nadie lo busque en la reposición ni lo confunda con ella. -->
-      @if (cargosOficinas().length) {
+      <!-- [LE.E4] Lo que paga oficinas: NO se repone (Caja General paga directo lo suyo), y por eso va
+           aparte de la lista por sucursal. Hasta [LE.E4] sólo se veía lo que se carga a una sucursal, y
+           eso dejaba sin pantalla el 95.6 % del efectivo de oficinas (medido el 7-dic desde el 1-oct:
+           500 de 509 pagos, $8,821,608.08 con impuestos). -->
+      @if (pagosOficinas().length) {
         <details class="rp-plegable" data-testid="rp-oficinas">
           <summary>
-            <strong>Pagado por oficinas a cuenta de una sucursal:</strong>
-            {{ cargosOficinas().length }} {{ cargosOficinas().length === 1 ? 'pago' : 'pagos' }} ({{ money(totalCargosOficinas()) }})
-            <span class="rp-dim"> · no se repone: se le carga a la sucursal</span>
+            <strong>Pagado por oficinas:</strong>
+            {{ pagosOficinas().length }} {{ pagosOficinas().length === 1 ? 'pago' : 'pagos' }} ({{ money(totalPagosOficinas()) }})
+            <span class="rp-dim"> · no se repone: Caja General paga directo lo suyo</span>
           </summary>
-          <p class="rp-desglose">Salieron de la caja de oficinas con el centro de costo «Compra proveedor» de la sucursal en Kepler. Los gastos de oficinas no dicen sucursal: no están aquí.</p>
-          <p-table [value]="cargosOficinas()" size="small" class="rp-mini">
+          <p class="rp-desglose">Todo lo que salió en efectivo de la caja de oficinas. El centro de costo de Kepler dice a quién se carga: a una sucursal («Compra proveedor» de esa plaza) o a oficinas misma.</p>
+          <p-table [value]="pagosOficinas()" size="small" class="rp-mini">
             <ng-template #header>
               <tr><th>Se carga a</th><th>Día</th><th>Documento de Kepler</th><th>Beneficiario</th><th class="rp-num-h">Importe</th></tr>
             </ng-template>
             <ng-template #body let-c>
               <tr>
                 <td data-label="Se carga a" role="cell">
-                  {{ c.sucursal ? nombre(c.sucursal) : 'sin sucursal' }}
-                  <small class="rp-dim d-block">{{ c.centro }}{{ c.centro_nombre ? ' · ' + c.centro_nombre : '' }}</small>
+                  <!-- ⛔ «Sin saber» NO es «Oficinas»: es un centro C- que el mapa no conoce. Se declara. -->
+                  @if (c.destino === 'sucursal' && c.sucursal) { {{ nombre(c.sucursal) }} }
+                  @else if (c.destino === 'oficinas') { Oficinas }
+                  @else { <span class="rp-warn">Sin saber a quién se carga</span> }
+                  <small class="rp-dim d-block">{{ c.centro ?? 'sin centro de costo' }}{{ c.centro_nombre ? ' · ' + c.centro_nombre : '' }}</small>
                 </td>
                 <td class="rp-mono" data-label="Día" role="cell">{{ dmy(c.fecha_valor) }}</td>
-                <td class="rp-mono dt-id" data-label="Documento de Kepler" role="cell">X-D-26 {{ c.folio }}@if (c.referencia) { <small class="rp-dim d-block">{{ c.referencia }}</small> }</td>
+                <td class="rp-mono dt-id" data-label="Documento de Kepler" role="cell">{{ c.doc_tipo }} {{ c.folio }}@if (c.referencia) { <small class="rp-dim d-block">{{ c.referencia }}</small> }</td>
                 <td data-label="Beneficiario" role="cell">{{ c.beneficiario ?? '—' }}</td>
                 <td class="rp-num dt-num" data-label="Importe" role="cell">{{ money(c.importe) }}</td>
               </tr>
@@ -725,9 +745,9 @@ export function avisoDePagoHoja(
           }
           {{ textoAprobacion() }}
           Oficinas no se repone: Caja General paga directo lo suyo.
-          <!-- [LE.6.25] Sin cargos se DICE (el bloque no aparece); una API vieja no manda el campo y se calla. -->
-          @if (d.cargado_por_oficinas?.length === 0) {
-            <span data-testid="rp-oficinas-cero">En estos días oficinas no pagó nada a cuenta de una sucursal.</span>
+          <!-- [LE.E4] Sin pagos se DICE (el bloque no aparece); una API vieja no manda el campo y se calla. -->
+          @if (d.pagado_por_oficinas?.length === 0) {
+            <span data-testid="rp-oficinas-cero">En estos días oficinas no pagó nada en efectivo.</span>
           }
         </p>
       }
@@ -806,6 +826,7 @@ export function avisoDePagoHoja(
     .rp-sp { flex:1 1 auto; }
     .rp-warn { color:var(--warn-soft-fg); font-size:var(--fs-xs); }
     .rp-kpis { display:block; margin-bottom:var(--sp-3); }
+    .rp-reparto { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--sp-1) var(--sp-4); }
     .rp-hojas { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--sp-2); margin:0 0 var(--sp-2);
                 font-size:var(--fs-sm); color:var(--fg-2); }
     /* [LE.6.36] Dos bloques, uno por acto. El grupo lo hace el espacio, no una caja (Gestalt). */
@@ -896,8 +917,9 @@ export class CajaReposicionComponent implements OnInit {
 
   readonly datos = signal<ReposicionSucursales | null>(null);
   /** `[LE.6.25]` Lo pagado por oficinas a cuenta de una sucursal en la ventana (una API anterior no lo manda). */
-  readonly cargosOficinas = computed(() => this.datos()?.cargado_por_oficinas ?? []);
-  readonly totalCargosOficinas = computed(() => Math.round(this.cargosOficinas().reduce((a, c) => a + c.importe, 0) * 100) / 100);
+  /** `[LE.E4]` Todo lo que pagó oficinas en la ventana. No se repone: se ve. */
+  readonly pagosOficinas = computed(() => this.datos()?.pagado_por_oficinas ?? []);
+  readonly totalPagosOficinas = computed(() => Math.round(this.pagosOficinas().reduce((a, c) => a + c.importe, 0) * 100) / 100);
   readonly cargando = signal(false);
   readonly error = signal<string | null>(null);
   /** `[CGA-A.65]` Las hojas de zona. `null` + `hojasNoLeidas` = no se pudo leer: se dice, no se pinta vacío. */

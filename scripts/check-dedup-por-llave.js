@@ -58,11 +58,25 @@ const PATRON = /\b(?:\w+\.)?(glosa|concepto|descripcion|descripción|observacion
  * sin que esté escrito acá por qué.**
  */
 const DEUDA_DECLARADA = [
+  // ⭐ `[AUD.2026-12-07]` La entrada de `cash-ledger.service.ts` (n: 2) SE RETIRA: `[CGA-A.10]`
+  // entró, la columna `declared_doc_ref` existe, y el servicio ya no compara prosa. Dejarla
+  // puesta era un permiso vigente para un problema arreglado — que es la mitad de cómo se
+  // oxida un trinquete; la otra mitad es subir el número.
+  //
+  // ⛔ Pero el descuento NO desapareció: se mudó. `[CGA-A.49]` lo consolidó en `caja-cola.sql.ts`,
+  // que es ahora el único lugar donde vive, y ahí la vuelta por la glosa sigue — **acotada**.
   {
-    rel: path.join('libs', 'finance', 'src', 'lib', 'caja', 'cash-ledger.service.ts'),
-    n: 2,
-    motivo: 'la captura desde CAOS declara el documento en la glosa porque no tiene columna propia',
-    salida: '[CGA-A.10] columna `declared_doc_ref` → el descuento pasa a ser igualdad por llave',
+    rel: path.join('libs', 'platform-core', 'src', 'lib', 'caja', 'caja-cola.sql.ts'),
+    n: 1,
+    motivo: 'la vuelta por la glosa está GUARDADA por `declared_doc_ref IS NULL`: no puede tapar '
+      + 'a ninguna fila que SÍ trae llave, sólo alcanza a lo histórico que nació sin ella. '
+      + 'Medido en prod el 2026-12-07 (control de RLS hecho: mismo conteo con y sin '
+      + '`app.tenant_id`): de 35 capturas vivas con `origen_tipo = caos`, 29 traen la llave y '
+      + '6 no — y NINGUNA de las 35 es posterior al 2026-10-16. O sea que es una puerta que ya '
+      + 'no deja entrar a nadie: cubre 6 renglones congelados',
+    salida: 'rellenar `declared_doc_ref` en esos 6 renglones (es una escritura de 6 filas, y es '
+      + 'de Edgar porque toca el libro) y bajar este número a 0. Mientras tanto, lo que la '
+      + 'protege es el guardián, no la confianza',
   },
   // ⚠️ Estas dos REPLICAN el descuento del servicio en vez de ejercerlo, y por eso llevaban el
   // defecto adentro: el `AND origen_tipo = 'caos'` les faltaba igual que al original, así que

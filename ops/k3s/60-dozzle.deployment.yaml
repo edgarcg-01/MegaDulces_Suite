@@ -100,7 +100,14 @@ kind: Deployment
 metadata:
   name: dozzle
   namespace: obs
-  labels: { app: dozzle }
+  # ⭐ `[AUD.2026-12-07]` APÁTRIDA, Y UNA SOLA A PROPÓSITO. No comparte estado: lee los logs por
+  # la API del clúster. Dos copias no se pisarían — simplemente no comprarían nada, porque lo que
+  # una segunda réplica compra es el **despliegue sin caída**, y nadie prometió que el visor de
+  # logs no parpadee veinte segundos durante un rollout. En un clúster de UN nodo tampoco protege
+  # de lo único que deja ciego de verdad, que es que el nodo se caiga.
+  # `migracion: migrado` MEDIDO el 2026-12-07: `http://192.168.0.222:30085/` contesta 307 (su
+  # redirección al login), o sea que el pod sirve. No está en ningún `SERVICIOS_DEF`.
+  labels: { app: dozzle, singleton: "una-sola-a-proposito", migracion: migrado }
 spec:
   replicas: 1
   selector:

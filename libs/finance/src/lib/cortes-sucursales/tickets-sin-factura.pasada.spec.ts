@@ -151,7 +151,7 @@ describe('[CSU.41] la configuración que ve la pantalla', () => {
   const abierto = { encendida: true, motivos: [] };
   it('03 con todo abierto y el interruptor encendido → encendida', () => {
     const c = configuracionDe('03', abierto, { encendida: true, tope_dia: 1 }, 0);
-    expect(c).toEqual({ encendida: true, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03'] });
+    expect(c).toEqual({ encendida: true, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03', '01', '02', '04', '05', '06', '07', '08'] });
   });
   it('❌ sin renglón en kepler_push_switch → apagada (falla cerrada)', () => {
     expect(configuracionDe('03', abierto, null, 0).encendida).toBe(false);
@@ -159,8 +159,12 @@ describe('[CSU.41] la configuración que ve la pantalla', () => {
   it('❌ interruptor apagado → apagada, y lo dice', () => {
     expect(configuracionDe('03', abierto, { encendida: false, tope_dia: null }, 0).motivos.join()).toMatch(/apagado/);
   });
-  it('❌ fuera de la v1 → apagada aunque todo lo demás esté abierto', () => {
-    expect(configuracionDe('07', abierto, { encendida: true, tope_dia: null }, 0).motivos.join()).toMatch(/La v1 sólo convierte 03/);
+  it('❌ fuera de la v1 (el CEDIS) → apagada aunque todo lo demás esté abierto', () => {
+    expect(configuracionDe('00', abierto, { encendida: true, tope_dia: null }, 0).motivos.join()).toMatch(/La v1 sólo convierte 03, 01, 02, 04, 05, 06, 07, 08: 00 no es una tienda/);
+  });
+  it('[CSU.40] las ocho tiendas están en la v1: con interruptor encendido, 07 queda encendida; sin interruptor, apagada y lo dice', () => {
+    expect(configuracionDe('07', abierto, { encendida: true, tope_dia: null }, 0)).toMatchObject({ encendida: true, motivos: [] });
+    expect(configuracionDe('07', abierto, null, 0).motivos.join()).toMatch(/no tiene interruptor/);
   });
   it('los candados de proceso llegan tal cual', () => {
     expect(configuracionDe('03', { encendida: false, motivos: ['KEPLER_FACTURA_NO_FISCAL_ESCRITURA no está «encendida»'] },

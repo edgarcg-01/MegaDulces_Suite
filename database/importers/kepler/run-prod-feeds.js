@@ -432,17 +432,15 @@ const STEPS = {
   logistics: [
     path.join(K, 'import-logistics-dims.js'),
   ],
-  // CONTPAQi: pólizas + bancos INCREMENTALES por firma RowVersion — cada corrida lee solo las firmas (ligero) y
-  // trae/UPSERTea solo el delta. ⭐ [CANON.7.7] Desde el 2026-12-07 leen la réplica `contpaqi_ods`, no el SQL Server,
-  // y corren tras cada vuelta buena de la réplica (`ops/k3s/32-contpaqi-replica.deployment.yaml`), no cada minuto.
+  // CONTPAQi: pólizas INCREMENTALES por firma RowVersion — cada corrida lee solo las firmas (ligero) y trae/UPSERTea
+  // solo el delta. ⭐ [CANON.7.7] Desde el 2026-12-07 lee la réplica `contpaqi_ods`, no el SQL Server, y corre tras
+  // cada vuelta buena de la réplica (`ops/k3s/32-contpaqi-replica.deployment.yaml`), no cada minuto.
+  // RETIRADOS [CANON.7.9] (2026-12-07): bancos, balanza y proveedores — `analytics.contpaqi_bank_movements`,
+  // `contpaqi_ledger_monthly` y `contpaqi_suppliers` son VISTAS sobre la réplica (mig 20261207160945): frescas sin
+  // carril. Con ellos se fue el grupo `contpaqi-slow` (balanza + proveedores cada 2 h) y su renglón del crontab.
+  // Correr aquí sus importers pegaría INSERT contra una vista.
   contpaqi: [
     path.join(DIR, 'contpaqi', 'import-contpaqi-polizas.js'),        // → analytics.gl_poliza_* (incremental)
-    path.join(DIR, 'contpaqi', 'import-contpaqi-bank-movements.js'), // → analytics.contpaqi_bank_movements (incremental)
-  ],
-  // CONTPAQi lento (cada ~2h): balanza + proveedores (full, cambian poco). Leen la réplica `contpaqi_ods` ([CANON.7.7]).
-  'contpaqi-slow': [
-    path.join(DIR, 'contpaqi', 'import-contpaqi-ledger.js'),    // → analytics.contpaqi_ledger_monthly (balanza)
-    path.join(DIR, 'contpaqi', 'import-contpaqi-suppliers.js'), // → analytics.contpaqi_suppliers (× EFOS)
   ],
   // FINANCE — feeds contables solos (re-run manual). Mismo set que corre en nightly.
   // Todos idempotentes por UPSERT (no DELETE) para no cargar la red de Railway.
@@ -496,9 +494,9 @@ const FEED_LABELS = {
   intraday: 'Feed intraday (transaccionales @1h)',
   nightly: 'Feed nightly (batch nocturno)',
   catalog: 'Feed catálogo (semanal/diario)',
-  contpaqi: 'Feed ContPAQi (pólizas+bancos, tras cada vuelta de la réplica)',
+  contpaqi: 'Feed ContPAQi (pólizas, tras cada vuelta de la réplica)',
   // prices: RETIRADO 2026-11-14 [CANON.6.19] (ver arriba).
-  'contpaqi-slow': 'Feed ContPAQi lento (balanza+prov @2h)',
+  // contpaqi-slow: RETIRADO 2026-12-07 [CANON.7.9] (ver arriba).
   finance: 'Feed finanzas (manual)',
   logistics: 'Feed logística (manual)',
   all: 'Feed all (cutover/manual)',

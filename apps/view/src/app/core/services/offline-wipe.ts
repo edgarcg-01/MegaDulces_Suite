@@ -43,6 +43,28 @@ export interface VeredictoDeBorrado {
   motivo: string;
 }
 
+/** Lo mínimo que hace falta de la base del teléfono para contar el trabajo sin subir. */
+export interface BaseConTrabajoSinSubir {
+  getEstadisticasOffline(): Promise<{ visitasPendientes?: number; visitasMuertas?: number }>;
+  inventoryScans: { toArray(): Promise<{ sincronizado?: boolean; estado?: string }[]> };
+}
+
+/**
+ * ⛔ `[ICR.13+13.O5]` (D7) **Cuánto trabajo queda sin subir en este teléfono.** Es el número que decide si la base
+ * se borra al cerrar sesión (`decidirBorradoOffline`). Antes lo sumaba `AuthService` a mano y contaba sólo las
+ * visitas: con capturas de inventario sin subir, cerrar sesión —o que la sesión venciera— las borraba.
+ *
+ * Cuentan las visitas (vivas y las que agotaron sus reintentos) y cada captura de inventario que el servidor no ha
+ * recibido: la que la red sube sola, la rechazada que alguien tiene que atender y la que espera a que una persona
+ * diga el producto o la unidad. No cuenta la `descartado`: su folio ya no admite conteos, es terminal.
+ * ⛔ Si la base no se deja leer, el error SUBE: quien llama lo trata como «no se pudo contar», y entonces no borra.
+ */
+export async function contarTrabajoSinSubir(db: BaseConTrabajoSinSubir): Promise<number> {
+  const e = await db.getEstadisticasOffline();
+  const capturas = (await db.inventoryScans.toArray()).filter((s) => !s.sincronizado && s.estado !== 'descartado').length;
+  return (e.visitasPendientes ?? 0) + (e.visitasMuertas ?? 0) + capturas;
+}
+
 /**
  * @param pendientes filas sin sincronizar en la base offline. `null` = **no se pudo contar**, y
  *   eso NO es cero: ante la duda no se borra. Contar mal hacia abajo destruye trabajo; contar mal

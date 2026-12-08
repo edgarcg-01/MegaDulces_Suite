@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
-import { BILLETES_USD, DENOMINACIONES_MXN, EVENTOS_SIEMPRE_AUTORIZADOS, EVENTOS_LIBRO } from '@megadulces/contracts';
+import { BILLETES_USD, CUENTA, DENOMINACIONES_MXN, EVENTOS_SIEMPRE_AUTORIZADOS, EVENTOS_LIBRO } from '@megadulces/contracts';
 import { CUENTAS_FIJAS } from './reglas';
 
 /**
@@ -13,6 +13,12 @@ type Cta = [string, string, string, string, boolean, boolean, string];
 const MIGRACION = path.resolve(__dirname, '../../../../../database/migrations-newdb/20261027111930_le1_cashbook_libro_de_partida_doble.js');
 const { CATALOGOS } = createRequire(__filename)(MIGRACION) as {
   CATALOGOS: { DENOMINACIONES: Den[]; CUENTAS_BASE: Cta[]; SIEMPRE_AUTORIZA: string[] };
+};
+
+/** `[LE.E3]` La forma de una caja de sucursal la fija la migración que la corrige; el contrato la copia. */
+const MIGRACION_CAJA = path.resolve(__dirname, '../../../../../database/migrations-newdb/20261206233950_le_e3_la_caja_de_sucursal_no_lleva_piezas.js');
+const { FORMA_CAJA_SUCURSAL } = createRequire(__filename)(MIGRACION_CAJA) as {
+  FORMA_CAJA_SUCURSAL: { prefijo: string; nombre: string; class: string; currency: string; tracks_pieces: boolean; allows_negative: boolean; holder_kind: string; witness: string };
 };
 
 describe('[LE.2.2] paridad base ↔ código', () => {
@@ -31,6 +37,17 @@ describe('[LE.2.2] paridad base ↔ código', () => {
     const codigo = Object.values(CUENTAS_FIJAS).map((c) =>
       JSON.stringify({ code: c.code, name: c.name, class: c.class, currency: c.currency, tracks_pieces: c.tracks_pieces, allows_negative: c.allows_negative, witness: c.witness })).sort();
     expect(base).toEqual(codigo);
+  });
+
+  it('`[LE.E3]` la caja de sucursal: la MISMA forma en la base y en el contrato', () => {
+    const f = FORMA_CAJA_SUCURSAL;
+    const c = CUENTA.cajaSucursal('06', 'Sucursal Canindo');
+    expect(c.code).toBe(f.prefijo + '06');
+    expect(c.name).toBe(f.nombre + 'Sucursal Canindo');
+    expect({ class: c.class, currency: c.currency, tracks_pieces: c.tracks_pieces,
+      allows_negative: c.allows_negative, holder_kind: c.holder_kind, witness: c.witness })
+      .toEqual({ class: f.class, currency: f.currency, tracks_pieces: f.tracks_pieces,
+        allows_negative: f.allows_negative, holder_kind: f.holder_kind, witness: f.witness });
   });
 
   it('los eventos que siempre autoriza otra persona son los mismos, y existen en el catálogo', () => {

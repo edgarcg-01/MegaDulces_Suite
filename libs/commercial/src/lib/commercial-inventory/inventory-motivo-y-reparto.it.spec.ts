@@ -107,14 +107,21 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
     return b.id as string;
   }
 
-  /** Un folio sembrado a mano (para los caminos de avanzar y cancelar, que no dependen de la siembra). */
-  async function folio(wh: string, opts: { status?: string; blind?: boolean } = {}): Promise<string> {
+  /**
+   * Un folio sembrado a mano (para los caminos de avanzar y cancelar, que no dependen de la siembra).
+   *
+   * ⛔ `[ICR.13+13.O5]` `tipo`: desde `[ICR.Z1.24]` (2-dic) un folio TOTAL (`full`) termina su vuelta por
+   * ANAQUELES cerrados, y el avance producto por producto —la lista de lo que falta con su ubicación y la
+   * línea «[Avance forzado] … N producto(s) sin contar»— quedó sólo en los CÍCLICOS. Las pruebas que fijan
+   * ese avance piden `cycle`; las demás siguen con el total.
+   */
+  async function folio(wh: string, opts: { status?: string; blind?: boolean; tipo?: 'full' | 'cycle' } = {}): Promise<string> {
     const [f] = await knex('commercial.inventory_counts')
       .insert({
         tenant_id: M,
         warehouse_id: wh,
         folio: `ICRT0-${sufijo()}`,
-        type: 'full',
+        type: opts.tipo ?? 'full',
         status: opts.status ?? 'counting',
         blind_double_count: opts.blind !== false,
         notes: 'Conteo total de prueba',
@@ -263,7 +270,7 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
     // (`warehouse_bins`), que es lo que lee `v_product_bin_location`. Nada de `items.aisle_id`.
     const binA = await ubicacion(wh, 'A', 1, 1, 1);
     const binB = await ubicacion(wh, 'B', 2, 1, 3);
-    const f = await folio(wh);
+    const f = await folio(wh, { tipo: 'cycle' }); // el avance producto por producto vive en el cíclico
     const contado = await producto();
     await ubicar(wh, contado, binA);
     await renglonDe(f, contado, 5);
@@ -323,7 +330,7 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
 
   it('⛔ DOS supervisores a la vez (dos conexiones): UN avance y UNA línea; el otro recibe 409', async () => {
     const wh = await almacen();
-    const f = await folio(wh);
+    const f = await folio(wh, { tipo: 'cycle' }); // la línea del avance forzado la escribe el cíclico
     await renglon(f, null, 5);
     await renglon(f, null, null);
 

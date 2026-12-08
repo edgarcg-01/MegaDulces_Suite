@@ -5,7 +5,7 @@
  * funciones puras, así cada hijo importa lo que necesita sin acoplarse al shell.
  */
 
-export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'ingresos' | 'cuentas' | 'admin';
+export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'terminal' | 'ingresos' | 'cuentas' | 'admin';
 export type BankAdminTab = 'catalogo' | 'cuentas';
 
 export const MONTHS_ES: Record<string, string> = {
@@ -79,6 +79,8 @@ export const WORK_VIEWS: { key: BankView; label: string; icon: string; grupo: Ba
   { key: 'comisiones', label: 'Comisiones', icon: 'pi pi-percentage', grupo: 'kepler' },
   // [CB.97] Los traspasos entre cuentas propias: el banco los movió, la Suite los escribe solos en Kepler (N-A-26).
   { key: 'traspasos', label: 'Traspasos', icon: 'pi pi-arrow-right-arrow-left', grupo: 'kepler' },
+  // [CB.104] El cobro de la venta con tarjeta de cada tienda (U-A-5): la Suite lo escribe solo en Kepler.
+  { key: 'terminal', label: 'Cobros de tarjeta', icon: 'pi pi-receipt', grupo: 'kepler' },
   { key: 'concentrado', label: 'Concentrado', icon: 'pi pi-table', grupo: 'mas' },
   { key: 'contpaqi', label: 'Factoraje', icon: 'pi pi-credit-card', grupo: 'mas' },
   // [CB.78] «Capturas WhatsApp» (CBW) salió de la barra el 2026-11-17: 0 capturas en toda su vida y 1 consulta en 30
@@ -103,6 +105,8 @@ export interface DatosDePestanas {
   comisionesListas?: number | null;
   /** [BFU.4.5.13] Lo que falta explicar del periodo; `null` = el diagnóstico no lo midió. */
   porLigar?: { n: number; atrasados: number } | null;
+  /** [CB.104] Cobros de tarjeta: los cobros dobles y lo que pide a una persona; `null` = no se midió. */
+  terminal?: { dobles: number; atender: number } | null;
 }
 export function numeroDePestana(v: BankView, d: DatosDePestanas): NumeroDePestana | null {
   switch (v) {
@@ -130,6 +134,13 @@ export function numeroDePestana(v: BankView, d: DatosDePestanas): NumeroDePestan
       // Informativo, no aviso: mientras la escritura en Kepler no exista, la pestaña no pide una acción imposible.
       const n = d.comisionesListas;
       return n ? { texto: String(n), aria: `${n} cargos de comisión listos para Kepler`, aviso: false } : null;
+    }
+    case 'terminal': {
+      // [CB.104] Lo que pide a una persona; es aviso si hay un cobro doble (el corte quedó cobrado dos veces).
+      const t = d.terminal;
+      if (!t || !(t.dobles + t.atender)) return null;
+      const partes = [t.dobles ? `${t.dobles} ${t.dobles === 1 ? 'cobro doble' : 'cobros dobles'}` : '', t.atender ? `${t.atender} para atender` : ''].filter(Boolean);
+      return { texto: String(t.dobles + t.atender), aria: partes.join(' y '), aviso: t.dobles > 0 };
     }
     default: return null;
   }

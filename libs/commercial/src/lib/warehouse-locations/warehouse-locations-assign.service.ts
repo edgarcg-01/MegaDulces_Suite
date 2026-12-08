@@ -196,14 +196,25 @@ export class WarehouseLocationsAssignService {
     offsetRaw?: number,
     orden: ProductLocationOrder = 'nombre',
     rackRaw?: string,
+    binRaw?: string,
   ): Promise<ProductLocationsList> {
     this.tenantCtx.requireTenantId();
     const warehouseId = String(warehouseIdRaw ?? '').toLowerCase();
     if (!UUID.test(warehouseId)) throw new BadRequestException('warehouse_id inválido');
     // [UB.RF.15] `rack=TA01`: sólo lo que ya tiene un lugar vivo en ese rack (la captura por rack lo usa para
     // decir qué ya estaba y no se leyó). Vacío = sin filtro, como antes.
-    const rack = rackRaw == null || String(rackRaw).trim() === '' ? null : normalizeLocationCode(rackRaw);
-    if (rack !== null && !LOCATION_RACK_RE.test(rack)) throw new BadRequestException(`«${rackRaw}» no es un rack: zona, pasillo y 2 dígitos, como TA01.`);
+    const rackPedido = rackRaw == null || String(rackRaw).trim() === '' ? null : normalizeLocationCode(rackRaw);
+    if (rackPedido !== null && !LOCATION_RACK_RE.test(rackPedido)) throw new BadRequestException(`«${rackRaw}» no es un rack: zona, pasillo y 2 dígitos, como TA01.`);
+    // [UB.VN.2] `bin=BA051`: el contenido de UN NIVEL, filtrado EN EL SERVIDOR. Antes la pantalla pedía el
+    // rack entero con `limit: 50` y recortaba al nivel en el cliente DESPUÉS del corte: medido en prod el
+    // 2026-12-07, 22 de 115 racks (19 %) pasan de 50 productos y 121 niveles cuelgan de ellos, así que el
+    // nivel podía leerse incompleto —o vacío— sin que nada lo dijera.
+    // `bin` le gana a `rack` porque es más específico; el `total` que viaja en la respuesta ya sale del
+    // universo filtrado (el CTE `k` cuenta sobre `u`), así que dice el total REAL, no el de la página.
+    const binParse = binRaw == null || String(binRaw).trim() === '' ? null : parseLocationCode(binRaw);
+    if (binParse && !binParse.ok) throw new BadRequestException(binParse.motivo);
+    const bin = binParse && binParse.ok ? binParse.code : null;
+    const rack = bin ? null : rackPedido;
     const limit = Math.min(100, Math.max(1, Number(limitRaw) || 50));
     const offset = Math.max(0, Number(offsetRaw) || 0);
     const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations/products');
@@ -243,13 +254,14 @@ export class WarehouseLocationsAssignService {
         .select('p.id', 'p.sku', 'p.nombre', 'v.r', trx.raw('EXISTS (?) AS con_surtido', [lugar('surtido_fijo')]), trx.raw('EXISTS (?) AS con_tienda', [lugar('exhibicion_tienda')]));
       applySmartSearchConCodigo(u, q, { columns: ['p.nombre', 'p.sku'] }, 'p.sku', wh.kepler_code); // [BU.4.2] + código de barras de ESTA sucursal
       // [UB.RF.15] El mismo criterio que un «lugar»: asignación viva en una ubicación que no está dada de baja.
-      if (rack) {
+      // [UB.VN.2] El nivel (`bin`) usa `=` sobre el código completo; el rack, el mismo `LIKE` de siempre.
+      if (rack || bin) {
         u.whereRaw(
           `EXISTS (SELECT 1 FROM commercial.bin_assignments ra
              JOIN commercial.warehouse_bins rb ON rb.tenant_id = ra.tenant_id AND rb.id = ra.bin_id
             WHERE ra.product_id = p.id AND ra.warehouse_id = ? AND ra.deleted_at IS NULL
-              AND rb.estado <> 'baja' AND upper(rb.code) LIKE ?)`,
-          [wh.id, `${rack}_`],
+              AND rb.estado <> 'baja' AND upper(rb.code) ${bin ? '=' : 'LIKE'} ?)`,
+          [wh.id, bin ?? `${rack}_`],
         );
       }
       // [UB.RF.32] «Por ubicar» = sin NINGUN lugar, no «sin lugar de bodega». Medido en prod el
@@ -285,7 +297,9 @@ export class WarehouseLocationsAssignService {
       const lugares = await this.lugaresDe(trx, wh.id, pagina.map((f) => String(f['product_id'])));
       // `null` cuando la sucursal no tiene NINGUNA venta registrada (CEDIS): no es «0 se venden».
       const hayVenta = !!(await trx('analytics.product_demand').where({ warehouse_id: wh.id, window_days: 30 }).first(trx.raw('1 AS x')));
-      this.logger.debug(`productos ${wh.code} (${filtro}, ${orden}, q=${q ?? ''}): ${pagina.length} en ${Date.now() - t0} ms`);
+      this.logger.debug(
+        `productos ${wh.code} (${filtro}, ${orden}, q=${q ?? ''}${bin ? `, bin=${bin}` : rack ? `, rack=${rack}` : ''}): ${pagina.length} de ${Number(k['total']) || 0} en ${Date.now() - t0} ms`,
+      );
       return {
         ...base,
         ficha_kepler: true,

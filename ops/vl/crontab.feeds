@@ -253,7 +253,8 @@
 
 # ── horario / cada 2 h ───────────────────────────────────────────────────────
 15 * * * *  /app/ops/vl/run-feed.sh intraday      "node /app/database/importers/kepler/run-prod-feeds.js intraday --apply"
-25 */2 * * * /app/ops/vl/run-feed.sh contpaqi-slow "node /app/database/importers/kepler/run-prod-feeds.js contpaqi-slow --apply"
+# [CANON.7.9] (2026-12-07) salió `contpaqi-slow` (balanza + proveedores cada 2 h): son VISTAS sobre la réplica
+# `contpaqi_ods` (mig 20261207160945), frescas sin carril. Su latido `feed_contpaqi-slow` pasa a «retirado» solo.
 
 # ── nocturno y semanal (hora MX) ─────────────────────────────────────────────
 # [NORM.3] `SALES_FACT_HB_KEY` — el nocturno es el ÚNICO que hace el refresco COMPLETO del fact

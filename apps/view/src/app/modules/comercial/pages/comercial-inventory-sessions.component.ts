@@ -17,7 +17,10 @@ import { MessageService } from 'primeng/api';
 import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
-import { forkJoin, of } from 'rxjs';
+import { EMPTY, Observable, concat, forkJoin, of } from 'rxjs';
+import { toArray } from 'rxjs/operators';
+import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 
 /**
  * Los estados en que un folio todavía ocupa su almacén. `open` y `ready_to_reconcile`
@@ -127,10 +130,51 @@ export const UMBRAL_TOTAL_PCT = 5;
 export const LINEA_DEL_TOTAL =
   `Un total congela los movimientos del almacén, se cuenta dos veces a ciegas por personas distintas, y lo que difiera de Kepler más de ${UMBRAL_TOTAL_PCT} % se recuenta.`;
 
+/**
+ * `[ICR.13+13.O6.C3]` Lo fijo de un total 13+13, en una línea. Una sola vuelta: lo que haga falta lo recuentan a
+ * ciegas los recontadores de fuera y el supervisor del folio, y lo decide el motor (no un umbral contra Kepler).
+ */
+export const LINEA_DEL_13_13 =
+  'Un 13+13 congela los movimientos del almacén y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera y el supervisor del folio.';
+
+/** `[ICR.13+13.O6.C3]` Los dos métodos del total. «Dos vueltas» primero: es el de siempre y el 13+13 se elige a propósito. */
+export const METODOS_DEL_TOTAL: { label: string; value: 'dos_vueltas' | 'trece_mas_trece' }[] = [
+  { label: 'Dos vueltas a ciegas', value: 'dos_vueltas' },
+  { label: '13+13 (una vuelta y recuentos dirigidos)', value: 'trece_mas_trece' },
+];
+
+/**
+ * ⭐ `[ICR.13+13.O6.C3]` El cuerpo EXACTO que «Abrir folio» manda para un total. Congelar, el umbral del 5 % y el
+ * capitán son fijos del total (`[ICR.UI.J]`); el método decide la doble vuelta: el 13+13 es de una sola (el servidor
+ * niega `blind_double_count: true` con un 400).
+ * ⛔ No manda `signer_user_id`: el acta 13+13 la firma Edgar (D-F13, §3 de la especificación), no el capitán, y la
+ * pantalla no inventa a quién. Sin firmante el folio se abre y se cuenta; nadie puede firmar su acta hasta que se fije
+ * (la firma todavía no tiene ruta: se cierra con O6/O9).
+ *
+ * ⛔ Regla 13: este cuerpo se ejerce contra una base real en `recuento13.it.spec.ts` («C3-2»), con el MISMO literal
+ * que fija su prueba de aquí (`comercial-inventory-sessions.trece.spec.ts`). Si cambia uno, cambia el otro.
+ */
+export function cuerpoDelTotal(o: { warehouse_id: string; metodo: 'dos_vueltas' | 'trece_mas_trece'; capitan: string | null; prueba: boolean; anaqueles: string[] }) {
+  const trece = o.metodo === METODO_13_13;
+  return {
+    warehouse_id: o.warehouse_id,
+    type: 'full' as const,
+    freeze_movements: true,
+    blind_double_count: !trece,
+    recount_threshold_pct: UMBRAL_TOTAL_PCT,
+    ...(o.capitan ? { captain_user_id: o.capitan } : {}),
+    ...(trece ? { method: METODO_13_13 } : {}),
+    // `[ICR.Z.PRUEBA]` Con la casilla: el folio de prueba con sus anaqueles.
+    ...(o.prueba ? { aisle_ids: o.anaqueles } : {}),
+  };
+}
+
 /** Lo que el diálogo «Abrir folio» necesita para decidir si se puede abrir. */
 export interface FormAbrir {
   almacen: string | null;
   tipo: 'full' | 'cycle';
+  /** `[EA-C1]` El método de un total. No viene elegido: nace vacío y se pide. */
+  metodo?: 'dos_vueltas' | 'trece_mas_trece' | null;
   capitan: string | null;
   umbral: number | null;
   umbralAck: boolean;
@@ -149,7 +193,10 @@ export interface FormAbrir {
 export function motivoParaNoAbrir(f: FormAbrir): string | null {
   if (!f.almacen) return 'Elige el almacén.';
   if (f.tipo === 'full') {
-    if (!f.capitan) return 'Elige al capitán: firma las actas.';
+    // `[EA-C1]` Antes nacía en «Dos vueltas»: quien no lo cambiaba abría el método equivocado y nada lo avisaba después.
+    if (!f.metodo) return 'Elige el método: 13+13 o dos vueltas.';
+    // ⛔ `[EA.1.5]` (S4-1) En un 13+13 el capitán NO firma: el acta la firma Dirección (`cuerpoDelTotal` no manda firmante).
+    if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y responde por el inventario.' : 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
     return null;
@@ -174,11 +221,25 @@ export function hayCapturaAlAbrir(f: { almacen: string | null; capitan: string |
  * cuenta). Sin cambios, cerrar no pregunta nada.
  */
 export function hayCambiosAlAsignar(
-  base: { contadores: readonly string[]; supervisores: readonly string[] },
-  actual: { contadores: readonly string[]; supervisores: readonly string[] },
+  base: { contadores: readonly string[]; supervisores: readonly string[]; recontadores?: readonly string[] },
+  actual: { contadores: readonly string[]; supervisores: readonly string[]; recontadores?: readonly string[] },
 ): boolean {
   const igual = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
-  return !igual(base.contadores, actual.contadores) || !igual(base.supervisores, actual.supervisores);
+  return !igual(base.contadores, actual.contadores) || !igual(base.supervisores, actual.supervisores) || !igual(base.recontadores ?? [], actual.recontadores ?? []);
+}
+
+/**
+ * `[ICR.13+13.O6.C3]` Un 13+13 en curso se supervisa en su panel (`/trece`); cerrado o cancelado, en el detalle de
+ * siempre. Lo usan la fila, su folio y su botón «Abrir»: si divergieran, el teclado y el ratón llevarían a dos lados.
+ */
+export function rutaDelFolio(c: { id: string; status: string; method?: string | null }): string[] {
+  const enCurso = c.status === 'counting' || c.status === 'review';
+  return c.method === METODO_13_13 && enCurso ? ['/almacen/inventory/sessions', c.id, 'trece'] : ['/almacen/inventory/sessions', c.id];
+}
+
+/** `[ICR.13+13.O6.C3]` Quien queda a la vez en «Contadores» y «Recontadores de fuera» (el servidor lo niega con 409). */
+export function contadoresQueRecuentan(contadores: readonly string[], recontadores: readonly string[]): string[] {
+  return contadores.filter((u) => recontadores.includes(u));
 }
 
 /**
@@ -238,19 +299,19 @@ export function hayCambiosAlAsignar(
             role="button"
             tabindex="0"
             [attr.aria-label]="puedeSupervisar() ? ('Abrir folio ' + c.folio) : ('Asignar quién cuenta el folio ' + c.folio)"
-            [routerLink]="puedeSupervisar() ? multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id]) : null"
+            [routerLink]="puedeSupervisar() ? multitarea.enlaceDetalle(rutaDelFolio(c)) : null"
             (click)="puedeSupervisar() ? null : abrirAsignar(c)"
             (keydown.enter)="activarFila(c)"
             (keydown.space)="$event.preventDefault(); activarFila(c)">
             <td role="cell" data-label="Folio" class="in-mono">
               @if (puedeSupervisar()) {
-                <a class="surf-cell-link" [routerLink]="multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id])" [target]="multitarea.target()" (click)="$event.stopPropagation()">{{ c.folio }}</a>
+                <a class="surf-cell-link" [routerLink]="multitarea.enlaceDetalle(rutaDelFolio(c))" [target]="multitarea.target()" (click)="$event.stopPropagation()">{{ c.folio }}</a>
               } @else {
                 {{ c.folio }}
               }
             </td>
             <td role="cell" data-label="Almacén">{{ c.warehouse_code }} · {{ c.warehouse_name }}</td>
-            <td role="cell" data-label="Tipo"><div>{{ c.type === 'full' ? 'Total' : 'Cíclico' }}
+            <td role="cell" data-label="Tipo"><div>{{ c.type === 'full' ? 'Total' : 'Cíclico' }}@if (c.method === metodo13) { · 13+13 }
               <!-- [ICR.Z.PRUEBA] Un ensayo se ve como ensayo: su ajuste no va a Kepler. -->
               @if (c.es_prueba) { <p-tag value="PRUEBA" severity="warn" styleClass="in-prueba-tag" [attr.title]="'Folio de prueba: su ajuste no se captura en Kepler'"></p-tag> }
             </div></td>
@@ -304,7 +365,7 @@ export function hayCambiosAlAsignar(
                 <button pButton size="small" [text]="true" severity="secondary" (click)="$event.stopPropagation(); abrirAsignar(c)"><span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span><span class="p-button-label">Asignar</span></button>
               }
               @if (puedeSupervisar()) {
-                <a pButton size="small" [text]="true" [routerLink]="multitarea.enlaceDetalle(['/almacen/inventory/sessions', c.id])" [target]="multitarea.target()" (click)="$event.stopPropagation()"><span class="p-button-icon p-button-icon-left pi pi-arrow-right" aria-hidden="true"></span><span class="p-button-label">Abrir</span></a>
+                <a pButton size="small" [text]="true" [routerLink]="multitarea.enlaceDetalle(rutaDelFolio(c))" [target]="multitarea.target()" (click)="$event.stopPropagation()"><span class="p-button-icon p-button-icon-left pi pi-arrow-right" aria-hidden="true"></span><span class="p-button-label">Abrir</span></a>
               }
             </td>
           </tr>
@@ -353,6 +414,18 @@ export function hayCambiosAlAsignar(
             <small>Cualquier persona activa puede contar este folio: quien quede asignado entra
               aunque su puesto no cuente inventarios, y deja de entrar cuando el folio cierra.</small>
 
+            <!-- [ICR.PB.2] La bodega reservada: de los contadores, quiénes cuentan la bodega. -->
+            @if (asignarFolio()?.type === 'full') {
+              <label for="in-bodega">Bodega reservada para</label>
+              <p-multiselect inputId="in-bodega" [options]="bodegaOpts()" [ngModel]="bodegaVigente()" (ngModelChange)="selBodega.set($event)"
+                             optionLabel="label" optionValue="value"
+                             [placeholder]="selCounters().length ? 'Cualquier contador' : 'Primero elige contadores'"
+                             [disabled]="!selCounters().length" display="chip"
+                             class="in-w-full" appendTo="body" scrollHeight="45vh"
+                             [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+              <small>{{ textoDeReserva(bodegaVigente().length) }}</small>
+            }
+
             <label>Supervisores responsables</label>
             <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
                            placeholder="Sin asignar" [filter]="true" display="chip"
@@ -360,13 +433,25 @@ export function hayCambiosAlAsignar(
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <small>Acá sólo aparece quien puede abrir el folio y ver lo que dice Kepler.</small>
 
+            <!-- [ICR.13+13.O6.C3] Un 13+13 lleva recontadores de fuera: recuentan a ciegas lo que el motor les manda. -->
+            @if (asignarFolio()?.method === metodo13) {
+              <label for="in-recontadores">Recontadores de fuera</label>
+              <p-multiselect inputId="in-recontadores" [options]="counterGroups()" [(ngModel)]="selRecounters" optionLabel="label" optionValue="value"
+                             [group]="true" optionGroupLabel="label" optionGroupChildren="items"
+                             placeholder="Sin recontadores" [filter]="true" display="chip"
+                             filterPlaceHolder="Nombre, puesto o sucursal"
+                             class="in-w-full" appendTo="body" scrollHeight="45vh"
+                             [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+              <small>No cuentan anaqueles: recuentan desde su teléfono, en «Recontar», lo que se les asigna. Nadie puede ser contador y recontador del mismo folio.</small>
+            }
+
             <!-- [ICR.Z1.29] El capitán (total): ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo. -->
             @if (asignarFolio()?.type === 'full') {
               <label for="in-capitan-asig">Capitán</label>
               <p-select inputId="in-capitan-asig" [options]="supervisorOpts()" [ngModel]="capitanAsignar()" (ngModelChange)="cambiarCapitan($event)"
                         optionLabel="label" optionValue="value" [filter]="true" placeholder="Sin capitán"
                         styleClass="in-w-full" appendTo="body" [disabled]="capitanGuardando()"></p-select>
-              <small>Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.</small>
+              <small>{{ asignarFolio()?.method === metodo13 ? 'Ve todas las zonas y las reparte. El acta del 13+13 la firma Dirección. Se guarda al elegirlo.' : 'Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.' }}</small>
             }
           </div>
         }
@@ -407,7 +492,12 @@ export function hayCambiosAlAsignar(
           <!-- [ICR.UI.J] Total = 3 controles (almacén, tipo, capitán). Congelar, contar dos veces a
                ciegas y el umbral del 5 % son FIJOS en un total: se dicen en una línea, no se piden. -->
           @if (formType() === 'full') {
-            <p class="in-fijo">{{ lineaDelTotal }}</p>
+            <label for="in-metodo">Método</label>
+            <p-select inputId="in-metodo" [options]="metodosDelTotal" [ngModel]="formMetodo()" (ngModelChange)="formMetodo.set($event)"
+                      optionLabel="label" optionValue="value" placeholder="Elige el método" class="in-w-full" appendTo="body"></p-select>
+            @if (formMetodo()) {
+              <p class="in-fijo">{{ formMetodo() === metodo13 ? lineaDel13 : lineaDelTotal }}</p>
+            }
             <div class="in-aviso" role="note">
               <i class="pi pi-clock" aria-hidden="true"></i>
               <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
@@ -421,7 +511,7 @@ export function hayCambiosAlAsignar(
             } @else {
               <p class="in-fijo">Tú: <b>{{ yo()?.username }}</b></p>
             }
-            <small>Responde por el inventario y firma las actas.</small>
+            <small>{{ formMetodo() === metodo13 ? 'Reparte las zonas y responde por el inventario. El acta del 13+13 la firma Dirección.' : 'Responde por el inventario y firma las actas.' }}</small>
 
             <!-- [ICR.Z.PRUEBA] El ensayo del proceso completo con 1 a 3 anaqueles. -->
             <div class="in-toggle-row">
@@ -628,6 +718,10 @@ export class ComercialInventorySessionsComponent {
   formCaptain = signal<string | null>(null);
   formFreeze = signal(true);
   formBlind = signal(true);
+  /** `[ICR.13+13.O6.C3]` El método del total. */
+  formMetodo = signal<'dos_vueltas' | 'trece_mas_trece' | null>(null);
+  readonly metodosDelTotal = METODOS_DEL_TOTAL;
+  readonly lineaDel13 = LINEA_DEL_13_13;
   /** `[ICR.M7]` `null` = nadie lo decidió todavía. **No** arranca en 0: ése era el defecto. */
   formThreshold = signal<number | null>(null);
   /** `[ICR.M7]` La declaración de que el 0 se eligió. Sale de la casilla, nunca del default. */
@@ -691,6 +785,7 @@ export class ComercialInventorySessionsComponent {
   porQueNoAbre = computed(() => motivoParaNoAbrir({
     almacen: this.formWarehouse(),
     tipo: this.formType(),
+    metodo: this.formMetodo(),
     capitan: this.capitanElegido(),
     umbral: this.formThreshold(),
     umbralAck: this.formThresholdAck(),
@@ -757,6 +852,10 @@ export class ComercialInventorySessionsComponent {
   supervisorUsers = signal<AssignableUser[]>([]);
   selCounters = signal<string[]>([]);
   selSupervisors = signal<string[]>([]);
+  /** `[ICR.13+13.O6.C3]` Recontadores de fuera (sólo en un 13+13). */
+  selRecounters = signal<string[]>([]);
+  readonly metodo13 = METODO_13_13;
+  readonly rutaDelFolio = rutaDelFolio;
 
   /** El almacén que se está contando: el del folio que se asigna, o el elegido al abrir uno. */
   private almacenDelContexto = computed<string | null>(() => {
@@ -776,6 +875,20 @@ export class ComercialInventorySessionsComponent {
     agruparContadores(this.counterUsers(), this.almacenDelContexto(), this.asignarFolio()?.folio ?? null),
   );
 
+  /** `[ICR.PB.2]` Quiénes de los contadores elegidos tienen la bodega reservada. */
+  selBodega = signal<string[]>([]);
+  private bodegaBase: string[] = [];
+  private reservasPrevias = new Map<string, string[]>();
+  readonly textoDeReserva = textoDeReserva;
+  /** Lo elegido que sigue en «Contadores»: quitar a alguien de contadores le quita la bodega. */
+  readonly bodegaVigente = computed(() => reservaVigente(this.selBodega(), this.selCounters()));
+  /** Las opciones de la bodega son los contadores elegidos, con la misma etiqueta que en «Contadores». */
+  readonly bodegaOpts = computed(() => {
+    const etiqueta = new Map<string, string>();
+    for (const g of this.counterGroups()) for (const it of g.items) etiqueta.set(it.value, it.label);
+    return this.selCounters().map((u) => ({ label: etiqueta.get(u) ?? u, value: u }));
+  });
+
   supervisorOpts = computed(() =>
     this.supervisorUsers().map((u) => ({ label: etiquetaDeAsignable(u), value: u.id })),
   );
@@ -794,7 +907,7 @@ export class ComercialInventorySessionsComponent {
   /** Enter/espacio sobre la fila hace lo MISMO que el clic. Si divergieran, el teclado
    *  mandaría al encargado a una pantalla que le contesta 403. */
   activarFila(c: InventoryCount) {
-    if (this.puedeSupervisar()) this.router.navigate(['/almacen/inventory/sessions', c.id]);
+    if (this.puedeSupervisar()) this.router.navigate(rutaDelFolio(c));
     else this.abrirAsignar(c);
   }
 
@@ -819,7 +932,11 @@ export class ComercialInventorySessionsComponent {
         .subscribe({ next: (r) => this.capitanAsignar.set(r?.captain_user_id ?? null), error: () => this.capitanAsignar.set(null) });
     this.selCounters.set([]);
     this.selSupervisors.set([]);
-    this.asignarBase = { contadores: [], supervisores: [] };
+    this.selRecounters.set([]);
+    this.selBodega.set([]);
+    this.bodegaBase = [];
+    this.reservasPrevias = new Map();
+    this.asignarBase = { contadores: [], supervisores: [], recontadores: [] };
     this.confirmarDescarteAsignar.set(false);
     this.asignarCargando.set(true);
     this.asignarVisible.set(true);
@@ -844,8 +961,13 @@ export class ComercialInventorySessionsComponent {
           }
           this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
           this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
+          this.selRecounters.set(asignados.filter((a) => a.assignment_role === 'recounter').map((a) => a.user_id));
+          // [ICR.PB.2] La reserva de bodega que ya existía.
+          this.bodegaBase = reservadosDeBodega(asignados);
+          this.reservasPrevias = reservasPorPersona(asignados);
+          this.selBodega.set([...this.bodegaBase]);
           // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
-          this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()] };
+          this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()], recontadores: [...this.selRecounters()] };
           this.asignarCargando.set(false);
         },
         // Fail-closed: si no se pudo leer lo asignado, se cierra el diálogo en vez de dejar
@@ -882,14 +1004,16 @@ export class ComercialInventorySessionsComponent {
   }
 
   /** `[ICR.UI.S]` Lo asignado al abrir el diálogo (para saber si hay cambios sin guardar). */
-  private asignarBase: { contadores: string[]; supervisores: string[] } = { contadores: [], supervisores: [] };
+  private asignarBase: { contadores: string[]; supervisores: string[]; recontadores: string[] } = { contadores: [], supervisores: [], recontadores: [] };
   /** `[ICR.UI.S]` «¿Descartar los cambios?» visible en «Asignar». */
   confirmarDescarteAsignar = signal(false);
 
   /** `[ICR.UI.S]` X, Esc o Cancelar en «Asignar»: con cambios sin guardar pregunta; con la pregunta a la vista, la retira. */
   pedirCerrarAsignar(): void {
     if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
-    const cambios = !this.asignarCargando() && hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors() });
+    const cambios = !this.asignarCargando() && (
+      hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
+      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0);
     if (cambios) this.confirmarDescarteAsignar.set(true);
     else this.asignarVisible.set(false);
   }
@@ -898,17 +1022,44 @@ export class ComercialInventorySessionsComponent {
     this.confirmarDescarteAsignar.set(false);
     this.selCounters.set([...this.asignarBase.contadores]);
     this.selSupervisors.set([...this.asignarBase.supervisores]);
+    this.selRecounters.set([...this.asignarBase.recontadores]);
+    this.selBodega.set([...this.bodegaBase]);
     this.asignarVisible.set(false);
   }
 
   guardarAsignacion() {
     const c = this.asignarFolio();
     if (!c || this.asignarCargando()) return;
+    const trece = c.method === METODO_13_13;
+    const choque = trece ? contadoresQueRecuentan(this.selCounters(), this.selRecounters()) : [];
+    if (choque.length) {
+      this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: `${choque.length} persona(s) están en Contadores y en Recontadores de fuera: nadie puede contar y recontar el mismo folio.` });
+      return;
+    }
     this.asignarGuardando.set(true);
-    forkJoin([
+    const equipo = forkJoin([
       this.svc.inventorySetAssignments(c.id, 'counter', this.selCounters()),
       this.svc.inventorySetAssignments(c.id, 'supervisor', this.selSupervisors()),
-    ])
+    ]);
+    // `[ICR.13+13.O6.C3]` En un 13+13 el orden importa: quien pasa de recontador a contador tiene que salir de
+    // recontadores ANTES de entrar a contadores (el servidor niega a la misma persona en los dos papeles), y quien
+    // pasa de contador a recontador entra a recontadores DESPUÉS. Por eso: primero las salidas de recontadores, luego
+    // contadores y supervisores, y al final la lista de recontadores completa.
+    const quedan = this.asignarBase.recontadores.filter((u) => this.selRecounters().includes(u));
+    const pasos = trece
+      ? concat(
+          quedan.length !== this.asignarBase.recontadores.length ? this.svc.inventorySetAssignments(c.id, 'recounter', quedan) : EMPTY,
+          equipo,
+          this.svc.inventorySetAssignments(c.id, 'recounter', this.selRecounters()),
+        ).pipe(toArray())
+      : equipo;
+    // ⭐ `[ICR.PB.2]` La bodega se reserva DESPUÉS de guardar contadores: sólo un contador del folio puede tenerla.
+    const reservas = cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias);
+    const conReservas: Observable<unknown> = reservas.length
+      ? concat(pasos, ...reservas.map((r) => this.svc.inventorySetReservation(c.id, r.user_id, r.classes))).pipe(toArray())
+      : pasos;
+    const enBodega = this.bodegaVigente().length;
+    conReservas
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
@@ -917,7 +1068,7 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({
             severity: 'success',
             summary: `Folio ${c.folio}`,
-            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)`,
+            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}`,
           });
         },
         error: (e) => {
@@ -966,6 +1117,7 @@ export class ComercialInventorySessionsComponent {
     this.formThresholdAck.set(false);
     this.formPrueba.set(false);
     this.formAnaqueles.set([]);
+    this.formMetodo.set(null);
     this.confirmarDescarte.set(false);
     this.precargarCapitan();
     this.dialogVisible.set(true);
@@ -1061,13 +1213,18 @@ export class ComercialInventorySessionsComponent {
   open() {
     const warehouse_id = this.formWarehouse();
     if (!warehouse_id || !this.puedeAbrir()) return;
-    this.opening.set(true);
     const esCiclico = this.formType() === 'cycle';
+    // `[EA-C1]` `puedeAbrir()` ya lo exige en un total; se repite aquí para que el tipo no tenga que creerlo.
+    const metodo = this.formMetodo();
+    if (!esCiclico && !metodo) return;
+    this.opening.set(true);
     // `[ICR.M7]` En el cíclico, `puedeAbrir()` ya garantizó que no es null y que el 0 viene
     // declarado. `[ICR.UI.J]` En el total el umbral es fijo (5 %) y congelar + doble ciego también.
     const umbral = esCiclico ? (this.formThreshold() as number) : UMBRAL_TOTAL_PCT;
     const ack = umbral === 0 ? { recount_threshold_ack: true } : {};
-    if (!esCiclico) { this.formFreeze.set(true); this.formBlind.set(true); }
+    // `[ICR.13+13.O6.C3]` El 13+13 es de una sola vuelta: no se fuerza la doble (el servidor la niega con un 400).
+    const trece = !esCiclico && metodo === METODO_13_13;
+    if (!esCiclico) { this.formFreeze.set(true); this.formBlind.set(!trece); }
     const capitan = this.capitanElegido();
     const peticion = esCiclico
       ? this.svc.openCycleInventoryCount({
@@ -1079,17 +1236,7 @@ export class ComercialInventorySessionsComponent {
           recount_threshold_pct: umbral,
           ...ack,
         })
-      : this.svc.openInventoryCount({
-          warehouse_id,
-          type: 'full',
-          freeze_movements: this.formFreeze(),
-          blind_double_count: this.formBlind(),
-          recount_threshold_pct: umbral,
-          ...ack,
-          ...(capitan ? { captain_user_id: capitan } : {}),
-          // `[ICR.Z.PRUEBA]` Con la casilla: el folio de prueba con sus anaqueles.
-          ...(this.formPrueba() ? { aisle_ids: this.formAnaqueles() } : {}),
-        });
+      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: metodo as NonNullable<typeof metodo>, capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles() }));
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -1108,7 +1255,7 @@ export class ComercialInventorySessionsComponent {
             const asg = counters.length || supervisors.length ? ` · ${counters.length} contadores, ${supervisors.length} supervisores` : '';
             // Se nombra el alcance real: era justo lo que el folio "cíclico" no decía.
             const alcance = esCiclico ? `cíclico clase ${this.formAbcClass()}`
-              : r.es_prueba ? `PRUEBA en ${(r.test_aisles ?? []).join(', ')} (no va a Kepler)` : 'total del almacén';
+              : (r.es_prueba ? `PRUEBA en ${(r.test_aisles ?? []).join(', ')} (no va a Kepler)` : 'total del almacén') + (trece ? ' · 13+13' : '');
             // `[ICR.Z0.1]` Los negativos entran a la foto del total: se dice cuántos.
             const neg = r.expected_negative_items ? ` · ${r.expected_negative_items} en negativo` : '';
             this.toast.add({

@@ -21,6 +21,7 @@ import { refrescarEncabezadosDelBanco } from './estado-de-cuenta/encabezado-del-
 import { traspasosSinPareja, type MovimientoDeTraspaso } from './traspasos-sin-pareja';
 import { bancoCubreElMes, parearPorImporte, type RenglonDelBanco } from './banco-del-cuadre';
 import { leerBancoDelCuadre, type BancoDelCuadre } from './estado-de-cuenta/banco-del-cuadre.query';
+import { contarAutoria, leerQuienEscribio, type Autoria, type QuienEscribio } from './quien-escribio-en-kepler';
 
 /**
  * CB.2 — Conciliación bancaria (ADR-033). Servicio de lectura + reclasificación
@@ -3975,7 +3976,9 @@ export class FinanceBankService {
         if (!poolParcial.has(`${dt}|${fo}|${cl}`)) poolParcial.set(`${dt}|${fo}|${cl}`, x);
       }
       /** bank_movement_id → lo que Conciliar guardó (puede ser N docs: pase agrupado / lote). */
-      const casadoPorMov = new Map<string, { importe: number; docs: string[]; pool: DocPool | null; n: number; en_el_mes: boolean }>();
+      // `llave`: la del primer documento guardado, con su sucursal — para leer quién lo escribió aunque su fecha caiga
+      // fuera del mes (sin `pool`). [CB.120.1]
+      const casadoPorMov = new Map<string, { importe: number; docs: string[]; pool: DocPool | null; n: number; en_el_mes: boolean; llave: string | null }>();
       for (const r of persistidos) {
         const dt = String(r.kepler_doc_tipo ?? '').trim(), fo = String(r.kepler_doc_folio ?? '').trim();
         const cl = String(r.kepler_cuenta ?? '').trim(), su = String(r.kepler_sucursal ?? '').trim();
@@ -3987,10 +3990,13 @@ export class FinanceBankService {
           prev.importe = r2(prev.importe + n(r.kepler_amount)); prev.docs.push(doc); prev.n++;
           prev.pool = prev.pool || hit; prev.en_el_mes = prev.en_el_mes || !!hit;
         } else {
-          casadoPorMov.set(r.bank_movement_id, { importe: n(r.kepler_amount), docs: [doc], pool: hit, n: 1, en_el_mes: !!hit });
+          casadoPorMov.set(r.bank_movement_id, { importe: n(r.kepler_amount), docs: [doc], pool: hit, n: 1, en_el_mes: !!hit,
+            llave: hit?.key ?? (su && dt && fo && cl ? `${su}|${dt}|${fo}|${cl}` : null) });
         }
       }
 
+      /** [CB.120.1] La llave del documento de Kepler de cada renglón del banco, en el mismo orden que `excelRows`. */
+      const llaveDeAutoria: (string | null)[] = [];
       const excelRows = excel.map((e, ei: number) => {
         // El pareo guardado manda. `take()` sólo atiende lo que Conciliar dejó suelto — y lo que
         // de ahí salga se marca `inferido`, porque no es lo mismo que el motor lo haya decidido.
@@ -4002,6 +4008,7 @@ export class FinanceBankService {
         // (el pareo guardado, o lo que devuelva `take()`), y una propiedad que solo tiene una de
         // las dos ramas obligaba a leerla con `as any`.
         const docAgrupado = fijo ? (fijo.n > 1 ? `${fijo.docs[0]} +${fijo.n - 1}` : fijo.docs[0]) : null;
+        llaveDeAutoria.push(k ? (k.key ?? fijo?.llave ?? null) : null);
         const c = parCpq.has(ei) ? contpaqi[parCpq.get(ei)!] : null;
         // `partido` (Kepler parte la venta) es SÓLO para depósitos: un egreso no se "parte por venta".
         // `sin_categoria` = sin `group_key` (ni traspaso/factoraje por raw_type): lo que una REGLA de
@@ -4027,7 +4034,10 @@ export class FinanceBankService {
           // está mirando: se declara en vez de mostrarse como si no existiera.
           kepler_fuera_del_mes: fijo ? !fijo.en_el_mes : false,
           kepler_docs_n: fijo ? fijo.n : (k ? 1 : 0),
-          kepler_key: k ? k.key : null, contpaqi_key: c ? c.key : null };
+          kepler_key: k ? k.key : null, contpaqi_key: c ? c.key : null,
+          // [CB.120.1] Quién escribió el documento de Kepler: la Suite o una persona (`null` = sin documento, o no se
+          // pudo leer su cabecera). Se llena abajo, con UNA consulta para todo el detalle.
+          kepler_escribio: null as QuienEscribio | null, kepler_capturado: null as string | null };
       });
       // CB.45 — Un doc de Kepler que YA está casado contra un movimiento de banco de OTRO mes
       // no es un huérfano: es un **desfase de corte**. Caso medido: el cobro `U-A-7` 0000213 se
@@ -4083,8 +4093,28 @@ export class FinanceBankService {
           // [CB.82] `despues_del_banco`: posterior al último día que trae el estado de cuenta.
           motivo: c ? 'otro_periodo' : despuesDelBanco(x.fecha) ? 'despues_del_banco'
             : (sinImporteEnBanco ? 'banco_agrupa' : 'sin_casar'),
+          // [CB.120.1] Un documento suelto que escribió la Suite es trabajo de la Suite, no de Tesorería: se dice.
+          escribio: null as QuienEscribio | null, capturado: null as string | null,
         };
       });
+      // [CB.120.1] Quién escribió cada documento de Kepler del detalle. En un savepoint: si la lectura falla, el
+      // detalle sale igual y la autoría se DECLARA no medida, en vez de tumbar la pantalla o pintarla vacía.
+      let autoria: Map<string, Autoria> | null = null;
+      try {
+        autoria = await trx.transaction((sp) => leerQuienEscribio(sp, tenantId, [...llaveDeAutoria, ...keplerOnly.map((x) => x.key)]));
+      } catch (e: unknown) {
+        this.logger.warn(`[CB.120.1] no pude leer quién escribió los documentos de ${accountLabel} ${period}: ${(e as Error)?.message ?? e}`);
+      }
+      if (autoria) {
+        excelRows.forEach((r, i) => {
+          const a = llaveDeAutoria[i] ? autoria?.get(llaveDeAutoria[i] as string) : undefined;
+          if (a) { r.kepler_escribio = a.quien; r.kepler_capturado = a.capturado; }
+        });
+        for (const x of keplerOnly) {
+          const a = autoria.get(x.key);
+          if (a) { x.escribio = a.quien; x.capturado = a.capturado; }
+        }
+      }
       // [CB.85] Mientras el banco no cubre el mes, una póliza sin pareja no dice nada todavía: su abono puede llegar
       // después (ContPAQi fecha el depósito antes que el banco). Se marca y queda fuera del cuadre, igual que en la fila.
       const contpaqiOnly = contpaqi.filter((x) => !x.used).map((x) => ({ source: 'contpaqi', key: x.key, poliza: x.poliza, fecha: x.fecha, importe: x.importe, dir: x.dir, concepto: x.concepto,
@@ -4142,6 +4172,14 @@ export class FinanceBankService {
           contpaqi_only_sin_banco_n: contpaqiOnly.filter((x) => x.sin_banco_cargado).length,
           contpaqi_only_sin_banco_monto: sum(contpaqiOnly.filter((x) => x.sin_banco_cargado)),
         },
+        /**
+         * [CB.120.1] De los movimientos del banco que Kepler ya tiene, cuántos documentos escribió la Suite y cuántos una
+         * persona; `sin_dato` = con documento y sin cabecera legible. `medida: false` = la lectura falló: los conteos no
+         * dicen nada (null), no cero. Y de lo que Kepler tiene sin banco, cuántos son de la Suite.
+         */
+        autoria: autoria
+          ? { medida: true as const, ...contarAutoria(excelRows), kepler_only_suite: keplerOnly.filter((x) => x.escribio === 'suite').length }
+          : { medida: false as const, suite: null, persona: null, sin_dato: null, kepler_only_suite: null },
         /** [CB.82] El último día comparado de esta cuenta (`null` = el mes entero). */
         banco_hasta: ventana.cortes[accountLabel] ?? null,
         /** [CB.85] De dónde sale el «Banco» de esta cuenta, y desde qué día manda la descarga. */

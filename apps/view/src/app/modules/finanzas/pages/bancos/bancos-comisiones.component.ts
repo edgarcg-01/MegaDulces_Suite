@@ -9,12 +9,12 @@ import { SidePeekComponent } from '../../../../shared/components/side-peek/side-
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { SegmentedComponent } from '../../../../shared/components/segmented/segmented.component';
 import { SucursalPipe } from '../../../../shared/pipes/sucursal.pipe';
-import type { CargoComision, DiaComision, PropuestaComisiones, ResultadoGeneracionComisiones, ResultadoTerminarFinanzas } from '../../bank.service';
+import type { CargoComision, DiaComision, PropuestaComisiones } from '../../bank.service';
 import {
-  accionDelMonton, bancoConCuenta, cargosEnDosMeses, cuantosSeTerminan, cuentaDelCuadre, cuentasDeCargos,
+  bancoConCuenta, bandaDelMonton, cargosEnDosMeses, cuentaDelCuadre, cuentasDeCargos,
   diaDelCuadre, filtrarComisiones, filtrosDeComisiones, hayFiltroDeComisiones, montonInicial, movimientosDelDia,
-  notaDeAccion, opcionesDeComisiones, origenDelEnlace, periodoDelCuadre, polizaDelGasto, palabraDelDia, repartoDeComisiones, rotuloDelDia,
-  segmentosDeComisiones, textoDelEnlace, resumenDelSeco, tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal,
+  opcionesDeComisiones, origenDelEnlace, periodoDelCuadre, polizaDelGasto, palabraDelDia, repartoDeComisiones, rotuloDelDia,
+  segmentosDeComisiones, textoDelEnlace, tasaDelDia, textoDeAjuste, textoDelReparto, textoDeTerminal,
   trabajoDeComisiones, vacioDelMonton, vacioFiltradoDeComisiones, vistaDeComisiones,
   type FiltroComisiones, type MontonComisiones,
 } from './bancos-comisiones';
@@ -78,98 +78,38 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
           <app-metric-strip mode="composition" density="compact" [items]="segmentos()" [ariaLabel]="textoBarra()"
                                 [selected]="monton()" (drill)="elegir($event)" />
 
-          <!-- [CB.62.11b] La banda es del MONTÓN que estás viendo: una sola acción a la vez. Dos botones que
-               escriben en Kepler, lado a lado, se estorban. -->
-          @if (accion(); as a) {
-            <div class="cm-act">
+          <!-- [CB.62.41] ⛔⛔ Acá había un BOTÓN, y se fue (D6, Edgar 2026-12-07: «que todo sea 100 %
+               automático»). No por estilo: corría el mismo generar() que el oyente de la conciliación ya
+               corre con cada descarga del banco. Medido ese día a las 10:01, con los dos motores vivos:
+               0/13 escritos y 0/34 terminados — apretarlo habría escrito lo mismo, o sea nada.
+               Lo que queda es el TESTIGO: qué espera, y qué hizo el motor la última vez. Una pantalla sin
+               acciones que tampoco dice quién trabaja se lee como abandonada, y eso sería peor que el botón. -->
+          @if (banda(); as b) {
+            <div class="cm-act" [class.cm-act-rojo]="b.motor.tono !== 'vivo'">
               <div class="cm-act-txt">
-                <p class="cm-act-p">{{ a.texto }}</p>
-                <p id="cm-nota-accion" class="cm-apagado muted">{{ a.tipo === 'suite' ? notaDeAccion() : notaDeFinanzas() }}</p>
-              </div>
-              @if (a.tipo === 'suite') {
-                <button pButton type="button" class="p-button-sm" [disabled]="generando() || !a.habilitado"
-                        (click)="generar.emit()" aria-describedby="cm-nota-accion">
-                  <span class="p-button-icon p-button-icon-left" aria-hidden="true"
-                        [class]="generando() ? 'pi pi-spinner pi-spin' : 'pi pi-send'"></span>
-                  <span class="p-button-label">{{ generando() ? 'Generando…' : a.boton }}</span>
-                </button>
-              } @else {
-                <div class="cm-act-botones">
-                  <button pButton type="button" class="p-button-sm p-button-outlined"
-                          [disabled]="terminando() || !a.habilitado" (click)="terminarFinanzas.emit(true)"
-                          aria-describedby="cm-nota-accion">
-                    <span class="p-button-icon p-button-icon-left" aria-hidden="true"
-                          [class]="terminando() ? 'pi pi-spinner pi-spin' : 'pi pi-search'"></span>
-                    <span class="p-button-label">{{ terminando() ? 'Midiendo…' : a.boton }}</span>
-                  </button>
-                  <!-- ⛔ El botón que ESCRIBE no existe hasta que la corrida en seco dijo cuántos son, y
-                       lleva ese número medido en el rótulo: quien lo aprieta ya sabe qué va a pasar. -->
-                  @if (cuantosEnSeco() > 0) {
-                    <button pButton type="button" class="p-button-sm" [disabled]="terminando()"
-                            (click)="terminarFinanzas.emit(false)">
-                      <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span>
-                      <span class="p-button-label">Escribir {{ cuantosEnSeco() }} en Kepler</span>
-                    </button>
+                <p class="cm-act-p">{{ b.texto }}</p>
+                <p class="cm-motor">
+                  <i class="pi" aria-hidden="true"
+                     [class.pi-sync]="b.motor.tono === 'vivo'"
+                     [class.pi-exclamation-triangle]="b.motor.tono !== 'vivo'"></i>
+                  {{ b.motor.titulo }}
+                  @if (b.motor.ultima) {
+                    <app-freshness-pill measures="data" [since]="b.motor.ultima" label="corrió"
+                                        [staleAfterSec]="86400" />
                   }
-                </div>
-              }
+                </p>
+                <!-- ⭐ La nota va ENTERA. Un «ok» con cero escritos no distingue «no había nada» de
+                     «había 13 y ninguno se pudo»: eso lo dice sólo esta línea. -->
+                @if (b.motor.nota) { <p class="cm-apagado muted">{{ b.motor.nota }}</p> }
+              </div>
             </div>
           }
 
-          <!-- [CB.62.11b] Lo que dijo la corrida de Finanzas, gasto por gasto. En seco o escrito: la misma
-               lista, para que lo que se vio antes de apretar sea lo que se lee después. -->
-          @if (resultadoFinanzas(); as rf) {
-            <section class="cm-res" aria-labelledby="cm-fin-t" role="status">
-              <h4 id="cm-fin-t" class="cm-res-t">
-                {{ rf.dry_run ? 'Qué se puede terminar de lo que capturó Finanzas' : 'Lo que se escribió en Kepler' }}
-              </h4>
-              <ul class="cm-res-l">
-                @for (x of rf.resultados; track x.llave) {
-                  <li class="cm-res-i">
-                    <span class="mono">{{ x.sucursal | sucursal }} · gasto {{ x.gasto }}</span>
-                    @if (x.estado === 'en_seco') {
-                      <span class="cm-recon-ok"> se puede terminar</span>
-                      <span class="muted"> · {{ x.pagos }} pagos · {{ x.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
-                    } @else if (x.estado === 'escrito') {
-                      <span class="cm-recon-ok"> escrito</span>
-                      <span class="muted"> · {{ x.total | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
-                    } @else {
-                      <span class="cm-recon-mal"> no: {{ x.motivo }}</span>
-                    }
-                  </li>
-                }
-              </ul>
-            </section>
-          }
-
-          <!-- ⛔ El resultado se QUEDA: un lote nunca es «listo» o «falló», y el motivo de cada día
-               no cabe en un aviso que se va solo. -->
-          @if (resultado(); as r) {
-            <section class="cm-res" aria-labelledby="cm-res-t" role="status">
-              <h4 id="cm-res-t" class="cm-res-t">
-                @if (r.escritos) {
-                  Se escribieron {{ r.escritos }} de {{ r.candidatos }} {{ r.candidatos === 1 ? 'día' : 'días' }} en Kepler
-                } @else {
-                  No se escribió nada en Kepler
-                }
-              </h4>
-              <ul class="cm-res-l">
-                @for (x of r.resultados; track x.llave) {
-                  <li class="cm-res-i" [class.cm-res-ok]="x.estado === 'escrito'" [class.cm-res-duda]="x.estado === 'en_duda'">
-                    <span class="cm-res-d">{{ x.sucursal | sucursal }} · del {{ dmLargo(x.dia_venta) }}</span>
-                    @switch (x.estado) {
-                      @case ('escrito') {
-                        <span class="cm-res-q">Solicitud {{ x.solicitud }} · gasto {{ x.gasto }} · {{ x.pagos.length }} {{ x.pagos.length === 1 ? 'pago' : 'pagos' }}</span>
-                      }
-                      @case ('ya_estaba') { <span class="cm-res-q muted">Ya estaba en Kepler ({{ x.solicitud }}): no se escribió otra vez</span> }
-                      @case ('en_duda') { <span class="cm-res-q">Quedó en duda: {{ x.motivo }}. Búscalo en Kepler antes de volver a intentar</span> }
-                      @default { <span class="cm-res-q muted">{{ x.motivo }}</span> }
-                    }
-                  </li>
-                }
-              </ul>
-            </section>
-          }
+          <!-- [CB.62.41] Acá vivían las dos listas de resultado de un lote: lo que devolvía el botón
+               «Generar» y lo que devolvía la corrida en seco de Finanzas. Las dos eran el eco de un clic,
+               y ya no hay clic. ⛔ Lo que NO se perdió es el porqué de cada día: vive en la columna «Qué
+               falta» de la lista de trabajo, que se llena sola y no depende de que alguien haya apretado
+               algo hace un rato. -->
 
           <!-- ⭐ UNA sola lista de trabajo, filtrada por dueño. Antes eran cuatro tablas, tres de
                ellas en acordeones que nacían cerrados: al entrar no se veía ni un renglón de los 492. -->
@@ -355,14 +295,18 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
     .cm-primary { margin: 0; font-size: var(--fs-xl); font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .cm-secondary { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); }
     .cm-ventana { margin: 0; font-size: var(--fs-xs); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
-    /* '[CB.62.15]' La acción deja de ser el titular: es el renglón del montón que nos toca escribir.
-       Va sobre la lista, en una banda tranquila, con su importe y lo que escribe. */
+    /* '[CB.62.41]' La banda del montón: qué espera y qué hizo el motor. Donde estaba el botón.
+       Tranquila a propósito: no es una acción, es un testigo. Sólo se pone en guardia cuando el
+       motor NO corrió o falló, que es lo único que de verdad pide que alguien mire. */
     .cm-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3);
               margin-top: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); }
     .cm-act-txt { min-width: 0; flex: 1 1 22rem; }
-    /* [CB.62.11b] Medir y escribir, en ese orden de lectura. El que escribe es el sólido y aparece después. */
-    .cm-act-botones { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .cm-act-p { margin: 0; font-size: var(--fs-sm); color: var(--text-main); }
+    /* El color NO va solo: el ícono cambia de forma y el texto dice qué pasó (regla del portador único). */
+    .cm-act-rojo { border-color: var(--warn-fg); }
+    .cm-motor { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--text-muted);
+                display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+    .cm-act-rojo .cm-motor { color: var(--warn-fg); font-weight: 600; }
     .cm-apagado { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); }
     .cm-sec { margin-top: var(--sp-4); }
     .cm-barra-filtro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
@@ -403,18 +347,7 @@ const nombreSucursal = (c: string | null): string => warehouseName(c);
     .cm-recon-ok { color: var(--ok-soft-fg); }
     .cm-recon-mal { color: var(--warn-soft-fg); }
 
-    /* [CB.62.4] El resultado del último intento. Se queda: un lote nunca es binario y el motivo de cada día
-       no cabe en un aviso que se va. El borde de 1px lleva la profundidad (en oscuro la sombra desaparece). */
-    .cm-res { border: 1px solid var(--border-color); border-radius: var(--r-md); padding: var(--sp-3); margin-bottom: var(--sp-3); }
-    .cm-res:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
-    .cm-res-t { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
-    .cm-res-l { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-    .cm-res-i { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-xs); border-left: 2px solid var(--border-color); padding-left: var(--sp-2); }
-    /* El color NO es el único portador: el estado va escrito en el texto de cada renglón. */
-    .cm-res-ok { border-left-color: var(--ok-fg); }
-    .cm-res-duda { border-left-color: var(--warn-fg); }
-    .cm-res-d { font-weight: 600; color: var(--text-main); }
-    .cm-res-q { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    /* [CB.62.41] Acá estaban los estilos de las dos listas de resultado de un lote. Se fueron con ellas. */
   `],
 })
 export class BancosComisionesComponent {
@@ -422,11 +355,6 @@ export class BancosComisionesComponent {
   readonly loading = input(false);
   readonly error = input<string | null>(null);
   readonly reintentar = output<void>();
-  /** `[CB.62.4]` Mientras el servidor escribe. El botón se apaga en el primer clic, no al volver la respuesta. */
-  readonly generando = input(false);
-  /** Lo que pasó con cada día del último intento. Se queda en pantalla: no es un aviso que se va. */
-  readonly resultado = input<ResultadoGeneracionComisiones | null>(null);
-  readonly generar = output<void>();
   /**
    * `[CB.62.18]` El acceso directo al libro de bancos. La pantalla no abre nada: dice QUÉ movimientos y de dónde
    * vienen, y el shell —que es quien tiene la ventana— los abre. Así el enlace no duplica la ventana (ADR-056).
@@ -440,26 +368,11 @@ export class BancosComisionesComponent {
    */
   readonly verEnCuadre = output<{ cuenta: string; dia: string; periodo: string }>();
 
-  /** `[CB.62.11b]` Terminar los gastos de Finanzas. `true` = en seco (el canario), `false` = escribir. */
-  readonly terminarFinanzas = output<boolean>();
-  readonly terminando = input(false);
-  /** Lo que devolvió la última corrida, en seco o de verdad. Se queda: el motivo de cada gasto no cabe en un aviso. */
-  readonly resultadoFinanzas = input<ResultadoTerminarFinanzas | null>(null);
-
-  /** La acción de la banda, según el montón que se está viendo. La regla vive en el archivo puro. */
-  readonly accion = computed(() => accionDelMonton(this.data(), this.monton()));
-  /** Cuántos aceptó la corrida EN SECO; con cero no se ofrece escribir. */
-  readonly cuantosEnSeco = computed(() => {
-    const r = this.resultadoFinanzas();
-    return r?.dry_run ? cuantosSeTerminan(r) : 0;
-  });
-  /** La línea bajo el botón de Finanzas: el resumen medido, o qué hace el botón si todavía no se midió. */
-  readonly notaDeFinanzas = computed(() => {
-    const r = this.resultadoFinanzas();
-    if (r?.dry_run) return resumenDelSeco(r);
-    if (r) return `${r.escritos} de ${r.candidatos} escritos en Kepler. El detalle está abajo, gasto por gasto.`;
-    return 'Primero mide y no escribe nada: dice cuáles se pueden terminar y cuáles no, con su motivo.';
-  });
+  /**
+   * `[CB.62.41]` **La banda del montón: qué espera, y qué hizo el motor con eso.** Donde había un botón.
+   * La regla vive en el archivo puro, con sus pruebas.
+   */
+  readonly banda = computed(() => bandaDelMonton(this.data(), this.monton()));
 
   /** `[CB.62.18]` Los renglones del libro de un día, su rótulo y de dónde vienen. Las reglas, en el archivo puro. */
   movimientos(d: DiaComision): string[] { return movimientosDelDia(d.cargos); }
@@ -469,9 +382,6 @@ export class BancosComisionesComponent {
   /** `[CB.62.33]` «venta del …» sólo cuando el día lo dijo el depósito; si no, «cargo del …». */
   rotulo(d: DiaComision): string { return rotuloDelDia(d.origen, this.dmLargo(d.dia_venta)); }
   palabra(d: DiaComision): string { return palabraDelDia(d.origen); }
-
-  /** `[CB.62.4]` La línea bajo el botón; la regla vive en el archivo puro, con sus pruebas. */
-  readonly notaDeAccion = computed(() => notaDeAccion(this.data(), this.generando()));
 
   readonly v = computed(() => {
     const d = this.data();

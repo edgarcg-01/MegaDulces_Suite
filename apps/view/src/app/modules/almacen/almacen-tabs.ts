@@ -266,7 +266,6 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
     match: [
       '/almacen/inventory/sessions',
       '/almacen/inventory/abc',
-      '/almacen/inventory/aisles',
       '/almacen/inventory/ira',
       '/almacen/inventory/diferencias',
       '/almacen/inventory/count',

@@ -569,6 +569,186 @@ jobs:
         id: g-powershell
         if: ${{ !cancelled() }}
         run: node scripts/check-powershell.js
+
+      # -- [LE4.E7] / [LE.E1] LA MISMA FALLA DE 2026-10-14, OTRA VEZ --
+      #
+      # Medido el 2026-12-06: de las 46 compuertas declaradas en package.json, **18 no las corre
+      # NADIE** -- ni el catalogo de scripts/compuertas.js, ni este CI, ni los hooks. Entre ellas
+      # estaban check:vigilancia (escrita ese mismo dia) y check:montos y check:unidades, que
+      # CLAUDE.md nombra como reglas del proyecto. Es el bloque de arriba repitiendose: un candado
+      # que nadie corre no es un candado, es un archivo.
+      #
+      # Estas dos se arreglan aca. Las otras 16 quedan declaradas como deuda con nombre.
+      #
+      # El :self va ANTES que la compuerta a proposito: una compuerta que no puede ponerse roja
+      # no vale, y el orden deja eso escrito en el registro del job (regla 12).
+      - name: Vigilancia del libro, prueba negativa (se tiene que poder poner roja)
+        id: g-vigilancia-self
+        if: ${{ !cancelled() }}
+        run: npm run check:vigilancia:self
+
+      - name: Vigilancia del libro (cada detector sale en vigilar(), reporta universo y tiene dueno)
+        id: g-vigilancia
+        if: ${{ !cancelled() }}
+        run: npm run check:vigilancia
+
+      # -- [EA.2.3] EL TEXTO DE PANTALLA (hoja corta: reglas 12, 14, 18, 20 y 21) --
+      # Las completas van porque son estaticas y su deuda se sello sobre origin/main: un rojo aca es
+      # texto NUEVO de este commit. El :self va antes (regla 12 del proyecto: un gate sin prueba
+      # negativa es una intencion).
+      - name: Texto de pantalla, prueba negativa (se tiene que poder poner roja)
+        id: g-texto-self
+        if: ${{ !cancelled() }}
+        run: npm run check:texto:self
+
+      - name: Texto de pantalla (codigo interno, tablas, ODS, avisos "Error", error del servidor sin motivoHttp)
+        id: g-texto
+        if: ${{ !cancelled() }}
+        run: npm run check:texto
+
+      - name: Voseo, prueba negativa
+        id: g-voseo-self
+        if: ${{ !cancelled() }}
+        run: npm run check:voseo:self
+
+      - name: Voseo en texto de pantalla (la interfaz habla de tu)
+        id: g-voseo
+        if: ${{ !cancelled() }}
+        run: npm run check:voseo
+
+      - name: Montos con su base, prueba negativa (tambien el rotulo del telefono)
+        id: g-montos-self
+        if: ${{ !cancelled() }}
+        run: npm run check:montos:self
+
+      # -- [EA.2.4] LA FICHA DE PANTALLA: las cinco preguntas en el commit que cambia una pantalla --
+      # Revisa desde el ultimo sello (ci-green), NO desde NX_BASE: main no tiene una corrida entera verde y
+      # nx-set-shas cae al commit padre, que pierde los commits de las corridas que la cola cancelo (15 de
+      # las ultimas 30, medido el 2026-12-07). Lo anterior a la regla no se cobra (corte por topologia).
+      - name: Ficha de pantalla, prueba negativa (con el hook commit-msg real)
+        id: g-ficha-self
+        if: ${{ !cancelled() }}
+        run: npm run check:ficha:self
+
+      - name: Ficha de pantalla en los commits que cambian una pantalla (las cinco preguntas)
+        id: g-ficha
+        if: ${{ !cancelled() }}
+        env:
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          if [ "$EVENTO" = "pull_request" ]; then
+            BASE=$(git merge-base origin/main HEAD)
+          else
+            git fetch -q --no-tags origin ci-green:refs/remotes/origin/ci-green || true
+            BASE=$(git rev-parse -q --verify origin/ci-green || echo "$ANTES")
+            BASE=$(git merge-base "$BASE" HEAD || echo "$ANTES")
+          fi
+          npm run --silent check:ficha -- --rango "$BASE..HEAD"
+
+      # -- [EA.2.7] EL TIPO DE PANTALLA: toda pantalla nueva declara el suyo (docs/TIPOS_DE_PANTALLA.md) --
+      - name: Tipo de pantalla, prueba negativa
+        id: g-tipo-pantalla-self
+        if: ${{ !cancelled() }}
+        run: npm run check:tipo-pantalla:self
+
+      - name: Tipo de pantalla (cada pantalla nueva declara el suyo)
+        id: g-tipo-pantalla
+        if: ${{ !cancelled() }}
+        run: npm run --silent check:tipo-pantalla
+
+      # NOTA: solo el :self. check:jornada necesita leer cashbook.business_days de una base VIVA,
+      #       y el runner de GitHub no llega a la LAN. Contra una base efimera diria NO MEDIDO,
+      #       que es verdad pero no sirve de compuerta. Se corre contra prod con PROD_DB_URL.
+      - name: Jornada del libro, prueba negativa (el tope de 36 h se cruza y se nota)
+        id: g-jornada-self
+        if: ${{ !cancelled() }}
+        run: npm run check:jornada:self
+
+      # NOTA: igual que la de arriba, solo el :self. check:gasto-sin-caja lee cashbook.accounts,
+      #       cashbook.business_days y analytics.bank_movement_legs de una base VIVA. Medida contra
+      #       prod el 2026-12-07: NO MEDIDA -- las 9 cajas en cero, 887 salidas de Kepler sin asentar
+      #       por $10,613,931.73 con impuestos desde el 2026-10-27, que NO son culpa del carril sino
+      #       de que el fondo no existe (D-E3, espera a Edgar). Verde ahi seria mentir, y rojo seria
+      #       culpar a alguien de lo que una decision pendiente impide.
+      - name: Gasto de sucursal sin caja, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-gasto-sin-caja-self
+        if: ${{ !cancelled() }}
+        run: npm run check:gasto-sin-caja:self
+
+      # NOTA: tambien solo el :self. check:reposicion-por-caja lee cashbook.accounts y
+      #       finance.expense_sheet{s,_lines} de una base VIVA. Medida contra prod el 2026-12-07:
+      #       NO MEDIDA -- ninguna hoja nacio desde que cada sucursal tiene caja (2026-12-06).
+      #       Lo de antes se DECLARA: 40 hojas, 10 mezclan dos sucursales por $1,024,189.14 con
+      #       impuestos, porque la hoja se agrupa por ZONA y "morelia" son las sucursales 07 y 08.
+      - name: Hoja de gastos por caja, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-repo-x-caja-self
+        if: ${{ !cancelled() }}
+        run: npm run check:reposicion-por-caja:self
+
+      # NOTA: otra vez solo el :self. check:caos-sin-orden lee cashbook.entries y
+      #       cashbook.withdrawal_orders de una base VIVA. Medida contra prod el 2026-12-07:
+      #       NO MEDIDA -- NUNCA se emitio una orden de retiro, asi que no hay piso desde el
+      #       cual exigirla. Lo que hay del otro lado se DECLARA: 199 retiros de CAOS por
+      #       $6,465,570.00 en efectivo, 0 ordenes, 0 arqueos, 0 topes de cajon, y 199 de 199
+      #       sin authorized_by. Control de RLS hecho: mismo conteo con y sin app.tenant_id.
+      - name: Retiro de CAOS sin orden, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-caos-sin-orden-self
+        if: ${{ !cancelled() }}
+        run: npm run check:caos-sin-orden:self
+
+      # -- [AUD.2026-12-07] LAS COMPUERTAS QUE EXISTIAN Y NO CORRIA NADIE, TERCERA PASADA --
+      #
+      # 2026-10-14: 7 de 31. 2026-12-06: 18 de 46. Hoy, sobre las 50 declaradas en package.json:
+      # 13 sin nadie que las corra. Una (check:dev-destino) si corre -- la dispara `npm run dev`;
+      # lo huerfano era su :self. Las 12 restantes entran al catalogo de scripts/compuertas.js,
+      # y aca entra el :self de las que NO necesitan base.
+      #
+      # El criterio se MIDIO, no se supuso: cada :self se corrio apuntando a 127.0.0.1:1. Las que
+      # siguieron verdes son estaticas; las cinco que salieron en 1 (corte-sin-cobro,
+      # proveedor-borrado, cobro-escondido, cobro-monto-desfasado, camioneta-sin-cobro) necesitan
+      # la base, y en este runner mediria el entorno y no el cambio. Esas viven en `npm run check`.
+      #
+      # ⛔ Y NO se agregan aca las compuertas completas que hoy estan en ROJO (k3s con 8 de 178,
+      #    dedup-por-llave con 2, importer-sin-agenda con 3): un CI rojo permanente no lo mira
+      #    nadie. Su rojo se cobra en el push, que lo dirige a quien toco el archivo.
+      - name: Caja sin Control, prueba negativa
+        id: g-caja-control-self
+        if: ${{ !cancelled() }}
+        run: npm run check:caja-sin-control:self
+
+      - name: Caja sin Control (ningun archivo nuevo lee el Access «Control»)
+        id: g-caja-control
+        if: ${{ !cancelled() }}
+        run: npm run check:caja-sin-control
+
+      - name: Dedup por llave, prueba negativa (GOTCHAS §86)
+        id: g-dedup-llave-self
+        if: ${{ !cancelled() }}
+        run: npm run check:dedup-por-llave:self
+
+      - name: Importer sin agenda, prueba negativa
+        id: g-imp-agenda-self
+        if: ${{ !cancelled() }}
+        run: npm run check:importer-sin-agenda:self
+
+      - name: Bandeja residuo, prueba negativa
+        id: g-bandeja-res-self
+        if: ${{ !cancelled() }}
+        run: npm run check:bandeja-residuo:self
+
+      # El candado del destino: `npm run dev` ya lo corre, pero su prueba negativa no la corria
+      # nadie. Es el candado del incidente del 2026-09-24 -- un destino equivocado no falla, 
+      # triunfa en el lugar equivocado -- asi que que sepa decir ROJO se verifica en cada commit.
+      - name: Destino de desarrollo, prueba negativa
+        id: g-dev-destino-self
+        if: ${{ !cancelled() }}
+        run: npm run check:dev-destino:self
+
+      - name: Suite publica, prueba negativa
+        id: g-suite-pub-self
+        if: ${{ !cancelled() }}
+        run: npm run check:suite-publica:self
       - name: Comment gate (comentario que se cierra solo en template/styles)
         id: g-templates
         if: ${{ !cancelled() }}
@@ -1044,6 +1224,7 @@ jobs:
                  libs/finance/src/lib/caos/caos-ingreso-recon.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/reglas.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook.servicio-real.spec.ts \
+                 libs/finance/src/lib/cashbook/apertura-caja-chica.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-caos.carril.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-kepler.carril.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-ventanilla.servicio-real.spec.ts \
@@ -1327,6 +1508,108 @@ jobs:
             echo ""
             echo "Las 65 suites HTTP (\`needsApi: true\`) siguen fuera: necesitan el API arriba."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ⭐⭐ `[ICR.13+13.O3]` El inventario contra Postgres real, y ESTE sí se pone en rojo.
+  #
+  # Medido el 2026-12-04 en la corrida 47408137122 de `main`: dentro de `pruebas-db`, **19 pruebas del
+  # inventario en rojo y 19 saltadas**, con el job en verde. Dos causas: el paso guarda `rc=$?` después de
+  # `| tee` (es el código de `tee`, siempre 0) y el job tiene `continue-on-error`. El 8-dic se cuenta La
+  # Piedad con este código («Inventario 13+13»), así que una prueba roja del inventario tiene que significar algo.
+  #
+  # Qué decide el rojo: `scripts/check-pruebas-del-inventario.js` lee el reporte JSON de vitest. Rojo si
+  # una prueba falla o se SALTA sin estar declarada en `check-pruebas-del-inventario.deuda.json` (cada
+  # una con su motivo y el objetivo que la saca), si un archivo no carga, si no corrió nada, o si una
+  # declarada ya pasa o ya no existe (trinquete: la deuda se borra al pagarse). Antes de usarla se corre
+  # su prueba negativa (`--self`): cada regla rota a propósito tiene que dar rojo.
+  #
+  # ⚠️ Sin `continue-on-error` y FUERA de `sellar` por ahora: pone `main` en rojo, pero no frena `ci-green`.
+  # Meterlo en `needs` de `sellar` frenaría el despliegue de TODO por una prueba del inventario; se decide
+  # cuando acumule corridas verdes en `main`. Antes de soltar algo del inventario, este job se mira.
+  #
+  # Sin semillas y sin la base legacy: el inventario sólo usa `TP_IT_DB`, y así el CI es la MISMA base que
+  # la de prueba local (`dev-bootstrap-empty-db.js` sobre un Postgres vacío). En serie
+  # (`--no-file-parallelism`): en paralelo, varios archivos crean la misma vista o índice en su `beforeAll`
+  # y se interbloquean (medido el 2026-12-04: 33 pruebas saltadas por `deadlock` y `lock timeout`).
+  pruebas-inventario:
+    name: Inventario contra Postgres real (bloquea)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/megadulces_logistica
+      DATABASE_URL_NEW: postgresql://postgres:postgres@localhost:5432/postgres_platform
+      DATABASE_URL_NEW_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/postgres_platform
+      TP_IT_DB: postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform
+      ENABLE_MULTITENANT: 'true'
+      NX_DAEMON: 'false'
+      TZ: America/Mexico_City
+      # De juguete, igual que en `pruebas-db`: la base es efímera y nadie firma nada que salga del runner.
+      JWT_SECRET: 'ci-only-no-firma-nada-fuera-del-runner-de-github-actions-64b'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache de node_modules (clave exacta por package-lock)
+        id: cache-nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.cache-nm.outputs.cache-hit != 'true'
+        run: npm ci
+        env:
+          npm_config_onnxruntime_node_install_cuda: 'skip'
+
+      - name: La compuerta se pone en rojo (prueba negativa)
+        run: node scripts/check-pruebas-del-inventario.js --self
+
+      - name: Crear la base y los roles
+        run: |
+          set -e
+          export PGPASSWORD=postgres
+          psql -h localhost -U postgres -c "CREATE DATABASE megadulces_logistica;"
+          psql -h localhost -U postgres -c "CREATE DATABASE postgres_platform;"
+          psql -h localhost -U postgres -c "CREATE ROLE app_runtime LOGIN PASSWORD 'app_runtime';"
+          psql -h localhost -U postgres -c "CREATE ROLE dev_ro NOLOGIN;"
+
+      - name: Levantar la base multi-tenant desde cero
+        run: |
+          node database/scripts/dev-bootstrap-empty-db.js \
+            --url postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform \
+            --cluster-compartido --max-skips 220
+
+      - name: Pruebas del inventario (todas, en serie)
+        run: |
+          # El código de vitest NO decide (las declaradas lo pondrían rojo siempre): decide la compuerta,
+          # que lee el JSON. Si vitest muere antes de escribirlo, la compuerta no encuentra el archivo y da rojo.
+          npx vitest run --root libs/commercial --no-file-parallelism src/lib/commercial-inventory/ \
+            --reporter=dot --reporter=json --outputFile.json="$GITHUB_WORKSPACE/inventario.json" 2>&1 | tee inventario.log || true
+
+      - name: La compuerta del inventario
+        if: ${{ !cancelled() }}
+        run: node scripts/check-pruebas-del-inventario.js --reporte "$GITHUB_WORKSPACE/inventario.json" | tee -a "$GITHUB_STEP_SUMMARY"
+        # `shell: bash` explícito = `bash -eo pipefail`: el código que cuenta es el de la compuerta, no el de `tee`.
+        shell: bash
 
   sellar:
     name: Sellar CI verde (ci-green)
