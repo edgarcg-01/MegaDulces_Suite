@@ -105,6 +105,15 @@ export interface CapturaRepetida {
  */
 const VIVOS = ['open', 'counting', 'review', 'ready_to_reconcile'] as const;
 
+/** `[ICR.13+13.E6]` El nivel de la escalera que reconoce un SKU exacto y vivo del catálogo al capturar. */
+export const SKU_EXACTO_DEL_CATALOGO = 'catalogo-sku-exacto';
+
+/**
+ * ⭐ `[ICR.13+13.E5]` El lugar de un folio de PRUEBA en la llave (almacén, ritmo): uno que ningún folio real usa, para
+ * que la prueba conviva con el real (ver `openCount`). Deuda con nombre: un ritmo `prueba` propio pide migración.
+ */
+export const RITMO_DEL_FOLIO_DE_PRUEBA = 'trimestral';
+
 /**
  * Un renglón de la lista del supervisor, tal como sale de `listItems`. Se declara acá y no en
  * `libs/contracts` porque todavía no hay contrato de inventario físico: es **deuda con nombre**
@@ -186,6 +195,8 @@ export interface FilaDeProducto {
   unit?: string | null;
   factor?: string | number | null;
   is_primary?: boolean | null;
+  /** `[ICR.13+13.E6]` Sólo en las consultas al catálogo: la fila de `public.products` está borrada (un gemelo viejo). */
+  producto_borrado?: string | Date | null;
 }
 
 /**
@@ -916,9 +927,9 @@ export class InventoryCountService {
    * ⭐ **Exacta antes que normalizada, siempre**: si el código tal cual existe, ése gana, y la
    * normalización nunca puede desviar un escaneo que hoy funciona.
    *
-   * `conSkuGlobal` separa a los dos llamadores: `submitCount` nunca buscó por SKU fuera del
-   * folio (un SKU suelto que casa con otro producto sería un sobrante falso) y `resolveProduct`
-   * sí. Se mantiene cada uno como estaba.
+   * `conSkuGlobal` separa a los dos llamadores: `resolveProduct` busca el SKU en el catálogo junto con el
+   * código de barras; `submitCount` lo busca sólo al FINAL (`[ICR.13+13.E6]`: exacto y de una fila viva),
+   * para que un SKU suelto nunca le gane a un código de barras.
    */
   private async resolverProductoPorCodigo(
     trx: TrxConsultable,
@@ -942,7 +953,7 @@ export class InventoryCountService {
         .andWhere(donde)
         .distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode');
     const enElCatalogo = (donde: FiltroDeCodigo) =>
-      trx('public.products as p').where(donde).distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode');
+      trx('public.products as p').where(donde).distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode', 'p.deleted_at as producto_borrado');
     /**
      * `[ICR.M11]` La tabla de CÓDIGOS, que es donde están los que la gente escanea de verdad:
      * varios por producto, incluido el de la **caja**. El orden de desempate es el mismo que
@@ -966,7 +977,7 @@ export class InventoryCountService {
         .andWhere(donde)
         .orderBy('b.is_primary', 'desc')
         .orderBy('b.factor', 'asc')
-        .distinct('p.id', 'p.sku', 'p.nombre', 'b.barcode', 'b.unit', 'b.factor', 'b.is_primary');
+        .distinct('p.id', 'p.sku', 'p.nombre', 'b.barcode', 'b.unit', 'b.factor', 'b.is_primary', 'p.deleted_at as producto_borrado');
 
     // ── La escalera ───────────────────────────────────────────────────────────────────────
     //
@@ -1021,6 +1032,18 @@ export class InventoryCountService {
         () => enLosCodigosDelCatalogo((qb) => qb.whereRaw(NORM_PB, [norm])),
       ]);
     }
+    /*
+      ⭐ `[ICR.13+13.E6]` **Un SKU EXACTO y vivo del catálogo es una identidad, no un parecido.**
+
+      Medido el 2026-12-08 en La Piedad Abastos: una contadora tecleó un SKU que existe y quedó como «código no
+      identificado», porque al capturar el SKU sólo se buscaba dentro del folio. En preconteo el folio todavía no
+      tiene renglones (la foto se toma al cortar): ahí TODO SKU tecleado caía en no identificados, y en la bodega
+      las cajas se teclean. Va al FINAL de los códigos —ningún escaneo que hoy resuelve cambia de respuesta— y
+      sólo cuenta la fila VIVA (`SKU_EXACTO_DEL_CATALOGO`, abajo): el catálogo trae 887 SKU con una fila borrada
+      gemela (medido ese día: en las 887 hay exactamente una viva).
+    */
+    if (!conSkuGlobal)
+      niveles.push([SKU_EXACTO_DEL_CATALOGO, () => enElCatalogo((qb) => qb.where('p.sku', c))]);
 
     /*
       ⭐⭐ `[ICR.M48]` **Buscar por DESCRIPCIÓN con el buscador bueno, el que ya tiene la suite.**
@@ -1072,7 +1095,11 @@ export class InventoryCountService {
 
     for (const [fuente, consulta] of niveles) {
       const filas = await consulta();
-      const unicos = Array.from(new Map(filas.map((p) => [String(p.id), p])).values());
+      let unicos = Array.from(new Map(filas.map((p) => [String(p.id), p])).values());
+      // `[ICR.13+13.E6]` Un gemelo BORRADO no vuelve ambiguo un código: si queda alguna fila viva, mandan las vivas.
+      // (Las consultas al folio no traen `producto_borrado`: ahí nada cambia.) Y el nivel del SKU sólo acepta vivas.
+      const vivos = unicos.filter((p) => !p.producto_borrado);
+      if (fuente === SKU_EXACTO_DEL_CATALOGO || (unicos.length > 1 && vivos.length >= 1)) unicos = vivos;
       if (unicos.length > 1) this.codigoAmbiguo(c, unicos);
       if (unicos.length === 1) {
         const f = unicos[0];
@@ -1257,14 +1284,25 @@ export class InventoryCountService {
       // Antes el índice parcial permitía UN folio vivo por almacén, punto — así que el
       // diario y el mensual no podían coexistir y los tres ritmos de esta fase eran
       // imposibles. Ahora conviven, uno por ritmo.
-      const ritmo = dto.ritmo || 'adhoc';
+      //
+      // ⭐ `[ICR.13+13.E5]` (Edgar, 2026-12-08, en la prueba de La Piedad Abastos: *«que se pueda tener uno de prueba y
+      // uno real, para que vayan contando la bodega»*). La llave del índice es (almacén, ritmo) y el diálogo no manda
+      // ritmo: la prueba y el real caían los dos en `adhoc` y la prueba le QUITABA el lugar al real. Un folio de prueba
+      // no ajusta nada (no va a Kepler y los reportes lo excluyen), así que toma su propio lugar: el ritmo
+      // `RITMO_DEL_FOLIO_DE_PRUEBA`, que ningún folio real usa (medido en prod el 2026-12-08: los 23 folios son `adhoc`;
+      // `v_count_clock` y los reportes excluyen `es_prueba`). ⚠️ Deuda con nombre: un ritmo propio `prueba` en el CHECK
+      // (`commercial_inv_counts_ritmo_check`) pide migración; hasta entonces la prueba usa éste y lo DECLARA aquí.
+      // Resultado: una prueba viva y un real vivo por almacén, nunca dos pruebas.
+      const ritmo = esPrueba ? RITMO_DEL_FOLIO_DE_PRUEBA : dto.ritmo || 'adhoc';
       const openExisting = await trx('commercial.inventory_counts')
         .where({ warehouse_id: dto.warehouse_id, ritmo })
         .whereIn('status', VIVOS)
         .first();
       if (openExisting)
         throw new ConflictException(
-          `Ya existe un folio ${ritmo} abierto para este almacén (${openExisting.folio}). Ciérralo o cancélalo primero.`,
+          openExisting.es_prueba === true
+            ? `Ya hay un folio de prueba abierto en este almacén (${openExisting.folio}). Ciérralo o cancélalo primero.`
+            : `Ya existe un folio ${ritmo} abierto para este almacén (${openExisting.folio}). Ciérralo o cancélalo primero.`,
         );
 
       // ── [IC.15] ⛔ Y el freno que aflojar el índice OBLIGA a poner ────────────────────
@@ -1412,6 +1450,7 @@ export class InventoryCountService {
         if (stockSource !== 'erp_libro')
           throw new ConflictException('No se puede abrir en preconteo: el corte necesita el libro con negativos de esta sucursal y no tiene renglones.');
         this.logger.log(`[ICR.PB.4] Folio ${folio} abierto EN PRECONTEO para almacén ${wh.code}: sin foto, sin corte, sin congelar.`);
+        await this.asegurarUniversoDelPreconteo(trx, count);
         return {
           stock_source: stockSource,
           expected_negative_items: null,
@@ -1970,6 +2009,7 @@ export class InventoryCountService {
           ),
         );
       if (precontando) await exigirNivelDeLaReserva(trx, countId, uid, dto.bin_id);
+      if (precontando) await this.asegurarUniversoDelPreconteo(trx, count);
 
       /*
         ⛔ `[ICR.13+13.O5]` (D3) **En un 13+13 la captura sólo SUMA, y sólo en la única vuelta.**
@@ -1997,7 +2037,8 @@ export class InventoryCountService {
       const counters = await trx('commercial.inventory_count_assignments')
         .where({ count_id: countId, assignment_role: 'counter' })
         .select('user_id', 'aisle_id');
-      if (counters.length && !counters.some((a) => a.user_id === uid)) {
+      // ⛔ `[ICR.13+13.E14]` En un 13+13 sin contadores nadie captura: no hay «modo abierto».
+      if ((counters.length || es1313(count)) && !counters.some((a) => a.user_id === uid)) {
         throw new ForbiddenException(
           'No estás asignado como contador de este folio.',
         );
@@ -4037,6 +4078,7 @@ ${cal.nota}` : cal.nota } : {}),
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     return this.tk.run(async (trx) => {
       const count = await this.getCountOrThrow(trx, countId);
+      await this.asegurarUniversoDelPreconteo(trx, count);
       if (count.stock_source === 'inventory') {
         return trx('commercial.inventory_count_items as i')
           .leftJoin('inventory.products as ip', 'ip.sku', 'i.product_sku')
@@ -4085,7 +4127,8 @@ ${cal.nota}` : cal.nota } : {}),
   ): Promise<ResultadoDelBuscador> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     return this.tk.run(async (trx) => {
-      await this.getCountOrThrow(trx, countId);
+      const count = await this.getCountOrThrow(trx, countId);
+      await this.asegurarUniversoDelPreconteo(trx, count);
       return buscarEnElFolio(trx, { countId, q, aisleId, limit });
     });
   }
@@ -4958,10 +5001,15 @@ ${cal.nota}` : cal.nota } : {}),
             this.select(trx.raw('1'))
               .from('commercial.inventory_count_assignments as a')
               .whereRaw('a.count_id = c.id AND a.assignment_role = ? AND a.user_id = ?', ['counter', uid]);
-          }).orWhereNotExists(function () {
-            this.select(trx.raw('1'))
-              .from('commercial.inventory_count_assignments as a2')
-              .whereRaw(`a2.count_id = c.id AND a2.assignment_role = 'counter'`);
+          }).orWhere(function () {
+            // ⛔ `[ICR.13+13.E14]` El «modo abierto» (folio sin contadores = lo cuenta cualquiera con CONTAR) es del
+            // inventario de dos vueltas. En un 13+13 el equipo ES la asignación: un folio que se quedó sin contadores se
+            // le ofrecía a toda la empresa (medido el 2026-12-08: una persona ajena a la prueba lo veía en «Contar»).
+            this.whereNotExists(function () {
+              this.select(trx.raw('1'))
+                .from('commercial.inventory_count_assignments as a2')
+                .whereRaw(`a2.count_id = c.id AND a2.assignment_role = 'counter'`);
+            }).andWhereRaw(`COALESCE(to_jsonb(c)->>'method', 'dos_vueltas') <> ?`, [METODO_13_13]);
           });
         })
         .select(
@@ -5159,6 +5207,26 @@ ${cal.nota}` : cal.nota } : {}),
    * (`LINEA_PROMOCIONES_MKT`) en la sucursal del almacén. Sin la vista o sin clave de Kepler: ninguno
    * (se avisa en el log; no se inventa).
    */
+  /** `[ICR.PB.4b]` Folios en preconteo cuyo universo ya se sembró en este proceso (la siembra es idempotente). */
+  private readonly preconteoSembrado = new Set<string>();
+
+  /**
+   * ⛔ `[ICR.PB.4b]` (2026-12-08, preconteo real de La Piedad Abastos) **Un folio en preconteo nacía SIN renglones**: la
+   * foto se toma al cortar, y con ella los productos. Así el buscador del contador («El mapa no tiene productos en BA…»),
+   * el catálogo sin red y la captura por SKU no tenían contra qué buscar. Se siembra el mismo universo que sembrará el
+   * corte (libro ∪ productos del mapa, sin promociones) con teórico 0 —no hay foto: no se inventa uno— y sin pisar nada.
+   * El motor no escribe en preconteo y al cortar `sembrarFotoDelLibro(alCortar)` pone el teórico de la foto a todos.
+   */
+  private async asegurarUniversoDelPreconteo(trx: Knex.Transaction, count: { id: string; warehouse_id: string; status?: string | null; method?: string | null; cut_at?: unknown }): Promise<void> {
+    if (!enPreconteo(count) || this.preconteoSembrado.has(count.id)) return;
+    const wh = await trx('commercial.warehouses').where({ id: count.warehouse_id }).first();
+    if (!wh) return;
+    const promociones = await this.productosDePromocion(trx, wh);
+    const n = await sembrarFotoDelLibro(trx, { countId: count.id, warehouseId: count.warehouse_id, promociones, subsetIds: null, alCortar: false, sinTeorico: true });
+    this.preconteoSembrado.add(count.id);
+    this.logger.log(`[ICR.PB.4b] folio ${count.id}: universo del preconteo sembrado sin teórico (${n} renglones nuevos).`);
+  }
+
   private async productosDePromocion(trx: Knex.Transaction, wh: { kepler_code?: string | null }): Promise<string[]> {
     if (!wh.kepler_code) return [];
     const { rows: hay } = await trx.raw(`SELECT to_regclass('analytics.v_erp_product_lines') IS NOT NULL AS ok`);
@@ -6513,7 +6581,8 @@ ${cal.nota}` : cal.nota } : {}),
       const counters = await trx('commercial.inventory_count_assignments')
         .where({ count_id: countId, assignment_role: 'counter' })
         .select('user_id');
-      if (counters.length && !counters.some((a) => a.user_id === uid))
+      // ⛔ `[ICR.13+13.E14]` En un 13+13 sin contadores nadie inicia sesión de conteo: no hay «modo abierto».
+      if ((counters.length || es1313(count)) && !counters.some((a) => a.user_id === uid))
         throw new ForbiddenException('No estás asignado como contador de este folio.');
 
       const pass = Number(count.current_pass) || 1;

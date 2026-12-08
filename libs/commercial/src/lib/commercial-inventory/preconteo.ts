@@ -89,6 +89,11 @@ export interface FotoDelLibro {
    * corte vale 0 al corte, no lo que valía cuando alguien lo encontró.
    */
   alCortar: boolean;
+  /**
+   * `[ICR.PB.4b]` `true` = sembrar el UNIVERSO del preconteo: los mismos productos, con teórico 0 (no hay foto todavía)
+   * y sin pisar lo que ya exista. Al cortar, `alCortar` pone el teórico de la foto a todos.
+   */
+  sinTeorico?: boolean;
 }
 
 /**
@@ -134,7 +139,7 @@ export async function sembrarFotoDelLibro(trx: Knex.Transaction, f: FotoDelLibro
      INSERT INTO commercial.inventory_count_items
        (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status,
         unit_label, unit_factor, unit_source)
-     SELECT un.tenant_id, ?, un.product_id, NULL::uuid, NULL::text, un.expected, 'pending',
+     SELECT un.tenant_id, ?, un.product_id, NULL::uuid, NULL::text, ${f.sinTeorico ? '0' : 'un.expected'}, 'pending',
             NULL, un.factor, un.unit_source
        FROM universo un
       WHERE NOT (un.product_id = ANY(?::uuid[]))
@@ -145,7 +150,7 @@ export async function sembrarFotoDelLibro(trx: Knex.Transaction, f: FotoDelLibro
                 unit_factor  = COALESCE(EXCLUDED.unit_factor, commercial.inventory_count_items.unit_factor),
                 unit_source  = COALESCE(EXCLUDED.unit_source, commercial.inventory_count_items.unit_source),
                 updated_at   = now()`
-       : ''}`,
+       : f.sinTeorico ? 'ON CONFLICT (tenant_id, count_id, product_id) DO NOTHING' : ''}`,
     subset
       ? [f.warehouseId, f.warehouseId, f.warehouseId, f.countId, f.promociones, f.subsetIds]
       : [f.warehouseId, f.warehouseId, f.warehouseId, f.countId, f.promociones],
