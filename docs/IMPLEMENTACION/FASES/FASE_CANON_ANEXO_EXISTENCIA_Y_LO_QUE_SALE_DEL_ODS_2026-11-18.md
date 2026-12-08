@@ -615,3 +615,33 @@ contaba `computed_at`, que en la vista es cuándo la réplica copió la fila. La
 el aviso habría dicho miles sin que hubiera uno. Se corrigió en el mismo frente: cuenta por `id_movimiento`. Al
 medirlo apareció que «Kepler · Tesorería» ya contaba todo cada 30 min (`now() AS computed_at`): `[CANON.7.10]`,
 `AUD-DAT.36`.
+
+### 6.3 Las tres de talla S, medidas antes de tocarlas (`[CANON.7.11]`, 2026-12-07)
+
+**`--source=branch` — se borró.** Ningún horario la usaba: ni el `crontab` de `feeds-cron`, ni los manifiestos de
+`ingesta`, ni los CronJobs (medido en `md`). No vivía en dos importers sino en **once**; en los once queda sólo la
+lectura de `kepler_ods`, con el mismo SQL y los mismos parámetros.
+
+**El refresco nocturno de Wincaja — ⛔ NO se retira; la tabla de arriba se equivocó dos veces.**
+
+| Decía | Medido (prod, sólo lectura) |
+|---|---|
+| «último dato importado el 29-sep» | `analytics.mv_wincaja_sales_daily` llega al **6-dic**: la sucursal **22** sigue cargando (4 renglones después del 29-sep). Las otras 17 terminan entre oct-2025 y el 18-sep-2026 |
+| «recalcula 69 días seguidos lo mismo» | su definición cruza `product_label_prices` (la caja de cada producto, viva: último cambio el 7-dic 17:36) y corta en `now()`. Refrescarla **sí cambia** su contenido |
+
+Retirarla congelaría la caja con la que se convierte toda la historia de Wincaja y dejaría fuera lo que siga llegando
+de la 22. Para retirarla de verdad hace falta decidir **dos cosas que no son de código**: si la historia de Wincaja se
+convierte con la caja **de hoy** o con la del día de la venta, y qué es lo que todavía carga la 22. Hasta entonces el
+refresco se queda.
+
+**Tickets en vivo por evento — la latencia ya no es obstáculo.** Medido el 7-dic a las 18:03, en tres muestras con
+20 s de separación:
+
+- `store-poller` tarda, desde la hora del ticket hasta que lo empuja, **45 s** (p50), **70 s** (p90) y **84 s** (p99),
+  sobre 296 tickets de la última hora.
+- De los 188 tickets que el poller empujó en los últimos 40 min, **188 ya estaban en `kepler_ods.kdm1`**, también los
+  de 0–2 min. En sentido contrario, de los 52–58 tickets del ODS de los últimos 15 min, el poller no tenía **0, 0 y 1**.
+
+El ODS llega igual o antes que el poller. Lo que falta para retirarlo no es latencia sino diseño: el aviso por
+WebSocket a `/tienda/live` cuando el carril del ODS trae un ticket nuevo (talla M, el primitivo «por cambio» del
+punto 8 del anexo de retiro).
