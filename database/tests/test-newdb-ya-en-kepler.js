@@ -271,7 +271,7 @@ const { docsYaEnKepler, docsYaEnKeplerSql, motivoYaEnKepler, ligarAOcDeKepler } 
       const sv = Servicio ? Object.create(Servicio.prototype) : null;
       if (sv) {
         Object.assign(sv, {
-          logger: { log() {}, warn(m) { avisos.push(String(m)); }, error(m) { avisos.push(String(m)); }, debug() {} },
+          logger: { log: () => undefined, warn(m) { avisos.push(String(m)); }, error(m) { avisos.push(String(m)); }, debug: () => undefined },
           tenantCtx: { requireTenantId: () => T, get: () => ({ tenantId: T, userId: U }) },
           tk: { run: (fn) => trx.transaction(fn) }, // cada llamada en su punto de guardado, como una petición
         });
@@ -307,7 +307,8 @@ const { docsYaEnKepler, docsYaEnKeplerSql, motivoYaEnKepler, ligarAOcDeKepler } 
         avisos.length = 0;
         // Las tres tareas que el lazo lanza sin esperar (`void`) se apagan en esta instancia: una
         // reintentaría escribir en Kepler, y las otras correrían después del ROLLBACK.
-        Object.assign(sv, { marcarRecibidasSegunKepler: async () => {}, reintentarKepler: async () => {}, limpiarComprasSinDocumento: async () => {} });
+        const apagada = async () => undefined;
+        Object.assign(sv, { marcarRecibidasSegunKepler: apagada, reintentarKepler: apagada, limpiarComprasSinDocumento: apagada });
         await sv.asociarOcDeKepler(T);
         const h2d = await fila(H2);
         ok(h2d.estado === 'ordered' && h2d.oc_folio === oh && !avisos.some((m) => /PQ\.25/.test(m)),
