@@ -626,13 +626,13 @@ lectura de `kepler_ods`, con el mismo SQL y los mismos parámetros.
 
 | Decía | Medido (prod, sólo lectura) |
 |---|---|
-| «último dato importado el 29-sep» | `analytics.mv_wincaja_sales_daily` llega al **6-dic**: la sucursal **22** sigue cargando (4 renglones después del 29-sep). Las otras 17 terminan entre oct-2025 y el 18-sep-2026 |
+| «último dato importado el 29-sep» | ✅ **cierto**: la última importación de `wincaja.maestro_mov_almacen` es del 29-sep a las 12:05. ⚠️ Pero la matvista llega al **6-dic**: son 4 renglones de la 22 con fecha **futura** (2026-12-06, de esa misma carga) que el corte en `now()` deja entrar cuando llega su día; la 10 trae otros 4 con fecha 2029-08-03. *Corregido el mismo día: la primera versión de este renglón decía «la 22 sigue cargando»; la fecha de importación lo desmiente.* |
 | «recalcula 69 días seguidos lo mismo» | su definición cruza `product_label_prices` (la caja de cada producto, viva: último cambio el 7-dic 17:36) y corta en `now()`. Refrescarla **sí cambia** su contenido |
 
-Retirarla congelaría la caja con la que se convierte toda la historia de Wincaja y dejaría fuera lo que siga llegando
-de la 22. Para retirarla de verdad hace falta decidir **dos cosas que no son de código**: si la historia de Wincaja se
-convierte con la caja **de hoy** o con la del día de la venta, y qué es lo que todavía carga la 22. Hasta entonces el
-refresco se queda.
+Retirarla congelaría la caja con la que se convierte toda la historia de Wincaja, y las fechas futuras entrarían o no
+según el día del último refresco. Para retirarla de verdad hace falta **una decisión que no es de código** —si la
+historia de Wincaja se convierte con la caja **de hoy** o con la del día de la venta— y **sacar las fechas futuras**
+(ningún ticket es de 2029: son error de captura). Hasta entonces el refresco se queda.
 
 **Tickets en vivo por evento — la latencia ya no es obstáculo.** Medido el 7-dic a las 18:03, en tres muestras con
 20 s de separación:
