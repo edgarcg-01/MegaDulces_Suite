@@ -15,6 +15,9 @@ import type { ComprobacionEnLaCola, EstadoKeplerDelGasto, PistaCancelada, Cancel
 import { faltaEnLaNotaDeRevision } from '@megadulces/contracts';
 // `[PGP.123]` G.UI.1d — La pista de cada cancelada (el dinero y la recaptura), en lote.
 import { pistasDeCanceladas } from './pista-cancelada';
+// `[PGP.122.23]` La cancelación de la solicitud, para «Mis gastos»: la misma lectura que la lista de quien autoriza.
+import { cancelacionesDeLosVales } from './solicitud-kepler/cancelacion-solicitud.lectura';
+import { KIND_CANCELACION_SOLICITUD, type CancelacionDelVale } from '@megadulces/contracts';
 // [GX.17] La agrupacion de la pantalla de Aprobacion vive aparte, sin knex, porque decide
 // QUE VE quien firma y eso se prueba sin base.
 import { agruparParaAprobacion, type AgrupadoAprobacion, type ExpedientePendiente, type GrupoAprobacion } from './aprobacion-agrupar';
@@ -3404,14 +3407,20 @@ export class ExpenseProofsService {
     const limpio = String(id ?? '').trim().toLowerCase();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(limpio)) throw new BadRequestException('Identificador de vale inválido');
     if (!this.comprobacionGasto) throw new ServiceUnavailableException('La comprobación del gasto en Kepler no está cargada en este servidor');
-    const { v, yo } = await this.tk.run(async (trx) => ({
+    const { v, yo, cancelacion } = await this.tk.run(async (trx) => ({
       v: await trx('finance.expense_proofs').where({ id: limpio }).first('status', 'created_by', 'evidencia_por') as
         { status: string; created_by: string | null; evidencia_por: string | null } | undefined,
       yo: await this.identidadConNombre(trx, quien),
+      // `[PGP.122.23]` ¿Su cancelación espera autorización? Generar el gasto ahora le cerraría la puerta: Kepler no deja
+      // cancelar una solicitud con su gasto vivo (DS40).
+      cancelacion: await trx('finance.proposed_actions')
+        .where({ tenant_id: this.tenantCtx.requireTenantId(), kind: KIND_CANCELACION_SOLICITUD, estado: 'pending_approval' })
+        .whereRaw(`payload->>'proof_id' = ?`, [limpio]).first('id') as { id: string } | undefined,
     }));
     if (!v) throw new NotFoundException('El vale no existe');
     if (!esAprobador && !esDuenoDelVale(v, yo)) throw new ForbiddenException('Sólo quien pidió el gasto o quien aprueba gastos puede generarlo en Kepler.');
     if (v.status !== 'validada') throw new ConflictException('Sólo un vale validado tiene gasto que generar en Kepler');
+    if (cancelacion) throw new ConflictException('Pidieron cancelar esta solicitud: primero se autoriza o no la cancelación (Aprobación › Solicitudes · cancelaciones), y después se genera su gasto.');
     // G.16: «Ya lo comparé» viaja tal cual; el servicio sólo lo toma si el vale trae una lectura distinta (DG12).
     return this.comprobacionGasto.generar(limpio, String(yo.full_name || yo.username || '').trim() || 'sistema', { lecturaComparada: opciones.lecturaComparada === true });
   }
@@ -3421,6 +3430,33 @@ export class ExpenseProofsService {
    * respuesta que la cola (`enLaCola`) para sus vales validados sin gasto. Nunca lanza: si no se pudo calcular, la
    * fila no trae el campo y la pantalla no ofrece el botón.
    */
+  /**
+   * `[PGP.122.23]` La identidad de quien decide, resuelta con el padrón (la misma de «nadie decide su propio vale»), para
+   * las cancelaciones de solicitudes, que viven en su propio servicio. No se copia la resolución: se presta.
+   */
+  async identidadDe(quien: IdentidadQueDecide): Promise<IdentidadQueDecide> {
+    return this.tk.run((trx) => this.identidadConNombre(trx, quien));
+  }
+
+  /**
+   * `[PGP.122.23]` A cada vale de «Mis gastos», cómo va su cancelación: si se le ofrece cancelar y por cuál puerta, la
+   * pedida, la cancelada o la que no se autorizó. Nunca lanza: si no se pudo leer, la fila no trae el campo y la
+   * pantalla no ofrece cancelar (no afirma que se puede).
+   */
+  async conCancelacion<T extends object>(rows: T[], quien: IdentidadQueDecide): Promise<Array<T & { cancelacion?: CancelacionDelVale }>> {
+    const ids = rows.map((r) => String((r as Record<string, unknown>)['id'] ?? '')).filter(Boolean);
+    if (!ids.length) return rows;
+    const mapa = await this.tk.run((trx) => cancelacionesDeLosVales(trx, this.tenantCtx.requireTenantId(), ids, quien)).catch((e) => {
+      this.logger.warn(`mis gastos: no se pudo leer la cancelación de ${ids.length} vales: ${(e as Error).message}`);
+      return null;
+    });
+    if (!mapa) return rows;
+    return rows.map((r) => {
+      const c = mapa.get(String((r as Record<string, unknown>)['id'] ?? ''));
+      return c ? { ...r, cancelacion: c } : r;
+    });
+  }
+
   async conGastoKepler<T extends object>(rows: T[]): Promise<Array<T & { gasto_kepler?: ComprobacionEnLaCola | null }>> {
     const campo = (r: T, k: 'id' | 'status'): string => String((r as Record<string, unknown>)[k] ?? '');
     const ids = rows.filter((r) => campo(r, 'status') === 'validada').map((r) => campo(r, 'id')).filter(Boolean);

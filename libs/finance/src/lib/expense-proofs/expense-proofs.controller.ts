@@ -131,7 +131,9 @@ export class ExpenseProofsController {
       this.svc.valesAsignados(req?.user?.username, 50, search),
     ]);
     // `[PGP.123]` G.14: a sus vales validados sin gasto, lo que necesita «Generar gasto» (la misma respuesta que la cola).
-    return { ...propio, rows: await this.svc.conGastoKepler(propio.rows), asignados: asignados.vales, asignados_truncados: asignados.truncado };
+    // `[PGP.122.23]` Y a cada vale, cómo va su cancelación (si se le ofrece cancelar, la pedida, la cancelada).
+    const rows = await this.svc.conCancelacion(await this.svc.conGastoKepler(propio.rows), quienDecide(req));
+    return { ...propio, rows, asignados: asignados.vales, asignados_truncados: asignados.truncado };
   }
 
   @Get('resumen')
