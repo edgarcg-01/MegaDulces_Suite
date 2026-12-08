@@ -73,6 +73,52 @@ compuerta había visto:
   Probado: 65 pruebas verdes, con control negativo —comparar contra la cuenta vieja en **2,376**
   combinaciones, de las que **2,352 se ponen rojas** si la regla se rompe.
 
+#### ⛔⛔ El croquis ya estaba en el módulo… y no se dibujaba en 7 de 8 almacenes
+
+Medido en prod el **2026-12-07**, sobre **todas** las piezas de croquis de la empresa:
+
+| | |
+|---|---:|
+| Piezas (`commercial.warehouse_fixtures`) | **22** |
+| Caras (`commercial.warehouse_fixture_faces`) | **34** |
+| Caras **acomodadas** (con `fila`, `columna` y `mira`) | **6** |
+| Almacenes donde el croquis se dibujaba | **1 de 8** |
+| Cabeceras acomodadas | **0 de 9** |
+| La Piedad Abastos (02), el piloto | 4 caras, **0 acomodadas** |
+
+Las 6 caras acomodadas son los pasillos A, B y C de la tienda de **Padre Hidalgo**, puestos a mano
+por una persona. `hayCroquis()` exigía que alguien hubiera acomodado, así que **en los otros siete
+almacenes la pantalla nunca mostró el croquis** — y encima pintaba el aviso «Este mapa dibuja todo
+como pasillos», que era cierto pero no decía por qué.
+
+⭐ **La forma de la planta de Padre Hidalgo es el control del acomodo propuesto**: los anaqueles
+ocupan **dos renglones** con el corredor en medio, y **dos pasillos seguidos comparten renglón**
+espalda con espalda (su fila 2 lleva los pares de C y los nones de B). Es la topología de una tienda
+de verdad, y es exactamente la que propone `acomodoPropuesto()`.
+
+⛔ Lo que **no** se puede derivar es el **orden** de los pasillos dentro de la tienda: Padre Hidalgo
+lo tiene al revés del alfabeto porque alguien lo arrastró así, y eso no está en ningún dato. Por eso
+el dibujo derivado se rotula **«Acomodo propuesto»** y sólo se usa donde **no hay ni una** cara
+acomodada: donde alguien acomodó, manda lo que acomodó (ADR-056).
+
+- ✅ **`[UB.CR.3.5]`** El croquis **ya no espera** a las ubicaciones. *Medido al cambiar a Abastos:
+  `warehouse/locations` 254 ms y `warehouse/locations/fixtures` arrancando en el ms 262 para tardar
+  138 más: **400 ms, de los que 138 eran cola**.* Ahora las dos preguntas salen juntas siempre que ya
+  se sepa de qué almacén se habla, con folio propio para que una respuesta vieja no pise a la nueva.
+  ⚠️ **El después queda NO MEDIDO** hasta que el cambio esté en prod.
+- ✅ **`[UB.CR.3.6]`** Defecto encontrado al medir: **cambiar de zona dejaba el croquis de la otra**.
+  El croquis se pide por zona y `pickZona` no lo volvía a pedir; `piezasDeZona()` filtraba todas,
+  `hayCroquis()` caía en falso y **el croquis desaparecía sin decir nada**. Le pasaba a la 02 y a la
+  04, que tienen piezas en las dos zonas.
+- ✅ **`[UB.CR.1.5]` + `[UB.CR.3.7]`** `acomodoPropuesto()` y `carasConAcomodoPropuesto()` en `libs/contracts`
+  (ADR-056: el primitivo vive en `libs/`, no en la pantalla), con la pantalla declarando que lo que
+  ve es una propuesta. Probado: **79 verdes**, con control negativo ejercido —si se quita el candado
+  que respeta lo acomodado a mano, la prueba se pone roja.
+- ✅ **`[UB.CR.3.8]`** Cada tipo de mueble con **su silueta**: anaquel, cabecera, isla, caja y
+  mostrador dejan de dibujarse idénticos. Por forma, **no por color**: la forma dice *qué es* y el
+  relleno de los cuadros dice *cómo le va*, que son dos canales y no deben competir. De paso se
+  retiró el `--action` que marcaba «mueble de dos caras» (el color de acción es del botón principal).
+
 ---
 
 ## 1. Qué problema resuelve
@@ -138,6 +184,7 @@ partida del recorrido es parte del trabajo (D3).
 | UB.CR.1.2 | **Armado de la rejilla**: de la lista de ubicaciones a filas y columnas, con huecos donde el almacén no es rectangular | ⬜ | un pasillo con racks faltantes no corre los demás |
 | UB.CR.1.3 | **Métrica por celda**: cuántos productos, clase dominante, unidades que salen, y **qué se desconoce** | ⬜ | una celda sin asignación devuelve `desconocido`, no cero |
 | UB.CR.1.4 | **Diagnóstico «el acomodo no sigue la velocidad»**, con su cifra y su universo | ⬜ | reproduce la tabla del §1 sobre datos de prueba |
+| UB.CR.1.5 | **Acomodo propuesto**: de las piezas y sus caras a una planta dibujable, sin pedirle nada a nadie. Sólo donde no hay NI UNA cara acomodada | ✅ | reproduce la topología que una persona acomodó a mano en Padre Hidalgo; control negativo: con una cara acomodada no propone nada |
 
 ### C2 · API
 
@@ -157,6 +204,15 @@ reacomodo se ejecuta, **ahí sí** entra con prueba obligatoria contra base real
 | UB.CR.3.2 | **Las capas de color**: movimiento, antigüedad, vacío/ocupado. Una a la vez, con leyenda | ⬜ | — | — |
 | UB.CR.3.3 | **El detalle de la celda**, en ventana encima, sin salir del mapa | ⬜ | — | — |
 | UB.CR.3.4 | **Modo isométrico** en escritorio, del mismo dato, como forma de dibujo | ⬜ | — | — |
+| UB.CR.3.5 | **El croquis deja de esperar** a las ubicaciones: las dos preguntas salen juntas | ✅ | — | 400 ms medidos → después NO MEDIDO hasta prod |
+| UB.CR.3.6 | **El croquis sigue a la zona**: antes desaparecía sin decir nada al cambiar de zona | ✅ | — | sin fallas nuevas |
+| UB.CR.3.7 | **Se dibuja el acomodo propuesto**, rotulado como propuesta y con marco punteado | ✅ | `tablero` | sin fallas nuevas |
+| UB.CR.3.8 | **Una silueta por tipo de mueble** (anaquel, cabecera, isla, caja, mostrador), por forma y no por color | ✅ | — | sin fallas nuevas |
+| UB.CR.3.9 | 🔴 **El croquis dibujaba cada anaquel en una columna vertical**: `--ub-cols` sólo se declaraba dentro de la rejilla de pasillos | ✅ | — | sin fallas nuevas; **la pantalla viva NO MEDIDA** |
+| UB.CR.3.10 | 🔴 **El fallo de lectura del croquis se leía como «este almacén no tiene croquis»**, con un botón que escribe encima | ✅ | — | sin fallas nuevas |
+| UB.CR.3.11 | 🔴 **El croquis prometía flechas y no tiene `keydown`**: se quitó la promesa | ✅ | — | sin fallas nuevas |
+| UB.CR.3.12 | 🔴 **El `[hidden]` del mapa no escondía nada** (un `display` de autor le gana al del navegador) | ✅ | — | sin fallas nuevas |
+| UB.CR.3.13 | **La entrada en frío pedía las ubicaciones dos veces** (~646 ms contra el presupuesto de 500) | ✅ | — | **el después NO MEDIDO** hasta prod |
 
 Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 
@@ -216,3 +272,5 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-07 | Anexo escrito con la métrica medida el mismo día; espera D1 | Claude |
+| 2026-12-07 | Medido que el croquis sólo se dibujaba en 1 de 8 almacenes (6 caras acomodadas de 34). `[UB.CR.3.5]` sin cascada · `[UB.CR.3.6]` el croquis sigue a la zona · `[UB.CR.1.5]` + `[UB.CR.3.7]` acomodo propuesto · `[UB.CR.3.8]` una silueta por tipo de mueble | Claude |
+| 2026-12-07 | Auditoría de diseño de la pantalla entera: **4 🔴**, los cuatro verificados en el código y arreglados (`[UB.CR.3.9]`–`[UB.CR.3.12]`). Dos eran de `[UB.PL.11]` y el acomodo propuesto los habría repartido de 1 almacén a 6. Más `[UB.CR.3.13]`, que corrige lo afirmado al cerrar `[UB.CR.3.5]` | Claude |

@@ -20,6 +20,7 @@ import {
   LOCATION_LEVEL_MAX,
   acomodarCara,
   caraColocada,
+  carasConAcomodoPropuesto,
   nombreDeCara,
   nombrePieza,
   plantaDeCaras,
@@ -52,7 +53,7 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { UbicacionesCapturaComponent } from './ubicaciones-captura.component';
 import { UbicacionesCarretasComponent } from './ubicaciones-carretas.component';
-import { elegirAlmacen, guardarAlmacenPreferido, rolloRecordado } from '../shared/almacen-preferido';
+import { almacenPreferido, elegirAlmacen, guardarAlmacenPreferido, rolloRecordado } from '../shared/almacen-preferido';
 import { AndenCartelComponent, type CartelUbicacion, type FormatoCartel } from '../anden/components/anden-cartel.component';
 import { ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
 import { UbicacionesEtiquetasNivelComponent } from '../components/ubicaciones-etiquetas-nivel.component';
@@ -107,6 +108,8 @@ interface CaraDibujable {
   nombre: string;
   frente: Fila | null;
   pasillo: string | null;
+  /** `[UB.CR.3.8]` Qué mueble es. Un anaquel y una cabecera no se dibujan igual porque no lo son. */
+  tipo: FixtureKind;
 }
 
 /** Un mueble del croquis: una o dos caras en la misma celda, espalda con espalda. */
@@ -115,6 +118,8 @@ interface MuebleDibujable {
 
   caras: CaraDibujable[];
   aria: string;
+  /** `[UB.CR.3.8]` El tipo del mueble: la forma que lo dibuja. */
+  tipo: FixtureKind;
 }
 
 interface RenglonDibujable {
@@ -408,19 +413,42 @@ export function nombresDeCarasSinLugar(
                    y cada cara trae los racks de SU letra. El corredor no es una pieza: es el aire
                    entre dos renglones, y se rotula con las letras que lo tocan. -->
               @if (!acomodando() && hayCroquis()) {
-                <div class="ub-croquis" role="group" aria-label="Croquis de la sucursal: flechas para moverse, Enter para ver el rack">
+                <!-- [UB.CR.3.7] Un croquis que nadie acomodó se dibuja igual, y dice que es una
+                     propuesta: un dibujo propuesto que se presente como el real es una afirmación
+                     que nadie hizo (ADR-056). -->
+                @if (croquisPropuesto()) {
+                  <p class="ub-propuesto" role="note">
+                    <i class="pi pi-info-circle" aria-hidden="true"></i>
+                    <span>Acomodo propuesto: los pasillos en orden. Acomódalo para dejar el de {{ data()?.warehouse?.name }}.</span>
+                  </p>
+                }
+                <!-- ⛔ [UB.CR.3.11] El rótulo decía «flechas para moverse» y el croquis NO tiene
+                     (keydown): quien usa lector recibía una instrucción falsa. Las flechas viven
+                     en el mapa de pasillos de abajo, y eso es lo que dice ahora. -->
+                <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" role="group" aria-label="Croquis de la sucursal: toca un rack para ver sus niveles">
                   @for (renglon of croquisDibujable(); track renglon.fila; let ri = $index) {
                     @if (ri > 0) {
                       <div class="ub-via" aria-hidden="true"><span>{{ renglon.corredor || 'corredor' }}</span></div>
                     }
                     <div class="ub-cro-fila">
                       @for (m of renglon.muebles; track m.columna) {
-                        <section class="ub-mueble" [class.doble]="m.caras.length > 1" [attr.aria-label]="m.aria">
+                        <!-- [UB.CR.3.8] Cada mueble con la forma de lo que es: un anaquel largo no
+                             se lee igual que una cabecera, una isla o una caja, y hasta hoy los
+                             cuatro se dibujaban idénticos. La forma dice QUÉ es; el relleno de los
+                             cuadros dice cómo le va. Son dos canales distintos y no compiten. -->
+                        <section class="ub-mueble ub-m-{{ m.tipo }}" [class.doble]="m.caras.length > 1" [attr.aria-label]="m.aria">
                           @for (cara of m.caras; track cara.id) {
                             <div class="ub-cara-bloque">
                               <h3 class="ub-ph">{{ cara.nombre }}</h3>
                               @if (cara.frente; as fr) {
-                                <div class="ub-frente">
+                                <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
+                                     .ub-corredor, que vive dentro de la rejilla de pasillos. El
+                                     croquis consumía la misma regla sin tener quién se la diera, así
+                                     que grid-template-columns caía a none y **el anaquel se
+                                     dibujaba en una columna vertical**. La forma del mueble la decide
+                                     esta rejilla: sin esto, [UB.CR.3.8] dibuja siluetas de algo que
+                                     no es un anaquel. -->
+                                <div class="ub-frente" [style.--ub-cols]="fr.celdas.length">
                                   <div class="ub-nums">@for (c of fr.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
                                   <div class="ub-celdas">
                                     @for (c of fr.celdas; track c.rack) {
@@ -490,7 +518,11 @@ export function nombresDeCarasSinLugar(
                 <!-- [UB.PL] La salida para que el mapa deje de ser una rejilla: se arma de lo que YA
                      existe, sin recapturar ni borrar nada. -->
                 @if (puedeGestionar()) {
-                  @if (!piezasDeZona().length) {
+                  <!-- ⛔ [UB.CR.3.10] Con el croquis sin leer no se afirma nada del almacén: lo que se
+                       sabe es que no se pudo leer, y eso ya lo dice croquisErr. Ofrecer aquí un
+                       botón que ESCRIBE sobre esa afirmación falsa es cómo alguien derivaría piezas
+                       sobre un almacén que ya las tenía. -->
+                  @if (!piezasDeZona().length && !croquisErr()) {
                     <p class="ub-note">
                       <i class="pi pi-info-circle" aria-hidden="true"></i>
                       <span>Este mapa dibuja todo como pasillos. Si {{ data()?.warehouse?.name }} tiene cabeceras, islas o cajas, el croquis las muestra como son.</span>
@@ -511,7 +543,9 @@ export function nombresDeCarasSinLugar(
                     }
                     <p class="ub-note">
                       <i class="pi pi-th-large" aria-hidden="true"></i>
-                      <span>{{ acomodando() ? 'Acomodando la planta: dónde está cada mueble.' : 'El croquis dibuja la tienda como es, cuando cada pieza tiene su lugar.' }}</span>
+                      <!-- [UB.CR.3.7] Ya no dice «cuando cada pieza tiene su lugar»: con la propuesta
+                           dibujada eso afirmaba lo contrario de lo que se está viendo. -->
+                      <span>{{ acomodando() ? 'Acomodando la planta: dónde está cada mueble.' : (croquisPropuesto() ? 'Acomódalo una vez y el croquis queda como es la tienda.' : 'El croquis dibuja la tienda como es.') }}</span>
                       <button pButton type="button" class="p-button-sm" [class.p-button-text]="!acomodando()" (click)="acomodando.set(!acomodando()); tomada.set(null)"><span class="p-button-label">{{ acomodando() ? 'Listo' : 'Acomodar el croquis' }}</span></button>
                     </p>
                   }
@@ -519,8 +553,11 @@ export function nombresDeCarasSinLugar(
                 <!-- [UB.PL.10] El botón hace trabajo real y tiene que DECIRLO. Este aviso vive FUERA
                      del bloque del croquis a propósito: las piezas nacen sin lugar, así que adentro era
                      una rama muerta — se armaban 8 piezas y la pantalla quedaba idéntica. -->
-                @if (!acomodando() && carasSinLugar().length) {
-                  <p class="ub-hint" role="status"><b>{{ carasSinLugar().length }}</b> caras sin lugar todavía: {{ nombresSinLugar() }}. Falta acomodarlas en el croquis.</p>
+                <!-- [UB.CR.3.7] Mira las que el DIBUJO no puso, no las que nadie acomodó: con la
+                     propuesta en pantalla, decir «falta acomodarla» de un mueble que se está viendo
+                     es contradecirse en el mismo renglón. -->
+                @if (!acomodando() && carasSinDibujar().length) {
+                  <p class="ub-hint" role="status"><b>{{ carasSinDibujar().length }}</b> caras sin lugar todavía: {{ nombresSinDibujar() }}. Falta acomodarlas en el croquis.</p>
                 }
                 @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                 <p class="ub-hint">Cada pasillo tiene dos frentes, uno a cada lado del corredor: los racks <b>nones</b> de un lado y los <b>pares</b> del otro, así que el <b class="num">{{ dos(1) }}</b> queda enfrente del <b class="num">{{ dos(2) }}</b>. El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
@@ -684,6 +721,10 @@ export function nombresDeCarasSinLugar(
     .ub-sw { display:inline-flex; align-items:center; justify-content:center; width:1rem; height:1rem; border-radius:3px; }
     .ub-sw .pi { font-size:var(--fs-nano); }
     .ub-grid-wrap { overflow-x:auto; padding:.75rem .85rem .25rem; display:flex; flex-direction:column; gap:var(--sp-5); }
+    /* ⛔ [UB.CR.3.12] Sin esto, el [hidden] del mapa NO esconde nada: el display:flex de arriba
+       es de autor y le gana al [hidden] { display:none } del navegador. La rejilla seguía pintada
+       debajo del editor de planta, con sus racks clicables, todo el rato que alguien acomodaba. */
+    .ub-grid-wrap[hidden] { display:none; }
     /* [UB.PL] El croquis: los renglones de la tienda, y en cada uno sus piezas de izquierda a
        derecha. Se agrupa con ESPACIO; el borde de 1px es lo unico que delimita cada mueble. */
     /* [UB.PL.11] La planta mientras se acomoda: celdas con dos lados, y el corredor entre renglones. */
@@ -741,7 +782,22 @@ export function nombresDeCarasSinLugar(
     .ub-croquis { display:flex; flex-direction:column; gap:var(--sp-3); padding:.75rem .85rem .25rem; overflow-x:auto; }
     .ub-cro-fila { display:flex; gap:var(--sp-3); align-items:flex-start; min-width:min-content; }
     .ub-mueble { display:flex; flex-direction:column; gap:.3rem; padding:.35rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
-    .ub-mueble.doble { border-color:var(--action); }
+    /* [UB.CR.3.8] La FORMA dice qué mueble es; el relleno de los cuadros dice cómo le va. Son dos
+       canales y no compiten: ningún tipo se distingue por color. El anaquel de pasillo es el caso
+       base —el mueble largo de esquinas rectas— y los demás se apartan de él. */
+    .ub-m-anaquel { border-radius:var(--r-sm); }
+    .ub-m-anaquel.doble { border-left:3px solid var(--border-color); border-right:3px solid var(--border-color); }
+    /* Una cabecera es la punta de un anaquel: una sola cara, redondeada por el lado que da al paso. */
+    .ub-m-cabecera { border-radius:var(--r-sm) var(--r-2xl) var(--r-2xl) var(--r-sm); }
+    /* Una isla se rodea por los cuatro lados. */
+    .ub-m-isla { border-radius:var(--r-2xl); }
+    /* Caja y mostrador están en el croquis para ubicarse y NO guardan mercancía con código. */
+    .ub-m-caja, .ub-m-mostrador { border-style:dashed; background:var(--surface-ground); }
+    /* [UB.CR.3.7] Lo propuesto se ve propuesto: un marco punteado alrededor de TODO el dibujo. ⛔ No
+       se puntea cada mueble: ahí el punteado ya significa «no guarda mercancía con código», y un
+       mismo trazo con dos significados deja de decir cualquiera de los dos. */
+    .ub-croquis.propuesto { border:1px dashed var(--border-color); border-radius:var(--r-md); }
+    .ub-propuesto { display:flex; align-items:center; gap:.5rem; margin:0 .85rem .25rem; font-size:var(--fs-sm); color:var(--fg-2); }
     .ub-cara-bloque { display:flex; flex-direction:column; gap:.2rem; }
     .ub-pieza { border:1px solid var(--border-color); border-radius:var(--r-md); padding:.5rem .6rem; display:flex; flex-direction:column; gap:.3rem; min-width:min-content; }
     /* Una cabecera es un mueble corto y de una cara: se ve distinta de un anaquel sin usar otro color. */
@@ -881,6 +937,8 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly data = signal<WarehouseLocationsResponse | null>(null);
   /** Folio de la consulta vigente: una respuesta vieja (cambio rápido de almacén) no pisa a la nueva. */
   private consulta = 0;
+  /** `[UB.CR.3.5]` El folio del croquis, que desde hoy viaja aparte porque ya no va detrás. */
+  private consultaCroquis = 0;
   readonly loading = signal(false);
   readonly err = signal<string | null>(null);
   readonly warehouseId = signal<string | null>(null);
@@ -1070,6 +1128,16 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    */
   readonly nombresSinLugar = computed(() => nombresDeCarasSinLugar(this.caras(), this.piezasDeZona()).join(', '));
 
+  /**
+   * `[UB.CR.3.7]` Las caras que **el dibujo no alcanzó a poner**, que desde el acomodo propuesto ya
+   * no son las mismas que las que nadie acomodó. ⛔ El aviso de abajo del croquis tiene que mirar
+   * ésta: con la propuesta dibujada, decir «falta acomodarla» de un mueble que se está viendo en
+   * pantalla es contradecirse en el mismo renglón. La bandeja de «Acomodar», en cambio, sigue
+   * mirando `carasSinLugar()`: ahí lo que se arrastra son los lugares que alguien fija.
+   */
+  readonly carasSinDibujar = computed(() => this.carasDibujo().caras.filter((c) => !caraColocada(c)));
+  readonly nombresSinDibujar = computed(() => nombresDeCarasSinLugar(this.carasDibujo().caras, this.piezasDeZona()).join(', '));
+
   /** `[UB.PL.13]` Ubicaciones que no cuelgan de ninguna pieza, y de qué letras son. */
   readonly sinPieza = computed(() => this.croquis()?.sin_pieza ?? 0);
   readonly letrasSinPieza = computed(() => {
@@ -1092,6 +1160,17 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly carasSinLugar = computed(() => this.caras().filter((c) => !caraColocada(c)));
   /** La planta dibujable: renglones de celdas, con uno libre de más para que se pueda crecer. */
   readonly planta = computed(() => plantaDeCaras(this.caras()));
+
+  /**
+   * `[UB.CR.3.7]` Las caras **para dibujar**: las acomodadas si alguien acomodó, y si no, la planta
+   * propuesta. ⛔ Es a propósito que `caras()` siga siendo la verdad cruda: lo que se arrastra en
+   * «Acomodar» son los lugares que alguien fijó, no una propuesta — si la bandeja diera por puestas
+   * las caras propuestas, nadie podría acomodarlas.
+   */
+  private readonly carasDibujo = computed(() => carasConAcomodoPropuesto(this.piezasDeZona(), this.caras()));
+  /** Si lo que se está viendo es la propuesta y no el acomodo de una persona. La pantalla lo dice. */
+  readonly croquisPropuesto = computed(() => this.carasDibujo().propuesto);
+  private readonly plantaDibujo = computed(() => plantaDeCaras(this.carasDibujo().caras));
 
   /** El nombre de una cara en palabras de la tienda: «Anaquel de pasillo A · nones». */
   nombreDeId(id: string | null): string {
@@ -1254,18 +1333,47 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     });
   }
 
+  /**
+   * `[UB.CR.3.5]` **El croquis NO espera a las ubicaciones.** Las dos preguntas son independientes
+   * —una trae los códigos, la otra los muebles— y hasta hoy la segunda arrancaba cuando terminaba
+   * la primera. *Medido en prod el 2026-12-07 al cambiar a La Piedad Abastos: `warehouse/locations`
+   * 254 ms, y `warehouse/locations/fixtures` arrancando en el ms 262 para tardar 138 más: **400 ms
+   * en total, 138 de ellos pura cola**.* Cuando ya se sabe de qué almacén se habla —o sea en todo
+   * cambio de almacén, que es como se entra a esta pantalla— las dos salen juntas.
+   *
+   * ⛔ Tiene su propio folio: si la respuesta de arriba corrige la zona (`[UB.RF.5]`), se vuelve a
+   * pedir y **la respuesta vieja se descarta**, para que el croquis no quede pintando la otra zona.
+   */
   private cargarCroquis(): void {
     const w = this.warehouseId();
     if (!w) return;
+    const folio = ++this.consultaCroquis;
     this.api.croquis(w, this.zona()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (c) => this.croquis.set(c),
-      // Sin croquis la pantalla sigue sirviendo: se dibuja el mapa por pasillos de siempre.
-      error: () => this.croquis.set(null),
+      next: (c) => {
+        if (folio !== this.consultaCroquis) return;
+        this.croquis.set(c);
+        this.croquisErr.set(null);
+      },
+      // ⛔ [UB.CR.3.10] Sin croquis la pantalla sigue sirviendo —se dibuja el mapa por pasillos—, pero
+      // antes se callaba: dejaba `null` y la pantalla pasaba a afirmar «Este mapa dibuja todo como
+      // pasillos», que es una afirmación sobre el ALMACÉN cuando lo que pasó es que no se pudo leer.
+      // Y el botón que ofrecía ahí ESCRIBE: alguien podía derivar piezas sobre un almacén que ya las
+      // tenía, porque un error se las escondió. Lo que no se pudo medir se DECLARA (regla 11).
+      error: (e: HttpErrorResponse) => {
+        if (folio !== this.consultaCroquis) return;
+        this.croquis.set(null);
+        const m = e.error?.message;
+        this.croquisErr.set(typeof m === 'string' ? `No se pudo cargar el croquis: ${m}` : 'No se pudo cargar el croquis. El mapa de abajo sigue sirviendo.');
+      },
     });
   }
 
-  /** `[UB.PL.11]` Hay croquis cuando alguien ya colocó al menos una CARA. */
-  readonly hayCroquis = computed(() => this.caras().some(caraColocada));
+  /**
+   * `[UB.PL.11]` Hay croquis cuando hay al menos una cara con lugar — puesta por una persona o,
+   * desde `[UB.CR.3.7]`, propuesta. *Antes pedía que alguien la hubiera acomodado, y medido en prod
+   * el 2026-12-07 eso pasaba en UN almacén de ocho: 6 caras de 34.*
+   */
+  readonly hayCroquis = computed(() => this.carasDibujo().caras.some(caraColocada));
 
   /**
    * `[UB.PL.11]` El croquis dibujable: renglones de muebles, y cada mueble con las caras que tenga.
@@ -1283,15 +1391,18 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
       // [UB.PL.12] Qué racks dibuja esta cara ya no se deduce de su nombre: lo dice `racks_modo`,
       // que es lo que alguien eligió en la pantalla. `ninguno` es un mueble que no guarda códigos.
       const frente = !bloque || c.racks_modo === 'ninguno' ? null : c.racks_modo === 'pares' ? bloque.pares : bloque.nones;
-      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo };
+      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo, tipo: pieza.tipo };
     };
-    const planta = this.planta();
+    // [UB.CR.3.7] El dibujo sale de la planta de dibujo: la acomodada, o la propuesta si nadie acomodó.
+    const planta = this.plantaDibujo();
     return planta.map((renglon, i) => {
       const muebles = renglon
         .map((celda) => {
           const caras = MIRAS.map((m) => frenteDe(celda.caras[m] ?? null)).filter((x): x is CaraDibujable => !!x);
 
-          return { columna: celda.columna, caras, aria: caras.map((c) => c.nombre).join(' y ') || 'lugar libre' };
+          // [UB.CR.3.8] El tipo del mueble es el de sus caras; con dos de tipos distintos (dos
+          // piezas espalda con espalda) manda la primera, que es la que da la silueta del renglón.
+          return { columna: celda.columna, caras, tipo: caras[0]?.tipo ?? 'anaquel', aria: caras.map((c) => c.nombre).join(' y ') || 'lugar libre' };
         })
         .filter((m) => m.caras.length);
       // El corredor de ARRIBA de este renglón: las caras que lo miran desde los dos lados.
@@ -1306,7 +1417,21 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     }).filter((r) => r.muebles.length);
   });
 
+  /**
+   * ⛔ `[UB.CR.3.13]` **La entrada en frío pedía las ubicaciones DOS veces.** `reload()` salía sin
+   * almacén, el servidor contestaba con el primero por código —el **00**, que en prod tiene **una**
+   * ubicación—, y recién ahí `[UB.RF.7]` aplicaba la preferencia de este navegador y volvía a pedir
+   * todo. La preferencia estaba disponible desde antes de la primera petición: no hacía falta ir a
+   * preguntarla. *Medido el 2026-12-07: `warehouse/locations` tarda 254 ms, así que dos en serie más
+   * el croquis eran ~646 ms contra el presupuesto de 500 ms que puso Edgar.* Y de paso la primera
+   * petición deja de salir sin almacén, con lo que `[UB.CR.3.5]` puede mandar el croquis en paralelo
+   * también al entrar — que era el único camino que la paralelización no alcanzaba.
+   *
+   * ⭐ Si la preferencia quedó vieja (ya no está en el alcance), `reload()` la corrige con una
+   * segunda vuelta, igual que antes: la llamada de más pasa a ser el caso raro en vez del de siempre.
+   */
   ngOnInit(): void {
+    this.warehouseId.set(almacenPreferido());
     this.reload();
   }
 
@@ -1314,6 +1439,11 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     const folio = ++this.consulta;
     this.loading.set(true);
     this.err.set(null);
+    // [UB.CR.3.5] El croquis sale AL MISMO TIEMPO que las ubicaciones siempre que ya se sepa de qué
+    // almacén y zona se habla. Sólo la primerísima entrada (sin almacén elegido) lo pide después,
+    // porque hasta que contesta el servidor no hay a quién preguntarle.
+    const almacenSabido = this.warehouseId();
+    if (almacenSabido) this.cargarCroquis();
     this.api.list(this.warehouseId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         if (folio !== this.consulta) return;
@@ -1323,13 +1453,24 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
           const elegido = elegirAlmacen(d.alcance.almacenes, d.warehouse.id);
           if (elegido && elegido !== d.warehouse.id) { this.warehouseId.set(elegido); this.reload(); return; }
         }
+        // [UB.CR.3.13] Y si la preferencia que sembró `ngOnInit` quedó vieja —ya no está en el alcance
+        // de esta persona—, se suelta y se vuelve a pedir SIN almacén: la pantalla no se queda mirando
+        // un almacén que ya no le toca. Es el caso raro; antes la vuelta de más era la de siempre.
+        if (this.warehouseId() && !d.alcance.almacenes.some((a) => a.id === this.warehouseId())) {
+          this.warehouseId.set(null);
+          this.reload();
+          return;
+        }
         this.data.set(d);
         if (!this.warehouseId() && d.warehouse) this.warehouseId.set(d.warehouse.id);
         // [UB.RF.5] Si la zona elegida está vacía y la otra no, se abre en la que tiene ubicaciones: CEDIS
         // abría en «Bodega (0)» con sus 375 en Tienda, y la persona leía «no hay» (medido 2026-11-17).
         const z = zonaConUbicaciones(this.zona(), this.cuentaZona('B'), this.cuentaZona('T'));
+        // [UB.CR.3.5] El croquis se pide acá SÓLO si lo de arriba no pudo salir en paralelo (no se
+        // sabía el almacén) o si corregir la zona lo dejó viejo — y en ese caso lo pide `pickZona`,
+        // que desde `[UB.CR.3.6]` trae el croquis de la zona a la que se mueve. El folio tira la vieja.
         if (z !== this.zona()) this.pickZona(z);
-        this.cargarCroquis();
+        else if (!almacenSabido || this.warehouseId() !== almacenSabido) this.cargarCroquis();
         this.refrescarSel();
         this.foco.set({ fi: 0, ci: 0 });
         this.loading.set(false);
@@ -1389,10 +1530,22 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.reload();
   }
 
+  /**
+   * `[UB.CR.3.6]` **Al cambiar de zona, el croquis también cambia.** El croquis se pide POR ZONA
+   * (`GET …/fixtures?zona=`) y al cambiar de zona nadie lo volvía a pedir: quedaban en memoria las
+   * piezas de la otra, `piezasDeZona()` las filtraba todas, `hayCroquis()` caía en falso y **el
+   * croquis desaparecía sin decir nada**, con el aviso «Este mapa dibuja todo como pasillos»
+   * encima. *Medido en prod el 2026-12-07: La Piedad Abastos (02) y la 04 tienen piezas en las dos
+   * zonas —2 y 6 caras en bodega, 2 y 8 en tienda—, así que les pasa en cada cambio de zona.*
+   *
+   * No agrega una llamada de entrada: pide lo mismo que ya se pedía, cuando hace falta.
+   */
   pickZona(z: LocationZone): void {
+    const cambia = this.zona() !== z;
     this.zona.set(z);
     this.sel.set(null);
     this.foco.set({ fi: 0, ci: 0 });
+    if (cambia) this.cargarCroquis();
   }
 
   pickRack(pasillo: string, celda: Celda, fi: number, ci: number): void {
