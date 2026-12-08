@@ -417,14 +417,21 @@ ENV NODE_ENV=production \
     API_PREFIX=api \
     PORT=10000
 
-# `--chown=node:node` para que el usuario non-root pueda leerlo todo sin un `chown -R` post-copy
-# (que duplicaría todos los inodos).
-COPY --from=build-api  --chown=node:node /app/dist/apps/api ./dist/apps/api
-COPY --from=build-api  --chown=node:node /app/database      ./database
+# ⭐ `[OPS.CI.7]` `node_modules` va ANTES que el código, y no después. La llave de caché de un `COPY`
+# incluye a sus capas de arriba: copiado después de `dist/apps/api` y `database`, que cambian en
+# cada commit, el `COPY` se rehacía siempre y la capa de **702 MB** salía nueva en cada versión aunque
+# las dependencias no hubieran cambiado (medido en `md` el 2026-12-08: distinta en cuatro versiones
+# seguidas, con el `package.json` y el lock generados idénticos). Cada despliegue la bajaba entera de
+# GHCR: ~3 min de los ~8 de un despliegue, ~20 veces al día. Aquí arriba su llave sólo depende del piso
+# y del contenido de `node_modules`, así que la capa se reusa y `md` no la vuelve a bajar.
 # SIN `--chown`: ya viene con owner `node` desde `prod-deps` (ver ese stage: 1m 30s medidos).
 # ⚠️ Pensarlo dos veces antes de agregar un `RUN` después de esta línea: el diff de esa capa
 # camina un filesystem con ~60k archivos recién copiados y el costo aparece en `exporting`.
 COPY --from=prod-deps /app/node_modules ./node_modules
+# `--chown=node:node` para que el usuario non-root pueda leerlo todo sin un `chown -R` post-copy
+# (que duplicaría todos los inodos).
+COPY --from=build-api  --chown=node:node /app/dist/apps/api ./dist/apps/api
+COPY --from=build-api  --chown=node:node /app/database      ./database
 # El bundle del SPA lo sirve SÓLO nginx. NestJS ya no usa ServeStaticModule (el fallback estático
 # interceptaba todo request no-API y tiraba ENOENT con 404 JSON en Express 5).
 COPY --from=build-api  --chown=node:node /app/dist/apps/view /usr/share/nginx/html
@@ -469,10 +476,10 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
+# SIN `--chown`: ya viene con owner `node` desde `prod-deps`. Va primero por `[OPS.CI.7]` (ver runner-api).
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build-api  --chown=node:node /app/dist/apps/api ./dist/apps/api
 COPY --from=build-api  --chown=node:node /app/database      ./database
-# SIN `--chown`: ya viene con owner `node` desde `prod-deps`.
-COPY --from=prod-deps /app/node_modules ./node_modules
 
 # El worker NO tiene endpoint de salud, así que acá el commit equivocado no lo ve nadie — razón
 # de más para hornearlo.
