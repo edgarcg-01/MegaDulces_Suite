@@ -463,7 +463,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
     expect(recontarAna(f)).toBeTruthy();
     // Regla 15: la cifra dice con qué se compara (el tope con el que decide el servidor).
-    expect(texto(f)).toContain('contó 9 renglones (recontar todo aplica hasta 26)');
+    expect(texto(f)).toContain('contó 9 renglones; se recuenta todo a quien contó 26 renglones o menos');
     expect(f.nativeElement.querySelectorAll('[aria-label^="Recontar todo lo que contó"]').length).toBe(1);
     TestBed.resetTestingModule();
     const g = await montar({ yo: 'u-otro', e: estado({ recuento_completo: rc }) });

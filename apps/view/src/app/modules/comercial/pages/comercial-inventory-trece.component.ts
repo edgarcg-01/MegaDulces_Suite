@@ -224,7 +224,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                             <p-button label="No" size="small" [text]="true" [disabled]="!!ordenandoRecuento()" (onClick)="confirmarRecuento.set(null)" />
                           </div>
                         } @else {
-                          <span class="t13-gris">contó {{ c.recontar }} renglones (recontar todo aplica hasta {{ e.recuento_completo?.hasta }})</span>
+                          <span class="t13-gris">contó {{ c.recontar }} renglones; se recuenta todo a quien contó {{ e.recuento_completo?.hasta }} renglones o menos</span>
                           <p-button label="Recontar todo" size="small" [outlined]="true" severity="secondary" [disabled]="!!ordenandoRecuento()"
                                     (onClick)="confirmarRecuento.set(c.user_id)" [ariaLabel]="'Recontar todo lo que contó ' + c.nombre" />
                         }
