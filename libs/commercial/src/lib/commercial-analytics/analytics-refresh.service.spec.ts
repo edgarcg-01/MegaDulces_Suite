@@ -57,12 +57,13 @@ const NUEVOS = 'analytics.mv_new_products';
 const OTRA_DE_30 = 'analytics.mv_rd_route_daily_200d';
 
 describe('[NP.13][NP.14] REFRESH con ajustes propios', () => {
-  it('mv_new_products: sin JIT, con tope de tiempo, y el REFRESH en la MISMA transacción', async () => {
+  it('mv_new_products: sin JIT, sin merge join [OPS.IO.4], con tope de tiempo, y el REFRESH en la MISMA transacción', async () => {
     const { k, sentencias } = knexFalso();
     const svc = new AnalyticsRefreshService(k) as unknown as ConRefresco;
     await svc.refrescarMv(k, NUEVOS, 'CONCURRENTLY ');
     expect(sentencias).toEqual([
       '[trx] SET LOCAL jit = off',
+      '[trx] SET LOCAL enable_mergejoin = off',
       "[trx] SET LOCAL statement_timeout = '180s'",
       `[trx] REFRESH MATERIALIZED VIEW CONCURRENTLY ${NUEVOS}`,
     ]);
@@ -74,6 +75,7 @@ describe('[NP.13][NP.14] REFRESH con ajustes propios', () => {
     await svc.refrescarMv(k, NUEVOS, '');
     expect(sentencias).toEqual([
       '[trx] SET LOCAL jit = off',
+      '[trx] SET LOCAL enable_mergejoin = off',
       "[trx] SET LOCAL statement_timeout = '180s'",
       `[trx] REFRESH MATERIALIZED VIEW ${NUEVOS}`,
     ]);

@@ -202,7 +202,16 @@ const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = 
  *    queda en el log y el ciclo sigue con las demás. El refresco esperado dura segundos: 3 min es margen.
  */
 const AJUSTES_REFRESCO: Readonly<Record<string, readonly string[]>> = {
-  'analytics.mv_new_products': ['SET LOCAL jit = off', "SET LOCAL statement_timeout = '180s'"],
+  /**
+   * `[OPS.IO.4]` `enable_mergejoin = off`: el CTE `kardex` cruza las ~1,200 claves del universo con
+   * `kepler_ods.kdij` y el planificador, que esperaba 16 mil renglones de `kdij` y recibe 3.1 M, elegía un
+   * merge join: ordenaba TODA `kdij` en disco (184 MB) para unirla con mil claves. Medido en prod (sólo
+   * lectura, 2026-12-08, `EXPLAIN ANALYZE` con estos mismos ajustes): **425 MB de temporal por refresco** y
+   * 85 s; sin merge join, **65 MB** y 70 s. A 48 refrescos al día son ~17 GB menos escritos en un servidor
+   * cuyo cuello es el disco. Mismo resultado: las dos formas en la misma foto (REPEATABLE READ) dan 1,176
+   * filas y el mismo md5 de las 31 columnas.
+   */
+  'analytics.mv_new_products': ['SET LOCAL jit = off', 'SET LOCAL enable_mergejoin = off', "SET LOCAL statement_timeout = '180s'"],
   // `[PQ.150]` Un pase medido de 8.3 s: con 2 min de tope, un plan que se tuerza no detiene al resto del ciclo.
   'analytics.mv_supplier_invoice_application': ["SET LOCAL statement_timeout = '120s'"],
   // `[CAT-COSTO.9]` Antes de refrescar la historia de costos, la foto del costo estándar de hoy
