@@ -40,14 +40,16 @@ export interface VistaComisiones {
 const cent = (n: number): number => Math.round(Number(n) * 100);
 const sinPago = (cs: readonly CargoComision[]): CargoComision[] => cs.filter((c) => !c.kepler_pago);
 /** Igual que la API (`gasto_capturado_sin_pago`): «a medias» es el día con una solicitud o gasto de Finanzas. */
-const conGastoDeFinanzas = (d: DiaComision): boolean => d.cargos.some((c) => c.kepler_gasto);
+// `[CB.62.48]` Se llamaba `conGastoDeFinanzas` y no podía saberlo: el gasto puede ser de la Suite
+// (5 de 13 días, medido el 2026-12-07). El criterio no cambia —hay un gasto capturado—; el nombre deja de afirmar.
+const conGastoCapturado = (d: DiaComision): boolean => d.cargos.some((c) => c.kepler_gasto);
 /** Lo más reciente primero: lo que la persona viene a buscar es lo que acaba de llegar. */
 const porDiaDesc = (a: DiaComision, b: DiaComision): number =>
   b.dia_venta.localeCompare(a.dia_venta) || a.sucursal.localeCompare(b.sucursal) || a.banco.localeCompare(b.banco);
 
 export function vistaDeComisiones(p: PropuestaComisiones): VistaComisiones {
   const listos = p.dias.filter((d) => d.estado === 'lista').sort(porDiaDesc);
-  const medias = p.dias.filter((d) => d.estado === 'parcial' && conGastoDeFinanzas(d) && sinPago(d.cargos).length).sort(porDiaDesc);
+  const medias = p.dias.filter((d) => d.estado === 'parcial' && conGastoCapturado(d) && sinPago(d.cargos).length).sort(porDiaDesc);
 
   const porCuenta = new Map<string, FilaEspera>();
   for (const b of p.por_revisar.filter((x) => x.espera)) {
@@ -65,7 +67,7 @@ export function vistaDeComisiones(p: PropuestaComisiones): VistaComisiones {
   const revisar: FilaRevisar[] = [
     // El día con pagos sueltos de Finanzas pero sin su gasto, el que Finanzas tiene con otros importes (candado 3) o
     // el que el armador rechazó. Cuentan sus cargos SIN pago: los pagados ya son de «con su pago en Kepler».
-    ...p.dias.filter((d) => (d.estado === 'parcial' && !conGastoDeFinanzas(d) && sinPago(d.cargos).length) || d.estado === 'rechazada')
+    ...p.dias.filter((d) => (d.estado === 'parcial' && !conGastoCapturado(d) && sinPago(d.cargos).length) || d.estado === 'rechazada')
       .map((d) => fila(`d|${d.sucursal}|${d.dia_venta}|${d.acreedor}`, { sucursal: d.sucursal, banco: d.banco, cuenta: null, fecha: d.dia_venta, motivo: d.motivos.join(' · '), dia: d }, sinPago(d.cargos))),
     // El depósito viejo sin capturar o con un día de venta ilegible; si Finanzas ya pagó todos sus cargos, no es trabajo.
     ...p.por_revisar.filter((b) => !b.espera && sinPago(b.cargos).length)

@@ -561,7 +561,16 @@ export function cruzarConKepler(
 }
 
 /** Un renglón 611-003 de un gasto `X-A-10` que Finanzas ya capturó a un banco (`GB…`). */
-export interface RenglonGastoCapturado { sucursal: string; folio: string; fecha: string; importe: number }
+export interface RenglonGastoCapturado {
+  sucursal: string; folio: string; fecha: string; importe: number;
+  /**
+   * `[CB.62.48]` **Quién escribió el gasto**: `true` la Suite (marca `SUITE SG-` en `kdm1.c26`),
+   * `false` Finanzas. ⛔ Sin esto el candado 2 no podía decir la verdad y llamaba «de Finanzas» a documentos
+   * NUESTROS. *Medido en prod el 2026-12-07: de los 13 días que la pantalla mostraba frenados, **5 lo estaban por
+   * un gasto de la propia Suite** —Canindo y Morelia Madero—, y el motivo se los atribuía a Finanzas.*
+   */
+  propio: boolean;
+}
 
 /**
  * ⛔ **El segundo candado: el gasto ya capturado sin sus pagos.** Finanzas captura primero el gasto y días después

@@ -293,6 +293,39 @@ inventó para esto: estaba contada desde antes y nadie la destrabó.
 - **C3 `[CB.62.47.4]`** — la pantalla deja de decir sólo «no se escribe encima» y dice **qué queda y de
   quién es**. Sin botón: lo escribe el motor (D6).
 
+### ⛔⛔ CORREGIDO el mismo día: el reparto de arriba estaba apoyado en un rótulo que MIENTE
+
+**No se borra la tabla de arriba: se deja para que se vea de qué tamaño es el error de fiarse de la pantalla.**
+Al medir contra prod lo que la tabla había leído de la pantalla (el C0 que el propio item pedía), el reparto
+**no se sostuvo**, y la causa resultó ser un defecto del motivo que la pantalla publica.
+
+⛔ **El motivo decía «Finanzas ya capturó» de documentos que escribió la SUITE.** `RenglonGastoCapturado`
+—el renglón 611-003 con el que el candado 2 decide— llevaba sucursal, folio, fecha e importe y **no llevaba
+dueño**, así que el texto atribuía a Finanzas todo lo que encontrara. Es **exactamente** el defecto que
+`[CB.62.36c]` ya había corregido para el candado 3, y que a éste le faltaba. Lo arregla `[CB.62.48]`.
+
+**El corte real de los 13 días, medido en Kepler el 2026-12-07** (marca `SUITE SG-` en `kdm1.c26`):
+
+| | Qué los frena | Días | Cuál es la cura |
+|---|---|---:|---|
+| **1** | **Un gasto de la PROPIA SUITE** — Canindo 01/12 y 23/11, Morelia Madero 01/12, 28/11 y 26/11 | **5** | Ninguna de las dos firmadas. Es la Suite frenándose contra su propio documento: **hay que medir por qué**, y es lo que sigue |
+| **2** | Un gasto de **Finanzas del MISMO día** — Canindo 20, 21 y 22/11; La Piedad Abastos 22/11 | **4** | ⭐ **Acá sí** aplican D7 y D8 |
+| **3** | Un gasto de **Finanzas de OTRO día** (todos del 23/11, frenados por gastos del 21 o 22) | **4** | ⭐ **Ninguna: es correcto.** Ver abajo |
+
+⭐ **Y una retractación, porque el error de en medio también enseña.** Al ver el grupo 3 se concluyó que era un
+**falso positivo** —«un documento no puede ser el duplicado de dos días»— y se propuso estrechar la ventana de
+±7 días del cruce. **Era falso.** Al leer `cruzarConGastos` se ve que el pareo es **uno a uno por RENGLÓN**
+(un `Set` de usados impide que un renglón case dos veces) y que elige **la fecha más cercana**; y la ventana
+ancha es deliberada y documentada, porque Finanzas captura días después y **junta varios días en un gasto**
+(el gasto 0000317 de La Piedad Abastos tiene dos renglones, $106.18 y $72.14, uno por día). Estrecharla habría
+**roto un candado que funciona**. ⛔ La lección, que vale más que el caso: **una coincidencia que parece imposible
+se contrasta contra el algoritmo antes de llamarla defecto.**
+
+⬜ **NO MEDIDO, y por eso se declara en vez de arreglarse de paso:** el mensaje de `ya_en_kepler`
+(«Finanzas ya capturó estos pagos en Kepler») tiene **el mismo defecto por la misma razón** —los pagos salen de
+`kdm1` sin que la consulta pida `c26`—, y la Suite **también escribe** `X-D-26`. No se tocó porque
+no se midió cuántos casos hay; queda como `[CB.62.49]`.
+
 ⛔ **Lo que este item NO hace, y se dice antes de que alguien lo suponga:** no toca los 2 días que esperan el
 `GRANT` de Sistemas, ni los 4 apagados por D3 —ésos están bien—, ni cambia el candado 1 (día entero ya
 capturado). Y **no paga nada**: escribe el documento en Kepler; quien paga es el banco (§9).
