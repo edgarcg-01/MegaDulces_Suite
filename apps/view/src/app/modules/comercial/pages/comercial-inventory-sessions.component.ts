@@ -21,6 +21,7 @@ import { EMPTY, Observable, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
 import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 
 /**
  * Los estados en que un folio todavía ocupa su almacén. `open` y `ready_to_reconcile`
@@ -135,7 +136,16 @@ export const LINEA_DEL_TOTAL =
  * ciegas los recontadores de fuera y el supervisor del folio, y lo decide el motor (no un umbral contra Kepler).
  */
 export const LINEA_DEL_13_13 =
-  'Un 13+13 congela los movimientos del almacén y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera y el supervisor del folio.';
+  'Un 13+13 congela los movimientos del almacén desde el corte y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera y el supervisor del folio.';
+
+/**
+ * `[ICR.PB.4]` (segunda auditoría, rojo 3) Un 13+13 en preconteo de bodega. Su avance NO sale de sus renglones: antes del
+ * corte sólo existen los productos ya capturados, todos contados, y la lista decía «Sin productos al abrir» o
+ * «N / N (100 %)». Los dos eran falsos; el avance de la bodega está en su panel.
+ */
+export function enPreconteoDeBodega(c: { status: string; method?: string | null }): boolean {
+  return c.status === 'open' && c.method === METODO_13_13;
+}
 
 /** `[ICR.13+13.O6.C3]` Los dos métodos del total. «Dos vueltas» primero: es el de siempre y el 13+13 se elige a propósito. */
 export const METODOS_DEL_TOTAL: { label: string; value: 'dos_vueltas' | 'trece_mas_trece' }[] = [
@@ -329,7 +339,9 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
 
             <!-- [IC.13] El avance es la única columna que responde "¿esto va?". -->
             <td role="cell" data-label="Avance" class="in-avance-cell"><div>
-              @if (!c.items_total) {
+              @if (enPreconteoDeBodega(c)) {
+                <span class="in-dim">Preconteo de bodega: su avance está en el panel</span>
+              } @else if (!c.items_total) {
                 <span class="in-dim">Sin productos al abrir</span>
               } @else {
                 <div class="in-bar" [attr.aria-hidden]="true"><span [style.width.%]="pct(c)"></span></div>
@@ -515,7 +527,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                 <p-toggleswitch inputId="in-preconteo" [ngModel]="formPreconteo()" (ngModelChange)="formPreconteo.set($event)"></p-toggleswitch>
                 <div>
                   <label for="in-preconteo" class="in-toggle-label">Contar la bodega un día antes</label>
-                  <small>Hoy sólo cuenta quien tenga la bodega reservada. <b>No congela la tienda.</b></small>
+                  <small>Hoy sólo cuenta quien tenga la bodega reservada; la tienda sigue vendiendo hasta el corte.</small>
                 </div>
               </div>
             }
@@ -523,7 +535,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
               <i class="pi pi-clock" aria-hidden="true"></i>
               @if (conPreconteo()) {
                 <span>Lo que dice Kepler se toma <b>al cortar</b>, el día del inventario, con la tienda cerrada.
-                  Desde que se sella, a la bodega no entra ni sale nada.</span>
+                  Cada anaquel de bodega que se termina queda sellado: hasta el corte no se le mete ni se le saca nada.</span>
               } @else {
                 <span>Lo que dice Kepler se toma <b>al abrir</b>, y esa es la hora de corte.
                   Ábrelo <b>con la tienda cerrada</b> y sin documentos pendientes de capturar.</span>
@@ -885,6 +897,7 @@ export class ComercialInventorySessionsComponent {
   /** `[ICR.13+13.O6.C3]` Recontadores de fuera (sólo en un 13+13). */
   selRecounters = signal<string[]>([]);
   readonly metodo13 = METODO_13_13;
+  readonly enPreconteoDeBodega = enPreconteoDeBodega;
   readonly rutaDelFolio = rutaDelFolio;
 
   /** El almacén que se está contando: el del folio que se asigna, o el elegido al abrir uno. */
@@ -1318,7 +1331,7 @@ export class ComercialInventorySessionsComponent {
         },
         error: (e) => {
           this.opening.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se abrió', detail: e?.error?.message || 'Error' });
+          this.toast.add({ severity: 'warn', summary: 'No se abrió', detail: motivoHttp(e, 'abrir el folio') });
         },
       });
   }

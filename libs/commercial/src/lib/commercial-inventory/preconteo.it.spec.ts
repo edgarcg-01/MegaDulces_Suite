@@ -197,6 +197,10 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
     await svc('cap').setAssignments(folio, 'counter', [U.b1, U.b2, U.c1, U.c2]);
     await svc('cap').setAssignments(folio, 'recounter', [U.r1]);
     await svc('cap').setAssignments(folio, 'supervisor', [U.s1]);
+    // `[ICR.PB.4]` Sin reserva nadie puede precontar: el tablero lo dice (ningún anaquel es de la reserva).
+    const sinReserva: any = await cola('s1').board(folio);
+    expect(sinReserva.reserva).toEqual({ medida: true, tipos: [] });
+    expect(sinReserva.racks.filter((r: any) => r.de_la_reserva)).toEqual([]);
     await svc('cap').setReservation(folio, U.b1, ['bodega']);
     await svc('cap').setReservation(folio, U.b2, ['bodega']);
   });
@@ -230,6 +234,16 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
     expect(Number((await trx('commercial.inventory_count_recounts').where({ count_id: folio }).count('* as n'))[0].n)).toBe(0);
     const t: any = await cola('s1').board(folio);
     expect(t.preconteo).toBe(true);
+    // `[ICR.PB.4]` «X de Y anaqueles de bodega cerrados» sale de aquí: la bodega PURA, con la regla de la cola
+    // (ni el mixto TM01 ni la venta TA01), y las dos cerradas.
+    expect(t.reserva).toEqual({ medida: true, tipos: ['bodega'] });
+    const deBodega = t.racks.filter((r: any) => r.pass === 1 && r.de_la_reserva);
+    expect(deBodega.map((r: any) => r.code).sort()).toEqual(['BD01', 'BD02']);
+    expect(deBodega.every((r: any) => r.status === 'done')).toBe(true);
+    // ⛔ La lista de folios no puede decir el avance de un preconteo con sus renglones: lo que hay ahí son sólo
+    // los productos ya capturados, todos contados. Por eso la lista dice «en preconteo» y no «N / N (100 %)».
+    const enLista: any = (await svc('cap').listCounts(wh)).find((x: any) => x.id === folio);
+    expect(Number(enLista.items_total)).toBe(Number(enLista.items_counted));
   });
 
   it('3 · el corte: la foto es la del instante del corte, lo preconteado se conserva y el acta pide revisar los sellos', async () => {

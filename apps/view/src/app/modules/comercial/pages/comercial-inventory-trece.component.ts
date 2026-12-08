@@ -24,6 +24,7 @@ import {
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
   llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
   estaEnPreconteo, sellosPorRevisar, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
+  avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto, type TableroDelPreconteo,
 } from './trece-panel.logic';
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
@@ -43,6 +44,17 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
  * ⛔ El supervisor del folio recibe 403 en las demás pantallas del folio que revelan el teórico (C3-3, en el guard).
  *    Esta pantalla no ofrece «Detalle del folio» a quien supervisa este folio: lo llevaría a un 403.
  */
+/** `[ICR.PB.4]` Los estados en que el folio sigue vivo para soltar un anaquel o quitar la reserva (el preconteo incluido). */
+const FOLIO_VIVO: readonly string[] = ['open', 'counting', 'review'];
+
+/** `[ICR.PB.4]` Lo que sigue de un anaquel con el sello roto, en el aviso al revisarlo. */
+const SIGUE_EL_ROTO: Record<string, string> = {
+  cola: 'Vuelve a la cola.',
+  reserva: 'Lo recuenta quien tiene la bodega reservada.',
+  sin_dueno: 'Nadie lo puede contar: quita la reserva.',
+  no_medido: '',
+};
+
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
@@ -85,12 +97,10 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 
           <!-- [ICR.PB.4] Nivel 0 en preconteo: qué se está contando y UN botón, cortar. El acta todavía no aplica. -->
           @if (enPreconteo()) {
-            <section class="t13-veredicto is-nomedida" aria-labelledby="t13-pc-tit">
+            <!-- Un estado sano no lleva el borde de alerta; sólo si nadie puede contar o no se pudo leer. -->
+            <section class="t13-veredicto" [class.is-nomedida]="avancePreconteo().alerta" aria-labelledby="t13-pc-tit">
               <p id="t13-pc-tit" class="t13-v-tit"><i class="pi pi-box" aria-hidden="true"></i> En preconteo de bodega</p>
-              <p class="t13-v-det">
-                @if (tablero(); as b) { {{ b.resumen.terminados }} anaqueles de bodega cerrados · {{ b.resumen.tomados }} contándose. }
-                Sólo cuenta quien tiene la bodega reservada; lo demás se cuenta después del corte.
-              </p>
+              <p class="t13-v-det">{{ avancePreconteo().texto }}</p>
               @if (puedeCortar()) {
                 @if (confirmarCorte()) {
                   <div class="t13-motivos" role="group" aria-label="Confirmar el corte">
@@ -120,7 +130,27 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
           </section>
           }
 
-          <!-- [ICR.PB.4] Secundario, y antes que lo demás: frenan el acta. Otra persona dice si cada sello sigue intacto. -->
+          <!-- [ICR.PB.4] (segunda auditoría, rojo 1) Un sello roto cuyo anaquel nadie puede contar se dice aquí, con su salida. -->
+          @if (rotosSinDueno().length) {
+            <div class="t13-aviso" role="status">
+              <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+              <span>{{ rotosSinDueno().join(', ') }}: sello roto y nadie lo puede contar. Quita la reserva.</span>
+              @if (puedeQuitarReserva()) {
+                <p-button label="Quitar reserva" size="small" [outlined]="true" severity="secondary" [loading]="quitandoReserva()" (onClick)="quitarReserva()" />
+              }
+            </div>
+          }
+
+          <!-- [ICR.PB.4] En preconteo no hay acta ni tareas todavía: el motor no reparte sin corte, y la tira y «Lo que espera»
+               hablarían del inventario del día. Se ven desde el corte. -->
+          @if (!enPreconteo()) {
+          @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
+
+          <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
+          <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
+
+          <!-- [ICR.PB.4] Secundario: frenan el acta (condición 1). Los revisa el supervisor, frente al anaquel; quien lo
+               contó no (SELLO_PROPIO). Va después de la tira: son dos botones por anaquel. -->
           @if (sellos().length) {
             <section class="t13-sec" aria-labelledby="t13-sellos">
               <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
@@ -134,7 +164,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                       <span class="t13-gris">Lo contaste tú: lo revisa otra persona.</span>
                     } @else if (confirmarRoto() === llave(a)) {
                       <div class="t13-motivos" role="group" [attr.aria-label]="'Confirmar sello roto en ' + a.code">
-                        <span class="t13-gris">Lo contado en {{ a.code }} se borra y se cuenta otra vez.</span>
+                        <span class="t13-gris">{{ textoDelSelloRoto(destinoRoto(), a.code) }}</span>
                         <p-button label="Sí, está roto" size="small" severity="danger" [loading]="revisandoSello() === llave(a)"
                                   [disabled]="!!revisandoSello()" (onClick)="revisarSello(a, 'roto')" />
                         <p-button label="No" size="small" [text]="true" [disabled]="!!revisandoSello()" (onClick)="confirmarRoto.set(null)" />
@@ -152,10 +182,6 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
               </ul>
             </section>
           }
-          @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
-
-          <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
-          <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
 
           <!-- Secundario: lo que espera -->
           <section class="t13-sec" aria-labelledby="t13-espera">
@@ -182,7 +208,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                   <li>
                     <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
                     @if (soySupervisor()) {
-                      <p-button label="Soltar" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
+                      <p-button label="Soltar tarea" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
                                 [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
                     }
                   </li>
@@ -203,6 +229,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
               }
             </ol>
           </section>
+          }
 
           <section class="t13-sec" aria-labelledby="t13-gente">
             <h2 id="t13-gente" class="t13-h2">Personas</h2>
@@ -224,7 +251,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                             <p-button label="No" size="small" [text]="true" [disabled]="!!ordenandoRecuento()" (onClick)="confirmarRecuento.set(null)" />
                           </div>
                         } @else {
-                          <span class="t13-gris">contó {{ c.recontar }} renglones; se recuenta todo a quien contó {{ e.recuento_completo?.hasta }} renglones o menos</span>
+                          <span class="t13-gris">contó {{ c.recontar }} renglones (el tope es {{ e.recuento_completo?.hasta }})</span>
                           <p-button label="Recontar todo" size="small" [outlined]="true" severity="secondary" [disabled]="!!ordenandoRecuento()"
                                     (onClick)="confirmarRecuento.set(c.user_id)" [ariaLabel]="'Recontar todo lo que contó ' + c.nombre" />
                         }
@@ -282,7 +309,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                             <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
                           </div>
                         } @else {
-                          <p-button label="Soltar" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
+                          <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
                                     (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
                         }
                       }
@@ -389,9 +416,8 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
-      /* [ICR.PB.4] Intacto y Roto, juntos y grandes: se tocan de pie frente al anaquel. */
+      /* [ICR.PB.4] Intacto y Roto, separados: se tocan de pie frente al anaquel. Los 44 px en táctil, abajo (.t13 .p-button). */
       .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
-      @media (pointer: coarse) { :host ::ng-deep .t13-sello-acc .p-button, :host ::ng-deep .t13-motivos .p-button { min-height: 44px; } }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
@@ -444,7 +470,7 @@ export class ComercialInventoryTreceComponent {
   readonly quitandoReserva = signal(false);
   readonly bodega = computed(() => reservadosDeBodega(this.asignados() ?? []));
   readonly puedeQuitarReserva = computed(
-    () => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_ASIGNAR] === true && ['counting', 'review'].includes(this.estado()?.folio.status ?? ''),
+    () => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_ASIGNAR] === true && FOLIO_VIVO.includes(this.estado()?.folio.status ?? ''),
   );
   /** La hora con la que se calcula «hace N minutos»; se mueve con cada lectura, no con un reloj propio. */
   private readonly ahora = signal(Date.now());
@@ -463,10 +489,15 @@ export class ComercialInventoryTreceComponent {
   readonly espera = computed(() => totalQueEspera(this.estado()?.tareas));
   readonly viejas = computed(() => tomadasViejas(this.estado()?.tomadas, this.ahora()));
   readonly soySupervisor = computed(() => esSupervisorDelFolio(this.estado()?.supervisores, this.auth.user()?.sub));
-  /** `[ICR.13+13.SOLTAR]` Soltar un anaquel: el supervisor DEL folio, con el folio vivo. */
-  readonly puedeSoltarAnaquel = computed(() => this.soySupervisor() && ['counting', 'review'].includes(this.estado()?.folio.status ?? ''));
-  /** `[ICR.13+13.RC]` Ordenar el recuento completo de una persona: el supervisor DEL folio, con el folio vivo y sin pausa. */
-  readonly puedeOrdenarRecuento = computed(() => this.puedeSoltarAnaquel() && !this.estado()?.pausa);
+  /**
+   * `[ICR.13+13.SOLTAR]` Soltar un anaquel: el supervisor DEL folio, con el folio vivo. `[ICR.PB.4]` También en preconteo: un
+   * anaquel de bodega trabado se suelta igual (el servidor lo permite).
+   */
+  readonly puedeSoltarAnaquel = computed(() => this.soySupervisor() && FOLIO_VIVO.includes(this.estado()?.folio.status ?? ''));
+  /** `[ICR.13+13.RC]` Ordenar el recuento completo de una persona: el supervisor DEL folio, ya cortado, y sin pausa. */
+  readonly puedeOrdenarRecuento = computed(
+    () => this.soySupervisor() && ['counting', 'review'].includes(this.estado()?.folio.status ?? '') && !this.estado()?.pausa,
+  );
   readonly confirmarRecuento = signal<string | null>(null);
   readonly ordenandoRecuento = signal<string | null>(null);
   /**
@@ -522,6 +553,22 @@ export class ComercialInventoryTreceComponent {
 
   /** `[ICR.PB.4]` El folio está en preconteo (abierto, sin corte). */
   readonly enPreconteo = computed(() => estaEnPreconteo(this.estado()?.folio.status));
+  /** `[ICR.PB.4]` «5 de 28 anaqueles de bodega cerrados», o por qué nadie puede contar. */
+  readonly avancePreconteo = computed(() =>
+    textoDelPreconteo(avanceDelPreconteo(this.tableroFalla() ? null : (this.tablero() as unknown as TableroDelPreconteo | null))),
+  );
+  /** `[ICR.PB.4]` A dónde va un anaquel con el sello roto; sin la reserva leída, no se afirma. */
+  readonly destinoRoto = computed(() => destinoDelSelloRoto(this.asignados() === null ? null : this.bodega(), this.estado()?.contadores ?? []));
+  readonly textoDelSelloRoto = textoDelSelloRoto;
+  /** `[ICR.PB.4]` Los anaqueles con el sello roto que nadie puede contar (vuelta 1, sin cerrar otra vez). */
+  readonly rotosSinDueno = computed(() =>
+    this.destinoRoto() !== 'sin_dueno' || this.tableroFalla()
+      ? []
+      : ((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])
+          .filter((r) => r.pass === 1 && r.sello === 'roto' && r.status !== 'done')
+          .map((r) => r.code)
+          .sort(),
+  );
   /** Cortar: quien supervisa inventarios (el servidor exige además ser supervisor o capitán del folio). */
   readonly puedeCortar = computed(
     () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
@@ -652,7 +699,7 @@ export class ComercialInventoryTreceComponent {
           this.toast.add(
             sello === 'intacto'
               ? { severity: 'success', summary: `${a.code}: sello intacto`, detail: 'Vale lo que se contó.' }
-              : { severity: 'info', summary: `${a.code}: sello roto`, detail: `Se borraron ${r.deshechas} capturas; el anaquel se cuenta otra vez.` },
+              : { severity: 'info', summary: `${a.code}: sello roto`, detail: `Se borraron ${r.deshechas} capturas. ${SIGUE_EL_ROTO[this.destinoRoto()]}`.trim() },
           );
           this.cargar();
         },
@@ -711,7 +758,9 @@ export class ComercialInventoryTreceComponent {
           this.toast.add({
             severity: 'success',
             summary: `Se recuenta todo lo de ${nombre}`,
-            detail: r.motor === 'al_dia' ? 'Las tareas ya esperan a un recontador.' : 'La orden quedó; las tareas aparecen en la siguiente acción.',
+            detail: r.motor === 'al_dia'
+              ? 'Las tareas ya esperan a un recontador.'
+              : 'La orden quedó, pero sus tareas todavía no salen. Toca «Actualizar» en un minuto; si siguen sin salir, avisa a Sistemas.',
           });
           this.cargar();
         },

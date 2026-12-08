@@ -4,6 +4,7 @@ import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, minutosDesde, nombreDeTipo, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   MINUTOS_DE_TOMADA_VIEJA, tomadasViejas, totalQueEspera, veredictoDelActa, llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
   textoDelCorte, estaEnPreconteo, renglonesSiSePuedeRecontar,
+  avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto,
 } from './trece-panel.logic';
 
 /**
@@ -169,11 +170,18 @@ describe('[ICR.13+13.SOLTAR] soltar un anaquel', () => {
 });
 
 describe('[ICR.PB.4] el aviso del corte', () => {
-  it('dice la foto, si congeló, los sellos y lo que quedó a medias', () => {
+  it('dice cuántos productos, si congeló, los sellos y lo que quedó a medias, sin explicar cómo funciona', () => {
     expect(textoDelCorte({ expected_items: 3189, anaqueles_preconteados: 28, anaqueles_a_medias: 0, freeze_movements: true }))
-      .toBe('3189 productos en la foto de Kepler · tienda congelada · 28 sellos por revisar');
-    expect(textoDelCorte({ expected_items: 5, anaqueles_preconteados: 1, anaqueles_a_medias: 2, freeze_movements: false }))
-      .toBe('5 productos en la foto de Kepler · tienda SIN congelar · 1 sello por revisar · 2 anaquel(es) a medias: se terminan como cualquier otro');
+      .toBe('3189 productos por contar · tienda congelada · 28 sellos por revisar');
+    expect(textoDelCorte({ expected_items: 1, anaqueles_preconteados: 1, anaqueles_a_medias: 1, freeze_movements: false }))
+      .toBe('1 producto por contar · la tienda sigue vendiendo · 1 sello por revisar · 1 anaquel a medias');
+    expect(textoDelCorte({ expected_items: 5, anaqueles_preconteados: 0, anaqueles_a_medias: 2, freeze_movements: true }))
+      .toBe('5 productos por contar · tienda congelada · 0 sellos por revisar · 2 anaqueles a medias');
+    // (segunda auditoría, regla 18) Ni mayúsculas de grito, ni «(es)», ni jerga, ni explicación.
+    for (const c of [{ expected_items: 5, anaqueles_preconteados: 1, anaqueles_a_medias: 2, freeze_movements: false }]) {
+      const t = textoDelCorte(c);
+      for (const mal of ['SIN', '(es)', 'foto de Kepler', 'se terminan']) expect(t).not.toContain(mal);
+    }
   });
   it('preconteo = sólo el estado open', () => {
     expect(estaEnPreconteo('open')).toBe(true);
@@ -197,5 +205,41 @@ describe('[ICR.13+13.RC] el recuento completo lo ordena el supervisor, persona p
   it('una API de antes de RC (sin el campo) no ofrece nada', () => {
     expect(renglonesSiSePuedeRecontar(undefined, 'u1')).toBeNull();
     expect(renglonesSiSePuedeRecontar(null, 'u1')).toBeNull();
+  });
+});
+
+describe('[ICR.PB.4] (segunda auditoría) el preconteo dice de cuántos', () => {
+  const r = (status: string, de: boolean, pass = 1) => ({ pass, status, de_la_reserva: de });
+  it('cuenta sólo la bodega que se precuenta (de_la_reserva), en la vuelta 1', () => {
+    const a = avanceDelPreconteo({ racks: [r('done', true), r('taken', true), r('free', true), r('free', false), r('done', true, 2)], reserva: { medida: true, tipos: ['bodega'] } });
+    expect(a).toEqual({ medido: true, sin_reserva: false, cerrados: 1, contandose: 1, total: 3 });
+    expect(textoDelPreconteo(a)).toEqual({ texto: '1 de 3 anaqueles de bodega cerrados · 1 contándose', alerta: false });
+    expect(textoDelPreconteo({ ...a, contandose: 0, total: 1 }).texto).toBe('1 de 1 anaquel de bodega cerrado');
+  });
+  it('⛔ sin reserva nadie puede contar, y se dice; sin el campo (API vieja), no medido', () => {
+    const sin = avanceDelPreconteo({ racks: [r('free', false)], reserva: { medida: true, tipos: [] } });
+    expect(textoDelPreconteo(sin)).toEqual({ texto: 'Nadie tiene la bodega reservada: nadie puede precontar. Resérvala en el folio.', alerta: true });
+    expect(textoDelPreconteo(avanceDelPreconteo({ racks: [r('done', true)] })).alerta).toBe(true);
+    expect(avanceDelPreconteo(null).medido).toBe(false);
+    expect(textoDelPreconteo(avanceDelPreconteo({ racks: [], reserva: { medida: true, tipos: ['bodega'] } })).texto).toBe('Ningún anaquel es sólo de bodega: no hay nada que precontar.');
+  });
+});
+
+describe('[ICR.PB.4] (segunda auditoría, rojo 1) a dónde va un anaquel con el sello roto', () => {
+  const cont = [{ user_id: 'a', termino: '2026-12-07T20:00:00Z' }, { user_id: 'b', termino: null }];
+  it('sin reserva, a la cola; con reserva viva, a quien la tiene; con reserva de quien ya terminó, a nadie', () => {
+    expect(destinoDelSelloRoto([], cont)).toBe('cola');
+    expect(destinoDelSelloRoto(['b'], cont)).toBe('reserva');
+    expect(destinoDelSelloRoto(['a', 'b'], cont)).toBe('reserva');
+    expect(destinoDelSelloRoto(['a'], cont)).toBe('sin_dueno');
+  });
+  it('⛔ sin la reserva leída no se afirma, y quien no está entre los contadores no se da por terminado', () => {
+    expect(destinoDelSelloRoto(null, cont)).toBe('no_medido');
+    expect(destinoDelSelloRoto(['zz'], cont)).toBe('reserva');
+  });
+  it('la frase dice la verdad en cada caso', () => {
+    expect(textoDelSelloRoto('sin_dueno', 'BD02')).toBe('Se borra lo contado en BD02, y nadie lo puede contar: quien tiene la bodega ya terminó. Quita la reserva.');
+    expect(textoDelSelloRoto('cola', 'BD02')).not.toMatch(/nadie/);
+    expect(textoDelSelloRoto('no_medido', 'BD02')).toBe('Se borra lo contado en BD02.');
   });
 });

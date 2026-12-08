@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  LINEA_DEL_13_13, METODOS_DEL_TOTAL, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio,
+  LINEA_DEL_13_13, METODOS_DEL_TOTAL, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio, enPreconteoDeBodega,
 } from './comercial-inventory-sessions.component';
 
 /**
@@ -116,5 +116,33 @@ describe('[ICR.PB.4] abrir el 13+13 en preconteo de bodega', () => {
     expect(rutaDelFolio({ id: 'f', status: 'open', method: 'trece_mas_trece' })).toEqual(['/almacen/inventory/sessions', 'f', 'trece']);
     expect(fuente).toContain("open: 'Preconteo'");
     expect(fuente).toContain('preconteo: this.conPreconteo()');
+  });
+});
+
+describe('[ICR.PB.4] (segunda auditoría) la lista no inventa el avance de un preconteo', () => {
+  const RETORNO = String.fromCharCode(13);
+  const fuente = readFileSync(join(__dirname, 'comercial-inventory-sessions.component.ts'), 'utf8').split(RETORNO).join('');
+  it('rojo 3: un 13+13 abierto es preconteo; su avance se dice en el panel, no con sus renglones', () => {
+    expect(enPreconteoDeBodega({ status: 'open', method: 'trece_mas_trece' })).toBe(true);
+    // CONTROLES: cortado, o de dos vueltas abierto, siguen con la barra de siempre.
+    expect(enPreconteoDeBodega({ status: 'counting', method: 'trece_mas_trece' })).toBe(false);
+    expect(enPreconteoDeBodega({ status: 'open', method: 'dos_vueltas' })).toBe(false);
+    expect(enPreconteoDeBodega({ status: 'open', method: null })).toBe(false);
+    // Y la plantilla lo pregunta ANTES que «Sin productos al abrir» (si no, el primer @if gana y miente).
+    const celda = fuente.slice(fuente.indexOf('data-label="Avance"'));
+    const i = celda.indexOf('@if (enPreconteoDeBodega(c)) {');
+    expect(i).toBeGreaterThan(0);
+    expect(i).toBeLessThan(celda.indexOf('Sin productos al abrir'));
+    expect(fuente).toContain('Preconteo de bodega: su avance está en el panel');
+  });
+  it('el interruptor no se contradice: el 13+13 congela desde el corte, el preconteo no congela, y «sellado» se dice', () => {
+    expect(LINEA_DEL_13_13).toContain('desde el corte');
+    expect(fuente).toContain('la tienda sigue vendiendo hasta el corte');
+    expect(fuente).toContain('queda sellado: hasta el corte no se le mete ni se le saca nada');
+    expect(fuente).not.toContain('Desde que se sella');
+  });
+  it('regla 20: el error al abrir el folio pasa por motivoHttp', () => {
+    expect(fuente).toContain("detail: motivoHttp(e, 'abrir el folio')");
+    expect(fuente).not.toContain("summary: 'No se abrió', detail: e?.error?.message || 'Error'");
   });
 });

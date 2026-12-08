@@ -334,6 +334,11 @@ export interface TableroDeRacks {
      * él). Es la misma regla que `SELLO_PROPIO`: la pantalla dice «Lo contaste tú» en vez de ofrecer el sello.
      */
     contado_por_mi: boolean;
+    /**
+     * `[ICR.PB.4]` true = anaquel de la bodega que se precuenta: todos sus niveles activos son de un tipo reservado a
+     * alguien del folio (la misma regla con que la cola lo reparte en preconteo). Sin reservas, false en todos.
+     */
+    de_la_reserva: boolean;
   }[];
   /** `vacios` (`[ICR.Z1.2]`) = cuántos de los `terminados` se cerraron declarados vacíos. */
   resumen: { libres: number; tomados: number; terminados: number; vacios: number };
@@ -341,6 +346,8 @@ export interface TableroDeRacks {
   preconteo?: boolean;
   /** `[ICR.PB.4]` La hora de corte (ISO), o `null` sin corte. */
   cut_at?: string | null;
+  /** `[ICR.PB.4]` Los tipos reservados a alguien del folio. `medida: false` = la base todavía no guarda reservas. */
+  reserva?: { medida: boolean; tipos: string[] };
 }
 
 @Injectable()
@@ -1373,11 +1380,17 @@ export class InventoryRackQueueService {
       // `[ICR.PB.4]` El sello sólo se lee si la base ya lo guarda.
       const conSello = await selloExiste(trx);
       const corte = folio.cut_at ? new Date(folio.cut_at as unknown as string).getTime() : null;
+      // `[ICR.PB.4]` Qué anaqueles son de la bodega que se precuenta: la MISMA condición con que la cola los reparte
+      // en preconteo (`condicionDePreconteo`: todos sus niveles de un tipo reservado), con los tipos reservados a
+      // cualquiera del folio. Sin reservas, ninguno: y entonces nadie puede precontar, y la pantalla lo dice.
+      const reserva = await leerReserva(trx, countId, uid ?? '');
+      const deLaReserva = condicionDePreconteo('wb', reserva.medida ? reserva.reservadas : []);
 
       const { rows } = await trx.raw(
         `SELECT s.aisle_id, s.pass, s.status, s.taken_at, s.finished_at, s.released_at,
                 s.release_reason, s.held_by, s.closed_empty, ${conSello ? 's.seal_status' : 'NULL::text AS seal_status'},
                 s.finished_by,
+                ${deLaReserva.sql} AS de_la_reserva,
                 -- [ICR.PB.4] Si quien mira capturó en este anaquel. Con lo de abajo, es la MISMA regla que
                 --    usa el sello (SELLO_PROPIO): la pantalla no le ofrece revisar lo que contó. (Sin signos
                 --    de interrogación aquí: knex los cuenta como parámetros.)
@@ -1405,11 +1418,12 @@ export class InventoryRackQueueService {
                     AND l.slot = 'count_' || s.pass) AS ultima_captura
            FROM commercial.inventory_count_rack_state s
            LEFT JOIN commercial.v_warehouse_racks a ON a.id = s.aisle_id
+           LEFT JOIN commercial.warehouse_bins wb ON wb.id = s.aisle_id
            LEFT JOIN identity.users u ON u.id = s.holder_id
           WHERE s.count_id = ?
           ORDER BY s.pass ASC, (s.aisle_id IS NULL) ASC,
                    a.walk_sequence ASC NULLS LAST, a.code ASC, s.aisle_id ASC`,
-        [uid, countId],
+        [...deLaReserva.bindings, uid, countId],
       );
 
       const racks = (rows as FilaDelTablero[]).map((r) => {
@@ -1454,6 +1468,7 @@ export class InventoryRackQueueService {
         precontado,
         sello: ((r as unknown as { seal_status?: string | null }).seal_status ?? null) as 'intacto' | 'roto' | null,
         contado_por_mi: contadoPorMi,
+        de_la_reserva: (r as unknown as { de_la_reserva?: boolean | null }).de_la_reserva === true,
         };
       });
 
@@ -1475,6 +1490,7 @@ export class InventoryRackQueueService {
         },
         preconteo: enPreconteo(folio),
         cut_at: corte === null ? null : new Date(corte).toISOString(),
+        reserva: { medida: reserva.medida, tipos: reserva.reservadas },
       };
     });
   }

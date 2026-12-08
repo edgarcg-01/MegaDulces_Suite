@@ -57,7 +57,7 @@ import { productosAnotados, textoDeLlevas } from './conteo-llevas';
 import { historialDelAnaquel, rotuloDelGrupo, tituloDelHistorial } from './conteo-historial';
 import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.13+13.O6.C3]` La pausa del alto temprano: cuándo volver a pedir anaquel y qué hora decir.
-import { esperaDeLaPausa, horaDeLaPausa } from './conteo-pausa';
+import { esperaDeLaPausa, esperaDelCorte, horaDeLaPausa } from './conteo-pausa';
 import { folioAdmiteConteo } from './conteo-folio-vivo';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
@@ -717,8 +717,9 @@ interface CandidatoDeBusqueda {
                 <!-- [ICR.Z1.19] Si la red no contestó a tiempo, un toque para volver a pedir (nunca pantalla congelada). -->
                 @if (pedirRackFallo()) {
                   <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="ic-rack-reintentar" (click)="reintentarPedirRack()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
-                } @else if (pausa()) {
-                  <!-- [ICR.13+13.O6.C3] Terminada la pausa el teléfono pide solo; el botón es para no depender de su reloj. -->
+                } @else if (pausa() || esperaElCorte()) {
+                  <!-- [ICR.13+13.O6.C3] Terminada la pausa el teléfono pide solo; el botón es para no depender de su reloj.
+                       [ICR.PB.4] Lo mismo esperando el corte del preconteo: pide solo cada minuto, y el botón por si ya cortaron. -->
                   <button pButton type="button" size="small" severity="secondary" [outlined]="true" class="ic-rack-reintentar" (click)="reintentarPedirRack()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Pedir anaquel</span></button>
                 }
               } @else {
@@ -2245,6 +2246,21 @@ export class ComercialInventoryCountComponent {
       if (this.pausa() && !this.rackActual() && !this.pidiendoRack() && this.sessionActive()) this.pedirRack();
     }, espera);
   }
+  /** `[ICR.PB.4]` La cola dijo «preconteo»: no tengo la bodega reservada y cuento después del corte. */
+  readonly esperaElCorte = signal(false);
+  private corteTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly soltarCorteAlSalir = this.destroyRef.onDestroy(() => { if (this.corteTimer) clearTimeout(this.corteTimer); });
+  /** Guarda si espero el corte y (re)arma la vuelta a pedir. */
+  private esperarElCorte(estado: string | null) {
+    if (this.corteTimer) { clearTimeout(this.corteTimer); this.corteTimer = null; }
+    const espera = esperaDelCorte(estado);
+    this.esperaElCorte.set(espera !== null);
+    if (espera === null) return;
+    this.corteTimer = setTimeout(() => {
+      this.corteTimer = null;
+      if (this.esperaElCorte() && !this.rackActual() && !this.pidiendoRack() && this.sessionActive()) this.pedirRack();
+    }, espera);
+  }
   /** Racks ocupados a los que me puedo unir cuando la cola no tiene libres (§4.6). */
   readonly puedoUnirme = signal<{ aisle_id: string | null; code: string; holder: string | null }[]>([]);
 
@@ -2369,6 +2385,9 @@ export class ComercialInventoryCountComponent {
       }
       this.capturasPropias.update((cs) => cs.map((c) => (c.scan_uuid === ultima.scan_uuid ? { ...c, deshecha: true } : c)));
       this.toast.add({ severity: 'info', summary: `Deshecho: ${ultima.cantidad} ${palabraDeUnidad(ultima.unit, ultima.cantidad)}`.trim(), detail: ultima.nombre || ultima.sku || undefined });
+      // ⛔ `[ICR.PB.4]` (segunda auditoría) El foco vuelve ANTES de subir: con mala señal el `flush` tarda, y mientras
+      // tanto el siguiente escaneo caía en el botón. Lo deshecho ya está en la cola del equipo; subirlo no lo cambia.
+      this.focusCode();
       if (!quitada) {
         const res = await this.offline.flush();
         if (res.synced) this.refreshProgress();
@@ -3326,6 +3345,7 @@ export class ComercialInventoryCountComponent {
           this.rackActual.set(null);
           this.pedirRackFallo.set(true);
           if (this.pausa()) this.ponerPausa(this.pausa());
+          if (this.esperaElCorte()) this.esperarElCorte('preconteo');
           // ⚠️ El hueco se DECLARA: sin rack se puede contar igual (cae en el montón), pero la
           // persona tiene que saber que está contando sin reparto, no creer que es lo normal.
           this.colaAgotada.set((e as { name?: string })?.name === 'TimeoutError'
@@ -3362,6 +3382,7 @@ export class ComercialInventoryCountComponent {
       this.rackActual.set(r.rack);
       this.colaAgotada.set(null);
       this.ponerPausa(null);
+      this.esperarElCorte(null);
       // ⭐ `[ICR.Z1.3]` Otro anaquel = otro nivel: se fija al confirmar (la etiqueta lo dice). El mismo
       //    anaquel refrescado conserva el nivel si sigue en su mapa.
       const nivel = this.nivelActual();
@@ -3386,6 +3407,7 @@ export class ComercialInventoryCountComponent {
     this.colaAgotada.set(r.motivo ?? 'No queda rack libre para ti');
     // `[ICR.13+13.O6.C3]` Una pausa sin hora legible sigue siendo una pausa: se vuelve a preguntar en un minuto.
     this.ponerPausa(r.estado === 'pausado' ? r.pausa ?? { hasta: '', motivo: null } : null);
+    this.esperarElCorte(r.estado);
   }
 
   /**

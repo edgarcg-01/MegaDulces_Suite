@@ -197,15 +197,76 @@ export function sellosPorRevisar<T extends AnaquelConSello>(racks: readonly T[] 
   return (racks ?? []).filter((r) => r.precontado === true && !r.sello && !!r.aisle_id).sort((a, b) => a.code.localeCompare(b.code));
 }
 
-/** `[ICR.PB.4]` El aviso después de cortar, en palabras. */
+const contar = (n: number, uno: string, varios: string): string => `${n} ${n === 1 ? uno : varios}`;
+
+/** `[ICR.PB.4]` El aviso después de cortar: sólo lo que quedó, en palabras (sin explicar cómo funciona). */
 export function textoDelCorte(c: { expected_items: number; anaqueles_preconteados: number; anaqueles_a_medias: number; freeze_movements: boolean }): string {
   const partes = [
-    `${c.expected_items} productos en la foto de Kepler`,
-    c.freeze_movements ? 'tienda congelada' : 'tienda SIN congelar',
-    c.anaqueles_preconteados === 1 ? '1 sello por revisar' : `${c.anaqueles_preconteados} sellos por revisar`,
+    `${contar(c.expected_items, 'producto', 'productos')} por contar`,
+    c.freeze_movements ? 'tienda congelada' : 'la tienda sigue vendiendo',
+    contar(c.anaqueles_preconteados, 'sello por revisar', 'sellos por revisar'),
   ];
-  if (c.anaqueles_a_medias) partes.push(`${c.anaqueles_a_medias} anaquel(es) a medias: se terminan como cualquier otro`);
+  if (c.anaqueles_a_medias) partes.push(contar(c.anaqueles_a_medias, 'anaquel a medias', 'anaqueles a medias'));
   return partes.join(' · ');
+}
+
+/** `[ICR.PB.4]` Lo del tablero que dice cómo va el preconteo (el servidor lo manda desde la segunda auditoría). */
+export interface TableroDelPreconteo {
+  racks: readonly { pass: number; status: string; de_la_reserva?: boolean }[];
+  reserva?: { medida: boolean; tipos: readonly string[] };
+}
+
+/**
+ * `[ICR.PB.4]` El avance del preconteo: los anaqueles de la bodega que se precuenta (`de_la_reserva`, con la misma regla
+ * con que la cola los reparte), de la vuelta 1. ⛔ No sale de `resumen`: ése cuenta TODOS los anaqueles de la tienda, y
+ * en preconteo «85 sin tomar» habla de lo que se cuenta después del corte. Sin el campo (API vieja), no medido.
+ */
+export function avanceDelPreconteo(b: TableroDelPreconteo | null | undefined): { medido: boolean; sin_reserva: boolean; cerrados: number; contandose: number; total: number } {
+  if (!b?.reserva?.medida) return { medido: false, sin_reserva: false, cerrados: 0, contandose: 0, total: 0 };
+  const de = b.racks.filter((r) => r.pass === 1 && r.de_la_reserva === true);
+  return {
+    medido: true,
+    sin_reserva: b.reserva.tipos.length === 0,
+    cerrados: de.filter((r) => r.status === 'done').length,
+    contandose: de.filter((r) => r.status === 'taken').length,
+    total: de.length,
+  };
+}
+
+/** `[ICR.PB.4]` El avance del preconteo en una línea. Sin reserva se dice, porque entonces nadie puede contar. */
+export function textoDelPreconteo(a: ReturnType<typeof avanceDelPreconteo>): { texto: string; alerta: boolean } {
+  if (!a.medido) return { texto: 'No se pudo leer cuántos anaqueles de bodega van.', alerta: true };
+  if (a.sin_reserva) return { texto: 'Nadie tiene la bodega reservada: nadie puede precontar. Resérvala en el folio.', alerta: true };
+  if (!a.total) return { texto: 'Ningún anaquel es sólo de bodega: no hay nada que precontar.', alerta: true };
+  const base = `${a.cerrados} de ${contar(a.total, 'anaquel de bodega cerrado', 'anaqueles de bodega cerrados')}`;
+  return { texto: a.contandose ? `${base} · ${a.contandose} contándose` : base, alerta: false };
+}
+
+/**
+ * `[ICR.PB.4]` (segunda auditoría, rojo 1) **A dónde va un anaquel con el sello roto.** Lo contado se borra y el anaquel
+ * vuelve a la cola, pero la cola sólo se lo da a quien tiene la bodega reservada, y quien la preconteó ya terminó y no
+ * recibe más (D-PB7): si nadie más la tiene, **nadie lo puede contar**. Eso se dice, con su salida: quitar la reserva.
+ * `reservados` = `null` cuando no se pudo leer la reserva: no se afirma a dónde va.
+ */
+export type DestinoDelSelloRoto = 'cola' | 'reserva' | 'sin_dueno' | 'no_medido';
+export function destinoDelSelloRoto(
+  reservados: readonly string[] | null,
+  contadores: readonly { user_id: string; termino: string | null }[],
+): DestinoDelSelloRoto {
+  if (reservados === null) return 'no_medido';
+  if (!reservados.length) return 'cola';
+  // Quien no está entre los contadores no se da por terminado: no se afirma «sin dueño» sin saberlo.
+  const sigue = reservados.some((u) => !contadores.find((c) => c.user_id === u)?.termino);
+  return sigue ? 'reserva' : 'sin_dueno';
+}
+
+export function textoDelSelloRoto(d: DestinoDelSelloRoto, code: string): string {
+  switch (d) {
+    case 'cola': return `Se borra lo contado en ${code} y vuelve a la cola: lo toma quien pida anaquel.`;
+    case 'reserva': return `Se borra lo contado en ${code} y lo recuenta quien tiene la bodega reservada.`;
+    case 'sin_dueno': return `Se borra lo contado en ${code}, y nadie lo puede contar: quien tiene la bodega ya terminó. Quita la reserva.`;
+    default: return `Se borra lo contado en ${code}.`;
+  }
 }
 
 /**

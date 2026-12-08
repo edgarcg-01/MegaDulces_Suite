@@ -73,7 +73,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     }
     return rs.length;
   };
-  const montar = async (o: { yo?: string; e?: Estado13; errorEstado?: { status: number; statusText: string }; errorTablero?: boolean; b?: object } = {}) => {
+  const montar = async (o: { yo?: string; e?: Estado13; errorEstado?: { status: number; statusText: string }; errorTablero?: boolean; b?: object; asig?: object[]; permisos?: Record<string, boolean> } = {}) => {
     await TestBed.configureTestingModule({
       imports: [ComercialInventoryTreceComponent],
       providers: [
@@ -81,7 +81,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: ID }), queryParamMap: convertToParamMap({}) } } },
-        { provide: AuthService, useValue: { user: signal({ sub: o.yo ?? 'u-sup', username: 'sara' }) } },
+        { provide: AuthService, useValue: { user: signal({ sub: o.yo ?? 'u-sup', username: 'sara', permissions: o.permisos ?? {} }) } },
       ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
@@ -90,7 +90,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     responder(`/counts/${ID}/trece/estado`, o.e ?? estado(), o.errorEstado);
     responder('/rack/board', o.b ?? tablero, o.errorTablero ? { status: 500, statusText: 'Server Error' } : undefined);
     // [ICR.PB.2] El panel también lee la reserva de bodega; sin contestarla, verify() tumba la suite entera.
-    responder(`/counts/${ID}/assignments`, []);
+    responder(`/counts/${ID}/assignments`, o.asig ?? []);
     f.detectChanges();
     return f;
   };
@@ -331,10 +331,13 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
   const tableroPreconteo = {
     ...tablero, status: 'open', preconteo: true, cut_at: null,
     racks: [
-      { ...tablero.racks[1], aisle_id: 'b1', code: 'BD01', precontado: false, sello: null },
-      { ...tablero.racks[0], aisle_id: 'b2', code: 'BD02', holder: { user_id: 'c2', name: 'Beto' }, precontado: false, sello: null },
+      { ...tablero.racks[1], aisle_id: 'b1', code: 'BD01', precontado: false, sello: null, de_la_reserva: true },
+      { ...tablero.racks[0], aisle_id: 'b2', code: 'BD02', holder: { user_id: 'c2', name: 'Beto' }, precontado: false, sello: null, de_la_reserva: true },
+      // Un anaquel de piso: entra en `resumen` (toda la tienda) pero NO en el avance del preconteo.
+      { ...tablero.racks[1], aisle_id: 't1', code: 'TA01', status: 'free', precontado: false, sello: null, de_la_reserva: false },
     ],
-    resumen: { libres: 0, tomados: 1, terminados: 1 },
+    resumen: { libres: 1, tomados: 1, terminados: 1 },
+    reserva: { medida: true, tipos: ['bodega'] },
   };
   const tableroCortado = {
     ...tablero, preconteo: false, cut_at: hace(5),
@@ -351,8 +354,15 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const t = texto(f);
     expect(t).toContain('En preconteo de bodega');
     expect(t).toContain('en preconteo de bodega'); // el estado del folio, en palabras (no «open»)
-    expect(t).toContain('1 anaqueles de bodega cerrados · 1 contándose');
+    // ⛔ (segunda auditoría) De cuántos: la bodega que se precuenta, no toda la tienda (TA01 no cuenta).
+    expect(t).toContain('1 de 2 anaqueles de bodega cerrados · 1 contándose');
     expect(t).not.toContain('Falta:');
+    // ⛔ El acta, la tira y «Lo que espera» hablan del inventario del día: en preconteo no se ven.
+    expect(t).not.toContain('El acta');
+    expect(t).not.toContain('Lo que espera');
+    expect(t).not.toContain('Tareas que esperan');
+    // Un estado sano no lleva el borde de alerta.
+    expect(f.nativeElement.querySelector('[aria-labelledby="t13-pc-tit"]')!.classList.contains('is-nomedida')).toBe(false);
     expect(boton(f, 'Hacer el corte')).toBeTruthy();
     expect(boton(f, 'Cortar ahora')).toBeUndefined();
     expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0);
@@ -428,7 +438,8 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     btn('Sello roto en BD02').click();
     f.detectChanges();
     expect(http.match((r) => r.url.endsWith('/seal')).length).toBe(0); // roto borra lo contado: se confirma
-    expect(texto(f)).toContain('Lo contado en BD02 se borra y se cuenta otra vez');
+    // Sin bodega reservada a nadie, el anaquel vuelve a la cola: se dice a dónde va, no «se cuenta otra vez».
+    expect(texto(f)).toContain('Se borra lo contado en BD02 y vuelve a la cola: lo toma quien pida anaquel.');
     boton(f, 'Sí, está roto')!.click();
     const r2 = http.expectOne((r) => r.url.endsWith(`/counts/${ID}/seal`));
     expect(r2.request.body).toEqual({ aisle_id: 'b2', sello: 'roto' });
@@ -454,6 +465,82 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(f)).not.toContain('Sellos por revisar');
     expect(boton(f, 'Hacer el corte')).toBeUndefined();
   });
+  // ── [ICR.PB.4] Segunda auditoría: el sello roto dice a dónde va, y el preconteo de cuántos ────────────────────────
+  const ana = { user_id: 'c1', assignment_role: 'counter', username: 'ana', nombre: 'Ana', reserved_classes: ['bodega'] };
+  const beto = { user_id: 'c2', assignment_role: 'counter', username: 'beto', nombre: 'Beto', reserved_classes: ['bodega'] };
+  const rotoBD02 = { ...tableroCortado, racks: tableroCortado.racks.map((r) => (r.code === 'BD02' ? { ...r, status: 'free', sello: 'roto' } : r)) };
+
+  it('⛔ [PB.4] sello roto con la bodega reservada a quien YA terminó: se dice que nadie lo puede contar, y la salida', async () => {
+    // Ana tiene la bodega y terminó (`termino` en el estado): la cola no le da más.
+    const f = await montar({ b: rotoBD02, asig: [ana], permisos: { COMMERCIAL_INVENTORY_ASIGNAR: true } });
+    const t = texto(f);
+    expect(t).toContain('BD02: sello roto y nadie lo puede contar. Quita la reserva.');
+    expect(boton(f, 'Quitar reserva')).toBeTruthy();
+    // Y al confirmar otro roto, la frase dice lo mismo antes de mandar nada.
+    (f.nativeElement.querySelector('button[aria-label="Sello roto en BD01"]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Se borra lo contado en BD01, y nadie lo puede contar: quien tiene la bodega ya terminó. Quita la reserva.');
+    expect(http.match((r) => r.url.endsWith('/seal')).length).toBe(0);
+  });
+
+  it('[PB.4] CONTROL: si quien tiene la bodega sigue contando, el roto lo recuenta él y no hay aviso', async () => {
+    const f = await montar({ b: rotoBD02, asig: [beto] });
+    expect(texto(f)).not.toContain('nadie lo puede contar');
+    (f.nativeElement.querySelector('button[aria-label="Sello roto en BD01"]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Se borra lo contado en BD01 y lo recuenta quien tiene la bodega reservada.');
+  });
+
+  it('⛔ [PB.4] sin la reserva leída no se afirma a dónde va el roto', async () => {
+    const f = await montar({ b: rotoBD02, asig: [ana] });
+    f.componentInstance.asignados.set(null);
+    f.componentInstance.asignadosFalla.set(true);
+    f.detectChanges();
+    expect(texto(f)).not.toContain('nadie lo puede contar');
+    (f.nativeElement.querySelector('button[aria-label="Sello roto en BD01"]') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Se borra lo contado en BD01.');
+  });
+
+  it('⛔ [PB.4] preconteo sin nadie con la bodega reservada: se avisa que nadie puede contar; API vieja: no medido', async () => {
+    const f = await montar({ e: enPreconteo(), b: { ...tableroPreconteo, reserva: { medida: true, tipos: [] }, racks: tableroPreconteo.racks.map((r) => ({ ...r, de_la_reserva: false })) } });
+    expect(texto(f)).toContain('Nadie tiene la bodega reservada: nadie puede precontar.');
+    expect(f.nativeElement.querySelector('[aria-labelledby="t13-pc-tit"]')!.classList.contains('is-nomedida')).toBe(true);
+    TestBed.resetTestingModule();
+    const { reserva: _r, ...viejo } = tableroPreconteo;
+    const g = await montar({ e: enPreconteo(), b: viejo });
+    expect(texto(g)).toContain('No se pudo leer cuántos anaqueles de bodega van.');
+    expect(texto(g)).not.toContain('de 2 anaqueles');
+  });
+
+  it('[PB.4] en preconteo el supervisor puede soltar un anaquel de bodega trabado y quitar la reserva', async () => {
+    const f = await montar({ e: enPreconteo(), b: tableroPreconteo, asig: [beto], permisos: { COMMERCIAL_INVENTORY_ASIGNAR: true } });
+    expect(f.nativeElement.querySelector('button[aria-label="Soltar el anaquel BD02 de Beto"]')).toBeTruthy();
+    expect(boton(f, 'Soltar anaquel')).toBeTruthy();
+    expect(boton(f, 'Quitar reserva')).toBeTruthy();
+  });
+
+  it('[PB.4] recorrido en los tres estados: preconteo, contando y en revisión', async () => {
+    const secciones = (f: { nativeElement: HTMLElement }) => ({
+      preconteo: !!f.nativeElement.querySelector('[aria-labelledby="t13-pc-tit"]'),
+      veredicto: !!f.nativeElement.querySelector('[aria-labelledby="t13-v-tit"]'),
+      acta: !!f.nativeElement.querySelector('[aria-labelledby="t13-acta"]'),
+      espera: !!f.nativeElement.querySelector('[aria-labelledby="t13-espera"]'),
+      tira: !!f.nativeElement.querySelector('app-metric-strip'),
+      gente: !!f.nativeElement.querySelector('[aria-labelledby="t13-gente"]'),
+      anaqueles: !!f.nativeElement.querySelector('[aria-labelledby="t13-anaq"]'),
+    });
+    const p = await montar({ e: enPreconteo(), b: tableroPreconteo });
+    expect(secciones(p)).toEqual({ preconteo: true, veredicto: false, acta: false, espera: false, tira: false, gente: true, anaqueles: true });
+    TestBed.resetTestingModule();
+    const c = await montar({ b: tableroCortado });
+    expect(secciones(c)).toEqual({ preconteo: false, veredicto: true, acta: true, espera: true, tira: true, gente: true, anaqueles: true });
+    TestBed.resetTestingModule();
+    const r = await montar({ e: estado({ folio: { id: ID, folio: 'INV-2026-00042', status: 'review', sucursal: 'La Piedad Abastos', es_prueba: true } }), b: tableroCortado });
+    expect(secciones(r)).toEqual({ preconteo: false, veredicto: true, acta: true, espera: true, tira: true, gente: true, anaqueles: true });
+    expect(texto(r)).toContain('en revisión');
+  });
+
   // ── [ICR.13+13.RC] El recuento completo de quien contó poco lo ordena el supervisor ───────────────────────────────
   const rc = { hasta: 26, automatico: false, elegibles: [{ user_id: 'c1', nombre: 'Ana', renglones: 9 }] };
   const recontarAna = (f: { nativeElement: HTMLElement }) =>
@@ -463,7 +550,8 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
     expect(recontarAna(f)).toBeTruthy();
     // Regla 15: la cifra dice con qué se compara (el tope con el que decide el servidor).
-    expect(texto(f)).toContain('contó 9 renglones; se recuenta todo a quien contó 26 renglones o menos');
+    // (segunda auditoría, rojo 2) El tope sin sonar a regla automática: lo decide el supervisor con el botón.
+    expect(texto(f)).toContain('contó 9 renglones (el tope es 26)');
     expect(f.nativeElement.querySelectorAll('[aria-label^="Recontar todo lo que contó"]').length).toBe(1);
     TestBed.resetTestingModule();
     const g = await montar({ yo: 'u-otro', e: estado({ recuento_completo: rc }) });
