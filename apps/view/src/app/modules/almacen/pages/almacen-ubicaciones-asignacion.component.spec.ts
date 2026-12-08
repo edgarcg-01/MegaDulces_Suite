@@ -665,3 +665,47 @@ describe('[UB.VN.7] «Aquí» dice de qué nivel habla y no esconde el corte', (
     expect(texto()).not.toContain('Se muestran');
   });
 });
+
+/**
+ * `[UB.RF.42]` Edgar, 2026-12-08: «cuando se agrega un producto a asignación aparece hasta abajo y
+ * debería aparecer hasta arriba para visualizar que se está agregando». Estando parado en una
+ * ubicación, lo recién puesto se pintaba DESPUÉS de todo lo que el nivel ya tenía: con una decena
+ * de productos adentro, el que se acababa de escanear caía fuera de la pantalla del teléfono.
+ */
+describe('[UB.RF.42] lo que se acaba de poner va arriba de lo que ya había', () => {
+  beforeEach(() => {
+    gestiona = true;
+    TestBed.resetTestingModule();
+    try { localStorage.clear(); } catch { /* sin almacenamiento */ }
+  });
+
+  it('⭐ el bloque «Acabas de poner» va ANTES de la lista de lo que el nivel ya tenía', async () => {
+    const { fix, leer } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    await leer('7502212930012');
+    const sec = (fix.nativeElement as HTMLElement).querySelector('.ub-aqui')!;
+    const acabas = sec.querySelector('.ub-acabas');
+    const yaHabia = sec.querySelector('.ub-yahay');
+    expect(acabas).not.toBeNull();
+    expect(yaHabia).not.toBeNull();
+    // El orden del DOM es el orden que ve la persona: «Acabas de poner» tiene que PRECEDER.
+    expect(acabas!.compareDocumentPosition(yaHabia!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Y el renglón del recién puesto va antes del primero de lo que ya había.
+    const items = Array.from(sec.querySelectorAll('.ub-hecho-nom')).map((x) => (x.textContent ?? '').replace(/\s+/g, ' ').trim());
+    expect(items[0]).toContain('AVILA MAZAPAN 40');
+  });
+
+  it('⭐ el rótulo dice cuántos van, para saber que se está agregando', async () => {
+    const { leer, texto } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    await leer('7502212930012');
+    expect(texto()).toContain('Acabas de poner (1)');
+  });
+
+  it('NEGATIVA: sin nada puesto todavía, no aparece el bloque ni su rótulo', async () => {
+    const { fix, leer, texto } = montar({ lista: LISTA({ total: 2 }) });
+    await leer('BA053');
+    expect((fix.nativeElement as HTMLElement).querySelector('.ub-acabas')).toBeNull();
+    expect(texto()).not.toContain('Acabas de poner');
+  });
+});

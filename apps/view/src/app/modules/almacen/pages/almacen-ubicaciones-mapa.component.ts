@@ -1041,7 +1041,7 @@ export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean)
     .ub-imprimir, .ub-carteles { flex:1 1 100%; margin-bottom:.75rem; }
     .ub-carteles { padding:.75rem .85rem; }
     .ub-imprimir { border-top:1px solid var(--border-color); }
-    .ub-acts { display:flex; justify-content:flex-end; gap:.5rem; }
+    .ub-acts { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
     .ub-acts-start { justify-content:flex-start; flex-wrap:wrap; }
     .ub-note:not(.ub-note-bad) { align-items:center; }
     .ub-note:not(.ub-note-bad) .pi { color:var(--text-muted); }
