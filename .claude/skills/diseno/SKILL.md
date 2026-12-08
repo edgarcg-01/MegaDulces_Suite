@@ -127,6 +127,14 @@ push avisa y el CI marca lo que se coló (`commit-tree`, `--no-verify`). Si arma
 buena. *Cifra: de 964 commits de pantalla desde el 2026-10-29, ninguno la traía.* Cuántos la traen hoy:
 `npm run check:ficha:medir`.
 
+### El tipo de pantalla (`[EA.2.7]`, 2026-12-07)
+
+Antes de la ficha, escoge el tipo en [`TIPOS_DE_PANTALLA.md`](../../../docs/TIPOS_DE_PANTALLA.md) —`bandeja`,
+`lista`, `detalle`, `captura`, `catalogo`, `tablero` o `piso`— y ármala con su anatomía: qué va arriba,
+qué lleva y qué no. Lo decide la pregunta de la persona, no el código vecino. Si necesita dos tipos, son dos
+pantallas. Una pantalla nueva se declara en `scripts/tipos-de-pantalla.json`; `npm run check:tipo-pantalla` la
+revisa. *Cifra: en 41 pantallas leídas el 2026-12-07, 15 hacían el trabajo de dos o tres tipos a la vez.*
+
 ## 1. Antes de escribir una línea: medir la pantalla
 
 ⛔ **No abras el archivo vecino para "ser consistente".** Ya costó: `/logistica/gasto-ruta` se

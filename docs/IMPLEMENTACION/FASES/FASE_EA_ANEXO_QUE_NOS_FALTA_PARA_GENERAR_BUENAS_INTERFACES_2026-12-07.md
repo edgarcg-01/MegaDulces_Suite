@@ -210,7 +210,7 @@ L (más).
 
 | # | Qué | Ataca | Esfuerzo | Depende de |
 |---|---|---|---|---|
-| B1 | **Cinco o seis tipos de pantalla**: bandeja de trabajo, lista-reporte, ficha, captura paso a paso, tablero y escaneo en piso. Cada pantalla declara el suyo | I, G, M | S | D2 |
+| B1 🧪 [`TIPOS_DE_PANTALLA.md`](../../TIPOS_DE_PANTALLA.md) | **Cinco o seis tipos de pantalla** (quedaron siete, medidos contra 41 pantallas): bandeja de trabajo, lista-reporte, ficha, captura paso a paso, tablero y escaneo en piso. Cada pantalla declara el suyo | I, G, M | S | D2 |
 | B2 | **Una pantalla de referencia por tipo**, elegida entre las que ya existen y llevada al estándar (candidatas de piso: Surtir y Revisión de pedidos, que ya no tienen párrafos), con su captura a 390 px y en escritorio | I, G | M | B1 |
 | B3 | **Ver la pantalla antes de soltarla**: extender el arnés de `e2e/inventario-fisico` (bundle de producción, API simulada, sin escrituras, compatible con la regla 3) a las 25 pantallas de más uso; captura por cambio, rúbrica de sí/no y regresión visual de las referencias | I, G, T, M | M | D4 |
 | B4 | **Componentes de página compartidos** en una librería que hospede Angular, para las tres apps | I | L | D1, D3 (toca configuración de Nx) |
@@ -227,7 +227,7 @@ propuesta ataca **cómo se genera** lo que viene.
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
 | D1 | **Base de componentes** | PrimeNG con licencia · quedarse en la versión abierta · nativo + propio | Es tuya, y bloquea B4 y B5. Lo demás (A1–A4, B1–B3) no la espera |
-| D2 | **Los tipos de pantalla** | aprobar la lista de B1 · ajustarla | Aprobarla; corregir es tachar y escribir |
+| D2 | **Los tipos de pantalla** | aprobar la lista de B1 · ajustarla | ✅ **Firmada por Edgar el 2026-12-07**: siete tipos, después de leer 41 pantallas (se agregó `catalogo` y `escaneo` pasó a `piso`) |
 | D3 | **Dónde vive este trabajo** | dentro de EA (firmar su D1 «transversal») · fase nueva | ✅ **Firmada por Edgar el 2026-12-07: dentro de EA**, como frente «cómo se genera», con A1 y A2 primero. Equivale a firmar la D1 (b) del plan de EA |
 | D4 | **Qué compuertas de UI frenan** | ninguna (hoy) · sólo las de texto sin falsos positivos y tokens · todas | **Sólo las sin falsos positivos**: frenar con ruido enseña a saltarse la compuerta |
 | D5 | **Dueño y cierre** | — | Claude levanta, escribe y mide; Edgar firma la hoja (A1–A2) y los tipos (B1) |

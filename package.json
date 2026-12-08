@@ -154,7 +154,10 @@
     "check:voseo:self": "node scripts/check-voseo.js --self",
     "check:ficha": "node scripts/check-ficha-pantalla.js",
     "check:ficha:self": "node scripts/check-ficha-pantalla.js --self-test",
-    "check:ficha:medir": "node scripts/check-ficha-pantalla.js --medir"
+    "check:ficha:medir": "node scripts/check-ficha-pantalla.js --medir",
+    "check:tipo-pantalla": "node scripts/check-tipo-pantalla.js",
+    "check:tipo-pantalla:self": "node scripts/check-tipo-pantalla.js --self-test",
+    "check:tipo-pantalla:resumen": "node scripts/check-tipo-pantalla.js --resumen"
   },
   "dependencies": {
     "@angular/cdk": "22.2.5",
