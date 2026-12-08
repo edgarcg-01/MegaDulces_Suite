@@ -1630,3 +1630,49 @@ jobs:
           set -eu
           git push --force origin "${GITHUB_SHA}:refs/heads/ci-green"
           echo "ci-green -> ${GITHUB_SHA}"
+
+      # ═══ `[OPS.CD.1]` SOLTAR SIN PERSONA (Edgar, 2026-12-08: «que las nuevas versiones se manden a
+      # prod lo más pronto posible») ══════════════════════════════════════════════════════════════
+      # Hasta hoy `prod-release` lo movía una persona con `ops/prod/soltar.sh` (`[CD.20]`, 2026-10-07).
+      # Medido sobre las 23 versiones del 7 y 8 de diciembre: entre que esto sellaba y alguien soltaba
+      # pasaban 7 min de mediana y hasta 52; de noche, horas. El portón ya no filtraba nada (se soltaban
+      # ~20 versiones al día) y cada espera era sólo eso. Ahora lo sellado se suelta aquí mismo.
+      #
+      # ⭐ Sólo AVANZA. Se pregunta primero a `compare` y se actualiza con `force: false`: si un CI más
+      #    viejo termina después de uno nuevo, `prod-release` ya va adelante y aquí no se toca.
+      # ⛔ Para regresar prod a una versión anterior (`soltar.sh --volver <sha>`) hay que APAGAR esto
+      #    antes, o el siguiente sello deshace el regreso:
+      #        gh variable set SOLTAR_AUTOMATICO --body apagado     (y `--body encendido` al terminar)
+      # Lo que sigue igual: el vigía de `md` vuelve a verificar `ci-green` y frena con una migración que
+      # el código necesita y no está aplicada. Soltar sigue sin ser desplegar: el testigo es `/api/health`.
+      - name: Soltar a producción (prod-release → ${{ github.sha }})
+        if: ${{ vars.SOLTAR_AUTOMATICO != 'apagado' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          REPO="${GITHUB_REPOSITORY}"
+          estado=$(gh api "repos/${REPO}/compare/prod-release...${GITHUB_SHA}" --jq .status)
+          case "$estado" in
+            ahead)
+              if gh api -X PATCH "repos/${REPO}/git/refs/heads/prod-release" \
+                   -f sha="${GITHUB_SHA}" -F force=false --jq .object.sha >/dev/null; then
+                echo "SOLTADO: prod-release -> ${GITHUB_SHA} (el vigía de md lo despliega)" | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                # Carrera: otro sello pudo mover prod-release entre el compare y el PATCH.
+                otra=$(gh api "repos/${REPO}/compare/prod-release...${GITHUB_SHA}" --jq .status)
+                if [ "$otra" = ahead ]; then echo "⛔ no se pudo mover prod-release y sigue atrás de ${GITHUB_SHA}"; exit 1; fi
+                echo "prod-release se movió mientras tanto (${otra}): otro sello ya soltó algo igual o más nuevo."
+              fi ;;
+            identical)
+              echo "prod-release ya está en ${GITHUB_SHA}: nada que soltar." ;;
+            behind|diverged)
+              echo "prod-release va adelante de ${GITHUB_SHA} (${estado}): un commit más nuevo ya salió; no se retrocede." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "⛔ compare devolvió '${estado}': no sé si soltar es avanzar. No se suelta." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1 ;;
+          esac
+
+      - name: Soltar a producción — APAGADO
+        if: ${{ vars.SOLTAR_AUTOMATICO == 'apagado' }}
+        run: echo "SOLTAR_AUTOMATICO=apagado — ${GITHUB_SHA} quedó sellado pero NO se soltó. Se suelta con ops/prod/soltar.sh." | tee -a "$GITHUB_STEP_SUMMARY"
