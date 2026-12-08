@@ -537,6 +537,19 @@ export class Folio1313 {
     this.terminados.add(persona);
     const suyos = this.renglonesDe(persona);
     if (!suyos.length) return;
+    /*
+      ⭐ `[ICR.PB.6]` (Edgar, 2026-12-08, inventario de La Piedad Abastos, opción B) **Lo precapturado en bodega es la
+      verdad**: cajas cerradas, contadas el día anterior y selladas; su garantía es el SELLO (lo revisa otra persona al
+      cortar; roto, se borra y se cuenta otra vez), no una muestra. A quien precapturó no se le sortea muestra: queda
+      aprobado sin recuentos. ⚠️ Es por PERSONA: si alguien precapturó y además cuenta piso, su piso tampoco tiene muestra
+      (en Abastos los tres que precapturan quedan sólo como supervisores después del corte). Los dirigidos y las búsquedas
+      por producto no cambian: comparan el total contra Kepler.
+    */
+    if ((this.cfg.precontadores ?? []).includes(persona)) {
+      this.muestras.set(persona, { ronda: 1, errores: 0, veredicto: 'aprobado', aciertos_sorteo: 0, revisados_sorteo: 0 });
+      this.registrar({ e: 'veredicto', persona, veredicto: 'aprobado' });
+      return;
+    }
     const v = veredictoMuestra({ renglones: suyos.length, ronda: 1, revisados_en_ronda: 0, sorteados_en_ronda: Math.min(this.p.muestra_por_ronda, suyos.length), errores_total: 0 }, this.p);
     if (v === 'recuento_completo') {
       this.muestras.set(persona, { ronda: 1, errores: 0, veredicto: 'recuento_completo', aciertos_sorteo: 0, revisados_sorteo: 0 });
