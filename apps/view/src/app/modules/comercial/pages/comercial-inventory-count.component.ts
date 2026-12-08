@@ -1896,7 +1896,7 @@ export class ComercialInventoryCountComponent {
   /** [ICR.Z1.3] Un código de puros dígitos (6 a 14) es de un producto, no una etiqueta de anaquel. */
   esCodigoDeProducto(codigo: string): boolean { return /^\d{6,14}$/.test(String(codigo ?? '').trim()); }
 
-  folios = signal<{ id: string; folio: string; label: string; warehouse_id: string; method: string | null }[]>([]);
+  folios = signal<{ id: string; folio: string; label: string; warehouse_id: string; method: string | null; status?: string | null }[]>([]);
   selectedFolioId = signal<string | null>(null);
   /**
    * ⛔ `[ICR.13+13.O5]` (D3) **El folio elegido es un 13+13: la captura sólo SUMA.** «Corregir» reemplaza todo lo
@@ -2119,6 +2119,27 @@ export class ComercialInventoryCountComponent {
     this.otraUnidadAbierta.set(true);
   }
   /** [ICR.Z1.3] La última unidad usada con ESTE producto en este teléfono, si el producto la ofrece. */
+  /**
+   * ⭐ `[ICR.PB.4d]` (Edgar, 2026-12-08, precaptura de bodega en La Piedad Abastos) **En la precaptura la unidad por
+   * defecto es la más grande** que se conoce (la bodega se cuenta por caja). Sólo entre las de factor CONOCIDO: un
+   * factor `null` no se sabe y no se elige solo. Sin ninguna conocida, la de siempre. Un 13+13 abierto ('open') es
+   * un preconteo: el corte lo pasa a 'counting'.
+   */
+  readonly precapturando = computed(() => {
+    const f = this.folios().find((x) => x.id === this.selectedFolioId());
+    return f?.method === METODO_13_13 && f?.status === 'open';
+  });
+  private unidadPorDefecto(p: { product_id?: string | null; unit_default?: string | null; units_available?: readonly { unit: string; factor: number | null }[] } | null | undefined): string | null {
+    const ofrecidas = p?.units_available ?? [];
+    const ultima = this.ultimaUnidadUsada(p?.product_id, ofrecidas);
+    if (ultima) return ultima;
+    if (this.precapturando()) {
+      const grande = [...ofrecidas].filter((u) => u.factor != null && u.factor > 0).sort((a, b) => (b.factor as number) - (a.factor as number))[0];
+      if (grande) return grande.unit;
+    }
+    return p?.unit_default ?? null;
+  }
+
   private ultimaUnidadUsada(productId: string | null | undefined, ofrecidas: readonly { unit: string }[]): string | null {
     if (!productId) return null;
     const ultima = [...this.capturasPropias()].filter((c) => c.product_id === productId && !!c.unit).sort((a, b) => b.ts - a.ts)[0];
@@ -2861,6 +2882,8 @@ export class ComercialInventoryCountComponent {
             warehouse_id: c.warehouse_id,
             // `[ICR.13+13.O5]` (D3) El método del folio: decide si se enseña «Corregir».
             method: c.method ?? null,
+            // `[ICR.PB.4d]` Un 13+13 abierto ('open') está en preconteo: decide la unidad por defecto.
+            status: (c as { status?: string | null }).status ?? null,
             label: `${c.folio} · ${c.warehouse_code ?? ''} ${c.warehouse_name ?? ''}`.trim(),
           })));
           if (open.length === 1) {
@@ -3827,7 +3850,7 @@ export class ComercialInventoryCountComponent {
     this.resolving.set(false);
     this.senal('reconocido');
     this.otraUnidadAbierta.set(false);
-    this.unidad.set(e.unit || this.ultimaUnidadUsada(p.product_id, p.units_available ?? []) || p.unit_default || null);
+    this.unidad.set(e.unit || this.unidadPorDefecto(p) || null);
     this.unidadConfirmada.set(true);
     return true;
   }
@@ -4455,7 +4478,7 @@ export class ComercialInventoryCountComponent {
           // `[IC.F24]` Por defecto, la del código que trae el SKU. [ICR.Z1.3] Si este teléfono ya
           //    contó este producto, la última unidad usada (el contrato: «la última usada viene marcada»).
           this.otraUnidadAbierta.set(false);
-          this.unidad.set(this.ultimaUnidadUsada(p?.product_id, p?.units_available ?? []) ?? p?.unit_default ?? null);
+          this.unidad.set(this.unidadPorDefecto(p));
           this.unidadConfirmada.set(true);
           this.resolving.set(false);
           if (id) this.offline.cacheProduct(id, {
@@ -4515,7 +4538,7 @@ export class ComercialInventoryCountComponent {
       .subscribe({
         next: (p) => {
           this.resolved.set(p);
-          this.unidad.set(p?.unit_default ?? null);
+          this.unidad.set(this.unidadPorDefecto(p));
           this.unidadConfirmada.set(true);
           this.resolving.set(false);
           this.saltarACantidad();
