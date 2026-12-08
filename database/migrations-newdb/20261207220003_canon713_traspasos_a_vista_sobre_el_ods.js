@@ -3,12 +3,15 @@
  * `[CANON.7.13]` — `analytics.transfers_monthly` deja de ser una COPIA que llenaba un importer y pasa a ser una
  * VISTA sobre `kepler_ods.kdm1`/`kdm2`/`kdud` (regla principal: cero importers, todo del ODS por vista).
  *
- * La copia la llenaba `import-transfers-monthly.js` cada noche, y sólo el AÑO EN CURSO: el selector de año de
- * /logistica/traspasos ofrece 2026, 2025 y 2024, y 2025 salía vacío («Corre el feed…»). La vista trae todo lo que el
- * ODS tiene y está al día con el último empuje de Kepler, no con la corrida de las 03:00.
+ * La copia la llenaba `import-transfers-monthly.js` cada noche, sólo el año en curso, y contaba dos veces lo que
+ * una base trae de un almacén ajeno. La vista está al día con el último empuje de Kepler, no con la corrida de las 03:00.
+ *
+ * ⛔ PISO: 2026-01-01. Antes de esa fecha el ODS trae estos documentos SUELTOS (medido: 2025 suma $25 M en 43
+ * documentos de la 00 y 102 de la 02, contra ~$800 M al año en 2026; las bases 04, 05 y 07 empiezan entre febrero y
+ * abril de 2026). Publicar 2025 diría un año que no es. La copia tampoco lo tenía.
  *
  * ── Lo medido antes (sólo lectura, prod, 2026-12-07) ────────────────────────────────────────
- *  · tabla: 1,164 filas, sólo 2026. Vista: 1,159 filas en ene–nov 2026 + 2025 entero.
+ *  · tabla: 1,164 filas, sólo 2026. Vista: 1,139 filas en 2026 (ene–dic), las mismas llaves menos los duplicados.
  *  · ene–nov 2026, tabla contra vista: **1,115 renglones iguales al centavo**, y las diferencias son DOS, ambas de la
  *    copia y no de la vista:
  *      - 25 renglones `salida_cedis` de la 01 en may-2026 ($1,641,253.78, 25 documentos): son documentos con almacén
@@ -76,6 +79,7 @@ SELECT md5(g.sucursal || '|' || g.kind || '|' || g.dest_label || '|' || g.mes::t
      WHERE ((h.c2 = 'U' AND h.c3 = 'D' AND h.c4 IN (13, 6))
          OR (h.c2 = 'U' AND h.c3 = 'A' AND h.c4 = 50)
          OR (h.c2 = 'N' AND h.c3 IN ('A', 'D') AND h.c4 IN (6, 25)))
+       AND h.c9 >= '2026-01-01'
        AND NOT COALESCE(split_part(h.c1, '-', 1) <> h.sucursal, false)
      GROUP BY 1, 2, 3, 4
   ) g
@@ -83,7 +87,7 @@ SELECT md5(g.sucursal || '|' || g.kind || '|' || g.dest_label || '|' || g.mes::t
 
 const COMENTARIO = '[CANON.7.13] VISTA sobre kepler_ods (ya no es copia): movimientos que NO son venta por sucursal x tipo x destino x mes. '
   + 'salida_cedis U/D/13 (destino = nombre del cliente en kdud), consolidacion U/D/6, recepcion U/A/50, traspaso N/D y N/A 6/25. '
-  + 'Excluye los documentos de un almacen ajeno a la base (la 01 trae salidas del 00; la 03 trae clonado el 02 del 2025-01-01 al 2026-01-07). '
+  + 'Desde 2026-01-01: antes el ODS trae estos documentos sueltos. Excluye los documentos de un almacen ajeno a la base (la 01 trae salidas del 00; la 03 trae clonado el 02 del 2025-01-01 al 2026-01-07). '
   + 'units = kdm2.c9 sin los renglones 00001/00002; value = kdm1.c16; docs = folios distintos. updated_at = ultimo empuje de kdm1 al ODS.';
 
 const relkind = async (knex) => (await knex.raw(`SELECT relkind FROM pg_class WHERE oid = to_regclass(?)`, [NOMBRE])).rows[0]?.relkind || null;
