@@ -929,6 +929,7 @@ interface CandidatoDeBusqueda {
                 pInputText
                 type="text"
                 [attr.inputmode]="tecladoEnCodigo() ? 'text' : 'none'"
+                (pointerdown)="tecladoEnCodigo.set(true)"
                 autocomplete="off"
                 autocorrect="off"
                 autocapitalize="none"
