@@ -94,6 +94,19 @@ export interface Estado13 {
   inconsistencias: { codigo: string; motivo: string; entrada: string; ref: string | null }[];
   no_modelado: string[];
   capturas_vs_count_1: { renglones: number; no_cuadran: string[] };
+  /**
+   * `[ICR.13+13.RC]` El recuento completo de quien contó poco lo ORDENA el supervisor, persona por persona (Edgar, 2026-12-07).
+   * `automatico` = el folio se abrió con la regla vieja (todo el que contó `hasta` o menos se recuenta solo). Opcional: una API
+   * de antes de RC no lo manda, y entonces no se ofrece nada.
+   */
+  recuento_completo?: { hasta: number; automatico: boolean; elegibles: { user_id: string; nombre: string | null; renglones: number }[] };
+}
+
+/** `[ICR.13+13.RC]` La respuesta de ordenar un recuento completo. */
+export interface OrdenDeRecuento13 {
+  ordenado: true;
+  user_id: string;
+  motor: 'al_dia' | 'NO_MEDIDO';
 }
 
 export interface Teorico13 {
@@ -132,6 +145,11 @@ export class TreceMasTreceApi {
 
   estado(countId: string): Observable<Estado13> {
     return this.http.get<Estado13>(`${this.base}/${countId}/trece/estado`);
+  }
+
+  /** `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo que contó una persona (la muestra que tuviera se cancela). */
+  recuentoCompleto(countId: string, userId: string): Observable<OrdenDeRecuento13> {
+    return this.http.post<OrdenDeRecuento13>(`${this.base}/${countId}/trece/recuento-completo`, { user_id: userId });
   }
 
   /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */

@@ -3,7 +3,7 @@ import { CONTEXT_HELP } from '../../../shared/context-help/context-help.dictiona
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, minutosDesde, nombreDeTipo, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   MINUTOS_DE_TOMADA_VIEJA, tomadasViejas, totalQueEspera, veredictoDelActa, llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
-  textoDelCorte, estaEnPreconteo,
+  textoDelCorte, estaEnPreconteo, renglonesSiSePuedeRecontar,
 } from './trece-panel.logic';
 
 /**
@@ -179,5 +179,23 @@ describe('[ICR.PB.4] el aviso del corte', () => {
     expect(estaEnPreconteo('open')).toBe(true);
     expect(estaEnPreconteo('counting')).toBe(false);
     expect(estaEnPreconteo(null)).toBe(false);
+  });
+});
+
+describe('[ICR.13+13.RC] el recuento completo lo ordena el supervisor, persona por persona', () => {
+  const rc = { hasta: 26, automatico: false, elegibles: [{ user_id: 'u1', nombre: 'Ana', renglones: 9 }] };
+
+  it('ofrece recontar sólo a quien el servidor declara elegible, con sus renglones', () => {
+    expect(renglonesSiSePuedeRecontar(rc, 'u1')).toBe(9);
+    expect(renglonesSiSePuedeRecontar(rc, 'u2')).toBeNull();
+  });
+
+  it('NEGATIVA: en un folio con la regla vieja (automático) no se ofrece a nadie, aunque venga en la lista', () => {
+    expect(renglonesSiSePuedeRecontar({ ...rc, automatico: true }, 'u1')).toBeNull();
+  });
+
+  it('una API de antes de RC (sin el campo) no ofrece nada', () => {
+    expect(renglonesSiSePuedeRecontar(undefined, 'u1')).toBeNull();
+    expect(renglonesSiSePuedeRecontar(null, 'u1')).toBeNull();
   });
 });

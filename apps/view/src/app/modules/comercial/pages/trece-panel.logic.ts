@@ -205,3 +205,13 @@ export function textoDelCorte(c: { expected_items: number; anaqueles_preconteado
   if (c.anaqueles_a_medias) partes.push(`${c.anaqueles_a_medias} anaquel(es) a medias: se terminan como cualquier otro`);
   return partes.join(' · ');
 }
+
+/**
+ * `[ICR.13+13.RC]` ¿A esta persona se le puede ordenar recontar todo lo suyo? Devuelve cuántos renglones contó, o `null`.
+ * Quién es elegible lo decide el servidor (el motor: terminó, contó `hasta` o menos y le queda algo sin revisar); aquí sólo
+ * se lee. ⛔ En un folio abierto con la regla vieja (`automatico`) nadie es elegible: ahí se recuenta solo.
+ */
+export function renglonesSiSePuedeRecontar(rc: Estado13['recuento_completo'] | null | undefined, userId: string): number | null {
+  if (!rc || rc.automatico) return null;
+  return rc.elegibles.find((x) => x.user_id === userId)?.renglones ?? null;
+}

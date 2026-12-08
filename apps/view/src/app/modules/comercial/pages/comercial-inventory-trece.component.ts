@@ -23,7 +23,7 @@ import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
   llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
-  estaEnPreconteo, sellosPorRevisar, textoDelCorte, type AnaquelConSello,
+  estaEnPreconteo, sellosPorRevisar, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
 } from './trece-panel.logic';
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
@@ -211,6 +211,21 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                     <li>
                       <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : c.ahora }}@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
+                      <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
+                      @if (c.recontar !== null) {
+                        @if (confirmarRecuento() === c.user_id) {
+                          <div class="t13-motivos" role="group" [attr.aria-label]="'Recontar todo lo de ' + c.nombre">
+                            <span class="t13-gris">Se recuentan sus {{ c.recontar }} renglones y se cancela su muestra.</span>
+                            <p-button label="Sí, recontar todo" size="small" severity="secondary" [loading]="ordenandoRecuento() === c.user_id"
+                                      [disabled]="!!ordenandoRecuento()" (onClick)="ordenarRecuento(c.user_id, c.nombre)" />
+                            <p-button label="No" size="small" [text]="true" [disabled]="!!ordenandoRecuento()" (onClick)="confirmarRecuento.set(null)" />
+                          </div>
+                        } @else {
+                          <span class="t13-gris">contó {{ c.recontar }} renglones</span>
+                          <p-button label="Recontar todo lo suyo" size="small" [outlined]="true" severity="secondary" [disabled]="!!ordenandoRecuento()"
+                                    (onClick)="confirmarRecuento.set(c.user_id)" [ariaLabel]="'Recontar todo lo que contó ' + c.nombre" />
+                        }
+                      }
                     </li>
                   } @empty { <li class="t13-nada">Sin contadores asignados.</li> }
                 </ul>
@@ -447,6 +462,10 @@ export class ComercialInventoryTreceComponent {
   readonly soySupervisor = computed(() => esSupervisorDelFolio(this.estado()?.supervisores, this.auth.user()?.sub));
   /** `[ICR.13+13.SOLTAR]` Soltar un anaquel: el supervisor DEL folio, con el folio vivo. */
   readonly puedeSoltarAnaquel = computed(() => this.soySupervisor() && ['counting', 'review'].includes(this.estado()?.folio.status ?? ''));
+  /** `[ICR.13+13.RC]` Ordenar el recuento completo de una persona: el supervisor DEL folio, con el folio vivo y sin pausa. */
+  readonly puedeOrdenarRecuento = computed(() => this.puedeSoltarAnaquel() && !this.estado()?.pausa);
+  readonly confirmarRecuento = signal<string | null>(null);
+  readonly ordenandoRecuento = signal<string | null>(null);
   /**
    * `[EA.1.5]` El tercer conteo sólo lo hace un supervisor del folio. Si quien mira es el ÚNICO, ver el teórico deja ese
    * producto sin quién lo recuente y el acta no cierra: el aviso lo dice y ver el teórico pide un segundo toque.
@@ -472,6 +491,8 @@ export class ComercialInventoryTreceComponent {
         ahora: queHaceElContador(c.user_id, this.tableroFalla() ? null : (this.tablero()?.racks ?? null)),
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
         bodega: this.bodega().includes(c.user_id),
+        /** `[ICR.13+13.RC]` Cuántos renglones contó, si el supervisor le puede ordenar recontar todo; si no, null. */
+        recontar: this.puedeOrdenarRecuento() ? renglonesSiSePuedeRecontar(e.recuento_completo, c.user_id) : null,
       };
     });
   });
@@ -665,6 +686,36 @@ export class ComercialInventoryTreceComponent {
           this.soltandoAnaquel.set(null);
           this.confirmarSoltar.set(null);
           this.toast.add({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
+          this.cargar();
+        },
+      });
+  }
+
+  /**
+   * `[ICR.13+13.RC]` «Recontar todo lo suyo»: el supervisor decide, persona por persona, que se recuente completo lo de
+   * quien contó poco (Edgar, 2026-12-07). La muestra que tuviera se cancela; el servidor rechaza si ya no aplica.
+   */
+  ordenarRecuento(userId: string, nombre: string): void {
+    if (this.ordenandoRecuento()) return;
+    this.ordenandoRecuento.set(userId);
+    this.api
+      .recuentoCompleto(this.countId, userId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.ordenandoRecuento.set(null);
+          this.confirmarRecuento.set(null);
+          this.toast.add({
+            severity: 'success',
+            summary: `Se recuenta todo lo de ${nombre}`,
+            detail: r.motor === 'al_dia' ? 'Las tareas ya esperan a un recontador.' : 'La orden quedó; las tareas aparecen en la siguiente acción.',
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          this.ordenandoRecuento.set(null);
+          this.confirmarRecuento.set(null);
+          this.toast.add({ severity: 'warn', summary: `No se ordenó el recuento de ${nombre}`, detail: motivoHttp(e, 'ordenar el recuento') });
           this.cargar();
         },
       });

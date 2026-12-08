@@ -442,4 +442,69 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(f)).not.toContain('Sellos por revisar');
     expect(boton(f, 'Cortar y empezar el inventario')).toBeUndefined();
   });
+  // ── [ICR.13+13.RC] El recuento completo de quien contó poco lo ordena el supervisor ───────────────────────────────
+  const rc = { hasta: 26, automatico: false, elegibles: [{ user_id: 'c1', nombre: 'Ana', renglones: 9 }] };
+  const recontarAna = (f: { nativeElement: HTMLElement }) =>
+    f.nativeElement.querySelector('button[aria-label="Recontar todo lo que contó Ana"]') as HTMLButtonElement | null;
+
+  it('[RC] el supervisor DEL folio ve «Recontar todo lo suyo» sólo en quien el servidor declara elegible, con sus renglones', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
+    expect(recontarAna(f)).toBeTruthy();
+    expect(texto(f)).toContain('contó 9 renglones');
+    expect(f.nativeElement.querySelectorAll('[aria-label^="Recontar todo lo que contó"]').length).toBe(1);
+    TestBed.resetTestingModule();
+    const g = await montar({ yo: 'u-otro', e: estado({ recuento_completo: rc }) });
+    expect(recontarAna(g)).toBeNull();
+  });
+
+  it('⛔ [RC] NEGATIVA: folio con la regla vieja (automático), en pausa o sin el campo (API vieja): no se ofrece', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: { ...rc, automatico: true } }) });
+    expect(recontarAna(f)).toBeNull();
+    TestBed.resetTestingModule();
+    const g = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc, pausa: { hasta: hace(-30), motivo: 'comida' } }) });
+    expect(recontarAna(g)).toBeNull();
+    TestBed.resetTestingModule();
+    const h = await montar({ yo: 'u-sup' });
+    expect(recontarAna(h)).toBeNull();
+  });
+
+  it('⛔ [RC] pide confirmar; «No» no manda nada; con doble toque manda UNA orden con la persona y relee', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
+    recontarAna(f)!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Se recuentan sus 9 renglones y se cancela su muestra.');
+    expect(http.match((r) => r.url.includes('/recuento-completo')).length).toBe(0);
+    boton(f, 'No')!.click();
+    f.detectChanges();
+    expect(boton(f, 'Sí, recontar todo')).toBeUndefined();
+    recontarAna(f)!.click();
+    f.detectChanges();
+    const b = boton(f, 'Sí, recontar todo')!;
+    b.click();
+    b.click();
+    const rs = http.match((r) => r.url.endsWith(`/${ID}/trece/recuento-completo`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({ user_id: 'c1' });
+    rs[0].flush({ ordenado: true, user_id: 'c1', motor: 'al_dia' });
+    expect(responder('/trece/estado', estado({ recuento_completo: { ...rc, elegibles: [] } }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(recontarAna(f)).toBeNull();
+  });
+
+  it('[RC] si el servidor la rechaza, vuelve al botón y relee', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
+    recontarAna(f)!.click();
+    f.detectChanges();
+    boton(f, 'Sí, recontar todo')!.click();
+    http.expectOne((r) => r.url.endsWith('/recuento-completo')).flush({ code: 'YA_SE_RECUENTA_TODO', message: 'A esa persona ya se le recuenta todo.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado({ recuento_completo: rc }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(recontarAna(f)).toBeTruthy();
+    expect(boton(f, 'Sí, recontar todo')).toBeUndefined();
+  });
 });
