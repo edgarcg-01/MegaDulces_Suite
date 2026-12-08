@@ -626,12 +626,14 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string, hora: s
 export interface ConfiguracionComprasTarjeta {
   /** El freno global (`KEPLER_COMPRAS_TARJETA`). */
   encendida: boolean;
+  /** DTJ5: la propuesta completa se escribe sola (`KEPLER_COMPRAS_TARJETA_AUTO`). */
+  automatico: boolean;
   sucursales_encendidas: string[];
   /** Las cuentas que ya pasaron a la Suite (DTJ3), con su fecha. */
   cuentas: { cuenta: string; desde: string }[];
 }
 
-export type CompraConEscritura = CompraPropuesta & { escritura: EscrituraCompraDto | null };
+export type CompraConEscritura = CompraPropuesta & { escritura: EscrituraCompraDto | null; no_se_escribe_sola: PorQueNoSeEscribeSola | null };
 
 export interface EstadoComprasTarjeta extends Omit<PropuestaComprasTarjeta, 'compras'> {
   compras: CompraConEscritura[];
@@ -641,24 +643,81 @@ export interface EstadoComprasTarjeta extends Omit<PropuestaComprasTarjeta, 'com
 }
 
 /** `GET finance/bank/compras-tarjeta` — la propuesta cruzada con la bitácora y los diales. Sólo lee. */
-export async function leerEstado(dep: DependenciasCompras & { encendida: boolean }, desde: string, hasta: string): Promise<EstadoComprasTarjeta> {
+/**
+ * `[CB.113]` Por qué una compra sin confirmar no se escribiría sola en la siguiente pasada. `null` = sí se escribe sola
+ * (o, si le falta algo, se escribe cuando una persona lo resuelva). Es la misma decisión que `autoconfirmar` y que
+ * `dialQueCierra`, dicha antes de que corra, para que la pantalla no cuente como trabajo de una persona —ni prometa
+ * escribir— lo que la pasada va a dejar. Puro.
+ *
+ * Los diales se miran PRIMERO y también en la incompleta (la segunda auditoría: una compra sin factura en una cuenta que
+ * captura Finanzas se le pedía a una persona, se confirmaba y se quedaba esperando un dial para siempre):
+ *  - `cuenta_de_finanzas` · `antes_del_cambio` · `sucursal_apagada` (si la sucursal se sabe): la deja a Finanzas;
+ * y sólo en la completa:
+ *  - `apagada`: la escritura sola está apagada → la confirma una persona (se resuelve en la pantalla);
+ *  - `vieja`: más de `DIAS_AUTOMATICO` días → la confirma una persona;
+ *  - `factura_frenada`: la norma fiscal no deja usar su factura (se decide en Facturas fuera de norma);
+ *  - `no_pasa`: no pasa la entrega que hace el escritor.
+ */
+export type PorQueNoSeEscribeSola = 'apagada' | 'sucursal_apagada' | 'cuenta_de_finanzas' | 'antes_del_cambio' | 'vieja' | 'factura_frenada' | 'no_pasa';
+
+export function porQueNoSeEscribeSola(
+  c: CompraPropuesta, factura: FacturaRecibida | null,
+  ctx: { automatico: boolean; interruptores: ReadonlyMap<string, Interruptor>; cuentas: ReadonlyMap<string, string>; hoy: string },
+): PorQueNoSeEscribeSola | null {
+  if (c.estado !== 'por_confirmar' || !c.compra || !c.propuesta) return null;
+  const desde = ctx.cuentas.get(t(c.cuenta));
+  if (!desde) return 'cuenta_de_finanzas';
+  if (c.fecha_banco < desde) return 'antes_del_cambio';
+  const suc = t(c.propuesta.sucursal?.valor);
+  if (suc && !ctx.interruptores.get(suc)?.encendida) return 'sucursal_apagada';
+  if (c.propuesta.pendientes.length) return null;
+  if (!ctx.automatico) return 'apagada';
+  if (c.fecha_banco < masDias(ctx.hoy, -DIAS_AUTOMATICO)) return 'vieja';
+  if (factura && t(factura.freno)) return 'factura_frenada';
+  const a = confirmacionAutomatica(c, factura, `${ctx.hoy}T12:00:00.000Z`);
+  if (!a.ok) return 'no_pasa';
+  const e = entregasDeLaCompra(c.compra, a.conf, { factura, banco: c.banco, capturadaEn: { fecha: ctx.hoy, hora: '12:00' } });
+  return e.ok ? null : 'no_pasa';
+}
+
+export async function leerEstado(
+  dep: DependenciasCompras & { encendida: boolean; automatico?: boolean }, desde: string, hasta: string, hoy: string = hasta,
+): Promise<EstadoComprasTarjeta> {
   return dep.run(async (trx) => {
     const existe = await tablaExiste(trx);
     const filas = existe ? await leerBitacora(trx, dep.tenantId, { desde, hasta }) : [];
     // Sólo las que siguen esperando cuentan como confirmación viva: una cedida ya no es de la Suite.
     const vivas = filas.filter((f) => f.status !== 'cedido');
     const p = await dep.leerCompras(trx, desde, hasta, new Map(vivas.map((f) => [f.statement_line_id, confirmacionDeFila(f)])));
-    const sw = (await trx('commercial.kepler_push_switch').where({ tenant_id: dep.tenantId, tipo: TIPO_INTERRUPTOR, encendida: true })
-      .pluck('sucursal')) as string[];
+    const interruptores = new Map(((await trx('commercial.kepler_push_switch').where({ tenant_id: dep.tenantId, tipo: TIPO_INTERRUPTOR })
+      .select('sucursal', 'encendida', 'tope_dia')) as { sucursal: string; encendida: boolean; tope_dia: number | null }[])
+      .map((x) => [t(x.sucursal), { encendida: !!x.encendida, tope_dia: x.tope_dia ?? null }]));
     const cuentas = existe ? ((await trx('finance.bank_accounts').where({ tenant_id: dep.tenantId }).whereNotNull('compras_tarjeta_kepler_desde')
       .select('account_label as cuenta', trx.raw(`to_char(compras_tarjeta_kepler_desde, 'YYYY-MM-DD') AS desde`))) as { cuenta: string; desde: string }[]) : [];
+    const ctx = {
+      automatico: !!dep.automatico && dep.encendida, interruptores, cuentas: new Map(cuentas.map((x) => [t(x.cuenta), x.desde])), hoy,
+    };
     const porRenglon = new Map(filas.map((f) => [f.statement_line_id, f]));
     const escrituras: Partial<Record<EstadoEscrituraCompra, number>> = {};
     for (const f of filas) escrituras[f.status] = (escrituras[f.status] ?? 0) + 1;
+    const compras: CompraConEscritura[] = [];
+    for (const c of p.compras) {
+      let porQue: PorQueNoSeEscribeSola | null = null;
+      if (c.estado === 'por_confirmar' && c.propuesta && !porRenglon.has(c.id)) {
+        // La factura sólo se lee para la completa: a la incompleta sólo se le miran los diales.
+        const pf = c.propuesta.factura;
+        const factura = pf.estado === 'una' && !c.propuesta.pendientes.length ? await dep.leerFactura(trx, pf.factura.uuid) : null;
+        porQue = porQueNoSeEscribeSola(c, factura, ctx);
+      }
+      compras.push({ ...c, escritura: porRenglon.has(c.id) ? dtoDeFila(porRenglon.get(c.id) as FilaCompraKepler) : null, no_se_escribe_sola: porQue });
+    }
     return {
       ...p,
-      compras: p.compras.map((c) => ({ ...c, escritura: porRenglon.has(c.id) ? dtoDeFila(porRenglon.get(c.id) as FilaCompraKepler) : null })),
-      configuracion: { encendida: dep.encendida, sucursales_encendidas: sw.map(t).sort(), cuentas },
+      compras,
+      configuracion: {
+        encendida: dep.encendida, automatico: !!dep.automatico,
+        sucursales_encendidas: [...interruptores].filter(([, x]) => x.encendida).map(([s]) => s).sort(), cuentas,
+      },
       escrituras,
     };
   });

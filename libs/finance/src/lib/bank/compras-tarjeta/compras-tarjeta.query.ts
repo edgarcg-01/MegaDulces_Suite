@@ -3,7 +3,7 @@ import type { Knex } from 'knex';
 import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
 import { cruzarConKepler, type PagoKeplerCapturado, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import {
-  compraDeTarjeta, CONCEPTOS_DEL_FRENTE, facturasDeLasCompras, proponerCompra, TOLERANCIA_FACTURA, votos,
+  compraDeTarjeta, CONCEPTOS_DEL_FRENTE, facturasDeLasCompras, proponerCompra, repartirImporte, TOLERANCIA_FACTURA, votos,
   type CompraTarjeta, type ConfirmacionCompra, type FacturaRecibida, type GastoAnterior, type ParteReparto, type PropuestaCompra,
 } from './compras-tarjeta.armador';
 
@@ -56,7 +56,17 @@ export interface CompraPropuesta {
   compra: CompraTarjeta | null;
   propuesta: PropuestaCompra | null;
   confirmacion: ConfirmacionCompra | null;
+  /**
+   * `[CB.113]` Las formas de reparto que ya se usan en la sucursal de la compra, escaladas a su importe y la más usada
+   * primero: lo que la persona elige cuando la Suite no tiene reparto (o quiere otro). Vacío fuera de lo que espera.
+   */
+  opciones_reparto: OpcionReparto[];
 }
+
+/** Una forma de reparto ya usada, escalada al importe de la compra (`repartirImporte`: suma la compra al centavo). */
+export interface OpcionReparto { partes: ParteReparto[]; veces: number; /** La sucursal donde se usó esa forma. */ sucursal: string }
+/** Cuántas formas se ofrecen por compra. */
+export const OPCIONES_DE_REPARTO = 8;
 
 export interface PropuestaComprasTarjeta {
   /** `false` = no se pudo medir (sin ODS en esta base): la lista vacía NO significa «nada pendiente». */
@@ -77,6 +87,50 @@ const restarDias = (fecha: string, n: number): string => {
   d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString().slice(0, 10);
 };
+/**
+ * Las formas de reparto de los gastos de UNA compra de cada sucursal (sólo combustible o casetas), la más usada primero.
+ * Con la misma forma (concepto, proyecto y departamento por parte), las proporciones son las del gasto más reciente.
+ */
+function formasPorSucursal(anteriores: readonly GastoAnterior[]): Map<string, { partes: ParteReparto[]; veces: number; fecha: string }[]> {
+  const porSuc = new Map<string, Map<string, { partes: ParteReparto[]; veces: number; fecha: string }>>();
+  for (const g0 of anteriores) {
+    if (!g0.partes.length || g0.partes.some((p) => !esDelFrente(p))) continue;
+    // Un gasto que junta varias compras trae un renglón por compra con el mismo concepto y departamento: se juntan
+    // sumando, o la «forma» partiría una compra en tantos pedazos como compras tuvo aquel gasto.
+    const g = { ...g0, partes: juntarIguales(g0.partes) };
+    const firma = g.partes.map((p) => `${t(p.concepto)}|${t(p.proyecto)}|${t(p.departamento)}`).sort().join('+');
+    const m = porSuc.get(g.sucursal) ?? porSuc.set(g.sucursal, new Map()).get(g.sucursal)!;
+    const e = m.get(firma);
+    if (!e) m.set(firma, { partes: g.partes, veces: 1, fecha: g.fecha });
+    else { e.veces++; if (g.fecha > e.fecha) { e.partes = g.partes; e.fecha = g.fecha; } }
+  }
+  return new Map([...porSuc].map(([s, m]) => [s, [...m.values()].sort((a, b) => b.veces - a.veces || (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0))]));
+}
+
+/** Los renglones iguales (concepto, cuenta, texto, proyecto y departamento) en uno, con la suma de su importe. */
+function juntarIguales(partes: readonly ParteReparto[]): ParteReparto[] {
+  const m = new Map<string, ParteReparto>();
+  for (const p of partes) {
+    const k = [p.concepto, p.cuenta, p.texto, p.proyecto, p.departamento].map(t).join('|');
+    const e = m.get(k);
+    if (e) e.importe = Math.round((Number(e.importe) + Number(p.importe)) * 100) / 100;
+    else m.set(k, { ...p, importe: Number(p.importe) });
+  }
+  return [...m.values()];
+}
+
+/** Las formas, escaladas al importe de la compra. Una forma que no se puede escalar no se ofrece. */
+function opcionesDeReparto(formas: readonly { partes: ParteReparto[]; veces: number }[], importe: number, sucursal: string, tope = OPCIONES_DE_REPARTO): OpcionReparto[] {
+  const out: OpcionReparto[] = [];
+  for (const f of formas) {
+    if (out.length >= tope) break;
+    const importes = repartirImporte(f.partes.map((p) => Number(p.importe)), importe);
+    if (!importes) continue;
+    out.push({ partes: f.partes.map((p, i) => ({ ...p, importe: importes[i] })), veces: f.veces, sucursal });
+  }
+  return out;
+}
+
 const esDelFrente = (p: Pick<ParteReparto, 'concepto' | 'cuenta' | 'texto'>): boolean =>
   CONCEPTOS_DEL_FRENTE.some((c) => c.concepto === t(p.concepto) && c.cuenta === t(p.cuenta) && c.texto === t(p.texto));
 
@@ -109,12 +163,12 @@ async function casados(db: Db, ids: readonly string[]): Promise<Map<string, { su
  * Los gastos de Finanzas detrás de las compras ya capturadas, con su reparto: la historia de la propuesta.
  * Sólo los gastos de UNA compra (DTJ2): un gasto que junta varias no dice cómo se repartió cada una.
  */
-async function historia(db: Db, compras: readonly CompraTarjeta[], casado: ReadonlyMap<string, { suc: string | null; tipo: string; folio: string }>): Promise<{ anteriores: GastoAnterior[]; votosSuc: { llave: string; valor: string }[]; votosAcr: { llave: string; valor: string }[] }> {
+async function historia(db: Db, compras: readonly CompraTarjeta[], casado: ReadonlyMap<string, { suc: string | null; tipo: string; folio: string }>): Promise<{ anteriores: GastoAnterior[]; votosSuc: { llave: string; valor: string }[]; votosAcr: { llave: string; valor: string }[]; gastos: GastoAnterior[] }> {
   const pagos = compras.flatMap((c) => {
     const m = casado.get(c.id);
     return m && m.tipo === 'X-D-26' && m.suc ? [{ compra: c, suc: m.suc, pago: m.folio }] : [];
   });
-  if (!pagos.length) return { anteriores: [], votosSuc: [], votosAcr: [] };
+  if (!pagos.length) return { anteriores: [], votosSuc: [], votosAcr: [], gastos: [] };
   const aplicados = (await db.raw(`
     SELECT k.sucursal AS suc, btrim(k.c6) AS pago, array_agg(DISTINCT btrim(k.c11)) AS gastos
       FROM analytics.kepler_kdm5_vigente k
@@ -134,13 +188,16 @@ async function historia(db: Db, compras: readonly CompraTarjeta[], casado: Reado
       JOIN unnest(?::text[], ?::text[]) AS g(suc, folio) ON g.suc = m.sucursal AND g.folio = btrim(m.c6)
      WHERE m.c2 = 'X' AND m.c3 = 'A' AND m.c4 = 10 AND m.c43 <> 'C'`, [conGasto.map((p) => p.suc), conGasto.map((p) => p.gasto)])).rows as { suc: string; folio: string; acreedor: string; fecha: string; total: number }[];
   const cabDe = new Map(cabeceras.map((h) => [`${h.suc}|${h.folio}`, h]));
-  const renglones = !unos.length ? [] : (await db.raw(`
+  // Los renglones de TODOS los gastos con compras: la propuesta usa sólo los de una compra (`unos`, DTJ2); las formas que
+  // se ofrecen para elegir (`[CB.113]`) usan también los agrupados, porque ahí importa la forma, no a qué compra va cada peso.
+  const gastosUnicos = [...new Map(conGasto.map((p) => [`${p.suc}|${p.gasto}`, p])).values()];
+  const renglones = !gastosUnicos.length ? [] : (await db.raw(`
     SELECT d.sucursal AS suc, btrim(d.c6) AS folio, btrim(d.c12) AS concepto, btrim(d.c8) AS cuenta, btrim(coalesce(d.c9, '')) AS texto,
            btrim(coalesce(d.c13, '')) AS proyecto, btrim(coalesce(d.c16, '')) AS departamento, d.c11::float AS importe
       FROM kepler_ods.kdm6 d
       JOIN unnest(?::text[], ?::text[]) AS g(suc, folio) ON g.suc = d.sucursal AND g.folio = btrim(d.c6)
      WHERE d.c2 = 'X' AND d.c3 = 'A' AND d.c4 = 10
-     ORDER BY d.sucursal, d.c6, d.c7`, [unos.map((p) => p.suc), unos.map((p) => p.gasto)])).rows as (ParteReparto & { suc: string; folio: string })[];
+     ORDER BY d.sucursal, d.c6, d.c7`, [gastosUnicos.map((p) => p.suc), gastosUnicos.map((p) => p.gasto)])).rows as (ParteReparto & { suc: string; folio: string })[];
   const partesDe = new Map<string, ParteReparto[]>();
   for (const r of renglones) {
     const k = `${r.suc}|${r.folio}`;
@@ -160,7 +217,12 @@ async function historia(db: Db, compras: readonly CompraTarjeta[], casado: Reado
     const partes = partesDe.get(`${p.suc}|${p.gasto}`);
     return h && partes?.length ? [{ sucursal: p.suc, folio: p.gasto, fecha: h.fecha, tarjeta: p.compra.tarjeta, acreedor: h.acreedor, total: Number(h.total), partes }] : [];
   });
-  return { anteriores, votosSuc, votosAcr };
+  const gastos: GastoAnterior[] = gastosUnicos.flatMap((p) => {
+    const h = cabDe.get(`${p.suc}|${p.gasto}`);
+    const partes = partesDe.get(`${p.suc}|${p.gasto}`);
+    return h && partes?.length ? [{ sucursal: p.suc, folio: p.gasto, fecha: h.fecha, tarjeta: p.compra.tarjeta, acreedor: h.acreedor, total: Number(h.total), partes }] : [];
+  });
+  return { anteriores, votosSuc, votosAcr, gastos };
 }
 
 /**
@@ -186,7 +248,7 @@ export async function leerComprasTarjeta(
   const lecturas = filas.map((f) => ({ f, r: compraDeTarjeta(f) }));
   const comprasTodas = lecturas.flatMap((x) => (x.r?.ok ? [x.r.compra] : []));
   const casado = await casados(db, filas.map((f) => f.id));
-  const { anteriores, votosSuc, votosAcr } = await historia(db, comprasTodas, casado);
+  const { anteriores, votosSuc, votosAcr, gastos } = await historia(db, comprasTodas, casado);
 
   const enVentana = lecturas.filter((x) => x.f.fecha >= desde && x.f.fecha <= hasta && x.r);
   const comprasVentana = enVentana.flatMap((x) => (x.r?.ok ? [x.r.compra] : []));
@@ -223,24 +285,31 @@ export async function leerComprasTarjeta(
   const acreedorDeRfc = votos(votosAcr);
 
   const resumen = resumenVacio();
+  const formas = formasPorSucursal(gastos);
   const compras: CompraPropuesta[] = enVentana.map(({ f, r }) => {
     const base = { id: f.id, cuenta: t(f.cuenta), banco: t(f.banco), fecha_banco: f.fecha, importe: Math.round(Number(f.sale) * 100) / 100 };
     let fila: CompraPropuesta;
     if (!r || !r.ok) {
-      fila = { ...base, estado: 'detenida', motivo: r && !r.ok ? r.motivo : 'el renglón no es una compra con tarjeta', kepler_pago: null, compra: null, propuesta: null, confirmacion: null };
+      fila = { ...base, estado: 'detenida', motivo: r && !r.ok ? r.motivo : 'el renglón no es una compra con tarjeta', kepler_pago: null, compra: null, propuesta: null, confirmacion: null, opciones_reparto: [] };
     } else {
       const m = casado.get(f.id);
       const x = cruzado.get(f.id);
       if (m) {
-        fila = { ...base, estado: 'ya_en_kepler', motivo: `ya casada con ${m.tipo} ${m.folio}`, kepler_pago: { sucursal: m.suc, doc: `${m.tipo} ${m.folio}` }, compra: r.compra, propuesta: null, confirmacion: null };
+        fila = { ...base, estado: 'ya_en_kepler', motivo: `ya casada con ${m.tipo} ${m.folio}`, kepler_pago: { sucursal: m.suc, doc: `${m.tipo} ${m.folio}` }, compra: r.compra, propuesta: null, confirmacion: null, opciones_reparto: [] };
       } else if (x) {
-        fila = { ...base, estado: 'ya_en_kepler', motivo: `Kepler ya tiene el pago X-D-26 ${x.folio} de esa cuenta por ese importe (sin casar todavía)`, kepler_pago: { sucursal: x.sucursal, doc: `X-D-26 ${x.folio}` }, compra: r.compra, propuesta: null, confirmacion: null };
+        fila = { ...base, estado: 'ya_en_kepler', motivo: `Kepler ya tiene el pago X-D-26 ${x.folio} de esa cuenta por ese importe (sin casar todavía)`, kepler_pago: { sucursal: x.sucursal, doc: `X-D-26 ${x.folio}` }, compra: r.compra, propuesta: null, confirmacion: null, opciones_reparto: [] };
       } else {
         // ⛔ La historia NO incluye el gasto de esta misma compra (no lo tiene: no está capturada).
         const propuesta = proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura: facturaDe.get(r.compra.id) ?? { estado: 'ninguna' }, anteriores });
         const confirmacion = confirmaciones.get(f.id) ?? null;
         const fuera = !confirmacion && !!propuesta.reparto && propuesta.reparto.partes.some((p) => !esDelFrente(p));
-        fila = { ...base, estado: confirmacion ? 'confirmada' : fuera ? 'fuera_del_frente' : 'por_confirmar', motivo: null, kepler_pago: null, compra: r.compra, propuesta, confirmacion };
+        const estado = confirmacion ? 'confirmada' : fuera ? 'fuera_del_frente' : 'por_confirmar';
+        const suc = propuesta.sucursal?.valor;
+        // Sin sucursal conocida, las formas de CADA sucursal marcadas con la suya: la pantalla muestra las de la que se elija.
+        const opciones = estado === 'fuera_del_frente' ? []
+          : suc ? opcionesDeReparto(formas.get(suc) ?? [], base.importe, suc)
+            : [...formas].flatMap(([s, fs]) => opcionesDeReparto(fs, base.importe, s, 3));
+        fila = { ...base, estado, motivo: null, kepler_pago: null, compra: r.compra, propuesta, confirmacion, opciones_reparto: opciones };
       }
     }
     resumen[fila.estado].compras++;

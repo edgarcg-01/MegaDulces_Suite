@@ -3,7 +3,7 @@ import { TenantContextService, TenantKnexService, todayMx } from '@megadulces/pl
 
 import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
 import {
-  confirmar, escrituraDeComprasEncendida, leerEstado, leerFacturaRecibida,
+  confirmar, escrituraAutomaticaDeCompras, escrituraDeComprasEncendida, leerEstado, leerFacturaRecibida,
   type ConfirmarCompraBody, type DependenciasCompras, type EstadoComprasTarjeta, type ResultadoConfirmar,
 } from './compras-tarjeta.motor';
 import { leerComprasTarjeta } from './compras-tarjeta.query';
@@ -53,7 +53,7 @@ export class ComprasTarjetaService {
     const recortado = d < masDias(h, -DIAS_MAXIMOS) ? masDias(h, -DIAS_MAXIMOS) : d;
     if (recortado > h) return this.estado(h, h, hoy);
     const tenantId = this.tenantCtx.requireTenantId();
-    return leerEstado({ ...this.dependencias(tenantId), encendida: escrituraDeComprasEncendida(this.env) }, recortado, h);
+    return leerEstado({ ...this.dependencias(tenantId), encendida: escrituraDeComprasEncendida(this.env), automatico: escrituraAutomaticaDeCompras(this.env) }, recortado, h, hoy);
   }
 
   /** `POST confirmar` — una persona confirma (o corrige) el reparto. La escribe la pasada, no este método. */
