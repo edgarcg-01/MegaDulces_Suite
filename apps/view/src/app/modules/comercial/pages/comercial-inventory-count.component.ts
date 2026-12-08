@@ -59,6 +59,8 @@ import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 // `[ICR.13+13.O6.C3]` La pausa del alto temprano: cuándo volver a pedir anaquel y qué hora decir.
 import { esperaDeLaPausa, esperaDelCorte, horaDeLaPausa } from './conteo-pausa';
 import { folioAdmiteConteo } from './conteo-folio-vivo';
+// `[ICR.UI.18]` Tras un toque, el foco vuelve al campo del lector (el lector es un teclado).
+import { debeVolverAlCampo } from './conteo-foco';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
 // `[ICR.Z1.4]` La captura mixta («3 cajas + 7 piezas»), reglas y textos probados aparte.
@@ -146,6 +148,7 @@ interface CandidatoDeBusqueda {
 ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(click)': 'alTocarLaPantalla($event)' },
   template: `
     <div class="surf-page in ic-page" [class.is-counting]="sessionActive()">
       <p-toast position="bottom-center" [life]="2500"></p-toast>
@@ -361,7 +364,7 @@ interface CandidatoDeBusqueda {
                 -->
                 @if (!(a.candidatos ?? []).length) {
                   @if (buscandoPara() === a.scan_uuid) {
-                    <div class="ic-ambiguo-busca">
+                    <div class="ic-ambiguo-busca" data-foco-propio>
                       <input id="ic-busca-ambiguo" pInputText class="ic-input" [ngModel]="busquedaTexto()" (ngModelChange)="busquedaTexto.set($event)"
                              (keydown.enter)="buscarParaAmbiguo()" placeholder="Nombre o SKU" enterkeyhint="search"
                              autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Buscar el producto por nombre o SKU" />
@@ -815,7 +818,7 @@ interface CandidatoDeBusqueda {
             <!-- Criterio (1): que hacer ahora, en una linea. -->
             <!-- (auditoria visual, ronda 4) Con producto en curso la linea del producto SUSTITUYE a la instruccion (contrato §2 fila 2): son 24 px que «Anotar» necesita con el teclado abierto. -->
             <!-- [ICR.13+13.SIM] Sin anaquel en un 13+13 ya no hay qué escanear: el motivo de arriba es la única línea. -->
-            @if (!resolved() && !sinTrabajo13()) {
+            @if (!resolved() && !sinQueEscanear()) {
             <p class="ic-instruccion" role="status" aria-live="polite">{{ instruccion() }}</p>
             }
             @if (codigoCruzado() && !resolved() && !notFound()) {
@@ -918,8 +921,8 @@ interface CandidatoDeBusqueda {
               y «Anotar» tienen que caber sin desplazarse. El campo sigue en el DOM (oculto): el lector
               y el foco no dependen de que se vea.
             -->
-            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinTrabajo13()">Escanea un producto</label>
-            <div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinTrabajo13()">
+            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinQueEscanear()">Escanea un producto</label>
+            <div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinQueEscanear()">
               <input
                 #codeInput
                 id="ic-code"
@@ -2235,6 +2238,12 @@ export class ComercialInventoryCountComponent {
    */
   readonly sinTrabajo13 = computed(() => this.esTrece() && !this.rackActual() && !!this.colaAgotada() && this.colaTermino());
   /**
+   * ⛔ `[ICR.UI.18]` Sin nada que escanear se pliegan el campo y la instrucción. Además del 13+13 terminado: esperando el
+   * corte del preconteo, sin anaquel, el servidor rechaza toda captura (`exigirNivelDeLaReserva`, 400/403) y la
+   * tarjeta decía «Anotado». Queda el motivo de la barra y «Pedir anaquel».
+   */
+  readonly sinQueEscanear = computed(() => this.sinTrabajo13() || (this.esperaElCorte() && !this.rackActual()));
+  /**
    * ⭐ `[ICR.13+13.O6.C3]` La pausa del alto temprano (D-F10), tal como la manda la cola. Mientras exista, el teléfono
    * vuelve a pedir anaquel SOLO cuando termina, y ofrece «Pedir anaquel»: antes mostraba el motivo y la persona no
    * tenía cómo seguir sin salir y volver a entrar.
@@ -2874,6 +2883,8 @@ export class ComercialInventoryCountComponent {
 
   onFolioChange() {
     this.capturasPropias.set([]);
+    // ⛔ `[ICR.UI.18]` Esperar el corte es de ESE folio: arrastrado, plegaba el campo en otro donde sí se cuenta.
+    this.esperarElCorte(null);
     // `[ICR.UI.8][ICR.Z1.14]` Lo pendiente de ESTE folio no se arrastra al siguiente.
     this.anaquelPorConfirmar.set(null);
     // `[ICR.Z1.3]` El nivel y la ventana de niveles son del anaquel de ESTE folio.
@@ -4843,6 +4854,58 @@ export class ComercialInventoryCountComponent {
     const ubicacion = this.resolved()?.location ?? null;
     const anaquel = this.rackActual()?.code ?? null;
     return ubicadoEnOtroAnaquel(ubicacion, anaquel);
+  });
+
+  /**
+   * ⛔ `[ICR.UI.18]` Cualquier toque que deje el foco fuera del campo lo regresa (regla en `conteo-foco.ts`). Corre
+   * después del clic, cuando el botón ya hizo lo suyo y la ventana que abre (si abre una) ya tiene el foco.
+   */
+  alTocarLaPantalla(ev?: Event): void {
+    const blanco = ev?.target as Element | null;
+    // Un botón junto a su propio campo de texto (buscar en la lista de pendientes) se queda con su foco.
+    const tocoUnBoton = !!blanco?.closest?.('button, a, [role="button"]') && !blanco?.closest?.('[data-foco-propio]');
+    setTimeout(() => {
+      const campo = this.codeInput?.nativeElement ?? null;
+      const activo = document.activeElement as HTMLElement | null;
+      const hayVentana = this.buscadorAbierto()
+        || !!document.querySelector('dialog[open], .ic-scan-overlay, .ic-vacio[role="alertdialog"]');
+      if (debeVolverAlCampo({
+        tocoUnBoton,
+        etiqueta: activo && activo !== document.body ? activo.tagName : null,
+        editable: !!activo?.isContentEditable,
+        hayVentana,
+        campoVisible: !!campo && campo.offsetParent !== null,
+        cantidadEnPantalla: this.puedeAnotar(),
+      }) && campo) {
+        // Sin desplazar: la persona acaba de abrir una lista y la vista se queda donde la dejó.
+        campo.focus({ preventScroll: true });
+      }
+    }, 80);
+  }
+
+  /**
+   * ⛔ `[ICR.UI.18]` Un rechazo se ve en cuanto llega, venga de donde venga el envío. La cola sube sola al volver la
+   * señal (`window.online`) y con su temporizador, y la pantalla sólo releía lo rechazado tras SUS envíos: la tarjeta
+   * seguía en «Anotado» y el chip no salía hasta el siguiente escaneo. Cualquier cambio en los contadores de la cola
+   * relee las listas del folio.
+   */
+  private releerTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly soltarReleerAlSalir = this.destroyRef.onDestroy(() => { if (this.releerTimer) clearTimeout(this.releerTimer); });
+  private readonly releerAlCambiarLaCola = effect(() => {
+    this.offline.pending();
+    this.offline.rechazadas();
+    this.offline.reemplazadas();
+    this.offline.esperandoEleccion();
+    // Una ráfaga de escaneos mueve los contadores muchas veces: se relee una vez, cuando se calma.
+    untracked(() => {
+      if (this.releerTimer) clearTimeout(this.releerTimer);
+      this.releerTimer = setTimeout(() => {
+        this.releerTimer = null;
+        if (!this.selectedFolioId()) return;
+        this.refreshDiscarded();
+        this.refreshAmbiguos();
+      }, 300);
+    });
   });
 
   private focusCode() {

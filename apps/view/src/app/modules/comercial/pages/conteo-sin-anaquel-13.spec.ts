@@ -20,9 +20,11 @@ function afirmarPliegue(fuente: string) {
   );
   expect(fuente, 'la cola no marca «terminado»').toContain("this.colaTermino.set(r.estado === 'terminado');");
   expect(fuente, 'un error de red tiene que desmarcarlo').toContain('this.pedirRackFallo.set(true);\n          this.colaTermino.set(false);');
-  expect(fuente, 'la instrucción no se pliega').toContain('@if (!resolved() && !sinTrabajo13()) {\n            <p class="ic-instruccion"');
-  expect(fuente, 'la etiqueta no se pliega').toContain('<label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinTrabajo13()">Escanea un producto</label>');
-  expect(fuente, 'el campo no se pliega').toContain('<div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinTrabajo13()">');
+  // `[ICR.UI.18]` La plantilla pliega con `sinQueEscanear`, que incluye este caso (y el de esperar el corte del preconteo).
+  expect(fuente, 'sinQueEscanear no incluye el 13+13 terminado').toContain('readonly sinQueEscanear = computed(() => this.sinTrabajo13() ||');
+  expect(fuente, 'la instrucción no se pliega').toContain('@if (!resolved() && !sinQueEscanear()) {\n            <p class="ic-instruccion"');
+  expect(fuente, 'la etiqueta no se pliega').toContain('<label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinQueEscanear()">Escanea un producto</label>');
+  expect(fuente, 'el campo no se pliega').toContain('<div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinQueEscanear()">');
 }
 
 describe('⛔ [ICR.13+13.SIM] Contar: sin anaquel en un 13+13 no se pide escanear', () => {
@@ -31,7 +33,7 @@ describe('⛔ [ICR.13+13.SIM] Contar: sin anaquel en un 13+13 no se pide escanea
   });
 
   it('PRUEBA NEGATIVA: si la etiqueta vuelve a mostrarse sin anaquel, la afirmación truena', () => {
-    const roto = CONTEO.replace('[class.ic-plegado]="!!resolved() || sinTrabajo13()">Escanea un producto', '[class.ic-plegado]="!!resolved()">Escanea un producto');
+    const roto = CONTEO.replace('[class.ic-plegado]="!!resolved() || sinQueEscanear()">Escanea un producto', '[class.ic-plegado]="!!resolved()">Escanea un producto');
     expect(roto).not.toBe(CONTEO);
     expect(() => afirmarPliegue(roto)).toThrow();
   });
