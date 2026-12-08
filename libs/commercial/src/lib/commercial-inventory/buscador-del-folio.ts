@@ -89,6 +89,11 @@ export interface ProductoDelBuscador {
   en_este_anaquel: boolean;
   /** Cómo casó: por código (exacto) o por nombre. Sirve para explicar el renglón. */
   por: 'codigo' | 'nombre' | 'anaquel';
+  /**
+   * `[ICR.13+13.BUSCA]` `true` = no está en el folio: salió del catálogo. Se puede anotar igual (entra como
+   * encontrado, con el teórico del libro); la pantalla puede decir «fuera del folio».
+   */
+  fuera_del_folio?: boolean;
 }
 
 export interface ResultadoDelBuscador {
@@ -165,6 +170,43 @@ async function porCodigo(k: Knex | Knex.Transaction, countId: string, q: string)
     [q, q, q, countId, q, `${q.replace(/[%_\\]/g, '\\$&')}%`, q],
   )) as { rows: (FilaBase & { exacto: boolean })[] };
   return rows;
+}
+
+/**
+ * ⭐ `[ICR.13+13.BUSCA]` (Edgar, 2026-12-08, preconteo de La Piedad Abastos: *«no limitemos el buscador a lo que
+ * encontró en los anaqueles, puede que haya movido producto y vamos a negar poder agregar lo real»*). Lo que el folio
+ * no trae se busca en el CATÁLOGO VIVO (`public.products` sin borrar), con el mismo motor: primero código (SKU exacto o
+ * código de barras exacto), después nombre estricto. Va DESPUÉS de lo del folio y marcado `fuera_del_folio`.
+ */
+async function enElCatalogo(k: Knex | Knex.Transaction, q: string, excluir: Set<string>, tope: number): Promise<FilaBase[]> {
+  if (tope <= 0) return [];
+  const fuera: FilaBase[] = [];
+  if (pareceCodigo(q)) {
+    const { rows } = (await k.raw(
+      `SELECT DISTINCT p.id::text AS id, p.sku, p.nombre, p.barcode
+         FROM public.products p
+         LEFT JOIN catalog.product_barcodes b ON b.product_id = p.id AND b.deleted_at IS NULL AND b.barcode = ?
+        WHERE p.deleted_at IS NULL AND (p.sku = ? OR p.barcode = ? OR b.barcode IS NOT NULL)
+        LIMIT 20`,
+      [q, q, q],
+    )) as { rows: FilaBase[] };
+    for (const r of rows) if (!excluir.has(String(r.id))) fuera.push({ ...r, id: String(r.id) });
+  }
+  if (/\p{L}/u.test(q) && fuera.length < tope) {
+    const orden = smartSearchRank(q, { columns: COLS, ignore: PALABRAS_RELLENO });
+    const qb = k('public.products as p').whereNull('p.deleted_at').distinct('p.id', 'p.sku', 'p.nombre', 'p.barcode');
+    applySmartSearch(qb, q, { columns: COLS, fuzzy: false, stem: true, synonyms: SINONIMOS_CATALOGO, ignore: PALABRAS_RELLENO });
+    if (orden) qb.select(k.raw(orden.sql + ' AS coincidencia', orden.bindings)).orderBy('coincidencia');
+    const nombre = (await qb.limit(tope + excluir.size)) as FilaBase[];
+    const ya = new Set(fuera.map((x) => x.id));
+    for (const r of nombre) {
+      const id = String(r.id);
+      if (excluir.has(id) || ya.has(id)) continue;
+      ya.add(id);
+      fuera.push({ ...r, id });
+    }
+  }
+  return fuera.slice(0, tope);
 }
 
 /** Marca y presentaciones de una lista corta de productos (una consulta cada una, no una por producto). */
@@ -290,6 +332,16 @@ export async function buscarEnElFolio(
     return { ...vacio, en_el_anaquel: enElAnaquel };
   }
 
+  // ⭐ `[ICR.13+13.BUSCA]` Lo que el folio no alcanza a llenar, del catálogo vivo (marcado «fuera del folio»).
+  const delCatalogo = new Set<string>();
+  if (modo === 'busqueda' && filas.length < limit) {
+    const extra = await enElCatalogo(k, q, new Set(filas.map((x) => x.id)), limit - filas.length);
+    for (const x of extra) {
+      delCatalogo.add(x.id);
+      filas.push({ ...x, por: pareceCodigo(q) ? 'codigo' : 'nombre' });
+    }
+  }
+
   const totalEsMinimo = filas.length > TOPE_INTERNO;
   if (totalEsMinimo) filas = filas.slice(0, TOPE_INTERNO);
   // El código exacto (lo escaneado) gana siempre; después, con anaquel, los suyos; dentro de cada
@@ -316,6 +368,7 @@ export async function buscarEnElFolio(
     presentaciones: pres.get(f.id) ?? [],
     en_este_anaquel: anaquel ? anaquel.has(f.id) : false,
     por: f.por,
+    ...(delCatalogo.has(f.id) ? { fuera_del_folio: true } : {}),
   }));
   return {
     q, aisle_id: aisleId, modo, productos, total, total_es_minimo: totalEsMinimo,
