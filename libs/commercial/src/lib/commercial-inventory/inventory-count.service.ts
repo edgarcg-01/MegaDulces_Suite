@@ -4664,7 +4664,7 @@ ${cal.nota}` : cal.nota } : {}),
                                                   FROM identity.user_roles ur
                                                  WHERE ur.user_id = u.id))
                   )) AS tiene,
-                  -- [ICR.13+13.SUP] ¿Es encargado de tienda (perfil base o complemento)? El capitán del folio.
+                  -- [ICR.13+13.SUP] Es encargado de tienda (perfil base o complemento): el capitán del folio. Sin signo de interrogación: knex lo toma por parámetro.
                   (u.role_name = ?
                     OR EXISTS (SELECT 1 FROM identity.user_roles ur
                                 WHERE ur.user_id = u.id AND ur.role_name = ?)) AS lider
