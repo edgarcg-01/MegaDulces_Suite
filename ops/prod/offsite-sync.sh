@@ -148,6 +148,11 @@ ultimo=$(ls -t "$DUMPS"/*.dump 2>/dev/null | head -1)
 fuente="${ODS_SOURCE_BASE:-}"
 [ -n "$fuente" ] || morir "NO MEDIDO: ODS_SOURCE_BASE vacía — no se puede respaldar pgvector-md"
 fuente="${fuente%/*}"                      # sin la base: se elige abajo
+# [OPS.OFF.4] `ODS_SOURCE_BASE` nombra el host `pg-ods`, que sólo existe (ExternalName) en el namespace
+# `ingesta`; este pod vive en `prod`, donde la misma base se llama `pgvector-md`. Sin esto, cada domingo
+# `kepler_consolidado` moría con «could not translate host name "pg-ods"» y `respaldo_fuera` salía rojo
+# (medido el 2026-12-07). Sólo se cambia el host: usuario, clave y puerto siguen siendo los del secreto.
+fuente=$(printf '%s' "$fuente" | sed 's#@pg-ods:#@pgvector-md:#')
 mkdir -p "$DUMPS/pgvector-md"
 libre_gb() { df -BG --output=avail "$DUMPS" 2>/dev/null | tail -1 | tr -dc '0-9'; }
 volcar() { # volcar <base> <archivo>

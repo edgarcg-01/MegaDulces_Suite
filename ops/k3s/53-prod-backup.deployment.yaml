@@ -29,6 +29,9 @@
 #    El despliegue construye y publica las imágenes `base-*` que falten en el registro, pero NO
 #    aplica este archivo (`migracion: preparado`): se aplica a mano.
 #
+# ⭐ `[OPS.OFF.4]` 2026-12-08 — base-80fc78799219 → base-526730bb92c1: `offsite-sync.sh` cambia el host
+#    `pg-ods` (sólo existe en `ingesta`) por `pgvector-md` antes de volcar `kepler_consolidado`.
+#
 # ⛔⛔ `[VL.6.6]` 2026-12-06 — base-5a471bf1791b → base-80fc78799219: `offsite-sync.sh` suma
 #    `RCLONE_CONFIG_R2_NO_HEAD=true`. Sin eso la copia fuera de `md` NO SUBE NADA: R2 devuelve
 #    `x-amz-version-id` en el PUT pero no implementa versionado, y el rclone de Debian 13 relee
@@ -73,7 +76,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: backup
-          image: localhost:5000/trade-prod-backup:base-80fc78799219
+          image: localhost:5000/trade-prod-backup:base-526730bb92c1
           imagePullPolicy: IfNotPresent
           env:
             - { name: TZ, value: America/Mexico_City }
