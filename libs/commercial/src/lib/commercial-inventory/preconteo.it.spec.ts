@@ -268,6 +268,9 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
   });
 
   it('4 · los sellos: el propio no; intacto vale; roto deshace y devuelve a la cola; sin preconteo no hay sello', async () => {
+    // El tablero ya dice de quién es cada sello: la pantalla no ofrece revisar lo propio (misma regla que SELLO_PROPIO).
+    const propio = async (quien: string, code: string) => ((await cola(quien).board(folio)) as any).racks.find((r: any) => r.code === code && r.pass === 1)?.contado_por_mi;
+    expect([await propio('b1', 'BD01'), await propio('b1', 'BD02'), await propio('s1', 'BD01'), await propio('b1', 'TA01')]).toEqual([true, false, false, false]);
     expect(await rechazo(svc('b1').revisarSello(folio, { aisle_id: rack.BD01, sello: 'intacto' }))).toEqual({ status: 403, code: 'SELLO_PROPIO' });
     expect(await rechazo(svc('b2').revisarSello(folio, { aisle_id: rack.BD02, sello: 'roto' }))).toEqual({ status: 403, code: 'SELLO_PROPIO' });
     expect((await rechazo(svc('s1').revisarSello(folio, { aisle_id: rack.TA01, sello: 'intacto' }))).code).toBe('SELLO_NO_PRECONTEADO');

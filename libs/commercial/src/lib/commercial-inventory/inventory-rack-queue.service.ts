@@ -329,6 +329,11 @@ export interface TableroDeRacks {
     precontado: boolean;
     /** `[ICR.PB.4]` El sello: `null` = sin revisar (o sin columna), `intacto`, `roto`. */
     sello: 'intacto' | 'roto' | null;
+    /**
+     * `[ICR.PB.4]` true = quien mira el tablero contó este anaquel en el preconteo (lo tomó, lo cerró o capturó en
+     * él). Es la misma regla que `SELLO_PROPIO`: la pantalla dice «Lo contaste tú» en vez de ofrecer el sello.
+     */
+    contado_por_mi: boolean;
   }[];
   /** `vacios` (`[ICR.Z1.2]`) = cuántos de los `terminados` se cerraron declarados vacíos. */
   resumen: { libres: number; tomados: number; terminados: number; vacios: number };
@@ -1372,6 +1377,16 @@ export class InventoryRackQueueService {
       const { rows } = await trx.raw(
         `SELECT s.aisle_id, s.pass, s.status, s.taken_at, s.finished_at, s.released_at,
                 s.release_reason, s.held_by, s.closed_empty, ${conSello ? 's.seal_status' : 'NULL::text AS seal_status'},
+                s.finished_by,
+                -- [ICR.PB.4] Si quien mira capturó en este anaquel. Con lo de abajo, es la MISMA regla que
+                --    usa el sello (SELLO_PROPIO): la pantalla no le ofrece revisar lo que contó. (Sin signos
+                --    de interrogación aquí: knex los cuenta como parámetros.)
+                EXISTS (SELECT 1
+                          FROM commercial.inventory_count_scan_log l
+                         WHERE l.count_id = s.count_id
+                           AND l.aisle_id IS NOT DISTINCT FROM s.aisle_id
+                           AND l.slot = 'count_1'
+                           AND l.applied_by = ?::uuid) AS capturo_quien_mira,
                 a.code, a.name, a.walk_sequence,
                 u.nombre AS holder_nombre, u.username AS holder_username, s.holder_id,
                 (SELECT count(DISTINCT l.item_id)
@@ -1394,10 +1409,18 @@ export class InventoryRackQueueService {
           WHERE s.count_id = ?
           ORDER BY s.pass ASC, (s.aisle_id IS NULL) ASC,
                    a.walk_sequence ASC NULLS LAST, a.code ASC, s.aisle_id ASC`,
-        [countId],
+        [uid, countId],
       );
 
-      const racks = (rows as FilaDelTablero[]).map((r) => ({
+      const racks = (rows as FilaDelTablero[]).map((r) => {
+        const precontado =
+          Number(r.pass) === 1 &&
+          ((r as unknown as { seal_status?: string | null }).seal_status != null ||
+            (r.status === 'done' && corte !== null && !!r.finished_at && new Date(r.finished_at).getTime() < corte));
+        const extra = r as unknown as { finished_by?: string | null; capturo_quien_mira?: boolean | null };
+        const contadoPorMi =
+          precontado && !!uid && ((r.held_by ?? []).includes(uid) || extra.finished_by === uid || extra.capturo_quien_mira === true);
+        return {
         aisle_id: r.aisle_id as string | null,
         code: InventoryRackQueueService.rotulo(r.aisle_id, r.code, r.name),
         name: r.name as string | null,
@@ -1428,12 +1451,11 @@ export class InventoryRackQueueService {
           : null,
         /** `[ICR.Z1.2]` true = cerrado VACÍO a propósito; false = cerrado normal; null = no se dijo. */
         closed_empty: r.closed_empty === null || r.closed_empty === undefined ? null : r.closed_empty === true,
-        precontado:
-          Number(r.pass) === 1 &&
-          ((r as unknown as { seal_status?: string | null }).seal_status != null ||
-            (r.status === 'done' && corte !== null && !!r.finished_at && new Date(r.finished_at).getTime() < corte)),
+        precontado,
         sello: ((r as unknown as { seal_status?: string | null }).seal_status ?? null) as 'intacto' | 'roto' | null,
-      }));
+        contado_por_mi: contadoPorMi,
+        };
+      });
 
       return {
         folio: folio.folio,

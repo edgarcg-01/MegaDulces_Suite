@@ -99,7 +99,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                     <p-button label="Todavía no" [text]="true" [disabled]="cortando()" (onClick)="confirmarCorte.set(false)" />
                   </div>
                 } @else {
-                  <p-button label="Cortar y empezar el inventario" icon="pi pi-flag" (onClick)="confirmarCorte.set(true)" styleClass="t13-v-btn" />
+                  <p-button label="Hacer el corte" icon="pi pi-flag" (onClick)="confirmarCorte.set(true)" styleClass="t13-v-btn" />
                 }
               }
             </section>
@@ -124,12 +124,15 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
           @if (sellos().length) {
             <section class="t13-sec" aria-labelledby="t13-sellos">
               <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
-              <p class="t13-gris">Revísalo en el anaquel. Quien lo contó no puede revisar el suyo.</p>
+              <p class="t13-gris">Revísalo en el anaquel.</p>
               <ul class="t13-lista">
                 @for (a of sellos(); track llave(a)) {
                   <li>
                     <b>{{ a.code }}</b>
-                    @if (confirmarRoto() === llave(a)) {
+                    <!-- [ICR.PB.4] Lo que contó quien mira no se le ofrece: el servidor lo rechazaría (SELLO_PROPIO). -->
+                    @if (a.contado_por_mi) {
+                      <span class="t13-gris">Lo contaste tú: lo revisa otra persona.</span>
+                    } @else if (confirmarRoto() === llave(a)) {
                       <div class="t13-motivos" role="group" [attr.aria-label]="'Confirmar sello roto en ' + a.code">
                         <span class="t13-gris">Lo contado en {{ a.code }} se borra y se cuenta otra vez.</span>
                         <p-button label="Sí, está roto" size="small" severity="danger" [loading]="revisandoSello() === llave(a)"
@@ -138,7 +141,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                       </div>
                     } @else {
                       <span class="t13-sello-acc">
-                        <p-button label="Intacto" icon="pi pi-check" size="small" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
+                        <p-button label="Intacto" icon="pi pi-check" size="small" severity="secondary" [outlined]="true" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
                                   (onClick)="revisarSello(a, 'intacto')" [ariaLabel]="'Sello intacto en ' + a.code" />
                         <p-button label="Roto" size="small" [outlined]="true" severity="danger" [disabled]="!!revisandoSello()"
                                   (onClick)="confirmarRoto.set(llave(a))" [ariaLabel]="'Sello roto en ' + a.code" />
@@ -215,14 +218,14 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
                       @if (c.recontar !== null) {
                         @if (confirmarRecuento() === c.user_id) {
                           <div class="t13-motivos" role="group" [attr.aria-label]="'Recontar todo lo de ' + c.nombre">
-                            <span class="t13-gris">Se recuentan sus {{ c.recontar }} renglones y se cancela su muestra.</span>
+                            <span class="t13-gris">Se recuentan sus {{ c.recontar }} renglones, ya no sólo una parte.</span>
                             <p-button label="Sí, recontar todo" size="small" severity="secondary" [loading]="ordenandoRecuento() === c.user_id"
                                       [disabled]="!!ordenandoRecuento()" (onClick)="ordenarRecuento(c.user_id, c.nombre)" />
                             <p-button label="No" size="small" [text]="true" [disabled]="!!ordenandoRecuento()" (onClick)="confirmarRecuento.set(null)" />
                           </div>
                         } @else {
-                          <span class="t13-gris">contó {{ c.recontar }} renglones</span>
-                          <p-button label="Recontar todo lo suyo" size="small" [outlined]="true" severity="secondary" [disabled]="!!ordenandoRecuento()"
+                          <span class="t13-gris">contó {{ c.recontar }} renglones (recontar todo aplica hasta {{ e.recuento_completo?.hasta }})</span>
+                          <p-button label="Recontar todo" size="small" [outlined]="true" severity="secondary" [disabled]="!!ordenandoRecuento()"
                                     (onClick)="confirmarRecuento.set(c.user_id)" [ariaLabel]="'Recontar todo lo que contó ' + c.nombre" />
                         }
                       }
@@ -387,7 +390,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
       /* [ICR.PB.4] Intacto y Roto, juntos y grandes: se tocan de pie frente al anaquel. */
-      .t13-sello-acc { display: inline-flex; gap: var(--sp-2); }
+      .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       @media (pointer: coarse) { :host ::ng-deep .t13-sello-acc .p-button, :host ::ng-deep .t13-motivos .p-button { min-height: 44px; } }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }

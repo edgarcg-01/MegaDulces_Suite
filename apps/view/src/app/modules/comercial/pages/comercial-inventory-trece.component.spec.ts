@@ -353,14 +353,14 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(t).toContain('en preconteo de bodega'); // el estado del folio, en palabras (no «open»)
     expect(t).toContain('1 anaqueles de bodega cerrados · 1 contándose');
     expect(t).not.toContain('Falta:');
-    expect(boton(f, 'Cortar y empezar el inventario')).toBeTruthy();
+    expect(boton(f, 'Hacer el corte')).toBeTruthy();
     expect(boton(f, 'Cortar ahora')).toBeUndefined();
     expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0);
   });
 
   it('⛔ [PB.4] cortar pide confirmar, y con doble toque manda UN corte; después relee', async () => {
     const f = await montar({ e: enPreconteo(), b: tableroPreconteo });
-    boton(f, 'Cortar y empezar el inventario')!.click();
+    boton(f, 'Hacer el corte')!.click();
     f.detectChanges();
     expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0); // el primer toque sólo pregunta
     expect(texto(f)).toContain('Se toma lo que dice Kepler y se congela la tienda');
@@ -381,12 +381,12 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
 
   it('[PB.4] «No todavía» no corta', async () => {
     const f = await montar({ e: enPreconteo(), b: tableroPreconteo });
-    boton(f, 'Cortar y empezar el inventario')!.click();
+    boton(f, 'Hacer el corte')!.click();
     f.detectChanges();
     boton(f, 'Todavía no')!.click();
     f.detectChanges();
     expect(http.match((r) => r.url.endsWith('/cut')).length).toBe(0);
-    expect(boton(f, 'Cortar y empezar el inventario')).toBeTruthy();
+    expect(boton(f, 'Hacer el corte')).toBeTruthy();
   });
 
   it('[PB.4] después del corte: sólo los sellos SIN revisar, en orden de código, con Intacto y Roto', async () => {
@@ -396,6 +396,18 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const sec = f.nativeElement.querySelector('[aria-labelledby="t13-sellos"]') as HTMLElement;
     const codigos = [...sec.querySelectorAll('li b')].map((b) => b.textContent);
     expect(codigos).toEqual(['BD01', 'BD02']); // BD03 ya está intacto; BR01 no se preconteó
+  });
+
+  it('⛔ [PB.4] lo que contó quien mira dice «Lo contaste tú» y no ofrece Intacto ni Roto; lo de otros, sí', async () => {
+    const b = { ...tableroCortado, racks: tableroCortado.racks.map((r) => (r.code === 'BD01' ? { ...r, contado_por_mi: true } : r)) };
+    const f = await montar({ b });
+    const sec = f.nativeElement.querySelector('[aria-labelledby="t13-sellos"]') as HTMLElement;
+    expect((sec.textContent ?? '').replace(/\s+/g, ' ')).toContain('BD01Lo contaste tú: lo revisa otra persona.');
+    expect(sec.querySelector('button[aria-label="Sello intacto en BD01"]')).toBeNull();
+    expect(sec.querySelector('button[aria-label="Sello roto en BD01"]')).toBeNull();
+    // CONTROL: el de otra persona conserva sus dos botones.
+    expect(sec.querySelector('button[aria-label="Sello intacto en BD02"]')).toBeTruthy();
+    expect(sec.querySelector('button[aria-label="Sello roto en BD02"]')).toBeTruthy();
   });
 
   it('⛔ [PB.4] Intacto manda UN sello con su anaquel; Roto pide confirmar antes', async () => {
@@ -440,7 +452,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
   it('[PB.4] NEGATIVA: un tablero sin los campos del preconteo (API vieja) no inventa sellos', async () => {
     const f = await montar();
     expect(texto(f)).not.toContain('Sellos por revisar');
-    expect(boton(f, 'Cortar y empezar el inventario')).toBeUndefined();
+    expect(boton(f, 'Hacer el corte')).toBeUndefined();
   });
   // ── [ICR.13+13.RC] El recuento completo de quien contó poco lo ordena el supervisor ───────────────────────────────
   const rc = { hasta: 26, automatico: false, elegibles: [{ user_id: 'c1', nombre: 'Ana', renglones: 9 }] };
@@ -450,7 +462,8 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
   it('[RC] el supervisor DEL folio ve «Recontar todo lo suyo» sólo en quien el servidor declara elegible, con sus renglones', async () => {
     const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
     expect(recontarAna(f)).toBeTruthy();
-    expect(texto(f)).toContain('contó 9 renglones');
+    // Regla 15: la cifra dice con qué se compara (el tope con el que decide el servidor).
+    expect(texto(f)).toContain('contó 9 renglones (recontar todo aplica hasta 26)');
     expect(f.nativeElement.querySelectorAll('[aria-label^="Recontar todo lo que contó"]').length).toBe(1);
     TestBed.resetTestingModule();
     const g = await montar({ yo: 'u-otro', e: estado({ recuento_completo: rc }) });
@@ -472,7 +485,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     const f = await montar({ yo: 'u-sup', e: estado({ recuento_completo: rc }) });
     recontarAna(f)!.click();
     f.detectChanges();
-    expect(texto(f)).toContain('Se recuentan sus 9 renglones y se cancela su muestra.');
+    expect(texto(f)).toContain('Se recuentan sus 9 renglones, ya no sólo una parte.');
     expect(http.match((r) => r.url.includes('/recuento-completo')).length).toBe(0);
     boton(f, 'No')!.click();
     f.detectChanges();

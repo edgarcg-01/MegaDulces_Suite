@@ -180,6 +180,8 @@ export interface AnaquelConSello {
   pass: number;
   precontado?: boolean;
   sello?: 'intacto' | 'roto' | null;
+  /** `[ICR.PB.4]` true = quien mira lo contó en el preconteo: no se le ofrece revisar su sello (SELLO_PROPIO). */
+  contado_por_mi?: boolean;
 }
 
 /** `[ICR.PB.4]` El folio está en preconteo: abierto y sin corte (el servidor nunca escribe 'open' por otra vía). */
