@@ -48,16 +48,6 @@
 # ⚠️ El catálogo cuesta 121 s ANTES del primer byte de datos: 1,251 tablas/vistas,
 #    2,527 índices, 27,290 columnas, y 149 ms de ida y vuelta a Railway. Una sonda
 #    de 90 s da 0 bytes y parece un cuelgue. No lo es.
-#
-# ── ⭐ [OPS.OFF.3] 2026-12-07: EL VOLCADO VIVE EN R2, NO EN EL DISCO ─────────
-# Decisión de Edgar: «la copia debe vivir ahora sólo en R2; si falla el disco se mueren las
-# dos». El volcado se escribe en `/backups` (pg_dump necesita un archivo para que la compuerta
-# 3 lea su TOC), se sube a `fuera:volcados/prod` (cifrado) y se BORRA del disco **sólo** cuando
-# `cryptcheck` lo encontró idéntico en R2. Si R2 no contesta, el volcado se queda en el disco y
-# el latido sale en ERROR diciendo que la única copia es local: nunca se borra lo que no se
-# confirmó del otro lado. La siguiente noche sube también lo que quedó pendiente.
-# Retención en R2 (antes era en el disco): diarios 7 días, domingos hasta 30, y nunca menos de
-# los 7 más nuevos. Se decide por la FECHA DEL NOMBRE, no por la del objeto en R2.
 # ─────────────────────────────────────────────────────────────────────────────
 set -u
 
@@ -319,53 +309,10 @@ else
   fi
 fi
 
-# ── [OPS.OFF.3] A R2, verificado, y fuera del disco ──────────────────────────
-# Sube TODO volcado que siga en el disco (el de hoy y el que una noche sin R2 dejó pendiente)
-# y borra la copia local sólo si `cryptcheck` la encontró idéntica allá (ver `r2.sh`).
-R2_NOTA=""
-R2_FALLA=""
-if [ "$PRUEBA" = 1 ]; then
-  R2_NOTA=" · R2: no se sube en modo prueba"
-else
-  . /usr/local/bin/r2.sh
-  if r2_cargar; then
-    subidos=0
-    for f in $(ls -1 "$DEST"/trade_marketing_*.dump 2>/dev/null | sort); do
-      if r2_subir "$f" volcados/prod; then
-        rm -f "$f"; subidos=$((subidos+1))
-        di "en R2 y verificado: $(basename "$f") — copia local borrada."
-      else
-        R2_FALLA="$R2_ERROR"
-        di "AVISO: $(basename "$f") NO quedó en R2 ($R2_ERROR): se queda en el disco."
-      fi
-    done
-    # Retención en R2, por la fecha del NOMBRE. Los 7 más nuevos no se tocan nunca.
-    r2_borrados=0; i=0
-    hoy_s=$(date -d "$(date +%F)" +%s)
-    for n in $(rclone lsf fuera:volcados/prod --files-only 2>/dev/null \
-               | grep -E '^trade_marketing_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}\.dump$' | sort -r); do
-      i=$((i+1)); [ "$i" -le 7 ] && continue
-      fe=$(echo "$n" | cut -c17-26)
-      edad=$(( (hoy_s - $(date -d "$fe" +%s)) / 86400 ))
-      dow=$(date -d "$fe" +%u)   # 7 = domingo
-      if [ "$edad" -gt "$RETENER_DIAS" ] || { [ "$edad" -gt "$DIARIOS_DIAS" ] && [ "$dow" != 7 ]; }; then
-        rclone deletefile "fuera:volcados/prod/$n" 2>/dev/null && r2_borrados=$((r2_borrados+1))
-      fi
-    done
-    en_r2=$(rclone lsf fuera:volcados/prod --files-only 2>/dev/null | grep -c '\.dump$')
-    R2_NOTA=" · R2: $subidos subido(s) y verificado(s), $r2_borrados por retención, $en_r2 en R2"
-    di "R2:${R2_NOTA#* R2:}"
-  else
-    R2_FALLA="$R2_ERROR"
-    di "AVISO: R2 no disponible ($R2_ERROR): el volcado se queda en el disco."
-  fi
-fi
-
-# ── Retención GFS (en el disco) ──────────────────────────────────────────────
+# ── Retención GFS ────────────────────────────────────────────────────────────
 # Todo lo de los últimos $DIARIOS_DIAS días se queda; entre eso y $RETENER_DIAS,
-# sólo el del DOMINGO; más viejo, se borra. Desde [OPS.OFF.3] en el disco sólo quedan
-# los `.log` del pg_dump y algún volcado que R2 no aceptó: la retención de los volcados
-# de verdad es la de R2, arriba.
+# sólo el del DOMINGO; más viejo, se borra. Con ~2.2 GB por volcado, "30 días de
+# diarios" serían ~66 GB.
 borrados=0
 ahora=$(date +%s)
 for f in "$DEST"/trade_marketing_*.dump "$DEST"/trade_marketing_*.log; do
@@ -406,14 +353,8 @@ SQL
     exit 1
   fi
   di "PRUEBA OK — todas las compuertas pasaron. El latido backup_prod NO se tocó."
-elif [ -n "$R2_FALLA" ]; then
-  # El volcado está bien, pero su ÚNICA copia es el disco que puede fallar junto con la base:
-  # eso es un respaldo a medias y el tablero tiene que verlo en rojo, no en verde.
-  latido_fin error "volcado OK (${mb} MB, $tablas tablas) pero NO está en R2: $R2_FALLA — la única copia está en el disco de md (quedan $quedan)"
-  di "respaldo terminado SIN copia en R2."
-  exit 1
 else
-  latido_fin ok "${mb} MB en ${dt}s · $tablas tablas ($ods_d de kepler_ods)${R2_NOTA} · en el disco quedan $quedan${SIN_VERIFICAR}"
+  latido_fin ok "${mb} MB en ${dt}s · $tablas tablas ($ods_d de kepler_ods) · quedan $quedan, ${ocupado} GB${SIN_VERIFICAR}"
   di "respaldo terminado."
 fi
 exit 0

@@ -31,13 +31,12 @@ RUN apt-get update \
 COPY ops/prod/backup-prod.sh    /usr/local/bin/backup-prod.sh
 COPY ops/prod/pgbackrest-run.sh /usr/local/bin/pgbackrest-run.sh
 COPY ops/prod/offsite-sync.sh   /usr/local/bin/offsite-sync.sh
-COPY ops/prod/r2.sh            /usr/local/bin/r2.sh
 COPY ops/prod/pgbackrest.conf   /etc/pgbackrest/pgbackrest.conf
 COPY ops/prod/crontab.backup    /etc/cron.d/backup-prod
 
 # cron IGNORA un archivo de /etc/cron.d escribible por grupo u otros, y lo hace en
 # silencio. El chmod no es higiene: es la diferencia entre que corra y que no.
-RUN chmod 0755 /usr/local/bin/backup-prod.sh /usr/local/bin/pgbackrest-run.sh /usr/local/bin/offsite-sync.sh /usr/local/bin/r2.sh \
+RUN chmod 0755 /usr/local/bin/backup-prod.sh /usr/local/bin/pgbackrest-run.sh /usr/local/bin/offsite-sync.sh \
  && chmod 0644 /etc/cron.d/backup-prod /etc/pgbackrest/pgbackrest.conf \
  && chown root:root /etc/cron.d/backup-prod
 

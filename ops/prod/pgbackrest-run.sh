@@ -84,20 +84,8 @@ SQL
 # `auto`: la etiqueta de un completo es `AAAAMMDD-HHMMSSF` y su carpeta vive en el
 # repositorio. Sin completo, o con uno de ≥N días, toca completo. Se compara por fecha
 # de calendario (no por segundos) para que el de las 23:30 no se corra un día por minutos.
-# ⭐ [OPS.OFF.2] 2026-12-07: el repositorio está en R2 (ver `pgbackrest.conf`), así que ya no
-# se puede listar una carpeta: se le pregunta a pgBackRest (`info --output=json`). Sin el
-# Secret montado no hay a dónde respaldar, y eso se dice en vez de intentar.
-[ -r /etc/pgbackrest/conf.d/r2.conf ] || {
-  di "FALLO: NO MEDIDO — falta /etc/pgbackrest/conf.d/r2.conf (Secret pgbackrest-r2): sin él no hay repositorio"
-  latido error "" "NO MEDIDO: falta el Secret pgbackrest-r2 (ops/prod/pgbackrest-r2-secreto.sh)"
-  exit 1
-}
-info_json() { su -s /bin/sh postgres -c "pgbackrest --stanza=prod info --output=json" 2>/dev/null; }
-# Las etiquetas: completo `AAAAMMDD-HHMMSSF`, diferencial `<completo>_AAAAMMDD-HHMMSSD`.
-etiquetas() { info_json | grep -oE '"label":"[0-9]{8}-[0-9]{6}F(_[0-9]{8}-[0-9]{6}[DI])?"' | cut -d'"' -f4; }
-
 if [ "$TIPO" = auto ]; then
-  ultimo=$(etiquetas | grep -E '^[0-9]{8}-[0-9]{6}F$' | sort | tail -1)
+  ultimo=$(ls -1 /var/lib/pgbackrest/backup/prod 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}F$' | sort | tail -1)
   if [ -z "$ultimo" ]; then
     TIPO=full; motivo="no hay completo en el repositorio"
   else
@@ -144,11 +132,8 @@ fi
 
 # El latido reporta ENTREGA, no "el comando corrió": cuántos respaldos hay y cuánto pesa el
 # repositorio. Si mañana el repositorio se dispara o el conteo no sube, se ve sin abrir un log.
-n_resp=$(etiquetas | wc -l)
-# El tamaño en R2 de cada respaldo es `"repository":{"delta":…,"size":…}`; se suma `delta`
-# (lo que ese respaldo agregó), que es lo que ocupa de verdad con bloques y diferenciales.
-repo=$(info_json | grep -oE '"repository":\{"delta":[0-9]+' | grep -oE '[0-9]+$' \
-       | awk '{s+=$1} END {printf "%.1f GB", s/1e9}')
-di "OK en ${dt}s · $n_resp respaldos en R2 · respaldos $repo (sin contar el WAL)"
-latido ok "$TIPO en ${dt}s · $n_resp respaldos en R2 · $repo sin el WAL" ""
+n_resp=$(su -s /bin/sh postgres -c "pgbackrest --stanza=prod info" 2>/dev/null | grep -cE '^ +(full|diff|incr) backup:')
+repo=$(du -sh /var/lib/pgbackrest 2>/dev/null | cut -f1)
+di "OK en ${dt}s · $n_resp respaldos en el repositorio · $repo"
+latido ok "$TIPO en ${dt}s · $n_resp respaldos · repositorio $repo" ""
 exit 0

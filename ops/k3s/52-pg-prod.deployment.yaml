@@ -7,17 +7,9 @@
 # ── CUATRO MONTAJES, NO UNO, Y CADA UNO TIENE QUE ESTAR ────────────────────
 #
 #   · `/var/lib/postgresql`   el dato. Sin esto no hay nada.
-#   · `/var/lib/pgbackrest`   el repositorio LOCAL de respaldo, congelado desde [OPS.OFF.2]
-#                             (2026-12-07): el WAL ya va a R2. Se queda montado hasta que una
-#                             restauración desde R2 funcione y se borre (OPS.OFF.5); quitar el
-#                             montaje reinicia la base, así que va con el próximo cambio que la
-#                             reinicie de todos modos.
-#   · `/etc/pgbackrest/conf.d` [OPS.OFF.2] el Secret `pgbackrest-r2` (bucket, llaves de R2, clave
-#                             de cifrado; lo arma `ops/prod/pgbackrest-r2-secreto.sh`). `optional`
-#                             A PROPÓSITO: sin él la base ARRANCA igual y lo que falla es el
-#                             archivado, que con `archive-async` + `archive-push-queue-max` acumula
-#                             a lo más 48 GiB y después descarta (ver `pgbackrest.conf`). Una base
-#                             caída por su respaldo es peor que un respaldo con hueco.
+#   · `/var/lib/pgbackrest`   el REPOSITORIO de respaldo. ⛔ Si falta, `archive_command` falla
+#                             y el WAL se acumula en el datadir hasta llenar el disco. No da
+#                             error visible en la app: se ve como "el disco se está llenando".
 #   · `/var/log/pgbackrest`   sus logs. Sin esto, cuando el archivado falle no habrá dónde
 #                             mirar — y lo que no deja rastro se diagnostica dos veces.
 #   · `/var/run/postgresql`   el SOCKET UNIX. Lo usa `prod-backup` desde el host para conectarse
@@ -133,7 +125,7 @@ spec:
           # `npm run check:base-tags`: si cambiás `Dockerfile.pg` o `pgbackrest.conf` y no lo
           # bumpeás, la compuerta se pone roja. Sin ella, prod seguiría sirviendo la imagen
           # VIEJA sin un solo error.
-          image: localhost:5000/trade-prod-pg:base-9f621d18cf87
+          image: localhost:5000/trade-prod-pg:base-9142b71b47d6
           # ═══ [K3S.42] EL `command` DEL COMPOSE — SIN ESTO EL POD ARRANCA EN DEFAULTS ═══
           #
           # ⛔⛔ ESTO FALTABA EN LOS TRES MANIFIESTOS Y DOS YA ESTABAN EN PRODUCCIÓN ASÍ.
@@ -238,7 +230,6 @@ spec:
             - { name: repolog,  mountPath: /var/log/pgbackrest }
             - { name: socket,   mountPath: /var/run/postgresql }
             - { name: shm,      mountPath: /dev/shm }
-            - { name: pgbr-r2,  mountPath: /etc/pgbackrest/conf.d, readOnly: true }
           readinessProbe:
             exec:
               command: ["sh", "-c", "psql -U postgres -d railway -t -A -c 'select 1 from analytics.cron_runs limit 1' | grep -q 1"]
@@ -262,6 +253,3 @@ spec:
           hostPath: { path: /home/superoot/pgsock, type: Directory }
         - name: shm
           emptyDir: { medium: Memory, sizeLimit: 1Gi }
-        # [OPS.OFF.2] 0440 + `fsGroup: 999` (arriba): lo lee `postgres`, que corre el archive_command.
-        - name: pgbr-r2
-          secret: { secretName: pgbackrest-r2, optional: true, defaultMode: 0440 }
