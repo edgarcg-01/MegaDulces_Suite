@@ -1,0 +1,208 @@
+# Fase CB · Anexo EC — Todo lo que trae el estado de cuenta, escrito en Kepler y clasificado
+
+> Anexo de [`FASE_CB_CONCILIACION_BANCARIA.md`](FASE_CB_CONCILIACION_BANCARIA.md). Método:
+> [`docs/METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md). Junta en un solo plan los escritores que faltan y los que ya
+> existen, con **un entregable por frente que se cumple sólo cuando la Suite ya está escribiendo esa información, bien
+> escrita y bien clasificada**. No reemplaza a los anexos de cada frente: los ordena y les pone la misma vara.
+
+```
+OBJETIVO:  Que cada movimiento del estado de cuenta tenga una clase y, si le toca a la Suite, su documento en Kepler
+           escrito por la Suite, correcto al centavo y visible en el Cuadre 3 vías; lo que no le toca, declarado con dueño.
+MÉTRICA 1 (escrito, sin cobranza): movimientos del mes cuyo documento en Kepler escribió la Suite
+           HOY: nov-2026 30.1 % (822 de 2,731) · 1–7 dic 80.4 % (499 de 621) → META: 98 % en enero de 2027 (D2)
+MÉTRICA 2 (escrito, cobranza): depósitos de cobranza cuyo documento escribió la Suite
+           HOY: nov 0 de 2,694 · 1–7 dic 0 de 552 → META: la que firmen D3, D6 y CSU (sin firma, 0 declarado)
+MÉTRICA 3 (correcto): documentos de la Suite que casan con su renglón del banco en el Cuadre 3 vías
+           HOY: 1–7 dic 98 % (436 de 444; 7 de los 8 explicados, `[CB.120]`) → META: 100 % casa o declarado con causa
+MÉTRICA 4 (clasificado): movimientos sin categoría al cierre del mes
+           HOY: nov 91 ($8.88 M) · 1–7 dic 23 ($0.88 M) → META: 0 sin dueño al cierre de enero de 2027
+CAPA TOPE: C3
+ÁREA:      Finanzas (Tesorería) · Contabilidad para E2
+DUEÑO:     ⬜ falta (D1) · CIERRE: ⬜ falta (D1; se propone 2027-01-31 para E0–E2)
+ESTADO:    ⬜ propuesta (2026-12-08)
+```
+
+**Con qué se midió:** `pg-prod`, `system_identifier` 7688376744939610156, **sólo lectura**
+(`default_transaction_read_only = on`), el 2026-12-08 por la mañana. Universo: `finance.bank_movements` con
+`sync_source = 'banco'` (la descarga del banco), por día del banco; quién escribió cada documento casado sale de la
+cabecera en Kepler (`kdm1.c67`, «SUITE» o una persona) por `bank_recon_matches` y `analytics.bank_movement_legs`. La
+métrica 3 es la de `[CB.120]` (2026-12-07). ⚠️ La cobranza sin documento de la primera semana de diciembre incluye
+el atraso normal de captura (1–3 días): **no** es todo trabajo perdido.
+
+---
+
+## 1. En una pantalla
+
+Pedido de Edgar, 2026-12-08: *«genera un plan donde entregables sea que ya estemos escribiendo esa información
+correctamente escrita y clasificada»*. Viene de dos pedidos anteriores que siguen vigentes: *«nada debe pedir escribir a
+mano y nada debe estar rezagado»* y *«automatizar todo lo que salga de los estados de cuenta»*.
+
+En noviembre la descarga del banco trajo **5,425 movimientos por $195 M**. La Suite escribió en Kepler el 15 % de las
+piezas (34 % de los pesos), una persona tecleó el 72 % y el 13 % no tiene documento. En la primera semana de diciembre
+el cambio es grande: sin la cobranza, **la Suite ya escribe el 80 %**. La cobranza —casi la mitad de las piezas— sigue
+100 % a mano.
+
+| Clase (1–7 dic) | Movimientos | Suite | Persona | Sin documento | Qué la escribe hoy |
+|---|---:|---:|---:|---:|---|
+| Traspasos entre cuentas | 79 | 79 | 0 | 0 | CB-TR ✅ |
+| Comisiones y su IVA | 364 | 320 | 12 | 32 | CB.62 ✅ |
+| Pagos a proveedor (mercancía, logística de compras) | 55 | 53 | 2 | 0 | PGP, desde el Calendario ✅ |
+| Gasto de venta y logístico (incluye compras con tarjeta) | 53 | 44 | 9 | 0 | CB-TJ y PGP ✅ |
+| Sin categoría | 23 | 0 | 0 | 23 | nadie — **E1** |
+| Compra con tarjeta (categoría aparte, sin documento) | 35 | 0 | 0 | 35 | nadie, **sin medir qué es** — E1 |
+| Nómina, servicios, otros | 12 | 3 | 2 | 7 | nómina fuera (§5) |
+| **Cobranza** | **552** | **0** | **275** | **277** | a mano, 5 personas — **E3–E5** |
+
+---
+
+## 2. Qué es «escrita correctamente» y «clasificada»
+
+Las dos palabras del pedido, convertidas en algo que se mide:
+
+- **Escrita correctamente**: el documento de Kepler (a) lo escribió la Suite, (b) casa con **su** renglón del banco al
+  centavo, en la cuenta y la sucursal del cargo, y (c) se ve así en el Cuadre 3 vías, que es la fuente de Finanzas
+  ([`[CB.120]`](../01_TRACKER_PROGRESO.md)). Lo que no casa se **declara** con su causa; no se da por bueno.
+- **Clasificada**: el movimiento tiene **una** clase (cada peso, una explicación) y esa clase coincide con el documento
+  que lo explica en Kepler (una comisión con un gasto de comisiones, un traspaso con un traspaso). La precisión de esa
+  coincidencia **no se ha medido** todavía (`[CB.131.1]`).
+- **Ya estamos escribiendo** (el entregable): el escritor está en prod y encendido, escribe solo cuando llega la
+  descarga, la métrica de su clase está medida en prod en un mes cerrado y Finanzas ya no captura esa clase.
+
+---
+
+## 3. Lo que creíamos y cayó
+
+| # | Lo que decía (análisis del 2026-12-04 al 07) | Lo que midió prod el 2026-12-08 |
+|---|---|---|
+| 1 | «77 de 241 pagos a proveedor se capturan a mano» | En diciembre son **2 de 55**: casi todo ya nace en el Calendario |
+| 2 | «Finanzas captura a mano el 81.5 % de las comisiones» | En diciembre la Suite escribe **320 de 364** con su IVA |
+| 3 | «Los traspasos los teclean 2 personas con días de atraso» | En diciembre los **79** los escribió la Suite |
+| 4 | «Las compras con tarjeta son la categoría compra_tarjeta» | No: la tarjeta 4166 cae en gasto de venta y logístico. La categoría **compra_tarjeta** son otros 35–36 movimientos al mes, **sin documento y sin explicar** |
+
+---
+
+## 4. Los entregables
+
+Cada uno se cumple cuando **ya** está pasando, no cuando el código existe.
+
+| # | Entregable: «ya escribimos…» | Clases | Criterio verificable | Estado | Espera |
+|---|---|---|---|---|---|
+| **E0** | **…lo que ya escribe la Suite, y está bien escrito** | traspasos, comisiones e IVA, pagos del Calendario, compras con tarjeta | En un mes cerrado: ≥ 98 % escrito por la Suite **y** ≥ 99 % casa en el Cuadre; cero capturas a mano de esas clases | 🔨 casi: 80 % sin cobranza, 98 % casa | soltar CB.113; D4; D8 |
+| **E1** | **…cada movimiento con su clase** | sin categoría, SPEI devueltos, compra_tarjeta, pago de crédito, traslado de valores | Al cierre de cada mes: 0 sin categoría sin dueño; la clase coincide con el documento de Kepler en ≥ 99 % | ⬜ | nada |
+| **E2** | **…los cargos que el banco cobra solo** | cuotas fijas de comisión, arrendamiento, seguros, intereses | En un mes cerrado: 100 % escritos por la Suite, al acreedor y la cuenta que pide Contabilidad | ⬜ (`[PGP.216]`, `[PGP.217]`) | D5 para arrendamiento y créditos |
+| **E3** | **…los depósitos de terminal de las tiendas** | cobranza: abono de terminal → `U-A-5` | En cada tienda encendida: la Suite escribe sus depósitos y la tienda ya no los teclea (cero cobros dobles) | 🔨 código en prod, **apagado** (CB-DT) | **D3** (DDT1, DDT2, DDT3) |
+| **E4** | **…los cobros a clientes de crédito** | cobranza: `U-A-7` | La Suite aplica el cobro el día que llega, al cliente que lo dice su referencia | ⬜ sin código | **D6** |
+| **E5** | **…el efectivo de la venta de tienda** | cobranza: depósito en efectivo → `U-A-5` | Igual que E3, para el efectivo | ⚠️ | firmas de CSU |
+
+---
+
+## 5. Qué NO incluye
+
+- **Nómina**: el banco no puede arbitrarla (el archivo de dispersión no trae los mismos importes y Kepler la guarda tres
+  veces). Queda declarada: la teclea una persona, con dueño en RH.
+- **Pagos a proveedor que no nacen en el Calendario**: no es código; es que nazcan en el Calendario (y en diciembre ya son
+  2). Si vuelven a crecer, se mide y se trata en PGP.
+- **Corregir en Kepler lo que ya escribió una persona**: este anexo escribe hacia adelante.
+- **Credenciales y diales nuevos** del secreto `kepler-push`: los enciende Edgar; el plan sólo dice cuáles.
+- **La revisión contable** de las cuentas que usa cada escritor (por ejemplo, la 203 contra la 201 en las compras con
+  tarjeta): se le pregunta a Contabilidad (D5), no se decide aquí.
+
+---
+
+## 6. Decisiones a firmar
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D1** | Dueño y cierre del anexo | (a) Edgar, cierre 2027-01-31 para E0–E2 · (b) otro dueño | **(a)**: E0–E2 no esperan a nadie fuera de Finanzas y Contabilidad; enero es el primer mes cerrado con todo encendido |
+| **D2** | Las metas | (a) las de la cabecera · (b) otras | **(a)**: 98 % sin cobranza ya es alcanzable (diciembre va en 80 % con E1 y E2 pendientes); 100 % de casado o declarado ya es casi cierto (98 %) |
+| **D3** | Encender los depósitos de terminal (CB-DT: DDT1, DDT2, DDT3) | (a) tienda por tienda, con su orden de dejar de teclear · (b) esperar el detalle de liquidaciones del banco (DDT5) | **(a)**: es lo de más volumen; sin la orden de la tienda habría cobro doble, por eso va tienda por tienda |
+| **D4** | La revisión de lo que la Suite escribe sola (compras con tarjeta) | (a) una lista «escritas solas por revisar» con «Reparto correcto» · (b) quitar la promesa de revisión | **(a)**: el reparto acierta sin cambios en 46 % de las compras; sin revisión, «escrita correctamente» no se puede afirmar |
+| **D5** | Quién en Contabilidad da de alta a la arrendadora y a los créditos como acreedores, y confirma las cuentas | (a) una persona con nombre · (b) Finanzas | **(a)**: es la condición de `[PGP.217]` (DCR6 ya dice que sí) |
+| **D6** | Referencia de pago por cliente de crédito | (a) abrirlo con Crédito y Cobranza · (b) dejar E4 fuera | **(a)**, pero **fuera de las metas de este anexo** hasta que se firme: el banco dice quién pagó en menos del 3 % de los depósitos |
+| **D7** | Nómina fuera del anexo | sí · no | **Sí** (§5) |
+| **D8** | Finanzas deja de capturar cada clase en cuanto su escritor está encendido (como D3 de CB.62 y DTJ3 de CB-TJ) | sí · no | **Sí**: si no, el candado frena el escritor o hay documento doble |
+
+---
+
+## 7. El orden
+
+| Orden | Frente | Por qué va ahí |
+|---|---|---|
+| 1 | **E0** | Ya escribe; falta cerrarlo: soltar CB.113, que Finanzas deje de capturar la tarjeta y medir un mes cerrado. Dinero alto, esfuerzo chico |
+| 2 | **E1** | $8.9 M al mes sin explicar en noviembre; son reglas y un aviso, no escritores nuevos. Alto · S |
+| 3 | **E2** | Cuotas fijas sin decisión pendiente (S–M); arrendamiento y créditos cuando D5. Mientras no se escriban, Kepler no baja el capital de los créditos |
+| 4 | **E3** | El de más volumen (~700 al mes), pero espera D3 |
+| 5 | **E4 · E5** | Esperan D6 y las firmas de CSU; aquí sólo su C0 |
+
+---
+
+## 8. Las capas por entregable
+
+### E0 · Lo que ya escribe, bien escrito
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CB.130.1 | C0 | La medición de las cuatro métricas, reproducible y de sólo lectura, por clase y por mes (la de este anexo, como script del repo) | ⬜ | el Cuadre 3 vías del mismo mes |
+| CB.130.2 | C2+C3 | El Cuadre 3 vías dice, **por clase**, cuánto escribió la Suite, cuánto a mano y cuánto sin documento (la métrica vive en la pantalla fuente de Finanzas, no en un reporte aparte) | ⬜ | CB.130.1 |
+| CB.130.3 | — | Soltar `[CB.113]` y verlo en prod; DTJ3 firmada y Finanzas deja de capturar la cuenta 4166 | 🔨 (`abaab2db1` en `main`, falta soltar) | `/api/health` |
+| CB.130.4 | C1 | Los 3 traspasos que no casan: la cuenta sin descarga pasa a «usar el banco» sola cuando cuadra (`[CB.120.2]`) | ⬜ | el Cuadre |
+| CB.130.5 | C1–C3 | La revisión de lo escrito solo (D4) | ⬜ | la lista vacía al cierre de mes |
+| CB.130.6 | C0 | Las 32 comisiones e IVA sin documento de la primera semana: atraso o detenidas, cada una con su causa (CB.62) | ⬜ | la bitácora de CB.62 |
+
+### E1 · Cada movimiento con su clase
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CB.131.1 | C0 | Qué son las sin categoría (91 en noviembre, 23 en diciembre) y las compra_tarjeta sin documento (36 y 35), por concepto; y la **precisión** de la clase contra el documento de Kepler | ⬜ | el documento de Kepler casado |
+| CB.131.2 | C1 | Las reglas que faltan, **en el clasificador que ya existe** (`movement_categories`), sin un clasificador nuevo (ADR-056) | ⬜ | CB.131.1 reproducido después |
+| CB.131.3 | C1 | El SPEI devuelto: la salida y su regreso se casan y se explican juntos (5 por $1.8 M en noviembre); qué se escribe en Kepler se decide con lo medido en CB.131.1 | ⬜ | el par en la descarga |
+| CB.131.4 | C3 | Lo que se queda sin clase aparece, con su dueño, en la bandeja que ya existe en Bancos (movimientos por explicar), no en una nueva | ⬜ | `check:pantalla` sin fallas nuevas |
+
+### E2 · Los cargos que el banco cobra solo
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| `[PGP.216]` | C0→C2 | Cuotas fijas de comisión: cómo las captura hoy Finanzas (C0); el armador de CB.62 y `gasto-kepler.armador.ts`, sin escritor propio (C1); la pasada al llegar la descarga, con su prueba contra base real (C2) | ⬜ | el contrato de `[PGP.210]` y el Cuadre |
+| `[PGP.217]` | C0→C2 | Arrendamiento, seguros e intereses, después de D5 | ⬜ | el estado de cuenta del crédito |
+
+### E3 · Los depósitos de terminal
+
+Los items viven en [el anexo DT](FASE_CB_ANEXO_DEPOSITOS_DE_TERMINAL.md) (`[CB.101]`–`[CB.105]`). Lo que este anexo le
+agrega es el criterio de terminado de §4: **por tienda encendida**, la Suite escribe y la tienda ya no teclea.
+
+### E4 · E5
+
+Sólo C0 hasta su firma. E4: cuántos depósitos traen hoy una referencia que diga el cliente, y cuánto cuesta dársela a
+cada uno. E5: lo que ya midió CSU.
+
+---
+
+## 9. Riesgos y bloqueos
+
+| Bloqueo | Dueño | Causa | Qué lo destraba |
+|---|---|---|---|
+| Finanzas sigue capturando una clase ya encendida | Edgar (D8) | Costumbre; nadie le dijo | D8, y el Cuadre por clase (CB.130.2) que lo hace visible |
+| Una cuenta no usa la descarga del banco | Tesorería | Falta bajar un archivo desde el 31-jul | `[CB.120.2]` y bajar el archivo |
+| El tope del día frena un escritor | Edgar | Tope de 100 por sucursal | Medir cuántas se quedan por el tope en un mes |
+| El cambio de año en los proyectos de Kepler (`9-50-26-…`) | Contabilidad | El reparto lleva el año en el código | Revisarlo antes del primer cargo de enero |
+| La cobranza sin documento parece trabajo perdido y es atraso | — | La captura lleva 1–3 días | Medir siempre con el mes cerrado |
+
+---
+
+## 10. Definición de Terminado
+
+- [ ] 1. Las cuatro métricas **remedidas** con un mes cerrado (enero de 2027), antes y después publicado
+- [ ] 2. Cada entregable verificado **o declarado NO MEDIDO** (ADR-056)
+- [ ] 3. Todo escritor nuevo **ejercido contra base real** con el cuerpo que manda la pasada
+- [ ] 4. Toda regla o compuerta nueva **rota a propósito una vez**, rojo verificado
+- [ ] 5. Ningún clasificador ni bandeja nuevos: lo genérico vive en `libs/` o es deuda con nombre
+- [ ] 6. Tracker, `03_LOG_REVISIONES.md` y roadmap de `CLAUDE.md` al día
+- [ ] 7. **En prod y encendido**, o escrito por qué no y qué falta
+
+---
+
+## 11. Bitácora
+
+| Fecha | Qué pasó | Quién |
+|---|---|---|
+| 2026-12-08 | Anexo propuesto con la medición de noviembre y del 1 al 7 de diciembre. Falta D1–D8 | Claude, a pedido de Edgar |
