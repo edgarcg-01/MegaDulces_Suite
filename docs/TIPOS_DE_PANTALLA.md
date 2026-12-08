@@ -75,4 +75,4 @@ ubicar, escaneando o marcando a dedo.
 | `tablero` | sí, de 1 a 4 | sí | los renglones de la cifra | ninguno |
 | `piso` | no | no | no | confirmar el paso |
 
-`check:pantalla` usará esta tabla para dejar de pedir la misma receta a todas (A5).
+`check:pantalla` lee esta tabla (A5): exige tira y edad sólo donde el tipo las pide; un «no» avisa, no frena.
