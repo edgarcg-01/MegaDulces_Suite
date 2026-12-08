@@ -1385,6 +1385,55 @@ export class InventoryRackQueueService {
   // ───────────────────────────────────────────────────────────────────────────────────────────
 
   /**
+   * ⭐ `[ICR.PB.4c]` (2026-12-08, preconteo real de La Piedad Abastos) **Reabrir un anaquel que se cerró por accidente.**
+   * Un contador tocó «Terminé» sin haber terminado y no había vuelta atrás: el anaquel quedaba sellado con la mitad
+   * contada. Sólo en PRECONTEO (el motor no ha repartido nada: reabrir no deja muestras ni recuentos colgando). Nada de
+   * lo capturado se borra. El anaquel vuelve a quien lo cerró si no trae otro en la mano; si trae otro, queda libre en
+   * la cola y lo retoma él (`join`) o quien tenga la bodega.
+   */
+  async reabrir(countId: string, dto: { aisle_id?: string | null; reason?: string }): Promise<{ ok: true; aisle_id: string; a_quien: string | null; capturas_conservadas: number }> {
+    const uid = this.userId();
+    const pedido = dto?.aisle_id ? String(dto.aisle_id).trim() : '';
+    if (!UUID.test(pedido)) throw new BadRequestException('aisle_id inválido');
+    const motivo = String(dto?.reason ?? '').trim() || 'Cerrado por accidente: se reabre';
+    return this.tk.run(async (trx) => {
+      const folio = await this.folioOrThrow(trx, countId);
+      if (!enPreconteo(folio))
+        throw new ConflictException('Sólo se reabre un anaquel en el preconteo: después del corte el motor ya cuenta con su cierre.');
+      const fila = await trx('commercial.inventory_count_rack_state')
+        .where({ count_id: countId, aisle_id: pedido, pass: 1, status: 'done' })
+        .forUpdate()
+        .first('id', 'finished_by');
+      if (!fila) throw new ConflictException('Ese anaquel no está cerrado.');
+      const quien: string | null = fila.finished_by ?? null;
+      const trae = quien
+        ? await trx('commercial.inventory_count_rack_state').where({ count_id: countId, holder_id: quien, status: 'taken' }).first('id')
+        : null;
+      const devolver = !!quien && !trae;
+      await trx('commercial.inventory_count_rack_state')
+        .where({ id: fila.id })
+        .update({
+          status: devolver ? 'taken' : 'free',
+          holder_id: devolver ? quien : null,
+          taken_at: devolver ? trx.fn.now() : null,
+          finished_at: null,
+          finished_by: null,
+          closed_empty: null,
+          closed_empty_by: null,
+          closed_empty_at: null,
+          released_at: trx.fn.now(),
+          released_by: uid,
+          release_reason: motivo,
+          updated_at: trx.fn.now(),
+          updated_by: uid,
+        });
+      const capturas = await this.contarCapturas(trx, countId, pedido, 1);
+      this.logger.log(`[ICR.PB.4c] folio ${countId}: anaquel ${pedido} REABIERTO por ${uid} (${motivo}); ${devolver ? `vuelve a ${quien}` : 'queda libre en la cola'}; ${capturas} captura(s) se conservan.`);
+      return { ok: true as const, aisle_id: pedido, a_quien: devolver ? quien : null, capturas_conservadas: capturas };
+    });
+  }
+
+  /**
    * `[ICR.M8]` **El supervisor ve qué rack tiene cada quién y desde hace cuánto.** Eso le dice a
    * quién ir a ayudar y qué rack liberar, sin preguntarle a nadie (§4.6).
    *

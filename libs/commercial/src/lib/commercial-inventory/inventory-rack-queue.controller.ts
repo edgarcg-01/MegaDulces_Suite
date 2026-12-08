@@ -117,6 +117,19 @@ export class InventoryRackQueueController {
     return this.service.release(id, body ?? {});
   }
 
+  /** ⭐ `[ICR.PB.4c]` Reabrir un anaquel cerrado por accidente (sólo en preconteo; no borra lo capturado). */
+  @SupervisorDelFolioPuede()
+  @Post(':id/rack/reopen')
+  @UseGuards(ContarOAsignadoGuard)
+  @PapelesDelFolio('supervisor')
+  @ApiOperation({ summary: 'Reabrir un anaquel cerrado por accidente, en preconteo (supervisor del folio). NO borra lo capturado — ICR.PB.4c' })
+  reopen(
+    @Param('id') id: string,
+    @Body() body: { aisle_id?: string | null; reason?: string },
+  ): Promise<{ ok: true; aisle_id: string; a_quien: string | null; capturas_conservadas: number }> {
+    return this.service.reabrir(id, body ?? {});
+  }
+
   // ⭐ `[ICR.13+13.O6.C3]` El tablero no lleva cantidades: el supervisor de un 13+13 lo usa (quién tiene qué anaquel).
   // `[ICR.13+13.SUP]` Ciego: la clave pesada O ser el supervisor ASIGNADO a este folio (mismo patrón que el panel).
   @SupervisorDelFolioPuede()
