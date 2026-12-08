@@ -540,7 +540,12 @@ describe('ValeGastoPeekComponent', () => {
       const matchMedia = vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }));
       vi.stubGlobal('matchMedia', matchMedia);
       const abrirAparte = vi.spyOn(window, 'open');
-      const abrirPdf = vi.fn(() => ({ archivo: new Promise(() => {}), documento: new Promise(() => {}), cerrar() {} }));
+      const abrirPdf = vi.fn(() => ({
+        // Promesas que no se resuelven nunca: dejan al visor en "cargando", que es el estado que esta prueba observa.
+        archivo: new Promise(() => { /* queda pendiente a proposito */ }),
+        documento: new Promise(() => { /* queda pendiente a proposito */ }),
+        cerrar() { /* el doble no abre nada, no hay nada que cerrar */ },
+      }));
       TestBed.overrideProvider(EvidenciaPdfService, { useValue: { abrir: abrirPdf } });
       try {
         const llave = 'finance/tenant/expense-proofs/prueba.pdf';
