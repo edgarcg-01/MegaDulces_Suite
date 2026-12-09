@@ -19,12 +19,14 @@
  *   · E0 — cero y cero: no hay nada que mover.
  *   · N  — capturado en caja o paquete sin equivalencia a la unidad base: no se puede comparar con Kepler.
  *   · X  — el renglón no está en el modelo (sin teórico y sin captura).
+ *   · K  — el producto no tiene clave de Kepler: Kepler no lo puede recibir (O15.1; en INV-2026-00027, un jamoncillo
+ *          contado como sobrante habría bloqueado la generación de TODOS los lotes).
  *
  * El número que se escribe es el del MODELO (`final`), el mismo que ve el panel; la tolerancia y la criba de
  * unidades son las del rastrillo que Edgar aprobó (`propuesta.js`, 2026-12-08).
  */
 
-export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'D' | 'E1' | 'E0' | 'N' | 'X';
+export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'D' | 'E1' | 'E0' | 'N' | 'X' | 'K';
 
 /** Las únicas clases que mueven Kepler. */
 export const CLASES_QUE_AJUSTAN: ReadonlySet<ClaseAlCierre> = new Set<ClaseAlCierre>(['A1', 'B']);
@@ -50,6 +52,8 @@ export interface ProductoAlCierre {
   modelo: LecturaDelModelo | null;
   /** Capturado en caja/paquete sin equivalencia (la misma regla que bloquea el ajuste). */
   sin_equivalencia: boolean;
+  /** El producto no tiene clave de Kepler (SKU vacío): no se puede ajustar en Kepler. */
+  sin_clave?: boolean;
   /** Factores de empaque conocidos (escalera de Kepler y descripción), para la criba de unidades. */
   factores: readonly number[];
 }
@@ -106,6 +110,7 @@ export function decidirAlCierre(p: ProductoAlCierre): DecisionAlCierre {
   const no = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
   const m = p.modelo;
   if (!m) return no('X', 'Sin teórico y sin captura: no está en el conteo');
+  if (p.sin_clave) return no('K', 'Sin clave de Kepler: Kepler no lo puede recibir');
   if (p.sin_equivalencia) return no('N', 'Capturado en caja o paquete sin equivalencia: no se compara con Kepler');
 
   let clase: ClaseAlCierre;

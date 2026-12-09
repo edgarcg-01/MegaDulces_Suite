@@ -30,6 +30,7 @@ import {
 import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente, cuerpoFolioDePrueba } from '../inventory-count.service';
 import { esCuadreACero } from '../cuadre-a-cero';
 import { costosDelInventario, RESOLVEDOR_DEL_COSTO, SIN_COSTO_CONFIABLE } from '../costo-del-inventario';
+import { METODO_13_13 } from '../trece-mas-trece/metodo';
 import {
   DOCUMENTO_NOMBRE,
   calcularAjusteContraFoto,
@@ -69,6 +70,8 @@ export interface FolioAjuste {
   fuente_del_ajuste?: 'adjustment_qty' | 'calculo';
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes se ven marcados y NO salen a Kepler. */
   es_prueba: boolean;
+  /** `[ICR.13+13.O15.1]` El método del folio (`dos_vueltas`, `trece_mas_trece`); `null` sin la columna. */
+  metodo?: string | null;
 }
 
 /** Un negativo del libro de Kepler (`analytics.v_inventory_count_book`). */
@@ -172,6 +175,7 @@ export class AjusteKeplerService {
               to_jsonb(c)->>'ritmo' AS ritmo,
               -- [ICR.Z.PRUEBA] por to_jsonb: funciona con y sin la migración 20261202105205.
               COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba,
+              to_jsonb(c)->>'method' AS metodo,
               to_char(COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AT TIME ZONE 'UTC',
                       'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_corte,
               CASE WHEN to_jsonb(c)->>'cut_at' IS NOT NULL THEN 'cut_at' ELSE 'created_at' END AS fecha_corte_fuente,
@@ -407,8 +411,13 @@ export class AjusteKeplerService {
     }
     if (fila !== true) motivos.push(`El interruptor «${TIPO_INTERRUPTOR}» de la sucursal ${f.kepler_code ?? '?'} está ${fila === null ? 'sin fila' : 'apagado'}.`);
     if (!this.escritor) motivos.push('El escritor directo no está registrado en este proceso.');
+    // `[ICR.13+13.O15.1]` El acta del escritor lleva TODOS los renglones del folio con lo contado; en un 13+13 eso
+    // afirmaría en Kepler conteos que no se confirmaron (y en cero lo que nadie contó). Hasta que el acta lleve sólo
+    // lo confirmado, un 13+13 se escribe con el ensayo desde md y nunca por aquí.
+    const trece = f.metodo === METODO_13_13;
+    if (trece) motivos.push('Un 13+13 no se escribe por aquí: su acta llevaría conteos sin confirmar. Se escribe desde md, sólo con lo confirmado.');
     motivos.push('El escritor NUNCA se ha ejercido contra Kepler: el primer uso es un ensayo desde md (BEGIN … ROLLBACK) y un canario.');
-    return { puede_escribir: variable && fila === true && !!this.escritor, interruptor_sucursal: fila, variable_de_entorno: variable, motivos, tope_dia: tope };
+    return { puede_escribir: variable && fila === true && !!this.escritor && !trece, interruptor_sucursal: fila, variable_de_entorno: variable, motivos, tope_dia: tope };
   }
 
   /** El resumen de «Ajuste y exportación». Sólo lectura: no genera ni guarda nada. */

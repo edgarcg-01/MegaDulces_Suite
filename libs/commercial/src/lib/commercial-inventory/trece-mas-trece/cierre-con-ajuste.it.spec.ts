@@ -201,4 +201,10 @@ suite('[ICR.13+13.O15] El cierre del 13+13 con su ajuste (servicio real, base de
     expect(lineas.map((x) => x.sku)).not.toContain(NADIE);
     expect(lineas.filter((x) => x.caso === 'no_contado_pasa_a_cero')).toEqual([]);
   });
+
+  it('⛔ [O15.1] el escritor directo no escribe un 13+13: su acta llevaría lo no confirmado', async () => {
+    const res = await sesion(base.knex, r.contexto.usuario['edgar']).ajuste.resumen(r.contexto.folio);
+    expect(res.escritor.puede_escribir).toBe(false);
+    expect(res.escritor.motivos.some((m) => m.includes('13+13'))).toBe(true);
+  });
 });

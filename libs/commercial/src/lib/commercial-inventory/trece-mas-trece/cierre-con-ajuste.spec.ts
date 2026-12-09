@@ -52,6 +52,15 @@ describe('[ICR.13+13.O15] decidirAlCierre', () => {
     expect(decidirAlCierre(p(3, null))).toMatchObject({ clase: 'X', ajusta: false });
   });
 
+  it('⛔ K [O15.1]: sin clave de Kepler no ajusta aunque esté confirmado (el jamoncillo de INV-2026-00027)', () => {
+    const confirmado = m({ cajon: 'resuelto', por: 'recuento_igual_al_primero', contado: 1, final: 1 });
+    expect(decidirAlCierre({ ...p(0, confirmado), sin_clave: true })).toEqual({
+      clase: 'K', ajusta: false, final: null, ajuste: 0, motivo: 'Sin clave de Kepler: Kepler no lo puede recibir',
+    });
+    // Control: el mismo producto CON clave sí ajusta.
+    expect(decidirAlCierre(p(0, confirmado))).toMatchObject({ clase: 'A1', ajusta: true, ajuste: 1 });
+  });
+
   it('U: un resuelto que es Kepler por un empaque no ajusta (E25)', () => {
     const d = decidirAlCierre(p(240, m({ cajon: 'resuelto', por: 'mayoria', contado: 10, final: 10 }), { factores: [24] }));
     expect(d).toMatchObject({ clase: 'U', ajusta: false, ajuste: 0 });
