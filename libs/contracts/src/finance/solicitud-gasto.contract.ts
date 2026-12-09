@@ -903,7 +903,9 @@ export type FaltanteSolicitudId =
   | 'forma_pago' | 'forma_pago_detalle' | 'evidencia'
   | 'pago_cuenta' | 'pago_banco' | 'pago_correo' | 'activo' | 'impuesto'
   /** `[PGP.122.20]` El recibo de un impuesto ya pagado: lleva a su aviso (el bloque del comprobante lo dejaba bajo la barra). */
-  | 'recibo';
+  | 'recibo'
+  /** `[PGP.122.24]` El proyecto de un renglón es de otro año: lleva a SU selector de proyecto, no al importe. */
+  | 'proyecto';
 
 export interface FaltanteSolicitud {
   id: FaltanteSolicitudId;
@@ -948,6 +950,87 @@ export function evidenciaEsElSat(c: ComprobanteDeLaSolicitud | null | undefined)
   return c?.tipo === 'cfdi' && /^[0-9A-Fa-f-]{32,36}$/.test(String(c.uuid ?? '').trim());
 }
 
+/**
+ * `[PGP.122.24]` **El año de un proyecto de presupuesto**, leído de su código, o `null` si no lo lleva.
+ *
+ * En Kepler los presupuestos llevan el año y el mes en el código, en dos formas: `1-44-26-02` (`d-dd-AA-MM`) y la de LPA,
+ * `142-12-25` (`ddd-MM-AA`). Sólo se lee un año si el mes es 01–12 y el año cae cerca del de la solicitud (de tres antes
+ * a uno después): `1-02-30-00` (MORELIA ABASTOS), `1-03-50-00` (CANINDO) y `1-10-02-01` (TEC BEYOND) tienen la misma
+ * forma y NO son de 2030, 2050 ni 2002. *Medido en prod el 2026-12-08: esos tres se usaron 25, 20 y 18 veces en 2026, y
+ * la regla anterior del armador (sin mes ni ventana) los habría frenado al firmar.*
+ */
+export function anoDelProyecto(codigo: unknown, anoDeReferencia: number): number | null {
+  const c = String(codigo ?? '').trim();
+  const m = /^\d-\d{2}-(\d{2})-(\d{2})$/.exec(c) ?? /^\d{3}-(\d{2})-(\d{2})$/.exec(c);
+  if (!m) return null;
+  const [aa, mm] = /^\d{3}-/.test(c) ? [m[2], m[1]] : [m[1], m[2]];
+  const mes = Number(mm);
+  const ano = 2000 + Number(aa);
+  if (!(mes >= 1 && mes <= 12)) return null;
+  if (!Number.isFinite(anoDeReferencia) || ano < anoDeReferencia - 3 || ano > anoDeReferencia + 1) return null;
+  return ano;
+}
+
+/**
+ * `[PGP.122.24]` **¿El proyecto es de otro año que la solicitud?** El motivo (`el proyecto 1-44-25-12 es de 2025 y la
+ * solicitud de 2026`) o `null`. Es UNA regla para los cuatro que la usan: la revisión al pedir (`faltaParaPedir`, en la
+ * pantalla y en el servidor), el catálogo (que marca el proyecto), el armador que escribe en Kepler y la corrección de un
+ * vale que se quedó sin solicitud.
+ *
+ * ⛔ Antes vivía sólo en el armador, que corre al FIRMAR: la persona ya se había ido y el vale se quedaba firmado y sin
+ * X-A-15. *Cifra (prod, 2026-12-08): dos vales de la 00 ($16,136.50 con IVA) eligieron «PRESUPUESTO DIC YURECUARO»
+ * (`1-44-25-12`) y «PRESUPUESTO DIC 8 ESQUINAS» (`1-40-25-12`): el nombre no dice el año y en diciembre parecía el bueno,
+ * y el catálogo de la 00 todavía trae 14 presupuestos de diciembre de 2025.* En enero de 2026, 298 de 2,652 renglones de
+ * la 00 usaron un proyecto de 2025: el cambio de año es el riesgo (anexo S §3).
+ */
+export function proyectoDeOtroAno(proyecto: unknown, fechaSolicitud: unknown): string | null {
+  const f = String(fechaSolicitud ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}/.test(f)) return null;
+  const anoSol = Number(f.slice(0, 4));
+  const ano = anoDelProyecto(proyecto, anoSol);
+  return ano === null || ano === anoSol ? null : `el proyecto ${String(proyecto).trim()} es de ${ano} y la solicitud de ${anoSol}`;
+}
+
+/**
+ * `[PGP.122.24]` El cambio de año: en DICIEMBRE, las bases abiertas que todavía no tienen ni un presupuesto del año
+ * siguiente en su catálogo (`kdcp`). Desde el 1 de enero la regla del año marca a todos los del año que termina, y sin
+ * los nuevos no se puede pedir ningún gasto en esa base. Fuera de diciembre, o si el catálogo no se pudo leer (cero
+ * filas), devuelve `null`: no se sabe, y no se dibuja como «todo bien». *Medido el 2026-12-08: 0 de 2027 en las 9.*
+ */
+export function basesSinPresupuestoSiguiente(
+  hoy: string, abiertas: readonly string[], catalogo: ReadonlyArray<{ sucursal: string; c1: string }>,
+): { ano: number; bases: string[] } | null {
+  if (!/^\d{4}-12-\d{2}/.test(String(hoy ?? '')) || !abiertas.length || !catalogo.length) return null;
+  const ano = Number(hoy.slice(0, 4)) + 1;
+  const con = new Set(catalogo.filter((c) => anoDelProyecto(c.c1, ano) === ano).map((c) => c.sucursal));
+  return { ano, bases: abiertas.filter((s) => !con.has(s)) };
+}
+
+/**
+ * `[PGP.122.24]` Los proyectos del catálogo, cada uno con su motivo si es de otro año que `fecha` (la de la solicitud;
+ * al pedir, HOY). Es lo que deshabilita el selector, con la MISMA regla con la que el servidor la frena.
+ * ⛔ Al corregir una solicitud vieja la fecha es la SUYA, no hoy: una de diciembre corregida en enero sólo acepta lo de
+ * diciembre, y marcar contra hoy deshabilitaría justo lo único que el servidor acepta.
+ */
+export function marcarProyectosDelAno<T extends { codigo: string }>(proyectos: readonly T[], fecha: string): Array<T & { de_otro_ano?: string }> {
+  const ano = Number(String(fecha ?? '').slice(0, 4));
+  return proyectos.map((p) => {
+    const de = proyectoDeOtroAno(p.codigo, fecha) ? anoDelProyecto(p.codigo, ano) : null;
+    return de === null ? p : { ...p, de_otro_ano: `Es el presupuesto de ${de}: elige uno de ${ano}` };
+  });
+}
+
+/**
+ * `[PGP.122.24]` ¿Lo que frenó a la solicitud de la Suite es el PROYECTO de un renglón? Lee la nota: la del armador
+ * («Renglón 2: el proyecto 1-44-25-12 es de 2025…») o la de Kepler que nombra el proyecto. Una sola lectura para la fila
+ * de Aprobación, el panel del vale y los avisos: reintentarla tal cual vuelve a caer, y lo que se ofrece es corregirla.
+ * «Proyecto corregido por…» (la nota que deja la corrección) no cuenta.
+ */
+export function frenadaPorProyecto(nota: unknown): boolean {
+  const t = String(nota ?? '').trim();
+  return /\bproyecto\b/i.test(t) && !/^proyecto corregido\b/i.test(t);
+}
+
 /** Qué falta para poder PEDIR (mandar a firma). Lista vacía = se puede. El orden es el de la pantalla. */
 export function faltaParaPedir(e: EstadoSolicitudGasto): FaltanteSolicitud[] {
   const no: FaltanteSolicitud[] = [];
@@ -970,6 +1053,9 @@ export function faltaParaPedir(e: EstadoSolicitudGasto): FaltanteSolicitud[] {
       if (!v) no.push({ id: 'renglon', label: `Renglón ${n}`, motivo: `al renglón ${n} le falta ${nombre}` });
       else if (v.length > LARGO_CLAVE) no.push({ id: 'renglon', label: `Renglón ${n}`, motivo: `en el renglón ${n}, ${nombre} «${v}» no cabe en Kepler (${LARGO_CLAVE})` });
     }
+    // [PGP.122.24] La misma regla que el armador, al PEDIR y no al firmar: la persona todavía está para elegir el bueno.
+    const deOtroAno = proyectoDeOtroAno(r.proyecto, e.fecha_solicitud);
+    if (deOtroAno) no.push({ id: 'proyecto', label: `Renglón ${n}`, motivo: `en el renglón ${n}, ${deOtroAno}: elige el presupuesto de ${String(e.fecha_solicitud).slice(0, 4)}` });
     if (!(Number(r.importe) > 0) || cent(r.importe) / 100 !== Number(r.importe)) {
       no.push({ id: 'importe', label: `Renglón ${n}`, motivo: `el importe del renglón ${n} tiene que ser mayor que cero y con centavos (dos decimales)` });
     }
@@ -1178,7 +1264,12 @@ export interface ConceptoDeGasto {
 export interface CatalogoDeLaSolicitud {
   sucursal: string;
   conceptos: ConceptoDeGasto[];
-  proyectos: Array<{ codigo: string; nombre: string }>;
+  /**
+   * `[PGP.122.24]` `de_otro_ano`: el presupuesto es de otro año que hoy (`proyectoDeOtroAno`), con su motivo. La pantalla
+   * lo muestra al final y deshabilitado, como un concepto que no se puede pedir: esconderlo dejaría a la persona buscando
+   * «PRESUPUESTO DIC» sin saber por qué no sale. Un servidor anterior no lo manda.
+   */
+  proyectos: Array<{ codigo: string; nombre: string; de_otro_ano?: string | null }>;
   departamentos: Array<{ codigo: string; nombre: string }>;
 }
 
@@ -1317,6 +1408,14 @@ export interface DetalleDeLaSolicitud {
     linea: number; concepto: string; nombre: string | null; cuenta: string | null; proyecto: string; departamento: string; importe: number;
     /** `[PGP.122.17]` Sólo en un renglón de activo: qué es, cuántos y dónde. Sin la migración, no viene. */
     activo?: ActivoGuardado | null;
+    /** `[PGP.122.24]` El proyecto es de otro año que la solicitud: el motivo con el que la Suite la frena al escribirla. */
+    proyecto_de_otro_ano?: string | null;
+    /**
+     * `[PGP.122.24]` Sólo cuando `proyecto_de_otro_ano`: el presupuesto del año de la solicitud que más usa ESE
+     * departamento en ESA sucursal (X-A-15 vivas de los últimos 90 días en Kepler), con cuántos de sus renglones lo usan.
+     * `null` = ninguno del año (se elige a mano). Es una propuesta con su evidencia: la persona decide.
+     */
+    proyecto_sugerido?: ProyectoSugerido | null;
   }>;
   iva: number;
   total: number;
@@ -1331,4 +1430,40 @@ export interface DetalleDeLaSolicitud {
    * registro, para que quien firma y quien paga los vean. Antes de la migración, o en un gasto, no viene.
    */
   impuesto?: DatosDelImpuesto | null;
+}
+
+/** `[PGP.122.24]` El presupuesto que usa un departamento, con la evidencia: `usos` de sus `de` renglones en 90 días. */
+export interface ProyectoSugerido {
+  codigo: string;
+  nombre: string | null;
+  usos: number;
+  de: number;
+}
+
+/**
+ * `POST /finance/expenses/solicitudes/:id/corregir-proyecto` — `[PGP.122.24]` Cambia el proyecto de uno o más renglones
+ * de una solicitud firmada que la Suite no pudo escribir en Kepler, y la vuelve a intentar. Sólo el proyecto: el
+ * concepto, el departamento y el importe son lo que se firmó.
+ */
+export interface CorregirProyectoDto {
+  cambios: Array<{ renglon: number; proyecto: string }>;
+}
+
+/**
+ * `GET /finance/expenses/solicitudes/:id/proyectos` — `[PGP.122.24]` Lo que ofrece «Corregir proyecto»: los proyectos y
+ * departamentos de la sucursal de ESA solicitud, marcados contra SU fecha. Lo pide quien autoriza gastos, sin el alcance
+ * de quien pide (el catálogo de «Pedir un gasto» le respondería «No puedes pedir gastos en…»).
+ */
+export interface ProyectosParaCorregir {
+  sucursal: string;
+  fecha_solicitud: string;
+  proyectos: CatalogoDeLaSolicitud['proyectos'];
+  departamentos: CatalogoDeLaSolicitud['departamentos'];
+}
+
+/** Lo que pasó: cada cambio (antes y después) y cómo quedó la escritura en Kepler después de reintentarla. */
+export interface ProyectoCorregido {
+  id: string;
+  cambios: Array<{ renglon: number; antes: string; despues: string }>;
+  kepler: EstadoKeplerDeLaSolicitud | null;
 }

@@ -84,12 +84,19 @@ interface ValeParaGasto {
   /** DG12: el monto que leyó el comprobante cuando no cuadró, y el aviso del lector (de ahí sale si `monto_ocr` falta). */
   monto_ocr: string | number | null;
   revision_nota: string | null;
+  /** `[PGP.122.24]` La escritura de SU solicitud (X-A-15), si nació en la Suite: con ella G.5 dice por qué no tiene folio. */
+  kepler_request_status?: string | null;
+  kepler_request_note?: string | null;
 }
 const COLUMNAS_DEL_VALE = [
   'id', 'status', 'sucursal', 'folio_solicitud', 'importe', 'forma_pago', 'cfdi_uuid', 'kepler_expense_status', 'kepler_expense_folio',
   'kepler_expense_attempts', 'kepler_expense_note', 'kepler_expense_next_at', 'kepler_expense_policy', 'capture_meta',
-  'monto_ocr', 'revision_nota',
+  'monto_ocr', 'revision_nota', 'kepler_request_status', 'kepler_request_note',
 ] as const;
+
+/** `[PGP.122.24]` La escritura de la solicitud de la Suite, para G.5. `null` = no nació en la Suite (o un servidor viejo). */
+const solicitudSuite = (v: Pick<ValeParaGasto, 'kepler_request_status' | 'kepler_request_note'>): { status: string | null; nota: string | null } | null =>
+  v.kepler_request_status ? { status: v.kepler_request_status, nota: v.kepler_request_note ?? null } : null;
 
 /** La X-A-15 en el ODS, con el folio de su gasto vivo si lo tiene. */
 type SolicitudDelOds = SolicitudAComprobar & { gasto_folio: string | null; acreedor?: string | null };
@@ -366,7 +373,8 @@ export class ComprobacionGastoService {
         out.set(String(v.id), {
           pago: pagos && gf ? pagos.get(`${String(v.sucursal ?? '').trim()}|${gf}`) ?? null : null,
           comprobacion: comprobacionDelVale({ status: v.status, sucursal: v.sucursal, folio_solicitud: v.folio_solicitud,
-            total: totalParaComprobar(v.importe, v.capture_meta), cfdi, cfdi_declarado: declarado, monto_leido: montoLeidoDelVale(v.monto_ocr, v.revision_nota) }, s, hoy),
+            total: totalParaComprobar(v.importe, v.capture_meta), cfdi, cfdi_declarado: declarado, monto_leido: montoLeidoDelVale(v.monto_ocr, v.revision_nota),
+            solicitud_suite: solicitudSuite(v) }, s, hoy),
           gasto: conG6 && (v.kepler_expense_status || v.kepler_expense_folio) ? this.estadoDe(v) : null,
           escritura: this.escrituraEn(String(v.sucursal ?? '').trim(), encendidas),
         });
@@ -446,6 +454,7 @@ export class ComprobacionGastoService {
       // G.16: «Ya lo comparé» — una persona dice que comparó el comprobante con la solicitud: la lectura deja de frenar
       // (sólo ella; todo lo demás de la regla sigue). Sin ese acto, DG12 manda.
       monto_leido: comparada ? null : leido,
+      solicitud_suite: solicitudSuite(v),
     }, s, hoy);
     if (!decision.listo) {
       // Una persona ya lo capturó en Kepler: se reconoce con su folio y el lazo queda cerrado.

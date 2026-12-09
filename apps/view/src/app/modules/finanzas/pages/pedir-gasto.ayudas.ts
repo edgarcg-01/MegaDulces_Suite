@@ -130,6 +130,8 @@ const LUGAR_DEL_FALTANTE: Record<FaltanteSolicitudId, { orden: number; id: strin
   impuesto: { orden: 25, id: 'pg-imp-doc-t' },
   // [PGP.122.20] Al aviso del recibo, no al título del bloque: con el bloque centrado, el aviso quedaba bajo la barra (prueba visual).
   recibo: { orden: 29, id: 'pg-recibo' },
+  // [PGP.122.24] El presupuesto de otro año: al selector de proyecto de ESE renglón (el número lo pone campoQueFalta).
+  proyecto: { orden: 41, id: 'pg-que' },
 };
 
 /**
@@ -153,7 +155,7 @@ export function campoQueFalta(faltan: readonly FaltanteSolicitud[], renglones: r
       const i = n - 1;
       const r = renglones[i];
       // La cuenta fuera de alcance es del concepto; si no, el primer campo vacío del renglón, de izquierda a derecha.
-      const id = f.id === 'activo' ? idDelActivo(i, r)
+      const id = f.id === 'activo' ? idDelActivo(i, r) : f.id === 'proyecto' ? `pg-pro-${i}`
         : f.id === 'alcance' || !r?.concepto ? `pg-con-${i}` : !r.proyecto ? `pg-pro-${i}` : !r.departamento ? `pg-dep-${i}` : `pg-imp-${i}`;
       lugar = { orden: 41 + n / 1000, id };
     }

@@ -8,6 +8,7 @@ import {
   periodoValido, periodoEnKepler, impuestoLimpio, periodoDeTexto, referenciaDePago, acreedorDeLaAutoridad, avisosDeLaLectura,
   type LeidoDelFormatoDePago,
   reciboDeImpuesto, frenoDelRecibo, textoDeLaSolicitud, VENTANA_DEL_RECIBO, DIAS_DUPLICADO_AUTORIDAD, type DuplicadoProbable,
+  anoDelProyecto, proyectoDeOtroAno, basesSinPresupuestoSiguiente, marcarProyectosDelAno, frenadaPorProyecto,
 } from './solicitud-gasto.contract';
 
 /** Una solicitud completa y válida: la base de cada caso, que después se rompe en UNA cosa. */
@@ -217,6 +218,98 @@ describe('[PGP.122] faltaParaPedir — la compuerta que leen el botón y el 400'
   });
   it('una cotización (Pedir antes de gastar) alcanza como archivo', () => {
     expect(faltaParaPedir({ ...buena(), comprobante: { tipo: 'cotizacion', folio: null, fecha: '2026-11-13' }, archivos: [{ role: 'cotizacion_1' }] })).toEqual([]);
+  });
+});
+
+// ── [PGP.122.24] El presupuesto de otro año (2026-12-08) ─────────────────────────────────────────
+// Dos vales de la 00 ($16,136.50) se firmaron con proyectos de diciembre de 2025 y Kepler los
+// rechazó; la regla vivía sólo en el armador, a la hora de firmar. Ahora la dice el formulario.
+
+describe('[PGP.122.24] anoDelProyecto — el año que dice el código, y sólo si de verdad es un año', () => {
+  it('lee el año de la forma d-dd-AA-MM, el que usan las 9 bases', () => {
+    expect(anoDelProyecto('1-44-25-12', 2026)).toBe(2025);
+    expect(anoDelProyecto('1-44-26-02', 2026)).toBe(2026);
+    expect(anoDelProyecto(' 2-15-26-02 ', 2026)).toBe(2026);
+  });
+  it('lee también la forma de La Piedad, ddd-MM-AA (142-12-25 es diciembre de 2025)', () => {
+    expect(anoDelProyecto('142-12-25', 2026)).toBe(2025);
+    expect(anoDelProyecto('142-02-26', 2026)).toBe(2026);
+  });
+  it('⛔ NEGATIVA — los proyectos que NO llevan año no se leen como uno (la regla vieja los frenaba)', () => {
+    // 1-02-30-00 («mes 00»), 1-03-50-00 (2050) y 1-10-02-01 (2002): proyectos fijos, con uso real en 2026.
+    for (const c of ['1-02-30-00', '1-03-50-00', '1-10-02-01']) expect(anoDelProyecto(c, 2026), c).toBeNull();
+    for (const c of ['', 'P', '12345678901', null, undefined, '1-44-26-13']) expect(anoDelProyecto(c, 2026), String(c)).toBeNull();
+  });
+});
+
+describe('[PGP.122.24] proyectoDeOtroAno — el freno, con su motivo', () => {
+  it('el proyecto de 2025 en una solicitud de 2026 se dice, con los dos años', () => {
+    expect(proyectoDeOtroAno('1-44-25-12', '2026-12-04')).toBe('el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026');
+    expect(proyectoDeOtroAno('142-12-25', '2026-01-05')).toBe('el proyecto 142-12-25 es de 2025 y la solicitud de 2026');
+  });
+  it('el del mismo año, uno sin año o una fecha que no se puede leer, no frenan', () => {
+    expect(proyectoDeOtroAno('1-44-26-02', '2026-12-04')).toBeNull();
+    expect(proyectoDeOtroAno('1-02-30-00', '2026-12-04')).toBeNull();
+    expect(proyectoDeOtroAno('1-44-25-12', '')).toBeNull();
+    expect(proyectoDeOtroAno('1-44-25-12', null)).toBeNull();
+  });
+  it('⛔ NEGATIVA — faltaParaPedir nombra el renglón y dice qué elegir', () => {
+    const f = faltaParaPedir({ ...buena(), renglones: [
+      { concepto: '240', proyecto: '2-15-26-02', departamento: '1-02-32-15', importe: 2370 },
+      { concepto: '240', proyecto: '1-44-25-12', departamento: '1-02-32-15', importe: 2370 },
+    ] });
+    expect(f).toHaveLength(1);
+    expect(f[0].id).toBe('proyecto');
+    expect(f[0].motivo).toBe('en el renglón 2, el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026: elige el presupuesto de 2026');
+  });
+  it('el mismo renglón con un proyecto sin año pasa', () => {
+    expect(faltaParaPedir({ ...buena(), renglones: [{ concepto: '240', proyecto: '1-02-30-00', departamento: '1-02-32-15', importe: 4740 }] })).toEqual([]);
+  });
+});
+
+describe('[PGP.122.24] basesSinPresupuestoSiguiente — la alarma del cambio de año', () => {
+  const cat = [{ sucursal: '00', c1: '1-44-26-12' }, { sucursal: '00', c1: '1-44-27-01' }, { sucursal: '05', c1: '1-44-26-12' }, { sucursal: '05', c1: '1-03-50-00' }];
+  it('en diciembre nombra las bases abiertas sin ni un presupuesto del año siguiente', () => {
+    expect(basesSinPresupuestoSiguiente('2026-12-08', ['00', '05', '07'], cat)).toEqual({ ano: 2027, bases: ['05', '07'] });
+    expect(basesSinPresupuestoSiguiente('2026-12-31', ['00'], cat)).toEqual({ ano: 2027, bases: [] });
+  });
+  it('⛔ NEGATIVA — un proyecto sin año (1-03-50-00) no cuenta como presupuesto del año siguiente', () => {
+    expect(basesSinPresupuestoSiguiente('2026-12-08', ['05'], cat)?.bases).toEqual(['05']);
+  });
+  it('fuera de diciembre, sin bases abiertas o sin catálogo leído: null (no se sabe, no «todo bien»)', () => {
+    expect(basesSinPresupuestoSiguiente('2026-11-30', ['05'], cat)).toBeNull();
+    expect(basesSinPresupuestoSiguiente('2027-01-02', ['05'], cat)).toBeNull();
+    expect(basesSinPresupuestoSiguiente('2026-12-08', [], cat)).toBeNull();
+    expect(basesSinPresupuestoSiguiente('2026-12-08', ['05'], [])).toBeNull();
+  });
+});
+
+describe('[PGP.122.24] marcarProyectosDelAno — el selector marca con la fecha de LA SOLICITUD', () => {
+  const cat = [{ codigo: '1-44-25-12', nombre: 'DIC' }, { codigo: '1-44-26-02', nombre: 'FEB' }, { codigo: '1-02-30-00', nombre: 'FIJO' }];
+  it('al pedir (hoy, 2026) marca lo de 2025 con su motivo; lo del año y lo que no lleva año, no', () => {
+    expect(marcarProyectosDelAno(cat, '2026-12-08')).toEqual([
+      { codigo: '1-44-25-12', nombre: 'DIC', de_otro_ano: 'Es el presupuesto de 2025: elige uno de 2026' },
+      { codigo: '1-44-26-02', nombre: 'FEB' }, { codigo: '1-02-30-00', nombre: 'FIJO' },
+    ]);
+  });
+  it('⛔ NEGATIVA — una solicitud de 2026 corregida en enero de 2027 se marca contra 2026, no contra hoy', () => {
+    // Marcar contra hoy deshabilitaría justo lo único que el servidor acepta para ella (lo de 2026).
+    const r = marcarProyectosDelAno([...cat, { codigo: '1-44-27-01', nombre: 'ENE' }], '2026-12-30');
+    expect(r.filter((p) => !p.de_otro_ano).map((p) => p.codigo)).toEqual(['1-44-26-02', '1-02-30-00']);
+    expect(r.find((p) => p.codigo === '1-44-27-01')?.de_otro_ano).toBe('Es el presupuesto de 2027: elige uno de 2026');
+  });
+});
+
+describe('[PGP.122.24] frenadaPorProyecto — lo que la frenó es el proyecto', () => {
+  it('la nota del armador y la de Kepler que nombra el proyecto', () => {
+    expect(frenadaPorProyecto('Renglón 3: el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026: elige el presupuesto de 2026')).toBe(true);
+    expect(frenadaPorProyecto('Renglón 1: proyecto inválido «» (1 a 10 caracteres, sin comillas)')).toBe(true);
+    expect(frenadaPorProyecto('el proyecto 9-99-26-12 no está en su catálogo')).toBe(true);
+  });
+  it('⛔ NEGATIVA — otro motivo, ninguna nota, o la que deja la propia corrección: no', () => {
+    expect(frenadaPorProyecto('Kepler no aceptó el acreedor GP001')).toBe(false);
+    expect(frenadaPorProyecto(null)).toBe(false);
+    expect(frenadaPorProyecto('Proyecto corregido por Ana: renglón 3 1-44-25-12 → 1-44-26-02')).toBe(false);
   });
 });
 

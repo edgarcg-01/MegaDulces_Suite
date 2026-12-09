@@ -4,7 +4,7 @@ import { isPlatformAdminRole, Permission, RequireAnyPermission, RequirePermissio
 import type {
   AcreedorDeGasto, CatalogoDeLaSolicitud, CrearSolicitudGastoDto, DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable,
   EstadoKeplerDeLaSolicitud, SolicitudKeplerCancelada, CancelacionDeSolicitudDisponible, LecturaDelComprobante, LecturaDelFormatoDePago, PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
-  ReciboDeLaFactura,
+  ReciboDeLaFactura, CorregirProyectoDto, ProyectoCorregido, ProyectosParaCorregir,
 } from '@megadulces/contracts';
 
 import { SolicitudGastoService } from './solicitud-gasto.service';
@@ -127,6 +127,20 @@ export class SolicitudGastoController {
   @ApiOperation({ summary: '[PGP.122.6] «Cancela sol gasto»: cancela en Kepler la X-A-15 (también la capturada en Kepler; sin gasto vivo, con motivo) y cierra sus vales.' })
   cancelarSolicitudKepler(@Param('sucursal') sucursal: string, @Param('folio') folio: string, @Body() body: { motivo?: unknown }, @Req() req: AuthedRequest): Promise<SolicitudKeplerCancelada> {
     return this.svc.cancelarSolicitudKepler(sucursal, folio, body?.motivo, req?.user?.full_name || req?.user?.username || '');
+  }
+
+  @Get(':id/proyectos')
+  @RequirePermissions(Permission.FINANCE_EXPENSES_COMPROBAR)
+  @ApiOperation({ summary: '[PGP.122.24] Lo que ofrece «Corregir proyecto»: los proyectos y departamentos de la sucursal de ESA solicitud, marcados contra SU fecha. Para quien autoriza gastos, sin el alcance de quien pide.' })
+  proyectosParaCorregir(@Param('id') id: string): Promise<ProyectosParaCorregir> {
+    return this.svc.proyectosParaCorregir(id);
+  }
+
+  @Post(':id/corregir-proyecto')
+  @RequirePermissions(Permission.FINANCE_EXPENSES_COMPROBAR)
+  @ApiOperation({ summary: '[PGP.122.24] Corrige el proyecto de los renglones de una solicitud de la Suite que no llegó a Kepler (otro año, por ejemplo) y, si ya está firmada, la reintenta. Sólo el proyecto; queda la huella de quién lo cambió.' })
+  corregirProyecto(@Param('id') id: string, @Body() body: CorregirProyectoDto, @Req() req: AuthedRequest): Promise<ProyectoCorregido> {
+    return this.svc.corregirProyecto(id, body, req?.user?.full_name || req?.user?.username || '');
   }
 
   @Post(':id/reintentar-kepler')

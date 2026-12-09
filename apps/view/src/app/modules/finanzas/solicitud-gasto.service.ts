@@ -6,7 +6,7 @@ import type {
   AcreedorDeGasto, BandejaDeFacturasSat, CatalogoDeLaSolicitud, CrearSolicitudGastoDto, DescartarFacturaSatDto, DetalleDeFacturaSat,
   DetalleDeLaSolicitud, DisponibilidadDeLaSolicitud, DuplicadoProbable, EstadoKeplerDeLaSolicitud, FacturaDescartada, LecturaDelComprobante, LecturaDelFormatoDePago,
   PrecargaDeLaSolicitud, SolicitudGastoCreada, SucursalesAbiertasDeLaSolicitud,
-  CancelacionDeSolicitudDisponible, SolicitudKeplerCancelada, ReciboDeLaFactura,
+  CancelacionDeSolicitudDisponible, SolicitudKeplerCancelada, ReciboDeLaFactura, CorregirProyectoDto, ProyectoCorregido, ProyectosParaCorregir,
 } from '@megadulces/contracts';
 
 /**
@@ -69,6 +69,22 @@ export class SolicitudGastoService {
 
   crear(dto: CrearSolicitudGastoDto): Observable<SolicitudGastoCreada> {
     return this.http.post<SolicitudGastoCreada>(this.base, dto);
+  }
+
+  /**
+   * `[PGP.122.24]` Lo que ofrece «Corregir proyecto»: los proyectos de la sucursal de ESA solicitud, marcados contra su
+   * fecha. Es de quien autoriza gastos: el catálogo de «Pedir un gasto» pide el alcance de quien pide.
+   */
+  proyectosParaCorregir(id: string): Observable<ProyectosParaCorregir> {
+    return this.http.get<ProyectosParaCorregir>(`${this.base}/${encodeURIComponent(id)}/proyectos`);
+  }
+
+  /**
+   * `[PGP.122.24]` Corrige el proyecto de los renglones de una solicitud que no llegó a Kepler (otro año, o uno que esa base
+   * ya no tiene). Si ya está firmada, el servidor la reintenta en el acto y devuelve cómo quedó en Kepler.
+   */
+  corregirProyecto(id: string, dto: CorregirProyectoDto): Observable<ProyectoCorregido> {
+    return this.http.post<ProyectoCorregido>(`${this.base}/${encodeURIComponent(id)}/corregir-proyecto`, dto);
   }
 
   reintentarKepler(id: string): Observable<EstadoKeplerDeLaSolicitud | null> {
