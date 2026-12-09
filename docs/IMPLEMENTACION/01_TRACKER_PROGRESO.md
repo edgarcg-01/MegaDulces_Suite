@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4378 KB, 17406 líneas, 78 secciones.
+> **Índice navegable** — 4380 KB, 17407 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -10,7 +10,7 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
-| 227 | 5083 | 1225 | 🎯 EN PROGRESO |
+| 227 | 5083 | 1226 | 🎯 EN PROGRESO |
 | 5100 | 5137 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
 | 5138 | 5171 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
 | 5172 | 5256 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
@@ -82,9 +82,9 @@
 | 16647 | 17158 | 294 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
 | 17159 | 17189 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
 | 17190 | 17211 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17212 | 17269 | 29 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17270 | 17336 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17337 | 17496 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17212 | 17270 | 30 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17271 | 17337 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17338 | 17497 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -312,11 +312,11 @@ Y se actualiza el símbolo al avanzar:
 - [x] **[MET.PRECEDENTE.6]** ✅ 2026-12-08 «Cómo trabajamos juntos, de cualquier tamaño» ([método §A](../METODO_DE_TRABAJO.md#a-cómo-trabajamos-juntos-de-cualquier-tamaño)), pedido por Edgar: quién hace qué, siete pasos iguales para un rótulo y para un módulo, la ficha antes que el código, el tamaño contado con cinco preguntas y lo que exige cada tamaño. `CLAUDE.md` lo enlaza para que cada sesión lo lea; la plantilla de fase arranca con la ficha y su terminado pasa a 8 puntos; el punto 7 del terminado pide que la persona ya lo haya usado.
 - [ ] **[MET.PRECEDENTE.7]** ⬜ 2026-12-08 La ficha del método §A.4 no tiene instrumento: nada impide escribir código de algo mediano o grande sin ficha. Hoy la piden el método, la plantilla de fase y `CLAUDE.md`, sólo como texto (regla 22).
 - [x] **[MET.PRECEDENTE.8]** ✅ 2026-12-09 «Lo que hicimos mal: no ponerle atención al detalle» en la [bitácora](FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#lo-que-hicimos-mal-no-ponerle-atención-al-detalle) y §A.8 del método: terminado es haber mirado el resultado. Pedido de Edgar. El caso: la batería del inventario contra base real, roja en todas las corridas de `main` desde el 8-dic a las 3 pm, sin que nadie la leyera, mientras entraban 17 commits del inventario.
-- [ ] **[MET.PRECEDENTE.9]** ⬜ 2026-12-09 El job «Inventario contra Postgres real (bloquea)» no bloquea: el sello sólo exige build y secretos. O el sello lo exige, o deja de llamarse «bloquea»; y su rojo le llega a una persona con nombre el mismo día.
+- [ ] **[MET.PRECEDENTE.9]** 🧪 2026-12-09 El job «Inventario contra Postgres real (bloquea)» no bloquea: el sello sólo exige build y secretos. O el sello lo exige, o deja de llamarse «bloquea»; y su rojo le llega a una persona con nombre el mismo día. → Absorbido por `[MET.PRECEDENTE.13]`: el sello lo exige, y cuando no se mueve el job `sello-frenado` lo dice en el resumen con el commit (GitHub le avisa a quien empujó).
 - [ ] **[MET.PRECEDENTE.10]** ⬜ 2026-12-09 Al cerrar una sesión o un item, decir qué se miró («Miré: …»: el CI por job, la pantalla con la cuenta del papel, la cifra contra su testigo) o «no miré». Hoy sólo lo pide el método §A.8.
 - [x] **[MET.PRECEDENTE.11]** ✅ 2026-12-09 Rebanada 1 de ADR-134, el texto: `CLAUDE.md` pasa de 278 a 198 líneas con las 16 leyes como núcleo y 11 «nunca»; las reglas 10–26 quedan íntegras en [`HISTORIA_DE_LAS_REGLAS.md`](../HISTORIA_DE_LAS_REGLAS.md#2026-12-09--las-26-reglas-se-funden-en-16-leyes); el estado de las fases se mudó arriba de `00_ROADMAP_FASES_DETALLE.md` entre marcadores, leído por `.claude/skills/pm/fases.js` (los 53 estados y el flujo a 30 y 90 días, idénticos a los de antes; `tablero.js --self` con 13 controles, y su variante rota en rojo); diseño y entorno pasan a `.claude/rules/` por carpeta; el método recorre C0→C4 por rebanada. Probado con una sesión nueva que sólo leyó el texto: 13 de 15 preguntas de control bien y las 2 negativas en «no lo dice»; sus 5 ambigüedades se corrigieron. En `main` y en prod desde el 2026-12-09 (`f0a3fe1f5`, `/api/health`); CI: build, lint, secret scan y sello verdes, y CGP-D.1 rojo desde antes (ajeno).
 - [ ] **[MET.PRECEDENTE.12]** 🧪 2026-12-09 Rebanada 2 (D4): candados de sesión. `scripts/hooks/candados-de-sesion.js` (PreToolUse) pide confirmación para el push y para editar una prueba que ya está en `main` o una lista de excepciones (`scripts/*.deuda.json`); niega compilar o levantar el backend local (`nx serve|build api`, `npm run dev|api|start`, `node dist/`) y leer o tocar un `.env` real, y `settings.json` niega además el `Read` de `.env`. De lo permitido salieron 33 de 71 reglas que contradecían lo escrito (importers y feeds, migración directa, build y backend local, ramas, PR, commits sin pathspec). Probado: `--self-test` con 38 casos (en el CI, paso `g-candados-self`), sus dos variantes rotas en rojo, y una sesión real sin interfaz en un repo de juguete: 6 de 6 acciones con el resultado esperado. ⚠️ No ve una prueba editada por Bash ni un push dentro de un script; sin interfaz, «pide confirmación» se vuelve negación, y el aviso con interfaz todavía no se vio. Cierra ✅ cuando lo dispare una sesión con el `main` nuevo.
-- [ ] **[MET.PRECEDENTE.13]** ⬜ 2026-12-09 Rebanada 3 (D5, absorbe `[MET.PRECEDENTE.9]`): la batería contra base real entra al sello contando los casos que corrieron de verdad. Antes, cada rojo de hoy se lee y se arregla o se declara deuda con nombre.
+- [ ] **[MET.PRECEDENTE.13]** 🧪 2026-12-09 Rebanada 3 (D5, absorbe `[MET.PRECEDENTE.9]`): la batería contra base real entra al sello contando los casos que corrieron de verdad. Antes, cada rojo de hoy se lee y se arregla o se declara deuda con nombre. → **Paso 1** (`bf339d27f` y `07b322292`): los 15 problemas, cada uno hasta el commit que cambió la conducta; ninguno era defecto del código: las pruebas seguían pidiendo lo de antes de cuatro decisiones del 8-dic (`240236cd5`, `5c9938c70`, `a26ba888b`, `dc3afebec`) y La Piedad, que sólo corre contra prod, quedó declarada saltada. Medido: la batería sobre `ccf8f23e6` (ya con `07b322292`) dio 1371 pruebas · 1355 verdes · 15 rojas · 1 saltada, las 16 declaradas como deuda, y cero problemas; la de `bf339d27f` había dejado uno, la prueba del guard del recuento. **Paso 2**: `sellar` necesita `pruebas-inventario`; `scripts/check-sello-exige.js` lo verifica dentro de `build` (6 de 6 rojos a propósito, y rojo contra el `ci.yml` anterior); `sello-frenado` dice por qué no se movió. Falta para ✅: ver el primer sello movido con la batería en verde en el CI.
 - [ ] **[MET.PRECEDENTE.14]** ⬜ 2026-12-09 Rebanada 4: más reglas por carpeta en `.claude/rules/`, el MCP oficial de PrimeNG y un lint del sistema de diseño (colores, tamaños y componentes fuera del sistema) con una lista de excepciones que sólo baja.
 - [ ] **[MET.PRECEDENTE.15]** ⬜ 2026-12-09 Rebanada 5 (leyes 2 y 16): tipos de dinero y cantidad que viajan con su moneda, impuestos, unidad y factor; pruebas de propiedades y de mutación sobre las líneas que cambian en inventario y finanzas.
 - [ ] **[MET.PRECEDENTE.16]** ⬜ 2026-12-09 Rebanada 6 (ley 8): las 72 vistas que hoy saltan la seguridad por tenant pasan a `security_invoker`, con una prueba que corre con el rol de la app. Va antes del segundo tenant.

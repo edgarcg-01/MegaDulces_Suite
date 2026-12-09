@@ -102,7 +102,7 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
     tiene su prueba negativa; el valor esperado sale de un testigo; la sesión que implementa no cambia una prueba que ya
     existía sin pedirlo, ni las listas de excepciones, que sólo bajan; un caso que se salta solo no cuenta como verde; un commit que cambia un
     número lleva la medición antes y después. — *La batería del inventario estuvo roja dos días sin frenar nada.* ◐
-    editar una prueba de `main` o una lista de excepciones pide confirmación (`candados-de-sesion.js`)
+    editar una prueba de `main` o una lista de excepciones pide confirmación (`candados-de-sesion.js`); la batería del inventario frena el sello (`check-sello-exige.js`)
 
 ## Modo de trabajo
 
@@ -116,8 +116,8 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 - **`main` protegida**: exige build y secret scan, bloquea force-push; `enforce_admins: false`. El PR es el carril del
   CI, no una revisión. ⛔ **El repo es PÚBLICO**: nada de cifras del negocio ni credenciales en un `.md`, y está
   prohibido un runner propio de Actions.
-- **El candado de producción es `ci-green`**: `sellar` lo mueve cuando pasan build y secret scan, y lo sellado se
-  despliega solo (ADR-133). `main` puede ponerse roja en otros jobs, y eso sí llega a prod (`npm run check:compuerta-ci`).
+- **El candado de producción es `ci-green`**: `sellar` lo mueve cuando pasan build, secret scan y la batería del
+  inventario (ADR-134 D5), y lo sellado se despliega solo (ADR-133). Lo rojo de otros jobs sí llega a prod.
 - **Lo que ya se ejecuta** ([`.claude/settings.json`](.claude/settings.json), [`scripts/hooks/`](scripts/hooks/)):
   `bloquea-python.js`, `candados-de-sesion.js` (push, prueba de `main` y lista de excepciones piden confirmación;
   backend local y `.env`, negados), `verifica-al-cerrar.js` (compuertas rápidas al terminar el turno) y `recuerda-diseno.js`.

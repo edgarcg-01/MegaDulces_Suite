@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 550 KB, 5246 líneas, 133 secciones.
+> **Índice navegable** — 550 KB, 5251 líneas, 133 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -139,7 +139,7 @@
 | 5187 | 5237 | 4 | ADR-131 — La lectura del papel no es árbitro: el CFDI timbrado manda aunque la liga sea sugerida, y un total q |
 | 5238 | 5308 | 6 | ADR-132 — La Suite escribe en Kepler el ticket del pedido de preventa ya revisado y su factura no fiscal, con  |
 | 5309 | 5344 | 2 | ADR-133 — Lo que el CI sella se suelta solo a producción |
-| 5345 | 5391 | 3 | ADR-134 — Las leyes como núcleo, y la estructura que se ejecuta en lugar de la que se escribe |
+| 5345 | 5396 | 4 | ADR-134 — Las leyes como núcleo, y la estructura que se ejecuta en lugar de la que se escribe |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5384,6 +5384,11 @@ También se midió que 72 vistas leen tablas con RLS como superusuario.
 - ⚠️ Las fases y los documentos viejos que dicen «el roadmap de `CLAUDE.md`» quedan con esa frase. Se leen con la
   nota de `CLAUDE.md` y la tabla de equivalencias de la historia.
 - ⚠️ D5 congela el despliegue mientras la batería esté roja. Por eso va después de leer cada rojo, no antes.
+- ✅ D5 aplicada el 2026-12-09 (`[MET.PRECEDENTE.13]`): `sellar` necesita `pruebas-inventario`, y `check-sello-exige.js`
+  lo verifica dentro de `build`. La salida para un rojo que no se arregla al momento es declararlo en la deuda, con
+  su motivo y quién lo saca; esa edición pide confirmación (D4).
+- ⚠️ Con el cancelado de `[OPS.CI.10]`, un commit cuya corrida se cancela lo cubre el sello del siguiente. Medido
+  sobre los 120 pushes del 7 al 9-dic, la peor espera para quedar sellado habría sido de 27 a 36 min; nunca horas.
 - 🔄 Reversible: el `CLAUDE.md` anterior se lee entero en la historia de git, y los scripts del PM siguen leyendo un
   `CLAUDE.md` viejo si la tabla no está entre marcadores.
 
