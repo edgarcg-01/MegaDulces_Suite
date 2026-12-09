@@ -5,6 +5,198 @@
 
 ---
 
+## A. Cómo trabajamos juntos, de cualquier tamaño
+
+> Precedente pedido por Edgar el 2026-12-08, la noche del primer 13+13 real: *«dime cómo debemos trabajar
+> en conjunto a la hora de generar un módulo, submódulo, cualquier proyecto, pantalla, por más mínimo o
+> grande que sea, en base a nuestra experiencia»*. **Se lee entera antes de generar cualquier cosa**:
+> código, pantalla o documento. Vale para Claude y para cada dev con su Claude. El resto de este archivo
+> ordena las fases; esta sección ordena cada pieza de trabajo.
+
+### A.1 Por qué
+
+El 13+13 entró en un solo commit de 101 archivos, «probado en local, nada más», y **ninguna pieza se usó
+con gente real antes del día en que se usó en real**. Ese día hubo 26 errores. Rastreados por el proceso
+que los produjo, salen de ocho procesos distintos con algo en común: **se validó la pieza** (que compile,
+que pase sus pruebas) **y no el proceso donde vive**: la persona con el teléfono, la pieza vieja de al
+lado, el dato real, la regla de negocio y el día del evento. Además, casi todo estaba escrito antes:
+generar le cuesta poco a Claude, y leer, decidir y verificar lo hacen personas, que es lo caro
+([el análisis, error por error](IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#el-proceso-detrás-de-cada-error)).
+
+**La regla de esta sección:** nada llega a uso real sin que antes lo haya usado la persona que lo va a
+usar, con su papel, en su equipo y con datos reales. Y nada se genera sin saber quién lo va a usar o a
+leer.
+
+### A.2 Quién hace qué
+
+«Quien construye» es Claude, o el dev con su Claude.
+
+| Momento | Edgar | Quien construye |
+|---|---|---|
+| **Pedir** | Dice el acto (qué se tiene que poder hacer y por qué), quién lo usa y **cuándo se usa en real** | Devuelve la **ficha** (A.4) antes de escribir código, con el tamaño contado |
+| **Decidir** | Contesta «sí» o corrige cada decisión | Trae todas las decisiones juntas, cada una con su recomendación y la cifra que la sostiene. Las de herramienta, diseño y proceso las toma él y las anuncia |
+| **Construir** | — | Mide primero, construye por rebanadas y **se detiene** si algo no está medido o decidido |
+| **Probar** | Consigue a la persona de cada papel y fija la fecha del ensayo | Verifica en la pantalla viva, con datos reales y con la cuenta de cada papel; prepara las cuentas, el equipo y los datos del ensayo |
+| **Sacar** | En lo grande, dice «sale» | Lo suelta fuera de la veda y vigila el primer uso con controles de respuesta conocida |
+| **Cerrar** | Lee una página: estado, lo que frena, lo que decide | Mide antes y después, escribe una bitácora corta y lleva cada lección a su estructura |
+
+### A.3 Los siete pasos
+
+Son los mismos para un rótulo y para un módulo; lo que cambia con el tamaño es la profundidad (A.5).
+
+1. **La ficha antes que el código.** Si un renglón no se puede llenar, lo primero es medirlo, no
+   construir alrededor del hueco.
+2. **Medir el mundo (C0).** Con datos de prod en sólo lectura: el volumen y el estado de hoy, lo que ya
+   existe y se va a tocar, y **cada cantidad con su unidad y su factor, contrastados contra un testigo**.
+   *Cifra: el factor de caja del ERP coincide con el del catálogo en el 4.1 % de los casos, y el mapa de
+   ubicaciones no se contrastó con Kepler: el día del inventario hubo 772 búsquedas.*
+3. **Decidir antes de construir.** Cada regla de negocio que la pieza necesita va como D1…Dn con
+   recomendación, y se firma antes de construir la rebanada que la usa. *Cifra: cinco errores del 8-dic
+   venían de reglas sin decidir; quién recuenta cuando no hay más gente se decidió a las 2 pm, con el
+   inventario ya abierto.*
+4. **Construir por rebanadas.** Una rebanada es lo mínimo que una persona puede usar de verdad y decir si
+   le sirve; la siguiente se construye cuando la anterior ya se usó. Antes de cada una se listan los
+   comportamientos que hereda de lo que ya existe, se prueba la combinación (regla 26) y se busca la
+   lección ya escrita de su tema (regla 22). *Cifra: cinco errores del 8-dic vivían en la frontera con
+   piezas viejas, y «Recontar» no heredó la unidad que «Contar» ya cumplía.*
+5. **Verificar como la persona.** En la pantalla viva, con datos reales, con la cuenta del papel que la
+   usa y en su equipo (el teléfono, si es de piso). Lo que no se pudo ver **frena o se firma** (regla
+   21); no sale con una nota. *Cifra: 12 de 18 commits de pantalla del inventario salieron declarando
+   algo sin ver o sin medir.*
+6. **Ensayar con la persona, y vigilar al sacar.** Antes de anunciarlo, la persona de cada papel lo usa
+   con su cuenta y sus datos; lo que falle ahí se arregla antes, no en vivo. Al sacarlo: fuera de la veda
+   (regla 23), sin tocar nada por fuera del sistema (regla 25) y con alguien que mira, el primer día, los
+   números que pueden salir mal. *Cifra: 9 de los 26 errores eran de pantallas que nadie había usado con
+   su papel.*
+7. **Cerrar.** Se cierra cuando la persona ya lo usó, la métrica se movió y alguien **miró el
+   resultado** (A.8); no cuando pasó sus pruebas: 🧪 no es cerrar. La bitácora es corta, y cada lección apunta a la estructura que la hace cumplir o se
+   marca «todavía no aprendida».
+
+### A.4 La ficha
+
+```
+FICHA: <nombre>
+1. Acto:       qué se tiene que poder hacer al terminar, en una frase sin «y»
+2. Quién:      cada papel que lo usa · en qué equipo · dónde · cuántas personas
+3. Cuándo:     la fecha en que se usa en real, y si es un evento con gente a la vez
+4. Tamaño:     chico | mediano | grande, con las respuestas de A.5
+5. Datos:      de dónde sale cada dato, medido hoy; cada cantidad con unidad, factor y testigo
+6. Heredado:   qué piezas existentes toca y qué hacen hoy que pueda chocar
+7. Decisiones: las de Edgar, D1…Dn, cada una con recomendación; y lo que esto no puede resolver
+8. Rebanadas:  en qué orden se entrega y quién usa cada una primero (mediano y grande)
+```
+
+En lo chico, la ficha va en el chat y en el mensaje del commit. En lo mediano va en el chat, y no se
+escribe código hasta el «sí» de Edgar. En lo grande va arriba de su doc de fase
+([plantilla](IMPLEMENTACION/FASES/_PLANTILLA_FASE.md)). Si además cambia una pantalla, el commit lleva su
+ficha de pantalla de cinco preguntas, que ya exige el `commit-msg`.
+
+### A.5 El tamaño se cuenta, no se supone
+
+*«No pensamos lo grande que era»* (Edgar, 2026-12-08). Se cuenta con cinco preguntas:
+
+| Pregunta | Si la respuesta es sí |
+|---|---|
+| ¿Lo usan dos papeles o más? | mediano, por lo menos |
+| ¿Escribe algo, o maneja cantidades o dinero? | mediano, por lo menos |
+| ¿Cambia una regla o un dato que otra pieza ya lee? | mediano, por lo menos |
+| ¿Es un módulo o submódulo nuevo, lo usan tres papeles o más, o escribe en Kepler? | grande |
+| ¿Se usa en un evento con gente a la vez (inventario, corte, arranque)? | grande, con veda |
+
+Si todas son «no», es chico; si hay duda, se toma el de arriba. *El 13+13 contestaba que sí a las cinco
+(cinco papeles, escribe cantidades con unidad, se montó sobre el conteo de junio y lo usó una cuadrilla a
+la vez) y se trató como chico: un commit probado en local.*
+
+| | Chico | Mediano | Grande |
+|---|---|---|---|
+| **Ficha** | en el chat y en el commit; se sigue | el «sí» de Edgar antes del código | arriba del doc de fase, firmada |
+| **Decisiones** | las toma quien construye y las anuncia | las de negocio, firmadas antes | todas, firmadas antes de la rebanada que las usa |
+| **Verificar** | pantalla viva con datos reales | lo mismo, con la cuenta de cada papel | lo mismo, en el equipo de cada papel |
+| **Ensayo** | — | una persona del papel lo usa antes de anunciarlo | D-7 sin alcance nuevo; D-2, ensayo por papel con cuentas reales |
+| **Sacar** | al pasar el CI | fuera de las horas en que se usa | con veda; el día del evento, sólo el arreglo pedido |
+| **Cerrar** | commit y tracker | lo mismo, y la persona ya lo usó | lo mismo, más métrica antes/después, bitácora y lecciones a estructura |
+
+### A.6 Cómo hablamos
+
+- **Edgar pide en una frase y recibe la ficha**, no un plan de diez páginas. «No medido» y «no sé» son
+  respuestas válidas; rellenar no lo es.
+- **Las preguntas a Edgar van juntas, al final y con recomendación**, y sólo las que son suyas: dinero,
+  personas, prioridad, y lo irreversible o hacia afuera.
+- **Una advertencia es un alto o una pregunta para firmar**, nunca un párrafo (regla 21). Un riesgo que
+  nadie firma detiene el trabajo ahí.
+- **El avance se reporta en rebanadas usadas e items cerrados**, con pocas cifras y en palabras. Un
+  documento nuevo sólo entra si reemplaza o cierra otro (regla 24).
+- **Lo urgente**, algo roto con gente operando, se hace de punta a punta y al momento. Pero es sólo el
+  arreglo que se pidió, verificado con datos reales, y no se tocan datos, papeles ni estados por fuera
+  del sistema sin una orden expresa de Edgar (regla 25).
+- **Un «sí» vale para lo que se preguntó**, no para lo que sigue.
+
+### A.7 Lo que ya no se hace, porque ya costó
+
+| Lo que no se hace | Lo que costó |
+|---|---|
+| Construir lo grande de una vez y probarlo sólo en local | 101 archivos en un commit; 26 errores el día del uso real |
+| Construir o cambiar en la víspera o el día del evento | 22 commits del inventario el 8-dic con la gente contando; la precaptura, diseñada la víspera, salió vacía (E16) |
+| Hacer una segunda pieza para algo que ya existe | «Recontar» no heredó la unidad de «Contar» (E25); ocho fases inventaron cada una su bandeja de hallazgos |
+| Arreglar en vivo por la API o la base | 136 recuentos cancelados y un folio abierto a una persona ajena (E13, E14) |
+| Marcar todo como crítico | 1,529 marcas ⛔/⭐ en el código del inventario: si todo es crítico, nada lo es |
+| Analizar en vez de frenar | la fase llegó al evento con 29 documentos (1.2 MB) y 2 de sus 24 items cerrados |
+| Dar por cumplido lo que existe sin leer lo que contesta | la batería del inventario contra base real estuvo roja en todas las corridas de `main` del 8 y el 9-dic sin que nadie la leyera (A.8) |
+
+### A.8 Terminado es haber mirado el resultado
+
+> Edgar, 2026-12-09: *«nos debemos enfocar en lo que hicimos mal, en no ponerle atención al detalle»*.
+> El caso completo está en la
+> [bitácora](IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#lo-que-hicimos-mal-no-ponerle-atención-al-detalle).
+
+Cumplir la forma no es terminar. Una ficha, una prueba, una compuerta o un `health ok` prueban que la
+pieza **existe**; no dicen qué contestó. Algo está terminado cuando alguien **miró su resultado** y puede
+decir qué vio:
+
+- **El CI completo, job por job**, no sólo el sello ni el despliegue. Un rojo se lee el mismo día, y
+  tiene tres salidas: se arregla, se declara deuda con nombre o frena (regla 21). Nadie empuja encima de
+  un rojo que no leyó.
+- **La pantalla**, abierta con la cuenta del papel y en su equipo, de punta a punta; no el diff.
+- **La cifra**, contra su testigo.
+- **Lo que el propio commit dice que falta.** Un «NO MEDIDO» en el mensaje es un alto, no una nota.
+
+Cada cierre lo dice en una línea: «Miré: …». Si no se miró, se escribe «no miré», y el trabajo no se da
+por hecho.
+
+Y dos reglas de atención:
+- **Una cosa mirada antes de la siguiente.** Se empieza algo nuevo cuando lo anterior ya tiene su
+  resultado visto.
+- **Un nombre que miente es un defecto**, en una pantalla o en una herramienta nuestra. El paso que se
+  llama «bloquea» y no bloquea se arregla igual que un rótulo falso.
+
+*Cifra: la batería del inventario contra base real funcionaba, y estuvo roja en todas las corridas de
+`main` desde el 8-dic a las 3 pm (20 hasta las 10:30 am del 9-dic), mientras entraban 17 commits del
+inventario. Tres de esos commits eran de la sesión que escribía el análisis de fondo.*
+
+### A.9 Qué lo hace cumplir hoy, y qué falta
+
+Hoy lo empujan cuatro cosas:
+- `CLAUDE.md`, que cada sesión carga y que enlaza aquí.
+- El hook `recuerda-diseno.js`, que la primera vez que una sesión toca una pantalla le pone enfrente el
+  criterio de diseño.
+- El `commit-msg`, que frena un commit de pantalla sin su ficha de cinco preguntas
+  (`check-ficha-pantalla.js`).
+- Las compuertas del `pre-push` y del CI.
+
+Lo que falta para que deje de ser una intención (regla 12):
+- `[MET.PRECEDENTE.1]`: el despliegue automático no suelta nada mientras haya un folio de inventario en
+  conteo. Espera la firma de Edgar.
+- `[MET.PRECEDENTE.2]`: abrir un folio real exige el ensayo aprobado con el commit que corre.
+- `[MET.PRECEDENTE.3]`: la revisión de preparación del día anterior, en rojo o verde.
+- `[MET.PRECEDENTE.4]`: toda captura de una cantidad pasa por una sola pieza, con unidad y factor.
+- `[MET.PRECEDENTE.7]`: la ficha de A.4 no tiene instrumento. Nada impide escribir código de algo
+  mediano o grande sin ficha; hoy la piden esta sección y la plantilla de fase.
+- `[MET.PRECEDENTE.9]`: el job del inventario contra base real se llama «bloquea» y no bloquea. O el
+  sello lo exige, o deja de llamarse así; y su rojo le llega a una persona con nombre el mismo día.
+- `[MET.PRECEDENTE.10]`: nada pide el «Miré: …» de A.8 al cerrar una sesión o un item.
+
+---
+
 ## 0. Por qué — lo que se midió el 2026-10-14
 
 | Medición | Valor |
@@ -220,6 +412,7 @@ qué cambió cada persona, por día y por tarjeta. Nadie escribe dos veces.
 
 | # | Paso | Estado | Qué lo cierra |
 |---|---|---|---|
+| 0 | **Ficha** | ⬜ | La ficha de §A.4, firmada por Edgar (desde el 2026-12-08) |
 | 1 | **Objetivo** | ⬜ | El bloque de §2 completo, con el «HOY» medido |
 | 2 | **Plan** | ⬜ | Doc de fase desde [`_PLANTILLA_FASE.md`](IMPLEMENTACION/FASES/_PLANTILLA_FASE.md) + **fila en el roadmap de `CLAUDE.md`**. Sin fila no existe |
 | 3 | **Capas** | 🔨 | Items del tracker agrupados por C0→C3, en ese orden |
@@ -239,7 +432,7 @@ Una fase se marca ✅ sólo cuando:
 4. **Toda compuerta nueva se rompió a propósito una vez** y se verificó el rojo. Un gate sin prueba negativa es una intención.
 5. **Todo primitivo genérico inventado vive en `libs/` compartido** o quedó como deuda **con nombre** en el tracker (ADR-056).
 6. **Tracker, `03_LOG_REVISIONES.md` y el roadmap de `CLAUDE.md` reflejan el estado real**, y la decisión técnica relevante tiene su ADR.
-7. **Está en prod**, o está escrito explícitamente **por qué no** y qué falta.
+7. **Está en prod y ya lo usó la persona que lo va a usar** (§A, desde el 2026-12-08), o está escrito explícitamente **por qué no** y qué falta.
 8. **Ninguna advertencia abierta** (2026-12-08). Cada «NO MEDIDO», «sin validación visual» o riesgo que dejó la fase es un **candado que frena** o una **decisión del PM por escrito** que lo asume; y cada lección de su bitácora apunta a la **estructura** que la hace cumplir (pieza en `libs/`, candado o prueba con el caso real). Lo que sólo quedó escrito cuenta como no hecho. Ver §5b.
 
 ---

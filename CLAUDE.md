@@ -43,6 +43,8 @@
 25. **Con gente operando, no se interviene por fuera del sistema**: ni datos, ni papeles, ni estados cambiados por la API o la base. Se usa una acción del sistema o se ensaya antes en una copia. *Cifra: el 8-dic, cambiar por la API a tres contadores a recontadores descartó sus capturas, canceló 136 recuentos y le abrió el folio a una persona ajena (E13, E14).*
 26. **Al montar algo nuevo sobre una pieza existente, se listan los comportamientos que hereda y se prueba la combinación.** *Cifra: 5 errores del 8-dic vivían en la frontera (el folio de prueba del 2-dic contra el candado del 6-dic; el «modo abierto» de junio debajo del 13+13; la precaptura en dos tiempos sobre la siembra de un tiempo).* El detalle, error por error: [el proceso detrás de cada error](docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#el-proceso-detrás-de-cada-error).
 
+⭐⭐ **Antes de generar cualquier cosa (un módulo, una pantalla o un rótulo), se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-trabajamos-juntos-de-cualquier-tamaño)** (Edgar, 2026-12-08). Tres puntos: la **ficha antes que el código**; el **tamaño se cuenta** con cinco preguntas; y **nada llega a uso real sin que antes lo haya usado la persona que lo va a usar**, con su papel, en su equipo y con datos reales. *Cifra: el 13+13 entró en un commit de 101 archivos probado sólo en local, y 9 de sus 26 errores eran de pantallas que nadie había usado con su papel.*
+
 ---
 
 ## Modo de trabajo

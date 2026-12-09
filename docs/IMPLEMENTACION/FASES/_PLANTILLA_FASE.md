@@ -14,7 +14,26 @@ ESTADO:    ⬜ | 🔨 | 🧪 | 🚀 | ✅ | ⏸️ | ❌
 
 ⛔ Sin el «HOY» medido, la fase **no se abre** — queda ⬜ y su primer item es medirlo.
 ⛔ Antes de pasar a 🔨: **fila en el roadmap de `CLAUDE.md`**. Sin fila, la fase no existe.
-⛔ Antes de pasar a 🔨: que haya cupo. **Máximo 4 fases 🔨** en todo el proyecto.
+⛔ Antes de pasar a 🔨: **dueño y fecha de cierre comprometida**. El tope de 4 fases se retiró el 2026-11-27 (método §3).
+⛔ Antes de pasar a 🔨: **la ficha de §0, firmada por Edgar**. Sin ficha no se escribe código.
+
+---
+
+## 0. Ficha — antes de la primera línea de código
+
+Cómo se llena: [método §A.4](../../METODO_DE_TRABAJO.md#a4-la-ficha). Una fase es «grande» por definición (§A.5).
+
+| | |
+|---|---|
+| **Acto** | <qué se tiene que poder hacer al terminar, en una frase sin «y»> |
+| **Quién** | <cada papel que lo usa · en qué equipo · dónde · cuántas personas> |
+| **Cuándo** | <fecha de uso real; si es un evento con gente a la vez: veda D-7, ensayo D-2, día D sólo el arreglo pedido> |
+| **Tamaño** | <las cinco preguntas de §A.5, con su respuesta> |
+| **Datos** | <de dónde sale cada dato, medido hoy; cada cantidad con unidad, factor y testigo> |
+| **Heredado** | <qué piezas existentes toca y qué hacen hoy que pueda chocar> |
+| **Decisiones** | <D1…Dn de Edgar, cada una con recomendación; y lo que esto no puede resolver> |
+| **Rebanadas** | <en qué orden se entrega y quién usa cada una primero> |
+| **Firma de Edgar** | <fecha, o «pendiente»: sin ella la fase no pasa a 🔨> |
 
 ---
 
@@ -83,7 +102,8 @@ ESTADO:    ⬜ | 🔨 | 🧪 | 🚀 | ✅ | ⏸️ | ❌
 - [ ] 4. Toda compuerta nueva **rota a propósito una vez**, rojo verificado
 - [ ] 5. Todo primitivo genérico en `libs/` compartido **o** deuda con nombre en el tracker
 - [ ] 6. Tracker + `03_LOG_REVISIONES.md` + roadmap de `CLAUDE.md` al día
-- [ ] 7. **En prod**, o escrito por qué no y qué falta
+- [ ] 7. **En prod y ya lo usó la persona que lo va a usar**, o escrito por qué no y qué falta
+- [ ] 8. **Ninguna advertencia abierta**: cada NO MEDIDO o riesgo es un candado o una firma de Edgar, y cada lección apunta a su estructura
 
 ---
 
