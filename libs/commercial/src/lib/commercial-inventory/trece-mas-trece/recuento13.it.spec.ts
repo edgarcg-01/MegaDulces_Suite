@@ -604,13 +604,15 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
       await expect(g.canActivate(ctx(usuario('sup'), InventoryRackQueueController, cola.mapa, null))).resolves.toBe(true);
     });
 
-    it('ContarOAsignadoGuard: las rutas de recuento (marcadas en el controlador real) abren al recontador y al supervisor, no al contador', async () => {
+    it('ContarOAsignadoGuard: las rutas de recuento (marcadas en el controlador real) abren al recontador, al supervisor y al contador del folio, no a un ajeno', async () => {
       const g = new ContarOAsignadoGuard(trx as never, undefined);
       const proto = Recuento13Controller.prototype as any;
       for (const ruta of ['siguiente', 'hacer', 'soltar']) {
         await expect(g.canActivate(http(usuario('r1'), proto[ruta]))).resolves.toBe(true);
         await expect(g.canActivate(http(usuario('sup2'), proto[ruta]))).resolves.toBe(true);
-        await expect(g.canActivate(http(usuario('c1'), proto[ruta]))).rejects.toBeInstanceOf(ForbiddenException);
+        // `[ICR.13+13.E9]` (decisión del PM, 2026-12-08, dc3afebec): el contador del folio también recuenta lo que NO
+        // contó, así que la ruta le abre. Abrir no es dejar hacer: que nunca reciba lo suyo lo prueba `[ICR.13+13.E13]`.
+        await expect(g.canActivate(http(usuario('c1'), proto[ruta]))).resolves.toBe(true);
         await expect(g.canActivate(http(usuario('ajeno'), proto[ruta]))).rejects.toBeInstanceOf(ForbiddenException);
       }
       // Control: una ruta sin la marca sigue siendo del contador.
