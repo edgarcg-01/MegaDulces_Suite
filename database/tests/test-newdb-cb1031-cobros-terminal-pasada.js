@@ -366,6 +366,19 @@ function escritorDeGuion() {
         '[CB.103.5] NEGATIVA: un cobro de la tienda que no es sólo este depósito no se cancela solo', { ri3 });
       delete esc.configuracionCancelador; delete esc.cancelarDuplicadoDeTienda;
       extra = {};
+
+      // ── J. [CB.103.6] El corte cobrado de más: la tienda aplica su efectivo al corte completo encima de la tarjeta ──
+      const ap = (folio, capturista, aplicado, referencia) => ({ doc: 'U-A-5', folio, clave: capturista === 'SUITE' ? 'BCO9001' : 'BCO7133', capturista, referencia, aplicado });
+      extra = { aplicaciones101: [ap('0000777', 'SUITE', 500, 'SUITE-DT-x'), ap('0000903', 'CAJERA', 1000, 'EFECTIVO')] };
+      const rj = await correrPasada(dep, HOY);
+      ok(rj.cortes_cobrados_de_mas.length === 1 && /corte 0000101 \(Caja 1-50\)/.test(rj.cortes_cobrados_de_mas[0])
+        && /de más por \$500\.00/.test(rj.cortes_cobrados_de_mas[0]) && /0000903 por \$1000\.00/.test(rj.cortes_cobrados_de_mas[0]) && rj.cobros_dobles.length === 0,
+        '[CB.103.6] CONTROL: la Suite aplicó 500 de tarjeta y la tienda el corte completo (1,000) → la pasada nombra el corte, cuánto pasa y los dos folios', rj);
+      extra = { aplicaciones101: [ap('0000777', 'SUITE', 500, 'SUITE-DT-x'), ap('0000903', 'CAJERA', 500, 'EFECTIVO')] };
+      const rj2 = await correrPasada(dep, HOY);
+      ok(rj2.cortes_cobrados_de_mas.length === 0,
+        '[CB.103.6] NEGATIVA: si la tienda aplica sólo el efectivo, el corte cuadra y no se avisa', rj2);
+      extra = {};
       esc.encendidas = [SUC];
       extra = {};
       // [CB.104] El lector evalúa cinco días de cada lado; la lectura publica SÓLO el rango pedido. Hasta el 28-nov: el día

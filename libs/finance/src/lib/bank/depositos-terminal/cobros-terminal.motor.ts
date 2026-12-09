@@ -10,7 +10,7 @@ import type {
 import { duplicadosQueSeCancelan } from './cancelar-duplicado';
 import { depositosConDiaProbado, vecinosDelDeposito } from './detector';
 import {
-  cobrosDoblesDeLaSuite, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type DepositoLeido, type EscritoDeLaSuite,
+  cobrosDoblesDeLaSuite, cortesCobradosDeMas, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type CorteCobradoDeMas, type DepositoLeido, type EscritoDeLaSuite,
   type HechosDepositosTerminal,
 } from './depositos-terminal.query';
 import {
@@ -99,6 +99,8 @@ export interface ResultadoPasadaCobrosTerminal {
   cobros_dobles: string[];
   /** `[CB.103.5]` Los duplicados de la tienda que la Suite canceló en esta pasada, en llano. */
   duplicados_cancelados: string[];
+  /** `[CB.103.6]` Los cortes que la tienda cobró de más encima de la tarjeta que la Suite ya les aplicó, en llano. */
+  cortes_cobrados_de_mas: string[];
 }
 
 export async function tablaExiste(db: Db): Promise<boolean> {
@@ -135,6 +137,14 @@ export function detalleDelCobroDoble(x: CobroDobleTerminal): string {
   return `La tienda aplicó ${tienda}, rotulado «tarjeta», a un corte del ${x.diaVenta}; la Suite ya cobró ${dep} de ese día con ${suite}`;
 }
 
+/** `[CB.103.6]` El corte cobrado de más, en llano: cuánto, quién le aplicó qué, y qué hacer. */
+export function detalleDelCorteDeMas(x: CorteCobradoDeMas): string {
+  const tienda = x.deLaTienda.map((a) => `${a.doc} ${a.folio} por ${pesos(a.aplicado)}`).join(', ') || 'nada más';
+  return `El corte ${x.corte} (${x.referencia}) de la ${x.sucursal} quedó cobrado de más por ${pesos(x.deMas)}: la Suite le aplicó `
+    + `${pesos(x.tarjetaSuite)} de tarjeta (U-A-5 ${x.foliosSuite.join(', ')}) y la tienda le aplicó ${tienda}, sobre un corte de `
+    + `${pesos(x.importe)}. Ahí la tienda debe aplicar sólo el efectivo, y lo que sobra, a la caja que quedó debiendo.`;
+}
+
 const dtoDoble = (x: CobroDobleTerminal): CobroDobleTerminalDto => ({
   renglon_banco: x.deposito.id, movimiento: x.deposito.movimiento, sucursal: x.sucursal, fecha_banco: x.deposito.fecha, dia_venta: x.diaVenta,
   importe_con_impuestos: x.deposito.importe, folio_suite: x.folioSuite,
@@ -167,7 +177,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   const encendidas = new Set(dep.escritor.sucursalesTerminalEncendidas());
   const r: ResultadoPasadaCobrosTerminal = {
     apagado: !encendidas.size, encendidas: [...encendidas].sort(), candidatos: 0, escritos: 0, cedidos: 0, rechazados: 0, en_duda: 0, fallas: [],
-    vigilados: 0, cobros_dobles: [], duplicados_cancelados: [],
+    vigilados: 0, cobros_dobles: [], duplicados_cancelados: [], cortes_cobrados_de_mas: [],
   };
   const desde = masDias(hoy, -DIAS_DE_LA_PASADA);
   // [CB.103.3] Apagada no escribe, pero lo ya escrito se sigue vigilando; sin nada escrito, ni se leen los hechos.
@@ -204,6 +214,8 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   r.cobros_dobles = vigia.dobles
     .filter((x) => !(x.cobrosTienda.length === 1 && canceladas.has(`${x.cobrosTienda[0].sucursal}|${x.cobrosTienda[0].folio}`)))
     .map(detalleDelCobroDoble);
+  // [CB.103.6] El otro cobro de más: la tienda aplica su efectivo al corte completo encima de la tarjeta de la Suite.
+  r.cortes_cobrados_de_mas = cortesCobradosDeMas(h, escritosDeLaBitacora(filas), vigia.dobles).map(detalleDelCorteDeMas);
   if (!encendidas.size) return r;
 
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
