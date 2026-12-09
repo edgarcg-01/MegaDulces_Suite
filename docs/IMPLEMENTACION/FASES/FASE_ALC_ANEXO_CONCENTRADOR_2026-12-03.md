@@ -220,6 +220,62 @@ sin dirección. Mientras no se sepa, el diseño **no depende de él** — y por 
 
 ## 7. Bitácora
 
+- **2026-12-09** · Edgar: *«necesito que ahora nosotros seamos el concentrador y todo lo que haga falta
+  nosotros escribirlo; dimensiona el tamaño del módulo»*. **Dimensionado contra prod** (sólo lectura,
+  `system_identifier` 7688376744939610156). No se abrió documento nuevo (regla 24): el tamaño vive acá
+  y el trabajo, en items.
+
+  **El maestro creció y la divergencia también**, seis días después del §1 y el §2:
+
+  | | 2026-12-03 | 2026-12-09 |
+  |---|---:|---:|
+  | Claves en `kdud` | 3,091 | **3,156** |
+  | Filas (clave × base) | 24,118 | **24,708** |
+  | Claves en las nueve bases | 2,476 | **2,539** |
+  | Renglones de divergencia | 848 en 312 claves | **859 en 320 claves** |
+
+  La divergencia, por casilla: **RFC 172 · Nombre 166 · Dirección-1 145 · Código postal 139 ·
+  Dirección-2 134 · Estado 83 · Tel-1 15 · Email 3 · CURP 2.** Las tres que importan son identidad
+  (RFC), nombre y domicilio — las tres que un dictamen humano tiene que resolver una por una.
+
+  ⛔⛔ **Y el hallazgo que ordena todo lo demás: el motor nunca escribió.** **0 de 109 solicitudes
+  escritas, 0 claves reservadas**, en toda la historia del módulo — con el interruptor `cliente`
+  encendido en las nueve desde el 2026-12-02, el concentrador ya opcional (`[ALC.7.1b]`), el bloque
+  de clave propio (`[ALC.7.1c]`) y la pantalla apuntando al botón desde el 2026-12-08
+  (`[ALC.7.6]`). Hoy además **no tiene candidato**: de las 3 solicitudes vivas, 2 ya existen en
+  Kepler con ese RFC en su sucursal y la 3ª tampoco tiene zona.
+
+  **Qué está construido y qué no**, contra el orden del §5.7:
+
+  | Paso | Estado medido |
+  |---|---|
+  | 1 · primitivo único | ⬜ **siguen DOS adaptadores**: `kepler-cliente-sink` (250 líneas, `commercial`) y `kepler-telefono-cliente` (161, `finance`). ADR-056 sigue abierto |
+  | 2 · concentrador opcional + bloque propio | ✅ `[ALC.7.1b]`, `[ALC.7.1c]` |
+  | 3 · canario | ⬜ **nunca bajó a item** → se abre `[ALC.7.9]` |
+  | 4 · vista de divergencia | ✅ `[ALC.7.4b]` — y lleva **0 consumidores**: 859 renglones que nadie mira |
+  | 5 · el CAMBIO de ficha + su pantalla | ⬜ **no existe una sola línea**: `grep` de `UPDATE` sobre `kdud` en el módulo, vacío |
+  | 6 · las 74 claves en disputa | ⬜ `[ALC.7.4]` |
+
+  El módulo hoy: **20 archivos, 5,042 líneas, 20 endpoints, una pantalla** — todo eso es el **alta**.
+  El CAMBIO es la otra mitad, y corre sobre **2,539 claves que viven en las nueve bases** en vez de
+  sobre una fila nueva.
+
+  ⭐ **Recomendación de orden, distinta a la del §5.7:** el canario (`[ALC.7.9]`) va **antes** del
+  primitivo único. Unificar dos adaptadores y montar el CAMBIO encima de un motor que nunca corrió es
+  refactorizar y extender sobre cero evidencia (reglas 13 y 26). El §5.7 ponía el primitivo primero
+  *«para que el paso 2 no invente el tercer adaptador»*, y el paso 2 **ya está hecho**: esa razón se
+  gastó.
+
+  ⛔ **Nuevo freno medido, no previsto en este anexo:** `[ALC.7.8]` — la fila
+  `10000 CLIENTES ZONA LA PIEDAD` **no existe** en el catálogo de las bases `01`, `06`, `07` y
+  `08`, aunque cada una ya tiene ~700 clientes en esa zona. Sin zona no hay serie, y sin serie la
+  Suite no puede dar clave. Debajo: **263 clientes son zona `10000` en la base `02` y `01` en la
+  base `01`** — el mismo cliente, dos respuestas, que es exactamente la divergencia que esta fase
+  vino a cerrar, en una casilla que el §2 no había contado.
+
+  **Espera a Edgar: D15** (¿la Suite lee el catálogo de zonas del concentrador, o sólo declara que
+  falta mientras Sistemas agrega el renglón en las cuatro bases?) y **D16** (dueño y cierre
+  comprometido de `[ALC.7]`, que sigue ⬜ con la mitad de sus hijos abiertos).
 - **2026-12-03** · Edgar: *«aprobado, hazlo»* sobre D10–D14. Construido en el mismo día:
   **(a)** el concentrador pasó a opcional —y con eso se quitó el freno que tenía parada la escritura
   entera: el `bloqueoDeEscritura` exigía las 10 conexiones, y `SC` no tiene dirección—;
