@@ -501,6 +501,7 @@ DDT5 (la tienda dice el día con un toque en la Suite; la Suite escribe todo).
 | 2026-12-09 | Edgar: *«ponla en la pantalla de cobros de tarjeta»* y *«todo lo que necesite corrección hagámoslo nosotros»*. El corte cobrado de más va en la pantalla, y `CB.103.7` en código y probado: la Suite lo corrige sola cuando sabe a qué caja moverlo (una sola posible, con el mismo cobro), y si no, lo deja a la tienda diciendo por qué. Apagado hasta la migración, los permisos y el ensayo en la 06. |
 | 2026-12-09 | Edgar: *«si, aplícalos y ensáyalo»* y *«enciéndelo en todas y empuja»*. `CB.103.7` en prod (`28826f44d`, migración `20261209152412` aplicada). Permisos de Kepler en la 06, ensayo con `ROLLBACK` 4 de 4, y encendido en la 06: la primera pasada corrigió los 4 cortes cobrados de más ($27,843.56) y el ODS lo confirma. Las demás sucursales, apagadas hasta tener sus permisos. |
 | 2026-12-09 | Edgar: *«aplícalos en todas y enciéndelo»* y *«aplica los de la 02»*. `CB.103.7` encendido en todas las sucursales con terminal (01–03 y 05–08), con sus permisos de Kepler comprobados; la primera pasada, sana. En la 02 también quedaron los permisos de cancelar (`cb1035`) y su ensayo con `ROLLBACK`, verde; su cancelación sigue apagada. |
+| 2026-12-09 | Edgar: *«enciéndelo en la 02»*. La cancelación del duplicado de la tienda (`CB.103.5`) queda encendida también en la 02: corre en 01, 02, 03, 05, 06, 07 y 08. La primera pasada, sana y sin duplicados abiertos. |
 
 ---
 
