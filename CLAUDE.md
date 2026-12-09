@@ -8,7 +8,7 @@
 
 ---
 
-## ⛔ Las 24 reglas, en una pantalla
+## ⛔ Las 26 reglas, en una pantalla
 
 **Nunca, sin autorización explícita:**
 1. **Crear un importer.** Todo dato sale del ODS (`kepler_ods.*`), de UNA tabla principal, por VISTA. Si no se puede derivar: **parar y decirlo**.
@@ -40,6 +40,8 @@
 22. **Una lección es ESTRUCTURA o no está aprendida**: pieza compartida en `libs/`, candado o prueba con el caso real. Un comentario o un anexo no se hereda. **Antes de construir una pieza, buscá la lección ya escrita de su tema** y heredala. *Cifra: la lección de unidades (factor del ERP = catálogo en 4.1 %) vivía en comentarios de «Contar»; «Recontar», hecho un día después, sólo pedía la unidad base y fabricó diferencias falsas, y el parche de esa noche la repitió.*
 23. **Un evento en vivo (inventario, arranque con gente) tiene veda.** Desde 7 días antes no entra nada nuevo a su alcance; si 2 días antes no hay **ensayo con gente real aprobado con ese código**, se mueve la fecha o se recorta; el día del evento sólo sale el arreglo que se pidió, porque **cada push se despliega solo y reinicia la API**. *Cifra: el 8-dic entraron 22 commits del inventario y 26 ajenos con la gente contando, y la precaptura se diseñó la víspera.*
 24. **Antes de generar, quién lo va a leer y cuándo.** Generar es casi gratis y poner atención es caro: un documento nuevo sólo entra si **reemplaza o cierra** otro, cada fase tiene **una página** que el PM lee (estado, lo que frena, lo que decide), y el avance se mide en **items cerrados**, no en líneas escritas. *Cifra: la fase ICR llegó al inventario con 29 documentos (1.2 MB), 1,529 marcas ⛔/⭐ en el código del inventario y 2 de sus 24 items cerrados.*
+25. **Con gente operando, no se interviene por fuera del sistema**: ni datos, ni papeles, ni estados cambiados por la API o la base. Se usa una acción del sistema o se ensaya antes en una copia. *Cifra: el 8-dic, cambiar por la API a tres contadores a recontadores descartó sus capturas, canceló 136 recuentos y le abrió el folio a una persona ajena (E13, E14).*
+26. **Al montar algo nuevo sobre una pieza existente, se listan los comportamientos que hereda y se prueba la combinación.** *Cifra: 5 errores del 8-dic vivían en la frontera (el folio de prueba del 2-dic contra el candado del 6-dic; el «modo abierto» de junio debajo del 13+13; la precaptura en dos tiempos sobre la siembra de un tiempo).* El detalle, error por error: [el proceso detrás de cada error](docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#el-proceso-detrás-de-cada-error).
 
 ---
 

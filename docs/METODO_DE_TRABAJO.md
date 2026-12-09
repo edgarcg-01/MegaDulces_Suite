@@ -264,7 +264,7 @@ advertencia con un alto, y con una fecha fija cada advertencia se vuelve negocia
 que se le diagnosticó al producto en Yurécuaro —«los controles avisaban en vez de frenar»—, viviendo en la
 forma de trabajar.
 
-**Las cuatro reglas que salen de aquí** (son la 21 a la 24 de `CLAUDE.md`):
+**Las reglas que salen de aquí** (la 21 a la 26 de `CLAUDE.md`):
 
 | # | Regla | Cómo se cumple en una fase |
 |---|---|---|
@@ -272,6 +272,18 @@ forma de trabajar.
 | 22 | **Una lección es estructura o no está aprendida** | Cada lección de la bitácora lleva la ruta de su pieza compartida, candado o prueba. Sin ella se marca «todavía no aprendida». Antes de construir una pieza se busca la lección ya escrita de su tema |
 | 23 | **Un evento en vivo tiene veda** | D-7: no entra nada nuevo a su alcance. D-2: ensayo con gente real aprobado con ese código, equipo y permisos verificados, tabla pieza por pieza firmada; si falta algo, se mueve la fecha o se recorta el alcance, decidido de antemano. Día D: sólo el arreglo que se pidió |
 | 24 | **Antes de generar, quién lo lee y cuándo** | Un documento nuevo reemplaza o cierra otro. Cada fase tiene una página para el PM: estado, lo que frena y lo que decide. El avance se reporta en items cerrados |
+| 25 | **Con gente operando, no se interviene por fuera del sistema** | Ni datos, ni papeles, ni estados por la API o la base: una acción del sistema, o se ensaya antes en una copia |
+| 26 | **Lo nuevo sobre lo viejo: se recorre lo heredado** | Al montar sobre una pieza existente se listan los comportamientos que hereda y se prueba la combinación |
+
+**El ensayo de D-2 es por papel, en teléfono y con cuentas reales**: contador, precapturista, recontador,
+supervisor, capitán y cuenta sin acceso. La pantalla que no se recorrió así no sale. *Nueve de los 26
+errores del 8-dic eran de pantallas que nadie había usado con su papel.*
+
+**El análisis que lo sustenta, error por error y por el proceso que lo produjo** —no por su resultado—:
+[«El proceso detrás de cada error»](IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#el-proceso-detrás-de-cada-error).
+En una frase: el proceso validó la **pieza** (que compile, que pase sus pruebas) y no el **proceso** donde
+la pieza vive (la persona con el teléfono, la pieza vieja de al lado, el dato real, la regla de negocio,
+el día del evento).
 
 ⛔ **Pendiente: que estas reglas se EJECUTEN, no sólo se pidan** (regla 22 aplicada a sí misma). Los
 candados propuestos, por orden: (1) el despliegue automático se niega a soltar mientras haya un folio de
