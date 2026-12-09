@@ -469,9 +469,12 @@ y la auditoría del agente nuevo sale sin hallazgos de veracidad.
 
 ---
 
-## 10. Lo que falta decidir — D53 … D56
+## 10. Lo decidido — D53 … D56, firmadas por Edgar el 2026-12-09
 
-| | Decisión | Recomendación |
+> **Edgar firmó las cuatro el 2026-12-09, como estaban recomendadas.** E11 queda desbloqueada;
+> lo que sigue sin firma es el resto de LE (D41–D52).
+
+| | Decisión | Lo firmado (Edgar, 2026-12-09) |
 |---|---|---|
 | **D53** | **¿Se abre el candado?** Quitar `ux_cash_ledger_origen_vivo` y permitir varias entregas por documento, reponiendo la protección con el candado de transacción + `saldo_visto` | **Sí.** Es la única forma de registrar lo que ya pasa. Pero **no se aplica sin E11.2 probado**: el índice y su reemplazo salen juntos |
 | **D54** | **¿Se puede entregar de MÁS que el documento?** (el caso de los $24,418) | **Sí, se permite y se marca.** Rechazar chocaría con «nunca rechaza efectivo», que ya es decisión tuya. Se guarda, se rotula «cubre $X más que su documento» y queda a la vista |
@@ -485,3 +488,4 @@ y la auditoría del agente nuevo sale sin hallazgos de veracidad.
 | Fecha | Qué |
 |---|---|
 | 2026-12-07 | Edgar reporta el caso desde el Cuadre 3 vías. Se mide contra prod: las cuatro capas, los 1,412 pares, los 3 casos, el desglose de billetes de `CI-2026-00709` y los cero hallazgos. Se escribe este anexo. **Pendiente: D53–D56.** |
+| 2026-12-09 | **Edgar firma D53, D54, D55 y D56 como estaban recomendadas** («firmo D53-D56 como recomiendas»). Queda asumido lo que la firma de D53 cuesta: al abrir `ux_cash_ledger_origen_vivo` se retira la protección contra la doble captura, y por eso **el índice no se abre hasta que E11.2 esté probado** — salen en la misma migración. E11 pasa de propuesta a trabajo abierto. |
