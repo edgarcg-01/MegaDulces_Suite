@@ -5,7 +5,8 @@
  *  · `hacer` pasa el comando por el modelo ANTES de escribir: cantidad inválida, tarea ajena o regla 6 → nada se escribe;
  *  · el motor corre en la misma respuesta: un dirigido que no coincide crea su tercer conteo, que sólo un supervisor toma;
  *  · `teorico` deja huella antes de responder y le quita a quien lo vio la tarea de ese producto;
- *  · el barrido registra sus hallazgos, y lo que no puede modelar (producto fuera del folio) lo niega con su código;
+ *  · el barrido registra sus hallazgos; lo que ve y el folio no trae lo da de alta (`[ICR.13+13.BARRIDO]`,
+ *    5c9938c70), y lo que no puede modelar (un producto BORRADO del catálogo) lo niega con su código;
  *  · los dos guards, contra la base: en un 13+13 el contador y el recontador NO pasan a una ruta de supervisor.
  *
  * El piso es físico y conocido (la «verdad» de abajo); el contador c1 se equivoca en X (anota 14, hay 10) y nadie
@@ -391,7 +392,16 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     const cuantos = () => trx('commercial.inventory_count_recounts').where({ count_id: folio, list: 'barrido_hallazgo' }).count('* as n').first();
     const antes = await cuantos();
     expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: niveles[otroRack][0], product_id: producto.V, cantidad: 6 }] }))).toMatchObject({ status: 400, code: 'NIVEL_DESCONOCIDO' });
-    expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.FUERA, cantidad: 1 }] }))).toMatchObject({ status: 409, code: PRODUCTO_FUERA_DEL_FOLIO });
+    // `[ICR.13+13.BARRIDO]` (5c9938c70, 2026-12-08): lo que el barrido ve y el folio no trae se da de ALTA si el
+    // producto vive en el catálogo (la alta la fija F-04 en el catálogo de escenarios). Sigue negado uno BORRADO, y
+    // la negativa no escribe nada. Antes se probaba con FUERA vivo; esa llamada hoy pasa y CIERRA el barrido.
+    await trx('catalog.products').where({ id: producto.FUERA }).update({ deleted_at: trx.fn.now() });
+    try {
+      expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.FUERA, cantidad: 1 }] }))).toMatchObject({ status: 409, code: PRODUCTO_FUERA_DEL_FOLIO });
+    } finally {
+      await trx('catalog.products').where({ id: producto.FUERA }).update({ deleted_at: null });
+    }
+    expect(await trx('commercial.inventory_count_items').where({ count_id: folio, product_id: producto.FUERA }).count('* as n').first()).toEqual({ n: '0' });
     expect((await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.V, cantidad: 3 }, { bin_id: nivelV, product_id: producto.V, cantidad: 3 }] }))).status).toBe(400);
     expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.V, cantidad: 0 }] }))).toMatchObject({ status: 400, code: 'CANTIDAD_INVALIDA' });
     expect(await cuantos()).toEqual(antes);
