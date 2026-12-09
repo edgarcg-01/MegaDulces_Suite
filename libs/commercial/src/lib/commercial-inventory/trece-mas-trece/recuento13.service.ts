@@ -53,6 +53,18 @@ const CONTABLES = ['counting', 'review'];
 /** Las tareas que una persona toma. `barrido_hallazgo` es el renglón de un barrido, no una tarea. */
 const TOMABLES = LISTAS_13.filter((x) => x !== 'barrido_hallazgo') as string[];
 
+/**
+ * ⚠️ `[ICR.13+13.PRIO]` (Edgar, 2026-12-08 20:00, inventario real de La Piedad Abastos INV-2026-00027) **Sólo lo que
+ * mueve el número.** Con los 92 anaqueles cerrados el folio pedía 2,103 tareas; el PM decidió terminar esa noche SÓLO los
+ * terceros conteos (los 92 que deciden un número entre dos conteos que no coinciden) y dejar dirigidos, búsquedas,
+ * muestras, escalamientos y anaqueles completos para estadística. Lo que alguien ya trae tomado lo termina. La cola de ESTE folio reparte sólo esas listas; las
+ * demás tareas siguen en la base, intactas. ⛔ Deuda con nombre: es una lista fija por folio; lo correcto es que el
+ * capitán lo decida desde el panel (y un acta «con salvedades» que declare lo que no se hizo).
+ */
+const SOLO_LO_QUE_MUEVE_EL_NUMERO: Readonly<Record<string, readonly string[]>> = {
+  'f120f398-e77e-4401-b71a-22061046b4c3': ['tercer_conteo'],
+};
+
 /** Código estable del 409 cuando el folio no es 13+13. */
 export const NO_ES_13_13 = 'NO_ES_13_13';
 /** Código estable del 409 cuando el folio ya no se cuenta. */
@@ -473,7 +485,10 @@ export class Recuento13Service {
     const { l, a, r } = await reconstruir13(trx, countId);
     // FIFO: la más vieja primero, en el orden que da la base (`orden`: con microsegundos; en JS empataban las de una
     // misma tanda y decidía el id). El modelo decide si ESTA persona puede tomarla.
-    const pendientes = l.tareas.filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list)).sort((x, y) => x.orden - y.orden);
+    const soloEstas = SOLO_LO_QUE_MUEVE_EL_NUMERO[countId] ?? null;
+    const pendientes = l.tareas
+      .filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list) && (!soloEstas || soloEstas.includes(f.list)))
+      .sort((x, y) => x.orden - y.orden);
     const rechazos: Record<string, number> = {};
     const contar = (c: string) => (rechazos[c] = (rechazos[c] ?? 0) + 1);
     for (const f of pendientes) {
