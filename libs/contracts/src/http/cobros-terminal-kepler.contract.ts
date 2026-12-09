@@ -118,6 +118,45 @@ export interface CobroDobleTerminalDto {
   detalle: string;
 }
 
+/** `[CB.103.6]` Un documento que aplicó dinero a un corte (en el Kepler de la sucursal). */
+export interface AplicacionAlCorteDto {
+  /** `U-A-5`, `U-A-7`, …. */
+  documento: string;
+  folio: string;
+  /** Con impuestos: lo que ese documento aplicó al corte. */
+  aplicado_con_impuestos: number;
+  /** Cómo lo rotuló quien lo tecleó (`kdm1.c11`). */
+  referencia: string;
+}
+
+/**
+ * `[CB.103.6]` **Un corte que quedó cobrado de más por la tarjeta que la Suite ya cobró**: la tienda le aplicó su
+ * depósito de efectivo al corte completo (efectivo y tarjeta) después de que la Suite le aplicó la tarjeta. Otra caja
+ * del mismo día quedó debiendo lo mismo; la tienda reasigna el sobrante en Kepler.
+ */
+export interface CorteCobradoDeMasDto {
+  sucursal: string;
+  /** El folio del corte (`U-D-23-1`). */
+  corte: string;
+  /** `Caja k-f`: la caja y el turno. */
+  referencia: string;
+  /** El día de venta del corte, por el arqueo; `null` si el arqueo no lo nombra. */
+  dia_venta: string | null;
+  /** Con impuestos, todos. */
+  importe_con_impuestos: number;
+  aplicado_con_impuestos: number;
+  /** Cuánto pasa del corte, hasta la tarjeta que aplicó la Suite. */
+  de_mas_con_impuestos: number;
+  tarjeta_suite_con_impuestos: number;
+  folios_suite: string[];
+  cobros_de_la_tienda: AplicacionAlCorteDto[];
+  /**
+   * `[CB.103.7]` Quién lo corrige: `suite` = tiene plan y el reasignador está encendido en esa sucursal (se corrige con la
+   * siguiente pasada); `tienda` = no, con el porqué en `motivo` (sin una sola caja destino con el mismo cobro, o apagado).
+   */
+  correccion: { por: 'suite' | 'tienda'; motivo: string | null };
+}
+
 /**
  * `[CB.103.3]` El vigía del cobro doble sobre lo que la Suite escribió en el rango. Sin bitácora, `null` en todo (NO
  * MEDIDO). `fuera_de_la_ventana` = escritos cuyo depósito no estaba en lo leído: no se vigilaron, y no cuentan como
@@ -127,6 +166,8 @@ export interface VigiaCobrosDoblesDto {
   vigilados: number | null;
   fuera_de_la_ventana: number | null;
   cobros_dobles: CobroDobleTerminalDto[] | null;
+  /** `[CB.103.6]` Los cortes de los días de venta del rango que quedaron cobrados de más. `null` sin bitácora. */
+  cortes_cobrados_de_mas: CorteCobradoDeMasDto[] | null;
 }
 
 export interface CobrosTerminalKeplerDto {

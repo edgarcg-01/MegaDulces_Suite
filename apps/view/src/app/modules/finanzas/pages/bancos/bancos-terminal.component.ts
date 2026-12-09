@@ -6,7 +6,9 @@ import { TableModule } from 'primeng/table';
 import { InputTextModule } from 'primeng/inputtext';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
-import type { CobroDobleTerminalDto, CobrosTerminalKeplerDto, DiaDetenidoDto, EscrituraCobroTerminalDto, ReglaCobroDobleDto } from '@megadulces/contracts';
+import type {
+  CobroDobleTerminalDto, CobrosTerminalKeplerDto, CorteCobradoDeMasDto, DiaDetenidoDto, EscrituraCobroTerminalDto, ReglaCobroDobleDto,
+} from '@megadulces/contracts';
 
 import { LoadStateComponent } from '../../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../../shared/components/freshness-pill/freshness-pill.component';
@@ -16,13 +18,14 @@ import { SegmentedComponent } from '../../../../shared/components/segmented/segm
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { CobrosTerminalKeplerApi } from '../../cobros-terminal-kepler.service';
 import {
-  cifras, cobrosDobles, conteos, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
+  cifras, cobrosDeLaTiendaEnPalabras, cobrosDobles, conteos, cortesDeMasParaLaTienda, cortesQueCorrigeLaSuite, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
   depositosEnPalabras, rangoDelPeriodo, respuesta, sucursal, vistaPorDefecto, type VistaTerminal,
 } from './bancos-terminal';
 import { dmShort, dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
 
-type Seleccion = { tipo: 'escritura'; x: EscrituraCobroTerminalDto } | { tipo: 'dia'; x: DiaDetenidoDto } | { tipo: 'doble'; x: CobroDobleTerminalDto };
+type Seleccion = { tipo: 'escritura'; x: EscrituraCobroTerminalDto } | { tipo: 'dia'; x: DiaDetenidoDto } | { tipo: 'doble'; x: CobroDobleTerminalDto }
+  | { tipo: 'corte'; x: CorteCobradoDeMasDto };
 
 const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
   mismo_importe: 'la tienda tecleó un cobro por el mismo importe',
@@ -35,7 +38,7 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
  * haga algo?
  *
  * Diseño escrito antes de la plantilla: FASE_CB_ANEXO_DEPOSITOS_DE_TERMINAL.md §4 C3 (los doce pasos de `diseno`).
- * Primario = lo que pide a una persona (cobros dobles, para atender) y cuánto escribió la Suite · secundario = la franja
+ * Primario = lo que pide a una persona (cobros dobles, para atender —con los cortes cobrados de más, `[CB.103.6]`—) y cuánto escribió la Suite · secundario = la franja
  * de cifras · terciario = las dos listas y su panel. La Suite escribe SOLA: aquí no hay botón de escribir.
  */
 @Component({
@@ -93,17 +96,31 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
             {{ linea().texto }}
             <app-freshness-pill measures="fetch" [since]="leidoEn()" label="leído" [staleAfterSec]="900" />
           </p>
+          @if (deMasDeLaSuite()) {
+            <p class="ct-secondary muted"><i class="pi pi-sync" aria-hidden="true"></i>
+              La Suite corrige sola {{ deMasDeLaSuite() === 1 ? '1 corte cobrado de más' : deMasDeLaSuite() + ' cortes cobrados de más' }} con la siguiente carga del banco.</p>
+          }
           @if (dobles() === null) {
             <p class="ct-secondary ct-mal">No se sabe si hay cobros dobles: la bitácora de la Suite no existe en esta base.</p>
           }
         </section>
 
         <!-- primario 3: lo que pide a una persona -->
-        @if (atender().rechazos.length || atender().enDuda.length || atender().dias.length) {
+        @if (deMas()?.length || atender().rechazos.length || atender().enDuda.length || atender().dias.length) {
           <section class="ct-atender" aria-labelledby="ct-atender-t">
             <h4 id="ct-atender-t" class="fb-card-title">Para atender
-              <span class="muted">· {{ atender().rechazos.length + atender().enDuda.length + atender().dias.length }}</span></h4>
+              <span class="muted">· {{ (deMas()?.length ?? 0) + atender().rechazos.length + atender().enDuda.length + atender().dias.length }}</span></h4>
             <ul class="ct-lista">
+              @for (x of deMas() ?? []; track x.sucursal + x.corte) {
+                <li class="ct-item ct-item--bad">
+                  <span class="ct-item-c">{{ suc(x.sucursal) }}</span>
+                  <span class="ct-item-d mono">venta {{ dm(x.dia_venta) }}</span>
+                  <span class="ct-item-i mono">{{ x.de_mas_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} de más</span>
+                  <span class="ct-item-m">Corte {{ x.referencia }}: la tienda aplicó su efectivo encima de la tarjeta de la Suite · lo corrige la tienda en Kepler</span>
+                  <button type="button" class="p-button p-button-text p-button-sm ct-ver" (click)="sel.set({ tipo: 'corte', x })"
+                          [attr.aria-label]="'Ver el corte ' + x.referencia + ' de ' + suc(x.sucursal)">Ver</button>
+                </li>
+              }
               @for (e of atender().rechazos; track e.id) {
                 <li class="ct-item ct-item--bad">
                   <span class="ct-item-c">{{ suc(e.sucursal) }}</span>
@@ -264,6 +281,24 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
             <p class="ct-nota">Si los dos cobran el mismo depósito, cancela uno en Kepler (cancelar es un acto de Kepler: la Suite no borra nada).
               Si el importe coincide por azar y son depósitos distintos, no hay nada que hacer.</p>
           }
+          @case ('corte') {
+            <h5 class="fb-pnl-title">Qué pasó</h5>
+            <p class="ct-nota">La Suite le aplicó {{ s.x.tarjeta_suite_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} de tarjeta y la tienda le aplicó
+              {{ cobrosTienda(s.x) }}, sobre un corte de {{ s.x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }}.</p>
+            <dl class="ct-dl">
+              <dt>Corte</dt><dd class="mono">{{ s.x.corte }} · {{ s.x.referencia }}</dd>
+              <dt>Día de venta</dt><dd class="mono">{{ s.x.dia_venta ? dmLargo(s.x.dia_venta) : '—' }}</dd>
+              <dt>Importe del corte</dt><dd class="mono">{{ s.x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</dd>
+              <dt>Aplicado</dt><dd class="mono">{{ s.x.aplicado_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</dd>
+              <dt>Cobro de la Suite</dt><dd class="mono">U-A-5 {{ s.x.folios_suite.join(', ') }} · {{ s.x.tarjeta_suite_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} de tarjeta</dd>
+              @for (c of s.x.cobros_de_la_tienda; track c.documento + c.folio) {
+                <dt>Cobro de la tienda</dt><dd class="mono">{{ c.documento }} {{ c.folio }} · {{ c.aplicado_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} · {{ c.referencia || '—' }}</dd>
+              }
+            </dl>
+            <h5 class="fb-pnl-title">Qué hacer</h5>
+            <p class="ct-nota">En el Kepler de {{ suc(s.x.sucursal) }}, deja en este corte sólo el efectivo y aplica los {{ s.x.de_mas_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} a la caja de ese día que quedó debiendo.</p>
+            @if (s.x.correccion?.motivo) { <p class="ct-nota muted">La Suite no lo corrige sola: {{ s.x.correccion.motivo }}.</p> }
+          }
         }
       }
     </app-side-peek>
@@ -335,6 +370,10 @@ export class BancosTerminalComponent {
   readonly r = computed(() => { const d = this.data(); return d ? respuesta(d) : { escritos: null, probados: 0, depositos: 0, yaTecleados: 0 }; });
   readonly linea = computed(() => { const d = this.data(); return d ? lineaDeConfiguracion(d) : { texto: '', encendida: false }; });
   readonly dobles = computed(() => { const d = this.data(); return d ? cobrosDobles(d) : []; });
+  /** `[CB.103.6]` Los cortes cobrados de más: van primero en «Para atender» (dejan dinero mal aplicado en Kepler). */
+  readonly deMas = computed(() => { const d = this.data(); return d ? cortesDeMasParaLaTienda(d) : []; });
+  /** `[CB.103.7]` Los que la Suite corrige sola: una línea, no trabajo de nadie. */
+  readonly deMasDeLaSuite = computed(() => { const d = this.data(); return d ? cortesQueCorrigeLaSuite(d) : 0; });
   readonly atender = computed(() => { const d = this.data(); return d ? paraAtender(d) : { rechazos: [], enDuda: [], dias: [] }; });
   readonly lasCifras = computed(() => { const d = this.data(); return d ? cifras(d) : []; });
   readonly escrituras = computed(() => { const d = this.data(); return d ? filasEscrituras(d, this.vista(), this.busqueda()) : []; });
@@ -359,6 +398,7 @@ export class BancosTerminalComponent {
     const s = this.sel();
     if (!s) return 'Cobro de tarjeta';
     if (s.tipo === 'dia') return `${this.suc(s.x.sucursal)} · venta del ${this.dmLargo(s.x.dia)}`;
+    if (s.tipo === 'corte') return `${this.suc(s.x.sucursal)} · corte ${s.x.referencia}`;
     return `${this.suc(s.x.sucursal)} · depósito del ${this.dmLargo(s.x.fecha_banco)}`;
   });
   readonly subtituloPanel = computed(() => {
@@ -368,6 +408,7 @@ export class BancosTerminalComponent {
       return s.x.tarjeta_del_dia_con_impuestos != null ? `tarjeta del POS ${this.dinero(s.x.tarjeta_del_dia_con_impuestos)} con impuestos` : this.motivo(s.x).texto;
     }
     if (s.tipo === 'doble') return `${this.dinero(s.x.importe_con_impuestos)} con impuestos · cobro doble`;
+    if (s.tipo === 'corte') return `${this.dinero(s.x.de_mas_con_impuestos)} con impuestos cobrados de más`;
     return `${this.dinero(s.x.importe_con_impuestos)} con impuestos · ${this.estado(s.x).texto}`;
   });
 
@@ -395,6 +436,7 @@ export class BancosTerminalComponent {
   motivo(x: DiaDetenidoDto) { return motivoEnPalabras(x.motivo); }
   deps(x: DiaDetenidoDto): string { return depositosEnPalabras(x); }
   regla(r: ReglaCobroDobleDto): string { return REGLA_EN_PALABRAS[r] ?? r; }
+  cobrosTienda(x: CorteCobradoDeMasDto): string { return cobrosDeLaTiendaEnPalabras(x); }
   dm(v: string | null | undefined): string { return v ? dmShort(v) : '—'; }
   dmLargo(v: string): string { return dmy(v); }
   fechaHora(iso: string): string {

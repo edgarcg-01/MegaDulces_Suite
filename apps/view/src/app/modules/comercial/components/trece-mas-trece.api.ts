@@ -195,10 +195,14 @@ export interface Cierre13Estado {
   motivo: string | null;
 }
 
+/** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
+export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
+
 /** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
 export interface Cierre13 {
   folio: string;
-  status: 'reconciled';
+  /** `ready_to_reconcile` cuando es una simulación (`[O15.3]`): no cambió nada. */
+  status: 'reconciled' | 'ready_to_reconcile';
   /** Productos confirmados que mueven Kepler. */
   ajustan: number;
   confirmados: number;
@@ -209,6 +213,12 @@ export interface Cierre13 {
   neto_sin_iva: number;
   sin_costo: number;
   terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
+  /** `[O15.3]` Opcionales: una API de antes no los manda. */
+  modo?: ModoDeCierre13;
+  simulado?: boolean;
+  /** Lo que mueve Kepler por clase (D = a cero en «tal cual»): productos y neto a costo, sin IVA. */
+  mueven_por_clase?: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
+  venta_tras_corte?: { medida: boolean; ultimo_ticket: string | null };
 }
 
 /** `[ICR.13+13.RC]` La respuesta de ordenar un recuento completo. */
@@ -262,9 +272,12 @@ export class TreceMasTreceApi {
   }
 
   /** `[ICR.13+13.F]` Firma el acta: el servidor la recalcula al firmar; el folio deja de contarse. No ajusta existencias. */
-  /** `[ICR.13+13.O15]` Cerrar el folio con su ajuste: sólo lo confirmado mueve Kepler (Dirección o `RECONCILIAR`). */
-  cerrar(countId: string): Observable<Cierre13> {
-    return this.http.post<Cierre13>(`${this.base}/${countId}/trece/cerrar`, {});
+  /**
+   * `[ICR.13+13.O15]` Cerrar el folio con su ajuste (Dirección o `RECONCILIAR`). `[O15.3]` `modo`: sólo lo confirmado
+   * o tal cual; `simular` responde lo mismo sin escribir nada.
+   */
+  cerrar(countId: string, modo: ModoDeCierre13, simular = false): Observable<Cierre13> {
+    return this.http.post<Cierre13>(`${this.base}/${countId}/trece/cerrar`, simular ? { modo, simular: true } : { modo });
   }
 
   firmarActa(countId: string, salvedades?: string): Observable<Firma13> {

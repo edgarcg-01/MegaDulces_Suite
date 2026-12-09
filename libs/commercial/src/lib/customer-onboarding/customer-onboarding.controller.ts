@@ -13,6 +13,7 @@ import type {
   BandejaAlta,
   CatalogosAlta,
   CodigoPostalAlta,
+  BandejaDivergencia,
   BandejaDuplicados,
   ClaveDuplicada,
   CrearSolicitudRespuesta,
@@ -84,6 +85,20 @@ export class CustomerOnboardingController {
   @ApiOperation({ summary: 'Sucursales de tu alcance y, de la elegida, vendedores, grupos y zonas de Kepler; régimen fiscal del SAT' })
   catalogs(@Query('branch') branch: string, @Query() query: Record<string, unknown>): Promise<CatalogosAlta> {
     return this.service.catalogos(branch, query);
+  }
+
+  /**
+   * `[ALC.7.3]` Los clientes cuya ficha no dice lo mismo en todas las sucursales. Sólo lee.
+   *
+   * Pide la llave de escritura en Kepler (`_KEPLER`) porque el trabajo que abre es el dictamen de
+   * Crédito y Cobranza: decidir cuál de dos nombres o dos RFC es el bueno. Medido en prod el
+   * 2026-12-09: la tienen 9 personas, en los puestos `credito_cobranza` y `superadmin`.
+   */
+  @Get('divergencia')
+  @RequireAnyPermission(Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER)
+  @ApiOperation({ summary: 'ALC.7.3 — clientes cuya ficha difiere entre las bases de Kepler, casilla por casilla y con qué sucursal dice cada valor. Derivado del ODS; no escribe nada.' })
+  divergenciaDeKepler(@Req() req: { user?: UsuarioDeLaPeticion }): Promise<BandejaDivergencia> {
+    return this.service.divergenciaDeKepler(this.actor(req));
   }
 
   /** `[ALC.6.2]` Los clientes que ya están duplicados en Kepler, derivados del ODS. No fusiona nada. */

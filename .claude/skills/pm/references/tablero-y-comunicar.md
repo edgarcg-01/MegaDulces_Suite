@@ -32,7 +32,7 @@ fase** en el repo **privado** `edgarcg-01/MegaDulces_PM` (creado 2026-10-19 con 
   - El dueño de Edgar se escribe **"Edgar"** (él es también el PM); un dev sin invitación aceptada
     **no se puede asignar** (GitHub lo descarta en silencio): sólo se pone en el campo Dueño.
   - Las **vistas** (tablero, por dueño, por área, urgente) no se crean por API: se hacen en la web.
-- Si el roadmap de `CLAUDE.md` y el Project discrepan en una fase, se dice cuál cambió y se alinean;
+- Si el estado de las fases del roadmap y el Project discrepan en una fase, se dice cuál cambió y se alinean;
   no se elige uno en silencio.
 
 ## 1. Tablero

@@ -415,7 +415,8 @@ export class AjusteKeplerService {
     // afirmaría en Kepler conteos que no se confirmaron (y en cero lo que nadie contó). Hasta que el acta lleve sólo
     // lo confirmado, un 13+13 se escribe con el ensayo desde md y nunca por aquí.
     const trece = f.metodo === METODO_13_13;
-    if (trece) motivos.push('Un 13+13 no se escribe por aquí: su acta llevaría conteos sin confirmar. Se escribe desde md, sólo con lo confirmado.');
+    // `[O15.3]` Ya no es «sólo lo confirmado»: el cierre puede fijar lo contado (Dirección escoge cómo cerrar).
+    if (trece) motivos.push('Un 13+13 no se escribe desde aquí: su acta llevaría lo que el cierre no fijó. Sistemas lo escribe en Kepler con lo que fijó el cierre.');
     motivos.push('El escritor NUNCA se ha ejercido contra Kepler: el primer uso es un ensayo desde md (BEGIN … ROLLBACK) y un canario.');
     return { puede_escribir: variable && fila === true && !!this.escritor && !trece, interruptor_sucursal: fila, variable_de_entorno: variable, motivos, tope_dia: tope };
   }

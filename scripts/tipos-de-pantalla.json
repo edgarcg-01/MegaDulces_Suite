@@ -22,6 +22,7 @@
     "apps/view/src/app/modules/rh/empleo/empleo.component.ts": "captura",
     "apps/view/src/app/modules/servicio/pages/servicio-bandeja.component.ts": "bandeja",
     "apps/view/src/app/modules/tareas/pages/tareas-hoy.component.ts": "bandeja",
-    "apps/view/src/app/modules/tienda/pages/tienda-caducidades-expediente.component.ts": "lista"
+    "apps/view/src/app/modules/tienda/pages/tienda-caducidades-expediente.component.ts": "lista",
+    "apps/view/src/app/modules/comercial/pages/comercial-fichas-que-no-coinciden.component.ts": "bandeja"
   }
 }

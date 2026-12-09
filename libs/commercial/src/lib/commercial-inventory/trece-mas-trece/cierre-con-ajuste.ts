@@ -24,9 +24,29 @@
  *
  * El número que se escribe es el del MODELO (`final`), el mismo que ve el panel; la tolerancia y la criba de
  * unidades son las del rastrillo que Edgar aprobó (`propuesta.js`, 2026-12-08).
+ *
+ * ── `[ICR.13+13.O15.3]` El modo «tal cual» (Edgar, 2026-12-09, al cerrar INV-2026-00027) ─────────────────────────
+ * «Armemos ya el ajuste: lo que se vendió queda igual; los contados con faltante quedan como se contaron (si la
+ * diferencia es muy alta no se escribe); los no encontrados se mandan a cero». Muy alta = **más de 50 %** del mayor de
+ * los dos números. Es una decisión de Dirección al cerrar, no el default: «sólo lo confirmado» sigue siendo la regla.
+ *   · C0/C1/C2/A2 — se ajustan a lo contado si la diferencia es de 50 % o menos; si es mayor → **CX**, como Kepler.
+ *          Un sobrante de lo que Kepler tenía en cero es 100 %: se queda. La criba de unidades (U) también aplica.
+ *   · D  — a **cero**, salvo que se haya vendido después del corte → **DV**, como Kepler (la venta prueba que existe).
+ *          Si la venta no se pudo medir, el servicio no cierra en este modo (no adivina).
+ *   · E1, U, N, X, K — igual que en «sólo lo confirmado»: no se ajustan.
  */
 
-export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'D' | 'E1' | 'E0' | 'N' | 'X' | 'K';
+export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'CX' | 'D' | 'DV' | 'E1' | 'E0' | 'N' | 'X' | 'K';
+
+/** `[ICR.13+13.O15.3]` Qué ajusta el cierre: sólo lo confirmado (default) o tal cual salió el inventario. */
+export type ModoDeCierre = 'solo_confirmado' | 'tal_cual';
+export const MODOS_DE_CIERRE: readonly ModoDeCierre[] = ['solo_confirmado', 'tal_cual'];
+
+/** `[O15.3]` En «tal cual», la diferencia sin confirmar más alta que se escribe (Edgar, 2026-12-09: «más de 50 %» no se escribe). */
+export const TOPE_SIN_CONFIRMAR = 0.5;
+
+/** `[O15.3]` Las clases sin confirmar que «tal cual» lleva a lo contado (dentro del tope). */
+const SIN_CONFIRMAR: ReadonlySet<ClaseAlCierre> = new Set<ClaseAlCierre>(['C0', 'C1', 'C2', 'A2']);
 
 /** Las únicas clases que mueven Kepler. */
 export const CLASES_QUE_AJUSTAN: ReadonlySet<ClaseAlCierre> = new Set<ClaseAlCierre>(['A1', 'B']);
@@ -56,6 +76,11 @@ export interface ProductoAlCierre {
   sin_clave?: boolean;
   /** Factores de empaque conocidos (escalera de Kepler y descripción), para la criba de unidades. */
   factores: readonly number[];
+  /**
+   * `[O15.3]` ¿Se vendió después del corte? (tickets de mostrador de Kepler). `null`/ausente = no se midió: en «tal
+   * cual» un no encontrado sin esta medición se queda como Kepler.
+   */
+  vendido_despues_del_corte?: boolean | null;
 }
 
 export interface DecisionAlCierre {
@@ -104,8 +129,16 @@ const QUE_A1: Readonly<Record<string, string>> = {
   busqueda_no_aparece: 'Búsqueda: no apareció',
 };
 
+/** `[O15.3]` La diferencia contra el mayor de los dos números (0 = iguales; 1 = uno de los dos es cero). */
+export function diferenciaRelativa(a: number, b: number): number {
+  const base = Math.max(Math.abs(a), Math.abs(b));
+  return base ? Math.abs(a - b) / base : 0;
+}
+
+const pct = (x: number): string => String(Math.round(x * 100));
+
 /** La clase y el número de UN producto al cierre. */
-export function decidirAlCierre(p: ProductoAlCierre): DecisionAlCierre {
+export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_confirmado'): DecisionAlCierre {
   const y = p.kepler ?? 0;
   const no = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
   const m = p.modelo;
@@ -152,9 +185,24 @@ export function decidirAlCierre(p: ProductoAlCierre): DecisionAlCierre {
     }
   }
 
-  if (!CLASES_QUE_AJUSTAN.has(clase)) return no(clase, motivo);
-  const final = r3(m.final);
-  return { clase, ajusta: true, final, ajuste: r3(final - r3(y)), motivo };
+  const ajusta = (final: number, porque: string): DecisionAlCierre => ({ clase, ajusta: true, final: r3(final), ajuste: r3(r3(final) - r3(y)), motivo: porque });
+  if (CLASES_QUE_AJUSTAN.has(clase)) return ajusta(m.final, motivo);
+  if (modo !== 'tal_cual') return no(clase, motivo);
+
+  // `[O15.3]` «Tal cual» (Edgar, 2026-12-09).
+  if (clase === 'D') {
+    if (p.vendido_despues_del_corte === true) return no('DV', 'Nadie lo encontró, pero se vendió después del corte: existe; se queda como Kepler');
+    if (p.vendido_despues_del_corte !== false) return no('D', `${motivo}; no se midió si se vendió después del corte: se queda como Kepler`);
+    return ajusta(0, 'Nadie lo encontró y no se vendió después del corte: a cero (Dirección, 2026-12-09)');
+  }
+  if (SIN_CONFIRMAR.has(clase)) {
+    const u = !coinciden(m.final, y) ? unidadSospechosa(p.factores, m.final, y) : null;
+    if (u) return no('U', `Posible error de unidad (×${u}): lo contado es Kepler multiplicado por el empaque`);
+    const dif = diferenciaRelativa(m.final, y);
+    if (dif > TOPE_SIN_CONFIRMAR) return no('CX', `${motivo}; diferencia de ${pct(dif)} %, muy alta: se queda como Kepler`);
+    return ajusta(m.final, `${motivo}; se ajusta a lo contado, diferencia de ${pct(dif)} % (Dirección, 2026-12-09)`);
+  }
+  return no(clase, motivo);
 }
 
 /**

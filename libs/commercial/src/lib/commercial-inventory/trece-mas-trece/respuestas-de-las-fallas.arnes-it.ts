@@ -156,18 +156,18 @@ export const RESPUESTAS: Record<string, Particular> = {
   },
   'F-04': {
     respuesta: 'no_cubre',
-    por: 'nadie lo anotó y Kepler lo tiene en cero: no hay con qué abrirle tarea. El barrido lo ve y hoy no lo da de alta (deuda de C2)',
+    por: 'nadie lo anotó y Kepler lo tiene en cero: no hay con qué abrirle tarea. Desde [ICR.13+13.BARRIDO] (5c9938c70, 2026-12-08) el barrido da de alta lo que ve, con el teórico del libro, y le abre su recuento dirigido; el que cae en el anaquel que el barrido no ve se pierde',
     hoy: (v) =>
       revisa((x) => {
         const par = vistoYNoVisto(v, x, [{ lugar: 'A001|2|P00009' }, { lugar: 'A002|2|P00027' }]);
-        for (const s of ['P00009', 'P00027']) {
-          x(final(v, s) === null, `${s} tiene renglón (${String(final(v, s))}); se fijó que no`);
-          sinTareas(v, x, s);
-        }
-        soloFuera(v, x, ['P00009', 'P00027']);
         if (!par) return;
-        const visto = par.visto.lugar.split('|')[2];
-        x(v.r.fuera_del_folio.length === 1 && v.r.fuera_del_folio[0].includes(`: ${visto} ×`), `el barrido debía reportar sólo ${visto} fuera del folio; reportó ${v.r.fuera_del_folio.join('; ') || 'nada'}`);
+        const [sv, sn] = [par.visto.lugar.split('|')[2], par.noVisto.lugar.split('|')[2]];
+        x(final(v, sv) === verdad(v, sv), `${sv}: el barrido lo vio y terminó en ${String(final(v, sv))}, no en ${verdad(v, sv)}`);
+        x(!!tarea(v, `dirigido|${sv}`), `el barrido dio de alta ${sv} y no le abrió su recuento dirigido`);
+        x(final(v, sn) === null, `${sn} tiene renglón (${String(final(v, sn))}); se fijó que no (el barrido no lo vio)`);
+        sinTareas(v, x, sn);
+        soloFuera(v, x, [sn]);
+        x(v.r.fuera_del_folio.length === 0, `lo que el barrido da de alta ya no se reporta «fuera del folio»; reportó ${v.r.fuera_del_folio.join('; ')}`);
       }),
   },
   'F-05': {

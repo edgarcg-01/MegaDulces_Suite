@@ -728,26 +728,56 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     estado({ folio: { ...estado().folio, status }, acta: actaQueCumple(), firma: firmada, cierre });
   const CERRADO = { folio: 'INV-2026-00042', status: 'reconciled' as const, ajustan: 482, confirmados: 797, salvedades: 1634, por_clase: {}, neto_sin_iva: 0, sin_costo: 0, terceros_releidos: { con_bodega: 0, tal_cual: 0, ambiguos: 0 } };
 
-  it('[O15] con el acta firmada, «Cerrar con ajuste» pide confirmar y con doble toque manda UN cierre y relee', async () => {
-    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
-    expect(texto(f)).not.toContain('Falta el ajuste en Kepler.');
+  // [O15.3] Al abrir la confirmación, el servidor simula las dos formas (sin escribir) y la persona escoge una.
+  const SIM_CONFIRMADO = { ...CERRADO, status: 'ready_to_reconcile' as const, simulado: true, modo: 'solo_confirmado' as const, neto_sin_iva: 27167.4 };
+  const SIM_TAL = {
+    ...CERRADO, status: 'ready_to_reconcile' as const, simulado: true, modo: 'tal_cual' as const, ajustan: 1612, neto_sin_iva: -240512.3,
+    por_clase: { DV: 8, CX: 180 }, mueven_por_clase: { D: { productos: 760, neto_sin_iva: -241482, sin_costo: 66 } },
+  };
+  /** Abre la confirmación y contesta las dos simulaciones; devuelve las peticiones para revisar su cuerpo. */
+  const abrirYSimular = (f: { nativeElement: HTMLElement; detectChanges(): void }, tal: unknown = SIM_TAL, error?: { status: number; body: unknown }) => {
     boton(f, 'Cerrar con ajuste')!.click();
     f.detectChanges();
-    expect(http.match((r) => r.url.endsWith('/trece/cerrar')).length).toBe(0); // el primer toque sólo pregunta
-    expect(texto(f)).toContain('Sólo lo confirmado pasa al ajuste; lo demás se queda como Kepler. El folio no se reabre.');
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/cerrar`));
+    expect(rs.map((r) => r.request.body)).toEqual([{ modo: 'solo_confirmado', simular: true }, { modo: 'tal_cual', simular: true }]);
+    rs[0].flush(SIM_CONFIRMADO);
+    if (error) rs[1].flush(error.body, { status: error.status, statusText: 'Conflict' });
+    else rs[1].flush(tal);
+    f.detectChanges();
+  };
+  const radio = (f: { nativeElement: HTMLElement; detectChanges(): void }, modo: string) => f.nativeElement.querySelector(`input#t13-modo-${modo}`) as HTMLInputElement;
+
+  it('[O15] con el acta firmada, «Cerrar con ajuste» pide escoger cómo y con doble toque manda UN cierre y relee', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    expect(texto(f)).not.toContain('Falta el ajuste en Kepler.');
+    abrirYSimular(f);
+    // Lo que mueve cada forma, en palabras, con su base.
+    const t = texto(f);
+    expect(t).toContain('Sólo lo confirmado');
+    expect(t).toContain('Cambian en Kepler 482 productos: +$27,167 sin IVA.');
+    expect(t).toContain('Tal cual salió el inventario');
+    expect(t).toContain('Cambian en Kepler 1,612 productos: -$240,512 sin IVA.');
+    expect(t).toContain('A cero, 760 productos que nadie encontró.');
+    expect(t).toContain('Se quedan como Kepler 8 productos que se vendieron después del corte y 180 productos con diferencia de más de 50 %.');
+    expect(t).toContain('El folio no se reabre.');
+    // ⛔ Ninguna forma viene escogida: sin escoger no se cierra.
     const si = boton(f, 'Cerrar ahora')!;
+    expect(si.disabled).toBe(true);
+    radio(f, 'tal_cual').click();
+    f.detectChanges();
+    expect(si.disabled).toBe(false);
     si.click();
     si.click();
     const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/cerrar`));
     expect(rs.length).toBe(1);
     expect(rs[0].request.method).toBe('POST');
-    expect(rs[0].request.body).toEqual({});
+    expect(rs[0].request.body).toEqual({ modo: 'tal_cual' });
     rs[0].flush(CERRADO);
     expect(responder('/trece/estado', firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'))).toBe(1);
     responder('/rack/board', tablero);
     responder('/assignments', []);
     f.detectChanges();
-    expect(texto(f)).toContain('Folio cerrado. Sólo lo confirmado pasa al ajuste para Kepler; lo demás se quedó como Kepler.');
+    expect(texto(f)).toContain('Folio cerrado. Lo que no pasó al ajuste se quedó como Kepler.');
     const liga = f.nativeElement.querySelector('a.t13-v-liga') as HTMLAnchorElement;
     expect(liga.getAttribute('href')).toBe(`/almacen/inventory/sessions/${ID}/ajuste`);
     expect(boton(f, 'Cerrar con ajuste')).toBeUndefined();
@@ -755,12 +785,14 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
 
   it('[O15] «Todavía no» no cierra; y si el servidor lo rechaza, se dice y se relee', async () => {
     const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
-    boton(f, 'Cerrar con ajuste')!.click();
-    f.detectChanges();
+    abrirYSimular(f);
     boton(f, 'Todavía no')!.click();
     f.detectChanges();
     expect(http.match((r) => r.url.endsWith('/trece/cerrar')).length).toBe(0);
-    boton(f, 'Cerrar con ajuste')!.click();
+    abrirYSimular(f);
+    // Al volver a abrir, la forma escogida antes no se queda puesta.
+    expect(boton(f, 'Cerrar ahora')!.disabled).toBe(true);
+    radio(f, 'solo_confirmado').click();
     f.detectChanges();
     boton(f, 'Cerrar ahora')!.click();
     http.expectOne((r) => r.url.endsWith('/trece/cerrar')).flush({ code: 'FOLIO_YA_CERRADO', message: 'El folio INV-2026-00042 ya está cerrado.' }, { status: 409, statusText: 'Conflict' });
@@ -769,6 +801,23 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     responder('/assignments', []);
     f.detectChanges();
     expect(texto(f)).toContain('Folio cerrado.');
+  });
+
+  it('⛔ [O15.3] si no se puede calcular «tal cual», se dice y esa forma no se puede escoger', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    abrirYSimular(f, undefined, {
+      status: 409,
+      body: { code: 'CIERRE_VENTA_NO_MEDIDA', message: 'No se sabe qué se vendió después del corte: no han llegado tickets de la tienda posteriores al corte. Puedes cerrar con «Sólo lo confirmado».' },
+    });
+    expect(texto(f)).toContain('No se sabe qué se vendió después del corte');
+    expect(radio(f, 'tal_cual').disabled).toBe(true);
+    radio(f, 'tal_cual').click();
+    f.detectChanges();
+    expect(boton(f, 'Cerrar ahora')!.disabled).toBe(true);
+    // Control: la otra forma sí se escoge.
+    radio(f, 'solo_confirmado').click();
+    f.detectChanges();
+    expect(boton(f, 'Cerrar ahora')!.disabled).toBe(false);
   });
 
   it('[O15] quien no puede cerrar lee quién sí, sin botón; y sin la clave de supervisar no se le ofrece una liga que lo rebotaría', async () => {

@@ -337,10 +337,13 @@ suite('[ICR.PB.4] el preconteo de la bodega (Postgres real, transacción reverti
     const rr = await tk.run((x) => reconstruir13(x, folio));
     const a = rr.r.folio.acta();
     expect(a.condiciones[0]).toMatchObject({ cumple: true, detalle: 'todos cerrados' });
-    // La muestra de quien preconteó se sortea igual, sobre lo suyo (en un folio chico sale como recuento completo:
-    // ⚠️ hallazgo de operación, ABRE el anaquel sellado). Quien tuvo el sello roto ya no tiene nada suyo que muestrear.
+    // `[ICR.PB.6]` (a26ba888b, Edgar 2026-12-08, La Piedad Abastos, opción B): lo precapturado en bodega es la verdad;
+    // su garantía es el SELLO, no una muestra. A quien preconteó NO se le sortea muestra (antes sí, y en un folio chico
+    // salía como recuento completo que ABRÍA el anaquel sellado: el hallazgo que esta decisión cerró). Quien cuenta el
+    // día conserva la suya.
     const muestras = rr.r.folio.todas().filter((x: any) => x.tipo === 'muestra' || x.tipo === 'recuento_completo');
-    expect(new Set(muestras.map((x: any) => x.de))).toEqual(new Set([U.b1, U.c1, U.c2]));
-    expect(muestras.some((x: any) => x.de === U.b1 && x.anaquel === rack.BD01)).toBe(true);
+    expect(new Set(muestras.map((x: any) => x.de))).toEqual(new Set([U.c1, U.c2]));
+    expect(muestras.some((x: any) => x.de === U.b1)).toBe(false);
+    expect(muestras.some((x: any) => x.anaquel === rack.BD01)).toBe(false); // el anaquel sellado nadie lo abre
   });
 });

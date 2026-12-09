@@ -320,3 +320,89 @@ gente real antes del día en que se usó en real.**
 pruebas, que su comentario diga lo correcto— y no el **proceso** donde la pieza vive: la persona con el
 teléfono, la pieza vieja de al lado, el dato real, la regla de negocio, el día del evento. Esa es la forma
 de trabajar que cambia.
+
+## Lo que hicimos mal: no ponerle atención al detalle
+
+> Pedido de Edgar, 2026-12-09: *«recuerda que nos debemos enfocar en lo que hicimos mal, en no ponerle
+> atención al detalle»*. Esta sección no propone herramientas: dice qué dejamos de mirar.
+
+**En una frase: cumplimos la forma y no miramos el resultado.** La ficha, la prueba y la compuerta se
+escribieron; lo que contestaron no lo leyó nadie.
+
+### El detalle que lo demuestra (medido el 9-dic a las 10:30 am)
+
+- **La batería del inventario contra base real funciona, y nadie la leyó.** El job «Inventario contra
+  Postgres real (bloquea)» tiene su prueba negativa y se pone rojo cuando debe. Está rojo en todas las
+  corridas de `main` que terminaron desde el 8-dic a las 3 pm: 20 hasta las 10:30 am del 9-dic. Las
+  demás se cancelaron porque otro push les cayó encima. En ese tiempo entraron a `main` 17 commits del
+  inventario.
+- **Lo que marca, a las 10:30 am del 9-dic:**
+  - 1,357 pruebas: 29 rojas (15 declaradas como deuda), 8 saltadas y 22 problemas sin declarar.
+  - El permiso del recuento rechaza al recontador.
+  - Quitar del equipo a quien ya recontó debía rechazarse, y pasa.
+  - El buscador ciego deja salir un producto de fuera del folio y trae un campo de más.
+
+  **No se sabe** si son defectos o pruebas que nadie actualizó cuando las reglas cambiaron en vivo. Las
+  dos cosas son descuido.
+- **El paso se llama «bloquea» y no bloquea.** El sello sólo exige build y secretos, y desde el 8-dic a
+  las 4 pm lo sellado se despliega solo. Es un rótulo que miente: el mismo defecto que E21, pero en
+  nuestra propia herramienta.
+- **Con ese rojo entraron a producción, el 9-dic:** la firma con salvedades (00:17), el cierre con ajuste
+  (9:57) y dos arreglos del cierre (10:10 y 10:21).
+  - El commit del cierre declara su prueba contra base real «NO MEDIDA hasta que corra el CI», y se
+    empujó igual: el detalle quedó escrito y no se atendió.
+  - El arreglo de las 10:21 reconoce que esa prueba «no llegaba a medir».
+  - El folio seguía en conteo: alguien tomó un recuento a las 9:53, y la API se reinició con cada uno de
+    los tres despliegues de esa mañana.
+- **Tres commits de la racha roja son de la sesión de Claude que escribió el análisis de fondo**
+  (`f0e1664be`, `80372d38f`, `9be111322`). Verificó que llegaran a producción con `/api/health` y nunca
+  abrió el resultado de las pruebas. Escribió «el proceso validó la pieza y no el proceso» con la prueba
+  del proceso en rojo.
+- **La lección ya estaba escrita** desde el 6-dic, en la memoria de esa misma sesión: «el latido en rojo
+  no lo mira nadie». Escrita, no aplicada.
+
+### Los detalles de pantalla que se veían con una mirada
+
+Cada uno se habría visto abriendo la pantalla una vez, con la cuenta de su papel, en un teléfono:
+
+- «Nivel ?» y el código de barras en el historial (E4, E11).
+- Un aviso al recontador sin botón (E10).
+- «Recontar» decía qué buscar y no dónde (E12).
+- Un rótulo prometía lo que el servidor no deja hacer (E21).
+- Una exactitud de 100 % con un error dentro (E18).
+- Al cambiar de cuenta se veía a la persona anterior (E24).
+- Las cuentas «sin acceso» no veían «Contar» (E23).
+- «CAJA» y «CJA» sin igualar, cuando ya se sabía que el factor del ERP coincide con el del catálogo en el
+  4.1 % de los casos (E22).
+
+Ninguno era difícil de ver. Nadie miró.
+
+### Los descuidos de la sesión de Claude
+
+- Cambió papeles por la API sin ensayarlo en una copia: canceló 136 recuentos y le abrió el folio a una
+  persona ajena (E13, E14).
+- Empujó documentación suponiendo, sin medirlo, que ya nadie contaba (P4).
+- Publicó cifras sin revisarlas y las corrigió después: «12 de 18 sin validación visual», que eran 6
+  literales, y una hora de arranque equivocada.
+- Escribió el análisis y no abrió el reporte del CI ni una vez.
+
+### Por qué no miramos
+
+- **Comprobamos la presencia, no la respuesta.** Si existen la ficha, la prueba, la compuerta o el
+  `health ok`, se da por cumplido. Nadie lee lo que contestan.
+- **Producimos más rápido de lo que leemos.** Tres commits del cierre en una mañana, y uno a medianoche,
+  con el rojo ahí desde la tarde anterior. La atención va a generar lo siguiente, no a revisar lo que
+  regresa.
+- **Todo está marcado como crítico, así que nada lo está**: 1,529 marcas ⛔/⭐ en el código del inventario
+  y 68 en `CLAUDE.md`.
+
+### Lo que significa
+
+Algo está terminado cuando alguien **miró su resultado** y puede decir qué vio: el CI completo y no sólo
+el sello, la pantalla con la cuenta del papel, la cifra contra su testigo. Lo demás no cuenta como
+hecho. Queda en el método como [§A.8](../../METODO_DE_TRABAJO.md#a8-terminado-es-haber-mirado-el-resultado).
+
+| Lección | Estructura que la haría cumplir | Estado |
+|---|---|---|
+| Un rojo de una compuerta que dice «bloquea» frena el despliegue, y alguien con nombre lo lee el mismo día | El sello exige ese job, o el job deja de llamarse «bloquea»; su rojo le llega a una persona (`[MET.PRECEDENTE.9]`) | **Todavía no aprendida** |
+| Terminar es decir qué se miró | Al cerrar, la sesión dice «Miré: …» (CI por job, la pantalla con el papel, la cifra contra su testigo) o «no miré» (`[MET.PRECEDENTE.10]`) | **Todavía no aprendida**: hoy sólo lo pide el método |

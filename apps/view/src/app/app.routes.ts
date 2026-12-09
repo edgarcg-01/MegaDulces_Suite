@@ -303,6 +303,16 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/comercial-alta-clientes.component').then(m => m.ComercialAltaClientesComponent),
         canActivate: [anyPermissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES, Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_VER)]
       },
+      {
+        /**
+         * `[ALC.7.3]` **Fichas que no coinciden**: qué dice cada sucursal de un mismo cliente.
+         * Sólo lee; el dictamen —cuál de dos nombres o dos RFC es el bueno— es de Crédito y
+         * Cobranza, por eso pide la misma llave con la que se escribe en Kepler.
+         */
+        path: 'fichas-que-no-coinciden',
+        loadComponent: () => import('./modules/comercial/pages/comercial-fichas-que-no-coinciden.component').then(m => m.ComercialFichasQueNoCoincidenComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER)]
+      },
       // `[MKT.0]` Promos del ERP se mudó al proyecto MKT. Enlaces y marcadores viejos redirigen.
       { path: 'erp-promos', redirectTo: '/mkt/erp-promos', pathMatch: 'full' },
       {

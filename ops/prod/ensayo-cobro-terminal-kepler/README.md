@@ -107,6 +107,17 @@ línea `documentos que cambiaron después del ROLLBACK = 0` (si no, sale con có
 ⛔ **Sin los permisos de `cb1035_cancelar_duplicado_tienda.sql` el ensayo sólo prueba que falla entero**: medido el
 2026-12-08 en la 01, 02 y 07, `kepler_push` no puede actualizar `kdue` ni borrar `kdm5` ni la póliza.
 
+### Lo que encontró el ensayo del cancelador (2026-12-09)
+
+- **Sin los permisos**, en la 01: rechazado en el primer borrado (`permiso denegado a la tabla kdm5`), no reintentable, y
+  el documento, la cartera, la aplicación y la póliza quedan exactamente como estaban. No deja medio cobro cancelado.
+- **Con los permisos** (aplicados en la 01, 03, 05, 06, 07 y 08): **6 de 6 verdes**. Cuatro `U-A-5` reales de la tienda
+  (dos en la 01, dos en la 07; de uno y de dos cortes) quedan dentro de la transacción en `C`, con la cartera en cero y
+  sin aplicación, y cada corte recupera exactamente el importe del cobro. Un importe distinto en $5 se rechaza por el
+  plan, y una pareja de la Suite que no existe, por la verificación verdadera (`suiteReal`). Control: 0 documentos
+  cambiados después del `ROLLBACK`.
+- ⚠️ La 02 no responde, ni desde `md` ni desde la oficina: ni el ensayo ni sus permisos se han podido correr ahí.
+
 ## Después del ensayo verde: el canario
 
 No se enciende nada desde aquí. Encender es decisión de Edgar (DDT2 del anexo DT) y pide antes la pasada

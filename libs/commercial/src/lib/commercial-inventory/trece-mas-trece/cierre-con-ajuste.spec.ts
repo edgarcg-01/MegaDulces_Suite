@@ -1,4 +1,4 @@
-import { CLASES_QUE_AJUSTAN, decidirAlCierre, elegirLectura, factoresDeEmpaque, unidadSospechosa, type LecturaDelModelo } from './cierre-con-ajuste';
+import { CLASES_QUE_AJUSTAN, TOPE_SIN_CONFIRMAR, decidirAlCierre, diferenciaRelativa, elegirLectura, factoresDeEmpaque, unidadSospechosa, type LecturaDelModelo } from './cierre-con-ajuste';
 
 /** `[ICR.13+13.O15]` La regla del cierre: sólo lo confirmado mueve Kepler (Edgar, 2026-12-08). */
 const m = (o: Partial<LecturaDelModelo>): LecturaDelModelo => ({ cajon: 'aceptado', por: null, contado: 10, final: 10, pendientes: [], ...o });
@@ -102,5 +102,66 @@ describe('[ICR.13+13.TIENDA] elegirLectura', () => {
     const e = elegirLectura(tal, con);
     expect(e.como).toBe('ambigua');
     expect(decidirAlCierre(p(5, e.lectura))).toMatchObject({ clase: 'A2', ajusta: false });
+  });
+});
+
+/** `[ICR.13+13.O15.3]` El modo «tal cual» (Edgar, 2026-12-09): lo contado se escribe salvo diferencia de más de 50 %; lo no encontrado, a cero salvo lo vendido. */
+describe('[ICR.13+13.O15.3] decidirAlCierre en modo «tal cual»', () => {
+  const buscar = m({ cajon: 'buscar', contado: 0, final: 0, pendientes: ['busqueda'] });
+
+  it('el tope es 50 % del mayor de los dos números', () => {
+    expect(TOPE_SIN_CONFIRMAR).toBe(0.5);
+    expect(diferenciaRelativa(10, 5)).toBe(0.5);
+    expect(diferenciaRelativa(0, 6)).toBe(1);
+    expect(diferenciaRelativa(0, 0)).toBe(0);
+  });
+
+  it('D sin venta después del corte → a cero', () => {
+    expect(decidirAlCierre({ ...p(9, buscar), vendido_despues_del_corte: false }, 'tal_cual')).toMatchObject({ clase: 'D', ajusta: true, final: 0, ajuste: -9 });
+  });
+
+  it('⛔ D vendido después del corte → DV, se queda como Kepler (existe)', () => {
+    expect(decidirAlCierre({ ...p(9, buscar), vendido_despues_del_corte: true }, 'tal_cual')).toMatchObject({ clase: 'DV', ajusta: false, final: null, ajuste: 0 });
+  });
+
+  it('⛔ D sin medir la venta → se queda como Kepler (no adivina)', () => {
+    expect(decidirAlCierre(p(9, buscar), 'tal_cual')).toMatchObject({ clase: 'D', ajusta: false, final: null });
+    expect(decidirAlCierre({ ...p(9, buscar), vendido_despues_del_corte: null }, 'tal_cual')).toMatchObject({ clase: 'D', ajusta: false });
+  });
+
+  it('C0/C1/A2 con diferencia de 50 % o menos → a lo contado', () => {
+    expect(decidirAlCierre(p(10, m({ cajon: 'recontar', contado: 6, final: 6 })), 'tal_cual')).toMatchObject({ clase: 'C0', ajusta: true, final: 6, ajuste: -4 });
+    expect(decidirAlCierre(p(10, m({ cajon: 'recontar', contado: 5, final: 5 })), 'tal_cual')).toMatchObject({ clase: 'C0', ajusta: true, final: 5 }); // justo 50 %: se escribe
+    expect(decidirAlCierre(p(10, m({ cajon: 'recontar', contado: 13, final: 13, pendientes: ['tercer_conteo'] })), 'tal_cual')).toMatchObject({ clase: 'C1', ajusta: true, final: 13, ajuste: 3 });
+    expect(decidirAlCierre(p(10, m({ cajon: 'resuelto', por: 'tercero_sin_mayoria', contado: 7, final: 7 })), 'tal_cual')).toMatchObject({ clase: 'A2', ajusta: true, final: 7 });
+  });
+
+  it('⛔ diferencia de más de 50 % → CX, se queda como Kepler', () => {
+    expect(decidirAlCierre(p(10, m({ cajon: 'recontar', contado: 4, final: 4 })), 'tal_cual')).toMatchObject({ clase: 'CX', ajusta: false, final: null, ajuste: 0 });
+    // Un sobrante de lo que Kepler tenía en cero es 100 %: se queda.
+    expect(decidirAlCierre(p(0, m({ cajon: 'sobrante_por_verificar', contado: 6, final: 6 })), 'tal_cual')).toMatchObject({ clase: 'CX', ajusta: false });
+    expect(decidirAlCierre(p(-2, m({ cajon: 'sobrante_por_verificar', contado: 6, final: 6 })), 'tal_cual')).toMatchObject({ clase: 'CX', ajusta: false });
+  });
+
+  it('⛔ la criba de unidades también frena lo contado una vez (×2 es justo 50 %)', () => {
+    expect(decidirAlCierre(p(24, m({ cajon: 'recontar', contado: 12, final: 12 }), { factores: [2] }), 'tal_cual')).toMatchObject({ clase: 'U', ajusta: false });
+    // Control: sin ese empaque, la misma diferencia (50 %) sí se escribe.
+    expect(decidirAlCierre(p(24, m({ cajon: 'recontar', contado: 12, final: 12 })), 'tal_cual')).toMatchObject({ clase: 'C0', ajusta: true, final: 12 });
+  });
+
+  it('E1, N, X, K y lo confirmado se deciden igual que en «sólo lo confirmado»', () => {
+    for (const x of [
+      p(-5, m({ cajon: 'cero_solo', contado: 0, final: 0 })),
+      p(10, m({ cajon: 'resuelto', por: 'mayoria', contado: 1, final: 1 }), { sin_equivalencia: true }),
+      p(3, null),
+      { ...p(0, m({ cajon: 'resuelto', por: 'recuento_igual_al_primero', contado: 1, final: 1 })), sin_clave: true },
+      p(10, m({ cajon: 'resuelto', por: 'recuento_igual_al_primero', contado: 14, final: 14 })),
+      p(100, m({ cajon: 'aceptado', contado: 99, final: 99 })),
+    ]) expect(decidirAlCierre(x, 'tal_cual')).toEqual(decidirAlCierre(x));
+  });
+
+  it('⛔ sin decir el modo, nada sin confirmar se mueve (el default no cambió)', () => {
+    expect(decidirAlCierre({ ...p(9, buscar), vendido_despues_del_corte: false })).toMatchObject({ clase: 'D', ajusta: false });
+    expect(decidirAlCierre(p(10, m({ cajon: 'recontar', contado: 6, final: 6 })))).toMatchObject({ clase: 'C0', ajusta: false });
   });
 });
