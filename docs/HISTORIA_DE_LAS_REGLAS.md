@@ -231,3 +231,38 @@ Después, para toda decisión visual/UI, leer [`DESIGN.md`](DESIGN.md). Un solo 
 Comparten: paleta Stone, sunset acción (`--action`), IA ember (mata morado `#8b5cf6` y azul `#2563EB`), dark **zinc `#111111` en Operations / espresso `#16130F` en Storefront** (mata `#000` puro), escala de radios. Tokens en [`libs/design-tokens/tokens.css`](libs/design-tokens/tokens.css) — **archivo único para las 3 apps**. No desviarse sin aprobación. En QA, marcar código que no respete `DESIGN.md`.
 
 Migración Operations (tokens.css): **pendiente de aprobación del diff** — plan documentado en sección "Plan de migración Operations" de `DESIGN.md`.
+
+---
+
+## Reglas 21–24 — «lo que se escribe obliga» (2026-12-08)
+
+> Agregadas la noche del primer inventario 13+13 real (La Piedad Abastos, folio `INV-2026-00027`), a
+> pedido de Edgar: *«necesito que sentemos un precedente hoy; necesitamos cambiar la forma de trabajar y
+> de ahora en adelante cada sesión aprenderá de nuestro error»*.
+
+**Cómo se ganaron.** El día del inventario aparecieron 26 errores (E1–E26) y salieron a producción
+22 commits del inventario con la gente contando, más 26 de otros temas. Al buscar la causa se encontró que
+**cada falla estaba escrita entre dos y cuatro días antes**:
+
+- un anexo del 4-dic, «por qué fallaron los inventarios y cómo el sistema nuevo no repite la falla»,
+  pedía un ensayo aprobado como candado de apertura y predecía que 27 de 28 contadores irían a recuento
+  completo;
+- los items de preparación del 6-dic decían que con las cuentas existentes no alcanzaba y que no se había
+  medido si el croquis correspondía al piso;
+- la tabla para decidir pieza por pieza quedó en borrador.
+
+Nada de eso frenó nada. La fase llegó al evento con 29 documentos (1.2 MB), 1,529 marcas ⛔/⭐ en el
+código del inventario y 2 de 24 items cerrados. De 18 commits de pantalla, 12 declararon algo sin ver o
+sin medir y salieron igual.
+
+**La lección de unidades** es el caso que muestra la regla 22. El factor del ERP coincide con el del
+catálogo en el 4.1 % de los casos, y eso estaba medido y escrito en los comentarios de «Contar», que lo
+cumplía: 16 de 3,116 capturas quedaron sin factor. «Recontar», construido un día después, sólo pedía la
+unidad base y fabricó diferencias falsas. El parche de esa noche para el tercer conteo repitió el olvido.
+
+**El mecanismo**, en una línea: generar es casi gratis para una sesión de Claude y poner atención es caro
+para una persona; sin un límite, lo importante se entierra, y una advertencia sin dueño ni consecuencia es
+un aviso, no un freno. Es la causa 3 de Yurécuaro («los controles avisaban en vez de frenar») viviendo en
+la forma de trabajar.
+
+Análisis completo: [bitácora del día](IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#por-qué-lo-escrito-no-frenó-nada--el-análisis-de-fondo). Mecanismo en el método: [`METODO_DE_TRABAJO.md` §5b](METODO_DE_TRABAJO.md).

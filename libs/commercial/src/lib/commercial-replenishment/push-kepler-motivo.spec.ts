@@ -18,6 +18,7 @@ const CAB = {
   kepler_sucursal: null, kepler_folio: null as string | null, wcode: '00', kepler_code: '00',
   prov_code: 'P1' as string | null, prov_name: 'THE KLASS', origen_kepler_code: null,
   wname: 'CEDIS', origen_name: null, approved_at: '2026-11-11T16:55:00Z',
+  oc_sucursal: null as string | null, oc_folio: null as string | null,
 };
 
 function armar(opts: { cab?: Partial<typeof CAB>; entregar?: () => Promise<unknown> } = {}) {
@@ -79,6 +80,42 @@ describe('[PQ.109] el envío a Kepler que no sale deja su motivo', () => {
     expect((await svc.pushToKepler(ID)).ya_estaba).toBe(true);
     expect(entregar).not.toHaveBeenCalled();
     expect(updates).toEqual([]);
+  });
+});
+
+describe('[PQ.174] la ligada a una OC de Kepler, o la que no está aprobada, no se escribe', () => {
+  // Medido el 2026-12-08: RQ-2026-03755 quedó ligada por `[PQ.69]` a 00/0007580 y la ficha seguía
+  // ofreciendo «Reintentar»; sólo el freno contra el duplicado la detenía. Escribirla = la compra dos veces.
+  it('⭐ ligada a su OC: se rechaza diciendo cuál, no se le habla al ERP y no se le escribe motivo', async () => {
+    const { svc, updates, entregar } = armar({ cab: { estado: 'ordered', oc_sucursal: '00', oc_folio: '0007580' } });
+    const err = await svc.pushToKepler(ID).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect((err as Error).message).toBe('La RQ-2026-02507 ya está ligada a la OC 0007580 de CEDIS en Kepler: no se vuelve a escribir.');
+    expect(entregar).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
+  });
+
+  it('NEGATIVA: aunque siga aprobada, con OC ligada tampoco sale (la guarda mira la OC, no el estado)', async () => {
+    const { svc, entregar } = armar({ cab: { oc_sucursal: '00', oc_folio: '0007580' } });
+    await expect(svc.pushToKepler(ID)).rejects.toBeInstanceOf(BadRequestException);
+    expect(entregar).not.toHaveBeenCalled();
+  });
+
+  it('una por aprobar o rechazada no se escribe: el botón no la ofrece y la ruta tampoco la acepta', async () => {
+    for (const estado of ['pending_approval', 'rejected', 'cancelled']) {
+      const { svc, updates, entregar } = armar({ cab: { estado } });
+      const err = await svc.pushToKepler(ID).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect((err as Error).message).toBe('La RQ-2026-02507 no está aprobada: sólo una requisición aprobada se escribe en Kepler.');
+      expect(entregar).not.toHaveBeenCalled();
+      expect(updates).toEqual([]);
+    }
+  });
+
+  it('CONTROL: la que ya salió sigue contestando «ya estaba» aunque esté ordenada (la idempotencia va primero)', async () => {
+    const { svc, entregar } = armar({ cab: { estado: 'ordered', kepler_folio: '0003172' } });
+    expect((await svc.pushToKepler(ID)).ya_estaba).toBe(true);
+    expect(entregar).not.toHaveBeenCalled();
   });
 });
 

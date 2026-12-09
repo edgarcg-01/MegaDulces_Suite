@@ -89,11 +89,19 @@ cont_de() { case "$1" in api) echo prod-api ;; worker) echo prod-worker ;; porta
 # `md` no tiene `logrotate` a mano para un usuario sin sudo, y una pasada cada 5 minutos escribe
 # todos los días para siempre. Un log sin tope es cómo el contenedor `backup` quedó sin `logging:`
 # y creció sin freno (`[OBS.7]`). 4,000 líneas son ~2 semanas de pasadas.
+#
+# ⛔ `[OPS.CD.2]` SE RECORTA EN SU LUGAR, NO CON `mv` (2026-12-09). El vigía abre este archivo con
+# `>>` ANTES de llamar a este guion y le pasa ese descriptor como salida. Con `mv` el recorte creaba
+# un archivo NUEVO y el descriptor seguía apuntando al viejo, ya borrado: **todo lo que esta pasada
+# escribía se perdía**. Medido el 2026-12-08 en `md`: el despliegue de `4a5d2fb12` dejó en el diario
+# sólo las dos líneas del vigía («desplegando» 23:53:49, «desplegado» 23:55:41) y ninguna propia; el
+# archivo quedó en 2,001 líneas. Reproducido aparte: con `mv`, 0 líneas de detalle; con `cat >`, 1.
+# Pasa una vez cada ~2 semanas, y siempre en una pasada que despliega algo.
 recortar_diario() {
   _log="${AUTO_DEPLOY_LOG:-$HOME/ops/prod/auto-deploy.log}"
   [ -f "$_log" ] || return 0
   if [ "$(wc -l < "$_log" 2>/dev/null || echo 0)" -gt 4000 ]; then
-    tail -n 2000 "$_log" > "$_log.tmp" 2>/dev/null && mv "$_log.tmp" "$_log"
+    tail -n 2000 "$_log" > "$_log.tmp" 2>/dev/null && cat "$_log.tmp" > "$_log" && rm -f "$_log.tmp"
   fi
 }
 recortar_diario
@@ -543,9 +551,10 @@ fi
 # causa comprobada de una caída, y un despliegue que no entra es infinitamente más barato que una
 # base de datos desalojada.
 #
-# El piso es 55 GB y no 49: el kubelet marca `DiskPressure` por debajo del **10% de `nodefs`**
-# (49 GB en los 492 de `md`), y un despliegue se come ~4 GB. Frenar en 49 sería frenar cuando ya
-# es tarde.
+# El piso es 55 GB: el kubelet desaloja por debajo del **5 % de `nodefs`** (`evictionHard`, leído
+# de `configz` el 2026-12-08; antes este comentario decía 10 %, y era falso), y un despliegue se
+# come ~4 GB. Desde [OPS.DISCO.5] (2026-12-08) `/` mide 749 GB: el 5 % son 37 GB y el piso queda
+# 18 GB por encima. Si el disco vuelve a crecer, este número se recalcula.
 PISO_DEPLOY_GB="${AUTO_DEPLOY_PISO_GB:-55}"
 libre_gb_ad() { df -BG --output=avail / 2>/dev/null | tail -1 | tr -dc '0-9'; }
 

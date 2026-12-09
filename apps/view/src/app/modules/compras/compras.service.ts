@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, WorkbookSkuSignals } from '@megadulces/contracts';
+import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, WorkbookSkuSignals } from '@megadulces/contracts';
 import type { OcDetalle } from './oc-kepler-pdf';
 
 /** Fase RA (ADR-030) — cliente del proyecto Compras: existencia crítica + requisiciones. */
@@ -893,6 +893,11 @@ export interface RequisitionDetail extends RequisitionRow {
    * tarda en verla en C; con esto la ficha no dice «sigue viva» mientras tanto. `null` = no se canceló desde aquí.
    */
   kepler_cancelacion?: { en: string; por: string | null; motivo: string } | null;
+  /**
+   * `[PQ.174]` Los documentos de Kepler que frenan su envío (mismo proveedor, sucursal y productos): la
+   * ficha ofrece ligarla a una de esas OC. `null`/ausente = no aplica; `[]` = se buscó y no hay ninguno.
+   */
+  ya_en_kepler?: RequisicionDocYaEnKeplerDto[] | null;
   /** `[RQ.2]` Días parada. Lo calcula el SERVIDOR, no el reloj del navegador (VP.0). */
   dias?: number;
   vigencia?: RequisitionVigencia | null;
@@ -1807,6 +1812,13 @@ export class ComprasService {
    */
   pushKepler(id: string): Observable<KeplerPushResult> {
     return this.http.post<KeplerPushResult>(`${this.base}/requisitions/${id}/push-kepler`, {});
+  }
+  /**
+   * `[PQ.174]` «Es la misma compra»: liga la requisición a una OC que ya está en Kepler y que la frena.
+   * 400 si esa OC no es una de las que la frenan; 409 si ya es de otra requisición.
+   */
+  ligarOcKepler(id: string, oc: { oc_sucursal: string; oc_folio: string }): Observable<RequisicionLigadaOcDto> {
+    return this.http.post<RequisicionLigadaOcDto>(`${this.base}/requisitions/${id}/ligar-oc-kepler`, oc);
   }
   /** `[AB.32]` El motivo es OBLIGATORIO si la pidió una sucursal (el servidor contesta 400 sin él). */
   reject(id: string, motivo?: string | null): Observable<{ id: string; estado: RequisitionEstado }> {

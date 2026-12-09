@@ -5,7 +5,8 @@ import {
   WorkbookSkuSignals,
   validarSeguimiento, coberturaAutoabastoSql, coberturaAutoabasto,
   KEPLER_REQUISITION_SINK_PORT, type KeplerRequisitionSinkPort, type KeplerLineaResuelta,
-  type AutoabastoEnvioKepler, conImpuestos, tasaImpuestos,
+  type AutoabastoEnvioKepler, conImpuestos, tasaImpuestos, warehouseName,
+  type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto,
 } from '@megadulces/contracts';
 
 /**
@@ -30,6 +31,7 @@ import { buscarLoteRepetido, mensajeLoteRepetido, type LoteRepetido } from './lo
 import { VENTANA_YA_PEDIDO_DIAS } from './ya-pedido-sucursal';
 import { cerrarTraspasosNoEjecutados } from './traspaso-no-ejecutado';
 import { limpiarComprasSinDocumento, INICIO_ENVIO_AUTOMATICO } from './compra-sin-documento';
+import { docsDeFila, docsYaEnKepler, docsYaEnKeplerSql, ligarAOcDeKepler, motivoYaEnKepler } from './ya-en-kepler';
 import { bajoReorden, frenadoPorReorden, segunReorden } from './faltante';
 import { FICHA_KEPLER_SQL } from './ficha-kepler';
 import { proveedorPedibleSql } from './proveedor-no-pedible';
@@ -724,6 +726,9 @@ interface CabeceraPushKepler {
   total_cost: string | number | null;
   kepler_sucursal: string | null;
   kepler_folio: string | null;
+  /** `[PQ.174]` Ligada a una OC de Kepler (a mano, por `[PQ.69]` o por la ficha): no se escribe. */
+  oc_sucursal?: string | null;
+  oc_folio?: string | null;
   wcode: string | null;
   kepler_code: string | null;
   prov_code: string | null;
@@ -5679,62 +5684,64 @@ export class CommercialReplenishmentService {
   }
 
   /**
-   * `[PQ.70]` **¿Kepler ya tiene esta compra, hecha a mano?** Subconsulta que devuelve los documentos
-   * (texto para `kepler_error`) o NULL. Pide `r` (la requisición), `w` (su almacén) y `s` (su
-   * proveedor). Un X-A-30/35 del mismo proveedor, en la misma sucursal, que trae **alguno de sus
-   * productos**, y que además:
-   *  · se capturó desde la aprobación, abierto o ya recibido (el freno de PQ.26: la gente la hizo a
-   *    mano porque la Suite no la mandaba), o
-   *  · sigue **abierto** (`c42` = saldo pendiente) y es de hasta 7 días antes de crearla.
-   *
-   * Medido el 2026-11-04 sobre las 76 compras que la Suite escribió desde el 27-oct: 2 repetían una
-   * requisición abierta hecha a mano (RQ-2026-01760 y -01762 → Morelia Abastos 0000013, $9,450).
-   * El freno anterior, sólo por proveedor y desde la aprobación, no veía la de un día antes. Y uno
-   * sin `c42` habría frenado RQ-2026-01881 por cuatro OC del 1-nov ya recibidas (`c43='F'`, saldo 0):
-   * pedir otra vez lo que ya llegó es decisión de Compras, no un duplicado en Kepler.
+   * `[PQ.70]` + `[PQ.174]` El freno contra el duplicado vive en `ya-en-kepler.ts` (módulo puro, probado
+   * contra una base real): devuelve los documentos uno por uno para que la ficha ofrezca ligar la
+   * requisición a la OC que ya está en Kepler, en vez de dejarla aprobada y en rojo para siempre.
    */
-  private yaEnKeplerSql(): string {
-    // [PQ.83] Cada documento dice QUIÉN lo hizo: la Suite lo firma como usuario SUITE y pone la RQ
-    // en la referencia (c11). El aviso decía «hecha fuera de la Suite» siempre, y RQ-2026-02269 se
-    // detuvo contra la requisición 0003143, que era la RQ-2026-02055 mandada por la propia Suite.
-    return `(SELECT string_agg(CASE btrim(k.c4::text) WHEN '35' THEN 'OC ' ELSE 'requisición ' END
-                               || btrim(k.c6) || ' del ' || to_char(k.c9::date, 'DD-MM')
-                               || CASE WHEN upper(btrim(COALESCE(k.c67, ''))) = 'SUITE'
-                                       THEN ' (la mandó la Suite' || COALESCE(' con la ' || NULLIF(btrim(k.c11), ''), '') || ')'
-                                       ELSE ' (capturada en Kepler)' END, ', ' ORDER BY k.c6)
-               FROM kepler_ods.kdm1 k
-              WHERE k.sucursal = w.kepler_code AND k.c2 = 'X' AND k.c3 = 'A' AND btrim(k.c4::text) IN ('30', '35')
-                AND (k.c9::date >= r.approved_at::date
-                     OR (COALESCE(k.c42, 0) > 0 AND k.c9::date >= r.created_at::date - 7))
-                AND (btrim(k.c10) = s.code OR upper(btrim(k.c32)) = upper(s.name))
-                AND EXISTS (SELECT 1
-                              FROM kepler_ods.kdm2 kl
-                              JOIN commercial.purchase_requisition_lines rl
-                                ON rl.tenant_id = r.tenant_id AND rl.requisition_id = r.id AND COALESCE(rl.final_qty, 0) > 0
-                              JOIN catalog.products p ON p.tenant_id = rl.tenant_id AND p.id = rl.product_id
-                             WHERE kl.sucursal = k.sucursal AND kl.c1 = k.c1 AND kl.c2 = k.c2 AND kl.c3 = k.c3
-                               AND kl.c4 = k.c4 AND kl.c6 = k.c6 AND btrim(kl.c8) = btrim(p.sku)))`;
+  private async frenoYaEnKepler(id: string): Promise<string | null> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const docs = await docsYaEnKepler(trx, tenantId, id);
+      if (!docs.length) return null;
+      const motivo = motivoYaEnKepler(docs);
+      await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).update({ kepler_error: motivo });
+      return motivo;
+    });
   }
-  /** `[PQ.70]` Lo que queda escrito en `kepler_error` cuando el freno detiene el envío. */
-  private motivoYaEnKepler(docs: string): string {
-    // [PQ.83] Ya no afirma «hecha fuera de la Suite»: cada documento lo dice. Y si ésta REEMPLAZA a
-    // aquélla, reintentar no basta: el freno la volvería a detener mientras la otra siga abierta.
-    return `No se envió: Kepler ya tiene ${docs}, del mismo proveedor en esta sucursal y con productos de esta requisición. Si es la misma compra, no hay que hacer nada más. Si ésta la reemplaza, cancela aquélla en Kepler y reintenta desde la ficha.`;
+
+  /**
+   * `[PQ.174]` **«Es la misma compra»: la requisición se liga a la OC que ya está en Kepler.** La salida
+   * del freno: sólo a una OC que el freno encontró y que nadie más tiene ligada (la regla y sus
+   * mensajes viven en `ligarAOcDeKepler`). 400 si no aplica o la OC no es candidata; 409 si la OC ya es
+   * de otra requisición, también cuando otra la gana en el mismo instante (índice único).
+   */
+  async ligarOcDeKepler(id: string, oc?: { sucursal?: string; folio?: string }): Promise<RequisicionLigadaOcDto> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const userId = this.tenantCtx.get()?.userId ?? null;
+    if (!UUID_RX.test(id)) throw new BadRequestException('id inválido');
+    let res: Awaited<ReturnType<typeof ligarAOcDeKepler>>;
+    try {
+      res = await this.tk.run((trx) => ligarAOcDeKepler(trx, tenantId, id,
+        { sucursal: String(oc?.sucursal ?? ''), folio: String(oc?.folio ?? '') }, userId));
+    } catch (e: unknown) {
+      if ((e as { code?: string })?.code === '23505') {
+        throw new ConflictException(`La OC ${String(oc?.folio ?? '').trim()} se acaba de ligar a otra requisición: vuelve a abrir ésta.`);
+      }
+      throw e;
+    }
+    if (!res.ok) {
+      if (res.codigo === 'no_existe') throw new NotFoundException(res.mensaje);
+      if (res.codigo === 'ligada') throw new ConflictException(res.mensaje);
+      throw new BadRequestException(res.mensaje);
+    }
+    this.logger.log(`[PQ.174] ${res.folio} ligada a la OC ${res.oc_sucursal}/${res.oc_folio} de Kepler por ${userId ?? 'sin usuario'}`);
+    return { id: res.id, folio: res.folio, estado: 'ordered', oc_sucursal: res.oc_sucursal, oc_folio: res.oc_folio };
   }
+
   private async reintentarKepler(tenantId: string): Promise<void> {
     if (!this.keplerSink) return;
     try {
       const ahora = Date.now();
       const filas = (await this.tk.run(async (trx) => (await trx.raw(
-        `SELECT r.id, r.kepler_error, ${this.yaEnKeplerSql()} AS ya_en_kepler
+        `SELECT r.id, r.kepler_error, ${docsYaEnKeplerSql()} AS ya_en_kepler
            FROM commercial.purchase_requisitions r
            JOIN commercial.warehouses w ON w.tenant_id = r.tenant_id AND w.id = r.warehouse_id
            LEFT JOIN catalog.suppliers s ON s.tenant_id = r.tenant_id AND s.id = r.supplier_id
           WHERE r.tenant_id = ? AND r.estado = 'approved' AND r.source_type = 'supplier'
-            AND r.kepler_folio IS NULL AND r.approved_at >= '2026-10-27'
-          ORDER BY r.approved_at LIMIT 200`, [tenantId])).rows)) as Array<{ id: string; kepler_error: string | null; ya_en_kepler: string | null }>;
+            AND r.kepler_folio IS NULL AND r.oc_folio IS NULL AND r.approved_at >= '2026-10-27'
+          ORDER BY r.approved_at LIMIT 200`, [tenantId])).rows)) as Array<{ id: string; kepler_error: string | null; ya_en_kepler: unknown }>;
       const avisos = filas.filter((f) => f.ya_en_kepler)
-        .map((f) => ({ id: f.id, motivo: this.motivoYaEnKepler(f.ya_en_kepler as string) }))
+        .map((f) => ({ id: f.id, motivo: motivoYaEnKepler(docsDeFila(f.ya_en_kepler)) }))
         .filter((a) => a.motivo !== filas.find((f) => f.id === a.id)?.kepler_error);
       if (avisos.length) {
         await this.tk.run(async (trx) => {
@@ -5871,12 +5878,21 @@ export class CommercialReplenishmentService {
       // tarda uno o dos minutos en verla en C; sin esto, la ficha diría «en Kepler sigue viva» de algo que la
       // Suite acaba de cancelar. Sin la migración 20261114120335 no hay columna, ni renglones que leer.
       const kepler_cancelacion = await leerCancelacionKeplerDeRequisicion(trx, tenantId, id);
+      // `[PQ.174]` Los documentos de Kepler que frenan su envío, para ofrecer «Es la misma compra». `null` =
+      // no aplica (no es una compra aprobada que espera su documento) o esta base no tiene la réplica;
+      // `[]` = se buscó y no hay ninguno.
+      let ya_en_kepler: RequisicionDocYaEnKeplerDto[] | null = null;
+      if (header.estado === 'approved' && header.source_type !== 'branch' && !header.kepler_folio && !header.oc_folio
+          && (await trx.raw(`SELECT to_regclass('kepler_ods.kdm1') AS t`)).rows[0]?.t) {
+        ya_en_kepler = await docsYaEnKepler(trx, tenantId, id);
+      }
       return {
         ...header, lines, dias, vigencia: vig, bajadas, origen, lote, ...impuestos,
         purchase_order_id: po?.id ?? null, purchase_order_folio: po?.folio ?? null,
         oc_cancelada,
         en_kepler,
         kepler_cancelacion,
+        ya_en_kepler,
       };
     });
   }
@@ -6080,20 +6096,7 @@ export class CommercialReplenishmentService {
       // `[PQ.70]` El primer envío no tenía freno: sólo el reintento. Si Kepler ya tiene esta compra
       // hecha a mano, no se escribe y se deja dicho. ⭐ 2026-12-02: el botón «Reintentar» TAMBIÉN pasa
       // por el freno — ahora vive dentro de `pushToKepler`, que es por donde pasan los tres caminos.
-      const ya = await this.tk.run(async (trx) => {
-        const tenantId = this.tenantCtx.requireTenantId();
-        const fila = (await trx.raw(
-          `SELECT ${this.yaEnKeplerSql()} AS ya_en_kepler
-             FROM commercial.purchase_requisitions r
-             JOIN commercial.warehouses w ON w.tenant_id = r.tenant_id AND w.id = r.warehouse_id
-             LEFT JOIN catalog.suppliers s ON s.tenant_id = r.tenant_id AND s.id = r.supplier_id
-            WHERE r.tenant_id = ? AND r.id = ? AND r.source_type = 'supplier' AND r.kepler_folio IS NULL`,
-          [tenantId, id])).rows[0] as { ya_en_kepler: string | null } | undefined;
-        if (!fila?.ya_en_kepler) return null;
-        const motivo = this.motivoYaEnKepler(fila.ya_en_kepler);
-        await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).update({ kepler_error: motivo });
-        return motivo;
-      });
+      const ya = await this.frenoYaEnKepler(id);
       if (ya) return { estado: 'no_salio', motivo: ya };
       const r = await this.pushToKepler(id, { duplicadoYaRevisado: true });
       return { estado: r.ya_estaba ? 'ya_estaba' : 'entregada', folio: r.kepler?.folio ?? undefined };
@@ -6292,19 +6295,7 @@ export class CommercialReplenishmentService {
     // reintento automático y botón). Quien ya lo revisó pasa `duplicadoYaRevisado` para no pagar la
     // consulta dos veces.
     if (!opts?.duplicadoYaRevisado) {
-      const ya = await this.tk.run(async (trx) => {
-        const fila = (await trx.raw(
-          `SELECT ${this.yaEnKeplerSql()} AS ya_en_kepler
-             FROM commercial.purchase_requisitions r
-             JOIN commercial.warehouses w ON w.tenant_id = r.tenant_id AND w.id = r.warehouse_id
-             LEFT JOIN catalog.suppliers s ON s.tenant_id = r.tenant_id AND s.id = r.supplier_id
-            WHERE r.tenant_id = ? AND r.id = ? AND r.source_type = 'supplier' AND r.kepler_folio IS NULL`,
-          [tenantId, id])).rows[0] as { ya_en_kepler: string | null } | undefined;
-        if (!fila?.ya_en_kepler) return null;
-        const motivo = this.motivoYaEnKepler(fila.ya_en_kepler);
-        await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).update({ kepler_error: motivo });
-        return motivo;
-      });
+      const ya = await this.frenoYaEnKepler(id);
       if (ya) throw new BadRequestException(ya);
     }
 
@@ -6316,7 +6307,7 @@ export class CommercialReplenishmentService {
         .where({ 'r.tenant_id': tenantId, 'r.id': id })
         .leftJoin('commercial.warehouses as sw', (j) => j.on('sw.tenant_id', 'r.tenant_id').andOn('sw.id', 'r.source_warehouse_id'))
         .select('r.id', 'r.folio', 'r.estado', 'r.source_type', 'r.total_cost',
-          'r.kepler_sucursal', 'r.kepler_folio',
+          'r.kepler_sucursal', 'r.kepler_folio', 'r.oc_sucursal', 'r.oc_folio',
           'w.code as wcode', 'w.kepler_code', 'sup.code as prov_code', 'sup.name as prov_name',
           // `[KR.10]` El ORIGEN del traspaso: ahí se crea el pedido, y el destino va de `TI###`.
           'sw.kepler_code as origen_kepler_code', 'w.name as wname', 'sw.name as origen_name', 'r.approved_at')
@@ -6346,6 +6337,17 @@ export class CommercialReplenishmentService {
 
     // 2. Idempotencia: si ya salió, no se vuelve a escribir.
     if (cab.kepler_folio) return { ya_estaba: true, kepler: { sucursal: cab.kepler_sucursal, folio: cab.kepler_folio } };
+    // ⛔ `[PQ.174]` Ni la ligada a una OC de Kepler ni la que no está aprobada se escriben. Hasta el
+    // 2026-12-08 «Reintentar» salía también en una requisición ya ligada a la OC que alguien capturó a
+    // mano (RQ-2026-03755 → 00/0007580, ligada por `[PQ.69]`): sólo el freno la detenía, y escribirla
+    // habría hecho nacer la compra dos veces. Tampoco pasa una por aprobar o rechazada: el botón no
+    // las ofrece, pero la ruta las aceptaba. No se toca `kepler_error`: no es un envío que falló.
+    if (cab.oc_folio) {
+      throw new BadRequestException(`La ${cab.folio} ya está ligada a la OC ${cab.oc_folio} de ${warehouseName(cab.oc_sucursal)} en Kepler: no se vuelve a escribir.`);
+    }
+    if (cab.estado !== 'approved') {
+      throw new BadRequestException(`La ${cab.folio} no está aprobada: sólo una requisición aprobada se escribe en Kepler.`);
+    }
 
     // 3. Frenos. Cada uno existe porque su ausencia escribe basura en el ERP.
     // `[KR.10]` Compra y traspaso son DOS documentos distintos de Kepler, no el mismo con otro

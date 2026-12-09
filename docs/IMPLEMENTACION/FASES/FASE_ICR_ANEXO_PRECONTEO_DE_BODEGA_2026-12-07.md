@@ -180,7 +180,7 @@ pieza A.
 | `[ICR.PB.1]` | La bodega partida en ubicaciones con etiqueta en el croquis de cada tienda, más «Recibido después» | Operación + croquis | S | — |
 | `[ICR.PB.2]` | Bodega reservada por tipo de ubicación (§3b, pieza A): la columna en la asignación, la cola que la respeta, «Reservar» al armar el equipo y la reserva en el panel con «Quitar reserva». Con prueba contra base real: nadie sin reserva recibe un anaquel reservado, dos personas a la vez, y la negativa (quitar el filtro pone la prueba en rojo) | C0–C3 | S | PB.1 en la tienda (en código, no) |
 | `[ICR.PB.3]` | ✅ Leído el 2026-12-07: foto y corte son el mismo instante por construcción (`openCount`). Precontar exige el folio en dos tiempos (§3b, B1) | C0 | — | — |
-| `[ICR.PB.4]` | Preconteo con el folio en dos tiempos (B1): abrir sin foto, cortar con foto, capturas sólo en lo reservado; la muestra y el barrido del preconteo antes de sellar; «Confirma el sello» en «Contar»; el alto temprano sin los veredictos del preconteo; los escenarios nuevos en el simulador | C0–C3 | M–L | PB.2, PB.5 y firma |
+| `[ICR.PB.4]` | 🔨 **En local: backend `11f2807f6` y pantalla `3c1355fff` (§10).** Preconteo con el folio en dos tiempos (B1): abrir sin foto, cortar con foto, capturas sólo en lo reservado; la muestra y el barrido del preconteo antes de sellar; «Confirma el sello» en «Contar»; el alto temprano sin los veredictos del preconteo; los escenarios nuevos en el simulador | C0–C3 | M–L | PB.2, PB.5 y firma |
 | `[ICR.PB.5]` | La medición del 8 (§6): tiempo y exactitud de bodega contra piso | Medición | S | El 8 |
 
 ## 9. Decisiones de Edgar
@@ -196,6 +196,60 @@ pieza A.
 | D-PB7 | **Quien preconteó, ¿cuenta anaqueles el día del inventario?** | no · sí | No: confirma sellos de otros y recuenta (nunca lo suyo). Así su muestra es una sola y el modelo no cambia |
 | D-PB8 | **¿Qué tipos de ubicación se pueden reservar?** | sólo bodega · cualquiera | Cualquiera (bodega, andén, dañado…): el mecanismo es el mismo y el capitán elige |
 
+## 10. Construido (2026-12-07) y cómo cambia la operación
+
+> Pedido de Edgar: *«necesito que ya se construya la pre-captura de bodega y se analice como involucra la
+> operatividad actual»*. Está **en código y probado contra una base local** (commits `11f2807f6` backend y `3c1355fff` pantalla, sin empujar).
+> **No se usa el 8**: no se suelta ese día y la prueba contra prod quedó NO MEDIDA (abajo).
+
+### Qué hace el sistema
+
+1. **Abrir en preconteo.** Un 13+13 total se abre «en preconteo»: el folio existe, pero sin foto de Kepler, sin
+   hora de corte y **sin congelar la tienda**. Se vende y se recibe normal.
+2. **Sólo cuenta la bodega, y sólo quien la tiene reservada.** La cola le da a esas personas únicamente anaqueles
+   cuyos niveles son **todos** de bodega. Quien no tiene reserva ve «este inventario está en preconteo». Una captura
+   fuera de la bodega, o sin decir el nivel, se rechaza. El sistema no manda recuentos todavía: no hay contra qué.
+3. **Cortar.** El día del inventario el capitán corta: en ese instante se toma la foto de Kepler, se congela y empieza
+   el conteo general. Lo preconteado conserva lo que se contó, y su teórico es el del corte (no el del día anterior).
+4. **Revisar el sello.** Cada anaquel preconteado espera a que **otra persona** diga si su sello sigue intacto. Quien
+   lo contó no puede revisarlo. **Intacto**: vale lo contado. **Roto**: lo contado se borra y el anaquel vuelve a la
+   cola para contarse otra vez.
+5. **El acta no se firma** mientras quede un sello sin revisar.
+
+### Cómo cambia el trabajo de cada quien
+
+| Quién | Hoy | Con preconteo |
+|---|---|---|
+| **Capitán, día anterior** | — | Abre el folio en preconteo y reserva la bodega a 2 o 3 personas. Antes de que se selle, pide que se surta el piso desde la bodega |
+| **Contadores de bodega, día anterior** | — | Cuentan la bodega y sellan cada anaquel al cerrarlo (cinta o etiqueta, sin cantidad) |
+| **Almacén y recibo, entre el preconteo y el corte** | Reciben a la bodega | ⛔ **Nada entra ni sale de la bodega sellada.** Lo que llegue va a la ubicación «Recibido después» (PB.1). Lo que el piso necesite se surte **antes** de sellar |
+| **Capitán, día del inventario** | Abre el folio | **Corta**: así arranca el día |
+| **Supervisores o recontadores, día del inventario** | — | Revisan los sellos, uno por uno: intacto o roto. En La Piedad serían hasta 28 anaqueles |
+| **Contadores del día** | Cuentan todo | Cuentan el piso. La bodega sólo se toca si un sello estaba roto |
+
+### Lo que la prueba encontró y hay que decidir
+
+- ⚠️ **La muestra de quien preconteó se hace el día del inventario, no antes de sellar** (D-PB5 recomendaba antes).
+  Para muestrear hay que abrir anaqueles sellados. Opciones: (a) revisar todos los sellos **antes** de soltar la
+  muestra, o (b) hacer la muestra el día anterior (es más código: el motor hoy no reparte sin corte). Recomendación: (a).
+- ⚠️ **Un recuento dirigido sobre un producto de bodega también abre el sello.** Es normal: el sello sólo protege
+  hasta que alguien lo revisa.
+- ⚠️ **Quien preconteó ya terminó su trabajo cuando empieza el día** (D-PB7). Si un sello sale roto, su anaquel sigue
+  reservado a la bodega y nadie del día la tiene: **la cola lo deja sin dueño**. El capitán tiene que reservar la
+  bodega a alguien del día, o usar «Quitar reserva». La pantalla todavía no lo avisa.
+- ✅ **Anaqueles mixtos (piso y bodega en el mismo anaquel): en La Piedad no hay.** Medido en prod, sólo lectura: 91
+  anaqueles, 28 de bodega pura (pasillos BA a BF) y ninguno mixto. Si otra tienda los tiene, esos se cuentan el día.
+- ✅ **La foto del corte es rápida.** El libro de La Piedad se lee en una fracción de segundo.
+
+### Lo que falta para usarlo
+
+1. ~~La pantalla~~ **hecha** (`3c1355fff`): casilla «Contar la bodega un día antes» en «Abrir folio», «Cortar y empezar el inventario» y «Sellos por revisar» en el panel 13+13. Sin validación visual.
+2. **PB.1 en la tienda**: la ubicación «Recibido después» y la etiqueta de cada anaquel de bodega.
+3. **La prueba contra prod.** Edgar la autorizó (en una transacción que se revierte), pero el usuario de base de datos
+   de esta laptop es **de sólo lectura por diseño** y no puede escribir en ninguna tabla. Correrla pide la credencial
+   de `md`. Es decisión de Edgar: no se cambia una credencial por cuenta propia.
+4. **Empujar, aplicar la migración en prod y soltar.** Nada de esto el 8.
+
 ## Bitácora
 
 | Fecha | Qué | Quién |
@@ -205,3 +259,4 @@ pieza A.
 | 2026-12-07 | **Pieza A, pantalla, en local:** en «Quién cuenta», sólo para el inventario total, el campo «Bodega reservada para»; sus opciones son los contadores ya elegidos, se guarda después de ellos y cambiarlo también pregunta antes de descartar. Probado: 13 de 13 en las reglas de la pantalla; las 5 pruebas de la página que cargan el componente quedan NO MEDIDAS en esta máquina (le falta una dependencia; las corre el CI). Sin validación visual. Falta la reserva en el panel del supervisor con «Quitar reserva», y aplicar la migración antes de soltar la pantalla | Claude, pedido por Edgar |
 | 2026-12-07 | **Pieza A, panel del supervisor, en local:** en el panel 13+13, «Personas» dice quién cuenta la bodega, y «Quitar reserva» la suelta para quien siga contando (sólo con la llave de asignar y el folio vivo; quien ya terminó no vuelve a recibir anaqueles, y el panel lo dice). Probado: 17 de 17 con 4 mutaciones en rojo; una de ellas quedó verde la primera vez y la prueba se apretó. Sin validación visual. Ese mismo día, a pedido de Edgar, se borró en prod la única ubicación de bodega de La Piedad Abastos (BA011, vacía y sin referencias): el 8 la bodega se cuenta de palabra (§7) | Claude, pedido por Edgar |
 | 2026-12-07 | Empujado en `8e6ac6785` (pedido de Edgar) y migración `20261207103703` aplicada en prod: la columna y su restricción existen y ningún contador tiene reserva. La pantalla llega a prod cuando alguien suelte; no el 8. Sin reserva la cola no cambia | Claude, pedido por Edgar |
+| 2026-12-07 | **PB.4, backend, en local** (`11f2807f6`, pedido de Edgar: «que ya se construya»): abrir en preconteo, cortar y revisar el sello; §10 con cómo cambia la operación. Probado contra base local: 5 de 5, y la negativa (sin la regla de la reserva) pone 4 en rojo. La corrida contra prod, autorizada por Edgar, quedó NO MEDIDA: el usuario de la laptop es de sólo lectura. Medido en prod: La Piedad, 28 de 91 anaqueles de bodega pura y ninguno mixto | Claude, pedido por Edgar |

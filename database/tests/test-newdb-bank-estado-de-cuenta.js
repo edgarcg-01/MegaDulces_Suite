@@ -55,8 +55,17 @@ for (const [pedido, exportsStub] of Object.entries(STUBS)) {
   stubIds[pedido] = id;
 }
 const resolveOriginal = Module._resolveFilename;
+// Los subpaths de contratos (`@megadulces/contracts/finance/clabe`) siguen la convención del repo: `libs/contracts/src/<dominio>/<nombre>.contract.ts`.
+// Sin esto, la prueba revienta en cuanto una dependencia del servicio importa uno (visto el 2026-12-08: el armador de pagos importa `finance/clabe`).
+const RAIZ_PRUEBA = path.resolve(__dirname, '..', '..');
 Module._resolveFilename = function resolver(pedido, ...resto) {
-  return stubIds[pedido] || resolveOriginal.call(this, pedido, ...resto);
+  if (stubIds[pedido]) return stubIds[pedido];
+  const sub = /^@megadulces\/contracts\/([a-z-]+)\/([a-z0-9-]+)$/.exec(pedido);
+  if (sub) {
+    const f = path.join(RAIZ_PRUEBA, 'libs/contracts/src', sub[1], `${sub[2]}.contract.ts`);
+    if (require('fs').existsSync(f)) return f;
+  }
+  return resolveOriginal.call(this, pedido, ...resto);
 };
 
 const knexLib = require('knex');
@@ -122,10 +131,20 @@ async function faltantes(db) {
 }
 
 async function limpiar(admin) {
+  // Lo que siembra [BFU.2.5] con llave única propia: va ANTES del `return`, porque si las cuentas ya se borraron estos
+  // renglones quedan sueltos y la siguiente corrida choca con su llave (visto el 2026-12-08 al correrla tres veces seguidas).
+  await admin('finance.payment_program').where({ tenant_id: MEGA, client_uuid: 'prueba-bfu25' }).del();
+  await admin('finance.bank_capture_inbox').where('from_phone', 'like', 'prueba-bfu25%').del();
   const ids = (await admin('finance.bank_accounts').where('alias', 'like', `${ALIAS}%`).select('id')).map((r) => r.id);
   if (!ids.length) return;
+  await admin('finance.payment_allocations').whereIn('paid_bank_movement_id', admin('finance.bank_movements').whereIn('bank_account_id', ids).select('id')).del();
   await admin('finance.bank_statement_lines').whereIn('bank_account_id', ids).del();
   await admin('finance.bank_statement_files').whereIn('bank_account_id', ids).del();
+  // La confirmación de ContPAQi que siembra [BFU.2.5] apunta al movimiento: sin borrarla antes, la siguiente corrida no
+  // arranca (FK `pago_confirmaciones_bank_movement_id_foreign`, visto al correrla dos veces seguidas el 2026-12-08).
+  if ((await admin.raw("select to_regclass('contpaqi.pago_confirmaciones') r")).rows[0].r) {
+    await admin('contpaqi.pago_confirmaciones').whereIn('bank_movement_id', admin('finance.bank_movements').whereIn('bank_account_id', ids).select('id')).del();
+  }
   // El libro de [10] y [11]: sin esto, borrar la cuenta choca con su FK (y el `catch` lo callaba).
   await admin('finance.bank_movements').whereIn('bank_account_id', ids).del();
   await admin('finance.bank_statements').whereIn('bank_account_id', ids).del();
@@ -460,7 +479,9 @@ async function completo(urlAdmin, urlRuntime) {
         category_id: await catId('cobranza'), classified_by: 'manual' }).returning('id');
       const LIGADO = stP.id ?? stP;
       const SIN_PAR = (await admin('finance.bank_movements').where({ client_uuid: 'prueba-cb73-sinp-6' }).first('id')).id;
-      const [lote] = await admin('finance.payment_calendar_lots').insert({ tenant_id: MEGA, lot_date: '2026-10-05' }).returning('id');
+      // El lote es único por (tenant, día): si una corrida anterior lo dejó, se reusa (la prueba tiene que poder correrse dos veces).
+      const [lote] = await admin('finance.payment_calendar_lots').insert({ tenant_id: MEGA, lot_date: '2026-10-05' })
+        .onConflict(['tenant_id', 'lot_date']).merge(['lot_date']).returning('id');
       await admin('finance.payment_allocations').insert({ tenant_id: MEGA, lot_id: lote.id ?? lote, classification: 'gasto', paid_bank_movement_id: LIGADO });
       await admin('finance.bank_capture_inbox').insert({ tenant_id: MEGA, from_phone: 'prueba-bfu25', bank_movement_id: LIGADO });
       await admin('finance.bank_capture_inbox').insert({ tenant_id: MEGA, from_phone: 'prueba-bfu25-sin', bank_movement_id: SIN_PAR });
@@ -671,6 +692,25 @@ async function completo(urlAdmin, urlRuntime) {
       check(r3.cambios === 1 && t3.code === null && t3.classified_by === 'banco' && !!t3.category_reason,
         `⛔ si el pareo se va, la categoría del documento se va y queda el motivo (${t3.code}/${t3.classified_by}/${t3.category_reason})`);
       noMedido('[BFU.7.4] la cuenta contable (kdxf → kdm6) necesita el ODS de Kepler: aquí sólo el traspaso y los motivos; en prod se mide antes/después');
+
+      // [CB.131.2] El SPEI que el banco devolvió: la salida SIN documento casa con su regreso; su gemela con traspaso, no.
+      // (El caso de prod del 20-nov: dos SPEI iguales a Santander el mismo día, uno con su traspaso en Kepler.)
+      const DEVUELTA = idDe(await retiro(342, { amount_out: 340, concept: 'SPEI ENVIADO SANTANDER/0000001 014 S11', client_uuid: 'prueba-cb1312-devuelta' }));
+      const GEMELA = idDe(await retiro(343, { amount_out: 340, concept: 'SPEI ENVIADO SANTANDER/0000002 014 S10', client_uuid: 'prueba-cb1312-gemela' }));
+      await pareo(GEMELA, 'N-A-26', 'PRB0004');
+      const REGRESO = idDe((await admin('finance.bank_movements').insert({ tenant_id: MEGA, statement_id: stDep.id, bank_account_id: DEP,
+        movement_date: '2026-11-15', concept: 'SPEI DEVUELTOSANTANDER/0000001 014 S11', amount_in: 340, amount_out: 0, client_uuid: 'prueba-cb1312-regreso',
+        classified_by: 'banco', sync_source: 'banco', source_file: 'banco' }).returning('id'))[0]);
+      const idsDev = [DEVUELTA, GEMELA, REGRESO];
+      const antesDev = await de(DEVUELTA);
+      await comoApp((trx) => aplicarMotorDeCategoria(trx, idsDev, { hoy: '2026-11-20' }));
+      const dv = await de(DEVUELTA), gm = await de(GEMELA), rg = await de(REGRESO);
+      check(antesDev.code === null, `CONTROL: antes de correr el motor, la salida devuelta no tiene categoría (${antesDev.code})`);
+      check(dv.code === 'devolucion_spei' && dv.category_evidence?.par === REGRESO && dv.category_reason === null,
+        `[CB.131.2] la salida sin documento casa con su regreso: «devolución», con el par en la evidencia (${dv.code}/${JSON.stringify(dv.category_evidence)})`);
+      check(gm.code === 'traspaso_entre_cuentas' && gm.classified_by === 'documento',
+        `[CB.131.2] ⛔ su gemela con traspaso en Kepler no se toca: manda el documento (${gm.code}/${gm.classified_by})`);
+      check(rg.code === 'devolucion_spei', `[CB.131.2] el regreso sigue siendo devolución, por su texto (${rg.code})`);
 
       // [BFU.7.6] El diagnóstico dice la cobertura del motor: con categoría + por resolver + sin motivo = la descarga,
       // contrastado contra un conteo aparte. Se lee como app_runtime (RLS) por el mismo servicio que usa la pantalla.

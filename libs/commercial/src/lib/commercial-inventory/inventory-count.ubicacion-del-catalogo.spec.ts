@@ -40,6 +40,12 @@ import { join } from 'node:path';
 const FUENTE = readFileSync(join(__dirname, 'inventory-count.service.ts'), 'utf8')
   .split(String.fromCharCode(13))
   .join('');
+/** `[ICR.PB.4]` La foto del libro del folio total vive aquí: la comparten abrir y cortar un preconteo. */
+const FOTO = readFileSync(join(__dirname, 'preconteo.ts'), 'utf8').split(String.fromCharCode(13)).join('');
+const fotoDelLibro = (src: string) => {
+  const i = src.indexOf('export async function sembrarFotoDelLibro(');
+  return i < 0 ? '' : src.slice(i, src.indexOf('\n}\n', i));
+};
 
 /** El cuerpo de un método del servicio, del `async <nombre>(` al `async ` siguiente. */
 function metodo(src: string, nombre: string): string {
@@ -120,13 +126,18 @@ describe('[IC.UB1] la ubicación sale del catálogo de /almacen/ubicaciones', ()
     // ramas que siembran `un.expected`, y cada una tiene que sembrar la ubicación vacía. Se fija
     // por rama, no por conteo global: un total que copiara la ubicación y un cíclico que dejara
     // de sembrar sumarían «2» igual.
-    const libro = rama(seed, "stockSource === 'erp_libro'", "stockSource === 'erp'");
+    // `[ICR.PB.4]` La rama `erp_libro` delega en `sembrarFotoDelLibro` (preconteo.ts): la MISMA foto abre un
+    // folio total y corta uno preconteado. Se fija que la rama delegue y que la foto siembre la ubicación vacía.
+    const libroRama = rama(seed, "stockSource === 'erp_libro'", "stockSource === 'erp'");
+    const libro = fotoDelLibro(FOTO);
     const erp = rama(seed, "stockSource === 'erp'", "stockSource === 'inventory'");
-    expect(libro, 'no se encontró la rama del folio total (erp_libro)').toContain('analytics.v_inventory_count_book');
+    expect(libroRama, 'la rama del folio total (erp_libro) no usa la foto compartida').toContain('sembrarFotoDelLibro(');
+    expect(libro, 'no se encontró la foto del folio total (erp_libro)').toContain('analytics.v_inventory_count_book');
+    expect(libro).not.toContain('p.location');
     expect(erp, 'no se encontró la rama del cíclico (erp)').toContain('analytics.v_erp_stock_on_hand');
     expect(libro.split('NULL::text, un.expected').length - 1, 'el total no siembra la ubicación vacía').toBe(1);
     expect(erp.split('NULL::text, un.expected').length - 1, 'el cíclico no siembra la ubicación vacía').toBe(1);
-    expect(seed.split('NULL::text, un.expected').length - 1).toBe(2);
+    expect(seed.split('NULL::text, un.expected').length - 1).toBe(1);
     expect(seed.split('NULL::text, s.quantity').length - 1).toBe(1);
     // La rama de `inventory.warehouse_stock` tampoco siembra ubicación.
     expect(seed).toContain("ws.sku, NULL, ws.quantity");
@@ -142,11 +153,11 @@ describe('[IC.UB1] la ubicación sale del catálogo de /almacen/ubicaciones', ()
 
   it('PRUEBA NEGATIVA — si SÓLO el folio total vuelve a copiar la ubicación, su rama lo ve', () => {
     const seed = metodo(FUENTE, 'openCount');
-    // Muta la PRIMERA aparición: la de la rama `erp_libro` (va antes que la del cíclico).
-    const mutante = seed.replace('NULL::text, un.expected', 'p.location, un.expected');
-    expect(mutante, 'la mutación no aplicó').not.toBe(seed);
-    const libro = rama(mutante, "stockSource === 'erp_libro'", "stockSource === 'erp'");
-    const erp = rama(mutante, "stockSource === 'erp'", "stockSource === 'inventory'");
+    // `[ICR.PB.4]` La foto del total vive en preconteo.ts: se muta ESA, y el cíclico (en el servicio) no se toca.
+    const mutante = FOTO.replace('NULL::text, un.expected', 'p.location, un.expected');
+    expect(mutante, 'la mutación no aplicó').not.toBe(FOTO);
+    const libro = fotoDelLibro(mutante);
+    const erp = rama(seed, "stockSource === 'erp'", "stockSource === 'inventory'");
     expect(libro.split('NULL::text, un.expected').length - 1).toBe(0);
     expect(libro).toContain('p.location');
     // CONTROL: la del cíclico sigue intacta (la negativa no la tocó).

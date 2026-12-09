@@ -4068,6 +4068,8 @@ export interface InventoryCountSession {
   id: string;
   user_id: string;
   username: string | null;
+  /** `[ICR.UI.17]` El nombre de la persona (`identity.users.nombre`). Ausente en un deploy viejo. */
+  nombre?: string | null;
   pass: number;
   started_at: string;
   finished_at: string | null;
@@ -4183,7 +4185,8 @@ export interface MapaDelConteo {
 
 export interface TomarSiguienteRackRespuesta {
   /** `[ICR.Z1.16]` `ayuda` = te tocaron niveles de un anaquel tomado · `recontador` = no había qué repartir. */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  /** `[ICR.PB.4]` `preconteo` = el folio está en preconteo de bodega y quien pide no tiene reserva: cuenta tras el corte. */
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado' | 'preconteo';
   /** `[ICR.13+13.O6.C3]` Sólo en `pausado` (alto temprano de un 13+13): hasta cuándo no se reparten anaqueles. */
   pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`. */
@@ -4251,6 +4254,13 @@ export interface InventoryRackBoard {
 export interface InventorySupervisorProgress {
   folio: string;
   status: string;
+  /** `[ICR.UI.17]` La sucursal del folio (código y nombre). Ausentes en un deploy viejo. */
+  warehouse_code?: string | null;
+  warehouse_name?: string | null;
+  /** `[ICR.UI.17]` Cuándo se cerró (reconciliado o cancelado); `null` mientras sigue abierto. */
+  closed_at?: string | null;
+  /** `[ICR.UI.17]` Resueltos con diferencia y SIN costo: en el valor en riesgo suman $0. */
+  resolved_sin_costo?: number;
   /** `[ICR.Z1.6]` `full` = inventario total (acta de cobertura, ajuste a Kepler). Ausente en un deploy viejo. */
   type?: string;
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: el encabezado lo etiqueta PRUEBA. */

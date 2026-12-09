@@ -14,7 +14,8 @@ import type { MapaDelConteo } from './mapa-del-conteo';
 import type { LoCuentaOtro } from './niveles-del-rack';
 import type { PersonaEnEspera } from './inventory-level-help.service';
 import type { FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
-import { ContarOAsignadoGuard } from './contar-o-asignado.guard';
+import { ContarOAsignadoGuard, PapelesDelFolio } from './contar-o-asignado.guard';
+import { SupervisorOAsignadoGuard, ClavesDelPanel } from './supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from './no-contador-del-folio.guard';
 
 /**
@@ -103,8 +104,11 @@ export class InventoryRackQueueController {
   @ContadorPuede()
   @Post(':id/rack/release')
   @UseGuards(ContarOAsignadoGuard)
+  // `[ICR.13+13.SUP]` También el supervisor ASIGNADO al folio: desde el panel suelta un anaquel
+  // atascado de otro (el botón se le ofrece). El contador suelta el suyo; ninguno ve cantidades.
+  @PapelesDelFolio('counter', 'supervisor')
   @ApiOperation({
-    summary: 'Soltar mi rack sin cerrarlo (vuelve a la cola). NO borra lo capturado — ICR.M8',
+    summary: 'Soltar un rack sin cerrarlo (vuelve a la cola): el mío, o cualquiera si soy supervisor del folio. NO borra lo capturado — ICR.M8',
   })
   release(
     @Param('id') id: string,
@@ -113,11 +117,25 @@ export class InventoryRackQueueController {
     return this.service.release(id, body ?? {});
   }
 
+  /** ⭐ `[ICR.PB.4c]` Reabrir un anaquel cerrado por accidente (sólo en preconteo; no borra lo capturado). */
+  @SupervisorDelFolioPuede()
+  @Post(':id/rack/reopen')
+  @UseGuards(ContarOAsignadoGuard)
+  @PapelesDelFolio('supervisor')
+  @ApiOperation({ summary: 'Reabrir un anaquel cerrado por accidente, en preconteo (supervisor del folio). NO borra lo capturado — ICR.PB.4c' })
+  reopen(
+    @Param('id') id: string,
+    @Body() body: { aisle_id?: string | null; reason?: string },
+  ): Promise<{ ok: true; aisle_id: string; a_quien: string | null; capturas_conservadas: number }> {
+    return this.service.reabrir(id, body ?? {});
+  }
+
   // ⭐ `[ICR.13+13.O6.C3]` El tablero no lleva cantidades: el supervisor de un 13+13 lo usa (quién tiene qué anaquel).
+  // `[ICR.13+13.SUP]` Ciego: la clave pesada O ser el supervisor ASIGNADO a este folio (mismo patrón que el panel).
   @SupervisorDelFolioPuede()
   @Get(':id/rack/board')
-  @UseGuards(RolesGuard)
-  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({
     summary: 'Tablero de la cola: cada rack con su estado, quién lo tiene y hace cuánto — ICR.M8',
   })

@@ -451,13 +451,18 @@ export class TorresService {
     }
   }
 
-  /** Tipos de consulta con media > 500 ms (`pg_stat_statements`, en el schema donde esté instalada). */
+  /**
+   * Tipos de consulta con media > 500 ms (`pg_stat_statements`, en el schema donde esté instalada).
+   * [OPS.IO.5] Se lee con `(false)`, sin el texto de las consultas: el conteo no lo usa, y cargarlo
+   * (89 MB en prod) se derramaba a disco. Medido 2026-12-08: 437 ms y 91 MB de temporal → 6 ms y
+   * cero, mismo conteo (232 contra 232).
+   */
   private async consultasLentas(): Promise<number | null> {
     try {
       const s = await this.knex!.raw(`SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_stat_statements'`);
       const sch = s.rows[0]?.nspname as string | undefined;
       if (!sch || !/^[a-z_][a-z0-9_]*$/.test(sch)) return null;
-      const r = await this.knex!.raw(`SELECT count(*)::int AS n FROM ${sch}.pg_stat_statements WHERE mean_exec_time > 500`);
+      const r = await this.knex!.raw(`SELECT count(*)::int AS n FROM ${sch}.pg_stat_statements(false) WHERE mean_exec_time > 500`);
       return Number(r.rows[0]?.n ?? null);
     } catch (e) { this.logger.warn(`torres: pg_stat_statements ilegible: ${(e as Error).message}`); return null; }
   }

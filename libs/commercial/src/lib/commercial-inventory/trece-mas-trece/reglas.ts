@@ -17,8 +17,16 @@ export const PARAMETROS_13_13 = {
   /** D-F6: 13 renglones por ronda; 1 error abre la segunda ronda; 2 errores escalan. */
   muestra_por_ronda: 13,
   errores_para_escalar: 2,
-  /** Anexo, paso 4.5: quien contó 26 renglones o menos se recuenta completo. */
+  /** Anexo, paso 4.5: quien contó 26 renglones o menos PUEDE recontarse completo. */
   recuento_completo_hasta: 26,
+  /**
+   * `[ICR.13+13.RC]` ¿El recuento completo de quien contó poco es automático (1) o lo ordena el supervisor (0)?
+   * Edgar, 2026-12-07: *«consideremos opcional que si contó menos de tantos renglones se recuente todo; es decisión
+   * del supervisor»*, persona por persona. Con 0, esa persona lleva su muestra normal y el supervisor puede ordenar
+   * «Recontar todo lo suyo» desde el panel. Un número (no un booleano) porque `method_params` sólo guarda números.
+   * ⛔ Los folios abiertos antes (`method_params.version` 1) no traen este parámetro y se leen con 1: así se abrieron.
+   */
+  recuento_completo_automatico: 0 as 0 | 1,
   /** Paso 5: un anaquel con 2 errores se recuenta completo. */
   errores_para_recontar_anaquel: 2,
   /** Paso 5 de la especificación: barrido de 1 de cada 10 anaqueles cerrados. */
@@ -106,7 +114,7 @@ export function veredictoMuestra(
   args: { renglones: number; ronda: 1 | 2; revisados_en_ronda: number; sorteados_en_ronda: number; errores_total: number },
   p: Parametros13 = PARAMETROS_13_13,
 ): VeredictoMuestra {
-  if (args.renglones <= p.recuento_completo_hasta) return 'recuento_completo';
+  if (p.recuento_completo_automatico === 1 && args.renglones <= p.recuento_completo_hasta) return 'recuento_completo';
   if (args.errores_total >= p.errores_para_escalar) return 'escalado';
   if (args.revisados_en_ronda < args.sorteados_en_ronda) return 'en_curso';
   if (args.ronda === 1 && args.errores_total === 1) return 'segunda_ronda';

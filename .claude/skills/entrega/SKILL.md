@@ -17,7 +17,7 @@ commit → push (pre-push: 25 compuertas sobre el ÁRBOL)
        → CI (compuertas sobre el COMMIT)
        → sellar mueve ci-green         ← sólo si build + secret-scan pasan
        → MIGRACIONES, una por una      ← §5; van ANTES de soltar
-       → soltar.sh mueve prod-release  ← lo mueve una PERSONA
+       → sellar mueve prod-release     ← SOLO, desde [OPS.CD.1] (2026-12-08); a mano sólo si está apagado
        → el vigía despliega            ← frena con UNA migración pendiente
        → /api/health contesta el commit nuevo
 ```
@@ -268,6 +268,18 @@ ronda 4,0xx, sí se aplica y entonces el problema es de verdad el tamaño del bu
 ---
 
 ## 4 · Soltar
+
+### ⭐ Desde el 2026-12-08 lo suelta el CI (`[OPS.CD.1]`, ADR-133)
+
+El job `sellar` mueve `prod-release` en cuanto sella, sólo hacia adelante (`compare` + `force: false`).
+No hace falta correr `soltar.sh` para lo normal. Lo que sigue siendo tuyo:
+
+- **La migración, en cuanto empujás.** Si el código la necesita y no está, el vigía frena y reintenta
+  cada 120 s: no se pierde nada, pero prod espera.
+- **Regresar a una versión anterior:** PRIMERO `gh variable set SOLTAR_AUTOMATICO --body apagado`, luego
+  `soltar.sh --volver <sha>`, y `--body encendido` cuando quede arreglado. Sin apagarlo, el siguiente
+  sello deshace el regreso.
+- **Verificar que llegó** (abajo): el CI soltó, pero el testigo sigue siendo `/api/health`.
 
 ### ⛔ SOLTAR NO ES DESPLEGAR
 

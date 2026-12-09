@@ -176,15 +176,70 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     // la prueba seguiría verde midiendo otra cosa. Ya pasó el 2026-12-02 al mover el freno.
     expect(corte).toBeGreaterThan(p);
     const cuerpo = SVC.slice(p, corte);
-    expect(cuerpo).toContain('this.yaEnKeplerSql()');
+    expect(cuerpo).toContain('this.frenoYaEnKepler(id)');
     expect(cuerpo).toContain("estado: 'no_salio'");
-    const f = SVC.indexOf('private yaEnKeplerSql(');
-    const freno = SVC.slice(f, f + 2500);
-    // abierto (c42 = saldo pendiente) desde 7 días antes, o cualquiera desde la aprobación
-    expect(freno).toMatch(/k\.c9::date >= r\.approved_at::date\s+OR \(COALESCE\(k\.c42, 0\) > 0 AND k\.c9::date >= r\.created_at::date - 7\)/);
+    // `[PQ.174]` El freno vive en su módulo puro (lo corre contra una base real `test-newdb-ya-en-kepler.js`).
+    const MOD = sinComentarios(readFileSync(join(DIR, 'ya-en-kepler.ts'), 'utf8'));
+    const f = MOD.indexOf('export function docsYaEnKeplerSql(');
+    expect(f).toBeGreaterThan(0);
+    const fin = MOD.indexOf('export function docsDeFila(');
+    expect(fin).toBeGreaterThan(f);
+    const freno = MOD.slice(f, fin);
+    // cualquiera desde la aprobación, o abierto (c42 = saldo pendiente) desde 7 días antes salvo lo que
+    // ya es de OTRA requisición de la Suite (`[PQ.174]`: RQ-2026-04220 se frenaba contra la OC que la
+    // Suite mandó con la RQ-2026-04045). ⛔ No toda OC recibida a medias: la capturada a mano sigue
+    // frenando — es la compra repetida que esa rama existe para atrapar.
+    expect(freno).toMatch(/k\.c9::date >= r\.approved_at::date\s+OR \(COALESCE\(k\.c42, 0\) > 0 AND k\.c9::date >= r\.created_at::date - 7 AND own\.duena IS NULL\)\)/);
+    expect(freno).not.toMatch(/= 'R'/);
+    // el dueño mira las cuatro llaves: oc_folio, la conversión de Kepler (c39, la de [PQ.25]), la
+    // X-A-30 que escribió la Suite (kepler_folio) y la firma SUITE con otra RQ de referencia
+    expect(freno).toContain('o.oc_folio = btrim(k.c6)');
+    expect(freno).toContain("k.c39 IN (o.kepler_folio, ltrim(o.kepler_folio, '0'))");
+    expect(freno).toContain('o.kepler_folio = btrim(k.c6)');
+    expect(freno).toContain("btrim(k.c11) <> r.folio");
+    expect(freno).toContain("'ligada_a', own.duena");
+    // lo cancelado en Kepler no frena: es la salida que promete el aviso
+    expect(freno).toContain(`AND COALESCE(btrim(k.c43::text), '') <> 'C'`);
     // y con algún producto de la requisición: un mismo proveedor con otros productos no frena
     expect(freno).toContain('btrim(kl.c8) = btrim(p.sku)');
-    expect(SVC.slice(SVC.indexOf('private async reintentarKepler('), SVC.indexOf('private async reintentarKepler(') + 600)).toContain('${this.yaEnKeplerSql()} AS ya_en_kepler');
+    const re = SVC.indexOf('private async reintentarKepler(');
+    expect(SVC.slice(re, re + 600)).toContain('${docsYaEnKeplerSql()} AS ya_en_kepler');
+  });
+
+  it('⛔ [PQ.174] el aviso del freno conserva el principio que lee «Lo pedido», y nombra la salida', () => {
+    const MOD = readFileSync(join(DIR, 'ya-en-kepler.ts'), 'utf8');
+    expect(MOD).toContain('`No se envió: Kepler ya tiene ${textoDocs(docs)}, del mismo proveedor en esta sucursal');
+    expect(MOD).toContain('lígala a esa OC desde la ficha');
+    // el aviso viejo («no hay que hacer nada más») sólo puede quedar en la historia, no en el código
+    const CODIGO = MOD.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(CODIGO).not.toContain('no hay que hacer nada más');
+  });
+
+  it('⛔⛔ [PQ.174] «Reintentar» no escribe la ya ligada a una OC ni la que no está aprobada', () => {
+    const p = SVC.indexOf('async pushToKepler(');
+    const idem = SVC.indexOf('if (cab.kepler_folio) return { ya_estaba: true', p);
+    const frenos = SVC.indexOf('// 3. Frenos.', p);
+    expect(idem).toBeGreaterThan(p);
+    expect(frenos).toBeGreaterThan(idem);
+    const tramo = SVC.slice(idem, frenos);
+    expect(tramo).toMatch(/if \(cab\.oc_folio\) \{\s+throw new BadRequestException/);
+    expect(tramo).toMatch(/if \(cab\.estado !== 'approved'\) \{\s+throw new BadRequestException/);
+    // y se lee de la cabecera: sin la columna, la condición sería siempre falsa
+    expect(SVC.slice(p, idem)).toContain(`'r.oc_sucursal', 'r.oc_folio'`);
+  });
+
+  it('⭐ [PQ.174] la salida del freno: una ruta que liga sólo a una OC que el freno encontró', () => {
+    const i = CTRL.indexOf(`@Post('requisitions/:id/ligar-oc-kepler')`);
+    expect(i).toBeGreaterThan(0);
+    const bloque = CTRL.slice(i, i + 900);
+    expect(bloque).toContain('Permission.COMPRAS_REQUISICIONES_GESTIONAR');
+    expect(bloque).toContain('this.svc.ligarOcDeKepler(id, { sucursal: dto?.oc_sucursal, folio: dto?.oc_folio })');
+    const MOD = sinComentarios(readFileSync(join(DIR, 'ya-en-kepler.ts'), 'utf8'));
+    const l = MOD.slice(MOD.indexOf('export async function ligarAOcDeKepler('));
+    // vuelve a buscar los candidatos en el servidor: la pantalla no se cree
+    expect(l).toContain('await docsYaEnKepler(db, tenantId, id)');
+    expect(l).toContain('FOR UPDATE');
+    expect(l).toContain('kepler_error: null');
   });
 
   it('⛔⛔ [PQ.70]+[PQ.112.7] «Reintentar» pasa por el freno: el freno vive en pushToKepler', () => {
@@ -197,7 +252,7 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     expect(corte).toBeGreaterThan(p);
     const cabeza = SVC.slice(p, corte);
     // El freno, ANTES de leer nada para escribir.
-    expect(cabeza).toContain('this.yaEnKeplerSql()');
+    expect(cabeza).toContain('this.frenoYaEnKepler(id)');
     expect(cabeza).toContain('duplicadoYaRevisado');
     expect(cabeza).toContain('throw new BadRequestException(ya)');
     // …y se puede saltar SÓLO diciéndolo, para no pagar la consulta dos veces en el primer envío.
@@ -230,6 +285,8 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     // cancelar sólo el universo de D32, sin error de envío
     expect(MOD).toContain(`COALESCE(r.approved_at, r.created_at) < '\${INICIO_ENVIO_AUTOMATICO}'::date`);
     expect(MOD).toContain('r.kepler_error IS NULL');
+    // `[PQ.175]` ya ligada, el aviso del freno deja de ser cierto (RQ-2026-03755 seguía en rojo)
+    expect(MOD).toMatch(/oc_folio: g\.folio,[^\n]*kepler_error: null/);
   });
 
   it('⭐ el backend DEVUELVE el folio, o la pantalla nunca podría mostrarlo', () => {

@@ -78,10 +78,54 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     expect((f.nativeElement.querySelector('.rc-tipo') as HTMLElement).textContent?.trim()).toBe('Recuento del producto');
     expect(f.nativeElement.querySelector('section.rc-tarea')?.getAttribute('aria-label')).toBe('Recuento del producto');
     expect(t).toContain('Chocolate Turín 20 g');
-    expect(t).toContain('Se anotó en: BR01');
-    expect(t).toContain('¿Cuántas PZA hay?');
+    // Un servidor sin `ir_a` (fixture de antes): el dónde cae a donde se anotó.
+    expect((f.nativeElement.querySelector('.rc-parada--primera') as HTMLElement).textContent?.trim()).toBe('BR01');
+    expect(t).toContain('¿Cuántas piezas hay?');
     const inp = f.nativeElement.querySelector('input.rc-num') as HTMLInputElement;
     expect(inp.getAttribute('inputmode')).toBe('numeric');
+  });
+
+  it('⭐ [ICR.13+13.E12] la búsqueda dice A DÓNDE IR, arriba y antes del producto: TE04 nivel 8 y la bodega, en orden (el GLOBO de La Piedad Abastos)', async () => {
+    const f = await montar();
+    mios([folio(F1, 'INV-1')]);
+    siguiente(F1, sig(tarea({
+      tipo: 'busqueda', pide: 'encontrado', donde_se_anoto: [],
+      producto: { item_id: 'i9', product_id: 'p9', sku: '40080', nombre: 'GLOBO GIRL O BOY #12/10 DAZZLE', unidad: 'PZA' },
+      ir_a: [
+        { anaquel: 'TE04', nivel: 8, ubicacion: 'TE048', zona: 'T', por: 'mapa' },
+        { anaquel: 'BB02', nivel: 3, ubicacion: 'BB023', zona: 'B', por: 'mapa' },
+      ],
+    })));
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    const paradas = [...el.querySelectorAll('ol.rc-paradas li')].map((x) => x.textContent?.trim());
+    expect(paradas).toEqual(['TE04 · nivel 8', 'BB02 · nivel 3 (bodega)']);
+    expect(el.querySelector('.rc-parada--primera')?.textContent?.trim()).toBe('TE04 · nivel 8');
+    // Arriba: el dónde va antes que el nombre del producto, y su cambio se anuncia.
+    const ir = el.querySelector('.rc-ir') as HTMLElement;
+    const producto = el.querySelector('.rc-producto') as HTMLElement;
+    expect(ir.compareDocumentPosition(producto) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ir.getAttribute('aria-live')).toBe('polite');
+    expect(texto(f)).toContain('Búscalo primero ahí y después en toda la sucursal.');
+    expect(texto(f)).not.toMatch(/te[oó]rico|esperad/i);
+  });
+
+  it('[ICR.13+13.E12] sin ubicación conocida se dice, sin inventar un lugar', async () => {
+    const f = await montar();
+    mios([folio(F1, 'INV-1')]);
+    siguiente(F1, sig(tarea({ tipo: 'busqueda', pide: 'encontrado', donde_se_anoto: [], ir_a: [] })));
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('ol.rc-paradas')).toBeNull();
+    expect(texto(f)).toContain('Sin ubicación registrada');
+    expect(texto(f)).toContain('Búscalo en toda la sucursal');
+  });
+
+  it('[ICR.13+13.E9] el contador que ya terminó entra con su folio como cualquiera que recuenta', async () => {
+    const f = await montar();
+    mios([{ ...folio(F1, 'INV-1'), papeles: ['counter'], recuenta_como_contador: true }]);
+    siguiente(F1, sig(tarea()));
+    f.detectChanges();
+    expect(texto(f)).toContain('Chocolate Turín 20 g');
   });
 
   it('⛔ doble toque en «Listo» envía UNA vez, y la siguiente tarea llega en la misma respuesta', async () => {
@@ -100,7 +144,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     f.detectChanges();
     expect(texto(f)).toContain('Listo: Recuento del producto.');
     expect(texto(f)).toContain('Mazapán');
-    expect(texto(f)).toContain('¿Cuántas CJA hay?');
+    expect(texto(f)).toContain('¿Cuántas cajas hay?');
     // El campo se limpió para la tarea nueva (`ngModel` lo escribe en una microtarea).
     await f.whenStable();
     expect((f.nativeElement.querySelector('input.rc-num') as HTMLInputElement).value).toBe('');
@@ -314,11 +358,11 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
 
   it('⛔ [EA.1.5] barrido: la pregunta y lo anotado dicen la unidad en que se cuenta (la nativa); sin unidad legible, se avisa', async () => {
     const f = await enElBarrido('CJA');
-    expect(texto(f)).toContain('¿Cuántas CJA hay en BA091?');
+    expect(texto(f)).toContain('¿Cuántas cajas hay en BA091?');
     await teclear(f, '3');
     boton(f, 'Anotar')!.click();
     f.detectChanges();
-    expect((f.nativeElement.querySelector('.rc-vistos-q') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()).toBe('3 CJA');
+    expect((f.nativeElement.querySelector('.rc-vistos-q') as HTMLElement).textContent?.replace(/\s+/g, ' ').trim()).toBe('3 cajas');
     TestBed.resetTestingModule();
     const g = await enElBarrido(null);
     expect(texto(g)).toContain('¿Cuántas hay en BA091?');

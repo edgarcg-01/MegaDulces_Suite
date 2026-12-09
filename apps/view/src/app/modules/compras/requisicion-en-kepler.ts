@@ -1,5 +1,62 @@
-import { warehouseName, type RequisicionCancelacionDisponibleDto } from '@megadulces/contracts';
+import { warehouseName, type RequisicionCancelacionDisponibleDto, type RequisicionDocYaEnKeplerDto } from '@megadulces/contracts';
 import type { RequisitionDetail } from './compras.service';
+
+/**
+ * `[PQ.70]`/`[PQ.83]` El principio del motivo que escribe el freno contra el duplicado, y el del texto
+ * anterior (filas que nadie ha reintentado). Lo leen la ficha, la bandeja y «Lo pedido»: una sola regla.
+ */
+const RX_FRENO = /^No se envió: Kepler ya tiene (.+?)(?:, del mismo proveedor| de este proveedor en esta sucursal)/;
+
+/** Qué documento de Kepler detuvo el envío, tal como lo escribió el servidor, o `null` si no fue el freno. */
+export function docsDelFreno(error: string | null | undefined): string | null {
+  const m = error ? RX_FRENO.exec(error) : null;
+  return m ? m[1] : null;
+}
+
+/**
+ * `[PQ.174]` La salida que escribió el servidor después de nombrar los documentos («Si es la misma
+ * compra, lígala…» / «…espera a que sea una OC…» / «…que la RQ-X, cancela ésta…»). La lista y «Lo
+ * pedido» la repiten tal cual en vez de prometer una liga que quizá no existe. `null` si el aviso es
+ * del formato anterior («no hay que hacer nada más») o no es del freno: entonces se manda a la ficha.
+ */
+const MARCA_SALIDA = ', del mismo proveedor en esta sucursal y con productos de esta requisición. ';
+export function salidaDelFreno(error: string | null | undefined): string | null {
+  if (!error || !RX_FRENO.test(error)) return null;
+  const i = error.indexOf(MARCA_SALIDA);
+  const salida = i < 0 ? '' : error.slice(i + MARCA_SALIDA.length).trim();
+  return salida && !/no hay que hacer nada/i.test(salida) ? salida : null;
+}
+
+/** `2026-12-07` → `07/12/26`. Lo que no reconoce lo devuelve tal cual. */
+export function fechaCorta(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+  return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : (iso ?? '');
+}
+
+/** `[PQ.174]` Un documento que frena el envío, dicho para decidir si es la misma compra. */
+export interface DocFreno { titulo: string; detalle: string; ligable: boolean; nota: string | null }
+
+const ESTADO_OC: Record<string, string> = { N: 'sin recibir', R: 'recibida a medias', F: 'recibida' };
+
+/**
+ * `[PQ.174]` Lo que la persona necesita para decidir «es la misma compra»: qué documento, de cuándo,
+ * quién lo hizo, cuánto suma y cuántos productos comparte. `productos` = los de esta requisición.
+ */
+export function docFreno(d: RequisicionDocYaEnKeplerDto, productos: number, money: (n: number) => string): DocFreno {
+  const esOc = d.tipo === 'oc';
+  const partes = [
+    d.suite ? `la mandó la Suite${d.referencia ? ` con la ${d.referencia}` : ''}` : 'capturada en Kepler',
+    ...(esOc && d.estado && ESTADO_OC[d.estado] ? [ESTADO_OC[d.estado]] : []),
+    d.total_ci != null ? `${money(d.total_ci)} con impuestos` : 'sin total en Kepler',
+    `${d.en_comun} de ${productos} productos de esta requisición`,
+  ];
+  return {
+    titulo: `${esOc ? 'OC' : 'Requisición'} ${d.folio} del ${fechaCorta(d.fecha)}`,
+    detalle: partes.join(' · '),
+    ligable: esOc && !d.ligada_a,
+    nota: d.ligada_a ? `Es de la ${d.ligada_a}: no se liga a otra.` : esOc ? null : 'Se liga cuando en Kepler sea una OC.',
+  };
+}
 
 /**
  * `[KR.8]` + `[KR.7]` El banner «En Kepler» de la ficha de una requisición: dónde está en el ERP y qué
@@ -17,7 +74,11 @@ import type { RequisitionDetail } from './compras.service';
  * cuando no debería (la Suite la canceló, o Kepler la reabrió porque su OC se canceló). Ahí, si el botón no se
  * puede ofrecer, se dice por qué; en los demás renglones no se dice nada (sería ruido en 180 de 203 fichas).
  */
-export interface BannerKepler { texto: string; icono: string; tenue: boolean; reintentable: boolean; pideCancelar: boolean }
+export interface BannerKepler {
+  texto: string; icono: string; tenue: boolean; reintentable: boolean; pideCancelar: boolean;
+  /** `[PQ.174]` Los documentos de Kepler que detienen el envío: la ficha los lista y ofrece ligar la OC. */
+  docs?: RequisicionDocYaEnKeplerDto[];
+}
 
 /** « el 06/11/26 13:58 por 07» con lo que Kepler dejó (fecha y hora de Kepler, sin zona). */
 export function quienCuando(c: { por: string | null; en: string } | null): string {
@@ -111,9 +172,39 @@ export function bannerKepler(r: RequisitionDetail, estadoSuite: string): BannerK
     return { icono: 'pi-check-circle', tenue: true, reintentable: false, pideCancelar: false,
       texto: `En Kepler como ${dondeKepler}.` };
   }
+  // `[PQ.175]` Ordenada o recibida sin documento escrito por la Suite: la ligaron a su OC (alguien la capturó
+  // en Kepler y se ligó sola, a mano o desde aquí). Hasta el 2026-12-08 caía en «No se pudo escribir» o
+  // «Todavía no se escribió», con «Reintentar»: RQ-2026-03755, ligada a 00/0007580, seguía en rojo.
+  if (r.estado === 'ordered' || r.estado === 'received') {
+    // Sin folio, el encabezado ya lo dice; con la OC cancelada desde la Suite, el aviso de D41 también.
+    if (!r.oc_folio || r.oc_cancelada) return null;
+    return { icono: 'pi-check-circle', tenue: true, reintentable: false, pideCancelar: false,
+      texto: `En Kepler como ${r.source_type === 'branch' ? 'pedido de traspaso' : 'OC'} ${r.oc_folio} de ${warehouseName(r.oc_sucursal)}.` };
+  }
+  // `[PQ.174]` El freno contra el duplicado, con sus documentos: ya no dice «no hay que hacer nada más»
+  // (la requisición se quedaba aprobada y en rojo para siempre), dice cómo se sale.
+  const docs = r.ya_en_kepler;
+  if (docs && docs.length) {
+    const que = docs.length > 1 ? `${docs.length} documentos` : docs[0].tipo === 'oc' ? 'una OC' : 'una requisición';
+    // El mismo orden que el servidor (`salidaDelFreno` de ya-en-kepler.ts): OC libre → requisición a
+    // mano → todo es de otra requisición de la Suite (no hay a qué ligarla).
+    const duena = docs.find((d) => d.ligada_a)?.ligada_a;
+    const misma = docs.some((d) => d.tipo === 'oc' && !d.ligada_a) ? 'Si es la misma compra, lígala a esa OC. '
+      : docs.some((d) => d.tipo === 'requisicion' && !d.ligada_a) ? 'Si es la misma compra, lígala cuando en Kepler sea una OC. '
+      : duena ? `Si es la misma compra que la ${duena}, cancela ésta. ` : '';
+    return { icono: 'pi-exclamation-triangle', tenue: false, reintentable: true, pideCancelar: false, docs,
+      texto: `No se envió para no duplicarla: Kepler ya tiene ${que} del mismo proveedor con productos de esta requisición. ${misma}Si ésta la reemplaza, cancela aquélla en Kepler y reintenta.` };
+  }
+  const freno = docsDelFreno(r.kepler_error);
+  if (freno && docs) {
+    // Se buscó y ya nada la frena (lo cancelaron, ya es de otra requisición o cambiaron los renglones):
+    // el aviso guardado dejó de ser cierto. No se dice «Kepler ya no lo tiene»: puede seguir ahí.
+    return { icono: 'pi-replay', tenue: false, reintentable: true, pideCancelar: false,
+      texto: 'Ya no hay en Kepler un documento que la frene. Reintenta para escribirla.' };
+  }
   if (r.kepler_error) {
     return { icono: 'pi-exclamation-triangle', tenue: false, reintentable: true, pideCancelar: false,
-      texto: `No se pudo escribir en Kepler: ${r.kepler_error}` };
+      texto: freno ? `No se envió para no duplicarla: Kepler ya tiene ${freno}.` : `No se pudo escribir en Kepler: ${r.kepler_error}` };
   }
   return { icono: 'pi-clock', tenue: false, reintentable: true, pideCancelar: false,
     texto: 'Todavía no se escribió en Kepler. Se aprobó en lote, o la integración está apagada en este despliegue.' };

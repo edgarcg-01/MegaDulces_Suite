@@ -72,9 +72,10 @@ EDAD_APRETADA="${PODA_EDAD_APRETADA:-72h}" # lo que ANTES era el default, ahora 
 TECHO_CACHE="${PODA_TECHO_CACHE:-80GB}"   # segunda pasada, best-effort — NO se le cree
 TECHO_DURO_GB="${PODA_TECHO_DURO_GB:-90}" # pasado esto, se apura la edad una vez
 # ⭐ El PISO es el único número que de verdad importa: es el que decide si se escala (§4). El
-# techo del caché es un medio; esto es el fin. Referencia medida: el kubelet marca `DiskPressure`
-# por debajo del **10% de `nodefs`** — en los 492 GB de `md`, unos 49 GB. 60 deja margen para que
-# la poda actúe ANTES de que el nodo empiece a desalojar pods, no después.
+# techo del caché es un medio; esto es el fin. Referencia medida: el kubelet desaloja por debajo
+# del **5 % de `nodefs`** (`evictionHard`, leído de `configz` el 2026-12-08; antes decía 10 %, y
+# era falso). Desde [OPS.DISCO.5] `/` mide 749 GB: el 5 % son 37 GB, y 60 deja 23 GB para que la
+# poda actúe ANTES de que el nodo empiece a desalojar pods, no después.
 PISO_LIBRE_GB="${PODA_PISO_LIBRE_GB:-60}"
 # Edad mínima de una imagen sin usar para que el escalón de §4 la borre. 7 días conserva las
 # imágenes base de la semana (volver a bajarlas cuesta segundos, pero sin motivo no se tiran).

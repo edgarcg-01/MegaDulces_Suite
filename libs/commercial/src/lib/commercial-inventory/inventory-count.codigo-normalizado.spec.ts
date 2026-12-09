@@ -50,7 +50,7 @@ import { InventoryCountService } from './inventory-count.service';
  * ⚠️ Sin `import` de `vitest`: el runner del monorepo inyecta los globales.
  */
 
-type Prod = { id: string; sku: string; nombre: string; barcode: string | null };
+type Prod = { id: string; sku: string; nombre: string; barcode: string | null; deleted_at?: string | null };
 /** Una fila de `catalog.product_barcodes`, ya unida a su producto como la devuelve el join. */
 type Cod = {
   id: string;
@@ -178,8 +178,10 @@ function doble(catalogo: Prod[], idsDelFolio: string[], codigos: Cod[] = []) {
           res.map((p: any) =>
             Object.fromEntries(
               cols.map((c) => {
-                const k = String(c).replace(/^[pb]\./, '');
-                return [k, p[k]];
+                // `[ICR.13+13.E6]` `p.deleted_at as producto_borrado`: el doble respeta el alias, como Postgres.
+                const [col, alias] = String(c).split(/\s+as\s+/i);
+                const k = col.replace(/^[pb]\./, '');
+                return [alias ?? k, p[k]];
               }),
             ),
           ),
@@ -474,5 +476,75 @@ describe('[ICR.M11] los códigos de caja también resuelven, sin mover a los dem
       'catalogo-exacto-codigos',
     );
     expect(r.product_id).toBe('p-fuera');
+  });
+});
+
+/**
+ * ⭐ `[ICR.13+13.E6]` — **Un SKU tecleado que existe no puede acabar en «código no identificado».**
+ *
+ * Medido el 2026-12-08 en la prueba de La Piedad Abastos: una contadora tecleó un SKU que existe y quedó como no
+ * identificado, porque al capturar el SKU sólo se buscaba dentro del folio. En preconteo el folio no tiene renglones
+ * todavía, así que ahí le pasaba a TODO SKU tecleado. Y el catálogo trae 887 SKU con una fila borrada gemela (en las
+ * 887 hay exactamente una viva): esa gemela volvía ambiguo un código de barras que no lo es.
+ *
+ * Lo que este bloque fija: el SKU se reconoce, pero **al final** (ningún código de barras pierde contra un SKU), sólo
+ * de una fila **viva**, y dos productos vivos con el mismo SKU siguen preguntando. El doble es en memoria: que el
+ * endpoint completo lo haga contra base real sigue NO MEDIDO aquí.
+ */
+describe('[ICR.13+13.E6] un SKU exacto y vivo del catálogo se reconoce al capturar', () => {
+  const GLOBO: Prod = { id: 'p-globo', sku: '40453', nombre: 'Globo navideño', barcode: '7501234500012' };
+  const OTRO: Prod = { id: 'p-otro', sku: '40999', nombre: 'Otro', barcode: '7501234500029' };
+
+  it('CONTROL — con el producto en el folio, el SKU ya resolvía (por el nivel del folio)', async () => {
+    const r = await resolver([GLOBO, OTRO], ['p-globo'], '40453');
+    expect(r).toMatchObject({ product_id: 'p-globo', fuente: 'folio-exacto' });
+  });
+
+  it('⭐ fuera del folio (o con el folio vacío, en preconteo) el SKU exacto SE RECONOCE', async () => {
+    const r = await resolver([GLOBO, OTRO], [], '40453');
+    expect(r).toMatchObject({ product_id: 'p-globo', fuente: 'catalogo-sku-exacto' });
+  });
+
+  it('⛔ el código de barras le gana al SKU: lo que hoy se escanea no cambia de respuesta', async () => {
+    // El mismo texto es el código de barras de A y el SKU de B: manda el código de barras.
+    const A: Prod = { id: 'p-a', sku: '00001', nombre: 'A', barcode: '55555' };
+    const B: Prod = { id: 'p-b', sku: '55555', nombre: 'B', barcode: '7501234500036' };
+    const r = await resolver([A, B], [], '55555');
+    expect(r).toMatchObject({ product_id: 'p-a', fuente: 'catalogo-exacto' });
+  });
+
+  it('⛔ un SKU que sólo existe en una fila BORRADA no resuelve', async () => {
+    const muerto: Prod = { ...GLOBO, id: 'p-muerto', deleted_at: '2026-07-21' };
+    expect(await resolver([muerto], [], '40453')).toBeNull();
+  });
+
+  it('⭐ el gemelo borrado no estorba: SKU con una fila viva y una borrada resuelve a la VIVA', async () => {
+    const muerto: Prod = { ...GLOBO, id: 'p-muerto', deleted_at: '2026-07-21' };
+    const r = await resolver([muerto, GLOBO], [], '40453');
+    expect(r).toMatchObject({ product_id: 'p-globo', fuente: 'catalogo-sku-exacto' });
+  });
+
+  it('⭐ y tampoco vuelve ambiguo un CÓDIGO DE BARRAS: escanearlo resuelve a la fila viva, sin 409', async () => {
+    const muerto: Prod = { ...GLOBO, id: 'p-muerto', deleted_at: '2026-07-21' };
+    const r = await resolver([muerto, GLOBO], [], '7501234500012');
+    expect(r).toMatchObject({ product_id: 'p-globo', fuente: 'catalogo-exacto' });
+  });
+
+  it('PRUEBA NEGATIVA — dos productos VIVOS con el mismo SKU siguen preguntando (409), no se adivina', async () => {
+    const clon: Prod = { ...GLOBO, id: 'p-clon', barcode: '7501234500043' };
+    const p = resolver([GLOBO, clon], [], '40453');
+    await expect(p).rejects.toBeInstanceOf(ConflictException);
+    const err: any = await p.catch((e: any) => e);
+    expect(err.getResponse().code).toBe('CODIGO_AMBIGUO');
+  });
+
+  it('PRUEBA NEGATIVA — si las dos filas del código están borradas, la regla de los gemelos no inventa una viva', async () => {
+    const m1: Prod = { ...GLOBO, id: 'p-m1', deleted_at: '2026-07-21' };
+    const m2: Prod = { ...GLOBO, id: 'p-m2', deleted_at: '2026-07-22' };
+    await expect(resolver([m1, m2], [], '7501234500012')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('el SKU sigue sin normalizarse: «453» no resuelve al SKU «40453»', async () => {
+    expect(await resolver([GLOBO], [], '453')).toBeNull();
   });
 });

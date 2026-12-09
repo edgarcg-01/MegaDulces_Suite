@@ -186,7 +186,9 @@ export async function limpiarComprasSinDocumento(
     ligadas += await db('commercial.purchase_requisitions')
       .where({ tenant_id: tenantId, id: g.id, estado: 'approved' })
       .whereNull('kepler_folio').whereNull('oc_folio')
-      .update({ estado: 'ordered', oc_sucursal: g.suc, oc_folio: g.folio, oc_capturada_at: ahora, ordered_at: ahora, updated_at: db.fn.now() });
+      // `[PQ.175]` Ya ligada, el aviso del freno (`kepler_error`) deja de ser cierto: RQ-2026-03755 se ligó
+      // sola a 00/0007580 y su ficha seguía en rojo, con «Reintentar» (medido 2026-12-08).
+      .update({ estado: 'ordered', oc_sucursal: g.suc, oc_folio: g.folio, oc_capturada_at: ahora, ordered_at: ahora, kepler_error: null, updated_at: db.fn.now() });
   }
   const ids = await compraSinDocumentoCancelables(db, tenantId, ahora, limite);
   let canceladas = 0;

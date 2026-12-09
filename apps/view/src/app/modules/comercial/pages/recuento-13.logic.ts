@@ -1,4 +1,5 @@
-import type { TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+import type { Parada13, TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+import { nombreDeUnidad } from './conteo-niveles';
 
 /**
  * ⭐ `[ICR.13+13.O6.C3]` Las reglas y los textos de «Recontar» (el teléfono del recontador de fuera y del supervisor en
@@ -26,27 +27,52 @@ export function rotuloDeTarea(tipo: TipoTarea13): string {
 
 const porProducto = (t: Pick<TareaCiega13, 'tipo'>) => t.tipo === 'dirigido' || t.tipo === 'tercer_conteo';
 
-/** Qué hacer, en una línea. */
+/**
+ * Qué hacer, en una línea. `[ICR.13+13.E12]` La búsqueda con lugares conocidos manda primero ahí («ahí» es la lista de
+ * «Ve a», que va arriba); sin lugares, a toda la sucursal.
+ */
 export function instruccion(t: TareaCiega13): string {
   if (t.tipo === 'barrido') return 'Anota todo producto que veas en el anaquel, nivel por nivel, con cuántas hay.';
-  if (t.tipo === 'busqueda') return 'Nadie lo encontró al contar. Búscalo en toda la sucursal y cuenta lo que encuentres.';
-  if (porProducto(t)) return 'Cuenta TODO lo que haya de este producto, esté donde esté.';
+  if (t.tipo === 'busqueda')
+    return paradas(t).length
+      ? 'Nadie lo encontró al contar. Búscalo primero ahí y después en toda la sucursal.'
+      : 'Nadie lo encontró al contar. Búscalo en toda la sucursal y cuenta lo que encuentres.';
+  if (porProducto(t)) return 'Cuenta todo lo que haya de este producto, esté donde esté.';
   if (!t.producto) return 'Este nivel se declaró vacío. Revisa si de verdad no hay nada.';
   return 'Cuenta este producto sólo en este nivel.';
 }
 
-/** La unidad en palabras para la pregunta; sin unidad no se inventa una. */
+/** La sigla de la unidad, limpia; sin unidad no se inventa una. */
 export function palabraDeUnidad(unidad: string | null | undefined): string | null {
   const u = (unidad ?? '').trim();
   return u ? u : null;
 }
 
+/** Las unidades que se cuentan en masculino («¿Cuántos paquetes…?»). */
+const MASCULINAS = new Set(['paquetes', 'kilos', 'bultos', 'exhibidores']);
+
+/**
+ * `[ICR.13+13.SIM]` «¿Cuántas cajas…?», no «¿Cuántas CJA…?»: el piso no lee siglas (el simulacro preguntó «PAQ»).
+ * Sin unidad, la pregunta va sin ella.
+ */
+function cuantas(unidad: string | null | undefined): string {
+  const u = palabraDeUnidad(unidad);
+  if (!u) return '¿Cuántas';
+  const plural = nombreDeUnidad(u, null);
+  return `${MASCULINAS.has(plural) ? '¿Cuántos' : '¿Cuántas'} ${plural}`;
+}
+
 /** La pregunta del campo de captura. */
 export function pregunta(t: TareaCiega13): string {
   if (!t.producto) return '¿Cuántas piezas hay en el nivel? (0 si está vacío)';
-  const u = palabraDeUnidad(t.producto.unidad);
   const verbo = t.pide === 'encontrado' ? 'encontraste' : 'hay';
-  return u ? `¿Cuántas ${u} ${verbo}?` : `¿Cuántas ${verbo}?`;
+  return `${cuantas(t.producto.unidad)} ${verbo}?`;
+}
+
+/** `[ICR.13+13.SIM]` Lo anotado en el barrido, con la unidad en palabras («3 cajas», «1 caja»). */
+export function cantidadEnPalabras(cantidad: number, unidad: string | null | undefined): string {
+  const u = palabraDeUnidad(unidad);
+  return u ? `${cantidad} ${nombreDeUnidad(u, cantidad)}` : String(cantidad);
 }
 
 /**
@@ -59,7 +85,7 @@ export function unidadNativa(p: { presentaciones?: readonly { unidad: string; es
 
 /** `[EA.1.5]` La pregunta del barrido: en qué nivel y en qué unidad. */
 export function preguntaDelVisto(nivel: string, unidad: string | null): string {
-  return unidad ? `¿Cuántas ${unidad} hay en ${nivel}?` : `¿Cuántas hay en ${nivel}?`;
+  return `${cuantas(unidad)} hay en ${nivel}?`;
 }
 
 /** ⛔ Si el servidor no pudo leer la unidad se DICE, para que nadie cuente cajas creyendo que son piezas. */
@@ -68,19 +94,31 @@ export function avisoDeUnidad(t: TareaCiega13): string | null {
   return palabraDeUnidad(t.producto.unidad) ? null : 'No se pudo leer la unidad de este producto: pregúntale a tu supervisor antes de contar.';
 }
 
-/** Dónde ir. Los códigos de anaquel y nivel son del cartel; nunca se inventa uno que no vino. */
-export function donde(t: TareaCiega13): string | null {
-  if (t.tipo === 'busqueda') return null;
-  if (porProducto(t)) {
-    const cods = t.donde_se_anoto.map((x) => x.codigo).filter((x): x is string => !!x);
-    // `[ICR.13+13.O5]` (O7-10) Donde un barrido lo vio también se cuenta: si no se dice, esa parte se vuelve a perder.
-    const barrido = (t.donde_lo_vio_el_barrido ?? []).map((x) => x.codigo).filter((x): x is string => !!x && !cods.includes(x));
-    const partes = [cods.length ? `Se anotó en: ${cods.join(' · ')}` : null, barrido.length ? `Un barrido lo vio en: ${barrido.join(' · ')}` : null].filter(Boolean);
-    return partes.length ? partes.join('. ') : 'No se sabe dónde se anotó: búscalo en toda la sucursal.';
-  }
-  if (t.tipo === 'barrido') return t.anaquel?.codigo ? `Anaquel ${t.anaquel.codigo}` : null;
-  const partes = [t.anaquel?.codigo ? `Anaquel ${t.anaquel.codigo}` : null, t.nivel?.codigo ? `nivel ${t.nivel.codigo}` : null].filter(Boolean);
-  return partes.length ? partes.join(' · ') : null;
+/**
+ * `[ICR.13+13.E12]` Una parada como se lee en el piso: «TE04 · nivel 8», «BB02 · nivel 3 (bodega)», «TE04» (el anaquel
+ * entero) o la etiqueta de la ubicación si no cuelga de un anaquel. Los códigos son los del cartel; nunca se inventa uno.
+ */
+export function textoDeParada(p: Parada13): string | null {
+  const lugar = p.nivel != null ? (p.anaquel ?? p.ubicacion) : (p.ubicacion ?? p.anaquel);
+  if (!lugar) return null;
+  return `${lugar}${p.nivel != null ? ` · nivel ${p.nivel}` : ''}${p.zona === 'B' ? ' (bodega)' : ''}`;
+}
+
+/**
+ * ⭐ `[ICR.13+13.E12]` A dónde ir, en el orden en que se camina, sin repetir. Es lo primero que la persona necesita:
+ * en la prueba de La Piedad Abastos la búsqueda decía «búscalo en toda la sucursal» con el producto en el mapa en TE04
+ * nivel 8. Con un servidor anterior (sin `ir_a`) cae a lo que sí traía: donde se anotó, donde lo vio un barrido, y el
+ * anaquel y nivel de la tarea. Vacío = no hay ubicación conocida (la pantalla lo dice; no inventa una).
+ */
+export function paradas(t: TareaCiega13): string[] {
+  const sinRepetir = (xs: (string | null | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))];
+  if (t.ir_a) return sinRepetir(t.ir_a.map(textoDeParada));
+  if (t.tipo === 'busqueda') return [];
+  // `[ICR.13+13.O5]` (O7-10) Donde un barrido lo vio también se cuenta: si no se dice, esa parte se vuelve a perder.
+  if (porProducto(t)) return sinRepetir([...t.donde_se_anoto, ...(t.donde_lo_vio_el_barrido ?? [])].map((x) => x.codigo));
+  if (t.tipo === 'barrido') return sinRepetir([t.anaquel?.codigo]);
+  const lugar = [t.anaquel?.codigo, t.nivel?.codigo].filter(Boolean).join(' · ');
+  return lugar ? [lugar] : [];
 }
 
 /**

@@ -196,12 +196,22 @@ export function calcularAjusteContraFoto(
   }
 
   const vistos = new Set<string>();
+  let sinClaveEnCero = 0;
   for (const it of folio) {
     const sku = String(it.sku ?? '').trim();
-    if (!sku) { bloqueos.push({ sku: '(sin SKU)', motivo: 'Renglón del folio sin SKU: Kepler no lo puede recibir' }); continue; }
+    if (!sku) {
+      // `[ICR.13+13.O15.1]` Si el cierre lo dejó en 0, no hay nada que mandar a Kepler: se declara y no bloquea.
+      // Si el cierre le puso ajuste, sigue bloqueando: Kepler no puede recibir un renglón sin clave.
+      if (delCierre && it.ajuste_del_cierre != null && Math.abs(Number(it.ajuste_del_cierre)) < 0.0005) { sinClaveEnCero++; continue; }
+      bloqueos.push({ sku: '(sin SKU)', motivo: 'Renglón del folio sin SKU: Kepler no lo puede recibir' });
+      continue;
+    }
     if (vistos.has(sku)) { bloqueos.push({ sku, motivo: 'El SKU aparece dos veces en el folio: no se sabe cuál renglón manda' }); continue; }
     vistos.add(sku);
-    if (it.no_comparable) {
+    // `[ICR.13+13.O15]` Si manda el cierre y el renglón quedó en 0 (no ajusta: salvedad del 13+13), no hay nada que
+    // restar de la foto: va al acta sin bloquear. Un renglón que SÍ ajusta y no es comparable sigue bloqueando.
+    const ceroDelCierre = delCierre && it.ajuste_del_cierre != null && Math.abs(Number(it.ajuste_del_cierre)) < 0.0005;
+    if (it.no_comparable && !ceroDelCierre) {
       bloqueos.push({ sku, motivo: 'Contado en caja o paquete sin equivalencia a la unidad base: no se puede restar de la foto. Resolverlo en el folio.' });
       continue;
     }
@@ -300,6 +310,7 @@ export function calcularAjusteContraFoto(
   const sinCosto = lotes.reduce((s, l) => s + l.renglones_sin_costo, 0);
   if (sinCosto) declarado.push(`${sinCosto} renglón(es) sin costo coherente: se ajusta su cantidad, pero su importe NO se suma (no vale $0).`);
   if (delCierre) declarado.push('Folio cerrado con cuadre a cero: la cantidad es la del cierre (adjustment_qty); contado − foto sólo la verifica.');
+  if (sinClaveEnCero) declarado.push(`${sinClaveEnCero} renglón(es) sin clave de Kepler no se ajustan ni van al acta: Kepler no los puede recibir.`);
   if (noAjustan) declarado.push(`${noAjustan} renglón(es) con diferencia NO se ajustan por la acción de su causa (p. ej. error de conteo resuelto por recuento).`);
   if (controlDifiere.length) declarado.push(`⛔ ${controlDifiere.length} renglón(es): el ajuste del cierre no coincide con el control. No se genera nada hasta resolverlo.`);
   if (porCapturar.length) declarado.push(`${porCapturar.length} renglón(es) NO se ajustan: su causa se resuelve capturando el documento en Kepler (traspaso o recepción sin capturar).`);

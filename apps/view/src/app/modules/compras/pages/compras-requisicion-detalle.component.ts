@@ -3,11 +3,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import type { Subscription } from 'rxjs';
 import {
-  OC_CANCELAR_MOTIVO_MIN, REQUISICION_CANCELADA_EN_KEPLER,
-  type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto,
+  OC_CANCELAR_MOTIVO_MIN, REQUISICION_CANCELADA_EN_KEPLER, warehouseName,
+  type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto,
 } from '@megadulces/contracts';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
-import { bannerKepler, cancelacionEnFicha, type BannerKepler, type CancelacionFicha } from '../requisicion-en-kepler';
+import { bannerKepler, cancelacionEnFicha, docFreno, type BannerKepler, type CancelacionFicha, type DocFreno } from '../requisicion-en-kepler';
+import { avisoVigencia, type AvisoVigencia } from '../requisicion-vigencia';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
@@ -150,6 +152,23 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
               </button>
             }
           </div>
+          <!-- [PQ.174] Los documentos que la frenan, con lo necesario para decidir si es la misma compra
+               (cuándo, quién, cuánto, cuántos productos comparte) y la salida en la misma fila. -->
+          @if (kb.docs?.length) {
+            <ul class="rd-docs" aria-label="Documentos de Kepler que detienen el envío">
+              @for (d of kb.docs; track d.sucursal + d.folio) {
+                @let f = docFrenoDe(r, d);
+                <li class="rd-doc">
+                  <span class="rd-doc-txt"><strong>{{ f.titulo }}</strong><span class="rd-doc-det">{{ f.detalle }}</span>
+                    @if (f.nota) { <span class="rd-doc-det">{{ f.nota }}</span> }</span>
+                  @if (f.ligable && canManage) {
+                    <button pButton type="button" class="p-button-sm p-button-outlined" (click)="abrirLigar(d)"
+                            [attr.aria-label]="'Ligar a la OC ' + d.folio"><span class="p-button-icon p-button-icon-left pi pi-link" aria-hidden="true"></span><span class="p-button-label">Ligar esta OC</span></button>
+                  }
+                </li>
+              }
+            </ul>
+          }
           @if (cancFicha(kb).nota; as nota) {
             <div class="rd-ruta rd-ruta-tenue" role="status">
               <i class="pi pi-info-circle" aria-hidden="true"></i>
@@ -165,7 +184,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
           </div>
         }
         @if (vigBanner(r); as b) {
-          <div class="rd-vig" [ngClass]="b.cls" role="status">
+          <div class="rd-vig" [ngClass]="'rd-vig-' + b.tono" role="status">
             <i class="pi" [ngClass]="b.icono" aria-hidden="true"></i>
             <span>{{ b.texto }}</span>
           </div>
@@ -300,6 +319,34 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
         </ng-template>
       </p-dialog>
 
+      <!-- [PQ.174] «Es la misma compra»: dice ANTES qué pasa aquí y qué se queda como está en Kepler.
+           Mientras liga no se cierra: la respuesta tardía no tendría dónde decir qué pasó. -->
+      <p-dialog [visible]="!!ligarDoc()" (visibleChange)="$event ? null : cerrarLigar()" [modal]="true"
+                [style]="{ width: '32rem' }" [breakpoints]="{ '40rem': '95vw' }"
+                [dismissableMask]="!ligando()" [closable]="!ligando()" [closeOnEscape]="!ligando()"
+                [header]="'Ligar a la OC ' + (ligarDoc()?.folio || '')">
+        @if (req(); as r) {
+          @if (ligarDoc(); as d) {
+            <p class="rd-muted rd-oc-sub">{{ docFrenoDe(r, d).detalle }}</p>
+            <p class="rd-canc-que">
+              La {{ r.folio }} ({{ montoTxt(r) }}) queda <strong>ordenada con la OC {{ d.folio }}</strong> de {{ d.sucursal | sucursal }}:
+              no se escribe otra en Kepler y su entrada de mercancía se sigue en esa OC.
+              @if (otrasLigables(r, d); as otras) { Las OC {{ otras }} se quedan en Kepler como están. }
+            </p>
+            @if (ligarError(); as err) { <p class="rd-canc-err" role="alert">{{ err }}</p> }
+          }
+        }
+        <ng-template #footer>
+          <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [disabled]="ligando()" (click)="cerrarLigar()">
+            <span class="p-button-label">Volver</span>
+          </button>
+          <button pButton type="button" class="p-button-sm" [disabled]="ligando()" (click)="confirmarLigar()">
+            <span class="p-button-icon p-button-icon-left pi pi-link" aria-hidden="true"></span>
+            <span class="p-button-label">{{ ligando() ? 'Ligando…' : 'Ligar a la OC' }}</span>
+          </button>
+        </ng-template>
+      </p-dialog>
+
       <!-- [PQ.16] D21 / RQ.15: el documento de Kepler se captura con sus DOS coordenadas (el folio
            se repite entre sucursales). Mismo diálogo que la bandeja. -->
       <p-dialog [visible]="ocVisible()" (visibleChange)="ocVisible.set($event)" [modal]="true" [style]="{ width: '28rem' }"
@@ -364,6 +411,14 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
        ("Reintent" en escritorio, "einte" a 390 px; medido con la prueba visual del 2026-12-02).
        No se encoge, y al dedo mide lo que pide el token (44 px en pointer coarse, nada en raton). */
     .rd-ruta > button { flex-shrink: 0; min-height: var(--tap-min); }
+    /* [PQ.174] Los documentos que frenan el envío, debajo de su aviso: texto a la izquierda, su salida a la derecha. */
+    .rd-docs { list-style: none; margin: .35rem 0 0; padding: 0; display: grid; gap: .35rem; }
+    .rd-doc { display: flex; align-items: center; gap: .75rem; padding: .45rem .7rem;
+              border: 1px solid var(--border-color); border-radius: var(--r-md); font-size: var(--fs-sm); }
+    .rd-doc-txt { display: grid; gap: .1rem; min-width: 0; flex: 1 1 auto; }
+    .rd-doc-det { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .rd-doc > button { flex-shrink: 0; min-height: var(--tap-min); }
+    @media (max-width: 40rem) { .rd-doc { flex-wrap: wrap; } .rd-doc > button { width: 100%; } }
     .rd-ruta-tenue { opacity: .85; }
     .rd-ruta-tenue i { color: var(--text-muted); }
     .rd-ruta-l { font-weight: 600; }
@@ -626,26 +681,55 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
   }
 
   /**
-   * `[RQ.1]` El banner de vigencia. TRES salidas, con rótulos distintos porque piden trabajos
-   * distintos: al día (seguí), movido (recalculá), sin medir (nadie lo comprobó — no es lo mismo
-   * que estar bien).
+   * `[RQ.1]` El banner de vigencia: al día, movido o sin costo de hoy para comparar. `[PQ.175]` La regla
+   * vive en `requisicion-vigencia.ts` (pura): ya no dice «aprobar está frenado» de una aprobada, ni de
+   * una pendiente que se pone al día sola al aprobar (5 % o menos).
    */
-  vigBanner(r: RequisitionDetail): { cls: string; icono: string; texto: string } | null {
-    if (r.estado !== 'pending_approval' && r.estado !== 'approved') return null;
-    const v = r.vigencia;
-    const edad = r.dias != null ? ` · ${r.dias} día(s) parada` : '';
-    if (!v || v.vigente == null) {
-      return { cls: 'rd-vig-gris', icono: 'pi-question-circle',
-        texto: `No se pudo medir si los costos siguen vigentes${v ? `: ninguno de sus ${v.renglones} renglones tiene costo comparable hoy` : ''}${edad}. Se declara, no se supone.` };
-    }
-    if (v.vigente) {
-      const cola = v.sin_medir > 0 ? ` (${v.sin_medir} renglón(es) sin medir)` : '';
-      return { cls: 'rd-vig-ok', icono: 'pi-check-circle',
-        texto: `Los ${v.medibles} renglones medibles conservan el costo con el que se capturaron${cola}${edad}.` };
-    }
-    const cola = v.sin_medir > 0 ? ` · ${v.sin_medir} sin medir` : '';
-    return { cls: 'rd-vig-mal', icono: 'pi-exclamation-triangle',
-      texto: `${v.movidos} de ${v.medibles} renglones ya no tienen el costo de hoy: ${this.money(v.monto_capturado)} capturados contra ${this.money(v.monto_hoy)} actuales (${v.delta >= 0 ? '+' : ''}${this.money(v.delta)})${cola}${edad}. Recalcula antes de aprobar — aprobar está frenado hasta entonces.` };
+  vigBanner(r: RequisitionDetail): AvisoVigencia | null {
+    return avisoVigencia(r, (n) => this.money(n));
+  }
+
+  // ── [PQ.174] «Es la misma compra»: ligarla a la OC que Kepler ya tiene ─────────────────────────
+  readonly ligarDoc = signal<RequisicionDocYaEnKeplerDto | null>(null);
+  readonly ligando = signal(false);
+  readonly ligarError = signal<string | null>(null);
+
+  /** Los productos de esta requisición (los que piden cantidad), para decir cuántos comparte cada OC. */
+  productosRq(r: RequisitionDetail): number {
+    return new Set(r.lines.filter((l) => Number(l.final_qty) > 0).map((l) => l.sku)).size;
+  }
+  docFrenoDe(r: RequisitionDetail, d: RequisicionDocYaEnKeplerDto): DocFreno {
+    return docFreno(d, this.productosRq(r), (n) => this.money(n));
+  }
+  /** Las otras OC que también se podrían ligar: se dice que se quedan en Kepler como están. */
+  otrasLigables(r: RequisitionDetail, d: RequisicionDocYaEnKeplerDto): string {
+    return (r.ya_en_kepler ?? []).filter((o) => o.tipo === 'oc' && !o.ligada_a && o.folio !== d.folio).map((o) => o.folio).join(', ');
+  }
+  abrirLigar(d: RequisicionDocYaEnKeplerDto): void {
+    if (!this.canManage) return;
+    this.ligarError.set(null);
+    this.ligarDoc.set(d);
+  }
+  cerrarLigar(): void {
+    if (this.ligando()) return;
+    this.ligarDoc.set(null);
+  }
+  confirmarLigar(): void {
+    const r = this.req();
+    const d = this.ligarDoc();
+    if (!r || !d || this.ligando()) return;
+    this.ligando.set(true); // en el mismo clic: el doble clic no manda dos
+    this.ligarError.set(null);
+    this.api.ligarOcKepler(r.id, { oc_sucursal: d.sucursal, oc_folio: d.folio }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.ligando.set(false);
+        this.ligarDoc.set(null);
+        this.toast.add({ severity: 'success', life: 6000, summary: `${x.folio} ligada a su OC`, detail: `Queda ordenada con la OC ${x.oc_folio} de ${warehouseName(x.oc_sucursal)}.` });
+        this.load();
+      },
+      // No se cierra: el porqué se lee junto a lo que se intentó (409 = la OC ya es de otra requisición).
+      error: (e) => { this.ligando.set(false); this.ligarError.set(motivoHttp(e, 'ligar la requisición a la OC')); },
+    });
   }
   /** `[AB.32]` Rechazar pasa por el diálogo: una de sucursal exige motivo (el servidor también). */
   readonly rechazoAbierto = signal(false);

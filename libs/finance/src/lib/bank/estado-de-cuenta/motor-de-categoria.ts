@@ -67,6 +67,8 @@ export interface MovimientoParaElMotor {
   kepler?: EvidenciaDeKepler | null;
   /** Lo que la conciliación vio en su bolsa de Kepler para un retiro que no casó. */
   pista?: 'pareo_pendiente' | 'kepler_en_otra_cuenta' | null;
+  /** `[CB.131.2]` Si es una salida SPEI que el banco devolvió: el id de la devolución (`devolucion-spei.ts`). */
+  devueltoPor?: string | null;
 }
 
 export interface Evidencia {
@@ -78,6 +80,8 @@ export interface Evidencia {
   pase?: string | null;
   mixta?: boolean;
   dias_habiles?: number;
+  /** `[CB.131.2]` La devolución del banco con que casó una salida SPEI (su id). */
+  par?: string | null;
 }
 
 export type DecisionDelMotor =
@@ -137,6 +141,10 @@ export function decidirCategoria(m: MovimientoParaElMotor, ctx: ContextoDelMotor
     const cat = categoriaDelDocumento(p.doc_tipo, p.entidad, p.beneficiario);
     if (cat) return ok(cat, { fuente: 'documento', documentos: [p.doc_tipo], ruta: 'pareo', pase: p.pase ?? null });
   }
+
+  // `[CB.131.2]` Un SPEI que salió y el banco devolvió (mismo importe, misma cuenta, días después): se explica con su regreso.
+  // Después del documento —si Kepler tiene el pago, manda el documento— y antes del texto y de las reglas del libro.
+  if (sale > 0 && m.devueltoPor) return ok('devolucion_spei', { fuente: 'banco', par: m.devueltoPor });
 
   // 4–5. El texto del banco, las reglas del libro, o «depósito».
   if (texto.categoria !== SIN) {

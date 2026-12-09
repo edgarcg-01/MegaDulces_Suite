@@ -1,5 +1,9 @@
 # ICR · Anexo · Por qué fallaron los inventarios, y cómo el sistema nuevo no repite la falla (2026-12-04)
 
+> ⛔⛔ **2026-12-08: este análisis predijo las fallas del primer 13+13 real y no frenó ninguna.** Sus candados
+> (ensayo aprobado para abrir, equipo verificado el día anterior) no llegaron al código. Lo que se aprendió de
+> eso son las reglas 21–24 de `CLAUDE.md`: [la bitácora del día](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#por-qué-lo-escrito-no-frenó-nada--el-análisis-de-fondo).
+
 > **Pedido de Edgar, 2026-12-04:** *«ya que tenemos la estructura, ver por qué el sistema actual falló tanto
 > y cómo lo solucionaremos para que el sistema generado no falle y acompañe a los resultados que se
 > esperan».*

@@ -1013,8 +1013,10 @@ export class MiTrabajoComponent {
       .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fs) => {
-          const f = fs?.find((x) => x.papeles?.includes('recounter')) ?? fs?.[0];
-          this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: !!f.papeles?.includes('recounter') } : null);
+          // `[ICR.13+13.E9]` El contador que ya terminó también recuenta (lo ajeno): el servidor lo manda con papel `counter`.
+          const recuenta = (x: { papeles?: string[] }) => !!(x.papeles?.includes('recounter') || x.papeles?.includes('counter'));
+          const f = fs?.find(recuenta) ?? fs?.[0];
+          this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: recuenta(f) } : null);
           leido();
         },
         error: () => { this.folioDeRecuento.set(null); this.inventarioFallo.set(true); leido(); },

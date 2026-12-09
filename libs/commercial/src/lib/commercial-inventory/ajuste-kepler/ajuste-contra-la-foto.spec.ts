@@ -85,6 +85,43 @@ describe('[ICR.Z7] ajuste contra la foto del corte', () => {
     expect(c.declarado.join(' ')).toMatch(/NO se ajustan por la acción/);
   });
 
+  it('⭐ [ICR.13+13.O15] 13+13: lo no confirmado (no encontrado, sin equivalencia) queda en 0 y no se exporta ni bloquea', () => {
+    const c = calcularAjusteContraFoto([
+      r({ sku: 'A', foto: 10, contado: 14, ajuste_del_cierre: 4, accion_del_cierre: 'ajusta' }),
+      r({ sku: 'D', foto: 9, contado: null, ajuste_del_cierre: 0, accion_del_cierre: 'no_ajusta_recuento' }),
+      r({ sku: 'N', foto: 5, contado: 2, no_comparable: true, ajuste_del_cierre: 0, accion_del_cierre: 'no_ajusta_recuento' }),
+      r({ sku: 'E', foto: -3, contado: null, ajuste_del_cierre: 0, accion_del_cierre: 'no_ajusta_recuento' }),
+    ], [], { ...OP, siembra_con_negativos: true, fuente: 'adjustment_qty' });
+    expect(c.bloqueos).toEqual([]);
+    expect(c.control_difiere).toEqual([]);
+    expect(c.lotes.filter((l) => l.seccion === 'folio').map((l) => [l.documento, l.renglones.map((x) => [x.sku, x.cantidad])])).toEqual([['N-A-30', [['A', 4]]]]);
+  });
+
+  it('⭐ [O15.1] un renglón sin clave que el cierre dejó en 0 se declara: no bloquea, no va al acta ni a los lotes', () => {
+    const c = calcularAjusteContraFoto([
+      r({ sku: 'A', foto: 10, contado: 14, ajuste_del_cierre: 4, accion_del_cierre: 'ajusta' }),
+      r({ sku: '', foto: 0, contado: 1, ajuste_del_cierre: 0, accion_del_cierre: 'no_ajusta_recuento' }),
+    ], [], { ...OP, siembra_con_negativos: true, fuente: 'adjustment_qty' });
+    expect(c.bloqueos).toEqual([]);
+    expect(c.acta.map((a) => a.sku)).toEqual(['A']);
+    expect(c.lotes.flatMap((l) => l.renglones.map((x) => x.sku))).toEqual(['A']);
+    expect(c.declarado.some((d) => d.startsWith('1 renglón(es) sin clave de Kepler'))).toBe(true);
+  });
+
+  it('⛔ PRUEBA NEGATIVA: un renglón sin clave que SÍ ajusta (o sin cierre) sigue bloqueando', () => {
+    const conAjuste = calcularAjusteContraFoto([r({ sku: '', foto: 0, contado: 1, ajuste_del_cierre: 1, accion_del_cierre: 'ajusta' })], [],
+      { ...OP, siembra_con_negativos: true, fuente: 'adjustment_qty' });
+    expect(conAjuste.bloqueos.map((b) => b.sku)).toEqual(['(sin SKU)']);
+    const sinCierre = calcularAjusteContraFoto([r({ sku: '', foto: 0, contado: 1 })], [], { ...OP, siembra_con_negativos: true });
+    expect(sinCierre.bloqueos.map((b) => b.sku)).toEqual(['(sin SKU)']);
+  });
+
+  it('⛔ PRUEBA NEGATIVA: un renglón sin equivalencia que SÍ ajusta sigue bloqueando', () => {
+    const c = calcularAjusteContraFoto([r({ sku: 'N', foto: 5, contado: 2, no_comparable: true, ajuste_del_cierre: -3, accion_del_cierre: 'ajusta' })], [],
+      { ...OP, siembra_con_negativos: true, fuente: 'adjustment_qty' });
+    expect(c.bloqueos.map((b) => b.sku)).toEqual(['N']);
+  });
+
   it('⛔ PRUEBA NEGATIVA: si adjustment_qty difiere del control (o falta), se reporta', () => {
     const c = calcularAjusteContraFoto([
       r({ sku: 'F', foto: 10, contado: 7, ajuste_del_cierre: -5, accion_del_cierre: 'ajusta' }),

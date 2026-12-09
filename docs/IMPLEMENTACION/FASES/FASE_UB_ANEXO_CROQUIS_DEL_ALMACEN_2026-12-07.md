@@ -204,7 +204,7 @@ reacomodo se ejecuta, **ahí sí** entra con prueba obligatoria contra base real
 | UB.CR.3.2 | **Las capas de color**: movimiento, antigüedad, vacío/ocupado. Una a la vez, con leyenda | ⬜ | — | — |
 | UB.CR.3.3 | **El detalle de la celda**, en ventana encima, sin salir del mapa | ⬜ | — | — |
 | UB.CR.3.4 | **Modo isométrico** en escritorio, del mismo dato, como forma de dibujo | ⬜ | — | — |
-| UB.CR.3.5 | **El croquis deja de esperar** a las ubicaciones: las dos preguntas salen juntas | ✅ | — | 400 ms medidos → después NO MEDIDO hasta prod |
+| UB.CR.3.5 | **El croquis deja de esperar** a las ubicaciones: las dos preguntas salen juntas | ✅ | — | **medido en prod 2026-12-08: salen con 1 ms de diferencia; la cola valía ~552 ms en Abastos** |
 | UB.CR.3.6 | **El croquis sigue a la zona**: antes desaparecía sin decir nada al cambiar de zona | ✅ | — | sin fallas nuevas |
 | UB.CR.3.7 | **Se dibuja el acomodo propuesto**, rotulado como propuesta y con marco punteado | ✅ | `tablero` | sin fallas nuevas |
 | UB.CR.3.8 | **Una silueta por tipo de mueble** (anaquel, cabecera, isla, caja, mostrador), por forma y no por color | ✅ | — | sin fallas nuevas |
@@ -212,7 +212,56 @@ reacomodo se ejecuta, **ahí sí** entra con prueba obligatoria contra base real
 | UB.CR.3.10 | 🔴 **El fallo de lectura del croquis se leía como «este almacén no tiene croquis»**, con un botón que escribe encima | ✅ | — | sin fallas nuevas |
 | UB.CR.3.11 | 🔴 **El croquis prometía flechas y no tiene `keydown`**: se quitó la promesa | ✅ | — | sin fallas nuevas |
 | UB.CR.3.12 | 🔴 **El `[hidden]` del mapa no escondía nada** (un `display` de autor le gana al del navegador) | ✅ | — | sin fallas nuevas |
-| UB.CR.3.13 | **La entrada en frío pedía las ubicaciones dos veces** (~646 ms contra el presupuesto de 500) | ✅ | — | **el después NO MEDIDO** hasta prod |
+| UB.CR.3.13 | **La entrada en frío pedía las ubicaciones dos veces** (~646 ms contra el presupuesto de 500) | ✅ | — | **medido en prod: UNA sola petición de ubicaciones** |
+| UB.CR.3.14 | 🔴 **Los trazos que significan iban a 1.27:1** (dos caras, no guarda códigos, propuesta): pasan a `--text-faint`, 5.28:1 | ✅ | — | **medido en la pantalla viva: 5.28:1** en el marco de la propuesta (Abastos) y en el trazo de dos caras (Padre Hidalgo) |
+| UB.CR.3.15 | 🔴 **El cuadro del mapa medía 28 px de ancho** con el dedo (44 de alto): el ancho mínimo sube a 44 y la fila se desliza | ✅ | — | **medido a 390 px con puntero grueso: 44 × 44 el más chico de 160 cuadros, y la rejilla se desliza** |
+| UB.CR.3.16 | 🔴 **La ayuda del código se anunciaba en cada tecla** (5 por código, 4 sobre un código a medias) | ✅ | — | prueba negativa ejercida |
+| UB.CR.3.17 | **El salto al detalle ignoraba «menos movimiento»** | ✅ | — | sin fallas nuevas |
+| UB.CR.3.18 | 🔴 **Lo tecleado en el panel del mueble se tiraba sin preguntar** (§10.8, estado sucio) | ✅ | — | prueba negativa ejercida |
+| UB.CR.3.19 | **Retirar un mueble del croquis**: existía en el servidor desde `[UB.VN.5]` y la pantalla no tenía cómo llamarlo | ✅ | — | **el endpoint desde la pantalla, NO MEDIDO** |
+| UB.CR.3.20 | **Los rótulos de acción al vocabulario** y la sucursal nombrada en vez de numerada | ✅ | — | `check:texto` en verde |
+
+### C4 · El piso dice cómo le va (2026-12-08, pedido de Edgar: «que esté hecho para cuando se agreguen»)
+
+> ⭐ Todo esto es **por almacén y derivado del código de ubicación**, así que una sucursal que capture
+> su primera ubicación mañana lo tiene funcionando sin que nadie toque código.
+
+| # | Item | Estado | Medido |
+|---|---|---|---|
+| UB.CR.4.1 | **Vista del trabajo de cada mueble** (`commercial.v_warehouse_fixture_activity`), grano (almacén, zona, pasillo, rack), ventana de 90 días | 🧪 | **149.9 ms** para Abastos con `EXPLAIN (ANALYZE)`; el filtro de almacén entra por el índice `ix_sales_daily_wh_date`. Control negativo en vivo: Canindo, sin ubicaciones, devuelve **0 renglones** |
+| UB.CR.4.2 | **Endpoint aparte del croquis** (`GET /warehouse/locations/fixtures/actividad`): el dibujo no espera a la venta | 🧪 | misma llave de permiso que ver el catálogo (regla 20): no se inventa una clave nueva que después haya que repartir |
+| UB.CR.4.3 | **Los tramos del color salen de la distribución real**, no de números redondos | 🧪 | Abastos 0.4 / 8.2 / 12.6 / 20.3 / 32.8 / 65.8 ventas al día · Yurécuaro 1.4 / 5.6 / 7.7 / 11.6 / 25.3 / 35.7. Seis tramos, ninguno vacío en ninguna de las dos |
+| UB.CR.4.5 | **El número va en cada cuadro**, no sólo el color | 🧪 | es lo que sobrevive en Alto Contraste. Contraste del texto sobre su tramo: **6.47 · 4.91 · 8.14 · 12.13 · 15.71** (controles 21.00 y 4.48). ⚠️ El naranja del segundo tramo con texto blanco daba **3.56** y no pasaba AA: lleva texto oscuro |
+| UB.CR.4.6 | **Lo no medido no es un tramo**: trazo punteado y «—», nunca un cero ni un color | 🧪 | prueba negativa ejercida en las dos puntas (contrato y pantalla), con su rojo verificado |
+| UB.CR.4.7 | **Al cambiar de almacén o zona se tira lo medido** antes de pintar | 🧪 | sin esto, el croquis nuevo afirmaría el trabajo de la tienda anterior |
+| UB.CR.4.8 | **La capa se prueba PINTADA**, no sólo sus funciones: el componente se monta y se mira el DOM | 🧪 | 7 casos sobre el croquis real (6 cuadros). Dos pruebas negativas con su rojo verificado: con la capa en «Estado» ningún cuadro lleva color de trabajo, y **las dos** puertas de «no se midió» —el rack ausente de la lista y el presente con cero productos— salen «—» y sin tramo. ⛔ No levanta backend (regla 3) |
+
+⛔⛔ **Lo que esta capa NO publica, y por qué: unidades.** La maqueta del 7-dic pintaba «unidades
+vendidas» por mueble. Medido el 8-dic en prod, la venta de 90 días trae **PZA (3.4 M), PAQ (2.8 M),
+KG (457 mil), CJA, CUB y 11,226 renglones con la unidad sucia** («250», «400», «500»): sumarlas por
+mueble suma piezas con kilos. El árbitro son las TRES unidades de
+[`VERDAD_ABSOLUTA.md` §31](../../VERDAD_ABSOLUTA.md). Entonces el mueble se mide en **visitas**
+—cuántas veces se vendió algo que vive ahí—, que no tiene unidad que mezclar y además es lo que
+decide un acomodo.
+
+⚠️ **Y lo que declara en vez de repartir:** medido en Abastos, **923 de 2,642** pares (mueble,
+producto) son de productos que viven en **más de un mueble**; su venta se cuenta en los dos porque
+nadie sabe de cuál se tomaron. La pantalla lo dice (ADR-056) en lugar de prorratear a ojo.
+
+⚠️ **El reparto de la captura, medido el 8-dic**, que es lo que decide dónde se ve algo: Abastos
+**90 muebles / 2,642 productos ubicados** · Yurécuaro **48 / 1,963** · Padre Hidalgo **2 / 41**.
+Padre Hidalgo es la única con el croquis acomodado y casi no tiene productos ubicados: la capa ahí
+sale casi vacía, y eso es trabajo de captura, no del código.
+
+⚠️ **NO MEDIDO todavía:** la capa en la pantalla viva de producción (contraste real, tacto, Alto
+Contraste, lector de pantalla) — se mide cuando esté desplegada.
+
+⚠️ **Deja sin efecto a `UB.CR.0.1`** tal como estaba escrito: ese item proponía una vista de
+velocidad sobre `analytics.product_sales_daily`, y la tabla que existe en prod es
+`analytics.sales_daily`, ya agregada por (producto, almacén, día) y con su propia columna de veces
+vendido. No hacía falta una vista más.
+
+---
 
 Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 
@@ -228,6 +277,60 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 - **Alto Contraste:** el mapa tiene que seguir siendo legible sin color; se mide, y si no se pudo, se
   declara.
 
+### C5 · El croquis en volumen (2026-12-08, abierto por Edgar: «sí, ábrelo»)
+
+> El mismo croquis, dibujado con altura. **No es una pantalla nueva ni una ruta aparte**: es una
+> tercera opción del interruptor que ya existe («Estado» · «Cuánto se trabaja» · **«En volumen»**),
+> sobre los datos que la pantalla ya trajo. Cero peticiones nuevas — ver el riesgo de tiempo abajo.
+
+#### ⭐ La métrica que abre el frente, medida hoy en prod (2026-12-08, sólo lectura)
+
+| Almacén | Muebles del croquis | Ubicaciones | Pasillos | Altura que se deriva sola | Caras acomodadas a mano |
+|---|---:|---:|---:|---|---:|
+| **01 Padre Hidalgo** | 93 | 471 | 11 | sí, pareja: **77 de 93** tienen 5 niveles | **6 de 15** |
+| **02 La Piedad Abastos** | 91 | 369 | 13 | sí, **irregular**: de 1 a 9 niveles | 0 de 4 |
+| **04 Yurécuaro** | 56 | 324 | 8 | sí, pareja: **44 de 56** tienen 6 niveles | 0 de 14 |
+| 00 CEDIS · 03 · 05 | 1 cada uno | 1–3 | 1 | no hay qué derivar | 0 |
+
+⭐⭐ **El hallazgo que decide el frente: de las tres piezas que un volumen necesita, dos ya se
+derivan y la que falta es UNA.**
+
+| La pieza | ¿Existe hoy? | De dónde sale |
+|---|---|---|
+| **Dónde está en el piso** (fila, columna) | sí, **propuesta** | el acomodo automático de `[UB.CR.1.5]`; por eso el croquis plano ya se dibuja en las tres sucursales |
+| **Qué tan alto es** (niveles) | sí, **derivada** | sale sola del código de ubicación: cada (zona, pasillo, rack) sabe cuántos niveles tiene. **Nadie la captura** |
+| **A dónde mira** (`mira`) | ⛔ **no**: 6 de 35 caras, todas en Padre Hidalgo | hoy se asume por convención (nones arriba, pares abajo) |
+
+⛔ **Y esa es exactamente la diferencia entre el plano y el volumen.** En el plano, la convención no
+se nota: un cuadro es un cuadro. En volumen, **un mueble mirando al lado equivocado afirma algo
+falso sobre la tienda** — y el que lo mire va a creer que así se camina ese pasillo. Por eso el
+frente nace con la frontera declarada: **el volumen dibuja lo derivado y rotula la orientación como
+propuesta**, con el mismo marco punteado de `[UB.CR.3.7]`, nunca como medida.
+
+⚠️ **Las siluetas siguen sin denominador.** Sólo hay dos tipos de mueble dados de alta en toda la
+suite —**anaquel (13)** y **cabecera (9)**—; isla, caja y mostrador no existen en ninguna sucursal.
+Lo que `[UB.CR.3.8]` dejó dibujado para esos tres sigue **NO MEDIDO** y no se puede cerrar aquí.
+
+⛔⛔ **El riesgo de tiempo se nombra antes de empezar, porque ya está medido en rojo.** El croquis
+plano **no cumple** el presupuesto de 500 ms que pidió Edgar: el servidor tarda **553 y 573 ms** por
+petición en Abastos y el primer pintado de la app son **1,660 ms** con 51 chunks. Un volumen que
+agregue una petición, una librería de 3D o un lienzo que vuelva a dibujar en cada cuadro **empeora
+un número que ya está mal**. Entonces el frente arranca con el techo escrito: **mismo dato, mismas
+peticiones, y el volumen se mide contra el plano antes de cerrarse**.
+
+| Item | Qué hace | Estado |
+|---|---|---|
+| UB.CR.5.1 | **La altura de cada mueble, derivada** (niveles por zona/pasillo/rack), sin que nadie la capture y sin pedir un dato nuevo | ⬜ |
+| UB.CR.5.2 | **Tercera opción del interruptor, «En volumen»**, sobre los datos ya cargados: ninguna petición nueva | ⬜ |
+| UB.CR.5.3 | **La orientación se ve propuesta**, no medida: marco punteado y rótulo, igual que `[UB.CR.3.7]` | ⬜ |
+| UB.CR.5.4 | **El volumen no es el único camino**: todo lo que se alcanza en el plano se alcanza en volumen, con teclado y con lector; si no, el volumen es decoración | ⬜ |
+| UB.CR.5.5 | **Medición antes/después contra el plano** (pintado, INP, peso del bundle). Si el volumen cuesta más de lo que el plano ya cuesta, **no entra** | ⬜ |
+| UB.CR.5.6 | **Prueba negativa**: una sucursal sin acomodo (Yurécuaro) y una sin muebles (CEDIS) no dibujan un volumen inventado | ⬜ |
+
+⛔ **Lo que este frente NO hace** (y conviene decirlo para que nadie lo espere): no captura la forma
+del local, no mide distancias reales en metros, no propone reacomodos (eso es D4) y no inventa la
+orientación que falta — la pide o la declara.
+
 ---
 
 ## 4. Decisiones
@@ -238,7 +341,10 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | **D2** | ¿Empieza por Abastos o por las tres sucursales con mapa? | **Abastos sola**, y se extiende cuando esté en uso |
 | **D3** | ¿Quién declara el punto de partida del recorrido de cada almacén? | el encargado del almacén; sin eso, el diagnóstico de distancia no se publica |
 | **D4** | ¿El croquis muestra propuestas de reacomodo desde el día uno, o sólo diagnostica? | **sólo diagnostica**; proponer es el frente siguiente |
-| **D5** | ¿Entra el modo isométrico en esta entrega o después? | después: primero que la planta esté en uso |
+| ~~**D5**~~ | ¿Entra el modo isométrico en esta entrega o después? | ✅ **decidida por Edgar el 2026-12-08: «sí, ábrelo»**. El frente es C5, arriba |
+| **D10** | ⛔ **¿Quién es el dueño de C5 y cuándo cierra?** Sin las dos, cae a ⏸️ sola (método §3.0b) | falta — **es de Edgar**, no la inventa el PM |
+| **D11** | La orientación que falta (29 de 35 caras): ¿se **pregunta** al encargado o se **declara propuesta** y el volumen se dibuja igual? | declararla: pedirle a 3 sucursales que acomoden 240 muebles antes de ver nada es cómo murió el croquis la primera vez |
+| **D12** | ¿El volumen **reemplaza** al plano o conviven como dos opciones del mismo interruptor? | conviven: el plano es el que ya se usa y el que cumple el teclado; el volumen se gana su lugar midiéndose contra él (`UB.CR.5.5`) |
 | **D6** | ¿Se abre el frente de ocupación por hueco en paralelo? | sí, es lo que desbloquea la capa de llenado y la ubicación dirigida |
 
 ---
@@ -251,6 +357,8 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | **La capa de llenado no existe** (ocupación con 1 fila) | D6; mientras tanto se declara NO MEDIDA |
 | **El almacén no es una rejilla perfecta** | UB.CR.1.2 dibuja huecos; si no alcanza, se captura la forma (y eso es otro frente) |
 | **Un mapa bonito que nadie usa** | la pantalla nace con una pregunta y un diagnóstico, no como adorno; si en un mes nadie entra, se retira |
+| ⛔ **El volumen encarece una pantalla que YA no cumple su presupuesto** (553 y 573 ms por petición, 1,660 ms de primer pintado) | `UB.CR.5.5`: se mide antes/después contra el plano y, si cuesta más, no entra |
+| **El volumen afirma una orientación que nadie midió** (6 de 35 caras la tienen) | `UB.CR.5.3`: se rotula como propuesta, con el marco punteado de `[UB.CR.3.7]`; y D11 |
 
 ---
 
@@ -274,3 +382,6 @@ Reglas de pantalla que este tablero tiene que cumplir, por escrito:
 | 2026-12-07 | Anexo escrito con la métrica medida el mismo día; espera D1 | Claude |
 | 2026-12-07 | Medido que el croquis sólo se dibujaba en 1 de 8 almacenes (6 caras acomodadas de 34). `[UB.CR.3.5]` sin cascada · `[UB.CR.3.6]` el croquis sigue a la zona · `[UB.CR.1.5]` + `[UB.CR.3.7]` acomodo propuesto · `[UB.CR.3.8]` una silueta por tipo de mueble | Claude |
 | 2026-12-07 | Auditoría de diseño de la pantalla entera: **4 🔴**, los cuatro verificados en el código y arreglados (`[UB.CR.3.9]`–`[UB.CR.3.12]`). Dos eran de `[UB.PL.11]` y el acomodo propuesto los habría repartido de 1 almacén a 6. Más `[UB.CR.3.13]`, que corrige lo afirmado al cerrar `[UB.CR.3.5]` | Claude |
+| 2026-12-08 | Cerrado lo que la auditoría había dejado declarado y sin arreglar: contraste de los trazos que significan (`[UB.CR.3.14]`), ancho táctil (`[UB.CR.3.15]`), el lector hablando en cada tecla (`[UB.CR.3.16]`), movimiento reducido (`[UB.CR.3.17]`), lo tecleado que se perdía (`[UB.CR.3.18]`), el retiro de un mueble que el servidor ya sabía hacer (`[UB.CR.3.19]`) y el vocabulario de las acciones (`[UB.CR.3.20]`). **Queda abierto y es de Edgar:** D1 (dueño y cierre) y D9 (croquis + rejilla dibujan lo mismo) | Claude |
+| 2026-12-08 | **En prod y medido en la pantalla viva.** Las dos peticiones salen con **1 ms** de diferencia (antes la segunda esperaba a la primera: la cola valía **~552 ms** en Abastos) y la de ubicaciones sale **una sola vez**. El croquis **ya se dibuja en La Piedad Abastos**, el piloto donde nunca se vio, rotulado como propuesta; en Padre Hidalgo **no** se propone nada, que es la negativa en vivo. Contraste de los trazos que significan: **5.28:1** (venían de 1.27). Tacto a 390 px con puntero grueso: **44 × 44** el más chico de 160 cuadros. Reflujo a **320 px**: la página no se desliza de lado. **Alto Contraste (`forced-colors`), medido por primera vez:** el croquis se sostiene —la forma sobrevive, el color no— y «dada de alta» sigue distinguiéndose de «sin dar de alta» por trazo sólido contra punteado (`[UB.RF.17]`); lo que se pierde es el **relleno del cuadro de la leyenda**, aunque la palabra queda al lado. ⛔ **Sigue NO MEDIDO:** lector de pantalla recorrido de verdad, INP, zoom al 400 %, y las siluetas de cabecera, isla, caja y mostrador (ningún almacén las tiene acomodadas todavía). ⛔ **El presupuesto de 500 ms NO se cumple** y lo que falta no es cola: el servidor tarda **553 y 573 ms** por petición en Abastos y el arranque de la app pone **1,660 ms** de primer pintado con 51 chunks | Claude |
+| 2026-12-08 | **D5 decidida por Edgar («sí, ábrelo») y abierto el frente C5, el croquis en volumen.** Medido el mismo día en prod: de las tres piezas que un volumen necesita, **dos ya se derivan** —la posición la propone `[UB.CR.1.5]` y la altura sale sola del código de ubicación, sin que nadie la capture— y la que falta es **la orientación: 6 de 35 caras**, todas en Padre Hidalgo. 240 muebles dibujables entre las 3 sucursales con captura (01: 93 · 02: 91 · 04: 56). ⛔ Nace con el techo escrito: mismo dato, ninguna petición nueva, y se mide contra el plano antes de cerrarse, porque **el plano ya incumple los 500 ms**. **Espera a Edgar: D10 (dueño y cierre), D11 y D12** | Claude |

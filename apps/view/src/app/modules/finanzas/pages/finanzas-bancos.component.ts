@@ -44,6 +44,7 @@ import { BancosComisionesComponent } from './bancos/bancos-comisiones.component'
 // `[CB.62.11b]` Cuántos aceptó la corrida en seco: la regla vive en el archivo puro, con sus pruebas.
 import { BancosTraspasosComponent } from './bancos/bancos-traspasos.component';
 import { BancosTerminalComponent } from './bancos/bancos-terminal.component';
+import { BancosTarjetaComponent } from './bancos/bancos-tarjeta.component';
 import { rangoDelPeriodo, trabajoDeLaPestana } from './bancos/bancos-terminal';
 import { CobrosTerminalKeplerApi } from '../cobros-terminal-kepler.service';
 import { BANCOS_STYLES } from './bancos/bancos.styles';
@@ -102,7 +103,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
 @Component({
   selector: 'app-finanzas-bancos',
   standalone: true,
-  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
+  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, BancosTarjetaComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
   template: `
@@ -249,6 +250,11 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
       <!-- ── COBROS DE TARJETA: el cobro de la venta con tarjeta de cada tienda; la Suite lo escribe solo en Kepler (CB.104). ── -->
       @if (view() === 'terminal') {
         <bancos-terminal [periodo]="period()" />
+      }
+
+      <!-- ── COMPRAS CON TARJETA: gasolina y casetas; lo completo se escribe solo, aquí lo que espera a una persona (CB.113). Carga sus propios datos. ── -->
+      @if (view() === 'tarjeta') {
+        <bancos-tarjeta />
       }
 
 

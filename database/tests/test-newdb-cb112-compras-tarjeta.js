@@ -24,6 +24,8 @@
  *   I. Una compra anterior al cambio de manos espera (atraso de Finanzas); el tope del día también frena.
  *   J. Agotó la escalera → `declarado`, con a quién espera.
  *   K. Las restricciones de la tabla, el RLS y que `app_runtime` no borra.
+ *   M. `[CB.113]` La lectura de la pantalla (`leerEstado`) dice, antes de la pasada, si la completa se escribirá sola o por
+ *      qué no (dial apagado, sucursal apagada). NEGATIVA verificada: con la regla del dial rota, M se pone rojo.
  *   Sin la tabla (falta la migración): NO MEDIDO, nunca verde.
  */
 const path = require('path');
@@ -59,7 +61,7 @@ try {
   console.log(`  ·  NO MEDIDO — no se pudo cargar el motor con ts-node: ${e.message}`);
   process.exit(2);
 }
-const { confirmar, correrPasada, leerBitacora, TABLA } = motor;
+const { confirmar, correrPasada, leerBitacora, leerEstado, TABLA } = motor;
 const { CONCEPTOS_DEL_FRENTE, marcaDeLaCompra } = armador;
 
 const knex = require('knex')(require('../knexfile-newdb.js').development);
@@ -69,6 +71,7 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const OTRO = '00000000-0000-0000-0000-0000000cb112';
 const HOY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const HORA = '18:00';
+const diasAntes = (n) => { const d = new Date(`${HOY}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 // Datos inventados: el repo es público.
 const CUENTA = '9412';
 const RFC = 'GDC010101AB1';
@@ -101,7 +104,9 @@ const parte = (c, importe) => ({ concepto: c.concepto, cuenta: c.cuenta, texto: 
         D: ['2026-10-30', '2026-10-30', 300], E: ['2026-11-14', '2026-11-14', 250], G: ['2026-11-15', '2026-11-15', 120.1], Z: ['2026-11-16', '2026-11-16', 999.99],
         S: ['2026-11-17', '2026-11-17', 77.7],
         // DTJ5 «sin intervención»: Q trae la propuesta COMPLETA (se escribe sola); P tiene un pendiente (espera a una persona).
-        Q: ['2026-11-18', '2026-11-18', 450.25], P: ['2026-11-19', '2026-11-19', 310.5],
+        // ⛔ Relativas a HOY: la escritura sola sólo mira `DIAS_AUTOMATICO` días atrás, y con una fecha fija la prueba se
+        // pondría roja sola dos meses después (siempre quedan después del cambio de manos, 2026-11-01).
+        Q: [diasAntes(19), diasAntes(19), 450.25], P: [diasAntes(18), diasAntes(18), 310.5],
       };
       const ids = {};
       let n = 0;
@@ -329,6 +334,28 @@ const parte = (c, importe) => ({ concepto: c.concepto, cuenta: c.cuenta, texto: 
       const fE2 = await fila('E');
       ok(r7.declarados >= 1 && fE2.status === 'declarado' && /espera a Sistemas/.test(fE2.note || ''),
         'J. con 6 intentos se DECLARA y dice a quién espera (un GRANT → Sistemas)', fE2);
+
+      // ── M. [CB.113] La lectura de la pantalla dice, antes de la pasada, lo que la pasada va a dejar ─────────────
+      const enLaPantalla = async () => {
+        const e = await leerEstado(dep, '2026-11-01', HOY, HOY);
+        return { e, de: (k) => e.compras.find((c) => c.id === ids[k]) };
+      };
+      const m0 = await enLaPantalla();
+      ok(m0.de('Q') && m0.de('Q').no_se_escribe_sola === 'apagada' && m0.de('Q').escritura === null && m0.de('P') && m0.de('P').no_se_escribe_sola === null
+        && m0.e.configuracion.automatico === false && m0.e.configuracion.sucursales_encendidas.includes('00'),
+        'M. con el dial automático APAGADO, la completa (Q) dice «apagada» (espera a una persona); la del pendiente (P) no lleva porqué', { Q: m0.de('Q') && m0.de('Q').no_se_escribe_sola, conf: m0.e.configuracion });
+      ok(m0.de('A') && m0.de('A').escritura && m0.de('A').no_se_escribe_sola === null, 'M. lo que ya tiene bitácora no lleva porqué: la pantalla lo lee de su escritura', m0.de('A') && m0.de('A').no_se_escribe_sola);
+      dep.automatico = true;
+      const m1 = await enLaPantalla();
+      ok(m1.de('Q') && m1.de('Q').no_se_escribe_sola === null && m1.e.configuracion.automatico === true,
+        'M. con el dial ENCENDIDO, la lectura dice que Q se escribe sola: la pantalla la cuenta en camino, no como pendiente', m1.de('Q') && m1.de('Q').no_se_escribe_sola);
+      await interruptor({ encendida: false });
+      const m2 = await enLaPantalla();
+      ok(m2.de('Q') && m2.de('Q').no_se_escribe_sola === 'sucursal_apagada', 'M. ⛔ con su sucursal apagada, la misma Q dice «sucursal_apagada» (la captura Finanzas)', m2.de('Q') && m2.de('Q').no_se_escribe_sola);
+      ok(m2.de('P') && m2.de('P').no_se_escribe_sola === 'sucursal_apagada',
+        'M. ⛔ y la INCOMPLETA (P) también: lo que captura Finanzas no se le pide a una persona', m2.de('P') && m2.de('P').no_se_escribe_sola);
+      await interruptor({ encendida: true });
+      dep.automatico = false;
 
       // ── L. DTJ5 «sin intervención»: la propuesta completa se escribe SOLA ───────────────────────────────────────
       const antesAuto = llamadas.length;

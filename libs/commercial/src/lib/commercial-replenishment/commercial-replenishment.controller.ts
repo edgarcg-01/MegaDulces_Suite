@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Put, Query, Req, Res, UseGuards } f
 import { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission } from '@megadulces/platform-core';
-import { MonthlySalesResponse, OcDetalleDto, OcSeguimientoGuardadoDto, OcSeguimientoInputDto } from '@megadulces/contracts';
+import { MonthlySalesResponse, OcDetalleDto, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, RequisicionLigadaOcDto, RequisicionLigarOcInputDto } from '@megadulces/contracts';
 import { CommercialReplenishmentService, CreateRequisitionDto, LoteRequisicionesCreado, parseSoloQuedado, ReceiveRequisitionDto, RequisicionEstadoCambiado, RequisicionesLoteResultado, WorklistProveedoresResponse } from './commercial-replenishment.service';
 import { ReplenishmentExportService, PedidoExport } from './replenishment-export.service';
 
@@ -573,6 +573,19 @@ export class CommercialReplenishmentController {
   @ApiOperation({ summary: 'RA.14/RQ.15 — marca la requisición como ordenada (approved → ordered). Body OBLIGATORIO: { oc_sucursal, oc_folio } de la orden de compra de Kepler.' })
   markOrdered(@Param('id') id: string, @Body() dto?: { oc_sucursal?: string; oc_folio?: string }) {
     return this.svc.markOrdered(id, { sucursal: dto?.oc_sucursal, folio: dto?.oc_folio });
+  }
+
+  /**
+   * `[PQ.174]` La salida del freno contra el duplicado: «es la misma compra». A diferencia de `order`,
+   * que acepta cualquier folio tecleado, ésta sólo liga a una OC que el freno encontró en Kepler (mismo
+   * proveedor, misma sucursal, con productos de la requisición) y que nadie más tiene ligada. Misma
+   * facultad que `order` y `push-kepler`: actuar sobre una requisición ya autorizada.
+   */
+  @Post('requisitions/:id/ligar-oc-kepler')
+  @RequirePermissions(Permission.COMPRAS_REQUISICIONES_GESTIONAR)
+  @ApiOperation({ summary: '[PQ.174] Liga una requisición aprobada a la OC de Kepler que la frena (approved → ordered) y borra el aviso. Body { oc_sucursal, oc_folio }. 400 si la OC no es una de las que la frenan; 409 si ya es de otra requisición.' })
+  ligarOcDeKepler(@Param('id') id: string, @Body() dto?: Partial<RequisicionLigarOcInputDto>): Promise<RequisicionLigadaOcDto> {
+    return this.svc.ligarOcDeKepler(id, { sucursal: dto?.oc_sucursal, folio: dto?.oc_folio });
   }
 
   /**

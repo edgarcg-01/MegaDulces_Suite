@@ -41,11 +41,25 @@ export interface ConfiguracionFolio {
   anaqueles: readonly { id: string; niveles: readonly string[] }[];
   /** Existencia de Kepler al corte, en piezas. Lo que no está aquí vale 0. */
   kepler: Readonly<Record<Sku, number>>;
+  /**
+   * ⭐ `[ICR.13+13.E13]` Las dos listas pueden compartir gente (Edgar, 2026-12-08: «será la misma gente, que se pueda
+   * recontar pero no en el que contaron ellos»). Quien está en las dos cuenta como cualquier contador (su muestra se
+   * sortea) y recuenta lo que NO contó: la regla 5 la vigila cada tarea, no el papel.
+   */
   contadores: readonly Persona[];
   recontadores: readonly Persona[];
   supervisores: readonly Persona[];
   firmante: Persona;
   parametros?: Parametros13;
+  /**
+   * `[ICR.PB.4]` Anaqueles preconteados (cerrados antes del corte) cuyo sello nadie ha revisado. Mientras haya uno,
+   * la condición 1 del acta no se cumple: lo preconteado sólo vale con el sello confirmado.
+   */
+  sellosPendientes?: readonly string[];
+  /** `[ICR.PB.4]` Quienes contaron en el preconteo: sus veredictos no cuentan para el alto temprano del día. */
+  precontadores?: readonly Persona[];
+  /** `[ICR.13+13.E14]` El capitán del folio: también puede autorizar la excepción a la regla 5. */
+  capitan?: Persona | null;
 }
 
 export type TipoTarea = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido';
@@ -57,7 +71,10 @@ export interface Tarea {
   /** Renglón `anaquel|nivel|sku` (muestra, escalamiento, anaquel). */
   renglon?: string;
   anaquel?: string;
-  /** Quiénes NO pueden hacerla: los que contaron eso (regla 5). */
+  /**
+   * Quiénes NO pueden hacerla: los que contaron eso (regla 5), al nacer la tarea. ⛔ `[ICR.13+13.E13]` No es la
+   * compuerta entera: quien anota el producto DESPUÉS de que nació su tarea tampoco la hace (`contoLoDeLaTarea`).
+   */
   excluidos: Persona[];
   estado: 'pendiente' | 'tomada' | 'hecha' | 'cancelada';
   dueno: Persona | null;
@@ -65,6 +82,23 @@ export interface Tarea {
   ronda?: 1 | 2;
   /** De quién es la muestra (para muestra/escalamiento/recuento_completo). */
   de?: Persona;
+  /**
+   * ⭐ `[ICR.13+13.E14]` A quiénes se les levantó la regla 5 para ESTA tarea (`autorizarExcepcion`): la contaron y no
+   * quedaba nadie más que pudiera hacerla. Sólo existe si hay alguno. La regla 6 (vio el teórico) no se levanta nunca.
+   */
+  autorizados?: Persona[];
+}
+
+/** ⭐ `[ICR.13+13.E14]` Una excepción a la regla 5: quién la autorizó, a quién, para qué tarea, cuándo y por qué. */
+export interface ExcepcionRegla5 {
+  tarea: string;
+  tipo: TipoTarea;
+  /** La llave de contenido de la tarea (`llaveDeTarea`): dice QUÉ se recuenta sin depender del id. */
+  llave: string;
+  persona: Persona;
+  por: Persona;
+  motivo: string;
+  en: number;
 }
 
 /** La bitácora: lo que pasó, en orden. Es lo que las reglas leen; nada más. */
@@ -87,7 +121,11 @@ export type Evento =
   | { e: 'busqueda'; tarea: string; por: Persona; encontrado: number }
   | { e: 'barrido'; tarea: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] }
   | { e: 'veredicto'; persona: Persona; veredicto: 'aprobado' | 'escalado' | 'recuento_completo' }
+  /** `[ICR.13+13.RC]` El supervisor ordenó recontar todo lo de una persona que contó poco. */
+  | { e: 'ordenar_recuento_completo'; persona: Persona; por: Persona; en: number }
   | { e: 'alto_temprano'; hasta: number }
+  /** ⭐ `[ICR.13+13.E14]` El supervisor (o el capitán) `por` levantó la regla 5 de una tarea para `persona`, que la contó. */
+  | { e: 'excepcion_regla5'; tarea: string; persona: Persona; por: Persona; motivo: string; en: number }
   | { e: 'firmar'; por: Persona; cumple: boolean; forzada_motivo: string | null; exactitud_inferior: number | null };
 
 export class Rechazo extends Error {
@@ -126,6 +164,8 @@ export interface EstadoActa {
   cumple: boolean;
   condiciones: CondicionActa[];
   exactitud: { medida: boolean; inferior: number | null; verificados: number; sin_verificar: number; universo: number; muestra: { aciertos: number; revisados: number } };
+  /** ⭐ `[ICR.13+13.E14]` Las excepciones a la regla 5 que se autorizaron: el acta las dice, nunca las esconde. */
+  excepciones_regla5: ExcepcionRegla5[];
 }
 
 const llaveRenglon = (anaquel: string, nivel: string, sku: Sku) => `${anaquel}|${nivel}|${sku}`;
@@ -139,6 +179,11 @@ export function llaveDeTarea(t: Pick<Tarea, 'tipo' | 'sku' | 'renglon' | 'anaque
   if (t.tipo === 'dirigido' || t.tipo === 'tercer_conteo' || t.tipo === 'busqueda') return `${t.tipo}|${t.sku}`;
   if (t.tipo === 'barrido') return `barrido|${t.anaquel}`;
   return `${t.tipo}|${t.renglon}`;
+}
+
+/** Una copia de la tarea que no comparte listas con el modelo. */
+function copiaDeTarea(t: Tarea): Tarea {
+  return { ...t, excluidos: [...t.excluidos], ...(t.autorizados ? { autorizados: [...t.autorizados] } : {}) };
 }
 
 function agregarA<K, V>(m: Map<K, V[]>, k: K, v: V) {
@@ -193,6 +238,8 @@ export class Folio1313 {
   private terminados = new Set<Persona>();
   private firmado = false;
   private secuencia = 0;
+  /** `[ICR.13+13.E14]` Las excepciones a la regla 5, en el orden en que se autorizaron. */
+  private readonly excepciones: ExcepcionRegla5[] = [];
 
   constructor(private readonly cfg: ConfiguracionFolio) {
     this.p = cfg.parametros ?? PARAMETROS_13_13;
@@ -205,8 +252,8 @@ export class Folio1313 {
       for (const n of a.niveles) this.niveles.set(`${a.id}|${n}`, { dueno: null, estado: 'pendiente' });
     }
     this.abiertos = this.anaqueles.size;
-    const cruzan = cfg.contadores.filter((c) => cfg.recontadores.includes(c));
-    if (cruzan.length) throw new Rechazo('ROLES_CRUZADOS', `contador y recontador a la vez: ${cruzan.join(', ')}`);
+    // ⭐ `[ICR.13+13.E13]` Contador y recontador a la vez ya no se rechaza (antes `ROLES_CRUZADOS`): la regla 5 es
+    // «quien contó ESO no lo recuenta», y la vigilan los excluidos de cada tarea y `contoLoDeLaTarea`, no el papel.
     this.registrar({ e: 'abrir', folio: cfg.folio, semilla: cfg.semilla, kepler: { ...cfg.kepler }, anaqueles: cfg.anaqueles.map((a) => ({ id: a.id, niveles: [...a.niveles] })) });
   }
 
@@ -245,7 +292,7 @@ export class Folio1313 {
     const valor = resto.join('|');
     const cand = tipo === 'dirigido' || tipo === 'tercer_conteo' || tipo === 'busqueda' ? this.tPorSku.get(valor) : tipo === 'barrido' ? this.tPorAnaquel.get(valor) : this.tPorRenglon.get(valor);
     const t = (cand ?? []).find((x) => llaveDeTarea(x) === llave && (x.estado === 'pendiente' || x.estado === 'tomada'));
-    return t ? { ...t, excluidos: [...t.excluidos] } : null;
+    return t ? copiaDeTarea(t) : null;
   }
 
   /** Hasta qué minuto está pausada la asignación por el alto temprano (null: no se disparó). */
@@ -490,6 +537,19 @@ export class Folio1313 {
     this.terminados.add(persona);
     const suyos = this.renglonesDe(persona);
     if (!suyos.length) return;
+    /*
+      ⭐ `[ICR.PB.6]` (Edgar, 2026-12-08, inventario de La Piedad Abastos, opción B) **Lo precapturado en bodega es la
+      verdad**: cajas cerradas, contadas el día anterior y selladas; su garantía es el SELLO (lo revisa otra persona al
+      cortar; roto, se borra y se cuenta otra vez), no una muestra. A quien precapturó no se le sortea muestra: queda
+      aprobado sin recuentos. ⚠️ Es por PERSONA: si alguien precapturó y además cuenta piso, su piso tampoco tiene muestra
+      (en Abastos los tres que precapturan quedan sólo como supervisores después del corte). Los dirigidos y las búsquedas
+      por producto no cambian: comparan el total contra Kepler.
+    */
+    if ((this.cfg.precontadores ?? []).includes(persona)) {
+      this.muestras.set(persona, { ronda: 1, errores: 0, veredicto: 'aprobado', aciertos_sorteo: 0, revisados_sorteo: 0 });
+      this.registrar({ e: 'veredicto', persona, veredicto: 'aprobado' });
+      return;
+    }
     const v = veredictoMuestra({ renglones: suyos.length, ronda: 1, revisados_en_ronda: 0, sorteados_en_ronda: Math.min(this.p.muestra_por_ronda, suyos.length), errores_total: 0 }, this.p);
     if (v === 'recuento_completo') {
       this.muestras.set(persona, { ronda: 1, errores: 0, veredicto: 'recuento_completo', aciertos_sorteo: 0, revisados_sorteo: 0 });
@@ -499,6 +559,61 @@ export class Folio1313 {
     }
     this.muestras.set(persona, { ronda: 1, errores: 0, veredicto: 'en_curso', aciertos_sorteo: 0, revisados_sorteo: 0 });
     this.sortearRonda(persona, 1, en);
+  }
+
+  /**
+   * `[ICR.13+13.RC]` Quiénes puede mandar el supervisor a «Recontar todo lo suyo»: terminaron, contaron
+   * `recuento_completo_hasta` renglones o menos, y su muestra sigue en curso o salió aprobada. Con el recuento
+   * automático (folios de antes) nadie: ya se les recontó todo al terminar. Tampoco quien ya tiene revisado cada
+   * renglón suyo (13 o menos, con la muestra hecha): no queda nada que recontar.
+   */
+  /** `[ICR.13+13.SIM]` Cuántos renglones anotó una persona en su conteo (0: no anotó ningún producto). */
+  renglonesDeLaPersona(persona: Persona): number {
+    return this.rPorPersona.get(persona)?.length ?? 0;
+  }
+
+  elegiblesParaRecuentoCompleto(): { persona: Persona; renglones: number }[] {
+    if (this.p.recuento_completo_automatico === 1) return [];
+    const out: { persona: Persona; renglones: number }[] = [];
+    for (const [persona, m] of this.muestras) {
+      const suyos = this.rPorPersona.get(persona) ?? [];
+      if (m.veredicto !== 'en_curso' && m.veredicto !== 'aprobado') continue;
+      if (suyos.length > this.p.recuento_completo_hasta || !suyos.some((r) => r.revisado === null)) continue;
+      out.push({ persona, renglones: suyos.length });
+    }
+    return out;
+  }
+
+  /**
+   * `[ICR.13+13.RC]` El supervisor ordena recontar TODO lo de una persona que contó poco (Edgar, 2026-12-07: «es
+   * decisión del supervisor»). Lo que quedaba de su muestra se cancela, y cada renglón suyo que nadie ha revisado
+   * todavía pasa a recuento completo, con los mismos excluidos (regla 5). Lo ya revisado en la muestra no se repite:
+   * ese renglón ya tiene su segundo conteo. Es lo mismo que el escalamiento, pero sin errores que lo disparen.
+   * ⛔ Quién puede ordenarlo (supervisor del folio) lo vigila la ruta; aquí se registra quién fue.
+   */
+  ordenarRecuentoCompleto(persona: Persona, por: Persona, en: number): void {
+    this.exigir(this.p.recuento_completo_automatico !== 1, 'RECUENTO_COMPLETO_AUTOMATICO', `${this.cfg.folio}: este folio recuenta solo a quien contó poco`);
+    this.exigir(this.terminados.has(persona), 'NO_HA_TERMINADO', `${persona} sigue contando: su muestra no se ha sorteado`);
+    const m = this.muestras.get(persona);
+    this.exigir(m, 'SIN_RENGLONES', `${persona} no anotó ningún renglón`);
+    const suyos = this.renglonesDe(persona);
+    this.exigir(suyos.length <= this.p.recuento_completo_hasta, 'CONTO_MAS_DEL_TOPE', `${persona} contó ${suyos.length} renglones; el recuento completo es para ${this.p.recuento_completo_hasta} o menos`);
+    this.exigir(m.veredicto !== 'recuento_completo', 'YA_SE_RECUENTA_TODO', `${persona}: ya se ordenó recontar todo lo suyo`);
+    this.exigir(m.veredicto !== 'escalado', 'YA_ESCALADO', `${persona} ya escaló: todo lo suyo ya se recuenta`);
+    this.exigir(suyos.some((r) => r.revisado === null), 'NADA_QUE_RECONTAR', `${persona}: cada renglón suyo ya tiene su segundo conteo`);
+    this.registrar({ e: 'ordenar_recuento_completo', persona, por, en });
+    for (const t of this.tMuestraDe.get(persona) ?? []) {
+      if (t.estado === 'hecha' || t.estado === 'cancelada') continue;
+      t.estado = 'cancelada';
+      if (t.sku !== undefined) this.sucios.add(t.sku);
+      this.registrar({ e: 'cancelar_tarea', tarea: t.id, motivo: 'el supervisor ordenó recontar todo lo de esta persona' });
+    }
+    m.veredicto = 'recuento_completo';
+    this.registrar({ e: 'veredicto', persona, veredicto: 'recuento_completo' });
+    for (const r of suyos) {
+      if (r.revisado !== null) continue;
+      this.nuevaTarea({ tipo: 'recuento_completo', renglon: r.llave, anaquel: r.anaquel, sku: r.sku, excluidos: [...r.contadores], de: persona });
+    }
   }
 
   /** Los renglones que anotó la persona, en el orden en que nacieron (el sorteo depende de ese orden). */
@@ -555,6 +670,20 @@ export class Folio1313 {
     return [...s].sort();
   }
 
+  /**
+   * ⭐ `[ICR.13+13.E13]` ¿La persona contó lo que la tarea recuenta? Lo mismo que mira la regla 5 sobre la bitácora
+   * (`invariantes.ts`): el renglón (muestra, escalamiento, anaquel, recuento completo), el anaquel (barrido) o el
+   * producto en cualquier anaquel (dirigido, tercer conteo, búsqueda). Se pregunta al TOMAR y al HACER, no sólo al
+   * nacer la tarea: desde que contador y recontador pueden ser la misma persona, alguien puede anotar el producto
+   * después de que nació su dirigido, y los `excluidos` de esa tarea ya no lo nombran.
+   */
+  private contoLoDeLaTarea(persona: Persona, t: Tarea): boolean {
+    if (t.renglon !== undefined) return this.renglones.get(t.renglon)?.contadores.has(persona) ?? false;
+    if (t.tipo === 'barrido') return (this.rPorAnaquel.get(t.anaquel ?? '') ?? []).some((r) => r.contadores.has(persona));
+    if (t.sku !== undefined) return (this.rPorSku.get(t.sku) ?? []).some((r) => r.contadores.has(persona));
+    return false;
+  }
+
   /** ¿Hay trabajo VIVO (pendiente o tomado) de esos tipos sobre el producto? */
   private tareaAbierta(tipos: TipoTarea[], sku: Sku): boolean {
     return (this.tPorSku.get(sku) ?? []).some((t) => tipos.includes(t.tipo) && (t.estado === 'pendiente' || t.estado === 'tomada'));
@@ -569,7 +698,9 @@ export class Folio1313 {
       if ((c === 'recontar' || c === 'sobrante_por_verificar') && !this.tareaAbierta(['dirigido', 'tercer_conteo'], sku)) {
         this.nuevaTarea({ tipo: 'dirigido', sku, excluidos: this.quienesContaron(sku) });
       }
-      if (c === 'buscar' && !this.tareaAbierta(['busqueda'], sku)) this.nuevaTarea({ tipo: 'busqueda', sku, excluidos: [] });
+      // `[ICR.13+13.E13]` «Nadie lo encontró» no es «nadie lo contó»: quien lo anotó en cero lo contó, y no lo busca.
+      // Con los papeles separados daba igual (el recontador nunca anotaba); con la misma gente, no.
+      if (c === 'buscar' && !this.tareaAbierta(['busqueda'], sku)) this.nuevaTarea({ tipo: 'busqueda', sku, excluidos: this.quienesContaron(sku) });
     }
   }
 
@@ -606,11 +737,11 @@ export class Folio1313 {
   // ── Pasos 3 a 6 · Tareas de recuento ─────────────────────────────────────────────────────────
 
   pendientes(): Tarea[] {
-    return [...this.tareas.values()].filter((t) => t.estado === 'pendiente' || t.estado === 'tomada').map((t) => ({ ...t, excluidos: [...t.excluidos] }));
+    return [...this.tareas.values()].filter((t) => t.estado === 'pendiente' || t.estado === 'tomada').map(copiaDeTarea);
   }
 
   todas(): Tarea[] {
-    return [...this.tareas.values()].map((t) => ({ ...t, excluidos: [...t.excluidos] }));
+    return [...this.tareas.values()].map(copiaDeTarea);
   }
 
   /** Un supervisor o un capitán abrió una pantalla con el teórico de ese producto (para la regla 6). */
@@ -625,12 +756,14 @@ export class Folio1313 {
     this.exigir(t.estado === 'pendiente', 'TAREA_NO_DISPONIBLE', `${tareaId} está ${t.estado}`);
     if (t.tipo === 'tercer_conteo') this.exigir(this.cfg.supervisores.includes(persona), 'NO_ES_SUPERVISOR', persona);
     else this.exigir(this.cfg.recontadores.includes(persona), 'NO_ES_RECONTADOR', persona);
-    this.exigir(!t.excluidos.includes(persona), 'RECONTADOR_YA_LO_CONTO', `${persona} contó eso: no lo recuenta (regla 5)`);
+    // `[ICR.13+13.E13]` Los excluidos son los que lo contaron al nacer la tarea; `contoLoDeLaTarea`, los de AHORA.
+    // `[ICR.13+13.E14]` Salvo que el supervisor (o el capitán) le haya autorizado la excepción para ESTA tarea.
+    this.exigir(!this.regla5Niega(persona, t) || this.autorizada(persona, t), 'RECONTADOR_YA_LO_CONTO', `${persona} contó eso: no lo recuenta (regla 5)`);
     if (t.sku) this.exigir(!this.vistos.has(`${persona}|${t.sku}`), 'RECONTADOR_VIO_EL_TEORICO', `${persona} vio el teórico de ${t.sku}: ya no es ciego (regla 6)`);
     t.estado = 'tomada';
     t.dueno = persona;
     this.registrar({ e: 'tomar', tarea: tareaId, por: persona });
-    return { ...t, excluidos: [...t.excluidos] };
+    return copiaDeTarea(t);
   }
 
   private exigirDueno(persona: Persona, tareaId: string, tipos: TipoTarea[]): Tarea {
@@ -638,8 +771,97 @@ export class Folio1313 {
     this.exigir(t, 'TAREA_DESCONOCIDA', tareaId);
     this.exigir(tipos.includes(t.tipo), 'TAREA_DE_OTRO_TIPO', `${tareaId} es ${t.tipo}`);
     this.exigir(t.estado === 'tomada' && t.dueno === persona, 'TAREA_NO_ES_TUYA', `${tareaId} no la tomó ${persona}`);
+    // `[ICR.13+13.E13]` Quien la tomó y DESPUÉS anotó eso en su conteo ya no la hace (la regla 5 lo revisa también aquí).
+    this.exigir(!this.contoLoDeLaTarea(persona, t) || this.autorizada(persona, t), 'RECONTADOR_YA_LO_CONTO', `${persona} contó eso después de tomarla: no lo recuenta (regla 5)`);
     if (t.sku) this.exigir(!this.vistos.has(`${persona}|${t.sku}`), 'RECONTADOR_VIO_EL_TEORICO', `${persona} vio el teórico de ${t.sku}`);
     return t;
+  }
+
+  // ── `[ICR.13+13.E14]` La excepción a la regla 5 ──────────────────────────────────────────────────────────────
+  /*
+    ⭐ Edgar, 2026-12-08: «será la misma gente; que se pueda recontar pero no en el que contaron ellos. Si no existe más
+    gente disponible, hacer la excepción» y «yo autorizo la excepción». Cuando NADIE con el papel puede tomar una tarea
+    sin romper la regla 5, el supervisor del folio (o el capitán) autoriza, tarea por tarea, a una persona que la contó.
+    ⛔ Nunca es automática, nunca a sí mismo, nunca levanta la regla 6 (quien vio el teórico sigue fuera), y queda en la
+    bitácora (`excepcion_regla5`) y en el acta (`excepciones_regla5`).
+    ⚠️ «Alguien más puede» se mide con los papeles del folio, no con quién está libre ahora: un contador que sigue
+    contando cuenta como disponible (le tocará al terminar). La excepción es el último recurso, no un atajo.
+  */
+
+  /** ¿La regla 5 le niega la tarea (la contó al nacer la tarea, o después)? */
+  private regla5Niega(persona: Persona, t: Tarea): boolean {
+    return t.excluidos.includes(persona) || this.contoLoDeLaTarea(persona, t);
+  }
+
+  private autorizada(persona: Persona, t: Tarea): boolean {
+    return t.autorizados?.includes(persona) ?? false;
+  }
+
+  /** Quiénes tienen el papel para la tarea: el tercer conteo, los supervisores; lo demás, los recontadores. */
+  private papelPara(t: Tarea): readonly Persona[] {
+    return t.tipo === 'tercer_conteo' ? this.cfg.supervisores : this.cfg.recontadores;
+  }
+
+  private vioElTeorico(persona: Persona, t: Tarea): boolean {
+    return t.sku !== undefined && this.vistos.has(`${persona}|${t.sku}`);
+  }
+
+  /** Quiénes pueden tomar la tarea SIN excepción (papel, regla 5 y regla 6). Vacío con la tarea pendiente = atorada. */
+  quienesPuedenTomar(tareaId: string): Persona[] {
+    const t = this.tareas.get(tareaId);
+    if (!t || t.estado !== 'pendiente') return [];
+    return this.papelPara(t).filter((p) => !this.regla5Niega(p, t) && !this.vioElTeorico(p, t));
+  }
+
+  /** A quiénes se les puede autorizar la excepción: la tarea está atorada y la regla 5 es lo ÚNICO que se la niega. */
+  candidatosDeExcepcion(tareaId: string): Persona[] {
+    const t = this.tareas.get(tareaId);
+    if (!t || t.estado !== 'pendiente' || this.quienesPuedenTomar(tareaId).length) return [];
+    return this.papelPara(t).filter((p) => this.regla5Niega(p, t) && !this.vioElTeorico(p, t) && !this.autorizada(p, t));
+  }
+
+  /** El supervisor del folio (o el capitán) `por` autoriza a `persona`, que contó eso, a hacer la tarea. Sólo si nadie más puede. */
+  autorizarExcepcion(tareaId: string, persona: Persona, por: Persona, motivo: string, en: number): void {
+    const t = this.tareas.get(tareaId);
+    this.exigir(t, 'TAREA_DESCONOCIDA', tareaId);
+    this.exigir(t.estado === 'pendiente', 'TAREA_NO_PENDIENTE', `${tareaId} está ${t.estado}`);
+    this.exigir(this.cfg.supervisores.includes(por) || (!!this.cfg.capitan && this.cfg.capitan === por), 'NO_PUEDE_AUTORIZAR', `${por} no es supervisor ni capitán del folio`);
+    this.exigir(por !== persona, 'EXCEPCION_A_SI_MISMO', `${por} no puede autorizarse a sí mismo`);
+    this.exigir(motivo.trim().length >= 3, 'MOTIVO_REQUERIDO', 'la excepción lleva su motivo');
+    if (t.tipo === 'tercer_conteo') this.exigir(this.cfg.supervisores.includes(persona), 'NO_ES_SUPERVISOR', persona);
+    else this.exigir(this.cfg.recontadores.includes(persona), 'NO_ES_RECONTADOR', persona);
+    this.exigir(!this.vioElTeorico(persona, t), 'RECONTADOR_VIO_EL_TEORICO', `${persona} vio el teórico de ${t.sku}: la regla 6 no tiene excepción`);
+    this.exigir(this.regla5Niega(persona, t), 'NO_HACE_FALTA_EXCEPCION', `${persona} no contó eso: la toma sin excepción`);
+    this.exigir(!this.autorizada(persona, t), 'EXCEPCION_YA_AUTORIZADA', `${persona} ya tiene la excepción para ${tareaId}`);
+    const libres = this.quienesPuedenTomar(tareaId);
+    this.exigir(!libres.length, 'HAY_QUIEN_LA_HAGA', `${libres.length} persona(s) pueden hacerla sin excepción`);
+    this.aplicarExcepcion(t, persona, por, motivo.trim(), en);
+  }
+
+  /**
+   * La excepción que la base ya registró (repetición). ⚠️ No vuelve a medir si había alguien más ni los papeles: la
+   * reconstrucción lee los papeles de HOY, y un recontador agregado después tumbaría una excepción bien dada. Eso lo
+   * midió el servidor al autorizarla (`autorizarExcepcion`, con el folio bloqueado).
+   */
+  hechoExcepcion(tareaId: string, persona: Persona, por: Persona, motivo: string, en: number): void {
+    const t = this.tareas.get(tareaId);
+    this.exigir(t, 'TAREA_DESCONOCIDA', tareaId);
+    this.exigir(t.estado === 'pendiente', 'TAREA_NO_PENDIENTE', `${tareaId} está ${t.estado}`);
+    this.exigir(por !== persona, 'EXCEPCION_A_SI_MISMO', `${por} no puede autorizarse a sí mismo`);
+    this.exigir(motivo.trim().length >= 3, 'MOTIVO_REQUERIDO', 'la excepción lleva su motivo');
+    this.exigir(!this.autorizada(persona, t), 'EXCEPCION_YA_AUTORIZADA', `${persona} ya tiene la excepción para ${tareaId}`);
+    this.aplicarExcepcion(t, persona, por, motivo.trim(), en);
+  }
+
+  private aplicarExcepcion(t: Tarea, persona: Persona, por: Persona, motivo: string, en: number) {
+    t.autorizados = [...(t.autorizados ?? []), persona];
+    this.excepciones.push({ tarea: t.id, tipo: t.tipo, llave: llaveDeTarea(t), persona, por, motivo, en });
+    this.registrar({ e: 'excepcion_regla5', tarea: t.id, persona, por, motivo, en });
+  }
+
+  /** Las excepciones a la regla 5 que se autorizaron, en orden. */
+  excepcionesRegla5(): ExcepcionRegla5[] {
+    return this.excepciones.map((x) => ({ ...x }));
   }
 
   /** Recuento ciego: dirigido y tercer conteo (producto), o muestra/escalamiento/anaquel/recuento completo (renglón). */
@@ -701,14 +923,21 @@ export class Folio1313 {
       },
       this.p,
     );
+    let final = v;
     if (v === 'segunda_ronda') {
       m.ronda = 2;
       this.sortearRonda(persona, 2, en);
-      return;
+      // `[ICR.13+13.RC]` Quien contó 13 renglones o menos ya tuvo TODO revisado en la primera ronda: la segunda no
+      // tiene qué sortear y nadie la cerraría (el folio esperaría para siempre). Un error y nada más que revisar = aprobado.
+      // Antes no pasaba: esa persona iba siempre a recuento completo.
+      if ((this.tMuestraDe.get(persona) ?? []).some((t) => t.ronda === 2)) return;
+      final = 'aprobado';
     }
-    if (v === 'aprobado' || v === 'escalado') {
+    if (final === 'aprobado' || final === 'escalado') {
+      const v = final;
       m.veredicto = v;
-      this.veredictosEnOrden.push(v);
+      // `[ICR.PB.4]` La muestra de quien preconteó no dice nada del arranque del día: no entra al alto temprano.
+      if (!(this.cfg.precontadores ?? []).includes(persona)) this.veredictosEnOrden.push(v);
       this.registrar({ e: 'veredicto', persona, veredicto: v });
       if (v === 'escalado') {
         // Se corta en el segundo error: lo que faltaba de la muestra se cancela y TODO lo suyo se recuenta.
@@ -796,6 +1025,17 @@ export class Folio1313 {
     return r ? r.valor : this.contado(sku);
   }
 
+  /** `[ICR.13+13.O15]` Quién resolvió el producto y con qué número; `null` si no está resuelto. */
+  resolucion(sku: Sku): { valor: number; por: string } | null {
+    const r = this.resueltos.get(sku);
+    return r ? { valor: r.valor, por: r.por } : null;
+  }
+
+  /** `[ICR.13+13.O15]` Los productos que el modelo conoce (los del teórico y los capturados), ordenados. */
+  productos(): readonly Sku[] {
+    return this.skus();
+  }
+
   finales(): Record<Sku, number> {
     const out: Record<Sku, number> = {};
     for (const s of this.skus()) out[s] = this.final(s);
@@ -834,6 +1074,7 @@ export class Folio1313 {
   /** Paso 8: las cinco condiciones. ⛔ «Cumple» sólo si las cinco están MEDIDAS y cumplidas (regla 8). */
   acta(): EstadoActa {
     const abiertos = [...this.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
+    const sellos = [...(this.cfg.sellosPendientes ?? [])];
     const pend = this.pendientes();
     const deProducto = pend.filter((t) => t.tipo === 'dirigido' || t.tipo === 'tercer_conteo' || t.tipo === 'busqueda');
     const enEspera = this.skus().filter((s) => this.cajon(s) === 'espera');
@@ -846,13 +1087,19 @@ export class Folio1313 {
     const deEscalados = pend.filter((t) => t.tipo === 'escalamiento' || t.tipo === 'recuento_completo' || t.tipo === 'anaquel');
     const barridos = [...this.tareas.values()].filter((t) => t.tipo === 'barrido');
     const condiciones: CondicionActa[] = [
-      { numero: 1, nombre: 'Todos los anaqueles cerrados', medida: true, cumple: abiertos.length === 0, detalle: abiertos.length ? `abiertos: ${abiertos.join(', ')}` : 'todos cerrados' },
+      {
+        numero: 1,
+        nombre: 'Todos los anaqueles cerrados',
+        medida: true,
+        cumple: abiertos.length === 0 && sellos.length === 0,
+        detalle: [abiertos.length ? `abiertos: ${abiertos.join(', ')}` : '', sellos.length ? `sellos sin revisar: ${sellos.length}` : ''].filter(Boolean).join(' · ') || 'todos cerrados',
+      },
       {
         numero: 2,
         nombre: 'Recuentos, búsquedas y terceros conteos resueltos',
         medida: abiertos.length === 0,
         cumple: abiertos.length === 0 && deProducto.length === 0 && enEspera.length === 0,
-        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${deProducto.length} tareas pendientes, ${enEspera.length} productos en espera`,
+        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${deProducto.length} recuentos de producto por hacer, ${enEspera.length} productos en espera`,
       },
       {
         numero: 3,
@@ -876,7 +1123,7 @@ export class Folio1313 {
         detalle: `${barridos.filter((t) => t.estado === 'hecha').length} de ${barridos.length} barridos hechos`,
       },
     ];
-    return { cumple: condiciones.every((c) => c.medida && c.cumple), condiciones, exactitud: ex };
+    return { cumple: condiciones.every((c) => c.medida && c.cumple), condiciones, exactitud: ex, excepciones_regla5: this.excepcionesRegla5() };
   }
 
   /** Firma del acta: sólo el firmante; sin cumplir, sólo con motivo (y queda marcado). */

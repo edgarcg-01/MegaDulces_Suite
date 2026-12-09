@@ -202,7 +202,16 @@ const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = 
  *    queda en el log y el ciclo sigue con las demás. El refresco esperado dura segundos: 3 min es margen.
  */
 const AJUSTES_REFRESCO: Readonly<Record<string, readonly string[]>> = {
-  'analytics.mv_new_products': ['SET LOCAL jit = off', "SET LOCAL statement_timeout = '180s'"],
+  /**
+   * `[OPS.IO.4]` `enable_mergejoin = off`: el CTE `kardex` cruza las ~1,200 claves del universo con
+   * `kepler_ods.kdij` y el planificador, que esperaba 16 mil renglones de `kdij` y recibe 3.1 M, elegía un
+   * merge join: ordenaba TODA `kdij` en disco (184 MB) para unirla con mil claves. Medido en prod (sólo
+   * lectura, 2026-12-08, `EXPLAIN ANALYZE` con estos mismos ajustes): **425 MB de temporal por refresco** y
+   * 85 s; sin merge join, **65 MB** y 70 s. A 48 refrescos al día son ~17 GB menos escritos en un servidor
+   * cuyo cuello es el disco. Mismo resultado: las dos formas en la misma foto (REPEATABLE READ) dan 1,176
+   * filas y el mismo md5 de las 31 columnas.
+   */
+  'analytics.mv_new_products': ['SET LOCAL jit = off', 'SET LOCAL enable_mergejoin = off', "SET LOCAL statement_timeout = '180s'"],
   // `[PQ.150]` Un pase medido de 8.3 s: con 2 min de tope, un plan que se tuerza no detiene al resto del ciclo.
   'analytics.mv_supplier_invoice_application': ["SET LOCAL statement_timeout = '120s'"],
   // `[CAT-COSTO.9]` Antes de refrescar la historia de costos, la foto del costo estándar de hoy
@@ -223,8 +232,19 @@ const AJUSTES_REFRESCO: Readonly<Record<string, readonly string[]>> = {
    * El tope de 10 min es margen de 60× y, sobre todo, freno: si el plan vuelve a degradarse, el
    * REFRESH se cancela y el motor DECLARA la edad de su foto (píldora de frescura), en vez de
    * detener la cadena horas.
+   *
+   * ⛔ `[OPS.IO.6]` **Y el plan se volvió a torcer, al revés.** Desde el 2026-11-30 el REFRESH se
+   * cancelaba cada mañana a los 10 min y la matvista se quedó en la foto del **29-nov 07:22** (nueve
+   * días; `analytics_refresh_price_signals` se omitía detrás). Sin nested loops, la subconsulta de
+   * `dias_pago` (aplicaciones de `kdm5` sin las facturas canceladas de `kdm1`) no tiene otro camino
+   * que un hash anti join cuyo lado de `kdm1` es un **escaneo completo de `kdm1` POR CADA RENGLÓN**:
+   * el planificador espera 1 renglón y son 36,491. Apagar también `enable_seqscan` no lo arregla
+   * (lee `kdm1` entera por su llave primaria). Medido en prod (sólo lectura, 2026-12-08,
+   * `EXPLAIN ANALYZE` de la definición completa): con nested loops, **6.0 s y 6,995 filas**, entrando
+   * por los 4,114 encabezados de la ventana y bajando a sus renglones por `kdm2_pkey`.
+   * Las dos direcciones se tuercen con la estimación, así que el tope de 10 min se queda: es el freno.
    */
-  'analytics.mv_price_waterfall_sku': ['SET LOCAL enable_nestloop = off', "SET LOCAL statement_timeout = '600s'"],
+  'analytics.mv_price_waterfall_sku': ['SET LOCAL jit = off', "SET LOCAL statement_timeout = '600s'"],
   /**
    * `[VEX.6]` La venta diaria de Kepler dejó de refrescarse el 2026-11-05: el REFRESH nocturno quedó
    * colgado 30 h (el del 6 esperó detrás) y la matvista se quedó en el 3-nov. Tardaba ~85 s hasta el
@@ -280,6 +300,46 @@ export class AnalyticsRefreshService {
       for (const ajuste of ajustes) await trx.raw(ajuste);
       await trx.raw(sql);
     });
+  }
+
+  /** Para avisar UNA vez, y no en cada refresco, que la tabla de sellos falta o no se deja escribir. */
+  private selloAvisado = false;
+
+  /**
+   * `[OPS.WAL.1]` El sello de un refresco bueno, fuera de las filas de la matvista.
+   *
+   * Un `now()` en cada fila hace que TODAS cambien en cada refresco, y `REFRESH … CONCURRENTLY`
+   * reescribe la matvista entera aunque el dato no se haya movido. Medido el 2026-12-08:
+   * `mv_unit_truth` escribía 126 MB de WAL por refresco con **0 de 251,372** filas cambiadas de
+   * verdad; ella y `mv_logistics_guide_cost` eran el 45 % del WAL de la base. El sello vive en
+   * `analytics.mv_refresh_stamps` y lo lee `materializedAt()` de `platform-core`.
+   *
+   * ⭐ `arranque` es la hora de ANTES de mandar el `REFRESH`: la foto es la de su arranque, así que el
+   * sello puede decir «un poco más viejo», nunca «más nuevo». Y nunca retrocede (`WHERE … <`): el
+   * ciclo de 30 min y el nocturno sellan la misma matvista.
+   *
+   * ⚠️ Fallar aquí NO falla el refresco: la copia ya quedó bien, sólo su edad se mide con el otro
+   * testigo (la columna) o se declara no medida. Va después del `REFRESH`, fuera de su transacción.
+   */
+  private async sellarRefresco(admin: Knex, mv: string, arranque: Date, ms: number): Promise<void> {
+    try {
+      await admin.raw(
+        `INSERT INTO analytics.mv_refresh_stamps AS s (mv_name, refreshed_at, duration_ms)
+         VALUES (?, ?::timestamptz, ?)
+         ON CONFLICT (tenant_id, mv_name) DO UPDATE
+            SET refreshed_at = EXCLUDED.refreshed_at, duration_ms = EXCLUDED.duration_ms, updated_at = now()
+          WHERE s.refreshed_at < EXCLUDED.refreshed_at`,
+        [mv, arranque.toISOString(), ms],
+      );
+    } catch (e: any) {
+      if (!this.selloAvisado) {
+        this.selloAvisado = true;
+        this.logger.warn(
+          `No se pudo sellar el refresco de ${mv} en analytics.mv_refresh_stamps (${String(e?.message ?? e).slice(0, 160)}). `
+          + 'La copia quedó bien; su edad se mide con la columna de la matvista o se declara no medida.',
+        );
+      }
+    }
   }
 
   /**
@@ -732,7 +792,9 @@ export class AnalyticsRefreshService {
           throw new Error(`no es materialized view (relkind=${found.length ? found[0].relkind : 'missing'})`);
         } else {
           const concurrently = found[0].relispopulated ? 'CONCURRENTLY ' : '';
+          const arranque = new Date();
           await this.refrescarMv(admin, mv, concurrently);
+          await this.sellarRefresco(admin, mv, arranque, Date.now() - arranque.getTime());
           await admin.raw(`ANALYZE ${mv}`);
           ok = true;
           this.logger.log(
@@ -864,7 +926,9 @@ export class AnalyticsRefreshService {
             continue;
           }
           const concurrently = found[0].relispopulated ? 'CONCURRENTLY ' : '';
+          const arranque = new Date();
           await this.refrescarMv(this.adminKnex, mv, concurrently);
+          await this.sellarRefresco(this.adminKnex, mv, arranque, Date.now() - arranque.getTime());
           // ANALYZE post-refresh: REFRESH reemplaza los datos pero no actualiza las stats del
           // planner. En MVs de grano fino (p.ej. mv_wincaja_sales_daily ~99k filas/mes) sin stats
           // frescas el planner elige un plan catastrófico al leerlas (verificado: timeout vs 739ms

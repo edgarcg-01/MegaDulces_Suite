@@ -776,3 +776,105 @@ export interface PiezaBody {
   racks?: number;
   niveles?: number;
 }
+
+/* ════════════════════════════════════════════════════════════════════════════════════════════
+ * `[UB.CR.4]` **El piso dice cómo le va**: cuánto se trabaja cada mueble.
+ * ════════════════════════════════════════════════════════════════════════════════════════════
+ *
+ * ⛔⛔ **La cifra NO es «unidades vendidas», y eso no es una simplificación: es la única forma de
+ * que no mienta.** Medido en prod el 2026-12-08, la venta de 90 días trae PZA (3.4 M), PAQ (2.8 M),
+ * KG (457 mil), CJA, CUB y 11,226 renglones con la unidad sucia. Sumar «unidades» por mueble suma
+ * piezas con kilos. El árbitro son las TRES unidades de `VERDAD_ABSOLUTA.md` §31, y ninguna de las
+ * tres sirve para agregar productos distintos.
+ *
+ * ⭐ Entonces el mueble se mide por **visitas**: cuántas veces se vendió algo que vive ahí. No tiene
+ * unidad que mezclar, suma limpio, y es además lo que decide un acomodo — un mueble que se toca
+ * sesenta veces al día no va al fondo de la bodega.
+ */
+export interface FixtureActivity {
+  /** El código del mueble, igual que la etiqueta del piso: zona + pasillo + rack a dos dígitos. */
+  mueble: string;
+  zona: LocationZone;
+  pasillo: string;
+  rack: number;
+  /** Cuántos productos tiene ubicados. */
+  productos: number;
+  /**
+   * ⚠️ De esos, cuántos viven **también en otro mueble** de este almacén. Sus visitas se cuentan en
+   * los dos, porque nadie sabe de cuál se tomaron. Medido en La Piedad Abastos: **923 de 2,642**.
+   * Se declara (ADR-056) en vez de repartirse a ojo, que inventaría una precisión que no hay.
+   */
+  productos_compartidos: number;
+  /** De esos, cuántos no se vendieron ni una vez en la ventana. */
+  productos_sin_venta_90d: number;
+  /** Veces que se vendió algo ubicado aquí, en 90 días corridos. */
+  visitas_90d: number;
+  /** En cuántos días distintos de esos 90 hubo venta. Separa «vende seguido» de «vendió un día». */
+  dias_con_venta_90d: number;
+  /** La última, o `null` si nunca. */
+  ultima_venta: string | null;
+}
+
+export interface ActividadResponse {
+  warehouse: { id: string; code: string; name: string };
+  zona: LocationZone;
+  /** La ventana, dicha, para que la pantalla no la suponga. */
+  dias: number;
+  muebles: FixtureActivity[];
+  /**
+   * ⛔ Los muebles que el croquis dibuja y de los que **no se sabe nada** porque no tienen ningún
+   * producto ubicado. No son muebles sin venta: son muebles sin medir, y se pintan distinto.
+   */
+  sin_medir: number;
+}
+
+/**
+ * Los tramos con los que se pinta el piso. **Son visitas por DÍA**, no por ventana: así el mismo
+ * color significa lo mismo en una sucursal y en otra, y el día que alguien mire 30 días en vez de
+ * 90 la leyenda sigue valiendo.
+ *
+ * ── Los cortes salen de la distribución real (prod, 2026-12-08), no de números redondos ────────
+ *  · La Piedad Abastos: mínimo 0.4 · p25 8.2 · mediana 12.6 · p75 20.3 · p90 32.8 · máximo 65.8
+ *  · Yurécuaro:         mínimo 1.4 · p25 5.6 · mediana  7.7 · p75 11.6 · p90 25.3 · máximo 35.7
+ *
+ * Seis tramos, elegidos para que ninguno se quede vacío en ninguna de las dos y para que el corte
+ * de arriba caiga cerca del p90 de las dos (32.8 y 25.3).
+ */
+export const TRAMOS_DE_ACTIVIDAD = [
+  { desde: 30, label: '30 o más al día' },
+  { desde: 15, label: '15 a 29' },
+  { desde: 8, label: '8 a 14' },
+  { desde: 3, label: '3 a 7' },
+  { desde: 1, label: '1 a 2' },
+  { desde: 0, label: 'menos de 1' },
+] as const;
+
+/**
+ * En qué tramo cae un mueble, de 0 (el más movido) a 5 (el que casi no se toca), o `null` cuando
+ * **no se midió** — que no es lo mismo que cero y no se pinta igual (ADR-056).
+ */
+export function tramoDeActividad(visitas: number, dias: number, productos: number): number | null {
+  if (!Number.isFinite(dias) || dias <= 0) return null;
+  if (!Number.isFinite(productos) || productos <= 0) return null;
+  if (!Number.isFinite(visitas) || visitas < 0) return null;
+  const porDia = visitas / dias;
+  const i = TRAMOS_DE_ACTIVIDAD.findIndex((t) => porDia >= t.desde);
+  return i < 0 ? TRAMOS_DE_ACTIVIDAD.length - 1 : i;
+}
+
+/**
+ * Qué tanto se puede creer la cifra de un mueble. Es la honestidad del dato puesta en palabras,
+ * para que la pantalla no tenga que inventarlas.
+ */
+export function confianzaDeMueble(m: Pick<FixtureActivity, 'productos' | 'productos_compartidos'>): {
+  nivel: 'suya' | 'mezclada' | 'sin_medir';
+  dice: string;
+} {
+  if (!m.productos) return { nivel: 'sin_medir', dice: 'Sin productos ubicados: no se midió.' };
+  if (!m.productos_compartidos) return { nivel: 'suya', dice: 'Toda la venta de sus productos es de este mueble.' };
+  const pct = Math.round((m.productos_compartidos / m.productos) * 100);
+  return {
+    nivel: 'mezclada',
+    dice: `${m.productos_compartidos} de sus ${m.productos} productos están también en otro mueble (${pct}%): esa venta se cuenta en los dos.`,
+  };
+}

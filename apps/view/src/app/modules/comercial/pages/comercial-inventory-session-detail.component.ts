@@ -31,6 +31,8 @@ import { AuthService } from '../../../core/services/auth.service';
 import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
 import { Permission } from '../../../core/constants/permissions';
 import { CODIGO_SUPERVISOR_DEL_13_13, METODO_13_13 } from '../components/trece-mas-trece.api';
+import { warehouseName } from '@megadulces/contracts';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 
 /**
  * `[ICR.T0]` Largo mínimo del motivo que pide esta pantalla para «avanzar igual» y para
@@ -84,6 +86,46 @@ export function notasDelFolio(notas: string | null | undefined): string[] {
   return String(notas ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
 }
 
+/**
+ * `[ICR.UI.17]` Quién canceló el folio, cuándo y por qué, desarmado de su nota
+ * (`[Cancelado] <quién> · <AAAA-MM-DD HH:MM> · Motivo: <motivo>`, la escribe `cancelCount`). Manda
+ * la ÚLTIMA línea de cancelación. Una nota de antes de `[ICR.T0]` (sin ese formato) da `null`: la
+ * pantalla dice entonces sólo «Cancelado», sin inventar quién. Pura.
+ */
+export interface CancelacionDelFolio { quien: string; cuando: string; motivo: string | null }
+export function cancelacionDelFolio(notas: string | null | undefined): CancelacionDelFolio | null {
+  const linea = notasDelFolio(notas).filter((l) => l.startsWith('[Cancelado]')).at(-1);
+  if (!linea) return null;
+  const cuerpo = linea.slice('[Cancelado]'.length).trim();
+  const corte = cuerpo.indexOf(' · Motivo: ');
+  const cabeza = corte >= 0 ? cuerpo.slice(0, corte) : cuerpo;
+  const motivo = corte >= 0 ? cuerpo.slice(corte + ' · Motivo: '.length).trim() || null : null;
+  const [quien = '', cuando = ''] = cabeza.split(' · ');
+  if (!quien.trim()) return null;
+  const f = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(cuando.trim());
+  return { quien: quien.trim(), cuando: f ? `${f[3]}/${f[2]} ${f[4]}` : cuando.trim(), motivo };
+}
+
+/**
+ * ⛔ `[ICR.UI.17]` ¿Las discrepancias y el valor en riesgo de este folio ya se CALCULARON? Sólo en
+ * revisión y después: `discrepancies` cuenta los renglones en estado `discrepancy`, que nadie pone
+ * hasta «Calcular discrepancias» (o el avance a revisión). Antes de eso el servidor manda 0 y la tira
+ * publicaba «Discrepancias 0 · $0» sobre un folio con teórico 742 y 6 contados. Un folio cancelado
+ * no llegó a cerrar: tampoco. Pura.
+ */
+export function discrepanciasCalculadas(status: string | null | undefined): boolean {
+  return status === 'review' || status === 'ready_to_reconcile' || status === 'reconciled';
+}
+
+/**
+ * `[ICR.UI.17]` El estado de una jornada en palabras. Cancelar el folio no cierra las jornadas: sin
+ * esto, un folio cancelado mostraba a su gente «Contando». Pura.
+ */
+export function estadoDeJornada(status: string | null | undefined, folioCerrado: boolean): string {
+  if (status === 'finished') return 'Terminó';
+  return folioCerrado ? 'Sin cerrar' : 'Contando';
+}
+
 /** Qué decisión pide motivo: saltarse la cobertura de una fase, o tirar el folio. */
 export type ModoMotivo = 'avanzar' | 'cancelar';
 
@@ -124,18 +166,29 @@ interface LiveCountEntry {
       <header class="surf-page-head" [class.in-head--compacto]="progress()?.status === 'counting'">
         <div class="surf-page-head-text">
           <h1>{{ progress()?.folio || 'Folio' }}</h1>
+          <!-- ⭐ [ICR.UI.17] Tipo «detalle»: arriba, quién es (folio y sucursal) y su estado EN PALABRAS. -->
           <p class="surf-page-sub">
+            @if (sucursal(); as suc) { <span class="in-suc">{{ suc }}</span> }
             <p-tag [value]="statusLabel($safeNavigationMigration(progress()?.status))" [severity]="statusSeverity($safeNavigationMigration(progress()?.status))"></p-tag>
+            @if (cancelacion(); as c) {
+              <span class="in-cuando">el {{ c.cuando }} por {{ c.quien }}</span>
+            } @else if (isTerminal() && progress()?.closed_at) {
+              <span class="in-cuando">el {{ progress()?.closed_at | date: 'dd/MM HH:mm' }}</span>
+            }
             <!-- [ICR.Z.PRUEBA] El ensayo se dice en el encabezado: su ajuste no va a Kepler. -->
             @if (progress()?.es_prueba) {
-              <p-tag value="PRUEBA" severity="warn"></p-tag>
-              <span class="in-prueba-nota">Folio de prueba: su ajuste no se captura en Kepler.</span>
+              <p-tag value="Prueba" severity="warn"></p-tag>
+              <span class="in-prueba-nota">Su ajuste no va a Kepler.</span>
             }
           </p>
+          @if (cancelacion()?.motivo; as motivo) {
+            <p class="in-motivo-cancel">Motivo: {{ motivo }}</p>
+          }
         </div>
         <div class="in-head-actions">
-          @if (live() && progress()?.status !== 'counting') {
-            <span class="in-live" title="Monitoreo en vivo activo"><span class="in-live-dot"></span> EN VIVO</span>
+          <!-- [ICR.UI.17] Un folio cerrado no está «en vivo»: el aviso decía EN VIVO sobre un cancelado. -->
+          @if (live() && !isTerminal() && progress()?.status !== 'counting') {
+            <span class="in-live" title="Se actualiza solo"><span class="in-live-dot"></span> En vivo</span>
           }
           <!-- [ICR.Z.A3] [ICR.Z7] El reporte final (G) desde que hay diferencias que revisar; el ajuste a
                Kepler (E) sólo de un total ya reconciliado: antes no hay nada que generar. -->
@@ -143,10 +196,10 @@ interface LiveCountEntry {
             <a pButton [text]="true" severity="secondary" size="small" [routerLink]="['/almacen/inventory/sessions', countId, 'indicadores']"><span class="p-button-icon p-button-icon-left pi pi-chart-bar" aria-hidden="true"></span><span class="p-button-label">Reporte final</span></a>
           }
           @if (progress()?.status === 'reconciled' && progress()?.type === 'full') {
-            <a pButton [text]="true" severity="secondary" size="small" [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']"><span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Ajuste a Kepler</span></a>
+            <a pButton [text]="true" severity="secondary" size="small" [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']"><span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">{{ progress()?.es_prueba ? 'Ver ajuste' : 'Ajuste a Kepler' }}</span></a>
           }
           <button pButton [text]="true" severity="secondary" size="small" routerLink="/almacen/inventory/sessions"><span class="p-button-icon p-button-icon-left pi pi-arrow-left" aria-hidden="true"></span><span class="p-button-label">Volver</span></button>
-          <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
+          <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()" aria-label="Recargar el folio" pTooltip="Recargar"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
         </div>
       </header>
 
@@ -160,7 +213,7 @@ interface LiveCountEntry {
             <span class="in-live-title"><i class="pi pi-bolt"></i> En vivo</span>
             @if (liveFeed().length) { <span class="in-live-count">{{ liveFeed().length }}</span> }
             <p-button [icon]="feedCollapsed() ? 'pi pi-chevron-down' : 'pi pi-chevron-up'" [text]="true" severity="secondary" size="small"
-                    styleClass="in-live-toggle" [attr.aria-label]="feedCollapsed() ? 'Mostrar feed en vivo' : 'Ocultar feed en vivo'"
+                    styleClass="in-live-toggle" [attr.aria-label]="feedCollapsed() ? 'Mostrar los conteos en vivo' : 'Ocultar los conteos en vivo'"
                     (click)="feedCollapsed.set(!feedCollapsed())"></p-button>
           </div>
           @if (!feedCollapsed()) {
@@ -233,9 +286,29 @@ interface LiveCountEntry {
         jornadas (repiten «Tu gente»), la lista de productos, las notas y las acciones del folio se pliegan
         aquí; en revisión y al cerrar vuelven a estar abiertas como antes.
       -->
-      <details class="in-mas-del-folio" [open]="progress()?.status !== 'counting'" (toggle)="alAbrirMas($event)">
-      <summary class="in-mas-titulo">Más del folio: acta de corte, personal, productos y acciones</summary>
-      <app-inventory-cut-act [countId]="countId" />
+      <!--
+        ⭐ [ICR.UI.17] Plegado SÓLO mientras se cuenta (ICR.UI.9). En los demás estados es la evidencia
+        del folio y se ve sin clic (regla 6): antes era un plegable abierto con un título que listaba
+        cuatro cosas. El cuerpo vive una vez, en la plantilla de abajo.
+      -->
+      @if (progress()?.status === 'counting') {
+        <details class="in-mas-del-folio" (toggle)="alAbrirMas($event)">
+          <summary class="in-mas-titulo">Productos, personal y acta de corte</summary>
+          <ng-container *ngTemplateOutlet="cuerpoDelFolio" />
+        </details>
+      } @else {
+        <div class="in-cuerpo">
+          <ng-container *ngTemplateOutlet="cuerpoDelFolio" />
+        </div>
+      }
+      </div>
+      </div>
+
+      <ng-template #cuerpoDelFolio>
+      <!-- [ICR.UI.17] Un folio cancelado no tiene acta que imprimir ni firmar, ni corte que vigilar en Kepler. -->
+      @if (progress()?.status !== 'cancelled') {
+        <app-inventory-cut-act [countId]="countId" />
+      }
 
       <!-- [ICR.T0] Las notas del folio, una por línea: el motivo de cada avance forzado y de la cancelación. -->
       @if (notasDelFolio().length) {
@@ -259,15 +332,19 @@ interface LiveCountEntry {
       }
       @if (faltantes().length) {
         <div class="in-faltantes">
-          <b>Faltan {{ totalFaltantes() }} producto(s) por contar en la fase {{ faseDelPanel() }}</b>
+          <b>Faltan {{ totalFaltantes() | number }} {{ esTotal() ? 'anaqueles por cerrar' : 'productos por contar' }} en la vuelta {{ faseDelPanel() }}</b>
           @if (totalFaltantes() > faltantes().length) {
             <span class="in-faltantes-tope"> — se listan los primeros {{ faltantes().length }}</span>
           }
           <ul>
-            @for (f of faltantes(); track f.sku) {
+            @for (f of faltantes(); track $index) {
               <li>
-                <span class="in-faltantes-rack">{{ f.rack }}</span>
-                <b>{{ f.sku }}</b> {{ f.nombre }}
+                @if (f.sku) {
+                  <span class="in-faltantes-rack">{{ f.rack }}</span>
+                  <b>{{ f.sku }}</b> {{ f.nombre }}
+                } @else {
+                  {{ f.nombre }}
+                }
                 @if ((f.tramos ?? 0) > 1) { <span class="in-faltantes-tope"> · en {{ f.tramos }} pasillos</span> }
               </li>
             }
@@ -345,7 +422,7 @@ interface LiveCountEntry {
             que durante el conteo este boton no aportaba nada y solo agregaba riesgo.
           -->
           <!-- ⛔ [ICR.13+13.O5] (D1) En un 13+13 tampoco: es una puerta del método anterior y el servidor contesta 409 FOLIO_13_13. -->
-          @if (progress()?.status !== 'counting' && !esTrece()) {
+          @if (progress()?.status === 'review' && !esTrece()) {
             <button pButton size="small" severity="secondary" [loading]="computing()" (click)="compute()"><span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span><span class="p-button-label">Calcular discrepancias</span></button>
           }
           <!--
@@ -372,7 +449,7 @@ interface LiveCountEntry {
           -->
           @if (canReconcile()) {
             @if (!verRiesgo()) {
-              <button pButton size="small" [text]="true" severity="secondary" (click)="verRiesgo.set(true)"><span class="p-button-label">Mas acciones</span></button>
+              <button pButton size="small" [text]="true" severity="secondary" (click)="verRiesgo.set(true)"><span class="p-button-label">Más acciones</span></button>
             } @else {
               <button pButton size="small" [text]="true" severity="danger" (click)="confirmCancel()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar folio {{ progress()?.folio }}</span></button>
             }
@@ -433,6 +510,10 @@ interface LiveCountEntry {
                 <span class="in-interrupt-dur">{{ fmtDuration(e.duration_seconds) }}</span>
               </div>
             }
+            <!-- [ICR.UI.17] El tope se declara: se ven las 12 más recientes. -->
+            @if ((interruptions()?.events?.length ?? 0) > 12) {
+              <p class="in-interrupt-mas">Se ven las 12 más recientes de {{ interruptions()?.events?.length }}.</p>
+            }
           </div>
         </div>
       }
@@ -440,23 +521,27 @@ interface LiveCountEntry {
       <!-- Control de personal: jornadas de conteo -->
       @if (sessions().length) {
         <div class="in-sessions">
-          <div class="in-sessions-head"><i class="pi pi-users"></i> Jornadas de conteo del personal</div>
+          <h2 class="in-sessions-head">Jornadas de conteo</h2>
+          <!--
+            ⛔ [ICR.UI.17] Sin la columna «Unidades»: sumaba la cantidad de productos con unidades
+            distintas (piezas de uno, cajas o kilos de otro) en una sola cifra que no se puede leer.
+            Lo que sí se suma son los productos. El estado, en palabras y sin color (regla 9).
+          -->
           <p-table [value]="sessions()" styleClass="p-datatable-sm surf-table surf-table--sticky">
             <ng-template #header>
               <tr>
-                <th scope="col">Contador</th><th scope="col" class="in-num num">Fase</th><th scope="col">Inició</th><th scope="col">Terminó</th><th scope="col">Estado</th>
-                <th scope="col" class="in-num num">SKUs</th><th scope="col" class="in-num num">Unidades</th><th scope="col" class="in-num num">Interrup.</th>
+                <th scope="col">Persona</th><th scope="col" class="in-num num">Vuelta</th><th scope="col">Inició</th><th scope="col">Terminó</th><th scope="col">Estado</th>
+                <th scope="col" class="in-num num">Productos</th><th scope="col" class="in-num num">Salidas de la app</th>
               </tr>
             </ng-template>
             <ng-template #body let-s>
               <tr>
-                <td>{{ s.username || '—' }}</td>
+                <td>{{ s.nombre || s.username || '—' }}</td>
                 <td class="in-num num">{{ s.pass }}</td>
                 <td>{{ s.started_at | date:'dd/MM HH:mm' }}</td>
-                <td>{{ s.finished_at ? (s.finished_at | date:'dd/MM HH:mm') : '·' }}</td>
-                <td><p-tag [value]="s.status === 'finished' ? 'Terminó' : 'Contando'" [severity]="s.status === 'finished' ? 'success' : 'info'"></p-tag></td>
-                <td class="in-num num">{{ s.items_counted }}</td>
-                <td class="in-num num">{{ s.units_counted }}</td>
+                <td>{{ s.finished_at ? (s.finished_at | date:'dd/MM HH:mm') : '—' }}</td>
+                <td>{{ estadoDeJornada(s.status, isTerminal()) }}</td>
+                <td class="in-num num">{{ s.items_counted | number }}</td>
                 <td class="in-num num" [class.in-var-neg]="s.interruptions > 0">{{ s.interruptions }}{{ s.interrupt_seconds ? ' (' + fmtDuration(s.interrupt_seconds) + ')' : '' }}</td>
               </tr>
             </ng-template>
@@ -473,7 +558,7 @@ interface LiveCountEntry {
             entero ANTES del corte de 2,000, asi que alcanza lo que la lista no muestra. Un
             filtro sobre las filas ya bajadas no podria, y es el error que parece lo mismo.
           -->
-          <label class="sr-only" for="in-buscar">Buscar un articulo en todo el folio</label>
+          <label class="sr-only" for="in-buscar">Buscar un artículo en todo el folio</label>
           <input id="in-buscar" pInputText type="search" class="in-buscar"
                  placeholder="Busca por nombre, código de barras o ubicación"
                  [ngModel]="busqueda()" (ngModelChange)="buscar($event)" />
@@ -487,8 +572,8 @@ interface LiveCountEntry {
             <i class="pi pi-search" aria-hidden="true"></i>
             <span>
               <strong>{{ items().length | number }}</strong> de
-              <strong>{{ totalDelFolio() | number }}</strong> articulos del folio coinciden.
-              @if (listaTopada()) { <strong>Hay mas de los que caben: afina la busqueda.</strong> }
+              <strong>{{ totalDelFolio() | number }}</strong> artículos del folio coinciden.
+              @if (listaTopada()) { <strong>Hay más de los que caben: afina la búsqueda.</strong> }
             </span>
           </p>
         } @else if (listaTopada()) {
@@ -503,9 +588,9 @@ interface LiveCountEntry {
             <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
             <span>
               Se muestran <strong>{{ items().length | number }}</strong> de
-              <strong>{{ totalDelFolio() | number }}</strong> articulos:
+              <strong>{{ totalDelFolio() | number }}</strong> artículos:
               <strong>{{ totalDelFolio() - items().length | number }}</strong> no caben en esta
-              lista. Para llegar a uno de esos, <strong>buscalo arriba</strong> por nombre o SKU.
+              lista. Para llegar a uno de esos, <strong>búscalo arriba</strong> por nombre o SKU.
             </span>
           </p>
         }
@@ -527,13 +612,18 @@ interface LiveCountEntry {
             </span>
           </p>
         }
+        <!-- [ICR.UI.17] Regla 21: la cantidad dice su unidad. Cada renglón va en la unidad de Kepler de SU
+             producto (no hay una sola); siempre que haya cantidades, no sólo cuando llega la ubicación. -->
+        @if (!ciego()) {
+          <p class="in-ubic">Cantidades en la unidad de Kepler de cada producto.</p>
+        }
       </div>
 
       <!-- Tabla de items -->
       <p-table [value]="items()" [loading]="loading()" styleClass="p-datatable-sm surf-table" [scrollable]="true" scrollHeight="flex">
         <ng-template #header>
           <tr>
-            <th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Ubicación</th>
+            <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Ubicación</th>
             <!-- [ICR.Z1.6] Ciego mientras se cuenta: ni el teórico ni las vueltas (tampoco para el capitán). -->
             @if (!ciego()) {
               <th scope="col" class="in-num num">Teórico</th><th scope="col" class="in-num num">C1</th><th scope="col" class="in-num num">C2</th><th scope="col" class="in-num num">C3</th>
@@ -556,12 +646,12 @@ interface LiveCountEntry {
             -->
             @if (!ciego()) {
               <td class="in-num num">{{ it.expected_qty | number: '1.0-3' }}</td>
-              <td class="in-num num">{{ (it.count_1 | number: '1.0-3') ?? '·' }}</td>
-              <td class="in-num num">{{ (it.count_2 | number: '1.0-3') ?? '·' }}</td>
-              <td class="in-num num">{{ (it.count_3 | number: '1.0-3') ?? '·' }}</td>
-              <td class="in-num num"><b>{{ (it.final_qty | number: '1.0-3') ?? '·' }}</b></td>
+              <td class="in-num num">{{ (it.count_1 | number: '1.0-3') ?? '—' }}</td>
+              <td class="in-num num">{{ (it.count_2 | number: '1.0-3') ?? '—' }}</td>
+              <td class="in-num num">{{ (it.count_3 | number: '1.0-3') ?? '—' }}</td>
+              <td class="in-num num"><b>{{ (it.final_qty | number: '1.0-3') ?? '—' }}</b></td>
               <td class="in-num num" [class.in-var-neg]="it.variance != null && +it.variance < 0" [class.in-var-pos]="it.variance != null && +it.variance > 0">
-                {{ it.variance != null ? (+it.variance > 0 ? '+' : '') + (it.variance | number: '1.0-3') : '·' }}
+                {{ it.variance != null ? (+it.variance > 0 ? '+' : '') + (it.variance | number: '1.0-3') : '—' }}
               </td>
             }
             <td><p-tag [value]="itemStatusLabel(it.status)" [severity]="itemStatusSeverity(it.status)"></p-tag></td>
@@ -598,15 +688,13 @@ interface LiveCountEntry {
                 <span class="in-empty-ttl">No se pudieron cargar los artículos.</span>
                 <span class="in-empty-sub">No es que el folio esté vacío: la consulta falló. Vuelve a cargar.</span>
               } @else {
-                Sin items para este filtro.
+                Ningún artículo con este filtro.
               }
             </td>
           </tr>
         </ng-template>
       </p-table>
-      </details>
-      </div>
-      </div>
+      </ng-template>
 
       <!-- [ICR.Z.A3] El rastro del renglón, sin perder la lista (side-peek). -->
       <app-side-peek [(open)]="rastroAbierto" [width]="520" title="De dónde viene" [subtitle]="rastroDe()?.product_name || rastroDe()?.sku || null">
@@ -614,7 +702,7 @@ interface LiveCountEntry {
       </app-side-peek>
 
       <!-- Dialog resolver -->
-      <p-dialog [(visible)]="resolveVisible" header="Resolver item" [modal]="true" [style]="{ width: '420px' }">
+      <p-dialog [(visible)]="resolveVisible" header="Resolver diferencia" [modal]="true" [style]="{ width: '420px' }">
         @if (resolveItem()) {
           <div class="in-form">
             <p class="in-resolve-name">{{ resolveItem()?.product_name }}</p>
@@ -630,7 +718,7 @@ interface LiveCountEntry {
                 <span>Se contó en {{ unidadesDeclaradas().join(' · ') }}; las cifras de arriba ya están convertidas.</span>
               </p>
             }
-            <label>Cantidad física final</label>
+            <label>Cantidad física final, en la unidad de Kepler</label>
             <p-inputnumber appCantidadFisica [(ngModel)]="resolveQty" [min]="0" styleClass="in-w-full"></p-inputnumber>
             <label>Motivo de la varianza</label>
             <p-select [options]="reasonCodes()" optionLabel="label" optionValue="code" [(ngModel)]="resolveReason" placeholder="Clasificar (opcional)" [showClear]="true" appendTo="body" styleClass="in-w-full"></p-select>
@@ -640,7 +728,7 @@ interface LiveCountEntry {
         }
         <ng-template #footer>
           <button pButton [text]="true" severity="secondary" (click)="resolveVisible.set(false)"><span class="p-button-label">Cancelar</span></button>
-          <button pButton [loading]="resolving()" [disabled]="resolveQty() === null" (click)="saveResolve()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Guardar</span></button>
+          <button pButton [loading]="resolving()" [disabled]="resolveQty() === null" (click)="saveResolve()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Guardar cantidad</span></button>
         </ng-template>
       </p-dialog>
 
@@ -660,8 +748,13 @@ interface LiveCountEntry {
             @if (motivoModo() === 'cancelar') {
               Se descarta el conteo de todo el equipo. No se ajusta ninguna existencia y no hay forma de reabrirlo.
             } @else {
-              Quedan {{ totalFaltantes() | number }} producto(s) sin contar. Quedan declarados como NO CONTADOS
-              (no se toman como cero) y habrá que resolverlos uno por uno antes de reconciliar.
+              <!-- ⛔ [ICR.UI.17] Verificado contra el servidor: un no-contado no se «resuelve» (resolveItem lo
+                   rechaza: hay que contarlo), y en un total lo que falta son anaqueles, no productos. -->
+              @if (esTotal()) {
+                Quedan {{ totalFaltantes() | number }} anaqueles sin cerrar. Lo que nadie encontró pasa a cero después del recuento.
+              } @else {
+                Quedan {{ totalFaltantes() | number }} productos sin contar. No se toman como cero: hay que contarlos antes de reconciliar.
+              }
             }
           </p>
           <label for="in-motivo">Motivo</label>
@@ -671,7 +764,7 @@ interface LiveCountEntry {
                  (keydown.enter)="confirmarMotivo()" />
           <small id="in-motivo-pie" class="in-motivo-pie">
             @if (faltanMotivo() > 0) { Faltan {{ faltanMotivo() }} caracteres. }
-            Tu nombre, la hora{{ motivoModo() === 'avanzar' ? ' y los pasillos donde faltaban (de las ubicaciones capturadas)' : '' }} se anotan solos. Enter confirma.
+            Tu nombre y la hora se anotan solos. Enter confirma.
           </small>
         </div>
         <ng-template #footer>
@@ -771,10 +864,10 @@ interface LiveCountEntry {
       color: var(--text-muted); font-size: var(--fs-sm);
     }
     .in-mono { font-family: var(--font-mono, monospace); }
-    .in-name { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .in-name { min-width: 14rem; }
     .in-num { text-align: right; font-variant-numeric: tabular-nums; }
     .in-var-neg { color: var(--bad-fg); font-weight: 600; }
-    .in-var-pos { color: var(--ok-fg); font-weight: 600; }
+    .in-var-pos { font-weight: 600; }
     .in-row-disc { background: color-mix(in srgb, var(--orange-500, #f97316) 8%, transparent); }
     .in-empty { text-align: center; padding: 2rem; color: var(--text-muted); }
     /*
@@ -820,6 +913,7 @@ interface LiveCountEntry {
     .in-interrupt-when { font-variant-numeric: tabular-nums; color: var(--text-muted,#78716c); min-width: 110px; }
     .in-interrupt-who { flex: 1; }
     .in-interrupt-dur { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .in-interrupt-mas { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .in-phase { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .7rem 1rem; margin-bottom: 1rem; border-radius: 12px; background: color-mix(in srgb, var(--action,#ea580c) 9%, transparent); }
     .in-phase-info { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
     .in-phase-badge { font-weight: 700; background: var(--action,#ea580c); color: #fff; padding: .15rem .6rem; border-radius: 99px; font-size: .8rem; }
@@ -830,8 +924,12 @@ interface LiveCountEntry {
     .in-phase-acta a { font-weight: 600; }
     .in-phase-next { display: flex; justify-content: flex-end; margin: var(--sp-3) 0; }
     .in-sessions { margin-bottom: 1rem; }
-    .in-sessions-head { font-weight: 600; margin-bottom: .5rem; display: flex; align-items: center; gap: .5rem; }
-    .in-sessions-head i { color: var(--action,#ea580c); }
+    .in-sessions-head { font-size: var(--fs-body); font-weight: 600; margin: 0 0 var(--sp-2); }
+    /* [ICR.UI.17] Encabezado del detalle: sucursal y cuándo, en texto; el estado en su etiqueta. */
+    .in-suc { font-weight: 600; color: var(--text-main); }
+    .in-cuando { color: var(--text-muted); font-size: var(--fs-sm); }
+    .in-motivo-cancel { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-main); max-width: 90ch; }
+    .in-cuerpo { margin-top: var(--sp-4); }
 
     /* Feed en vivo (#1) — productos apareciendo uno a uno. Lateral sticky en
        laptop (≥1100px), tarjeta colapsable arriba en móvil/tablet. */
@@ -957,25 +1055,45 @@ export class ComercialInventorySessionDetailComponent {
         label: 'Contados',
         value: `${trabajoHecho}/${trabajoTotal}`,
         format: 'text',
-        stateNote: vueltas === 2 ? 'Productos, sobre las DOS vueltas del conteo ciego.' : 'Productos del folio.',
+        stateNote: vueltas === 2 ? 'Productos, sobre las dos vueltas del conteo ciego.' : 'Productos del folio.',
       },
       {
         // ⛔ «Sin contar» es de la VUELTA EN CURSO: es lo que le falta a la gente hoy, no lo
         // que le faltó a la primera vuelta —que en la segunda es siempre cero y por eso mentía—.
         label: `Sin contar${sufijo}`,
         value: faltanEstaVuelta,
-        tone: faltanEstaVuelta > 0 ? 'bad' : 'default',
+        tone: faltanEstaVuelta > 0 && !this.isTerminal() ? 'bad' : 'default',
       },
     ];
     // ⛔ [ICR.Z1.6] Ciego mientras se cuenta: ni discrepancias ni valor (delatan el teórico).
     if (this.ciego()) return items;
+    // ⛔ [ICR.UI.17] Antes de revisión el servidor manda 0 porque NADIE calculó: «Discrepancias 0 · $0»
+    // se leía como un folio cuadrado. Sin calcular es «—» (regla 19), y un cancelado no llegó a cerrar.
+    if (!discrepanciasCalculadas(p.status)) {
+      const nota = p.status === 'cancelled' ? 'El folio se canceló.' : 'Se calculan al pasar a revisión.';
+      const sinCalcular = (label: string): MetricStripItem => ({ label, value: '—', format: 'text', state: 'no_medido', stateNote: nota });
+      items.push(sinCalcular('Discrepancias'), sinCalcular('Valor en riesgo a costo sin IVA'));
+      return items;
+    }
+    const sinCosto = Number(p.resolved_sin_costo) || 0;
+    // ⛔ [ICR.UI.17] (revisión con ojos nuevos) El servidor sólo suma lo RESUELTO: con discrepancias
+    // abiertas, «$0» no es el riesgo del folio. Se dice de qué universo es.
+    const abiertas = Number(p.discrepancies) || 0;
+    const subValor = [
+      abiertas > 0 ? `sólo lo resuelto; faltan ${abiertas}` : '',
+      sinCosto > 0 ? `${sinCosto} sin costo: no suman` : '',
+    ].filter(Boolean).join(' · ');
     items.push(
       p.discrepancies == null
         ? sinDato('Discrepancias')
         : { label: 'Discrepancias', value: p.discrepancies, tone: p.discrepancies > 0 ? 'warn' : 'default' },
       p.value_at_variance == null
         ? sinDato('Valor en riesgo a costo sin IVA')
-        : { label: 'Valor en riesgo a costo sin IVA', value: +p.value_at_variance, format: 'currency' },
+        : {
+          label: 'Valor en riesgo a costo sin IVA', value: +p.value_at_variance, format: 'currency',
+          // [ICR.UI.17] Lo que no tiene costo suma $0 en el servidor: se dice cuántos son.
+          ...(subValor ? { sub: subValor } : {}),
+        },
     );
     return items;
   });
@@ -989,6 +1107,21 @@ export class ComercialInventorySessionDetailComponent {
   readonly esTrece = computed(() => this.progress()?.method === METODO_13_13);
   /** `[ICR.Z1.1]` Folio total: cierra con cuadre a cero (`type = 'full'`, lo dice el servidor en `getProgress`). */
   readonly esTotal = computed(() => this.progress()?.type === 'full');
+  /**
+   * `[ICR.UI.17]` La sucursal del folio, por NOMBRE (regla 17). Si el resolvedor no conoce el código,
+   * manda el nombre del catálogo; sin ninguno de los dos (deploy viejo), no se pinta nada.
+   */
+  readonly sucursal = computed<string | null>(() => {
+    const p = this.progress();
+    if (!p?.warehouse_code) return p?.warehouse_name || null;
+    const n = warehouseName(p.warehouse_code);
+    return n !== p.warehouse_code ? n : (p.warehouse_name || n);
+  });
+  /** `[ICR.UI.17]` Quién canceló, cuándo y por qué (de la nota que escribe el servidor). */
+  readonly cancelacion = computed(() =>
+    this.progress()?.status === 'cancelled' ? cancelacionDelFolio(this.progress()?.notes) : null,
+  );
+  readonly estadoDeJornada = estadoDeJornada;
   items = signal<InventoryCountItem[]>([]);
 
   /**
@@ -1208,7 +1341,6 @@ export class ComercialInventorySessionDetailComponent {
     this.busquedaTecleada
       .pipe(debounceTime(300), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.loadItems());
-    if (this.canAssign()) this.loadAssignments();
     this.loadInterruptions();
     this.loadSessions();
     this.loadReasons();
@@ -1330,7 +1462,7 @@ export class ComercialInventorySessionDetailComponent {
             this.load();
             return;
           }
-          this.toast.add({ severity: 'warn', summary: 'No se pudo avanzar', detail: e?.error?.message });
+          this.toast.add({ severity: 'warn', summary: 'No se pudo avanzar', detail: motivoHttp(e, 'avanzar el folio') });
         },
       });
   }
@@ -1383,6 +1515,32 @@ export class ComercialInventorySessionDetailComponent {
     return `${m}m ${sec % 60}s`;
   }
 
+  /** `[ICR.UI.17]` El personal para asignar se pide UNA vez, y sólo cuando el bloque se ve. */
+  private asignacionesPedidas = false;
+
+  /**
+   * `[ICR.UI.17]` Lo que sólo sirve con el folio abierto se pide DESPUÉS de saber su estado.
+   * Medido el 2026-12-08 en un folio cancelado: el tablero de anaqueles volvía 409 en cada carga
+   * y el personal para asignar se pedía aunque su bloque no se pintara.
+   */
+  private cargarLoQueDependeDelEstado(status: string | undefined) {
+    const abierto = !!status && status !== 'reconciled' && status !== 'cancelled';
+    // `[ICR.M54]` El tablero va con cada carga del folio abierto. Best-effort: si falla, la pantalla
+    // sigue sirviendo; lo que no hace es dibujar un tablero vacio como si no hubiera nadie.
+    if (abierto) {
+      this.svc.rackBoard(this.countId)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (b) => this.tablero.set(b), error: () => this.tablero.set(null) });
+    } else {
+      this.tablero.set(null);
+    }
+    // La misma condición que pinta el bloque de asignar (plantilla: canAssign && !isTerminal && no counting).
+    if (abierto && status !== 'counting' && this.canAssign() && !this.asignacionesPedidas) {
+      this.asignacionesPedidas = true;
+      this.loadAssignments();
+    }
+  }
+
   private loadAssignments() {
     const opt = (u: AssignableUser) => ({ label: u.nombre || u.username, value: u.id });
     this.svc.inventoryAssignableUsers('counter').pipe(takeUntilDestroyed(this.destroyRef))
@@ -1404,17 +1562,12 @@ export class ComercialInventorySessionDetailComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => this.toast.add({ severity: 'success', summary: `Asignados ${r.count} ${role === 'counter' ? 'contadores' : 'supervisores'}` }),
-        error: (e) => this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: e?.error?.message }),
+        error: (e) => this.toast.add({ severity: 'warn', summary: 'No se guardó la asignación', detail: motivoHttp(e, 'asignar al personal') }),
       });
   }
 
   load() {
     this.loading.set(true);
-    // `[ICR.M54]` El tablero va con cada carga. Best-effort: si falla, la pantalla sigue
-    // sirviendo; lo que no hace es dibujar un tablero vacio como si no hubiera nadie.
-    this.svc.rackBoard(this.countId)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({ next: (b) => this.tablero.set(b), error: () => this.tablero.set(null) });
     this.avanceFalla.set(null);
     this.itemsFalla.set(null);
     this.svc.inventorySupervisorProgress(this.countId)
@@ -1422,6 +1575,7 @@ export class ComercialInventorySessionDetailComponent {
       .subscribe({
         next: (p) => {
           this.progress.set(p);
+          this.cargarLoQueDependeDelEstado(p?.status);
           this.avanceFalla.set(null);
           // `[ICR.T0]` Si la fase cambió con el panel de faltantes abierto, esa lista ya no es la
           // del folio: se cierra (y el diálogo de «avanzar igual» con ella) y se dice por qué.
@@ -1467,7 +1621,7 @@ export class ComercialInventorySessionDetailComponent {
           this.avanceFalla.set(e?.status === 403 ? 'sin_permiso' : 'error');
           this.toast.add({
             severity: 'error',
-            summary: e?.status === 403 ? 'No tienes permiso para ver el avance' : 'Error al cargar avance',
+            summary: e?.status === 403 ? 'No tienes permiso para ver el avance' : 'No se cargó el avance del folio',
           });
         },
       });
@@ -1503,7 +1657,7 @@ export class ComercialInventorySessionDetailComponent {
           this.itemsFalla.set(e?.status === 403 ? 'sin_permiso' : 'error');
           this.toast.add({
             severity: 'error',
-            summary: e?.status === 403 ? 'No tienes permiso para ver los artículos' : 'Error al cargar items',
+            summary: e?.status === 403 ? 'No tienes permiso para ver los artículos' : 'No se cargaron los artículos',
           });
         },
       });
@@ -1519,14 +1673,14 @@ export class ComercialInventorySessionDetailComponent {
           this.toast.add({ severity: 'info', summary: 'Discrepancias calculadas', detail: `${r.resolved} resueltos · ${r.discrepancies} discrepancias` });
           this.load();
         },
-        error: (e) => { this.computing.set(false); this.toast.add({ severity: 'warn', summary: 'Error', detail: e?.error?.message }); },
+        error: (e) => { this.computing.set(false); this.toast.add({ severity: 'warn', summary: 'No se calcularon las discrepancias', detail: motivoHttp(e, 'calcular las discrepancias') }); },
       });
   }
 
   confirmReconcile() {
     this.confirm.confirm({
       header: 'Reconciliar inventario',
-      message: 'Esto ajusta el stock teórico al físico contado y genera los movimientos. No se puede deshacer. ¿Continuar?',
+      message: 'Esto ajusta la existencia a lo contado y genera los movimientos. No se puede deshacer. ¿Continuar?',
       acceptLabel: 'Reconciliar', rejectLabel: 'Cancelar',
       accept: () => this.reconcile(),
     });
@@ -1539,7 +1693,7 @@ export class ComercialInventorySessionDetailComponent {
       .subscribe({
         next: (r) => {
           this.reconciling.set(false);
-          this.toast.add({ severity: 'success', summary: `Folio ${r.folio} reconciliado`, detail: `${r.items_adjusted} ajustes · delta neto ${r.net_delta}` });
+          this.toast.add({ severity: 'success', summary: `Folio ${r.folio} reconciliado`, detail: `${r.items_adjusted} productos ajustados` });
           this.load();
         },
         error: (e) => {
@@ -1549,7 +1703,7 @@ export class ComercialInventorySessionDetailComponent {
             this.aprobacionRequerida.set(e?.error?.message || 'Otra persona con la llave de reconciliar tiene que aprobarlo.');
             return;
           }
-          this.toast.add({ severity: 'warn', summary: 'No se reconcilió', detail: e?.error?.message });
+          this.toast.add({ severity: 'warn', summary: 'No se reconcilió', detail: motivoHttp(e, 'reconciliar el folio') });
         },
       });
   }
@@ -1569,7 +1723,7 @@ export class ComercialInventorySessionDetailComponent {
         this.toast.add({ severity: 'success', summary: 'Ajuste aprobado', detail: 'Quien reconcilia ya puede cerrar.' });
         this.load();
       },
-      error: (e) => { this.aprobando.set(false); this.toast.add({ severity: 'warn', summary: 'No se aprobó', detail: e?.error?.message }); },
+      error: (e) => { this.aprobando.set(false); this.toast.add({ severity: 'warn', summary: 'No se aprobó', detail: motivoHttp(e, 'aprobar el ajuste') }); },
     });
   }
 
@@ -1600,7 +1754,7 @@ export class ComercialInventorySessionDetailComponent {
         // El diálogo se queda abierto con lo escrito: el motivo no se vuelve a teclear.
         error: (e) => {
           this.cancelling.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se canceló', detail: e?.error?.message });
+          this.toast.add({ severity: 'warn', summary: 'No se canceló', detail: motivoHttp(e, 'cancelar el folio') });
         },
       });
   }
@@ -1624,10 +1778,10 @@ export class ComercialInventorySessionDetailComponent {
         next: () => {
           this.resolving.set(false);
           this.resolveVisible.set(false);
-          this.toast.add({ severity: 'success', summary: 'Item resuelto' });
+          this.toast.add({ severity: 'success', summary: 'Diferencia resuelta' });
           this.load();
         },
-        error: (e) => { this.resolving.set(false); this.toast.add({ severity: 'warn', summary: 'Error', detail: e?.error?.message }); },
+        error: (e) => { this.resolving.set(false); this.toast.add({ severity: 'warn', summary: 'No se guardó la diferencia', detail: motivoHttp(e, 'resolver la diferencia') }); },
       });
   }
 
@@ -1643,11 +1797,9 @@ export class ComercialInventorySessionDetailComponent {
   itemStatusLabel(s: string): string {
     return { pending: 'Pendiente', counted: 'Contado', discrepancy: 'Discrepancia', resolved: 'Resuelto' }[s] || s;
   }
+  /** `[ICR.UI.17]` Regla 9: sólo lo que está mal y pide algo lleva color (la discrepancia). El resto, neutro. */
   itemStatusSeverity(s: string): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
-    if (s === 'resolved') return 'success';
-    if (s === 'discrepancy') return 'danger';
-    if (s === 'counted') return 'info';
-    return 'secondary';
+    return s === 'discrepancy' ? 'danger' : 'secondary';
   }
 
   slotLabel(slot: string): string {

@@ -102,8 +102,8 @@ describe('ICR.Z1.1 · un folio TOTAL no dice «lo no contado no se toma como cer
   it('⛔ el «Van X de Y contados… no se toma como cero» nunca sale en un total (sí en un cíclico)', () => {
     expect(DET).toContain('@if (pr.total && !esTotal()) {');
   });
-  it('la tabla habla como el piso (ronda 4): «Código», «Ubicación», «productos tienen ubicación»', () => {
-    expect(DET).toContain('<th scope="col">Código</th><th scope="col">Producto</th><th scope="col">Ubicación</th>');
+  it("la tabla habla como el vocabulario firmado (SKU, ICR.UI.17): «SKU», «Ubicación», «productos tienen ubicación»", () => {
+    expect(DET).toContain('<th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Ubicación</th>');
     expect(DET).not.toContain('<th scope="col">Ubic.</th>');
     expect(DET).toContain('productos tienen ubicación.');
     expect(DET).not.toContain('articulos tienen ubicacion');

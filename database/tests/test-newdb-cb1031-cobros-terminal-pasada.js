@@ -337,6 +337,35 @@ function escritorDeGuion() {
       const rl = await correrPasada(dep, '2027-03-01');
       ok(rl.apagado && lecturas === lecturasH + 1 && rl.vigilados === 0 && rl.cobros_dobles.length === 0,
         '[CB.103.3] NEGATIVA: apagada y sin nada escrito en la ventana, la pasada ni lee los hechos', { rl, lecturas });
+
+      // ── I. [CB.103.5] El duplicado de la tienda se cancela solo (con la escritura apagada: lo escrito sigue ahí) ──
+      const pedidos = [];
+      let respuesta = (p) => ({ estado: 'cancelado', folio: p.folioTienda, poliza: 1, tabla: 'kdc22612', cortes: [] });
+      esc.cancelador = [];
+      esc.configuracionCancelador = (s) => ({ encendida: esc.cancelador.includes(s), motivos: [] });
+      esc.cancelarDuplicadoDeTienda = async (p) => { pedidos.push(p); return respuesta(p); };
+      const ri0 = await correrPasada(dep, HOY);
+      ok(pedidos.length === 0 && ri0.duplicados_cancelados.length === 0 && ri0.cobros_dobles.length === 1,
+        '[CB.103.5] NEGATIVA: con el cancelador apagado no se pide cancelar nada y el cobro doble se sigue gritando', ri0);
+      esc.cancelador = [SUC];
+      const ri1 = await correrPasada(dep, HOY);
+      const p1 = pedidos[0] || {};
+      ok(pedidos.length === 1 && p1.sucursal === SUC && p1.folioTienda === '0000901' && p1.folioSuite === '0000777' && p1.importeDeposito === 900.25
+        && JSON.stringify(p1.cortesDelDia) === JSON.stringify(['0000101', '0000102'])
+        && ri1.duplicados_cancelados.length === 1 && /0000901.*0000777/.test(ri1.duplicados_cancelados[0]) && ri1.cobros_dobles.length === 0,
+        '[CB.103.5] CONTROL: encendido, pide cancelar el 0000901 de la tienda con el 0000777 de la Suite y los cortes del 28; el doble deja de gritarse', { ri1, p1 });
+      respuesta = () => ({ estado: 'rechazado', motivo: 'motivo de prueba', reintentable: false });
+      const ri2 = await correrPasada(dep, HOY);
+      ok(ri2.duplicados_cancelados.length === 0 && ri2.cobros_dobles.length === 1 && ri2.fallas.some((f) => /0000901.*motivo de prueba/.test(f)),
+        '[CB.103.5] si el cancelador rechaza, se dice por qué y el cobro doble se sigue gritando', ri2);
+      // El cobro de la tienda por la SUMA de dos depósitos no es sólo este: no se pide cancelar, sigue para una persona.
+      extra = { cobros: [{ sucursal: SUC, folio: '0000902', clave: 'BCO9001', importe: 1300.25, fecha: '2026-12-03', capturista: 'CAJERA' }] };
+      const antesSuma = pedidos.length;
+      const ri3 = await correrPasada(dep, HOY);
+      ok(pedidos.length === antesSuma && ri3.duplicados_cancelados.length === 0,
+        '[CB.103.5] NEGATIVA: un cobro de la tienda que no es sólo este depósito no se cancela solo', { ri3 });
+      delete esc.configuracionCancelador; delete esc.cancelarDuplicadoDeTienda;
+      extra = {};
       esc.encendidas = [SUC];
       extra = {};
       // [CB.104] El lector evalúa cinco días de cada lado; la lectura publica SÓLO el rango pedido. Hasta el 28-nov: el día
