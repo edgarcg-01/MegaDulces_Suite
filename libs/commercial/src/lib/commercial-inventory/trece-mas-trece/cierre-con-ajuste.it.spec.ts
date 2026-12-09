@@ -72,11 +72,12 @@ async function codigo(p: Promise<unknown>): Promise<string> {
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
-const NADIE = 'SIM-NADIE-LO-ENCONTRO';
+// ⛔ `catalog.products.sku` es varchar(20): la clave de 21 caracteres tumbó la suite entera en el CI (964ac7bea).
+const NADIE = 'SIM-NADIE';
 
 interface Renglon {
   id: string;
-  sku: string;
+  sku: string | null;
   expected_qty: string | null;
   final_qty: string | null;
   adjustment_qty: string | null;
@@ -102,20 +103,25 @@ suite('[ICR.13+13.O15] El cierre del 13+13 con su ajuste (servicio real, base de
     await sesion(base.knex, r.contexto.usuario['cap']).recuento.firmarActa(r.contexto.folio, false);
     // El control negativo: Kepler tiene 9 de un producto que nadie contó. Se copia un renglón del folio (todas sus
     // columnas) y se le quita todo conteo: es lo que en un folio real queda en «buscar».
-    const [prod] = (await base.knex.raw(
-      `INSERT INTO catalog.products (id, tenant_id, brand_id, nombre, sku, unit_sale, cost_base)
-       SELECT gen_random_uuid(), tenant_id, brand_id, 'SIM nadie lo encontró', ?, unit_sale, cost_base FROM catalog.products WHERE id = ?
-       RETURNING id`, [NADIE, r.contexto.productoDe[A]])).rows as { id: string }[];
-    await base.knex.raw(
-      `INSERT INTO commercial.inventory_count_items
-       SELECT (jsonb_populate_record(i, jsonb_build_object(
-                 'id', gen_random_uuid(), 'product_id', ?::uuid, 'product_sku', ?::text, 'expected_qty', 9,
-                 'count_1', NULL, 'counted_by_1', NULL, 'counted_at_1', NULL, 'count_2', NULL, 'counted_by_2', NULL, 'counted_at_2', NULL,
-                 'count_3', NULL, 'counted_by_3', NULL, 'counted_at_3', NULL, 'final_qty', NULL, 'variance', NULL, 'reason_code', NULL,
-                 'resolved_by', NULL, 'adjustment_qty', NULL, 'adjustment_action', NULL, 'notes', NULL,
-                 'count_1_unit', NULL, 'count_1_factor', NULL, 'count_2_unit', NULL, 'count_2_factor', NULL, 'count_3_unit', NULL, 'count_3_factor', NULL))).*
-         FROM commercial.inventory_count_items i WHERE i.count_id = ? LIMIT 1`,
-      [prod.id, NADIE, r.contexto.folio]);
+    const sinConteo = async (nombre: string, sku: string | null) => {
+      const [prod] = (await base.knex.raw(
+        `INSERT INTO catalog.products (id, tenant_id, brand_id, nombre, sku, unit_sale, cost_base)
+         SELECT gen_random_uuid(), tenant_id, brand_id, ?, ?::varchar, unit_sale, cost_base FROM catalog.products WHERE id = ?
+         RETURNING id`, [nombre, sku, r.contexto.productoDe[A]])).rows as { id: string }[];
+      await base.knex.raw(
+        `INSERT INTO commercial.inventory_count_items
+         SELECT (jsonb_populate_record(i, jsonb_build_object(
+                   'id', gen_random_uuid(), 'product_id', ?::uuid, 'product_sku', ?::text, 'expected_qty', 9,
+                   'count_1', NULL, 'counted_by_1', NULL, 'counted_at_1', NULL, 'count_2', NULL, 'counted_by_2', NULL, 'counted_at_2', NULL,
+                   'count_3', NULL, 'counted_by_3', NULL, 'counted_at_3', NULL, 'final_qty', NULL, 'variance', NULL, 'reason_code', NULL,
+                   'resolved_by', NULL, 'adjustment_qty', NULL, 'adjustment_action', NULL, 'notes', NULL,
+                   'count_1_unit', NULL, 'count_1_factor', NULL, 'count_2_unit', NULL, 'count_2_factor', NULL, 'count_3_unit', NULL, 'count_3_factor', NULL))).*
+           FROM commercial.inventory_count_items i WHERE i.count_id = ? LIMIT 1`,
+        [prod.id, sku, r.contexto.folio]);
+    };
+    await sinConteo('SIM nadie lo encontró', NADIE);
+    // `[O15.1]` El jamoncillo de INV-2026-00027: un producto sin clave de Kepler. Antes bloqueaba con 409 TODOS los lotes.
+    await sinConteo('SIM sin clave de Kepler', null);
     // Lo que el modelo dice ANTES de cerrar (el número que el cierre tiene que escribir en lo confirmado).
     finalDelModelo = await base.knex.transaction(async (trx) => {
       const rec = await reconstruir13(trx, r.contexto.folio);
@@ -158,19 +164,24 @@ suite('[ICR.13+13.O15] El cierre del 13+13 con su ajuste (servicio real, base de
     for (const x of filas) {
       const kepler = x.expected_qty == null ? 0 : Number(x.expected_qty);
       if (x.adjustment_action === 'ajusta') {
-        expect(x.final_qty, x.sku).not.toBeNull();
-        expect(Number(x.final_qty), x.sku).toBe(r3(finalDelModelo.get(x.id)!));
-        expect(Number(x.adjustment_qty), x.sku).toBe(r3(Number(x.final_qty) - kepler));
+        expect(x.final_qty, x.sku ?? '(sin clave)').not.toBeNull();
+        expect(Number(x.final_qty), x.sku ?? '(sin clave)').toBe(r3(finalDelModelo.get(x.id)!));
+        expect(Number(x.adjustment_qty), x.sku ?? '(sin clave)').toBe(r3(Number(x.final_qty) - kepler));
       } else {
-        expect(x.adjustment_action, x.sku).toBe('no_ajusta_recuento');
-        expect(x.final_qty, x.sku).toBeNull();
-        expect(Number(x.adjustment_qty), x.sku).toBe(0);
+        expect(x.adjustment_action, x.sku ?? '(sin clave)').toBe('no_ajusta_recuento');
+        expect(x.final_qty, x.sku ?? '(sin clave)').toBeNull();
+        expect(Number(x.adjustment_qty), x.sku ?? '(sin clave)').toBe(0);
       }
     }
     const nadie = filas.find((x) => x.sku === NADIE)!;
     expect(nadie).toMatchObject({ final_qty: null, adjustment_action: 'no_ajusta_recuento' });
     expect(Number(nadie.adjustment_qty)).toBe(0);
     expect(nadie.notes).toContain('[13+13 · D]');
+    const sinClave = filas.filter((x) => !x.sku);
+    expect(sinClave).toHaveLength(1);
+    expect(sinClave[0]).toMatchObject({ final_qty: null, adjustment_action: 'no_ajusta_recuento' });
+    expect(sinClave[0].notes).toContain('[13+13 · K]');
+    expect(res.por_clase['K']).toBe(1);
 
     const mueven = filas.filter((x) => x.adjustment_action === 'ajusta' && Number(x.adjustment_qty) !== 0);
     expect(mueven.length).toBeGreaterThan(0); // K2 tiene diferencias confirmadas: si no, la prueba no prueba nada
@@ -206,5 +217,8 @@ suite('[ICR.13+13.O15] El cierre del 13+13 con su ajuste (servicio real, base de
     const res = await sesion(base.knex, r.contexto.usuario['edgar']).ajuste.resumen(r.contexto.folio);
     expect(res.escritor.puede_escribir).toBe(false);
     expect(res.escritor.motivos.some((m) => m.includes('13+13'))).toBe(true);
+    // `[O15.1]` El renglón sin clave no bloqueó la generación (la prueba de arriba generó) y queda declarado.
+    expect(res.bloqueos).toEqual([]);
+    expect(res.declarado.some((d) => d.includes('sin clave de Kepler'))).toBe(true);
   });
 });
