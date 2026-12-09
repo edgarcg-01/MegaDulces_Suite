@@ -135,7 +135,31 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                   el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
                 <!-- [ICR.13+13.F.S] Lo que no se terminó quedó escrito al firmar: se lee aquí, tal cual. -->
                 @if (fi.con_salvedades && fi.salvedades) { <p class="t13-v-det t13-salv-txt">Salvedades: {{ fi.salvedades }}</p> }
-                <p class="t13-gris">Falta el ajuste en Kepler.</p>
+                <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste: sólo lo confirmado mueve Kepler. -->
+                @if (e.cierre; as ci) {
+                  @if (ci.cerrado) {
+                    <p class="t13-v-det"><b>Folio cerrado.</b> Sólo lo confirmado pasa al ajuste para Kepler; lo demás se quedó como Kepler.</p>
+                    @if (tieneSupervisar()) {
+                      <a [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']" class="t13-liga t13-v-liga">Ver el ajuste <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+                    } @else {
+                      <p class="t13-gris">El ajuste para Kepler lo genera quien concilia inventarios.</p>
+                    }
+                  } @else if (ci.puede_cerrar) {
+                    @if (confirmarCierre()) {
+                      <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del folio">
+                        <span class="t13-gris">Sólo lo confirmado pasa al ajuste; lo demás se queda como Kepler. El folio no se reabre.</span>
+                        <p-button label="Cerrar ahora" icon="pi pi-check" [loading]="cerrando()" [disabled]="cerrando()" (onClick)="cerrarFolio()" />
+                        <p-button label="Todavía no" [text]="true" [disabled]="cerrando()" (onClick)="confirmarCierre.set(false)" />
+                      </div>
+                    } @else {
+                      <p-button label="Cerrar con ajuste" icon="pi pi-lock" (onClick)="confirmarCierre.set(true)" styleClass="t13-v-btn" />
+                    }
+                  } @else if (ci.motivo) {
+                    <p class="t13-gris">{{ ci.motivo }}</p>
+                  }
+                } @else {
+                  <p class="t13-gris">Falta el ajuste en Kepler.</p>
+                }
               } @else if (fi.puede_firmar) {
                 @if (confirmarFirma()) {
                   <div class="t13-motivos" role="group" aria-label="Confirmar la firma del acta">
@@ -482,6 +506,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
       .t13-volver, .t13-liga { font-size: var(--fs-sm); color: var(--text-muted); text-decoration: none; }
       .t13-volver:hover, .t13-liga:hover { color: var(--text-main); text-decoration: underline; }
+      /* [ICR.13+13.O15] La liga al ajuste, con aire de botón para el dedo. */
+      .t13-v-liga { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 44px; margin-top: var(--sp-2); }
       .t13-titulo { font-size: var(--fs-h2); font-weight: 700; margin: var(--sp-1) 0 0; color: var(--text-main); }
       .t13-meta { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
       .t13-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -762,6 +788,9 @@ export class ComercialInventoryTreceComponent {
     () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
   );
   readonly confirmarCorte = signal(false);
+  /** `[ICR.13+13.O15]` Cerrar con el ajuste: primero se confirma, después se manda. */
+  readonly confirmarCierre = signal(false);
+  readonly cerrando = signal(false);
   /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
   readonly confirmarFirma = signal(false);
   readonly firmando = signal(false);
@@ -870,6 +899,34 @@ export class ComercialInventoryTreceComponent {
   }
 
   /** `[ICR.13+13.F]` Firma el acta. El servidor decide (capitán o Dirección, acta que cumple, motor al día); aquí sólo se dice. */
+  /** `[ICR.13+13.O15]` Cierra el folio con su ajuste. El botón se apaga en el primer toque (doble toque = un cierre). */
+  cerrarFolio(): void {
+    if (this.cerrando()) return;
+    this.cerrando.set(true);
+    this.api
+      .cerrar(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cerrando.set(false);
+          this.confirmarCierre.set(false);
+          this.toast.add({
+            severity: 'success',
+            summary: 'Folio cerrado',
+            detail: `${r.ajustan} productos pasan al ajuste; ${r.salvedades} se quedan como Kepler.`,
+            life: 8000,
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          this.cerrando.set(false);
+          this.confirmarCierre.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
+          this.cargar();
+        },
+      });
+  }
+
   firmarActa(conSalvedades: boolean): void {
     if (this.firmando()) return;
     // `[ICR.13+13.F.S]` El tipo de firma lo dice el botón que se tocó, no qué campo quedó abierto: la firma de siempre no

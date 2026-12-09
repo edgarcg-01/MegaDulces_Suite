@@ -149,6 +149,16 @@ Corte a las 2:10 pm: **11 errores (E1–E11) y 6 observaciones (O1–O6)**.
 - Mientras tanto, el ajuste propuesto y la lista de salvedades salieron como archivos para que Inventarios los revise. No están en el repo: llevan montos.
 - D3 sigue abierta.
 
+**El cierre con ajuste (O15, 9-dic) y cómo lo hace Kepler en la 02:**
+
+- Se construyó `[ICR.13+13.O15]`: con el acta firmada, «Cerrar con ajuste» fija sólo lo confirmado y deja lo demás como Kepler; los lotes para Kepler salen de ahí con el ajuste que ya existía.
+- Revisado en el ODS, sólo lectura: Kepler captura el inventario físico de la 02 con un acta, una entrada y una salida por trimestre, **de noche y con la caja ya parada** (entre 19:56 y 21:27). El escritor de la Suite deja los mismos renglones, kárdex, existencia y costo de salida.
+- Diferencias contra el escritor: Kepler deja vacía la fecha de autorización del encabezado (la Suite la escribe); cuando revalúa una entrada mueve el costo de entrada, y la Suite nunca lo hace (se concentra en los negativos; de dónde saca Kepler ese costo: NO MEDIDO); el acta de Kepler se calcula contra la existencia al capturar y la de la Suite contra la foto del corte.
+- **Para no estorbar la operación:** el escritor bloquea las filas de existencia de cada producto hasta terminar, y las ventas de esos productos esperan. En la 02 no hay movimientos entre las 21:00 y las 06:00, así que se escribe **de 22:00 a 06:00**, con el ensayo en ROLLBACK primero.
+- **La fecha del documento se decide antes de escribir:** con fecha del corte (8-dic), el kárdex queda desordenado en los productos que se vendieron después del corte; con fecha de la noche en que se escribe, el kárdex queda en orden. La existencia y la valuación quedan bien en los dos casos, porque el ajuste es una suma.
+- Antes de escribir se sacan y se declaran los productos del folio que no tienen ficha o saldo en la base de la 02: uno solo hace que el escritor rechace el ajuste entero, como pasó en la 04.
+- Faltan los permisos de `icrk8_inventario_fisico.sql` en la 02 (en la 04 ya están).
+
 **Lo que hay que deshacer al cerrar el acta:**
 
 - Retirar el permiso temporal de contar a las 20 cuentas (E23).

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/comm
 import { ApiOperation } from '@nestjs/swagger';
 import { Permission } from '@megadulces/platform-core';
 import { Recuento13Service } from './recuento13.service';
-import type { AutorizarExcepcion13Dto, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
+import type { AutorizarExcepcion13Dto, Cierre13, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
 import { SupervisorOAsignadoGuard, ClavesDelPanel } from '../supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
@@ -27,6 +27,9 @@ import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from 
 type ConClaves = { user?: { permissions?: Record<string, boolean> } };
 /** `[ICR.13+13.F]` ¿Trae la clave de Dirección para firmar? (El capitán lo decide el servicio con el folio.) */
 const tieneClaveDeFirma = (req: ConClaves): boolean => req?.user?.permissions?.[Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA] === true;
+/** `[ICR.13+13.O15]` ¿Puede cerrar el folio con su ajuste? Dirección o quien concilia inventarios (`RECONCILIAR`). */
+const tieneClaveDeCierre = (req: ConClaves): boolean =>
+  tieneClaveDeFirma(req) || req?.user?.permissions?.[Permission.COMMERCIAL_INVENTORY_RECONCILIAR] === true;
 
 @UseGuards(NoContadorDelFolioGuard)
 @Controller('commercial/inventory/counts')
@@ -89,7 +92,22 @@ export class Recuento13Controller {
   @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
   @ApiOperation({ summary: 'Cómo va el 13+13: veredictos, tareas, quién trae qué, acta, su firma y lo que el motor no reconstruyó. Sin cantidades — ICR.13+13' })
   estado(@Param('id') id: string, @Req() req: ConClaves): Promise<Estado13> {
-    return this.service.estado(id, tieneClaveDeFirma(req));
+    return this.service.estado(id, tieneClaveDeFirma(req), tieneClaveDeCierre(req));
+  }
+
+  /*
+    ⭐ `[ICR.13+13.O15]` Cerrar el 13+13 con su ajuste (Edgar, 2026-12-08: «sólo lo confirmado»). Con el acta firmada:
+    lo confirmado queda como número final y lo demás como Kepler, con su salvedad; el folio pasa a `reconciled` y sus
+    lotes para Kepler se generan aparte (`ajuste-kepler`). Dirección o `RECONCILIAR`; el servicio lo vuelve a exigir.
+    Responde sólo totales (sin la cantidad de ningún producto).
+  */
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/cerrar')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_RECONCILIAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Cerrar el 13+13 con su ajuste: sólo lo confirmado mueve Kepler; lo demás queda como salvedad — ICR.13+13.O15' })
+  cerrar(@Param('id') id: string, @Req() req: ConClaves): Promise<Cierre13> {
+    return this.service.cerrarConAjuste(id, tieneClaveDeCierre(req));
   }
 
   /*

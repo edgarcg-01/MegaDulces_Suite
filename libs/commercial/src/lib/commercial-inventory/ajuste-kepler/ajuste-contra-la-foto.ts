@@ -201,7 +201,10 @@ export function calcularAjusteContraFoto(
     if (!sku) { bloqueos.push({ sku: '(sin SKU)', motivo: 'Renglón del folio sin SKU: Kepler no lo puede recibir' }); continue; }
     if (vistos.has(sku)) { bloqueos.push({ sku, motivo: 'El SKU aparece dos veces en el folio: no se sabe cuál renglón manda' }); continue; }
     vistos.add(sku);
-    if (it.no_comparable) {
+    // `[ICR.13+13.O15]` Si manda el cierre y el renglón quedó en 0 (no ajusta: salvedad del 13+13), no hay nada que
+    // restar de la foto: va al acta sin bloquear. Un renglón que SÍ ajusta y no es comparable sigue bloqueando.
+    const ceroDelCierre = delCierre && it.ajuste_del_cierre != null && Math.abs(Number(it.ajuste_del_cierre)) < 0.0005;
+    if (it.no_comparable && !ceroDelCierre) {
       bloqueos.push({ sku, motivo: 'Contado en caja o paquete sin equivalencia a la unidad base: no se puede restar de la foto. Resolverlo en el folio.' });
       continue;
     }

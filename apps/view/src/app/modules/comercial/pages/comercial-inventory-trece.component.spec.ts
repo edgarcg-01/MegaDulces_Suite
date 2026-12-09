@@ -723,6 +723,64 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
   });
 
+  // [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste: sólo lo confirmado mueve Kepler.
+  const firmado = (cierre: NonNullable<Estado13['cierre']>, status = 'ready_to_reconcile'): Estado13 =>
+    estado({ folio: { ...estado().folio, status }, acta: actaQueCumple(), firma: firmada, cierre });
+  const CERRADO = { folio: 'INV-2026-00042', status: 'reconciled' as const, ajustan: 482, confirmados: 797, salvedades: 1634, por_clase: {}, neto_sin_iva: 0, sin_costo: 0, terceros_releidos: { con_bodega: 0, tal_cual: 0, ambiguos: 0 } };
+
+  it('[O15] con el acta firmada, «Cerrar con ajuste» pide confirmar y con doble toque manda UN cierre y relee', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    expect(texto(f)).not.toContain('Falta el ajuste en Kepler.');
+    boton(f, 'Cerrar con ajuste')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/trece/cerrar')).length).toBe(0); // el primer toque sólo pregunta
+    expect(texto(f)).toContain('Sólo lo confirmado pasa al ajuste; lo demás se queda como Kepler. El folio no se reabre.');
+    const si = boton(f, 'Cerrar ahora')!;
+    si.click();
+    si.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/cerrar`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({});
+    rs[0].flush(CERRADO);
+    expect(responder('/trece/estado', firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).toContain('Folio cerrado. Sólo lo confirmado pasa al ajuste para Kepler; lo demás se quedó como Kepler.');
+    const liga = f.nativeElement.querySelector('a.t13-v-liga') as HTMLAnchorElement;
+    expect(liga.getAttribute('href')).toBe(`/almacen/inventory/sessions/${ID}/ajuste`);
+    expect(boton(f, 'Cerrar con ajuste')).toBeUndefined();
+  });
+
+  it('[O15] «Todavía no» no cierra; y si el servidor lo rechaza, se dice y se relee', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    boton(f, 'Cerrar con ajuste')!.click();
+    f.detectChanges();
+    boton(f, 'Todavía no')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/trece/cerrar')).length).toBe(0);
+    boton(f, 'Cerrar con ajuste')!.click();
+    f.detectChanges();
+    boton(f, 'Cerrar ahora')!.click();
+    http.expectOne((r) => r.url.endsWith('/trece/cerrar')).flush({ code: 'FOLIO_YA_CERRADO', message: 'El folio INV-2026-00042 ya está cerrado.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).toContain('Folio cerrado.');
+  });
+
+  it('[O15] quien no puede cerrar lee quién sí, sin botón; y sin la clave de supervisar no se le ofrece una liga que lo rebotaría', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: false, motivo: 'El folio lo cierra Dirección o quien concilia inventarios.' }) });
+    expect(texto(f)).toContain('El folio lo cierra Dirección o quien concilia inventarios.');
+    expect(boton(f, 'Cerrar con ajuste')).toBeUndefined();
+    TestBed.resetTestingModule();
+    const g = await montar({ e: firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'), permisos: { COMMERCIAL_INVENTORY_SUPERVISAR: false, COMMERCIAL_INVENTORY_FIRMAR_ACTA: true } });
+    expect(texto(g)).toContain('El ajuste para Kepler lo genera quien concilia inventarios.');
+    expect(g.nativeElement.querySelector('a.t13-v-liga')).toBeNull();
+  });
+
   it('[F] «Todavía no» no firma', async () => {
     const f = await montar({ e: estado({ acta: actaQueCumple(), firma: sinFirmar() }) });
     boton(f, 'Firmar el acta')!.click();

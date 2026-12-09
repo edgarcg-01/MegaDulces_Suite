@@ -1,0 +1,170 @@
+/**
+ * ⭐⭐ `[ICR.13+13.O15]` **El cierre del 13+13 con su ajuste: qué número queda de cada producto.**
+ *
+ * Función pura: es la regla entera y se prueba sin base. El servicio (`Recuento13Service.cerrarConAjuste`) sólo lee el
+ * modelo reconstruido y escribe lo que sale de aquí en el renglón (`final_qty`, `adjustment_qty`, `adjustment_action`),
+ * que es lo que el ajuste a Kepler (`ajuste-kepler`) ya sabe leer.
+ *
+ * ── La regla (Edgar, 2026-12-08 23:40, al cerrar INV-2026-00027) ─────────────────────────────────────────────────
+ * **Sólo lo CONFIRMADO mueve Kepler.** Lo demás se queda como dice Kepler y se declara como salvedad.
+ *   · A1 — lo resolvió otro testigo: recuento ciego, tercer conteo con mayoría o una búsqueda hecha por otra persona.
+ *   · B  — lo contado coincide con Kepler dentro de la tolerancia (±2 % o 1).
+ * NO se ajusta:
+ *   · A2 — tercer conteo sin mayoría (D3, pendiente de Edgar), o tomado antes del arreglo de tienda y ambiguo.
+ *   · U  — «confirmado» cuyo final es otro testigo multiplicado por un empaque: la firma de un error de unidad (E25).
+ *   · C0/C1/C2 — diferencia sin confirmar (recuento o tercer conteo pendiente; sobrante sin verificar).
+ *   · D  — Kepler lo tiene y nadie lo encontró (búsqueda pendiente). ⛔ Aquí es donde el cuadre a cero borraría
+ *          mercancía: en un 13+13 NADA pasa a cero solo (D1, regla 2).
+ *   · E1 — Kepler negativo y nada contado: los negativos se quedan (Edgar, «No, se quedan»).
+ *   · E0 — cero y cero: no hay nada que mover.
+ *   · N  — capturado en caja o paquete sin equivalencia a la unidad base: no se puede comparar con Kepler.
+ *   · X  — el renglón no está en el modelo (sin teórico y sin captura).
+ *
+ * El número que se escribe es el del MODELO (`final`), el mismo que ve el panel; la tolerancia y la criba de
+ * unidades son las del rastrillo que Edgar aprobó (`propuesta.js`, 2026-12-08).
+ */
+
+export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'D' | 'E1' | 'E0' | 'N' | 'X';
+
+/** Las únicas clases que mueven Kepler. */
+export const CLASES_QUE_AJUSTAN: ReadonlySet<ClaseAlCierre> = new Set<ClaseAlCierre>(['A1', 'B']);
+
+/** Lo que el modelo dice de UN producto al cierre. */
+export interface LecturaDelModelo {
+  /** `Cajon` del modelo, o `resuelto`. */
+  cajon: string;
+  /** Quién lo resolvió (`mayoria`, `busqueda_encontro`…); `null` si no está resuelto. */
+  por: string | null;
+  /** Lo contado (suma de las capturas, en la unidad base). */
+  contado: number;
+  /** El número final del modelo. */
+  final: number;
+  /** Tipos de tarea vivos sobre el producto. */
+  pendientes: readonly string[];
+}
+
+export interface ProductoAlCierre {
+  /** Kepler en la foto del corte (`expected_qty`); `null` = sin teórico (cuenta como 0). */
+  kepler: number | null;
+  /** `null` = el modelo no tiene el producto. */
+  modelo: LecturaDelModelo | null;
+  /** Capturado en caja/paquete sin equivalencia (la misma regla que bloquea el ajuste). */
+  sin_equivalencia: boolean;
+  /** Factores de empaque conocidos (escalera de Kepler y descripción), para la criba de unidades. */
+  factores: readonly number[];
+}
+
+export interface DecisionAlCierre {
+  clase: ClaseAlCierre;
+  ajusta: boolean;
+  /** El número final que se escribe; `null` cuando no se ajusta (se queda Kepler). */
+  final: number | null;
+  /** `final − kepler`, a 3 decimales; 0 cuando no se ajusta. */
+  ajuste: number;
+  /** En palabras, para la nota del renglón y el acta. */
+  motivo: string;
+}
+
+const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+const tol = (r: number): number => Math.max(Math.abs(r) * 0.02, 1);
+const coinciden = (a: number, b: number): boolean => Math.abs(a - b) <= tol(Math.max(Math.abs(a), Math.abs(b)));
+/** La sospecha es holgada a propósito (±10 % o 1): sólo saca del ajuste, nunca corrige un número. */
+const cerca = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(Math.max(Math.abs(a), Math.abs(b)) * 0.1, 1);
+
+/** Factores de empaque: la escalera de Kepler (factor 2 y 3) y lo que dice la descripción («16P», «/40», «20 PZS»). */
+export function factoresDeEmpaque(descripcion: string | null, factorDos: number | null, factorTres: number | null): number[] {
+  const s = new Set<number>();
+  for (const x of [factorDos, factorTres]) if (x != null && Number.isFinite(x) && x > 1) s.add(x);
+  const d = String(descripcion ?? '').toUpperCase();
+  for (const re of [/(\d+)\s*P\b/g, /\/\s*(\d+)/g, /(\d+)\s*PZS?\b/g, /(\d+)\s*\+\s*(\d+)\s*P\b/g]) {
+    for (const m of d.matchAll(re)) {
+      const n = m[2] ? Number(m[1]) + Number(m[2]) : Number(m[1]);
+      if (n > 1 && n <= 500) s.add(n);
+    }
+  }
+  return [...s].sort((a, b) => a - b);
+}
+
+/** ¿Un número es el otro multiplicado por un factor de empaque? Devuelve el factor, o `null`. */
+export function unidadSospechosa(factores: readonly number[], a: number, b: number): number | null {
+  if (!(a > 0 && b > 0)) return null;
+  for (const k of factores) if (cerca(a * k, b) || cerca(b * k, a)) return k;
+  return null;
+}
+
+const QUE_A1: Readonly<Record<string, string>> = {
+  recuento_igual_al_primero: 'Recuento ciego igual al primer conteo',
+  recuento_igual_a_kepler: 'Recuento ciego igual a Kepler',
+  mayoria: 'Tercer conteo con mayoría',
+  busqueda_encontro: 'Búsqueda: apareció',
+  busqueda_no_aparece: 'Búsqueda: no apareció',
+};
+
+/** La clase y el número de UN producto al cierre. */
+export function decidirAlCierre(p: ProductoAlCierre): DecisionAlCierre {
+  const y = p.kepler ?? 0;
+  const no = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
+  const m = p.modelo;
+  if (!m) return no('X', 'Sin teórico y sin captura: no está en el conteo');
+  if (p.sin_equivalencia) return no('N', 'Capturado en caja o paquete sin equivalencia: no se compara con Kepler');
+
+  let clase: ClaseAlCierre;
+  let motivo: string;
+  if (m.cajon === 'resuelto') {
+    if (m.por === 'tercero_sin_mayoria' || m.por === 'tercero_ambiguo') {
+      clase = 'A2';
+      motivo = m.por === 'tercero_ambiguo' ? 'Tercer conteo tomado antes del arreglo de tienda, lectura ambigua' : 'Tercer conteo sin mayoría';
+    } else {
+      clase = 'A1';
+      motivo = QUE_A1[m.por ?? ''] ?? `Resuelto (${m.por ?? 'sin motivo'})`;
+    }
+  } else if (m.cajon === 'aceptado') {
+    clase = 'B';
+    motivo = 'Conteo igual a Kepler (dentro de ±2 % o 1)';
+  } else if (m.cajon === 'cero_solo') {
+    clase = y < 0 ? 'E1' : 'E0';
+    motivo = y < 0 ? 'Kepler negativo y nada contado: se queda como Kepler' : 'Cero en Kepler y cero contado';
+  } else if (m.cajon === 'sobrante_por_verificar') {
+    clase = 'C2';
+    motivo = 'Sobrante sin verificar (Kepler en cero o negativo)';
+  } else if (m.cajon === 'recontar') {
+    clase = m.pendientes.includes('tercer_conteo') ? 'C1' : 'C0';
+    motivo = clase === 'C1' ? 'Diferencia con tercer conteo pendiente' : 'Diferencia sin recuento ciego';
+  } else if (m.cajon === 'buscar') {
+    clase = 'D';
+    motivo = 'Kepler lo tiene y nadie lo encontró (búsqueda pendiente)';
+  } else {
+    // `espera` u otro cajón que el modelo agregue después: no está confirmado.
+    return no('C0', `Sin confirmar (${m.cajon})`);
+  }
+
+  // Un «confirmado» cuyo final es otro testigo por un factor de empaque no se ajusta: es la firma de E25.
+  if ((clase === 'A1' || clase === 'A2') && !coinciden(m.final, y)) {
+    const u = unidadSospechosa(p.factores, m.final, y) ?? unidadSospechosa(p.factores, m.final, m.contado);
+    if (u) {
+      clase = 'U';
+      motivo = `Posible error de unidad (×${u}): el final es otro testigo multiplicado por el empaque`;
+    }
+  }
+
+  if (!CLASES_QUE_AJUSTAN.has(clase)) return no(clase, motivo);
+  const final = r3(m.final);
+  return { clase, ajusta: true, final, ajuste: r3(final - r3(y)), motivo };
+}
+
+/**
+ * `[ICR.13+13.TIENDA]` Un tercer conteo tomado ANTES de que el servidor sumara la bodega precapturada se lee de las
+ * dos formas (tal cual, y + bodega), y se queda la que coincide con OTRO testigo (mayoría). Si las dos o ninguna,
+ * es ambiguo: no se ajusta.
+ */
+export function elegirLectura(tal: LecturaDelModelo, conBodega: LecturaDelModelo): { lectura: LecturaDelModelo; como: 'tal_cual' | 'con_bodega' | 'ambigua' } {
+  const t = tal.por === 'mayoria';
+  const b = conBodega.por === 'mayoria';
+  if (b && !t) return { lectura: conBodega, como: 'con_bodega' };
+  if (t && !b) return { lectura: tal, como: 'tal_cual' };
+  return { lectura: { ...tal, cajon: 'resuelto', por: 'tercero_ambiguo' }, como: 'ambigua' };
+}
+
+/** Lo que se escribe en el renglón: la acción con que el ajuste a Kepler lo lee. */
+export const ACCION_AJUSTA_13 = 'ajusta' as const;
+export const ACCION_SALVEDAD_13 = 'no_ajusta_recuento' as const;

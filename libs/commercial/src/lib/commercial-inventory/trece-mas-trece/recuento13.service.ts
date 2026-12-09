@@ -40,10 +40,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
-import { InventoryCountService } from '../inventory-count.service';
-import { Rechazo, type EstadoActa, type TipoTarea } from './modelo';
+import { InventoryCountService, SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+import { costosDelInventario } from '../costo-del-inventario';
+import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo } from './cierre-con-ajuste';
+import { repetir } from './repeticion';
+import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
 import { candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
-import { LISTAS_13, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
+import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
 import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
@@ -74,6 +77,51 @@ const TERCERO_SOLO_TIENDA: ReadonlySet<string> = new Set(['f120f398-e77e-4401-b7
 const SOLO_LO_QUE_MUEVE_EL_NUMERO: Readonly<Record<string, readonly string[]>> = {
   'f120f398-e77e-4401-b71a-22061046b4c3': ['tercer_conteo'],
 };
+
+/**
+ * ⚠️ `[ICR.13+13.O15]` Desde cuándo el servidor le suma la bodega al tercer conteo de un folio `TERCERO_SOLO_TIENDA`
+ * (entre el último tercero sin la suma, 02:23:22Z, y el primero con ella, 02:24:33Z). Los tomados ANTES se releen al
+ * cerrar de las dos formas y se queda la que coincide con otro testigo (`elegirLectura`). ⛔ Deuda con nombre, la
+ * misma que `TERCERO_SOLO_TIENDA`: una constante por folio.
+ */
+const TERCERO_SUMA_BODEGA_DESDE: Readonly<Record<string, string>> = {
+  'f120f398-e77e-4401-b71a-22061046b4c3': '2026-12-09T02:24:00Z',
+};
+
+/** `[ICR.13+13.O15]` Códigos estables del cierre con ajuste (los lee la pantalla). */
+export const CODIGOS_CIERRE_13 = {
+  sinClave: 'CIERRE_SIN_CLAVE',
+  sinActa: 'CIERRE_SIN_ACTA',
+  yaCerrado: 'FOLIO_YA_CERRADO',
+  prueba: 'CIERRE_FOLIO_DE_PRUEBA',
+} as const;
+
+/** `[ICR.13+13.O15]` Lo que devuelve el cierre: cuántos productos mueven Kepler y cuántos quedan como salvedad. */
+export interface Cierre13 {
+  folio: string;
+  status: 'reconciled';
+  /** Productos confirmados (A1 + B) con ajuste distinto de cero: los que mueven Kepler. */
+  ajustan: number;
+  /** Confirmados (A1 + B), con o sin diferencia. */
+  confirmados: number;
+  /** No confirmados con diferencia contra Kepler: se quedan como Kepler y se declaran. */
+  salvedades: number;
+  /** Productos por clase (`cierre-con-ajuste.ts`). */
+  por_clase: Record<string, number>;
+  /** Neto del ajuste a costo confiable, SIN IVA; los productos sin costo no se suman y se cuentan aparte. */
+  neto_sin_iva: number;
+  sin_costo: number;
+  /** `[ICR.13+13.TIENDA]` Terceros conteos tomados antes de la suma de bodega, y cómo se leyeron. */
+  terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
+}
+
+/** `[ICR.13+13.O15]` El cierre como lo ve el panel. */
+export interface Cierre13Estado {
+  cerrado: boolean;
+  puede_cerrar: boolean;
+  /** Por qué quien pregunta no puede cerrar todavía; `null` si puede o si ya está cerrado. */
+  motivo: string | null;
+}
 
 /** Código estable del 409 cuando el folio no es 13+13. */
 export const NO_ES_13_13 = 'NO_ES_13_13';
@@ -219,6 +267,8 @@ export interface Estado13 {
   acta: EstadoActa;
   /** `[ICR.13+13.F]` La firma del acta (D-FIRMA: capitán del folio o Dirección). */
   firma: Firma13;
+  /** `[ICR.13+13.O15]` El cierre con el ajuste (después de la firma). */
+  cierre: Cierre13Estado;
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
   /**
    * `[ICR.13+13.RC]` Quien contó poco y el supervisor PUEDE mandar a «Recontar todo lo suyo» (vacío en los folios con
@@ -795,7 +845,7 @@ export class Recuento13Service {
   // ── Supervisor ────────────────────────────────────────────────────────────────────────────────────────────
 
   /** Cómo va el 13+13: veredictos, tareas, quién trae qué, acta y lo que el motor no pudo reconstruir. Sin cantidades. */
-  async estado(countId: string, tieneClaveDeFirma = false): Promise<Estado13> {
+  async estado(countId: string, tieneClaveDeFirma = false, tieneClaveDeCierre = tieneClaveDeFirma): Promise<Estado13> {
     const uid = this.tenantCtx.get()?.userId ?? null;
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, false);
@@ -855,6 +905,7 @@ export class Recuento13Service {
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
         firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0),
+        cierre: estadoDelCierre(folio.status, cab?.es_prueba === true, tieneClaveDeCierre),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
         recuento_completo: {
           hasta: rec.a.cfg.parametros!.recuento_completo_hasta,
@@ -1031,6 +1082,177 @@ export class Recuento13Service {
       this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${firmaComo}${conSalvedades ? ', con salvedades' : ''})`);
     });
     return (await this.estado(countId, tieneClaveDeFirma)).firma;
+  }
+
+  /**
+   * ⭐⭐ `[ICR.13+13.O15]` **Cerrar el 13+13 con su ajuste** (Edgar, 2026-12-08: «sólo lo confirmado», «los negativos se
+   * quedan»; 2026-12-09: «generemos el ajuste»). Con el acta firmada, fija en cada renglón lo que el ajuste a Kepler
+   * (`ajuste-kepler`) ya sabe leer, y pasa el folio a `reconciled`:
+   *
+   *  · confirmado (A1, B): `final_qty` = el número del modelo, `adjustment_qty` = final − Kepler, acción `ajusta`;
+   *  · todo lo demás: `final_qty` NULL, `adjustment_qty` 0, acción `no_ajusta_recuento` y la salvedad en la nota.
+   *    ⛔ NADA pasa a cero solo: lo que nadie encontró se queda como Kepler (D1, regla 2). No se llama
+   *    `cerrarNoContadosTrasActa` (está negada en el 13+13) ni el cierre del total.
+   *
+   * La regla por producto vive en `cierre-con-ajuste.ts` (pura). Se congela el costo confiable (`unit_cost`) y el valor
+   * del ajuste en el folio. ⛔ No escribe existencia ni toca Kepler: eso lo hacen los lotes (`ajuste-kepler`), aparte.
+   * Un folio de prueba no se cierra (lo leería el ciclo ABC como contado); se cancela.
+   */
+  async cerrarConAjuste(countId: string, tieneClave: boolean): Promise<Cierre13> {
+    const uid = this.userId();
+    if (!tieneClave)
+      throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_CIERRE_13.sinClave, message: 'El folio lo cierra Dirección o quien concilia inventarios.' });
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await trx.raw(`SET LOCAL statement_timeout = '120s'`);
+      const folio = await this.folio13(trx, countId, false);
+      await candado13(trx, countId, 'exclusivo');
+      const f = (await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('status', 'warehouse_id', 'es_prueba')) as { status: string; warehouse_id: string | null; es_prueba: boolean | null };
+      if (f.status === 'reconciled')
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.yaCerrado, message: `El folio ${folio.folio} ya está cerrado.` });
+      const acta = await trx('commercial.inventory_count_coverage_acts').where({ count_id: countId }).first('id');
+      if (f.status !== 'ready_to_reconcile' || !acta)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.sinActa, message: `El folio ${folio.folio} se cierra después de firmar el acta.` });
+      if (f.es_prueba === true)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.prueba, message: 'Un folio de prueba no se cierra: se cancela.' });
+
+      // 1) El modelo, tal como lo ve el panel.
+      const rec = await reconstruir13(trx, countId);
+      const tal = lecturasDelModelo(rec.r.folio);
+
+      // 2) `[ICR.13+13.TIENDA]` Los terceros tomados antes de que el servidor sumara la bodega, releídos con ella.
+      const releidos = new Map<string, 'tal_cual' | 'con_bodega' | 'ambigua'>();
+      const desde = TERCERO_SUMA_BODEGA_DESDE[countId];
+      if (desde) {
+        const bodega = await this.bodegaPorRenglon(trx, countId);
+        const cambiados = new Set<string>();
+        const tareas = rec.l.tareas.map((t) => {
+          if (t.list !== 'tercer_conteo' || t.status !== 'hecha' || t.quantity == null || !t.recounted_at || !t.item_id) return t;
+          if (ms(t.recounted_at) >= Date.parse(desde)) return t;
+          const b = bodega.get(t.item_id) ?? 0;
+          if (!b) return t;
+          cambiados.add(t.item_id);
+          return { ...t, quantity: Number(t.quantity) + b };
+        });
+        if (cambiados.size) {
+          const a2 = armarRepeticion({ ...rec.l, tareas });
+          const con = lecturasDelModelo(repetir(a2.cfg, a2.entradas).folio);
+          for (const id of cambiados) {
+            const a = tal.get(id);
+            const b = con.get(id);
+            if (!a || !b) continue;
+            const e = elegirLectura(a, b);
+            tal.set(id, e.lectura);
+            releidos.set(id, e.como);
+          }
+        }
+      }
+
+      // 3) Lo que el modelo no sabe: el teórico, la equivalencia de unidad y los empaques (criba E25).
+      const { rows: renglones } = (await trx.raw(
+        `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
+                COALESCE(p.nombre, p.description) AS descripcion,
+                ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia
+           FROM commercial.inventory_count_items i
+           LEFT JOIN catalog.products p ON p.id = i.product_id
+          WHERE i.count_id = ?`,
+        [countId],
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; descripcion: string | null; sin_equivalencia: boolean }[] };
+      const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
+      const empaque = new Map<string, { dos: number | null; tres: number | null }>();
+      const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
+      if (hayVista[0]?.ok && f.warehouse_id && pids.length) {
+        const { rows } = (await trx.raw(
+          `SELECT product_id::text AS product_id, factor_dos::float8 AS dos, factor_tres::float8 AS tres
+             FROM analytics.v_inventory_unit_cost WHERE warehouse_id = ?::uuid AND product_id = ANY(?::uuid[])`,
+          [f.warehouse_id, pids],
+        )) as { rows: { product_id: string; dos: number | null; tres: number | null }[] };
+        for (const x of rows) empaque.set(x.product_id, { dos: x.dos, tres: x.tres });
+      }
+      const costos = f.warehouse_id ? await costosDelInventario(trx, f.warehouse_id, pids) : new Map();
+
+      // 4) La decisión por producto.
+      const porClase: Record<string, number> = {};
+      const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null }[] = [];
+      let ajustan = 0, confirmados = 0, salvedades = 0, neto = 0, sinCosto = 0;
+      for (const x of renglones) {
+        const kepler = x.expected_qty == null ? null : Number(x.expected_qty);
+        const modelo = tal.get(x.item_id) ?? null;
+        const e = x.product_id ? empaque.get(x.product_id) : undefined;
+        const d = decidirAlCierre({
+          kepler, modelo, sin_equivalencia: x.sin_equivalencia === true,
+          factores: factoresDeEmpaque(x.descripcion, e?.dos ?? null, e?.tres ?? null),
+        });
+        porClase[d.clase] = (porClase[d.clase] ?? 0) + 1;
+        const c = x.product_id ? costos.get(x.product_id) : undefined;
+        const costo = c?.usable ? c.costo : null;
+        const conDiferencia = !!modelo && Math.abs(modelo.contado - (kepler ?? 0)) > 0.0005;
+        if (d.ajusta) {
+          confirmados++;
+          if (d.ajuste !== 0) {
+            ajustan++;
+            if (costo != null) neto += d.ajuste * costo;
+            else sinCosto++;
+          }
+        } else if (conDiferencia || d.clase === 'D') salvedades++;
+        filas.push({
+          id: x.item_id,
+          final: d.ajusta ? d.final : null,
+          ajuste: d.ajuste,
+          accion: d.ajusta ? ACCION_AJUSTA_13 : ACCION_SALVEDAD_13,
+          costo,
+          nota: d.clase === 'E0' || d.clase === 'X'
+            ? null
+            : `[13+13 · ${d.clase}] ${d.ajusta ? 'Ajusta' : 'Salvedad, queda como Kepler'}: ${d.motivo}.${releidos.has(x.item_id) ? ` Tercer conteo releído (${releidos.get(x.item_id)}).` : ''}`,
+        });
+      }
+
+      // 5) Una sola sentencia para los renglones (3,287 en INV-2026-00027).
+      if (filas.length) {
+        await trx.raw(
+          `UPDATE commercial.inventory_count_items i
+              SET final_qty = v.final,
+                  variance = CASE WHEN v.final IS NOT NULL THEN v.ajuste ELSE i.variance END,
+                  adjustment_qty = v.ajuste, adjustment_action = v.accion,
+                  unit_cost = COALESCE(v.costo, i.unit_cost),
+                  status = CASE WHEN v.final IS NOT NULL THEN 'resolved' ELSE i.status END,
+                  notes = concat_ws(chr(10), NULLIF(i.notes, ''), v.nota),
+                  updated_at = now(), updated_by = ?
+             FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, final numeric, ajuste numeric, accion text, costo numeric, nota text)
+            WHERE i.id = v.id AND i.count_id = ?`,
+          [uid, JSON.stringify(filas), countId],
+        );
+      }
+      const netoR = Math.round(neto * 100) / 100;
+      const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
+      await trx('commercial.inventory_counts').where({ id: countId }).update({
+        status: 'reconciled', reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
+        net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
+        updated_at: trx.fn.now(), updated_by: uid,
+      });
+      const cuenta = (como: string) => [...releidos.values()].filter((x) => x === como).length;
+      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste: ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades; ${JSON.stringify(porClase)}`);
+      return {
+        folio: folio.folio, status: 'reconciled' as const, ajustan, confirmados, salvedades, por_clase: porClase,
+        neto_sin_iva: netoR, sin_costo: sinCosto,
+        terceros_releidos: { con_bodega: cuenta('con_bodega'), tal_cual: cuenta('tal_cual'), ambiguos: cuenta('ambigua') },
+      };
+    });
+  }
+
+  /** `[ICR.13+13.TIENDA]` La bodega precapturada de cada renglón (la misma suma que `bodegaDelRenglon`, para todos a la vez). */
+  private async bodegaPorRenglon(trx: Knex.Transaction, countId: string): Promise<Map<string, number>> {
+    const { rows } = (await trx.raw(
+      `SELECT l.item_id::text AS item_id, COALESCE(SUM(l.quantity_native), 0)::float8 AS bodega
+         FROM commercial.inventory_count_scan_log l
+         JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+        WHERE l.count_id = ? AND l.slot = 'count_1' AND b.zona = 'B'
+          AND l.capture_kind <> 'undo' AND l.quantity_native IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u
+                           WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)
+        GROUP BY 1`,
+      [countId],
+    )) as { rows: { item_id: string; bodega: number }[] };
+    return new Map(rows.map((r) => [r.item_id, Number(r.bodega) || 0]));
   }
 
   /**
@@ -1420,6 +1642,34 @@ const ACTA_LISTA = /^(abiertos|sin veredicto de muestra): (.+)$/;
 const ACTA_MAXIMO = 6;
 
 /** Los identificadores que traen los detalles del acta, sin repetir. */
+/** `[ICR.13+13.O15]` Lo que el modelo dice de cada producto al cierre: la misma lectura que el panel (y que el rastrillo). */
+export function lecturasDelModelo(folio: Folio1313): Map<string, LecturaDelModelo> {
+  const pend = new Map<string, string[]>();
+  for (const t of folio.pendientes()) if (t.sku) pend.set(t.sku, [...(pend.get(t.sku) ?? []), t.tipo]);
+  const out = new Map<string, LecturaDelModelo>();
+  for (const sku of folio.productos()) {
+    const r = folio.resolucion(sku);
+    out.set(sku, { cajon: folio.cajon(sku), por: r?.por ?? null, contado: folio.contado(sku), final: folio.final(sku), pendientes: pend.get(sku) ?? [] });
+  }
+  return out;
+}
+
+/**
+ * `[ICR.13+13.O15]` Si quien pregunta puede cerrar el folio con su ajuste, y por qué no. Pura: la usan `estado` y la
+ * prueba. Cierra Dirección o quien concilia inventarios (`RECONCILIAR`), con el acta firmada.
+ */
+export function estadoDelCierre(status: string, esPrueba: boolean, tieneClave: boolean): Cierre13Estado {
+  if (status === 'reconciled') return { cerrado: true, puede_cerrar: false, motivo: null };
+  const motivo = status !== 'ready_to_reconcile'
+    ? 'Primero se firma el acta.'
+    : esPrueba
+      ? 'Un folio de prueba no se cierra: se cancela.'
+      : !tieneClave
+        ? 'El folio lo cierra Dirección o quien concilia inventarios.'
+        : null;
+  return { cerrado: false, puede_cerrar: motivo === null, motivo };
+}
+
 export function idsDelActa(acta: EstadoActa): string[] {
   return [...new Set(acta.condiciones.flatMap((c) => c.detalle.match(UUID_EN_TEXTO) ?? []))];
 }
