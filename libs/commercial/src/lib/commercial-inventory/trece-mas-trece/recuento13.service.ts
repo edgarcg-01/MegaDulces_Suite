@@ -53,6 +53,27 @@ const CONTABLES = ['counting', 'review'];
 /** Las tareas que una persona toma. `barrido_hallazgo` es el renglón de un barrido, no una tarea. */
 const TOMABLES = LISTAS_13.filter((x) => x !== 'barrido_hallazgo') as string[];
 
+/**
+ * ⚠️ `[ICR.13+13.PRIO]` (Edgar, 2026-12-08 20:00, inventario real de La Piedad Abastos INV-2026-00027) **Sólo lo que
+ * mueve el número.** Con los 92 anaqueles cerrados el folio pedía 2,103 tareas; el PM decidió terminar esa noche SÓLO los
+ * terceros conteos (los 92 que deciden un número entre dos conteos que no coinciden) y dejar dirigidos, búsquedas,
+ * muestras, escalamientos y anaqueles completos para estadística. Lo que alguien ya trae tomado lo termina. La cola de ESTE folio reparte sólo esas listas; las
+ * demás tareas siguen en la base, intactas. ⛔ Deuda con nombre: es una lista fija por folio; lo correcto es que el
+ * capitán lo decida desde el panel (y un acta «con salvedades» que declare lo que no se hizo).
+ */
+/**
+ * ⚠️ `[ICR.13+13.TIENDA]` (Edgar, 2026-12-08 20:10, INV-2026-00027) **El tercer conteo cuenta sólo la tienda.** La bodega
+ * se precapturó en cajas cerradas y es la verdad (opción B, `[ICR.PB.6]`): quien hace el tercer conteo cuenta lo de
+ * tienda y el servidor le SUMA lo capturado en bodega (zona `B`, capturas vivas del primer conteo, en la unidad de
+ * Kepler) antes de dárselo al modelo, que compara totales. Sin esto, contar sólo tienda borraba la bodega del final.
+ * ⛔ Deuda con nombre: lista fija por folio; lo correcto es que el capitán lo elija y que la pantalla lo diga.
+ */
+const TERCERO_SOLO_TIENDA: ReadonlySet<string> = new Set(['f120f398-e77e-4401-b71a-22061046b4c3']);
+
+const SOLO_LO_QUE_MUEVE_EL_NUMERO: Readonly<Record<string, readonly string[]>> = {
+  'f120f398-e77e-4401-b71a-22061046b4c3': ['tercer_conteo'],
+};
+
 /** Código estable del 409 cuando el folio no es 13+13. */
 export const NO_ES_13_13 = 'NO_ES_13_13';
 /** Código estable del 409 cuando el folio ya no se cuenta. */
@@ -473,7 +494,10 @@ export class Recuento13Service {
     const { l, a, r } = await reconstruir13(trx, countId);
     // FIFO: la más vieja primero, en el orden que da la base (`orden`: con microsegundos; en JS empataban las de una
     // misma tanda y decidía el id). El modelo decide si ESTA persona puede tomarla.
-    const pendientes = l.tareas.filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list)).sort((x, y) => x.orden - y.orden);
+    const soloEstas = SOLO_LO_QUE_MUEVE_EL_NUMERO[countId] ?? null;
+    const pendientes = l.tareas
+      .filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list) && (!soloEstas || soloEstas.includes(f.list)))
+      .sort((x, y) => x.orden - y.orden);
     const rechazos: Record<string, number> = {};
     const contar = (c: string) => (rechazos[c] = (rechazos[c] ?? 0) + 1);
     for (const f of pendientes) {
@@ -550,6 +574,9 @@ export class Recuento13Service {
       if (fila.status === 'cancelada') throw rechazoHttp('TAREA_CANCELADA');
       if (fila.status !== 'tomada' || fila.taken_by !== uid) throw rechazoHttp('TAREA_NO_ES_TUYA');
 
+      // ⭐ `[ICR.13+13.BARRIDO]` ANTES de reconstruir: lo que el barrido vio y el folio no tiene, se da de alta.
+      if (fila.list === 'barrido') await this.altaDeLoQueVioElBarrido(trx, countId, folio.warehouse_id, dto.vistos);
+
       const { l, a, r } = await reconstruir13(trx, countId);
       const idModelo = r.tareaDe.get(tareaId);
       if (!idModelo)
@@ -585,7 +612,14 @@ export class Recuento13Service {
               })),
             );
         } else {
-          const n = numero(dto.cantidad, 'cantidad');
+          let n = numero(dto.cantidad, 'cantidad');
+          // `[ICR.13+13.TIENDA]` Lo que se anotó es la tienda; la bodega (precaptura) se suma aquí.
+          if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) {
+            const tienda = n;
+            const bodega = await this.bodegaDelRenglon(trx, countId, tareaId);
+            n = tienda + bodega;
+            this.logger.log(`[ICR.13+13.TIENDA] folio ${countId}: tercer conteo ${tareaId} = tienda ${tienda} + bodega ${bodega} = ${n}.`);
+          }
           r.folio.recontar(uid, idModelo, n, a.minuto(ahora));
           await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
         }
@@ -992,6 +1026,62 @@ export class Recuento13Service {
   }
 
   // ── Piezas ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * ⛔ `[ICR.13+13.BARRIDO]` (2026-12-08, inventario real de La Piedad Abastos) **Un barrido no se rechaza entero por un
+   * producto que el folio no traía.** Desde `[ICR.13+13.BUSCA]` el buscador de la pantalla ofrece también el catálogo
+   * (lo movido de lugar), y el barrido mandaba ese producto: el servidor rechazaba TODO el barrido con «Ese producto no
+   * está en la lista del folio», sin decir cuál, y la persona no podía cerrarlo. Igual que una captura de «Contar»
+   * (`submitCount`), lo encontrado se da de alta con el teórico del LIBRO del almacén (0 si el libro no lo trae): es un
+   * sobrante legítimo. Sólo productos vivos del catálogo; lo demás sigue rechazándose abajo.
+   */
+  private async altaDeLoQueVioElBarrido(
+    trx: Knex.Transaction,
+    countId: string,
+    warehouseId: string | null,
+    vistos: HacerRecuento13Dto['vistos'],
+  ): Promise<void> {
+    if (!warehouseId || !Array.isArray(vistos) || !vistos.length) return;
+    const ids = [...new Set(vistos.map((v) => String(v?.product_id ?? '')).filter((p) => UUID.test(p)))];
+    if (!ids.length) return;
+    const ya = (await trx('commercial.inventory_count_items').where({ count_id: countId }).whereIn('product_id', ids).pluck('product_id')) as string[];
+    const faltan = ids.filter((id) => !ya.includes(id));
+    if (!faltan.length) return;
+    const vivos = (await trx('public.products').whereIn('id', faltan).whereNull('deleted_at').pluck('id')) as string[];
+    for (const pid of vivos) {
+      const libro = (await trx.raw(
+        'SELECT qty_stock_units FROM analytics.v_inventory_count_book WHERE warehouse_id = ? AND product_id = ? AND tenant_id = public.current_tenant_id()',
+        [warehouseId, pid],
+      )) as { rows?: { qty_stock_units: string | number | null }[] };
+      const teorico = Number(libro.rows?.[0]?.qty_stock_units ?? 0) || 0;
+      await trx.raw(
+        `INSERT INTO commercial.inventory_count_items (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status)
+         VALUES (public.current_tenant_id(), ?, ?, NULL, NULL, ?, 'pending')
+         ON CONFLICT (tenant_id, count_id, product_id) DO NOTHING`,
+        [countId, pid, teorico],
+      );
+    }
+    if (vivos.length) this.logger.log(`[ICR.13+13.BARRIDO] folio ${countId}: ${vivos.length} producto(s) que vio el barrido y el folio no traía, dados de alta.`);
+  }
+
+  /**
+   * `[ICR.13+13.TIENDA]` Lo capturado en BODEGA (zona `B`) del producto de la tarea, en la unidad de Kepler: capturas
+   * vivas del primer conteo (las que nadie deshizo). Es lo mismo que el modelo suma como primer conteo de esos niveles.
+   */
+  private async bodegaDelRenglon(trx: Knex.Transaction, countId: string, tareaId: string): Promise<number> {
+    const { rows } = (await trx.raw(
+      `SELECT COALESCE(SUM(l.quantity_native), 0)::float8 AS bodega
+         FROM commercial.inventory_count_recounts rc
+         JOIN commercial.inventory_count_scan_log l ON l.count_id = rc.count_id AND l.item_id = rc.item_id
+         JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+        WHERE rc.id = ? AND rc.count_id = ? AND l.slot = 'count_1' AND b.zona = 'B'
+          AND l.capture_kind <> 'undo' AND l.quantity_native IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u
+                           WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)`,
+      [tareaId, countId],
+    )) as { rows: { bodega: number }[] };
+    return Number(rows[0]?.bodega ?? 0) || 0;
+  }
 
   /** El barrido llega con `product_id` (lo que escanea la pantalla); el modelo habla de renglones del folio. */
   private vistosDelBarrido(

@@ -8,7 +8,7 @@
 
 ---
 
-## ⛔ Las 20 reglas, en una pantalla
+## ⛔ Las 24 reglas, en una pantalla
 
 **Nunca, sin autorización explícita:**
 1. **Crear un importer.** Todo dato sale del ODS (`kepler_ods.*`), de UNA tabla principal, por VISTA. Si no se puede derivar: **parar y decirlo**.
@@ -33,6 +33,13 @@
 18. **Tablas nuevas**: `tenant_id` UUID NOT NULL + audit fields. Naming snake_case, inglés salvo término de dominio.
 19. **Al cerrar un item**: actualizar `01_TRACKER_PROGRESO.md` y `03_LOG_REVISIONES.md` (⬜→🔨→🧪→🚀→✅), y ADR si hubo decisión.
 20. **Un módulo no está entregado** hasta que su permiso está **repartido** en prod, no sólo declarado en el enum.
+
+**Lo que se escribe obliga** (Edgar, 2026-12-08, después del primer 13+13 real: *«sentemos un precedente; de ahora en adelante cada sesión aprenderá de nuestro error»*):
+
+21. **Una advertencia FRENA o se FIRMA; «quedó documentado» no existe.** La regla 11 pide declarar lo no medido, pero declararlo no basta: todo «NO MEDIDO», «sin validación visual» o riesgo de algo que va a uso real se vuelve un **candado que frena**, o una **decisión de Edgar por escrito** que lo asume. *Cifra: cada falla del 13+13 del 8-dic estaba escrita 2–4 días antes (ensayo sin hacer, «con la gente que tiene cuenta no alcanza», «27 de 28 contadores a recuento completo»), y 12 de 18 commits de pantalla salieron declarando algo sin ver o sin medir (6, literalmente «sin validación visual»).*
+22. **Una lección es ESTRUCTURA o no está aprendida**: pieza compartida en `libs/`, candado o prueba con el caso real. Un comentario o un anexo no se hereda. **Antes de construir una pieza, buscá la lección ya escrita de su tema** y heredala. *Cifra: la lección de unidades (factor del ERP = catálogo en 4.1 %) vivía en comentarios de «Contar»; «Recontar», hecho un día después, sólo pedía la unidad base y fabricó diferencias falsas, y el parche de esa noche la repitió.*
+23. **Un evento en vivo (inventario, arranque con gente) tiene veda.** Desde 7 días antes no entra nada nuevo a su alcance; si 2 días antes no hay **ensayo con gente real aprobado con ese código**, se mueve la fecha o se recorta; el día del evento sólo sale el arreglo que se pidió, porque **cada push se despliega solo y reinicia la API**. *Cifra: el 8-dic entraron 22 commits del inventario y 26 ajenos con la gente contando, y la precaptura se diseñó la víspera.*
+24. **Antes de generar, quién lo va a leer y cuándo.** Generar es casi gratis y poner atención es caro: un documento nuevo sólo entra si **reemplaza o cierra** otro, cada fase tiene **una página** que el PM lee (estado, lo que frena, lo que decide), y el avance se mide en **items cerrados**, no en líneas escritas. *Cifra: la fase ICR llegó al inventario con 29 documentos (1.2 MB), 1,529 marcas ⛔/⭐ en el código del inventario y 2 de sus 24 items cerrados.*
 
 ---
 
@@ -110,7 +117,7 @@
 
 ## Roadmap — índice de estado
 
-> ⛔⛔ **CÓMO SE ORDENA EL TRABAJO: [`docs/METODO_DE_TRABAJO.md`](docs/METODO_DE_TRABAJO.md)** (Edgar, 2026-10-14). Cuatro capas **C0 dato → C1 dominio → C2 API → C3 UI** y una fase **no sube de capa hasta que la de abajo está verificada**; **sin métrica medida HOY no se abre la fase**; DoD de 7 puntos. Fase nueva = copiar [`FASES/_PLANTILLA_FASE.md`](docs/IMPLEMENTACION/FASES/_PLANTILLA_FASE.md) **y agregar su fila acá** — sin fila, la fase no existe.
+> ⛔⛔ **CÓMO SE ORDENA EL TRABAJO: [`docs/METODO_DE_TRABAJO.md`](docs/METODO_DE_TRABAJO.md)** (Edgar, 2026-10-14). Cuatro capas **C0 dato → C1 dominio → C2 API → C3 UI** y una fase **no sube de capa hasta que la de abajo está verificada**; **sin métrica medida HOY no se abre la fase**; DoD de 8 puntos (el 8º, desde el 2026-12-08: ninguna advertencia abierta). Fase nueva = copiar [`FASES/_PLANTILLA_FASE.md`](docs/IMPLEMENTACION/FASES/_PLANTILLA_FASE.md) **y agregar su fila acá** — sin fila, la fase no existe.
 >
 > ⛔⛔ **NO hay tope de fases 🔨, y tampoco un portón de Fase 0** (Edgar, 2026-11-27). El tope de 4 rigió del 2026-10-14 al 2026-11-27 y **se retiró porque no limitaba**: medido ese día, en **90 días entraron 12 fases a 🔨 y salieron CERO**, con el tope saltado **ocho veces**, cada una con su renglón «abierta por encima del cupo». Lo que queda en su lugar: **cada fase 🔨 tiene dueño y cierre comprometido** (`node .claude/skills/pm/caducidad.js`, la que pierde cualquiera de los dos cae a ⏸️ sola) y el **flujo se publica** (`node .claude/skills/pm/tablero.js`: abren vs cierran a 30 y 90 días). ⭐ **🧪 no es cerrar** —cierra ✅, ⏸️ o ❌—: 330 items 🧪 son lo que pasa cuando «probado» cuenta como terminado.
 >

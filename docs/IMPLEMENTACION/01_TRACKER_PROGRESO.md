@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4336 KB, 17354 líneas, 78 secciones.
+> **Índice navegable** — 4340 KB, 17367 líneas, 78 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -10,81 +10,81 @@
 | 91 | 98 | 15 | Tracker de Progreso |
 | 99 | 199 | 288 | 📊 Estado global de fases |
 | 200 | 226 | 1 | 🚦 Estado por item (granular) |
-| 227 | 5047 | 1206 | 🎯 EN PROGRESO |
-| 5064 | 5101 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
-| 5102 | 5135 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
-| 5136 | 5220 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
-| 5221 | 5324 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
-| 5325 | 5391 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
-| 5392 | 5495 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
-| 5496 | 5579 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
-| 5580 | 5749 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
-| 5750 | 5812 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
-| 5813 | 5885 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
-| 5886 | 5937 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 5938 | 6963 | 334 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 6964 | 6977 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 6978 | 7002 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 7003 | 7025 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 7026 | 7064 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 7065 | 8098 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 8099 | 8283 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 8284 | 8326 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 8327 | 8404 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 8405 | 8498 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 8499 | 8634 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8635 | 8651 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8652 | 8706 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8707 | 8774 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8775 | 9027 | 20 | Fase CH — Checadores / Control de asistencia |
-| 9028 | 9093 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 9094 | 9121 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 9122 | 9288 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 9289 | 9317 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 9318 | 9728 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9729 | 9791 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9792 | 9921 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 9922 | 9984 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 9985 | 10145 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 10146 | 10216 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 10217 | 10265 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 10266 | 10298 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 10299 | 11367 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 11368 | 11499 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11500 | 11571 | 61 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11572 | 11611 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11612 | 11664 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11665 | 11731 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11732 | 11894 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11895 | 12178 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 12179 | 12346 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 12347 | 14777 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14778 | 14786 | 1 | Fase RR — Ventas por ruta |
-| 14787 | 15106 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 15107 | 15117 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 15118 | 15138 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 15139 | 15149 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 15150 | 15161 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 15162 | 15221 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 15222 | 15649 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15650 | 15664 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15665 | 15706 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15707 | 15877 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15878 | 15909 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 15910 | 16218 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16219 | 16294 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16295 | 16303 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16304 | 16476 | 141 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16483 | 16492 | 1 | 📝 Convenciones |
-| 16493 | 16532 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16533 | 16551 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16552 | 16604 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16605 | 17114 | 289 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17115 | 17145 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17146 | 17167 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17168 | 17218 | 21 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17219 | 17284 | 77 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17285 | 17444 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 227 | 5059 | 1209 | 🎯 EN PROGRESO |
+| 5076 | 5113 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5114 | 5147 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5148 | 5232 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5233 | 5336 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5337 | 5403 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5404 | 5507 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5508 | 5591 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5592 | 5761 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5762 | 5824 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 5825 | 5897 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 5898 | 5949 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 5950 | 6975 | 334 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 6976 | 6989 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 6990 | 7014 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 7015 | 7037 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 7038 | 7076 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7077 | 8110 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8111 | 8295 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8296 | 8338 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8339 | 8416 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8417 | 8510 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8511 | 8646 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8647 | 8663 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8664 | 8718 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8719 | 8786 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 8787 | 9039 | 20 | Fase CH — Checadores / Control de asistencia |
+| 9040 | 9105 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9106 | 9133 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9134 | 9300 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9301 | 9329 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9330 | 9740 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9741 | 9803 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 9804 | 9933 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 9934 | 9996 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 9997 | 10157 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10158 | 10228 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10229 | 10277 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10278 | 10310 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10311 | 11379 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11380 | 11511 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11512 | 11584 | 63 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11585 | 11624 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11625 | 11677 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11678 | 11744 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 11745 | 11907 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 11908 | 12191 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12192 | 12359 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12360 | 14790 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 14791 | 14799 | 1 | Fase RR — Ventas por ruta |
+| 14800 | 15119 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15120 | 15130 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15131 | 15151 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15152 | 15162 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15163 | 15174 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15175 | 15234 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15235 | 15662 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15663 | 15677 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15678 | 15719 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15720 | 15890 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 15891 | 15922 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 15923 | 16231 | 110 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16232 | 16307 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16308 | 16316 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16317 | 16489 | 141 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16496 | 16505 | 1 | 📝 Convenciones |
+| 16506 | 16545 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16546 | 16564 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16565 | 16617 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16618 | 17127 | 289 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17128 | 17158 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17159 | 17180 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17181 | 17231 | 21 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17232 | 17297 | 77 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17298 | 17457 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -292,6 +292,18 @@ Y se actualiza el símbolo al avanzar:
 - [ ] **[ICR.PB.3]** ⬜ 2026-12-07 C0 del preconteo: medir si el teórico del folio se toma a la hora de corte (`cut_at`) o a la de apertura, y definir cómo un folio acepta capturas antes del corte sin congelar la tienda un día antes ([anexo](FASES/FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md))
 - [ ] **[ICR.PB.4]** ⬜ 2026-12-07 Preconteo sellado: la ubicación de bodega contada un día antes y sellada SIN la cantidad, la muestra 13+13 de quien preconteó antes de sellar, y «Confirma el sello» en «Contar» (intacto: un toque; roto: se cuenta y reemplaza). Las cinco reglas nuevas en el simulador ([anexo](FASES/FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md)). Depende de PB.2 y PB.3; espera D-PB1 a D-PB6
 - [ ] **[ICR.PB.5]** ⬜ 2026-12-07 Medición del 8-dic que decide si se construye PB.4: tiempo por ubicación y errores de la muestra en la bodega contra el piso, y qué parte de los renglones vive en la bodega ([anexo](FASES/FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md))
+- [ ] **[ICR.13+13.PRUEBA]** 🔨 2026-12-08 Bitácora del día de La Piedad Abastos: la prueba de la mañana (folio 25) y el inventario real (`INV-2026-00027`). Tiene E1–E26, el diseño de E25, las decisiones del día, la causa raíz, el estado al cierre y la deuda con nombre ([anexo](FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md)). El folio sigue en conteo con la tienda congelada; espera D1–D3 de Edgar.
+- [x] **[ICR.PB.6]** ✅ 2026-12-08 Lo precapturado en bodega es la verdad (opción B): a quien precapturó no se le sortea muestra (`a26ba888b`, `precaptura-verdad.spec.ts` con prueba negativa).
+- [x] **[ICR.13+13.DOS]** ✅ 2026-12-08 Un anaquel nunca con más de dos personas: la ayuda no entra donde ya hay otro ayudante vivo (`143b18b74`).
+- [x] **[ICR.13+13.BARRIDO]** ✅ 2026-12-08 Un barrido ya no se rechaza entero por un producto que el folio no traía: se da de alta con el teórico del libro (`5c9938c70`).
+- [ ] **[ICR.13+13.PRIO]** 🧪 2026-12-08 En `INV-2026-00027`, «Recontar» sólo reparte terceros conteos (`188b86286`). ⚠️ Deuda: el id del folio está escrito en el código (`SOLO_LO_QUE_MUEVE_EL_NUMERO`); se vuelve parámetro del folio o se borra al cerrar el acta.
+- [ ] **[ICR.13+13.TIENDA]** 🧪 2026-12-08 En `INV-2026-00027`, el tercer conteo cuenta sólo la tienda y el servidor le suma la bodega precapturada (`fc74a45a3`). ⚠️ Misma deuda (`TERCERO_SOLO_TIENDA`). Los terceros tomados antes del despliegue no traen la suma: hay que revisarlos.
+- [ ] **[ICR.13+13.E25]** ⬜ 2026-12-08 «Recontar» con desglose por presentación y el factor de Kepler, el mismo de «Contar» (diseño en el anexo de la prueba). Va junto con E22 (CAJA/CJA, nada se guarda como «1 caja = 1 pieza»). Prioridad alta para el siguiente inventario.
+- [x] **[MET.PRECEDENTE]** ✅ 2026-12-08 Reglas 21–24 en `CLAUDE.md` («lo que se escribe obliga»), punto 8 del «terminado» y §5b en `METODO_DE_TRABAJO.md`, y el análisis de fondo en la [bitácora del 13+13 real](FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). Pedido de Edgar: «sentemos un precedente hoy».
+- [ ] **[MET.PRECEDENTE.1]** ⬜ 2026-12-08 Candado de la regla 23: el despliegue automático se niega a soltar mientras haya un folio de inventario en conteo (salvo orden de Edgar). Afecta los despliegues de todos los devs: **espera la firma de Edgar**.
+- [ ] **[MET.PRECEDENTE.2]** ⬜ 2026-12-08 Candado de la regla 23: abrir un folio real exige un ensayo aprobado con el commit que corre (prometido el 4-dic, §5.1 del anexo «por qué fallaron», y nunca construido).
+- [ ] **[MET.PRECEDENTE.3]** ⬜ 2026-12-08 La revisión de preparación del día anterior, de sólo lectura y rojo o verde: cuentas que entran y ven «Contar», mapa contra Kepler, productos sin factor o con CAJA/CJA, códigos no reconocidos, y el volumen de recuentos que dará el simulador de piso con los datos reales.
+- [ ] **[MET.PRECEDENTE.4]** ⬜ 2026-12-08 Candado de la regla 22 para unidades: toda captura de una cantidad del inventario pasa por una sola pieza (la de «Contar») con unidad y factor de Kepler, y una compuerta lo exige (E22, E25).
 - [ ] **[ICR.Z.P]** ⬜ Procedimiento operativo (§5 del plan, no es software): instructivo (P0.1), mapa con cuenta física del capitán (P1.3), presentaciones verificadas (P1.4), saneamiento de negativos (P1.6), preconteo sellado (P1.9), actas de inicio y cobertura, expediente fiscal, y **correr el análisis después de cada evento** (P3.4).
 - [ ] **[ICR.Z.P2]** ⬜ Carteles de ubicación con código de barras impresos por el sistema (para abrir y cerrar la ubicación escaneándola).
 - [ ] **[ICR.Z.T0]** 🧪 2026-12-01 Tanda de higiene y defectos vivos, **en local, sin soltar** (se suelta después del conteo del 2-dic): pantalla del contador tras 4 verificaciones independientes (la captura nunca se pierde ni pisa una más nueva; sube en orden; rechazos que se resuelven solos o en un toque); motivo obligatorio al avanzar/cancelar y reparto sólo por la cola (2 verificaciones; ya en `main`); D1–D5 (el ajuste no se aplica dos veces; cajas normalizadas; lo dado de baja no entra) + códigos de error estables; red de 26 casos contra Postgres real; 33 pruebas rancias reparadas. Pendiente: `listItems`/`getProgress`/compuerta sin equivalencia (en curso), «Fijar a mano» y notas en la pantalla del supervisor, `--no-file-parallelism` para las integraciones de commercial en el CI.
@@ -11549,8 +11561,9 @@ usa el equipo, está **42 migraciones atrás de prod y a la vez tiene 15 que pro
 | OPS.OFF.5 | ⬜ | **Borrar las copias locales, y sólo después de restaurar desde R2.** ✅ **Ensayo 1 aprobado (2026-12-07):** la copia `rclone` del repositorio en R2 (completo del 5-dic + diferencial del 6-dic + su WAL) se bajó en 37 min (12 GB a 5 MB/s), se restauró en un pod aparte en 217 s (56.6 GB, 9,558 archivos), quedó consistente con 7 s de redo y se leyeron enteras las 15 tablas más grandes (checksums por página, ningún error); el dato más nuevo es del 6-dic 23:35, la hora del diferencial. ⇒ **El tiempo de recuperación desde R2 es ~45 min, y lo domina la bajada.** ⚠️ Para arrancar, la copia exige los mismos topes que prod (`max_connections=200`, `max_worker_processes=8`, `max_wal_senders=10`, `max_locks_per_transaction=64`…): con 100 conexiones Postgres aborta la recuperación. ⛔ Con OPS.OFF.2 revertido el repositorio local **sigue siendo el primario** (ahí archiva `pg-prod`): no se borra nada hasta que el WAL vaya a R2 y un ensayo 2 restaure desde el repositorio nativo. | |
 | OPS.OFF.6 | ⚠️ Edgar | **La clave de cifrado tiene que vivir también FUERA de `md`.** `OFFSITE_CRYPT_PASSWORD` cifra la copia `rclone` y, desde OPS.OFF.2, el repositorio de pgBackRest; si sólo está en `~/secrets/fuera/offsite.env`, la copia de R2 muere con el disco que viene a proteger (no hay otra forma de leerla, y la clave de un repositorio de pgBackRest no se puede cambiar después de `stanza-create`). Copiar secretos fuera de `md` le toca a una persona: falta que Edgar guarde `OFFSITE_CRYPT_PASSWORD`, `OFFSITE_CRYPT_SALT` y las llaves de R2 en su gestor de contraseñas. | |
 | OPS.CI.1 | 🔨 2026-10-31 | **Fase 1: el CI construye las imágenes y `md` sólo las descarga** (aprobado por Edgar). Por qué, medido: los 3 OOM de `md` cayeron dentro de un `docker build` (OPS.MEM.1), cada imagen vivía tres veces en el disco de prod (≈141 GB de 365) y el CI ya compilaba cada commit. ⭐ **Repo PÚBLICO, medido hoy con `gh repo view`** (`ops/README` §4.2 decía privado: rancio) → minutos de Actions gratis y paquetes GHCR públicos se descargan **sin credencial en `md`**. Hecho: (1) `.github/workflows/imagenes.yml` — archivo APARTE de `ci.yml` (otra sesión lo edita): con `workflow_run` de `CI` en verde sobre un push a `main`, construye `runner-api|worker|portal|vendor` del MISMO `Dockerfile` con los MISMOS build-args (`GIT_COMMIT_SHA` = sha a 9, `GIT_COMMIT_ISO` con `format-local`) y publica `ghcr.io/edgarcg-01/trade-prod-<svc>:<sha completo>` (+ `:<sha9>`), caché `type=gha`. (2) `auto-deploy.sh` modo `ghcr`: sustituye SÓLO el `docker build` de las 4 apps por `docker pull` con espera (30 min) + re-etiquetado; **verifica el `ENV GIT_COMMIT_SHA` horneado contra `DESEADO`** (lo que contesta `/api/health`); sin vuelta silenciosa a construir. Registro local, prevuelo, aplicar, verificación y rollback NO cambian. Interruptor `AUTO_DEPLOY_IMAGENES=ghcr` en `~/ops/prod/vigia.env`, leído EN CADA corrida (el vigía lee ese archivo sólo al arrancar y reiniciarlo pide sudo); default `local` = nada cambia al empujar. Pruebas: `traer_de_ghcr` con un `docker` falso — GHCR sin la imagen → `rc=1` sin etiquetar · sello distinto → `rc=1` sin etiquetar · sello correcto → `rc=0`, 2 etiquetas; lectura del interruptor con comillas/comentario/ausencia → `ghcr`/`ghcr`/`local`/`local`. ⚠️ **NO PROBADO end-to-end**: el primer workflow real, que el paquete nazca público (si nace privado: hacerlo público, uno por servicio) y el primer despliegue con el interruptor. ⬜ Fase 2: las imágenes base (pg, caddy, backup) también en el CI, `md` tira de GHCR directo (k3s `registries.yaml`, sudo) y se retiran registro local, caché y **Docker de `md`** (Sonar y Netdata ya detenidos por Edgar 2026-10-31). **Primer workflow (29c841fd4): 4/4 en 11 min 41 s.** Paquetes PÚBLICOS: manifiesto HTTP 200 anónimo desde `md`, `GIT_COMMIT_SHA=29c841fd4` en los cuatro; comprimidos api 0.49 GB · worker 0.47 · portal/vendor 0.09 (contra 2.2 GB que construía `md`). ⛔ **Corregido el disparo:** de `workflow_run` + `conclusion == success` a `push` a `main` en paralelo con el CI — un commit sellado con un job informativo en rojo se habría podido soltar sin imagen, y push→imagen tardó ~25 min, al borde de los 30 de espera. ⬜ Prender `AUTO_DEPLOY_IMAGENES=ghcr` y el primer despliegue así. | [`imagenes.yml`](../../.github/workflows/imagenes.yml) · [`auto-deploy.sh`](../../ops/prod/auto-deploy.sh) |
-| OPS.CI.7 | 🧪 2026-12-08 | **Cada despliegue bajaba otra vez 702 MB de `node_modules` que no habían cambiado.** Medido en `md`: la capa de `node_modules` de la api fue distinta en cuatro versiones seguidas (`3b847951d`, `0f761617b`, `be9324b0a`, `13e40c850`) aunque el `package.json` y el lock que genera webpack son idénticos (mismo md5) y `npm ci` salió de caché en 3 de 5 corridas. La causa es el orden del `Dockerfile`: en `runner-api` y `runner-worker` el `COPY --from=prod-deps … node_modules` iba DESPUÉS de copiar `dist/apps/api` y `database`, que cambian en cada commit, y la llave de caché de un `COPY` incluye a las capas de arriba. Bajar api y worker de GHCR se lleva ~6 de los ~8 min de un despliegue (api 3 min 23 s, worker 2 min 55 s, el 8-dic), ~20 veces al día. Arreglo: `node_modules` se copia antes que el código en los dos. No cambia qué archivos lleva la imagen, sólo el orden de las capas; el candado de `prod-deps` (`check-bundle-externals`) sigue corriendo en cada build. **Falta para ✅:** dos versiones seguidas, después de la primera que estrena el orden, con la MISMA capa de `node_modules` en `md`, y el tiempo de «trayendo trade-prod-api» en `auto-deploy.log` bajo un minuto. | — |
-| OPS.CD.1 | 🧪 2026-12-08 | **Lo que el CI sella se suelta solo a producción** (Edgar, 2026-12-08; ADR-133, enmienda `[CD.20]`). Medido sobre las 23 versiones del 7 y 8 de diciembre: del push a prod ~17 min de mediana — 5 al sello, **7 hasta que alguien soltaba (máximo 52)**, 5 de despliegue. El job `sellar` de `ci.yml` ahora mueve `prod-release` después de `ci-green`: pregunta a `compare` y actualiza con `force: false`, así que sólo avanza; se apaga con la variable `SOLTAR_AUTOMATICO=apagado` (obligatorio antes de un `soltar.sh --volver`). Probado con un `gh` simulado, 7 casos: avanza, igual, atrás, divergente, carrera en la que otro sello ya avanzó (verdes) y los dos rojos (`compare` raro; el PATCH falla y sigue atrás). Actualizados `CLAUDE.md`, la skill `entrega` y la cabecera de `soltar.sh`. **Falta para ✅:** la primera corrida real moviendo `prod-release` con el token del CI, y el vigía de `md` desplegándolo sin que nadie corra `soltar.sh`. | — |
+| OPS.CI.7 | ✅ 2026-12-08 | **Cada despliegue bajaba otra vez 702 MB de `node_modules` que no habían cambiado.** Medido en `md`: la capa de `node_modules` de la api fue distinta en cuatro versiones seguidas (`3b847951d`, `0f761617b`, `be9324b0a`, `13e40c850`) aunque el `package.json` y el lock que genera webpack son idénticos (mismo md5) y `npm ci` salió de caché en 3 de 5 corridas. La causa es el orden del `Dockerfile`: en `runner-api` y `runner-worker` el `COPY --from=prod-deps … node_modules` iba DESPUÉS de copiar `dist/apps/api` y `database`, que cambian en cada commit, y la llave de caché de un `COPY` incluye a las capas de arriba. Bajar api y worker de GHCR se lleva ~6 de los ~8 min de un despliegue (api 3 min 23 s, worker 2 min 55 s, el 8-dic), ~20 veces al día. Arreglo: `node_modules` se copia antes que el código en los dos. No cambia qué archivos lleva la imagen, sólo el orden de las capas; el candado de `prod-deps` (`check-bundle-externals`) sigue corriendo en cada build. **Cerrado con la medición en `md`:** las tres versiones que siguieron al cambio (`0753f4296`, la primera con el orden nuevo; `a26ba888b` y `5c9938c70`) traen la **misma** capa de `node_modules` en la api y en el worker (la última igual; la primera que difiere es `dist/apps/api`). «trayendo trade-prod-api» en `auto-deploy.log`: **3 min 23 s antes → 48 s y 50 s**; el worker, **2 min 55 s → 12 s**. | — |
+| OPS.CD.1 | ✅ 2026-12-08 | **Lo que el CI sella se suelta solo a producción** (Edgar, 2026-12-08; ADR-133, enmienda `[CD.20]`). Medido sobre las 23 versiones del 7 y 8 de diciembre: del push a prod ~17 min de mediana — 5 al sello, **7 hasta que alguien soltaba (máximo 52)**, 5 de despliegue. El job `sellar` de `ci.yml` ahora mueve `prod-release` después de `ci-green`: pregunta a `compare` y actualiza con `force: false`, así que sólo avanza; se apaga con la variable `SOLTAR_AUTOMATICO=apagado` (obligatorio antes de un `soltar.sh --volver`). Probado con un `gh` simulado, 7 casos: avanza, igual, atrás, divergente, carrera en la que otro sello ya avanzó (verdes) y los dos rojos (`compare` raro; el PATCH falla y sigue atrás). Actualizados `CLAUDE.md`, la skill `entrega` y la cabecera de `soltar.sh`. **Cerrado con tres corridas reales, sin que nadie corriera `soltar.sh`:** `0753f4296` (soltado 16:17, desplegado 16:22), `a26ba888b` (el paso imprimió `SOLTADO: prod-release -> a26ba888b…` a las 16:50 con el CI en rojo por un job no obligatorio, desplegado 16:52) y `5c9938c70` (desplegado 19:59). `/api/health` contestó cada commit. | — |
+| OPS.CI.8 | 🧪 2026-12-08 | **Lo último que llega a prod es la imagen de la api, no el sello del CI.** Medido en `5c9938c70`: push 01:51:59, sello 01:57:04 (5 min 05 s), imagen de la api en GHCR 01:58:16 (6 min 17 s); el vigía de `md` espera a las dos, así que acelerar sólo el sello no adelantaba nada. Dentro de la imagen, la etapa `build-api` compilaba en SERIE `shared-scoring` 7 s, `api` 51 s y `view` 118 s (177 s). Ahora `imagenes.yml` pasa `NX_PARALLEL=2` y `view` y `api` se compilan a la vez; el `Dockerfile` deja `NX_PARALLEL=1` por omisión, así que una construcción en `md` (comparte máquina con producción, donde nacieron los OOM de `[OPS.MEM.1]`) no cambia. En esa etapa hay una sola app de Angular, así que el riesgo de dos Angular a la vez que frena el `--parallel` del CI no aplica. Visto y no tocado: el caché de tareas de Nx del job de build cuesta ~50 s (restaurar 35 + guardar 15) y acertó **0 de 3** en las dos corridas con tareas; recortarlo adelanta el sello, pero no prod mientras la imagen siga llegando después. **Falta para ✅:** que la etapa `build-api` del job `construir (api)` baje de ~177 s a ~125 s sin OOM, y que la imagen de la api llegue a GHCR antes o junto con el sello. | — |
 | DEPS.9 | ✅ 2026-10-31 | **Todo `p-multiselect` reventaba la pantalla al abrir sus opciones desde el despliegue del 30-oct 20:00** («Algo falló en esta pantalla», `ReferenceError: scrollerOptions_r16 is not defined`, reportado en `/telemarketing/documentos`, código MVWS6NFH-S). Causa, leída en el chunk servido por prod (`chunk-pxllP4GT.js`): la plantilla del `MultiSelect` de **PrimeNG 22.0.0** hace `@for (…; track getOptionIndex(i, scrollerOptions))` — un `track` que usa una variable `let-` de la plantilla de afuera — y el compilador de **Angular 22.2** (DEPS.1 subió 22.0 → 22.2 sin tocar PrimeNG) la emite como `function $t(i,o){return this.getOptionIndex(i,scrollerOptions_r16)}`, fuera del alcance donde existe. Sólo `primeng-multiselect` tiene el patrón (2 veces) y la app lo usa en **34 archivos**. **PrimeNG 22.1.4** lo corrigió (`track getOptionTrackKey(option, $index)`) y declara `peerDependencies` Angular `^22.1.0` — o sea que 22.0.0 + Angular 22.2 era una combinación fuera de lo que PrimeNG garantiza. Cambio: `primeng` 22.0.0 → 22.1.4, editando SÓLO su entrada del lock (los `@primeuix/*` que pide ya estaban en las versiones exigidas; `integrity` verificada contra el tarball). Validado con `npm ci --dry-run` y el `.npmrc` real: control original `rc=0` · negativa (package.json nuevo + lock viejo) `rc=1 EUSAGE` · cambio `rc=0`. ⚠️ **NO MEDIDO hasta desplegar:** el resto de PrimeNG 22.0 → 22.1 (minor) en las demás pantallas; verificación post-despliegue: el chunk del multiselect ya no debe contener `scrollerOptions_r` dentro de una función `track`, y abrir el filtro de `/telemarketing/documentos`. ⚠️ DEPS.1–DEPS.8 no tienen fila en este tracker (sólo comentarios en código). ⛔ **Primer intento rojo en el CI** (`a2616801f`, `Build & typecheck`): PrimeNG 22.1 tipa `[options]` de `p-chart` como `ChartOptionsBase` (`ChartOptions<ChartType>` estricto de chart.js; en 22.0 era el `DeepPartial` laxo) → **7× TS2322** en `view` (egreso-detalle, egresos, finanzas-ingresos, análisis de tráfico, seguimiento ×2, ventas-detalle). Arreglo de destrabe: `[options]="$any(x())"` en esas 7 vinculaciones — sólo TIPOS, el objeto en ejecución es el mismo de ayer. ⬜ **Deuda con nombre:** tipar las opciones de cada gráfica con `ChartOptions` de `primeng/types/chart` y quitar los `$any`. `prod-release` no se movió: prod siguió en `c12846dac` todo el tiempo. ✅ **En prod con `4c89722dc` (13:54):** el verificador recorre los 493 chunks servidos y no encuentra ningún `track` con `scrollerOptions_r` fuera de alcance; el MISMO instrumento daba ⛔ sobre `c12846dac` (control). `/api/health` = `4c89722dc`. | `package.json` · `package-lock.json` |
 | OPS.IO.1 | ✅ 2026-12-08 | **El vigilante leía más disco que lo que vigila: índice en `finance.findings (updated_at)`.** Auditoría de `md` (2026-12-07, sólo lectura): el cuello es el DISCO (PSI io `full` ~8 %; 39 TB leídos y 2.7 TB escritos en 7 días, NVMe de consumo). El escáner de salud corre 52 sensores cada ~4.5 min (~85 min de base al día, 1.1 TB leídos por semana) y el peor es `SELECT max("updated_at") FROM finance.findings` (sensor `maat_findings`, tabla que cambia una vez por noche): **2,228 llamadas · 1.4 s · 600 GB leídos**, parallel seq scan de 363 MB por no haber índice. Costo del índice medido: ~150 mil upserts/día y sólo 20.5 % ya eran HOT. Migración `20261207102712_opsio1_indice_findings_updated_at` (`CONCURRENTLY`, se NIEGA ante un índice INVALID y dice qué borrar). **Probada** contra un Postgres 18 desechable con 200 mil filas: plan Seq Scan → índice, 1 ms; idempotente; negativa (INVALID) en rojo; `down()` reversible. **Aplicada en prod** (lote 1370) y en prod desde `a8a8db873` (2026-12-07 16:55). ✅ **Medido el 2026-12-08 a las 09:50** (la misma fila de `pg_stat_statements`, que arrancó a las 00:00, todo después del índice): 117 llamadas, **1.7 ms** de media (antes 1.4 s) y **2.2 MB** leídos de disco en total (antes ~270 MB por llamada, 600 GB por semana). |
 | OPS.IO.2 | ✅ 2026-12-07 | **Una consulta desbocada ya no puede llenar el disco: `temp_file_limit = 10GB` en la base.** Era `-1` (sin tope) y en `md` el disco lleno es el kubelet desalojando `pg-prod`, no una consulta que falla. Medido: 337 GB de temporales acumulados; la media más alta por llamada ~400 MB (`REFRESH … mv_new_products`); el PICO por llamada NO MEDIDO (el log del pod guarda ~1 h). 10 GB = 25× esa media; es por proceso (con 2 obreros, 30 GB máx., debajo del margen de ~70 GB). Va por `ALTER DATABASE … SET` y no por los `-c` del manifiesto porque cambiar el manifiesto reinicia `pg-prod`. Migración `20261207102713_opsio2_tope_de_temporales` (exige superusuario). **Probada** en el mismo Postgres desechable: sesión nueva ve 10GB; el mecanismo mata con `temp_file_limit` a la consulta que se pasa; negativa (sin superusuario) en rojo; `down()` vuelve a `-1`. ⚠️ No crea objetos de esquema: la compuerta del despliegue frena hasta que se aplique. **Aplicada en prod** (lote 1371): `SHOW temp_file_limit` = `10GB` en una sesión nueva (2026-12-07 17:55) |
