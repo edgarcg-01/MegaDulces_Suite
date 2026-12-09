@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surtir Telemarketing · pulido</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<style>
+/* Tokens reales de libs/design-tokens/tokens.css (modo claro, puntero grueso: --tap-min 44px). */
+:root {
+  --layout-bg: #F4F4F5; --card-bg: #FFFFFF; --border-color: #E4E4E7; --text-main: #09090B; --text-muted: #52525B;
+  --text-faint: #6B6B74; --action: #C8401A; --action-hover: #B83C15; --action-ink: #FFFFFF; --hover-bg: #F4F4F5;
+  --warn-soft-bg: #FEF3C7; --warn-soft-fg: #92400E; --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+  --fs-xs: .75rem; --fs-sm: .8125rem; --fs-body: .875rem; --fs-h3: 1rem; --fs-lg: 1.125rem; --fs-h2: 1.25rem;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --tap-min: 44px;
+  --font: 'Hanken Grotesk', 'Segoe UI', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E9E9EC; color: var(--text-main); font-family: var(--font); font-size: var(--fs-body); }
+.doc { max-width: 1240px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 28px; }
+.doc h1 { margin: 0; font-size: 1.4rem; }
+.doc > p { margin: 0; color: var(--text-muted); max-width: 70ch; }
+.par { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .par { grid-template-columns: 1fr; } }
+.col h3 { margin: 0 0 8px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.pantalla { background: var(--layout-bg); border: 1px solid #D4D4D8; border-radius: 10px; padding: 14px 18px 22px; min-height: 360px; }
+.migas { font-size: var(--fs-xs); color: var(--text-muted); margin-bottom: 10px; }
+.titulo { display: flex; align-items: center; gap: 18px; margin-bottom: 14px; }
+.titulo .salir { color: var(--text-muted); font-size: var(--fs-body); }
+.titulo b { font-size: var(--fs-lg); }
+.cambios { background: #fff; border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 18px; }
+.cambios h2 { margin: 0 0 8px; font-size: var(--fs-h3); }
+.cambios ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.cambios code { font-size: .78rem; background: var(--layout-bg); padding: 1px 5px; border-radius: 4px; }
+.decision { border-color: var(--warn-soft-fg); }
+
+/* ── HOY: copia del CSS de almacen-surtir.component.ts (.sr-*) ── */
+.sr-cab { display: flex; align-items: flex-end; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.sr-campo { display: flex; flex-direction: column; gap: var(--sp-1); }
+.sr-campo-alm { flex: 1 1 0; }
+.sr-l { font-size: var(--fs-xs); color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.sr-select { height: 36px; border: 1px solid var(--border-color); border-radius: 6px; background: #fff; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 12px; color: var(--text-muted); }
+.sr-chips { display: flex; gap: .4rem; }
+.sr-chip { min-height: var(--tap-min); padding: .35rem .9rem; border-radius: var(--r-pill); border: 1px solid var(--border-color);
+  background: #fff; font-size: var(--fs-body); font-family: inherit; }
+.sr-chip-on { border-color: var(--action); background: var(--hover-bg); font-weight: 700; }
+.sr-tip { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
+.sr-btn-go { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; width: 100%;
+  min-height: 4.25rem; border-radius: var(--r-lg); border: 2px solid transparent; font-size: var(--fs-h2); font-weight: 800;
+  background: var(--action); color: var(--action-ink); margin-top: .4rem; font-family: inherit; }
+.sr-btn-go.off { background: var(--border-color); color: var(--text-muted); }
+.sr-btn-go .ico { font-size: var(--fs-h2); line-height: 1; }
+.aviso { margin-top: 22px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-md);
+  background: var(--warn-soft-bg); color: var(--warn-soft-fg); border: 1px solid #FDE68A; }
+.aviso b { display: block; }
+.aviso small { font-size: var(--fs-sm); }
+.aviso .ligar { margin-left: auto; font-weight: 700; }
+/* La lista (surtir-lista-tlmk.component.ts .sl-*) */
+.sl { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: 18px; }
+.sl-cab { display: flex; align-items: center; justify-content: space-between; }
+.sl-t { margin: 0; font-size: var(--fs-h3); font-weight: 700; }
+.sl-tap { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border-color);
+  border-radius: var(--r-sm); background: #fff; font-weight: 700; font-family: inherit; font-size: var(--fs-body); }
+.sl-dias { display: flex; gap: 8px; }
+.sl-dia { min-height: 40px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--r-pill); background: transparent; font-family: inherit; font-size: var(--fs-sm); }
+.sl-dia-on { border-color: var(--text-main); font-weight: 700; }
+.sl-dia-atras { border-style: dashed; }
+.sl-vend { margin: 8px 0 0; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+.sl-ped { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--border-color);
+  border-radius: var(--r-md); background: #fff; }
+.sl-ped.off { background: transparent; }
+.sl-cli { font-size: var(--fs-lg); font-weight: 700; display: block; }
+.sl-meta { font-size: var(--fs-sm); color: var(--text-muted); }
+.sl-estado { display: block; font-size: var(--fs-sm); color: var(--text-muted); margin-top: 2px; }
+
+/* ── PULIDO ── */
+.pu-cab { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-3); align-items: end; margin-bottom: var(--sp-3); }
+.pu-select { height: 44px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: #fff; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 12px; font-weight: 600; }
+.pu-select.pide { border: 2px solid var(--action); color: var(--text-main); font-weight: 600; }
+.pu-seg { display: inline-flex; padding: 3px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: #fff; }
+.pu-seg button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 6px; background: transparent; font-family: inherit;
+  font-size: var(--fs-body); color: var(--text-muted); font-weight: 600; }
+.pu-seg button.on { background: var(--text-main); color: #fff; }
+.pu-pide { display: flex; align-items: center; gap: 10px; margin-top: 4px; padding: 16px; border: 1px dashed var(--border-color);
+  border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-body); background: #fff; }
+.pu-pide b { color: var(--text-main); }
+.pu-barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; background: #fff;
+  border: 1px solid var(--border-color); border-radius: var(--r-md); }
+.pu-barra .q { font-size: var(--fs-lg); font-weight: 700; }
+.pu-barra .q span { display: block; font-size: var(--fs-sm); color: var(--text-muted); font-weight: 500; }
+.pu-go { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 18px; border: 0; border-radius: var(--r-sm);
+  background: var(--action); color: var(--action-ink); font-family: inherit; font-size: var(--fs-h3); font-weight: 700; white-space: nowrap; }
+.pu-lista-cab { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+.pu-lista-cab .t { font-size: var(--fs-h3); font-weight: 700; }
+.pu-ref { border: 0; background: transparent; color: var(--text-muted); font-family: inherit; font-size: var(--fs-sm); min-height: 44px; padding: 0 6px; }
+.pu-dias { display: flex; gap: 6px; margin-top: 8px; }
+.pu-dia { min-height: 36px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: #fff; font-family: inherit; font-size: var(--fs-sm); color: var(--text-muted); }
+.pu-dia.on { border-color: var(--text-main); color: var(--text-main); font-weight: 700; }
+.pu-dia.atras { color: var(--warn-soft-fg); border-color: #F5D58A; background: var(--warn-soft-bg); font-weight: 600; }
+.pu-tabla { margin-top: 10px; background: #fff; border: 1px solid var(--border-color); border-radius: var(--r-md); overflow: hidden; }
+.pu-vend { padding: 8px 14px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted);
+  background: var(--layout-bg); border-bottom: 1px solid var(--border-color); }
+.pu-fila { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border-color); min-height: 56px; }
+.pu-fila:last-child { border-bottom: 0; }
+.pu-fila .cli { font-weight: 700; font-size: var(--fs-body); }
+.pu-fila .meta { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pu-fila .quien { font-size: var(--fs-sm); color: var(--text-muted); display: inline-flex; gap: 6px; align-items: center; }
+.pu-surtir { min-height: 40px; padding: 0 14px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: #fff; font-family: inherit; font-weight: 700; font-size: var(--fs-body); }
+.pu-aviso { margin-top: 18px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-muted); }
+.pu-aviso a { color: var(--text-main); font-weight: 700; text-decoration: none; margin-left: auto; white-space: nowrap; }
+/* ── PROPUESTA: la pantalla ES la lista de pedidos por tomar (tipo «bandeja») ── */
+.bd-tira { display: flex; gap: 22px; align-items: baseline; padding: 10px 2px 12px; border-bottom: 1px solid var(--border-color); }
+.bd-cifra { font-variant-numeric: tabular-nums; }
+.bd-cifra b { font-size: var(--fs-h2); font-weight: 800; display: block; line-height: 1.1; }
+.bd-cifra span { font-size: var(--fs-sm); color: var(--text-muted); }
+.bd-cifra.atras b { color: var(--warn-soft-fg); }
+.bd-cifra.faint b { color: var(--text-muted); font-weight: 700; }
+.bd-cab { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.bd-cab .t { font-size: var(--fs-h3); font-weight: 700; margin-right: auto; }
+.bd-link { border: 0; background: transparent; font-family: inherit; font-size: var(--fs-sm); color: var(--text-main); font-weight: 700;
+  min-height: 44px; padding: 0 6px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
+.bd-link.mudo { color: var(--text-muted); font-weight: 500; text-decoration: none; }
+.bd-tabla { container-type: inline-size; margin-top: 8px; background: #fff; border: 1px solid var(--border-color); border-radius: var(--r-md); overflow: hidden; }
+.bd-th, .bd-tr { display: grid; grid-template-columns: minmax(0,1fr) 80px 56px 140px 96px 92px; gap: 10px; align-items: center; padding: 0 14px; }
+.bd-th { min-height: 34px; font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--border-color); }
+.bd-th .n, .bd-tr .n { text-align: right; font-variant-numeric: tabular-nums; }
+.bd-g { padding: 8px 14px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); font-weight: 700;
+  background: var(--layout-bg); border-bottom: 1px solid var(--border-color); }
+.bd-tr { min-height: 52px; border-bottom: 1px solid var(--border-color); }
+.bd-tr:last-child { border-bottom: 0; }
+.bd-tr .cli { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-tr .fol { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: var(--fs-sm); }
+.bd-tr .hora { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.bd-tr .hora.atras { color: var(--warn-soft-fg); font-weight: 700; }
+.bd-tr .m { display: none; }
+.bd-tomar { min-height: 40px; padding: 0 14px; border: 1px solid var(--text-main); border-radius: var(--r-sm); background: #fff;
+  font-family: inherit; font-weight: 700; font-size: var(--fs-body); justify-self: end; }
+.bd-tuyo { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-top: 12px; border-radius: var(--r-md);
+  background: #fff; border: 2px solid var(--action); }
+.bd-tuyo .q { margin-right: auto; }
+.bd-tuyo .q b { display: block; }
+.bd-tuyo .q span { font-size: var(--fs-sm); color: var(--text-muted); }
+.bd-seguir { min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-sm); background: var(--action); color: var(--action-ink);
+  font-family: inherit; font-weight: 700; font-size: var(--fs-body); white-space: nowrap; }
+.bd-otros { margin-top: 14px; }
+.bd-otros summary { font-size: var(--fs-sm); color: var(--text-muted); min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.bd-ot { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px; font-size: var(--fs-sm); color: var(--text-muted); border-top: 1px solid var(--border-color); }
+@media (max-width: 640px) { .bd-cab .t { width: 100%; } .bd-tuyo { flex-wrap: wrap; } .bd-seguir { width: 100%; } }
+@container (max-width: 600px) {
+  .bd-th { display: none; }
+  .bd-tr { grid-template-columns: minmax(0,1fr) auto; padding: 10px 14px; row-gap: 2px; }
+  .bd-tr > .d { display: none; }
+  .bd-tr .m { display: block; grid-column: 1; font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .bd-tr .bd-tomar { grid-row: 1 / span 2; grid-column: 2; }
+  .bd-tira { gap: 16px; }
+  .bd-tuyo { flex-wrap: wrap; }
+  .bd-seguir { width: 100%; }
+}
+/* El día que se ve: hoy por defecto; el calendario abre los días anteriores. */
+.bd-dia { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; padding: 4px 0 12px; border-bottom: 1px solid var(--border-color); }
+.bd-fecha { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border-color);
+  border-radius: var(--r-sm); background: #fff; font-family: inherit; font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
+.bd-fecha .car { color: var(--text-muted); font-weight: 400; }
+.bd-fecha.abierto { border: 2px solid var(--text-main); }
+.bd-dia .bd-tira { padding: 0; border: 0; }
+.bd-atras { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-sm);
+  background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-sm); font-weight: 600; }
+.bd-atras a { margin-left: auto; color: var(--warn-soft-fg); font-weight: 800; text-decoration: none; white-space: nowrap; }
+.bd-pasado { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 8px 12px; border-radius: var(--r-sm);
+  background: #fff; border: 1px solid var(--border-color); font-size: var(--fs-sm); color: var(--text-muted); }
+.bd-pasado b { color: var(--text-main); }
+.bd-pasado a { margin-left: auto; color: var(--text-main); font-weight: 700; white-space: nowrap; }
+.cal-wrap { position: relative; }
+.cal { position: absolute; z-index: 2; top: 50px; left: 0; width: 300px; background: #fff; border: 1px solid var(--border-color);
+  border-radius: var(--r-md); box-shadow: 0 8px 24px rgba(9,9,11,.12); padding: 12px; }
+.cal-mes { display: flex; align-items: center; justify-content: space-between; font-weight: 700; margin-bottom: 8px; }
+.cal-mes button { width: 36px; height: 36px; border: 0; background: transparent; font-size: 1rem; color: var(--text-muted); }
+.cal-g { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.cal-g .h { font-size: var(--fs-xs); color: var(--text-muted); padding: 4px 0; }
+.cal-g .d { position: relative; height: 38px; display: flex; align-items: center; justify-content: center; border-radius: 6px;
+  font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.cal-g .d.fut { color: #C4C4CC; }
+.cal-g .d.hoy { background: var(--text-main); color: #fff; font-weight: 700; }
+.cal-g .d.pend { font-weight: 800; color: var(--warn-soft-fg); }
+.cal-g .d.pend::after { content: ''; position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--warn-soft-fg); }
+.cal-ley { margin-top: 8px; font-size: var(--fs-xs); color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+.cal-ley i { width: 6px; height: 6px; border-radius: 50%; background: var(--warn-soft-fg); display: inline-block; }
+.cal-hoy { margin-top: 8px; width: 100%; min-height: 40px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: #fff;
+  font-family: inherit; font-weight: 700; font-size: var(--fs-sm); }
+/* En teléfono: los controles se apilan; el botón principal a todo el ancho; quién lo trae va debajo del folio. */
+@media (max-width: 520px) {
+  .pu-cab { grid-template-columns: 1fr; }
+  .pu-barra { flex-direction: column; align-items: stretch; }
+  .pu-go { justify-content: center; min-height: 52px; }
+  .pu-fila.tomado { grid-template-columns: 1fr; gap: 2px; }
+}
+</style>
+</head>
+<body>
+<main class="doc">
+  <h1>Surtir › Telemarketing: HOY contra PROPUESTA (la lista primero)</h1>
+  <p>Mismas funciones y mismos datos (de ejemplo). El HOY sale del CSS real de <code>almacen-surtir.component.ts</code> y
+    <code>surtir-lista-tlmk.component.ts</code>; el aviso amarillo se reconstruyó de la captura (su CSS no se leyó).</p>
+
+  <!-- ───────────── 1. Sin almacén elegido ───────────── -->
+  <section id="sin-almacen" class="par">
+    <div class="col"><h3>HOY · sin almacén</h3>
+      <div class="pantalla">
+        <div class="migas">Almacenes y Logística / Almacén / Pedidos</div>
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="sr-cab">
+          <div class="sr-campo sr-campo-alm"><span class="sr-l">Almacén</span><div class="sr-select">Elige tu almacén <span>⌄</span></div></div>
+          <div class="sr-campo"><span class="sr-l">Pedidos de</span>
+            <div class="sr-chips"><button class="sr-chip">Preventa</button><button class="sr-chip sr-chip-on">Telemarketing</button></div></div>
+        </div>
+        <p class="sr-tip">Elige primero tu almacén.</p>
+        <button class="sr-btn-go off"><span class="ico">▷</span>Tomar siguiente</button>
+        <div class="aviso"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg></span><div><b>289 clientes nuevos sin clave de Kepler</b><small>4 pedidos suyos esperan · no se cobran en Kepler hasta ligarlos</small></div><span class="ligar">Ligar ›</span></div>
+      </div>
+    </div>
+    <div class="col"><h3>PULIDO · sin almacén</h3>
+      <div class="pantalla">
+        <div class="migas">Almacenes y Logística / Almacén / Pedidos</div>
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="pu-cab">
+          <div class="sr-campo"><span class="sr-l">Almacén</span><div class="pu-select pide">Elige tu almacén <span>⌄</span></div></div>
+          <div class="sr-campo"><span class="sr-l">Pedidos de</span>
+            <div class="pu-seg"><button>Preventa</button><button class="on">Telemarketing</button></div></div>
+        </div>
+        <div class="pu-pide">↑ <span><b>Elige tu almacén</b> para ver los pedidos que te tocan.</span></div>
+        <div class="pu-aviso"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg> 289 clientes nuevos sin clave de Kepler · 4 pedidos esperan <a href="#">Ligar ›</a></div>
+      </div>
+    </div>
+  </section>
+  <section class="cambios">
+    <h2>Qué cambia · sin almacén</h2>
+    <ol>
+      <li>Fuera el bloque gris de 68 px «Tomar siguiente» apagado: un botón que no se puede tocar no se dibuja. En su lugar, una línea que dice qué hacer (14 px, antes 12 px). <code>.sr-tm</code> sólo con almacén.</li>
+      <li>El selector de almacén pide atención con el borde de acción mientras está vacío (hoy 36 px de alto → 44 px). <code>.sr-select</code></li>
+      <li>«Pedidos de»: de dos pastillas sueltas con borde naranja a un control segmentado neutro (el naranja queda sólo para el botón principal). <code>.sr-origen .sr-chip</code></li>
+    </ol>
+  </section>
+
+  <!-- ───────────── 2. Con almacén y la lista ───────────── -->
+  <section id="con-almacen" class="par" style="grid-template-columns:1fr">
+    <div class="col"><h3>HOY · con almacén</h3>
+      <div class="pantalla">
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="sr-cab">
+          <div class="sr-campo sr-campo-alm"><span class="sr-l">Almacén</span><div class="sr-select" style="color:var(--text-main)">Padre Hidalgo <span>⌄</span></div></div>
+          <div class="sr-campo"><span class="sr-l">Pedidos de</span>
+            <div class="sr-chips"><button class="sr-chip">Preventa</button><button class="sr-chip sr-chip-on">Telemarketing</button></div></div>
+        </div>
+        <button class="sr-btn-go"><span class="ico">▷</span>Tomar siguiente</button>
+        <p class="sr-tip" style="margin-top:6px">Te toca el pedido que más urge, o escoge uno de la lista.</p>
+        <div class="sl">
+          <div class="sl-cab"><h2 class="sl-t">Pedidos por surtir</h2><button class="sl-tap" style="font-weight:500;color:var(--text-muted)">↻ Actualizar</button></div>
+          <div class="sl-dias"><button class="sl-dia sl-dia-on">Hoy · 4</button><button class="sl-dia sl-dia-atras"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Ayer · 1</button></div>
+          <h3 class="sl-vend">Vendedora 1 · 2</h3>
+          <div class="sl-ped"><div><span class="sl-cli">Abarrotes La Esperanza</span><span class="sl-meta">Pedido 0099101 · 6 productos · $4,812.40 con impuestos · 08:40</span></div><button class="sl-tap">Surtir</button></div>
+          <div class="sl-ped off"><div><span class="sl-cli">Tienda Don Beto</span><span class="sl-meta">Pedido 0099102 · 4 productos · $1,930.00 con impuestos · 09:15</span><span class="sl-estado"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Lo surte Surtidor 2 desde las 09:40</span></div></div>
+          <h3 class="sl-vend">Vendedora 2 · 2</h3>
+          <div class="sl-ped"><div><span class="sl-cli">Minisúper Las Palmas</span><span class="sl-meta">Pedido 0099103 · 8 productos · $6,214.75 con impuestos · 10:05</span></div><button class="sl-tap">Surtir</button></div>
+          <div class="sl-ped"><div><span class="sl-cli">Cremería San José</span><span class="sl-meta">Pedido 0099104 · 3 productos · $988.10 con impuestos · 10:20</span></div><button class="sl-tap">Surtir</button></div>
+        </div>
+        <div class="aviso"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/></svg></span><div><b>289 clientes nuevos sin clave de Kepler</b><small>4 pedidos suyos esperan · no se cobran en Kepler hasta ligarlos</small></div><span class="ligar">Ligar ›</span></div>
+      </div>
+    </div>
+    <div class="col"><h3>PROPUESTA · con almacén: la lista de pedidos por tomar</h3>
+      <div class="pantalla">
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="pu-cab">
+          <div class="sr-campo"><span class="sr-l">Almacén</span><div class="pu-select">Padre Hidalgo <span>⌄</span></div></div>
+          <div class="sr-campo"><span class="sr-l">Pedidos de</span>
+            <div class="pu-seg"><button>Preventa</button><button class="on">Telemarketing</button></div></div>
+        </div>
+        <div class="bd-dia">
+          <button class="bd-fecha"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            Hoy · miércoles 9 dic <span class="car">⌄</span></button>
+          <div class="bd-tira">
+            <div class="bd-cifra"><b>3</b><span>por tomar</span></div>
+            <div class="bd-cifra faint"><b>1</b><span>ya se surte</span></div>
+          </div>
+        </div>
+        <div class="bd-atras"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          Quedó 1 pedido sin surtir el martes 8 dic <a href="#">Ver ese día ›</a></div>
+        <div class="bd-cab"><span class="t">Pedidos por tomar</span>
+          <button class="bd-link">Tomar el que más urge</button><button class="bd-link mudo">↻ Actualizar</button></div>
+        <div class="bd-tabla">
+          <div class="bd-th"><span>Cliente</span><span>Folio</span><span class="n">Prod.</span><span class="n">Importe con imp.</span><span>Hora</span><span></span></div>
+          <div class="bd-g">Vendedora 1 · 1</div>
+          <div class="bd-tr"><span class="cli">Abarrotes La Esperanza</span><span class="fol d">0099101</span><span class="n d">6</span><span class="n d">$4,812.40</span><span class="hora d">08:40</span>
+            <span class="m">0099101 · 6 productos · $4,812.40 con imp. · 08:40</span><button class="bd-tomar">Tomar</button></div>
+          <div class="bd-g">Vendedora 2 · 2</div>
+          <div class="bd-tr"><span class="cli">Minisúper Las Palmas</span><span class="fol d">0099103</span><span class="n d">8</span><span class="n d">$6,214.75</span><span class="hora d">10:05</span>
+            <span class="m">0099103 · 8 productos · $6,214.75 con imp. · 10:05</span><button class="bd-tomar">Tomar</button></div>
+          <div class="bd-tr"><span class="cli">Cremería San José</span><span class="fol d">0099104</span><span class="n d">3</span><span class="n d">$988.10</span><span class="hora d">10:20</span>
+            <span class="m">0099104 · 3 productos · $988.10 con imp. · 10:20</span><button class="bd-tomar">Tomar</button></div>
+        </div>
+        <details class="bd-otros"><summary>Ya se están surtiendo · 1 ›</summary>
+          <div class="bd-ot"><span><b style="color:var(--text-main)">Tienda Don Beto</b> · 0099102</span><span>Surtidor 2 · desde 09:40</span></div>
+        </details>
+        <div class="pu-aviso"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg> 289 clientes nuevos sin clave de Kepler · 4 pedidos esperan <a href="#">Ligar ›</a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── 2b. El calendario: días anteriores ───────────── -->
+  <section id="calendario" class="par">
+    <div class="col"><h3>PROPUESTA · abres el calendario</h3>
+      <div class="pantalla" style="min-height:520px">
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="cal-wrap">
+          <div class="bd-dia">
+            <button class="bd-fecha abierto"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+              Hoy · miércoles 9 dic <span class="car">⌃</span></button>
+          </div>
+          <div class="cal">
+            <div class="cal-mes"><button>‹</button>diciembre 2026<button style="visibility:hidden">›</button></div>
+            <div class="cal-g">
+              <span class="h">L</span><span class="h">M</span><span class="h">M</span><span class="h">J</span><span class="h">V</span><span class="h">S</span><span class="h">D</span>
+              <span></span><span class="d">1</span><span class="d">2</span><span class="d">3</span><span class="d">4</span><span class="d">5</span><span class="d">6</span>
+              <span class="d">7</span><span class="d pend">8</span><span class="d hoy">9</span><span class="d fut">10</span><span class="d fut">11</span><span class="d fut">12</span><span class="d fut">13</span>
+              <span class="d fut">14</span><span class="d fut">15</span><span class="d fut">16</span><span class="d fut">17</span><span class="d fut">18</span><span class="d fut">19</span><span class="d fut">20</span>
+              <span class="d fut">21</span><span class="d fut">22</span><span class="d fut">23</span><span class="d fut">24</span><span class="d fut">25</span><span class="d fut">26</span><span class="d fut">27</span>
+              <span class="d fut">28</span><span class="d fut">29</span><span class="d fut">30</span><span class="d fut">31</span>
+            </div>
+            <div class="cal-ley"><i></i> quedaron pedidos sin surtir ese día</div>
+            <button class="cal-hoy">Volver a hoy</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col"><h3>PROPUESTA · eliges el martes 8 dic</h3>
+      <div class="pantalla" style="min-height:520px">
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="bd-dia">
+          <button class="bd-fecha"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+            martes 8 dic <span class="car">⌄</span></button>
+          <div class="bd-tira">
+            <div class="bd-cifra atras"><b>1</b><span>sin surtir</span></div>
+            <div class="bd-cifra faint"><b>11</b><span>ya surtidos</span></div>
+          </div>
+        </div>
+        <div class="bd-pasado">Estás viendo un día anterior. <a href="#">Volver a hoy ›</a></div>
+        <div class="bd-cab"><span class="t">Pedidos del martes 8 dic por tomar</span></div>
+        <div class="bd-tabla">
+          <div class="bd-th"><span>Cliente</span><span>Folio</span><span class="n">Prod.</span><span class="n">Importe con imp.</span><span>Hora</span><span></span></div>
+          <div class="bd-g">Vendedora 1 · 1</div>
+          <div class="bd-tr"><span class="cli">Tienda La Guadalupana</span><span class="fol d">0099105</span><span class="n d">5</span><span class="n d">$2,406.30</span><span class="hora atras d">17:50</span>
+            <span class="m">0099105 · 5 productos · $2,406.30 con imp. · <b style="color:var(--warn-soft-fg)">17:50</b></span><button class="bd-tomar">Tomar</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── 3. Cuando ya traes uno ───────────── -->
+  <section id="ya-traes-uno" class="par" style="grid-template-columns:1fr">
+    <div class="col"><h3>PROPUESTA · ya traes un pedido (no lo terminaste)</h3>
+      <div class="pantalla">
+        <div class="titulo"><span class="salir">← Salir</span><b>Surtir</b></div>
+        <div class="pu-cab">
+          <div class="sr-campo"><span class="sr-l">Almacén</span><div class="pu-select">Padre Hidalgo <span>⌄</span></div></div>
+          <div class="sr-campo"><span class="sr-l">Pedidos de</span>
+            <div class="pu-seg"><button>Preventa</button><button class="on">Telemarketing</button></div></div>
+        </div>
+        <div class="bd-tuyo"><div class="q"><b>Estás surtiendo Abarrotes La Esperanza</b><span>0099101 · 4 de 6 productos listos</span></div>
+          <button class="bd-seguir">Seguir surtiendo</button></div>
+        <div class="bd-cab"><span class="t">Pedidos de hoy por tomar · 2</span><button class="bd-link mudo">↻ Actualizar</button></div>
+        <div class="bd-tabla">
+          <div class="bd-th"><span>Cliente</span><span>Folio</span><span class="n">Prod.</span><span class="n">Importe con imp.</span><span>Hora</span><span></span></div>
+          <div class="bd-g">Vendedora 2 · 2</div>
+          <div class="bd-tr" style="opacity:.6"><span class="cli">Minisúper Las Palmas</span><span class="fol d">0099103</span><span class="n d">8</span><span class="n d">$6,214.75</span><span class="hora d">10:05</span>
+            <span class="m">0099103 · 8 productos · $6,214.75 con imp. · 10:05</span><span style="justify-self:end;font-size:var(--fs-sm);color:var(--text-muted)">al terminar el tuyo</span></div>
+          <div class="bd-tr" style="opacity:.6"><span class="cli">Cremería San José</span><span class="fol d">0099104</span><span class="n d">3</span><span class="n d">$988.10</span><span class="hora d">10:20</span>
+            <span class="m">0099104 · 3 productos · $988.10 con imp. · 10:20</span><span style="justify-self:end;font-size:var(--fs-sm);color:var(--text-muted)">al terminar el tuyo</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="col"><h3>Por qué así</h3>
+      <div class="cambios" style="height:100%">
+        <p style="margin:0 0 8px">Tomar un pedido ya existe en el servidor con una regla: <b>uno a la vez por surtidor</b> (409 «Ya traes el surtido…»).
+          Si la lista dejara tocar «Tomar» mientras traes otro, la persona vería un error que la pantalla pudo haber evitado.</p>
+        <p style="margin:0">Por eso, mientras traes uno, arriba de todo está el tuyo con el único botón naranja, y los demás se ven pero dicen
+          «al terminar el tuyo» en lugar del botón.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cambios">
+    <h2>Qué cambia · el objetivo de la pantalla</h2>
+    <ol>
+      <li><b>La pantalla abre con la lista, no con un botón.</b> Lo primero que ve el surtidor son los pedidos que puede tomar; la losa de 68 px «Tomar siguiente» desaparece. <code>almacen-surtir · .sr-tm / .sr-btn-go</code> (sólo en Telemarketing)</li>
+      <li><b>Sólo se ven los pedidos de HOY.</b> Arriba, un botón de fecha «Hoy · miércoles 9 dic» abre un <b>calendario</b> para consultar días anteriores; los días futuros no se pueden elegir y los días con pedidos sin surtir llevan un punto. Al ver un día anterior, una línea dice «Estás viendo un día anterior · Volver a hoy». Los chips de día <code>.sl-dia</code> se van; entra un <code>p-datepicker</code>.</li>
+      <li><b>Lo atrasado no se esconde</b> (tu regla: se separa, pero a la vista): si quedó algo sin surtir en un día anterior, una línea de aviso lo dice con su fecha y lleva a ese día. Sin pendientes atrasados, la línea no aparece.</li>
+      <li><b>Tira de cifras del día que ves</b>: hoy, «por tomar · ya se surte»; un día anterior, «sin surtir · ya surtidos». <code>surtir-lista-tlmk</code>, nueva <code>.sl-tira</code></li>
+      <li><b>Una tabla, más viejo primero</b>, agrupada por vendedora. Columnas: cliente, folio, productos, importe con impuestos, hora. En teléfono el folio, productos e importe bajan a una segunda línea. <code>.sl-ped</code> → renglones de tabla</li>
+      <li><b>«Tomar» en cada renglón, neutro</b> (borde oscuro, 40 px; el naranja no se repite por fila). Cambia de «Surtir» a «Tomar» porque eso hace: te lo asigna. <code>.sl-surtir</code></li>
+      <li><b>Lo que ya surte otro sale de la lista</b> y queda plegado abajo, «Ya se están surtiendo · 1», con quién y desde qué hora. No se puede tomar, así que no ocupa lugar entre los que sí. <code>estado 'tomado'</code></li>
+      <li><b>Si ya traes uno</b>, arriba de todo «Estás surtiendo…» con «Seguir surtiendo» (el único naranja), y los demás dicen «al terminar el tuyo». <code>estado 'tuyo'</code></li>
+      <li>«Tomar siguiente» queda como enlace chico «Tomar el que más urge» en el encabezado de la lista, para quien no quiera escoger.</li>
+    </ol>
+  </section>
+  <section class="cambios decision">
+    <h2>Para confirmar</h2>
+    <ol>
+      <li><b>«Tomar el que más urge»</b>: ¿lo dejamos como enlace chico (propuesta) o lo quitamos del todo en Telemarketing? En Preventa no cambia nada.</li>
+      <li><b>El aviso amarillo de clientes nuevos</b> es de preventa (clientes de la app sin clave de Kepler); los de Telemarketing ya nacen en Kepler. Propuesta: en Telemarketing, una línea gris al final.</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

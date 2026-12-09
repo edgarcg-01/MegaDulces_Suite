@@ -35,6 +35,8 @@ vi.mock('../pedido-etiqueta-impresion', async (orig) => ({
   imprimirTicketPedido: vi.fn(() => Promise.resolve()),
 }));
 import { ClientesNuevosService } from '../clientes-nuevos.service';
+import { sumarDiasIso } from '../pedidos-por-dia';
+import { todayMx } from '../../../core/utils/mx-date';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 
@@ -112,6 +114,21 @@ const OLA = (lines: PickerWaveLine[] = [L()]): PickerWave => ({
   lines,
 });
 
+/** [GP.ST.1] Lo que devuelve la lista del surtidor: uno libre y otro de otra persona, los dos de hoy. */
+const LISTA = () => {
+  const hoy = todayMx();
+  const base = { sucursal: '01', serie: 1, origen: 'TELEMARK', cliente_code: 'C', vendedor_code: 'V', vendedor_nombre: 'Vendedora de prueba',
+    lines: 3, total: 100, sin_catalogo: 0, wave_id: null, wave_code: null, tomado_por: null, tomado_desde: null, pedidos_en_ola: 0 };
+  return {
+    sucursal: '01', desde: hoy, atorados: { count: 0, desde: null },
+    data: [
+      { ...base, id: 'p1', folio: '0099777', code: 'UD4001-0099777', fecha: hoy, hora: '09:00', customer_name: 'Abarrotes de prueba', estado: 'libre' },
+      { ...base, id: 'p2', folio: '0099778', code: 'UD4001-0099778', fecha: hoy, hora: '09:30', customer_name: 'Tienda de prueba', estado: 'tomado',
+        tomado_por: 'Otra persona', tomado_desde: new Date().toISOString(), wave_id: 'w9', pedidos_en_ola: 1 },
+    ],
+  };
+};
+
 const ASIGNADA = (ola: PickerWave = OLA(), extra: Partial<PickerTakeNextResponse> = {}): PickerTakeNextResponse =>
   ({ estado: 'asignada', ya_era_tuya: false, ola, atoradas: [], ...extra }) as PickerTakeNextResponse;
 
@@ -121,6 +138,8 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   let api: {
     misOlas: ReturnType<typeof vi.fn>;
     tomarSiguiente: ReturnType<typeof vi.fn>;
+    listaSurtidor: ReturnType<typeof vi.fn>;
+    tomarPedido: ReturnType<typeof vi.fn>;
     pick: ReturnType<typeof vi.fn>;
     finish: ReturnType<typeof vi.fn>;
     almacenesSurtido: ReturnType<typeof vi.fn>;
@@ -210,6 +229,9 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     api = {
       misOlas: vi.fn(() => of([])),
       tomarSiguiente: vi.fn(() => of(ASIGNADA())),
+      // [GP.ST.1] La lista del surtidor: dos pedidos de hoy, uno libre y otro que surte otra persona.
+      listaSurtidor: vi.fn(() => of(LISTA())),
+      tomarPedido: vi.fn(() => of(ASIGNADA())),
       pick: vi.fn((_w: string, lineId: string, dto: { qty_picked: number; status?: string }) => {
         const st = dto.status ?? (dto.qty_picked === 0 ? 'agotado' : dto.qty_picked < 75 ? 'faltante' : 'surtido');
         return of({ id: lineId, qty_picked: dto.qty_picked, status: st });
@@ -226,7 +248,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('monta, y sin ola pendiente queda lista para tomar trabajo', async () => {
     await montar();
     expect(c.fase()).toBe('listo');
-    expect(boton('Tomar siguiente')).toBeTruthy();
+    expect(boton('Tomar el que más urge')).toBeTruthy();
   });
 
   it('sólo ofrece sucursales Kepler (código de 2 dígitos): ni camiones ni sub-almacenes de ruta', async () => {
@@ -240,11 +262,13 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).toContain('Padre Hidalgo');
   });
 
-  it('sin almacén en la ficha ni guardado, "Tomar siguiente" está apagado (prueba negativa)', async () => {
+  it('[GP.ST.1] sin almacén en la ficha ni guardado, no hay botón apagado: dice que elija su almacén (prueba negativa)', async () => {
     user = {};
     await montar();
     expect(c.almacenId()).toBe('');
-    expect(boton('Tomar siguiente')?.disabled).toBe(true);
+    expect(boton('Tomar')).toBeUndefined();
+    expect(api.listaSurtidor).not.toHaveBeenCalled();
+    expect(texto()).toContain('Elige tu almacén para ver los pedidos que te tocan');
   });
 
   // [GP.RF.27] Decisión de Edgar (2026-11-17): lo de Telemarketing a medias se AVISA, no se retoma solo.
@@ -302,7 +326,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('tomar manda el almacén y el origen elegido', async () => {
     await montar();
     clic('Telemarketing');
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(api.tomarSiguiente).toHaveBeenCalledWith({ warehouse_id: 'w-ph', origen: 'TELEMARK' });
   });
 
@@ -324,11 +348,62 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(chips).toEqual(['Preventa', 'Telemarketing']);
   });
 
-  it('[MCP.3.2] en Telemarketing hay "Ver la lista de pedidos" y lleva al tablero (vista del surtidor)', async () => {
+  it('[GP.ST.1] en Telemarketing la pantalla ES la lista: «Tomar» toma ése y abre su surtido', async () => {
     await montar();
-    const nav = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-    clic('Ver la lista de pedidos');
-    expect(String(nav.mock.calls[0][0])).toBe('/almacen/pedidos');
+    expect(api.listaSurtidor).toHaveBeenCalledWith('w-ph', 'TELEMARK');
+    const filas = Array.from(el().querySelectorAll('.sl-fila'));
+    expect(filas.length).toBe(1);
+    expect(texto()).toContain('Hoy ·');
+    const libre = filas.find((f) => f.textContent?.includes('Abarrotes de prueba')) as HTMLElement;
+    (libre.querySelector('.sl-tomar') as HTMLButtonElement).click();
+    fix.detectChanges();
+    expect(api.tomarPedido).toHaveBeenCalledWith({ warehouse_id: 'w-ph', sucursal: '01', serie: 1, folio: '0099777', origen: 'TELEMARK' });
+    expect(c.fase()).toBe('surtiendo');
+  });
+
+  it('[GP.ST.1] NEGATIVA: el pedido que surte otra persona sale de la tabla, sin botón, y dice quién lo trae', async () => {
+    await montar();
+    expect(Array.from(el().querySelectorAll('.sl-fila')).some((f) => f.textContent?.includes('Tienda de prueba'))).toBe(false);
+    const tomado = Array.from(el().querySelectorAll('.sl-otro')).find((f) => f.textContent?.includes('Tienda de prueba')) as HTMLElement;
+    expect(tomado.querySelector('button')).toBeNull();
+    expect(tomado.textContent).toContain('Lo surte Otra persona');
+    expect(el().querySelector('.sl-otros summary')?.textContent).toContain('Ya se están surtiendo · 1');
+  });
+
+  it('[GP.ST.1] sólo se ve HOY: lo de ayer sin surtir no entra a la tabla, se avisa y «Ver ese día» lo abre', async () => {
+    const ayer = sumarDiasIso(todayMx(), -1);
+    const l = LISTA();
+    l.data.push({ ...l.data[0], id: 'p3', folio: '0099779', code: 'UD4001-0099779', fecha: ayer, hora: '17:50', customer_name: 'Pendiente de ayer' });
+    api.listaSurtidor = vi.fn(() => of(l));
+    await montar();
+    expect(Array.from(el().querySelectorAll('.sl-fila')).map((f) => f.textContent?.includes('Pendiente de ayer'))).toEqual([false]);
+    expect(el().querySelector('.sl-atras')?.textContent?.replace(/\s+/g, ' ')).toContain('1 pedido quedó sin surtir ayer');
+    clic('Ver ese día');
+    const filas = Array.from(el().querySelectorAll('.sl-fila'));
+    expect(filas.map((f) => f.textContent?.includes('Pendiente de ayer'))).toEqual([true]);
+    expect(texto()).toContain('Estás viendo un día anterior');
+    clic('Volver a hoy');
+    expect(Array.from(el().querySelectorAll('.sl-fila')).some((f) => f.textContent?.includes('Pendiente de ayer'))).toBe(false);
+  });
+
+  it('[GP.ST.1] NEGATIVA: sin pendientes de días anteriores no hay aviso de atrasados', async () => {
+    await montar();
+    expect(el().querySelector('.sl-atras')).toBeNull();
+  });
+
+  it('[GP.ST.1] si ya traes uno, va arriba con «Seguir surtiendo» y los demás esperan (no ofrece «Tomar»)', async () => {
+    const l = LISTA();
+    l.data.push({ ...l.data[0], id: 'p4', folio: '0099780', code: 'UD4001-0099780', customer_name: 'El mío', estado: 'tuyo', wave_id: 'w1', pedidos_en_ola: 1 });
+    api.listaSurtidor = vi.fn(() => of(l));
+    api.misOlas = vi.fn(() => of([OLA()]));
+    await montar();
+    expect(el().querySelector('.sl-tuyo')?.textContent).toContain('Estás surtiendo El mío');
+    expect(el().querySelector('.sr-medias')).toBeNull();
+    expect(el().querySelector('.sl-tomar')).toBeNull();
+    expect(texto()).toContain('al terminar el tuyo');
+    expect(boton('Tomar el que más urge')).toBeUndefined();
+    clic('Seguir surtiendo');
+    expect(api.tomarPedido).toHaveBeenCalledWith(expect.objectContaining({ folio: '0099780' }));
   });
 
   it('[MCP.3.6] lo guardado de antes (Telemarketing o el viejo "Todos") ya no decide: abre en Sucursal', async () => {
@@ -343,7 +418,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('prueba negativa: "Tomar siguiente" sólo pide Telemarketing, nunca todo mezclado', async () => {
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     for (const [arg] of api.tomarSiguiente.mock.calls) expect(arg.origen).toBe('TELEMARK');
   });
 
@@ -351,7 +426,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     await montar();
     clic('Preventa');
     expect(pv.inbox).toHaveBeenCalled();
-    expect(boton('Tomar siguiente')).toBeFalsy();
+    expect(boton('Tomar el que más urge')).toBeFalsy();
     expect(texto()).toContain('ABARROTES ROSY');
     expect(texto()).toContain('Vendedora Prueba');
     expect(texto()).not.toContain('ESCUELA AMARILLA'); // es de mañana
@@ -761,7 +836,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).toContain('Se quitó SALSA MAGA');
     expect(texto()).toContain('ya se le avisó a la vendedora');
     expect(boton('Ver pedidos')).toBeTruthy();
-    expect(boton('Tomar siguiente')).toBeFalsy();
+    expect(boton('Tomar el que más urge')).toBeFalsy();
   });
 
   it('[MCP.32] al terminar un pedido de preventa se ofrece su etiqueta (QR + barras) en la impresora de tickets', async () => {
@@ -940,7 +1015,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('[MCP.17] prueba negativa: en Telemarketing (olas de Kepler) no se ofrece', async () => {
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     c.noHabia(c.pendientes()[0]);
     fix.detectChanges();
     expect(boton('Surtir en otra unidad')).toBeFalsy();
@@ -1333,7 +1408,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('⭐ [GP.11.5] NEGATIVA: con la ola tomada y SIN carreta, no hay renglones ni «Terminé de surtir»: primero la carreta', async () => {
     carretaLista = false;
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(el().querySelector('.sc-sustituta')).not.toBeNull();
     expect(cantidades()).toEqual([]);
     expect(texto()).not.toContain('Terminé de surtir');
@@ -1341,7 +1416,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('⭐ con la ola tomada, la cantidad sale en la presentación de la hoja y la base debajo', async () => {
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(cantidades()).toEqual(['Surtir 3 BTO']);
     expect(texto()).toContain('= 75 KG');
     expect(texto()).toContain('UD4001-0002840');
@@ -1350,7 +1425,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('sin presentación (pedido de la Suite) muestra la unidad base, sin el "=" de abajo', async () => {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA([L({ qty_presentacion: null, unidad_presentacion: null, qty_requested: 12, qty_unit: 'PAQ' })]))));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(cantidades()).toEqual(['Surtir 12 PAQ']);
     expect(texto()).not.toContain('= 12');
   });
@@ -1358,7 +1433,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('una presentación en 0 se ignora: no muestra "0 BTO"', async () => {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA([L({ qty_presentacion: 0 })]))));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(cantidades()).toEqual(['Surtir 75 KG']);
   });
 
@@ -1376,7 +1451,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
       } as PickerTakeNextResponse),
     );
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(c.fase()).toBe('listo');
     expect(texto()).toContain('No hay pedidos por surtir');
     expect(texto()).toContain('UD4001-0002999');
@@ -1386,7 +1461,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('las olas de la consola que no arrancaron se avisan arriba', async () => {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA(), { atoradas: [{ code: 'W-2026-00007', motivo: 'clave fuera del catálogo' }] })));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(texto()).toContain('Avísale a tu supervisor');
     expect(texto()).toContain('W-2026-00007');
   });
@@ -1394,7 +1469,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('si tomar falla, avisa y sigue en "listo" (no se queda cargando)', async () => {
     api.tomarSiguiente = vi.fn(() => throwError(() => ({ error: { message: 'sin conexión' } })));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(c.tomando()).toBe(false);
     expect(c.fase()).toBe('listo');
   });
@@ -1404,7 +1479,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   async function surtiendo(lines: PickerWaveLine[] = [L()]): Promise<void> {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA(lines))));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
   }
 
   it('⭐ Completo manda lo pedido en la unidad BASE y el renglón pasa a "Ya surtidos"', async () => {
@@ -1423,7 +1498,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     c.borrador.set(2);
     fix.detectChanges();
     clic('Guardar');
-    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 50, status: undefined });
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 50, status: undefined, reason_code: 'sin_existencia' }); // [GP.ST.2] el motivo por omisión viaja
     expect(texto()).toContain('Faltaron 1 de 3 BTO');
   });
 
@@ -1447,7 +1522,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     fix.detectChanges();
     clic('Guardar');
     // 250 PAQ tal cual — con el factor viejo habrían sido 250 × 40.
-    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 250, status: undefined });
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 250, status: undefined, reason_code: 'sin_existencia' });
   });
 
   it('[GP.9.2] caja en transición: se avisa, pero se sigue contando en la presentación de la hoja', async () => {
@@ -1487,7 +1562,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     await surtiendo();
     clic('Faltó');
     clic('No había');
-    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 0, status: 'agotado' });
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 0, status: 'agotado', reason_code: 'sin_existencia' });
     expect(texto()).toContain('No había');
   });
 
@@ -1666,7 +1741,10 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).toContain('Surtido terminado');
     expect(texto()).toContain('1 renglón completo');
     expect(texto()).toContain('clave 70034: 75 → 50');
-    expect(boton('Tomar siguiente')).toBeTruthy();
+    // [GP.ST.1] Al terminar regresa a la lista (antes «Tomar siguiente»): ahí escoge el que sigue.
+    clic('Ver pedidos');
+    expect(c.fase()).toBe('listo');
+    expect(boton('Tomar el que más urge')).toBeTruthy();
   });
 
   it('[GP.RF.23] un cierre rechazado deja su motivo por el canal de incidentes', async () => {

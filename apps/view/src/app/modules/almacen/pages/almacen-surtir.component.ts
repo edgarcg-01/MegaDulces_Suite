@@ -17,7 +17,7 @@ import { MessageService } from 'primeng/api';
 import type {
   KeplerWavesAutoResponse, PickerWave, PickerWaveLine, PresalePickBucket, PresalePickDetail,
   PresalePickInboxResponse, PresalePickInboxRow, PresalePickReport, PresaleOtherUnitsResponse, PresaleReviewStock,
-  PresaleSubstituteCandidate, PresaleSubstituteResponse,
+  PresaleSubstituteCandidate, PresaleSubstituteResponse, PickerTakeNextResponse, SurtidorListaPedido,
 } from '@megadulces/contracts';
 import { folioDeLectura, topeEnUnidad } from '@megadulces/contracts';
 import { type DatosEtiquetaPedido, esFolioDeSuite } from '../pedido-etiqueta-impresion';
@@ -40,6 +40,7 @@ import { MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, textoDeMotivo, type OrderJ
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import { JustificantesComponent } from '../shared/justificantes.component';
 import { SurtirCarretaComponent } from '../components/surtir-carreta.component';
+import { SurtirListaTlmkComponent } from '../components/surtir-lista-tlmk.component';
 import { camposDeMotivo, motivoDe, motivosIncompletos, type MotivoLinea } from '../shared/motivos-preventa';
 
 /**
@@ -116,7 +117,7 @@ function plural(n: number, uno: string, varios: string): string {
 @Component({
   selector: 'app-almacen-surtir',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule, TagModule, ToastModule, SelectModule, AlmacenRutasHoyComponent, ClientesNuevosAvisoComponent, FreshnessPillComponent, MotivoChipsComponent, JustificantesComponent, SurtirCarretaComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, TagModule, ToastModule, SelectModule, AlmacenRutasHoyComponent, ClientesNuevosAvisoComponent, FreshnessPillComponent, MotivoChipsComponent, JustificantesComponent, SurtirCarretaComponent, SurtirListaTlmkComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -186,7 +187,8 @@ function plural(n: number, uno: string, varios: string): string {
            estás surtiendo primero, cada pedido es una tarjeta que se toca entera, y el aviso de clientes abajo. -->
       @if (fase() === 'listo') {
         <!-- [GP.RF.27] Lo de Telemarketing que quedó a medias se AVISA; antes se retomaba solo al abrir. -->
-        @if (olaAMedias(); as o) {
+        <!-- [GP.ST.1] En Telemarketing con almacén, lo que traes lo dice la lista (con el cliente): aquí no se repite. -->
+        @if (olaAMedias(); as o) { @if (!(origen() === 'TELEMARK' && almacenId() && listaTraeTuyo())) {
           <!-- [GP.RF.35] Un renglón: el folio y cuántos pedidos (medido: la lista de 12 folios ocupaba ~240 px
                y empujaba los pedidos abajo del pliegue). Los folios se ven al continuar. -->
           <section class="sr-medias" role="status">
@@ -194,7 +196,7 @@ function plural(n: number, uno: string, varios: string): string {
             <span class="sr-banda-txt">Telemarketing a medias: <b class="sr-ola-code">{{ o.code }}</b>@if (o.pedidos.length) { · {{ plural(o.pedidos.length, 'pedido', 'pedidos') }} }</span>
             <button pButton type="button" class="sr-tap" (click)="continuarOla(o)">Continuar</button>
           </section>
-        }
+        } }
         <!-- [GP.RF.28][GP.RF.35] Almacén (por nombre) y origen en UN renglón. Con un solo almacén, su nombre va arriba.
              [GP.RF.41] Cada control lleva su rótulo VISIBLE encima (antes sólo aria-label: con el almacén ya
              elegido, el selector mostraba un nombre sin decir qué era). Los controles siguen en un renglón. -->
@@ -204,7 +206,7 @@ function plural(n: number, uno: string, varios: string): string {
               <span class="sr-l" id="sr-alm-l">Almacén</span>
               <p-select inputId="sr-alm" [options]="almacenes()" optionLabel="name" optionValue="id" [ngModel]="almacenId() || null"
                         (ngModelChange)="elegirAlmacen($event ?? '')" placeholder="Elige tu almacén" appendTo="body"
-                        styleClass="sr-select" ariaLabelledBy="sr-alm-l" />
+                        class="sr-select" [class.sr-select-pide]="!almacenId()" ariaLabelledBy="sr-alm-l" />
             </div>
           }
           <div class="sr-campo">
@@ -217,23 +219,17 @@ function plural(n: number, uno: string, varios: string): string {
             </div>
           </div>
         </section>
-        @if (!almacenId()) { <p class="sr-tip">Elige primero tu almacén.</p> }
+        <!-- [GP.ST.1] Sin almacén no se dibuja un botón apagado: se dice qué hacer. -->
+        @if (!almacenId()) {
+          <p class="sr-pide"><i class="pi pi-arrow-up" aria-hidden="true"></i><span><b>Elige tu almacén</b> para ver los pedidos que te tocan.</span></p>
+        }
 
-        @if (origen() === 'TELEMARK') {
-          <section class="sr-tm">
-            <button type="button" class="sr-btn sr-btn-go" [disabled]="!almacenId() || tomando()" (click)="tomar()">
-              @if (tomando()) {
-                <i class="pi pi-spin pi-spinner" aria-hidden="true"></i><span>Buscando trabajo…</span>
-              } @else {
-                <i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span>
-              }
-            </button>
-            @if (almacenId()) { <p class="sr-tip">Te toca el pedido que más urge. No se elige cuál.</p> }
-            <!-- [MCP.3.2] La lista de pedidos autorizados (folio y cliente): Surtir no tiene pestañas. -->
-            <button pButton type="button" [text]="true" severity="secondary" class="sr-tap sr-ver-lista" (click)="verLista()">
-              <span class="p-button-icon p-button-icon-left pi pi-list" aria-hidden="true"></span> Ver la lista de pedidos
-            </button>
-          </section>
+        <!-- [GP.ST.1] Telemarketing: la pantalla ES la lista de pedidos por tomar (Desarrollo, 2026-12-09). Antes abría con
+             «Tomar siguiente» (losa de 68 px); ahora es un enlace en el encabezado de la lista. Hoy por defecto; el
+             calendario abre los días anteriores. -->
+        @if (origen() === 'TELEMARK' && almacenId()) {
+          <app-surtir-lista-tlmk [warehouseId]="almacenId()" [ocupadoId]="tomandoLista()" [tomandoSiguiente]="tomando()"
+                                 (tomar)="tomarDeLista($event)" (siguiente)="tomar()" (hayTuyo)="listaTraeTuyo.set($event)"></app-surtir-lista-tlmk>
         }
 
         <!-- [MCP.3.1] Preventa: por día de entrega, el surtidor elige cuál. -->
@@ -374,7 +370,7 @@ function plural(n: number, uno: string, varios: string): string {
           }
         }
         <!-- [MCP.3.8][GP.RF.35] Clientes nuevos sin clave de Kepler: abajo, no es la tarea del surtidor; lleva a ligarlos. -->
-        <app-clientes-nuevos-aviso class="sr-nuevos" (sinClave)="sinClave.set($event)"></app-clientes-nuevos-aviso>
+        <app-clientes-nuevos-aviso class="sr-nuevos" [discreto]="origen() === 'TELEMARK'" (sinClave)="sinClave.set($event)"></app-clientes-nuevos-aviso>
 
         @if (sinTrabajo(); as s) {
           <section class="sr-card sr-vacio">
@@ -580,8 +576,9 @@ function plural(n: number, uno: string, varios: string): string {
             @if (l.status !== 'surtido' && buscarEnBodega(l, l.qty_picked); as a) {
               <p class="sr-bodega" role="note"><i class="pi pi-search" aria-hidden="true"></i> {{ a }}</p>
             }
-            <!-- [MCP.18] Por qué faltó: ya viene «No había en la sucursal» (lo que dice el botón); se cambia con un toque. -->
-            @if (pedidoSucursal() && l.status !== 'surtido') {
+            <!-- [MCP.18] Por qué faltó: ya viene «No había en la sucursal» (lo que dice el botón); se cambia con un toque.
+                 [GP.ST.2] También en Telemarketing, en cuanto el renglón queda con faltante (ahí se guarda al tocarlo). -->
+            @if (l.status !== 'surtido') {
               <app-motivo-chips class="sr-motivo" [opciones]="motivosSurtido" [valor]="motivoDeLinea(l.id)" [idBase]="'sr-mot-' + l.id"
                                 [etiqueta]="'Por qué faltó ' + (l.product_name || l.sku)" (cambio)="ponerMotivo(l.id, $event)"></app-motivo-chips>
             }
@@ -774,15 +771,10 @@ function plural(n: number, uno: string, varios: string): string {
             </button>
             <p class="sr-tip">Sale en la impresora de tickets la etiqueta de {{ et.folio }}. Si el pedido va en varias bolsas, imprime una por bolsa.</p>
           }
-          @if (origen() === 'SUCURSAL') {
-            <button type="button" class="sr-btn sr-btn-go" (click)="volverALista()">
-              <i class="pi pi-list" aria-hidden="true"></i><span>Ver pedidos</span>
-            </button>
-          } @else {
-            <button type="button" class="sr-btn sr-btn-go" [disabled]="tomando()" (click)="tomar()">
-              <i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span>
-            </button>
-          }
+          <!-- [GP.ST.1] Telemarketing también regresa a la lista (antes «Tomar siguiente»): ahí se escoge el que sigue. -->
+          <button type="button" class="sr-btn sr-btn-go" (click)="volverALista()">
+            <i class="pi pi-list" aria-hidden="true"></i><span>Ver pedidos</span>
+          </button>
         </section>
       }
     </div>
@@ -815,7 +807,13 @@ function plural(n: number, uno: string, varios: string): string {
     :host ::ng-deep .sr-cab .p-select { width: 100%; min-width: 0; min-height: var(--tap-min); align-items: center; }
     :host ::ng-deep .sr-cab .p-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sr-dias { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0; }
-    .sr-tm { display: flex; flex-direction: column; gap: var(--sp-2); }
+    /* [GP.ST.1] Sin almacén: una línea que dice qué hacer (antes un botón apagado de 68 px), y el selector pide atención. */
+    .sr-pide { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-3); padding: var(--sp-4);
+      border: 1px dashed var(--border-color); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-muted);
+      font-size: var(--fs-body); }
+    .sr-pide b { color: var(--text-main); }
+    /* PrimeNG 22: p-select ya no tiene styleClass; la clase va en el propio elemento (que es la caja con borde). */
+    :host ::ng-deep p-select.sr-select-pide { border: 2px solid var(--action); }
     /* El aviso de lo de Telemarketing a medias: texto legible (no --warn-fg, que da 2.15:1), borde ámbar. */
     .sr-medias { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
       border: 1px solid var(--warn-fg); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); }
@@ -844,6 +842,12 @@ function plural(n: number, uno: string, varios: string): string {
       border: 1px solid var(--surface-border); background: var(--surface-card); color: var(--text-main); font-size: var(--fs-body); }
     .sr-chip-on { border-color: var(--action); background: var(--surface-hover); font-weight: 700; }
     .sr-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    /* [GP.ST.1] «Pedidos de» es un control segmentado neutro (antes dos pastillas con borde naranja: el color de acción
+       queda para la acción). Mide lo mismo que el selector de almacén: 44 px. */
+    .sr-chips.sr-origen { gap: 0; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); overflow: hidden; }
+    .sr-origen .sr-chip { min-height: calc(var(--tap-min) - 2px); border: 0; border-radius: 0; background: transparent;
+      color: var(--text-muted); font-weight: 600; }
+    .sr-origen .sr-chip-on { background: var(--text-main); color: var(--card-bg); font-weight: 700; }
     /* [GP.RF.38] En alto contraste (forced-colors) el sistema pone fondo y borde: la elegida sólo se distinguía
        por la negrita (medido). Contorno Highlight hacia adentro, como app-segmented: no mueve nada. */
     @media (forced-colors: active) { .sr-chip-on { outline: 2px solid Highlight; outline-offset: -2px; } }
@@ -1198,6 +1202,8 @@ export class AlmacenSurtirComponent implements OnInit {
   readonly carretaLista = signal(false);
   /** `[GP.RF.27]` El surtido de Telemarketing que quedó a medias: se avisa, no se retoma solo. */
   readonly olaAMedias = signal<PickerWave | null>(null);
+  /** `[GP.ST.1]` La lista de Telemarketing ya muestra lo que traes (con su cliente): el aviso de «a medias» no se repite. */
+  readonly listaTraeTuyo = signal(false);
   readonly sinTrabajo = signal<{ motivo: string; armado: KeplerWavesAutoResponse | null } | null>(null);
   /** Surtidos armados a mano que no se pudieron abrir (se liberaron): hay que avisar al supervisor. */
   readonly atoradas = signal<ReadonlyArray<{ code: string; motivo: string }>>([]);
@@ -1729,6 +1735,23 @@ export class AlmacenSurtirComponent implements OnInit {
     const o = this.ola();
     this.motivosLinea.update((x) => ({ ...x, [id]: m }));
     if (o) this.guardar(PREF_MOTIVO + o.id, JSON.stringify(this.motivosLinea()));
+    // [GP.ST.2] En Telemarketing el renglón ya se guardó al marcarlo: el motivo nuevo se guarda en ese momento.
+    // «Otro motivo» espera a que tenga su nota (el servidor la exige).
+    const l = o?.lines.find((x) => x.id === id);
+    if (o && l && !this.pedidoSucursal() && l.status !== 'surtido' && l.status !== 'pendiente' && l.qty_picked != null) {
+      if (m.reason === 'otro' && !m.note.trim()) return;
+      this.api.pick(o.id, l.id, { qty_picked: Number(l.qty_picked), status: l.status, ...this.motivoParaEnviar(l, Number(l.qty_picked)) }).subscribe({
+        error: (e) => this.avisar('error', this.mensaje(e, 'No se guardó el motivo. Vuelve a intentar.')),
+      });
+    }
+  }
+
+  /** [GP.ST.2] El motivo que viaja con un renglón de Telemarketing que no se surte completo; nada si va completo. */
+  private motivoParaEnviar(l: PickerWaveLine, qty: number): { reason_code?: string; note?: string } {
+    if (qty >= Number(l.qty_requested)) return {};
+    const m = motivoDe(this.motivosLinea(), l.id, MOTIVO_SURTIDO_POR_OMISION);
+    const nota = m.note.trim();
+    return nota ? { reason_code: m.reason, note: nota } : { reason_code: m.reason };
   }
 
   /** « · Dañado o caducado» en el resumen al cerrar; vacío si el reporte no trae motivo. */
@@ -1957,15 +1980,11 @@ export class AlmacenSurtirComponent implements OnInit {
     });
   }
 
-  /** `[MCP.3.2]` La lista de pedidos de Kepler por surtir (folio y cliente). */
-  verLista(): void {
-    irConservandoPanel(this.router, '/almacen/pedidos');
-  }
-
   volverALista(): void {
     this.reporte.set(null);
     this.fase.set('listo');
-    this.cargarSucursal();
+    // [GP.ST.1] Telemarketing: la lista se vuelve a pedir sola al dibujarse; la de preventa, aquí.
+    if (this.origen() === 'SUCURSAL') this.cargarSucursal();
   }
 
   /**
@@ -2140,21 +2159,7 @@ export class AlmacenSurtirComponent implements OnInit {
     this.api.tomarSiguiente({ warehouse_id: almacen, origen: 'TELEMARK' }).subscribe({
       next: (r) => {
         this.tomando.set(false);
-        this.error.set(null);
-        this.atoradas.set(r.atoradas ?? []);
-        if (r.estado === 'asignada') {
-          this.ola.set(r.ola);
-          this.busqueda.set('');
-          this.editando.set(null);
-          this.ocultarHechos.set(false);
-          this.fase.set('surtiendo');
-          this.alInicio();
-          this.anuncio.set(`Surtido ${r.ola.code}: ${plural(r.ola.lines.length, 'renglón', 'renglones')}.`);
-          if (r.ya_era_tuya) this.avisar('info', 'Sigues con el surtido que ya traías.');
-        } else {
-          this.sinTrabajo.set({ motivo: r.motivo, armado: r.armado });
-          this.fase.set('listo');
-        }
+        this.abrirTomada(r);
       },
       error: (e) => {
         this.tomando.set(false);
@@ -2165,6 +2170,52 @@ export class AlmacenSurtirComponent implements OnInit {
         if (this.fase() === 'cargando') this.fase.set('listo');
       },
     });
+  }
+
+  /** `[GP.ST.1]` El pedido que se está tomando desde la lista (su botón dice «Tomando…»). */
+  readonly tomandoLista = signal<string | null>(null);
+
+  /**
+   * `[GP.ST.1]` Toma el pedido ESCOGIDO de la lista y abre su surtido por el mismo camino que «Tomar
+   * siguiente». Si otra persona lo trae, o el surtidor ya trae otro, el servidor dice cuál (409) y se
+   * muestra en la pantalla.
+   */
+  tomarDeLista(p: SurtidorListaPedido): void {
+    const almacen = this.almacenId();
+    if (!almacen || this.tomandoLista()) return;
+    this.tomandoLista.set(p.id);
+    this.sinTrabajo.set(null);
+    this.api.tomarPedido({ warehouse_id: almacen, sucursal: p.sucursal, serie: p.serie, folio: p.folio, origen: 'TELEMARK' }).subscribe({
+      next: (r) => {
+        this.tomandoLista.set(null);
+        this.abrirTomada(r);
+      },
+      error: (e) => {
+        this.tomandoLista.set(null);
+        this.error.set(this.mensaje(e, 'No se pudo tomar el pedido.'));
+      },
+    });
+  }
+
+  /** Abre la ola que el servidor asignó (de «Tomar siguiente» o de la lista). */
+  private abrirTomada(r: PickerTakeNextResponse): void {
+    this.error.set(null);
+    this.atoradas.set(r.atoradas ?? []);
+    if (r.estado === 'asignada') {
+      this.ola.set(r.ola);
+      // [GP.ST.2] Los motivos que ya guardó el servidor (al retomar), para que los chips digan lo elegido.
+      this.motivosLinea.set(Object.fromEntries(r.ola.lines.filter((l) => !!l.reason_code).map((l) => [l.id, { reason: String(l.reason_code), note: l.note ?? '' }])));
+      this.busqueda.set('');
+      this.editando.set(null);
+      this.ocultarHechos.set(false);
+      this.fase.set('surtiendo');
+      this.alInicio();
+      this.anuncio.set(`Surtido ${r.ola.code}: ${plural(r.ola.lines.length, 'renglón', 'renglones')}.`);
+      if (r.ya_era_tuya) this.avisar('info', 'Sigues con el surtido que ya traías.');
+    } else {
+      this.sinTrabajo.set({ motivo: r.motivo, armado: r.armado });
+      this.fase.set('listo');
+    }
   }
 
   completo(l: PickerWaveLine): void {
@@ -2404,7 +2455,8 @@ export class AlmacenSurtirComponent implements OnInit {
       return;
     }
     this.guardando.update((s) => new Set([...s, l.id]));
-    this.api.pick(o.id, l.id, { qty_picked: qty, status }).subscribe({
+    // [GP.ST.2] Lo que no se surte completo viaja con su motivo (sin tocar = «No había en la sucursal»).
+    this.api.pick(o.id, l.id, { qty_picked: qty, status, ...this.motivoParaEnviar(l, qty) }).subscribe({
       next: (upd) => {
         this.quitarGuardando(l.id);
         this.editando.set(null);

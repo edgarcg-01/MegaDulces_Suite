@@ -17,6 +17,8 @@ import type {
   PickerWave,
   RouteKind,
   RouteKindMotivo,
+  SurtidorListaResponse,
+  TomarPedidoDto,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -316,9 +318,20 @@ export class PickingService {
   pick(
     waveId: string,
     lineId: string,
-    dto: { qty_picked: number; status?: string; note?: string; bin_code?: string },
+    dto: { qty_picked: number; status?: string; note?: string; bin_code?: string; reason_code?: string },
   ): Observable<WaveLine> {
     return this.http.post<WaveLine>(`${this.base}/waves/${waveId}/lines/${lineId}/pick`, dto);
+  }
+
+  /** `[GP.ST.1]` Los pedidos de Kepler autorizados del almacén, con quién los surte, para escoger uno. */
+  listaSurtidor(warehouseId: string, origen = 'TELEMARK'): Observable<SurtidorListaResponse> {
+    const params = new HttpParams().set('warehouse_id', warehouseId).set('origen', origen);
+    return this.http.get<SurtidorListaResponse>(`${this.base}/lista`, { params });
+  }
+
+  /** `[GP.ST.1]` Tomar UN pedido escogido de la lista. Llega arrancado, con sus renglones. */
+  tomarPedido(dto: TomarPedidoDto): Observable<PickerTakeNextResponse> {
+    return this.http.post<PickerTakeNextResponse>(`${this.base}/tomar`, dto);
   }
 
   finish(id: string): Observable<Wave & { cambios_en_kepler?: string[] }> {
