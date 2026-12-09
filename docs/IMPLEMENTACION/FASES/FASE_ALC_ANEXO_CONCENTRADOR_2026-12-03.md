@@ -316,7 +316,7 @@ decidir. Hoy no hay ninguno: la ficha de la Suite trae RFC en 8.8 % de los casos
 | **D18** | ¿La Suite se vuelve la **única** puerta, o convive con el tecleo en Kepler? | **Convive, y se mide.** R1 como regla escrita desde el día uno, pero cerrar la puerta de Kepler es trabajo de Sistemas (D11) y sólo cuando el vigía `[ALC.7.12]` lleve un mes sin levantar sorpresas |
 | **D19** | Un cambio que una base rechaza, ¿se revierte en las demás o queda pendiente? | **Queda pendiente y se ve.** Revertir en ocho bases por una caída deja al cliente peor que antes; lo que R2 prohíbe es *dar por bueno* lo aplicado a medias, no aplicarlo |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**, que ya tiene la llave y ya la usa. 175 clientes vivos a dictaminar, no es una campaña: es trabajo de bandeja |
-| **D22** | ⛔ **¿Las ligas derivadas entran a `commercial.customer_branch_keys`?** | **Todavía no, y por eso `[ALC.7.10]` salió por una vista.** Esa tabla es la liga manual de `[MCP.3.13]` y su contenido **decide con qué clave se factura** un pedido de preventa: `claveDelPedido()` la prefiere sobre la clave de origen, y el emisor de tickets de Kepler la usa primero. Hoy, si la sucursal del pedido no es la de origen del cliente, el ticket sale **sin clave**; con las 13,486 ligas saldría con ella. Puede ser exactamente lo que se busca —es el punto del concentrador— **pero es dinero y hacia afuera**. Recomiendo: primero un canario de una sucursal y un conteo de cuántos pedidos cambiarían de clave, y la firma después |
+| **D22** | ⛔ **¿Las ligas derivadas entran a `commercial.customer_branch_keys`?** | **Medido el 2026-12-09, y el riesgo que la frenaba resultó ser cero.** Sobre 3,268 pedidos de preventa: **3,112 (95.2 %) no cambian**, 137 tampoco (su cliente no tiene liga), y **19 (0.6 %) ganan una clave que hoy no tienen** — los mismos 19 que hoy frena el bloqueo `cliente_de_otra_sucursal`. **Ninguno cambiaría de una clave a otra**, y es estructural: la vista replica la clave de la propia ficha, nunca inventa una. El único riesgo —un pedido que cambiaba el texto por los ceros a la izquierda— se eliminó haciendo que la vista conserve el original. **Recomiendo encender**, empezando por esos 19 y mirando que su documento de Kepler ligue |
 | **D21** | Dueño y cierre comprometido de `[ALC.7]` | Sin esto la fase cae sola a ⏸️ por el método §3.0b. Sigue sin dueño desde el 2026-12-03 (es **D16**, aún sin firmar) |
 
 ### 7.6 Cómo se sabe que funcionó
@@ -337,6 +337,17 @@ Kepler, ni tocar clientes del portal B2B y prospectos (`kdudp`). Siguen fuera, i
 
 ## 8. Bitácora
 
+- **2026-12-09** · Edgar: *«mide cuántos pedidos cambiarían de clave»* (D22). **El riesgo que yo mismo
+  había levantado resultó ser cero**, y conviene decirlo con el mismo énfasis con que lo frené:
+  de **3,268 pedidos de preventa** (18-jun a hoy), **3,112 no cambian**, 137 tampoco, y **19 ganan
+  una clave que hoy no tienen** — los mismos 19 que hoy frena `cliente_de_otra_sucursal`.
+  **Ninguno pasaría de una clave a otra distinta**, y no es suerte: la vista replica la clave de la
+  propia ficha a las demás bases, así que esa rama es **imposible por construcción** (control: 0).
+
+  ⭐ Lo único que apareció fue fino y se quitó de raíz: **1** pedido cambiaba el *texto* de la clave
+  porque la vista devolvía la forma normalizada sin ceros. Casar normalizando es correcto;
+  **devolver así, no**. Ahora casa con la forma normalizada y entrega el original (81 ligas
+  conservan sus ceros). Uno de 3,268 es justo la diferencia que nadie revisa.
 - **2026-12-09** · Edgar firma **D17**: *«D17 aprobado, arregla commercial.customers»*. Construido
   `[ALC.7.10]` **por derivación, no por materialización**: `commercial.v_cliente_claves_por_sucursal`
   (**13,486 ligas, 1,517 fichas, 9 bases**) y `v_cliente_sin_clave_de_sucursal`, que **declara con su
