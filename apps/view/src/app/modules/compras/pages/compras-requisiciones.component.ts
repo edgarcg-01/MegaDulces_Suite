@@ -19,6 +19,8 @@ import { TextareaModule } from 'primeng/textarea';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { MessageService } from 'primeng/api';
 import { ComprasService, RequisitionRow, RequisitionEstado, RequisitionResumen, RequisitionBatchRow } from '../compras.service';
+import { docsDelFreno, salidaDelFreno } from '../requisicion-en-kepler';
+import { avisoVigencia, cambioDelMonto, CAMBIO_QUE_FRENA } from '../requisicion-vigencia';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { PermissionsService } from '../../../core/services/permissions.service';
 // ⛔ `[ID.28]` POR SUBRUTA, NO DESDE EL BARREL. `@megadulces/contracts` NO re-exporta el catálogo
@@ -1048,7 +1050,10 @@ export class ComprasRequisicionesComponent implements OnInit {
   keplerTitle(r: RequisitionRow): string {
     if (r.kepler_folio) return 'La Suite ya escribió esta requisición en Kepler con ese folio.';
     if (this.keplerApagado(r)) return 'La escritura a Kepler está apagada para esta sucursal (KR). No es una falla de esta requisición: se reintenta cuando se encienda.';
-    if (r.kepler_error) return `No se pudo escribir en Kepler: ${r.kepler_error}. Abrí la requisición para reintentar.`;
+    // [PQ.174] El freno contra el duplicado tiene salida: ligarla a esa OC desde la ficha.
+    const freno = docsDelFreno(r.kepler_error);
+    if (freno) return `No se envió para no duplicarla: Kepler ya tiene ${freno}. ${salidaDelFreno(r.kepler_error) ?? 'Abre la requisición para ver qué la frena y qué hacer.'}`;
+    if (r.kepler_error) return `No se pudo escribir en Kepler: ${r.kepler_error}. Abre la requisición para reintentar.`;
     if (r.kepler_folio === undefined && r.kepler_error === undefined) return 'El servidor no reporta si salió a Kepler.';
     return 'Aprobada, pero todavía no se intentó escribirla en Kepler. Sin documento en el ERP, no compra nada.';
   }
@@ -1063,15 +1068,12 @@ export class ComprasRequisicionesComponent implements OnInit {
   vigSev(r: RequisitionRow): Sev {
     const v = r.vigencia;
     if (!v || v.vigente == null) return 'secondary';
-    return v.vigente ? 'success' : 'warn';
+    // [PQ.175] Un cambio de 5 % o menos se pone al día solo al aprobar: no pide nada a nadie.
+    return v.vigente ? 'success' : cambioDelMonto(v) > CAMBIO_QUE_FRENA ? 'warn' : 'secondary';
   }
+  /** `[PQ.175]` El mismo aviso que la ficha (`requisicion-vigencia.ts`): sin «recalcula» donde se pone al día sola. */
   vigTitle(r: RequisitionRow): string {
-    const v = r.vigencia;
-    if (!v) return 'No se pudo medir la vigencia de esta requisición.';
-    if (v.vigente == null) return `Ninguno de sus ${v.renglones} renglones tiene costo comparable hoy: no se puede decir si sigue vigente.`;
-    const cola = v.sin_medir > 0 ? ` · ${v.sin_medir} renglón(es) sin medir` : '';
-    if (v.vigente) return `Los ${v.medibles} renglones medibles conservan el costo con el que se capturaron${cola}.`;
-    return `${v.movidos} de ${v.medibles} renglones ya no tienen el costo de hoy: ${this.money(v.monto_capturado)} capturados contra ${this.money(v.monto_hoy)} actuales, sin IVA (${v.delta >= 0 ? '+' : ''}${this.money(v.delta)})${cola}. Recalcula antes de aprobar.`;
+    return avisoVigencia({ ...r, dias: null }, (n) => this.money(n))?.texto ?? 'Sin costo de hoy para comparar.';
   }
 
   // ── `[RQ.4]` Lote ──────────────────────────────────────────────────────────────────────────

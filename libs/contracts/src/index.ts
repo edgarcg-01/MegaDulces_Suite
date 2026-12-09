@@ -218,6 +218,8 @@ export * from './http/precios-sucursales.contract';
 export * from './http/precios-catalogo.contract';
 export * from './http/oc-seguimiento.contract';
 export * from './http/oc-cancelacion.contract';
+// `[PQ.174]` La salida del freno contra el duplicado: ligar la requisición a la OC que ya está en Kepler.
+export * from './http/requisicion-ya-en-kepler.contract';
 // `[PQ.160]` Editar las cantidades de una OC de Kepler, con motivo.
 export * from './http/oc-edicion.contract';
 export * from './http/oc-cadena.contract';
