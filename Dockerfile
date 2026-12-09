@@ -42,7 +42,8 @@
 # stdout— se conservan como una línea propia en cada destino, NO se unifican: unificar el
 # logging es una decisión de producto, no un efecto colateral de un refactor de construcción.
 #
-# ⛔ NO se paraleliza. `nx run-many --parallel=1` se queda. El motivo escrito antes era la RAM
+# ⛔ NO se paraleliza EN `md`. `nx run-many --parallel=1` es el valor por omisión (`[OPS.CI.8]`:
+# sólo el runner de GitHub pasa `NX_PARALLEL=2`). El motivo escrito antes era la RAM
 # del contenedor de Railway; el motivo vigente es mejor: acá la construcción **comparte máquina
 # con producción** (el propio `auto-deploy.sh` documenta "carga 14 sobre 8 hilos").
 # ═════════════════════════════════════════════════════════════════════════════════════════════
@@ -162,11 +163,22 @@ COPY database ./database
 # el build con 1000 habría muerto primero el 28 y el 29-oct, pero el 30-oct el checkpointer de
 # `pg-prod` (10 GB de memoria compartida, adj 862) seguía arriba por 0.3 GiB. Va JUNTO con bajar
 # `shared_buffers` y subir `requests` de `pg-prod` (`[OPS.MEM.2]`, `52-pg-prod.deployment.yaml`).
+#
+# ⭐ `[OPS.CI.8]` EN EL RUNNER DE GITHUB, `view` Y `api` A LA VEZ (2026-12-08).
+# Medido en el job `construir (api)` de `5c9938c70`: esta etapa tardaba 177 s en SERIE —
+# `shared-scoring` 7 s, `api` 51 s y `view` 118 s—, y la imagen de la api es lo último que llega:
+# el vigía de `md` la espera aunque el sello ya esté puesto (sello 01:57:04, imagen 01:58:16).
+# `NX_PARALLEL` vale 1 por omisión, así que en `md` —donde la construcción comparte máquina con
+# producción y donde nacieron los OOM de arriba— NADA cambia. Sólo `imagenes.yml` pasa 2: ahí el
+# runner es una máquina aparte, y en esta etapa hay UNA sola app de Angular (`view`); la otra
+# tarea es la api con SWC, liviana. El riesgo de "dos Angular a la vez" que frena el
+# `--parallel` del CI no existe en esta etapa.
 FROM src AS build-api
+ARG NX_PARALLEL=1
 RUN --mount=type=cache,id=trade-nx,target=/app/.nx/cache,sharing=locked \
     { echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null || true; \
     NODE_OPTIONS="--max-old-space-size=4096 --import file:///app/load-compiler.mjs" \
-    npx nx run-many -t build -p view,api --configuration=production --parallel=1
+    npx nx run-many -t build -p view,api --configuration=production --parallel=${NX_PARALLEL}
 
 
 # ═══ 3b. build-portal ════════════════════════════════════════════════════════════════════════
