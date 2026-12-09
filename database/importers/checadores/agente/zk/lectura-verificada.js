@@ -18,6 +18,7 @@
 const ZKLib = require('node-zklib');
 const { COMMANDS } = require('node-zklib/constants');
 const { leerChecadas, leerUsuarios } = require('./lector-zk');
+const { leerHoraReloj } = require('./hora');
 
 const PUERTO_DEFAULT = parseInt(process.env.ZK_PORT || '4370', 10) || 4370;
 // Reintentos cuando la lectura no cuadra con lo que el reloj declara.
@@ -124,26 +125,8 @@ function limpiarSerie(s) {
   return t.slice(i, j);
 }
 
-/**
- * Hora del RELOJ (no la del servidor). CMD_GET_TIME devuelve 4 bytes con la
- * fecha codificada; los primeros 8 bytes de la respuesta son la cabecera de
- * comando (la librería ya quitó los 16 de TCP).
- *
- * Esto es el paso que nadie revisa y el que más daño hace: si el reloj está 6
- * minutos adelantado, la tolerancia de `horarios_sucursal.tolerancia_min` se
- * aplica sobre una hora falsa y RH ve retardos que no existen.
- */
-async function leerHoraReloj(zk) {
-  const buf = await zk.executeCmd(COMMANDS.CMD_GET_TIME, '');
-  if (!Buffer.isBuffer(buf) || buf.length < 12) throw new Error('respuesta de hora inesperada');
-  let t = buf.readUInt32LE(8);
-  const seg = t % 60; t = (t - seg) / 60;
-  const min = t % 60; t = (t - min) / 60;
-  const hor = t % 24; t = (t - hor) / 24;
-  const dia = (t % 31) + 1; t = (t - (dia - 1)) / 31;
-  const mes = t % 12; t = (t - mes) / 12;
-  return new Date(t + 2000, mes, dia, hor, min, seg);
-}
+// `leerHoraReloj` vive en `./hora.js` desde `[RH.26.3]`, junto con quien la pone: decodificar y codificar la hora
+// en dos archivos distintos es la forma de que un día no cuadren.
 
 // ══════════════════════════════════════════════════════════════════
 // EL SALUDO CON AUTENTICACIÓN — lo único que a node-zklib le faltaba
