@@ -229,7 +229,7 @@ qué cambió cada persona, por día y por tarjeta. Nadie escribe dos veces.
 
 ---
 
-## 5. Definición de Terminado (DoD) — las 7, todas
+## 5. Definición de Terminado (DoD) — las 8, todas
 
 Una fase se marca ✅ sólo cuando:
 
@@ -240,6 +240,45 @@ Una fase se marca ✅ sólo cuando:
 5. **Todo primitivo genérico inventado vive en `libs/` compartido** o quedó como deuda **con nombre** en el tracker (ADR-056).
 6. **Tracker, `03_LOG_REVISIONES.md` y el roadmap de `CLAUDE.md` reflejan el estado real**, y la decisión técnica relevante tiene su ADR.
 7. **Está en prod**, o está escrito explícitamente **por qué no** y qué falta.
+8. **Ninguna advertencia abierta** (2026-12-08). Cada «NO MEDIDO», «sin validación visual» o riesgo que dejó la fase es un **candado que frena** o una **decisión del PM por escrito** que lo asume; y cada lección de su bitácora apunta a la **estructura** que la hace cumplir (pieza en `libs/`, candado o prueba con el caso real). Lo que sólo quedó escrito cuenta como no hecho. Ver §5b.
+
+---
+
+## 5b. Lo que se escribe obliga — el precedente del 2026-12-08
+
+> Edgar, la noche del primer 13+13 real (La Piedad Abastos): *«necesitamos cambiar la forma de trabajar,
+> y de ahora en adelante cada sesión aprenderá de nuestro error»*. Detalle y mediciones en la
+> [bitácora del día](IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#por-qué-lo-escrito-no-frenó-nada--el-análisis-de-fondo).
+
+**Lo que pasó.** No faltó análisis: sobró, y no frenó nada. Cada falla del día estaba escrita entre dos y
+cuatro días antes: «sin ensayo aprobado, la apertura falla o se mueve la fecha», «con la gente que hoy
+tiene cuenta no alcanza», «27 de 28 contadores van a recuento completo», «NO MEDIDO si el croquis
+corresponde al piso». La tabla para decidir pieza por pieza quedó en borrador y el ensayo con gente real
+nunca se hizo. Mientras tanto, la fase acumuló 29 documentos (1.2 MB) y llegó al evento con 2 de sus 24
+items cerrados.
+
+**El mecanismo.** Generar (código, documentos, advertencias) es casi gratis para una sesión de Claude;
+leer, decidir y verificar lo hacen personas, y es caro. Sin un límite, el volumen crece hasta diluir la
+atención y lo importante queda enterrado. Escribir el análisis se siente como avanzar, nada conecta una
+advertencia con un alto, y con una fecha fija cada advertencia se vuelve negociable. Es el mismo defecto
+que se le diagnosticó al producto en Yurécuaro —«los controles avisaban en vez de frenar»—, viviendo en la
+forma de trabajar.
+
+**Las cuatro reglas que salen de aquí** (son la 21 a la 24 de `CLAUDE.md`):
+
+| # | Regla | Cómo se cumple en una fase |
+|---|---|---|
+| 21 | **Una advertencia frena o se firma** | Cada «NO MEDIDO» o riesgo de algo que va a uso real se convierte en candado, o en un renglón firmado por el PM («asumo este riesgo»). La tercera categoría, «quedó documentado», no existe |
+| 22 | **Una lección es estructura o no está aprendida** | Cada lección de la bitácora lleva la ruta de su pieza compartida, candado o prueba. Sin ella se marca «todavía no aprendida». Antes de construir una pieza se busca la lección ya escrita de su tema |
+| 23 | **Un evento en vivo tiene veda** | D-7: no entra nada nuevo a su alcance. D-2: ensayo con gente real aprobado con ese código, equipo y permisos verificados, tabla pieza por pieza firmada; si falta algo, se mueve la fecha o se recorta el alcance, decidido de antemano. Día D: sólo el arreglo que se pidió |
+| 24 | **Antes de generar, quién lo lee y cuándo** | Un documento nuevo reemplaza o cierra otro. Cada fase tiene una página para el PM: estado, lo que frena y lo que decide. El avance se reporta en items cerrados |
+
+⛔ **Pendiente: que estas reglas se EJECUTEN, no sólo se pidan** (regla 22 aplicada a sí misma). Los
+candados propuestos, por orden: (1) el despliegue automático se niega a soltar mientras haya un folio de
+inventario en conteo; (2) abrir un folio real exige el ensayo aprobado con el commit que corre; (3) la
+revisión de preparación del día anterior (cuentas, mapa contra Kepler, factores, volumen esperado de
+recuentos); (4) toda captura de una cantidad pasa por una sola pieza con unidad y factor. Hasta que
+existan, estas reglas son una intención (regla 12).
 
 ---
 

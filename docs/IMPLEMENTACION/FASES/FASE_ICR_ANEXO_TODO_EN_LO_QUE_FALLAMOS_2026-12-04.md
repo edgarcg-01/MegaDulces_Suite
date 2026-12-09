@@ -1,28 +1,32 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 55 KB, 574 líneas, 13 secciones.
+> **Índice navegable** — 55 KB, 578 líneas, 13 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_TODO_EN_LO_QUE_FALLAMOS_2026-12-04.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
 
 | Desde | Hasta | KB | Sección |
 |---:|---:|---:|---|
-| 25 | 58 | 2 | ICR · Anexo · Todo en lo que fallamos: código, errores, interfaces y pruebas (2026-12-04) |
-| 59 | 86 | 2 | 0. En una página |
-| 87 | 116 | 7 | 1. Lo que dejaron los datos del piso |
-| 117 | 146 | 5 | 2. El código del servidor |
-| 147 | 179 | 4 | 3. El código del teléfono |
-| 180 | 238 | 6 | 4. Las interfaces |
-| 239 | 250 | 1 | 5. Las pruebas |
-| 251 | 264 | 2 | 6. Los patrones que explican casi todo |
-| 265 | 290 | 2 | 7. Qué se arregla primero |
-| 291 | 311 | 2 | 8. Cómo se verifica que funcione |
-| 312 | 327 | 1 | 9. Lo que no se midió |
-| 328 | 588 | 19 | 10. Cruce con lo que ya estaba escrito antes del 2-dic |
-| 589 | 599 | 2 | Bitácora |
+| 25 | 62 | 2 | ICR · Anexo · Todo en lo que fallamos: código, errores, interfaces y pruebas (2026-12-04) |
+| 63 | 90 | 2 | 0. En una página |
+| 91 | 120 | 7 | 1. Lo que dejaron los datos del piso |
+| 121 | 150 | 5 | 2. El código del servidor |
+| 151 | 183 | 4 | 3. El código del teléfono |
+| 184 | 242 | 6 | 4. Las interfaces |
+| 243 | 254 | 1 | 5. Las pruebas |
+| 255 | 268 | 2 | 6. Los patrones que explican casi todo |
+| 269 | 294 | 2 | 7. Qué se arregla primero |
+| 295 | 315 | 2 | 8. Cómo se verifica que funcione |
+| 316 | 331 | 1 | 9. Lo que no se midió |
+| 332 | 592 | 19 | 10. Cruce con lo que ya estaba escrito antes del 2-dic |
+| 593 | 603 | 2 | Bitácora |
 
 <!-- INDICE-AUTO:FIN -->
 # ICR · Anexo · Todo en lo que fallamos: código, errores, interfaces y pruebas (2026-12-04)
+
+> ⛔⛔ **2026-12-08: este análisis predijo las fallas del primer 13+13 real y no frenó ninguna.** Sus candados
+> no llegaron al código a tiempo. Lo que se aprendió de eso son las reglas 21–24 de `CLAUDE.md`:
+> [la bitácora del día](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#por-qué-lo-escrito-no-frenó-nada--el-análisis-de-fondo).
 
 > **Pedido de Edgar, 2026-12-04:** *«el sistema falló, y no sólo en estructura, sino en código, en errores,
 > en mal diseño de interfaces. Necesito que llegues a entender en todo lo que fallamos».*

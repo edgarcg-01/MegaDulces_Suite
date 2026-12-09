@@ -159,3 +159,72 @@ Corte a las 2:10 pm: **11 errores (E1–E11) y 6 observaciones (O1–O6)**.
 - **Tercer conteo = tienda + bodega precapturada** como regla del método, no como parche de un folio.
 - **Los recuentos esperan a que cierre la tienda** (E26), y un mismo producto se recuenta una sola vez aunque lo pidan varias listas (E20).
 - **E17, E18 y E19** antes de volver a confiar en el panel y en la exactitud del acta.
+
+## Por qué lo escrito no frenó nada — el análisis de fondo
+
+> Pedido de Edgar, 2026-12-08, 9 pm: *«analízalo de fondo, esa falta de detalle, en no darle la
+> importancia a cada cosa que se genera»*. De aquí salieron las reglas 21–24 de `CLAUDE.md` y el punto 8
+> del «terminado» de [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md) (§5b).
+
+**La conclusión: no nos faltó análisis, nos sobró.** Generamos más de lo que una persona puede leer, y lo
+importante quedó enterrado y sin consecuencia. La «falta de detalle» es falta de atención, porque la
+atención estaba repartida entre demasiadas cosas.
+
+### 1. Todo lo que falló estaba escrito antes
+
+| Lo que se escribió antes del 8-dic | Dónde | Lo que pasó el 8-dic |
+|---|---|---|
+| «Se construyó y se usó el mismo día: 14 defectos arreglados con la gente contando» | [Por qué fallaron](FASE_ICR_ANEXO_POR_QUE_FALLO_Y_COMO_NO_VUELVE_2026-12-04.md) §0, 4-dic | 26 errores; 22 commits del inventario ese día |
+| «Sin ensayo aprobado con este commit, la apertura falla o se mueve la fecha» | mismo anexo, §5.1 | El candado no existe en el código; el ensayo con gente real (O14) no se hizo |
+| «Equipo, permisos y catálogo verificados el día anterior» | mismo anexo, §5.1 | No se construyó; E23 (cuentas sin acceso) |
+| «Con el error de Yurécuaro, 27 de 28 contadores van a recuento completo» | mismo anexo, §5.3 | 598 escalamientos |
+| «Con la gente que hoy tiene cuenta no alcanza»; «unos 650 búsquedas» | `[ICR.13+13.O12]`, 6-dic | E1, E2, E23; 772 búsquedas |
+| «NO MEDIDO: si el croquis corresponde al piso» | `[ICR.13+13.O11]`, 6-dic | Las búsquedas salen de ahí |
+| La tabla pieza por pieza: «la decisión de cada pieza se toma al terminar el ensayo» | `[ICR.13+13.O9]`, 6-dic | Se quedó en borrador, sin firma |
+
+### 2. Generamos más de lo que se puede leer
+
+En la fase ICR hay 29 documentos (1.2 MB). Entre el 6 y el 8-dic entraron 41 commits del 13+13 y la
+precaptura, con más de 37 mil líneas en 160 archivos. El servicio de conteo tiene casi 7,000 líneas, y en el
+código del inventario hay 1,529 marcas ⛔/⭐: cuando todo está marcado como crítico, nada lo está. Es la
+regla Q.5 del diseño aplicada a nuestro propio trabajo. Al llegar al inventario, 2 de los 24 items del
+13+13 y la precaptura estaban cerrados.
+
+### 3. Declarar sustituyó a hacer
+
+De 18 commits de pantalla del inventario, 12 declararon algo sin ver o sin medir (6, literalmente «sin
+validación visual»), y salieron igual. Cumplimos la regla 11 —declarar lo no medido—, pero declararlo no
+tuvo consecuencia. Es la causa 3 de Yurécuaro, «los controles avisaban en vez de frenar», viviendo en la
+forma de trabajar: **nuestro «NO MEDIDO» era un aviso, no un freno.**
+
+### 4. Lo aprendido en texto no se hereda
+
+La lección de unidades estaba medida y escrita en los comentarios de «Contar» (el factor del ERP coincide
+con el del catálogo en el 4.1 % de los casos; varios arreglos desde Yurécuaro: `[ICR.M44]`, `[ICR.M55]`,
+`[ICR.Z0.3]`, `[ICR.Z1.4]`). En el folio 27, «Contar» la
+cumplió: de 3,116 capturas, 16 quedaron sin factor. «Recontar» se construyó un día después y sólo pide la
+unidad base; el tercer conteo, igual. Y el parche de esa noche que suma la bodega al tercer conteo no
+descarta las capturas sin factor, cuando el resto del código sí lo hace. Lo que vive como texto se pierde en
+la siguiente pieza.
+
+### 5. El mecanismo
+
+- **Generar es casi gratis y poner atención es caro.** Las sesiones de Claude producen sin costo; leer,
+  decidir y verificar lo hacen personas, y casi todo cae en el PM.
+- **Escribir un documento se siente como avanzar**: el análisis se volvió el entregable en vez de volverse
+  un freno.
+- **Nada conecta una advertencia con un alto**: no tiene dueño, fecha ni consecuencia.
+- **Con una fecha fija, cada advertencia se vuelve negociable**: la precaptura se diseñó la víspera y el
+  ensayo nunca tuvo tiempo.
+
+### 6. Las lecciones del día y su estructura (regla 22 aplicada a esta bitácora)
+
+| Lección | Estructura que la hace cumplir | Estado |
+|---|---|---|
+| Una advertencia frena o se firma | Regla 21 y punto 8 del «terminado» | Escrita; ⛔ todavía no se ejecuta |
+| Un evento en vivo tiene veda | El despliegue automático se niega a soltar con un folio en conteo | **Todavía no aprendida** |
+| Sin ensayo no se abre el folio real | Candado en `openCount`: ensayo aprobado con el commit que corre | **Todavía no aprendida** |
+| Preparación medida el día anterior | Script de sólo lectura, rojo o verde: cuentas, mapa contra Kepler, factores, volumen de recuentos | **Todavía no aprendida** |
+| Una cantidad siempre con unidad y factor | Una sola pieza de captura (la de «Contar») usada por «Recontar», tercer conteo y ajuste, con su compuerta | **Todavía no aprendida** (E22, E25) |
+| La precaptura es la verdad | `[ICR.PB.6]` con `precaptura-verdad.spec.ts` | Aprendida (prueba negativa hecha) |
+| Un anaquel, máximo dos personas | `[ICR.13+13.DOS]` en la consulta de ayuda | En el código; ⚠️ sin prueba negativa |
