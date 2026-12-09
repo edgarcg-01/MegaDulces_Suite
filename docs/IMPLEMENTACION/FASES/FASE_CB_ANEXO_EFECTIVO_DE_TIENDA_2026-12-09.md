@@ -1,0 +1,67 @@
+# Anexo CB-EF — El cobro del efectivo de las tiendas: qué prueba el banco y qué le falta
+
+> **Pedido** (Edgar, 2026-12-09): *«mide si la Suite puede escribir los cobros del efectivo»* y, con la respuesta,
+> *«escríbelo como anexo y mide lo de los cortes»*. Es la medición de C0 del entregable **E5** («…el efectivo de la venta
+> de tienda») del [anexo CB-EC](FASE_CB_ANEXO_ESCRITO_Y_CLASIFICADO_2026-12-08.md). Item: `[CB.132]`.
+>
+> **Respuesta: hoy no.** El banco prueba que el efectivo llegó, pero no dice **de qué tienda** es ni **de qué día de
+> venta**, y ninguna regla lo deriva sin adivinar. La Suite puede escribir el cobro y repartirlo entre los cortes ella
+> misma en cuanto la tienda deje esas dos llaves al depositar. **Eso lo decide Edgar (DEF1).**
+
+## 1. Lo medido
+
+Prod, sólo lectura, noviembre de 2026. El universo son los cobros (`U-A-5`) que teclearon las tiendas y aplicaron a sus
+cortes, sin los que escribió la Suite y sin los rotulados «TARJETA»: **1,181 cobros, $32.7 M**.
+
+| Lo que el banco dice de esos cobros | Cobros | Dinero | % del dinero |
+|---|---:|---:|---:|
+| Un «DEPÓSITO EN EFECTIVO» de su cuenta, mismo importe, ±3 días (casi siempre el mismo día de la captura) | 627 | $24.2 M | **74.0 %** |
+| Otros renglones 1 a 1 (Practicaja o cajero, transferencia, terminal, otro) | 176 | $0.7 M | 2.0 % |
+| Varios renglones posibles | 46 | $1.8 M | 5.6 % |
+| Van a una clave de Kepler que no es cuenta de banco (efectivo que no pasa por el banco) | 105 | $1.9 M | 5.9 % |
+| El banco no lo prueba | 227 | $4.1 M | 12.4 % |
+
+⛔ **La referencia que teclea la tienda no sirve para separar el efectivo**: sólo 293 cobros dicen «EFECTIVO»; el resto
+dice «PRACTICAJA», «MONEDA», el nombre de una ruta, una fecha o nada. Por eso el universo se clasificó por el renglón del
+banco, no por la referencia.
+
+## 2. Lo que frena
+
+**La tienda no se deriva del banco.** Las cuentas de depósito son compartidas: en una de Santander depositan **seis**
+sucursales y en otras dos, **cinco**. El renglón no trae la tienda: Santander trae su propia sucursal bancaria y su
+cajero (la misma para seis de nuestras tiendas), BBVA un folio consecutivo y Banorte una referencia sin tienda. Sólo tres
+cuentas son de una sola tienda.
+
+**El día de venta tampoco se deriva.**
+
+- El depósito es de **un solo día de venta** en 636 de los 659 cobros que el banco prueba con un depósito de efectivo, en ventanilla, Practicaja o cajero (96.5 %): la llave es el día, no el corte.
+- Pero no es el día abierto más viejo: lo es en **15 de 636**. Casi todas las tiendas tienen **4 o más días «abiertos» a
+  la vez** (624 de 636), por residuos que nadie cierra y por la tarjeta que todavía no llega.
+- El importe elige un solo día, y es el de la tienda, en 61 de 636. Adivinarlo por suma de saldos es la «moneda al aire»
+  que el proyecto ya prohibió.
+
+**El reparto entre los cortes de un día no es un hecho que haya que copiar.** Dentro del día, la tienda reparte como sea:
+el 30-oct en la 01, un depósito de Practicaja de $172,190 llenó el importe completo de cuatro cortes —con todo y su parte
+de tarjeta— y los cobros de tarjeta de ese día se fueron a un quinto corte. Por eso «llenar primero el corte más viejo»
+reproduce a la tienda en **0 de 659** cobros, y el efectivo esperado del arqueo (`c15`) es lo aplicado en sólo **31 de
+1,058** aplicaciones: en 917 la tienda simplemente llena el saldo que le quedaba al corte. **Con el día dado, la Suite
+puede repartir con su propia regla** (primero el efectivo de cada corte, del arqueo), y queda igual de bien aplicado.
+
+## 3. Decisión DEF1 — la llave que deja la tienda al depositar
+
+| Opción | Qué cambia en la tienda | Qué resuelve | Costo |
+|---|---|---|---|
+| **(a) Referencia en el depósito** ⭐ recomendada | En la ficha escribe su clave y el día de venta (p. ej. `06 1202`) | Tienda y día; la Suite reparte | Un renglón en la ficha; Tesorería confirma qué campo de referencia trae cada banco a la descarga |
+| (b) Una cuenta por tienda | Deposita en la cuenta de su tienda | Sólo la tienda; el día sigue sin salir | Trámite con los bancos |
+| (c) La ficha registrada en la Suite (fase CC) | Sube la foto de la ficha y elige el día | Tienda y día | La tienda sigue interviniendo, aunque ya no teclee en Kepler |
+
+**Recomendación: (a).** Es la única que da las dos llaves sin trámite y sin que la tienda deje de capturar algo en la
+Suite. Antes de construir, se mide con dos semanas de depósitos que la referencia llega a la descarga de cada banco.
+
+## 4. Lo que NO se midió
+
+- Si el efectivo depositado de un día **cuadra** con el efectivo de su arqueo (la diferencia del 30-oct en la 01 fue
+  $5,815.69, sin causa). — NO MEDIDO.
+- Qué es la clave de Kepler que no es cuenta de banco (5.9 % del dinero): si es Caja General, su testigo es el libro de
+  efectivo (fase LE), no el banco. — NO MEDIDO.
+- Diciembre y otros meses: todo lo de arriba es noviembre. — NO MEDIDO.
