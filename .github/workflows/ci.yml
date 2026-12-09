@@ -80,7 +80,19 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # ⭐⭐ `[OPS.CI.9]` EN `main` CADA COMMIT TIENE SU PROPIO GRUPO (2026-12-08). Con un solo grupo por
+  # rama y `cancel-in-progress: false`, GitHub deja UNA corrida andando y UNA en espera: la nueva
+  # espera a que termine ENTERA la anterior —incluidas las pruebas contra Postgres, 12–16 min que no
+  # frenan nada— y la que estaba en espera se CANCELA cuando llega otra. Medido sobre las 40 corridas
+  # de `main` del 2026-12-08: **12 canceladas** (el arreglo de abajo no las evitaba) y, de las 28 que
+  # sellaron, **19 esperaron en fila**: mediana 4 min, máximo 15.6. El sello tardó 8.8 min de mediana;
+  # sin fila, 4.6 (de 2.4 a 5.2). Por eso el grupo lleva el SHA en `main`, igual que `imagenes.yml`
+  # desde siempre: nada espera ni se cancela. En una rama de trabajo sigue el grupo por rama.
+  # ⚠️ Corridas a la vez quiere decir que un sello VIEJO puede terminar después de uno nuevo: por eso
+  #    `sellar` ahora mueve `ci-green` sólo hacia ADELANTE (ver el job). Antes lo hacía con `--force`
+  #    y la fila lo volvía inofensivo; sin la fila, un `--force` tardío regresaría el sello y el vigía
+  #    se quedaría esperando un commit que ya pasó.
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   # ⛔ **En `main` NO se cancela, y está medido por qué.** De las últimas 40 corridas de `main`,
   # **13 quedaron `cancelled`**: cada push nuevo mataba la corrida del anterior. Eso tiene dos
   # costos que no se ven hasta que muerden:
@@ -1624,12 +1636,35 @@ jobs:
         with:
           fetch-depth: 1
 
-      # `--force` porque el marcador AVANZA con cada commit verde; no es una rama que acumule.
+      # `[OPS.CI.9]` Sólo AVANZA. Desde que cada commit de `main` corre en su propio grupo, dos sellos
+      # pueden terminar en desorden; con el `--force` de antes, el viejo regresaba `ci-green` y la
+      # compuerta del vigía (`compuerta-ci.sh`: lo desplegado debe ser ancestro de `ci-green`) se
+      # quedaba esperando. `diverged` sólo pasa si alguien reescribió `main`: se dice en rojo.
       - name: Mover ci-green a ${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          git push --force origin "${GITHUB_SHA}:refs/heads/ci-green"
-          echo "ci-green -> ${GITHUB_SHA}"
+          REPO="${GITHUB_REPOSITORY}"
+          estado=$(gh api "repos/${REPO}/compare/ci-green...${GITHUB_SHA}" --jq .status)
+          case "$estado" in
+            ahead)
+              if gh api -X PATCH "repos/${REPO}/git/refs/heads/ci-green" \
+                   -f sha="${GITHUB_SHA}" -F force=false --jq .object.sha >/dev/null; then
+                echo "ci-green -> ${GITHUB_SHA}"
+              else
+                otra=$(gh api "repos/${REPO}/compare/ci-green...${GITHUB_SHA}" --jq .status)
+                if [ "$otra" = ahead ]; then echo "⛔ no se pudo mover ci-green y sigue atrás de ${GITHUB_SHA}"; exit 1; fi
+                echo "ci-green se movió mientras tanto (${otra}): otro sello ya marcó algo igual o más nuevo."
+              fi ;;
+            identical)
+              echo "ci-green ya está en ${GITHUB_SHA}." ;;
+            behind)
+              echo "ci-green va adelante de ${GITHUB_SHA}: un commit más nuevo ya selló (y éste queda cubierto, es su ancestro)." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "⛔ compare ci-green...${GITHUB_SHA} devolvió '${estado}': la historia de main no es lineal con el sello. No se mueve." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1 ;;
+          esac
 
       # ═══ `[OPS.CD.1]` SOLTAR SIN PERSONA (Edgar, 2026-12-08: «que las nuevas versiones se manden a
       # prod lo más pronto posible») ══════════════════════════════════════════════════════════════
