@@ -546,14 +546,16 @@ export class ComercialAltaClientesComponent {
       .filter((s) => v === 'todas' || (v === 'pendientes' ? s.estado === 'credito_por_aprobar' || s.estado === 'lista_para_kepler' : s.estado === v))
       .filter((s) => coincideBusqueda(q, s.nombre_fiscal, s.rfc, s.folio, s.ficha.nombre, s.erp_customer_code));
   });
-  readonly conCoincidencia = computed(() => this.todas().filter((s) => s.coincidencias_kepler.length > 0).length);
+  /** De las que esperan alta, cuántas ya tienen una ficha con ese RFC en Kepler. */
+  readonly conCoincidencia = computed(
+    () => this.todas().filter((s) => s.estado === 'lista_para_kepler' && s.coincidencias_kepler.length > 0).length);
   readonly kpis = computed<MetricStripItem[]>(() => {
     const c = this.bandeja()?.conteo;
     if (!c) return [];
     return [
       { drill: 'credito_por_aprobar', label: 'Crédito por aprobar', value: c.credito_por_aprobar, format: 'number', tone: c.credito_por_aprobar ? 'warn' : 'default', sub: 'espera a Crédito y Cobranza' },
       { drill: 'lista_para_kepler', label: 'Por dar de alta en Kepler', value: c.lista_para_kepler, format: 'number',
-        sub: this.conCoincidencia() ? `${this.conCoincidencia()} ya tienen su clave en Kepler: falta ligarlas` : 'la Suite las da de alta' },
+        sub: this.conCoincidencia() ? `${this.conCoincidencia()} ya están en Kepler con ese RFC: lígalas` : 'la Suite las da de alta' },
       { drill: 'ligada', label: 'Ligadas a Kepler', value: c.ligada, format: 'number', sub: 'con su ficha en la Suite' },
     ];
   });
@@ -584,6 +586,13 @@ export class ComercialAltaClientesComponent {
       // `[ALC.7.6]` La Suite es quien da de alta: ligar quedó para la excepción —ya escrita y
       // esperando el maestro, o capturada a mano en Kepler—, no para el camino de todos los días.
       if (s.kepler?.escrita_el) return 'Ligar';
+      // ⛔ `[ALC.7.7]` Y la otra excepción: Kepler YA tiene una ficha con este RFC en su sucursal.
+      // Ofrecer «Dar de alta» ahí escribe una SEGUNDA ficha del mismo cliente, que es justo lo que
+      // esta fase existe para evitar, y nada río abajo lo frena (`bloqueoDeEscritura` no mira las
+      // coincidencias). Medido en prod el 2026-12-09: las 3 solicitudes listas traían su coincidencia
+      // —claves 10842, 10839 y 10838— y el botón decía «Dar de alta» en las 3. Dar de alta otra sigue
+      // siendo posible, pero abajo, con el aviso delante: aquí no es lo que se ofrece primero.
+      if (s.coincidencias_kepler.length) return 'Ligar';
       return 'Dar de alta';
     }
     return 'Ver';
