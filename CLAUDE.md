@@ -11,11 +11,11 @@
 
 Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-trabajamos-juntos-de-cualquier-tamaño). Lo mínimo:
 
-- **La ficha antes que el código**: acto, quién, cuándo, tamaño, datos, heredado, decisiones y rebanadas. El
+- **La ficha antes que el código**: acto, quién, cuándo, tamaño, datos, heredado, decisiones, rebanadas y pruebas. El
   **tamaño se cuenta** con las cinco preguntas del [método §A.5](docs/METODO_DE_TRABAJO.md#a5-el-tamaño-se-cuenta-no-se-supone); en lo mediano y lo grande no se escribe código sin el «sí» de Edgar.
 - **Cada rebanada recorre las capas C0 dato → C1 dominio → C2 API → C3 interfaz → C4 proceso**, delgada y
   verificada, antes de abrir la siguiente ([método §1](docs/METODO_DE_TRABAJO.md#1-las-capas--el-eje-que-secuencia);
-  experimento firmado el 2026-12-09, se revisa el 2027-01-08).
+  experimento firmado el 2026-12-09, se revisa el 2027-01-08), y **se prueba y se simula antes de que la use una persona**: en el CI o en una copia, nunca sobre lo vivo ([§A.3b](docs/METODO_DE_TRABAJO.md#a3b-probar-y-simular)).
 - **Una advertencia frena o se firma.** Un «NO MEDIDO» o «sin validación visual» de algo que va a uso real es un
   alto o una decisión de Edgar por escrito, nunca una nota.
 - **Terminado es haber mirado el resultado**: el CI completo por job, la pantalla con la cuenta del papel y en su
