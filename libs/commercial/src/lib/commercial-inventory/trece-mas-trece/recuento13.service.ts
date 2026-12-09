@@ -550,6 +550,9 @@ export class Recuento13Service {
       if (fila.status === 'cancelada') throw rechazoHttp('TAREA_CANCELADA');
       if (fila.status !== 'tomada' || fila.taken_by !== uid) throw rechazoHttp('TAREA_NO_ES_TUYA');
 
+      // ⭐ `[ICR.13+13.BARRIDO]` ANTES de reconstruir: lo que el barrido vio y el folio no tiene, se da de alta.
+      if (fila.list === 'barrido') await this.altaDeLoQueVioElBarrido(trx, countId, folio.warehouse_id, dto.vistos);
+
       const { l, a, r } = await reconstruir13(trx, countId);
       const idModelo = r.tareaDe.get(tareaId);
       if (!idModelo)
@@ -992,6 +995,43 @@ export class Recuento13Service {
   }
 
   // ── Piezas ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * ⛔ `[ICR.13+13.BARRIDO]` (2026-12-08, inventario real de La Piedad Abastos) **Un barrido no se rechaza entero por un
+   * producto que el folio no traía.** Desde `[ICR.13+13.BUSCA]` el buscador de la pantalla ofrece también el catálogo
+   * (lo movido de lugar), y el barrido mandaba ese producto: el servidor rechazaba TODO el barrido con «Ese producto no
+   * está en la lista del folio», sin decir cuál, y la persona no podía cerrarlo. Igual que una captura de «Contar»
+   * (`submitCount`), lo encontrado se da de alta con el teórico del LIBRO del almacén (0 si el libro no lo trae): es un
+   * sobrante legítimo. Sólo productos vivos del catálogo; lo demás sigue rechazándose abajo.
+   */
+  private async altaDeLoQueVioElBarrido(
+    trx: Knex.Transaction,
+    countId: string,
+    warehouseId: string | null,
+    vistos: HacerRecuento13Dto['vistos'],
+  ): Promise<void> {
+    if (!warehouseId || !Array.isArray(vistos) || !vistos.length) return;
+    const ids = [...new Set(vistos.map((v) => String(v?.product_id ?? '')).filter((p) => UUID.test(p)))];
+    if (!ids.length) return;
+    const ya = (await trx('commercial.inventory_count_items').where({ count_id: countId }).whereIn('product_id', ids).pluck('product_id')) as string[];
+    const faltan = ids.filter((id) => !ya.includes(id));
+    if (!faltan.length) return;
+    const vivos = (await trx('public.products').whereIn('id', faltan).whereNull('deleted_at').pluck('id')) as string[];
+    for (const pid of vivos) {
+      const libro = (await trx.raw(
+        'SELECT qty_stock_units FROM analytics.v_inventory_count_book WHERE warehouse_id = ? AND product_id = ? AND tenant_id = public.current_tenant_id()',
+        [warehouseId, pid],
+      )) as { rows?: { qty_stock_units: string | number | null }[] };
+      const teorico = Number(libro.rows?.[0]?.qty_stock_units ?? 0) || 0;
+      await trx.raw(
+        `INSERT INTO commercial.inventory_count_items (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status)
+         VALUES (public.current_tenant_id(), ?, ?, NULL, NULL, ?, 'pending')
+         ON CONFLICT (tenant_id, count_id, product_id) DO NOTHING`,
+        [countId, pid, teorico],
+      );
+    }
+    if (vivos.length) this.logger.log(`[ICR.13+13.BARRIDO] folio ${countId}: ${vivos.length} producto(s) que vio el barrido y el folio no traía, dados de alta.`);
+  }
 
   /** El barrido llega con `product_id` (lo que escanea la pantalla); el modelo habla de renglones del folio. */
   private vistosDelBarrido(
