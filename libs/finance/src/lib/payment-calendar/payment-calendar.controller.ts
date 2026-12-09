@@ -9,6 +9,8 @@ import {
 import type { AllocationRowLite, DayOrderRank, PrepararEnPartesDto } from './payment-calendar.service';
 import type { CfdiDelRenglon } from '@megadulces/contracts/finance/cfdi-factura';
 import { PaymentCalendarDocumentService } from './payment-calendar-document.service';
+// `[PGP.257]` Sólo tipos: el cuerpo es un tipo de contrato (con `import type` no hay metadato que Nest resuelva).
+import type { CorteEvidenciaHttp, CorteLiberacionRow, LiberarCorteBody } from '@megadulces/contracts';
 import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarPartido, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
@@ -48,6 +50,33 @@ export class PaymentCalendarController {
   @ApiOperation({ summary: 'Facturas de sucursal que vencen antes del corte del 1-oct-2026 y que Oficinas NUNCA registró: sin cargo del mismo acreedor por el importe o lo pendiente (±$1) en la 00 —salvo que su referencia tenga la serie de otra sucursal y otro número ([PGP.147])—, sin pago/anticipo de la 00 por el importe o lo pendiente, y sin nota, devolución o ajuste aplicado (un pago o anticipo de su propia sucursal no bloquea). Ésas se pueden programar; las demás siguen «por confirmar» (pueden estar pagadas desde Oficinas). Medido el 2026-11-18: 73 de 208 facturas, $1,471,894.74 pendientes.' })
   listCorteSueltas(): Promise<CorteSueltaRow[]> {
     return this.svc.listCorteSueltas();
+  }
+
+  /** `[PGP.257]` Por qué una factura sigue «por confirmar»: sus copias y pagos en Oficinas, lo aplicado y si ya se liberó. */
+  @Get('corte-evidencia')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.257] La evidencia de una factura «por confirmar»: copias y pagos de Oficinas del mismo acreedor por su importe o lo pendiente (±$1), lo aplicado (y si su documento se canceló en Kepler) y si ya se liberó.' })
+  corteEvidencia(@Query('entity_ref') entityRef: string): Promise<CorteEvidenciaHttp> {
+    return this.svc.corteEvidencia(entityRef);
+  }
+
+  /** `[PGP.257]` Las liberaciones vivas: la factura liberada y las copias de Oficinas que quedaron bloqueadas. */
+  @Get('corte-liberaciones')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.257] Las facturas «por confirmar» liberadas a mano (quién, cuándo, motivo) y las copias de Oficinas que cada una bloquea.' })
+  corteLiberaciones(): Promise<CorteLiberacionRow[]> {
+    return this.svc.corteLiberaciones();
+  }
+
+  /**
+   * `[PGP.257]` Libera a mano una factura «por confirmar» con su motivo; sus copias de Oficinas sin pagar quedan
+   * bloqueadas. Llave propia de Tesorería y Finanzas (`FINANCE_CORTE_LIBERAR`).
+   */
+  @Post('corte-liberaciones')
+  @RequirePermissions(Permission.FINANCE_CORTE_LIBERAR)
+  @ApiOperation({ summary: '[PGP.257] Libera una factura de sucursal «por confirmar» (corte del 1-oct) con su motivo. Sus copias de Oficinas sin pagar quedan bloqueadas para agendar. 409 si una copia ya está en un pago vivo; 400 sin motivo o sin confirmar cuando hay señal de que Oficinas ya la pagó.' })
+  liberarCorte(@Body() body: LiberarCorteBody, @Req() req: AuthedRequest): Promise<CorteLiberacionRow> {
+    return this.svc.liberarCorte(body, req.user?.username || 'sistema', req.user?.full_name || null);
   }
 
   /**
