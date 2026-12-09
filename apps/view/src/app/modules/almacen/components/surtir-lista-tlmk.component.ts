@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePickerModule } from 'primeng/datepicker';
 import type { SurtidorListaPedido, SurtidorListaResponse } from '@megadulces/contracts';
@@ -27,6 +27,8 @@ import {
   standalone: true,
   imports: [FormsModule, DatePickerModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // El calendario se cierra con Escape (aunque el foco siga en el botón) y al tocar fuera: abierto tapaba la lista.
+  host: { '(document:keydown.escape)': 'calAbierto.set(false)', '(document:click)': 'tocoFuera($event)' },
   template: `
     <section class="sl" aria-labelledby="sl-t">
       <!-- Lo que ya traes: arriba de todo y con el único botón de color. El servidor no deja traer dos. -->
@@ -52,7 +54,7 @@ import {
             <i class="pi sl-car" [class.pi-chevron-down]="!calAbierto()" [class.pi-chevron-up]="calAbierto()" aria-hidden="true"></i>
           </button>
           @if (calAbierto()) {
-            <div class="sl-cal" role="dialog" aria-label="Elegir el día de los pedidos" (keydown.escape)="calAbierto.set(false)">
+            <div class="sl-cal" role="dialog" aria-label="Elegir el día de los pedidos">
               <p-datepicker [inline]="true" [ngModel]="diaFecha()" (ngModelChange)="elegirFecha($event)"
                             [minDate]="minFecha()" [maxDate]="maxFecha" [firstDayOfWeek]="1">
                 <ng-template #date let-c>
@@ -98,7 +100,7 @@ import {
                       emptyHint="Cuando Crédito autorice un pedido de Telemarketing, aparece aquí." (retry)="cargar()">
         <div class="sl-tabla">
           <div class="sl-th" aria-hidden="true">
-            <span>Cliente</span><span>Folio</span><span class="sl-n">Productos</span><span class="sl-n">Importe con impuestos</span><span>Hora</span><span></span>
+            <span>Cliente</span><span>Folio</span><span class="sl-n">Productos</span><span class="sl-n">Con impuestos</span><span>Hora</span><span></span>
           </div>
           @for (g of grupos(); track g.vendedor) {
             <h3 class="sl-vend">{{ g.vendedor }} <span class="sl-num">· {{ g.pedidos.length }}</span></h3>
@@ -213,7 +215,7 @@ import {
     /* La tabla: renglones con separador (no tarjetas sueltas); en angosto, folio/importe bajan a una línea. */
     .sl-tabla { container-type: inline-size; background: var(--card-bg); border: 1px solid var(--border-color);
       border-radius: var(--r-md); overflow: hidden; }
-    .sl-th, .sl-fila { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem 5.5rem 9rem 4.5rem 8.5rem; gap: var(--sp-3);
+    .sl-th, .sl-fila { display: grid; grid-template-columns: minmax(0, 1fr) 4.75rem 4.5rem 6.5rem 3.75rem 6.5rem; gap: var(--sp-2);
       align-items: center; padding: 0 var(--sp-4); }
     .sl-th { min-height: 2.25rem; font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em;
       border-bottom: 1px solid var(--border-color); }
@@ -225,7 +227,8 @@ import {
     .sl-fila { min-height: 3.25rem; padding-block: var(--sp-2); border-bottom: 1px solid var(--border-color); }
     .sl-lista:last-child .sl-fila:last-child { border-bottom: 0; }
     .sl-cli { display: flex; flex-direction: column; min-width: 0; }
-    .sl-cli-n { font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* El cliente se lee entero (se parte en dos renglones si hace falta): es lo que el surtidor busca. */
+    .sl-cli-n { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
     .sl-nota-fila { font-size: var(--fs-xs); color: var(--text-main); }
     .sl-nota-off { color: var(--text-muted); }
     .sl-fol, .sl-hora { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
@@ -233,7 +236,7 @@ import {
     .sl-hora-atras { color: var(--warn-soft-fg); font-weight: var(--fw-bold); }
     .sl-m { display: none; }
     .sl-acc { justify-self: end; }
-    .sl-tomar { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 6rem;
+    .sl-tomar { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 5.5rem;
       min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); border: 1px solid var(--text-main); border-radius: var(--r-sm);
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); font-weight: var(--fw-bold); cursor: pointer; }
     .sl-tomar:not(:disabled):hover { background: var(--hover-bg); }
@@ -244,7 +247,6 @@ import {
       .sl-d { display: none; }
       .sl-m { display: block; grid-column: 1; font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
       .sl-acc { grid-column: 2; grid-row: 1 / span 3; }
-      .sl-cli-n { white-space: normal; }
     }
 
     .sl-otros summary { display: flex; align-items: center; min-height: var(--tap-min, 44px); font-size: var(--fs-sm);
@@ -257,6 +259,7 @@ import {
 })
 export class SurtirListaTlmkComponent {
   private readonly api = inject(PickingService);
+  private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly warehouseId = input.required<string>();
   /** El pedido que el padre está tomando (muestra «Tomando…» y frena los demás botones). */
@@ -328,6 +331,14 @@ export class SurtirListaTlmkComponent {
 
   fecha(f: string): string {
     return fechaLarga(f, this.hoy);
+  }
+
+  /** Un toque fuera del botón y del calendario lo cierra. */
+  tocoFuera(e: Event): void {
+    if (!this.calAbierto()) return;
+    const t = e.target as Node | null;
+    const wrap = this.el.nativeElement.querySelector('.sl-cal-wrap');
+    if (t && wrap && !wrap.contains(t) && t.isConnected) this.calAbierto.set(false);
   }
 
   verDia(f: string): void {

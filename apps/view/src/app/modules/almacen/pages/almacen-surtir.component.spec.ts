@@ -386,6 +386,23 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(Array.from(el().querySelectorAll('.sl-fila')).some((f) => f.textContent?.includes('Pendiente de ayer'))).toBe(false);
   });
 
+  it('[GP.ST.1] el calendario se cierra con Escape y al tocar fuera; tocar dentro NO lo cierra (negativa)', async () => {
+    await montar();
+    const abrir = (): void => { (el().querySelector('.sl-fecha') as HTMLButtonElement).click(); fix.detectChanges(); };
+    abrir();
+    expect(el().querySelector('.sl-cal')).not.toBeNull();
+    (el().querySelector('.sl-cal-ley') as HTMLElement).click();
+    fix.detectChanges();
+    expect(el().querySelector('.sl-cal')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fix.detectChanges();
+    expect(el().querySelector('.sl-cal')).toBeNull();
+    abrir();
+    (el().querySelector('.sl-t') as HTMLElement).click();
+    fix.detectChanges();
+    expect(el().querySelector('.sl-cal')).toBeNull();
+  });
+
   it('[GP.ST.1] NEGATIVA: sin pendientes de días anteriores no hay aviso de atrasados', async () => {
     await montar();
     expect(el().querySelector('.sl-atras')).toBeNull();
