@@ -1209,7 +1209,8 @@ export class Recuento13Service {
 
       // 4) La decisión por producto.
       const porClase: Record<string, number> = {};
-      const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null }[] = [];
+      // `[ICR.SEG.0.1]` La clase y lo contado según el modelo, en su columna: el seguimiento después del inventario sale de ahí.
+      const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null; clase: string; contado: number | null }[] = [];
       let ajustan = 0, confirmados = 0, salvedades = 0, neto = 0, sinCosto = 0;
       const mueven: Cierre13['mueven_por_clase'] = {};
       for (const x of renglones) {
@@ -1246,6 +1247,8 @@ export class Recuento13Service {
           ajuste: d.ajuste,
           accion: d.ajusta ? ACCION_AJUSTA_13 : ACCION_SALVEDAD_13,
           costo,
+          clase: d.clase,
+          contado: modelo ? Math.round(modelo.contado * 1000) / 1000 : null,
           nota: d.clase === 'E0' || d.clase === 'X'
             ? null
             : `[13+13 · ${d.clase}] ${d.ajusta ? 'Ajusta' : 'Salvedad, queda como Kepler'}: ${d.motivo}.${releidos.has(x.item_id) ? ` Tercer conteo releído (${releidos.get(x.item_id)}).` : ''}`,
@@ -1273,8 +1276,9 @@ export class Recuento13Service {
                   unit_cost = COALESCE(v.costo, i.unit_cost),
                   status = CASE WHEN v.final IS NOT NULL THEN 'resolved' ELSE i.status END,
                   notes = concat_ws(chr(10), NULLIF(i.notes, ''), v.nota),
+                  close_class = v.clase, close_counted_qty = v.contado,
                   updated_at = now(), updated_by = ?
-             FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, final numeric, ajuste numeric, accion text, costo numeric, nota text)
+             FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, final numeric, ajuste numeric, accion text, costo numeric, nota text, clase text, contado numeric)
             WHERE i.id = v.id AND i.count_id = ?`,
           [uid, JSON.stringify(filas), countId],
         );
