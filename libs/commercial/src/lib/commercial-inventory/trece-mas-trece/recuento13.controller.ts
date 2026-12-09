@@ -100,14 +100,15 @@ export class Recuento13Controller {
     lo confirmado queda como número final y lo demás como Kepler, con su salvedad; el folio pasa a `reconciled` y sus
     lotes para Kepler se generan aparte (`ajuste-kepler`). Dirección o `RECONCILIAR`; el servicio lo vuelve a exigir.
     Responde sólo totales (sin la cantidad de ningún producto).
+    `[O15.3]` `modo`: `solo_confirmado` (default) o `tal_cual` (Edgar, 2026-12-09); `simular: true` responde lo mismo sin escribir.
   */
   @SupervisorDelFolioPuede()
   @Post(':id/trece/cerrar')
   @UseGuards(SupervisorOAsignadoGuard)
   @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_RECONCILIAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
-  @ApiOperation({ summary: 'Cerrar el 13+13 con su ajuste: sólo lo confirmado mueve Kepler; lo demás queda como salvedad — ICR.13+13.O15' })
-  cerrar(@Param('id') id: string, @Req() req: ConClaves): Promise<Cierre13> {
-    return this.service.cerrarConAjuste(id, tieneClaveDeCierre(req));
+  @ApiOperation({ summary: 'Cerrar el 13+13 con su ajuste: sólo lo confirmado, o tal cual salió el inventario (modo); simular no escribe — ICR.13+13.O15' })
+  cerrar(@Param('id') id: string, @Req() req: ConClaves, @Body() dto: { modo?: string; simular?: boolean }): Promise<Cierre13> {
+    return this.service.cerrarConAjuste(id, tieneClaveDeCierre(req), { modo: dto?.modo, simular: dto?.simular === true });
   }
 
   /*

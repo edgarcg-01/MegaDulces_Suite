@@ -42,7 +42,7 @@ import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
 import { InventoryCountService, SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
 import { costosDelInventario } from '../costo-del-inventario';
-import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo } from './cierre-con-ajuste';
+import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
 import { repetir } from './repeticion';
 import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
 import { candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
@@ -94,12 +94,17 @@ export const CODIGOS_CIERRE_13 = {
   sinActa: 'CIERRE_SIN_ACTA',
   yaCerrado: 'FOLIO_YA_CERRADO',
   prueba: 'CIERRE_FOLIO_DE_PRUEBA',
+  /** `[O15.3]` El modo no es uno de `MODOS_DE_CIERRE` (400). */
+  modo: 'CIERRE_MODO_INVALIDO',
+  /** `[O15.3]` «Tal cual» pide saber qué se vendió después del corte y no se pudo medir (409): no se adivina. */
+  ventaNoMedida: 'CIERRE_VENTA_NO_MEDIDA',
 } as const;
 
 /** `[ICR.13+13.O15]` Lo que devuelve el cierre: cuántos productos mueven Kepler y cuántos quedan como salvedad. */
 export interface Cierre13 {
   folio: string;
-  status: 'reconciled';
+  /** `reconciled` al cerrar; `ready_to_reconcile` en una simulación (`[O15.3]`), que no cambia el folio. */
+  status: 'reconciled' | 'ready_to_reconcile';
   /** Productos confirmados (A1 + B) con ajuste distinto de cero: los que mueven Kepler. */
   ajustan: number;
   /** Confirmados (A1 + B), con o sin diferencia. */
@@ -113,6 +118,17 @@ export interface Cierre13 {
   sin_costo: number;
   /** `[ICR.13+13.TIENDA]` Terceros conteos tomados antes de la suma de bodega, y cómo se leyeron. */
   terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
+  /** `[O15.3]` Con qué regla se cerró (o se simuló). */
+  modo: ModoDeCierre;
+  /** `[O15.3]` `true` = no se escribió nada: es lo que el cierre haría. */
+  simulado: boolean;
+  /** `[O15.3]` Lo que mueve Kepler, por clase: productos con ajuste distinto de cero y su neto a costo confiable, SIN IVA. */
+  mueven_por_clase: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
+  /**
+   * `[O15.3]` La venta después del corte (tickets de mostrador de Kepler en la sucursal del almacén), con la que «tal
+   * cual» deja como Kepler lo que nadie encontró pero se vendió. `medida: false` en «sólo lo confirmado» (no se usa).
+   */
+  venta_tras_corte: { medida: boolean; ultimo_ticket: string | null };
 }
 
 /** `[ICR.13+13.O15]` El cierre como lo ve el panel. */
@@ -1098,10 +1114,15 @@ export class Recuento13Service {
    * del ajuste en el folio. ⛔ No escribe existencia ni toca Kepler: eso lo hacen los lotes (`ajuste-kepler`), aparte.
    * Un folio de prueba no se cierra (lo leería el ciclo ABC como contado); se cancela.
    */
-  async cerrarConAjuste(countId: string, tieneClave: boolean): Promise<Cierre13> {
+  async cerrarConAjuste(countId: string, tieneClave: boolean, opciones: { modo?: string | null; simular?: boolean | null } = {}): Promise<Cierre13> {
     const uid = this.userId();
     if (!tieneClave)
       throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_CIERRE_13.sinClave, message: 'El folio lo cierra Dirección o quien concilia inventarios.' });
+    // `[O15.3]` El modo lo dice quien cierra; sin decirlo, «sólo lo confirmado» (la regla de siempre).
+    const modo = (opciones.modo ?? 'solo_confirmado') as ModoDeCierre;
+    if (!MODOS_DE_CIERRE.includes(modo))
+      throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: CODIGOS_CIERRE_13.modo, message: `El cierre es «${MODOS_DE_CIERRE.join('» o «')}».` });
+    const simular = opciones.simular === true;
     return this.tk.run(async (trx: Knex.Transaction) => {
       await trx.raw(`SET LOCAL statement_timeout = '120s'`);
       const folio = await this.folio13(trx, countId, false);
@@ -1150,6 +1171,7 @@ export class Recuento13Service {
       // 3) Lo que el modelo no sabe: el teórico, la equivalencia de unidad y los empaques (criba E25).
       const { rows: renglones } = (await trx.raw(
         `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
+                NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
                 COALESCE(p.nombre, p.description) AS descripcion,
                 ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia,
                 -- [O15.1] La misma clave que lee el ajuste (ajuste-kepler): sin ella, Kepler no recibe el renglón.
@@ -1158,7 +1180,7 @@ export class Recuento13Service {
            LEFT JOIN catalog.products p ON p.id = i.product_id
           WHERE i.count_id = ?`,
         [countId],
-      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; descripcion: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; descripcion: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
       const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
       const empaque = new Map<string, { dos: number | null; tres: number | null }>();
       const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
@@ -1172,10 +1194,24 @@ export class Recuento13Service {
       }
       const costos = f.warehouse_id ? await costosDelInventario(trx, f.warehouse_id, pids) : new Map();
 
+      // 3b) `[O15.3]` «Tal cual»: lo que nadie encontró y se vendió después del corte se queda como Kepler. Sin poder
+      //     medirlo, no se cierra en este modo (no se adivina; regla 11).
+      let venta: { medida: boolean; ultimo_ticket: string | null; vendidos: Set<string> } = { medida: false, ultimo_ticket: null, vendidos: new Set() };
+      if (modo === 'tal_cual') {
+        const buscados = renglones.filter((x) => x.sku && tal.get(x.item_id)?.cajon === 'buscar').map((x) => x.sku as string);
+        venta = await this.ventaTrasCorte(trx, countId, buscados);
+        if (!venta.medida)
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.ventaNoMedida,
+            message: 'No se sabe qué se vendió después del corte: no han llegado tickets de la tienda posteriores al corte. Puedes cerrar con «Sólo lo confirmado».',
+          });
+      }
+
       // 4) La decisión por producto.
       const porClase: Record<string, number> = {};
       const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null }[] = [];
       let ajustan = 0, confirmados = 0, salvedades = 0, neto = 0, sinCosto = 0;
+      const mueven: Cierre13['mueven_por_clase'] = {};
       for (const x of renglones) {
         const kepler = x.expected_qty == null ? null : Number(x.expected_qty);
         const modelo = tal.get(x.item_id) ?? null;
@@ -1183,7 +1219,8 @@ export class Recuento13Service {
         const d = decidirAlCierre({
           kepler, modelo, sin_equivalencia: x.sin_equivalencia === true, sin_clave: x.sin_clave === true,
           factores: factoresDeEmpaque(x.descripcion, e?.dos ?? null, e?.tres ?? null),
-        });
+          vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
+        }, modo);
         porClase[d.clase] = (porClase[d.clase] ?? 0) + 1;
         const c = x.product_id ? costos.get(x.product_id) : undefined;
         const costo = c?.usable ? c.costo : null;
@@ -1192,8 +1229,15 @@ export class Recuento13Service {
           confirmados++;
           if (d.ajuste !== 0) {
             ajustan++;
-            if (costo != null) neto += d.ajuste * costo;
-            else sinCosto++;
+            const g = (mueven[d.clase] ??= { productos: 0, neto_sin_iva: 0, sin_costo: 0 });
+            g.productos++;
+            if (costo != null) {
+              neto += d.ajuste * costo;
+              g.neto_sin_iva += d.ajuste * costo;
+            } else {
+              sinCosto++;
+              g.sin_costo++;
+            }
           }
         } else if (conDiferencia || d.clase === 'D') salvedades++;
         filas.push({
@@ -1207,6 +1251,17 @@ export class Recuento13Service {
             : `[13+13 · ${d.clase}] ${d.ajusta ? 'Ajusta' : 'Salvedad, queda como Kepler'}: ${d.motivo}.${releidos.has(x.item_id) ? ` Tercer conteo releído (${releidos.get(x.item_id)}).` : ''}`,
         });
       }
+
+      for (const g of Object.values(mueven)) g.neto_sin_iva = Math.round(g.neto_sin_iva * 100) / 100;
+      const cuenta = (como: string) => [...releidos.values()].filter((x) => x === como).length;
+      const resumen = {
+        folio: folio.folio, ajustan, confirmados, salvedades, por_clase: porClase,
+        neto_sin_iva: Math.round(neto * 100) / 100, sin_costo: sinCosto,
+        terceros_releidos: { con_bodega: cuenta('con_bodega'), tal_cual: cuenta('tal_cual'), ambiguos: cuenta('ambigua') },
+        modo, mueven_por_clase: mueven, venta_tras_corte: { medida: venta.medida, ultimo_ticket: venta.ultimo_ticket },
+      };
+      // `[O15.3]` La simulación responde lo mismo y no escribe nada: el folio sigue esperando su cierre.
+      if (simular) return { ...resumen, status: 'ready_to_reconcile' as const, simulado: true };
 
       // 5) Una sola sentencia para los renglones (3,287 en INV-2026-00027).
       if (filas.length) {
@@ -1231,14 +1286,64 @@ export class Recuento13Service {
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
         updated_at: trx.fn.now(), updated_by: uid,
       });
-      const cuenta = (como: string) => [...releidos.values()].filter((x) => x === como).length;
-      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste: ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades; ${JSON.stringify(porClase)}`);
-      return {
-        folio: folio.folio, status: 'reconciled' as const, ajustan, confirmados, salvedades, por_clase: porClase,
-        neto_sin_iva: netoR, sin_costo: sinCosto,
-        terceros_releidos: { con_bodega: cuenta('con_bodega'), tal_cual: cuenta('tal_cual'), ambiguos: cuenta('ambigua') },
-      };
+      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades; ${JSON.stringify(porClase)}`);
+      return { ...resumen, status: 'reconciled' as const, simulado: false };
     });
+  }
+
+  /**
+   * `[ICR.13+13.O15.3]` Qué productos (de `skus`) se vendieron en mostrador DESPUÉS del corte del folio: tickets
+   * `U-D-10` del kárdex de Kepler (`kepler_ods.kdij`) en la sucursal y el almacén del folio (`warehouses.kepler_code`),
+   * con la hora de captura del documento (`kdm1.c69`, HH:MM). Un ticket del día del corte sin hora cuenta como
+   * posterior: en la duda, el producto existe y se queda como Kepler.
+   *
+   * `medida` es `false` si no hay de dónde medir: sin `kepler_code`, sin las tablas del ODS, o sin NINGÚN ticket de la
+   * sucursal después del corte (un ODS detenido se leería como «nadie compró nada»).
+   */
+  private async ventaTrasCorte(trx: Knex.Transaction, countId: string, skus: readonly string[]): Promise<{ medida: boolean; ultimo_ticket: string | null; vendidos: Set<string> }> {
+    const nada = { medida: false, ultimo_ticket: null, vendidos: new Set<string>() };
+    const { rows: hay } = (await trx.raw(
+      `SELECT to_regclass('kepler_ods.kdij') IS NOT NULL AND to_regclass('kepler_ods.kdm1') IS NOT NULL AS ok`,
+    )) as { rows: { ok: boolean }[] };
+    if (!hay[0]?.ok) return nada;
+    const { rows: ctx } = (await trx.raw(
+      // La hora del corte como la lee el ajuste (`ajuste-kepler`): `cut_at`, o la apertura del folio si no la tiene
+      // (más temprano: cuenta más venta como posterior, y en la duda el producto se queda como Kepler).
+      `SELECT btrim(w.kepler_code) AS suc,
+              (x.corte AT TIME ZONE 'America/Mexico_City')::date::text AS dia,
+              to_char(x.corte AT TIME ZONE 'America/Mexico_City', 'HH24:MI') AS hora
+         FROM commercial.inventory_counts c
+         JOIN commercial.warehouses w ON w.id = c.warehouse_id
+         CROSS JOIN LATERAL (SELECT COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AS corte) x
+        WHERE c.id = ?`,
+      [countId],
+    )) as { rows: { suc: string | null; dia: string; hora: string }[] };
+    const k = ctx[0];
+    if (!k?.suc) return nada;
+    // Los tickets de mostrador de la sucursal después del corte, con su hora.
+    const tickets = `
+      SELECT btrim(j.c3) AS sku, j.c10::date AS dia, NULLIF(btrim(m.c69), '') AS hora
+        FROM kepler_ods.kdij j
+        LEFT JOIN kepler_ods.kdm1 m ON m.sucursal = j.sucursal AND m.c1 = j.sucursal AND m.c2 = j.c4 AND m.c3 = j.c5
+             AND btrim(m.c4::text) = btrim(j.c6::text) AND btrim(m.c5::text) = btrim(j.c7::text) AND m.c6 = j.c8
+       WHERE j.sucursal = :suc AND btrim(j.c1) = :suc AND btrim(j.c4) = 'U' AND btrim(j.c5) = 'D' AND btrim(j.c6::text) = '10'
+         AND j.c10 >= :dia::date`;
+    const despues = `(t.dia > :dia::date OR COALESCE(t.hora, '99:99') >= :hora)`;
+    const { rows: ult } = (await trx.raw(
+      `SELECT max(t.dia::text || ' ' || COALESCE(t.hora, '')) AS ultimo FROM (${tickets}) t WHERE ${despues}`,
+      { suc: k.suc, dia: k.dia, hora: k.hora },
+    )) as { rows: { ultimo: string | null }[] };
+    const ultimo = ult[0]?.ultimo ?? null;
+    if (!ultimo) return nada;
+    const vendidos = new Set<string>();
+    if (skus.length) {
+      const { rows } = (await trx.raw(
+        `SELECT DISTINCT t.sku FROM (${tickets} AND btrim(j.c3) = ANY(:skus::text[])) t WHERE ${despues}`,
+        { suc: k.suc, dia: k.dia, hora: k.hora, skus: [...skus] },
+      )) as { rows: { sku: string }[] };
+      for (const x of rows) vendidos.add(x.sku);
+    }
+    return { medida: true, ultimo_ticket: ultimo.trim(), vendidos };
   }
 
   /** `[ICR.13+13.TIENDA]` La bodega precapturada de cada renglón (la misma suma que `bodegaDelRenglon`, para todos a la vez). */

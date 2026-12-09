@@ -18,7 +18,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { ComercialService, type BuscadorProducto, type InventoryAssignment, type InventoryRackBoard } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
 import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
-import { TreceMasTreceApi, type Estado13, type Teorico13 } from '../components/trece-mas-trece.api';
+import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
@@ -32,6 +32,8 @@ import {
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { moneyShort } from '../../../shared/util/money.util';
+import { RadioButtonModule } from 'primeng/radiobutton';
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **El supervisor del 13+13** — `/almacen/inventory/sessions/:id/trece`. Diseño escrito antes de
@@ -63,7 +65,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -135,10 +137,10 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                   el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
                 <!-- [ICR.13+13.F.S] Lo que no se terminó quedó escrito al firmar: se lee aquí, tal cual. -->
                 @if (fi.con_salvedades && fi.salvedades) { <p class="t13-v-det t13-salv-txt">Salvedades: {{ fi.salvedades }}</p> }
-                <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste: sólo lo confirmado mueve Kepler. -->
+                <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste. [O15.3] Quien cierra escoge cómo, viendo lo que mueve cada forma. -->
                 @if (e.cierre; as ci) {
                   @if (ci.cerrado) {
-                    <p class="t13-v-det"><b>Folio cerrado.</b> Sólo lo confirmado pasa al ajuste para Kepler; lo demás se quedó como Kepler.</p>
+                    <p class="t13-v-det"><b>Folio cerrado.</b> Lo que no pasó al ajuste se quedó como Kepler.</p>
                     @if (tieneSupervisar()) {
                       <a [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']" class="t13-liga t13-v-liga">Ver el ajuste <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
                     } @else {
@@ -146,13 +148,27 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                     }
                   } @else if (ci.puede_cerrar) {
                     @if (confirmarCierre()) {
+                      <!-- [O15.3] Las dos formas, con lo que cada una mueve en Kepler. Ninguna viene escogida: el cierre no se deshace. -->
+                      <fieldset class="t13-modos" [disabled]="cerrando()">
+                        <legend>¿Qué pasa al ajuste?</legend>
+                        @for (op of opcionesDeCierre(); track op.modo) {
+                          <div class="t13-modo">
+                            <p-radiobutton [inputId]="'t13-modo-' + op.modo" name="t13-modo" [value]="op.modo" [ngModel]="modoCierre()"
+                                           (ngModelChange)="modoCierre.set($event)" [disabled]="!op.disponible" />
+                            <label [for]="'t13-modo-' + op.modo">
+                              <span class="t13-modo-tit">{{ op.titulo }}</span>
+                              @for (l of op.lineas; track $index) { <span class="t13-gris">{{ l }}</span> }
+                            </label>
+                          </div>
+                        }
+                      </fieldset>
                       <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del folio">
-                        <span class="t13-gris">Sólo lo confirmado pasa al ajuste; lo demás se queda como Kepler. El folio no se reabre.</span>
-                        <p-button label="Cerrar ahora" icon="pi pi-check" [loading]="cerrando()" [disabled]="cerrando()" (onClick)="cerrarFolio()" />
+                        <span class="t13-gris">El folio no se reabre.</span>
+                        <p-button label="Cerrar ahora" icon="pi pi-check" [loading]="cerrando()" [disabled]="cerrando() || !modoCierre()" (onClick)="cerrarFolio()" />
                         <p-button label="Todavía no" [text]="true" [disabled]="cerrando()" (onClick)="confirmarCierre.set(false)" />
                       </div>
                     } @else {
-                      <p-button label="Cerrar con ajuste" icon="pi pi-lock" (onClick)="confirmarCierre.set(true)" styleClass="t13-v-btn" />
+                      <p-button label="Cerrar con ajuste" icon="pi pi-lock" (onClick)="abrirCierre()" styleClass="t13-v-btn" />
                     }
                   } @else if (ci.motivo) {
                     <p class="t13-gris">{{ ci.motivo }}</p>
@@ -548,6 +564,11 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-salv textarea { width: 100%; }
       .t13-salv .t13-motivos { margin-top: var(--sp-2); }
       .t13-salv-txt { white-space: pre-line; }
+      .t13-modos { border: 0; margin: var(--sp-3) 0 var(--sp-2); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+      .t13-modos legend { padding: 0; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+      .t13-modo { display: flex; gap: var(--sp-2); align-items: flex-start; min-height: 44px; }
+      .t13-modo label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+      .t13-modo-tit { color: var(--text-main); font-size: var(--fs-body); font-weight: 600; }
       /* [ICR.PB.4] Intacto y Roto, separados: se tocan de pie frente al anaquel. Los 44 px en táctil, abajo (.t13 .p-button). */
       .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
@@ -791,6 +812,51 @@ export class ComercialInventoryTreceComponent {
   /** `[ICR.13+13.O15]` Cerrar con el ajuste: primero se confirma, después se manda. */
   readonly confirmarCierre = signal(false);
   readonly cerrando = signal(false);
+  /** `[O15.3]` La forma escogida; `null` hasta que la persona escoge (el cierre no se deshace). */
+  readonly modoCierre = signal<ModoDeCierre13 | null>(null);
+  /** `[O15.3]` Lo que haría cada forma, simulado por el servidor al abrir la confirmación. */
+  readonly simulacion = signal<Partial<Record<ModoDeCierre13, { r: Cierre13 | null; motivo: string | null }>>>({});
+  /** `[O15.3]` Las dos formas de cerrar, en palabras, con lo que mueve cada una. */
+  readonly opcionesDeCierre = computed(() => {
+    const sim = this.simulacion();
+    const prod = (n: number) => `${n.toLocaleString('es-MX')} producto${n === 1 ? '' : 's'}`;
+    const neto = (n: number) => `${n > 0 ? '+' : ''}${moneyShort(n)} sin IVA`;
+    const op = (modo: ModoDeCierre13, titulo: string, extra: (r: Cierre13) => string[]) => {
+      const x = sim[modo];
+      if (!x) return { modo, titulo, disponible: false, lineas: ['Calculando…'] };
+      if (!x.r) return { modo, titulo, disponible: false, lineas: [x.motivo ?? 'No se pudo calcular.'] };
+      const sinCosto = x.r.sin_costo ? ` (${prod(x.r.sin_costo)} sin costo no suman)` : '';
+      return { modo, titulo, disponible: true, lineas: [`Cambian en Kepler ${prod(x.r.ajustan)}: ${neto(x.r.neto_sin_iva)}${sinCosto}.`, ...extra(x.r)] };
+    };
+    return [
+      op('solo_confirmado', 'Sólo lo confirmado', () => ['Lo demás se queda como Kepler.']),
+      op('tal_cual', 'Tal cual salió el inventario', (r) => {
+        const aCero = r.mueven_por_clase?.['D']?.productos ?? 0;
+        const vendidos = r.por_clase['DV'] ?? 0;
+        const altas = r.por_clase['CX'] ?? 0;
+        const quedan = [vendidos ? `${prod(vendidos)} que se vendieron después del corte` : '', altas ? `${prod(altas)} con diferencia de más de 50 %` : ''].filter(Boolean);
+        return [
+          `A cero, ${prod(aCero)} que nadie encontró.`,
+          ...(quedan.length ? [`Se quedan como Kepler ${quedan.join(' y ')}.`] : []),
+        ];
+      }),
+    ];
+  });
+  /** `[O15.3]` Abre la confirmación y pide al servidor lo que haría cada forma (sin escribir nada). */
+  abrirCierre(): void {
+    this.modoCierre.set(null);
+    this.simulacion.set({});
+    this.confirmarCierre.set(true);
+    for (const modo of ['solo_confirmado', 'tal_cual'] as const) {
+      this.api
+        .cerrar(this.countId, modo, true)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (r) => this.simulacion.update((s) => ({ ...s, [modo]: { r, motivo: null } })),
+          error: (e) => this.simulacion.update((s) => ({ ...s, [modo]: { r: null, motivo: motivoHttp(e, 'calcular el cierre') } })),
+        });
+    }
+  }
   /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
   readonly confirmarFirma = signal(false);
   readonly firmando = signal(false);
@@ -901,10 +967,11 @@ export class ComercialInventoryTreceComponent {
   /** `[ICR.13+13.F]` Firma el acta. El servidor decide (capitán o Dirección, acta que cumple, motor al día); aquí sólo se dice. */
   /** `[ICR.13+13.O15]` Cierra el folio con su ajuste. El botón se apaga en el primer toque (doble toque = un cierre). */
   cerrarFolio(): void {
-    if (this.cerrando()) return;
+    const modo = this.modoCierre();
+    if (this.cerrando() || !modo) return;
     this.cerrando.set(true);
     this.api
-      .cerrar(this.countId)
+      .cerrar(this.countId, modo)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {

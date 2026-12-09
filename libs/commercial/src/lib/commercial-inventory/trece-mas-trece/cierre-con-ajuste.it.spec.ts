@@ -13,6 +13,8 @@
  *
  * ⛔ Sólo base LOCAL (`TP_IT_DB`), en una base DESECHABLE que se borra al terminar.
  * ⚠️ No se ejercen los guards: la clave llega como el booleano que el controlador saca de `request.user.permissions`.
+ *
+ * `[O15.3]` Y el modo «tal cual» (Edgar, 2026-12-09), en un segundo folio: lo no encontrado a cero, salvo lo vendido.
  */
 import type { Knex } from 'knex';
 import { TenantKnexService } from '@megadulces/platform-core';
@@ -220,5 +222,100 @@ suite('[ICR.13+13.O15] El cierre del 13+13 con su ajuste (servicio real, base de
     // `[O15.1]` El renglón sin clave no bloqueó la generación (la prueba de arriba generó) y queda declarado.
     expect(res.bloqueos).toEqual([]);
     expect(res.declarado.some((d) => d.includes('sin clave de Kepler'))).toBe(true);
+  });
+  /**
+   * `[ICR.13+13.O15.3]` El modo «tal cual» (Edgar, 2026-12-09): lo no encontrado va a cero, salvo lo que se vendió
+   * después del corte. Otro folio K2 con dos productos que nadie contó: uno sin venta (a cero) y uno con un ticket de
+   * mostrador posterior al corte en el kárdex de Kepler (se queda). Controles negativos: sin ningún ticket posterior
+   * no se cierra en este modo (no se adivina) y simular no escribe nada.
+   */
+  describe('[ICR.13+13.O15.3] «tal cual»', () => {
+    let t: ResultadoDelPiso;
+    const CERO = 'SIM-CERO';
+    const VENDIDO = 'SIM-VENDIDO';
+    const filasDe = () =>
+      base.knex('commercial.inventory_count_items as i')
+        .leftJoin('catalog.products as p', 'p.id', 'i.product_id')
+        .where('i.count_id', t.contexto.folio)
+        .select('i.id', base.knex.raw('COALESCE(p.sku, i.product_sku) AS sku'), 'i.expected_qty', 'i.final_qty', 'i.adjustment_qty', 'i.adjustment_action', 'i.notes') as Promise<Renglon[]>;
+    const edgar = () => sesion(base.knex, t.contexto.usuario['edgar']).recuento;
+
+    beforeAll(async () => {
+      t = await correrEscenario(base.knex, k2('K2C-tal'));
+      await base.knex('commercial.inventory_counts').where({ id: t.contexto.folio }).update({ captain_user_id: t.contexto.usuario['cap'] });
+      await sesion(base.knex, t.contexto.usuario['cap']).recuento.firmarActa(t.contexto.folio, false);
+      for (const [nombre, sku] of [['SIM a cero', CERO], ['SIM vendido después del corte', VENDIDO]]) {
+        const [prod] = (await base.knex.raw(
+          `INSERT INTO catalog.products (id, tenant_id, brand_id, nombre, sku, unit_sale, cost_base)
+           SELECT gen_random_uuid(), tenant_id, brand_id, ?, ?::varchar, unit_sale, cost_base FROM catalog.products WHERE id = ?
+           RETURNING id`, [nombre, sku, t.contexto.productoDe[A]])).rows as { id: string }[];
+        await base.knex.raw(
+          `INSERT INTO commercial.inventory_count_items
+           SELECT (jsonb_populate_record(i, jsonb_build_object(
+                     'id', gen_random_uuid(), 'product_id', ?::uuid, 'product_sku', ?::text, 'expected_qty', 9,
+                     'count_1', NULL, 'counted_by_1', NULL, 'counted_at_1', NULL, 'count_2', NULL, 'counted_by_2', NULL, 'counted_at_2', NULL,
+                     'count_3', NULL, 'counted_by_3', NULL, 'counted_at_3', NULL, 'final_qty', NULL, 'variance', NULL, 'reason_code', NULL,
+                     'resolved_by', NULL, 'adjustment_qty', NULL, 'adjustment_action', NULL, 'notes', NULL,
+                     'count_1_unit', NULL, 'count_1_factor', NULL, 'count_2_unit', NULL, 'count_2_factor', NULL, 'count_3_unit', NULL, 'count_3_factor', NULL))).*
+             FROM commercial.inventory_count_items i WHERE i.count_id = ? LIMIT 1`,
+          [prod.id, sku, t.contexto.folio]);
+      }
+      await base.knex('commercial.inventory_counts').where({ id: t.contexto.folio }).update({ cut_at: base.knex.raw(`now() - interval '1 hour'`) });
+    }, 240_000);
+
+    it('un modo que no existe se rechaza (400) y nada cambia', async () => {
+      expect(await codigo(edgar().cerrarConAjuste(t.contexto.folio, true, { modo: 'todo_a_cero' }))).toBe(CODIGOS_CIERRE_13.modo);
+      expect((await base.knex('commercial.inventory_counts').where({ id: t.contexto.folio }).first('status')).status).toBe('ready_to_reconcile');
+    });
+
+    it('⛔ sin ningún ticket de la sucursal después del corte, «tal cual» no cierra (409): no adivina qué se vendió', async () => {
+      expect(await codigo(edgar().cerrarConAjuste(t.contexto.folio, true, { modo: 'tal_cual' }))).toBe(CODIGOS_CIERRE_13.ventaNoMedida);
+      expect((await filasDe()).filter((x) => x.adjustment_action != null)).toEqual([]);
+    });
+
+    it('simular dice lo que haría y no escribe nada', async () => {
+      // El ticket de mostrador del producto vendido, mañana (después del corte), en la sucursal del almacén del folio.
+      const { kc } = (await base.knex.raw(
+        `SELECT w.kepler_code AS kc FROM commercial.inventory_counts c JOIN commercial.warehouses w ON w.id = c.warehouse_id WHERE c.id = ?`,
+        [t.contexto.folio])).rows[0] as { kc: string };
+      await base.knex('kepler_ods.kdij').insert({
+        sucursal: kc, c1: kc, c2: 0, c3: VENDIDO, c4: 'U', c5: 'D', c6: 10, c7: 1, c8: 'SIMV1', c9: 1,
+        c10: base.knex.raw(`(now() + interval '1 day')::date`), c11: 1, c12: 'PZA', c13: 1,
+      });
+      const sim = await edgar().cerrarConAjuste(t.contexto.folio, true, { modo: 'tal_cual', simular: true });
+      expect(sim).toMatchObject({ simulado: true, modo: 'tal_cual', status: 'ready_to_reconcile', venta_tras_corte: { medida: true } });
+      expect(sim.por_clase['DV']).toBe(1);
+      expect(sim.mueven_por_clase['D']?.productos).toBeGreaterThanOrEqual(1);
+      expect((await base.knex('commercial.inventory_counts').where({ id: t.contexto.folio }).first('status')).status).toBe('ready_to_reconcile');
+      expect((await filasDe()).filter((x) => x.adjustment_action != null)).toEqual([]);
+    });
+
+    it('cierra: lo no encontrado sin venta va a cero; lo vendido después del corte se queda como Kepler', async () => {
+      const res = await edgar().cerrarConAjuste(t.contexto.folio, true, { modo: 'tal_cual' });
+      expect(res).toMatchObject({ simulado: false, modo: 'tal_cual', status: 'reconciled' });
+      const filas = await filasDe();
+      const cero = filas.find((x) => x.sku === CERO)!;
+      expect(cero).toMatchObject({ adjustment_action: 'ajusta' });
+      expect(Number(cero.final_qty)).toBe(0);
+      expect(Number(cero.adjustment_qty)).toBe(-9);
+      expect(cero.notes).toContain('[13+13 · D] Ajusta');
+      const vendido = filas.find((x) => x.sku === VENDIDO)!;
+      expect(vendido).toMatchObject({ final_qty: null, adjustment_action: 'no_ajusta_recuento' });
+      expect(Number(vendido.adjustment_qty)).toBe(0);
+      expect(vendido.notes).toContain('[13+13 · DV]');
+      expect(res.por_clase['DV']).toBe(1);
+      expect(Object.values(res.por_clase).reduce((n, x) => n + x, 0)).toBe(filas.length);
+    });
+
+    it('⛔ los lotes para Kepler llevan lo que va a cero y NO lo vendido', async () => {
+      await sesion(base.knex, t.contexto.usuario['edgar']).ajuste.generar(t.contexto.folio);
+      const lineas = (await base.knex('commercial.inventory_adjustment_batch_lines as l')
+        .join('commercial.inventory_adjustment_batches as b', 'b.id', 'l.batch_id')
+        .where('b.count_id', t.contexto.folio)
+        .whereIn('b.documento', ['N-A-30', 'N-D-30'])
+        .select('b.documento', 'l.sku', 'l.cantidad')) as { documento: string; sku: string; cantidad: string }[];
+      expect(lineas.filter((x) => x.sku === CERO).map((x) => [x.documento, Number(x.cantidad)])).toEqual([['N-D-30', 9]]);
+      expect(lineas.map((x) => x.sku)).not.toContain(VENDIDO);
+    });
   });
 });
