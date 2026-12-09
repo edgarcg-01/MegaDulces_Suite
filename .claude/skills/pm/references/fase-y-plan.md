@@ -37,7 +37,7 @@ Buscar antes: `ls docs/IMPLEMENTACION/FASES | grep -i <tema>` y
 
 ## 2. Al terminar el doc
 
-- Fila en el roadmap de `CLAUDE.md` (sin fila no existe) — al pasar a 🔨, con dueño y cierre comprometido.
+- Fila en el estado de las fases (arriba de `00_ROADMAP_FASES_DETALLE.md`, entre marcadores; vivía en `CLAUDE.md` hasta el 2026-12-09) (sin fila no existe) — al pasar a 🔨, con dueño y cierre comprometido.
 - Items en `01_TRACKER_PROGRESO.md` bajo una sección de la fase, con enlace al plan.
 - Si se tomó una decisión técnica: ADR en `02_DECISIONES_ARQUITECTURA.md`.
 - Decirle al PM: qué firma necesita, qué se midió, qué quedó NO MEDIDO y qué se propone pasar a ⏸️.

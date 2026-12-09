@@ -12,6 +12,10 @@
 > grande que sea, en base a nuestra experiencia»*. **Se lee entera antes de generar cualquier cosa**:
 > código, pantalla o documento. Vale para Claude y para cada dev con su Claude. El resto de este archivo
 > ordena las fases; esta sección ordena cada pieza de trabajo.
+>
+> Desde el 2026-12-09 las reglas 10 a 26 de `CLAUDE.md` que cita esta sección se fundieron en sus 16 leyes
+> (ADR-134); la equivalencia, regla por regla, está en
+> [`HISTORIA_DE_LAS_REGLAS.md`](HISTORIA_DE_LAS_REGLAS.md#2026-12-09--las-26-reglas-se-funden-en-16-leyes).
 
 ### A.1 Por qué
 
@@ -55,7 +59,8 @@ Son los mismos para un rótulo y para un módulo; lo que cambia con el tamaño e
    venían de reglas sin decidir; quién recuenta cuando no hay más gente se decidió a las 2 pm, con el
    inventario ya abierto.*
 4. **Construir por rebanadas.** Una rebanada es lo mínimo que una persona puede usar de verdad y decir si
-   le sirve; la siguiente se construye cuando la anterior ya se usó. Antes de cada una se listan los
+   le sirve, y **recorre las cinco capas, de C0 a C4** (§1); la siguiente se construye cuando la anterior ya
+   se usó. Antes de cada una se listan los
    comportamientos que hereda de lo que ya existe, se prueba la combinación (regla 26) y se busca la
    lección ya escrita de su tema (regla 22). *Cifra: cinco errores del 8-dic vivían en la frontera con
    piezas viejas, y «Recontar» no heredó la unidad que «Contar» ya cumplía.*
@@ -195,6 +200,19 @@ Lo que falta para que deje de ser una intención (regla 12):
   sello lo exige, o deja de llamarse así; y su rojo le llega a una persona con nombre el mismo día.
 - `[MET.PRECEDENTE.10]`: nada pide el «Miré: …» de A.8 al cerrar una sesión o un item.
 
+Y lo que trajo la investigación del 2026-12-09, firmado por Edgar (D1–D5, ADR-134):
+- `[MET.PRECEDENTE.12]`: en la sesión que implementa, push y editar una prueba que ya existe piden
+  confirmación; las pruebas y las listas de excepciones quedan fuera de su alcance (ley 16).
+- `[MET.PRECEDENTE.13]`: la batería contra base real entra al sello y cuenta los casos que corrieron. Antes, cada
+  rojo de hoy se lee y se arregla o se declara deuda con nombre (une a `[MET.PRECEDENTE.9]`).
+- `[MET.PRECEDENTE.14]`: más reglas por carpeta, el MCP de PrimeNG y un lint de diseño con su lista de
+  excepciones, que sólo baja (leyes 10 y 14).
+- `[MET.PRECEDENTE.15]`: un solo tipo para el dinero y la cantidad, y pruebas de propiedades y de mutación sobre lo
+  que cambia en inventario y finanzas (leyes 2, 4 y 16).
+- `[MET.PRECEDENTE.16]`: las 72 vistas que leen tablas con RLS como superusuario pasan a `security_invoker`, con una
+  prueba que corre con el rol de la app (ley 8). Antes del segundo tenant.
+- `[MET.PRECEDENTE.17]`: la revisión del experimento de las rebanadas de C0 a C4, el 2027-01-08.
+
 ---
 
 ## 0. Por qué — lo que se midió el 2026-10-14
@@ -215,9 +233,20 @@ Lo que falta para que deje de ser una intención (regla 12):
 
 ---
 
-## 1. Las cuatro capas — el eje que secuencia
+## 1. Las capas — el eje que secuencia
 
-Una fase **no sube de capa hasta que la de abajo está verificada**. Esto explica directo los 330 🧪: pantallas construidas sobre datos que nunca cerraron.
+**Cada rebanada recorre las cinco capas, de C0 a C4, delgada y verificada, antes de abrir la siguiente; dentro de
+la rebanada, una capa no sube hasta que la de abajo está verificada.** Esto explica los 330 🧪: pantallas
+construidas sobre datos que nunca cerraron.
+
+> **Cambió el 2026-12-09** (Edgar, D3; ADR-134). Del 2026-10-14 a ese día la regla se aplicaba **a lo ancho de la
+> fase**: toda la C0, luego toda la C1, y así. Eso reproduce la construcción horizontal: el 13+13 llegó a su día
+> con capas enteras verificadas y pantallas que nadie había usado con su papel. Con agentes, el lote tiende a
+> crecer y la estabilidad a caer (DORA 2024 y 2025; un estudio de Carnegie Mellon sobre proyectos que adoptaron un
+> asistente midió más advertencias y más complejidad); el contrapeso que todas las fuentes repiten es la rebanada
+> fina con un terminado que se ejecuta. ⚠️ **Es un experimento**: la evidencia a favor de las rebanadas es
+> indirecta, sin estudio controlado. Se revisa el 2027-01-08 (`[MET.PRECEDENTE.17]`) con dos cifras: cuántas
+> rebanadas llegaron a C4 y cuántos 🧪 salieron.
 
 | Capa | Qué es | Está verificada cuando… |
 |---|---|---|
@@ -225,6 +254,7 @@ Una fase **no sube de capa hasta que la de abajo está verificada**. Esto explic
 | **C1 · Dominio** | `libs/<dominio>` — regla de negocio y tipos en `libs/contracts` | La regla tiene prueba que la ejerce; si cambiaste un tipo de `contracts`, **recorriste todos sus consumidores, plantillas incluidas** |
 | **C2 · API** | Endpoint NestJS, permiso, `tenant_id` + RLS | ⛔ Si **escribe**: una prueba lo ejerció **contra base real con el payload que manda la pantalla**. El permiso es una CLAVE (ADR-054). Nunca la laptop contra prod |
 | **C3 · UI** | Pantalla Angular | Skill `diseno` cargada **antes**, `npm run check:pantalla -- <módulo>` **antes y después** sin fallas nuevas, sidebar + permiso propio, carga **<500 ms** |
+| **C4 · Proceso** | La persona del papel, en su equipo | Lo usó la persona de cada papel, con su cuenta, en su equipo (el teléfono, si es de piso) y con datos reales; lo nuevo se apaga por sucursal; alguien **miró el resultado** (§A.8) |
 
 **Regla de la capa:** si C0 no está arbitrada, **no se escribe C3**. El dato que no se pudo verificar **se declara** (`status: 'unknown'`, `measured: false`) — nunca se dibuja como cero ni como verde (ADR-056).
 
@@ -237,7 +267,7 @@ Toda fase declara, **antes de la primera línea de código**, en la cabecera de 
 ```
 OBJETIVO: <una frase: qué cambia para quién>
 MÉTRICA:  <nombre del número> — HOY: <valor medido, con fecha> → META: <valor> para <fecha>
-CAPA TOPE: C0 | C1 | C2 | C3
+CAPA TOPE: C0 | C1 | C2 | C3 | C4
 ÁREA:      Comercial | Finanzas | Logística | RH | Plataforma | Trade
 DUEÑO:     <nombre>
 ```
@@ -414,8 +444,8 @@ qué cambió cada persona, por día y por tarjeta. Nadie escribe dos veces.
 |---|---|---|---|
 | 0 | **Ficha** | ⬜ | La ficha de §A.4, firmada por Edgar (desde el 2026-12-08) |
 | 1 | **Objetivo** | ⬜ | El bloque de §2 completo, con el «HOY» medido |
-| 2 | **Plan** | ⬜ | Doc de fase desde [`_PLANTILLA_FASE.md`](IMPLEMENTACION/FASES/_PLANTILLA_FASE.md) + **fila en el roadmap de `CLAUDE.md`**. Sin fila no existe |
-| 3 | **Capas** | 🔨 | Items del tracker agrupados por C0→C3, en ese orden |
+| 2 | **Plan** | ⬜ | Doc de fase desde [`_PLANTILLA_FASE.md`](IMPLEMENTACION/FASES/_PLANTILLA_FASE.md) + **fila en el estado de las fases** (arriba de [`00_ROADMAP_FASES_DETALLE.md`](IMPLEMENTACION/00_ROADMAP_FASES_DETALLE.md), entre marcadores; vivía en `CLAUDE.md` hasta el 2026-12-09). Sin fila no existe |
+| 3 | **Capas** | 🔨 | Items del tracker agrupados por rebanada, y dentro de cada una por C0→C4, en ese orden |
 | 4 | **Ejecución** | 🔨 | Commit con pathspec por item cerrado, `feat([XX.N]): …` |
 | 5 | **Aterrizaje** | 🧪→🚀 | CI verde → `ci-green` → `auto-deploy.sh`. Migraciones una por una |
 | 6 | **Cierre** | ✅ | La Definición de Terminado de §5, completa |
@@ -431,7 +461,7 @@ Una fase se marca ✅ sólo cuando:
 3. **Todo endpoint que escribe fue ejercido** por una prueba contra base real con el payload de la pantalla. ⛔ Cero filas por defecto es indistinguible de cero filas por desuso — descartar el defecto antes de culpar a la gente.
 4. **Toda compuerta nueva se rompió a propósito una vez** y se verificó el rojo. Un gate sin prueba negativa es una intención.
 5. **Todo primitivo genérico inventado vive en `libs/` compartido** o quedó como deuda **con nombre** en el tracker (ADR-056).
-6. **Tracker, `03_LOG_REVISIONES.md` y el roadmap de `CLAUDE.md` reflejan el estado real**, y la decisión técnica relevante tiene su ADR.
+6. **Tracker, `03_LOG_REVISIONES.md` y el estado de las fases del roadmap reflejan el estado real**, y la decisión técnica relevante tiene su ADR.
 7. **Está en prod y ya lo usó la persona que lo va a usar** (§A, desde el 2026-12-08), o está escrito explícitamente **por qué no** y qué falta.
 8. **Ninguna advertencia abierta** (2026-12-08). Cada «NO MEDIDO», «sin validación visual» o riesgo que dejó la fase es un **candado que frena** o una **decisión del PM por escrito** que lo asume; y cada lección de su bitácora apunta a la **estructura** que la hace cumplir (pieza en `libs/`, candado o prueba con el caso real). Lo que sólo quedó escrito cuenta como no hecho. Ver §5b.
 
@@ -457,7 +487,7 @@ advertencia con un alto, y con una fecha fija cada advertencia se vuelve negocia
 que se le diagnosticó al producto en Yurécuaro —«los controles avisaban en vez de frenar»—, viviendo en la
 forma de trabajar.
 
-**Las reglas que salen de aquí** (la 21 a la 26 de `CLAUDE.md`):
+**Las reglas que salen de aquí** (la 21 a la 26 de `CLAUDE.md`; desde el 2026-12-09, fundidas en sus leyes y en «Nunca» 10 y 11):
 
 | # | Regla | Cómo se cumple en una fase |
 |---|---|---|
