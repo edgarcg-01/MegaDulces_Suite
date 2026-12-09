@@ -61,6 +61,15 @@ const TOMABLES = LISTAS_13.filter((x) => x !== 'barrido_hallazgo') as string[];
  * demás tareas siguen en la base, intactas. ⛔ Deuda con nombre: es una lista fija por folio; lo correcto es que el
  * capitán lo decida desde el panel (y un acta «con salvedades» que declare lo que no se hizo).
  */
+/**
+ * ⚠️ `[ICR.13+13.TIENDA]` (Edgar, 2026-12-08 20:10, INV-2026-00027) **El tercer conteo cuenta sólo la tienda.** La bodega
+ * se precapturó en cajas cerradas y es la verdad (opción B, `[ICR.PB.6]`): quien hace el tercer conteo cuenta lo de
+ * tienda y el servidor le SUMA lo capturado en bodega (zona `B`, capturas vivas del primer conteo, en la unidad de
+ * Kepler) antes de dárselo al modelo, que compara totales. Sin esto, contar sólo tienda borraba la bodega del final.
+ * ⛔ Deuda con nombre: lista fija por folio; lo correcto es que el capitán lo elija y que la pantalla lo diga.
+ */
+const TERCERO_SOLO_TIENDA: ReadonlySet<string> = new Set(['f120f398-e77e-4401-b71a-22061046b4c3']);
+
 const SOLO_LO_QUE_MUEVE_EL_NUMERO: Readonly<Record<string, readonly string[]>> = {
   'f120f398-e77e-4401-b71a-22061046b4c3': ['tercer_conteo'],
 };
@@ -603,7 +612,14 @@ export class Recuento13Service {
               })),
             );
         } else {
-          const n = numero(dto.cantidad, 'cantidad');
+          let n = numero(dto.cantidad, 'cantidad');
+          // `[ICR.13+13.TIENDA]` Lo que se anotó es la tienda; la bodega (precaptura) se suma aquí.
+          if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) {
+            const tienda = n;
+            const bodega = await this.bodegaDelRenglon(trx, countId, tareaId);
+            n = tienda + bodega;
+            this.logger.log(`[ICR.13+13.TIENDA] folio ${countId}: tercer conteo ${tareaId} = tienda ${tienda} + bodega ${bodega} = ${n}.`);
+          }
           r.folio.recontar(uid, idModelo, n, a.minuto(ahora));
           await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
         }
@@ -1046,6 +1062,25 @@ export class Recuento13Service {
       );
     }
     if (vivos.length) this.logger.log(`[ICR.13+13.BARRIDO] folio ${countId}: ${vivos.length} producto(s) que vio el barrido y el folio no traía, dados de alta.`);
+  }
+
+  /**
+   * `[ICR.13+13.TIENDA]` Lo capturado en BODEGA (zona `B`) del producto de la tarea, en la unidad de Kepler: capturas
+   * vivas del primer conteo (las que nadie deshizo). Es lo mismo que el modelo suma como primer conteo de esos niveles.
+   */
+  private async bodegaDelRenglon(trx: Knex.Transaction, countId: string, tareaId: string): Promise<number> {
+    const { rows } = (await trx.raw(
+      `SELECT COALESCE(SUM(l.quantity_native), 0)::float8 AS bodega
+         FROM commercial.inventory_count_recounts rc
+         JOIN commercial.inventory_count_scan_log l ON l.count_id = rc.count_id AND l.item_id = rc.item_id
+         JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+        WHERE rc.id = ? AND rc.count_id = ? AND l.slot = 'count_1' AND b.zona = 'B'
+          AND l.capture_kind <> 'undo' AND l.quantity_native IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u
+                           WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)`,
+      [tareaId, countId],
+    )) as { rows: { bodega: number }[] };
+    return Number(rows[0]?.bodega ?? 0) || 0;
   }
 
   /** El barrido llega con `product_id` (lo que escanea la pantalla); el modelo habla de renglones del folio. */
