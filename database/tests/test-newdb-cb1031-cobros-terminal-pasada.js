@@ -18,6 +18,7 @@
  *   E. `en_duda` se retoma (y la tienda gana: `cedido` con SU folio); un `escribiendo` fresco no se toca, ni lo
  *      retoman dos pasadas a la vez (el reclamo exige los intentos, no sólo el estado); uno
  *      abandonado sí.
+ *   K. `[CB.103.7]` La corrección del corte cobrado de más: la pasada la intenta una vez por plan y deja su huella.
  *   F. La lectura (`leerEstado`): cuenta lo que hizo la Suite, y el cobro de la Suite NO detiene su día —NEGATIVA: el
  *      mismo cobro capturado por la tienda sí lo detiene—. `[CB.103.2]`: el efectivo que la tienda teclea al corte desde
  *      la cuenta de terminal no lo detiene (CONTROL: rotulado «tarjeta», sí), y un cobro por la SUMA de dos depósitos sí
@@ -90,8 +91,9 @@ function hechosDe(ids, extra = {}) {
       { sucursal: SUC, dia: '2026-11-28', caja: '1', folio: '50', tarjeta: extra.tarjeta50 || 1000, cerrado: true },
       { sucursal: SUC, dia: '2026-11-28', caja: '2', folio: '51', tarjeta: 500.5, cerrado: true },
       { sucursal: SUC, dia: '2026-11-30', caja: '3', folio: '52', tarjeta: 400, cerrado: true },
+      ...(extra.turnosExtra || []),
     ],
-    cortes: [corte('0000101', 1, 50, extra.importe101 || 1000, extra.aplicaciones101 || []), corte('0000102', 2, 51, 500.5), corte('0000103', 3, 52, 400)],
+    cortes: [corte('0000101', 1, 50, extra.importe101 || 1000, extra.aplicaciones101 || []), corte('0000102', 2, 51, extra.importe102 || 500.5, extra.aplicaciones102 || []), corte('0000103', 3, 52, 400), ...(extra.cortesExtra || [])],
     cobros: extra.cobros || [],
     descargaHasta: new Map([['9001', '2026-12-05']]),
     claveDe: new Map([['9001', 'BCO9001']]),
@@ -374,11 +376,135 @@ function escritorDeGuion() {
       ok(rj.cortes_cobrados_de_mas.length === 1 && /corte 0000101 \(Caja 1-50\)/.test(rj.cortes_cobrados_de_mas[0])
         && /de más por \$500\.00/.test(rj.cortes_cobrados_de_mas[0]) && /0000903 por \$1000\.00/.test(rj.cortes_cobrados_de_mas[0]) && rj.cobros_dobles.length === 0,
         '[CB.103.6] CONTROL: la Suite aplicó 500 de tarjeta y la tienda el corte completo (1,000) → la pasada nombra el corte, cuánto pasa y los dos folios', rj);
+      // La pantalla lee lo mismo, con el día del corte por el arqueo, y sólo los días de venta del rango.
+      const ej = await leerEstado(dep, '2026-11-15', HOY);
+      const cj = ej.vigia.cortes_cobrados_de_mas;
+      ok(cj && cj.length === 1 && cj[0].corte === '0000101' && cj[0].dia_venta === '2026-11-28' && cj[0].de_mas_con_impuestos === 500
+        && cj[0].folios_suite.join() === '0000777' && cj[0].cobros_de_la_tienda.length === 1 && cj[0].cobros_de_la_tienda[0].folio === '0000903'
+        && cj[0].cobros_de_la_tienda[0].aplicado_con_impuestos === 1000,
+        '[CB.103.6] CONTROL: la lectura de la pantalla trae el corte, su día de venta, lo de más y los dos documentos', cj);
+      const ejFuera = await leerEstado(dep, '2026-11-29', HOY);
+      ok(Array.isArray(ejFuera.vigia.cortes_cobrados_de_mas) && ejFuera.vigia.cortes_cobrados_de_mas.length === 0,
+        '[CB.103.6] NEGATIVA: un corte del 28-nov no sale en un rango que empieza el 29 (el lector lo evalúa, la pantalla no lo publica)', ejFuera.vigia);
       extra = { aplicaciones101: [ap('0000777', 'SUITE', 500, 'SUITE-DT-x'), ap('0000903', 'CAJERA', 500, 'EFECTIVO')] };
       const rj2 = await correrPasada(dep, HOY);
       ok(rj2.cortes_cobrados_de_mas.length === 0,
         '[CB.103.6] NEGATIVA: si la tienda aplica sólo el efectivo, el corte cuadra y no se avisa', rj2);
+      const ej2 = await leerEstado(dep, '2026-11-15', HOY);
+      ok(ej2.vigia.cortes_cobrados_de_mas.length === 0, '[CB.103.6] NEGATIVA: tampoco en la pantalla', ej2.vigia);
       extra = {};
+
+      // ── K. [CB.103.7] La Suite corrige el corte cobrado de más: mueve lo que sobra a la caja del mismo día que debe ──
+      const TR = 'finance.bank_terminal_corte_reassignments';
+      if (!(await trx.raw('SELECT to_regclass(?) t', [TR])).rows[0].t) {
+        noMedido(`la base no tiene ${TR} (falta la migración 20261209152412): la corrección no se probó contra Postgres`);
+      } else {
+        const pedidosR = [];
+        const guionR = [];
+        let reasignadorOn = true;
+        esc.configuracionReasignador = (s) => ({ encendida: reasignadorOn && s === SUC, motivos: [] });
+        esc.reasignarCorteDeMas = async (x) => { pedidosR.push(x); const g = guionR.shift(); if (!g) throw new Error('el guion del reasignador está vacío'); return g; };
+        // La tienda aplicó su efectivo (0000903) al corte completo de la caja 1 encima de la tarjeta de la Suite (0000777),
+        // y el mismo cobro a la caja 2, que quedó debiendo 900.50.
+        const deMas = (aplicado101) => ({
+          aplicaciones101: [ap('0000777', 'SUITE', 500, 'SUITE-DT-x'), ap('0000903', 'CAJERA', aplicado101, 'EFECTIVO')],
+          importe102: 1000.5, aplicaciones102: [ap('0000903', 'CAJERA', 100, 'EFECTIVO')],
+        });
+        const filaR = async () => (await trx(TR).where({ tenant_id: T, kepler_branch: SUC, cobro_folio: '0000903' }).orderBy('created_at')
+          .select('status', 'amount', 'from_corte', 'to_corte', 'from_applied_before', 'to_applied_before', 'from_balance_before', 'from_balance_after',
+            'to_balance_after', 'kepler_poliza', 'note', 'attempts', 'next_at')).map((x) => ({ ...x, next_at: x.next_at ? new Date(x.next_at).toISOString() : null }));
+        extra = deMas(1000);
+        a(1000);
+        guionR.push({ estado: 'reasignado', poliza: 55, tabla: 'kdc22611', desde: { corte: '0000101', antes: -500, despues: 0 }, hacia: { corte: '0000102', antes: 900.5, despues: 400.5 } });
+        const rk = await correrPasada(dep, HOY);
+        const p0 = pedidosR[0];
+        ok(pedidosR.length === 1 && p0.folioTienda === '0000903' && p0.monto === 500 && p0.desde.corte === '0000101' && p0.desde.aplicado === 1000
+          && p0.hacia.corte === '0000102' && p0.hacia.aplicado === 100 && p0.diaVenta === '2026-11-28',
+          '[CB.103.7] CONTROL: la pasada pide mover 500 del 0000903 del corte 0000101 a la caja 2 (0000102), del mismo día', pedidosR);
+        ok(rk.cortes_corregidos.length === 1 && /movió \$500\.00 del U-A-5 0000903/.test(rk.cortes_corregidos[0]) && rk.cortes_cobrados_de_mas.length === 0,
+          '[CB.103.7] lo corregido sale como corregido y ya no como «cobrado de más»', rk);
+        const k1 = await filaR();
+        ok(k1.length === 1 && k1[0].status === 'reasignado' && k1[0].amount === '500.00' && k1[0].from_applied_before === '1000.00'
+          && k1[0].to_applied_before === '100.00' && Number(k1[0].from_balance_before) === -500 && Number(k1[0].from_balance_after) === 0
+          && Number(k1[0].to_balance_after) === 400.5 && k1[0].kepler_poliza === 55 && /0000903/.test(k1[0].note || ''),
+          '[CB.103.7] la huella queda en la bitácora: cuánto, de qué cobro, los dos cortes, el antes y el después y la póliza', k1);
+        // El mismo plan (Kepler todavía no se lee corregido) no se intenta dos veces.
+        guionR.push({ estado: 'rechazado', motivo: 'no debía llamarse', reintentable: false });
+        await correrPasada(dep, HOY);
+        ok(pedidosR.length === 1, '[CB.103.7] NEGATIVA: el mismo plan ya reasignado no se vuelve a pedir', pedidosR.length);
+        guionR.length = 0;
+
+        // Rechazo sin reintento: otro plan (la tienda cambió lo aplicado), se guarda y no se repite.
+        extra = deMas(1100);
+        guionR.push({ estado: 'rechazado', motivo: 'Las aplicaciones cambiaron desde que se leyeron', reintentable: false });
+        const rk2 = await correrPasada(dep, HOY);
+        const k2 = (await filaR()).find((x) => x.from_applied_before === '1100.00');
+        ok(pedidosR.length === 2 && k2 && k2.status === 'rechazado' && k2.next_at === null && /cambiaron/.test(k2.note || '')
+          && rk2.cortes_cobrados_de_mas.length === 1 && rk2.fallas.some((x) => /0000101: no se corrigió/.test(x)),
+          '[CB.103.7] NEGATIVA: un rechazo sin reintento queda en la bitácora, se grita, y el corte sigue «cobrado de más»', { k2, rk2 });
+        await correrPasada(dep, HOY);
+        ok(pedidosR.length === 2, '[CB.103.7] NEGATIVA: un plan rechazado sin reintento no se vuelve a pedir', pedidosR.length);
+
+        // Rechazo pasajero: se reintenta después de 10 minutos, no antes.
+        extra = deMas(1200);
+        guionR.push({ estado: 'rechazado', motivo: 'could not obtain lock', reintentable: true });
+        await correrPasada(dep, HOY);
+        let k3 = (await filaR()).find((x) => x.from_applied_before === '1200.00');
+        ok(k3 && k3.status === 'rechazado' && k3.next_at === new Date(T0 + 1010 * 60_000).toISOString(),
+          '[CB.103.7] un rechazo pasajero queda con su reintento a los 10 minutos', k3);
+        a(1005);
+        await correrPasada(dep, HOY);
+        ok(pedidosR.length === 3, '[CB.103.7] NEGATIVA: antes de su reintento no se vuelve a pedir', pedidosR.length);
+        a(1011);
+        guionR.push({ estado: 'reasignado', poliza: 56, tabla: 'kdc22611', desde: { corte: '0000101', antes: -500, despues: 0 }, hacia: { corte: '0000102', antes: 900.5, despues: 400.5 } });
+        await correrPasada(dep, HOY);
+        k3 = (await filaR()).find((x) => x.from_applied_before === '1200.00');
+        ok(pedidosR.length === 4 && k3.status === 'reasignado' && k3.attempts === 2 && k3.next_at === null && k3.kepler_poliza === 56,
+          '[CB.103.7] CONTROL: pasado su reintento se pide otra vez, y el renglón suma el intento y queda reasignado', k3);
+
+        // Apagado: no se pide nada y el corte sigue avisándose.
+        extra = deMas(1300);
+        reasignadorOn = false;
+        const rk5 = await correrPasada(dep, HOY);
+        ok(pedidosR.length === 4 && rk5.cortes_cobrados_de_mas.length === 1 && rk5.cortes_corregidos.length === 0,
+          '[CB.103.7] NEGATIVA: con el reasignador apagado no se pide nada y el corte sigue «cobrado de más»', rk5);
+        // La pantalla dice quién lo corrige: apagado → la tienda, con el porqué; encendido y con plan → la Suite.
+        const ck1 = (await leerEstado(dep, '2026-11-15', HOY)).vigia.cortes_cobrados_de_mas;
+        ok(ck1 && ck1.length === 1 && ck1[0].correccion.por === 'tienda' && /apagada/.test(ck1[0].correccion.motivo || ''),
+          '[CB.103.7] NEGATIVA: con el reasignador apagado la pantalla dice que lo corrige la tienda, y por qué', ck1);
+        reasignadorOn = true;
+        const ck2 = (await leerEstado(dep, '2026-11-15', HOY)).vigia.cortes_cobrados_de_mas;
+        ok(ck2 && ck2.length === 1 && ck2[0].correccion.por === 'suite' && ck2[0].correccion.motivo === null,
+          '[CB.103.7] CONTROL: encendido y con plan, la pantalla dice que lo corrige la Suite sola', ck2);
+
+        // Sin plan (la caja 2 no tiene el mismo cobro): no se pide nada.
+        reasignadorOn = true;
+        extra = { ...deMas(1400), aplicaciones102: [ap('0000904', 'CAJERA', 100, 'EFECTIVO')] };
+        await correrPasada(dep, HOY);
+        ok(pedidosR.length === 4, '[CB.103.7] NEGATIVA: sin una caja del mismo día con el mismo cobro, no se pide nada', pedidosR.length);
+        const ck3 = (await leerEstado(dep, '2026-11-15', HOY)).vigia.cortes_cobrados_de_mas;
+        ok(ck3 && ck3.length === 1 && ck3[0].correccion.por === 'tienda' && /mismo cobro/.test(ck3[0].correccion.motivo || ''),
+          '[CB.103.7] NEGATIVA: sin plan, aunque esté encendido, la pantalla dice que lo corrige la tienda y por qué la Suite no pudo', ck3);
+
+        // Dos cortes de más del mismo día con el mismo cobro: si el primero se rechaza, el segundo no se intenta en esa pasada
+        // (se armó contando con lo que movía el primero).
+        extra = { ...deMas(1500),
+          cortesExtra: [{ sucursal: SUC, folio: '0000104', referencia: 'Caja 4-53', importe: 700, estatus: '', aplicaciones: [ap('0000778', 'SUITE', 300, 'SUITE-DT-y'), ap('0000903', 'CAJERA', 700, 'EFECTIVO')] }],
+          turnosExtra: [{ sucursal: SUC, dia: '2026-11-28', caja: '4', folio: '53', tarjeta: 300, cerrado: true }] };
+        guionR.push({ estado: 'rechazado', motivo: 'Kepler dijo que no', reintentable: false });
+        guionR.push({ estado: 'reasignado', poliza: 57, tabla: 'kdc22611', desde: { corte: '0000104', antes: -300, despues: 0 }, hacia: { corte: '0000102', antes: 900.5, despues: 600.5 } });
+        const antesDos = pedidosR.length;
+        await correrPasada(dep, HOY);
+        ok(pedidosR.length === antesDos + 1 && pedidosR[antesDos].desde.corte === '0000101',
+          '[CB.103.7] NEGATIVA: si se rechaza el primer plan de un cobro, el siguiente del MISMO cobro no se intenta en esa pasada', pedidosR.slice(antesDos));
+        guionR.length = 0;
+
+        // app_runtime no borra la huella.
+        ok(/permission|permiso/i.test(await falla((tt) => tt(TR).where({ tenant_id: T }).del()) || ''),
+          '[CB.103.7] app_runtime no puede borrar la bitácora de las correcciones');
+        delete esc.configuracionReasignador; delete esc.reasignarCorteDeMas;
+        extra = {};
+      }
       esc.encendidas = [SUC];
       extra = {};
       // [CB.104] El lector evalúa cinco días de cada lado; la lectura publica SÓLO el rango pedido. Hasta el 28-nov: el día
