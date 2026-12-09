@@ -669,14 +669,29 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
   // ── [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez ─────────────────────────────
   const actaQueCumple = (): Estado13['acta'] => ({
     cumple: true,
-    condiciones: [1, 2, 3, 4, 5].map((numero) => ({ numero, nombre: `Condición ${numero}`, medida: true, cumple: true, detalle: 'bien' })),
+    condiciones: ([1, 2, 3, 4, 5] as const).map((numero) => ({ numero, nombre: `Condición ${numero}`, medida: true, cumple: true, detalle: 'bien' })),
     exactitud: { medida: true, inferior: 0.97, verificados: 13, sin_verificar: 0, universo: 13, muestra: { aciertos: 13, revisados: 13 } },
   });
   const sinFirmar = (o: Partial<NonNullable<Estado13['firma']>> = {}): NonNullable<Estado13['firma']> => ({
-    firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: true, motivo: null, capitan: 'Carlos', ...o,
+    firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: true, motivo: null, capitan: 'Carlos',
+    puede_firmar_con_salvedades: false, con_salvedades: false, salvedades: null, ...o,
   });
   const firmada: NonNullable<Estado13['firma']> = {
     firmada: true, firmado_por: 'Edgar', firmado_en: '2026-12-08T18:30:00.000Z', como: 'direccion', puede_firmar: false, motivo: null, capitan: 'Carlos',
+    puede_firmar_con_salvedades: false, con_salvedades: false, salvedades: null,
+  };
+  // [ICR.13+13.F.S] Dirección, con el acta que no cumple: puede cerrarla escribiendo por qué.
+  const SALV = 'Se cierra sin los recuentos pendientes; lo no recontado se queda como Kepler.';
+  const conSalvedades = (): NonNullable<Estado13['firma']> =>
+    sinFirmar({ puede_firmar: false, motivo: 'El acta todavía no cumple sus 5 condiciones.', puede_firmar_con_salvedades: true });
+  const firmadaConSalvedades: NonNullable<Estado13['firma']> = { ...firmada, con_salvedades: true, salvedades: SALV };
+  // El campo recién abierto recibe de ngModel su valor inicial un microtask después del render: se espera antes de teclear.
+  const escribir = async (f: { nativeElement: HTMLElement; detectChanges: () => void; whenStable: () => Promise<unknown> }, valor: string): Promise<void> => {
+    await f.whenStable();
+    const area = f.nativeElement.querySelector('#t13-salv-in') as HTMLTextAreaElement;
+    area.value = valor;
+    area.dispatchEvent(new Event('input'));
+    f.detectChanges();
   };
 
   it('[F] con el acta que cumple y quien puede firmar: «Firmar el acta» pide confirmar, y con doble toque manda UNA firma y relee', async () => {
@@ -743,6 +758,111 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(f)).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos');
     expect(texto(f)).not.toContain('El acta todavía no cumple sus 5 condiciones.');
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
+    expect(boton(f, 'Firmar con salvedades')).toBeUndefined(); // el capitán, o quien no tiene la clave de Dirección
+  });
+
+  it('⭐ [F.S] Dirección cierra el acta que no cumple: escribe por qué, «Firmar ahora» espera 10 letras, y con doble toque manda UNA firma con su texto', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    expect(texto(f)).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos'); // lo primero sigue siendo lo que falta
+    expect(boton(f, 'Firmar el acta')).toBeUndefined();
+    // Una sola acción principal: el tercer conteo va primero y la firma con salvedades después, en secundario.
+    const botones = [...f.nativeElement.querySelectorAll('button')].map((b) => (b.textContent ?? '').trim());
+    expect(botones.indexOf('Hacer un tercer conteo')).toBeGreaterThanOrEqual(0);
+    expect(botones.indexOf('Hacer un tercer conteo')).toBeLessThan(botones.indexOf('Firmar con salvedades'));
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/acta/firmar')).length).toBe(0); // abrir sólo pregunta
+    expect(boton(f, 'Hacer un tercer conteo')).toBeUndefined(); // con el campo abierto, «Firmar ahora» es la única principal
+    expect(texto(f)).toContain('Por qué se cierra sin cumplir');
+    expect(texto(f)).toContain('Faltan 10 letras.');
+    expect(texto(f)).toContain('Se cierra el conteo y lo que falta queda escrito en el acta. No cambia la existencia.');
+    expect((f.nativeElement.querySelector('#t13-salv-in') as HTMLElement).getAttribute('aria-describedby')).toBe('t13-salv-ayuda');
+    expect(boton(f, 'Firmar ahora')!.disabled).toBe(true); // sin texto
+    await escribir(f, '   corto     '); // 5 letras con espacios a las orillas: el servidor las quita, aquí también
+    expect(texto(f)).toContain('Faltan 5 letras.');
+    expect(boton(f, 'Firmar ahora')!.disabled).toBe(true);
+    await escribir(f, `  ${SALV}  `);
+    const si = boton(f, 'Firmar ahora')!;
+    expect(si.disabled).toBe(false);
+    si.click();
+    si.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/acta/firmar`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.body).toEqual({ salvedades: SALV });
+    rs[0].flush(firmadaConSalvedades);
+    expect(responder('/trece/estado', estado({ folio: { ...estado().folio, status: 'ready_to_reconcile' }, firma: firmadaConSalvedades }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    const t = texto(f);
+    expect(t).toContain('Acta firmada con salvedades por Edgar (Dirección)');
+    expect(t).toContain(`Salvedades: ${SALV}`);
+    expect(t).toContain('Falta el ajuste en Kepler.');
+    expect(boton(f, 'Firmar con salvedades')).toBeUndefined();
+    // ⛔ Con el conteo cerrado, la pantalla no ofrece lo que el servidor rechaza ni dice que algo «espera».
+    expect(t).toContain('Acta cerrada con salvedades');
+    expect(t).not.toContain('Falta: Recuentos');
+    expect(t).toContain('acta firmada con salvedades'); // el encabezado
+    expect(boton(f, 'Hacer un tercer conteo')).toBeUndefined(); // hay un tercer conteo pendiente y quien mira es supervisor
+    expect(boton(f, 'Soltar tarea')).toBeUndefined(); // hay una tomada hace 40 minutos
+    expect(t).toContain('Quedó sin hacer · 4');
+    expect(t).toContain('1 sin hacer · 0 hechas');
+    expect(t).not.toContain('Lo que espera');
+    expect(t).not.toContain('Tareas que esperan');
+    expect(t).not.toContain('Tomadas hace más de');
+    expect(t).toContain('Queda registrado que lo viste.');
+    expect(t).not.toContain('su tercer conteo lo hará otro supervisor');
+  });
+
+  it('⛔ [F.S] si el acta pasa a cumplir con el campo abierto, la firma de siempre no manda las salvedades ni se anuncia con ellas', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    await escribir(f, SALV);
+    boton(f, 'Actualizar')!.click();
+    expect(responder('/trece/estado', estado({ acta: actaQueCumple(), firma: sinFirmar() }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('#t13-salv-in')).toBeNull(); // el campo se cerró: ya no hay a qué firmarle salvedades
+    boton(f, 'Firmar el acta')!.click();
+    f.detectChanges();
+    boton(f, 'Firmar ahora')!.click();
+    const rs = http.match((r) => r.url.endsWith('/acta/firmar'));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.body).toEqual({});
+    rs[0].flush(firmada);
+    responder('/trece/estado', estado({ folio: { ...estado().folio, status: 'ready_to_reconcile' }, acta: actaQueCumple(), firma: firmada }));
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).not.toContain('con salvedades');
+  });
+
+  it('[F.S] si el servidor la rechaza, lo escrito se queda para volver a intentar', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    await escribir(f, SALV);
+    boton(f, 'Firmar ahora')!.click();
+    http.expectOne((r) => r.url.endsWith('/acta/firmar')).flush({ code: 'MOTOR_NO_AL_DIA', message: 'El sistema no ha terminado de repartir los recuentos; vuelve a intentarlo en un minuto.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado({ firma: conSalvedades() }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect((f.nativeElement.querySelector('#t13-salv-in') as HTMLTextAreaElement).value).toBe(SALV);
+    expect(boton(f, 'Firmar ahora')!.disabled).toBe(false);
+  });
+
+  it('[F.S] «Todavía no» no firma', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    await escribir(f, SALV);
+    boton(f, 'Todavía no')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/acta/firmar')).length).toBe(0);
+    expect(boton(f, 'Firmar con salvedades')).toBeTruthy();
   });
 
   it('[F] una API de antes de la firma (sin «firma»): no se ofrece firmar', async () => {

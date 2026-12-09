@@ -184,5 +184,74 @@ suite('[ICR.13+13.F] La firma del acta 13+13 (servicio real, base desechable)', 
       expect(['counting', 'review']).toContain((await leerFolio(r)).status);
       expect(await actas(r)).toEqual([]);
     });
+
+    // ⭐ `[ICR.13+13.F.S]` Firmar con salvedades (Edgar, 2026-12-08): sólo Dirección, con motivo, y el acta queda tal cual.
+    const MOTIVO = 'Se cierra sin los recuentos pendientes; lo no recontado se queda como Kepler.';
+
+    it('salvedades: Dirección ve que puede firmarlas; el capitán no', async () => {
+      const dir = (await servicio(base.knex, r.contexto.usuario['edgar']).estado(r.contexto.folio, true)).firma;
+      expect(dir).toMatchObject({ firmada: false, puede_firmar: false, puede_firmar_con_salvedades: true, con_salvedades: false, salvedades: null });
+      const cap = (await servicio(base.knex, r.contexto.usuario['cap']).estado(r.contexto.folio, false)).firma;
+      expect(cap).toMatchObject({ puede_firmar: false, puede_firmar_con_salvedades: false });
+    });
+
+    it('salvedades: el capitán sin la clave no las firma, aunque escriba el motivo (403)', async () => {
+      expect(await codigo(servicio(base.knex, r.contexto.usuario['cap']).firmarActa(r.contexto.folio, false, MOTIVO))).toBe(CODIGOS_FIRMA_13.salvedadesSoloDireccion);
+      expect(await actas(r)).toEqual([]);
+    });
+
+    it('salvedades: sin motivo suficiente no se firma (400), y los espacios no cuentan', async () => {
+      const dir = servicio(base.knex, r.contexto.usuario['edgar']);
+      expect(await codigo(dir.firmarActa(r.contexto.folio, true, 'corto'))).toBe(CODIGOS_FIRMA_13.salvedadesSinMotivo);
+      expect(await codigo(dir.firmarActa(r.contexto.folio, true, '   corto      '))).toBe(CODIGOS_FIRMA_13.salvedadesSinMotivo);
+      // Sólo espacios = no escribió nada: es la firma de siempre, que no cumple.
+      expect(await codigo(dir.firmarActa(r.contexto.folio, true, '            '))).toBe(CODIGOS_FIRMA_13.noCumple);
+      expect(['counting', 'review']).toContain((await leerFolio(r)).status);
+      expect(await actas(r)).toEqual([]);
+    });
+
+    it('salvedades: Dirección firma; el acta guarda que NO cumple, el motivo y sus cinco condiciones, y el folio deja de contarse', async () => {
+      const firma = await servicio(base.knex, r.contexto.usuario['edgar']).firmarActa(r.contexto.folio, true, `  ${MOTIVO}  `);
+      expect(firma).toMatchObject({ firmada: true, firmado_por: 'SIM edgar', como: 'direccion', con_salvedades: true, salvedades: MOTIVO, puede_firmar_con_salvedades: false });
+      expect((await leerFolio(r)).status).toBe('ready_to_reconcile');
+      const filas = await base.knex('commercial.inventory_count_coverage_acts').where({ count_id: r.contexto.folio })
+        .select('method', 'cumple', 'forced_reason', 'exactitud_medida', 'exactitud_meta', 'conditions', 'gate');
+      expect(filas).toHaveLength(1);
+      expect(filas[0]).toMatchObject({ method: 'trece_mas_trece', cumple: false, forced_reason: MOTIVO });
+      expect(filas[0].conditions).toHaveLength(5);
+      expect((filas[0].conditions as { cumple: boolean }[]).some((c) => !c.cumple)).toBe(true); // lo que faltaba queda dicho
+      expect(filas[0].gate).toMatchObject({ metodo: 'trece_mas_trece', como: 'direccion', con_salvedades: true, salvedades: MOTIVO, acta: { cumple: false } });
+      // Ya firmada: ni con salvedades otra vez.
+      expect(await codigo(servicio(base.knex, r.contexto.usuario['edgar']).firmarActa(r.contexto.folio, true, MOTIVO))).toBe(CODIGOS_FIRMA_13.yaFirmada);
+    });
+
+    it('la base niega un acta 13+13 que no cumple sin motivo (regla 12: el candado se rompe a propósito)', async () => {
+      const otro = await correrEscenario(base.knex, k2('K2F-neg')); // el K2 es chico: aquí sólo importa tener un folio
+      const fila = (cumple: boolean, forced: string | null) => ({
+        tenant_id: TENANT, count_id: otro.contexto.folio, pass: 1, signed_by: otro.contexto.usuario['edgar'], read_at: base.knex.fn.now(),
+        gate: JSON.stringify({}), method: 'trece_mas_trece', cumple, forced_reason: forced, exactitud_medida: true, exactitud_inferior: 0.97, exactitud_meta: 0.95,
+        conditions: JSON.stringify([1, 2, 3, 4, 5].map((numero) => ({ numero, medida: true, cumple: numero !== 3 }))),
+      });
+      await expect(base.knex('commercial.inventory_count_coverage_acts').insert(fila(false, null))).rejects.toThrow(/ck_inv_acts_forzada/);
+      await expect(base.knex('commercial.inventory_count_coverage_acts').insert(fila(false, 'corto'))).rejects.toThrow(/ck_inv_acts_forzada/);
+      await expect(base.knex('commercial.inventory_count_coverage_acts').insert(fila(true, null))).rejects.toThrow(/ck_inv_acts_cumple/);
+    }, 180_000);
+  });
+
+  describe('K2 · la firma que cumple también deja el acta en sus columnas', () => {
+    let r: ResultadoDelPiso;
+    beforeAll(async () => {
+      r = await correrEscenario(base.knex, k2('K2F-col'));
+      await fijarCapitan(r, 'cap');
+    }, 180_000);
+
+    it('cumple = true, sin motivo, cinco condiciones; y unas salvedades enviadas sobre un acta que cumple se ignoran', async () => {
+      const firma = await servicio(base.knex, r.contexto.usuario['edgar']).firmarActa(r.contexto.folio, true, 'Esto no debe guardarse como salvedad.');
+      expect(firma).toMatchObject({ firmada: true, como: 'direccion', con_salvedades: false, salvedades: null });
+      const f = await base.knex('commercial.inventory_count_coverage_acts').where({ count_id: r.contexto.folio })
+        .first('method', 'cumple', 'forced_reason', 'exactitud_medida', 'conditions');
+      expect(f).toMatchObject({ method: 'trece_mas_trece', cumple: true, forced_reason: null, exactitud_medida: true });
+      expect(f.conditions).toHaveLength(5);
+    });
   });
 });

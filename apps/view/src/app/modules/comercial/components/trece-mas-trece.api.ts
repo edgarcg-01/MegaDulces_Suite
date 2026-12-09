@@ -178,6 +178,11 @@ export interface Firma13 {
   puede_firmar: boolean;
   motivo: string | null;
   capitan: string | null;
+  /** `[ICR.13+13.F.S]` Dirección puede cerrar un acta que NO cumple declarando por qué (las salvedades). */
+  puede_firmar_con_salvedades: boolean;
+  /** La firma se dio sobre un acta que no cumplía; `salvedades` dice por qué. */
+  con_salvedades: boolean;
+  salvedades: string | null;
 }
 
 /** `[ICR.13+13.RC]` La respuesta de ordenar un recuento completo. */
@@ -231,8 +236,9 @@ export class TreceMasTreceApi {
   }
 
   /** `[ICR.13+13.F]` Firma el acta: el servidor la recalcula al firmar; el folio deja de contarse. No ajusta existencias. */
-  firmarActa(countId: string): Observable<Firma13> {
-    return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, {});
+  firmarActa(countId: string, salvedades?: string): Observable<Firma13> {
+    // `[ICR.13+13.F.S]` Con `salvedades`, sólo Dirección, y sólo sobre un acta que no cumple; el servidor exige al menos 10 caracteres.
+    return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, salvedades ? { salvedades } : {});
   }
 
   /**

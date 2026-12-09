@@ -101,9 +101,10 @@ export class Recuento13Controller {
   @Post(':id/trece/acta/firmar')
   @UseGuards(SupervisorOAsignadoGuard)
   @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
-  @ApiOperation({ summary: 'Firmar el acta 13+13 (capitán del folio o Dirección). Cierra el conteo; no ajusta existencia — ICR.13+13.F' })
-  firmarActa(@Param('id') id: string, @Req() req: ConClaves): Promise<Firma13> {
-    return this.service.firmarActa(id, tieneClaveDeFirma(req));
+  @ApiOperation({ summary: 'Firmar el acta 13+13 (capitán del folio o Dirección; con salvedades, sólo Dirección). Cierra el conteo; no ajusta existencia — ICR.13+13.F' })
+  firmarActa(@Param('id') id: string, @Req() req: ConClaves, @Body() dto: { salvedades?: string }): Promise<Firma13> {
+    // `[ICR.13+13.F.S]` Sin `salvedades` es la firma de siempre; con ellas, el servicio exige la clave y el motivo.
+    return this.service.firmarActa(id, tieneClaveDeFirma(req), dto?.salvedades);
   }
 
   /*

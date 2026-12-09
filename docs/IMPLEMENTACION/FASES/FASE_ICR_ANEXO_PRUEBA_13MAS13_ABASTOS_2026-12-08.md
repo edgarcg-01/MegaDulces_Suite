@@ -140,6 +140,15 @@ Corte a las 2:10 pm: **11 errores (E1–E11) y 6 observaciones (O1–O6)**.
 - **D2 · Ajuste en Kepler y descongelar la tienda.** Sólo con el acta firmada.
 - **D3 · E19.** ¿Un tercer conteo muy alejado de los otros dos se confirma o lo cuenta otra persona?
 
+**Lo que decidió Edgar al cerrar (8-dic, 11:40 pm):**
+
+- **D1 → (a), firma con salvedades.** Dirección firma el acta aunque no cumpla, escribiendo por qué; lo no recontado queda declarado en el acta. El sistema no lo permitía: se construyó `[ICR.13+13.F.S]`.
+- **D2 → al ajuste entra sólo lo confirmado.** Lo que confirmó un recuento ciego, un tercer conteo con mayoría o una búsqueda, y lo que se contó igual a Kepler dentro de la tolerancia. Lo no confirmado —sin recontar, sin tercer conteo o que nadie encontró— **se queda como dice Kepler**, va declarado en el acta y a un conteo cíclico. ⚠️ Por eso lo confirmado sale casi todo del lado de los sobrantes: los faltantes son justo lo que quedó sin recontar. El ajuste no es la foto de la tienda; la foto completa es ajuste más salvedades.
+- **Los negativos de Kepler en los que no se contó nada se quedan negativos** (no se llevan a cero).
+- **El ajuste lo escribe O15, que todavía no existe.** ⛔ El cierre del inventario total no sirve para este folio: es cuadre a cero y pondría en cero todo lo no contado.
+- Mientras tanto, el ajuste propuesto y la lista de salvedades salieron como archivos para que Inventarios los revise. No están en el repo: llevan montos.
+- D3 sigue abierta.
+
 **Lo que hay que deshacer al cerrar el acta:**
 
 - Retirar el permiso temporal de contar a las 20 cuentas (E23).

@@ -45,6 +45,7 @@ import { Rechazo, type EstadoActa, type TipoTarea } from './modelo';
 import { candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
 import { LISTAS_13, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
+import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,13 +81,24 @@ export const NO_ES_13_13 = 'NO_ES_13_13';
 export const FOLIO_NO_SE_CUENTA = 'FOLIO_NO_SE_CUENTA';
 /** `[ICR.13+13.O6.C2]` Deuda con nombre: el barrido todavía no da de alta un producto que no está en el folio. */
 export const PRODUCTO_FUERA_DEL_FOLIO = 'PRODUCTO_FUERA_DEL_FOLIO';
-/** `[ICR.13+13.F]` Los códigos de la firma del acta (409 salvo `NO_PUEDE_FIRMAR`, que es 403). */
+/**
+ * `[ICR.13+13.F]` Los códigos de la firma del acta (409 salvo `NO_PUEDE_FIRMAR` y `SALVEDADES_SOLO_DIRECCION`, que son
+ * 403, y `SALVEDADES_SIN_MOTIVO`, que es 400).
+ */
 export const CODIGOS_FIRMA_13 = {
   noPuede: 'NO_PUEDE_FIRMAR',
   noCumple: 'ACTA_NO_CUMPLE',
   motor: 'MOTOR_NO_AL_DIA',
   yaFirmada: 'ACTA_YA_FIRMADA',
+  salvedadesSoloDireccion: 'SALVEDADES_SOLO_DIRECCION',
+  salvedadesSinMotivo: 'SALVEDADES_SIN_MOTIVO',
 } as const;
+
+/**
+ * `[ICR.13+13.F.S]` Lo mínimo que se escribe para firmar con salvedades. Es el mismo piso que exige la base
+ * (`ck_inv_acts_forzada`: `length(btrim(forced_reason)) >= 10`) y el modelo (`Folio1313.firmar`): una sola regla.
+ */
+export const SALVEDADES_MINIMO = 10;
 
 /**
  * `[ICR.13+13.F]` La firma del acta 13+13, como la ve el panel. `puede_firmar` lo calcula el servidor para QUIEN
@@ -101,6 +113,15 @@ export interface Firma13 {
   puede_firmar: boolean;
   /** Por qué quien pregunta no puede firmar todavía (o nunca). `null` si puede o si ya está firmada. */
   motivo: string | null;
+  /**
+   * `[ICR.13+13.F.S]` (Edgar, 2026-12-08) Dirección puede cerrar un acta que NO cumple, escribiendo por qué: lo no
+   * terminado queda declarado en el acta. Sólo con la clave de firma, con el folio contándose y el motor al día.
+   */
+  puede_firmar_con_salvedades: boolean;
+  /** La firma se dio sin cumplir las cinco condiciones. */
+  con_salvedades: boolean;
+  /** Lo que escribió Dirección al firmar con salvedades; `null` si no las hubo. */
+  salvedades: string | null;
   /** Quién es el capitán, para decir a quién buscar. */
   capitan: string | null;
 }
@@ -902,25 +923,37 @@ export class Recuento13Service {
       .leftJoin('identity.users as u', 'u.id', 'g.signed_by')
       .where('g.count_id', countId)
       .orderBy('g.signed_at', 'desc')
-      .first('g.signed_at', 'g.gate', trx.raw('COALESCE(u.nombre, u.username, g.signed_by::text) AS firmado_por'))) as
-      | { signed_at: Date | string; gate: { como?: string } | string | null; firmado_por: string }
+      .first('g.signed_at', 'g.gate', 'g.cumple', 'g.forced_reason', trx.raw('COALESCE(u.nombre, u.username, g.signed_by::text) AS firmado_por'))) as
+      | { signed_at: Date | string; gate: { como?: string } | string | null; cumple: boolean | null; forced_reason: string | null; firmado_por: string }
       | undefined;
     if (fila) {
       const gate = typeof fila.gate === 'string' ? (JSON.parse(fila.gate) as { como?: string }) : fila.gate;
       const como = gate?.como === 'capitan' || gate?.como === 'direccion' ? gate.como : null;
-      return { firmada: true, firmado_por: fila.firmado_por, firmado_en: iso(fila.signed_at), como, puede_firmar: false, motivo: null, capitan };
+      // `cumple = false` sólo lo escribe la firma con salvedades (la base exige su motivo: `ck_inv_acts_forzada`).
+      const conSalvedades = fila.cumple === false;
+      return {
+        firmada: true, firmado_por: fila.firmado_por, firmado_en: iso(fila.signed_at), como, puede_firmar: false, motivo: null, capitan,
+        puede_firmar_con_salvedades: false, con_salvedades: conSalvedades, salvedades: conSalvedades ? fila.forced_reason : null,
+      };
     }
     const esCapitan = !!uid && f?.captain_user_id === uid;
+    const contandose = CONTABLES.includes(status);
     const motivo = !esCapitan && !tieneClave
       ? `El acta la firma ${capitan ? `el capitán (${capitan})` : 'el capitán del folio'} o Dirección.`
-      : !CONTABLES.includes(status)
+      : !contandose
         ? `El folio ya no se está contando (${status}).`
         : !motorAlDia
           ? 'El sistema no ha terminado de repartir los recuentos: toca «Actualizar» en un minuto.'
           : !actaCumple
             ? 'El acta todavía no cumple sus 5 condiciones.'
             : null;
-    return { firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: motivo === null, motivo, capitan };
+    return {
+      firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: motivo === null, motivo, capitan,
+      // `[ICR.13+13.F.S]` Sólo Dirección (la clave), y sólo cuando lo único que falta es que el acta cumpla.
+      puede_firmar_con_salvedades: tieneClave && contandose && motorAlDia && !actaCumple,
+      con_salvedades: false,
+      salvedades: null,
+    };
   }
 
   /**
@@ -929,15 +962,21 @@ export class Recuento13Service {
    *
    * ⛔⛔ El acta se recalcula AQUÍ, con el folio bloqueado (candado exclusivo del 13+13 + la fila), en el instante de
    * firmar: lo que la pantalla tenía no cuenta (ICR.UI.3). Si el motor no está al día, el acta del modelo no es la
-   * de la base: no se firma. Si no cumple, no se firma (firmar forzado con motivo NO está: es decisión de Edgar).
+   * de la base: no se firma. Si no cumple, no se firma, salvo con salvedades.
+   *
+   * ⭐ `[ICR.13+13.F.S]` **Firmar con salvedades** (Edgar, 2026-12-08, al cerrar INV-2026-00027): un acta que NO cumple
+   * la firma sólo Dirección (la clave; el capitán no), escribiendo por qué (`SALVEDADES_MINIMO`). Lo no terminado queda
+   * declarado: el acta se guarda con sus cinco condiciones tal como estaban, `cumple = false` y el motivo en
+   * `forced_reason`, que la base exige (`ck_inv_acts_forzada`). Lo mismo que ya hacía el modelo (`Folio1313.firmar`).
    *
    * Lo que hace la firma: guarda el acta tal como estaba y pasa el folio a `ready_to_reconcile` —ya no se cuenta ni
    * se recuenta—. ⛔ No ajusta ninguna existencia: el ajuste del 13+13 (O15) todavía no existe. Un folio de prueba
    * firmado se queda igual (no va a `reconciled`: `inventory-abc` lee los conciliados sin excluir la prueba y lo
    * daría por contado en el ciclo ABC); se cancela cuando ya no sirva.
    */
-  async firmarActa(countId: string, tieneClaveDeFirma: boolean): Promise<Firma13> {
+  async firmarActa(countId: string, tieneClaveDeFirma: boolean, salvedades?: unknown): Promise<Firma13> {
     const uid = this.userId();
+    const escritas = typeof salvedades === 'string' ? salvedades.trim().slice(0, 2000) : '';
     await this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, false);
       await candado13(trx, countId, 'exclusivo');
@@ -954,24 +993,42 @@ export class Recuento13Service {
       if (d.faltan.length || d.sobran.length)
         throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.motor, message: 'El sistema no ha terminado de repartir los recuentos; vuelve a intentarlo en un minuto.' });
       const acta = rec.r.folio.acta();
+      let firmaComo = como;
       if (!acta.cumple) {
         const faltan = acta.condiciones.filter((c) => !c.medida || !c.cumple).map((c) => `${c.numero}. ${c.nombre}`);
-        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.noCumple, message: `El acta no cumple: ${faltan.join('; ')}.` });
+        if (!escritas)
+          throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.noCumple, message: `El acta no cumple: ${faltan.join('; ')}.` });
+        // `[ICR.13+13.F.S]` Con salvedades firma sólo Dirección: el capitán que no tiene la clave, no.
+        if (!tieneClaveDeFirma)
+          throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_FIRMA_13.salvedadesSoloDireccion, message: 'Un acta que no cumple sólo la firma Dirección.' });
+        if (escritas.length < SALVEDADES_MINIMO)
+          throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: CODIGOS_FIRMA_13.salvedadesSinMotivo, message: `Escribe por qué se cierra sin cumplir (${SALVEDADES_MINIMO} letras o más).` });
+        firmaComo = 'direccion';
       }
+      const conSalvedades = !acta.cumple;
       await trx('commercial.inventory_count_coverage_acts').insert({
         tenant_id: trx.raw('public.current_tenant_id()'),
         count_id: countId,
         pass: 1,
         signed_by: uid,
         read_at: trx.raw('clock_timestamp()'),
-        gate: JSON.stringify({ metodo: METODO_13_13, como, acta }),
+        gate: JSON.stringify({ metodo: METODO_13_13, como: firmaComo, acta, con_salvedades: conSalvedades, salvedades: conSalvedades ? escritas : null }),
+        // `[ICR.13+13.F.S]` El acta en sus columnas: la base vuelve a exigir lo que el modelo decidió (ck_inv_acts_13_13,
+        // ck_inv_acts_cumple y ck_inv_acts_forzada). Un acta que dice cumplir sin cumplir, o forzada sin motivo, no entra.
+        method: METODO_13_13,
+        cumple: acta.cumple,
+        forced_reason: conSalvedades ? escritas : null,
+        exactitud_inferior: acta.exactitud.inferior,
+        exactitud_meta: (rec.a.cfg.parametros ?? PARAMETROS_13_13).meta_exactitud, // la misma meta con que el modelo juzgó
+        exactitud_medida: acta.exactitud.medida,
+        conditions: JSON.stringify(acta.condiciones),
         created_by: uid,
         updated_by: uid,
       });
       await trx('commercial.inventory_counts')
         .where({ id: countId })
         .update({ status: 'ready_to_reconcile', updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
-      this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${como})`);
+      this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${firmaComo}${conSalvedades ? ', con salvedades' : ''})`);
     });
     return (await this.estado(countId, tieneClaveDeFirma)).firma;
   }
