@@ -316,6 +316,7 @@ decidir. Hoy no hay ninguno: la ficha de la Suite trae RFC en 8.8 % de los casos
 | **D18** | ¿La Suite se vuelve la **única** puerta, o convive con el tecleo en Kepler? | **Convive, y se mide.** R1 como regla escrita desde el día uno, pero cerrar la puerta de Kepler es trabajo de Sistemas (D11) y sólo cuando el vigía `[ALC.7.12]` lleve un mes sin levantar sorpresas |
 | **D19** | Un cambio que una base rechaza, ¿se revierte en las demás o queda pendiente? | **Queda pendiente y se ve.** Revertir en ocho bases por una caída deja al cliente peor que antes; lo que R2 prohíbe es *dar por bueno* lo aplicado a medias, no aplicarlo |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**, que ya tiene la llave y ya la usa. 175 clientes vivos a dictaminar, no es una campaña: es trabajo de bandeja |
+| **D22** | ⛔ **¿Las ligas derivadas entran a `commercial.customer_branch_keys`?** | **Todavía no, y por eso `[ALC.7.10]` salió por una vista.** Esa tabla es la liga manual de `[MCP.3.13]` y su contenido **decide con qué clave se factura** un pedido de preventa: `claveDelPedido()` la prefiere sobre la clave de origen, y el emisor de tickets de Kepler la usa primero. Hoy, si la sucursal del pedido no es la de origen del cliente, el ticket sale **sin clave**; con las 13,486 ligas saldría con ella. Puede ser exactamente lo que se busca —es el punto del concentrador— **pero es dinero y hacia afuera**. Recomiendo: primero un canario de una sucursal y un conteo de cuántos pedidos cambiarían de clave, y la firma después |
 | **D21** | Dueño y cierre comprometido de `[ALC.7]` | Sin esto la fase cae sola a ⏸️ por el método §3.0b. Sigue sin dueño desde el 2026-12-03 (es **D16**, aún sin firmar) |
 
 ### 7.6 Cómo se sabe que funcionó
@@ -336,6 +337,26 @@ Kepler, ni tocar clientes del portal B2B y prospectos (`kdudp`). Siguen fuera, i
 
 ## 8. Bitácora
 
+- **2026-12-09** · Edgar firma **D17**: *«D17 aprobado, arregla commercial.customers»*. Construido
+  `[ALC.7.10]` **por derivación, no por materialización**: `commercial.v_cliente_claves_por_sucursal`
+  (**13,486 ligas, 1,517 fichas, 9 bases**) y `v_cliente_sin_clave_de_sucursal`, que **declara con su
+  motivo** las 525 que no se derivan. Ejercida contra prod con `BEGIN…ROLLBACK` desde `md`: dos
+  controles en cero, idempotente y `down` verificado.
+
+  ⚠️ **Dos correcciones de lo que yo mismo había escrito horas antes, y las dos cambian el plan:**
+
+  **(a) La derivación no sale de partir el `code`.** El §7.1 decía que la clave vivía aplastada en
+  `code` con la forma `K<sucursal>-<clave>`. Es cierto, pero **irrelevante**: `commercial.customers`
+  tiene **35 columnas** —no 25, como me devolvió una tabla truncada— y trae `erp_customer_code` y
+  `erp_source_branch` **dedicadas**, llenas en 1,540 fichas, con **1,534 casando sucursal y clave**
+  contra el maestro: **60 fichas más** que parseando el string, y sin adivinar un formato.
+
+  **(b) `commercial.customer_branch_keys` NO es el lugar donde poner esto.** Parecía la tabla obvia
+  —existe, está vacía y se llama como el problema—, y al leer quién la usa resultó ser la liga
+  **manual** de `[MCP.3.13]`, cuyo contenido **decide con qué clave se factura** un pedido de
+  preventa. Poblarla con 13,486 ligas derivadas le cambia el significado **y la facturación de un
+  módulo vivo**. Eso se frena y se firma (**D22**, `[ALC.7.10b]`), no se mete en una migración.
+  ⭐ El defecto estaba en la **frontera** entre dos piezas, como casi siempre.
 - **2026-12-09** · Edgar: *«necesito que antes me generes un plan de cómo funcionaremos como
   concentrador»*. Escrito como **§7**, sin abrir documento nuevo (regla 24). Lo que la medición de
   ese día cambió respecto del plan del 3-dic, y que no estaba escrito en ninguna parte:
