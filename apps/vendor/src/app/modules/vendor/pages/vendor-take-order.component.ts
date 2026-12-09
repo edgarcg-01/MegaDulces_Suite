@@ -391,9 +391,6 @@ import {
                       }
                     </span>
                   }
-                  @if (p.min_qty > 1) {
-                    <span>· min {{ p.min_qty }}</span>
-                  }
                   <!-- [MCP.3.16] Con stock_state se dice el estado (agotado / no se maneja / sin dato), no sólo el número. -->
                   @if (p.stock_available != null || p.stock_state) {
                     <span class="stk" [ngClass]="stockClass(p)">{{ stockLabel(p) }}</span>
@@ -1558,11 +1555,11 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     if (st === 'con_existencia') {
       // Hay piezas pero no completan la unidad que se pide: ámbar, no verde.
       const f = this.unitFactor(p);
-      if (s < (p.min_qty || 1) || (f > 1 && Math.floor(s / f) < 1)) return 'warn';
+      if (s < 1 || (f > 1 && Math.floor(s / f) < 1)) return 'warn';
       return 'ok';
     }
     if (s <= 0) return 'bad';
-    if (s < (p.min_qty || 1)) return 'warn';
+    if (s < 1) return 'warn';
     return 'ok';
   }
   stockLabel(p: PriceRow): string {
@@ -1630,10 +1627,6 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
 
   /** VQ: productos habituales del cliente (order pad — sección "Lo que suele pedir"). */
   readonly frequent = signal<FrequentProduct[]>([]);
-  /** product_id → cantidad promedio histórica (sugerida al tocar "+" en un habitual). */
-  readonly avgQtyByProduct = computed(
-    () => new Map(this.frequent().map((f) => [f.product_id, Math.max(1, Number(f.avg_qty) || 1)] as const)),
-  );
 
   /**
    * Order pad — grupo "Lo que suele pedir": los habituales del cliente con precio,
@@ -1724,7 +1717,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
         sinExistencia.push(p);
         continue;
       }
-      const qty = Math.max(Math.floor(Number(f.avg_qty) || 1), p.min_qty || 1);
+      const qty = Math.max(Math.floor(Number(f.avg_qty) || 1), 1);
       out.push({ product_id: f.product_id, quantity: qty });
     }
     return { lineas: out.slice(0, 30), sinExistencia };
@@ -2184,11 +2177,16 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     this.router.navigate(['/vendor/cotizar', this.customerId]);
   }
 
-  /** "+" en la fila → sube UN escalón de la presentación activa, o crea la línea. */
+  /**
+   * "+" en la fila → sube UN escalón de la presentación activa, o crea la línea con UNO.
+   * `[MCP.45]` (David, 2026-12-09: «me arroja una cantidad por default en lugar de ir de unidad por unidad»): el
+   * primer toque ya no pone el promedio histórico del cliente, pone UNA presentación (`[MCP.48]`: sin subirla al
+   * «mínimo» de la lista del cliente). El promedio sigue en el «Sugerido · Cargar», que es opcional.
+   */
   incProduct(p: PriceRow): void {
     const cur = this.cartQty(p.product_id);
     if (cur > 0) this.bumpQty(p.product_id, subirEscalon(cur, this.unitFactor(p)));
-    else this.createLine(p, this.suggestedQty(p));
+    else this.createLine(p, this.unitFactor(p));
   }
   /** "−" en la fila → baja UN escalón (al llegar a 0 el flush quita la línea). */
   decProduct(p: PriceRow): void {
@@ -2196,17 +2194,6 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     if (cur > 0) this.bumpQty(p.product_id, bajarEscalon(cur, this.unitFactor(p)));
   }
 
-  /**
-   * Cantidad inicial base al tocar "+": el promedio histórico del cliente (si es
-   * habitual) o una presentación completa, SIEMPRE acomodada a la rejilla de la
-   * medida activa y al mínimo de compra. Sin esto, un promedio de 5 piezas con
-   * paquete de 6 creaba la línea en 5 y la fila mostraba 1; uno de 3 con caja de 8
-   * la mostraba en 0 — el vendedor tocaba "+" y veía cero.
-   */
-  private suggestedQty(p: PriceRow): number {
-    const avg = this.avgQtyByProduct().get(p.product_id) || 0;
-    return ajustarARejilla(avg, this.unitFactor(p), p.min_qty || 1);
-  }
 
   /**
    * Order pad: cantidad tecleada en la fila, EN LA UNIDAD QUE LA FILA ESTÁ
@@ -2237,7 +2224,10 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   private createLine(p: PriceRow, qty: number): boolean {
     const c = this.customer();
     if (!c || !this.orderWarehouseId()) return false;
-    const q = ajustarARejilla(qty, this.unitFactor(p), p.min_qty || 1);
+    // [MCP.48] Sin piso de «mínimo»: `min_qty` de la fila es el umbral de la lista P2–P4 del cliente (congeladas el
+    // 2026-08-16, `p_X_ca`: desde cuántas piezas aplica ese precio), no un mínimo de compra. El servidor tarifica
+    // con mínimo 1 (`resolvePriceForQty`, ancla BASE-MXN). Con el piso, el primer «+» y lo tecleado brincaban a 12, 24…
+    const q = ajustarARejilla(qty, this.unitFactor(p), 1);
     if (q <= 0) return false;
     const origenSurtido = this.origenDe(p);
     // El aviso solo vale contra el almacén que va a surtir. [MCP.3.16] Si el renglón se surte de otra
@@ -3114,7 +3104,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     this.unitSel.update((m) => ({ ...m, [p.product_id]: unit }));
     const base = this.cartQty(p.product_id);
     if (base <= 0) return;
-    const ajustada = ajustarARejilla(base, factorDe(destino), p.min_qty || 1);
+    const ajustada = ajustarARejilla(base, factorDe(destino), 1); // [MCP.48] sin el umbral de la lista
     if (ajustada !== base) this.bumpQty(p.product_id, ajustada);
   }
   /**
