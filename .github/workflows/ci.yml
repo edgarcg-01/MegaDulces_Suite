@@ -749,6 +749,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:bandeja-residuo:self
 
+      # [MET.PRECEDENTE.12] Los candados de sesion (ADR-134 D4): que el hook siga sabiendo decir
+      # "pide confirmacion" y "negado" se verifica en cada commit, no cuando alguien lo note.
+      - name: Candados de sesion, prueba negativa
+        id: g-candados-self
+        if: ${{ !cancelled() }}
+        run: npm run hooks:candados:self
+
       # El candado del destino: `npm run dev` ya lo corre, pero su prueba negativa no la corria
       # nadie. Es el candado del incidente del 2026-09-24 -- un destino equivocado no falla, 
       # triunfa en el lugar equivocado -- asi que que sepa decir ROJO se verifica en cada commit.

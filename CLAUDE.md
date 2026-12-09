@@ -28,12 +28,12 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 1. **Crear un importer.** Todo dato sale del ODS (`kepler_ods.*`) por vista. Si no se puede derivar, parar y decirlo.
 2. **Copiar una tabla** (`*_bak`, la misma en otro schema, una 2ª materialización). Se deriva o se extiende la que existe.
 3. **Compilar o levantar el backend en local** (`nx serve`, `nx build`, `node dist/...`). Compila el CI; se verifica
-   leyendo prod. *Cifra: un backend local dejó 6 conexiones abiertas en la base de producción.*
+   leyendo prod; lo niega `candados-de-sesion.js`. *Cifra: un backend local dejó 6 conexiones abiertas en la base de producción.*
 4. **Invocar Python.** Node/TS/JS, SQL, PowerShell/Bash. Lo frena `bloquea-python.js`. *Cifra: 9 procesos colgados
    quemaban 8.8 de 12 núcleos.*
 5. **Borrar tablas, columnas o migraciones aplicadas** en prod.
-6. **Hacer push o abrir un PR** (Claude; los devs sí empujan a `main`).
-7. **Tocar CORS o credenciales.**
+6. **Hacer push o abrir un PR** (Claude; los devs sí empujan a `main`). El push pide confirmación (`candados-de-sesion.js`).
+7. **Tocar CORS o credenciales.** El `.env` no se lee ni se edita desde la sesión: lo niegan el hook y `settings.json`.
 8. **Crear ramas o worktrees.** Se trabaja sobre `main`, en el checkout compartido, commiteando con pathspec.
 9. **Escrituras pesadas en horario hábil.** *Cifra: un `CREATE MATERIALIZED VIEW` sostuvo 22 min el candado de migraciones.*
 10. **Soltar algo a prod en la veda de un evento en vivo** (inventario, arranque con gente). Desde 7 días antes no
@@ -101,7 +101,8 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 16. **Lo que no admite excepción lo frena un candado, y la prueba no la dicta el código que prueba.** Toda compuerta
     tiene su prueba negativa; el valor esperado sale de un testigo; la sesión que implementa no cambia una prueba que ya
     existía sin pedirlo, ni las listas de excepciones, que sólo bajan; un caso que se salta solo no cuenta como verde; un commit que cambia un
-    número lleva la medición antes y después. — *La batería del inventario estuvo roja dos días sin frenar nada.* ⬜
+    número lleva la medición antes y después. — *La batería del inventario estuvo roja dos días sin frenar nada.* ◐
+    editar una prueba de `main` o una lista de excepciones pide confirmación (`candados-de-sesion.js`)
 
 ## Modo de trabajo
 
@@ -118,7 +119,8 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 - **El candado de producción es `ci-green`**: `sellar` lo mueve cuando pasan build y secret scan, y lo sellado se
   despliega solo (ADR-133). `main` puede ponerse roja en otros jobs, y eso sí llega a prod (`npm run check:compuerta-ci`).
 - **Lo que ya se ejecuta** ([`.claude/settings.json`](.claude/settings.json), [`scripts/hooks/`](scripts/hooks/)):
-  `bloquea-python.js`, `verifica-al-cerrar.js` (compuertas rápidas al terminar el turno) y `recuerda-diseno.js`.
+  `bloquea-python.js`, `candados-de-sesion.js` (push, prueba de `main` y lista de excepciones piden confirmación;
+  backend local y `.env`, negados), `verifica-al-cerrar.js` (compuertas rápidas al terminar el turno) y `recuerda-diseno.js`.
 - **Migraciones**: se **generan** (`node scripts/nueva-migracion.js <nombre>`; ⚠️ `npm run migrate:new` corre
   `migrate:latest`), idempotentes (`hasColumn` antes de `addColumn`), y en prod **una por una** con la skill
   `entrega`, nunca `migrate:latest`. *Cifra: 187 de 1,084 migraciones compartían marca de tiempo.*
