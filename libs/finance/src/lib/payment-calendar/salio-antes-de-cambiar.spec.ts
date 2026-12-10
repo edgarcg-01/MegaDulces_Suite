@@ -45,6 +45,13 @@ describe('[PGP.199] ¿ya salió el dinero?', () => {
     expect(SQL_SALIDA_QUE_LO_PAGO).toMatch(/FROM finance\.bank_statement_lines dv/);
     expect(SQL_SALIDA_QUE_LO_PAGO).toMatch(/o\.id <> p\.pago AND o\.status <> 'cancelled' AND o\.paid_bank_movement_id = b\.id/);
     expect(SQL_SALIDA_QUE_LO_PAGO).toMatch(/z\.n >= 2/);
-    expect((SQL_SALIDA_QUE_LO_PAGO.match(/\?/g) ?? []).length).toBe(5);
+    expect((SQL_SALIDA_QUE_LO_PAGO.match(/\?/g) ?? []).length).toBe(6);
+  });
+
+  it('[PGP.256] tampoco cuenta la salida que el banco mandó a otra cuenta que el destino del pago (libro, descarga y partes)', () => {
+    expect(SQL_SALIDA_QUE_LO_PAGO).toMatch(/\?::text AS destino\)/);
+    for (const alias of ['b', 's', 'g']) {
+      expect(SQL_SALIDA_QUE_LO_PAGO).toContain(`AND NOT (substring(lower(${alias}.concept) FROM 'cuenta beneficiario:`);
+    }
   });
 });

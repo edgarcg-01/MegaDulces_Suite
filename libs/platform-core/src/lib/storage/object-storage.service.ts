@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
+import { Readable } from 'node:stream';
 
 /**
  * Object storage S3-compatible para comprobantes (Railway Bucket / Tigris).
@@ -167,6 +168,18 @@ export class ObjectStorageService {
     } catch (e: any) {
       this.logger.warn(`GET ${key} (getDataUri): ${e?.message || e}`);
       return null;
+    }
+  }
+
+  /** Lee un objeto privado sin cargarlo entero en la memoria de la API. */
+  async readStream(key: string): Promise<{ stream: Readable; length?: number } | null> {
+    if (!key || !this.isConfigured()) return null;
+    try {
+      const res = await this.client().send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      return res.Body instanceof Readable ? { stream: res.Body, length: res.ContentLength } : null;
+    } catch (error: unknown) {
+      if (error instanceof Error && (error.name === 'NoSuchKey' || error.name === 'NotFound')) return null;
+      throw error;
     }
   }
 

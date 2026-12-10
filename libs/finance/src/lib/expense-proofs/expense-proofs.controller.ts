@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Header, Param, Post, Query, Req, StreamableFile, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RolesGuard, RequirePermissions, RequireAnyPermission, Permission, isPlatformAdminRole } from '@megadulces/platform-core';
 // `[GX.30]` La forma del borde HTTP, compartida con el frontend (ADR-052).
@@ -22,6 +22,16 @@ interface AuthedRequest { user?: { sub?: string; username?: string; full_name?: 
  * el vale pudo guardarse con cualquiera de las dos, y comparar una sola dejaría pasar al dueño.
  */
 const quienDecide = (req?: AuthedRequest) => ({ username: req?.user?.username, full_name: req?.user?.full_name });
+const quienAbreExpediente = (req?: AuthedRequest) => ({
+  ...quienDecide(req), role_name: req?.user?.role_name, permissions: req?.user?.permissions,
+});
+
+const PERMISOS_EXPEDIENTE = [
+  Permission.FINANCE_EXPENSES_VER,
+  Permission.FINANCE_EXPENSES_CAPTURAR,
+  Permission.FINANCE_EXPENSES_COMPROBAR,
+  Permission.FINANCE_EXPENSES_HISTORIAL_TODOS,
+] as const;
 
 /**
  * GX.7 — Solicitud de autorización de gastos (reembolso). Captura + adjuntos
@@ -294,24 +304,23 @@ export class ExpenseProofsController {
    * este vale. Dos preguntas distintas, dos reglas.
    */
   @Get(':id')
-  @RequireAnyPermission(
-    Permission.FINANCE_EXPENSES_VER,
-    Permission.FINANCE_EXPENSES_CAPTURAR,
-    Permission.FINANCE_EXPENSES_COMPROBAR,
-    // `[GX.71]` Quien ve el historial de todos abre el vale que ese historial le muestra.
-    Permission.FINANCE_EXPENSES_HISTORIAL_TODOS,
-  )
+  @RequireAnyPermission(...PERMISOS_EXPEDIENTE)
   @ApiOperation({
     summary: 'Detalle de una solicitud con los adjuntos re-firmados (el visor de la evidencia).',
     description: 'Con FINANCE_EXPENSES_VER o _COMPROBAR abre cualquiera; con sólo _CAPTURAR, '
       + 'únicamente los que esa persona levantó o comprobó. Un vale ajeno da 403 con su motivo.',
   })
   detail(@Param('id') id: string, @Req() req?: AuthedRequest): ReturnType<ExpenseProofsService['detail']> {
-    return this.svc.detail(id, {
-      ...quienDecide(req),
-      role_name: req?.user?.role_name,
-      permissions: req?.user?.permissions,
-    });
+    return this.svc.detail(id, quienAbreExpediente(req));
+  }
+
+  @Get(':id/evidencia-pdf')
+  @RequireAnyPermission(...PERMISOS_EXPEDIENTE)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'PDF de un adjunto del vale con el mismo acceso que su expediente.' })
+  async evidenciaPdf(@Param('id') id: string, @Query('archivo') archivo: string, @Req() req?: AuthedRequest): Promise<StreamableFile> {
+    const { stream, length } = await this.svc.evidenciaPdf(id, archivo, quienAbreExpediente(req));
+    return new StreamableFile(stream, { type: 'application/pdf', disposition: 'attachment', length });
   }
 
   /**
