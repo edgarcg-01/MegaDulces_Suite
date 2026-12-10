@@ -4,6 +4,8 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
   CommercialAnalyticsService,
+  type SalesByRouteDashboard,
+  type SalesByRouteTops,
   type RouteInventoryReport,
   type RouteInventoryDetail,
   type RouteCountInput,
@@ -1332,7 +1334,7 @@ export class CommercialAnalyticsController {
   salesByRouteDashboard(
     @Query('from') from: string, @Query('to') to: string, @Query('channel') channel?: string,
     @Query('warehouse_code') warehouse_code?: string, @Query('route_code') route_code?: string,
-  ) {
+  ): Promise<SalesByRouteDashboard> {
     return this.service.salesByRouteDashboard(from, to, { channel, warehouse_code, route_code });
   }
 
@@ -1351,7 +1353,7 @@ export class CommercialAnalyticsController {
   salesByRouteTops(
     @Query('from') from: string, @Query('to') to: string, @Query('channel') channel?: string,
     @Query('warehouse_code') warehouse_code?: string, @Query('route_code') route_code?: string,
-  ) {
+  ): Promise<SalesByRouteTops> {
     return this.service.salesByRouteTops(from, to, { channel, warehouse_code, route_code });
   }
 
