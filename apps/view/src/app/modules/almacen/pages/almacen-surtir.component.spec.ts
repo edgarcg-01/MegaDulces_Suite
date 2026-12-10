@@ -1683,6 +1683,19 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(c.busqueda()).toBe('');
   });
 
+  it('[GP.ST.2] ⭐ escanear la presentación pedida en Telemarketing NO marca Completo: abre la cantidad vacía', async () => {
+    await surtiendo([L({ presentaciones: [{ unit: 'BTO', codigos: ['7500000000777'] }] })]);
+    c.busqueda.set('7500000000777');
+    fix.detectChanges();
+    c.enterBuscar();
+    fix.detectChanges();
+    expect(api.pick).not.toHaveBeenCalled();
+    expect(c.ola()!.lines[0].status).toBe('pendiente');
+    expect(c.editando()).toBe('l1');
+    expect(texto()).toContain('¿Cuánto surtiste? (BTO)');
+    expect(c.busqueda()).toBe('');
+  });
+
   it('⭐ un renglón marcado se queda EN SU LUGAR (encogido): la lista no se mueve bajo el dedo', async () => {
     await surtiendo([L(), L({ id: 'l2', product_id: 'p2', sku: '70079' }), L({ id: 'l3', product_id: 'p3', sku: '70080' })]);
     const orden = (): string[] => c.visibles().map((l) => l.id);
