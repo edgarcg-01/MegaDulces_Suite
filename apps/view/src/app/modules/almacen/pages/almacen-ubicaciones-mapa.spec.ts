@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS, nombrePieza, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { ariaDeRack, armarPasillos, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
@@ -438,5 +438,45 @@ describe('[UB.CR.4.7] loQueDiceUnRack — el cuadro dice su número, y «no medi
   it('⛔ NEGATIVA — una ventana de cero días no se divide: no hay número, hay «—»', () => {
     expect(loQueDiceUnRack({ visitas_90d: 900, productos: 5 }, 0).num).toBe('—');
     expect(loQueDiceUnRack({ visitas_90d: 900, productos: 5 }, 0).medido).toBe(false);
+  });
+});
+
+/**
+ * `[UB.CR.4]` **«0 por acomodar» y «nadie dibujó nada» se leen igual y significan lo contrario.**
+ *
+ * Medido en prod el 2026-12-10: de 35 caras del croquis sólo 6 tenían lugar, y las 6 en Padre
+ * Hidalgo; La Piedad Abastos (4 caras) y Yurécuaro (14) no tenían ninguna. Si la cifra de arriba
+ * dijera «0 por acomodar» para Abastos, publicaría trabajo TERMINADO sobre un almacén donde el
+ * trabajo ni empezó — que es exactamente el cero que ADR-056 prohíbe.
+ */
+describe('[UB.CR.4] cuánto falta del plano, en la cifra de arriba', () => {
+  it('⛔ NEGATIVA: sin caras dibujadas NO publica un cero, declara que no está medido', () => {
+    const m = avanceDelPlano(0, 0);
+    expect(m.value).toBe('sin dibujar');
+    expect(m.state).toBe('no_medido');
+    expect(m.stateNote).toBeTruthy();
+    expect(m.value).not.toBe(0);
+    expect(m.tone).toBeUndefined();
+  });
+
+  it('con caras sin acomodar dice cuántas faltan, de cuántas, y lo marca', () => {
+    const m = avanceDelPlano(15, 9); // Padre Hidalgo el 2026-12-10
+    expect(m.value).toBe(9);
+    expect(m.tone).toBe('warn');
+    expect(m.sub).toBe('de 15 dibujadas');
+    expect(m.state).toBeUndefined();
+  });
+
+  it('con todas acomodadas dice «completo», y NO se marca como pendiente', () => {
+    const m = avanceDelPlano(15, 0);
+    expect(m.value).toBe('completo');
+    expect(m.sub).toBe('15 con su lugar');
+    expect(m.tone).toBeUndefined();
+    expect(m.state).toBeUndefined();
+  });
+
+  it('⭐ las tres ramas dan un rótulo distinto: ninguna se puede confundir con otra', () => {
+    const rotulos = [avanceDelPlano(0, 0), avanceDelPlano(15, 9), avanceDelPlano(15, 0)].map((m) => `${m.label}=${m.value}`);
+    expect(new Set(rotulos).size).toBe(3);
   });
 });

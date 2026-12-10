@@ -246,6 +246,38 @@ export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean)
   return panelAbierto && Object.keys(borrador).length > 0;
 }
 
+/**
+ * `[UB.CR.4]` **Cuánto falta del plano, dicho arriba y no enterrado en la bandeja del acomodador.**
+ *
+ * Medido en prod el 2026-12-10: **6 de 35 caras acomodadas, todas en Padre Hidalgo**; Abastos (4
+ * caras) y Yurécuaro (14) sin empezar, y 21 de 22 piezas sin lugar. El dato existía —la bandeja lo
+ * pinta como «Sin lugar · n»— pero vivía dentro del acomodador, o sea sólo lo veía quien ya había
+ * decidido acomodar. Mientras el plano no esté, el mapa **no puede contestar su pregunta** (dónde
+ * meter la mano hoy), así que es la cifra que decide si hay mapa que mirar.
+ *
+ * ⛔ Las tres ramas son distintas a propósito, y la primera es la que importa: **sin caras dibujadas
+ * no se publica un cero**. «0 por acomodar» y «nadie dibujó nada» se leen igual y significan lo
+ * contrario — uno es trabajo terminado y el otro es trabajo que ni empezó (ley 12, ADR-056).
+ *
+ * Recibe las dos cuentas ya hechas, con la MISMA base que usa la bandeja, para que las dos cifras
+ * de la pantalla no puedan contradecirse.
+ */
+export function avanceDelPlano(carasDibujadas: number, carasPorAcomodar: number): MetricStripItem {
+  if (!carasDibujadas) {
+    return {
+      label: 'Plano del almacén',
+      value: 'sin dibujar',
+      format: 'text',
+      state: 'no_medido',
+      stateNote: 'Todavía nadie dibujó los muebles de este almacén, así que no hay plano que acomodar ni que mostrar en el mapa.',
+    };
+  }
+  if (carasPorAcomodar > 0) {
+    return { label: 'Plano por acomodar', value: carasPorAcomodar, tone: 'warn', sub: `de ${carasDibujadas} dibujadas` };
+  }
+  return { label: 'Plano del almacén', value: 'completo', format: 'text', sub: `${carasDibujadas} con su lugar` };
+}
+
 @Component({
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
@@ -1223,6 +1255,9 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     );
     if (bloqueadas > 0) items.push({ label: 'Bloqueadas', value: bloqueadas, tone: 'bad', sub: 'no se sugieren' });
     if (r.legado > 0) items.push({ label: 'Código libre', value: r.legado, tone: 'warn', sub: 'sin el formato BA053' });
+    // [UB.CR.4] Cuánto falta del plano, arriba y no sólo dentro de la bandeja del acomodador.
+    // La misma base que la bandeja, para que las dos cifras no puedan contradecirse.
+    items.push(avanceDelPlano(this.caras().length, this.carasSinLugar().length));
     return items;
   });
 
