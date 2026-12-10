@@ -56,7 +56,9 @@ MÉTRICA 3 (rastro de una factura): clics para saber en qué corte y en qué cue
 CAPA TOPE: C3
 ÁREA:      Finanzas (Ingresos / Tesorería)
 DUEÑO:     Edgar (PM; dueño de CSU) · desarrollo: Francisco con Claude (D2 = b)
-ESTADO:    🔨 — D1 = a y D2 = b elegidas por Francisco el 2026-11-26; falta que Edgar las ratifique. No es
+ESTADO:    🔨 — D1 = a y D2 = b elegidas por Francisco el 2026-11-26 y RATIFICADAS por Edgar el
+           2026-12-09 (*«si, que avance»*): el rastreo vive dentro de Cortes / Sucursales y lo
+           construye Francisco con Claude. No es
            fase nueva: son items de CSU (🟢 entregada), que vuelve a la tabla activa con 10 fases 🔨 contra el
            cupo de 4. La pantalla la movió Edgar (CSU.21–25): antes de tocar el componente, mirar origin/main
 ```

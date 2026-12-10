@@ -5066,8 +5066,8 @@ justo lo que `[OR.4]` prohíbe; (c) un acuerdo del proveedor sin responsable int
 
 ## ADR-129 — La Suite convierte en Kepler el ticket de contado que ninguna factura cubrió: una factura no fiscal (`UD1201`) por ticket, clonada del ticket, con su fecha y su póliza
 
-**Fecha:** 2026-12-01 · **Estado:** ⏳ propuesto (D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01; falta que Edgar lo
-ratifique) · **Fase:** CSU (anexo TF, `[CSU.35]`–`[CSU.42]`, plan en
+**Fecha:** 2026-12-01 · **Estado:** ✅ Aceptado (2026-12-09) — D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01 y ratificadas
+por Edgar el 2026-12-09, junto con la enmienda `[CSU.45]` (la espera de 3 días pasa a 0: manda el corte cerrado) · **Fase:** CSU (anexo TF, `[CSU.35]`–`[CSU.42]`, plan en
 [`FASE_CSU_ANEXO_TICKETS_SIN_FACTURA`](FASES/FASE_CSU_ANEXO_TICKETS_SIN_FACTURA_2026-12-01.md)) · **Extiende:** ADR-092 y
 ADR-120 (un documento más, y el primero que la Suite escribe en el universo de clientes con póliza propia) ·
 **Hereda:** ADR-056 · ADR-040 · ADR-059 · **Mide:** prod, sid `7688376744939610156`, sólo lectura
@@ -5149,7 +5149,7 @@ ticket) y lleva **póliza con acumulados** en el mes del ticket.
 
 ## ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y explica los demás renglones y la factura del proveedor
 
-**Fecha:** 2026-12-01 · **Estado:** ⏳ propuesto (pedido por Francisco el 2026-12-01; falta que Edgar lo ratifique) ·
+**Fecha:** 2026-12-01 · **Estado:** ✅ Aceptado (2026-12-09) — pedido por Francisco el 2026-12-01, ratificado por Edgar el 2026-12-09 ·
 **Ítem:** `[RE.93]` · **Extiende:** `[PQ.157]` (decisión de costo por renglón) y R-v1 del expediente (`E1_cuadre`) ·
 **Hereda:** ADR-056 · regla 2 (no copiar tablas) · **Mide:** prod, sid `7688376744939610156`, sólo lectura
 
@@ -5192,7 +5192,7 @@ números de otras pantallas.
 
 ## ADR-131 — La lectura del papel no es árbitro: el CFDI timbrado manda aunque la liga sea sugerida, y un total que no cuadra se relee a ciegas con un modelo más capaz
 
-**Fecha:** 2026-12-02 · **Estado:** ⏳ propuesto (pedido por Francisco el 2026-12-02; falta que Edgar lo ratifique) ·
+**Fecha:** 2026-12-02 · **Estado:** ✅ Aceptado (2026-12-09) — pedido por Francisco el 2026-12-02, ratificado por Edgar el 2026-12-09 ·
 **Ítems:** `[RE.94]` `[RE.95]` · **Extiende:** `[RE.35.6]` (el CFDI que cuadra manda sobre el OCR) y `[AT.1]` (relectura
 desde el archivo guardado) · **Hereda:** ADR-056 · ADR-085 (el papel identifica, el CFDI informa) · `[GX.32]` (la visión no
 firma validaciones) · **Mide:** prod, sid `7688376744939610156`, sólo lectura
