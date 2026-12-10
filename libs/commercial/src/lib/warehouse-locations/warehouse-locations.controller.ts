@@ -25,9 +25,11 @@ import type {
   CaraBody,
   PiezaBody,
   FixtureFace,
+  ActividadResponse,
   CroquisResponse,
   CrearPiezaBody,
   MoverPiezaBody,
+  RetirarPiezaResult,
   DerivarPiezasResult,
   SetInventoryClassBody,
   SetInventoryClassResult,
@@ -111,6 +113,15 @@ export class WarehouseLocationsController {
   @ApiOperation({ summary: 'El croquis de un almacén y zona: sus piezas (?warehouse_id=&zona=T|B) y cuántas ubicaciones no cuelgan de ninguna.' })
   croquis(@Query('warehouse_id') warehouseId: string, @Query('zona') zona: string): Promise<CroquisResponse> {
     return this.fixtures.croquis(warehouseId, zona);
+  }
+
+  // `[UB.CR.4.2]` Va APARTE del croquis a propósito: el dibujo no espera a la venta. Misma llave:
+  // ver cuánto se trabaja un mueble es parte de ver el catálogo, no un permiso más (regla 20).
+  @Get('fixtures/actividad')
+  @RequireAnyPermission(Permission.ALMACEN_UBICACIONES_VER, Permission.ALMACEN_UBICACIONES_ACOMODAR, Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: '[UB.CR.4] Cuánto se trabaja cada mueble de una zona en 90 días: VISITAS (veces que se vendió algo ubicado ahí), NO unidades — la venta mezcla piezas, paquetes y kilos.' })
+  actividad(@Query('warehouse_id') warehouseId: string, @Query('zona') zona: string): Promise<ActividadResponse> {
+    return this.fixtures.actividad(warehouseId, zona);
   }
 
   @Post('fixtures')

@@ -52,7 +52,6 @@
   "apps/view/src/app/modules/almacen/pages/almacen-rutas-conteos.component.ts",
   "apps/view/src/app/modules/almacen/pages/almacen-surtir-ruta.component.ts",
   "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones-asignacion.component.ts",
-  "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones-mapa.component.ts",
   "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones.component.ts",
   "apps/view/src/app/modules/almacen/pages/pedido-publico.component.ts",
   "apps/view/src/app/modules/comercial/pages/comercial-alta-clientes.component.ts",

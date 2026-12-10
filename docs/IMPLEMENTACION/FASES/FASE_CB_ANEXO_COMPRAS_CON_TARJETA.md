@@ -170,7 +170,87 @@ Finanzas teclee por costumbre se **reporta** (como `[CB.62.38]`), no frena.
 ### C3 · UI
 | # | Item | Estado |
 |---|---|---|
-| CB.113 | En Bancos › Contra Kepler: lo escrito, lo detenido con su motivo y quién lo destraba, y **la confirmación del reparto** (DTJ5): la compra llega armada con el reparto propuesto; la persona lo acepta o lo cambia y la Suite escribe. Es el único toque que queda, y existe porque el dato no existe | ⬜ |
+| CB.113 | En Bancos › Contra Kepler › **Compras con tarjeta** (tipo `bandeja`): lo que espera a una persona —la factura entre varias, la que no llega, el reparto, la sucursal, lo que no se pudo escribir—, y a un clic lo escrito y lo que captura Finanzas. Con DTJ5 «sin intervención», lo completo ya no pasa por aquí: se escribe solo | 🧪 2026-12-07 — en código y probada: 32 pruebas de la vista, 75 del motor y 56 contra Postgres real, que incluyen lo que lee la pantalla, con la negativa verificada. El controlador declara el contrato de la pantalla, así que el chequeo de tipos ve si las dos formas difieren. Auditada dos veces por agentes nuevos con `auditoria-diseno`, con lo hallado corregido o declarado como deuda. Medida en prod en sólo lectura: la pantalla cuenta **56 que esperan a una persona**, lo mismo que el latido de la pasada. Falta desplegarla y verla en prod a 390 px y en escritorio, en claro y oscuro |
+
+#### `[CB.113]` La pantalla — los doce pasos de `diseno`
+
+1. **Propósito** (tipo `bandeja`): *«¿qué compras con tarjeta me toca resolver para que se escriban?»*. El acto: darle a la
+   compra lo que la Suite no sabe —la factura entre varias, que no tiene factura, el reparto, la sucursal— para que se escriba.
+2. **Quién entra:** a Bancos, Finanzas, Finanzas operativo, Contabilidad y superadmin (medido en 30 días). Resuelve quien
+   tiene «Confirmar compras con tarjeta» (23 personas); sin la llave se ve todo y no se resuelve, y la pantalla lo dice.
+3. **El estado real** (prod, 2026-12-07): 89 escritas solas; **56 esperan a una persona** (la factura que no llega, varias
+   facturas, la tarjeta sin reparto anterior, el comercio sin acreedor conocido: 50 se resuelven aquí y 6 se capturan en
+   Kepler); 13 las captura Finanzas.
+4. **Ve, en orden:** «N compras esperan a una persona · $X con impuestos · la más vieja del …»; la línea de cómo se escribe
+   y hasta qué día trae el estado de cuenta; la tira (esperan · escritas · por capturar en Finanzas), que también elige la
+   lista; la lista, **la más vieja primero** (la más cerca del cierre de su mes), con lo que le falta en palabras y
+   «Resolver» (o «Ver», si no se resuelve aquí) en la fila, sin color de acción: el único principal es «Confirmar compra»,
+   en la ventana. Los montos dicen «con impuestos»: la gasolina lleva IEPS además del IVA.
+5. **No ve:** lo escrito ni lo de Finanzas (a un clic, con su conteo); los diales; cifras de análisis. Lo completo que se
+   escribe solo en la siguiente carga se dice en una línea, no se lista. ⛔ Lo que la pasada NO escribiría sola (la
+   escritura sola apagada, más de dos meses, la factura que frena la norma, lo que no pasa la revisión) sí se lista, con su
+   porqué: lo dice el servidor compra por compra (`porQueNoSeEscribeSola`, la misma decisión que `autoconfirmar`).
+6. **Desglose:** «Esperan» → la ventana de la compra: comercio, RFC, tarjeta (últimos 4), día de la compra y del cargo,
+   acreedor, sucursal, cada factura posible con serie-folio, día, total con impuestos y folio fiscal, y las formas de
+   reparto que ya se usan en la sucursal elegida, con su detalle. Lo que no se resuelve aquí (en duda, escrita a medias, el
+   acreedor que no se sabe) abre sin formulario: qué pasa y quién lo destraba. «Escritas» → solicitud X-A-15, gasto X-A-10,
+   pago X-D-26, el reparto y si se escribió sola o la confirmó alguien. «Por capturar en Finanzas» → por qué.
+7. **Accesibilidad:** cualquier dato a dos clics o menos; buscar por comercio, sucursal o importe (y por folio en las
+   escritas); filas y opciones por teclado; nada dicho sólo con color; objetivos de 44 px y «Confirmar compra» pegado abajo,
+   con el área segura del teléfono; al confirmar, la siguiente compra queda abierta con el foco en lo primero que le falta,
+   y cerrar con algo elegido pregunta antes de perderlo. La factura se ubica por serie-folio y folio fiscal: la Suite no
+   guarda el PDF de la factura recibida.
+8. **Ligas:** viene del estado de cuenta (el renglón del banco) y de la factura recibida; va a Kepler (los tres folios) y al
+   Cuadre 3 vías.
+9. **¿Le toca?:** sí. Dar de alta un acreedor y corregir un gasto ya escrito son de Kepler: la pantalla lo dice, no lo hace.
+10. **Maqueta:**
+    ```
+    Compras con tarjeta · gasolina y casetas · últimos tres meses
+    56 compras esperan a una persona · $69,036.08 con impuestos · la más vieja del 06/11/2026
+    ↻ Lo completo se escribe solo en Kepler cada vez que se sube el estado de cuenta   [estado de cuenta: hace 1 día]
+    [ Esperan 56 ] [ Escritas 89 ] [ Las captura Finanzas 13 ]
+    Cargo    Comercio                 Sucursal        Importe con impuestos   Qué le falta
+    12/11    GASOLINERA ·tarjeta 1234 Padre Hidalgo   $1,472.12               Hay 3 facturas posibles: elige…  Resolver
+    ── ventana ─────────────────────────────────────────────────────────────────
+    Sucursal  [ Padre Hidalgo ▾ ]
+    Factura   ( ) B1 · 10/11/2026 · $1,472.12 con impuestos   ( ) B2 · …   ( ) La compra no tiene factura
+    Reparto   (•) Combustibles ventas $1,472.12, con impuestos · usado 8 veces en Padre Hidalgo   ( ) …
+                                                                       [ Confirmar compra ]
+    ```
+11. **Criterios:** resolver en tres clics o menos; al confirmar, la siguiente queda abierta; ningún color de acción repetido
+    por renglón; 390 px sin desplazamiento horizontal; claro, oscuro y Alto Contraste.
+12. **Lo que no puede resolver:** el comercio cuyo acreedor ningún gasto anterior dice (se captura esa compra en Kepler, y
+    con ella la Suite lo aprende); la factura que no llega (DTJ1); el reparto en una sucursal sin historia de combustible.
+    **Deudas con nombre** (ADR-056): elegir un acreedor desde la pantalla (hoy se captura en Kepler); una marca de
+    «revisada» para lo que la Suite escribió sola (DTJ5 pide que alguien revise el reparto, y hoy nada registra que se
+    revisó: **es decisión de Edgar** si se agrega una lista «Escritas solas por revisar» o se quita la promesa de revisión de
+    la nota; la sombra dio 46 % de compras sin un solo cambio); resolver una «en duda» desde la pantalla («está en Kepler con
+    folio…» o «no está, reintentar»: hoy no hay acción y se queda hasta salir de la ventana); retomar lo que se quedó
+    «escribiendo» si el proceso se cayó; que `confirmar` rechace en el servidor un dial cerrado o la confirmación de otra
+    persona (hoy lo impide la pantalla, no el servidor); la causa y el dueño de lo que no se escribió, en palabras, desde el
+    servidor (hoy viven en la nota de la bitácora); el foco en lo que falta también al abrir; el número de la pestaña.
+
+⚠️ **Lo que encontró la auditoría, ya corregido:** la pantalla contaba como «lista para escribirse» compras que la pasada
+iba a dejar (una cuenta de Finanzas, una sucursal apagada, una factura frenada) y desaparecían de la vista; ahora el servidor
+dice compra por compra si se escribirá sola o por qué no. «En duda» se leía como «no se escribió» y ofrecía corregirla,
+cuando puede estar ya en Kepler: ahora abre sin formulario. El botón con color de acción se repetía en cada fila, el
+mensaje al confirmar quedaba detrás del panel y los montos decían «con IVA». Y medido en prod: «hay 1 facturas posibles» es
+una factura que también calza con otra compra del mismo importe; la pantalla lo dice así.
+
+⚠️ **La segunda auditoría, ya corregida:** los diales se miraban sólo en la compra completa, así que a una persona se le pedía
+resolver una compra que la cuenta, la fecha o la sucursal dejan a Finanzas; la confirmaba y se quedaba esperando un dial
+para siempre. Ahora el servidor mira los diales primero, también en la incompleta, y la pantalla sólo ofrece las sucursales
+encendidas. «Lo revisa Sistemas» y «se reintenta sola» eran falsos (nadie le avisa a Sistemas y la pasada no tiene reloj):
+cada texto dice lo que el servidor hace. La promesa «si llega la factura, se escribe sola» se dice sólo si de verdad pasará,
+y «con la siguiente carga del estado de cuenta». La respuesta principal usaba un tamaño de letra que no existe y la tira la
+superaba en rojo: ahora la respuesta va a 20 px y la tira en neutro. Lo que Kepler ya tenía sin que la Suite escribiera nada
+dejó de pedirse corregir; el aviso tiene una región viva fija; tras la última, el foco vuelve a la respuesta; una compra que
+otra persona resolvió se cierra y se dice; lo que contesta el servidor sale sin nombres de campo.
+
+⚠️ **Hallazgo al construirla:** las formas de reparto de la sucursal 01 salían vacías, porque ahí Finanzas captura gastos que
+juntan varias compras. Las formas que se ofrecen se toman también de esos gastos —juntando los renglones iguales—; la
+propuesta que se escribe sola sigue usando sólo los gastos de una compra (DTJ2). Medido en prod: las 56 que esperan reciben
+opciones, y cada opción suma su compra al centavo.
 
 ---
 

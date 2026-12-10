@@ -10,6 +10,7 @@ import { MessageService } from 'primeng/api';
 import { forkJoin } from 'rxjs';
 import { ComprasService, type RequisitionDetail, type RequisitionEstado, type RequisitionResumen, type RequisitionRow } from './compras.service';
 import type { OcDetalle as OcDetalleDto } from './oc-kepler-pdf';
+import { docsDelFreno, salidaDelFreno } from './requisicion-en-kepler';
 import { PermissionsService } from '../../core/services/permissions.service';
 import { Permission } from '../../core/constants/permissions';
 import { SidePeekComponent } from '../../shared/components/side-peek/side-peek.component';
@@ -478,13 +479,16 @@ export class LoPedidoComponent {
    * anterior («…hecha fuera de la Suite»), que sigue en las filas que nadie ha reintentado.
    */
   frenoKepler(r: RequisitionRow): string | null {
-    if (r.kepler_folio || !r.kepler_error) return null;
-    const m = /^No se envió: Kepler ya tiene (.+?)(?:, del mismo proveedor| de este proveedor en esta sucursal)/.exec(r.kepler_error);
-    return m ? m[1] : null;
+    // [PQ.175] Ya ligada a su OC, el aviso guardado dejó de ser cierto (RQ-2026-03755 → 00/0007580).
+    if (r.kepler_folio || r.oc_folio) return null;
+    // [PQ.174] La misma lectura que la ficha y la bandeja (requisicion-en-kepler.ts).
+    return docsDelFreno(r.kepler_error);
   }
   /** `[PQ.85]` La acción del freno, en una línea: lo demás del mensaje ya está en el hecho. */
   accionKepler(r: RequisitionRow): string | null {
-    return this.frenoKepler(r) ? 'Si es la misma compra, no hay nada que hacer. Si ésta la reemplaza: cancela aquélla en Kepler y reintenta.' : null;
+    // [PQ.174] La salida que escribió el servidor: sólo él sabe si hay una OC libre a la cual ligarla.
+    if (!this.frenoKepler(r)) return null;
+    return salidaDelFreno(r.kepler_error) ?? 'Abre la requisición para ver qué la frena y qué hacer.';
   }
 
   /** Lo que pasó en Kepler, en palabras. El motivo de una falla va completo: es lo que hay que arreglar. */

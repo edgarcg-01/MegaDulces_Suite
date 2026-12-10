@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CapturaPropia } from './conteo-anaquel';
-import { historialDelAnaquel, rotuloDelGrupo, tituloDelHistorial } from './conteo-historial';
+import {
+  completarLoAnotado, faltaIdentificar, historialDelAnaquel, productoDelRenglon, rotuloDelGrupo, rotuloEnElFolio, tituloDelHistorial,
+  type CapturaDelHistorial,
+} from './conteo-historial';
 
 /**
  * ⛔⛔ `[EA.1.7]` «Lo anotado en este anaquel» perdía lo contado y no decía de qué nivel era (Edgar, 2026-12-07).
@@ -115,5 +118,130 @@ describe('[EA.1.7] el título dice el alcance y el tamaño', () => {
     expect(tituloDelHistorial('TC06', 7)).toBe('Lo anotado en TC06 · 7 productos');
     expect(tituloDelHistorial('TC06', 1)).toBe('Lo anotado en TC06 · 1 producto');
     expect(tituloDelHistorial(null, 0)).toBe('Lo anotado en este folio · 0 productos');
+  });
+});
+
+// ── ⛔ [ICR.13+13.E11] «Lo anotado en este folio» decía «Nivel ? · 6 productos» (prueba 13+13 en Abastos, 2026-12-08) ──
+
+/** El rótulo de antes, tal cual: sin anaquel no hay mapa de niveles y todo nivel salía «Nivel ?». */
+function rotuloDeAntes(bin: string | null, niveles: { bin_id: string; nivel: number | null }[] = []): string {
+  if (bin === null) return 'Sin nivel';
+  const i = niveles.findIndex((n) => n.bin_id === bin);
+  return 'Nivel ' + (i >= 0 ? niveles[i].nivel ?? i + 1 : '?');
+}
+
+const capL = (x: Partial<CapturaDelHistorial>): CapturaDelHistorial => cap(x) as CapturaDelHistorial;
+
+describe('[ICR.13+13.E11] sin anaquel, cada grupo dice anaquel y nivel', () => {
+  it('⛔ «TE04 · nivel 3», no «Nivel ?»', () => {
+    const cs = [capL({ product_id: 'a', aisle_id: 'r4', bin_id: 'b43', anaquel: 'TE04', nivel: '3' })];
+    expect(rotuloDeAntes('b43')).toBe('Nivel ?'); // CONTROL: lo que se veía
+    const h = historialDelAnaquel(cs, null, null);
+    expect(h.niveles.map((g) => g.rotulo)).toEqual(['TE04 · nivel 3']);
+    expect(rotuloDelGrupo(h.niveles[0])).toBe('TE04 · nivel 3 · 1 producto');
+  });
+
+  it('⛔ dos anaqueles con lo suyo «sin nivel» son dos grupos, cada uno con su anaquel (antes se juntaban)', () => {
+    const cs = [
+      capL({ product_id: 'a', aisle_id: 'r4', bin_id: null, anaquel: 'TE04' }),
+      capL({ product_id: 'b', aisle_id: 'r5', bin_id: null, anaquel: 'TE05' }),
+    ];
+    const h = historialDelAnaquel(cs, null, null);
+    expect(h.niveles.map((g) => g.rotulo).sort()).toEqual(['TE04 · sin nivel', 'TE05 · sin nivel']);
+    expect(new Set(h.niveles.map((g) => g.clave)).size).toBe(2);
+  });
+
+  it('lo anotado antes de guardar el lugar se dice en palabras, nunca «?»', () => {
+    const cs = [capL({ product_id: 'a', aisle_id: 'r4', bin_id: 'b43' }), capL({ product_id: 'b', aisle_id: null, bin_id: null })];
+    const rotulos = historialDelAnaquel(cs, null, null).niveles.map((g) => g.rotulo);
+    expect(rotulos.sort()).toEqual(['Anaquel sin dato', 'Sin anaquel']);
+    expect(rotulos.join(' ')).not.toContain('?');
+  });
+
+  it('las combinaciones del rótulo del folio', () => {
+    expect(rotuloEnElFolio(null, null, null, null)).toBe('Sin anaquel');
+    expect(rotuloEnElFolio('r4', null, 'TE04', null)).toBe('TE04 · sin nivel');
+    expect(rotuloEnElFolio('r4', 'b43', 'TE04', null)).toBe('TE04 · nivel sin dato');
+    expect(rotuloEnElFolio('r4', 'b43', 'TE04', '3')).toBe('TE04 · nivel 3');
+    expect(rotuloEnElFolio('r4', 'b43', null, null)).toBe('Anaquel sin dato');
+  });
+
+  it('en el folio, lo más reciente arriba; cada grupo con encabezado (no hay anaquel en el título)', () => {
+    const cs = [
+      capL({ product_id: 'a', aisle_id: 'r4', bin_id: 'b41', anaquel: 'TE04', nivel: '1', ts: 10 }),
+      capL({ product_id: 'b', aisle_id: 'r5', bin_id: null, anaquel: 'TE05', ts: 20 }),
+    ];
+    const h = historialDelAnaquel(cs, null, null);
+    expect(h.niveles.map((g) => g.rotulo)).toEqual(['TE05 · sin nivel', 'TE04 · nivel 1']);
+    expect(h.niveles.every((g) => !g.sinEncabezado && !g.actual)).toBe(true);
+  });
+
+  it('en un anaquel sin mapa, su único grupo «sin nivel» no lleva encabezado (el título ya dice el anaquel)', () => {
+    const h = historialDelAnaquel([cap({ product_id: 'a', bin_id: null })], { aisle_id: 'TC06', pass: 1, niveles: [] }, null);
+    expect(h.niveles[0]).toMatchObject({ rotulo: 'Sin nivel', sinEncabezado: true });
+  });
+
+  it('en el anaquel, un nivel que ya no está en el mapa usa el que se leyó al anotar; sin él, «Nivel sin dato»', () => {
+    const conNivel = historialDelAnaquel([capL({ product_id: 'a', bin_id: 'b9', nivel: '4' })], rack, null);
+    expect(conNivel.niveles[0].rotulo).toBe('Nivel 4');
+    const sinNada = historialDelAnaquel([cap({ product_id: 'a', bin_id: 'b9' })], rack, null);
+    expect(rotuloDeAntes('b9', rack.niveles)).toBe('Nivel ?'); // CONTROL
+    expect(sinNada.niveles[0].rotulo).toBe('Nivel sin dato');
+  });
+});
+
+// ── ⛔ [ICR.13+13.E4] el renglón mostraba el CÓDIGO DE BARRAS en vez del producto (prueba 13+13 en Abastos, 2026-12-08) ──
+
+/** Lo que pintaba el renglón antes, tal cual (`e.base.nombre || e.base.sku || '—'`). */
+const renglonDeAntes = (c: CapturaPropia) => c.nombre || c.sku || '—';
+
+describe('[ICR.13+13.E4] cada renglón: nombre y SKU; el código sólo si no hay más, y dicho «Código»', () => {
+  it('nombre y SKU', () => {
+    expect(productoDelRenglon({ nombre: 'Mazapán de la Rosa 30p', sku: '10234', barcode: '7501024512345' }))
+      .toEqual({ principal: 'Mazapán de la Rosa 30p', detalle: 'SKU 10234' });
+  });
+
+  it('⛔ lo guardado antes con el código como nombre: «Código …», no el número suelto', () => {
+    const c = cap({ product_id: null, barcode: '7501024512345', nombre: '7501024512345' });
+    expect(renglonDeAntes(c)).toBe('7501024512345'); // CONTROL: lo que veía la contadora
+    expect(productoDelRenglon(c)).toEqual({ principal: 'Código 7501024512345', detalle: null });
+  });
+
+  it('sin nombre pero con SKU: el SKU; «sin nombre» dice además su código; sin nada, «—»', () => {
+    expect(productoDelRenglon({ nombre: null, sku: '10234', barcode: '7501024512345' })).toEqual({ principal: 'SKU 10234', detalle: null });
+    expect(productoDelRenglon({ nombre: 'Sin nombre', sku: null, barcode: '7501024512345' }))
+      .toEqual({ principal: 'Sin nombre', detalle: 'Código 7501024512345' });
+    expect(productoDelRenglon({ nombre: null, sku: null, barcode: null })).toEqual({ principal: '—', detalle: null });
+  });
+
+  it('⛔ cuando se sabe qué producto es, el renglón toma nombre y SKU (antes se quedaba con el código)', () => {
+    const anotada = capL({ product_id: null, barcode: '7501024512345', nombre: '7501024512345', sku: null, bin_id: 'b1' });
+    expect(historialDelAnaquel([anotada], rack, 'b1').niveles[0].renglones[0].producto.principal).toBe('Código 7501024512345');
+    const completas = completarLoAnotado([anotada], (c) => (c.barcode === '7501024512345' ? { product_name: 'Mazapán de la Rosa 30p', sku: '10234' } : null));
+    expect(completas).not.toBeNull();
+    expect(historialDelAnaquel(completas ?? [], rack, 'b1').niveles[0].renglones[0].producto)
+      .toEqual({ principal: 'Mazapán de la Rosa 30p', detalle: 'SKU 10234' });
+  });
+
+  it('⛔ completar sólo RELLENA: no toca la identidad, la cantidad ni un nombre que ya había', () => {
+    const anotada = capL({ product_id: null, barcode: '7501024512345', nombre: null, sku: null, cantidad: 7, aisle_id: 'TC06' });
+    const [hecha] = completarLoAnotado([anotada], () => ({ product_name: 'Mazapán', sku: '10234' })) ?? [];
+    expect(hecha).toMatchObject({ product_id: null, barcode: '7501024512345', cantidad: 7, aisle_id: 'TC06', scan_uuid: anotada.scan_uuid, nombre: 'Mazapán', sku: '10234' });
+    const conNombre = capL({ nombre: 'Gomitas', sku: null });
+    expect(completarLoAnotado([conNombre], () => ({ product_name: 'Otra cosa', sku: '9' }))?.[0]).toMatchObject({ nombre: 'Gomitas', sku: '9' });
+  });
+
+  it('nada que completar = `null` (la señal no se mueve); lo identificado ya no falta', () => {
+    const completa = capL({ nombre: 'Gomitas', sku: '9' });
+    expect(faltaIdentificar(completa)).toBe(false);
+    expect(completarLoAnotado([completa], () => ({ product_name: 'x', sku: 'y' }))).toBeNull();
+    expect(completarLoAnotado([capL({ nombre: null, sku: null, barcode: '7501024512345' })], () => null)).toBeNull();
+    // Un nombre que es un código no cuenta como nombre.
+    expect(completarLoAnotado([capL({ nombre: null, sku: null, barcode: '1' })], () => ({ product_name: '7501024512345', sku: null }))).toBeNull();
+  });
+
+  it('un «sin nombre» que nombró el supervisor toma su nombre', () => {
+    const sinNombre = capL({ product_id: null, barcode: '7501024512345', nombre: 'Sin nombre', sku: null });
+    expect(completarLoAnotado([sinNombre], () => ({ product_name: 'Paleta Payaso', sku: null }))?.[0].nombre).toBe('Paleta Payaso');
   });
 });

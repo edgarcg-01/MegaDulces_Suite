@@ -77,6 +77,47 @@ La entrada lleva ahora `vecinos`: los otros depósitos de la misma cuenta y sucu
 - ⚠️ **La 04 no rotula su tarjeta**: escribe la fecha («2511», «3011») y su efectivo lleva el número de ficha. Ahí el
   rótulo es ciego: la protegen los candados por importe y el saldo del corte.
 
+## El ensayo del cancelador (`[CB.103.5]`, `ensayo-cancelar.ts`)
+
+Corre `cancelarDuplicadoDeTienda` del adaptador REAL sobre un `U-A-5` **real** de la tienda y termina en `ROLLBACK`:
+lo relee con candado, borra su aplicación a los cortes y su póliza, resta `kdc126`, deja el documento en `C` y la
+cartera en cero, y comprueba que cada corte recuperó lo aplicado. Antes del `ROLLBACK` lee el documento **dentro** de la
+transacción (tiene que verse cancelado); después, con otra conexión, el documento, su cartera, su aplicación y su póliza
+tienen que estar **exactamente** como antes (`kdc126` no se compara: la tienda captura a la vez).
+
+⚠️ **La verificación del cobro de la Suite se sustituye**, y la salida lo dice: un cobro real de la tienda no tiene pareja
+de la Suite (si la tuviera sería un duplicado vivo y no se ensayaría: se cancelaría). Con `"suiteReal": true` el elemento
+corre la verificación verdadera, que tiene que rechazar.
+
+```bash
+node ops/prod/ensayo-cobro-terminal-kepler/empaquetar.js /tmp/ensayo-cb1035.cjs ensayo-cancelar.ts
+```
+
+La entrada, un arreglo en UNA línea, todo de la misma sucursal (`esperado` dice qué tiene que pasar):
+
+```json
+[{"sucursal":"02","folioTienda":"<folio>","importeDeposito":<total>,"cortesDelDia":["<corte>"],"esperado":"cancelado"},
+ {"sucursal":"02","folioTienda":"<folio>","importeDeposito":<total + 5>,"cortesDelDia":["<corte>"],"esperado":"rechazado"},
+ {"sucursal":"02","folioTienda":"<folio>","importeDeposito":<total>,"cortesDelDia":["<corte>"],"suiteReal":true,"folioSuite":"9999999","esperado":"rechazado"}]
+```
+
+Se corre igual que el otro (paso 3), con `/tmp/ensayo-cb1035.cjs`. **Verde** = cada elemento `"verde": true` y la última
+línea `documentos que cambiaron después del ROLLBACK = 0` (si no, sale con código 2: avisar a quien administra Kepler).
+
+⛔ **Sin los permisos de `cb1035_cancelar_duplicado_tienda.sql` el ensayo sólo prueba que falla entero**: medido el
+2026-12-08 en la 01, 02 y 07, `kepler_push` no puede actualizar `kdue` ni borrar `kdm5` ni la póliza.
+
+### Lo que encontró el ensayo del cancelador (2026-12-09)
+
+- **Sin los permisos**, en la 01: rechazado en el primer borrado (`permiso denegado a la tabla kdm5`), no reintentable, y
+  el documento, la cartera, la aplicación y la póliza quedan exactamente como estaban. No deja medio cobro cancelado.
+- **Con los permisos** (aplicados en la 01, 03, 05, 06, 07 y 08): **6 de 6 verdes**. Cuatro `U-A-5` reales de la tienda
+  (dos en la 01, dos en la 07; de uno y de dos cortes) quedan dentro de la transacción en `C`, con la cartera en cero y
+  sin aplicación, y cada corte recupera exactamente el importe del cobro. Un importe distinto en $5 se rechaza por el
+  plan, y una pareja de la Suite que no existe, por la verificación verdadera (`suiteReal`). Control: 0 documentos
+  cambiados después del `ROLLBACK`.
+- ⚠️ La 02 no responde, ni desde `md` ni desde la oficina: ni el ensayo ni sus permisos se han podido correr ahí.
+
 ## Después del ensayo verde: el canario
 
 No se enciende nada desde aquí. Encender es decisión de Edgar (DDT2 del anexo DT) y pide antes la pasada

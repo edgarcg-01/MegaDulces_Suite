@@ -2,7 +2,9 @@ import { Body, Controller, Get, HttpCode, Post, Query, Req, UseGuards } from '@n
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 
-import type { ConfirmarCompraBody, EstadoComprasTarjeta, ResultadoConfirmar } from './compras-tarjeta.motor';
+// `[CB.113]` El controlador declara los tipos del CONTRATO (los mismos que lee la pantalla): si el motor cambia la forma y
+// el contrato no, el chequeo de tipos lo dice aquí, no la pantalla en producción.
+import type { ComprasTarjetaDto, ConfirmarCompraTarjetaBody, ConfirmarCompraTarjetaDto } from '@megadulces/contracts';
 import { ComprasTarjetaService } from './compras-tarjeta.service';
 
 interface AuthedRequest { user?: { id?: string; sub?: string; username?: string } }
@@ -28,7 +30,7 @@ export class ComprasTarjetaController {
   @Get()
   @RequirePermissions(Permission.FINANCE_BANK_VER)
   @ApiOperation({ summary: '[CB.112] Las compras con la tarjeta de la ventana (5 semanas por omisión, 92 días como máximo): lo que la Suite propone para cada una, lo que ya está en Kepler, lo confirmado y lo que pasó al escribirlo, y los diales. Sólo lee.' })
-  estado(@Query('date_from') desde?: string, @Query('date_to') hasta?: string): Promise<EstadoComprasTarjeta> {
+  estado(@Query('date_from') desde?: string, @Query('date_to') hasta?: string): Promise<ComprasTarjetaDto> {
     return this.svc.estado(desde, hasta);
   }
 
@@ -37,7 +39,7 @@ export class ComprasTarjetaController {
   @HttpCode(200)
   @RequirePermissions(Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR)
   @ApiOperation({ summary: '[CB.112] Confirma (o corrige, mientras nada se haya escrito) el reparto de una compra con tarjeta; la pasada la escribe en Kepler. Si la confirmación no podría escribirse, no se guarda y se devuelve con sus motivos.' })
-  confirmar(@Body() body: Partial<ConfirmarCompraBody>, @Req() req: AuthedRequest): Promise<ResultadoConfirmar> {
+  confirmar(@Body() body: Partial<ConfirmarCompraTarjetaBody>, @Req() req: AuthedRequest): Promise<ConfirmarCompraTarjetaDto> {
     const id = req.user?.id ?? req.user?.sub ?? null;
     return this.svc.confirmar(body, { id: id && UUID.test(id) ? id : null, nombre: req.user?.username || '' });
   }

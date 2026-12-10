@@ -111,7 +111,7 @@ const PAPEL = new Map(ASSIGNMENT_ROLES.map((r) => [r.key, r.label]));
     .ax-cnt { display:inline-flex; align-items:center; gap:.35rem; }
     /* ::ng-deep sólo para el tamaño del p-tag de PrimeNG (vendor). */
     /* [GP.RF.12] Aqui habia ":host ::ng-deep .ax-tag { font-size }": regla MUERTA (p-tag en PrimeNG 22 no recibe styleClass); la etiqueta mide 12 px por el tema. Se quitó junto con sus styleClass. */
-    .ax-acts { display:flex; justify-content:flex-end; gap:.5rem; }
+    .ax-acts { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
     .ax-sub { font-size:var(--fs-xs); color:var(--text-muted); margin:0; }
     .ax-blk { display:block; }
     .ax-sub.ax-bad, .ax-step.ax-bad { color:var(--bad-fg); }

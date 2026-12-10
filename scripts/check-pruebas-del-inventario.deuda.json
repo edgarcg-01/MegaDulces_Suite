@@ -103,5 +103,13 @@
     "motivo": "Hallazgo O7-2 del catálogo de escenarios: quien retoma un anaquel que el supervisor soltó puede volver a capturar el nivel que ya contó quien se fue, y el servidor lo SUMA (el conteo queda al doble). La pantalla enseña la tira de niveles, pero nada lo impide. La regla 4 dice que un nivel lo cuenta una sola persona. Hoy lo arregla el recuento dirigido, y sólo porque el doble no cuadra con Kepler.",
     "objetivo": "Espera la decisión D-O7-1 del PM (¿entra antes del 8?). El arreglo está diseñado en O5 (D9) y NO construido: rechazar la captura en un nivel que ya contó otra persona (un 13+13 sólo suma: no hay «corregir» que ofrecer)",
     "desde": "2026-12-06"
+  },
+  {
+    "archivo": "preconteo.la-piedad.it.spec.ts",
+    "prueba": "abre en preconteo, reparte SÓLO bodega pura a la reserva, y el corte toma la foto del libro real",
+    "motivo": "Corre sólo contra PRODUCCIÓN, a mano, con TP_IT_PROD_ROLLBACK=revertir (autorizado por Edgar el 2026-12-07, todo en una transacción que se revierte). En el CI no hay prod ni debe haberla: se salta siempre, y saltada se leía igual que verde. Lo que mide en el CI lo cubre preconteo.it.spec.ts contra la base local.",
+    "objetivo": "Ninguno en el CI: la corre a mano quien toque el preconteo de La Piedad, antes de empujar, y lo dice en el commit",
+    "desde": "2026-12-09",
+    "estado": "saltada"
   }
 ]

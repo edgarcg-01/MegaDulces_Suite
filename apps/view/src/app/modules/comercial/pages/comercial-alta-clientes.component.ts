@@ -40,7 +40,7 @@ type Vista = 'pendientes' | EstadoSolicitudAlta | 'todas';
 
 const ESTADO: Record<EstadoSolicitudAlta, { label: string; sev: 'warn' | 'info' | 'success' | 'secondary' }> = {
   credito_por_aprobar: { label: 'Crédito por aprobar', sev: 'warn' },
-  lista_para_kepler: { label: 'Por capturar en Kepler', sev: 'info' },
+  lista_para_kepler: { label: 'Por dar de alta en Kepler', sev: 'info' },
   ligada: { label: 'Ligada a Kepler', sev: 'success' },
   cancelada: { label: 'Cancelada', sev: 'secondary' },
 };
@@ -52,7 +52,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
  * `[ALC.3]` **Alta de clientes** (`/comercial/alta-clientes`).
  *
  * Las cinco preguntas (skill `diseno` §0b), contestadas antes de la plantilla:
- *  1. Al entrar: lo pendiente contado (crédito por aprobar · por capturar en Kepler, cuántas ya
+ *  1. Al entrar: lo pendiente contado (crédito por aprobar · por dar de alta en Kepler, cuántas ya
  *     tienen su clave allá) y «Nuevo cliente». La bandeja abre en «Pendientes», crédito primero
  *     y lo más nuevo arriba.
  *  2. No se ve: obligaciones y actividades de la constancia, la lectura cruda, las canceladas
@@ -72,9 +72,14 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
  *  2. No se ven las columnas de Kepler siempre vacías ni sus números (`c13`…): el rótulo de pantalla.
  *  3. Escribir pide una confirmación (escribe en 10 bases del ERP); cada casilla se copia con un
  *     clic para quien la captura a mano mientras la escritura está apagada.
- *  4. Ligada a Kepler: el resultado de cada una de las 10 bases, con su motivo si falló; escrita,
- *     se liga con su clave sin teclearla.
+ *  4. Ligada a Kepler: el resultado de cada sucursal, con su motivo si falló; escrita, se liga con
+ *     su clave sin teclearla.
  *  5. Es el paso final de la misma alta: aquí, no en otra pantalla. Sólo con la llave.
+ *
+ * `[ALC.7.6]` La Suite es el concentrador: dar de alta es el camino de todos los días y ligar una
+ * clave tecleada en Kepler es la excepción, plegada. Hasta aquí el estado se llamaba «Por capturar
+ * en Kepler» y la acción de la fila era «Ligar» —la pantalla mandaba a teclear afuera—, y por eso
+ * la escritura, encendida desde el 2026-12-02, no se había usado ni una vez.
  */
 @Component({
   selector: 'app-comercial-alta-clientes',
@@ -94,7 +99,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
         <div class="surf-page-head-text">
           <h1>Alta de clientes</h1>
           <p class="surf-page-sub">
-            Desde su constancia del SAT o a mano. Se da de alta en Kepler desde aquí (o se captura allá con esta ficha) y se liga con su clave.
+            La Suite la da de alta en Kepler con su clave.
           </p>
         </div>
         <div class="ac-acciones">
@@ -240,7 +245,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
               @if (errorPlan(); as e) { <p class="ac-nota" role="alert">{{ e }}</p> }
               @if (s.kepler?.escrita_el) {
                 <div class="ac-coincide">
-                  <span>Dada de alta en las 10 bases con la clave <strong class="ac-mono">{{ s.kepler!.clave }}</strong>{{ s.kepler!.intentada_por_nombre ? ' por ' + s.kepler!.intentada_por_nombre : '' }}. Se liga cuando llegue al maestro de la Suite.</span>
+                  <span>Dada de alta en Kepler con la clave <strong class="ac-mono">{{ s.kepler!.clave }}</strong>{{ s.kepler!.intentada_por_nombre ? ' por ' + s.kepler!.intentada_por_nombre : '' }}. Se liga cuando llegue al maestro de la Suite.</span>
                   @if (puedeCapturar()) { <button pButton type="button" size="small" [disabled]="ocupado()" (click)="ligar(s, s.kepler!.clave)">Ligar con {{ s.kepler!.clave }}</button> }
                 </div>
               } @else if (plan(); as p) {
@@ -255,10 +260,14 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
                     }
                   </p>
                 }
+                @if (s.coincidencias_kepler.length) {
+                  <p class="ac-nota">Kepler ya tiene {{ s.coincidencias_kepler.length > 1 ? 'fichas' : 'una ficha' }} con este RFC:
+                    <span class="ac-mono">{{ claves(s) }}</span>. Si es la misma, lígala abajo en vez de darla de alta otra vez.</p>
+                }
                 @if (p.puede_escribir && !p.bloqueo_escritura) {
                   @if (confirmarKepler()) {
                     <div class="ac-botones ac-confirmar" role="group" aria-label="Confirmar el alta en Kepler">
-                      <span>¿Dar de alta la clave <strong class="ac-mono">{{ p.clave_propuesta }}</strong> en las 9 sucursales y el concentrador?</span>
+                      <span>¿Dar de alta la clave <strong class="ac-mono">{{ p.clave_propuesta }}</strong> en Kepler?</span>
                       <button pButton type="button" severity="secondary" [text]="true" [disabled]="ocupado()" (click)="confirmarKepler.set(false)">No</button>
                       <button pButton type="button" [disabled]="ocupado()" [loading]="ocupado()" (click)="escribirKepler(s)">Sí, dar de alta</button>
                     </div>
@@ -273,7 +282,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
               }
               @if (s.kepler; as k) {
                 @if (k.servidores.length) {
-                  <ul class="ac-servidores" aria-label="Resultado en cada base de Kepler">
+                  <ul class="ac-servidores" aria-label="Dónde quedó dada de alta">
                     @for (r of k.servidores; track r.servidor) {
                       <li [class.ac-srv-mal]="r.estado === 'rechazada'" [attr.title]="r.motivo">
                         <i class="pi" [class.pi-check]="r.estado !== 'rechazada'" [class.pi-times]="r.estado === 'rechazada'" aria-hidden="true"></i>
@@ -327,18 +336,22 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
 
           @if (s.estado === 'lista_para_kepler' && puedeCapturar() && !s.kepler?.escrita_el) {
             <div class="ac-bloque">
-              <h3>Ligar con Kepler <span class="ac-tenue">— si la capturaron allá a mano</span></h3>
+              <h3>Ligar con una clave que ya existe</h3>
               @for (k of s.coincidencias_kepler; track k.clave) {
                 <div class="ac-coincide">
                   <span>Kepler ya tiene <strong class="ac-mono">{{ k.clave }}</strong> · {{ k.nombre }} con este RFC.</span>
-                  <button pButton type="button" size="small" [disabled]="ocupado()" (click)="ligar(s, k.clave)">Ligar con {{ k.clave }}</button>
+                  <button pButton type="button" size="small" [outlined]="true" severity="secondary" [disabled]="ocupado()" (click)="ligar(s, k.clave)">Ligar con {{ k.clave }}</button>
                 </div>
               }
-              <form class="ac-ligar" (ngSubmit)="ligar(s, clave())">
-                <label class="ac-campo"><span>Clave que le dio Kepler</span>
-                  <input pInputText name="clave" class="ac-mono" [ngModel]="clave()" (ngModelChange)="clave.set($event)" maxlength="20" autocomplete="off" /></label>
-                <button pButton type="submit" [disabled]="ocupado() || !clave().trim()">Ligar</button>
-              </form>
+              @if (ligarManual()) {
+                <form class="ac-ligar" (ngSubmit)="ligar(s, clave())">
+                  <label class="ac-campo"><span>Clave que le dio Kepler</span>
+                    <input pInputText name="clave" class="ac-mono" [ngModel]="clave()" (ngModelChange)="clave.set($event)" maxlength="20" autocomplete="off" /></label>
+                  <button pButton type="submit" [outlined]="true" severity="secondary" [disabled]="ocupado() || !clave().trim()">Ligar</button>
+                </form>
+              } @else {
+                <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="ligarManual.set(true)">Tengo la clave: la capturaron en Kepler</button>
+              }
             </div>
           }
 
@@ -494,6 +507,8 @@ export class ComercialAltaClientesComponent {
   readonly abierta = signal<SolicitudAlta | null>(null);
   readonly seleccion = computed(() => this.abierta());
   readonly clave = signal('');
+  /** `[ALC.7.6]` Teclear una clave de Kepler es la excepción: se pide, no se ofrece de entrada. */
+  readonly ligarManual = signal(false);
   readonly motivoCancelar = signal('');
   readonly ocupado = signal(false);
   credito = { limite: 0, plazo: 0, descuento: 0, motivo: '' };
@@ -531,14 +546,16 @@ export class ComercialAltaClientesComponent {
       .filter((s) => v === 'todas' || (v === 'pendientes' ? s.estado === 'credito_por_aprobar' || s.estado === 'lista_para_kepler' : s.estado === v))
       .filter((s) => coincideBusqueda(q, s.nombre_fiscal, s.rfc, s.folio, s.ficha.nombre, s.erp_customer_code));
   });
-  readonly conCoincidencia = computed(() => this.todas().filter((s) => s.coincidencias_kepler.length > 0).length);
+  /** De las que esperan alta, cuántas ya tienen una ficha con ese RFC en Kepler. */
+  readonly conCoincidencia = computed(
+    () => this.todas().filter((s) => s.estado === 'lista_para_kepler' && s.coincidencias_kepler.length > 0).length);
   readonly kpis = computed<MetricStripItem[]>(() => {
     const c = this.bandeja()?.conteo;
     if (!c) return [];
     return [
       { drill: 'credito_por_aprobar', label: 'Crédito por aprobar', value: c.credito_por_aprobar, format: 'number', tone: c.credito_por_aprobar ? 'warn' : 'default', sub: 'espera a Crédito y Cobranza' },
-      { drill: 'lista_para_kepler', label: 'Por capturar en Kepler', value: c.lista_para_kepler, format: 'number',
-        sub: this.conCoincidencia() ? `${this.conCoincidencia()} ya tienen su clave en Kepler: falta ligarlas` : 'copiar la ficha y ligar la clave' },
+      { drill: 'lista_para_kepler', label: 'Por dar de alta en Kepler', value: c.lista_para_kepler, format: 'number',
+        sub: this.conCoincidencia() ? `${this.conCoincidencia()} ya están en Kepler con ese RFC: lígalas` : 'la Suite las da de alta' },
       { drill: 'ligada', label: 'Ligadas a Kepler', value: c.ligada, format: 'number', sub: 'con su ficha en la Suite' },
     ];
   });
@@ -548,7 +565,7 @@ export class ComercialAltaClientesComponent {
     return [
       { label: 'Pendientes', value: 'pendientes', count: n('credito_por_aprobar') + n('lista_para_kepler') },
       { label: 'Crédito por aprobar', value: 'credito_por_aprobar', count: n('credito_por_aprobar') },
-      { label: 'Por capturar en Kepler', value: 'lista_para_kepler', count: n('lista_para_kepler') },
+      { label: 'Por dar de alta', value: 'lista_para_kepler', count: n('lista_para_kepler') },
       { label: 'Ligadas', value: 'ligada', count: n('ligada') },
       { label: 'Canceladas', value: 'cancelada', count: n('cancelada') },
       { label: 'Todas', value: 'todas' },
@@ -565,8 +582,18 @@ export class ComercialAltaClientesComponent {
     if (s.estado === 'credito_por_aprobar') return this.puedeCredito() ? 'Decidir crédito' : 'Ver';
     // `[ALC.0.6]` Quien sólo consulta no liga: el botón no le ofrece lo que el servidor le niega.
     if (s.estado === 'lista_para_kepler') {
-      if (s.kepler?.escrita_el && this.puedeCapturar()) return 'Ligar';
-      return s.coincidencias_kepler.length && this.puedeCapturar() ? 'Ligar' : 'Ver ficha';
+      if (!this.puedeCapturar()) return 'Ver ficha';
+      // `[ALC.7.6]` La Suite es quien da de alta: ligar quedó para la excepción —ya escrita y
+      // esperando el maestro, o capturada a mano en Kepler—, no para el camino de todos los días.
+      if (s.kepler?.escrita_el) return 'Ligar';
+      // ⛔ `[ALC.7.7]` Y la otra excepción: Kepler YA tiene una ficha con este RFC en su sucursal.
+      // Ofrecer «Dar de alta» ahí escribe una SEGUNDA ficha del mismo cliente, que es justo lo que
+      // esta fase existe para evitar, y nada río abajo lo frena (`bloqueoDeEscritura` no mira las
+      // coincidencias). Medido en prod el 2026-12-09: las 3 solicitudes listas traían su coincidencia
+      // —claves 10842, 10839 y 10838— y el botón decía «Dar de alta» en las 3. Dar de alta otra sigue
+      // siendo posible, pero abajo, con el aviso delante: aquí no es lo que se ofrece primero.
+      if (s.coincidencias_kepler.length) return 'Ligar';
+      return 'Dar de alta';
     }
     return 'Ver';
   }
@@ -583,12 +610,12 @@ export class ComercialAltaClientesComponent {
           // Que Kepler tenga el RFC no prueba que sea ESTA ficha: la caja pudo guardar «Es otra ficha».
           return s.coincidencias_kepler.length
             ? `Kepler ya tiene ${s.coincidencias_kepler.length > 1 ? 'fichas' : 'una ficha'} con este RFC (${s.coincidencias_kepler.map((k) => k.clave).join(', ')}): `
-              + 'quien la dio de alta la liga si es ésa, o captura la nueva en Kepler y liga su clave.'
-            : 'Falta capturarla en Kepler y ligar su clave: lo hace quien da de alta (caja, encargados o vendedores).';
+              + 'quien la dio de alta decide si es ésa y la liga, o la da de alta aquí.'
+            : 'Falta darla de alta en Kepler: lo hace quien captura (caja, encargados o vendedores).';
         }
         return s.coincidencias_kepler.length
-          ? 'Kepler ya tiene una ficha con este RFC: si es la que capturaron, lígala.'
-          : 'Falta darla de alta en Kepler: con el botón de abajo, o copiando las casillas allá y ligando la clave que te dé.';
+          ? 'Kepler ya tiene una ficha con este RFC: si es la misma, lígala; si no, dala de alta aquí.'
+          : 'Falta darla de alta en Kepler: con el botón de abajo.';
       case 'ligada': return `Ligada a la clave ${s.erp_customer_code} de Kepler${s.ligada_el ? ' el ' + this.fechaCorta(s.ligada_el) : ''}.`;
       default: return 'Cancelada: no se dio de alta.';
     }
@@ -634,10 +661,16 @@ export class ComercialAltaClientesComponent {
 
   abrir(s: SolicitudAlta): void {
     this.clave.set('');
+    this.ligarManual.set(false);
     this.motivoCancelar.set('');
     this.confirmarKepler.set(false);
     this.documentosAbiertos.set(null);
     this.abierta.set(s);
+  }
+
+  /** Las claves que Kepler ya tiene con este RFC, para avisarlo antes de dar de alta otra. */
+  claves(s: SolicitudAlta): string {
+    return s.coincidencias_kepler.map((k) => k.clave).join(', ');
   }
 
   fallidas(servidores: NonNullable<SolicitudAlta['kepler']>['servidores']) {

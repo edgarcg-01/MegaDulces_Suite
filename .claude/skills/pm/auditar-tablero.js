@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Auditoría del tablero PM contra sus propias reglas. SÓLO LEE (GitHub + CLAUDE.md), no cambia nada.
+// Auditoría del tablero PM contra sus propias reglas. SÓLO LEE (GitHub + el estado de las fases del roadmap), no cambia nada.
 //   node .claude/skills/pm/auditar-tablero.js
 const fs = require('fs');
 const path = require('path');
@@ -15,8 +15,8 @@ const items = JSON.parse(gh(['project', 'item-list', '2', '--owner', OWNER, '--l
 const issues = JSON.parse(gh(['issue', 'list', '-R', REPO, '--state', 'all', '--limit', '400', '--json', 'number,title,state,assignees,labels']));
 const porNum = Object.fromEntries(issues.map((x) => [x.number, x]));
 const vistas = JSON.parse(gh(['api', 'graphql', '-f', `query={ user(login:"${OWNER}"){ projectV2(number:2){ views(first:30){ nodes { name layout } } } } }`])).data.user.projectV2.views.nodes;
-const roadmap = Object.fromEntries(fs.readFileSync(path.join(raiz, 'CLAUDE.md'), 'utf8').split('\n')
-  .map((l) => l.match(/^\| \*\*([^*]+)\*\* \| .+? \| (.+?) \|\s*$/)).filter(Boolean).map((m) => [m[1], m[2].trim()]));
+// El estado de las fases se lee en fases.js (vivía en CLAUDE.md hasta el 2026-12-09, ADR-134).
+const roadmap = Object.fromEntries(require('./fases').vigente(raiz));
 const EQUIV = { '🔨': ['En curso'], '🟡': ['En curso'], '🧪': ['Probado'], '🚀': ['En producción'], '🟢': ['Cerrado'], '⏸️': ['En pausa'], '⚠️': ['Bloqueado'], '⬜': ['Por hacer'], '🔴': ['Por hacer'] };
 const prioEsperada = (d, e) => {
   const D = /^Alto/.test(d || '') ? 'A' : /^Medio/.test(d || '') ? 'M' : /^Bajo/.test(d || '') ? 'B' : null;
@@ -62,7 +62,7 @@ for (const i of items) {
     anota('Dueño en el campo pero NO asignado en GitHub', `${id} → ${dueno}`);
   if (dueno === 'Edgar' && iss.assignees && !iss.assignees.some((a) => a.login === 'edgarcg-01') && i.status !== 'Cerrado') anota('Dueño en el campo pero NO asignado en GitHub', `${id} → Edgar`);
   if (roadmap[cod] && i.status && !(EQUIV[roadmap[cod]] || []).includes(i.status) && labels.includes('fase'))
-    anota('El roadmap de CLAUDE.md dice otra cosa que el tablero', `${id}: roadmap ${roadmap[cod]} · tablero ${i.status}`);
+    anota('El estado de las fases del roadmap dice otra cosa que el tablero', `${id}: roadmap ${roadmap[cod]} · tablero ${i.status}`);
 }
 // La regla dinero × esfuerzo a nivel tablero: ¿se trabaja lo de prioridad baja antes que lo de alta?
 const prioNum = (i) => { const p = campo(i, /^prioridad$/i); return p ? Number(String(p)[0]) : null; };

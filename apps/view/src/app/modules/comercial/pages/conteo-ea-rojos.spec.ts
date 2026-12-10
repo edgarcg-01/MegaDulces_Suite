@@ -128,7 +128,8 @@ describe('[EA.1.5] el aviso del deshacer dice la unidad', () => {
 describe('[EA.1.7] «Lo anotado» muestra TODO el anaquel, por nivel, y lo dice', () => {
   it('la pantalla pinta el historial por nivel, sin el tope de 5 ni el de 15', () => {
     const p = plantillaDe(CONTEO);
-    expect(p).toContain('@for (g of historial().niveles; track g.bin_id)');
+    // [ICR.13+13.E11] La llave es la del grupo (anaquel y nivel): en el folio dos anaqueles pueden tener su «sin nivel».
+    expect(p).toContain('@for (g of historial().niveles; track g.clave)');
     expect(p).toContain('<h3>{{ tituloHistorial() }}</h3>');
     expect(p).toContain('{{ rotuloDelGrupo(g) }}');
     expect(p).not.toContain('<h3>Lo anotado en este anaquel</h3>');
@@ -139,13 +140,15 @@ describe('[EA.1.7] «Lo anotado» muestra TODO el anaquel, por nivel, y lo dice'
 
   it('los otros niveles se pliegan con su cuenta; el nivel donde estás, abierto', () => {
     const p = plantillaDe(CONTEO);
-    expect(p).toContain('@if (g.actual || nivelAbierto(g.bin_id)) {');
-    expect(p).toContain('(click)="alternarNivel(g.bin_id)"');
-    expect(p).toContain('[attr.aria-expanded]="g.actual || nivelAbierto(g.bin_id)"');
+    expect(p).toContain('@if (g.actual || nivelAbierto(g)) {');
+    expect(p).toContain('(click)="alternarNivel(g.clave)"');
+    expect(p).toContain('[attr.aria-expanded]="g.actual || nivelAbierto(g)"');
   });
 
   it('(re-captura) con un solo nivel anotado, «Ocultar» oculta: no hay un plegado que no se pliega', () => {
-    expect(CONTEO).toContain('return this.nivelesAbiertos().includes(bin) || (bin === null && this.historial().niveles.length === 1);');
+    // [ICR.13+13.E11] «Sólo el montón sin nivel de un anaquel sin mapa» lo decide `historialDelAnaquel` (sinEncabezado).
+    expect(CONTEO).toContain('return g.sinEncabezado || this.nivelesAbiertos().includes(g.clave);');
+    expect(plantillaDe(CONTEO)).toContain('} @else if (!g.sinEncabezado) {');
     expect(CONTEO).not.toContain('return this.historial().niveles.length === 1 || this.nivelesAbiertos().includes(bin);');
   });
 
@@ -157,5 +160,28 @@ describe('[EA.1.7] «Lo anotado» muestra TODO el anaquel, por nivel, y lo dice'
 describe('[EA.1.5] «anótalo sin nombre» sin código no se ofrece', () => {
   it('la pantalla le dice al buscador si hay código', () => {
     expect(plantillaDe(CONTEO)).toContain('[puedeSinNombre]="!!codigoParaAnotar()"');
+  });
+});
+
+/** El `finally` de un método: de `} finally {` a su cierre (el primer `}` con la sangría del cuerpo del método). */
+const finallyDe = (m: string): string => {
+  const i = m.indexOf('} finally {');
+  if (i < 0) return '';
+  const fin = m.indexOf('\n    }', i);
+  return fin < 0 ? m.slice(i) : m.slice(i, fin);
+};
+
+describe('⛔ [ICR.MOVIL.1] después de «Deshacer», el lector vuelve a escribir en el campo del código', () => {
+  it('deshacerUltima devuelve el foco al terminar, haya salido bien o mal (en el finally)', () => {
+    const d = metodoDe(CONTEO, '  async deshacerUltima(', '  palabraDeUnidad(');
+    expect(finallyDe(d)).toContain('this.focusCode();');
+  });
+  it('NEGATIVA: el fuente de antes (sin el foco en el finally) no pasa', () => {
+    const d = metodoDe(CONTEO, '  async deshacerUltima(', '  palabraDeUnidad(');
+    const i = d.indexOf('} finally {');
+    const f = finallyDe(d);
+    const antes = d.slice(0, i) + f.replace(/\n\s*this\.focusCode\(\);/, '') + d.slice(i + f.length);
+    expect(antes).not.toBe(d);
+    expect(finallyDe(antes)).not.toContain('this.focusCode();');
   });
 });

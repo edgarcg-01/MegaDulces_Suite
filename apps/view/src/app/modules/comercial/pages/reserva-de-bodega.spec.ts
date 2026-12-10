@@ -112,7 +112,9 @@ describe('[ICR.PB.2] «Quitar reserva» en el panel del 13+13', () => {
   });
   it('⛔ «Quitar reserva» sólo con la llave de asignar y con el folio vivo, y dice que quien terminó no vuelve', () => {
     // Las DOS condiciones a la vez (con `||` bastaría una): la llave y el folio vivo.
-    expect(panel).toContain("[Permission.COMMERCIAL_INVENTORY_ASIGNAR] === true && ['counting', 'review'].includes(this.estado()?.folio.status ?? '')");
+    expect(panel).toContain("[Permission.COMMERCIAL_INVENTORY_ASIGNAR] === true && FOLIO_VIVO.includes(this.estado()?.folio.status ?? '')");
+    // [ICR.PB.4] (segunda auditoría) El folio vivo incluye el preconteo: el servidor también quita la reserva ahí.
+    expect(panel).toContain("const FOLIO_VIVO: readonly string[] = ['open', 'counting', 'review'];");
     expect(panel).toMatch(/@if \(puedeQuitarReserva\(\)\) \{[\s\S]*?label="Quitar reserva"[\s\S]*?Quien ya terminó no vuelve a recibir anaqueles\./);
     expect(panel).toMatch(/quitarReserva\(\): void \{[\s\S]*?quitarLaBodega\(/);
   });

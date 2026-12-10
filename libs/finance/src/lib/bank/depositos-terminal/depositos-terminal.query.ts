@@ -350,6 +350,72 @@ export function cobrosDoblesDeLaSuite(h: HechosDepositosTerminal, escritos: read
   return out;
 }
 
+/** `[CB.103.6]` Un corte que quedó cobrado de más por la tarjeta que la Suite ya le había aplicado. */
+export interface CorteCobradoDeMas {
+  sucursal: string;
+  corte: string;
+  /** `Caja k-f`: la caja y el turno del corte. */
+  referencia: string;
+  importe: number;
+  /** Lo aplicado al corte por todos los documentos vigentes. */
+  aplicado: number;
+  /** Cuánto pasa del corte, hasta lo que aplicó la Suite (lo que la Suite explica). */
+  deMas: number;
+  /** La tarjeta que la Suite aplicó a ese corte, y con qué folios. */
+  tarjetaSuite: number;
+  foliosSuite: string[];
+  /** Lo que aplicó la tienda (u otro documento que no es de la Suite) a ese corte. */
+  deLaTienda: { doc: string; folio: string; aplicado: number; referencia: string }[];
+}
+
+/** `[CB.103.6]` Lo que tiene que pasarse un corte para avisar: un peso (los redondeos de Kepler no gritan). */
+export const TOLERANCIA_CORTE_DE_MAS = 1;
+
+/**
+ * `[CB.103.6]` — **El corte cobrado de más por la tarjeta que la Suite ya cobró.** Pura.
+ *
+ * El vigía (`cobrosDoblesDeLaSuite`) ve a la tienda volver a teclear el DEPÓSITO. No ve otra forma del mismo error,
+ * medida en la 06 el 2026-12-09: la tienda aplica su depósito de EFECTIVO al corte completo —efectivo y tarjeta—
+ * después de que la Suite ya le aplicó la tarjeta, y Kepler lo deja pasar del saldo. El corte queda en negativo por
+ * exactamente la tarjeta de la Suite (las cajas 1 y 2 del 2-dic: −$19,233.65 y −$1,712.31, los dos iguales al arqueo),
+ * y la caja a la que la tienda mandó la tarjeta queda debiendo lo mismo. Por día se compensa; por corte, no, y nadie lo
+ * reasigna solo.
+ *
+ * Avisa de un corte cuando: la Suite le aplicó tarjeta, quedó en negativo por más de `TOLERANCIA_CORTE_DE_MAS`, y ningún
+ * cobro doble del vigía lo explica (si la tienda volvió a teclear el depósito, el aviso es ése y el cancelador lo
+ * arregla). Lo de más se cuenta hasta lo que aplicó la Suite: lo que pase de eso no es de la tarjeta.
+ * ⛔ Errar aquí es avisar de más, como el vigía: no escribe nada, sólo nombra el corte y los dos documentos.
+ */
+export function cortesCobradosDeMas(
+  h: Pick<HechosDepositosTerminal, 'cortes'>, escritos: readonly EscritoDeLaSuite[], dobles: readonly CobroDobleTerminal[],
+): CorteCobradoDeMas[] {
+  const folios = new Set(escritos.map((e) => `${e.sucursal}|${e.folio}`));
+  const deLaSuite = (sucursal: string, a: AplicacionLeida): boolean =>
+    esUA5(a.doc) && (a.capturista === SUITE || folios.has(`${sucursal}|${a.folio}`));
+  const yaNombrados = new Set(dobles.flatMap((d) => d.cobrosTienda.map((c) => `${c.sucursal}|${c.folio}`)));
+  const cent = (n: number): number => Math.round(n * 100);
+  const out: CorteCobradoDeMas[] = [];
+  for (const c of h.cortes) {
+    if (c.estatus === 'C') continue;
+    const suite = c.aplicaciones.filter((a) => deLaSuite(c.sucursal, a));
+    const tarjeta = suite.reduce((s, a) => s + cent(a.aplicado), 0);
+    if (tarjeta <= 0) continue;
+    const otros = c.aplicaciones.filter((a) => !deLaSuite(c.sucursal, a));
+    if (otros.some((a) => yaNombrados.has(`${c.sucursal}|${a.folio}`))) continue;
+    const aplicado = c.aplicaciones.reduce((s, a) => s + cent(a.aplicado), 0);
+    const pasa = aplicado - cent(c.importe);
+    if (pasa <= cent(TOLERANCIA_CORTE_DE_MAS)) continue;
+    out.push({
+      sucursal: c.sucursal, corte: c.folio, referencia: c.referencia, importe: c.importe, aplicado: aplicado / 100,
+      deMas: Math.min(pasa, tarjeta) / 100, tarjetaSuite: tarjeta / 100,
+      foliosSuite: [...new Set(suite.map((a) => a.folio))].sort(),
+      deLaTienda: otros.map((a) => ({ doc: a.doc, folio: a.folio, aplicado: a.aplicado, referencia: a.referencia }))
+        .sort((a, b) => b.aplicado - a.aplicado),
+    });
+  }
+  return out.sort((a, b) => a.sucursal.localeCompare(b.sucursal) || a.corte.localeCompare(b.corte));
+}
+
 /** `[CB.103.2]` La sucursal de un depósito: la de su terminal (`[CB.62.33]`). La usan el candado sumado y la pasada. */
 export function sucursalDelDeposito(h: Pick<HechosDepositosTerminal, 'terminales'>): (d: DepositoTerminal) => string | undefined {
   return (d) => h.terminales.get(llaveDeTerminal(d.cuenta, d.terminal))?.sucursal;
