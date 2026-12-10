@@ -3162,7 +3162,7 @@ export class CommercialReplenishmentService {
    *
    * Por mes: la venta en DINERO (siempre medida: es el arbitro del ADR-059 y la misma base con que
    * el motor calcula su estacionalidad, RA-PRO.41) y las CAJAS solo donde el peldano esta medido
-   * (`units x rung_factor`, sin mezcla). Lo que no se puede medir se DECLARA (`cajas_parcial`), no
+   * (`units` de las filas con peldaño, sin mezcla). Lo que no se puede medir se DECLARA (`cajas_parcial`), no
    * se dibuja como cero. ⚠️ La razón histórica era que Wincaja dejaba `rung_factor` en NULL, pero
    * eso YA NO ES CIERTO: con el corte a Kepler cerrado (el último, el CEDIS, el 2026-09-30) la
    * cobertura medida el 2026-10-02 es del **99.9%** (1,954,385 de 1,955,704 filas a 365 d) y las 8
@@ -3232,18 +3232,25 @@ export class CommercialReplenishmentService {
            WHERE CAST(:code AS text) IS NULL
               OR s.wh IN (SELECT id FROM commercial.warehouses WHERE tenant_id = :t AND code = CAST(:code AS text)))`;
       // medido = la fila trae peldano y no esta mezclada. Cajas = piezas base / factor de caja.
+      // `[PQ.176.1]` ⛔ Las piezas base son `units` A SECAS: los dos importers escriben `units` YA
+      // convertido y `rung_factor` es el factor que YA aplicaron (mig 20260905180000: «el factor
+      // aplicado»; Kepler `qty = cant × f`, Wincaja `qty × factor_venta`). Este globo hacía
+      // `units × rung_factor` y convertía dos veces: invisible en Wincaja (factor 1 en el 99.7 %),
+      // pero medido en prod el 2026-12-09 inflaba 31 SKUs / 147 celdas a 30 d, mediana 20× y hasta
+      // 50× — el 95001 en Canindo pintaba 12,650 cj donde se vendieron 5.06. `rung_factor` sirve
+      // sólo para saber si la fila está medida (`MED`), nunca para multiplicar.
       const MED = `(f.rung_factor IS NOT NULL AND NOT COALESCE(f.rung_mixed, false))`;
       const months = (await trx.raw(`${base}
         SELECT to_char(date_trunc('month', f.sale_date), 'YYYY-MM') AS mes,
                round(sum(f.revenue)::numeric, 2) AS venta,
-               round((sum(f.units * f.rung_factor) FILTER (WHERE ${MED}) / :bf)::numeric, 1) AS cajas,
+               round((sum(f.units) FILTER (WHERE ${MED}) / :bf)::numeric, 1) AS cajas,
                bool_or(NOT ${MED}) AS cajas_parcial
           FROM f GROUP BY 1 ORDER BY 1`, binds)).rows as Array<{ mes: string; venta: string; cajas: string | null; cajas_parcial: boolean }>;
       // Ventanas del prorrateo: ultimos 30 d y los proximos 30 d de hace un ano (mismo calendario).
       const w = (await trx.raw(`${base}
-        SELECT round((sum(f.units * f.rung_factor) FILTER (WHERE ${MED} AND f.sale_date >= CURRENT_DATE - 30 AND f.sale_date < CURRENT_DATE) / :bf)::numeric, 1) AS v30,
+        SELECT round((sum(f.units) FILTER (WHERE ${MED} AND f.sale_date >= CURRENT_DATE - 30 AND f.sale_date < CURRENT_DATE) / :bf)::numeric, 1) AS v30,
                bool_or(NOT ${MED}) FILTER (WHERE f.sale_date >= CURRENT_DATE - 30 AND f.sale_date < CURRENT_DATE) AS v30_parcial,
-               round((sum(f.units * f.rung_factor) FILTER (WHERE ${MED} AND f.sale_date >= CURRENT_DATE - 365 AND f.sale_date < CURRENT_DATE - 335) / :bf)::numeric, 1) AS ly_next30,
+               round((sum(f.units) FILTER (WHERE ${MED} AND f.sale_date >= CURRENT_DATE - 365 AND f.sale_date < CURRENT_DATE - 335) / :bf)::numeric, 1) AS ly_next30,
                bool_or(NOT ${MED}) FILTER (WHERE f.sale_date >= CURRENT_DATE - 365 AND f.sale_date < CURRENT_DATE - 335) AS ly_parcial,
                count(*) FILTER (WHERE f.sale_date >= CURRENT_DATE - 365 AND f.sale_date < CURRENT_DATE - 335) AS ly_filas
           FROM f`, binds)).rows[0] || {};
