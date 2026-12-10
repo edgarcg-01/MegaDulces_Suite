@@ -25,6 +25,10 @@
  * deriva o se extiende). Un servidor está pendiente si su último intento no es `escrito` ni
  * `ya_estaba`. Así no hay dos lugares que puedan discrepar.
  *
+ * ⚠️ **Diez servidores se registran, nueve se exigen.** El sink intenta `SC` (el concentrador) y las
+ * nueve sucursales. La bitácora admite los diez; la bandeja de pendientes recorre sólo las nueve,
+ * porque desde `[ALC.7.1b]` el concentrador es opcional y su `omitida` no deja el alta incompleta.
+ *
  * ── Lo medido antes (prod, sólo lectura, system_identifier 7688376744939610156, 2026-12-10) ──
  *  · 116 solicitudes · 98 `ligada` · 15 `cancelada` · 3 `lista_para_kepler`.
  *  · **0 con `kepler_write_started_at`**: el motor nunca se intentó, ni una vez.
@@ -42,8 +46,20 @@ const TENANT = '00000000-0000-0000-0000-00000000d01c';
 const SOLICITUDES = 'customer_onboarding_requests';
 const INTENTOS = 'customer_kepler_attempts';
 const VISTA = 'v_customer_kepler_pendientes';
-/** Los mismos nueve servidores que el sink. */
+/**
+ * Las nueve sucursales donde se FACTURA: son las que definen si la ficha está completa, y las
+ * únicas que entran a la bandeja de pendientes.
+ */
 const SUCURSALES = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
+/**
+ * ⚠️ Los servidores que el sink INTENTA son DIEZ: `SERVIDORES_CLIENTE` lleva `SC` (el concentrador)
+ * **primero**, y es el que decide si se sigue con el resto. La bitácora tiene que poder registrarlo
+ * —si el CHECK lo rechaza, el INSERT revienta justo en el servidor que se intenta primero—, pero
+ * `SC` **no** entra a los pendientes: desde `[ALC.7.1b]` el concentrador es opcional y un `omitida`
+ * suyo NO impide que el alta esté completa (la ficha quedó en las nueve, que es donde se factura).
+ * Por eso el CHECK admite diez y la vista recorre nueve, a propósito.
+ */
+const SERVIDORES = ['SC', ...SUCURSALES];
 /** Idénticos a `finance.expense_proofs.kepler_request_status` (`[PGP.122.6]`): se unifican, no se traducen. */
 const ESTADOS = ['pending', 'writing', 'written', 'seen_in_ods', 'retry', 'stuck', 'rejected_by_kepler', 'in_doubt', 'cancelled'];
 /** Idénticos a `expense_request_kepler_attempts_result_ck`. */
@@ -85,7 +101,7 @@ exports.up = async function up(knex) {
       t.uuid('tenant_id').notNullable();
       t.uuid('request_id').notNullable().references('id').inTable(`commercial.${SOLICITUDES}`);
       t.text('trigger').notNullable();           // alta | cron | reintento | cambio | baja
-      t.text('server').notNullable();            // la sucursal: 00…08
+      t.text('server').notNullable();            // SC (concentrador) o la sucursal 00…08
       t.text('mark').notNullable();              // SUITE AC-<8>
       t.text('result').notNullable();            // escrito | ya_estaba | apagado | rechazado | en_duda
       t.text('kepler_code');                     // la clave que quedó (kdud.c2)
@@ -102,7 +118,7 @@ exports.up = async function up(knex) {
   await knex.raw(`ALTER TABLE commercial.${INTENTOS} DROP CONSTRAINT IF EXISTS ${INTENTOS}_trigger_ck`);
   await knex.raw(`ALTER TABLE commercial.${INTENTOS} ADD CONSTRAINT ${INTENTOS}_trigger_ck CHECK (trigger IN (${lista(DISPAROS)}))`);
   await knex.raw(`ALTER TABLE commercial.${INTENTOS} DROP CONSTRAINT IF EXISTS ${INTENTOS}_server_ck`);
-  await knex.raw(`ALTER TABLE commercial.${INTENTOS} ADD CONSTRAINT ${INTENTOS}_server_ck CHECK (server IN (${lista(SUCURSALES)}))`);
+  await knex.raw(`ALTER TABLE commercial.${INTENTOS} ADD CONSTRAINT ${INTENTOS}_server_ck CHECK (server IN (${lista(SERVIDORES)}))`);
   await knex.raw(`CREATE INDEX IF NOT EXISTS ix_${INTENTOS}_request ON commercial.${INTENTOS} (tenant_id, request_id, created_at DESC)`);
   await knex.raw(`CREATE INDEX IF NOT EXISTS ix_${INTENTOS}_servidor ON commercial.${INTENTOS} (tenant_id, request_id, server, created_at DESC)`);
   await knex.raw(`ALTER TABLE commercial.${INTENTOS} ENABLE ROW LEVEL SECURITY`);
@@ -157,6 +173,14 @@ exports.up = async function up(knex) {
            (SELECT count(*)::int FROM commercial.${VISTA}) AS pendientes,
            (SELECT count(DISTINCT request_id)::int FROM commercial.${VISTA}) AS solicitudes_pendientes`);
   if (c.intentos !== 0) throw new Error(`${TAG} la bitácora nace con ${c.intentos} intento(s) y se esperaban 0: alguien ya escribió aquí`);
+  // Control del CHECK, con la respuesta ya conocida: 'SC' tiene que pasar y '77' tiene que rebotar.
+  const admitidos = [...(await knex.raw(
+    `SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'commercial.${INTENTOS}'::regclass AND conname = '${INTENTOS}_server_ck'`
+  )).rows[0].d.matchAll(/'([^']+)'::text/g)].map((m) => m[1]);
+  for (const s of SERVIDORES) {
+    if (!admitidos.includes(s)) throw new Error(`${TAG} el CHECK de servidor no admite '${s}', y el sink lo intenta: el INSERT de la bitácora reventaría ahí`);
+  }
+  if (admitidos.includes('77')) throw new Error(`${TAG} el CHECK admite un servidor inventado: no está restringiendo nada`);
   if (c.pendientes !== c.en_vuelo * SUCURSALES.length) {
     throw new Error(`${TAG} con la bitácora vacía los pendientes tienen que ser ${c.en_vuelo} × ${SUCURSALES.length} = ${c.en_vuelo * SUCURSALES.length}, y son ${c.pendientes}: la vista no está contando lo que dice`);
   }
