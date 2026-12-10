@@ -1,13 +1,17 @@
 import type { Knex } from 'knex';
 import type {
-  CobroDobleTerminalDto, CobrosTerminalKeplerDto, ConfiguracionCobroTerminalDto, EscrituraCobroTerminalDto,
+  CobroDobleTerminalDto, CobrosTerminalKeplerDto, ConfiguracionCobroTerminalDto, CorteCobradoDeMasDto, EscrituraCobroTerminalDto,
 } from '@megadulces/contracts';
 
 import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
-import type { EntregaCobroTerminal, ResultadoCobroTerminalKepler } from '../../customer-ledger/kepler-cobro-sink.adapter';
-import { depositosConDiaProbado, vecinosDelDeposito } from './detector';
+import type {
+  CancelacionDuplicado, EntregaCobroTerminal, ResultadoCancelacionKepler, ResultadoCobroTerminalKepler, ResultadoReasignacionKepler,
+} from '../../customer-ledger/kepler-cobro-sink.adapter';
+import { duplicadosQueSeCancelan } from './cancelar-duplicado';
+import { detalleDeLaReasignacion, planDeReasignacion, type ReasignacionCorte } from './reasignar-corte-de-mas';
+import { depositosConDiaProbado, referenciaDeCorte, vecinosDelDeposito } from './detector';
 import {
-  cobrosDoblesDeLaSuite, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type DepositoLeido, type EscritoDeLaSuite,
+  cobrosDoblesDeLaSuite, cortesCobradosDeMas, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type CorteCobradoDeMas, type DepositoLeido, type EscritoDeLaSuite,
   type HechosDepositosTerminal,
 } from './depositos-terminal.query';
 import {
@@ -65,6 +69,12 @@ export interface EscritorDeCobroTerminal {
   sucursalesTerminalEncendidas(): string[];
   configuracionTerminal(sucursal: string): { encendida: boolean; motivos: string[] };
   entregarTerminal(e: EntregaCobroTerminal): Promise<ResultadoCobroTerminalKepler>;
+  /** `[CB.103.5]` El cancelador del duplicado de la tienda, con su interruptor por sucursal. */
+  configuracionCancelador?(sucursal: string): { encendida: boolean; motivos: string[] };
+  cancelarDuplicadoDeTienda?(e: CancelacionDuplicado): Promise<ResultadoCancelacionKepler>;
+  /** `[CB.103.7]` El reasignador del corte cobrado de más, con su interruptor por sucursal. */
+  configuracionReasignador?(sucursal: string): { encendida: boolean; motivos: string[] };
+  reasignarCorteDeMas?(e: ReasignacionCorte): Promise<ResultadoReasignacionKepler>;
 }
 
 export interface DependenciasPasada {
@@ -91,6 +101,82 @@ export interface ResultadoPasadaCobrosTerminal {
   vigilados: number;
   /** `[CB.103.3]` Lo que la Suite escribió y la tienda volvió a cobrar, en llano (para el registro del worker). */
   cobros_dobles: string[];
+  /** `[CB.103.5]` Los duplicados de la tienda que la Suite canceló en esta pasada, en llano. */
+  duplicados_cancelados: string[];
+  /** `[CB.103.6]` Los cortes que la tienda cobró de más encima de la tarjeta que la Suite ya les aplicó, en llano. */
+  cortes_cobrados_de_mas: string[];
+  /** `[CB.103.7]` Los que la Suite corrigió en esta pasada, en llano (ya no van en `cortes_cobrados_de_mas`). */
+  cortes_corregidos: string[];
+}
+
+/** `[CB.103.7]` La bitácora de las correcciones (`20261209152412_cb1037_bitacora_reasignacion_cortes`). */
+export const TABLA_REASIGNACIONES = 'finance.bank_terminal_corte_reassignments';
+const REINTENTO_REASIGNACION_MIN = 10;
+
+/**
+ * `[CB.103.7]` Corrige en Kepler los cortes cobrados de más que tienen plan (`planDeReasignacion`), uno por uno, y deja
+ * cada intento en la bitácora. Devuelve los cortes corregidos (`sucursal|corte`).
+ *  - ⛔ Sin bitácora no se corrige nada: en Kepler la corrección no deja huella de quién la hizo; la huella es la tabla.
+ *  - Un plan ya intentado y rechazado sin reintento no se vuelve a intentar (la llave es el plan: si la tienda cambia
+ *    algo, el plan nuevo es otro renglón); uno pasajero, después de `next_at`.
+ *  - Si un plan falla, los siguientes del MISMO cobro de la tienda no se intentan en esta pasada: se armaron contando
+ *    con lo que movía el anterior.
+ */
+async function corregirCortesDeMas(
+  dep: DependenciasPasada, h: HechosDepositosTerminal, deMas: readonly CorteCobradoDeMas[], r: ResultadoPasadaCobrosTerminal, ahora: () => string,
+): Promise<Set<string>> {
+  const corregidos = new Set<string>();
+  const esc = dep.escritor;
+  if (!esc.reasignarCorteDeMas || !esc.configuracionReasignador || !deMas.length) return corregidos;
+  const plan = planDeReasignacion(deMas, h).reasignar.filter((x) => esc.configuracionReasignador?.(x.sucursal).encendida);
+  if (!plan.length) return corregidos;
+  if (!(await dep.run(async (trx) => !!(await trx.raw(`SELECT to_regclass(?) AS r`, [TABLA_REASIGNACIONES])).rows[0]?.r))) {
+    r.fallas.push(`No existe ${TABLA_REASIGNACIONES}: falta la migración de [CB.103.7]; los cortes cobrados de más no se corrigen sin su huella`);
+    return corregidos;
+  }
+  const llave = (x: ReasignacionCorte) => ({
+    tenant_id: dep.tenantId, kepler_branch: x.sucursal, cobro_folio: x.folioTienda, from_corte: x.desde.corte, to_corte: x.hacia.corte,
+    from_applied_before: x.desde.aplicado.toFixed(2),
+  });
+  const detenidos = new Set<string>();
+  for (const x of plan) {
+    const doc = `${x.sucursal}|${x.folioTienda}`;
+    if (detenidos.has(doc)) continue;
+    const previo = await dep.run((trx) => trx(TABLA_REASIGNACIONES).where(llave(x)).first('status', 'next_at', 'attempts'));
+    if (previo && (previo.status === 'reasignado' || !previo.next_at || new Date(previo.next_at).toISOString() > ahora())) { detenidos.add(doc); continue; }
+    let res: ResultadoReasignacionKepler;
+    try {
+      res = await esc.reasignarCorteDeMas(x);
+    } catch (e) {
+      res = { estado: 'rechazado', reintentable: true, motivo: `el reasignador falló sin decir qué pasó (${(e as Error)?.message})` };
+    }
+    if (res.estado === 'apagado') { detenidos.add(doc); continue; }
+    const ok = res.estado === 'reasignado' ? res : null;
+    const mal = res.estado === 'rechazado' ? res : null;
+    const hecho = !!ok;
+    const fila = {
+      ...llave(x), sale_date: x.diaVenta, amount: x.monto.toFixed(2), from_reference: x.desde.referencia, to_reference: x.hacia.referencia,
+      to_applied_before: x.hacia.aplicado.toFixed(2), status: hecho ? 'reasignado' : 'rechazado',
+      from_balance_before: ok?.desde.antes ?? null, from_balance_after: ok?.desde.despues ?? null,
+      to_balance_before: ok?.hacia.antes ?? null, to_balance_after: ok?.hacia.despues ?? null,
+      kepler_poliza: ok?.poliza ?? null, kepler_poliza_table: ok?.tabla ?? null,
+      note: ok ? detalleDeLaReasignacion(x) : mal?.motivo ?? null,
+      next_at: mal?.reintentable ? new Date(Date.parse(ahora()) + REINTENTO_REASIGNACION_MIN * 60_000).toISOString() : null,
+    };
+    await dep.run(async (trx) => {
+      await trx(TABLA_REASIGNACIONES).insert({ ...fila, attempts: 1 })
+        .onConflict(['tenant_id', 'kepler_branch', 'cobro_folio', 'from_corte', 'to_corte', 'from_applied_before'])
+        .merge({ ...fila, attempts: trx.raw(`${TABLA_REASIGNACIONES}.attempts + 1`), updated_at: trx.fn.now() });
+    });
+    if (hecho) {
+      corregidos.add(`${x.sucursal}|${x.desde.corte}`);
+      r.cortes_corregidos.push(detalleDeLaReasignacion(x));
+    } else {
+      detenidos.add(doc);
+      r.fallas.push(`${x.sucursal} corte ${x.desde.corte}: no se corrigió el cobro de más: ${mal?.motivo}`);
+    }
+  }
+  return corregidos;
 }
 
 export async function tablaExiste(db: Db): Promise<boolean> {
@@ -127,6 +213,22 @@ export function detalleDelCobroDoble(x: CobroDobleTerminal): string {
   return `La tienda aplicó ${tienda}, rotulado «tarjeta», a un corte del ${x.diaVenta}; la Suite ya cobró ${dep} de ese día con ${suite}`;
 }
 
+/** `[CB.103.6]` El corte cobrado de más, en llano: cuánto, quién le aplicó qué, y qué hacer. */
+export function detalleDelCorteDeMas(x: CorteCobradoDeMas): string {
+  const tienda = x.deLaTienda.map((a) => `${a.doc} ${a.folio} por ${pesos(a.aplicado)}`).join(', ') || 'nada más';
+  return `El corte ${x.corte} (${x.referencia}) de la ${x.sucursal} quedó cobrado de más por ${pesos(x.deMas)}: la Suite le aplicó `
+    + `${pesos(x.tarjetaSuite)} de tarjeta (U-A-5 ${x.foliosSuite.join(', ')}) y la tienda le aplicó ${tienda}, sobre un corte de `
+    + `${pesos(x.importe)}. Ahí la tienda debe aplicar sólo el efectivo, y lo que sobra, a la caja que quedó debiendo.`;
+}
+
+/** `[CB.103.6]` El corte cobrado de más, para la pantalla; `dia` = su día de venta por el arqueo. */
+const dtoCorteDeMas = (x: CorteCobradoDeMas, dia: string | null, correccion: CorteCobradoDeMasDto['correccion']): CorteCobradoDeMasDto => ({
+  sucursal: x.sucursal, corte: x.corte, referencia: x.referencia, dia_venta: dia, importe_con_impuestos: x.importe,
+  aplicado_con_impuestos: x.aplicado, de_mas_con_impuestos: x.deMas, tarjeta_suite_con_impuestos: x.tarjetaSuite, folios_suite: x.foliosSuite,
+  cobros_de_la_tienda: x.deLaTienda.map((a) => ({ documento: a.doc, folio: a.folio, aplicado_con_impuestos: a.aplicado, referencia: a.referencia })),
+  correccion,
+});
+
 const dtoDoble = (x: CobroDobleTerminal): CobroDobleTerminalDto => ({
   renglon_banco: x.deposito.id, movimiento: x.deposito.movimiento, sucursal: x.sucursal, fecha_banco: x.deposito.fecha, dia_venta: x.diaVenta,
   importe_con_impuestos: x.deposito.importe, folio_suite: x.folioSuite,
@@ -159,7 +261,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   const encendidas = new Set(dep.escritor.sucursalesTerminalEncendidas());
   const r: ResultadoPasadaCobrosTerminal = {
     apagado: !encendidas.size, encendidas: [...encendidas].sort(), candidatos: 0, escritos: 0, cedidos: 0, rechazados: 0, en_duda: 0, fallas: [],
-    vigilados: 0, cobros_dobles: [],
+    vigilados: 0, cobros_dobles: [], duplicados_cancelados: [], cortes_cobrados_de_mas: [], cortes_corregidos: [],
   };
   const desde = masDias(hoy, -DIAS_DE_LA_PASADA);
   // [CB.103.3] Apagada no escribe, pero lo ya escrito se sigue vigilando; sin nada escrito, ni se leen los hechos.
@@ -172,8 +274,36 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   // [CB.103.3] El vigía, antes de escribir: lo que escriba esta pasada se vigila en la siguiente.
   const vigia = cobrosDoblesDeLaSuite(h, escritosDeLaBitacora(filas).filter((e) => e.diaVenta >= desde));
   r.vigilados = vigia.vigilados;
-  r.cobros_dobles = vigia.dobles.map(detalleDelCobroDoble);
   if (vigia.fueraDeLaVentana) r.fallas.push(`${vigia.fueraDeLaVentana} cobro(s) de la Suite sin su depósito en lo leído: NO se vigilaron`);
+  // [CB.103.5] Lo que la tienda tecleó de un depósito que la Suite ya cobró, y que es sólo ese depósito, se cancela del
+  // lado de la tienda (Edgar, 2026-12-08). Corre también con la escritura apagada: lo escrito sigue ahí.
+  const canceladas = new Set<string>();
+  for (const x of duplicadosQueSeCancelan(vigia, h).cancelar) {
+    if (!dep.escritor.cancelarDuplicadoDeTienda || !dep.escritor.configuracionCancelador?.(x.sucursal).encendida) continue;
+    let res: ResultadoCancelacionKepler;
+    try {
+      res = await dep.escritor.cancelarDuplicadoDeTienda({
+        sucursal: x.sucursal, folioTienda: x.folioTienda, folioSuite: x.folioSuite, importeDeposito: x.deposito.importe, cortesDelDia: x.cortesDelDia,
+      });
+    } catch (e) {
+      res = { estado: 'rechazado', reintentable: true, motivo: `el cancelador falló sin decir qué pasó (${(e as Error)?.message})` };
+    }
+    if (res.estado === 'cancelado' || res.estado === 'ya_estaba') canceladas.add(`${x.sucursal}|${x.folioTienda}`);
+    if (res.estado === 'cancelado') {
+      r.duplicados_cancelados.push(`${x.sucursal}/U-A-5/${x.folioTienda} de la tienda (${pesos(x.deposito.importe)}, depósito del ${x.deposito.fecha}) repetía el U-A-5 ${x.folioSuite} de la Suite`);
+    } else if (res.estado === 'rechazado') {
+      r.fallas.push(`${x.sucursal}/U-A-5/${x.folioTienda}: no se canceló el duplicado: ${res.motivo}`);
+    }
+  }
+  r.cobros_dobles = vigia.dobles
+    .filter((x) => !(x.cobrosTienda.length === 1 && canceladas.has(`${x.cobrosTienda[0].sucursal}|${x.cobrosTienda[0].folio}`)))
+    .map(detalleDelCobroDoble);
+  // [CB.103.6] El otro cobro de más: la tienda aplica su efectivo al corte completo encima de la tarjeta de la Suite.
+  const deMas = cortesCobradosDeMas(h, escritosDeLaBitacora(filas), vigia.dobles);
+  // [CB.103.7] Y la Suite lo corrige sola donde hay una sola caja destino con el mismo cobro (Edgar, 2026-12-09). Corre
+  // también con la escritura apagada: el corte quedó así por lo que la Suite ya escribió.
+  const corregidos = await corregirCortesDeMas(dep, h, deMas, r, ahora);
+  r.cortes_cobrados_de_mas = deMas.filter((x) => !corregidos.has(`${x.sucursal}|${x.corte}`)).map(detalleDelCorteDeMas);
   if (!encendidas.size) return r;
 
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
@@ -274,10 +404,28 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
     // [CB.103.3] Sin bitácora no se sabe qué escribió la Suite: el vigía no mide nada (null, nunca «0 dobles»).
     vigia: hay
       ? (() => {
-        const v = cobrosDoblesDeLaSuite(h, escritosDeLaBitacora(filas));
-        return { vigilados: v.vigilados, fuera_de_la_ventana: v.fueraDeLaVentana, cobros_dobles: v.dobles.map(dtoDoble) };
+        const escritos = escritosDeLaBitacora(filas);
+        const v = cobrosDoblesDeLaSuite(h, escritos);
+        // [CB.103.6] El día de cada corte, por el arqueo: el lector trae cortes de días vecinos; se publican los del rango.
+        const diaDe = new Map(h.turnos.map((x) => [`${x.sucursal}|${referenciaDeCorte(x.caja, x.folio)}`, x.dia]));
+        const crudos = cortesCobradosDeMas(h, escritos, v.dobles);
+        // [CB.103.7] Quién lo corrige: el mismo plan que usa la pasada, y el interruptor de su sucursal.
+        const plan = planDeReasignacion(crudos, h);
+        const conPlan = new Set(plan.reasignar.map((p) => `${p.sucursal}|${p.desde.corte}`));
+        const sinPlan = new Map(plan.sinPlan.map((p) => [`${p.sucursal}|${p.corte}`, p.motivo]));
+        const correccion = (x: CorteCobradoDeMas): CorteCobradoDeMasDto['correccion'] => {
+          const k = `${x.sucursal}|${x.corte}`;
+          if (!conPlan.has(k)) return { por: 'tienda', motivo: sinPlan.get(k) ?? 'la Suite no encontró a qué caja moverlo' };
+          return dep.escritor.configuracionReasignador?.(x.sucursal).encendida
+            ? { por: 'suite', motivo: null }
+            : { por: 'tienda', motivo: 'la corrección automática está apagada en esta sucursal' };
+        };
+        const deMas = crudos
+          .map((x) => dtoCorteDeMas(x, diaDe.get(`${x.sucursal}|${x.referencia}`) ?? null, correccion(x)))
+          .filter((x) => x.dia_venta === null || enRango(x.dia_venta));
+        return { vigilados: v.vigilados, fuera_de_la_ventana: v.fueraDeLaVentana, cobros_dobles: v.dobles.map(dtoDoble), cortes_cobrados_de_mas: deMas };
       })()
-      : { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null },
+      : { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null, cortes_cobrados_de_mas: null },
     detenidos: det.detenidos.filter((x) => enRango(x.dia)).map((x) => {
       // [CB.104] el peso del día y sus depósitos, para abrirlo en la pantalla. El detector guarda sus IDs: se resuelven
       // contra lo leído (un ID que no esté no se inventa; se cae de la lista y `depositos` sigue diciendo cuántos eran).

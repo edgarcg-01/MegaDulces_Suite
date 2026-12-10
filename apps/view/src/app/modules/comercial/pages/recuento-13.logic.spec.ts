@@ -1,6 +1,7 @@
-import type { TareaCiega13 } from '../components/trece-mas-trece.api';
+import type { Parada13, TareaCiega13 } from '../components/trece-mas-trece.api';
 import {
-  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError, vistosParaEnviar,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError, vistosParaEnviar,
+  paradas, textoDeParada,
   type VistoEnPantalla,
 } from './recuento-13.logic';
 
@@ -33,32 +34,68 @@ describe('[ICR.13+13.O6.C3] Recontar · qué tarea es y qué se pide', () => {
   });
 
   it('la pregunta lleva la unidad nativa; sin unidad, no se inventa una y se dice que falta', () => {
-    expect(pregunta(tarea())).toBe('¿Cuántas PZA hay?');
+    expect(pregunta(tarea())).toBe('¿Cuántas piezas hay?');
     expect(avisoDeUnidad(tarea())).toBeNull();
     const sin = tarea({ producto: { item_id: 'i1', product_id: 'p1', sku: null, nombre: 'X', unidad: null } });
     expect(pregunta(sin)).toBe('¿Cuántas hay?');
     expect(avisoDeUnidad(sin)).toMatch(/No se pudo leer la unidad/);
     // Una búsqueda pregunta lo que se ENCONTRÓ; un nivel vacío pide piezas y acepta 0.
-    expect(pregunta(tarea({ tipo: 'busqueda', pide: 'encontrado' }))).toBe('¿Cuántas PZA encontraste?');
+    expect(pregunta(tarea({ tipo: 'busqueda', pide: 'encontrado' }))).toBe('¿Cuántas piezas encontraste?');
     expect(pregunta(tarea({ tipo: 'anaquel', producto: null }))).toMatch(/0 si está vacío/);
     // El barrido no pregunta una unidad (cada producto trae la suya).
     expect(avisoDeUnidad(tarea({ tipo: 'barrido', pide: 'vistos', producto: null }))).toBeNull();
   });
 
-  it('dónde ir: el recuento del producto nombra TODOS los lugares donde se anotó; la búsqueda, ninguno', () => {
-    expect(donde(tarea())).toBe('Se anotó en: BR01 · BR02');
-    expect(donde(tarea({ donde_se_anoto: [] }))).toMatch(/búscalo en toda la sucursal/);
-    // `[ICR.13+13.O5]` (O7-10) Lo que un barrido vio se dice aparte, sin repetir lo ya anotado, y solo si nadie lo anotó.
-    expect(donde(tarea({ donde_lo_vio_el_barrido: [{ id: 'b7', codigo: 'BR07' }, { id: 'b1', codigo: 'BR01' }] }))).toBe('Se anotó en: BR01 · BR02. Un barrido lo vio en: BR07');
-    expect(donde(tarea({ donde_se_anoto: [], donde_lo_vio_el_barrido: [{ id: 'b7', codigo: 'BR07' }] }))).toBe('Un barrido lo vio en: BR07');
-    expect(donde(tarea({ donde_se_anoto: [], donde_lo_vio_el_barrido: [] }))).toMatch(/búscalo en toda la sucursal/);
-    expect(donde(tarea({ tipo: 'busqueda' }))).toBeNull();
-    expect(donde(tarea({ tipo: 'muestra', anaquel: { id: 'a', codigo: 'BR01' }, nivel: { id: 'n', codigo: 'BR012' } }))).toBe('Anaquel BR01 · nivel BR012');
-    expect(donde(tarea({ tipo: 'barrido', pide: 'vistos', anaquel: { id: 'a', codigo: 'BR01' } }))).toBe('Anaquel BR01');
+  it('⛔ [SIM] la unidad se dice en palabras y con su género, nunca la sigla («¿Cuántas PAQ hay?» del simulacro)', () => {
+    const con = (unidad: string) => pregunta(tarea({ producto: { item_id: 'i1', product_id: 'p1', sku: null, nombre: 'X', unidad } }));
+    expect(con('PAQ')).toBe('¿Cuántos paquetes hay?');
+    expect(con('CJA')).toBe('¿Cuántas cajas hay?');
+    expect(con('KGS')).toBe('¿Cuántos kilos hay?');
+    expect(preguntaDelVisto('BA091', 'PAQ')).toBe('¿Cuántos paquetes hay en BA091?');
+    expect(preguntaDelVisto('BA091', null)).toBe('¿Cuántas hay en BA091?');
+    expect([cantidadEnPalabras(1, 'CJA'), cantidadEnPalabras(3, 'CJA'), cantidadEnPalabras(2, null)]).toEqual(['1 caja', '3 cajas', '2']);
+    for (const u of ['PAQ', 'CJA', 'PZA', 'KGS']) expect(con(u)).not.toContain(u);
   });
 
-  it('la instrucción del producto pide contarlo TODO; la del nivel, sólo ese nivel', () => {
-    expect(instruccion(tarea())).toMatch(/TODO/);
+  it('⭐ [E12] a dónde ir: la búsqueda del GLOBO de La Piedad Abastos dice TE04 nivel 8, y la bodega, en el orden que trae el servidor', () => {
+    const globo = tarea({
+      tipo: 'busqueda', pide: 'encontrado', donde_se_anoto: [],
+      ir_a: [
+        { anaquel: 'TE04', nivel: 8, ubicacion: 'TE048', zona: 'T', por: 'mapa' },
+        { anaquel: 'BB02', nivel: 3, ubicacion: 'BB023', zona: 'B', por: 'mapa' },
+      ],
+    });
+    expect(paradas(globo)).toEqual(['TE04 · nivel 8', 'BB02 · nivel 3 (bodega)']);
+    // Con lugares, la búsqueda manda primero ahí; sin lugares, a toda la sucursal (y no se inventa uno).
+    expect(instruccion(globo)).toBe('Nadie lo encontró al contar. Búscalo primero ahí y después en toda la sucursal.');
+    const sinLugar = tarea({ tipo: 'busqueda', pide: 'encontrado', donde_se_anoto: [], ir_a: [] });
+    expect(paradas(sinLugar)).toEqual([]);
+    expect(instruccion(sinLugar)).toMatch(/Búscalo en toda la sucursal/);
+  });
+
+  it('[E12] cada parada se lee como el cartel: anaquel y nivel; el anaquel entero; la etiqueta si no hay anaquel; nunca un lugar inventado', () => {
+    const p = (x: Partial<Parada13>): Parada13 => ({ anaquel: null, nivel: null, ubicacion: null, zona: null, por: 'tarea', ...x });
+    expect(textoDeParada(p({ anaquel: 'TE04', nivel: 8, ubicacion: 'TE048', zona: 'T' }))).toBe('TE04 · nivel 8');
+    expect(textoDeParada(p({ anaquel: 'TE04', zona: 'T' }))).toBe('TE04');
+    expect(textoDeParada(p({ ubicacion: 'CAR01', zona: null }))).toBe('CAR01');
+    expect(textoDeParada(p({ anaquel: 'TE04', ubicacion: 'TE04X' }))).toBe('TE04X');
+    expect(textoDeParada(p({}))).toBeNull();
+    // La misma parada dos veces se dice una.
+    expect(paradas(tarea({ ir_a: [p({ anaquel: 'TE04', nivel: 8 }), p({ anaquel: 'TE04', nivel: 8, por: 'mapa' }), p({})] }))).toEqual(['TE04 · nivel 8']);
+  });
+
+  it('[E12] con un servidor anterior (sin ir_a) se dice lo que sí traía: donde se anotó, lo que vio un barrido, y el lugar de la tarea', () => {
+    expect(paradas(tarea())).toEqual(['BR01', 'BR02']);
+    // `[ICR.13+13.O5]` (O7-10) Lo que un barrido vio también se dice, sin repetir lo ya anotado.
+    expect(paradas(tarea({ donde_lo_vio_el_barrido: [{ id: 'b7', codigo: 'BR07' }, { id: 'b1', codigo: 'BR01' }] }))).toEqual(['BR01', 'BR02', 'BR07']);
+    expect(paradas(tarea({ donde_se_anoto: [], donde_lo_vio_el_barrido: [] }))).toEqual([]);
+    expect(paradas(tarea({ tipo: 'busqueda' }))).toEqual([]);
+    expect(paradas(tarea({ tipo: 'muestra', anaquel: { id: 'a', codigo: 'BR01' }, nivel: { id: 'n', codigo: 'BR012' } }))).toEqual(['BR01 · BR012']);
+    expect(paradas(tarea({ tipo: 'barrido', pide: 'vistos', anaquel: { id: 'a', codigo: 'BR01' } }))).toEqual(['BR01']);
+  });
+
+  it('la instrucción del producto pide contarlo todo; la del nivel, sólo ese nivel', () => {
+    expect(instruccion(tarea())).toMatch(/Cuenta todo lo que haya/);
     expect(instruccion(tarea({ tipo: 'muestra' }))).toMatch(/sólo en este nivel/);
     expect(instruccion(tarea({ tipo: 'barrido', pide: 'vistos', producto: null }))).toMatch(/nivel por nivel/);
   });
@@ -67,7 +104,7 @@ describe('[ICR.13+13.O6.C3] Recontar · qué tarea es y qué se pide', () => {
     const textos: string[] = [];
     for (const tipo of ['dirigido', 'tercer_conteo', 'busqueda', 'muestra', 'recuento_completo', 'escalamiento', 'anaquel', 'barrido'] as const) {
       const t = tarea({ tipo, pide: tipo === 'barrido' ? 'vistos' : tipo === 'busqueda' ? 'encontrado' : 'cantidad' });
-      textos.push(rotuloDeTarea(tipo), instruccion(t), pregunta(t), donde(t) ?? '', avisoDeUnidad(t) ?? '');
+      textos.push(rotuloDeTarea(tipo), instruccion(t), pregunta(t), paradas(t).join(' '), avisoDeUnidad(t) ?? '');
     }
     const todo = textos.join(' | ').toLowerCase();
     for (const prohibida of ['teórico', 'teorico', 'esperad', 'kepler', 'coincid', 'diferencia', 'escal', 'muestra', 'primer conteo']) {

@@ -42,7 +42,8 @@
 # stdout— se conservan como una línea propia en cada destino, NO se unifican: unificar el
 # logging es una decisión de producto, no un efecto colateral de un refactor de construcción.
 #
-# ⛔ NO se paraleliza. `nx run-many --parallel=1` se queda. El motivo escrito antes era la RAM
+# ⛔ NO se paraleliza EN `md`. `nx run-many --parallel=1` es el valor por omisión (`[OPS.CI.8]`:
+# sólo el runner de GitHub pasa `NX_PARALLEL=2`). El motivo escrito antes era la RAM
 # del contenedor de Railway; el motivo vigente es mejor: acá la construcción **comparte máquina
 # con producción** (el propio `auto-deploy.sh` documenta "carga 14 sobre 8 hilos").
 # ═════════════════════════════════════════════════════════════════════════════════════════════
@@ -74,10 +75,15 @@ COPY package*.json .npmrc ./
 
 # `--prefer-offline` reusa el tarball del cache mount sin revalidar contra el registry cuando ya
 # está; con el caché frío cae al registry normal. Los reintentos vienen de `.npmrc`.
+# ⛔ `[OPS.CI.11]` Y además se reintenta ENTERO una vez. Los `fetch-retries` de `.npmrc` cubren
+# un pedido que falla, no `EIDLETIMEOUT` (la conexión se queda callada): el 2026-12-09 eso tiró
+# `construir (vendor)` de `8e2743086` a los 532 s, la imagen no existió y prod se quedó 42 min
+# esperándola con 7 commits detrás. La segunda vuelta arranca con el caché que dejó la primera.
 # ⭐ El id ya NO lleva el prefijo `s/<service-id>-` que exigía Railway: es un nombre legible y,
 # sobre todo, es UNO SOLO — antes había cuatro cachés de npm que no se veían entre sí.
 RUN --mount=type=cache,id=trade-npm,target=/root/.npm \
-    npm ci --prefer-offline
+    npm ci --prefer-offline \
+    || { echo "npm ci falló; reintento entero en 20 s [OPS.CI.11]" >&2; sleep 20; npm ci --prefer-offline; }
 
 
 # ═══ 2. src — el árbol de fuentes, UNA vez ═══════════════════════════════════════════════════
@@ -162,11 +168,22 @@ COPY database ./database
 # el build con 1000 habría muerto primero el 28 y el 29-oct, pero el 30-oct el checkpointer de
 # `pg-prod` (10 GB de memoria compartida, adj 862) seguía arriba por 0.3 GiB. Va JUNTO con bajar
 # `shared_buffers` y subir `requests` de `pg-prod` (`[OPS.MEM.2]`, `52-pg-prod.deployment.yaml`).
+#
+# ⭐ `[OPS.CI.8]` EN EL RUNNER DE GITHUB, `view` Y `api` A LA VEZ (2026-12-08).
+# Medido en el job `construir (api)` de `5c9938c70`: esta etapa tardaba 177 s en SERIE —
+# `shared-scoring` 7 s, `api` 51 s y `view` 118 s—, y la imagen de la api es lo último que llega:
+# el vigía de `md` la espera aunque el sello ya esté puesto (sello 01:57:04, imagen 01:58:16).
+# `NX_PARALLEL` vale 1 por omisión, así que en `md` —donde la construcción comparte máquina con
+# producción y donde nacieron los OOM de arriba— NADA cambia. Sólo `imagenes.yml` pasa 2: ahí el
+# runner es una máquina aparte, y en esta etapa hay UNA sola app de Angular (`view`); la otra
+# tarea es la api con SWC, liviana. El riesgo de "dos Angular a la vez" que frena el
+# `--parallel` del CI no existe en esta etapa.
 FROM src AS build-api
+ARG NX_PARALLEL=1
 RUN --mount=type=cache,id=trade-nx,target=/app/.nx/cache,sharing=locked \
     { echo 1000 > /proc/self/oom_score_adj; } 2>/dev/null || true; \
     NODE_OPTIONS="--max-old-space-size=4096 --import file:///app/load-compiler.mjs" \
-    npx nx run-many -t build -p view,api --configuration=production --parallel=1
+    npx nx run-many -t build -p view,api --configuration=production --parallel=${NX_PARALLEL}
 
 
 # ═══ 3b. build-portal ════════════════════════════════════════════════════════════════════════
@@ -417,14 +434,21 @@ ENV NODE_ENV=production \
     API_PREFIX=api \
     PORT=10000
 
-# `--chown=node:node` para que el usuario non-root pueda leerlo todo sin un `chown -R` post-copy
-# (que duplicaría todos los inodos).
-COPY --from=build-api  --chown=node:node /app/dist/apps/api ./dist/apps/api
-COPY --from=build-api  --chown=node:node /app/database      ./database
+# ⭐ `[OPS.CI.7]` `node_modules` va ANTES que el código, y no después. La llave de caché de un `COPY`
+# incluye a sus capas de arriba: copiado después de `dist/apps/api` y `database`, que cambian en
+# cada commit, el `COPY` se rehacía siempre y la capa de **702 MB** salía nueva en cada versión aunque
+# las dependencias no hubieran cambiado (medido en `md` el 2026-12-08: distinta en cuatro versiones
+# seguidas, con el `package.json` y el lock generados idénticos). Cada despliegue la bajaba entera de
+# GHCR: ~3 min de los ~8 de un despliegue, ~20 veces al día. Aquí arriba su llave sólo depende del piso
+# y del contenido de `node_modules`, así que la capa se reusa y `md` no la vuelve a bajar.
 # SIN `--chown`: ya viene con owner `node` desde `prod-deps` (ver ese stage: 1m 30s medidos).
 # ⚠️ Pensarlo dos veces antes de agregar un `RUN` después de esta línea: el diff de esa capa
 # camina un filesystem con ~60k archivos recién copiados y el costo aparece en `exporting`.
 COPY --from=prod-deps /app/node_modules ./node_modules
+# `--chown=node:node` para que el usuario non-root pueda leerlo todo sin un `chown -R` post-copy
+# (que duplicaría todos los inodos).
+COPY --from=build-api  --chown=node:node /app/dist/apps/api ./dist/apps/api
+COPY --from=build-api  --chown=node:node /app/database      ./database
 # El bundle del SPA lo sirve SÓLO nginx. NestJS ya no usa ServeStaticModule (el fallback estático
 # interceptaba todo request no-API y tiraba ENOENT con 404 JSON en Express 5).
 COPY --from=build-api  --chown=node:node /app/dist/apps/view /usr/share/nginx/html
@@ -469,10 +493,10 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 
+# SIN `--chown`: ya viene con owner `node` desde `prod-deps`. Va primero por `[OPS.CI.7]` (ver runner-api).
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build-api  --chown=node:node /app/dist/apps/api ./dist/apps/api
 COPY --from=build-api  --chown=node:node /app/database      ./database
-# SIN `--chown`: ya viene con owner `node` desde `prod-deps`.
-COPY --from=prod-deps /app/node_modules ./node_modules
 
 # El worker NO tiene endpoint de salud, así que acá el commit equivocado no lo ve nadie — razón
 # de más para hornearlo.

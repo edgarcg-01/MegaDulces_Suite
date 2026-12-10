@@ -559,7 +559,7 @@ interface UbicacionFila extends WarehouseBin {
     .ub-mv-bin strong { display: block; margin-top: .2rem; font-family: var(--font-mono, monospace);
       font-size: 1.35rem; font-variant-numeric: tabular-nums; }
     .ub-mv-nota { margin: 0; }
-    .ub-mv-acts { display: flex; justify-content: flex-end; gap: .5rem; }
+    .ub-mv-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
     :host ::ng-deep .ub-w { width: 100%; min-width: 200px; }
     .ub-kpis { display: flex; gap: .75rem; margin-bottom: 1rem; flex-wrap: wrap; }
     .ub-kpi {

@@ -14,6 +14,7 @@ import {
   parseLocationCode,
   rackFace,
   rackOpuesto,
+  lugarEnElPasillo,
   CART_CODE_RE,
   describeCart,
   formatCartCode,
@@ -137,6 +138,64 @@ describe('[UB.1] código de ubicación', () => {
     it('dentro de un rack, el nivel sigue mandando al final', () => {
       expect(seq('BA051')).toBeLessThan(seq('BA052'));
       expect(seq('BA062')).toBeLessThan(seq('BA042'));
+    });
+  });
+
+  /**
+   * `[UB.CR.0.1]` El número de rack NO es su lugar. Con los dos frentes enfrentados, `01` y `02`
+   * están a la MISMA distancia de la entrada. El croquis dibujaba columnas a partir del número e
+   * inventaba huecos donde no los hay: en el pasillo F de La Piedad Abastos, que sólo tiene racks
+   * pares del 06 al 22, salían ocho columnas vacías que no existen.
+   */
+  describe('[UB.CR.0.1] dónde está parado un rack dentro del pasillo', () => {
+    it('⭐ el 01 y el 02 están a la misma hondura, uno de cada lado', () => {
+      expect(lugarEnElPasillo(1)).toEqual({ columna: 1, frente: 'nones' });
+      expect(lugarEnElPasillo(2)).toEqual({ columna: 1, frente: 'pares' });
+    });
+
+    it('⭐ el rack que está enfrente comparte columna, siempre', () => {
+      for (let r = 1; r <= 99; r++) {
+        const o = rackOpuesto(r);
+        if (o < 1 || o > 99) continue;
+        expect(lugarEnElPasillo(o).columna).toBe(lugarEnElPasillo(r).columna);
+        expect(lugarEnElPasillo(o).frente).not.toBe(lugarEnElPasillo(r).frente);
+      }
+    });
+
+    /** Medido el 2026-12-07 contra las 369 ubicaciones vivas de La Piedad Abastos (02). */
+    it('⭐ el pasillo F de Abastos: el 22 es la columna 11, no la 22', () => {
+      expect(lugarEnElPasillo(22)).toEqual({ columna: 11, frente: 'pares' });
+      expect(lugarEnElPasillo(5)).toEqual({ columna: 3, frente: 'nones' });
+    });
+
+    it('⛔ NEGATIVA: la columna NO es el número de rack (si lo fuera, el croquis inventa huecos)', () => {
+      expect(lugarEnElPasillo(22).columna).not.toBe(22);
+      expect(lugarEnElPasillo(8).columna).not.toBe(8);
+    });
+
+    /**
+     * ⛔ El control que justifica el refactor: `defaultPickSequence` tenía esta misma cuenta
+     * escrita adentro. Si sacarla cambia UN solo recorrido, la hoja de surtido de todas las
+     * sucursales se reordena sin que nadie lo pida.
+     */
+    it('⛔ NEGATIVA: sacar la cuenta del pick_sequence no movió NI UN recorrido', () => {
+      const RACKS_POR_PASILLO = 100;
+      const viejo = (zona: 'T' | 'B', pasillo: string, rack: number, nivel: number) => {
+        const enElPasillo = rack % 2 === 1 ? (rack + 1) / 2 : RACKS_POR_PASILLO - rack / 2;
+        return (zona === 'T' ? 0 : 1) * 1_000_000 + Math.round((pasillo.charCodeAt(0) - 64) * 2) * 10_000 + enElPasillo * 10 + nivel;
+      };
+      let comparados = 0;
+      for (const zona of ['T', 'B'] as const) {
+        for (const pasillo of ['A', 'F', 'M', 'Z']) {
+          for (let rack = 1; rack <= 99; rack++) {
+            for (const nivel of [1, 5, 9]) {
+              expect(defaultPickSequence({ zona, pasillo, rack, nivel })).toBe(viejo(zona, pasillo, rack, nivel));
+              comparados++;
+            }
+          }
+        }
+      }
+      expect(comparados).toBe(2 * 4 * 99 * 3);
     });
   });
 

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { AnthropicService, type AnthropicMessagesParams, type ErrorHttpAnthropic } from '@megadulces/platform-core';
 import type { ResultadoLectura } from './lectura-foto.contract';
 import { costoDeLlamada } from './lector-costos';
+import { adaptarCableALecturaV1 } from './lector-foto.cable';
 import { normalizarLectura } from './lector-foto.normalizar';
 import { ESQUEMA_LECTURA_FOTO, SYSTEM_LECTOR_FOTO } from './lector-foto.schema';
 
@@ -195,7 +196,7 @@ export class LectorFotoService {
     } catch {
       return { estado: 'invalida', lectura: null, uso, error: `la respuesta no es JSON (${texto.length} caracteres)` };
     }
-    const norm = normalizarLectura(crudo);
+    const norm = normalizarLectura(adaptarCableALecturaV1(crudo));
     if (!norm.ok) return { estado: 'invalida', lectura: null, uso, error: norm.error };
     return { estado: 'ok', lectura: norm.lectura, uso, error: null };
   }

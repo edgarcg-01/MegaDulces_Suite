@@ -17,7 +17,9 @@
 # `prod-release` puede ir detrás sin frenar nada). Son dos preguntas y por eso son dos refs:
 #
 #     ci-green      ¿el CI lo aprobó?        ← lo mueve el job `sellar`, automático
-#     prod-release  ¿lo queremos afuera?     ← lo mueve este guion, a mano
+#     prod-release  ¿lo queremos afuera?     ← desde [OPS.CD.1] (2026-12-08) lo mueve SOLO el job
+#                                              `sellar`; este guion queda para `--volver` y para
+#                                              soltar con SOLTAR_AUTOMATICO=apagado
 #
 # ── LO QUE AVISA ANTES DE SOLTAR, Y POR QUÉ ─────────────────────────────────────────────────
 #

@@ -125,7 +125,10 @@ spec:
       enableServiceLinks: false
       containers:
         - name: dozzle
-          image: amir20/dozzle:latest
+          # `[OPS.PIN.1]` (2026-12-09) Fijada a la versión y el digest que corrían en prod ese día (el
+          # registro del pod dice v11.5.0). Con `:latest` y sin `imagePullPolicy`, Kubernetes la volvía a
+          # bajar en cada arranque (`Always`): la versión la decidía el día del reinicio, no una persona.
+          image: amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
           env:
             - name: DOZZLE_MODE
               value: k8s

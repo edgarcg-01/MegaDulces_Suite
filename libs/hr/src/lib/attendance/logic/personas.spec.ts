@@ -3,7 +3,7 @@
  * en el pod, sin `libs/`), y los candidatos de la bandeja salen de esa misma regla. Sin base: corre en CI.
  */
 import path from 'path';
-import { PALABRAS_MINIMAS, candidatosPara, decidir, normalizarNombre, palabras, seccionDe, usernameAlta, usernamePreregistro, validarAlta, validarNombre, type CuentaPersona } from './personas';
+import { PALABRAS_MINIMAS, candidatosPara, claveDeNombre, decidir, normalizarNombre, palabras, seccionDe, usernameAlta, usernamePreregistro, validarAlta, validarNombre, type CuentaPersona } from './personas';
 
 const GUION = require(path.resolve(__dirname, '../../../../../../database/scripts/rh/carga-personas-mega-talento.js'));
 
@@ -91,5 +91,20 @@ describe('[AU.46] alta a mano desde la sucursal', () => {
     expect(usernamePreregistro('03', 'María José López Ruiz')).toBe('suc.03.maria-jose');
     expect(usernamePreregistro('PH', 'Ñoño Ávila')).toBe('suc.ph.nono-avila');
     expect(usernamePreregistro('12', "O'Brien Pérez").startsWith('suc.12.')).toBe(true);
+  });
+});
+
+describe('[AU.51] claveDeNombre: el mismo nombre en cualquier orden', () => {
+  it('iguala el orden del reloj (apellidos primero) con el de la Suite, sin acentos ni nexos', () => {
+    expect(claveDeNombre('Robles Vidal Tomás')).toBe(claveDeNombre('Tomás Robles Vidal'));
+    expect(claveDeNombre('Quintanar Ruelas Tomás de Jesús')).toBe(claveDeNombre('tomas de jesus quintanar ruelas'));
+  });
+  it('NO iguala nombres distintos ni uno incompleto (eso es «contenido», una sospecha que decide una persona)', () => {
+    expect(claveDeNombre('Juan Pérez López')).not.toBe(claveDeNombre('Juan Pérez'));
+    expect(claveDeNombre('Ana López')).not.toBe(claveDeNombre('Ana Lopes'));
+  });
+  it('vacío o nulo da clave vacía', () => {
+    expect(claveDeNombre(null)).toBe('');
+    expect(claveDeNombre('   ')).toBe('');
   });
 });

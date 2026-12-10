@@ -3,7 +3,7 @@ import { armarSolicitudKepler } from '../../expense-proofs/solicitud-kepler/soli
 import { CONCEPTOS_DEL_FRENTE, entregasDeLaCompra, type CompraTarjeta, type FacturaRecibida, type ParteReparto } from './compras-tarjeta.armador';
 import {
   antesDeEscribir, confirmacionAutomatica, confirmacionDeFila, cuerpoAConfirmacion, dialQueCierra, dtoDeFila, escrituraAutomaticaDeCompras,
-  escrituraDeComprasEncendida, QUIEN_AUTOMATICO,
+  escrituraDeComprasEncendida, porQueNoSeEscribeSola, QUIEN_AUTOMATICO,
   type FilaCompraKepler,
 } from './compras-tarjeta.motor';
 import type { CompraPropuesta } from './compras-tarjeta.query';
@@ -27,7 +27,7 @@ const fila = (o: Partial<FilaCompraKepler> = {}): FilaCompraKepler => ({
 });
 const propuesta = (o: Partial<CompraPropuesta> = {}): CompraPropuesta => ({
   id: LINEA, cuenta: '4166', banco: 'BANBAJIO', fecha_banco: '2026-11-11', importe: 1699.55, estado: 'confirmada', motivo: null,
-  kepler_pago: null, compra: compra(), propuesta: null, confirmacion: null, ...o,
+  kepler_pago: null, compra: compra(), propuesta: null, confirmacion: null, opciones_reparto: [], ...o,
 });
 const cuerpo = (o: Record<string, unknown> = {}) => ({
   statement_line_id: LINEA, kepler_branch: '00', creditor: 'g0042', parts: [parte(TRASPASO, 1000), parte(VENTAS, 699.55)],
@@ -93,6 +93,56 @@ describe('[CB.112] DTJ5 «sin intervención»: sólo la propuesta COMPLETA se es
     for (const estado of ['ya_en_kepler', 'detenida', 'fuera_del_frente', 'confirmada'] as const) {
       expect(confirmacionAutomatica({ ...completa(), estado }, FACTURA, 'x').ok).toBe(false);
     }
+  });
+});
+
+describe('[CB.113] porQueNoSeEscribeSola — la pantalla dice lo que la pasada va a dejar, antes de que corra', () => {
+  const completa = (o: Partial<CompraPropuesta> = {}): CompraPropuesta => propuesta({
+    estado: 'por_confirmar',
+    propuesta: {
+      compra: compra(), sucursal: { valor: '00', evidencia: 5, de: 5 }, acreedor: { valor: 'G0042', evidencia: 5, de: 5 },
+      factura: { estado: 'una', factura: FACTURA }, pendientes: [],
+      reparto: { partes: [parte(TRASPASO, 1000), parte(VENTAS, 699.55)], de: { sucursal: '00', folio: '0000001', fecha: '2026-11-01' }, base: 'tarjeta_y_comercio', evidencia: 3, de_total: 3 },
+    },
+    ...o,
+  });
+  const ctx = (o: Partial<Parameters<typeof porQueNoSeEscribeSola>[2]> = {}) => ({
+    automatico: true, interruptores: new Map([['00', { encendida: true, tope_dia: 100 }], ['01', { encendida: false, tope_dia: 100 }]]),
+    cuentas: new Map([['4166', '2026-11-01']]), hoy: '2026-12-07', ...o,
+  });
+  it('CONTROL: completa, dial encendido, su sucursal y su cuenta encendidas, reciente y con factura sin freno → se escribe sola (null)', () => {
+    expect(porQueNoSeEscribeSola(completa(), FACTURA, ctx())).toBeNull();
+  });
+  it('⛔ cada dial que cierra, dicho por su nombre (la misma decisión que autoconfirmar)', () => {
+    expect(porQueNoSeEscribeSola(completa(), FACTURA, ctx({ automatico: false }))).toBe('apagada');
+    const en01 = completa();
+    en01.propuesta = { ...en01.propuesta!, sucursal: { valor: '01', evidencia: 5, de: 5 } };
+    expect(porQueNoSeEscribeSola(en01, FACTURA, ctx())).toBe('sucursal_apagada');
+    expect(porQueNoSeEscribeSola(completa({ cuenta: '9999' }), FACTURA, ctx())).toBe('cuenta_de_finanzas');
+    expect(porQueNoSeEscribeSola(completa({ fecha_banco: '2026-10-31' }), FACTURA, ctx())).toBe('antes_del_cambio');
+    expect(porQueNoSeEscribeSola(completa(), FACTURA, ctx({ cuentas: new Map([['4166', '2026-09-01']]), hoy: '2027-01-20' }))).toBe('vieja');
+    expect(porQueNoSeEscribeSola(completa(), { ...FACTURA, freno: 'Es S01' }, ctx())).toBe('factura_frenada');
+  });
+  it('⛔ la que no pasa la entrega (la factura no se pudo leer) no se cuenta como «lista»', () => {
+    expect(porQueNoSeEscribeSola(completa(), null, ctx())).toBe('no_pasa');
+  });
+  it('la incompleta con sus diales abiertos no lleva porqué: la pantalla la resuelve por sus pendientes; lo confirmado o en Kepler, tampoco', () => {
+    const conPendiente = completa();
+    conPendiente.propuesta = { ...conPendiente.propuesta!, pendientes: ['la factura del comercio no ha llegado'] };
+    expect(porQueNoSeEscribeSola(conPendiente, FACTURA, ctx({ automatico: false }))).toBeNull();
+    expect(porQueNoSeEscribeSola(completa({ estado: 'ya_en_kepler' }), FACTURA, ctx({ automatico: false }))).toBeNull();
+  });
+  it('⛔ los diales se miran también en la INCOMPLETA: lo que captura Finanzas no se le pide a una persona (segunda auditoría)', () => {
+    const conPendiente = (o: Partial<CompraPropuesta> = {}, suc: string | null = '00'): CompraPropuesta => {
+      const c = completa(o);
+      c.propuesta = { ...c.propuesta!, sucursal: suc ? { valor: suc, evidencia: 5, de: 5 } : null, pendientes: ['la factura del comercio no ha llegado'] };
+      return c;
+    };
+    expect(porQueNoSeEscribeSola(conPendiente({ cuenta: '9999' }), null, ctx())).toBe('cuenta_de_finanzas');
+    expect(porQueNoSeEscribeSola(conPendiente({ fecha_banco: '2026-10-31' }), null, ctx())).toBe('antes_del_cambio');
+    expect(porQueNoSeEscribeSola(conPendiente({}, '01'), null, ctx())).toBe('sucursal_apagada');
+    // sin sucursal conocida no hay dial que mirar: la persona la elige (y la pantalla sólo ofrece las encendidas)
+    expect(porQueNoSeEscribeSola(conPendiente({}, null), null, ctx())).toBeNull();
   });
 });
 

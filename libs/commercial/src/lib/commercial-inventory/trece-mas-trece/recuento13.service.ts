@@ -6,6 +6,14 @@
  * el recontador de fuera (dirigido, búsqueda, muestra, escalamiento, anaquel, barrido) y el supervisor del folio
  * (tercer conteo).
  *
+ * ⭐ `[ICR.13+13.E9]` Y el CONTADOR del folio, sin cambiarle el papel (decisión del PM, 2026-12-08: *«será la misma
+ * gente, que se pueda recontar pero no en el que contaron ellos»*), con dos candados que viven AQUÍ porque son de la
+ * cola, no de las reglas: primero termina de contar (la cola lo dio por terminado o ya se cerraron todos los
+ * anaqueles) y no trae anaquel ni niveles de ayuda abiertos (`CONTADOR_PUEDE_RECONTAR`); y nunca recibe lo que él contó
+ * (regla 5: la decide el modelo, y la fila de la base —`excluded_user_ids`— la vuelve a vigilar como segundo testigo).
+ * ⚠️ Quién PUEDE tomar un recuento lo sigue diciendo el modelo (`tomar`): para que el contador sin papel de recontador
+ * lo tome, la configuración que arma `entradas-de-la-base.ts` tiene que contarlo también como recontador.
+ *
  * ── La regla de forma ───────────────────────────────────────────────────────────────────────────────────────
  *
  * ⛔ **Cada acción pasa primero por el comando del MODELO, y sólo si el modelo la acepta se escribe.** Las reglas
@@ -32,12 +40,17 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
-import { InventoryCountService } from '../inventory-count.service';
-import { Rechazo, type EstadoActa, type TipoTarea } from './modelo';
-import { candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
-import { LISTAS_13, llaveDeFila } from './entradas-de-la-base';
+import { InventoryCountService, SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+import { costosDelInventario } from '../costo-del-inventario';
+import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
+import { repetir } from './repeticion';
+import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
+import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
+import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
+import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
+import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Los estados en que un folio todavía se cuenta (los mismos de los guards). */
@@ -45,12 +58,143 @@ const CONTABLES = ['counting', 'review'];
 /** Las tareas que una persona toma. `barrido_hallazgo` es el renglón de un barrido, no una tarea. */
 const TOMABLES = LISTAS_13.filter((x) => x !== 'barrido_hallazgo') as string[];
 
+/**
+ * ⚠️ `[ICR.13+13.PRIO]` (Edgar, 2026-12-08 20:00, inventario real de La Piedad Abastos INV-2026-00027) **Sólo lo que
+ * mueve el número.** Con los 92 anaqueles cerrados el folio pedía 2,103 tareas; el PM decidió terminar esa noche SÓLO los
+ * terceros conteos (los 92 que deciden un número entre dos conteos que no coinciden) y dejar dirigidos, búsquedas,
+ * muestras, escalamientos y anaqueles completos para estadística. Lo que alguien ya trae tomado lo termina. La cola de ESTE folio reparte sólo esas listas; las
+ * demás tareas siguen en la base, intactas. ⛔ Deuda con nombre: es una lista fija por folio; lo correcto es que el
+ * capitán lo decida desde el panel (y un acta «con salvedades» que declare lo que no se hizo).
+ */
+/**
+ * ⚠️ `[ICR.13+13.TIENDA]` (Edgar, 2026-12-08 20:10, INV-2026-00027) **El tercer conteo cuenta sólo la tienda.** La bodega
+ * se precapturó en cajas cerradas y es la verdad (opción B, `[ICR.PB.6]`): quien hace el tercer conteo cuenta lo de
+ * tienda y el servidor le SUMA lo capturado en bodega (zona `B`, capturas vivas del primer conteo, en la unidad de
+ * Kepler) antes de dárselo al modelo, que compara totales. Sin esto, contar sólo tienda borraba la bodega del final.
+ * ⛔ Deuda con nombre: lista fija por folio; lo correcto es que el capitán lo elija y que la pantalla lo diga.
+ */
+const TERCERO_SOLO_TIENDA: ReadonlySet<string> = new Set(['f120f398-e77e-4401-b71a-22061046b4c3']);
+
+const SOLO_LO_QUE_MUEVE_EL_NUMERO: Readonly<Record<string, readonly string[]>> = {
+  'f120f398-e77e-4401-b71a-22061046b4c3': ['tercer_conteo'],
+};
+
+/**
+ * ⚠️ `[ICR.13+13.O15]` Desde cuándo el servidor le suma la bodega al tercer conteo de un folio `TERCERO_SOLO_TIENDA`
+ * (entre el último tercero sin la suma, 02:23:22Z, y el primero con ella, 02:24:33Z). Los tomados ANTES se releen al
+ * cerrar de las dos formas y se queda la que coincide con otro testigo (`elegirLectura`). ⛔ Deuda con nombre, la
+ * misma que `TERCERO_SOLO_TIENDA`: una constante por folio.
+ */
+const TERCERO_SUMA_BODEGA_DESDE: Readonly<Record<string, string>> = {
+  'f120f398-e77e-4401-b71a-22061046b4c3': '2026-12-09T02:24:00Z',
+};
+
+/** `[ICR.13+13.O15]` Códigos estables del cierre con ajuste (los lee la pantalla). */
+export const CODIGOS_CIERRE_13 = {
+  sinClave: 'CIERRE_SIN_CLAVE',
+  sinActa: 'CIERRE_SIN_ACTA',
+  yaCerrado: 'FOLIO_YA_CERRADO',
+  prueba: 'CIERRE_FOLIO_DE_PRUEBA',
+  /** `[O15.3]` El modo no es uno de `MODOS_DE_CIERRE` (400). */
+  modo: 'CIERRE_MODO_INVALIDO',
+  /** `[O15.3]` «Tal cual» pide saber qué se vendió después del corte y no se pudo medir (409): no se adivina. */
+  ventaNoMedida: 'CIERRE_VENTA_NO_MEDIDA',
+} as const;
+
+/** `[ICR.13+13.O15]` Lo que devuelve el cierre: cuántos productos mueven Kepler y cuántos quedan como salvedad. */
+export interface Cierre13 {
+  folio: string;
+  /** `reconciled` al cerrar; `ready_to_reconcile` en una simulación (`[O15.3]`), que no cambia el folio. */
+  status: 'reconciled' | 'ready_to_reconcile';
+  /** Productos confirmados (A1 + B) con ajuste distinto de cero: los que mueven Kepler. */
+  ajustan: number;
+  /** Confirmados (A1 + B), con o sin diferencia. */
+  confirmados: number;
+  /** No confirmados con diferencia contra Kepler: se quedan como Kepler y se declaran. */
+  salvedades: number;
+  /** Productos por clase (`cierre-con-ajuste.ts`). */
+  por_clase: Record<string, number>;
+  /** Neto del ajuste a costo confiable, SIN IVA; los productos sin costo no se suman y se cuentan aparte. */
+  neto_sin_iva: number;
+  sin_costo: number;
+  /** `[ICR.13+13.TIENDA]` Terceros conteos tomados antes de la suma de bodega, y cómo se leyeron. */
+  terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
+  /** `[O15.3]` Con qué regla se cerró (o se simuló). */
+  modo: ModoDeCierre;
+  /** `[O15.3]` `true` = no se escribió nada: es lo que el cierre haría. */
+  simulado: boolean;
+  /** `[O15.3]` Lo que mueve Kepler, por clase: productos con ajuste distinto de cero y su neto a costo confiable, SIN IVA. */
+  mueven_por_clase: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
+  /**
+   * `[O15.3]` La venta después del corte (tickets de mostrador de Kepler en la sucursal del almacén), con la que «tal
+   * cual» deja como Kepler lo que nadie encontró pero se vendió. `medida: false` en «sólo lo confirmado» (no se usa).
+   */
+  venta_tras_corte: { medida: boolean; ultimo_ticket: string | null };
+  /**
+   * `[ICR.SEG.2]` La lista del seguimiento que sembró el cierre, o por qué no la sembró (las reglas de Dirección sin
+   * contestar, una base sin clase ABC). No viene en una simulación.
+   */
+  seguimiento?: Siembra;
+}
+
+/** `[ICR.13+13.O15]` El cierre como lo ve el panel. */
+export interface Cierre13Estado {
+  cerrado: boolean;
+  puede_cerrar: boolean;
+  /** Por qué quien pregunta no puede cerrar todavía; `null` si puede o si ya está cerrado. */
+  motivo: string | null;
+}
+
 /** Código estable del 409 cuando el folio no es 13+13. */
 export const NO_ES_13_13 = 'NO_ES_13_13';
 /** Código estable del 409 cuando el folio ya no se cuenta. */
 export const FOLIO_NO_SE_CUENTA = 'FOLIO_NO_SE_CUENTA';
 /** `[ICR.13+13.O6.C2]` Deuda con nombre: el barrido todavía no da de alta un producto que no está en el folio. */
 export const PRODUCTO_FUERA_DEL_FOLIO = 'PRODUCTO_FUERA_DEL_FOLIO';
+/**
+ * `[ICR.13+13.F]` Los códigos de la firma del acta (409 salvo `NO_PUEDE_FIRMAR` y `SALVEDADES_SOLO_DIRECCION`, que son
+ * 403, y `SALVEDADES_SIN_MOTIVO`, que es 400).
+ */
+export const CODIGOS_FIRMA_13 = {
+  noPuede: 'NO_PUEDE_FIRMAR',
+  noCumple: 'ACTA_NO_CUMPLE',
+  motor: 'MOTOR_NO_AL_DIA',
+  yaFirmada: 'ACTA_YA_FIRMADA',
+  salvedadesSoloDireccion: 'SALVEDADES_SOLO_DIRECCION',
+  salvedadesSinMotivo: 'SALVEDADES_SIN_MOTIVO',
+} as const;
+
+/**
+ * `[ICR.13+13.F.S]` Lo mínimo que se escribe para firmar con salvedades. Es el mismo piso que exige la base
+ * (`ck_inv_acts_forzada`: `length(btrim(forced_reason)) >= 10`) y el modelo (`Folio1313.firmar`): una sola regla.
+ */
+export const SALVEDADES_MINIMO = 10;
+
+/**
+ * `[ICR.13+13.F]` La firma del acta 13+13, como la ve el panel. `puede_firmar` lo calcula el servidor para QUIEN
+ * pregunta (capitán del folio o clave de Dirección) y sólo con el folio contándose; el porqué va en `motivo`.
+ */
+export interface Firma13 {
+  firmada: boolean;
+  firmado_por: string | null;
+  firmado_en: string | null;
+  /** Con qué derecho firmó: `capitan` del folio o `direccion` (la clave). */
+  como: 'capitan' | 'direccion' | null;
+  puede_firmar: boolean;
+  /** Por qué quien pregunta no puede firmar todavía (o nunca). `null` si puede o si ya está firmada. */
+  motivo: string | null;
+  /**
+   * `[ICR.13+13.F.S]` (Edgar, 2026-12-08) Dirección puede cerrar un acta que NO cumple, escribiendo por qué: lo no
+   * terminado queda declarado en el acta. Sólo con la clave de firma, con el folio contándose y el motor al día.
+   */
+  puede_firmar_con_salvedades: boolean;
+  /** La firma se dio sin cumplir las cinco condiciones. */
+  con_salvedades: boolean;
+  /** Lo que escribió Dirección al firmar con salvedades; `null` si no las hubo. */
+  salvedades: string | null;
+  /** Quién es el capitán, para decir a quién buscar. */
+  capitan: string | null;
+}
 
 /** Lo que la pantalla del recontador muestra de una tarea. ⛔ Sin cantidades de nadie. */
 export interface TareaCiega13 {
@@ -75,7 +219,29 @@ export interface TareaCiega13 {
   donde_lo_vio_el_barrido: { id: string; codigo: string | null }[];
   /** Barrido: los niveles del anaquel, para anotar en cuál se vio cada cosa. */
   niveles: { id: string; codigo: string | null }[];
+  /**
+   * ⭐ `[ICR.13+13.E12]` A DÓNDE IR, en el orden en que se camina (`pick_sequence`). Es lo primero que necesita quien
+   * recuenta: en la prueba de La Piedad Abastos (2026-12-08) la búsqueda decía «búscalo en toda la sucursal» con el
+   * producto en el mapa en TE04 nivel 8. Un renglón (muestra, escalamiento, anaquel, recuento completo): su nivel. Un
+   * barrido: el anaquel entero. Un producto (dirigido, tercer conteo, búsqueda): donde se anotó, donde lo vio un
+   * barrido y donde lo tiene el mapa (`v_product_bin_location`, bodega incluida), sin repetir. ⛔ Sin cantidades.
+   */
+  ir_a: Parada13[];
   tomada_desde: string | null;
+}
+
+/** `[ICR.13+13.E12]` Un lugar a donde ir, como lo lee quien recuenta en la etiqueta del anaquel. ⛔ Sin cantidades. */
+export interface Parada13 {
+  /** El anaquel por su código (`TE04`); `null` si la ubicación no cuelga de un anaquel (carreta, legado). */
+  anaquel: string | null;
+  /** El número de nivel (`warehouse_bins.nivel`); `null` = el anaquel entero, o la ubicación no lo trae. */
+  nivel: number | null;
+  /** La etiqueta de la ubicación (`TE048`), para cuando no hay anaquel o nivel que decir. `null` = el anaquel entero. */
+  ubicacion: string | null;
+  /** `T` tienda · `B` bodega · `null` sin zona. */
+  zona: string | null;
+  /** Por qué se va ahí: la tarea lo manda, ahí se anotó al contar, ahí lo vio un barrido, o ahí lo tiene el mapa. */
+  por: 'tarea' | 'anotado' | 'barrido' | 'mapa';
 }
 
 /** `[ICR.13+13.O6.C3]` Un folio 13+13 donde la persona recuenta. ⛔ Sin cantidades. */
@@ -86,7 +252,10 @@ export interface FolioDondeRecuento {
   /** El NOMBRE de la sucursal, nunca su código. */
   sucursal: string | null;
   es_prueba: boolean;
-  papeles: ('recounter' | 'supervisor')[];
+  /** `[ICR.13+13.E9]` `counter` sólo aparece cuando ese contador ya puede recontar (`CONTADOR_PUEDE_RECONTAR`). */
+  papeles: ('recounter' | 'supervisor' | 'counter')[];
+  /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador): nunca le toca lo que él contó. */
+  recuenta_como_contador: boolean;
 }
 
 export interface Siguiente13 {
@@ -118,11 +287,21 @@ export interface Estado13 {
   folio: { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean };
   pausa: { hasta: string; motivo: string | null } | null;
   acta: EstadoActa;
+  /** `[ICR.13+13.F]` La firma del acta (D-FIRMA: capitán del folio o Dirección). */
+  firma: Firma13;
+  /** `[ICR.13+13.O15]` El cierre con el ajuste (después de la firma). */
+  cierre: Cierre13Estado;
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
+  /**
+   * `[ICR.13+13.RC]` Quien contó poco y el supervisor PUEDE mandar a «Recontar todo lo suyo» (vacío en los folios con
+   * el recuento automático). `renglones` es cuántos anotó; `hasta`, el tope del folio.
+   */
+  recuento_completo: { hasta: number; automatico: boolean; elegibles: { user_id: string; nombre: string | null; renglones: number }[] };
   /** Tareas por tipo y estado (sin `barrido_hallazgo`, que son renglones de un barrido). */
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
-  contadores: { user_id: string; nombre: string | null; termino: string | null }[];
+  /** `renglones`: cuántos anotó en su conteo; 0 = terminó sin anotar ningún producto (`[ICR.13+13.SIM]`). */
+  contadores: { user_id: string; nombre: string | null; termino: string | null; renglones: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
   /** `[ICR.13+13.O6.C3]` Quién hace el tercer conteo: la pantalla ofrece «Hacer un tercer conteo» sólo a ellos. */
   supervisores: { user_id: string; nombre: string | null }[];
@@ -132,7 +311,48 @@ export interface Estado13 {
   no_modelado: string[];
   /** ⛔ Sin cantidades: el supervisor puede hacer un tercer conteo y no debe ver el primero (regla 6). */
   capturas_vs_count_1: { renglones: number; no_cuadran: string[] };
+  /**
+   * ⭐ `[ICR.13+13.E14]` Recuentos pendientes que NADIE del equipo puede hacer sin romper la regla 5 (todos los que tienen el
+   * papel lo contaron, o vieron el teórico). `candidatos`: quienes lo contaron y podrían hacerlo con una excepción (vacío =
+   * ni así: falta gente en el equipo). `autorizados`: a quién ya se le autorizó. En el orden de la fila. ⛔ Sin cantidades.
+   */
+  atoradas: { tarea_id: string; tipo: string; que: string | null; candidatos: PersonaDelFolio13[]; autorizados: PersonaDelFolio13[] }[];
+  /** ⭐ `[ICR.13+13.E14]` Las excepciones a la regla 5 autorizadas en el folio: quién, a quién, cuándo y por qué. Nunca se esconden. */
+  excepciones: Excepcion13[];
+  /** ⭐ `[ICR.13+13.E14]` Quien pregunta puede autorizarla: supervisor del folio o capitán, con el folio contándose. */
+  puede_autorizar_excepcion: boolean;
 }
+
+/** `[ICR.13+13.E14]` Una persona del folio por su nombre (el id se queda para la acción). */
+export interface PersonaDelFolio13 {
+  user_id: string;
+  nombre: string | null;
+}
+
+/** `[ICR.13+13.E14]` Una excepción a la regla 5, como la lee el panel y como la devuelve autorizarla. */
+export interface Excepcion13 {
+  tarea_id: string;
+  tipo: string;
+  /** El producto y su ubicación (o el anaquel, en un barrido), por su nombre y su código. */
+  que: string | null;
+  /** El estado de la tarea hoy (pendiente, tomada, hecha, cancelada). */
+  estado: string | null;
+  user_id: string;
+  nombre: string | null;
+  por: string;
+  por_nombre: string | null;
+  motivo: string;
+  en: string;
+}
+
+/** `[ICR.13+13.E14]` Lo que manda el panel: a quién. El motivo, si no llega, es el que pidió Edgar. */
+export interface AutorizarExcepcion13Dto {
+  persona?: string;
+  motivo?: string;
+}
+
+/** `[ICR.13+13.E14]` El motivo de la excepción (Edgar, 2026-12-08: «si no existe más gente disponible»). */
+export const MOTIVO_EXCEPCION_13 = 'Sin más gente disponible';
 
 export interface Teorico13 {
   product_id: string;
@@ -147,17 +367,101 @@ const MENSAJES: Record<string, string> = {
   TAREA_NO_DISPONIBLE: 'Esa tarea ya la tomó alguien más.',
   NO_ES_RECONTADOR: 'No eres recontador de este inventario.',
   NO_ES_SUPERVISOR: 'El tercer conteo lo hace un supervisor del folio.',
-  RECONTADOR_YA_LO_CONTO: 'Tú contaste eso: lo recuenta otra persona (regla 5).',
-  RECONTADOR_VIO_EL_TEORICO: 'Viste el teórico de ese producto: ya no puedes recontarlo (regla 6).',
+  RECONTADOR_YA_LO_CONTO: 'Tú contaste eso: lo recuenta otra persona.',
+  RECONTADOR_VIO_EL_TEORICO: 'Viste el teórico de ese producto: ya no puedes recontarlo.',
   TAREA_NO_ES_TUYA: 'Esa tarea no está tomada por ti.',
   TAREA_CANCELADA: 'Esa tarea ya no hace falta: se canceló. Pide la siguiente.',
   TAREA_DE_OTRO_TIPO: 'Esa tarea pide otra captura.',
   CANTIDAD_INVALIDA: 'La cantidad tiene que ser un número entero, de 0 en adelante (en el barrido, de 1 en adelante).',
   NIVEL_DESCONOCIDO: 'Ese nivel no es de este anaquel.',
-  EL_MODELO_NO_LA_PIDE: 'el motor ya no la pide',
+  EL_MODELO_NO_LA_PIDE: 'ya no hace falta',
+  // `[ICR.13+13.RC]` La orden de recontar todo lo de quien contó poco.
+  NO_ES_SUPERVISOR_DEL_FOLIO: 'Eso lo decide un supervisor de este inventario.',
+  RECUENTO_COMPLETO_AUTOMATICO: 'En este inventario a quien contó poco ya se le recuenta todo solo.',
+  NO_HA_TERMINADO: 'Esa persona sigue contando: primero tiene que terminar.',
+  SIN_RENGLONES: 'Esa persona no anotó nada.',
+  CONTO_MAS_DEL_TOPE: 'Esa persona contó más renglones de los que se recuentan completos: lleva su muestra.',
+  YA_SE_RECUENTA_TODO: 'Ya se ordenó recontar todo lo de esa persona.',
+  YA_ESCALADO: 'Esa persona ya escaló: todo lo suyo ya se recuenta.',
+  NADA_QUE_RECONTAR: 'Todo lo de esa persona ya se recontó en su muestra.',
+  SIN_ASIGNACION_DE_CONTADOR: 'Esa persona contó sin estar en el equipo como contador: agrégala en «Quién cuenta» y vuelve a intentarlo.',
+  // `[ICR.13+13.E9]` El contador que todavía cuenta: primero lo suyo.
+  CONTADOR_SIGUE_CONTANDO: 'Primero termina de contar tus anaqueles; después te tocan recuentos.',
+  // `[ICR.13+13.E14]` La excepción a la regla 5.
+  MOTIVO_REQUERIDO: 'Falta el motivo de la excepción.',
 };
+
+/**
+ * `[ICR.13+13.E14]` Los rechazos de la excepción, en palabras de quien la autoriza: hablan de la PERSONA que la recibiría,
+ * no de quien pregunta (`NO_ES_RECONTADOR` le dice «no eres recontador» al recontador; aquí sería mentira).
+ */
+const MENSAJES_EXCEPCION: Record<string, string> = {
+  TAREA_NO_PENDIENTE: 'Ese recuento ya no espera: alguien lo tomó o ya se hizo.',
+  EL_MODELO_NO_LA_PIDE: 'Ese recuento ya no hace falta.',
+  NO_PUEDE_AUTORIZAR: 'La excepción la autoriza un supervisor o el capitán de este inventario.',
+  EXCEPCION_A_SI_MISMO: 'No puedes autorizarte a ti mismo: pídelo a otro supervisor o al capitán.',
+  NO_ES_RECONTADOR: 'Esa persona no recuenta en este inventario.',
+  NO_ES_SUPERVISOR: 'El tercer conteo lo hace un supervisor, y esa persona no lo es.',
+  RECONTADOR_VIO_EL_TEORICO: 'Esa persona vio el teórico de ese producto: no puede recontarlo.',
+  NO_HACE_FALTA_EXCEPCION: 'Esa persona no contó eso: lo puede recontar sin excepción.',
+  EXCEPCION_YA_AUTORIZADA: 'Esa persona ya tiene la excepción para este recuento.',
+  HAY_QUIEN_LA_HAGA: 'Todavía hay quien puede hacerlo sin excepción.',
+};
+
+function excepcionHttp(codigo: string, detalle?: string): Error {
+  const message = MENSAJES_EXCEPCION[codigo];
+  if (codigo === 'NO_PUEDE_AUTORIZAR') return new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: codigo, message });
+  return message ? new ConflictException({ statusCode: 409, error: 'Conflict', code: codigo, message }) : rechazoHttp(codigo, detalle);
+}
+
+/** `[ICR.13+13.E14]` Qué se recuenta, en palabras: el producto y su ubicación (o el anaquel, en un barrido). Sin ids. */
+export function queDeLaTarea(f: { producto?: string | null; sku?: string | null; nivel?: string | null; anaquel?: string | null }): string | null {
+  return [f.producto ?? f.sku, f.nivel ?? f.anaquel].filter((x): x is string => !!x).join(' · ') || null;
+}
+
+/**
+ * ⭐ `[ICR.13+13.E9]` ¿El CONTADOR de la asignación `a` (alias de `inventory_count_assignments`) ya puede recontar?
+ * UNA sola definición: la leen «mis folios» y la cola de recuentos, para que la pantalla no ofrezca un folio donde la
+ * cola no le daría nada (ni al revés).
+ *
+ *  · Terminó de contar: la cola lo dio por terminado (`work_finished_at`, lo escribe cuando ya no tiene anaquel ni
+ *    nivel que darle) o ya se cerraron TODOS los anaqueles del folio, que es cuando el modelo termina a todos.
+ *  · Y no trae nada tomado: ni un anaquel (`rack_state.holder_id`) ni niveles de ayuda abiertos (`level_owner`, la
+ *    misma regla que `ayudaAbiertaDe`). Un contador terminado puede volver a tomar un anaquel que alguien soltó:
+ *    mientras lo trae, primero lo termina.
+ *
+ * ⛔ Que pueda recontar no es que pueda recontar cualquier cosa: lo que él contó nunca (regla 5, en el modelo y en
+ * `excluded_user_ids`).
+ * ⚠️ Una base sin la migración de la ayuda por niveles (`20261202071719`) no tiene `level_owner`: ahí nadie puede traer
+ * niveles de ayuda, así que esa parte se omite (`conAyudaPorNiveles = false`) en vez de reventar con un 500.
+ */
+export function contadorPuedeRecontar(conAyudaPorNiveles = true): string {
+  const ayuda = conAyudaPorNiveles
+    ? `
+   AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_level_owner o
+                     JOIN commercial.inventory_count_rack_state s
+                       ON s.count_id = o.count_id AND s.aisle_id = o.aisle_id AND s.pass = o.pass AND s.status <> 'done'
+                    WHERE o.count_id = a.count_id AND o.owner_user_id = a.user_id AND o.closed_at IS NULL)`
+    : '';
+  return `(a.assignment_role = 'counter'
+   AND (a.work_finished_at IS NOT NULL
+        OR (EXISTS (SELECT 1 FROM commercial.inventory_count_rack_state s
+                     WHERE s.count_id = a.count_id AND s.pass = 1)
+            AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_rack_state s
+                             WHERE s.count_id = a.count_id AND s.pass = 1 AND s.status <> 'done')))
+   AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_rack_state s
+                    WHERE s.count_id = a.count_id AND s.status = 'taken' AND s.holder_id = a.user_id)${ayuda})`;
+}
+/** `[ICR.13+13.E9]` La regla completa (con la ayuda por niveles), como corre en producción. */
+export const CONTADOR_PUEDE_RECONTAR = contadorPuedeRecontar(true);
+
+/** `[ICR.13+13.E9]` La regla para ESTA base: sin la tabla de la ayuda por niveles, sin esa parte. */
+async function reglaDelContador(trx: Knex.Transaction): Promise<string> {
+  const { rows } = (await trx.raw(`SELECT to_regclass('commercial.inventory_count_level_owner') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] };
+  return contadorPuedeRecontar(rows?.[0]?.hay === true);
+}
 /** Los rechazos que son un dato mal escrito (400), no un conflicto con el estado del folio (409). */
-const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO']);
+const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO', 'MOTIVO_REQUERIDO']);
 
 function rechazoHttp(codigo: string, detalle?: string): Error {
   const cuerpo = { code: codigo, message: MENSAJES[codigo] ?? detalle ?? codigo };
@@ -220,10 +524,14 @@ export class Recuento13Service {
   /**
    * `[ICR.13+13.O6.C3]` Los folios 13+13 que todavía se cuentan y en los que la persona recuenta: recontador de fuera o
    * supervisor del folio (tercer conteo). Sin cantidades. Lo pide la pantalla «Recontar» para saber a qué folio entrar.
+   *
+   * ⭐ `[ICR.13+13.E9]` Y el contador del folio, en cuanto puede recontar (`CONTADOR_PUEDE_RECONTAR`): antes no. Mientras
+   * cuenta, «Mi trabajo» lo manda a contar, no a «Recontar»; al terminar, ésta es su puerta.
    */
   async misFolios(): Promise<FolioDondeRecuento[]> {
     const uid = this.userId();
     return this.tk.run(async (trx: Knex.Transaction) => {
+      const regla = await reglaDelContador(trx);
       const filas = (
         await trx.raw(
           `SELECT c.id, c.folio, c.status, w.name AS sucursal,
@@ -232,7 +540,8 @@ export class Recuento13Service {
              FROM commercial.inventory_count_assignments a
              JOIN commercial.inventory_counts c ON c.id = a.count_id
              LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
-            WHERE a.user_id = ? AND a.assignment_role IN ('recounter', 'supervisor')
+            WHERE a.user_id = ?
+              AND (a.assignment_role IN ('recounter', 'supervisor') OR ${regla})
               AND c.status IN ('counting', 'review')
               AND to_jsonb(c)->>'method' = ?
             GROUP BY c.id, c.folio, c.status, w.name, c.created_at
@@ -240,14 +549,18 @@ export class Recuento13Service {
           [uid, METODO_13_13],
         )
       ).rows as { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean; papeles: string[] }[];
-      return filas.map((f) => ({
-        id: f.id,
-        folio: f.folio,
-        status: f.status,
-        sucursal: f.sucursal,
-        es_prueba: f.es_prueba === true,
-        papeles: (f.papeles ?? []) as FolioDondeRecuento['papeles'],
-      }));
+      return filas.map((f) => {
+        const papeles = (f.papeles ?? []) as FolioDondeRecuento['papeles'];
+        return {
+          id: f.id,
+          folio: f.folio,
+          status: f.status,
+          sucursal: f.sucursal,
+          es_prueba: f.es_prueba === true,
+          papeles,
+          recuenta_como_contador: papeles.includes('counter') && !papeles.includes('recounter'),
+        };
+      });
     });
   }
 
@@ -269,13 +582,30 @@ export class Recuento13Service {
       .first('id');
     if (mia) return { estado: 'ya_era_tuya', tarea: await this.describir(trx, countId, mia.id), motivo: null, rechazos: {} };
 
+    // `[ICR.13+13.E9]` El contador que todavía cuenta no recibe recuentos (el tercer conteo, si además es supervisor, sí).
+    const sigueContando = (await this.comoContador(trx, countId, uid)) === 'sigue_contando';
     const { l, a, r } = await reconstruir13(trx, countId);
     // FIFO: la más vieja primero, en el orden que da la base (`orden`: con microsegundos; en JS empataban las de una
     // misma tanda y decidía el id). El modelo decide si ESTA persona puede tomarla.
-    const pendientes = l.tareas.filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list)).sort((x, y) => x.orden - y.orden);
+    const soloEstas = SOLO_LO_QUE_MUEVE_EL_NUMERO[countId] ?? null;
+    const pendientes = l.tareas
+      .filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list) && (!soloEstas || soloEstas.includes(f.list)))
+      .sort((x, y) => x.orden - y.orden);
     const rechazos: Record<string, number> = {};
     const contar = (c: string) => (rechazos[c] = (rechazos[c] ?? 0) + 1);
     for (const f of pendientes) {
+      if (sigueContando && f.list !== 'tercer_conteo') {
+        contar('CONTADOR_SIGUE_CONTANDO');
+        continue;
+      }
+      // ⛔ `[ICR.13+13.E9]` Segundo testigo de la regla 5: la fila de la base dice a quién excluye y se respeta ANTES de
+      // preguntarle al modelo. Sólo puede negar, nunca dar: si el modelo y la base discrepan, gana la más estricta.
+      // Con la misma gente contando y recontando (decisión del PM, 2026-12-08), dar a alguien lo suyo dejaría un
+      // recuento de un solo testigo.
+      if (excluidosDeLaFila(f.excluded_user_ids).includes(uid.toLowerCase())) {
+        contar('RECONTADOR_YA_LO_CONTO');
+        continue;
+      }
       const k = llaveDeFila(f, a.anaquelDeNivel);
       const t = k ? r.folio.tareaVivaPorLlave(k) : null;
       if (!t || t.estado !== 'pendiente') {
@@ -298,7 +628,28 @@ export class Recuento13Service {
       if (n !== 1) throw new Error(`[ICR.13+13] la tarea ${f.id} dejó de estar pendiente bajo el candado del folio`);
       return { estado: 'asignada', tarea: await this.describir(trx, countId, f.id), motivo: null, rechazos };
     }
-    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos), rechazos };
+    const esSupervisor = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid);
+    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos, esSupervisor), rechazos };
+  }
+
+  /**
+   * `[ICR.13+13.E9]` Qué es la persona en este folio, para la cola de recuentos: `no_cuenta` (recontador de fuera o
+   * supervisor: la cola de siempre), `puede` (contador que ya terminó y no trae nada tomado) o `sigue_contando`.
+   * ⛔ Quien es contador Y recontador también pasa por aquí: primero termina su anaquel. La definición es
+   * `CONTADOR_PUEDE_RECONTAR` (`reglaDelContador`), la misma que usa «mis folios».
+   */
+  private async comoContador(trx: Knex.Transaction, countId: string, uid: string): Promise<'no_cuenta' | 'puede' | 'sigue_contando'> {
+    const regla = await reglaDelContador(trx);
+    const filas = (
+      await trx.raw(
+        `SELECT a.assignment_role AS rol, ${regla} AS puede
+           FROM commercial.inventory_count_assignments a
+          WHERE a.count_id = ? AND a.user_id = ? AND a.assignment_role = 'counter'`,
+        [countId, uid],
+      )
+    ).rows as { rol: string; puede: boolean }[];
+    if (!filas.length) return 'no_cuenta';
+    return filas.some((x) => x.puede === true) ? 'puede' : 'sigue_contando';
   }
 
   /** Hice el recuento de la tarea que tengo tomada. El modelo lo acepta o lo rechaza ANTES de escribir. */
@@ -315,6 +666,9 @@ export class Recuento13Service {
       // «no está tomada por ti» y la persona no podía ni hacerla ni soltarla. Lo encontró el simulador de piso.
       if (fila.status === 'cancelada') throw rechazoHttp('TAREA_CANCELADA');
       if (fila.status !== 'tomada' || fila.taken_by !== uid) throw rechazoHttp('TAREA_NO_ES_TUYA');
+
+      // ⭐ `[ICR.13+13.BARRIDO]` ANTES de reconstruir: lo que el barrido vio y el folio no tiene, se da de alta.
+      if (fila.list === 'barrido') await this.altaDeLoQueVioElBarrido(trx, countId, folio.warehouse_id, dto.vistos);
 
       const { l, a, r } = await reconstruir13(trx, countId);
       const idModelo = r.tareaDe.get(tareaId);
@@ -351,7 +705,14 @@ export class Recuento13Service {
               })),
             );
         } else {
-          const n = numero(dto.cantidad, 'cantidad');
+          let n = numero(dto.cantidad, 'cantidad');
+          // `[ICR.13+13.TIENDA]` Lo que se anotó es la tienda; la bodega (precaptura) se suma aquí.
+          if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) {
+            const tienda = n;
+            const bodega = await this.bodegaDelRenglon(trx, countId, tareaId);
+            n = tienda + bodega;
+            this.logger.log(`[ICR.13+13.TIENDA] folio ${countId}: tercer conteo ${tareaId} = tienda ${tienda} + bodega ${bodega} = ${n}.`);
+          }
           r.folio.recontar(uid, idModelo, n, a.minuto(ahora));
           await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
         }
@@ -372,6 +733,43 @@ export class Recuento13Service {
       // ⭐ Mínimos clics: en la misma respuesta, la siguiente tarea (ya tomada a su nombre).
       const siguiente = await this.siguienteEn(trx, countId, uid);
       return { hecho: { tarea_id: tareaId, tipo }, motor, siguiente };
+    });
+  }
+
+  /**
+   * `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo de un contador que contó poco (Edgar, 2026-12-07:
+   * «es decisión del supervisor»). Como cada acción: el modelo decide primero; sólo si acepta se escribe la orden
+   * (quién y cuándo, en la asignación de ese contador), y el motor corre en su propio punto de guardado.
+   */
+  async ordenarRecuentoCompleto(countId: string, personaId: string): Promise<{ ordenado: true; user_id: string; motor: Hecho13['motor'] }> {
+    const uid = this.userId();
+    if (!UUID.test(personaId ?? '')) throw new BadRequestException('user_id inválido');
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await this.folio13(trx, countId, true);
+      await candado13(trx, countId);
+      const sup = await trx('commercial.inventory_count_assignments').where({ count_id: countId, user_id: uid, assignment_role: 'supervisor' }).first('user_id');
+      if (!sup) throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: 'NO_ES_SUPERVISOR_DEL_FOLIO', message: MENSAJES['NO_ES_SUPERVISOR_DEL_FOLIO'] });
+      const { a, r } = await reconstruir13(trx, countId);
+      const ahora: Date = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t;
+      try {
+        r.folio.ordenarRecuentoCompleto(personaId, uid, a.minuto(ahora));
+      } catch (e) {
+        if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
+        throw e;
+      }
+      const n = await trx('commercial.inventory_count_assignments')
+        .where({ count_id: countId, user_id: personaId, assignment_role: 'counter' })
+        .whereNull('full_recount_ordered_at')
+        .update({ full_recount_ordered_by: uid, full_recount_ordered_at: ahora });
+      if (!n) throw rechazoHttp('SIN_ASIGNACION_DE_CONTADOR');
+      let motor: Hecho13['motor'] = 'al_dia';
+      try {
+        await trx.transaction((sp) => reconciliar13(sp, countId, uid));
+      } catch (e) {
+        motor = 'NO_MEDIDO';
+        this.logger.error(`[ICR.13+13] NO MEDIDO: el motor falló después de ordenar el recuento completo de ${personaId} en el folio ${countId}: ${(e as Error).message}. La orden quedó; la siguiente acción lo reintenta.`);
+      }
+      return { ordenado: true, user_id: personaId, motor };
     });
   }
 
@@ -397,17 +795,104 @@ export class Recuento13Service {
     });
   }
 
+  /**
+   * ⭐ `[ICR.13+13.E14]` La excepción a la regla 5 (Edgar, 2026-12-08: «si no existe más gente disponible, hacer la
+   * excepción» y «yo autorizo la excepción»). El supervisor del folio o el capitán autoriza a UNA persona que contó eso a
+   * hacer UNA tarea pendiente que nadie más del equipo puede hacer. Como cada acción, el modelo decide primero
+   * (`autorizarExcepcion`); sólo si acepta se escribe: en la nota de la tarea (quién, a quién, cuándo y por qué), y la
+   * persona sale de los excluidos de la fila (si no, el CHECK `ck_inv_recounts_13_ciego` le negaría tomarla). La
+   * reconstrucción la lee de la nota, así que el modelo, las 8 reglas y el acta la ven. ⛔ Nunca es automática.
+   * No corre el motor: la excepción no cambia qué tareas hacen falta, sólo quién puede hacer una.
+   */
+  async autorizarExcepcion(countId: string, tareaId: string, dto: AutorizarExcepcion13Dto): Promise<Excepcion13> {
+    const uid = this.userId();
+    if (!UUID.test(tareaId)) throw new BadRequestException('tarea_id inválido');
+    const persona = String(dto?.persona ?? '').toLowerCase();
+    if (!UUID.test(persona)) throw new BadRequestException('Falta a quién se le autoriza.');
+    const motivo = (dto?.motivo ?? MOTIVO_EXCEPCION_13).trim();
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await this.folio13(trx, countId, true);
+      await candado13(trx, countId);
+      const { l, a, r } = await reconstruir13(trx, countId);
+      const puede = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid) || (!!l.folio.captain_user_id && l.folio.captain_user_id === uid);
+      if (!puede) throw excepcionHttp('NO_PUEDE_AUTORIZAR');
+      const fila = l.tareas.find((f) => f.id === tareaId);
+      if (!fila || !TOMABLES.includes(fila.list)) throw new NotFoundException('Esa tarea no existe en este folio.');
+      if (fila.status !== 'pendiente') throw excepcionHttp('TAREA_NO_PENDIENTE');
+      const k = llaveDeFila(fila, a.anaquelDeNivel);
+      const t = k ? r.folio.tareaVivaPorLlave(k) : null;
+      if (!t || t.estado !== 'pendiente') throw excepcionHttp('EL_MODELO_NO_LA_PIDE');
+      const ahora: Date = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t;
+      try {
+        r.folio.autorizarExcepcion(t.id, persona, uid, motivo, a.minuto(ahora));
+      } catch (e) {
+        if (e instanceof Rechazo) throw excepcionHttp(e.codigo, e.message);
+        throw e;
+      }
+      const en = new Date(ahora).toISOString();
+      const n = await trx('commercial.inventory_count_recounts')
+        .where({ id: tareaId, count_id: countId, status: 'pendiente' })
+        .update({
+          note: notaConExcepcion(fila.note ?? null, { persona, por: uid, motivo, en }),
+          excluded_user_ids: trx.raw('array_remove(excluded_user_ids, ?::uuid)', [persona]),
+          updated_at: ahora,
+          updated_by: uid,
+        });
+      // Bajo el candado nadie más la toma: si no se actualizó, la base y la lectura de hace un instante no cuadran.
+      if (n !== 1) throw new Error(`[ICR.13+13] la tarea ${tareaId} dejó de estar pendiente bajo el candado del folio`);
+      this.logger.log(`[ICR.13+13.E14] folio ${countId}: excepción a la regla 5 en la tarea ${tareaId} (${fila.list}) para ${persona}, autorizada por ${uid}: ${motivo}`);
+      const nombres = new Map(
+        ((await trx('identity.users').whereIn('id', [persona, uid]).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[]).map((u) => [u.id, u.nombre ?? u.username]),
+      );
+      const [que] = await this.queDe(trx, countId, [tareaId]);
+      return { tarea_id: tareaId, tipo: fila.list, que: que?.[1] ?? null, estado: 'pendiente', user_id: persona, nombre: nombres.get(persona) ?? null, por: uid, por_nombre: nombres.get(uid) ?? null, motivo, en };
+    });
+  }
+
+  /** `[ICR.13+13.E14]` Qué recuenta cada tarea, en palabras (`queDeLaTarea`). */
+  private async queDe(trx: Knex.Transaction, countId: string, ids: string[]): Promise<[string, string | null][]> {
+    if (!ids.length) return [];
+    const filas = (await trx('commercial.inventory_count_recounts as r')
+      .leftJoin('commercial.inventory_count_items as i', 'i.id', 'r.item_id')
+      .leftJoin('catalog.products as p', 'p.id', 'i.product_id')
+      .leftJoin('commercial.warehouse_bins as b', 'b.id', 'r.bin_id')
+      .leftJoin('commercial.v_warehouse_racks as ra', 'ra.id', 'r.aisle_id')
+      .where('r.count_id', countId)
+      .whereIn('r.id', ids)
+      .select('r.id', 'p.nombre as producto', trx.raw('COALESCE(p.sku, i.product_sku) AS sku'), 'b.code as nivel', 'ra.code as anaquel')) as { id: string; producto: string | null; sku: string | null; nivel: string | null; anaquel: string | null }[];
+    const por = new Map(filas.map((f) => [f.id, queDeLaTarea(f)]));
+    return ids.map((id) => [id, por.get(id) ?? null]);
+  }
+
   // ── Supervisor ────────────────────────────────────────────────────────────────────────────────────────────
 
   /** Cómo va el 13+13: veredictos, tareas, quién trae qué, acta y lo que el motor no pudo reconstruir. Sin cantidades. */
-  async estado(countId: string): Promise<Estado13> {
+  async estado(countId: string, tieneClaveDeFirma = false, tieneClaveDeCierre = tieneClaveDeFirma): Promise<Estado13> {
+    const uid = this.tenantCtx.get()?.userId ?? null;
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, false);
       await candado13(trx, countId, 'compartido');
       const rec = await reconstruir13(trx, countId);
       const { l, r } = rec;
       const d = diagnosticar13(rec);
-      const ids = [...new Set([...l.roles.map((x) => x.user_id), ...l.tareas.map((t) => t.taken_by).filter((x): x is string => !!x)])];
+      // ⭐ `[ICR.13+13.E14]` Lo que nadie puede recontar sin romper la regla 5, y las excepciones ya autorizadas (de la nota).
+      const atoradas: { fila: FilaDeTarea; candidatos: string[]; autorizados: string[] }[] = [];
+      for (const f of l.tareas.filter((x) => x.status === 'pendiente' && TOMABLES.includes(x.list)).sort((x, y) => x.orden - y.orden)) {
+        const k = llaveDeFila(f, rec.a.anaquelDeNivel);
+        const t = k ? r.folio.tareaVivaPorLlave(k) : null;
+        if (!t || t.estado !== 'pendiente' || r.folio.quienesPuedenTomar(t.id).length) continue;
+        atoradas.push({ fila: f, candidatos: r.folio.candidatosDeExcepcion(t.id), autorizados: t.autorizados ?? [] });
+      }
+      const excepciones = l.tareas.flatMap((f) => (excepcionesDeLaNota(f.note) ?? []).map((x) => ({ fila: f, x })));
+      const ids = [
+        ...new Set([
+          ...l.roles.map((x) => x.user_id),
+          ...l.tareas.map((t) => t.taken_by).filter((x): x is string => !!x),
+          ...atoradas.flatMap((x) => [...x.candidatos, ...x.autorizados]),
+          ...excepciones.flatMap((x) => [x.x.persona, x.x.por]),
+        ]),
+      ].filter((x) => UUID.test(x));
+      const ques = new Map(await this.queDe(trx, countId, [...new Set([...atoradas.map((x) => x.fila.id), ...excepciones.map((x) => x.fila.id)])]));
       const nombres = new Map<string, string | null>(
         ids.length ? ((await trx('identity.users').whereIn('id', ids).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[]).map((u) => [u.id, u.nombre ?? u.username]) : [],
       );
@@ -441,20 +926,455 @@ export class Recuento13Service {
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
+        firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0),
+        cierre: estadoDelCierre(folio.status, cab?.es_prueba === true, tieneClaveDeCierre),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
+        recuento_completo: {
+          hasta: rec.a.cfg.parametros!.recuento_completo_hasta,
+          automatico: rec.a.cfg.parametros!.recuento_completo_automatico === 1,
+          elegibles: r.folio.elegiblesParaRecuentoCompleto().map((x) => ({ user_id: x.persona, nombre: nombre(x.persona), renglones: x.renglones })),
+        },
         tareas: [...porTipo.values()].sort((x, y) => (x.tipo < y.tipo ? -1 : 1)),
         tomadas: l.tareas
           .filter((t) => t.status === 'tomada' && TOMABLES.includes(t.list))
           .map((t) => ({ tarea_id: t.id, tipo: t.list, user_id: t.taken_by!, nombre: nombre(t.taken_by!), desde: iso(t.taken_at) })),
-        contadores: l.roles.filter((x) => x.rol === 'counter').map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id), termino: iso(x.work_finished_at) })),
+        contadores: l.roles
+          .filter((x) => x.rol === 'counter')
+          .map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id), termino: iso(x.work_finished_at), renglones: r.folio.renglonesDeLaPersona(x.user_id) })),
         recontadores: l.roles.filter((x) => x.rol === 'recounter').map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id) })),
         supervisores: l.roles.filter((x) => x.rol === 'supervisor').map((x) => ({ user_id: x.user_id, nombre: nombre(x.user_id) })),
         motor: { al_dia: d.faltan.length === 0 && d.sobran.length === 0, faltan: d.faltan.length, sobran: d.sobran.length },
         inconsistencias: d.inconsistencias,
         no_modelado: d.no_modelado,
         capturas_vs_count_1: { renglones: d.capturas_vs_count_1.renglones, no_cuadran: d.capturas_vs_count_1.no_cuadran.map((x) => x.item_id) },
+        atoradas: atoradas.map((x) => ({
+          tarea_id: x.fila.id,
+          tipo: x.fila.list,
+          que: ques.get(x.fila.id) ?? null,
+          candidatos: x.candidatos.map((u) => ({ user_id: u, nombre: nombre(u) })),
+          autorizados: x.autorizados.map((u) => ({ user_id: u, nombre: nombre(u) })),
+        })),
+        excepciones: excepciones.map(({ fila, x }) => ({
+          tarea_id: fila.id,
+          tipo: fila.list,
+          que: ques.get(fila.id) ?? null,
+          estado: fila.status,
+          user_id: x.persona,
+          nombre: nombre(x.persona),
+          por: x.por,
+          por_nombre: nombre(x.por),
+          motivo: x.motivo,
+          en: x.en,
+        })),
+        puede_autorizar_excepcion:
+          !!uid && CONTABLES.includes(folio.status) && (l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid) || l.folio.captain_user_id === uid),
       };
     });
+  }
+
+  // ── `[ICR.13+13.F]` La firma del acta ───────────────────────────────────────────────────────────────────────
+
+  /**
+   * Quién firmó, o si quien pregunta puede firmar y por qué no. ⛔ Lee la misma tabla que el acta de cobertura del
+   * total (`inventory_count_coverage_acts`, una fila por firma): un 13+13 se firma una sola vez (vuelta 1).
+   */
+  private async leerFirma(
+    trx: Knex.Transaction,
+    countId: string,
+    status: string,
+    uid: string | null,
+    tieneClave: boolean,
+    actaCumple: boolean,
+    motorAlDia: boolean,
+  ): Promise<Firma13> {
+    const f = (await trx('commercial.inventory_counts as c')
+      .leftJoin('identity.users as u', 'u.id', 'c.captain_user_id')
+      .where('c.id', countId)
+      .first('c.captain_user_id', trx.raw('COALESCE(u.nombre, u.username) AS capitan'))) as { captain_user_id: string | null; capitan: string | null } | undefined;
+    const capitan = f?.capitan ?? null;
+    const fila = (await trx('commercial.inventory_count_coverage_acts as g')
+      .leftJoin('identity.users as u', 'u.id', 'g.signed_by')
+      .where('g.count_id', countId)
+      .orderBy('g.signed_at', 'desc')
+      .first('g.signed_at', 'g.gate', 'g.cumple', 'g.forced_reason', trx.raw('COALESCE(u.nombre, u.username, g.signed_by::text) AS firmado_por'))) as
+      | { signed_at: Date | string; gate: { como?: string } | string | null; cumple: boolean | null; forced_reason: string | null; firmado_por: string }
+      | undefined;
+    if (fila) {
+      const gate = typeof fila.gate === 'string' ? (JSON.parse(fila.gate) as { como?: string }) : fila.gate;
+      const como = gate?.como === 'capitan' || gate?.como === 'direccion' ? gate.como : null;
+      // `cumple = false` sólo lo escribe la firma con salvedades (la base exige su motivo: `ck_inv_acts_forzada`).
+      const conSalvedades = fila.cumple === false;
+      return {
+        firmada: true, firmado_por: fila.firmado_por, firmado_en: iso(fila.signed_at), como, puede_firmar: false, motivo: null, capitan,
+        puede_firmar_con_salvedades: false, con_salvedades: conSalvedades, salvedades: conSalvedades ? fila.forced_reason : null,
+      };
+    }
+    const esCapitan = !!uid && f?.captain_user_id === uid;
+    const contandose = CONTABLES.includes(status);
+    const motivo = !esCapitan && !tieneClave
+      ? `El acta la firma ${capitan ? `el capitán (${capitan})` : 'el capitán del folio'} o Dirección.`
+      : !contandose
+        ? `El folio ya no se está contando (${status}).`
+        : !motorAlDia
+          ? 'El sistema no ha terminado de repartir los recuentos: toca «Actualizar» en un minuto.'
+          : !actaCumple
+            ? 'El acta todavía no cumple sus 5 condiciones.'
+            : null;
+    return {
+      firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: motivo === null, motivo, capitan,
+      // `[ICR.13+13.F.S]` Sólo Dirección (la clave), y sólo cuando lo único que falta es que el acta cumpla.
+      puede_firmar_con_salvedades: tieneClave && contandose && motorAlDia && !actaCumple,
+      con_salvedades: false,
+      salvedades: null,
+    };
+  }
+
+  /**
+   * `[ICR.13+13.F]` Firmar el acta 13+13 (D-FIRMA, Edgar 2026-12-08): el capitán del folio o Dirección, una sola firma,
+   * con la sesión (sin volver a pedir la contraseña).
+   *
+   * ⛔⛔ El acta se recalcula AQUÍ, con el folio bloqueado (candado exclusivo del 13+13 + la fila), en el instante de
+   * firmar: lo que la pantalla tenía no cuenta (ICR.UI.3). Si el motor no está al día, el acta del modelo no es la
+   * de la base: no se firma. Si no cumple, no se firma, salvo con salvedades.
+   *
+   * ⭐ `[ICR.13+13.F.S]` **Firmar con salvedades** (Edgar, 2026-12-08, al cerrar INV-2026-00027): un acta que NO cumple
+   * la firma sólo Dirección (la clave; el capitán no), escribiendo por qué (`SALVEDADES_MINIMO`). Lo no terminado queda
+   * declarado: el acta se guarda con sus cinco condiciones tal como estaban, `cumple = false` y el motivo en
+   * `forced_reason`, que la base exige (`ck_inv_acts_forzada`). Lo mismo que ya hacía el modelo (`Folio1313.firmar`).
+   *
+   * Lo que hace la firma: guarda el acta tal como estaba y pasa el folio a `ready_to_reconcile` —ya no se cuenta ni
+   * se recuenta—. ⛔ No ajusta ninguna existencia: el ajuste del 13+13 (O15) todavía no existe. Un folio de prueba
+   * firmado se queda igual (no va a `reconciled`: `inventory-abc` lee los conciliados sin excluir la prueba y lo
+   * daría por contado en el ciclo ABC); se cancela cuando ya no sirva.
+   */
+  async firmarActa(countId: string, tieneClaveDeFirma: boolean, salvedades?: unknown): Promise<Firma13> {
+    const uid = this.userId();
+    const escritas = typeof salvedades === 'string' ? salvedades.trim().slice(0, 2000) : '';
+    await this.tk.run(async (trx: Knex.Transaction) => {
+      const folio = await this.folio13(trx, countId, false);
+      await candado13(trx, countId, 'exclusivo');
+      const f = (await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('status', 'captain_user_id')) as { status: string; captain_user_id: string | null };
+      const como: 'capitan' | 'direccion' | null = f.captain_user_id === uid ? 'capitan' : tieneClaveDeFirma ? 'direccion' : null;
+      if (!como)
+        throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_FIRMA_13.noPuede, message: 'El acta la firma el capitán del folio o Dirección.' });
+      const ya = await trx('commercial.inventory_count_coverage_acts').where({ count_id: countId }).first('id');
+      if (ya) throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.yaFirmada, message: `El acta de ${folio.folio} ya está firmada.` });
+      if (!CONTABLES.includes(f.status))
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: FOLIO_NO_SE_CUENTA, message: `El folio ${folio.folio} ya no se está contando (${f.status}): el acta se firma mientras se cuenta.` });
+      const rec = await reconstruir13(trx, countId);
+      const d = diagnosticar13(rec);
+      if (d.faltan.length || d.sobran.length)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.motor, message: 'El sistema no ha terminado de repartir los recuentos; vuelve a intentarlo en un minuto.' });
+      const acta = rec.r.folio.acta();
+      let firmaComo = como;
+      if (!acta.cumple) {
+        const faltan = acta.condiciones.filter((c) => !c.medida || !c.cumple).map((c) => `${c.numero}. ${c.nombre}`);
+        if (!escritas)
+          throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_FIRMA_13.noCumple, message: `El acta no cumple: ${faltan.join('; ')}.` });
+        // `[ICR.13+13.F.S]` Con salvedades firma sólo Dirección: el capitán que no tiene la clave, no.
+        if (!tieneClaveDeFirma)
+          throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_FIRMA_13.salvedadesSoloDireccion, message: 'Un acta que no cumple sólo la firma Dirección.' });
+        if (escritas.length < SALVEDADES_MINIMO)
+          throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: CODIGOS_FIRMA_13.salvedadesSinMotivo, message: `Escribe por qué se cierra sin cumplir (${SALVEDADES_MINIMO} letras o más).` });
+        firmaComo = 'direccion';
+      }
+      const conSalvedades = !acta.cumple;
+      await trx('commercial.inventory_count_coverage_acts').insert({
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        count_id: countId,
+        pass: 1,
+        signed_by: uid,
+        read_at: trx.raw('clock_timestamp()'),
+        gate: JSON.stringify({ metodo: METODO_13_13, como: firmaComo, acta, con_salvedades: conSalvedades, salvedades: conSalvedades ? escritas : null }),
+        // `[ICR.13+13.F.S]` El acta en sus columnas: la base vuelve a exigir lo que el modelo decidió (ck_inv_acts_13_13,
+        // ck_inv_acts_cumple y ck_inv_acts_forzada). Un acta que dice cumplir sin cumplir, o forzada sin motivo, no entra.
+        method: METODO_13_13,
+        cumple: acta.cumple,
+        forced_reason: conSalvedades ? escritas : null,
+        exactitud_inferior: acta.exactitud.inferior,
+        exactitud_meta: (rec.a.cfg.parametros ?? PARAMETROS_13_13).meta_exactitud, // la misma meta con que el modelo juzgó
+        exactitud_medida: acta.exactitud.medida,
+        conditions: JSON.stringify(acta.condiciones),
+        created_by: uid,
+        updated_by: uid,
+      });
+      await trx('commercial.inventory_counts')
+        .where({ id: countId })
+        .update({ status: 'ready_to_reconcile', updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
+      this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${firmaComo}${conSalvedades ? ', con salvedades' : ''})`);
+    });
+    return (await this.estado(countId, tieneClaveDeFirma)).firma;
+  }
+
+  /**
+   * ⭐⭐ `[ICR.13+13.O15]` **Cerrar el 13+13 con su ajuste** (Edgar, 2026-12-08: «sólo lo confirmado», «los negativos se
+   * quedan»; 2026-12-09: «generemos el ajuste»). Con el acta firmada, fija en cada renglón lo que el ajuste a Kepler
+   * (`ajuste-kepler`) ya sabe leer, y pasa el folio a `reconciled`:
+   *
+   *  · confirmado (A1, B): `final_qty` = el número del modelo, `adjustment_qty` = final − Kepler, acción `ajusta`;
+   *  · todo lo demás: `final_qty` NULL, `adjustment_qty` 0, acción `no_ajusta_recuento` y la salvedad en la nota.
+   *    ⛔ NADA pasa a cero solo: lo que nadie encontró se queda como Kepler (D1, regla 2). No se llama
+   *    `cerrarNoContadosTrasActa` (está negada en el 13+13) ni el cierre del total.
+   *
+   * La regla por producto vive en `cierre-con-ajuste.ts` (pura). Se congela el costo confiable (`unit_cost`) y el valor
+   * del ajuste en el folio. ⛔ No escribe existencia ni toca Kepler: eso lo hacen los lotes (`ajuste-kepler`), aparte.
+   * Un folio de prueba no se cierra (lo leería el ciclo ABC como contado); se cancela.
+   */
+  async cerrarConAjuste(countId: string, tieneClave: boolean, opciones: { modo?: string | null; simular?: boolean | null } = {}): Promise<Cierre13> {
+    const uid = this.userId();
+    if (!tieneClave)
+      throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: CODIGOS_CIERRE_13.sinClave, message: 'El folio lo cierra Dirección o quien concilia inventarios.' });
+    // `[O15.3]` El modo lo dice quien cierra; sin decirlo, «sólo lo confirmado» (la regla de siempre).
+    const modo = (opciones.modo ?? 'solo_confirmado') as ModoDeCierre;
+    if (!MODOS_DE_CIERRE.includes(modo))
+      throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: CODIGOS_CIERRE_13.modo, message: `El cierre es «${MODOS_DE_CIERRE.join('» o «')}».` });
+    const simular = opciones.simular === true;
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await trx.raw(`SET LOCAL statement_timeout = '120s'`);
+      const folio = await this.folio13(trx, countId, false);
+      await candado13(trx, countId, 'exclusivo');
+      const f = (await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('status', 'warehouse_id', 'es_prueba')) as { status: string; warehouse_id: string | null; es_prueba: boolean | null };
+      if (f.status === 'reconciled')
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.yaCerrado, message: `El folio ${folio.folio} ya está cerrado.` });
+      const acta = await trx('commercial.inventory_count_coverage_acts').where({ count_id: countId }).first('id');
+      if (f.status !== 'ready_to_reconcile' || !acta)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.sinActa, message: `El folio ${folio.folio} se cierra después de firmar el acta.` });
+      if (f.es_prueba === true)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.prueba, message: 'Un folio de prueba no se cierra: se cancela.' });
+
+      // 1) El modelo, tal como lo ve el panel.
+      const rec = await reconstruir13(trx, countId);
+      const tal = lecturasDelModelo(rec.r.folio);
+
+      // 2) `[ICR.13+13.TIENDA]` Los terceros tomados antes de que el servidor sumara la bodega, releídos con ella.
+      const releidos = new Map<string, 'tal_cual' | 'con_bodega' | 'ambigua'>();
+      const desde = TERCERO_SUMA_BODEGA_DESDE[countId];
+      if (desde) {
+        const bodega = await this.bodegaPorRenglon(trx, countId);
+        const cambiados = new Set<string>();
+        const tareas = rec.l.tareas.map((t) => {
+          if (t.list !== 'tercer_conteo' || t.status !== 'hecha' || t.quantity == null || !t.recounted_at || !t.item_id) return t;
+          if (ms(t.recounted_at) >= Date.parse(desde)) return t;
+          const b = bodega.get(t.item_id) ?? 0;
+          if (!b) return t;
+          cambiados.add(t.item_id);
+          return { ...t, quantity: Number(t.quantity) + b };
+        });
+        if (cambiados.size) {
+          const a2 = armarRepeticion({ ...rec.l, tareas });
+          const con = lecturasDelModelo(repetir(a2.cfg, a2.entradas).folio);
+          for (const id of cambiados) {
+            const a = tal.get(id);
+            const b = con.get(id);
+            if (!a || !b) continue;
+            const e = elegirLectura(a, b);
+            tal.set(id, e.lectura);
+            releidos.set(id, e.como);
+          }
+        }
+      }
+
+      // 3) Lo que el modelo no sabe: el teórico, la equivalencia de unidad y los empaques (criba E25).
+      const { rows: renglones } = (await trx.raw(
+        `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
+                NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
+                COALESCE(p.nombre, p.description) AS descripcion,
+                ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia,
+                -- [O15.1] La misma clave que lee el ajuste (ajuste-kepler): sin ella, Kepler no recibe el renglón.
+                COALESCE(btrim(COALESCE(p.sku, i.product_sku)), '') = '' AS sin_clave
+           FROM commercial.inventory_count_items i
+           LEFT JOIN catalog.products p ON p.id = i.product_id
+          WHERE i.count_id = ?`,
+        [countId],
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; descripcion: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
+      const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
+      const empaque = new Map<string, { dos: number | null; tres: number | null }>();
+      const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
+      if (hayVista[0]?.ok && f.warehouse_id && pids.length) {
+        const { rows } = (await trx.raw(
+          `SELECT product_id::text AS product_id, factor_dos::float8 AS dos, factor_tres::float8 AS tres
+             FROM analytics.v_inventory_unit_cost WHERE warehouse_id = ?::uuid AND product_id = ANY(?::uuid[])`,
+          [f.warehouse_id, pids],
+        )) as { rows: { product_id: string; dos: number | null; tres: number | null }[] };
+        for (const x of rows) empaque.set(x.product_id, { dos: x.dos, tres: x.tres });
+      }
+      const costos = f.warehouse_id ? await costosDelInventario(trx, f.warehouse_id, pids) : new Map();
+
+      // 3b) `[O15.3]` «Tal cual»: lo que nadie encontró y se vendió después del corte se queda como Kepler. Sin poder
+      //     medirlo, no se cierra en este modo (no se adivina; regla 11).
+      let venta: { medida: boolean; ultimo_ticket: string | null; vendidos: Set<string> } = { medida: false, ultimo_ticket: null, vendidos: new Set() };
+      if (modo === 'tal_cual') {
+        const buscados = renglones.filter((x) => x.sku && tal.get(x.item_id)?.cajon === 'buscar').map((x) => x.sku as string);
+        venta = await this.ventaTrasCorte(trx, countId, buscados);
+        if (!venta.medida)
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.ventaNoMedida,
+            message: 'No se sabe qué se vendió después del corte: no han llegado tickets de la tienda posteriores al corte. Puedes cerrar con «Sólo lo confirmado».',
+          });
+      }
+
+      // 4) La decisión por producto.
+      const porClase: Record<string, number> = {};
+      // `[ICR.SEG.0.1]` La clase y lo contado según el modelo, en su columna: el seguimiento después del inventario sale de ahí.
+      const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null; clase: string; contado: number | null }[] = [];
+      let ajustan = 0, confirmados = 0, salvedades = 0, neto = 0, sinCosto = 0;
+      const mueven: Cierre13['mueven_por_clase'] = {};
+      for (const x of renglones) {
+        const kepler = x.expected_qty == null ? null : Number(x.expected_qty);
+        const modelo = tal.get(x.item_id) ?? null;
+        const e = x.product_id ? empaque.get(x.product_id) : undefined;
+        const d = decidirAlCierre({
+          kepler, modelo, sin_equivalencia: x.sin_equivalencia === true, sin_clave: x.sin_clave === true,
+          factores: factoresDeEmpaque(x.descripcion, e?.dos ?? null, e?.tres ?? null),
+          vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
+        }, modo);
+        porClase[d.clase] = (porClase[d.clase] ?? 0) + 1;
+        const c = x.product_id ? costos.get(x.product_id) : undefined;
+        const costo = c?.usable ? c.costo : null;
+        const conDiferencia = !!modelo && Math.abs(modelo.contado - (kepler ?? 0)) > 0.0005;
+        if (d.ajusta) {
+          confirmados++;
+          if (d.ajuste !== 0) {
+            ajustan++;
+            const g = (mueven[d.clase] ??= { productos: 0, neto_sin_iva: 0, sin_costo: 0 });
+            g.productos++;
+            if (costo != null) {
+              neto += d.ajuste * costo;
+              g.neto_sin_iva += d.ajuste * costo;
+            } else {
+              sinCosto++;
+              g.sin_costo++;
+            }
+          }
+        } else if (conDiferencia || d.clase === 'D') salvedades++;
+        filas.push({
+          id: x.item_id,
+          final: d.ajusta ? d.final : null,
+          ajuste: d.ajuste,
+          accion: d.ajusta ? ACCION_AJUSTA_13 : ACCION_SALVEDAD_13,
+          costo,
+          clase: d.clase,
+          contado: modelo ? Math.round(modelo.contado * 1000) / 1000 : null,
+          nota: d.clase === 'E0' || d.clase === 'X'
+            ? null
+            : `[13+13 · ${d.clase}] ${d.ajusta ? 'Ajusta' : 'Salvedad, queda como Kepler'}: ${d.motivo}.${releidos.has(x.item_id) ? ` Tercer conteo releído (${releidos.get(x.item_id)}).` : ''}`,
+        });
+      }
+
+      for (const g of Object.values(mueven)) g.neto_sin_iva = Math.round(g.neto_sin_iva * 100) / 100;
+      const cuenta = (como: string) => [...releidos.values()].filter((x) => x === como).length;
+      const resumen = {
+        folio: folio.folio, ajustan, confirmados, salvedades, por_clase: porClase,
+        neto_sin_iva: Math.round(neto * 100) / 100, sin_costo: sinCosto,
+        terceros_releidos: { con_bodega: cuenta('con_bodega'), tal_cual: cuenta('tal_cual'), ambiguos: cuenta('ambigua') },
+        modo, mueven_por_clase: mueven, venta_tras_corte: { medida: venta.medida, ultimo_ticket: venta.ultimo_ticket },
+      };
+      // `[O15.3]` La simulación responde lo mismo y no escribe nada: el folio sigue esperando su cierre.
+      if (simular) return { ...resumen, status: 'ready_to_reconcile' as const, simulado: true };
+
+      // 5) Una sola sentencia para los renglones (3,287 en INV-2026-00027).
+      if (filas.length) {
+        await trx.raw(
+          `UPDATE commercial.inventory_count_items i
+              SET final_qty = v.final,
+                  variance = CASE WHEN v.final IS NOT NULL THEN v.ajuste ELSE i.variance END,
+                  adjustment_qty = v.ajuste, adjustment_action = v.accion,
+                  unit_cost = COALESCE(v.costo, i.unit_cost),
+                  status = CASE WHEN v.final IS NOT NULL THEN 'resolved' ELSE i.status END,
+                  notes = concat_ws(chr(10), NULLIF(i.notes, ''), v.nota),
+                  close_class = v.clase, close_counted_qty = v.contado,
+                  updated_at = now(), updated_by = ?
+             FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, final numeric, ajuste numeric, accion text, costo numeric, nota text, clase text, contado numeric)
+            WHERE i.id = v.id AND i.count_id = ?`,
+          [uid, JSON.stringify(filas), countId],
+        );
+      }
+      const netoR = Math.round(neto * 100) / 100;
+      const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
+      // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre: si no, siguen vivos en un folio cerrado.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
+      await trx('commercial.inventory_counts').where({ id: countId }).update({
+        status: 'reconciled', reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
+        net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
+        updated_at: trx.fn.now(), updated_by: uid,
+      });
+      // `[ICR.SEG.2]` La lista que la sucursal busca y recuenta, sembrada con el folio ya cerrado. Si no se puede (las
+      // reglas sin contestar), el cierre sigue y lo dice; la lista se siembra después.
+      const seguimiento = await sembrarAlCerrar(trx, countId, uid, this.logger);
+      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades, ${recuentosCancelados} recuentos vivos cancelados; ${JSON.stringify(porClase)}`);
+      return { ...resumen, status: 'reconciled' as const, simulado: false, seguimiento };
+    });
+  }
+
+  /**
+   * `[ICR.13+13.O15.3]` Qué productos (de `skus`) se vendieron en mostrador DESPUÉS del corte del folio: tickets
+   * `U-D-10` del kárdex de Kepler (`kepler_ods.kdij`) en la sucursal y el almacén del folio (`warehouses.kepler_code`),
+   * con la hora de captura del documento (`kdm1.c69`, HH:MM). Un ticket del día del corte sin hora cuenta como
+   * posterior: en la duda, el producto existe y se queda como Kepler.
+   *
+   * `medida` es `false` si no hay de dónde medir: sin `kepler_code`, sin las tablas del ODS, o sin NINGÚN ticket de la
+   * sucursal después del corte (un ODS detenido se leería como «nadie compró nada»).
+   */
+  private async ventaTrasCorte(trx: Knex.Transaction, countId: string, skus: readonly string[]): Promise<{ medida: boolean; ultimo_ticket: string | null; vendidos: Set<string> }> {
+    const nada = { medida: false, ultimo_ticket: null, vendidos: new Set<string>() };
+    const { rows: hay } = (await trx.raw(
+      `SELECT to_regclass('kepler_ods.kdij') IS NOT NULL AND to_regclass('kepler_ods.kdm1') IS NOT NULL AS ok`,
+    )) as { rows: { ok: boolean }[] };
+    if (!hay[0]?.ok) return nada;
+    const { rows: ctx } = (await trx.raw(
+      // La hora del corte como la lee el ajuste (`ajuste-kepler`): `cut_at`, o la apertura del folio si no la tiene
+      // (más temprano: cuenta más venta como posterior, y en la duda el producto se queda como Kepler).
+      `SELECT btrim(w.kepler_code) AS suc,
+              (x.corte AT TIME ZONE 'America/Mexico_City')::date::text AS dia,
+              to_char(x.corte AT TIME ZONE 'America/Mexico_City', 'HH24:MI') AS hora
+         FROM commercial.inventory_counts c
+         JOIN commercial.warehouses w ON w.id = c.warehouse_id
+         CROSS JOIN LATERAL (SELECT COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AS corte) x
+        WHERE c.id = ?`,
+      [countId],
+    )) as { rows: { suc: string | null; dia: string; hora: string }[] };
+    const k = ctx[0];
+    if (!k?.suc) return nada;
+    // Los tickets de mostrador de la sucursal después del corte, con su hora.
+    const tickets = `
+      SELECT btrim(j.c3) AS sku, j.c10::date AS dia, NULLIF(btrim(m.c69), '') AS hora
+        FROM kepler_ods.kdij j
+        LEFT JOIN kepler_ods.kdm1 m ON m.sucursal = j.sucursal AND m.c1 = j.sucursal AND m.c2 = j.c4 AND m.c3 = j.c5
+             AND btrim(m.c4::text) = btrim(j.c6::text) AND btrim(m.c5::text) = btrim(j.c7::text) AND m.c6 = j.c8
+       WHERE j.sucursal = :suc AND btrim(j.c1) = :suc AND btrim(j.c4) = 'U' AND btrim(j.c5) = 'D' AND btrim(j.c6::text) = '10'
+         AND j.c10 >= :dia::date`;
+    const despues = `(t.dia > :dia::date OR COALESCE(t.hora, '99:99') >= :hora)`;
+    const { rows: ult } = (await trx.raw(
+      `SELECT max(t.dia::text || ' ' || COALESCE(t.hora, '')) AS ultimo FROM (${tickets}) t WHERE ${despues}`,
+      { suc: k.suc, dia: k.dia, hora: k.hora },
+    )) as { rows: { ultimo: string | null }[] };
+    const ultimo = ult[0]?.ultimo ?? null;
+    if (!ultimo) return nada;
+    const vendidos = new Set<string>();
+    if (skus.length) {
+      const { rows } = (await trx.raw(
+        `SELECT DISTINCT t.sku FROM (${tickets} AND btrim(j.c3) = ANY(:skus::text[])) t WHERE ${despues}`,
+        { suc: k.suc, dia: k.dia, hora: k.hora, skus: [...skus] },
+      )) as { rows: { sku: string }[] };
+      for (const x of rows) vendidos.add(x.sku);
+    }
+    return { medida: true, ultimo_ticket: ultimo.trim(), vendidos };
+  }
+
+  /** `[ICR.13+13.TIENDA]` La bodega precapturada de cada renglón (la misma suma que `bodegaDelRenglon`, para todos a la vez). */
+  private async bodegaPorRenglon(trx: Knex.Transaction, countId: string): Promise<Map<string, number>> {
+    const { rows } = (await trx.raw(
+      `SELECT l.item_id::text AS item_id, COALESCE(SUM(l.quantity_native), 0)::float8 AS bodega
+         FROM commercial.inventory_count_scan_log l
+         JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+        WHERE l.count_id = ? AND l.slot = 'count_1' AND b.zona = 'B'
+          AND l.capture_kind <> 'undo' AND l.quantity_native IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u
+                           WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)
+        GROUP BY 1`,
+      [countId],
+    )) as { rows: { item_id: string; bodega: number }[] };
+    return new Map(rows.map((r) => [r.item_id, Number(r.bodega) || 0]));
   }
 
   /**
@@ -500,13 +1420,69 @@ export class Recuento13Service {
       return {
         product_id: productId,
         renglones: renglones.map((x) => ({ item_id: x.id, sku: x.product_sku, esperado: Number(x.expected_qty), unidad: unidades.get(x.product_sku ?? '') ?? x.unit_label })),
-        aviso: 'Ya viste el teórico de este producto: en este inventario ya no puedes recontarlo ni hacer su tercer conteo (regla 6).',
+        aviso: 'Ya viste el teórico de este producto: en este inventario ya no puedes recontarlo ni hacer su tercer conteo.',
         soltadas,
       };
     });
   }
 
   // ── Piezas ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * ⛔ `[ICR.13+13.BARRIDO]` (2026-12-08, inventario real de La Piedad Abastos) **Un barrido no se rechaza entero por un
+   * producto que el folio no traía.** Desde `[ICR.13+13.BUSCA]` el buscador de la pantalla ofrece también el catálogo
+   * (lo movido de lugar), y el barrido mandaba ese producto: el servidor rechazaba TODO el barrido con «Ese producto no
+   * está en la lista del folio», sin decir cuál, y la persona no podía cerrarlo. Igual que una captura de «Contar»
+   * (`submitCount`), lo encontrado se da de alta con el teórico del LIBRO del almacén (0 si el libro no lo trae): es un
+   * sobrante legítimo. Sólo productos vivos del catálogo; lo demás sigue rechazándose abajo.
+   */
+  private async altaDeLoQueVioElBarrido(
+    trx: Knex.Transaction,
+    countId: string,
+    warehouseId: string | null,
+    vistos: HacerRecuento13Dto['vistos'],
+  ): Promise<void> {
+    if (!warehouseId || !Array.isArray(vistos) || !vistos.length) return;
+    const ids = [...new Set(vistos.map((v) => String(v?.product_id ?? '')).filter((p) => UUID.test(p)))];
+    if (!ids.length) return;
+    const ya = (await trx('commercial.inventory_count_items').where({ count_id: countId }).whereIn('product_id', ids).pluck('product_id')) as string[];
+    const faltan = ids.filter((id) => !ya.includes(id));
+    if (!faltan.length) return;
+    const vivos = (await trx('public.products').whereIn('id', faltan).whereNull('deleted_at').pluck('id')) as string[];
+    for (const pid of vivos) {
+      const libro = (await trx.raw(
+        'SELECT qty_stock_units FROM analytics.v_inventory_count_book WHERE warehouse_id = ? AND product_id = ? AND tenant_id = public.current_tenant_id()',
+        [warehouseId, pid],
+      )) as { rows?: { qty_stock_units: string | number | null }[] };
+      const teorico = Number(libro.rows?.[0]?.qty_stock_units ?? 0) || 0;
+      await trx.raw(
+        `INSERT INTO commercial.inventory_count_items (tenant_id, count_id, product_id, aisle_id, location, expected_qty, status)
+         VALUES (public.current_tenant_id(), ?, ?, NULL, NULL, ?, 'pending')
+         ON CONFLICT (tenant_id, count_id, product_id) DO NOTHING`,
+        [countId, pid, teorico],
+      );
+    }
+    if (vivos.length) this.logger.log(`[ICR.13+13.BARRIDO] folio ${countId}: ${vivos.length} producto(s) que vio el barrido y el folio no traía, dados de alta.`);
+  }
+
+  /**
+   * `[ICR.13+13.TIENDA]` Lo capturado en BODEGA (zona `B`) del producto de la tarea, en la unidad de Kepler: capturas
+   * vivas del primer conteo (las que nadie deshizo). Es lo mismo que el modelo suma como primer conteo de esos niveles.
+   */
+  private async bodegaDelRenglon(trx: Knex.Transaction, countId: string, tareaId: string): Promise<number> {
+    const { rows } = (await trx.raw(
+      `SELECT COALESCE(SUM(l.quantity_native), 0)::float8 AS bodega
+         FROM commercial.inventory_count_recounts rc
+         JOIN commercial.inventory_count_scan_log l ON l.count_id = rc.count_id AND l.item_id = rc.item_id
+         JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+        WHERE rc.id = ? AND rc.count_id = ? AND l.slot = 'count_1' AND b.zona = 'B'
+          AND l.capture_kind <> 'undo' AND l.quantity_native IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u
+                           WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)`,
+      [tareaId, countId],
+    )) as { rows: { bodega: number }[] };
+    return Number(rows[0]?.bodega ?? 0) || 0;
+  }
 
   /** El barrido llega con `product_id` (lo que escanea la pantalla); el modelo habla de renglones del folio. */
   private vistosDelBarrido(
@@ -550,12 +1526,15 @@ export class Recuento13Service {
       await trx.raw(
         `SELECT r.id, r.list, r.taken_at, r.item_id, r.bin_id, r.aisle_id,
                 i.product_id, COALESCE(p.sku, i.product_sku) AS product_sku, p.nombre AS producto_nombre, c.warehouse_id,
-                b.code AS nivel_codigo, ra.code AS anaquel_codigo
+                b.code AS nivel_codigo, ra.code AS anaquel_codigo,
+                b.nivel AS nivel_numero, COALESCE(b.zona, rb.zona) AS zona,
+                COALESCE(b.pick_sequence, rb.pick_sequence) AS orden
            FROM commercial.inventory_count_recounts r
            JOIN commercial.inventory_counts c ON c.id = r.count_id
            LEFT JOIN commercial.inventory_count_items i ON i.id = r.item_id
            LEFT JOIN catalog.products p ON p.id = i.product_id
            LEFT JOIN commercial.warehouse_bins b ON b.id = r.bin_id
+           LEFT JOIN commercial.warehouse_bins rb ON rb.id = r.aisle_id
            LEFT JOIN commercial.v_warehouse_racks ra ON ra.id = r.aisle_id
           WHERE r.id = ? AND r.count_id = ?`,
         [tareaId, countId],
@@ -611,6 +1590,24 @@ export class Recuento13Service {
             )
           ).rows as { id: string; codigo: string | null }[])
         : [];
+    // ⭐ `[ICR.13+13.E12]` A dónde ir. El renglón y el barrido, al lugar de la tarea; el producto, a todos los suyos.
+    const texto = (k: string) => (f[k] == null ? null : String(f[k]));
+    const ir_a = porProducto
+      ? f['item_id']
+        ? paradasEnOrden(await this.lugaresDelProducto(trx, countId, String(f['item_id']), texto('product_id'), texto('warehouse_id')))
+        : []
+      : paradasEnOrden([
+          {
+            por: 'tarea',
+            bin_id: texto('bin_id'),
+            aisle_id: texto('aisle_id'),
+            anaquel: texto('anaquel_codigo'),
+            ubicacion: texto('nivel_codigo'),
+            nivel: texto('nivel_numero'),
+            zona: texto('zona'),
+            orden: texto('orden'),
+          },
+        ]);
     return {
       tarea_id: String(f['id']),
       tipo,
@@ -629,9 +1626,110 @@ export class Recuento13Service {
       donde_se_anoto: donde,
       donde_lo_vio_el_barrido: delBarrido,
       niveles,
+      ir_a,
       tomada_desde: iso(f['taken_at'] as Date | null),
     };
   }
+
+  /**
+   * ⭐ `[ICR.13+13.E12]` Todos los lugares conocidos de un producto en la sucursal del folio: donde se anotó en el
+   * primer conteo, donde lo vio un barrido y donde lo tiene el mapa (`v_product_bin_location`: una fila por asignación
+   * viva, tienda y bodega, sin las dadas de baja). El anaquel de una ubicación del mapa sale de `v_warehouse_racks` por
+   * el mismo criterio de rack que la cola (`MISMO_RACK`), no de cortar su etiqueta. ⛔ Sin cantidades: dónde, nunca cuánto.
+   */
+  private async lugaresDelProducto(trx: Knex.Transaction, countId: string, itemId: string, productId: string | null, warehouseId: string | null): Promise<LugarLeido13[]> {
+    return (
+      await trx.raw(
+        `WITH lugares AS (
+           SELECT l.bin_id, l.aisle_id, 'anotado' AS por
+             FROM commercial.inventory_count_scan_log l
+            WHERE l.count_id = ? AND l.item_id = ? AND l.slot = 'count_1' AND l.aisle_id IS NOT NULL
+           UNION
+           SELECT h.bin_id, h.aisle_id, 'barrido'
+             FROM commercial.inventory_count_recounts h
+            WHERE h.count_id = ? AND h.item_id = ? AND h.list = 'barrido_hallazgo' AND h.status = 'hecha' AND h.aisle_id IS NOT NULL
+           UNION
+           SELECT v.bin_id, NULL, 'mapa'
+             FROM commercial.v_product_bin_location v
+            WHERE v.warehouse_id = ? AND v.product_id = ?
+         )
+         SELECT x.por, x.bin_id, COALESCE(x.aisle_id, rk.id) AS aisle_id,
+                COALESCE(ra.code, rk.code) AS anaquel, b.code AS ubicacion, b.nivel,
+                COALESCE(b.zona, rb.zona) AS zona, COALESCE(b.pick_sequence, rb.pick_sequence) AS orden
+           FROM lugares x
+           LEFT JOIN commercial.warehouse_bins b ON b.id = x.bin_id
+           LEFT JOIN commercial.warehouse_bins rb ON rb.id = x.aisle_id
+           LEFT JOIN commercial.v_warehouse_racks ra ON ra.id = x.aisle_id
+           LEFT JOIN LATERAL (
+                  SELECT v.id, v.code
+                    FROM commercial.warehouse_bins r
+                    JOIN commercial.v_warehouse_racks v ON v.id = r.id
+                   WHERE x.aisle_id IS NULL AND b.id IS NOT NULL AND ${MISMO_RACK}
+                   LIMIT 1) rk ON true`,
+        [countId, itemId, countId, itemId, warehouseId, productId],
+      )
+    ).rows as LugarLeido13[];
+  }
+}
+
+/**
+ * `[ICR.13+13.E9]` Los excluidos de una fila de tarea (`excluded_user_ids uuid[]`). El driver lo entrega como lista;
+ * si llegara como el texto de Postgres (`{a,b}`), se lee igual. Nada = nadie excluido.
+ */
+export function excluidosDeLaFila(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map((x) => String(x).toLowerCase());
+  if (typeof v === 'string' && v.startsWith('{') && v.endsWith('}'))
+    return v
+      .slice(1, -1)
+      .split(',')
+      .map((x) => x.trim().replace(/^"|"$/g, '').toLowerCase())
+      .filter((x) => x && x !== 'null');
+  return [];
+}
+
+/**
+ * ⭐ `[ICR.13+13.E12]` Una fila de lugar, como sale de la base: dónde se anotó, dónde lo vio un barrido, dónde lo tiene
+ * el mapa, o dónde manda la tarea. `orden` es el `pick_sequence` de la ubicación (o del anaquel).
+ */
+export interface LugarLeido13 {
+  por: Parada13['por'];
+  bin_id: string | null;
+  aisle_id: string | null;
+  anaquel: string | null;
+  ubicacion: string | null;
+  nivel: number | string | null;
+  zona: string | null;
+  orden: number | string | null;
+}
+
+const PRIORIDAD_DEL_LUGAR: Record<Parada13['por'], number> = { tarea: 0, anotado: 1, barrido: 2, mapa: 3 };
+
+/**
+ * ⭐ `[ICR.13+13.E12]` Las paradas, sin repetir y en el orden del recorrido (`pick_sequence`, lo que no lo trae al
+ * final, y entre iguales por la etiqueta con su número). Puro, para probarlo sin base.
+ *  · Una ubicación que sale de dos fuentes (anotado y mapa) es UNA parada; se queda con la razón más fuerte.
+ *  · Un anaquel entero (una captura vieja sin nivel) no se repite si ya hay una parada en un nivel de ese anaquel.
+ */
+export function paradasEnOrden(filas: readonly LugarLeido13[]): Parada13[] {
+  const porLlave = new Map<string, LugarLeido13>();
+  for (const f of filas) {
+    if (!f.bin_id && !f.aisle_id && !f.anaquel && !f.ubicacion) continue;
+    const k = f.bin_id ? `n:${f.bin_id}` : `a:${f.aisle_id ?? f.anaquel}`;
+    const ya = porLlave.get(k);
+    if (!ya || PRIORIDAD_DEL_LUGAR[f.por] < PRIORIDAD_DEL_LUGAR[ya.por]) porLlave.set(k, f);
+  }
+  const conNivel = new Set([...porLlave.values()].filter((f) => f.bin_id && f.aisle_id).map((f) => f.aisle_id));
+  const num = (v: number | string | null): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const etiqueta = (f: LugarLeido13) => `${f.anaquel ?? ''}|${f.ubicacion ?? ''}`;
+  return [...porLlave.values()]
+    .filter((f) => f.bin_id || !conNivel.has(f.aisle_id))
+    .sort((x, y) => {
+      const ox = num(x.orden);
+      const oy = num(y.orden);
+      if (ox !== oy) return ox === null ? 1 : oy === null ? -1 : ox - oy;
+      return etiqueta(x).localeCompare(etiqueta(y), 'es', { numeric: true }) || (num(x.nivel) ?? 0) - (num(y.nivel) ?? 0);
+    })
+    .map((f) => ({ anaquel: f.anaquel, nivel: num(f.nivel), ubicacion: f.bin_id ? f.ubicacion : null, zona: f.zona, por: f.por }));
 }
 
 /** Un número que el modelo validará (entero ≥ 0); aquí sólo que venga. */
@@ -641,8 +1739,15 @@ function numero(v: unknown, campo: string): number {
 }
 
 /** Por qué ninguna de las pendientes es para esta persona, en palabras. */
-export function motivoSinTareas(pendientes: number, rechazos: Record<string, number>): string {
-  if (!pendientes) return 'No hay recuentos pendientes por ahora.';
+export function motivoSinTareas(pendientes: number, rechazos: Record<string, number>, esSupervisor = false): string {
+  if (!pendientes) return 'No hay recuentos pendientes.';
+  // `[ICR.13+13.E9]` Al contador que sigue contando se le dice sólo eso: lo demás le tocará al terminar.
+  if (rechazos['CONTADOR_SIGUE_CONTANDO']) return MENSAJES['CONTADOR_SIGUE_CONTANDO'];
+  // `[ICR.13+13.SIM]` El supervisor del folio sólo hace terceros conteos: si lo único que queda son recuentos de los
+  // recontadores, se le dice eso, no «no eres recontador» (simulacro del 7-dic: parecía que no tenía permiso).
+  const codigos = Object.keys(rechazos);
+  if (esSupervisor && codigos.length && codigos.every((c) => c === 'NO_ES_RECONTADOR' || c === 'EL_MODELO_NO_LA_PIDE') && rechazos['NO_ES_RECONTADOR'])
+    return 'No hay terceros conteos pendientes. Los demás recuentos los hacen los recontadores.';
   const partes = Object.entries(rechazos)
     .sort((a, b) => b[1] - a[1])
     .map(([c, n]) => `${n}: ${(MENSAJES[c] ?? c).replace(/\.$/, '').replace(/^./, (x) => x.toLowerCase())}`);
@@ -659,6 +1764,34 @@ const ACTA_LISTA = /^(abiertos|sin veredicto de muestra): (.+)$/;
 const ACTA_MAXIMO = 6;
 
 /** Los identificadores que traen los detalles del acta, sin repetir. */
+/** `[ICR.13+13.O15]` Lo que el modelo dice de cada producto al cierre: la misma lectura que el panel (y que el rastrillo). */
+export function lecturasDelModelo(folio: Folio1313): Map<string, LecturaDelModelo> {
+  const pend = new Map<string, string[]>();
+  for (const t of folio.pendientes()) if (t.sku) pend.set(t.sku, [...(pend.get(t.sku) ?? []), t.tipo]);
+  const out = new Map<string, LecturaDelModelo>();
+  for (const sku of folio.productos()) {
+    const r = folio.resolucion(sku);
+    out.set(sku, { cajon: folio.cajon(sku), por: r?.por ?? null, contado: folio.contado(sku), final: folio.final(sku), pendientes: pend.get(sku) ?? [] });
+  }
+  return out;
+}
+
+/**
+ * `[ICR.13+13.O15]` Si quien pregunta puede cerrar el folio con su ajuste, y por qué no. Pura: la usan `estado` y la
+ * prueba. Cierra Dirección o quien concilia inventarios (`RECONCILIAR`), con el acta firmada.
+ */
+export function estadoDelCierre(status: string, esPrueba: boolean, tieneClave: boolean): Cierre13Estado {
+  if (status === 'reconciled') return { cerrado: true, puede_cerrar: false, motivo: null };
+  const motivo = status !== 'ready_to_reconcile'
+    ? 'Primero se firma el acta.'
+    : esPrueba
+      ? 'Un folio de prueba no se cierra: se cancela.'
+      : !tieneClave
+        ? 'El folio lo cierra Dirección o quien concilia inventarios.'
+        : null;
+  return { cerrado: false, puede_cerrar: motivo === null, motivo };
+}
+
 export function idsDelActa(acta: EstadoActa): string[] {
   return [...new Set(acta.condiciones.flatMap((c) => c.detalle.match(UUID_EN_TEXTO) ?? []))];
 }

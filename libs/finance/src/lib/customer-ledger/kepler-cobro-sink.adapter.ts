@@ -6,6 +6,8 @@ import { clonarFila, setDe } from '../shared/kepler-filas';
 import { columnasKdc126 } from '../shared/kepler-contable';
 import { esSuDeposito } from '../bank/comisiones-kepler/comisiones-kepler.armador';
 import { TOLERANCIA_CANDADO, diceTarjeta, sumaQueLoCobra } from '../bank/depositos-terminal/detector';
+import { planDeCancelacion, referenciaDeCancelacion, type CobroDeTiendaVivo } from '../bank/depositos-terminal/cancelar-duplicado';
+import type { ReasignacionCorte } from '../bank/depositos-terminal/reasignar-corte-de-mas';
 import {
   CAPTURISTA_SUITE, POLIZA_INGRESOS, SERIE_COBRO, SERIE_CORTE, TIPO_COBRO, TIPO_COBRO_TERMINAL, TIPO_CORTE,
   armarCobro, referenciaDeCobroTerminal, tablaDePoliza, type FacturaDelCobro, type PlanCobro,
@@ -141,6 +143,58 @@ export function escrituraDeCobroTerminalEncendida(sucursal: string, env: Env): R
     ? { ok: true, valor: n.valor }
     : { ok: false, motivo: `${k} no está «encendida»: el cobro de terminal de la ${n.valor} nace apagado` };
 }
+
+/**
+ * `[CB.103.5]` El interruptor del cancelador del duplicado de la tienda, **por sucursal**:
+ * `KEPLER_COBRO_TERMINAL_CANCELAR_<NN>=encendida`. Aparte del de escribir: cancelar el documento de una persona se
+ * enciende después de su ensayo con `ROLLBACK`, y se puede apagar sin dejar de escribir.
+ */
+export function cancelacionDeDuplicadoEncendida(sucursal: string, env: Env): Resolucion<string> {
+  const n = normalizarSucursal(sucursal);
+  if (!n.ok) return n;
+  const k = `KEPLER_COBRO_TERMINAL_CANCELAR_${n.valor}`;
+  return valorDeEnv(env, k) === 'encendida'
+    ? { ok: true, valor: n.valor }
+    : { ok: false, motivo: `${k} no está «encendida»: el cancelador del duplicado de la ${n.valor} nace apagado` };
+}
+
+/** `[CB.103.5]` Cancelar el `U-A-5` que la tienda tecleó de un depósito que la Suite ya cobró. */
+export interface CancelacionDuplicado {
+  sucursal: string;
+  folioTienda: string;
+  folioSuite: string;
+  importeDeposito: number;
+  /** Los folios de los cortes del día de venta: el cobro de la tienda tiene que estar aplicado sólo a ellos. */
+  cortesDelDia: readonly string[];
+}
+
+/**
+ * `[CB.103.7]` El interruptor del reasignador del corte cobrado de más, **por sucursal**:
+ * `KEPLER_COBRO_TERMINAL_REASIGNAR_<NN>=encendida`. Aparte de escribir y de cancelar: mover el dinero de un documento
+ * que tecleó una persona se enciende después de su ensayo con `ROLLBACK`, y se apaga sin tocar lo demás.
+ */
+export function reasignacionDeCorteEncendida(sucursal: string, env: Env): Resolucion<string> {
+  const n = normalizarSucursal(sucursal);
+  if (!n.ok) return n;
+  const k = `KEPLER_COBRO_TERMINAL_REASIGNAR_${n.valor}`;
+  return valorDeEnv(env, k) === 'encendida'
+    ? { ok: true, valor: n.valor }
+    : { ok: false, motivo: `${k} no está «encendida»: el reasignador del corte cobrado de más de la ${n.valor} nace apagado` };
+}
+
+export type ResultadoReasignacionKepler =
+  | {
+    estado: 'reasignado'; poliza: number; tabla: string;
+    desde: { corte: string; antes: number; despues: number }; hacia: { corte: string; antes: number; despues: number };
+  }
+  | { estado: 'apagado'; motivo: string }
+  | { estado: 'rechazado'; motivo: string; reintentable: boolean };
+
+export type ResultadoCancelacionKepler =
+  | { estado: 'cancelado'; folio: string; poliza: number; tabla: string; cortes: { folio: string; antes: number; despues: number }[] }
+  | { estado: 'ya_estaba'; folio: string }
+  | { estado: 'apagado'; motivo: string }
+  | { estado: 'rechazado'; motivo: string; reintentable: boolean };
 
 /**
  * ⭐ El saldo de un documento se DERIVA: Kepler no lo guarda. Es el importe menos la suma de sus aplicaciones.
@@ -679,6 +733,358 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
       await c.query('ROLLBACK').catch(() => undefined);
       const motivo = (err as Error).message;
       this.logger.error(`Cobro de terminal ${referencia} rechazado por Kepler: ${motivo}`);
+      return { estado: 'rechazado', motivo, reintentable: REINTENTABLE.test(motivo) };
+    } finally {
+      c.release();
+    }
+  }
+
+  /** `[CB.103.5]` ¿Está encendido y configurado el cancelador del duplicado en esa sucursal? */
+  configuracionCancelador(sucursal: string): { encendida: boolean; motivos: string[] } {
+    const motivos: string[] = [];
+    const on = cancelacionDeDuplicadoEncendida(sucursal, this.env);
+    if (!on.ok) motivos.push(on.motivo);
+    const srv = urlDeServidor(sucursal, this.env);
+    if (!srv.ok) motivos.push(srv.motivo);
+    return { encendida: !motivos.length, motivos };
+  }
+
+  /**
+   * `[CB.103.5]` Relee con candado el cobro de la Suite: tiene que seguir vigente, ser de la Suite (capturista y referencia
+   * `SUITE-DT-…`) y valer lo que el depósito. Devuelve el motivo para no cancelar, o `null`. Si no, cancelar el de la tienda
+   * dejaría el depósito sin cobro. Es un método aparte sólo para que el ensayo pueda ejercer la cancelación sobre un cobro
+   * real de la tienda que no tiene pareja de la Suite; en producción nadie lo sustituye.
+   */
+  protected async verificarCobroDeLaSuite(c: PoolClient, e: CancelacionDuplicado): Promise<string | null> {
+    const suite = (await c.query(
+      `SELECT btrim(coalesce(c43, '')) AS estatus, btrim(coalesce(c67, '')) AS capturista, round(c16::numeric, 2) AS total,
+              btrim(coalesce(c11, '')) AS referencia
+         FROM md.kdm1 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4
+          FOR UPDATE`, [e.sucursal, TIPO_COBRO_TERMINAL, SERIE_COBRO, e.folioSuite])).rows[0];
+    if (!suite) return `El cobro de la Suite U-A-5 ${e.folioSuite} no está en Kepler ${e.sucursal}: no se cancela el de la tienda.`;
+    if (suite.estatus === 'C' || suite.capturista !== CAPTURISTA_SUITE || !String(suite.referencia).startsWith('SUITE-DT-')) {
+      return `El cobro U-A-5 ${e.folioSuite} ya no es un cobro vigente de la Suite (estado «${suite.estatus}», capturista «${suite.capturista}»): no se cancela el de la tienda.`;
+    }
+    if (Math.abs(Number(suite.total) - e.importeDeposito) > 0.005) {
+      return `El cobro de la Suite U-A-5 ${e.folioSuite} es por ${Number(suite.total).toFixed(2)} y el depósito por ${e.importeDeposito.toFixed(2)}.`;
+    }
+    return null;
+  }
+
+  /**
+   * `[CB.103.5]` **Cancela en Kepler el `U-A-5` que la tienda tecleó de un depósito que la Suite ya cobró**, como lo
+   * cancela el programa de Kepler (`cancelar-duplicado.ts` dice cómo se midió): el documento a `C` con total, saldo y
+   * referencia en cero, la cartera en cero, su aplicación a los cortes y su póliza borradas, y `kdc126` restado en los
+   * dos juegos. Deja `c67 = 'SUITE'` y la referencia `DUP SUITE <folio>`: en el ODS se lee quién lo canceló y por qué.
+   *
+   * ⛔ Antes de tocar nada relee los dos documentos con candado: el de la Suite tiene que seguir vigente (si no, cancelar
+   * el de la tienda dejaría el depósito sin cobro) y el de la tienda tiene que ser exactamente lo que Kepler deja al
+   * capturar un cobro de terminal (`planDeCancelacion`). Antes de confirmar comprueba el efecto: cada corte recuperó
+   * exactamente lo aplicado y la póliza ya no está. Un ensayo cambia `cerrar` por `ROLLBACK`.
+   */
+  async cancelarDuplicadoDeTienda(e: CancelacionDuplicado): Promise<ResultadoCancelacionKepler> {
+    const conf = this.configuracionCancelador(e.sucursal);
+    if (!conf.encendida) return { estado: 'apagado', motivo: conf.motivos.join(' · ') };
+    const srv = urlDeServidor(e.sucursal, this.env);
+    if (!srv.ok) return { estado: 'apagado', motivo: srv.motivo };
+    const tipo = TIPO_COBRO_TERMINAL;
+    const llave = [e.sucursal, tipo, SERIE_COBRO];
+
+    let c: PoolClient;
+    try {
+      c = await this.poolDe(srv.valor).connect();
+    } catch (err) {
+      return { estado: 'rechazado', motivo: `No se pudo conectar a Kepler ${e.sucursal}: ${(err as Error).message}`, reintentable: true };
+    }
+    const no = async (motivo: string, reintentable = false): Promise<ResultadoCancelacionKepler> => {
+      await c.query('ROLLBACK');
+      return { estado: 'rechazado', motivo, reintentable };
+    };
+    try {
+      await c.query('BEGIN');
+      await c.query(`SET LOCAL lock_timeout = '5s'`);
+
+      // ── El de la Suite: vigente, de la Suite y de este depósito ──────────────────────────────────────────
+      const sinSuite = await this.verificarCobroDeLaSuite(c, e);
+      if (sinSuite) return no(sinSuite);
+
+      // ── El de la tienda, con candado: documento, cartera, aplicaciones y póliza ─────────────────────────────
+      const h = (await c.query(
+        `SELECT btrim(coalesce(c43, '')) AS estatus, btrim(coalesce(c67, '')) AS capturista, round(c16::numeric, 2) AS total,
+                to_char(c9, 'YYYY-MM-DD') AS fecha, to_char(c68, 'YYYY-MM-DD') AS capturado
+           FROM md.kdm1 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4
+            FOR UPDATE`, [...llave, e.folioTienda])).rows[0];
+      if (!h) return no(`El U-A-5 ${e.folioTienda} de la tienda no está en Kepler ${e.sucursal}.`);
+      const aplicaciones = (await c.query(
+        `SELECT btrim(c8) AS c8, c9::int AS c9, c10::int AS c10, btrim(c11) AS c11, round(c12::numeric, 2)::float AS c12
+           FROM md.kdm5 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folioTienda])).rows as CobroDeTiendaVivo['aplicaciones'];
+      const kdue = Number((await c.query(
+        `SELECT count(*)::int AS n FROM md.kdue WHERE c1 = $1 AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folioTienda])).rows[0].n);
+      const poliza: CobroDeTiendaVivo['poliza'] = [];
+      for (const tb of [...new Set([h.fecha, h.capturado].filter(Boolean).map((f: string) => tablaDePoliza(f)))]) {
+        if (!TABLA_POLIZA.test(tb)) continue;
+        const ok = (await c.query(`SELECT to_regclass($1) IS NOT NULL AND has_table_privilege($1, 'SELECT') AS ok`, [`md.${tb}`])).rows[0].ok;
+        if (!ok) continue;
+        const r = (await c.query(
+          `SELECT c1::int AS poliza, btrim(c3) AS cuenta, btrim(c4) AS ca, round(c5::numeric, 2)::float AS importe FROM md.${tb}
+            WHERE c8 = $1 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $2 AND btrim(c18::text) = $3 AND btrim(c19) = $4`,
+          [POLIZA_INGRESOS, String(tipo), String(SERIE_COBRO), e.folioTienda])).rows as { poliza: number; cuenta: string; ca: string; importe: number }[];
+        for (const p of r) poliza.push({ tabla: tb, ...p });
+      }
+      const p = planDeCancelacion(
+        { estatus: h.estatus, capturista: h.capturista, total: Number(h.total), aplicaciones, poliza, kdue },
+        { importeDeposito: e.importeDeposito, cortesDelDia: e.cortesDelDia, folio: e.folioTienda, hoy: this.hoy },
+      );
+      if (!p.ok) {
+        await c.query('ROLLBACK');
+        return p.yaCancelado ? { estado: 'ya_estaba', folio: e.folioTienda } : { estado: 'rechazado', motivo: p.motivo, reintentable: false };
+      }
+      const plan = p.plan;
+      if (!TABLA_POLIZA.test(plan.tabla)) return no(`Tabla de pólizas inválida: ${plan.tabla}`);
+
+      const antes = new Map<string, number>();
+      for (const k of plan.cortes) {
+        const s = await this.saldoDe(c, e.sucursal, { tipo: TIPO_CORTE, serie: k.serie, folio: k.folio });
+        if (!s) return no(`El corte U-D-${TIPO_CORTE}-${k.serie}-${k.folio} no está en Kepler ${e.sucursal}.`);
+        antes.set(`${k.serie}|${k.folio}`, s.saldo);
+      }
+
+      // ── Lo que hace el programa de Kepler al cancelar ──────────────────────────────────────────────────────
+      const borradas = await c.query(
+        `DELETE FROM md.kdm5 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folioTienda]);
+      if (borradas.rowCount !== aplicaciones.length) throw new Error(`Se borraron ${borradas.rowCount} aplicaciones (kdm5) y se esperaban ${aplicaciones.length}`);
+      const pol = await c.query(
+        `DELETE FROM md.${plan.tabla}
+          WHERE c1 = $1 AND c8 = $2 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $3 AND btrim(c18::text) = $4 AND btrim(c19) = $5`,
+        [plan.poliza, POLIZA_INGRESOS, String(tipo), String(SERIE_COBRO), e.folioTienda]);
+      if (pol.rowCount !== plan.renglonesPoliza) throw new Error(`Se borraron ${pol.rowCount} renglones de la póliza y se esperaban ${plan.renglonesPoliza}`);
+      const k = columnasKdc126(plan.mes);
+      for (const m of plan.kdc126) {
+        const r = await c.query(
+          `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
+                                ${k.abono[0]} = ${k.abono[0]} - $2, ${k.abono[1]} = ${k.abono[1]} - $2
+            WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
+        if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${e.sucursal}: se esperaba una`);
+      }
+      const doc = await c.query(
+        `UPDATE md.kdm1 SET c43 = 'C', c16 = 0, c42 = 0, c11 = $5, c67 = $6, c68 = $7::date, c69 = $8
+          WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folioTienda, referenciaDeCancelacion(e.folioSuite), CAPTURISTA_SUITE, this.hoy, this.ahora]);
+      if (doc.rowCount !== 1) throw new Error(`El documento U-A-5 ${e.folioTienda} se actualizó ${doc.rowCount} veces`);
+      const car = await c.query(
+        `UPDATE md.kdue SET c11 = 0, c17 = 0, c16 = $5
+          WHERE c1 = $1 AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folioTienda, referenciaDeCancelacion(e.folioSuite)]);
+      if (car.rowCount !== 1) throw new Error(`La cartera (kdue) del U-A-5 ${e.folioTienda} se actualizó ${car.rowCount} veces`);
+
+      // ── El efecto, antes de confirmar ──────────────────────────────────────────────────────────────────────
+      const cortes: { folio: string; antes: number; despues: number }[] = [];
+      for (const x of plan.cortes) {
+        const s = await this.saldoDe(c, e.sucursal, { tipo: TIPO_CORTE, serie: x.serie, folio: x.folio });
+        const a = antes.get(`${x.serie}|${x.folio}`) as number;
+        const esperado = Math.round((a + x.aplicado) * 100) / 100;
+        if (!s || Math.abs(s.saldo - esperado) > 0.005) {
+          throw new Error(`El corte ${x.folio} quedó debiendo ${s?.saldo.toFixed(2)} y debía quedar en ${esperado.toFixed(2)}: algo más se movió`);
+        }
+        cortes.push({ folio: x.folio, antes: a, despues: s.saldo });
+      }
+      const quedan = Number((await c.query(
+        `SELECT count(*)::int AS n FROM md.${plan.tabla} WHERE c8 = $1 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $2 AND btrim(c19) = $3`,
+        [POLIZA_INGRESOS, String(tipo), e.folioTienda])).rows[0].n);
+      if (quedan) throw new Error(`La póliza del U-A-5 ${e.folioTienda} sigue con ${quedan} renglones`);
+
+      try {
+        await this.cerrar(c);
+      } catch (err) {
+        throw new Error(`COMMIT en duda: ${(err as Error).message}`);
+      }
+      this.logger.log(
+        `Duplicado de la tienda cancelado: Kepler ${e.sucursal}/U-A-5/${e.folioTienda} por ${plan.total.toFixed(2)} repetía el ` +
+        `U-A-5 ${e.folioSuite} de la Suite (póliza ${POLIZA_INGRESOS} ${plan.poliza} en ${plan.tabla}; ` +
+        `${cortes.map((x) => `corte ${x.folio} ${x.antes.toFixed(2)}→${x.despues.toFixed(2)}`).join(', ')}).`,
+      );
+      return { estado: 'cancelado', folio: e.folioTienda, poliza: plan.poliza, tabla: plan.tabla, cortes };
+    } catch (err) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      const motivo = (err as Error).message;
+      this.logger.error(`Cancelar el duplicado ${e.sucursal}/U-A-5/${e.folioTienda} rechazado por Kepler: ${motivo}`);
+      return { estado: 'rechazado', motivo, reintentable: REINTENTABLE.test(motivo) };
+    } finally {
+      c.release();
+    }
+  }
+
+  /** `[CB.103.7]` ¿Está encendido y configurado el reasignador del corte cobrado de más en esa sucursal? */
+  configuracionReasignador(sucursal: string): { encendida: boolean; motivos: string[] } {
+    const motivos: string[] = [];
+    const on = reasignacionDeCorteEncendida(sucursal, this.env);
+    if (!on.ok) motivos.push(on.motivo);
+    const srv = urlDeServidor(sucursal, this.env);
+    if (!srv.ok) motivos.push(srv.motivo);
+    return { encendida: !motivos.length, motivos };
+  }
+
+  /**
+   * `[CB.103.7]` **Corrige en Kepler el corte cobrado de más**: mueve `monto` de la aplicación del cobro de la tienda al
+   * corte de más a la aplicación del MISMO cobro a la caja que quedó debiendo (`planDeReasignacion` dice cuándo). Toca
+   * sólo dos renglones de `kdm5` (`c12` y `c13`) y sus dos abonos `115` en la póliza (`c5` y `c9`, el renglón `c10` =
+   * el `c7` de la aplicación, como los arma Kepler: 6 de 6 en los cobros de la 06 medidos el 2026-12-09). El total del
+   * cobro, su cartera, el cargo a `102` y `kdc126` no se mueven: la cuenta es la misma `115` de los dos lados.
+   *
+   * ⛔ Antes de tocar nada relee con candado el documento y sus aplicaciones: tienen que ser exactamente lo que se planeó
+   * (si la tienda ya lo corrigió, o cambió algo, no se toca). Antes de confirmar comprueba el efecto: el corte de más
+   * recuperó `monto`, la caja destino lo debe de menos, las aplicaciones siguen sumando el total y la póliza sigue
+   * cuadrada. No cambia el capturista ni la referencia del documento: es de la tienda; quién lo movió queda en la
+   * bitácora de la Suite. Un ensayo cambia `cerrar` por `ROLLBACK`.
+   */
+  async reasignarCorteDeMas(e: ReasignacionCorte): Promise<ResultadoReasignacionKepler> {
+    const conf = this.configuracionReasignador(e.sucursal);
+    if (!conf.encendida) return { estado: 'apagado', motivo: conf.motivos.join(' · ') };
+    const srv = urlDeServidor(e.sucursal, this.env);
+    if (!srv.ok) return { estado: 'apagado', motivo: srv.motivo };
+    const tipo = TIPO_COBRO_TERMINAL;
+    const llave = [e.sucursal, tipo, SERIE_COBRO, e.folioTienda];
+    const cent = (n: number): number => Math.round(Number(n) * 100);
+    const monto = cent(e.monto);
+
+    let c: PoolClient;
+    try {
+      c = await this.poolDe(srv.valor).connect();
+    } catch (err) {
+      return { estado: 'rechazado', motivo: `No se pudo conectar a Kepler ${e.sucursal}: ${(err as Error).message}`, reintentable: true };
+    }
+    const no = async (motivo: string, reintentable = false): Promise<ResultadoReasignacionKepler> => {
+      await c.query('ROLLBACK');
+      return { estado: 'rechazado', motivo, reintentable };
+    };
+    try {
+      if (monto <= 0) return { estado: 'rechazado', motivo: 'No hay nada que mover', reintentable: false };
+      await c.query('BEGIN');
+      await c.query(`SET LOCAL lock_timeout = '5s'`);
+
+      // ── El cobro de la tienda, con candado ─────────────────────────────────────────────────────────────────
+      const h = (await c.query(
+        `SELECT btrim(coalesce(c43, '')) AS estatus, btrim(coalesce(c67, '')) AS capturista, round(c16::numeric, 2) AS total,
+                to_char(c9, 'YYYY-MM-DD') AS fecha, to_char(c68, 'YYYY-MM-DD') AS capturado
+           FROM md.kdm1 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4
+            FOR UPDATE`, llave)).rows[0];
+      if (!h) return no(`El U-A-5 ${e.folioTienda} de la tienda no está en Kepler ${e.sucursal}.`);
+      if (h.estatus === 'C') return no(`El U-A-5 ${e.folioTienda} está cancelado: no se reparte.`);
+      if (h.capturista === CAPTURISTA_SUITE) return no(`El U-A-5 ${e.folioTienda} es de la Suite, no de la tienda.`);
+      const total = cent(h.total);
+
+      // ── Sus aplicaciones, con candado: tienen que ser las que se planearon ───────────────────────────────────
+      const apps = (await c.query(
+        `SELECT c7::int AS renglon, btrim(c8) AS c8, c9::int AS c9, c10::int AS c10, btrim(c11) AS c11,
+                round(c12::numeric, 2)::float AS c12, round(c13::numeric, 2)::float AS c13
+           FROM md.kdm5 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4
+            FOR UPDATE`, llave)).rows as { renglon: number; c8: string; c9: number; c10: number; c11: string; c12: number; c13: number }[];
+      const aplicacion = (corte: string) => apps.filter((a) => a.c8 === 'D' && a.c9 === TIPO_CORTE && a.c10 === SERIE_CORTE && a.c11 === corte);
+      const [aD, ...dD] = aplicacion(e.desde.corte);
+      const [aH, ...dH] = aplicacion(e.hacia.corte);
+      if (!aD || !aH) return no(`El U-A-5 ${e.folioTienda} ya no está aplicado a los cortes ${e.desde.corte} y ${e.hacia.corte}: no se toca.`);
+      if (dD.length || dH.length) return no(`El U-A-5 ${e.folioTienda} trae más de una aplicación al mismo corte: no se adivina cuál mover.`);
+      if (cent(aD.c12) !== cent(e.desde.aplicado) || cent(aH.c12) !== cent(e.hacia.aplicado)) {
+        return no(`Las aplicaciones del U-A-5 ${e.folioTienda} cambiaron desde que se leyeron (${aD.c12.toFixed(2)} y ${aH.c12.toFixed(2)} en Kepler; `
+          + `${e.desde.aplicado.toFixed(2)} y ${e.hacia.aplicado.toFixed(2)} en el plan): no se toca.`);
+      }
+      if (cent(aD.c13) !== cent(aD.c12) || cent(aH.c13) !== cent(aH.c12)) return no(`El U-A-5 ${e.folioTienda} trae c12 distinto de c13 en kdm5: no es como lo deja Kepler.`);
+      if (cent(aD.c12) < monto) return no(`El U-A-5 ${e.folioTienda} aplicó ${aD.c12.toFixed(2)} al corte ${e.desde.corte}, menos de lo que se iba a mover.`);
+      if (apps.reduce((x, a) => x + cent(a.c12), 0) !== total) return no(`Las aplicaciones del U-A-5 ${e.folioTienda} no suman su total: no es como lo deja Kepler.`);
+
+      // ── Los dos cortes: el de más sigue de más, la caja destino sigue debiendo ──────────────────────────────
+      const sD = await this.saldoDe(c, e.sucursal, { tipo: TIPO_CORTE, serie: SERIE_CORTE, folio: e.desde.corte });
+      const sH = await this.saldoDe(c, e.sucursal, { tipo: TIPO_CORTE, serie: SERIE_CORTE, folio: e.hacia.corte });
+      if (!sD || !sH) return no(`Kepler ${e.sucursal} no tiene el corte ${!sD ? e.desde.corte : e.hacia.corte}.`);
+      if (sD.estatus === 'C' || sH.estatus === 'C') return no(`El corte ${sD.estatus === 'C' ? e.desde.corte : e.hacia.corte} está cancelado.`);
+      if (sD.referencia !== e.desde.referencia || sH.referencia !== e.hacia.referencia) {
+        return no(`Los cortes son «${sD.referencia}» y «${sH.referencia}» en Kepler, no «${e.desde.referencia}» y «${e.hacia.referencia}».`);
+      }
+      if (cent(sD.saldo) > -monto) return no(`El corte ${e.desde.corte} ya no está cobrado de más por ${(monto / 100).toFixed(2)} (debe ${sD.saldo.toFixed(2)}): no se toca.`);
+      if (cent(sH.saldo) < monto) return no(`La caja ${e.hacia.referencia} ya no debe ${(monto / 100).toFixed(2)} (debe ${sH.saldo.toFixed(2)}): no se toca.`);
+
+      // ── La póliza del cobro: un abono 115 por aplicación, en su renglón ─────────────────────────────────────
+      const renglones: { tabla: string; poliza: number; renglon: number; cuenta: string; ca: string; importe: number }[] = [];
+      for (const tb of [...new Set([h.fecha, h.capturado].filter(Boolean).map((f: string) => tablaDePoliza(f)))]) {
+        if (!TABLA_POLIZA.test(tb)) continue;
+        const ok = (await c.query(`SELECT to_regclass($1) IS NOT NULL AND has_table_privilege($1, 'SELECT') AS ok`, [`md.${tb}`])).rows[0].ok;
+        if (!ok) continue;
+        const r = (await c.query(
+          `SELECT c1::int AS poliza, c10::int AS renglon, btrim(c3) AS cuenta, btrim(c4) AS ca, round(c5::numeric, 2)::float AS importe FROM md.${tb}
+            WHERE c8 = $1 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $2 AND btrim(c18::text) = $3 AND btrim(c19) = $4
+            FOR UPDATE`,
+          [POLIZA_INGRESOS, String(tipo), String(SERIE_COBRO), e.folioTienda])).rows as { poliza: number; renglon: number; cuenta: string; ca: string; importe: number }[];
+        for (const p of r) renglones.push({ tabla: tb, ...p });
+      }
+      const polizas = new Set(renglones.map((p) => `${p.tabla}|${p.poliza}`));
+      if (polizas.size !== 1) return no(`El U-A-5 ${e.folioTienda} tiene ${polizas.size} pólizas de ingresos: se esperaba una.`);
+      const { tabla, poliza } = renglones[0];
+      if (!TABLA_POLIZA.test(tabla)) return no(`Tabla de pólizas inválida: ${tabla}`);
+      const abonos = renglones.filter((p) => p.cuenta === '115' && p.ca === 'A');
+      const cargos = renglones.filter((p) => p.cuenta === '102' && p.ca === 'C');
+      const sum = (xs: { importe: number }[]): number => xs.reduce((x, p) => x + cent(p.importe), 0);
+      if (cargos.length !== 1 || sum(cargos) !== total || sum(abonos) !== total) {
+        return no(`La póliza ${poliza} del U-A-5 ${e.folioTienda} no cuadra con el cobro (${abonos.length} abonos 115, ${cargos.length} cargos 102): no se toca.`);
+      }
+      const pD = abonos.filter((p) => p.renglon === aD.renglon);
+      const pH = abonos.filter((p) => p.renglon === aH.renglon);
+      if (pD.length !== 1 || pH.length !== 1 || cent(pD[0].importe) !== cent(aD.c12) || cent(pH[0].importe) !== cent(aH.c12)) {
+        return no(`Los abonos 115 de la póliza ${poliza} no corresponden renglón por renglón a las aplicaciones del U-A-5 ${e.folioTienda}: no se toca.`);
+      }
+
+      // ── El acto: dos aplicaciones y sus dos abonos ──────────────────────────────────────────────────────────
+      const m = monto / 100;
+      for (const [renglon, signo] of [[aD.renglon, -1], [aH.renglon, 1]] as const) {
+        const k = await c.query(
+          `UPDATE md.kdm5 SET c12 = c12 + $6, c13 = c13 + $6
+            WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4 AND c7 = $5::numeric`,
+          [...llave, renglon, signo * m]);
+        if (k.rowCount !== 1) throw new Error(`La aplicación ${renglon} del U-A-5 ${e.folioTienda} se actualizó ${k.rowCount} veces`);
+        const p = await c.query(
+          `UPDATE md.${tabla} SET c5 = c5 + $6, c9 = c9 + $6
+            WHERE c1 = $1 AND c8 = $2 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $3 AND btrim(c19) = $4
+              AND c10 = $5::numeric AND btrim(c3) = '115' AND btrim(c4) = 'A'`,
+          [poliza, POLIZA_INGRESOS, String(tipo), e.folioTienda, renglon, signo * m]);
+        if (p.rowCount !== 1) throw new Error(`El abono ${renglon} de la póliza ${poliza} se actualizó ${p.rowCount} veces`);
+      }
+
+      // ── El efecto, antes de confirmar ──────────────────────────────────────────────────────────────────────
+      const sD2 = await this.saldoDe(c, e.sucursal, { tipo: TIPO_CORTE, serie: SERIE_CORTE, folio: e.desde.corte });
+      const sH2 = await this.saldoDe(c, e.sucursal, { tipo: TIPO_CORTE, serie: SERIE_CORTE, folio: e.hacia.corte });
+      if (!sD2 || cent(sD2.saldo) !== cent(sD.saldo) + monto) throw new Error(`El corte ${e.desde.corte} quedó debiendo ${sD2?.saldo.toFixed(2)} y debía quedar en ${((cent(sD.saldo) + monto) / 100).toFixed(2)}: algo más se movió`);
+      if (!sH2 || cent(sH2.saldo) !== cent(sH.saldo) - monto) throw new Error(`La caja ${e.hacia.corte} quedó debiendo ${sH2?.saldo.toFixed(2)} y debía quedar en ${((cent(sH.saldo) - monto) / 100).toFixed(2)}: algo más se movió`);
+      const suma = (await c.query(
+        `SELECT round(coalesce(sum(c12::numeric), 0), 2)::float AS s FROM md.kdm5
+          WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`, llave)).rows[0].s;
+      if (cent(suma) !== total) throw new Error(`Las aplicaciones del U-A-5 ${e.folioTienda} suman ${Number(suma).toFixed(2)} y el cobro es por ${(total / 100).toFixed(2)}`);
+      const cuadre = (await c.query(
+        `SELECT round(coalesce(sum(CASE WHEN btrim(c4) = 'A' THEN c5::numeric ELSE 0 END), 0), 2)::float AS abonos,
+                round(coalesce(sum(CASE WHEN btrim(c4) = 'C' THEN c5::numeric ELSE 0 END), 0), 2)::float AS cargos
+           FROM md.${tabla} WHERE c1 = $1 AND c8 = $2 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $3 AND btrim(c19) = $4`,
+        [poliza, POLIZA_INGRESOS, String(tipo), e.folioTienda])).rows[0];
+      if (cent(cuadre.abonos) !== total || cent(cuadre.cargos) !== total) throw new Error(`La póliza ${poliza} quedó con abonos ${cuadre.abonos} y cargos ${cuadre.cargos}: no cuadra`);
+
+      try {
+        await this.cerrar(c);
+      } catch (err) {
+        throw new Error(`COMMIT en duda: ${(err as Error).message}`);
+      }
+      this.logger.log(
+        `Corte cobrado de más corregido: Kepler ${e.sucursal}/U-A-5/${e.folioTienda} movió ${m.toFixed(2)} del corte ${e.desde.corte} `
+        + `(${sD.saldo.toFixed(2)}→${sD2.saldo.toFixed(2)}) a la caja ${e.hacia.corte} (${sH.saldo.toFixed(2)}→${sH2.saldo.toFixed(2)}); póliza ${POLIZA_INGRESOS} ${poliza} en ${tabla}.`,
+      );
+      return {
+        estado: 'reasignado', poliza, tabla,
+        desde: { corte: e.desde.corte, antes: sD.saldo, despues: sD2.saldo },
+        hacia: { corte: e.hacia.corte, antes: sH.saldo, despues: sH2.saldo },
+      };
+    } catch (err) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      const motivo = (err as Error).message;
+      this.logger.error(`Reasignar el corte ${e.desde.corte} (${e.sucursal}/U-A-5/${e.folioTienda}) rechazado por Kepler: ${motivo}`);
       return { estado: 'rechazado', motivo, reintentable: REINTENTABLE.test(motivo) };
     } finally {
       c.release();

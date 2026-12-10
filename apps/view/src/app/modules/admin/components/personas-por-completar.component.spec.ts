@@ -80,6 +80,23 @@ describe('[AU.50] la lista', () => {
     fix.componentInstance.busqueda.set('cajero 03');
     expect(fix.componentInstance.filtradas().map((f) => f.id)).toEqual(['u-pedro']);
   });
+
+  // [AU.51] 2026-12-07: se buscó a alguien que ya tenía usuario, no salía aquí y la pantalla decía «Nadie coincide»,
+  // que se leyó como «el buscador está descompuesto». Aquí sólo está quien NO tiene usuario: se dice, y se ofrece la lista.
+  it('⛔ quien no espera usuario: dice el alcance y manda el texto a la lista de Personas', async () => {
+    const fix = await montar();
+    const pedidos: string[] = [];
+    fix.componentInstance.buscarEnPersonas.subscribe((q) => pedidos.push(q));
+    fix.componentInstance.busqueda.set('persona demo ');
+    fix.detectChanges();
+    expect(texto(fix)).toContain('Nadie de quienes esperan usuario coincide con «persona demo»');
+    expect(texto(fix)).toContain('Si ya tiene usuario, está en la lista de Personas');
+    const boton = [...(fix.nativeElement as HTMLElement).querySelectorAll('button')]
+      .find((b) => b.textContent?.includes('Buscar en todas las personas'));
+    expect(boton).toBeTruthy();
+    boton!.click();
+    expect(pedidos).toEqual(['persona demo']);
+  });
 });
 
 describe('[AU.49] Darle usuario — quién y con qué', () => {

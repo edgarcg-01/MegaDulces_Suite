@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { CobrosTerminalKeplerDto, DiaDetenidoDto, EscrituraCobroTerminalDto } from '@megadulces/contracts';
+import type { CobrosTerminalKeplerDto, CorteCobradoDeMasDto, DiaDetenidoDto, EscrituraCobroTerminalDto } from '@megadulces/contracts';
 
 import {
-  cifras, cobrosDobles, conteos, depositosEnPalabras, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
+  cifras, cobrosDeLaTiendaEnPalabras, cobrosDobles, conteos, cortesDeMas, cortesDeMasParaLaTienda, cortesQueCorrigeLaSuite, depositosEnPalabras, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
   rangoDelPeriodo, respuesta, sucursal, trabajoDeLaPestana, vistaPorDefecto,
 } from './bancos-terminal';
 
@@ -23,7 +23,7 @@ const datos = (p: Partial<CobrosTerminalKeplerDto> = {}): CobrosTerminalKeplerDt
   desde: '2026-11-01', hasta: '2026-11-30', medido: true, motivo: null,
   configuracion: [{ sucursal: '05', encendida: false, motivos: ['apagada'] }, { sucursal: '07', encendida: false, motivos: ['apagada'] }],
   resumen: { depositos: 40, con_dia_probado: 6, escritos_por_la_suite: 0, cedidos_a_la_tienda: 0, rechazados: 0, en_duda: 0, por_escribir: 0 },
-  escrituras: [], detenidos: [], vigia: { vigilados: 0, fuera_de_la_ventana: 0, cobros_dobles: [] },
+  escrituras: [], detenidos: [], vigia: { vigilados: 0, fuera_de_la_ventana: 0, cobros_dobles: [], cortes_cobrados_de_mas: [] },
   ...p,
 });
 
@@ -84,13 +84,13 @@ describe('[CB.104] paraAtender: sólo lo que pide a una persona', () => {
 
 describe('[CB.104] lo que no se midió se dice, nunca como cero', () => {
   it('sin bitácora: los cobros dobles son null (no se sabe), no una lista vacía', () => {
-    expect(cobrosDobles(datos({ vigia: { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null } }))).toBeNull();
+    expect(cobrosDobles(datos({ vigia: { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null, cortes_cobrados_de_mas: null } }))).toBeNull();
     expect(cobrosDobles(datos())).toEqual([]);
   });
   it('sin bitácora, la franja dice «no medido» en vez de 0', () => {
     const c = cifras(datos({
       resumen: { depositos: 40, con_dia_probado: 6, escritos_por_la_suite: null, cedidos_a_la_tienda: null, rechazados: null, en_duda: null, por_escribir: null },
-      vigia: { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null },
+      vigia: { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null, cortes_cobrados_de_mas: null },
     }));
     const escritos = c.find((x) => x.label === 'Escritos por la Suite');
     expect(escritos?.value).toBe('—');
@@ -102,7 +102,7 @@ describe('[CB.104] lo que no se midió se dice, nunca como cero', () => {
     const c = cifras(datos({ vigia: { vigilados: 1, fuera_de_la_ventana: 0, cobros_dobles: [{
       renglon_banco: 'L1', movimiento: null, sucursal: '05', fecha_banco: '2026-11-29', dia_venta: '2026-11-28', importe_con_impuestos: 900.25,
       folio_suite: '0000777', cobros_de_la_tienda: [{ sucursal: '05', folio: '0000901', importe_con_impuestos: 900.25 }], regla: 'mismo_importe', detalle: '…',
-    }] } }));
+    }], cortes_cobrados_de_mas: [] } }));
     expect(c.find((x) => x.label === 'Escritos por la Suite')?.value).toBe(0);
     expect(c.find((x) => x.label === 'Cobros dobles')).toMatchObject({ value: 1, tone: 'bad' });
   });
@@ -157,7 +157,7 @@ describe('[CB.104] el número de la pestaña y el rango del periodo', () => {
   it('trabajoDeLaPestana: cobros dobles + lo que pide a una persona; sin bitácora, null (sin número, nunca 0)', () => {
     expect(trabajoDeLaPestana(datos())).toEqual({ dobles: 0, atender: 0 });
     expect(trabajoDeLaPestana(datos({ detenidos: [dia({ motivo: 'corte_no_existe' }), dia({ motivo: 'sin_combinacion' })] }))).toEqual({ dobles: 0, atender: 1 });
-    expect(trabajoDeLaPestana(datos({ vigia: { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null } }))).toBeNull();
+    expect(trabajoDeLaPestana(datos({ vigia: { vigilados: null, fuera_de_la_ventana: null, cobros_dobles: null, cortes_cobrados_de_mas: null } }))).toBeNull();
   });
   it('rangoDelPeriodo: el mes entero si ya terminó; hasta hoy si no; null si el periodo no es YYYY-MM', () => {
     expect(rangoDelPeriodo('2026-11', '2026-12-07')).toEqual({ desde: '2026-11-01', hasta: '2026-11-30' });
@@ -190,5 +190,49 @@ describe('[CB.104] los depósitos de un día detenido: del día o candidatos (me
   it('la búsqueda casa la tarjeta del POS del día', () => {
     const d = datos({ detenidos: [dia({ dia: '2026-11-05', tarjeta_del_dia_con_impuestos: 4321.09 }), dia({ dia: '2026-11-06' })] });
     expect(filasDetenidos(d, '4321.09').map((x) => x.dia)).toEqual(['2026-11-05']);
+  });
+});
+
+describe('[CB.103.6] el corte cobrado de más (la tienda aplicó su efectivo encima de la tarjeta de la Suite)', () => {
+  const corte = (p: Partial<CorteCobradoDeMasDto>): CorteCobradoDeMasDto => ({
+    sucursal: '05', corte: '0000101', referencia: 'Caja 1-50', dia_venta: '2026-11-28', importe_con_impuestos: 1000, aplicado_con_impuestos: 1500,
+    de_mas_con_impuestos: 500, tarjeta_suite_con_impuestos: 500, folios_suite: ['0000777'],
+    cobros_de_la_tienda: [{ documento: 'U-A-5', folio: '0000903', aplicado_con_impuestos: 1000, referencia: 'EFECTIVO' }],
+    correccion: { por: 'tienda', motivo: 'la corrección automática está apagada en esta sucursal' }, ...p,
+  });
+  const con = (c: CorteCobradoDeMasDto[] | null) => datos({ vigia: { vigilados: 1, fuera_de_la_ventana: 0, cobros_dobles: c === null ? null : [], cortes_cobrados_de_mas: c } });
+  it('CONTROL: lo más nuevo primero y, el mismo día, el más grande primero', () => {
+    const r = cortesDeMas(con([corte({ corte: 'A', dia_venta: '2026-11-27', de_mas_con_impuestos: 900 }), corte({ corte: 'B', de_mas_con_impuestos: 100 }), corte({ corte: 'C', de_mas_con_impuestos: 300 })]));
+    expect(r?.map((x) => x.corte)).toEqual(['C', 'B', 'A']);
+  });
+  it('NEGATIVA: sin bitácora es null (no se sabe), nunca una lista vacía', () => {
+    expect(cortesDeMas(con(null))).toBeNull();
+    expect(cortesDeMas(datos())).toEqual([]);
+  });
+  it('lo que aplicó la tienda, en una línea con su documento, folio e importe', () => {
+    const txt = cobrosDeLaTiendaEnPalabras(corte({}));
+    expect(txt).toMatch(/^U-A-5 0000903 por \$1,000\.00$/);
+    expect(cobrosDeLaTiendaEnPalabras(corte({ cobros_de_la_tienda: [] }))).toBe('—');
+  });
+  it('el número de la pestaña lo cuenta como algo que atender; sin cortes de más no cambia', () => {
+    expect(trabajoDeLaPestana(con([corte({}), corte({ corte: '0000102' })]))).toEqual({ dobles: 0, atender: 2 });
+    expect(trabajoDeLaPestana(con([]))).toEqual({ dobles: 0, atender: 0 });
+  });
+  const suite = { por: 'suite' as const, motivo: null };
+  it('[CB.103.7] CONTROL: lo que corrige la Suite sola no es trabajo de nadie: fuera de la lista y del número', () => {
+    const d = con([corte({ corte: 'A', correccion: suite }), corte({ corte: 'B' }), corte({ corte: 'C', correccion: suite })]);
+    expect(cortesDeMasParaLaTienda(d)?.map((x) => x.corte)).toEqual(['B']);
+    expect(cortesQueCorrigeLaSuite(d)).toBe(2);
+    expect(trabajoDeLaPestana(d)).toEqual({ dobles: 0, atender: 1 });
+  });
+  it('[CB.103.7] NEGATIVA: sin bitácora sigue siendo null (no se sabe) y la Suite no corrige nada', () => {
+    expect(cortesDeMasParaLaTienda(con(null))).toBeNull();
+    expect(cortesQueCorrigeLaSuite(con(null))).toBe(0);
+  });
+  it('[CB.103.7] NEGATIVA: un corte sin el campo (API vieja) se queda con la tienda, nunca se da por corregido', () => {
+    const viejo = corte({}) as Partial<CorteCobradoDeMasDto>; delete viejo.correccion;
+    const d = con([viejo as CorteCobradoDeMasDto]);
+    expect(cortesDeMasParaLaTienda(d)).toHaveLength(1);
+    expect(cortesQueCorrigeLaSuite(d)).toBe(0);
   });
 });

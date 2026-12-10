@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import type {
   ArchivoParaLeerAlta,
   BandejaAlta,
+  BandejaDivergencia,
   BandejaDuplicados,
   ClaveDuplicada,
   DocumentoDeSolicitud,
@@ -111,6 +112,11 @@ export class AltaClientesService {
 
   decidirCredito(id: string, body: DecidirCreditoBody): Observable<SolicitudAlta> {
     return this.http.post<SolicitudAlta>(`${this.base}/${id}/credit`, body);
+  }
+
+  /** `[ALC.7.3]` Los clientes cuya ficha no dice lo mismo en todas las sucursales. Sólo lee. */
+  divergenciaDeKepler(): Observable<BandejaDivergencia> {
+    return this.http.get<BandejaDivergencia>(`${this.base}/divergencia`);
   }
 
   /** `[ALC.6.2]` Los clientes que ya están repetidos en Kepler, derivados del ODS. */
