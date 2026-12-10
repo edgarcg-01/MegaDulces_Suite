@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { factorDeLaEscalera } from './presentaciones/presentaciones.lectura';
+import { factorConPrecedencia, type FilaDeEscalera, type PresentacionGuardada } from './presentaciones/presentaciones.lectura';
 import { unidadCanonica } from './presentaciones/presentaciones';
 
 /**
@@ -15,7 +15,7 @@ import { unidadCanonica } from './presentaciones/presentaciones';
  *
  * ⭐ El factor de cada unidad sigue la MISMA regla que la captura (`[ICR.Z0.3]`, agente N2): la nativa
  * vale 1; una presentación verificada (`product_presentations` vigente) manda; si no, la escalera de
- * Kepler con testigo de costo (`factorDeLaEscalera`); y si no hay verificado, `null` («no sé cuántas
+ * Kepler con testigo de costo; y si no hay verificado, `null` («no sé cuántas
  * piezas trae»), nunca el relleno del catálogo. Así lo que la pantalla muestra es lo que el servidor
  * va a guardar.
  *
@@ -65,8 +65,7 @@ export function filaDelCatalogo(f: FilaDelCatalogoDelTelefono & Record<string, u
   };
 }
 
-interface Presentacion { unit: string; factor: number; origin: UnidadDelTelefono['factor_origen']; status: 'vigente' | 'conflicto' }
-type FilaDeEscalera = Parameters<typeof factorDeLaEscalera>[0][number];
+type Presentacion = PresentacionGuardada & { unit: string };
 
 /**
  * ⭐⭐ `[ICR.Z1.23]` **La LISTA de unidades sale de la ficha de Kepler de la SUCURSAL del folio**
@@ -137,15 +136,11 @@ export function unidadesDelProducto(
   }
   const units = orden.map(({ unit, nativa }): UnidadDelTelefono => {
     if (nativa) return { unit, factor: 1, factor_origen: 'nativa', es_nativa: true };
-    const canon = unidadCanonica(unit);
-    const pres = presentaciones.filter((p) => unidadCanonica(p.unit) === canon);
-    if (pres.some((p) => p.status === 'conflicto')) return { unit, factor: null, factor_origen: null, es_nativa: false };
-    const vig = pres.find((p) => p.status === 'vigente');
-    if (vig) return { unit, factor: Number(vig.factor), factor_origen: vig.origin, es_nativa: false };
-    const e = factorDeLaEscalera(escalera, unit);
-    if (e.estado === 'resuelto') return { unit, factor: e.factor, factor_origen: 'erp_resuelto', es_nativa: false };
-    if (e.estado === 'nativa') return { unit, factor: 1, factor_origen: 'nativa', es_nativa: false };
-    return { unit, factor: null, factor_origen: null, es_nativa: false };
+    // `[ICR.R1.1d]` La MISMA precedencia que el servidor usa al guardar: lo que se ve es lo que se guarda.
+    const r = factorConPrecedencia(presentaciones, escalera, unit);
+    return r.verificado
+      ? { unit, factor: r.factor, factor_origen: r.origen, es_nativa: false }
+      : { unit, factor: null, factor_origen: null, es_nativa: false };
   });
   return { unit_default: units.find((u) => u.es_nativa)?.unit ?? null, units_available: units };
 }
