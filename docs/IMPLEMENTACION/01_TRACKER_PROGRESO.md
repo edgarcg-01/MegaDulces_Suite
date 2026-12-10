@@ -4847,6 +4847,14 @@ formulario de 700 líneas dentro de un drawer y el puesto como un `select` más.
       en prod. El perfil propuesto viaja en la fila (`positions.default_role`): `positions/:code/propuesta` da 500 en la
       base local (le faltan las tablas de responsabilidades) y el formulario decía «no propone perfil», que era falso.
       db.spec con negativa en rojo; ngc 0; capturas con la API local reiniciada.
+- [ ] **[AU.51]** 🧪 **El buscador de «Completar usuarios» dice su alcance.** Francisco (2026-12-07): «está descompuesto
+      el buscador de usuarios» — buscó a una persona por nombre en el panel y salió «Nadie coincide». Prod, sólo
+      lectura: esa persona YA tiene usuario (activa), así que no sale en el panel, que sólo
+      lista `sin_acceso`; el buscador de la lista (servidor, `applySmartSearch`) sí la encuentra. No era el motor: era el
+      rótulo. Ahora el campo dice «Buscar entre quienes esperan usuario», el vacío dice «Nadie de quienes esperan usuario
+      coincide… Si ya tiene usuario, está en la lista de Personas» y un botón manda el texto (sin espacios sobrantes) al
+      buscador de la lista. Spec 12/12; negativa (mensaje viejo) en rojo por la aserción; `check:pantalla -- admin` 0
+      nuevas. Sin validación visual. Módulo de David (`[AU.50]`).
 - [x] **[ZN.0]** 🔨 **Zona, sucursal y ruta dejan de ser la misma columna.** Pedido del lead:
       *«hay que normalizar esto, para que se respete que el usuario solo vea lo de su zona o sus
       sucursales asignadas; eliminar todo lo que esté hardcodeado y separar por sucursal»*.
