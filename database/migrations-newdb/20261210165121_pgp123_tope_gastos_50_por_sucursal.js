@@ -46,9 +46,9 @@ exports.up = async function up(knex) {
   // `tope_dia` nulo = sin tope: ya es más holgado que 50, no se toca.
   const { rowCount } = await knex.raw(
     `UPDATE commercial.kepler_push_switch
-        SET tope_dia = GREATEST(tope_dia, ?), updated_at = now(), updated_by = ?
+        SET tope_dia = GREATEST(tope_dia, ?), updated_at = now()
       WHERE tenant_id = ?::uuid AND tipo = ? AND tope_dia IS NOT NULL AND tope_dia < ?`,
-    [TOPE, TAG, TENANT, TIPO, TOPE],
+    [TOPE, TENANT, TIPO, TOPE],
   );
 
   const despues = await knex('commercial.kepler_push_switch')
