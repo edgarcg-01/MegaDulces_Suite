@@ -660,14 +660,20 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const n = (v: number) => (l?.ficha_kepler ? ` (${fmt(v)})` : '');
     return [
       { label: `Por ubicar${n(l?.sin_ubicacion ?? 0)}`, value: 'sin_ubicacion' },
-      { label: `Con lugar para surtir${n(Math.max(0, (l?.universo ?? 0) - (l?.sin_ubicacion ?? 0)))}`, value: 'con_ubicacion' },
+      // [UB.CR.6] «Ya ubicados», no «Con lugar para surtir»: el filtro del servidor es
+      // `(con_surtido OR con_tienda)`, o sea CUALQUIER lugar, y el conteo es su complemento exacto
+      // (universo - los que no tienen ninguno). El rotulo viejo decia «para surtir», que es solo bodega,
+      // y la MISMA pantalla publica arriba la cifra de bodega con ese mismo rotulo. Medido en prod el
+      // 2026-12-10: la pestana pintaba 40 / 2,204 / 1,644 donde el lugar de surtido real era 0 / 447 / 250
+      // (01 Padre Hidalgo, 02 La Piedad Abastos, 04 Yurecuaro). En Padre Hidalgo, 40 de 40 estaban en tienda.
+      { label: `Ya ubicados${n(Math.max(0, (l?.universo ?? 0) - (l?.sin_ubicacion ?? 0)))}`, value: 'con_ubicacion' },
       { label: 'Todos', value: 'todos' },
     ];
   });
 
   readonly tituloLista = computed(() => {
     const porVenta = this.lista()?.con_venta != null;
-    const base = this.filtro() === 'sin_ubicacion' ? 'Por ubicar' : this.filtro() === 'con_ubicacion' ? 'Con lugar para surtir' : 'Todos los productos';
+    const base = this.filtro() === 'sin_ubicacion' ? 'Por ubicar' : this.filtro() === 'con_ubicacion' ? 'Ya ubicados' : 'Todos los productos';
     return porVenta ? `${base} · lo más vendido primero` : base;
   });
 
