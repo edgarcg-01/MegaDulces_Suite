@@ -748,6 +748,16 @@ jobs:
       # ⛔ Y NO se agregan aca las compuertas completas que hoy estan en ROJO (k3s con 8 de 178,
       #    dedup-por-llave con 2, importer-sin-agenda con 3): un CI rojo permanente no lo mira
       #    nadie. Su rojo se cobra en el push, que lo dirige a quien toco el archivo.
+      - name: Repositorio de nomina, prueba negativa
+        id: g-nomina-repo-self
+        if: ${{ !cancelled() }}
+        run: npm run check:nomina-repo:self
+
+      - name: Repositorio de nomina (nadie suma el ODS de nomina sin decir cual de los tres)
+        id: g-nomina-repo
+        if: ${{ !cancelled() }}
+        run: npm run check:nomina-repo
+
       - name: Caja sin Control, prueba negativa
         id: g-caja-control-self
         if: ${{ !cancelled() }}
@@ -931,6 +941,8 @@ jobs:
           node scripts/check-import-colgado.js
           node scripts/check-caja-sin-control.js --self-test
           node scripts/check-caja-sin-control.js
+          node scripts/check-nomina-repo.js --self-test
+          node scripts/check-nomina-repo.js
           node scripts/check-keyboard-nav.js
           node scripts/check-css-tokens.js
           node scripts/check-busqueda.js

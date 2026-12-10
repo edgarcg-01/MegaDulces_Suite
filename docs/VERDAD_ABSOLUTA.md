@@ -6237,7 +6237,7 @@ patrón B3); por qué dos personas tienen una tarifa horaria distinta al resto.
 
 ---
 
-### 40.8 ⛔⛔ ContPAQi también guarda cada pago TRES veces — y dejó de hacerlo el 2026-10-30 (NE.2.4, 2026-11-25)
+### 40.8 ⛔⛔ ContPAQi también guarda cada pago TRES veces — ~~y dejó de hacerlo el 2026-10-30~~ → **lo que se detuvo fue la INGESTA (corregido 2026-12-10)**
 
 §40.2 midió que en el ERP cada peso de nómina se cuenta **tres veces**. La misma trampa está en
 `contpaqi_ods.v_nomina_pago_periodo`, que es de donde el frente NE toma el dato — y **no es una
@@ -6298,6 +6298,42 @@ sólo `postgres` (medido: `permission denied for schema` como `edgar`), o cruzar
 274,513** filas, y **desde 2020 no falla ni una** (192,751 filas, siete años). Que el NULL significa
 cero está probado **con control negativo**: 39,266 de 39,334 filas con NULL cierran tratándolo como
 cero, y **0** cierran si se le da cualquier otro valor.
+
+#### 40.8b ⭐⭐ CORRECCIÓN (CAH.0.1c, 2026-12-10): la triplicación NO se cortó — se cortó la ingesta
+
+Lo de arriba **midió bien y concluyó mal**, y la diferencia cambia qué se puede hacer con el dato
+nuevo. El corte del 2026-10-30 es real: desde esa fecha de pago la vista de cabecera trae **1.000
+filas por persona** y sigue hasta el **2026-12-04**. Lo que no es cierto es que ContPAQi haya
+dejado de guardar la copia.
+
+**Medido en prod el 2026-12-10** (sólo lectura, `system_identifier` 7688376744939610156), sobre
+`contpaqi_ods.v_nomina_detalle_concepto`, que es la primera vista del ODS que **sí expone `_repo`**:
+
+| `_repo` | documentos | desde | hasta | última ingesta |
+|---|---:|---|---|---|
+| `12677b5d` | 92,068 | 2017-12-29 | 2026-10-23 | **2026-10-30** |
+| `1c7bf869` | 103,064 | 2017-01-06 | 2026-10-23 | **2026-10-30** |
+| `d112b0ed` | 92,014 | 2017-01-06 | 2025-11-07 | **2026-10-30** |
+
+⭐ **Los tres se detuvieron el mismo día.** Un cambio dentro de ContPAQi no puede detener a la vez
+el desglose de los tres repositorios y dejar la cabecera de uno corriendo seis semanas más. Lo que
+cambió el 2026-10-30 está en **la ingesta**, no en el sistema de origen (AUD-DAT.40).
+
+⭐ **Y son copias, probado por llave, no por parecido.** De los 5,112 pares (persona, fecha de pago)
+del descuento de caja de ahorro de 2026, **5,108 están en los dos repositorios vivos** y 4,986 con
+el importe idéntico. Entre `12677b5d` y `1c7bf869` **ningún `guiddocument` se repite** —mismo
+recibo, llave nueva, dos bases de empresa— mientras que los 92,014 documentos de `d112b0ed` son
+**literalmente los mismos** de `1c7bf869`, congelados el 2025-11-07.
+
+⛔ **Por qué importa.** Creer que la duplicación terminó lleva a sumar el dato nuevo tal cual. Pero
+el dato nuevo no está deduplicado: es **el único repositorio que todavía llega**, y en cuanto la
+ingesta se repare vuelven los otros dos. La regla no caducó: `count(DISTINCT paid_on)` y el filtro
+por repositorio siguen siendo obligatorios, y ahora hay un candado que lo exige
+(`scripts/check-nomina-repo.js`, `[CAH.0.1c]`).
+
+⚠️ **NO MEDIDO:** cuál de los tres repositorios es el que sigue alimentando la cabecera después del
+2026-10-30. Las vistas hermanas **no exponen `_repo`** (AUD-DAT.39), así que no se puede saber sin
+exponer la columna. Se declara, no se supone.
 
 ---
 

@@ -498,6 +498,7 @@ const COMPUERTAS = [
    *   `push: false` → entra a `npm run check`, que es una lista que alguien corre.
    */
   // ── Estáticas y rápidas: entran al push. ms medidos el 2026-12-07, misma tanda.
+  { nombre: 'nomina-repo', script: 'check-nomina-repo.js', que: 'nadie suma sobre la nomina del ODS sin decir que repositorio (la misma nomina esta TRES veces)', push: true, ms: 900 },
   { nombre: 'caja-control', script: 'check-caja-sin-control.js', que: 'ningún archivo NUEVO lee el Access «Control» (el histórico sí, declarado)', push: true, ms: 894 },
   { nombre: 'k3s', script: 'check-k3s-manifests.js', que: 'los manifiestos de k3s declaran singleton/migracion y no le ponen sonda de entrega a un Job', push: true, ms: 880 },
   { nombre: 'dedup-llave', script: 'check-dedup-por-llave.js', que: 'un descuento anti-duplicado va por LLAVE, no por un LIKE sobre prosa (GOTCHAS §86)', push: true, ms: 851 },
