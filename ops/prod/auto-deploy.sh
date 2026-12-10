@@ -753,6 +753,16 @@ traer_de_ghcr() { # traer_de_ghcr <img>
       di "  ¿corrió «Imágenes (GHCR)» para este commit? ¿el paquete es público?"
       latir error "GHCR sin $1:$DESEADO tras ${GHCR_ESPERA_MIN} min"; return 1
     fi
+    # ⛔ `[OPS.CD.3]` Si mientras se espera la imagen ya se soltó un commit más nuevo, éste quedó
+    # superado: se deja y el vigía sigue con el nuevo. El 2026-12-09 la imagen de vendor de
+    # `8e2743086` no se construyó (npm, `EIDLETIMEOUT`) y el despliegue la esperó hasta el tope
+    # de `GHCR_ESPERA_MIN` con 7 commits ya sellados detrás, cuyas imágenes sí existían. Sale 4,
+    # antes de aplicar nada: no hay que revertir. Una lectura fallida del remoto no decide nada.
+    _ahora=$(git ls-remote origin "refs/heads/$RAMA" 2>/dev/null | cut -f1)
+    if [ -n "$_ahora" ] && [ "$_ahora" != "$SHA_COMPLETO" ]; then
+      di "SUPERADO: $RAMA ya está en $(printf %s "$_ahora" | cut -c1-9) mientras esperaba $1:$DESEADO en GHCR — se deja $DESEADO, sigue el nuevo"
+      exit 4
+    fi
     sleep 30
   done
   _sello=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_ref" 2>/dev/null \
