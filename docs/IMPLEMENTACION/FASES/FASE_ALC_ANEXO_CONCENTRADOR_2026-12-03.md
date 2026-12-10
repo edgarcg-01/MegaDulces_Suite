@@ -483,10 +483,25 @@ después de teclear al cliente en Kepler. Entre crear la solicitud y ligarla pas
 mediana** (p90: 9.5 minutos). Ese hueco **es** la doble captura: no son dos áreas que se pasan el
 trabajo, es una persona tecleando lo mismo dos veces.
 
-**Y esa persona no puede apretar «Escribir en Kepler».** El permiso `COMMERCIAL_ALTA_CLIENTES_KEPLER`
-está concedido en **dos puestos** —`superadmin` (7 personas activas) y `credito_cobranza` (2)— y
-**ninguna de las nueve está en la 08**. Es la ley 8 al pie de la letra: *un módulo no está entregado
-hasta que su permiso está repartido en prod*. Por eso el contador M1 de §7.10 vale cero.
+**⚠️ Corregido el mismo día: la llave NO es el obstáculo.** Este párrafo decía que esa persona no podía
+apretar «Escribir en Kepler», y estaba contado sobre `identity.role_permissions` nada más. Un permiso se
+alcanza por **tres vías**: la excepción personal de `identity.user_permissions` —viva y muy usada: **1,411
+filas, 146 personas, 292 llaves**—, los roles extra de `identity.user_roles`, y el puesto de la ficha.
+Contadas las tres, la llave la alcanzan **15 personas activas**, y **quien crea las 52 solicitudes de la 08
+es una de ellas**: carga tres roles —`direccion`, `supervisor_ventas` y **`superadmin`**— y es el tercero
+el que se la da. ⭐ Contar un permiso por el `role_name` de la ficha **no es contarlo**.
+
+**Entonces el canario no lo destraba un permiso: lo destraba el uso.** En la 08 hay **12 personas que pueden
+capturar y 2 que pueden escribir**, y `commercial.customer_kepler_attempts` tiene **0 filas**: el botón no
+falló nunca — **nunca se apretó**. Eso corre todo el peso del arranque al prerrequisito que sigue sin
+cumplirse, que es **que nadie ha visto correr la pantalla**.
+
+**Lo que la ley 8 sí reclama, y queda como `[ALC.7.19]`:** hoy la 08 puede escribir sólo porque alguien
+**carga `superadmin`**. Un `direccion` o una Gerencia de Zona sin ese tercer rol **no cierra el acto**, y
+medir «quién puede» mirando a un superusuario es justo lo que la ley prohíbe. Edgar decidió el reparto el
+2026-12-10: **Gerencia de Zona, Dirección y Crédito y Cobranza** — con la salvedad de que «Gerencia de Zona»
+es `supervisor_ventas` en `MATRIZ_ACCESOS.md` y **ese `role_name` cubre también a «Supervisor de Ventas
+Ruta Directa»**: el modelo de permisos no los separa.
 
 > ⚠️ **Una trampa de medición que conviene dejar escrita.** Preguntar
 > `permissions -> 'COMMERCIAL_ALTA_CLIENTES_KEPLER' IS NOT NULL` responde **42 puestos**; preguntar
@@ -494,6 +509,12 @@ hasta que su permiso está repartido en prod*. Por eso el contador M1 de §7.10 
 > **40 puestos que tienen la llave presente con valor `false`**. La convención de `CLAUDE.md`
 > (`permissions -> 'KEY' IS NULL`) sirve para **diferencias** —detectar que una llave falta del todo—,
 > no para contestar quién puede hacer algo. Presencia no es concesión.
+>
+> ⛔⛔ **Y aun bien escrita, esa consulta sigue sin contestar la pregunta**, porque mira **una** de las tres
+> vías. Las tres, en el orden en que mandan: `identity.user_permissions` (excepción por persona, gana sobre
+> todo), `identity.user_roles` (roles extra), y `users.role_name` (el puesto de la ficha). La consulta
+> buena está en el `up` de la migración de `[ALC.7.19]`. Medida de la diferencia el 2026-12-10: **2 puestos
+> → 15 personas**, y la que importaba estaba sólo en la tercera columna.
 
 #### El calendario
 
@@ -682,6 +703,10 @@ puerta vieja.
   **Espera a Edgar: D15** (¿la Suite lee el catálogo de zonas del concentrador, o sólo declara que
   falta mientras Sistemas agrega el renglón en las cuatro bases?) y **D16** (dueño y cierre
   comprometido de `[ALC.7]`, que sigue ⬜ con la mitad de sus hijos abiertos).
+- **2026-12-10** · Edgar decide el reparto de la llave de Kepler: *«jefes de zona, direccion y credito y
+  cobranza»* (`[ALC.7.19]`, migración escrita y **sin aplicar**). Medir ese reparto **tumbó la premisa de
+  §7.11 escrita horas antes**: la llave ya la alcanzaba quien captura en la 08, por `superadmin`. La
+  corrección queda **en el mismo §7.11**, no en una nota al pie.
 - **2026-12-10** · Edgar: *«ponle fecha a D24 y arranca con la 08»*. **D24 y D18 quedan cerradas**
   (§7.11). Al medir los prerrequisitos apareció que el interruptor ya estaba encendido en las nueve y
   que el obstáculo es **una sola persona sin la llave**, no el código.
