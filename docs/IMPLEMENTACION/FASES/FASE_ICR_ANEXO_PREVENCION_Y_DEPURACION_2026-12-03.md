@@ -60,7 +60,7 @@ FICHA: Seguimiento después del inventario
 | **DS8** | Lo **B y C** que se escribió a cero se queda como merma, sin buscarlo | Firmada |
 | **Regla** | **Mal conteo**: lo que encontró la sucursal no coincide con lo que contó el inventario. **Diferencia**: coincide, y la diferencia es real. **Rectificación**: lo que encontró la sucursal menos lo que Kepler tiene al recontar, para que la venta de esos días no cuente como diferencia | Confirmada |
 
-**C0, en código (2026-12-09):**
+**C0, en producción (2026-12-09):**
 
 - `[ICR.SEG.0.1]` El cierre guarda en su columna la clase con la que decidió cada producto (`close_class`) y lo contado
   según el modelo (`close_counted_qty`). Antes la clase sólo vivía dentro del texto de la nota, y lo contado no se
@@ -71,11 +71,16 @@ FICHA: Seguimiento después del inventario
 - Medido en INV-2026-00027, en sólo lectura: la lista sale de **132 productos A**: 21 a buscar, 50 contados una vez y
   61 que se quedaron como Kepler. El tablero decía 138 porque usaba el costo escrito en Kepler y no aplicaba el corte a
   lo que se quedó como Kepler.
+- En prod desde el 9-dic: las dos migraciones aplicadas una por una (la clase se rellenó en 3,198 renglones) y la vista
+  real da lo mismo que la simulada: 3,198 renglones, 21 a buscar y 111 a recontar.
 
 **⛔ Antes de C1, frena:**
 
-- El folio cerrado conserva **2,263 recuentos abiertos y 21 tomados** por alguien. El seguimiento usa la misma tabla,
-  así que el cierre tiene que cancelarlos él mismo (`[ICR.SEG.1.0]`), nunca a mano (ley 11).
+- ~~El folio cerrado conserva 2,263 recuentos abiertos y 21 tomados por alguien.~~ `[ICR.SEG.1.0]` (9-dic): cerrar o
+  cancelar un folio cancela sus recuentos vivos por los cuatro caminos que lo hacen (cierre del 13+13, reconciliar,
+  cuadre a cero y cancelar), con una sola pieza (`cancelarRecuentosVivos`), y el motor ya no escribe en un folio
+  cerrado o cancelado. Los que quedaron vivos de antes (INV-2026-00027 e INV-2026-00025) los cancela la migración
+  `20261209181259` con el mismo motivo, probada contra base real: ninguno de los dos folios está en operación.
 - La regla (A y $500) está escrita en la vista, y la ley 5 pide que sea un dato con dueño y vigencia. En C1, la siembra
   la toma de los parámetros del folio, y la vista deja de decidir.
 
