@@ -886,3 +886,17 @@ FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
    muestra con la marca «Suite».
 5. **Le toca:** sí, en Bancos (arranca del banco), junto a «Cobros de tarjeta»; la bandeja de fichas de Cobranza
    sigue para lo que llega con ficha.
+
+### R0 — el primer cobro con ficha de CFDI, escrito (2026-12-10)
+
+- **Ensayo con `ROLLBACK`, verde al tercer intento.** El código de `CC.35` nunca había corrido y traía dos defectos,
+  arreglados en `12ede55e4`: la guarda de nombres de tabla no aceptaba los 9 caracteres de `_kdfe33m10`, y el control
+  del ensayo contaba en `kdfe33m1` el CFDI de cualquier tipo de documento (dio falsa alarma con dos facturas). Antes,
+  con autorización explícita de Edgar, se dio a `kepler_push` `SELECT, INSERT` sobre `md.kdfe33m1` **sólo en la 08**
+  (`ops/prod/kepler-grants/cc35_ficha_cfdi_cobro.sql`; sin `UPDATE` ni `DELETE`).
+- **Escrito de verdad** con `ops/prod/ensayo-cobro-kepler/escribir-ficha.ts` (el adaptador de producción, que
+  confirma): **08/U-A-7/0000667**, un depósito del 8-dic que traía el código del cliente y cuadra al centavo con una
+  factura, que quedó saldada. Póliza de ingreso cuadrada, contador del folio avanzado, ficha de CFDI **creada sin
+  timbrar**. Testigo en conexión nueva: una fila en `kdm1`, una en `kdfe33m1`. Referencia `SUITE-R0-C2023-1049`.
+- **Falta lo que R0 vino a contestar:** que la capturista de la 08 lo timbre desde Recepción de pagos SAT y que la
+  ficha reciba su UUID. Si Kepler no lo timbra, se borra con el procedimiento de `CC.34` y la persona lo captura a mano.
