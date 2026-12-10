@@ -5,7 +5,8 @@
  *  · `hacer` pasa el comando por el modelo ANTES de escribir: cantidad inválida, tarea ajena o regla 6 → nada se escribe;
  *  · el motor corre en la misma respuesta: un dirigido que no coincide crea su tercer conteo, que sólo un supervisor toma;
  *  · `teorico` deja huella antes de responder y le quita a quien lo vio la tarea de ese producto;
- *  · el barrido registra sus hallazgos, y lo que no puede modelar (producto fuera del folio) lo niega con su código;
+ *  · el barrido registra sus hallazgos; lo que ve y el folio no trae lo da de alta (`[ICR.13+13.BARRIDO]`,
+ *    5c9938c70), y lo que no puede modelar (un producto BORRADO del catálogo) lo niega con su código;
  *  · los dos guards, contra la base: en un 13+13 el contador y el recontador NO pasan a una ruta de supervisor.
  *
  * El piso es físico y conocido (la «verdad» de abajo); el contador c1 se equivoca en X (anota 14, hay 10) y nadie
@@ -28,6 +29,7 @@ import { InventoryRackQueueController } from '../inventory-rack-queue.controller
 import { InventoryCountController } from '../inventory-count.controller';
 import { Reflector } from '@nestjs/core';
 import { reconciliar13, reconstruir13 } from './reconciliador';
+import { verificarReglas } from './invariantes';
 import { Recuento13Service, PRODUCTO_FUERA_DEL_FOLIO, type HacerRecuento13Dto, type TareaCiega13 } from './recuento13.service';
 import { Recuento13Controller } from './recuento13.controller';
 
@@ -176,6 +178,8 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     await capturar('c1', rc1, 1, 'X', 14);
     await capturar('c1', rc1, 2, 'Y', 5);
     await capturar('c2', rc2, 1, 'Z', 3);
+    // ⛔ `[ICR.13+13.E9]` Mientras trae su anaquel, «Recontar» no le ofrece el folio (`CONTADOR_PUEDE_RECONTAR`).
+    expect(await rec('c1').misFolios()).toEqual([]);
     // ⛔ `[EA-C2]` A media captura, el acta del panel dice qué la detiene por código de anaquel y nombre de persona, nunca por id.
     const det = Object.fromEntries((await rec('sup').estado(folio)).acta.condiciones.map((c) => [c.numero, c.detalle]));
     expect(Object.values(det).filter((d) => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(d))).toEqual([]);
@@ -190,12 +194,74 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     expect(errores).toEqual([]);
   });
 
-  it('⛔ un contador pide recuento: el modelo no le da ninguno, y dice por qué', async () => {
+  it('⭐ `[ICR.13+13.E13]` un contador que ya terminó pide recuento: recibe uno que NO contó —nunca lo suyo—, y lo suelta', async () => {
+    // Antes (papeles exclusivos) el modelo no le daba ninguno (`NO_ES_RECONTADOR`). Edgar, 2026-12-08: «será la misma
+    // gente, que se pueda recontar pero no en el que contaron ellos».
     const r = await rec('c1').siguiente(folio);
-    expect([r.estado, r.tarea]).toEqual(['sin_tareas', null]);
-    expect(r.rechazos['NO_ES_RECONTADOR']).toBeGreaterThan(0);
-    expect(r.motivo).toMatch(/no eres recontador/);
+    expect(r.estado).toBe('asignada');
+    const fila = await filaDe(r.tarea!.tarea_id);
+    expect(fila).toMatchObject({ status: 'tomada', taken_by: U.c1 });
+    expect(fila.excluded_user_ids ?? []).not.toContain(U.c1);
+    // Nada de lo que c1 anotó: ni X ni Y (sus productos), ni un renglón o un barrido de su anaquel.
+    const rc1 = racks.find((rk) => verdad.has(clave(niveles[rk][0], 'X')))!;
+    expect([item.X, item.Y]).not.toContain(fila.item_id);
+    expect(fila.aisle_id).not.toBe(rc1);
+    expect([...llavesDe(r)].filter((k) => PROHIBIDAS.includes(k))).toEqual([]);
+    // Se suelta: lo que sigue empieza como antes (c1 sin tareas tomadas).
+    await rec('c1').soltar(folio, r.tarea!.tarea_id);
     expect(await trx('commercial.inventory_count_recounts').where({ count_id: folio, taken_by: U.c1 }).count('* as n').first()).toEqual({ n: '0' });
+  });
+
+  it('⭐ `[ICR.13+13.E14]` la excepción a la regla 5: sólo sin nadie más, la autoriza el supervisor del folio, queda en la nota y en el acta, y sólo ESA persona lo recuenta', async () => {
+    // Todo en un punto de guardado propio: aquí se saca gente del equipo y se apartan tareas, y lo de abajo no lo ve.
+    const afuera = trx;
+    trx = await afuera.transaction();
+    try {
+      const candidata = (await trx('commercial.inventory_count_recounts')
+        .where({ count_id: folio, status: 'pendiente' })
+        .whereIn('list', ['dirigido', 'muestra', 'escalamiento', 'anaquel', 'recuento_completo'])
+        .whereRaw('?::uuid = ANY(excluded_user_ids)', [U.c1])
+        .orderBy([{ column: 'created_at' }, { column: 'id' }])
+        .first('id', 'list')) as { id: string; list: string } | undefined;
+      expect(candidata, 'una tarea pendiente que contó c1').toBeTruthy();
+      const id = candidata!.id;
+      // CONTROL: con r1 y c2 en el equipo hay quien la haga sin excepción.
+      expect(await rechazo(rec('sup2').autorizarExcepcion(folio, id, { persona: U.c1 }))).toMatchObject({ status: 409, code: 'HAY_QUIEN_LA_HAGA' });
+      expect((await filaDe(id)).note ?? null).toBeNull();
+      // Sin ellos, sólo queda quien la contó: el panel la dice atorada, con c1 como única candidata.
+      await trx('commercial.inventory_count_assignments').where({ count_id: folio }).whereIn('user_id', [U.r1, U.c2]).whereIn('assignment_role', ['recounter', 'counter']).del();
+      const e = await rec('sup').estado(folio);
+      expect(e.atoradas.find((x) => x.tarea_id === id)?.candidatos.map((c) => c.user_id)).toEqual([U.c1]);
+      expect(e.puede_autorizar_excepcion).toBe(true);
+      // ⛔ Sin excepción, c1 no la recibe; y quien no es supervisor del folio ni capitán no la autoriza.
+      const antes = await rec('c1').siguiente(folio);
+      expect(antes.tarea?.tarea_id).not.toBe(id);
+      if (antes.tarea) await rec('c1').soltar(folio, antes.tarea.tarea_id);
+      expect(await rechazo(rec('c1').autorizarExcepcion(folio, id, { persona: U.c1 }))).toMatchObject({ status: 403, code: 'NO_PUEDE_AUTORIZAR' });
+      // El supervisor la autoriza: la nota dice quién, a quién, cuándo y por qué, y c1 sale de los excluidos de la fila.
+      const x = await rec('sup2').autorizarExcepcion(folio, id, { persona: U.c1 });
+      expect(x).toMatchObject({ tarea_id: id, user_id: U.c1, nombre: 'R13 c1', por: U.sup2, por_nombre: 'R13 sup2', motivo: 'Sin más gente disponible' });
+      const fila = await filaDe(id);
+      expect(fila.excluded_user_ids ?? []).not.toContain(U.c1);
+      expect(JSON.parse(fila.note).excepcion_regla5).toEqual([{ persona: U.c1, por: U.sup2, motivo: 'Sin más gente disponible', en: x.en }]);
+      expect(await rechazo(rec('sup2').autorizarExcepcion(folio, id, { persona: U.c1 }))).toMatchObject({ status: 409, code: 'EXCEPCION_YA_AUTORIZADA' });
+      // c1 la recibe y la hace (las demás pendientes se apartan para que le toque ESA, la base la vuelve a vigilar).
+      await trx('commercial.inventory_count_recounts').where({ count_id: folio, status: 'pendiente' }).whereNot({ id }).update({ status: 'cancelada', cancel_reason: 'prueba: apartada' });
+      const s1 = await rec('c1').siguiente(folio);
+      expect([s1.estado, s1.tarea?.tarea_id]).toEqual(['asignada', id]);
+      expect((await rec('c1').hacer(folio, id, { cantidad: 5 })).hecho.tarea_id).toBe(id);
+      expect(await filaDe(id)).toMatchObject({ status: 'hecha', recounted_by: U.c1 });
+      // La reconstrucción la repite: ninguna inconsistencia de la regla 5, las 8 reglas la aceptan y el acta y el panel la dicen.
+      const { r } = await tk.run((sp) => reconstruir13(sp, folio));
+      expect(r.inconsistencias.filter((i) => i.codigo === 'RECONTADOR_YA_LO_CONTO')).toEqual([]);
+      expect(r.folio.acta().excepciones_regla5.map((y) => [y.persona, y.por, y.motivo])).toEqual([[U.c1, U.sup2, 'Sin más gente disponible']]);
+      expect(verificarReglas(r.folio.bitacora).filter((v) => v.regla === 5)).toEqual([]);
+      expect((await rec('sup').estado(folio)).excepciones).toEqual([expect.objectContaining({ tarea_id: id, user_id: U.c1, por: U.sup2, estado: 'hecha' })]);
+      expect(errores).toEqual([]);
+    } finally {
+      await trx.rollback();
+      trx = afuera;
+    }
   });
 
   it('⛔ [SIM] el supervisor del folio sin terceros conteos pendientes: se le dice eso, no «no eres recontador»', async () => {
@@ -242,6 +308,9 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     expect(await trx('commercial.inventory_count_items').where({ id: item.X }).first('product_sku')).toEqual({ product_sku: null });
     expect(dirigido.producto?.sku).toBe(clave_sku.X);
     expect(dirigido.donde_se_anoto.map((x) => x.id)).toEqual([racks.find((rk) => verdad.has(clave(niveles[rk][0], 'X')))]);
+    // ⭐ `[ICR.13+13.E12]` A dónde ir: el anaquel y el NIVEL donde se anotó (X no tiene ubicación en el mapa de este folio).
+    const iX = racks.indexOf(racks.find((rk) => verdad.has(clave(niveles[rk][0], 'X')))!) + 1;
+    expect(dirigido.ir_a).toEqual([{ anaquel: `BR0${iX}`, nivel: 1, ubicacion: `BR0${iX}1`, zona: 'B', por: 'anotado' }]);
     expect([...llavesDe(r)].filter((k) => PROHIBIDAS.includes(k))).toEqual([]);
     expect(await filaDe(dirigido.tarea_id)).toMatchObject({ status: 'tomada', taken_by: U.r1 });
     const otra = await rec('r1').siguiente(folio);
@@ -323,7 +392,16 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     const cuantos = () => trx('commercial.inventory_count_recounts').where({ count_id: folio, list: 'barrido_hallazgo' }).count('* as n').first();
     const antes = await cuantos();
     expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: niveles[otroRack][0], product_id: producto.V, cantidad: 6 }] }))).toMatchObject({ status: 400, code: 'NIVEL_DESCONOCIDO' });
-    expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.FUERA, cantidad: 1 }] }))).toMatchObject({ status: 409, code: PRODUCTO_FUERA_DEL_FOLIO });
+    // `[ICR.13+13.BARRIDO]` (5c9938c70, 2026-12-08): lo que el barrido ve y el folio no trae se da de ALTA si el
+    // producto vive en el catálogo (la alta la fija F-04 en el catálogo de escenarios). Sigue negado uno BORRADO, y
+    // la negativa no escribe nada. Antes se probaba con FUERA vivo; esa llamada hoy pasa y CIERRA el barrido.
+    await trx('catalog.products').where({ id: producto.FUERA }).update({ deleted_at: trx.fn.now() });
+    try {
+      expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.FUERA, cantidad: 1 }] }))).toMatchObject({ status: 409, code: PRODUCTO_FUERA_DEL_FOLIO });
+    } finally {
+      await trx('catalog.products').where({ id: producto.FUERA }).update({ deleted_at: null });
+    }
+    expect(await trx('commercial.inventory_count_items').where({ count_id: folio, product_id: producto.FUERA }).count('* as n').first()).toEqual({ n: '0' });
     expect((await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.V, cantidad: 3 }, { bin_id: nivelV, product_id: producto.V, cantidad: 3 }] }))).status).toBe(400);
     expect(await rechazo(rec('r1').hacer(folio, t.tarea_id, { vistos: [{ bin_id: nivelV, product_id: producto.V, cantidad: 0 }] }))).toMatchObject({ status: 400, code: 'CANTIDAD_INVALIDA' });
     expect(await cuantos()).toEqual(antes);
@@ -434,12 +512,14 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     }
   });
 
-  it('C3: «Recontar» sabe a qué folio entrar: el recontador y el supervisor lo ven con su papel y la sucursal por nombre; el contador, ninguno', async () => {
+  it('C3: «Recontar» sabe a qué folio entrar: el recontador y el supervisor lo ven con su papel y la sucursal por nombre; el contador, al terminar lo suyo', async () => {
     const [f] = await rec('r1').misFolios();
-    expect(f).toMatchObject({ id: folio, es_prueba: false, papeles: ['recounter'] });
+    expect(f).toMatchObject({ id: folio, es_prueba: false, papeles: ['recounter'], recuenta_como_contador: false });
     expect(f.sucursal).toMatch(/^ICR recuento /);
     expect((await rec('sup').misFolios()).map((x) => [x.id, x.papeles])).toEqual([[folio, ['supervisor']]]);
-    expect(await rec('c1').misFolios()).toEqual([]);
+    // ⭐ `[ICR.13+13.E9]` c1 ya terminó y no trae anaquel: el folio le aparece, como contador que recuenta (al contar, no:
+    // lo prueba «el piso»).
+    expect((await rec('c1').misFolios()).map((x) => [x.id, x.papeles, x.recuenta_como_contador])).toEqual([[folio, ['counter'], true]]);
     // La ruta no lleva guard de asignación (la pide «Mi trabajo» para todos): lo que la hace segura es que sólo lee
     // las asignaciones de quien pregunta. Quien no está en el equipo recibe la lista vacía, no la del folio.
     expect(await rec('edgar').misFolios()).toEqual([]);
@@ -524,13 +604,15 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
       await expect(g.canActivate(ctx(usuario('sup'), InventoryRackQueueController, cola.mapa, null))).resolves.toBe(true);
     });
 
-    it('ContarOAsignadoGuard: las rutas de recuento (marcadas en el controlador real) abren al recontador y al supervisor, no al contador', async () => {
+    it('ContarOAsignadoGuard: las rutas de recuento (marcadas en el controlador real) abren al recontador, al supervisor y al contador del folio, no a un ajeno', async () => {
       const g = new ContarOAsignadoGuard(trx as never, undefined);
       const proto = Recuento13Controller.prototype as any;
       for (const ruta of ['siguiente', 'hacer', 'soltar']) {
         await expect(g.canActivate(http(usuario('r1'), proto[ruta]))).resolves.toBe(true);
         await expect(g.canActivate(http(usuario('sup2'), proto[ruta]))).resolves.toBe(true);
-        await expect(g.canActivate(http(usuario('c1'), proto[ruta]))).rejects.toBeInstanceOf(ForbiddenException);
+        // `[ICR.13+13.E9]` (decisión del PM, 2026-12-08, dc3afebec): el contador del folio también recuenta lo que NO
+        // contó, así que la ruta le abre. Abrir no es dejar hacer: que nunca reciba lo suyo lo prueba `[ICR.13+13.E13]`.
+        await expect(g.canActivate(http(usuario('c1'), proto[ruta]))).resolves.toBe(true);
         await expect(g.canActivate(http(usuario('ajeno'), proto[ruta]))).rejects.toBeInstanceOf(ForbiddenException);
       }
       // Control: una ruta sin la marca sigue siendo del contador.

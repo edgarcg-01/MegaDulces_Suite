@@ -4,7 +4,8 @@
  *
  * **La venta en DINERO siempre se mide; las CAJAS no siempre.** El dinero es el árbitro
  * (ADR-059) y es la misma base con que el motor calcula su estacionalidad; las cajas salen de
- * `units × rung_factor / (suf × bf)` y sólo donde el peldaño está medido y sin mezcla (ADR-057).
+ * `units / (suf × bf)` y sólo donde el peldaño está medido y sin mezcla (ADR-057). `units` ya viene
+ * en piezas: `rung_factor` sólo dice si el peldaño está medido, nunca multiplica (`[PQ.176.1]`).
  * Lo que no se puede medir se DECLARA (`cajas: null`, `cajas_parcial`), nunca se dibuja como 0.
  *
  * ⚠️ **El divisor es `suf × bf`, el mismo de la columna "V30d"** — no sólo `bf`. `suf`

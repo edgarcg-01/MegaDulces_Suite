@@ -9,8 +9,9 @@ describe('[CB.59] barra de Bancos por proceso', () => {
     const grupos = VIEW_GRUPOS.map((g) => g.key);
     expect(WORK_VIEWS.every((v) => grupos.includes(v.grupo))).toBe(true);
     // [CB.104] Cobros de tarjeta, junto a Comisiones y Traspasos: lo que el banco movió y la Suite escribe sola.
-    expect(WORK_VIEWS.map((v) => v.key)).toEqual(['cierre', 'estados', 'ingresos', 'cuentas', 'conciliacion', 'cuadre', 'comisiones', 'traspasos', 'terminal', 'tarjeta', 'concentrado', 'contpaqi']);
-    expect(WORK_VIEWS.filter((v) => v.grupo === 'kepler').map((v) => v.label)).toEqual(['Conciliación', 'Cuadre 3 vías', 'Comisiones', 'Traspasos', 'Cobros de tarjeta', 'Compras con tarjeta']);
+    // [CB.132.1] Efectivo de tienda, junto a Cobros de tarjeta (D1, firmada por Edgar el 2026-12-10).
+    expect(WORK_VIEWS.map((v) => v.key)).toEqual(['cierre', 'estados', 'ingresos', 'cuentas', 'conciliacion', 'cuadre', 'comisiones', 'traspasos', 'terminal', 'efectivo', 'tarjeta', 'concentrado', 'contpaqi']);
+    expect(WORK_VIEWS.filter((v) => v.grupo === 'kepler').map((v) => v.label)).toEqual(['Conciliación', 'Cuadre 3 vías', 'Comisiones', 'Traspasos', 'Cobros de tarjeta', 'Efectivo de tienda', 'Compras con tarjeta']);
     // [CB.78] Capturas WhatsApp salió de la barra (0 capturas en toda su vida).
     expect(WORK_VIEWS.filter((v) => v.grupo === 'mas').map((v) => v.label)).toEqual(['Concentrado', 'Factoraje']);
   });

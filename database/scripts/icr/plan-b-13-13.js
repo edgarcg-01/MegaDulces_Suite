@@ -209,17 +209,16 @@ function armar(l, opciones = {}) {
     if (cantidad == null) continue;
     if (c.unit && c.unit_factor === null) sinEquivalencia++;
     const por = c.applied_by ?? '—';
-    if (recontadores.has(por)) {
-      deRecontador++;
-      continue;
-    }
+    // `[ICR.13+13.E13]` Igual que el motor desde el 2026-12-08: la captura vale por lo que la persona HIZO, no por el
+    // papel que tiene hoy. Entra, y se declara cuántas son (esa persona no recuenta lo que contó).
+    if (recontadores.has(por)) deRecontador++;
     const t = ms(c.applied_at);
     if (corte !== null && t > corte) despuesDelCorte++;
     renglon(anaquel, nivel, c.item_id).hechos.push({ por, t, cantidad });
   }
   if (fuera) declarado.push(`${fuera} captura(s) sin nivel o en un nivel fuera del croquis: NO entran a ninguna lista. Hay que verlas a mano.`);
   if (sinEquivalencia) declarado.push(`${sinEquivalencia} captura(s) sin equivalencia a la unidad de Kepler (se tecleó una unidad de la que nadie sabe cuántas piezas trae): entran con el número tal como se tecleó. Si no salen a recuento, hay que verlas a mano.`);
-  if (deRecontador) declarado.push(`${deRecontador} captura(s) de primer conteo hechas por un recontador: NO entran (nadie cuenta y recuenta).`);
+  if (deRecontador) declarado.push(`${deRecontador} captura(s) de primer conteo de quien también es recontador: ENTRAN (cuenta lo que hizo; esa persona no recuenta lo que contó).`);
   if (despuesDelCorte) declarado.push(`${despuesDelCorte} captura(s) posteriores al último cierre de anaquel: entran al reparto cuando cierre el siguiente.`);
 
   // Los niveles declarados vacíos también son renglones de quien los declaró (la muestra puede caer ahí).
@@ -295,7 +294,8 @@ function armar(l, opciones = {}) {
   busqueda.sort((a, b) => porTexto(`${a.clave ?? ''}|${a.item_id}`, `${b.clave ?? ''}|${b.item_id}`));
 
   // ── Paso 4 · La muestra de cada contador que ya terminó ──
-  const contadores = new Set(l.roles.filter((x) => x.rol === 'counter' && !recontadores.has(x.user_id)).map((x) => x.user_id));
+  // `[ICR.13+13.E13]` Contador aunque también sea recontador (igual que `armarRepeticion`).
+  const contadores = new Set(l.roles.filter((x) => x.rol === 'counter').map((x) => x.user_id));
   for (const r of renglones.values()) for (const h of r.hechos) contadores.add(h.por);
   const terminoDe = new Map();
   for (const x of l.roles) if (x.rol === 'counter' && x.work_finished_at && contadores.has(x.user_id)) terminoDe.set(x.user_id, ms(x.work_finished_at));

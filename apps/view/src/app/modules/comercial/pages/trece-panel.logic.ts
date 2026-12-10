@@ -1,4 +1,5 @@
-import type { CondicionActa13, Estado13 } from '../components/trece-mas-trece.api';
+import type { CondicionActa13, Estado13, Excepcion13 } from '../components/trece-mas-trece.api';
+import { listaDeNiveles } from './conteo-ayuda';
 
 /**
  * ⭐ `[ICR.13+13.O6.C3]` Las reglas y los textos del panel del supervisor del 13+13, aparte del componente para
@@ -164,13 +165,141 @@ export function llaveDeAnaquel(a: { aisle_id: string | null; pass: number }): st
 }
 
 /**
+ * ⭐ `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que el tablero dice que cada persona trae en la mano FUERA del anaquel que
+ * tiene tomado: los niveles vivos de un anaquel partido (la ayuda), los recuentos tomados y cuándo cerró algo por última
+ * vez. El servidor lo manda desde E8; una API anterior no, y entonces no se afirma «ayudando» ni «libre».
+ */
+export interface EnLaMano {
+  niveles: readonly { user_id: string; aisle_id: string; code: string; pass: number; bin_id: string; bin_code: string; nivel: number | null }[];
+  recuentos: readonly { user_id: string; tomados: number }[];
+  cierres: readonly { user_id: string; ultimo: string }[];
+}
+
+/** `[ICR.13+13.E8]` `en_la_mano` del tablero, o `null` si no vino completo (sin tablero, o una API anterior). */
+export function enLaManoDelTablero(b: unknown): EnLaMano | null {
+  const m = (b as { en_la_mano?: Partial<EnLaMano> } | null | undefined)?.en_la_mano;
+  return m && Array.isArray(m.niveles) && Array.isArray(m.recuentos) && Array.isArray(m.cierres) ? (m as EnLaMano) : null;
+}
+
+/** Un anaquel del tablero, con lo que estas reglas leen. */
+export interface AnaquelConDueno {
+  aisle_id?: string | null;
+  pass?: number;
+  code: string;
+  holder: { user_id: string } | null;
+}
+
+/**
+ * Lo que la persona tiene en la mano, en palabras: «contando TD06», «ayudando en TE04 · nivel 3», «recontando». Vacío =
+ * nada. ⛔ `[ICR.13+13.E8]` Los niveles de SU anaquel no son ayuda (ya dice «contando»): ayuda es un nivel vivo en un
+ * anaquel que tiene otra persona. Varios niveles del mismo anaquel se resumen («niveles 3 y 4»).
+ */
+function loQueTrae(userId: string, racks: readonly AnaquelConDueno[], mano: EnLaMano | null | undefined): string[] {
+  const suyos = racks.filter((r) => r.holder?.user_id === userId);
+  const partes = suyos.length ? [`contando ${suyos.map((r) => r.code).join(', ')}`] : [];
+  const ayuda = new Map<string, EnLaMano['niveles'][number][]>();
+  for (const n of mano?.niveles ?? []) {
+    if (n.user_id !== userId || suyos.some((r) => r.aisle_id === n.aisle_id && r.pass === n.pass)) continue;
+    const k = `${n.aisle_id}:${n.pass}`;
+    ayuda.set(k, [...(ayuda.get(k) ?? []), n]);
+  }
+  for (const ns of ayuda.values()) {
+    partes.push(`ayudando en ${ns[0].code} · ${listaDeNiveles(ns.map((n) => ({ bin_id: n.bin_id, code: n.bin_code, nivel: n.nivel })))}`);
+  }
+  if ((mano?.recuentos.find((x) => x.user_id === userId)?.tomados ?? 0) > 0) partes.push('recontando');
+  return partes;
+}
+
+/**
  * `[ICR.13+13.SOLTAR]` Qué hace AHORA un contador que no ha terminado. ⛔ Antes decía «contando» a quien se le soltó el
  * anaquel y no tenía otro: lo que se afirma sale del tablero. Sin tablero no se afirma nada («sin terminar»).
+ * ⛔ `[ICR.13+13.E8]` Y decía «sin anaquel» a quien la cola mandó a ayudar a otra persona: con `mano` dice dónde ayuda.
  */
-export function queHaceElContador(userId: string, racks: { code: string; holder: { user_id: string } | null }[] | null): string {
+export function queHaceElContador(userId: string, racks: readonly AnaquelConDueno[] | null, mano?: EnLaMano | null): string {
   if (!racks) return 'sin terminar';
-  const suyos = racks.filter((r) => r.holder?.user_id === userId).map((r) => r.code);
-  return suyos.length ? `contando ${suyos.join(', ')}` : 'sin anaquel';
+  const partes = loQueTrae(userId, racks, mano);
+  return partes.length ? partes.join(' · ') : 'sin anaquel';
+}
+
+/** `[ICR.13+13.COMIDA]` Qué hace AHORA un recontador: «recontando», o nada (vacío) si no trae nada o no se sabe. */
+export function queHaceElRecontador(userId: string, racks: readonly AnaquelConDueno[] | null, mano: EnLaMano | null): string {
+  return racks && mano ? loQueTrae(userId, racks, mano).join(' · ') : '';
+}
+
+/**
+ * `[ICR.13+13.COMIDA]` ¿No trae NADA en la mano? Ni anaquel tomado, ni nivel vivo, ni recuento tomado. `null` = no se
+ * sabe (sin tablero, o una API sin `en_la_mano`): entonces no se afirma que esté libre.
+ */
+export function estaLibre(userId: string, racks: readonly AnaquelConDueno[] | null, mano: EnLaMano | null): boolean | null {
+  if (!racks || !mano) return null;
+  return loQueTrae(userId, racks, mano).length === 0;
+}
+
+/** `[ICR.13+13.COMIDA]` La última vez que la persona cerró algo (anaquel, sus niveles o un recuento); `null` = nunca o no se sabe. */
+export function ultimoCierre(userId: string, mano: EnLaMano | null): string | null {
+  return mano?.cierres.find((c) => c.user_id === userId)?.ultimo ?? null;
+}
+
+/** `[ICR.13+13.COMIDA]` El texto de la fila de quien puede ir a comer (sustituye a «sin anaquel»). */
+export const TEXTO_PUEDE_IR_A_COMER = 'libre · puede ir a comer';
+
+/**
+ * `[ICR.13+13.COMIDA]` ¿Sigue en el folio? El contador sin terminar, o el que terminó lo suyo y desde entonces recuenta
+ * lo ajeno (`[ICR.13+13.E9]`): trae algo en la mano o cerró algo DESPUÉS de terminar. Quien terminó y no ha vuelto a
+ * hacer nada no se cuenta: puede haberse ido.
+ */
+export function sigueEnElFolio(p: { user_id: string; termino?: string | null }, racks: readonly AnaquelConDueno[] | null, mano: EnLaMano | null): boolean {
+  if (!p.termino) return true;
+  if (estaLibre(p.user_id, racks, mano) === false) return true;
+  const u = ultimoCierre(p.user_id, mano);
+  return u !== null && Date.parse(u) > Date.parse(p.termino);
+}
+
+/**
+ * ⭐ `[ICR.13+13.COMIDA]` ¿Es buen momento para mandarla a comer? Las tres a la vez:
+ *  · libre: nada tomado. Con algo tomado lo deja bloqueado (nadie más lo cuenta) y el acta espera;
+ *  · sigue en el folio (`sigueEnElFolio`);
+ *  · ya cerró algo: al arrancar el conteo nadie ha pedido anaquel, y eso no es «libre», es «no ha empezado».
+ */
+export function puedeIrAComer(p: { user_id: string; termino?: string | null }, racks: readonly AnaquelConDueno[] | null, mano: EnLaMano | null): boolean {
+  return estaLibre(p.user_id, racks, mano) === true && ultimoCierre(p.user_id, mano) !== null && sigueEnElFolio(p, racks, mano);
+}
+
+/** `[ICR.13+13.COMIDA]` A la vez, no más de una de cada tres personas fuera, para que el folio siga avanzando. Al menos una. */
+export function topeALaVez(enElPiso: number): number {
+  return Math.max(1, Math.floor(enElPiso / 3));
+}
+
+/** `[ICR.13+13.COMIDA]` Una persona del folio, como la lee la línea de la comida. */
+export interface PersonaDelPiso {
+  user_id: string;
+  nombre: string;
+  /** `sigueEnElFolio` (contadores) o `true` (recontadores). */
+  en_el_piso: boolean;
+  /** `puedeIrAComer`. */
+  comida: boolean;
+  /** `ultimoCierre`. */
+  ultimo: string | null;
+}
+
+/**
+ * ⭐ `[ICR.13+13.COMIDA]` La línea de arriba de «Personas», sólo si alguien puede ir a comer: «Buen momento para mandar a
+ * comer a: Claudia, David · no más de 2 a la vez». Primero quien acaba de cerrar: el momento ideal es justo al cerrar.
+ * El tope es de una de cada tres de quienes siguen en el folio. ⛔ No resta a quien ya salió: el sistema no sabe quién
+ * está fuera, así que el tope se dice y el supervisor lo cuenta. `null` = nadie libre: no se pinta nada.
+ */
+export function textoDeComida(personas: readonly PersonaDelPiso[]): string | null {
+  // Quien es contador y recontador a la vez sale dos veces en la lista: se cuenta una.
+  const unicas = new Map<string, PersonaDelPiso>();
+  for (const p of personas) {
+    const ya = unicas.get(p.user_id);
+    unicas.set(p.user_id, ya ? { ...ya, en_el_piso: ya.en_el_piso || p.en_el_piso, comida: ya.comida || p.comida } : p);
+  }
+  const todas = [...unicas.values()];
+  const libres = todas.filter((p) => p.comida).sort((a, b) => (b.ultimo ?? '').localeCompare(a.ultimo ?? ''));
+  if (!libres.length) return null;
+  const tope = topeALaVez(todas.filter((p) => p.en_el_piso).length);
+  return `Buen momento para mandar a comer a: ${libres.map((p) => p.nombre).join(', ')} · no más de ${tope} a la vez`;
 }
 
 /** `[ICR.PB.4]` Un anaquel del tablero con lo del preconteo (el servidor lo manda desde PB.4; una API vieja, no). */
@@ -277,4 +406,49 @@ export function textoDelSelloRoto(d: DestinoDelSelloRoto, code: string): string 
 export function renglonesSiSePuedeRecontar(rc: Estado13['recuento_completo'] | null | undefined, userId: string): number | null {
   if (!rc || rc.automatico) return null;
   return rc.elegibles.find((x) => x.user_id === userId)?.renglones ?? null;
+}
+
+// ── `[ICR.13+13.E14]` La excepción a «quien contó algo no lo recuenta» ─────────────────────────────────────────────
+// Edgar, 2026-12-08: «si no existe más gente disponible, hacer la excepción» y «yo autorizo la excepción». El panel dice qué
+// recuento no tiene quién lo haga y, al supervisor del folio o al capitán, le deja autorizar a una persona que lo contó.
+
+const NOMBRE_DE_UNA_TAREA: Record<string, string> = {
+  tercer_conteo: 'Tercer conteo',
+  dirigido: 'Recuento dirigido',
+  busqueda: 'Búsqueda',
+  muestra: 'Muestra',
+  escalamiento: 'Recuento de escalado',
+  recuento_completo: 'Recuento completo',
+  anaquel: 'Recuento de anaquel',
+  barrido: 'Barrido',
+};
+
+/** El nombre de UNA tarea (en singular). Un tipo que el servidor agregue después se dice tal cual. */
+export function nombreDeUnaTarea(tipo: string): string {
+  return NOMBRE_DE_UNA_TAREA[tipo] ?? tipo;
+}
+
+export interface AtoradaDelPanel {
+  tarea_id: string;
+  /** «Recuento dirigido · Chocolate grande · TE048»: qué es y dónde, sin ids. */
+  titulo: string;
+  candidatos: { user_id: string; nombre: string }[];
+  /** A quién ya se le autorizó, por nombre; vacío si a nadie. */
+  autorizados: string;
+}
+
+/** Los recuentos sin quién los haga, en el orden de la fila. Lo que no tiene nombre lo dice. */
+export function atoradasDelPanel(atoradas: Estado13['atoradas'] | null | undefined): AtoradaDelPanel[] {
+  return (atoradas ?? []).map((a) => ({
+    tarea_id: a.tarea_id,
+    titulo: [nombreDeUnaTarea(a.tipo), a.que].filter(Boolean).join(' · '),
+    candidatos: a.candidatos.map((c) => ({ user_id: c.user_id, nombre: c.nombre || 'Sin nombre' })),
+    autorizados: a.autorizados.map((c) => c.nombre || 'Sin nombre').join(', '),
+  }));
+}
+
+/** Una excepción autorizada, en una línea: quién recuenta qué, quién lo autorizó y por qué (la hora la pone la plantilla). */
+export function textoDeExcepcion(x: Pick<Excepcion13, 'nombre' | 'tipo' | 'que' | 'por_nombre' | 'motivo'>): string {
+  const que = [nombreDeUnaTarea(x.tipo), x.que].filter(Boolean).join(' · ');
+  return `${x.nombre || 'Sin nombre'} recuenta lo que contó (${que}). Autorizó ${x.por_nombre || 'sin nombre'}: ${x.motivo}`;
 }

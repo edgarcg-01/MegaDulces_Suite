@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+/**
+ * `[MET.PRECEDENTE.13]` (ADR-134 D5) **El sello exige la batería del inventario: lo rojo no llega a prod.**
+ *
+ * `sellar` mueve `ci-green`, y `ci-green` es lo único que el vigía despliega. Hasta el 2026-12-09 dependía sólo
+ * de `build` + `secret-scan`: la batería «Inventario contra Postgres real» terminó en rojo en 51 de las 83
+ * corridas de `main` del 7 al 9 de diciembre, y todo eso llegó a producción igual, con el inventario de una
+ * sucursal en curso. Esta compuerta lee `ci.yml` y exige:
+ *
+ *   1. `sellar` necesita `build`, `secret-scan` y `pruebas-inventario`, y no corre si alguno falla;
+ *   2. ni el job de la batería ni su paso «La compuerta del inventario» llevan `continue-on-error`;
+ *   3. ese paso corre `check-pruebas-del-inventario.js`, no termina en `|| true` y, como entuba a `tee`, lleva
+ *      `shell: bash` (sin él GitHub usa `bash -e` sin `pipefail` y el código que cuenta es el de `tee`, siempre 0:
+ *      así estuvo en verde con 19 saltadas y rojas el job que esta compuerta protege).
+ *
+ * Corre dentro de `build`, que el sello ya exige: si alguien saca la batería del `needs`, lo que se pone rojo es
+ * justo lo que frena el sello. Sin dependencias (el YAML se lee como texto: sólo dos bloques, con su sangría).
+ *
+ *   node scripts/check-sello-exige.js [ruta/a/ci.yml]
+ *   node scripts/check-sello-exige.js --self        # prueba negativa: cada regla se rompe a propósito
+ */
+const fs = require('fs');
+const path = require('path');
+
+const CI = path.join(__dirname, '..', '.github', 'workflows', 'ci.yml');
+const EXIGE = ['build', 'secret-scan', 'pruebas-inventario'];
+
+function bloque(lineas, job) {
+  const i = lineas.findIndex((l) => l === `  ${job}:`);
+  if (i < 0) return null;
+  let j = i + 1;
+  while (j < lineas.length && !/^ {0,2}\S/.test(lineas[j])) j++;
+  return lineas.slice(i, j);
+}
+
+function needsDe(b) {
+  const k = b.findIndex((x) => /^ {4}needs:/.test(x));
+  if (k < 0) return [];
+  if (b[k].includes('[')) return b[k].replace(/^[^[]*\[/, '').replace(/\].*$/, '').split(',').map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  for (let m = k + 1; m < b.length && /^ {6}- /.test(b[m]); m++) out.push(b[m].replace(/^ {6}- /, '').trim());
+  return out;
+}
+
+function revisar(texto) {
+  const lineas = texto.split(/\r?\n/);
+  const errores = [];
+  const sellar = bloque(lineas, 'sellar');
+  if (!sellar) errores.push('⛔ no hay job `sellar`');
+  else {
+    const needs = needsDe(sellar);
+    for (const n of EXIGE) if (!needs.includes(n)) errores.push(`⛔ \`sellar\` no necesita \`${n}\`: su rojo llega a prod (needs: ${needs.join(', ') || 'nada'})`);
+    const si = sellar.find((x) => /^ {4}if:/.test(x)) || '';
+    if (/always\(\)|failure\(\)|cancelled\(\)/.test(si)) errores.push(`⛔ \`sellar\` corre aunque falle lo que necesita: ${si.trim()}`);
+  }
+  const inv = bloque(lineas, 'pruebas-inventario');
+  if (!inv) errores.push('⛔ no hay job `pruebas-inventario`');
+  else {
+    if (inv.some((x) => /^\s*continue-on-error:\s*(true|\$\{\{)/.test(x))) errores.push('⛔ `pruebas-inventario` lleva continue-on-error: su rojo no frenaría el sello');
+    const k = inv.findIndex((x) => /^ {6}- name: La compuerta del inventario\s*$/.test(x));
+    if (k < 0) errores.push('⛔ falta el paso «La compuerta del inventario»: sin él, el job no lee el reporte de vitest');
+    else {
+      const paso = [inv[k]];
+      for (let m = k + 1; m < inv.length && !/^ {6}- /.test(inv[m]); m++) paso.push(inv[m]);
+      const t = paso.filter((x) => !/^\s*#/.test(x)).join('\n');
+      if (!/check-pruebas-del-inventario\.js/.test(t)) errores.push('⛔ el paso de la compuerta no corre check-pruebas-del-inventario.js');
+      if (/\|\|\s*(true|:)\s*$/m.test(t)) errores.push('⛔ el paso de la compuerta del inventario termina en `|| true`: su rojo no cuenta');
+      if (/\|\s*tee\b/.test(t) && !/^ {8}shell:\s*bash\s*$/m.test(t)) errores.push('⛔ el paso de la compuerta entuba a `tee` sin `shell: bash`: el código que cuenta sería el de `tee`');
+    }
+  }
+  return errores;
+}
+
+function autoprueba() {
+  const real = fs.readFileSync(CI, 'utf8');
+  const casos = [
+    ['CONTROL: el ci.yml de hoy', (t) => t, 0],
+    ['sin la batería en el needs del sello', (t) => t.replace(/(\n  sellar:\n(?: {4}.*\n)*? {4}needs: \[)([^\]]*)\]/, (_, a, b) => `${a}${b.split(',').map((s) => s.trim()).filter((s) => s !== 'pruebas-inventario').join(', ')}]`), 1],
+    ['el sello corre con always()', (t) => t.replace(/(\n  sellar:\n(?: {4}.*\n)*? {4}if: \$\{\{ )/, '$1always() && '), 1],
+    ['continue-on-error en el job de la batería', (t) => t.replace('\n  pruebas-inventario:\n', '\n  pruebas-inventario:\n    continue-on-error: true\n'), 1],
+    ['|| true en el paso de la compuerta', (t) => t.replace(/(- name: La compuerta del inventario\n(?: {8}.*\n)*? {8}run: [^\n]*)/, '$1 || true'), 1],
+    ['sin shell: bash en el paso de la compuerta', (t) => t.replace(/(- name: La compuerta del inventario\n(?: {8}.*\n)*?) {8}shell: bash\n/, '$1'), 1],
+    ['sin el paso de la compuerta', (t) => t.replace('- name: La compuerta del inventario\n', '- name: Otra cosa\n'), 1],
+  ];
+  let mal = 0;
+  for (const [nombre, mutar, rojas] of casos) {
+    const t = mutar(real);
+    const errs = revisar(t);
+    const ok = rojas === 0 ? errs.length === 0 : errs.length >= 1 && t !== real;
+    if (!ok) mal++;
+    console.log(`${ok ? '✓' : '✗'} ${nombre}: ${errs.length} rojo(s)${t === real && rojas ? ' — ⛔ la mutación no cambió nada' : ''}${errs.length ? ` · ${errs[0]}` : ''}`);
+  }
+  console.log(mal ? `⛔ ${mal} caso(s) de la prueba negativa no dieron lo esperado` : '✓ la compuerta del sello dice que no cuando debe');
+  return mal === 0;
+}
+
+if (process.argv.includes('--self')) process.exit(autoprueba() ? 0 : 1);
+const ruta = process.argv.slice(2).find((a) => !a.startsWith('--')) || CI;
+const errores = revisar(fs.readFileSync(ruta, 'utf8'));
+if (errores.length) {
+  for (const e of errores) console.log(e);
+  console.log('Lo rojo no llega a prod: el sello (`ci-green`) tiene que esperar la batería del inventario (ADR-134 D5).');
+  process.exit(1);
+}
+console.log(`✓ el sello exige ${EXIGE.join(' + ')}, y la batería no se puede saltar`);

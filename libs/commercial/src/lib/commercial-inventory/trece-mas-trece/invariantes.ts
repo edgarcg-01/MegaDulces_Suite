@@ -234,6 +234,8 @@ export function verificarReglas(
   const contaronAnaquel = new Map<string, Set<Persona>>();
   const vio = new Set<string>();
   const tareas = new Map<string, Extract<Evento, { e: 'tarea' }>['tarea']>();
+  /** `[ICR.13+13.E14]` `tarea|persona` a quien el supervisor (o el capitán) le levantó la regla 5, ANTES de que la hiciera. */
+  const autorizadas = new Set<string>();
   const agrega = <K>(m: Map<K, Set<Persona>>, k: K, p: Persona) => {
     const s = m.get(k) ?? new Set<Persona>();
     s.add(p);
@@ -244,7 +246,8 @@ export function verificarReglas(
     const t = tareas.get(tareaId);
     if (!t) return add(5, `#${i} ${accion} de una tarea que no existe: ${tareaId}`);
     const contaron = t.renglon ? contaronRenglon.get(t.renglon) : t.tipo === 'barrido' ? contaronAnaquel.get(t.anaquel ?? '') : t.sku ? contaronSku.get(t.sku) : undefined;
-    if (contaron?.has(por)) add(5, `#${i} ${por} ${accion} ${t.renglon ?? t.sku ?? t.anaquel}, que contó él (${t.tipo})`);
+    // ⭐ `[ICR.13+13.E14]` La regla 5 acepta UNA cosa: la excepción autorizada para esa tarea y esa persona, registrada antes.
+    if (contaron?.has(por) && !autorizadas.has(`${tareaId}|${por}`)) add(5, `#${i} ${por} ${accion} ${t.renglon ?? t.sku ?? t.anaquel}, que contó él (${t.tipo})`);
     if (t.sku && t.sku !== VACIO && vio.has(`${por}|${t.sku}`)) add(6, `#${i} ${por} ${accion} ${t.sku} después de ver el teórico (${t.tipo})`);
   };
 
@@ -329,6 +332,14 @@ export function verificarReglas(
       case 'tarea':
         tareas.set(ev.tarea.id, ev.tarea);
         break;
+      case 'excepcion_regla5': {
+        // `[ICR.13+13.E14]` Una excepción vale si nombra una tarea que existe, tiene motivo y no se la dio uno a sí mismo.
+        if (!tareas.has(ev.tarea)) add(5, `#${i} excepción para una tarea que no existe: ${ev.tarea}`);
+        else if (!String(ev.motivo ?? '').trim()) add(5, `#${i} excepción SIN motivo para ${ev.persona} en ${ev.tarea}`);
+        else if (ev.por === ev.persona) add(5, `#${i} ${ev.por} se autorizó a sí mismo la excepción de ${ev.tarea}`);
+        else autorizadas.add(`${ev.tarea}|${ev.persona}`);
+        break;
+      }
       case 'tomar':
         revisarQuien(i, ev.por, ev.tarea, 'tomó');
         break;
@@ -375,6 +386,14 @@ export function verificarReglas(
     }
   }
   return v;
+}
+
+/**
+ * ⭐ `[ICR.13+13.E14]` Las excepciones a la regla 5 que registra la bitácora, en orden: quién autorizó, a quién, qué tarea,
+ * cuándo y por qué. Es lo que el acta tiene que decir; se lee de los eventos, igual que las reglas.
+ */
+export function excepcionesDeLaBitacora(bitacora: readonly Evento[]): Extract<Evento, { e: 'excepcion_regla5' }>[] {
+  return bitacora.filter((ev): ev is Extract<Evento, { e: 'excepcion_regla5' }> => ev.e === 'excepcion_regla5').map((ev) => ({ ...ev }));
 }
 
 /** Regla 8 (y la 2 al firmar): la firma «cumple» sólo con las cinco condiciones medidas y cumplidas. */

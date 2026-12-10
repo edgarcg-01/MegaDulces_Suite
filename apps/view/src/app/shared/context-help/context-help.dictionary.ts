@@ -1843,6 +1843,22 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  bancos_efectivo_tienda: {
+    title: 'Efectivo de las tiendas',
+    intro: 'Cada tienda deposita el efectivo de su venta con una referencia de seis dígitos: su clave, el mes y el día de la venta, sin espacios. La venta del 11 de diciembre de la tienda 06 se deposita con 061211, aunque se deposite el 12. Con esa referencia la Suite sabe de qué tienda y de qué día es cada depósito.',
+    groups: [
+      {
+        heading: 'Cómo leerla',
+        entries: [
+          { term: 'Con la referencia de la tienda', def: 'Depósitos en efectivo cuya referencia dice una tienda que existe y un día de venta de 0 a 7 días antes del depósito. Cualquier otro número del banco no cuenta.' },
+          { term: 'Sin referencia', def: 'Depósitos en efectivo que no traen la referencia: de una tienda que todavía no la escribe, o de un cliente. No se sabe de qué tienda son.' },
+          { term: 'Cobro de la tienda', def: 'El cobro (U-A-5) que la tienda tecleó en Kepler por el mismo importe, en la misma cuenta, hasta 3 días antes o después. Si dice otra tienda u otro día que la referencia, uno de los dos está mal.' },
+          { term: 'No cuadra', def: 'El día de venta cuyo depósito no es el efectivo que espera su arqueo, o cuyo arqueo no tiene ese día. Cuenta sólo los depósitos del mes que se está viendo.' },
+        ],
+      },
+    ],
+  },
+
   bancos_cobros_terminal: {
     title: 'Cobros de tarjeta de las tiendas',
     intro: 'Cada venta con tarjeta de una tienda llega al banco como uno o varios depósitos de la terminal, uno o varios días después. En Kepler, ese dinero se registra como un cobro (U-A-5) aplicado al corte de caja de la tienda. Hoy lo teclea la tienda; la Suite puede escribirlo sola cuando el banco y el arqueo del POS prueban juntos, al centavo, de qué día de venta es cada depósito.',
@@ -3514,7 +3530,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
   // [CSU.42] Anexo TF: la pestaña «Tickets sin factura» y su conversión a factura no fiscal (UD1201, ADR-129).
   'tickets-sin-factura': {
     title: 'Tickets sin factura',
-    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día, los tickets de más de 3 días que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno.',
+    // [CSU.45] Desde el 2026-12-07 se ven también los del día en curso: el límite es el corte cerrado, no 3 días.
+    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día —el de hoy incluido—, los tickets que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno en cuanto su corte de caja está cerrado.',
     groups: [
       {
         heading: 'Qué es cada ticket',
@@ -3523,7 +3540,9 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
           { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
           { term: 'Sin costo estándar', def: 'Se podría convertir, pero un producto no tiene costo estándar en la ficha de la sucursal en Kepler (o la sucursal no tiene su ficha). La factura no fiscal lleva el costo de cada producto, y la Suite no escribe uno inventado. El ticket dice qué producto es; se convierte en cuanto la ficha tenga su costo.' },
-          { term: 'Espera su global', def: 'Tickets de los últimos 3 días: la factura global del día todavía puede salir (en 2026 siempre salió a más tardar 2 días después).' },
+          { term: 'Corte por confirmar', def: 'Su corte de caja todavía no está cerrado en Kepler (lo normal en los tickets del día), o no se identificó uno solo. Se convierte en cuanto el corte cierra.' },
+          { term: 'Del día en curso', def: 'Se pueden convertir en cuanto su corte cierra, sin esperar la factura global del día. Lo que se convierte ya no entra a esa global: Kepler no ofrece en «Docto previo» un ticket que una factura viva ya cubre.' },
+          { term: 'Fecha posterior a hoy', def: 'Kepler le puso al ticket una fecha que todavía no llega. No se convierte: se revisa en Kepler.' },
         ],
       },
       {

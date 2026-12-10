@@ -5,7 +5,7 @@
  * funciones puras, así cada hijo importa lo que necesita sin acoplarse al shell.
  */
 
-export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'terminal' | 'tarjeta' | 'ingresos' | 'cuentas' | 'admin';
+export type BankView = 'cierre' | 'estados' | 'movimientos' | 'concentrado' | 'conciliacion' | 'contpaqi' | 'cuadre' | 'comisiones' | 'traspasos' | 'terminal' | 'efectivo' | 'tarjeta' | 'ingresos' | 'cuentas' | 'admin';
 export type BankAdminTab = 'catalogo' | 'cuentas';
 
 export const MONTHS_ES: Record<string, string> = {
@@ -81,6 +81,8 @@ export const WORK_VIEWS: { key: BankView; label: string; icon: string; grupo: Ba
   { key: 'traspasos', label: 'Traspasos', icon: 'pi pi-arrow-right-arrow-left', grupo: 'kepler' },
   // [CB.104] El cobro de la venta con tarjeta de cada tienda (U-A-5): la Suite lo escribe solo en Kepler.
   { key: 'terminal', label: 'Cobros de tarjeta', icon: 'pi pi-receipt', grupo: 'kepler' },
+  // [CB.132.1] El efectivo de cada tienda, leído por la referencia con que deposita (sólo lee; D1, Edgar 2026-12-10).
+  { key: 'efectivo', label: 'Efectivo de tienda', icon: 'pi pi-money-bill', grupo: 'kepler' },
   // [CB.113] Las compras con la tarjeta empresarial (gasolina y casetas): lo completo se escribe solo; aquí, lo que espera.
   { key: 'tarjeta', label: 'Compras con tarjeta', icon: 'pi pi-shopping-cart', grupo: 'kepler' },
   { key: 'concentrado', label: 'Concentrado', icon: 'pi pi-table', grupo: 'mas' },

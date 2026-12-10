@@ -326,6 +326,63 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(g)).not.toContain('Beto · contando');
   });
 
+  // ─── [ICR.13+13.E8] Ayudando en otro anaquel · [ICR.13+13.COMIDA] Libre para ir a comer ─────────────────────────────
+  /** Claudia ayuda en el nivel 3 de BR01 (de Beto); David no trae nada y acaba de cerrar; Rosa y Raúl traen un recuento. */
+  const conLaMano = (cambios: { recuentos?: { user_id: string; tomados: number }[] } = {}) => ({
+    ...tablero,
+    en_la_mano: {
+      niveles: [{ user_id: 'c3', aisle_id: 'a1', code: 'BR01', pass: 1, bin_id: 'b13', bin_code: 'BR013', nivel: 3, desde: hace(5) }],
+      recuentos: cambios.recuentos ?? [{ user_id: 'r1', tomados: 1 }, { user_id: 'r2', tomados: 1 }],
+      cierres: [{ user_id: 'c4', ultimo: hace(2) }, { user_id: 'c3', ultimo: hace(20) }],
+    },
+  });
+  const conClaudiaYDavid = (status = 'counting') =>
+    estado({
+      folio: { id: ID, folio: 'INV-2026-00042', status, sucursal: 'La Piedad Abastos', es_prueba: true },
+      contadores: [...estado().contadores, { user_id: 'c3', nombre: 'Claudia', termino: null }, { user_id: 'c4', nombre: 'David', termino: null }],
+    });
+
+  it('[E8] quien la cola mandó a ayudar dice anaquel y nivel, no «sin anaquel»', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano() });
+    const t = texto(f);
+    expect(t).toContain('Claudia · ayudando en BR01 · nivel 3');
+    expect(t).not.toContain('Claudia · sin anaquel');
+    expect(t).toContain('Beto · contando BR01');
+    expect(t).toContain('Rosa · recontando');
+  });
+
+  it('[E8] quien terminó y recuenta lo ajeno dice las dos cosas; quien terminó sin nada, sólo la hora', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano({ recuentos: [{ user_id: 'c1', tomados: 1 }] }) });
+    expect(texto(f)).toMatch(/Ana · terminó \d\d:\d\d · recontando/);
+    TestBed.resetTestingModule();
+    const g = await montar({ e: conClaudiaYDavid(), b: conLaMano() });
+    expect(texto(g)).toMatch(/Ana · terminó \d\d:\d\d(?! ·)/);
+  });
+
+  it('[COMIDA] quien no trae nada y ya cerró algo: «libre · puede ir a comer», y arriba de las personas una línea', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano() });
+    const t = texto(f);
+    expect(t).toContain('David · libre · puede ir a comer');
+    // En el folio: Beto, Claudia, David, Rosa y Raúl (Ana ya terminó) → una de cada tres = 1.
+    expect(t).toContain('Buen momento para mandar a comer a: David · no más de 1 a la vez');
+    expect(t.indexOf('Buen momento')).toBeLessThan(t.indexOf('Contadores ·'));
+    expect(t.indexOf('El acta')).toBeLessThan(t.indexOf('Buen momento'));
+  });
+
+  it('⛔ [COMIDA] CONTROL: con un recuento tomado nadie la manda a comer; sin tablero o con el folio cerrado, tampoco', async () => {
+    const f = await montar({ e: conClaudiaYDavid(), b: conLaMano({ recuentos: [{ user_id: 'r1', tomados: 1 }, { user_id: 'r2', tomados: 1 }, { user_id: 'c4', tomados: 1 }] }) });
+    expect(texto(f)).toContain('David · recontando');
+    expect(texto(f)).not.toContain('puede ir a comer');
+    expect(texto(f)).not.toContain('Buen momento');
+    TestBed.resetTestingModule();
+    const g = await montar({ e: conClaudiaYDavid(), errorTablero: true });
+    expect(texto(g)).not.toContain('puede ir a comer');
+    expect(texto(g)).toContain('David · sin terminar');
+    TestBed.resetTestingModule();
+    const h = await montar({ e: conClaudiaYDavid('ready_to_reconcile'), b: conLaMano() });
+    expect(texto(h)).not.toContain('Buen momento');
+  });
+
   // ─── [ICR.PB.4] El preconteo de bodega ─────────────────────────────────────────────────────────────────────────────
   const enPreconteo = () => estado({ folio: { id: ID, folio: 'INV-2026-00042', status: 'open', sucursal: 'La Piedad Abastos', es_prueba: false } });
   const tableroPreconteo = {
@@ -612,14 +669,29 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
   // ── [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez ─────────────────────────────
   const actaQueCumple = (): Estado13['acta'] => ({
     cumple: true,
-    condiciones: [1, 2, 3, 4, 5].map((numero) => ({ numero, nombre: `Condición ${numero}`, medida: true, cumple: true, detalle: 'bien' })),
+    condiciones: ([1, 2, 3, 4, 5] as const).map((numero) => ({ numero, nombre: `Condición ${numero}`, medida: true, cumple: true, detalle: 'bien' })),
     exactitud: { medida: true, inferior: 0.97, verificados: 13, sin_verificar: 0, universo: 13, muestra: { aciertos: 13, revisados: 13 } },
   });
   const sinFirmar = (o: Partial<NonNullable<Estado13['firma']>> = {}): NonNullable<Estado13['firma']> => ({
-    firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: true, motivo: null, capitan: 'Carlos', ...o,
+    firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: true, motivo: null, capitan: 'Carlos',
+    puede_firmar_con_salvedades: false, con_salvedades: false, salvedades: null, ...o,
   });
   const firmada: NonNullable<Estado13['firma']> = {
     firmada: true, firmado_por: 'Edgar', firmado_en: '2026-12-08T18:30:00.000Z', como: 'direccion', puede_firmar: false, motivo: null, capitan: 'Carlos',
+    puede_firmar_con_salvedades: false, con_salvedades: false, salvedades: null,
+  };
+  // [ICR.13+13.F.S] Dirección, con el acta que no cumple: puede cerrarla escribiendo por qué.
+  const SALV = 'Se cierra sin los recuentos pendientes; lo no recontado se queda como Kepler.';
+  const conSalvedades = (): NonNullable<Estado13['firma']> =>
+    sinFirmar({ puede_firmar: false, motivo: 'El acta todavía no cumple sus 5 condiciones.', puede_firmar_con_salvedades: true });
+  const firmadaConSalvedades: NonNullable<Estado13['firma']> = { ...firmada, con_salvedades: true, salvedades: SALV };
+  // El campo recién abierto recibe de ngModel su valor inicial un microtask después del render: se espera antes de teclear.
+  const escribir = async (f: { nativeElement: HTMLElement; detectChanges: () => void; whenStable: () => Promise<unknown> }, valor: string): Promise<void> => {
+    await f.whenStable();
+    const area = f.nativeElement.querySelector('#t13-salv-in') as HTMLTextAreaElement;
+    area.value = valor;
+    area.dispatchEvent(new Event('input'));
+    f.detectChanges();
   };
 
   it('[F] con el acta que cumple y quien puede firmar: «Firmar el acta» pide confirmar, y con doble toque manda UNA firma y relee', async () => {
@@ -649,6 +721,113 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(t).toContain('acta firmada'); // el estado del folio, en palabras (no «ready_to_reconcile»)
     expect(t).not.toContain('ready_to_reconcile');
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
+  });
+
+  // [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste: sólo lo confirmado mueve Kepler.
+  const firmado = (cierre: NonNullable<Estado13['cierre']>, status = 'ready_to_reconcile'): Estado13 =>
+    estado({ folio: { ...estado().folio, status }, acta: actaQueCumple(), firma: firmada, cierre });
+  const CERRADO = { folio: 'INV-2026-00042', status: 'reconciled' as const, ajustan: 482, confirmados: 797, salvedades: 1634, por_clase: {}, neto_sin_iva: 0, sin_costo: 0, terceros_releidos: { con_bodega: 0, tal_cual: 0, ambiguos: 0 } };
+
+  // [O15.3] Al abrir la confirmación, el servidor simula las dos formas (sin escribir) y la persona escoge una.
+  const SIM_CONFIRMADO = { ...CERRADO, status: 'ready_to_reconcile' as const, simulado: true, modo: 'solo_confirmado' as const, neto_sin_iva: 27167.4 };
+  const SIM_TAL = {
+    ...CERRADO, status: 'ready_to_reconcile' as const, simulado: true, modo: 'tal_cual' as const, ajustan: 1612, neto_sin_iva: -240512.3,
+    por_clase: { DV: 8, CX: 180 }, mueven_por_clase: { D: { productos: 760, neto_sin_iva: -241482, sin_costo: 66 } },
+  };
+  /** Abre la confirmación y contesta las dos simulaciones; devuelve las peticiones para revisar su cuerpo. */
+  const abrirYSimular = (f: { nativeElement: HTMLElement; detectChanges(): void }, tal: unknown = SIM_TAL, error?: { status: number; body: unknown }) => {
+    boton(f, 'Cerrar con ajuste')!.click();
+    f.detectChanges();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/cerrar`));
+    expect(rs.map((r) => r.request.body)).toEqual([{ modo: 'solo_confirmado', simular: true }, { modo: 'tal_cual', simular: true }]);
+    rs[0].flush(SIM_CONFIRMADO);
+    if (error) rs[1].flush(error.body, { status: error.status, statusText: 'Conflict' });
+    else rs[1].flush(tal);
+    f.detectChanges();
+  };
+  const radio = (f: { nativeElement: HTMLElement; detectChanges(): void }, modo: string) => f.nativeElement.querySelector(`input#t13-modo-${modo}`) as HTMLInputElement;
+
+  it('[O15] con el acta firmada, «Cerrar con ajuste» pide escoger cómo y con doble toque manda UN cierre y relee', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    expect(texto(f)).not.toContain('Falta el ajuste en Kepler.');
+    abrirYSimular(f);
+    // Lo que mueve cada forma, en palabras, con su base.
+    const t = texto(f);
+    expect(t).toContain('Sólo lo confirmado');
+    expect(t).toContain('Cambian en Kepler 482 productos: +$27,167 sin IVA.');
+    expect(t).toContain('Tal cual salió el inventario');
+    expect(t).toContain('Cambian en Kepler 1,612 productos: -$240,512 sin IVA.');
+    expect(t).toContain('A cero, 760 productos que nadie encontró.');
+    expect(t).toContain('Se quedan como Kepler 8 productos que se vendieron después del corte y 180 productos con diferencia de más de 50 %.');
+    expect(t).toContain('El folio no se reabre.');
+    // ⛔ Ninguna forma viene escogida: sin escoger no se cierra.
+    const si = boton(f, 'Cerrar ahora')!;
+    expect(si.disabled).toBe(true);
+    radio(f, 'tal_cual').click();
+    f.detectChanges();
+    expect(si.disabled).toBe(false);
+    si.click();
+    si.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/cerrar`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({ modo: 'tal_cual' });
+    rs[0].flush(CERRADO);
+    expect(responder('/trece/estado', firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).toContain('Folio cerrado. Lo que no pasó al ajuste se quedó como Kepler.');
+    const liga = f.nativeElement.querySelector('a.t13-v-liga') as HTMLAnchorElement;
+    expect(liga.getAttribute('href')).toBe(`/almacen/inventory/sessions/${ID}/ajuste`);
+    expect(boton(f, 'Cerrar con ajuste')).toBeUndefined();
+  });
+
+  it('[O15] «Todavía no» no cierra; y si el servidor lo rechaza, se dice y se relee', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    abrirYSimular(f);
+    boton(f, 'Todavía no')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/trece/cerrar')).length).toBe(0);
+    abrirYSimular(f);
+    // Al volver a abrir, la forma escogida antes no se queda puesta.
+    expect(boton(f, 'Cerrar ahora')!.disabled).toBe(true);
+    radio(f, 'solo_confirmado').click();
+    f.detectChanges();
+    boton(f, 'Cerrar ahora')!.click();
+    http.expectOne((r) => r.url.endsWith('/trece/cerrar')).flush({ code: 'FOLIO_YA_CERRADO', message: 'El folio INV-2026-00042 ya está cerrado.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).toContain('Folio cerrado.');
+  });
+
+  it('⛔ [O15.3] si no se puede calcular «tal cual», se dice y esa forma no se puede escoger', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: true, motivo: null }) });
+    abrirYSimular(f, undefined, {
+      status: 409,
+      body: { code: 'CIERRE_VENTA_NO_MEDIDA', message: 'No se sabe qué se vendió después del corte: no han llegado tickets de la tienda posteriores al corte. Puedes cerrar con «Sólo lo confirmado».' },
+    });
+    expect(texto(f)).toContain('No se sabe qué se vendió después del corte');
+    expect(radio(f, 'tal_cual').disabled).toBe(true);
+    radio(f, 'tal_cual').click();
+    f.detectChanges();
+    expect(boton(f, 'Cerrar ahora')!.disabled).toBe(true);
+    // Control: la otra forma sí se escoge.
+    radio(f, 'solo_confirmado').click();
+    f.detectChanges();
+    expect(boton(f, 'Cerrar ahora')!.disabled).toBe(false);
+  });
+
+  it('[O15] quien no puede cerrar lee quién sí, sin botón; y sin la clave de supervisar no se le ofrece una liga que lo rebotaría', async () => {
+    const f = await montar({ e: firmado({ cerrado: false, puede_cerrar: false, motivo: 'El folio lo cierra Dirección o quien concilia inventarios.' }) });
+    expect(texto(f)).toContain('El folio lo cierra Dirección o quien concilia inventarios.');
+    expect(boton(f, 'Cerrar con ajuste')).toBeUndefined();
+    TestBed.resetTestingModule();
+    const g = await montar({ e: firmado({ cerrado: true, puede_cerrar: false, motivo: null }, 'reconciled'), permisos: { COMMERCIAL_INVENTORY_SUPERVISAR: false, COMMERCIAL_INVENTORY_FIRMAR_ACTA: true } });
+    expect(texto(g)).toContain('El ajuste para Kepler lo genera quien concilia inventarios.');
+    expect(g.nativeElement.querySelector('a.t13-v-liga')).toBeNull();
   });
 
   it('[F] «Todavía no» no firma', async () => {
@@ -686,6 +865,111 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(f)).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos');
     expect(texto(f)).not.toContain('El acta todavía no cumple sus 5 condiciones.');
     expect(boton(f, 'Firmar el acta')).toBeUndefined();
+    expect(boton(f, 'Firmar con salvedades')).toBeUndefined(); // el capitán, o quien no tiene la clave de Dirección
+  });
+
+  it('⭐ [F.S] Dirección cierra el acta que no cumple: escribe por qué, «Firmar ahora» espera 10 letras, y con doble toque manda UNA firma con su texto', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    expect(texto(f)).toContain('Falta: Recuentos, búsquedas y terceros conteos resueltos'); // lo primero sigue siendo lo que falta
+    expect(boton(f, 'Firmar el acta')).toBeUndefined();
+    // Una sola acción principal: el tercer conteo va primero y la firma con salvedades después, en secundario.
+    const botones = [...f.nativeElement.querySelectorAll('button')].map((b) => (b.textContent ?? '').trim());
+    expect(botones.indexOf('Hacer un tercer conteo')).toBeGreaterThanOrEqual(0);
+    expect(botones.indexOf('Hacer un tercer conteo')).toBeLessThan(botones.indexOf('Firmar con salvedades'));
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/acta/firmar')).length).toBe(0); // abrir sólo pregunta
+    expect(boton(f, 'Hacer un tercer conteo')).toBeUndefined(); // con el campo abierto, «Firmar ahora» es la única principal
+    expect(texto(f)).toContain('Por qué se cierra sin cumplir');
+    expect(texto(f)).toContain('Faltan 10 letras.');
+    expect(texto(f)).toContain('Se cierra el conteo y lo que falta queda escrito en el acta. No cambia la existencia.');
+    expect((f.nativeElement.querySelector('#t13-salv-in') as HTMLElement).getAttribute('aria-describedby')).toBe('t13-salv-ayuda');
+    expect(boton(f, 'Firmar ahora')!.disabled).toBe(true); // sin texto
+    await escribir(f, '   corto     '); // 5 letras con espacios a las orillas: el servidor las quita, aquí también
+    expect(texto(f)).toContain('Faltan 5 letras.');
+    expect(boton(f, 'Firmar ahora')!.disabled).toBe(true);
+    await escribir(f, `  ${SALV}  `);
+    const si = boton(f, 'Firmar ahora')!;
+    expect(si.disabled).toBe(false);
+    si.click();
+    si.click();
+    const rs = http.match((r) => r.url.endsWith(`/counts/${ID}/trece/acta/firmar`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.body).toEqual({ salvedades: SALV });
+    rs[0].flush(firmadaConSalvedades);
+    expect(responder('/trece/estado', estado({ folio: { ...estado().folio, status: 'ready_to_reconcile' }, firma: firmadaConSalvedades }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    const t = texto(f);
+    expect(t).toContain('Acta firmada con salvedades por Edgar (Dirección)');
+    expect(t).toContain(`Salvedades: ${SALV}`);
+    expect(t).toContain('Falta el ajuste en Kepler.');
+    expect(boton(f, 'Firmar con salvedades')).toBeUndefined();
+    // ⛔ Con el conteo cerrado, la pantalla no ofrece lo que el servidor rechaza ni dice que algo «espera».
+    expect(t).toContain('Acta cerrada con salvedades');
+    expect(t).not.toContain('Falta: Recuentos');
+    expect(t).toContain('acta firmada con salvedades'); // el encabezado
+    expect(boton(f, 'Hacer un tercer conteo')).toBeUndefined(); // hay un tercer conteo pendiente y quien mira es supervisor
+    expect(boton(f, 'Soltar tarea')).toBeUndefined(); // hay una tomada hace 40 minutos
+    expect(t).toContain('Quedó sin hacer · 4');
+    expect(t).toContain('1 sin hacer · 0 hechas');
+    expect(t).not.toContain('Lo que espera');
+    expect(t).not.toContain('Tareas que esperan');
+    expect(t).not.toContain('Tomadas hace más de');
+    expect(t).toContain('Queda registrado que lo viste.');
+    expect(t).not.toContain('su tercer conteo lo hará otro supervisor');
+  });
+
+  it('⛔ [F.S] si el acta pasa a cumplir con el campo abierto, la firma de siempre no manda las salvedades ni se anuncia con ellas', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    await escribir(f, SALV);
+    boton(f, 'Actualizar')!.click();
+    expect(responder('/trece/estado', estado({ acta: actaQueCumple(), firma: sinFirmar() }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('#t13-salv-in')).toBeNull(); // el campo se cerró: ya no hay a qué firmarle salvedades
+    boton(f, 'Firmar el acta')!.click();
+    f.detectChanges();
+    boton(f, 'Firmar ahora')!.click();
+    const rs = http.match((r) => r.url.endsWith('/acta/firmar'));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.body).toEqual({});
+    rs[0].flush(firmada);
+    responder('/trece/estado', estado({ folio: { ...estado().folio, status: 'ready_to_reconcile' }, acta: actaQueCumple(), firma: firmada }));
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).not.toContain('con salvedades');
+  });
+
+  it('[F.S] si el servidor la rechaza, lo escrito se queda para volver a intentar', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    await escribir(f, SALV);
+    boton(f, 'Firmar ahora')!.click();
+    http.expectOne((r) => r.url.endsWith('/acta/firmar')).flush({ code: 'MOTOR_NO_AL_DIA', message: 'El sistema no ha terminado de repartir los recuentos; vuelve a intentarlo en un minuto.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado({ firma: conSalvedades() }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect((f.nativeElement.querySelector('#t13-salv-in') as HTMLTextAreaElement).value).toBe(SALV);
+    expect(boton(f, 'Firmar ahora')!.disabled).toBe(false);
+  });
+
+  it('[F.S] «Todavía no» no firma', async () => {
+    const f = await montar({ e: estado({ firma: conSalvedades() }) });
+    boton(f, 'Firmar con salvedades')!.click();
+    f.detectChanges();
+    await escribir(f, SALV);
+    boton(f, 'Todavía no')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.endsWith('/acta/firmar')).length).toBe(0);
+    expect(boton(f, 'Firmar con salvedades')).toBeTruthy();
   });
 
   it('[F] una API de antes de la firma (sin «firma»): no se ofrece firmar', async () => {
@@ -721,5 +1005,94 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(f.nativeElement.querySelector('#t13-anaq')).toBeNull();
     // Montar no pidió ni el tablero ni la reserva (afterEach verifica que no quedó ninguna petición sin contestar).
     expect(http.match((r) => r.url.includes('/rack/board') || r.url.includes('/assignments')).length).toBe(0);
+  });
+
+  // ── [ICR.13+13.E14] La excepción a «quien contó algo no lo recuenta»: la autoriza el supervisor, una por una ──────────
+  const atorada = (o: Partial<NonNullable<Estado13['atoradas']>[number]> = {}): NonNullable<Estado13['atoradas']>[number] => ({
+    tarea_id: 't-ator', tipo: 'dirigido', que: 'Chocolate grande · TE048', candidatos: [{ user_id: 'c1', nombre: 'Ana' }], autorizados: [], ...o,
+  });
+
+  it('[E14] lo que nadie puede recontar dice qué es y dónde; con una sola persona que lo contó, se propone y se confirma: UNA petición, y relee', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada()], excepciones: [], puede_autorizar_excepcion: true }) });
+    expect(texto(f)).toContain('Sin quién lo recuente · 1');
+    expect(texto(f)).toContain('Recuento dirigido · Chocolate grande · TE048');
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Ana lo contó y podrá recontarlo. Queda en el acta.');
+    expect(http.match((r) => r.url.includes('/excepcion')).length).toBe(0);
+    const b = boton(f, 'Sí, autorizar')!;
+    b.click();
+    b.click();
+    const rs = http.match((r) => r.url.endsWith(`/${ID}/trece/recuento/t-ator/excepcion`));
+    expect(rs.length).toBe(1);
+    expect(rs[0].request.method).toBe('POST');
+    expect(rs[0].request.body).toEqual({ persona: 'c1' });
+    rs[0].flush({ tarea_id: 't-ator', tipo: 'dirigido', que: null, estado: 'pendiente', user_id: 'c1', nombre: 'Ana', por: 'u-sup', por_nombre: 'Sara', motivo: 'Sin más gente disponible', en: hace(0) });
+    expect(responder('/trece/estado', estado({ atoradas: [atorada({ candidatos: [], autorizados: [{ user_id: 'c1', nombre: 'Ana' }] })], puede_autorizar_excepcion: true }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(texto(f)).toContain('autorizado a Ana');
+    expect(boton(f, 'Autorizar excepción')).toBeUndefined();
+  });
+
+  it('[E14] con dos personas que lo contaron, pregunta quién; «No» no manda nada', async () => {
+    const dos = atorada({ candidatos: [{ user_id: 'c1', nombre: 'Ana' }, { user_id: 'c2', nombre: 'Beto' }] });
+    const f = await montar({ yo: 'u-sup', e: estado({ atoradas: [dos], puede_autorizar_excepcion: true }) });
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('¿Quién lo recuenta?');
+    boton(f, 'No')!.click();
+    f.detectChanges();
+    expect(http.match((r) => r.url.includes('/excepcion')).length).toBe(0);
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    boton(f, 'Beto')!.click();
+    f.detectChanges();
+    expect(texto(f)).toContain('Beto lo contó y podrá recontarlo.');
+    boton(f, 'Sí, autorizar')!.click();
+    expect(http.expectOne((r) => r.url.endsWith('/t-ator/excepcion')).request.body).toEqual({ persona: 'c2' });
+  });
+
+  it('⛔ [E14] NEGATIVA: sin el permiso del servidor no hay botón; sin nadie que lo contó lo dice; una API vieja no muestra nada', async () => {
+    let f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada()], puede_autorizar_excepcion: false }) });
+    expect(texto(f)).toContain('Sin quién lo recuente · 1');
+    expect(boton(f, 'Autorizar excepción')).toBeUndefined();
+    TestBed.resetTestingModule();
+    f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada({ candidatos: [] })], puede_autorizar_excepcion: true }) });
+    expect(texto(f)).toContain('nadie del equipo puede hacerlo');
+    expect(boton(f, 'Autorizar excepción')).toBeUndefined();
+    TestBed.resetTestingModule();
+    f = await montar({ yo: 'u-sup', e: estado() });
+    expect(texto(f)).not.toContain('Sin quién lo recuente');
+    expect(texto(f)).not.toContain('Excepciones autorizadas');
+  });
+
+  it('[E14] si el servidor la rechaza, se dice en palabras, vuelve al botón y relee', async () => {
+    const f = await montar({ yo: 'u-sup', e: estado({ atoradas: [atorada()], puede_autorizar_excepcion: true }) });
+    boton(f, 'Autorizar excepción')!.click();
+    f.detectChanges();
+    boton(f, 'Sí, autorizar')!.click();
+    http.expectOne((r) => r.url.endsWith('/excepcion')).flush({ code: 'HAY_QUIEN_LA_HAGA', message: 'Todavía hay quien puede hacerlo sin excepción.' }, { status: 409, statusText: 'Conflict' });
+    expect(responder('/trece/estado', estado({ atoradas: [atorada()], puede_autorizar_excepcion: true }))).toBe(1);
+    responder('/rack/board', tablero);
+    responder('/assignments', []);
+    f.detectChanges();
+    expect(boton(f, 'Autorizar excepción')).toBeTruthy();
+    expect(boton(f, 'Sí, autorizar')).toBeUndefined();
+  });
+
+  it('[E14] las excepciones autorizadas se leen con el acta: quién recuenta qué, quién lo autorizó, por qué y a qué hora', async () => {
+    const f = await montar({
+      yo: 'u-sup',
+      e: estado({
+        excepciones: [{ tarea_id: 't-ator', tipo: 'muestra', que: 'Chocolate grande · TE048', estado: 'hecha', user_id: 'c1', nombre: 'Ana', por: 'u-sup', por_nombre: 'Sara', motivo: 'Sin más gente disponible', en: '2026-12-08T18:30:00.000Z' }],
+      }),
+    });
+    const t = texto(f);
+    expect(t).toContain('Excepciones autorizadas · 1');
+    expect(t).toContain('Ana recuenta lo que contó (Muestra · Chocolate grande · TE048). Autorizó Sara: Sin más gente disponible · 12:30');
+    // Va dentro de la sección del acta.
+    expect(f.nativeElement.querySelector('.t13-acta')?.textContent).toContain('Excepciones autorizadas');
   });
 });

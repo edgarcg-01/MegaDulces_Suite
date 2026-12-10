@@ -41,7 +41,12 @@ const ACTIVOS = ['open', 'counting', 'review', 'ready_to_reconcile'];
 const HORAS_SIN_AVANZAR = 24;
 
 /** Una opción del selector de personas. */
-export interface OpcionPersona { label: string; value: string; }
+export interface OpcionPersona {
+  label: string;
+  value: string;
+  /** `[ICR.13+13.E3]` El usuario con el que entra: el buscador también lo encuentra (no se pinta). */
+  busca?: string;
+}
 /** Un grupo del selector: los de la sucursal que se cuenta, y el resto. */
 export interface GrupoPersonas { label: string; items: OpcionPersona[]; }
 
@@ -106,7 +111,7 @@ export function agruparContadores(
   almacen: string | null,
   folioActual: string | null,
 ): GrupoPersonas[] {
-  const opt = (u: AssignableUser): OpcionPersona => ({ label: etiquetaDeAsignable(u, folioActual), value: u.id });
+  const opt = (u: AssignableUser): OpcionPersona => ({ label: etiquetaDeAsignable(u, folioActual), value: u.id, busca: u.username });
   const aqui = almacen ? users.filter((u) => u.warehouse_code === almacen) : [];
   const resto = almacen ? users.filter((u) => u.warehouse_code !== almacen) : users;
   const grupos: GrupoPersonas[] = [];
@@ -216,6 +221,8 @@ export interface FormAbrir {
   /** `[ICR.Z.PRUEBA]` Casilla «Folio de prueba» y cuántos anaqueles se eligieron. */
   prueba?: boolean;
   anaquelesPrueba?: number;
+  /** `[ICR.13+13.E1]` La lista de personas no cargó: no hay capitán que elegir todavía. */
+  personasFallo?: boolean;
 }
 
 /**
@@ -229,6 +236,7 @@ export function motivoParaNoAbrir(f: FormAbrir): string | null {
     if (!f.metodo) return 'Elige el método: 13+13 o dos vueltas.';
     // `[ICR.13+13.F]` (D-FIRMA, 2026-12-08) En un 13+13 el acta la firma el capitán o Dirección; `cuerpoDelTotal` sigue sin
     // mandar firmante: al capitán lo dice el folio (`captain_user_id`).
+    if (!f.capitan && f.personasFallo) return 'No se cargó la lista de personas: toca «Reintentar».';
     if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y firma el acta.' : 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
@@ -451,10 +459,10 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
         } @else {
           <div class="in-form">
             <label>Contadores</label>
-            <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
+            <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value" filterBy="label,busca"
                            [group]="true" optionGroupLabel="label" optionGroupChildren="items"
                            placeholder="Busca a cualquier persona activa" [filter]="true" display="chip"
-                           filterPlaceHolder="Nombre, puesto o sucursal"
+                           filterPlaceHolder="Nombre, usuario, puesto o sucursal"
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <small>Cualquier persona activa puede contar este folio: quien quede asignado entra
@@ -473,7 +481,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             }
 
             <label>Supervisores responsables</label>
-            <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
+            <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value" filterBy="label,busca"
                            placeholder="Sin asignar" [filter]="true" display="chip"
                            styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
@@ -482,10 +490,10 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             <!-- [ICR.13+13.O6.C3] Un 13+13 lleva recontadores de fuera: recuentan a ciegas lo que el motor les manda. -->
             @if (asignarFolio()?.method === metodo13) {
               <label for="in-recontadores">Recontadores de fuera</label>
-              <p-multiselect inputId="in-recontadores" [options]="counterGroups()" [(ngModel)]="selRecounters" optionLabel="label" optionValue="value"
+              <p-multiselect inputId="in-recontadores" [options]="counterGroups()" [(ngModel)]="selRecounters" optionLabel="label" optionValue="value" filterBy="label,busca"
                              [group]="true" optionGroupLabel="label" optionGroupChildren="items"
                              placeholder="Sin recontadores" [filter]="true" display="chip"
-                             filterPlaceHolder="Nombre, puesto o sucursal"
+                             filterPlaceHolder="Nombre, usuario, puesto o sucursal"
                              class="in-w-full" appendTo="body" scrollHeight="45vh"
                              [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
               <small>No cuentan anaqueles: recuentan desde su teléfono, en «Recontar», lo que se les asigna. Nadie puede ser contador y recontador del mismo folio.</small>
@@ -495,7 +503,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             @if (asignarFolio()?.type === 'full') {
               <label for="in-capitan-asig">Capitán</label>
               <p-select inputId="in-capitan-asig" [options]="supervisorOpts()" [ngModel]="capitanAsignar()" (ngModelChange)="cambiarCapitan($event)"
-                        optionLabel="label" optionValue="value" [filter]="true" placeholder="Sin capitán"
+                        optionLabel="label" optionValue="value" [filter]="true" filterBy="label,busca" filterPlaceholder="Nombre, usuario, puesto o sucursal" placeholder="Sin capitán"
                         styleClass="in-w-full" appendTo="body" [disabled]="capitanGuardando()"></p-select>
               <small>{{ asignarFolio()?.method === metodo13 ? 'Ve todas las zonas, las reparte y firma el acta (o Dirección). Se guarda al elegirlo.' : 'Ve todas las zonas, las reparte y firma el acta. Se guarda al elegirlo.' }}</small>
             }
@@ -570,7 +578,15 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             @if (canAssign()) {
               <p-select inputId="in-capitan" [options]="supervisorOpts()" [ngModel]="formCaptain()" (ngModelChange)="formCaptain.set($event)"
                         optionLabel="label" optionValue="value" placeholder="Elige al capitán" [filter]="true"
+                        filterBy="label,busca" filterPlaceholder="Nombre, usuario, puesto o sucursal"
                         styleClass="in-w-full" appendTo="body"></p-select>
+              <!-- [ICR.13+13.E1] Un selector vacío no dice por qué: si la lista no cargó, se dice y se reintenta. -->
+              @if (personasFallo()) {
+                <div class="in-aviso" role="alert">
+                  <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                  <span>No se pudo cargar la lista de personas. <button pButton type="button" [text]="true" size="small" (click)="cargarPersonas()"><span class="p-button-label">Reintentar</span></button></span>
+                </div>
+              }
             } @else {
               <p class="in-fijo">Tú: <b>{{ yo()?.username }}</b></p>
             }
@@ -680,14 +696,14 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
 
             @if (canAssign()) {
               <label>Contadores (quiénes van a contar)</label>
-              <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value"
+              <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value" filterBy="label,busca"
                              [group]="true" optionGroupLabel="label" optionGroupChildren="items"
                              placeholder="Busca a cualquier persona activa" [filter]="true" display="chip"
-                             filterPlaceHolder="Nombre, puesto o sucursal"
+                             filterPlaceHolder="Nombre, usuario, puesto o sucursal"
                              styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                              [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
               <label>Supervisores responsables</label>
-              <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value"
+              <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value" filterBy="label,busca"
                              placeholder="Sin asignar" [filter]="true" display="chip"
                              styleClass="in-w-full" appendTo="body" scrollHeight="45vh"
                              [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
@@ -862,6 +878,7 @@ export class ComercialInventorySessionsComponent {
     abcClaseValida: this.abcOptions().some((o) => o.value === this.formAbcClass()),
     prueba: this.formPrueba(),
     anaquelesPrueba: this.formAnaqueles().length,
+    personasFallo: this.personasFallo(),
   }));
   puedeAbrir = computed(() => this.porQueNoAbre() === null);
 
@@ -961,7 +978,7 @@ export class ComercialInventorySessionsComponent {
   });
 
   supervisorOpts = computed(() =>
-    this.supervisorUsers().map((u) => ({ label: etiquetaDeAsignable(u), value: u.id })),
+    this.supervisorUsers().map((u): OpcionPersona => ({ label: etiquetaDeAsignable(u), value: u.id, busca: u.username })),
   );
 
   typeOptions = [
@@ -1019,7 +1036,8 @@ export class ComercialInventorySessionsComponent {
     this.asignarCargando.set(true);
     this.asignarVisible.set(true);
 
-    const catalogos = this.counterUsers().length
+    // `[ICR.13+13.E1]` Las dos listas: con sólo mirar los contadores, unos supervisores que fallaron no se volvían a pedir.
+    const catalogos = this.counterUsers().length && this.supervisorUsers().length
       ? null
       : forkJoin({
           counters: this.svc.inventoryAssignableUsers('counter'),
@@ -1181,12 +1199,7 @@ export class ComercialInventorySessionsComponent {
           next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, code: w.code, label: `${w.code} · ${w.name}` }))),
         });
     }
-    if (this.canAssign() && !this.counterUsers().length) {
-      this.svc.inventoryAssignableUsers('counter').pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (us) => this.counterUsers.set(us) });
-      this.svc.inventoryAssignableUsers('supervisor').pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (us) => { this.supervisorUsers.set(us); this.precargarCapitan(); } });
-    }
+    if (this.canAssign()) this.cargarPersonas();
     this.selCounters.set([]);
     this.selSupervisors.set([]);
     this.formCaptain.set(null);
@@ -1200,6 +1213,27 @@ export class ComercialInventorySessionsComponent {
     this.confirmarDescarte.set(false);
     this.precargarCapitan();
     this.dialogVisible.set(true);
+  }
+
+  /**
+   * `[ICR.13+13.E1]` La lista de personas no cargó. Medido el 2026-12-08 en La Piedad Abastos: el servidor contestó
+   * 500, el selector de capitán quedó vacío y el botón decía «Elige al capitán» sin nadie a quien elegir.
+   */
+  readonly personasFallo = signal(false);
+
+  /**
+   * `[ICR.13+13.E1]` Carga (o reintenta) las dos listas de personas, cada una sólo si falta. Antes se pedían las dos
+   * sólo si faltaban los contadores: si los supervisores fallaban, volver a abrir el diálogo ya no los pedía.
+   */
+  cargarPersonas(): void {
+    this.personasFallo.set(false);
+    const fallo = (): void => this.personasFallo.set(true);
+    if (!this.counterUsers().length)
+      this.svc.inventoryAssignableUsers('counter').pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (us) => this.counterUsers.set(us), error: fallo });
+    if (!this.supervisorUsers().length)
+      this.svc.inventoryAssignableUsers('supervisor').pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({ next: (us) => { this.supervisorUsers.set(us); this.precargarCapitan(); }, error: fallo });
   }
 
   /** `[ICR.UI.J]` Capitán precargado: quien abre, si puede serlo. Un toque menos; se puede cambiar. */

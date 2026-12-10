@@ -8,7 +8,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
 import {
-  agregarVisto, avisoDeUnidad, cantidadEnPalabras, donde, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
   unidadNativa, vistosParaEnviar,
   type VistoEnPantalla,
 } from './recuento-13.logic';
@@ -19,6 +19,11 @@ import {
  *
  * Propósito: cerrar UN recuento ciego. La pantalla muestra la tarea que la persona trae —qué, dónde, qué se pide y en
  * qué unidad— y un solo botón. La respuesta del servidor trae la siguiente tarea ya tomada: cero clics entre una y otra.
+ *
+ * ⭐ `[ICR.13+13.E12]` El DÓNDE va primero y grande («Ve a: TE04 · nivel 8», y en una búsqueda todas las ubicaciones del
+ * producto en el orden del recorrido, bodega incluida): es lo que la persona necesita para caminar. En la prueba de La
+ * Piedad Abastos la búsqueda decía «búscalo en toda la sucursal» con el producto en el mapa.
+ * ⭐ `[ICR.13+13.E9]` También la usa el CONTADOR del folio cuando ya terminó sus anaqueles: recuenta lo que no contó.
  *
  * ⛔ Ciega: el contrato no trae el teórico ni el primer conteo, y la pantalla no dice si el recuento coincidió. Todas
  * las reglas (quién puede tomar qué, la regla 5 y la 6) las decide el modelo en el servidor antes de escribir.
@@ -46,7 +51,7 @@ import {
 
       <app-load-state class="rc-cuerpo" [loading]="folios() === null" [error]="errorFolios()" [isEmpty]="!!folios() && !folios()!.length"
                       [skeletonRows]="3" errorTitle="No se pudieron leer tus folios" emptyTitle="No tienes folios 13+13 para recontar."
-                      emptyHint="Si ya abrieron uno, pídele a quien arma el equipo que te agregue como recontador." (retry)="cargarFolios()">
+                      emptyHint="Si cuentas, aparece al terminar tus anaqueles; si no, pide que te agreguen al equipo." (retry)="cargarFolios()">
       @if (!folioId()) {
         <p class="rc-pregunta">¿En qué folio recuentas?</p>
         <div class="rc-folios">
@@ -70,13 +75,24 @@ import {
         @if (tarea(); as t) {
           <section class="rc-tarea" [attr.aria-label]="rotulo(t.tipo)">
             <p class="rc-tipo">{{ rotulo(t.tipo) }}</p>
+            <!-- [ICR.13+13.E12] A dónde ir: lo primero que necesita para caminar, grande y arriba; su cambio se anuncia. -->
+            @let ps = lugares(t);
+            <div class="rc-ir" aria-live="polite">
+              @if (ps.length) {
+                <p class="rc-ir-et" id="rc-ir-et"><i class="pi pi-map-marker" aria-hidden="true"></i> Ve a</p>
+                <ol class="rc-paradas" aria-labelledby="rc-ir-et">
+                  @for (p of ps; track $index) { <li class="rc-parada" [class.rc-parada--primera]="$first">{{ p }}</li> }
+                </ol>
+              } @else {
+                <p class="rc-sin-lugar"><i class="pi pi-map-marker" aria-hidden="true"></i> Sin ubicación registrada</p>
+              }
+            </div>
             @if (t.producto; as p) {
               <h2 class="rc-producto">{{ p.nombre || 'Producto sin nombre' }}</h2>
               @if (p.sku) { <p class="rc-sku">{{ p.sku }}</p> }
             } @else if (t.tipo !== 'barrido') {
               <h2 class="rc-producto">Nivel declarado vacío</h2>
             }
-            @if (lugar(t); as l) { <p class="rc-donde"><i class="pi pi-map-marker" aria-hidden="true"></i> {{ l }}</p> }
             <p class="rc-instruccion">{{ texto(t) }}</p>
             @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
           </section>
@@ -205,7 +221,14 @@ import {
     .rc-tipo { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
     .rc-producto { margin: 0; font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; color: var(--text-main); }
     .rc-sku { margin: var(--sp-1) 0 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-muted); }
-    .rc-donde { margin: var(--sp-3) 0 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); }
+    /* [ICR.13+13.E12] A dónde ir: arriba de todo y lo más grande de la tarjeta (regla 11, tipo piso). La primera parada,
+       la del siguiente paso, al tamaño del producto; las demás, un paso abajo. Sin color: el peso y el tamaño mandan. */
+    .rc-ir { margin: 0 0 var(--sp-3); }
+    .rc-ir-et { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+    .rc-paradas { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .rc-parada { font-size: var(--fs-lg); font-weight: 600; line-height: 1.25; color: var(--text-main); font-variant-numeric: tabular-nums; }
+    .rc-parada--primera { font-size: var(--fs-h2); font-weight: 700; }
+    .rc-sin-lugar { margin: 0; font-size: var(--fs-body); color: var(--text-muted); }
     .rc-instruccion { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
     .rc-aviso { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); }
     .rc-aviso--atencion { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border: 1px solid var(--warn-border); }
@@ -293,7 +316,8 @@ export class ComercialInventoryRecuentoComponent {
   readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 
   readonly rotulo = rotuloDeTarea;
-  readonly lugar = donde;
+  /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
+  readonly lugares = paradas;
   readonly texto = instruccion;
   readonly aviso = avisoDeUnidad;
   readonly preguntaDe = pregunta;

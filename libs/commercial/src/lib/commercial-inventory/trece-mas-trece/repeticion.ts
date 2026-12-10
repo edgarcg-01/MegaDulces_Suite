@@ -32,7 +32,12 @@ export type Entrada =
   | { k: 'busqueda'; en: number; ref: string; por: Persona; encontrado: number }
   | { k: 'barrido'; en: number; ref: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] }
   /** `[ICR.13+13.RC]` El supervisor `por` ordenó recontar todo lo de `persona` (contó poco). Pasa por el comando: el modelo es la compuerta. */
-  | { k: 'ordenar_recuento'; en: number; persona: Persona; por: Persona };
+  | { k: 'ordenar_recuento'; en: number; persona: Persona; por: Persona }
+  /**
+   * ⭐ `[ICR.13+13.E14]` El supervisor (o el capitán) `por` levantó la regla 5 de la tarea `ref` para `persona`. Entra como
+   * HECHO (`hechoExcepcion`): si había alguien más lo midió el servidor al autorizarla, con los papeles de ese momento.
+   */
+  | { k: 'excepcion'; en: number; ref: string; llave: string; persona: Persona; por: Persona; motivo: string };
 
 export interface Inconsistencia {
   entrada: Entrada;
@@ -94,6 +99,12 @@ export function repetir(cfg: ConfiguracionFolio, entradas: readonly Entrada[]): 
         case 'ordenar_recuento':
           folio.ordenarRecuentoCompleto(e.persona, e.por, e.en);
           break;
+        case 'excepcion': {
+          const t = folio.tareaVivaPorLlave(e.llave);
+          if (!t) throw new Rechazo('TAREA_QUE_EL_MODELO_NO_PIDE', `${e.ref} (${e.llave}): el modelo no tiene esa tarea viva para su excepción`);
+          folio.hechoExcepcion(t.id, e.persona, e.por, e.motivo, e.en);
+          break;
+        }
       }
     } catch (err) {
       if (!(err instanceof Rechazo)) throw err;
@@ -157,6 +168,9 @@ export function entradasDeLaBitacora(bitacora: readonly Evento[]): Entrada[] {
       case 'ordenar_recuento_completo':
         out.push({ k: 'ordenar_recuento', en: ev.en, persona: ev.persona, por: ev.por });
         break;
+      case 'excepcion_regla5':
+        out.push({ k: 'excepcion', en: ev.en, ref: ev.tarea, llave: llaves.get(ev.tarea)!, persona: ev.persona, por: ev.por, motivo: ev.motivo });
+        break;
       default:
         break;
     }
@@ -166,5 +180,7 @@ export function entradasDeLaBitacora(bitacora: readonly Evento[]): Entrada[] {
 
 /** El estado de cada tarea por su llave (el modelo puede tener varias con la misma llave a lo largo del folio). */
 export function tareasPorLlave(tareas: readonly Tarea[]): string[] {
-  return tareas.map((t) => `${llaveDeTarea(t)}|${t.estado}|${t.ronda ?? ''}|${t.de ?? ''}|${[...t.excluidos].sort().join('+')}`).sort();
+  return tareas
+    .map((t) => `${llaveDeTarea(t)}|${t.estado}|${t.ronda ?? ''}|${t.de ?? ''}|${[...t.excluidos].sort().join('+')}${t.autorizados?.length ? `|autorizados:${[...t.autorizados].sort().join('+')}` : ''}`)
+    .sort();
 }

@@ -89,7 +89,10 @@ export interface TicketsSinFacturaDto {
   alcance: CortesAlcance;
   /** La fecha (México) contra la que se midió la gracia. */
   hoy: string;
-  /** Días que se espera antes de proponer un ticket: la global del día todavía puede salir. */
+  /**
+   * Días que se espera antes de proponer un ticket. `[CSU.45]` Desde el 2026-12-07 es 0: el límite es el corte de caja
+   * cerrado, no la global del día; sólo queda aparte un ticket con fecha posterior a `hoy`.
+   */
   dias_de_gracia: number;
   configuracion: ConfiguracionConversionDto;
   por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>;
