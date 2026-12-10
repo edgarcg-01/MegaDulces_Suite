@@ -85,6 +85,42 @@ async function skuDelProducto(trx: TrxDePresentaciones, productId: string): Prom
   return sku ? sku : null;
 }
 
+/**
+ * ⭐⭐ `[ICR.R1.1]` **El vocabulario de unidades de Kepler**: todos los rótulos que la escalera usa,
+ * en cualquier sucursal y peldaño. Es la lista cerrada contra la que se revisa la unidad que entra
+ * (`unidadDeLaLista` en `@megadulces/contracts`).
+ *
+ * Se LEE de la escalera, no se escribe en el código: un rótulo nuevo en Kepler entra solo. Leerla
+ * entera cuesta ~360 ms (medido en prod el 2026-12-10, vista materializada de 1.2 MB), así que se
+ * guarda en la memoria del proceso por `VOCABULARIO_VIGENCIA_MS` — no en una tabla.
+ *
+ * `null` = **no medido** (la vista no existe, o vino vacía como en una base de pruebas sin ODS): quien
+ * la usa deja pasar la unidad sin revisar, no rechaza todo.
+ */
+export const VOCABULARIO_VIGENCIA_MS = 10 * 60 * 1000;
+let vocabularioEnMemoria: { leido_en: number; rotulos: ReadonlySet<string> | null } | null = null;
+
+export async function vocabularioDeKepler(trx: TrxDePresentaciones, ahora = Date.now()): Promise<ReadonlySet<string> | null> {
+  if (vocabularioEnMemoria && ahora - vocabularioEnMemoria.leido_en < VOCABULARIO_VIGENCIA_MS) return vocabularioEnMemoria.rotulos;
+  const hay = await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`);
+  if (hay?.rows?.[0]?.hay !== true) return null;
+  const { rows } = await trx.raw(
+    `SELECT DISTINCT upper(btrim(r)) AS rotulo
+       FROM analytics.v_kepler_unit_ladder l, unnest(ARRAY[l.u1_label, l.u2_label, l.u3_label]) AS r
+      WHERE r IS NOT NULL AND btrim(r) <> ''`,
+  );
+  const rotulos = new Set(((rows ?? []) as { rotulo: string }[]).map((r) => r.rotulo));
+  // Vacía no se guarda: una base recién migrada no debe quedar «sin vocabulario» diez minutos.
+  if (!rotulos.size) return null;
+  vocabularioEnMemoria = { leido_en: ahora, rotulos };
+  return rotulos;
+}
+
+/** Sólo para pruebas: olvida el vocabulario guardado. */
+export function olvidarVocabularioDeKepler(): void {
+  vocabularioEnMemoria = null;
+}
+
 async function escaleraDelSku(trx: TrxDePresentaciones, sku: string): Promise<FilaDeEscalera[]> {
   const { rows } = await trx.raw(
     `SELECT sucursal, u1_label, u2_label, u3_label, f2_cap, f3_cap, f2_costo, f3_costo
