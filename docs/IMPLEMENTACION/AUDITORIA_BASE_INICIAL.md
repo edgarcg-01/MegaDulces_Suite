@@ -1393,3 +1393,44 @@ reportaban «al escanear, la Suite captura otro producto».
 
 ---
 
+
+---
+
+## Addendum — `AUD-DAT.39`: las vistas de nómina del ODS suman TRES repositorios y no lo exponen (2026-12-10)
+
+**Estado: medido en pg-prod (sólo lectura, clúster `7688376744939610156`), sin arreglo.** Lo encontró la
+medición C0 de `[CAH.0.1]`, al cuadrar el descuento de caja de ahorro contra la contabilidad.
+
+- **Qué pasa:** `contpaqi_nom.add_nomina` y `add_nomina_detalle` llevan `_repo` **en su clave primaria**, porque
+  el ODS trae la misma nómina cargada desde **tres repositorios** de ContPAQi: `12677b5d`, `1c7bf869` y
+  `d112b0ed` (éste congelado en nov-2025). Las dos vistas publicadas —`contpaqi_ods.v_nomina_empleado` y
+  `contpaqi_ods.v_nomina_pago_periodo`— **no exponen esa columna**, así que toda suma hecha sobre ellas
+  acumula los tres y **no hay forma de notarlo desde la vista**.
+- **Cuánto infla, medido:** la suma de los descuentos de caja de ahorro de 2026 da **razón 2.64** contra su
+  testigo contable si no se filtra, y **1.0033** si se filtra por `12677b5d`. Los dos repositorios vivos traen
+  **las mismas 149 personas**, con diferencias por persona de tres cifras: no son tres empresas, es el mismo
+  dato tres veces.
+- **Por qué nadie lo vio:** los conteos (`count(distinct employee_code)`) **no se duplican**, sólo las sumas de
+  dinero. Una vista que publica personas y totales juntos se ve consistente mientras no se la contraste contra
+  una fuente externa. Lo destapó el pasivo contable, no la lectura del SQL.
+- **Arreglo propuesto, sin aplicar:** exponer `_repo` en las dos vistas hermanas (como ya lo hace
+  `v_nomina_detalle_concepto`), y declarar cuál repositorio manda. ⛔ Agregar la columna cambia el contrato de
+  dos vistas en uso: no se toca sin medir quién las consume.
+
+---
+
+## Addendum — `AUD-DAT.40`: la ingesta del desglose de nómina está detenida desde el 30-oct-2026, y el banco se corta el mismo día (2026-12-10)
+
+**Estado: medido en pg-prod (sólo lectura), sin arreglo. Excede al frente que lo encontró.**
+
+- **Qué pasa:** las **2,217,735** filas de `contpaqi_nom.add_nomina_detalle` comparten **el mismo**
+  `_synced_at`: **2026-10-30**. El último pago con desglose es del **23-oct**. La **cabecera** (`add_nomina`),
+  en cambio, sí avanza: llega al **4-dic**. Resultado: **1,278 recibos pagados sin su desglose**.
+- **Y no es el único:** los movimientos bancarios de caja de ahorro **también se cortan el 30-oct**
+  (`[CAH.0.1]` §1.1, hecho 12). Dos fuentes distintas, la misma fecha. Eso deja de parecer un hecho del
+  negocio y apunta a la ingesta.
+- **Por qué importa:** cualquier saldo derivado de la nómina —el de caja de ahorro, el primero— queda clavado
+  en octubre, y la pantalla que lo muestre dirá una cifra vieja **sin poder saber que lo es**, porque la vista
+  no tiene por qué declarar su propia frescura.
+- **Qué falta:** nadie lo estaba mirando. Un latido que se ponga rojo cuando el `_synced_at` más nuevo de una
+  tabla del ODS pase de N días es trabajo de plataforma, no de este frente.
