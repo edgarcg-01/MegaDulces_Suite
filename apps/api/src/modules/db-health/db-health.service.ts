@@ -1043,6 +1043,41 @@ export interface CronCfg {
    *   · no late → dejarlo sin `maxRunH`, o el tope marcaría un proceso sano.
    */
   maxRunH?: number;
+  /**
+   * `[OPS.LAT.1]` El job, APAGADO a propósito, vuelve a decirlo en CADA corrida (un `@Cron` que
+   * corre y no hace nada). Con esto, un aviso de «apagado» más viejo que `critH` deja de ser gris:
+   * el proceso que lo corre dejó de avisar. Sin esta marca (jobs por evento, que sólo avisan al
+   * arrancar) la edad del aviso no dice nada.
+   */
+  apagadoReavisa?: boolean;
+}
+
+/**
+ * `[OPS.LAT.1]` **Un job APAGADO a propósito se pinta gris, no rojo.**
+ *
+ * Medido el 2026-12-10: `caos_ingreso_conciliar` (apagado por `CAOS_INGRESO_CONCILIAR≠on`) y
+ * `caja_autollenado` (apagado por `ENABLE_CAJA_AUTOLLENADO≠true`) llevaban en CRÍTICO desde el 27-oct
+ * y el 19-oct: corrían, decían «APAGADO» en el log y no escribían latido, así que el tablero los
+ * leía muertos. Dos rojos que no significan nada enseñan a ignorar el rojo (ver `veredictoRetirada`).
+ *
+ * Es `unknown` y no `ok`: un job apagado no está al día, y `[LE.0.0]` lo dice bien — un «ok»
+ * diría que la atribución está hecha. `unknown` = «no hay frescura que juzgar», con el motivo en la
+ * nota, y el escáner no lo cuenta como falla.
+ *
+ * ⛔ No se vuelve ciego: si el job `apagadoReavisa` y su último aviso pasó `critH`, es `warn`.
+ */
+export function veredictoApagado(
+  motivo: string | null | undefined,
+  ageSec: number | null,
+  cfg: { critH: number; apagadoReavisa?: boolean } | undefined,
+): { status: Status; note: string } {
+  const h = ageSec != null ? ageSec / 3600 : null;
+  const hace = h == null ? 'sin fecha' : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} d`;
+  const por = (motivo || '').trim() || 'sin motivo declarado';
+  if (cfg?.apagadoReavisa && (h == null || h >= cfg.critH)) {
+    return { status: 'warn', note: `APAGADO, y además no avisa hace ${hace} (debía repetirlo en cada corrida): el proceso que lo corre puede estar caído. ${por}` };
+  }
+  return { status: 'unknown', note: `APAGADO a propósito (aviso de hace ${hace}): ${por}` };
 }
 // NOTA: Consolidado (mart.refresh_state) y KP-Concentrate (kp.sync_control) YA se monitorean
 // en el grupo 'source' (EXT_SOURCES) con su heartbeat nativo → no se duplican aquí.
@@ -1128,7 +1163,8 @@ export const CRON_JOBS: CronCfg[] = [
   // Mismo patrón que la Fase IC y que `[VE.3]` acá abajo: el módulo existía, faltaba que se usara.
   // Horario: warn al saltarse 3 corridas, crítico al saltarse 12. Sin esta fila, `db-health` lo
   // clasifica con el `cfg ? classify : 'ok'` que da verde incondicional.
-  { key: 'caos_ingreso_conciliar', label: 'Atribución del efectivo de la caja fuerte', cadence: 'cada hora', warnH: 3, critH: 12 },
+  // `[OPS.LAT.1]` Apagado por `CAOS_INGRESO_CONCILIAR≠on` desde `[LE.0.0]`: cada corrida lo DICE (gris).
+  { key: 'caos_ingreso_conciliar', label: 'Atribución del efectivo de la caja fuerte', cadence: 'cada hora', warnH: 3, critH: 12, apagadoReavisa: true },
   // On-prem (insert/update a prod) — heartbeat vía cron-heartbeat.js
   // Sync al-minuto (Fase SYNC): on-prem empuja deltas por feeds-ingest (ingress gratis).
   // ⚠️ [DH.2] Decía "cada 2 min" y no corre así desde que `[VL.4]` lo mudó al carril `stock`
@@ -1136,7 +1172,9 @@ export const CRON_JOBS: CronCfg[] = [
   // p95 15.1, p99 29.9. Los umbrales (3 h / 12 h) siguen siendo correctos para 15 min — 12x y 48x
   // la cadencia — así que esto es sólo el rótulo, pero es el rótulo contra el que alguien decide
   // si "hace 20 minutos" es normal o es una alarma.
-  { key: 'kepler_stock',        label: 'Kepler stock vivo (multi-sucursal)', cadence: 'cada 15 min', warnH: 3,  critH: 12 },
+  // `[OPS.LAT.1]` `kepler_stock` SALIÓ de esta lista el 2026-12-10: su importador se retiró el 2026-11-25
+  // (`[CANON.7.5]`, «la existencia es el ODS y punto») y el tablero lo siguió esperando cada 15 min,
+  // en CRÍTICO desde entonces. Fuera de la lista y sin latir, `esCarrilRetirado` lo pinta gris solo.
   // `[VE.3]` El presupuesto que se mantiene solo (`BudgetAutopilotService`, @Cron 03:30 MX).
   // Existe porque el módulo tenía CUATRO motores que producen el presupuesto —plan de ventas,
   // plan de gastos, proyección 13x4→mes y materialización— y ninguno tenía cron: los cuatro
@@ -2191,7 +2229,7 @@ export class DbHealthService {
       const reg = await this.knex!.raw(`SELECT to_regclass('analytics.cron_runs') AS t`);
       if (reg.rows[0]?.t) {
         const { rows } = await this.knex!.raw(
-          `SELECT job_key, label, last_start, last_finish, status, rows_affected, duration_ms, error
+          `SELECT job_key, label, last_start, last_finish, status, rows_affected, duration_ms, error, note
            FROM analytics.cron_runs`);
         byKey = new Map(rows.map((r: any) => [r.job_key, r]));
       }
@@ -2246,6 +2284,9 @@ export class DbHealthService {
         // (route_collections, retirado el 19-oct; mv_caja_push, el 27-oct).
         status = 'unknown';
         note = `retirado: no está en CRON_JOBS y no late hace ${Math.round((ageSec ?? 0) / 86400)} días`;
+      } else if (row.status === 'off') {
+        // [OPS.LAT.1] Apagado a propósito: gris, con el motivo. Ver `veredictoApagado`.
+        ({ status, note } = veredictoApagado(row.note, ageSec, cfg));
       } else if (row.status === 'error') {
         status = 'critical';
         note = `última corrida FALLÓ: ${(row.error || '').slice(0, 80)}`;
