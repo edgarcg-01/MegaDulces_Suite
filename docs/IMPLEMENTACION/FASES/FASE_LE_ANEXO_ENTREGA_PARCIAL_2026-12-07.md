@@ -444,27 +444,9 @@ y la auditoría del agente nuevo sale sin hallazgos de veracidad.
 1. **Cuántas veces ocurre de verdad.** El sistema impide registrar el segundo abono, así que los
    tres casos de §4 son un **piso**. NO MEDIDO: la frecuencia real. Se sabrá preguntando a Caja
    General, o midiendo después de E11.4.
-2. ⛔⛔ **~~Por qué `caja_entrega_difiere` tiene cero filas.~~ MEDIDO el 2026-12-09, y ninguna de
-   las dos causas que este anexo suponía era la correcta: el emisor es CÓDIGO MUERTO.**
-   `empujarDescuadre` está definido en `cash-ledger.service.ts:3994` y **nadie lo llama** —el único
-   resultado de buscarlo en todo el repo es su propia definición—, y `evaluarDescuadre` se **importa**
-   en la línea 35 del mismo archivo y tampoco se usa. El `findingsSink` no tiene otro consumidor en
-   ese servicio. O sea que **aunque Maat estuviera encendido no pasaría nada**: el comentario del
-   código («es `@Optional()`: si Maat está apagado esto es un no-op») es cierto y a la vez irrelevante,
-   y leerlo desvía del defecto real.
-   *Cifra (prod, sólo lectura, 2026-12-09): de **1,476** pares documento–movimiento, **3** difieren por
-   más de $5 y suman **$459,458.00 con impuestos** —$435,000 + $24,418 + $40, que cuadra exacto con los
-   tres casos de §4— y **ninguno** levantó un hallazgo. `finance.findings` tiene 173,295 filas y **cero**
-   de la familia `caja_*_difiere`; la familia sí puede escribir (`caja_conteo_corrido` tiene 3 filas del
-   2026-10-20), así que el sink no es el culpable.*
-   ⭐ **La prueba en verde no lo tapó, lo disfrazó**: `caja-lote.engine.spec.ts` prueba `evaluarDescuadre`
-   como función pura y pasa — prueba la regla, no que alguien la invoque. Se abre **[LE.E11.0]**, que es
-   anterior a E11 y no depende de ninguna de sus decisiones.
-   ⛔⛔ **Y esto ya estaba escrito.** `FASE_LE_LIBRO_DE_EFECTIVO.md` línea 794 lo dice literal:
-   *«Contar distinto de Kepler no levanta hallazgo: `empujarDescuadre` existe y nadie la llama»*. Quedó documentado, nadie lo frenó y
-   nadie lo firmó, y entre tanto **$459,458.00 con impuestos** pasaron sin levantar un hallazgo. Es
-   **la regla 21 exactamente** —una advertencia FRENA o se FIRMA, «quedó documentado» no existe— y
-   **la regla 22**: la lección de su tema estaba escrita y no se heredó al construir encima.
+2. **Por qué `caja_entrega_difiere` tiene cero filas.** Medido que son cero. NO MEDIDO cuál de las
+   dos causas es: que el puerto de hallazgos no esté ligado en el arranque de prod, o que ese camino
+   no se haya ejercido. Se resuelve leyendo el composition root y el arranque.
 3. **Qué hace `cashbook` con esto.** `[LE.6.12]` cruza los dos libros por documento. NO MEDIDO si la
    Ventanilla necesita el mismo modelo de saldo; hoy no registra nada (0 roles con
    `FINANCE_CAJA_VENTANILLA`), así que no es urgente, pero **es una pregunta abierta**, no un
@@ -507,4 +489,3 @@ y la auditoría del agente nuevo sale sin hallazgos de veracidad.
 |---|---|
 | 2026-12-07 | Edgar reporta el caso desde el Cuadre 3 vías. Se mide contra prod: las cuatro capas, los 1,412 pares, los 3 casos, el desglose de billetes de `CI-2026-00709` y los cero hallazgos. Se escribe este anexo. **Pendiente: D53–D56.** |
 | 2026-12-09 | **Edgar firma D53, D54, D55 y D56 como estaban recomendadas** («firmo D53-D56 como recomiendas»). Queda asumido lo que la firma de D53 cuesta: al abrir `ux_cash_ledger_origen_vivo` se retira la protección contra la doble captura, y por eso **el índice no se abre hasta que E11.2 esté probado** — salen en la misma migración. E11 pasa de propuesta a trabajo abierto. |
-| 2026-12-09 | **Medido el hueco de los hallazgos, y el diagnóstico de §8.2 era equivocado**: no es el sink, es que `empujarDescuadre` **no lo llama nadie**. $459,458.00 con impuestos en 3 diferencias que nunca levantaron un hallazgo, sobre 1,476 pares. Se abre **[LE.E11.0]**. |

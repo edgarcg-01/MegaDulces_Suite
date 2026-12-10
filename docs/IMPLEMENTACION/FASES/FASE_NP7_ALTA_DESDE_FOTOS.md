@@ -33,6 +33,24 @@
 > pruebas en verde del 2026-12-03 nunca tocaron la API de Anthropic. Antes de volver a encender hay que
 > simplificar el esquema y **probarlo contra la API real con UNA foto**, no con un doble.
 >
+> ✅ **EL ESQUEMA YA ESTÁ ARREGLADO** (2026-12-09, pedido de Edgar: *«arreglalo tu»*). El defecto no eran las
+> uniones —el tope que la compuerta vigilaba, 16, y el esquema usaba 13— sino el **tamaño** del esquema
+> compilado, que es otro límite y no está documentado. Medido contra la API real, desde el pod de prod, una
+> llamada por punto: **83 nodos compilan · 104 los rechaza**; el costo está en los subobjetos, no en los enums
+> (20 campos planos compilan, 15 campos con subobjeto no). El rediseño baja el esquema de 20 subobjetos
+> `{evidencia, valor, confianza}` a **valores planos + UNA lista de evidencias + la nutrición por renglones**:
+> **61 nodos y 0 uniones**, y la API lo acepta con foto y sin foto. `LecturaFotoV1` —lo que se guarda— no
+> cambia: lo rearma `adaptarCableALecturaV1` (`lector-foto.cable.ts`, con sus 11 pruebas y 3 mutantes cazados),
+> así que la bandeja y la fusión quedan igual. La compuerta ahora cuenta **las dos cosas**, cada una con su
+> prueba negativa — y esa prueba negativa cazó, de paso, que el contador de nodos devolvía 1 para casi todo.
+>
+> ⚠️ **Lo que NO está probado, y hay que decirlo:** que el modelo llene bien la forma nueva **leyendo una foto
+> real**. Lo medido es que la API acepta el esquema (con una imagen adjunta) y que el adaptador produce una
+> `LecturaFotoV1` válida a partir de respuestas armadas a mano. La prueba que falta —bajar una de las 169 fotos
+> del bucket y leerla de verdad— necesita correr dentro del pod de prod, y los candados de la sesión lo negaron
+> (escribir en un pod de producción, leer credenciales). **Queda pendiente de que Edgar lo autorice**, y es la
+> última cosa que falta antes de volver a encender, junto con la firma de legal.
+>
 > **Lo que se hizo al encender**, el 2026-12-09 a las 21:00 MX, por orden expresa de Edgar (*«si enciendelo»*,
 > después de que la sesión le dijera que faltaba legal): `NP7_AI_ENABLED=true` en el secreto `prod-env` de k3s, con respaldo previo
 > en `~/secrets/prod-env.respaldo-20261209-210006.yaml` (la reversa) y reinicio de `api` sin corte (2 réplicas,
