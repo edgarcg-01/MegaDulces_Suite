@@ -21,6 +21,9 @@ import { EvidenciaAdicionalDialogComponent, type EvidenciaAgregada } from '../co
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
 import { BuscadorGastosComponent } from '../components/buscador-gastos.component';
 import { CierreCanceladaDialogComponent, type CierreHecho, type ModoCierre } from '../components/cierre-cancelada-dialog.component';
+import { CancelacionesSolicitudComponent } from '../components/cancelaciones-solicitud.component';
+import { CancelarSolicitudDialogComponent } from '../components/cancelar-solicitud-dialog.component';
+import type { CancelacionDecidida, CancelacionesDeSolicitudes } from '@megadulces/contracts';
 import { encuestarVisible } from '../../../core/utils/poll-visible';
 import { REFIRMAR_MS, REFRESCO_VALES_MS } from '../vales-refresco';
 import { parseLocalDate } from '../../../core/utils/mx-date';
@@ -40,7 +43,7 @@ import { AuthService, type JwtPayload } from '../../../core/services/auth.servic
  * `[GX.88]` Las pestañas de ESTA pantalla. La bandeja es lo de hoy; «Atrasados», lo de otro día
  * que sigue abierto. (`PestanaGasto` del servicio sigue siendo la partición del servidor.)
  */
-export type PestanaAprobacion = 'entrada' | 'atrasados' | 'kepler' | 'canceladas';
+export type PestanaAprobacion = 'entrada' | 'atrasados' | 'kepler' | 'canceladas' | 'cancelaciones';
 
 const FORMA_PAGO_LABEL: Record<string, string> = {
   efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia',
@@ -127,7 +130,8 @@ const ESTADO_LABEL: Record<string, string> = {
 @Component({
   selector: 'app-finanzas-aprobacion-gastos',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, TagModule, InputTextModule, ToastModule, ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CierreCanceladaDialogComponent, BuscadorGastosComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, TagModule, InputTextModule, ToastModule, ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CierreCanceladaDialogComponent, BuscadorGastosComponent,
+    CancelacionesSolicitudComponent, CancelarSolicitudDialogComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -222,6 +226,15 @@ const ESTADO_LABEL: Record<string, string> = {
             <button pButton type="button" class="p-button-outlined p-button-sm" (click)="verPestana('kepler')">Ver los listos</button>
           </div>
         }
+        <!-- [PGP.122.23] Igual que los listos para Kepler: lo que pide decisión no vive sólo adentro del selector. -->
+        @if (pestana() !== 'cancelaciones' && conteo('cancelaciones').n) {
+          <div class="ap-aviso ap-kep-aviso" role="status">
+            <i class="pi pi-ban" aria-hidden="true"></i>
+            <span><strong>Te piden cancelar {{ conteo('cancelaciones').n === 1 ? '1 solicitud aprobada' : conteo('cancelaciones').n + ' solicitudes aprobadas' }}</strong>
+              · {{ money(conteo('cancelaciones').monto) }} con IVA.</span>
+            <button pButton type="button" class="p-button-outlined p-button-sm" (click)="verPestana('cancelaciones')">Ver cancelaciones</button>
+          </div>
+        }
         <!-- [GX.105] Una lista como se ve cerrada y abierta: nombre, número y monto. -->
         <ng-template #opcionLista let-t>
           <span class="ap-op">
@@ -229,6 +242,10 @@ const ESTADO_LABEL: Record<string, string> = {
             @if ((t.id === 'kepler' || t.id === 'canceladas') && !keplerMedido()) {
               <span class="ap-op-n vacio">—</span>
               <span class="ap-op-m">{{ keplerError() || esperanKepler() ? 'sin medir' : 'cargando' }}</span>
+            } @else if (t.id === 'cancelaciones' && !cancelacionesSol()) {
+              <!-- [PGP.122.23] Sin la lista no se dice 0. -->
+              <span class="ap-op-n vacio">—</span>
+              <span class="ap-op-m">{{ cancelacionesError() ? 'sin medir' : 'cargando' }}</span>
             } @else if (t.id === 'atrasados' && !atrasadosMedidos()) {
               <!-- [GX.88] No se midió ≠ cero: sin datos del servidor, el contador no dice 0. -->
               <span class="ap-op-n vacio">—</span>
@@ -450,6 +467,11 @@ const ESTADO_LABEL: Record<string, string> = {
               <span>La lista de Kepler llegó al tope: <strong>puede haber más</strong> de las que se muestran.</span>
             </div>
           }
+        } @else if (pestana() === 'cancelaciones') {
+          <!-- [PGP.122.23] «Solicitudes · cancelaciones»: lo que ya estaba aprobado y alguien pide cancelar (se autoriza o no
+               aquí), y lo que se canceló solo antes de firmarse. -->
+          <app-cancelaciones-solicitud [datos]="cancelacionesSol()" [error]="cancelacionesSol() ? null : cancelacionesError()"
+                                       (decidida)="pedirCancelaciones()" (reintentar)="pedirCancelaciones()" />
         } @else if (!conteo(pestana()).n && !(pestana() === 'atrasados' && !atrasadosMedidos())) {
           <div class="ap-vacio">
             <i class="pi pi-check-circle" aria-hidden="true"></i>
@@ -709,8 +731,11 @@ const ESTADO_LABEL: Record<string, string> = {
                            [gastoKepler]="gastoDelAbierto()" [puedeReintentarGasto]="true" (reintentarGasto)="reintentarGasto($event)"
                            [ocupado]="actuando() !== null"
                            (aprobar)="aprobar($any($event))" (comprobar)="darPorComprobado($any($event))"
-                           (rechazar)="rechazar($any($event))"
+                           (rechazar)="rechazar($any($event))" (cancelarSolicitud)="paraCancelar.set($any($event))"
                            (agregarEvidencia)="paraEvidencia.set($any($event))" />
+      <!-- [PGP.122.23] DS76: quien autoriza cancela la solicitud de la Suite sin firmar, con motivo (el mismo diálogo de «Mis gastos»). -->
+      <app-cancelar-solicitud-dialog [open]="paraCancelar() !== null" (openChange)="$event || paraCancelar.set(null)"
+                                     [vale]="$any(paraCancelar())" modo="quien_autoriza" (cancelada)="alCancelarDesdeAprobacion($event)" />
       <!-- [PGP.123] G.UI.1e — Cerrar el caso de una cancelada. -->
       <app-cierre-cancelada-dialog [open]="cierre() !== null" (openChange)="$event || cierre.set(null)"
                                    [vale]="cierre()?.vale ?? null" [modo]="cierre()?.modo ?? 'revisar'" [folio]="cierre()?.folio ?? null"
@@ -1001,6 +1026,8 @@ export class FinanzasAprobacionGastosComponent {
     { id: 'kepler', label: 'Esperan a Kepler' },
     // `[PGP.123]` G.UI.1c — Lo que Kepler canceló de lo ya comprobado (pedido de Francisco, 2026-11-16).
     { id: 'canceladas', label: 'Canceladas en Kepler' },
+    // `[PGP.122.23]` Lo que quien pidió el gasto quiere cancelar (pedido de Francisco, 2026-12-08).
+    { id: 'cancelaciones', label: 'Solicitudes · cancelaciones' },
   ];
 
   constructor() {
@@ -1126,6 +1153,8 @@ export class FinanzasAprobacionGastosComponent {
         next: (rs) => this.reaperturas.set(rs ?? []),
         error: () => this.reaperturas.set([]),
       });
+    // `[PGP.122.23]` Las cancelaciones, también en su propio viaje; su error se dice en su lista, no tumba el día.
+    this.pedirCancelaciones();
     // `[GX.96]` La cola de Kepler va en su propio viaje y su error no tumba la pantalla: se DICE
     // en su pestaña. Sólo al cargar (no en el refresco de cada minuto): es la consulta más cara.
     this.pedirCola();
@@ -1139,7 +1168,7 @@ export class FinanzasAprobacionGastosComponent {
     const q = this.ruta?.snapshot?.queryParamMap;
     if (!q) return;
     const p = q.get('pestana');
-    if (p === 'atrasados' || p === 'kepler' || p === 'canceladas') this.pestana.set(p);
+    if (p === 'atrasados' || p === 'kepler' || p === 'canceladas' || p === 'cancelaciones') this.pestana.set(p);
     const g = q.get('depto');
     if (g) this.grupo.set(g);
   }
@@ -1305,6 +1334,11 @@ export class FinanzasAprobacionGastosComponent {
   }
 
   conteo(p: PestanaAprobacion): { n: number; monto: number } {
+    // `[PGP.122.23]` Cuenta lo que pide decisión: las ya aprobadas que alguien quiere cancelar.
+    if (p === 'cancelaciones') {
+      const l = this.cancelacionesSol()?.por_autorizar ?? [];
+      return { n: l.length, monto: Math.round(l.reduce((s, f) => s + (Number(f.importe) || 0), 0) * 100) / 100 };
+    }
     const d = this.datos();
     if (!d) return { n: 0, monto: 0 };
     // `[GX.88]` El total REAL de atrasados, no sólo los que llegaron: si la lista se cortó, el
@@ -1413,6 +1447,17 @@ export class FinanzasAprobacionGastosComponent {
         this.pedirCola();
       },
       error: (e) => { this.actuando.set(null); this.falla('No se pudo generar el gasto', e); },
+    });
+  }
+
+  /** `[PGP.122.23]` Las cancelaciones de solicitudes: por autorizar, decididas y las que se cancelaron solas. */
+  readonly cancelacionesSol = signal<CancelacionesDeSolicitudes | null>(null);
+  readonly cancelacionesError = signal<string | null>(null);
+  pedirCancelaciones(): void {
+    this.svc.cancelaciones().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (c) => { this.cancelacionesSol.set(c); this.cancelacionesError.set(null); },
+      // Lo que ya se veía se queda; el error se dice en su lista.
+      error: () => this.cancelacionesError.set('Vuelve a actualizar.'),
     });
   }
 
@@ -1588,14 +1633,16 @@ export class FinanzasAprobacionGastosComponent {
       return;
     }
     this.actuando.set(e.id);
-    this.solicitudes.cancelarEnKepler(e.id, e.motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (s) => {
+    // `[PGP.122.23]` DS76: la que nació en la Suite se cancela por el camino que la REGISTRA (sale en «Solicitudes ·
+    // cancelaciones» y le avisa a quien la pidió). Hace lo mismo que la F3 directa, más eso.
+    this.svc.cancelarDesdeAprobacion(e.id, e.motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
         this.actuando.set(null);
         this.abierto.set(null);
-        this.toast.add({ severity: 'info', summary: 'Cancelada en Kepler', life: 8000, detail: s.nota ?? `Solicitud ${solicitudKepler(s.folio) ?? s.folio ?? ''} cancelada; el vale quedó rechazado.` });
+        this.toast.add({ severity: 'info', summary: 'Solicitud cancelada', life: 8000, detail: `${r.resultado}; el vale quedó cerrado y le avisamos a quien la pidió.` });
         this.cargar(true);
       },
-      error: (err) => this.falla('No se pudo cancelar en Kepler', err),
+      error: (err) => this.falla('No se pudo cancelar', err),
     });
   }
 
@@ -1634,7 +1681,34 @@ export class FinanzasAprobacionGastosComponent {
   accionesDelVisor(p: ExpedienteDelDia | null): readonly AccionVale[] {
     if (!p) return [];
     const decisiones = this.accionesDe(p);
-    return aceptaEvidenciaAdicional(p.status) ? [...decisiones, 'agregar_evidencia'] : decisiones;
+    // `[PGP.122.23]` DS76: la solicitud de la Suite sin firmar se cancela aquí («ya no se quiere»), no se rechaza.
+    const conCancelar = this.esSolicitudSinFirmar(p) ? [...decisiones, 'cancelar_como_autoriza' as const] : decisiones;
+    return aceptaEvidenciaAdicional(p.status) ? [...conCancelar, 'agregar_evidencia'] : conCancelar;
+  }
+
+  /**
+   * `[PGP.122.23]` DS76: ¿es una solicitud que nació en la Suite y nadie ha firmado (Kepler no la tiene)? Sólo entonces se
+   * ofrece «Cancelar solicitud…» junto a «Rechazar». La firmada ya tiene «Cancelar en Kepler…». La propia no (la cancela
+   * en «Mis gastos»): `accionesDe` ya no ofrece decidir. La regla de verdad es la del servidor (`cancelacionDesdeAprobacion`).
+   */
+  esSolicitudSinFirmar(p: ExpedienteDelDia): boolean {
+    const n = this.kepler()[p.id]?.nace_en_la_suite;
+    return !!n && p.status === 'recibida' && !String(p.folio_solicitud ?? '').trim() && (!n.status || n.status === 'pending')
+      && this.accionesDe(p).length > 0;
+  }
+
+  /** `[PGP.122.23]` DS76: el vale cuya solicitud se va a cancelar (abre el diálogo del motivo). */
+  readonly paraCancelar = signal<ExpedienteDelDia | null>(null);
+
+  /** `[PGP.122.23]` DS76: quedó cancelada; se dice qué pasó y la bandeja (y la lista de cancelaciones) se vuelve a pedir. */
+  alCancelarDesdeAprobacion(r: CancelacionDecidida): void {
+    const p = this.paraCancelar();
+    this.paraCancelar.set(null);
+    this.abierto.set(null);
+    this.toast.add({ severity: 'info', summary: 'Solicitud cancelada', life: 8000,
+      // Lo que pasó primero; de cuál, después (y su monto dice con IVA).
+      detail: `${r.resultado}${p ? ` (${this.nombreDelVale(p)} con IVA)` : ''}. Le avisamos a quien la pidió.` });
+    this.cargar(true);
   }
 
   /** `[GX.87]` El vale al que se le está sumando evidencia (abre el diálogo). */

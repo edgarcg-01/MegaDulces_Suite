@@ -367,6 +367,8 @@ export * from './finance/gastos-por-pagar.contract';
 export * from './finance/hoja-gastos.contract';
 // `[PGP.122]` La solicitud de gasto nace en la Suite: alcance, fechas, AMPARA y la compuerta de «Pedir».
 export * from './finance/solicitud-gasto.contract';
+// `[PGP.122.23]` Cancelar la solicitud desde «Mis gastos»: sin firmar se cancela sola; firmada, la autoriza otra persona.
+export * from './finance/cancelacion-solicitud.contract';
 // `[PGP.122]` S.13 — la bandeja de facturas del SAT por registrar: universo, «ya registrada», uno a uno por cercanía y sucursal.
 export * from './finance/factura-sat.contract';
 // `[PGP.123]` G.5 — cuándo la Suite comprueba un gasto en Kepler (escribe su X-A-10), o por qué no.

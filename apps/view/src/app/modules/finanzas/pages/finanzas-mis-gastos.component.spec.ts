@@ -397,14 +397,16 @@ describe('FinanzasMisGastosComponent', () => {
       montar();
       estado().abrir({ id: 'x1', folio_solicitud: '0010287', status: 'aprobada', files: [] } as unknown as ExpedienteDelDia);
       expect(c.abierto()?.id).toBe('x1');
-      expect(c.accionesDelVale()).toEqual(['agregar_evidencia']);
+      // [PGP.122.23] Cancelar se ofrece siempre en Mis gastos; el panel sólo lo pinta si el vale trae su cancelacion (lo
+      // manda /mine): el que llega del buscador no la trae, así que ahí no se ve.
+      expect(c.accionesDelVale()).toEqual(['agregar_evidencia', 'cancelar_solicitud']);
     });
 
     it('un rechazado elegido no ofrece sumar evidencia', () => {
       conPermiso();
       montar();
       estado().abrir({ id: 'x2', status: 'rechazada', files: [] } as unknown as ExpedienteDelDia);
-      expect(c.accionesDelVale()).toEqual([]);
+      expect(c.accionesDelVale()).toEqual(['cancelar_solicitud']);
     });
   });
 
