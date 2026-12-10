@@ -33,6 +33,7 @@ Cómo se llena: [método §A.4](../../METODO_DE_TRABAJO.md#a4-la-ficha). Una fas
 | **Heredado** | <qué piezas existentes toca y qué hacen hoy que pueda chocar> |
 | **Decisiones** | <D1…Dn de Edgar, cada una con recomendación; y lo que esto no puede resolver> |
 | **Rebanadas** | <en qué orden se entrega y quién usa cada una primero> |
+| **Pruebas** | <qué fallas y escenarios se simulan, a qué escala, y la fecha del simulacro con gente (método §A.3b)> |
 | **Firma de Edgar** | <fecha, o «pendiente»: sin ella la fase no pasa a 🔨> |
 
 ---
@@ -98,7 +99,7 @@ Cómo se llena: [método §A.4](../../METODO_DE_TRABAJO.md#a4-la-ficha). Una fas
 
 - [ ] 1. Métrica de la cabecera **remedida**, antes/después publicado
 - [ ] 2. Cada capa verificada **o declarada NO MEDIDA** (ADR-056)
-- [ ] 3. Todo endpoint que escribe **ejercido contra base real** con el payload de la pantalla
+- [ ] 3. Todo endpoint que escribe **ejercido contra base real** con el payload de la pantalla; los escenarios de falla **simulados con su control y a escala real**, y el simulacro con gente **aprobado** (método §A.3b)
 - [ ] 4. Toda compuerta nueva **rota a propósito una vez**, rojo verificado
 - [ ] 5. Todo primitivo genérico en `libs/` compartido **o** deuda con nombre en el tracker
 - [ ] 6. Tracker + `03_LOG_REVISIONES.md` + estado de las fases del roadmap al día

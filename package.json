@@ -19,6 +19,8 @@
     "hooks:check": "git config --get core.hooksPath",
     "hooks:recuerda-diseno:self": "node scripts/hooks/recuerda-diseno.js --self-test",
     "hooks:candados:self": "node scripts/hooks/candados-de-sesion.js --self-test",
+    "check:sello": "node scripts/check-sello-exige.js",
+    "check:sello:self": "node scripts/check-sello-exige.js --self",
     "skills:instalar:self": "node scripts/instalar-skills.js --self-test",
     "check:compuerta-ci": "sh ops/prod/test-compuerta-ci.sh",
     "check:gate-push:self": "node scripts/gate-push.js --self-test",

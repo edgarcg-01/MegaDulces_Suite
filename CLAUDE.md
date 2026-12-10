@@ -11,11 +11,11 @@
 
 Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-trabajamos-juntos-de-cualquier-tamaño). Lo mínimo:
 
-- **La ficha antes que el código**: acto, quién, cuándo, tamaño, datos, heredado, decisiones y rebanadas. El
+- **La ficha antes que el código**: acto, quién, cuándo, tamaño, datos, heredado, decisiones, rebanadas y pruebas. El
   **tamaño se cuenta** con las cinco preguntas del [método §A.5](docs/METODO_DE_TRABAJO.md#a5-el-tamaño-se-cuenta-no-se-supone); en lo mediano y lo grande no se escribe código sin el «sí» de Edgar.
 - **Cada rebanada recorre las capas C0 dato → C1 dominio → C2 API → C3 interfaz → C4 proceso**, delgada y
   verificada, antes de abrir la siguiente ([método §1](docs/METODO_DE_TRABAJO.md#1-las-capas--el-eje-que-secuencia);
-  experimento firmado el 2026-12-09, se revisa el 2027-01-08).
+  experimento firmado el 2026-12-09, se revisa el 2027-01-08), y **se prueba y se simula antes de que la use una persona**: en el CI o en una copia, nunca sobre lo vivo ([§A.3b](docs/METODO_DE_TRABAJO.md#a3b-probar-y-simular)).
 - **Una advertencia frena o se firma.** Un «NO MEDIDO» o «sin validación visual» de algo que va a uso real es un
   alto o una decisión de Edgar por escrito, nunca una nota.
 - **Terminado es haber mirado el resultado**: el CI completo por job, la pantalla con la cuenta del papel y en su
@@ -102,7 +102,7 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
     tiene su prueba negativa; el valor esperado sale de un testigo; la sesión que implementa no cambia una prueba que ya
     existía sin pedirlo, ni las listas de excepciones, que sólo bajan; un caso que se salta solo no cuenta como verde; un commit que cambia un
     número lleva la medición antes y después. — *La batería del inventario estuvo roja dos días sin frenar nada.* ◐
-    editar una prueba de `main` o una lista de excepciones pide confirmación (`candados-de-sesion.js`)
+    editar una prueba de `main` o una lista de excepciones pide confirmación (`candados-de-sesion.js`); la batería del inventario frena el sello (`check-sello-exige.js`)
 
 ## Modo de trabajo
 
@@ -116,8 +116,8 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 - **`main` protegida**: exige build y secret scan, bloquea force-push; `enforce_admins: false`. El PR es el carril del
   CI, no una revisión. ⛔ **El repo es PÚBLICO**: nada de cifras del negocio ni credenciales en un `.md`, y está
   prohibido un runner propio de Actions.
-- **El candado de producción es `ci-green`**: `sellar` lo mueve cuando pasan build y secret scan, y lo sellado se
-  despliega solo (ADR-133). `main` puede ponerse roja en otros jobs, y eso sí llega a prod (`npm run check:compuerta-ci`).
+- **El candado de producción es `ci-green`**: `sellar` lo mueve cuando pasan build, secret scan y la batería del
+  inventario (ADR-134 D5), y lo sellado se despliega solo (ADR-133). Lo rojo de otros jobs sí llega a prod.
 - **Lo que ya se ejecuta** ([`.claude/settings.json`](.claude/settings.json), [`scripts/hooks/`](scripts/hooks/)):
   `bloquea-python.js`, `candados-de-sesion.js` (push, prueba de `main` y lista de excepciones piden confirmación;
   backend local y `.env`, negados), `verifica-al-cerrar.js` (compuertas rápidas al terminar el turno) y `recuerda-diseno.js`.

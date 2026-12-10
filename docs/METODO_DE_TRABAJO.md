@@ -44,7 +44,7 @@ leer.
 | **Sacar** | En lo grande, dice «sale» | Lo suelta fuera de la veda y vigila el primer uso con controles de respuesta conocida |
 | **Cerrar** | Lee una página: estado, lo que frena, lo que decide | Mide antes y después, escribe una bitácora corta y lleva cada lección a su estructura |
 
-### A.3 Los siete pasos
+### A.3 Los ocho pasos
 
 Son los mismos para un rótulo y para un módulo; lo que cambia con el tamaño es la profundidad (A.5).
 
@@ -64,18 +64,81 @@ Son los mismos para un rótulo y para un módulo; lo que cambia con el tamaño e
    comportamientos que hereda de lo que ya existe, se prueba la combinación (regla 26) y se busca la
    lección ya escrita de su tema (regla 22). *Cifra: cinco errores del 8-dic vivían en la frontera con
    piezas viejas, y «Recontar» no heredó la unidad que «Contar» ya cumplía.*
-5. **Verificar como la persona.** En la pantalla viva, con datos reales, con la cuenta del papel que la
+5. **Probar y simular, antes de que lo use una persona** ([A.3b](#a3b-probar-y-simular)). En cada
+   rebanada, pruebas automáticas por capa; en lo mediano, además, la simulación del proceso con sus
+   fallas; en lo grande, además, a escala real y con un simulacro con gente. Todo en el CI o en una copia,
+   nunca sobre lo vivo. *Cifra: el 8-dic la prueba se hizo en prod; su folio ocupó el candado del almacén
+   y no dejó abrir el real (E5), y le apareció a una persona ajena en «Contar» (E14).*
+6. **Verificar como la persona.** En la pantalla viva, con datos reales, con la cuenta del papel que la
    usa y en su equipo (el teléfono, si es de piso). Lo que no se pudo ver **frena o se firma** (regla
    21); no sale con una nota. *Cifra: 12 de 18 commits de pantalla del inventario salieron declarando
    algo sin ver o sin medir.*
-6. **Ensayar con la persona, y vigilar al sacar.** Antes de anunciarlo, la persona de cada papel lo usa
-   con su cuenta y sus datos; lo que falle ahí se arregla antes, no en vivo. Al sacarlo: fuera de la veda
+7. **Ensayar con la persona, y vigilar al sacar.** Antes de anunciarlo, la persona de cada papel lo usa
+   con su cuenta y sus datos (en lo grande, el simulacro de A.3b); lo que falle ahí se arregla antes, no en vivo. Al sacarlo: fuera de la veda
    (regla 23), sin tocar nada por fuera del sistema (regla 25) y con alguien que mira, el primer día, los
    números que pueden salir mal. *Cifra: 9 de los 26 errores eran de pantallas que nadie había usado con
    su papel.*
-7. **Cerrar.** Se cierra cuando la persona ya lo usó, la métrica se movió y alguien **miró el
+8. **Cerrar.** Se cierra cuando la persona ya lo usó, la métrica se movió y alguien **miró el
    resultado** (A.8); no cuando pasó sus pruebas: 🧪 no es cerrar. La bitácora es corta, y cada lección apunta a la estructura que la hace cumplir o se
    marca «todavía no aprendida».
+
+### A.3b Probar y simular
+
+> Edgar, 2026-12-09: *«jamás vi la etapa de pruebas y simulación»*. Existía, pero sólo dentro del código del
+> 13+13 —un simulador de piso, un catálogo de fallas y una batería contra base real— y en ninguna regla; por
+> eso ninguna otra pieza la pedía. Desde ese día es el paso 5.
+
+Lo que se prueba sale de la ficha: el acto, cada papel, la fecha y las fallas que el proceso tiene que aguantar
+(renglón 9). Son tres niveles, y el tamaño (A.5) dice cuántos se corren. La máquina prueba el motor; sólo la
+gente prueba la pantalla y el proceso. Por eso ningún nivel reemplaza al siguiente.
+
+**1. Pruebas automáticas, por capa.** Siempre, en cada rebanada.
+- **C0 · dato:** la fuente contra su testigo, con la unidad y el factor probados de los dos lados.
+- **C1 · dominio:** cada regla con un caso que la cumple y otro que la rompe. Dinero y cantidades, además,
+  con pruebas de propiedades (`[MET.PRECEDENTE.15]`).
+- **C2 · API:** todo lo que escribe corre contra una base real en el CI, con el rol de la app y lo que manda
+  la pantalla, y repetir la llamada no duplica.
+- **El valor esperado sale de un testigo o de una cuenta a mano**, nunca de correr el código y copiar lo que
+  dio.
+- **La batería contra base real del módulo entra al sello**, como la del inventario (`[MET.PRECEDENTE.13]`).
+  Una prueba que se salta sola no cuenta como verde.
+
+**2. Simulación del proceso.** En lo mediano y lo grande; en el CI, nunca sobre lo vivo.
+- **Un catálogo de escenarios:** el día normal y cada falla que el proceso tiene que aguantar (alguien se
+  brinca un renglón, cuenta dos veces, captura tarde, se le cae la red, dos personas tocan lo mismo).
+- **Cada escenario declara su respuesta:** *frena*, *corrige*, *avisa* o *no cubre*. «No cubre» es una
+  decisión de Edgar con su D*n*, no un hueco callado.
+- **Un control por familia de fallas:** el mismo escenario sin la falla tiene que pasar. Una revisión que
+  también pasa sin su falla no está revisando nada.
+- **A escala real** del primer lugar donde se usa (personas, productos, ubicaciones), con el tiempo medido
+  contra la meta del acto.
+- **Corre en el CI, entera o por partes.** Una simulación que sólo se corre a mano envejece con cada commit:
+  lo que todavía no cabe en el CI se declara con el commit de su última corrida, y antes de un evento se
+  vuelve a correr con el commit que se va a usar.
+- **La pieza ya existe:** el simulador de piso y el catálogo de escenarios del 13+13
+  (`libs/commercial/src/lib/commercial-inventory/trece-mas-trece/`). Pasan a `libs/` como pieza compartida
+  para cualquier módulo; mientras no pasen, son deuda con nombre (`[MET.PRECEDENTE.19]`).
+
+**3. Simulacro con gente.** En lo grande y en todo evento; es el ensayo del paso 7.
+- Cada papel, con su cuenta, en su equipo y con datos reales, en una copia de la Suite. Nunca sobre lo vivo
+  con gente operando.
+- Cronometrado contra la meta, a más tardar dos días antes del evento (D-2).
+- **Aprobado por Edgar por escrito, con el commit que corrió.** Sin aprobación se mueve la fecha o se recorta
+  el alcance (la veda).
+- ⚠️ Hoy no hay una copia de la Suite que la gente pueda abrir desde su equipo: en el clúster sólo viven
+  `prod` e `ingesta`. Mientras Edgar no decida (`[MET.PRECEDENTE.20]`), el simulacro va en prod con un
+  folio de prueba que no comparte almacén, candado ni personas con nada vivo, y se cancela con una acción
+  del sistema al terminar.
+
+**Cuándo se pasa al paso 6:** cada escenario dio la respuesta que declaraba, la escala está medida dentro de
+la meta y, en lo grande, el simulacro está aprobado. Lo que no se corrió se declara y **frena**; no sale con
+una nota.
+
+*Cifra: la simulación del tamaño de La Piedad (2,500 productos, 12 contadores) terminó con el 99.5 % de los
+productos en su verdad y el acta cumplida. El día real hubo 26 errores, y 9 eran de pantallas que nadie había
+usado con su papel: la máquina probó el motor, no a la gente. Además, en el CI sólo corre una muestra del
+catálogo: la última corrida escrita del catálogo entero y de la escala es del 6-dic, y después entraron 36
+commits del inventario.*
 
 ### A.4 La ficha
 
@@ -89,6 +152,7 @@ FICHA: <nombre>
 6. Heredado:   qué piezas existentes toca y qué hacen hoy que pueda chocar
 7. Decisiones: las de Edgar, D1…Dn, cada una con recomendación; y lo que esto no puede resolver
 8. Rebanadas:  en qué orden se entrega y quién usa cada una primero (mediano y grande)
+9. Pruebas:    qué fallas y escenarios, a qué escala, y la fecha del simulacro (mediano y grande; A.3b)
 ```
 
 En lo chico, la ficha va en el chat y en el mensaje del commit. En lo mediano va en el chat, y no se
@@ -116,8 +180,9 @@ la vez) y se trató como chico: un commit probado en local.*
 |---|---|---|---|
 | **Ficha** | en el chat y en el commit; se sigue | el «sí» de Edgar antes del código | arriba del doc de fase, firmada |
 | **Decisiones** | las toma quien construye y las anuncia | las de negocio, firmadas antes | todas, firmadas antes de la rebanada que las usa |
+| **Probar y simular** | pruebas automáticas de lo que toca, en el CI | lo mismo, más la simulación del proceso con sus fallas y su control | lo mismo, a escala real y contra la meta, y el simulacro con gente aprobado |
 | **Verificar** | pantalla viva con datos reales | lo mismo, con la cuenta de cada papel | lo mismo, en el equipo de cada papel |
-| **Ensayo** | — | una persona del papel lo usa antes de anunciarlo | D-7 sin alcance nuevo; D-2, ensayo por papel con cuentas reales |
+| **Ensayo** | — | una persona del papel lo usa antes de anunciarlo | D-7 sin alcance nuevo; D-2, el simulacro por papel con cuentas reales (A.3b), aprobado por escrito |
 | **Sacar** | al pasar el CI | fuera de las horas en que se usa | con veda; el día del evento, sólo el arreglo pedido |
 | **Cerrar** | commit y tracker | lo mismo, y la persona ya lo usó | lo mismo, más métrica antes/después, bitácora y lecciones a estructura |
 
@@ -212,6 +277,13 @@ Y lo que trajo la investigación del 2026-12-09, firmado por Edgar (D1–D5, ADR
 - `[MET.PRECEDENTE.16]`: las 72 vistas que leen tablas con RLS como superusuario pasan a `security_invoker`, con una
   prueba que corre con el rol de la app (ley 8). Antes del segundo tenant.
 - `[MET.PRECEDENTE.17]`: la revisión del experimento de las rebanadas de C0 a C4, el 2027-01-08.
+
+Y lo que pidió Edgar al ver que faltaba la etapa de pruebas (2026-12-09, A.3b):
+- `[MET.PRECEDENTE.19]`: el simulador de piso y el catálogo de escenarios del 13+13 pasan a `libs/` para
+  cualquier módulo, y su corrida entera (el catálogo completo y la escala real) entra al CI, entera o por
+  partes. Hoy el CI corre una muestra y lo demás se pide a mano.
+- `[MET.PRECEDENTE.20]`: una copia de la Suite para el simulacro con gente. Espera la decisión de Edgar.
+- Nada pide todavía el renglón 9 de la ficha: es la misma falta de instrumento que `[MET.PRECEDENTE.7]`.
 
 ---
 
@@ -458,7 +530,7 @@ Una fase se marca ✅ sólo cuando:
 
 1. **La métrica de §2 se midió otra vez** y se publicó el antes/después.
 2. **Cada capa quedó verificada o declarada NO MEDIDA.** Nunca cero ni verde dibujado (ADR-056).
-3. **Todo endpoint que escribe fue ejercido** por una prueba contra base real con el payload de la pantalla. ⛔ Cero filas por defecto es indistinguible de cero filas por desuso — descartar el defecto antes de culpar a la gente.
+3. **Todo endpoint que escribe fue ejercido** por una prueba contra base real con el payload de la pantalla. ⛔ Cero filas por defecto es indistinguible de cero filas por desuso — descartar el defecto antes de culpar a la gente. En lo mediano y lo grande, además, **los escenarios de falla corrieron con su control y a escala real**, y en lo grande el simulacro con gente quedó aprobado (§A.3b).
 4. **Toda compuerta nueva se rompió a propósito una vez** y se verificó el rojo. Un gate sin prueba negativa es una intención.
 5. **Todo primitivo genérico inventado vive en `libs/` compartido** o quedó como deuda **con nombre** en el tracker (ADR-056).
 6. **Tracker, `03_LOG_REVISIONES.md` y el estado de las fases del roadmap reflejan el estado real**, y la decisión técnica relevante tiene su ADR.

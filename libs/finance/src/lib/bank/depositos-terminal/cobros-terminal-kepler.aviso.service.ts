@@ -70,7 +70,9 @@ export class CobrosTerminalKeplerAvisoService implements OnModuleInit, OnModuleD
         for (const d of r.cobros_dobles) this.logger.error(`cobros de terminal a Kepler (tenant ${tenantId}): COBRO DOBLE — ${d}`);
         // [CB.103.5] Lo que la Suite canceló del lado de la tienda: cada uno, con sus dos folios.
         for (const d of r.duplicados_cancelados) this.logger.log(`cobros de terminal a Kepler (tenant ${tenantId}): duplicado cancelado — ${d}`);
-        // [CB.103.6] El corte que la tienda cobró de más encima de la tarjeta de la Suite: nadie lo reasigna solo.
+        // [CB.103.7] Lo que la Suite corrigió sola, con el cobro, los dos cortes y cuánto.
+        for (const d of r.cortes_corregidos) this.logger.log(`cobros de terminal a Kepler (tenant ${tenantId}): corte corregido — ${d}`);
+        // [CB.103.6] El corte cobrado de más que la Suite NO pudo corregir sola (sin plan, apagado o rechazado).
         for (const d of r.cortes_cobrados_de_mas) this.logger.warn(`cobros de terminal a Kepler (tenant ${tenantId}): CORTE COBRADO DE MÁS — ${d}`);
         for (const f of r.fallas) this.logger.warn(`cobros de terminal a Kepler (tenant ${tenantId}): ${f}`);
         if (r.apagado) {
@@ -80,7 +82,7 @@ export class CobrosTerminalKeplerAvisoService implements OnModuleInit, OnModuleD
         this.logger.log(`cobros de terminal a Kepler (${r.encendidas.join(', ')}): ${r.candidatos} candidatos · ${r.escritos} escritos`
           + ` · ${r.cedidos} cedidos a la tienda · ${r.rechazados} rechazados · ${r.en_duda} en duda · ${r.vigilados} vigilados`
           + ` · ${r.cobros_dobles.length} cobro(s) doble(s) · ${r.duplicados_cancelados.length} duplicado(s) de la tienda cancelado(s)`
-          + ` · ${r.cortes_cobrados_de_mas.length} corte(s) cobrado(s) de más`);
+          + ` · ${r.cortes_corregidos.length} corte(s) corregido(s) · ${r.cortes_cobrados_de_mas.length} corte(s) cobrado(s) de más`);
       } catch (e: unknown) {
         this.logger.error(`cobros de terminal a Kepler (tenant ${tenantId}): la pasada falló: ${(e as Error)?.message}`);
       }

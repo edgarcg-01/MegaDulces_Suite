@@ -183,7 +183,10 @@ suite('[ICR.13+13.RC] el recuento completo lo ordena el supervisor (Postgres rea
     // ⚠️ Artefacto de la transacción única: `now()` es el arranque de la transacción, así que los cierres (`now()`) quedan
     // ANTES que las capturas (`clock_timestamp()`) y el motor las vería tarde. En el piso son transacciones distintas.
     // Se pone cada hecho en su orden real y se reconcilia, como haría la siguiente acción del piso.
-    await trx.raw(`UPDATE commercial.inventory_counts SET started_at = now() - interval '2 hours' WHERE id = ?`, [folio]);
+    // El CORTE también: un folio que no abre en preconteo se corta al abrir (cut_at = now()), y dejarlo en «ahora»
+    // ponía las capturas ANTES del corte: el motor las leía como precaptura de bodega y, desde `[ICR.PB.6]`
+    // (a26ba888b, Edgar 2026-12-08: a quien precapturó no se le sortea muestra), nadie tenía muestra.
+    await trx.raw(`UPDATE commercial.inventory_counts SET started_at = now() - interval '2 hours', cut_at = now() - interval '2 hours' WHERE id = ?`, [folio]);
     await trx.raw(`UPDATE commercial.inventory_count_scan_log SET applied_at = now() - interval '30 minutes' WHERE count_id = ?`, [folio]);
     await trx.raw(`UPDATE commercial.inventory_count_rack_state SET finished_at = now() - interval '20 minutes' WHERE count_id = ? AND status = 'done'`, [folio]);
     await trx.raw(`UPDATE commercial.inventory_count_assignments SET work_finished_at = now() - interval '19 minutes' WHERE count_id = ? AND work_finished_at IS NOT NULL`, [folio]);
