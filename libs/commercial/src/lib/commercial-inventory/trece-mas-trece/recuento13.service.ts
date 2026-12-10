@@ -1207,7 +1207,6 @@ export class Recuento13Service {
       const { rows: renglones } = (await trx.raw(
         `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
                 NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
-                COALESCE(p.nombre, p.description) AS descripcion,
                 ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia,
                 -- [O15.1] La misma clave que lee el ajuste (ajuste-kepler): sin ella, Kepler no recibe el renglón.
                 COALESCE(btrim(COALESCE(p.sku, i.product_sku)), '') = '' AS sin_clave
@@ -1215,7 +1214,7 @@ export class Recuento13Service {
            LEFT JOIN catalog.products p ON p.id = i.product_id
           WHERE i.count_id = ?`,
         [countId],
-      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; descripcion: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
       const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
       const empaque = new Map<string, { dos: number | null; tres: number | null }>();
       const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
@@ -1254,7 +1253,7 @@ export class Recuento13Service {
         const e = x.product_id ? empaque.get(x.product_id) : undefined;
         const d = decidirAlCierre({
           kepler, modelo, sin_equivalencia: x.sin_equivalencia === true, sin_clave: x.sin_clave === true,
-          factores: factoresDeEmpaque(x.descripcion, e?.dos ?? null, e?.tres ?? null),
+          factores: factoresDeEmpaque(e?.dos ?? null, e?.tres ?? null),
           vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
         }, modo);
         porClase[d.clase] = (porClase[d.clase] ?? 0) + 1;
