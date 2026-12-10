@@ -4,6 +4,8 @@ import { CommonModule } from '@angular/common';
 import { SafeResourceUrl } from '@angular/platform-browser';
 import { DialogModule } from 'primeng/dialog';
 import { ButtonModule } from 'primeng/button';
+import { EvidenciaPdfComponent } from './evidencia-pdf.component';
+import type { FuentePdfEvidencia } from './evidencia-pdf.service';
 
 /**
  * Un archivo del expediente, listo para pintar. Lo arma el visor del vale (`vale-gasto-peek`).
@@ -16,12 +18,9 @@ export interface DocEvidencia {
   label: string;
   url: string;
   isPdf: boolean;
-  /**
-   * `[GX.112]` ¿Este PDF se incrusta en un `<iframe>`? En táctil es `false`: el WebView no trae
-   * visor de PDF y el iframe queda en blanco, así que se abre en el visor nativo del equipo.
-   * Sólo aplica a PDFs; `undefined` = incrustar (compat con quien no lo setea).
-   */
+  /** Escritorio usa el visor nativo del navegador. En táctil se renderiza dentro de la app. */
   incrustarPdf?: boolean;
+  pdf?: FuentePdfEvidencia;
   /** `[GX.33]` Ni imagen ni PDF: el navegador no lo pinta. Se ofrece abrirlo aparte. */
   esOtro: boolean;
   safeUrl: SafeResourceUrl | null;
@@ -51,7 +50,7 @@ const ZOOM_PASO = 0.25;
 @Component({
   selector: 'app-visor-evidencia',
   standalone: true,
-  imports: [CommonModule, DialogModule, ButtonModule],
+  imports: [CommonModule, DialogModule, ButtonModule, EvidenciaPdfComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p-dialog [visible]="open()" (visibleChange)="open.set($event)" [modal]="true" [draggable]="false" [resizable]="false"
@@ -93,13 +92,10 @@ const ZOOM_PASO = 0.25;
               </button>
             }
             <div class="ve-lienzo" [class.zoom]="zoom() > 1">
-              @if (d.isPdf && d.incrustarPdf === false) {
-                <!-- [GX.112] En táctil el WebView no incrusta PDF: un iframe quedaría en blanco.
-                     Se ofrece abrirlo en el visor nativo del equipo, no un recuadro mudo. -->
-                <a class="ve-otro" [href]="d.url" target="_blank" rel="noopener">
-                  <i class="pi pi-file-pdf" aria-hidden="true"></i>
-                  <span>Este PDF se abre en el visor de tu teléfono. Tócalo para verlo.</span>
-                </a>
+              @if (d.pdf; as pdf) {
+                @if (open()) {
+                  <app-evidencia-pdf [fuente]="pdf" [etiqueta]="d.label" />
+                }
               } @else if (d.isPdf) {
                 <iframe [src]="d.safeUrl" [title]="d.label"></iframe>
               } @else if (d.esOtro) {
