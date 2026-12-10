@@ -50,6 +50,8 @@ import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConEx
 import { METODO_13_13 } from './metodo';
 import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
+// `[ICR.R1.1b]` La unidad del recuento: el mismo rótulo de Kepler y el mismo factor verificado que el conteo.
+import { enLaUnidadDelProducto, type SelloDeUnidad } from '../presentaciones/presentaciones.lectura';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -274,6 +276,14 @@ export interface HacerRecuento13Dto {
   encontrado?: number;
   /** Barrido: lo que viste en el anaquel, nivel por nivel. */
   vistos?: { bin_id: string; product_id: string; cantidad: number }[];
+  /**
+   * `[ICR.R1.1b]` En qué unidad se contó `cantidad` o `encontrado` (rótulo de Kepler: `CJA`, `PAQ`…; `CAJA` se lleva
+   * a `CJA`). Sin ella, la cantidad es de la unidad del producto, como antes. Con ella, el servidor la convierte con
+   * el factor VERIFICADO y guarda la unidad, el factor y su origen; sin factor verificado la rechaza
+   * (`UNIDAD_SIN_EQUIVALENCIA`): un recuento alimenta al motor y no puede quedar en una unidad que nadie sabe leer.
+   * No aplica al barrido (`vistos`), que se anota en la unidad del producto.
+   */
+  unidad?: string;
 }
 
 export interface Hecho13 {
@@ -461,7 +471,7 @@ async function reglaDelContador(trx: Knex.Transaction): Promise<string> {
   return contadorPuedeRecontar(rows?.[0]?.hay === true);
 }
 /** Los rechazos que son un dato mal escrito (400), no un conflicto con el estado del folio (409). */
-const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO', 'MOTIVO_REQUERIDO']);
+const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO', 'MOTIVO_REQUERIDO', 'UNIDAD_SIN_EQUIVALENCIA']);
 
 function rechazoHttp(codigo: string, detalle?: string): Error {
   const cuerpo = { code: codigo, message: MENSAJES[codigo] ?? detalle ?? codigo };
@@ -659,7 +669,7 @@ export class Recuento13Service {
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, true);
       await candado13(trx, countId);
-      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id');
+      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id', 'product_id');
       if (!fila || !TOMABLES.includes(fila.list)) throw new NotFoundException('Esa tarea no existe en este folio.');
       // `[ICR.13+13.O4]` El motor puede cancelar una tarea que alguien trae tomada (el 2.º error de una muestra cancela
       // lo que faltaba de ella). Se dice con su código: la pantalla la retira y pide la siguiente. Antes contestaba
@@ -680,9 +690,9 @@ export class Recuento13Service {
       const tipo = fila.list as TipoTarea;
       try {
         if (tipo === 'busqueda') {
-          const n = numero(dto.encontrado, 'encontrado');
+          const { n, sello } = await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.encontrado, 'encontrado'), dto.unidad);
           r.folio.buscar(uid, idModelo, n);
-          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
+          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello });
         } else if (tipo === 'barrido') {
           const vistos = this.vistosDelBarrido(dto.vistos, fila.aisle_id, a.anaquelDeNivel, l.items);
           r.folio.barrer(uid, idModelo, vistos.map((v) => ({ nivel: v.bin_id, sku: v.item_id, cantidad: v.cantidad })));
@@ -705,7 +715,9 @@ export class Recuento13Service {
               })),
             );
         } else {
-          let n = numero(dto.cantidad, 'cantidad');
+          const convertida = await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.cantidad, 'cantidad'), dto.unidad);
+          const sello = convertida.sello;
+          let n = convertida.n;
           // `[ICR.13+13.TIENDA]` Lo que se anotó es la tienda; la bodega (precaptura) se suma aquí.
           if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) {
             const tienda = n;
@@ -714,7 +726,7 @@ export class Recuento13Service {
             this.logger.log(`[ICR.13+13.TIENDA] folio ${countId}: tercer conteo ${tareaId} = tienda ${tienda} + bodega ${bodega} = ${n}.`);
           }
           r.folio.recontar(uid, idModelo, n, a.minuto(ahora));
-          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
+          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello });
         }
       } catch (e) {
         if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
@@ -734,6 +746,23 @@ export class Recuento13Service {
       const siguiente = await this.siguienteEn(trx, countId, uid);
       return { hecho: { tarea_id: tareaId, tipo }, motor, siguiente };
     });
+  }
+
+  /**
+   * ⭐ `[ICR.R1.1b]` Lo tecleado en un recuento, en la unidad del producto (`enLaUnidadDelProducto`, la misma pieza
+   * del factor verificado que `submitCount`). Sin factor verificado se rechaza y se dice cuál unidad: un recuento
+   * alimenta al motor y no puede quedar en una unidad que nadie sabe leer.
+   */
+  private async recontadoEnLaUnidadDelProducto(
+    trx: Knex.Transaction,
+    productId: string | null | undefined,
+    tecleado: number,
+    unidad: unknown,
+  ): Promise<{ n: number; sello: SelloDeUnidad | Record<string, never> }> {
+    const r = await enLaUnidadDelProducto(trx, productId, tecleado, unidad);
+    if (!r.ok)
+      throw rechazoHttp('UNIDAD_SIN_EQUIVALENCIA', `No se sabe cuántas piezas trae ${r.unidad} de este producto. Recuéntalo en la unidad del producto.`);
+    return { n: r.n, sello: r.sello ?? {} };
   }
 
   /**

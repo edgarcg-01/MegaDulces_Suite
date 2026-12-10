@@ -67,7 +67,7 @@ import { derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVuelta
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
-import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
+import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
@@ -4157,12 +4157,9 @@ ${cal.nota}` : cal.nota } : {}),
     unidad: string,
   ): Promise<ResolucionDelFactor | null> {
     if (!productId) return null;
-    const r = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
-    if (r?.rows?.[0]?.hay !== true) {
-      this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
-      return null;
-    }
-    return resolverFactorVerificado(trx, productId, unidad);
+    const r = await factorVerificadoSiHayEscalera(trx, productId, unidad);
+    if (!r) this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
+    return r;
   }
 
   /**

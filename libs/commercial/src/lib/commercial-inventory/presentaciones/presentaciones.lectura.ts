@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { rotuloDeKepler } from '@megadulces/contracts';
 import {
   claseDePesoDeLaFicha,
   esRotuloDeGramaje,
@@ -8,6 +9,7 @@ import {
   type ClaseDePeso,
   type FactorVerificado,
   type MetodoDePresentacion,
+  type MotivoSinFactor,
   type ParteDelDesglose,
   type ResolucionDelFactor,
 } from './presentaciones';
@@ -170,6 +172,56 @@ export async function resolverFactorVerificado(
   if (e.estado === 'sin_testigo') return { verificado: false, motivo: 'erp_sin_testigo' };
   if (e.estado === 'en_disputa') return { verificado: false, motivo: 'erp_en_disputa' };
   return { verificado: false, motivo: 'sin_dato' };
+}
+
+/**
+ * ⭐ `[ICR.R1.1b]` El factor verificado, o `null` si la base no puede contestarlo (sin la vista
+ * `analytics.v_kepler_unit_ladder`, no medido). Una sola pieza para el conteo (`submitCount`) y el recuento del
+ * 13+13 (`Recuento13Service.hacer`): quien la llama decide qué hacer con el `null`, nunca lo toma por un 1.
+ */
+export async function factorVerificadoSiHayEscalera(
+  trx: TrxDePresentaciones,
+  productId: string | null | undefined,
+  unidad: string,
+): Promise<ResolucionDelFactor | null> {
+  if (!productId) return null;
+  const r = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
+  if (r?.rows?.[0]?.hay !== true) return null;
+  return resolverFactorVerificado(trx, productId, unidad);
+}
+
+/**
+ * `[ICR.R1.1b]` El sello de la unidad de una cantidad: las `QTY_UNIT_COLUMNS` del contrato. `qty_factor_source` es el
+ * ORIGEN que da `resolverFactorVerificado` (`nativa`, `erp_resuelto`, el de una presentación verificada): el
+ * vocabulario de las presentaciones, no uno nuevo.
+ */
+export interface SelloDeUnidad {
+  qty_unit: string;
+  qty_factor: number;
+  qty_factor_source: string;
+}
+
+export type CantidadEnLaUnidadDelProducto =
+  | { ok: true; n: number; /** `null` = no se declaró unidad: el número ya era de la unidad del producto. */ sello: SelloDeUnidad | null }
+  | { ok: false; unidad: string; motivo: 'sin_escalera' | MotivoSinFactor };
+
+/**
+ * ⭐ `[ICR.R1.1b]` Lo que alguien tecleó en una unidad, llevado a la unidad del producto, con su sello. Sin unidad
+ * declarada, el número se queda como está y no se sella nada (un sello vacío dice «no se declaró», nunca «pieza»).
+ * Con unidad, el factor es el VERIFICADO; si no lo hay, NO se convierte: se devuelve por qué, y quien llama decide.
+ */
+export async function enLaUnidadDelProducto(
+  trx: TrxDePresentaciones,
+  productId: string | null | undefined,
+  tecleado: number,
+  unidadEscrita: unknown,
+): Promise<CantidadEnLaUnidadDelProducto> {
+  const unidad = rotuloDeKepler(unidadEscrita);
+  if (!unidad) return { ok: true, n: tecleado, sello: null };
+  const r = await factorVerificadoSiHayEscalera(trx, productId, unidad);
+  if (!r) return { ok: false, unidad, motivo: 'sin_escalera' };
+  if (!r.verificado) return { ok: false, unidad, motivo: r.motivo };
+  return { ok: true, n: tecleado * r.factor, sello: { qty_unit: unidad, qty_factor: r.factor, qty_factor_source: r.origen } };
 }
 
 /** ⭐ La forma corta del contrato: `{factor, origen, presentacion_id} | null`. */
