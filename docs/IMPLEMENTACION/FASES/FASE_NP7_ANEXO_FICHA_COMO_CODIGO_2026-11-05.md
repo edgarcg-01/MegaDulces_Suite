@@ -53,7 +53,7 @@ Todo lo demás se **deriva**: cero importers y ninguna tabla copiada. Lo único 
 - Lo que sólo Mega Dulces puede decir (presentaciones de venta, en qué sucursal se surte, mínimo de mayoreo) es lo que podría diferenciar, y hoy está detrás de la sesión (D26).
 - La posición en las respuestas de IA es **NO MEDIDO** y no tiene un instrumento confiable. **No se promete.**
 
-**Regla de privacidad** (§10b.3 punto 7), fijada por Francisco el 2026-11-05. **Falta que la confirmen Edgar y legal al firmar D6.**
+**Regla de privacidad** (§10b.3 punto 7), fijada por Francisco el 2026-11-05. **Edgar la confirmó el 2026-12-09 al firmar su parte de D6**; ⛔ **falta legal**, que D6 exige además de Edgar.
 - Las **partes** de una persona (mano, pierna, ropa) se aceptan. Un **rostro o rasgo facial** no se acepta. Un rostro **impreso en el empaque** es parte del producto y no cuenta.
 - `rostro_visible` bloquea: la foto no se publica, no va a estudio, se borra el mismo día y se pide otra.
 - ⚠️ **Con la opción A, la foto con rostro ya viajó a Anthropic antes de detectarse** (l. 1321-1325). Se declara en el PR, no se esconde.

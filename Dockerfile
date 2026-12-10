@@ -75,10 +75,15 @@ COPY package*.json .npmrc ./
 
 # `--prefer-offline` reusa el tarball del cache mount sin revalidar contra el registry cuando ya
 # está; con el caché frío cae al registry normal. Los reintentos vienen de `.npmrc`.
+# ⛔ `[OPS.CI.11]` Y además se reintenta ENTERO una vez. Los `fetch-retries` de `.npmrc` cubren
+# un pedido que falla, no `EIDLETIMEOUT` (la conexión se queda callada): el 2026-12-09 eso tiró
+# `construir (vendor)` de `8e2743086` a los 532 s, la imagen no existió y prod se quedó 42 min
+# esperándola con 7 commits detrás. La segunda vuelta arranca con el caché que dejó la primera.
 # ⭐ El id ya NO lleva el prefijo `s/<service-id>-` que exigía Railway: es un nombre legible y,
 # sobre todo, es UNO SOLO — antes había cuatro cachés de npm que no se veían entre sí.
 RUN --mount=type=cache,id=trade-npm,target=/root/.npm \
-    npm ci --prefer-offline
+    npm ci --prefer-offline \
+    || { echo "npm ci falló; reintento entero en 20 s [OPS.CI.11]" >&2; sleep 20; npm ci --prefer-offline; }
 
 
 # ═══ 2. src — el árbol de fuentes, UNA vez ═══════════════════════════════════════════════════

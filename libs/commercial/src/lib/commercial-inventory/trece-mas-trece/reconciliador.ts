@@ -74,6 +74,24 @@ export async function candado13(trx: Knex.Transaction, countId: string, modo: 'e
   await trx.raw(`SELECT ${f}(hashtext(?))`, [`icr-13-13:${countId}`]);
 }
 
+/**
+ * `[ICR.SEG.1.0]` Cerrar o cancelar un folio cancela sus recuentos VIVOS (pendientes o tomados).
+ *
+ * Después de cerrar nadie los puede hacer (tomar y hacer un recuento exigen un folio que se está contando), pero vivos
+ * se leen como trabajo pendiente y se mezclan con el seguimiento después del inventario, que arma su propia lista.
+ * Medido el 2026-12-09: Abastos se cerró con 2,284 recuentos vivos, 21 tomados por alguien, y un folio cancelado
+ * conservaba 181. Una sola pieza para los cuatro caminos que cierran o cancelan un folio (ley 3: todos los caminos que
+ * escriben). Quien lo tenía tomado se queda en `taken_by`: no se borra quién era. Devuelve cuántos canceló.
+ */
+export const MOTIVO_FOLIO_CERRADO = 'el folio se cerró';
+export const MOTIVO_FOLIO_CANCELADO = 'el folio se canceló';
+export async function cancelarRecuentosVivos(trx: Knex.Transaction, countId: string, motivo: string, actor: string | null): Promise<number> {
+  return trx('commercial.inventory_count_recounts')
+    .where({ count_id: countId })
+    .whereIn('status', [...VIVA])
+    .update({ status: 'cancelada', cancel_reason: motivo, updated_at: trx.raw('clock_timestamp()'), updated_by: actor });
+}
+
 /** Lo que la base registró, armado y repetido en el modelo. */
 export interface Reconstruccion13 {
   l: LecturaParaRepetir;
@@ -154,8 +172,12 @@ export async function reconciliar13(trx: Knex.Transaction, countId: string, acto
     teórico de un renglón es el que el libro tenía cuando alguien lo encontró, y repartir contra eso mandaría a
     recontar por una diferencia que no existe. Se reconstruye igual (la lectura del estado lo necesita), pero ni
     tareas, ni cancelaciones, ni pausa: todo eso nace al cortar, con la foto del corte.
+
+    ⛔ `[ICR.SEG.1.0]` **En un folio cerrado o cancelado, tampoco.** El cierre canceló sus recuentos vivos
+    (`cancelarRecuentosVivos`) y reconstruir otra vez no debe revivirlos: el modelo todavía los pediría.
   */
-  if (l.folio.status === 'open' && !l.folio.cut_at) {
+  const cerrado = l.folio.status === 'reconciled' || l.folio.status === 'cancelled';
+  if ((l.folio.status === 'open' && !l.folio.cut_at) || cerrado) {
     return {
       count_id: countId,
       insertadas: 0,
@@ -164,7 +186,9 @@ export async function reconciliar13(trx: Knex.Transaction, countId: string, acto
       acta: r.folio.acta(),
       veredictos: r.folio.veredictos(),
       inconsistencias: d.inconsistencias,
-      no_modelado: [...d.no_modelado, 'folio en preconteo: sin foto de Kepler, el motor no reparte hasta el corte'],
+      no_modelado: [...d.no_modelado, cerrado
+        ? `folio ${l.folio.status === 'reconciled' ? 'cerrado' : 'cancelado'}: el motor ya no reparte`
+        : 'folio en preconteo: sin foto de Kepler, el motor no reparte hasta el corte'],
       capturas_vs_count_1: d.capturas_vs_count_1,
       ms: Date.now() - t0,
     };

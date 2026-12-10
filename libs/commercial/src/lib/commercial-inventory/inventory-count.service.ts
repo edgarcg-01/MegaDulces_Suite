@@ -80,7 +80,7 @@ import {
   SELLO_NO_PRECONTEADO, SELLO_PROPIO, SELLO_SIN_CORTE, SELLO_YA_REVISADO,
 } from './preconteo';
 import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
-import { reconciliar13 } from './trece-mas-trece/reconciliador';
+import { cancelarRecuentosVivos, MOTIVO_FOLIO_CANCELADO, MOTIVO_FOLIO_CERRADO, reconciliar13 } from './trece-mas-trece/reconciliador';
 
 /**
  * El mismo escaneo (mismo `scan_uuid`) llegó otra vez: no se aplica. `[ICR.Z1.17]` dice a qué producto
@@ -5569,6 +5569,9 @@ ${cal.nota}` : cal.nota } : {}),
     // se agrega a `bin_assignments` (origen «encontrado en conteo», con el folio). Lo que se propone
     // QUITAR no se toca: lo aprueba el supervisor por rack. En un savepoint: si el mapa no se puede
     // escribir (falta la migración 20261202005143, o falla), el cierre NO se cae y se DECLARA.
+    // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre.
+    const recuentosCancelados = await cancelarRecuentosVivos(trx, count.id, MOTIVO_FOLIO_CERRADO, uid);
+    if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cerrar.`);
     const mapa = await this.completarMapaTrasCierre(trx, count.id, uid);
     this.logger.log(
       `Folio ${count.folio} (inventario total) reconciliado con cuadre a cero: ${aj.ajustados} ajustes contra la foto, `
@@ -6156,6 +6159,9 @@ ${cal.nota}` : cal.nota } : {}),
           updated_by: uid,
         });
 
+      // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
+      if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cerrar.`);
       this.logger.log(
         `Folio ${count.folio} reconciliado: ${adjusted} ajustes, delta neto ${totalDelta} (${items.length} ítems, ${Date.now() - t0}ms).`,
       );
@@ -6305,6 +6311,9 @@ ${cal.nota}` : cal.nota } : {}),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
         });
+      // `[ICR.SEG.1.0]` Cancelar el folio cancela sus recuentos vivos: nadie los va a hacer.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CANCELADO, this.userId() ?? null);
+      if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cancelar.`);
       return { status: 'cancelled', folio: count.folio };
     });
   }

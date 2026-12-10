@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 550 KB, 5246 líneas, 133 secciones.
+> **Índice navegable** — 550 KB, 5251 líneas, 133 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -139,7 +139,7 @@
 | 5187 | 5237 | 4 | ADR-131 — La lectura del papel no es árbitro: el CFDI timbrado manda aunque la liga sea sugerida, y un total q |
 | 5238 | 5308 | 6 | ADR-132 — La Suite escribe en Kepler el ticket del pedido de preventa ya revisado y su factura no fiscal, con  |
 | 5309 | 5344 | 2 | ADR-133 — Lo que el CI sella se suelta solo a producción |
-| 5345 | 5391 | 3 | ADR-134 — Las leyes como núcleo, y la estructura que se ejecuta en lugar de la que se escribe |
+| 5345 | 5396 | 4 | ADR-134 — Las leyes como núcleo, y la estructura que se ejecuta en lugar de la que se escribe |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -5066,8 +5066,8 @@ justo lo que `[OR.4]` prohíbe; (c) un acuerdo del proveedor sin responsable int
 
 ## ADR-129 — La Suite convierte en Kepler el ticket de contado que ninguna factura cubrió: una factura no fiscal (`UD1201`) por ticket, clonada del ticket, con su fecha y su póliza
 
-**Fecha:** 2026-12-01 · **Estado:** ⏳ propuesto (D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01; falta que Edgar lo
-ratifique) · **Fase:** CSU (anexo TF, `[CSU.35]`–`[CSU.42]`, plan en
+**Fecha:** 2026-12-01 · **Estado:** ✅ Aceptado (2026-12-09) — D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01 y ratificadas
+por Edgar el 2026-12-09, junto con la enmienda `[CSU.45]` (la espera de 3 días pasa a 0: manda el corte cerrado) · **Fase:** CSU (anexo TF, `[CSU.35]`–`[CSU.42]`, plan en
 [`FASE_CSU_ANEXO_TICKETS_SIN_FACTURA`](FASES/FASE_CSU_ANEXO_TICKETS_SIN_FACTURA_2026-12-01.md)) · **Extiende:** ADR-092 y
 ADR-120 (un documento más, y el primero que la Suite escribe en el universo de clientes con póliza propia) ·
 **Hereda:** ADR-056 · ADR-040 · ADR-059 · **Mide:** prod, sid `7688376744939610156`, sólo lectura
@@ -5100,6 +5100,12 @@ ticket) y lleva **póliza con acumulados** en el mes del ticket.
    completo ($503,782.14) ya están en una global viva, y de ellos 1,373 tienen `c24` pendiente — clasificar por `c24`
    los habría facturado dos veces. Se convierte sólo el ticket que ninguna factura viva apunta, que cuadra y que tiene
    más de 3 días (la global se captura a lo más 2 días después, en 1,816 de 1,816 de 2026).
+   **Enmienda `[CSU.45]` (Francisco, 2026-12-07: *«el limitante ahora tiene que ser que estén en un corte»*):** la espera
+   de 3 días se retira. El ticket del día se convierte en cuanto su corte de caja está cerrado en Kepler (`[CSU.44]`:
+   efectivo por todo el importe y una sola sesión cerrada con su `UD2301`). Consecuencia: el ticket convertido antes de
+   la global del día sale de ella (la global no ofrece un ticket que una factura viva cubre) y su venta queda en la
+   `UD1201` no fiscal. Abierto: la carrera con una global que alguien está capturando (anexo TF §8e). Falta que Edgar la
+   ratifique con el resto del ADR.
 5. **Se escribe lo mismo que Kepler, en una transacción por ticket:** el folio de `sqliov` (`reservarFolioKepler`), la
    cabecera y los renglones nuevos, el cierre del ticket (`c42` → 0, `c43` → `F`, `kdm2.c24` → 0), la póliza `D` del mes
    (`115` / `401-001` / `205-001` / `205-002`, número MAX+1 del mes y tipo) y los acumulados de `kdc126` con su mayor.
@@ -5143,7 +5149,7 @@ ticket) y lleva **póliza con acumulados** en el mes del ticket.
 
 ## ADR-130 — «Descuento al pago» es una decisión de costo del renglón, no una tabla: lo declarado es su factor, y explica los demás renglones y la factura del proveedor
 
-**Fecha:** 2026-12-01 · **Estado:** ⏳ propuesto (pedido por Francisco el 2026-12-01; falta que Edgar lo ratifique) ·
+**Fecha:** 2026-12-01 · **Estado:** ✅ Aceptado (2026-12-09) — pedido por Francisco el 2026-12-01, ratificado por Edgar el 2026-12-09 ·
 **Ítem:** `[RE.93]` · **Extiende:** `[PQ.157]` (decisión de costo por renglón) y R-v1 del expediente (`E1_cuadre`) ·
 **Hereda:** ADR-056 · regla 2 (no copiar tablas) · **Mide:** prod, sid `7688376744939610156`, sólo lectura
 
@@ -5186,7 +5192,7 @@ números de otras pantallas.
 
 ## ADR-131 — La lectura del papel no es árbitro: el CFDI timbrado manda aunque la liga sea sugerida, y un total que no cuadra se relee a ciegas con un modelo más capaz
 
-**Fecha:** 2026-12-02 · **Estado:** ⏳ propuesto (pedido por Francisco el 2026-12-02; falta que Edgar lo ratifique) ·
+**Fecha:** 2026-12-02 · **Estado:** ✅ Aceptado (2026-12-09) — pedido por Francisco el 2026-12-02, ratificado por Edgar el 2026-12-09 ·
 **Ítems:** `[RE.94]` `[RE.95]` · **Extiende:** `[RE.35.6]` (el CFDI que cuadra manda sobre el OCR) y `[AT.1]` (relectura
 desde el archivo guardado) · **Hereda:** ADR-056 · ADR-085 (el papel identifica, el CFDI informa) · `[GX.32]` (la visión no
 firma validaciones) · **Mide:** prod, sid `7688376744939610156`, sólo lectura
@@ -5384,6 +5390,11 @@ También se midió que 72 vistas leen tablas con RLS como superusuario.
 - ⚠️ Las fases y los documentos viejos que dicen «el roadmap de `CLAUDE.md`» quedan con esa frase. Se leen con la
   nota de `CLAUDE.md` y la tabla de equivalencias de la historia.
 - ⚠️ D5 congela el despliegue mientras la batería esté roja. Por eso va después de leer cada rojo, no antes.
+- ✅ D5 aplicada el 2026-12-09 (`[MET.PRECEDENTE.13]`): `sellar` necesita `pruebas-inventario`, y `check-sello-exige.js`
+  lo verifica dentro de `build`. La salida para un rojo que no se arregla al momento es declararlo en la deuda, con
+  su motivo y quién lo saca; esa edición pide confirmación (D4).
+- ⚠️ Con el cancelado de `[OPS.CI.10]`, un commit cuya corrida se cancela lo cubre el sello del siguiente. Medido
+  sobre los 120 pushes del 7 al 9-dic, la peor espera para quedar sellado habría sido de 27 a 36 min; nunca horas.
 - 🔄 Reversible: el `CLAUDE.md` anterior se lee entero en la historia de git, y los scripts del PM siguen leyendo un
   `CLAUDE.md` viejo si la tabla no está entre marcadores.
 

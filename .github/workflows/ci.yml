@@ -188,6 +188,12 @@ jobs:
           node-version: 22
           cache: npm
 
+      # `[MET.PRECEDENTE.13]` (ADR-134 D5) El sello exige la batería del inventario. Va AQUÍ, en `build`, porque
+      # `build` es lo que el sello ya exige: si alguien saca la batería del `needs` de `sellar`, o la deja correr
+      # sin que su rojo cuente, se pone rojo justo lo que frena el sello. Sin dependencias: corre antes de npm ci.
+      - name: El sello exige la batería del inventario (y su prueba negativa)
+        run: node scripts/check-sello-exige.js && node scripts/check-sello-exige.js --self
+
       # ── `[CD.3]` EL CUELLO MEDIDO NO ERA EL BUILD ────────────────────────────────────────
       # Desglose real de este job en la corrida 37033825652 (2026-10-02):
       #   checkout 11 s · setup-node 11 s · **npm ci 70 s** · SHAs 4 s · **build 10 s**
@@ -1567,7 +1573,11 @@ jobs:
     # y el plan gratuito da 20 trabajos a la vez: medido el 2026-12-09 a las 12:02, con 5 pushes en
     # 10 min había ~20 trabajos en curso y el SELLO de `4f295d41a` esperaba runner; las pruebas largas
     # (7–16 min cada una) ocupaban 7. Este job prueba el árbol ENTERO, así que la corrida del commit
-    # más nuevo cubre a los anteriores; no frena el sello. En ramas no cambia nada.
+    # más nuevo cubre a los anteriores. En ramas no cambia nada.
+    # ⛔ `[MET.PRECEDENTE.13]` (ADR-134 D5, 2026-12-09) Desde aquí el SELLO lo exige: lo rojo no llega a prod. Un
+    # commit cuya corrida se cancela no se sella solo; lo cubre el sello del siguiente (`ci-green` sólo avanza).
+    # Medido sobre los 120 pushes del 7 al 9-dic, con la batería en 7–8 min: la peor espera de un commit hasta
+    # quedar sellado habría sido de 27–36 min, en la ráfaga del 8-dic; nunca horas.
     concurrency:
       group: pruebas-inventario-${{ github.ref }}
       cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
@@ -1650,7 +1660,11 @@ jobs:
 
   sellar:
     name: Sellar CI verde (ci-green)
-    needs: [build, secret-scan]
+    # ⛔ `[MET.PRECEDENTE.13]` (ADR-134 D5, Edgar 2026-12-08) La batería del inventario ENTRA al sello: del 7 al
+    # 9-dic terminó en rojo en 51 de 83 corridas de `main` y todo llegó a prod igual. Lo verifica, dentro de
+    # `build`, `scripts/check-sello-exige.js`. Para dejar pasar una prueba roja: declararla en
+    # `scripts/check-pruebas-del-inventario.deuda.json` con su motivo y quién la saca (esa edición pide confirmación).
+    needs: [build, secret-scan, pruebas-inventario]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1736,3 +1750,21 @@ jobs:
       - name: Soltar a producción — APAGADO
         if: ${{ vars.SOLTAR_AUTOMATICO == 'apagado' }}
         run: echo "SOLTAR_AUTOMATICO=apagado — ${GITHUB_SHA} quedó sellado pero NO se soltó. Se suelta con ops/prod/soltar.sh." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # `[MET.PRECEDENTE.13]` Cuando el sello NO se mueve, se dice en el resumen de la corrida y con el commit: el rojo
+  # le llega a quien empujó (GitHub le avisa de la corrida fallida) y nadie lee «no desplegó» como «no pasó nada».
+  # Si lo frenado fue una cancelación (llegó un commit más nuevo), no corre: lo cubre el sello del siguiente.
+  sello-frenado:
+    name: El sello no se movió (por qué)
+    needs: [build, secret-scan, pruebas-inventario]
+    if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Decir qué frenó el sello
+        run: |
+          {
+            echo "### ⛔ ci-green NO se movió a ${GITHUB_SHA:0:9}: lo rojo no llega a prod"
+            echo "build: ${{ needs.build.result }} · secret-scan: ${{ needs.secret-scan.result }} · inventario: ${{ needs.pruebas-inventario.result }}"
+            echo "Se arregla en el código, o la prueba se declara en scripts/check-pruebas-del-inventario.deuda.json con su motivo y quién la saca. Mientras tanto, prod se queda en el último sello."
+          } | tee -a "$GITHUB_STEP_SUMMARY"

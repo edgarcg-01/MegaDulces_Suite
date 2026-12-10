@@ -586,27 +586,28 @@ verificaron una por una y se corrigieron, cada una con su prueba y su mutante en
 > está en las facturas recibidas. Lo guardado conserva la base de Kepler; lo mostrado dice si lleva
 > impuestos (`npm run check:montos`).
 
-> **Respondidas por Francisco (Compras) el 2026-11-24; falta que Edgar las ratifique:**
+> **Respondidas por Francisco (Compras) el 2026-11-24 y RATIFICADAS por Edgar el 2026-12-09** (*«estoy de
+> acuerdo»*), DP2–DP8 — DP1 ya estaba firmada aparte el 2026-12-05:
 > **DP2** (a) se acepta marcado y Compras aprueba · **DP3** sí, renglón por renglón · **DP5** la 08 ·
 > **DP6** un vale por factura · **DP7** las ventanas las abre el encargado de almacén de cada sucursal;
 > sin cita se recibe, en la fila. **DP4 cambia la recomendación**: «ya que vamos a abrir la Suite a los
 > proveedores, el estado de su lista de precios es parte de su responsabilidad; que viva en la Suite y
 > que cada cambio lleve autorización hace una doble responsabilidad entre el vendedor y el comprador»
-> (`[PQ.155]`). **DP1** sigue siendo de Edgar; la posición de Compras es abrir.
+> (`[PQ.155]`). **DP1 ya no está abierta**: Edgar la firmó el 2026-12-05 — (a) cuenta de proveedor, directo (§5).
 
 > **DP8, decidida por Francisco (Compras) el 2026-12-01:** *«la cita es la entrega del proveedor y el vale
 > de entrada cada factura que comprende esa entrega; un proveedor puede llegar con un camión y 4 facturas, o
 > sea 4 vales de entrada».* Confirma DP6 y fija que **una cita agrupa N vales**: N facturas → N vales →
 > N órdenes de entrada → N aplicaciones, cada una con su CFDI. Lo medido la respalda (§3.11: en 359 de 387
-> camiones con varios vales, cada vale ya es una factura distinta). Como DP2–DP7, falta que Edgar la
-> ratifique. DP9–DP11 salen de esa medición y son propuestas. **Ampliada el mismo día** (Francisco: *«una cita
+> camiones con varios vales, cada vale ya es una factura distinta). Como DP2–DP7, **ratificada por Edgar
+> el 2026-12-09**. DP9–DP11 salen de esa medición y son propuestas. **Ampliada el mismo día** (Francisco: *«una cita
 > con camión trae varios proveedores, por ejemplo logística interna y fleteras»*): la cita es **el camión**, con
 > facturas de uno o varios proveedores y traspasos internos (§3.12); de ahí DP12–DP14, propuestas.
 
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
 | **DP1** | ¿Quién empareja la factura, y el proveedor entra a la Suite? | (a) cuenta por proveedor (rol `proveedor`, sólo sus OC y citas) · (b) liga firmada por OC, sin cuenta · (c) nadie de fuera: Compras o Almacén empareja la factura al bajarla del SAT | **(a) es el destino; (c) es el respaldo que no espera la firma.** Los proveedores ya sacan citas en las suites de otras empresas del sector (§1): el hábito existe, así que el piloto puede ir directo a (a) con pocos proveedores si Edgar firma abrir la Suite a externos (superficie expuesta, alta y baja de cuentas, qué ve cada uno). Mientras, (c) con la misma pantalla: Compras empareja la factura al bajarla del SAT (~1 día antes del camión, §3.5). (b) se descarta: una liga reenviada enseña precios a quien sea |
-| **DP7** | La cita: ¿quién abre las ventanas y qué pasa con quien llega sin cita? | ventanas por sucursal que define el almacén · sin ventanas (sólo fecha) — sin cita: se recibe con fila · no se recibe | **Ventanas por sucursal, las abre el encargado de almacén** (hoy se recibe de 6–9 h a 17–21 h según la sucursal, con picos distintos: la 08 a las 14 h, la 00 a las 9 h, §3.9). **Sin cita se recibe** en el piloto, después de quien la trae; no recibir es una regla comercial que se decide cuando la cita ya funcione. **2026-11-24, Francisco (Compras):** «si la gente llega sin cita también se le recibe, pero va a la fila de recepción» — la regla de negocio coincide; falta que Edgar la ratifique |
+| **DP7** | La cita: ¿quién abre las ventanas y qué pasa con quien llega sin cita? | ventanas por sucursal que define el almacén · sin ventanas (sólo fecha) — sin cita: se recibe con fila · no se recibe | **Ventanas por sucursal, las abre el encargado de almacén** (hoy se recibe de 6–9 h a 17–21 h según la sucursal, con picos distintos: la 08 a las 14 h, la 00 a las 9 h, §3.9). **Sin cita se recibe** en el piloto, después de quien la trae; no recibir es una regla comercial que se decide cuando la cita ya funcione. **2026-11-24, Francisco (Compras):** «si la gente llega sin cita también se le recibe, pero va a la fila de recepción» — la regla de negocio coincide; **ratificada por Edgar el 2026-12-09** |
 | **DP2** | Lo que la factura trae y la OC no (otro producto, más cantidad) | (a) se acepta marcado y Compras lo aprueba · (b) el portal no lo deja pasar | **(a).** La sustitución existe; bloquearla manda al proveedor de regreso al papel. El Andén cuenta lo que llegó; Compras decide si se queda |
 | **DP3** | ¿Una factura puede cubrir varias OC? | sí, renglón por renglón (mismo proveedor y sucursal) · no | **Sí.** El proveedor factura por embarque, no por nuestra OC |
 | **DP4** | La lista de precios del proveedor | subirla ahora · después, sobre las mismas equivalencias | **Después.** Es un dato nuevo (su Excel/PDF), no está en Kepler; con la equivalencia por código, cruzarla es directo. Primero lo que ya llega solo (la factura). **2026-11-24:** gana peso — validar el costo al aplicar (`[PQ.157]`) pregunta «¿se anunció el cambio?», y la respuesta es su lista vigente. **Francisco decidió otra cosa, mejor:** la lista **vive en la Suite y la mantiene el proveedor**; cada cambio (precio, vigencia, promoción) es una **solicitud que autoriza el comprador**. Doble responsabilidad: el vendedor responde por lo que publica, el comprador por lo que autoriza. Va con la cuenta del proveedor (DP1). Propuesta para arrancar: la Suite le precarga su lista con lo que ya sabemos (su código, su descripción, su unidad y el último costo aplicado) y él la confirma; cada diferencia es su primera solicitud. Si el cambio autorizado se escribe también en Kepler (`kdpv_prov_prod`): **no decidido** (es escribir en Kepler, de Edgar) |

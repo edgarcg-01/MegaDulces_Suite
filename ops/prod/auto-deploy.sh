@@ -753,6 +753,16 @@ traer_de_ghcr() { # traer_de_ghcr <img>
       di "  ¿corrió «Imágenes (GHCR)» para este commit? ¿el paquete es público?"
       latir error "GHCR sin $1:$DESEADO tras ${GHCR_ESPERA_MIN} min"; return 1
     fi
+    # ⛔ `[OPS.CD.3]` Si mientras se espera la imagen ya se soltó un commit más nuevo, éste quedó
+    # superado: se deja y el vigía sigue con el nuevo. El 2026-12-09 la imagen de vendor de
+    # `8e2743086` no se construyó (npm, `EIDLETIMEOUT`) y el despliegue la esperó hasta el tope
+    # de `GHCR_ESPERA_MIN` con 7 commits ya sellados detrás, cuyas imágenes sí existían. Sale 4,
+    # antes de aplicar nada: no hay que revertir. Una lectura fallida del remoto no decide nada.
+    _ahora=$(git ls-remote origin "refs/heads/$RAMA" 2>/dev/null | cut -f1)
+    if [ -n "$_ahora" ] && [ "$_ahora" != "$SHA_COMPLETO" ]; then
+      di "SUPERADO: $RAMA ya está en $(printf %s "$_ahora" | cut -c1-9) mientras esperaba $1:$DESEADO en GHCR — se deja $DESEADO, sigue el nuevo"
+      exit 4
+    fi
     sleep 30
   done
   _sello=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_ref" 2>/dev/null \
@@ -1213,6 +1223,19 @@ latir ok "desplegado $DESEADO desde $ANTERIOR · servicios: $SERVICIOS$AVISO_CI"
 desplegar_ingesta
 # `[OPS.ING.2]` Y los guiones de este host, del mismo commit (no-op si ninguno cambió).
 instalar_guiones
+
+# `[OPS.OFF.7]` Los secretos de k3s, a `~/secrets/k8s/secretos.yaml` (700/600), para que el respaldo de
+# la 01:30 los suba cifrados junto con `~/secrets`: sin ellos md no se reconstruye. Por EVENTO (cada
+# despliegue), no por reloj. Nunca hace fallar el despliegue.
+_dsec="$HOME/secrets/k8s"
+if mkdir -p "$_dsec" && chmod 700 "$_dsec" \
+   && ( umask 077; k3s kubectl get secrets -A --field-selector type!=kubernetes.io/service-account-token -o yaml > "$_dsec/secretos.yaml.tmp" ) \
+   && [ -s "$_dsec/secretos.yaml.tmp" ] && mv "$_dsec/secretos.yaml.tmp" "$_dsec/secretos.yaml"; then
+  di "secretos de k3s exportados: $(grep -c '^  kind: Secret' "$_dsec/secretos.yaml") en ~/secrets/k8s"
+else
+  rm -f "$_dsec/secretos.yaml.tmp"
+  di "aviso: no se pudieron exportar los secretos de k3s (el despliegue NO se toca; el respaldo lo dirá)"
+fi
 
 # ── [VL.20.5] LA PODA, DESPUÉS DE DESPLEGAR ─────────────────────────────────────────────────
 # ⛔ Acá estaba el agujero: `podar_imagenes()` existía en `deploy.sh` y funcionaba, pero el

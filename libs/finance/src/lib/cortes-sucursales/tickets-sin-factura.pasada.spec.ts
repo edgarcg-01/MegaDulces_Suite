@@ -238,6 +238,18 @@ describe('[CSU.43] los tickets marcados: la regla de «Validar» y de «Converti
     expect(sc.total).toBe(52.13);
   });
 
+  it('[CSU.45] el del día con el corte abierto y el de fecha posterior a hoy dicen por qué no se convierten', () => {
+    const abierto = { ...C2, folio: '0020450', medios: ['52.13', '0', '0', '', '0', '0'], cierres: [] };
+    const futuro = { ...C2, folio: '0020451', fecha: '2099-01-01' };
+    const ts = armarTicketsSinFactura([abierto, futuro], [], HOY);
+    expect(ts.map((t) => t.clase)).toEqual(['sin_corte', 'reciente']);
+    const v = evaluarSeleccion([el('0020450'), el('0020451')], ts.map((t) => ({ t, simulacion: null, fila: null })), sinBitacora, '03').veredictos;
+    expect(v.map((x) => [x.listo, x.motivo])).toEqual([
+      [false, 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo'],
+      [false, 'Su fecha es posterior a hoy: se revisa en Kepler'],
+    ]);
+  });
+
   it('el que ya está en la bitácora no se vuelve a mandar: en cola, o ya convertido con su folio', () => {
     const v = evaluarSeleccion([el('0020448'), el('0020449')], delDia({
       '0020448': fila({ status: 'pendiente' }),

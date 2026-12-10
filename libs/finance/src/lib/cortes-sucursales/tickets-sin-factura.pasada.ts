@@ -295,7 +295,10 @@ export interface TicketDelDia {
 
 /** Por qué no se convierte un ticket de cada clase, en llano (el mismo sentido que la etiqueta de la pantalla). */
 const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSinFactura) => string> = {
-  reciente: () => `Tiene menos de ${DIAS_DE_GRACIA} días: la factura global de su día todavía puede salir`,
+  // [CSU.45] Sin espera (gracia 0), lo único `reciente` es un ticket con fecha posterior a hoy.
+  reciente: () => DIAS_DE_GRACIA > 0
+    ? `Tiene menos de ${DIAS_DE_GRACIA} días: la factura global de su día todavía puede salir`
+    : 'Su fecha es posterior a hoy: se revisa en Kepler',
   ya_facturado: () => 'Una factura viva ya lo cubre',
   parcial: () => 'Una factura cubre parte de sus renglones: se revisa en Kepler',
   no_cuadra: () => 'Sus renglones no suman su total, o Kepler lo marca facturado sin una factura que lo cubra: se revisa en Kepler',
@@ -303,7 +306,7 @@ const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSin
   sin_costo: (t) => `Kepler no tiene costo estándar ${t.sin_costo.length === 1 ? 'del producto' : 'de los productos'} ${t.sin_costo.join(', ')} en la ficha de esta sucursal`,
   no_efectivo: () => 'Kepler registra otro medio de pago; sólo se convierte efectivo por el total',
   pago_sin_confirmar: () => 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total',
-  sin_corte: () => 'No se pudo identificar un único corte cerrado para este ticket',
+  sin_corte: () => 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo',
 };
 
 /** Lo que ya hizo la Suite con un ticket que está en la bitácora y no se vuelve a encolar. */

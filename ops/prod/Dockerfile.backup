@@ -25,7 +25,7 @@ FROM postgres:18
 #    `pg-prod` archiva el WAL (`Dockerfile.pg`, que tiene el mismo problema con pgdg12 y se declara).
 #    Verificado antes de cambiarlo: 2.59.3 lee el repositorio real (`info`, sólo lectura) igual.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends cron pgbackrest=2.59.3-1.pgdg13+1 rclone ca-certificates \
+ && apt-get install -y --no-install-recommends cron pgbackrest=2.59.3-1.pgdg13+1 rclone ca-certificates age \
  && rm -rf /var/lib/apt/lists/*
 
 COPY ops/prod/backup-prod.sh    /usr/local/bin/backup-prod.sh

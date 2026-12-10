@@ -45,7 +45,7 @@ import { costosDelInventario } from '../costo-del-inventario';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
 import { repetir } from './repeticion';
 import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
-import { candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
+import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
 import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
 import { PARAMETROS_13_13 } from './reglas';
@@ -1209,7 +1209,8 @@ export class Recuento13Service {
 
       // 4) La decisión por producto.
       const porClase: Record<string, number> = {};
-      const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null }[] = [];
+      // `[ICR.SEG.0.1]` La clase y lo contado según el modelo, en su columna: el seguimiento después del inventario sale de ahí.
+      const filas: { id: string; final: number | null; ajuste: number; accion: string; costo: number | null; nota: string | null; clase: string; contado: number | null }[] = [];
       let ajustan = 0, confirmados = 0, salvedades = 0, neto = 0, sinCosto = 0;
       const mueven: Cierre13['mueven_por_clase'] = {};
       for (const x of renglones) {
@@ -1246,6 +1247,8 @@ export class Recuento13Service {
           ajuste: d.ajuste,
           accion: d.ajusta ? ACCION_AJUSTA_13 : ACCION_SALVEDAD_13,
           costo,
+          clase: d.clase,
+          contado: modelo ? Math.round(modelo.contado * 1000) / 1000 : null,
           nota: d.clase === 'E0' || d.clase === 'X'
             ? null
             : `[13+13 · ${d.clase}] ${d.ajusta ? 'Ajusta' : 'Salvedad, queda como Kepler'}: ${d.motivo}.${releidos.has(x.item_id) ? ` Tercer conteo releído (${releidos.get(x.item_id)}).` : ''}`,
@@ -1273,20 +1276,23 @@ export class Recuento13Service {
                   unit_cost = COALESCE(v.costo, i.unit_cost),
                   status = CASE WHEN v.final IS NOT NULL THEN 'resolved' ELSE i.status END,
                   notes = concat_ws(chr(10), NULLIF(i.notes, ''), v.nota),
+                  close_class = v.clase, close_counted_qty = v.contado,
                   updated_at = now(), updated_by = ?
-             FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, final numeric, ajuste numeric, accion text, costo numeric, nota text)
+             FROM jsonb_to_recordset(?::jsonb) AS v(id uuid, final numeric, ajuste numeric, accion text, costo numeric, nota text, clase text, contado numeric)
             WHERE i.id = v.id AND i.count_id = ?`,
           [uid, JSON.stringify(filas), countId],
         );
       }
       const netoR = Math.round(neto * 100) / 100;
       const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
+      // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre: si no, siguen vivos en un folio cerrado.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
       await trx('commercial.inventory_counts').where({ id: countId }).update({
         status: 'reconciled', reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
         updated_at: trx.fn.now(), updated_by: uid,
       });
-      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades; ${JSON.stringify(porClase)}`);
+      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades, ${recuentosCancelados} recuentos vivos cancelados; ${JSON.stringify(porClase)}`);
       return { ...resumen, status: 'reconciled' as const, simulado: false };
     });
   }

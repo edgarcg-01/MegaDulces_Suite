@@ -10,7 +10,7 @@
  *  · `UD1002-0047172` (26-ago, $120.70): su `c24` sólo marca facturado el renglón 3, pero las globales apuntan los 3.
  *    Kepler lo oculta. Ya facturado. (El caso «parcial» de abajo es sintético: hoy no hay ninguno en la red.)
  *  · `UD1002-0021459` (23-abr): sus renglones suman $462.44 y el total dice $478.21. Kepler lo muestra. No cuadra.
- *  · `UD1003-0042088` (hoy): su global todavía puede salir. Reciente.
+ *  · `UD1003-0042088` (hoy): hasta CSU.45 esperaba su global (reciente); sin espera se clasifica como cualquier otro.
  */
 import {
   DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_SIN_FACTURA, VENTANA_GLOBAL_DIAS, armarTicketsSinFactura,
@@ -78,14 +78,33 @@ describe('[CSU.35] qué se puede hacer con un ticket sin factura', () => {
     expect(t.clase).toBe('no_cuadra');
   });
 
-  it('UD1003-0042088 (de hoy): la global del día todavía puede salir → reciente, aunque esté limpio', () => {
-    expect(T42088.clase).toBe('reciente');
+  it('[CSU.45] UD1003-0042088 (de hoy): ya no espera su global → convertible, como cualquier otro limpio', () => {
+    expect(T42088).toMatchObject({ clase: 'convertible', dias: 0 });
   });
 
-  it(`la gracia es de ${DIAS_DE_GRACIA} días: el 28-nov ya se propone el 1-dic, el 29-nov todavía no`, () => {
+  it('[CSU.45] sin espera (gracia 0): hoy se propone; sólo una fecha posterior a hoy queda aparte', () => {
+    expect(DIAS_DE_GRACIA).toBe(0);
     const base = { total: 10, saldo: 10, renglones: 1, en_factura: 0, c24_cero: 0, a_medias: 0, importe_renglones: 10, sin_costo: [] };
-    expect(clasificarTicket({ ...base, fecha: '2026-11-28' }, HOY)).toBe('convertible');
-    expect(clasificarTicket({ ...base, fecha: '2026-11-29' }, HOY)).toBe('reciente');
+    expect(clasificarTicket({ ...base, fecha: HOY }, HOY)).toBe('convertible');
+    expect(clasificarTicket({ ...base, fecha: '2026-11-30' }, HOY)).toBe('convertible');
+    expect(clasificarTicket({ ...base, fecha: '2026-12-02' }, HOY)).toBe('reciente');
+    // La regla de antes sigue a mano por parámetro: con 3 días, el 28-nov se propone y el 29-nov no.
+    expect(clasificarTicket({ ...base, fecha: '2026-11-28' }, HOY, 3)).toBe('convertible');
+    expect(clasificarTicket({ ...base, fecha: '2026-11-29' }, HOY, 3)).toBe('reciente');
+  });
+
+  it('[CSU.45] un ticket de hoy pagado en efectivo: con su corte cerrado se convierte; con el corte abierto espera', () => {
+    const medios = ['120.07', '0', '0', '', '0', '0'];
+    const cerrado = [{ fecha: HOY, apertura: '41', folios: 1, folio: '0000512' }];
+    const [conCorte, abierto, sinCierre, ajeno] = armarTicketsSinFactura([
+      { ...C42088, medios, cierres: cerrado },
+      { ...C42088, folio: '0042089', medios, cierres: [] },
+      { ...C42088, folio: '0042090', medios, cierres: null },
+      { ...C42088, folio: '0042091', medios: ['100', '20.07', '0', '', '0', '0'], cierres: cerrado },
+    ], [], HOY);
+    expect(conCorte).toMatchObject({ clase: 'convertible', dias: 0, corte: { clave: `corte:3:${HOY}:41:0000512`, folio: '0000512' } });
+    expect([abierto.clase, sinCierre.clase]).toEqual(['sin_corte', 'sin_corte']);
+    expect(ajeno.clase).toBe('no_efectivo');
   });
 
   it('sin renglones en la réplica no se convierte nunca: NO MEDIDO, no «nada pendiente»', () => {
@@ -166,7 +185,8 @@ describe('[CSU.35c] un producto sin costo estándar en la ficha de la sucursal',
     const malo = [{ r: 1, q: 1, p: 1, i: 10, s: '40216', k: null }];
     const [ya] = armarTicketsSinFactura([crudo({ folio: '0000001', total: '10', saldo: '10', renglones: malo })], [{ por: 'c', ticket: '03|1|0000001', renglon: null }], HOY);
     const [noCuadra] = armarTicketsSinFactura([crudo({ total: '12', saldo: '12', renglones: malo })], [], HOY);
-    const [rec] = armarTicketsSinFactura([crudo({ fecha: HOY, total: '10', saldo: '10', renglones: malo })], [], HOY);
+    // [CSU.45] Sin espera, lo único «reciente» es una fecha posterior a hoy.
+    const [rec] = armarTicketsSinFactura([crudo({ fecha: '2026-12-02', total: '10', saldo: '10', renglones: malo })], [], HOY);
     expect([ya.clase, noCuadra.clase, rec.clase]).toEqual(['ya_facturado', 'no_cuadra', 'reciente']);
     expect(ya.sin_costo).toEqual(['40216']);
   });
@@ -179,21 +199,23 @@ describe('[CSU.35c] un producto sin costo estándar en la ficha de la sucursal',
 });
 
 describe('[CSU.35] el resumen', () => {
-  const r = resumirTicketsSinFactura([T20447, T45164, TPARCIAL, T21459, T42088], HOY);
+  // [CSU.45] El de hoy (T42088) ya entra como día; lo único aparte es uno con fecha posterior a hoy.
+  const [TFUTURO] = armarTicketsSinFactura([crudo({ caja: '3', folio: '0042999', fecha: '2026-12-02', estado: 'N', total: '50', saldo: '50', renglones: ren(50) })], [], HOY);
+  const r = resumirTicketsSinFactura([T20447, T45164, TPARCIAL, T21459, T42088, TFUTURO], HOY);
 
   it('suma por clase el dinero que pesa cada una', () => {
     expect(r.por_clase).toEqual({
-      convertible: { tickets: 1, importe: 179.1 },
+      convertible: { tickets: 2, importe: 299.17 },
       ya_facturado: { tickets: 1, importe: 120.09 },
       parcial: { tickets: 1, importe: 100.77 },
       no_cuadra: { tickets: 1, importe: 462.44 },
-      reciente: { tickets: 1, importe: 120.07 },
+      reciente: { tickets: 1, importe: 50 },
     });
-    expect(r.por_sucursal['03'].convertible).toEqual({ tickets: 1, importe: 179.1 });
+    expect(r.por_sucursal['03'].convertible).toEqual({ tickets: 2, importe: 299.17 });
   });
 
-  it('los días van de la fecha más vieja a la más nueva, sin los recientes', () => {
-    expect(r.dias.map((d) => d.fecha)).toEqual(['2026-03-13', '2026-04-23', '2026-08-15', '2026-08-26']);
+  it('los días van de la fecha más vieja a la más nueva, con el de hoy y sin la fecha posterior a hoy', () => {
+    expect(r.dias.map((d) => d.fecha)).toEqual(['2026-03-13', '2026-04-23', '2026-08-15', '2026-08-26', HOY]);
   });
 });
 

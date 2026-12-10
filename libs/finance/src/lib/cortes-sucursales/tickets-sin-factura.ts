@@ -29,11 +29,17 @@ import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tick
  */
 
 /**
- * Días que se espera antes de proponer un ticket: la global del día todavía puede salir. Medido en prod el 2026-12-01
- * sobre las 1,816 globales vivas de 2026 en la red: se capturan el mismo día (1,589), al siguiente (83) o a los dos días
- * (144); ninguna después. Con 3, el módulo nunca se adelanta a una global.
+ * Días que se espera antes de proponer un ticket. Hasta el 2026-12-07 fueron 3, para no adelantarse a la global del día
+ * (de las 1,816 globales vivas de 2026 en la red, 1,589 se capturaron el mismo día, 83 al siguiente y 144 a los dos días).
+ *
+ * `[CSU.45]` Francisco, 2026-12-07: *«el limitante ahora tiene que ser que estén en un corte»*. Ya no se espera: un ticket
+ * del día se convierte en cuanto su corte de caja está cerrado en Kepler (CSU.44), aunque la global de su día no haya
+ * salido. Lo que se convierte ya no entra a esa global: Kepler no ofrece un ticket que una factura viva cubre, y el
+ * escritor relee las facturas vivas con el ticket bloqueado. Con 0 sólo se aparta un ticket con fecha POSTERIOR a hoy
+ * (`reciente`). Medido ese día en prod (sólo lectura): de 3,194 tickets que esperaban, 1,646 ($505,890.29 con
+ * impuestos) ya tenían su corte cerrado y 1,202 lo tenían abierto.
  */
-export const DIAS_DE_GRACIA = 3;
+export const DIAS_DE_GRACIA = 0;
 
 /** Días alrededor del ticket en que se busca la global que lo apunta (medido: −2…+1). */
 export const VENTANA_GLOBAL_DIAS = 5;
@@ -162,8 +168,10 @@ export function indexarFacturas(filas: readonly ReferenciaCruda[]): FacturasDeLo
 /**
  * Qué se puede hacer con el ticket.
  *  · `convertible`    ninguna factura viva apunta a ninguno de sus renglones, Kepler los tiene pendientes (`c24`), suman
- *                     su total y su saldo es su total, con más de `DIAS_DE_GRACIA` días: lo que «Docto previo» ofrece.
- *  · `reciente`       la global de su día todavía puede salir: no se toca.
+ *                     su total y su saldo es su total: lo que «Docto previo» ofrece. Con el desglose de pago (CSU.44),
+ *                     además pagado todo en efectivo y con su corte cerrado; si no, `no_efectivo`, `pago_sin_confirmar`
+ *                     o `sin_corte` (el del día cuyo corte sigue abierto).
+ *  · `reciente`       su fecha cae dentro de `DIAS_DE_GRACIA`: desde CSU.45 (gracia 0), sólo una fecha posterior a hoy.
  *  · `ya_facturado`   una factura viva apunta a todos sus renglones; el saldo y el estado que muestra Kepler son fantasma.
  *  · `parcial`        una factura viva apunta a unos renglones y a otros no: fuera de la v1 (anexo TF, D8).
  *  · `no_cuadra`      los renglones no suman el total, el saldo no es el total, o Kepler dice que un renglón ya se facturó

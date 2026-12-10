@@ -178,6 +178,46 @@ if [ "$(date +%u)" = 7 ]; then
   c_estado="subido ($(du -sh "$f" | cut -f1))"
 fi
 
-nota="pgBackRest $n_repo sincronizado · volcado $(basename "$ultimo") · wincaja: $w_estado · consolidado: $c_estado"
+# ── 4. `[OPS.OFF.8]` Garage: los archivos que sube la gente (comprobantes, PDF, fotos) ──
+# Era lo único de prod que no tenía copia en ningún lado (medido 2026-12-09: 5.2 GB, sólo en md).
+# Se suben los BLOQUES (`data/`: se escriben una vez y no se reescriben, se pueden copiar vivos) y la
+# FOTO del índice que Garage toma solo (`metadata_auto_snapshot_interval` en 62-garage): el
+# `db.sqlite` vivo NO se copia, porque copiado a mitad de una escritura no se puede reabrir.
+G="${OFFSITE_GARAGE_DIR:-/garage-md}"
+[ -d "$G/data" ] || morir "NO MEDIDO: no veo $G/data — los archivos de Garage NO tienen copia fuera de md"
+[ -n "$(find "$G/meta/snapshots" -mindepth 1 -maxdepth 1 -mmin -720 2>/dev/null | head -1)" ] \
+  || morir "NO MEDIDO: Garage no tiene una foto de su índice de menos de 12 h ($G/meta/snapshots) — sin ella los bloques no se pueden reabrir"
+rclone sync "$G/data" fuera:garage/data --backup-dir "fuera:borrados/$HOY/garage" $OPC \
+  || morir "falló el sync de los bloques de Garage"
+rclone sync "$G/meta/snapshots" fuera:garage/meta-snapshots $OPC \
+  || morir "falló la subida de la foto del índice de Garage"
+rclone copy "$G/meta" fuera:garage/meta $OPC \
+  --include '/cluster_layout' --include '/data_layout' --include '/node_key' --include '/node_key.pub' \
+  || morir "falló la subida del layout y la llave de nodo de Garage"
+g_estado="$(du -sh "$G/data" 2>/dev/null | cut -f1) de bloques"
+
+# ── 5. `[OPS.OFF.7]` Los secretos de md, cifrados para la llave de Edgar ──
+# Sin ellos la base restaurada no opera (Kepler, banco, R2, túnel, ContPAQi) y ni siquiera esta
+# copia se descifra: su contraseña vive en `~/secrets/fuera`. Van cifrados con `age` para una
+# llave PÚBLICA; la privada la guarda Edgar fuera de md y no toca nunca este servidor. Encima
+# queda la capa de `rclone crypt`. Incluye `k8s/secretos.yaml`, que exporta cada despliegue.
+SEC="${OFFSITE_SECRETS_DIR:-/secrets-md}"
+PUB="${OFFSITE_AGE_RECIPIENTS:-/secrets-fuera/respaldo-age.pub}"
+command -v age >/dev/null 2>&1 || morir "age no está en la imagen (Dockerfile.backup)"
+[ -d "$SEC" ] || morir "NO MEDIDO: no veo $SEC — los secretos NO tienen copia fuera de md"
+grep -q '^age1' "$PUB" 2>/dev/null \
+  || morir "NO MEDIDO: falta la llave pública de Edgar ($PUB) — los secretos NO tienen copia fuera de md"
+[ -s "$SEC/k8s/secretos.yaml" ] || morir "NO MEDIDO: falta $SEC/k8s/secretos.yaml (lo escribe cada despliegue) — los secretos de k3s NO tienen copia"
+_t=$(mktemp -d); chmod 700 "$_t"
+( tar -C "$SEC" -cf - . || touch "$_t/tar.fallo" ) | age -R "$PUB" -o "$_t/secretos-$HOY.tar.age" \
+  || { rm -rf "$_t"; morir "no se pudieron cifrar los secretos"; }
+[ ! -e "$_t/tar.fallo" ] || { rm -rf "$_t"; morir "tar no pudo leer todos los secretos de $SEC"; }
+s_estado="$(find "$SEC" -type f | wc -l) archivos, $(du -h "$_t/secretos-$HOY.tar.age" | cut -f1) cifrados"
+rclone copy "$_t/secretos-$HOY.tar.age" fuera:secretos $OPC \
+  || { rm -rf "$_t"; morir "falló la subida de los secretos cifrados"; }
+rm -rf "$_t"
+rclone delete fuera:secretos --min-age 45d $OPC || di "aviso: no se podaron los secretos de más de 45 días"
+
+nota="pgBackRest $n_repo sincronizado · volcado $(basename "$ultimo") · wincaja: $w_estado · consolidado: $c_estado · garage: $g_estado · secretos: $s_estado"
 di "$nota"
 latido_fin ok "$nota"

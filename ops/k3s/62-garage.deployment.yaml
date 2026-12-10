@@ -82,9 +82,14 @@ data:
     metadata_dir = "/datos/meta"
     data_dir     = "/datos/data"
     db_engine    = "sqlite"
+    # `[OPS.OFF.8]` Foto consistente del índice cada 6 h en `meta/snapshots` (guarda las dos
+    # últimas, ~52 MB cada una). Es lo que el respaldo de la 01:30 sube a R2 junto con `data/`:
+    # el `db.sqlite` vivo, copiado a mitad de una escritura, no se puede reabrir.
+    metadata_auto_snapshot_interval = "6h"
 
     # Un solo nodo: no hay a quién replicar. Queda DECLARADO acá para que nadie lea
-    # "almacén de objetos" y suponga redundancia — la copia de seguridad es externa.
+    # "almacén de objetos" y suponga redundancia. La copia externa es `[OPS.OFF.8]`: hasta el
+    # 2026-12-09 este renglón la daba por hecha y no existía.
     replication_factor = 1
 
     rpc_bind_addr   = "[::]:3901"
@@ -120,6 +125,8 @@ spec:
   template:
     metadata:
       labels: { app: garage }
+      # El ConfigMap va por `subPath` y no se recarga solo: cambiar esta marca reinicia el pod.
+      annotations: { garage-config: "2026-12-09-fotos-del-indice" }
     spec:
       enableServiceLinks: false
       containers:
