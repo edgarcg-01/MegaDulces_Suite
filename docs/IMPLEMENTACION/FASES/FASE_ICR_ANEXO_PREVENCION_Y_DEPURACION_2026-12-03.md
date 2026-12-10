@@ -98,6 +98,20 @@ FICHA: Seguimiento después del inventario
 - Sin las respuestas de Dirección no se siembra, y el cierre lo dice sin dejar de cerrar. **Falta que Edgar conteste
   las tres preguntas.** Abastos ya cerró: su lista se siembra desde la API (C2).
 
+**C2, la API (2026-12-10):**
+
+- Prevención ve la bandeja (cada lista con cuántos productos cuadran, cuántos no y cuántos sin medir, y los folios
+  cerrados sin sembrar), la tabla de un folio en el orden de valor más diferencia y la ficha de un producto: dónde dice
+  el mapa que vive, dónde se contó, dónde lo encontró la sucursal, quién y el historial. Siembra un folio que cerró sin
+  las respuestas de Dirección (Abastos) y designa a las personas.
+- La sucursal ve sólo sus tareas, a ciegas: qué buscar y dónde dice el mapa que vive; ni Kepler, ni lo contado, ni la
+  diferencia. Captura la cantidad, la unidad y la ubicación donde lo encontró.
+- Cada recuento congela lo que Kepler tenía en ese momento. De ahí sale la **rectificación** (recuento menos Kepler al
+  recontar), el **veredicto** (cuadra o no cuadra) y el **hallazgo** (mal conteo o diferencia, por la regla de arriba).
+- La unidad sale **sólo del ODS** (Edgar, 2026-12-10): la escalera de la ficha de Kepler con su testigo de costo. Una
+  unidad que el ODS no verifica se rechaza aunque exista en otra tabla.
+- Si Kepler no se puede leer al recontar, la rectificación queda sin medir y se cuenta aparte, nunca como cero.
+
 **Lo NO MEDIDO:**
 
 - La vista no existe en la base de pruebas del CI, porque ahí no existe la clase ABC: se verificó sólo leyendo prod.
@@ -105,6 +119,10 @@ FICHA: Seguimiento después del inventario
 - La siembra se probó contra una base desechable con el simulador de piso; ni con Abastos ni con personas.
 - En INV-2026-00027, lo contado de lo que no se ajustó sale de la primera captura (`count_1`), porque el cierre todavía
   no lo guardaba. La vista lo dice en `counted_source`.
+- La rectificación todavía no se escribe en Kepler: Prevención la ve, y escribirla es la rebanada siguiente (C2b), con
+  su ensayo y el sí de Edgar.
+- La API se probó contra una base desechable con el rol de la app; ni con Abastos ni con una persona en su celular (las
+  pantallas son C3). El permiso de Prevención todavía no está repartido a las dos auxiliares (ley 8).
 
 ---
 

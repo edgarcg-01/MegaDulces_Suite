@@ -528,7 +528,7 @@ interface UbicacionFila extends WarehouseBin {
     </div>
   `,
   styles: [`
-    .ub-head-actions { display: flex; gap: .5rem; align-items: center; }
+    .ub-head-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
     /* Escaneo: es la entrada principal, va ancha y arriba. */
     .ub-scan { display: grid; gap: .6rem; padding: .9rem; margin-bottom: 1rem; }
     .ub-scan-main { display: flex; align-items: flex-end; gap: .6rem; flex-wrap: wrap; }
@@ -545,12 +545,12 @@ interface UbicacionFila extends WarehouseBin {
       background: var(--card-bg); color: var(--text-main); }
     .ub-scan-cand:hover { border-color: var(--action); }
     .ub-scan-cand span { font-size: var(--fs-xs, .72rem); color: var(--text-muted); }
-    .ub-det-acts { display: flex; gap: .25rem; align-items: center; }
+    .ub-det-acts { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
     .ub-mv { display: grid; gap: .9rem; }
     .ub-mv-q { padding: .7rem .8rem; border: 1px solid var(--border-color); border-radius: var(--r-md, 8px); background: var(--card-bg); }
     .ub-mv-nm { font-weight: 700; font-size: .95rem; }
     .ub-mv-sub { margin-top: .2rem; font-size: .78rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .ub-mv-flujo { display: flex; align-items: center; gap: .6rem; }
+    .ub-mv-flujo { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
     .ub-mv-bin { flex: 1 1 0; min-width: 0; text-align: center; padding: .6rem;
       border: 1px solid var(--border-color); border-radius: var(--r-md, 8px); background: var(--card-bg); }
     .ub-mv-bin--on { border-color: var(--action); border-width: 2px; }
@@ -584,7 +584,7 @@ interface UbicacionFila extends WarehouseBin {
       min-height:2.25rem; padding:.1rem 0; }
     .ub-dentro-n { font-weight:600; overflow-wrap:anywhere; flex:1 1 12rem; }
     @media (pointer: coarse) { .ub-dentro-i { min-height:2.75rem; } }
-    .ub-kpi-nm { font-size: var(--fs-md); color: var(--text-muted); font-style:italic; }
+    .ub-kpi-nm { font-size: var(--fs-body); color: var(--text-muted); font-style:italic; }
     .ub-kpi-warn .ub-kpi-n { color: var(--bad-fg, #b91c1c); }
     .ub-layout { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 1rem; align-items: start; }
     @media (max-width: 60rem) { .ub-layout { grid-template-columns: 1fr; } }
