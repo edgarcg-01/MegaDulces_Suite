@@ -1,25 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 50 KB, 407 líneas, 13 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_CHEQUES.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_CHEQUES.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 25 | 57 | 2 | Fase PGP — Anexo CH: el cheque nace, se imprime y se sigue en la Suite |
-| 58 | 81 | 7 | 0. El pedido |
-| 82 | 115 | 5 | 1. En una pantalla |
-| 116 | 126 | 1 | 2. El universo y el trabajo |
-| 127 | 146 | 3 | 3. Lo que creíamos y cayó |
-| 147 | 180 | 9 | 4. Decisiones a firmar |
-| 181 | 193 | 1 | 5. Qué NO incluye |
-| 194 | 215 | 3 | 6. El orden |
-| 216 | 308 | 8 | 7. Las capas |
-| 309 | 322 | 1 | 8. Riesgos y bloqueos |
-| 323 | 350 | 2 | 9. NO MEDIDO — preguntas para Tesorería |
-| 351 | 360 | 1 | 10. DoD |
-| 361 | 432 | 7 | 11. Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP — Anexo CH: el cheque nace, se imprime y se sigue en la Suite
