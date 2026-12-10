@@ -1936,6 +1936,17 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(c.editando()).toBe('l2');
   });
 
+  it('[GP.ST.3] NEGATIVA: un renglón guardado con faltante NO despliega los motivos debajo; se cambian con «Corregir»', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' })]);
+    surtirCon(1, 'El sistema dice que hay, pero no lo encontré');
+    expect(c.editando()).toBeNull();
+    expect(el().querySelector('.sr-motivo')).toBeNull();
+    clic('Corregir');
+    expect(el().querySelector('.sr-falta .sr-motivo')).toBeTruthy();
+    expect(c.motivoListo('l1')).toBe(true);
+  });
+
   it('[GP.ST.3] NEGATIVA: si todo salió completo no hay lista de faltantes, sólo «Revisa y termina»', async () => {
     api.pick = pickContra(50);
     await surtiendo([CAJAS()]);

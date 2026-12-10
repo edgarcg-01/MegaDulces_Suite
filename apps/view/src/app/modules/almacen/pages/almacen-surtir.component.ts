@@ -486,8 +486,11 @@ function plural(n: number, uno: string, varios: string): string {
                 @for (f of faltantesLista(); track f.id) {
                   <li>
                     <button type="button" class="sr-res-b" (click)="abrirFaltante(f)" [attr.aria-label]="'Corregir ' + (f.product_name || f.sku)">
-                      <strong>{{ f.product_name || f.sku }}</strong>
-                      <span>{{ f.status === 'agotado' ? 'No había' : faltaronTexto(f) }}</span>
+                      <span class="sr-res-t">
+                        <strong>{{ f.product_name || f.sku }}</strong>
+                        <span>{{ f.status === 'agotado' ? 'No había' : faltaronTexto(f) }}</span>
+                      </span>
+                      <i class="pi pi-angle-right sr-ir" aria-hidden="true"></i>
                     </button>
                   </li>
                 }
@@ -671,8 +674,9 @@ function plural(n: number, uno: string, varios: string): string {
               <p class="sr-bodega" role="note"><i class="pi pi-search" aria-hidden="true"></i> {{ a }}</p>
             }
             <!-- [MCP.18] Por qué faltó: ya viene «No había en la sucursal» (lo que dice el botón); se cambia con un toque.
-                 [GP.ST.2] También en Telemarketing, en cuanto el renglón queda con faltante (ahí se guarda al tocarlo). -->
-            @if (l.status !== 'surtido') {
+                 [GP.ST.3] En Telemarketing NO: el motivo se eligió dentro del editor y «Corregir» lo reabre con él.
+                 Desplegados bajo cada renglón guardado, seis motivos por faltante empujaban la lista (visto a 390 px). -->
+            @if (l.status !== 'surtido' && !conteo()) {
               <app-motivo-chips class="sr-motivo" [opciones]="motivosSurtido" [valor]="motivoDeLinea(l.id)" [idBase]="'sr-mot-' + l.id"
                                 [etiqueta]="'Por qué faltó ' + (l.product_name || l.sku)" (cambio)="ponerMotivo(l.id, $event)"></app-motivo-chips>
             }
@@ -1074,10 +1078,13 @@ function plural(n: number, uno: string, varios: string): string {
     .sr-dos .sr-falta-input { max-width: none; font-size: var(--fs-h1); }
     .sr-suma { font-weight: 700; color: var(--text-main); }
     .sr-res { margin-bottom: var(--sp-3); }
-    .sr-res-lista { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-    .sr-res-b { width: 100%; min-height: var(--tap-min); display: flex; flex-direction: column; align-items: flex-start; justify-content: center;
-      padding: .25rem .5rem; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-main); font: inherit; text-align: left; cursor: pointer; }
-    .sr-res-b span { font-size: var(--fs-xs); color: var(--warn-soft-fg); font-weight: 600; }
+    .sr-res-lista { margin: 0; padding: 0; list-style: none; display: grid; gap: .35rem; }
+    /* Se ve tocable como el renglón compacto (fondo, borde y flecha): sin eso se leía como texto suelto (visto a 390 px). */
+    .sr-res-b { width: 100%; min-height: var(--tap-min); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+      padding: .45rem .75rem; border: 1px solid var(--surface-border); border-radius: var(--r-md); background: var(--surface-card);
+      color: var(--text-main); font: inherit; text-align: left; cursor: pointer; }
+    .sr-res-t { display: flex; flex-direction: column; min-width: 0; }
+    .sr-res-t > span { font-size: var(--fs-xs); color: var(--warn-soft-fg); font-weight: 600; }
     .sr-res-b:hover { background: var(--surface-hover); }
     .sr-res-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .sr-guardado { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: .25rem .25rem .25rem .75rem;
