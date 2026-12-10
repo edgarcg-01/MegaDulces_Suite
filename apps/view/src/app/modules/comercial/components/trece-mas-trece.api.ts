@@ -128,6 +128,8 @@ export interface Estado13 {
    * API de antes de F no la manda, y entonces la pantalla no ofrece firmar.
    */
   firma?: Firma13;
+  /** `[ICR.13+13.O15]` El cierre con su ajuste (sin el campo: servidor anterior, no se ofrece). */
+  cierre?: Cierre13Estado;
   /**
    * ⭐ `[ICR.13+13.E14]` Recuentos que nadie del equipo puede hacer sin romper «quien contó algo no lo recuenta»: `candidatos`
    * son quienes lo contaron y podrían hacerlo con una excepción (vacío = ni así). Opcional: una API de antes no lo manda.
@@ -178,6 +180,45 @@ export interface Firma13 {
   puede_firmar: boolean;
   motivo: string | null;
   capitan: string | null;
+  /** `[ICR.13+13.F.S]` Dirección puede cerrar un acta que NO cumple declarando por qué (las salvedades). */
+  puede_firmar_con_salvedades: boolean;
+  /** La firma se dio sobre un acta que no cumplía; `salvedades` dice por qué. */
+  con_salvedades: boolean;
+  salvedades: string | null;
+}
+
+/** `[ICR.13+13.O15]` El cierre con su ajuste, como lo ve el panel: después de la firma. */
+export interface Cierre13Estado {
+  cerrado: boolean;
+  puede_cerrar: boolean;
+  /** Por qué quien mira no puede cerrar todavía; `null` si puede o si ya está cerrado. */
+  motivo: string | null;
+}
+
+/** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
+export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
+
+/** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
+export interface Cierre13 {
+  folio: string;
+  /** `ready_to_reconcile` cuando es una simulación (`[O15.3]`): no cambió nada. */
+  status: 'reconciled' | 'ready_to_reconcile';
+  /** Productos confirmados que mueven Kepler. */
+  ajustan: number;
+  confirmados: number;
+  /** Productos con diferencia que se quedan como Kepler. */
+  salvedades: number;
+  por_clase: Record<string, number>;
+  /** Neto del ajuste a costo, sin IVA. */
+  neto_sin_iva: number;
+  sin_costo: number;
+  terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
+  /** `[O15.3]` Opcionales: una API de antes no los manda. */
+  modo?: ModoDeCierre13;
+  simulado?: boolean;
+  /** Lo que mueve Kepler por clase (D = a cero en «tal cual»): productos y neto a costo, sin IVA. */
+  mueven_por_clase?: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
+  venta_tras_corte?: { medida: boolean; ultimo_ticket: string | null };
 }
 
 /** `[ICR.13+13.RC]` La respuesta de ordenar un recuento completo. */
@@ -231,8 +272,17 @@ export class TreceMasTreceApi {
   }
 
   /** `[ICR.13+13.F]` Firma el acta: el servidor la recalcula al firmar; el folio deja de contarse. No ajusta existencias. */
-  firmarActa(countId: string): Observable<Firma13> {
-    return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, {});
+  /**
+   * `[ICR.13+13.O15]` Cerrar el folio con su ajuste (Dirección o `RECONCILIAR`). `[O15.3]` `modo`: sólo lo confirmado
+   * o tal cual; `simular` responde lo mismo sin escribir nada.
+   */
+  cerrar(countId: string, modo: ModoDeCierre13, simular = false): Observable<Cierre13> {
+    return this.http.post<Cierre13>(`${this.base}/${countId}/trece/cerrar`, simular ? { modo, simular: true } : { modo });
+  }
+
+  firmarActa(countId: string, salvedades?: string): Observable<Firma13> {
+    // `[ICR.13+13.F.S]` Con `salvedades`, sólo Dirección, y sólo sobre un acta que no cumple; el servidor exige al menos 10 caracteres.
+    return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, salvedades ? { salvedades } : {});
   }
 
   /**

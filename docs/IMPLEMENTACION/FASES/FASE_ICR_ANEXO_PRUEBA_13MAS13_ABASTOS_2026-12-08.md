@@ -140,6 +140,25 @@ Corte a las 2:10 pm: **11 errores (E1–E11) y 6 observaciones (O1–O6)**.
 - **D2 · Ajuste en Kepler y descongelar la tienda.** Sólo con el acta firmada.
 - **D3 · E19.** ¿Un tercer conteo muy alejado de los otros dos se confirma o lo cuenta otra persona?
 
+**Lo que decidió Edgar al cerrar (8-dic, 11:40 pm):**
+
+- **D1 → (a), firma con salvedades.** Dirección firma el acta aunque no cumpla, escribiendo por qué; lo no recontado queda declarado en el acta. El sistema no lo permitía: se construyó `[ICR.13+13.F.S]`.
+- **D2 → al ajuste entra sólo lo confirmado.** Lo que confirmó un recuento ciego, un tercer conteo con mayoría o una búsqueda, y lo que se contó igual a Kepler dentro de la tolerancia. Lo no confirmado —sin recontar, sin tercer conteo o que nadie encontró— **se queda como dice Kepler**, va declarado en el acta y a un conteo cíclico. ⚠️ Por eso lo confirmado sale casi todo del lado de los sobrantes: los faltantes son justo lo que quedó sin recontar. El ajuste no es la foto de la tienda; la foto completa es ajuste más salvedades.
+- **Los negativos de Kepler en los que no se contó nada se quedan negativos** (no se llevan a cero).
+- **El ajuste lo escribe O15, que todavía no existe.** ⛔ El cierre del inventario total no sirve para este folio: es cuadre a cero y pondría en cero todo lo no contado.
+- Mientras tanto, el ajuste propuesto y la lista de salvedades salieron como archivos para que Inventarios los revise. No están en el repo: llevan montos.
+- D3 sigue abierta.
+
+**El cierre con ajuste (O15, 9-dic) y cómo lo hace Kepler en la 02:**
+
+- Se construyó `[ICR.13+13.O15]`: con el acta firmada, «Cerrar con ajuste» fija sólo lo confirmado y deja lo demás como Kepler; los lotes para Kepler salen de ahí con el ajuste que ya existía.
+- Revisado en el ODS, sólo lectura: Kepler captura el inventario físico de la 02 con un acta, una entrada y una salida por trimestre, **de noche y con la caja ya parada** (entre 19:56 y 21:27). El escritor de la Suite deja los mismos renglones, kárdex, existencia y costo de salida.
+- Diferencias contra el escritor: Kepler deja vacía la fecha de autorización del encabezado (la Suite la escribe); cuando revalúa una entrada mueve el costo de entrada, y la Suite nunca lo hace (se concentra en los negativos; de dónde saca Kepler ese costo: NO MEDIDO); el acta de Kepler se calcula contra la existencia al capturar y la de la Suite contra la foto del corte.
+- **Para no estorbar la operación:** el escritor bloquea las filas de existencia de cada producto hasta terminar, y las ventas de esos productos esperan. En la 02 no hay movimientos entre las 21:00 y las 06:00, así que se escribe **de 22:00 a 06:00**, con el ensayo en ROLLBACK primero.
+- **La fecha del documento se decide antes de escribir:** con fecha del corte (8-dic), el kárdex queda desordenado en los productos que se vendieron después del corte; con fecha de la noche en que se escribe, el kárdex queda en orden. La existencia y la valuación quedan bien en los dos casos, porque el ajuste es una suma.
+- Antes de escribir se sacan y se declaran los productos del folio que no tienen ficha o saldo en la base de la 02: uno solo hace que el escritor rechace el ajuste entero, como pasó en la 04.
+- Faltan los permisos de `icrk8_inventario_fisico.sql` en la 02 (en la 04 ya están).
+
 **Lo que hay que deshacer al cerrar el acta:**
 
 - Retirar el permiso temporal de contar a las 20 cuentas (E23).
@@ -228,3 +247,162 @@ la siguiente pieza.
 | Una cantidad siempre con unidad y factor | Una sola pieza de captura (la de «Contar») usada por «Recontar», tercer conteo y ajuste, con su compuerta | **Todavía no aprendida** (E22, E25) |
 | La precaptura es la verdad | `[ICR.PB.6]` con `precaptura-verdad.spec.ts` | Aprendida (prueba negativa hecha) |
 | Un anaquel, máximo dos personas | `[ICR.13+13.DOS]` en la consulta de ayuda | En el código; ⚠️ sin prueba negativa |
+
+## El proceso detrás de cada error
+
+> Pedido de Edgar, 2026-12-08, 9:40 pm: *«detállame error por error, pero no te bases en los resultados,
+> sino en el proceso que hay por detrás»*. Para cada error se rastreó cómo nació la pieza: qué commit la
+> trajo, cuándo, con qué prueba y qué declaró. Lo que no se pudo rastrear dice **inferido**.
+
+### El dato de partida
+
+El 13+13 entró a `main` el **6-dic a las 9:53 pm en un solo commit** (`73bc1a562`): 101 archivos y 21,700
+líneas —modelo, motor, API, pantallas, simulador y escenarios—, que su propio mensaje declaraba *«PROBADO EN
+LOCAL, nada más»* y *«ninguna pantalla se ha visto en un teléfono real»*. La precaptura se construyó el
+7-dic entre las 4:25 pm y las 11:04 pm, con ocho commits. La prueba arrancó el 8-dic a la 1:30 pm y el inventario real, a las 3 pm. **Ninguna pieza se usó con
+gente real antes del día en que se usó en real.**
+
+### Error por error
+
+| # | Qué se vio | El proceso que lo produjo | El paso que faltó |
+|---|---|---|---|
+| E1 | La lista de capitanes daba error | El cambio de permisos que trajo el comentario con `?` se escribió **la mañana del inventario** (`dc7402cd7`, 11:09 am) y falló al abrir la prueba, cerca de la 1 pm. La trampa —knex cuenta el `?` de un comentario— ya estaba descrita en [`GOTCHAS.md` §71](../../GOTCHAS.md), como texto | Veda del día del evento; la trampa como candado, no como párrafo |
+| E2 | La lista escondía supervisores | El 13+13 cambió de dónde sale el papel de supervisor (de la clave global a la asignación al folio), pero la lista seguía filtrando con la regla vieja. Nadie recorrió qué pantallas leían ese papel cuando cambió su fuente | Recorrer lo heredado al cambiar una regla |
+| E3 | El capitán no se encontraba por usuario | El diálogo se armó desde los datos (el nombre) y no desde quien lo usa, que conoce el usuario | Recorrido con el papel |
+| E4, E11 | El historial mostraba el código de barras y «Nivel ?» | El renglón guarda lo que había al anotar y no se refresca; se diseñó para el caso feliz (producto ya identificado, nivel conocido). Ninguna pantalla se había visto en un teléfono | Recorrido en teléfono con datos reales |
+| E5 | La prueba bloqueaba abrir el real | Dos piezas de fechas distintas: el folio de prueba (2-dic) y el candado por ritmo del 13+13 (6-dic). Un comentario afirma que «conviven por otro ritmo» y nada se lo asigna; ninguna prueba abre un real con una prueba viva | Probar la combinación; un comentario que afirma un comportamiento lleva su prueba |
+| E6 | Un SKU real salió «no identificado» | Decisión de diseño razonable tomada en aislado (evitar un sobrante falso), que nadie contrastó con la operación (la mercancía se mueve de anaquel) | La regla se decide con negocio, antes |
+| E7 | El buscador sin red no tenía el catálogo completo | El requisito se pidió **ese mismo día**; se construyó en horas y se revirtió porque rompió el tope de tamaño de la app, que nadie revisó antes de empezar | Alcance cerrado una semana antes |
+| E8 | El panel decía «sin anaquel» de quien ayudaba | La ayuda por niveles y el panel leen tablas distintas; se construyeron por separado (**inferido**: no se midió en el código del panel) | Recorrer la frontera entre piezas |
+| E9 | Nadie mandaba a recontar | El modelo suponía recontadores aparte. **Quién recuenta si no hay más gente** se decidió a las 2:00 pm del día, y abrir el folio no exige lo que el modelo necesita para funcionar | Decisiones de negocio antes; la precondición como candado |
+| E10 | El aviso al recontador no tenía botón | El servidor manda un texto y la pantalla lo pinta. Nadie preguntó «¿y qué hace la persona después?» | Recorrido con el papel |
+| E12 | «Recontar» decía qué buscar, no dónde | El dato existía en el mapa; la pantalla se diseñó desde la tarea del modelo (producto y cantidad), no desde la persona que camina el piso | Las cinco preguntas de diseño contestadas con quien lo usa |
+| E13 | El remedio de E9 tiró los recuentos | **Se intervino en vivo por fuera del sistema**: Claude cambió los papeles por la API sin pasar por el modelo ni ensayarlo en una copia. El modelo lee el papel «al momento» y descartó sus capturas | En vivo no se interviene por fuera del sistema |
+| E14 | Una persona ajena veía el folio | El 13+13 se montó sobre el servicio del conteo viejo, cuyo «modo abierto» es de junio. La intervención de E13 dejó al folio sin contadores y despertó ese comportamiento heredado | Recorrer lo heredado; no intervenir por fuera |
+| E15 | Un anaquel cerrado por error no se reabría | El diseño cubría el camino feliz; la acción de deshacer no existía. Al agregarla hoy se hizo el endpoint sin el botón | Ensayar con errores humanos, no sólo de conteo |
+| E16 | La precaptura salía vacía | El folio en dos tiempos se diseñó **la víspera**. El universo se sembraba al corte, un supuesto del folio de un solo tiempo que nadie revisó al partirlo en dos | Veda; recorrer lo heredado |
+| E17 | No se podía volver a un tercer conteo tomado | La pantalla contempla «sin tomar» y no el estado intermedio | Matriz de estados de la pantalla |
+| E18 | La exactitud salió 100 % con un error | La cifra del acta no tiene una prueba con un caso de respuesta conocida | Todo instrumento arranca con un control conocido |
+| E19 | Un tercer conteo muy lejano se aceptó sin alerta | La regla no estaba decidida | Decisiones de negocio antes |
+| E20 | El mismo producto se recontó varias veces | Cada lista (dirigido, muestra, barrido) se diseñó por separado; nadie sumó el trabajo por producto | Mirar el proceso entero, no la pieza |
+| E21 | El rótulo prometía lo que el servidor no deja | El texto se escribió sin contrastarlo con el servidor | Cada texto que promete algo se contrasta |
+| E22 | Cajas guardadas como piezas; «CAJA» y «CJA» no empatan | La lección se midió en Yurécuaro y vivió en comentarios; el catálogo de códigos se siguió usando como fuente de factor, aunque se sabía poco fiable, y las etiquetas no se normalizaron. La capa de datos (C0) no se cerró antes de construir encima | C0 primero; la lección como estructura |
+| E23 | Las cuentas «sin acceso» no veían «Contar» | Se advirtió el 6-dic (`[ICR.13+13.O12]`), como texto. Nadie entró con una de esas cuentas antes del día | Advertencia que frena; revisión del día anterior |
+| E24 | Al cambiar de cuenta se veía al usuario anterior | Nadie probó lo que pasa en piso: teléfonos compartidos que cambian de dueño | Ensayo en las condiciones reales |
+| E25 | «Recontar» sólo aceptaba la unidad base | «Recontar» se construyó aparte de «Contar» y no heredó su pieza de captura | Una pieza compartida (`libs/`) |
+| E26 | Se mandó a recontar con anaqueles de tienda abiertos | Cuándo nacen los dirigidos de sobrante nunca se ensayó con la cuadrilla real, y el remedio de E9 cambió quién recuenta | Ensayo; decisiones antes |
+
+### Los errores del proceso de entrega del mismo día
+
+| # | Qué pasó | El proceso que lo produjo |
+|---|---|---|
+| P1 | Un arreglo necesitó **tres commits en 27 minutos** (2:53, 3:12 y 3:20 pm): el primero rompió las pruebas contra base real y el build de la API | Los commits se arman fuera del árbol compartido para no pisar a otros, y por ese camino **el `pre-push` revisa el árbol y no el commit**: la compuerta de acentos graves existía y no vio el defecto |
+| P2 | E7 se construyó, se empujó y se revirtió en la tarde | El tope de tamaño de la app sólo lo revisa el CI, después de empujar |
+| P3 | A las 4:02 pm otra sesión hizo que todo lo que el CI sella se suelte solo a producción | Un cambio de infraestructura entró el día del evento. Desde ahí, **cada push reinició la API con la gente contando** |
+| P4 | Claude empujó documentación con gente contando | La regla «el día del evento sólo sale el arreglo pedido» no existía, y la sesión supuso que ya nadie contaba sin medirlo |
+| P5 | El parche que suma la bodega al tercer conteo no descarta las capturas sin factor | Se escribió en caliente, sin buscar la lección de unidades que el resto del código ya cumple |
+| P6 | Dos parches llevan el folio 27 escrito en el código | La salida rápida en vivo; queda como deuda con nombre |
+
+### Los ocho procesos que fallaron
+
+| Proceso que falló | Errores | Qué cambia en la forma de trabajar |
+|---|---|---|
+| **1. Se construyó sin la persona que lo usa** | E3, E4, E10, E11, E12, E15, E17, E21, E24 | El ensayo de D-2 (regla 23) es **por papel, en teléfono, con cuentas reales**: contador, precapturista, recontador, supervisor, capitán y cuenta sin acceso. La pantalla que no se recorrió no sale |
+| **2. Lo nuevo se montó sobre lo viejo sin recorrer la frontera** | E2, E5, E8, E14, E16 | Al montar sobre una pieza existente, se listan los comportamientos que hereda y se prueba la combinación (regla 26) |
+| **3. Se cambió el mismo día y la víspera** | E1, E7, E16, P1–P4 | Veda: D-7 nada nuevo, D-2 código congelado, día D sólo el arreglo pedido (regla 23) |
+| **4. Se intervino en vivo por fuera del sistema** | E13, E14 | Con gente operando no se cambian datos, papeles ni estados por la API o la base: se usa una acción del sistema, o se ensaya antes en una copia (regla 25) |
+| **5. Reglas de negocio sin decidir** | E6, E9, E19, E20, E26 | Antes del evento, la lista de decisiones firmada; lo que no se decidió es un riesgo con nombre (regla 21) |
+| **6. El dato del mundo sin medir (C0)** | E22, E23, las búsquedas | La revisión de preparación del día anterior, rojo o verde (`[MET.PRECEDENTE.3]`) |
+| **7. Lección escrita, no construida** | E1, E22, E23, E25, P5 | Regla 22: pieza compartida, candado o prueba; antes de construir, se busca la lección del tema |
+| **8. Instrumentos sin control conocido** | E18 | Toda cifra que se publica (exactitud, acta) arranca con un caso de respuesta conocida (regla 12) |
+
+**Lo que tienen en común:** en los ocho, el proceso validó la **pieza** —que compile, que pase sus
+pruebas, que su comentario diga lo correcto— y no el **proceso** donde la pieza vive: la persona con el
+teléfono, la pieza vieja de al lado, el dato real, la regla de negocio, el día del evento. Esa es la forma
+de trabajar que cambia.
+
+## Lo que hicimos mal: no ponerle atención al detalle
+
+> Pedido de Edgar, 2026-12-09: *«recuerda que nos debemos enfocar en lo que hicimos mal, en no ponerle
+> atención al detalle»*. Esta sección no propone herramientas: dice qué dejamos de mirar.
+
+**En una frase: cumplimos la forma y no miramos el resultado.** La ficha, la prueba y la compuerta se
+escribieron; lo que contestaron no lo leyó nadie.
+
+### El detalle que lo demuestra (medido el 9-dic a las 10:30 am)
+
+- **La batería del inventario contra base real funciona, y nadie la leyó.** El job «Inventario contra
+  Postgres real (bloquea)» tiene su prueba negativa y se pone rojo cuando debe. Está rojo en todas las
+  corridas de `main` que terminaron desde el 8-dic a las 3 pm: 20 hasta las 10:30 am del 9-dic. Las
+  demás se cancelaron porque otro push les cayó encima. En ese tiempo entraron a `main` 17 commits del
+  inventario.
+- **Lo que marca, a las 10:30 am del 9-dic:**
+  - 1,357 pruebas: 29 rojas (15 declaradas como deuda), 8 saltadas y 22 problemas sin declarar.
+  - El permiso del recuento rechaza al recontador.
+  - Quitar del equipo a quien ya recontó debía rechazarse, y pasa.
+  - El buscador ciego deja salir un producto de fuera del folio y trae un campo de más.
+
+  **No se sabe** si son defectos o pruebas que nadie actualizó cuando las reglas cambiaron en vivo. Las
+  dos cosas son descuido.
+- **El paso se llama «bloquea» y no bloquea.** El sello sólo exige build y secretos, y desde el 8-dic a
+  las 4 pm lo sellado se despliega solo. Es un rótulo que miente: el mismo defecto que E21, pero en
+  nuestra propia herramienta.
+- **Con ese rojo entraron a producción, el 9-dic:** la firma con salvedades (00:17), el cierre con ajuste
+  (9:57) y dos arreglos del cierre (10:10 y 10:21).
+  - El commit del cierre declara su prueba contra base real «NO MEDIDA hasta que corra el CI», y se
+    empujó igual: el detalle quedó escrito y no se atendió.
+  - El arreglo de las 10:21 reconoce que esa prueba «no llegaba a medir».
+  - El folio seguía en conteo: alguien tomó un recuento a las 9:53, y la API se reinició con cada uno de
+    los tres despliegues de esa mañana.
+- **Tres commits de la racha roja son de la sesión de Claude que escribió el análisis de fondo**
+  (`f0e1664be`, `80372d38f`, `9be111322`). Verificó que llegaran a producción con `/api/health` y nunca
+  abrió el resultado de las pruebas. Escribió «el proceso validó la pieza y no el proceso» con la prueba
+  del proceso en rojo.
+- **La lección ya estaba escrita** desde el 6-dic, en la memoria de esa misma sesión: «el latido en rojo
+  no lo mira nadie». Escrita, no aplicada.
+
+### Los detalles de pantalla que se veían con una mirada
+
+Cada uno se habría visto abriendo la pantalla una vez, con la cuenta de su papel, en un teléfono:
+
+- «Nivel ?» y el código de barras en el historial (E4, E11).
+- Un aviso al recontador sin botón (E10).
+- «Recontar» decía qué buscar y no dónde (E12).
+- Un rótulo prometía lo que el servidor no deja hacer (E21).
+- Una exactitud de 100 % con un error dentro (E18).
+- Al cambiar de cuenta se veía a la persona anterior (E24).
+- Las cuentas «sin acceso» no veían «Contar» (E23).
+- «CAJA» y «CJA» sin igualar, cuando ya se sabía que el factor del ERP coincide con el del catálogo en el
+  4.1 % de los casos (E22).
+
+Ninguno era difícil de ver. Nadie miró.
+
+### Los descuidos de la sesión de Claude
+
+- Cambió papeles por la API sin ensayarlo en una copia: canceló 136 recuentos y le abrió el folio a una
+  persona ajena (E13, E14).
+- Empujó documentación suponiendo, sin medirlo, que ya nadie contaba (P4).
+- Publicó cifras sin revisarlas y las corrigió después: «12 de 18 sin validación visual», que eran 6
+  literales, y una hora de arranque equivocada.
+- Escribió el análisis y no abrió el reporte del CI ni una vez.
+
+### Por qué no miramos
+
+- **Comprobamos la presencia, no la respuesta.** Si existen la ficha, la prueba, la compuerta o el
+  `health ok`, se da por cumplido. Nadie lee lo que contestan.
+- **Producimos más rápido de lo que leemos.** Tres commits del cierre en una mañana, y uno a medianoche,
+  con el rojo ahí desde la tarde anterior. La atención va a generar lo siguiente, no a revisar lo que
+  regresa.
+- **Todo está marcado como crítico, así que nada lo está**: 1,529 marcas ⛔/⭐ en el código del inventario
+  y 68 en `CLAUDE.md`.
+
+### Lo que significa
+
+Algo está terminado cuando alguien **miró su resultado** y puede decir qué vio: el CI completo y no sólo
+el sello, la pantalla con la cuenta del papel, la cifra contra su testigo. Lo demás no cuenta como
+hecho. Queda en el método como [§A.8](../../METODO_DE_TRABAJO.md#a8-terminado-es-haber-mirado-el-resultado).
+
+| Lección | Estructura que la haría cumplir | Estado |
+|---|---|---|
+| Un rojo de una compuerta que dice «bloquea» frena el despliegue, y alguien con nombre lo lee el mismo día | El sello exige ese job, o el job deja de llamarse «bloquea»; su rojo le llega a una persona (`[MET.PRECEDENTE.9]`) | **Todavía no aprendida** |
+| Terminar es decir qué se miró | Al cerrar, la sesión dice «Miré: …» (CI por job, la pantalla con el papel, la cifra contra su testigo) o «no miré» (`[MET.PRECEDENTE.10]`) | **Todavía no aprendida**: hoy sólo lo pide el método |

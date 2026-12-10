@@ -93,6 +93,7 @@ export * from './finance/traspasos-entre-cuentas.contract';
 export * from './http/traspasos-kepler.contract';
 // `[CB.103.1]` La lectura de los cobros de terminal que la Suite escribe en Kepler (la pasada del worker).
 export * from './http/cobros-terminal-kepler.contract';
+export * from './http/efectivo-tienda.contract';
 // `[CB.113]` Las compras con la tarjeta empresarial: lo que se propone, lo escrito y lo que espera a una persona.
 export * from './http/compras-tarjeta.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
@@ -218,6 +219,8 @@ export * from './http/precios-sucursales.contract';
 export * from './http/precios-catalogo.contract';
 export * from './http/oc-seguimiento.contract';
 export * from './http/oc-cancelacion.contract';
+// `[PQ.174]` La salida del freno contra el duplicado: ligar la requisición a la OC que ya está en Kepler.
+export * from './http/requisicion-ya-en-kepler.contract';
 // `[PQ.160]` Editar las cantidades de una OC de Kepler, con motivo.
 export * from './http/oc-edicion.contract';
 export * from './http/oc-cadena.contract';
@@ -365,6 +368,8 @@ export * from './finance/gastos-por-pagar.contract';
 export * from './finance/hoja-gastos.contract';
 // `[PGP.122]` La solicitud de gasto nace en la Suite: alcance, fechas, AMPARA y la compuerta de «Pedir».
 export * from './finance/solicitud-gasto.contract';
+// `[PGP.122.23]` Cancelar la solicitud desde «Mis gastos»: sin firmar se cancela sola; firmada, la autoriza otra persona.
+export * from './finance/cancelacion-solicitud.contract';
 // `[PGP.122]` S.13 — la bandeja de facturas del SAT por registrar: universo, «ya registrada», uno a uno por cercanía y sucursal.
 export * from './finance/factura-sat.contract';
 // `[PGP.123]` G.5 — cuándo la Suite comprueba un gasto en Kepler (escribe su X-A-10), o por qué no.

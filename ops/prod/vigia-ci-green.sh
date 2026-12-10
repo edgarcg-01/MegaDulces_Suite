@@ -135,6 +135,12 @@ while :; do
         sleep "$ESPERA_BLOQUEADO"
         continue
         ;;
+      4)
+        # `[OPS.CD.3]` SUPERADO: mientras esperaba sus imágenes se soltó un commit más nuevo. No
+        # se guarda el SHA y se relee ya: el siguiente giro despliega el nuevo.
+        di "superado por un commit más nuevo — sigo con ése"
+        continue
+        ;;
       9)
         # Ya hay un despliegue corriendo. Tampoco se guarda el SHA: cuando termine, este disparo
         # sigue siendo válido. Callado a propósito — es una condición normal, no un problema.

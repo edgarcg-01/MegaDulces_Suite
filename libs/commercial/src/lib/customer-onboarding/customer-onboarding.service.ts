@@ -29,7 +29,11 @@ import {
   type CodigoPostalAlta,
   type CoincidenciaKepler,
   type ConstanciaSituacionFiscal,
+  type BandejaDivergencia,
   type BandejaDuplicados,
+  type CasillaDivergente,
+  type ClienteDivergente,
+  type ValorPorSucursal,
   type ClaveDuplicada,
   type CrearSolicitudRespuesta,
   type DecidirCreditoBody,
@@ -75,6 +79,7 @@ import {
   siguienteClave, telefonoKepler, textoKepler, usoCfdiPorDefecto, type ArmadoClienteKepler,
 } from './kepler-cliente.armador';
 import { KeplerClienteSinkAdapter } from './kepler-cliente-sink.adapter';
+import { RESULTADO_EN_BANDEJA, marcaAlta, type DisparoEscrituraAlta } from './bandeja-kepler';
 import { LectorDocumentoAltaService, type ArchivoParaModelo, type ResultadoLecturaAlta } from './ia/lector-documento-alta.service';
 import { MAX_ARCHIVOS, leerConfigLecturaAlta } from './ia/lectura-documento.config';
 import {
@@ -109,6 +114,13 @@ const MAX_BANDEJA = 300;
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const CARPETA = 'alta-clientes';
 const GENERICOS = new Set(['XAXX010101000', 'XEXX010101000']);
+// `[ALC.7.3]` La clave del catálogo vivo es de cinco dígitos y su primero dice la zona (1 La
+// Piedad, 2 Morelia, 3 Zamora). Lo demás —dos y tres dígitos, y las de ceros— es herencia que ya
+// no se usa para vender: se cuenta aparte, no se esconde.
+const CLAVE_VIVA = /^[123][0-9]{4}$/;
+// Nombre y RFC: si difieren, no se sabe QUIÉN es el cliente. Las demás casillas son contacto.
+const CASILLAS_IDENTIDAD = new Set(['c3', 'c10']);
+const TOPE_DIVERGENCIA = 500;
 const ESTADOS: EstadoSolicitudAlta[] = ['credito_por_aprobar', 'lista_para_kepler', 'ligada', 'cancelada'];
 
 interface FilaSolicitud {
@@ -1317,6 +1329,49 @@ export class CustomerOnboardingService {
     });
   }
 
+  /**
+   * `[ALC.7.15]` **Un renglón por SERVIDOR y por intento, en la misma transacción que el resultado.**
+   *
+   * Hasta hoy lo único que quedaba de una escritura era `kepler_write_result`: un JSONB en UNA fila,
+   * **que se sobreescribe en cada intento**. Con eso no se puede preguntar qué bases faltan ni qué
+   * pasó la vez anterior — y «las nueve o ninguna» no lo sostenía nada, porque el sink escribe por
+   * servidor y **no hay transacción entre servidores**. La bandeja hace esa pregunta contestable:
+   * `commercial.v_customer_kepler_pendientes`.
+   *
+   * ⚠️ Se registran los DIEZ servidores que el sink intenta (`SC` incluido); la bandeja de
+   * pendientes recorre sólo las nueve sucursales, porque el concentrador es opcional
+   * (`[ALC.7.1b]`). Diez se registran, nueve se exigen.
+   *
+   * Mismo vocabulario que `finance.expense_request_kepler_attempts` (`[PGP.122.6]`) a propósito:
+   * las dos tablas se unifican en `[ALC.7.16]` y una traducción ahí costaría el doble.
+   */
+  private async bitacora(
+    trx: Knex | Knex.Transaction, id: string, disparo: DisparoEscrituraAlta, marca: string,
+    servidores: ResultadoServidorAlta[], clave: string, actor: string | null,
+  ): Promise<void> {
+    if (!servidores.length) return;
+    await trx('commercial.customer_kepler_attempts').insert(servidores.map((s) => {
+      // El plan es lo que se mandó, sin credenciales: sirve para saber si dos intentos fueron iguales.
+      const plan = JSON.stringify({ servidor: s.servidor, clave, estado: s.estado });
+      const quedo = s.estado === 'escrita' || s.estado === 'ya_estaba';
+      return {
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        request_id: id,
+        trigger: disparo,
+        server: s.servidor,
+        mark: marca,
+        result: RESULTADO_EN_BANDEJA[s.estado],
+        kepler_code: quedo ? clave : null,
+        // Sólo un rechazo se reintenta. `omitida` no: no falló, no se intentó.
+        retryable: s.estado === 'rechazada' ? true : null,
+        note: s.motivo,
+        plan,
+        plan_hash: createHash('sha256').update(plan).digest('hex'),
+        created_by: actor,
+      };
+    }));
+  }
+
   /** Suelta la marca de «escribiendo» sin tocar nada más (el intento no llegó a Kepler). */
   private async soltarIntento(id: string): Promise<void> {
     await this.tk.run((trx) => trx.raw(
@@ -1397,15 +1452,22 @@ export class CustomerOnboardingService {
         `/* alc:resultado-kepler */
          UPDATE commercial.customer_onboarding_requests
             SET kepler_write_started_at = NULL,
+                kepler_request_mark = COALESCE(kepler_request_mark, ?),
                 kepler_write_result = ?::jsonb,
                 kepler_written_at = CASE WHEN ? THEN now() ELSE kepler_written_at END,
                 kepler_code = CASE WHEN ? THEN NULL ELSE kepler_code END,
                 updated_at = now(), updated_by = ?
           WHERE id = ?`,
-        [JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
+        [marcaAlta(prep.s.folio), JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
       );
+      // `[ALC.7.15]` La bitácora va en ESTA transacción: si el resultado se guarda, el rastro de
+      // por qué también. Guardarla aparte dejaría intentos sin resultado, o al revés.
+      await this.bitacora(trx, id, 'alta', marcaAlta(prep.s.folio), entrega.servidores, clave.clave, me);
       const escritas = entrega.servidores.filter((x) => x.estado === 'escrita' || x.estado === 'ya_estaba').length;
+      const faltan = entrega.servidores.filter((x) => x.servidor !== 'SC' && x.estado !== 'escrita' && x.estado !== 'ya_estaba');
       this.logger.log(`[ALC] ${prep.s.folio} → Kepler ${clave.clave}: ${escritas}/${entrega.servidores.length} bases, por ${me}`);
+      // ⛔ Lo que falta se DICE, con nombre: es lo que queda en la bandeja de pendientes.
+      if (faltan.length) this.logger.warn(`[ALC.7.15] ${prep.s.folio} queda PENDIENTE en ${faltan.length} sucursal(es): ${faltan.map((x) => x.servidor).join(', ')}`);
       return this.leerUna(trx, id);
     });
     // La clave resultó de otro cliente en el concentrador y no se escribió nada: la reserva ya se
@@ -1619,6 +1681,98 @@ export class CustomerOnboardingService {
       // ⛔ Sin el RFC en el log: es un dato fiscal.
       this.logger.log(`[ALC.6.2] grupo de ${claves.length} claves → ${body.estado}${conservar ? `, se conserva ${conservar}` : ''} por ${me}`);
       return this.duplicadosDeKepler(actor);
+    });
+  }
+
+  // ──────── `[ALC.7.3]` La misma clave diciendo cosas distintas según la base ────────
+
+  /**
+   * `[ALC.7.3]` **Los clientes cuya ficha no dice lo mismo en todas las sucursales.**
+   *
+   * Lee `commercial.v_cliente_divergencia_kepler` (`[ALC.7.4b]`), que ya hace el trabajo caro:
+   * por clave y casilla, qué valores distintos hay y qué bases dicen cada uno. Acá sólo se agrupa
+   * por cliente, se marca la mayoría y se separa lo que es trabajo de lo que es basura vieja.
+   *
+   * ⛔⛔ **El recorte es una afirmación, así que se declara.** De los 859 renglones medidos en prod
+   * el 2026-12-09, **645 (75 %) son de claves que ya no se usan para vender** —las de dos y tres
+   * dígitos y las de ceros, herencia de la base de Yurécuaro—. Si la bandeja abriera con las 320
+   * claves, tres de cada cuatro renglones serían ruido. Por eso lo vivo y lo viejo se cuentan
+   * aparte y la bandeja abre en lo vivo; el legado **no se esconde**: tiene su cifra y su filtro.
+   *
+   * ⭐ **`identidad` es el cuello**: 106 de las 151 claves vivas difieren en RFC o nombre, o sea
+   * que la misma clave puede ser dos clientes distintos según a qué sucursal le preguntes. Eso no
+   * lo resuelve el sistema: lo dictamina Crédito y Cobranza una por una (D12, Edgar 2026-12-03).
+   *
+   * ⛔ **Esto NO escribe nada.** El camino de corrección es `[ALC.7.2]` y no existe todavía; la
+   * pantalla dice qué sucursal quedó distinta para corregirla allá, y no promete más.
+   */
+  async divergenciaDeKepler(actor: ActorAlta): Promise<BandejaDivergencia> {
+    if (!actor.puedeKepler) {
+      throw new ForbiddenException('Ver las fichas que no coinciden pide la llave «Dar de alta clientes en Kepler».');
+    }
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `/* alc:divergencia */
+         SELECT v.clave, v.casilla, v.rotulo, v.bases_con_dato, v.bases_vacias, v.valores,
+                (SELECT btrim(k.c3) FROM kepler_ods.kdud k
+                  WHERE btrim(k.c2) = v.clave AND btrim(coalesce(k.c3, '')) <> ''
+                  GROUP BY btrim(k.c3) ORDER BY count(*) DESC, btrim(k.c3) LIMIT 1) AS nombre
+           FROM commercial.v_cliente_divergencia_kepler v
+          ORDER BY v.clave, v.casilla`,
+      );
+
+      const porClave = new Map<string, ClienteDivergente>();
+      for (const r of rows as { clave: string; casilla: string; rotulo: string; bases_con_dato: number; bases_vacias: number; valores: { valor: string; bases: number; sucursales: string }[]; nombre: string | null }[]) {
+        // El valor que más bases dicen. Empate → NINGUNO es mayoría: la pantalla no inventa un
+        // ganador donde el dato no lo tiene (regla 11: lo que no se sabe se declara).
+        const tope = Math.max(...r.valores.map((v) => v.bases));
+        const unico = r.valores.filter((v) => v.bases === tope).length === 1;
+        const valores: ValorPorSucursal[] = r.valores.map((v) => ({
+          valor: v.valor,
+          bases: v.bases,
+          // La vista junta las sucursales en un texto; acá vuelven a ser códigos para que la
+          // pantalla los NOMBRE (hoja corta, regla 17: una sucursal se nombra, nunca se numera).
+          sucursales: String(v.sucursales ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+          mayoria: unico && v.bases === tope,
+        }));
+        const casilla: CasillaDivergente = {
+          casilla: r.casilla, rotulo: r.rotulo,
+          bases_con_dato: r.bases_con_dato, bases_vacias: r.bases_vacias, valores,
+        };
+        const previo = porClave.get(r.clave);
+        if (previo) { previo.casillas.push(casilla); if (CASILLAS_IDENTIDAD.has(r.casilla)) previo.identidad = true; continue; }
+        porClave.set(r.clave, {
+          clave: r.clave,
+          nombre: r.nombre ?? null,
+          viva: CLAVE_VIVA.test(r.clave),
+          identidad: CASILLAS_IDENTIDAD.has(r.casilla),
+          casillas: [casilla],
+        });
+      }
+
+      const todos = [...porClave.values()];
+      const conteo = {
+        identidad: todos.filter((x) => x.viva && x.identidad).length,
+        contacto: todos.filter((x) => x.viva && !x.identidad).length,
+        legado: todos.filter((x) => !x.viva).length,
+      };
+      // Primero quién es el cliente, después dónde está; dentro de cada grupo, el que más difiere.
+      todos.sort((a, b) =>
+        Number(b.viva) - Number(a.viva)
+        || Number(b.identidad) - Number(a.identidad)
+        || b.casillas.length - a.casillas.length
+        || a.clave.localeCompare(b.clave));
+
+      const { rows: sync } = await trx.raw(
+        `SELECT max(last_push_at) AS last_push_at FROM kepler_ods.sync_state WHERE table_name ILIKE 'kdud'`,
+      ).catch(() => ({ rows: [] as { last_push_at: string | null }[] }));
+
+      return {
+        clientes: todos.slice(0, TOPE_DIVERGENCIA),
+        conteo,
+        truncada: todos.length > TOPE_DIVERGENCIA,
+        kepler_as_of: sync[0]?.last_push_at ? new Date(sync[0].last_push_at).toISOString() : null,
+      };
     });
   }
 

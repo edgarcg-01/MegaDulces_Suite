@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -8,6 +8,7 @@ import { toArray } from 'rxjs/operators';
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -17,13 +18,13 @@ import { AuthService } from '../../../core/services/auth.service';
 import { ComercialService, type BuscadorProducto, type InventoryAssignment, type InventoryRackBoard } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
 import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
-import { TreceMasTreceApi, type Estado13, type Teorico13 } from '../components/trece-mas-trece.api';
+import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
   llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
-  estaEnPreconteo, sellosPorRevisar, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
+  estaEnPreconteo, sellosPorRevisar, type VeredictoDelActa, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
   avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto, type TableroDelPreconteo,
   enLaManoDelTablero, queHaceElRecontador, puedeIrAComer, sigueEnElFolio, ultimoCierre, textoDeComida, TEXTO_PUEDE_IR_A_COMER,
   atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel,
@@ -31,6 +32,8 @@ import {
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { moneyShort } from '../../../shared/util/money.util';
+import { RadioButtonModule } from 'primeng/radiobutton';
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **El supervisor del 13+13** — `/almacen/inventory/sessions/:id/trece`. Diseño escrito antes de
@@ -48,6 +51,8 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
  */
 /** `[ICR.PB.4]` Los estados en que el folio sigue vivo para soltar un anaquel o quitar la reserva (el preconteo incluido). */
 const FOLIO_VIVO: readonly string[] = ['open', 'counting', 'review'];
+/** `[ICR.13+13.F.S]` Las letras que el servidor pide para firmar con salvedades (`SALVEDADES_MINIMO`). */
+const SALVEDADES_MINIMO = 10;
 
 /** `[ICR.PB.4]` Lo que sigue de un anaquel con el sello roto, en el aviso al revisarlo. */
 const SIGUE_EL_ROTO: Record<string, string> = {
@@ -60,7 +65,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -72,7 +77,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           <h1 class="t13-titulo">Inventario 13+13 @if (estado(); as e) { · {{ e.folio.folio }} }</h1>
           @if (estado(); as e) {
             <p class="t13-meta">
-              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}
+              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}@if (e.folio.status === 'ready_to_reconcile' && e.firma?.con_salvedades) { con salvedades }
               @if (e.folio.es_prueba) { · <b>PRUEBA</b> }
             </p>
           }
@@ -116,26 +121,66 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               }
             </section>
           } @else {
-          <!-- Nivel 0: el veredicto del acta -->
+          <!-- Nivel 0: el veredicto del acta. [ICR.13+13.F.S] Firmada con salvedades ya no pide nada: tono neutro, candado. -->
           <section class="t13-veredicto" [class.is-cumple]="veredicto().tono === 'cumple'" [class.is-falta]="veredicto().tono === 'falta'"
                    [class.is-nomedida]="veredicto().tono === 'no_medida'" aria-labelledby="t13-v-tit">
             <p id="t13-v-tit" class="t13-v-tit">
               <i class="pi" [class.pi-check-circle]="veredicto().tono === 'cumple'" [class.pi-times-circle]="veredicto().tono === 'falta'"
-                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" aria-hidden="true"></i>
+                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" [class.pi-lock]="veredicto().tono === 'cerrada'" aria-hidden="true"></i>
               {{ veredicto().titulo }}
             </p>
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
             <!-- [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez. El servidor la recalcula al firmar. -->
             @if (e.firma; as fi) {
               @if (fi.firmada) {
-                <p class="t13-v-det"><b>Acta firmada</b> por {{ fi.firmado_por || 'sin nombre' }}{{ fi.como === 'direccion' ? ' (Dirección)' : fi.como === 'capitan' ? ' (capitán)' : '' }}
+                <p class="t13-v-det"><b>{{ fi.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada' }}</b> por {{ fi.firmado_por || 'sin nombre' }}{{ fi.como === 'direccion' ? ' (Dirección)' : fi.como === 'capitan' ? ' (capitán)' : '' }}
                   el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
-                <p class="t13-gris">Falta el ajuste en Kepler.</p>
+                <!-- [ICR.13+13.F.S] Lo que no se terminó quedó escrito al firmar: se lee aquí, tal cual. -->
+                @if (fi.con_salvedades && fi.salvedades) { <p class="t13-v-det t13-salv-txt">Salvedades: {{ fi.salvedades }}</p> }
+                <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste. [O15.3] Quien cierra escoge cómo, viendo lo que mueve cada forma. -->
+                @if (e.cierre; as ci) {
+                  @if (ci.cerrado) {
+                    <p class="t13-v-det"><b>Folio cerrado.</b> Lo que no pasó al ajuste se quedó como Kepler.</p>
+                    @if (tieneSupervisar()) {
+                      <a [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']" class="t13-liga t13-v-liga">Ver el ajuste <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+                    } @else {
+                      <p class="t13-gris">El ajuste para Kepler lo genera quien concilia inventarios.</p>
+                    }
+                  } @else if (ci.puede_cerrar) {
+                    @if (confirmarCierre()) {
+                      <!-- [O15.3] Las dos formas, con lo que cada una mueve en Kepler. Ninguna viene escogida: el cierre no se deshace. -->
+                      <fieldset class="t13-modos" [disabled]="cerrando()">
+                        <legend>¿Qué pasa al ajuste?</legend>
+                        @for (op of opcionesDeCierre(); track op.modo) {
+                          <div class="t13-modo">
+                            <p-radiobutton [inputId]="'t13-modo-' + op.modo" name="t13-modo" [value]="op.modo" [ngModel]="modoCierre()"
+                                           (ngModelChange)="modoCierre.set($event)" [disabled]="!op.disponible" />
+                            <label [for]="'t13-modo-' + op.modo">
+                              <span class="t13-modo-tit">{{ op.titulo }}</span>
+                              @for (l of op.lineas; track $index) { <span class="t13-gris">{{ l }}</span> }
+                            </label>
+                          </div>
+                        }
+                      </fieldset>
+                      <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del folio">
+                        <span class="t13-gris">El folio no se reabre.</span>
+                        <p-button label="Cerrar ahora" icon="pi pi-check" [loading]="cerrando()" [disabled]="cerrando() || !modoCierre()" (onClick)="cerrarFolio()" />
+                        <p-button label="Todavía no" [text]="true" [disabled]="cerrando()" (onClick)="confirmarCierre.set(false)" />
+                      </div>
+                    } @else {
+                      <p-button label="Cerrar con ajuste" icon="pi pi-lock" (onClick)="abrirCierre()" styleClass="t13-v-btn" />
+                    }
+                  } @else if (ci.motivo) {
+                    <p class="t13-gris">{{ ci.motivo }}</p>
+                  }
+                } @else {
+                  <p class="t13-gris">Falta el ajuste en Kepler.</p>
+                }
               } @else if (fi.puede_firmar) {
                 @if (confirmarFirma()) {
                   <div class="t13-motivos" role="group" aria-label="Confirmar la firma del acta">
                     <span class="t13-gris">Al firmar se cierra el conteo: ya no se aceptan capturas ni recuentos. No cambia la existencia.</span>
-                    <p-button label="Firmar ahora" icon="pi pi-check" [loading]="firmando()" [disabled]="firmando()" (onClick)="firmarActa()" />
+                    <p-button label="Firmar ahora" icon="pi pi-check" [loading]="firmando()" [disabled]="firmando()" (onClick)="firmarActa(false)" />
                     <p-button label="Todavía no" [text]="true" [disabled]="firmando()" (onClick)="confirmarFirma.set(false)" />
                   </div>
                 } @else {
@@ -145,8 +190,30 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <p class="t13-v-det">{{ fi.motivo }}</p>
               }
             }
-            @if (puedeTercerConteo()) {
+            <!-- Con el campo de salvedades abierto, su «Firmar ahora» es la única acción principal. -->
+            @if (puedeTercerConteo() && !confirmarSalvedades()) {
               <p-button label="Hacer un tercer conteo" icon="pi pi-mobile" (onClick)="irARecontar()" styleClass="t13-v-btn" />
+            }
+            <!-- [ICR.13+13.F.S] El acta no cumple: sólo Dirección la cierra, escribiendo por qué. Va después del tercer conteo
+                 y en secundario: lo primero sigue siendo terminar lo que falta. -->
+            @if (e.firma?.puede_firmar_con_salvedades && !e.firma?.firmada) {
+              @if (confirmarSalvedades()) {
+                <div class="t13-salv" role="group" aria-labelledby="t13-salv-lbl">
+                  <label id="t13-salv-lbl" for="t13-salv-in">Por qué se cierra sin cumplir</label>
+                  <textarea id="t13-salv-in" pTextarea rows="3" maxlength="2000" [disabled]="firmando()" aria-describedby="t13-salv-ayuda"
+                            [ngModel]="salvedadesTexto()" (ngModelChange)="salvedadesTexto.set($event)"></textarea>
+                  <span id="t13-salv-ayuda" class="t13-gris">
+                    @if (faltanLetras()) { Faltan {{ faltanLetras() }} letras. }
+                    Se cierra el conteo y lo que falta queda escrito en el acta. No cambia la existencia.
+                  </span>
+                  <div class="t13-motivos">
+                    <p-button label="Firmar ahora" icon="pi pi-check" [loading]="firmando()" [disabled]="firmando() || !!faltanLetras()" (onClick)="firmarActa(true)" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="firmando()" (onClick)="cerrarSalvedades()" />
+                  </div>
+                </div>
+              } @else {
+                <p-button label="Firmar con salvedades" icon="pi pi-pencil" [outlined]="true" severity="secondary" (onClick)="abrirSalvedades()" styleClass="t13-v-btn t13-salv-abrir" />
+              }
             }
           </section>
           }
@@ -172,7 +239,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 
           <!-- [ICR.PB.4] Secundario: frenan el acta (condición 1). Los revisa el supervisor, frente al anaquel; quien lo
                contó no (SELLO_PROPIO). Va después de la tira: son dos botones por anaquel. -->
-          @if (sellos().length) {
+          @if (sellos().length && contandose()) {
             <section class="t13-sec" aria-labelledby="t13-sellos">
               <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
               <p class="t13-gris">Revísalo en el anaquel.</p>
@@ -204,9 +271,9 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             </section>
           }
 
-          <!-- Secundario: lo que espera -->
+          <!-- Secundario: lo que espera. [ICR.13+13.F.S] Con el conteo cerrado ya nadie lo hace: se dice «Quedó sin hacer». -->
           <section class="t13-sec" aria-labelledby="t13-espera">
-            <h2 id="t13-espera" class="t13-h2">Lo que espera · {{ espera() }}</h2>
+            <h2 id="t13-espera" class="t13-h2">{{ contandose() ? 'Lo que espera' : 'Quedó sin hacer' }} · {{ espera() }}</h2>
             <!-- Una lista y no una rejilla: son pocos renglones, sin acciones, y en el teléfono del supervisor una tabla de
                  cuatro columnas no cabe. Cada número dice qué es (nunca una columna sin encabezado). -->
             @if (lineas().length) {
@@ -214,7 +281,11 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 @for (l of lineas(); track l.tipo) {
                   <li [class.is-quieta]="!l.espera">
                     <b>{{ l.nombre }}</b>
-                    <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                    @if (contandose()) {
+                      <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                    } @else {
+                      <span class="num">{{ l.pendiente + l.tomada }} sin hacer · {{ l.hecha }} hechas</span>
+                    }
                   </li>
                 }
               </ul>
@@ -222,7 +293,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <p class="t13-nada">Todavía no hay tareas de recuento: salen cuando se cierran los anaqueles.</p>
             }
 
-            @if (viejas().length) {
+            @if (viejas().length && contandose()) {
               <h3 class="t13-h3">Tomadas hace más de {{ limite }} minutos</h3>
               <ul class="t13-lista">
                 @for (t of viejas(); track t.tarea_id) {
@@ -239,7 +310,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 
             <!-- [ICR.13+13.E14] Lo que nadie del equipo puede recontar sin ser quien lo contó. El supervisor del folio (o el
                  capitán) autoriza, una por una, a quien lo contó; nunca es automático y queda en el acta. -->
-            @if (atoradas().length) {
+            @if (atoradas().length && contandose()) {
               <h3 class="t13-h3">Sin quién lo recuente · {{ atoradas().length }}</h3>
               <ul class="t13-lista">
                 @for (t of atoradas(); track t.tarea_id) {
@@ -451,6 +522,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
       .t13-volver, .t13-liga { font-size: var(--fs-sm); color: var(--text-muted); text-decoration: none; }
       .t13-volver:hover, .t13-liga:hover { color: var(--text-main); text-decoration: underline; }
+      /* [ICR.13+13.O15] La liga al ajuste, con aire de botón para el dedo. */
+      .t13-v-liga { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 44px; margin-top: var(--sp-2); }
       .t13-titulo { font-size: var(--fs-h2); font-weight: 700; margin: var(--sp-1) 0 0; color: var(--text-main); }
       .t13-meta { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
       .t13-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -485,6 +558,17 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
+      /* [ICR.13+13.F.S] La firma con salvedades: la etiqueta pegada a su campo, y el campo a todo el ancho del veredicto. */
+      .t13-salv { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
+      .t13-salv label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+      .t13-salv textarea { width: 100%; }
+      .t13-salv .t13-motivos { margin-top: var(--sp-2); }
+      .t13-salv-txt { white-space: pre-line; }
+      .t13-modos { border: 0; margin: var(--sp-3) 0 var(--sp-2); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+      .t13-modos legend { padding: 0; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+      .t13-modo { display: flex; gap: var(--sp-2); align-items: flex-start; min-height: 44px; }
+      .t13-modo label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+      .t13-modo-tit { color: var(--text-main); font-size: var(--fs-body); font-weight: 600; }
       /* [ICR.PB.4] Intacto y Roto, separados: se tocan de pie frente al anaquel. Los 44 px en táctil, abajo (.t13 .p-button). */
       .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
@@ -518,6 +602,8 @@ export class ComercialInventoryTreceComponent {
   private readonly router = inject(Router);
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly countId = this.route.snapshot.paramMap.get('id') ?? '';
   readonly limite = MINUTOS_DE_TOMADA_VIEJA;
@@ -553,7 +639,17 @@ export class ComercialInventoryTreceComponent {
   readonly teorico = signal<Teorico13 | null>(null);
   readonly teoricoNombre = signal('');
 
-  readonly veredicto = computed(() => veredictoDelActa(this.estado()?.acta));
+  /**
+   * `[ICR.13+13.F.S]` Firmada con salvedades, el acta ya no pide nada: «Acta cerrada con salvedades», sin rojo (lo que
+   * faltó lo dicen las salvedades y «El acta»). Si no, el veredicto de siempre.
+   */
+  readonly veredicto = computed<Omit<VeredictoDelActa, 'tono'> & { tono: VeredictoDelActa['tono'] | 'cerrada' }>(() => {
+    const e = this.estado();
+    if (e?.firma?.firmada && e.firma.con_salvedades) return { tono: 'cerrada', titulo: 'Acta cerrada con salvedades', detalle: null, numero: null };
+    return veredictoDelActa(e?.acta);
+  });
+  /** `[ICR.13+13.F.S]` El folio se está contando (lo mismo que el servidor llama CONTABLES). Firmada el acta, ya no: nada se toma ni se suelta. */
+  readonly contandose = computed(() => ['counting', 'review'].includes(this.estado()?.folio.status ?? ''));
   readonly motor = computed(() => textoDelMotor(this.estado()?.motor));
   readonly lineas = computed(() => lineasDeTareas(this.estado()?.tareas));
   readonly espera = computed(() => totalQueEspera(this.estado()?.tareas));
@@ -585,12 +681,16 @@ export class ComercialInventoryTreceComponent {
    */
   readonly unicoSupervisor = computed(() => this.soySupervisor() && (this.estado()?.supervisores.length ?? 0) <= 1);
   readonly avisoTeorico = computed(() =>
-    this.unicoSupervisor()
+    !this.contandose()
+      ? 'Queda registrado que lo viste.'
+      : this.unicoSupervisor()
       ? 'Eres el único supervisor de este folio. Si ves el teórico de un producto, nadie podrá hacer su tercer conteo y el acta no podrá cerrar. Antes pide que agreguen otro supervisor al folio.'
       : 'Queda registrado que lo viste, y ya no podrás recontar ese producto: su tercer conteo lo hará otro supervisor.',
   );
   readonly confirmarTeoricoDe = signal<string | null>(null);
-  readonly puedeTercerConteo = computed(() => this.soySupervisor() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa);
+  readonly puedeTercerConteo = computed(
+    () => this.soySupervisor() && this.contandose() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa,
+  );
   /** `[ICR.13+13.E8]` Los anaqueles del tablero; `null` = sin tablero (no se afirma qué hace nadie). */
   private readonly racksLeidos = computed(() => (this.tableroFalla() ? null : (this.tablero()?.racks ?? null)));
   /** `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada quien trae en la mano fuera de su anaquel; `null` = no se sabe. */
@@ -611,7 +711,8 @@ export class ComercialInventoryTreceComponent {
        * `[ICR.13+13.E8]` «contando TD06», «ayudando en TE04 · nivel 3», o «libre · puede ir a comer». Quien terminó sólo
        * dice algo si recuenta lo ajeno (`[ICR.13+13.E9]`); la fila ya dice «terminó HH:mm».
        */
-      const ahora = comida ? TEXTO_PUEDE_IR_A_COMER : c.termino ? queHaceElRecontador(c.user_id, racks, mano) : queHaceElContador(c.user_id, racks, mano);
+      // `[ICR.13+13.F.S]` Con el folio cerrado nadie cuenta: no se dice «contando TD06» por un anaquel que quedó tomado.
+      const ahora = !this.folioVivo() ? '' : comida ? TEXTO_PUEDE_IR_A_COMER : c.termino ? queHaceElRecontador(c.user_id, racks, mano) : queHaceElContador(c.user_id, racks, mano);
       return {
         user_id: c.user_id,
         nombre: c.nombre || 'Sin nombre',
@@ -641,7 +742,7 @@ export class ComercialInventoryTreceComponent {
       return {
         user_id: r.user_id,
         nombre: r.nombre || 'Sin nombre',
-        ahora: comida ? TEXTO_PUEDE_IR_A_COMER : queHaceElRecontador(r.user_id, racks, mano),
+        ahora: !this.folioVivo() ? '' : comida ? TEXTO_PUEDE_IR_A_COMER : queHaceElRecontador(r.user_id, racks, mano),
         comida,
         ultimo: ultimoCierre(r.user_id, mano),
       };
@@ -665,6 +766,13 @@ export class ComercialInventoryTreceComponent {
     const anaqueles: MetricStripItem = this.tableroFalla() || !b
       ? { label: 'Anaqueles cerrados', value: '—', format: 'text', state: 'no_medido', stateNote: 'No se pudo leer el tablero de anaqueles.' }
       : { label: 'Anaqueles cerrados', value: `${b.resumen.terminados} de ${b.resumen.libres + b.resumen.tomados + b.resumen.terminados}`, format: 'text' };
+    // `[ICR.13+13.F.S]` Con el conteo cerrado lo pendiente ya no espera a nadie: «Quedó sin hacer», sin ámbar ni «tomadas hace».
+    if (!this.contandose())
+      return [
+        { label: 'Quedó sin hacer', value: this.espera(), format: 'number' },
+        { label: 'Terceros conteos sin hacer', value: tercer, format: 'number' },
+        anaqueles,
+      ];
     return [
       { label: 'Tareas que esperan', value: this.espera(), format: 'number' },
       { label: 'Terceros conteos sin tomar', value: tercer, format: 'number', tone: tercer ? 'warn' : 'default' },
@@ -701,9 +809,62 @@ export class ComercialInventoryTreceComponent {
     () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
   );
   readonly confirmarCorte = signal(false);
+  /** `[ICR.13+13.O15]` Cerrar con el ajuste: primero se confirma, después se manda. */
+  readonly confirmarCierre = signal(false);
+  readonly cerrando = signal(false);
+  /** `[O15.3]` La forma escogida; `null` hasta que la persona escoge (el cierre no se deshace). */
+  readonly modoCierre = signal<ModoDeCierre13 | null>(null);
+  /** `[O15.3]` Lo que haría cada forma, simulado por el servidor al abrir la confirmación. */
+  readonly simulacion = signal<Partial<Record<ModoDeCierre13, { r: Cierre13 | null; motivo: string | null }>>>({});
+  /** `[O15.3]` Las dos formas de cerrar, en palabras, con lo que mueve cada una. */
+  readonly opcionesDeCierre = computed(() => {
+    const sim = this.simulacion();
+    const prod = (n: number) => `${n.toLocaleString('es-MX')} producto${n === 1 ? '' : 's'}`;
+    const neto = (n: number) => `${n > 0 ? '+' : ''}${moneyShort(n)} sin IVA`;
+    const op = (modo: ModoDeCierre13, titulo: string, extra: (r: Cierre13) => string[]) => {
+      const x = sim[modo];
+      if (!x) return { modo, titulo, disponible: false, lineas: ['Calculando…'] };
+      if (!x.r) return { modo, titulo, disponible: false, lineas: [x.motivo ?? 'No se pudo calcular.'] };
+      const sinCosto = x.r.sin_costo ? ` (${prod(x.r.sin_costo)} sin costo no suman)` : '';
+      return { modo, titulo, disponible: true, lineas: [`Cambian en Kepler ${prod(x.r.ajustan)}: ${neto(x.r.neto_sin_iva)}${sinCosto}.`, ...extra(x.r)] };
+    };
+    return [
+      op('solo_confirmado', 'Sólo lo confirmado', () => ['Lo demás se queda como Kepler.']),
+      op('tal_cual', 'Tal cual salió el inventario', (r) => {
+        const aCero = r.mueven_por_clase?.['D']?.productos ?? 0;
+        const vendidos = r.por_clase['DV'] ?? 0;
+        const altas = r.por_clase['CX'] ?? 0;
+        const quedan = [vendidos ? `${prod(vendidos)} que se vendieron después del corte` : '', altas ? `${prod(altas)} con diferencia de más de 50 %` : ''].filter(Boolean);
+        return [
+          `A cero, ${prod(aCero)} que nadie encontró.`,
+          ...(quedan.length ? [`Se quedan como Kepler ${quedan.join(' y ')}.`] : []),
+        ];
+      }),
+    ];
+  });
+  /** `[O15.3]` Abre la confirmación y pide al servidor lo que haría cada forma (sin escribir nada). */
+  abrirCierre(): void {
+    this.modoCierre.set(null);
+    this.simulacion.set({});
+    this.confirmarCierre.set(true);
+    for (const modo of ['solo_confirmado', 'tal_cual'] as const) {
+      this.api
+        .cerrar(this.countId, modo, true)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (r) => this.simulacion.update((s) => ({ ...s, [modo]: { r, motivo: null } })),
+          error: (e) => this.simulacion.update((s) => ({ ...s, [modo]: { r: null, motivo: motivoHttp(e, 'calcular el cierre') } })),
+        });
+    }
+  }
   /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
   readonly confirmarFirma = signal(false);
   readonly firmando = signal(false);
+  /** `[ICR.13+13.F.S]` La firma con salvedades (sólo Dirección, acta que no cumple): se abre, se escribe por qué y se manda. */
+  readonly confirmarSalvedades = signal(false);
+  readonly salvedadesTexto = signal('');
+  /** El servidor pide `SALVEDADES_MINIMO` (10) letras sin contar los espacios de las orillas; aquí, lo mismo. 0 = ya alcanza. */
+  readonly faltanLetras = computed(() => Math.max(0, SALVEDADES_MINIMO - this.salvedadesTexto().trim().length));
   /** ¿Trae la clave PESADA `SUPERVISAR` (abre el teórico de cualquier folio)? */
   readonly tieneSupervisar = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true);
   /**
@@ -743,6 +904,8 @@ export class ComercialInventoryTreceComponent {
       .subscribe({
         next: (e) => {
           this.estado.set(e);
+          // `[ICR.13+13.F.S]` Si el acta ya cumple (o ya se firmó), el campo de salvedades no tiene a qué firmar.
+          if (!e.firma?.puede_firmar_con_salvedades) this.confirmarSalvedades.set(false);
           this.error.set(null);
           this.cargando.set(false);
           this.cargadoEn.set(Date.now());
@@ -789,21 +952,75 @@ export class ComercialInventoryTreceComponent {
     return ({ open: 'en preconteo de bodega', counting: 'contando', review: 'en revisión', ready_to_reconcile: 'acta firmada', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
   }
 
+  /** `[ICR.13+13.F.S]` Abre el campo de las salvedades y lo enfoca (el botón que se tocó desaparece). */
+  abrirSalvedades(): void {
+    this.confirmarSalvedades.set(true);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLTextAreaElement>('#t13-salv-in')?.focus(), { injector: this.injector });
+  }
+
+  /** `[ICR.13+13.F.S]` «Todavía no»: cierra el campo (lo escrito se queda) y devuelve el foco a «Firmar con salvedades». */
+  cerrarSalvedades(): void {
+    this.confirmarSalvedades.set(false);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('button.t13-salv-abrir, .t13-salv-abrir button')?.focus(), { injector: this.injector });
+  }
+
   /** `[ICR.13+13.F]` Firma el acta. El servidor decide (capitán o Dirección, acta que cumple, motor al día); aquí sólo se dice. */
-  firmarActa(): void {
-    if (this.firmando()) return;
-    this.firmando.set(true);
+  /** `[ICR.13+13.O15]` Cierra el folio con su ajuste. El botón se apaga en el primer toque (doble toque = un cierre). */
+  cerrarFolio(): void {
+    const modo = this.modoCierre();
+    if (this.cerrando() || !modo) return;
+    this.cerrando.set(true);
     this.api
-      .firmarActa(this.countId)
+      .cerrar(this.countId, modo)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
-          this.firmando.set(false);
-          this.confirmarFirma.set(false);
-          this.toast.add({ severity: 'success', summary: 'Acta firmada', detail: 'El conteo quedó cerrado. Falta el ajuste en Kepler.', life: 8000 });
+        next: (r) => {
+          this.cerrando.set(false);
+          this.confirmarCierre.set(false);
+          this.toast.add({
+            severity: 'success',
+            summary: 'Folio cerrado',
+            detail: `${r.ajustan} productos pasan al ajuste; ${r.salvedades} se quedan como Kepler.`,
+            life: 8000,
+          });
           this.cargar();
         },
         error: (e) => {
+          this.cerrando.set(false);
+          this.confirmarCierre.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
+          this.cargar();
+        },
+      });
+  }
+
+  firmarActa(conSalvedades: boolean): void {
+    if (this.firmando()) return;
+    // `[ICR.13+13.F.S]` El tipo de firma lo dice el botón que se tocó, no qué campo quedó abierto: la firma de siempre no
+    // manda texto aunque el de las salvedades siga escrito.
+    const salvedades = conSalvedades ? this.salvedadesTexto().trim() : undefined;
+    if (conSalvedades && this.faltanLetras()) return;
+    this.firmando.set(true);
+    this.api
+      .firmarActa(this.countId, salvedades)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (firma) => {
+          this.firmando.set(false);
+          this.confirmarFirma.set(false);
+          this.confirmarSalvedades.set(false);
+          this.salvedadesTexto.set('');
+          this.toast.add({
+            severity: 'success',
+            // Lo que firmó el servidor, no lo que se pidió.
+            summary: firma?.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada',
+            detail: 'El conteo quedó cerrado. Falta el ajuste en Kepler.',
+            life: 8000,
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          // Lo escrito en las salvedades se queda: el error no borra lo tecleado.
           this.firmando.set(false);
           this.confirmarFirma.set(false);
           this.toast.add({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });

@@ -68,6 +68,7 @@ import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type Res
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
 import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
+import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
@@ -80,7 +81,7 @@ import {
   SELLO_NO_PRECONTEADO, SELLO_PROPIO, SELLO_SIN_CORTE, SELLO_YA_REVISADO,
 } from './preconteo';
 import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
-import { reconciliar13 } from './trece-mas-trece/reconciliador';
+import { cancelarRecuentosVivos, MOTIVO_FOLIO_CANCELADO, MOTIVO_FOLIO_CERRADO, reconciliar13 } from './trece-mas-trece/reconciliador';
 
 /**
  * El mismo escaneo (mismo `scan_uuid`) llegó otra vez: no se aplica. `[ICR.Z1.17]` dice a qué producto
@@ -2301,7 +2302,18 @@ export class InventoryCountService {
       // Sin unidad declarada y sin nativa conocida, el factor es 1 y la unidad queda NULL:
       // se comporta exactamente como antes y **se ve** que nadie declaró nada.
       const { nativa, opciones } = await this.unidadesDeConteo(trx, productId, productSku, count.warehouse_id);
-      const pedida = (dto.unit ?? '').trim().toUpperCase();
+      /*
+        ⭐⭐ `[ICR.R1.1]` **La unidad que entra se lleva a su rótulo de Kepler** (`CAJA` → `CJA`,
+        `KGS` → `KG`) y se busca entre las del producto por ese rótulo. Medido en prod el 2026-12-10:
+        44 capturas de los folios 16, 23 y 27 entraron con un rótulo que Kepler no usa —tecleado en
+        «Otra unidad»—, y las 20 de `CAJA` quedaron sin equivalencia aunque la escalera sí conocía la
+        caja. Una unidad que no es sinónimo de nada (`BOLSA`) entra tal cual y queda sin equivalencia
+        (`[ICR.M55]`): la lista cerrada vive en la pantalla, no aquí. ⛔ El servidor NO rechaza por
+        vocabulario: eso exige que la lista de Kepler esté completa, y en una base sin la escalera
+        entera rechazaba unidades buenas (`c8617495d`, revertido).
+      */
+      const pedida = rotuloDeKepler(dto.unit) ?? '';
+      const partes = dto.partes?.length ? dto.partes.map((p) => ({ ...p, unidad: rotuloDeKepler(p.unidad) ?? p.unidad })) : dto.partes;
 
       // ── ⛔⛔ `[ICR.M11]` Escanear la CAJA no puede contar piezas en silencio ───────────────
       //
@@ -2322,7 +2334,7 @@ export class InventoryCountService {
       if (
         !pedida
         // `[ICR.Z1.4]` La captura mixta YA dice sus unidades, parte por parte.
-        && !dto.partes?.length
+        && !partes?.length
         && codigoResuelto?.es_codigo_nativo === false
         && codigoResuelto.unidad_del_codigo
         && nativa?.unit
@@ -2382,7 +2394,7 @@ export class InventoryCountService {
       const traeFactorDeclarado = Number.isFinite(factorDeclarado) && factorDeclarado > 0;
       let unidadDeclarada = false;
       if (pedida) {
-        const elegida = opciones.find((o) => o.unit.toUpperCase() === pedida);
+        const elegida = opciones.find((o) => rotuloDeKepler(o.unit) === pedida);
         if (elegida) {
           unidadUsada = elegida.unit;
           // ⭐ Aun con la unidad en el catálogo, un factor declarado MANDA: la caja que está en
@@ -2416,8 +2428,9 @@ export class InventoryCountService {
       */
       let origenDelFactor: string | null = null;
       const esLaNativa = (u: string | null | undefined) =>
-        !!u && !!nativa?.unit && unidadCanonica(u) === unidadCanonica(nativa.unit);
-      if (pedida && !unidadDeclarada && !dto.partes?.length && !esLaNativa(pedida)) {
+        // `[ICR.R1.1]` Los dos lados en el rótulo de Kepler: una nativa «PZ» de la ficha es la «PZA» que llega.
+        !!u && !!nativa?.unit && rotuloDeKepler(unidadCanonica(u)) === rotuloDeKepler(unidadCanonica(nativa.unit));
+      if (pedida && !unidadDeclarada && !partes?.length && !esLaNativa(pedida)) {
         const r = await this.factorVerificadoSiSePuede(trx, productId, pedida);
         if (r) {
           factorUsado = r.verificado ? r.factor : null;
@@ -2430,19 +2443,19 @@ export class InventoryCountService {
         sin equivalencia (la fija el supervisor, y su factor queda verificado para la próxima).
       */
       let mixta: Extract<CapturaMixta, { ok: true }> | null = null;
-      if (dto.partes?.length) {
+      if (partes?.length) {
         // Sin la columna del desglose, una mixta perdería sus partes: se rechaza y se dice por qué.
         if (!(await hayColumnaDeDesglose(trx)))
           throw new ConflictException(cuerpoConCodigo(409, 'Conflict', 'La captura en varias unidades todavía no está disponible (falta la migración 20261202072439). Anota cada unidad por separado.', 'MIGRACION_PENDIENTE'));
         const factores = new Map<string, FactorVerificado | null>();
-        for (const parte of dto.partes) {
+        for (const parte of partes) {
           const u = unidadCanonica(parte.unidad);
           if (!u || factores.has(u)) continue;
           if (esLaNativa(u)) { factores.set(u, { factor: 1, origen: 'nativa', presentacion_id: null }); continue; }
           const r = await this.factorVerificadoSiSePuede(trx, productId, u);
           factores.set(u, r && r.verificado ? { factor: r.factor, origen: r.origen, presentacion_id: r.presentacion_id } : null);
         }
-        const m = expresarCapturaMixta(dto.partes, factores);
+        const m = expresarCapturaMixta(partes, factores);
         if (!m.ok) throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', m.message, m.code));
         mixta = m;
         unidadUsada = m.completa ? nativa?.unit ?? m.desglose.find((d) => d.origen === 'nativa')?.unidad ?? null : 'MIXTA';
@@ -5569,6 +5582,9 @@ ${cal.nota}` : cal.nota } : {}),
     // se agrega a `bin_assignments` (origen «encontrado en conteo», con el folio). Lo que se propone
     // QUITAR no se toca: lo aprueba el supervisor por rack. En un savepoint: si el mapa no se puede
     // escribir (falta la migración 20261202005143, o falla), el cierre NO se cae y se DECLARA.
+    // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre.
+    const recuentosCancelados = await cancelarRecuentosVivos(trx, count.id, MOTIVO_FOLIO_CERRADO, uid);
+    if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cerrar.`);
     const mapa = await this.completarMapaTrasCierre(trx, count.id, uid);
     this.logger.log(
       `Folio ${count.folio} (inventario total) reconciliado con cuadre a cero: ${aj.ajustados} ajustes contra la foto, `
@@ -6156,6 +6172,9 @@ ${cal.nota}` : cal.nota } : {}),
           updated_by: uid,
         });
 
+      // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
+      if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cerrar.`);
       this.logger.log(
         `Folio ${count.folio} reconciliado: ${adjusted} ajustes, delta neto ${totalDelta} (${items.length} ítems, ${Date.now() - t0}ms).`,
       );
@@ -6305,6 +6324,9 @@ ${cal.nota}` : cal.nota } : {}),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
         });
+      // `[ICR.SEG.1.0]` Cancelar el folio cancela sus recuentos vivos: nadie los va a hacer.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CANCELADO, this.userId() ?? null);
+      if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cancelar.`);
       return { status: 'cancelled', folio: count.folio };
     });
   }

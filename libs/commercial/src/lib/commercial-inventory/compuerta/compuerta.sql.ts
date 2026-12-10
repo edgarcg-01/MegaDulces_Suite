@@ -62,6 +62,7 @@ import { MISMO_RACK, NIVEL_ACTIVO, capturasVivasConNivel, leerLoCuentaOtro, type
 // `[ICR.Z1.17]` Lo anotado sin nombre en todo el folio: bloquea la firma.
 import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 import { zonaDelSupervisor } from '../supervisor/zona-del-supervisor';
+import { SQL_LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
 
 /**
  * Las piezas del modelo que la compuerta necesita. Cada texto es el `motivo` que se publica como
@@ -377,7 +378,7 @@ async function leerPiezas(
               r.recounted_at AS en, r.list
          FROM commercial.inventory_count_recounts r
          JOIN commercial.inventory_count_items i ON i.id = r.item_id
-        WHERE r.count_id = ?
+        WHERE r.count_id = ? AND r.list NOT IN (${SQL_LISTAS_SEGUIMIENTO})
         ORDER BY r.recounted_at`,
       [countId],
     )) as { rows: FilaRecuento[] };
