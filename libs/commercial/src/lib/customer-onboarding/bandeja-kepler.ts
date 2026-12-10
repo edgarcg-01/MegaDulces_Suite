@@ -1,0 +1,65 @@
+import type { EstadoServidorAlta } from '@megadulces/contracts';
+
+/**
+ * `[ALC.7.15]` — **El vocabulario de la bandeja de escrituras a Kepler.**
+ *
+ * Plan: `docs/IMPLEMENTACION/FASES/FASE_ALC_ANEXO_CONCENTRADOR_2026-12-03.md` §7.3 (I3) y §7.6 (R2).
+ *
+ * Estas tres piezas viven aparte del servicio **para poder probarlas sin base ni Kepler**: son
+ * reglas puras, y una traducción de estados que se equivoca en silencio es exactamente el defecto
+ * que la bandeja existe para evitar.
+ *
+ * ⛔ Los nombres NO son nuevos: son los de `finance.expense_request_kepler_attempts`
+ * (`[PGP.122.6]`, 991 intentos vivos en prod al 2026-12-10). Las dos tablas se unifican en
+ * `[ALC.7.16]`; inventar aquí un vocabulario propio obligaría a traducir dos veces.
+ */
+
+/** Qué disparó el intento. Mismos valores que el `trigger` de la tabla. */
+export type DisparoEscrituraAlta = 'alta' | 'cron' | 'reintento' | 'cambio' | 'baja';
+
+/**
+ * Del vocabulario del sink al de la bandeja.
+ *
+ * ⚠️ `omitida → apagado` no es una licencia: los dos significan **«no se intentó, y por qué»**
+ * (`[ALC.7.1b]` para el concentrador sin dirección; el interruptor apagado en el gasto). Lo que
+ * importa es que **ninguno de los dos cuenta como escrito**, y por eso ninguno sale de la bandeja.
+ * `en_duda` no se mapea: no lo produce el sink, lo pone el reintento cuando el proceso murió sin
+ * saber si Kepler alcanzó a escribir.
+ */
+export const RESULTADO_EN_BANDEJA: Record<EstadoServidorAlta, 'escrito' | 'ya_estaba' | 'apagado' | 'rechazado'> = {
+  escrita: 'escrito',
+  ya_estaba: 'ya_estaba',
+  rechazada: 'rechazado',
+  omitida: 'apagado',
+};
+
+/** Los dos resultados que dejan la ficha puesta: los únicos que sacan a un servidor de la bandeja. */
+export const RESULTADOS_QUE_QUEDAN: readonly string[] = ['escrito', 'ya_estaba'];
+
+/**
+ * La marca idempotente de un alta, única por solicitud (el folio ya lo es). Es lo que hace que
+ * repetir no duplique: el escritor la busca en Kepler **antes** de escribir, y la Suite la tiene
+ * bajo índice único `(tenant_id, kepler_request_mark)`.
+ *
+ * `SUITE AC-<folio>`, en el mismo molde que `SUITE SG-<8>` del vale de gasto.
+ */
+export function marcaAlta(folio: string): string {
+  const f = String(folio ?? '').trim();
+  if (!f) throw new Error('[ALC.7.15] Una solicitud sin folio no puede tener marca: sin marca, repetir duplicaría.');
+  return `SUITE AC-${f}`;
+}
+
+/**
+ * Las nueve sucursales donde se factura: las que definen si la ficha está completa.
+ * ⛔ `SC` (el concentrador) NO está aquí a propósito — se registra en la bitácora, pero su
+ * `omitida` no deja el alta incompleta (`[ALC.7.1b]`). Diez se registran, nueve se exigen.
+ */
+export const SUCURSALES_QUE_EXIGEN: readonly string[] = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
+
+/** Las sucursales (sin el concentrador) donde la ficha todavía NO quedó: lo que va a la bandeja. */
+export function sucursalesPendientes(servidores: readonly { servidor: string; estado: EstadoServidorAlta }[]): string[] {
+  const quedo = new Set(
+    servidores.filter((s) => RESULTADOS_QUE_QUEDAN.includes(RESULTADO_EN_BANDEJA[s.estado])).map((s) => s.servidor),
+  );
+  return SUCURSALES_QUE_EXIGEN.filter((s) => !quedo.has(s));
+}

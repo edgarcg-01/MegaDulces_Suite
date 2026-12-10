@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Mis gastos y Aprobación de gastos: cancelar la solicitud de gasto (PGP.122.23 · 2026-12-08 · en código, sin soltar)
+- Pedido de Francisco: quien pidió el gasto cancela su solicitud desde el panel del vale.
+  - **Sin firmar**, se cancela al confirmar.
+  - **Firmada**, se pide y la autoriza quien firma gastos (nunca quien la pidió) en la pestaña nueva «Solicitudes · cancelaciones» de Aprobación: arriba las aprobadas por autorizar; abajo las canceladas sin aprobar de los últimos 30 días.
+- Autorizar cancela la X-A-15 en Kepler con la F3 que ya existía (igual que «Cancela sol gasto»), o sólo la cierra en la Suite si Kepler nunca la tuvo. Con el gasto X-A-10 vivo no se ofrece, y se dice que primero se cancela el gasto en Kepler (lo tienen 230 de las 277 solicitudes firmadas).
+- Sólo para solicitudes nacidas en la Suite; la capturada en Kepler dice que se cancela en Kepler.
+- Quien autoriza gastos también la cancela desde el vale (DS76), en vez de rechazarla: «Cancelar solicitud…» junto a «Rechazar» en la sin firmar, y «Cancelar en Kepler…» en la firmada. Queda registrada y a quien la pidió le llega el aviso; antes, rechazarla le decía «Captúralo de nuevo».
+- Internal: `POST`/`GET /finance/expenses/cancelaciones`, `POST …/:id/decidir` y `POST …/desde-aprobacion`. El registro va en `finance.proposed_actions`, sin migración. `test-newdb-cancelacion-solicitud.js` pasa 76/76 contra Postgres real y un Kepler de prueba con los permisos de prod.
 ### Fixed — Respaldos: la copia FUERA de `md` nunca llegó a completarse, y el volcado diario y `wincaja` jamás salieron del servidor (VL.6.6 · 2026-12-06)
 - La copia fuera de `md` existe desde el **31-oct** para que un disco muerto no se lleve producción y sus respaldos juntos. Medido hoy contra el destino: `pgbackrest/` tenía 171 GiB arriba, pero **`volcados/` tenía CERO objetos y `congelado/` no existía**. O sea que el volcado diario de producción y `wincaja` —la única copia de lo que las sucursales vendieron en Wincaja— **nunca salieron del servidor**. Lo único que subía era el repositorio físico, a pedazos, porque cada noche reintentaba lo que la anterior no pudo.
 - La causa, medida pidiéndole a rclone el intercambio HTTP de un archivo de 16 bytes dentro del pod: `HEAD` → 404, `PUT` → **200, el objeto sube bien**, y después un segundo `HEAD ...?versionId=…` → **501 Not Implemented**. El destino devuelve un identificador de versión en el PUT pero no implementa versionado, y el rclone que trae Debian 13 relee por esa versión el objeto recién subido. ⭐ **El dato llegaba y rclone igual declaraba el archivo fallido**, abortaba la sincronización y el guión moría antes de llegar al volcado. *Cifra: 13,545 errores en una sola corrida.*

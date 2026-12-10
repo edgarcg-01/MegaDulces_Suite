@@ -158,7 +158,8 @@ describe('[IC.F24] el conteo se guarda en la unidad del teórico', () => {
 
   it('una unidad que el producto NO tiene se rechaza, no se acepta en silencio', () => {
     expect(SUBMIT).toContain('throw new BadRequestException(');
-    expect(SUBMIT).toContain('opciones.find((o) => o.unit.toUpperCase() === pedida)');
+    // `[ICR.R1.1]` La unidad pedida se busca entre las del producto por su rótulo de Kepler (CAJA = CJA, KGS = KG).
+    expect(SUBMIT).toContain('opciones.find((o) => rotuloDeKepler(o.unit) === pedida)');
   });
 
   it('la unidad viaja por la cola OFFLINE: un conteo sin red llega con la suya', () => {

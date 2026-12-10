@@ -39,7 +39,7 @@ const DOCS = [
   { archivo: 'docs/GOTCHAS.md', niveles: 2, omitir: [] },
   { archivo: 'docs/UNIDADES_DE_MEDIDA.md', niveles: 2, omitir: [] },
   { archivo: 'docs/VERDAD_ABSOLUTA.md', niveles: 2, omitir: [] },
-  { archivo: 'docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md', niveles: 2,
+  { archivo: 'docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md', niveles: 2, externo: true,
     omitir: ['## 👀 EN REVISIÓN', '## ✅ HECHO', '## 📋 BACKLOG — Fases G, H, I'] },
   { archivo: 'docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md', niveles: 2,
     omitir: ['# Resumen de ADRs movido de CLAUDE.md (2026-10-14)'] },
@@ -81,25 +81,35 @@ const FIN = '<!-- INDICE-AUTO:FIN -->';
 // Sólo se suelta esa mitad: en cualquier otro caso la salida es la de siempre.
 const corto = (t) => t.slice(0, 110).replace(/[\uD800-\uDBFF]$/, '').replace(/\|/g, '\\|');
 
-/** Genera el texto completo del documento con su bloque recalculado (LF). */
-function generar(texto, cfg) {
+/** El cuerpo del documento, sin su bloque INDICE-AUTO (se descarta entero). */
+function cuerpoDe(texto) {
   const lines = texto.split('\n');
   // ⚠️ Un bloque roto por una fusión puede traer líneas intercaladas: se toma del PRIMER inicio al
   // PRIMER fin posterior y se descarta entero. Lo que importa es el cuerpo.
   const ini = lines.findIndex((l) => l.includes(INICIO));
   const fin = lines.findIndex((l, i) => i > ini && l.includes(FIN));
-  const cuerpo = ini === 0 && fin > 0 ? lines.slice(fin + 1) : lines;
+  return ini === 0 && fin > 0 ? lines.slice(fin + 1) : lines;
+}
+
+/** Las filas del índice. `desplaz` son las líneas que el encabezado agrega ARRIBA del cuerpo. */
+function filasDe(cuerpo, cfg, desplaz) {
   const re = new RegExp(`^#{1,${cfg.niveles}} `);
   const omitir = new Set(cfg.omitir);
   const encs = cuerpo.map((l, i) => (re.test(l) ? i : -1)).filter((i) => i >= 0);
   const conFila = encs.filter((i) => !omitir.has(cuerpo[i]));
-  const desplaz = 11 + conFila.length;
-  const filas = conFila.map((i) => {
+  const d = typeof desplaz === 'number' ? desplaz : 11 + conFila.length;
+  return conFila.map((i) => {
     const sig = encs.find((j) => j > i);
     const hasta = sig === undefined ? cuerpo.length - 1 : sig - 1;
     const kb = Math.max(1, Math.round(cuerpo.slice(i, hasta + 1).join('\n').length / 1024));
-    return `| ${i + 1 + desplaz} | ${hasta + 1 + desplaz} | ${kb} | ${corto(cuerpo[i].replace(/^#+ /, ''))} |`;
+    return `| ${i + 1 + d} | ${hasta + 1 + d} | ${kb} | ${corto(cuerpo[i].replace(/^#+ /, ''))} |`;
   });
+}
+
+/** Genera el texto completo del documento con su bloque recalculado (LF). */
+function generar(texto, cfg) {
+  const cuerpo = cuerpoDe(texto);
+  const filas = filasDe(cuerpo, cfg);
   const sin = cuerpo.join('\n');
   const bloque = [
     INICIO,
@@ -107,7 +117,7 @@ function generar(texto, cfg) {
     `> **Índice navegable** — ${Math.round(sin.length / 1024)} KB, ${sin.split('\n').length - 1} líneas, ${filas.length} secciones.`,
     '> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**',
     `> Buscá tu tema acá y leé sólo ese tramo: \`sed -n 'DESDE,HASTAp' ${cfg.archivo}\`.`,
-    '> Lo genera `npm run docs:indices` — no lo edites a mano.',
+    '> Lo genera \`npm run docs:indices\` — no lo edites a mano.',
     '',
     '| Desde | Hasta | KB | Sección |',
     '|---:|---:|---:|---|',
@@ -118,8 +128,51 @@ function generar(texto, cfg) {
   return [...bloque, ...cuerpo].join('\n');
 }
 
+// ── Índice EXTERNO `[CSU.12b]` ────────────────────────────────────────────────────────────────
+// ⛔ Por qué existe: el índice lleva números de línea, así que CUALQUIER commit que agregue una
+// línea corre los de todas las secciones siguientes. Dos ramas que tocan el documento reescriben
+// las mismas filas del encabezado → **conflicto de texto puro**, y GitHub NO aplica `merge=union`
+// (sólo lo aplica el git de cada quien). Medido el 2026-12-10 sobre los 5 PRs trabados:
+// **de 10 conflictos, 9 eran este bloque**; quitándolo, 4 de los 5 fusionan sin un solo conflicto.
+// Y union, además, lo CORROMPE: concatena los dos índices en cada fusión — la rama de #726 tenía
+// **621 líneas y 8 copias** del rótulo donde van 89 y una.
+// La cura es que el derivado no se versione: adentro queda un puntero de 7 líneas que no cambia
+// nunca (y por eso no puede chocar), y lo volátil vive en el hermano `*.INDICE.md`, gitignorado.
+const indiceDe = (rel) => rel.replace(/\.md$/, '.INDICE.md');
+const PUNTERO_LINEAS = 7;
+
+/** Para un doc con `externo: true`: el documento con su puntero fijo, y el índice aparte. */
+function generarExterno(texto, cfg) {
+  const cuerpo = cuerpoDe(texto);
+  const filas = filasDe(cuerpo, cfg, PUNTERO_LINEAS);
+  const sin = cuerpo.join('\n');
+  const puntero = [
+    INICIO,
+    '',
+    `> **Índice navegable** — está en \`${indiceDe(cfg.archivo)}\`, que NO se versiona.`,
+    '> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**',
+    '> Si falta, generalo con \`npm run docs:indices\`.',
+    '',
+    FIN,
+  ];
+  if (puntero.length !== PUNTERO_LINEAS) throw new Error('el puntero cambió de tamaño: corregí PUNTERO_LINEAS');
+  const indice = [
+    `# Índice — ${cfg.archivo}`,
+    '',
+    `> ${Math.round(sin.length / 1024)} KB, ${sin.split('\n').length - 1} líneas, ${filas.length} secciones.`,
+    `> Leé sólo tu tramo: \`sed -n 'DESDE,HASTAp' ${cfg.archivo}\`.`,
+    '> Lo genera \`npm run docs:indices\`. NO se versiona y NO se edita a mano.',
+    '',
+    '| Desde | Hasta | KB | Sección |',
+    '|---:|---:|---:|---|',
+    ...filas,
+    '',
+  ].join('\n');
+  return { doc: [...puntero, ...cuerpo].join('\n'), indice };
+}
+
 const leer = (rel) => fs.readFileSync(path.join(RAIZ, rel), 'utf8');
-module.exports = { generar, DOCS };
+module.exports = { generar, generarExterno, indiceDe, DOCS };
 
 // Sólo como comando: requerirlo desde otro script NO debe reescribir documentos.
 if (require.main === module) principal();
@@ -138,6 +191,26 @@ if (process.argv.includes('--probar-negativo')) {
   if (generar(intercalado, cfg) !== bueno) { console.error('  ✗ un bloque intercalado no se reparó'); fallas++; }
   const filas = bueno.split('\n').filter((l) => /^\| \d/.test(l)).length;
   if (filas !== 3) { console.error(`  ✗ esperaba 3 filas (# Uno, ## Dos, ## Cuatro) y hay ${filas}`); fallas++; }
+  // ── Modo EXTERNO: lo que tiene que cumplir para que GitHub no vea un conflicto ──────────────
+  const cfgE = { archivo: 'x.md', niveles: 2, omitir: [], externo: true };
+  const e1 = generarExterno(doc, cfgE);
+  if (generarExterno(e1.doc, cfgE).doc !== e1.doc) { console.error('  ✗ externo: regenerar un doc al día lo cambió'); fallas++; }
+  if (generarExterno(e1.doc, cfgE).indice !== e1.indice) { console.error('  ✗ externo: regenerar cambió el índice'); fallas++; }
+  // ⭐ LA propiedad que arregla el conflicto: el puntero es el MISMO para dos cuerpos distintos.
+  // Si esto se rompe, el bloque vuelve a chocar entre ramas y los PR se traban de nuevo.
+  const otro = ['# Uno', 'a', 'b', 'c', '## Dos', 'd', '## Tres', 'e', '## Cuatro', 'f'].join('\n');
+  const pun = (s) => s.split('\n').slice(0, PUNTERO_LINEAS).join('\n');
+  if (pun(e1.doc) !== pun(generarExterno(otro, cfgE).doc)) { console.error('  ✗ externo: el puntero CAMBIA con el contenido — volvería a chocar'); fallas++; }
+  if (e1.indice === generarExterno(otro, cfgE).indice) { console.error('  ✗ externo: el índice NO cambió con otro contenido'); fallas++; }
+  if (e1.doc.includes('| Desde |')) { console.error('  ✗ externo: la tabla quedó DENTRO del documento'); fallas++; }
+  if (!e1.indice.includes('| Desde |')) { console.error('  ✗ externo: el índice salió sin su tabla'); fallas++; }
+  const rotoE = e1.indice.replace(/^\| (\d+) \|/m, (_, n) => `| ${Number(n) + 1} |`);
+  if (rotoE === e1.indice) { console.error('  ✗ externo: no pude corromper el índice para probar'); fallas++; }
+  if (generarExterno(e1.doc, cfgE).indice === rotoE) { console.error('  ✗ externo: NO detectó una fila corrida'); fallas++; }
+  // El índice apunta al documento FINAL: su primera fila cae en la línea real del encabezado.
+  const prim = Number((e1.indice.match(/^\| (\d+) \|/m) || [])[1]);
+  if (e1.doc.split('\n')[prim - 1] !== '# Uno') { console.error(`  ✗ externo: la fila 1 apunta a la línea ${prim}, que no es su encabezado`); fallas++; }
+
   if (fallas) process.exit(1);
   console.log('✓ prueba negativa: un índice al día no cambia, una fila corrida y un bloque intercalado se detectan y se reparan.');
   process.exit(0);
@@ -149,6 +222,25 @@ for (const cfg of DOCS) {
   const crudo = leer(cfg.archivo);
   const crlf = crudo.includes('\r\n');
   const actual = crlf ? crudo.split('\r\n').join('\n') : crudo;
+
+  // Índice EXTERNO: se comparan DOS archivos. El hermano no se versiona, así que «no existe» es
+  // rancio y no un error — el dev corre `npm run docs:indices` y queda.
+  if (cfg.externo) {
+    const rel = indiceDe(cfg.archivo);
+    const abs = path.join(RAIZ, rel);
+    const { doc, indice } = generarExterno(actual, cfg);
+    const previo = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8').split('\r\n').join('\n') : null;
+    if (doc === actual && previo === indice) { console.log(`·  ${cfg.archivo} — al día (índice en ${rel})`); continue; }
+    rancios++;
+    if (CHECK) console.log(`⛔ ${cfg.archivo} — ${previo === null ? `falta ${rel}` : 'índice RANCIO'}: corré \`npm run docs:indices\``);
+    else {
+      if (doc !== actual) fs.writeFileSync(path.join(RAIZ, cfg.archivo), crlf ? doc.split('\n').join('\r\n') : doc);
+      fs.writeFileSync(abs, indice);
+      console.log(`✓ ${cfg.archivo} — regenerado (índice en ${rel})`);
+    }
+    continue;
+  }
+
   const nuevo = generar(actual, cfg);
   if (nuevo === actual) { console.log(`·  ${cfg.archivo} — al día`); continue; }
   rancios++;

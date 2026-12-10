@@ -304,7 +304,7 @@ cumplir es una intención**, y aquí hay cuatro.
 | **I4** | Repetir un hecho **no duplica** | ✅ La clave + RFC del sink (C), y el bloque propio (E) | — |
 | **I5** | Todo cambio dice **quién, cuándo y por qué** | La solicitud sí (`linked_by`, `kepler_write_by`). El **cliente** no | ⛔ Sin historial |
 | **I6** | Ningún estado se queda **sin salida** | La solicitud sí (4 estados, todos con salida). El **cliente no tiene estados** | ⛔ Sin baja ni reactivación |
-| **I7** | Lo que entra **por otra puerta** se detecta | Nada: el maestro no dice cuándo cambió una fila | ⛔ Sin P3 |
+| **I7** | Lo que entra **por otra puerta** se detecta | Nada **todavía** — pero sí hay cómo: la foto fechada de `analytics.kepler_ficha_history` (2026-12-10) | ⛔ Sin P3, con camino |
 | **I8** | Nada se escribe afuera **sin interruptor y ensayo** | ✅ Los cuatro candados del sink (G + el ensayo) | — |
 
 De ocho invariantes, **dos están sostenidos por código** (I4, I8) — y los dos los sostiene la pieza
@@ -340,15 +340,29 @@ El inventario de §7.2 hace baratas estas cosas. Ninguna pide una pieza nueva de
 | **5** | **Repartir condiciones comerciales** (límite de crédito, días) | el mismo repartidor; el dato ya está en `analytics.customer_receivables` | decidir si el ERP o la Suite manda en el crédito |
 | **6** | **El permiso ya está repartido** (M, 9 personas) | — | nada: ningún acto nuevo de clientes necesita repartir llaves |
 
-⛔ **Lo que NO se puede con lo que hay, por más que se quiera:** detectar un cambio hecho por fuera
-(I7). No es cuestión de esfuerzo: **el dato de origen no trae cuándo cambió**. La única salida sin
-tocar Kepler ni la ingesta es que la Suite guarde su propia huella por ficha y compare contra la
-anterior — y eso es `[ALC.7.11]` + `[ALC.7.12]`, en ese orden.
+⭐⭐ **Corrección del 2026-12-10, y cambia el plan: detectar un cambio por fuera (I7) SÍ se puede,
+y en este mismo sistema ya se hace.** Este párrafo decía hasta hoy que era imposible porque «el dato
+de origen no trae cuándo cambió». Lo primero es cierto y lo segundo no se sigue:
+`analytics.kepler_ficha_history` resuelve exactamente eso para la ficha de **producto** —misma fuente,
+sin marca de tiempo— guardando una **foto fechada** (`observado_at` + `operacion`) y comparándola
+contra la anterior. **105,748 filas** en prod al 2026-12-10, desde el 4-nov. No hay que inventar el
+método: hay que aplicarlo al cliente (`[ALC.7.11]` + `[ALC.7.12]`, en ese orden).
 
-⭐ **Y el patrón se extiende:** `reservar → armar → repartir idempotente → reconciliar` no tiene nada
-de clientes. Es el mismo que necesitan productos, precios y proveedores. Nombrarlo ahora es lo que
-evita que la próxima fase invente su cuarta bandeja (ADR-056, ley 9). **No se compromete aquí**: se
-deja dicho que el día que se toque otro maestro, la pieza se extrae a `libs/`, no se copia.
+⭐⭐ **Segunda corrección del 2026-12-10: el patrón no hay que nombrarlo, hay que EXTRAERLO — ya
+está construido y corriendo.** Este párrafo lo dejaba como intención para «el día que se toque otro
+maestro». Buscar antes de crear (ley 9) encontró que `reservar → armar → repartir idempotente →
+reconciliar` **ya existe entero** en `finance`, para el vale de gasto (`[PGP.122.6]`,
+`solicitud-gasto.service.ts`): reclamo atómico `pending|retry → writing` confirmado **antes** de
+hablar con Kepler, marca idempotente que el escritor busca antes de escribir, bitácora **por
+servidor** (`expense_request_kepler_attempts`), `writing` huérfano a los 10 min → `in_doubt` que
+pregunta por la marca, y escalera de reintentos `[5,15,60,60,60,60]` → `stuck`. **991 intentos
+registrados en prod**: no es un diseño, es una pieza con kilometraje.
+
+⛔ Y en `finance` ya hay **cinco** tablas de escritura a Kepler con la misma forma
+(`bank_transfer`, `bank_terminal`, `ticket_invoice`, `bank_card_purchase`, `expense_request`).
+La ley 9 no se cumple nombrándola: se cumple extrayendo. `[ALC.7.15]` copia los **mismos nombres de
+columna y los mismos estados** para que la unificación (`[ALC.7.16]`) sea mecánica; no se generaliza
+la de `finance` en caliente, porque tiene 991 filas vivas de Tesorería.
 
 ### 7.6 El orden: rebanadas delgadas, cada una C0 → C4
 
@@ -364,9 +378,30 @@ verificada (método §1).
 | **R5** | **La baja** (`[ALC.7.13]`, I6) | Es R3 con otro verbo, pero pide D23 | Una ficha baja en las nueve y se reactiva |
 | **R6** | **El vigía** (`[ALC.7.12]`, I7) | Último porque depende del historial de R4 | Se cambia una ficha a mano en Kepler y aparece en la siguiente pasada |
 
-⛔ **R1 está bloqueada hoy por falta de insumo**, y eso es un hecho de proceso, no de código: de las
-3 solicitudes vivas, **dos ya existen en Kepler** y la tercera es de Padre Hidalgo, **sin su renglón
-de zona**. Sin una ficha que escribir, el canario no vuela (**D15**).
+⛔⛔ **El orden cambió el 2026-12-10, con D24 firmado: R2 va ANTES que R1.** Dos razones medidas, y
+la segunda es de seguridad:
+
+**(a) R1 no tiene insumo, y es peor de lo que decía este párrafo.** Decía «dos ya existen en Kepler
+y la tercera es de Padre Hidalgo». Medido de nuevo contra el maestro con el mapa correcto de
+casillas (RFC = `kdud.c10`, nombre = `c3`; la medición anterior buscó el RFC en `c7`, que es
+**Tel. 1**, y por eso no encontró nada): **las tres ya existen en Kepler** — CINEPOLIS en las 9
+bases, SAFER JOURNEYS en las 9, Instituto Cervantes en 8. El canario no espera una zona: espera que
+**alguien deje de teclear primero en Kepler**, que es justamente lo que D24 decide.
+
+**(b) Volar el canario sin bandeja es inseguro.** El sink escribe por servidor **sin transacción
+entre servidores**. Si la quinta base no contesta, cuatro ya quedaron escritas y **nada registra que
+faltan cinco**. R2 es lo que convierte «las nueve o ninguna» de frase en pieza, y es lo que hace que
+el canario se pueda soltar sin dejar un cliente partido en nueve bases.
+
+✅ **R2 está construida y ensayada contra prod** (`[ALC.7.15]`, 2026-12-10): bitácora por servidor
+con la forma de `[PGP.122.6]`, y los pendientes **derivados** (`v_customer_kepler_pendientes`), no
+materializados. Ensayo con `BEGIN…ROLLBACK` desde `md`: **27 pendientes = 3 en vuelo × 9**, cero
+ligadas coladas, y tres pruebas negativas en verde — un `escrito` saca ese servidor, un `rechazado`
+posterior lo devuelve con su motivo, y el `CHECK` rechaza un servidor inventado. ⭐ **El ensayo
+encontró lo que leer el SQL no**: el primer criterio metía las 98 solicitudes ya **ligadas** y daba
+**909 pendientes** cuando lo pendiente son 27 — 882 falsos, y una bandeja así no la mira nadie. Una
+ligada sí entra **si la Suite llegó a intentar algo**, que es el caso en que pudo quedar partida
+(verificado: aparece con las 8 bases que le faltan).
 
 ### 7.7 Cómo se prueba cada pieza (el proceso de verificación)
 
@@ -426,13 +461,41 @@ Cuatro cifras, y las cuatro valen **cero** hoy. Son de la **máquina**, no del t
 | **M1** | Fichas escritas por la Suite y releídas en las nueve | **0** | ≥ 1 cierra R1; sostenido, cierra el canario |
 | **M2** | Cambios repartidos con su resultado por base | **0** | el acto existe y deja rastro |
 | **M3** | Hechos pendientes por una base caída, **visibles** | **0** *(no hay bandeja: es ausencia, no salud)* | un pendiente se ve y se reintenta sin duplicar |
-| **M4** | Cambios hechos por fuera, detectados | **0** *(imposible: I7)* | la primera pasada del vigía da un número, cualquiera |
+| **M4** | Cambios hechos por fuera, detectados | **0** *(no hay instrumento; ya NO «imposible»: ver §7.5)* | la primera pasada del vigía da un número, cualquiera |
 
 ⛔ Los ceros de **M3** y **M4** no son buenas noticias: son **ausencia de instrumento**. Pintarlos
 en verde sería exactamente lo que la ley 12 prohíbe.
 
 
 ## 8. Bitácora
+
+- **2026-12-10** · Edgar firma **D24** (*«sí, empieza»*): **la Suite se vuelve la puerta**, con fecha
+  y arrancando por la **08**. Lo que la medición de hoy agregó, y que reordena el trabajo:
+
+  **(a) La doble captura, ahora por sucursal.** La **08** lleva **55 de 59 ligadas y CERO intentos de
+  escritura**: ya captura en la Suite, y la clave se la sigue dando Kepler a mano. No es que la
+  sucursal no haya adoptado la Suite — la adoptó, y teclea dos veces.
+
+  **(b) Las tres solicitudes que esperan «ser escritas en Kepler» YA están en Kepler**, capturadas a
+  mano, en las nueve bases (CINEPOLIS 9, SAFER JOURNEYS 9, Cervantes 8). Es el peor caso posible para
+  el módulo y la prueba más fuerte de D24: el motor no falló, **nunca hubo nada que escribir**.
+
+  ⚠️ **Y una corrección de instrumento que casi publica un cero falso:** la primera medición buscó el
+  RFC en `kdud.c7`, que es **Tel. 1** — el mapa real es `CASILLAS_KEPLER` (RFC `c10`, nombre `c3`).
+  Dio «0 coincidencias» y habría concluido que las tres eran candidatas al canario, que es lo
+  contrario de lo medido. ⭐ Además: **`kdud.c1` está vacía en las 24,780 filas** — la clave es `c2`,
+  y cualquier consulta que imprima `c1` como clave está publicando una columna muerta.
+
+  **(c) Dos piezas que el plan daba por inexistentes, y están construidas** (ley 9, buscar antes de
+  crear): el motor completo de escritura idempotente con bandeja por servidor
+  (`[PGP.122.6]`, **991 intentos** en prod) y el método para detectar cambios hechos por fuera sin
+  marca de tiempo en la fuente (`analytics.kepler_ficha_history`, **105,748 filas**). Las dos
+  correcciones están en §7.5, y las dos **abaratan** lo que faltaba.
+
+  **Construido hoy:** `[ALC.7.15]` (R2, la bandeja), ensayado contra prod con `BEGIN…ROLLBACK` —
+  detalle y pruebas negativas en §7.6.
+
+  ⛔ **Sigue abierta D15** (la zona de Padre Hidalgo) y sigue sin dueño **D16/D21**.
 
 - **2026-12-10** · Edgar: *«re-hazme el plan, hay que basarnos en la ingeniería que lleva detrás, el
   proceso, y no tanto en el resultado»*. **§7 reescrita entera.** Al inventariar la maquinaria

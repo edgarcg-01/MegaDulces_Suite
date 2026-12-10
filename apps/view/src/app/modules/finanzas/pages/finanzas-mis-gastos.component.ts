@@ -17,6 +17,8 @@ import { ValeGastoPeekComponent, type AccionVale } from '../components/vale-gast
 import { resumenDeLaRuta, rutaDelVale, segmentosDeLaRuta, type EstadoDelSegmento } from '../components/ruta-del-vale';
 import { RutaMiniComponent } from '../components/ruta-mini.component';
 import { EvidenciaAdicionalDialogComponent, type EvidenciaAgregada } from '../components/evidencia-adicional-dialog.component';
+import { CancelarSolicitudDialogComponent } from '../components/cancelar-solicitud-dialog.component';
+import type { CancelacionPedida } from '@megadulces/contracts';
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
 import { BuscadorGastosComponent } from '../components/buscador-gastos.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -113,7 +115,7 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
   selector: 'app-finanzas-mis-gastos',
   standalone: true,
   imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TableModule, RouterLink, BuscadorGastosComponent,
-    ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, RutaMiniComponent],
+    ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CancelarSolicitudDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, RutaMiniComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in mg dt-scope">
@@ -171,7 +173,7 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
         </div>
 
         <!-- [PGP.123] G.14: lo que contestó Kepler al generar un gasto; siempre presente para que el lector de pantalla lo anuncie. -->
-        <div class="mg-sub" role="status" aria-live="polite">@if (avisoGasto(); as a) { <span [class.mg-mal]="a.mal">{{ a.texto }}</span> }</div>
+        <div class="mg-sub" role="status" aria-live="polite">@if (avisoGasto(); as a) { <span [class.mg-mal]="a.mal">{{ a.texto }}</span> }@if (avisoCancelacion(); as t) { <span>{{ t }}</span> }</div>
         @if (fueraDeColumnas() > 0) {
           <!-- Un estado que la regla no conoce se DICE, no se mete callado en una lista. -->
           <p class="mg-err">{{ fueraDeColumnas() }} vale(s) con un estado que esta pantalla no sabe ubicar. Avisa a Sistemas.</p>
@@ -298,7 +300,8 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                        [queryParams]="{ folio: f.folio, sucursal: f.sucursal }">
                       <i class="pi pi-camera" aria-hidden="true"></i>&nbsp;{{ f.debeFactura ? 'Subir la factura' : 'Subir evidencia' }}<span class="mg-sr"> del vale {{ f.folio || 'sin folio' }}</span>
                     </a>
-                  } @else if (f.status === 'rechazada') {
+                  } @else if (f.status === 'rechazada' && f.situacion?.aQuien !== 'cerrado') {
+                    <!-- [PGP.122.23] La cancelada cerró (sale en Cerrados): no se vuelve a capturar. -->
                     <!-- [PGP.122.9] Varios «Capturar de nuevo» con distinto destino: el nombre lleva su folio. -->
                     <a pButton class="p-button-sm p-button-outlined" [routerLink]="['/finanzas/gastos']"
                        [queryParams]="{ folio: f.folio, sucursal: f.sucursal }">Capturar de nuevo<span class="mg-sr"> el vale {{ f.folio || 'sin folio' }}</span></a>
@@ -325,7 +328,11 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                            [acciones]="accionesDelVale()" [subirComprobante]="subirDelAbierto()"
                            [gastoKepler]="gastoDelAbierto()" [puedeReintentarGasto]="true" [ocupado]="!!generando()"
                            (reintentarGasto)="generarDesdePanel($event)"
-                           (agregarEvidencia)="paraEvidencia.set($any($event))" />
+                           (agregarEvidencia)="paraEvidencia.set($any($event))"
+                           (cancelarSolicitud)="paraCancelar.set($any($event))" />
+      <!-- [PGP.122.23] Cancelar la solicitud (o pedirlo), con su motivo. -->
+      <app-cancelar-solicitud-dialog [open]="paraCancelar() !== null" (openChange)="cerrarCancelar($event)"
+                                     [vale]="paraCancelar()" (hecho)="alCancelar($event)" />
       <app-evidencia-adicional-dialog [open]="paraEvidencia() !== null" (openChange)="cerrarEvidencia($event)"
                                       [vale]="paraEvidencia()" (agregado)="alAgregarEvidencia($event)" />
     </div>
@@ -416,6 +423,9 @@ export class FinanzasMisGastosComponent {
   readonly abierto = signal<ValeGasto | null>(null);
   /** `[GX.87]` El vale al que se le está sumando evidencia (abre el diálogo). */
   readonly paraEvidencia = signal<ValeGasto | null>(null);
+  /** `[PGP.122.23]` El vale cuya solicitud se cancela (abre el diálogo del motivo) y lo que se acaba de hacer. */
+  readonly paraCancelar = signal<ValeGasto | null>(null);
+  readonly avisoCancelacion = signal<string | null>(null);
   /**
    * `[GX.88]` El buscador de gastos vive ARRIBA de las pestañas (en el shell). Sólo lo tiene quien
    * aprueba. Esta pantalla esconde lo suyo mientras hay búsqueda y abre el vale elegido con lo que
@@ -462,7 +472,9 @@ export class FinanzasMisGastosComponent {
         debeFactura: p.provisional === true,
         // `[GX.55]` Aprobado = le falta algo por subir. Es el estado que la captura abre en modo
         // evidencia; ofrecer el botón en cualquier otro llevaría a una pantalla cerrada.
-        puedeSubir: p.status === 'aprobada',
+        // `[PGP.122.23]` Con la cancelación pedida, no: espera a quien la autoriza.
+        puedeSubir: p.status === 'aprobada' && !p.cancelacion?.pedida,
+        cancelacion: p.cancelacion ?? null,
         proveedor_clave: p.proveedor_clave ?? null, gasto_folios: p.gasto_folios ?? [],
         // `[GX.75]` Ausente (servidor viejo) = no medido: ni «pagado» ni «sin pago».
         notaPago: notaDePago((p.transferencias ?? null) as TransferenciaGasto[] | null, Number(p.importe) || 0),
@@ -680,7 +692,17 @@ export class FinanzasMisGastosComponent {
     return v?.status === 'aprobada' ? { folio: v.folio_solicitud, sucursal: v.sucursal } : null;
   }
   accionesDelVale(): readonly AccionVale[] {
-    return aceptaEvidenciaAdicional(this.abierto()?.status) ? ['agregar_evidencia'] : [];
+    // `[PGP.122.23]` Cancelar se ofrece siempre aquí: lo tuyo. Si se pinta, y con qué botón, lo dice el vale (`cancelacion`).
+    return [...(aceptaEvidenciaAdicional(this.abierto()?.status) ? ['agregar_evidencia' as const] : []), 'cancelar_solicitud'];
+  }
+  cerrarCancelar(abierto: boolean): void { if (!abierto) this.paraCancelar.set(null); }
+
+  /** `[PGP.122.23]` Quedó cancelada o pedida: se dice en una línea y se vuelve a pedir la lista (el panel se re-apunta). */
+  alCancelar(r: CancelacionPedida): void {
+    const folio = this.filas().find((x) => x.id === r.proof_id)?.folio_solicitud || 'la solicitud';
+    this.avisoCancelacion.set(r.estado === 'cancelada' ? `Cancelaste ${folio}.` : `Pediste cancelar ${folio}: te avisamos cuando la autoricen.`);
+    this.paraCancelar.set(null);
+    this.cargar();
   }
   cerrarEvidencia(abierto: boolean): void { if (!abierto) this.paraEvidencia.set(null); }
 

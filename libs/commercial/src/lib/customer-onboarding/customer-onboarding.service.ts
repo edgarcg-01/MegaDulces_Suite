@@ -79,6 +79,7 @@ import {
   siguienteClave, telefonoKepler, textoKepler, usoCfdiPorDefecto, type ArmadoClienteKepler,
 } from './kepler-cliente.armador';
 import { KeplerClienteSinkAdapter } from './kepler-cliente-sink.adapter';
+import { RESULTADO_EN_BANDEJA, marcaAlta, type DisparoEscrituraAlta } from './bandeja-kepler';
 import { LectorDocumentoAltaService, type ArchivoParaModelo, type ResultadoLecturaAlta } from './ia/lector-documento-alta.service';
 import { MAX_ARCHIVOS, leerConfigLecturaAlta } from './ia/lectura-documento.config';
 import {
@@ -1328,6 +1329,49 @@ export class CustomerOnboardingService {
     });
   }
 
+  /**
+   * `[ALC.7.15]` **Un renglón por SERVIDOR y por intento, en la misma transacción que el resultado.**
+   *
+   * Hasta hoy lo único que quedaba de una escritura era `kepler_write_result`: un JSONB en UNA fila,
+   * **que se sobreescribe en cada intento**. Con eso no se puede preguntar qué bases faltan ni qué
+   * pasó la vez anterior — y «las nueve o ninguna» no lo sostenía nada, porque el sink escribe por
+   * servidor y **no hay transacción entre servidores**. La bandeja hace esa pregunta contestable:
+   * `commercial.v_customer_kepler_pendientes`.
+   *
+   * ⚠️ Se registran los DIEZ servidores que el sink intenta (`SC` incluido); la bandeja de
+   * pendientes recorre sólo las nueve sucursales, porque el concentrador es opcional
+   * (`[ALC.7.1b]`). Diez se registran, nueve se exigen.
+   *
+   * Mismo vocabulario que `finance.expense_request_kepler_attempts` (`[PGP.122.6]`) a propósito:
+   * las dos tablas se unifican en `[ALC.7.16]` y una traducción ahí costaría el doble.
+   */
+  private async bitacora(
+    trx: Knex | Knex.Transaction, id: string, disparo: DisparoEscrituraAlta, marca: string,
+    servidores: ResultadoServidorAlta[], clave: string, actor: string | null,
+  ): Promise<void> {
+    if (!servidores.length) return;
+    await trx('commercial.customer_kepler_attempts').insert(servidores.map((s) => {
+      // El plan es lo que se mandó, sin credenciales: sirve para saber si dos intentos fueron iguales.
+      const plan = JSON.stringify({ servidor: s.servidor, clave, estado: s.estado });
+      const quedo = s.estado === 'escrita' || s.estado === 'ya_estaba';
+      return {
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        request_id: id,
+        trigger: disparo,
+        server: s.servidor,
+        mark: marca,
+        result: RESULTADO_EN_BANDEJA[s.estado],
+        kepler_code: quedo ? clave : null,
+        // Sólo un rechazo se reintenta. `omitida` no: no falló, no se intentó.
+        retryable: s.estado === 'rechazada' ? true : null,
+        note: s.motivo,
+        plan,
+        plan_hash: createHash('sha256').update(plan).digest('hex'),
+        created_by: actor,
+      };
+    }));
+  }
+
   /** Suelta la marca de «escribiendo» sin tocar nada más (el intento no llegó a Kepler). */
   private async soltarIntento(id: string): Promise<void> {
     await this.tk.run((trx) => trx.raw(
@@ -1408,15 +1452,22 @@ export class CustomerOnboardingService {
         `/* alc:resultado-kepler */
          UPDATE commercial.customer_onboarding_requests
             SET kepler_write_started_at = NULL,
+                kepler_request_mark = COALESCE(kepler_request_mark, ?),
                 kepler_write_result = ?::jsonb,
                 kepler_written_at = CASE WHEN ? THEN now() ELSE kepler_written_at END,
                 kepler_code = CASE WHEN ? THEN NULL ELSE kepler_code END,
                 updated_at = now(), updated_by = ?
           WHERE id = ?`,
-        [JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
+        [marcaAlta(prep.s.folio), JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
       );
+      // `[ALC.7.15]` La bitácora va en ESTA transacción: si el resultado se guarda, el rastro de
+      // por qué también. Guardarla aparte dejaría intentos sin resultado, o al revés.
+      await this.bitacora(trx, id, 'alta', marcaAlta(prep.s.folio), entrega.servidores, clave.clave, me);
       const escritas = entrega.servidores.filter((x) => x.estado === 'escrita' || x.estado === 'ya_estaba').length;
+      const faltan = entrega.servidores.filter((x) => x.servidor !== 'SC' && x.estado !== 'escrita' && x.estado !== 'ya_estaba');
       this.logger.log(`[ALC] ${prep.s.folio} → Kepler ${clave.clave}: ${escritas}/${entrega.servidores.length} bases, por ${me}`);
+      // ⛔ Lo que falta se DICE, con nombre: es lo que queda en la bandeja de pendientes.
+      if (faltan.length) this.logger.warn(`[ALC.7.15] ${prep.s.folio} queda PENDIENTE en ${faltan.length} sucursal(es): ${faltan.map((x) => x.servidor).join(', ')}`);
       return this.leerUna(trx, id);
     });
     // La clave resultó de otro cliente en el concentrador y no se escribió nada: la reserva ya se

@@ -20,6 +20,8 @@ import { InventoryRackQueueService } from './inventory-rack-queue.service';
 import { InventoryRackQueueController } from './inventory-rack-queue.controller';
 import { Recuento13Service } from './trece-mas-trece/recuento13.service';
 import { Recuento13Controller } from './trece-mas-trece/recuento13.controller';
+import { SeguimientoService } from './seguimiento/seguimiento.service';
+import { FollowUpTasksController, SeguimientoController } from './seguimiento/seguimiento.controller';
 import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 import { BinLocationService } from './bin-location.service';
 import { BinLocationController } from './bin-location.controller';
@@ -67,8 +69,8 @@ import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
     // `[ICR.Z7]` Ajuste y exportación del inventario total (con el escritor a Kepler registrado y APAGADO).
     InventoryAjusteKeplerModule,
   ],
-  controllers: [CommercialInventoryController, InventoryCountController, InventoryAbcController, InventoryTeamController, InventoryRackQueueController, Recuento13Controller, BinLocationController, InventoryInvestigationController, InventoryMonitoringController, InventoryRiskController, ExistenciaController, StockSnapshotController, ExistenciaHistoricoController, InventoryVarianceController, InventoryCutActController, InventoryGateController, InventoryIndicatorsController, InventoryInformeController, InventoryLocationClassController, InventorySupervisorLecturaController, InventorySinNombreController],
-  providers: [ContarOAsignadoGuard, SupervisorOAsignadoGuard, NoContadorDelFolioGuard, CommercialInventoryService, InventoryCountService, InventoryAbcService, CycleCountSchedulerService, InventoryTeamService, InventoryRackQueueService, Recuento13Service, InventoryMonitorGateway, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, ExistenciaHistoricoService, InventoryVarianceService, InventoryCountPlanService, InventoryCutActService, InventoryGateService, InventoryInformeService, InventoryLocationClassService, InventorySupervisorLecturaService, InventorySinNombreService],
+  controllers: [CommercialInventoryController, InventoryCountController, InventoryAbcController, InventoryTeamController, InventoryRackQueueController, Recuento13Controller, SeguimientoController, FollowUpTasksController, BinLocationController, InventoryInvestigationController, InventoryMonitoringController, InventoryRiskController, ExistenciaController, StockSnapshotController, ExistenciaHistoricoController, InventoryVarianceController, InventoryCutActController, InventoryGateController, InventoryIndicatorsController, InventoryInformeController, InventoryLocationClassController, InventorySupervisorLecturaController, InventorySinNombreController],
+  providers: [ContarOAsignadoGuard, SupervisorOAsignadoGuard, NoContadorDelFolioGuard, CommercialInventoryService, InventoryCountService, InventoryAbcService, CycleCountSchedulerService, InventoryTeamService, InventoryRackQueueService, Recuento13Service, SeguimientoService, InventoryMonitorGateway, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, ExistenciaHistoricoService, InventoryVarianceService, InventoryCountPlanService, InventoryCutActService, InventoryGateService, InventoryInformeService, InventoryLocationClassService, InventorySupervisorLecturaService, InventorySinNombreService],
   exports: [CommercialInventoryService, InventoryCountService, InventoryAbcService, BinLocationService, InventoryInvestigationService, InventoryMonitoringService, InventoryRiskService, ExistenciaService, StockSnapshotService, InventoryVarianceService, InventoryCountPlanService],
 })
 export class CommercialInventoryModule {}
