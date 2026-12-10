@@ -11,7 +11,6 @@
     "apps/view/src/app/modules/almacen/pages/almacen-surtir.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones-mapa.component.ts": "tablero",
     "apps/view/src/app/modules/auth/login/login.component.ts": "captura",
-    "apps/view/src/app/modules/comercial/pages/comercial-inventory-recuento.component.ts": "piso",
     "apps/view/src/app/modules/comercial/pages/comercial-order-detail.component.ts": "detalle",
     "apps/view/src/app/modules/comercial/pages/comercial-viajes-tlmk.component.ts": "lista",
     "apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts": "bandeja",

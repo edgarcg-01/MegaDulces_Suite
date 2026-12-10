@@ -7,11 +7,9 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
-import { CantidadContadaComponent } from '../components/cantidad-contada.component';
-import { unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  unidadNativa, vistosParaEnviar,
   type VistoEnPantalla,
 } from './recuento-13.logic';
 
@@ -34,7 +32,7 @@ import {
 @Component({
   selector: 'app-comercial-inventory-recuento',
   standalone: true,
-  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
+  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="rc-page">
@@ -100,10 +98,12 @@ import {
           </section>
 
           @if (t.pide !== 'vistos') {
-            <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
-            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num"
-                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
-                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error" />
+            <label class="rc-campo">
+              <span class="rc-campo-et">{{ preguntaDe(t) }}</span>
+              <input #campo type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off"
+                     class="rc-num" [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event); error.set(null)"
+                     (keydown.enter)="listo()" [attr.aria-invalid]="!!errorCantidad()" aria-describedby="rc-error" />
+            </label>
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -237,13 +237,13 @@ import {
     .rc-num, .rc-texto { width: 100%; min-height: 3rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-lg); }
     .rc-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); }
-    .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
     .rc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .rc-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .rc-nivel { min-height: 2.75rem; min-width: 3.5rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-family: var(--font-mono); font-size: var(--fs-body); cursor: pointer; }
     .rc-nivel--sel { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); font-weight: 700; }
-    .rc-nivel:focus-visible, .rc-candidato:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-nivel:focus-visible, .rc-candidato:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
     .rc-candidatos, .rc-vistos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
     .rc-candidato { width: 100%; min-height: 2.75rem; text-align: left; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color);
       border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); cursor: pointer; }
@@ -270,7 +270,7 @@ export class ComercialInventoryRecuentoComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
-  @ViewChild(CantidadContadaComponent) private campo?: CantidadContadaComponent;
+  @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
   @ViewChild('buscador') private buscador?: ElementRef<HTMLInputElement>;
   @ViewChild('campoVisto') private campoVisto?: ElementRef<HTMLInputElement>;
 
@@ -294,9 +294,6 @@ export class ComercialInventoryRecuentoComponent {
   readonly retirada = signal<string | null>(null);
 
   readonly cantidad = signal('');
-  /** `[ICR.R2a]` La unidad elegida para recontar; `null` = la nativa. */
-  readonly unidad = signal<string | null>(null);
-  readonly unidades = computed(() => unidadesDeLaTarea(this.tarea()));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
   readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
 
@@ -390,7 +387,7 @@ export class ComercialInventoryRecuentoComponent {
     const t = this.tarea();
     const id = this.folioId();
     if (!t || !id || this.enviando()) return;
-    let dto: { cantidad?: number; encontrado?: number; unidad?: string; vistos?: ReturnType<typeof vistosParaEnviar> };
+    let dto: { cantidad?: number; encontrado?: number; vistos?: ReturnType<typeof vistosParaEnviar> };
     if (t.pide === 'vistos') {
       // `[EA.1.5]` Un producto elegido con su cantidad, sin tocar «Anotar», se anota aquí: antes se tiraba en silencio.
       const pendiente = this.elegido();
@@ -413,13 +410,10 @@ export class ComercialInventoryRecuentoComponent {
       const { valor, error } = leerCantidad(this.cantidad());
       if (valor === null) {
         this.error.set(error ?? 'Escribe cuántas hay (0 si no hay ninguna).');
-        this.campo?.enfocar();
+        this.campo?.nativeElement.focus();
         return;
       }
       dto = t.pide === 'encontrado' ? { encontrado: valor } : { cantidad: valor };
-      // `[ICR.R2a]` La unidad viaja sólo si no es la nativa: el servidor la convierte con el factor que la pantalla mostró.
-      const unidad = unidadParaEnviar(this.unidad(), this.unidades());
-      if (unidad) dto = { ...dto, unidad };
     }
     this.enviando.set(true);
     this.error.set(null);
@@ -560,12 +554,11 @@ export class ComercialInventoryRecuentoComponent {
     if (s.tarea?.tarea_id !== antes) this.limpiar();
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
-    setTimeout(() => (t?.pide === 'vistos' ? this.buscador?.nativeElement.focus() : this.campo?.enfocar()));
+    setTimeout(() => (t?.pide === 'vistos' ? this.buscador : this.campo)?.nativeElement.focus());
   }
 
   private limpiar(): void {
     this.cantidad.set('');
-    this.unidad.set(null);
     this.vistos.set([]);
     this.elegido.set(null);
     this.candidatos.set([]);

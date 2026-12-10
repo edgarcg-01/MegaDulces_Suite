@@ -1,7 +1,8 @@
 import type { EstadoServidorAlta } from '@megadulces/contracts';
 import { SERVIDORES_CLIENTE } from './kepler-cliente.armador';
 import {
-  RESULTADO_EN_BANDEJA, RESULTADOS_QUE_QUEDAN, SUCURSALES_QUE_EXIGEN, marcaAlta, sucursalesPendientes,
+  RESULTADO_EN_BANDEJA, RESULTADOS_QUE_QUEDAN, SUCURSALES_QUE_EXIGEN, basesVivas, marcaAlta, sucursalesPendientes,
+  valeLaPenaReintentar,
 } from './bandeja-kepler';
 
 /**
@@ -96,5 +97,58 @@ describe('[ALC.7.15] la marca idempotente', () => {
     expect(() => marcaAlta('')).toThrow('sin marca');
     expect(() => marcaAlta('   ')).toThrow('sin marca');
     expect(() => marcaAlta(undefined as unknown as string)).toThrow('sin marca');
+  });
+});
+
+describe('[ALC.7.17] el reintento por evento', () => {
+  const r = (servidor: string, estado: EstadoServidorAlta) => ({ servidor, estado });
+
+  describe('basesVivas', () => {
+    it('cuenta como viva la que escribió y la que ya tenía la ficha', () => {
+      expect(basesVivas([r('00', 'escrita'), r('01', 'ya_estaba')])).toEqual(['00', '01']);
+    });
+
+    it('⛔ la que rechazó NO está viva: es justo la que no hay que reintentar', () => {
+      expect(basesVivas([r('00', 'escrita'), r('01', 'rechazada')])).toEqual(['00']);
+    });
+
+    it('⛔ la omitida tampoco: no se intentó, así que no probó nada', () => {
+      expect(basesVivas([r('SC', 'omitida'), r('00', 'escrita')])).toEqual(['00']);
+    });
+
+    it('incluye al concentrador cuando sí escribió — vive, aunque no se exija', () => {
+      expect(basesVivas([r('SC', 'escrita'), r('00', 'escrita')])).toEqual(['SC', '00']);
+    });
+  });
+
+  describe('valeLaPenaReintentar', () => {
+    it('sí, cuando una de las que faltan acaba de contestar', () => {
+      expect(valeLaPenaReintentar(['02', '03'], ['00', '01', '02'])).toBe(true);
+    });
+
+    it('⛔ NO, cuando ninguna de las que faltan contestó: gastaría el intento para volver a fallar', () => {
+      expect(valeLaPenaReintentar(['02', '03'], ['00', '01'])).toBe(false);
+    });
+
+    it('⛔ NO, sin pendientes: no hay nada que completar', () => {
+      expect(valeLaPenaReintentar([], ['00', '01'])).toBe(false);
+    });
+
+    it('⛔ NO, sin bases vivas: el alta que lo dispara falló entera', () => {
+      expect(valeLaPenaReintentar(['02'], [])).toBe(false);
+    });
+
+    it('el caso que lo motiva: 4 escritas y 5 caídas; cuando vuelven, se reintenta', () => {
+      const intento = [
+        r('SC', 'escrita'), r('00', 'escrita'), r('01', 'escrita'), r('02', 'escrita'),
+        r('03', 'rechazada'), r('04', 'rechazada'), r('05', 'rechazada'), r('06', 'rechazada'), r('07', 'rechazada'), r('08', 'rechazada'),
+      ];
+      const faltan = sucursalesPendientes(intento);
+      expect(faltan).toEqual(['03', '04', '05', '06', '07', '08']);
+      // mientras siguen caídas, no se gasta el intento
+      expect(valeLaPenaReintentar(faltan, basesVivas(intento))).toBe(false);
+      // un alta posterior prueba que la 03 ya contesta: ahora sí
+      expect(valeLaPenaReintentar(faltan, ['SC', '00', '01', '02', '03'])).toBe(true);
+    });
   });
 });
