@@ -4,7 +4,6 @@
  * Los casos son los MEDIDOS en prod el 2026-12-10 (bitácora del conteo, folios 16, 23 y 27) contra el
  * vocabulario de la escalera de Kepler de ese día. El testigo es la escalera, no este archivo.
  */
-import { describe, expect, it } from 'vitest';
 import { esGramajeDeKepler, rotuloDeKepler, SINONIMOS_DE_UNIDAD, unidadDeLaLista } from './quantity-unit.contract';
 
 /** Los 12 rótulos que la escalera de Kepler usaba en prod el 2026-12-10. */
