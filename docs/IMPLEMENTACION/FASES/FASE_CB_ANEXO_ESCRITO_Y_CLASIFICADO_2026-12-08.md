@@ -92,7 +92,7 @@ Cada uno se cumple cuando **ya** está pasando, no cuando el código existe.
 | **E2** | **…los cargos que el banco cobra solo** | cuotas fijas de comisión, arrendamiento, seguros, intereses | En un mes cerrado: 100 % escritos por la Suite, al acreedor y la cuenta que pide Contabilidad | ⬜ (`[PGP.216]`, `[PGP.217]`) | D5 para arrendamiento y créditos |
 | **E3** | **…los depósitos de terminal de las tiendas** | cobranza: abono de terminal → `U-A-5` | En cada tienda encendida: la Suite escribe sus depósitos y la tienda ya no los teclea (cero cobros dobles) | 🔨 código en prod, **apagado** (CB-DT) | **D3** (DDT1, DDT2, DDT3) |
 | **E4** | **…los cobros a clientes de crédito** | cobranza: `U-A-7` | La Suite aplica el cobro el día que llega, al cliente que lo dice su referencia | ⬜ sin código | **D6** |
-| **E5** | **…el efectivo de la venta de tienda** | cobranza: depósito en efectivo → `U-A-5` | Igual que E3, para el efectivo | ⚠️ | firmas de CSU |
+| **E5** | **…el efectivo de la venta de tienda** | cobranza: depósito en efectivo → `U-A-5` | Igual que E3, para el efectivo | ⚠️ C0 medido el 2026-12-09 ([anexo CB-EF](FASE_CB_ANEXO_EFECTIVO_DE_TIENDA_2026-12-09.md)): el banco prueba el 74 % del dinero, pero no dice la tienda ni el día de venta | **DEF1** (la llave al depositar) y firmas de CSU |
 
 ---
 

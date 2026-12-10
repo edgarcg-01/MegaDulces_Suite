@@ -1025,6 +1025,17 @@ export class Folio1313 {
     return r ? r.valor : this.contado(sku);
   }
 
+  /** `[ICR.13+13.O15]` Quién resolvió el producto y con qué número; `null` si no está resuelto. */
+  resolucion(sku: Sku): { valor: number; por: string } | null {
+    const r = this.resueltos.get(sku);
+    return r ? { valor: r.valor, por: r.por } : null;
+  }
+
+  /** `[ICR.13+13.O15]` Los productos que el modelo conoce (los del teórico y los capturados), ordenados. */
+  productos(): readonly Sku[] {
+    return this.skus();
+  }
+
   finales(): Record<Sku, number> {
     const out: Record<Sku, number> = {};
     for (const s of this.skus()) out[s] = this.final(s);

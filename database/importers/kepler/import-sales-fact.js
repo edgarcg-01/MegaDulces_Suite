@@ -29,7 +29,7 @@
 const { Client } = require('pg');
 const hb = require('../lib/cron-heartbeat');
 const { analyzeIfStale } = require('../lib/analyze-if-stale');
-const { productKind, buildModel, toCanonicalPriced } = require('./unit-normalization');
+const { productKind, buildModel, toCanonicalPriced, ladderFromKdii, isCoherentLadder, mergeLadders } = require('./unit-normalization');
 
 const M = '00000000-0000-0000-0000-00000000d01c';
 const SRC = process.env.DATABASE_URL_KEPLER_CONSOLIDADO || 'postgresql://postgres:superoot@localhost:5433/kepler_consolidado';
@@ -140,20 +140,44 @@ async function runCycle(src, db) {
   }
   await src.query(`SET statement_timeout = 0`);
   if (kskipped.length) console.warn(`  ⚠️  sucursales omitidas en escala kdii: ${kskipped.join(', ')} — corrida parcial (se completa cuando vuelvan).`);
+  // `[PQ.176.2]` UNA ESCALERA INCOHERENTE NO VOTA. Antes esto era `max()` por columna de las nueve
+  // bases sin mirar: una sola con la ficha mal capturada reclasificaba la venta de todas, y como el
+  // nocturno recalcula 13 meses, reescribía la historia entera (el 4-dic, con las fichas pegadas en
+  // $80.08 de `[PQ.112.9]`: el 95001 en Canindo, 253 piezas contadas como 12,650). Ahora se lee la
+  // escalera de cada base, se descarta la que es incoherente consigo misma (`isCoherentLadder`) y
+  // del resto sale el mismo máximo de siempre (`mergeLadders`); el factor 1 que Kepler escribe se
+  // respeta (`ladderFromKdii`). Sin ninguna coherente, el SKU queda sin escalera y se declara.
   if (kschemas.length) {
-    const union = kschemas.map((s) => `SELECT c1,c81,c84,c90,c91,c92 FROM ${s}.kdii`).join(' UNION ALL ');
+    const union = kschemas
+      .map((s) => `SELECT '${s.replace(/^md_/, '')}'::text AS suc, c1,c81,c84,c90,c91,c92 FROM ${s}.kdii`)
+      .join(' UNION ALL ');
     const ladder = (await src.query(
-      `SELECT c1 AS sku, max(c90::numeric) p_pza, max(c91::numeric) p_paq, max(c92::numeric) p_caja,
-              max(c81::numeric) c81, max(c84::numeric) c84 FROM (${union}) t GROUP BY c1`)).rows;
-    let merged = 0;
+      `SELECT suc, c1 AS sku, max(c90::numeric) p_pza, max(c91::numeric) p_paq, max(c92::numeric) p_caja,
+              max(c81::numeric) c81, max(c84::numeric) c84 FROM (${union}) t GROUP BY suc, c1`)).rows;
+    const porSku = new Map(); // sku → [escalera de cada base]
     for (const k of ladder) {
-      const m = skuTo.get(String(k.sku));
-      if (!m) continue;
-      m.pPza = Number(k.p_pza) || 0; m.pPaq = Number(k.p_paq) || 0; m.pCaja = Number(k.p_caja) || 0;
-      m.c81 = Number(k.c81) > 1 ? Number(k.c81) : 0; m.c84 = Number(k.c84) > 1 ? Number(k.c84) : 0;
+      const sku = String(k.sku);
+      if (!skuTo.has(sku)) continue;
+      if (!porSku.has(sku)) porSku.set(sku, []);
+      porSku.get(sku).push(ladderFromKdii(k));
+    }
+    let merged = 0; let descartadas = 0; let sinCoherente = 0; let podados = 0;
+    for (const [sku, ls] of porSku) {
+      // El modelo del catálogo va como `fb`: con c81/c84 en 0 se juzga el factor que `pickPriceTier`
+      // de verdad aplicará (`packF`/`boxF`), no el hueco (los tres escalones, en `mergeLadders`).
+      const fb = skuTo.get(sku);
+      const propias = ls.filter((l) => isCoherentLadder(l));
+      descartadas += ls.length - propias.length;
+      if (propias.length && !propias.some((l) => isCoherentLadder(l, fb))) podados++;
+      const m = mergeLadders(ls, fb);
+      if (!m) { sinCoherente++; continue; }
+      Object.assign(skuTo.get(sku), m);
       merged++;
     }
-    console.log(`  escala kdii: ${ladder.length} skus en kepler (${kschemas.length} sucursales) · ${merged} match con catálogo`);
+    console.log(`  escala kdii: ${ladder.length} escaleras (sucursal × sku, ${kschemas.length} sucursales) · `
+      + `${merged} skus con escalera · ${descartadas} escaleras incoherentes descartadas · `
+      + `${podados} skus con un peldaño sin factor ignorado · `
+      + `${sinCoherente} skus sin ninguna coherente (su venta se declara sin peldaño)`);
   }
   const whs = (await db.query(`SELECT id, code FROM commercial.warehouses WHERE tenant_id=$1`, [M])).rows;
   const whTo = new Map(whs.map((w) => [w.code, w.id]));

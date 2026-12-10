@@ -3,40 +3,51 @@
  * (`output_config.format`) y el system prompt. Los dos son ESTABLES (sin fechas, ids ni SKU) porque el
  * prefijo se cachea (`cachePrefix`) y el esquema se compila una vez y se reusa 24 h del lado de la API.
  *
- * ── Por qué el esquema no es `LecturaFotoV1` campo por campo ────────────────────────────────────────
- * ⛔ La API de structured outputs admite **a lo más 16 parámetros con unión** (`anyOf` o `type: [.., 'null']`)
- * sumando todo el esquema, y a lo más 24 opcionales; pasarse da 400. Fuente: la documentación pública de
- * structured outputs, leída el 2026-11-04 (⚠️ NO MEDIDO contra la API: la IA no se enciende hasta D6). `LecturaFotoV1` tiene 33 cosas anulables (los 20 campos,
- * los 10 renglones de nutrición, tipo y material del empaque y `motivo_no_legible`). Por eso, en el CABLE:
- *   - los 20 campos van SIEMPRE presentes y «ausente» se dice con **evidencia vacía** (y valor de relleno:
- *     "", 0, []); `normalizarLectura` convierte cada campo con evidencia vacía en `null`, que es lo que el
- *     contrato guarda (regla 11: lo que no se ve es `null`, nunca un cero). Es la misma regla que el
- *     contrato ya fija («evidencia vacía no se acepta»), aplicada en la frontera;
- *   - las uniones con `null` quedan sólo donde el 0 es un dato real (renglones de la tabla nutrimental: un
- *     «0 g de grasas trans» impreso NO es «no aparece»), en tipo/material del empaque y en
- *     `motivo_no_legible`: **13 de 16**. La prueba `lector-foto.schema.spec.ts` cuenta y se pone roja al pasar.
- *     `rostro_visible` es booleano obligatorio, NO anulable: no suma al conteo (un «no sé» no existe en el
- *     cable; si falta, `normalizarLectura` invalida la lectura, nunca supone `false`).
+ * ── Por qué el cable NO repite evidencia y confianza campo por campo ──────────────────
+ * ⛔ `[NP.7.L.11d]` **Medido contra la API real el 2026-12-09** (desde el pod de prod, con una llamada por
+ * variante). La forma anterior —`campos.<nombre> = {evidencia, valor, confianza}`, 20 veces— la API la
+ * RECHAZA con `400: The compiled grammar is too large`. No es el tamaño de los enum: es cuántos subobjetos
+ * distintos tiene que compilar. Lo medido, contando nodos del esquema:
+ *   · 10 campos anidados (75 nodos) → compila   · 14 campos anidados (83 nodos) → compila
+ *   · 15 campos anidados (104 nodos) → RECHAZA  · los 20 campos (129 nodos) → RECHAZA
+ * El umbral real está entre 83 y 104 nodos; `TOPE_NODOS_ESQUEMA` se queda en 90, dentro de lo comprobado.
+ *
+ * ⚠️ Esto no se podía ver antes: con la IA apagada (D6) ninguna llamada salió nunca, y las pruebas del
+ * lector usan un doble. La compuerta vieja contaba UNIONES —el otro tope, 16— y por eso daba verde con un
+ * esquema que la API no acepta: medía lo que no era. Ahora se cuentan las dos cosas, cada una con su
+ * prueba negativa.
+ *
+ * ── La forma del cable, y por qué ─────────────────────────────────────────────────────
+ *  - `valores.<nombre>`: el valor de cada campo, PLANO. Ausente se sigue diciendo con el relleno de
+ *    siempre ("", 0, []), y `normalizarLectura` lo convierte en `null` (regla 11).
+ *  - `evidencias`: UNA lista de `{campo, cita, confianza}`. Es la misma información de antes —qué se leyó
+ *    y con cuánta confianza— pero el esquema la compila UNA vez en vez de 20. Un campo sin entrada aquí
+ *    es un campo sin evidencia, que es exactamente lo que antes decía la evidencia vacía.
+ *  - `nutricion`: una LISTA de renglones `{nutriente, cantidad, unidad}` en vez de 11 números anulables.
+ *    Además de quitar 10 uniones, es más fiel al papel: la tabla trae los renglones que trae, y el que no
+ *    está impreso no aparece — sin confundirlo con un «0 g» que sí lo está.
+ *  - **Cero uniones** (`anyOf`): así el esquema no se acerca al otro tope mientras crece.
+ *
+ * `adaptarCableALecturaV1` (en `lector-foto.cable.ts`) rearma la forma que el normalizador ya sabía
+ * procesar, así que `LecturaFotoV1` —lo que se guarda— NO cambia, ni cambian la bandeja ni la fusión.
  *
  * Orden de las propiedades: la API respeta el del esquema (todas son requeridas). Va primero lo que decide
- * si la foto sirve (`persona_visible` → `rostro_visible`, `legible`), después la transcripción (`texto_literal`)
- * y al final lo derivado; dentro de cada campo, la **evidencia antes que el valor**: el modelo cita y luego
- * interpreta. Por eso `persona_visible` (lo amplio: ¿hay alguna parte de una persona?) va ANTES que
- * `rostro_visible` (lo que bloquea: ¿esa persona muestra la cara?).
+ * si la foto sirve (`persona_visible` → `rostro_visible`, `legible`), después la transcripción
+ * (`texto_literal`) y al final lo derivado. Por eso `persona_visible` (lo amplio: ¿hay alguna parte de una
+ * persona?) va ANTES que `rostro_visible` (lo que bloquea: ¿esa persona muestra la cara?).
  */
 import {
   ALERGENOS,
   LECTURA_FOTO_VERSION,
   LEYENDAS_NOM051,
   NIVELES_FISICOS,
+  NOMBRES_CAMPOS,
   SELLOS_NOM051,
   UNIDADES_CONTENIDO,
 } from './lectura-foto.contract';
 
 type Esquema = Record<string, unknown>;
 
-const NULO: Esquema = { type: 'null' };
-const anulable = (s: Esquema): Esquema => ({ anyOf: [s, NULO] });
 const texto: Esquema = { type: 'string' };
 const numero: Esquema = { type: 'number' };
 const enumerado = (valores: readonly string[]): Esquema => ({ type: 'string', enum: [...valores] });
@@ -48,27 +59,20 @@ function objeto(propiedades: Record<string, Esquema>): Esquema {
 }
 
 const CONFIANZA: Esquema = enumerado(['alta', 'media', 'baja']);
-
-/** Un campo leído en el cable: evidencia, valor y confianza. Ausente = evidencia "". */
-const campo = (valor: Esquema): Esquema => objeto({ evidencia: texto, valor, confianza: CONFIANZA });
-
 const CANTIDAD: Esquema = objeto({ cantidad: numero, unidad: enumerado(UNIDADES_CONTENIDO) });
 
-const NUTRICION: Esquema = objeto({
-  base: CANTIDAD,
-  kcal: anulable(numero),
-  proteinas_g: anulable(numero),
-  grasas_totales_g: anulable(numero),
-  grasas_saturadas_g: anulable(numero),
-  grasas_trans_mg: anulable(numero),
-  carbohidratos_g: anulable(numero),
-  azucares_g: anulable(numero),
-  azucares_anadidos_g: anulable(numero),
-  fibra_g: anulable(numero),
-  sodio_mg: anulable(numero),
-});
+/** Los renglones de la tabla nutrimental, por su nombre. La unidad va aparte porque el papel la imprime. */
+export const NUTRIENTES = [
+  'kcal', 'proteinas', 'grasas_totales', 'grasas_saturadas', 'grasas_trans',
+  'carbohidratos', 'azucares', 'azucares_anadidos', 'fibra', 'sodio',
+] as const;
+export const UNIDADES_NUTRICION = ['kcal', 'g', 'mg'] as const;
 
-const EMPAQUE: Esquema = objeto({ tipo: anulable(texto), material: anulable(texto), colores: lista(texto) });
+/**
+ * Lo que una entrada de `evidencias` puede citar: los 20 campos del contrato (su única fuente, ley 9) más
+ * `nivel_fisico`, que no es un campo de la ficha pero también se lee de la foto y también se cita.
+ */
+export const CAMPOS_CITABLES = [...NOMBRES_CAMPOS, 'nivel_fisico'] as const;
 
 /** El JSON Schema de `output_config.format`: la forma de cable de `LecturaFotoV1` (ver arriba). */
 export const ESQUEMA_LECTURA_FOTO: Esquema = objeto({
@@ -76,35 +80,61 @@ export const ESQUEMA_LECTURA_FOTO: Esquema = objeto({
   persona_visible: { type: 'boolean' },
   rostro_visible: { type: 'boolean' },
   legible: enumerado(['si', 'parcial', 'no']),
-  motivo_no_legible: anulable(texto),
+  motivo_no_legible: texto,
+  nivel_fisico: enumerado(NIVELES_FISICOS),
   texto_literal: lista(texto),
-  nivel_fisico: campo(enumerado(NIVELES_FISICOS)),
-  campos: objeto({
-    marca: campo(texto),
-    denominacion: campo(texto),
-    nombre_comercial: campo(texto),
-    variante: campo(texto),
-    edicion: campo(texto),
-    fabricante: campo(texto),
-    contenido_neto: campo(CANTIDAD),
-    piezas: campo(numero),
-    contenido_por_pieza: campo(CANTIDAD),
-    sellos_nom051: campo(lista(enumerado(SELLOS_NOM051))),
-    leyendas_nom051: campo(lista(enumerado(LEYENDAS_NOM051))),
-    alergenos: campo(lista(enumerado(ALERGENOS))),
-    puede_contener: campo(lista(enumerado(ALERGENOS))),
-    alergenos_otros: campo(lista(texto)),
-    ingredientes: campo(texto),
-    nutricion: campo(NUTRICION),
-    codigo_barras_visible: campo(texto),
-    pais_origen: campo(texto),
-    conservacion: campo(texto),
-    empaque: campo(EMPAQUE),
+  valores: objeto({
+    marca: texto,
+    denominacion: texto,
+    nombre_comercial: texto,
+    variante: texto,
+    edicion: texto,
+    fabricante: texto,
+    contenido_neto: CANTIDAD,
+    piezas: numero,
+    contenido_por_pieza: CANTIDAD,
+    sellos_nom051: lista(texto),
+    leyendas_nom051: lista(texto),
+    alergenos: lista(texto),
+    puede_contener: lista(texto),
+    alergenos_otros: lista(texto),
+    ingredientes: texto,
+    codigo_barras_visible: texto,
+    pais_origen: texto,
+    conservacion: texto,
+    empaque_tipo: texto,
+    empaque_material: texto,
+    empaque_colores: lista(texto),
   }),
+  nutricion_base: CANTIDAD,
+  nutricion: lista(objeto({ nutriente: enumerado(NUTRIENTES), cantidad: numero, unidad: enumerado(UNIDADES_NUTRICION) })),
+  evidencias: lista(objeto({ campo: enumerado(CAMPOS_CITABLES), cita: texto, confianza: CONFIANZA })),
 });
 
 /** Tope de la API para parámetros con unión en structured outputs (docs públicas, leídas el 2026-11-04). */
 export const TOPE_UNIONES_STRUCTURED_OUTPUTS = 16;
+
+/**
+ * Tope de tamaño del esquema, en nodos. ⛔ No sale de la documentación: sale de medir contra la API el
+ * 2026-12-09 (ver arriba). Entre 83 (compila) y 104 (rechaza); 90 se queda del lado comprobado.
+ */
+export const TOPE_NODOS_ESQUEMA = 90;
+
+/** Cuántos subesquemas tiene que compilar la API. Es lo que mide el 400 «compiled grammar is too large». */
+export function contarNodosEsquema(e: unknown): number {
+  if (!e || typeof e !== 'object') return 0;
+  let n = 1;
+  for (const v of Object.values(e as Record<string, unknown>)) {
+    // ⛔ Las llaves no son estilo: sin ellas el `else` se cuelga del `if` de ADENTRO del `for` y el contador
+    // devuelve 1 para casi todo. Lo cazó su prueba negativa, no la positiva — que pasaba contenta.
+    if (Array.isArray(v)) {
+      for (const x of v) if (x && typeof x === 'object') n += contarNodosEsquema(x);
+    } else if (v && typeof v === 'object') {
+      n += contarNodosEsquema(v);
+    }
+  }
+  return n;
+}
 
 /**
  * El system prompt del lector. ⛔ ESTABLE: nada que cambie entre llamadas (ni fecha, ni SKU, ni la
@@ -116,12 +146,20 @@ export const SYSTEM_LECTOR_FOTO = `Eres el lector de fotos de empaque de una dis
 REGLAS
 1. Lee sólo lo visible en ESTA foto. Si un dato no aparece en esta cara, va vacío (ver «Campo ausente»). Las otras caras del mismo empaque se leen por separado.
 2. No uses lo que sabes del producto ni de la marca. No completes ingredientes, sellos, contenido ni fabricante de memoria, y no deduzcas la marca por la forma, los colores, el personaje o el estilo del empaque: si la marca no está escrita, la marca va vacía.
-3. evidencia = el texto TAL CUAL se lee en el empaque, con su ortografía, mayúsculas y abreviaturas («CONT. NET. 120 g», «8 piezas de 15 g c/u»). No lo traduzcas, no lo corrijas, no lo resumas. Sólo nivel_fisico y empaque pueden llevar como evidencia, cuando ningún texto los respalda, una descripción breve de lo que se ve («corrugado café con flejes»).
-4. confianza: «alta» = se lee completo y sin duda; «media» = se lee, pero algo está cortado, borroso o con reflejo; «baja» = se adivina en parte. Ante la duda, «baja».
+3. cita (en evidencias) = el texto TAL CUAL se lee en el empaque, con su ortografía, mayúsculas y abreviaturas («CONT. NET. 120 g», «8 piezas de 15 g c/u»). No lo traduzcas, no lo corrijas, no lo resumas. Sólo nivel_fisico y empaque pueden llevar como cita, cuando ningún texto los respalda, una descripción breve de lo que se ve («corrugado café con flejes»).
+4. confianza (en cada entrada de evidencias): «alta» = se lee completo y sin duda; «media» = se lee, pero algo está cortado, borroso o con reflejo; «baja» = se adivina en parte. Ante la duda, «baja».
 5. Los números se escriben como número: «1,250» es 1250 y «0.5» es 0.5. No conviertas unidades de contenido: «1 kg» es {cantidad: 1, unidad: "kg"}; un contenido neto declarado en piezas («Contenido: 50 piezas») es {cantidad: 50, unidad: "pzas"}.
 
+FORMA DE LA RESPUESTA
+La respuesta tiene tres partes y cada una tiene un trabajo:
+- valores: el valor de cada campo, directo. Todos los campos van siempre.
+- evidencias: una lista con una entrada por cada campo que SÍ leíste: {campo, cita, confianza}. La cita es el texto tal cual (regla 3).
+  ⛔ Un campo que no leíste NO lleva entrada aquí. Un campo sin entrada se descarta, así que no cites lo que no viste, y no repitas un campo.
+- nutricion: una lista con un renglón por cada nutriente IMPRESO en la tabla: {nutriente, cantidad, unidad}. El que no esté impreso simplemente
+  no va en la lista. Un «0 g» impreso SÍ va, con cantidad 0: es un dato, no una ausencia. nutricion_base es la base de la columna que leíste.
+
 CAMPO AUSENTE
-Todos los campos van en la respuesta. Si el dato no está en esta cara: evidencia "" (vacía), confianza "baja" y el valor de relleno: texto "", número 0, lista [], cantidad {cantidad: 0, unidad: "g"}; en nutricion, base {cantidad: 0, unidad: "g"} y todos los renglones null; en empaque, tipo null, material null, colores []. Un campo con evidencia vacía se descarta, así que nunca escribas evidencia para un valor que no leíste.
+Todos los campos van en la respuesta. Si el dato no está en esta cara: NO lo cites en evidencias y deja el valor de relleno: texto "", número 0, lista [], cantidad {cantidad: 0, unidad: "g"}. Si no hay tabla nutrimental, nutricion es [] y nutricion_base queda en {cantidad: 0, unidad: "g"}. Si la foto se lee bien, motivo_no_legible va "".
 
 NIVEL FÍSICO (qué unidad física muestra la foto; clasifícala por lo que ves)
 - pieza: la unidad individual que se consume (un chocolate, una paleta, una bolsita individual).
@@ -148,10 +186,16 @@ texto_literal: todos los renglones de texto visibles en el empaque, de arriba ab
 CAMPOS
 - marca: la marca impresa. denominacion: la denominación del producto («Chocolate con leche», «Caramelo macizo sabor fresa»). nombre_comercial: el nombre del producto si es distinto de la marca. variante: sabor o variante. edicion: edición o temporada impresa («Edición Especial», «Halloween»). fabricante: quien fabrica, importa o distribuye, con su razón social tal cual.
 - contenido_neto: el contenido neto que declara la unidad de la foto. piezas: cuántas piezas o unidades declara («8 piezas», «Contiene 12 bolsas»). contenido_por_pieza: el contenido de cada pieza, si se declara («8 piezas de 15 g» → 15 g).
-- sellos_nom051: sólo los octágonos negros de advertencia que se ven, de la lista cerrada. leyendas_nom051: sólo los rectángulos de advertencia de la lista cerrada. No los deduzcas de los ingredientes ni de la tabla.
-- alergenos: los que el empaque declara que contiene («Contiene: leche, soya»), de la lista cerrada. puede_contener: los de la leyenda de trazas («Puede contener cacahuate»). Un alérgeno declarado que no esté en la lista cerrada va, tal cual, a alergenos_otros.
+- sellos_nom051: sólo los octágonos negros de advertencia que se ven, escritos EXACTAMENTE así: ${SELLOS_NOM051.join(' · ')}.
+- leyendas_nom051: sólo los rectángulos de advertencia, escritos EXACTAMENTE así: ${LEYENDAS_NOM051.join(' · ')}.
+  No deduzcas un sello ni una leyenda de los ingredientes ni de la tabla: o se ve impreso, o no va.
+- alergenos: los que el empaque declara que contiene («Contiene: leche, soya»), con estos nombres: ${ALERGENOS.join(', ')}.
+  puede_contener: los de la leyenda de trazas («Puede contener cacahuate»), con los mismos nombres. Un alérgeno declarado que no esté en esa
+  lista va, tal cual como lo imprime el empaque, a alergenos_otros.
 - ingredientes: la lista de ingredientes completa, tal cual.
-- nutricion: la tabla nutrimental. base: la base de la columna que lees (100 g, 100 ml o la porción). Cada nombre dice su unidad: _g en gramos, _mg en miligramos, kcal en kilocalorías (no kJ); si el empaque usa la otra unidad de masa, conviértela. Un renglón que no aparece va null; un 0 impreso es 0.
+- nutricion: un renglón por nutriente impreso, con su unidad tal como la imprime la tabla. Los nombres son: ${NUTRIENTES.join(', ')}.
+  Unidades: kcal para la energía (no kJ: si sólo hay kJ, no pongas el renglón), g o mg para lo demás, la que diga el papel.
+  nutricion_base es la base de la columna que leíste (100 g, 100 ml o la porción).
 - codigo_barras_visible: los dígitos impresos junto a las barras, tal cual, sin completar ni corregir. No intentes decodificar las barras.
 - pais_origen y conservacion («Consérvese en un lugar fresco y seco»): tal cual.
-- empaque: el tipo (bolsa, caja de cartón, exhibidor, frasco, lata, tubo, charola…), el material o código de reciclaje impreso tal cual («PAP 21», «PET 1») y los colores dominantes.`;
+- empaque_tipo (bolsa, caja de cartón, exhibidor, frasco, lata, tubo, charola…), empaque_material (el material o código de reciclaje impreso tal cual: «PAP 21», «PET 1») y empaque_colores (los dominantes). Al citarlos en evidencias, el campo se llama empaque.`;

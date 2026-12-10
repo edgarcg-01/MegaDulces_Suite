@@ -29,6 +29,7 @@ const { leerUsuarios } = require('./zk/lector-zk');
 const { descubrir } = require('./descubrir');
 const { ErrorEnvio } = require('./enviar');
 const { ejecutarComando } = require('./escritura');
+const { leerHoraReloj, ponerHoraReloj, decidirAjusteHora, describirDesfase } = require('./zk/hora');
 
 // Las órdenes (eliminar/renombrar) ya NO se preguntan cada minuto: la Suite AVISA (`avisos.js`, `[RH.1.3]`, 11-nov)
 // y el reloj las atiende en cuanto su candado está libre (`pedirComandos` + `soltarCandado`). Al conectarse se
@@ -87,6 +88,12 @@ const LIMITE_USUARIOS_MS = 60 * 1000;
 
 /** `[RH.17.1]` Si la lista no se pudo leer o mandar, se vuelve a intentar hasta pasado esto (no en cada vuelta del vigía). */
 const REINTENTO_USUARIOS_MS = 5 * 60 * 1000;
+
+/**
+ * `[RH.26.3]` Cada cuánto el vigía le pregunta la hora al reloj (y se la corrige si va corrida). Los dos saltos de
+ * Zamora Catedral fueron de noche: con 10 min, una fecha perdida a medianoche está bien antes de que abra la tienda.
+ */
+const HORA_CADA_MS = 10 * 60 * 1000;
 
 /**
  * ══ POR QUÉ TODO COMANDO AL RELOJ LLEVA TOPE DE TIEMPO ══
@@ -156,6 +163,8 @@ class RelojJob {
     this.timers = {};
     this.ultimoError = null;
     this.infoReloj = null;
+    // `[RH.26.3]` La hora del equipo, revisada y corregida por el vigía. Ver `revisarHora`.
+    this.horaNoAntesDe = 0;               // la primera vuelta del vigía la revisa: recién conectado es cuando más importa
     // `[RH.17.1]` La lista de usuarios (nombres) a la Suite en cuanto cambia. Ver `refrescarUsuarios`.
     this.usuariosVistos = null;           // userCounts que ya se mandó (o con el que se abrió la sesión)
     this.codigosConocidos = null;         // números que venían en la última lista mandada; null = aún no se manda
@@ -267,6 +276,64 @@ class RelojJob {
   /** `[RH.17.1]` Solo la lista de usuarios del reloj, por la sesión abierta. Aparte para poder simularla en la prueba. */
   leerListaUsuarios() {
     return leerUsuarios(this.zk);
+  }
+
+  /** `[RH.26.3]` La hora del equipo, por la sesión abierta. Aparte (como la lista) para poder simularla en la prueba. */
+  leerHoraDelReloj() {
+    return leerHoraReloj(this.zk);
+  }
+
+  /** `[RH.26.3]` Le pone `fecha` al equipo, por la sesión abierta. */
+  ponerHoraDelReloj(fecha) {
+    return ponerHoraReloj(this.zk, fecha);
+  }
+
+  /**
+   * `[RH.26.3]` QUE LA FECHA DEL RELOJ SE ARREGLE SOLA. Cada `HORA_CADA_MS` el vigía le pregunta la hora al equipo; si
+   * va más de 2 min corrida (`decidirAjusteHora`), le pone la del servidor y la RELEE: el log dice lo que el equipo
+   * contesta después, no lo que se le mandó. Va con el candado `ocupado`, como los comandos: un ZK acepta un comando a
+   * la vez. Lo que NO arregla: las checadas que ya se guardaron con la fecha corrida.
+   *
+   * Si no se pudo leer la hora, no se corrige a ciegas: se dice y se reintenta en la siguiente ventana. Sólo un tiempo
+   * agotado tira la sesión (deja el socket inservible, igual que en el vigía); cualquier otro error se reporta y sigue.
+   */
+  async revisarHora() {
+    if (!this.corriendo || !this.zk || this.ocupado || Date.now() < this.horaNoAntesDe) return;
+    this.horaNoAntesDe = Date.now() + HORA_CADA_MS;
+    this.ocupado = true;
+    let sesionRota = false;
+    try {
+      const antes = await conLimite(this.leerHoraDelReloj(), LIMITE_COMANDO_MS, 'la hora del reloj');
+      this.horaReloj = antes;
+      const d = decidirAjusteHora(antes, new Date());
+      if (d.accion === 'servidor_no_confiable') {
+        this.log('⚠ la hora del SERVIDOR es anterior a dic-2026: no se le corrige la hora a ningún reloj hasta que se arregle');
+        return;
+      }
+      if (d.accion !== 'corregir') return;
+      if (this.intervalos.corregirHora === false) {
+        this.log(`⚠ el reloj va ${describirDesfase(d.desfaseSeg)} y corregirlo está apagado (HR_AGENT_CORREGIR_HORA=0)`);
+        return;
+      }
+      await conLimite(this.ponerHoraDelReloj(new Date()), LIMITE_COMANDO_MS, 'poner la hora');
+      const despues = await conLimite(this.leerHoraDelReloj(), LIMITE_COMANDO_MS, 'releer la hora');
+      this.horaReloj = despues;
+      const d2 = decidirAjusteHora(despues, new Date());
+      if (d2.accion === 'nada') {
+        this.log(`🕒 hora corregida: el reloj iba ${describirDesfase(d.desfaseSeg)} ` +
+          `(decía ${fmt(antes).fechaHora}; ahora dice ${fmt(despues).fechaHora})`);
+      } else {
+        this.log(`⚠ se le puso la hora al reloj y sigue ${d2.desfaseSeg == null ? 'sin poderse leer' : describirDesfase(d2.desfaseSeg)}: ` +
+          'revisar el equipo (pila del reloj o su configuración)');
+      }
+    } catch (e) {
+      sesionRota = /no contestó en/.test(motivo(e));
+      this.log(`⚠ hora del reloj: ${motivo(e)}`);
+    } finally {
+      if (sesionRota) destruirSocket(this.zk);
+      this.soltarCandado();
+    }
+    if (sesionRota && this.corriendo) await this.reconectar('después de revisar la hora');
   }
 
   /**
@@ -548,6 +615,10 @@ class RelojJob {
       if (!this.zk) return;   // se rompió la sesión y ya se reconectó (o quedó el reintento): esta vuelta termina aquí
     }
 
+    // `[RH.26.3]` La fecha del equipo se corrige sola (cada 10 min, no en cada vuelta).
+    await this.revisarHora();
+    if (!this.zk) return;
+
     // ══ LATIDO PERIÓDICO ════════════════════════════════════════════
     //
     // Antes el latido solo salía al reconectar o al hacer backfill, y el
@@ -751,7 +822,8 @@ class RelojJob {
         const desfase = Math.round((lectura.horaReloj.getTime() - Date.now()) / 1000);
         if (Math.abs(desfase) > 120) {
           this.log(`⚠ el reloj va ${desfase > 0 ? 'adelantado' : 'atrasado'} ${Math.abs(desfase)}s. ` +
-            'La tolerancia se está aplicando sobre una hora falsa: se corrige en el equipo.');
+            'La tolerancia se está aplicando sobre una hora falsa: el vigía se la corrige en su siguiente vuelta.');
+        this.horaNoAntesDe = 0;   // `[RH.26.3]` no esperar los 10 min: que el vigía la revise en cuanto vuelva la sesión
         }
       }
     } catch (e) {

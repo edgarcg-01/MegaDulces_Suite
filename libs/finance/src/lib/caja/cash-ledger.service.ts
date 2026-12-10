@@ -452,6 +452,32 @@ export interface EntidadDeclarada {
   updated_at: Date | string;
 }
 
+/**
+ * `[LE.E11.0]` El descuadre que la captura armó y que se publica **después** de que la transacción
+ * confirmó. Es un tipo con nombre y no un literal en la declaración porque TypeScript no sigue las
+ * asignaciones hechas dentro de un callback: releerlo en una const de este tipo es lo que evita que
+ * lo estreche a `never`. Por eso viaja dentro de un objeto: una variable suelta se estrecharía igual.
+ */
+/**
+ * Lo que `empujarDescuadre` lee del documento. Son EXACTAMENTE los campos que usa, no la fila
+ * entera de la bandeja: lo que el hallazgo necesita para nombrarse y para poder volver al
+ * documento. Tipado y no `any` porque el boundary no admite un `any` nuevo (ADR-052).
+ */
+export interface DocumentoDelDescuadre {
+  origen_ref: string;
+  folio: string;
+  doc_tipo?: string | null;
+  sucursal?: string | null;
+  clave_banco?: string | null;
+  monto: number | string;
+  beneficiario?: string | null;
+  entidad_code?: string | null;
+  fecha_valor?: string | Date | null;
+  cobro_date?: string | Date | null;
+}
+
+type DescuadrePorPublicar = { pend: DocumentoDelDescuadre; d: Descuadre; clase: ClaseDescuadre } | null;
+
 @Injectable()
 export class CashLedgerService {
   // `[CG.67]` El servicio no tenía logger. Hace falta porque una firma que LLEGÓ y se descartó
@@ -1254,6 +1280,16 @@ export class CashLedgerService {
     }
     const dens = input.denominaciones ?? [];
 
+    /**
+     * ⛔⛔ `[LE.E11.0]` **El hallazgo del descuadre se ARMA dentro y se EMPUJA fuera.**
+     *
+     * Dentro, porque `doc` y el monto resuelto sólo existen ahí; fuera, porque un hallazgo que
+     * falla no puede tumbar el registro del dinero — y porque empujarlo dentro lo publicaría
+     * antes de que la transacción confirme, es decir, anunciaría un descuadre que todavía puede
+     * no existir. Es la misma razón por la que `avisarLibro` va después.
+     */
+    const porPublicar: { v: DescuadrePorPublicar } = { v: null };
+
     const creado = await this.tk.run(async (trx) => {
       // Idempotencia: el reintento del cliente devuelve el movimiento que ya se guardó,
       // no un 409 ni un duplicado.
@@ -1361,6 +1397,31 @@ export class CashLedgerService {
       const monto = hayConteo ? contado : (doc ? Number(doc.monto) : Number(input.monto));
       const montoDiscrepa = doc != null && !hayConteo
         && Math.abs(Number(input.monto || 0) - monto) > ARQUEO_EPSILON;
+
+      /**
+       * ⛔⛔ `[LE.E11.0]` **Contar distinto del documento levanta un hallazgo. Acá, y sólo acá.**
+       *
+       * `evaluarDescuadre` y `empujarDescuadre` existían desde `[CG.48]` y **nadie los llamaba**:
+       * buscar `empujarDescuadre` en todo el repo devolvía sólo su propia definición. *Cifra (prod,
+       * sólo lectura, 2026-12-09): de 1,476 pares documento–movimiento, 3 diferían por más de $5 y
+       * sumaban $459,458.00 con impuestos; `finance.findings` tenía 173,295 filas y **cero** de la
+       * familia `caja_*_difiere`.* Y ya estaba escrito: `FASE_LE_LIBRO_DE_EFECTIVO.md:794` decía
+       * literal *«`empujarDescuadre` existe y nadie la llama»*.
+       *
+       * ⚠️ **No se repone en el LOTE, a propósito**, y eso que `[CG.48]` dijo sigue en pie: ahí el
+       * movimiento espeja al ERP, la diferencia es cero **por construcción** y un hallazgo sería
+       * ruido. El lugar es la captura anclada, donde el monto NACE del desglose — `hayConteo`
+       * obliga a las denominaciones tres líneas más abajo, así que un descuadre de acá siempre
+       * tiene billetes declarados detrás.
+       *
+       * ⛔ Y NO frena nada: la regla de Edgar —*el efectivo nunca se rechaza*— manda. Se guarda lo
+       * contado y la diferencia se marca.
+       */
+      if (hayConteo && doc) {
+        const clase: ClaseDescuadre = String(doc.tipo) === 'gasto' ? 'caja_egreso' : 'caja_entrega';
+        const d = evaluarDescuadre(String(doc.origen_ref), Number(doc.monto), monto, clase);
+        if (d.hay) porPublicar.v = { pend: doc as DocumentoDelDescuadre, d, clase };
+      }
 
       // ⚠️ El arqueo se comprueba contra el monto RESUELTO, no contra el que llegó. Si se validara
       // antes (como estaba), un movimiento anclado podría guardarse con un desglose que cuadra
@@ -1575,6 +1636,10 @@ export class CashLedgerService {
     // propósito: avisar de algo que todavía puede revertirse haría que otro capturista viera
     // aparecer un movimiento que nunca existió.
     this.avisarLibro(tenantId);
+    // `[LE.E11.0]` Y recién acá el hallazgo: la transacción ya confirmó, así que lo que se publica
+    // es una diferencia que de verdad quedó en el libro.
+    const pendiente = porPublicar.v;
+    if (pendiente) await this.empujarDescuadre(tenantId, pendiente.pend, pendiente.d, pendiente.clase);
     return creado;
   }
 
