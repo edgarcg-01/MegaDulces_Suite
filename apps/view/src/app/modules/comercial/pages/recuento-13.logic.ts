@@ -62,11 +62,23 @@ function cuantas(unidad: string | null | undefined): string {
   return `${MASCULINAS.has(plural) ? '¿Cuántos' : '¿Cuántas'} ${plural}`;
 }
 
-/** La pregunta del campo de captura. */
-export function pregunta(t: TareaCiega13): string {
+/** La pregunta del campo de captura; `[ICR.R2a]` en la unidad elegida, si la persona eligió otra. */
+export function pregunta(t: TareaCiega13, unidad?: string | null): string {
   if (!t.producto) return '¿Cuántas piezas hay en el nivel? (0 si está vacío)';
   const verbo = t.pide === 'encontrado' ? 'encontraste' : 'hay';
-  return `${cuantas(t.producto.unidad)} ${verbo}?`;
+  return `${cuantas(unidad ?? t.producto.unidad)} ${verbo}?`;
+}
+
+/**
+ * `[ICR.R2a]` Las unidades en que se puede recontar la tarea, la nativa primero. Un servidor anterior no manda la
+ * lista: entonces sólo la nativa (sin botones). Sin nativa, ninguna (el aviso de unidad lo dice). Puro.
+ */
+export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number }[] {
+  const p = t?.producto;
+  const nativa = palabraDeUnidad(p?.unidad);
+  if (!p || !nativa) return [];
+  const otras = (p.unidades ?? []).filter((u) => u.unidad !== nativa && u.factor > 0);
+  return [{ unidad: nativa, factor: 1 }, ...otras];
 }
 
 /** `[ICR.13+13.SIM]` Lo anotado en el barrido, con la unidad en palabras («3 cajas», «1 caja»). */
