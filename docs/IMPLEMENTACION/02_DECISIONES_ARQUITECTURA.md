@@ -5100,6 +5100,12 @@ ticket) y lleva **póliza con acumulados** en el mes del ticket.
    completo ($503,782.14) ya están en una global viva, y de ellos 1,373 tienen `c24` pendiente — clasificar por `c24`
    los habría facturado dos veces. Se convierte sólo el ticket que ninguna factura viva apunta, que cuadra y que tiene
    más de 3 días (la global se captura a lo más 2 días después, en 1,816 de 1,816 de 2026).
+   **Enmienda `[CSU.45]` (Francisco, 2026-12-07: *«el limitante ahora tiene que ser que estén en un corte»*):** la espera
+   de 3 días se retira. El ticket del día se convierte en cuanto su corte de caja está cerrado en Kepler (`[CSU.44]`:
+   efectivo por todo el importe y una sola sesión cerrada con su `UD2301`). Consecuencia: el ticket convertido antes de
+   la global del día sale de ella (la global no ofrece un ticket que una factura viva cubre) y su venta queda en la
+   `UD1201` no fiscal. Abierto: la carrera con una global que alguien está capturando (anexo TF §8e). Falta que Edgar la
+   ratifique con el resto del ADR.
 5. **Se escribe lo mismo que Kepler, en una transacción por ticket:** el folio de `sqliov` (`reservarFolioKepler`), la
    cabecera y los renglones nuevos, el cierre del ticket (`c42` → 0, `c43` → `F`, `kdm2.c24` → 0), la póliza `D` del mes
    (`115` / `401-001` / `205-001` / `205-002`, número MAX+1 del mes y tipo) y los acumulados de `kdc126` con su mayor.
