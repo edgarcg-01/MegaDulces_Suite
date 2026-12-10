@@ -6,7 +6,8 @@
 >
 > **Respuesta: hoy no.** El banco prueba que el efectivo llegó, pero no dice **de qué tienda** es ni **de qué día de
 > venta**, y ninguna regla lo deriva sin adivinar. La Suite puede escribir el cobro y repartirlo entre los cortes ella
-> misma en cuanto la tienda deje esas dos llaves al depositar. **Eso lo decide Edgar (DEF1).**
+> misma en cuanto la tienda deje esas dos llaves al depositar. **Edgar firmó DEF1, opción (a), el 2026-12-10**: la tienda
+> escribe su clave y el día de venta en la referencia del depósito (§3 y §5).
 
 ## 1. Lo medido
 
@@ -55,7 +56,7 @@ puede repartir con su propia regla** (primero el efectivo de cada corte, del arq
 | (b) Una cuenta por tienda | Deposita en la cuenta de su tienda | Sólo la tienda; el día sigue sin salir | Trámite con los bancos |
 | (c) La ficha registrada en la Suite (fase CC) | Sube la foto de la ficha y elige el día | Tienda y día | La tienda sigue interviniendo, aunque ya no teclee en Kepler |
 
-**Recomendación: (a).** Es la única que da las dos llaves sin trámite y sin que la tienda deje de capturar algo en la
+✅ **Firmada (a) por Edgar el 2026-12-10.** Era la recomendada: es la única que da las dos llaves sin trámite y sin que la tienda deje de capturar algo en la
 Suite. Antes de construir, se mide con dos semanas de depósitos que la referencia llega a la descarga de cada banco.
 
 ## 4. Lo que NO se midió
@@ -65,3 +66,36 @@ Suite. Antes de construir, se mide con dos semanas de depósitos que la referenc
 - Qué es la clave de Kepler que no es cuenta de banco (5.9 % del dinero): si es Caja General, su testigo es el libro de
   efectivo (fase LE), no el banco. — NO MEDIDO.
 - Diciembre y otros meses: todo lo de arriba es noviembre. — NO MEDIDO.
+
+## 5. Dónde llega la referencia en cada banco (medido el 2026-12-10)
+
+Prod, sólo lectura: los 2,052 renglones de depósito en efectivo del 1-nov al 9-dic, por banco. La pregunta es si la descarga
+ya trae un campo que teclea quien deposita, porque ahí es donde la Suite leería la llave.
+
+| Banco | ¿La descarga trae algo tecleado al depositar? | Prueba |
+|---|---|---|
+| BBVA, ventanilla y Practicaja | **Sí**, al final del concepto | 88 renglones ya traen un código `C` + 4 dígitos: 65 en ventanilla y 23 en Practicaja |
+| BanBajío | **Sí**, después del importe | 37 renglones traen un código, y uno el nombre de un cliente |
+| Banorte | **Sí**, el campo `REF` | Hoy casi siempre trae `0` o un dígito: existe, pero nadie lo llena |
+| Banamex | El campo existe («Referencia Numérica», «Referencia Alfanumérica») | Vacío en los 57 renglones |
+| Santander, ventanilla y cajero | **No medido**: sólo trae un número del banco | Ningún renglón trae algo que se vea tecleado |
+
+⭐ El código `C` + 4 dígitos que ya aparece en BBVA y BanBajío lo teclea alguien hoy, y llega a la descarga: el camino
+existe. Qué es ese código (¿un cliente que paga a crédito?) — NO MEDIDO; no es el formato de DEF1 y no estorba.
+
+**El formato.** Para que quepa en cualquier campo de referencia, aun en uno que sólo acepte números, la llave va **sólo con dígitos y sin espacios**:
+clave de sucursal (2) + mes (2) + día (2) de la venta. El efectivo de la venta del 2 de diciembre de la 06 se deposita con
+la referencia **`061202`**. El año no hace falta: el depósito llega a más tardar unos días después.
+
+## 6. Lo que sigue
+
+1. **Un depósito de prueba por banco y canal** (Tesorería): ventanilla de BBVA, Practicaja de BBVA, BanBajío, Banorte,
+   Banamex y Santander (ventanilla y cajero), cada uno con su referencia de seis dígitos. Al día siguiente se mide en la
+   descarga dónde quedó. Santander decide si basta (a) o hace falta otra salida para sus cuentas.
+2. **El aviso a las tiendas**, que manda Edgar o Tesorería, cuando los bancos estén probados.
+3. **C1 en la Suite**, sin escribir en Kepler: leer la llave de cada renglón del banco, ligarlo a la tienda y al día, y
+   mostrar en Bancos qué depósito trae llave, cuál no y cuál no cuadra con el efectivo de su arqueo. Escribir el cobro
+   en Kepler (C2) va después, detrás de su interruptor por sucursal y con su ensayo, como la tarjeta.
+
+Mientras la tienda no deposite con la llave, el cobro del efectivo lo sigue tecleando ella en Kepler: nada cambia hasta
+que llegue el primer depósito con referencia.
