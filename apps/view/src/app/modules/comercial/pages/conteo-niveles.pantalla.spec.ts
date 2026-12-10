@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest';
 
 const RETORNO = String.fromCharCode(13);
 const CONTEO = readFileSync(join(__dirname, 'comercial-inventory-count.component.ts'), 'utf8').split(RETORNO).join('');
+/** [ICR.R2b] La cantidad se captura en la pieza de todo el inventario: lo que exigía el campo de Contar se exige ahí. */
+const PIEZA = readFileSync(join(__dirname, '../components/cantidad-contada.component.ts'), 'utf8').split(RETORNO).join('');
 const plantillaDe = (fuente: string): string => {
   const desde = fuente.indexOf('template: ');
   const hasta = fuente.indexOf('  styles: [');
@@ -441,20 +443,35 @@ describe('[ICR.13+13.O5] (T2) si la base del teléfono falla, «Anotar» no se q
 });
 
 /** Auditoría: el Enter del lector no confirma una cantidad, y la cantidad no se recorta al máximo. */
-function afirmarCantidadSegura(fuente: string) {
+function afirmarCantidadSegura(fuente: string, pieza: string = PIEZA) {
   const p = plantillaDe(fuente);
-  expect(p, 'p-inputnumber con [max] recorta un código a 1,000,000 y lo deja entrar').not.toContain('[max]="TOPE_CANTIDAD"');
+  // [ICR.R2b] La cantidad es la pieza, y la pieza no tiene tope: un [max] recorta un código a 1,000,000 y lo deja entrar.
+  expect(p).toContain('<app-cantidad-contada');
+  expect(plantillaDe(pieza), 'la pieza recorta lo tecleado').not.toMatch(/\[max\]|\smax=|maxlength/);
+  // (auditoría R2b) Una sola fuente: la cantidad es el número de lo tecleado. Dos señales a mano dejaban «Anotar 2.5 cja»
+  // activo con el campo diciendo «entero».
+  expect(fuente).toContain('readonly qty = computed(() => numeroDeLaCantidad(this.textoCantidad(), this.admiteDecimalesAhora()));');
+  expect(fuente, 'volvió una cantidad que se fija a mano').not.toMatch(/this\.qty\.set\(/);
+  // Cada tecla del campo llega a onQtyKey: sin eso, el Enter del lector confirma un código como cantidad.
+  expect(p).toContain('(tecla)="onQtyKey($event)"');
+  expect(plantillaDe(pieza)).toContain('(keydown)="tecla.emit($event)"');
   const tecla = metodoDe(fuente, '  onQtyKey(event: KeyboardEvent) {', '  /**');
   expect(tecla).toContain('pareceEscaneoEnCantidad(this.teclasEnCantidad, this.qty())');
   expect(tecla.indexOf('this.codigoEnCantidad()')).toBeLessThan(tecla.indexOf('this.submit()'));
-  // Con lector, el teclado en pantalla no se abre sobre el escaneo.
-  expect(p).toContain("[attr.inputmode]=\"tecladoEnCodigo() ? 'text' : 'none'\"");
+  // Con lector, el teclado en pantalla no se abre sobre el escaneo ([ICR.PB.4e]: el botón «SKU» abre el numérico).
+  expect(p).toContain("[attr.inputmode]=\"tecladoNumerico() ? 'numeric' : tecladoEnCodigo() ? 'text' : 'none'\"");
+  // [ICR.Z1.21] Con el teclado de la app, el campo de cantidad no abre el del teléfono.
+  expect(p).toContain('[tecladoDelSistema]="!tecladoApp()"');
+  expect(plantillaDe(pieza)).toContain("!tecladoDelSistema() ? 'none'");
 }
 
 describe('[ICR.Z1.3] criterios de Edgar: lector, cantidad y teclado', () => {
   it('la pantalla real', () => afirmarCantidadSegura(CONTEO));
   it('NEGATIVA — volver a poner [max] truena', () => {
-    expect(() => afirmarCantidadSegura(CONTEO.replace('inputStyleClass="ic-input ic-input-qty"', '[max]="TOPE_CANTIDAD"\n inputStyleClass="ic-input ic-input-qty"'))).toThrow();
+    expect(() => afirmarCantidadSegura(CONTEO, PIEZA.replace('<input #campo type="text"', '<input #campo type="text" [max]="1000000"'))).toThrow();
+  });
+  it('NEGATIVA — si el lector deja de llegar a onQtyKey, truena', () => {
+    expect(() => afirmarCantidadSegura(CONTEO.replace('(tecla)="onQtyKey($event)"', ''))).toThrow();
   });
 });
 
@@ -479,9 +496,10 @@ describe('[ICR.Z1.3] el doble toque es modal y no se contesta escaneando', () =>
 /** Contrato §2 filas 5, 9, 11 y 12 y §1 (tableta), y la auditoría del PM. */
 function afirmarContrato(fuente: string) {
   const p = plantillaDe(fuente);
-  // Fila 5: la unidad como botones (radiogroup), «Otra» abre el selector completo.
-  expect(p).toContain('role="radiogroup" aria-label="¿En qué contaste?"');
-  expect(p).toContain('(click)="tocarUnidad(b.unit)"');
+  // Fila 5: la unidad como botones (los de la pieza, [ICR.R2b]), «Otra» abre el selector completo.
+  expect(plantillaDe(PIEZA)).toContain('role="group" aria-label="¿En qué contaste?"');
+  expect(p).toContain('(unidadTocada)="tocarUnidad($event)"');
+  expect(p).toContain('<button ccOtra type="button"');
   expect(p).toContain('@if (otraUnidadAbierta()) {');
   // Fila 9: la tira se oculta con producto en curso (el teclado abierto no la necesita).
   expect(p).toContain('@if (tira().length && !resolved()) {');

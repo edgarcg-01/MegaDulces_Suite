@@ -60,7 +60,7 @@ describe('[ICR.R2a] Recontar en otra unidad', () => {
     TestBed.resetTestingModule();
   });
 
-  it('con caja: elige «Cja de 24», ve «= 48 pza», la pregunta cambia y la unidad viaja', async () => {
+  it('con caja: elige «Cja de 24», ve «2 cja × 24 = 48 pza», la pregunta cambia y la unidad viaja', async () => {
     const f = await montar(tarea(CON_CAJA));
     const caja = f.nativeElement.querySelector('button.cc-unidad[aria-label="Cja de 24 pza"]') as HTMLButtonElement;
     expect(caja).not.toBeNull();
@@ -69,7 +69,8 @@ describe('[ICR.R2a] Recontar en otra unidad', () => {
     expect(caja.getAttribute('aria-pressed')).toBe('true');
     expect(texto(f)).toContain('¿Cuántas cajas hay?');
     await teclear(f, '2');
-    expect(texto(f)).toContain('= 48 pza');
+    // [ICR.R2b] D22: la cuenta en la forma del contrato, la misma que Contar.
+    expect(texto(f)).toContain('2 cja × 24 = 48 pza');
     boton(f, 'Listo')!.click();
     expect(enviado()).toEqual({ cantidad: 2, unidad: 'CJA' });
   });
