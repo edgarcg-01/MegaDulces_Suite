@@ -6,6 +6,8 @@ import { ButtonModule } from 'primeng/button';
 import { TextareaModule } from 'primeng/textarea';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { VisorEvidenciaComponent, type DocEvidencia } from './visor-evidencia.component';
+import { EvidenciaPdfComponent } from './evidencia-pdf.component';
+import { EvidenciaPdfService, urlPdfDelVale } from './evidencia-pdf.service';
 import { parseLocalDate } from '../../../core/utils/mx-date';
 import { puedeIncrustarPdf } from '../../../core/utils/pdf-inline';
 import {
@@ -99,7 +101,8 @@ type DocDelExpediente = DocEvidencia;
 @Component({
   selector: 'app-vale-gasto-peek',
   standalone: true,
-  imports: [CommonModule, RouterLink, ButtonModule, TextareaModule, SidePeekComponent, VisorEvidenciaComponent],
+  imports: [CommonModule, RouterLink, ButtonModule, TextareaModule, SidePeekComponent, VisorEvidenciaComponent, EvidenciaPdfComponent],
+  providers: [EvidenciaPdfService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
   <!-- ── El vale, completo ──────────────────────────────────────────────────── -->
@@ -351,15 +354,19 @@ type DocDelExpediente = DocEvidencia;
           <div class="vp-minis">
             @for (d of docs(); track d.url; let i = $index) {
               <button type="button" class="vp-mini" (click)="verEvidencia(i)" [attr.aria-label]="'Ver ' + d.label + ' en grande'">
-                <span class="vp-mini-img">
+                <span class="vp-mini-img" [class.vp-mini-img-pdf]="d.pdf">
                   @if (d.isPdf && d.incrustarPdf) {
                     <!-- La página entera, ajustada y sin barras. El iframe no recibe el clic: lo recibe el botón. -->
                     <iframe [src]="d.safeUrlVista" [title]="d.label" tabindex="-1" aria-hidden="true" loading="lazy"></iframe>
                   }
-                  @else if (d.isPdf) {
-                    <!-- [GX.112] En táctil el WebView no incrusta PDF (el iframe queda en blanco): se
-                         muestra el tile y al tocarlo se abre en el visor nativo del equipo. -->
-                    <span class="vp-mini-doc"><i class="pi pi-file-pdf" aria-hidden="true"></i><em>PDF · toca para abrir</em></span>
+                  @else if (d.pdf; as pdf) {
+                    @if (open()) {
+                      @defer (on viewport) {
+                        <app-evidencia-pdf [fuente]="pdf" [etiqueta]="d.label" [previa]="true" />
+                      } @placeholder {
+                        <span class="vp-mini-pdf"><i class="pi pi-file-pdf" aria-hidden="true"></i></span>
+                      }
+                    }
                   }
                   @else if (d.esOtro || fallidos().has(d.url)) { <i class="pi pi-file" aria-hidden="true"></i> }
                   @else { <img [src]="d.url" alt="" loading="lazy" (error)="fallo(d.url)" /> }
@@ -548,13 +555,14 @@ type DocDelExpediente = DocEvidencia;
     padding: var(--sp-4); border: 1px dashed var(--border-color); border-radius: var(--r-md); }
   /* [GX.99] Las miniaturas de la evidencia. */
   /* Lado a lado y del alto de una pantalla de panel: todo se ve de un vistazo, sin scroll. */
-  .vp-minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--sp-2); }
-  .vp-mini { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-1); text-align: left; cursor: pointer;
+  .vp-minis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--sp-2); }
+  .vp-mini { display: flex; flex-direction: column; min-width: 0; gap: 4px; padding: var(--sp-1); text-align: left; cursor: pointer;
     border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); font: inherit; color: var(--fg-1); }
   .vp-mini:hover { border-color: var(--action); }
   .vp-mini:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .vp-mini-img { position: relative; height: clamp(10rem, calc(100vh - 39rem), 24rem); display: grid; place-items: center; background: var(--layout-bg);
     border-radius: var(--r-sm); overflow: hidden; color: var(--fg-3); }
+  .vp-mini-img-pdf { height: clamp(14rem, 45dvh, 24rem); }
   /* contain: el archivo ENTERO, sin recortar. */
   .vp-mini-img img { width: 100%; height: 100%; object-fit: contain; }
   .vp-mini-img iframe { width: 100%; height: 100%; border: 0; pointer-events: none; background: var(--card-bg); }
@@ -562,9 +570,7 @@ type DocDelExpediente = DocEvidencia;
     display: grid; place-items: center; background: var(--card-bg); color: var(--fg-2); border: 1px solid var(--border-color); }
   .vp-mini:hover .vp-mini-ver { color: var(--action); border-color: var(--action); }
   .vp-mini-img .pi { font-size: 1.8rem; }
-  .vp-mini-img em { font-style: normal; font-size: var(--fs-nano); }
-  /* [GX.112] El tile de un PDF que no se incrusta (táctil): ícono + «toca para abrir», apilados. */
-  .vp-mini-doc { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--fg-2); }
+  .vp-mini-pdf { display: grid; width: 100%; height: 100%; place-items: center; }
   .vp-mini-t { font-size: var(--fs-xs); }
   .vp-mini .vp-doc-nota { font-size: var(--fs-nano); line-height: 1.3; }
   .vp-mini-ayuda { margin: 0; font-size: var(--fs-xs); color: var(--fg-3); }
@@ -957,6 +963,9 @@ export class ValeGastoPeekComponent {
     return (p.files ?? []).filter((f: ProofFile) => f?.url).map((f: ProofFile) => {
       const role = String(f.role ?? '');
       const isPdf = f.kind === 'pdf' || /\.pdf(\?|$)/i.test(f.url);
+      const incrustarPdf = isPdf ? puedeIncrustarPdf() : undefined;
+      // El almacenamiento nuevo conserva la llave tanto en public_id como en la URL sin firmar.
+      const llave = f.public_id ?? f.url;
       // ⚠️ `kind` sólo dice 'otro' desde `[GX.33]`. Los adjuntos ANTERIORES lo traen como
       // 'image' aunque no lo fueran, así que para ésos sigue valiendo el `(error)` del
       // `<img>`: se pinta el fallo, no se los da por perdidos.
@@ -967,8 +976,12 @@ export class ValeGastoPeekComponent {
         label: role === 'cotizacion' && this.solicitudSuite()?.documento.tipo === 'formato_pago' ? 'Formato de pago de la autoridad' : ARCHIVO_LABEL[role] ?? role ?? 'Archivo',
         url: f.url,
         isPdf,
-        // `[GX.112]` En táctil el WebView no incrusta PDF: se abre en el visor nativo del equipo.
-        incrustarPdf: isPdf ? puedeIncrustarPdf() : undefined,
+        incrustarPdf,
+        pdf: incrustarPdf === false ? {
+          url: f.url,
+          urlApi: urlPdfDelVale(p.id, llave),
+          nombre: f.name || 'Comprobante.pdf',
+        } : undefined,
         esOtro,
         safeUrl: isPdf ? this.sanitizer.bypassSecurityTrustResourceUrl(f.url) : null,
         // `[GX.99]` La vista del panel: la página entera ajustada, sin barras ni panel lateral del lector.
@@ -982,18 +995,8 @@ export class ValeGastoPeekComponent {
   readonly visorAbierto = signal(false);
   readonly visorIndice = signal(0);
   verEvidencia(i: number): void {
-    const d = this.docs()[i];
-    // `[GX.112]` En táctil un PDF no se incrusta ni en la miniatura ni en el visor grande (los dos
-    // son iframe): se abre en el visor nativo del equipo, no un recuadro en blanco. Las imágenes
-    // sí abren el visor de la app, que en celular funciona (acercar, girar, pasar).
-    if (d?.isPdf && d.incrustarPdf === false) { this.abrirAparte(d.url); return; }
     this.visorIndice.set(i);
     this.visorAbierto.set(true);
-  }
-
-  /** Abre el archivo en el visor nativo del equipo (otra pestaña/app). */
-  abrirAparte(url: string): void {
-    try { globalThis.open?.(url, '_blank', 'noopener'); } catch { /* bloqueado: queda «Abrir aparte» del visor */ }
   }
 
   nombreDep(d: DepartamentoDelVale): string { return d.nombre ?? d.clave; }
