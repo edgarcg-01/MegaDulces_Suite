@@ -574,6 +574,8 @@ export interface GastosDelDia {
 import type { ReaperturaPendiente } from '@megadulces/contracts';
 // [PGP.122.23] Cancelar la solicitud: lo que dice cada vale y la lista de quien autoriza.
 import type { CancelacionDecidida, CancelacionDelVale, CancelacionPedida, CancelacionesDeSolicitudes } from '@megadulces/contracts';
+// `[GX.115]` borrar y restaurar un vale repetido.
+import type { ResultadoDeBorrado, ValeBorrado } from '@megadulces/contracts';
 export type { ReaperturaPendiente };
 
 // `[GX.78]` Los filtros del Historial: la misma regla la usa el servidor para el calendario.
@@ -781,6 +783,22 @@ export class ComprobacionesService {
    */
   agregarEvidenciaAdicional(id: string, files: ProofFile[], motivo: string): Observable<{ id: string; agregados: number; files: ProofFile[] }> {
     return this.http.post<{ id: string; agregados: number; files: ProofFile[] }>(`${this.base}/${id}/evidencia-adicional`, { files, motivo });
+  }
+
+  /**
+   * `[GX.115]` Borra un vale repetido que nadie ha revisado, con su porqué. No borra la fila: queda en «Borrados»
+   * y se puede restaurar. Lo pueden el dueño y quien aprueba (lo decide el servidor).
+   */
+  borrar(id: string, motivo: string): Observable<ResultadoDeBorrado> {
+    return this.http.post<ResultadoDeBorrado>(`${this.base}/${id}/borrar`, { motivo });
+  }
+  /** `[GX.115]` Devuelve un vale borrado a «Espera firma», si no hay otro vivo de la misma solicitud. */
+  restaurar(id: string): Observable<ResultadoDeBorrado> {
+    return this.http.post<ResultadoDeBorrado>(`${this.base}/${id}/restaurar`, {});
+  }
+  /** `[GX.115]` El historial de lo borrado: quien aprueba ve todos; el dueño, los suyos. */
+  borrados(): Observable<ValeBorrado[]> {
+    return this.http.get<ValeBorrado[]>(`${this.base}/borrados`);
   }
 
   /** `[GX.29]` El capturista PIDE que le reabran su vale. No lo reabre: deja la solicitud. */
