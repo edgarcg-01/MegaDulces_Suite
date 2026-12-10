@@ -269,7 +269,7 @@ una por una sola sucursal.
 | **2** | **Cambia** su ficha (nombre, RFC, domicilio, teléfono) | Se teclea en Kepler, en una base, a mano. **El camino de cambio en la Suite tiene 0 líneas** | La persona edita en la Suite; la Suite escribe en las nueve o en ninguna (R2), y lo pendiente se ve |
 | **3** | **Alguien lo cambió por fuera**, directo en Kepler | **No nos enteramos** (§7.3, bloqueo B1) | La Suite compara contra su expediente y lo levanta como diferencia para dictaminar |
 | **4** | **Aparece dos veces** (dos claves, un cliente) | `[ALC.6.2]` los lista; nadie los dictamina | Una persona dictamina; la Suite deja la ficha ganadora y marca la otra, **sin fusionar sola** (R3) |
-| **5** | **Se da de baja** o cambia de ruta/zona | Fuera de alcance | Fuera de alcance de este plan; se declara |
+| **5** | **Se da de baja** (o se reactiva) | **No existe**: ni endpoint ni pantalla ni columna. Lo único que se cancela hoy es una *solicitud* de alta que no se va a dar | **Entra al alcance** (Edgar, 2026-12-10, §7.7). No se borra: se cambia de estado, con motivo y reversible, en las nueve |
 
 ### 7.3 Los tres bloqueos duros, medidos hoy
 
@@ -317,6 +317,7 @@ decidir. Hoy no hay ninguno: la ficha de la Suite trae RFC en 8.8 % de los casos
 | **D19** | Un cambio que una base rechaza, ¿se revierte en las demás o queda pendiente? | **Queda pendiente y se ve.** Revertir en ocho bases por una caída deja al cliente peor que antes; lo que R2 prohíbe es *dar por bueno* lo aplicado a medias, no aplicarlo |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**, que ya tiene la llave y ya la usa. 175 clientes vivos a dictaminar, no es una campaña: es trabajo de bandeja |
 | **D22** | ⛔ **¿Las ligas derivadas entran a `commercial.customer_branch_keys`?** | **Medido el 2026-12-09, y el riesgo que la frenaba resultó ser cero.** Sobre 3,268 pedidos de preventa: **3,112 (95.2 %) no cambian**, 137 tampoco (su cliente no tiene liga), y **19 (0.6 %) ganan una clave que hoy no tienen** — los mismos 19 que hoy frena el bloqueo `cliente_de_otra_sucursal`. **Ninguno cambiaría de una clave a otra**, y es estructural: la vista replica la clave de la propia ficha, nunca inventa una. El único riesgo —un pedido que cambiaba el texto por los ceros a la izquierda— se eliminó haciendo que la vista conserve el original. **Recomiendo encender**, empezando por esos 19 y mirando que su documento de Kepler ligue |
+| **D23** | ⛔ **¿Qué impide dar de baja a un cliente?** (§7.7) | **Que el saldo advierta, no que impida.** Medido el 2026-12-10: 1,143 claves sin venta en 12 meses (techo: tickets de 8 de 9 sucursales), **395 deben dinero** y 748 no. Un cliente que cerró y debe es justo el que hay que dejar de surtir |
 | **D21** | Dueño y cierre comprometido de `[ALC.7]` | Sin esto la fase cae sola a ⏸️ por el método §3.0b. Sigue sin dueño desde el 2026-12-03 (es **D16**, aún sin firmar) |
 
 ### 7.6 Cómo se sabe que funcionó
@@ -334,6 +335,50 @@ Cuatro cifras, medidas hoy, que el plan tiene que mover. **Ninguna es una opini�
 Kepler, ni tocar clientes del portal B2B y prospectos (`kdudp`). Siguen fuera, igual que en §6.
 
 ---
+
+### 7.7 El ciclo completo es el mínimo (Edgar, 2026-12-10)
+
+> *«Siempre debemos cumplir con esos objetivos. Al nosotros ser un concentrador debemos llevar el
+> control de todo, que un CRUD siquiera es básico para cualquiera.»*
+
+**Qué lo produjo:** se midió, contra el código y no contra el plan, si el módulo cubre el ciclo de
+una ficha. **No lo cubre, y lo que existe es el CRUD de la *solicitud de alta*, no el del cliente.**
+El controlador tiene 20 caminos —crear la solicitud, verla, cancelarla, escribirla en Kepler,
+ligarla, el crédito—, y sobre una ficha **ya dada de alta** no hay **ninguno** que la cambie ni que
+la baje (`grep` de baja / desactivar / suspender en `libs/commercial` y en las pantallas de
+comercial: **vacío**).
+
+| | El acto, sobre el **cliente** | Hoy, medido | Item |
+|---|---|---|---|
+| **C** | Nace | La pantalla existe, el motor **nunca escribió**: 0 de 109 solicitudes | `[ALC.7.1]` |
+| **R** | Se consulta | Sólo se llega por el problema: la bandeja muestra los **175 que no coinciden**, no los 2,249. **No hay forma de abrir un cliente cualquiera** | `[ALC.7.14]` ⬜ |
+| **U** | Cambia | **Cero endpoints.** Se teclea en Kepler, en una base | `[ALC.7.2]` ⬜ |
+| **D** | Se da de baja | **Cero.** Ni el concepto existe | `[ALC.7.13]` ⬜ |
+
+⭐ **La «D» no es `DELETE`.** Una ficha tiene ventas, cobranza y facturas colgando: borrarla deja
+papeles sin dueño, y la ley 3 ya lo prohíbe. Son **dos actos distintos**: *dar de baja* (estado
+reversible, con motivo, en las nueve) y *fundir* con su duplicado — y de los dos, **fundir ya tiene
+motor** (`GET`/`PUT duplicados`); la baja no tiene nada.
+
+**El tamaño de la baja, medido el 2026-12-10 en `pg-prod` (`system_identifier` 7688376744939610156),
+sólo lectura:**
+
+| | Cuántas | Qué significa |
+|---|---:|---|
+| Claves distintas en el maestro | **3,051** | el universo |
+| Sin una sola venta en 12 meses | **1,143** | ⚠️ **techo, no cuenta**: los tickets cubren **8 de las 9** sucursales (01–08), así que la novena puede estar vendiéndole a algunas |
+| …de ésas, **deben dinero** | **395** | la baja está **impedida** hasta decidir qué pasa con su cartera |
+| …de ésas, **no deben nada** | **748** | candidatas limpias |
+
+Control del instrumento: 707,844 tickets del 2025-01-01 al 2026-12-10, y 1,194 claves con saldo en
+total — las dos fuentes están vivas, así que el 395 no es un cero disfrazado.
+
+**D23 — ⛔ qué impide dar de baja a un cliente.** Es de Edgar: *deber dinero* (395 fichas quedarían
+fuera), *tener pedidos sin surtir*, las dos, o nada y la baja se puede siempre con motivo.
+**Recomendación:** que el saldo **no** impida la baja pero sí la **advierta** en la pantalla —
+un cliente que cerró el negocio y debe es exactamente el que hay que dejar de surtir, y seguir
+vendiéndole porque no se le puede bajar es el defecto, no la protección. Sin esta firma el acto no
+se construye.
 
 ## 8. Bitácora
 
