@@ -3,7 +3,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { MessageService } from 'primeng/api';
 import type { ProductLocationsList } from '@megadulces/contracts';
-import { AlmacenUbicacionesComponent } from './almacen-ubicaciones.component';
+import { AlmacenUbicacionesComponent, resumenDeContenido } from './almacen-ubicaciones.component';
 import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
 import { BinLocationService } from '../bin-location.service';
 import { ComercialService } from '../../comercial/comercial.service';
@@ -172,5 +172,55 @@ describe('[UB.VN.10] el buscador de ubicaciones acepta las palabras en cualquier
     const buscar = await codigos();
     expect(buscar('zzz')).toEqual([]);
     expect(buscar('')).toEqual(['BA051', 'BA052', 'TF011']);
+  });
+});
+
+/**
+ * `[UB.CR.5]` **«Ninguna tiene producto» y «todavía no sé qué tienen» se leen igual.**
+ *
+ * Medido en prod el 2026-12-10: Padre Hidalgo tiene 471 ubicaciones y 466 sin ningún producto
+ * asignado (98.9 %). Esa mitad del almacén no se veía: la lista arranca con `soloConProducto` en
+ * `true`. Quien reparte producto nuevo abre esta pantalla justamente para eso, así que la cifra
+ * va arriba — pero sólo cuando el conteo llegó, porque un cero inventado sobre un almacén que
+ * todavía no cargó dice lo contrario de la verdad (ADR-056).
+ */
+describe('[UB.CR.5] las dos mitades del universo, antes de la lista', () => {
+  it('⛔ NEGATIVA: sin conteo cargado NO publica un cero, declara que no está medido', () => {
+    const [ubic, dentro] = resumenDeContenido(471, 0, false);
+    expect(ubic.value).toBe(471);
+    expect(dentro.value).toBe('sin medir');
+    expect(dentro.state).toBe('no_medido');
+    expect(dentro.stateNote).toBeTruthy();
+    // El cero jamás aparece como cifra cuando no hay medición.
+    expect(resumenDeContenido(471, 0, false).some((m) => m.value === 0)).toBe(false);
+  });
+
+  it('⭐ con conteo, dice las DOS mitades y suman el universo — Padre Hidalgo el 2026-12-10', () => {
+    const [con, sin] = resumenDeContenido(471, 5, true);
+    expect(con.value).toBe(5);
+    expect(sin.value).toBe(466);
+    expect(Number(con.value) + Number(sin.value)).toBe(471);
+    expect(con.sub).toBe('de 471 ubicaciones');
+  });
+
+  it('marca la mitad vacía sólo cuando es la mayoría', () => {
+    expect(resumenDeContenido(471, 5, true)[1].tone).toBe('warn');
+    expect(resumenDeContenido(10, 8, true)[1].tone).toBeUndefined();
+  });
+
+  it('⛔ NEGATIVA: ningún rótulo promete lugar — no existe el dato de capacidad', () => {
+    const textos = [...resumenDeContenido(471, 5, true), ...resumenDeContenido(471, 0, false)]
+      .flatMap((m) => [m.label, m.sub ?? '', m.stateNote ?? '', String(m.value)])
+      .join(' ')
+      .toLowerCase();
+    expect(textos).not.toContain('lugar libre');
+    expect(textos).not.toContain('hay lugar');
+    expect(textos).not.toContain('cabe');
+    expect(textos).not.toContain('capacidad');
+    expect(textos).not.toContain('disponible');
+  });
+
+  it('⛔ NEGATIVA: nunca cuenta negativo si llegaran más con producto que ubicaciones', () => {
+    expect(resumenDeContenido(3, 5, true)[1].value).toBe(0);
   });
 });

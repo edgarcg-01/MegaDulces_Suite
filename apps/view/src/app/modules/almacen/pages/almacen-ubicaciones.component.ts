@@ -33,6 +33,7 @@ import { ScanFieldComponent } from '../anden/components/scan-field.component';
 import { elegirAlmacen, guardarAlmacenPreferido } from '../shared/almacen-preferido';
 import { AndenCartelComponent, CartelUbicacion } from '../anden/components/anden-cartel.component';
 import { UsoService } from '../../../core/services/uso.service';
+import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 
 /** Una ubicación con lo que la pantalla deriva para poder ordenarla y filtrarla. */
 interface UbicacionFila extends WarehouseBin {
@@ -73,13 +74,56 @@ interface UbicacionFila extends WarehouseBin {
  * escaneo. Si el mismo código existe en dos bodegas se muestran las dos y
  * desempata la persona; si no existe, se ofrece crearlo ahí mismo.
  */
+
+/**
+ * `[UB.CR.5]` **Las dos mitades del universo, dichas antes de la lista** (decisión D11, opción a).
+ *
+ * El acto de esta pantalla es *ver qué hay dentro de un rack*, y quien asigna la abre cuando llega
+ * producto nuevo. Hasta ahora abría con la lista cruda y con `soloConProducto` en `true`, así que
+ * **la mitad vacía del almacén no se veía**: medido en prod el 2026-12-10, Padre Hidalgo tiene 471
+ * ubicaciones y **466 sin ningún producto asignado** (98.9 %). Esa es la cifra que quien reparte
+ * producto nuevo necesita, y era la única que la pantalla no decía.
+ *
+ * ⛔ Lo que NO puede decir, y por eso no lo dice: **«aquí hay lugar»**. No existe ninguna columna de
+ * capacidad de una ubicación, así que «sin nada asignado» y «cabe algo» no son lo mismo y confundirlos
+ * sería afirmar lo que no se sabe (ley 12). El rótulo habla de lo ASIGNADO, que es lo que sí consta.
+ *
+ * ⛔ Y si el conteo por código todavía no llegó (`medido: false`), no se publica un cero: «ninguna
+ * tiene producto» y «todavía no sé qué tienen» se leen igual y significan lo contrario — el mismo
+ * defecto que ADR-056 nombra. `productosDe()` ya devuelve `null` en ese caso; esto lo respeta.
+ */
+export function resumenDeContenido(ubicaciones: number, conProducto: number, medido: boolean): MetricStripItem[] {
+  if (!medido) {
+    return [
+      { label: 'Ubicaciones', value: ubicaciones, sub: 'en este almacén' },
+      {
+        label: 'Qué tienen dentro',
+        value: 'sin medir',
+        format: 'text',
+        state: 'no_medido',
+        stateNote: 'Todavía no llegó el conteo de productos por ubicación, así que no hay con qué decir cuáles tienen algo asignado y cuáles no.',
+      },
+    ];
+  }
+  const sinNada = Math.max(0, ubicaciones - conProducto);
+  return [
+    { label: 'Con producto asignado', value: conProducto, sub: `de ${ubicaciones} ubicaciones` },
+    {
+      label: 'Sin nada asignado',
+      value: sinNada,
+      tone: sinNada > conProducto ? 'warn' : undefined,
+      sub: 'nadie les asignó un producto',
+    },
+  ];
+}
+
 @Component({
   selector: 'app-almacen-ubicaciones',
   standalone: true,
   imports: [
     CommonModule, FormsModule, ButtonModule, TableModule, TagModule, SelectModule,
     InputTextModule, DialogModule, ToastModule, ProductSearchComponent, LoadStateComponent,
-    ScanFieldComponent, AndenCartelComponent,
+    ScanFieldComponent, AndenCartelComponent, MetricStripComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,7 +134,7 @@ interface UbicacionFila extends WarehouseBin {
       <header class="surf-page-head">
         <div class="surf-page-head-text">
           <h1>Ubicaciones</h1>
-          <p class="surf-page-sub">Qué hay en cada rack o tarima, y qué falta por acomodar</p>
+          <p class="surf-page-sub">Qué hay dentro de cada rack o tarima</p>
         </div>
         <div class="ub-head-actions">
           <p-select [options]="warehouseOptions()" [(ngModel)]="warehouseId" optionLabel="label"
@@ -100,6 +144,10 @@ interface UbicacionFila extends WarehouseBin {
           </button>
         </div>
       </header>
+
+      <!-- [UB.CR.5] Las dos mitades del universo, antes de la lista. La de «sin nada asignado» es
+           la que no se veía: arranca filtrada fuera, y en Padre Hidalgo son 466 de 471. -->
+      <app-metric-strip [items]="resumen()" ariaLabel="Qué hay dentro de las ubicaciones" />
 
       <!-- ── Escaneá el rack: la pregunta más frecuente de la bodega ──────── -->
       <section class="surf-card ub-scan">
@@ -860,6 +908,14 @@ export class AlmacenUbicacionesComponent implements OnInit {
       .filter((b) => (m.get(b.code.toUpperCase()) ?? 0) > 0)
       .sort((a, b) => (m.get(b.code.toUpperCase()) ?? 0) - (m.get(a.code.toUpperCase()) ?? 0));
   });
+
+  /**
+   * `[UB.CR.5]` Las dos mitades del universo, antes de la lista. `conteoPorCodigo()` vacío es
+   * «todavía no sé», no «ninguna tiene»: es la misma guarda que ya hace `productosDe()`.
+   */
+  readonly resumen = computed(() =>
+    resumenDeContenido(this.ubicacionesReales().length, this.conProducto().length, this.conteoPorCodigo().size > 0),
+  );
 
   /** `[UB.RF.38]` Mostrar sólo las que tienen producto (por omisión) o todas, con su conteo dicho. */
   readonly soloConProducto = signal(true);
