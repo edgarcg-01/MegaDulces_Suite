@@ -1213,6 +1213,10 @@ export const CRON_JOBS: CronCfg[] = [
   // esté, el tablero dice «declarado y nunca reportó» / «NO MEDIDO» — que es la verdad. 6 h de
   // corrida porque la primera subida es el repositorio entero (~50 GB).
   { key: 'respaldo_fuera',      label: 'Copia fuera de md (R2, cifrada)', cadence: 'diario 01:30 (md)', warnH: 26, critH: 50, maxRunH: 6 },
+  // [OPS.OFF.9] El WAL a R2 AL MOMENTO (contenedor `wal-a-r2` del pod `backup`): sin él, R2 restaura la
+  // base de ANOCHE. Late a lo más cada 60 s cuando sube un segmento, y `pg-prod` archiva por lo menos uno
+  // cada 300 s (`archive_timeout`): 15 min callado ya es raro, 1 h es que no está subiendo nada.
+  { key: 'wal_a_r2',            label: 'WAL a R2 al momento (cifrado)', cadence: 'continuo, por evento (md)', warnH: 0.25, critH: 1, maxRunH: 0.5 },
   // ── [NORM.3] EL FACT DE VENTA, AHORA CON UN EMISOR POR LLAVE ────────────────────────────────
   // Hasta el 2026-09-23 esta llave la escribían DOS carriles con ventanas distintas (`livefast`
   // @60 s = 2 días · `nightly` @03:00 = 13 meses) y, por la regresión de env de [VL.4], también

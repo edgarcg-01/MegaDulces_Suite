@@ -29,6 +29,13 @@
 #    El despliegue construye y publica las imágenes `base-*` que falten en el registro, pero NO
 #    aplica este archivo (`migracion: preparado`): se aplica a mano.
 #
+# ⭐⭐ `[OPS.OFF.9]` 2026-12-10 — base-148803bb7ee6 → base-5aba1896e82c: un SEGUNDO contenedor, `wal-a-r2`,
+#    sube cada segmento de WAL a R2 en cuanto pgBackRest lo archiva (`ops/prod/wal-a-r2.sh`, por evento
+#    de `inotifywait`), en vez de esperar a la copia de la 01:30. Sin esto, si muere el disco de `md`, R2
+#    restaura la base de ANOCHE. Lee el repositorio en SÓLO LECTURA y no toca `pg-prod`.
+#    ⚠️ Aplicar DE NOCHE (después de las 21:00, sin tope de subida) y FUERA de 21:55–01:00 por el
+#    candado de arriba: al arrancar pone al día hasta 26 h de WAL (varios GB).
+#
 # ⭐ `[OPS.OFF.4]` 2026-12-08 — base-80fc78799219 → base-526730bb92c1: `offsite-sync.sh` cambia el host
 #    `pg-ods` (sólo existe en `ingesta`) por `pgvector-md` antes de volcar `kepler_consolidado`.
 #
@@ -76,7 +83,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: backup
-          image: localhost:5000/trade-prod-backup:base-148803bb7ee6
+          image: localhost:5000/trade-prod-backup:base-5aba1896e82c
           imagePullPolicy: IfNotPresent
           env:
             - { name: TZ, value: America/Mexico_City }
@@ -93,6 +100,21 @@ spec:
             - { name: garage,    mountPath: /garage-md,     readOnly: true }
           resources:
             requests: { memory: "256Mi", cpu: "100m" }
+        # `[OPS.OFF.9]` El WAL a R2 al momento. Misma imagen; si se cae, k3s lo reinicia y al arrancar
+        # se pone al día. Repositorio en SÓLO LECTURA: este contenedor nunca escribe en `md`.
+        - name: wal-a-r2
+          image: localhost:5000/trade-prod-backup:base-5aba1896e82c
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "/usr/local/bin/wal-a-r2.sh"]
+          env:
+            - { name: TZ, value: America/Mexico_City }
+          volumeMounts:
+            - { name: ingestenv, mountPath: /secrets/ingest.env, readOnly: true }
+            - { name: repo,      mountPath: /var/lib/pgbackrest, readOnly: true }
+            - { name: fuera,     mountPath: /secrets-fuera, readOnly: true }
+          resources:
+            requests: { memory: "64Mi", cpu: "50m" }
+            limits:   { memory: "512Mi" }
       volumes:
         - name: ingestenv
           hostPath: { path: /home/superoot/secrets/ingest.env, type: File }
