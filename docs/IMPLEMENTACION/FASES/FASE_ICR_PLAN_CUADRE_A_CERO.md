@@ -1,40 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 94 KB, 998 líneas, 28 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_PLAN_CUADRE_A_CERO.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 40 | 133 | 7 | Fase ICR — Inventario físico total con «cuadre a cero»: qué se busca, cómo se construye y cuándo está terminad |
-| 134 | 149 | 2 | Por qué, en nueve datos |
-| 150 | 163 | 1 | Qué NO incluye |
-| 164 | 179 | 1 | Las nueve etapas |
-| 180 | 198 | 2 | Etapa 0 · Reglas madre |
-| 199 | 220 | 2 | Etapa 1 · Planeación (4 a 2 semanas antes) |
-| 221 | 241 | 2 | Etapa 2 · Preparación física (2 semanas a 1 día antes) |
-| 242 | 259 | 1 | Etapa 3 · Corte (la hora cero) |
-| 260 | 288 | 3 | Etapa 4 · Conteo |
-| 289 | 317 | 3 | Etapa 5 · Cobertura, recuento dirigido y muestra (antes de liberar a la cuadrilla) |
-| 318 | 344 | 2 | Etapa 6 · Conciliación: cero diferencias sin explicar (mismo día o al siguiente) |
-| 345 | 366 | 2 | Etapa 7 · Ajuste y cierre contable y fiscal (día +1 a +10) |
-| 367 | 395 | 3 | Etapa 8 · Indicadores y lecciones (antes de 14 días, y cada trimestre) |
-| 396 | 420 | 2 | 9. Errores típicos y la etapa que los previene |
-| 421 | 435 | 1 | 10. Lo que no tiene evidencia (y cómo se va a medir) |
-| 436 | 448 | 1 | 11. Cómo se va a expandir este plan |
-| 449 | 490 | 3 | 12. Cómo se construye: Claude de PM, agentes de desarrollo |
-| 491 | 540 | 4 | 13. Cómo se evalúa una interfaz de esta fase |
-| 541 | 709 | 14 | 14. Capa 2 · Construcción por capas: la opción C y lo que falló |
-| 710 | 740 | 3 | 15. Dos principios que atraviesan todo el trabajo |
-| 741 | 768 | 3 | 16. Capa 3 · Usuarios e interfaces (resumen y decisiones del PM) |
-| 769 | 803 | 5 | 17. Capa 4 · Diseño por usuario (resumen y decisiones del PM) |
-| 804 | 893 | 11 | 18. Las preguntas de Edgar del 2026-12-01, y dónde se resuelven |
-| 894 | 942 | 3 | 19. Cuántos supervisores y qué hacen (Edgar, 2026-12-01) |
-| 943 | 969 | 2 | 20. Decisiones |
-| 970 | 984 | 2 | 21. Riesgos y bloqueos |
-| 985 | 1019 | 2 | 22. Definición de terminado |
-| 1020 | 1038 | 7 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Inventario físico total con «cuadre a cero»: qué se busca, cómo se construye y cuándo está terminado

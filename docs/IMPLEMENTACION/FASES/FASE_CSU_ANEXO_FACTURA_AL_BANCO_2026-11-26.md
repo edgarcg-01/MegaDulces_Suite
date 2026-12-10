@@ -1,31 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 90 KB, 975 líneas, 19 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_FACTURA_AL_BANCO_2026-11-26.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 31 | 67 | 3 | Fase CSU · Anexo FB — De la factura al banco |
-| 68 | 96 | 2 | 1. En una pantalla |
-| 97 | 164 | 5 | 2. El universo medido (1 al 25-nov-2026) |
-| 165 | 174 | 1 | 3. Lo que creíamos y cayó |
-| 175 | 185 | 1 | 4. Decisiones a firmar |
-| 186 | 195 | 1 | 5. Qué NO incluye |
-| 196 | 205 | 1 | 6. El orden |
-| 206 | 574 | 35 | 7. Las capas y sus items |
-| 575 | 582 | 1 | 8. Riesgos y bloqueos |
-| 583 | 592 | 1 | 9. DoD |
-| 593 | 642 | 10 | 10. Prueba visual de la pantalla de hoy — criterios de CSU.31/32 (2026-11-27) |
-| 643 | 700 | 5 | 11. CSU.31 — el diseño, antes de la plantilla (2026-11-27) |
-| 701 | 767 | 6 | 12. CSU.32 — el diseño, antes de la plantilla (2026-11-29) |
-| 768 | 793 | 3 | 13. CSU.26–31 verificado en prod (2026-11-30) |
-| 794 | 846 | 4 | 14. CSU.34 — el trazo, antes de la plantilla (2026-11-30) |
-| 847 | 868 | 1 | 15. CSU.33 — la lista no espera a la llegada (2026-12-01) |
-| 869 | 903 | 3 | 15b. CSU.33 medido en prod (2026-12-04) |
-| 904 | 948 | 3 | 15c. CSU.33b — que la tabla no se mueva (2026-12-04) |
-| 949 | 1006 | 6 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase CSU · Anexo FB — De la factura al banco

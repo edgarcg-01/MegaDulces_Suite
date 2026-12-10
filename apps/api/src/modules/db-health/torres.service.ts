@@ -363,7 +363,7 @@ export class TorresService {
     }
     atender.push({ clave: 'errores-app', que: 'Errores de la aplicación', porque: 'No hay fuente de excepciones por endpoint: falta confirmar si Sentry está prendido en producción', estado: 'no_medido', texto_estado: 'no medido', desde: null, dueno: null, alerta_id: null, vista: false });
 
-    const respaldos = this.carril('respaldos', 'Respaldos', ['backup_prod', 'pgbackrest_backup', 'respaldo_fuera'].map(por).filter((x): x is SourceHealth => !!x));
+    const respaldos = this.carril('respaldos', 'Respaldos', ['backup_prod', 'pgbackrest_backup', 'respaldo_fuera', 'wal_a_r2'].map(por).filter((x): x is SourceHealth => !!x));
     const conteo = (e: EstadoSenal) => fuentes.filter((s) => ESTADO_DE[s.status] === e).length;
     const fallasSuite = conteo('falla');
     const carriles: CarrilTorre[] = [

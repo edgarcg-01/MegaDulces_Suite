@@ -63,3 +63,31 @@ export function sucursalesPendientes(servidores: readonly { servidor: string; es
   );
   return SUCURSALES_QUE_EXIGEN.filter((s) => !quedo.has(s));
 }
+
+/**
+ * `[ALC.7.17]` **Las bases que acaban de demostrar que están vivas**: las que respondieron algo,
+ * aunque sea que la ficha ya estaba. Una base que rechazó por no tener conexión no entra.
+ *
+ * Se usa para el reintento por EVENTO: el alta que termina bien es la prueba más fresca de qué
+ * servidores contestan hoy.
+ */
+export function basesVivas(servidores: readonly { servidor: string; estado: EstadoServidorAlta }[]): string[] {
+  return servidores
+    .filter((s) => RESULTADOS_QUE_QUEDAN.includes(RESULTADO_EN_BANDEJA[s.estado]))
+    .map((s) => s.servidor);
+}
+
+/**
+ * `[ALC.7.17]` **Si reintentar ahora puede cambiar algo.**
+ *
+ * ⛔ Reintentar contra una base que acaba de fallar no es gratis: ocupa el candado de escritura de
+ * la solicitud, suma un intento a la bandeja y vuelve a fallar. Sólo vale la pena si **al menos una**
+ * de las sucursales que le faltan es de las que acaban de contestar.
+ *
+ * Devolver `false` no es «ya está»: es «todavía no, y por eso no se gasta el intento».
+ */
+export function valeLaPenaReintentar(pendientes: readonly string[], vivas: readonly string[]): boolean {
+  if (!pendientes.length) return false;
+  const viva = new Set(vivas);
+  return pendientes.some((s) => viva.has(s));
+}

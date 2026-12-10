@@ -1,0 +1,548 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
+import { SelectModule } from 'primeng/select';
+import { InputTextModule } from 'primeng/inputtext';
+import { DialogModule } from 'primeng/dialog';
+import { CheckboxModule } from 'primeng/checkbox';
+import { ToastModule } from 'primeng/toast';
+import { MessageService } from 'primeng/api';
+import { coincideBusqueda } from '@megadulces/ui-web';
+import { Permission } from '../../../core/constants/permissions';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { motivoHttp } from '../shared/http-motivo';
+import {
+  SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpRow,
+} from '../seguimiento/seguimiento.api';
+import {
+  cantidad, cantidadConSigno, coincide, conteos, diaYHora, dinero, filtrar, lineaDePersona, nombreDeUnidad, personas, resultado, resumen,
+  textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
+} from '../seguimiento/seguimiento.logic';
+
+/**
+ * ⭐⭐ `[ICR.SEG.4]` **Seguimiento del inventario — la pantalla de Prevención** (C3 del plan del seguimiento; tipo
+ * `detalle`: «¿cómo va la lista de este inventario?»).
+ *
+ * Edgar, 2026-12-10: «Prevención únicamente necesita ver el seguimiento de sus diferencias: cuadra o no cuadra. Una
+ * tabla con el orden de los productos por la fórmula (valor y diferencia), producto, UxC, sistema, conteo, diferencia
+ * y la rectificación; si es diferencia o mal conteo; al dar clic a un producto, dónde dice que está y los datos
+ * necesarios. La ubicación sólo al hacer clic. Lo que dice la sucursal que encontró. El estado de las dos personas.»
+ *
+ * Arriba, la respuesta (cuántos van y qué fueron); luego quién cuenta y cuánto lleva; abajo, la evidencia. El orden de la
+ * tabla lo pone el servidor (lo que no se pudo medir primero, luego el valor de la diferencia). La rectificación todavía
+ * no se escribe en Kepler desde aquí: se ve, y Prevención decide.
+ */
+@Component({
+  selector: 'app-almacen-seguimiento',
+  standalone: true,
+  imports: [FormsModule, RouterLink, TableModule, ButtonModule, SelectModule, InputTextModule, DialogModule, CheckboxModule, ToastModule,
+    LoadStateComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent],
+  providers: [MessageService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <p-toast></p-toast>
+    <div class="sg-cabeza">
+      @if (opcionesDeLista().length > 1) {
+        <p-select [options]="opcionesDeLista()" optionLabel="label" optionValue="value" [ngModel]="countId()" (ngModelChange)="elegirLista($event)"
+                  appendTo="body" inputId="sg-lista" ariaLabel="Inventario" class="sg-elegir"></p-select>
+      } @else if (lista(); as l) {
+        <h2 class="sg-lista">{{ l.list.warehouse || 'Sucursal sin nombre' }} · {{ l.list.folio }}</h2>
+      }
+      @if (cargadoEn(); as c) { <app-freshness-pill measures="fetch" [since]="c" [staleAfterSec]="300"></app-freshness-pill> }
+      <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="cargando()" (click)="recargar()">
+        <span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span>
+      </button>
+    </div>
+
+    @if (puedeGestionar()) {
+      @for (f of sinLista(); track f.count_id) {
+        <div class="sg-aviso" role="status">
+          <span>El inventario <b>{{ f.folio }}</b> de {{ f.warehouse || 'una sucursal' }} se cerró sin lista.</span>
+          <button pButton type="button" size="small" severity="secondary" [disabled]="sembrando() === f.count_id" [loading]="sembrando() === f.count_id"
+                  (click)="sembrar(f.count_id)"><span class="p-button-label">Crear lista</span></button>
+        </div>
+      }
+    }
+    @if (avisoSiembra(); as a) {
+      <p class="sg-aviso" role="status">{{ a.texto }} @if (a.reglas) { <a routerLink="/admin/definiciones">Ver las reglas</a> }</p>
+    }
+
+    <app-load-state [loading]="cargando() && !lista()" [error]="error()" [isEmpty]="!!bandeja() && !bandeja()!.lists.length"
+                    emptyIcon="pi-check-circle" emptyTitle="No hay seguimientos abiertos"
+                    emptyHint="Se abre uno cuando un inventario 13+13 se cierra con ajuste." (retry)="recargar()">
+      @if (lista(); as l) {
+        <p class="sg-resumen" aria-live="polite">{{ textoResumen() }}</p>
+
+        <div class="sg-personas">
+          <ul aria-label="Quién cuenta">
+            @for (p of estadoDePersonas(); track p.user_id) {
+              <li>
+                <span>{{ linea(p) }}</span>
+                @if (puedeGestionar() && l.list.status === 'abierta' && p.pendientes && otraPersona(p); as o) {
+                  <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="designando()"
+                          (click)="pasar(p, o)"><span class="p-button-label">Pasar sus {{ p.pendientes }} a {{ o.name }}</span></button>
+                }
+              </li>
+            } @empty {
+              <li class="sg-tenue">Nadie designado todavía.</li>
+            }
+          </ul>
+          @if (puedeGestionar() && l.list.status === 'abierta') {
+            <button pButton type="button" [severity]="l.list.assignees.length ? 'secondary' : undefined" [outlined]="!!l.list.assignees.length"
+                    (click)="abrirDesignar()">
+              <span class="p-button-icon p-button-icon-left pi pi-users" aria-hidden="true"></span>
+              <span class="p-button-label">{{ l.list.assignees.length ? 'Cambiar personas' : 'Designar personas' }}</span>
+            </button>
+          }
+        </div>
+
+        <div class="sg-filtros">
+          <app-segmented [options]="filtros()" [value]="filtro()" (valueChange)="filtro.set($any($event))" ariaLabel="Qué productos ver"></app-segmented>
+          <input pInputText type="search" class="sg-buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
+                 placeholder="SKU o nombre" aria-label="Buscar producto" enterkeyhint="search" autocomplete="off" />
+        </div>
+
+        <p-table [value]="visibles()" selectionMode="single" dataKey="task_id" size="small" [rowHover]="true"
+                 [paginator]="visibles().length > tam" [rows]="tam"
+                 class="surf-table surf-table--plain surf-table--sticky dt-stack" (onRowSelect)="abrir($any($event).data)" (onRowUnselect)="abrir($any($event).data)">
+          <ng-template #header>
+            <tr>
+              <th>Producto</th>
+              <th class="comm-num">UxC</th>
+              <th class="comm-num">Sistema</th>
+              <th class="comm-num">Conteo</th>
+              <th class="comm-num">Encontró</th>
+              <th class="comm-num">Diferencia</th>
+              <th class="comm-num">Rectificación</th>
+              <th>Resultado</th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-r>
+            <tr [pSelectableRow]="r">
+              <td class="dt-id" data-label="Producto" role="cell">
+                <span class="sg-prod">{{ r.name || 'Producto sin nombre' }}</span>
+                <span class="sg-sku">{{ r.sku || '—' }}@if (r.kind === 'buscar') { · no se encontró en el inventario }</span>
+              </td>
+              <td class="comm-num dt-num" data-label="UxC" role="cell">{{ uxcDe(r) }}</td>
+              <td class="comm-num dt-num" data-label="Sistema" role="cell">{{ cant(r.expected_qty, r.unit_base) }}</td>
+              <td class="comm-num dt-num" data-label="Conteo" role="cell">{{ cant(r.counted_qty, r.unit_base) }}</td>
+              <td class="comm-num dt-num sg-fuerte" data-label="Encontró" role="cell">{{ cant(r.recount?.quantity, r.unit_base) }}</td>
+              <td class="comm-num dt-num" data-label="Diferencia" role="cell">
+                <span>{{ signo(r.variance_qty, r.unit_base) }}</span>
+                <span class="sg-tenue sg-bloque">{{ pesos(r.variance_value) }}</span>
+              </td>
+              <td class="comm-num dt-num" data-label="Rectificación" role="cell">
+                <span class="sg-fuerte">{{ signo(r.rectification, r.unit_base) }}</span>
+                @if (r.rectification_value != null) { <span class="sg-tenue sg-bloque">{{ pesos(r.rectification_value) }}</span> }
+              </td>
+              <td data-label="Resultado" role="cell">
+                @let x = res(r);
+                <span class="sg-res"><i [class]="'pi ' + x.icono" aria-hidden="true"></i> {{ x.texto }}</span>
+                @if (x.detalle) { <span class="sg-tenue sg-bloque">{{ x.detalle }}</span> }
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template #emptymessage>
+            <tr><td colspan="8" class="sg-tenue">Ningún producto con este filtro.</td></tr>
+          </ng-template>
+        </p-table>
+        <p class="sg-pie">Mostrando {{ visibles().length }} de {{ cuantos().todos }} productos, de mayor a menor valor de la diferencia del inventario. Montos sin IVA.</p>
+      }
+    </app-load-state>
+
+    <app-side-peek [open]="!!abierta()" (openChange)="$event ? null : cerrar()" [width]="560"
+                   [title]="abierta()?.name || abierta()?.sku || ''" [subtitle]="subtituloFicha()">
+      @if (abierta(); as r) {
+        @if (errorFicha(); as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+        <section class="sg-sec" aria-labelledby="sg-dice">
+          <h3 id="sg-dice" class="sg-h">Lo que dice la sucursal</h3>
+          @if (r.recount; as c) {
+            <dl class="sg-datos">
+              <dt>Encontró</dt><dd>{{ cant(c.quantity, r.unit_base) }}@if (c.unit && c.unit !== r.unit_base && c.typed_quantity != null) { <span class="sg-tenue"> ({{ cant(c.typed_quantity, c.unit) }})</span> }</dd>
+              <dt>En</dt><dd>{{ c.found_bin || '—' }}</dd>
+              <dt>Quién</dt><dd>{{ c.counted_by.name || '—' }}</dd>
+              <dt>Cuándo</dt><dd>{{ hora(c.counted_at) }}</dd>
+            </dl>
+          } @else {
+            <p class="sg-tenue">Todavía no lo cuentan.@if (r.owner?.name) { Lo tiene {{ r.owner!.name }}. }</p>
+          }
+        </section>
+        <section class="sg-sec" aria-labelledby="sg-mapa">
+          <h3 id="sg-mapa" class="sg-h">Dónde dice que está</h3>
+          <p>{{ r.map_bins.length ? r.map_bins.join(' · ') : 'Sin ubicación en el mapa' }}</p>
+          @if (r.counted_bins.length) { <p class="sg-tenue">En el inventario se contó en {{ r.counted_bins.join(' · ') }}.</p> }
+          @if (ficha(); as f) {
+            @if (f.counted_by.length) { <p class="sg-tenue">Lo contaron: {{ nombres(f.counted_by) }}.</p> }
+          }
+        </section>
+        <section class="sg-sec" aria-labelledby="sg-cuentas">
+          <h3 id="sg-cuentas" class="sg-h">Las cuentas, en {{ unidad(r.unit_base) }}</h3>
+          <dl class="sg-datos sg-datos--num">
+            <dt>Sistema al corte</dt><dd>{{ cant(r.expected_qty, r.unit_base) }}</dd>
+            <dt>Inventario</dt><dd>{{ cant(r.counted_qty, r.unit_base) }}</dd>
+            <dt>Encontró la sucursal</dt><dd>{{ cant(r.recount?.quantity, r.unit_base) }}</dd>
+            <dt>Kepler al recontar</dt><dd>{{ cant(r.recount?.kepler_at_recount, r.unit_base) }}</dd>
+            <dt>Diferencia del inventario</dt><dd>{{ signo(r.variance_qty, r.unit_base) }} · {{ pesos(r.variance_value) }}</dd>
+            <dt>Rectificación</dt><dd>{{ signo(r.rectification, r.unit_base) }}@if (r.rectification_value != null) { · {{ pesos(r.rectification_value) }} }</dd>
+            <dt>Costo unitario sin IVA</dt><dd>{{ pesos2(r.unit_cost) }}</dd>
+          </dl>
+        </section>
+        @if (ficha(); as f) {
+          @if (f.excluded.length) {
+            <section class="sg-sec" aria-labelledby="sg-no">
+              <h3 id="sg-no" class="sg-h">No pueden contarlo</h3>
+              <p class="sg-tenue">{{ nombres(f.excluded) }}: lo contaron en el inventario.</p>
+            </section>
+          }
+          @if (f.history.length) {
+            <section class="sg-sec" aria-labelledby="sg-hist">
+              <h3 id="sg-hist" class="sg-h">Qué pasó</h3>
+              <ol class="sg-hist">@for (h of f.history; track $index) { <li>{{ h }}</li> }</ol>
+            </section>
+          }
+        } @else if (!errorFicha()) {
+          <p class="sg-tenue"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando quién lo contó…</p>
+        }
+        @if (lista(); as l) {
+          <a class="sg-liga" [routerLink]="['/almacen/inventory/sessions', l.list.count_id, 'trece']">Ver el inventario {{ l.list.folio }}</a>
+        }
+      }
+    </app-side-peek>
+
+    <p-dialog [visible]="dialogo()" (visibleChange)="$event || cerrarDesignar()" [modal]="true" header="Designar personas"
+              [style]="{ width: '34rem', maxWidth: '96vw' }" [dismissableMask]="true">
+      <p class="sg-tenue">Elige hasta dos personas.</p>
+      <input pInputText type="search" class="sg-buscar sg-ancho" [ngModel]="buscaPersona()" (ngModelChange)="buscaPersona.set($event)"
+             placeholder="Nombre" aria-label="Buscar persona" autocomplete="off" />
+      @if (errorCandidatos(); as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+      @if (!candidatos() && !errorCandidatos()) { <p class="sg-tenue"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Cargando personas…</p> }
+      <ul class="sg-candidatos" aria-label="Personas">
+        @for (c of candidatosVisibles(); track c.user_id) {
+          <li>
+            <p-checkbox [binary]="true" [inputId]="'sg-c-' + c.user_id" [ngModel]="elegidas().includes(c.user_id)"
+                        [disabled]="!elegidas().includes(c.user_id) && elegidas().length >= 2" (ngModelChange)="alternar(c.user_id, $event)"></p-checkbox>
+            <label [for]="'sg-c-' + c.user_id">
+              <span>{{ c.name || 'Sin nombre' }}</span>
+              <span class="sg-tenue sg-bloque">{{ notaDe(c) }}</span>
+            </label>
+          </li>
+        }
+      </ul>
+      @if (candidatos(); as cs) { <p class="sg-tenue">Mostrando {{ candidatosVisibles().length }} de {{ cs.length }} personas.</p> }
+      <label class="sg-campo" for="sg-motivo">Motivo</label>
+      <input pInputText id="sg-motivo" class="sg-ancho" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" autocomplete="off" />
+      <ng-template #footer>
+        <button pButton type="button" [text]="true" severity="secondary" (click)="cerrarDesignar()"><span class="p-button-label">Cancelar</span></button>
+        <button pButton type="button" [disabled]="!puedeDesignar() || designando()" [loading]="designando()" (click)="designar()">
+          <span class="p-button-label">Designar</span>
+        </button>
+      </ng-template>
+    </p-dialog>
+  `,
+  styles: [`
+    :host { display: block; }
+    .sg-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
+    .sg-lista { margin: 0; font-size: var(--fs-h3); font-weight: 700; color: var(--text-main); }
+    .sg-elegir { min-width: 18rem; }
+    .sg-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border-color); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--text-main); }
+    .sg-resumen { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
+    .sg-personas { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); }
+    .sg-personas ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-main); }
+    .sg-personas li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+    .sg-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
+    .sg-buscar { min-width: 14rem; }
+    .sg-ancho { width: 100%; }
+    .sg-prod { display: block; font-weight: 600; color: var(--text-main); }
+    .sg-sku { display: block; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted); }
+    .sg-fuerte { font-weight: 700; }
+    .sg-tenue { color: var(--text-muted); font-size: var(--fs-sm); }
+    .sg-bloque { display: block; }
+    .sg-res { white-space: nowrap; font-weight: 600; color: var(--text-main); }
+    .sg-pie { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
+    .sg-error { margin: 0 0 var(--sp-2); color: var(--bad-fg); font-size: var(--fs-sm); }
+    .sg-sec { margin-bottom: var(--sp-4); }
+    .sg-sec p { margin: 0 0 var(--sp-1); }
+    .sg-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
+    .sg-datos { display: grid; grid-template-columns: minmax(9rem, auto) 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+    .sg-datos dt { color: var(--text-muted); }
+    .sg-datos dd { margin: 0; color: var(--text-main); }
+    .sg-datos--num dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .sg-hist { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-sm); color: var(--text-muted); }
+    .sg-liga { font-size: var(--fs-sm); }
+    .sg-candidatos { list-style: none; margin: var(--sp-2) 0; padding: 0; max-height: 18rem; overflow-y: auto; overscroll-behavior: contain;
+      display: flex; flex-direction: column; gap: var(--sp-1); }
+    .sg-candidatos li { display: flex; align-items: flex-start; gap: var(--sp-2); min-height: 2.75rem; padding: var(--sp-1) 0; }
+    .sg-candidatos label { cursor: pointer; }
+    .sg-campo { display: block; margin-top: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+  `],
+})
+export class AlmacenSeguimientoComponent {
+  private readonly api = inject(SeguimientoApi);
+  private readonly perms = inject(PermissionsService);
+  private readonly toast = inject(MessageService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+
+  readonly tam = 50;
+  readonly puedeGestionar = signal(this.perms.has(Permission.COMMERCIAL_PREVENTION_GESTIONAR));
+
+  readonly bandeja = signal<FollowUpInbox | null>(null);
+  readonly lista = signal<FollowUpList | null>(null);
+  readonly countId = signal<string | null>(null);
+  readonly cargando = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly cargadoEn = signal<Date | null>(null);
+
+  readonly filtro = signal<Filtro>('todos');
+  readonly busqueda = signal('');
+
+  readonly sembrando = signal<string | null>(null);
+  readonly avisoSiembra = signal<{ texto: string; reglas: boolean } | null>(null);
+
+  readonly abierta = signal<FollowUpRow | null>(null);
+  readonly ficha = signal<FollowUpItem | null>(null);
+  readonly errorFicha = signal<string | null>(null);
+
+  readonly dialogo = signal(false);
+  readonly candidatos = signal<FollowUpCandidate[] | null>(null);
+  readonly errorCandidatos = signal<string | null>(null);
+  readonly buscaPersona = signal('');
+  readonly elegidas = signal<string[]>([]);
+  readonly motivo = signal('');
+  readonly designando = signal(false);
+
+  readonly opcionesDeLista = computed(() =>
+    (this.bandeja()?.lists ?? []).map((l) => ({ value: l.count_id, label: `${l.warehouse || 'Sucursal sin nombre'} · ${l.folio}${l.status === 'terminada' ? ' · terminada' : ''}` })));
+  readonly sinLista = computed(() => (this.bandeja()?.unseeded ?? []).filter((f) => !f.is_test));
+  readonly filas = computed(() => this.lista()?.rows ?? []);
+  readonly cuantos = computed(() => conteos(this.filas()));
+  readonly visibles = computed(() => {
+    const q = this.busqueda();
+    return filtrar(this.filas(), this.filtro()).filter((r) => coincide(r, q));
+  });
+  readonly filtros = computed<SegOption[]>(() => {
+    const c = this.cuantos();
+    return [
+      { label: 'Todos', value: 'todos', count: c.todos },
+      { label: 'Mal conteo', value: 'mal_conteo', count: c.mal_conteo },
+      { label: 'Diferencia', value: 'diferencia', count: c.diferencia },
+      { label: 'Por contar', value: 'por_contar', count: c.por_contar },
+    ];
+  });
+  readonly textoResumen = computed(() => {
+    const l = this.lista();
+    return l ? resumen(l.list, l.rows) : '';
+  });
+  readonly estadoDePersonas = computed(() => {
+    const l = this.lista();
+    return l ? personas(l.list, l.rows) : [];
+  });
+  readonly subtituloFicha = computed(() => {
+    const r = this.abierta();
+    if (!r) return null;
+    return [r.sku, r.kind === 'buscar' ? 'no se encontró en el inventario' : 'se contó distinto a Kepler'].filter(Boolean).join(' · ');
+  });
+  readonly candidatosVisibles = computed(() => {
+    const q = this.buscaPersona();
+    return (this.candidatos() ?? []).filter((c) => coincideBusqueda(q, c.name));
+  });
+  readonly puedeDesignar = computed(() => this.elegidas().length >= 1 && this.elegidas().length <= 2 && this.motivo().trim().length >= 3);
+
+  readonly cant = cantidad;
+  readonly signo = cantidadConSigno;
+  readonly pesos = (n: number | null | undefined) => dinero(n);
+  readonly pesos2 = (n: number | null | undefined) => dinero(n, true);
+  readonly hora = diaYHora;
+  readonly res = resultado;
+  readonly uxcDe = uxc;
+  readonly linea = lineaDePersona;
+
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
+      const id = q.get('folio');
+      if (id && id !== this.countId()) this.countId.set(id);
+    });
+    this.recargar();
+  }
+
+  recargar(): void {
+    this.cargando.set(true);
+    this.error.set(null);
+    this.api.bandeja().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (b) => {
+        this.bandeja.set(b);
+        const pedido = this.countId();
+        const elegida = b.lists.find((l) => l.count_id === pedido) ?? b.lists.find((l) => l.status === 'abierta') ?? b.lists[0];
+        if (!elegida) {
+          this.lista.set(null);
+          this.cargando.set(false);
+          this.cargadoEn.set(new Date());
+          return;
+        }
+        this.countId.set(elegida.count_id);
+        this.cargarLista(elegida.count_id);
+      },
+      error: (e) => {
+        this.error.set(motivoHttp(e, 'leer el seguimiento'));
+        this.cargando.set(false);
+      },
+    });
+  }
+
+  private cargarLista(countId: string): void {
+    this.cargando.set(true);
+    this.api.lista(countId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (l) => {
+        this.lista.set(l);
+        this.cargando.set(false);
+        this.cargadoEn.set(new Date());
+        const abierta = this.abierta();
+        if (abierta) this.abierta.set(l.rows.find((r) => r.task_id === abierta.task_id) ?? null);
+      },
+      error: (e) => {
+        this.error.set(motivoHttp(e, 'leer la lista del inventario'));
+        this.cargando.set(false);
+      },
+    });
+  }
+
+  elegirLista(countId: string): void {
+    if (!countId || countId === this.countId()) return;
+    this.countId.set(countId);
+    this.cerrar();
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { folio: countId }, queryParamsHandling: 'merge', replaceUrl: true });
+    this.cargarLista(countId);
+  }
+
+  sembrar(countId: string): void {
+    if (this.sembrando()) return;
+    this.sembrando.set(countId);
+    this.avisoSiembra.set(null);
+    this.api.sembrar(countId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => {
+        this.sembrando.set(null);
+        const t = textoDeSiembra(s);
+        if (t.listo) {
+          this.toast.add({ severity: 'success', summary: t.texto });
+          this.countId.set(countId);
+          this.recargar();
+        } else {
+          this.avisoSiembra.set({ texto: t.texto, reglas: t.reglas });
+        }
+      },
+      error: (e) => {
+        this.sembrando.set(null);
+        this.avisoSiembra.set({ texto: motivoHttp(e, 'crear la lista'), reglas: false });
+      },
+    });
+  }
+
+  abrir(r: FollowUpRow): void {
+    this.abierta.set(r);
+    this.ficha.set(null);
+    this.errorFicha.set(null);
+    const id = this.countId();
+    if (!id) return;
+    this.api.ficha(id, r.item_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (f) => { if (this.abierta()?.task_id === r.task_id) this.ficha.set(f); },
+      error: (e) => { if (this.abierta()?.task_id === r.task_id) this.errorFicha.set(motivoHttp(e, 'leer la ficha del producto')); },
+    });
+  }
+
+  cerrar(): void {
+    this.abierta.set(null);
+    this.ficha.set(null);
+    this.errorFicha.set(null);
+  }
+
+  unidad(rotulo: string | null): string {
+    return rotulo ? nombreDeUnidad(rotulo) : 'la unidad de Kepler';
+  }
+
+  nombres(ps: { name: string | null }[]): string {
+    return ps.map((p) => p.name || 'Sin nombre').join(', ');
+  }
+
+  otraPersona(p: EstadoDePersona): { user_id: string; name: string } | null {
+    const l = this.lista();
+    if (!l || l.list.assignees.length !== 2) return null;
+    const o = l.list.assignees.find((a) => a.user_id !== p.user_id);
+    return o ? { user_id: o.user_id, name: o.name ?? 'la otra persona' } : null;
+  }
+
+  /** Pasar los pendientes de una persona a la otra: la otra queda sola en la lista. */
+  pasar(de: EstadoDePersona, a: { user_id: string; name: string }): void {
+    this.enviarDesignacion([a.user_id], `Pasar los pendientes de ${de.name} a ${a.name}`);
+  }
+
+  abrirDesignar(): void {
+    const l = this.lista();
+    if (!l) return;
+    this.elegidas.set(l.list.assignees.map((a) => a.user_id));
+    this.motivo.set(l.list.assignees.length ? '' : 'Arranque del seguimiento');
+    this.buscaPersona.set('');
+    this.dialogo.set(true);
+    this.candidatos.set(null);
+    this.errorCandidatos.set(null);
+    this.api.candidatos(l.list.count_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (cs) => this.candidatos.set(cs),
+      error: (e) => this.errorCandidatos.set(motivoHttp(e, 'leer las personas')),
+    });
+  }
+
+  cerrarDesignar(): void {
+    this.dialogo.set(false);
+  }
+
+  alternar(userId: string, marcada: boolean): void {
+    this.elegidas.update((xs) => (marcada ? (xs.includes(userId) || xs.length >= 2 ? xs : [...xs, userId]) : xs.filter((x) => x !== userId)));
+  }
+
+  notaDe(c: FollowUpCandidate): string {
+    const partes = [
+      c.assigned ? 'Designada' : '',
+      c.same_branch ? 'De la sucursal' : '',
+      c.in_count ? 'Contó en el inventario' : '',
+      c.excluded_tasks ? `No puede contar ${c.excluded_tasks}` : '',
+    ].filter(Boolean);
+    return partes.join(' · ');
+  }
+
+  designar(): void {
+    if (!this.puedeDesignar()) return;
+    this.enviarDesignacion(this.elegidas(), this.motivo().trim(), true);
+  }
+
+  private enviarDesignacion(userIds: string[], motivo: string, cerrarDialogo = false): void {
+    const l = this.lista();
+    if (!l || this.designando()) return;
+    this.designando.set(true);
+    this.api.designar(l.list.count_id, userIds, motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        this.designando.set(false);
+        if (cerrarDialogo) this.dialogo.set(false);
+        const sinQuien = d.sin_quien.length;
+        this.toast.add({
+          severity: sinQuien ? 'warn' : 'success',
+          summary: sinQuien ? `${sinQuien} productos quedaron sin persona: designa a alguien que no los contó en el inventario.` : 'Designado.',
+        });
+        this.cargarLista(l.list.count_id);
+      },
+      error: (e) => {
+        this.designando.set(false);
+        const m = motivoHttp(e, 'designar');
+        if (cerrarDialogo) this.errorCandidatos.set(m);
+        else this.toast.add({ severity: 'error', summary: 'No se designó', detail: m });
+      },
+    });
+  }
+}

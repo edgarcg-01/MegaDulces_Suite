@@ -29,9 +29,9 @@ const alcanza = (llaves: Permission[]) => metodos.filter((m) => entra(m, llaves)
 const LECTURAS = ['catalogs', 'constanciaUrl', 'documentos', 'duplicadosDeKepler', 'inbox', 'movimientoDeGrupo', 'one', 'planKepler', 'tableroEscritura'];
 
 describe('[ALC.0.6] alta de clientes: cada endpoint pide su llave', () => {
-  it('el recorrido mide algo: veinte endpoints, y ninguno sin llave', () => {
+  it('el recorrido mide algo: veintiún endpoints, y ninguno sin llave', () => {
     expect(metodos.sort()).toEqual(
-      ['cancel', 'catalogs', 'constancia', 'constanciaUrl', 'create', 'credit', 'decidirDuplicado', 'documentos', 'duplicadosDeKepler', 'fijarEscritura', 'inbox', 'leerDocumentos', 'link', 'movimientoDeGrupo', 'one', 'planKepler', 'postalCode', 'tableroEscritura', 'validate', 'writeKepler'],
+      ['cancel', 'catalogs', 'constancia', 'constanciaUrl', 'create', 'credit', 'decidirDuplicado', 'divergenciaDeKepler', 'documentos', 'duplicadosDeKepler', 'fijarEscritura', 'inbox', 'leerDocumentos', 'link', 'movimientoDeGrupo', 'one', 'planKepler', 'postalCode', 'tableroEscritura', 'validate', 'writeKepler'],
     );
     for (const m of metodos) {
       expect((todas(m)?.length ?? 0) + (alguna(m)?.length ?? 0), `${m} no declara llave: quedaría abierto a cualquiera con sesión`).toBeGreaterThan(0);
@@ -60,8 +60,10 @@ describe('[ALC.0.6] alta de clientes: cada endpoint pide su llave', () => {
     for (const llave of [Permission.COMMERCIAL_ALTA_CLIENTES, Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_VER]) {
       expect(alcanza([llave])).not.toContain('writeKepler');
     }
-    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual(['fijarEscritura', 'writeKepler']);
-    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_VER, Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual([...LECTURAS, 'fijarEscritura', 'writeKepler'].sort());
+    // `[ALC.7.3]` La bandeja de divergencia pide ESTA misma llave: lee las 10 bases de Kepler, así
+    // que no la abre ni capturar ni consultar. Lo verifica el bucle de arriba.
+    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual(['divergenciaDeKepler', 'fijarEscritura', 'writeKepler']);
+    expect(alcanza([Permission.COMMERCIAL_ALTA_CLIENTES_VER, Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER])).toEqual([...LECTURAS, 'divergenciaDeKepler', 'fijarEscritura', 'writeKepler'].sort());
   });
 
   it('control: decidir crédito (`_CREDITO`) abre lecturas y el crédito; no captura ni liga', () => {

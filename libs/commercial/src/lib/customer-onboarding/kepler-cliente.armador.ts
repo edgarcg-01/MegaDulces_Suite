@@ -5,6 +5,7 @@ import {
   type HallazgoAlta,
   type SolicitudAlta,
   type UsoCfdiOpcion,
+  SUCURSALES_CLIENTE,
 } from '@megadulces/contracts';
 import { textoParaKepler } from '@megadulces/platform-core';
 
@@ -38,8 +39,12 @@ import { textoParaKepler } from '@megadulces/platform-core';
  *  · Uso de CFDI: régimen 616 → `S01` en 3,542 de 3,567.
  */
 
-/** Los servidores donde vive el maestro de clientes: el concentrador primero (ahí se dan las altas). */
-export const SERVIDORES_CLIENTE = ['SC', '00', '01', '02', '03', '04', '05', '06', '07', '08'] as const;
+/**
+ * Los servidores donde vive el maestro de clientes: el concentrador primero (ahí se dan las altas).
+ * ⛔ Las nueve sucursales NO se repiten aquí: salen de `SUCURSALES_CLIENTE` del contrato, que es la
+ * misma lista que usa la pantalla para decir en cuáles falta una ficha (ley 9, `[ALC.7.15]`).
+ */
+export const SERVIDORES_CLIENTE = ['SC', ...SUCURSALES_CLIENTE] as const;
 
 /**
  * Zona de clientes (`kduk`) que corresponde a cada sucursal. CEDIS (`00`) no tiene: ahí se atiende

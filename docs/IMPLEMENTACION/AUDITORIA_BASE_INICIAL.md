@@ -1347,3 +1347,90 @@ reportaban «al escanear, la Suite captura otro producto».
 - **Arreglo:** de cada base sólo sus almacenes, en las dos consultas de `import-sales-fact`. El nocturno corrige 59
   días; los 31 anteriores piden una corrida a mano (`SALES_FACT_MONTHS=15`). Anexo
   [`FASE_CANON_ANEXO_VENTA_DESDE_EL_ODS_2026-12-07.md`](FASES/FASE_CANON_ANEXO_VENTA_DESDE_EL_ODS_2026-12-07.md) §6.1.
+
+---
+
+## Addendum — `AUD-UI.9`: los botones de texto del Calendario de pagos miden 22 px, también con el dedo (2026-12-08)
+
+**Estado: ABIERTO (dueño de la pantalla; sin item todavía).** Lo encontró la prueba visual de `[PGP.165.2]`.
+
+- **Qué pasa:** `.pg-saldada-btn` (`finanzas-calendario-pagos.component.ts`, desde `[PGP.48]`/`[PGP.94]`) lleva
+  `padding: 1px var(--sp-2)` y ninguna regla para `pointer: coarse`. Mide **22 px de alto** en escritorio, en el Fold 7
+  abierto (750 px, táctil) y en el celular, contra los 44 px de `--tap-min` al dedo.
+- **Cuánto:** 14 botones de la pantalla usan esa clase (entre ellos «Imprimir cheque», «Póliza», «Hoja de prueba»,
+  «Quitar la autorización» y «Reintentar»). Medidos «Imprimir cheque» (124 × 22) y «Póliza» (67 × 22) en los tres
+  perfiles; los demás, NO MEDIDOS uno por uno.
+- **Evidencia:** nivel A. Playwright sobre el build de la copia limpia del PR de `[PGP.165.2]`, cuya plantilla es la
+  de `origin/main` (`136c1e054`) salvo un comentario.
+- **Por qué nadie lo vio:** `check:pantalla` no mide el tamaño de lo que se toca.
+- **Arreglo, sin hacer:** `@media (pointer: coarse) { .pg-saldada-btn { min-height: var(--tap-min); } }` y una visual
+  de los 14 contextos, porque el renglón crece en el Fold 7. No frena los cheques: se imprimen desde la PC de
+  Tesorería, con mouse.
+## Addendum — `AUD-DAT.38`: tres columnas llegaron a prod sin que ninguna migración las registrara (2026-12-10)
+
+**Estado: ⬜ abierto. Alcance NO MEDIDO.** Lo encontró el despliegue frenado de `[OPS.CD.4]`.
+
+- **Qué pasa:** `commercial.inventory_count_recounts` tenía en producción `qty_unit`, `qty_factor` y
+  `qty_factor_source` —las tres `nullable`— **antes** de que se aplicara la migración que las crea. Al correrla
+  por el carril imprimió «ya tenía las tres columnas» y registró su fila en 0.1 s sin tocar nada.
+- **Cómo se midió:** `information_schema.columns` dice que las tres existen; `public.knex_migrations` no tenía
+  ninguna fila que las creara (la de `icr_r1_1b` se registró recién ese día); y `identity.knex_migrations` —el
+  segundo ledger, el que gana por el `search_path` de `postgres`— está **vacío**, así que tampoco fue por ahí.
+  La resta ledger ↔ `origin/main` en los dos sentidos da **cero pendientes y cero huérfanas**: la única
+  diferencia de conteo (1,720 filas contra 1,719 archivos) es la fila **duplicada** ya conocida de
+  `20260921200000_budget_sales_plan_method_fallback.js`, que el archivo sí está en `origin/main`.
+- **Por qué importa:** el ledger deja de ser el inventario del esquema. Una migración posterior que asuma que la
+  columna no existe —sin `hasColumn`, o con un `NOT NULL` o un índice único— se encuentra un esquema que no
+  esperaba; y al revés, el vigía frena despliegues por un objeto que ya está (es exactamente lo que costó
+  3 h 50 min a las cuatro personas ese día, ver `[OPS.CD.4]`).
+- **Hipótesis, NO comprobada:** un ensayo de la migración contra prod cuyo `ROLLBACK` no cubrió el DDL, o una
+  corrida del `up` por fuera de `aplicar-migracion.sh`. El catálogo de Postgres no guarda quién ni cuándo creó
+  una columna, así que **cuándo y por quién es NO MEDIDO** y no se puede recuperar.
+- **Qué falta:** (1) medir el alcance —si hay más objetos en prod que ningún archivo del repo explica, lo que
+  pide comparar el esquema vivo contra el esquema que resulta de aplicar las migraciones en limpio, no un grep;
+  (2) decidir si el ensayo de una migración contra prod se permite y con qué candado, porque hoy la disciplina
+  de `BEGIN … ROLLBACK` se cumple a mano y nada la verifica.
+
+---
+
+
+---
+
+## Addendum — `AUD-DAT.39`: las vistas de nómina del ODS suman TRES repositorios y no lo exponen (2026-12-10)
+
+**Estado: medido en pg-prod (sólo lectura, clúster `7688376744939610156`), sin arreglo.** Lo encontró la
+medición C0 de `[CAH.0.1]`, al cuadrar el descuento de caja de ahorro contra la contabilidad.
+
+- **Qué pasa:** `contpaqi_nom.add_nomina` y `add_nomina_detalle` llevan `_repo` **en su clave primaria**, porque
+  el ODS trae la misma nómina cargada desde **tres repositorios** de ContPAQi: `12677b5d`, `1c7bf869` y
+  `d112b0ed` (éste congelado en nov-2025). Las dos vistas publicadas —`contpaqi_ods.v_nomina_empleado` y
+  `contpaqi_ods.v_nomina_pago_periodo`— **no exponen esa columna**, así que toda suma hecha sobre ellas
+  acumula los tres y **no hay forma de notarlo desde la vista**.
+- **Cuánto infla, medido:** la suma de los descuentos de caja de ahorro de 2026 da **razón 2.64** contra su
+  testigo contable si no se filtra, y **1.0033** si se filtra por `12677b5d`. Los dos repositorios vivos traen
+  **las mismas 149 personas**, con diferencias por persona de tres cifras: no son tres empresas, es el mismo
+  dato tres veces.
+- **Por qué nadie lo vio:** los conteos (`count(distinct employee_code)`) **no se duplican**, sólo las sumas de
+  dinero. Una vista que publica personas y totales juntos se ve consistente mientras no se la contraste contra
+  una fuente externa. Lo destapó el pasivo contable, no la lectura del SQL.
+- **Arreglo propuesto, sin aplicar:** exponer `_repo` en las dos vistas hermanas (como ya lo hace
+  `v_nomina_detalle_concepto`), y declarar cuál repositorio manda. ⛔ Agregar la columna cambia el contrato de
+  dos vistas en uso: no se toca sin medir quién las consume.
+
+---
+
+## Addendum — `AUD-DAT.40`: la ingesta del desglose de nómina está detenida desde el 30-oct-2026, y el banco se corta el mismo día (2026-12-10)
+
+**Estado: medido en pg-prod (sólo lectura), sin arreglo. Excede al frente que lo encontró.**
+
+- **Qué pasa:** las **2,217,735** filas de `contpaqi_nom.add_nomina_detalle` comparten **el mismo**
+  `_synced_at`: **2026-10-30**. El último pago con desglose es del **23-oct**. La **cabecera** (`add_nomina`),
+  en cambio, sí avanza: llega al **4-dic**. Resultado: **1,278 recibos pagados sin su desglose**.
+- **Y no es el único:** los movimientos bancarios de caja de ahorro **también se cortan el 30-oct**
+  (`[CAH.0.1]` §1.1, hecho 12). Dos fuentes distintas, la misma fecha. Eso deja de parecer un hecho del
+  negocio y apunta a la ingesta.
+- **Por qué importa:** cualquier saldo derivado de la nómina —el de caja de ahorro, el primero— queda clavado
+  en octubre, y la pantalla que lo muestre dirá una cifra vieja **sin poder saber que lo es**, porque la vista
+  no tiene por qué declarar su propia frescura.
+- **Qué falta:** nadie lo estaba mirando. Un latido que se ponga rojo cuando el `_synced_at` más nuevo de una
+  tabla del ODS pase de N días es trabajo de plataforma, no de este frente.

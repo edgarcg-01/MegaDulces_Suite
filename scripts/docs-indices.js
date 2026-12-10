@@ -39,7 +39,7 @@ const DOCS = [
   { archivo: 'docs/GOTCHAS.md', niveles: 2, omitir: [] },
   { archivo: 'docs/UNIDADES_DE_MEDIDA.md', niveles: 2, omitir: [] },
   { archivo: 'docs/VERDAD_ABSOLUTA.md', niveles: 2, omitir: [] },
-  { archivo: 'docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md', niveles: 2, externo: true,
+  { archivo: 'docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md', niveles: 2,
     omitir: ['## 👀 EN REVISIÓN', '## ✅ HECHO', '## 📋 BACKLOG — Fases G, H, I'] },
   { archivo: 'docs/IMPLEMENTACION/02_DECISIONES_ARQUITECTURA.md', niveles: 2,
     omitir: ['# Resumen de ADRs movido de CLAUDE.md (2026-10-14)'] },
@@ -72,7 +72,13 @@ const DOCS = [
   // `[LE.R]` El registro de irregularidades pasó de 40 KB al agregar el análisis del egreso
   // controlado de CAOS (§4.9) que pidió Edgar el 2026-12-06.
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md', niveles: 3, omitir: [] },
-];
+  // [CAH.0.3] cruzo los 40 KB al documentarse la medicion de cashbook (§1.5).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_RH_FRENTE_CAH_CAJA_DE_AHORRO.md', niveles: 3, omitir: [] },
+].map((d) => ({ externo: true, ...d }));
+// ⭐ TODOS los indices son externos `[CSU.12b]`: medido el 2026-12-10, el bloque INDICE-AUTO no
+// chocaba solo en el tracker -- en el PR #731, de 11 conflictos, 5 eran el indice de TRES
+// documentos distintos (tracker, log de revisiones y un anexo de fase). Un solo modo, sin
+// excepciones: lo que se REGENERA no se versiona.
 
 const INICIO = '<!-- INDICE-AUTO:INICIO -->';
 const FIN = '<!-- INDICE-AUTO:FIN -->';
@@ -84,11 +90,19 @@ const corto = (t) => t.slice(0, 110).replace(/[\uD800-\uDBFF]$/, '').replace(/\|
 /** El cuerpo del documento, sin su bloque INDICE-AUTO (se descarta entero). */
 function cuerpoDe(texto) {
   const lines = texto.split('\n');
-  // ⚠️ Un bloque roto por una fusión puede traer líneas intercaladas: se toma del PRIMER inicio al
-  // PRIMER fin posterior y se descarta entero. Lo que importa es el cuerpo.
-  const ini = lines.findIndex((l) => l.includes(INICIO));
-  const fin = lines.findIndex((l, i) => i > ini && l.includes(FIN));
-  return ini === 0 && fin > 0 ? lines.slice(fin + 1) : lines;
+  // Se descartan TODOS los pares INICIO..FIN, esten donde esten: `merge=union` deja bloques
+  // repetidos mas abajo (vacios o con el indice viejo adentro), y son residuo de una fusion, no
+  // contenido. Un INICIO sin su FIN NO se descarta: antes que comerse el resto del documento,
+  // se deja tal cual y el `--check` lo marcara rancio.
+  const out = [];
+  for (let k = 0; k < lines.length; k++) {
+    if (lines[k].includes(INICIO)) {
+      const fin = lines.findIndex((l, m) => m > k && l.includes(FIN));
+      if (fin > 0) { k = fin; continue; }
+    }
+    out.push(lines[k]);
+  }
+  return out;
 }
 
 /** Las filas del índice. `desplaz` son las líneas que el encabezado agrega ARRIBA del cuerpo. */
@@ -210,6 +224,19 @@ if (process.argv.includes('--probar-negativo')) {
   // El índice apunta al documento FINAL: su primera fila cae en la línea real del encabezado.
   const prim = Number((e1.indice.match(/^\| (\d+) \|/m) || [])[1]);
   if (e1.doc.split('\n')[prim - 1] !== '# Uno') { console.error(`  ✗ externo: la fila 1 apunta a la línea ${prim}, que no es su encabezado`); fallas++; }
+
+  // ── El barrido de bloques VACIOS no puede comerse contenido ───────────────────────────────
+  const conResiduo = ["# Uno", "a", INICIO, FIN, "## Dos", "b", "## Cuatro", "c"].join("\n");
+  const limpio = generarExterno(conResiduo, cfgE).doc;
+  if (limpio.split("\n").filter((l) => l.includes(INICIO)).length !== 1) { console.error("  ✗ vacios: quedo mas de un bloque"); fallas++; }
+  for (const linea of ["# Uno", "a", "## Dos", "b", "## Cuatro", "c"]) {
+    if (!limpio.includes(linea)) { console.error(`  ✗ vacios: se comio la linea ${linea}`); fallas++; }
+  }
+  // ⛔ un bloque CON texto adentro NO es residuo: se descarta como bloque, nunca a medias.
+  const conTexto = ["# Uno", "a", INICIO, "| 1 | 2 | 3 | x |", FIN, "## Dos", "b"].join("\n");
+  const r2 = generarExterno(conTexto, cfgE).doc;
+  if (r2.includes("| 1 | 2 | 3 | x |")) { console.error("  ✗ vacios: dejo la tabla de un bloque viejo DENTRO del documento"); fallas++; }
+  if (!r2.includes("## Dos")) { console.error("  ✗ vacios: se comio contenido despues de un bloque con texto"); fallas++; }
 
   if (fallas) process.exit(1);
   console.log('✓ prueba negativa: un índice al día no cambia, una fila corrida y un bloque intercalado se detectan y se reparan.');

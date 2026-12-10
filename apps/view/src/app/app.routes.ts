@@ -1996,6 +1996,15 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-recuento.component').then(m => m.ComercialInventoryRecuentoComponent),
       },
       {
+        /**
+         * ⭐ `[ICR.SEG.4]` **«Buscar y recontar»**: el teléfono de la sucursal en el seguimiento del inventario. Pantalla de
+         * foco, fuera del shell, como Recontar. Sin guard propio: la llave es la tarea que Prevención designó y la decide el
+         * servidor (`GET follow-up-tasks/mine` sólo devuelve las de quien pregunta).
+         */
+        path: 'inventory/seguimiento',
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-contar.component').then(m => m.AlmacenSeguimientoContarComponent),
+      },
+      {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
         // una sola fecha. El vale se trabaja en el Andén; la URL vieja queda viva como redirect.
         path: 'inventory/recepcion-sesiones/:id',
@@ -2456,6 +2465,12 @@ export const routes: Routes = [
         // PREV.1 — Prevención de Inventarios: expediente de investigación de diferencias + timeline SKU
         path: 'prevencion',
         loadComponent: () => import('./modules/almacen/pages/almacen-prevencion.component').then(m => m.AlmacenPrevencionComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PREVENTION_VER)]
+      },
+      {
+        // [ICR.SEG.4] Seguimiento del inventario: la lista que la sucursal busca o recuenta después de un 13+13.
+        path: 'seguimiento',
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento.component').then(m => m.AlmacenSeguimientoComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_PREVENTION_VER)]
       },
       {

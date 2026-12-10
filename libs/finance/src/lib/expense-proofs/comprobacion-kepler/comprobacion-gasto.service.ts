@@ -643,16 +643,21 @@ export class ComprobacionGastoService {
         // documento (la prueba lo encontró con la réplica de otra base; en Kepler el folio es único por sucursal).
         const ESTE_GASTO = `g.sucursal = p.sucursal AND g.c2 = 'X' AND g.c3 = 'A' AND g.c4 = 10 AND g.c5 = 1
               AND lpad(btrim(g.c6), 7, '0') = p.kepler_expense_folio AND lpad(btrim(g.c39), 7, '0') = lpad(btrim(p.folio_solicitud), 7, '0')`;
-        // «En duda» que el ODS ya resuelve: su solicitud tiene un gasto VIVO, así que quedó (lo escribiera la Suite o una
+        // Lo que el ODS ya resuelve: su solicitud tiene un gasto VIVO, así que quedó (lo escribiera la Suite o una
         // persona) y no se escribe otro. En TODAS las sucursales: no habla con Kepler, sirve aunque la base esté cerrada.
+        // `[PGP.123]` 2026-12-10: entran también `retry` y `stuck`, no sólo `in_doubt`. Desde que G.14 D2 (21-nov) sacó
+        // al cron de escribir gastos nuevos, un vale en `retry` sólo avanza con el botón — y si una persona ya capturó
+        // su gasto en Kepler, nada lo cerraba. Medido ese día en prod: 9 vales de la 05, validados el 20-nov, con su
+        // gasto ya en Kepler (folios 0000097–0000105) y la Suite sin enterarse 19 días. La condición de cierre no mira
+        // el estado, mira el ODS: si el gasto de su solicitud está vivo, el vale está cerrado venga de donde venga.
         const VIVO_DE_SU_SOLICITUD = `g.sucursal = p.sucursal AND g.c2 = 'X' AND g.c3 = 'A' AND g.c4 = 10 AND g.c5 = 1 AND btrim(g.c43) <> 'C'
               AND lpad(btrim(g.c39), 7, '0') = lpad(btrim(p.folio_solicitud), 7, '0')`;
         const dudas = await trx.raw(
           `UPDATE finance.expense_proofs p
               SET kepler_expense_status = 'seen_in_ods', kepler_expense_next_at = NULL, kepler_expense_at = now(), updated_at = now(),
                   kepler_expense_folio = (SELECT lpad(btrim(g.c6), 7, '0') FROM kepler_ods.kdm1 g WHERE ${VIVO_DE_SU_SOLICITUD} ORDER BY g.c6 LIMIT 1),
-                  kepler_expense_note = 'Estaba en duda y el ODS ya ve su gasto: quedó en Kepler, no se escribe otro'
-            WHERE p.tenant_id = ? AND p.kepler_expense_status = 'in_doubt' AND p.kepler_expense_folio IS NULL
+                  kepler_expense_note = 'El ODS ya ve el gasto de su solicitud: quedó en Kepler, no se escribe otro'
+            WHERE p.tenant_id = ? AND p.kepler_expense_status IN ('in_doubt', 'retry', 'stuck') AND p.kepler_expense_folio IS NULL
               AND EXISTS (SELECT 1 FROM kepler_ods.kdm1 g WHERE ${VIVO_DE_SU_SOLICITUD})`, [MEGA]);
         const vistos = await trx.raw(
           `UPDATE finance.expense_proofs p SET kepler_expense_status = 'seen_in_ods', updated_at = now()
