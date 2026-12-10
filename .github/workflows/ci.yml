@@ -588,6 +588,24 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-powershell.js
 
+      # -- [OPS.PUSH.1] EL PRE-PUSH SALTA LAS COMPUERTAS QUE NO PUEDEN CULPAR AL PUSH --
+      #
+      # Una compuerta en rojo solo frena si NOMBRA un archivo del push, y solo nombra lo que lee.
+      # scripts/compuertas-ambito.json dice (medido) que tipos de archivo lee cada una, y el pre-push
+      # salta las que no leen nada de lo que trae el push: medido el 2026-12-10, en 57 de los ultimos
+      # 200 commits no habia que correr ninguna. Si una compuerta empieza a leer otra cosa y nadie
+      # regenera el JSON, el pre-push la saltaria justo donde ahora aplica: el --check lo frena.
+      # La autoprueba del pre-push no corria en ningun lado; va antes, como las demas :self.
+      - name: Pre-push, autoprueba (seleccion por ambito y tope de paralelo)
+        id: g-gate-push-self
+        if: ${{ !cancelled() }}
+        run: npm run check:gate-push:self
+
+      - name: Pre-push, el ambito medido de cada compuerta sigue al dia
+        id: g-ambito-compuertas
+        if: ${{ !cancelled() }}
+        run: npm run check:ambito-compuertas
+
       # -- [LE4.E7] / [LE.E1] LA MISMA FALLA DE 2026-10-14, OTRA VEZ --
       #
       # Medido el 2026-12-06: de las 46 compuertas declaradas en package.json, **18 no las corre

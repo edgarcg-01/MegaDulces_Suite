@@ -24,6 +24,8 @@
     "skills:instalar:self": "node scripts/instalar-skills.js --self-test",
     "check:compuerta-ci": "sh ops/prod/test-compuerta-ci.sh",
     "check:gate-push:self": "node scripts/gate-push.js --self-test",
+    "check:ambito-compuertas": "node scripts/medir-ambito-compuertas.js --check",
+    "ambito-compuertas:escribir": "node scripts/medir-ambito-compuertas.js --escribir",
     "docs:matriz-accesos": "node database/scripts/gen-matriz-accesos.js",
     "lint:boundary": "node scripts/lint-boundary-gate.js",
     "lint:changed": "node scripts/lint-changed.js",
