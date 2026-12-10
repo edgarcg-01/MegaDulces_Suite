@@ -21,8 +21,20 @@
 > el 2026-12-09). Al encenderse leería **169 fotos de 37 fichas publicadas** (medido el mismo día); con los
 > topes por defecto (200 lecturas al día, concurrencia 2) entran en una sola jornada.
 >
-> ✅ **ENCENDIDA el 2026-12-09, 21:00 MX, por orden expresa de Edgar** (*«si enciendelo»*, después de que la
-> sesión le dijera que faltaba legal). `NP7_AI_ENABLED=true` en el secreto `prod-env` de k3s, con respaldo previo
+> ❌ **SE ENCENDIÓ Y SE VOLVIÓ A APAGAR el 2026-12-09, en 12 minutos.** La IA **NO quedó operando**: al
+> encenderse, Anthropic rechazó **cada** llamada con `HTTP 400: The compiled grammar is too large` — el esquema
+> de structured outputs (`ESQUEMA_LECTURA_FOTO`, `lector-foto.schema.ts`, 157 líneas) no compila. El lector
+> corrió **una vez** (21:05 MX), detuvo el lote en el primer error y no guardó ninguna lectura. ⛔ **Pero la foto
+> viaja en el MISMO `POST` que la API rechaza** (`lector-foto.service.ts`: la imagen base64 va en `messages`):
+> con concurrencia 2, hasta **2 fotos no revisadas llegaron a Anthropic sin que se leyera nada a cambio**. Por
+> eso la sesión lo apagó sin esperar: encendido era el peor de los dos mundos — el riesgo de privacidad vivo y
+> cero beneficio. `NP7_AI_ENABLED=false`, `api` reiniciada, verificado. **Esto es deuda de Francisco, no de
+> configuración:** nadie podía verlo antes, porque con la IA apagada jamás se hizo una llamada real — las 328
+> pruebas en verde del 2026-12-03 nunca tocaron la API de Anthropic. Antes de volver a encender hay que
+> simplificar el esquema y **probarlo contra la API real con UNA foto**, no con un doble.
+>
+> **Lo que se hizo al encender**, el 2026-12-09 a las 21:00 MX, por orden expresa de Edgar (*«si enciendelo»*,
+> después de que la sesión le dijera que faltaba legal): `NP7_AI_ENABLED=true` en el secreto `prod-env` de k3s, con respaldo previo
 > en `~/secrets/prod-env.respaldo-20261209-210006.yaml` (la reversa) y reinicio de `api` sin corte (2 réplicas,
 > `maxUnavailable: 0`). Antes se midió que no había nadie contando inventario (regla 10) y que el pod trae
 > `sharp` y `ANTHROPIC_API_KEY`. Topes vigentes: los de fábrica, porque ninguna `NP7_AI_*` está puesta.
