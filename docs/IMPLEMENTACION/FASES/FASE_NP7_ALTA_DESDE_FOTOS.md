@@ -18,9 +18,19 @@
 > **apagada por defecto** (`NP7_AI_ENABLED=false`) mientras D6 no se resuelva.
 > **2026-12-09:** Edgar firmó su parte de D6 (*«resuélvelo para que quede operando»*). Lo construido está en prod
 > desde el 2026-12-04 (`87b2b92a6`) y el lector late cada 5 min en estado `apagada` (medido en prod, sólo lectura,
-> el 2026-12-09). **Faltan dos cosas y ninguna es código:** la firma de **legal**, y poner `NP7_AI_ENABLED=true`
-> en el secreto de prod. Al encenderse leería **169 fotos de 37 fichas publicadas** (medido el mismo día); con los
+> el 2026-12-09). Al encenderse leería **169 fotos de 37 fichas publicadas** (medido el mismo día); con los
 > topes por defecto (200 lecturas al día, concurrencia 2) entran en una sola jornada.
+>
+> ✅ **ENCENDIDA el 2026-12-09, 21:00 MX, por orden expresa de Edgar** (*«si enciendelo»*, después de que la
+> sesión le dijera que faltaba legal). `NP7_AI_ENABLED=true` en el secreto `prod-env` de k3s, con respaldo previo
+> en `~/secrets/prod-env.respaldo-20261209-210006.yaml` (la reversa) y reinicio de `api` sin corte (2 réplicas,
+> `maxUnavailable: 0`). Antes se midió que no había nadie contando inventario (regla 10) y que el pod trae
+> `sharp` y `ANTHROPIC_API_KEY`. Topes vigentes: los de fábrica, porque ninguna `NP7_AI_*` está puesta.
+>
+> ⛔ **LEGAL NO FIRMÓ, y D6 lo exige además de Edgar.** Se encendió igual porque Edgar lo ordenó sabiéndolo;
+> queda como deuda abierta, no como requisito cumplido. Lo que legal todavía no ha visto: una foto con rostro
+> **llega a Anthropic antes** de que se detecte que lo tenía (se borra después, pero ya viajó). Para apagarla:
+> `kubectl -n prod patch secret prod-env --type=merge -p '{"data":{"NP7_AI_ENABLED":"ZmFsc2U="}}'` y reiniciar `api`.
 > **Orden (Francisco, 2026-11-01):** tramo 1 = **levantamiento** (piloto Padre Hidalgo); tramo 2 =
 > **altas**, que no arranca hasta cerrar el piloto (§10).
 > ⭐ **2026-11-04: primera captura real y primera revisión, en prod** (medido en sólo lectura). 8 SKUs de
