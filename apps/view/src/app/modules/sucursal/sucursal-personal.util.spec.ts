@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FORM_VACIO, cuerpoDelRegistro, destinoDeSucursal, haceCuanto, type FormRegistro } from './sucursal-personal.util';
+import { FORM_VACIO, cuerpoDeCorreccion, cuerpoDelRegistro, destinoDeSucursal, faltaDato, haceCuanto, type FormRegistro } from './sucursal-personal.util';
 
 const ok: FormRegistro = { ...FORM_VACIO, nombre: 'Juan Pérez Ruiz', puesto: 'cajero', seccion: 'PISO DE VENTA', entrada: '08:00', salida: '17:00' };
 
@@ -53,5 +53,28 @@ describe('[AU.47] /sucursal abre lo que la persona puede abrir', () => {
   });
   it('sin ninguna, Pendientes (y su guard decide)', () => {
     expect(destinoDeSucursal(con())).toBe('pendientes');
+  });
+});
+
+describe('[AU.51] Qué le falta a alguien de «Tu personal»', () => {
+  const p = (nombre: string, puesto_code: string | null, tiene_usuario = false) => ({ nombre, puesto_code, tiene_usuario });
+  it('el apodo del reloj (una palabra) o un nombre vacío no es nombre completo', () => {
+    expect(faltaDato(p('Zoraida', 'cajera'))).toBe('nombre');
+    expect(faltaDato(p('(sin nombre)', 'cajera'))).toBe('nombre');
+    expect(faltaDato(p('Ana E', 'cajera'))).toBe('nombre'); // una inicial no es apellido
+    expect(faltaDato(p('Zoraida', null))).toBe('nombre_y_puesto');
+  });
+  it('nombre completo sin puesto: falta el puesto; con los dos, nada', () => {
+    expect(faltaDato(p('Luis Pérez Gómez', null))).toBe('puesto');
+    expect(faltaDato(p('Luis Pérez Gómez', 'cajera'))).toBeNull();
+  });
+  it('quien ya tiene usuario nunca se marca: a él lo corrige Administración', () => {
+    expect(faltaDato(p('Zoraida', null, true))).toBeNull();
+  });
+  it('el cuerpo de «Corregir»: limpia espacios y dice qué falta', () => {
+    expect(cuerpoDeCorreccion('  Zoraida   Quintanar Ruelas ', 'cajera')).toEqual({ body: { nombre: 'Zoraida Quintanar Ruelas', puesto_code: 'cajera' } });
+    expect(cuerpoDeCorreccion('Zoraida', 'cajera')).toEqual({ error: 'Escribe su nombre completo (nombre y apellidos).' });
+    expect(cuerpoDeCorreccion('(sin nombre)', 'cajera')).toEqual({ error: 'Escribe su nombre completo (nombre y apellidos).' });
+    expect(cuerpoDeCorreccion('Zoraida Quintanar', null)).toEqual({ error: 'Elige su puesto.' });
   });
 });

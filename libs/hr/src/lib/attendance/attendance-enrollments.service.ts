@@ -6,13 +6,13 @@ import type {
   HrCatalogosFichaDto, HrFichaPersonaDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto, HrNombrePorConfirmarDto,
   HrNombresPorConfirmarResponse, HrPersonaBuscadaDto, HrPosiblesBajasResponse, HrSinPersonaDto, HrSinPersonaResponse, HrSinPlazasDto,
   HrPreregistroBody, HrPreregistroFilaDto, HrPreregistroResponse, HrPreregistroResultadoDto,
-  HrPreregistroNuevaBody, HrPreregistroSinChecadorDto, HrPersonalSucursalDto,
+  HrPreregistroNuevaBody, HrPreregistroSinChecadorDto, HrPersonalSucursalDto, HrPreregistroCorregirBody,
 } from '@megadulces/contracts';
 import { errorDeHorario, escribirHorario, type HorarioPersonaDto } from './attendance-schedules.service';
 import { esRelojDesconocido, nombreParaReloj } from './logic/relojes';
 import { TIPOS_INCIDENCIA } from './logic/incidencias';
 import {
-  candidatosPara, clasificarPosiblesBajas, diasParaBaja, nombrePorConfirmar, normalizarNombre, usernameAlta, validarAlta, validarFicha,
+  candidatosPara, claveDeNombre, clasificarPosiblesBajas, diasParaBaja, nombrePorConfirmar, normalizarNombre, usernameAlta, validarAlta, validarFicha,
   seccionDe, usernamePreregistro, validarNombre, type CuentaPersona,
 } from './logic/personas';
 
@@ -840,9 +840,9 @@ export class HrAttendanceEnrollmentsService {
    */
   private async personalDe(trx: Knex.Transaction, tenant: string, sucursal: string): Promise<HrPersonalSucursalDto[]> {
     const { rows } = await trx.raw<{ rows: Array<{
-      user_id: string; nombre: string | null; puesto: string | null; tiene_usuario: boolean; con_checador: boolean; ultima_checada: string | null;
+      user_id: string; nombre: string | null; puesto: string | null; puesto_code: string | null; tiene_usuario: boolean; con_checador: boolean; ultima_checada: string | null;
     }> }>(`
-      SELECT u.id AS user_id, u.nombre, p.name AS puesto, u.role_name <> ? AS tiene_usuario,
+      SELECT u.id AS user_id, u.nombre, p.name AS puesto, u.position_code AS puesto_code, u.role_name <> ? AS tiene_usuario,
              EXISTS (SELECT 1 FROM hr.device_enrollments x WHERE x.tenant_id = u.tenant_id AND x.user_id = u.id) AS con_checador,
              (SELECT max(l.punched_at) FROM hr.device_enrollments x
                 JOIN hr.attendance_logs l ON l.tenant_id = x.tenant_id AND l.device_id = x.device_id
@@ -855,7 +855,7 @@ export class HrAttendanceEnrollmentsService {
        ORDER BY u.nombre
        LIMIT 500`, [ROL_SIN_ACCESO, tenant, sucursal]);
     return rows.map((r) => ({
-      user_id: r.user_id, nombre: r.nombre ?? '(sin nombre)', puesto: r.puesto, tiene_usuario: r.tiene_usuario === true,
+      user_id: r.user_id, nombre: r.nombre ?? '(sin nombre)', puesto: r.puesto, puesto_code: r.puesto_code ?? null, tiene_usuario: r.tiene_usuario === true,
       con_checador: r.con_checador === true, ultima_checada: r.ultima_checada ? new Date(r.ultima_checada).toISOString() : null,
     }));
   }
@@ -902,10 +902,8 @@ export class HrAttendanceEnrollmentsService {
       if (!sucursal) throw new BadRequestException('Tu cuenta no tiene sucursal: pídele a Sistemas que te la asigne.');
       const pos = await trx('identity.positions').where({ tenant_id: tenant, code: puesto }).whereNull('deleted_at').first('code', 'department_code');
       if (!pos) throw new BadRequestException('Ese puesto no existe.');
-      const normal = normalizarNombre(v.nombre);
-      const mismos = (await trx('identity.users').where({ tenant_id: tenant }).whereNull('deleted_at')
-        .whereIn('status', ['active', 'invited']).whereIn('kind', ['interno', 'externo']).select('nombre', 'warehouse_code') as Array<{ nombre: string | null; warehouse_code: string | null }>)
-        .filter((u) => normalizarNombre(u.nombre) === normal);
+      // `[AU.51]` Las mismas palabras en cualquier orden, no sólo idéntico: el reloj escribe «Apellidos Nombre».
+      const mismos = await this.mismoNombre(trx, tenant, v.nombre, null);
       if (mismos.length) {
         const donde = mismos[0].warehouse_code ? ` (sucursal ${mismos[0].warehouse_code})` : '';
         throw new ConflictException(`${v.nombre} ya está registrada${donde}. Si es la misma persona, no la des de alta otra vez: avísale a RH.`);
@@ -929,6 +927,66 @@ export class HrAttendanceEnrollmentsService {
         detalle: JSON.stringify({ sucursal, nueva: true, sin_checador: true, puesto: pos.code }),
       });
       return { user_id: userId, nombre: v.nombre, enrolamientos: 0, nueva: true };
+    });
+  }
+
+  /** `[AU.51]` Personas VIGENTES que ya se llaman así (mismas palabras, cualquier orden), sin contar a `excepto`. */
+  private async mismoNombre(trx: Knex.Transaction, tenant: string, nombre: string, excepto: string | null): Promise<Array<{ nombre: string | null; warehouse_code: string | null }>> {
+    const clave = claveDeNombre(nombre);
+    const q = trx('identity.users').where({ tenant_id: tenant }).whereNull('deleted_at')
+      .whereIn('status', ['active', 'invited']).whereIn('kind', ['interno', 'externo']);
+    if (excepto) q.whereNot('id', excepto);
+    return ((await q.select('nombre', 'warehouse_code')) as Array<{ nombre: string | null; warehouse_code: string | null }>)
+      .filter((u) => claveDeNombre(u.nombre) === clave);
+  }
+
+  /**
+   * `[AU.51]` La sucursal corrige el nombre completo y el puesto de alguien de SU personal que todavía no tiene usuario.
+   * David (2026-12-07): «el propósito es que pudieran agregar sus nombres completos». Medido ese día en prod: de 421
+   * personas sin usuario, 219 tienen un nombre de una sola palabra (el apodo del reloj) y 420 no tienen puesto; así
+   * Administración no les puede dar usuario. Las reglas:
+   *   · sólo gente de MI sucursal (404, como en el pre-registro: a otra sucursal no se le confirma que existe);
+   *   · sólo quien sigue `sin_acceso`: una cuenta que ya opera la corrige Administración (el criterio de `[RH.14.5]`);
+   *   · si otra persona vigente ya se llama así, 409: renombrar es otra forma de fabricar una cuenta doble;
+   *   · el departamento sale del puesto (`[RH.22.1]`) y queda el «antes y después» en la bitácora.
+   */
+  async preregistroCorregir(userId: string, b: HrPreregistroCorregirBody): Promise<HrPreregistroResultadoDto> {
+    const id = String(userId ?? '');
+    if (!/^[0-9a-f-]{36}$/i.test(id)) throw new BadRequestException('Elige a la persona.');
+    const v = validarNombre(b?.nombre);
+    if ('error' in v) throw new BadRequestException(v.error);
+    const puesto = String(b?.puesto_code ?? '').trim();
+    if (!puesto) throw new BadRequestException('Elige su puesto.');
+    return this.run(async (trx, tenant) => {
+      const { sucursal } = await this.misPlazas(trx, tenant);
+      if (!sucursal) throw new BadRequestException('Tu cuenta no tiene sucursal: pídele a Sistemas que te la asigne.');
+      const u = await trx('identity.users').where({ tenant_id: tenant, id }).whereNull('deleted_at')
+        .whereIn('status', ['active', 'invited']).where('kind', 'interno').forUpdate()
+        .first('id', 'nombre', 'warehouse_code', 'role_name', 'position_code', 'department_code');
+      if (!u || u.warehouse_code !== sucursal) throw new NotFoundException('Esa persona no es de tu sucursal.');
+      if (u.role_name !== ROL_SIN_ACCESO) {
+        throw new ConflictException(`${u.nombre ?? 'Esta persona'} ya tiene usuario en la Suite: su nombre y puesto los corrige Administración.`);
+      }
+      const pos = await trx('identity.positions').where({ tenant_id: tenant, code: puesto }).whereNull('deleted_at').first('code', 'department_code');
+      if (!pos) throw new BadRequestException('Ese puesto no existe.');
+      const mismos = await this.mismoNombre(trx, tenant, v.nombre, id);
+      if (mismos.length) {
+        const donde = mismos[0].warehouse_code ? ` (sucursal ${mismos[0].warehouse_code})` : '';
+        throw new ConflictException(`Ya existe ${mismos[0].nombre ?? v.nombre}${donde} con ese nombre. Si es la misma persona, no la corrijas aquí: avísale a Administración para juntarlas.`);
+      }
+      const antes = { nombre: (u.nombre as string | null) ?? null, position_code: (u.position_code as string | null) ?? null, department_code: (u.department_code as string | null) ?? null };
+      const despues = { nombre: v.nombre, position_code: String(pos.code), department_code: (pos.department_code as string | null) ?? antes.department_code };
+      if (antes.nombre === despues.nombre && antes.position_code === despues.position_code && antes.department_code === despues.department_code) {
+        return { user_id: id, nombre: v.nombre, enrolamientos: 0, nueva: false };
+      }
+      await trx('identity.users').where({ tenant_id: tenant, id }).update({ ...despues, updated_at: trx.fn.now() });
+      // Directo y no por `asentar` (que se traga el error): sin su «antes y después», el cambio no debe quedar.
+      const q = this.quien();
+      await trx('identity.user_events').insert({
+        tenant_id: tenant, user_id: id, event: 'preregistro_sucursal_corrige', actor_user_id: q.id, actor_username: q.nombre,
+        detalle: JSON.stringify({ sucursal, antes, despues }),
+      });
+      return { user_id: id, nombre: v.nombre, enrolamientos: 0, nueva: false };
     });
   }
 
