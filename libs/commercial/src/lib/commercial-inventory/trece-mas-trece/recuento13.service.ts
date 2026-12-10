@@ -50,6 +50,7 @@ import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConEx
 import { METODO_13_13 } from './metodo';
 import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
+import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Los estados en que un folio todavía se cuenta (los mismos de los guards). */
@@ -129,6 +130,11 @@ export interface Cierre13 {
    * cual» deja como Kepler lo que nadie encontró pero se vendió. `medida: false` en «sólo lo confirmado» (no se usa).
    */
   venta_tras_corte: { medida: boolean; ultimo_ticket: string | null };
+  /**
+   * `[ICR.SEG.2]` La lista del seguimiento que sembró el cierre, o por qué no la sembró (las reglas de Dirección sin
+   * contestar, una base sin clase ABC). No viene en una simulación.
+   */
+  seguimiento?: Siembra;
 }
 
 /** `[ICR.13+13.O15]` El cierre como lo ve el panel. */
@@ -1292,8 +1298,11 @@ export class Recuento13Service {
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
         updated_at: trx.fn.now(), updated_by: uid,
       });
+      // `[ICR.SEG.2]` La lista que la sucursal busca y recuenta, sembrada con el folio ya cerrado. Si no se puede (las
+      // reglas sin contestar), el cierre sigue y lo dice; la lista se siembra después.
+      const seguimiento = await sembrarAlCerrar(trx, countId, uid, this.logger);
       this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades, ${recuentosCancelados} recuentos vivos cancelados; ${JSON.stringify(porClase)}`);
-      return { ...resumen, status: 'reconciled' as const, simulado: false };
+      return { ...resumen, status: 'reconciled' as const, simulado: false, seguimiento };
     });
   }
 
