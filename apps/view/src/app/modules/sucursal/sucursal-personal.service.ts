@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
-  HrPreregistroBody, HrPreregistroNuevaBody, HrPreregistroResponse, HrPreregistroResultadoDto,
+  HrPreregistroBody, HrPreregistroCorregirBody, HrPreregistroNuevaBody, HrPreregistroResponse, HrPreregistroResultadoDto,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -25,5 +25,10 @@ export class SucursalPersonalService {
 
   nueva(body: HrPreregistroNuevaBody): Observable<HrPreregistroResultadoDto> {
     return this.http.post<HrPreregistroResultadoDto>(`${this.base}/preregistro-nueva`, body);
+  }
+
+  /** `[AU.51]` Corregir nombre completo y puesto de alguien de mi personal que todavía no tiene usuario. */
+  corregir(userId: string, body: HrPreregistroCorregirBody): Observable<HrPreregistroResultadoDto> {
+    return this.http.post<HrPreregistroResultadoDto>(`${this.base}/preregistro-persona/${encodeURIComponent(userId)}`, body);
   }
 }

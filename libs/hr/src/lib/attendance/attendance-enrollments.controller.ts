@@ -5,7 +5,7 @@ import type {
   HrAltaPersonaBody, HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaPlazaBody, HrBajaPlazaDto, HrBajaResultadoDto,
   HrCatalogosFichaDto, HrDesligarBody, HrFichaPersonaDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto,
   HrNombresPorConfirmarResponse, HrPersonaBuscadaDto, HrPosiblesBajasResponse, HrSinPersonaResponse,
-  HrPreregistroBody, HrPreregistroNuevaBody, HrPreregistroResponse, HrPreregistroResultadoDto,
+  HrPreregistroBody, HrPreregistroNuevaBody, HrPreregistroCorregirBody, HrPreregistroResponse, HrPreregistroResultadoDto,
 } from '@megadulces/contracts';
 import { HrAttendanceEnrollmentsService } from './attendance-enrollments.service';
 
@@ -45,6 +45,14 @@ export class HrAttendanceEnrollmentsController {
   @ApiOperation({ summary: 'Sucursal — dar de alta a alguien que todavía no está en el checador: nombre completo y puesto (sin acceso).' })
   preregistroNueva(@Body() b: HrPreregistroNuevaBody): Promise<HrPreregistroResultadoDto> {
     return this.enrollments.preregistroNueva(b);
+  }
+
+  /** `[AU.51]` Corregir nombre completo y puesto de alguien de mi sucursal que todavía no tiene usuario. */
+  @Post('preregistro-persona/:userId')
+  @RequirePermissions(Permission.HR_PREREGISTRO_CAPTURAR)
+  @ApiOperation({ summary: 'Sucursal — corregir el nombre completo y el puesto de alguien de mi personal que aún no tiene usuario.' })
+  preregistroCorregir(@Param('userId') userId: string, @Body() b: HrPreregistroCorregirBody): Promise<HrPreregistroResultadoDto> {
+    return this.enrollments.preregistroCorregir(userId, b);
   }
 
   @Post('preregistro/:id')

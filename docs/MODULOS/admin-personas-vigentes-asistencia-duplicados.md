@@ -128,6 +128,32 @@ le ofrece «Acceso» ni «Cuenta» si no administra cuentas. Control de ruta es 
 sin permiso de administrar cuentas, con prueba negativa en rojo. Con la API local y sesión nueva de la encargada de
 prueba: ya no trae `ROLES_VER` y su lista de personas responde.
 
+## La encargada completa nombre y puesto de su gente
+
+`[AU.51]`
+
+**El problema.** Sucursal › Personal sólo dejaba completar a quien checa sin estar ligado a nadie, y dar de alta a alguien
+nuevo. Pero la mayoría ya estaba ligada: la carga de RH creó su cuenta sin usuario con el nombre del reloj (un nombre de pila,
+como «Zoraida») y sin puesto. Esa gente sólo aparecía en «Tu personal», que era de lectura. Medido en prod el 2026-12-07: de 421
+personas sin usuario, 219 tienen un nombre de una palabra y 420 no tienen puesto. Así Administración no les puede dar usuario.
+
+**La solución.** En «Tu personal», quien no tiene usuario lleva «Corregir» (nombre completo y puesto). La lista abre con
+a quien le faltan datos, marcados («falta nombre completo», «falta puesto»), y una casilla deja ver a todos.
+
+**Cómo quedó implementado.** `POST /hr/attendance/enrollments/preregistro-persona/:userId` con la llave
+`HR_PREREGISTRO_CAPTURAR`. El servidor pone el alcance: sólo gente de la sucursal de la cuenta (404 a la de otra), sólo
+quien sigue sin usuario (a quien ya opera lo corrige Administración), y frena un nombre que ya es de otra persona
+vigente aunque las palabras vengan en otro orden (`claveDeNombre`, la regla «orden» de «Por revisar»; el alta a mano
+usa la misma). El departamento sale del puesto y el cambio queda en la Historia con su antes y después.
+
+**Por qué así.** Renombrar es otra forma de fabricar una cuenta doble, por eso el freno de nombre. Y una cuenta con
+acceso no se cambia desde la sucursal: es el mismo criterio que RH ya sigue en su ficha (`[RH.14.5]`).
+
+**Cómo se probó.** Contra Postgres local, en una transacción que se deshace: apodo, sin puesto, otra sucursal, con
+usuario, nombre repetido en otro orden (también en el alta a mano), corrección feliz, repetirla no deja otro asiento.
+Prueba negativa: sin los frenos, la prueba sale roja. Pantalla: qué se marca, a quién se le ofrece «Corregir», el
+payload y el rechazo del servidor dicho tal cual.
+
 ## Lo que falta
 
 - **Aplicar la migración `20261204095848` en prod** (quita `ROLES_VER` a `encargado_tienda`): la autoriza Edgar.
