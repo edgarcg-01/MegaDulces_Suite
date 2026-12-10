@@ -218,169 +218,239 @@ sin dirección. Mientras no se sepa, el diseño **no depende de él** — y por 
 
 ---
 
-## 7. El plan: cómo funcionamos como concentrador
+## 7. El plan: la máquina, no el tablero
 
-> **Pedido literal (Edgar, 2026-12-09):** *«necesito que antes me generes un plan de cómo
-> funcionaremos como concentrador»*. Escrito sobre una medición de ese día contra prod en sólo
-> lectura (`system_identifier` 7688376744939610156). Las secciones 5.x dicen **cómo se construye**;
-> ésta dice **cómo opera**, y corrige lo que la medición de hoy cambió.
+> **Reescrito el 2026-12-10 por pedido de Edgar:** *«hay que basarnos en la ingeniería que lleva
+> detrás, el proceso, y no tanto en el resultado»*. La versión anterior describía el estado del dato
+> (cuántas fichas divergen, cuántas claves hay). Ésta describe **el mecanismo**: qué pieza garantiza
+> qué, por dónde viaja un cambio, qué pasa cuando falla, y qué invariante sostiene cada una.
+> Las cifras siguen, pero como **instrumento del diseño**, no como marcador.
 
-### 7.0 La regla, en una frase
+### 7.0 Qué es el concentrador, como máquina
 
-**Un cliente es UNO, tiene UN expediente en la Suite, y cada sucursal sólo guarda su clave.**
+Tres piezas y nada más. Si alguna falta, no es un concentrador: es un formulario.
 
-De ahí salen las cuatro reglas de operación, y ninguna es negociable por conveniencia:
-
-| # | Regla | Qué impide |
-|---|---|---|
-| **R1** | **La ficha se edita en UN solo lugar: la Suite.** En Kepler se teclea sólo lo que la Suite todavía no sabe hacer, y eso se declara | Que dos personas corrijan el mismo cliente en dos bases y ninguna gane |
-| **R2** | **La Suite escribe en TODAS las bases donde ese cliente existe, o en ninguna.** Si una base no acepta, el cambio queda pendiente y **se ve**; no se aplica a medias | La divergencia que hoy medimos: 214 renglones en claves vivas |
-| **R3** | **La identidad no se fusiona sola.** Dos claves que parecen el mismo cliente las dictamina una persona de Crédito y Cobranza | Mezclar el saldo de dos personas distintas (D12) |
-| **R4** | **Lo que la Suite no puede ver, lo dice.** Una base caída, un campo que no sabe escribir, un cambio hecho a mano en Kepler: se declara, nunca se dibuja como «al día» | Creer que somos el concentrador cuando en realidad somos una de dos puertas |
-
-### 7.1 Qué es la identidad — y por qué hoy no existe
-
-El concentrador necesita **dos piezas**: una ficha por cliente, y una tabla que diga **qué clave
-tiene ese cliente en cada sucursal**. Las dos existen en la base de prod. Medido el 2026-12-09:
-
-| Pieza | Estado hoy |
-|---|---|
-| `commercial.customers` — la ficha | **2,042 vivas**, pero no son identidades: su `code` tiene la forma `K<sucursal>-<clave>`, y **1,474 de 1,480 casan sucursal Y clave** contra el maestro replicado. Es decir, guarda **la foto de UNA sucursal**: 1,462 de 1,471 claves aparecen **una sola vez** |
-| `commercial.customer_branch_keys` — la liga identidad ↔ clave por base | **existe y tiene 0 filas** |
-
-⭐ **Ése es el hallazgo que ordena todo el plan.** La tabla correcta ya está construida y nunca se
-usó, y la que sí se llenó guarda al cliente aplastado contra una sucursal. Así que «ser el
-concentrador» **no empieza escribiendo**: empieza por **construir la identidad**, que hoy no
-existe en ninguna de las dos.
-
-Y la ficha está casi vacía donde importa: de 2,042, llevan **RFC 180 (8.8 %)**, teléfono 223
-(11 %), sucursal 182 (8.9 %) y **ruta 0**. Un expediente que no tiene el RFC no puede arbitrar
-cuál de dos RFC es el bueno.
-
-**El universo que hay que cubrir:** 2,249 claves vivas, de las cuales **2,118 (94 %) viven en las
-nueve bases** — 20,053 pares (clave, base). La Suite hoy conoce **1,427 de 2,249 (63 %)**, cada
-una por una sola sucursal.
-
-### 7.2 Las cinco cosas que le pasan a un cliente, y quién manda en cada una
-
-| | Lo que pasa | Hoy | Como concentrador |
+| | La pieza | Qué garantiza | Cómo se sabe que funciona |
 |---|---|---|---|
-| **1** | **Nace** un cliente | La Suite ya lo hace y propaga: 145 de 151 claves nuevas llegaron a las nueve bases | Igual, y además **nace con identidad**: una fila de ficha y nueve de clave por base |
-| **2** | **Cambia** su ficha (nombre, RFC, domicilio, teléfono) | Se teclea en Kepler, en una base, a mano. **El camino de cambio en la Suite tiene 0 líneas** | La persona edita en la Suite; la Suite escribe en las nueve o en ninguna (R2), y lo pendiente se ve |
-| **3** | **Alguien lo cambió por fuera**, directo en Kepler | **No nos enteramos** (§7.3, bloqueo B1) | La Suite compara contra su expediente y lo levanta como diferencia para dictaminar |
-| **4** | **Aparece dos veces** (dos claves, un cliente) | `[ALC.6.2]` los lista; nadie los dictamina | Una persona dictamina; la Suite deja la ficha ganadora y marca la otra, **sin fusionar sola** (R3) |
-| **5** | **Se da de baja** (o se reactiva) | **No existe**: ni endpoint ni pantalla ni columna. Lo único que se cancela hoy es una *solicitud* de alta que no se va a dar | **Entra al alcance** (Edgar, 2026-12-10, §7.7). No se borra: se cambia de estado, con motivo y reversible, en las nueve |
+| **P1** | **Registro de identidad** — una fila por cliente real, con sus N claves por base colgando | Que «el mismo cliente» sea una afirmación verificable y no un parecido de nombres | Dos claves distintas resuelven a la misma identidad, y se puede decir por qué |
+| **P2** | **Repartidor idempotente** — toma un hecho (nace, cambia, se da de baja) y lo lleva a las nueve bases | Que el hecho ocurra **completo o quede pendiente y visible**, y que repetirlo no duplique | Correrlo dos veces deja el mismo estado; una base caída no corrompe a las otras ocho |
+| **P3** | **Reconciliador** — vuelve a leer y compara contra lo que creemos | Que lo que entró por otra puerta **se detecte**, no que no exista | Un cambio hecho a mano en Kepler aparece como diferencia en la siguiente pasada |
 
-### 7.3 Los tres bloqueos duros, medidos hoy
+⭐ **P2 ya está construido y nunca ha corrido. P1 y P3 no existen.** Ése es el estado real, y de ahí
+sale el orden del trabajo.
 
-⛔ Ninguno se resuelve escribiendo más código de escritura. Van **primero**.
+### 7.1 El proceso real, medido — y por qué el motor no es el cuello
 
-**B1 · No podemos ver un cambio.** `kepler_ods.kdud` tiene 31 columnas y **ninguna es de tiempo**;
-`kepler_ods._sync_status` guarda `last_push_at` **por tabla, no por fila**; y no hay ninguna tabla
-propia con historial del maestro. O sea: **sabemos qué dice Kepler hoy, no qué cambió ni cuándo**.
-Sin eso, el caso 3 del §7.2 es imposible y R4 no se puede cumplir. *Qué lo resuelve: que la Suite
-guarde su propio expediente y compare contra la réplica; no hace falta tocar Kepler ni la ingesta.*
+Lo que se midió el 2026-12-10 en `pg-prod` (`system_identifier` 7688376744939610156, sólo lectura),
+sobre `commercial.customer_onboarding_requests`:
 
-**B2 · El motor de escritura nunca ha escrito.** 109 solicitudes en toda la historia del módulo,
-**0 escritas en Kepler, 0 claves reservadas**, con el interruptor encendido en las nueve desde hace
-una semana. Extender a 20,053 pares un motor que no se ejercitó una sola vez es construir sobre
-algo sin probar. *Qué lo resuelve: el canario de `[ALC.7.9]` — una ficha real, releída en dos bases.*
-
-**B3 · La identidad no existe** (§7.1): `customer_branch_keys` en cero y la ficha atada a una
-sucursal.
-
-### 7.4 El orden del trabajo
-
-Por capas, como pide el método: **ninguna sube hasta que la de abajo está verificada**.
-
-| Capa | Item | Qué entrega | Depende de |
-|---|---|---|---|
-| **C0** | `[ALC.7.10]` | **La identidad se puebla**: una ficha por cliente y sus claves por base en `customer_branch_keys`, derivadas del maestro replicado. Control: los 20,053 pares quedan ligados o declarados | — |
-| **C0** | `[ALC.7.11]` | **El expediente propio**: la ficha de la Suite guarda las casillas que hoy sólo viven en Kepler (RFC, nombre, domicilio), con quién y cuándo la dejó así. Es lo que vuelve medible el caso 3 y levanta B1 | `[ALC.7.10]` |
-| **C1** | `[ALC.7.9]` | **El canario**: UNA ficha real escrita por la Suite y releída en dos bases. Levanta B2 | el bloqueo de zona (D15) |
-| **C1** | `[ALC.7.1]` | **Un solo escritor** (ADR-056): hoy el primitivo está dos veces | `[ALC.7.9]` |
-| **C1/C2** | `[ALC.7.2]` | **El CAMBIO**: `UPDATE` casilla por casilla, todas las bases o ninguna (R2), con lo pendiente visible | `[ALC.7.1]`, `[ALC.7.11]` |
-| **C2** | `[ALC.7.12]` | **El vigía de la puerta de atrás**: compara expediente contra réplica y levanta lo que alguien cambió por fuera (caso 3, R4) | `[ALC.7.11]` |
-| **C3** | `[ALC.7.3]` | **Fichas que no coinciden** — ✅ construida el 2026-12-09, probada, esperando empuje | — |
-| **C3** | `[ALC.7.3b]` | El botón de corregir, encima de `[ALC.7.2]` | `[ALC.7.2]` |
-
-⭐ **Por qué C0 primero y no la escritura:** las tres cosas que la divergencia pide resolver —RFC 62,
-Nombre 49, Domicilio 65— son **dictámenes**, y un dictamen necesita un expediente contra el cual
-decidir. Hoy no hay ninguno: la ficha de la Suite trae RFC en 8.8 % de los casos.
-
-### 7.5 Decisiones que esperan al PM
-
-| # | Decisión | Recomendación de Claude |
-|---|---|---|
-| **D17** | ¿Cuál es el expediente: `commercial.customers` arreglada, o uno nuevo? | **Arreglar la que existe.** Partir su `code` en identidad + clave por base y poblar `customer_branch_keys`; 1,474 de 1,480 casan, así que la liga se deriva sin adivinar. ⛔ Una tabla nueva sería la segunda materialización que la regla 2 prohíbe |
-| **D18** | ¿La Suite se vuelve la **única** puerta, o convive con el tecleo en Kepler? | **Convive, y se mide.** R1 como regla escrita desde el día uno, pero cerrar la puerta de Kepler es trabajo de Sistemas (D11) y sólo cuando el vigía `[ALC.7.12]` lleve un mes sin levantar sorpresas |
-| **D19** | Un cambio que una base rechaza, ¿se revierte en las demás o queda pendiente? | **Queda pendiente y se ve.** Revertir en ocho bases por una caída deja al cliente peor que antes; lo que R2 prohíbe es *dar por bueno* lo aplicado a medias, no aplicarlo |
-| **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**, que ya tiene la llave y ya la usa. 175 clientes vivos a dictaminar, no es una campaña: es trabajo de bandeja |
-| **D22** | ⛔ **¿Las ligas derivadas entran a `commercial.customer_branch_keys`?** | **Medido el 2026-12-09, y el riesgo que la frenaba resultó ser cero.** Sobre 3,268 pedidos de preventa: **3,112 (95.2 %) no cambian**, 137 tampoco (su cliente no tiene liga), y **19 (0.6 %) ganan una clave que hoy no tienen** — los mismos 19 que hoy frena el bloqueo `cliente_de_otra_sucursal`. **Ninguno cambiaría de una clave a otra**, y es estructural: la vista replica la clave de la propia ficha, nunca inventa una. El único riesgo —un pedido que cambiaba el texto por los ceros a la izquierda— se eliminó haciendo que la vista conserve el original. **Recomiendo encender**, empezando por esos 19 y mirando que su documento de Kepler ligue |
-| **D23** | ⛔ **¿Qué impide dar de baja a un cliente?** (§7.7) | **Que el saldo advierta, no que impida.** Medido el 2026-12-10: 1,143 claves sin venta en 12 meses (techo: tickets de 8 de 9 sucursales), **395 deben dinero** y 748 no. Un cliente que cerró y debe es justo el que hay que dejar de surtir |
-| **D21** | Dueño y cierre comprometido de `[ALC.7]` | Sin esto la fase cae sola a ⏸️ por el método §3.0b. Sigue sin dueño desde el 2026-12-03 (es **D16**, aún sin firmar) |
-
-### 7.6 Cómo se sabe que funcionó
-
-Cuatro cifras, medidas hoy, que el plan tiene que mover. **Ninguna es una opinión:**
-
-| Métrica | Hoy (2026-12-09) | Meta |
+| Lo medido | Cuánto | Qué dice del proceso |
 |---|---:|---|
-| Pares (clave, base) con identidad en la Suite | **0** de 20,053 | 100 % ligados o declarados |
-| Fichas escritas en Kepler por la Suite | **0** de 109 solicitudes | la primera (canario), después sin tope |
-| Clientes vivos cuya ficha difiere entre bases | **175** (214 renglones) | que no crezca, y que cada uno tenga dictamen o esté en bandeja |
-| Casillas que la Suite sabe cambiar | **0** | las seis que divergen: RFC, Nombre, Domicilio 1 y 2, Código postal, Estado |
+| Solicitudes desde el 2026-11-21 | **116** | la pantalla se usa |
+| …`ligada` | **98** | se cierran |
+| …`cancelada` | **15** | |
+| …`lista_para_kepler` (vivas hoy) | **3** | |
+| …`credito_por_aprobar` | **0** | el camino de crédito **nunca se ejerció** |
+| **Intentos de escritura a Kepler** (`kepler_write_started_at`) | **⛔ 0** | el botón **nunca se oprimió**, ni una vez |
+| Ligadas a una clave **que ya existía** en Kepler | **98 de 98** | |
+| Mediana entre crear la solicitud y ligarla | **2 minutos** (80 de 98 en menos de 10) | |
 
-⚠️ **Lo que este plan NO promete:** limpiar el maestro viejo, retirar el Sistema Concentrador de
-Kepler, ni tocar clientes del portal B2B y prospectos (`kdudp`). Siguen fuera, igual que en §6.
+**El diagnóstico que esto obliga:** el motor de escritura no falló — **nunca se llamó**. Y la
+mediana de dos minutos no se explica con «el cliente ya existía desde antes»: significa que la
+persona está capturando **en los dos lados casi al mismo tiempo**. El alta real ocurre en Kepler y
+la Suite la registra después. Hoy somos un **espejo**, no una puerta.
 
----
+⚠️ Y la adopción es desigual: la sucursal **08 concentra 59 de las 116** solicitudes (51 %); cuatro
+sucursales tienen una o ninguna. Un proceso que vive en una sucursal no es un proceso.
 
-### 7.7 El ciclo completo es el mínimo (Edgar, 2026-12-10)
+> ⭐ **Consecuencia de ingeniería, no de producto:** construir el cambio, la baja y el vigía encima
+> de P2 sin haberlo ejercido ni una vez es apilar tres funciones sobre un motor **no probado en
+> campo**. Por eso la primera rebanada no agrega función: **ejerce la que hay** (§7.6, R1).
 
-> *«Siempre debemos cumplir con esos objetivos. Al nosotros ser un concentrador debemos llevar el
-> control de todo, que un CRUD siquiera es básico para cualquiera.»*
+### 7.2 La ingeniería que ya está construida (inventario, 2026-12-10)
 
-**Qué lo produjo:** se midió, contra el código y no contra el plan, si el módulo cubre el ciclo de
-una ficha. **No lo cubre, y lo que existe es el CRUD de la *solicitud de alta*, no el del cliente.**
-El controlador tiene 20 caminos —crear la solicitud, verla, cancelarla, escribirla en Kepler,
-ligarla, el crédito—, y sobre una ficha **ya dada de alta** no hay **ninguno** que la cambie ni que
-la baje (`grep` de baja / desactivar / suspender en `libs/commercial` y en las pantallas de
-comercial: **vacío**).
+Esto es lo que hay en el repo y en prod **hoy**. Importa porque define qué es barato y qué es caro.
 
-| | El acto, sobre el **cliente** | Hoy, medido | Item |
+| | Pieza | Dónde | Estado |
 |---|---|---|---|
-| **C** | Nace | La pantalla existe, el motor **nunca escribió**: 0 de 109 solicitudes | `[ALC.7.1]` |
-| **R** | Se consulta | Sólo se llega por el problema: la bandeja muestra los **175 que no coinciden**, no los 2,249. **No hay forma de abrir un cliente cualquiera** | `[ALC.7.14]` ⬜ |
-| **U** | Cambia | **Cero endpoints.** Se teclea en Kepler, en una base | `[ALC.7.2]` ⬜ |
-| **D** | Se da de baja | **Cero.** Ni el concepto existe | `[ALC.7.13]` ⬜ |
+| **A** | **Sink de escritura a Kepler**, 250 líneas | `kepler-cliente-sink.adapter.ts` | Construido, con ensayo contra las 10 bases. **0 ejecuciones reales** |
+| **B** | **Reserva de clave que no escribe** (`reservarClave`) | mismo | Lee la serie en las 10 bases **antes** de tocar ninguna: sirve de prueba de vida |
+| **C** | **Idempotencia por clave + RFC** | mismo | Misma clave con el mismo cliente → `ya_estaba`; con otro → `rechazada` y no toca. Reintentar completa sólo lo que faltó |
+| **D** | **Transacción por servidor** | mismo | Cada base en la suya. ⛔ **No hay transacción entre bases**: «las nueve o ninguna» **no está garantizado** |
+| **E** | **Bloque de claves propio** (`PISO_SUITE`) | `kepler-cliente.armador.ts` | La Suite cuenta donde Kepler no llega: dos altas simultáneas no chocan |
+| **F** | **Escritura casilla por casilla** | mismo | Lo que alguien edite en Kepler no regresa un valor viejo encima de lo nuestro |
+| **G** | **Interruptor por sucursal con tope diario** | `commercial.kepler_push_switch` | **9 encendidos** desde el 2026-12-02, tope 10/día, `genera_orden` apagado |
+| **H** | **Máquina de estados de la solicitud** | `alta-clientes.rules.ts` | 4 estados, con su regla de entrada. ⛔ Es de la **solicitud**, no del **cliente** |
+| **I** | **Lectura con IA** de constancia y documentos | `customer_onboarding_readings` | **131 lecturas** guardadas |
+| **J** | **Motor de duplicados** | `duplicados.ts` + `customer_duplicate_reviews` | Tabla **en 0**: el motor existe, nadie dictamina |
+| **K** | **Tres vistas derivadas** | `v_cliente_claves_por_sucursal`, `v_cliente_divergencia_kepler`, `v_cliente_sin_clave_de_sucursal` | Vivas; cero materialización |
+| **L** | **`customer_360`** | `commercial.customer_360` | **2,044 filas**: ya es media ficha |
+| **M** | **El permiso** `COMMERCIAL_ALTA_CLIENTES_KEPLER` | `identity` | Repartido a **9 personas** en prod |
 
-⭐ **La «D» no es `DELETE`.** Una ficha tiene ventas, cobranza y facturas colgando: borrarla deja
-papeles sin dueño, y la ley 3 ya lo prohíbe. Son **dos actos distintos**: *dar de baja* (estado
-reversible, con motivo, en las nueve) y *fundir* con su duplicado — y de los dos, **fundir ya tiene
-motor** (`GET`/`PUT duplicados`); la baja no tiene nada.
+⛔ **Lo que NO existe, y hay que decirlo junto al inventario:** `customer_branch_keys` **en 0** (la
+identidad se deriva, no se guarda), **ningún** historial de cambios, **ninguna** columna de tiempo
+en el maestro replicado, **ningún** endpoint que modifique o baje una ficha ya creada.
 
-**El tamaño de la baja, medido el 2026-12-10 en `pg-prod` (`system_identifier` 7688376744939610156),
-sólo lectura:**
+### 7.3 Los invariantes — qué tiene que ser verdad siempre, y quién lo hace cumplir
+
+El plan se juzga contra esta tabla, no contra una pantalla. **Un invariante sin quién lo haga
+cumplir es una intención**, y aquí hay cuatro.
+
+| | El invariante | Hoy lo hace cumplir | Hueco |
+|---|---|---|---|
+| **I1** | Un cliente real = **una** identidad | Nada. `ux_customers_erp_link` sólo evita repetir el par (sucursal, clave) | ⛔ Sin P1 |
+| **I2** | Una identidad tiene **a lo más una** clave por base | La vista derivada lo **calcula**; ningún índice lo **impide** | ◐ Sin candado |
+| **I3** | Un hecho ocurre en las nueve **o queda pendiente y visible** | La transacción por servidor (D). Entre servidores, nadie | ⛔ Falta la bandeja de pendientes |
+| **I4** | Repetir un hecho **no duplica** | ✅ La clave + RFC del sink (C), y el bloque propio (E) | — |
+| **I5** | Todo cambio dice **quién, cuándo y por qué** | La solicitud sí (`linked_by`, `kepler_write_by`). El **cliente** no | ⛔ Sin historial |
+| **I6** | Ningún estado se queda **sin salida** | La solicitud sí (4 estados, todos con salida). El **cliente no tiene estados** | ⛔ Sin baja ni reactivación |
+| **I7** | Lo que entra **por otra puerta** se detecta | Nada: el maestro no dice cuándo cambió una fila | ⛔ Sin P3 |
+| **I8** | Nada se escribe afuera **sin interruptor y ensayo** | ✅ Los cuatro candados del sink (G + el ensayo) | — |
+
+De ocho invariantes, **dos están sostenidos por código** (I4, I8) — y los dos los sostiene la pieza
+que nunca ha corrido.
+
+### 7.4 El CRUD, acto por acto, con su mecánica
+
+No «qué pantalla falta», sino **por dónde viaja cada acto** y qué lo garantiza.
+
+| | Acto | Entrada | Mecánica | Lo que falta |
+|---|---|---|---|---|
+| **C** | **Nace** | Constancia leída (I) o captura | reservar clave (B) → armar casilla por casilla (F) → escribir por servidor (D) → guardar resultado | Nada técnico: **falta ejercerlo** (0 intentos) |
+| **R** | **Se consulta** | Nombre, clave o RFC | Hoy sólo se llega **por el problema**: la bandeja de divergencia | `[ALC.7.14]` buscar cualquiera |
+| **U** | **Cambia** | Un campo de la ficha + motivo | **Reusa B→F→D tal cual**: cambiar es escribir las mismas casillas con otro valor | `[ALC.7.2]` el verbo, la bandeja de pendientes (I3) y el historial (I5) |
+| **D** | **Se da de baja** | Motivo, reversible | Un campo de estatus en `kdud`: **el mismo camino que U** | `[ALC.7.13]` + D23 |
+| **+** | **Se funde** con su duplicado | Dictamen de una persona | Motor hecho (J); la ficha perdedora apunta a la ganadora, **sin fusionar sola** | Sólo pantalla |
+
+⭐ **Lo que esta tabla revela y la versión anterior no decía:** *cambiar*, *dar de baja* y *fundir*
+**no son tres motores**: son el mismo camino `B→F→D` con otro verbo. El costo real de las tres
+juntas es menor que el de la primera, y la mayor parte de ese costo es **la bandeja de pendientes
+(I3) y el historial (I5)**, que las tres comparten.
+
+### 7.5 Qué más podemos cumplir con lo que ya tenemos
+
+El inventario de §7.2 hace baratas estas cosas. Ninguna pide una pieza nueva de infraestructura.
+
+| | Qué | Qué reusa | Qué le falta |
+|---|---|---|---|
+| **1** | **El cambio de ficha** (el acto más pedido) | B, C, D, E, F, G completos | el verbo y la bandeja |
+| **2** | **La baja y la reactivación** | lo mismo que 1 | D23 firmada |
+| **3** | **Dictaminar duplicados** | J (motor y tabla, en 0) | una pantalla de bandeja |
+| **4** | **El expediente nace con lo que ya guardamos** | I (131 lecturas) + L (2,044 filas de `customer_360`) | ligar las dos a la identidad |
+| **5** | **Repartir condiciones comerciales** (límite de crédito, días) | el mismo repartidor; el dato ya está en `analytics.customer_receivables` | decidir si el ERP o la Suite manda en el crédito |
+| **6** | **El permiso ya está repartido** (M, 9 personas) | — | nada: ningún acto nuevo de clientes necesita repartir llaves |
+
+⛔ **Lo que NO se puede con lo que hay, por más que se quiera:** detectar un cambio hecho por fuera
+(I7). No es cuestión de esfuerzo: **el dato de origen no trae cuándo cambió**. La única salida sin
+tocar Kepler ni la ingesta es que la Suite guarde su propia huella por ficha y compare contra la
+anterior — y eso es `[ALC.7.11]` + `[ALC.7.12]`, en ese orden.
+
+⭐ **Y el patrón se extiende:** `reservar → armar → repartir idempotente → reconciliar` no tiene nada
+de clientes. Es el mismo que necesitan productos, precios y proveedores. Nombrarlo ahora es lo que
+evita que la próxima fase invente su cuarta bandeja (ADR-056, ley 9). **No se compromete aquí**: se
+deja dicho que el día que se toque otro maestro, la pieza se extrae a `libs/`, no se copia.
+
+### 7.6 El orden: rebanadas delgadas, cada una C0 → C4
+
+Cada rebanada se cierra **mirando el resultado**, y ninguna empieza antes de que la anterior esté
+verificada (método §1).
+
+| | Rebanada | Por qué va aquí | Cómo se verifica |
+|---|---|---|---|
+| **R1** | **El canario: escribir UNA ficha real** y releerla en dos bases | Es la única que convierte a P2 de «construido» en «probado». Todo lo demás se apoya en ella | La ficha existe en las nueve con la misma clave; correrlo otra vez da `ya_estaba` |
+| **R2** | **La bandeja de pendientes** (I3) | Sin ella, «las nueve o ninguna» es una frase. Y R3–R5 la comparten | Se apaga una base a propósito: el hecho queda pendiente, visible, y al reintentar entra |
+| **R3** | **El cambio de un campo** (`[ALC.7.2]`) | Reusa B→F→D + R2; es el acto que el negocio hace a diario | Un campo cambia en las nueve; el rechazo de una queda visible |
+| **R4** | **Identidad + historial** (`[ALC.7.10]`, `[ALC.7.11]`, I1, I5) | Hasta aquí no hacía falta: R1–R3 operan sobre una clave | Dos claves resuelven a una identidad; cada cambio dice quién y por qué |
+| **R5** | **La baja** (`[ALC.7.13]`, I6) | Es R3 con otro verbo, pero pide D23 | Una ficha baja en las nueve y se reactiva |
+| **R6** | **El vigía** (`[ALC.7.12]`, I7) | Último porque depende del historial de R4 | Se cambia una ficha a mano en Kepler y aparece en la siguiente pasada |
+
+⛔ **R1 está bloqueada hoy por falta de insumo**, y eso es un hecho de proceso, no de código: de las
+3 solicitudes vivas, **dos ya existen en Kepler** y la tercera es de Padre Hidalgo, **sin su renglón
+de zona**. Sin una ficha que escribir, el canario no vuela (**D15**).
+
+### 7.7 Cómo se prueba cada pieza (el proceso de verificación)
+
+| | Qué se prueba | Con qué | Su prueba negativa |
+|---|---|---|---|
+| El sink | las 10 conexiones y los `GRANT` | `kepler-cliente-sink.ensayo.spec.ts` | apagar una conexión: el ensayo tiene que ponerse rojo |
+| La idempotencia | correr el mismo hecho dos veces | el canario de R1 | con otro RFC en la misma clave: `rechazada`, sin tocar |
+| La bandeja (I3) | una base caída | R2 | con las nueve vivas: cero pendientes |
+| El reconciliador | un cambio por fuera | R6 | sin cambios: cero diferencias, no «cero porque no mira» |
+| Toda cifra publicada | contra su testigo | `VERDAD_ABSOLUTA.md` | un control que sólo pueda dar un número **no** es un control |
+
+⭐ Y la regla que ya nos costó: **el recorte del instrumento es una afirmación**. `analytics.erp_sale_tickets`
+cubre **8 de las 9** sucursales, así que todo lo que se derive de «no ha vendido» es un **techo**,
+nunca una cuenta.
+
+### 7.8 El ciclo completo es el mínimo (Edgar, 2026-12-10)
+
+> *«Al nosotros ser un concentrador debemos llevar el control de todo, que un CRUD siquiera es
+> básico para cualquiera.»*
+
+Lo que se midió contra el **código**: el CRUD que existe es el de la **solicitud de alta**, no el
+del **cliente**. Sobre una ficha ya dada de alta no hay ningún camino que la cambie ni que la baje
+(`grep` de baja / desactivar / suspender en `libs/commercial` y en las pantallas de comercial:
+vacío). La «D» **no es `DELETE`** (ley 3): es un estado reversible con motivo, o fundirse con su
+duplicado.
+
+**El tamaño de la baja, medido el 2026-12-10, sólo lectura:**
 
 | | Cuántas | Qué significa |
 |---|---:|---|
 | Claves distintas en el maestro | **3,051** | el universo |
-| Sin una sola venta en 12 meses | **1,143** | ⚠️ **techo, no cuenta**: los tickets cubren **8 de las 9** sucursales (01–08), así que la novena puede estar vendiéndole a algunas |
-| …de ésas, **deben dinero** | **395** | la baja está **impedida** hasta decidir qué pasa con su cartera |
+| Sin una sola venta en 12 meses | **1,143** | ⚠️ **techo, no cuenta**: los tickets cubren 8 de 9 sucursales |
+| …de ésas, **deben dinero** | **395** | la baja está impedida hasta decidir qué pasa con su cartera |
 | …de ésas, **no deben nada** | **748** | candidatas limpias |
 
-Control del instrumento: 707,844 tickets del 2025-01-01 al 2026-12-10, y 1,194 claves con saldo en
-total — las dos fuentes están vivas, así que el 395 no es un cero disfrazado.
+Control del instrumento: 707,844 tickets del 2025-01-01 al 2026-12-10 y 1,194 claves con saldo, o
+sea que el 395 no es un cero disfrazado.
 
-**D23 — ⛔ qué impide dar de baja a un cliente.** Es de Edgar: *deber dinero* (395 fichas quedarían
-fuera), *tener pedidos sin surtir*, las dos, o nada y la baja se puede siempre con motivo.
-**Recomendación:** que el saldo **no** impida la baja pero sí la **advierta** en la pantalla —
-un cliente que cerró el negocio y debe es exactamente el que hay que dejar de surtir, y seguir
-vendiéndole porque no se le puede bajar es el defecto, no la protección. Sin esta firma el acto no
-se construye.
+### 7.9 Decisiones que esperan al PM
+
+| # | Decisión | Recomendación de Claude |
+|---|---|---|
+| **D24** | ⛔ **La doble captura.** Medido: 0 intentos de escritura y mediana de **2 minutos** entre crear la solicitud y ligarla — la gente captura en los dos lados. ¿La Suite se vuelve la puerta y se deja de teclear en Kepler, o aceptamos ser un espejo? | **La puerta, y con fecha.** Mientras se capture en los dos, el concentrador no concentra: duplica trabajo y hereda los errores de Kepler. Arrancar por la **08**, que ya hace el 51 % de las solicitudes |
+| **D23** | ⛔ **Qué impide dar de baja** (§7.8) | **Que el saldo advierta, no que impida.** 395 de 1,143 deben; un cliente que cerró y debe es justo el que hay que dejar de surtir |
+| **D22** | ¿Las ligas derivadas entran a `customer_branch_keys`? | **Medido: riesgo cero.** 0 pedidos alterados, 19 destrabados |
+| **D19** | Un cambio que una base rechaza | **Queda pendiente y se ve** (I3, R2) |
+| **D18** | ¿Única puerta o convivencia? | Lo absorbe **D24**, que es la misma pregunta con la cifra que faltaba |
+| **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**: ya tiene la llave y es trabajo de bandeja |
+| **D21** | Dueño y cierre comprometido de `[ALC.7]` | Sin esto la fase cae a ⏸️ por el método §3.0b. Sigue sin dueño desde el 2026-12-03 |
+
+### 7.10 Cómo se sabe que funcionó
+
+Cuatro cifras, y las cuatro valen **cero** hoy. Son de la **máquina**, no del tablero.
+
+| | La cifra | Hoy | Cuándo está bien |
+|---|---|---:|---|
+| **M1** | Fichas escritas por la Suite y releídas en las nueve | **0** | ≥ 1 cierra R1; sostenido, cierra el canario |
+| **M2** | Cambios repartidos con su resultado por base | **0** | el acto existe y deja rastro |
+| **M3** | Hechos pendientes por una base caída, **visibles** | **0** *(no hay bandeja: es ausencia, no salud)* | un pendiente se ve y se reintenta sin duplicar |
+| **M4** | Cambios hechos por fuera, detectados | **0** *(imposible: I7)* | la primera pasada del vigía da un número, cualquiera |
+
+⛔ Los ceros de **M3** y **M4** no son buenas noticias: son **ausencia de instrumento**. Pintarlos
+en verde sería exactamente lo que la ley 12 prohíbe.
+
 
 ## 8. Bitácora
+
+- **2026-12-10** · Edgar: *«re-hazme el plan, hay que basarnos en la ingeniería que lleva detrás, el
+  proceso, y no tanto en el resultado»*. **§7 reescrita entera.** Al inventariar la maquinaria
+  apareció el hallazgo que reordena todo, y es de **proceso**, no de código:
+  `kepler_write_started_at` está en **0 en las 116 solicitudes** — el botón de escribir en Kepler
+  **nunca se oprimió, ni una vez**. Las **98 ligadas lo están a claves que YA existían**, con una
+  **mediana de 2 minutos** entre crear la solicitud y ligarla (80 de 98 en menos de 10). Eso no es
+  «el cliente ya existía»: es que **se captura en los dos lados a la vez**. Hoy la Suite es un
+  **espejo**, no una puerta — y eso es **D24**, la decisión que destraba o entierra el concentrador.
+  Además, la **08 hace 59 de las 116** solicitudes (51 %): la adopción vive en una sucursal.
+  ⭐ Lo que el inventario también mostró, y la versión anterior no decía: **cambiar, dar de baja y
+  fundir no son tres motores**, son el mismo camino `reservar → armar → repartir` con otro verbo;
+  lo caro que comparten es la **bandeja de pendientes (I3)** y el **historial (I5)**.
+  ⛔ Y lo que no se puede con lo que hay: **detectar un cambio por fuera (I7)** — el dato de origen
+  no trae cuándo cambió, así que no es cuestión de esfuerzo. De **ocho invariantes**, sólo **dos**
+  (I4 y I8) están sostenidos por código, y los dos los sostiene la pieza que nunca ha corrido.
+  La numeración de §7 cambió: las referencias del tracker y de esta bitácora se reapuntaron en el
+  mismo commit.
 
 - **2026-12-09** · Edgar: *«mide cuántos pedidos cambiarían de clave»* (D22). **El riesgo que yo mismo
   había levantado resultó ser cero**, y conviene decirlo con el mismo énfasis con que lo frené:
@@ -401,7 +471,7 @@ se construye.
 
   ⚠️ **Dos correcciones de lo que yo mismo había escrito horas antes, y las dos cambian el plan:**
 
-  **(a) La derivación no sale de partir el `code`.** El §7.1 decía que la clave vivía aplastada en
+  **(a) La derivación no sale de partir el `code`.** El §7.1 de entonces (hoy §7.3, reescrito) decía que la clave vivía aplastada en
   `code` con la forma `K<sucursal>-<clave>`. Es cierto, pero **irrelevante**: `commercial.customers`
   tiene **35 columnas** —no 25, como me devolvió una tabla truncada— y trae `erp_customer_code` y
   `erp_source_branch` **dedicadas**, llenas en 1,540 fichas, con **1,534 casando sucursal y clave**
@@ -438,7 +508,7 @@ se construye.
   (clave, base); la Suite conoce **1,427 de 2,249 (63 %)**. Divergencia sólo del catálogo vivo:
   **214 renglones en 175 clientes** — RFC 62, Nombre 49, Domicilio 65, Código postal 23, Estado 15.
 
-  ⛔ **Espera al PM: D17–D21** (§7.5), y siguen abiertas **D15** y **D16**.
+  ⛔ **Espera al PM: D17–D24** (§7.9), y siguen abiertas **D15** y **D16**.
 - **2026-12-09** · Edgar: *«necesito que ahora nosotros seamos el concentrador y todo lo que haga falta
   nosotros escribirlo; dimensiona el tamaño del módulo»*. **Dimensionado contra prod** (sólo lectura,
   `system_identifier` 7688376744939610156). No se abrió documento nuevo (regla 24): el tamaño vive acá
