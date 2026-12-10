@@ -21,6 +21,9 @@ import {
   type EstadoSolicitudAlta,
   type PlanAltaKepler,
   type SolicitudAlta,
+  sucursalesSinLaFicha,
+  warehouseName,
+  type CoincidenciaKepler,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -165,7 +168,10 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
               <td>
                 <p-tag [value]="etiqueta(s.estado)" [severity]="severidad(s.estado)" />
                 @if (s.kepler; as k) { <span class="ac-hint">Kepler {{ k.clave }}: {{ k.escrita_el ? 'dada de alta, falta ligar' : 'incompleta, reintentar' }}</span> }
-                @else if (s.coincidencias_kepler.length) { <span class="ac-hint">ya está en Kepler: {{ s.coincidencias_kepler[0].clave }}</span> }
+                @else if (s.coincidencias_kepler.length) {
+                  <span class="ac-hint">ya está en Kepler: {{ s.coincidencias_kepler[0].clave }}</span>
+                  @if (faltanDe(s.coincidencias_kepler[0]).length; as n) { <span class="ac-falta">falta en {{ n }} {{ n === 1 ? 'sucursal' : 'sucursales' }}</span> }
+                }
                 @if (s.estado === 'ligada') { <span class="ac-hint ac-mono">{{ s.erp_customer_code }}</span> }
               </td>
               <td class="comm-num">
@@ -340,6 +346,13 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
               @for (k of s.coincidencias_kepler; track k.clave) {
                 <div class="ac-coincide">
                   <span>Kepler ya tiene <strong class="ac-mono">{{ k.clave }}</strong> · {{ k.nombre }} con este RFC.</span>
+                  @if (faltanDe(k); as faltan) {
+                    @if (faltan.length) {
+                      <span class="ac-falta">Está en {{ 9 - faltan.length }} de 9 sucursales. Falta en {{ nombres(faltan) }}.</span>
+                    } @else {
+                      <span class="ac-hint">Está en las nueve sucursales.</span>
+                    }
+                  }
                   <button pButton type="button" size="small" [outlined]="true" severity="secondary" [disabled]="ocupado()" (click)="ligar(s, k.clave)">Ligar con {{ k.clave }}</button>
                 </div>
               }
@@ -441,6 +454,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
     .ac-rfc, .ac-mono { font-family: var(--font-mono); }
     .ac-rfc { display: block; font-size: var(--fs-xs); color: var(--fg-2); }
     .ac-hint { display: block; margin-top: var(--sp-1); font-size: var(--fs-xs); color: var(--fg-2); }
+    .ac-falta { color: var(--bad-fg); font-size: var(--fs-xs); }
     .ac-tenue { color: var(--fg-3); font-size: var(--fs-xs); }
     .ac-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     .ac-pie { margin-top: var(--sp-4); font-size: var(--fs-xs); color: var(--fg-3); }
@@ -540,6 +554,20 @@ export class ComercialAltaClientesComponent {
   }
 
   readonly todas = computed(() => this.bandeja()?.solicitudes ?? []);
+  /**
+   * `[ALC.7.15]` En qué sucursales NO está esa ficha. El dato ya llegaba en `sucursales` y la
+   * pantalla no lo mostraba: alguien ligaba una clave y la ficha quedaba faltando en una
+   * sucursal sin que nadie se enterara. Medido el 2026-12-10: pasa hoy, con una solicitud viva.
+   */
+  faltanDe(k: CoincidenciaKepler): string[] {
+    return sucursalesSinLaFicha(k.sucursales);
+  }
+
+  /** Los NOMBRES, nunca los códigos: «07» no le dice a nadie que es Morelia Madero. */
+  nombres(codigos: readonly string[]): string {
+    return codigos.map((c) => warehouseName(c) || c).join(', ');
+  }
+
   readonly visibles = computed(() => {
     const v = this.vista(), q = this.busqueda();
     return this.todas()
