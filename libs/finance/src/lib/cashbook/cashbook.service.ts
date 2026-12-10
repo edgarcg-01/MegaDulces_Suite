@@ -18,27 +18,35 @@
  *  · El vínculo usuario → empleado no existe todavía: se manda sólo el usuario (deuda de LE.4).
  *  · La reautenticación al autorizar (B27) NO está: deuda con nombre, antes del cambio (E7).
  */
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, Injectable, Logger, UnprocessableEntityException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
   CUENTA,
   EVENTOS_SIEMPRE_AUTORIZADOS,
+  type AperturaDeCajaChica,
+  type CajaChica,
   type ConteoDeCaja,
+  type GastoPorEntrar,
   type CuentaPropuesta,
   type DestinoDeSuspenso,
   type HechoDePersona,
   type OrigenDiferencia,
   type PiezasTexto,
+  type ResultadoApertura,
+  type ResultadoAsentarGastos,
   type ResultadoConteo,
   type ResultadoHecho,
   type SaldoDeCuenta,
   type SaldosDelLibro,
+  pesosACentavos,
 } from '@megadulces/contracts';
 import { traducirErrorDelLibro } from './errores';
+import { gastoDeSucursal, type SalidaDeCaja } from './gasto-de-sucursal';
 import {
-  CUENTAS_FIJAS, apertura, chequeDepositado, chequeDevuelto, chequeRecibido, clasificarSuspenso, cobroEnDolares, depositoEnBanco,
-  entregaRuta, faltante, gasto, otroIngreso, regresoCustodiaAlCajon, sobrante, type Contexto, type Propuesta,
+  CUENTAS_FIJAS, apertura, aperturaDeCajaChica, chequeDepositado, chequeDevuelto, chequeRecibido, clasificarSuspenso, cobroEnDolares, depositoEnBanco,
+  entregaRuta, esSinRegla, faltante, gasto, otroIngreso, regresoCustodiaAlCajon, sobrante, type Contexto, type Propuesta,
 } from './reglas';
 
 export interface UsuarioDelLibro {
@@ -248,6 +256,128 @@ export class CashbookService {
     });
   }
 
+  // ── `[LE.E3]` El gasto de la sucursal entra a su caja ────────────────────────────────────────
+
+  /**
+   * El SQL de las salidas de efectivo de una sucursal que el libro todavía no tiene.
+   *
+   * ⛔ **El centro llega resuelto a NOMBRE, no como código.** Los códigos chocan entre sucursales
+   * (`011` tiene seis significados distintos), así que se resuelve contra el `kdxv` **de su propia
+   * sucursal** — con el código en `c2` y el nombre en `c3`, no al revés: unir por `c1` da 0 de
+   * 1,637. Lo que no resuelve llega nulo y la regla lo manda a Suspenso con su causa.
+   *
+   * ⛔ **El piso es la jornada más vieja del libro**, derivado: antes de que el libro abriera nadie
+   * prometió asentar nada.
+   */
+  private static readonly SQL_SALIDAS = `
+    SELECT l.sucursal,
+           l.doc_tipo AS "docTipo",
+           l.folio,
+           to_char(l.fecha_valor, 'YYYY-MM-DD') AS "fechaValor",
+           l.importe::numeric(18,2)::text AS "importeEnPesos",
+           nullif(btrim(l.beneficiario), '') AS beneficiario,
+           nullif(btrim(d.c11::text), '') AS referencia,
+           nullif(btrim(x.c3::text), '') AS concepto
+      FROM analytics.bank_movement_legs l
+      LEFT JOIN kepler_ods.kdm1 d
+             ON d.sucursal = l.src_sucursal AND d.c1 = l.src_c1 AND d.c2 = l.src_c2
+            AND d.c3 = l.src_c3 AND d.c4 = l.src_c4 AND d.c5 = l.src_c5 AND d.c6 = l.src_c6
+      LEFT JOIN kepler_ods.kdxv x
+             ON x.sucursal = l.sucursal AND btrim(x.c2::text) = btrim(d.c12::text)
+     WHERE l.tenant_id = current_tenant_id() AND l.clave_banco = '0011' AND l.signo < 0
+       AND l.es_traspaso = false AND l.importe > 0
+       AND l.fecha_valor >= (SELECT min(business_date) FROM cashbook.business_days)
+       AND NOT EXISTS (
+         SELECT 1 FROM cashbook.entries e
+          WHERE e.event_kind = 'gasto' AND e.reverses_entry_id IS NULL
+            AND e.event_ref = l.sucursal || '|' || l.doc_tipo || '|' || l.folio || '|' || l.clave_banco)`;
+
+  /**
+   * Cuánto gasto de cada sucursal espera entrar al libro. ⛔ Es un conteo, no un juicio: una caja
+   * sin abrir no puede recibirlo, y eso lo dice la pantalla junto al estado de la caja.
+   */
+  async gastosPorEntrar(): Promise<GastoPorEntrar[]> {
+    return this.run(async (trx) => (await trx.raw(`
+      SELECT s.sucursal,
+             count(*)::int AS salidas,
+             (round(sum(s."importeEnPesos"::numeric) * 100))::bigint::text AS monto_minor,
+             count(*) FILTER (WHERE s.concepto IS NULL OR s.concepto !~ '[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]')::int AS a_suspenso,
+             count(*) FILTER (WHERE s."fechaValor" > (now() AT TIME ZONE 'America/Mexico_City')::date::text)::int AS futuras
+        FROM (${CashbookService.SQL_SALIDAS}) s
+       GROUP BY s.sucursal ORDER BY s.sucursal`)).rows as GastoPorEntrar[]);
+  }
+
+  /**
+   * Asienta el gasto pendiente de UNA sucursal. Cada renglón cae en uno de cuatro, y los cuatro se
+   * devuelven: asentado · sin regla (con su motivo) · a la cola (lo rechazó una regla del libro) ·
+   * ya estaba.
+   *
+   * ⛔⛔ **Un fallo de infraestructura NO se encola**: si se encolara, se taparía. Sólo se aparta lo
+   * que rechaza una regla `cashbook_*`; lo demás tira la corrida, que es lo que se quiere.
+   *
+   * ⛔ **Una caja sin abrir no puede recibir gasto** (`cashbook_cuenta_fisica_no_negativa`): se
+   * rechaza con su nombre en vez de dejar que 200 renglones caigan a la cola por la misma causa.
+   */
+  async asentarGastosDeSucursal(sucursal: string, usuario: UsuarioDelLibro): Promise<ResultadoAsentarGastos> {
+    const quien = this.quien(usuario);
+    const clave = (sucursal ?? '').trim();
+    if (!/^\d{2}$/.test(clave)) {
+      throw new BadRequestException({ codigo: 'sucursal_invalida', mensaje: 'No se reconoce esa sucursal.' });
+    }
+    return this.run(async (trx) => {
+      const jornada = (await trx.raw(`SELECT business_date::text AS d FROM cashbook.business_days WHERE state = 'abierta'`))
+        .rows[0] as { d: string } | undefined;
+      if (!jornada) {
+        throw new UnprocessableEntityException({ codigo: 'cashbook_sin_jornada_abierta', mensaje: 'No hay una jornada abierta: el libro está cerrado.' });
+      }
+      const caja = (await trx.raw(`SELECT a.name, EXISTS (
+            SELECT 1 FROM cashbook.entries e JOIN cashbook.entry_lines l ON l.entry_id = e.id
+             WHERE l.account_id = a.id AND e.event_kind = 'apertura' AND e.reverses_entry_id IS NULL) AS abierta
+          FROM cashbook.accounts a WHERE a.code = ? AND a.closed_at IS NULL`, [`CAJA_CHICA:${clave}`]))
+        .rows[0] as { name: string; abierta: boolean } | undefined;
+      if (!caja) throw new UnprocessableEntityException({ codigo: 'sin_caja', mensaje: 'Esa sucursal no tiene caja.' });
+      if (!caja.abierta) {
+        throw new UnprocessableEntityException({ codigo: 'caja_sin_abrir',
+          mensaje: `${caja.name.replace(/^Caja chica · /, '')} todavía no está abierta: hay que contar su efectivo antes de que entre un gasto.` });
+      }
+      const hoy = (await trx.raw(`SELECT (now() AT TIME ZONE 'America/Mexico_City')::date::text AS d`)).rows[0].d as string;
+      const nombre = caja.name.replace(/^Caja chica · /, '');
+
+      const filas = (await trx.raw(
+        `SELECT * FROM (${CashbookService.SQL_SALIDAS}) s WHERE s.sucursal = ? ORDER BY s."fechaValor", s.folio`,
+        [clave])).rows as Omit<SalidaDeCaja, 'nombreSucursal'>[];
+
+      const r: ResultadoAsentarGastos = { asentados: 0, monto_minor: '0', sin_regla: [], a_la_cola: 0, ya_estaban: 0 };
+      let total = 0n;
+      for (const f of filas) {
+        const ctx: Contexto = { actor: { kind: 'persona', user_id: quien }, valueAt: f.fechaValor, requestId: randomUUID() };
+        const prop = gastoDeSucursal({ ...f, nombreSucursal: nombre }, { jornadaAbierta: jornada.d, hoy }, ctx);
+        if (esSinRegla(prop)) { r.sin_regla.push({ event_ref: prop.event_ref, motivo: prop.motivo }); continue; }
+        const ya = (await trx.raw(`SELECT event_hash FROM cashbook.entries WHERE event_kind = 'gasto' AND event_ref = ?
+          ORDER BY event_version DESC LIMIT 1`, [prop.asiento.event_ref ?? ''])).rows[0] as { event_hash: string } | undefined;
+        if (ya && ya.event_hash === prop.asiento.event_hash) { r.ya_estaban += 1; continue; }
+        await trx.raw('SAVEPOINT le_gasto');
+        try {
+          await this.asegurarCuentas(trx, prop.cuentas, quien);
+          await trx.raw('SELECT cashbook.post_entry(?::jsonb)', [JSON.stringify(prop.asiento)]);
+          await trx.raw('RELEASE SAVEPOINT le_gasto');
+          r.asentados += 1;
+          total += pesosACentavos(f.importeEnPesos);
+        } catch (e) {
+          await trx.raw('ROLLBACK TO SAVEPOINT le_gasto');
+          const regla = (e as { constraint?: string }).constraint ?? '';
+          if (!regla.startsWith('cashbook_')) throw e;
+          await trx.raw('SELECT cashbook.enqueue_external(?::jsonb)', [JSON.stringify({
+            source: 'kepler', event_ref: `${prop.asiento.event_ref}#${regla}`, reason: regla, payload: f })]);
+          r.a_la_cola += 1;
+        }
+      }
+      r.monto_minor = total.toString();
+      this.logger.log(`[LE.E3] ${nombre}: ${r.asentados} asentado(s) · ${r.sin_regla.length} sin regla · ${r.a_la_cola} a la cola · ${r.ya_estaban} ya estaban`);
+      return r;
+    });
+  }
+
   // ── Lectura ───────────────────────────────────────────────────────────────────────────────
 
   async saldos(conPiezas: boolean): Promise<SaldosDelLibro> {
@@ -285,5 +415,79 @@ export class CashbookService {
   async pendientes(): Promise<Record<string, unknown>[]> {
     return this.run(async (trx) => (await trx.raw(`SELECT id, event_kind, gross_minor::text, registered_by, created_at, expires_at, payload
       FROM cashbook.requests WHERE state = 'pendiente' ORDER BY created_at`)).rows as Record<string, unknown>[]);
+  }
+
+  // ── `[LE.E2]` Abrir la caja chica de una sucursal ────────────────────────────────────────────
+
+  /**
+   * ⛔⛔ **La PRIMERA cuenta de una caja la ABRE; no acusa a nadie.** Si este conteo entrara por
+   * `contar()`, `register_count` lo compararía contra un esperado de cero y nacería un hallazgo de
+   * sobrante **a nombre de quien contó** — por el efectivo que la tienda siempre tuvo. Por eso es
+   * un acto distinto, y va **antes** del primer arqueo.
+   *
+   * ⭐ **Es lo que destraba el gasto (E3):** `CAJA_CHICA:0X` es física y
+   * `cashbook_cuenta_fisica_no_negativa` no la deja quedar en negativo, así que una caja en cero no
+   * puede gastar. El fondo no es un número que alguien elija: es el billete contado.
+   *
+   * ⛔ `apertura` está en `EVENTOS_SIEMPRE_AUTORIZADOS`, así que esto **nunca** asienta directo:
+   * siempre queda como solicitud. Nadie abre su propia caja solo.
+   */
+  async abrirCajaChica(a: AperturaDeCajaChica, usuario: UsuarioDelLibro, idempotencyKey: string | undefined): Promise<ResultadoApertura> {
+    const quien = this.quien(usuario);
+    const key = this.llave(idempotencyKey);
+    const ctx: Contexto = { actor: { kind: 'persona', user_id: quien }, valueAt: new Date().toISOString(), requestId: key };
+    return this.run(async (trx) => {
+      const caja = CUENTA.cajaSucursal(a.sucursal, a.nombre_sucursal);
+      // ⛔ Una caja se abre UNA sola vez. Una segunda apertura duplicaría el fondo y el libro
+      //    seguiría cuadrando: un control de conservación no ve una fila de MÁS.
+      const ya = (await trx.raw(`SELECT e.business_date::text AS d
+          FROM cashbook.entries e
+          JOIN cashbook.entry_lines l ON l.entry_id = e.id
+          JOIN cashbook.accounts ac ON ac.id = l.account_id
+         WHERE ac.code = ? AND e.event_kind = 'apertura' AND e.reverses_entry_id IS NULL
+         ORDER BY e.seq LIMIT 1`, [caja.code])).rows[0] as { d: string } | undefined;
+      if (ya) {
+        return { estado: 'ya_abierta', abierta_el: ya.d,
+          motivo: `${caja.name} se abrió el ${ya.d}. Una caja se abre una sola vez; lo que sigue es un arqueo.` };
+      }
+
+      const r = aperturaDeCajaChica({
+        sucursal: a.sucursal, nombreSucursal: a.nombre_sucursal, contadoEnPesos: a.contado_en_pesos,
+        piezas: a.piezas, fecha: a.fecha, contadoPor: a.contado_por?.trim() || (usuario.username ?? quien),
+      }, ctx);
+      // Contar cero es legítimo y NO produce asiento: el libro ya dice cero. Se declara.
+      if (esSinRegla(r)) return { estado: 'contada_en_cero', motivo: r.motivo };
+
+      await this.asegurarCuentas(trx, r.cuentas, quien);
+      const req = await trx.raw(`SELECT cashbook.create_request(?::jsonb, clock_timestamp() + ?::interval) AS id`,
+        [JSON.stringify(r.asiento), VIGENCIA_DE_SOLICITUD]);
+      // El monto se LEE del asiento que se mandó, no se recalcula: lo que se muestra es lo que entró.
+      const linea = r.asiento.lines.find((l) => l.account === caja.code);
+      this.logger.log(`[LE.E2] apertura de ${caja.code} pedida por ${usuario.username ?? quien}: ${linea?.amount_minor ?? '?'} centavos`);
+      return { estado: 'por_autorizar', request_id: req.rows[0].id as string, contado_minor: linea?.amount_minor ?? '0',
+        motivo: 'abrir una caja siempre lo firma otra persona' };
+    });
+  }
+
+  /**
+   * Las cajas chicas y su estado. ⛔ `abierta_el: null` es **«nunca se abrió»**, que no es lo mismo
+   * que estar en cero; y `fondo_minor: null` es **NO MEDIDO**, no cero. El reporte de Dirección
+   * («las diez cajas, hoy», E9) y la pantalla que las abre leen de acá.
+   */
+  async cajasChicas(): Promise<CajaChica[]> {
+    return this.run(async (trx) => (await trx.raw(`
+      SELECT a.code, a.name, a.holder_ref AS sucursal,
+             coalesce(s.balance_minor, 0)::text AS saldo_minor,
+             (SELECT max(e.business_date)::text FROM cashbook.entries e
+                JOIN cashbook.entry_lines l ON l.entry_id = e.id
+               WHERE l.account_id = a.id AND e.event_kind = 'apertura' AND e.reverses_entry_id IS NULL) AS abierta_el,
+             (SELECT d.amount_minor::text FROM cashbook.drawer_limits d
+               WHERE d.account_id = a.id AND d.valid_from <= current_date
+               ORDER BY d.valid_from DESC LIMIT 1) AS fondo_minor,
+             (SELECT max(c.counted_at)::date::text FROM cashbook.counts c WHERE c.account_id = a.id) AS ultimo_arqueo
+        FROM cashbook.accounts a
+        LEFT JOIN cashbook.v_saldos s ON s.code = a.code
+       WHERE a.closed_at IS NULL AND a.code LIKE 'CAJA\_CHICA:%'
+       ORDER BY a.holder_ref`)).rows as CajaChica[]);
   }
 }

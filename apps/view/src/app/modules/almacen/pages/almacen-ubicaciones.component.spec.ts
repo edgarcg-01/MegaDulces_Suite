@@ -1,0 +1,176 @@
+import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { MessageService } from 'primeng/api';
+import type { ProductLocationsList } from '@megadulces/contracts';
+import { AlmacenUbicacionesComponent } from './almacen-ubicaciones.component';
+import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
+import { BinLocationService } from '../bin-location.service';
+import { ComercialService } from '../../comercial/comercial.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
+
+/**
+ * `[UB.VN.7]` **Contenido: el número del renglón y la lista hablan del mismo universo.**
+ *
+ * ⛔ El defecto que esto cierra: el número salía de `GET /warehouse/locations` (correcto) y la lista
+ * de una consulta del RACK entero cortada en 50 y filtrada al nivel DESPUÉS. El encabezado decía 28
+ * y la lista pintaba 4, sin que nada lo explicara. Medido en prod el 2026-12-07: 22 de 115 racks
+ * pasan de 50 productos (el mayor, 97) y 121 niveles cuelgan de ellos.
+ */
+
+const PH = { id: 'w-ph', code: '01', name: 'Padre Hidalgo' };
+
+const BIN = (code: string) => ({
+  id: 'b-' + code, warehouse_id: PH.id, warehouse_code: '01', code, label: null, tipo: 'surtido',
+  estado: 'activa', renglones: 0, unidades: 0, familia: 'ubicacion',
+});
+
+const FILA = (id: string, lugar: string) => ({
+  product_id: id, sku: id, nombre: 'Prod ' + id, surtido_fijo: [], asignaciones: 1,
+  lugares: [{ papel: 'surtido_bodega', code: lugar, presentacion: 1, rotulo: null }],
+});
+
+const LISTA = (filas: ReturnType<typeof FILA>[], total: number) =>
+  ({ warehouse: PH, ficha_kepler: true, universo: 100, total, sin_ubicacion: 0, con_tienda: 0, con_bodega: 0,
+    con_venta: 1, ubicaciones_bodega: 3, orden: 'nombre', limit: 50, offset: 0, filas }) as unknown as ProductLocationsList;
+
+function montar(opts: { lista?: ProductLocationsList; asignados?: number; bins?: ReturnType<typeof BIN>[] } = {}) {
+  const catalogo = {
+    list: vi.fn(() => of({ warehouse: PH, ubicaciones: [{ code: 'BA051', productos_asignados: opts.asignados ?? 28 }] })),
+    products: vi.fn(() => of(opts.lista ?? LISTA([FILA('p1', 'BA051'), FILA('p2', 'BA051')], 2))),
+    removeAssignment: vi.fn((id: string) => of({ id, quitada: true })),
+  };
+  const svc = {
+    listBins: vi.fn(() => of(opts.bins ?? [BIN('BA051')])),
+    locations: vi.fn(() => of([])),
+    unlocated: vi.fn(() => of([])),
+    binContents: vi.fn(() => of([])),
+  };
+  TestBed.configureTestingModule({
+    imports: [AlmacenUbicacionesComponent],
+    providers: [
+      MessageService,
+      { provide: AlmacenUbicacionesCatalogoService, useValue: catalogo },
+      { provide: BinLocationService, useValue: svc },
+      { provide: ComercialService, useValue: { listWarehouses: () => of([PH]) } },
+      { provide: AuthService, useValue: { user: () => ({ warehouse_code: '01', permissions: { [Permission.ALMACEN_UBICACIONES_GESTIONAR]: true } }) } },
+      { provide: PermissionsService, useValue: { isAdmin: () => false, has: () => false } },
+    ],
+  });
+  const fix = TestBed.createComponent(AlmacenUbicacionesComponent);
+  fix.detectChanges();
+  const c = fix.componentInstance;
+  const el = fix.nativeElement as HTMLElement;
+  const pausa = async () => {
+    await fix.whenStable();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    fix.detectChanges();
+  };
+  const texto = () => el.textContent?.replace(/\s+/g, ' ') ?? '';
+  const abrirBA051 = async () => {
+    await pausa();
+    const b = c.filas().find((f) => f.code === 'BA051')!;
+    c.abrir(b);
+    await pausa();
+  };
+  return { fix, c, catalogo, svc, texto, pausa, abrirBA051 };
+}
+
+describe('[UB.VN.7] el contenido de un nivel se pide por nivel', () => {
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    try { localStorage.clear(); } catch { /* sin almacenamiento */ }
+  });
+
+  it('⭐ pide el NIVEL exacto al servidor, nunca el rack entero', async () => {
+    const { catalogo, abrirBA051 } = montar();
+    await abrirBA051();
+    expect(catalogo.products).toHaveBeenCalledWith(PH.id, expect.objectContaining({ bin: 'BA051' }));
+    expect(catalogo.products).not.toHaveBeenCalledWith(PH.id, expect.objectContaining({ rack: 'BA05' }));
+  });
+
+  it('⭐ NO filtra en el navegador: pinta lo que el servidor devolvió para ese nivel', async () => {
+    // Un producto cuyo `lugares` no nombra BA051: con el filtro viejo desaparecía de la lista.
+    const { texto, abrirBA051 } = montar({ lista: LISTA([FILA('p9', 'TA011')], 1) });
+    await abrirBA051();
+    expect(texto()).toContain('Prod p9');
+    expect(texto()).not.toContain('no tiene ningún producto con su lugar aquí');
+  });
+
+  it('el rótulo nombra el nivel del que habla', async () => {
+    const { texto, abrirBA051 } = montar();
+    await abrirBA051();
+    expect(texto()).toContain('Los 2 de BA051');
+  });
+
+  it('si se topa, lo dice con palabras', async () => {
+    const { texto, abrirBA051 } = montar({ lista: LISTA([FILA('p1', 'BA051'), FILA('p2', 'BA051')], 97) });
+    await abrirBA051();
+    expect(texto()).toContain('Se muestran 2 de 97');
+  });
+
+  it('NEGATIVA: cuando se muestra todo, no aparece ningún aviso de tope', async () => {
+    const { texto, abrirBA051 } = montar();
+    await abrirBA051();
+    expect(texto()).not.toContain('Se muestran');
+  });
+
+  it('un nivel sin productos lo dice, y no inventa un tope', async () => {
+    const { texto, abrirBA051 } = montar({ lista: LISTA([], 0), asignados: 0 });
+    await abrirBA051();
+    expect(texto()).toContain('BA051 no tiene ningún producto con su lugar aquí');
+    expect(texto()).not.toContain('Se muestran');
+  });
+});
+
+/**
+ * `[UB.VN.10]` **El buscador del catálogo es el buscador ÚNICO del repo.**
+ *
+ * ⛔ El defecto que esto cierra: `filasVisibles` concatenaba `code + label + tipoLabel`, bajaba a
+ * minúsculas y hacía `.includes(q)` — un solo bloque literal. Quien tecleaba las palabras en otro
+ * orden, o con acento, veía la lista vacía y concluía que la ubicación no estaba dada de alta.
+ * Ahora usa `coincideBusqueda` (fase BU), que normaliza acentos y exige cada token en cualquier
+ * orden. Medido el 2026-12-07: era una de las 3 fallas selladas de esta pantalla (`D.8`).
+ */
+describe('[UB.VN.10] el buscador de ubicaciones acepta las palabras en cualquier orden', () => {
+  const BINS = [
+    { ...BIN('BA051'), label: 'Pasillo A' },
+    { ...BIN('BA052'), label: 'Pasillo Botánica' },
+    { ...BIN('TF011'), label: null },
+  ];
+  const codigos = async () => {
+    const m = montar({ bins: BINS });
+    await m.pausa();
+    m.c.soloConProducto.set(false); // la pantalla abre filtrada a «Con producto»; acá se mide el buscador, no el filtro.
+    return (q: string) => { m.c.busqueda.set(q); return m.c.filasVisibles().map((f) => f.code); };
+  };
+
+  it('⭐ encuentra con las palabras al revés: «053 BA» y «BA 053» dan lo mismo', async () => {
+    const buscar = await codigos();
+    expect(buscar('ba051')).toEqual(['BA051']);
+    expect(buscar('051 ba')).toEqual(['BA051']);
+  });
+
+  it('⭐ no se traba con el acento: «botanica» encuentra «Botánica»', async () => {
+    const buscar = await codigos();
+    expect(buscar('botanica')).toEqual(['BA052']);
+  });
+
+  it('un token del código y otro del rótulo casan juntos', async () => {
+    const buscar = await codigos();
+    expect(buscar('pasillo 052')).toEqual(['BA052']);
+  });
+
+  it('una ubicación sin rótulo (`label` nulo) no rompe la búsqueda', async () => {
+    const buscar = await codigos();
+    expect(buscar('tf011')).toEqual(['TF011']);
+  });
+
+  it('NEGATIVA: lo que no está no aparece, y el buscador vacío muestra todo', async () => {
+    const buscar = await codigos();
+    expect(buscar('zzz')).toEqual([]);
+    expect(buscar('')).toEqual(['BA051', 'BA052', 'TF011']);
+  });
+});

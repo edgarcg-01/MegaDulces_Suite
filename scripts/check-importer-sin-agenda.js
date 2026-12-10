@@ -53,9 +53,16 @@ const IGNORAR = new Set(['node_modules', 'dist', '.git', '.nx', 'coverage', 'tmp
 const SIN_AGENDA_A_PROPOSITO = [
   { archivo: 'access-replicate.js', motivo: 'Fase CA: lo dispara una Tarea de Windows en `.249` (Jet 32-bit), fuera de este repo' },
   { archivo: 'pull-prod-to-local.js', motivo: 'herramienta de desarrollo (espejo prod→local), no es un carril de producción' },
-  { archivo: 'prevuelo-corte-asistencia.js', motivo: '[RH.1.8] PRE-VUELO de sólo lectura: se corre antes del corte, a mano y a propósito' },
-  { archivo: 'ecosystem.caja-general.config.js', motivo: 'config de PM2 de la réplica de Caja General en `SISTEMAS`; no se dispara, se lee' },
-  { archivo: 'ods-cdc-forward.js', motivo: 'drenaje del CDC: lo invoca el carril de replicación, no el cron (ver `replicate-ods-live.js`)' },
+  // ⛔⛔ `[CANON.7.5]` RETIRADO POR PEDIDO DE EDGAR el 2026-11-25 («hay que matar ese importer»):
+  // no es que falte agendarlo, es que **agendarlo sería el defecto**. Era el único escritor de
+  // `commercial.stock.quantity`, copia hoy CONGELADA; la existencia se lee del ODS
+  // (`analytics.v_erp_stock_on_hand`). Medido el día del corte, celda por (almacén, producto):
+  // la copia tenía **27,035 celdas que Kepler ya no tiene** y **343 que decían otra cosa**, así
+  // que correrlo no «actualiza»: las REVIVE. El archivo sobrevive sólo como documentación de la
+  // fórmula `c4+c8−c9`, y se borra cuando cierre `[CANON.7.4d]`.
+  // ⭐ Y no queda a ciegas: la sonda `stock` de db-health se auto-denuncia —pasa a `warn` si algo
+  //    escribe la copia después del 2026-11-25—, así que ejecutarlo a mano **se ve**.
+  { archivo: 'import-branch-stock-live.js', motivo: '[CANON.7.5] RETIRADO el 2026-11-25 por pedido de Edgar: agendarlo reviviría 27,035 celdas muertas. Lo vigila la sonda `stock` de db-health' },
 ];
 
 /**
@@ -89,13 +96,51 @@ function archivos(dir, acc) {
 
 const leer = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return ''; } };
 
-/** Los que LATEN: usan el helper de `cron_runs`. Son los que prometen ser un carril. */
+/**
+ * ⛔⛔ `[AUD.2026-12-07]` **LEER el latido no es TENERLO**, y confundirlos le daba a esta
+ * compuerta **2 falsos de cada 3 hallazgos**. El detector era una subcadena sobre el archivo
+ * entero (`/cron-heartbeat|cron_runs/`), así que marcaba como carril a cualquiera que NOMBRARA
+ * la tabla. Medido el 2026-12-07 sobre los 3 huérfanos que denunciaba:
+ *
+ *   · `import-branch-stock-live.js` ….. `require('../lib/cron-heartbeat')`   → SÍ late
+ *   · `check-pf-migraciones.js` ……….. `SELECT … FROM analytics.cron_runs`  → sólo LEE
+ *   · `medir-np-productos-nuevos.js` .. `FROM analytics.cron_runs`           → sólo LEE
+ *
+ * Los dos últimos son diagnósticos de SÓLO LECTURA que miran el latido **de otro**: pedirles una
+ * agenda es pedirles que sean lo que no son. Y el daño no es cosmético, es la familia de
+ * `check-no-emoji-ui` (103 falsos de 165): **una compuerta con mayoría de falsos se apaga.**
+ *
+ * ⭐ El mismo arreglo deja sin sujeto a 3 de las 5 exenciones de arriba — estaban ahí para callar
+ * este falso, no porque alguien las corriera. Se retiran con él, y abajo se declara cómo se vio.
+ *
+ * ⛔ Y el predicado se evalúa **sin comentarios**, porque si no vuelve a ser un `LIKE` sobre prosa
+ * (GOTCHAS §86): `ods-cdc-forward.js` tenía en un comentario la frase *«No reporta a
+ * analytics.cron_runs»* — que declara exactamente lo contrario de lo que el detector leía.
+ */
+const sinComentarios = (s) => s
+  .replace(/\/\*[\s\S]*?\*\//g, ' ')       // bloque  /* … */
+  .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ')   // línea   // …    (el [^:] salva las URL http://)
+  .replace(/^\s*#[^\n]*/gm, ' ');          // línea   # …     (sh, ps1)
+
+/** Escribir la tabla, o usar el helper que la escribe. Nombrarla en un `SELECT` no es ninguna. */
+const ESCRITURAS = [
+  /require\([^)]*cron-heartbeat/,
+  /from\s+['"][^'"]*cron-heartbeat/,
+  /insert\s+into\s+[a-z_."]*cron_runs/i,
+  /update\s+[a-z_."]*cron_runs\s+set/i,
+  /delete\s+from\s+[a-z_."]*cron_runs/i,
+  /\.into\(\s*['"][a-z_.]*cron_runs/i,
+  /\(\s*['"][a-z_.]*cron_runs['"]\s*\)\s*\.\s*(insert|update|del)\b/i,
+];
+const escribeLatido = (s) => { const c = sinComentarios(s); return ESCRITURAS.some((re) => re.test(c)); };
+
+/** Los que LATEN: los que ESCRIBEN `cron_runs`. Son los que prometen ser un carril. */
 function conLatido() {
   const out = [];
   for (const d of DONDE_SE_BUSCA) {
     for (const f of archivos(path.join(RAIZ, d), [])) {
       const s = leer(f);
-      if (/cron-heartbeat|cron_runs/.test(s)) out.push({ rel: path.relative(RAIZ, f), base: path.basename(f), texto: s });
+      if (escribeLatido(s)) out.push({ rel: path.relative(RAIZ, f), base: path.basename(f), texto: s });
     }
   }
   return out;
@@ -147,7 +192,15 @@ function resolver() {
   const exentosDeMas = [...SIN_AGENDA_A_PROPOSITO, ...DEUDA_SIN_AGENDA]
     .filter((e) => directos.has(e.archivo) || porPadre.has(e.archivo));
 
-  return { latidos, directos, porPadre, huerfanos, exentosDeMas };
+  // ⛔ `[AUD.2026-12-07]` Una entrada cuyo archivo **ya no late** es peso muerto, y vuelve a
+  // crecer sola: se arregla el detector, el falso desaparece, y la exención queda «cuidando» algo
+  // que nadie mira — hasta que alguien la lee y cree que ahí hay un carril. Hoy sobraron **3 de
+  // 5** por exactamente eso. Se imprime y NO frena: quitarla es del dueño de la lista, no del CI.
+  const laten = new Set(latidos.map((x) => x.base));
+  const exentosSinSujeto = [...SIN_AGENDA_A_PROPOSITO, ...DEUDA_SIN_AGENDA]
+    .filter((e) => !laten.has(e.archivo));
+
+  return { latidos, directos, porPadre, huerfanos, exentosDeMas, exentosSinSujeto };
 }
 
 // ── Prueba negativa ─────────────────────────────────────────────────────────────────────────
@@ -165,6 +218,31 @@ if (process.argv.includes('--probar-negativo')) {
   // Un nombre que no existe no puede aparecer agendado.
   if (directos.has('import-esto-no-existe.js')) fallos.push('detecta como agendado algo inexistente');
 
+  // ⭐ `[AUD.2026-12-07]` LEER el latido no es TENERLO — la distinción que borró 2 de los 3
+  // hallazgos. Se ejerce con textos de mentira y, abajo, contra los dos archivos REALES que la
+  // motivaron: una prueba hecha sólo de textos inventados prueba el regex, no la compuerta.
+  const casos = [
+    ["const hb = require('../lib/cron-heartbeat');", true, 'el helper del latido'],
+    ['await db.raw("insert into analytics.cron_runs (job_key) values (?)", [k]);', true, 'INSERT directo'],
+    ['await db.raw("update analytics.cron_runs set status = ?", [s]);', true, 'UPDATE directo'],
+    ['const r = await q("SELECT job_key FROM analytics.cron_runs WHERE job_key = $1");', false, 'sólo LEE'],
+    ['// No reporta a analytics.cron_runs: shipearia sin que db-health lo vea.', false, 'prosa en comentario de línea'],
+    ['/* el carril hace insert into analytics.cron_runs al terminar */', false, 'prosa en comentario de bloque'],
+    ['const x = 1;', false, 'ni la nombra'],
+  ];
+  for (const [texto, esperado, que] of casos) {
+    if (escribeLatido(texto) !== esperado) {
+      fallos.push(`el detector falla con ${que}: esperaba ${esperado ? 'LATE' : 'no late'}`);
+    }
+  }
+  const esLatido = (n) => latidos.some((x) => x.base === n);
+  if (!esLatido('import-branch-stock-live.js')) {
+    fallos.push('import-branch-stock-live.js USA el helper y NO se detecta como latido');
+  }
+  if (esLatido('check-pf-migraciones.js')) {
+    fallos.push('check-pf-migraciones.js sólo LEE cron_runs y se sigue detectando como latido');
+  }
+
   // El salto por padre tiene que estar ejerciéndose de verdad, no ser código muerto.
   if (porPadre.size === 0) {
     console.log('  · Hoy ningún carril entra por padre agendado: ese camino NO se ejerció.');
@@ -172,23 +250,30 @@ if (process.argv.includes('--probar-negativo')) {
   }
 
   console.log('\n[prueba negativa]');
-  console.log(`  ${latidos.length} archivos con latido · ${directos.size} agendados directo · ${porPadre.size} por padre`);
+  console.log(`  ${latidos.length} archivos ESCRIBEN el latido · ${directos.size} agendados directo · ${porPadre.size} por padre`);
   console.log(`  quitar la línea de import-route-collections.js lo deja huérfano: ${sigueAgendado ? 'NO ✗' : 'SÍ ✓'}`);
+  console.log(`  los ${casos.length} textos de control clasifican bien (escribir ≠ leer ≠ nombrarlo en prosa)`);
+  console.log('  y contra archivos reales: import-branch-stock-live.js late · check-pf-migraciones.js no');
   console.log('');
   if (fallos.length) { for (const f of fallos) console.log(`  ✗ ${f}`); console.log(''); process.exit(1); }
-  console.log('✓ prueba negativa: la detección depende de la línea del crontab, y el salto por padre se ejerce.\n');
+  console.log('✓ prueba negativa: la detección depende de la línea del crontab, el salto por padre se ejerce,');
+  console.log('  y LEER cron_runs ya no cuenta como tener latido.\n');
   process.exit(0);
 }
 
-const { latidos, directos, porPadre, huerfanos, exentosDeMas } = resolver();
+const { latidos, directos, porPadre, huerfanos, exentosDeMas, exentosSinSujeto } = resolver();
 
 console.log('');
-console.log(`[CGA-A.3] ${latidos.length} archivos laten en cron_runs:`);
+console.log(`[CGA-A.3] ${latidos.length} archivos ESCRIBEN cron_runs:`);
 console.log(`          ${directos.size} agendados directo · ${porPadre.size} por padre agendado · ` +
   `${SIN_AGENDA_A_PROPOSITO.length} declarados sin agenda`);
 
 for (const e of exentosDeMas) {
   console.log(`\n·  ${e.archivo} ya tiene quién lo dispare: quitá su entrada de la lista.`);
+}
+
+for (const e of exentosSinSujeto) {
+  console.log(`\n·  ${e.archivo} ya no escribe ningún latido: su entrada en la lista sobra.`);
 }
 
 for (const d of DEUDA_SIN_AGENDA) {

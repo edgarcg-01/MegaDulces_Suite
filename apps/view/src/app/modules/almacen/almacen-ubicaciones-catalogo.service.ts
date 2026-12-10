@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
+  ActividadResponse,
   BulkAssignmentsBody,
   BulkAssignmentsPreview,
   BulkAssignmentsResult,
@@ -28,6 +29,7 @@ import type {
   CroquisResponse,
   CrearPiezaBody,
   DerivarPiezasResult,
+  RetirarPiezaResult,
   LocationZone,
   WarehouseFixture,
   LabelPrintsResponse,
@@ -85,6 +87,16 @@ export class AlmacenUbicacionesCatalogoService {
     });
   }
 
+  /**
+   * `[UB.CR.4.4]` Cuánto se trabaja cada mueble de la zona, en 90 días. Se pide **aparte** del
+   * croquis: el dibujo no espera a la venta.
+   */
+  actividad(warehouseId: string, zona: LocationZone): Observable<ActividadResponse> {
+    return this.http.get<ActividadResponse>(`${this.base}/fixtures/actividad`, {
+      params: new HttpParams().set('warehouse_id', warehouseId).set('zona', zona),
+    });
+  }
+
   /** `[UB.PL.2]` Deriva las piezas del catálogo que ya existe. No crea ni borra ubicaciones. */
   derivarPiezas(warehouseId: string): Observable<DerivarPiezasResult> {
     return this.http.post<DerivarPiezasResult>(`${this.base}/fixtures/derivar`, { warehouse_id: warehouseId });
@@ -122,6 +134,15 @@ export class AlmacenUbicacionesCatalogoService {
   /** Renombra un mueble o le cambia el tipo, los racks o los niveles. No crea ubicaciones. */
   editarPieza(id: string, body: PiezaBody): Observable<WarehouseFixture> {
     return this.http.put<WarehouseFixture>(`${this.base}/fixtures/${id}`, body);
+  }
+
+  /**
+   * `[UB.CR.3.19]` Retira un mueble del croquis, con sus caras. El servidor **se niega** si todavía
+   * tiene ubicaciones activas colgando y dice cuáles: esto no da de baja ningún código.
+   * Existía desde `[UB.VN.5]` y la pantalla no tenía cómo llamarlo.
+   */
+  quitarPieza(id: string): Observable<RetirarPiezaResult> {
+    return this.http.delete<RetirarPiezaResult>(`${this.base}/fixtures/${id}`);
   }
 
   /** Mueve una pieza en el croquis o la renombra. No toca ninguna ubicación ni ningún código. */

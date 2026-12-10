@@ -24,10 +24,12 @@ import {
   type CrearPiezaBody,
   type FixtureFace,
   type MiraHacia,
+  type ActividadResponse,
   type CroquisResponse,
   type FixtureKind,
   type LocationZone,
   type MoverPiezaBody,
+  type RetirarPiezaResult,
   type WarehouseFixture,
 } from '@megadulces/contracts';
 import { almacenDeUbicaciones, contextoDeAlcance } from './warehouse-locations-scope';
@@ -35,6 +37,9 @@ import { ARBITRO_CARA_POR_SLOT } from './warehouse-fixtures.arbitros';
 
 // Los tipos del contrato HTTP viven en `contracts`, no acá: la pantalla los necesita y una app de
 // Angular no puede importar del backend.
+
+/** La ventana de [UB.CR.4]: 90 dias corridos, la misma que fija la vista. */
+const DIAS_DE_ACTIVIDAD = 90;
 
 const COLUMNAS = ['id', 'warehouse_id', 'zona', 'tipo', 'pasillo', 'racks', 'niveles', 'fila', 'columna', 'orden', 'label'] as const;
 
@@ -93,6 +98,71 @@ export class WarehouseFixturesService {
         caras: (await this.leerCaras(trx, wh.id, zona)).map(aCara),
         sin_pieza: huerfanas.reduce((t, h) => t + (Number(h.n) || 0), 0),
         sin_pieza_letras: huerfanas.map((h) => h.pasillo).filter((p): p is string => !!p),
+      };
+    });
+  }
+
+  /**
+   * `[UB.CR.4.2]` **Cuánto se trabaja cada mueble de una zona**, para que el croquis pinte el piso.
+   *
+   * ⭐ Va **aparte del croquis**, a propósito: el dibujo tiene que aparecer sin esperar a la venta.
+   * Medido el 2026-12-08, la vista tarda **150 ms** para La Piedad Abastos (el filtro de almacén
+   * entra por `ix_sales_daily_wh_date`), pero son 150 ms que el croquis no tiene por qué pagar
+   * antes de dibujarse.
+   *
+   * ⛔ Devuelve **visitas**, no unidades. El porqué está en el contrato, y no es cosmético: la
+   * venta de 90 días mezcla piezas, paquetes y kilos.
+   */
+  async actividad(warehouseIdRaw: string, zonaRaw: string): Promise<ActividadResponse> {
+    this.tenantCtx.requireTenantId();
+    const zona = this.zonaValida(zonaRaw);
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
+    return this.tk.run(async (trx) => {
+      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, String(warehouseIdRaw ?? '').toLowerCase(), false);
+      const filas = (await trx('commercial.v_warehouse_fixture_activity')
+        .where({ warehouse_id: wh.id, zona })
+        .orderBy(['pasillo', 'rack'])
+        .select(
+          'mueble',
+          'zona',
+          'pasillo',
+          'rack',
+          'productos',
+          'productos_compartidos',
+          'productos_sin_venta_90d',
+          'visitas_90d',
+          'dias_con_venta_90d',
+          'ultima_venta',
+        )) as Array<Record<string, unknown>>;
+
+      // [UB.CR.4.2] Los racks que el croquis dibuja y de los que NO se sabe nada: existen como
+      // ubicacion y no tienen ningun producto ubicado. Cero visitas por desuso y cero visitas por
+      // no haber medido son cosas distintas, y la pantalla las pinta distinto (ADR-056).
+      const racksDibujados = (await trx('commercial.warehouse_bins')
+        .where({ warehouse_id: wh.id, zona, familia: 'ubicacion' })
+        .whereNot('estado', 'baja')
+        .whereNotNull('pasillo')
+        .whereNotNull('rack')
+        .countDistinct({ n: trx.raw('(pasillo, rack)') })
+        .first()) as { n?: string | number } | undefined;
+
+      return {
+        warehouse: { id: wh.id, code: wh.code, name: wh.name },
+        zona,
+        dias: DIAS_DE_ACTIVIDAD,
+        muebles: filas.map((f) => ({
+          mueble: String(f['mueble'] ?? ''),
+          zona,
+          pasillo: String(f['pasillo'] ?? ''),
+          rack: Number(f['rack']) || 0,
+          productos: Number(f['productos']) || 0,
+          productos_compartidos: Number(f['productos_compartidos']) || 0,
+          productos_sin_venta_90d: Number(f['productos_sin_venta_90d']) || 0,
+          visitas_90d: Number(f['visitas_90d']) || 0,
+          dias_con_venta_90d: Number(f['dias_con_venta_90d']) || 0,
+          ultima_venta: f['ultima_venta'] ? String(f['ultima_venta']).slice(0, 10) : null,
+        })),
+        sin_medir: Math.max(0, (Number(racksDibujados?.n) || 0) - filas.length),
       };
     });
   }

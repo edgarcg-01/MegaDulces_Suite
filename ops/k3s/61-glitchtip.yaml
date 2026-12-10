@@ -33,13 +33,26 @@
 #   k3s kubectl -n obs wait --for=condition=complete job/glitchtip-migrate --timeout=600s
 #   admin: k3s kubectl -n obs exec deploy/glitchtip-web -- ./manage.py createsuperuser
 #
+# ── Conexión con la API  [OPS.AA.3] (2026-12-08) ───────────────────────────────────────────
+# ⛔ Hasta el 2026-12-08 GlitchTip NO tenía organización ni proyecto, y la API mandaba sus errores a
+# sentry.io: 47 días instalado y 0 eventos. Se conectó así:
+#   1. `ops/observability/glitchtip-org-proyecto.sql` (organización `mega-dulces`, proyecto `api`, llave).
+#   2. SENTRY_DSN = http://<llave>@glitchtip-web.obs.svc.cluster.local:8000/1 en `prod-env` (con `patch`)
+#      y en `~/secrets/prod.env`, más SENTRY_TRACES_SAMPLE_RATE=0: sólo errores, nada de trazas, en un
+#      servidor cuyo cuello es el disco. Después, `rollout restart deploy/api deploy/worker`.
+# ⚠️ Las particiones diarias las crea el mantenimiento de las 05:00 UTC, por la cola de Valkey. Si
+# GlitchTip estuvo caído varios días, el evento de hoy no tiene partición y se pierde EN SILENCIO
+# (la API recibe 200): correr `ops/observability/glitchtip-particiones.sql`.
+#
 # ── Reversa ─────────────────────────────────────────────────────────────────────────────────
 #   k3s kubectl delete -f ops/k3s/61-glitchtip.yaml   (los datos quedan en /home/superoot/glitchtip)
 #   y quitar SENTRY_DSN de la API: sin DSN el SDK es inerte.
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: gt-postgres, namespace: obs, labels: { app: gt-postgres } }
+# ⭐ `[AUD.2026-12-07]` SINGLETON DE VERDAD: dos Postgres sobre el mismo `PGDATA` de `hostPath`
+# corrompen la base. Ya tenía `Recreate`; faltaba decirlo donde la compuerta lo lee.
+metadata: { name: gt-postgres, namespace: obs, labels: { app: gt-postgres, singleton: "true", migracion: migrado } }
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -49,7 +62,17 @@ spec:
     spec:
       # La carpeta del hostPath la crea `superoot` (uid 1000) sin sudo; Postgres corre con ese mismo
       # uid para poder escribirla. La imagen oficial acepta un uid arbitrario si el directorio es suyo.
-      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      #
+      # ⛔⛔ `appArmorProfile: Unconfined` NO es un descuido: SIN ÉL ESTA BASE NO ABRE (GOTCHAS §99).
+      # Con el kernel `7.0.0-44`, AppArmor niega las señales entre procesos del mismo contenedor, y
+      # Postgres despierta a sus auxiliares con señales. Sin esto, `gt-postgres` estuvo en
+      # CrashLoopBackOff del 2026-11-30 al 2026-12-08 (1,956 reinicios): «could not signal for
+      # checkpoint: Permission denied» a los 60 s de cada arranque. Mismo arreglo que `52-pg-prod`.
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        appArmorProfile: { type: Unconfined }
       containers:
         - name: postgres
           image: postgres:16.4-alpine
@@ -80,13 +103,24 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: gt-valkey, namespace: obs, labels: { app: gt-valkey } }
+# ⭐ `[AUD.2026-12-07]` SINGLETON, y no por el disco —no tiene: `--save "" --appendonly no`— sino
+# porque es el BROKER de celery. Dos copias detrás de un mismo Service parten la cola: la tarea
+# que entra en una no la consume el worker conectado a la otra. No se pierde con ruido, se pierde
+# en silencio, que es el modo de fallar que este repo persigue. `Recreate` por lo mismo.
+metadata: { name: gt-valkey, namespace: obs, labels: { app: gt-valkey, singleton: "true", migracion: migrado } }
 spec:
   replicas: 1
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: gt-valkey } }
   template:
     metadata: { labels: { app: gt-valkey } }
     spec:
+      # ⛔ Unconfined por lo mismo que `gt-postgres` (GOTCHAS §99). El entrypoint de la imagen baja de
+      # root con `gosu`, y `gosu` (Go) se cuelga con el kernel `7.0.0-44`: AppArmor le niega la señal
+      # `SIGURG`. Medido el 2026-12-08: PID 1 seguía siendo `gosu` dando vueltas y `redis-server`
+      # nunca arrancó, aunque el pod decía Running 1/1.
+      securityContext:
+        appArmorProfile: { type: Unconfined }
       containers:
         - name: valkey
           image: redis:7.2.5-alpine
@@ -148,7 +182,13 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: glitchtip-web, namespace: obs, labels: { app: glitchtip-web } }
+# ⭐ `[AUD.2026-12-07]` APÁTRIDA, Y UNA SOLA A PROPÓSITO: es Django detrás de un Service, sí se
+# podría replicar. No se hace porque la segunda copia reserva otros 256 Mi en el MISMO nodo que
+# sirve la venta —donde el build de la api ya mató a `pg-prod` dos veces— y lo único que compraría
+# es un rollout sin parpadeo del tablero de errores, que nadie pidió.
+# `migracion: migrado` MEDIDO el 2026-12-07: `:30086/` da 200 y `/_health/` da 200 — y ese health
+# consulta la base, así que el 200 es también el testigo de `gt-postgres`.
+metadata: { name: glitchtip-web, namespace: obs, labels: { app: glitchtip-web, singleton: "una-sola-a-proposito", migracion: migrado } }
 spec:
   replicas: 1
   selector: { matchLabels: { app: glitchtip-web } }
@@ -186,9 +226,15 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: glitchtip-worker, namespace: obs, labels: { app: glitchtip-worker } }
+# ⛔ `[AUD.2026-12-07]` SINGLETON, y es el caso más claro de los siete: corre
+# `run-celery-with-beat.sh` — o sea que **adentro viene el reloj (beat)**, no sólo el worker. Dos
+# beats no se reparten el trabajo: disparan CADA tarea periódica dos veces. `Recreate` por eso.
+# ⚠️ `migracion: migrado` DECLARADO por arrastre, no medido solo: no publica puerto. Lo aplica el
+# mismo `kubectl apply -f` de este archivo, y `glitchtip-web` sí se midió sirviendo.
+metadata: { name: glitchtip-worker, namespace: obs, labels: { app: glitchtip-worker, singleton: "true", migracion: migrado } }
 spec:
   replicas: 1
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: glitchtip-worker } }
   template:
     metadata: { labels: { app: glitchtip-worker } }

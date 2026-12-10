@@ -126,6 +126,45 @@ describe('preferMaterialized', () => {
   });
 });
 
+/**
+ * `[OPS.WAL.1]` La edad sale de DOS testigos y gana el más nuevo: el sello que escribe el refresco
+ * (`analytics.mv_refresh_stamps`) y la columna de la propia MV, para las que todavía la llevan.
+ */
+describe('[OPS.WAL.1] la edad de la copia: sello del refresco o columna, el más nuevo', () => {
+  function fakeDos(opts: { sello: string | null | 'falla'; columna: string | null | 'falla' }) {
+    const raw: RawFake = async (sql: string) => {
+      if (sql.includes('to_regclass')) return { rows: [{ ok: true }] };
+      if (/^\s*(SAVEPOINT|RELEASE|ROLLBACK)/.test(sql)) return { rows: [] };
+      const valor = sql.includes('mv_refresh_stamps') ? opts.sello : opts.columna;
+      if (valor === 'falla') throw new Error('no existe');
+      return { rows: valor === null ? [] : [{ t: valor }] };
+    };
+    return { isTransaction: true, raw } as any;
+  }
+  const edad = async (opts: Parameters<typeof fakeDos>[0]) =>
+    (await preferMaterialized(fakeDos(opts), mvUnica(), 'analytics.v_prueba')).provenance.refreshed_at;
+
+  it('la MV ya no lleva la columna: manda el sello', async () => {
+    expect(await edad({ sello: '2026-12-08 08:00:59-06', columna: 'falla' })).toBe('2026-12-08 08:00:59-06');
+  });
+
+  it('la tabla de sellos todavía no existe: manda la columna, como antes', async () => {
+    expect(await edad({ sello: 'falla', columna: '2026-12-08 08:00:59-06' })).toBe('2026-12-08 08:00:59-06');
+  });
+
+  it('los dos existen: gana el más nuevo (un refresco a mano mueve la columna y no el sello)', async () => {
+    expect(await edad({ sello: '2026-12-08 08:00:00-06', columna: '2026-12-08 09:30:00-06' }))
+      .toBe('2026-12-08 09:30:00-06');
+    expect(await edad({ sello: '2026-12-08 10:00:00-06', columna: '2026-12-08 09:30:00-06' }))
+      .toBe('2026-12-08 10:00:00-06');
+  });
+
+  it('[negativa] ni sello ni columna: NO MEDIDO (null), nunca fresco', async () => {
+    expect(await edad({ sello: null, columna: 'falla' })).toBeNull();
+    expect(await edad({ sello: 'falla', columna: 'falla' })).toBeNull();
+  });
+});
+
 describe('unitTruth', () => {
   it('ata el par del resolvedor de unidad: una sola declaración de CUÁL, no una por consumidor', async () => {
     expect(UNIT_TRUTH_MV).toBe('analytics.mv_unit_truth');

@@ -39,6 +39,9 @@ import {
   type RepartoDelAnaquel,
 } from './inventory-level-help.service';
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
+import { condicionDeReserva, leerReserva, prohibidasPara, primeroLoReservado } from './reserva-por-tipo';
+import { condicionDePreconteo, enPreconteo, MOTIVO_SIN_PRECONTEO } from './preconteo';
+import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
 import { METODO_13_13 } from './trece-mas-trece/metodo';
 import { reconciliar13, type ResultadoReconciliacion } from './trece-mas-trece/reconciliador';
 
@@ -138,7 +141,7 @@ export interface TomarSiguienteRespuesta {
    * conteo quedó cerrado (de ahí se sortea tu muestra); `pausado` = alto temprano (D-F10), la cola no entrega
    * anaqueles hasta `pausa.hasta`; un recontador de fuera recibe `recontador` (no cuenta anaqueles).
    */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado' | 'preconteo';
   /** `[ICR.13+13.O6.C1]` Sólo en `pausado`: hasta cuándo y por qué. */
   pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`: el anaquel, mis niveles, de quién salieron y los que él sigue contando. */
@@ -165,6 +168,8 @@ interface FolioDeConteo {
   es_prueba?: boolean | null;
   /** `[ICR.13+13.O6]` `trece_mas_trece` o `dos_vueltas` (`undefined` sin la migración 20261204163437). */
   method?: string | null;
+  /** `[ICR.PB.4]` La hora de corte; `null` en preconteo. */
+  cut_at?: string | Date | null;
 }
 
 /** Lo que devuelve el `RETURNING` de tomar un rack, y lo que `rackDe` lee de la fila. */
@@ -271,6 +276,13 @@ export const TRECE_UN_NIVEL_UN_DUENO = 'TRECE_UN_NIVEL_UN_DUENO';
 
 /** `[ICR.13+13.O6.C1]` Lo que lee el contador 13+13 cuando la cola ya no tiene nada para él. */
 export const TERMINADO_13 = 'Terminaste: ya no queda anaquel ni nivel para ti. Avisa a tu supervisor.';
+/** `[ICR.PB.2]` Lo mismo, cuando en el folio hay tipos de ubicación reservados a otras personas. */
+export const TERMINADO_13_CON_RESERVA = `${TERMINADO_13} Lo que quede sin contar está reservado a otras personas.`;
+/**
+ * `[ICR.13+13.SIM]` Lo mismo, a quien se quedó sin anaquel SIN haber contado nada (simulacro del 7-dic: a quien llegó
+ * tarde le decía «Terminaste» y no había contado un solo producto). Para el modelo terminó igual: su muestra queda vacía.
+ */
+export const SIN_ANAQUEL_13 = 'No quedó anaquel ni nivel para ti: ya los tienen otras personas. Avisa a tu supervisor.';
 
 export interface UnirseRespuesta {
   ok: true;
@@ -318,9 +330,50 @@ export interface TableroDeRacks {
      * dijo (no está cerrado, o se cerró antes de que existiera la columna).
      */
     closed_empty: boolean | null;
+    /** `[ICR.PB.4]` true = cerrado en el preconteo (antes del corte). */
+    precontado: boolean;
+    /** `[ICR.PB.4]` El sello: `null` = sin revisar (o sin columna), `intacto`, `roto`. */
+    sello: 'intacto' | 'roto' | null;
+    /**
+     * `[ICR.PB.4]` true = quien mira el tablero contó este anaquel en el preconteo (lo tomó, lo cerró o capturó en
+     * él). Es la misma regla que `SELLO_PROPIO`: la pantalla dice «Lo contaste tú» en vez de ofrecer el sello.
+     */
+    contado_por_mi: boolean;
+    /**
+     * `[ICR.PB.4]` true = anaquel de la bodega que se precuenta: todos sus niveles activos son de un tipo reservado a
+     * alguien del folio (la misma regla con que la cola lo reparte en preconteo). Sin reservas, false en todos.
+     */
+    de_la_reserva: boolean;
   }[];
   /** `vacios` (`[ICR.Z1.2]`) = cuántos de los `terminados` se cerraron declarados vacíos. */
   resumen: { libres: number; tomados: number; terminados: number; vacios: number };
+  /** `[ICR.PB.4]` true = el folio está en preconteo (sin corte). */
+  preconteo?: boolean;
+  /** `[ICR.PB.4]` La hora de corte (ISO), o `null` sin corte. */
+  cut_at?: string | null;
+  /** `[ICR.PB.4]` Los tipos reservados a alguien del folio. `medida: false` = la base todavía no guarda reservas. */
+  reserva?: { medida: boolean; tipos: string[] };
+  /**
+   * ⭐ `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada persona trae en la mano FUERA del anaquel que tiene tomado
+   * (`racks[].holder`), y cuándo cerró algo por última vez. Con esto el panel dice «ayudando en TE04 · nivel 3» en vez de
+   * «sin anaquel», y sabe quién está libre para ir a comer (nada tomado: ni anaquel, ni nivel, ni recuento).
+   * ⛔ Una base sin la tabla de niveles o sin la columna `taken_by` da su lista vacía: sin ellas la cola no parte
+   * anaqueles ni reparte recuentos, así que nadie puede tenerlos.
+   */
+  en_la_mano: EnLaManoDelTablero;
+}
+
+/** `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Ver `TableroDeRacks.en_la_mano`. Sin cantidades: el conteo sigue ciego. */
+export interface EnLaManoDelTablero {
+  /**
+   * Los niveles VIVOS de un anaquel partido: dueño sin `closed_at`, en un anaquel que no se ha cerrado (la misma regla
+   * que `personasEnEspera` y `ayudaAbiertaDe`). `code` = el anaquel (`TE04`); `bin_code` = la etiqueta del nivel.
+   */
+  niveles: { user_id: string; aisle_id: string; code: string; pass: number; bin_id: string; bin_code: string; nivel: number | null; desde: string }[];
+  /** Los recuentos tomados (`inventory_count_recounts.status = 'tomada'`), por persona. */
+  recuentos: { user_id: string; tomados: number }[];
+  /** La última vez que cada persona cerró algo: un anaquel entero, sus niveles o un recuento. Sin renglón = nunca. */
+  cierres: { user_id: string; ultimo: string }[];
 }
 
 @Injectable()
@@ -638,7 +691,8 @@ export class InventoryRackQueueService {
             puedes_unirte: [],
             motivo: 'En este inventario eres recontador: tu trabajo es la lista de recuentos, no contar anaqueles.',
           };
-        if (yo.terminado) return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: TERMINADO_13 };
+        if (yo.terminado)
+          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: (await this.contoAlgo13(trx, countId, uid)) ? TERMINADO_13 : SIN_ANAQUEL_13 };
       }
 
       await this.ensureQueue(trx, folio, uid);
@@ -693,6 +747,17 @@ export class InventoryRackQueueService {
       //     esta misma vuelta (p. ej. uno que el supervisor le liberó).
       //   · el `NOT EXISTS` sobre una vuelta ANTERIOR del MISMO rack — §4.6: la segunda vuelta
       //     nunca cae en quien hizo la primera. Es la única negación que se conserva.
+      //
+      // ⭐ `[ICR.PB.2]` La reserva por tipo de ubicación: un anaquel con un nivel reservado a OTRA persona no se
+      // entrega, y a quien tiene reserva se le entrega primero lo suyo. Sin reservas en el folio, `true` y `0`.
+      const reserva = await leerReserva(trx, countId, uid);
+      // ⭐ `[ICR.PB.4]` En preconteo sólo cuenta quien tiene reserva, y sólo anaqueles de PURA reserva suya.
+      const precontando = enPreconteo(folio);
+      if (precontando && !reserva.mias.length)
+        return { estado: 'preconteo', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: MOTIVO_SIN_PRECONTEO };
+      const soloLaBodega = precontando ? condicionDePreconteo('wb', reserva.mias) : { sql: 'true', bindings: [] as string[][] };
+      const soloSiNoEsAjeno = condicionDeReserva('wb', reserva);
+      const loMioPrimero = primeroLoReservado('wb', reserva);
       const { rows } = await trx.raw(
         `UPDATE commercial.inventory_count_rack_state s
             SET status = 'taken',
@@ -716,8 +781,11 @@ export class InventoryRackQueueService {
                         AND p.aisle_id IS NOT DISTINCT FROM r.aisle_id
                         AND p.pass < r.pass
                         AND ?::uuid = ANY(p.held_by))
+               AND ${soloSiNoEsAjeno.sql}
+               AND ${soloLaBodega.sql}
              ORDER BY r.pass ASC,
                       (r.aisle_id IS NULL) ASC,
+                      ${loMioPrimero.sql} ASC,
                       -- ⭐ [ICR.Z1.28] Edgar, inventario de Yurécuaro 2-dic: la cola mandaba a TODOS al pasillo A
                       -- (14 de 14 en TA01–TA14) y los supervisores de B, C, D/E y bodega no tenían a nadie. Gana
                       -- el pasillo (zona + pasillo) con MENOS gente contando ahora; dentro, el orden del recorrido.
@@ -731,7 +799,7 @@ export class InventoryRackQueueService {
              LIMIT 1
              FOR UPDATE OF r SKIP LOCKED)
         RETURNING s.aisle_id, s.pass, s.taken_at`,
-        [uid, uid, uid, uid, countId, uid, uid],
+        [uid, uid, uid, uid, countId, uid, uid, ...soloSiNoEsAjeno.bindings, ...soloLaBodega.bindings, ...loMioPrimero.bindings],
       );
 
       const tomado = (rows as FilaDeRack[])[0];
@@ -763,7 +831,8 @@ export class InventoryRackQueueService {
         // «Atiende ahora»: la pantalla del supervisor 13+13 (C3) lo tiene que mostrar como «terminó».
         if (es13) {
           recienTermino = await this.terminar13(trx, countId, uid, folio.folio);
-          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: TERMINADO_13 };
+          const motivo = !(await this.contoAlgo13(trx, countId, uid)) ? SIN_ANAQUEL_13 : prohibidasPara(reserva).length ? TERMINADO_13_CON_RESERVA : TERMINADO_13;
+          return { estado: 'terminado', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo };
         }
         return { estado: 'recontador', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: r.motivo };
       }
@@ -821,6 +890,19 @@ export class InventoryRackQueueService {
    * ⚠️ Quien contó sin estar asignado como contador no tiene fila que marcar: su muestra sale al cerrar el último
    * anaquel (el motor termina a todos ahí). Se registra, no se calla.
    */
+  /**
+   * `[ICR.13+13.SIM]` ¿Esta persona contó algo en el folio? Una captura con cantidad o un anaquel que cerró (un anaquel
+   * vacío cerrado también es trabajo). Sólo decide el texto que lee: «Terminaste» o «No quedó anaquel para ti».
+   */
+  private async contoAlgo13(trx: Knex.Transaction, countId: string, uid: string): Promise<boolean> {
+    const { rows } = await trx.raw(
+      `SELECT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log WHERE count_id = ? AND applied_by = ? AND quantity_native IS NOT NULL)
+           OR EXISTS (SELECT 1 FROM commercial.inventory_count_rack_state WHERE count_id = ? AND finished_by = ?) AS conto`,
+      [countId, uid, countId, uid],
+    );
+    return rows?.[0]?.conto === true;
+  }
+
   private async terminar13(trx: Knex.Transaction, countId: string, uid: string, folio: string): Promise<boolean> {
     const n = await trx('commercial.inventory_count_assignments')
       .where({ count_id: countId, user_id: uid, assignment_role: 'counter' })
@@ -1324,6 +1406,55 @@ export class InventoryRackQueueService {
   // ───────────────────────────────────────────────────────────────────────────────────────────
 
   /**
+   * ⭐ `[ICR.PB.4c]` (2026-12-08, preconteo real de La Piedad Abastos) **Reabrir un anaquel que se cerró por accidente.**
+   * Un contador tocó «Terminé» sin haber terminado y no había vuelta atrás: el anaquel quedaba sellado con la mitad
+   * contada. Sólo en PRECONTEO (el motor no ha repartido nada: reabrir no deja muestras ni recuentos colgando). Nada de
+   * lo capturado se borra. El anaquel vuelve a quien lo cerró si no trae otro en la mano; si trae otro, queda libre en
+   * la cola y lo retoma él (`join`) o quien tenga la bodega.
+   */
+  async reabrir(countId: string, dto: { aisle_id?: string | null; reason?: string }): Promise<{ ok: true; aisle_id: string; a_quien: string | null; capturas_conservadas: number }> {
+    const uid = this.userId();
+    const pedido = dto?.aisle_id ? String(dto.aisle_id).trim() : '';
+    if (!UUID.test(pedido)) throw new BadRequestException('aisle_id inválido');
+    const motivo = String(dto?.reason ?? '').trim() || 'Cerrado por accidente: se reabre';
+    return this.tk.run(async (trx) => {
+      const folio = await this.folioOrThrow(trx, countId);
+      if (!enPreconteo(folio))
+        throw new ConflictException('Sólo se reabre un anaquel en el preconteo: después del corte el motor ya cuenta con su cierre.');
+      const fila = await trx('commercial.inventory_count_rack_state')
+        .where({ count_id: countId, aisle_id: pedido, pass: 1, status: 'done' })
+        .forUpdate()
+        .first('id', 'finished_by');
+      if (!fila) throw new ConflictException('Ese anaquel no está cerrado.');
+      const quien: string | null = fila.finished_by ?? null;
+      const trae = quien
+        ? await trx('commercial.inventory_count_rack_state').where({ count_id: countId, holder_id: quien, status: 'taken' }).first('id')
+        : null;
+      const devolver = !!quien && !trae;
+      await trx('commercial.inventory_count_rack_state')
+        .where({ id: fila.id })
+        .update({
+          status: devolver ? 'taken' : 'free',
+          holder_id: devolver ? quien : null,
+          taken_at: devolver ? trx.fn.now() : null,
+          finished_at: null,
+          finished_by: null,
+          closed_empty: null,
+          closed_empty_by: null,
+          closed_empty_at: null,
+          released_at: trx.fn.now(),
+          released_by: uid,
+          release_reason: motivo,
+          updated_at: trx.fn.now(),
+          updated_by: uid,
+        });
+      const capturas = await this.contarCapturas(trx, countId, pedido, 1);
+      this.logger.log(`[ICR.PB.4c] folio ${countId}: anaquel ${pedido} REABIERTO por ${uid} (${motivo}); ${devolver ? `vuelve a ${quien}` : 'queda libre en la cola'}; ${capturas} captura(s) se conservan.`);
+      return { ok: true as const, aisle_id: pedido, a_quien: devolver ? quien : null, capturas_conservadas: capturas };
+    });
+  }
+
+  /**
    * `[ICR.M8]` **El supervisor ve qué rack tiene cada quién y desde hace cuánto.** Eso le dice a
    * quién ir a ayudar y qué rack liberar, sin preguntarle a nadie (§4.6).
    *
@@ -1335,10 +1466,29 @@ export class InventoryRackQueueService {
     return this.tk.run(async (trx) => {
       const folio = await this.folioOrThrow(trx, countId);
       if (uid) await this.ensureQueue(trx, folio, uid);
+      // `[ICR.PB.4]` El sello sólo se lee si la base ya lo guarda.
+      const conSello = await selloExiste(trx);
+      const corte = folio.cut_at ? new Date(folio.cut_at as unknown as string).getTime() : null;
+      // `[ICR.PB.4]` Qué anaqueles son de la bodega que se precuenta: la MISMA condición con que la cola los reparte
+      // en preconteo (`condicionDePreconteo`: todos sus niveles de un tipo reservado), con los tipos reservados a
+      // cualquiera del folio. Sin reservas, ninguno: y entonces nadie puede precontar, y la pantalla lo dice.
+      const reserva = await leerReserva(trx, countId, uid ?? '');
+      const deLaReserva = condicionDePreconteo('wb', reserva.medida ? reserva.reservadas : []);
 
       const { rows } = await trx.raw(
         `SELECT s.aisle_id, s.pass, s.status, s.taken_at, s.finished_at, s.released_at,
-                s.release_reason, s.held_by, s.closed_empty,
+                s.release_reason, s.held_by, s.closed_empty, ${conSello ? 's.seal_status' : 'NULL::text AS seal_status'},
+                s.finished_by,
+                ${deLaReserva.sql} AS de_la_reserva,
+                -- [ICR.PB.4] Si quien mira capturó en este anaquel. Con lo de abajo, es la MISMA regla que
+                --    usa el sello (SELLO_PROPIO): la pantalla no le ofrece revisar lo que contó. (Sin signos
+                --    de interrogación aquí: knex los cuenta como parámetros.)
+                EXISTS (SELECT 1
+                          FROM commercial.inventory_count_scan_log l
+                         WHERE l.count_id = s.count_id
+                           AND l.aisle_id IS NOT DISTINCT FROM s.aisle_id
+                           AND l.slot = 'count_1'
+                           AND l.applied_by = ?::uuid) AS capturo_quien_mira,
                 a.code, a.name, a.walk_sequence,
                 u.nombre AS holder_nombre, u.username AS holder_username, s.holder_id,
                 (SELECT count(DISTINCT l.item_id)
@@ -1357,14 +1507,23 @@ export class InventoryRackQueueService {
                     AND l.slot = 'count_' || s.pass) AS ultima_captura
            FROM commercial.inventory_count_rack_state s
            LEFT JOIN commercial.v_warehouse_racks a ON a.id = s.aisle_id
+           LEFT JOIN commercial.warehouse_bins wb ON wb.id = s.aisle_id
            LEFT JOIN identity.users u ON u.id = s.holder_id
           WHERE s.count_id = ?
           ORDER BY s.pass ASC, (s.aisle_id IS NULL) ASC,
                    a.walk_sequence ASC NULLS LAST, a.code ASC, s.aisle_id ASC`,
-        [countId],
+        [...deLaReserva.bindings, uid, countId],
       );
 
-      const racks = (rows as FilaDelTablero[]).map((r) => ({
+      const racks = (rows as FilaDelTablero[]).map((r) => {
+        const precontado =
+          Number(r.pass) === 1 &&
+          ((r as unknown as { seal_status?: string | null }).seal_status != null ||
+            (r.status === 'done' && corte !== null && !!r.finished_at && new Date(r.finished_at).getTime() < corte));
+        const extra = r as unknown as { finished_by?: string | null; capturo_quien_mira?: boolean | null };
+        const contadoPorMi =
+          precontado && !!uid && ((r.held_by ?? []).includes(uid) || extra.finished_by === uid || extra.capturo_quien_mira === true);
+        return {
         aisle_id: r.aisle_id as string | null,
         code: InventoryRackQueueService.rotulo(r.aisle_id, r.code, r.name),
         name: r.name as string | null,
@@ -1395,7 +1554,12 @@ export class InventoryRackQueueService {
           : null,
         /** `[ICR.Z1.2]` true = cerrado VACÍO a propósito; false = cerrado normal; null = no se dijo. */
         closed_empty: r.closed_empty === null || r.closed_empty === undefined ? null : r.closed_empty === true,
-      }));
+        precontado,
+        sello: ((r as unknown as { seal_status?: string | null }).seal_status ?? null) as 'intacto' | 'roto' | null,
+        contado_por_mi: contadoPorMi,
+        de_la_reserva: (r as unknown as { de_la_reserva?: boolean | null }).de_la_reserva === true,
+        };
+      });
 
       return {
         folio: folio.folio,
@@ -1413,8 +1577,101 @@ export class InventoryRackQueueService {
           terminados: racks.filter((r) => r.status === 'done').length,
           vacios: racks.filter((r) => r.closed_empty === true).length,
         },
+        preconteo: enPreconteo(folio),
+        cut_at: corte === null ? null : new Date(corte).toISOString(),
+        reserva: { medida: reserva.medida, tipos: reserva.reservadas },
+        en_la_mano: await this.enLaMano(trx, countId),
       };
     });
+  }
+
+  /**
+   * ⭐ `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada quien trae en la mano fuera de su anaquel (ver
+   * `EnLaManoDelTablero`). Va en la MISMA transacción que el tablero: «está libre» sale de una sola foto, no de dos
+   * lecturas que se cruzan. Sólo lee; sin cantidades.
+   */
+  private async enLaMano(trx: Knex.Transaction, countId: string): Promise<EnLaManoDelTablero> {
+    // Una base sin la migración de la ayuda por niveles (`20261202071719`) o sin la del 13+13 (`20261204163437`) no
+    // puede tener niveles partidos ni recuentos tomados: se leen sólo si existen (nunca un 500 en el tablero).
+    const { rows: hay } = await trx.raw(
+      `SELECT to_regclass('commercial.inventory_count_level_owner') IS NOT NULL AS niveles,
+              EXISTS (SELECT 1 FROM pg_attribute
+                       WHERE attrelid = to_regclass('commercial.inventory_count_recounts')
+                         AND attname = 'taken_by' AND NOT attisdropped) AS tomados,
+              EXISTS (SELECT 1 FROM pg_attribute
+                       WHERE attrelid = to_regclass('commercial.inventory_count_recounts')
+                         AND attname = 'recounted_by' AND NOT attisdropped) AS recontados`,
+    );
+    const existe = (hay as { niveles: boolean; tomados: boolean; recontados: boolean }[])[0];
+    const iso = (v: string | Date) => new Date(v).toISOString();
+
+    // E8: los niveles vivos. La misma regla que `personasEnEspera` (`inventory-level-help.service.ts`): la fila sin
+    // cerrar, en un anaquel que no se ha cerrado. Un anaquel cerrado no deja a nadie «ayudando».
+    const niveles: EnLaManoDelTablero['niveles'] = [];
+    if (existe?.niveles) {
+      const { rows } = await trx.raw(
+        `SELECT o.owner_user_id AS user_id, o.aisle_id, o.pass, o.bin_id, o.since,
+                a.code AS rack_code, a.name AS rack_name, b.code AS bin_code, b.nivel
+           FROM commercial.inventory_count_level_owner o
+           JOIN commercial.inventory_count_rack_state s
+             ON s.count_id = o.count_id AND s.aisle_id = o.aisle_id AND s.pass = o.pass AND s.status <> 'done'
+           LEFT JOIN commercial.v_warehouse_racks a ON a.id = o.aisle_id
+           LEFT JOIN commercial.warehouse_bins b ON b.id = o.bin_id
+          WHERE o.count_id = ? AND o.closed_at IS NULL
+          ORDER BY o.owner_user_id, a.code, b.nivel NULLS LAST, b.code`,
+        [countId],
+      );
+      for (const r of rows as {
+        user_id: string; aisle_id: string; pass: number | string; bin_id: string; since: string | Date;
+        rack_code: string | null; rack_name: string | null; bin_code: string | null; nivel: number | string | null;
+      }[]) {
+        niveles.push({
+          user_id: r.user_id,
+          aisle_id: r.aisle_id,
+          code: InventoryRackQueueService.rotulo(r.aisle_id, r.rack_code, r.rack_name),
+          pass: Number(r.pass),
+          bin_id: r.bin_id,
+          bin_code: r.bin_code ?? '—',
+          nivel: r.nivel == null ? null : Number(r.nivel),
+          desde: iso(r.since),
+        });
+      }
+    }
+
+    // COMIDA: los recuentos que cada quien tiene tomados. Con uno tomado nadie está libre: lo deja bloqueado.
+    const recuentos: EnLaManoDelTablero['recuentos'] = [];
+    if (existe?.tomados) {
+      const { rows } = await trx.raw(
+        `SELECT taken_by AS user_id, count(*)::int AS tomados
+           FROM commercial.inventory_count_recounts
+          WHERE count_id = ? AND status = 'tomada' AND taken_by IS NOT NULL
+          GROUP BY taken_by`,
+        [countId],
+      );
+      for (const r of rows as { user_id: string; tomados: number | string }[]) recuentos.push({ user_id: r.user_id, tomados: Number(r.tomados) });
+    }
+
+    // COMIDA: la última vez que cada quien cerró algo. Sin esto, al arrancar el conteo (nadie ha pedido anaquel) el
+    // panel diría que todos pueden ir a comer.
+    const fuentes = [
+      `SELECT finished_by AS user_id, finished_at AS en FROM commercial.inventory_count_rack_state
+        WHERE count_id = ? AND finished_by IS NOT NULL AND finished_at IS NOT NULL`,
+    ];
+    if (existe?.niveles) {
+      fuentes.push(`SELECT closed_by, closed_at FROM commercial.inventory_count_level_owner
+                     WHERE count_id = ? AND closed_by IS NOT NULL AND closed_at IS NOT NULL`);
+    }
+    if (existe?.recontados) {
+      fuentes.push(`SELECT recounted_by, recounted_at FROM commercial.inventory_count_recounts
+                     WHERE count_id = ? AND recounted_by IS NOT NULL AND recounted_at IS NOT NULL`);
+    }
+    const { rows: ultimos } = await trx.raw(
+      `SELECT user_id, max(en) AS ultimo FROM (${fuentes.join(' UNION ALL ')}) x GROUP BY user_id`,
+      fuentes.map(() => countId),
+    );
+    const cierres = (ultimos as { user_id: string; ultimo: string | Date }[]).map((r) => ({ user_id: r.user_id, ultimo: iso(r.ultimo) }));
+
+    return { niveles, recuentos, cierres };
   }
 
   // ───────────────────────────────────────────────────────────────────────────────────────────

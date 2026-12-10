@@ -14,7 +14,6 @@ import {
   type ClaveDeKepler,
   LOCATION_RACK_RE,
   parseLocationCode,
-  rackOfLocationCode,
   type AssignmentRole,
   type ProductAssignment,
   type ProductLocationDetail,
@@ -43,6 +42,7 @@ import {
   tipoPorDefecto,
   type LugarEnPalabras,
 } from '../components/ubicaciones-censo.logica';
+import { codigoDeNivel, leerContenidoDeNivel, pedidoDeNivel, rotuloDeContenido, TOPE_CONTENIDO } from '../components/ubicaciones-contenido.logica';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -165,7 +165,8 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
               [valor]="entrada()" (valorChange)="onEntrada($event)" (buscar)="leer($event)"
               [etiqueta]="rotuloCampo()" [placeholder]="placeholderCampo()"
               [refocoTick]="foco()" [conPie]="false" describedBy="ub-ayuda" [mono]="true"
-              (sinCamara)="avisoCamara($event)" />
+              (sinCamara)="avisoCamara($event)"
+              (falloCamara)="registrarFalloCamara($event)" />
             <!--
               En celular, con algo en la mano, la ayuda larga se vuelve invisible PERO NO se quita del
               árbol de accesibilidad («.ub-ayuda-off» la esconde con clip, no con display:none): es la
@@ -222,6 +223,22 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
               <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="soltarAqui()"><span class="p-button-label">Terminar aquí</span></button>
             </div>
             <!--
+              [UB.RF.42] LO QUE ACABAS DE PONER VA PRIMERO. Estaba al final de la sección, debajo de
+              todo lo que la ubicación ya tenía: en un nivel con una decena de productos, el que se
+              acababa de escanear caía fuera de la pantalla del teléfono y se leía como que no se
+              había guardado. *Edgar, 2026-12-08: «cuando se agrega un producto a asignación aparece
+              hasta abajo y debería aparecer hasta arriba para visualizar que se está agregando».*
+            -->
+            @if (hechosAqui().length) {
+              <h3 class="ub-h3 ub-acabas">Acabas de poner ({{ hechosAqui().length }})</h3>
+              <ul class="ub-hechos" aria-label="Asignados aquí">
+                @for (h of hechosAqui(); track h.id) {
+                  <li><span class="ub-hecho-nom">{{ h.nombre }} <span class="mono ub-sub">{{ h.sku }}{{ h.rotulo ? ' · ' + h.rotulo : '' }}</span></span>
+                    <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" [attr.aria-label]="'Quitar ' + h.nombre + ' de ' + h.code" [disabled]="ocupado()" (click)="quitarHecho(h)"><span class="p-button-label">Quitar</span></button></li>
+                }
+              </ul>
+            }
+            <!--
               [UB.RF.37] Lo que YA está en esta ubicación. Antes la pantalla te dejaba parado acá sin
               decir qué contenía, y el Mapa sí lo sabía: la misma consulta. Se puede quitar desde aquí.
             -->
@@ -229,7 +246,8 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
               <p class="ub-sub" aria-live="polite">Leyendo lo que hay en {{ u.code }}…</p>
             } @else if (enAqui().length) {
               <details class="ub-yahay" open>
-                <summary>{{ enAqui().length }} {{ enAqui().length === 1 ? 'producto ya está aquí' : 'productos ya están aquí' }}</summary>
+                <!-- [UB.VN.7] El rótulo nombra el NIVEL: «aquí» se leía como el anaquel entero. -->
+                <summary>{{ rotuloAqui() }}</summary>
                 <ul class="ub-hechos" aria-label="Lo que ya está aquí">
                   @for (r of enAqui(); track r.product_id) {
                     <li><span class="ub-hecho-nom">{{ r.nombre }} <span class="mono ub-sub">{{ r.sku }}</span></span>
@@ -238,17 +256,13 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
                       }</li>
                   }
                 </ul>
+                @if (topeAqui(); as t) {
+                  <!-- [UB.VN.7] Si se topa, se dice con palabras: la cifra publicada se puede recorrer. -->
+                  <p class="ub-sub">{{ t }}</p>
+                }
               </details>
             } @else if (!hechosAqui().length) {
               <p class="ub-sub">{{ u.code }} todavía no tiene productos.</p>
-            }
-            @if (hechosAqui().length) {
-              <ul class="ub-hechos" aria-label="Asignados aquí">
-                @for (h of hechosAqui(); track h.id) {
-                  <li><span class="ub-hecho-nom">{{ h.nombre }} <span class="mono ub-sub">{{ h.sku }}{{ h.rotulo ? ' · ' + h.rotulo : '' }}</span></span>
-                    <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" [attr.aria-label]="'Quitar ' + h.nombre + ' de ' + h.code" [disabled]="ocupado()" (click)="quitarHecho(h)"><span class="p-button-label">Quitar</span></button></li>
-                }
-              </ul>
             }
           </section>
         }
@@ -422,8 +436,15 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
   `,
   styles: [`
     :host { display:block; container-type:inline-size; }
-    /* Angosta (celular, o el panel con el menú abierto): los botones de un lugar bajan a su renglón. */
-    @container (max-width: 26rem) {
+    /*
+      Angosta (celular, o el panel con el menú abierto): los botones de un lugar bajan a su renglón.
+      [UB.RF.43] El umbral era 26rem = 416 px y dejaba fuera a los teléfonos grandes: un iPhone Plus
+      o Pro Max mide 430 px de ancho y los Android grandes 412–428, así que en ellos NADA de este
+      bloque se encendía — los botones de cada lugar se quedaban con «margin-left:auto», pegados al
+      borde derecho y despegados del dato que mandan, y la ayuda larga seguía comiendo el alto que
+      deja el teclado. 30rem = 480 px cubre todo teléfono en vertical y no alcanza a una tableta.
+    */
+    @container (max-width: 30rem) {
       .ub-lugar .ub-btns, .ub-poner { margin-left:0; flex-basis:100%; }
       /*
         [UB.RF.21] Con el teclado arriba quedan ~358 px de alto útil (medido en prod el 2026-11-28,
@@ -447,7 +468,11 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
       Los márgenes negativos la hacen llegar de borde a borde («.surf-page» mete 1rem de cada lado).
     */
     .ub-trabajo { position:sticky; top:0; z-index:20; background:var(--layout-bg);
-      margin:0 -1rem .5rem; padding:.35rem 1rem .5rem; box-shadow:0 6px 10px -10px rgb(0 0 0 / .45); }
+      margin:0 -1.5rem .5rem; padding:.35rem 1.5rem .5rem; box-shadow:0 6px 10px -10px rgb(0 0 0 / .45); }
+    /* [UB.RF.43] Los márgenes espejan el padding de «.surf-page», que cambia en 48rem: con -1rem
+       fijo, en escritorio la barra se quedaba .5rem corta de cada lado y el contenido pasaba por
+       fuera de ella al desplazarse. */
+    @media (max-width: 48rem) { .ub-trabajo { margin:0 -1rem .5rem; padding:.35rem 1rem .5rem; } }
     .ub-trabajo .ub-campo { margin-bottom:0; }
     .ub-trabajo .ub-msg { margin:.3rem 0 0; }
     .ub-trabajo .ub-accion { margin:.4rem 0 0; }
@@ -484,6 +509,9 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
     .ub-aqui-code { font-size:2rem; font-weight:800; line-height:1; }
     .ub-aqui-txt { flex:1 1 12rem; font-size:var(--fs-sm); color:var(--text-muted); line-height:1.4; }
     .ub-aqui-txt b { color:var(--text-main); }
+    /* [UB.RF.42] El rótulo de lo recién puesto, arriba de todo lo que la ubicación ya tenía. */
+    .ub-acabas { margin:.5rem 0 0; }
+    .ub-acabas + .ub-hechos li:first-child { border-top:0; }
     .ub-hechos { list-style:none; margin:.5rem 0 0; padding:0; }
     .ub-hechos li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.3rem 0; border-top:1px solid var(--border-color); }
     .ub-hecho-nom { font-size:var(--fs-sm); font-weight:600; min-width:0; overflow-wrap:anywhere; }
@@ -869,6 +897,21 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     this.aviso.set({ tono: 'mal', texto });
   }
 
+  /**
+   * `[UB.VN.12]` Deja constancia de que la cámara no abrió, con el nombre del fallo.
+   *
+   * ⛔ Lo que esto cierra: el 2026-12-07 el PM reportó que «en algunos equipos no deja acceder a la
+   * cámara y no se puede asignar», y **no había forma de saber en cuáles ni por qué**: el `catch`
+   * del lector tiraba el error y pintaba el mismo texto para permiso negado, teléfono sin cámara
+   * y cámara ocupada por otra app. Sin este renglón, la próxima vez volvemos a empezar de cero.
+   */
+  registrarFalloCamara(f: { motivo: string; seguro: boolean | null }): void {
+    this.uso.reportarIncidente('camara_no_abrio', {
+      motivo: f.motivo, contexto_seguro: f.seguro, pantalla: 'ubicaciones_asignacion',
+      warehouse_id: this.warehouseId(),
+    });
+  }
+
   onEntrada(v: string): void {
     this.entrada.set(v);
     this.q$.next(v);
@@ -1237,28 +1280,41 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
    * están en el mismo».* Quien abre una ubicación casi siempre quiere ver su contenido antes de tocarlo:
    * para comprobar, para corregir, o para quitar algo que ya no está.
    *
-   * Usa el filtro `?rack=` que ya existe (`[UB.RF.15]`) y afina al NIVEL exacto en el navegador, porque
-   * el servidor filtra por rack y aquí la ubicación es un nivel suyo. Tope corto: esto es un panel.
+   * `[UB.VN.7]` Se pide **por nivel**, filtrado en el servidor. Antes se pedía el rack entero cortado
+   * en 50 y se afinaba al nivel en el navegador: cortar primero y filtrar después pierde justo lo que
+   * se busca. Medido en prod el 2026-12-07: 22 de 115 racks pasan de 50 productos (el mayor, 97) y
+   * 121 niveles cuelgan de ellos, así que un nivel podía verse vacío siendo falso.
    */
   readonly enAqui = signal<ProductLocationRow[]>([]);
   readonly cargandoAqui = signal(false);
+  /** De cuántos es la lista del nivel abierto, según el servidor. */
+  readonly totalAqui = signal(0);
+  /** `null` = no se topó; si no, «Se muestran 50 de 97». */
+  readonly topeAqui = signal<string | null>(null);
   private folioAqui = 0;
+
+  /** `[UB.VN.7]` «Los 28 de BA051»: «Aquí» era ambiguo entre el nivel y el anaquel; ahora lo nombra. */
+  readonly rotuloAqui = computed(() => rotuloDeContenido(this.aqui()?.code ?? '', this.totalAqui()));
 
   private cargarLoQueHayAqui(code: string): void {
     const w = this.warehouseId();
-    const rack = rackOfLocationCode(code);
+    const bin = codigoDeNivel(code);
     const folio = ++this.folioAqui;
     this.enAqui.set([]);
-    if (!w || !rack) return;
+    this.totalAqui.set(0);
+    this.topeAqui.set(null);
+    if (!w || !bin) return;
     this.cargandoAqui.set(true);
-    this.api.products(w, { q: '', filtro: 'todos', limit: 50, offset: 0, rack })
+    this.api.products(w, { ...pedidoDeNivel(bin), limit: TOPE_CONTENIDO })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (l) => {
           if (folio !== this.folioAqui) return;
           this.cargandoAqui.set(false);
-          const arriba = code.toUpperCase();
-          this.enAqui.set(l.filas.filter((f) => (f.lugares ?? []).some((x) => x.code.toUpperCase() === arriba)));
+          const c = leerContenidoDeNivel(bin, l);
+          this.enAqui.set(c.filas);
+          this.totalAqui.set(c.total);
+          this.topeAqui.set(c.tope);
         },
         // Sin esto la pantalla sigue sirviendo para escanear: el contenido es ayuda, no el trabajo.
         error: () => { if (folio === this.folioAqui) this.cargandoAqui.set(false); },
@@ -1295,6 +1351,7 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     try {
       await firstValueFrom(this.api.removeAssignment(l.id));
       this.enAqui.update((xs) => xs.filter((x) => x.product_id !== r.product_id));
+      this.totalAqui.update((n) => Math.max(0, n - 1));
       this.aviso.set({ tono: 'ok', texto: `${r.nombre} se quitó de ${l.code}.` });
       this.refresco$.next();
     } catch (e) {
@@ -1307,6 +1364,8 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
 
   soltarAqui(): void {
     this.enAqui.set([]);
+    this.totalAqui.set(0);
+    this.topeAqui.set(null);
     this.aqui.set(null);
     this.hechos.set([]);
     this.enfocar();

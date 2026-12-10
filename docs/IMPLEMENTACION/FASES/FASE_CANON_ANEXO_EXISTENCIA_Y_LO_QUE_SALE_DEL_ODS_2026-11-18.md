@@ -463,3 +463,185 @@ el que está muerto.
   la reemplaza. Uso medido: 110 llamadas en 90 días, 16 en noviembre y de `direccion`/`superadmin` — en
   octubre, cuando corría el piloto, eran 174 con `almacenista`. Recomendación: **que la reemplace UB**,
   porque el auxiliar por lote lleva una sola fila desde que existe.
+
+---
+
+## 6. Re-medido el 2026-12-07 — ¿lo que no sale del ODS de verdad no puede?
+
+> **Pedido, literal (Edgar, 2026-12-07):** «revisa que todo lo que no salga del ODS verdaderamente no pueda salir del
+> mismo. Siempre hay que simplificar todo».
+>
+> **Cómo se midió:** horario vivo del pod `feeds-cron` y los grupos sin comentar de `run-prod-feeds.js`; qué conexión abre
+> cada script (`git grep` de sus variables de conexión, no de sus comentarios); prod en sólo lectura (`pg-prod`,
+> `system_identifier` 7688376744939610156) y el consolidado en `pgvector-md`. **El árbitro de cada venta fue la base
+> Kepler de la propia sucursal** (por `dblink` desde el consolidado), con la misma huella por (sucursal, día) de
+> `[OPS.IO.3]`: renglones y `md5` de 10 columnas, montos redondeados a 4 decimales.
+
+**Universo hoy:** 42 scripts con reloj en la ingesta (eran 61 el 11-nov y 46 el 18-nov), más 10 carriles en ciclo y 3
+CronJobs del ODS. Los que leen una fuente que **no** es un ODS, con su veredicto:
+
+| Fuente | Quién la lee | Veredicto | Lo medido |
+|---|---|---|---|
+| **`mart.ventas`, parte de sucursales** (`md_01`…`md_08`) | `import-sales-fact` (loop 60 s + nocturno), `rotation-`, `top-sellers-from-consolidado`, `customer-sales`; la alimenta `refresh-consolidado` cada 2 min | ✅ **SÍ sale del ODS, y mejor** | 60 días × 8 sucursales: 449 de 480 sucursal-días idénticos. Los 31 distintos (02, 06, 08), arbitrados contra la base de la sucursal: **el ODS acierta 31 de 31; el mart, 0**. El mart sólo rehace los últimos 7 días, así que lo que Kepler cambia después nunca le llega: es una copia **peor** que el ODS. → `[CANON.2.1]` |
+| **Push de camionetas de Padre Hidalgo** (`ruta_21`…`ruta_28` = almacenes `01-001`…`01-006`) | `route-push-lines`, `route-push-monthly`, `sales-fact` | ✅ **Ya está en el ODS** (base 01), al día siguiente | Semana 24–30 nov: 1,055 de 1,059 folios iguales al centavo. Los otros 4: tres tickets de $0.01 y uno de $285. Hoy el push trae lo del día y el ODS todavía no (la camioneta sincroniza al cerrar): **el push sólo aporta lo intradía**. Además el mart la cuenta dos veces (`md_01` y `ruta_2x`) |
+| **Push de camionetas de Canindo** (`ruta_501`…`ruta_505` = `06-001`…`06-005`) | `canindo-routes-monthly`, `reconcile-route-provenance`, `sales-fact` | ⛔ **NO está en el ODS** | 0 folios en el ODS; ~$566 mil por semana. Cada camioneta corre su propio Kepler y la base 06 sólo recibe fragmentos. → **D4** (firmada el 17-nov: que el push entre al ODS). ⚠️ Riesgo medido para su diseño: **una camioneta reutiliza folios** (`01-006` / `0001309` existe el 31-ago en la base 01 y otra vez el 27-nov en la camioneta): la llave no puede ser sólo almacén + folio |
+| **ContPAQi por SQL Server directo** | `contpaqi-polizas` y `-bank-movements` (cada minuto), `-ledger` y `-suppliers` (cada 2 h), `-cfdis` ×2 (cada 5 min) + completo nocturno, `derivar-reglas` (mensual) | ✅ **SÍ sale de `contpaqi_ods`** | Las 14 tablas que leen están en `contpaqi_ods`, todas con filas (pólizas, movimientos, cuentas, saldos, proveedores, `asoccfdis`, y de ADD comprobante, conceptos, documento e impuestos), con la contabilidad cada ~5 min y lo demás cada hora (`contpaqi_replica_ct` / `_resto` en `ok`). Hoy son ~3,500 corridas al día contra el SQL Server para traer lo que la réplica ya trajo. Costo de repuntar: pólizas y bancos pasan de 1 a ~5 min de frescura mientras no haya Change Tracking (decide Edgar) |
+| **Tickets en vivo** (`store-poller`, cada 25 s) | lee las réplicas de sucursal directo | 🟡 **Puede salir del ODS por evento** | Los carriles `ods-live-*` corren 9/9 sucursales en ciclo. ⚠️ **NO MEDIDO**: la latencia del ODS contra los 25 s del poller. Se mide antes de mover nada |
+| **Réplica directa `md.*`** en `product-sales-daily` y `ledger-chain` | sólo con `--source=branch` | ✅ ya leen el ODS por omisión | La rama `--source=branch` es código muerto: se borra |
+| **Wincaja** | `mv_wincaja_sales_daily` (refresco nocturno de `AnalyticsRefreshService`) | Historia anterior a Kepler: no puede salir del ODS, **pero no necesita reloj** | Último dato importado el 29-sep. El refresco nocturno recalcula 69 días seguidos lo mismo: se retira el refresco y la tabla queda como historia congelada |
+| CAOS, relojes checadores, GPS de flota, descargas del banco | sus carriles propios | ⛔ **Fuentes de origen**: no son Kepler | Correcto que no salgan del ODS |
+
+**Lo que de verdad no puede salir del ODS hoy:** la venta de las 5 camionetas de Canindo (D4) y las fuentes de origen
+que no son Kepler. Todo lo demás de la tabla tiene su dato en un ODS y hoy lo lee de otro lado.
+
+⛔ **Hallazgo de seguridad:** `refresh-consolidado.js` y `import-route-push-lines.js` traen como valor por omisión una
+cadena de conexión al consolidado **con su contraseña en claro**, y el repo es público. Es la misma clase del hallazgo de
+ContPAQi del 17-nov. Credenciales: regla 7, decide Edgar (rotar y quitar el valor por omisión).
+
+**Orden propuesto (dinero × esfuerzo):**
+
+1. **ContPAQi → `contpaqi_ods`** (7 importers, talla M; sólo pide la firma de Edgar sobre la frescura).
+2. **Venta → `sales_daily` desde el ODS** (`[CANON.2.1]`): la raíz de la cadena de Pedido. Con eso mueren
+   `refresh-consolidado`, la copia de 10 GB y el doble conteo de Padre Hidalgo. Talla XL; Canindo entra por D4.
+3. **D4, el push de Canindo al ODS**, con la llave que aguante folios reutilizados.
+4. **Talla S:** borrar `--source=branch`, retirar el refresco de Wincaja y, medida antes la latencia, los tickets en vivo
+   por evento.
+
+⚠️ `[OPS.IO.3]` (2026-12-07) abarató el refresco de una copia que, medido aquí, **no debería existir**: sirve mientras
+viva el mart y se va con él. El `VACUUM FULL` de `mart.ventas` quedó agendado **una sola vez** para el 8-dic a las 00:30
+(pedido de Edgar; `md:~/ops/prod/vacuum-mart-ventas-una-vez.sh`, bitácora en `vacuum-mart-ventas-2026-12-08.log`).
+
+### 6.1 El punto 1, hecho el mismo día (`[CANON.7.7]`), y lo que la tabla de arriba decía de más
+
+> **Pedido (Edgar, 2026-12-07):** «sí, empieza con ContPAQi».
+
+⛔ **Corrección a la fila de ContPAQi:** no son las 14 tablas. La contabilidad (`ct_*`) sí está al día cada ~5 min, pero
+las tablas grandes del ADD (`add_comprobante`, `add_conceptos`, `add_documento`, `add_impuestostotalizados`,
+`add_impuesto_traslado*`: 17 tablas en `_sync_status`) están **«sin carril» desde el 2026-10-30**: pasan de 100 mil filas
+y no tienen llave entera, así que la sincronía no las compara y valen la carga completa de ese día. Y el XML de cada
+CFDI no se replica a propósito (~18 GB). **Los CFDIs no pueden salir hoy de `contpaqi_ods`**: `import-contpaqi-cfdis`
+sigue leyendo el SQL Server. El único otro consumidor de esas tablas (`rep-de-factura.sql.ts`) ya lo declara.
+
+**Lo que cambió**, medido antes contra prod (sólo lectura):
+
+| Carril | Antes | Ahora | Paridad medida |
+|---|---|---|---|
+| Pólizas (`gl_polizas` + `gl_poliza_lines`) | SQL Server, cada minuto | réplica, tras cada vuelta buena de ella | 21,001 de 21,001 firmas iguales; 270,733 de 270,733 patas con la misma llave; en seco, **delta 0** |
+| Bancos (`contpaqi_bank_movements`) | SQL Server, cada minuto | réplica, tras cada vuelta buena | 171,280 de 171,280 versiones de fila iguales; en seco, **delta 0** |
+| Balanza (`contpaqi_ledger_monthly`) | SQL Server, cada 2 h | réplica, cada 2 h | 58,955 renglones iguales; 4 distintos, todos de nov-2026 (la hora de desfase) |
+| Proveedores (`contpaqi_suppliers`) | SQL Server, cada 2 h | réplica, cada 2 h | 3,444 de 3,444 |
+| Derivador de reglas (mensual) | SQL Server | réplica | en seco: 26.8 % de pareo real contra 0.3 % del placebo (104×) |
+
+- **Pólizas y bancos ya no tienen reloj.** El renglón de cada minuto salió de `ops/vl/crontab.feeds`; los corre el carril
+  de la réplica (`32-contpaqi-replica`) **sólo si su vuelta de contabilidad salió bien**. Así el latido `feed_contpaqi`,
+  que la guarda de frescura del libro de compras toma como «el espejo está al día hasta aquí», no puede decir «al día»
+  sobre una réplica parada. Frescura: de ~1 min a ~5 min (lo que tarda la réplica).
+- El CFDI de cada pata se busca por índice en `ct_asoccfdis`; antes se traían las ~1 millón de asociaciones en cada
+  corrida con cambios.
+- Ninguno de los cinco trae ya la contraseña del SQL Server escrita en el código. Queda en `import-contpaqi-cfdis.js` y
+  `add-xml.js` (regla 7: rotarla, decide Edgar).
+
+**Dos defectos previos que la paridad destapó** (iguales con las dos fuentes, no los trae el cambio):
+
+1. ⛔ **La balanza nunca borra.** El importer sólo hace UPSERT: el renglón (cuenta, mes) que contabilidad deja en cero se
+   queda con su valor viejo. Hoy son **49 renglones de jun–nov 2026**, y el grueso es la **«Cuenta de Cuadre» con
+   $12.9 M de abonos (jul–oct)** que en ContPAQi ya está en cero. → `[CANON.7.8]`: el importer ahora borra lo que la
+   réplica ya no tiene. **Antes:** 49 renglones de más ($1,253,598.29 de cargos, $13,213,209.26 de abonos); su modo en
+   seco cuenta exactamente esos 49, con esas sumas. **Después:** se mide en prod tras desplegar. ⛔ Con tope (hoy 591 =
+   1 % de la tabla): prueba negativa con media réplica → quiere borrar 29,529, se niega, no escribe nada y sale 1. Para
+   un borrado grande que sí sea real, `--sin-tope` a mano.
+2. La firma de pólizas no incluye `AsocCFDIs`: si se quita la asociación de un CFDI sin tocar la póliza, `cfdi_uuid`
+   conserva el viejo. Medido: 8 patas de una póliza (2026-07, tipo 2, folio 116). `--full` lo corrige.
+
+**Lo que seguía simplificando** (borra tablas: lo decidió Edgar el mismo día, hecho en §6.2): bancos, balanza y proveedores son copias exactas de
+la réplica que sólo lee la API. Como **vista** sobre `contpaqi_ods` mueren sus tres importers y el defecto 1 desaparece
+solo. Pólizas no puede: `gl_polizas` también guarda las pólizas de Kepler (84 mil de 157 mil).
+
+### 6.2 Bancos, balanza y proveedores, de copia a VISTA (`[CANON.7.9]`)
+
+> **Pedido (Edgar, 2026-12-07):** «sí, empuja y prepara las vistas» — incluido borrar las tres tablas copia.
+
+Las tres tablas pasan a ser **vistas sobre `contpaqi_ods`** con el mismo nombre, las mismas columnas, los mismos tipos y
+el mismo orden: ningún lector cambia (`migración 20261207160945`; índices de la réplica en `20261207160943`). Sus tres
+importers se retiran, y con ellos el grupo `contpaqi-slow` y su renglón del crontab. Tras cada vuelta de la réplica sólo
+corren las pólizas.
+
+**Paridad, celda por celda, cuerpo de vista contra tabla** (prod, sólo lectura):
+
+| Copia | Iguales | Sólo en la tabla | Distintas | Quién tiene razón |
+|---|---:|---:|---|---|
+| Bancos | 171,281 | 0 | `concepto` en **1,886** | la **vista**: Contabilidad corrigió el encabezado de esas pólizas y el importer, que comparaba la versión del movimiento, nunca se enteró |
+| Balanza | 58,959 | **49** | 9 importes de nov-2026 | la **vista**: los 49 son los de `[CANON.7.8]` y los 9, frescura (tabla 14:25, réplica 15:00–16:07) |
+| Proveedores | 3,444 | 0 | 0 | — |
+
+- **El redondeo no cambia nada:** `round(x::numeric, 2)` y el `Math.round(x*100)/100` de los importers coinciden en las
+  206,359 celdas de la balanza y los 411,019 movimientos desde 2024.
+- **Las llaves son únicas en la réplica:** ninguna póliza, saldo, cuenta afectable ni proveedor repetido; ninguna (cuenta,
+  ejercicio) con cargos sin abonos o al revés.
+- **Ensayada contra prod en una transacción que se deshizo** (desde el pod `api`, el entorno del aplicador): `up()` →
+  `up()` otra vez → `down()` → `ROLLBACK`, verde en los 10 controles. Encontró una **cuarta** vista dependiente que la
+  medición a mano no vio (`v_pago_sugerido`, sobre `v_supplier_account_proposal`): la migración las guarda y las recrea
+  desde su definición viva, sin nombrarlas.
+
+**Lo que cuesta:** leer una vista calcula. Con los lectores reales: bancos 152–245 ms (tabla 1–50 ms), balanza por cuenta
+369 ms, un mes 879 ms, y `v_expense_arbiter` (Presupuestos › Resultado) **1.8 s contra 245 ms**. La balanza por prefijo
+de cuenta sale *más rápida* que la tabla (369 ms contra 1,774 ms): la copia pesaba 177 MB para 59 mil renglones.
+
+**Lo que se declara:** una carga **completa** manual de la réplica vacía con `TRUNCATE` y rellena fuera de transacción;
+mientras corre, las tres vistas se leen a medias. Va fuera de horario. La sincronía de cada 5 min recopia por tramos,
+cada uno en su transacción. Sin la réplica (CI, dev) la migración no hace nada y las copias siguen siendo tablas.
+
+#### Aplicado en prod (2026-12-07)
+
+Edgar lo pidió el mismo día, en horario hábil («sí, hazlo»). Los tres índices se crearon fuera del aplicador
+(`CONCURRENTLY` con `lock_timeout` largo, 5.6 s, válidos) y la migración `20261207160943` los registró (lote 1372).
+Antes del cambio, las tres copias se respaldaron con `pg_dump -Fc` en `md:~/respaldos/canon79/`: el `down()`
+reconstruye la tabla **desde la vista**, así que sin ese archivo no habría vuelta al contenido de la copia. El respaldo
+se conserva hasta que el cuadre de Finanzas del día confirme. `20261207160945` corrió en 10.3 s (lote 1373) y se soltó
+`925dbc619` enseguida.
+
+| copia → vista | filas | se van | llegan | sumas |
+|---|---:|---:|---:|---|
+| bancos | 171,288 → 171,288 | 0 | 0 | depósitos y retiros iguales al centavo |
+| balanza | 59,008 → 58,962 | 50 | 4 | abonos $25,879.9 M → $25,870.1 M (los renglones que ContPAQi ya dejó en cero) |
+| proveedores | 3,444 → 3,444 | 0 | 0 | 3,431 con RFC en los dos |
+
+Después, contra la línea base tomada antes: las 3 son vista con la misma ACL; las 4 dependientes conservan md5 y ACL
+(`v_pago_sugerido` `35e0d87b`); `app_runtime` las lee. La consulta de la app sobre `v_pago_sugerido` tarda
+1.1–1.3 s (media histórica 3.2 s).
+
+⛔ **La frontera que el plan no vio:** el aviso de la campana de Finanzas («ContPAQi · Bancos: N movimientos nuevos»)
+contaba `computed_at`, que en la vista es cuándo la réplica copió la fila. La réplica recopia tramos enteros, así que
+el aviso habría dicho miles sin que hubiera uno. Se corrigió en el mismo frente: cuenta por `id_movimiento`. Al
+medirlo apareció que «Kepler · Tesorería» ya contaba todo cada 30 min (`now() AS computed_at`): `[CANON.7.10]`,
+`AUD-DAT.36`.
+
+### 6.3 Las tres de talla S, medidas antes de tocarlas (`[CANON.7.11]`, 2026-12-07)
+
+**`--source=branch` — se borró.** Ningún horario la usaba: ni el `crontab` de `feeds-cron`, ni los manifiestos de
+`ingesta`, ni los CronJobs (medido en `md`). No vivía en dos importers sino en **once**; en los once queda sólo la
+lectura de `kepler_ods`, con el mismo SQL y los mismos parámetros.
+
+**El refresco nocturno de Wincaja — ⛔ NO se retira; la tabla de arriba se equivocó dos veces.**
+
+| Decía | Medido (prod, sólo lectura) |
+|---|---|
+| «último dato importado el 29-sep» | ✅ **cierto**: la última importación de `wincaja.maestro_mov_almacen` es del 29-sep a las 12:05. ⚠️ Pero la matvista llega al **6-dic**: son 4 renglones de la 22 con fecha **futura** (2026-12-06, de esa misma carga) que el corte en `now()` deja entrar cuando llega su día; la 10 trae otros 4 con fecha 2029-08-03. *Corregido el mismo día: la primera versión de este renglón decía «la 22 sigue cargando»; la fecha de importación lo desmiente.* |
+| «recalcula 69 días seguidos lo mismo» | su definición cruza `product_label_prices` (la caja de cada producto, viva: último cambio el 7-dic 17:36) y corta en `now()`. Refrescarla **sí cambia** su contenido |
+
+Retirarla congelaría la caja con la que se convierte toda la historia de Wincaja, y las fechas futuras entrarían o no
+según el día del último refresco. Para retirarla de verdad hace falta **una decisión que no es de código** —si la
+historia de Wincaja se convierte con la caja **de hoy** o con la del día de la venta— y **sacar las fechas futuras**
+(ningún ticket es de 2029: son error de captura). Hasta entonces el refresco se queda.
+
+**Tickets en vivo por evento — la latencia ya no es obstáculo.** Medido el 7-dic a las 18:03, en tres muestras con
+20 s de separación:
+
+- `store-poller` tarda, desde la hora del ticket hasta que lo empuja, **45 s** (p50), **70 s** (p90) y **84 s** (p99),
+  sobre 296 tickets de la última hora.
+- De los 188 tickets que el poller empujó en los últimos 40 min, **188 ya estaban en `kepler_ods.kdm1`**, también los
+  de 0–2 min. En sentido contrario, de los 52–58 tickets del ODS de los últimos 15 min, el poller no tenía **0, 0 y 1**.
+
+El ODS llega igual o antes que el poller. Lo que falta para retirarlo no es latencia sino diseño: el aviso por
+WebSocket a `/tienda/live` cuando el carril del ODS trae un ticket nuevo (talla M, el primitivo «por cambio» del
+punto 8 del anexo de retiro).

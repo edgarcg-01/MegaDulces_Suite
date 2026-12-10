@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 450 KB, 6728 líneas, 44 secciones.
+> **Índice navegable** — 450 KB, 6730 líneas, 44 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/VERDAD_ABSOLUTA.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -47,10 +47,10 @@
 | 5373 | 5469 | 8 | 35. ⭐⭐ EL PAGO A PROVEEDOR: cinco números distintos, cinco árbitros distintos (PGP, 2026-10-24) |
 | 5470 | 5828 | 26 | 36. ⭐⭐ EL EFECTIVO DE CAJA GENERAL, seguido desde su origen y al revés: CAOS no es el testigo de que el dinero |
 | 5829 | 5893 | 5 | 37. ⭐⭐ EL LIBRO «CUENTAS» DE TESORERÍA: qué son las columnas S y C (CB, 2026-11-05) |
-| 5894 | 5998 | 8 | 38. ⭐⭐ EL CUADRE 3 VÍAS DE BANCOS: el «Banco» del cuadre es el libro, el banco de verdad es la descarga, y Con |
-| 5999 | 6070 | 5 | 39. ⭐⭐ EL ESTADO DE CUENTA DEL BANCO: qué tiene que cumplir para ser la verdad, y quién lo arbitra (BFU, 2026- |
-| 6071 | 6349 | 16 | 40. ⭐⭐ LA NÓMINA: el dinero está TRES veces en Kepler y la semana no se puede reconstruir (NE, 2026-11-23) |
-| 6350 | 6784 | 26 | 41. ⭐⭐ EL COMPLEMENTO DE PAGO: nace del COBRO, no del dinero — y el dinero sin cobro no tiene quién lo timbre  |
+| 5894 | 6000 | 9 | 38. ⭐⭐ EL CUADRE 3 VÍAS DE BANCOS: el «Banco» del cuadre es el libro, el banco de verdad es la descarga, y Con |
+| 6001 | 6072 | 5 | 39. ⭐⭐ EL ESTADO DE CUENTA DEL BANCO: qué tiene que cumplir para ser la verdad, y quién lo arbitra (BFU, 2026- |
+| 6073 | 6351 | 16 | 40. ⭐⭐ LA NÓMINA: el dinero está TRES veces en Kepler y la semana no se puede reconstruir (NE, 2026-11-23) |
+| 6352 | 6786 | 26 | 41. ⭐⭐ EL COMPLEMENTO DE PAGO: nace del COBRO, no del dinero — y el dinero sin cobro no tiene quién lo timbre  |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -4539,7 +4539,7 @@ El tooltip de la celda dice *"Venta 30 d: N cajas · Clic para ver la venta por 
    que entra a `mayoreo` es venta real.
 2. **La ventana y la unidad.** La demanda usa una ventana **por almacén anclada a la última venta
    de ese almacén** (y deja en 0 al que lleva > 21 días sin vender), y reconstruye las piezas
-   como `revenue ÷ precio_pieza`; el drill usa `CURRENT_DATE-30` fijo y `units × rung_factor`.
+   como `revenue ÷ precio_pieza`; el drill usa `CURRENT_DATE-30` fijo y `units × rung_factor` (⛔ eso convertía dos veces: `units` ya viene en piezas; desde `[PQ.176.1]`, 2026-12-09, el drill suma `units` a secas).
    Eso es el **8.5 % que sobra** después de descontar mayoreo, y **sí es deliberado**: son dos
    medidas distintas (demanda contra venta) y el diálogo ya publica las dos lado a lado.
 
@@ -5906,12 +5906,13 @@ fuera del repo (scratchpad de la sesión).
 | **«Banco» (Workbook)** | `finance.bank_statements.total_in/out` (+ `bank_movements`) | `.xlsx` del libro CUENTAS subido por pantalla (`importStatement`) | **el libro de Tesorería, llenado a mano** (§37) | ⛔ **no**: es una transcripción del banco |
 | *(el banco de verdad)* | `finance.bank_statement_lines` | el archivo que da el banco, cuenta por cuenta y día por día (`[CB.60]`) | el banco | ✅ **el único**; existe desde nov-2026 |
 | Kepler | `analytics.kepler_bank_movements` (vista) | `analytics.bank_movement_legs`, tabla que mantiene un trigger sobre `kepler_ods.kdm1` (OPS-AUD.11) + catálogo `kdb1` + fecha del complemento de pago SAT | Kepler | no: lo captura Tesorería |
-| ContPAQi | `analytics.contpaqi_bank_movements` (**tabla**) | **importer** `database/importers/contpaqi/import-contpaqi-bank-movements.js` (MovimientosPoliza de cuentas `102…`) | ContPAQi | no: lo captura Contabilidad |
+| ContPAQi | `analytics.contpaqi_bank_movements` (**vista** desde `[CANON.7.9]`, 2026-12-07; antes tabla) | **vista** sobre la réplica `contpaqi_ods.ct_movimientospoliza` ⋈ `ct_cuentas` (`102…`, afectables) ⋈ `ct_polizas`, desde 2024 (mig `20261207160945`); el importer se retiró | ContPAQi | no: lo captura Contabilidad |
 
 - ✅ **Kepler se deriva sin pérdida:** `analytics.bank_movement_legs_drift()` = **0 faltan / 0 sobran** contra `kdm1`, y
   `bank_movement_legs_errors` vacío (2026-11-18).
-- ⛔ **ContPAQi viola la regla 1:** la réplica `contpaqi_ods.ct_movimientospoliza` ya existe y el dato se sigue
-  **copiando** con un importer. Deuda con nombre: volverla vista sobre la réplica.
+- ✅ **ContPAQi violaba la regla 1** —la réplica `contpaqi_ods.ct_movimientospoliza` ya existía y el dato se seguía
+  **copiando** con un importer—. **Saldado en `[CANON.7.9]` (2026-12-07):** es vista sobre la réplica, igual que la balanza
+  y los proveedores, con los índices `(idcuenta, ejercicio, periodo)` y `(id::bigint)` en la réplica.
 - ⭐ **Y la copia está rancia** (medido en `[CB.86]`): la réplica reproduce la tabla en 167,569/167,569 filas sin una
   diferencia de importe, fecha ni póliza, pero el **concepto** difiere en 1,761 y la que está mal es la tabla —Contabilidad
   corrigió conceptos después de cargarlos y el importer, incremental por movimiento, no ve el cambio del encabezado—. Como
@@ -5988,7 +5989,8 @@ en Kepler», y todavía no se publica así: no se revisó caso por caso.
   **paridad R7** quedó registrada en `test-newdb-bank-threeway-cobertura.js`: el «Banco» publicado contra una suma SQL
   independiente de la descarga + el libro previo, por cuenta. En su primera corrida encontró que STDR 2169 perdía $2,187.80
   (el pareo de CB.64 cruzaba el primer día de la descarga); corregido.
-- `analytics.contpaqi_bank_movements` → vista sobre `contpaqi_ods` (regla 1).
+- ✅ **Hecho en `[CANON.7.9]`** (2026-12-07): `analytics.contpaqi_bank_movements` → vista sobre `contpaqi_ods` (regla 1).
+  Re-medido ese día: 171,281 de 171,281 movimientos idénticos salvo el **concepto en 1,886**, rancio en la copia.
 - **R7:** el Cuadre no tiene paridad registrada; esta sección no la sustituye.
 
 **Medición reproducible:** consultas de sólo lectura contra `pg-prod` el 2026-11-18, más los servicios reales

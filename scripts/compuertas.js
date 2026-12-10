@@ -267,6 +267,46 @@ const COMPUERTAS = [
   { nombre: 'cantidad con unidad', script: 'check-cantidad-con-unidad.js', que: 'toda cantidad NUEVA de mercancía dice su unidad (cajas, piezas, paquetes, kg)', push: true, ms: 600 },
   { nombre: 'monto con base', script: 'check-monto-con-base.js', que: 'todo monto NUEVO dice si lleva IVA o no (con IVA / sin IVA / con impuestos / a precio)', push: true, ms: 840 },
   /**
+   * `[EA.2.3]` LA PARTE QUE SE EJECUTA DE LA HOJA CORTA (`docs/REGLAS_DE_INTERFAZ.md`, firmada por Edgar el
+   * 2026-12-07). Las reglas de texto existían por escrito y ninguna corría.
+   *
+   *  · `texto de pantalla` (reglas 14, 18 y 20): códigos internos (ADR-051, [PQ.165]), nombres de tablas
+   *    (analytics.erp_x, kdm1), «ODS», avisos titulados «Error» y el error del servidor pintado sin
+   *    `motivoHttp`. Lee con el árbol de TypeScript: comentarios, `console.*`, comparaciones y enlaces de
+   *    plantilla quedan fuera. Sólo entran reglas revisadas a mano en TODOS sus hallazgos de texto. Nace con
+   *    **1,002 sellados en 241 archivos** (641 errores crudos, 311 «Error», 23 «ODS», 14 códigos, 13 tablas);
+   *    cuadra con la investigación EA, que contó 659 y 312 con otro extractor.
+   *  · `voseo` (regla 12): existía desde antes y NO lo corría nadie. Entra con trinquete: 56 usos sellados
+   *    en 24 archivos (los `.spec.ts` ya no cuentan: no son pantalla).
+   *  · y `monto con base` (regla 21) también lee el rótulo del teléfono (`data-label`): +106 sellados.
+   *
+   * Las tres, selladas sobre `origin/main` y no sobre el árbol compartido. `:self` con 26, 23 y 17 casos;
+   * 12 de 12 mutantes muertos. ⚠️ Admisión al push, medida el 2026-12-07 con la rueda completa, tres
+   * vueltas, sin/con las dos nuevas: 16.4/16.8 s, 16.1/17.0 s y 17.4/20.8 s (mediana ~+1 s). Solas pasan el
+   * criterio de ~3 s por poco o nada: texto 3.3–3.7 s, voseo 2.6 s. Se aceptan porque frenan lo que ninguna
+   * otra mira; si la rueda duele, la primera que sale es `voseo` (recorre también apps/api y libs).
+   */
+  { nombre: 'texto de pantalla', script: 'check-texto-pantalla.js', que: 'ningún texto NUEVO de pantalla con código interno, tabla, «ODS», aviso «Error» o error del servidor sin motivoHttp', push: true, ms: 3500 },
+  { nombre: 'voseo', script: 'check-voseo.js', que: 'ningún voseo NUEVO en texto de pantalla (la interfaz habla de tú)', push: true, ms: 2600 },
+  /**
+   * `[EA.2.4]` LA FICHA DE PANTALLA: el commit que cambia una pantalla trae las cinco preguntas de `diseno` §0b
+   * (o «no aplica» con su motivo). Medido el 2026-12-07: 964 commits de pantalla desde el 2026-10-29, 0 con ficha.
+   * `push: false` porque no es un escaneo del árbol sino de COMMITS: la frena `.githooks/commit-msg` antes de que
+   * el commit exista, `gate-push` la avisa (CAPA 3b) y el CI la marca desde `ci-green`. Aquí, sin argumentos,
+   * revisa tus commits sin empujar (`origin/main..HEAD`). `:self` con 31 casos (9 contra un repo git temporal
+   * con el hook real); 11 de 11 mutantes muertos.
+   */
+  { nombre: 'ficha', script: 'check-ficha-pantalla.js', que: 'cada commit sin empujar que cambia una pantalla trae su ficha (las cinco preguntas de diseno §0b)', push: false, ms: 400 },
+  /**
+   * `[EA.2.7]` EL TIPO DE PANTALLA: cada pantalla ruteada de `view` y `vendor` declara uno de los siete tipos de
+   * `docs/TIPOS_DE_PANTALLA.md` en `scripts/tipos-de-pantalla.json`. Las 342 que ya existían y nadie ha declarado
+   * viven en `check-tipo-pantalla.deuda.json` y no frenan; frena una pantalla NUEVA sin tipo. Los siete salieron de
+   * leer 41 pantallas reales (2026-12-07): la propuesta de seis no alcanzaba (faltaban catálogo y el piso sin
+   * escáner). `push: false` hasta que Edgar decida qué compuertas de UI frenan (D4 del anexo de EA); el CI la marca.
+   * `:self` con 19 casos contra un repo de prueba; 16 de 16 mutantes muertos.
+   */
+  { nombre: 'tipo-pantalla', script: 'check-tipo-pantalla.js', que: 'cada pantalla nueva declara su tipo (bandeja, lista, detalle, captura, catalogo, tablero, piso)', push: false, ms: 800 },
+  /**
    * `[PGP.230]` Si un CFDI sirve lo decide la norma fiscal (`normaFiscalDelCfdi`, anexo NF de PGP), no una comparación
    * a mano. Nace del 2026-11-30: el ajuste de abono filtraba con `estatus_sat <> 'Cancelado'`, que el CHECK de la columna
    * hace imposible (sólo minúsculas): el filtro no excluía nada. Rojo SIEMPRE ante un valor imposible (libs, apps y
@@ -405,6 +445,77 @@ const COMPUERTAS = [
    * siempre. Medida el 2026-12-07: 122/160/166 ms, tres corridas en la misma tanda.
    */
   { nombre: 'gasto-sin-caja', script: 'check-gasto-sin-caja.js', que: 'la compuerta del gasto de sucursal se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 150 },
+  /**
+   * `[LE.E4]` Una hoja de gastos que mezcla sucursales no se puede reponer contra UNA caja.
+   * Igual que la de arriba: al push entra la **prueba negativa**, la medición se pide con
+   * `npm run check:reposicion-por-caja` desde dentro de la LAN. 111/114/115 ms, misma tanda.
+   */
+  { nombre: 'repo-x-caja', script: 'check-reposicion-por-caja.js', que: 'la compuerta de la hoja por caja se puede poner roja, verde y NO MEDIDA — 7 de 7 mutantes muertos', push: true, ms: 120 },
+  /**
+   * `[LE.E5]` De CAOS no sale un peso sin una orden que alguien firmó (ADR-112).
+   * Igual que las dos de arriba: al push entra la **prueba negativa**; la medición contra la
+   * base se pide con `npm run check:caos-sin-orden` desde dentro de la LAN.
+   *
+   * ⚠️ Medida contra prod el 2026-12-07: **NO MEDIDA**, y lo que hay del otro lado de ese
+   *    silencio son **199 retiros por $6,465,570.00 en efectivo**, cero órdenes, cero arqueos
+   *    y cero topes de cajón. Control de RLS hecho: el mismo conteo con y sin
+   *    `app.tenant_id`, así que el cero es un cero y no una ceguera.
+   * 180/182/203 ms, misma tanda.
+   */
+  { nombre: 'caos-sin-orden', script: 'check-caos-sin-orden.js', que: 'la compuerta del retiro sin orden se puede poner roja, verde y NO MEDIDA — 8 de 8 mutantes muertos', push: true, ms: 190 },
+  /**
+   * ⭐⭐ `[AUD.2026-12-07]` LAS DOCE QUE EXISTÍAN Y NO CORRÍA NADIE.
+   *
+   * Tercera vez que este archivo recibe el mismo hallazgo, y por eso vale escribir la cifra: el
+   * **2026-10-14** eran 7 de 31; el **2026-12-06**, 18 de 46 (y ahí entraron `check:montos` y
+   * `check:unidades`, que `CLAUDE.md` nombra como reglas del proyecto); medido hoy sobre las **50**
+   * declaradas en `package.json`, **13 no las corría nadie** — ni este catálogo, ni el CI, ni los
+   * hooks. Una de ellas, `check:dev-destino`, sí corre: la dispara `npm run dev`; lo huérfano ahí
+   * era su `:self`. Quedan **12**, y entran todas acá.
+   *
+   * ⛔ **Y entran sabiendo que varias están en ROJO hoy**, porque esconderlas para que el tablero se
+   * vea verde es exactamente lo que las dejó sin correr. Medido el 2026-12-07:
+   *
+   *   · `k3s`: **8 de 178** — 7 Deployments sin la etiqueta `singleton` (dozzle, deploy-log, las
+   *     cuatro de glitchtip, garage) y uno sin `migracion`. Son manifiestos, no código.
+   *   · `dedup-por-llave`: **2** — un `LIKE` sobre prosa dentro de una existencia negada en
+   *     `caja-cola.sql.ts:54`, sin declarar, y una entrada de `DEUDA_DECLARADA` que ya sobra.
+   *   · `importer-sin-agenda`: **3 carriles con latido y sin quién los dispare.**
+   *   · `cobro-monto-desfasado` y `camioneta-sin-cobro`: rojas contra prod, con su hallazgo escrito.
+   *
+   * ⭐ **Que estén rojas NO frena a todo el equipo, y ésa es la razón por la que se pueden activar
+   * hoy en el push:** `gate-push` intersecta los hallazgos con **TUS** archivos (su `--self-test` lo
+   * prueba: *«la roja ajena sigue siendo deuda (no frena)»*). Así que el rojo de `caja-cola.sql.ts`
+   * sólo frena a quien toque `caja-cola.sql.ts`, que es justamente a quien hay que avisarle.
+   *
+   * ── El criterio de a dónde va cada una, medido, no supuesto ─────────────────────────────────
+   *
+   * Se corrió cada `:self` **apuntando a una base inalcanzable** (`127.0.0.1:1`) para separar las
+   * que son estáticas de las que no. Las que siguieron en verde son estáticas de verdad; las que
+   * salieron en 1 necesitan la base, y en el CI **medirían el entorno, no el cambio**.
+   *
+   *   `push: true`  → estática, sin red ni base, bajo ~3 s (el criterio de siempre).
+   *   `push: false` → entra a `npm run check`, que es una lista que alguien corre.
+   */
+  // ── Estáticas y rápidas: entran al push. ms medidos el 2026-12-07, misma tanda.
+  { nombre: 'caja-control', script: 'check-caja-sin-control.js', que: 'ningún archivo NUEVO lee el Access «Control» (el histórico sí, declarado)', push: true, ms: 894 },
+  { nombre: 'k3s', script: 'check-k3s-manifests.js', que: 'los manifiestos de k3s declaran singleton/migracion y no le ponen sonda de entrega a un Job', push: true, ms: 880 },
+  { nombre: 'dedup-llave', script: 'check-dedup-por-llave.js', que: 'un descuento anti-duplicado va por LLAVE, no por un LIKE sobre prosa (GOTCHAS §86)', push: true, ms: 851 },
+  { nombre: 'imp-agenda', script: 'check-importer-sin-agenda.js', que: 'ningún carril con latido se queda sin quién lo dispare (un carril que no corre no escribe rojo: no escribe nada)', push: true, ms: 1022 },
+
+  // ── Necesitan base o red: NO al push, sí a `npm run check`. ms medidos contra prod el 2026-12-07.
+  // ⚠️ Las de `database/scripts/` van por `cmd`, NO por `script`: el runner arma la ruta con
+  //    `path.join(RAIZ, 'scripts', g.script)` y con `script` buscaria el archivo en la carpeta
+  //    equivocada. Por eso ninguna de ellas puede llevar `push: true` sin mover el archivo.
+  { nombre: 'corte-cobro', cmd: 'node database/scripts/check-corte-sin-cobro.js', que: 'cada corte de sucursal tiene su cobro en Kepler', push: false, ms: 3271 },
+  { nombre: 'prov-borrado', cmd: 'node database/scripts/check-proveedor-borrado-con-pagos.js', que: 'ningun proveedor borrado se queda con pagos colgando', push: false, ms: 1532 },
+  { nombre: 'cobro-oculto', cmd: 'node database/scripts/check-cobro-escondido.js', que: 'ningun cobro se esconde por colision de folio', push: false, ms: 1551 },
+  { nombre: 'cobro-monto', cmd: 'node database/scripts/check-cobro-monto-desfasado.js', que: 'el cobro se excluye por origen_ref, no por monto', push: false, ms: 1509 },
+  { nombre: 'camioneta', cmd: 'node database/scripts/check-camioneta-sin-cobro.js', que: 'ninguna camioneta entrega sin su cobro', push: false, ms: 4398 },
+  { nombre: 'bandeja-res', cmd: 'node database/scripts/check-bandeja-residuo.js', que: 'la bandeja vacia es lo unico que prueba que el carril corrio', push: false, ms: 2638 },
+  { nombre: 'suite-pub', script: 'check-suite-publica.js', que: 'la suite se abre entera desde todos los orígenes revisados', push: false, ms: 18876 },
+  { nombre: 'compuerta-ci', cmd: 'sh ops/prod/test-compuerta-ci.sh', que: 'el candado `ci-green` se mueve solo cuando build y secret-scan pasan', push: false },
+
   /**
    * ⭐⭐ `[ETQ-FIT.4]` LA ETIQUETA SE MIDE RENDERIZADA, Y EN LOS DOS ESCENARIOS.
    *

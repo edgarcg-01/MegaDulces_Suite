@@ -406,7 +406,17 @@ export interface ThreeWayDetailExcel {
   kepler_importe: number | null; contpaqi_importe: number | null;
   kepler_doc: string | null; contpaqi_poliza: string | null;
   kepler_key: string | null; contpaqi_key: string | null;
+  /** [CB.120.1] Quién escribió el documento de Kepler; `null` = sin documento o sin dato de su cabecera. */
+  kepler_escribio?: QuienEscribioEnKepler | null;
+  /** [CB.120.1] Cuándo se capturó en Kepler (`YYYY-MM-DD`). */
+  kepler_capturado?: string | null;
 }
+/** [CB.120.1] Quién escribió un documento en Kepler: la Suite o una persona. */
+export type QuienEscribioEnKepler = 'suite' | 'persona';
+/** [CB.120.1] Cuántos documentos de Kepler del detalle escribió la Suite y cuántos una persona. `medida: false` = sin dato. */
+export type AutoriaDelDetalle =
+  | { medida: true; suite: number; persona: number; sin_dato: number; kepler_only_suite: number }
+  | { medida: false; suite: null; persona: null; sin_dato: null; kepler_only_suite: null };
 export interface ThreeWayDetail {
   period: string;
   account: { bank: string; account_label: string; contpaqi_cuenta: string | null; contpaqi_nombre: string | null; linked_cpq: boolean };
@@ -420,7 +430,9 @@ export interface ThreeWayDetail {
      * CB.50 — por qué no casó, resuelto en el backend para que todas las vistas cuenten lo mismo.
      * `otro_periodo` y `banco_agrupa` están EXPLICADOS; sólo `sin_casar` es excepción a investigar.
      */
-    motivo?: 'otro_periodo' | 'despues_del_banco' | 'banco_agrupa' | 'sin_casar' }[];
+    motivo?: 'otro_periodo' | 'despues_del_banco' | 'banco_agrupa' | 'sin_casar';
+    /** [CB.120.1] Quién escribió el documento y cuándo se capturó. */
+    escribio?: QuienEscribioEnKepler | null; capturado?: string | null }[];
   contpaqi_only: { source: 'contpaqi'; key: string; poliza: string; fecha: string; importe: number; dir: string; concepto: string | null;
     /**
      * [CB.85] Sin pareja en el banco cargado mientras el banco no cubre el mes: su abono puede llegar después (ContPAQi
@@ -443,6 +455,8 @@ export interface ThreeWayDetail {
   banco_hasta?: string | null;
   /** [CB.85] De dónde sale el banco de esta cuenta, desde qué día manda la descarga y por qué no, si no. */
   banco_fuente?: 'descarga' | 'libro'; banco_desde?: string | null; banco_motivo?: string | null;
+  /** [CB.120.1] Quién escribió los documentos de Kepler del detalle. */
+  autoria?: AutoriaDelDetalle;
 }
 
 export interface ThreeWayDailyRow {
@@ -564,6 +578,8 @@ export type EstadoDiaComision = 'lista' | 'ya_en_kepler' | 'parcial' | 'rechazad
 export interface CargoComision {
   id: string; cuenta: string; concepto: string; fecha: string; importe: number; tipo: 'comision' | 'iva';
   kepler_pago: string | null; kepler_sucursal: string | null; kepler_gasto: string | null;
+  /** `[CB.62.48]` Quién escribió ese gasto: `true` la Suite, `false` Finanzas, `null` no hay. */
+  kepler_gasto_propio: boolean | null;
   /** Centavos que Finanzas capturó de más (+) o de menos (−) contra el banco; 0 = exacto, null = sin pago. */
   kepler_ajuste_centavos: number | null;
   /** `[CB.62.9]` La terminal y la clase de tarjeta del bloque. `null` en un cargo huérfano (no tiene bloque). */
@@ -594,11 +610,27 @@ export interface BloqueComisionPorRevisar {
   deposito: { id: string; cuenta: string; banco: string; fecha: string; importe: number };
   cargos: CargoComision[]; motivo: string; espera: boolean;
 }
+/**
+ * `[CB.62.41]` **El latido de UN trabajo del motor que escribe solo.** Espejo de `LatidoDelMotor` en
+ * `libs/finance/.../comisiones-kepler.motor.ts`.
+ *
+ * ⛔ `medido: false` es **nunca corrió** (o no se pudo leer el latido), que NO es lo mismo que «corrió y
+ * no escribió». Y `escritos: 0` con `ok: true` tampoco basta para saber cuál de los dos pasó: eso lo dice
+ * la `nota`, y por eso viaja.
+ */
+export interface LatidoDelMotor {
+  medido: boolean; ultima: string | null; ok: boolean; escritos: number; nota: string | null; error: string | null;
+}
+/** Los dos trabajos del motor: el que escribe los días y el que termina los gastos que capturó Finanzas. */
+export interface MotorDeComisiones { escribir: LatidoDelMotor; terminar: LatidoDelMotor; }
+
 export interface PropuestaComisiones {
   medido: boolean; motivo: string | null; desde: string; hasta: string;
   descarga: { hasta: string | null; subida_en: string | null };
   dias: DiaComision[]; por_revisar: BloqueComisionPorRevisar[]; huerfanos: CargoComision[];
   resumen: { cargos: number; listos: number; ya_en_kepler: number; gasto_capturado_sin_pago: number; esperando_sucursal: number; por_revisar: number; monto_listo: number };
+  /** `[CB.62.41]` Quién hace el trabajo y cuándo lo hizo. Desde que no hay botones, es lo que lo dice. */
+  motor: MotorDeComisiones;
 }
 
 /**
@@ -723,27 +755,18 @@ export class BankService {
     return this.http.post<JobAccepted>(`${this.base}/import`, { file_base64: fileBase64, period, source_file: sourceFile });
   }
 
-  /** [CB.62] Las comisiones de la terminal que irían a Kepler, de los últimos `dias` de la descarga. Sólo lee. */
+  /**
+   * [CB.62] Las comisiones de la terminal que irían a Kepler, de los últimos `dias` de la descarga, **con el
+   * latido del motor que las escribe solo**. Sólo lee.
+   *
+   * ⛔⛔ `[CB.62.41]` (D6, Edgar 2026-12-07: *«que todo sea 100 % automático»*) **Acá había otras dos llamadas
+   * —`generarComisionesKepler` y `terminarComisionesDeFinanzas`— y se retiraron junto con sus endpoints.** No
+   * agregaban nada: corrían lo mismo que el oyente de la conciliación corre con cada descarga del banco.
+   * Medido en prod ese día a las 10:01, con los dos motores vivos: `0/13 escritos` y `0/34 terminados`.
+   * Un botón que corre lo que ya corrió hace minutos no es una capacidad, es una promesa falsa.
+   */
   comisionesKepler(dias?: number): Observable<PropuestaComisiones> {
     return this.http.get<PropuestaComisiones>(`${this.base}/comisiones-kepler${dias ? `?dias=${dias}` : ''}`);
-  }
-
-  /**
-   * `[CB.62.4]` **ESCRIBE en Kepler** los días de comisiones que están listos. ⛔ No se le manda qué escribir,
-   * sólo la ventana: el servidor vuelve a leer la propuesta y a correr sus candados, porque lo que tiene la
-   * pantalla puede llevar minutos y en ese rato Finanzas pudo capturar el día.
-   */
-  generarComisionesKepler(dias?: number): Observable<ResultadoGeneracionComisiones> {
-    return this.http.post<ResultadoGeneracionComisiones>(`${this.base}/comisiones-kepler/generar`, dias ? { dias } : {});
-  }
-
-  /**
-   * `[CB.62.11b]` Termina en Kepler los gastos que capturó **Finanzas**: sólo los pagos que faltan, nunca el gasto.
-   * ⛔ Con `dryRun` decide y no escribe — es el canario, y no necesita el dial encendido.
-   */
-  terminarComisionesDeFinanzas(opts: { dryRun?: boolean; solo?: readonly string[] } = {}): Observable<ResultadoTerminarFinanzas> {
-    return this.http.post<ResultadoTerminarFinanzas>(`${this.base}/comisiones-kepler/terminar-finanzas`,
-      { ...(opts.dryRun ? { dry_run: true } : {}), ...(opts.solo?.length ? { solo: [...opts.solo] } : {}) });
   }
 
   // ── CB.58/CB.59 La descarga del banco ──

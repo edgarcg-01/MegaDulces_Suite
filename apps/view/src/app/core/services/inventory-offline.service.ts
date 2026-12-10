@@ -4,6 +4,7 @@ import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry } from './offline-database.service';
 import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
+import { llavesDelCatalogo } from './catalogo-llaves';
 import {
   CLASIFICADOR_DE_FALLOS, PISO_ENTRE_INTENTOS_MS, enOrdenDeCaptura, esperaTrasRechazoMs,
   hayCapturaMasNuevaSincronizada, rechazoVencido,
@@ -371,8 +372,7 @@ export class InventoryOfflineService {
    */
   async cacheFolioCatalog(countId: string, rows: Array<Omit<InventoryCatalogEntry, 'id' | 'count_id'>>): Promise<void> {
     const entries: InventoryCatalogEntry[] = [];
-    for (const r of rows) {
-      /*
+    /*
         ⭐⭐ `[ICR.M39]` **Antes: `if (!r.barcode) continue` — un producto sin código NI
         SIQUIERA ENTRABA al caché.** Edgar, contando el 2026-12-01: *«el sistema de conteo sin
         conexión falla, no hay un caché de códigos de barras, SKUs o descripciones»*.
@@ -385,16 +385,12 @@ export class InventoryOfflineService {
         Ahora cada producto entra aunque no tenga código, con una llave propia por SKU, y la
         búsqueda de abajo recorre las tres puertas igual que el servidor.
       */
-      const base = { count_id: countId, ...r };
-      if (r.barcode) {
-        entries.push({ id: `${countId}:${r.barcode}`, ...base });
-        const norm = normalizarCodigoDeBarras(r.barcode);
-        if (norm && norm !== r.barcode) entries.push({ id: `${countId}:${norm}`, ...base });
-      }
-      // ⛔ La entrada por SKU va SIEMPRE, tenga código o no: es la unica puerta de los
-      // productos sin etiqueta, y la segunda de todos los demas.
-      if (r.sku) entries.push({ id: `${countId}:sku:${String(r.sku).toUpperCase()}`, ...base });
-    }
+    // ⛔⛔ `[EA.1.8]` Las llaves (exacta, normalizada y SKU) salen de `llavesDelCatalogo`, que NO escribe la de un
+    //    código que comparten dos productos: antes la segunda pisaba a la primera y el teléfono contaba en
+    //    silencio a un producto que nadie eligió. La que quedó de un catálogo anterior se borra.
+    const { entradas, ambiguas } = llavesDelCatalogo(rows);
+    for (const [llave, r] of entradas) entries.push({ id: `${countId}:${llave}`, count_id: countId, ...r });
+    if (ambiguas.length) await this.db.inventoryCatalog.bulkDelete(ambiguas.map((k) => `${countId}:${k}`));
     if (entries.length) await this.db.inventoryCatalog.bulkPut(entries);
   }
 

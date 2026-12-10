@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { BrowserMultiFormatReader, IScannerControls } from '@zxing/browser';
 import { BarcodeFormat, DecodeHintType } from '@zxing/library';
 import { controlesSiSigueAbierta, detenerLector } from '../../../shared/util/lector-camara.util';
+import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@megadulces/ui-web';
 
 /**
  * **Un solo campo para los tres modos de dar con el producto.**
@@ -267,6 +268,13 @@ export class ProductScanFieldComponent implements AfterViewInit, OnDestroy {
   readonly buscar = output<string>();
   /** Motivo por el que la cámara no abrió, para que el padre lo muestre. */
   readonly sinCamara = output<string>();
+  /**
+   * `[UB.VN.12]` El fallo CON SU NOMBRE, para que la página lo deje registrado.
+   * Medido el 2026-12-07: hoy no se cuenta ni uno solo, y por eso «en algunos equipos no deja»
+   * no se puede ni confirmar ni descartar. Es `output` nuevo a propósito: los 6 consumidores de
+   * `sinCamara` no cambian.
+   */
+  readonly falloCamara = output<{ motivo: string; seguro: boolean | null }>();
   /** `[NP.7.L.24]` «Teclear el código» desde la cámara: el padre decide a dónde llevar a la persona. */
   readonly pidioTeclear = output<void>();
 
@@ -346,8 +354,9 @@ export class ProductScanFieldComponent implements AfterViewInit, OnDestroy {
   async abrirCamara(): Promise<void> {
     // `getUserMedia` no existe fuera de contexto seguro: en http de LAN el botón
     // tiene que decir POR QUÉ no abre, no quedarse mudo.
-    if (!navigator.mediaDevices?.getUserMedia) {
-      this.sinCamara.emit('Este equipo no da acceso a la cámara (requiere HTTPS). Usa la pistola o escribe el código.');
+    if (!camaraDisponible()) {
+      this.sinCamara.emit(TEXTO_SIN_ACCESO_A_CAMARA);
+      this.falloCamara.emit({ motivo: 'sin_getusermedia', seguro: typeof isSecureContext === 'boolean' ? isSecureContext : null });
       return;
     }
     this.camaraAbierta.set(true);
@@ -369,9 +378,17 @@ export class ProductScanFieldComponent implements AfterViewInit, OnDestroy {
           (r) => { if (r) this.leido(r.getText()); },
         ), this.camaraAbierta());
         this.revisarLinterna(v);
-      } catch {
+      } catch (e) {
+        // `[UB.VN.12]` El motivo REAL, no «revisa los permisos» para todo. `motivoSinCamara` ya
+        // distingue permiso negado, sin cámara y cámara ocupada por otra app, y está probado en
+        // `@megadulces/ui-web`. Antes este `catch` tiraba el error: quien no podía asignar leía
+        // siempre el mismo texto, y nosotros no teníamos UN dato de cuántas veces pasaba.
         this.cerrarCamara();
-        this.sinCamara.emit('No se pudo abrir la cámara. Revisa los permisos del navegador (requiere HTTPS).');
+        this.sinCamara.emit(motivoSinCamara(e));
+        this.falloCamara.emit({
+          motivo: String((e as { name?: unknown } | null)?.name ?? 'desconocido'),
+          seguro: typeof isSecureContext === 'boolean' ? isSecureContext : null,
+        });
       }
     }, 80);
   }

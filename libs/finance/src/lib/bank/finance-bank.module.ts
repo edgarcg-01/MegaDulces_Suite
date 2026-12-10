@@ -21,6 +21,12 @@ import { FinanceCollectionDepositsModule } from '../collection-deposits/finance-
 import { CobrosTerminalKeplerService } from './depositos-terminal/cobros-terminal-kepler.service';
 import { CobrosTerminalKeplerAvisoService } from './depositos-terminal/cobros-terminal-kepler.aviso.service';
 import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-terminal-kepler.controller';
+import { EfectivoTiendaService } from './efectivo-tienda/efectivo-tienda.service';
+import { EfectivoTiendaController } from './efectivo-tienda/efectivo-tienda.controller';
+import { ComprasTarjetaService } from './compras-tarjeta/compras-tarjeta.service';
+import { ComprasTarjetaEscritorService } from './compras-tarjeta/compras-tarjeta.escritor.service';
+import { ComprasTarjetaAvisoService } from './compras-tarjeta/compras-tarjeta.aviso.service';
+import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.controller';
 
 /**
  * CB.2 — Conciliación bancaria (ADR-033). Tablero de bancos sobre `finance.bank_*`:
@@ -71,11 +77,16 @@ import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-term
  */
 @Module({
   imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule, FinanceCollectionDepositsModule],
-  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController],
+  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, ComprasTarjetaController, EfectivoTiendaController],
   providers: [
     FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService,
     KeplerTraspasoSinkAdapter, TraspasosKeplerService, TraspasosKeplerAvisoService,
     CobrosTerminalKeplerService, CobrosTerminalKeplerAvisoService,
+    // [CB.132.1] El efectivo de las tiendas, leído por su llave (sólo lee; pide dos globales).
+    EfectivoTiendaService,
+    // [CB.112] Las compras con tarjeta: leer y confirmar (dos globales), escribir (los tres escritores de los módulos
+    // importados, como comisiones) y el oyente del worker (carga del banco + confirmación).
+    ComprasTarjetaService, ComprasTarjetaEscritorService, ComprasTarjetaAvisoService,
   ],
   exports: [FinanceBankService],
 })

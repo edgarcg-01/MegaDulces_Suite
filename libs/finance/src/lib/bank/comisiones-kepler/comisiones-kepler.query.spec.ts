@@ -4,11 +4,61 @@ import { candadosDelDia, esElMismoPago, solicitudQueSeContinua } from './comisio
  * `[CB.62]` Los tres candados contra duplicados, con los casos que los motivaron (medidos en prod el 2026-11-10).
  * Lo que importa son los negativos: cada uno es una forma de escribir en Kepler un gasto que Finanzas ya capturó.
  */
-const com = (o: { kepler_pago?: string | null; kepler_gasto?: string | null } = {}) => ({ tipo: 'comision' as const, kepler_pago: null, kepler_gasto: null, ...o });
-const iva = (o: { kepler_pago?: string | null } = {}) => ({ tipo: 'iva' as const, kepler_pago: null, kepler_gasto: null, ...o });
+const com = (o: { kepler_pago?: string | null; kepler_gasto?: string | null; kepler_gasto_propio?: boolean | null } = {}) =>
+  ({ tipo: 'comision' as const, kepler_pago: null, kepler_gasto: null, kepler_gasto_propio: null, ...o });
+const iva = (o: { kepler_pago?: string | null } = {}) => ({ tipo: 'iva' as const, kepler_pago: null, kepler_gasto: null, kepler_gasto_propio: null, ...o });
 /** `[CB.62.36c]` Una captura de ese día, con su dueño: sin marca es de Finanzas; con marca `SUITE SG-`, nuestra. */
 const deFinanzas = (etiqueta: string) => ({ etiqueta, propia: false });
 const deLaSuite = (etiqueta: string) => ({ etiqueta, propia: true });
+
+/**
+ * ⛔⛔ `[CB.62.48]` **El motivo tiene que decir de QUIÉN es el documento que frena.**
+ *
+ * *Medido en prod el 2026-12-07, sobre los 13 días que la pantalla mostraba frenados: **5 lo estaban por un gasto
+ * que escribió la propia Suite** (Canindo 01/12 y 23/11, Morelia Madero 01/12, 28/11 y 26/11) y el motivo decía
+ * «Finanzas ya capturó». En Canindo, **ni uno solo** de los renglones 611-003 de esa quincena es de Finanzas.*
+ *
+ * ⭐ Y el daño no es cosmético: con ese texto a la vista, el diagnóstico de los 13 días se hizo mal —se repartieron
+ * como «Finanzas lo dejó a medias» cuando 5 son **la Suite frenándose contra su propio documento**, que pide otra
+ * cura. Un rótulo que miente no sólo informa mal: **dirige el trabajo al lugar equivocado**.
+ */
+describe('[CB.62.48] el candado 2 dice de quién es el documento', () => {
+  it('⛔ el gasto que escribió la SUITE no se le atribuye a Finanzas', () => {
+    const r = candadosDelDia([com({ kepler_gasto: 'gasto 0000395', kepler_gasto_propio: true }), iva()], []);
+    expect(r?.estado).toBe('parcial');
+    expect(r?.motivos.join(' ')).toMatch(/la Suite ya escribió 1 de 1 comisiones en Kepler \(gasto 0000395\)/);
+    expect(r?.motivos.join(' '), 'le atribuyó a Finanzas un gasto nuestro').not.toMatch(/Finanzas ya capturó/);
+  });
+
+  it('el gasto de FINANZAS sí se nombra como suyo', () => {
+    const r = candadosDelDia([com({ kepler_gasto: 'gasto 0000338', kepler_gasto_propio: false }), iva()], []);
+    expect(r?.motivos.join(' ')).toMatch(/Finanzas ya capturó 1 de 1 comisiones en Kepler \(gasto 0000338\)/);
+    expect(r?.motivos.join(' ')).not.toMatch(/la Suite ya escribió/);
+  });
+
+  it('⭐ un día con los dos los separa, y no suma peras con manzanas', () => {
+    const r = candadosDelDia([
+      com({ kepler_gasto: 'gasto 0000395', kepler_gasto_propio: true }), iva(),
+      com({ kepler_gasto: 'gasto 0000338', kepler_gasto_propio: false }), iva(),
+    ], []);
+    expect(r?.motivos.join(' ')).toMatch(/Finanzas ya capturó 1 de 2 comisiones en Kepler \(gasto 0000338\)/);
+    expect(r?.motivos.join(' ')).toMatch(/la Suite ya escribió 1 de 2 comisiones en Kepler \(gasto 0000395\)/);
+  });
+
+  it('⛔ sin dueño conocido NO se inventa uno: ni Finanzas ni la Suite', () => {
+    const r = candadosDelDia([com({ kepler_gasto: 'gasto 0000321' }), iva()], []);
+    const m = r?.motivos.join(' ') ?? '';
+    expect(m).toMatch(/sin saber quién las escribió/);
+    expect(m).not.toMatch(/Finanzas ya capturó/);
+    expect(m).not.toMatch(/la Suite ya escribió/);
+  });
+
+  it('⛔ el candado NO cambia: frena igual, sea de quien sea', () => {
+    for (const propio of [true, false, null]) {
+      expect(candadosDelDia([com({ kepler_gasto: 'gasto 1', kepler_gasto_propio: propio }), iva()], [])?.estado).toBe('parcial');
+    }
+  });
+});
 
 describe('[CB.62] candadosDelDia', () => {
   it('un día sin nada de Finanzas pasa (null): se puede armar', () => {

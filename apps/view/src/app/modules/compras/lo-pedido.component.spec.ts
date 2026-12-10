@@ -93,9 +93,17 @@ describe('[PQ.28] Lo pedido', () => {
 
   it('⛔ [PQ.85] el freno de duplicados se lee en dos piezas, no en un párrafo de 12 renglones', () => {
     const { c } = montar({});
-    const nuevo = fila({ kepler_folio: null, kepler_error: 'No se envió: Kepler ya tiene requisición 0003143 del 04-11 (la mandó la Suite con la RQ-2026-02055), del mismo proveedor en esta sucursal y con productos de esta requisición. Si es la misma compra, no hay que hacer nada más. Si ésta la reemplaza, cancela aquélla en Kepler y reintenta desde la ficha.' });
+    const nuevo = fila({ kepler_folio: null, kepler_error: 'No se envió: Kepler ya tiene requisición 0003143 del 04-11 (la mandó la Suite con la RQ-2026-02055), del mismo proveedor en esta sucursal y con productos de esta requisición. Si es la misma compra que la RQ-2026-02055, cancela ésta desde la ficha. Si ésta la reemplaza, cancela aquélla en Kepler y reintenta desde la ficha.' });
     expect(c.enKepler(nuevo)).toBe('Detenida: Kepler ya tiene la requisición 0003143 del 04-11 (la mandó la Suite con la RQ-2026-02055).');
     expect(c.accionKepler(nuevo)).toMatch(/cancela aquélla en Kepler y reintenta/);
+    // [PQ.174] la salida es la que escribió el servidor: esa requisición es de otra RQ, no se promete liga
+    expect(c.accionKepler(nuevo)).toMatch(/^Si es la misma compra que la RQ-2026-02055, cancela ésta desde la ficha\./);
+    expect(c.accionKepler(nuevo)).not.toMatch(/lígala/);
+    const libre = fila({ kepler_folio: null, kepler_error: 'No se envió: Kepler ya tiene OC 0001197 del 07-12 (capturada en Kepler), del mismo proveedor en esta sucursal y con productos de esta requisición. Si es la misma compra, lígala a esa OC desde la ficha. Si ésta la reemplaza, cancela aquélla en Kepler y reintenta desde la ficha.' });
+    expect(c.accionKepler(libre)).toMatch(/^Si es la misma compra, lígala a esa OC desde la ficha\./);
+    // NEGATIVA: el aviso de antes («no hay que hacer nada más») no se repite: se manda a la ficha
+    const sinSalida = fila({ kepler_folio: null, kepler_error: 'No se envió: Kepler ya tiene OC 0001197 del 07-12 (capturada en Kepler), del mismo proveedor en esta sucursal y con productos de esta requisición. Si es la misma compra, no hay que hacer nada más.' });
+    expect(c.accionKepler(sinSalida)).toBe('Abre la requisición para ver qué la frena y qué hacer.');
     expect(c.malEnKepler(nuevo)).toBe(true);
     // el texto anterior (filas que nadie ha reintentado) también se acorta
     const viejo = fila({ kepler_folio: null, kepler_error: 'No se envió: Kepler ya tiene requisición 0000013 del 30-10 de este proveedor en esta sucursal, con productos de esta requisición, hecha fuera de la Suite. Si es ésta, no hay que hacer nada más; si no, reintenta desde la ficha.' });
@@ -104,6 +112,11 @@ describe('[PQ.28] Lo pedido', () => {
     const otra = fila({ kepler_folio: null, kepler_error: 'Kepler (sucursal 04) no conoce al proveedor CA027' });
     expect(c.enKepler(otra)).toContain('CA027');
     expect(c.accionKepler(otra)).toBeNull();
+    // [PQ.175] ya ligada a su OC (RQ-2026-03755 → 00/0007580): ni «Detenida» ni la línea de acción
+    const ligada = fila({ kepler_folio: null, oc_folio: '0007580', kepler_error: 'No se envió: Kepler ya tiene OC 0007580 del 03-12 (capturada en Kepler), del mismo proveedor en esta sucursal y con productos de esta requisición.' });
+    expect(c.enKepler(ligada)).toBe('OC 0007580');
+    expect(c.accionKepler(ligada)).toBeNull();
+    expect(c.malEnKepler(ligada)).toBe(false);
   });
 
   it('en Kepler el traspaso es un PEDIDO, no una requisición', () => {

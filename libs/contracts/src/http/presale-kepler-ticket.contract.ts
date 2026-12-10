@@ -21,6 +21,15 @@ export interface PresaleKeplerTicketLine {
    * no se conoce (no se convierte). Opcional: un servidor anterior no lo manda.
    */
   unit_factor?: number | null;
+  /** `[MCP.40.3.1b]` `order_lines.id`: con él la pantalla manda el peso de ESTE renglón. */
+  line_id?: string;
+  /** `[MCP.40.3.1b]` Se vende suelto en kg: la cajera lo pesa y captura el peso antes de cobrar (D10). */
+  needs_weight?: boolean;
+  /**
+   * `[MCP.40.3.1b]` Los kg que decía el pedido, cuando `quantity` y `amount_with_taxes` ya van con el peso capturado.
+   * null o ausente = todavía no se aplicó un peso a este renglón.
+   */
+  ordered_quantity?: number | null;
   /** Lo que paga el cliente por el renglón, con impuestos. */
   amount_with_taxes: number;
 }
@@ -43,6 +52,14 @@ export interface PresaleKeplerTicketPreview {
   lines: PresaleKeplerTicketLine[];
   /** Total del ticket, con impuestos (la suma de los renglones). */
   total_with_taxes: number;
+}
+
+/**
+ * `[MCP.40.3.1b]` El peso real de cada renglón a granel, en kg (D10). En el `POST` va en el cuerpo; la vista previa lo
+ * recibe en `?weights=<line_id>:<kg>,<line_id>:<kg>` y devuelve el importe recalculado con el precio por kg del pedido.
+ */
+export interface PresaleKeplerTicketRequest {
+  weights?: Array<{ line_id: string; kg: number }>;
 }
 
 export type PresaleKeplerTicketResponse =

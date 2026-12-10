@@ -18,7 +18,9 @@ CAPA TOPE: C3
 ÁREA:      Comercial (toca Fiscal)
 DUEÑO:     Francisco (lo pidió y lo construye; la escritura en Kepler, D1-b, es de Edgar)
 ESTADO:    🧪 C0–C3 en código y probados en local el 2026-11-04 — empezada por Francisco POR ENCIMA
-           DEL CUPO (7 fases 🔨 contra 4 y Fase 0 en curso): falta que el PM la ratifique en el tablero
+           DEL CUPO (7 fases 🔨 contra 4 y Fase 0 en curso). ⛔ **Edgar, 2026-12-09: NO la ratifica
+           todavía** (*«espero porque tiene detalles por arreglar el módulo»*). Sigue fuera del cupo y no
+           avanza hasta que esos detalles se arreglen y Edgar la vuelva a mirar
 ```
 
 > ⛔ **Lo que falta para ✅** (§11): la migración aplicada en prod, la prueba con base real corriendo

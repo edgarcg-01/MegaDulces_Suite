@@ -100,7 +100,14 @@ kind: Deployment
 metadata:
   name: dozzle
   namespace: obs
-  labels: { app: dozzle }
+  # ⭐ `[AUD.2026-12-07]` APÁTRIDA, Y UNA SOLA A PROPÓSITO. No comparte estado: lee los logs por
+  # la API del clúster. Dos copias no se pisarían — simplemente no comprarían nada, porque lo que
+  # una segunda réplica compra es el **despliegue sin caída**, y nadie prometió que el visor de
+  # logs no parpadee veinte segundos durante un rollout. En un clúster de UN nodo tampoco protege
+  # de lo único que deja ciego de verdad, que es que el nodo se caiga.
+  # `migracion: migrado` MEDIDO el 2026-12-07: `http://192.168.0.222:30085/` contesta 307 (su
+  # redirección al login), o sea que el pod sirve. No está en ningún `SERVICIOS_DEF`.
+  labels: { app: dozzle, singleton: "una-sola-a-proposito", migracion: migrado }
 spec:
   replicas: 1
   selector:
@@ -118,7 +125,10 @@ spec:
       enableServiceLinks: false
       containers:
         - name: dozzle
-          image: amir20/dozzle:latest
+          # `[OPS.PIN.1]` (2026-12-09) Fijada a la versión y el digest que corrían en prod ese día (el
+          # registro del pod dice v11.5.0). Con `:latest` y sin `imagePullPolicy`, Kubernetes la volvía a
+          # bajar en cada arranque (`Always`): la versión la decidía el día del reinicio, no una persona.
+          image: amir20/dozzle:v11.5.0@sha256:74600d62dd73a72a5d36fbd0c98af649203df921d74310b7ed383ef63392358e
           env:
             - name: DOZZLE_MODE
               value: k8s

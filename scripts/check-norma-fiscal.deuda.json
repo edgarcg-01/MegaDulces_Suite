@@ -1,4 +1,5 @@
 {
+  "libs/finance/src/lib/bank/compras-tarjeta/compras-tarjeta.query.ts": 1,
   "libs/finance/src/lib/contpaqi/dictamen.ts": 3,
   "libs/finance/src/lib/customer-ledger/ajuste-abono.service.ts": 1,
   "libs/finance/src/lib/goods-receipt-proofs/goods-receipt-expediente.service.ts": 1,

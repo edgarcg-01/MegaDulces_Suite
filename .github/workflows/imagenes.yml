@@ -207,9 +207,12 @@ jobs:
           context: .
           file: Dockerfile
           target: runner-${{ matrix.servicio }}
+          # `[OPS.CI.8]` NX_PARALLEL=2: `view` y `api` se compilan a la vez en `build-api` (177 s en
+          # serie, medido). Sólo aquí: el runner es una máquina aparte; `md` sigue en 1 (ver Dockerfile).
           build-args: |
             GIT_COMMIT_SHA=${{ steps.sello.outputs.sha9 }}
             GIT_COMMIT_ISO=${{ steps.sello.outputs.iso }}
+            NX_PARALLEL=2
           # La etiqueta une el paquete al repo (público): sin ella el paquete nace suelto.
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}

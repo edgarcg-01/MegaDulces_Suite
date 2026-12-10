@@ -998,26 +998,6 @@ export interface CycleDueResult {
   items: CycleDueItem[];
 }
 
-export interface WarehouseAisle {
-  id: string;
-  code: string;
-  name: string | null;
-  grid_row: number;
-  grid_col: number;
-  span_rows: number;
-  span_cols: number;
-  active: boolean;
-  sku_count?: number;
-  units?: number | string;
-}
-
-export interface AisleList {
-  aisles: WarehouseAisle[];
-  unassigned: { sku_count: number; units: number | string };
-}
-
-export interface AisleBrand { id: string; nombre: string; sku_count: number; }
-
 export interface AisleTeamPerson { user_id: string; name: string; }
 export interface AisleTeam {
   aisle_id: string; code: string; name: string;
@@ -1525,26 +1505,6 @@ export class ComercialService {
       `${this.base}/inventory/abc/generate-cycle-folios`, body);
   }
 
-  // ── Pasillos 2D (Fase PA) ───────────────────────────────────────────
-  listAisles(warehouseId: string) {
-    return this.http.get<AisleList>(`${this.base}/inventory/aisles`, { params: new HttpParams().set('warehouse_id', warehouseId) });
-  }
-  aisleBrands(warehouseId: string) {
-    return this.http.get<AisleBrand[]>(`${this.base}/inventory/aisles/brands`, { params: new HttpParams().set('warehouse_id', warehouseId) });
-  }
-  createAisle(body: { warehouse_id: string; code: string; name?: string; grid_row?: number; grid_col?: number; span_rows?: number; span_cols?: number }) {
-    return this.http.post<WarehouseAisle>(`${this.base}/inventory/aisles`, body);
-  }
-  updateAisle(id: string, body: Partial<{ code: string; name: string; grid_row: number; grid_col: number; span_rows: number; span_cols: number; active: boolean }>) {
-    return this.http.patch<WarehouseAisle>(`${this.base}/inventory/aisles/${id}`, body);
-  }
-  deleteAisle(id: string) {
-    return this.http.delete<{ ok: boolean }>(`${this.base}/inventory/aisles/${id}`);
-  }
-  assignSkusToAisle(body: { warehouse_id: string; aisle_id: string | null; filter: { product_ids?: string[]; brand_id?: string; abc_class?: string; sku_from?: string; sku_to?: string; only_unassigned?: boolean } }) {
-    return this.http.post<{ updated: number }>(`${this.base}/inventory/aisles/assign`, body);
-  }
-
   // ── Cola de racks del conteo (`[ICR.M8]`) ───────────────────────────
   //
   // ⭐ El contador NO elige rack: el sistema se lo entrega. `rackNext` lo pide, `rackFinish` lo
@@ -1863,6 +1823,14 @@ export class ComercialService {
   /** `[ICR.13+13.O6.C3]` `recounter` = recontador de fuera, sólo en un 13+13 (el servidor lo niega en otro folio). */
   inventorySetAssignments(countId: string, role: 'counter' | 'supervisor' | 'recounter', userIds: string[]) {
     return this.http.post<{ ok: boolean; role: string; count: number }>(`${this.base}/inventory/counts/${countId}/assignments`, { role, user_ids: userIds });
+  }
+
+  /** `[ICR.PB.2]` Reserva tipos de ubicación a un contador del folio (la lista completa; `[]` la quita). */
+  inventorySetReservation(countId: string, userId: string, classes: string[]) {
+    return this.http.post<{ ok: true; user_id: string; reserved_classes: string[] | null }>(
+      `${this.base}/inventory/counts/${countId}/assignments/reservation`,
+      { user_id: userId, classes },
+    );
   }
 
   // Supervisor / reconciliador
@@ -4082,6 +4050,8 @@ export interface InventoryAssignment {
   assignment_role: 'counter' | 'supervisor' | 'recounter';
   username: string | null;
   nombre: string | null;
+  /** `[ICR.PB.2]` Tipos de ubicación reservados a este contador (`bodega`…). null = sin reserva o sin la migración. */
+  reserved_classes?: string[] | null;
 }
 
 export interface InventoryCounterProgress {
@@ -4098,6 +4068,8 @@ export interface InventoryCountSession {
   id: string;
   user_id: string;
   username: string | null;
+  /** `[ICR.UI.17]` El nombre de la persona (`identity.users.nombre`). Ausente en un deploy viejo. */
+  nombre?: string | null;
   pass: number;
   started_at: string;
   finished_at: string | null;
@@ -4213,7 +4185,8 @@ export interface MapaDelConteo {
 
 export interface TomarSiguienteRackRespuesta {
   /** `[ICR.Z1.16]` `ayuda` = te tocaron niveles de un anaquel tomado · `recontador` = no había qué repartir. */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  /** `[ICR.PB.4]` `preconteo` = el folio está en preconteo de bodega y quien pide no tiene reserva: cuenta tras el corte. */
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado' | 'preconteo';
   /** `[ICR.13+13.O6.C3]` Sólo en `pausado` (alto temprano de un 13+13): hasta cuándo no se reparten anaqueles. */
   pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`. */
@@ -4281,6 +4254,13 @@ export interface InventoryRackBoard {
 export interface InventorySupervisorProgress {
   folio: string;
   status: string;
+  /** `[ICR.UI.17]` La sucursal del folio (código y nombre). Ausentes en un deploy viejo. */
+  warehouse_code?: string | null;
+  warehouse_name?: string | null;
+  /** `[ICR.UI.17]` Cuándo se cerró (reconciliado o cancelado); `null` mientras sigue abierto. */
+  closed_at?: string | null;
+  /** `[ICR.UI.17]` Resueltos con diferencia y SIN costo: en el valor en riesgo suman $0. */
+  resolved_sin_costo?: number;
   /** `[ICR.Z1.6]` `full` = inventario total (acta de cobertura, ajuste a Kepler). Ausente en un deploy viejo. */
   type?: string;
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: el encabezado lo etiqueta PRUEBA. */

@@ -46,7 +46,7 @@ esbuild.build({
 }).then(() => {
   // esbuild no avisa cuando un re-export de TS se queda sin definición: el paquete arma y truena a media corrida.
   const js = require('node:fs').readFileSync(salida, 'utf8');
-  const faltan = ['planFacturaNoFiscal', 'reservarFolioKepler', 'urlDeServidor', 'tablaPolizaDelMes', 'columnasKdc126', 'clonarFila', 'corteComprobado', 'revisarEscrituraFacturaNoFiscal']
+  const faltan = ['planFacturaNoFiscal', 'reservarFolioKepler', 'urlDeServidor', 'tablaPolizaDelMes', 'columnasKdc126', 'clonarFila', 'corteComprobado', 'revisarEscrituraFacturaNoFiscal', 'prepararFacturaNoFiscal', 'escribirFacturaNoFiscal']
     .filter((n) => !js.includes('function ' + n + '('));
   if (faltan.length) { console.error('⛔ el paquete salió SIN: ' + faltan.join(', ') + ' — falta un alias o un export en platform-core-minimo.ts'); process.exit(1); }
   console.log(`ok → ${salida}`);

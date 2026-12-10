@@ -129,13 +129,17 @@ let siguienteId = 0;
         <button pButton type="button" class="bp-cerrar" severity="secondary" [text]="true" aria-label="Cerrar" (click)="cerrarHoja()"><span class="p-button-icon pi pi-times" aria-hidden="true"></span></button>
       </header>
 
+      <!-- [ICR.Z1.19] El modo teléfono BUSCA igual (mismas palabras, mismo orden, sin acentos) pero NO
+           corrige errores de dedo: sin señal no hay sinónimos ni «¿quisiste decir…?». Decirlo evita que
+           alguien concluya «el producto no está en el inventario» cuando lo que pasó fue una letra. -->
       @if (vista().fallaServidor) {
         <div class="bp-falla">
           <p class="bp-falla-texto"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No pude buscar en el servidor: te muestro lo guardado en el teléfono.</p>
+          <p class="bp-falla-texto bp-sin-correccion">Aquí no corrijo errores de dedo: escribe la palabra completa y bien.</p>
           <button pButton type="button" severity="secondary" [outlined]="true" size="small" class="bp-reintentar" (click)="reintentar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
         </div>
       } @else if (sinSenal()) {
-        <p class="bp-sin-senal"><i class="pi pi-cloud" aria-hidden="true"></i> Sin señal: busco en los productos guardados en el teléfono.</p>
+        <p class="bp-sin-senal"><i class="pi pi-cloud" aria-hidden="true"></i> Sin señal: busco en los productos guardados en el teléfono. Aquí no corrijo errores de dedo: escribe la palabra completa y bien.</p>
       }
 
       <div class="bp-campo">
@@ -274,11 +278,15 @@ let siguienteId = 0;
       .bp-mono { font-family: var(--font-mono, monospace); }
       .bp-cerrar { flex: none; min-width: 44px; min-height: 44px; }
 
+      /* [ICR.Z1.19] El aviso ENVUELVE. Tenía nowrap + ellipsis, y en 390 px eso cortaba la
+         segunda frase (la que dice que sin señal no se corrigen errores de dedo) justo donde
+         empieza a informar: un aviso recortado afirma menos de lo que cree estar diciendo. */
       .bp-sin-senal {
         margin: 0; padding: var(--sp-1, .25rem) var(--sp-2, .5rem); border-radius: var(--r-md, 12px);
         font-size: var(--fs-sm, .875rem); background: var(--warn-soft-bg); color: var(--warn-soft-fg);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        text-wrap: pretty;
       }
+      .bp-sin-correccion { margin: var(--sp-1, .25rem) 0 0; }
 
       .bp-campo { position: relative; }
       .bp-lupa { position: absolute; left: var(--sp-3, .75rem); top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }

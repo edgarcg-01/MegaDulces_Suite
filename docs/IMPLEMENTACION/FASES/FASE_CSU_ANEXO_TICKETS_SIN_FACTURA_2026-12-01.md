@@ -134,7 +134,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 | 8 | Una fecha de marzo choca con un periodo cerrado | Kepler aceptó `0000437` con fecha 13-mar: póliza 272 de marzo y `kdc126` de marzo |
 | 9 | La factura copia los importes del ticket | Kepler los recalcula: en ene–feb el total fue igual al del ticket en 36 de 269 (centavos); el 1-dic, 3 de 3. La mejor regla probada acierta IVA e IEPS a la vez en el 58 % de 8,742. D5: la Suite copia los del ticket |
 | 10 | La baja hace una póliza de reversa | Borra la póliza y resta de `kdc126` |
-| 11 | La cuenta de ventas de la póliza es la del catálogo `kdmm` (`401-001` en las 9) | Con vendedor de ruta vecinal Kepler usa casi siempre `401-004` (01, 07, 08; algunas `401-003`); con piso, `401-001`. No es determinista y no está descifrada. En la 03, 80 de 80 = `401-001`: la v1 se enciende sólo donde está medido |
+| 11 | La cuenta de ventas de la póliza es la del catálogo `kdmm` (`401-001` en las 9) | Con vendedor de ruta vecinal Kepler usa casi siempre `401-004` (01, 07, 08; algunas `401-003`); con piso, `401-001`. No es determinista y no está descifrada. En la 03, 80 de 80 = `401-001`: la v1 se enciende sólo donde está medido **Corregido el 2026-12-07:** la cuenta depende del CLIENTE, no de la sucursal ni del vendedor. Las `U-D-12` de CONTADO salidas de un ticket usan `401-001` en las ocho tiendas, sin excepción (01 143 de 143 · 02 312 · 03 822 · 04 86 · 05 196 · 06 82 · 07 68 · 08 124); `401-004` y `401-003` son de clientes con nombre, que este módulo no convierte. Por eso la v1 se abrió a las ocho tiendas (orden de Edgar); cada una pide su interruptor y los permisos en su Kepler |
 | 12 | `c27` (la apertura) siempre se copia del ticket | Se copia si el ticket es de un día pasado (396 de 397) y queda vacía el mismo día (4,517 de 4,580). El módulo sólo convierte días pasados: el clon hace lo mismo que Kepler |
 
 ## 6. Decisiones
@@ -154,7 +154,8 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 
 - La factura global, el CFDI o el timbrado (D1).
 - Clientes distintos de CONTADO: fuera de la 03, los tickets abiertos son casi todos de clientes con nombre.
-- Tickets recientes (menos de 3 días): los cubre la global del día.
+- ~~Tickets recientes (menos de 3 días): los cubre la global del día.~~ Desde CSU.45 (2026-12-07, §8e) el ticket del día
+  entra en cuanto su corte de caja está cerrado; sólo queda fuera el que trae una fecha posterior a hoy.
 - Ya facturados, parciales y los que no cuadran (D8), ni el arreglo del saldo fantasma en Kepler (§9).
 - Dar de baja desde la Suite: la baja sigue en Kepler; CSU.40 prueba que Kepler sabe dar de baja una factura de la Suite.
 - El cobro (`U-A-5`) y el depósito: los sigue el anexo FB en el corte.
@@ -174,6 +175,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 | 7 | **CSU.41** 🧪 la cola por día-sucursal y la lista de pólizas por mes | C2 | el lote no va en una petición (ADR-092 regla 6) |
 | 8 | **CSU.42** 🧪 la pestaña «Tickets sin factura» | C3 | con la skill `diseno` |
 | 9 | **CSU.43** 🧪 marcar los tickets, validarlos y convertir sólo esos (§8c) | C1–C3 | pedido de Francisco (2026-12-05): convertir lo marcado, no el día entero |
+| 10 | **CSU.45** 🧪 sin espera de tres días: el día en curso se convierte con su corte cerrado (§8e) | C0–C3 | pedido de Francisco (2026-12-07): *«el limitante ahora tiene que ser que estén en un corte»* |
 
 El cuerpo de cada item, con sus criterios, está en el tracker (anexo TF de la fase CSU).
 
@@ -306,6 +308,35 @@ Finanzas selecciona un corte en el detalle del día. El selector permite volver 
 - Verificación de solo lectura. Los folios de la captura de Morelia Abastos coinciden con la apertura y el documento de corte. En 8 Esquinas, los tres días principales del rezago forman once cierres históricos entre los convertibles.
 - Prueba visual local en Edge con API simulada. Laptop 1440×900, celular 390×844 y Fold abierto 750×832, en claro y oscuro. El selector, las casillas y las acciones de selección medidos alcanzan 44 px con el dedo. Se verificaron el alcance por corte, los motivos de exclusión, el reinicio de la selección al cambiar de corte y el envío exclusivo del ticket validado. Pendiente el ensayo del escritor contra Kepler.
 
+## 8e. Sin espera de tres días: el límite es el corte cerrado (CSU.45)
+
+**El pedido literal** (Francisco, 2026-12-07, con la captura de la pestaña en 8 Esquinas): *«por que no muestra los
+cortes del dia en curso»* · *«necesito que muestre tambien los del dia en curso»*. A la pregunta de si sólo verlos o
+también convertirlos: *«ver y converitr el limitante ahora tien que ser que estan en un corte»*.
+
+- **Qué cambia.** `DIAS_DE_GRACIA` pasa de 3 a 0. El ticket del día se ve en su día y se convierte cuando cumple CSU.44:
+  efectivo por todo el importe y una sola sesión de caja cerrada con su `UD2301`. Con el corte abierto sale «Corte por
+  confirmar» (`sin_corte`) con su causa, y entra solo cuando el corte se cierra. `reciente` queda para el ticket con una
+  fecha posterior a hoy («Fecha posterior a hoy»: se revisa en Kepler). El escritor no cambia: ya releía el Kepler vivo
+  con el ticket bloqueado, y no tiene espera propia. Ningún proceso convierte solo: hace falta que una persona convierta.
+- **Medido el 2026-12-07** (`pg-prod`, sólo lectura, el clasificador de este cambio sobre la consulta del servicio): de
+  **3,253 tickets** que esperaban sus tres días, **1,646 se pueden convertir ($505,890.29 con impuestos)**, 1,252 esperan
+  su corte, 496 no se pagaron por completo en efectivo y 23 no cuadran. La 08 tiene 540 tickets del día y ninguno
+  convertible: su corte sigue abierto.
+- ⚠️ **La consecuencia fiscal (decisión de Francisco).** La espera existía para no adelantarse a la factura global del
+  día: de 1,816 globales vivas de 2026 en la red, 1,589 se capturaron el mismo día, 83 al siguiente y 144 a los dos días;
+  en 8 Esquinas, una global por día y el mismo día. Sin la espera, **el ticket que se convierte antes de la global sale
+  de ella**: «Documentos previos» no ofrece un ticket que una factura viva cubre (§5), así que esa venta queda en una
+  `UD1201` no fiscal y no en el CFDI global del día. Con los tickets viejos (D1) la global ya había salido sin ellos;
+  con los del día, convertir cambia lo que la global va a facturar. Lo tienen que saber Edgar y Contabilidad.
+- ⚠️ **NO MEDIDO: la carrera con una global en captura.** El escritor rechaza el ticket que una global viva ya apunta,
+  pero no se sabe si Kepler vuelve a revisar al guardar una global que alguien abrió con ese ticket cargado antes de que
+  la Suite lo convirtiera. Con la espera de tres días esa ventana no existía. No hay hoy un control que busque un ticket
+  apuntado a la vez por una global viva y por una `UD1201` de la Suite: queda como deuda de CSU.45.
+- **Prueba visual** sin servidores: el build de la copia limpia y la API simulada con respuestas del servicio real contra
+  prod en sólo lectura (la 03, hoy). 94/0 en escritorio, Fold 7, celular, oscuro y un puesto sin la clave; con las
+  respuestas de la espera de 3 días, la fila de hoy falta y 5 comprobaciones salen rojas.
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
@@ -387,3 +418,7 @@ Finanzas selecciona un corte en el detalle del día. El selector permite volver 
   visual encontró dos cosas que no ve ninguna compuerta: la barra fija se pegaba 20 px abajo del borde del panel (el
   relleno de `.sp-body`) y la lista asomaba por esa franja; y en el celular, fija, tapaba el 30 % de la pantalla — ahí ya
   no es fija.
+- **2026-12-07** — **CSU.45 🧪: el día en curso se ve y se convierte con su corte cerrado** (§8e). Francisco preguntó
+  por qué la pestaña no mostraba los cortes del día y decidió que el único límite sea el corte cerrado. La espera de tres
+  días pasa a cero: 1,646 tickets del día ($505,890.29 con impuestos) se pueden convertir, 1,252 esperan su corte.
+  Consecuencia declarada: lo que se convierte antes de la global del día sale de ella.

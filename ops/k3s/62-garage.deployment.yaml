@@ -82,9 +82,14 @@ data:
     metadata_dir = "/datos/meta"
     data_dir     = "/datos/data"
     db_engine    = "sqlite"
+    # `[OPS.OFF.8]` Foto consistente del índice cada 6 h en `meta/snapshots` (guarda las dos
+    # últimas, ~52 MB cada una). Es lo que el respaldo de la 01:30 sube a R2 junto con `data/`:
+    # el `db.sqlite` vivo, copiado a mitad de una escritura, no se puede reabrir.
+    metadata_auto_snapshot_interval = "6h"
 
     # Un solo nodo: no hay a quién replicar. Queda DECLARADO acá para que nadie lea
-    # "almacén de objetos" y suponga redundancia — la copia de seguridad es externa.
+    # "almacén de objetos" y suponga redundancia. La copia externa es `[OPS.OFF.8]`: hasta el
+    # 2026-12-09 este renglón la daba por hecha y no existía.
     replication_factor = 1
 
     rpc_bind_addr   = "[::]:3901"
@@ -104,7 +109,12 @@ kind: Deployment
 metadata:
   name: garage
   namespace: prod
-  labels: { app: garage }
+  # ⭐ `[AUD.2026-12-07]` SINGLETON DE VERDAD, y la razón ya estaba escrita tres renglones abajo:
+  # dos procesos sobre el mismo directorio corrompen el almacén, y el volumen es `RWO`. La
+  # etiqueta sólo lo pone donde la compuerta lo lee. Lo que guarda es evidencia fiscal.
+  # `migracion: migrado` MEDIDO el 2026-12-07: `http://192.168.0.222:30900/` contesta 403, que es
+  # lo que S3 contesta sin credencial — o sea que el pod sirve. No está en ningún `SERVICIOS_DEF`.
+  labels: { app: garage, singleton: "true", migracion: migrado }
 spec:
   replicas: 1
   # ⛔ `Recreate`: dos procesos sobre el mismo directorio corrompen el almacén, y con `RWO`
@@ -115,6 +125,8 @@ spec:
   template:
     metadata:
       labels: { app: garage }
+      # El ConfigMap va por `subPath` y no se recarga solo: cambiar esta marca reinicia el pod.
+      annotations: { garage-config: "2026-12-09-fotos-del-indice" }
     spec:
       enableServiceLinks: false
       containers:

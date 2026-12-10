@@ -15,7 +15,7 @@ import { InventoryCountService } from './inventory-count.service';
 // `[ICR.Z1.17]` El código desconocido se anota para el supervisor (no cambia la respuesta).
 import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
-import type { ProductoIdentificado } from './inventory-count.service';
+import type { ProductoIdentificado, CorteDelPreconteo, SelloRevisado } from './inventory-count.service';
 import type { CapitanDelFolio } from './capitan-del-folio';
 import type { ResultadoDelBuscador } from './buscador-del-folio';
 import type {
@@ -185,6 +185,27 @@ export class InventoryCountController {
     return this.service.openCount(body);
   }
 
+  /** `[ICR.PB.4]` El corte de un folio que viene del preconteo: la foto del libro, la hora y el congelamiento. */
+  @SupervisorDelFolioPuede()
+  @Post(':id/cut')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Cortar un folio en preconteo: foto del libro + hora de corte + congelar — ICR.PB.4' })
+  cut(@Param('id') id: string, @Body() body: { freeze_movements?: boolean }): Promise<CorteDelPreconteo> {
+    return this.service.cortarPreconteo(id, body ?? {});
+  }
+
+  /**
+   * `[ICR.PB.4]` Revisar el sello de un anaquel preconteado: `intacto` (vale lo preconteado) o `roto` (se deshace y
+   * vuelve a la cola). Cualquiera del folio menos quien lo contó; no devuelve cantidades.
+   */
+  @ContadorPuede()
+  @Post(':id/seal')
+  @UseGuards(ContarOAsignadoGuard)
+  @ApiOperation({ summary: 'Revisar el sello de un anaquel preconteado (intacto · roto) — ICR.PB.4' })
+  seal(@Param('id') id: string, @Body() body: { aisle_id?: string; sello?: string }): Promise<SelloRevisado> {
+    return this.service.revisarSello(id, body ?? {});
+  }
+
   @Post('open-cycle')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({
@@ -346,6 +367,18 @@ export class InventoryCountController {
     @Body() body: { role: 'counter' | 'supervisor' | 'recounter'; user_ids: string[] },
   ) {
     return this.service.setAssignments(id, body?.role, body?.user_ids || []);
+  }
+
+  /** `[ICR.PB.2]` Reservar tipos de ubicación (bodega, andén…) a un contador del folio. `classes: []` la quita. */
+  @SupervisorDelFolioPuede()
+  @Post(':id/assignments/reservation')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @ApiOperation({ summary: 'Reservar tipos de ubicación a un contador (body: {user_id, classes})' })
+  setReservation(
+    @Param('id') id: string,
+    @Body() body: { user_id: string; classes: string[] },
+  ): Promise<{ ok: true; user_id: string; reserved_classes: string[] | null }> {
+    return this.service.setReservation(id, body?.user_id, body?.classes || []);
   }
 
   /**

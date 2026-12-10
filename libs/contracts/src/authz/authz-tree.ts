@@ -159,6 +159,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[ALC]` Módulo propio: la caja y los vendedores dan de alta sin ver la cartera; el
           // crédito, aparte, porque es dinero y lo decide otro puesto. `_VER` `[ALC.0.6]`: sólo consulta.
           { id: 'alta-clientes', label: 'Alta de clientes', route: '/comercial/alta-clientes', view: [Permission.COMMERCIAL_ALTA_CLIENTES_VER, Permission.COMMERCIAL_ALTA_CLIENTES], manage: [Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER] },
+          { id: 'fichas-que-no-coinciden', label: 'Fichas que no coinciden', route: '/comercial/fichas-que-no-coinciden', view: [Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER], manage: [Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER] },
           { id: 'cartera', label: 'Cartera / asignación', route: '/comercial/cartera', view: [Permission.COMMERCIAL_CARTERA_VER], manage: [Permission.COMMERCIAL_CARTERA_GESTIONAR] },
           { id: 'monitoreo-vecinal', label: 'Monitoreo vecinal', route: '/comercial/monitoreo-vecinal', view: [Permission.COMMERCIAL_MONITOREO_VECINAL_VER], manage: [] },
           // `[MCP.3.11]` Módulo propio a propósito: dentro de «Cartera» el G daría las dos llaves juntas.
@@ -219,7 +220,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[AZ.3]` `_CANCELAR_CONTEO` estaba en el enum y en el guard pero NO acá: nadie podía
           // otorgarlo. Cancelar un conteo es una acción del inventario físico, así que va a su
           // `manage` — junto a contar, reconciliar y asignar.
-          { id: 'physical-inventory', label: 'Inventario físico', route: '/almacen/inventory/sessions', view: [Permission.COMMERCIAL_INVENTORY_SUPERVISAR], manage: [Permission.COMMERCIAL_INVENTORY_CONTAR, Permission.COMMERCIAL_INVENTORY_RECONCILIAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR, Permission.COMMERCIAL_INVENTORY_CANCELAR_CONTEO] },
+          { id: 'physical-inventory', label: 'Inventario físico', route: '/almacen/inventory/sessions', view: [Permission.COMMERCIAL_INVENTORY_SUPERVISAR], manage: [Permission.COMMERCIAL_INVENTORY_CONTAR, Permission.COMMERCIAL_INVENTORY_RECONCILIAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR, Permission.COMMERCIAL_INVENTORY_CANCELAR_CONTEO, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA] },
           { id: 'receiving-auditor', label: 'Recepción (caducidad)', route: '/almacen/inventory/recepcion', view: [Permission.COMMERCIAL_INVENTORY_RECIBIR], manage: [Permission.COMMERCIAL_INVENTORY_RECIBIR, Permission.COMMERCIAL_INVENTORY_SUPERVISAR] },
           { id: 'prevention', label: 'Prevención de inventarios', route: '/almacen/prevencion', view: [Permission.COMMERCIAL_PREVENTION_VER], manage: [Permission.COMMERCIAL_PREVENTION_GESTIONAR] },
           { id: 'caducidades', label: 'Control de Caducidades', route: '/almacen/inventory/caducidades', view: [Permission.COMMERCIAL_EXPIRY_VER], manage: [Permission.COMMERCIAL_EXPIRY_CAPTURAR] },
@@ -431,7 +432,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         icon: 'pi pi-wallet',
         route: '/finanzas',
         modules: [
-          { id: 'bancos', label: 'Bancos (conciliación)', route: '/finanzas/bancos', view: [Permission.FINANCE_BANK_VER], manage: [Permission.FINANCE_BANK_GESTIONAR, Permission.FINANCE_BANK_TRASPASO_CONFIRMAR] },
+          { id: 'bancos', label: 'Bancos (conciliación)', route: '/finanzas/bancos', view: [Permission.FINANCE_BANK_VER], manage: [Permission.FINANCE_BANK_GESTIONAR, Permission.FINANCE_BANK_TRASPASO_CONFIRMAR, Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR] },
           { id: 'cobranza', label: 'Cobranza (comprobantes)', route: '/finanzas/cobranza', view: [Permission.FINANCE_COLLECTIONS_VER], manage: [Permission.FINANCE_COLLECTIONS_GESTIONAR] },
           { id: 'cartera', label: 'Crédito de clientes', route: '/finanzas/cartera', view: [Permission.FINANCE_RECEIVABLES_VER], manage: [Permission.FINANCE_CARTERA_TELEFONOS, Permission.FINANCE_PEDIDOS_AUTORIZAR] },
           { id: 'pagos-comprobantes', label: 'Pagos a proveedor (comprobantes)', route: '/finanzas/pagos-comprobantes', view: [Permission.FINANCE_PAYMENTS_VER], manage: [Permission.FINANCE_PAYMENTS_GESTIONAR] },

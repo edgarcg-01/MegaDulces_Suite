@@ -1,7 +1,9 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true` (con el import el spec no carga).
-import { Folio1313, Rechazo, type Evento } from './modelo';
+import { Folio1313, Rechazo, type ConfiguracionFolio, type Evento } from './modelo';
+import { entradasDeLaBitacora, repetir, tareasPorLlave } from './repeticion';
+import { leerParametrosDelMetodo, parametrosParaAbrir } from './metodo';
 import { reconstruir, verificarReglas } from './invariantes';
-import { clasificar, coinciden, tresTestigos, veredictoMuestra, altoTemprano, tolerancia } from './reglas';
+import { clasificar, coinciden, tresTestigos, veredictoMuestra, altoTemprano, tolerancia, PARAMETROS_13_13 } from './reglas';
 import { correr13mas13, generarAlmacen, personal } from './piso';
 import { sortearConSemilla } from '@megadulces/platform-core';
 
@@ -76,7 +78,10 @@ describe('[ICR.13+13.O2] reglas puras', () => {
     expect(veredictoMuestra({ ...base, revisados_en_ronda: 13, errores_total: 1 })).toBe('segunda_ronda');
     expect(veredictoMuestra({ ...base, revisados_en_ronda: 5, errores_total: 2 })).toBe('escalado');
     expect(veredictoMuestra({ ...base, ronda: 2, revisados_en_ronda: 13, errores_total: 1 })).toBe('aprobado');
-    expect(veredictoMuestra({ ...base, renglones: 26, revisados_en_ronda: 0, errores_total: 0 })).toBe('recuento_completo');
+    // `[ICR.13+13.RC]` Quien contó 26 o menos: recuento completo SÓLO en los folios con la regla automática (versión 1).
+    expect(veredictoMuestra({ ...base, renglones: 26, revisados_en_ronda: 0, errores_total: 0 })).toBe('en_curso');
+    expect(veredictoMuestra({ ...base, renglones: 26, revisados_en_ronda: 0, errores_total: 0 }, { ...PARAMETROS_13_13, recuento_completo_automatico: 1 })).toBe('recuento_completo');
+    expect(veredictoMuestra({ ...base, renglones: 27, revisados_en_ronda: 0, errores_total: 0 }, { ...PARAMETROS_13_13, recuento_completo_automatico: 1 })).toBe('en_curso');
   });
 
   it('alto temprano: 4 de los primeros 5 escalan', () => {
@@ -379,7 +384,8 @@ describe('[ICR.13+13.O6.C1] los índices del modelo no cambian ninguna decisión
     expect(f.cajon('X')).toBe('aceptado');
     expect(f.pendientes().filter((t) => t.sku === 'X' && t.tipo === 'dirigido')).toEqual([]);
     f.terminarTrabajo('ana', 3); // ya la terminó el último cierre: no hace nada
-    const [rc] = f.pendientes().filter((t) => t.tipo === 'recuento_completo' && t.sku === 'X');
+    // `[ICR.13+13.RC]` Un solo renglón: la muestra lo cubre (antes era el recuento completo automático).
+    const [rc] = f.pendientes().filter((t) => t.tipo === 'muestra' && t.sku === 'X');
     f.tomar('rita', rc.id);
     f.recontar('rita', rc.id, 14, 4);
     const dirigidos = f.pendientes().filter((t) => t.tipo === 'dirigido' && t.sku === 'X');
@@ -450,8 +456,8 @@ describe('[ICR.13+13.O6.C1] lo que la base exige, el modelo lo respeta', () => {
       f.terminarNivel('ana', 'A', nivel);
     }
     f.cerrarAnaquel('ana', 'A', 0, 2);
-    f.terminarTrabajo('ana', 3); // 2 renglones: recuento completo
-    for (const t of f.pendientes().filter((t) => t.tipo === 'recuento_completo')) {
+    f.terminarTrabajo('ana', 3); // 2 renglones: la muestra los cubre a los dos
+    for (const t of f.pendientes().filter((t) => t.tipo === 'muestra')) {
       f.tomar('rita', t.id);
       f.recontar('rita', t.id, 9, 4); // dos errores en A: recuento del anaquel y su barrido
     }
@@ -490,7 +496,13 @@ describe('[ICR.13+13.O6.C1] nadie se queda sin muestra', () => {
     expect(f.veredictos()).toEqual([]); // ana no ha pedido otro: todavía no termina
     f.cerrarAnaquel('beto', 'B', 0, 3); // el último: ninguno de los dos vuelve a pedir
     expect(f.veredictos().map((v) => v.persona).sort()).toEqual(['ana', 'beto']);
-    expect(f.pendientes().filter((t) => t.tipo === 'recuento_completo').map((t) => t.de).sort()).toEqual(['ana', 'beto']);
+    expect(f.pendientes().filter((t) => t.tipo === 'muestra').map((t) => t.de).sort()).toEqual(['ana', 'beto']);
+    // `[ICR.13+13.RC]` Con la muestra en curso todavía no hay veredicto: la condición 4 se mide al recontarla.
+    expect(f.acta().condiciones[3].medida).toBe(false);
+    for (const t of f.pendientes().filter((t) => t.tipo === 'muestra')) {
+      f.tomar('rita', t.id);
+      f.recontar('rita', t.id, 5, 4);
+    }
     expect(f.acta().condiciones[3].medida).toBe(true);
   });
 });
@@ -515,7 +527,7 @@ describe('[ICR.13+13.O6.C2] el barrido anota lo que ve, nivel por nivel', () => 
     }
     f.cerrarAnaquel('ana', 'A', 0, 2);
     f.terminarTrabajo('ana', 3);
-    for (const t of f.pendientes().filter((t) => t.tipo === 'recuento_completo')) {
+    for (const t of f.pendientes().filter((t) => t.tipo === 'muestra')) {
       f.tomar('rita', t.id);
       f.recontar('rita', t.id, 9, 4); // dos errores en A: su barrido
     }
@@ -528,5 +540,160 @@ describe('[ICR.13+13.O6.C2] el barrido anota lo que ve, nivel por nivel', () => 
     expect(f.contado('W')).toBe(8);
     // Y el testigo independiente (regla 7) llega al mismo número: antes copiaba el mismo salto y no podía verlo.
     expect(reglas(f).filter((x) => x.regla === 7)).toEqual([]);
+  });
+});
+
+/*
+  ⛔ `[ICR.13+13.RC]` Edgar, 2026-12-07: «consideremos opcional que si contó menos de tantos renglones se recuente
+  todo; es decisión del supervisor», persona por persona. Quien contó 26 renglones o menos lleva su muestra normal, y
+  el supervisor puede ordenar «Recontar todo lo suyo». La regla automática sigue para los folios abiertos antes.
+*/
+describe('[ICR.13+13.RC] el recuento completo de quien contó poco lo ordena el supervisor', () => {
+  /** Un folio de un anaquel donde ana anota `n` renglones que cuadran con Kepler y lo cierra (así termina). */
+  const skusDe = (n: number) => Array.from({ length: n }, (_, i) => `P${String(i).padStart(2, '0')}`);
+  const cfgRc = (n: number, parametros?: typeof PARAMETROS_13_13): ConfiguracionFolio => ({
+    folio: 'T-rc',
+    semilla: 's-rc',
+    anaqueles: [{ id: 'A', niveles: ['1'] }],
+    kepler: Object.fromEntries(skusDe(n).map((s) => [s, 5])),
+    contadores: ['ana', 'beto'],
+    recontadores: ['rita', 'raul'],
+    supervisores: ['sup'],
+    firmante: 'edgar',
+    ...(parametros ? { parametros } : {}),
+  });
+  const folioCon = (n: number, parametros?: typeof PARAMETROS_13_13) => {
+    const skus = skusDe(n);
+    const f = new Folio1313(cfgRc(n, parametros));
+    expect(f.pedirAnaquel('ana', 1)).toBe('A');
+    skus.forEach((sku, i) => {
+      f.enviar('ana', `e${i}`, { anaquel: 'A', nivel: '1', sku, cantidad: 5 });
+      f.recibir(`e${i}`);
+    });
+    f.terminarNivel('ana', 'A', '1');
+    f.cerrarAnaquel('ana', 'A', 0, 2);
+    f.terminarTrabajo('ana', 3);
+    return f;
+  };
+  const deAna = (f: Folio1313, tipo: string) => f.pendientes().filter((t) => t.tipo === tipo && t.de === 'ana');
+  const AUTOMATICO = { ...PARAMETROS_13_13, recuento_completo_automatico: 1 };
+
+  it('por omisión, quien contó poco lleva su MUESTRA, y el panel lo ofrece para recontar todo', () => {
+    const f = folioCon(20);
+    expect(deAna(f, 'muestra')).toHaveLength(13);
+    expect(deAna(f, 'recuento_completo')).toEqual([]);
+    expect(f.veredictos()).toEqual([{ persona: 'ana', ronda: 1, errores: 0, veredicto: 'en_curso' }]);
+    expect(f.elegiblesParaRecuentoCompleto()).toEqual([{ persona: 'ana', renglones: 20 }]);
+  });
+
+  it('la orden cancela lo que quedaba de la muestra y recuenta TODO lo que nadie ha revisado (lo revisado no se repite)', () => {
+    const f = folioCon(20);
+    const [primera] = deAna(f, 'muestra');
+    f.tomar('rita', primera.id);
+    f.recontar('rita', primera.id, 5, 4); // coincide: ese renglón ya tiene su segundo conteo
+    f.ordenarRecuentoCompleto('ana', 'sup', 5);
+    expect(deAna(f, 'muestra')).toEqual([]);
+    expect(f.todas().filter((t) => t.tipo === 'muestra' && t.estado === 'cancelada')).toHaveLength(12);
+    const rc = deAna(f, 'recuento_completo');
+    expect(rc).toHaveLength(19);
+    expect(rc.map((t) => t.renglon)).not.toContain(primera.renglon);
+    expect(rc.every((t) => t.excluidos.includes('ana'))).toBe(true); // regla 5: quien contó no recuenta
+    expect(f.veredictos()[0].veredicto).toBe('recuento_completo');
+    expect(f.bitacora.filter((e) => e.e === 'ordenar_recuento_completo')).toEqual([{ e: 'ordenar_recuento_completo', persona: 'ana', por: 'sup', en: 5 }]);
+    expect(f.elegiblesParaRecuentoCompleto()).toEqual([]);
+    rechaza(() => f.ordenarRecuentoCompleto('ana', 'sup', 6), 'YA_SE_RECUENTA_TODO');
+    // Y el acta no da la condición 4 por cumplida mientras queden recuentos completos vivos.
+    expect(f.acta().condiciones[3]).toMatchObject({ medida: true, cumple: false });
+  });
+
+  it('con la muestra ya APROBADA el supervisor todavía puede ordenarla, si queda algo sin revisar', () => {
+    const f = folioCon(20);
+    for (const t of deAna(f, 'muestra')) {
+      f.tomar('rita', t.id);
+      f.recontar('rita', t.id, 5, 4);
+    }
+    expect(f.veredictos()[0].veredicto).toBe('aprobado');
+    f.ordenarRecuentoCompleto('ana', 'sup', 5);
+    expect(deAna(f, 'recuento_completo')).toHaveLength(7); // 20 − 13 ya revisados
+  });
+
+  it('lo que la orden NO acepta, cada uno con su código', () => {
+    rechaza(() => folioCon(27).ordenarRecuentoCompleto('ana', 'sup', 5), 'CONTO_MAS_DEL_TOPE');
+    rechaza(() => folioCon(3, AUTOMATICO).ordenarRecuentoCompleto('ana', 'sup', 5), 'RECUENTO_COMPLETO_AUTOMATICO');
+    // Todo lo suyo ya se revisó en la muestra: no queda nada que recontar.
+    const todo = folioCon(3);
+    for (const t of deAna(todo, 'muestra')) {
+      todo.tomar('rita', t.id);
+      todo.recontar('rita', t.id, 5, 4);
+    }
+    expect(todo.elegiblesParaRecuentoCompleto()).toEqual([]);
+    rechaza(() => todo.ordenarRecuentoCompleto('ana', 'sup', 5), 'NADA_QUE_RECONTAR');
+    // Ya escaló: todo lo suyo ya se recuenta.
+    const esc = folioCon(20);
+    for (const t of deAna(esc, 'muestra').slice(0, 2)) {
+      esc.tomar('rita', t.id);
+      esc.recontar('rita', t.id, 9, 4);
+    }
+    expect(esc.veredictos()[0].veredicto).toBe('escalado');
+    rechaza(() => esc.ordenarRecuentoCompleto('ana', 'sup', 5), 'YA_ESCALADO');
+    // Sigue contando: su muestra no se ha sorteado.
+    const f = new Folio1313({
+      folio: 'T-rc2',
+      semilla: 's-rc2',
+      anaqueles: [{ id: 'A', niveles: ['1'] }, { id: 'B', niveles: ['1'] }],
+      kepler: { X: 5 },
+      contadores: ['ana', 'beto'],
+      recontadores: ['rita'],
+      supervisores: ['sup'],
+      firmante: 'edgar',
+    });
+    expect(f.pedirAnaquel('ana', 1)).toBe('A');
+    f.enviar('ana', 'e1', { anaquel: 'A', nivel: '1', sku: 'X', cantidad: 5 });
+    f.recibir('e1');
+    f.terminarNivel('ana', 'A', '1');
+    f.cerrarAnaquel('ana', 'A', 0, 2);
+    rechaza(() => f.ordenarRecuentoCompleto('ana', 'sup', 3), 'NO_HA_TERMINADO');
+  });
+
+  it('los folios de ANTES (regla automática) siguen recontando todo solos, y no ofrecen la orden', () => {
+    const f = folioCon(20, AUTOMATICO);
+    expect(deAna(f, 'recuento_completo')).toHaveLength(20);
+    expect(deAna(f, 'muestra')).toEqual([]);
+    expect(f.elegiblesParaRecuentoCompleto()).toEqual([]);
+  });
+
+  it('⛔ con 13 renglones o menos y UN error, la segunda ronda no tiene qué sortear: aprueba (antes el folio esperaba para siempre)', () => {
+    const f = folioCon(3);
+    const [t1, t2, t3] = deAna(f, 'muestra');
+    for (const [t, n] of [[t1, 9], [t2, 5], [t3, 5]] as const) {
+      f.tomar('rita', t.id);
+      f.recontar('rita', t.id, n, 4);
+    }
+    expect(f.veredictos()[0]).toMatchObject({ veredicto: 'aprobado', errores: 1 });
+    expect(f.todas().filter((t) => t.tipo === 'muestra' && t.ronda === 2)).toEqual([]);
+  });
+
+  it('la orden se repite desde la bitácora y da el mismo folio', () => {
+    const f = folioCon(20);
+    f.ordenarRecuentoCompleto('ana', 'sup', 5);
+    const g = repetir(cfgRc(20), entradasDeLaBitacora(f.bitacora));
+    expect(g.inconsistencias).toEqual([]);
+    expect(tareasPorLlave(g.folio.todas())).toEqual(tareasPorLlave(f.todas()));
+  });
+});
+
+describe('[ICR.13+13.RC] method_params: la versión dice qué regla usó el folio', () => {
+  const { recuento_completo_automatico: _fuera, ...sinElParametro } = PARAMETROS_13_13;
+  it('versión 1 (antes del 2026-12-07) sin el parámetro: se lee con la regla automática, porque así se abrió', () => {
+    expect(leerParametrosDelMetodo({ version: 1, parametros: sinElParametro, firmante_user_id: null }).parametros.recuento_completo_automatico).toBe(1);
+  });
+  it('versión 2 (lo que escribe hoy abrir un folio): lo decide el supervisor, y el parámetro viaja escrito', () => {
+    const abierto = parametrosParaAbrir('edgar');
+    expect(abierto.version).toBe(2);
+    expect(leerParametrosDelMetodo(JSON.stringify(abierto)).parametros.recuento_completo_automatico).toBe(0);
+  });
+  it('versión 2 SIN el parámetro no se rellena: se rechaza (ADR-056)', () => {
+    rechaza(() => leerParametrosDelMetodo({ version: 2, parametros: sinElParametro, firmante_user_id: null }), 'METODO_PARAMETROS_INCOMPLETOS');
+    rechaza(() => leerParametrosDelMetodo({ version: 3, parametros: PARAMETROS_13_13, firmante_user_id: null }), 'METODO_VERSION');
   });
 });

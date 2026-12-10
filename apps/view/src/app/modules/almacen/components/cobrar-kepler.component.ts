@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
@@ -7,9 +7,11 @@ import { AlmacenPreventaService } from '../almacen-preventa.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
-import { cantidadDe, errorDeCobro, errorDeVistaPrevia, resultadoDe, vistaDe, type ResultadoCobro } from './cobrar-kepler.logica';
+import { NgTemplateOutlet } from '@angular/common';
+import { cantidadDe, errorDeCobro, errorDeVistaPrevia, firmaDePesos, pesoDe, pesosDe, resultadoDe, vistaDe, type ResultadoCobro } from './cobrar-kepler.logica';
 
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' });
 
 /**
  * `[MCP.40.3.1]` + `[MCP.40.3.3]` — **Cobrar en Kepler**, dentro de un pedido ya revisado en `/almacen/pedidos/revision`
@@ -24,14 +26,17 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
  *
  * Lo que no ve: la póliza, la cuenta de ventas ni el interruptor (si algo de eso frena, llega como motivo en palabras).
  *
- * Lo que este panel todavía no hace, y por eso lo dice: el peso real del granel (el servidor lo rechaza con su motivo) y
- * el cliente que pide factura fiscal (se cobra en Kepler, D4).
+ * `[MCP.40.3.1b]` El granel (kg suelto) se pesa: cada renglón a granel pide su peso real, el servidor recalcula el importe
+ * con el precio por kg del pedido y sólo entonces se ofrece cobrar. Si se cambia un peso ya calculado, el botón de cobrar se
+ * quita hasta volver a calcular: nunca se cobra un total que no corresponde a lo tecleado.
+ *
+ * Lo que este panel todavía no hace, y por eso lo dice: el cliente que pide factura fiscal (se cobra en Kepler, D4).
  */
 @Component({
   selector: 'app-cobrar-kepler',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ConfirmDialogModule, LoadStateComponent, FreshnessPillComponent, SucursalPipe],
+  imports: [NgTemplateOutlet, ConfirmDialogModule, LoadStateComponent, FreshnessPillComponent, SucursalPipe],
   providers: [ConfirmationService],
   template: `
     <p-confirmdialog key="cobrar-kepler" />
@@ -46,7 +51,7 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
       <p class="ck-oculto" role="status" aria-live="polite">{{ anuncio() }}</p>
 
       @if (resultado(); as r) {
-        <div class="ck-veredicto" [class.ck-ok]="r.tono === 'ok'" [class.ck-mal]="r.tono === 'mal'">
+        <div #res tabindex="-1" class="ck-veredicto" [class.ck-ok]="r.tono === 'ok'" [class.ck-mal]="r.tono === 'mal'">
           <b><i class="pi" [class.pi-check-circle]="r.tono === 'ok'" [class.pi-times-circle]="r.tono === 'mal'" aria-hidden="true"></i> {{ r.titulo }}</b>
           @if (r.datos.length) {
             <dl class="ck-datos">
@@ -76,9 +81,13 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
                   <b><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Todavía no se puede cobrar en Kepler</b>
                   <ul class="ck-motivos">@for (m of motivos(); track m) { <li>{{ m }}</li> }</ul>
                 </div>
-                <button type="button" class="ck-btn" [disabled]="cargando()" (click)="preguntar()">
-                  <i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar
-                </button>
+                @if (granel().length) {
+                  <ng-container [ngTemplateOutlet]="pesos"></ng-container>
+                } @else {
+                  <button type="button" class="ck-btn" [disabled]="cargando()" (click)="preguntar()">
+                    <i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar
+                  </button>
+                }
               }
               @case ('listo') {
                 <div class="ck-veredicto ck-listo">
@@ -86,9 +95,10 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
                   <span class="ck-total">{{ dinero(p.total_with_taxes) }} <small>con impuestos</small></span>
                   <span class="ck-caja">
                     {{ p.branch | sucursal }} · caja {{ p.register }}
-                    @if (p.opening; as a) { · apertura {{ a.number }} del {{ a.opened_on }} }
+                    @if (p.opening; as a) { · apertura {{ a.number }} del {{ fecha(a.opened_on) }} }
                   </span>
                 </div>
+                @if (granel().length) { <ng-container [ngTemplateOutlet]="pesos"></ng-container> }
                 <ul class="ck-lineas" aria-label="Lo que se va a escribir en el ticket">
                   @for (l of p.lines; track l.sku + '|' + $index) {
                     <li>
@@ -101,7 +111,7 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
                 @if (errorCobro(); as e) {
                   <div class="ck-veredicto ck-mal" role="alert"><b><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</b></div>
                   <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
-                } @else {
+                } @else if (!pesosCambiados()) {
                   <button type="button" class="ck-btn ck-btn-ok" [disabled]="cobrando()" (click)="pedirConfirmacion(p)">
                     @if (cobrando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Escribiendo en Kepler }
                     @else { Cobrar en Kepler · {{ dinero(p.total_with_taxes) }} }
@@ -112,6 +122,30 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
           }
         </app-load-state>
       }
+
+      <!-- [MCP.40.3.1b] El peso real de cada renglón a granel. El importe lo calcula el servidor, no la pantalla. -->
+      <ng-template #pesos>
+        <form class="ck-pesos" (submit)="$event.preventDefault(); calcular()">
+          <b class="ck-pesos-t"><i class="pi pi-info-circle" aria-hidden="true"></i> Pesa lo que va suelto y escribe el peso real</b>
+          @for (l of granel(); track l.line_id) {
+            <div class="ck-peso">
+              <label [attr.for]="'ck-kg-' + $index">{{ l.description || 'Sin descripción' }} <span class="ck-sku">SKU {{ l.sku }} · el pedido dice {{ pedidoKg(l) }} kg</span></label>
+              <span class="ck-peso-in">
+                <input [id]="'ck-kg-' + $index" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+                       [value]="capturas()[l.line_id!] ?? ''" (input)="capturar(l.line_id!, $any($event.target).value)"
+                       [attr.aria-invalid]="pesoMal(l.line_id!) ? 'true' : null" [attr.aria-describedby]="'ck-kg-a-' + $index" />
+                <span aria-hidden="true">kg</span>
+              </span>
+              <span class="ck-peso-a" [id]="'ck-kg-a-' + $index">
+                @if (pesoMal(l.line_id!)) { <i class="pi pi-exclamation-circle" aria-hidden="true"></i> Escríbelo con punto, como 20.86 }
+              </span>
+            </div>
+          }
+          @if (pesosCambiados() || vista()?.tipo !== 'listo') {
+            <button type="submit" class="ck-btn ck-btn-ok" [disabled]="!pesosListos() || cargando()">Calcular con este peso</button>
+          }
+        </form>
+      </ng-template>
     </section>
   `,
   styles: [`
@@ -119,37 +153,54 @@ const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN
     .ck { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); margin-bottom: var(--sp-3);
       border: 1px solid var(--border-color); border-radius: var(--r-xl); background: var(--card-bg); }
     .ck-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
-    .ck-h { margin: 0; font-size: var(--fs-lg); font-weight: 800; color: var(--text-main); }
+    .ck-h { margin: 0; font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
     .ck-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .ck-veredicto { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg);
       border: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
-    .ck-veredicto b { font-size: var(--fs-lg); font-weight: 800; }
+    .ck-veredicto b { font-size: var(--fs-lg); font-weight: 700; }
+    .ck-veredicto:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    /* «Listo» no lleva caja propia: una tarjeta dentro de otra hacía con bordes el trabajo del espacio. */
+    .ck-listo { border: 0; padding: 0; }
     .ck-ok { background: var(--ok-soft-bg); color: var(--ok-soft-fg); border-color: transparent; }
     .ck-mal { color: var(--bad-fg); border-color: var(--bad-border); }
     .ck-espera { color: var(--warn-soft-fg); }
     .ck-espera .ck-motivos { color: var(--text-main); }
-    .ck-total { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-display); font-weight: 700; line-height: 1.1; }
-    .ck-total small { font-family: inherit; font-size: var(--fs-body); font-weight: 700; color: var(--text-muted); }
-    .ck-caja { color: var(--text-muted); font-weight: 700; }
+    .ck-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); font-variant-numeric: tabular-nums; font-size: var(--fs-display); font-weight: 800; line-height: 1.1; }
+    .ck-total small { font-size: var(--fs-body); font-weight: 400; color: var(--text-muted); white-space: nowrap; }
+    .ck-caja { color: var(--text-muted); }
     .ck-datos { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
     .ck-datos div { display: flex; justify-content: space-between; gap: var(--sp-3); }
-    .ck-datos dt { font-weight: 700; }
+    .ck-datos dt { font-weight: 400; }
     .ck-datos dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; user-select: all; }
-    .ck-motivos { margin: 0; padding-left: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); font-weight: 700; }
+    .ck-motivos { margin: 0; padding-left: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-1); }
     .ck-lineas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
     .ck-lineas li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); padding: var(--sp-2) 0;
       border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
-    .ck-imp { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 700; text-align: right; }
+    .ck-imp { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; text-align: right; }
     .ck-imp small { display: block; font-weight: 400; color: var(--text-muted); font-size: var(--fs-sm); }
-    .ck-prod { font-weight: 700; }
-    .ck-sku { display: block; color: var(--text-muted); font-size: var(--fs-sm); }
+    .ck-prod { font-weight: 600; }
+    .ck-sku { display: block; color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; }
     .ck-nota { margin: 0; display: flex; gap: var(--sp-2); align-items: baseline; color: var(--text-muted); font-size: var(--fs-body); }
+    .ck-pesos { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg);
+      border: 1px solid var(--border-color); }
+    .ck-pesos-t { font-size: var(--fs-lg); font-weight: 700; color: var(--text-main); }
+    .ck-peso { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); align-items: center; }
+    .ck-peso label { font-weight: 600; color: var(--text-main); font-size: var(--fs-body); }
+    .ck-peso-in { display: flex; align-items: center; gap: var(--sp-2); font-weight: 700; color: var(--text-muted); }
+    .ck-peso-in input { width: 8rem; min-height: 3.5rem; padding: 0 var(--sp-3); border-radius: var(--r-lg); border: 2px solid var(--border-color);
+      background: var(--card-bg); color: var(--text-main); font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+      font-size: var(--fs-lg); font-weight: 700; text-align: right; }
+    .ck-peso-in input:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .ck-peso-in input[aria-invalid='true'] { border-color: var(--bad-border); }
+    .ck-peso-a { grid-column: 1 / -1; min-height: 1.25rem; color: var(--bad-fg); font-weight: 700; font-size: var(--fs-sm); }
     .ck-btn { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 3.5rem; width: 100%;
       padding: 0 var(--sp-4); border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
-      color: var(--text-main); font-size: var(--fs-lg); font-weight: 800; cursor: pointer; }
+      color: var(--text-main); font-size: var(--fs-lg); font-weight: 700; cursor: pointer; }
     .ck-btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .ck-btn:disabled { cursor: not-allowed; opacity: .6; }
-    .ck-btn-ok { background: var(--ok-soft-fg); border-color: var(--ok-soft-fg); color: var(--card-bg); }
+    /* El botón que escribe va en el color de acción, el mismo de «Sí, cobrar»: el verde ya dice «revisado» justo arriba. */
+    .ck-btn-ok { background: var(--action); border-color: var(--action); color: var(--action-ink); }
+    .ck-btn-ok:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
   `],
 })
 export class CobrarKeplerComponent {
@@ -159,6 +210,8 @@ export class CobrarKeplerComponent {
 
   /** El pedido ya revisado. Al cambiar de pedido se vuelve a preguntar. */
   readonly orderId = input.required<string>();
+  /** El nombre del cliente, para que la confirmación diga a quién se le cobra (el folio solo no se reconoce). */
+  readonly cliente = input<string>('');
   /** Se escribió (o se ligó) el ticket: la pantalla que lo aloja refresca su lista. */
   readonly cobrado = output<string>();
 
@@ -174,28 +227,61 @@ export class CobrarKeplerComponent {
   readonly vista = computed(() => { const p = this.previa(); return p ? vistaDe(p) : null; });
   readonly motivos = computed(() => { const v = this.vista(); return v?.tipo === 'no_se_puede' ? v.motivos : []; });
 
+  /** `[MCP.40.3.1b]` Lo tecleado por renglón a granel, y la firma de los pesos con que el servidor calculó la vista previa. */
+  readonly capturas = signal<Record<string, string>>({});
+  readonly aplicados = signal('');
+  readonly granel = computed(() => (this.previa()?.lines ?? []).filter((l) => l.needs_weight && l.line_id));
+  private readonly pesos = computed(() => pesosDe(this.previa()?.lines ?? [], this.capturas()));
+  readonly pesosListos = computed(() => this.pesos().completos);
+  /** Lo tecleado ya no es lo que se calculó: el total en pantalla no corresponde, así que no se ofrece cobrar. */
+  readonly pesosCambiados = computed(() => {
+    const p = this.pesos();
+    const firma = p.completos ? firmaDePesos(p.weights) : '';
+    return this.granel().length > 0 && firma !== this.aplicados();
+  });
+
   readonly cantidadDe = cantidadDe;
+  private readonly resEl = viewChild<ElementRef<HTMLElement>>('res');
   /** Cada pregunta lleva su número: la respuesta de un pedido que ya no está abierto se descarta. */
   private turno = 0;
 
   constructor() {
-    effect(() => { this.orderId(); this.preguntar(); });
+    // Otro pedido: lo tecleado era del anterior.
+    effect(() => { this.orderId(); this.capturas.set({}); this.aplicados.set(''); this.preguntar(); });
+    // Al terminar de cobrar el foco pasa al resultado: antes caía en el cuerpo de la página (medido, TK.UI.6).
+    effect(() => { const el = this.resEl(); if (el && this.resultado()) el.nativeElement.focus(); });
   }
 
+  /** Los kg que decía el pedido: con el peso ya aplicado vienen aparte; sin aplicar, son la cantidad. */
+  pedidoKg(l: { quantity: number; ordered_quantity?: number | null }): number { return l.ordered_quantity ?? l.quantity; }
+  capturar(lineId: string, texto: string): void { this.capturas.update((c) => ({ ...c, [lineId]: texto })); }
+  /** Algo tecleado que todavía no es un peso. Vacío no es error: es «falta». */
+  pesoMal(lineId: string): boolean { const t = (this.capturas()[lineId] ?? '').trim(); return t !== '' && pesoDe(t) == null; }
+  calcular(): void { if (this.pesosListos() && !this.cargando()) this.preguntar(); }
+
   dinero(n: number | string | null | undefined): string { return pesos.format(Number(n) || 0); }
+  /** «2026-12-07» → «7 dic». Se arma con las partes: `new Date('2026-12-07')` es medianoche UTC, el día anterior aquí. */
+  fecha(iso: string): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
+    return m ? dia.format(new Date(+m[1], +m[2] - 1, +m[3])) : iso;
+  }
 
   /** La vista previa: no escribe nada. También es la forma de saber si un cobro sin respuesta sí pasó. */
   preguntar(): void {
     const id = this.orderId();
     const turno = ++this.turno;
+    // Con todos los pesos tecleados se pregunta CON ellos; a medias, sin ninguno.
+    const pesos = untracked(() => this.pesos());
+    const weights = pesos.completos ? pesos.weights : [];
     this.cargando.set(true);
     this.error.set(null);
     this.errorCobro.set(null);
     this.resultado.set(null);
-    this.api.keplerTicketPreview(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.keplerTicketPreview(id, weights).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (p) => {
         if (turno !== this.turno) return;
         this.previa.set(p);
+        this.aplicados.set(firmaDePesos(weights));
         this.preguntadoEn.set(new Date());
         this.cargando.set(false);
       },
@@ -210,22 +296,35 @@ export class CobrarKeplerComponent {
 
   pedirConfirmacion(p: PresaleKeplerTicketPreview): void {
     if (this.cobrando()) return;
+    const boton = document.activeElement as HTMLElement | null;
+    const de = this.cliente().trim();
     this.confirm.confirm({
       key: 'cobrar-kepler',
       header: 'Cobrar en Kepler',
-      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}, por ${this.dinero(p.total_with_taxes)} con impuestos. Desde aquí no se puede deshacer.`,
+      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}${de ? ` de ${de}` : ''}, por ${this.dinero(p.total_with_taxes)} con impuestos. Desde aquí no se puede deshacer.`,
       acceptLabel: 'Sí, cobrar', rejectLabel: 'Cancelar',
+      // «Cancelar» sin relleno: los dos botones iguales no dicen cuál escribe (visto en Playwright, 2026-12-07).
+      // En táctil los dos botones miden 44 px (medían 35). Va por utilidad: PrimeNG cuelga el diálogo del cuerpo de la
+      // página, donde los estilos del componente no llegan.
+      rejectButtonStyleClass: 'p-button-text [@media(pointer:coarse)]:min-h-11', acceptButtonStyleClass: '[@media(pointer:coarse)]:min-h-11',
+      // El foco nace en «Cancelar»: con él en «Sí, cobrar», Enter dos veces escribía en Kepler sin leer (medido, TK.UI.3).
+      defaultFocus: 'reject',
       accept: () => this.cobrar(),
+      // Al cancelar, el foco vuelve al botón que abrió la confirmación (caía en el cuerpo de la página, TK.UI.6).
+      reject: () => setTimeout(() => boton?.focus()),
     });
   }
 
   cobrar(): void {
     // Se apaga en el mismo toque, antes de esperar al servidor: dos toques no son dos cobros.
     if (this.cobrando()) return;
+    // Sólo se cobra con los pesos que el servidor ya calculó y que siguen tecleados.
+    const pesos = this.pesos();
+    if (this.pesosCambiados() || (this.granel().length > 0 && !pesos.completos)) return;
     this.cobrando.set(true);
     this.errorCobro.set(null);
     const id = this.orderId();
-    this.api.keplerTicketCharge(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.keplerTicketCharge(id, pesos.weights).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.cobrando.set(false);
         if (id !== this.orderId()) return;

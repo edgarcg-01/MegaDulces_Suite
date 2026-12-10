@@ -11,6 +11,13 @@ description: Sistema de diseño "Mercado" de Mega Dulces. OBLIGATORIO antes de c
 > reglas de acá. `DESIGN.md` y esta skill son **cómo se cumple ese estándar con el sistema
 > «Mercado»**; si se contradicen, gana el estándar.
 
+> ⛔⛔ **Antes que cualquier otra cosa de esta skill: [`docs/REGLAS_DE_INTERFAZ.md`](../../../docs/REGLAS_DE_INTERFAZ.md)**
+> (la hoja corta, 22 reglas, menos de 6 KB) y, al escribir cualquier texto que vea el usuario,
+> [`docs/VOCABULARIO_DE_PANTALLA.md`](../../../docs/VOCABULARIO_DE_PANTALLA.md). Léelas enteras: son lo
+> que más retrabajo ha costado. Lo de abajo es el detalle; si algo de abajo choca con la hoja, gana la
+> hoja, y si la hoja choca con el estándar, gana el estándar. *Por qué existe: la guía completa no cabe
+> en lo que se lee de una vez y se cumplía a medias ([investigación EA, 2026-12-07](../../../docs/IMPLEMENTACION/FASES/FASE_EA_ANEXO_QUE_NOS_FALTA_PARA_GENERAR_BUENAS_INTERFACES_2026-12-07.md)).*
+
 `DESIGN.md` (raíz del repo) es la fuente operativa y es **binding**. Esta skill no lo reemplaza: lo
 vuelve ejecutable. Dice **qué medir antes de opinar, en qué orden revisar, y qué comando lo prueba**.
 
@@ -98,6 +105,58 @@ cuyo autor no puede contestarlas en una línea cada una no está diseñada: est�
 >
 > Ninguna compuerta (`check:pantalla`, `ngc`, vitest) dijo nada: las cinco preguntas no tienen
 > instrumento. Por eso se contestan por escrito, siempre.
+
+### La ficha va en el commit (`[EA.2.4]`, 2026-12-07)
+
+Escríbela **antes** de generar (es la misma del plan) y pégala en el mensaje de todo commit que agrega o
+cambia un `*.component.ts` o un `.html` de `apps/{view,vendor,portal}/src/app/`, una línea por respuesta:
+
+```
+Ficha de pantalla: /compras/oc-abiertas
+1. Ve, en orden: la OC que acaba de salir, arriba; luego las que esperan proveedor
+2. No ve: las internas cerradas (a un clic, con su conteo)
+3. Alcance: buscable por folio y proveedor; la requisición de origen a un clic
+4. Ligas: viene de la requisición (folio en la fila), va a la recepción
+5. Le toca: sí; el pago vive en Calendario de pagos
+```
+
+Si el cambio no toca ninguna decisión de diseño (un tipo, un import, un renombre):
+`Ficha de pantalla: no aplica — <por qué, en una frase>`. El hook `commit-msg` frena el commit sin ficha; el
+push avisa y el CI marca lo que se coló (`commit-tree`, `--no-verify`). Si armas el commit con
+`commit-tree -F`, la ficha va en ese archivo. La compuerta verifica que la ficha **exista**, no que sea
+buena. *Cifra: de 964 commits de pantalla desde el 2026-10-29, ninguno la traía.* Cuántos la traen hoy:
+`npm run check:ficha:medir`.
+
+### El tipo de pantalla (`[EA.2.7]`, 2026-12-07)
+
+Antes de la ficha, escoge el tipo en [`TIPOS_DE_PANTALLA.md`](../../../docs/TIPOS_DE_PANTALLA.md) —`bandeja`,
+`lista`, `detalle`, `captura`, `catalogo`, `tablero` o `piso`— y ármala con su anatomía: qué va arriba,
+qué lleva y qué no. Lo decide la pregunta de la persona, no el código vecino. Si necesita dos tipos, son dos
+pantallas. Una pantalla nueva se declara en `scripts/tipos-de-pantalla.json`; `npm run check:tipo-pantalla` la
+revisa. *Cifra: en 41 pantallas leídas el 2026-12-07, 15 hacían el trabajo de dos o tres tipos a la vez.*
+Con el tipo declarado, `check:pantalla` pide la tira de cifras y la edad del dato sólo si el tipo las pide
+(`[EA.2.8]`), y avisa (sin frenar) de la pieza que el tipo no lleva: quítala o di por qué se gana el lugar.
+
+### Un estado nuevo se recorre en TODA la pantalla (2026-12-07)
+
+Al agregar un estado (preconteo, pausa, un folio de otro método), recorre la pantalla completa en ese estado,
+no sólo la pieza nueva: cada sección, la tira de cifras, los permisos (`['counting', 'review']` escrito a mano
+deja fuera al estado nuevo) y cada lista que lo muestra. Y cada texto que promete una consecuencia («se cuenta
+otra vez», «se recuenta todo») se contrasta con el servidor y con el doc de la fase antes de escribirlo. La
+ficha se contesta sobre la pantalla entera, no sobre el diff. *Cifra: el preconteo del 13+13 pasó sus
+compuertas, su ficha y una primera revisión del diff; un agente con ojos nuevos, sobre la pantalla entera,
+encontró tres afirmaciones falsas, entre ellas un sello roto que «se cuenta otra vez» y que en realidad
+quedaba sin quien lo contara.*
+
+### La plataforma: `modern-web-guidance` (2026-12-07)
+
+Va después de la hoja, el tipo y `DESIGN.md`, nunca antes. Cuando la pieza toca una capacidad del navegador
+—diálogo, popover, foco, tabla que se desplaza, container query, formulario y autocompletar, modo oscuro, LCP,
+INP o CLS— busca su guía (`npx -y modern-web-guidance@latest search "<capacidad>"`) antes de inventar la
+solución; sin red, las guías están en `.agents/skills/modern-web-guidance/guides/`. Son HTML, CSS y JS sin
+framework: si chocan con una pieza de «Mercado» (PrimeNG, tokens, primitivos de `libs/`), **gana la nuestra**,
+y de la guía se toma lo que no la contradice (accesibilidad, respaldo para navegadores viejos). No decide qué
+va en la pantalla: eso lo deciden la hoja y el tipo.
 
 ## 1. Antes de escribir una línea: medir la pantalla
 

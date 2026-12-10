@@ -32,11 +32,43 @@ const numero = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
  * unidad base, en vez de ponerle una unidad que no se conoce.
  */
 export function cantidadDe(l: PresaleKeplerTicketLine): string {
+  // [MCP.40.3.1b] El granel ya pesado dice las dos cantidades: lo que se cobra y lo que decía el pedido.
+  if (l.ordered_quantity != null) return `${numero.format(l.quantity)} kg pesados (el pedido decía ${numero.format(l.ordered_quantity)} kg)`;
+  if (l.needs_weight) return `${numero.format(l.quantity)} kg en el pedido, sin pesar`;
   const factor = Number(l.unit_factor);
   if (l.unit && factor > 0) return `${numero.format(l.quantity / factor)} ${l.unit}`;
   if (l.unit) return `${numero.format(l.quantity)} en unidad base (se vende por ${l.unit})`;
   return `${numero.format(l.quantity)} en unidad base`;
 }
+
+/**
+ * `[MCP.40.3.1b]` El peso tecleado, en kg. Sólo dígitos y un punto: «20,86» no se adivina (la coma separa miles), se
+ * pide otra vez. Los espacios de alrededor sí se perdonan. null = todavía no es un peso.
+ */
+export function pesoDe(texto: string | null | undefined): number | null {
+  const s = String(texto ?? '').trim();
+  if (!/^\d+(\.\d{1,3})?$/.test(s)) return null;
+  const n = Number(s);
+  return n > 0 ? n : null;
+}
+
+/**
+ * Los pesos listos para mandar: uno por cada renglón a granel. `completos: false` = falta alguno o no se entiende, y
+ * entonces no se manda ninguno (el servidor diría «falta el peso» igual, pero así no viaja un pedido a medio pesar).
+ */
+export function pesosDe(lines: readonly PresaleKeplerTicketLine[], capturas: Readonly<Record<string, string>>): { completos: boolean; weights: Array<{ line_id: string; kg: number }> } {
+  const granel = lines.filter((l) => l.needs_weight && l.line_id);
+  const weights: Array<{ line_id: string; kg: number }> = [];
+  for (const l of granel) {
+    const kg = pesoDe(capturas[l.line_id as string]);
+    if (kg == null) return { completos: false, weights: [] };
+    weights.push({ line_id: l.line_id as string, kg });
+  }
+  return { completos: true, weights };
+}
+
+/** Para saber si lo tecleado ya es lo que el servidor calculó. */
+export const firmaDePesos = (w: ReadonlyArray<{ line_id: string; kg: number }>): string => w.map((x) => `${x.line_id}:${x.kg}`).join(',');
 
 export interface ResultadoCobro {
   tono: 'ok' | 'mal';

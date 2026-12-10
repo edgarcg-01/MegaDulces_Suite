@@ -6215,6 +6215,62 @@ describe('[CG.160] cierre de un corte con conteo ya sellado', () => {
       fx.detectChanges();
       return fx;
     };
+    /**
+     * ⭐ `[LE.E4b]` **La hoja es de ZONA; cada peso ya dice de qué caja es.** Medido contra prod el
+     * 2026-12-07 (sólo lectura): **275 de 275 renglones vigentes traen su sucursal, 0 sin ella**, por
+     * $1,665,656.36 con impuestos, y **11 hojas mezclan la 07 y la 08**. Lo que faltaba no era el dato:
+     * era publicarlo, para que nadie sume a mano para saber cuánto de la hoja es de cada tienda.
+     */
+    const reparto = (fx: { nativeElement: HTMLElement }) =>
+      (ventana(fx).querySelector('[data-testid="rp-hoja-reparto"]')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+    it('[LE.E4b] la hoja de zona publica su reparto por caja, con el nombre de cada tienda', () => {
+      const fx = enControl(HOJA({ estado: 'pagada', pago: DEPOSITADA() }), 'todas');
+      expect(reparto(fx)).toContain('Morelia Abastos $83,981.89 · 1 pago');
+    });
+
+    it('⛔ [LE.E4b] una caja sin pagos en la hoja lo DICE: no pinta $0.00', () => {
+      const fx = enControl(HOJA({ estado: 'pagada', pago: DEPOSITADA() }), 'todas');
+      expect(reparto(fx)).toContain('Morelia Madero sin pagos en esta hoja');
+      expect(reparto(fx)).not.toContain('$0.00');
+    });
+
+    it('[LE.E4b] una zona de UNA sola caja no muestra reparto: el total de la hoja ya lo contesta', () => {
+      const fx = enControl(HOJA({ id: 'h7', folio: 'HG-7', zona: 'canindo', nombre_zona: 'Zona Canindo',
+        estado: 'pagada', pago: DEPOSITADA(), por_sucursal: [{ sucursal: '06', renglones: 1, total: 83981.89 }] }), 'todas');
+      expect(reparto(fx)).toBe('');
+    });
+
+    // ⛔ La hoja se ve en DOS superficies —«Por pagar hoy» y el control— y la prueba negativa lo
+    // delató: un mutante que quitaba el reparto de UNA de las dos sobrevivía, porque sólo se probaba
+    // la otra. Donde se decide pagar es justamente donde más importa saber de qué caja es cada peso.
+    it('⛔ [LE.E4b] el reparto también se ve donde se PAGA, no sólo en el control', () => {
+      const fx = montar({ hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [HOJA()] }))) });
+      fx.detectChanges();
+      reposicion(fx).alternar('hoja|h3');
+      fx.detectChanges();
+      expect(reparto(fx)).toContain('Morelia Abastos $83,981.89 · 1 pago');
+      expect(reparto(fx)).toContain('Morelia Madero sin pagos en esta hoja');
+    });
+
+    it('[LE.E4b] y en la hoja ABIERTA, que es la que se está armando', () => {
+      const fx = montar({ hojasDeGastos: vi.fn(() => of(HOJAS({ abiertas: [ABIERTA({
+        por_sucursal: [{ sucursal: '08', renglones: 1, total: 83981.89 }, { sucursal: '07', renglones: 0, total: 0 }] })], cerradas: [] }))) });
+      fx.detectChanges();
+      reposicion(fx).alternar('abierta|morelia');
+      fx.detectChanges();
+      expect(reparto(fx)).toContain('Morelia Abastos $83,981.89 · 1 pago');
+    });
+
+    it('[LE.E4b] el reparto cuadra con el total de la hoja: lo de cada caja suma lo que se repone', () => {
+      const h = HOJA({ estado: 'pagada', pago: DEPOSITADA(), total: 150_000,
+        por_sucursal: [{ sucursal: '08', renglones: 2, total: 100_000 }, { sucursal: '07', renglones: 1, total: 50_000 }] });
+      const fx = enControl(h, 'todas');
+      expect(h.por_sucursal.reduce((a, x) => a + x.total, 0)).toBe(h.total);
+      expect(reparto(fx)).toContain('Morelia Abastos $100,000.00 · 2 pagos');
+      expect(reparto(fx)).toContain('Morelia Madero $50,000.00 · 1 pago');
+    });
+
     const folios = (fx: { nativeElement: HTMLElement }) =>
       [...ventana(fx).querySelectorAll('[data-testid="rp-ctl-fila"]')].map((tr) => tr.getAttribute('data-hoja'));
     const DEPOSITADA = () => PAGO({ estado: 'depositada', diferencia: 0.11, nota: null,
@@ -6346,19 +6402,22 @@ describe('[CG.160] cierre de un corte con conteo ya sellado', () => {
 
     // ⭐ `[LE.6.25]` PM, 2026-11-09: «identificar qué se repone a la sucursal y qué se le carga, pero lo pagó
     // oficinas». Los pagos reales del 29/10: oficinas pagó compras de Abastos y Canindo con su caja.
-    const CARGO = (folio: string, centro: string, sucursal: string | null, importe: number) => ({
-      origen_ref: `00|X-D-26|${folio}|0011`, folio, fecha_valor: '2026-10-29', beneficiario: 'PROVEEDOR DE PRUEBA', importe,
-      centro, centro_nombre: centro === 'C-010' ? 'COMPRA PROVEEDOR MORELIA ABAST' : null, sucursal, referencia: 'COMPRA 6267' });
+    const CARGO = (folio: string, centro: string | null, sucursal: string | null, importe: number,
+                   destino: 'sucursal' | 'oficinas' | 'desconocido' = sucursal ? 'sucursal' : 'desconocido',
+                   doc_tipo = 'X-D-26') => ({
+      origen_ref: `00|${doc_tipo}|${folio}|0011`, folio, doc_tipo, fecha_valor: '2026-10-29',
+      beneficiario: 'PROVEEDOR DE PRUEBA', importe, centro,
+      centro_nombre: centro === 'C-010' ? 'COMPRA PROVEEDOR MORELIA ABAST' : null, sucursal, destino, referencia: 'COMPRA 6267' });
 
     it('[LE.6.25] lo que pagó oficinas a cuenta de una sucursal se ve APARTE: se le carga, no se le repone', () => {
       const cargos = [CARGO('0023691', 'C-010', '08', 117905.32), CARGO('0023690', 'C-020', '06', 46203.01)];
-      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, cargado_por_oficinas: cargos })), hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
+      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, pagado_por_oficinas: cargos })), hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
       fx.detectChanges();
       const bloque = ventana(fx).querySelector('[data-testid="rp-oficinas"]');
       expect(bloque, 'no se ve lo cargado por oficinas').not.toBeNull();
       const txt = bloque!.textContent!.replace(/\s+/g, ' ');
-      expect(txt).toContain('Pagado por oficinas a cuenta de una sucursal: 2 pagos ($164,108.33)');
-      expect(txt).toContain('no se repone: se le carga a la sucursal');
+      expect(txt).toContain('Pagado por oficinas: 2 pagos ($164,108.33)');
+      expect(txt).toContain('no se repone: Caja General paga directo lo suyo');
       expect(txt).toContain('Morelia Abastos');
       expect(txt).toContain('C-010 · COMPRA PROVEEDOR MORELIA ABAST');
       expect(txt).toContain('X-D-26 0023691');
@@ -6368,25 +6427,52 @@ describe('[CG.160] cierre de un corte con conteo ya sellado', () => {
     });
 
     it('[LE.6.25] NEGATIVA: un centro que el mapa no conoce no se adivina', () => {
-      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, cargado_por_oficinas: [CARGO('0023999', 'C-099', null, 500)] })),
+      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, pagado_por_oficinas: [CARGO('0023999', 'C-099', null, 500)] })),
         hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
       fx.detectChanges();
-      expect(ventana(fx).querySelector('[data-testid="rp-oficinas"]')?.textContent).toContain('sin sucursal');
+      expect(ventana(fx).querySelector('[data-testid="rp-oficinas"]')?.textContent).toContain('Sin saber a quién se carga');
     });
 
-    it('[LE.6.25] NEGATIVA: una API que no manda los cargos no muestra bloque ni afirma «nada»', () => {
+    // ⭐ `[LE.E4]` «A oficinas no se le repone» se había vuelto «a oficinas no se le ve». Medido contra
+    // prod el 2026-12-07: la pantalla mostraba 9 de 509 pagos de oficinas, $403,646.93 de $9,225,255.01
+    // con impuestos desde el 1-oct — el 95.6 % del efectivo de oficinas sin pantalla.
+    it('[LE.E4] el gasto PROPIO de oficinas se ve, con su centro, y no se confunde con lo que se carga', () => {
+      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, pagado_por_oficinas: [
+        CARGO('0024001', 'C-001', null, 1_250_000, 'oficinas'),
+        CARGO('0024002', '011', null, 80_000, 'oficinas'),
+        CARGO('0024003', 'C-010', '08', 117905.32, 'sucursal'),
+      ] })), hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
+      fx.detectChanges();
+      const txt = ventana(fx).querySelector('[data-testid="rp-oficinas"]')!.textContent!.replace(/\s+/g, ' ');
+      expect(txt).toContain('Pagado por oficinas: 3 pagos ($1,447,905.32)');
+      expect(txt).toContain('Oficinas');            // el gasto propio, por su nombre
+      expect(txt).toContain('Morelia Abastos');     // y lo que se carga, por el suyo
+      expect(txt).not.toContain('Sin saber');       // ninguno de los dos es «no se sabe»
+    });
+
+    it('[LE.E4] el tipo de documento es el del pago, no uno fijo: X-D-60 también sale de oficinas', () => {
+      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, pagado_por_oficinas: [
+        CARGO('0024004', null, null, 93_063, 'oficinas', 'X-D-60')] })), hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
+      fx.detectChanges();
+      const txt = ventana(fx).querySelector('[data-testid="rp-oficinas"]')!.textContent!.replace(/\s+/g, ' ');
+      expect(txt).toContain('X-D-60 0024004');
+      expect(txt).not.toContain('X-D-26');
+      expect(txt).toContain('sin centro de costo');
+    });
+
+    it('[LE.E4] NEGATIVA: una API que no manda los pagos no muestra bloque ni afirma «nada»', () => {
       const fx = montar({ reposicion: vi.fn(() => of(REPOSICION)), hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
       fx.detectChanges();
       expect(ventana(fx).querySelector('[data-testid="rp-oficinas"]')).toBeNull();
       expect(ventana(fx).querySelector('[data-testid="rp-oficinas-cero"]')).toBeNull();
     });
 
-    it('[LE.6.25] semana sin cargos de oficinas: lo dice en vez de callarlo', () => {
-      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, cargado_por_oficinas: [] })),
+    it('[LE.E4] semana sin pagos de oficinas: lo dice en vez de callarlo', () => {
+      const fx = montar({ reposicion: vi.fn(() => of({ ...REPOSICION, pagado_por_oficinas: [] })),
         hojasDeGastos: vi.fn(() => of(HOJAS({ cerradas: [] }))) });
       fx.detectChanges();
       expect(ventana(fx).querySelector('[data-testid="rp-oficinas"]')).toBeNull();
-      expect(ventana(fx).querySelector('[data-testid="rp-oficinas-cero"]')?.textContent).toContain('no pagó nada a cuenta de una sucursal');
+      expect(ventana(fx).querySelector('[data-testid="rp-oficinas-cero"]')?.textContent).toContain('no pagó nada en efectivo');
     });
 
     it('[LE.6.20] una zona sin cuenta medida y con algo por reponer lo dice: no se sabe qué ya se repuso', () => {

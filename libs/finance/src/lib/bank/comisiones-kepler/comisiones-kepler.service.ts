@@ -1,6 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
 import { leerPropuesta, type PropuestaComisiones } from './comisiones-kepler.query';
+import { leerMotor, type MotorDeComisiones } from './comisiones-kepler.motor';
+
+/**
+ * `[CB.62.41]` La propuesta **con el latido del motor que la escribe solo**. Desde que se retiraron los
+ * botones (D6), ésta es la única forma que tiene la pantalla de decir quién hace el trabajo y cuándo lo
+ * hizo por última vez — sin eso, una pantalla sin acciones se lee como abandonada.
+ */
+export type PropuestaConMotor = PropuestaComisiones & { motor: MotorDeComisiones };
 
 /**
  * `[CB.62]` C2 de SÓLO LECTURA: la propuesta de las comisiones de la terminal que irían a Kepler, con lo que
@@ -22,12 +30,17 @@ export class ComisionesKeplerService {
    * ventana real era un mes y medio y nada lo decía. Dos techos distintos para el mismo número es un número
    * que miente; ahora los dos son 180 y la configuración significa lo que dice.
    */
-  async propuesta(dias = 14, hoy = todayMx()): Promise<PropuestaComisiones> {
+  async propuesta(dias = 14, hoy = todayMx()): Promise<PropuestaConMotor> {
     const tenantId = this.tenantCtx.requireTenantId();
     const ventana = Math.min(Math.max(1, Math.trunc(dias) || 14), 180);
     const d = new Date(`${hoy}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - ventana);
     const desde = d.toISOString().slice(0, 10);
-    return this.tk.run((trx) => leerPropuesta(trx, tenantId, desde, hoy));
+    // `[CB.62.41]` El latido va en la MISMA lectura: una segunda llamada desde la pantalla haría que el
+    // trabajo y quien lo hace pudieran contradecirse por unos segundos.
+    return this.tk.run(async (trx) => {
+      const p = await leerPropuesta(trx, tenantId, desde, hoy);
+      return { ...p, motor: await leerMotor(trx, tenantId) };
+    });
   }
 }

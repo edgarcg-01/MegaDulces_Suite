@@ -19,6 +19,8 @@
  *     Precio, Subtotal, Sugerido, Comprado, Inmovilizado, Deuda, A pagar o `$`) que no dicen su
  *     base ni en el texto ni en su `title`.
  *  2. **KPIs de dinero** (`format: 'currency'`) cuya `label` + `sub` no dicen su base.
+ *  3. `[EA.2.3]` **Rótulos del teléfono** (`data-label`) de dinero que no dicen su base: en pantalla
+ *     angosta el `<th>` se oculta y lo que se lee es el rótulo.
  *  «Dice su base» = menciona IVA, IEPS, impuesto(s), `c/imp`, «al costo», «a precio» o «sin IVA».
  *  ⚠️ Es una heurística de TEXTO: no sabe si la base dicha es la VERDADERA. Eso se mide contra el
  *  dato (ver GOTCHAS §96); la compuerta sólo impide que una cifra nueva salga sin decirla.
@@ -93,6 +95,18 @@ function revisar(src) {
     if (/[,{]\s*sub\s*[,}]/.test(obj)) continue;
     out.push({ linea: lineaDe(a), que: `KPI «${label || '?'}» de dinero sin base en label/sub` });
   }
+  // 3. `[EA.2.3]` El rótulo de la celda en el TELÉFONO (`data-label`). Al apilar la tabla el `<th>` se
+  //    oculta y lo que se lee es esto (`libs/ui-web/src/dense-table.css`). Medido el 2026-12-07
+  //    (FASE_EA_INVESTIGACION_INTERFACES/02_TEXTOS.md §4.6): 18 de 1,470 rótulos pierden el
+  //    calificador de su encabezado, y en /compras/oc-abiertas el «Total con IVA» del escritorio se
+  //    leía «Total» en el teléfono — la misma pantalla del incidente que originó esta compuerta.
+  const DL = /\bdata-label="([^"]*)"|\[attr\.data-label\]="'([^']*)'"/g;
+  for (let m; (m = DL.exec(src));) {
+    const texto = (m[1] ?? m[2] ?? '').trim();
+    if (!texto || texto.includes('{{')) continue; // un rótulo interpolado se revisa donde se arma
+    if (!DINERO.test(texto) || NO_DINERO.test(texto) || BASE.test(texto)) continue;
+    out.push({ linea: lineaDe(m.index), que: `rótulo del teléfono «${texto.slice(0, 50)}» sin base (con/sin IVA)` });
+  }
   return out;
 }
 
@@ -119,6 +133,12 @@ if (process.argv.includes('--self-test')) {
     ["{ label: 'Valor venta', value: t.venta, format: 'currency', sub: 'últimos 30 días, a precio con IVA' }", 0],
     ["    return { label, value: v, format: 'currency', tone, sub };", 0],
     ["{ label: 'Deuda', value: d, format: 'currency', sub: `hasta ${x}` }", 1],
+    // [EA.2.3] el rótulo del teléfono
+    ['<td data-label="Total">{{ r.total | currency }}</td>', 1],
+    ['<td data-label="Total con IVA">{{ r.total | currency }}</td>', 0],
+    ["<td [attr.data-label]=\"'Monto'\">x</td>", 1],
+    ['<td data-label="Total cajas">3</td>', 0],
+    ['<td data-label="{{ col.label }}">x</td>', 0],
   ];
   let mal = 0;
   for (const [src, esperado] of casos) {
@@ -126,7 +146,7 @@ if (process.argv.includes('--self-test')) {
     if (n !== esperado) { mal++; console.error(`✗ esperaba ${esperado}, dio ${n}: ${src}`); }
   }
   if (mal) { console.error(`[monto-con-base:self] ❌ ${mal} caso(s) mal.`); process.exit(1); }
-  console.log(`[monto-con-base:self] ✅ ${casos.length} casos (4 en rojo a propósito).`);
+  console.log(`[monto-con-base:self] ✅ ${casos.length} casos (${casos.filter((c) => c[1] > 0).length} en rojo a propósito).`);
   process.exit(0);
 }
 

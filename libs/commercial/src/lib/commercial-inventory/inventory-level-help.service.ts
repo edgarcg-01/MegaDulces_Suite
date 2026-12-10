@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { Knex } from 'knex';
+import { condicionDeReserva, leerReserva } from './reserva-por-tipo';
 import {
   faltaParaCerrar,
   nivelesConEstado,
@@ -394,6 +395,9 @@ export async function asignarAyudaPorNiveles(
 
   // Candidatos: anaqueles tomados por OTRA persona, con rack real, donde esta persona no contó una
   // vuelta anterior (la segregación del segundo conteo vale para quien ayuda).
+  // ⭐ `[ICR.PB.2]` Y que no tengan un nivel reservado a otros: la ayuda en la bodega reservada sólo la da otra
+  // persona con esa reserva.
+  const reserva = condicionDeReserva('wbr', await leerReserva(trx, countId, uid));
   const { rows } = await trx.raw(
     `${SELECT_ANAQUEL}
       WHERE s.count_id = ? AND s.status = 'taken' AND s.aisle_id IS NOT NULL
@@ -401,8 +405,17 @@ export async function asignarAyudaPorNiveles(
         AND NOT EXISTS (
               SELECT 1 FROM commercial.inventory_count_rack_state p
                WHERE p.count_id = s.count_id AND p.aisle_id = s.aisle_id
-                 AND p.pass < s.pass AND ?::uuid = ANY(p.held_by))`,
-    [countId, uid, uid],
+                 AND p.pass < s.pass AND ?::uuid = ANY(p.held_by))
+        AND NOT EXISTS (
+              SELECT 1 FROM commercial.warehouse_bins wbr
+               WHERE wbr.id = s.aisle_id AND NOT ${reserva.sql})
+        -- [ICR.13+13.DOS] Un anaquel nunca con más de dos personas: el dueño y UN ayudante. En Yurécuaro la
+        -- ayuda partió la parte del ayudante otra vez y llegó a mandar a 4 personas al mismo anaquel (Edgar, 2026-12-08).
+        AND NOT EXISTS (
+              SELECT 1 FROM commercial.inventory_count_level_owner o
+               WHERE o.count_id = s.count_id AND o.aisle_id = s.aisle_id AND o.pass = s.pass
+                 AND o.closed_at IS NULL AND o.owner_user_id <> s.holder_id)`,
+    [countId, uid, uid, ...reserva.bindings],
   );
   const candidatos = rows as FilaDeAnaquelTomado[];
 
@@ -427,7 +440,13 @@ export async function asignarAyudaPorNiveles(
     if (!(bloqueada as unknown[]).length) continue;
 
     // Con el candado puesto, el estado fresco: alguien pudo contar o cerrar mientras se elegía.
-    const { rows: fresca } = await trx.raw(`${SELECT_ANAQUEL} WHERE s.id = ?`, [t.rack_state_id]);
+    const { rows: fresca } = await trx.raw(`${SELECT_ANAQUEL} WHERE s.id = ?
+            -- [ICR.13+13.DOS] Un anaquel nunca con más de dos personas: el dueño y UN ayudante. En Yurécuaro la
+            -- ayuda partió la parte del ayudante otra vez y llegó a mandar a 4 personas al mismo anaquel (Edgar, 2026-12-08).
+            AND NOT EXISTS (
+                  SELECT 1 FROM commercial.inventory_count_level_owner o
+                   WHERE o.count_id = s.count_id AND o.aisle_id = s.aisle_id AND o.pass = s.pass
+                     AND o.closed_at IS NULL AND o.owner_user_id <> s.holder_id)`, [t.rack_state_id]);
     const r = (fresca as FilaDeAnaquelTomado[])[0];
     if (!r || r.status !== 'taken' || !r.holder_id || r.holder_id === uid) continue;
     const pass = Number(r.pass);

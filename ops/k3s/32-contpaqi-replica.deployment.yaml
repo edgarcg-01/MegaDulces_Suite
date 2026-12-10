@@ -26,6 +26,20 @@
 # La sonda (`health-lane.sh`) mira que el latido de la contabilidad sea reciente, no que salga verde: con ContPAQi caído
 # el latido queda en `error` con el motivo (Salud BD lo pinta con sus umbrales de `CRON_JOBS`), y reiniciar el pod no
 # lo arregla.
+#
+# ⭐ [CANON.7.7] PÓLIZAS Y BANCOS CORREN AQUÍ, tras cada vuelta BUENA de la contabilidad (2026-12-07). Sus importers
+#    (`run-prod-feeds.js contpaqi`, latido `feed_contpaqi`) ya no leen el SQL Server: leen esta réplica. Antes corrían
+#    cada minuto desde `ops/vl/crontab.feeds` (1,440 veces al día contra el servidor contable, para traer lo que esta
+#    réplica ya había traído); ahora corren por EVENTO, una vez por vuelta, y ese renglón del crontab salió.
+#    ⛔ Sólo si la vuelta salió bien (`if`): la guarda de frescura del libro de compras toma `feed_contpaqi.last_finish`
+#    como «el espejo de pólizas está al día hasta aquí». Si la contabilidad no se pudo sincronizar (ContPAQi caído, el
+#    candado tomado), correr los importers sobre una réplica vieja refrescaría ese latido con datos viejos: se saltan, y
+#    el latido envejece y lo dice.
+#    ⚠️ `feed_contpaqi` dejó de vigilarlo la sonda de `feeds-cron` (dependería de este carril); lo vigila Salud BD.
+#
+# ⭐ [CANON.7.9] Y LOS BANCOS YA NO (2026-12-07): `analytics.contpaqi_bank_movements`, `contpaqi_ledger_monthly` y
+#    `contpaqi_suppliers` son VISTAS sobre esta réplica (mig 20261207160945). Están tan frescas como la última vuelta
+#    de aquí, sin carril que las copie. Tras cada vuelta sólo corren las pólizas.
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -56,7 +70,7 @@ spec:
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "-c"]
           args:
-            - 'R=database/importers/contpaqi/replicate-contpaqi.js; resto=0; while :; do node $R --sync --apply --solo=ct,gen --latido=contpaqi_replica_ct; ahora=$(date +%s); if [ $((ahora - resto)) -ge 3600 ]; then node $R --sync --apply --solo=sat,dir,nom,nomgen,add,addo --latido=contpaqi_replica_resto; resto=$ahora; fi; echo "[$(date "+%F %T %Z")] vuelta de la replica lista, la siguiente en 5 min"; sleep 300; done'
+            - 'R=database/importers/contpaqi/replicate-contpaqi.js; resto=0; while :; do if node $R --sync --apply --solo=ct,gen --latido=contpaqi_replica_ct; then node database/importers/kepler/run-prod-feeds.js contpaqi --apply || echo "[$(date "+%F %T %Z")] las polizas fallaron: el motivo queda en feed_contpaqi"; else echo "[$(date "+%F %T %Z")] la contabilidad no quedo al dia: las polizas esperan la siguiente vuelta"; fi; ahora=$(date +%s); if [ $((ahora - resto)) -ge 3600 ]; then node $R --sync --apply --solo=sat,dir,nom,nomgen,add,addo --latido=contpaqi_replica_resto; resto=$ahora; fi; echo "[$(date "+%F %T %Z")] vuelta de la replica lista, la siguiente en 5 min"; sleep 300; done'
           envFrom:
             - secretRef:
                 name: feeds-env

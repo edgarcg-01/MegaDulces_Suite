@@ -57,12 +57,13 @@ const NUEVOS = 'analytics.mv_new_products';
 const OTRA_DE_30 = 'analytics.mv_rd_route_daily_200d';
 
 describe('[NP.13][NP.14] REFRESH con ajustes propios', () => {
-  it('mv_new_products: sin JIT, con tope de tiempo, y el REFRESH en la MISMA transacción', async () => {
+  it('mv_new_products: sin JIT, sin merge join [OPS.IO.4], con tope de tiempo, y el REFRESH en la MISMA transacción', async () => {
     const { k, sentencias } = knexFalso();
     const svc = new AnalyticsRefreshService(k) as unknown as ConRefresco;
     await svc.refrescarMv(k, NUEVOS, 'CONCURRENTLY ');
     expect(sentencias).toEqual([
       '[trx] SET LOCAL jit = off',
+      '[trx] SET LOCAL enable_mergejoin = off',
       "[trx] SET LOCAL statement_timeout = '180s'",
       `[trx] REFRESH MATERIALIZED VIEW CONCURRENTLY ${NUEVOS}`,
     ]);
@@ -74,17 +75,18 @@ describe('[NP.13][NP.14] REFRESH con ajustes propios', () => {
     await svc.refrescarMv(k, NUEVOS, '');
     expect(sentencias).toEqual([
       '[trx] SET LOCAL jit = off',
+      '[trx] SET LOCAL enable_mergejoin = off',
       "[trx] SET LOCAL statement_timeout = '180s'",
       `[trx] REFRESH MATERIALIZED VIEW ${NUEVOS}`,
     ]);
   });
 
-  it('[PR.V12] la cascada de precio: sin nested loops, con tope de 10 min, en la MISMA transacción', async () => {
+  it('[PR.V12][OPS.IO.6] la cascada de precio: CON nested loops (sin ellos lee kdm1 entera por renglón), tope de 10 min, en la MISMA transacción', async () => {
     const { k, sentencias } = knexFalso();
     const svc = new AnalyticsRefreshService(k) as unknown as ConRefresco;
     await svc.refrescarMv(k, 'analytics.mv_price_waterfall_sku', 'CONCURRENTLY ');
     expect(sentencias).toEqual([
-      '[trx] SET LOCAL enable_nestloop = off',
+      '[trx] SET LOCAL jit = off',
       "[trx] SET LOCAL statement_timeout = '600s'",
       '[trx] REFRESH MATERIALIZED VIEW CONCURRENTLY analytics.mv_price_waterfall_sku',
     ]);
@@ -199,5 +201,76 @@ describe('[PQ.61] el ciclo nocturno y la venta diaria mantenida por evento', () 
     expect(refrescos()).toContain(`REFRESH MATERIALIZED VIEW CONCURRENTLY ${KEPLER}`);
     expect(sentencias.some((s) => s.includes('kepler_sales_daily_arbitro'))).toBe(false);
     expect(refrescos().some((s) => s.includes(MENSUAL))).toBe(true);
+  });
+});
+
+/**
+ * `[OPS.WAL.1]` El sello del refresco va FUERA de las filas de la matvista (`analytics.mv_refresh_stamps`).
+ *
+ * Un `now()` en cada fila hacía que `REFRESH … CONCURRENTLY` reescribiera la matvista entera aunque el dato
+ * no se moviera: medido el 2026-12-08, `mv_unit_truth` escribía 126 MB de WAL por refresco con 0 de 251,372
+ * filas cambiadas de verdad. Lo que se prueba acá es el contrato del sello, no el SQL (el doble no ejecuta).
+ */
+describe('[OPS.WAL.1] cada refresco bueno deja su sello, y el sello nunca dice «más nuevo»', () => {
+  const UNIT = 'analytics.mv_unit_truth';
+
+  type Llamada = { sql: string; binds: unknown[]; at: number };
+  function knexSello(opts: { fallaRefrescoDe?: string; fallaSello?: boolean; nocturno?: boolean } = {}) {
+    const llamadas: Llamada[] = [];
+    const raw = async (sql: string, binds: unknown[] = []): Promise<{ rows: Fila[] }> => {
+      llamadas.push({ sql, binds, at: Date.now() });
+      if (/FROM pg_class/.test(sql)) return { rows: [{ relkind: 'm', relispopulated: true }] };
+      if (opts.fallaRefrescoDe && sql.includes(`REFRESH MATERIALIZED VIEW CONCURRENTLY ${opts.fallaRefrescoDe}`)) {
+        throw new Error('el refresco se cayó');
+      }
+      if (opts.fallaSello && sql.includes('mv_refresh_stamps')) {
+        throw new Error('relation "analytics.mv_refresh_stamps" does not exist');
+      }
+      return { rows: [] };
+    };
+    const k = { raw, transaction: async (fn: (trx: { raw: typeof raw }) => Promise<unknown>) => fn({ raw }) } as unknown as Knex;
+    const sellos = () => llamadas.filter((l) => l.sql.includes('INSERT INTO analytics.mv_refresh_stamps'));
+    return { k, llamadas, sellos };
+  }
+
+  it('el ciclo de 30 min sella cada matvista que refresca, DESPUÉS del REFRESH y con la hora de ANTES', async () => {
+    const { k, llamadas, sellos } = knexSello();
+    await new AnalyticsRefreshService(k).refreshAll('manual');
+
+    const iRefresco = llamadas.findIndex((l) => l.sql === `REFRESH MATERIALIZED VIEW CONCURRENTLY ${UNIT}`);
+    const iSello = llamadas.findIndex((l) => l.sql.includes('mv_refresh_stamps') && l.binds[0] === UNIT);
+    expect(iRefresco).toBeGreaterThanOrEqual(0);
+    expect(iSello).toBeGreaterThan(iRefresco); // sólo se sella lo que ya terminó bien
+    // La hora del sello no es posterior al momento en que se MANDÓ el REFRESH: la foto es la de su arranque.
+    expect(Date.parse(String(llamadas[iSello].binds[1]))).toBeLessThanOrEqual(llamadas[iRefresco].at);
+    // Una fila por matvista refrescada, no una por pasada.
+    const refrescadas = llamadas.filter((l) => l.sql.startsWith('REFRESH MATERIALIZED VIEW')).length;
+    expect(sellos()).toHaveLength(refrescadas);
+    // Y nunca retrocede: el ciclo nocturno sella la misma matvista.
+    expect(sellos()[0].sql).toMatch(/WHERE s\.refreshed_at < EXCLUDED\.refreshed_at/);
+  });
+
+  it('[negativa] un REFRESH que falla NO deja sello', async () => {
+    const { k, sellos } = knexSello({ fallaRefrescoDe: UNIT });
+    const r = await new AnalyticsRefreshService(k).refreshAll('manual');
+    expect(r.results.find((x) => x.mv === UNIT)?.ok).toBe(false);
+    expect(sellos().some((l) => l.binds[0] === UNIT)).toBe(false);
+  });
+
+  it('[negativa] si el sello no se puede escribir, el refresco sigue contando como bueno', async () => {
+    const { k } = knexSello({ fallaSello: true });
+    const r = await new AnalyticsRefreshService(k).refreshAll('manual');
+    expect(r.results.find((x) => x.mv === UNIT)?.ok).toBe(true);
+    expect(r.results.filter((x) => !x.ok)).toEqual([]);
+  });
+
+  it('el ciclo nocturno también sella lo que refresca, con la hora de ANTES', async () => {
+    const { k, llamadas } = knexSello();
+    await new AnalyticsRefreshService(k).refreshWincajaDaily();
+    const refresco = llamadas.find((l) => l.sql === `REFRESH MATERIALIZED VIEW CONCURRENTLY ${UNIT}`);
+    const sello = llamadas.find((l) => l.sql.includes('mv_refresh_stamps') && l.binds[0] === UNIT);
+    expect(refresco).toBeDefined();
+    expect(sello).toBeDefined();
+    expect(Date.parse(String(sello!.binds[1]))).toBeLessThanOrEqual(refresco!.at);
   });
 });

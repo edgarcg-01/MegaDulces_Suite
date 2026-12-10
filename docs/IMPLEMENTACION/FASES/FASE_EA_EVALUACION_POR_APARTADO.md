@@ -3,13 +3,15 @@
 ```
 OBJETIVO: que cada apartado de una pantalla se gane su lugar: dice la verdad, lo necesita quien la usa para
           decidir, y pesa lo que importa. Empieza por las pantallas del inventario 13+13.
-MÉTRICA:  apartados con ficha y veredicto firmado — HOY: 0 de 191 en las pantallas del 13+13 (2026-12-06)
-          → META: 191 de 191, y 0 hallazgos 🔴 abiertos sin aceptar, antes del simulacro (2026-12-07)
+MÉTRICA:  apartados con ficha y veredicto firmado
+          · frente 1 (13+13): HOY 0 de 191 (2026-12-06) → META 191, y 0 hallazgos 🔴 abiertos sin aceptar
+          · frente 2 (Ubicaciones): HOY 0 de 11 superficies vistas en un teléfono (2026-12-09)
+            → META U1 y U2 con ficha y veredicto firmado, y 0 🔴 abiertos sin aceptar
 CAPA TOPE: C3
 ÁREA:      Plataforma (transversal); primer frente: Comercial · Inventario
 DUEÑO:     Edgar firma los veredictos · Claude levanta, mide y propone   (⛔ a confirmar, D5)
-ESTADO:    ⬜ propuesta — pasa a 🔨 cuando Edgar firme D1 y D5. D2, D6 y D7 firmadas el 2026-12-06: los dos 🔴 se
-           arreglan antes del simulacro
+ESTADO:    🔨 en curso. D1 firmada (b). Frente 1: espera D5 y las firmas de veredicto. Frente 2 (Ubicaciones)
+           abierto por Edgar el 2026-12-09 («inicialo»); espera D11 (dueño y cierre), D12 y D13
 ```
 
 Con qué se midió el «HOY»: inventario de apartados leído de la fuente, nivel C, el 2026-12-06. Los siete archivos
@@ -161,7 +163,9 @@ cada 🟠 y cada 🟡 y su texto propuesto, están en [`FASE_EA_FICHAS/`](FASE_E
 | S5-1 | Entrada | Con una sola puerta, «Mi trabajo» mandaba solo a esa puerta antes de mirar el folio: el contador o recontador aterrizaba en «Existencia y apartados», con la existencia de Kepler, en un conteo ciego | ✅ La auto-entrada espera las consultas del inventario y entra a «Contar», «Recontar» o el panel; si la consulta falla, no se auto-entra (se queda en «Mi trabajo»). Lo que queda: **D9** |
 | S5-2 | Entrada | La barra «Conteo» lleva al contador a «Diferencias de inventario» (Kepler, SKU por SKU) | ⚠️ **D9**: es de permisos, no de pantalla |
 | S5-3/4 | Entrada | El contador o recontador asignado SIN la llave de contar no tiene puerta («no hay a dónde entrar») | ⚠️ **D10**: repartir la llave (regla 20) |
-| S1-7 | Contar | ⛔ **«Lo anotado en este anaquel»** (Edgar, 2026-12-07: *«se perdía lo que contaba, la pantalla no daba para más, no distinguía si era el histórico del nivel o del rack»*). Leído en el código: salía de una lista de **todo el folio cortada en 15**, se filtraba al anaquel **después**, y se pintaban **los últimos 5**, sin decir que había más; cada renglón sumaba el producto de **todos los niveles** sin decir cuál. Con 15 productos anotados en otros anaqueles después, el anaquel actual se veía **vacío** | ✅ `[EA.1.7]`: todo lo del anaquel, sin tope; partido por nivel («Nivel 2 · aquí estás · 3 productos»), el nivel actual abierto y los demás plegados con su cuenta; el título dice el alcance y el tamaño («Lo anotado en TC06 · 7 productos»); «Deshacer» deshace la última de ESE nivel; «Corregir» no se ofrece en un producto repartido en dos niveles (reemplazaría los dos). **Sin validación visual** hasta la re-captura |
+| S1-7 | Contar | ⛔ **«Lo anotado en este anaquel»** (Edgar, 2026-12-07: *«se perdía lo que contaba, la pantalla no daba para más, no distinguía si era el histórico del nivel o del rack»*). Leído en el código: salía de una lista de **todo el folio cortada en 15**, se filtraba al anaquel **después**, y se pintaban **los últimos 5**, sin decir que había más; cada renglón sumaba el producto de **todos los niveles** sin decir cuál. Con 15 productos anotados en otros anaqueles después, el anaquel actual se veía **vacío** | ✅ `[EA.1.7]`: todo lo del anaquel, sin tope; partido por nivel («Nivel 2 · aquí estás · 3 productos»), el nivel actual abierto y los demás plegados con su cuenta; el título dice el alcance y el tamaño («Lo anotado en TC06 · 7 productos»); «Deshacer» deshace la última de ESE nivel; «Corregir» no se ofrece en un producto repartido en dos niveles (reemplazaría los dos). En prod (`0ad1973b6`) y re-capturado a 390 px: «Lo anotado en TC06 · 3 productos», «Nivel 3 · aquí estás · 1 producto», los otros niveles con «Ver». La re-captura encontró un «Ocultar» que no ocultaba (un solo nivel anotado); arreglado y vuelto a ver |
+| S1-8 | Contar | (modo conteo, R2) Un **código de barras de dos productos**: el catálogo del teléfono guardaba una sola entrada por código (la última pisaba a la primera) y el teléfono la reconocía **sin preguntar al servidor**, también con señal: la captura se iba al producto que nadie eligió. Medido en nivel A ([ficha](FASE_EA_FICHAS/S1_MODO_CONTEO_OFFLINE_BATERIA.md)) | ✅ `[EA.1.8]`: la llave de un código compartido no se guarda y se borra si quedó de antes; con señal pregunta cuál (el 409 del servidor), sin señal se anota por código y va a la bandeja. En prod (`0ad1973b6`) y medido con la prueba 4 del e2e contra el bundle desplegado: ningún producto adivinado, pregunta al servidor, ofrece los dos, y el teléfono sólo guarda las llaves por SKU. Cuántos códigos compartidos trae un folio real: **NO MEDIDO** |
+| S1-9 | Contar | (modo conteo, R1) Reabrir la app **sin señal** deja a la persona sin poder contar: la lista de folios y el arranque sólo salen del servidor, aunque el teléfono guarda el catálogo y lo anotado | 🟡 parcial: el aviso dice «Sin señal. Lo que anotaste sigue guardado en este teléfono. Acércate a donde haya señal y toca «Reintentar».». Retomar sin red (M) queda para después; en la capacitación: no cerrar ni deslizar la app |
 
 ⭐ **Re-capturado a 390 px con el bundle de prod** (`ead49942a`): los recorridos S1, S2 y T5 se pusieron rojos exactamente
 en los pasos que documentaban los 🔴 viejos, y se reescribieron para afirmar lo nuevo. Visto: en TC07 ya no queda la
@@ -171,6 +175,100 @@ recontador y supervisor entran a su pantalla sin leer la existencia. ⚠️ Nave
 
 ⛔ **Lo que la fuente no puede decir**, y decide el resto: qué cabe en la primera vista de cada dispositivo, qué pesa
 más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1.2 y el simulacro.
+
+---
+
+## 4d. Frente 2 — el módulo Ubicaciones (abierto por Edgar el 2026-12-09)
+
+Pedido de Edgar, 2026-12-08, después de usar `/almacen/ubicaciones/asignacion` en su teléfono: *«existen varios
+errores de diseño que no estamos considerando… la interfaz no se adapta a todo tipo de teléfono y algunos botones
+se salen o se desprenden de su lugar. Tenemos bastantes errores y patrones de diseño incorrectos»*. Tres de esos
+defectos se arreglaron el 8-dic (`[UB.RF.42]`, `[UB.RF.43]`, en prod con `be9324b0a`); este frente evalúa el resto
+del módulo con el método de la fase, apartado por apartado.
+
+**Por qué este módulo y no otro** — medido hoy, no supuesto:
+
+| | Cifra | Instrumento |
+|---|---|---|
+| **La gente entra desde el teléfono** | `/almacen/ubicaciones` 30 persona-días en celular (13 personas) contra 42 en computadora · `/almacen/ubicaciones/asignacion` **22 contra 13**: más de la mitad de su uso es teléfono | `node .claude/skills/pm/uso-movil.js`, 30 días al 2026-12-09 |
+| **Y el módulo casi no declara qué hace en angosto** | **7 de 10** superficies no tienen `container-type` ni `@container`; entre ellas el mapa, que es la más usada | lectura de los 10 archivos, nivel C |
+| **Está caliente** | 45 commits en 45 días (39 de Edgar) | `git log --since=45.days` |
+| **Nadie lo ha visto en un teléfono** | ninguna superficie del módulo tiene captura de nivel A | — |
+
+⛔ **La ruta que parecía el problema no lo es.** `/almacen/inventory/ubicaciones` —la que más deuda de estilo
+acumula— tiene **1 persona-día en celular y 5 en computadora en 30 días, de una sola persona**, que además entra
+con puesto `sin_acceso`. Arreglarla primero habría sido pulir lo que nadie mira. El orden lo fija el uso.
+
+⚠️ `analytics.ui_usage` **no cubre estas rutas**: `uso.js` devuelve «sin llamadas» para las tres. Todas las cifras
+de uso de arriba salen de `uso-movil.js` (bitácora de la API) y son **cota inferior**.
+
+### El universo y el trabajo
+
+**Universo:** 11 superficies, 7,456 líneas (el mapa solo, 2,219). Tres son rutas (`/almacen/ubicaciones`,
+`/almacen/ubicaciones/asignacion`, `/almacen/inventory/ubicaciones`); las demás son diálogos y paneles que se
+abren desde ellas, más `anden-ubicacion`, que vive en el andén y comparte el dominio.
+
+**El trabajo del frente 2**, en este orden —el del uso medido:
+
+| # | Superficie | Quién (puestos medidos) | Dispositivo medido | Líneas |
+|---|---|---|---|---:|
+| U1 | **Asignación** (`/almacen/ubicaciones/asignacion`) | auxiliar y encargado de tienda, supervisor, finanzas operativo | **teléfono** (22 pd contra 13) | 1,523 |
+| U2 | **Mapa** (`/almacen/ubicaciones`) | almacenista, surtidor, auxiliar y encargado de tienda, supervisor | los dos (30 celular, 42 computadora) | 2,219 |
+| U3 | Los cuatro diálogos del mapa: captura, captura por rack, carretas, excel | los mismos | el del mapa | 1,529 |
+| U4 | Etiquetas de nivel · revisión del mapa · tipo de inventario | encargado, supervisor | computadora (NO MEDIDO) | 930 |
+| U5 | `/almacen/inventory/ubicaciones` | 1 persona, puesto `sin_acceso` | computadora | 1,255 |
+
+### La línea base, medida el 2026-12-09
+
+**Contrato** (`npm run check:pantalla -- almacen`): **32 fallas en 9 de las 11 superficies**; 7 están en deuda
+declarada y 25 están fuera del sello por no ser páginas, así que **ninguna frena un push hoy**.
+
+| Regla | Fallas | Qué significa |
+|---|---:|---|
+| §9 frescura del dato | 8 | la ubicación de un producto se lee como «al día» sin decir de cuándo es |
+| Q.1 answer-first | 6 | abre con la rejilla, no con la respuesta |
+| §2 matriz de estados | 6 | cargando, vacío y error se pintan igual |
+| #9 responsividad por contenedor | 6 | no declara qué hace en angosto |
+| P ayuda contextual | 4 | jerga («excedente», «cobertura», «presentación») sin definición en pantalla |
+| TBL definición en un `title` | 2 | una definición fija que sin mouse no existe |
+
+**Estilo y adaptación** (lectura de los 10 archivos, nivel C):
+
+- **9 tamaños de letra fuera de la escala** (`.72rem` a `1.35rem`): 7 en U5, 2 en U1.
+- **Un token que no existe, con efecto**: `font-size: var(--fs-md)` sin valor de respaldo
+  (`almacen-ubicaciones.component.ts:587`): `--fs-md` no está en `tokens.css` ni en `styles.css` ni en el
+  componente, así que la regla es inválida y `.ub-kpi-nm` **hereda** el tamaño del padre, no el que el autor quiso.
+- **3 medidas fijas en píxeles** en U5: `min-width:200px`, `max-height:520px` y `max-width:260px` en el nombre del
+  producto, que lo corta con puntos suspensivos.
+- **2 barras de acciones sin `flex-wrap`** en U5: en angosto sus botones no bajan de renglón.
+- **Objetivo táctil**: U1 y U2 —las dos de teléfono— **no declaran ningún mínimo**; U5, que es de computadora, sí
+  (`min-height:44px`, dos veces). Está al revés de donde hace falta.
+
+### Candidatos, nivel C — cada uno se confirma o se cae con la captura
+
+| # | Superficie | Lo que dice el código | Severidad propuesta |
+|---|---|---|---|
+| EA-U1 | U2 Mapa | Ni `container-type` ni `@container`: a 390 px la rejilla del croquis queda a lo que decidan 5 `@media` escritas para el sidebar, no para el teléfono | 🟠 |
+| EA-U2 | U1, U2 | Ningún control declara 44 px de alto con puntero `coarse`, y es donde más se usa el teléfono (Fitts, `diseno` §3d) | 🟠 |
+| EA-U3 | U5 | El nombre del producto se corta a 260 px con puntos suspensivos y no hay otro lugar donde leerlo entero | 🟠 |
+| EA-U4 | U5 | `font-size: var(--fs-md)` no aplica: la cifra «no medida» del tablero se pinta al tamaño que herede | 🟡 |
+| EA-U5 | 8 de 11 | La edad del dato no se declara en ninguna: una ubicación asignada ayer y una de hace tres meses se ven igual | 🟠, 🔴 si la pantalla afirma «al día» |
+| EA-U6 | U2, U3 | «Excedente», «cobertura», «presentación» y «rotación PEPS» no tienen definición en pantalla; dos están en un `title` | 🟠 |
+| EA-U7 | U1, U2, U3 | Sin `LoadState`: con la consulta caída, una ubicación sin productos y una que no cargó se ven iguales — el mismo defecto que ya costó en «Mi trabajo» (`[EA.1.6]`) | 🟠 |
+
+⛔ **Lo que la fuente no puede decir**: si los botones se salen de verdad en un teléfono de 430 px, qué cabe en la
+primera vista, el contraste de lo pintado, y si la gente entiende «excedente». Eso es la captura de nivel A, y
+**sin ella este frente no cierra**: lo que Edgar reportó el 8-dic lo encontró **mirando su teléfono**, no una
+compuerta.
+
+### Lo que este frente NO hace
+
+- **No rediseña el mapa.** Un rediseño entero es item de la fase **UB**, que es su dueña. Aquí se evalúa y se
+  propone por apartado.
+- **No toca el dato de ubicaciones** (asignaciones, tipos de ubicación, el croquis). Lo que una ficha encuentre
+  en C0–C2 se pasa a UB.
+- **No retipa una ubicación.** El hueco que apareció el 8-dic —no hay pantalla ni endpoint para cambiar el `tipo`
+  de una ubicación ya creada, y por eso BE021 se corrigió con un `UPDATE` a mano— es de UB, no de EA.
 
 ---
 
@@ -190,7 +288,7 @@ más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1
 
 | # | Decisión | Opciones | Recomendación |
 |---|---|---|---|
-| D1 | **Alcance** | (a) sólo el 13+13, como anexo de ICR · (b) fase transversal, primer frente el 13+13 | **(b)**: lo que pediste es un método para toda la suite. El frente 2 no abre hasta cerrar el 1, para no engordar el tablero (12 fases 🔨, 12 abiertas en 90 días y ninguna cerrada) |
+| D1 | **Alcance** | (a) sólo el 13+13, como anexo de ICR · (b) fase transversal, primer frente el 13+13 | ✅ **Firmada por Edgar el 2026-12-07: (b)**, al pedir que el frente «cómo se genera» ([anexo](FASE_EA_ANEXO_QUE_NOS_FALTA_PARA_GENERAR_BUENAS_INTERFACES_2026-12-07.md)) viva dentro de EA. Recomendación original: **(b)**: lo que pediste es un método para toda la suite. El frente 2 no abre hasta cerrar el 1, para no engordar el tablero (12 fases 🔨, 12 abiertas en 90 días y ninguna cerrada) |
 | D2 | **Qué cambia antes del simulacro** | (a) sólo los 🔴 · (b) 🔴 y 🟠 · (c) nada; todo después del 8 | ✅ **Firmada por Edgar el 2026-12-06: (a).** Recomendación original: **(a)**: un 🔴 en el simulacro contamina lo que se observa (si la pantalla miente, la gente se equivoca por ella y no por el método). 🟠 y 🟡 van después del 8, con lo que diga la hoja de observación. Un arreglo del lunes exige empujar, CI y soltar antes de la hora del simulacro |
 | D3 | **Quién firma y a qué grano** | por apartado · por pantalla | **Por pantalla**: la ficha es por apartado, pero Edgar firma una tabla de veredictos por superficie (cinco firmas, no 191). Corregir es tachar un veredicto y escribir el suyo |
 | D4 | **El instrumento de nivel A** | el arnés `e2e/inventario-fisico` sobre el bundle de producción · esperar al simulacro | **El arnés, esta noche y el lunes temprano**: ya existe, no levanta nada en local, no puede escribir en producción, y la revisión del 2-dic encontró tres 🔴 en una hora con el mismo enfoque. El simulacro es el nivel A+, no el primero |
@@ -200,6 +298,9 @@ más a la vista, el contraste de lo pintado, y si la gente entiende. Eso es EA.1
 | D9 | **El contador con la llave de «ver inventario» ve la existencia de Kepler** (S5-1, S5-2) | (a) quitarle esa llave al puesto de quien cuenta mientras dure el 13+13 · (b) poner el candado de ceguera (`NoContadorDelFolioGuard`) en todas las rutas que leen existencia · (c) las dos | **(a) para el 8, (b) después**: (a) es repartir permisos, no código, y cierra hoy la puerta; (b) toca muchas rutas que usan otras áreas y pide su prueba. Mientras, la Suite ya no lo lleva ahí sola |
 | D10 | **Contadores y recontadores asignados sin la llave de contar** (S5-3, S5-4) | (a) repartirla a los asignados antes del 8 · (b) que «Mi trabajo» pregunte por las asignaciones de todos | **(a)**: la regla 20 dice que un módulo no está entregado hasta que su permiso está repartido. (b) cuesta un 403 en la bitácora por cada persona que entra a la Suite |
 | D5 | **Dueño y cierre** | — | Dueño: Edgar (firma). Cierre del frente 1: los 🔴 antes del simulacro; las fichas completas y firmadas el **2026-12-11**, con lo observado el lunes y el martes. *La fecha la propone el PM a falta del dueño; el dueño la corrige* |
+| D11 | **Dueño y cierre del frente 2 (Ubicaciones)** | — | Dueño: **Edgar** (firma los veredictos), Claude levanta y mide. Cierre propuesto: **2026-12-19**, con U1 y U2 —las dos de teléfono— vistas en nivel A y con veredicto firmado; U3–U5 quedan como segunda tanda. *La fecha la propone el PM a falta de una del dueño; el dueño la corrige* |
+| D12 | ⛔ **El frente 1 sigue abierto y este plan decía que el 2 no abría hasta cerrarlo** (§4, «Frentes siguientes»; D1, el argumento de no engordar el tablero) | (a) los dos abiertos, con el 2 acotado a U1 y U2 · (b) cerrar o declarar el frente 1 primero · (c) pasar el frente 1 a ⏸️ | **(a), diciéndolo**: el frente 1 tiene tres items ⬜/🔨 (EA.1.2 capturas, EA.1.3 fichas firmadas, EA.1.4 hoja de observación) y lo que le falta es **la firma de Edgar**, no código; el frente 2 arranca con medición y no compite por esa firma hasta su propio veredicto. Lo que **no** vale es abrir el 2 y dejar de contar el 1: los dos van en el tablero |
+| D13 | **La veda del evento en vivo (regla 23) sobre Ubicaciones** | — | **Hoy no aplica, medido**: el único folio abierto es `INV-2026-00029` (sucursal 02), en `ready_to_reconcile`, con `freeze_movements = false` y última captura el 2026-12-08 15:46 — nadie está contando. ⛔ Pero **el próximo inventario no se puede medir**: `commercial.inventory_counts` no tiene fecha programada. **Pregunta a Edgar: ¿hay un inventario con fecha en los próximos 7 días?** Si lo hay, Ubicaciones es su universo y este frente no entra hasta después |
 
 ---
 
@@ -228,6 +329,16 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | EA.1.3 | Fichas y veredictos de S1–S5 | ⬜ | una tabla por superficie, firmada por Edgar |
 | EA.1.4 | Hoja de observación del simulacro | ⬜ | impresa el lunes |
 | EA.1.5 | Los 🔴 aceptados, arreglados y re-capturados | ✅ | EA-C1 y EA-C2 arreglados en código, cada uno con su prueba en rojo antes y verde después, y la prueba negativa del cableado de EA-C2 contra una base real. En prod desde el 2026-12-07 (`/api/health` sirve `9da07e9e5`). Re-capturados a 390 px con `e2e/inventario-fisico/ea-rojos.e2e.ts` (navegador de escritorio emulando teléfono, no un teléfono real) |
+### Frente 2 — Ubicaciones (§4d), abierto el 2026-12-09
+
+| # | Item | Estado | Evidencia |
+|---|---|---|---|
+| EA.4 | **El frente 2: el módulo Ubicaciones, apartado por apartado.** Abierto por Edgar el 2026-12-09, después del reporte del 8-dic | 🔨 | §4d: línea base medida (32 fallas de contrato, 7 de 10 superficies sin nada declarado para angosto, uso de teléfono medido por ruta) |
+| EA.4.1 | **Inventario de apartados de U1 y U2**, nivel C, con su control de conteo | ⬜ | una tabla por superficie, como `FASE_EA_INVENTARIO/` |
+| EA.4.2 | **Capturas de nivel A de U1 y U2** a 390 px y a **430 px** (el teléfono grande que el reporte del 8-dic nombró), claro y oscuro, con el teclado abierto, y su control | ⬜ | ⛔ El arnés de hoy (`e2e/inventario-fisico`) sólo sabe del 13+13: hace falta uno para Ubicaciones, o declarar por qué no |
+| EA.4.3 | **Fichas y veredictos de U1 y U2**, con los 🔴 primero; Edgar firma por superficie (D3) | ⬜ | una tabla de veredictos por superficie |
+| EA.4.4 | Los 🔴 aceptados, arreglados y **re-capturados** | ⬜ | cada uno con su prueba en rojo antes y verde después |
+| EA.4.5 | U3, U4 y U5: inventario, fichas y veredictos | ⬜ | segunda tanda, después de U1 y U2 |
 
 ---
 
@@ -238,6 +349,9 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | Firmar D1–D5 | Edgar | La fase no está abierta | Contestar la tabla de §6 |
 | Un 🔴 encontrado el lunes no cabe antes del simulacro | Edgar | Arreglar exige empujar, CI y soltar | Aceptarlo para el simulacro (y observarlo) o mover la hora |
 | La API simulada no reproduce un estado real | Claude | Sólo hay respuestas de prueba | Declararlo NO MEDIDO por estado; lo cubre la hoja de observación |
+| **No hay arnés de nivel A para Ubicaciones** | Claude | `e2e/inventario-fisico` está escrito para el 13+13; el frente 2 no tiene con qué ver sus pantallas | Extender el arnés a las rutas de Ubicaciones, o declarar el frente 2 NO MEDIDO en nivel A — que es justo lo que dejó pasar lo del 8-dic |
+| **Dos frentes abiertos a la vez** | Edgar | Este plan decía que el frente 2 no abría hasta cerrar el 1 | D12 |
+| **Un inventario con fecha en los próximos 7 días** | Edgar | Ubicaciones es el universo del ICR y la regla 23 pone veda | D13: la fecha no está en ninguna tabla; hay que preguntarla |
 
 ---
 
@@ -264,4 +378,15 @@ Toda la fase es C3. Lo que una ficha encuentre en C0–C2 se pasa a la fase due�
 | 2026-12-07 | Re-captura de nivel A a 390 px de los dos 🔴: correctos. Sale EA-C11 (🟠, el veredicto del panel empieza a media pantalla del teléfono), para después del simulacro | Claude |
 | 2026-12-07 | Recorrido por tarea, toque por toque, de las cinco superficies (§4c, fichas en `FASE_EA_FICHAS/`). 15 🔴: 12 arreglados en código con su prueba; 3 son de permisos y esperan D9 y D10. Sale D8 (deshacer en un anaquel cerrado) | Claude, pedido por Edgar |
 | 2026-12-07 | En prod `ead49942a` y re-capturado a 390 px. La re-captura encontró uno más: con la consulta del inventario caída, «Mi trabajo» seguía mandando a la existencia; arreglado (no se auto-entra) | Claude |
+| 2026-12-07 | En prod `0ad1973b6` (soltado sólo hasta ese commit: lo sellado encima era de otras sesiones y traía manifiestos de k3s). S1-7 y S1-8 vistos contra el bundle desplegado | Claude |
+| 2026-12-07 | Análisis del modo conteo (salidas, sin señal, batería), por agente: [ficha](FASE_EA_FICHAS/S1_MODO_CONTEO_OFFLINE_BATERIA.md), 2 🔴 y 12 🟠. R2 arreglado (`[EA.1.8]`) y el texto de R1; el resto, con las decisiones de Wake Lock, cargadores y congelar despliegues el martes, espera al PM | Claude, pedido por Edgar |
 | 2026-12-07 | Edgar señala el historial de conteo como «error gravísimo» y pide que cada elemento se evalúe por **qué muestra, por qué, si hace falta y de qué alcance**. Entran a la ficha las preguntas 5b–5d; S1-7 arreglado en código con su prueba (`[EA.1.7]`) | Claude, pedido por Edgar |
+| 2026-12-07 | Investigación «qué nos falta para generar buenas interfaces» ([anexo](FASE_EA_ANEXO_QUE_NOS_FALTA_PARA_GENERAR_BUENAS_INTERFACES_2026-12-07.md), `[EA.2]`). Edgar firma que viva dentro de EA (= D1 (b)) y pide arrancar A1 y A2: la hoja corta [`REGLAS_DE_INTERFAZ.md`](../../REGLAS_DE_INTERFAZ.md) y el [vocabulario](../../VOCABULARIO_DE_PANTALLA.md), en borrador, esperan su firma | Edgar · Claude |
+| 2026-12-07 | Edgar firma la hoja corta y el vocabulario (A1 y A2, `[EA.2.1]` `[EA.2.2]`), con los renglones que eran propuesta; la clave de producto (SKU u otra) sigue esperándolo | Edgar · Claude |
+| 2026-12-07 | Edgar decide que la clave de producto se llama SKU; el vocabulario queda completo (`[EA.2.6]`) | Edgar · Claude |
+| 2026-12-07 | A3: compuertas de texto que se ejecutan (`[EA.2.3]`): `check:texto` nueva (código interno, tablas, «ODS», aviso «Error», error crudo; 1,002 sellados), `check:voseo` conectado con trinquete (56) y `check:montos` lee el rótulo del teléfono (+106). Al push y al CI | Claude |
+| 2026-12-07 | A4: la ficha de pantalla en el commit (`[EA.2.4]`): las cinco preguntas de `diseno` §0b en todo commit que cambia una pantalla, o «no aplica» con su motivo. La frena el hook `commit-msg`, la avisa el push y la marca el CI desde `ci-green`. Línea base: 964 commits de pantalla desde el 2026-10-29, ninguno con ficha | Claude |
+| 2026-12-07 | B1: los tipos de pantalla (`[EA.2.7]`). La propuesta de seis se leyó contra 41 pantallas reales y no alcanzaba: quedaron siete (`bandeja`, `lista`, `detalle`, `captura`, `catalogo`, `tablero`, `piso`), con su anatomía en [`TIPOS_DE_PANTALLA.md`](../../TIPOS_DE_PANTALLA.md). Toda pantalla nueva declara el suyo (`check:tipo-pantalla`); las 342 de antes, en deuda. 15 de las 41 hacen el trabajo de dos o tres tipos. Edgar firma la lista (D2) | Edgar · Claude |
+| 2026-12-07 | A5: `check:pantalla` lee los tipos (`[EA.2.8]`). La tira de cifras y la edad del dato se exigen sólo donde el tipo las pide; la pieza que el tipo no lleva avisa, no frena, porque la mitad de los casos de hoy eran piezas que el tipo sí pide con otro nombre. Siete fallas de deuda dejan de existir | Claude |
+| 2026-12-08 | Edgar reporta, usando `/almacen/ubicaciones/asignacion` en su teléfono: lo recién agregado aparecía hasta abajo, la interfaz no se adapta a todo teléfono y hay botones que se salen de su lugar. Arreglado (`[UB.RF.42]` y `[UB.RF.43]`, en prod con `be9324b0a`), **sin validación visual** | Edgar · Claude |
+| 2026-12-09 | **Frente 2 abierto por Edgar** («inicialo»): el módulo Ubicaciones, 11 superficies. Línea base medida hoy (§4d): 32 fallas de contrato en 9 de 11, 7 de 10 superficies sin nada declarado para angosto, y el uso por ruta y dispositivo — la asignación se usa **más** en teléfono que en computadora, y `/almacen/inventory/ubicaciones`, la de más deuda de estilo, la usa **una** persona. El orden lo fija el uso. Esperan D11, D12 y D13 | Claude, pedido por Edgar |

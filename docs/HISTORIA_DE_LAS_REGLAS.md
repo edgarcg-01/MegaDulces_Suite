@@ -231,3 +231,104 @@ Después, para toda decisión visual/UI, leer [`DESIGN.md`](DESIGN.md). Un solo 
 Comparten: paleta Stone, sunset acción (`--action`), IA ember (mata morado `#8b5cf6` y azul `#2563EB`), dark **zinc `#111111` en Operations / espresso `#16130F` en Storefront** (mata `#000` puro), escala de radios. Tokens en [`libs/design-tokens/tokens.css`](libs/design-tokens/tokens.css) — **archivo único para las 3 apps**. No desviarse sin aprobación. En QA, marcar código que no respete `DESIGN.md`.
 
 Migración Operations (tokens.css): **pendiente de aprobación del diff** — plan documentado en sección "Plan de migración Operations" de `DESIGN.md`.
+
+---
+
+## Reglas 21–24 — «lo que se escribe obliga» (2026-12-08)
+
+> Agregadas la noche del primer inventario 13+13 real (La Piedad Abastos, folio `INV-2026-00027`), a
+> pedido de Edgar: *«necesito que sentemos un precedente hoy; necesitamos cambiar la forma de trabajar y
+> de ahora en adelante cada sesión aprenderá de nuestro error»*.
+
+**Cómo se ganaron.** El día del inventario aparecieron 26 errores (E1–E26) y salieron a producción
+22 commits del inventario con la gente contando, más 26 de otros temas. Al buscar la causa se encontró que
+**cada falla estaba escrita entre dos y cuatro días antes**:
+
+- un anexo del 4-dic, «por qué fallaron los inventarios y cómo el sistema nuevo no repite la falla»,
+  pedía un ensayo aprobado como candado de apertura y predecía que 27 de 28 contadores irían a recuento
+  completo;
+- los items de preparación del 6-dic decían que con las cuentas existentes no alcanzaba y que no se había
+  medido si el croquis correspondía al piso;
+- la tabla para decidir pieza por pieza quedó en borrador.
+
+Nada de eso frenó nada. La fase llegó al evento con 29 documentos (1.2 MB), 1,529 marcas ⛔/⭐ en el
+código del inventario y 2 de 24 items cerrados. De 18 commits de pantalla, 12 declararon algo sin ver o
+sin medir y salieron igual.
+
+**La lección de unidades** es el caso que muestra la regla 22. El factor del ERP coincide con el del
+catálogo en el 4.1 % de los casos, y eso estaba medido y escrito en los comentarios de «Contar», que lo
+cumplía: 16 de 3,116 capturas quedaron sin factor. «Recontar», construido un día después, sólo pedía la
+unidad base y fabricó diferencias falsas. El parche de esa noche para el tercer conteo repitió el olvido.
+
+**El mecanismo**, en una línea: generar es casi gratis para una sesión de Claude y poner atención es caro
+para una persona; sin un límite, lo importante se entierra, y una advertencia sin dueño ni consecuencia es
+un aviso, no un freno. Es la causa 3 de Yurécuaro («los controles avisaban en vez de frenar») viviendo en
+la forma de trabajar.
+
+Análisis completo: [bitácora del día](IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#por-qué-lo-escrito-no-frenó-nada--el-análisis-de-fondo). Mecanismo en el método: [`METODO_DE_TRABAJO.md` §5b](METODO_DE_TRABAJO.md).
+
+## 2026-12-09 — Las 26 reglas se funden en 16 leyes
+
+> Firmado por Edgar el 2026-12-09 (D1 y D2, ADR-134): *«vayamos generando la nueva forma de trabajar con todo lo
+> recopilado y aprendido»*. Las 16 leyes salen de dos fuentes: lo vivido en el proyecto (el primer 13+13 real, y
+> casos de Pagos, Caja, Cortes, Cobranza y Clientes) y dos investigaciones del 8 y el 9 de diciembre sobre cómo
+> trabajan los equipos que construyen software empresarial con agentes.
+
+**Por qué se fundieron.** `CLAUDE.md` llegó a 278 líneas y 54 KB, y la documentación de Claude Code pide menos de
+200 porque un archivo más largo baja el apego. Además, de las 26 reglas, las que no tenían un candado no frenaban
+nada: el mismo día que se escribieron, la batería del inventario contra base real llevaba roja dos días sin que
+nadie la leyera. Lo que la investigación encontró medido apunta igual: una regla escrita en Markdown funciona como
+consejo; lo que frena es un candado.
+
+**Qué no se perdió.**
+- Las reglas 1 a 9 conservan su número en «Nunca», porque el código las cita así (`bloquea-python.js`, regla 4;
+  `dev-destino.js`, regla 3).
+- Las reglas 10 a 26 están íntegras abajo, con sus cifras.
+- El texto completo de `CLAUDE.md` antes del cambio se lee con `git show 8e2743086:CLAUDE.md`.
+- La tabla de fases se mudó a `00_ROADMAP_FASES_DETALLE.md`, entre marcadores, y los scripts del PM la leen de ahí.
+
+| Regla de antes | Dónde quedó |
+|---|---|
+| 1 a 9 | «Nunca», con el mismo número |
+| 10 · nunca adivinar una fuente | ley 1 |
+| 11 · lo no medido se declara | ley 12, y «una advertencia frena o se firma» |
+| 12 · un gate sin prueba negativa es una intención | ley 16 |
+| 13 · un endpoint que escribe se prueba contra base real | ley 6 |
+| 14 · `NOT NULL` o PK: recorrer todos los caminos | ley 6 |
+| 15 · un commit que cambia un número lleva su medición | ley 16 |
+| 16 · un primitivo inventado va a `libs/` | ley 9 |
+| 17 · migraciones | «Modo de trabajo» |
+| 18 · tablas nuevas con `tenant_id` | ley 8 |
+| 19 · tracker y log al cerrar | «Tracking» |
+| 20 · un módulo se entrega con su permiso repartido | ley 8 |
+| 21 · una advertencia frena o se firma | «Antes de generar» |
+| 22 · una lección es estructura | ley 16 y método §A.3, paso 4 |
+| 23 · veda en un evento en vivo | «Nunca» 10 |
+| 24 · antes de generar, quién lo lee | «Antes de generar» |
+| 25 · con gente operando, no se interviene por fuera | «Nunca» 11 |
+| 26 · lo nuevo sobre lo viejo: listar lo heredado | método §A.3, paso 4 |
+
+### Las reglas 10 a 26, íntegras al 2026-12-09
+
+**Siempre, por default:**
+10. **Nunca adivinar una fuente de datos** — investigarla, contrastarla contra un hecho independiente y **probar la unidad**.
+11. **Lo que no se pudo medir se DECLARA** (`unknown`, `measured:false`, `NO MEDIDO`), **nunca se dibuja como cero ni como verde**.
+12. **Un gate sin prueba negativa es una intención**: rompelo a propósito una vez y verificá el rojo.
+13. **Un endpoint que ESCRIBE no está probado** hasta que una prueba lo ejerció contra base real, con el payload de la pantalla.
+14. **Al agregar una columna `NOT NULL` o cambiar una PK**: recorrer TODOS los caminos que insertan en esa tabla.
+15. **Un commit que cambia un número** no cierra sin la medición antes/después. Optimizar va **aparte** de cambiar alcance de negocio.
+16. **Un primitivo inventado en una fase no cierra la fase** (ADR-056): va a `libs/` o queda como deuda con nombre.
+17. **Migraciones**: se **generan** (`node scripts/nueva-migracion.js`), idempotentes, y en prod **una por una** (`apply-one-migration-prod.js`), nunca `migrate:latest`.
+18. **Tablas nuevas**: `tenant_id` UUID NOT NULL + audit fields. Naming snake_case, inglés salvo término de dominio.
+19. **Al cerrar un item**: actualizar `01_TRACKER_PROGRESO.md` y `03_LOG_REVISIONES.md` (⬜→🔨→🧪→🚀→✅), y ADR si hubo decisión.
+20. **Un módulo no está entregado** hasta que su permiso está **repartido** en prod, no sólo declarado en el enum.
+
+**Lo que se escribe obliga** (Edgar, 2026-12-08, después del primer 13+13 real: *«sentemos un precedente; de ahora en adelante cada sesión aprenderá de nuestro error»*):
+
+21. **Una advertencia FRENA o se FIRMA; «quedó documentado» no existe.** La regla 11 pide declarar lo no medido, pero declararlo no basta: todo «NO MEDIDO», «sin validación visual» o riesgo de algo que va a uso real se vuelve un **candado que frena**, o una **decisión de Edgar por escrito** que lo asume. *Cifra: cada falla del 13+13 del 8-dic estaba escrita 2–4 días antes (ensayo sin hacer, «con la gente que tiene cuenta no alcanza», «27 de 28 contadores a recuento completo»), y 12 de 18 commits de pantalla salieron declarando algo sin ver o sin medir (6, literalmente «sin validación visual»).*
+22. **Una lección es ESTRUCTURA o no está aprendida**: pieza compartida en `libs/`, candado o prueba con el caso real. Un comentario o un anexo no se hereda. **Antes de construir una pieza, buscá la lección ya escrita de su tema** y heredala. *Cifra: la lección de unidades (factor del ERP = catálogo en 4.1 %) vivía en comentarios de «Contar»; «Recontar», hecho un día después, sólo pedía la unidad base y fabricó diferencias falsas, y el parche de esa noche la repitió.*
+23. **Un evento en vivo (inventario, arranque con gente) tiene veda.** Desde 7 días antes no entra nada nuevo a su alcance; si 2 días antes no hay **ensayo con gente real aprobado con ese código**, se mueve la fecha o se recorta; el día del evento sólo sale el arreglo que se pidió, porque **cada push se despliega solo y reinicia la API**. *Cifra: el 8-dic entraron 22 commits del inventario y 26 ajenos con la gente contando, y la precaptura se diseñó la víspera.*
+24. **Antes de generar, quién lo va a leer y cuándo.** Generar es casi gratis y poner atención es caro: un documento nuevo sólo entra si **reemplaza o cierra** otro, cada fase tiene **una página** que el PM lee (estado, lo que frena, lo que decide), y el avance se mide en **items cerrados**, no en líneas escritas. *Cifra: la fase ICR llegó al inventario con 29 documentos (1.2 MB), 1,529 marcas ⛔/⭐ en el código del inventario y 2 de sus 24 items cerrados.*
+25. **Con gente operando, no se interviene por fuera del sistema**: ni datos, ni papeles, ni estados cambiados por la API o la base. Se usa una acción del sistema o se ensaya antes en una copia. *Cifra: el 8-dic, cambiar por la API a tres contadores a recontadores descartó sus capturas, canceló 136 recuentos y le abrió el folio a una persona ajena (E13, E14).*
+26. **Al montar algo nuevo sobre una pieza existente, se listan los comportamientos que hereda y se prueba la combinación.** *Cifra: 5 errores del 8-dic vivían en la frontera (el folio de prueba del 2-dic contra el candado del 6-dic; el «modo abierto» de junio debajo del 13+13; la precaptura en dos tiempos sobre la siembra de un tiempo).* El detalle, error por error: [el proceso detrás de cada error](docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#el-proceso-detrás-de-cada-error).
+

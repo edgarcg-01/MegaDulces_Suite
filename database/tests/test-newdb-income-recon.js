@@ -394,17 +394,18 @@ const n = (x) => Number(x ?? 0).toLocaleString('es-MX', { minimumFractionDigits:
         Number(cp.v) > 0
           ? `los libros fiscales declaran $${n(cp.v)} de ingreso en el ejercicio (último mes cargado: ${cp.ultimo})`
           : '⛔ la familia 4 de ContPAQi viene en cero: el testigo fiscal no está midiendo nada');
-      // El feed tiene umbral registrado en CRON_JOBS (warnH 5 / critH 12). Sin latido, el número
-      // puede ser viejo y verse igual de confiable.
+      // [CANON.7.9] La balanza es VISTA sobre la réplica `contpaqi_ods`: su edad es la de la última vuelta de la
+      // contabilidad, `contpaqi_replica_ct` (umbral en CRON_JOBS: warnH 0.5 / critH 2). Sin latido, el número puede
+      // ser viejo y verse igual de confiable.
       const [lat] = await q(
         `SELECT status, extract(epoch FROM (now() - last_finish)) / 3600 AS horas
-           FROM analytics.cron_runs WHERE job_key = 'feed_contpaqi-slow' ORDER BY last_finish DESC LIMIT 1`);
+           FROM analytics.cron_runs WHERE job_key = 'contpaqi_replica_ct' ORDER BY last_finish DESC LIMIT 1`);
       if (!lat) {
-        nm('el carril feed_contpaqi-slow no tiene latido: la edad de los libros no se puede declarar');
+        nm('la réplica de la contabilidad (contpaqi_replica_ct) no tiene latido: la edad de los libros no se puede declarar');
       } else {
-        chk(lat.status === 'ok' && Number(lat.horas) < 12,
-          `el carril que carga la balanza fiscal late ${Number(lat.horas).toFixed(1)} h atrás (${lat.status}); `
-          + 'umbral registrado 5 h warn / 12 h crítico');
+        chk(lat.status === 'ok' && Number(lat.horas) < 2,
+          `la réplica de la que sale la balanza fiscal late ${Number(lat.horas).toFixed(1)} h atrás (${lat.status}); `
+          + 'umbral registrado 0.5 h warn / 2 h crítico');
       }
     }
     // ⛔ EL LÍMITE, declarado y vigilado: no hay CFDI emitido, así que el casado factura por

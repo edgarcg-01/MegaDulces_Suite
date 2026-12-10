@@ -20,6 +20,7 @@ import {
   LOCATION_LEVEL_MAX,
   acomodarCara,
   caraColocada,
+  carasConAcomodoPropuesto,
   nombreDeCara,
   nombrePieza,
   plantaDeCaras,
@@ -27,6 +28,10 @@ import {
   rackFace,
   rackOpuesto,
   type CeldaDeLaPlanta,
+  type ActividadResponse,
+  type FixtureActivity,
+  TRAMOS_DE_ACTIVIDAD,
+  tramoDeActividad,
   type CroquisResponse,
   type CaraBody,
   type PiezaBody,
@@ -38,6 +43,7 @@ import {
   type LocationKind,
   type LocationZone,
   type RackFace,
+  type RetirarPiezaResult,
   type ProductLocationRow,
   type ProductLocationsList,
   type WarehouseFixture,
@@ -52,9 +58,13 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { UbicacionesCapturaComponent } from './ubicaciones-captura.component';
 import { UbicacionesCarretasComponent } from './ubicaciones-carretas.component';
-import { elegirAlmacen, guardarAlmacenPreferido, recordarRollo, rolloRecordado } from '../shared/almacen-preferido';
+import { almacenPreferido, elegirAlmacen, guardarAlmacenPreferido, rolloRecordado } from '../shared/almacen-preferido';
 import { AndenCartelComponent, type CartelUbicacion, type FormatoCartel } from '../anden/components/anden-cartel.component';
-import { ROLLOS_AMARILLOS, ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
+import { ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
+import { UbicacionesEtiquetasNivelComponent } from '../components/ubicaciones-etiquetas-nivel.component';
+import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-tipo-inventario.component';
+import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
+import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 /** Estado de un rack en el mapa: el más urgente de sus niveles. */
 export type EstadoRack = 'bloqueada' | 'contenido' | 'activa' | 'baja' | 'vacio';
@@ -103,6 +113,8 @@ interface CaraDibujable {
   nombre: string;
   frente: Fila | null;
   pasillo: string | null;
+  /** `[UB.CR.3.8]` Qué mueble es. Un anaquel y una cabecera no se dibujan igual porque no lo son. */
+  tipo: FixtureKind;
 }
 
 /** Un mueble del croquis: una o dos caras en la misma celda, espalda con espalda. */
@@ -111,6 +123,8 @@ interface MuebleDibujable {
 
   caras: CaraDibujable[];
   aria: string;
+  /** `[UB.CR.3.8]` El tipo del mueble: la forma que lo dibuja. */
+  tipo: FixtureKind;
 }
 
 interface RenglonDibujable {
@@ -174,11 +188,69 @@ export function nombresDeCarasSinLugar(
  * Lo que no tiene formato nuevo (códigos libres del Andén, como `R-12`) no se esconde: se lista
  * aparte como "código libre", porque sigue existiendo y puede tener mercancía.
  */
+/**
+ * Un codigo completo mide 5: zona, pasillo, dos de rack y uno de nivel (`[TB][A-Z][01-99][1-9]`).
+ */
+const LARGO_DE_UN_CODIGO = 5;
+
+/**
+ * `[UB.CR.4.5]` Lo que un rack dice cuando el piso se pinta por trabajo. Devuelve **las dos cosas a
+ * la vez**: el numero que se ve y lo que el lector anuncia.
+ *
+ * ⛔ El color NO es el unico portador. Cada cuadro lleva su numero de visitas al dia, asi que en
+ * Alto Contraste —donde el degradado se pierde— la cifra sigue ahi. Y lo que no se midio dice «—»,
+ * nunca cero: un rack sin productos ubicados no es un rack que no se vende (regla 19).
+ */
+export function loQueDiceUnRack(
+  a: { visitas_90d: number; productos: number } | undefined,
+  dias: number,
+): { num: string; aria: string; medido: boolean } {
+  if (!a || !a.productos || !Number.isFinite(dias) || dias <= 0) {
+    return { num: '—', aria: 'sin productos ubicados, no se midió', medido: false };
+  }
+  const porDia = a.visitas_90d / dias;
+  // Menos de una al dia se dice «<1» y no «0»: cero visitas con productos ubicados SI es cero, y
+  // esa diferencia es la que decide si un mueble se mueve de lugar.
+  const num = a.visitas_90d === 0 ? '0' : porDia < 1 ? '<1' : String(Math.round(porDia));
+  const veces = a.visitas_90d === 0 ? 'ninguna venta' : `${num} ventas al día`;
+  return { num, aria: `${veces} en ${dias} días`, medido: true };
+}
+
+/**
+ * `[UB.CR.3.16]` Lo que el lector de pantalla ANUNCIA, que no es lo mismo que lo que se ve. La
+ * ayuda del campo se lee con el campo (`aria-describedby`); si ademas fuera region viva, el lector
+ * la diria en CADA tecla -- cinco veces por codigo, cuatro de ellas sobre un codigo a medias.
+ * Antes de que el codigo este completo no hay veredicto que decir.
+ */
+export function loQueSeAnuncia(codigo: string, ayuda: string): string {
+  return codigo.trim().length >= LARGO_DE_UN_CODIGO ? ayuda : '';
+}
+
+/**
+ * `[UB.CR.3.18]` Si hay algo tecleado y sin guardar, cerrar el panel o saltar a otro mueble no lo
+ * tira solo: se pregunta una vez. Sin panel abierto no hay nada que perder.
+ */
+/**
+ * `[UB.CR.3.19]` Lo que se dice despues de retirar un mueble. Las ubicaciones DADAS DE BAJA que
+ * colgaban de el no estorban, pero se declaran: si no se nombran, nadie sabe que quedaron ahi.
+ */
+export function textoDeRetiro(r: RetirarPiezaResult): string {
+  const caras = r.caras === 1 ? '1 cara' : r.caras + ' caras';
+  const baja = r.ubicaciones_de_baja
+    ? ' Seguían colgando de él ' + r.ubicaciones_de_baja + ' ubicación(es) dadas de baja, que no se tocaron.'
+    : '';
+  return r.nombre + ' salió del croquis con sus ' + caras + '.' + baja;
+}
+
+export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean): boolean {
+  return panelAbierto && Object.keys(borrador).length > 0;
+}
+
 @Component({
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -195,7 +267,8 @@ export function nombresDeCarasSinLugar(
           @if (data()?.warehouse && !enCaptura() && !enCarretas()) {
             <!-- [UB.RF.10] Carteles para pegar en el rack: uno, un rack, un pasillo o toda la zona. -->
             <!-- [UB.RF.12] En tienda son etiquetas chicas para el canto del anaquel (un cartel le quita vista al producto). -->
-            <button pButton type="button" class="p-button-sm p-button-outlined" [attr.aria-pressed]="imprimirAbierto()" (click)="abrirImpresion()"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">{{ zona() === 'T' ? 'Imprimir etiquetas' : 'Imprimir carteles' }}</span></button>
+            <!-- [ICR.Z.P2] Abre «Etiquetas de nivel»: una por nivel de cada anaquel, para el conteo por nivel. -->
+            <button pButton type="button" class="p-button-sm p-button-outlined" [attr.aria-pressed]="imprimirAbierto()" (click)="abrirImpresion()"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">Imprimir etiquetas</span></button>
           }
           @if (puedeGestionar() && data()?.warehouse) {
             @if (enCaptura()) {
@@ -203,6 +276,10 @@ export function nombresDeCarasSinLugar(
             } @else {
               <button pButton type="button" class="p-button-sm" (click)="verCaptura(true)"><span class="p-button-icon pi pi-table" aria-hidden="true"></span><span class="p-button-label">Captura masiva</span></button>
             }
+          }
+          <!-- [ICR.Z0.2] La revisión del mapa contra el piso, antes del conteo total. -->
+          @if (data()?.warehouse && puedeRevisar() && !enCaptura() && !enCarretas() && !enRevision()) {
+            <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verRevision(true)"><span class="p-button-icon pi pi-check-square" aria-hidden="true"></span><span class="p-button-label">Revisar el mapa</span></button>
           }
           <!-- [GP.11.5] Carretas y carritos: el mismo catálogo, su propia vista. -->
           @if (data()?.warehouse && !enCaptura()) {
@@ -252,24 +329,19 @@ export function nombresDeCarasSinLugar(
               <app-anden-cartel [ubicaciones]="carteles()" [formato]="formatoCartel()" [rollo]="rolloCartel()" (cerrar)="cerrarImpresion()" />
             </section>
           } @else if (imprimirAbierto() && !enCaptura()) {
-            <section class="ub-block ub-step ub-imprimir" aria-labelledby="ub-h-imp">
-              <h3 id="ub-h-imp">Imprimir · {{ zona() === 'B' ? 'bodega' : 'tienda' }}</h3>
-              @if (pasillosCartel().length) {
-                <app-segmented [options]="formatosCartel" [value]="opcionCartel()" (valueChange)="pickFormato($any($event))" ariaLabel="Tamaño del papel" />
-                <app-segmented [options]="pasillosCartel()" [value]="pasilloCartel()" (valueChange)="pasilloCartel.set($any($event))" ariaLabel="Pasillo" />
-                <p class="ub-hint">{{ formatoCartel() === 'etiqueta' ? 'Etiquetas en la TSC TE200, rollo amarillo de ' + medidaRollo().cm + '.' : 'Salen dos por hoja carta; se recorta por la línea punteada.' }} Para uno solo o un rack, tócalo en el mapa.</p>
-                <div class="ub-acts">
-                  <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" (click)="cerrarImpresion()"><span class="p-button-label">Cancelar</span></button>
-                  <button pButton type="button" class="p-button-sm" (click)="verCarteles({ pasillo: pasilloCartel() === '*' ? null : pasilloCartel() })"><span class="p-button-label">Ver {{ cuentaCartel() }} {{ nombreCartel(cuentaCartel()) }}</span></button>
-                </div>
-              } @else {
-                <p class="ub-hint">No hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} dadas de alta: no hay nada que imprimir.</p>
-              }
+            <!-- [ICR.Z.P2] Etiquetas de nivel: uno o varios anaqueles (o todos los de la zona), sólo las que
+                 faltan, en rollo o en hoja carta; se anota qué salió. Reemplaza el panel de alcance de UB.RF.10
+                 (zona/pasillo + rollo/cartel); el cartel de media carta de un nivel o un rack sigue en el mapa. -->
+            <section class="ub-block ub-imprimir">
+              <app-ubicaciones-etiquetas-nivel [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" [zonaInicial]="zona()" (cerrar)="cerrarImpresion()" />
             </section>
           }
 
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
+          } @else if (enRevision()) {
+            <app-ubicaciones-revision-mapa [warehouseId]="d.warehouse.id" [puedeRevisar]="puedeRevisar()" [puedeDarDeBaja]="puedeGestionar()"
+              (cerrar)="verRevision(false)" (imprimir)="imprimirDesdeRevision()" (cambioElMapa)="reload()" />
           } @else if (enCarretas()) {
             <app-ubicaciones-carretas [warehouse]="d.warehouse" [puedeGestionar]="puedeGestionar()" [puedeCoordinar]="puedeCoordinar()" />
           } @else {
@@ -340,7 +412,7 @@ export function nombresDeCarasSinLugar(
                     }
                     <button type="button" class="ub-ac-sacar" [disabled]="!tomada() || guardandoAcomodo()"
                       aria-label="Sacar de la planta la cara que tienes en la mano"
-                      (dragover)="$event.preventDefault()" (drop)="soltarCara(null, null, null)" (click)="soltarCara(null, null, null)">sacar de la planta</button>
+                      (dragover)="$event.preventDefault()" (drop)="soltarCara(null, null, null)" (click)="soltarCara(null, null, null)">Sacar de la planta</button>
                   </div>
                   <!-- [UB.PL.12] El panel donde se contesta TODO lo que antes decidía el código:
                        qué es este mueble, cómo se llama, cuántas caras tiene y qué racks lleva cada
@@ -349,8 +421,18 @@ export function nombresDeCarasSinLugar(
                     <div class="ub-ac-config" role="group" [attr.aria-label]="'Configurar ' + nombrePiezaDe(p)">
                       <div class="ub-ac-cfg-head">
                         <h3 class="ub-ph">{{ nombrePiezaDe(p) }}</h3>
-                        <button type="button" class="ub-ac-sacar" (click)="piezaEnMano.set(null)">cerrar</button>
+                        <button type="button" class="ub-ac-sacar" (click)="cerrarPieza()">Cerrar</button>
                       </div>
+                      <!-- [UB.CR.3.18] Cerrar el panel, o tocar otro mueble, tiraba el nombre o los
+                           racks que alguien acababa de teclear, sin avisar y sin manera de volver. -->
+                      @if (descarteEnDuda()) {
+                        <p class="ub-note ub-falta" role="alert">
+                          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                          <span>Tienes cambios sin guardar en este mueble.</span>
+                          <button pButton type="button" class="p-button-sm" (click)="seguirEditando()"><span class="p-button-label">Seguir editando</span></button>
+                          <button pButton type="button" class="p-button-sm p-button-text" (click)="descartarBorrador()"><span class="p-button-label">Descartar cambios</span></button>
+                        </p>
+                      }
                       <div class="ub-ac-cfg-fila">
                         <label class="ub-ac-cfg-campo"><span>Nombre</span>
                           <input pInputText type="text" [ngModel]="p.label ?? ''" (ngModelChange)="borradorPieza.set({ ...borradorPieza(), label: $any($event) })" placeholder="Refrigerados, Caja 3…" />
@@ -384,13 +466,29 @@ export function nombresDeCarasSinLugar(
                           <span class="ub-ac-cfg-cuenta num">{{ cuantosRacks(c, p.racks) }}</span>
                           <span class="ub-ac-cfg-lugar">{{ c.fila ? 'en la planta' : 'sin lugar' }}</span>
                           @if (carasDe(p.id).length > 1) {
-                            <button type="button" class="ub-ac-sacar" [disabled]="guardandoCfg()" (click)="quitarCara(c.id)" [attr.aria-label]="'Quitar ' + nombreDeId(c.id)">quitar</button>
+                            <button type="button" class="ub-ac-sacar" [disabled]="guardandoCfg()" (click)="quitarCara(c.id)" [attr.aria-label]="'Quitar ' + nombreDeId(c.id)">Quitar la cara</button>
                           }
                         </div>
                       }
                       <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg() || carasDe(p.id).length >= 4" (click)="agregarCara(p.id)"><span class="p-button-label">Agregar una cara</span></button>
                       <p class="ub-hint">Un mueble entre dos pasillos lleva dos caras, una para cada corredor. Una isla puede tener cuatro. Un refrigerador o una caja llevan una que no guarda nada.</p>
                       @if (cfgErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
+                      <!-- [UB.CR.3.19] Retirar el mueble del croquis. El servidor lo construyo en
+                           [UB.VN.5] y la pantalla no tenia como llamarlo, asi que un mueble mal
+                           armado se quedaba ahi para siempre. Va al final, lejos de Guardar, y
+                           pregunta antes: lo destructivo nunca es el boton principal. -->
+                      <div class="ub-ac-retiro">
+                        @if (retiroEnDuda()) {
+                          <p class="ub-note ub-falta" role="alert">
+                            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                            <span>Se retira {{ nombrePiezaDe(p) }} del croquis con sus {{ carasDe(p.id).length }} cara(s). Los códigos que ya existen no se tocan.</span>
+                            <button pButton type="button" class="p-button-sm" [disabled]="guardandoCfg()" (click)="retiroEnDuda.set(false)"><span class="p-button-label">Cancelar</span></button>
+                            <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg()" (click)="retirarPieza(p.id)"><span class="p-button-label">Retirar</span></button>
+                          </p>
+                        } @else {
+                          <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg()" (click)="retiroEnDuda.set(true)"><span class="p-button-label">Retirar del croquis</span></button>
+                        }
+                      </div>
                     </div>
                   }
 
@@ -404,26 +502,85 @@ export function nombresDeCarasSinLugar(
                    y cada cara trae los racks de SU letra. El corredor no es una pieza: es el aire
                    entre dos renglones, y se rotula con las letras que lo tocan. -->
               @if (!acomodando() && hayCroquis()) {
-                <div class="ub-croquis" role="group" aria-label="Croquis de la sucursal: flechas para moverse, Enter para ver el rack">
+                <!-- [UB.CR.3.7] Un croquis que nadie acomodó se dibuja igual, y dice que es una
+                     propuesta: un dibujo propuesto que se presente como el real es una afirmación
+                     que nadie hizo (ADR-056). -->
+                @if (croquisPropuesto()) {
+                  <p class="ub-propuesto" role="note">
+                    <i class="pi pi-info-circle" aria-hidden="true"></i>
+                    <span>Acomodo propuesto: los pasillos en orden. Acomódalo para dejar el de {{ data()?.warehouse?.name }}.</span>
+                  </p>
+                }
+                <!-- ⛔ [UB.CR.3.11] El rótulo decía «flechas para moverse» y el croquis NO tiene
+                     (keydown): quien usa lector recibía una instrucción falsa. Las flechas viven
+                     en el mapa de pasillos de abajo, y eso es lo que dice ahora. -->
+                <!-- [UB.CR.4.6] Qué pinta el piso. Dos opciones, no un menú: lo que se ve es el
+                     estado de cada ubicación o cuánto se trabaja cada rack. -->
+                <div class="ub-capas">
+                  <div class="ub-capa-sw" role="group" aria-label="Qué pinta el croquis">
+                    <button type="button" [class.on]="capa() === 'estado'" [attr.aria-pressed]="capa() === 'estado'"
+                      (click)="verCapa('estado')">Estado</button>
+                    <button type="button" [class.on]="capa() === 'trabajo'" [attr.aria-pressed]="capa() === 'trabajo'"
+                      (click)="verCapa('trabajo')">Cuánto se trabaja</button>
+                  </div>
+                  @if (capa() === 'trabajo') {
+                    @if (actividadCargando()) {
+                      <span class="ub-hint">Midiendo…</span>
+                    } @else if (actividad(); as act) {
+                      <div class="ub-leyenda ub-leyenda-trabajo">
+                        <span class="ub-leyenda-t">Ventas al día, últimos {{ act.dias }} días</span>
+                        @for (l of leyendaTrabajo(); track l.tramo) {
+                          <span class="ub-leyenda-i"><i class="ub-sw ub-t{{ l.tramo }}" aria-hidden="true"></i>{{ l.label }} <span class="num">{{ l.n }}</span></span>
+                        }
+                        @if (trabajoSinMedir() > 0) {
+                          <span class="ub-leyenda-i"><i class="ub-sw ub-tsin" aria-hidden="true"></i>sin productos ubicados, no se midió <span class="num">{{ trabajoSinMedir() }}</span></span>
+                        }
+                      </div>
+                      @if (trabajoMezclado(); as aviso) {
+                        <p class="ub-hint ub-mezcla"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ aviso }}</span></p>
+                      }
+                    }
+                  }
+                </div>
+                <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" role="group" aria-label="Croquis de la sucursal: toca un rack para ver sus niveles">
                   @for (renglon of croquisDibujable(); track renglon.fila; let ri = $index) {
                     @if (ri > 0) {
                       <div class="ub-via" aria-hidden="true"><span>{{ renglon.corredor || 'corredor' }}</span></div>
                     }
                     <div class="ub-cro-fila">
                       @for (m of renglon.muebles; track m.columna) {
-                        <section class="ub-mueble" [class.doble]="m.caras.length > 1" [attr.aria-label]="m.aria">
+                        <!-- [UB.CR.3.8] Cada mueble con la forma de lo que es: un anaquel largo no
+                             se lee igual que una cabecera, una isla o una caja, y hasta hoy los
+                             cuatro se dibujaban idénticos. La forma dice QUÉ es; el relleno de los
+                             cuadros dice cómo le va. Son dos canales distintos y no compiten. -->
+                        <section class="ub-mueble ub-m-{{ m.tipo }}" [class.doble]="m.caras.length > 1" [attr.aria-label]="m.aria">
                           @for (cara of m.caras; track cara.id) {
                             <div class="ub-cara-bloque">
                               <h3 class="ub-ph">{{ cara.nombre }}</h3>
                               @if (cara.frente; as fr) {
-                                <div class="ub-frente">
+                                <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
+                                     .ub-corredor, que vive dentro de la rejilla de pasillos. El
+                                     croquis consumía la misma regla sin tener quién se la diera, así
+                                     que grid-template-columns caía a none y **el anaquel se
+                                     dibujaba en una columna vertical**. La forma del mueble la decide
+                                     esta rejilla: sin esto, [UB.CR.3.8] dibuja siluetas de algo que
+                                     no es un anaquel. -->
+                                <div class="ub-frente" [style.--ub-cols]="fr.celdas.length">
                                   <div class="ub-nums">@for (c of fr.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
                                   <div class="ub-celdas">
                                     @for (c of fr.celdas; track c.rack) {
-                                      <button type="button" class="ub-cell ub-c-{{ c.estado }}" [class.sel]="selKey() === fr.pasillo + c.rack"
-                                        [attr.aria-label]="c.aria" [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
+                                      <button type="button"
+                                        [class.sel]="selKey() === fr.pasillo + c.rack"
+                                        [class]="capa() === 'trabajo' ? 'ub-cell ub-trab ub-t' + tramoRack(fr.pasillo, c.rack) : 'ub-cell ub-c-' + c.estado"
+                                        [attr.aria-label]="capa() === 'trabajo' ? c.aria + ', ' + diceRack(fr.pasillo, c.rack).aria : c.aria"
+                                        [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
                                         (click)="pickRack(fr.pasillo, c, fr.fi, 0)">
-                                        @if (c.estado === 'bloqueada') { <i class="pi pi-ban" aria-hidden="true"></i> }
+                                        <!-- ⛔ [UB.CR.4.6] Con la capa de trabajo, el numero va SIEMPRE:
+                                             es lo que sobrevive en Alto Contraste, donde el degradado no. -->
+                                        @if (capa() === 'trabajo') {
+                                          <span class="ub-cell-n num" [class.sin]="!diceRack(fr.pasillo, c.rack).medido" aria-hidden="true">{{ diceRack(fr.pasillo, c.rack).num }}</span>
+                                        }
+                                        @else if (c.estado === 'bloqueada') { <i class="pi pi-ban" aria-hidden="true"></i> }
                                         @else if (c.estado === 'contenido') { <i class="pi pi-box" aria-hidden="true"></i> }
                                         @else if (c.productos) { <span class="ub-cell-n num" aria-hidden="true">{{ c.productos }}</span> }
                                         @else if (c.estado === 'baja') { <i class="pi pi-minus" aria-hidden="true"></i> }
@@ -486,7 +643,11 @@ export function nombresDeCarasSinLugar(
                 <!-- [UB.PL] La salida para que el mapa deje de ser una rejilla: se arma de lo que YA
                      existe, sin recapturar ni borrar nada. -->
                 @if (puedeGestionar()) {
-                  @if (!piezasDeZona().length) {
+                  <!-- ⛔ [UB.CR.3.10] Con el croquis sin leer no se afirma nada del almacén: lo que se
+                       sabe es que no se pudo leer, y eso ya lo dice croquisErr. Ofrecer aquí un
+                       botón que ESCRIBE sobre esa afirmación falsa es cómo alguien derivaría piezas
+                       sobre un almacén que ya las tenía. -->
+                  @if (!piezasDeZona().length && !croquisErr()) {
                     <p class="ub-note">
                       <i class="pi pi-info-circle" aria-hidden="true"></i>
                       <span>Este mapa dibuja todo como pasillos. Si {{ data()?.warehouse?.name }} tiene cabeceras, islas o cajas, el croquis las muestra como son.</span>
@@ -507,7 +668,9 @@ export function nombresDeCarasSinLugar(
                     }
                     <p class="ub-note">
                       <i class="pi pi-th-large" aria-hidden="true"></i>
-                      <span>{{ acomodando() ? 'Acomodando la planta: dónde está cada mueble.' : 'El croquis dibuja la tienda como es, cuando cada pieza tiene su lugar.' }}</span>
+                      <!-- [UB.CR.3.7] Ya no dice «cuando cada pieza tiene su lugar»: con la propuesta
+                           dibujada eso afirmaba lo contrario de lo que se está viendo. -->
+                      <span>{{ acomodando() ? 'Acomodando la planta: dónde está cada mueble.' : (croquisPropuesto() ? 'Acomódalo una vez y el croquis queda como es la tienda.' : 'El croquis dibuja la tienda como es.') }}</span>
                       <button pButton type="button" class="p-button-sm" [class.p-button-text]="!acomodando()" (click)="acomodando.set(!acomodando()); tomada.set(null)"><span class="p-button-label">{{ acomodando() ? 'Listo' : 'Acomodar el croquis' }}</span></button>
                     </p>
                   }
@@ -515,13 +678,17 @@ export function nombresDeCarasSinLugar(
                 <!-- [UB.PL.10] El botón hace trabajo real y tiene que DECIRLO. Este aviso vive FUERA
                      del bloque del croquis a propósito: las piezas nacen sin lugar, así que adentro era
                      una rama muerta — se armaban 8 piezas y la pantalla quedaba idéntica. -->
-                @if (!acomodando() && carasSinLugar().length) {
-                  <p class="ub-hint" role="status"><b>{{ carasSinLugar().length }}</b> caras sin lugar todavía: {{ nombresSinLugar() }}. Falta acomodarlas en el croquis.</p>
+                <!-- [UB.CR.3.7] Mira las que el DIBUJO no puso, no las que nadie acomodó: con la
+                     propuesta en pantalla, decir «falta acomodarla» de un mueble que se está viendo
+                     es contradecirse en el mismo renglón. -->
+                @if (!acomodando() && carasSinDibujar().length) {
+                  <p class="ub-hint" role="status"><b>{{ carasSinDibujar().length }}</b> caras sin lugar todavía: {{ nombresSinDibujar() }}. Falta acomodarlas en el croquis.</p>
                 }
+                @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
                 @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                 <p class="ub-hint">Cada pasillo tiene dos frentes, uno a cada lado del corredor: los racks <b>nones</b> de un lado y los <b>pares</b> del otro, así que el <b class="num">{{ dos(1) }}</b> queda enfrente del <b class="num">{{ dos(2) }}</b>. El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
               } @else {
-                <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.code }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
+                <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.name }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
               }
             </section>
 
@@ -548,6 +715,12 @@ export function nombresDeCarasSinLugar(
                         </li>
                       }
                     </ul>
+
+                    <!-- [ICR.Z1.7] Qué es este rack para el inventario: un toque por rack, nivel o pasillo. -->
+                    @if (data()?.warehouse; as w) {
+                      <app-ubicaciones-tipo-inventario class="ub-ti" [warehouseId]="w.id" [zona]="zona()" [pasillo]="s.pasillo" [rack]="s.celda.rack"
+                        [niveles]="s.celda.niveles" [ubicaciones]="data()?.ubicaciones ?? []" [puedeGestionar]="puedeGestionar()" (cambio)="reload()" />
+                    }
 
                     <!--
                       [UB.RF.30] Los productos que YA están en este rack, acá mismo. Antes el mapa
@@ -588,7 +761,10 @@ export function nombresDeCarasSinLugar(
                               </li>
                             }
                           </ul>
-                          @if (pr.filas.length < pr.total) {
+                          @if (topeDelRack(); as t) {
+                            <!-- [UB.VN.7] El tope se dice con palabras, no sólo con un botón de escape:
+                                 es la misma frase que usan Contenido y Asignación, de la misma función. -->
+                            <p class="ub-sub">{{ t }}</p>
                             <button pButton type="button" class="p-button-sm p-button-text" (click)="verAsignacion()"><span class="p-button-label">Ver los {{ pr.total }} en Asignación</span></button>
                           }
                         } @else {
@@ -615,7 +791,12 @@ export function nombresDeCarasSinLugar(
                   <label class="ub-field" for="ub-code">Código
                     <input pInputText id="ub-code" name="code" class="mono" autocomplete="off" [ngModel]="codigo()" (ngModelChange)="onCodigo($event)" placeholder="BA053" maxlength="12" [attr.aria-invalid]="codigo() && !parsed().ok" aria-describedby="ub-code-help" />
                   </label>
-                  <span id="ub-code-help" class="ub-sub" [class.ub-bad]="codigo() && !parsed().ok" aria-live="polite">{{ ayudaCodigo() }}</span>
+                  <span id="ub-code-help" class="ub-sub" [class.ub-bad]="codigo() && !parsed().ok">{{ ayudaCodigo() }}</span>
+                  <!-- [UB.CR.3.16] La ayuda se LEE con el campo (aria-describedby). Si ademas es
+                       region viva, el lector la dice en CADA tecla: cinco veces por codigo, cuatro
+                       de ellas sobre un codigo a medias. Aqui solo se anuncia el veredicto, cuando
+                       el codigo ya esta completo. -->
+                  <span class="sr-only" role="status" aria-live="polite">{{ avisoCodigo() }}</span>
                   <label class="ub-field" for="ub-tipo">Tipo
                     <p-select inputId="ub-tipo" [options]="tipos" optionLabel="label" optionValue="key" [ngModel]="tipo()" (onChange)="tipo.set($event.value)" appendTo="body" placeholder="Sin tipo" [showClear]="true" />
                   </label>
@@ -671,6 +852,10 @@ export function nombresDeCarasSinLugar(
     .ub-sw { display:inline-flex; align-items:center; justify-content:center; width:1rem; height:1rem; border-radius:3px; }
     .ub-sw .pi { font-size:var(--fs-nano); }
     .ub-grid-wrap { overflow-x:auto; padding:.75rem .85rem .25rem; display:flex; flex-direction:column; gap:var(--sp-5); }
+    /* ⛔ [UB.CR.3.12] Sin esto, el [hidden] del mapa NO esconde nada: el display:flex de arriba
+       es de autor y le gana al [hidden] { display:none } del navegador. La rejilla seguía pintada
+       debajo del editor de planta, con sus racks clicables, todo el rato que alguien acomodaba. */
+    .ub-grid-wrap[hidden] { display:none; }
     /* [UB.PL] El croquis: los renglones de la tienda, y en cada uno sus piezas de izquierda a
        derecha. Se agrupa con ESPACIO; el borde de 1px es lo unico que delimita cada mueble. */
     /* [UB.PL.11] La planta mientras se acomoda: celdas con dos lados, y el corredor entre renglones. */
@@ -698,6 +883,7 @@ export function nombresDeCarasSinLugar(
     .ub-ac-hueco { min-height:1.6rem; border:1px dashed transparent; border-radius:var(--r-sm); background:none; padding:0; }
     .ub-ac-hueco:not(:disabled) { border-color:var(--action); background:color-mix(in srgb, var(--action) 12%, transparent); cursor:pointer; }
     .ub-ac-hueco:not(:disabled):hover { background:color-mix(in srgb, var(--action) 28%, transparent); }
+    .ub-ac-retiro { margin-top:var(--sp-3); padding-top:var(--sp-2); border-top:1px solid var(--border-color); }
     .ub-ac-bandeja { display:flex; flex-direction:column; gap:var(--sp-2); padding:.5rem .3rem 0; border-top:1px solid var(--border-color); }
     .ub-ac-chips { display:flex; flex-wrap:wrap; gap:.35rem; }
     .ub-ac-sacar { width:auto; padding:.3rem .6rem; font:inherit; font-size:var(--fs-xs); color:var(--text-muted); align-self:flex-start;
@@ -728,7 +914,54 @@ export function nombresDeCarasSinLugar(
     .ub-croquis { display:flex; flex-direction:column; gap:var(--sp-3); padding:.75rem .85rem .25rem; overflow-x:auto; }
     .ub-cro-fila { display:flex; gap:var(--sp-3); align-items:flex-start; min-width:min-content; }
     .ub-mueble { display:flex; flex-direction:column; gap:.3rem; padding:.35rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
-    .ub-mueble.doble { border-color:var(--action); }
+    /* [UB.CR.3.8] La FORMA dice qué mueble es; el relleno de los cuadros dice cómo le va. Son dos
+       canales y no compiten: ningún tipo se distingue por color. El anaquel de pasillo es el caso
+       base —el mueble largo de esquinas rectas— y los demás se apartan de él. */
+    .ub-m-anaquel { border-radius:var(--r-sm); }
+    /* [UB.CR.3.14] Medido con la formula de WCAG sobre los tokens: --border-color da 1.27:1 en claro
+       y 1.19:1 en oscuro contra la tarjeta. Sirve para separar, no para DECIR. Estos tres trazos si
+       dicen (dos caras, no guarda codigos con mercancia, acomodo propuesto), asi que pasan a
+       --text-faint: 5.28:1 en claro y 5.25:1 en oscuro, arriba del 3:1 que pide un objeto que porta
+       informacion. Control del instrumento: negro sobre blanco 21.00 y #777 sobre blanco 4.48. */
+    .ub-m-anaquel.doble { border-left:3px solid var(--text-faint); border-right:3px solid var(--text-faint); }
+    /* Una cabecera es la punta de un anaquel: una sola cara, redondeada por el lado que da al paso. */
+    .ub-m-cabecera { border-radius:var(--r-sm) var(--r-2xl) var(--r-2xl) var(--r-sm); }
+    /* Una isla se rodea por los cuatro lados. */
+    .ub-m-isla { border-radius:var(--r-2xl); }
+    /* Caja y mostrador están en el croquis para ubicarse y NO guardan mercancía con código. */
+    .ub-m-caja, .ub-m-mostrador { border-style:dashed; border-color:var(--text-faint); background:var(--surface-ground); }
+    /* [UB.CR.3.7] Lo propuesto se ve propuesto: un marco punteado alrededor de TODO el dibujo. ⛔ No
+       se puntea cada mueble: ahí el punteado ya significa «no guarda mercancía con código», y un
+       mismo trazo con dos significados deja de decir cualquiera de los dos. */
+    .ub-croquis.propuesto { border:1px dashed var(--text-faint); border-radius:var(--r-md); }
+
+    /* ── [UB.CR.4.6] El piso pintado por trabajo ──────────────────────────────────────────────
+       El color codifica dato (data-viz), que es la unica excepcion a «neutro por defecto». Y NO
+       es el unico portador: cada cuadro lleva su numero, que es lo que sobrevive en Alto Contraste
+       y lo que lee quien no distingue estos tonos. */
+    .ub-capas { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2) var(--sp-3); padding:0 .85rem .5rem; }
+    .ub-capa-sw { display:inline-flex; border:1px solid var(--border-color); border-radius:var(--r-md); overflow:hidden; }
+    .ub-capa-sw button { font:inherit; font-size:var(--fs-xs); padding:.3rem .7rem; min-height:2rem; border:0; background:var(--card-bg); color:var(--text-muted); cursor:pointer; }
+    .ub-capa-sw button.on { background:var(--surface-ground); color:var(--text-main); font-weight:600; }
+    .ub-capa-sw button:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+    .ub-leyenda-trabajo { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-1) var(--sp-3); }
+    .ub-leyenda-t { font-size:var(--fs-micro); color:var(--text-muted); text-transform:none; }
+    .ub-mezcla { display:flex; align-items:flex-start; gap:var(--sp-1); margin:0; padding:0 .85rem; }
+    /* La rampa: de lo mas trabajado a lo que casi no se toca. */
+    .ub-trab { border:1px solid var(--border-color); }
+    .ub-t0 { background:#B91C1C; } .ub-t0 .ub-cell-n { color:#fff; }
+    /* Medido: blanco sobre este naranja da 3.56 -- NO pasa AA. Con texto oscuro da 5.90. */
+    .ub-t1 { background:#EA580C; } .ub-t1 .ub-cell-n { color:#1C1917; }
+    .ub-t2 { background:#F59E0B; } .ub-t2 .ub-cell-n { color:#1C1917; }
+    .ub-t3 { background:#FCD34D; } .ub-t3 .ub-cell-n { color:#1C1917; }
+    .ub-t4 { background:#FEF3C7; } .ub-t4 .ub-cell-n { color:#1C1917; }
+    .ub-t5 { background:var(--surface-ground); } .ub-t5 .ub-cell-n { color:var(--text-muted); }
+    /* ⛔ Lo NO MEDIDO no es un tramo: no lleva color de la rampa, lleva trazo punteado y «—». */
+    .ub-t-1 { background:transparent; border:1px dashed var(--text-faint); }
+    .ub-cell-n.sin { color:var(--text-faint); font-weight:400; }
+    .ub-sw { width:.85rem; height:.85rem; border-radius:var(--r-sm); display:inline-block; vertical-align:-2px; margin-right:.25rem; border:1px solid var(--border-color); }
+    .ub-sw.ub-tsin { background:transparent; border:1px dashed var(--text-faint); }
+    .ub-propuesto { display:flex; align-items:center; gap:.5rem; margin:0 .85rem .25rem; font-size:var(--fs-sm); color:var(--fg-2); }
     .ub-cara-bloque { display:flex; flex-direction:column; gap:.2rem; }
     .ub-pieza { border:1px solid var(--border-color); border-radius:var(--r-md); padding:.5rem .6rem; display:flex; flex-direction:column; gap:.3rem; min-width:min-content; }
     /* Una cabecera es un mueble corto y de una cara: se ve distinta de un anaquel sin usar otro color. */
@@ -751,11 +984,20 @@ export function nombresDeCarasSinLugar(
     .ub-cell .pi { font-size:var(--fs-xs); }
     /* [GP.RF.12] 11 px es el piso de letra: el dato principal del mapa no puede ir por debajo. */
     .ub-cell-n { font-size:var(--fs-micro); font-weight:700; color:var(--card-bg); }
-    @media (pointer: coarse) { .ub-cell { height:2.75rem; } }
+    /* [UB.CR.3.15] Con el dedo, el cuadro medía 28 px de ancho (1.75rem) por 44 de alto: alto para
+       el pulgar, angosto para el pulgar. Con puntero grueso el ancho minimo sube a 44 y la fila se
+       desliza -- .ub-grid-wrap y .ub-croquis ya tienen overflow-x. */
+    @media (pointer: coarse) {
+      .ub-cell { height:2.75rem; }
+      .ub-nums, .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(2.75rem, 1fr)); }
+    }
     .ub-cell.sel { outline:3px solid var(--action); outline-offset:2px; }
     .ub-c-activa { background:var(--text-muted); border-color:var(--text-muted); }
     .ub-c-contenido { background:var(--warn-soft-bg); border-color:var(--warn-border); color:var(--warn-soft-fg); }
-    .ub-c-bloqueada { background:var(--bad-soft-bg); border:2px solid var(--bad-fg); color:var(--bad-fg); }
+    /* [UB.VN.11] El texto va con --bad-soft-fg, no --bad-fg: sobre --bad-soft-bg el crudo da 3.95:1
+       (bajo el piso AA de 4.5) y el soft da 6.80:1 en claro y 7.50:1 en oscuro. El BORDE si queda
+       con --bad-fg: un borde pide 3:1, no 4.5:1, y es lo que hace reconocible la celda de lejos. */
+    .ub-c-bloqueada { background:var(--bad-soft-bg); border:2px solid var(--bad-fg); color:var(--bad-soft-fg); }
     /* [UB.RF.17] «Dada de baja» y «sin dar de alta» se distinguían sólo por un relleno a 1.10:1 y un
        borde a 1.27:1 contra la tarjeta — por debajo del 3:1 que pide un objeto que porta información.
        Ahora: baja = borde sólido + guion; vacío = borde punteado. Trazo e ícono, no sólo color. */
@@ -792,13 +1034,14 @@ export function nombresDeCarasSinLugar(
     .ub-sub { font-size:var(--fs-xs); color:var(--text-muted); }
     .ub-sub.ub-bad { color:var(--bad-fg); }
     /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */ .ub-sub.ub-ok { color:var(--ok-soft-fg); }
+    .ub-ti { padding-block:var(--sp-2); border-top:1px solid var(--border-color); }
     .ub-hint { font-size:var(--fs-xs); color:var(--text-muted); margin:0; padding:0 .85rem .7rem; }
     .ub-step .ub-hint { padding:0; }
     /* [UB.RF.10] Imprimir carteles: el panel de alcance y la vista previa ocupan todo el ancho. */
     .ub-imprimir, .ub-carteles { flex:1 1 100%; margin-bottom:.75rem; }
     .ub-carteles { padding:.75rem .85rem; }
     .ub-imprimir { border-top:1px solid var(--border-color); }
-    .ub-acts { display:flex; justify-content:flex-end; gap:.5rem; }
+    .ub-acts { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
     .ub-acts-start { justify-content:flex-start; flex-wrap:wrap; }
     .ub-note:not(.ub-note-bad) { align-items:center; }
     .ub-note:not(.ub-note-bad) .pi { color:var(--text-muted); }
@@ -837,64 +1080,23 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly enCaptura = computed(() => this.vista() === 'captura' && this.puedeGestionar());
   /** `[GP.11.5]` `?vista=carretas`: carretas y carritos del almacén. */
   readonly enCarretas = computed(() => this.vista() === 'carretas');
+  /** `[ICR.Z0.2]` `?vista=revision`: la revisión del mapa contra el piso (capitán o supervisor). */
+  readonly enRevision = computed(() => this.vista() === 'revision' && this.puedeRevisar());
 
   // ── [UB.RF.10] Carteles: uno, un rack, un pasillo o toda la zona ────────────────────────────────
   readonly imprimirAbierto = signal(false);
   readonly carteles = signal<CartelUbicacion[]>([]);
-  /** Pasillo elegido para imprimir; '*' = todos los de la zona. */
-  readonly pasilloCartel = signal<string>('*');
-  readonly pasillosCartel = computed<SegOption[]>(() => {
-    const deZona = this.conFormato().filter((u) => u.zona === this.zona() && u.estado !== 'baja');
-    if (!deZona.length) return [];
-    const porPasillo = new Map<string, number>();
-    for (const u of deZona) if (u.pasillo) porPasillo.set(u.pasillo, (porPasillo.get(u.pasillo) ?? 0) + 1);
-    const pasillos = [...porPasillo.keys()].sort((a, b) => aisleOrder(a) - aisleOrder(b));
-    return [{ label: 'Todos', value: '*', count: deZona.length }, ...pasillos.map((p) => ({ label: 'Pasillo ' + p, value: p, count: porPasillo.get(p) }))];
-  });
-  readonly cuentaCartel = computed(() => this.pasillosCartel().find((o) => o.value === this.pasilloCartel())?.count ?? 0);
-
   /**
-   * `[UB.RF.12]` Tamaño de lo que se imprime. Por omisión, el de la zona: en TIENDA etiquetas chicas para el
-   * canto del anaquel (un cartel de media carta le quita vista al producto, Edgar 2026-11-19); en BODEGA el
-   * cartel, que se lee caminando. La persona lo puede cambiar.
+   * `[UB.RF.12]` Lo que imprimen los botones del mapa (un nivel o un rack): en TIENDA la etiqueta chica del
+   * canto del anaquel, en BODEGA el cartel de media carta. `[ICR.Z.P2]` El panel de alcance (zona, pasillo,
+   * papel) lo reemplazó «Etiquetas de nivel» (`app-ubicaciones-etiquetas-nivel`), que también anota lo impreso.
    */
-  readonly formatoElegido = signal<FormatoCartel | null>(null);
-  readonly formatoCartel = computed<FormatoCartel>(() => this.formatoElegido() ?? formatoPorZona(this.zona()));
-  /**
-   * `[UB.RF.20]` Hay **dos rollos amarillos** y conviven: distintas sucursales tienen cargado uno u otro
-   * (Edgar, 2026-11-25), los dos medidos con regla. Las opciones dicen los **milímetros**, no «chica» y
-   * «grande»: la persona tiene el rollo en la mano y lo que puede contrastar es la medida.
-   */
-  readonly formatosCartel: SegOption[] = [
-    { label: 'Etiqueta 55 × 25', value: 'etiqueta:55x25' },
-    { label: 'Etiqueta 60 × 29', value: 'etiqueta:60x29' },
-    { label: 'Cartel · media carta', value: 'cartel' },
-  ];
+  readonly formatoCartel = computed<FormatoCartel>(() => formatoPorZona(this.zona()));
+  /** `[UB.RF.20]` El rollo se recuerda por máquina (el que eligió aquí o en «Etiquetas de nivel»). */
+  rolloCartel(): RolloAmarillo { return rolloRecordado() ?? ROLLO_POR_OMISION; }
 
-  /**
-   * El rollo se recuerda **por máquina**, no por persona ni por sucursal: el rollo está cargado en la
-   * impresora que tiene al lado quien imprime. Quien cambia de equipo elige una vez y queda.
-   */
-  readonly medidaRollo = computed(() => ROLLOS_AMARILLOS[this.rolloCartel()]);
-  readonly rolloCartel = computed<RolloAmarillo>(() => this.rolloElegido() ?? rolloRecordado() ?? ROLLO_POR_OMISION);
-  readonly rolloElegido = signal<RolloAmarillo | null>(null);
-
-  /** El valor del control: formato y rollo en una sola opción, porque elegir «etiqueta» sin el rollo no sirve. */
-  readonly opcionCartel = computed(() => (this.formatoCartel() === 'etiqueta' ? `etiqueta:${this.rolloCartel()}` : 'cartel'));
-
-  pickFormato(v: string): void {
-    if (v === 'cartel') { this.formatoElegido.set('cartel'); return; }
-    const rollo = v.split(':')[1] as RolloAmarillo;
-    this.formatoElegido.set('etiqueta');
-    this.rolloElegido.set(rollo);
-    recordarRollo(rollo);
-  }
-  nombreCartel(n: number): string {
-    return this.formatoCartel() === 'etiqueta' ? (n === 1 ? 'etiqueta' : 'etiquetas') : n === 1 ? 'cartel' : 'carteles';
-  }
-
-  abrirImpresion(): void { this.imprimirAbierto.update((v) => !v); this.pasilloCartel.set('*'); this.formatoElegido.set(null); this.carteles.set([]); }
-  cerrarImpresion(): void { this.imprimirAbierto.set(false); this.formatoElegido.set(null); this.carteles.set([]); }
+  abrirImpresion(): void { this.imprimirAbierto.update((v) => !v); this.carteles.set([]); }
+  cerrarImpresion(): void { this.imprimirAbierto.set(false); this.carteles.set([]); }
   verCarteles(f: { pasillo?: string | null; rack?: number | null; code?: string }): void {
     this.carteles.set(cartelesDe(this.conFormato(), { zona: this.zona(), ...f }, this.data()?.warehouse?.code ?? null));
   }
@@ -905,6 +1107,8 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly data = signal<WarehouseLocationsResponse | null>(null);
   /** Folio de la consulta vigente: una respuesta vieja (cambio rápido de almacén) no pisa a la nueva. */
   private consulta = 0;
+  /** `[UB.CR.3.5]` El folio del croquis, que desde hoy viaja aparte porque ya no va detrás. */
+  private consultaCroquis = 0;
   readonly loading = signal(false);
   readonly err = signal<string | null>(null);
   readonly warehouseId = signal<string | null>(null);
@@ -914,6 +1118,15 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly prodRack = signal<ProductLocationsList | null>(null);
   readonly cargandoProd = signal(false);
   readonly errProd = signal<string | null>(null);
+  /**
+   * `[UB.VN.7]` Si la lista del rack se topó, se dice con palabras y con la misma frase que las otras
+   * dos pantallas. ⚠️ El universo de este panel es el RACK entero, no un nivel: acá nunca se cortó y
+   * después se filtró —ese defecto era de Contenido y Asignación—, pero el corte sí era mudo.
+   */
+  readonly topeDelRack = computed(() => {
+    const pr = this.prodRack();
+    return pr ? avisoDeTope(pr.filas.length, pr.total) : null;
+  });
   /** `[UB.RF.31]` La asignacion que se esta por quitar (confirmacion en linea, sin dialogo que tape el rack). */
   readonly porQuitar = signal<string | null>(null);
   readonly quitando = signal(false);
@@ -1027,6 +1240,10 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly puedeGestionar = computed(
     () => this.perms.isAdmin() || !!this.auth.user()?.permissions?.[Permission.ALMACEN_UBICACIONES_GESTIONAR],
   );
+  /** `[ICR.Z0.2]` Revisar el mapa: quien gestiona ubicaciones o quien supervisa el inventario (el capitán). */
+  readonly puedeRevisar = computed(
+    () => this.puedeGestionar() || !!this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR],
+  );
 
   readonly almacenOpts = computed(() =>
     (this.data()?.alcance.almacenes ?? []).map((w) => ({ label: w.name, value: w.id })) /* [UB.RF.7] por nombre */,
@@ -1062,6 +1279,90 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   /** `[UB.PL.10]` Mientras se arma, el botón no acepta otro clic (la causa del 429 del 26-nov). */
   readonly croquisArmando = signal(false);
 
+  // ── `[UB.CR.4]` El piso dice cómo le va ───────────────────────────────────────────────────
+  // ⭐ Se pide APARTE del croquis y DESPUÉS: el dibujo nunca espera a la venta. Si esto falla o
+  // tarda, el croquis ya está en pantalla y la capa simplemente no se ofrece.
+  readonly actividad = signal<ActividadResponse | null>(null);
+  readonly actividadCargando = signal(false);
+  /** Qué pinta el piso: el estado de cada ubicación (lo de siempre) o cuánto se trabaja. */
+  readonly capa = signal<'estado' | 'trabajo'>('estado');
+
+  /** Para buscar en O(1) desde la plantilla: pasillo+rack → lo que se trabaja ese rack. */
+  private readonly actividadPorRack = computed(() => {
+    const m = new Map<string, FixtureActivity>();
+    for (const a of this.actividad()?.muebles ?? []) m.set(a.pasillo + ':' + a.rack, a);
+    return m;
+  });
+
+  /** La leyenda de la capa de trabajo, con **cuántos racks cae en cada tramo** de los dibujados. */
+  readonly leyendaTrabajo = computed<Array<{ label: string; tramo: number; n: number }>>(() => {
+    const act = this.actividad();
+    if (!act) return [];
+    const cuenta = TRAMOS_DE_ACTIVIDAD.map(() => 0);
+    for (const a of act.muebles) {
+      const t = tramoDeActividad(a.visitas_90d, act.dias, a.productos);
+      if (t != null) cuenta[t]++;
+    }
+    return TRAMOS_DE_ACTIVIDAD.map((t, i) => ({ label: t.label, tramo: i, n: cuenta[i] }));
+  });
+
+  /** ⚠️ Cuántos racks dibujados no se pudieron medir, para decirlo y no pintarlos de un color. */
+  readonly trabajoSinMedir = computed(() => this.actividad()?.sin_medir ?? 0);
+
+  /**
+   * ⚠️ La advertencia de la capa, o `null`. Un producto que vive en dos muebles cuenta su venta en
+   * los dos, y eso **se dice** en vez de repartirse a ojo (ADR-056).
+   */
+  readonly trabajoMezclado = computed(() => {
+    const ms = this.actividad()?.muebles ?? [];
+    const prod = ms.reduce((t, m) => t + m.productos, 0);
+    const comp = ms.reduce((t, m) => t + m.productos_compartidos, 0);
+    if (!prod || !comp) return null;
+    return `${comp} de ${prod} productos están en más de un mueble: su venta se cuenta en cada uno.`;
+  });
+
+  /** Lo que se ve y lo que se anuncia en un rack, con la capa de trabajo encendida. */
+  diceRack(pasillo: string, rack: number): { num: string; aria: string; medido: boolean } {
+    return loQueDiceUnRack(this.actividadPorRack().get(pasillo + ':' + rack), this.actividad()?.dias ?? 0);
+  }
+
+  /** El tramo de color de un rack, o `-1` cuando no se midió (y entonces no se pinta). */
+  tramoRack(pasillo: string, rack: number): number {
+    const a = this.actividadPorRack().get(pasillo + ':' + rack);
+    const act = this.actividad();
+    if (!a || !act) return -1;
+    const t = tramoDeActividad(a.visitas_90d, act.dias, a.productos);
+    return t ?? -1;
+  }
+
+  verCapa(c: 'estado' | 'trabajo'): void {
+    this.capa.set(c);
+    if (c === 'trabajo' && !this.actividad() && !this.actividadCargando()) this.cargarActividad();
+  }
+
+  private consultaActividad = 0;
+  private cargarActividad(): void {
+    const w = this.warehouseId();
+    if (!w) return;
+    const folio = ++this.consultaActividad;
+    this.actividadCargando.set(true);
+    this.api.actividad(w, this.zona()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (a) => {
+        if (folio !== this.consultaActividad) return;
+        this.actividad.set(a);
+        this.actividadCargando.set(false);
+      },
+      // ⛔ Si esto falla, la capa NO se queda dibujada con datos viejos ni pinta ceros: se apaga y
+      // la pantalla vuelve al estado, que es lo que sí sabe. Nunca un cero por una lectura fallida.
+      error: () => {
+        if (folio !== this.consultaActividad) return;
+        this.actividad.set(null);
+        this.actividadCargando.set(false);
+        this.capa.set('estado');
+      },
+    });
+  }
+
   /** Las piezas de la zona que se está mirando, ya acomodadas en el croquis. */
   readonly piezasDeZona = computed(() => (this.croquis()?.piezas ?? []).filter((p) => p.zona === this.zona()));
 
@@ -1080,6 +1381,16 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * lugar todavía» — medido en prod el 2026-11-27, con el croquis de Padre Hidalgo armado.
    */
   readonly nombresSinLugar = computed(() => nombresDeCarasSinLugar(this.caras(), this.piezasDeZona()).join(', '));
+
+  /**
+   * `[UB.CR.3.7]` Las caras que **el dibujo no alcanzó a poner**, que desde el acomodo propuesto ya
+   * no son las mismas que las que nadie acomodó. ⛔ El aviso de abajo del croquis tiene que mirar
+   * ésta: con la propuesta dibujada, decir «falta acomodarla» de un mueble que se está viendo en
+   * pantalla es contradecirse en el mismo renglón. La bandeja de «Acomodar», en cambio, sigue
+   * mirando `carasSinLugar()`: ahí lo que se arrastra son los lugares que alguien fija.
+   */
+  readonly carasSinDibujar = computed(() => this.carasDibujo().caras.filter((c) => !caraColocada(c)));
+  readonly nombresSinDibujar = computed(() => nombresDeCarasSinLugar(this.carasDibujo().caras, this.piezasDeZona()).join(', '));
 
   /** `[UB.PL.13]` Ubicaciones que no cuelgan de ninguna pieza, y de qué letras son. */
   readonly sinPieza = computed(() => this.croquis()?.sin_pieza ?? 0);
@@ -1103,6 +1414,17 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly carasSinLugar = computed(() => this.caras().filter((c) => !caraColocada(c)));
   /** La planta dibujable: renglones de celdas, con uno libre de más para que se pueda crecer. */
   readonly planta = computed(() => plantaDeCaras(this.caras()));
+
+  /**
+   * `[UB.CR.3.7]` Las caras **para dibujar**: las acomodadas si alguien acomodó, y si no, la planta
+   * propuesta. ⛔ Es a propósito que `caras()` siga siendo la verdad cruda: lo que se arrastra en
+   * «Acomodar» son los lugares que alguien fijó, no una propuesta — si la bandeja diera por puestas
+   * las caras propuestas, nadie podría acomodarlas.
+   */
+  private readonly carasDibujo = computed(() => carasConAcomodoPropuesto(this.piezasDeZona(), this.caras()));
+  /** Si lo que se está viendo es la propuesta y no el acomodo de una persona. La pantalla lo dice. */
+  readonly croquisPropuesto = computed(() => this.carasDibujo().propuesto);
+  private readonly plantaDibujo = computed(() => plantaDeCaras(this.carasDibujo().caras));
 
   /** El nombre de una cara en palabras de la tienda: «Anaquel de pasillo A · nones». */
   nombreDeId(id: string | null): string {
@@ -1154,12 +1476,65 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.cfgErr.set(typeof m === 'string' ? m : 'No se pudo guardar. Nada quedó a medias.');
   }
 
+  /**
+   * `[UB.CR.3.18]` Hay algo tecleado y todavia sin guardar. Mientras lo haya, ni cerrar el panel ni
+   * saltar a otro mueble tiran el borrador solos: se pregunta una vez.
+   */
+  readonly hayBorrador = computed(() => hayQueAvisarDelBorrador(this.borradorPieza(), !!this.piezaEnMano()));
+  /** A donde queriamos ir cuando aparecio el borrador: la cara que se toco, o null por cerrar. */
+  readonly descarteEnDuda = signal<{ hacia: string | null } | null>(null);
+
+  /** `[UB.CR.3.19]` Nadie retira un mueble de un clic: se pregunta, y lo que pasó se dice. */
+  readonly retiroEnDuda = signal(false);
+  readonly retirada = signal<string | null>(null);
+
+  retirarPieza(id: string): void {
+    if (this.guardandoCfg()) return;
+    this.guardandoCfg.set(true);
+    this.api.quitarPieza(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.guardandoCfg.set(false);
+        this.cfgErr.set(null);
+        this.retiroEnDuda.set(false);
+        this.borradorPieza.set({});
+        this.descarteEnDuda.set(null);
+        this.piezaEnMano.set(null);
+        this.retirada.set(textoDeRetiro(r));
+        this.croquis.update((c) => (c ? { ...c, piezas: c.piezas.filter((x) => x.id !== id), caras: c.caras.filter((x) => x.fixture_id !== id) } : c));
+      },
+      error: (e: HttpErrorResponse) => { this.retiroEnDuda.set(false); this.seQuejo(e); },
+    });
+  }
+
+  cerrarPieza(): void {
+    if (this.hayBorrador()) { this.descarteEnDuda.set({ hacia: null }); return; }
+    this.piezaEnMano.set(null);
+  }
+
+  seguirEditando(): void {
+    this.descarteEnDuda.set(null);
+  }
+
+  descartarBorrador(): void {
+    const d = this.descarteEnDuda();
+    this.descarteEnDuda.set(null);
+    this.borradorPieza.set({});
+    if (d?.hacia) this.abrirPiezaDe(d.hacia);
+    else this.piezaEnMano.set(null);
+  }
+
   /** Abre el panel sobre la pieza de esa cara. */
   configurarPiezaDe(caraId: string): void {
+    if (this.hayBorrador()) { this.descarteEnDuda.set({ hacia: caraId }); return; }
+    this.abrirPiezaDe(caraId);
+  }
+
+  private abrirPiezaDe(caraId: string): void {
     const c = this.caras().find((x) => x.id === caraId);
     const p = c ? this.piezasDeZona().find((x) => x.id === c.fixture_id) ?? null : null;
     this.borradorPieza.set({});
     this.cfgErr.set(null);
+    this.descarteEnDuda.set(null);
     this.piezaEnMano.set(p);
   }
 
@@ -1201,6 +1576,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
         this.guardandoCfg.set(false);
         this.cfgErr.set(null);
         this.borradorPieza.set({});
+        this.descarteEnDuda.set(null);
         this.piezaEnMano.set(p);
         this.croquis.update((c) => (c ? { ...c, piezas: c.piezas.map((x) => (x.id === p.id ? p : x)) } : c));
       },
@@ -1265,18 +1641,52 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     });
   }
 
+  /**
+   * `[UB.CR.3.5]` **El croquis NO espera a las ubicaciones.** Las dos preguntas son independientes
+   * —una trae los códigos, la otra los muebles— y hasta hoy la segunda arrancaba cuando terminaba
+   * la primera. *Medido en prod el 2026-12-07 al cambiar a La Piedad Abastos: `warehouse/locations`
+   * 254 ms, y `warehouse/locations/fixtures` arrancando en el ms 262 para tardar 138 más: **400 ms
+   * en total, 138 de ellos pura cola**.* Cuando ya se sabe de qué almacén se habla —o sea en todo
+   * cambio de almacén, que es como se entra a esta pantalla— las dos salen juntas.
+   *
+   * ⛔ Tiene su propio folio: si la respuesta de arriba corrige la zona (`[UB.RF.5]`), se vuelve a
+   * pedir y **la respuesta vieja se descarta**, para que el croquis no quede pintando la otra zona.
+   */
   private cargarCroquis(): void {
     const w = this.warehouseId();
     if (!w) return;
+    // ⛔ [UB.CR.4.6] Al cambiar de almacén o de zona, lo medido ANTES deja de valer. Si no se tira,
+    // el croquis nuevo se pinta con el trabajo del anterior y cada cuadro afirma algo de otra
+    // tienda. Se vuelve a pedir sólo si la capa está encendida.
+    this.actividad.set(null);
+    if (this.capa() === 'trabajo') this.cargarActividad();
+    const folio = ++this.consultaCroquis;
     this.api.croquis(w, this.zona()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (c) => this.croquis.set(c),
-      // Sin croquis la pantalla sigue sirviendo: se dibuja el mapa por pasillos de siempre.
-      error: () => this.croquis.set(null),
+      next: (c) => {
+        if (folio !== this.consultaCroquis) return;
+        this.croquis.set(c);
+        this.croquisErr.set(null);
+      },
+      // ⛔ [UB.CR.3.10] Sin croquis la pantalla sigue sirviendo —se dibuja el mapa por pasillos—, pero
+      // antes se callaba: dejaba `null` y la pantalla pasaba a afirmar «Este mapa dibuja todo como
+      // pasillos», que es una afirmación sobre el ALMACÉN cuando lo que pasó es que no se pudo leer.
+      // Y el botón que ofrecía ahí ESCRIBE: alguien podía derivar piezas sobre un almacén que ya las
+      // tenía, porque un error se las escondió. Lo que no se pudo medir se DECLARA (regla 11).
+      error: (e: HttpErrorResponse) => {
+        if (folio !== this.consultaCroquis) return;
+        this.croquis.set(null);
+        const m = e.error?.message;
+        this.croquisErr.set(typeof m === 'string' ? `No se pudo cargar el croquis: ${m}` : 'No se pudo cargar el croquis. El mapa de abajo sigue sirviendo.');
+      },
     });
   }
 
-  /** `[UB.PL.11]` Hay croquis cuando alguien ya colocó al menos una CARA. */
-  readonly hayCroquis = computed(() => this.caras().some(caraColocada));
+  /**
+   * `[UB.PL.11]` Hay croquis cuando hay al menos una cara con lugar — puesta por una persona o,
+   * desde `[UB.CR.3.7]`, propuesta. *Antes pedía que alguien la hubiera acomodado, y medido en prod
+   * el 2026-12-07 eso pasaba en UN almacén de ocho: 6 caras de 34.*
+   */
+  readonly hayCroquis = computed(() => this.carasDibujo().caras.some(caraColocada));
 
   /**
    * `[UB.PL.11]` El croquis dibujable: renglones de muebles, y cada mueble con las caras que tenga.
@@ -1294,15 +1704,18 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
       // [UB.PL.12] Qué racks dibuja esta cara ya no se deduce de su nombre: lo dice `racks_modo`,
       // que es lo que alguien eligió en la pantalla. `ninguno` es un mueble que no guarda códigos.
       const frente = !bloque || c.racks_modo === 'ninguno' ? null : c.racks_modo === 'pares' ? bloque.pares : bloque.nones;
-      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo };
+      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo, tipo: pieza.tipo };
     };
-    const planta = this.planta();
+    // [UB.CR.3.7] El dibujo sale de la planta de dibujo: la acomodada, o la propuesta si nadie acomodó.
+    const planta = this.plantaDibujo();
     return planta.map((renglon, i) => {
       const muebles = renglon
         .map((celda) => {
           const caras = MIRAS.map((m) => frenteDe(celda.caras[m] ?? null)).filter((x): x is CaraDibujable => !!x);
 
-          return { columna: celda.columna, caras, aria: caras.map((c) => c.nombre).join(' y ') || 'lugar libre' };
+          // [UB.CR.3.8] El tipo del mueble es el de sus caras; con dos de tipos distintos (dos
+          // piezas espalda con espalda) manda la primera, que es la que da la silueta del renglón.
+          return { columna: celda.columna, caras, tipo: caras[0]?.tipo ?? 'anaquel', aria: caras.map((c) => c.nombre).join(' y ') || 'lugar libre' };
         })
         .filter((m) => m.caras.length);
       // El corredor de ARRIBA de este renglón: las caras que lo miran desde los dos lados.
@@ -1317,7 +1730,21 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     }).filter((r) => r.muebles.length);
   });
 
+  /**
+   * ⛔ `[UB.CR.3.13]` **La entrada en frío pedía las ubicaciones DOS veces.** `reload()` salía sin
+   * almacén, el servidor contestaba con el primero por código —el **00**, que en prod tiene **una**
+   * ubicación—, y recién ahí `[UB.RF.7]` aplicaba la preferencia de este navegador y volvía a pedir
+   * todo. La preferencia estaba disponible desde antes de la primera petición: no hacía falta ir a
+   * preguntarla. *Medido el 2026-12-07: `warehouse/locations` tarda 254 ms, así que dos en serie más
+   * el croquis eran ~646 ms contra el presupuesto de 500 ms que puso Edgar.* Y de paso la primera
+   * petición deja de salir sin almacén, con lo que `[UB.CR.3.5]` puede mandar el croquis en paralelo
+   * también al entrar — que era el único camino que la paralelización no alcanzaba.
+   *
+   * ⭐ Si la preferencia quedó vieja (ya no está en el alcance), `reload()` la corrige con una
+   * segunda vuelta, igual que antes: la llamada de más pasa a ser el caso raro en vez del de siempre.
+   */
   ngOnInit(): void {
+    this.warehouseId.set(almacenPreferido());
     this.reload();
   }
 
@@ -1325,6 +1752,11 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     const folio = ++this.consulta;
     this.loading.set(true);
     this.err.set(null);
+    // [UB.CR.3.5] El croquis sale AL MISMO TIEMPO que las ubicaciones siempre que ya se sepa de qué
+    // almacén y zona se habla. Sólo la primerísima entrada (sin almacén elegido) lo pide después,
+    // porque hasta que contesta el servidor no hay a quién preguntarle.
+    const almacenSabido = this.warehouseId();
+    if (almacenSabido) this.cargarCroquis();
     this.api.list(this.warehouseId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         if (folio !== this.consulta) return;
@@ -1334,13 +1766,24 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
           const elegido = elegirAlmacen(d.alcance.almacenes, d.warehouse.id);
           if (elegido && elegido !== d.warehouse.id) { this.warehouseId.set(elegido); this.reload(); return; }
         }
+        // [UB.CR.3.13] Y si la preferencia que sembró `ngOnInit` quedó vieja —ya no está en el alcance
+        // de esta persona—, se suelta y se vuelve a pedir SIN almacén: la pantalla no se queda mirando
+        // un almacén que ya no le toca. Es el caso raro; antes la vuelta de más era la de siempre.
+        if (this.warehouseId() && !d.alcance.almacenes.some((a) => a.id === this.warehouseId())) {
+          this.warehouseId.set(null);
+          this.reload();
+          return;
+        }
         this.data.set(d);
         if (!this.warehouseId() && d.warehouse) this.warehouseId.set(d.warehouse.id);
         // [UB.RF.5] Si la zona elegida está vacía y la otra no, se abre en la que tiene ubicaciones: CEDIS
         // abría en «Bodega (0)» con sus 375 en Tienda, y la persona leía «no hay» (medido 2026-11-17).
         const z = zonaConUbicaciones(this.zona(), this.cuentaZona('B'), this.cuentaZona('T'));
+        // [UB.CR.3.5] El croquis se pide acá SÓLO si lo de arriba no pudo salir en paralelo (no se
+        // sabía el almacén) o si corregir la zona lo dejó viejo — y en ese caso lo pide `pickZona`,
+        // que desde `[UB.CR.3.6]` trae el croquis de la zona a la que se mueve. El folio tira la vieja.
         if (z !== this.zona()) this.pickZona(z);
-        this.cargarCroquis();
+        else if (!almacenSabido || this.warehouseId() !== almacenSabido) this.cargarCroquis();
         this.refrescarSel();
         this.foco.set({ fi: 0, ci: 0 });
         this.loading.set(false);
@@ -1377,6 +1820,18 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     void this.router.navigate(['/almacen/ubicaciones/asignacion']);
   }
 
+  /** `[ICR.Z0.2]` Abrir o cerrar la revisión del mapa. */
+  verRevision(si: boolean): void {
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: si ? 'revision' : null }, queryParamsHandling: 'merge' });
+  }
+
+  /** `[ICR.Z0.2]` «Imprimir las que faltan»: vuelve al mapa con «Imprimir etiquetas» abierto. */
+  imprimirDesdeRevision(): void {
+    this.verRevision(false);
+    this.imprimirAbierto.set(true);
+    this.carteles.set([]);
+  }
+
   verCaptura(si: boolean): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { vista: si ? 'captura' : null }, queryParamsHandling: 'merge' });
   }
@@ -1388,10 +1843,22 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.reload();
   }
 
+  /**
+   * `[UB.CR.3.6]` **Al cambiar de zona, el croquis también cambia.** El croquis se pide POR ZONA
+   * (`GET …/fixtures?zona=`) y al cambiar de zona nadie lo volvía a pedir: quedaban en memoria las
+   * piezas de la otra, `piezasDeZona()` las filtraba todas, `hayCroquis()` caía en falso y **el
+   * croquis desaparecía sin decir nada**, con el aviso «Este mapa dibuja todo como pasillos»
+   * encima. *Medido en prod el 2026-12-07: La Piedad Abastos (02) y la 04 tienen piezas en las dos
+   * zonas —2 y 6 caras en bodega, 2 y 8 en tienda—, así que les pasa en cada cambio de zona.*
+   *
+   * No agrega una llamada de entrada: pide lo mismo que ya se pedía, cuando hace falta.
+   */
   pickZona(z: LocationZone): void {
+    const cambia = this.zona() !== z;
     this.zona.set(z);
     this.sel.set(null);
     this.foco.set({ fi: 0, ci: 0 });
+    if (cambia) this.cargarCroquis();
   }
 
   pickRack(pasillo: string, celda: Celda, fi: number, ci: number): void {
@@ -1419,7 +1886,9 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     queueMicrotask(() => {
       const p = this.host.nativeElement.querySelector<HTMLElement>('.ub-side');
       if (!p) return;
-      try { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
+      // [UB.CR.3.17] Quien pidio menos movimiento en su sistema no recibe un desplazamiento animado.
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      try { p.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
     });
   }
 
@@ -1556,6 +2025,15 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.codigo.set(v);
     this.crearErr.set(null);
     this.creada.set(null);
+  }
+
+  /**
+   * `[UB.CR.3.16]` Lo que se ANUNCIA, que no es lo mismo que lo que se ve. Un codigo completo mide
+   * 5 caracteres (zona, pasillo, dos de rack, uno de nivel); antes de eso cualquier juicio es sobre
+   * algo a medias y no se dice.
+   */
+  avisoCodigo(): string {
+    return loQueSeAnuncia(this.codigo(), this.ayudaCodigo());
   }
 
   ayudaCodigo(): string {

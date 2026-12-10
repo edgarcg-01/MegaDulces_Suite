@@ -29,7 +29,7 @@
 const { Client } = require('pg');
 const hb = require('../lib/cron-heartbeat');
 const { analyzeIfStale } = require('../lib/analyze-if-stale');
-const { productKind, buildModel, toCanonicalPriced } = require('./unit-normalization');
+const { productKind, buildModel, toCanonicalPriced, ladderFromKdii, isCoherentLadder, mergeLadders } = require('./unit-normalization');
 
 const M = '00000000-0000-0000-0000-00000000d01c';
 const SRC = process.env.DATABASE_URL_KEPLER_CONSOLIDADO || 'postgresql://postgres:superoot@localhost:5433/kepler_consolidado';
@@ -38,7 +38,9 @@ const APPLY = process.argv.includes('--apply');
 const WATCH_ARG = process.argv.find((a) => a === '--watch' || a.startsWith('--watch='));
 const WATCH_SEC = WATCH_ARG ? Math.max(15, Number(WATCH_ARG.split('=')[1] || 60)) : 0;
 const BATCH = 2000;
-const MONTHS = 13;
+// [CANON.2.1.6] `SALES_FACT_MONTHS` sólo para una corrida a mano que repare meses fuera de los 13
+// (sigue partida POR MES: `SALES_FACT_DAYS` grande cargaría todo de un golpe y el pod muere sin heap).
+const MONTHS = parseInt(process.env.SALES_FACT_MONTHS || '', 10) || 13;
 // Ventana refrescada. Default = 13 meses (nightly, refresco completo). El feed LIVE
 // (intradía) pasa SALES_FACT_DAYS=N o corre con --watch (default 2d) para refrescar solo
 // los últimos N días → UPSERT acotado, barato. Los días viejos ya cargados no se tocan.
@@ -138,20 +140,44 @@ async function runCycle(src, db) {
   }
   await src.query(`SET statement_timeout = 0`);
   if (kskipped.length) console.warn(`  ⚠️  sucursales omitidas en escala kdii: ${kskipped.join(', ')} — corrida parcial (se completa cuando vuelvan).`);
+  // `[PQ.176.2]` UNA ESCALERA INCOHERENTE NO VOTA. Antes esto era `max()` por columna de las nueve
+  // bases sin mirar: una sola con la ficha mal capturada reclasificaba la venta de todas, y como el
+  // nocturno recalcula 13 meses, reescribía la historia entera (el 4-dic, con las fichas pegadas en
+  // $80.08 de `[PQ.112.9]`: el 95001 en Canindo, 253 piezas contadas como 12,650). Ahora se lee la
+  // escalera de cada base, se descarta la que es incoherente consigo misma (`isCoherentLadder`) y
+  // del resto sale el mismo máximo de siempre (`mergeLadders`); el factor 1 que Kepler escribe se
+  // respeta (`ladderFromKdii`). Sin ninguna coherente, el SKU queda sin escalera y se declara.
   if (kschemas.length) {
-    const union = kschemas.map((s) => `SELECT c1,c81,c84,c90,c91,c92 FROM ${s}.kdii`).join(' UNION ALL ');
+    const union = kschemas
+      .map((s) => `SELECT '${s.replace(/^md_/, '')}'::text AS suc, c1,c81,c84,c90,c91,c92 FROM ${s}.kdii`)
+      .join(' UNION ALL ');
     const ladder = (await src.query(
-      `SELECT c1 AS sku, max(c90::numeric) p_pza, max(c91::numeric) p_paq, max(c92::numeric) p_caja,
-              max(c81::numeric) c81, max(c84::numeric) c84 FROM (${union}) t GROUP BY c1`)).rows;
-    let merged = 0;
+      `SELECT suc, c1 AS sku, max(c90::numeric) p_pza, max(c91::numeric) p_paq, max(c92::numeric) p_caja,
+              max(c81::numeric) c81, max(c84::numeric) c84 FROM (${union}) t GROUP BY suc, c1`)).rows;
+    const porSku = new Map(); // sku → [escalera de cada base]
     for (const k of ladder) {
-      const m = skuTo.get(String(k.sku));
-      if (!m) continue;
-      m.pPza = Number(k.p_pza) || 0; m.pPaq = Number(k.p_paq) || 0; m.pCaja = Number(k.p_caja) || 0;
-      m.c81 = Number(k.c81) > 1 ? Number(k.c81) : 0; m.c84 = Number(k.c84) > 1 ? Number(k.c84) : 0;
+      const sku = String(k.sku);
+      if (!skuTo.has(sku)) continue;
+      if (!porSku.has(sku)) porSku.set(sku, []);
+      porSku.get(sku).push(ladderFromKdii(k));
+    }
+    let merged = 0; let descartadas = 0; let sinCoherente = 0; let podados = 0;
+    for (const [sku, ls] of porSku) {
+      // El modelo del catálogo va como `fb`: con c81/c84 en 0 se juzga el factor que `pickPriceTier`
+      // de verdad aplicará (`packF`/`boxF`), no el hueco (los tres escalones, en `mergeLadders`).
+      const fb = skuTo.get(sku);
+      const propias = ls.filter((l) => isCoherentLadder(l));
+      descartadas += ls.length - propias.length;
+      if (propias.length && !propias.some((l) => isCoherentLadder(l, fb))) podados++;
+      const m = mergeLadders(ls, fb);
+      if (!m) { sinCoherente++; continue; }
+      Object.assign(skuTo.get(sku), m);
       merged++;
     }
-    console.log(`  escala kdii: ${ladder.length} skus en kepler (${kschemas.length} sucursales) · ${merged} match con catálogo`);
+    console.log(`  escala kdii: ${ladder.length} escaleras (sucursal × sku, ${kschemas.length} sucursales) · `
+      + `${merged} skus con escalera · ${descartadas} escaleras incoherentes descartadas · `
+      + `${podados} skus con un peldaño sin factor ignorado · `
+      + `${sinCoherente} skus sin ninguna coherente (su venta se declara sin peldaño)`);
   }
   const whs = (await db.query(`SELECT id, code FROM commercial.warehouses WHERE tenant_id=$1`, [M])).rows;
   const whTo = new Map(whs.map((w) => [w.code, w.id]));
@@ -220,6 +246,12 @@ async function runCycle(src, db) {
   // PH ('01'): Wincaja manda `< 2026-07-01` (venta real ene–jun), Kepler desde jul 1
   // (Kepler recién tomó PH). Excluir el pre-julio de PH aquí cierra el solape de junio
   // con el feed Wincaja → cero doble conteo. Ver import-wincaja-analytics.js (PH_CUTOVER).
+  // [CANON.2.1.6] DE CADA BASE, SÓLO SUS ALMACENES. La base de la 03 trae CLONADA la historia del
+  // almacén 02 (mismos folios, mismos importes) del 2025-01-01 al 2026-01-07, y el mart la carga
+  // desde md_02 Y desde md_03: como aquí se agrupa por almacén, `sales_daily` sumaba el 02 al doble.
+  // Medido el 2026-12-07: 90 días, 114,068 renglones, $7.65 M de más (dic-2025 del 02: $6.67 M
+  // publicados contra $3.33 M de su base). Es la ÚNICA pareja (sucursal md_NN, almacén ajeno) del
+  // mart. El COALESCE deja pasar lo que no se sabe (almacén nulo): sólo se quita lo que es ajeno.
   const { rows: agg } = await src.query(
     `SELECT almacen, sku, channel, fecha, upper(btrim(coalesce(unidad,''))) AS unidad,
             sum(cantidad)::numeric        AS cant,
@@ -229,6 +261,7 @@ async function runCycle(src, db) {
         AND fecha <  $2::date
         AND NOT (almacen = '01' AND fecha < DATE '2026-07-01')
         AND NOT (almacen = ANY($3::text[]) AND COALESCE(sucursal, '') NOT LIKE 'ruta\\_%')
+        AND NOT COALESCE(sucursal LIKE 'md\\_%' AND split_part(almacen, '-', 1) <> substr(sucursal, 4), false)
       GROUP BY almacen, sku, channel, fecha, upper(btrim(coalesce(unidad,'')))`, [desde, hasta, almacenesDeRuta]);
   // Tickets: aparte, SIN unidad, para no sobrecontar folios con varias unidades.
   const { rows: tk } = await src.query(
@@ -238,6 +271,7 @@ async function runCycle(src, db) {
         AND fecha <  $2::date
         AND NOT (almacen = '01' AND fecha < DATE '2026-07-01')
         AND NOT (almacen = ANY($3::text[]) AND COALESCE(sucursal, '') NOT LIKE 'ruta\\_%')
+        AND NOT COALESCE(sucursal LIKE 'md\\_%' AND split_part(almacen, '-', 1) <> substr(sucursal, 4), false)
       GROUP BY almacen, sku, channel, fecha`, [desde, hasta, almacenesDeRuta]);
   const tkMap = new Map(tk.map((r) => [`${mapAlmacen(r.almacen)}|${r.sku}|${r.channel}|${r.fecha.toISOString().slice(0, 10)}`, r.tickets]));
   console.log(`  origen: ${agg.length} filas (almacen×sku×canal×día×unidad) · ${tk.length} grupos de tickets`);

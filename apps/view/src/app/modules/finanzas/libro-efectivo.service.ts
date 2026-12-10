@@ -2,9 +2,9 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
-  AsignarUsuarioDeMaquina, CobroEnVentanilla, OrdenPorFirmar, ConteoDeCaja, TopeDelCajon, UsuarioDeMaquina, CustodiaAbierta, EstadoDeCobro, HechoDePersona, ResultadoConteo, ExplicarSuspenso, PersonaDeCustodia, RendirCustodia, ResultadoRendicion, RetiroACustodia, HojaDeReposicion, PagoEnVentanilla, PartidaEnSuspenso, PedirReposicion,
+  AperturaDeCajaChica, AsignarUsuarioDeMaquina, CajaChica, CobroEnVentanilla, GastoPorEntrar, OrdenPorFirmar, ConteoDeCaja, TopeDelCajon, UsuarioDeMaquina, CustodiaAbierta, EstadoDeCobro, HechoDePersona, ResultadoConteo, ExplicarSuspenso, PersonaDeCustodia, RendirCustodia, ResultadoRendicion, RetiroACustodia, HojaDeReposicion, PagoEnVentanilla, PartidaEnSuspenso, PedirReposicion,
   PlanDePagoVentanilla, QuienLlevaDeposito, ResultadoCobro,
-  ResultadoHecho, ResultadoPago, SaldosDelLibro, VeredictoDePago,
+  ResultadoApertura, ResultadoAsentarGastos, ResultadoHecho, ResultadoPago, SaldosDelLibro, VeredictoDePago,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 import { reintentarSi429 } from '../../core/utils/reintentar-429';
@@ -95,6 +95,26 @@ export class LibroEfectivoService {
   /** Un hecho de persona (aquí, la apertura con el saldo de arranque: siempre la autoriza otra persona). */
   registrarHecho(h: HechoDePersona, idempotencyKey: string): Observable<ResultadoHecho> {
     return this.http.post<ResultadoHecho>(`${this.base}/hechos`, h, { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) });
+  }
+
+  /** `[LE.E2]` Las cajas chicas de las sucursales y su estado. */
+  cajasChicas(): Observable<CajaChica[]> {
+    return this.http.get<CajaChica[]>(`${this.base}/cajas-chicas`).pipe(reintentarSi429<CajaChica[]>());
+  }
+
+  /** `[LE.E2]` Abre la caja chica de una sucursal con lo contado. Siempre la firma otra persona. */
+  abrirCajaChica(a: AperturaDeCajaChica, idempotencyKey: string): Observable<ResultadoApertura> {
+    return this.http.post<ResultadoApertura>(`${this.base}/cajas-chicas/abrir`, a, { headers: new HttpHeaders({ 'Idempotency-Key': idempotencyKey }) });
+  }
+
+  /** `[LE.E3]` Cuánto gasto de cada sucursal espera entrar a su caja. */
+  gastosPorEntrar(): Observable<GastoPorEntrar[]> {
+    return this.http.get<GastoPorEntrar[]>(`${this.base}/cajas-chicas/gastos-por-entrar`).pipe(reintentarSi429<GastoPorEntrar[]>());
+  }
+
+  /** `[LE.E3]` Asienta el gasto pendiente de una sucursal. Pide su caja abierta. */
+  asentarGastos(sucursal: string): Observable<ResultadoAsentarGastos> {
+    return this.http.post<ResultadoAsentarGastos>(`${this.base}/cajas-chicas/${encodeURIComponent(sucursal)}/asentar-gastos`, {});
   }
 
   hallazgos(): Observable<HallazgoDelLibro[]> {

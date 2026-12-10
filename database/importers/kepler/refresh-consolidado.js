@@ -9,9 +9,10 @@
  * de refrescar EN SILENCIO. Este runner lo vuelve una tarea de Windows independiente
  * (`Kepler\RefreshConsolidado`, cada 2 min) → sobrevive a que se caiga el dev server.
  *
- * `refresh_si_cambio` hace DELETE-then-INSERT por rango y solo refresca la sucursal si
- * su marcador cambió → correrlo en paralelo con el @Cron NO duplica (el DELETE limpia
- * antes de insertar). Idempotente.
+ * `refresh_si_cambio` sólo refresca la sucursal si su marcador cambió y, de esa sucursal,
+ * `[OPS.IO.3]` sólo los DÍAS cuya huella difiere de la sucursal (`sql/mart_refresh_one.sql`):
+ * antes reescribía los 8 días de la ventana por cada venta nueva (~55 mil filas por corrida;
+ * `pgvector-md` escribía ~32 GB de WAL al día, 2026-12-07). DELETE-then-INSERT por día. Idempotente.
  *
  * WATCHDOG DURO: si algo se cuelga (VPN, dblink, lock), el proceso se autotermina a los
  * 90s pase lo que pase — así NUNCA queda un zombie bloqueando (lección KP-Concentrate).

@@ -35,7 +35,7 @@ import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, ESTADO, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cumpleFiltro, desgloseRevisar, ordenarTickets, estadoDeLaEscritura, lineaDeValidacion,
+  CLASE, ESTADO, avanceDeLaConversion, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cumpleFiltro, desgloseRevisar, ordenarTickets, estadoDeLaEscritura, lineaDeValidacion,
   mesLargo, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
   textoDeConvertir, textoMarcarTodos, type FiltroDias, type RenglonDia, type Severidad, type ValidacionHecha,
 } from './tickets-sin-factura.shared';
@@ -100,11 +100,12 @@ type Vista = 'dias' | 'polizas';
 
       @if (vista() === 'dias') {
         <app-load-state [loading]="loading() && !data()" [error]="err()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
-                        emptyTitle="Ningún ticket sin factura en esta sucursal" emptyHint="Todos sus tickets de contado de más de 3 días tienen una factura viva." (retry)="cargar()">
+                        emptyTitle="Ningún ticket sin factura en esta sucursal" emptyHint="Todos sus tickets de contado, los de hoy incluidos, tienen una factura viva." (retry)="cargar()">
           @if (data(); as d) {
             <app-metric-strip [items]="kpis()" [instant]="true" ariaLabel="Resumen de los tickets sin factura" [selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
             @if (resumen().reciente.tickets) {
-              <p class="ts-resto">Además, {{ plural(resumen().reciente.tickets, 'ticket', 'tickets') }} de los últimos {{ d.dias_de_gracia }} días esperan la factura global de su día.</p>
+              <!-- [CSU.45] Sin espera de 3 días, lo único «reciente» es un ticket con fecha posterior a hoy. -->
+              <p class="ts-resto">Además, {{ plural(resumen().reciente.tickets, 'ticket', 'tickets') }} con fecha posterior a hoy: su fecha se revisa en Kepler antes de convertir.</p>
             }
             @if (escritura(); as e) {
               <div class="ts-note" [class.ts-note-aviso]="e.tono === 'aviso'" role="note">
@@ -537,15 +538,8 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly avanceDia = computed(() => {
     const d = this.dia();
     if (!d) return null;
-    const todos = [...d.tickets.map((t) => t.conversion), ...d.ya_convertidos.map((x) => x.conversion)].filter((c) => !!c);
-    if (!todos.length) return null;
-    const n = (e: string) => todos.filter((c) => c!.estado === e).length;
-    const partes = [
-      n('escrito') ? plural(n('escrito'), 'escrita', 'escritas') : '',
-      (n('pendiente') + n('escribiendo') + n('en_duda') + n('apagado')) ? `${(n('pendiente') + n('escribiendo') + n('en_duda') + n('apagado')).toLocaleString('es-MX')} en cola` : '',
-      n('rechazado') ? plural(n('rechazado'), 'no se escribió', 'no se escribieron') : '',
-    ].filter(Boolean);
-    return `En la conversión: ${partes.join(' · ')}.`;
+    const estados = [...d.tickets.map((t) => t.conversion), ...d.ya_convertidos.map((x) => x.conversion)].flatMap((c) => (c ? [c.estado] : []));
+    return avanceDeLaConversion(estados, d.configuracion);
   });
 
   // ── [CSU.43] ────────────────────────────────────────────────────────────────────────────────────────────────────

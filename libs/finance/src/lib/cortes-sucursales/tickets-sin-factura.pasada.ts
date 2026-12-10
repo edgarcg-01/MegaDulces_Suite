@@ -41,10 +41,14 @@ export const MINUTOS_ESCRIBIENDO = 10;
 /** Cuántos tickets toma una pasada como máximo, además del tope diario de la sucursal. */
 export const TOPE_POR_PASADA = 500;
 /**
- * Las sucursales que la v1 convierte. Fuera de la 03 la cuenta de ventas de la póliza depende del vendedor (las rutas
- * vecinales van a `401-004`) y el armador no lo sabe: medido, en la 03 es `401-001` en 80 de 80 (anexo TF §5).
+ * Las sucursales que se convierten: las ocho tiendas (orden de Edgar, 2026-12-07). La 03 va primero porque ahí está el
+ * trabajo y es la que abre la pantalla. La cuenta de ventas depende del CLIENTE, no de la sucursal: las rutas vecinales
+ * (clientes con nombre) van a `401-004`, pero este módulo sólo convierte tickets de CONTADO (el escritor rechaza
+ * cualquier otro), y medido en el ODS el 2026-12-07 las `U-D-12` de CONTADO salidas de un ticket usan `401-001` en
+ * todas: 01 143 de 143 · 02 312 · 03 822 · 04 86 · 05 196 · 06 82 · 07 68 · 08 124 (anexo TF §5, #11). Fuera queda
+ * el CEDIS (00). Además cada tienda pide su interruptor y los permisos en su Kepler (`csu39_factura_no_fiscal.sql`).
  */
-export const SUCURSALES_V1: readonly string[] = ['03'];
+export const SUCURSALES_V1: readonly string[] = ['03', '01', '02', '04', '05', '06', '07', '08'];
 /** El canal por el que confirmar avisa al worker (`pg_notify` dentro de la transacción que encola). */
 export const CANAL_TICKETS_SIN_FACTURA = 'tickets_sin_factura';
 /** El tipo del interruptor por sucursal (`commercial.kepler_push_switch.tipo`). */
@@ -169,7 +173,7 @@ export function configuracionDe(
 ): ConfiguracionConversionDto {
   const motivos = [...proceso.motivos];
   if (!SUCURSALES_V1.includes(sucursal)) {
-    motivos.push(`La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: en ${sucursal} la cuenta de ventas depende del vendedor (anexo TF §5)`);
+    motivos.push(`La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: ${sucursal} no es una tienda con tickets de mostrador medidos (anexo TF §5)`);
   }
   if (!interruptor) motivos.push(`La sucursal ${sucursal} no tiene interruptor «${TIPO_INTERRUPTOR}» (kepler_push_switch): apagada`);
   else if (!interruptor.encendida) motivos.push(`El interruptor «${TIPO_INTERRUPTOR}» de la sucursal ${sucursal} está apagado (kepler_push_switch)`);
@@ -291,7 +295,10 @@ export interface TicketDelDia {
 
 /** Por qué no se convierte un ticket de cada clase, en llano (el mismo sentido que la etiqueta de la pantalla). */
 const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSinFactura) => string> = {
-  reciente: () => `Tiene menos de ${DIAS_DE_GRACIA} días: la factura global de su día todavía puede salir`,
+  // [CSU.45] Sin espera (gracia 0), lo único `reciente` es un ticket con fecha posterior a hoy.
+  reciente: () => DIAS_DE_GRACIA > 0
+    ? `Tiene menos de ${DIAS_DE_GRACIA} días: la factura global de su día todavía puede salir`
+    : 'Su fecha es posterior a hoy: se revisa en Kepler',
   ya_facturado: () => 'Una factura viva ya lo cubre',
   parcial: () => 'Una factura cubre parte de sus renglones: se revisa en Kepler',
   no_cuadra: () => 'Sus renglones no suman su total, o Kepler lo marca facturado sin una factura que lo cubra: se revisa en Kepler',
@@ -299,7 +306,7 @@ const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSin
   sin_costo: (t) => `Kepler no tiene costo estándar ${t.sin_costo.length === 1 ? 'del producto' : 'de los productos'} ${t.sin_costo.join(', ')} en la ficha de esta sucursal`,
   no_efectivo: () => 'Kepler registra otro medio de pago; sólo se convierte efectivo por el total',
   pago_sin_confirmar: () => 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total',
-  sin_corte: () => 'No se pudo identificar un único corte cerrado para este ticket',
+  sin_corte: () => 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo',
 };
 
 /** Lo que ya hizo la Suite con un ticket que está en la bitácora y no se vuelve a encolar. */

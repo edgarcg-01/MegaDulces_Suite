@@ -151,7 +151,7 @@ describe('[CSU.41] la configuración que ve la pantalla', () => {
   const abierto = { encendida: true, motivos: [] };
   it('03 con todo abierto y el interruptor encendido → encendida', () => {
     const c = configuracionDe('03', abierto, { encendida: true, tope_dia: 1 }, 0);
-    expect(c).toEqual({ encendida: true, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03'] });
+    expect(c).toEqual({ encendida: true, motivos: [], tope_dia: 1, escritas_hoy: 0, sucursales_v1: ['03', '01', '02', '04', '05', '06', '07', '08'] });
   });
   it('❌ sin renglón en kepler_push_switch → apagada (falla cerrada)', () => {
     expect(configuracionDe('03', abierto, null, 0).encendida).toBe(false);
@@ -159,8 +159,12 @@ describe('[CSU.41] la configuración que ve la pantalla', () => {
   it('❌ interruptor apagado → apagada, y lo dice', () => {
     expect(configuracionDe('03', abierto, { encendida: false, tope_dia: null }, 0).motivos.join()).toMatch(/apagado/);
   });
-  it('❌ fuera de la v1 → apagada aunque todo lo demás esté abierto', () => {
-    expect(configuracionDe('07', abierto, { encendida: true, tope_dia: null }, 0).motivos.join()).toMatch(/La v1 sólo convierte 03/);
+  it('❌ fuera de la v1 (el CEDIS) → apagada aunque todo lo demás esté abierto', () => {
+    expect(configuracionDe('00', abierto, { encendida: true, tope_dia: null }, 0).motivos.join()).toMatch(/La v1 sólo convierte 03, 01, 02, 04, 05, 06, 07, 08: 00 no es una tienda/);
+  });
+  it('[CSU.40] las ocho tiendas están en la v1: con interruptor encendido, 07 queda encendida; sin interruptor, apagada y lo dice', () => {
+    expect(configuracionDe('07', abierto, { encendida: true, tope_dia: null }, 0)).toMatchObject({ encendida: true, motivos: [] });
+    expect(configuracionDe('07', abierto, null, 0).motivos.join()).toMatch(/no tiene interruptor/);
   });
   it('los candados de proceso llegan tal cual', () => {
     expect(configuracionDe('03', { encendida: false, motivos: ['KEPLER_FACTURA_NO_FISCAL_ESCRITURA no está «encendida»'] },
@@ -232,6 +236,18 @@ describe('[CSU.43] los tickets marcados: la regla de «Validar» y de «Converti
     expect(sc.motivo).toBe('Kepler no tiene costo estándar del producto 40216 en la ficha de esta sucursal');
     expect(nc.motivo).toMatch(/no suman su total.*se revisa en Kepler/);
     expect(sc.total).toBe(52.13);
+  });
+
+  it('[CSU.45] el del día con el corte abierto y el de fecha posterior a hoy dicen por qué no se convierten', () => {
+    const abierto = { ...C2, folio: '0020450', medios: ['52.13', '0', '0', '', '0', '0'], cierres: [] };
+    const futuro = { ...C2, folio: '0020451', fecha: '2099-01-01' };
+    const ts = armarTicketsSinFactura([abierto, futuro], [], HOY);
+    expect(ts.map((t) => t.clase)).toEqual(['sin_corte', 'reciente']);
+    const v = evaluarSeleccion([el('0020450'), el('0020451')], ts.map((t) => ({ t, simulacion: null, fila: null })), sinBitacora, '03').veredictos;
+    expect(v.map((x) => [x.listo, x.motivo])).toEqual([
+      [false, 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo'],
+      [false, 'Su fecha es posterior a hoy: se revisa en Kepler'],
+    ]);
   });
 
   it('el que ya está en la bitácora no se vuelve a mandar: en cola, o ya convertido con su folio', () => {

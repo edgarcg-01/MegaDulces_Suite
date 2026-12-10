@@ -19,6 +19,19 @@ export interface Lugar13 {
   codigo: string | null;
 }
 
+/** `[ICR.13+13.E12]` Un lugar a donde ir, como se lee en la etiqueta del anaquel. ⛔ Sin cantidades. */
+export interface Parada13 {
+  /** El anaquel por su código (`TE04`); `null` si la ubicación no cuelga de un anaquel. */
+  anaquel: string | null;
+  /** El número de nivel; `null` = el anaquel entero, o la ubicación no lo trae. */
+  nivel: number | null;
+  /** La etiqueta de la ubicación (`TE048`), para cuando no hay anaquel o nivel que decir. */
+  ubicacion: string | null;
+  /** `T` tienda · `B` bodega · `null` sin zona. */
+  zona: string | null;
+  por: 'tarea' | 'anotado' | 'barrido' | 'mapa';
+}
+
 export interface TareaCiega13 {
   tarea_id: string;
   tipo: TipoTarea13;
@@ -31,6 +44,12 @@ export interface TareaCiega13 {
   /** `[ICR.13+13.O5]` Donde un barrido vio el producto y nadie lo había anotado. Opcional: un servidor anterior no lo manda. */
   donde_lo_vio_el_barrido?: Lugar13[];
   niveles: Lugar13[];
+  /**
+   * `[ICR.13+13.E12]` A dónde ir, en el orden del recorrido: el nivel de la tarea, el anaquel del barrido, o todos los
+   * lugares conocidos del producto (anotado, visto en un barrido, en el mapa; bodega incluida). Opcional: un servidor
+   * anterior no lo manda, y la pantalla cae a `donde_se_anoto` y al anaquel de la tarea.
+   */
+  ir_a?: Parada13[];
   tomada_desde: string | null;
 }
 
@@ -65,7 +84,10 @@ export interface FolioDondeRecuento {
   status: string;
   sucursal: string | null;
   es_prueba: boolean;
-  papeles: ('recounter' | 'supervisor')[];
+  /** `[ICR.13+13.E9]` `counter` sólo llega cuando ese contador ya terminó lo suyo y puede recontar lo ajeno. */
+  papeles: ('recounter' | 'supervisor' | 'counter')[];
+  /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador). Opcional: un servidor anterior no lo manda. */
+  recuenta_como_contador?: boolean;
 }
 
 export interface CondicionActa13 {
@@ -87,13 +109,123 @@ export interface Estado13 {
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
-  contadores: { user_id: string; nombre: string | null; termino: string | null }[];
+  /** `renglones` (`[ICR.13+13.SIM]`): cuántos anotó; 0 = terminó sin anotar productos. Opcional: una API vieja no lo manda. */
+  contadores: { user_id: string; nombre: string | null; termino: string | null; renglones?: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
   supervisores: { user_id: string; nombre: string | null }[];
   motor: { al_dia: boolean; faltan: number; sobran: number };
   inconsistencias: { codigo: string; motivo: string; entrada: string; ref: string | null }[];
   no_modelado: string[];
   capturas_vs_count_1: { renglones: number; no_cuadran: string[] };
+  /**
+   * `[ICR.13+13.RC]` El recuento completo de quien contó poco lo ORDENA el supervisor, persona por persona (Edgar, 2026-12-07).
+   * `automatico` = el folio se abrió con la regla vieja (todo el que contó `hasta` o menos se recuenta solo). Opcional: una API
+   * de antes de RC no lo manda, y entonces no se ofrece nada.
+   */
+  recuento_completo?: { hasta: number; automatico: boolean; elegibles: { user_id: string; nombre: string | null; renglones: number }[] };
+  /**
+   * `[ICR.13+13.F]` La firma del acta (D-FIRMA, Edgar 2026-12-08): el capitán del folio o Dirección, una sola firma. Opcional: una
+   * API de antes de F no la manda, y entonces la pantalla no ofrece firmar.
+   */
+  firma?: Firma13;
+  /** `[ICR.13+13.O15]` El cierre con su ajuste (sin el campo: servidor anterior, no se ofrece). */
+  cierre?: Cierre13Estado;
+  /**
+   * ⭐ `[ICR.13+13.E14]` Recuentos que nadie del equipo puede hacer sin romper «quien contó algo no lo recuenta»: `candidatos`
+   * son quienes lo contaron y podrían hacerlo con una excepción (vacío = ni así). Opcional: una API de antes no lo manda.
+   */
+  atoradas?: Atorada13[];
+  /** ⭐ `[ICR.13+13.E14]` Las excepciones autorizadas: quién, a quién, cuándo y por qué. Nunca se esconden. */
+  excepciones?: Excepcion13[];
+  /** ⭐ `[ICR.13+13.E14]` Quien mira puede autorizar la excepción (supervisor del folio o capitán, con el folio contándose). */
+  puede_autorizar_excepcion?: boolean;
+}
+
+/** `[ICR.13+13.E14]` Una persona del folio por su nombre. */
+export interface PersonaDelFolio13 {
+  user_id: string;
+  nombre: string | null;
+}
+
+/** `[ICR.13+13.E14]` Un recuento pendiente que nadie puede hacer sin excepción. ⛔ Sin cantidades. */
+export interface Atorada13 {
+  tarea_id: string;
+  tipo: string;
+  /** El producto y su ubicación (o el anaquel, en un barrido). */
+  que: string | null;
+  candidatos: PersonaDelFolio13[];
+  autorizados: PersonaDelFolio13[];
+}
+
+/** `[ICR.13+13.E14]` Una excepción a «quien contó algo no lo recuenta», autorizada. */
+export interface Excepcion13 {
+  tarea_id: string;
+  tipo: string;
+  que: string | null;
+  estado: string | null;
+  user_id: string;
+  nombre: string | null;
+  por: string;
+  por_nombre: string | null;
+  motivo: string;
+  en: string;
+}
+
+/** `[ICR.13+13.F]` Quién firmó el acta, o por qué esta persona todavía no puede firmarla (`motivo`, en palabras del piso). */
+export interface Firma13 {
+  firmada: boolean;
+  firmado_por: string | null;
+  firmado_en: string | null;
+  como: 'capitan' | 'direccion' | null;
+  puede_firmar: boolean;
+  motivo: string | null;
+  capitan: string | null;
+  /** `[ICR.13+13.F.S]` Dirección puede cerrar un acta que NO cumple declarando por qué (las salvedades). */
+  puede_firmar_con_salvedades: boolean;
+  /** La firma se dio sobre un acta que no cumplía; `salvedades` dice por qué. */
+  con_salvedades: boolean;
+  salvedades: string | null;
+}
+
+/** `[ICR.13+13.O15]` El cierre con su ajuste, como lo ve el panel: después de la firma. */
+export interface Cierre13Estado {
+  cerrado: boolean;
+  puede_cerrar: boolean;
+  /** Por qué quien mira no puede cerrar todavía; `null` si puede o si ya está cerrado. */
+  motivo: string | null;
+}
+
+/** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
+export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
+
+/** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
+export interface Cierre13 {
+  folio: string;
+  /** `ready_to_reconcile` cuando es una simulación (`[O15.3]`): no cambió nada. */
+  status: 'reconciled' | 'ready_to_reconcile';
+  /** Productos confirmados que mueven Kepler. */
+  ajustan: number;
+  confirmados: number;
+  /** Productos con diferencia que se quedan como Kepler. */
+  salvedades: number;
+  por_clase: Record<string, number>;
+  /** Neto del ajuste a costo, sin IVA. */
+  neto_sin_iva: number;
+  sin_costo: number;
+  terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
+  /** `[O15.3]` Opcionales: una API de antes no los manda. */
+  modo?: ModoDeCierre13;
+  simulado?: boolean;
+  /** Lo que mueve Kepler por clase (D = a cero en «tal cual»): productos y neto a costo, sin IVA. */
+  mueven_por_clase?: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
+  venta_tras_corte?: { medida: boolean; ultimo_ticket: string | null };
+}
+
+/** `[ICR.13+13.RC]` La respuesta de ordenar un recuento completo. */
+export interface OrdenDeRecuento13 {
+  ordenado: true;
+  user_id: string;
+  motor: 'al_dia' | 'NO_MEDIDO';
 }
 
 export interface Teorico13 {
@@ -113,7 +245,7 @@ export class TreceMasTreceApi {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/commercial/inventory/counts`;
 
-  /** Los folios 13+13 donde recuento (recontador de fuera o supervisor del folio). */
+  /** Los folios 13+13 donde recuento (recontador de fuera, supervisor del folio o contador que ya terminó lo suyo). */
   misFolios(): Observable<FolioDondeRecuento[]> {
     return this.http.get<FolioDondeRecuento[]>(`${this.base}/trece/mios`);
   }
@@ -132,6 +264,33 @@ export class TreceMasTreceApi {
 
   estado(countId: string): Observable<Estado13> {
     return this.http.get<Estado13>(`${this.base}/${countId}/trece/estado`);
+  }
+
+  /** `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo que contó una persona (la muestra que tuviera se cancela). */
+  recuentoCompleto(countId: string, userId: string): Observable<OrdenDeRecuento13> {
+    return this.http.post<OrdenDeRecuento13>(`${this.base}/${countId}/trece/recuento-completo`, { user_id: userId });
+  }
+
+  /** `[ICR.13+13.F]` Firma el acta: el servidor la recalcula al firmar; el folio deja de contarse. No ajusta existencias. */
+  /**
+   * `[ICR.13+13.O15]` Cerrar el folio con su ajuste (Dirección o `RECONCILIAR`). `[O15.3]` `modo`: sólo lo confirmado
+   * o tal cual; `simular` responde lo mismo sin escribir nada.
+   */
+  cerrar(countId: string, modo: ModoDeCierre13, simular = false): Observable<Cierre13> {
+    return this.http.post<Cierre13>(`${this.base}/${countId}/trece/cerrar`, simular ? { modo, simular: true } : { modo });
+  }
+
+  firmarActa(countId: string, salvedades?: string): Observable<Firma13> {
+    // `[ICR.13+13.F.S]` Con `salvedades`, sólo Dirección, y sólo sobre un acta que no cumple; el servidor exige al menos 10 caracteres.
+    return this.http.post<Firma13>(`${this.base}/${countId}/trece/acta/firmar`, salvedades ? { salvedades } : {});
+  }
+
+  /**
+   * `[ICR.13+13.E14]` Autoriza que `userId`, que contó eso, haga ESE recuento porque nadie más puede. El servidor lo vuelve a
+   * medir con el folio bloqueado (409 si ya hay quien lo haga o si la tarea ya no espera).
+   */
+  autorizarExcepcion(countId: string, tareaId: string, userId: string): Observable<Excepcion13> {
+    return this.http.post<Excepcion13>(`${this.base}/${countId}/trece/recuento/${tareaId}/excepcion`, { persona: userId });
   }
 
   /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */

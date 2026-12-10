@@ -11,6 +11,9 @@
 import knexFactory, { type Knex } from 'knex';
 import { randomUUID } from 'node:crypto';
 import { parametrosParaAbrir } from './metodo';
+
+/** `[ICR.13+13.RC]` Los parámetros de un folio nuevo, con la regla vieja: quien contó poco se recuenta completo solo. */
+const conReglaVieja = (m: ReturnType<typeof parametrosParaAbrir>) => ({ ...m, parametros: { ...m.parametros, recuento_completo_automatico: 1 } });
 import { reconciliar13 } from './reconciliador';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -47,7 +50,8 @@ async function armarFolio(trx: Knex.Transaction, o: { personas: string[]; anaque
   const [f] = await trx('commercial.inventory_counts')
     .insert({
       tenant_id: M, warehouse_id: w.id, folio: `R13-${s}`, type: 'full', status: 'counting', method: 'trece_mas_trece',
-      method_params: JSON.stringify(parametrosParaAbrir(U['edgar'] ?? null)), sample_seed: `semilla-${s}`, blind_double_count: false, started_at: t(0),
+      // `[ICR.13+13.RC]` Este reconciliador se escribió con la regla vieja (quien contó poco se recuenta completo solo).
+      method_params: JSON.stringify(conReglaVieja(parametrosParaAbrir(U['edgar'] ?? null))), sample_seed: `semilla-${s}`, blind_double_count: false, started_at: t(0),
     })
     .returning('id');
   for (const [p, rol] of Object.entries(o.roles)) await trx('commercial.inventory_count_assignments').insert({ tenant_id: M, count_id: f.id, user_id: U[p], assignment_role: rol });

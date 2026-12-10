@@ -80,7 +80,19 @@ on:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # ⭐⭐ `[OPS.CI.9]` EN `main` CADA COMMIT TIENE SU PROPIO GRUPO (2026-12-08). Con un solo grupo por
+  # rama y `cancel-in-progress: false`, GitHub deja UNA corrida andando y UNA en espera: la nueva
+  # espera a que termine ENTERA la anterior —incluidas las pruebas contra Postgres, 12–16 min que no
+  # frenan nada— y la que estaba en espera se CANCELA cuando llega otra. Medido sobre las 40 corridas
+  # de `main` del 2026-12-08: **12 canceladas** (el arreglo de abajo no las evitaba) y, de las 28 que
+  # sellaron, **19 esperaron en fila**: mediana 4 min, máximo 15.6. El sello tardó 8.8 min de mediana;
+  # sin fila, 4.6 (de 2.4 a 5.2). Por eso el grupo lleva el SHA en `main`, igual que `imagenes.yml`
+  # desde siempre: nada espera ni se cancela. En una rama de trabajo sigue el grupo por rama.
+  # ⚠️ Corridas a la vez quiere decir que un sello VIEJO puede terminar después de uno nuevo: por eso
+  #    `sellar` ahora mueve `ci-green` sólo hacia ADELANTE (ver el job). Antes lo hacía con `--force`
+  #    y la fila lo volvía inofensivo; sin la fila, un `--force` tardío regresaría el sello y el vigía
+  #    se quedaría esperando un commit que ya pasó.
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   # ⛔ **En `main` NO se cancela, y está medido por qué.** De las últimas 40 corridas de `main`,
   # **13 quedaron `cancelled`**: cada push nuevo mataba la corrida del anterior. Eso tiene dos
   # costos que no se ven hasta que muerden:
@@ -175,6 +187,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      # `[MET.PRECEDENTE.13]` (ADR-134 D5) El sello exige la batería del inventario. Va AQUÍ, en `build`, porque
+      # `build` es lo que el sello ya exige: si alguien saca la batería del `needs` de `sellar`, o la deja correr
+      # sin que su rojo cuente, se pone rojo justo lo que frena el sello. Sin dependencias: corre antes de npm ci.
+      - name: El sello exige la batería del inventario (y su prueba negativa)
+        run: node scripts/check-sello-exige.js && node scripts/check-sello-exige.js --self
 
       # ── `[CD.3]` EL CUELLO MEDIDO NO ERA EL BUILD ────────────────────────────────────────
       # Desglose real de este job en la corrida 37033825652 (2026-10-02):
@@ -592,6 +610,71 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:vigilancia
 
+      # -- [EA.2.3] EL TEXTO DE PANTALLA (hoja corta: reglas 12, 14, 18, 20 y 21) --
+      # Las completas van porque son estaticas y su deuda se sello sobre origin/main: un rojo aca es
+      # texto NUEVO de este commit. El :self va antes (regla 12 del proyecto: un gate sin prueba
+      # negativa es una intencion).
+      - name: Texto de pantalla, prueba negativa (se tiene que poder poner roja)
+        id: g-texto-self
+        if: ${{ !cancelled() }}
+        run: npm run check:texto:self
+
+      - name: Texto de pantalla (codigo interno, tablas, ODS, avisos "Error", error del servidor sin motivoHttp)
+        id: g-texto
+        if: ${{ !cancelled() }}
+        run: npm run check:texto
+
+      - name: Voseo, prueba negativa
+        id: g-voseo-self
+        if: ${{ !cancelled() }}
+        run: npm run check:voseo:self
+
+      - name: Voseo en texto de pantalla (la interfaz habla de tu)
+        id: g-voseo
+        if: ${{ !cancelled() }}
+        run: npm run check:voseo
+
+      - name: Montos con su base, prueba negativa (tambien el rotulo del telefono)
+        id: g-montos-self
+        if: ${{ !cancelled() }}
+        run: npm run check:montos:self
+
+      # -- [EA.2.4] LA FICHA DE PANTALLA: las cinco preguntas en el commit que cambia una pantalla --
+      # Revisa desde el ultimo sello (ci-green), NO desde NX_BASE: main no tiene una corrida entera verde y
+      # nx-set-shas cae al commit padre, que pierde los commits de las corridas que la cola cancelo (15 de
+      # las ultimas 30, medido el 2026-12-07). Lo anterior a la regla no se cobra (corte por topologia).
+      - name: Ficha de pantalla, prueba negativa (con el hook commit-msg real)
+        id: g-ficha-self
+        if: ${{ !cancelled() }}
+        run: npm run check:ficha:self
+
+      - name: Ficha de pantalla en los commits que cambian una pantalla (las cinco preguntas)
+        id: g-ficha
+        if: ${{ !cancelled() }}
+        env:
+          EVENTO: ${{ github.event_name }}
+          ANTES: ${{ github.event.before }}
+        run: |
+          if [ "$EVENTO" = "pull_request" ]; then
+            BASE=$(git merge-base origin/main HEAD)
+          else
+            git fetch -q --no-tags origin ci-green:refs/remotes/origin/ci-green || true
+            BASE=$(git rev-parse -q --verify origin/ci-green || echo "$ANTES")
+            BASE=$(git merge-base "$BASE" HEAD || echo "$ANTES")
+          fi
+          npm run --silent check:ficha -- --rango "$BASE..HEAD"
+
+      # -- [EA.2.7] EL TIPO DE PANTALLA: toda pantalla nueva declara el suyo (docs/TIPOS_DE_PANTALLA.md) --
+      - name: Tipo de pantalla, prueba negativa
+        id: g-tipo-pantalla-self
+        if: ${{ !cancelled() }}
+        run: npm run check:tipo-pantalla:self
+
+      - name: Tipo de pantalla (cada pantalla nueva declara el suyo)
+        id: g-tipo-pantalla
+        if: ${{ !cancelled() }}
+        run: npm run --silent check:tipo-pantalla
+
       # NOTA: solo el :self. check:jornada necesita leer cashbook.business_days de una base VIVA,
       #       y el runner de GitHub no llega a la LAN. Contra una base efimera diria NO MEDIDO,
       #       que es verdad pero no sirve de compuerta. Se corre contra prod con PROD_DB_URL.
@@ -610,6 +693,87 @@ jobs:
         id: g-gasto-sin-caja-self
         if: ${{ !cancelled() }}
         run: npm run check:gasto-sin-caja:self
+
+      # NOTA: tambien solo el :self. check:reposicion-por-caja lee cashbook.accounts y
+      #       finance.expense_sheet{s,_lines} de una base VIVA. Medida contra prod el 2026-12-07:
+      #       NO MEDIDA -- ninguna hoja nacio desde que cada sucursal tiene caja (2026-12-06).
+      #       Lo de antes se DECLARA: 40 hojas, 10 mezclan dos sucursales por $1,024,189.14 con
+      #       impuestos, porque la hoja se agrupa por ZONA y "morelia" son las sucursales 07 y 08.
+      - name: Hoja de gastos por caja, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-repo-x-caja-self
+        if: ${{ !cancelled() }}
+        run: npm run check:reposicion-por-caja:self
+
+      # NOTA: otra vez solo el :self. check:caos-sin-orden lee cashbook.entries y
+      #       cashbook.withdrawal_orders de una base VIVA. Medida contra prod el 2026-12-07:
+      #       NO MEDIDA -- NUNCA se emitio una orden de retiro, asi que no hay piso desde el
+      #       cual exigirla. Lo que hay del otro lado se DECLARA: 199 retiros de CAOS por
+      #       $6,465,570.00 en efectivo, 0 ordenes, 0 arqueos, 0 topes de cajon, y 199 de 199
+      #       sin authorized_by. Control de RLS hecho: mismo conteo con y sin app.tenant_id.
+      - name: Retiro de CAOS sin orden, prueba negativa (roja, verde y NO MEDIDA donde toca)
+        id: g-caos-sin-orden-self
+        if: ${{ !cancelled() }}
+        run: npm run check:caos-sin-orden:self
+
+      # -- [AUD.2026-12-07] LAS COMPUERTAS QUE EXISTIAN Y NO CORRIA NADIE, TERCERA PASADA --
+      #
+      # 2026-10-14: 7 de 31. 2026-12-06: 18 de 46. Hoy, sobre las 50 declaradas en package.json:
+      # 13 sin nadie que las corra. Una (check:dev-destino) si corre -- la dispara `npm run dev`;
+      # lo huerfano era su :self. Las 12 restantes entran al catalogo de scripts/compuertas.js,
+      # y aca entra el :self de las que NO necesitan base.
+      #
+      # El criterio se MIDIO, no se supuso: cada :self se corrio apuntando a 127.0.0.1:1. Las que
+      # siguieron verdes son estaticas; las cinco que salieron en 1 (corte-sin-cobro,
+      # proveedor-borrado, cobro-escondido, cobro-monto-desfasado, camioneta-sin-cobro) necesitan
+      # la base, y en este runner mediria el entorno y no el cambio. Esas viven en `npm run check`.
+      #
+      # ⛔ Y NO se agregan aca las compuertas completas que hoy estan en ROJO (k3s con 8 de 178,
+      #    dedup-por-llave con 2, importer-sin-agenda con 3): un CI rojo permanente no lo mira
+      #    nadie. Su rojo se cobra en el push, que lo dirige a quien toco el archivo.
+      - name: Caja sin Control, prueba negativa
+        id: g-caja-control-self
+        if: ${{ !cancelled() }}
+        run: npm run check:caja-sin-control:self
+
+      - name: Caja sin Control (ningun archivo nuevo lee el Access «Control»)
+        id: g-caja-control
+        if: ${{ !cancelled() }}
+        run: npm run check:caja-sin-control
+
+      - name: Dedup por llave, prueba negativa (GOTCHAS §86)
+        id: g-dedup-llave-self
+        if: ${{ !cancelled() }}
+        run: npm run check:dedup-por-llave:self
+
+      - name: Importer sin agenda, prueba negativa
+        id: g-imp-agenda-self
+        if: ${{ !cancelled() }}
+        run: npm run check:importer-sin-agenda:self
+
+      - name: Bandeja residuo, prueba negativa
+        id: g-bandeja-res-self
+        if: ${{ !cancelled() }}
+        run: npm run check:bandeja-residuo:self
+
+      # [MET.PRECEDENTE.12] Los candados de sesion (ADR-134 D4): que el hook siga sabiendo decir
+      # "pide confirmacion" y "negado" se verifica en cada commit, no cuando alguien lo note.
+      - name: Candados de sesion, prueba negativa
+        id: g-candados-self
+        if: ${{ !cancelled() }}
+        run: npm run hooks:candados:self
+
+      # El candado del destino: `npm run dev` ya lo corre, pero su prueba negativa no la corria
+      # nadie. Es el candado del incidente del 2026-09-24 -- un destino equivocado no falla, 
+      # triunfa en el lugar equivocado -- asi que que sepa decir ROJO se verifica en cada commit.
+      - name: Destino de desarrollo, prueba negativa
+        id: g-dev-destino-self
+        if: ${{ !cancelled() }}
+        run: npm run check:dev-destino:self
+
+      - name: Suite publica, prueba negativa
+        id: g-suite-pub-self
+        if: ${{ !cancelled() }}
+        run: npm run check:suite-publica:self
       - name: Comment gate (comentario que se cierra solo en template/styles)
         id: g-templates
         if: ${{ !cancelled() }}
@@ -1085,6 +1249,7 @@ jobs:
                  libs/finance/src/lib/caos/caos-ingreso-recon.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/reglas.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook.servicio-real.spec.ts \
+                 libs/finance/src/lib/cashbook/apertura-caja-chica.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-caos.carril.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-kepler.carril.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-ventanilla.servicio-real.spec.ts \
@@ -1157,6 +1322,15 @@ jobs:
     name: Pruebas contra Postgres real (medicion, no bloquea)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # `[OPS.CI.10]` (2026-12-09) En `main`, la corrida de un commit nuevo CANCELA la de este job que
+    # siga andando de un commit anterior. Desde `[OPS.CI.9]` cada commit de `main` corre por su cuenta,
+    # y el plan gratuito da 20 trabajos a la vez: medido el 2026-12-09 a las 12:02, con 5 pushes en
+    # 10 min había ~20 trabajos en curso y el SELLO de `4f295d41a` esperaba runner; las pruebas largas
+    # (7–16 min cada una) ocupaban 7. Este job prueba el árbol ENTERO, así que la corrida del commit
+    # más nuevo cubre a los anteriores; no frena el sello. En ramas no cambia nada.
+    concurrency:
+      group: pruebas-db-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
     # ⭐⭐ POR QUE ESTE JOB EXISTE (auditoria 2026-10-15).
     #
     # Hasta hoy `database/run-all-tests.js` NO corria en ningun lado: las dos menciones
@@ -1394,6 +1568,19 @@ jobs:
     name: Inventario contra Postgres real (bloquea)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # `[OPS.CI.10]` (2026-12-09) En `main`, la corrida de un commit nuevo CANCELA la de este job que
+    # siga andando de un commit anterior. Desde `[OPS.CI.9]` cada commit de `main` corre por su cuenta,
+    # y el plan gratuito da 20 trabajos a la vez: medido el 2026-12-09 a las 12:02, con 5 pushes en
+    # 10 min había ~20 trabajos en curso y el SELLO de `4f295d41a` esperaba runner; las pruebas largas
+    # (7–16 min cada una) ocupaban 7. Este job prueba el árbol ENTERO, así que la corrida del commit
+    # más nuevo cubre a los anteriores. En ramas no cambia nada.
+    # ⛔ `[MET.PRECEDENTE.13]` (ADR-134 D5, 2026-12-09) Desde aquí el SELLO lo exige: lo rojo no llega a prod. Un
+    # commit cuya corrida se cancela no se sella solo; lo cubre el sello del siguiente (`ci-green` sólo avanza).
+    # Medido sobre los 120 pushes del 7 al 9-dic, con la batería en 7–8 min: la peor espera de un commit hasta
+    # quedar sellado habría sido de 27–36 min, en la ráfaga del 8-dic; nunca horas.
+    concurrency:
+      group: pruebas-inventario-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
     services:
       postgres:
         image: pgvector/pgvector:pg18
@@ -1473,7 +1660,11 @@ jobs:
 
   sellar:
     name: Sellar CI verde (ci-green)
-    needs: [build, secret-scan]
+    # ⛔ `[MET.PRECEDENTE.13]` (ADR-134 D5, Edgar 2026-12-08) La batería del inventario ENTRA al sello: del 7 al
+    # 9-dic terminó en rojo en 51 de 83 corridas de `main` y todo llegó a prod igual. Lo verifica, dentro de
+    # `build`, `scripts/check-sello-exige.js`. Para dejar pasar una prueba roja: declararla en
+    # `scripts/check-pruebas-del-inventario.deuda.json` con su motivo y quién la saca (esa edición pide confirmación).
+    needs: [build, secret-scan, pruebas-inventario]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1484,9 +1675,96 @@ jobs:
         with:
           fetch-depth: 1
 
-      # `--force` porque el marcador AVANZA con cada commit verde; no es una rama que acumule.
+      # `[OPS.CI.9]` Sólo AVANZA. Desde que cada commit de `main` corre en su propio grupo, dos sellos
+      # pueden terminar en desorden; con el `--force` de antes, el viejo regresaba `ci-green` y la
+      # compuerta del vigía (`compuerta-ci.sh`: lo desplegado debe ser ancestro de `ci-green`) se
+      # quedaba esperando. `diverged` sólo pasa si alguien reescribió `main`: se dice en rojo.
       - name: Mover ci-green a ${{ github.sha }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          git push --force origin "${GITHUB_SHA}:refs/heads/ci-green"
-          echo "ci-green -> ${GITHUB_SHA}"
+          REPO="${GITHUB_REPOSITORY}"
+          estado=$(gh api "repos/${REPO}/compare/ci-green...${GITHUB_SHA}" --jq .status)
+          case "$estado" in
+            ahead)
+              if gh api -X PATCH "repos/${REPO}/git/refs/heads/ci-green" \
+                   -f sha="${GITHUB_SHA}" -F force=false --jq .object.sha >/dev/null; then
+                echo "ci-green -> ${GITHUB_SHA}"
+              else
+                otra=$(gh api "repos/${REPO}/compare/ci-green...${GITHUB_SHA}" --jq .status)
+                if [ "$otra" = ahead ]; then echo "⛔ no se pudo mover ci-green y sigue atrás de ${GITHUB_SHA}"; exit 1; fi
+                echo "ci-green se movió mientras tanto (${otra}): otro sello ya marcó algo igual o más nuevo."
+              fi ;;
+            identical)
+              echo "ci-green ya está en ${GITHUB_SHA}." ;;
+            behind)
+              echo "ci-green va adelante de ${GITHUB_SHA}: un commit más nuevo ya selló (y éste queda cubierto, es su ancestro)." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "⛔ compare ci-green...${GITHUB_SHA} devolvió '${estado}': la historia de main no es lineal con el sello. No se mueve." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1 ;;
+          esac
+
+      # ═══ `[OPS.CD.1]` SOLTAR SIN PERSONA (Edgar, 2026-12-08: «que las nuevas versiones se manden a
+      # prod lo más pronto posible») ══════════════════════════════════════════════════════════════
+      # Hasta hoy `prod-release` lo movía una persona con `ops/prod/soltar.sh` (`[CD.20]`, 2026-10-07).
+      # Medido sobre las 23 versiones del 7 y 8 de diciembre: entre que esto sellaba y alguien soltaba
+      # pasaban 7 min de mediana y hasta 52; de noche, horas. El portón ya no filtraba nada (se soltaban
+      # ~20 versiones al día) y cada espera era sólo eso. Ahora lo sellado se suelta aquí mismo.
+      #
+      # ⭐ Sólo AVANZA. Se pregunta primero a `compare` y se actualiza con `force: false`: si un CI más
+      #    viejo termina después de uno nuevo, `prod-release` ya va adelante y aquí no se toca.
+      # ⛔ Para regresar prod a una versión anterior (`soltar.sh --volver <sha>`) hay que APAGAR esto
+      #    antes, o el siguiente sello deshace el regreso:
+      #        gh variable set SOLTAR_AUTOMATICO --body apagado     (y `--body encendido` al terminar)
+      # Lo que sigue igual: el vigía de `md` vuelve a verificar `ci-green` y frena con una migración que
+      # el código necesita y no está aplicada. Soltar sigue sin ser desplegar: el testigo es `/api/health`.
+      - name: Soltar a producción (prod-release → ${{ github.sha }})
+        if: ${{ vars.SOLTAR_AUTOMATICO != 'apagado' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          REPO="${GITHUB_REPOSITORY}"
+          estado=$(gh api "repos/${REPO}/compare/prod-release...${GITHUB_SHA}" --jq .status)
+          case "$estado" in
+            ahead)
+              if gh api -X PATCH "repos/${REPO}/git/refs/heads/prod-release" \
+                   -f sha="${GITHUB_SHA}" -F force=false --jq .object.sha >/dev/null; then
+                echo "SOLTADO: prod-release -> ${GITHUB_SHA} (el vigía de md lo despliega)" | tee -a "$GITHUB_STEP_SUMMARY"
+              else
+                # Carrera: otro sello pudo mover prod-release entre el compare y el PATCH.
+                otra=$(gh api "repos/${REPO}/compare/prod-release...${GITHUB_SHA}" --jq .status)
+                if [ "$otra" = ahead ]; then echo "⛔ no se pudo mover prod-release y sigue atrás de ${GITHUB_SHA}"; exit 1; fi
+                echo "prod-release se movió mientras tanto (${otra}): otro sello ya soltó algo igual o más nuevo."
+              fi ;;
+            identical)
+              echo "prod-release ya está en ${GITHUB_SHA}: nada que soltar." ;;
+            behind|diverged)
+              echo "prod-release va adelante de ${GITHUB_SHA} (${estado}): un commit más nuevo ya salió; no se retrocede." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *)
+              echo "⛔ compare devolvió '${estado}': no sé si soltar es avanzar. No se suelta." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 1 ;;
+          esac
+
+      - name: Soltar a producción — APAGADO
+        if: ${{ vars.SOLTAR_AUTOMATICO == 'apagado' }}
+        run: echo "SOLTAR_AUTOMATICO=apagado — ${GITHUB_SHA} quedó sellado pero NO se soltó. Se suelta con ops/prod/soltar.sh." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # `[MET.PRECEDENTE.13]` Cuando el sello NO se mueve, se dice en el resumen de la corrida y con el commit: el rojo
+  # le llega a quien empujó (GitHub le avisa de la corrida fallida) y nadie lee «no desplegó» como «no pasó nada».
+  # Si lo frenado fue una cancelación (llegó un commit más nuevo), no corre: lo cubre el sello del siguiente.
+  sello-frenado:
+    name: El sello no se movió (por qué)
+    needs: [build, secret-scan, pruebas-inventario]
+    if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Decir qué frenó el sello
+        run: |
+          {
+            echo "### ⛔ ci-green NO se movió a ${GITHUB_SHA:0:9}: lo rojo no llega a prod"
+            echo "build: ${{ needs.build.result }} · secret-scan: ${{ needs.secret-scan.result }} · inventario: ${{ needs.pruebas-inventario.result }}"
+            echo "Se arregla en el código, o la prueba se declara en scripts/check-pruebas-del-inventario.deuda.json con su motivo y quién la saca. Mientras tanto, prod se queda en el último sello."
+          } | tee -a "$GITHUB_STEP_SUMMARY"

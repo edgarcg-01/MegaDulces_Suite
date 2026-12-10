@@ -173,6 +173,47 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
     expect(llamadas).toHaveLength(1);
   });
 
+  it('[MCP.40.3.1b] con el peso real del granel la compuerta abre, y al escritor le llega lo pesado al precio por kg del pedido', async () => {
+    // El renglón 2 sigue en KG (1 kg pedido, $3.01 con impuestos); la revisión vuelve a estar terminada.
+    await trx('commercial.presale_picks').where({ order_id: pedido }).update({ reviewed_at: trx.fn.now(), reviewed_by: usuario, review: JSON.stringify({ resultado: 'ok' }) });
+    const sinPeso = await svc.vistaPrevia(pedido, {});
+    expect(sinPeso.reasons).toEqual(['Falta el peso real de MCP40IT2']);
+    const granel = sinPeso.lines.find((l) => l.needs_weight);
+    expect(granel).toMatchObject({ sku: 'MCP40IT2', quantity: 1, amount_with_taxes: 3.01, ordered_quantity: null });
+    expect(sinPeso.lines.filter((l) => l.needs_weight)).toHaveLength(1);
+    const id = granel?.line_id as string;
+    expect(id).toBeTruthy();
+
+    // La vista previa con el peso, como la pide la pantalla: 0.9 kg × $3.01 = $2.71; el total baja de $21.64 a $21.34.
+    const conPeso = await svc.vistaPrevia(pedido, { weights: `${id}:0.9` });
+    expect(conPeso.reasons).toEqual([]);
+    expect(conPeso.can_write).toBe(true);
+    expect(conPeso.lines.find((l) => l.line_id === id)).toMatchObject({ quantity: 0.9, amount_with_taxes: 2.71, ordered_quantity: 1 });
+    expect(conPeso.total_with_taxes).toBe(21.34);
+
+    // Un peso disparatado no abre la compuerta: 9 kg contra 1 pedido.
+    const mal = await svc.vistaPrevia(pedido, { weights: `${id}:9` });
+    expect(mal.can_write).toBe(false);
+    expect(mal.reasons.join(' | ')).toMatch(/MCP40IT2: 9 kg queda fuera de la mitad y el doble de lo pedido/);
+
+    // Cobrar con el cuerpo de la pantalla. El escritor simulado rechaza, para no dejar una liga: se mira lo que RECIBIÓ.
+    const antes = llamadas.length;
+    const previa = respuesta;
+    respuesta = { estado: 'rechazado', motivos: ['MCP40IT: rechazo simulado'] } as ResultadoTicketKepler;
+    try {
+      const r = await svc.cobrar(pedido, {}, { weights: [{ line_id: id, kg: 0.9 }] });
+      expect(r.status).toBe('rechazado');
+      expect(llamadas).toHaveLength(antes + 1);
+      expect(llamadas[antes].lineas[1]).toMatchObject({ sku: 'MCP40IT2', cantidad: 0.9, importe: 2.71, pesoConfirmado: true });
+      // NEGATIVA: sin el cuerpo, el mismo pedido no llega al escritor.
+      const sin = await svc.cobrar(pedido, {});
+      expect(sin.status).toBe('rechazado');
+      expect(llamadas).toHaveLength(antes + 1);
+    } finally {
+      respuesta = previa;
+    }
+  });
+
   it('si otra liga entra mientras Kepler escribe, el ticket ya escrito se dice con su folio (no queda como no cobrado)', async () => {
     // De vuelta a un pedido cobrable: revisión terminada, sin granel, sin liga viva; el tope quedó en null.
     await trx('commercial.presale_picks').where({ order_id: pedido }).update({ reviewed_at: trx.fn.now(), reviewed_by: usuario, review: JSON.stringify({ resultado: 'ok' }) });
@@ -182,11 +223,13 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
       await trx('commercial.order_kepler_documents').insert({ tenant_id: M, order_id: pedido, sucursal: '01', folio_digital: '01UD1004-0004099', link_source: 'mesa', linked_by: usuario });
     };
     respuesta = { estado: 'escrito', kepler: { sucursal: '01', caja: 4, ticket: '0004014', folioDigital: '01UD1004-0004014', factura: '0003463', total: 21.64, tablaPoliza: 'kdc22612', poliza: 4743 } };
+    const antes = llamadas.length;
     try {
       await expect(svc.cobrar(pedido, {})).rejects.toThrow(
         /Kepler ya tiene el ticket 01UD1004-0004014 de este pedido, pero la Suite no lo pudo ligar: El pedido ya tiene ligado el documento 01UD1004-0004099/);
-      expect(llamadas).toHaveLength(2);
-      expect(llamadas[1].tope).toBeNull();
+      // Se cuenta desde antes de este cobro: los casos de arriba ya dejaron sus llamadas (el del peso sumó una).
+      expect(llamadas).toHaveLength(antes + 1);
+      expect(llamadas[antes].tope).toBeNull();
     } finally {
       carrera = null;
     }

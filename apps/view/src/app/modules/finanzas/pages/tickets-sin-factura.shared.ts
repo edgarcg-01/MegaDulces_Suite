@@ -15,7 +15,8 @@ export type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | '
 /** Qué es un ticket, con su causa en llano (la etiqueta de la clase de CSU.35). */
 export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string; sev: Severidad }> = {
   convertible: { label: 'Se puede convertir', causa: 'Ninguna factura viva lo cubre y cuadra: es lo que Kepler ofrece en «Docto previo»', sev: 'info' },
-  reciente: { label: 'Espera su global', causa: 'Tiene menos de 3 días: la factura global del día todavía puede salir', sev: 'secondary' },
+  // [CSU.45] Ya no hay espera de 3 días: el límite es el corte cerrado. Sólo queda aparte un ticket con fecha posterior a hoy.
+  reciente: { label: 'Fecha posterior a hoy', causa: 'Kepler le puso una fecha posterior a hoy: se revisa en Kepler', sev: 'warn' },
   ya_facturado: { label: 'Ya facturado', causa: 'Una factura viva ya lo cubre; el saldo que Kepler sigue mostrando no es real', sev: 'secondary' },
   parcial: { label: 'Facturado en parte', causa: 'Una factura cubre unos renglones y otros no: se revisa en Kepler', sev: 'warn' },
   no_cuadra: { label: 'No cuadra', causa: 'Sus renglones no suman su total, o Kepler dice que ya se facturó y ninguna factura lo cubre: se revisa en Kepler', sev: 'warn' },
@@ -24,7 +25,7 @@ export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string
   sin_costo: { label: 'Sin costo estándar', causa: 'Un producto no tiene costo estándar en la ficha de la sucursal en Kepler: la factura llevaría un costo inventado. Se convierte cuando la ficha lo tenga', sev: 'warn' },
   no_efectivo: { label: 'Otro medio de pago', causa: 'El ticket se pagó total o parcialmente con un medio distinto del efectivo', sev: 'secondary' },
   pago_sin_confirmar: { label: 'Pago por confirmar', causa: 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total', sev: 'warn' },
-  sin_corte: { label: 'Corte por confirmar', causa: 'No se pudo identificar un único corte cerrado para este ticket', sev: 'warn' },
+  sin_corte: { label: 'Corte por confirmar', causa: 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo', sev: 'warn' },
 };
 
 /**
@@ -174,7 +175,7 @@ export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: str
   if (!c.sucursales_v1.includes(sucursal)) {
     return {
       tono: 'aviso', tecnico: [],
-      texto: `En ${nombre} la conversión todavía no está disponible: la cuenta de ventas de la póliza depende del vendedor y sólo está medida en ${nombreV1}. Aquí sólo se ve.`,
+      texto: `En ${nombre} la conversión no está disponible: sólo se convierten los tickets de mostrador de ${nombreV1}. Aquí sólo se ve.`,
     };
   }
   const tecnico = c.motivos.filter((m) => !m.startsWith('La v1'));
@@ -187,6 +188,30 @@ export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: str
   }
   const tope = c.tope_dia === null ? '' : ` Hasta ${plural(c.tope_dia, 'factura', 'facturas')} al día: hoy van ${c.escritas_hoy.toLocaleString('es-MX')}.`;
   return { tono: 'info', tecnico: [], texto: `La Suite escribe en Kepler de ${nombre} lo que se convierte, un ticket a la vez.${tope}` };
+}
+
+/**
+ * `[CSU.40]` Lo que va de la conversión del día, y **por qué espera lo que espera**. Medido el 2026-12-07: con tope 1 se
+ * confirmaron 278 tickets, salió uno y los otros 277 decían sólo «en cola»; el alto por tope estaba en la bitácora del
+ * worker. `null` = nada de ese día entró a la conversión.
+ */
+export function avanceDeLaConversion(
+  estados: readonly EstadoConversionTicket[], c: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia' | 'escritas_hoy'>,
+): string | null {
+  if (!estados.length) return null;
+  const n = (e: EstadoConversionTicket) => estados.filter((x) => x === e).length;
+  const enCola = estados.filter((x) => EN_CURSO.includes(x)).length;
+  const partes = [
+    n('escrito') ? plural(n('escrito'), 'escrita', 'escritas') : '',
+    enCola ? `${enCola.toLocaleString('es-MX')} en cola` : '',
+    n('rechazado') ? plural(n('rechazado'), 'no se escribió', 'no se escribieron') : '',
+  ].filter(Boolean);
+  let espera = '';
+  if (enCola && !c.encendida) espera = ' Lo que está en cola espera a que se habilite la escritura en Kepler.';
+  else if (enCola && c.tope_dia !== null && c.escritas_hoy >= c.tope_dia) {
+    espera = ` Hoy ya se escribió el tope de ${plural(c.tope_dia, 'factura', 'facturas')} al día: lo que está en cola sigue mañana.`;
+  }
+  return `En la conversión: ${partes.join(' · ')}.${espera}`;
 }
 
 /** Qué es cada cuenta de la póliza: la base del importe, no el nombre contable (ése vive en Kepler). */

@@ -272,7 +272,7 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 | # | Item | Estado | `check:pantalla` antes → después |
 |---|---|---|---|
 | MCP.40.3.1 | Revisión de pedidos: «Cobrar en Kepler» en el pedido ya revisado, para quien tiene la clave explícita: el veredicto con todos los motivos, la vista previa (renglones con cantidad e importe, total con impuestos, caja y apertura), un botón con confirmación y el resultado con los folios del ticket y la factura. Componente `components/cobrar-kepler.component.ts` + `cobrar-kepler.logica.ts`; la vista previa manda `unit_factor` para decir «2 CJA». **No incluye** el peso del granel, la factura fiscal ni el aviso de presentación más barata (3.1b–3.1d) | 🧪 | `almacen-revision-preventa`: cumple las 10 reglas antes y después, tipa con 0 errores. El panel no es página (fuera del sello): la compuerta le marca Q.1 porque busca un `MetricStrip`; abre con el veredicto. 18 pruebas nuevas (52/52 con las de la pantalla); mutante en rojo: sin el candado del doble toque salen dos cobros. `check:montos`, `check:unidades`, `check:estilos`, `check:templates` y `check:motion` en verde. **Sin validación visual** (no se levantó la app) |
-| MCP.40.3.1b | **El peso real del granel (D10)**: la petición lleva el peso de cada renglón de kg suelto y el importe se recalcula con él. Uno de cada tres pedidos revisados lo necesita (§6b, paso 3) | ⬜ | — |
+| MCP.40.3.1b | **El peso real del granel (D10)**: cada renglón de kg suelto pide su peso en el panel; la vista previa lo recibe en `?weights=<renglón>:<kg>` y el `POST` en el cuerpo, y el servidor rehace el renglón con el **precio por kg del pedido** (D3) a dos decimales (`ticket-kepler.peso.ts`, pieza pura). Falla cerrada: un peso ilegible («20,86» no se adivina), de un renglón que no es granel o de otro pedido, o fuera de la mitad y el doble de lo pedido, es un motivo y no se escribe. Si se cambia un peso ya calculado, el botón de cobrar se quita hasta volver a calcular. ⚠️ **El pedido de la Suite NO se actualiza con el peso** (queda con lo pedido; el peso vive en el ticket de Kepler y en el registro del servidor): es D18, de Edgar | 🧪 | **Control con un hecho de Kepler:** el ticket `0004003` cobró el 17067 por 20.86 kg = $1,221.77 con impuestos; con 22 kg pedidos ($1,288.54) y 20.86 pesados sale ese importe y el armador lo acepta (sin el peso, lo frena). Dominio 7/7 (`ticket-kepler.peso.spec.ts`), `presale-control` 161/161; panel 58/58 con la pantalla. Mutante en rojo: sin el candado, cobra con un peso que no se calculó. `check:pantalla` de la página 10 de 10; montos, unidades, estilos y plantillas en verde. **NO MEDIDO aquí:** el caso de integración contra Postgres (`ticket-kepler.service.it.spec.ts`, con el payload de la pantalla): no hay base local; corre en el CI. **Sin validación visual** |
 | MCP.40.3.1c | «El cliente pide factura fiscal» (D4): que el escritor pueda dejar sólo el ticket. Hoy el panel manda ese pedido a Kepler | ⬜ | — |
 | MCP.40.3.1d | Aviso de la presentación más barata en la vista previa | ⬜ | — |
 | MCP.40.3.2 | Mesa y Tablero: el ticket escrito por la Suite se ve como tal | ⬜ | medir antes de tocar |
@@ -365,8 +365,12 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
 
 **12. Lo que la interfaz no puede resolver** (decide el orden del trabajo).
 
-- **El peso real del granel (D10).** El servidor rechaza hoy todo pedido con kg suelto, y es **uno de cada tres**. Falta que
-  la petición lleve el peso y que el importe se recalcule con él. Es el siguiente item (MCP.40.3.1b), antes de quitar el tope.
+- **El peso real del granel (D10).** Resuelto en MCP.40.3.1b (2026-12-06): la cajera lo teclea y el servidor recalcula.
+  Queda una decisión de negocio, **D18 (Edgar): ¿el pedido de la Suite se actualiza con el peso real?** Hoy no: el pedido
+  conserva los kg pedidos y su total, y el ticket de Kepler lleva lo pesado. Actualizarlo pasa por el motor de precios de la
+  revisión, que puede cambiar el precio (escalas) y contradecir D3; no actualizarlo deja pedido y ticket con importes
+  distintos en cada granel (el punto 3 del DoD). Recomendación: guardar el peso y el importe cobrado junto a la liga, sin
+  retarificar el pedido.
 - **El cliente que pide factura fiscal (D4).** El escritor hace ticket y factura no fiscal juntos; no hay forma de pedirle
   sólo el ticket. Hoy el panel le dice a la cajera que ese pedido se cobra en Kepler.
 - **El aviso de la presentación más barata.** La vista previa no lo trae.
@@ -443,3 +447,6 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
 - **2026-12-06** — C3 arrancado por Claude a pedido de Edgar. Los doce pasos en §6b; el panel «Cobrar en Kepler» en
   Revisión (MCP.40.3.1 y 3.3) en código y probado, sin validación visual. Lo medido cambia el orden: el granel (uno de
   cada tres pedidos) va antes de quitar el tope.
+- **2026-12-06 (tarde)** — MCP.40.3.1b: el peso real del granel, a pedido de Edgar. El precio por kg es el del pedido (D3);
+  el control es el ticket `0004003` de Kepler (20.86 kg, $1,221.77). Queda D18 para Edgar. El caso de integración contra
+  Postgres no se pudo correr en local (sin base): lo corre el CI.

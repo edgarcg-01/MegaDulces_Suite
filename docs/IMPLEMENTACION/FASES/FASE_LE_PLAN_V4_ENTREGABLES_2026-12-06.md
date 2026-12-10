@@ -428,8 +428,31 @@ exactamente lo que dejó `analytics.customer_receivables` vacía en prod.
 |---|---|
 | **Reglas** | un pago que ya va en una orden vigente **no vuelve a entrar** (ya implementado) · lo anterior a la apertura del libro no entra · un gasto marcado sin comprobante **no se repone** y se ve por qué |
 | **Prueba negativa** | pedir la reposición de un gasto ya repuesto → rechazo · forzar un monto distinto a la suma → **no hay dónde capturarlo** |
-| **Compuerta** | `check:reposicion-por-caja` — una hoja que mezcla sucursales es rojo |
+| **Compuerta** | `check:reposicion-por-caja` ✅ **entregada el 2026-12-07** — rojo cuando una hoja **nacida desde que la sucursal tiene caja** no cae en UNA sola caja viva |
 | **Criterio** | **M2: hoy 0 % de $16,049,631.54 (medido 4-dic)** → la meta la fija Edgar |
+
+> ⭐ **Lo que la compuerta le puso número al punto 1, el 2026-12-07.** El plan decía «10 de 39 hojas
+> mezclan dos sucursales»; remedido hoy son **10 de 40, y son $1,024,189.14 con impuestos — el 65 %
+> de todo el dinero que pasó por una hoja** ($1,581,415.90 en 265 renglones vigentes). La causa no es
+> captura: es la **grana**. `canindo` es la sucursal `06` y nunca mezcla; `morelia` **son dos**, la
+> `07` y la `08`. Y las otras **seis sucursales nunca usaron una hoja**.
+>
+> ⛔ **Esas 40 hojas NO ponen la compuerta en rojo, a propósito.** Están pagadas y cerradas, y las 40
+> nacieron **antes** de que existiera una caja contra la cual reponerse. Un rojo por lo que ya
+> ocurrió es el que enseña a usar `--no-verify`. El piso **no se escribe a mano**: es
+> `min(created_at)` de las cajas de sucursal vivas —hoy el **2026-12-06**—, y el histórico se
+> **declara en cada corrida**, verde o roja, en vez de esconderse.
+>
+> | Qué encuentra | Veredicto |
+> |---|---|
+> | hoja desde el piso que **mezcla sucursales** | **rojo**, con su folio y su monto con impuestos |
+> | hoja desde el piso cuya sucursal **no tiene caja viva** | **rojo**: tampoco se puede reponer |
+> | hoja desde el piso **sin ni un renglón vigente con sucursal** | **rojo** |
+> | todas en una sola caja | verde — y el histórico sigue declarado |
+> | **ninguna hoja desde el piso** (hoy) | **NO MEDIDA**: no es que estén bien, es que no hubo |
+> | ninguna caja visible | **NO MEDIDA**: FORCE RLS, «no hay» se lee igual que «no veo» |
+>
+> Prueba negativa: **15 casos y 7 de 7 mutantes muertos**.
 
 ---
 
@@ -478,7 +501,7 @@ aprobar(solicitud, estado) →
 | **Reglas** | ⛔ **fail closed**: si la Suite no contesta, la reserva **caduca sola a los 15 min y no se entrega** · el camino de excepción —aprobar a mano en la consola— **nace como hallazgo abierto**, nunca como silencio · toda decisión se asienta: quién, cuándo, contra qué orden |
 | **Pruebas** | las 6 ramas en spec puro · el carril contra base real · ⛔ **ejercido una vez contra una solicitud viva** antes de declararlo |
 | **Prueba negativa** | ⛔⛔ **obligatoria y presencial: pedir un retiro sin orden vigente y VER que el equipo no entrega el billete.** Hasta que eso se vea con los ojos, el control es una intención |
-| **Compuerta** | `check:caos-sin-orden` — una dispensación sin orden es rojo |
+| **Compuerta** | `check:caos-sin-orden` ✅ **entregada el 2026-12-07** — y no con dos estados sino con **tres**, por lo mismo que E3: hoy **no puede** ser verde ni roja. ⭐ **El piso es DERIVADO, no escrito**: la primera orden que se emitió. Antes de ella nadie pudo pedir una, y reclamarla hacia atrás es reclamar lo imposible. ⛔⛔ **Medido contra prod el 2026-12-07, con control de RLS** (el mismo conteo con y sin `app.tenant_id`, así que el cero es un cero y no una ceguera): **199 retiros de CAOS por $6,465,570.00 en efectivo** —todos del 2026-10-27, asentados por el carril `libro-caos` leyendo la máquina, no por una persona en una ventanilla— contra **0 órdenes emitidas, 0 arqueos (`cashbook.counts`), 0 topes de cajón (`cashbook.drawer_limits`) y 199 de 199 sin `authorized_by`**. La compuerta dice **NO MEDIDA** y nombra el monto: *«No es que estén bien: es que no hay con qué decirlo.»* · 16 casos, **8 de 8 mutantes muertos**. ⚠️ **NO MEDIDO y declarado**: el cruce que decide si un retiro está ordenado vive en el SQL (`state IN ('vigente','usada')`) y el `:self` lo recibe ya resuelto — se ejercerá el día que exista una orden contra la cual hacerlo, porque una prueba contra una tabla vacía no prueba nada |
 | **Criterio** | **M3: hoy 0 de 565 ($24,629,830.00)** → 100 % de lo que el equipo trata como retiro |
 
 ⚠️ **Alcance honesto, medido:** esto cubre **$24.6 M** y **deja fuera $2,978,250.00** de «Vaciar
@@ -772,8 +795,8 @@ es una visita al equipo con Sistemas.
 | `check:jornada` | una jornada lleva más de 36 h abierta | ✔ exigido |
 | `check:cajas-con-fondo` | una caja viva no tiene fondo vigente | ✔ |
 | `check:gasto-sin-caja` ✅ | una caja **con fondo** tiene gasto de Kepler sin asentar (sin fondo: **NO MEDIDA**) | ✔ 16 casos, 7/7 mutantes |
-| `check:reposicion-por-caja` | una hoja mezcla sucursales | ✔ |
-| `check:caos-sin-orden` | una dispensación no tiene orden | ✔ |
+| `check:reposicion-por-caja` ✅ | una hoja nacida desde que la sucursal tiene caja no cae en UNA caja viva | ✔ 15 casos, 7/7 mutantes |
+| `check:caos-sin-orden` ✅ | un retiro de CAOS **posterior a la primera orden emitida** no tiene la suya vigente o usada (sin ninguna orden jamás: **NO MEDIDA**) | ✔ 16 casos, 8/8 mutantes |
 | `check:arqueo-cadencia` | una caja se pasó de su cadencia | ✔ |
 | `check:vigilancia` | un detector **no puede** devolver algo distinto de 0 | ✔ |
 | `check:silencio` | una caja lleva 2 días hábiles sin reportar | ✔ |
@@ -856,6 +879,7 @@ Las cuatro del [plan v4](FASE_LE_PLAN_V4_UNA_CUENTA_POR_CADA_CAJA_2026-12-06.md)
 
 | Fecha | Qué pasó |
 |---|---|
+| 2026-12-07 | `[LE.E4]` **la compuerta `check:reposicion-por-caja`, entregada y enchufada** (los tres lugares). Le puso número a lo que el plan ya sospechaba: no son 10 de 39 hojas sino **10 de 40, y son ,024,189.14 con impuestos — el 65 % de todo el dinero que pasó por una hoja**. La causa es la **grana**: `canindo` es la sucursal `06` y nunca mezcla, `morelia` **son dos** (`07` y `08`), y las otras **seis sucursales nunca usaron una hoja**. Las 40 están pagadas y nacieron antes de que hubiera caja, así que **no ponen la compuerta en rojo**: el piso es `min(created_at)` de las cajas vivas (**2026-12-06**) y el histórico se **declara en cada corrida**. Hoy: **NO MEDIDA** — ninguna hoja nació desde el piso. 15 casos, **7 de 7 mutantes muertos** |
 | 2026-12-07 | `[LE.E3]` **la compuerta `check:gasto-sin-caja`, entregada y enchufada** (`package.json`, `scripts/compuertas.js` con `push: true`, y el CI junto a `g-jornada-self`). Corrige su propia definición: rojo sólo donde una caja **con fondo** dejó gasto sin asentar; con todas en cero es **NO MEDIDA**, nunca verde. Medido contra prod: **887 salidas, $10,613,931.73 con impuestos**, sin asentar desde el 2026-10-27. El piso lo pone `min(business_date)`, no una fecha escrita a mano. 16 casos, **7 de 7 mutantes muertos** — el séptimo sobrevivió a la primera porque la prueba comparaba por subcadena y «502 salida(s)» contiene «2 salida(s)» |
 | 2026-12-06 | `[LE.E3]` medido y arrancado. La fuente del plan cubría el **0.16 %** del dinero (4 retiros, $25,755.00): el gasto sale de la clave `0011`, **1,629 salidas, $16,164,495.38 con impuestos**. Regla pura escrita y probada (21 verdes, 7 de 7 mutantes muertos). Dos hallazgos de la base, los dos ensayados contra prod: las cajas de E2 **no podían recibir el gasto** (`tracks_pieces`) y **una cuenta no se corrige, se cierra y se abre otra**. Y uno que frena: **una caja sin fondo no puede gastar**. Pendiente: D-E3 |
 | 2026-12-06 | Plan de entregables, pedido por Edgar. Lo que lo reordenó fue medir el código antes de escribirlo: **71 archivos de producción en `caja/` y 15 en `cashbook/`**, con `codigo-orden.ts` ya implementando «ningún peso sale sin orden» y una Ventanilla de 1,290 líneas. **No hay que construir el módulo: hay que encenderlo, unir sus dos mitades y cerrarlo.** Dos hallazgos nuevos: **(1)** `cashbook.verify_chain()` existe, la cadena está **íntegra (0 problemas en 960 asientos)** y **nunca se había corrido** — ningún código de producción la llama; **(2)** `drawer_limits` **no tiene `account_id`**, así que hoy no puede guardar nueve fondos distintos: es la única migración de DDL que el plan necesita. Y la cifra que ordena E6 y E8: **25 arqueos desde el 6-nov, todos de la `00`; las nueve sucursales, cero** |

@@ -390,6 +390,32 @@ export function rackOpuesto(rack: number): number {
   return rack % 2 === 1 ? rack + 1 : rack - 1;
 }
 
+/**
+ * `[UB.CR.0.1]` **Dónde está parado un rack dentro de su pasillo.** El número de rack NO es su
+ * lugar: con los dos frentes enfrentados, `01` y `02` están a la MISMA distancia de la entrada,
+ * uno de cada lado. El lugar es el par (`columna`, `frente`).
+ *
+ * ⛔ Esta cuenta estaba escrita **adentro** de `defaultPickSequence` y vuelta a escribir en cada
+ * pantalla que quiso dibujar un croquis. Dos copias de una regla derivan: la hoja de surtido y el
+ * mapa terminan poniendo el mismo rack en dos lugares distintos, y nadie lo nota porque cada una
+ * se prueba sola. Vive acá, una vez, y `defaultPickSequence` la consume.
+ *
+ * Medido el 2026-12-07 sobre las 369 ubicaciones vivas de La Piedad Abastos: **los 91 racks
+ * obedecen el patrón sin una sola excepción**, y el pasillo más largo (TF) llega a 11 columnas
+ * con 3 racks de un frente y 11 del otro — o sea que **los dos frentes NO siempre tienen el
+ * mismo número de racks**, y por eso la columna se deriva del rack y no del conteo del pasillo.
+ */
+export interface LugarEnElPasillo {
+  /** Cuántos racks de hondo está, contando desde la entrada del pasillo. Arranca en 1. */
+  columna: number;
+  /** De qué lado del corredor. */
+  frente: RackFace;
+}
+
+export function lugarEnElPasillo(rack: number): LugarEnElPasillo {
+  return { columna: Math.ceil(rack / 2), frente: rackFace(rack) };
+}
+
 /** Cómo se lee en voz alta: "Bodega · pasillo A · frente de nones · rack 05 · nivel 3". */
 export function describeLocationCode(p: LocationCodeParts): string {
   return `${p.zona === 'T' ? 'Tienda' : 'Bodega'} · pasillo ${p.pasillo} · frente de ${rackFace(p.rack)} · rack ${String(p.rack).padStart(2, '0')} · nivel ${p.nivel}`;
@@ -415,7 +441,8 @@ const RACKS_POR_PASILLO = LOCATION_RACK_MAX + 1; // 100
  * ubicación con `pick_sequence` cuando el recorrido físico no sigue el alfabeto.
  */
 export function defaultPickSequence(p: LocationCodeParts): number {
-  const enElPasillo = p.rack % 2 === 1 ? (p.rack + 1) / 2 : RACKS_POR_PASILLO - p.rack / 2;
+  const { columna, frente } = lugarEnElPasillo(p.rack);
+  const enElPasillo = frente === 'nones' ? columna : RACKS_POR_PASILLO - columna;
   return (p.zona === 'T' ? 0 : 1) * 1_000_000 + Math.round(aisleOrder(p.pasillo) * 2) * 10_000 + enElPasillo * 10 + p.nivel;
 }
 

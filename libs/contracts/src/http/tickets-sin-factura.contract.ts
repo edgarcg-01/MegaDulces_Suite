@@ -66,7 +66,7 @@ export interface ConfiguracionConversionDto {
   tope_dia: number | null;
   /** Las que ya escribió hoy (hora de México). */
   escritas_hoy: number;
-  /** Las sucursales que la v1 convierte (la cuenta de ventas depende del vendedor fuera de ellas: anexo TF §5). */
+  /** Las sucursales que la v1 convierte (las ocho tiendas desde el 2026-12-07; fuera queda el CEDIS: anexo TF §5). */
   sucursales_v1: string[];
 }
 
@@ -89,7 +89,10 @@ export interface TicketsSinFacturaDto {
   alcance: CortesAlcance;
   /** La fecha (México) contra la que se midió la gracia. */
   hoy: string;
-  /** Días que se espera antes de proponer un ticket: la global del día todavía puede salir. */
+  /**
+   * Días que se espera antes de proponer un ticket. `[CSU.45]` Desde el 2026-12-07 es 0: el límite es el corte de caja
+   * cerrado, no la global del día; sólo queda aparte un ticket con fecha posterior a `hoy`.
+   */
   dias_de_gracia: number;
   configuracion: ConfiguracionConversionDto;
   por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>;

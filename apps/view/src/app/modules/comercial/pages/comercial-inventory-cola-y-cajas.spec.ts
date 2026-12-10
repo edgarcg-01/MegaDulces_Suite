@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { cuentaDeConversion, type UnidadParaContar } from './conteo-cuenta-de-conversion';
 import { normalizarCodigoDeBarras } from '../../../core/services/codigo-de-barras-normalizado';
+import { llavesDelCatalogo } from '../../../core/services/catalogo-llaves';
 
 /**
  * `[ICR.M5][ICR.M6]` — los dos arreglos de la **pantalla del contador** para el trimestral de
@@ -297,11 +298,12 @@ describe('[ICR.M10] el cero de más del escáner no pierde el producto sin red',
   it('y el catálogo se siembra con las DOS llaves, porque counterCatalog manda un solo código', () => {
     // `[ICR.M39][ICR.M40]` (c97005454) reescribió la siembra en una línea; la regla es la misma:
     // si el código normalizado difiere, se guarda TAMBIÉN bajo esa llave.
-    expect(SERVICIO).toMatch(
-      /if \(norm && norm !== r\.barcode\)\s*\{?\s*entries\.push\(\{ id: `\$\{countId\}:\$\{norm\}`/,
-    );
-    // Y la llave exacta sigue sembrándose (la normalizada es ADEMÁS, no EN VEZ).
-    expect(SERVICIO).toContain('id: `${countId}:${r.barcode}`');
+    // `[EA.1.8]` Las llaves salen de `llavesDelCatalogo` (que además no guarda un código de dos productos): se
+    // prueba su CONDUCTA, no el texto.
+    expect(SERVICIO).toContain('const { entradas, ambiguas } = llavesDelCatalogo(rows);');
+    const llaves = llavesDelCatalogo([{ barcode: '0075010001', product_id: 'p1', sku: null, product_name: null }]).entradas.map(([k]) => k);
+    // La llave exacta sigue sembrándose (la normalizada es ADEMÁS, no EN VEZ).
+    expect(llaves).toEqual(['0075010001', '75010001']);
   });
 });
 

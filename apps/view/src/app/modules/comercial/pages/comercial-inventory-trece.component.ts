@@ -1,25 +1,39 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { interval } from 'rxjs';
+import { concat, interval } from 'rxjs';
+import { toArray } from 'rxjs/operators';
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { AuthService } from '../../../core/services/auth.service';
-import { ComercialService, type BuscadorProducto, type InventoryRackBoard } from '../comercial.service';
-import { TreceMasTreceApi, type Estado13, type Teorico13 } from '../components/trece-mas-trece.api';
+import { ComercialService, type BuscadorProducto, type InventoryAssignment, type InventoryRackBoard } from '../comercial.service';
+import { Permission } from '../../../core/constants/permissions';
+import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
+import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
+  llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
+  estaEnPreconteo, sellosPorRevisar, type VeredictoDelActa, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
+  avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto, type TableroDelPreconteo,
+  enLaManoDelTablero, queHaceElRecontador, puedeIrAComer, sigueEnElFolio, ultimoCierre, textoDeComida, TEXTO_PUEDE_IR_A_COMER,
+  atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel,
 } from './trece-panel.logic';
+import { PreconteoApi, type Sello } from '../components/preconteo.api';
+import { InventoryGateApi } from '../components/inventory-gate.api';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { moneyShort } from '../../../shared/util/money.util';
+import { RadioButtonModule } from 'primeng/radiobutton';
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **El supervisor del 13+13** — `/almacen/inventory/sessions/:id/trece`. Diseño escrito antes de
@@ -35,10 +49,23 @@ import {
  * ⛔ El supervisor del folio recibe 403 en las demás pantallas del folio que revelan el teórico (C3-3, en el guard).
  *    Esta pantalla no ofrece «Detalle del folio» a quien supervisa este folio: lo llevaría a un 403.
  */
+/** `[ICR.PB.4]` Los estados en que el folio sigue vivo para soltar un anaquel o quitar la reserva (el preconteo incluido). */
+const FOLIO_VIVO: readonly string[] = ['open', 'counting', 'review'];
+/** `[ICR.13+13.F.S]` Las letras que el servidor pide para firmar con salvedades (`SALVEDADES_MINIMO`). */
+const SALVEDADES_MINIMO = 10;
+
+/** `[ICR.PB.4]` Lo que sigue de un anaquel con el sello roto, en el aviso al revisarlo. */
+const SIGUE_EL_ROTO: Record<string, string> = {
+  cola: 'Vuelve a la cola.',
+  reserva: 'Lo recuenta quien tiene la bodega reservada.',
+  sin_dueno: 'Nadie lo puede contar: quita la reserva.',
+  no_medido: '',
+};
+
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -50,7 +77,7 @@ import {
           <h1 class="t13-titulo">Inventario 13+13 @if (estado(); as e) { · {{ e.folio.folio }} }</h1>
           @if (estado(); as e) {
             <p class="t13-meta">
-              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}
+              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}@if (e.folio.status === 'ready_to_reconcile' && e.firma?.con_salvedades) { con salvedades }
               @if (e.folio.es_prueba) { · <b>PRUEBA</b> }
             </p>
           }
@@ -59,7 +86,7 @@ import {
           @if (cargadoEn()) { <app-freshness-pill measures="fetch" [since]="cargadoEn()" label="Leído" /> }
           <p-button label="Actualizar" icon="pi pi-refresh" [outlined]="true" size="small" [loading]="cargando()" (onClick)="cargar()" />
           <app-context-help topic="inventario-13-13" />
-          @if (estado() && !soySupervisor()) {
+          @if (estado() && !soySupervisor() && !soloFirma()) {
             <a [routerLink]="['/almacen/inventory/sessions', countId]" class="t13-liga">Detalle del folio</a>
           }
         </div>
@@ -75,28 +102,178 @@ import {
             </p>
           }
 
-          <!-- Nivel 0: el veredicto del acta -->
+          <!-- [ICR.PB.4] Nivel 0 en preconteo: qué se está contando y UN botón, cortar. El acta todavía no aplica. -->
+          @if (enPreconteo()) {
+            <!-- Un estado sano no lleva el borde de alerta; sólo si nadie puede contar o no se pudo leer. -->
+            <section class="t13-veredicto" [class.is-nomedida]="avancePreconteo().alerta" aria-labelledby="t13-pc-tit">
+              <p id="t13-pc-tit" class="t13-v-tit"><i class="pi pi-box" aria-hidden="true"></i> En preconteo de bodega</p>
+              <p class="t13-v-det">{{ avancePreconteo().texto }}</p>
+              @if (puedeCortar()) {
+                @if (confirmarCorte()) {
+                  <div class="t13-motivos" role="group" aria-label="Confirmar el corte">
+                    <span class="t13-gris">Se toma lo que dice Kepler y se congela la tienda. Hazlo con la tienda cerrada.</span>
+                    <p-button label="Cortar ahora" icon="pi pi-check" [loading]="cortando()" [disabled]="cortando()" (onClick)="cortar()" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="cortando()" (onClick)="confirmarCorte.set(false)" />
+                  </div>
+                } @else {
+                  <p-button label="Hacer el corte" icon="pi pi-flag" (onClick)="confirmarCorte.set(true)" styleClass="t13-v-btn" />
+                }
+              }
+            </section>
+          } @else {
+          <!-- Nivel 0: el veredicto del acta. [ICR.13+13.F.S] Firmada con salvedades ya no pide nada: tono neutro, candado. -->
           <section class="t13-veredicto" [class.is-cumple]="veredicto().tono === 'cumple'" [class.is-falta]="veredicto().tono === 'falta'"
                    [class.is-nomedida]="veredicto().tono === 'no_medida'" aria-labelledby="t13-v-tit">
             <p id="t13-v-tit" class="t13-v-tit">
               <i class="pi" [class.pi-check-circle]="veredicto().tono === 'cumple'" [class.pi-times-circle]="veredicto().tono === 'falta'"
-                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" aria-hidden="true"></i>
+                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" [class.pi-lock]="veredicto().tono === 'cerrada'" aria-hidden="true"></i>
               {{ veredicto().titulo }}
             </p>
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
-            @if (veredicto().tono === 'cumple') { <p class="t13-v-det">La firma del acta 13+13 todavía no está en la Suite.</p> }
-            @if (puedeTercerConteo()) {
+            <!-- [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez. El servidor la recalcula al firmar. -->
+            @if (e.firma; as fi) {
+              @if (fi.firmada) {
+                <p class="t13-v-det"><b>{{ fi.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada' }}</b> por {{ fi.firmado_por || 'sin nombre' }}{{ fi.como === 'direccion' ? ' (Dirección)' : fi.como === 'capitan' ? ' (capitán)' : '' }}
+                  el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
+                <!-- [ICR.13+13.F.S] Lo que no se terminó quedó escrito al firmar: se lee aquí, tal cual. -->
+                @if (fi.con_salvedades && fi.salvedades) { <p class="t13-v-det t13-salv-txt">Salvedades: {{ fi.salvedades }}</p> }
+                <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste. [O15.3] Quien cierra escoge cómo, viendo lo que mueve cada forma. -->
+                @if (e.cierre; as ci) {
+                  @if (ci.cerrado) {
+                    <p class="t13-v-det"><b>Folio cerrado.</b> Lo que no pasó al ajuste se quedó como Kepler.</p>
+                    @if (tieneSupervisar()) {
+                      <a [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']" class="t13-liga t13-v-liga">Ver el ajuste <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+                    } @else {
+                      <p class="t13-gris">El ajuste para Kepler lo genera quien concilia inventarios.</p>
+                    }
+                  } @else if (ci.puede_cerrar) {
+                    @if (confirmarCierre()) {
+                      <!-- [O15.3] Las dos formas, con lo que cada una mueve en Kepler. Ninguna viene escogida: el cierre no se deshace. -->
+                      <fieldset class="t13-modos" [disabled]="cerrando()">
+                        <legend>¿Qué pasa al ajuste?</legend>
+                        @for (op of opcionesDeCierre(); track op.modo) {
+                          <div class="t13-modo">
+                            <p-radiobutton [inputId]="'t13-modo-' + op.modo" name="t13-modo" [value]="op.modo" [ngModel]="modoCierre()"
+                                           (ngModelChange)="modoCierre.set($event)" [disabled]="!op.disponible" />
+                            <label [for]="'t13-modo-' + op.modo">
+                              <span class="t13-modo-tit">{{ op.titulo }}</span>
+                              @for (l of op.lineas; track $index) { <span class="t13-gris">{{ l }}</span> }
+                            </label>
+                          </div>
+                        }
+                      </fieldset>
+                      <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del folio">
+                        <span class="t13-gris">El folio no se reabre.</span>
+                        <p-button label="Cerrar ahora" icon="pi pi-check" [loading]="cerrando()" [disabled]="cerrando() || !modoCierre()" (onClick)="cerrarFolio()" />
+                        <p-button label="Todavía no" [text]="true" [disabled]="cerrando()" (onClick)="confirmarCierre.set(false)" />
+                      </div>
+                    } @else {
+                      <p-button label="Cerrar con ajuste" icon="pi pi-lock" (onClick)="abrirCierre()" styleClass="t13-v-btn" />
+                    }
+                  } @else if (ci.motivo) {
+                    <p class="t13-gris">{{ ci.motivo }}</p>
+                  }
+                } @else {
+                  <p class="t13-gris">Falta el ajuste en Kepler.</p>
+                }
+              } @else if (fi.puede_firmar) {
+                @if (confirmarFirma()) {
+                  <div class="t13-motivos" role="group" aria-label="Confirmar la firma del acta">
+                    <span class="t13-gris">Al firmar se cierra el conteo: ya no se aceptan capturas ni recuentos. No cambia la existencia.</span>
+                    <p-button label="Firmar ahora" icon="pi pi-check" [loading]="firmando()" [disabled]="firmando()" (onClick)="firmarActa(false)" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="firmando()" (onClick)="confirmarFirma.set(false)" />
+                  </div>
+                } @else {
+                  <p-button label="Firmar el acta" icon="pi pi-pencil" (onClick)="confirmarFirma.set(true)" styleClass="t13-v-btn" />
+                }
+              } @else if (veredicto().tono === 'cumple' && fi.motivo) {
+                <p class="t13-v-det">{{ fi.motivo }}</p>
+              }
+            }
+            <!-- Con el campo de salvedades abierto, su «Firmar ahora» es la única acción principal. -->
+            @if (puedeTercerConteo() && !confirmarSalvedades()) {
               <p-button label="Hacer un tercer conteo" icon="pi pi-mobile" (onClick)="irARecontar()" styleClass="t13-v-btn" />
             }
+            <!-- [ICR.13+13.F.S] El acta no cumple: sólo Dirección la cierra, escribiendo por qué. Va después del tercer conteo
+                 y en secundario: lo primero sigue siendo terminar lo que falta. -->
+            @if (e.firma?.puede_firmar_con_salvedades && !e.firma?.firmada) {
+              @if (confirmarSalvedades()) {
+                <div class="t13-salv" role="group" aria-labelledby="t13-salv-lbl">
+                  <label id="t13-salv-lbl" for="t13-salv-in">Por qué se cierra sin cumplir</label>
+                  <textarea id="t13-salv-in" pTextarea rows="3" maxlength="2000" [disabled]="firmando()" aria-describedby="t13-salv-ayuda"
+                            [ngModel]="salvedadesTexto()" (ngModelChange)="salvedadesTexto.set($event)"></textarea>
+                  <span id="t13-salv-ayuda" class="t13-gris">
+                    @if (faltanLetras()) { Faltan {{ faltanLetras() }} letras. }
+                    Se cierra el conteo y lo que falta queda escrito en el acta. No cambia la existencia.
+                  </span>
+                  <div class="t13-motivos">
+                    <p-button label="Firmar ahora" icon="pi pi-check" [loading]="firmando()" [disabled]="firmando() || !!faltanLetras()" (onClick)="firmarActa(true)" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="firmando()" (onClick)="cerrarSalvedades()" />
+                  </div>
+                </div>
+              } @else {
+                <p-button label="Firmar con salvedades" icon="pi pi-pencil" [outlined]="true" severity="secondary" (onClick)="abrirSalvedades()" styleClass="t13-v-btn t13-salv-abrir" />
+              }
+            }
           </section>
+          }
+
+          <!-- [ICR.PB.4] (segunda auditoría, rojo 1) Un sello roto cuyo anaquel nadie puede contar se dice aquí, con su salida. -->
+          @if (rotosSinDueno().length) {
+            <div class="t13-aviso" role="status">
+              <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+              <span>{{ rotosSinDueno().join(', ') }}: sello roto y nadie lo puede contar. Quita la reserva.</span>
+              @if (puedeQuitarReserva()) {
+                <p-button label="Quitar reserva" size="small" [outlined]="true" severity="secondary" [loading]="quitandoReserva()" (onClick)="quitarReserva()" />
+              }
+            </div>
+          }
+
+          <!-- [ICR.PB.4] En preconteo no hay acta ni tareas todavía: el motor no reparte sin corte, y la tira y «Lo que espera»
+               hablarían del inventario del día. Se ven desde el corte. -->
+          @if (!enPreconteo()) {
           @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
 
           <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
           <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
 
-          <!-- Secundario: lo que espera -->
+          <!-- [ICR.PB.4] Secundario: frenan el acta (condición 1). Los revisa el supervisor, frente al anaquel; quien lo
+               contó no (SELLO_PROPIO). Va después de la tira: son dos botones por anaquel. -->
+          @if (sellos().length && contandose()) {
+            <section class="t13-sec" aria-labelledby="t13-sellos">
+              <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
+              <p class="t13-gris">Revísalo en el anaquel.</p>
+              <ul class="t13-lista">
+                @for (a of sellos(); track llave(a)) {
+                  <li>
+                    <b>{{ a.code }}</b>
+                    <!-- [ICR.PB.4] Lo que contó quien mira no se le ofrece: el servidor lo rechazaría (SELLO_PROPIO). -->
+                    @if (a.contado_por_mi) {
+                      <span class="t13-gris">Lo contaste tú: lo revisa otra persona.</span>
+                    } @else if (confirmarRoto() === llave(a)) {
+                      <div class="t13-motivos" role="group" [attr.aria-label]="'Confirmar sello roto en ' + a.code">
+                        <span class="t13-gris">{{ textoDelSelloRoto(destinoRoto(), a.code) }}</span>
+                        <p-button label="Sí, está roto" size="small" severity="danger" [loading]="revisandoSello() === llave(a)"
+                                  [disabled]="!!revisandoSello()" (onClick)="revisarSello(a, 'roto')" />
+                        <p-button label="No" size="small" [text]="true" [disabled]="!!revisandoSello()" (onClick)="confirmarRoto.set(null)" />
+                      </div>
+                    } @else {
+                      <span class="t13-sello-acc">
+                        <p-button label="Intacto" icon="pi pi-check" size="small" severity="secondary" [outlined]="true" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
+                                  (onClick)="revisarSello(a, 'intacto')" [ariaLabel]="'Sello intacto en ' + a.code" />
+                        <p-button label="Roto" size="small" [outlined]="true" severity="danger" [disabled]="!!revisandoSello()"
+                                  (onClick)="confirmarRoto.set(llave(a))" [ariaLabel]="'Sello roto en ' + a.code" />
+                      </span>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+
+          <!-- Secundario: lo que espera. [ICR.13+13.F.S] Con el conteo cerrado ya nadie lo hace: se dice «Quedó sin hacer». -->
           <section class="t13-sec" aria-labelledby="t13-espera">
-            <h2 id="t13-espera" class="t13-h2">Lo que espera · {{ espera() }}</h2>
+            <h2 id="t13-espera" class="t13-h2">{{ contandose() ? 'Lo que espera' : 'Quedó sin hacer' }} · {{ espera() }}</h2>
             <!-- Una lista y no una rejilla: son pocos renglones, sin acciones, y en el teléfono del supervisor una tabla de
                  cuatro columnas no cabe. Cada número dice qué es (nunca una columna sin encabezado). -->
             @if (lineas().length) {
@@ -104,7 +281,11 @@ import {
                 @for (l of lineas(); track l.tipo) {
                   <li [class.is-quieta]="!l.espera">
                     <b>{{ l.nombre }}</b>
-                    <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                    @if (contandose()) {
+                      <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                    } @else {
+                      <span class="num">{{ l.pendiente + l.tomada }} sin hacer · {{ l.hecha }} hechas</span>
+                    }
                   </li>
                 }
               </ul>
@@ -112,15 +293,48 @@ import {
               <p class="t13-nada">Todavía no hay tareas de recuento: salen cuando se cierran los anaqueles.</p>
             }
 
-            @if (viejas().length) {
+            @if (viejas().length && contandose()) {
               <h3 class="t13-h3">Tomadas hace más de {{ limite }} minutos</h3>
               <ul class="t13-lista">
                 @for (t of viejas(); track t.tarea_id) {
                   <li>
                     <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
                     @if (soySupervisor()) {
-                      <p-button label="Soltar" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
+                      <p-button label="Soltar tarea" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
                                 [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
+                    }
+                  </li>
+                }
+              </ul>
+            }
+
+            <!-- [ICR.13+13.E14] Lo que nadie del equipo puede recontar sin ser quien lo contó. El supervisor del folio (o el
+                 capitán) autoriza, una por una, a quien lo contó; nunca es automático y queda en el acta. -->
+            @if (atoradas().length && contandose()) {
+              <h3 class="t13-h3">Sin quién lo recuente · {{ atoradas().length }}</h3>
+              <ul class="t13-lista">
+                @for (t of atoradas(); track t.tarea_id) {
+                  <li>
+                    <span><b>{{ t.titulo }}</b>@if (t.autorizados) { · autorizado a {{ t.autorizados }} } @else if (!t.candidatos.length) { · nadie del equipo puede hacerlo }</span>
+                    @if (puedeAutorizar() && t.candidatos.length) {
+                      @if (elegida()?.tarea_id === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Autorizar a ' + elegida()?.nombre">
+                          <span class="t13-gris">{{ elegida()?.nombre }} lo contó y podrá recontarlo. Queda en el acta.</span>
+                          <p-button label="Sí, autorizar" size="small" severity="secondary" [loading]="!!autorizando()" [disabled]="!!autorizando()" (onClick)="autorizarExcepcion()" />
+                          <p-button label="No" size="small" [text]="true" [disabled]="!!autorizando()" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else if (eligiendo() === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Quién recuenta ' + t.titulo">
+                          <span class="t13-gris">¿Quién lo recuenta?</span>
+                          @for (c of t.candidatos; track c.user_id) {
+                            <p-button [label]="c.nombre" size="small" [outlined]="true" severity="secondary" (onClick)="elegida.set({ tarea_id: t.tarea_id, user_id: c.user_id, nombre: c.nombre })" />
+                          }
+                          <p-button label="No" size="small" [text]="true" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else {
+                        <p-button label="Autorizar excepción" size="small" [outlined]="true" severity="secondary" [disabled]="!!autorizando()"
+                                  (onClick)="empezarExcepcion(t)" [ariaLabel]="'Autorizar excepción en ' + t.titulo" />
+                      }
                     }
                   </li>
                 }
@@ -139,26 +353,63 @@ import {
                 </li>
               }
             </ol>
+            <!-- [ICR.13+13.E14] Las excepciones autorizadas van con el acta: nunca se esconden. -->
+            @if (excepciones().length) {
+              <h3 class="t13-h3">Excepciones autorizadas · {{ excepciones().length }}</h3>
+              <ul class="t13-lista">
+                @for (x of excepciones(); track x.tarea_id + x.user_id) {
+                  <li><span>{{ x.texto }} · {{ x.en | date: 'HH:mm' : 'America/Mexico_City' }}</span></li>
+                }
+              </ul>
+            }
           </section>
+          }
 
           <section class="t13-sec" aria-labelledby="t13-gente">
             <h2 id="t13-gente" class="t13-h2">Personas</h2>
+            <!-- [ICR.13+13.COMIDA] Sólo si alguien puede ir a comer (nada tomado): a quién, y cuántos a la vez. -->
+            @if (comida(); as m) { <p class="t13-comida" role="status">{{ m }}</p> }
             <div class="t13-gente">
               <div>
                 <h3 class="t13-h3">Contadores · {{ e.contadores.length }}</h3>
                 <ul class="t13-lista">
                   @for (c of contadores(); track c.user_id) {
                     <li>
-                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City') : 'contando' }}</span>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
+                      <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
+                      @if (c.recontar !== null) {
+                        @if (confirmarRecuento() === c.user_id) {
+                          <div class="t13-motivos" role="group" [attr.aria-label]="'Recontar todo lo de ' + c.nombre">
+                            <span class="t13-gris">Se recuentan sus {{ c.recontar }} renglones, ya no sólo una parte.</span>
+                            <p-button label="Sí, recontar todo" size="small" severity="secondary" [loading]="ordenandoRecuento() === c.user_id"
+                                      [disabled]="!!ordenandoRecuento()" (onClick)="ordenarRecuento(c.user_id, c.nombre)" />
+                            <p-button label="No" size="small" [text]="true" [disabled]="!!ordenandoRecuento()" (onClick)="confirmarRecuento.set(null)" />
+                          </div>
+                        } @else {
+                          <span class="t13-gris">contó {{ c.recontar }} renglones (el tope es {{ e.recuento_completo?.hasta }})</span>
+                          <p-button label="Recontar todo" size="small" [outlined]="true" severity="secondary" [disabled]="!!ordenandoRecuento()"
+                                    (onClick)="confirmarRecuento.set(c.user_id)" [ariaLabel]="'Recontar todo lo que contó ' + c.nombre" />
+                        }
+                      }
                     </li>
                   } @empty { <li class="t13-nada">Sin contadores asignados.</li> }
                 </ul>
+                <!-- [ICR.PB.2] La bodega reservada: quién la tiene, y soltarla si se atrasa. -->
+                @if (bodega().length) {
+                  <p class="t13-gris">La bodega está reservada a {{ bodega().length === 1 ? 'una persona' : bodega().length + ' personas' }}: nadie más recibe sus anaqueles.</p>
+                  @if (puedeQuitarReserva()) {
+                    <p-button label="Quitar reserva" size="small" [outlined]="true" severity="secondary" [loading]="quitandoReserva()" (onClick)="quitarReserva()" />
+                    <p class="t13-gris">Quien ya terminó no vuelve a recibir anaqueles.</p>
+                  }
+                } @else if (asignadosFalla()) {
+                  <p class="t13-gris">No se pudo leer si la bodega está reservada.</p>
+                }
               </div>
               <div>
                 <h3 class="t13-h3">Recontadores de fuera · {{ e.recontadores.length }}</h3>
                 <ul class="t13-lista">
-                  @for (r of e.recontadores; track r.user_id) { <li>{{ r.nombre || 'Sin nombre' }}</li> }
+                  @for (r of recontadores(); track r.user_id) { <li><span><b>{{ r.nombre }}</b>@if (r.ahora) { · {{ r.ahora }} }</span></li> }
                   @empty { <li class="t13-nada">Sin recontadores: los recuentos los toma sólo el supervisor.</li> }
                 </ul>
                 <h3 class="t13-h3">Supervisores · {{ e.supervisores.length }}</h3>
@@ -170,6 +421,7 @@ import {
             </div>
           </section>
 
+          @if (!soloFirma()) {
           <section class="t13-sec" aria-labelledby="t13-anaq">
             <h2 id="t13-anaq" class="t13-h2">Anaqueles</h2>
             @if (tableroFalla()) {
@@ -182,12 +434,29 @@ import {
                     <li>
                       <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
                       <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
+                      <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
+                      @if (puedeSoltarAnaquel()) {
+                        @if (confirmarSoltar() === llave(a)) {
+                          <div class="t13-motivos" role="group" [attr.aria-label]="'Por qué sueltas ' + a.code">
+                            <span class="t13-gris">¿Por qué? Lo contado se conserva.</span>
+                            @for (m of motivos; track m) {
+                              <p-button [label]="m" size="small" [outlined]="true" severity="secondary" [loading]="soltandoAnaquel() === llave(a)"
+                                        [disabled]="!!soltandoAnaquel()" (onClick)="soltarAnaquel(a, m)" />
+                            }
+                            <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
+                          </div>
+                        } @else {
+                          <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
+                                    (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
+                        }
+                      }
                     </li>
                   }
                 </ul>
               }
             }
           </section>
+          }
 
           @if (e.inconsistencias.length || e.no_modelado.length || e.capturas_vs_count_1.no_cuadran.length) {
             <details class="t13-det">
@@ -202,6 +471,7 @@ import {
             </details>
           }
 
+          @if (!soloFirma()) {
           <details class="t13-det">
             <summary>Ver el teórico de un producto</summary>
             <p class="t13-aviso" role="note"><i class="pi pi-eye" aria-hidden="true"></i>
@@ -240,6 +510,7 @@ import {
               }
             }
           </details>
+          }
         }
       </app-load-state>
     </div>
@@ -251,6 +522,8 @@ import {
       .t13-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
       .t13-volver, .t13-liga { font-size: var(--fs-sm); color: var(--text-muted); text-decoration: none; }
       .t13-volver:hover, .t13-liga:hover { color: var(--text-main); text-decoration: underline; }
+      /* [ICR.13+13.O15] La liga al ajuste, con aire de botón para el dedo. */
+      .t13-v-liga { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 44px; margin-top: var(--sp-2); }
       .t13-titulo { font-size: var(--fs-h2); font-weight: 700; margin: var(--sp-1) 0 0; color: var(--text-main); }
       .t13-meta { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
       .t13-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -284,7 +557,22 @@ import {
       .t13-c-est.is-nm { color: var(--warn-soft-fg); }
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
+      .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
+      /* [ICR.13+13.F.S] La firma con salvedades: la etiqueta pegada a su campo, y el campo a todo el ancho del veredicto. */
+      .t13-salv { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
+      .t13-salv label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+      .t13-salv textarea { width: 100%; }
+      .t13-salv .t13-motivos { margin-top: var(--sp-2); }
+      .t13-salv-txt { white-space: pre-line; }
+      .t13-modos { border: 0; margin: var(--sp-3) 0 var(--sp-2); padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+      .t13-modos legend { padding: 0; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+      .t13-modo { display: flex; gap: var(--sp-2); align-items: flex-start; min-height: 44px; }
+      .t13-modo label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+      .t13-modo-tit { color: var(--text-main); font-size: var(--fs-body); font-weight: 600; }
+      /* [ICR.PB.4] Intacto y Roto, separados: se tocan de pie frente al anaquel. Los 44 px en táctil, abajo (.t13 .p-button). */
+      .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
+      .t13-comida { margin: 0 0 var(--sp-2); color: var(--text-main); font-size: var(--fs-body); }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
       .t13-det summary:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
@@ -306,12 +594,16 @@ import {
 })
 export class ComercialInventoryTreceComponent {
   private readonly api = inject(TreceMasTreceApi);
+  private readonly gate = inject(InventoryGateApi);
+  private readonly preconteo = inject(PreconteoApi);
   private readonly svc = inject(ComercialService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly countId = this.route.snapshot.paramMap.get('id') ?? '';
   readonly limite = MINUTOS_DE_TOMADA_VIEJA;
@@ -323,6 +615,19 @@ export class ComercialInventoryTreceComponent {
   readonly tablero = signal<InventoryRackBoard | null>(null);
   readonly tableroFalla = signal(false);
   readonly soltando = signal<string | null>(null);
+  /** `[ICR.13+13.SOLTAR]` El anaquel que pide su motivo, y el que se está soltando (llave anaquel:vuelta). */
+  readonly confirmarSoltar = signal<string | null>(null);
+  readonly soltandoAnaquel = signal<string | null>(null);
+  readonly motivos = MOTIVOS_PARA_SOLTAR;
+  readonly llave = llaveDeAnaquel;
+  /** `[ICR.PB.2]` Los asignados con su reserva; null = no se pudo leer (no se afirma «sin reserva»). */
+  readonly asignados = signal<InventoryAssignment[] | null>(null);
+  readonly asignadosFalla = signal(false);
+  readonly quitandoReserva = signal(false);
+  readonly bodega = computed(() => reservadosDeBodega(this.asignados() ?? []));
+  readonly puedeQuitarReserva = computed(
+    () => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_ASIGNAR] === true && FOLIO_VIVO.includes(this.estado()?.folio.status ?? ''),
+  );
   /** La hora con la que se calcula «hace N minutos»; se mueve con cada lectura, no con un reloj propio. */
   private readonly ahora = signal(Date.now());
 
@@ -334,38 +639,125 @@ export class ComercialInventoryTreceComponent {
   readonly teorico = signal<Teorico13 | null>(null);
   readonly teoricoNombre = signal('');
 
-  readonly veredicto = computed(() => veredictoDelActa(this.estado()?.acta));
+  /**
+   * `[ICR.13+13.F.S]` Firmada con salvedades, el acta ya no pide nada: «Acta cerrada con salvedades», sin rojo (lo que
+   * faltó lo dicen las salvedades y «El acta»). Si no, el veredicto de siempre.
+   */
+  readonly veredicto = computed<Omit<VeredictoDelActa, 'tono'> & { tono: VeredictoDelActa['tono'] | 'cerrada' }>(() => {
+    const e = this.estado();
+    if (e?.firma?.firmada && e.firma.con_salvedades) return { tono: 'cerrada', titulo: 'Acta cerrada con salvedades', detalle: null, numero: null };
+    return veredictoDelActa(e?.acta);
+  });
+  /** `[ICR.13+13.F.S]` El folio se está contando (lo mismo que el servidor llama CONTABLES). Firmada el acta, ya no: nada se toma ni se suelta. */
+  readonly contandose = computed(() => ['counting', 'review'].includes(this.estado()?.folio.status ?? ''));
   readonly motor = computed(() => textoDelMotor(this.estado()?.motor));
   readonly lineas = computed(() => lineasDeTareas(this.estado()?.tareas));
   readonly espera = computed(() => totalQueEspera(this.estado()?.tareas));
   readonly viejas = computed(() => tomadasViejas(this.estado()?.tomadas, this.ahora()));
   readonly soySupervisor = computed(() => esSupervisorDelFolio(this.estado()?.supervisores, this.auth.user()?.sub));
   /**
+   * `[ICR.13+13.SOLTAR]` Soltar un anaquel: el supervisor DEL folio, con el folio vivo. `[ICR.PB.4]` También en preconteo: un
+   * anaquel de bodega trabado se suelta igual (el servidor lo permite).
+   */
+  readonly puedeSoltarAnaquel = computed(() => this.soySupervisor() && FOLIO_VIVO.includes(this.estado()?.folio.status ?? ''));
+  /** `[ICR.13+13.RC]` Ordenar el recuento completo de una persona: el supervisor DEL folio, ya cortado, y sin pausa. */
+  readonly puedeOrdenarRecuento = computed(
+    () => this.soySupervisor() && ['counting', 'review'].includes(this.estado()?.folio.status ?? '') && !this.estado()?.pausa,
+  );
+  readonly confirmarRecuento = signal<string | null>(null);
+  readonly ordenandoRecuento = signal<string | null>(null);
+  /** `[ICR.13+13.E14]` Lo que nadie puede recontar sin excepción, y las excepciones ya autorizadas (van con el acta). */
+  readonly atoradas = computed(() => atoradasDelPanel(this.estado()?.atoradas));
+  readonly excepciones = computed(() => (this.estado()?.excepciones ?? []).map((x) => ({ ...x, texto: textoDeExcepcion(x) })));
+  /** La decide el servidor: supervisor del folio o capitán, con el folio contándose. */
+  readonly puedeAutorizar = computed(() => this.estado()?.puede_autorizar_excepcion === true);
+  /** La tarea para la que se elige quién la recuenta, y la persona elegida (falta confirmar). */
+  readonly eligiendo = signal<string | null>(null);
+  readonly elegida = signal<{ tarea_id: string; user_id: string; nombre: string } | null>(null);
+  readonly autorizando = signal<string | null>(null);
+  /**
    * `[EA.1.5]` El tercer conteo sólo lo hace un supervisor del folio. Si quien mira es el ÚNICO, ver el teórico deja ese
    * producto sin quién lo recuente y el acta no cierra: el aviso lo dice y ver el teórico pide un segundo toque.
    */
   readonly unicoSupervisor = computed(() => this.soySupervisor() && (this.estado()?.supervisores.length ?? 0) <= 1);
   readonly avisoTeorico = computed(() =>
-    this.unicoSupervisor()
+    !this.contandose()
+      ? 'Queda registrado que lo viste.'
+      : this.unicoSupervisor()
       ? 'Eres el único supervisor de este folio. Si ves el teórico de un producto, nadie podrá hacer su tercer conteo y el acta no podrá cerrar. Antes pide que agreguen otro supervisor al folio.'
       : 'Queda registrado que lo viste, y ya no podrás recontar ese producto: su tercer conteo lo hará otro supervisor.',
   );
   readonly confirmarTeoricoDe = signal<string | null>(null);
-  readonly puedeTercerConteo = computed(() => this.soySupervisor() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa);
+  readonly puedeTercerConteo = computed(
+    () => this.soySupervisor() && this.contandose() && hayTercerConteoPendiente(this.estado()?.tareas) && !this.estado()?.pausa,
+  );
+  /** `[ICR.13+13.E8]` Los anaqueles del tablero; `null` = sin tablero (no se afirma qué hace nadie). */
+  private readonly racksLeidos = computed(() => (this.tableroFalla() ? null : (this.tablero()?.racks ?? null)));
+  /** `[ICR.13+13.E8]` `[ICR.13+13.COMIDA]` Lo que cada quien trae en la mano fuera de su anaquel; `null` = no se sabe. */
+  private readonly mano = computed(() => (this.tableroFalla() ? null : enLaManoDelTablero(this.tablero())));
+  /** `[ICR.13+13.COMIDA]` Mandar a comer sólo se propone con el folio vivo (en preconteo, contando o en revisión). */
+  private readonly folioVivo = computed(() => FOLIO_VIVO.includes(this.estado()?.folio.status ?? ''));
   /** Cada contador con su último veredicto de muestra (la ronda más alta). */
   readonly contadores = computed(() => {
     const e = this.estado();
     if (!e) return [];
+    const racks = this.racksLeidos();
+    const mano = this.mano();
     return e.contadores.map((c) => {
       const v = e.veredictos.filter((x) => x.user_id === c.user_id).sort((a, b) => b.ronda - a.ronda)[0];
+      /** `[ICR.13+13.COMIDA]` Libre (nada tomado), sigue en el folio y con algo ya cerrado. */
+      const comida = this.folioVivo() && puedeIrAComer(c, racks, mano);
+      /**
+       * `[ICR.13+13.E8]` «contando TD06», «ayudando en TE04 · nivel 3», o «libre · puede ir a comer». Quien terminó sólo
+       * dice algo si recuenta lo ajeno (`[ICR.13+13.E9]`); la fila ya dice «terminó HH:mm».
+       */
+      // `[ICR.13+13.F.S]` Con el folio cerrado nadie cuenta: no se dice «contando TD06» por un anaquel que quedó tomado.
+      const ahora = !this.folioVivo() ? '' : comida ? TEXTO_PUEDE_IR_A_COMER : c.termino ? queHaceElRecontador(c.user_id, racks, mano) : queHaceElContador(c.user_id, racks, mano);
       return {
         user_id: c.user_id,
         nombre: c.nombre || 'Sin nombre',
         termino: c.termino,
+        /** `[ICR.13+13.SIM]` 0 = terminó sin anotar ningún producto (llegó cuando ya no quedaba anaquel). Una API vieja no lo manda: null. */
+        renglones: c.renglones ?? null,
+        ahora,
+        comida,
+        /** `[ICR.13+13.COMIDA]` Para el tope de «no más de N a la vez». */
+        en_el_piso: sigueEnElFolio(c, racks, mano),
+        ultimo: ultimoCierre(c.user_id, mano),
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
+        bodega: this.bodega().includes(c.user_id),
+        /** `[ICR.13+13.RC]` Cuántos renglones contó, si el supervisor le puede ordenar recontar todo; si no, null. */
+        recontar: this.puedeOrdenarRecuento() ? renglonesSiSePuedeRecontar(e.recuento_completo, c.user_id) : null,
       };
     });
   });
+  /** `[ICR.13+13.COMIDA]` Los recontadores con lo que traen en la mano: «recontando», «libre · puede ir a comer» o nada. */
+  readonly recontadores = computed(() => {
+    const e = this.estado();
+    if (!e) return [];
+    const racks = this.racksLeidos();
+    const mano = this.mano();
+    return e.recontadores.map((r) => {
+      const comida = this.folioVivo() && puedeIrAComer({ user_id: r.user_id, termino: null }, racks, mano);
+      return {
+        user_id: r.user_id,
+        nombre: r.nombre || 'Sin nombre',
+        ahora: !this.folioVivo() ? '' : comida ? TEXTO_PUEDE_IR_A_COMER : queHaceElRecontador(r.user_id, racks, mano),
+        comida,
+        ultimo: ultimoCierre(r.user_id, mano),
+      };
+    });
+  });
+  /**
+   * ⭐ `[ICR.13+13.COMIDA]` «Buen momento para mandar a comer a: Claudia, David · no más de 2 a la vez», o `null` si nadie
+   * puede ir. Quien sigue en el folio: contadores sin terminar (o que recuentan lo ajeno) y recontadores.
+   */
+  readonly comida = computed(() =>
+    textoDeComida([
+      ...this.contadores().map((c) => ({ user_id: c.user_id, nombre: c.nombre, en_el_piso: c.en_el_piso, comida: c.comida, ultimo: c.ultimo })),
+      ...this.recontadores().map((r) => ({ user_id: r.user_id, nombre: r.nombre, en_el_piso: true, comida: r.comida, ultimo: r.ultimo })),
+    ]),
+  );
   /** La tira de cifras: lo que espera, el tercer conteo, lo atorado y los anaqueles. ⛔ Sin tablero, NO MEDIDO (no «0 de 0»). */
   readonly cifras = computed<MetricStripItem[]>(() => {
     const e = this.estado();
@@ -374,6 +766,13 @@ export class ComercialInventoryTreceComponent {
     const anaqueles: MetricStripItem = this.tableroFalla() || !b
       ? { label: 'Anaqueles cerrados', value: '—', format: 'text', state: 'no_medido', stateNote: 'No se pudo leer el tablero de anaqueles.' }
       : { label: 'Anaqueles cerrados', value: `${b.resumen.terminados} de ${b.resumen.libres + b.resumen.tomados + b.resumen.terminados}`, format: 'text' };
+    // `[ICR.13+13.F.S]` Con el conteo cerrado lo pendiente ya no espera a nadie: «Quedó sin hacer», sin ámbar ni «tomadas hace».
+    if (!this.contandose())
+      return [
+        { label: 'Quedó sin hacer', value: this.espera(), format: 'number' },
+        { label: 'Terceros conteos sin hacer', value: tercer, format: 'number' },
+        anaqueles,
+      ];
     return [
       { label: 'Tareas que esperan', value: this.espera(), format: 'number' },
       { label: 'Terceros conteos sin tomar', value: tercer, format: 'number', tone: tercer ? 'warn' : 'default' },
@@ -386,6 +785,105 @@ export class ComercialInventoryTreceComponent {
   );
 
   readonly textoDeCondicion = textoDeCondicion;
+
+  /** `[ICR.PB.4]` El folio está en preconteo (abierto, sin corte). */
+  readonly enPreconteo = computed(() => estaEnPreconteo(this.estado()?.folio.status));
+  /** `[ICR.PB.4]` «5 de 28 anaqueles de bodega cerrados», o por qué nadie puede contar. */
+  readonly avancePreconteo = computed(() =>
+    textoDelPreconteo(avanceDelPreconteo(this.tableroFalla() ? null : (this.tablero() as unknown as TableroDelPreconteo | null))),
+  );
+  /** `[ICR.PB.4]` A dónde va un anaquel con el sello roto; sin la reserva leída, no se afirma. */
+  readonly destinoRoto = computed(() => destinoDelSelloRoto(this.asignados() === null ? null : this.bodega(), this.estado()?.contadores ?? []));
+  readonly textoDelSelloRoto = textoDelSelloRoto;
+  /** `[ICR.PB.4]` Los anaqueles con el sello roto que nadie puede contar (vuelta 1, sin cerrar otra vez). */
+  readonly rotosSinDueno = computed(() =>
+    this.destinoRoto() !== 'sin_dueno' || this.tableroFalla()
+      ? []
+      : ((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])
+          .filter((r) => r.pass === 1 && r.sello === 'roto' && r.status !== 'done')
+          .map((r) => r.code)
+          .sort(),
+  );
+  /** Cortar: quien supervisa inventarios (el servidor exige además ser supervisor o capitán del folio). */
+  readonly puedeCortar = computed(
+    () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
+  );
+  readonly confirmarCorte = signal(false);
+  /** `[ICR.13+13.O15]` Cerrar con el ajuste: primero se confirma, después se manda. */
+  readonly confirmarCierre = signal(false);
+  readonly cerrando = signal(false);
+  /** `[O15.3]` La forma escogida; `null` hasta que la persona escoge (el cierre no se deshace). */
+  readonly modoCierre = signal<ModoDeCierre13 | null>(null);
+  /** `[O15.3]` Lo que haría cada forma, simulado por el servidor al abrir la confirmación. */
+  readonly simulacion = signal<Partial<Record<ModoDeCierre13, { r: Cierre13 | null; motivo: string | null }>>>({});
+  /** `[O15.3]` Las dos formas de cerrar, en palabras, con lo que mueve cada una. */
+  readonly opcionesDeCierre = computed(() => {
+    const sim = this.simulacion();
+    const prod = (n: number) => `${n.toLocaleString('es-MX')} producto${n === 1 ? '' : 's'}`;
+    const neto = (n: number) => `${n > 0 ? '+' : ''}${moneyShort(n)} sin IVA`;
+    const op = (modo: ModoDeCierre13, titulo: string, extra: (r: Cierre13) => string[]) => {
+      const x = sim[modo];
+      if (!x) return { modo, titulo, disponible: false, lineas: ['Calculando…'] };
+      if (!x.r) return { modo, titulo, disponible: false, lineas: [x.motivo ?? 'No se pudo calcular.'] };
+      const sinCosto = x.r.sin_costo ? ` (${prod(x.r.sin_costo)} sin costo no suman)` : '';
+      return { modo, titulo, disponible: true, lineas: [`Cambian en Kepler ${prod(x.r.ajustan)}: ${neto(x.r.neto_sin_iva)}${sinCosto}.`, ...extra(x.r)] };
+    };
+    return [
+      op('solo_confirmado', 'Sólo lo confirmado', () => ['Lo demás se queda como Kepler.']),
+      op('tal_cual', 'Tal cual salió el inventario', (r) => {
+        const aCero = r.mueven_por_clase?.['D']?.productos ?? 0;
+        const vendidos = r.por_clase['DV'] ?? 0;
+        const altas = r.por_clase['CX'] ?? 0;
+        const quedan = [vendidos ? `${prod(vendidos)} que se vendieron después del corte` : '', altas ? `${prod(altas)} con diferencia de más de 50 %` : ''].filter(Boolean);
+        return [
+          `A cero, ${prod(aCero)} que nadie encontró.`,
+          ...(quedan.length ? [`Se quedan como Kepler ${quedan.join(' y ')}.`] : []),
+        ];
+      }),
+    ];
+  });
+  /** `[O15.3]` Abre la confirmación y pide al servidor lo que haría cada forma (sin escribir nada). */
+  abrirCierre(): void {
+    this.modoCierre.set(null);
+    this.simulacion.set({});
+    this.confirmarCierre.set(true);
+    for (const modo of ['solo_confirmado', 'tal_cual'] as const) {
+      this.api
+        .cerrar(this.countId, modo, true)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (r) => this.simulacion.update((s) => ({ ...s, [modo]: { r, motivo: null } })),
+          error: (e) => this.simulacion.update((s) => ({ ...s, [modo]: { r: null, motivo: motivoHttp(e, 'calcular el cierre') } })),
+        });
+    }
+  }
+  /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
+  readonly confirmarFirma = signal(false);
+  readonly firmando = signal(false);
+  /** `[ICR.13+13.F.S]` La firma con salvedades (sólo Dirección, acta que no cumple): se abre, se escribe por qué y se manda. */
+  readonly confirmarSalvedades = signal(false);
+  readonly salvedadesTexto = signal('');
+  /** El servidor pide `SALVEDADES_MINIMO` (10) letras sin contar los espacios de las orillas; aquí, lo mismo. 0 = ya alcanza. */
+  readonly faltanLetras = computed(() => Math.max(0, SALVEDADES_MINIMO - this.salvedadesTexto().trim().length));
+  /** ¿Trae la clave PESADA `SUPERVISAR` (abre el teórico de cualquier folio)? */
+  readonly tieneSupervisar = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true);
+  /**
+   * `[ICR.13+13.SUP]` Panel COMPLETO (tablero, reserva de bodega, teórico): quien trae `SUPERVISAR`,
+   * **o** el supervisor ASIGNADO a ESTE folio (Edgar, 2026-12-08: el encargado es el capitán de su
+   * inventario y su rol no trae `SUPERVISAR`). `soySupervisor()` se sabe recién cuando carga `estado`,
+   * así que el tablero se pide dentro de ese callback (ver `cargar`).
+   */
+  readonly panelCompleto = computed(() => this.tieneSupervisar() || this.soySupervisor());
+  /**
+   * `[ICR.13+13.F]` Quien entra sólo con `FIRMAR_ACTA` (Dirección) y no supervisa este folio: ve el acta y la
+   * firma, y no el tablero, la reserva de bodega ni el teórico — esos endpoints le contestarían 403.
+   */
+  readonly soloFirma = computed(() => !this.panelCompleto());
+  readonly cortando = signal(false);
+  /** Los sellos que nadie ha revisado. Sin tablero, ninguno se afirma (la condición 1 del acta lo sigue diciendo). */
+  readonly sellos = computed(() => (this.tableroFalla() ? [] : sellosPorRevisar((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])));
+  readonly confirmarRoto = signal<string | null>(null);
+  readonly revisandoSello = signal<string | null>(null);
 
   constructor() {
     this.cargar();
@@ -406,15 +904,34 @@ export class ComercialInventoryTreceComponent {
       .subscribe({
         next: (e) => {
           this.estado.set(e);
+          // `[ICR.13+13.F.S]` Si el acta ya cumple (o ya se firmó), el campo de salvedades no tiene a qué firmar.
+          if (!e.firma?.puede_firmar_con_salvedades) this.confirmarSalvedades.set(false);
           this.error.set(null);
           this.cargando.set(false);
           this.cargadoEn.set(Date.now());
           this.ahora.set(Date.now());
+          // `[ICR.13+13.SUP]` El tablero y la reserva van DESPUÉS de `estado`: «superviso ESTE folio»
+          // se sabe recién con la lista de supervisores que trae `estado`. Quien sólo firma no los pide
+          // (le contestarían 403 y el panel lo pintaría como «NO MEDIDO»).
+          if (this.panelCompleto()) this.cargarTablero();
         },
         error: (e) => {
           this.cargando.set(false);
           this.error.set(e?.status === 403 ? 'No tienes permiso para supervisar este folio.' : e?.status === 404 ? 'Ese folio no existe.' : e?.error?.code === 'NO_ES_13_13' ? 'Este folio no es un inventario 13+13.' : textoDeError(e));
         },
+      });
+  }
+
+  /** `[ICR.13+13.SUP]` Tablero de racks y lista de asignados — sólo para quien ve el panel completo. */
+  private cargarTablero(): void {
+    if (!this.countId) return;
+    // `[ICR.PB.2]` Best-effort: si falla, el panel sigue; lo que no hace es afirmar que no hay reserva.
+    this.svc
+      .inventoryListAssignments(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (a) => { this.asignados.set(a); this.asignadosFalla.set(false); },
+        error: () => { this.asignados.set(null); this.asignadosFalla.set(true); },
       });
     this.svc
       .rackBoard(this.countId)
@@ -432,11 +949,258 @@ export class ComercialInventoryTreceComponent {
   }
 
   textoDeStatus(s: string): string {
-    return ({ counting: 'contando', review: 'en revisión', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
+    return ({ open: 'en preconteo de bodega', counting: 'contando', review: 'en revisión', ready_to_reconcile: 'acta firmada', closed: 'cerrado', cancelled: 'cancelado', reconciled: 'conciliado' } as Record<string, string>)[s] ?? s;
+  }
+
+  /** `[ICR.13+13.F.S]` Abre el campo de las salvedades y lo enfoca (el botón que se tocó desaparece). */
+  abrirSalvedades(): void {
+    this.confirmarSalvedades.set(true);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLTextAreaElement>('#t13-salv-in')?.focus(), { injector: this.injector });
+  }
+
+  /** `[ICR.13+13.F.S]` «Todavía no»: cierra el campo (lo escrito se queda) y devuelve el foco a «Firmar con salvedades». */
+  cerrarSalvedades(): void {
+    this.confirmarSalvedades.set(false);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('button.t13-salv-abrir, .t13-salv-abrir button')?.focus(), { injector: this.injector });
+  }
+
+  /** `[ICR.13+13.F]` Firma el acta. El servidor decide (capitán o Dirección, acta que cumple, motor al día); aquí sólo se dice. */
+  /** `[ICR.13+13.O15]` Cierra el folio con su ajuste. El botón se apaga en el primer toque (doble toque = un cierre). */
+  cerrarFolio(): void {
+    const modo = this.modoCierre();
+    if (this.cerrando() || !modo) return;
+    this.cerrando.set(true);
+    this.api
+      .cerrar(this.countId, modo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cerrando.set(false);
+          this.confirmarCierre.set(false);
+          this.toast.add({
+            severity: 'success',
+            summary: 'Folio cerrado',
+            detail: `${r.ajustan} productos pasan al ajuste; ${r.salvedades} se quedan como Kepler.`,
+            life: 8000,
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          this.cerrando.set(false);
+          this.confirmarCierre.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
+          this.cargar();
+        },
+      });
+  }
+
+  firmarActa(conSalvedades: boolean): void {
+    if (this.firmando()) return;
+    // `[ICR.13+13.F.S]` El tipo de firma lo dice el botón que se tocó, no qué campo quedó abierto: la firma de siempre no
+    // manda texto aunque el de las salvedades siga escrito.
+    const salvedades = conSalvedades ? this.salvedadesTexto().trim() : undefined;
+    if (conSalvedades && this.faltanLetras()) return;
+    this.firmando.set(true);
+    this.api
+      .firmarActa(this.countId, salvedades)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (firma) => {
+          this.firmando.set(false);
+          this.confirmarFirma.set(false);
+          this.confirmarSalvedades.set(false);
+          this.salvedadesTexto.set('');
+          this.toast.add({
+            severity: 'success',
+            // Lo que firmó el servidor, no lo que se pidió.
+            summary: firma?.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada',
+            detail: 'El conteo quedó cerrado. Falta el ajuste en Kepler.',
+            life: 8000,
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          // Lo escrito en las salvedades se queda: el error no borra lo tecleado.
+          this.firmando.set(false);
+          this.confirmarFirma.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });
+          this.cargar();
+        },
+      });
   }
 
   irARecontar(): void {
     this.router.navigate(['/almacen/inventory/recuento'], { queryParams: { folio: this.countId } });
+  }
+
+  /** `[ICR.PB.2]` Suelta la bodega: a quien la tenía se le quita `bodega` y conserva lo demás que tuviera reservado. */
+  quitarReserva(): void {
+    const cambios = quitarLaBodega(this.asignados() ?? []);
+    if (!cambios.length || this.quitandoReserva()) return;
+    this.quitandoReserva.set(true);
+    concat(...cambios.map((r) => this.svc.inventorySetReservation(this.countId, r.user_id, r.classes)))
+      .pipe(toArray(), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.quitandoReserva.set(false);
+          this.toast.add({ severity: 'success', summary: 'Reserva quitada', detail: 'Los anaqueles de bodega le pueden tocar a quien siga contando.' });
+          this.cargar();
+        },
+        error: (e) => {
+          this.quitandoReserva.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.PB.4]` El corte: foto de Kepler en este instante, hora de corte y congelar. */
+  cortar(): void {
+    if (this.cortando()) return;
+    this.cortando.set(true);
+    this.preconteo
+      .cortar(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (c) => {
+          this.cortando.set(false);
+          this.confirmarCorte.set(false);
+          this.toast.add({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
+          this.cargar();
+        },
+        error: (e) => {
+          this.cortando.set(false);
+          this.confirmarCorte.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se cortó', detail: motivoHttp(e, 'cortar el preconteo') });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.PB.4]` Intacto: vale lo contado. Roto: lo contado se borra y el anaquel vuelve a la cola. */
+  revisarSello(a: AnaquelConSello, sello: Sello): void {
+    const k = llaveDeAnaquel(a);
+    if (this.revisandoSello() || !a.aisle_id) return;
+    this.revisandoSello.set(k);
+    this.preconteo
+      .revisarSello(this.countId, a.aisle_id, sello)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.revisandoSello.set(null);
+          this.confirmarRoto.set(null);
+          this.toast.add(
+            sello === 'intacto'
+              ? { severity: 'success', summary: `${a.code}: sello intacto`, detail: 'Vale lo que se contó.' }
+              : { severity: 'info', summary: `${a.code}: sello roto`, detail: `Se borraron ${r.deshechas} capturas. ${SIGUE_EL_ROTO[this.destinoRoto()]}`.trim() },
+          );
+          this.cargar();
+        },
+        error: (e) => {
+          this.revisandoSello.set(null);
+          this.confirmarRoto.set(null);
+          const propio = e?.error?.code === 'SELLO_PROPIO';
+          this.toast.add({
+            severity: 'warn',
+            summary: `No se revisó ${a.code}`,
+            detail: propio ? 'Tú contaste ese anaquel: lo revisa otra persona.' : motivoHttp(e, 'revisar el sello'),
+          });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.13+13.SOLTAR]` Devuelve el anaquel a la cola con su motivo. Lo capturado ahí se conserva. */
+  soltarAnaquel(a: InventoryRackBoard['racks'][number], motivo: string): void {
+    const k = llaveDeAnaquel(a);
+    if (this.soltandoAnaquel()) return;
+    this.soltandoAnaquel.set(k);
+    this.gate
+      .release(this.countId, a.aisle_id, a.pass, motivo)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.soltandoAnaquel.set(null);
+          this.confirmarSoltar.set(null);
+          this.toast.add({ severity: 'success', summary: `Soltaste ${a.code}`, detail: 'Lo toma el siguiente que pida anaquel.' });
+          this.cargar();
+        },
+        error: (e) => {
+          this.soltandoAnaquel.set(null);
+          this.confirmarSoltar.set(null);
+          this.toast.add({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
+          this.cargar();
+        },
+      });
+  }
+
+  /**
+   * `[ICR.13+13.RC]` «Recontar todo lo suyo»: el supervisor decide, persona por persona, que se recuente completo lo de
+   * quien contó poco (Edgar, 2026-12-07). La muestra que tuviera se cancela; el servidor rechaza si ya no aplica.
+   */
+  /** `[ICR.13+13.E14]` Con una sola persona que lo contó, no se pregunta quién: se propone y se confirma. */
+  empezarExcepcion(t: AtoradaDelPanel): void {
+    if (t.candidatos.length === 1) this.elegida.set({ tarea_id: t.tarea_id, ...t.candidatos[0] });
+    else {
+      this.elegida.set(null);
+      this.eligiendo.set(t.tarea_id);
+    }
+  }
+
+  cancelarExcepcion(): void {
+    this.eligiendo.set(null);
+    this.elegida.set(null);
+  }
+
+  autorizarExcepcion(): void {
+    const x = this.elegida();
+    if (!x || this.autorizando()) return;
+    this.autorizando.set(x.tarea_id);
+    this.api
+      .autorizarExcepcion(this.countId, x.tarea_id, x.user_id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.autorizando.set(null);
+          this.cancelarExcepcion();
+          this.toast.add({ severity: 'success', summary: `${x.nombre} puede recontarlo`, detail: 'Le sale en «Recontar». Queda en el acta.' });
+          this.cargar();
+        },
+        error: (e) => {
+          this.autorizando.set(null);
+          this.cancelarExcepcion();
+          this.toast.add({ severity: 'warn', summary: 'No se autorizó la excepción', detail: motivoHttp(e, 'autorizar la excepción') });
+          this.cargar();
+        },
+      });
+  }
+
+  ordenarRecuento(userId: string, nombre: string): void {
+    if (this.ordenandoRecuento()) return;
+    this.ordenandoRecuento.set(userId);
+    this.api
+      .recuentoCompleto(this.countId, userId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.ordenandoRecuento.set(null);
+          this.confirmarRecuento.set(null);
+          this.toast.add({
+            severity: 'success',
+            summary: `Se recuenta todo lo de ${nombre}`,
+            detail: r.motor === 'al_dia'
+              ? 'Las tareas ya esperan a un recontador.'
+              : 'La orden quedó, pero sus tareas todavía no salen. Toca «Actualizar» en un minuto; si siguen sin salir, avisa a Sistemas.',
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          this.ordenandoRecuento.set(null);
+          this.confirmarRecuento.set(null);
+          this.toast.add({ severity: 'warn', summary: `No se ordenó el recuento de ${nombre}`, detail: motivoHttp(e, 'ordenar el recuento') });
+          this.cargar();
+        },
+      });
   }
 
   soltar(tareaId: string, quien: string): void {

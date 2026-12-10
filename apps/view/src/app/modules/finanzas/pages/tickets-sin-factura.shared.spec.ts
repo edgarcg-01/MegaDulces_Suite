@@ -1,7 +1,7 @@
 import type { ConfiguracionConversionDto, DiaSinFacturaDto, TicketSinFacturaDto, ValidacionSeleccionSinFacturaDto } from '@megadulces/contracts';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
-  CLASE, camposBuscablesDeTicket, causaDeTicket, cumpleFiltro, desgloseRevisar, estadoDeLaEscritura, mesLargo, ordenarDias, ordenarTickets, queEsLaCuenta,
+  CLASE, avanceDeLaConversion, camposBuscablesDeTicket, causaDeTicket, cumpleFiltro, desgloseRevisar, estadoDeLaEscritura, mesLargo, ordenarDias, ordenarTickets, queEsLaCuenta,
   renglonDia, respuestaDelDia, resumenTickets, textoDeConfirmar, claveSeleccion, lineaDeValidacion, puedeConvertirSeleccion, seleccionable,
   sumaTickets, textoDeConvertir, textoMarcarTodos,
 } from './tickets-sin-factura.shared';
@@ -75,6 +75,27 @@ describe('[CSU.42] lo que dice la escritura, en llano', () => {
   it('encendida con tope: lo dice con lo que va hoy', () => {
     expect(estadoDeLaEscritura(conf({ encendida: true, tope_dia: 1, escritas_hoy: 1 }), '03', '8 Esquinas', '8 Esquinas').texto)
       .toMatch(/Hasta 1 factura al día: hoy van 1/);
+  });
+});
+
+describe('[CSU.40] el avance del día dice por qué espera lo que está en cola', () => {
+  const cola = (escritos: number, pendientes: number) => [...Array(escritos).fill('escrito'), ...Array(pendientes).fill('pendiente')];
+  it('el caso del 2026-12-07: tope 1, una escrita y 277 esperando a mañana', () => {
+    expect(avanceDeLaConversion(cola(1, 277), { encendida: true, tope_dia: 1, escritas_hoy: 1 }))
+      .toBe('En la conversión: 1 escrita · 277 en cola. Hoy ya se escribió el tope de 1 factura al día: lo que está en cola sigue mañana.');
+  });
+  it('sin tope, o con tope sin agotar, no promete mañana', () => {
+    expect(avanceDeLaConversion(cola(1, 277), { encendida: true, tope_dia: null, escritas_hoy: 1 })).toBe('En la conversión: 1 escrita · 277 en cola.');
+    expect(avanceDeLaConversion(cola(1, 3), { encendida: true, tope_dia: 500, escritas_hoy: 1 })).toBe('En la conversión: 1 escrita · 3 en cola.');
+  });
+  it('con el tope agotado y nada en cola, no dice nada de mañana', () => {
+    expect(avanceDeLaConversion(cola(278, 0), { encendida: true, tope_dia: 278, escritas_hoy: 278 })).toBe('En la conversión: 278 escritas.');
+  });
+  it('apagada: lo que espera, espera el encendido', () => {
+    expect(avanceDeLaConversion(['apagado', 'pendiente'], { encendida: false, tope_dia: 1, escritas_hoy: 0 })).toMatch(/2 en cola. Lo que está en cola espera a que se habilite/);
+  });
+  it('nada en la conversión: no hay renglón', () => {
+    expect(avanceDeLaConversion([], { encendida: true, tope_dia: 1, escritas_hoy: 1 })).toBeNull();
   });
 });
 

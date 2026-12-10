@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { SUCURSAL_CAJA_GENERAL, SUCURSAL_DE_CENTRO_COMPRA_OFICINAS, type CargoDeOficinas } from '@megadulces/contracts';
+import { SUCURSAL_CAJA_GENERAL, SUCURSAL_DE_CENTRO_COMPRA_OFICINAS, type PagoDeOficinas } from '@megadulces/contracts';
 import {
   DIAS_INSTANCIA_REPOSICION, SUCURSALES_SIN_REPOSICION,
   type DocKepler, type EgresoLibro, type RetiroLibre, type VinculoLibro,
@@ -100,9 +100,16 @@ export const consultasReposicion = {
    * nombre, el del catálogo `kdxv` de la `00` (los códigos chocan entre sucursales). `C-001` es CEDIS
    * misma: fuera.
    */
-  cargoOficinas(k: Knex, tenantId: string, desde: string, hasta: string): Knex.QueryBuilder {
+  /**
+   * `[LE.E4]` **Todo** lo que oficinas paga en efectivo en la ventana, no sólo lo que se carga a una
+   * sucursal. ⛔ El `join` a `kdm1` pasó a `leftJoin` **a propósito**: un pago sin cabecera en el ODS
+   * seguiría saliendo de la caja, y perderlo por el `join` sería esconderlo. El tipo de documento
+   * tampoco se fija: medido el 2026-12-07, desde el 1-oct salieron `X-D-26` (498) y `X-D-60` (11, por
+   * $1,023,691.96), y fijar `X-D-26` dejaba fuera al segundo.
+   */
+  pagosOficinas(k: Knex, tenantId: string, desde: string, hasta: string): Knex.QueryBuilder {
     return k('analytics.bank_movement_legs as l')
-      .join('kepler_ods.kdm1 as d', function llave() {
+      .leftJoin('kepler_ods.kdm1 as d', function llave() {
         this.on('d.sucursal', 'l.src_sucursal').andOn('d.c1', 'l.src_c1').andOn('d.c2', 'l.src_c2')
           .andOn('d.c3', 'l.src_c3').andOn('d.c4', 'l.src_c4').andOn('d.c5', 'l.src_c5').andOn('d.c6', 'l.src_c6');
       })
@@ -110,13 +117,12 @@ export const consultasReposicion = {
         this.on('x.sucursal', 'l.src_sucursal').andOn(k.raw('btrim(x.c2::text) = btrim(d.c12::text)'));
       })
       .where('l.tenant_id', tenantId).where('l.clave_banco', '0011').where('l.sucursal', SUCURSAL_CAJA_GENERAL)
-      .where('l.doc_tipo', 'X-D-26').whereBetween('l.fecha_valor', [desde, hasta])
+      .whereBetween('l.fecha_valor', [desde, hasta])
       .where('l.signo', '<', 0).where('l.es_traspaso', false).where('l.importe', '>', 0)
-      .whereRaw(`btrim(d.c12::text) ~ '^C-' AND btrim(d.c12::text) <> 'C-001'`)
       .orderBy([{ column: 'l.fecha_valor', order: 'desc' }, { column: 'l.folio', order: 'desc' }])
-      .select('l.folio', 'l.beneficiario', k.raw('l.importe AS importe'),
+      .select('l.folio', 'l.doc_tipo', 'l.beneficiario', k.raw('l.importe AS importe'),
         k.raw(`to_char(l.fecha_valor, 'YYYY-MM-DD') AS fecha_valor`),
-        k.raw(`btrim(d.c12::text) AS centro`),
+        k.raw(`nullif(btrim(d.c12::text), '') AS centro`),
         k.raw(`nullif(btrim(x.c3::text), '') AS centro_nombre`),
         k.raw(`nullif(btrim(d.c11::text), '') AS referencia`),
         k.raw(`l.sucursal || '|' || l.doc_tipo || '|' || l.folio || '|' || l.clave_banco AS origen_ref`));
@@ -222,11 +228,22 @@ export function aprobacionesDeCrudos(docs: DocCrudo[], horas: PagoHoraCrudo[], s
   );
 }
 
-export type CargoCrudo = Omit<CargoDeOficinas, 'importe' | 'sucursal'> & { importe: string | number };
+export type PagoOficinasCrudo = Omit<PagoDeOficinas, 'importe' | 'sucursal' | 'destino'> & { importe: string | number };
 
-/** `[LE.6.25]` Lo cargado por oficinas, con la sucursal de su centro (o `null` si el mapa no lo conoce). */
-export function cargosDeCrudos(filas: CargoCrudo[]): CargoDeOficinas[] {
-  return filas.map((f) => ({ ...f, importe: Number(f.importe), sucursal: SUCURSAL_DE_CENTRO_COMPRA_OFICINAS[f.centro] ?? null }));
+/**
+ * `[LE.E4]` Lo que pagó oficinas, con **a quién se carga**. ⛔ Los tres destinos se separan y ninguno
+ * se adivina: un centro `C-` que el mapa no conoce sale `'desconocido'` —no `'oficinas'`—, porque
+ * llamarlo gasto propio sería afirmar lo que no se sabe. `C-001` es la compra del propio CEDIS y sí
+ * es gasto propio; un pago sin centro, también (no hay nada que lo cargue a otro lado).
+ */
+export function pagosOficinasDeCrudos(filas: PagoOficinasCrudo[]): PagoDeOficinas[] {
+  return filas.map((f) => {
+    const centro = f.centro?.trim() || null;
+    const aOtra = centro !== null && /^C-/.test(centro) && centro !== 'C-001';
+    const sucursal = aOtra ? SUCURSAL_DE_CENTRO_COMPRA_OFICINAS[centro] ?? null : null;
+    return { ...f, centro, importe: Number(f.importe), sucursal,
+      destino: sucursal ? 'sucursal' : aOtra ? 'desconocido' : 'oficinas' };
+  });
 }
 
 /** Lo crudo de la base, ya convertido, para el motor. */

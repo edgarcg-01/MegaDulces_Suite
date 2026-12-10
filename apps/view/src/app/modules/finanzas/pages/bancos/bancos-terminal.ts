@@ -1,5 +1,5 @@
 import {
-  warehouseName, type CobroDobleTerminalDto, type CobrosTerminalKeplerDto, type DiaDetenidoDto, type EscrituraCobroTerminalDto,
+  warehouseName, type CobroDobleTerminalDto, type CobrosTerminalKeplerDto, type CorteCobradoDeMasDto, type DiaDetenidoDto, type EscrituraCobroTerminalDto,
   type MotivoDiaDetenidoDto,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
@@ -71,6 +71,37 @@ export function paraAtender(d: CobrosTerminalKeplerDto): { rechazos: EscrituraCo
 export function cobrosDobles(d: CobrosTerminalKeplerDto): CobroDobleTerminalDto[] | null {
   const c = d.vigia?.cobros_dobles;
   return c ? [...c].sort(masNuevoPrimero((x) => x.fecha_banco)) : null;
+}
+
+/**
+ * `[CB.103.6]` Los cortes que quedaron cobrados de más (la tienda aplicó su efectivo encima de la tarjeta de la Suite),
+ * lo más nuevo primero y, el mismo día, el más grande primero. `null` = sin bitácora: no se sabe (nunca «ninguno»).
+ */
+export function cortesDeMas(d: CobrosTerminalKeplerDto): CorteCobradoDeMasDto[] | null {
+  const c = d.vigia?.cortes_cobrados_de_mas;
+  if (c === null) return null;
+  return [...(c ?? [])].sort((a, b) => masNuevoPrimero<CorteCobradoDeMasDto>((x) => x.dia_venta ?? '')(a, b)
+    || b.de_mas_con_impuestos - a.de_mas_con_impuestos || a.corte.localeCompare(b.corte));
+}
+
+/**
+ * `[CB.103.7]` Los cortes de más que pide a una PERSONA (la tienda): los que la Suite no corrige sola. Los que sí corrige
+ * no van en «Para atender» ni en el número de la pestaña. `null` = sin bitácora.
+ */
+export function cortesDeMasParaLaTienda(d: CobrosTerminalKeplerDto): CorteCobradoDeMasDto[] | null {
+  const c = cortesDeMas(d);
+  return c === null ? null : c.filter((x) => x.correccion?.por !== 'suite');
+}
+
+/** `[CB.103.7]` Cuántos cortes de más corrige la Suite sola con la siguiente carga del banco. */
+export function cortesQueCorrigeLaSuite(d: CobrosTerminalKeplerDto): number {
+  return (cortesDeMas(d) ?? []).filter((x) => x.correccion?.por === 'suite').length;
+}
+
+/** Lo que aplicó la tienda a un corte, en una línea: «U-A-5 0000901 por $1,000.00, …». */
+export function cobrosDeLaTiendaEnPalabras(x: CorteCobradoDeMasDto): string {
+  const f = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+  return x.cobros_de_la_tienda.map((a) => `${a.documento} ${a.folio} por ${f.format(a.aplicado_con_impuestos)}`).join(', ') || '—';
 }
 
 /**
@@ -165,14 +196,15 @@ export function rangoDelPeriodo(periodo: string, hoy: string): { desde: string; 
 }
 
 /**
- * El trabajo de la pestaña, para su número en la barra de Bancos: los cobros dobles y lo que pide a una persona.
+ * El trabajo de la pestaña, para su número en la barra de Bancos: los cobros dobles y lo que pide a una persona
+ * (`[CB.103.6]`: un corte cobrado de más también: lo corrige la tienda en Kepler).
  * `null` = el vigía no pudo medir (sin bitácora): la pestaña no lleva número, nunca un 0.
  */
 export function trabajoDeLaPestana(d: CobrosTerminalKeplerDto): { dobles: number; atender: number } | null {
   const dobles = cobrosDobles(d);
   if (dobles === null) return null;
   const a = paraAtender(d);
-  return { dobles: dobles.length, atender: a.rechazos.length + a.enDuda.length + a.dias.length };
+  return { dobles: dobles.length, atender: (cortesDeMasParaLaTienda(d)?.length ?? 0) + a.rechazos.length + a.enDuda.length + a.dias.length };
 }
 
 /** Cuántas filas tiene cada vista (los conteos del control segmentado). */
