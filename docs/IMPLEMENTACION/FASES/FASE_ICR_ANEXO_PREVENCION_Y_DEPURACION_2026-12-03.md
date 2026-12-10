@@ -81,13 +81,28 @@ FICHA: Seguimiento después del inventario
   cuadre a cero y cancelar), con una sola pieza (`cancelarRecuentosVivos`), y el motor ya no escribe en un folio
   cerrado o cancelado. Los que quedaron vivos de antes (INV-2026-00027 e INV-2026-00025) los cancela la migración
   `20261209181259` con el mismo motivo, probada contra base real: ninguno de los dos folios está en operación.
-- La regla (A y $500) está escrita en la vista, y la ley 5 pide que sea un dato con dueño y vigencia. En C1, la siembra
-  la toma de los parámetros del folio, y la vista deja de decidir.
+- ~~La regla (A y $500) está escrita en la vista, y la ley 5 pide que sea un dato con dueño y vigencia.~~ `[ICR.SEG.2]`
+  (10-dic): la regla son tres preguntas a Dirección (`/admin/definiciones`), y la vista ya no decide: lee la siembra.
+
+**C1, la siembra (2026-12-10):**
+
+- Al cerrar un folio del 13+13, la sucursal recibe su lista: busca lo que se escribió a cero y recuenta lo que se
+  contó una sola vez o se quedó como Kepler, de las clases y desde la diferencia que contestó Dirección. Lo que no
+  tiene valor medible entra (DS1). Cada producto lleva excluido a quien lo contó en el inventario.
+- Las tareas son recuentos, como los del 13+13, de dos listas propias (`seguimiento_buscar`, `seguimiento_recontar`):
+  una sola por producto. El encabezado de la lista guarda con qué reglas se sembró y de qué respuesta salieron, cuándo
+  vence y quiénes la llevan; se abre al sembrar y termina al contar lo último o al vencer.
+- Prevención designa 1 o 2 personas. Cada producto queda con un solo dueño, nunca quien lo contó; quien ya tiene uno lo
+  conserva; si una persona se detiene, se designa de nuevo sin ella y sus pendientes pasan a la otra. Lo que la otra
+  contó en el inventario no lo puede recontar: se queda pendiente y se dice.
+- Sin las respuestas de Dirección no se siembra, y el cierre lo dice sin dejar de cerrar. **Falta que Edgar conteste
+  las tres preguntas.** Abastos ya cerró: su lista se siembra desde la API (C2).
 
 **Lo NO MEDIDO:**
 
 - La vista no existe en la base de pruebas del CI, porque ahí no existe la clase ABC: se verificó sólo leyendo prod.
 - La clase ABC es la de hoy, no la del día del cierre: la lista se fija al sembrarla (C1).
+- La siembra se probó contra una base desechable con el simulador de piso; ni con Abastos ni con personas.
 - En INV-2026-00027, lo contado de lo que no se ajustó sale de la primera captura (`count_1`), porque el cierre todavía
   no lo guardaba. La vista lo dice en `counted_source`.
 
