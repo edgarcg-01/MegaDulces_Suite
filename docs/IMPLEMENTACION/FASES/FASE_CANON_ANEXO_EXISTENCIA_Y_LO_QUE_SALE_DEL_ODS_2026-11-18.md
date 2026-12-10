@@ -590,3 +590,58 @@ de cuenta sale *más rápida* que la tabla (369 ms contra 1,774 ms): la copia pe
 **Lo que se declara:** una carga **completa** manual de la réplica vacía con `TRUNCATE` y rellena fuera de transacción;
 mientras corre, las tres vistas se leen a medias. Va fuera de horario. La sincronía de cada 5 min recopia por tramos,
 cada uno en su transacción. Sin la réplica (CI, dev) la migración no hace nada y las copias siguen siendo tablas.
+
+#### Aplicado en prod (2026-12-07)
+
+Edgar lo pidió el mismo día, en horario hábil («sí, hazlo»). Los tres índices se crearon fuera del aplicador
+(`CONCURRENTLY` con `lock_timeout` largo, 5.6 s, válidos) y la migración `20261207160943` los registró (lote 1372).
+Antes del cambio, las tres copias se respaldaron con `pg_dump -Fc` en `md:~/respaldos/canon79/`: el `down()`
+reconstruye la tabla **desde la vista**, así que sin ese archivo no habría vuelta al contenido de la copia. El respaldo
+se conserva hasta que el cuadre de Finanzas del día confirme. `20261207160945` corrió en 10.3 s (lote 1373) y se soltó
+`925dbc619` enseguida.
+
+| copia → vista | filas | se van | llegan | sumas |
+|---|---:|---:|---:|---|
+| bancos | 171,288 → 171,288 | 0 | 0 | depósitos y retiros iguales al centavo |
+| balanza | 59,008 → 58,962 | 50 | 4 | abonos $25,879.9 M → $25,870.1 M (los renglones que ContPAQi ya dejó en cero) |
+| proveedores | 3,444 → 3,444 | 0 | 0 | 3,431 con RFC en los dos |
+
+Después, contra la línea base tomada antes: las 3 son vista con la misma ACL; las 4 dependientes conservan md5 y ACL
+(`v_pago_sugerido` `35e0d87b`); `app_runtime` las lee. La consulta de la app sobre `v_pago_sugerido` tarda
+1.1–1.3 s (media histórica 3.2 s).
+
+⛔ **La frontera que el plan no vio:** el aviso de la campana de Finanzas («ContPAQi · Bancos: N movimientos nuevos»)
+contaba `computed_at`, que en la vista es cuándo la réplica copió la fila. La réplica recopia tramos enteros, así que
+el aviso habría dicho miles sin que hubiera uno. Se corrigió en el mismo frente: cuenta por `id_movimiento`. Al
+medirlo apareció que «Kepler · Tesorería» ya contaba todo cada 30 min (`now() AS computed_at`): `[CANON.7.10]`,
+`AUD-DAT.36`.
+
+### 6.3 Las tres de talla S, medidas antes de tocarlas (`[CANON.7.11]`, 2026-12-07)
+
+**`--source=branch` — se borró.** Ningún horario la usaba: ni el `crontab` de `feeds-cron`, ni los manifiestos de
+`ingesta`, ni los CronJobs (medido en `md`). No vivía en dos importers sino en **once**; en los once queda sólo la
+lectura de `kepler_ods`, con el mismo SQL y los mismos parámetros.
+
+**El refresco nocturno de Wincaja — ⛔ NO se retira; la tabla de arriba se equivocó dos veces.**
+
+| Decía | Medido (prod, sólo lectura) |
+|---|---|
+| «último dato importado el 29-sep» | ✅ **cierto**: la última importación de `wincaja.maestro_mov_almacen` es del 29-sep a las 12:05. ⚠️ Pero la matvista llega al **6-dic**: son 4 renglones de la 22 con fecha **futura** (2026-12-06, de esa misma carga) que el corte en `now()` deja entrar cuando llega su día; la 10 trae otros 4 con fecha 2029-08-03. *Corregido el mismo día: la primera versión de este renglón decía «la 22 sigue cargando»; la fecha de importación lo desmiente.* |
+| «recalcula 69 días seguidos lo mismo» | su definición cruza `product_label_prices` (la caja de cada producto, viva: último cambio el 7-dic 17:36) y corta en `now()`. Refrescarla **sí cambia** su contenido |
+
+Retirarla congelaría la caja con la que se convierte toda la historia de Wincaja, y las fechas futuras entrarían o no
+según el día del último refresco. Para retirarla de verdad hace falta **una decisión que no es de código** —si la
+historia de Wincaja se convierte con la caja **de hoy** o con la del día de la venta— y **sacar las fechas futuras**
+(ningún ticket es de 2029: son error de captura). Hasta entonces el refresco se queda.
+
+**Tickets en vivo por evento — la latencia ya no es obstáculo.** Medido el 7-dic a las 18:03, en tres muestras con
+20 s de separación:
+
+- `store-poller` tarda, desde la hora del ticket hasta que lo empuja, **45 s** (p50), **70 s** (p90) y **84 s** (p99),
+  sobre 296 tickets de la última hora.
+- De los 188 tickets que el poller empujó en los últimos 40 min, **188 ya estaban en `kepler_ods.kdm1`**, también los
+  de 0–2 min. En sentido contrario, de los 52–58 tickets del ODS de los últimos 15 min, el poller no tenía **0, 0 y 1**.
+
+El ODS llega igual o antes que el poller. Lo que falta para retirarlo no es latencia sino diseño: el aviso por
+WebSocket a `/tienda/live` cuando el carril del ODS trae un ticket nuevo (talla M, el primitivo «por cambio» del
+punto 8 del anexo de retiro).

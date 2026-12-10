@@ -232,6 +232,10 @@ export enum Permission {
   //    abre una pantalla: habilita UNA accion dentro del Anden. Se asigna desde /admin/roles,
   //    que enumera por PERMISSION_META, no por el arbol.
   COMMERCIAL_INVENTORY_CANCELAR_CONTEO = 'COMMERCIAL_INVENTORY_CANCELAR_CONTEO',
+  // `[ICR.13+13.F]` (D-FIRMA, Edgar 2026-12-08) El acta de un 13+13 la firma el capitán del folio O Dirección.
+  // Al capitán lo dice el folio (`captain_user_id`); a Dirección, esta clave, que se reparte por migración al
+  // rol `direccion`. Abre el panel 13+13 (sin cantidades) para firmar; no supervisa ni recuenta.
+  COMMERCIAL_INVENTORY_FIRMAR_ACTA = 'COMMERCIAL_INVENTORY_FIRMAR_ACTA',
   // Auditor de recepción por caducidad (Fase WMS-REC, ADR-044): captura foto+OCR + semáforo en la puerta
   COMMERCIAL_INVENTORY_RECIBIR = 'COMMERCIAL_INVENTORY_RECIBIR',
   // Control de Caducidades (Fase P2.6): inspección de anaquel + captura de caducidad → FEFO
@@ -594,6 +598,11 @@ export enum Permission {
   // personas tenían VER y GESTIONAR (cero de sólo lectura), así que quien podía abrir Bancos podía
   // escribir en Kepler — `marketing` y `gerente_compras` incluidos.
   FINANCE_BANK_TRASPASO_CONFIRMAR = 'FINANCE_BANK_TRASPASO_CONFIRMAR',
+  // [CB.112] Confirmar el reparto de una compra con la tarjeta empresarial (DTJ5) para que la Suite escriba en Kepler
+  // su solicitud X-A-15, su gasto X-A-10 y su pago X-D-26. Propia por lo mismo que la de los traspasos: escribe tres
+  // documentos con póliza en el ERP. Y distinta de ella: confirmar un traspaso no decide a qué departamento va la
+  // gasolina.
+  FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR = 'FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',

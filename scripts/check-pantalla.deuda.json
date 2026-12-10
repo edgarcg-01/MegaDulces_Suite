@@ -1,7 +1,4 @@
 {
-  "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": [
-    "§9"
-  ],
   "apps/view/src/app/modules/admin/pages/admin-responsabilidades.component.ts": [
     "§9"
   ],
@@ -99,9 +96,7 @@
     "§9"
   ],
   "apps/view/src/app/modules/almacen/pages/almacen-rutas-contar.component.ts": [
-    "Q.1",
     "§2",
-    "§9",
     "D.8"
   ],
   "apps/view/src/app/modules/almacen/pages/almacen-rutas-conteos.component.ts": [
@@ -117,9 +112,7 @@
     "O.4"
   ],
   "apps/view/src/app/modules/almacen/pages/almacen-surtir.component.ts": [
-    "Q.1",
-    "§2",
-    "§9"
+    "§2"
   ],
   "apps/view/src/app/modules/almacen/pages/almacen-ubicaciones-mapa.component.ts": [
     "§2",
@@ -852,9 +845,7 @@
     "§9"
   ],
   "apps/view/src/app/modules/logistica/pages/logistica-fleet.component.ts": [
-    "Q.1",
-    "§2",
-    "§9"
+    "§2"
   ],
   "apps/view/src/app/modules/logistica/pages/logistica-gasto-ruta.component.ts": [
     "§9",

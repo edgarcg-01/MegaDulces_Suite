@@ -9,7 +9,8 @@
  * 13+13 se entere.
  *
  * Se cierran en el SERVIDOR: ocultar un botón no detiene a una pantalla vieja ni a una llamada directa.
- * ⛔ Hasta que la firma del acta 13+13 tenga su ruta (D-F13), un folio 13+13 no tiene salida. Es a propósito.
+ * La salida de un 13+13 es su propia firma (`[ICR.13+13.F]`, D-FIRMA: el capitán del folio o Dirección), que lo deja en
+ * `ready_to_reconcile`. ⛔ Su ajuste a Kepler (O15) todavía no existe.
  */
 import { ConflictException } from '@nestjs/common';
 import { METODO_13_13 } from './metodo';

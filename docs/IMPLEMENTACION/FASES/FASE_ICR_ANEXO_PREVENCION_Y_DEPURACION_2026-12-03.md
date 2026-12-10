@@ -9,6 +9,105 @@
 
 ---
 
+## S. El seguimiento después del inventario (2026-12-09)
+
+> **Pedido de Edgar, 2026-12-09**, después de cerrar INV-2026-00027 (La Piedad Abastos) «tal cual»: *«dime cómo le
+> damos seguimiento tanto en sucursal como en Prevención»*. De Prevención: *«únicamente necesita ver el seguimiento de
+> sus diferencias: cuadra o no cuadra; una vez la sucursal termine de contar, hacer la rectificación»*. Y del alcance:
+> *«no mandar a recontar todo… darle prioridad a los A»*. Las dos pantallas se diseñaron en el tablero «Seguimiento del
+> inventario: sucursal y Prevención» (privado de Edgar).
+
+```
+FICHA: Seguimiento después del inventario
+1. Acto:       Prevención rectifica en Kepler cada producto A con diferencia del inventario, con lo que la sucursal
+               encontró al recontar.
+2. Quién:      la sucursal, 1 o 2 personas que no contaron ese producto en el inventario, en el celular, en piso y
+               bodega · Prevención, 2 auxiliares, en la computadora · Dirección, que firma el cierre del inventario.
+3. Cuándo:     en los 7 días después del cierre (Abastos: al 16-dic). No es un evento con gente a la vez.
+4. Tamaño:     grande: dos papeles, escribe cantidades y la rectificación escribe en Kepler.
+5. Datos:      la clase del cierre (`close_class`) y lo contado según el modelo (`close_counted_qty`), en
+               `commercial.inventory_count_items`; Kepler al corte (`expected_qty`); el costo que guardó el cierre
+               (`unit_cost`, sin IVA); la clase ABC del almacén (`analytics.v_abc_class`, la de hoy); quién contó y
+               dónde (`inventory_count_scan_log` y los recuentos hechos); dónde dice el mapa que vive
+               (`v_product_bin_location`); la escalera de unidades (`v_product_unit_ladder`). Toda cantidad, en la
+               unidad base del producto.
+6. Heredado:   las clases y el modo «tal cual» del cierre (`cierre-con-ajuste.ts`); los recuentos del 13+13
+               (`inventory_count_recounts`: quién toma qué y a quién excluye), y el folio cerrado conserva 2,263
+               abiertos, 21 tomados; el escritor de inventario en Kepler (ensayo con ROLLBACK y refechado); la hoja
+               «ALEATORIO» que se usa hoy.
+7. Decisiones: DS1–DS8, abajo; falta DS6. No resuelve la causa de un faltante (robo, error de captura): eso es el
+               expediente de Prevención (§4).
+8. Rebanadas:  C0, la lista derivada (en código) → C1, la siembra al cerrar, con un dueño por producto y la
+               cancelación de lo abierto → C2, la API (lista, ficha, captura, rectificar) → C3, el celular de la
+               sucursal y la tabla de Prevención → C4, la rectificación escrita en Kepler, con su ensayo. Abastos primero.
+9. Pruebas:    el cierre contra base real (`clase-del-cierre.it.spec.ts`, con dos pruebas negativas); la vista contra
+               prod en sólo lectura, con 5 productos de respuesta conocida y dos negativas; en C1 y C2, dos personas
+               sobre el mismo producto, quien contó no recuenta y una persona que se detiene; el simulacro con
+               Prevención en Abastos antes de la primera rectificación.
+```
+
+**Las decisiones** (Edgar, 2026-12-09):
+
+| # | Decisión | Estado |
+|---|---|---|
+| **DS1** | Entra a la lista lo que tiene una diferencia de **$500 o más sin IVA**, al costo que guardó el cierre; lo que no tiene valor medible (sin costo, o con la unidad en duda) entra | Aprobada |
+| **DS2** | Sólo productos **A** de la clase ABC del almacén: los que se escribieron a cero se **buscan**; los contados una sola vez y los que se quedaron como Kepler se **recuentan** | Aprobada |
+| **DS3** | La sucursal tiene **7 días** | Aprobada |
+| **DS4** | Prevención rectifica; la Suite lo escribe en Kepler esa noche, después de un ensayo | Aprobada |
+| **DS5** | Lo gestionan las **2 auxiliares de Prevención** | Aprobada |
+| **DS6** | **Dueño y fecha de cierre** | ⛔ **Falta** |
+| **DS7** | La hoja «ALEATORIO» sigue **un mes en paralelo** | Aprobada |
+| **DS8** | Lo **B y C** que se escribió a cero se queda como merma, sin buscarlo | Firmada |
+| **Regla** | **Mal conteo**: lo que encontró la sucursal no coincide con lo que contó el inventario. **Diferencia**: coincide, y la diferencia es real. **Rectificación**: lo que encontró la sucursal menos lo que Kepler tiene al recontar, para que la venta de esos días no cuente como diferencia | Confirmada |
+
+**C0, en producción (2026-12-09):**
+
+- `[ICR.SEG.0.1]` El cierre guarda en su columna la clase con la que decidió cada producto (`close_class`) y lo contado
+  según el modelo (`close_counted_qty`). Antes la clase sólo vivía dentro del texto de la nota, y lo contado no se
+  guardaba para lo que no se ajustó. La migración rellena la clase del folio que ya cerró desde su nota.
+- `[ICR.SEG.0.2]` La vista `commercial.v_inventory_count_followup` dice de cada producto de un folio cerrado qué le
+  toca (`buscar`, `recontar`, `merma`, `queda_kepler`, `sin_accion`), cuánto pesa su diferencia, quién lo contó, dónde
+  se contó, dónde dice el mapa que vive y su escalera de unidades. Se consulta por folio **y** almacén.
+- Medido en INV-2026-00027, en sólo lectura: la lista sale de **132 productos A**: 21 a buscar, 50 contados una vez y
+  61 que se quedaron como Kepler. El tablero decía 138 porque usaba el costo escrito en Kepler y no aplicaba el corte a
+  lo que se quedó como Kepler.
+- En prod desde el 9-dic: las dos migraciones aplicadas una por una (la clase se rellenó en 3,198 renglones) y la vista
+  real da lo mismo que la simulada: 3,198 renglones, 21 a buscar y 111 a recontar.
+
+**⛔ Antes de C1, frena:**
+
+- ~~El folio cerrado conserva 2,263 recuentos abiertos y 21 tomados por alguien.~~ `[ICR.SEG.1.0]` (9-dic): cerrar o
+  cancelar un folio cancela sus recuentos vivos por los cuatro caminos que lo hacen (cierre del 13+13, reconciliar,
+  cuadre a cero y cancelar), con una sola pieza (`cancelarRecuentosVivos`), y el motor ya no escribe en un folio
+  cerrado o cancelado. Los que quedaron vivos de antes (INV-2026-00027 e INV-2026-00025) los cancela la migración
+  `20261209181259` con el mismo motivo, probada contra base real: ninguno de los dos folios está en operación.
+- ~~La regla (A y $500) está escrita en la vista, y la ley 5 pide que sea un dato con dueño y vigencia.~~ `[ICR.SEG.2]`
+  (10-dic): la regla son tres preguntas a Dirección (`/admin/definiciones`), y la vista ya no decide: lee la siembra.
+
+**C1, la siembra (2026-12-10):**
+
+- Al cerrar un folio del 13+13, la sucursal recibe su lista: busca lo que se escribió a cero y recuenta lo que se
+  contó una sola vez o se quedó como Kepler, de las clases y desde la diferencia que contestó Dirección. Lo que no
+  tiene valor medible entra (DS1). Cada producto lleva excluido a quien lo contó en el inventario.
+- Las tareas son recuentos, como los del 13+13, de dos listas propias (`seguimiento_buscar`, `seguimiento_recontar`):
+  una sola por producto. El encabezado de la lista guarda con qué reglas se sembró y de qué respuesta salieron, cuándo
+  vence y quiénes la llevan; se abre al sembrar y termina al contar lo último o al vencer.
+- Prevención designa 1 o 2 personas. Cada producto queda con un solo dueño, nunca quien lo contó; quien ya tiene uno lo
+  conserva; si una persona se detiene, se designa de nuevo sin ella y sus pendientes pasan a la otra. Lo que la otra
+  contó en el inventario no lo puede recontar: se queda pendiente y se dice.
+- Sin las respuestas de Dirección no se siembra, y el cierre lo dice sin dejar de cerrar. **Falta que Edgar conteste
+  las tres preguntas.** Abastos ya cerró: su lista se siembra desde la API (C2).
+
+**Lo NO MEDIDO:**
+
+- La vista no existe en la base de pruebas del CI, porque ahí no existe la clase ABC: se verificó sólo leyendo prod.
+- La clase ABC es la de hoy, no la del día del cierre: la lista se fija al sembrarla (C1).
+- La siembra se probó contra una base desechable con el simulador de piso; ni con Abastos ni con personas.
+- En INV-2026-00027, lo contado de lo que no se ajustó sale de la primera captura (`count_1`), porque el cierre todavía
+  no lo guardaba. La vista lo dice en `counted_source`.
+
+---
+
 ## 0. La conclusión, antes de los detalles
 
 **El piso trabajó bien. Lo que falló es el sistema, y falló sabiendo.** El control que debía impedir

@@ -26,7 +26,10 @@
 /** De dónde salió el dato y de cuándo es. `refreshed_at: null` con `source: 'view'` = es en vivo. */
 export interface MaterializedProvenance {
   source: 'mv' | 'view';
-  /** `now()` de la última materialización. `null` si se leyó la vista viva o no se pudo medir. */
+  /**
+   * Hora de la última materialización: el sello de `analytics.mv_refresh_stamps` o el `now()` de la
+   * propia MV, el más nuevo (ver `materializedAt`). `null` si se leyó la vista viva o no se pudo medir.
+   */
   refreshed_at: string | null;
 }
 
@@ -95,23 +98,56 @@ export async function preferMaterialized(
 }
 
 /**
- * El sello de la última materialización.
+ * El sello de la última materialización: el más nuevo entre dos testigos.
  *
- * ⚠️ `LIMIT 1`, NO `max()`. Todas las filas de la MV traen el MISMO valor (es el `now()` de la
- * transacción del REFRESH), así que agregarlas sería escanear los 106 MB de `mv_unit_truth` para
- * obtener un dato que está en cualquier fila. `tableAt()` de `freshness.ts` NO sirve acá por eso
- * mismo: hace `max()`, que es correcto para una tabla que se escribe fila por fila y desperdicio
- * para una copia que se reescribe entera.
+ *  1. **`analytics.mv_refresh_stamps`** (`[OPS.WAL.1]`): la hora en que ARRANCÓ el último refresco
+ *     bueno, escrita por `AnalyticsRefreshService`. Arrancar es un poco antes que la foto, así que
+ *     este sello puede decir «un poco más viejo», nunca «más nuevo».
+ *  2. **La columna de la propia MV** (`refreshed_at` por defecto), para las que todavía la llevan.
+ *
+ * ⭐ Por qué el sello sale de las filas: un `now()` en cada fila hace que TODAS cambien en cada
+ * refresco, y `REFRESH … CONCURRENTLY` reescribe la matvista entera aunque el dato no se haya movido.
+ * Medido el 2026-12-08: `mv_unit_truth` escribía 126 MB de WAL por refresco con **0 de 251,372**
+ * filas cambiadas de verdad; ella y `mv_logistics_guide_cost` eran el 45 % del WAL de la base.
+ *
+ * Se queda con el MÁS NUEVO porque los dos son cotas por debajo de la foto: un refresco hecho por un
+ * camino que no sella (a mano, una migración) mueve la columna y no la tabla. Si ninguno se pudo leer,
+ * `null` = no medido, nunca fresco (ADR-056, regla 2).
+ *
+ * ⚠️ `LIMIT 1`, NO `max()`, sobre la columna. Todas las filas de la MV traen el MISMO valor (es el
+ * `now()` de la transacción del REFRESH), así que agregarlas sería escanear los 106 MB de
+ * `mv_unit_truth` para obtener un dato que está en cualquier fila. `tableAt()` de `freshness.ts` NO
+ * sirve acá por eso mismo: hace `max()`, que es correcto para una tabla que se escribe fila por fila y
+ * desperdicio para una copia que se reescribe entera.
  */
 async function materializedAt(trx: any, mv: string, col: string): Promise<string | null> {
-  const leer = async (t: any) =>
-    (await t.raw(`SELECT ${col}::text AS t FROM ${mv} LIMIT 1`))?.rows?.[0]?.t ?? null;
+  const sello = await leerProtegido(trx,
+    `SELECT refreshed_at::text AS t FROM analytics.mv_refresh_stamps
+      WHERE mv_name = ? ORDER BY refreshed_at DESC LIMIT 1`, [mv]);
+  const columna = await leerProtegido(trx, `SELECT ${col}::text AS t FROM ${mv} LIMIT 1`);
+  if (sello === null) return columna;
+  if (columna === null) return sello;
+  const s = Date.parse(sello);
+  const c = Date.parse(columna);
+  // Si alguno no se deja leer como fecha, no se adivina cuál es más nuevo: se usa el sello, que lo
+  // escribe el refresco y no depende de la definición de la MV.
+  if (Number.isNaN(s) || Number.isNaN(c)) return sello;
+  return c > s ? columna : sello;
+}
 
-  // ── LA MEDICIÓN NO PUEDE TUMBAR LO QUE MIDE ────────────────────────────────────────────
-  // `trx` llega de dos formas y hay que sobrevivir a ambas (misma lección que `tableAt`):
-  //   (a) transacción del reporte → un error acá abortaría la transacción ENTERA. El SAVEPOINT lo
-  //       contiene: se revierte solo el accesorio y el reporte sigue.
-  //   (b) conexión suelta en autocommit → `SAVEPOINT` falla con 25P01 y tumbaba el endpoint.
+/**
+ * Una lectura de una fila que, si revienta, devuelve `null` sin llevarse nada puesto.
+ *
+ * ── LA MEDICIÓN NO PUEDE TUMBAR LO QUE MIDE ────────────────────────────────────────────
+ * `trx` llega de dos formas y hay que sobrevivir a ambas (misma lección que `tableAt`):
+ *   (a) transacción del reporte → un error acá abortaría la transacción ENTERA. El SAVEPOINT lo
+ *       contiene: se revierte solo el accesorio y el reporte sigue.
+ *   (b) conexión suelta en autocommit → `SAVEPOINT` falla con 25P01 y tumbaba el endpoint.
+ * Revienta, por ejemplo, si la tabla de sellos todavía no existe (migración sin aplicar) o si la MV ya
+ * no lleva la columna: en los dos casos queda el otro testigo.
+ */
+async function leerProtegido(trx: any, sql: string, binds: unknown[] = []): Promise<string | null> {
+  const leer = async (t: any) => (await t.raw(sql, binds))?.rows?.[0]?.t ?? null;
   if (!trx.isTransaction) {
     try { return await trx.transaction(leer); } catch { return null; }
   }

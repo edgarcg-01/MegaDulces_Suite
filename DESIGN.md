@@ -1,6 +1,7 @@
 # Design System — Mega Dulces ("Mercado")
 
 > Fuente de verdad de UI para toda la app.
+> ⭐⭐ **Para generar o cambiar una pantalla, este archivo no se lee entero:** primero la [hoja corta](docs/REGLAS_DE_INTERFAZ.md) (lo obligatorio de aquí y del [estándar](docs/ESTANDAR_DE_INTERFACES.md), menos de 6 KB), el [vocabulario](docs/VOCABULARIO_DE_PANTALLA.md) y el [tipo de la pantalla](docs/TIPOS_DE_PANTALLA.md). Aquí se viene por el token o el componente concreto.
 > Dirección **"Mercado"**, creada por `/design-consultation` (2026-06-04, extendida 2026-06-08).
 > Los tokens viven en [`libs/design-tokens/tokens.css`](libs/design-tokens/tokens.css) — **un solo archivo para las 3 apps** (`view` · `portal` · `vendor`). Este archivo manda sobre cualquier valor hardcodeado.
 > *(Consolidado 2026-08-12: antes estaba triplicado en `apps/*/src/styles/tokens.css` + un segundo bloque dentro de cada `styles.css`. Ya había divergido — portal servía Inter/JetBrains en `:root` y `--ease-standard` tenía dos valores. Ver Decisions Log.)*

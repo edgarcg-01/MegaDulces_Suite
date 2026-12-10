@@ -6,10 +6,14 @@
  *  1. «escobon mara» encuentra «PAL ESCOBON BLUE MARA /40» (palabras sueltas, en otro orden) y no
  *     trae el otro producto del folio.
  *  2. «escobn» lo encuentra por el escalón aproximado (trigramas), y lo dice (`aproximado`).
- *  3. ⛔ NEGATIVA: un producto FUERA del folio no sale, ni por nombre ni por su SKU.
+ *  3. Un producto FUERA del folio sale DESPUÉS de los del folio y marcado `fuera_del_folio`, por nombre y
+ *     por SKU (`[ICR.13+13.BUSCA]`, 240236cd5: Edgar, 2026-12-08, «no limitemos el buscador… puede que haya
+ *     movido producto»; antes esta prueba exigía lo contrario). ⛔ NEGATIVA: uno BORRADO del catálogo no sale.
  *  4. ⛔ NEGATIVA (ciego): la respuesta no trae NINGÚN campo de existencia, teórico, conteo ni
- *     precio, a ninguna profundidad; cada producto trae exactamente la lista blanca.
- *  5. Con anaquel: sin texto, lista lo que el mapa pone en él; con texto, los suyos van primero.
+ *     precio, a ninguna profundidad; cada producto trae exactamente la lista blanca (más
+ *     `fuera_del_folio: true` el que vino del catálogo).
+ *  5. Con anaquel: sin texto, lista lo que el mapa pone en él; con texto, los suyos van primero, y lo
+ *     del catálogo al final y nunca «en este anaquel».
  *  6. Por código: el código de barras de la CAJA encuentra el producto, con su presentación.
  *  7. `resolveProduct` (el otro consumidor de la consulta movida) sigue identificando por nombre.
  *
@@ -153,12 +157,26 @@ suite('[ICR.Z1.18] buscador de productos del folio (Postgres real, transacción 
   });
 
   const buscar = (q: string | null, aisle: string | null = null) => svc().buscarProductosDelFolio(e.folio, q, aisle, 20);
+  // `[ICR.13+13.BUSCA]` (240236cd5) Lo que el folio no alcanza a llenar se completa con el catálogo vivo: DESPUÉS y marcado.
+  type Respuesta = Awaited<ReturnType<typeof buscar>>;
+  const delFolio = (r: Respuesta) => r.productos.filter((x) => !x.fuera_del_folio).map((x) => x.product_id);
+  const delCatalogo = (r: Respuesta) => r.productos.filter((x) => x.fuera_del_folio).map((x) => x.product_id);
+  /** Ninguno del folio va después de uno del catálogo. */
+  const catalogoAlFinal = (r: Respuesta) => {
+    const marcas = r.productos.map((x) => x.fuera_del_folio === true);
+    const primero = marcas.indexOf(true);
+    return primero === -1 || marcas.slice(primero).every(Boolean);
+  };
 
   it('«escobon mara» encuentra PAL ESCOBON BLUE MARA /40 (palabras sueltas), estricto, sin traer al otro', async () => {
     const r = await buscar('escobon mara');
     expect(r.modo).toBe('busqueda');
     expect(r.aproximado).toBe(false);
-    expect(r.productos.map((x) => x.product_id)).toEqual([e.p['escoba']]);
+    // Del folio, sólo la escoba (el Kinder no casa); después, del catálogo, el homónimo que el folio no trae, marcado.
+    expect(delFolio(r)).toEqual([e.p['escoba']]);
+    expect(delCatalogo(r)).toEqual([e.p['fuera']]);
+    expect(r.productos[0].product_id).toBe(e.p['escoba']);
+    expect(catalogoAlFinal(r)).toBe(true);
     expect(r.productos[0].nombre).toMatch(/^PAL ESCOBON BLUE MARA \/40/);
     expect(r.productos[0].marca).toBe('ICR.Z1.18 Marca');
     expect(r.productos[0].por).toBe('nombre');
@@ -168,7 +186,7 @@ suite('[ICR.Z1.18] buscador de productos del folio (Postgres real, transacción 
       { unidad: 'CJA', factor: 40, es_nativa: false },
     ]);
     // Sinónimo de la casa: «paleta» → PAL; «escobones» → singular.
-    expect((await buscar('paleta escobones')).productos.map((x) => x.product_id)).toEqual([e.p['escoba']]);
+    expect(delFolio(await buscar('paleta escobones'))).toEqual([e.p['escoba']]);
   });
 
   it('«escobn» lo encuentra por el aproximado y lo dice', async () => {
@@ -178,22 +196,40 @@ suite('[ICR.Z1.18] buscador de productos del folio (Postgres real, transacción 
     expect(r.productos.map((x) => x.product_id)).not.toContain(e.p['fuera']);
   });
 
-  it('⛔ un producto FUERA del folio no sale, ni por su nombre ni por su SKU', async () => {
+  it('un producto FUERA del folio sale después y marcado, por su nombre y por su SKU; ⛔ uno BORRADO no sale', async () => {
     const porNombre = await buscar('fueradelfolio');
-    expect(porNombre.total).toBe(0);
-    expect(porNombre.productos).toEqual([]);
+    expect(porNombre.total).toBe(1);
+    expect(porNombre.productos.map((x) => [x.product_id, x.fuera_del_folio, x.por])).toEqual([[e.p['fuera'], true, 'nombre']]);
     const porSku = await buscar(e.sku['fuera']);
-    expect(porSku.productos.map((x) => x.product_id)).not.toContain(e.p['fuera']);
-    expect(porSku.total).toBe(0);
+    expect(porSku.productos.find((x) => x.product_id === e.p['fuera'])).toMatchObject({ fuera_del_folio: true, por: 'codigo' });
+    expect(catalogoAlFinal(porSku)).toBe(true);
+    // ⛔ NEGATIVA: el catálogo que completa es el VIVO. El mismo producto, borrado, ya no sale por ningún camino.
+    await trx('catalog.products').where({ id: e.p['fuera'] }).update({ deleted_at: trx.fn.now() });
+    try {
+      expect((await buscar('fueradelfolio')).productos).toEqual([]);
+      expect((await buscar(e.sku['fuera'])).productos.map((x) => x.product_id)).not.toContain(e.p['fuera']);
+    } finally {
+      await trx('catalog.products').where({ id: e.p['fuera'] }).update({ deleted_at: null });
+    }
   });
 
   it('⛔ CIEGO: ni existencia, ni teórico, ni conteos, ni precio, a ninguna profundidad', async () => {
+    let delCatalogoRevisados = 0;
     for (const r of [await buscar('escobon'), await buscar(null, e.rack['TC06']), await buscar(e.caja)]) {
       expect(r.productos.length).toBeGreaterThan(0);
       const llaves = llavesProfundas(r);
       expect(llaves.filter((k) => PROHIBIDO.test(k))).toEqual([]);
-      for (const prod of r.productos) expect(Object.keys(prod).sort()).toEqual(LLAVES_PRODUCTO);
+      for (const prod of r.productos) {
+        // El que vino del catálogo trae, además, su marca (240236cd5); nada más.
+        expect(Object.keys(prod).filter((k) => k !== 'fuera_del_folio').sort()).toEqual(LLAVES_PRODUCTO);
+        if ('fuera_del_folio' in prod) {
+          expect(prod.fuera_del_folio).toBe(true);
+          delCatalogoRevisados++;
+        }
+      }
     }
+    // Lo del catálogo también se revisó ciego (si no, la lista blanca de arriba no lo midió).
+    expect(delCatalogoRevisados).toBeGreaterThan(0);
     // Control del instrumento: el patrón SÍ caza una llave prohibida (si no, la prueba de arriba no prueba nada).
     expect(llavesProfundas({ productos: [{ expected_qty: 1 }] }).filter((k) => PROHIBIDO.test(k))).toEqual(['expected_qty']);
   });
@@ -207,8 +243,13 @@ suite('[ICR.Z1.18] buscador de productos del folio (Postgres real, transacción 
     // El prefijo del SKU casa con los DOS del folio; con TC07, el Kinder (que vive ahí) va primero.
     const prefijo = e.sku['escoba'].slice(0, -1);
     const enTc07 = await buscar(prefijo, e.rack['TC07']);
-    expect(enTc07.productos.map((x) => x.product_id)).toEqual([e.p['kinder'], e.p['escoba']]);
-    expect(enTc07.productos.map((x) => x.en_este_anaquel)).toEqual([true, false]);
+    const delFolioEnTc07 = enTc07.productos.filter((x) => !x.fuera_del_folio);
+    expect(delFolioEnTc07.map((x) => x.product_id)).toEqual([e.p['kinder'], e.p['escoba']]);
+    expect(delFolioEnTc07.map((x) => x.en_este_anaquel)).toEqual([true, false]);
+    // Lo del catálogo (el SKU del de fuera comparte el prefijo) va al final y nunca «en este anaquel»: el mapa no lo pone ahí.
+    expect(delCatalogo(enTc07)).toEqual([e.p['fuera']]);
+    expect(catalogoAlFinal(enTc07)).toBe(true);
+    expect(enTc07.productos.filter((x) => x.fuera_del_folio).map((x) => x.en_este_anaquel)).toEqual([false]);
     // Sin texto y sin anaquel: no hay nada que listar (no se vuelca el folio entero).
     expect((await buscar(null)).modo).toBe('nada');
   });

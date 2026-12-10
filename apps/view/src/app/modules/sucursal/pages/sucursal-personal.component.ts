@@ -12,12 +12,12 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import type { HrPreregistroFilaDto, HrPreregistroResponse } from '@megadulces/contracts';
+import type { HrPersonalSucursalDto, HrPreregistroFilaDto, HrPreregistroResponse } from '@megadulces/contracts';
 import { SucursalPersonalService } from '../sucursal-personal.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { FORM_VACIO, cuerpoDelRegistro, haceCuanto, type FormRegistro } from '../sucursal-personal.util';
+import { FORM_VACIO, TEXTO_FALTA, cuerpoDeCorreccion, cuerpoDelRegistro, faltaDato, haceCuanto, type FormRegistro } from '../sucursal-personal.util';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 
 /**
@@ -31,6 +31,8 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
  *    debajo, los que dio de alta a mano y todavía no checan. «Dar de alta a alguien nuevo» arriba a la derecha.
  * 2. Qué no: códigos de otras sucursales, cuentas, roles, contraseñas (eso es de Administración).
  * 3. Accesibilidad: todo a un clic; el formulario propone a quien ya dio de alta antes que crear otra persona.
+ *    `[AU.51]` En «Tu personal», primero a quien le falta nombre completo o puesto, con «Corregir» (David, 2026-12-07:
+ *    «el propósito es que pudieran agregar sus nombres completos»; sin eso Administración no le puede dar usuario).
  * 4. Ligado a: «Completar usuarios» de Administración (`/admin/users`), donde a cada uno se le da usuario.
  * 5. Le toca: encargados y auxiliares de sucursal (`HR_PREREGISTRO_CAPTURAR`); la sucursal la pone el servidor.
  *
@@ -105,19 +107,27 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
             <section class="sp-blk dt-scope" aria-labelledby="sp-h-personal">
               <div class="sp-h-fila">
                 <h2 id="sp-h-personal">Tu personal <span class="sp-n">{{ r.personal.length }}</span></h2>
-                <input pInputText class="sp-buscar" type="search" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
-                       placeholder="Buscar por nombre o puesto" aria-label="Buscar en tu personal" />
+                <div class="sp-h-acc">
+                  @if (faltanN()) {
+                    <label class="sp-check"><p-checkbox [binary]="true" [ngModel]="verSoloFaltan()" (ngModelChange)="soloFaltan.set($event)"
+                      name="soloFaltan" inputId="sp-solo-faltan"></p-checkbox> Sólo a quien le faltan datos ({{ faltanN() }})</label>
+                  }
+                  <input pInputText class="sp-buscar" type="search" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
+                         placeholder="Buscar por nombre o puesto" aria-label="Buscar en tu personal" />
+                </div>
               </div>
-              <p class="sp-sub">{{ sinUsuario() }} sin usuario todavía (se los da Administración) · {{ sinChecar() }} no checaron en 30 días.</p>
+              <p class="sp-sub">{{ sinUsuario() }} sin usuario todavía (se los da Administración) · {{ sinChecar() }} no checaron en 30 días.
+                @if (faltanN()) { A {{ faltanN() }} les falta nombre completo o puesto: corrígelos y Administración ya les puede dar usuario. }</p>
               <p-table [value]="personalFiltrado()" dataKey="user_id" size="small" class="sp-table dt-stack"
                        [paginator]="personalFiltrado().length > 25" [rows]="25">
                 <ng-template #header>
                   <tr><th pSortableColumn="nombre">Nombre <p-sorticon field="nombre" /></th><th>Puesto</th>
-                      <th pSortableColumn="ultima_checada">Última checada <p-sorticon field="ultima_checada" /></th><th>Usuario</th></tr>
+                      <th pSortableColumn="ultima_checada">Última checada <p-sorticon field="ultima_checada" /></th><th>Usuario</th><th></th></tr>
                 </ng-template>
                 <ng-template #body let-p>
                   <tr>
-                    <td class="dt-id" data-label="Nombre" role="cell">{{ p.nombre }}</td>
+                    <td class="dt-id" data-label="Nombre" role="cell">{{ p.nombre }}
+                      @if (falta(p); as fd) { <span class="sp-falta sp-falta-blk">{{ textoFalta[fd] }}</span> }</td>
                     <td data-label="Puesto" role="cell">{{ p.puesto || 'sin puesto' }}</td>
                     <td data-label="Última checada" role="cell">
                       @if (p.ultima_checada) { {{ hace(p.ultima_checada) }} }
@@ -125,10 +135,15 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
                       @else { <span class="sp-falta">sin checador</span> }
                     </td>
                     <td data-label="Usuario" role="cell">@if (p.tiene_usuario) { tiene } @else { <span class="sp-falta">todavía no</span> }</td>
+                    <td class="sp-acc dt-actions" data-label="" role="cell">
+                      @if (!p.tiene_usuario) {
+                        <button pButton type="button" class="p-button-sm" [class.p-button-outlined]="!falta(p)" (click)="abrirCorregir(p)"><span class="p-button-label">Corregir</span></button>
+                      }
+                    </td>
                   </tr>
                 </ng-template>
                 <ng-template #emptymessage>
-                  <tr><td colspan="4">{{ busqueda() ? 'Nadie coincide con «' + busqueda() + '».' : 'No hay personas registradas en tu sucursal.' }}</td></tr>
+                  <tr><td colspan="5">{{ busqueda() ? 'Nadie coincide con «' + busqueda() + '».' : 'No hay personas registradas en tu sucursal.' }}</td></tr>
                 </ng-template>
               </p-table>
             </section>
@@ -188,6 +203,29 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
       }
     </p-dialog>
 
+    <!-- [AU.51] Corregir nombre completo y puesto de alguien de mi personal sin usuario -->
+    <p-dialog [visible]="!!corr()" (visibleChange)="!$event && corr.set(null)" [modal]="true"
+              [style]="{ width: 'min(480px, 96vw)' }" header="Corregir datos" appendTo="body">
+      @if (corr(); as c) {
+        <form class="sp-form" (ngSubmit)="guardarCorreccion()">
+          <p class="sp-sub">Hoy aparece como <strong>{{ c.nombre }}</strong>. Escríbelo como está en su identificación: con eso Administración le da su usuario.</p>
+          <label>Nombre completo
+            <input pInputText name="cNombre" [ngModel]="cNombre()" (ngModelChange)="cNombre.set($event); problema.set(null)" autocomplete="off" />
+          </label>
+          <label>Puesto
+            <p-select [options]="puestos()" optionLabel="nombre" optionValue="code" [filter]="true" filterBy="nombre"
+                      [ngModel]="cPuesto()" (ngModelChange)="cPuesto.set($event); problema.set(null)" name="cPuesto" appendTo="body"
+                      placeholder="Elige su puesto" inputId="sp-cpuesto"></p-select>
+          </label>
+          @if (problema(); as p) { <p class="sp-error" role="alert">{{ p }}</p> }
+          <div class="sp-botones">
+            <button pButton type="button" class="p-button-text" (click)="corr.set(null)"><span class="p-button-label">Cancelar</span></button>
+            <button pButton type="submit" [loading]="guardando()"><span class="p-button-label">Guardar</span></button>
+          </div>
+        </form>
+      }
+    </p-dialog>
+
     <!-- Alta a mano -->
     <p-dialog [visible]="nuevaAbierta()" (visibleChange)="!$event && nuevaAbierta.set(false)" [modal]="true"
               [style]="{ width: 'min(480px, 96vw)' }" header="Dar de alta a alguien nuevo" appendTo="body">
@@ -226,12 +264,15 @@ import { filtrarPorBusqueda } from '@megadulces/ui-web';
     .sp-grupo legend { font-weight: var(--fw-bold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
     .sp-fila3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--sp-2); }
     .sp-form label.sp-check { display: flex; align-items: center; gap: var(--sp-2); }
-    .sp-error { color: var(--bad-fg); margin: 0; }
+    .sp-error { color: var(--bad-fg); margin: 0; font-size: var(--fs-sm); }
     .sp-kpis { display: block; margin-bottom: var(--sp-5); }
     .sp-num { display: block; width: 100%; }
     .sp-fila3 > label { min-width: 0; }
     .sp-h-fila { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
     .sp-buscar { width: min(280px, 100%); }
+    .sp-h-acc { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: 1 1 auto; }
+    .sp-h-acc .sp-check { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); white-space: nowrap; }
+    .sp-falta-blk { display: block; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
     .sp-falta { color: var(--warn-soft-fg); }
     .sp-botones { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .mono { font-family: var(--font-mono); }
@@ -259,16 +300,31 @@ export class SucursalPersonalComponent implements OnInit {
 
   /** `[AU.48]` Tu personal, con el buscador compartido (sin acentos, varias palabras, cualquier orden). */
   readonly busqueda = signal('');
-  readonly personalFiltrado = computed(() =>
-    filtrarPorBusqueda(this.resp()?.personal ?? [], this.busqueda(), (p) => [p.nombre, p.puesto]));
+  readonly personalFiltrado = computed(() => {
+    const todos = this.resp()?.personal ?? [];
+    const base = this.verSoloFaltan() ? todos.filter((p) => faltaDato(p)) : todos;
+    return filtrarPorBusqueda(base, this.busqueda(), (p) => [p.nombre, p.puesto]);
+  });
   readonly sinUsuario = computed(() => (this.resp()?.personal ?? []).filter((p) => !p.tiene_usuario).length);
   readonly sinChecar = computed(() => (this.resp()?.personal ?? []).filter((p) => !p.ultima_checada).length);
+
+  /** `[AU.51]` A quién le falta nombre completo o puesto. Con alguno, la lista abre mostrando sólo a ellos. */
+  readonly falta = faltaDato;
+  readonly textoFalta = TEXTO_FALTA;
+  readonly faltanN = computed(() => (this.resp()?.personal ?? []).filter((p) => faltaDato(p)).length);
+  /** `null` = lo que decida la lista (sólo los que faltan, si hay); la persona lo cambia con la casilla. */
+  readonly soloFaltan = signal<boolean | null>(null);
+  readonly verSoloFaltan = computed(() => this.soloFaltan() ?? this.faltanN() > 0);
+  readonly corr = signal<HrPersonalSucursalDto | null>(null);
+  readonly cNombre = signal('');
+  readonly cPuesto = signal<string | null>(null);
 
   readonly kpis = computed<MetricStripItem[]>(() => {
     const r = this.resp();
     return [
       { label: 'Checan sin registro', value: r?.filas.length ?? 0, format: 'number', tone: r?.filas.length ? 'warn' : 'default' },
       { label: 'Sin checador todavía', value: r?.sin_checador.length ?? 0, format: 'number' },
+      { label: 'Les faltan datos', value: this.faltanN(), format: 'number', tone: this.faltanN() ? 'warn' : 'default' },
     ];
   });
   readonly hace = haceCuanto;
@@ -278,10 +334,12 @@ export class SucursalPersonalComponent implements OnInit {
     if (!r) return '';
     const n = r.filas.length;
     const m = r.sin_checador.length;
-    if (!n && !m) return 'Todo tu personal está registrado.';
+    const k = this.faltanN();
+    if (!n && !m && !k) return 'Todo tu personal está registrado.';
     const partes: string[] = [];
     if (n) partes.push(`${n} ${n === 1 ? 'persona checa' : 'personas checan'} sin registro`);
     if (m) partes.push(`${m} sin checador todavía`);
+    if (k) partes.push(`a ${k} ${k === 1 ? 'le falta' : 'les falta'} nombre completo o puesto`);
     return partes.join(' · ');
   });
 
@@ -351,6 +409,31 @@ export class SucursalPersonalComponent implements OnInit {
         this.guardando.set(false);
         this.cerrar();
         this.toast.add({ severity: 'success', summary: 'Registro completo', detail: `${res.nombre}: Administración le dará su usuario.` });
+        this.cargar();
+      },
+      error: (e: HttpErrorResponse) => { this.guardando.set(false); this.problema.set(mensajeDe(e)); },
+    });
+  }
+
+  /** `[AU.51]` El nombre de hoy como punto de partida (si es el apodo del reloj, se completa encima). */
+  abrirCorregir(p: HrPersonalSucursalDto): void {
+    this.cNombre.set(p.nombre === '(sin nombre)' ? '' : p.nombre);
+    this.cPuesto.set(p.puesto_code);
+    this.problema.set(null);
+    this.corr.set(p);
+  }
+
+  guardarCorreccion(): void {
+    const p = this.corr();
+    if (!p || this.guardando()) return;
+    const r = cuerpoDeCorreccion(this.cNombre(), this.cPuesto());
+    if ('error' in r) { this.problema.set(r.error); return; }
+    this.guardando.set(true);
+    this.api.corregir(p.user_id, r.body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (res) => {
+        this.guardando.set(false);
+        this.corr.set(null);
+        this.toast.add({ severity: 'success', summary: 'Datos corregidos', detail: `${res.nombre}: Administración ya le puede dar su usuario.` });
         this.cargar();
       },
       error: (e: HttpErrorResponse) => { this.guardando.set(false); this.problema.set(mensajeDe(e)); },

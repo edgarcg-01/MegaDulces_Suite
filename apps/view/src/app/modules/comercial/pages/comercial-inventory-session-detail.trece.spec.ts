@@ -56,7 +56,7 @@ function afirmarDetalleDel13(fuente: string) {
   const boton = fuente.indexOf('(click)="compute()"');
   expect(boton, 'no se encontró «Calcular discrepancias»').toBeGreaterThan(-1);
   expect(fuente.slice(fuente.lastIndexOf('@if (', boton), boton), '«Calcular discrepancias» se ofrece en un 13+13')
-    .toContain("@if (progress()?.status !== 'counting' && !esTrece()) {");
+    .toContain("@if (progress()?.status === 'review' && !esTrece()) {"); // [ICR.UI.17] sólo en revisión: en «abierto» el servidor contesta 409
   // (revisión a ciegas, H10) «Reconciliar» tampoco: el cierre que hay detrás pide el acta de cobertura, que en un
   // 13+13 no se firma, así que ese botón sólo podía contestar 409.
   const reconciliar = fuente.indexOf('(click)="confirmReconcile()"');
@@ -73,7 +73,7 @@ describe('[ICR.13+13.O5] el detalle de un 13+13 no promete lo que su método no 
     expect(() => afirmarDetalleDel13(mutante)).toThrow(/falta la rama del 13\+13/);
   });
   it('NEGATIVA — «Calcular discrepancias» sin la condición del método truena', () => {
-    const mutante = DET.replace("@if (progress()?.status !== 'counting' && !esTrece()) {", "@if (progress()?.status !== 'counting') {");
+    const mutante = DET.replace("@if (progress()?.status === 'review' && !esTrece()) {", "@if (progress()?.status === 'review') {");
     expect(mutante).not.toBe(DET);
     expect(() => afirmarDetalleDel13(mutante)).toThrow(/se ofrece en un 13\+13/);
   });

@@ -122,6 +122,8 @@ database/importers/kepler/.stock-live-snapshot.json
 .github/instructions/nx.instructions.md
 
 .claude/worktrees
+# [EA.2.9] Enlace local a .agents/skills/modern-web-guidance; lo crea `npm run hooks:install` (scripts/instalar-skills.js)
+.claude/skills/modern-web-guidance
 .nx/polygraph
 .nx/self-healing
 .nx/migrate-runs

@@ -40,3 +40,13 @@ export function horaDeLaPausa(pausa: { hasta: string } | null | undefined): stri
   if (!Number.isFinite(hasta)) return null;
   return new Intl.DateTimeFormat('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Mexico_City' }).format(new Date(hasta));
 }
+
+/**
+ * `[ICR.PB.4]` Quien pide anaquel en un folio en preconteo sin tener la bodega reservada espera el corte. El teléfono
+ * vuelve a pedir solo cada minuto, y ofrece «Pedir anaquel»: antes se quedaba con el aviso del preconteo después del
+ * corte, sin botón y sin volver a pedir. `null` = no espera nada.
+ */
+export const ESPERA_DEL_CORTE_MS = 60_000;
+export function esperaDelCorte(estado: string | null | undefined): number | null {
+  return estado === 'preconteo' ? ESPERA_DEL_CORTE_MS : null;
+}

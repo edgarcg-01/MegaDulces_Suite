@@ -346,11 +346,14 @@ const STEPS = {
     // RETIRADO 2026-11-13 [CANON.6.17]: repoint-catalog-cost.js — el costo lo mantiene el hop-2 (normalizeCost) al
     // llegar o borrarse kdii/kdik; el nocturno corrigió 3 en 14 noches, las 3 por huecos ya cerrados. Árbitro:
     // catalogo_costo_evento. El .js queda como herramienta manual.
-    path.join(K, 'import-transfers-monthly.js'), // T — traspasos NO-venta (salida CEDIS U/D/13 + consolidación UD06 + recepción UA50; upsert acumulativo)
+    // RETIRADO 2026-12-07 [CANON.7.13]: import-transfers-monthly.js — `analytics.transfers_monthly` es VISTA sobre
+    // kepler_ods.kdm1/kdm2/kdud (mig 20261207220003). La copia sólo traía el año en curso y contaba dos veces 25
+    // salidas de la 01 que son del 00 y el almacén 02 que la base de la 03 trae clonado.
+    // RETIRADOS 2026-12-07 [CANON.7.15]: import-ap-findings.js e import-expense-requests.js — `analytics.ap_provider`
+    // y `analytics.expense_findings` son VISTAS (mig 20261207222845) sobre gl_poliza_lines/gl_polizas (las mantiene
+    // un disparador sobre kdc2YYMM) y kepler_ods.kdm1. La copia de proveedores iba atrás del ODS en 58 de 1,247.
     path.join(K, 'import-expenses-polizas.js'), // GX — egresos contables (pólizas gastos 6xx + compras 5xx) desde kdc2YYMM
-    path.join(K, 'import-ap-findings.js'),      // GX v3 — auxiliar de proveedores (201) + hallazgos (iva_bug/203/107)
     path.join(K, 'import-ledger-chain.js'),      // MAAT.1 — balanza fam 1-9 + cadena de gasto → Maat P&L / fiscal / impuestos provisionales
-    path.join(K, 'import-expense-requests.js'),  // GX.6 — vínculo solicitud↔gasto (expense_documents.solicitud_*) + hallazgos. `expense_requests` es VISTA (mig 20260819160000); lee de kepler_ods (local, sin timeout) — TRAS expenses-polizas
     path.join(K, 'import-sales-by-channel.js'),  // venta contable 401 reclasificada por canal real (solo CEDIS)
     // RETIRADO 2026-10-27 [OPS-AUD.10]: import-cash-cuts.js — 2º escritor de analytics.cash_cuts.
     // El dueño único es el @Cron de 10 min de libs/reconciliation/cash-cuts-sync.service.ts, que lee
@@ -446,10 +449,8 @@ const STEPS = {
   // Todos idempotentes por UPSERT (no DELETE) para no cargar la red de Railway.
   finance: [
     path.join(K, 'import-expenses-polizas.js'),
-    path.join(K, 'import-ap-findings.js'),
     path.join(K, 'import-ledger-chain.js'),
-    path.join(K, 'import-expense-requests.js'), // tras expenses-polizas (UPDATE a expense_documents)
-    path.join(K, 'import-sales-by-channel.js'),
+    path.join(K, 'import-sales-by-channel.js'), // [CANON.7.15] ap-findings y expense-requests: retirados, son vistas
     // RETIRADO 2026-09-03: import-bank-postings.js → analytics.bank_postings es MATERIALIZED VIEW (mig 20260903130000).
 
     // [CG.9c] El carril NUEVO de la caja general, y va ANTES del importer viejo a propósito.

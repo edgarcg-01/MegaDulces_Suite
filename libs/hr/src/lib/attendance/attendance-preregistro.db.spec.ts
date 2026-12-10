@@ -192,12 +192,38 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
         r['puedeEntrar'] = [dada.status, dada.activo, dada.role_name === rolReal,
           !!(await trx('identity.user_events').where({ user_id: nueva.user_id, event: 'estado_cambiado' }).first('id'))];
 
+        // ── `[AU.51]` Corregir nombre completo y puesto de mi personal sin usuario ──────────────────────────────────
+        const sufijo = sello.replace(/\d/g, (d) => 'abcdefghij'[Number(d)]);
+        const ZORAIDA = await usuario('Zoraida', SUC); // el apodo del reloj, sin puesto: lo que dejó la carga de RH
+        const OTRA = await usuario(`Otra Sucursal${sufijo} Prueba`, SUC2);
+        const corregir = (id: string, nombre: string, p: string = puesto.code) => svc.preregistroCorregir(id, { nombre, puesto_code: p });
+        const completo = `Zoraida Quintanar${sufijo} Prueba`;
+        r['corrSinNombre'] = await fallo(() => corregir(ZORAIDA, 'Zoraida'));
+        r['corrSinPuesto'] = await fallo(() => corregir(ZORAIDA, completo, ''));
+        r['corrOtraSucursal'] = await fallo(() => corregir(OTRA, `Otra Sucursal${sufijo} Cambiada`));
+        r['corrConUsuario'] = await fallo(() => corregir(nueva.user_id, `${nombreMano} Segundo`)); // ya se le dio usuario arriba
+        // Mismo nombre que otra persona vigente, con las palabras en otro orden (como las escribe el reloj): 409.
+        r['corrDoble'] = await fallo(() => corregir(ZORAIDA, 'prueba existente ANA'));
+        r['nuevaDobleOtroOrden'] = await fallo(() => svc.preregistroNueva({ nombre: 'Prueba Existente Ana', puesto_code: puesto.code }));
+        r['corrNadaCambio'] = (await trx('identity.users').where({ id: ZORAIDA }).first('nombre', 'position_code'));
+        const corr = await corregir(ZORAIDA, completo.toLowerCase());
+        const ul = await trx('identity.users').where({ id: ZORAIDA }).first('nombre', 'position_code', 'department_code', 'role_name');
+        const evC = await trx('identity.user_events').where({ user_id: ZORAIDA, event: 'preregistro_sucursal_corrige' }).select('detalle', 'actor_user_id');
+        const detC = typeof evC[0]?.detalle === 'string' ? JSON.parse(evC[0].detalle) : evC[0]?.detalle;
+        r['corregido'] = [corr.nombre === completo, ul.nombre === completo, ul.position_code === puesto.code,
+          ul.department_code === puesto.department_code, ul.role_name, evC.length, detC?.antes?.nombre, evC[0]?.actor_user_id === ENCARGADO];
+        await corregir(ZORAIDA, completo); // lo mismo otra vez: no deja otro asiento
+        r['corrSinRuido'] = Number((await trx('identity.user_events').where({ user_id: ZORAIDA, event: 'preregistro_sucursal_corrige' }).count('* as n'))[0]['n']);
+        const enLista = (await svc.preregistroPendientes()).personal.find((p) => p.user_id === ZORAIDA);
+        r['corrEnLista'] = [enLista?.nombre === completo, enLista?.puesto_code === puesto.code, enLista?.tiene_usuario];
+
         // ── Cuenta sin sucursal: se declara, no se adivina ────────────────────────────────────────────────────────
         actor = SIN_SUC;
         r['nuevaSinSucursal'] = await fallo(() => svc.preregistroNueva({ nombre: 'Pedro Sinsuc Prueba', puesto_code: puesto.code }));
         const sin = await svc.preregistroPendientes();
         r['sinSucursal'] = [sin.sucursal, !!sin.motivo, sin.total];
         r['sinSucursalEscribe'] = await fallo(() => svc.preregistrar(e23, cuerpo));
+        r['corrSinSucursal'] = await fallo(() => svc.preregistroCorregir(ZORAIDA, { nombre: completo, puesto_code: puesto.code }));
 
         throw ROLLBACK;
       });
@@ -247,5 +273,17 @@ suite('[RH.23] pre-registro desde la sucursal, contra la base', () => {
     expect(r['nuevaSinSucursal']).toBe('BadRequestException');
     expect(r['sinSucursal']).toEqual([null, true, 0]);
     expect(r['sinSucursalEscribe']).toBe('NotFoundException');
+    // `[AU.51]`
+    expect(r['corrSinNombre']).toBe('BadRequestException');
+    expect(r['corrSinPuesto']).toBe('BadRequestException');
+    expect(r['corrOtraSucursal']).toBe('NotFoundException');
+    expect(r['corrConUsuario']).toBe('ConflictException');
+    expect(r['corrDoble']).toBe('ConflictException');
+    expect(r['nuevaDobleOtroOrden']).toBe('ConflictException');
+    expect(r['corrNadaCambio']).toEqual({ nombre: 'Zoraida', position_code: null });
+    expect(r['corregido']).toEqual([true, true, true, true, 'sin_acceso', 1, 'Zoraida', true]);
+    expect(r['corrSinRuido']).toBe(1);
+    expect(r['corrEnLista']).toEqual([true, true, false]);
+    expect(r['corrSinSucursal']).toBe('BadRequestException');
   }, 60_000);
 });

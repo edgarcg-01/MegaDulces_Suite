@@ -29,7 +29,11 @@ import {
   type CodigoPostalAlta,
   type CoincidenciaKepler,
   type ConstanciaSituacionFiscal,
+  type BandejaDivergencia,
   type BandejaDuplicados,
+  type CasillaDivergente,
+  type ClienteDivergente,
+  type ValorPorSucursal,
   type ClaveDuplicada,
   type CrearSolicitudRespuesta,
   type DecidirCreditoBody,
@@ -109,6 +113,13 @@ const MAX_BANDEJA = 300;
 const MAX_PDF_BYTES = 5 * 1024 * 1024;
 const CARPETA = 'alta-clientes';
 const GENERICOS = new Set(['XAXX010101000', 'XEXX010101000']);
+// `[ALC.7.3]` La clave del catálogo vivo es de cinco dígitos y su primero dice la zona (1 La
+// Piedad, 2 Morelia, 3 Zamora). Lo demás —dos y tres dígitos, y las de ceros— es herencia que ya
+// no se usa para vender: se cuenta aparte, no se esconde.
+const CLAVE_VIVA = /^[123][0-9]{4}$/;
+// Nombre y RFC: si difieren, no se sabe QUIÉN es el cliente. Las demás casillas son contacto.
+const CASILLAS_IDENTIDAD = new Set(['c3', 'c10']);
+const TOPE_DIVERGENCIA = 500;
 const ESTADOS: EstadoSolicitudAlta[] = ['credito_por_aprobar', 'lista_para_kepler', 'ligada', 'cancelada'];
 
 interface FilaSolicitud {
@@ -1619,6 +1630,98 @@ export class CustomerOnboardingService {
       // ⛔ Sin el RFC en el log: es un dato fiscal.
       this.logger.log(`[ALC.6.2] grupo de ${claves.length} claves → ${body.estado}${conservar ? `, se conserva ${conservar}` : ''} por ${me}`);
       return this.duplicadosDeKepler(actor);
+    });
+  }
+
+  // ──────── `[ALC.7.3]` La misma clave diciendo cosas distintas según la base ────────
+
+  /**
+   * `[ALC.7.3]` **Los clientes cuya ficha no dice lo mismo en todas las sucursales.**
+   *
+   * Lee `commercial.v_cliente_divergencia_kepler` (`[ALC.7.4b]`), que ya hace el trabajo caro:
+   * por clave y casilla, qué valores distintos hay y qué bases dicen cada uno. Acá sólo se agrupa
+   * por cliente, se marca la mayoría y se separa lo que es trabajo de lo que es basura vieja.
+   *
+   * ⛔⛔ **El recorte es una afirmación, así que se declara.** De los 859 renglones medidos en prod
+   * el 2026-12-09, **645 (75 %) son de claves que ya no se usan para vender** —las de dos y tres
+   * dígitos y las de ceros, herencia de la base de Yurécuaro—. Si la bandeja abriera con las 320
+   * claves, tres de cada cuatro renglones serían ruido. Por eso lo vivo y lo viejo se cuentan
+   * aparte y la bandeja abre en lo vivo; el legado **no se esconde**: tiene su cifra y su filtro.
+   *
+   * ⭐ **`identidad` es el cuello**: 106 de las 151 claves vivas difieren en RFC o nombre, o sea
+   * que la misma clave puede ser dos clientes distintos según a qué sucursal le preguntes. Eso no
+   * lo resuelve el sistema: lo dictamina Crédito y Cobranza una por una (D12, Edgar 2026-12-03).
+   *
+   * ⛔ **Esto NO escribe nada.** El camino de corrección es `[ALC.7.2]` y no existe todavía; la
+   * pantalla dice qué sucursal quedó distinta para corregirla allá, y no promete más.
+   */
+  async divergenciaDeKepler(actor: ActorAlta): Promise<BandejaDivergencia> {
+    if (!actor.puedeKepler) {
+      throw new ForbiddenException('Ver las fichas que no coinciden pide la llave «Dar de alta clientes en Kepler».');
+    }
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `/* alc:divergencia */
+         SELECT v.clave, v.casilla, v.rotulo, v.bases_con_dato, v.bases_vacias, v.valores,
+                (SELECT btrim(k.c3) FROM kepler_ods.kdud k
+                  WHERE btrim(k.c2) = v.clave AND btrim(coalesce(k.c3, '')) <> ''
+                  GROUP BY btrim(k.c3) ORDER BY count(*) DESC, btrim(k.c3) LIMIT 1) AS nombre
+           FROM commercial.v_cliente_divergencia_kepler v
+          ORDER BY v.clave, v.casilla`,
+      );
+
+      const porClave = new Map<string, ClienteDivergente>();
+      for (const r of rows as { clave: string; casilla: string; rotulo: string; bases_con_dato: number; bases_vacias: number; valores: { valor: string; bases: number; sucursales: string }[]; nombre: string | null }[]) {
+        // El valor que más bases dicen. Empate → NINGUNO es mayoría: la pantalla no inventa un
+        // ganador donde el dato no lo tiene (regla 11: lo que no se sabe se declara).
+        const tope = Math.max(...r.valores.map((v) => v.bases));
+        const unico = r.valores.filter((v) => v.bases === tope).length === 1;
+        const valores: ValorPorSucursal[] = r.valores.map((v) => ({
+          valor: v.valor,
+          bases: v.bases,
+          // La vista junta las sucursales en un texto; acá vuelven a ser códigos para que la
+          // pantalla los NOMBRE (hoja corta, regla 17: una sucursal se nombra, nunca se numera).
+          sucursales: String(v.sucursales ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+          mayoria: unico && v.bases === tope,
+        }));
+        const casilla: CasillaDivergente = {
+          casilla: r.casilla, rotulo: r.rotulo,
+          bases_con_dato: r.bases_con_dato, bases_vacias: r.bases_vacias, valores,
+        };
+        const previo = porClave.get(r.clave);
+        if (previo) { previo.casillas.push(casilla); if (CASILLAS_IDENTIDAD.has(r.casilla)) previo.identidad = true; continue; }
+        porClave.set(r.clave, {
+          clave: r.clave,
+          nombre: r.nombre ?? null,
+          viva: CLAVE_VIVA.test(r.clave),
+          identidad: CASILLAS_IDENTIDAD.has(r.casilla),
+          casillas: [casilla],
+        });
+      }
+
+      const todos = [...porClave.values()];
+      const conteo = {
+        identidad: todos.filter((x) => x.viva && x.identidad).length,
+        contacto: todos.filter((x) => x.viva && !x.identidad).length,
+        legado: todos.filter((x) => !x.viva).length,
+      };
+      // Primero quién es el cliente, después dónde está; dentro de cada grupo, el que más difiere.
+      todos.sort((a, b) =>
+        Number(b.viva) - Number(a.viva)
+        || Number(b.identidad) - Number(a.identidad)
+        || b.casillas.length - a.casillas.length
+        || a.clave.localeCompare(b.clave));
+
+      const { rows: sync } = await trx.raw(
+        `SELECT max(last_push_at) AS last_push_at FROM kepler_ods.sync_state WHERE table_name ILIKE 'kdud'`,
+      ).catch(() => ({ rows: [] as { last_push_at: string | null }[] }));
+
+      return {
+        clientes: todos.slice(0, TOPE_DIVERGENCIA),
+        conteo,
+        truncada: todos.length > TOPE_DIVERGENCIA,
+        kepler_as_of: sync[0]?.last_push_at ? new Date(sync[0].last_push_at).toISOString() : null,
+      };
     });
   }
 

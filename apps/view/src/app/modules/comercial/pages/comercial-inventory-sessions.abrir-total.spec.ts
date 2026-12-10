@@ -26,10 +26,9 @@ describe('[ICR.UI.J] abrir un total', () => {
     expect(motivoParaNoAbrir({ ...total, almacen: null })).toBe('Elige el almacén.');
   });
 
-  it('⛔ [EA.1.5] (S4-1) en un 13+13 el motivo no dice que el capitán firma: el acta la firma Dirección', () => {
+  it('[ICR.13+13.F] (D-FIRMA) en un 13+13 el capitán firma el acta, y el motivo lo dice', () => {
     const m = motivoParaNoAbrir({ ...total, metodo: 'trece_mas_trece', capitan: null });
-    expect(m).toBe('Elige al capitán: reparte las zonas y responde por el inventario.');
-    expect(m).not.toContain('firma');
+    expect(m).toBe('Elige al capitán: reparte las zonas y firma el acta.');
     // CONTROL: en dos vueltas el capitán sí firma, y se sigue diciendo.
     expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas', capitan: null })).toBe('Elige al capitán: firma las actas.');
   });
