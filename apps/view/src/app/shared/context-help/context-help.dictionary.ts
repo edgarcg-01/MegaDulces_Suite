@@ -1843,6 +1843,22 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  bancos_efectivo_tienda: {
+    title: 'Efectivo de las tiendas',
+    intro: 'Cada tienda deposita el efectivo de su venta con una referencia de seis dígitos: su clave, el mes y el día de la venta, sin espacios. La venta del 11 de diciembre de la tienda 06 se deposita con 061211, aunque se deposite el 12. Con esa referencia la Suite sabe de qué tienda y de qué día es cada depósito.',
+    groups: [
+      {
+        heading: 'Cómo leerla',
+        entries: [
+          { term: 'Con la referencia de la tienda', def: 'Depósitos en efectivo cuya referencia dice una tienda que existe y un día de venta de 0 a 7 días antes del depósito. Cualquier otro número del banco no cuenta.' },
+          { term: 'Sin referencia', def: 'Depósitos en efectivo que no traen la referencia: de una tienda que todavía no la escribe, o de un cliente. No se sabe de qué tienda son.' },
+          { term: 'Cobro de la tienda', def: 'El cobro (U-A-5) que la tienda tecleó en Kepler por el mismo importe, en la misma cuenta, hasta 3 días antes o después. Si dice otra tienda u otro día que la referencia, uno de los dos está mal.' },
+          { term: 'No cuadra', def: 'El día de venta cuyo depósito no es el efectivo que espera su arqueo, o cuyo arqueo no tiene ese día. Cuenta sólo los depósitos del mes que se está viendo.' },
+        ],
+      },
+    ],
+  },
+
   bancos_cobros_terminal: {
     title: 'Cobros de tarjeta de las tiendas',
     intro: 'Cada venta con tarjeta de una tienda llega al banco como uno o varios depósitos de la terminal, uno o varios días después. En Kepler, ese dinero se registra como un cobro (U-A-5) aplicado al corte de caja de la tienda. Hoy lo teclea la tienda; la Suite puede escribirlo sola cuando el banco y el arqueo del POS prueban juntos, al centavo, de qué día de venta es cada depósito.',

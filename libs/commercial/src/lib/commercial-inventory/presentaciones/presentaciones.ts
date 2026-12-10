@@ -13,6 +13,8 @@
  * La base es la unidad del teórico (`kdil`), así que `cantidad × factor` se compara contra él.
  */
 
+import { esGramajeDeKepler } from '@megadulces/contracts';
+
 /** De dónde salió un factor que se puede usar sin preguntarle a nadie. */
 export const ORIGENES_DE_PRESENTACION = ['verificado_en_conteo', 'verificado_por_compras', 'erp_resuelto'] as const;
 export type OrigenDePresentacion = (typeof ORIGENES_DE_PRESENTACION)[number];
@@ -73,8 +75,8 @@ export function esUnidadKilo(u: unknown): boolean {
  * (`docs/UNIDADES_DE_MEDIDA.md` §7 regla 6). Como unidad pedida no tienen factor que buscar.
  */
 export function esRotuloDeGramaje(u: unknown): boolean {
-  const s = unidadCanonica(u);
-  return !!s && /^[\d.]+(KG|G|GR)?$/.test(s);
+  // `[ICR.R1.1]` El patrón vive en el contrato: el teléfono usa el mismo para no ofrecer un gramaje como unidad.
+  return esGramajeDeKepler(unidadCanonica(u));
 }
 
 /** ¿Es un factor que se puede guardar? (> 0, ≠ 1, ≤ tope, finito). El 1 es el relleno del ERP. */

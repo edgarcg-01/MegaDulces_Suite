@@ -4539,7 +4539,7 @@ El tooltip de la celda dice *"Venta 30 d: N cajas · Clic para ver la venta por 
    que entra a `mayoreo` es venta real.
 2. **La ventana y la unidad.** La demanda usa una ventana **por almacén anclada a la última venta
    de ese almacén** (y deja en 0 al que lleva > 21 días sin vender), y reconstruye las piezas
-   como `revenue ÷ precio_pieza`; el drill usa `CURRENT_DATE-30` fijo y `units × rung_factor`.
+   como `revenue ÷ precio_pieza`; el drill usa `CURRENT_DATE-30` fijo y `units × rung_factor` (⛔ eso convertía dos veces: `units` ya viene en piezas; desde `[PQ.176.1]`, 2026-12-09, el drill suma `units` a secas).
    Eso es el **8.5 % que sobra** después de descontar mayoreo, y **sí es deliberado**: son dos
    medidas distintas (demanda contra venta) y el diálogo ya publica las dos lado a lado.
 

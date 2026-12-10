@@ -45,7 +45,7 @@ import { costosDelInventario } from '../costo-del-inventario';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
 import { repetir } from './repeticion';
 import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
-import { candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
+import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
 import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
 import { PARAMETROS_13_13 } from './reglas';
@@ -1285,12 +1285,14 @@ export class Recuento13Service {
       }
       const netoR = Math.round(neto * 100) / 100;
       const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
+      // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre: si no, siguen vivos en un folio cerrado.
+      const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
       await trx('commercial.inventory_counts').where({ id: countId }).update({
         status: 'reconciled', reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
         updated_at: trx.fn.now(), updated_by: uid,
       });
-      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades; ${JSON.stringify(porClase)}`);
+      this.logger.log(`[ICR.13+13.O15] folio ${folio.folio} cerrado con ajuste (${modo}): ${ajustan} productos mueven Kepler (neto ${netoR} sin IVA, ${sinCosto} sin costo), ${salvedades} salvedades, ${recuentosCancelados} recuentos vivos cancelados; ${JSON.stringify(porClase)}`);
       return { ...resumen, status: 'reconciled' as const, simulado: false };
     });
   }
