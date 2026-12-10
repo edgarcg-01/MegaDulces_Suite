@@ -1224,6 +1224,19 @@ desplegar_ingesta
 # `[OPS.ING.2]` Y los guiones de este host, del mismo commit (no-op si ninguno cambió).
 instalar_guiones
 
+# `[OPS.OFF.7]` Los secretos de k3s, a `~/secrets/k8s/secretos.yaml` (700/600), para que el respaldo de
+# la 01:30 los suba cifrados junto con `~/secrets`: sin ellos md no se reconstruye. Por EVENTO (cada
+# despliegue), no por reloj. Nunca hace fallar el despliegue.
+_dsec="$HOME/secrets/k8s"
+if mkdir -p "$_dsec" && chmod 700 "$_dsec" \
+   && ( umask 077; k3s kubectl get secrets -A --field-selector type!=kubernetes.io/service-account-token -o yaml > "$_dsec/secretos.yaml.tmp" ) \
+   && [ -s "$_dsec/secretos.yaml.tmp" ] && mv "$_dsec/secretos.yaml.tmp" "$_dsec/secretos.yaml"; then
+  di "secretos de k3s exportados: $(grep -c '^  kind: Secret' "$_dsec/secretos.yaml") en ~/secrets/k8s"
+else
+  rm -f "$_dsec/secretos.yaml.tmp"
+  di "aviso: no se pudieron exportar los secretos de k3s (el despliegue NO se toca; el respaldo lo dirá)"
+fi
+
 # ── [VL.20.5] LA PODA, DESPUÉS DE DESPLEGAR ─────────────────────────────────────────────────
 # ⛔ Acá estaba el agujero: `podar_imagenes()` existía en `deploy.sh` y funcionaba, pero el
 # camino que despliega **7 veces al día** es ÉSTE, y nunca la llamaba. Medido el 2026-09-24:

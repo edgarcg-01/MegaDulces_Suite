@@ -76,7 +76,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: backup
-          image: localhost:5000/trade-prod-backup:base-526730bb92c1
+          image: localhost:5000/trade-prod-backup:base-148803bb7ee6
           imagePullPolicy: IfNotPresent
           env:
             - { name: TZ, value: America/Mexico_City }
@@ -88,6 +88,9 @@ spec:
             - { name: repo,      mountPath: /var/lib/pgbackrest }
             - { name: repolog,   mountPath: /var/log/pgbackrest }
             - { name: fuera,     mountPath: /secrets-fuera, readOnly: true }
+            # `[OPS.OFF.7]` `[OPS.OFF.8]` sólo lectura: el respaldo los sube cifrados y no escribe nada.
+            - { name: secretos,  mountPath: /secrets-md,    readOnly: true }
+            - { name: garage,    mountPath: /garage-md,     readOnly: true }
           resources:
             requests: { memory: "256Mi", cpu: "100m" }
       volumes:
@@ -107,3 +110,7 @@ spec:
         # en vez de dejar los respaldos locales caídos por una credencial que todavía no existe.
         - name: fuera
           hostPath: { path: /home/superoot/secrets/fuera, type: DirectoryOrCreate }
+        - name: secretos
+          hostPath: { path: /home/superoot/secrets, type: Directory }
+        - name: garage
+          hostPath: { path: /home/superoot/datos/garage, type: Directory }
