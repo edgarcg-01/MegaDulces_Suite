@@ -47,9 +47,6 @@ import {
   botonesDeUnidad, lineasDeAnotado, palabraDeUnidad, pareceEscaneoEnCantidad, preguntaDelFactor, rotuloDelNivel, textoDelEstado, tiraDeNiveles,
   type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
 } from './conteo-niveles';
-import { nombreDeUnidad as nombreDeLaUnidad } from './conteo-niveles';
-import { otrasUnidades, unidadesDeLaSucursal } from './conteo-otra-unidad';
-import { rotuloDeKepler } from '@megadulces/contracts';
 import { SENALES, type TipoDeSenal } from './conteo-senal';
 // `[ICR.13+13.O5]` (D3) El método del folio: en un 13+13 la captura sólo suma y «Corregir» no se enseña.
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
@@ -1091,29 +1088,11 @@ interface CandidatoDeBusqueda {
                     equivalencia la pone despues el supervisor, y hasta entonces el folio no
                     se puede reconciliar (bloqueo sin_equivalencia).
                   -->
-                  <!--
-                    [ICR.R1.1] LA OTRA UNIDAD SE ELIGE, NO SE TECLEA. Medido el 2026-12-10: 44 capturas
-                    entraron con un rotulo que Kepler no usa (CAJA, KGS, PAQUETE, BOLSA), escritos aqui
-                    cuando el ejemplo del campo decia CAJA. Los botones son las unidades de la sucursal
-                    (catalogo descargado) que este producto no trae. Sin catalogo se deja escribir y el
-                    servidor revisa contra la escalera de Kepler.
-                  -->
                   <div class="ic-otra-unidad">
-                    @if (otrasDeLaSucursal().length) {
-                      <div class="ic-unidades" role="radiogroup" aria-label="¿En qué otra unidad contaste?">
-                        @for (o of otrasDeLaSucursal(); track o) {
-                          <button type="button" role="radio" class="ic-unidad-btn" [class.ic-unidad-btn--on]="otraUnidad() === o"
-                                  [attr.aria-checked]="otraUnidad() === o" (click)="otraUnidad.set(o)">{{ nombreDeUnidad(o, 2) }}</button>
-                        }
-                      </div>
-                    } @else {
-                      <input pInputText class="ic-input ic-otra-nombre" [(ngModel)]="otraUnidad"
-                             autocapitalize="characters" autocorrect="off"
-                             spellcheck="false" aria-label="Nombre de la unidad" />
-                    }
-                    @if (otraUnidad()) {
-                      <span class="ic-otra-ayuda">Cuenta en {{ nombreDeUnidad(otraUnidad(), 2) }} y teclea cuántas hay. No necesitas saber cuántas piezas trae.</span>
-                    }
+                    <input pInputText class="ic-input ic-otra-nombre" [(ngModel)]="otraUnidad"
+                           placeholder="CAJA" autocapitalize="characters" autocorrect="off"
+                           spellcheck="false" aria-label="Nombre de la unidad, por ejemplo CAJA" />
+                    <span class="ic-otra-ayuda">Cuenta en {{ otraUnidad() || 'esa unidad' }} y teclea cuántas hay. No necesitas saber cuántas piezas trae.</span>
                   </div>
                 }
                 <!--
@@ -2077,8 +2056,8 @@ export class ComercialInventoryCountComponent {
    */
   unidadEnviada(): string | null {
     if (!this.unidadOtra()) return this.unidad();
-    // `[ICR.R1.1]` En el rótulo de Kepler («caja» escrita a mano viaja como CJA).
-    return rotuloDeKepler(this.otraUnidad());
+    const u = this.otraUnidad().trim().toUpperCase();
+    return u || null;
   }
 
   /**
@@ -2113,11 +2092,6 @@ export class ComercialInventoryCountComponent {
    *  del catálogo, y si falta se marca el renglón. */
   readonly otraUnidad = signal<string>('');
   readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
-  /** `[ICR.R1.1]` Las unidades de la sucursal, del catálogo descargado (vacía = sin catálogo: se deja escribir). */
-  readonly unidadesSucursal = signal<string[]>([]);
-  /** `[ICR.R1.1]` «Otra unidad» se elige: las de la sucursal que este producto no trae. */
-  readonly otrasDeLaSucursal = computed(() =>
-    otrasUnidades(this.unidadesSucursal(), (this.resolved()?.units_available ?? []).map((u) => u.unit)));
 
   /** [ICR.Z1.3]/[ICR.Z1.23] «Cja de 24 pza» · «Pza» · «Cja (no sé cuánto trae)». */
   readonly presentacion = computed<string | null>(() => {
@@ -3945,7 +3919,6 @@ export class ComercialInventoryCountComponent {
         }
         this.catalogoEnMemoria = m;
         this.catalogoPorProducto = porProducto;
-        this.unidadesSucursal.set(unidadesDeLaSucursal(filas));
         // `[ICR.13+13.E4]` Lo anotado por código antes de tener el catálogo toma ahora nombre y SKU.
         if (this.selectedFolioId() === countId) this.identificarLoAnotado();
       })
@@ -4155,7 +4128,6 @@ export class ComercialInventoryCountComponent {
     void this.deshacerUltima(fila);
   }
   palabraDeUnidad(u: string | null | undefined, n: number | null | undefined): string { return palabraDeUnidad(u, n); }
-  nombreDeUnidad(u: string | null | undefined, n: number | null | undefined): string { return nombreDeLaUnidad(u, n) || palabraDeUnidad(u, n); }
   /** (auditoría visual, ronda 3) «¿La caja trae 24? Si no, toca otra unidad.» */
   preguntaDelFactor(u: string | null | undefined, factor: number): string { return preguntaDelFactor(u, factor); }
 
