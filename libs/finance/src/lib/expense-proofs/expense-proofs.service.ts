@@ -3324,8 +3324,15 @@ export class ExpenseProofsService {
           FROM v
           ${joinSolicitud}
           LEFT JOIN g ON g.sucursal = v.sucursal AND g.solicitud_folio = v.folio_solicitud
-          LEFT JOIN analytics.expense_requests r
-                 ON r.tenant_id = :t AND r.sucursal = v.sucursal AND r.folio = v.folio_solicitud
+          -- [OPS.PG.3] La solicitud se busca POR RENGLÓN, por el índice idx_kdm1_xa_doc (sucursal, tipo, folio). Con el
+          -- LEFT JOIN plano el planificador estimaba 1 solicitud donde hay 14,098 (correlación c2/c3 y filtros con btrim que
+          -- no puede estimar), elegía un ciclo anidado y comparaba 3,070 vales contra todas: 43 M de comparaciones, 7.3 s
+          -- por llamada en prod (2026-12-10). El OFFSET 0 impide que lo vuelva a aplanar en ese mismo join: medido, 0.46 s
+          -- y las mismas 156 filas, con la misma huella md5.
+          LEFT JOIN LATERAL (
+            SELECT * FROM analytics.expense_requests r0
+             WHERE r0.tenant_id = :t AND r0.sucursal = v.sucursal AND r0.folio = v.folio_solicitud
+            OFFSET 0) r ON true
          WHERE g.solicitud_folio IS NULL
             OR (btrim(coalesce(r.estado, '')) = 'C' AND r.aplicada IS TRUE)`, { t: tenantId })).rows as FilaEsperaKepler[];
 
