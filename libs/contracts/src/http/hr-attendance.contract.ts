@@ -742,6 +742,8 @@ export interface HrPersonalSucursalDto {
   user_id: string;
   nombre: string;
   puesto: string | null;
+  /** `[AU.51]` El código del puesto, para proponerlo al corregir. `null` = sin puesto. */
+  puesto_code: string | null;
   /** `false` = sigue sin perfil (`sin_acceso`): Administración todavía no le da usuario. */
   tiene_usuario: boolean;
   /** Su última checada en 30 días, en cualquiera de sus relojes (ISO). `null` = no checó en 30 días o no tiene reloj. */
@@ -759,6 +761,15 @@ export interface HrPreregistroSinChecadorDto {
 
 /** `[AU.46]` `POST /hr/attendance/enrollments/preregistro-nueva`: alta a mano de quien aún no está en el checador. */
 export interface HrPreregistroNuevaBody {
+  nombre: string;
+  puesto_code: string;
+}
+
+/**
+ * `[AU.51]` `POST /hr/attendance/enrollments/preregistro-persona/:userId`: la sucursal corrige el nombre completo y el
+ * puesto de alguien de SU personal que todavía no tiene usuario (quien ya lo tiene, lo corrige Administración).
+ */
+export interface HrPreregistroCorregirBody {
   nombre: string;
   puesto_code: string;
 }
