@@ -279,6 +279,6 @@ export class AlmacenSeguimientoContarComponent {
   }
 
   salir(): void {
-    void this.router.navigateByUrl('/mi-trabajo');
+    void this.router.navigate(['/mi-trabajo']);
   }
 }
