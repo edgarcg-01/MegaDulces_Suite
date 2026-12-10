@@ -72,6 +72,8 @@ const DOCS = [
   // `[LE.R]` El registro de irregularidades pasó de 40 KB al agregar el análisis del egreso
   // controlado de CAOS (§4.9) que pidió Edgar el 2026-12-06.
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md', niveles: 3, omitir: [] },
+  // [CAH.0.3] cruzo los 40 KB al documentarse la medicion de cashbook (§1.5).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_RH_FRENTE_CAH_CAJA_DE_AHORRO.md', niveles: 3, omitir: [] },
 ].map((d) => ({ externo: true, ...d }));
 // ⭐ TODOS los indices son externos `[CSU.12b]`: medido el 2026-12-10, el bloque INDICE-AUTO no
 // chocaba solo en el tracker -- en el PR #731, de 11 conflictos, 5 eran el indice de TRES
