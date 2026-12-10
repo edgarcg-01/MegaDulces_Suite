@@ -88,10 +88,11 @@ export class CantidadContadaComponent {
     const valido = this.admiteDecimales() ? /^\d+(\.\d+)?$/ : /^\d+$/;
     return valido.test(t) ? equivalencia(Number(t), this.elegida(), this.unidades()) ?? '' : '';
   });
+  /** El contador de ids, ANTES del campo que lo usa: al revés tiró el build de R2a (TS2729, 5078faac5). */
+  private static n = 0;
   /** El id de la línea del equivalente, único por pieza. */
   readonly idEquivale = `cc-equivale-${++CantidadContadaComponent.n}`;
   readonly descripcion = computed(() => [this.describedBy(), this.textoEquivalente() ? this.idEquivale : null].filter(Boolean).join(' ') || null);
-  private static n = 0;
 
   /** Al elegir unidad el foco vuelve al campo sólo si está vacío: si ya hay número, reabrir el teclado taparía la cuenta. */
   elegir(unidad: string): void {
