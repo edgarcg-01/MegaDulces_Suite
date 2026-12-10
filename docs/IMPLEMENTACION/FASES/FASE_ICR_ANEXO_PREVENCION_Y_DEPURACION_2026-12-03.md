@@ -112,6 +112,21 @@ FICHA: Seguimiento después del inventario
   unidad que el ODS no verifica se rechaza aunque exista en otra tabla.
 - Si Kepler no se puede leer al recontar, la rectificación queda sin medir y se cuenta aparte, nunca como cero.
 
+**C3, las pantallas (2026-12-10):**
+
+- Prevención entra a `/almacen/seguimiento`. Arriba ve cuántos productos lleva contados la sucursal y cuándo vence,
+  y quiénes los buscan, con cuántos tiene cada una. Debajo, la tabla en el orden de valor más diferencia: producto,
+  UxC, sistema, conteo, lo que encontró la sucursal, diferencia, rectificación y si cuadra o no, y si fue mal conteo
+  o diferencia. La ubicación no va en la tabla: al tocar un producto se abre su ficha, con lo que dice la sucursal,
+  dónde dice el mapa que está y las cuentas en su unidad (Edgar, 2026-12-10).
+- Desde ahí crea la lista de un folio que cerró sin sembrar, designa hasta dos personas y pasa los pendientes de una
+  a la otra en un clic. La lista de personas pone primero a las designadas y a las de la sucursal, y dice cuántos
+  productos no puede contar cada una.
+- La sucursal entra desde «Mi trabajo», que le avisa cuántos productos tiene por buscar y cuándo vence. Ve un
+  producto a la vez, a ciegas: dónde buscarlo, la cantidad con las unidades del ODS y su total, dónde estaba, y
+  «Guardar conteo» o «No está».
+- El permiso de gestionar se reparte a las dos auxiliares de Prevención (DS5), que tienen que volver a entrar.
+
 **Lo NO MEDIDO:**
 
 - La vista no existe en la base de pruebas del CI, porque ahí no existe la clase ABC: se verificó sólo leyendo prod.
@@ -121,8 +136,11 @@ FICHA: Seguimiento después del inventario
   no lo guardaba. La vista lo dice en `counted_source`.
 - La rectificación todavía no se escribe en Kepler: Prevención la ve, y escribirla es la rebanada siguiente (C2b), con
   su ensayo y el sí de Edgar.
-- La API se probó contra una base desechable con el rol de la app; ni con Abastos ni con una persona en su celular (las
-  pantallas son C3). El permiso de Prevención todavía no está repartido a las dos auxiliares (ley 8).
+- La API se probó contra una base desechable con el rol de la app, y la batería del inventario la corrió verde en el
+  CI; ni con Abastos ni con una persona en su celular.
+- **Alto: las pantallas (C3) están sin validación visual.** Nadie las ha visto con la cuenta de una auxiliar de
+  Prevención ni con el celular de la sucursal; no se usan con gente hasta que Edgar las mire.
+- El permiso de gestionar de Prevención también abre a las auxiliares los expedientes, el monitoreo y el riesgo.
 
 ---
 

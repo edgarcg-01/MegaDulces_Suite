@@ -171,6 +171,22 @@ export interface CountedFollowUpTask {
 
 export interface AssignFollowUpDto { user_ids?: string[]; reason?: string }
 
+/**
+ * `[ICR.SEG.4]` Una persona que Prevención puede designar. Todas las internas activas, en este orden: las ya designadas,
+ * las de la sucursal del folio y las del equipo del inventario; las demás, por nombre (se busca).
+ */
+export interface FollowUpCandidate {
+  user_id: string;
+  name: string | null;
+  assigned: boolean;
+  /** Su almacén es el del folio. */
+  same_branch: boolean;
+  /** Estuvo asignada al folio del inventario. */
+  in_count: boolean;
+  /** De las tareas vivas de la lista, cuántas no puede recontar porque las contó en el inventario. */
+  excluded_tasks: number;
+}
+
 /** Las filas de la escalera de Kepler que pide `unidadesDelProducto`. */
 type FilaDeEscalera = Parameters<typeof unidadesDelProducto>[3][number];
 
@@ -463,6 +479,55 @@ export class SeguimientoService {
         if (e instanceof ErrorDelSeguimiento) throw conflicto('SEGUIMIENTO_RECHAZADO', e.message);
         throw e;
       }
+    });
+  }
+
+  /**
+   * `[ICR.SEG.4]` A quién se puede designar. Sin la llave de asignar del inventario (Prevención no la tiene): la lista
+   * sale de la designación misma, que acepta a cualquier persona interna activa.
+   */
+  async candidatos(countId: string): Promise<FollowUpCandidate[]> {
+    const id = this.folioId(countId);
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `WITH f AS (
+           SELECT c.id, btrim(w.kepler_code) AS suc
+             FROM commercial.inventory_counts c
+             LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
+            WHERE c.id = ?
+         ),
+         equipo AS (SELECT DISTINCT a.user_id FROM commercial.inventory_count_assignments a WHERE a.count_id = ?),
+         excluye AS (
+           SELECT x.uid, count(*)::int AS n
+             FROM ${RECUENTOS} r, unnest(r.excluded_user_ids) AS x(uid)
+            WHERE r.count_id = ? AND r.list = ANY(?::text[]) AND r.status = ANY(?::text[])
+            GROUP BY x.uid
+         ),
+         designadas AS (SELECT DISTINCT unnest(s.assignees) AS uid FROM ${SEG} s WHERE s.count_id = ?)
+         -- Sin sucursal (o almacén sin código de Kepler) la comparación da NULL, y en DESC lo NULL sale primero: coalesce.
+         SELECT u.id::text AS user_id, coalesce(u.nombre, u.username) AS name,
+                (d.uid IS NOT NULL) AS assigned,
+                coalesce(btrim(u.warehouse_code) = f.suc, false) AS same_branch,
+                (e.user_id IS NOT NULL) AS in_count,
+                coalesce(x.n, 0) AS excluded_tasks
+           FROM identity.users u
+           CROSS JOIN f
+           LEFT JOIN equipo e ON e.user_id = u.id
+           LEFT JOIN excluye x ON x.uid = u.id
+           LEFT JOIN designadas d ON d.uid = u.id
+          WHERE u.activo = true AND coalesce(u.kind, 'interno') = 'interno' AND u.deleted_at IS NULL
+          ORDER BY (d.uid IS NOT NULL) DESC, coalesce(btrim(u.warehouse_code) = f.suc, false) DESC,
+                   (e.user_id IS NOT NULL) DESC, coalesce(u.nombre, u.username) NULLS LAST`,
+        [id, id, id, [...LISTAS_SEGUIMIENTO], VIVAS, id],
+      );
+      return ((rows ?? []) as Record<string, unknown>[]).map((r) => ({
+        user_id: String(r['user_id']),
+        name: (r['name'] as string | null) ?? null,
+        assigned: r['assigned'] === true,
+        same_branch: r['same_branch'] === true,
+        in_count: r['in_count'] === true,
+        excluded_tasks: Number(r['excluded_tasks'] ?? 0),
+      }));
     });
   }
 
