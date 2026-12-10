@@ -25,15 +25,19 @@ MÉTRICA:  descuentos semanales REGISTRADOS (con quién, cuándo y contra qué d
 
           2ª métrica (ya medible en prod hoy, y es la que vale dinero):
           dispersiones de caja de ahorro bien CLASIFICADAS en el banco
-          HOY (2026-12-10, pg-prod sólo lectura, clúster 7688376744939610156): 35 % —
+          PARTIDA (2026-12-10, pg-prod sólo lectura, clúster 7688376744939610156): 35 % —
                34 movimientos de 2026 dicen «caja de ahorro» y sólo 12 están en la categoría
                `caja_ahorro`; 21 están como `nomina` y 1 como `cobranza`
-          META: 100 %, y la regla que lo sostiene con su prueba negativa
+          HOY (2026-12-10, después de aplicar la migración, leído del mismo clúster):
+               ✅ 100 % — los 34 están en `caja_ahorro`, 22 de ellos con
+               `category_reason = 'CAH.0.0…'`, y 0 movimientos cayeron en `caja_ahorro` sin
+               decirlo su concepto (control de falso positivo)
+          META: alcanzada; la sostiene la regla `priority 56` con su prueba negativa
 CAPA TOPE: C0 (no se sube de capa hasta que el ahorrador tenga llave y el saldo de arranque tenga
            testigo)
 ÁREA:      RH
 DUEÑO:     <por asignar — PM>
-ESTADO:    ⬜
+ESTADO:    🔨 (R0 ✅ en prod; el resto del frente espera las decisiones D1…D7 y el padrón)
 ```
 
 ---
@@ -161,7 +165,7 @@ Medido antes, por otras sesiones, y citado acá sin importes (están en los docs
 
 | orden | rebanada | por qué va ahí |
 |---|---|---|
-| 0 | **R0 · Que el banco lo llame por su nombre** (C0, esfuerzo S) | 22 de 34 movimientos están en la categoría equivocada y eso manda el 65 % del dinero a la cuenta contable que no es. **No depende de ninguna decisión ni del padrón**: se arregla la regla, se reclasifica lo de 2026 y se le pone prueba negativa. Es el pedazo chico que se lleva la mayor parte del dinero (criterios §1) |
+| 0 | ✅ **R0 · Que el banco lo llame por su nombre** (C0, esfuerzo S) — **en prod el 2026-12-10** | 22 de 34 movimientos estaban en la categoría equivocada y eso mandaba el 65 % del dinero a la cuenta contable que no es. **No dependía de ninguna decisión ni del padrón**: se arregló la regla, se reclasificó lo de 2026 y quedó con prueba negativa. Era el pedazo chico que se llevaba la mayor parte del dinero (criterios §1) |
 | 1 | **R1 · El saldo y el libro** (C0) | Es lo único que hoy no existe en ningún sistema, y todo lo demás cuelga de él. Sin saldo con testigo, lo de arriba es decoración |
 | 2 | **R2 · El descuento semanal** (C1→C3) | Es el acto que ocurre 50 veces al año; convierte el 0 % de la métrica en 100 % |
 | 3 | **R3 · El préstamo** (C1→C3) | Depende del saldo (R1) y de la tasa (D3) |
@@ -175,7 +179,7 @@ Medido antes, por otras sesiones, y citado acá sin importes (están en los docs
 ### C0 · Dato
 | # | Item | Estado | Verificado contra |
 |---|---|---|---|
-| CAH.0.0 | **R0 · La regla que clasifica**: que un movimiento cuyo concepto diga «caja de ahorro» no pueda quedar en `nomina`, y reclasificar los 22 de 2026 que hoy lo están. Con **prueba negativa** | 🔨 **en código, sin aplicar** — migración `20261210132729_bank_rules_caja_de_ahorro.js` (regla por concepto en `priority 56`, arriba de cobranza/nómina) + candado `bank-classify-caja-ahorro.spec.ts` (17 casos con los conceptos reales de prod, 5 negativas, **17/17 en verde**; mutación a `priority 145` verificada **en rojo**: 4 casos caen). Falta aplicarla en prod | El predicado del `UPDATE` corrido contra prod **sin escribir**: toca exactamente **22** movimientos (21 de `nomina` + 1 de `cobranza`) y ni uno más. Control de falso positivo: los 34 conceptos que calzan son todos del circuito; el «BONO POR AHORRO DE GASTO» no calza |
+| CAH.0.0 | **R0 · La regla que clasifica**: que un movimiento cuyo concepto diga «caja de ahorro» no pueda quedar en `nomina`, y reclasificar los 22 de 2026 que hoy lo están. Con **prueba negativa** | ✅ **PROD (2026-12-10)** — migración `20261210132729_bank_rules_caja_de_ahorro.js` aplicada con `aplicar-migracion.sh`, lote `1398`, 0.8 s; regla por concepto en `priority 56`, arriba de cobranza (61/70) y nómina (90). Candado `bank-classify-caja-ahorro.spec.ts` (17 casos con los conceptos reales de prod, 5 negativas, **17/17 en verde**; mutación a `priority 145` verificada **en rojo**: 4 casos caen). ⭐ El motor lee las reglas **de la tabla** (`descarga-en-movimientos.query.ts`), así que la API que ya corría tomó la regla sin esperar despliegue | Lo verificado **después** de aplicar, leyendo prod (clúster `7688376744939610156`): los **34** movimientos del circuito están en `caja_ahorro`, **22** con `category_reason = 'CAH.0.0…'` —el mismo número que el predicado había predicho **sin escribir** (21 de `nomina` + 1 de `cobranza`)— y **0** movimientos quedaron en `caja_ahorro` sin decirlo su concepto. El «BONO POR AHORRO DE GASTO» no calza |
 | CAH.0.1 | **Medir el HOY real**: padrón de ahorradores, préstamos vivos y saldo del ciclo en curso, desde el libro vigente (el entregado está en blanco). Lo del banco **ya está medido** (§1.1) con `database/scripts/medir-caja-de-ahorro.js`; falta explicar las ~20 semanas del ciclo que no aparecen y las 6 posteriores al 30-oct | 🔨 banco medido 2026-12-10 · libro vivo pendiente | El estado de cuenta del banco del mismo periodo |
 | CAH.0.2 | **Llave del ahorrador**: cada ahorrador apunta a una persona del padrón, no a un nombre. Lo que no ligue se declara, no se adivina | ⬜ | El padrón de RH; depende de `[RH.1.4]` y de NE C0 |
 | CAH.0.3 | **Una cuenta por ahorrador** en `cashbook` (`custodia`, `holder_kind='empleado'`), con el saldo de arranque como asiento de apertura autorizado | ⬜ | La suma de las cuentas = el pasivo contable del mismo corte (D7) |
@@ -246,5 +250,6 @@ persona sin capacitación). Cada una pasa por las cinco preguntas y por la skill
 | fecha | qué | dónde |
 |---|---|---|
 | 2026-12-10 | Análisis estructural del libro vigente (5 hojas, ~30,300 fórmulas) leyendo el XML: 0 % de descuentos registrados, 7 fórmulas a columnas vacías, 91 rótulos perdidos, 0 validaciones. Frente propuesto, estado ⬜, sin fila en el roadmap | esta sesión |
-| 2026-12-10 | **R0 en código** (`[CAH.0.0]`, commit `11d578a9b`): migración `20261210132729` con la regla por concepto en `priority 56` y el `UPDATE` de los 22, más el candado con 17 casos y 5 pruebas negativas. **Causa raíz medida**: la regla específica de caja de ahorro exige `code ^613$` y la genérica de nómina (`code ^610$`, `priority 90`) no mira el concepto y se evalúa 60 puestos antes — el mismo defecto de colocación que `[CB.52.1]`. ⚠️ **Sin aplicar en prod**: la migración no crea objetos de esquema, así que se aplica antes de mergear, una por una, con la skill `entrega` | esta sesión |
+| 2026-12-10 | **R0 en código** (`[CAH.0.0]`, commit `eecbee5f2` en `origin/main` — el commit se armó fuera del árbol compartido, así que el SHA local no es el que quedó publicado): migración `20261210132729` con la regla por concepto en `priority 56` y el `UPDATE` de los 22, más el candado con 17 casos y 5 pruebas negativas. **Causa raíz medida**: la regla específica de caja de ahorro exige `code ^613$` y la genérica de nómina (`code ^610$`, `priority 90`) no mira el concepto y se evalúa 60 puestos antes — el mismo defecto de colocación que `[CB.52.1]` | esta sesión |
+| 2026-12-10 | **R0 aplicado en prod y verificado leyendo prod** (`[CAH.0.0]`). `sh ops/prod/aplicar-migracion.sh database/migrations-newdb/20261210132729_bank_rules_caja_de_ahorro.js` → identidad del clúster verificada (`7688376744939610156`), lote `1398`, 0.8 s, y la migración imprimió lo que había predicho: «regla 56 en su lugar · 22 movimientos reclasificados». **El testigo independiente** —una lectura aparte, con el mismo instrumento de la medición de partida— dice: los 34 del circuito en `caja_ahorro`, 22 con `category_reason = 'CAH.0.0…'`, **0** falsos positivos, y la regla 56 colocada entre `comision_bancaria` (55) y `ingreso_devolucion` (60). ⭐ **No hubo que esperar al despliegue**: el motor compila las reglas desde `finance.bank_classify_rules` en cada descarga, así que la API que ya corría (`55999372c`) la toma sola. La 2ª métrica del frente pasó de **35 % a 100 %** | esta sesión |
 | 2026-12-10 | **Medido en pg-prod, sólo lectura** (clúster `7688376744939610156`, cuenta sin permiso de escritura), con `database/scripts/medir-caja-de-ahorro.js`: 34 movimientos de caja de ahorro en 2026, **todos salidas, 0 entradas**, en 30 semanas distintas (12-ene → 30-oct); **sólo 12 clasificados** como `caja_ahorro`, 21 como `nomina` y 1 como `cobranza`; `cashbook` vivo con 1,031 asientos y `holder_kind='empleado'` permitido; `hr.employees` en 0 filas. De ahí salen la 2ª métrica y la rebanada R0 | esta sesión |
