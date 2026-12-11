@@ -79,6 +79,8 @@ export interface NegativoFueraEntrada {
   nombre: string | null;
   /** < 0. */
   libro_al_generar: number;
+  /** `[ICR.AJ.U1]` Unidad base de Kepler (de la ficha de la sucursal); `null`/ausente → se publica «unidad base Kepler». */
+  unidad?: string | null;
   costo_resuelto: number | null;
   costo_fuente_resuelto: string | null;
   costo_veredicto: string | null;
@@ -281,7 +283,7 @@ export function calcularAjusteContraFoto(
         seccion: 'negativos_fuera_del_folio',
         documento: 'N-A-30',
         r: {
-          product_id: n.product_id, sku, nombre: n.nombre, unidad: UNIDAD_BASE, caso: 'negativo_fuera_del_folio',
+          product_id: n.product_id, sku, nombre: n.nombre, unidad: n.unidad || UNIDAD_BASE, caso: 'negativo_fuera_del_folio',
           foto: null, contado: null, libro_al_generar: libro, fuente_cantidad: 'libro_al_generar', cantidad,
           costo_unitario: c.costo, costo_fuente: c.fuente, costo_veredicto: n.costo_veredicto,
           importe_sin_iva: c.costo == null ? null : r2(cantidad * c.costo),

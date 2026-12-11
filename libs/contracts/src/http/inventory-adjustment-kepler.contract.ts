@@ -13,7 +13,11 @@
  * ⛔ Toda cantidad está en la **unidad base de Kepler** (`unidad` del renglón).
  */
 
-export type AjusteSeccion = 'folio' | 'negativos_fuera_del_folio';
+/**
+ * `seguimiento` (`[ICR.SEG.5]`): las rectificaciones de Prevención después del inventario, producto por producto,
+ * contra lo que Kepler tenía al recontar. No las produce el cálculo del cierre: sus lotes los arma el seguimiento.
+ */
+export type AjusteSeccion = 'folio' | 'negativos_fuera_del_folio' | 'seguimiento';
 export type AjusteDocumento = 'N-A-30' | 'N-D-30';
 export type AjusteLoteEstado = 'generado' | 'exportado' | 'acusado' | 'contraajustado';
 
@@ -35,8 +39,12 @@ export type AjusteCaso =
   | 'negativo_aplastado_contado'
   | 'negativo_fuera_del_folio';
 
-/** `foto` = la del corte; `libro_al_generar` = el libro de Kepler cuando se generó el lote (NO es foto). */
-export type AjusteFuenteCantidad = 'foto' | 'foto_y_libro_al_generar' | 'libro_al_generar';
+/**
+ * `foto` = la del corte; `libro_al_generar` = el libro de Kepler cuando se generó el lote (NO es foto).
+ * `recuento_menos_kepler_al_recontar` (sección `seguimiento`): en el renglón, `foto` es lo que Kepler tenía al recontar y
+ * `contado` lo que la sucursal encontró; la cantidad es su diferencia, ya con las ventas posteriores al corte.
+ */
+export type AjusteFuenteCantidad = 'foto' | 'foto_y_libro_al_generar' | 'libro_al_generar' | 'recuento_menos_kepler_al_recontar';
 
 export interface AjusteRenglon {
   renglon: number;
@@ -167,6 +175,12 @@ export interface AjusteResumen {
   neto_sin_iva: number;
   renglones_sin_costo: number;
   lotes: AjusteLote[];
+  /**
+   * `[ICR.SEG.7]` Los lotes de las rectificaciones de Prevención (sección `seguimiento`), aparte del cierre: no suman
+   * al bruto, al neto ni a «falta». Se exportan (eso los congela y les pone la fecha del día) y se acusan igual que los
+   * del cierre. Opcional: una API anterior no lo manda.
+   */
+  seguimiento?: AjusteLote[];
   bloqueos: AjusteBloqueo[];
   /** `adjustment_qty` = folio cerrado con cuadre a cero (manda el cierre); `calculo` = folio viejo. */
   fuente_del_ajuste: 'adjustment_qty' | 'calculo';

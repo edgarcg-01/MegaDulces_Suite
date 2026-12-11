@@ -44,6 +44,9 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
  *  5. **¿Le toca?** Sí: es el último paso del inventario («termina con el último ajuste»). Leer pide
  *     SUPERVISAR; generar, exportar y acusar, RECONCILIAR (lo valida el servidor).
  *
+ * `[ICR.SEG.7]` Debajo, si las hay, las rectificaciones de Prevención: la misma tabla y los mismos pasos (descargar,
+ * capturar acuse), con «Kepler al recontar» y «Recuento» en vez de foto y contado. No suman al neto del cierre.
+ *
  * Primario = el veredicto y el neto · secundario = los documentos · terciario = renglones y declarado.
  * ⛔ Todo importe a COSTO SIN IVA; toda cantidad en la unidad base de Kepler; sin costo = «sin costo», nunca $0.
  */
@@ -94,20 +97,24 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
             <p class="aj-mensaje" [class.aj-mensaje-error]="m.error" role="status">{{ m.texto }}</p>
           }
 
-          <section aria-labelledby="aj-docs">
+          @for (g of grupos(); track g.id) {
+          <section [attr.aria-labelledby]="'aj-docs-' + g.id" [class.aj-bloque]="g.seg">
             <div class="aj-seccion-head">
-              <h2 id="aj-docs" class="aj-h2">Documentos para Kepler</h2>
-              @if (puedeGenerar()) {
+              <h2 [id]="'aj-docs-' + g.id" class="aj-h2">{{ g.titulo }}</h2>
+              @if (!g.seg && puedeGenerar()) {
                 <button pButton size="small" [disabled]="ocupado()" (click)="generar()">
                   <span class="p-button-icon p-button-icon-left pi pi-cog" aria-hidden="true"></span>
                   <span class="p-button-label">{{ hayGuardados() ? 'Generar de nuevo' : 'Generar ajuste' }}</span>
                 </button>
               }
             </div>
-            @if (!r.lotes.length) {
+            @if (g.seg) {
+              <p class="aj-dim">Lo que Prevención rectificó después del inventario, contra lo que Kepler tenía al recontar. Van con la fecha del día en que se descargan.</p>
+            }
+            @if (!g.lotes.length) {
               <p class="aj-dim">{{ r.estado_folio !== 'reconciled' ? 'El folio todavía no está reconciliado.' : 'Sin diferencias: no hay nada que mandar a Kepler.' }}</p>
             } @else {
-              <p-table [value]="r.lotes" dataKey="huella" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
+              <p-table [value]="g.lotes" dataKey="huella" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
                 <ng-template #header>
                   <tr>
                     <th scope="col" class="aj-ancho-btn"><span class="sr-only">Detalle</span></th>
@@ -185,7 +192,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                             <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Caso</th>
                             <!-- [ICR.Z7] Las cuatro cantidades van en la MISMA unidad: la base de Kepler del renglón
                                  (unit_label, la del teórico; lo contado ya viene convertido a ella). -->
-                            <th scope="col" class="comm-num">Foto del corte, en su unidad</th><th scope="col" class="comm-num">Contado, en su unidad</th>
+                            <th scope="col" class="comm-num">{{ g.seg ? 'Kepler al recontar' : 'Foto del corte' }}, en su unidad</th><th scope="col" class="comm-num">{{ g.seg ? 'Recuento' : 'Contado' }}, en su unidad</th>
                             <th scope="col" class="comm-num">Libro al generar, en su unidad</th><th scope="col" class="comm-num">Cantidad a ajustar, en su unidad</th>
                             <th scope="col" class="comm-num">Costo unitario sin IVA</th><th scope="col" class="comm-num">Importe sin IVA</th>
                           </tr></thead>
@@ -195,8 +202,8 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                                 <td role="cell" data-label="SKU" class="aj-num">{{ x.sku }}</td>
                                 <td role="cell" data-label="Producto">{{ x.nombre || '—' }}</td>
                                 <td role="cell" data-label="Caso">{{ casoNombre(x.caso) }}</td>
-                                <td role="cell" data-label="Foto del corte" class="comm-num">{{ x.foto === null ? num(x.foto) : num(x.foto) + ' ' + (x.unidad || '') }}</td>
-                                <td role="cell" data-label="Contado" class="comm-num">{{ x.contado === null ? 'no contado' : num(x.contado) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" [attr.data-label]="g.seg ? 'Kepler al recontar' : 'Foto del corte'" class="comm-num">{{ x.foto === null ? num(x.foto) : num(x.foto) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" [attr.data-label]="g.seg ? 'Recuento' : 'Contado'" class="comm-num">{{ x.contado === null ? 'no contado' : num(x.contado) + ' ' + (x.unidad || '') }}</td>
                                 <td role="cell" data-label="Libro al generar" class="comm-num">{{ x.libro_al_generar === null ? num(x.libro_al_generar) : num(x.libro_al_generar) + ' ' + (x.unidad || '') }}</td>
                                 <td role="cell" data-label="Cantidad a ajustar" class="comm-num">{{ num(x.cantidad) }} {{ x.unidad }}</td>
                                 <td role="cell" data-label="Costo unitario sin IVA" class="comm-num" [title]="x.costo_fuente || ''">{{ x.costo_unitario === null ? 'sin costo' : pesos(x.costo_unitario, 4) }}</td>
@@ -212,6 +219,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
               </p-table>
             }
           </section>
+          }
 
           @if (r.se_resuelve_capturando.length) {
             <section aria-labelledby="aj-capturar" class="aj-bloque">
@@ -339,6 +347,17 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   notas = '';
   motivo = '';
 
+  /** `[ICR.SEG.7]` El cierre siempre; las rectificaciones de Prevención sólo si hay. Una sola tabla para los dos. */
+  readonly grupos = computed<{ id: string; titulo: string; seg: boolean; lotes: AjusteLote[] }[]>(() => {
+    const r = this.resumen();
+    if (!r) return [];
+    const seg = r.seguimiento ?? [];
+    return [
+      { id: 'cierre', titulo: 'Documentos para Kepler', seg: false, lotes: r.lotes },
+      ...(seg.length ? [{ id: 'seguimiento', titulo: `Rectificaciones de Prevención (${seg.length})`, seg: true, lotes: seg }] : []),
+    ];
+  });
+
   readonly hayGuardados = computed(() => (this.resumen()?.lotes ?? []).some((l) => l.id !== null));
   /**
    * (auditoría de diseño, 2-dic) UN solo botón principal en la pantalla: el siguiente paso del lote
@@ -347,8 +366,9 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
    */
   readonly lotePrimario = computed<string | null>(() => {
     if (this.puedeGenerar()) return null;
-    const ls = this.resumen()?.lotes ?? [];
-    return (ls.find((l) => l.estado === 'generado') ?? ls.find((l) => l.estado === 'exportado'))?.huella ?? null;
+    // `[ICR.SEG.7]` Primero el cierre; las rectificaciones de Prevención, sólo cuando el cierre no espera nada.
+    const siguiente = (ls: AjusteLote[]) => (ls.find((l) => l.estado === 'generado') ?? ls.find((l) => l.estado === 'exportado'))?.huella ?? null;
+    return siguiente(this.resumen()?.lotes ?? []) ?? siguiente(this.resumen()?.seguimiento ?? []);
   });
   esPrimario(l: AjusteLote): boolean {
     return l.huella === this.lotePrimario();
@@ -449,6 +469,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
 
   seccionNombre(l: AjusteLote): string {
     if (l.contraajuste_de) return 'Contraajuste de un documento ya capturado';
+    if (l.seccion === 'seguimiento') return 'Rectificación de Prevención';
     return l.seccion === 'folio' ? 'Del folio' : 'Negativos fuera del folio (suben a cero)';
   }
 

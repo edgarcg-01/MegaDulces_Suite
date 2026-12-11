@@ -1043,6 +1043,9 @@ interface CandidatoDeBusqueda {
                 [marcarBoton]="!otraUnidadAbierta()"
                 (unidadTocada)="tocarUnidad($event)"
                 (tecla)="onQtyKey($event)"
+                [conNoHay]="!!resolved() && !sinNombre()"
+                [noHayDeshabilitado]="submitting() || !!corrigiendo() || partesAnteriores().length > 0"
+                (noHay)="anotarNoHay()"
               >
                 @if (resolved()) {
                   <button ccOtra type="button" class="ic-unidad-btn ic-unidad-btn--otra" [class.ic-unidad-btn--on]="otraUnidadAbierta()" [class.ic-unidad-btn--chica]="botonesUnidad().botones.length >= 3"
@@ -1139,7 +1142,7 @@ interface CandidatoDeBusqueda {
             @if (noSeGuardo()) {
               <p class="ic-no-guardado" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <span>No se guardó. Toca «Anotar» otra vez; si vuelve a salir, avisa a tu supervisor.</span></p>
             }
-            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
+            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined || (qty() === 0 && !corrigiendo())))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
             <!--
               [ICR.Z1.4] CAPTURA MIXTA: «3 cajas + 2 paquetes + 7 piezas» en UNA anotacion. Lo ya puesto se lee en
               la cuenta de arriba. Las acciones van DEBAJO de «Anotar» (auditoria visual, ronda 4: arriba lo
@@ -4734,7 +4737,20 @@ export class ComercialInventoryCountComponent {
   /** Offline-first: el conteo se PERSISTE local primero (cero pérdida) + feed
    *  optimista; luego se sincroniza best-effort. El motor reintenta al reconectar
    *  e idempotencia server-side (scan_uuid) evita duplicados en el replay. */
+  /**
+   * ⭐ `[ICR.R2d]` (D16) **«No hay» se dice con el botón.** Una suma de 0 con su marca, por el mismo camino que
+   * «Anotar» (local primero, la cola la sube). No con «Corregir» ni a media captura mixta: el servidor lo niega.
+   */
+  anotarNoHay(): void {
+    if (this.submitting() || this.corrigiendo() || this.partesAnteriores().length) return;
+    this.noHayPedido = true;
+    void this.submit();
+  }
+  private noHayPedido = false;
+
   async submit() {
+    const noHay = this.noHayPedido;
+    this.noHayPedido = false;
     // ⛔ `[ICR.UI.8]` Con la ventana de cambio abierta no se registra: la persona todavía no
     //    confirmó en qué anaquel está, y la captura caería en uno de los dos sin saber cuál.
     if (this.anaquelPorConfirmar() || this.preguntaNiveles()) return;
@@ -4743,16 +4759,23 @@ export class ComercialInventoryCountComponent {
     const barcode = this.codigoParaAnotar();
     const sinNombre = this.sinNombre();
     // ⭐ `[ICR.Z1.4]` Captura mixta: lo ya puesto + lo tecleado ahora; viaja la suma y sus partes.
-    const partesMixta = this.partesAnteriores().length && !this.corrigiendo() ? this.partesConLaActual() : null;
+    const partesMixta = !noHay && this.partesAnteriores().length && !this.corrigiendo() ? this.partesConLaActual() : null;
     const cuerpoMixta = partesMixta && partesMixta.length ? cuerpoDeLaMixta(partesMixta) : null;
     const cuentaMixta = cuerpoMixta ? this.cuentaMixta() : null;
-    const quantity = cuerpoMixta ? cuerpoMixta.quantity : this.qty();
+    const quantity = noHay ? 0 : cuerpoMixta ? cuerpoMixta.quantity : this.qty();
     // ⛔ `[ICR.Z1.3]` La etiqueta de un nivel NUNCA se guarda como producto, ni con Enter en la cantidad.
     if (barcode && this.atenderEtiqueta(barcode)) return;
     if (!id || !barcode || quantity === null || quantity === undefined) return;
     if (this.submitting()) return;
     // ⛔ (3) Un código de barras en la cantidad: el campo lo topa en 1,000,000 y ese número no se guarda.
     if (pareceEscaneoEnCantidad([], quantity) || quantity >= this.TOPE_CANTIDAD) { this.codigoEnCantidad(); return; }
+    // ⛔ `[ICR.R2d]` (D16) Un 0 tecleado no se anota: la pieza dice «Si no hay, toca «No hay»». Al «Corregir» sí
+    //    (el servidor no acepta «No hay» como corrección: corregir a 0 es la forma de decir que no había).
+    if (!noHay && !cuerpoMixta && quantity === 0 && !this.corrigiendo()) {
+      this.senal('error');
+      (this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null)?.focus();
+      return;
+    }
     // ⭐ `[ICR.Z1.3]` Un anaquel con niveles necesita saber en cuál: no se adivina.
     if (this.tira().length && !this.nivelActual()) {
       this.senal('error');
@@ -4766,7 +4789,8 @@ export class ComercialInventoryCountComponent {
     const tipo: 'add' | 'replace' = corrigiendo ? 'replace' : 'add';
     const productoEnPantalla = this.resolved()?.product_id ?? null;
     const codigoParaIdentidad = productoEnPantalla ? (/^\d{6,14}$/.test(barcode) ? barcode : null) : barcode;
-    const sumarSinPreguntar = this.sumarSinPreguntar;
+    // `[ICR.R2d]` «No hay» no pregunta «¿Otra vez?»: no suma nada.
+    const sumarSinPreguntar = this.sumarSinPreguntar || noHay;
     this.sumarSinPreguntar = false;
     if (tipo === 'add' && !sumarSinPreguntar && !cuerpoMixta) {
       const ahora = Date.now();
@@ -4818,7 +4842,9 @@ export class ComercialInventoryCountComponent {
         // la fase resulta otra, la captura no se manda sola y la persona elige.
         fase_vista: this.currentPass(),
         // `[IC.F24]` Viaja con el escaneo: un conteo hecho sin red llega con su unidad.
-        quantity, unit: cuerpoMixta ? null : this.unidadEnviada(), unit_factor: cuerpoMixta ? null : this.factorEnviado(),
+        quantity, unit: cuerpoMixta || noHay ? null : this.unidadEnviada(), unit_factor: cuerpoMixta || noHay ? null : this.factorEnviado(),
+        // ⭐ `[ICR.R2d]` «No hay» viaja marcado (D16).
+        ...(noHay ? { none_found: true } : {}),
         // ⭐ `[ICR.Z1.4]` La mixta viaja con sus partes; el servidor resuelve el factor verificado de cada una.
         ...(cuerpoMixta ? { partes: cuerpoMixta.partes } : {}),
         // ⭐ `[ICR.Z1.17]` «¿No es este producto?»: el código escaneado viaja con el producto elegido.
@@ -4917,6 +4943,7 @@ export class ComercialInventoryCountComponent {
         // `[ICR.Z1.17]` «Anotado sin nombre: 12 piezas en TC06 · nivel 2. El supervisor le pone nombre.»
         sinNombre,
         ...(cuerpoMixta ? { piezas: cuentaMixta?.total ?? null, sinEquivalencia: cuentaMixta?.total == null } : {}),
+        ...(noHay ? { noHay: true, piezas: null, sinEquivalencia: false, llevas: null, sumo: false } : {}),
       });
       this.partesAnteriores.set([]);
       this.codigoCruzado.set(null);

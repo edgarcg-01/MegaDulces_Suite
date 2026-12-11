@@ -1,0 +1,40 @@
+# ══ [OPS.NET.1] Quién puede abrir una conexión a pg-prod ══════════════════════════════════════
+#
+# Hasta el 2026-12-10 no había NINGUNA NetworkPolicy en el clúster: cualquier pod —el túnel de
+# Cloudflare, caddy, el portal, el vendedor, GlitchTip— podía abrir el 5432 de pg-prod. Si uno
+# de los que dan la cara a internet cae, la base queda a un paso.
+#
+# Entran sólo los que la usan (medido en pg_stat_activity el 2026-12-10):
+#   - prod: api, worker y backup;
+#   - todo el namespace `ingesta` (los carriles del ODS escriben aquí);
+#   - el propio servidor (10.42.0.1, la puerta del puente) y la red de oficinas y VPN
+#     (192.168.0.0/16), que llegan por el hostPort 5434: ahí el filtro sigue siendo pg_hba.
+# Los scripts de ops (`pgprod.sh`, `aplicar-migracion.sh`) entran con `kubectl exec` al pod y
+# usan el socket local: la regla no los toca.
+#
+# ⚠️ Un pod NUEVO de prod que necesite la base tiene que agregarse aquí; si no, su conexión se
+#    queda colgada hasta el timeout (no da «connection refused»: la regla descarta el paquete).
+# ⚠️ El controlador que la hace cumplir es el de k3s (kube-router), activo desde el arranque.
+#    Ensayo antes de aplicarla: un pod destino de prueba con la misma regla — permitido,
+#    ingesta y host ENTRAN; un pod ajeno de prod y uno de obs quedan BLOQUEADOS.
+# Para quitarla:  kubectl -n prod delete networkpolicy pg-prod-quien-entra
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pg-prod-quien-entra
+  namespace: prod
+spec:
+  podSelector:
+    matchLabels: { app: pg-prod }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 5432 }
+      from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker, backup] }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: ingesta }
+        - ipBlock: { cidr: 10.42.0.1/32 }
+        - ipBlock: { cidr: 192.168.0.0/16 }

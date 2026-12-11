@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import {
@@ -10,14 +10,15 @@ import {
   type FollowUpInbox,
   type FollowUpItem,
   type FollowUpList,
+  type FollowUpRectification,
   type MyFollowUpTask,
 } from './seguimiento.service';
 import type { Designacion, Siembra } from './seguimiento.db';
 
 /**
  * `[ICR.SEG.3]` La puerta de Prevención al seguimiento después del inventario (C2).
- * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar y designar = `COMMERCIAL_PREVENTION_GESTIONAR` (DS5: las 2 auxiliares
- * de Prevención). Prevención no cuenta: la captura es de la sucursal (`FollowUpTasksController`).
+ * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar, designar y rectificar (`[ICR.SEG.5]`) = `COMMERCIAL_PREVENTION_GESTIONAR`
+ * (DS5: las 2 auxiliares de Prevención). Prevención no cuenta: la captura es de la sucursal (`FollowUpTasksController`).
  */
 @ApiTags('commercial-inventory')
 @ApiBearerAuth()
@@ -66,6 +67,20 @@ export class SeguimientoController {
   @ApiOperation({ summary: 'Designar a las 1 o 2 personas de la sucursal; si una se detiene, sus pendientes pasan a la otra — ICR.SEG.3' })
   assign(@Param('countId') countId: string, @Body() dto: AssignFollowUpDto): Promise<Designacion> {
     return this.service.designar(countId, dto ?? {});
+  }
+
+  @Post(':countId/tasks/:taskId/rectification')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Rectificar un producto: recuento menos Kepler al recontar va al lote del seguimiento; el doble clic no repite — ICR.SEG.5' })
+  rectify(@Param('countId') countId: string, @Param('taskId') taskId: string): Promise<FollowUpRectification> {
+    return this.service.rectificar(countId, taskId);
+  }
+
+  @Delete(':countId/tasks/:taskId/rectification')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Deshacer la rectificación mientras su lote no salga a Kepler — ICR.SEG.5' })
+  undoRectification(@Param('countId') countId: string, @Param('taskId') taskId: string): Promise<FollowUpRectification> {
+    return this.service.deshacerRectificacion(countId, taskId);
   }
 }
 

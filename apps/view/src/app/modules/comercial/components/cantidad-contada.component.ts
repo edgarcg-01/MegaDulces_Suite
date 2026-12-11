@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, input, model, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, nativaDe, numeroDeLaCantidad, presentacionDeLaUnidad, type UnidadContable } from './cantidad-contada.logic';
+import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, nativaDe, numeroDeLaCantidad, presentacionDeLaUnidad, SI_NO_HAY, type UnidadContable } from './cantidad-contada.logic';
 
 /**
  * ⭐ `[ICR.R2a]`/`[ICR.R2b]` **La cantidad contada: una sola pieza** para Recontar, Contar y la bandeja de unidades
@@ -20,6 +20,8 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, nativaDe, numeroD
  * - La cuenta es la descripción del campo: el lector la lee al enfocar, sin hablar en cada tecla.
  * - ⛔ Un número que no se puede guardar (2.5 en una unidad sin decimales) no muestra cuenta: nunca se dice una cifra que
  *   el servidor no va a guardar. Con `avisaNoValido`, lo dice la pieza.
+ * - ⭐ `[ICR.R2d]` (D16) `conNoHay`: el botón «No hay». La pieza no envía: avisa (`noHay`) y la pantalla manda la marca.
+ *   Un 0 tecleado no tiene cuenta y la pieza dice «Si no hay, toca «No hay».»: la pantalla no lo guarda.
  */
 @Component({
   selector: 'app-cantidad-contada',
@@ -36,7 +38,7 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, nativaDe, numeroD
              [attr.pattern]="admiteDecimales() ? null : '[0-9]*'" enterkeyhint="done" autocomplete="off"
              [class]="'cc-num ' + claseDelCampo()" [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event)"
              (focus)="seleccionar()" (click)="seleccionar()" (keydown)="tecla.emit($event)" (keydown.enter)="listo.emit()"
-             [attr.aria-invalid]="invalido() || noValido() || null" [attr.aria-describedby]="descripcion()" />
+             [attr.aria-invalid]="invalido() || noValido() || cero() || null" [attr.aria-describedby]="descripcion()" />
       @if (conBotones()) {
         <button type="button" class="cc-paso" tabindex="-1" aria-label="Sumar 1" (mousedown)="$event.preventDefault()" (click)="paso(1)"><i class="pi pi-plus" aria-hidden="true"></i></button>
       }
@@ -50,9 +52,14 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, nativaDe, numeroD
         <ng-content select="[ccOtra]" />
       </div>
     }
+    @if (conNoHay()) {
+      <button type="button" class="cc-nohay" [disabled]="noHayDeshabilitado()" (click)="noHay.emit()">
+        <i class="pi pi-ban" aria-hidden="true"></i> No hay
+      </button>
+    }
     <ng-content />
     @if (aviso(); as a) {
-      <p class="cc-aviso" [id]="idAviso">{{ a }}</p>
+      <p class="cc-aviso" [id]="idAviso" role="status">{{ a }}</p>
     }
     @if (cuentaAparte(); as t) {
       <p class="cc-cuenta" [id]="idEquivale"><b>{{ t }}</b></p>
@@ -98,6 +105,13 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, nativaDe, numeroD
       }
       .cc-equivale, .cc-aviso { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--text-muted); font-variant-numeric: tabular-nums; }
       .cc-aviso { color: var(--warn-soft-fg); }
+      .cc-nohay {
+        display: flex; width: 100%; min-height: 48px; margin-top: var(--sp-2); align-items: center; justify-content: center; gap: var(--sp-2);
+        border: 1px solid var(--fg-2); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main);
+        font-size: var(--fs-body); font-weight: var(--fw-bold, 700); cursor: pointer;
+      }
+      .cc-nohay:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+      .cc-nohay:disabled { opacity: 0.5; cursor: not-allowed; }
     `,
   ],
 })
@@ -127,11 +141,17 @@ export class CantidadContadaComponent {
   readonly marcarBoton = input(true);
   /** La pieza dice «Sólo números enteros» si lo tecleado no se puede guardar (Recontar lo dice por su cuenta). */
   readonly avisaNoValido = input(false);
+  /** `[ICR.R2d]` El botón «No hay» (D16). */
+  readonly conNoHay = input(false);
+  /** Mientras la pantalla no puede mandar «No hay» (enviando, «Corregir», una captura mixta a medias). */
+  readonly noHayDeshabilitado = input(false);
   /** Lo tecleado, tal cual (la pantalla lo lee con `numeroDeLaCantidad` o con su propia regla). */
   readonly cantidad = model('');
   /** La unidad elegida; `null` = la nativa. Una que no está en la lista no marca ningún botón. */
   readonly unidad = model<string | null>(null);
   readonly listo = output<void>();
+  /** `[ICR.R2d]` Tocaron «No hay»: la pantalla lo manda con su marca. */
+  readonly noHay = output<void>();
   /** Cada toque en un botón de unidad, aunque sea la ya elegida (el model sólo avisa si cambia): Contar cierra «Otra». */
   readonly unidadTocada = output<string>();
   /** Cada tecla del campo, para la pantalla que distingue un lector de una persona ([ICR.Z1.3]). */
@@ -151,8 +171,11 @@ export class CantidadContadaComponent {
   readonly unidadElegida = computed(() => this.unidad() ?? nativaDe(this.unidades())?.unidad ?? null);
   readonly numero = computed(() => numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()));
   readonly noValido = computed(() => !!String(this.cantidad() ?? '').trim() && this.numero() === null);
-  readonly cuenta = computed(() => cuentaDeLaPieza(this.numero(), this.unidadElegida(), this.unidades()));
-  readonly aviso = computed(() => (this.avisaNoValido() ? avisoDeLaCantidad(this.cantidad(), this.admiteDecimales()) : null));
+  /** Sin cuenta para un 0 tecleado con «No hay» a la vista (`[ICR.R2d]`): no se escribe una cifra que no se guarda. */
+  readonly cuenta = computed(() => (this.cero() ? null : cuentaDeLaPieza(this.numero(), this.unidadElegida(), this.unidades())));
+  /** `[ICR.R2d]` Un 0 tecleado con el botón «No hay» a la vista: no tiene cuenta y se dice cómo se dice «no hay». */
+  readonly cero = computed(() => this.conNoHay() && esCeroTecleado(this.cantidad(), this.admiteDecimales()));
+  readonly aviso = computed(() => (this.cero() ? SI_NO_HAY : this.avisaNoValido() ? avisoDeLaCantidad(this.cantidad(), this.admiteDecimales()) : null));
   readonly presentacion = computed(() => (String(this.cantidad() ?? '').trim() ? '' : presentacionDeLaUnidad(this.unidadElegida(), this.unidades()) ?? ''));
   private readonly hayDescripcion = computed(() => !!(this.cuentaAparte() || this.cuenta() || this.presentacion()));
   readonly descripcion = computed(() => [this.describedBy(), this.aviso() ? this.idAviso : null, this.hayDescripcion() ? this.idEquivale : null].filter(Boolean).join(' ') || null);

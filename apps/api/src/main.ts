@@ -1,6 +1,11 @@
 // OTel: DEBE ir PRIMERO de todo (instrumenta al cargar). Inerte sin
 // OTEL_EXPORTER_OTLP_ENDPOINT. Ver apps/api/src/otel.ts (INFRA.2, ADR-043).
 import './otel';
+// `[OPS.ERR.1]` Sentry (contra GlitchTip): va justo despues de OTel y ANTES que Nest, porque
+// instrumenta al cargar. Inerte sin SENTRY_DSN. Estuvo SIN importar de 2026-08 a 2026-12-11:
+// el DSN apuntaba a GlitchTip y no llegaba ni un error (2 eventos en su vida, los de la prueba).
+// La prueba all-exceptions.filter.spec.ts frena si este import se va o se mueve detras de Nest.
+import './instrument';
 import * as dotenv from 'dotenv';
 dotenv.config();
 import { Logger } from '@nestjs/common';

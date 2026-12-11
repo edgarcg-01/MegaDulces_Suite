@@ -69,6 +69,17 @@ export function avisoDeLaCantidad(texto: string | null | undefined, admiteDecima
   return admiteDecimales ? 'Teclea un número con hasta tres decimales.' : 'Teclea un número entero.';
 }
 
+/**
+ * ⭐ `[ICR.R2d]` (D16) **«No hay» se dice con el botón, no con un cero.** Lo que dice la pieza cuando se teclea un 0.
+ * Medido en prod el 2026-12-11: 93 capturas y 14 recuentos en 0, ninguno distinguible de un dedo que se resbaló.
+ */
+export const SI_NO_HAY = 'Si no hay, toca «No hay».';
+
+/** `true` si lo tecleado es un cero que se podría guardar (`0`, `00`, `0.0` en kilos). Puro. */
+export function esCeroTecleado(texto: string | null | undefined, admiteDecimales: boolean): boolean {
+  return numeroDeLaCantidad(texto, admiteDecimales) === 0;
+}
+
 /** La cuenta escrita, para cotejarla con la caja en la mano. */
 export interface CuentaEscrita {
   /** «3 cja × 24 =» */

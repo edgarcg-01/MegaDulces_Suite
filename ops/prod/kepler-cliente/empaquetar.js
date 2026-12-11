@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * `[CC.40]` Empaqueta un script de `ops/prod/kepler-cliente/` en UN `.cjs` que corre con `node` pelón en
- * un contenedor de `md`. Sólo usa `node:net` y `node:fs`: no lleva credenciales ni dependencias.
+ * un contenedor de `md`. No lleva credenciales. `@megadulces/platform-core` se resuelve a
+ * `platform-core-minimo.ts` (sólo el folio y el cliente de Kepler); `pg` va dentro del paquete.
  *
  *   node ops/prod/kepler-cliente/empaquetar.js <entrada.ts> <salida.cjs>
  */
@@ -17,4 +18,6 @@ esbuild.build({
   format: 'cjs',
   outfile: salida,
   logLevel: 'error',
+  alias: { '@megadulces/platform-core': path.join(__dirname, 'platform-core-minimo.ts') },
+  external: ['pg-native'],
 }).then(() => console.log('empaquetado:', salida), (e) => { console.error(e.message); process.exit(1); });

@@ -63,7 +63,7 @@ import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
 // `[ICR.Z1.17]` El código escaneado va a la bitácora (códigos cruzados).
 import { codigoEscaneadoParaLaBitacora } from './sin-nombre/sin-nombre.sql';
-import { derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
+import { cantidadInvalida, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
@@ -547,6 +547,14 @@ export interface SubmitCountDto {
    *    manda 18 esperando reemplazar, y sumarlo daría 36.
    */
   capture_kind?: 'add' | 'replace';
+  /**
+   * ⭐ `[ICR.R2d]` **«No hay»**, dicho con el botón (D16): este producto no está aquí. Viaja con `quantity: 0` y se
+   * guarda como una captura `add` de 0 MARCADA (`scan_log.none_found`), que todos los lectores de la bitácora leen
+   * igual que hoy. Si la persona ya anotó algo de este producto en este anaquel, se rechaza (409
+   * `NO_HAY_CON_LO_ANOTADO`): «no hay» no borra en silencio; se deshace lo anotado. Sin él, un 0 sigue entrando
+   * (teléfono con la versión vieja, un inventario más) y se distingue solo: es el 0 sin marca.
+   */
+  none_found?: boolean;
   /**
    * ⭐ `[ICR.Z1.14]` **Deshacer** la captura con ese `scan_uuid` (sólo una propia). Con esto la
    * llamada no trae cantidad ni producto: escribe una fila `undo` en la bitácora (append-only) y
@@ -1932,6 +1940,8 @@ export class InventoryCountService {
     if (dto.undo_of != null) return (await this.deshacerCaptura(countId, dto)) as never;
     if (dto.capture_kind != null && dto.capture_kind !== 'add' && dto.capture_kind !== 'replace')
       throw new BadRequestException("capture_kind debe ser 'add' o 'replace'");
+    // ⭐ `[ICR.R2d]` «No hay» es una captura que suma 0, marcada: se valida su forma y se normaliza a `add`.
+    if (dto.none_found != null) dto = InventoryCountService.formaDeNoHay(dto);
     if (typeof dto.quantity !== 'number' || dto.quantity < 0)
       throw new BadRequestException('quantity debe ser número >= 0');
     /*
@@ -2616,6 +2626,11 @@ export class InventoryCountService {
       const tipo: 'add' | 'replace' | null = dto.capture_kind ?? null;
       const misPrevias = vivasAntes.get(miLlave) ?? [];
       const miPrevia = misPrevias.length ? InventoryCountService.loPropio(misPrevias).own_total : null;
+      // ⛔ `[ICR.R2d]` «No hay» con algo tuyo ya anotado aquí se contradice: no se suma 0 en silencio ni se borra.
+      if (dto.none_found && miPrevia != null && Number(miPrevia) > 0)
+        throw new ConflictException(
+          cuerpoConCodigo(409, 'Conflict', `Ya anotaste ${Number(miPrevia).toLocaleString('es-MX')} de este producto aquí. Si no hay, deshaz lo anotado.`, 'NO_HAY_CON_LO_ANOTADO'),
+        );
       // Una por identidad ajena (su captura más reciente): con `add` una identidad tiene varias
       // filas y el aviso diría el mismo rack dos veces.
       const ajenas = [...vivasAntes.entries()]
@@ -2686,6 +2701,8 @@ export class InventoryCountService {
           // ⭐ `[ICR.Z1.14]` Qué ES la captura: sin esto el pliegue no distingue «12 y 6 más» de
           //    «12, corregido a 6». NULL = pantalla vieja = reemplaza (lo que siempre fue).
           capture_kind: tipo,
+          // ⭐ `[ICR.R2d]` «No hay», dicho con el botón. Sólo se escribe si vino: lo demás queda en `false` por omisión.
+          ...(dto.none_found ? { none_found: true } : {}),
           // ⭐ `[ICR.Z1.3]` El nivel: atributo, no identidad. Sólo se escribe si vino (pantalla vieja: nada).
           ...(nivelPedido ? { bin_id: nivelPedido } : {}),
           // `[ICR.Z1.3]` La hora real del conteo (del teléfono), para medir «detenido» sin la demora de la red.
@@ -2796,6 +2813,8 @@ export class InventoryCountService {
         capture_mode: capturaModo,
         /** `[ICR.Z1.14]` Lo que quedó guardado: `add` · `replace` (`null` del cliente = `replace`). */
         capture_kind: tipo ?? 'replace',
+        /** `[ICR.R2d]` La captura fue «No hay» (botón), no un número. */
+        none_found: !!dto.none_found,
         /** `[ICR.M3]` Tu propio número anterior en este mismo rack (la suma de lo tuyo vivo). */
         previous_own_qty: miPrevia,
         /** ⭐ `[ICR.Z1.14]` Lo tuyo en este rack y vuelta, ya con esta captura: «llevas 18». */
@@ -3425,6 +3444,19 @@ ${cal.nota}` : cal.nota } : {}),
   }
 
   // Resolución manual de un item (supervisor decide el valor final). (SUPERVISAR)
+  /**
+   * ⛔ `[ICR.R2d]` La cantidad final va en la unidad base de Kepler, y sólo el kilo lleva decimales (la regla del conteo,
+   * `cantidadInvalida`). «2.5 piezas» entraba: la pantalla ya no lo manda (R2c), y aquí tampoco se guarda. Si la unidad
+   * base no se pudo leer, no se adivina: pasa como antes. 400 `FRACCION_EN_UNIDAD_ENTERA`.
+   */
+  private async fraccionEnUnidadEntera(trx: Knex.Transaction, item: { product_id: string; sku: string }, warehouseId: string, finalQty: number): Promise<void> {
+    if (Number.isInteger(finalQty)) return;
+    const { nativa } = await this.unidadesDeConteo(trx, item.product_id, item.sku, warehouseId).catch(() => ({ nativa: null }));
+    const motivo = nativa?.unit ? cantidadInvalida(nativa.unit, finalQty) : null;
+    if (motivo)
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', `${finalQty} en ${nativa?.unit}: sólo los kilos llevan decimales. Escribe un número entero.`, motivo));
+  }
+
   async resolveItem(countId: string, itemId: string, dto: ResolveItemDto): Promise<ResolucionDeRenglon> {
     if (!UUID.test(countId) || !UUID.test(itemId))
       throw new BadRequestException('id inválido');
@@ -3444,6 +3476,9 @@ ${cal.nota}` : cal.nota } : {}),
       const [item] = await this.renglonesConEquivalencia(trx, countId, { itemId });
       if (!item) throw new NotFoundException('Item no encontrado');
       const count = await this.getCountOrThrow(trx, countId);
+
+      // ⛔ `[ICR.R2d]` Sólo el kilo lleva decimales: «2.5 piezas» no se fija a mano.
+      await this.fraccionEnUnidadEntera(trx, item, count.warehouse_id, dto.final_qty);
 
       // ⛔⛔ [IC.F3] CUÁNDO se puede fijar a mano una cantidad final. Decidido por Edgar el
       // 2026-11-26 sobre la auditoría (`docs/MODULOS/inventario-fisico.md` §9d, F3/F4).
@@ -4167,6 +4202,23 @@ ${cal.nota}` : cal.nota } : {}),
    * una lista de `{unidad, cantidad}`, con `capture_kind: 'add'` (una mixta se SUMA a lo anotado, no
    * corrige) y `quantity` = la suma de lo tecleado.
    */
+  /**
+   * ⭐ `[ICR.R2d]` La forma de «No hay»: `none_found` es `true` o `false`; con `true`, la cantidad es 0, sin partes y
+   * sin «Corregir» (`replace`), y la captura queda como `add`. Devuelve el DTO normalizado. Pura.
+   */
+  static formaDeNoHay(dto: SubmitCountDto): SubmitCountDto {
+    if (typeof dto.none_found !== 'boolean')
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', 'none_found es sí o no.', 'NO_HAY_INVALIDO'));
+    if (!dto.none_found) return dto;
+    if (dto.quantity !== 0)
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', '«No hay» va con cantidad 0.', 'NO_HAY_CON_CANTIDAD'));
+    if (dto.partes != null)
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', '«No hay» no lleva partes.', 'NO_HAY_CON_CANTIDAD'));
+    if (dto.capture_kind === 'replace')
+      throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', '«No hay» no corrige: si anotaste algo, deshazlo.', 'NO_HAY_CON_LO_ANOTADO'));
+    return { ...dto, capture_kind: 'add' };
+  }
+
   static validarFormaDeLasPartes(dto: SubmitCountDto): void {
     const partes = dto.partes;
     if (!Array.isArray(partes) || !partes.length)

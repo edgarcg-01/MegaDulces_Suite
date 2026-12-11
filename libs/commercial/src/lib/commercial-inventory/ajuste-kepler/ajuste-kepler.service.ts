@@ -9,7 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import { TenantContextService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 import {
   KEPLER_INVENTORY_ADJUSTMENT_SINK_PORT,
   type AjusteAcuseDto,
@@ -31,12 +31,14 @@ import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente, cuerpoFolioDePrueba } from 
 import { esCuadreACero } from '../cuadre-a-cero';
 import { costosDelInventario, RESOLVEDOR_DEL_COSTO, SIN_COSTO_CONFIABLE } from '../costo-del-inventario';
 import { METODO_13_13 } from '../trece-mas-trece/metodo';
+import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
 import {
   DOCUMENTO_NOMBRE,
   calcularAjusteContraFoto,
   csvDelLote,
   entradaDelEscritor,
   huellaDeLote,
+  UNIDAD_BASE,
   type AjusteCalculado,
   type LoteCalculado,
   type NegativoFueraEntrada,
@@ -111,8 +113,32 @@ interface LoteRow {
   created_at: Date | string;
 }
 
-/** De dónde salieron los negativos de un lote: el libro vivo (se congela), el congelado, ninguno o la foto. */
-export type LibroFuente = 'vivo' | 'congelado' | 'no_medido' | 'foto';
+/**
+ * De dónde salieron los negativos de un lote: el libro vivo (se congela), el congelado, ninguno o la foto.
+ * `al_recontar` (`[ICR.SEG.5]`): el lote del seguimiento, contra lo que Kepler tenía en cada recuento.
+ */
+export type LibroFuente = 'vivo' | 'congelado' | 'no_medido' | 'foto' | 'al_recontar';
+
+/** Un renglón con el recuento del seguimiento del que salió (`[ICR.SEG.5]`); los del cierre no traen origen. */
+type RenglonConOrigen = AjusteRenglon & { recount_id?: string | null };
+
+/**
+ * `[ICR.SEG.5]` Lo que el seguimiento manda a su lote: un producto rectificado por Prevención. Las cantidades van en
+ * la unidad base de Kepler (`unidad`), las mismas en que se guardaron el recuento y lo que Kepler tenía.
+ */
+export interface RectificacionAlLote {
+  recount_id: string;
+  product_id: string | null;
+  sku: string;
+  nombre: string | null;
+  unidad: string;
+  kepler_al_recontar: number;
+  recuento: number;
+  /** `recuento − kepler_al_recontar`, distinto de cero. El signo escoge el documento: + entrada, − salida. */
+  rectificacion: number;
+}
+
+export const SECCION_SEGUIMIENTO = 'seguimiento' as const;
 
 interface RenglonRow {
   renglon: number;
@@ -321,11 +347,14 @@ export class AjusteKeplerService {
     const ids = [...new Set([...items.map((i) => i.product_id), ...negativos.map((n) => n.product_id)].filter((x): x is string => !!x))];
     const cst = await this.costos(trx, f.warehouse_id, ids);
 
+    // `[ICR.AJ.U1]` El renglón dice su unidad: la del conteo si la trae, si no la base de la ficha de Kepler de la sucursal.
+    // El 13+13 no llena unit_label: sin esto, los 1,589 renglones de Abastos se guardaron como «unidad base Kepler».
+    const ficha = await unidadBaseDeLaFicha(trx, [...items.filter((i) => !i.unidad?.trim()).map((i) => i.sku), ...negativos.map((n) => n.sku)], f.kepler_code);
     const folio: RenglonFolioEntrada[] = items.map((i) => {
       const c = i.product_id ? cst.get(i.product_id) : undefined;
       const n = porSku.get(String(i.sku ?? '').trim());
       return {
-        product_id: i.product_id, sku: String(i.sku ?? ''), nombre: i.nombre, unidad: i.unidad,
+        product_id: i.product_id, sku: String(i.sku ?? ''), nombre: i.nombre, unidad: i.unidad?.trim() || ficha.get(String(i.sku ?? '').trim()) || null,
         foto: numOrNull(i.foto), contado: numOrNull(i.contado), no_comparable: !!i.no_comparable,
         libro_al_generar: n ? n.libro : null, costo_folio: numOrNull(i.costo_folio),
         costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null,
@@ -338,7 +367,7 @@ export class AjusteKeplerService {
       .filter((n) => !enFolio.has(n.sku.trim()))
       .map((n) => {
         const c = cst.get(n.product_id);
-        return { product_id: n.product_id || null, sku: n.sku, nombre: n.nombre, libro_al_generar: n.libro,
+        return { product_id: n.product_id || null, sku: n.sku, nombre: n.nombre, libro_al_generar: n.libro, unidad: ficha.get(n.sku.trim()) ?? null,
           costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null };
       });
     // Manda el cierre (adjustment_qty) si el folio se cerró con la regla del cuadre a cero: es total y
@@ -358,14 +387,28 @@ export class AjusteKeplerService {
     return { calc, libroMedido, libroFuente, filtroPorAccion };
   }
 
+  /**
+   * Los lotes del CIERRE de un folio. ⛔ Los del seguimiento (`[ICR.SEG.5]`) no son del cálculo: sin este filtro,
+   * `generar` los borraría por «ya no estar en el cálculo» y el escritor se negaría a escribir el folio.
+   */
   private async lotesGuardados(trx: Knex.Transaction, countId: string): Promise<LoteRow[]> {
-    return trx(L).where({ count_id: countId }).orderBy('created_at', 'asc') as unknown as Promise<LoteRow[]>;
+    return trx(L).where({ count_id: countId }).whereNot('seccion', SECCION_SEGUIMIENTO).orderBy('created_at', 'asc') as unknown as Promise<LoteRow[]>;
   }
 
   private async renglonesDe(trx: Knex.Transaction, loteId: string): Promise<AjusteRenglon[]> {
     const rows = (await trx(R).where({ batch_id: loteId }).orderBy('renglon', 'asc')) as RenglonRow[];
+    // `[ICR.AJ.U1]` Lo guardado antes con el rótulo «unidad base Kepler» se LEE con la unidad de la ficha; el renglón
+    // no se edita (un lote exportado está congelado, ley 3) y la huella no incluye la unidad.
+    let ficha = new Map<string, string>();
+    if (rows.some((r) => r.unidad === UNIDAD_BASE)) {
+      const kc = (await trx(`${L} as l`).join('commercial.inventory_counts as c', 'c.id', 'l.count_id')
+        .join('commercial.warehouses as w', 'w.id', 'c.warehouse_id').where('l.id', loteId)
+        .first(trx.raw('btrim(w.kepler_code) AS kc'))) as { kc: string | null } | undefined;
+      ficha = await unidadBaseDeLaFicha(trx, rows.filter((r) => r.unidad === UNIDAD_BASE).map((r) => r.sku), kc?.kc);
+    }
     return rows.map((r) => ({
-      renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre, unidad: r.unidad, caso: r.caso,
+      renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre,
+      unidad: r.unidad === UNIDAD_BASE ? ficha.get(String(r.sku).trim()) ?? r.unidad : r.unidad, caso: r.caso,
       foto: numOrNull(r.foto), contado: numOrNull(r.contado), libro_al_generar: numOrNull(r.libro_al_generar),
       fuente_cantidad: r.fuente_cantidad, cantidad: Number(r.cantidad), costo_unitario: numOrNull(r.costo_unitario),
       costo_fuente: r.costo_fuente, costo_veredicto: r.costo_veredicto, importe_sin_iva: numOrNull(r.importe_sin_iva),
@@ -437,6 +480,10 @@ export class AjusteKeplerService {
       ? await this.calcular(trx, f)
       : { calc: null, libroMedido: false, filtroPorAccion: false };
     const guardados = await this.lotesGuardados(trx, f.id);
+    // `[ICR.SEG.7]` Los lotes del seguimiento van aparte: no cuentan en el bruto, el neto ni en «falta» del cierre.
+    const delSeguimiento = (await trx(L).where({ count_id: f.id, seccion: SECCION_SEGUIMIENTO }).orderBy('created_at')) as LoteRow[];
+    const seguimiento: AjusteLote[] = [];
+    for (const l of delSeguimiento) seguimiento.push(this.aLote(l, null, await this.renglonesDe(trx, l.id)));
     const lotes: AjusteLote[] = [];
     for (const l of guardados) lotes.push(this.aLote(l, calc, await this.renglonesDe(trx, l.id)));
     if (calc) {
@@ -485,7 +532,7 @@ export class AjusteKeplerService {
       fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
       siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido,
       bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
-      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, bloqueos: calc?.bloqueos ?? [],
+      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, seguimiento, bloqueos: calc?.bloqueos ?? [],
       se_resuelve_capturando: calc?.por_capturar ?? [],
       fuente_del_ajuste: f.fuente_del_ajuste ?? 'calculo',
       control_difiere: calc?.control_difiere ?? [],
@@ -596,14 +643,109 @@ export class AjusteKeplerService {
     return row.id;
   }
 
-  private async insertarRenglones(trx: Knex.Transaction, tenantId: string, loteId: string, rs: readonly AjusteRenglon[], uid: string): Promise<void> {
+  private async insertarRenglones(trx: Knex.Transaction, tenantId: string, loteId: string, rs: readonly RenglonConOrigen[], uid: string): Promise<void> {
     if (!rs.length) return;
     await trx(R).insert(rs.map((r) => ({
+      ...(r.recount_id ? { recount_id: r.recount_id } : {}),
       tenant_id: tenantId, batch_id: loteId, renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre,
       unidad: r.unidad, caso: r.caso, foto: r.foto, contado: r.contado, libro_al_generar: r.libro_al_generar,
       fuente_cantidad: r.fuente_cantidad, cantidad: r.cantidad, costo_unitario: r.costo_unitario, costo_fuente: r.costo_fuente,
       costo_veredicto: r.costo_veredicto, importe_sin_iva: r.importe_sin_iva, created_by: uid, updated_by: uid,
     })));
+  }
+
+  // ── `[ICR.SEG.5]` El lote del seguimiento ───────────────────────────────────────────────────────────────
+
+  /**
+   * **Sumar una rectificación al lote abierto del seguimiento** (entrada si sobra, salida si falta). Si no hay lote
+   * abierto de ese documento, nace; si lo hay, el renglón se agrega y el lote se recalcula (huella, totales, fecha del
+   * día). Corre en la transacción de quien rectifica: el recuento y el renglón se escriben juntos o ninguno.
+   * ⛔ El costo es el del resolvedor único; sin costo confiable, el renglón va sin importe y se declara (nunca $0).
+   */
+  async sumarAlSeguimiento(trx: Knex.Transaction, countId: string, r: RectificacionAlLote, uid: string): Promise<{ lote_id: string; documento: AjusteDocumento }> {
+    if (!Number.isFinite(r.rectificacion) || r.rectificacion === 0) throw new BadRequestException('Cuadra: no hay qué rectificar.');
+    if (!r.unidad?.trim()) throw new ConflictException('Sin la unidad base de Kepler no se rectifica.');
+    const f = await this.leerFolio(trx, countId);
+    this.negarSiEsPrueba(f);
+    const documento: AjusteDocumento = r.rectificacion > 0 ? 'N-A-30' : 'N-D-30';
+    // Dos rectificaciones a la vez del mismo folio y documento no abren dos lotes ni chocan en el número de renglón.
+    await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-seguimiento:${countId}:${documento}`]);
+    const costo = r.product_id ? (await this.costos(trx, f.warehouse_id, [r.product_id])).get(r.product_id) ?? null : null;
+    const cantidad = Math.round(Math.abs(r.rectificacion) * 1e4) / 1e4;
+    const renglon: RenglonConOrigen = {
+      renglon: 1, product_id: r.product_id, sku: r.sku, nombre: r.nombre, unidad: r.unidad,
+      caso: r.rectificacion > 0 ? 'sobrante' : 'faltante',
+      foto: r.kepler_al_recontar, contado: r.recuento, libro_al_generar: null,
+      fuente_cantidad: 'recuento_menos_kepler_al_recontar', cantidad,
+      costo_unitario: costo?.costo ?? null, costo_fuente: costo?.fuente ?? null,
+      costo_veredicto: costo?.veredicto ?? (r.product_id ? null : `${SIN_COSTO_CONFIABLE}: el producto no está en el catálogo`),
+      importe_sin_iva: costo?.costo != null ? Math.round(cantidad * costo.costo * 100) / 100 : null,
+      recount_id: r.recount_id,
+    };
+    const abierto = (await trx(L).where({ count_id: countId, seccion: SECCION_SEGUIMIENTO, documento, estado: 'generado' })
+      .whereNull('contraajuste_de').forUpdate().first()) as LoteRow | undefined;
+    const hoy = todayMx();
+    if (!abierto) {
+      const id = await this.insertarLote(trx, { ...f, fecha_documento: hoy }, this.loteDelSeguimiento(documento, hoy, [renglon]), uid, { libro_fuente: 'al_recontar' });
+      return { lote_id: id, documento };
+    }
+    const rs = await this.renglonesDe(trx, abierto.id);
+    renglon.renglon = rs.reduce((m, x) => Math.max(m, x.renglon), 0) + 1;
+    await this.insertarRenglones(trx, f.tenant_id, abierto.id, [renglon], uid);
+    await this.rehacerLoteDelSeguimiento(trx, abierto.id, documento, uid);
+    return { lote_id: abierto.id, documento };
+  }
+
+  /**
+   * **Quitar la rectificación de un recuento** de su lote, mientras el lote no haya salido a Kepler. El lote se
+   * renumera y se recalcula; si se queda sin renglones, se borra (nunca salió). Quien llama ya soltó el recuento.
+   * ⛔ Lo que ya salió no se quita: se corrige con contraajuste (ley 3).
+   */
+  async quitarDelSeguimiento(trx: Knex.Transaction, countId: string, recountId: string, uid: string): Promise<{ lote_id: string; lote_borrado: boolean }> {
+    const fila = (await trx(`${R} as r`).join(`${L} as l`, 'l.id', 'r.batch_id')
+      .where({ 'r.recount_id': recountId, 'l.count_id': countId, 'l.seccion': SECCION_SEGUIMIENTO })
+      .first('l.id', 'l.documento')) as { id: string; documento: AjusteDocumento } | undefined;
+    if (!fila) throw new NotFoundException('Esa rectificación no está en ningún lote.');
+    await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-seguimiento:${countId}:${fila.documento}`]);
+    const lote = (await trx(L).where({ id: fila.id }).forUpdate().first('estado', 'kepler_folio')) as { estado: string; kepler_folio: string | null };
+    if (lote.estado !== 'generado')
+      throw new ConflictException(`Esa rectificación ya salió a Kepler${lote.kepler_folio ? ` (${lote.kepler_folio})` : ''}: se corrige con contraajuste, no se quita.`);
+    await trx(R).where({ batch_id: fila.id, recount_id: recountId }).del();
+    const borrado = await this.rehacerLoteDelSeguimiento(trx, fila.id, fila.documento, uid);
+    return { lote_id: fila.id, lote_borrado: borrado };
+  }
+
+  /** El lote del seguimiento armado con sus renglones: huella con la fecha del día y los totales de siempre. */
+  private loteDelSeguimiento(documento: AjusteDocumento, hoy: string, rs: readonly AjusteRenglon[]): LoteCalculado {
+    return {
+      seccion: SECCION_SEGUIMIENTO, documento, renglones: [...rs],
+      huella: huellaDeLote(SECCION_SEGUIMIENTO, documento, hoy, rs),
+      cantidad_total: Math.round(rs.reduce((s, x) => s + x.cantidad, 0) * 1e4) / 1e4,
+      importe_sin_iva: Math.round(rs.reduce((s, x) => s + (x.importe_sin_iva ?? 0), 0) * 100) / 100,
+      renglones_sin_costo: rs.filter((x) => x.costo_unitario == null).length,
+    };
+  }
+
+  /** Renumera y recalcula el lote abierto del seguimiento; sin renglones, lo borra. Devuelve si lo borró. */
+  private async rehacerLoteDelSeguimiento(trx: Knex.Transaction, loteId: string, documento: AjusteDocumento, uid: string): Promise<boolean> {
+    // En dos pasos: la llave (lote, renglón) no admite correr los números en un solo UPDATE.
+    await trx.raw(`UPDATE ${R} SET renglon = -renglon WHERE batch_id = ?`, [loteId]);
+    await trx.raw(
+      `UPDATE ${R} r SET renglon = o.n
+         FROM (SELECT id, row_number() OVER (ORDER BY -renglon) AS n FROM ${R} WHERE batch_id = ?) o
+        WHERE r.id = o.id`, [loteId]);
+    const rs = await this.renglonesDe(trx, loteId);
+    if (!rs.length) {
+      await trx(L).where({ id: loteId, estado: 'generado' }).del();
+      return true;
+    }
+    const hoy = todayMx();
+    const c = this.loteDelSeguimiento(documento, hoy, rs);
+    await trx(L).where({ id: loteId }).update({
+      fecha_documento: hoy, huella: c.huella, renglones: rs.length, cantidad_total: c.cantidad_total,
+      importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo, updated_at: trx.fn.now(), updated_by: uid,
+    });
+    return false;
   }
 
   private async loteDelFolio(trx: Knex.Transaction, countId: string, loteId: string): Promise<LoteRow> {
@@ -633,6 +775,20 @@ export class AjusteKeplerService {
           throw new ConflictException(`El lote ${l.documento} ya está «${l.estado}» (exportado ${iso(l.exportado_at)}): no se vuelve a exportar. Para corregirlo, contraajuste.`);
         }
         copia = `COPIA — este lote YA se exportó el ${iso(l.exportado_at)}${l.kepler_folio ? ` y se capturó en Kepler con el folio ${l.kepler_folio}` : ''}. NO lo captures de nuevo.`;
+      } else if (l.seccion === SECCION_SEGUIMIENTO) {
+        // `[ICR.SEG.7]` El lote del seguimiento no sale del cálculo del cierre: su verdad son sus renglones. Exportarlo lo
+        // congela (el disparador ya no deja tocar sus renglones; la siguiente rectificación abre otro lote) y le pone la
+        // fecha del día en que sale (DS12). El candado es el de quien rectifica: nadie suma un renglón a medio exportar.
+        await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-seguimiento:${countId}:${l.documento}`]);
+        const rs0 = await this.renglonesDe(trx, l.id);
+        if (!rs0.length) throw new ConflictException('El lote del seguimiento no tiene renglones: no hay nada que exportar.');
+        const hoy = todayMx();
+        const c = this.loteDelSeguimiento(l.documento, hoy, rs0);
+        await trx(L).where({ id: l.id }).update({
+          estado: 'exportado', via: 'archivo', exportado_at: trx.fn.now(), exportado_por: uid, fecha_documento: hoy, huella: c.huella,
+          renglones: rs0.length, cantidad_total: c.cantidad_total, importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
+          updated_at: trx.fn.now(), updated_by: uid,
+        });
       } else {
         if (l.contraajuste_de == null) {
           const { calc } = await this.calcular(trx, f);

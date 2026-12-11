@@ -4884,7 +4884,14 @@ export class FinanzasCajaGeneralComponent implements OnInit, OnDestroy {
     if (!fecha) return null;
     const t = Date.parse(`${String(fecha).slice(0, 10)}T12:00:00`);
     if (Number.isNaN(t)) return null;
-    const dias = Math.floor((Date.now() - t) / 86_400_000);
+    // `[AUD.2026-12-11]` Mediodía contra MEDIODÍA, no contra el instante. Comparando con
+    // `Date.now()` un gasto de ayer daba 0 —y por lo tanto `null`, o sea nada en pantalla—
+    // hasta el mediodía de hoy, que contradice lo que promete el párrafo de arriba: `null`
+    // es para el MISMO día. `Math.round` y no `floor` porque un día de cambio de horario
+    // trae 23 o 25 horas, y ahí `floor` volvería a restar uno.
+    const hoy = new Date();
+    hoy.setHours(12, 0, 0, 0);
+    const dias = Math.round((hoy.getTime() - t) / 86_400_000);
     return dias > 0 ? dias : null;
   }
   // `[CGP-V.7]` Para lo que puede no haberse medido: dice «sin medir» en vez de $0.00.

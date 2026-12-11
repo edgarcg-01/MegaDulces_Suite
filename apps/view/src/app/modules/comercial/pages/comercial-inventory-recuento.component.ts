@@ -6,9 +6,9 @@ import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
-import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
+import { TreceMasTreceApi, type FolioDondeRecuento, type HacerRecuento13, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
 import { CantidadContadaComponent } from '../components/cantidad-contada.component';
-import { unidadParaEnviar } from '../components/cantidad-contada.logic';
+import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
   unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
@@ -103,7 +103,8 @@ import {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num"
                                   [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
-                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error" />
+                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
+                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()" />
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -390,7 +391,7 @@ export class ComercialInventoryRecuentoComponent {
     const t = this.tarea();
     const id = this.folioId();
     if (!t || !id || this.enviando()) return;
-    let dto: { cantidad?: number; encontrado?: number; unidad?: string; vistos?: ReturnType<typeof vistosParaEnviar> };
+    let dto: HacerRecuento13;
     if (t.pide === 'vistos') {
       // `[EA.1.5]` Un producto elegido con su cantidad, sin tocar «Anotar», se anota aquí: antes se tiraba en silencio.
       const pendiente = this.elegido();
@@ -412,7 +413,12 @@ export class ComercialInventoryRecuentoComponent {
     } else {
       const { valor, error } = leerCantidad(this.cantidad());
       if (valor === null) {
-        this.error.set(error ?? 'Escribe cuántas hay (0 si no hay ninguna).');
+        this.error.set(error ?? 'Escribe cuántas hay, o toca «No hay».');
+        this.campo?.enfocar();
+        return;
+      }
+      // ⛔ `[ICR.R2d]` (D16) Un 0 tecleado no se manda: «no hay» se dice con su botón. La pieza ya dice cómo.
+      if (esCeroTecleado(String(valor), false)) {
         this.campo?.enfocar();
         return;
       }
@@ -421,10 +427,23 @@ export class ComercialInventoryRecuentoComponent {
       const unidad = unidadParaEnviar(this.unidad(), this.unidades());
       if (unidad) dto = { ...dto, unidad };
     }
+    this.enviar(id, t.tarea_id, dto);
+  }
+
+  /** ⭐ `[ICR.R2d]` (D16) «No hay»: la tarea queda hecha con 0 y con su marca. No en el barrido (pide «vistos»). */
+  noHay(): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    if (!t || !id || this.enviando() || t.pide === 'vistos') return;
+    this.enviar(id, t.tarea_id, { none_found: true });
+  }
+
+  /** ⛔ Idempotencia visual: `enviando` se prende ANTES de la llamada; un doble toque no envía dos veces. */
+  private enviar(id: string, tareaId: string, dto: HacerRecuento13): void {
     this.enviando.set(true);
     this.error.set(null);
     this.api
-      .hacer(id, t.tarea_id, dto)
+      .hacer(id, tareaId, dto)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (h) => {
