@@ -100,6 +100,10 @@ export { CashbookService, type UsuarioDelLibro } from './lib/cashbook/cashbook.s
 export { CashbookController } from './lib/cashbook/cashbook.controller';
 export { CashbookCaosCarril } from './lib/cashbook/cashbook-caos.carril';
 export { CashbookVentanillaService } from './lib/cashbook/cashbook-ventanilla.service';
+// `[CAH.1.2]` La ÚNICA regla de `reglas.ts` que sale del barril, y por la razón que el comentario
+// de arriba da al revés: su nombre NO es genérico. La necesita el orquestador de caja de ahorro,
+// que vive en `apps/api` porque los límites de Nx prohíben que `hr` y `finance` se vean.
+export { semanaDeCajaDeAhorro, type Contexto, type Propuesta } from './lib/cashbook/reglas';
 export * from './lib/supplier-payment-accounts/finance-supplier-payment-accounts.module';
 export * from './lib/supplier-payment-accounts/supplier-payment-accounts.service';
 // `[GP.R.3]` Cerrar el resto de centavos de un cliente con el Ajuste Abono `U-A-30` (y declarar el insoluto del SAT).

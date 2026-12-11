@@ -138,6 +138,9 @@ import { InvoiceIssuerBindingModule } from './composition/invoice-issuer.binding
 import { OrderFulfillmentBindingModule } from './composition/order-fulfillment.binding.module';
 import { CustomerProvisioningBindingModule } from './composition/customer-provisioning.binding.module';
 import { KeplerConsolidadoModule } from './modules/kepler-consolidado/kepler-consolidado.module';
+// `[CAH.1.2]` Caja de ahorro: vive en la app porque necesita `hr` y `finance`, que los límites de Nx
+// no dejan verse entre sí.
+import { CajaDeAhorroModule } from './modules/caja-de-ahorro/caja-de-ahorro.module';
 import { StoreModule } from './modules/store/store.module';
 import { KpModule } from './modules/kp/kp.module';
 import { CatalogoInternoModule } from './modules/catalogo-interno/catalogo-interno.module';
@@ -507,6 +510,7 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
     // Consolidación de ventas Kepler (polling inteligente sobre kepler_consolidado).
     // Null-safe: inerte si DATABASE_URL_KEPLER_CONSOLIDADO no está seteado.
     KeplerConsolidadoModule,
+    CajaDeAhorroModule,
     // Proyecto Tienda (TDA) — monitor de tickets de venta en vivo (WS /store).
     StoreModule,
     // Verificador de precios de mostrador (KP) — rutas públicas read-only sobre

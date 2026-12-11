@@ -154,6 +154,20 @@ export enum Permission {
   HR_EXPEDIENTE_VER = 'HR_EXPEDIENTE_VER',
   HR_EXPEDIENTE_GESTIONAR = 'HR_EXPEDIENTE_GESTIONAR',
 
+  // Módulo: RH / Caja de ahorro — frente CAH, `[CAH.1.2]`. **DOS llaves, no una**, y la razón está
+  // medida en este mismo repo: `[NE.2.6]` quedó desplegado en prod y sin poder producir una fila
+  // porque UNA sola clave gateaba los cinco verbos y esperaba a una pantalla que esperaba a la API.
+  // ⭐ `VER` sólo LEE lo que se asentaría (derivado del ODS): no escribe nada, así que se reparte
+  // de una vez a los cuatro papeles que D4 nombra (tesorería, RH, contabilidad, dirección).
+  // ⭐ `ASENTAR` escribe en el libro. El asiento es DERIVADO del recibo —no se promedia, no se
+  // elige, y repetirlo no duplica (índice único de `cashbook.entries`)— y la semana entra entera o
+  // no entra. Se reparte a **tesorería**, que es quien D4 (firmada el 2026-12-11) dice que aplica
+  // la semana; medido en prod ese día: 2 personas vivas, y ya tiene las tres claves del libro.
+  // ⚠️ Deuda con nombre, declarada y no tapada: todavía NO existe el acto que revierte una semana
+  // asentada (`[CAH.1.3]`). Hasta que exista, deshacer exige un reverso a mano en el libro.
+  HR_CAJA_AHORRO_VER = 'HR_CAJA_AHORRO_VER',
+  HR_CAJA_AHORRO_ASENTAR = 'HR_CAJA_AHORRO_ASENTAR',
+
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume
   // (`/api/kp/*`, `/api/sucursales`) son `@Public()` porque también los lee el kiosco sin
