@@ -302,6 +302,12 @@ export interface HacerRecuento13Dto {
    * No aplica al barrido (`vistos`), que se anota en la unidad del producto.
    */
   unidad?: string;
+  /**
+   * ⭐ `[ICR.R2d]` **«No hay»**, dicho con el botón (D16): la cantidad (o lo encontrado) es 0 y queda MARCADA
+   * (`inventory_count_recounts.none_found`). Sin unidad ni número (o con 0). No aplica al barrido. Sin él, un 0
+   * tecleado sigue entrando un inventario más (teléfono viejo) y se distingue solo: es el 0 sin marca.
+   */
+  none_found?: boolean;
 }
 
 export interface Hecho13 {
@@ -735,11 +741,16 @@ export class Recuento13Service {
       const ahora: Date = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t;
       const hecha = { status: 'hecha', recounted_by: uid, recounted_at: ahora, updated_at: ahora, updated_by: uid };
       const tipo = fila.list as TipoTarea;
+      // ⭐ `[ICR.R2d]` «No hay»: la forma se valida antes de tocar el modelo; el número es 0 y la unidad no importa.
+      const noHay = formaDeNoHayEnRecuento(dto, tipo);
+      const marca = noHay ? { none_found: true } : {};
       try {
         if (tipo === 'busqueda') {
-          const { n, sello } = await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.encontrado, 'encontrado'), dto.unidad);
+          const { n, sello } = noHay
+            ? await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, 0, undefined)
+            : await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.encontrado, 'encontrado'), dto.unidad);
           r.folio.buscar(uid, idModelo, n);
-          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello });
+          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello, ...marca });
         } else if (tipo === 'barrido') {
           const vistos = this.vistosDelBarrido(dto.vistos, fila.aisle_id, a.anaquelDeNivel, l.items);
           r.folio.barrer(uid, idModelo, vistos.map((v) => ({ nivel: v.bin_id, sku: v.item_id, cantidad: v.cantidad })));
@@ -762,7 +773,9 @@ export class Recuento13Service {
               })),
             );
         } else {
-          const convertida = await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.cantidad, 'cantidad'), dto.unidad);
+          const convertida = noHay
+            ? await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, 0, undefined)
+            : await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.cantidad, 'cantidad'), dto.unidad);
           const sello = convertida.sello;
           let n = convertida.n;
           // `[ICR.13+13.TIENDA]` Lo que se anotó es la tienda; la bodega (precaptura) se suma aquí.
@@ -773,7 +786,9 @@ export class Recuento13Service {
             this.logger.log(`[ICR.13+13.TIENDA] folio ${countId}: tercer conteo ${tareaId} = tienda ${tienda} + bodega ${bodega} = ${n}.`);
           }
           r.folio.recontar(uid, idModelo, n, a.minuto(ahora));
-          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello });
+          // `[ICR.R2d]` En «tercero sólo tienda», «no hay» es de la tienda: la cantidad guardada lleva la bodega, y la marca
+          // dice lo que la persona vio.
+          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello, ...marca });
         }
       } catch (e) {
         if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
@@ -1813,6 +1828,20 @@ export function paradasEnOrden(filas: readonly LugarLeido13[]): Parada13[] {
       return etiqueta(x).localeCompare(etiqueta(y), 'es', { numeric: true }) || (num(x.nivel) ?? 0) - (num(y.nivel) ?? 0);
     })
     .map((f) => ({ anaquel: f.anaquel, nivel: num(f.nivel), ubicacion: f.bin_id ? f.ubicacion : null, zona: f.zona, por: f.por }));
+}
+
+/**
+ * ⭐ `[ICR.R2d]` La forma de «No hay» en un recuento: `none_found` es sí o no; con sí, sin número distinto de 0, sin
+ * unidad que convertir y nunca en el barrido (ahí se dice nivel por nivel lo que se vio). `true` = es «No hay». Pura.
+ */
+export function formaDeNoHayEnRecuento(dto: HacerRecuento13Dto, tipo: string): boolean {
+  if (dto.none_found == null || dto.none_found === false) return false;
+  if (dto.none_found !== true) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'NO_HAY_INVALIDO', message: 'none_found es sí o no.' });
+  if (tipo === 'barrido') throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'NO_HAY_EN_BARRIDO', message: 'En el barrido se anota nivel por nivel lo que se vio.' });
+  const otro = [dto.cantidad, dto.encontrado].find((v) => v != null && v !== 0);
+  if (otro != null || dto.vistos != null)
+    throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'NO_HAY_CON_CANTIDAD', message: '«No hay» va sin cantidad (o con 0).' });
+  return true;
 }
 
 /** Un número que el modelo validará (entero ≥ 0); aquí sólo que venga. */
