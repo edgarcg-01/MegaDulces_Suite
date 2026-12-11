@@ -114,6 +114,38 @@ export function dobleToque(
   return candidatas[0] ?? null;
 }
 
+/**
+ * ⛔ `[ICR.R2d]` D18 — **¿Ahora en otra unidad?** La última captura viva de esta persona, del mismo
+ * producto, en el mismo anaquel, vuelta y NIVEL, si su unidad es distinta de la que se va a anotar.
+ * La pantalla pregunta con un toque («¿2 cajas?» · «Sí, 2 cajas» / «No, 2 piezas»). `null` = nada que preguntar.
+ * Medido: el mismo renglón y la misma persona en dos unidades, Yurécuaro 104 y La Piedad 32.
+ * No pregunta: sin unidad, la mixta, «No hay», ni lo deshecho o reemplazado.
+ */
+export function otraUnidadQueAntes(
+  capturas: readonly CapturaPropia[],
+  nueva: CapturaPorHacer & { bin_id?: string | null },
+): CapturaPropia | null {
+  const unidad = unidadComparable(nueva.unit);
+  if (!unidad) return null;
+  const orden = capturas
+    .filter((c) => mismaIdentidad(c, nueva) && (c.bin_id ?? null) === (nueva.bin_id ?? null))
+    .sort((a, b) => a.ts - b.ts);
+  let vivas: CapturaPropia[] = [];
+  for (const c of orden) {
+    if (c.deshecha) continue;
+    vivas = c.tipo === 'replace' ? [c] : [...vivas, c];
+  }
+  const previa = [...vivas].reverse().find((c) => !c.noHay && !!unidadComparable(c.unit) && c.cantidad > 0);
+  if (!previa) return null;
+  return unidadComparable(previa.unit) === unidad ? null : previa;
+}
+
+/** La unidad para comparar: mayúsculas, sin espacios; la mixta no es una unidad. */
+function unidadComparable(u: string | null | undefined): string | null {
+  const t = (u ?? '').trim().toUpperCase();
+  return t && t !== 'MIXTA' ? t : null;
+}
+
 /** Mayúsculas y sin espacios, guiones ni puntos: lo que la etiqueta dice, no cómo se tecleó. */
 function normal(codigo: string): string {
   return codigo.toUpperCase().replace(/[\s\-_.·]/g, '');
