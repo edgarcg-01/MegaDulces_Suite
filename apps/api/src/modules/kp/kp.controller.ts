@@ -1,4 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Public, ZodValidationPipe } from '@megadulces/platform-core';
 import {
   type SucursalVerificador, type VerificadorPrecioResponse, type VerificadorSnapshot,
@@ -68,6 +69,15 @@ export class KpController {
    * Todo el catálogo con precios por unidad (fuente del verificador offline).
    * GET /api/kp/precios-todos?sucursal=01
    */
+  /**
+   * `[OPS.KP.1]` Tope propio: **20 descargas cada 10 min por IP**. Es público y trae el catálogo
+   * entero (3.1 MB, 3.5 s de base, medido desde internet el 2026-12-10); con el tope general
+   * (200/min) cualquiera de afuera podía bajarlo 200 veces por minuto y cargar la base a propósito.
+   * Un equipo legítimo lo baja una vez cada 12 h (`SNAPSHOT_TTL_MS` del verificador; el checador
+   * del vendedor, a mano), y si choca con el tope sigue con la copia que ya tiene.
+   * Va en el tier `long`, que es uno de los que el servidor LEE (ver `dictado-throttle.spec.ts`).
+   */
+  @Throttle({ long: { limit: 20, ttl: 600_000 } })
   @Public()
   @Get('precios-todos')
   getPreciosTodos(@Query(new ZodValidationPipe(VerificadorPreciosTodosQuery)) query: PreciosTodosQuery): Promise<VerificadorSnapshot> {
