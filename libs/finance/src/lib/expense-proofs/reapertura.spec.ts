@@ -1,7 +1,8 @@
 import {
-  HORAS_VISIBLE_TRAS_RECHAZO, puedeAutorizarReapertura, puedePedirReapertura, siguemVisible, sqlRechazoSigueVisible,
-  type ValeParaReabrir,
+  HORAS_VISIBLE_TRAS_RECHAZO, puedeAutorizarReapertura, puedePedirReapertura, siguemVisible, sqlDevueltoPideAlgo,
+  sqlRechazoSigueVisible, type ValeParaReabrir,
 } from './reapertura';
+import { sqlEsCancelada } from '@megadulces/contracts';
 
 /**
  * `[GX.29]` Estas reglas deciden **quién puede tocar dinero ya aprobado**. Si una se afloja,
@@ -123,8 +124,20 @@ describe('[GX.29] el rechazo se oculta a las 24 h', () => {
 describe('[GX.94] el rechazo en «Mis gastos» se queda hasta que deja de pedir algo', () => {
   const sql = sqlRechazoSigueVisible('finance.v_expense_proofs');
 
-  it('no depende del reloj', () => {
-    expect(sql).not.toMatch(/interval|now\(\)/);
+  it('el devuelto no depende del reloj', () => {
+    expect(sqlDevueltoPideAlgo('finance.v_expense_proofs')).not.toMatch(/interval|now\(\)/);
+    // `[PGP.122.23]` El único reloj es el de la cancelada (cerrada), y va DENTRO de su rama.
+    expect((sql.match(/now\(\)/g) || []).length).toBe(1);
+    expect(sql).toMatch(/~ '\^\(Cancelada por quien la pidió\|[^']*\):'\) AND finance\.v_expense_proofs\.validated_at > now\(\) - interval '30 days'/);
+  });
+
+  it('[PGP.122.23] la cancelada no cae en la regla del devuelto (no se queda en «Te toca»)', () => {
+    expect(sql).toContain(`OR (NOT ${sqlEsCancelada('finance.v_expense_proofs.motivo_rechazo')} AND (`);
+  });
+
+  it('[PGP.122.23] la cancelada se reconoce por el MOTIVO, no por kepler_request_status (el rechazo normal también lo deja en cancelled)', () => {
+    expect(sql).not.toContain('kepler_request_status');
+    expect(sqlEsCancelada('m')).toContain('Cancelada en Kepler desde la Suite');
   });
 
   it('se va si hay OTRO vale vivo del mismo folio y sucursal', () => {

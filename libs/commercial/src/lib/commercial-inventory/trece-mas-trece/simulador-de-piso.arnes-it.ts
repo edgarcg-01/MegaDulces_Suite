@@ -81,6 +81,14 @@ export interface Escenario {
    * que el reparto tiene que ser EL MISMO que contando en piezas. Sin esto, todo se teclea en la unidad de Kepler.
    */
   enCajasDe?: number;
+  /**
+   * `[ICR.13+13.RC]` Desde el 2026-12-07 el recuento completo de quien contó poco lo ORDENA el supervisor (un folio
+   * nuevo nace con `recuento_completo_automatico: 0`). Los escenarios y sus respuestas se escribieron con la regla
+   * vieja (automática), así que el simulador abre con ella salvo que el escenario pida la nueva con `false`. La regla
+   * nueva la prueban `recuento-completo.it.spec.ts`, `modelo.spec.ts` y `plan-b.spec.ts`. ⛔ Deuda con nombre:
+   * `[ICR.13+13.RC.2]` pasar las respuestas del catálogo a la regla nueva.
+   */
+  recuentoCompletoAutomatico?: boolean;
 }
 
 /** Lo que mandó un teléfono (regla 1: lo enviado = lo aceptado + lo rechazado con su motivo). */
@@ -446,6 +454,9 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
     );
     if (abierto.error) throw new Error(`no se pudo abrir el folio 13+13: ${abierto.error.status} ${abierto.error.codigo} ${abierto.error.mensaje}`);
     folio = (abierto.ok as any).id as string;
+    if (esc.recuentoCompletoAutomatico !== false) {
+      await knex.raw(`UPDATE commercial.inventory_counts SET method_params = jsonb_set(method_params::jsonb, '{parametros,recuento_completo_automatico}', '1') WHERE id = ?`, [folio]);
+    }
     for (const [rol, ps] of [['counter', contadores], ['recounter', recontadores], ['supervisor', supervisores]] as const) {
       const r = await llamar('equipo', () => conteo('cap').setAssignments(folio, rol, ps.map((p) => usuario[p])));
       if (r.error) throw new Error(`no se pudo asignar ${rol}: ${r.error.status} ${r.error.codigo} ${r.error.mensaje}`);

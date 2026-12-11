@@ -1,44 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 220 KB, 2092 líneas, 32 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 44 | 55 | 1 | Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026) |
-| 56 | 67 | 1 | 1. Qué es |
-| 68 | 82 | 3 | 2. El flujo, en orden |
-| 83 | 92 | 1 | 3. Quién hace qué |
-| 93 | 105 | 1 | 4. Las reglas que nunca se rompen |
-| 106 | 112 | 1 | 5. Qué significa «funciona» |
-| 113 | 116 | 1 | 6. Plan B por pieza |
-| 117 | 127 | 1 | 7. Fuera de alcance el 8 (declarado) |
-| 128 | 141 | 1 | 8. Lo que falta para firmar |
-| 142 | 173 | 5 | 9. Objetivos y entregables |
-| 174 | 175 | 1 | 10. Avance y hallazgos |
-| 176 | 199 | 3 | O3 · La red — hecha en local, falta verla en el CI |
-| 200 | 219 | 2 | O2 · El modelo — hecho |
-| 220 | 250 | 3 | O6 · La estructura en la base (C0) — hecha en local |
-| 251 | 319 | 6 | O6 · El motor (C1) — hecho en local |
-| 320 | 378 | 6 | O6 · La API del recuento (C2) — hecha en local |
-| 379 | 454 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
-| 455 | 558 | 13 | O6 · Las pantallas (C3) — hechas en local |
-| 559 | 610 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
-| 611 | 768 | 14 | O4 · El simulador de piso — hecho en local |
-| 769 | 861 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
-| 862 | 1156 | 31 | O7 · El catálogo de escenarios — hecho en local |
-| 1157 | 1229 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
-| 1230 | 1571 | 38 | O5 · Los arreglos del conteo — hechos en local |
-| 1572 | 1631 | 6 | O8 · El plan B — diseño, escrito antes de construir |
-| 1632 | 1767 | 11 | O8 · El plan B — hecho en local |
-| 1768 | 1810 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
-| 1811 | 1870 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
-| 1871 | 1939 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
-| 1940 | 2030 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
-| 2031 | 2112 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
-| 2113 | 2136 | 10 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026)
@@ -73,7 +37,7 @@ El nombre viene de esa muestra. En el código, el folio es total (`type = 'full'
 | 1 | **Conteo** | Cada contador recibe un anaquel de la cola y escanea su cartel. Cuenta nivel por nivel sin ver el teórico, y escanea el producto que tiene en la mano. El anaquel sólo cierra cuando cada nivel está contado o **declarado vacío y confirmado**, y cuando el teléfono tiene **0 por subir**. La ayuda es por nivel, **nunca el mismo nivel a dos personas** | D-F11, D-F14 |
 | 2 | **Reparto** al cerrar cada anaquel | Se compara el **total del producto** en todas sus ubicaciones contra Kepler, con tolerancia de **±2 % o 1 pieza**. Cada producto cae en uno de cinco: **aceptado**, **recontar**, **sobrante por verificar**, **buscar**, o **se resuelve solo** (Kepler ≤ 0 y no se encontró nada). Lo que salió de menos espera a que cierren todas sus ubicaciones | D-F2, D-F9 |
 | 3 | **Recuento dirigido** | Lo hace **otra persona**, a ciegas: no ve el primer conteo ni Kepler. Hay tres testigos. Si el recuento coincide con el primer conteo o con Kepler, eso decide. Si los tres difieren, el supervisor hace un tercer conteo | D-F5 |
-| 4 | **Muestra 13+13** | Se sortean con semilla registrada **13 renglones** de lo que contó cada persona, y los recuenta gente de fuera, a ciegas. **1 error** → se sortean 13 más. **2 errores** → se recuenta **todo lo suyo**. Un anaquel con 2 errores se recuenta completo | D-F6, D-F8 |
+| 4 | **Muestra 13+13** | Se sortean con semilla registrada **13 renglones** de lo que contó cada persona, y los recuenta gente de fuera, a ciegas. **1 error** → se sortean 13 más. **2 errores** → se recuenta **todo lo suyo**. Un anaquel con 2 errores se recuenta completo. **Quien contó 26 renglones o menos** recibe la misma muestra; recontar todo lo suyo es **decisión del supervisor, persona por persona** («Recontar todo lo suyo» en el panel, con su firma y su hora). Antes del 2026-12-07 era automático, y los folios abiertos antes lo conservan | D-F6, D-F8, D-RC |
 | 5 | **Barrido** | **1 de cada 10 anaqueles cerrados**, sorteado: otra persona escanea todo lo que ve. Atrapa lo que estaba ahí y nadie anotó | — |
 | 6 | **Búsqueda** | Lo que Kepler tiene en positivo y nadie encontró **lo busca otra persona**. Sólo pasa a cero si no aparece. **Nada pasa a cero solo** | G4 |
 | 7 | **Alto temprano** | Si 4 de los primeros 5 contadores escalan, se pausa **15 minutos** la asignación de anaqueles y se repasan los 3 errores más frecuentes. Los recuentos no se pausan | D-F10 |
@@ -86,9 +50,10 @@ El nombre viene de esa muestra. En el código, el folio es total (`type = 'full'
 |---|---|---|
 | **Contador** | Cuenta su anaquel y los niveles que le toquen de ayuda | Ver el teórico; recontar lo suyo |
 | **Recontador de fuera** | Recuento dirigido, muestra, barrido y búsqueda | Recontar algo que contó él |
-| **Supervisor** (1 por cada 8) | Ve quién tiene qué anaquel y desde hace cuánto, los escalados y el avance; hace el tercer conteo | Ver el teórico o las diferencias mientras se cuenta; repartir (reparte el sistema) |
-| **Capitán del folio** | Abre el folio, vigila el alto temprano y prepara el acta | — |
-| **Edgar** | Firma el acta, firma cualquier folio real con defectos abiertos (D-F13) y enciende el ajuste | — |
+| **Supervisor** (1 por cada 8) | Ve quién tiene qué anaquel y desde hace cuánto, los escalados y el avance; hace el tercer conteo; decide si a quien contó poco se le recuenta todo | Ver el teórico o las diferencias mientras se cuenta; repartir (reparte el sistema) |
+| **Capitán del folio** | Abre el folio, vigila el alto temprano, prepara el acta y **la firma** (o Dirección; D-FIRMA) | — |
+| **Dirección** | Firma el acta si no la firmó el capitán (D-FIRMA). Una sola firma basta | Ver el tablero o el teórico (la clave de firmar no los abre) |
+| **Edgar** | Firma cualquier folio real con defectos abiertos (D-F13) y enciende el ajuste | — |
 
 ## 4. Las reglas que nunca se rompen
 
@@ -438,7 +403,7 @@ nombre, la cantidad, y la lista de lo anotado por nivel con «Quitar». El botó
 | Accesibilidad | Personas por nombre, nunca por id. La edad del dato a la vista y «Actualizar». Estados con texto, no sólo color |
 | Ligas | Llega desde la lista de folios y desde el detalle del folio, que en un 13+13 manda aquí. Lleva a «Recontar» (tercer conteo) |
 | ¿Le toca? | El estado del 13+13. Los anaqueles (quién tiene cuál y desde cuándo) vienen del tablero que ya existe, sin cantidades. Equipo, cancelar y acta de corte siguen en el detalle del folio para quien **no** es supervisor del folio |
-| No resuelve | Firmar el acta del 13+13 todavía no tiene ruta: se cierra con O6/O9 (el folio del ensayo se cancela, §5). Un supervisor que vio el teórico en **otra** pantalla antes de que lo asignaran no queda marcado |
+| No resuelve | ~~Firmar el acta del 13+13 todavía no tiene ruta~~: la tiene desde el 2026-12-08 (§10 · F); lo que no tiene es el ajuste a Kepler (O15). Un supervisor que vio el teórico en **otra** pantalla antes de que lo asignaran no queda marcado |
 
 #### 3 · Abrir un 13+13 y armar su equipo (diálogos de la lista de folios)
 
@@ -505,7 +470,7 @@ General); `tsc` de `libs/commercial` con los mismos 106 errores ajenos de la lí
 | # | Hallazgo | Qué cambió |
 |---|---|---|
 | C3-4 | **Toda tarea decía «Recuento en un nivel».** La plantilla le pasaba al rótulo la tarea entera en vez de su tipo. Las pruebas montadas no lo afirmaban; lo cazó la compuerta de tipos de plantillas | Corregido, con la aserción que faltaba (el texto y el nombre accesible) |
-| C3-5 | **La pantalla mandaba al capitán como firmante del acta.** §3 dice que la firma Edgar (D-F13) | «Abrir folio» ya no manda firmante: el folio nace sin él y nadie puede firmar hasta que se fije. Queda como pregunta abierta |
+| C3-5 | **La pantalla mandaba al capitán como firmante del acta.** §3 dice que la firma Edgar (D-F13) | «Abrir folio» ya no manda firmante: el folio nace sin él. La pregunta se cerró el 2026-12-08: firma el capitán del folio o Dirección (D-FIRMA, §10 · F) |
 | C3-6 | **La unidad del renglón viene vacía en un folio total.** La tarea habría preguntado «¿cuántas?» sin decir de qué, y el teórico habría dicho «10» sin unidad en todo el folio real. La prueba del teórico no afirmaba la unidad | La tarea y el teórico resuelven la unidad con el mismo resolvedor que el conteo (la ficha de Kepler de la sucursal). Si no se puede leer, la pantalla lo dice |
 | C3-7 | «Mis folios» estaba detrás del guard de asignación, que a quien no tiene folio le contesta 403 y lo anota como un bloqueo. «Mi trabajo» lo pregunta por cada persona que entra a la Suite, y casi nadie tiene un 13+13 | La ruta no lleva ese guard y contesta una lista vacía. La consulta sólo lee las asignaciones de quien pregunta, sin cantidades |
 | C3-8 | **La tira de cifras del panel contaba desde cero.** En una pantalla que se relee cada minuto habría publicado «0 terceros conteos» de un folio con uno esperando. Ninguna prueba afirmaba esas cifras | Las cifras salen con su valor final, y la prueba las afirma |
@@ -538,8 +503,8 @@ General); `tsc` de `libs/commercial` con los mismos 106 errores ajenos de la lí
 
 **Declarado, no resuelto:**
 
-- ⛔ **La firma del acta 13+13 no tiene ruta ni firmante fijado.** Lo decide Edgar (D-F13). El panel lo dice cuando
-  el acta cumple.
+- ✅ ~~**La firma del acta 13+13 no tiene ruta ni firmante fijado.**~~ Resuelto el 2026-12-08: firma el capitán del
+  folio o Dirección (D-FIRMA, §10 · F).
 - **«Recontar» es sólo en línea.** Sin red no envía; lo escrito se queda y se dice. Si el wifi del piso falla, el
   plan B es la lista (§6).
 - **La unidad es la nativa, sin conversión.** Quien recuenta contesta en la unidad que se le pide; no hay escalera
@@ -2028,6 +1993,127 @@ simulacro la corrige.
 en contar un anaquel o en hacer un recuento; si las cuentas que deben cambiar contraseña pueden entrar; y la
 lista misma, que no existe todavía.
 
+### RC · El recuento completo de quien contó poco lo ordena el supervisor — hecho en local
+
+**El pedido (Edgar, 2026-12-07):** «consideremos opcional el que si contó menos de tantos renglones se recuente todo.
+Es decisión del supervisor». Al preguntarle el alcance contestó **persona por persona**.
+
+**Cómo queda:**
+
+- Un folio 13+13 **nuevo** nace con `method_params.version = 2` y `recuento_completo_automatico: 0`. Quien contó 26
+  renglones o menos recibe la muestra normal (13, o todos los suyos si contó menos de 13).
+- En el panel, junto a cada contador que lo admite, el supervisor del folio ve «contó N renglones · Recontar todo lo
+  suyo». Pide confirmar. Al ordenarlo se cancela lo vivo de su muestra y nacen las tareas de recuento completo de lo que
+  todavía no tiene segundo conteo.
+- La orden queda en la base: `full_recount_ordered_by` y `full_recount_ordered_at` en la asignación de ese contador
+  (migración `20261207174528`). El motor la repite como cualquier otra acción, y el plan B la lee igual.
+- Lo admite quien **ya terminó**, contó 26 renglones o menos, no está escalado ni se le recuenta ya todo, y tiene algo
+  sin segundo conteo. El servidor rechaza cada otro caso con su código y su motivo.
+- **Un folio abierto antes** (versión 1, sin la clave) se lee con la regla vieja: automático. El folio del 8 sigue igual.
+
+**Lo que también se arregló:** con 13 renglones o menos y un error en la primera ronda, la segunda ronda no tiene de
+dónde sortear. La muestra se quedaba en curso para siempre y la condición 4 del acta nunca se medía. Ahora resuelve
+**aprobado**: todo lo suyo ya tiene segundo conteo.
+
+**Pruebas:** el modelo (44), el plan B en unidad, una prueba nueva contra la base (6: parámetros, muestra, rechazos 403,
+409 y 400, la orden escrita y repetida, la paridad con el plan B y el folio viejo) y el panel (7 nuevas). Cada una con su
+negativa en rojo: sin la entrada de la orden en la repetición, sin el candado del supervisor, sin el corte del folio
+automático en el panel.
+
+**Lo que no se midió:** la pantalla no se vio en un teléfono (**sin validación visual**). Nada de esto está empujado ni
+en producción.
+
+**Deuda con nombre:**
+
+- **[ICR.13+13.RC.2]** El simulador, el catálogo y los recorridos de la cola, del reconciliador y del recuento se
+  escribieron con la regla automática. Corren con ella a propósito (abren su folio con
+  `recuento_completo_automatico: 1`). Hay que pasar sus respuestas a la regla nueva.
+- **[ICR.13+13.RC.3]** La llave de una tarea de muestra es `muestra|renglón`, sin la persona. Si dos personas
+  contaron el mismo renglón y a las dos les toca en su muestra, la base guarda una sola tarea; la segunda nace hasta que
+  la primera se hace. Converge, pero en ese momento el plan B lista dos y el motor una. Sólo pasa con el defecto O7-2
+  (el servidor acepta recapturar un nivel que ya contó otra persona). Con la regla vieja casi no se veía, porque los
+  pisos chicos iban a recuento completo. Lo destapó la regla nueva en el escenario F-17.
+
+### F · La firma del acta — hecha en local
+
+**La decisión (D-FIRMA, Edgar, 2026-12-08):** el acta la firma **el capitán del folio o Dirección**; una sola firma
+basta, y se firma con la sesión, sin volver a pedir la contraseña. ⚠️ No es D-F13 (abrir un folio real con defectos
+abiertos pide la firma de Edgar): este documento llamaba D-F13 a las dos cosas, y §3 y §10 · O6 · C3 ya están
+corregidos.
+
+**Cómo queda:**
+
+- **Servidor:** `POST :id/trece/acta/firmar`. La ruta abre a `SUPERVISAR` o a la clave nueva
+  `COMMERCIAL_INVENTORY_FIRMAR_ACTA`; adentro sólo firma el capitán del folio (`captain_user_id`) o quien tiene la
+  clave. Con el folio bloqueado (candado del 13+13 y la fila), el acta se **recalcula desde la base**: lo que la pantalla
+  tenía no cuenta. Si el motor no está al día, 409 `MOTOR_NO_AL_DIA`; si el acta no cumple, 409 `ACTA_NO_CUMPLE`
+  con las condiciones que faltan; si ya está firmada, 409 `ACTA_YA_FIRMADA`; si no es capitán ni Dirección, 403
+  `NO_PUEDE_FIRMAR`.
+- **Lo que escribe:** el acta tal como estaba, en `inventory_count_coverage_acts` (con `como`: capitán o Dirección),
+  y el folio pasa a `ready_to_reconcile`: ya no se cuenta ni se recuenta. ⛔ **No ajusta ninguna existencia**: el
+  ajuste del 13+13 (O15) no existe. Un folio de prueba firmado se queda así; no pasa a `reconciled` porque el ciclo ABC
+  lee los conciliados sin excluir la prueba.
+- **Lo que lee:** `estado` trae `firma`: quién firmó y cuándo, o por qué quien mira todavía no puede firmar.
+- **El permiso:** la clave se reparte a `direccion` (migración `20261208073136`, idempotente; no pisa un `false`
+  puesto a mano, y se niega a terminar si el rol no queda con la clave).
+- **El panel:** «Firmar el acta» pide confirmar («se cierra el conteo: ya no se aceptan capturas ni recuentos. No
+  cambia la existencia»). Firmada, dice quién y cuándo, y que el ajuste en Kepler todavía no está en la Suite. Quien
+  entra sólo con la clave ve el acta y la firma; no el tablero, la reserva de bodega ni el teórico (esos piden
+  `SUPERVISAR`). La lista de folios lo lleva al panel de un 13+13 que se cuenta o ya se firmó, y a nada más.
+- **No está:** forzar la firma con motivo (§2 paso 8). Es decisión de Edgar.
+
+**Probado:**
+
+| Qué | Cómo |
+|---|---|
+| Servidor, contra base real | `firma-del-acta.it.spec.ts` (8 casos). El folio sale del simulador de piso: K2 (el acta cumple) dos veces y K3 (no cumple, por la exactitud). Quien no es capitán ni tiene la clave: 403, y `estado` le dice por qué. El capitán firma: el folio pasa a `ready_to_reconcile` y queda una sola acta. Una segunda firma: 409, también con la clave. Recontar después: 409. Dirección firma sin ser capitán. En K3, ni el capitán ni Dirección firman y el folio se sigue contando |
+| La negativa | Quitar la guarda del acta: el caso K3 pasa a rojo («NO RECHAZÓ»), y vuelve a verde al devolverla |
+| Pantallas | 7 casos montados nuevos en el panel (un doble toque manda una sola firma, «Todavía no», rechazo del servidor, el motivo en palabras, API vieja, Dirección sin tablero ni teórico) y 2 en la lista |
+| Compuertas | Plantillas tipadas en todo el workspace, `check:pantalla` sin fallas nuevas, `lint:boundary` |
+
+**Lo que falta, con nombre:**
+
+- **F.1:** aplicar la migración en prod (una por una) y que Dirección vuelva a entrar: el permiso viaja en la sesión.
+  Hasta entonces sólo firma el capitán.
+- **F.2:** el capitán sin `SUPERVISAR` no llega al panel. Hoy el capitán se elige entre quienes supervisan; si no
+  fuera así, firma Dirección.
+- **F.3 (hallazgo, sin tocar):** el panel 13+13 y `inventory-supervisor-panel.logic.ts` rotulan un estado `closed` que
+  el CHECK de `inventory_counts` no admite (open, counting, review, ready_to_reconcile, reconciled, cancelled). No
+  llega nunca, así que no miente; es código muerto.
+- **Sin validación visual.** Contra prod, NO MEDIDO.
+
+### SIM · Lo que destapó el simulacro — arreglado en local
+
+El simulacro en prod de la noche del 7 de diciembre (folio de prueba INV-2026-00024, cancelado al terminar) dejó siete
+hallazgos de pantalla y de proceso, listados en el log del 2026-12-08. Edgar: «arreglemos entonces lo que el simulacro
+destapó». Cada uno, con lo que se hizo:
+
+| # | Lo que se vio | Qué era | Qué se hizo |
+|---|---|---|---|
+| A | Abrir un folio de prueba decía «congela los movimientos… ábrelo con la tienda cerrada» junto a «No congela la tienda» | Real: el texto del método no miraba si era de prueba | La línea del método sale de `lineaDelFolio(método, prueba)`: un folio de prueba dice que no congela, y el aviso de la hora de corte dice que la tienda sigue vendiendo |
+| B | «Guardar equipo» no avisaba | **Falso positivo**: el aviso existe (dura 3 s) y la captura se tomó después | Nada; se declara |
+| C | Quien llegó sin anaquel leía «Terminaste» sin haber contado, y «Escanea un producto» dos veces debajo | Real: la cola daba por terminado a quien nunca tuvo anaquel | La cola distingue: sin una captura ni un anaquel cerrado por esa persona, dice «No quedó anaquel ni nivel para ti: ya los tienen otras personas. Avisa a tu supervisor.» En «Contar», el campo y la instrucción se pliegan en un 13+13 cuando la cola contestó «terminado» (un error de red no pliega) |
+| D | El panel decía «terminó 23:23» de quien no anotó nada | Real | `estado` trae `renglones` por contador; con 0, el panel dice «terminó sin anotar productos». Una API vieja sin el dato sigue mostrando la hora |
+| E | «17 tareas pendientes» contra «Tareas que esperan 36» | Dos universos con el mismo nombre: la condición 2 cuenta los recuentos de producto; la tira, todas las tareas | La condición 2 nombra su universo: «N recuentos de producto por hacer, M productos en espera» |
+| F | El folio decía que el supervisor recuenta y «Recontar» le contestaba «no eres recontador»; la pregunta decía «¿Cuántas PAQ hay?» | Real, dos defectos | Al supervisor sin terceros conteos se le dice «No hay terceros conteos pendientes. Los demás recuentos los hacen los recontadores.», y el texto del folio dice que el tercer conteo lo hace el supervisor. La unidad va en palabras y con su género: «¿Cuántos paquetes hay?», «¿Cuántas cajas hay?», «3 cajas» |
+| G | Un escalado manda a recontar todo lo de esa persona encima de los dirigidos: los mismos productos, dos veces | Regla de negocio, no defecto de pantalla | **D-SIM1, espera a Edgar** (abajo) |
+
+De paso salieron de la pantalla los textos que rompían la regla 18 de `REGLAS_DE_INTERFAZ.md`: «(regla 5)» y
+«(regla 6)» en los motivos y en el aviso del teórico, «todavía no está en la Suite» (ahora «Falta el ajuste en
+Kepler.») y «Este servidor todavía no firma el acta» (con una API vieja ya no se ofrece firmar, sin explicarlo).
+
+**D-SIM1 · ¿El recuento completo de un escalado absorbe los dirigidos abiertos de esa persona?** Recomendación: **sí**.
+Al escalar, los dirigidos todavía pendientes de esa persona se cancelan, porque el recuento completo los cubre, y los
+ya hechos valen como recuento de ese producto. Así nadie recuenta el mismo producto dos veces y el acta no espera dos
+números del mismo renglón. La alternativa, sacar del recuento completo los productos que ya tienen un dirigido, deja
+el recuento completo con huecos que hay que explicar. No se programa nada sin la firma.
+
+**Pruebas:** contra base real, `recuento13.it.spec.ts`, `enganches.it.spec.ts` y `firma-del-acta.it.spec.ts`
+(50 de 50). Cada arreglo tiene su caso: quien llega sin anaquel (y el control de quien sí contó), el supervisor sin
+terceros conteos, y los renglones por contador con la condición 2. En pantalla: el módulo comercial completo
+(1,236 de 1,236), con los casos nuevos del panel, de la lista de folios, de «Recontar» y la conexión de «Contar»
+leída de la fuente, con su prueba negativa. **Sin validación visual.**
+
 ### O8 · La vigilancia — tres listas de pistas, hechas y probadas en local
 
 **Qué es.** Un segundo script de sólo lectura, hermano del plan B, que cubre lo que §7 deja fuera de alcance el 8 y
@@ -2133,3 +2219,5 @@ producción en sólo lectura):
 | 2026-12-06 | O8, la vigilancia: un script de sólo lectura con tres listas de pistas (unidad equivocada, anaqueles que repiten a otro, niveles vacíos por persona). Sobre el folio de Yurécuaro encuentra los dos hechos conocidos (el anaquel equivocado, al 98 %, y el producto de 19 paquetes guardados como cajas); la primera versión no veía el segundo y se corrigió. Halló además un segundo par de anaqueles al 95 % que no se conocía. 18 pruebas y 21 de 21 mutaciones en rojo. La tabla O9 y el protocolo O13 se actualizaron: ya no dicen que no hay guiones. Siguen sin construir rechazos, «0 por subir» y exactitud | Claude |
 | 2026-12-06 | Con el arreglo del motor de O8 puesto se volvieron a correr, en local contra la base de prueba, el catálogo completo y el piso tamaño La Piedad. Catálogo: 384 escenarios, todos pasan o tienen su defecto declarado; las 3 pruebas rojas son las de la deuda ya declarada (O7-1 y O7-2, esperan D-O7-1); la repetición de Yurécuaro de tamaño real no se corrió (pide `SIM13_Y=1`). K5 (60 anaqueles, 2,500 productos, 12 contadores): 48 de 48 pruebas en verde. Las pruebas de pantallas del teléfono que el CI no alcanzó a medir (su paso se corta a los 20 minutos) se corrieron en local: 16 de 16 archivos, 463 pruebas en verde | Claude |
 | 2026-12-07 | Pedido de Edgar: pre-capturar la bodega y que la cuente gente capacitada. Escrito como [anexo](FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md), fuera del 8 (§7): zonas reservadas primero y preconteo sellado si lo justifica lo medido el 8. Cambia el diseño previo: el sello no lleva cantidad (rompería la ceguera del recuento) y la muestra de quien preconteó se hace antes de sellar. Espera D-PB1 a D-PB6 | Claude, pedido por Edgar |
+| 2026-12-08 | F, hecho en local: la firma del acta (D-FIRMA, Edgar: «capitán y/o Dirección», con la sesión). `POST :id/trece/acta/firmar` recalcula el acta con el folio bloqueado, la guarda y deja el folio en `ready_to_reconcile`, sin ajustar existencias. Clave nueva `COMMERCIAL_INVENTORY_FIRMAR_ACTA` para Dirección (migración `20261208073136`). Probado contra base real con folios del simulador (8 casos, con su negativa) y en pantalla. Se separa D-FIRMA de D-F13, que el documento mezclaba | Claude, pedido por Edgar |
+| 2026-12-07 | RC, hecho en local: el recuento completo de quien contó 26 renglones o menos deja de ser automático y lo ordena el supervisor del folio, persona por persona (pedido de Edgar). Los folios abiertos antes conservan la regla automática. Se arregló una muestra que se quedaba en curso para siempre (13 renglones o menos con un error). Deuda nueva: RC.2 y RC.3 | Claude, pedido por Edgar |

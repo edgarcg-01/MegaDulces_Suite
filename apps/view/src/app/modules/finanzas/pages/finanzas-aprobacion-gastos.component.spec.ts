@@ -7,6 +7,7 @@ import localeEsMx from '@angular/common/locales/es-MX';
 import { FinanzasAprobacionGastosComponent } from './finanzas-aprobacion-gastos.component';
 import type { ExpedienteAtrasado, ExpedienteDelDia, GastosDelDia, RespuestaEsperanKepler, ResultadoBusquedaGastos, ValeEsperaKepler } from '../comprobaciones.service';
 import type { ComprobacionEnLaCola } from '@megadulces/contracts';
+import type { CancelacionEnLista, CancelacionesDeSolicitudes } from '@megadulces/contracts';
 import { AuthService, type JwtPayload } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
@@ -62,6 +63,14 @@ const A = (over: Partial<ExpedienteAtrasado> = {}): ExpedienteAtrasado => ({
   falta: { texto: 'Aprobado: espera que quien lo levantó suba la evidencia.', toca: 'levanto' },
   ...over,
 } as ExpedienteAtrasado);
+
+/** [PGP.122.23] La lista de cancelaciones, vacía, y una pedida. */
+const SIN_CANCELACIONES = (): CancelacionesDeSolicitudes => ({ por_autorizar: [], decididas: [], sin_aprobar: [], dias: 30 });
+const PEDIDA = (over: Partial<CancelacionEnLista> = {}): CancelacionEnLista => ({
+  id: 'c1', proof_id: 'p1', folio_solicitud: '0000635', sucursal: '05', proveedor: 'GASOLINERA', importe: 1160, pidio: 'Ana Pérez',
+  motivo: 'El viaje se canceló', pedida_at: '2026-12-08T16:00:00Z', status_vale: 'validada',
+  plan: { accion: 'cancelar_en_kepler', folio: '0000635' }, decidida_por: null, decidida_at: null, estado: 'pending_approval', nota: null, ...over,
+});
 
 const DIA = (over: Partial<GastosDelDia> = {}): GastosDelDia => ({
   fecha: '2026-09-25',
@@ -149,6 +158,8 @@ describe('FinanzasAprobacionGastosComponent', () => {
     for (const r of http.match((x) => x.url.endsWith('/finance/expenses/solicitudes/cancelacion'))) if (!r.cancelled) r.flush({ sucursales: [] });
     // [PGP.123] G-AUD.16: el panel de un vale validado que no viene de la cola pide su gasto (X-A-10) él mismo.
     for (const r of http.match((x) => x.url.endsWith('/gasto-kepler'))) if (!r.cancelled) r.flush(null);
+    // [PGP.122.23] Las cancelaciones de solicitudes van en su propio viaje al cargar: las que no las miran, vacías.
+    for (const r of http.match((x) => x.url.endsWith('/finance/expenses/cancelaciones'))) if (!r.cancelled) r.flush(SIN_CANCELACIONES());
     http.verify();
   });
 
@@ -161,7 +172,8 @@ describe('FinanzasAprobacionGastosComponent', () => {
     // `[GX.60]` Lo aprobado y lo rechazado DESAPARECEN de esta pantalla (se mudaron al
     // Expediente). `[GX.88]` Se suma «Atrasados»: lo de días anteriores que sigue abierto.
     // `[PGP.123]` G.UI.1c: «Canceladas en Kepler», su propia lista (pedido de Francisco, 2026-11-16).
-    expect(tabs).toEqual(['Bandeja de hoy', 'Atrasados', 'Esperan a Kepler', 'Canceladas en Kepler']);
+    // [PGP.122.23] «Solicitudes · cancelaciones» (pedido de Francisco, 2026-12-08).
+    expect(tabs).toEqual(['Bandeja de hoy', 'Atrasados', 'Esperan a Kepler', 'Canceladas en Kepler', 'Solicitudes · cancelaciones']);
   });
 
   /**
@@ -171,9 +183,10 @@ describe('FinanzasAprobacionGastosComponent', () => {
    */
   /**
    * `[PGP.122.6]` «Cancelar en Kepler…» de una solicitud CAPTURADA en Kepler va por su sucursal y folio (no por el vale,
-   * que no la escribió); la que nació en la Suite sigue por la F3. Si Kepler no la deja, se dice y se queda en pantalla.
+   * que no la escribió); la que nació en la Suite va por el camino que la REGISTRA (`[PGP.122.23]` DS76: sale en
+   * «Solicitudes · cancelaciones» y se le avisa a quien la pidió). Si Kepler no la deja, se dice y se queda en pantalla.
    */
-  it('[PGP.122.6] cancelar la capturada en Kepler va por sucursal y folio; la de la Suite, por la F3', () => {
+  it('[PGP.122.6] cancelar la capturada en Kepler va por sucursal y folio; la de la Suite, por el camino que la registra', () => {
     montar();
     const add = vi.spyOn(fix.debugElement.injector.get(MessageService), 'add');
     const vk = F({ id: 'vk', sucursal: '05', folio_solicitud: '0000077', status: 'validada' });
@@ -192,13 +205,17 @@ describe('FinanzasAprobacionGastosComponent', () => {
     expect(c.abierto()).toBeNull();
     http.match((r) => r.url.includes('/finance/expenses/proofs/del-dia')).forEach((r) => r.flush(DIA()));
     http.match((r) => r.url.includes('/reaperturas/pendientes')).forEach((r) => r.flush([]));
-    // La que nació en la Suite: por la F3, con el id del vale.
+    // [PGP.122.23] DS76: la que nació en la Suite, por el camino que la registra y avisa (la F3 va adentro).
     const vs = F({ id: 'vs', sucursal: '05', folio_solicitud: '0000091', status: 'validada' });
     c.abrir(vs);
     http.match((x) => x.url.includes('/kepler-autorizacion')).forEach((r) => r.flush({ vs: { estado: 'A', solicitud: 'XA1501-0000091', suite: null, nace_en_la_suite: { status: 'seen_in_ods', nota: null, siguiente: null, intentos: 1 } } }));
     c.cancelarKepler({ id: 'vs', motivo: 'Prueba del canario' });
-    http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/solicitudes/vs/cancelar-en-kepler'))
-      .flush({ id: 'vs', status: 'cancelled', folio: '0000091', nota: 'Cancelada', intentos: 1, siguiente: null });
+    expect(http.match((r) => r.url.includes('/cancelar-en-kepler'))).toEqual([]);
+    const des = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/finance/expenses/cancelaciones/desde-aprobacion'));
+    expect(des.request.body).toEqual({ proof_id: 'vs', motivo: 'Prueba del canario' });
+    des.flush({ id: 'c9', proof_id: 'vs', estado: 'executed', resultado: 'Cancelada en Kepler, folio 0000091' });
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'info', summary: 'Solicitud cancelada', detail: expect.stringContaining('le avisamos a quien la pidió') }));
+    expect(c.abierto()).toBeNull();
     http.match((r) => r.url.includes('/finance/expenses/proofs/del-dia')).forEach((r) => r.flush(DIA()));
     http.match((r) => r.url.includes('/reaperturas/pendientes')).forEach((r) => r.flush([]));
   });
@@ -1838,6 +1855,157 @@ describe('FinanzasAprobacionGastosComponent', () => {
       await elegir('atrasados');
       expect(cerrada().querySelector('.ap-op-n')?.textContent?.trim()).toBe('—');
       expect(cerrada().textContent).toContain('sin medir');
+    });
+  });
+
+  /**
+   * [PGP.122.23] «Solicitudes · cancelaciones»: lo que pide decisión cuenta en el selector y se avisa desde las otras listas;
+   * sin la lista no se dice 0.
+   */
+  describe('[PGP.122.23] Solicitudes · cancelaciones', () => {
+    const responder = (lista: CancelacionesDeSolicitudes | 'error') => {
+      const req = http.expectOne((x) => x.url.endsWith('/finance/expenses/cancelaciones'));
+      if (lista === 'error') req.flush('boom', { status: 500, statusText: 'Server Error' }); else req.flush(lista);
+      fix.detectChanges();
+    };
+
+    it('cuenta las que esperan decisión, con su monto', () => {
+      montar();
+      responder({ ...SIN_CANCELACIONES(), por_autorizar: [PEDIDA(), PEDIDA({ id: 'c2', importe: 840 })] });
+      expect(c.conteo('cancelaciones')).toEqual({ n: 2, monto: 2000 });
+    });
+
+    it('desde la bandeja se avisa que te piden cancelar, con su cifra y un camino', () => {
+      montar();
+      responder({ ...SIN_CANCELACIONES(), por_autorizar: [PEDIDA()] });
+      expect(fix.nativeElement.textContent).toContain('Te piden cancelar 1 solicitud aprobada');
+      const ver = [...fix.nativeElement.querySelectorAll('button')]
+        .find((b) => (b as HTMLButtonElement).textContent?.includes('Ver cancelaciones')) as HTMLButtonElement;
+      ver.click();
+      fix.detectChanges();
+      expect(c.pestana()).toBe('cancelaciones');
+      // En su propia lista el aviso ya no se repite; se ve la solicitud.
+      expect(fix.nativeElement.textContent).not.toContain('Te piden cancelar');
+      expect(fix.nativeElement.textContent).toContain('0000635');
+    });
+
+    it('sin ninguna, no hay aviso', () => {
+      montar();
+      responder(SIN_CANCELACIONES());
+      expect(fix.nativeElement.textContent).not.toContain('Te piden cancelar');
+    });
+
+    it('⛔ si la lista no llegó, no se afirma nada (ni 0 ni aviso)', () => {
+      montar();
+      responder('error');
+      expect(c.cancelacionesSol()).toBeNull();
+      expect(c.cancelacionesError()).toBeTruthy();
+      expect(fix.nativeElement.textContent).not.toContain('Te piden cancelar');
+    });
+  });
+
+  /**
+   * `[PGP.122.23]` DS76 (Francisco, 2026-12-08, en la revisión local con «Papelería Tony»): «ya no se quiere» NO es un
+   * rechazo. Rechazar le decía a quien la pidió «Te lo devolvieron… Captúralo de nuevo» y no dejaba registro de la
+   * cancelación. Quien autoriza la cancela desde el vale: queda en «Solicitudes · cancelaciones» y se le avisa.
+   */
+  describe('[PGP.122.23] DS76: quien autoriza cancela la solicitud desde el vale', () => {
+    const comoUsuario = (username: string, full_name?: string) =>
+      TestBed.inject(AuthService).user.set({ sub: 'u1', username, full_name, exp: 0, iat: 0 } as JwtPayload & { full_name?: string });
+    const nace = (status: string | null) => ({ status, nota: null, siguiente: null, intentos: 0 });
+    /** Abre el vale y contesta su consulta a Kepler: `nace_en_la_suite` = null es una capturada en Kepler. */
+    const abrirCon = (v: ExpedienteDelDia, n: ReturnType<typeof nace> | null) => {
+      for (const r of http.match((x) => x.url.includes('/kepler-autorizacion'))) r.flush({});
+      c.abrir(v);
+      for (const r of http.match((x) => x.url.includes('/kepler-autorizacion'))) {
+        r.flush({ [v.id]: { estado: null, solicitud: null, suite: null, ...(n ? { nace_en_la_suite: n } : {}) } });
+      }
+      fix.detectChanges();
+      // La nacida en la Suite pide lo que su firma escribiría en Kepler; no es lo que se prueba aquí.
+      for (const r of http.match((x) => /\/solicitudes\/[^/]+\/detalle$/.test(x.url))) r.flush('no', { status: 404, statusText: 'Not Found' });
+      fix.detectChanges();
+    };
+    const SIN_FIRMAR = () => F({ id: 'vn', folio_solicitud: '', status: 'recibida', proveedor: 'PAPELERÍA TONY', importe: 348 });
+
+    it('la solicitud de la Suite sin firmar ofrece «Cancelar solicitud…» además de aprobar y rechazar', () => {
+      comoUsuario('jesus.carrillo', 'Jesús Carrillo');
+      montar();
+      abrirCon(SIN_FIRMAR(), nace('pending'));
+      const acc = c.accionesDelVisor(c.abierto());
+      expect(acc).toEqual(expect.arrayContaining(['aprobar', 'rechazar', 'cancelar_como_autoriza']));
+      // En el panel, junto a Rechazar.
+      const botones = [...document.body.querySelectorAll('button')].map((b) => b.textContent?.replace(/\s+/g, ' ').trim());
+      expect(botones).toContain('Cancelar solicitud…');
+    });
+
+    /** ⛔ Pruebas NEGATIVAS: donde no aplica, no se ofrece (cada una ya tiene su propio camino). */
+    it('⛔ no se ofrece en la capturada en Kepler, en la firmada ni en la propia', () => {
+      comoUsuario('jesus.carrillo', 'Jesús Carrillo');
+      montar();
+      abrirCon(F({ id: 'vk', folio_solicitud: '0000077', status: 'recibida' }), null);
+      expect(c.accionesDelVisor(c.abierto())).not.toContain('cancelar_como_autoriza');
+      // Firmada: ya tiene folio en Kepler; se cancela con «Cancelar en Kepler…».
+      abrirCon(F({ id: 'vf', folio_solicitud: '0000091', status: 'validada' }), nace('seen_in_ods'));
+      expect(c.accionesDelVisor(c.abierto())).not.toContain('cancelar_como_autoriza');
+      // Sin folio pero ya en camino a Kepler (la escritura salió): tampoco.
+      abrirCon(F({ id: 'vw', folio_solicitud: '', status: 'recibida' }), nace('written'));
+      expect(c.accionesDelVisor(c.abierto())).not.toContain('cancelar_como_autoriza');
+      // La propia se cancela en «Mis gastos».
+      comoUsuario('maria.tesoreria');
+      abrirCon(SIN_FIRMAR(), nace('pending'));
+      expect(c.accionesDelVisor(c.abierto())).not.toContain('cancelar_como_autoriza');
+    });
+
+    it('de punta a punta: el botón abre el motivo, manda el payload de la pantalla, avisa y recarga', () => {
+      comoUsuario('jesus.carrillo', 'Jesús Carrillo');
+      montar();
+      const add = vi.spyOn(fix.debugElement.injector.get(MessageService), 'add');
+      abrirCon(SIN_FIRMAR(), nace('pending'));
+      const boton = [...document.body.querySelectorAll('button')]
+        .find((b) => b.textContent?.includes('Cancelar solicitud…')) as HTMLButtonElement;
+      boton.click();
+      fix.detectChanges();
+      expect(c.paraCancelar()?.id).toBe('vn');
+      expect(document.body.textContent).toContain('Nadie la ha firmado: se cancela al confirmar y le avisamos a quien la pidió.');
+      const txt = document.getElementById('cs-motivo') as HTMLTextAreaElement;
+      txt.value = 'La solicitaron cancelar, ya no se compra';
+      txt.dispatchEvent(new Event('input'));
+      fix.detectChanges();
+      const confirmar = [...document.body.querySelectorAll('p-dialog button')]
+        .find((b) => b.textContent?.includes('Cancelar solicitud ·')) as HTMLButtonElement;
+      confirmar.click();
+      const req = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/finance/expenses/cancelaciones/desde-aprobacion'));
+      expect(req.request.body).toEqual({ proof_id: 'vn', motivo: 'La solicitaron cancelar, ya no se compra' });
+      req.flush({ id: 'c7', proof_id: 'vn', estado: 'executed', resultado: 'Cancelada antes de firmarse: Kepler no la tenía' });
+      fix.detectChanges();
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({
+        severity: 'info', summary: 'Solicitud cancelada',
+        detail: 'Cancelada antes de firmarse: Kepler no la tenía (la solicitud sin folio de PAPELERÍA TONY por $348.00 con IVA). Le avisamos a quien la pidió.',
+      }));
+      expect(c.paraCancelar()).toBeNull();
+      expect(c.abierto()).toBeNull();
+      // Recarga la bandeja (y con ella la lista de cancelaciones).
+      http.expectOne((r) => r.url.includes('/finance/expenses/proofs/del-dia')).flush(DIA());
+      http.match((r) => r.url.includes('/reaperturas/pendientes')).forEach((r) => r.flush([]));
+    });
+
+    it('si el servidor no deja, lo dice y el diálogo se queda con el motivo', () => {
+      comoUsuario('jesus.carrillo', 'Jesús Carrillo');
+      montar();
+      abrirCon(SIN_FIRMAR(), nace('pending'));
+      c.paraCancelar.set(c.abierto());
+      fix.detectChanges();
+      const txt = document.getElementById('cs-motivo') as HTMLTextAreaElement;
+      txt.value = 'Ya no se necesita la compra';
+      txt.dispatchEvent(new Event('input'));
+      fix.detectChanges();
+      ([...document.body.querySelectorAll('p-dialog button')]
+        .find((b) => b.textContent?.includes('Cancelar solicitud ·')) as HTMLButtonElement).click();
+      http.expectOne((r) => r.url.endsWith('/cancelaciones/desde-aprobacion'))
+        .flush({ message: 'Esta solicitud ya se cerró.' }, { status: 409, statusText: 'Conflict' });
+      fix.detectChanges();
+      expect(c.paraCancelar()?.id).toBe('vn');
+      expect(document.body.textContent).toContain('Esta solicitud ya se cerró.');
     });
   });
 });

@@ -86,7 +86,9 @@ describe('[GX.65.4a] la guarda lee el nombre del padrón', () => {
     // Cinco que la USAN (no la copian): ésta, el alcance del expediente, `[GX.87]` quién puede
     // sumar evidencia adicional y `[PGP.123]` G.UI.1e quién cierra el caso de una cancelada
     // (revisarla y ligarla), y `[PGP.123]` G.14 quién genera el gasto en Kepler (el dueño del vale
-    // o quien aprueba). Uno nuevo se agrega acá a propósito, no de arrastre.
-    expect((SERVICIO.match(/this\.identidadConNombre\(/g) || []).length).toBe(6);
+    // o quien aprueba), y `[PGP.122.23]` `identidadDe`: la cancelación de una solicitud decide quién
+    // la pide y quién la autoriza con la MISMA identidad. Uno nuevo se agrega acá a propósito, no de
+    // arrastre.
+    expect((SERVICIO.match(/this\.identidadConNombre\(/g) || []).length).toBe(7);
   });
 });

@@ -32,6 +32,12 @@ export class PgListenService implements OnModuleDestroy {
   private client: Client | null = null;
   private cerrando = false;
   private reintento: NodeJS.Timeout | null = null;
+  /**
+   * `[OPS.PG.1]` La conexión que está abriéndose. Sin esto, cada `escuchar()`/`alConectar()` que llegaba mientras
+   * el `connect()` seguía en vuelo abría OTRA: medido en prod el 2026-12-09, el worker tenía 29 conexiones
+   * `pg-listen` con 7 instancias, y un mismo aviso llegaba hasta 16 veces a los mismos oyentes.
+   */
+  private conectando = false;
   /** canal → oyentes. Se guarda para poder re-suscribir TODO al reconectar. */
   private readonly canales = new Map<string, Set<(payload: string) => void>>();
   /**
@@ -71,8 +77,9 @@ export class PgListenService implements OnModuleDestroy {
   }
 
   private asegurarConexion(): void {
-    if (this.client || this.cerrando || this.reintento) return;
-    void this.conectar();
+    if (this.client || this.cerrando || this.reintento || this.conectando) return;
+    this.conectando = true;
+    void this.conectar().finally(() => { this.conectando = false; });
   }
 
   private async conectar(): Promise<void> {
@@ -101,14 +108,17 @@ export class PgListenService implements OnModuleDestroy {
       }
     });
     c.on('error', (e) => {
+      c.end().catch(() => { /* ya está cayéndose */ });
+      // `[OPS.PG.1]` Sólo la conexión VIGENTE manda: el eco tardío de una vieja soltaba la buena y abría otra.
+      if (this.client !== c) return;
       this.logger.warn(`conexión de LISTEN caída: ${e?.message}`);
       this.client = null;
-      c.end().catch(() => { /* ya está cayéndose */ });
       this.programarReintento();
     });
 
     try {
       await c.connect();
+      if (this.cerrando) { await c.end().catch(() => { /* cerrando igual */ }); return; }
       this.client = c;
       this.intentos = 0;
       // Re-suscribir TODO: una reconexión con la lista vacía deja el canal mudo para siempre.
@@ -143,7 +153,7 @@ export class PgListenService implements OnModuleDestroy {
     // Retroceso exponencial con techo de 30 s: reintentar cada segundo contra una base caída
     // suma carga justo cuando menos aguanta.
     const espera = Math.min(30000, 1000 * 2 ** Math.min(this.intentos++, 5));
-    this.reintento = setTimeout(() => { this.reintento = null; void this.conectar(); }, espera);
+    this.reintento = setTimeout(() => { this.reintento = null; this.asegurarConexion(); }, espera);
     this.reintento.unref?.();
   }
 

@@ -69,6 +69,24 @@ export type LecturaConstancia =
 
 // ── La ficha de Kepler (forma «Datos del cliente», tabla `kdud`) ───────────────────────────
 /** Casillas de la forma con su columna y su largo máximo en Kepler (diccionario de formas). */
+/**
+ * `[ALC.7.15]` **Las nueve sucursales donde vive el maestro de clientes**, sin el concentrador.
+ *
+ * Vive en el contrato porque la necesitan los dos lados: el servidor para escribir y la pantalla
+ * para poder decir **en cuáles falta** una ficha. Antes sólo existía en el armador
+ * (`SERVIDORES_CLIENTE`, que además lleva `SC` adelante), así que la pantalla no tenía contra qué
+ * comparar y mostraba la clave sin decir si estaba completa (ley 9: una sola pieza por acto).
+ *
+ * ⛔ Se nombran con `| sucursal`, nunca se muestran como número.
+ */
+export const SUCURSALES_CLIENTE = ['00', '01', '02', '03', '04', '05', '06', '07', '08'] as const;
+
+/** Las sucursales donde esa ficha NO está, de las nueve. Vacío = está en todas. */
+export function sucursalesSinLaFicha(donde: readonly string[] | null | undefined): string[] {
+  const estan = new Set((donde ?? []).map((s) => String(s ?? '').trim()).filter(Boolean));
+  return SUCURSALES_CLIENTE.filter((s) => !estan.has(s));
+}
+
 export const CASILLAS_KEPLER = {
   nombre: { columna: 'c3', largo: 100, rotulo: 'Nombre' },
   direccion_1: { columna: 'c4', largo: 40, rotulo: 'Dirección (renglón 1)' },
@@ -627,5 +645,68 @@ export interface BandejaAlta {
   /** ¿Quien consulta puede decidir crédito? (para mostrar u ocultar la acción). */
   puede_aprobar_credito: boolean;
   /** Última escritura del maestro de clientes de Kepler en el ODS (frescura de las coincidencias). */
+  kepler_as_of: string | null;
+}
+
+// ────── `[ALC.7.3]` La misma clave diciendo cosas distintas según la base de Kepler ──────
+
+/**
+ * `[ALC.7.3]` Un valor de una casilla y las sucursales que lo dicen.
+ *
+ * ⛔ `sucursales` son CÓDIGOS (`'01'`, `'07'`): la pantalla los nombra con la pipe `| sucursal`.
+ * Nunca se pintan crudos (hoja corta, regla 17).
+ */
+export interface ValorPorSucursal {
+  valor: string;
+  /** Cuántas bases dicen este valor. */
+  bases: number;
+  sucursales: string[];
+  /** El valor que más bases dicen. Empate → ninguno es mayoría. */
+  mayoria: boolean;
+}
+
+/** `[ALC.7.3]` Una casilla de la ficha que no coincide entre bases. */
+export interface CasillaDivergente {
+  /** La columna de Kepler (`c3`, `c10`…). ⛔ Nunca se pinta: es para el camino de escritura. */
+  casilla: string;
+  /** Cómo se llama en la ficha de Kepler («Nombre», «RFC», «Código postal»). Esto sí se pinta. */
+  rotulo: string;
+  /** Cuántas bases traen algo; las demás la tienen vacía. */
+  bases_con_dato: number;
+  bases_vacias: number;
+  valores: ValorPorSucursal[];
+}
+
+/**
+ * `[ALC.7.3]` Un cliente cuya ficha no dice lo mismo en todas las sucursales.
+ *
+ * `identidad` marca el caso grave: difiere el RFC o el nombre, o sea que la misma clave puede ser
+ * dos clientes distintos. `[ALC.6]` midió que de 38 RFC repetidos, 17 son clientes legítimamente
+ * distintos — por eso nada se unifica solo (D12, Edgar 2026-12-03).
+ */
+export interface ClienteDivergente {
+  clave: string;
+  /** El nombre que dicen más bases; `null` si ninguna lo trae. */
+  nombre: string | null;
+  /** `true` si la clave es del catálogo vivo (`1xxxx`, `2xxxx`, `3xxxx`). */
+  viva: boolean;
+  /** Difiere el RFC o el nombre: no se sabe quién es el cliente. */
+  identidad: boolean;
+  casillas: CasillaDivergente[];
+}
+
+export interface BandejaDivergencia {
+  clientes: ClienteDivergente[];
+  conteo: {
+    /** Clientes del catálogo vivo que difieren en RFC o nombre. El trabajo real. */
+    identidad: number;
+    /** Clientes del catálogo vivo que difieren sólo en domicilio, teléfono o correo. */
+    contacto: number;
+    /** Claves viejas (de dos y tres dígitos, o con ceros) que ya no se usan para vender. */
+    legado: number;
+  };
+  /** Si se topó el máximo, se dice (no se esconde). */
+  truncada: boolean;
+  /** Última escritura del maestro de clientes de Kepler en el ODS. */
   kepler_as_of: string | null;
 }

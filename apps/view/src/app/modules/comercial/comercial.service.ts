@@ -2100,17 +2100,25 @@ export class ComercialService {
    * top productos, top clientes y la COBERTURA DEL COSTO. Reemplaza tres bloques que el frontend
    * inventaba. Pide el periodo elegido, no el anio entero.
    */
-  salesByRouteDashboard(from: string, to: string) {
+  salesByRouteDashboard(from: string, to: string, scope: SalesByRouteDashboardScope = {}) {
     return this.http.get<SalesByRouteDashboard>(`${this.base}/analytics/sales-by-route/dashboard`, {
-      params: new HttpParams().set('from', from).set('to', to),
+      params: this.routeDashboardParams(from, to, scope),
     });
   }
 
   /** `[AUD-DAT.20]` Top productos y top clientes. Se pide APARTE y DESPUES: ver el tipo. */
-  salesByRouteTops(from: string, to: string) {
+  salesByRouteTops(from: string, to: string, scope: SalesByRouteDashboardScope = {}) {
     return this.http.get<SalesByRouteTops>(`${this.base}/analytics/sales-by-route/tops`, {
-      params: new HttpParams().set('from', from).set('to', to),
+      params: this.routeDashboardParams(from, to, scope),
     });
+  }
+
+  private routeDashboardParams(from: string, to: string, scope: SalesByRouteDashboardScope): HttpParams {
+    let params = new HttpParams().set('from', from).set('to', to);
+    for (const [key, value] of Object.entries(scope)) {
+      if (value) params = params.set(key, value);
+    }
+    return params;
   }
 
   // ── RD.10 — Inventario de los camiones de Ruta Directa ──
@@ -3248,6 +3256,12 @@ export interface SalesByRouteParams {
   client?: string;
 }
 
+export interface SalesByRouteDashboardScope {
+  channel?: 'rd' | 'vecinal';
+  warehouse_code?: string;
+  route_code?: string;
+}
+
 export interface SalesByRouteDashboard {
   /** ⚠️ `lines` son RENGLONES, no unidades: la fuente hace `count(*)`, nunca `sum(qty)`. */
   series: Array<{ date: string; revenue: number; lines: number; tickets: number; cost: number | null }>;
@@ -3259,7 +3273,8 @@ export interface SalesByRouteDashboard {
     route_code: string; route_no: string;
     warehouse_code: string; warehouse_name: string;
     revenue: number; subtotal: number; lines: number; tickets: number;
-    cost: number | null; revenue_with_cost: number;
+    channel: 'rd' | 'vecinal';
+    cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
   }>;
   /**
    * El hueco del COSTO, declarado. Medido en prod: en el ultimo mes cerrado el costo solo existe
@@ -3267,7 +3282,8 @@ export interface SalesByRouteDashboard {
    * NUNCA sobre la venta total. `margin_pct` es `null` cuando no hay costo con que calcularlo.
    */
   coverage: {
-    revenue: number; revenue_with_cost: number; cost: number;
+    revenue: number; revenue_with_cost: number; cost: number | null;
+    subtotal_with_cost: number; includes_standard_cost: boolean;
     margin_pct: number | null; cost_coverage_pct: number;
     data_as_of: string | null;
     /** DESDE cuándo alcanza la fuente (200 días). Si el rango pide más, hay que decirlo. */
@@ -3280,8 +3296,9 @@ export interface SalesByRouteDashboard {
  * magnitud mas que el resto del tablero (7 ms contra 3,941 ms medidos) y viven debajo del pliegue.
  */
 export interface SalesByRouteTops {
-  top_products: Array<{ sku: string; name: string; revenue: number; units: number; share_pct: number }>;
+  top_products: Array<{ sku: string; name: string; revenue: number; units: number | null; unit: string | null; share_pct: number }>;
   top_clients: Array<{ code: string; name: string; revenue: number; tickets: number }>;
+  unidentified_revenue: number | null;
   /** Con que se calcularon: si Wincaja entro en el universo y por que. */
   fuente: { incluye_wincaja: boolean; wincaja_ultimo_dia: string | null; motivo: string };
 }
@@ -4068,6 +4085,8 @@ export interface InventoryCountSession {
   id: string;
   user_id: string;
   username: string | null;
+  /** `[ICR.UI.17]` El nombre de la persona (`identity.users.nombre`). Ausente en un deploy viejo. */
+  nombre?: string | null;
   pass: number;
   started_at: string;
   finished_at: string | null;
@@ -4183,7 +4202,8 @@ export interface MapaDelConteo {
 
 export interface TomarSiguienteRackRespuesta {
   /** `[ICR.Z1.16]` `ayuda` = te tocaron niveles de un anaquel tomado · `recontador` = no había qué repartir. */
-  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado';
+  /** `[ICR.PB.4]` `preconteo` = el folio está en preconteo de bodega y quien pide no tiene reserva: cuenta tras el corte. */
+  estado: 'asignado' | 'ya_era_tuyo' | 'sin_libres' | 'terminado' | 'ayuda' | 'recontador' | 'pausado' | 'preconteo';
   /** `[ICR.13+13.O6.C3]` Sólo en `pausado` (alto temprano de un 13+13): hasta cuándo no se reparten anaqueles. */
   pausa?: { hasta: string; motivo: string | null };
   /** `[ICR.Z1.16]` Sólo en `ayuda`. */
@@ -4251,6 +4271,13 @@ export interface InventoryRackBoard {
 export interface InventorySupervisorProgress {
   folio: string;
   status: string;
+  /** `[ICR.UI.17]` La sucursal del folio (código y nombre). Ausentes en un deploy viejo. */
+  warehouse_code?: string | null;
+  warehouse_name?: string | null;
+  /** `[ICR.UI.17]` Cuándo se cerró (reconciliado o cancelado); `null` mientras sigue abierto. */
+  closed_at?: string | null;
+  /** `[ICR.UI.17]` Resueltos con diferencia y SIN costo: en el valor en riesgo suman $0. */
+  resolved_sin_costo?: number;
   /** `[ICR.Z1.6]` `full` = inventario total (acta de cobertura, ajuste a Kepler). Ausente en un deploy viejo. */
   type?: string;
   /** `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: el encabezado lo etiqueta PRUEBA. */

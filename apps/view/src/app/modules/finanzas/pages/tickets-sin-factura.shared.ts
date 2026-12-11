@@ -15,7 +15,8 @@ export type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | '
 /** Qué es un ticket, con su causa en llano (la etiqueta de la clase de CSU.35). */
 export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string; sev: Severidad }> = {
   convertible: { label: 'Se puede convertir', causa: 'Ninguna factura viva lo cubre y cuadra: es lo que Kepler ofrece en «Docto previo»', sev: 'info' },
-  reciente: { label: 'Espera su global', causa: 'Tiene menos de 3 días: la factura global del día todavía puede salir', sev: 'secondary' },
+  // [CSU.45] Ya no hay espera de 3 días: el límite es el corte cerrado. Sólo queda aparte un ticket con fecha posterior a hoy.
+  reciente: { label: 'Fecha posterior a hoy', causa: 'Kepler le puso una fecha posterior a hoy: se revisa en Kepler', sev: 'warn' },
   ya_facturado: { label: 'Ya facturado', causa: 'Una factura viva ya lo cubre; el saldo que Kepler sigue mostrando no es real', sev: 'secondary' },
   parcial: { label: 'Facturado en parte', causa: 'Una factura cubre unos renglones y otros no: se revisa en Kepler', sev: 'warn' },
   no_cuadra: { label: 'No cuadra', causa: 'Sus renglones no suman su total, o Kepler dice que ya se facturó y ninguna factura lo cubre: se revisa en Kepler', sev: 'warn' },
@@ -24,7 +25,7 @@ export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string
   sin_costo: { label: 'Sin costo estándar', causa: 'Un producto no tiene costo estándar en la ficha de la sucursal en Kepler: la factura llevaría un costo inventado. Se convierte cuando la ficha lo tenga', sev: 'warn' },
   no_efectivo: { label: 'Otro medio de pago', causa: 'El ticket se pagó total o parcialmente con un medio distinto del efectivo', sev: 'secondary' },
   pago_sin_confirmar: { label: 'Pago por confirmar', causa: 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total', sev: 'warn' },
-  sin_corte: { label: 'Corte por confirmar', causa: 'No se pudo identificar un único corte cerrado para este ticket', sev: 'warn' },
+  sin_corte: { label: 'Corte por confirmar', causa: 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo', sev: 'warn' },
 };
 
 /**

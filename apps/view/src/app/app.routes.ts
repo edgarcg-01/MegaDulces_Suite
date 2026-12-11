@@ -17,6 +17,7 @@ import { rutasDelPanel } from './core/panel/panel-routes';
 import { SplitShellComponent } from './core/panel/split-shell.component';
 import { countFocusGuard } from './core/guards/count-focus.guard';
 import { contarInventarioGuard } from './core/guards/contar-inventario.guard';
+import { supervisorTreceGuard } from './core/guards/supervisor-trece.guard';
 import { unsavedChangesGuard } from './core/guards/unsaved-changes.guard';
 
 /** `[LE.6.9]` Quien tiene la clave del cambio entra a la Ventanilla; los demás siguen en Captura (D34). */
@@ -301,6 +302,16 @@ export const routes: Routes = [
         path: 'alta-clientes',
         loadComponent: () => import('./modules/comercial/pages/comercial-alta-clientes.component').then(m => m.ComercialAltaClientesComponent),
         canActivate: [anyPermissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES, Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_VER)]
+      },
+      {
+        /**
+         * `[ALC.7.3]` **Fichas que no coinciden**: qué dice cada sucursal de un mismo cliente.
+         * Sólo lee; el dictamen —cuál de dos nombres o dos RFC es el bueno— es de Crédito y
+         * Cobranza, por eso pide la misma llave con la que se escribe en Kepler.
+         */
+        path: 'fichas-que-no-coinciden',
+        loadComponent: () => import('./modules/comercial/pages/comercial-fichas-que-no-coinciden.component').then(m => m.ComercialFichasQueNoCoincidenComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER)]
       },
       // `[MKT.0]` Promos del ERP se mudó al proyecto MKT. Enlaces y marcadores viejos redirigen.
       { path: 'erp-promos', redirectTo: '/mkt/erp-promos', pathMatch: 'full' },
@@ -1985,6 +1996,15 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-recuento.component').then(m => m.ComercialInventoryRecuentoComponent),
       },
       {
+        /**
+         * ⭐ `[ICR.SEG.4]` **«Buscar y recontar»**: el teléfono de la sucursal en el seguimiento del inventario. Pantalla de
+         * foco, fuera del shell, como Recontar. Sin guard propio: la llave es la tarea que Prevención designó y la decide el
+         * servidor (`GET follow-up-tasks/mine` sólo devuelve las de quien pregunta).
+         */
+        path: 'inventory/seguimiento',
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-contar.component').then(m => m.AlmacenSeguimientoContarComponent),
+      },
+      {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
         // una sola fecha. El vale se trabaja en el Andén; la URL vieja queda viva como redirect.
         path: 'inventory/recepcion-sesiones/:id',
@@ -2301,7 +2321,8 @@ export const routes: Routes = [
         // lo tienen, y esta pantalla además abre y congela almacenes.
         path: 'inventory/sessions',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-sessions.component').then(m => m.ComercialInventorySessionsComponent),
-        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR)]
+        // [ICR.13+13.F] También FIRMAR_ACTA: Dirección llega por aquí al panel del 13+13 para firmar el acta.
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_ASIGNAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)]
       },
       {
         // Fase I.3 — supervisor: detalle del folio + reconciliación.
@@ -2313,10 +2334,13 @@ export const routes: Routes = [
       },
       {
         // ⭐ `[ICR.13+13.O6.C3]` El supervisor del 13+13: qué detiene el acta, lo que espera y quién trae qué. Ciega
-        // (`trece/estado` no trae cantidades). Sólo se asigna como supervisor a quien tiene SUPERVISAR.
+        // (`trece/estado` no trae cantidades). Se asigna como supervisor a quien tiene SUPERVISAR o es encargado de
+        // tienda (el capitán del folio); abrir el panel es por asignación, no por la clave pesada (`[ICR.13+13.SUP]`).
         path: 'inventory/sessions/:id/trece',
+        // [ICR.13+13.F] También FIRMAR_ACTA (Dirección): ve el acta y la firma; no el tablero ni el teórico.
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-trece.component').then(m => m.ComercialInventoryTreceComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)]
+        // [ICR.13+13.SUP] La clave pesada, la de Dirección, O ser el supervisor ASIGNADO a ESTE folio (panel ciego).
+        canActivate: [supervisorTreceGuard]
       },
       {
         // [ICR.Z1.9] [ICR.Z7] Ajuste y exportación a Kepler del inventario total (agente E). Leer
@@ -2441,6 +2465,12 @@ export const routes: Routes = [
         // PREV.1 — Prevención de Inventarios: expediente de investigación de diferencias + timeline SKU
         path: 'prevencion',
         loadComponent: () => import('./modules/almacen/pages/almacen-prevencion.component').then(m => m.AlmacenPrevencionComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PREVENTION_VER)]
+      },
+      {
+        // [ICR.SEG.4] Seguimiento del inventario: la lista que la sucursal busca o recuenta después de un 13+13.
+        path: 'seguimiento',
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento.component').then(m => m.AlmacenSeguimientoComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_PREVENTION_VER)]
       },
       {

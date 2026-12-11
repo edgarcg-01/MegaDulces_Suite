@@ -151,11 +151,12 @@ const TOLERANCIA = 0.005;
         }
         return folio;
       };
-      const est = async (id) => trx('commercial.purchase_requisitions').where({ id }).first('estado', 'oc_sucursal', 'oc_folio', 'rejection_reason', 'rejected_by');
+      const est = async (id) => trx('commercial.purchase_requisitions').where({ id }).first('estado', 'oc_sucursal', 'oc_folio', 'rejection_reason', 'rejected_by', 'kepler_error');
 
       // Ligar: compras de hace 10 días (fuera del universo de cancelar).
       const c10 = dia(HOY, -10);
-      const A = await req({ creada: c10, lineas: [[P1, 100], [P2, 250]] });
+      // [PQ.175] con el aviso del freno guardado (RQ-2026-03755): al ligarse, deja de ser cierto.
+      const A = await req({ creada: c10, lineas: [[P1, 100], [P2, 250]], error: 'No se envió: Kepler ya tiene OC 0007580 del 03-12 (capturada en Kepler), del mismo proveedor en esta sucursal y con productos de esta requisición.' });
       const ocA = await doc(35, 'PRB96', dia(c10, 1), [[P1, 100.2], [P2, 250]]);
       const B = await req({ creada: c10, lineas: [[P1, 500]] });
       await doc(35, 'PRB96', dia(c10, 2), [[P1, 520]]);
@@ -180,6 +181,7 @@ const TOLERANCIA = 0.005;
       const r = await limpiarComprasSinDocumento(trx, T, HOY, 1000);
       const a = await est(A);
       ok(a.estado === 'ordered' && a.oc_sucursal === SUC && a.oc_folio === ocA, `todos los renglones casan por importe (±0.5 %): LIGADA a ${SUC}/${ocA} (${a.estado})`);
+      ok(a.kepler_error === null, '[PQ.175] ya ligada, se borra el aviso del freno (la ficha dejaba de mostrar «Reintentar»)');
       ok((await est(B)).estado === 'approved', 'NEGATIVA: un importe 4 % distinto no liga');
       ok((await est(C)).estado === 'approved', 'NEGATIVA: el mismo pedido ya existía 60 días antes — ambiguo, no liga');
       ok((await est(D1)).estado === 'approved' && (await est(D2)).estado === 'approved', 'NEGATIVA: dos compras reclaman la misma OC — ninguna liga');

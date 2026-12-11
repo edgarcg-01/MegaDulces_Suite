@@ -100,11 +100,12 @@ type Vista = 'dias' | 'polizas';
 
       @if (vista() === 'dias') {
         <app-load-state [loading]="loading() && !data()" [error]="err()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
-                        emptyTitle="Ningún ticket sin factura en esta sucursal" emptyHint="Todos sus tickets de contado de más de 3 días tienen una factura viva." (retry)="cargar()">
+                        emptyTitle="Ningún ticket sin factura en esta sucursal" emptyHint="Todos sus tickets de contado, los de hoy incluidos, tienen una factura viva." (retry)="cargar()">
           @if (data(); as d) {
             <app-metric-strip [items]="kpis()" [instant]="true" ariaLabel="Resumen de los tickets sin factura" [selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
             @if (resumen().reciente.tickets) {
-              <p class="ts-resto">Además, {{ plural(resumen().reciente.tickets, 'ticket', 'tickets') }} de los últimos {{ d.dias_de_gracia }} días esperan la factura global de su día.</p>
+              <!-- [CSU.45] Sin espera de 3 días, lo único «reciente» es un ticket con fecha posterior a hoy. -->
+              <p class="ts-resto">Además, {{ plural(resumen().reciente.tickets, 'ticket', 'tickets') }} con fecha posterior a hoy: su fecha se revisa en Kepler antes de convertir.</p>
             }
             @if (escritura(); as e) {
               <div class="ts-note" [class.ts-note-aviso]="e.tono === 'aviso'" role="note">

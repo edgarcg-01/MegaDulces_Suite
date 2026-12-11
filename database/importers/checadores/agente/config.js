@@ -11,6 +11,7 @@
 //   HR_AGENT_SITE          opcional: acota el padrón a un sitio de checado
 //   HR_AGENT_SERIES        opcional: series separadas por coma (qué relojes le tocan a ESTA copia)
 //   HR_AGENT_BACKFILL_MIN · HR_AGENT_PADRON_MIN · HR_AGENT_VIGILANCIA_MIN   (opcionales)
+//   HR_AGENT_CORREGIR_HORA opcional: «0» apaga que el vigía le corrija la hora a los relojes ([RH.26.3])
 
 const path = require('path');
 
@@ -41,6 +42,8 @@ function configDelEntorno(env = process.env, base = __dirname) {
       vigilanciaMin: num('HR_AGENT_VIGILANCIA_MIN', 30), // sin que la API acepte NADA en este rato, se sale (k8s lo levanta)
       // [RH.1.3] El reloj avisa cada checada (11-nov: probado en CEZU y 3266). HR_AGENT_AVISOS=0 vuelve al vigía de antes.
       avisos: String(env.HR_AGENT_AVISOS ?? '').trim() !== '0',
+      // [RH.26.3] El vigía le pone la hora del servidor al reloj que va más de 2 min corrido. HR_AGENT_CORREGIR_HORA=0 lo apaga.
+      corregirHora: String(env.HR_AGENT_CORREGIR_HORA ?? '').trim() !== '0',
     },
   };
 }

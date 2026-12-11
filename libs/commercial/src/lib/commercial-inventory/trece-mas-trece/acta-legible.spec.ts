@@ -21,6 +21,7 @@ const acta = (d1: string, d4: string): EstadoActa => ({
     { numero: 2, nombre: 'Nada pendiente', medida: false, cumple: false, detalle: 'no se puede medir con anaqueles abiertos' },
     { numero: 4, nombre: 'Nadie escalado con recuento pendiente', medida: false, cumple: false, detalle: d4 },
   ],
+  excepciones_regla5: [],
 });
 
 describe('[EA-C2] el acta del panel, legible', () => {

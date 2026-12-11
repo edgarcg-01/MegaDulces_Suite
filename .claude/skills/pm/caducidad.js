@@ -15,7 +15,7 @@
 // abiertas: exige que cada una tenga dueño y fecha, que es lo que hace que 🔨 signifique algo.
 // Cuántas se abren ya no se topa; el FLUJO lo publica `tablero.js`.
 //
-// Lee CLAUDE.md (qué fases están 🔨) y el Tablero PM (si tienen dueño y fecha). Escribe SÓLO con --aplicar.
+// Lee el estado de las fases (qué fases están 🔨, vía fases.js) y el Tablero PM (si tienen dueño y fecha). Escribe SÓLO con --aplicar.
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -27,14 +27,9 @@ const OPCION_EN_PAUSA = '9d26898b';
 
 const hoy = () => new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
 
-/** Fases en 🔨 según el roadmap de CLAUDE.md. */
+/** Fases en 🔨 según el estado de las fases (fases.js; vivía en CLAUDE.md hasta el 2026-12-09, ADR-134). */
 function fasesEnCurso() {
-  return fs.readFileSync(path.join(raiz, 'CLAUDE.md'), 'utf8')
-    .split('\n')
-    .map((l) => l.match(/^\| \*\*([^*]+)\*\* \| (.+?) \| (.+?) \|\s*$/))
-    .filter(Boolean)
-    .filter(([, , , estado]) => estado.trim() === '🔨')
-    .map(([, fase]) => fase.trim());
+  return [...require('./fases').vigente(raiz)].filter(([, estado]) => estado === '🔨').map(([fase]) => fase);
 }
 
 function tarjetas() {
@@ -114,7 +109,7 @@ function self() {
 function main() {
   const aplicar = process.argv.includes('--aplicar');
   const fases = fasesEnCurso();
-  if (!fases.length) { console.error('NO MEDIDO: no encontré fases 🔨 en el roadmap de CLAUDE.md.'); process.exit(2); }
+  if (!fases.length) { console.error('NO MEDIDO: no encontré fases 🔨 en el estado de las fases (docs/IMPLEMENTACION/00_ROADMAP_FASES_DETALLE.md, entre marcadores).'); process.exit(2); }
 
   let items;
   try { items = tarjetas(); }

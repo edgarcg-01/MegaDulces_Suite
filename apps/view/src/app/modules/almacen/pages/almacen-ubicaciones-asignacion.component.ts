@@ -223,6 +223,22 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
               <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" (click)="soltarAqui()"><span class="p-button-label">Terminar aquí</span></button>
             </div>
             <!--
+              [UB.RF.42] LO QUE ACABAS DE PONER VA PRIMERO. Estaba al final de la sección, debajo de
+              todo lo que la ubicación ya tenía: en un nivel con una decena de productos, el que se
+              acababa de escanear caía fuera de la pantalla del teléfono y se leía como que no se
+              había guardado. *Edgar, 2026-12-08: «cuando se agrega un producto a asignación aparece
+              hasta abajo y debería aparecer hasta arriba para visualizar que se está agregando».*
+            -->
+            @if (hechosAqui().length) {
+              <h3 class="ub-h3 ub-acabas">Acabas de poner ({{ hechosAqui().length }})</h3>
+              <ul class="ub-hechos" aria-label="Asignados aquí">
+                @for (h of hechosAqui(); track h.id) {
+                  <li><span class="ub-hecho-nom">{{ h.nombre }} <span class="mono ub-sub">{{ h.sku }}{{ h.rotulo ? ' · ' + h.rotulo : '' }}</span></span>
+                    <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" [attr.aria-label]="'Quitar ' + h.nombre + ' de ' + h.code" [disabled]="ocupado()" (click)="quitarHecho(h)"><span class="p-button-label">Quitar</span></button></li>
+                }
+              </ul>
+            }
+            <!--
               [UB.RF.37] Lo que YA está en esta ubicación. Antes la pantalla te dejaba parado acá sin
               decir qué contenía, y el Mapa sí lo sabía: la misma consulta. Se puede quitar desde aquí.
             -->
@@ -247,14 +263,6 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
               </details>
             } @else if (!hechosAqui().length) {
               <p class="ub-sub">{{ u.code }} todavía no tiene productos.</p>
-            }
-            @if (hechosAqui().length) {
-              <ul class="ub-hechos" aria-label="Asignados aquí">
-                @for (h of hechosAqui(); track h.id) {
-                  <li><span class="ub-hecho-nom">{{ h.nombre }} <span class="mono ub-sub">{{ h.sku }}{{ h.rotulo ? ' · ' + h.rotulo : '' }}</span></span>
-                    <button pButton type="button" class="p-button-sm p-button-text p-button-secondary ub-tap" [attr.aria-label]="'Quitar ' + h.nombre + ' de ' + h.code" [disabled]="ocupado()" (click)="quitarHecho(h)"><span class="p-button-label">Quitar</span></button></li>
-                }
-              </ul>
             }
           </section>
         }
@@ -428,8 +436,15 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
   `,
   styles: [`
     :host { display:block; container-type:inline-size; }
-    /* Angosta (celular, o el panel con el menú abierto): los botones de un lugar bajan a su renglón. */
-    @container (max-width: 26rem) {
+    /*
+      Angosta (celular, o el panel con el menú abierto): los botones de un lugar bajan a su renglón.
+      [UB.RF.43] El umbral era 26rem = 416 px y dejaba fuera a los teléfonos grandes: un iPhone Plus
+      o Pro Max mide 430 px de ancho y los Android grandes 412–428, así que en ellos NADA de este
+      bloque se encendía — los botones de cada lugar se quedaban con «margin-left:auto», pegados al
+      borde derecho y despegados del dato que mandan, y la ayuda larga seguía comiendo el alto que
+      deja el teclado. 30rem = 480 px cubre todo teléfono en vertical y no alcanza a una tableta.
+    */
+    @container (max-width: 30rem) {
       .ub-lugar .ub-btns, .ub-poner { margin-left:0; flex-basis:100%; }
       /*
         [UB.RF.21] Con el teclado arriba quedan ~358 px de alto útil (medido en prod el 2026-11-28,
@@ -453,7 +468,11 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
       Los márgenes negativos la hacen llegar de borde a borde («.surf-page» mete 1rem de cada lado).
     */
     .ub-trabajo { position:sticky; top:0; z-index:20; background:var(--layout-bg);
-      margin:0 -1rem .5rem; padding:.35rem 1rem .5rem; box-shadow:0 6px 10px -10px rgb(0 0 0 / .45); }
+      margin:0 -1.5rem .5rem; padding:.35rem 1.5rem .5rem; box-shadow:0 6px 10px -10px rgb(0 0 0 / .45); }
+    /* [UB.RF.43] Los márgenes espejan el padding de «.surf-page», que cambia en 48rem: con -1rem
+       fijo, en escritorio la barra se quedaba .5rem corta de cada lado y el contenido pasaba por
+       fuera de ella al desplazarse. */
+    @media (max-width: 48rem) { .ub-trabajo { margin:0 -1rem .5rem; padding:.35rem 1rem .5rem; } }
     .ub-trabajo .ub-campo { margin-bottom:0; }
     .ub-trabajo .ub-msg { margin:.3rem 0 0; }
     .ub-trabajo .ub-accion { margin:.4rem 0 0; }
@@ -490,6 +509,9 @@ interface FilaPapel { papel: AssignmentRole; etiqueta: string; asignaciones: Pro
     .ub-aqui-code { font-size:2rem; font-weight:800; line-height:1; }
     .ub-aqui-txt { flex:1 1 12rem; font-size:var(--fs-sm); color:var(--text-muted); line-height:1.4; }
     .ub-aqui-txt b { color:var(--text-main); }
+    /* [UB.RF.42] El rótulo de lo recién puesto, arriba de todo lo que la ubicación ya tenía. */
+    .ub-acabas { margin:.5rem 0 0; }
+    .ub-acabas + .ub-hechos li:first-child { border-top:0; }
     .ub-hechos { list-style:none; margin:.5rem 0 0; padding:0; }
     .ub-hechos li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.3rem 0; border-top:1px solid var(--border-color); }
     .ub-hecho-nom { font-size:var(--fs-sm); font-weight:600; min-width:0; overflow-wrap:anywhere; }
@@ -638,14 +660,20 @@ export class AlmacenUbicacionesAsignacionComponent implements OnInit {
     const n = (v: number) => (l?.ficha_kepler ? ` (${fmt(v)})` : '');
     return [
       { label: `Por ubicar${n(l?.sin_ubicacion ?? 0)}`, value: 'sin_ubicacion' },
-      { label: `Con lugar para surtir${n(Math.max(0, (l?.universo ?? 0) - (l?.sin_ubicacion ?? 0)))}`, value: 'con_ubicacion' },
+      // [UB.CR.6] «Ya ubicados», no «Con lugar para surtir»: el filtro del servidor es
+      // `(con_surtido OR con_tienda)`, o sea CUALQUIER lugar, y el conteo es su complemento exacto
+      // (universo - los que no tienen ninguno). El rotulo viejo decia «para surtir», que es solo bodega,
+      // y la MISMA pantalla publica arriba la cifra de bodega con ese mismo rotulo. Medido en prod el
+      // 2026-12-10: la pestana pintaba 40 / 2,204 / 1,644 donde el lugar de surtido real era 0 / 447 / 250
+      // (01 Padre Hidalgo, 02 La Piedad Abastos, 04 Yurecuaro). En Padre Hidalgo, 40 de 40 estaban en tienda.
+      { label: `Ya ubicados${n(Math.max(0, (l?.universo ?? 0) - (l?.sin_ubicacion ?? 0)))}`, value: 'con_ubicacion' },
       { label: 'Todos', value: 'todos' },
     ];
   });
 
   readonly tituloLista = computed(() => {
     const porVenta = this.lista()?.con_venta != null;
-    const base = this.filtro() === 'sin_ubicacion' ? 'Por ubicar' : this.filtro() === 'con_ubicacion' ? 'Con lugar para surtir' : 'Todos los productos';
+    const base = this.filtro() === 'sin_ubicacion' ? 'Por ubicar' : this.filtro() === 'con_ubicacion' ? 'Ya ubicados' : 'Todos los productos';
     return porVenta ? `${base} · lo más vendido primero` : base;
   });
 

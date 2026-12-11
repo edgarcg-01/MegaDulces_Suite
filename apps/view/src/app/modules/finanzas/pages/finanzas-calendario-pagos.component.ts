@@ -6721,8 +6721,9 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   /** `[PGP.168.1]` La póliza del cheque en media carta (original y copia): la copia del cheque y lo que paga, al centavo. */
   imprimirPoliza(a: PaymentCalendarAllocation): void { this.openPdf(`${this.base}/allocations/${a.id}/poliza.pdf`); }
   /**
-   * `[PGP.165]` El banco de la cuenta elegida en «Preparar». Cada chequera tiene su papel (BanBajío 160 × 70 mm,
-   * Santander 162.3 × 72.1): la hoja de prueba es la de ESA cuenta. Null = todavía no se elige la cuenta.
+   * `[PGP.165]` El banco de la cuenta elegida en «Preparar»: la hoja de prueba lleva el nombre de ESA chequera.
+   * `[PGP.165.2]` Las dos chequeras miden lo mismo (160 × 70 mm, probado en papel en la G3170 el 2026-12-08; los
+   * 162.3 × 72.1 de Santander fueron una medición mala). Null = todavía no se elige la cuenta.
    */
   prepBancoDelCheque(): string | null {
     return this.originOpts().find((o) => o.id === this.prepOriginId)?.bank ?? null;

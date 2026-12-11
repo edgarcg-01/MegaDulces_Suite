@@ -145,6 +145,19 @@ export function validarNombre(v: unknown): { nombre: string } | { error: string 
   return { nombre: nombrePropio(nombre) };
 }
 
+const NEXOS = new Set(['DE', 'DEL', 'LA', 'LAS', 'LOS', 'Y']);
+
+/**
+ * `[AU.51]` La clave para decir «es el mismo nombre»: sin acentos ni nexos, y con las palabras en cualquier orden
+ * («Robles Vidal Tomás» = «Tomás Robles Vidal»: el reloj escribe primero los apellidos y la Suite el nombre).
+ * Es la regla `orden` de «Por revisar» (`libs/trade/src/lib/users/duplicados.ts`), que `libs/hr` no puede importar.
+ * Medido en prod (2026-12-07, sólo lectura): de 34 grupos de cuentas vigentes con las mismas palabras, sólo 12 se
+ * escriben idéntico; la comparación exacta dejaba pasar los otros 22.
+ */
+export function claveDeNombre(v: unknown): string {
+  return normalizarNombre(v).split(' ').filter((p) => p && !NEXOS.has(p)).sort().join(' ');
+}
+
 /**
  * `[AU.46]` Usuario PROVISIONAL de quien la sucursal da de alta a mano: `suc.<sucursal>.<nombre>.<apellido>`. No entra
  * con él (queda `sin_acceso`, sin contraseña): Administración le pone el definitivo en «Completar usuarios».

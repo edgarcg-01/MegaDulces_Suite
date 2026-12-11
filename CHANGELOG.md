@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Mis gastos y Aprobación de gastos: cancelar la solicitud de gasto (PGP.122.23 · 2026-12-08 · en código, sin soltar)
+- Pedido de Francisco: quien pidió el gasto cancela su solicitud desde el panel del vale.
+  - **Sin firmar**, se cancela al confirmar.
+  - **Firmada**, se pide y la autoriza quien firma gastos (nunca quien la pidió) en la pestaña nueva «Solicitudes · cancelaciones» de Aprobación: arriba las aprobadas por autorizar; abajo las canceladas sin aprobar de los últimos 30 días.
+- Autorizar cancela la X-A-15 en Kepler con la F3 que ya existía (igual que «Cancela sol gasto»), o sólo la cierra en la Suite si Kepler nunca la tuvo. Con el gasto X-A-10 vivo no se ofrece, y se dice que primero se cancela el gasto en Kepler (lo tienen 230 de las 277 solicitudes firmadas).
+- Sólo para solicitudes nacidas en la Suite; la capturada en Kepler dice que se cancela en Kepler.
+- Quien autoriza gastos también la cancela desde el vale (DS76), en vez de rechazarla: «Cancelar solicitud…» junto a «Rechazar» en la sin firmar, y «Cancelar en Kepler…» en la firmada. Queda registrada y a quien la pidió le llega el aviso; antes, rechazarla le decía «Captúralo de nuevo».
+- Internal: `POST`/`GET /finance/expenses/cancelaciones`, `POST …/:id/decidir` y `POST …/desde-aprobacion`. El registro va en `finance.proposed_actions`, sin migración. `test-newdb-cancelacion-solicitud.js` pasa 76/76 contra Postgres real y un Kepler de prueba con los permisos de prod.
 ### Added — Clientes: una sola identidad por cliente, y lo que no cuadra a la vista (ALC.10.1 · 2026-12-07 · en código, sin soltar)
 - Nace de pedir los clientes en el mapa con DENUE. Al medirlo, el mismo cliente entra por **cinco puertas** (Kepler, Alta de clientes, la app del vendedor, Wincaja y los prospectos) y la Suite lo lee de **13 vistas y 17 archivos**. Antes del mapa, el orden: [anexo «una identidad, una puerta, una lectura»](docs/IMPLEMENTACION/FASES/FASE_ALC_ANEXO_IDENTIDAD_2026-12-07.md); el mapa pasa a ser su paso 5.
 - Una vista nueva junta a cada cliente en **una fila**: sus sucursales, su RFC, su ficha de la Suite, sus domicilios de entrega, y un estado — limpio, con dos RFC según la sucursal, con un RFC que usa otra clave, con datos distintos según la sucursal, cuenta interna o sin clave de Kepler. Medido en prod: **3,700 clientes; 84 % de los que compraron en 90 días (1,846 de 2,192) con identidad limpia**.

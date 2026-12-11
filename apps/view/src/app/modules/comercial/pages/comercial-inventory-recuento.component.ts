@@ -7,9 +7,11 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
+import { CantidadContadaComponent } from '../components/cantidad-contada.component';
+import { unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
-  agregarVisto, avisoDeUnidad, donde, instruccion, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  unidadNativa, vistosParaEnviar,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
+  unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   type VistoEnPantalla,
 } from './recuento-13.logic';
 
@@ -20,6 +22,11 @@ import {
  * Propósito: cerrar UN recuento ciego. La pantalla muestra la tarea que la persona trae —qué, dónde, qué se pide y en
  * qué unidad— y un solo botón. La respuesta del servidor trae la siguiente tarea ya tomada: cero clics entre una y otra.
  *
+ * ⭐ `[ICR.13+13.E12]` El DÓNDE va primero y grande («Ve a: TE04 · nivel 8», y en una búsqueda todas las ubicaciones del
+ * producto en el orden del recorrido, bodega incluida): es lo que la persona necesita para caminar. En la prueba de La
+ * Piedad Abastos la búsqueda decía «búscalo en toda la sucursal» con el producto en el mapa.
+ * ⭐ `[ICR.13+13.E9]` También la usa el CONTADOR del folio cuando ya terminó sus anaqueles: recuenta lo que no contó.
+ *
  * ⛔ Ciega: el contrato no trae el teórico ni el primer conteo, y la pantalla no dice si el recuento coincidió. Todas
  * las reglas (quién puede tomar qué, la regla 5 y la 6) las decide el modelo en el servidor antes de escribir.
  * ⛔ En línea: sin red no se envía, y lo escrito se queda en el campo (lo dice el aviso). Plan B: la lista (§6).
@@ -27,7 +34,7 @@ import {
 @Component({
   selector: 'app-comercial-inventory-recuento',
   standalone: true,
-  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent],
+  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="rc-page">
@@ -46,7 +53,7 @@ import {
 
       <app-load-state class="rc-cuerpo" [loading]="folios() === null" [error]="errorFolios()" [isEmpty]="!!folios() && !folios()!.length"
                       [skeletonRows]="3" errorTitle="No se pudieron leer tus folios" emptyTitle="No tienes folios 13+13 para recontar."
-                      emptyHint="Si ya abrieron uno, pídele a quien arma el equipo que te agregue como recontador." (retry)="cargarFolios()">
+                      emptyHint="Si cuentas, aparece al terminar tus anaqueles; si no, pide que te agreguen al equipo." (retry)="cargarFolios()">
       @if (!folioId()) {
         <p class="rc-pregunta">¿En qué folio recuentas?</p>
         <div class="rc-folios">
@@ -70,24 +77,33 @@ import {
         @if (tarea(); as t) {
           <section class="rc-tarea" [attr.aria-label]="rotulo(t.tipo)">
             <p class="rc-tipo">{{ rotulo(t.tipo) }}</p>
+            <!-- [ICR.13+13.E12] A dónde ir: lo primero que necesita para caminar, grande y arriba; su cambio se anuncia. -->
+            @let ps = lugares(t);
+            <div class="rc-ir" aria-live="polite">
+              @if (ps.length) {
+                <p class="rc-ir-et" id="rc-ir-et"><i class="pi pi-map-marker" aria-hidden="true"></i> Ve a</p>
+                <ol class="rc-paradas" aria-labelledby="rc-ir-et">
+                  @for (p of ps; track $index) { <li class="rc-parada" [class.rc-parada--primera]="$first">{{ p }}</li> }
+                </ol>
+              } @else {
+                <p class="rc-sin-lugar"><i class="pi pi-map-marker" aria-hidden="true"></i> Sin ubicación registrada</p>
+              }
+            </div>
             @if (t.producto; as p) {
               <h2 class="rc-producto">{{ p.nombre || 'Producto sin nombre' }}</h2>
               @if (p.sku) { <p class="rc-sku">{{ p.sku }}</p> }
             } @else if (t.tipo !== 'barrido') {
               <h2 class="rc-producto">Nivel declarado vacío</h2>
             }
-            @if (lugar(t); as l) { <p class="rc-donde"><i class="pi pi-map-marker" aria-hidden="true"></i> {{ l }}</p> }
             <p class="rc-instruccion">{{ texto(t) }}</p>
             @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
           </section>
 
           @if (t.pide !== 'vistos') {
-            <label class="rc-campo">
-              <span class="rc-campo-et">{{ preguntaDe(t) }}</span>
-              <input #campo type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off"
-                     class="rc-num" [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event); error.set(null)"
-                     (keydown.enter)="listo()" [attr.aria-invalid]="!!errorCantidad()" aria-describedby="rc-error" />
-            </label>
+            <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
+            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num"
+                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
+                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error" />
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -131,7 +147,7 @@ import {
                   <li>
                     <span class="rc-vistos-n">{{ v.nivel }}</span>
                     <span class="rc-vistos-p">{{ v.nombre }}</span>
-                    <span class="rc-vistos-q">{{ v.cantidad }}{{ v.unidad ? ' ' + v.unidad : '' }}</span>
+                    <span class="rc-vistos-q">{{ cantidadEnPalabras(v.cantidad, v.unidad) }}</span>
                     <button pButton type="button" [text]="true" size="small" severity="danger" [attr.aria-label]="'Quitar ' + v.nombre" (click)="quitar(v)">
                       <span class="p-button-icon pi pi-times" aria-hidden="true"></span>
                     </button>
@@ -205,7 +221,14 @@ import {
     .rc-tipo { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
     .rc-producto { margin: 0; font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; color: var(--text-main); }
     .rc-sku { margin: var(--sp-1) 0 0; font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-muted); }
-    .rc-donde { margin: var(--sp-3) 0 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); }
+    /* [ICR.13+13.E12] A dónde ir: arriba de todo y lo más grande de la tarjeta (regla 11, tipo piso). La primera parada,
+       la del siguiente paso, al tamaño del producto; las demás, un paso abajo. Sin color: el peso y el tamaño mandan. */
+    .rc-ir { margin: 0 0 var(--sp-3); }
+    .rc-ir-et { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-muted); }
+    .rc-paradas { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .rc-parada { font-size: var(--fs-lg); font-weight: 600; line-height: 1.25; color: var(--text-main); font-variant-numeric: tabular-nums; }
+    .rc-parada--primera { font-size: var(--fs-h2); font-weight: 700; }
+    .rc-sin-lugar { margin: 0; font-size: var(--fs-body); color: var(--text-muted); }
     .rc-instruccion { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
     .rc-aviso { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); }
     .rc-aviso--atencion { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border: 1px solid var(--warn-border); }
@@ -214,13 +237,13 @@ import {
     .rc-num, .rc-texto { width: 100%; min-height: 3rem; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-lg); }
     .rc-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); }
-    .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
+    .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .rc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .rc-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .rc-nivel { min-height: 2.75rem; min-width: 3.5rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-family: var(--font-mono); font-size: var(--fs-body); cursor: pointer; }
     .rc-nivel--sel { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); font-weight: 700; }
-    .rc-nivel:focus-visible, .rc-candidato:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
+    .rc-nivel:focus-visible, .rc-candidato:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .rc-candidatos, .rc-vistos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
     .rc-candidato { width: 100%; min-height: 2.75rem; text-align: left; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color);
       border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); cursor: pointer; }
@@ -247,7 +270,7 @@ export class ComercialInventoryRecuentoComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
-  @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
+  @ViewChild(CantidadContadaComponent) private campo?: CantidadContadaComponent;
   @ViewChild('buscador') private buscador?: ElementRef<HTMLInputElement>;
   @ViewChild('campoVisto') private campoVisto?: ElementRef<HTMLInputElement>;
 
@@ -271,6 +294,9 @@ export class ComercialInventoryRecuentoComponent {
   readonly retirada = signal<string | null>(null);
 
   readonly cantidad = signal('');
+  /** `[ICR.R2a]` La unidad elegida para recontar; `null` = la nativa. */
+  readonly unidad = signal<string | null>(null);
+  readonly unidades = computed(() => unidadesDeLaTarea(this.tarea()));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
   readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
 
@@ -288,11 +314,13 @@ export class ComercialInventoryRecuentoComponent {
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
+  readonly cantidadEnPalabras = cantidadEnPalabras;
   readonly unidadElegida = computed(() => unidadNativa(this.elegido()));
   readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 
   readonly rotulo = rotuloDeTarea;
-  readonly lugar = donde;
+  /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
+  readonly lugares = paradas;
   readonly texto = instruccion;
   readonly aviso = avisoDeUnidad;
   readonly preguntaDe = pregunta;
@@ -362,7 +390,7 @@ export class ComercialInventoryRecuentoComponent {
     const t = this.tarea();
     const id = this.folioId();
     if (!t || !id || this.enviando()) return;
-    let dto: { cantidad?: number; encontrado?: number; vistos?: ReturnType<typeof vistosParaEnviar> };
+    let dto: { cantidad?: number; encontrado?: number; unidad?: string; vistos?: ReturnType<typeof vistosParaEnviar> };
     if (t.pide === 'vistos') {
       // `[EA.1.5]` Un producto elegido con su cantidad, sin tocar «Anotar», se anota aquí: antes se tiraba en silencio.
       const pendiente = this.elegido();
@@ -385,10 +413,13 @@ export class ComercialInventoryRecuentoComponent {
       const { valor, error } = leerCantidad(this.cantidad());
       if (valor === null) {
         this.error.set(error ?? 'Escribe cuántas hay (0 si no hay ninguna).');
-        this.campo?.nativeElement.focus();
+        this.campo?.enfocar();
         return;
       }
       dto = t.pide === 'encontrado' ? { encontrado: valor } : { cantidad: valor };
+      // `[ICR.R2a]` La unidad viaja sólo si no es la nativa: el servidor la convierte con el factor que la pantalla mostró.
+      const unidad = unidadParaEnviar(this.unidad(), this.unidades());
+      if (unidad) dto = { ...dto, unidad };
     }
     this.enviando.set(true);
     this.error.set(null);
@@ -529,11 +560,12 @@ export class ComercialInventoryRecuentoComponent {
     if (s.tarea?.tarea_id !== antes) this.limpiar();
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
-    setTimeout(() => (t?.pide === 'vistos' ? this.buscador : this.campo)?.nativeElement.focus());
+    setTimeout(() => (t?.pide === 'vistos' ? this.buscador?.nativeElement.focus() : this.campo?.enfocar()));
   }
 
   private limpiar(): void {
     this.cantidad.set('');
+    this.unidad.set(null);
     this.vistos.set([]);
     this.elegido.set(null);
     this.candidatos.set([]);

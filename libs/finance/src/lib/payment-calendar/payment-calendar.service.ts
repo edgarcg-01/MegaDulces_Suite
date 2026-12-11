@@ -2553,7 +2553,7 @@ export class PaymentCalendarService {
     };
     const leido = await this.tk.run(async (trx) => {
       const pagos = (await trx.raw(SQL_PENDIENTES_POR_EL_BANCO, [tenantId, hoy, hoy])).rows as
-        { id: string; dia: string; importe: number; metodo: string | null; cuenta_planeada: string | null }[];
+        { id: string; dia: string; importe: number; metodo: string | null; cuenta_planeada: string | null; destino: string | null }[];
       if (!pagos.length) return null;
       const desde = pagos.map((p) => p.dia).reduce((a, b) => (b < a ? b : a));
       const salidas = (await trx.raw(SQL_SALIDAS_POR_EL_BANCO, [tenantId, desde, hoy])).rows as SalidaBanco[];
@@ -2658,7 +2658,7 @@ export class PaymentCalendarService {
   async confirmarPorElBanco(hoy: string = todayMx(), autor = AUTOR_PAGO_POR_EL_BANCO): Promise<{ revisados: number; confirmados: number; otra_cuenta: number }> {
     const tenantId = this.tenantCtx.requireTenantId();
     const out = { revisados: 0, confirmados: 0, otra_cuenta: 0 };
-    type Fila = { id: string; dia: string; importe: number; metodo: string | null; cuenta_planeada: string | null };
+    type Fila = { id: string; dia: string; importe: number; metodo: string | null; cuenta_planeada: string | null; destino: string | null };
     const leido = await this.tk.run(async (trx) => {
       const porConfirmar = (await trx.raw(SQL_POR_CONFIRMAR_EN_EL_BANCO, [tenantId, hoy, hoy])).rows as Fila[];
       if (!porConfirmar.length) return null;
@@ -4022,7 +4022,8 @@ export class PaymentCalendarService {
    * (`aunqueSalio`), y queda en la bitácora con la evidencia. La regla es pura (`motivoParaNoCambiar`).
    */
   private async assertNoSalio(
-    trx: Knex.Transaction, tenantId: string, allocation: { id: string; lot_id: string; amount_assigned: string | number; created_at: Date | string },
+    trx: Knex.Transaction, tenantId: string,
+    allocation: { id: string; lot_id: string; amount_assigned: string | number; created_at: Date | string; destination_account_text?: string | null },
     accion: AccionSobreElPago, username: string, aunqueSalio?: string, hoy: string = todayMx(),
   ): Promise<void> {
     const lot = await trx('finance.payment_calendar_lots').where({ id: allocation.lot_id })
@@ -4030,7 +4031,8 @@ export class PaymentCalendarService {
     if (!lot) return;
     const desde = new Date(Date.parse(`${lot.dia}T12:00:00Z`) - DIAS_ANTES * 86_400_000).toISOString().slice(0, 10);
     const salida = desde <= hoy
-      ? ((await trx.raw(SQL_SALIDA_QUE_LO_PAGO, [tenantId, Number(allocation.amount_assigned), lot.dia, hoy, allocation.id])).rows as SalidaQueLoPago[])[0] ?? null
+      // `[PGP.256]` Con el destino del pago: la salida que el banco mandó a otra cuenta no lo prueba.
+      ? ((await trx.raw(SQL_SALIDA_QUE_LO_PAGO, [tenantId, Number(allocation.amount_assigned), lot.dia, hoy, allocation.id, allocation.destination_account_text ?? null])).rows as SalidaQueLoPago[])[0] ?? null
       : null;
     const items = (await trx('finance.payment_allocation_items').where({ tenant_id: tenantId, allocation_id: allocation.id })
       .select('allocation_id', 'obligation_source', 'obligation_id')) as ItemParaCierre[];

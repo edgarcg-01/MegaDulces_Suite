@@ -256,6 +256,12 @@ export class MiTrabajoComponent {
    */
   readonly folioDeRecuento = signal<{ id: string; folio: string; recuenta: boolean } | null>(null);
   /**
+   * ⭐ `[ICR.SEG.4]` Los productos que Prevención le designó a la persona en el seguimiento de un inventario: el aviso la
+   * lleva a «Buscar y recontar». Se pregunta a TODOS (quien busca es gente de la sucursal, sin clave de inventario), y no
+   * entra a la auto-entrada: es trabajo de días, no un folio abierto.
+   */
+  readonly seguimientoMio = signal<{ productos: number; folio: string; vence: string } | null>(null);
+  /**
    * ⛔ `[EA.1.5]` (S5-1) A dónde entra quien tiene un folio de inventario vivo: contar, recontar o el panel del
    * supervisor. La auto-entrada lo usa en lugar de su única puerta: antes la decisión miraba sólo `users/me/work`, y
    * al contador con una sola puerta lo sacaba a «Existencia y apartados» —la existencia de Kepler, en un conteo ciego—
@@ -1013,11 +1019,23 @@ export class MiTrabajoComponent {
       .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fs) => {
-          const f = fs?.find((x) => x.papeles?.includes('recounter')) ?? fs?.[0];
-          this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: !!f.papeles?.includes('recounter') } : null);
+          // `[ICR.13+13.E9]` El contador que ya terminó también recuenta (lo ajeno): el servidor lo manda con papel `counter`.
+          const recuenta = (x: { papeles?: string[] }) => !!(x.papeles?.includes('recounter') || x.papeles?.includes('counter'));
+          const f = fs?.find(recuenta) ?? fs?.[0];
+          this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: recuenta(f) } : null);
           leido();
         },
         error: () => { this.folioDeRecuento.set(null); this.inventarioFallo.set(true); leido(); },
+      });
+    this.http.get<{ folio: string; due_at: string }[]>(`${environment.apiUrl}/commercial/inventory/follow-up-tasks/mine`)
+      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ts) => {
+          const t = ts?.[0];
+          const vence = t ? new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' }).format(new Date(t.due_at)).replace('.', '') : '';
+          this.seguimientoMio.set(t ? { productos: ts.length, folio: t.folio, vence } : null);
+        },
+        error: () => this.seguimientoMio.set(null),
       });
     this.cargarContexto();
     this.cargarTrabajo();

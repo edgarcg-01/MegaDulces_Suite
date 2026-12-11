@@ -24,19 +24,22 @@ FROM postgres:18
 #    supo porque la imagen no se reconstruía. Se fija 2.59.3 — misma serie que el 2.59.1 con que
 #    `pg-prod` archiva el WAL (`Dockerfile.pg`, que tiene el mismo problema con pgdg12 y se declara).
 #    Verificado antes de cambiarlo: 2.59.3 lee el repositorio real (`info`, sólo lectura) igual.
+# `[OPS.OFF.9]` + inotify-tools: `wal-a-r2.sh` sube cada segmento de WAL a R2 por EVENTO del sistema
+# de archivos (`inotifywait`), no por reloj.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends cron pgbackrest=2.59.3-1.pgdg13+1 rclone ca-certificates \
+ && apt-get install -y --no-install-recommends cron pgbackrest=2.59.3-1.pgdg13+1 rclone ca-certificates age inotify-tools \
  && rm -rf /var/lib/apt/lists/*
 
 COPY ops/prod/backup-prod.sh    /usr/local/bin/backup-prod.sh
 COPY ops/prod/pgbackrest-run.sh /usr/local/bin/pgbackrest-run.sh
 COPY ops/prod/offsite-sync.sh   /usr/local/bin/offsite-sync.sh
+COPY ops/prod/wal-a-r2.sh       /usr/local/bin/wal-a-r2.sh
 COPY ops/prod/pgbackrest.conf   /etc/pgbackrest/pgbackrest.conf
 COPY ops/prod/crontab.backup    /etc/cron.d/backup-prod
 
 # cron IGNORA un archivo de /etc/cron.d escribible por grupo u otros, y lo hace en
 # silencio. El chmod no es higiene: es la diferencia entre que corra y que no.
-RUN chmod 0755 /usr/local/bin/backup-prod.sh /usr/local/bin/pgbackrest-run.sh /usr/local/bin/offsite-sync.sh \
+RUN chmod 0755 /usr/local/bin/backup-prod.sh /usr/local/bin/pgbackrest-run.sh /usr/local/bin/offsite-sync.sh /usr/local/bin/wal-a-r2.sh \
  && chmod 0644 /etc/cron.d/backup-prod /etc/pgbackrest/pgbackrest.conf \
  && chown root:root /etc/cron.d/backup-prod
 

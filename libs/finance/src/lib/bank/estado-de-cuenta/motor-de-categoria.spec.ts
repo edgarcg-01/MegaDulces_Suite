@@ -7,6 +7,24 @@ const retiro = (o: Partial<MovimientoParaElMotor> = {}): MovimientoParaElMotor =
   ({ id: 'm', fecha: '2026-11-03', amount_in: 0, amount_out: 500, concepto: 'SPEI ENVIADO PROVEEDOR X', classified_by: 'banco', ...o });
 const cat = (d: ReturnType<typeof decidirCategoria>) => ('manual' in d ? 'MANUAL' : d.categoria ?? d.motivo);
 
+describe('[CB.131.2] la salida SPEI que el banco devolvió', () => {
+  it('CONTROL: sin devolución, la salida SPEI sin documento queda sin categoría, con su motivo', () => {
+    expect(cat(decidirCategoria(retiro({ concepto: 'SPEI ENVIADO SANTANDER/0000001 014 S11' }), CTX))).toBe('kepler_no_lo_tiene');
+  });
+  it('⭐ con su devolución casada, la salida se explica como devolución, con el par en la evidencia', () => {
+    const d = decidirCategoria(retiro({ concepto: 'SPEI ENVIADO SANTANDER/0000001 014 S11', devueltoPor: 'dev-1' }), CTX);
+    expect(d).toMatchObject({ categoria: 'devolucion_spei', evidencia: { fuente: 'banco', par: 'dev-1' } });
+  });
+  it('⛔ si Kepler tiene el documento, manda el documento (el pago se capturó y se regresó: lo resuelve una persona)', () => {
+    const d = decidirCategoria(retiro({ devueltoPor: 'dev-1', pareo: { doc_tipo: 'N-A-26', pase: 'motor-tes' } }), CTX);
+    expect(cat(d)).toBe('traspaso_entre_cuentas');
+  });
+  it('⛔ un depósito nunca toma el par: sólo la salida', () => {
+    const d = decidirCategoria(retiro({ amount_in: 500, amount_out: 0, concepto: 'DEPOSITO X', devueltoPor: 'dev-1' }), CTX);
+    expect(cat(d)).not.toBe('devolucion_spei');
+  });
+});
+
 describe('[BFU.7.3] decidirCategoria — el orden de las fuentes', () => {
   it('lo manual no se toca', () => {
     expect(decidirCategoria(retiro({ classified_by: 'manual' }), CTX)).toEqual({ manual: true });

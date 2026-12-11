@@ -21,6 +21,17 @@
 	admin off
 }
 
+# ── [OPS.CADDY.1] La sonda de salud, en un puerto que sólo ve kubelet ─────────────
+# kubelet prueba el pod por su IP; este puerto NO tiene hostPort, así que no sale a la red.
+# Contesta 200 sin redirigir. Antes la sonda iba al :80, que responde 308 a propósito
+# (redirige a HTTPS): kubelet lo cuenta como éxito, pero deja un aviso «Probe terminated
+# redirects» en CADA sonda — 58,961 al 2026-12-10, tapando los avisos de verdad.
+# ⚠️ Mide «el proceso de Caddy vivo y atendiendo HTTP», no el camino al API: el `api` tiene
+# su propia sonda contra /api/health.
+:8099 {
+	respond "ok" 200
+}
+
 # ── El bloque de TLS, una vez ───────────────────────────────────────────────
 (tls-dns-cloudflare) {
 	tls {
