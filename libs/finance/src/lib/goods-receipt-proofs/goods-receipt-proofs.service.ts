@@ -861,7 +861,9 @@ export class GoodsReceiptProofsService {
        * ~5 s de los ~5.3 de la petición. Los conteos de la Bandeja, que sí necesitan todo, se piden
        * aparte y aquí salen nulos — no unos conteos de la página que se leerían como los de todo.
        */
-      const expPorPagina = dinero && q.expediente_lote === 'pagina' && !q.bandeja && !q.hallazgo;
+      // `[RE.101]` También en el lente de proceso: Captura pide el expediente de su página para la marca del SAT de
+      // cada renglón, sin pagar el join de ajustes del lente de dinero. Sin `expediente_lote=pagina` nada cambia.
+      const expPorPagina = q.expediente_lote === 'pagina' && !q.bandeja && !q.hallazgo;
       /** Las llaves que juzga el expediente: universo + esperando decisión + no descartadas. */
       const llavesDelExpediente = () => {
         const u = trx(fuente)

@@ -66,7 +66,97 @@ export interface ExpedienteResumenFila {
   hallazgos: ExpedienteHallazgo[];
   /** El primer motivo, para la fila (el panel trae todos). */
   motivo: string | null;
+  /**
+   * `[RE.101]` Qué tan ligada está la factura a su CFDI del SAT (`marcaSatDelPapel`). `null` = no lleva marca: el
+   * papel no es una factura (remisión, movimiento interno), o su lectura dice remisión y no aparece su CFDI.
+   * Ausente en respuestas anteriores a RE.101.
+   */
+  sat?: MarcaSat | null;
 }
+
+/**
+ * `[RE.101]` **La marca del SAT de una factura recibida** (pedido de Francisco, 2026-12-09: *«todo lo que se recibe
+ * y sea factura, esté ligado a los documentos del SAT»*; D1 y D2 validadas el 2026-12-11).
+ *
+ *  · `ligada`        — liga segura: por UUID, por RFC y folio, por folio y total, o confirmada por una persona (D1).
+ *                      «Segura» es la `exacta` del motor, la misma que ve Revisión: incluye RFC + importe cuando no
+ *                      tiene gemelos de ningún lado (RE.35.2), que la medición de la tarjeta (SQL, 2026-12-09) no promovía.
+ *  · `por_confirmar` — el SAT tiene una factura parecida (RFC o nombre e importe) o varias posibles: la confirma una
+ *                      persona; mientras tanto NO cuenta como ligada.
+ *  · `no_llega`      — ninguna, y la factura está dentro de la espera de ContPAQi (sincroniza una vez al día): se
+ *                      guarda igual y se vuelve a buscar en cada lectura (D2).
+ *  · `no_esta`       — ninguna, y ya pasó la espera.
+ *
+ * ⛔ Es UNA regla: la usan el listado (`calcularLote`) y la búsqueda al soltar el PDF (`identificar`). Si cada uno
+ * decidiera por su lado qué es «ligada», la bandeja y la fila dirían cosas distintas del mismo papel.
+ */
+export type MarcaSat = 'ligada' | 'por_confirmar' | 'no_llega' | 'no_esta';
+
+export function marcaSat(x: {
+  /** Se encontró un CFDI (exacto o sugerido). */
+  cfdi: boolean;
+  liga: ExpedienteLiga | null;
+  /** Cuántos CFDI cumplían la misma llave sin poder elegir uno (0 = ninguno o uno solo). */
+  ambiguos: number;
+  /** Sin CFDI y todavía dentro de la espera de ContPAQi. */
+  enEspera: boolean;
+}): MarcaSat {
+  if (x.cfdi && x.liga?.exacta === true) return 'ligada';
+  if (x.cfdi || x.ambiguos > 0) return 'por_confirmar';
+  return x.enEspera ? 'no_llega' : 'no_esta';
+}
+
+/**
+ * `[RE.101]` **El tipo con que NACE la hoja sale de su lectura** (D5, validada el 2026-12-11). Antes nacía siempre en
+ * `factura` y casi nadie lo cambiaba: medido en prod el 2026-12-09, de 2,767 entradas con su hoja guardada como factura
+ * desde el 1-ago, en 1,218 la lectura decía otra cosa (699 remisiones, 106 tickets). Y una remisión guardada como factura
+ * busca un CFDI que no tiene: la marca del SAT saldría como faltante en papeles que no lo son.
+ *
+ *  · UUID leído o `factura` entre lo que reconoció → `factura` (gana sobre lo demás: un PDF combinado trae la factura
+ *    y nuestra hoja, y lo que se compara es la factura).
+ *  · `remision` → `remision`. ⛔ `vale` del lector también → `remision`, NUNCA `vale`: el rol `vale` es NUESTRA hoja
+ *    interna y alimenta `paquete_ok` (RE.25); el lector la reconoce en 7 de 161 (RE.28), y los «vale» que sí reconoce
+ *    son notas de venta y remisiones de proveedores chicos (RE.82). Ponerlo desde la lectura fingiría ese control.
+ *  · `ticket` → `ticket`.
+ *  · Nada reconocido → `factura`, el caso mayoritario, como antes.
+ *
+ * Sigue siendo el valor INICIAL: quien declara es el capturista (RE.28), y lo cambia en la misma tarjeta.
+ */
+export function rolDeLectura(tipos: readonly string[] | null | undefined, uuid?: string | null): 'factura' | 'remision' | 'ticket' {
+  const t = new Set(tipos ?? []);
+  if ((uuid && uuid.trim()) || t.has('factura')) return 'factura';
+  if (t.has('remision') || t.has('vale')) return 'remision';
+  if (t.has('ticket')) return 'ticket';
+  return 'factura';
+}
+
+/**
+ * `[RE.101]` La marca de un papel ya guardado: `marcaSat` sólo si es factura (D4) y su lectura no lo contradice.
+ *
+ * Hasta RE.101 el tipo nacía en `factura` y casi nadie lo cambiaba, así que guardado como factura hay de todo. Medido con
+ * el motor contra prod el 2026-12-11: de lo que esperaba decisión, 845 papeles cuya lectura dice remisión o ticket
+ * habrían salido «No está en el SAT», que afirma una factura que no es. Si la lectura contradice al tipo y no aparece
+ * su CFDI, no lleva marca; si su CFDI aparece, se dice (es factura, o una persona la declaró así).
+ */
+export function marcaSatDelPapel(x: Parameters<typeof marcaSat>[0] & {
+  /** El tipo guardado es factura y la entrada no es interna. */
+  esFactura: boolean;
+  /** `rolDeLectura` de su lectura. */
+  lecturaDice: ReturnType<typeof rolDeLectura>;
+}): MarcaSat | null {
+  if (!x.esFactura) return null;
+  const m = marcaSat(x);
+  if (x.lecturaDice !== 'factura' && (m === 'no_esta' || m === 'no_llega')) return null;
+  return m;
+}
+
+/** `[RE.101]` El rótulo corto de la marca: la fila de Captura y la bandeja dicen lo mismo. */
+export const ETIQUETA_MARCA_SAT: Record<MarcaSat, string> = {
+  ligada: 'Ligada al SAT',
+  por_confirmar: 'SAT por confirmar',
+  no_llega: 'Esperando su CFDI',
+  no_esta: 'No está en el SAT',
+};
 
 /**
  * `[RE.35.5]` Conteos sobre el universo del listado (alcance + periodo, sin el filtro de bandeja ni
@@ -348,6 +438,11 @@ export interface IdentificacionEntrada {
   propuesta: { sucursal: string; folio: string } | null;
   /** Todo lo que impide «listo», en orden. Vacío si es «listo». */
   motivos: IdentificacionMotivo[];
+  /**
+   * `[RE.101]` La marca del SAT del papel, sólo con lo leído (`marcaSat`). `null` = no se leyó ni UUID, ni RFC, ni
+   * total: no hubo con qué buscar. Ausente en respuestas anteriores a RE.101.
+   */
+  sat?: MarcaSat | null;
 }
 
 /** Texto corto que explica POR QUÉ la fila quedó como quedó (pantalla y servidor dicen lo mismo). */
