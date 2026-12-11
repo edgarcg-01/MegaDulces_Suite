@@ -149,9 +149,12 @@ async function rechazo(fn) {
     const vA2 = await trx('finance.expense_proofs').where({ id: A }).first('status', 'deleted_at', 'deleted_by', 'delete_reason', 'motivo_rechazo');
     ok(vA2.deleted_at === null && vA2.deleted_by === null && vA2.delete_reason === null && vA2.motivo_rechazo === null,
       'sin rastro del borrado en el vale');
-    const bit2 = await trx('finance.expense_proof_deletions').where({ proof_id: A }).orderBy('created_at').select('action');
-    ok(bit2.map((b) => b.action).join(',') === 'borrado,restaurado', 'la bitácora conserva las dos');
-    ok((await svc.proofByFolio(F, '00'))?.id === A, 'la captura vuelve a encontrarlo');
+    // Las dos filas nacen en la misma transacción (misma hora): se compara el conjunto, no el orden.
+    const bit2 = await trx('finance.expense_proof_deletions').where({ proof_id: A }).select('action');
+    ok(bit2.map((b) => b.action).sort().join(',') === 'borrado,restaurado', 'la bitácora conserva las dos');
+    ok((await svc.proofByFolio(F, '00'))?.id === A, 'la captura vuelve a encontrarlo (el vivo gana al repetido rechazado, más nuevo)');
+    const mapa2 = Object.values(await svc.statusByFolio());
+    ok(mapa2.some((v) => v.id === A) && !mapa2.some((v) => v.id === B), 'el mapa por folio también da el vivo, no el rechazado');
 
     console.log(' 5. Validar no revive un borrado');
     await svc.borrar(A, MOTIVO, APROBADOR, true);

@@ -4096,7 +4096,9 @@ export class ExpenseProofsService {
               ...(clasCol ? ['clasificacion'] : []),
               // Particiona por el par, no por el folio: el folio se repite entre sucursales
               // y `rn=1` elegiría el expediente de otra plaza. Ver `proofKey`.
-              trx.raw('row_number() OVER (PARTITION BY sucursal, folio_solicitud ORDER BY created_at DESC) AS rn'));
+              // `[GX.115]` El VIVO gana al rechazado más nuevo: al restaurar un borrado, su repetido (más nuevo) pudo quedar
+              // rechazado, y el mapa diría «rechazado» de un folio que sí tiene vale vivo.
+              trx.raw("row_number() OVER (PARTITION BY sucursal, folio_solicitud ORDER BY (status <> 'rechazada') DESC, created_at DESC) AS rn"));
         })
         .from('ranked').where('rn', 1).select('*');
       return Object.fromEntries(rows.map((r: any) => {
@@ -4140,7 +4142,8 @@ export class ExpenseProofsService {
         // plaza). Se acepta por compatibilidad —el capturista puede teclear sólo el folio—
         // pero quien la llame con la sucursal a mano DEBE pasarla.
         .modify((qb: any) => { if (suc) qb.where('sucursal', suc); })
-        .orderBy('created_at', 'desc')
+        // `[GX.115]` El vivo primero (ver statusByFolio): un restaurado es más viejo que su repetido rechazado.
+        .orderByRaw("(status <> 'rechazada') DESC, created_at DESC")
         .first('id', 'status', 'files',
           // `[GX.55]` Viaja para que la captura sepa que el vale DEBE su comprobante: sin
           // esto, un vale aprobado con cotizacion se lee como cerrado y no deja subir nada.
