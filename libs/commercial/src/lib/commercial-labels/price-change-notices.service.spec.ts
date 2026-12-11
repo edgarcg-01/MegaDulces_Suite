@@ -10,7 +10,22 @@ import { PriceChangeNoticesService } from './price-change-notices.service';
  */
 const T = '00000000-0000-0000-0000-00000000d01c';
 const ACTOR = '11111111-1111-1111-1111-111111111111';
-const FECHA = '2026-10-08';
+/**
+ * ⛔ El día del que se avisa NO puede ser una fecha fija. El servicio sólo acepta los últimos
+ * `VENTANA_DIAS` (60) días, así que una constante escrita a mano **caduca sola** y pone la batería
+ * en rojo sin que nadie toque una línea de código. Medido: `2026-10-08`, escrita el 8-oct, tumbó
+ * 4 de las 20 pruebas de este archivo el 7-dic, al cumplir 61 días, y siguió roja hasta el 10-dic.
+ *
+ * Se calcula desde hoy y NO se usa `diaMx()` del propio servicio: una prueba que arma su entrada
+ * con la función que prueba se mueve junto con el defecto (ley 16). Tres días atrás deja margen
+ * de sobra contra el huso horario —el servicio corta en `America/Mexico_City`— y a la vez no
+ * coincide con el `diaMx(-1)` que `share()` usa por defecto, así que un servicio que ignorara
+ * la fecha recibida se vería.
+ */
+const diasAtras = (n: number): string => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const FECHA = diasAtras(3);
+/** Una plaza cuya bitácora quedó ATRÁS de `FECHA`: lo único que importa es que sea anterior. */
+const DIA_VIEJO = diasAtras(10);
 
 const fila = (sku: string, unidad: string, antes: number, ahora: number, hora: string | null = '10:00:00'): PriceChangeRow => ({
   sku, name: `P ${sku}`, unidad, precio_anterior: antes, precio_nuevo: ahora,
@@ -74,7 +89,7 @@ describe('PriceChangeNoticesService · el generador', () => {
       { sucursal: '00', nombre: 'CEDIS', ultimo_dia: FECHA },
       { sucursal: '01', nombre: 'PH', ultimo_dia: FECHA },
       { sucursal: '02', nombre: 'Piedad', ultimo_dia: FECHA },
-      { sucursal: '03', nombre: '8 Esq', ultimo_dia: '2026-10-05' }, // la bitácora no llega a FECHA
+      { sucursal: '03', nombre: '8 Esq', ultimo_dia: DIA_VIEJO }, // la bitácora no llega a FECHA
     ],
     filas: {
       '01': [fila('91059', 'CJA', 100, 120), fila('91059', '500', 5, 4), fila('77', 'PAQ', 10, 0)],
@@ -154,7 +169,7 @@ describe('PriceChangeNoticesService · el generador', () => {
 
 describe('PriceChangeNoticesService · el latido (ADR-053: mide entrega, no intención)', () => {
   const sinFuente = (): Mundo => ({
-    plazas: [{ sucursal: '01', nombre: 'PH', ultimo_dia: '2026-10-01' }, { sucursal: '02', nombre: 'P', ultimo_dia: '2026-10-01' }],
+    plazas: [{ sucursal: '01', nombre: 'PH', ultimo_dia: DIA_VIEJO }, { sucursal: '02', nombre: 'P', ultimo_dia: DIA_VIEJO }],
     filas: {}, destinatarios: {},
   });
 
@@ -193,7 +208,7 @@ describe('PriceChangeNoticesService · Compras comparte', () => {
     plazas: [
       { sucursal: '01', nombre: 'PH', ultimo_dia: FECHA },
       { sucursal: '02', nombre: 'Piedad', ultimo_dia: FECHA },
-      { sucursal: '03', nombre: '8 Esq', ultimo_dia: '2026-10-01' },
+      { sucursal: '03', nombre: '8 Esq', ultimo_dia: DIA_VIEJO },
     ],
     filas: { '01': [fila('1', 'PAQ', 10, 12)], '02': [] },
     destinatarios: { '01': 2 },
@@ -250,7 +265,7 @@ describe('PriceChangeNoticesService · Compras comparte', () => {
     expect(r.map((x) => x.plaza)).toEqual(['01', '02', '03']);
     expect(r.find((x) => x.plaza === '01')!.destinatarios).toBe(2);
     expect(r.find((x) => x.plaza === '02')!.destinatarios).toBe(0);
-    expect(r.find((x) => x.plaza === '03')!.ultimo_dia).toBe('2026-10-01');
+    expect(r.find((x) => x.plaza === '03')!.ultimo_dia).toBe(DIA_VIEJO);
   });
 });
 
