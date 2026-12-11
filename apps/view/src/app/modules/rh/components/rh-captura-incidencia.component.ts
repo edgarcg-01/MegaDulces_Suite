@@ -7,7 +7,7 @@ import { ButtonModule } from 'primeng/button';
 import type { HrIncidenciaDto, HrTipoIncidenciaDto } from '@megadulces/contracts';
 import { RhService, rhError } from '../rh.service';
 import { diaLargo, firmaHoras, horasTexto } from '../reporte-formato';
-import { COMO_LE_DICEN, TRABAJO_CORRIDO, type FormCaptura, conAutorizacion, cuerpoCaptura, deUnDia, etiquetaConAlias, etiquetaNota, notaObligatoria } from '../incidencia-captura';
+import { COMO_LE_DICEN, TRABAJO_CORRIDO, type FormCaptura, conAutorizacion, cuerpoCaptura, deUnDia, etiquetaConAlias, etiquetaMotivo, etiquetaNota, notaObligatoria } from '../incidencia-captura';
 
 interface GrupoTipos { label: string; items: HrTipoIncidenciaDto[]; }
 /** `[RH.18.4]` Un botón de tipo: el nombre que usa RH arriba («Personal»), el tipo oficial abajo («Permiso sin goce»). */
@@ -133,7 +133,7 @@ const guardarAutorizo = (v: string): void => { try { localStorage.setItem(LLAVE_
           <p class="ci-ancho ci-ayuda">Esos días cuentan como descanso (no como falta ni como vacaciones), y su descanso de siempre no se mueve. Sirve para quien descansa dos días esa semana, o para quitarle a unas vacaciones el día que de todos modos descansaba.</p>
         }
         @if (conAutorizacion(f.incident_type)) {
-          <label class="ci-ancho">Por qué ese día fue distinto <input pInputText name="motivo" [(ngModel)]="f.reason" required /></label>
+          <label class="ci-ancho">{{ etiquetaMotivo(f.incident_type) }} <input pInputText name="motivo" [(ngModel)]="f.reason" required /></label>
           <label>Quién lo autorizó <input pInputText name="autorizo" [(ngModel)]="f.authorized_by_name" required /></label>
         }
         <label class="ci-ancho">{{ etiquetaNota(f.incident_type) }} <input pInputText name="nota" [(ngModel)]="f.note" [required]="notaObligatoria(f.incident_type)" /></label>
@@ -219,6 +219,7 @@ export class RhCapturaIncidenciaComponent {
   readonly notaObligatoria = notaObligatoria;
   readonly etiquetaNota = etiquetaNota;
   readonly conAutorizacion = conAutorizacion;
+  readonly etiquetaMotivo = etiquetaMotivo;
 
   /** `[RH.18.3]` Cada tipo con su nombre de Mega Talento («Incapacidad · cita médica»): se ve y se encuentra tecleándolo. */
   readonly conAlias = computed<HrTipoIncidenciaDto[]>(() => this.tipos().map((t) => ({ ...t, etiqueta: etiquetaConAlias(t.tipo, t.etiqueta) })));

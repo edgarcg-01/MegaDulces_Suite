@@ -8,6 +8,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 import { RhService } from '../rh.service';
+import { etiquetaMotivo } from '../incidencia-captura';
 import { SITIOS, asistencia, authCon, incidencia, permisos } from '../../../../testing/rh.fixture';
 import { RhIncidenciasComponent } from './rh-incidencias.component';
 
@@ -151,9 +152,10 @@ describe('[RH.1.7] RhIncidenciasComponent', () => {
     expect(he.reason).toBe('tomó la tarde');
     expect(he.authorized_by_name).toBe('Jefe Prueba');
     expect(c.conAutorizacion('horas_extra')).toBe(true);
-    // Y la pregunta es la suya, no la de los «distintos».
-    expect(c.etiquetaMotivo('horas_extra')).toBe('Por qué usó sus horas extra');
-    expect(c.etiquetaMotivo('horario_distinto')).toBe('Por qué ese día fue distinto');
+    // Y la pregunta es la suya, no la de los «distintos». ⚠️ `etiquetaMotivo` ya no cuelga del
+    // componente: la captura se movió a `../incidencia-captura` y se prueba donde vive.
+    expect(etiquetaMotivo('horas_extra')).toBe('Por qué usó sus horas extra');
+    expect(etiquetaMotivo('horario_distinto')).toBe('Por qué ese día fue distinto');
     // NEGATIVA: un tipo que NO pide autorización sigue sin mandar esos campos.
     expect(c.cuerpoCaptura({ ...base, incident_type: 'vacaciones', reason: 'x', authorized_by_name: 'y' }, 'PH').reason).toBeUndefined();
     // Horario distinto: es de UN día (no lleva «hasta») y lleva la hora de entrada, el motivo y quién autorizó.

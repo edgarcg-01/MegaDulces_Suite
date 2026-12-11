@@ -2528,7 +2528,7 @@ export class ComercialInventoryCountComponent {
    * no corrió — y no debe, porque no hay nada que proteger.
    */
   salirDelConteo() {
-    this.router.navigateByUrl('/almacen');
+    this.router.navigate(['/almacen']);
   }
 
   /**

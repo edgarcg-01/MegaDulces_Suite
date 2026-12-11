@@ -25,12 +25,19 @@ import { join } from 'node:path';
 const SRC = join(__dirname, '../../modules');
 
 /** Los saltos convertidos, con la ruta que cada uno abre. */
-const DRILLDOWNS: ReadonlyArray<{ archivo: string; ruta: string; que: string }> = [
+/**
+ * `variable`: cuando la pantalla arma la ruta en una función (porque depende de la fila) y el ancla la
+ * recibe en una variable (`enlaceDetalle(ruta)`), en vez del arreglo escrito en la plantilla. Entonces se
+ * exige las dos cosas: que el ancla pase esa variable por `enlaceDetalle()`, y que el arreglo con la
+ * ruta siga escrito en el archivo.
+ */
+const DRILLDOWNS: ReadonlyArray<{ archivo: string; ruta: string; que: string; variable?: string }> = [
   // lista → detalle
   { archivo: 'compras/pages/compras-ordenes.component.ts', ruta: "'/compras/ordenes', r.id", que: 'orden de compra' },
   { archivo: 'compras/pages/compras-requisiciones.component.ts', ruta: "'/compras/requisiciones', r.id", que: 'requisición' },
   { archivo: 'comercial/pages/comercial-orders.component.ts', ruta: "'/comercial/orders', o.id", que: 'pedido' },
-  { archivo: 'comercial/pages/comercial-inventory-sessions.component.ts', ruta: "'/almacen/inventory/sessions', c.id", que: 'sesión de inventario' },
+  // `[ICR.13+13]` La ruta depende del folio (un 13+13 en curso abre su tablero, `…/trece`): la arma `enlaceDe(c)`.
+  { archivo: 'comercial/pages/comercial-inventory-sessions.component.ts', ruta: "'/almacen/inventory/sessions', c.id", que: 'sesión de inventario', variable: 'ruta' },
   { archivo: 'logistica/pages/logistica-shipments.component.ts', ruta: "'/logistica/shipments', s.id", que: 'embarque' },
   { archivo: 'comercial/pages/comercial-expiry-reviews.component.ts', ruta: "'/almacen/inventory/caducidades', r.id", que: 'revisión de caducidad' },
   // entre módulos: lo que se abre al lado para cotejar
@@ -59,10 +66,17 @@ const VOLVER: ReadonlyArray<{ archivo: string; ruta: string }> = [
 const leer = (archivo: string) => readFileSync(join(SRC, archivo), 'utf8');
 
 /** ¿Hay un `<a …[routerLink]…>` que apunte a esta ruta? */
-function hayAnclaA(fuente: string, ruta: string): boolean {
+function hayAnclaA(fuente: string, ruta: string, variable?: string): boolean {
   return new RegExp(
-    `<a\\b[^>]*\\[routerLink\\]="multitarea\\.enlaceDetalle\\(\\[${escapar(ruta)}\\]\\)"`,
+    `<a\\b[^>]*\\[routerLink\\]="multitarea\\.enlaceDetalle\\(${argumento(fuente, ruta, variable)}\\)"`,
   ).test(fuente);
+}
+
+/** Lo que va dentro de `enlaceDetalle(…)`: el arreglo escrito, o la variable si el arreglo se arma en el código. */
+function argumento(fuente: string, ruta: string, variable?: string): string {
+  if (!variable) return `\\[${escapar(ruta)}\\]`;
+  // Sin el arreglo en el archivo, la variable podría llevar a cualquier lado: que no pase.
+  return fuente.includes(`[${ruta}`) ? escapar(variable) : '(?!)';
 }
 
 const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -74,9 +88,9 @@ const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * abrir en el panel (`[MT.5]`), y `target` decide si además va a otra ventana
  * (`[MT.3]`). Un ancla con una y sin la otra obedece a medias.
  */
-function respetaPreferencia(fuente: string, ruta: string): boolean {
+function respetaPreferencia(fuente: string, ruta: string, variable?: string): boolean {
   return new RegExp(
-    `<a\\b[^>]*\\[routerLink\\]="multitarea\\.enlaceDetalle\\(\\[${escapar(ruta)}\\]\\)"[^>]*\\[target\\]="multitarea\\.target\\(\\)"`,
+    `<a\\b[^>]*\\[routerLink\\]="multitarea\\.enlaceDetalle\\(${argumento(fuente, ruta, variable)}\\)"[^>]*\\[target\\]="multitarea\\.target\\(\\)"`,
   ).test(fuente);
 }
 
@@ -84,7 +98,7 @@ describe('[MT.1] los drill-downs son enlaces de verdad', () => {
   describe('lista → detalle y saltos entre módulos', () => {
     for (const d of DRILLDOWNS) {
       it(`${d.que}: abre con <a routerLink>, no con un click suelto`, () => {
-        expect(hayAnclaA(leer(d.archivo), d.ruta)).toBe(true);
+        expect(hayAnclaA(leer(d.archivo), d.ruta, d.variable)).toBe(true);
       });
     }
   });
@@ -101,7 +115,7 @@ describe('[MT.1] los drill-downs son enlaces de verdad', () => {
   describe('[MT.3]+[MT.5] todos respetan el modo del header', () => {
     for (const d of DRILLDOWNS) {
       it(`${d.que}: pasa por enlaceDetalle() y lleva [target]`, () => {
-        expect(respetaPreferencia(leer(d.archivo), d.ruta)).toBe(true);
+        expect(respetaPreferencia(leer(d.archivo), d.ruta, d.variable)).toBe(true);
       });
     }
 

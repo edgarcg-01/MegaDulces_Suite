@@ -8,6 +8,14 @@ import type { RespuestaMatrizCostos } from '@megadulces/contracts';
 import { CostoEstandarService } from '../costo-estandar.service';
 import { ComprasCostosMatrizComponent } from './compras-costos-matriz.component';
 
+/** Mañana en fecha local, `YYYY-MM-DD` (la misma que usa la pantalla para «hoy»). */
+function manana(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 const R: RespuestaMatrizCostos = {
   disponible: true,
   tipo: 'estandar',
@@ -18,7 +26,9 @@ const R: RespuestaMatrizCostos = {
   sucursales: [
     { codigo: '00', nombre: 'CEDIS', desde: '2025-01-09' },
     { codigo: '01', nombre: 'Padre Hidalgo', desde: '2025-01-09' },
-    { codigo: '08', nombre: 'Morelia Abastos', desde: '2026-12-01' },
+    // La matriz abre en HOY: un almacén cuya historia empieza MAÑANA no tiene dato ese día.
+    // ⚠️ Con una fecha fija la prueba medía el calendario: pasó a rojo solo el 2026-12-01.
+    { codigo: '08', nombre: 'Morelia Abastos', desde: manana() },
   ],
   resumen: { distinto: 1, sin_mayoria: 0, unidad_distinta: 0, igual: 3, una_plaza: 0 },
   proveedores: [{ id: 'p1', nombre: 'DISTRIBUIDORA DE LA ROSA', productos: 1 }],

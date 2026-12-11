@@ -36,13 +36,22 @@ export const DE_UN_DIA = new Set(['horario_distinto', 'desayuno_distinto', 'comi
 export const NOTA_OBLIGATORIA: Record<string, string> = {
   otros: 'Motivo', visita_fuera: 'A dónde fue y por qué', pago_horas_extra: 'Referencia del pago (p. ej. nómina del 15)',
 };
-/** Los que piden motivo y quién lo autorizó. */
-export const CON_AUTORIZACION = new Set(['horario_distinto', 'desayuno_distinto', 'comida_distinta']);
+/** Los que piden motivo y quién lo autorizó, con la pregunta que le cabe a cada uno. */
+export const CON_AUTORIZACION: Record<string, string> = {
+  horario_distinto: 'Por qué ese día fue distinto',
+  desayuno_distinto: 'Por qué ese día fue distinto',
+  comida_distinta: 'Por qué ese día fue distinto',
+  // `[NE.0.15]` El uso de horas extra BAJA un saldo, así que se captura diciendo por qué y con
+  // permiso de quién. Medido en prod el 2026-11-24: de los 25 usos que había, 0 traían motivo y
+  // 0 traían autorizante — porque el formulario no los pedía.
+  horas_extra: 'Por qué usó sus horas extra',
+};
 
 export const deUnDia = (tipo: string): boolean => DE_UN_DIA.has(tipo);
 export const notaObligatoria = (tipo: string): boolean => tipo in NOTA_OBLIGATORIA;
 export const etiquetaNota = (tipo: string): string => NOTA_OBLIGATORIA[tipo] ?? 'Nota (folio, motivo)';
-export const conAutorizacion = (tipo: string): boolean => CON_AUTORIZACION.has(tipo);
+export const conAutorizacion = (tipo: string): boolean => tipo in CON_AUTORIZACION;
+export const etiquetaMotivo = (tipo: string): string => CON_AUTORIZACION[tipo] ?? 'Por qué ese día fue distinto';
 
 /** Un formulario vacío: la persona y el día, si se saben. `[RH.18.3]` Sin tipo: lo elige RH (antes arrancaba en Vacaciones). */
 export function formNuevo(persona = '', desde = '', tipo = ''): FormCaptura {
@@ -60,7 +69,7 @@ export function cuerpoCaptura(f: FormCaptura, site: string): HrCapturaIncidencia
   };
   const t = f.incident_type;
   const pausa = t === 'desayuno_distinto' || t === 'comida_distinta';
-  const autoriza = CON_AUTORIZACION.has(t);
+  const autoriza = t in CON_AUTORIZACION;
   const minPausa = String(f.minutos ?? '').trim() === '' ? undefined : Math.round(Number(f.minutos));
   // `[RH.6.6]` La recogida va como horario base y el lapso hasta la entrega, como minutos (lo valida el servidor).
   const recogida = t === 'visita_fuera' ? aMin(f.recogida ?? '') : undefined;
