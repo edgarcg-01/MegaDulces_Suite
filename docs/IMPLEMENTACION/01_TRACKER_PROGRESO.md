@@ -7508,6 +7508,18 @@ Detalle: `docs/MODULOS/finanzas-mis-gastos-v2.md`. Sale de una auditoría en pro
   0 nuevas. **NO MEDIDO:** la prueba contra base real (`test-newdb-gx115-vale-borrado.js`) no corrió en local (la base
   local no tiene la vista ni las columnas de PGP.122): la mide el CI; la causa de los repetidos (sin folio de ejemplo);
   la pantalla viva con su papel. El aprobador ve los borrados de todos los departamentos.
+- [ ] **[GX.116]** 🔨 **2026-12-11 · Editar un vale mientras nadie lo aprueba** (pedido del usuario; tamaño mediano, con el
+  «sí» de Edgar a D2, D3 y D5). En Mis gastos, el panel del vale en «Espera firma» ofrece **«Editar»** a su dueño: concepto,
+  forma de pago, su dato y archivos (quitar y agregar), con su porqué (10 letras). Lo que viene de Kepler (importe, proveedor,
+  fecha, sucursal) se muestra fijo y no se edita (D1). La edición pasa la MISMA compuerta de la captura (`faltaParaMandar`).
+  Quien aprueba no edita (D3, 403) y ve **«Editado N veces»** con lo que cambió y el porqué; «Revisado» manda
+  `ediciones_vistas` y, si el vale cambió mientras lo veía, el servidor no firma (409) y el panel se reabre con lo nuevo (D2).
+  Bitácora sólo-inserción `finance.expense_proof_edits`; regla en `libs/contracts/src/finance/editar-vale.contract.ts`;
+  migración `20261211140727_gx116_vale_editado.js`. Commit local `db9c764fa` (sin push). **Pruebas:** contrato 27/27;
+  servicio (`editar-vale.spec.ts`) 18/18 con D2 y D3 rotos a propósito en rojo; base real como `app_runtime` 21 ✓ / 0 ✗
+  (platform_local); diálogo 10/10 con dos negativas en rojo; specs de Mis gastos, Aprobación y el panel verdes;
+  `check:pantalla` 0 nuevas. Ley 16: `dueno-no-decide.spec.ts` de 8 a 9 usos, pedido por David.
+  **NO MEDIDO:** la pantalla viva con su papel (no miré; el front local estaba apagado); la migración en prod (decide Edgar).
 
 ### 🔨 [GX.88] · atrasados en Aprobación + buscador de gastos arriba de las pestañas — 2026-11-05
 
