@@ -1,0 +1,177 @@
+# Fase GP — Anexo ST: el pedido de Telemarketing del surtido a la carga
+
+> Anexo de [`FASE_GP_PLAN_IMPLEMENTACION.md`](FASE_GP_PLAN_IMPLEMENTACION.md), dirigido al PM.
+> **Propuesta del 2026-12-09. Nada de esto tiene código**: se pide el visto bueno antes de construir.
+>
+> **El pedido.** Que el pedido de Telemarketing se trabaje en el almacén como ya se trabaja el de
+> preventa: cuando la cotización se vuelve pedido, le llega al surtidor; el surtidor lo escoge, lo surte
+> y puede ajustarlo (no hubo, hubo menos, una caja que se completa con piezas); al terminar imprime una
+> hoja con QR; el checador ve que hubo cambios y los revisa; y quien carga la mercancía escanea cada
+> hoja al subirla al camión.
+>
+> **Cómo se lee este anexo.** Casi todo el recorrido **ya está en el plan de GP** (E2–E4, ADR-117,
+> D10–D28). Aquí sólo va **lo que Telemarketing agrega o cambia**, para no pedir dos veces lo que el
+> plan ya tiene firmado. Hay una maqueta interactiva por persona (surtidor, checador, carga de
+> mercancía, vendedora), privada: la liga va en la tarjeta, no en este repo.
+>
+> **Cifras.** Las «HOY» se midieron el **2026-12-08 en `pg-prod`, sólo lectura**, últimos 30 días, en
+> una sesión de investigación cuyas consultas viven fuera del repo. **Se re-miden con la misma consulta
+> al abrir el frente.** Lo que no se midió dice NO MEDIDO.
+
+---
+
+## 0. En una pantalla
+
+- **Hoy la Suite lleva el pedido de Telemarketing hasta Autorizar, y de ahí al camión todo es papel y
+  Kepler.** Surtir Telemarketing en la Suite registra 8 olas en toda su historia (la última el 4-nov) y
+  Checar, 0 usos.
+- **El plan de GP ya resuelve el hueco grande:** escribir SURTIDO, CHECADO y EMBARCADO en Kepler
+  (GP.12), la carreta que identifica el pedido (GP.11), checar escaneando la carreta (GP.13) y cargar
+  escaneando (GP.15), con piloto en **Padre Hidalgo** (D28).
+- **Lo que pide Telemarketing y el plan no tiene** son seis piezas (§3): la lista para escoger el
+  pedido, los ajustes al surtir con **caja por piezas**, el **aviso a la vendedora**, la **hoja carta
+  con QR** por carreta o tarima, **los cambios primero** en el checado y **cargar escaneando la hoja**.
+- **Dos choques con decisiones ya firmadas** (§4): la etiqueta (D12 arma los bultos en el checado) y
+  qué se escanea al cargar (GP.15.3 escanea cada bulto). Los decide el PM.
+- **Lo que no cambia:** la Suite no inventa otro surtido, otro checado ni otra carreta; todo se monta
+  sobre GP.10–GP.15.
+
+| | HOY (2026-12-08) | META propuesta (piloto Padre Hidalgo) |
+|---|---|---|
+| Pedidos de Telemarketing surtidos en la Suite | 8 olas en toda la historia | 90 % durante el piloto (la misma meta de la fase, D28/E5) |
+| Embarcados de Telemarketing con checador distinto de quien surtió (sucursal 01) | ≤ 17 % (83 % sin checador: 528 de 639) | 100 % |
+| Pedidos con cambio al surtir que la vendedora vio antes de la carga | NO MEDIDO (no existe el aviso) | 100 % |
+| Unidades de carga escaneadas al subir al camión | 0 (no existe) | 100 % |
+
+---
+
+## 1. Qué problema resuelve y para quién
+
+| Persona | Hoy | Con este anexo |
+|---|---|---|
+| **Surtidor** | Trabaja con papel; en la Suite sólo puede «tomar el siguiente» de una ola | Escoge su pedido de una lista por día y por vendedora; ajusta lo que no hubo con motivo; imprime la hoja |
+| **Checador** | Checar en la Suite nunca arrancó (0 usos) | El pedido le llega marcado «Con cambios (n)» y confirma cada cambio antes que lo demás |
+| **Carga de mercancía** | Nada en la Suite | Escanea la hoja de cada carreta o tarima; la Suite avisa la que falta o la que va en otro camión |
+| **Vendedora de Telemarketing** | Se entera del cambio cuando el cliente reclama | Ve el aviso con lo cambiado y el importe antes y después, y avisa al cliente antes de la carga |
+
+**Por qué importa el aviso:** cuando el surtidor cambia «1 caja» por «20 piezas», el precio por pieza
+de Kepler suele ser distinto al de la caja. El cliente aceptó un importe en la cotización; si nadie le
+avisa, el reclamo llega con la factura.
+
+---
+
+## 2. Lo que el plan de GP ya cubre (no se pide otra vez)
+
+| Lo que pide Telemarketing | Ya está en el plan | Dónde |
+|---|---|---|
+| Que Kepler se entere de lo surtido, checado y embarcado | GP.12.1, GP.12.2, GP.12.4, GP.12.5 (ADR-117, firmado) | plan §5–§6 |
+| Lo que no se pudo escribir en Kepler no se pierde | GP.12.3: bandeja con motivo y reintentar | plan §5 |
+| El motivo de cada diferencia | GP.12.0c: se reusa `MOTIVOS_SURTIDO` y `MOTIVOS_CAJA` (`libs/contracts/src/http/presale-picking.contract.ts`) | plan §2 |
+| El importe correcto cuando baja la cantidad | GP.12.0d: Kepler recalcula y la Suite lo reproduce al centavo con `totalesCotizacion` | plan §2 |
+| Identificar el pedido en el piso | GP.11: carreta o carrito con código, tomada al empezar a surtir (`surtir-carreta.component.ts`) | plan §4 |
+| Quien surtió no checa | GP.13.1 y la regla que ya existe en `checado.service.ts` | plan §5 |
+| Checar renglón por renglón escaneando la carreta | GP.13.2, GP.13.3 (D10, D11) | plan §5 |
+| Qué pedido va en qué camión | GP.15.2: el transporte se asigna **antes** de cargar (D19) | plan §6 |
+| La carreta se libera al cargar | GP.15.3 (D22) | plan §6 |
+| Sucursal piloto | Padre Hidalgo (D28) | plan §2 |
+
+---
+
+## 3. Lo que Telemarketing agrega (items nuevos)
+
+Códigos provisionales `GP.ST.n`. Cada uno se monta sobre el item de GP que se indica.
+
+| # | Resultado | Capa | Se monta sobre | ¿Escribe? |
+|---|---|---|---|---|
+| **GP.ST.1** | **Lista para escoger el pedido**, en vez de sólo «tomar el siguiente» (`picking.service.ts:597`). Separada por día y por vendedora; lo atrasado se ve arriba. Al tomarlo, nadie más lo abre y se dice quién lo tiene. Sale del mismo pool de pedidos `AUTORIZADO` de Kepler (`kepler-origen.ts`); la cotización sólo **agrega** la vendedora (D-T2) | C1→C3 | GP.10.2, GP.11.3 | sí (tomar) |
+| **GP.ST.2** | **Ajustes al surtir:** «Completo» con un toque; «Ajustar» = *no hubo* · *menos* · *caja por piezas*, siempre con motivo. Caja por piezas: sólo el mismo producto, el precio por pieza lo pone Kepler, y abajo del umbral (D-T3) pide confirmar con la vendedora. Lo pedido nunca se borra: se guarda junto a lo surtido, con quién y cuándo. Antes de terminar, un resumen de los cambios | C1→C3 | GP.12.1 | sí |
+| **GP.ST.3** | **Aviso a la vendedora** en el seguimiento de su cotización (`quote-tracking.service.ts`): qué cambió, el importe antes y después **con impuestos**, y «Ya le avisé al cliente» | C1→C3 | GP.10.1b | sí (acuse) |
+| **GP.ST.4** | **Hoja carta con QR**, una por carreta, carrito o tarima, al terminar de surtir. Arriba, el folio y «Tarima 1 de 2»; al centro, el QR; debajo, el cliente en la letra más grande. **Sin lista de productos y sin precios:** el detalle se ve escaneando. El QR es una liga firmada que abre el pedido **como está hoy**; extiende la de preventa (`etiqueta-pedido.service.ts`, `[MCP.36]`), que hoy sólo acepta folios `PD-`. Se vuelve a descargar desde el pedido; se guarda quién la imprimió y cuándo | C2/C3 | GP.11 | sí (registro de impresión) |
+| **GP.ST.5** | **Checado con los cambios primero:** el pedido llega «Con cambios (n)»; adentro, cada cambio muestra *pedido → surtido → motivo* y se confirma («Cuadra» / «No cuadra», con motivo). Lo que no cambió viene como «Está bien» y sólo se marca la excepción | C3 | GP.13.3 | — |
+| **GP.ST.6** | **Cargar escaneando la hoja** de cada carreta o tarima: sólo sube lo checado, avisa la hoja que va en otro camión o que ya se escaneó, y no deja terminar con hojas pendientes. Lo hace el almacén, no el chofer | C1→C3 | GP.15.2, GP.15.3 (ver D-T6) | sí |
+
+### Criterios de aceptación (los que deciden si el item sirve)
+
+**GP.ST.1** — *Dado* dos surtidores frente a la lista, *cuando* los dos tocan «Surtir» en el mismo
+pedido, *entonces* sólo uno lo toma y el otro ve «Lo surte <nombre> desde <hora>».
+
+**GP.ST.2** — *Dado* un renglón «1 caja de 24 piezas» y en el anaquel hay 20, *cuando* el surtidor
+elige «Caja por piezas» y captura 20, *entonces* el renglón queda «pedido 1 caja · surtido 20 piezas ·
+caja por piezas», con el precio por pieza de Kepler, y el pedido llega al checado como «Con cambios (1)».
+*Dado* el mismo caso con 10 piezas (abajo del umbral), *entonces* no se guarda sin la confirmación.
+
+**GP.ST.3** — *Dado* un pedido surtido con un cambio, *cuando* la vendedora abre sus pedidos, *entonces*
+ve el aviso con el importe antes y después con impuestos, antes de que el pedido se cargue.
+
+**GP.ST.4** — *Dado* un pedido en 2 tarimas, *cuando* el surtidor imprime, *entonces* salen 2 hojas
+(«Tarima 1 de 2», «Tarima 2 de 2») y escanear cualquiera abre el pedido vigente; si el checado corrige
+una cantidad después, el QR muestra la corregida.
+
+**GP.ST.5** — *Dado* un pedido con 2 cambios, *cuando* el checador intenta terminar sin confirmar uno,
+*entonces* «Terminar checado» no se habilita.
+
+**GP.ST.6** — *Dado* un camión con un pedido de 2 tarimas, *cuando* sólo se escanea una, *entonces*
+«Terminar carga» no se habilita y la pantalla dice cuál falta. *Dado* una hoja de un pedido asignado a
+otro camión, *cuando* se escanea, *entonces* avisa y no la cuenta.
+
+---
+
+## 4. Lo que choca con el plan de GP (lo decide el PM)
+
+| Tema | Lo firmado en GP | Lo que pide Telemarketing | Propuesta |
+|---|---|---|---|
+| **Etiqueta** | D12: los bultos se arman y etiquetan en el checado (TSC, 32 × 48 mm, `checado-etiquetas.ts`) | Hoja carta al terminar de surtir, una por carreta o tarima | **Las dos:** la hoja acompaña a la unidad de carga desde el surtido hasta el camión (la carreta se libera al cargar, D22, y su cartel no viaja); los bultos sueltos conservan su etiqueta |
+| **Qué se escanea al cargar** | GP.15.3: cada bulto y su estiba | Una hoja por tarima o carreta | Escanear la hoja por tarima, y el bulto sólo cuando va suelto (menos escaneos, mismo control de «falta uno») |
+| **Tarima** | El catálogo de GP.11.1 conoce carreta y carrito | El pedido grande va en tarima | Extender el `tipo` de GP.11.1 con `tarima` (regla 2: no otra tabla) |
+| **Caja por piezas** | D27: los surtidos con diferencia se escriben en un segundo tiempo; GP.12.0a midió que Kepler cambia la unidad **borrando y recreando** el renglón | Cambiar la unidad al surtir | Entra en el segundo tiempo de D27; mientras, va a la bandeja de GP.12.3 |
+| **Escanear = Completo** | GP.RF.33 (decisión de Edgar, 2026-11-17): escanear la presentación pedida marca el renglón **Completo** | Escanear abre «¿Cuánto surtiste?» vacío; sin «Completo» de un toque; lo que falta lleva un motivo **elegido** (sin uno por omisión) | Así en los surtidos de Kepler (Telemarketing); **Preventa sigue con GP.RF.33**. Ver D-T9 |
+
+---
+
+## 5. Decisiones
+
+| # | Decisión | Opciones | Recomendación | Quién |
+|---|---|---|---|---|
+| **D-T1** | ¿Se abre como frente de GP, con Telemarketing primero en Padre Hidalgo? | sí · después de E4 · no | **Sí**, sobre E2–E4 ya planeadas; no abre etapa nueva | PM |
+| **D-T2** | ¿De dónde salen los pedidos de la lista? | a) el pool de Kepler, enriquecido con la cotización · b) sólo los que vienen de una cotización | **a)**: b) deja fuera el 15 % capturado directo en Kepler (240 de 1,596), que seguiría en papel | PM |
+| **D-T3** | ¿Desde qué % de la caja se acepta «caja por piezas» sin confirmar con la vendedora? | 80 % · 90 % · siempre confirmar | Que lo fije el dueño de piso del piloto | Dueño de piso |
+| **D-T4** | ¿Caja por piezas entra en el segundo tiempo de D27? | sí · se prohíbe al surtir y sólo se permite en el checado | **Sí**, con la bandeja de GP.12.3 mientras tanto | Quien firmó ADR-117 |
+| **D-T5** | ¿Hoja carta además de las etiquetas de bulto de D12? | además · en lugar de | **Además** (§4) | PM |
+| **D-T6** | ¿Al cargar se escanea la hoja o cada bulto? | hoja por tarima · cada bulto (GP.15.3) | Hoja por tarima; bulto sólo si va suelto | Dueño de piso |
+| **D-T7** | ¿Quién avisa al cliente del cambio, y antes de qué? | la vendedora, antes de la carga · nadie (como hoy) | **La vendedora, antes de la carga** | PM / Comercial |
+| **D-T8** | ¿Hay impresora de hojas donde se surte en Padre Hidalgo? | — | Verificarlo antes de construir GP.ST.4 | Dueño de piso |
+| **D-T9** | En los surtidos de Telemarketing, ¿escanear marca Completo (GP.RF.33) o abre la cantidad para teclear lo surtido? | a) cantidad tecleada, sin «Completo» de un toque y con motivo elegido · b) GP.RF.33 como hoy | **a)**, pedido de Desarrollo el 2026-12-09 («que escaneen, tecleen lo que surtieron y, si hubo menos, lo arreglen»): lo que se guarda es lo contado, no lo pedido. Cuesta un número por renglón. Construido en local. ✅ **FIRMADA: a) — Edgar, 2026-12-11**: en Telemarketing se teclea lo surtido, con motivo elegido; **Preventa sigue con GP.RF.33**, sin cambio | Edgar (dueño de GP.RF.33) |
+
+---
+
+## 6. Lo que NO incluye
+
+- El proceso de preventa (D9 lo deja igual).
+- Escribir la *Salida por Embarque* ni la factura en Kepler (D26: siguen en Kepler).
+- La app del chofer: la carga la hace el almacén; el chofer recibe el camión cargado (eso es de la fase VJ).
+- Una pantalla de corrección para Facturación: con ADR-117 la Suite escribe en Kepler y lo que falla va
+  a la bandeja de GP.12.3.
+
+---
+
+## 7. Riesgos
+
+| Riesgo | Cómo se nota | Qué lo destraba |
+|---|---|---|
+| La lista se queda vacía igual que Checar | Pedidos `AUTORIZADO` en Kepler que no aparecen en la lista | GP.ST.1 lee el mismo pool que la consola (GP.10.2) y se cuadra contra ella |
+| La hoja se moja, se rompe o queda bajo el emplayado | Tarimas sin escanear en la carga | Funda o mica, y la hoja por fuera del emplayado |
+| El cliente recibe piezas a otro precio sin saberlo | Reclamos al facturar | GP.ST.3 y D-T7 |
+| El piso sigue con papel aunque la Suite funcione | La métrica de E5 no sube | El dueño de piso del piloto (GP.8.0, todavía sin nombre) |
+
+---
+
+## 8. Bitácora
+
+| Fecha | Qué |
+|---|---|
+| 2026-12-09 | Propuesta escrita como diferencia contra el plan de GP, después de una maqueta por persona revisada con el dev. Sin código. Espera D-T1 del PM |
+| 2026-12-09 | **Construido en local, sin push** (el dev decidió adelantarlo para enseñarlo; el PR espera su luz verde y D-T1). **GP.ST.1** 🧪: `GET reparto/surtido/lista` y `POST reparto/surtido/tomar` (`lista-surtidor.ts`, `PickingService.listaSurtidor/tomarPedido`) y la lista en Surtir › Telemarketing (`surtir-lista-tlmk.component.ts`), por día y por vendedora. **GP.ST.2 (motivo)** 🧪: `wave_lines.reason_code` (migración `20261209110108`, aplicada SÓLO en la base local) y el motivo obligatorio en olas de Telemarketing. Pruebas: 11 de la regla de la lista (una mutación la pone en rojo), 7 de integración contra la base local con el servicio real (dos surtidores, un pedido: el segundo recibe 409; motivo obligatorio y guardado), 9 de la pantalla. Caja por piezas, hoja carta, checado, aviso y carga: pendientes. Sin validación visual todavía |
+| 2026-12-09 | **GP.ST.1, otro objetivo para la pantalla** (pedido de Desarrollo, con maqueta `docs/maquetas/GP-ST-surtir-telemarketing-pulido.html`): Surtir › Telemarketing **es la lista de pedidos por tomar**, no un botón. Sólo los de HOY; un calendario (PrimeNG) abre los días anteriores dentro de la ventana de 7 días que ya trae la lista (lo anterior lo sigue diciendo la nota de atorados), y lo que quedó sin surtir de otro día se avisa arriba con su fecha (`[MCP.24]`). Lo que surte otra persona va plegado; lo tuyo, arriba con «Seguir surtiendo». «Tomar siguiente» pasa a enlace («Tomar el que más urge»); al terminar, «Ver pedidos». Sin cambio de servidor. Cifras con `app-metric-strip` y edad con `app-freshness-pill` (check:pantalla: 13 de 13). ⚠️ «Ya surtidos» de un día anterior NO se muestra: la lista no trae lo surtido. Pruebas: 13 de la lógica (mutación en rojo), 135 de Surtir, 1279 de almacén+reparto; tipos de plantilla en verde con su prueba negativa. **Sin validación visual** (la pantalla local no estaba levantada) |
+| 2026-12-09 | Vista en el view local con `/api` simulado en el navegador (nada llegó a la API): el calendario no se cerraba con Escape ni al tocar fuera, y el cliente salía cortado a 46rem; corregidos (`6eb0aadc0`). |
+| 2026-12-09 | **GP.ST.2, surtir con cantidad** (pedido de Desarrollo; contradice GP.RF.33 en Telemarketing → **D-T9, ✅ firmada por Edgar el 2026-12-11: opción a)**): en los surtidos de Kepler, escanear abre «¿Cuánto surtiste?» vacío (no marca), el renglón ya no tiene «Completo» de un toque sino «Teclear cuánto surtí», y si fue menos el motivo se elige DENTRO del editor, sin uno por omisión: «Guardar» y «Terminé de surtir» esperan. «No había nada» pone 0 y también pide motivo. Al guardar, el foco vuelve al escáner. Preventa sin cambio (sus pruebas de GP.RF.33 siguen en verde). Pruebas: Surtir 138 (+2), almacén+reparto 1277; mutación (guardar sin motivo) en rojo en 4 pruebas; tipos de plantilla en verde. Visto en el view local con `/api` simulado: escanear la caja → «2» de 3 CJA → motivo → guarda 48 PZA con `no_localizado`, foco al escáner, sin errores a 1280 y 390 px. Caja por piezas: E1b, aparte |
+| 2026-12-10 | **GP.ST.3 · R1, el pedido largo en el celular** (maqueta `docs/maquetas/GP-ST-surtir-renglones-pedido-largo.html`; ficha mediana, **«sí» de Edgar transmitido de palabra por el dev el 2026-12-10**, sin texto escrito todavía). Sólo pantalla, sólo Telemarketing; Preventa sin cambio. (1) El renglón pendiente es **un botón compacto**: cantidad, producto, clave, ubicación si la hay y existencia de Kepler; tocarlo abre «¿Cuánto surtiste?». (2) **Cajas completas + piezas sueltas** cuando la presentación es otra unidad, el factor del renglón es entero y la base no se pesa: 1 CJA y 7 PZA se guardan como 32 PZA (el servidor ya guarda en la base: sin cambio de API); los bultos de peso siguen con una casilla. (3) Tras guardar, **8 s de aviso con «Corregir»** — no «deshacer»: `pickLine` no regresa un renglón a pendiente. (4) Al pasar por todos, **la lista de lo que faltó**, cada uno corregible de un toque. (5) El encabezado suma el pedido por unidad y dice «Sin ubicación dada de alta» una vez. Pruebas: Surtir 155 (+17, siete negativas), con revisión de preventa 223 en verde; tipos de plantilla en verde; `check:pantalla` 0 nuevas. **Sin validación visual** (el stack local no estaba levantado). Pendiente D7 (Edgar): cómo leen «1 CJA y 7 PZA» checado, vendedora y Facturación — NO RECORRIDO. R2 (orden de captura, migración) y R3 (proveedor) aparte |
