@@ -103,6 +103,32 @@ export async function aplicacionesDeLosPagos(
 }
 
 /**
+ * `[PGP.216.1]` Las aplicaciones de estos pagos `X-D-26`, dados por sucursal y folio (sin pasar por el libro de caja):
+ * los cargos del banco casados a un pago. Medido el 2026-12-09 sobre los 252 pagos de los cargos con contrato: esta vista
+ * (`kdxf`) y `analytics.kepler_kdm5_vigente` dicen los mismos gastos en 252 de 252.
+ */
+export async function aplicacionesDeEstosPagos(
+  trx: Knex,
+  tenantId: string,
+  pagos: readonly GastoBuscado[],
+): Promise<AplicacionPagoGasto[]> {
+  const limpios = pagos
+    .map((p) => ({ sucursal: String(p.sucursal ?? '').trim(), folio: String(p.folio ?? '').trim() }))
+    .filter((p) => p.sucursal && p.folio);
+  if (!limpios.length) return [];
+  const sucursales = [...new Set(limpios.map((p) => p.sucursal))];
+  const folios = [...new Set(limpios.map((p) => p.folio))];
+  const pedidos = new Set(limpios.map((p) => llavePago(p.sucursal, p.folio)));
+  const r = await trx('analytics.v_pago_salda_gasto as v')
+    .where('v.tenant_id', tenantId)
+    .whereRaw('v.sucursal = ANY(?::text[])', [sucursales])
+    .whereRaw('v.pago_folio = ANY(?::text[])', [folios])
+    .select('v.sucursal', 'v.pago_folio', 'v.gasto_folio', 'v.aplicado', 'v.fecha_aplicacion');
+  // El producto cruzado de `= ANY` trae pares que nadie pidió: se descartan aquí.
+  return (r as Array<Record<string, unknown>>).map(normaliza).filter((a) => pedidos.has(llavePago(a.sucursal, a.pago_folio)));
+}
+
+/**
  * Viaje 2, dirección **gasto → libro**: con qué pagos se saldaron estos gastos.
  *
  * Lo usa el trámite del gasto para decir «se pagó en caja». Devuelve la aplicación; el renglón del

@@ -4,7 +4,11 @@
  * son la prueba de otro pago.
  */
 
-/** Pagos pendientes de los últimos 60 días (hasta hoy) sin prueba de banco. Parámetros: `[tenant, hoy, hoy]`. */
+/**
+ * Pagos pendientes de los últimos 60 días (hasta hoy) sin prueba de banco. Parámetros: `[tenant, hoy, hoy]`.
+ * `[PGP.215]` Sin las provisiones de nómina (un cargo de contrato con periodo semanal): una provisión no es un pago, sólo
+ * aparta el dinero del viernes. Si el banco la «pagara» se quedaría con la salida de la nómina real (revisión del PR, 2026-12-10).
+ */
 export const SQL_PENDIENTES_POR_EL_BANCO = `
 SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
        a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.reference_text AS referencia,
@@ -12,7 +16,11 @@ SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assi
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
  WHERE a.tenant_id = ? AND a.status = 'pending' AND a.paid_bank_movement_id IS NULL
-   AND l.lot_date BETWEEN ?::date - 60 AND ?::date`;
+   AND l.lot_date BETWEEN ?::date - 60 AND ?::date
+   AND NOT EXISTS (SELECT 1 FROM finance.payment_allocation_items i
+                     JOIN finance.financial_commitments fc ON fc.id = i.obligation_id
+                    WHERE i.tenant_id = a.tenant_id AND i.allocation_id = a.id AND i.obligation_source = 'financial_commitment'
+                      AND fc.period ~ '^[0-9]{4}-W[0-9]{2}$')`;
 
 /**
  * `[PGP.201]` **Una salida que el banco devolvió no es un pago.** El SPEI rechazado aparece como su salida y, el mismo día

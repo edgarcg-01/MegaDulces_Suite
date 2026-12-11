@@ -9,6 +9,22 @@
 ---
 
 ## [Unreleased]
+### Added — Pagos › Contratos de cargo: cómo se captura en Kepler cada concepto (PGP.216.1 · 2026-12-09 · en código, sin soltar)
+- En «Revisar», cada concepto de un contrato de cargo dice cómo se captura su gasto en Kepler: acreedor, concepto, proyecto, departamento y sucursal, por su nombre. Lo propone la historia de los cargos de ese concepto (la forma más usada, cuántas veces de cuántos cargos, y el último gasto `X-A-10` de cada forma por su folio); Tesorería la confirma, o la corrige eligiendo cada campo por nombre, con búsqueda.
+- Si la historia no decide, no se elige sola: se muestran las formas que usó Finanzas, lo que comparten una sola vez y, de cada una, lo que la distingue. Una clave sin nombre dice qué es («Concepto 115», nunca «115» suelto).
+- El servidor revisa cada clave contra el catálogo de Kepler de esa sucursal y se niega en llano si falta algo o si una clave no existe.
+- Junto a «Qué es» de un contrato por clasificar, «Según Kepler» sugiere el tipo cuando la cuenta del gasto lo dice (sólo con reglas explícitas).
+- Esto es lo que se guarda. Escribir el gasto en Kepler es PGP.216.2: apagado y sin autorizar.
+- Internal: migración `20261209121013` (9 columnas `kepler_*` en `finance.charge_contract_lines`, un CHECK de completitud y la firma; sin datos; se aplica antes de soltar). `GET`/`PUT finance/charge-contracts/:id/plantilla-kepler` y `GET finance/charge-contracts/kepler-catalogo`, con las llaves que ya existen (`FINANCE_PAYMENTS_VER` para leer, `FINANCE_CHARGE_CONTRACTS_GESTIONAR` para confirmar). Lectores de Kepler compartidos en `libs/finance/src/lib/shared`. Suite `test-newdb-pgp2161-plantilla-kepler.js`.
+
+### Added — Pagos › Calendario: la nómina de cada viernes, provisionada (PGP.215 · 2026-11-30 · en código, sin soltar)
+- El Calendario aparta la nómina del viernes en la cuenta de donde sale, antes de armar el programa: así el programa no se lleva el dinero de la nómina (DCR9). El importe es el promedio de lo que pagó la cuenta los 4 viernes cerrados (DCR7), rotulado «estimado».
+- El sistema propone un contrato de nómina por cada cuenta que la paga todos los viernes; Tesorería lo confirma en Pagos › Contratos de cargo, como los demás cargos del banco.
+- La provisión se cierra sola con lo primero que pase (DCR12): lo que el banco ya pagó y la nómina real que Tesorería ya programó en el Calendario desde esa cuenta dejan de apartarse; pasado el viernes, si el banco pagó, se retira y la nota dice qué sucursal no había pasado su gasto en Kepler. Si las sucursales pasan su gasto antes, también se retira. Una provisión no es un pago: nunca se marca pagada ni toma las salidas del banco, que son de los pagos reales.
+- La pantalla de contratos cuenta los viernes del mes para la nómina («al mes» = 4 o 5 semanas), no un solo cargo.
+- Si dos contratos semanales salen de la misma cuenta, la nómina se aparta una sola vez y el otro dice por qué. Al confirmar un contrato semanal, la pantalla dice qué viernes entran al Calendario, con la misma regla que usa el servidor.
+- Internal: migración `20261130105202` (amplía un CHECK; sin datos; se aplica antes de soltar). Suite `test-newdb-pgp215-provision-nomina.js`.
+
 ### Fixed — Finanzas › Pedir un gasto y Aprobación de gastos: la solicitud que no llegaba a Kepler por un presupuesto de otro año (PGP.122.24 · 2026-12-08 · en código, sin soltar)
 - Pedido de Francisco: dos vales de CEDIS ($16,136.50 con IVA) estaban firmados y sin solicitud en Kepler. Un renglón traía un presupuesto de diciembre de 2025, cuyo nombre no dice el año; la Suite los frenó al firmar, nadie se enteró y ninguna pantalla dejaba corregirlos.
 - Al pedir un gasto, los presupuestos de otro año salen al final, deshabilitados y con su motivo, y el servidor los rechaza.

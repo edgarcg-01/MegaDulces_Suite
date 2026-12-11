@@ -87,6 +87,8 @@ export * from './http/payment-calendar.contract';
 export * from './finance/suficiencia-de-cuentas.contract';
 // `[PGP.210]` El contrato que sustenta un cargo del banco: vocabulario (= los CHECK) y reglas puras.
 export * from './finance/contratos-de-cargo.contract';
+export * from './finance/plantilla-kepler-de-cargo.contract';
+export * from './finance/provision-de-nomina.contract';
 // `[PGP.213]` La API de esos contratos: los cuerpos que manda la pantalla y lo que devuelve cada ruta.
 export * from './http/charge-contracts.contract';
 export * from './finance/traspasos-entre-cuentas.contract';

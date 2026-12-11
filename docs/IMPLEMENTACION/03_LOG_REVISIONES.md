@@ -12,6 +12,91 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-09 — `[PGP.216.1]` La plantilla de Kepler de cada concepto de un contrato de cargo
+
+Francisco pidió dejar prellenado en «Contratos de cargos del banco» cómo se captura en Kepler cada cargo (acreedor,
+concepto, proyecto y departamento), para que el gasto se case solo cuando el cargo aparece en el estado de cuenta. Esto
+es la mitad que se guarda; escribir en Kepler es `[PGP.216.2]` y no está autorizado. Construido y probado en local.
+
+- **Lo construido:**
+  - la regla pura que deriva, de la historia de cargos de cada concepto, la forma más usada y cuántas veces
+    («3 de 4 cargos que se dejan leer (5 en el último año)»), con el último gasto `X-A-10` por su folio;
+  - dos lectores compartidos de Kepler en `libs/finance/src/lib/shared` (gasto y catálogo), y el pago→gasto de `[CG.146]`
+    reusado;
+  - la migración `20261209121013` (9 columnas `kepler_*` en `charge_contract_lines`, con CHECK de completitud y firma);
+  - `GET`/`PUT :id/plantilla-kepler` y `GET kepler-catalogo`; el servidor revisa cada clave contra el catálogo de Kepler
+    de esa sucursal antes de guardar;
+  - en «Revisar», la sección «Cómo se captura en Kepler» y, junto a «Qué es», lo que Kepler dice del tipo.
+- **La revisión independiente** (un agente sobre la pantalla y el servidor enteros) dijo «no listo» con tres 🔴,
+  verificados:
+  - una etiqueta «Firme» quedaba junto a una forma que no era la dominante;
+  - lo elegido y no confirmado se perdía al volver a leer el mismo contrato; y la página apagaba «sin guardar» después
+    de CUALQUIER escritura, también al subir el PDF, que no guarda lo tecleado: el cajón se cerraba sin preguntar;
+  - dos textos prometían consecuencias falsas para la nómina semanal.
+  Corregidos: la calidad sale y se dice «la forma más usada es otra»; el detalle toma lo guardado como base y la
+  página ya no apaga «sucio»; el texto de confirmar se arma con lo que hace el servidor. Además: el acreedor se elige
+  por nombre del catálogo de Kepler, lo que falta se dice hasta que se toca un campo, y el foco no cae al vacío.
+- **Pruebas:**
+  - contrato 26, vista 6, componente 9, página 21 (4 de esta fase), finance 570;
+  - 15 mutantes, los 15 rojos;
+  - compuertas verdes; `check:pantalla` sin fallas nuevas (la sección y el detalle no son página: fuera del sello).
+- ⛔ **NO MEDIDO:**
+  - la prueba contra Postgres real (`test-newdb-pgp2161-plantilla-kepler.js`, regla 13), escrita y sin correr: no hay
+    Docker en la máquina;
+  - el arranque del API (se agregaron rutas al controlador);
+  - la prueba visual.
+
+**Lección:** la compuerta de tipos dijo ✅ con un error de sintaxis en un archivo mío, pasado explícito en `--files`.
+`ngc` lo reportaba como `../../libs/…` y la compuerta nunca lo reconocía como del alcance (`AUD-CI.3`): ningún error de
+`libs/` frenaba en local. Lo vio leer «3 errores de otras sesiones» y preguntar de quién eran. Un «no es tuyo» de una
+compuerta también se verifica.
+
+**Lección:** «sucio» lo decidía la página, que no sabe qué guardó cada escritura. Lo sabe quien escribe. La página lo
+apagaba después de subir el PDF y se perdía lo tecleado sin aviso. Cada componente dice su propio estado; el de arriba
+sólo lo junta.
+
+**Lección:** el texto «al confirmarlo, su cargo de este mes y el del siguiente entran al Calendario» era verdad para
+el contrato mensual y falso para la nómina semanal y para el que ya tiene acreedor en Kepler. Un texto de consecuencia
+se arma con la misma condición que usa el servidor, no se escribe una vez para el caso común.
+
+**Después, el 2026-12-09 y el 2026-12-10:**
+
+- la prueba contra Postgres real corrió en Docker local, como `app_runtime` y sobre las migraciones reales: **40/40**, y
+  7 mutantes del servidor, los 7 rojos;
+- la prueba visual en 4 perfiles (escritorio 1440, Fold 7, celular 390 y oscuro), en verde, con el servicio real contra
+  Docker y datos de prueba. Dejó dos detalles: en una forma ambigua lo que la distinguía quedaba a media línea, y sin el
+  dato de Kepler quedaban claves sueltas. Se corrigieron el mismo día, con 5 mutantes rojos y la visual repetida;
+- se envía en PR el 2026-12-10 junto con `[PGP.215]` (la nómina provisionada, en código desde el 2026-11-30).
+- ⛔ **Sigue NO MEDIDO:** con datos de prod (leerlos con las credenciales locales lo negó el clasificador); el arranque
+  del API; `forced-colors`, lector de pantalla y un puesto sin la llave de gestionar.
+
+**Lección:** el séptimo mutante (casar con un candidato que no es único) sobrevivía. Los tres señuelos de la prueba
+(otra cuenta, cancelado, ya casado) no cubrían un cargo con DOS pagos vivos. Un mutante que sobrevive señala la
+negativa que falta; se agregó y murió.
+
+**La revisión independiente del PR (2026-12-10).** Un agente revisó el diff entero de `[PGP.215]` y `[PGP.216.1]` y
+encontró seis defectos. Se corrigieron antes de empujar, cada uno con su negativa y su mutante en rojo (8 de 8):
+
+- el CHECK de la plantilla dejaba entrar una confirmada sin sucursal (`NULL ~ '…'` da NULL, y un CHECK con NULL pasa)
+  o con el acreedor en blanco. La prueba de la base queda en **42/0**;
+- la semana del texto «NOM SEM» ganaba siempre. En 2027 el 1-ene es viernes, y una numeración que cuenta desde ese día
+  iría una semana adelante de la ISO: retiraría cada provisión antes de pagarse. Ahora el texto vale si su viernes no cae
+  después del gasto, que es lo que midió el C0 (0 de 199 gastos antes de su viernes);
+- dos renglones semanales en la misma cuenta apartaban la nómina dos veces;
+- «el banco dispara el pago» (`[PGP.121]`) podía tomar una provisión como un pago pendiente;
+- el gasto de nómina no filtraba el género (`c2 = 'X'`), así que un `U-A-10` contaba como gasto;
+- en sábado o domingo, «al confirmar» prometía una provisión que el servidor ya no programa. Ahora los dos usan la misma
+  regla.
+- Quedan sin corregir, declarados en el PR: el aguinaldo en el promedio de diciembre (Francisco decidió el mismo día
+  dejarlo así, porque aparta de más: DCR13), el ODS leído sin
+  tenant (patrón heredado), y dos cosas sin medir: si la llave de `kdm1` da el mismo uuid que la de `kdxe` en prod, y
+  cómo numera Kepler las semanas de 2027.
+
+**Lección:** el primer arreglo de la semana del texto rompió la prueba de la nómina que Tesorería ya programó. La prueba
+sembraba el gasto el miércoles, antes de su viernes, y el C0 dice que eso no pasa (0 de 199). Se corrigió la prueba
+hacia el dato medido, no hacia el código. Antes de cambiar el escenario de una prueba para que pase, se busca el testigo
+que dice cuál de los dos está mal.
+
 ## 2026-12-08 — `[PGP.122.24]` La solicitud que no llegó a Kepler por el proyecto
 
 Francisco trajo un vale firmado y «sin folio» cuyo panel decía «Le toca a la Suite». Se midió en prod: son dos vales de

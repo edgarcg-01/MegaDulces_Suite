@@ -480,7 +480,7 @@ export class FinanzasContratosCargoComponent {
       this.prellenado.set(null);
       this.abiertoId.set(e.contrato.id);
     }
-    this.sucio.set(false);
+    // «Sucio» lo dice el detalle (`sucioCambio`), no la página: al subir el PDF lo tecleado sigue sin guardar.
     this.cargar();
   }
 
