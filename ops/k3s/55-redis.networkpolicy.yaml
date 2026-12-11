@@ -1,0 +1,29 @@
+# ══ [OPS.NET.1] Quién puede abrir una conexión a redis ═════════════════════════════════════════
+#
+# redis no pide contraseña y guarda la cola de trabajos que ejecuta el worker y el puente de
+# Socket.IO. Sin regla, cualquier pod del clúster —el túnel, caddy, el portal, el vendedor,
+# GlitchTip— podía escribirle. Medido el 2026-12-10 (`redis-cli client list`): sólo la API se
+# conecta; el worker hoy no usa REDIS_URL (ver 42-worker), pero se deja entrar porque la cola
+# es suya y devolverle REDIS_URL no debe romperse por esta regla.
+#
+# Entran: prod/api, prod/worker y el propio servidor (10.42.0.1).
+# ⚠️ Un pod nuevo de prod que use redis tiene que agregarse aquí: si no, su conexión se queda
+#    colgada hasta el timeout (la regla descarta el paquete).
+# Para quitarla:  kubectl -n prod delete networkpolicy redis-quien-entra
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis-quien-entra
+  namespace: prod
+spec:
+  podSelector:
+    matchLabels: { app: redis }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 6379 }
+      from:
+        - podSelector:
+            matchExpressions:
+              - { key: app, operator: In, values: [api, worker] }
+        - ipBlock: { cidr: 10.42.0.1/32 }
