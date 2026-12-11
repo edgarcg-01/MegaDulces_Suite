@@ -53,6 +53,8 @@ export type CapturaEnCola = InventoryScanPending & {
   partes?: { unidad: string; cantidad: number }[] | null;
   /** ⭐ `[ICR.Z1.17]` La persona dijo «no es este producto»: el código escaneado viaja junto al producto elegido. */
   codigo_cruzado?: boolean;
+  /** ⭐ `[ICR.R2d]` Se tocó «No hay» (D16): una suma de 0 marcada. Sin índice: Dexie no sube de versión. */
+  none_found?: boolean;
 };
 
 /** `[ICR.T0]` Quién pide el reintento: la persona (`manual`) o un disparador en que la causa pudo cambiar. */
@@ -576,6 +578,8 @@ export class InventoryOfflineService {
     partes?: { unidad: string; cantidad: number }[] | null;
     /** ⭐ `[ICR.Z1.17]` El código escaneado marca OTRO producto: viaja con el elegido. */
     codigo_cruzado?: boolean;
+    /** ⭐ `[ICR.R2d]` «No hay» (D16): va con `quantity: 0` y `capture_kind: 'add'`. */
+    none_found?: boolean;
   }): Promise<void> {
     const ahora = new Date().toISOString();
     const fila: CapturaEnCola = {
@@ -601,6 +605,7 @@ export class InventoryOfflineService {
       ...(scan.bin_id ? { bin_id: scan.bin_id } : {}),
       ...(scan.partes?.length ? { partes: scan.partes } : {}),
       ...(scan.codigo_cruzado ? { codigo_cruzado: true } : {}),
+      ...(scan.none_found ? { none_found: true } : {}),
     };
     await this.db.inventoryScans.put(fila);
     // ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H4) La captura YA está guardada. Si refrescar los contadores falla no
@@ -1070,6 +1075,8 @@ export class InventoryOfflineService {
               ...((s as CapturaEnCola).bin_id ? { bin_id: (s as CapturaEnCola).bin_id } : {}),
               // ⭐ `[ICR.Z1.4]` La captura mixta viaja con sus partes; el servidor resuelve cada factor.
               ...((s as CapturaEnCola).partes?.length ? { partes: (s as CapturaEnCola).partes } : {}),
+              // ⭐ `[ICR.R2d]` «No hay» viaja con su marca: el servidor la guarda y ya no se confunde con un dedo resbalado.
+              ...((s as CapturaEnCola).none_found ? { none_found: true } : {}),
               // `[ICR.T0]` La hora del teléfono. El servidor todavía no la lee (T2): es opcional.
               captured_at: s.captured_at ?? s.client_ts,
             }).pipe(timeout(ENVIO_DE_CAPTURA_TIMEOUT_MS)), // `[ICR.13+13.O5]` (D6)

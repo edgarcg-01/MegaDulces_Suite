@@ -385,6 +385,8 @@ export function nombreDeUnidad(unidad: string | null | undefined, cantidad: numb
 /** La tarjeta «Anotado» (contrato de pantalla §3): qué, cuánto en su unidad, dónde y lo que lleva. */
 export interface Anotado {
   scan_uuid: string;
+  /** `[ICR.R2d]` Se anotó con el botón «No hay» (D16): la tarjeta lo dice con esas palabras, no «0 pza». */
+  noHay?: boolean;
   nombre: string;
   cantidad: number;
   unidad: string | null;
@@ -412,6 +414,9 @@ export function lineasDeAnotado(a: Anotado): { titulo: string; cuanto: string; l
     ? ' (falta saber cuánto trae: avisa al supervisor)'
     : a.piezas != null ? ` (= ${cantidadConUnidad(a.piezas, a.unidadBase)})` : '';
   const donde = a.anaquel ? ` en ${a.anaquel}${a.nivel ? ` · ${a.nivel}` : ''}` : '';
+  // ⭐ `[ICR.R2d]` «Anotado: Kinder · No hay en TC06 · nivel 2».
+  if (a.noHay)
+    return { titulo: `Anotado: ${a.nombre}`, cuanto: `No hay${donde}`, llevas: null, senal: a.sinSenal ? 'Se sube cuando vuelva la señal' : null };
   // `[ICR.Z1.17]` «Anotado sin nombre: 12 piezas en TC06 · nivel 2. El supervisor le pone nombre.»
   if (a.sinNombre)
     return {

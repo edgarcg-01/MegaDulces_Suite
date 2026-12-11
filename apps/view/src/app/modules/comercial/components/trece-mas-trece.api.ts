@@ -83,6 +83,8 @@ export interface HacerRecuento13 {
   /** `[ICR.R2a]` La unidad en que se recontó, sólo si no es la nativa (el servidor la convierte). */
   unidad?: string;
   vistos?: VistoDelBarrido[];
+  /** ⭐ `[ICR.R2d]` Se tocó «No hay» (D16): sin número; la tarea queda hecha con 0 y marcada. No en el barrido. */
+  none_found?: boolean;
 }
 
 export interface Hecho13 {
