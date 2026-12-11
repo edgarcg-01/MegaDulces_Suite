@@ -6,8 +6,10 @@ import {
 
 import { tablaPolizaDelMes } from '../shared/kepler-contable';
 import {
-  planFacturaNoFiscal, type CatalogoUD12, type DireccionCliente, type PlanFacturaNoFiscal, type TicketParaConvertir,
+  planFacturaNoFiscal, type CatalogoUD12, type DireccionCliente, type MaestroDelCliente, type OpcionesFactura, type PlanFacturaNoFiscal,
+  type TicketParaConvertir,
 } from './factura-no-fiscal.armador';
+import { clienteDelTicket, type ClienteKeplerCrudo } from './tickets-con-nombre';
 import { VENTANA_GLOBAL_DIAS } from './tickets-sin-factura';
 import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tickets-sin-factura.corte';
 
@@ -25,14 +27,22 @@ import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tick
  * renglones, las facturas vivas que lo apunten (las `U-D-5`/`U-D-12` por cabecera; las globales por renglón a
  * ±`VENTANA_GLOBAL_DIAS` días), el catálogo de la `U-D-12`, la dirección del cliente y el costo estándar de cada producto (`kdii.c77`).
  *
+ * `[CSU.46]` C2 — **también el ticket de un cliente con nombre** (anexo TF §8f, ficha firmada por Edgar el 2026-12-11), sólo
+ * si quien llama dice de qué cliente es (`EntregaFacturaNoFiscal.cliente`, la clave que quedó en la cola). Entonces el
+ * ticket tiene que seguir siendo de ese cliente, y su ficha (`kdud`) y la cuenta de ventas de su grupo (`kduj`, D4) se leen
+ * en el Kepler vivo con la MISMA regla que la pestaña (`clienteDelTicket`): sin ficha, repetida o sin cuenta, no se escribe.
+ * La factura lleva el nombre y la dirección del maestro (C1). Sin `cliente`, como siempre: sólo CONTADO.
+ *
  * ⭐ **Idempotente por construcción.** El `UPDATE` que cierra el ticket exige el estado y el saldo que se leyeron: si una
  * persona lo convirtió en Kepler entretanto, o un `COMMIT` anterior llegó y su respuesta se perdió, el ticket ya está en
  * `F` y no se escribe nada (no hay dos facturas del mismo ticket). `c67 = 'SUITE'` dice qué escribió la Suite.
  *
  * ── Cinco candados, todos abiertos para escribir ───────────────────────────────────────────
  *   1. `KEPLER_FACTURA_NO_FISCAL_ESCRITURA=encendida` (apagado por default) · 2. `KEPLER_PUSH_URL_NN` ·
- *   3. el renglón `factura_no_fiscal` de `commercial.kepler_push_switch` (lo revisa quien llama, con su tope diario) ·
- *   4. la clave de permiso (D7) · 5. los `GRANT` (`ops/prod/kepler-grants/csu39_factura_no_fiscal.sql`).
+ *   3. el renglón `factura_no_fiscal` de `commercial.kepler_push_switch` (lo revisa quien llama, con su tope diario;
+ *      `[CSU.46]` `factura_no_fiscal_con_nombre` para un ticket con nombre) ·
+ *   4. la clave de permiso (D7) · 5. los `GRANT` (`ops/prod/kepler-grants/csu39_factura_no_fiscal.sql`; `[CSU.46]` y
+ *      `csu46_tickets_con_nombre.sql` para leer `kduj`).
  *
  * ⚠️ `kdc126` es el acumulado del AÑO en curso: un ticket de otro año se rechaza (no se sabe dónde guarda Kepler los
  * años cerrados), como en el pago. Sin `LOCK TABLE`: el número de póliza es `MAX+1` del mes y tipo, y antes del `COMMIT`
@@ -40,7 +50,14 @@ import { corteComprobado, corteDelTicketSql, pagoDelTicketEnCorte } from './tick
  */
 
 /** Lo que pide quien llama: el ticket. Todo lo demás se relee de Kepler. */
-export interface EntregaFacturaNoFiscal { sucursal: string; caja: number; folio: string; cutKey?: string | null }
+export interface EntregaFacturaNoFiscal {
+  sucursal: string; caja: number; folio: string; cutKey?: string | null;
+  /**
+   * `[CSU.46]` La clave del cliente (`kdm1.c10`) de un ticket con nombre, la que quedó en la cola. Sin ella sólo se
+   * convierte un ticket de CONTADO; con ella, sólo uno de ese cliente.
+   */
+  cliente?: string;
+}
 
 export interface KeplerFacturaEscrita {
   sucursal: string; folio: string; ticket: string; fecha: string; total: number; tablaPoliza: string; poliza: number;
@@ -161,6 +178,12 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
     const srv = urlDeServidor(e.sucursal, this.env);
     if (!srv.ok) return { estado: 'apagado', motivo: srv.motivo };
     if (!FOLIO.test(e.folio) || !Number.isInteger(e.caja) || e.caja < 1) return rechazo(`Ticket inválido: ${e.caja}-${e.folio}`);
+    // [CSU.46] Con cliente, uno con nombre: vacío o CONTADO no es un cliente con nombre (los de CONTADO van sin él).
+    const conNombre = e.cliente !== undefined;
+    const clienteEsperado = (e.cliente ?? '').trim();
+    if (conNombre && (!clienteEsperado || clienteEsperado === 'CONTADO')) {
+      return rechazo(`El ticket ${e.caja}-${e.folio} se pidió con el cliente «${e.cliente}», que no es un cliente con nombre`);
+    }
     const llave = [e.sucursal, e.caja, e.folio];
 
     // [CSU.41] Revisión: conectar fuera del try lanzaba y tumbaba la pasada entera (el renglón quedaba «escribiendo»).
@@ -177,10 +200,13 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
       // ── El ticket, bloqueado y leído de Kepler ─────────────────────────────────────────────
       const tk = (await c.query(
         `SELECT to_char(c9::date, 'YYYY-MM-DD') fecha, btrim(c10) cliente, btrim(coalesce(c32, '')) nombre, btrim(c43) estado,
-                c14::float8 iva, c15::float8 ieps, c16::float8 total, c42::float8 saldo
+                c14::float8 iva, c15::float8 ieps, c16::float8 total, c42::float8 saldo, coalesce(c19::text, '') descuento
            FROM md.kdm1 WHERE ${DEL_TICKET} FOR UPDATE`, llave)).rows[0];
       if (!tk) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene el ticket ${e.caja}-${e.folio}`));
-      if (tk.cliente !== 'CONTADO') return await this.deshacer(c, rechazo(`El ticket ${e.caja}-${e.folio} es de ${tk.cliente}, no de CONTADO`));
+      if (!conNombre && tk.cliente !== 'CONTADO') return await this.deshacer(c, rechazo(`El ticket ${e.caja}-${e.folio} es de ${tk.cliente}, no de CONTADO`));
+      if (conNombre && tk.cliente !== clienteEsperado) {
+        return await this.deshacer(c, rechazo(`El ticket ${e.caja}-${e.folio} es de ${tk.cliente || 'nadie'} y se confirmó para ${clienteEsperado}: no se factura a nombre de otro`));
+      }
       if (String(tk.fecha).slice(0, 4) !== this.hoy.slice(0, 4)) {
         return await this.deshacer(c, rechazo(`El ticket es de ${String(tk.fecha).slice(0, 4)} y los acumulados de Kepler (kdc126) son del año en curso: se convierte a mano`));
       }
@@ -230,10 +256,29 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
            FROM md.kdmm WHERE c1 = 'U' AND c2 = 'D' AND c3 = 12::numeric AND c4 = 1::numeric`)).rows[0];
       if (!m) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene la UD1201 en su catálogo (kdmm)`));
       const cat: CatalogoUD12 = { cargo: m.c19, ventas: m.c20, iva: m.c21, ieps: m.c22, afectaCartera: m.c7 === 'S' };
-      const d = (await c.query(
-        `SELECT coalesce(c4, '') calle, coalesce(c5, '') ciudad, coalesce(c6, '') estado, btrim(coalesce(c27::text, '')) cp
-           FROM md.kdud WHERE btrim(c2) = 'CONTADO' LIMIT 1`)).rows[0] as DireccionCliente | undefined;
-      if (!d) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene al cliente CONTADO (kdud)`));
+      let d: MaestroDelCliente;
+      let op: OpcionesFactura = {};
+      if (!conNombre) {
+        const contado = (await c.query(
+          `SELECT coalesce(c4, '') calle, coalesce(c5, '') ciudad, coalesce(c6, '') estado, btrim(coalesce(c27::text, '')) cp
+             FROM md.kdud WHERE btrim(c2) = 'CONTADO' LIMIT 1`)).rows[0] as DireccionCliente | undefined;
+        if (!contado) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene al cliente CONTADO (kdud)`));
+        d = contado;
+      } else {
+        // [CSU.46] La ficha del cliente y la cuenta de su grupo, del Kepler vivo, con la regla de la pestaña. La lista se corta
+        // en 2: una ficha repetida se dice «repetida», no se elige una.
+        const fichas = (await c.query(
+          `SELECT btrim(d.c2) clave, btrim(d.c3) nombre, btrim(d.c10) rfc, btrim(d.c13) grupo,
+                  coalesce(d.c4, '') calle, coalesce(d.c5, '') ciudad, coalesce(d.c6, '') estado, btrim(coalesce(d.c27::text, '')) cp,
+                  (SELECT json_agg(btrim(j.c3)) FROM md.kduj j WHERE btrim(j.c1) = btrim(d.c13) AND btrim(d.c13) <> '') cuentas
+             FROM md.kdud d WHERE btrim(d.c2) = $1 LIMIT 2`, [tk.cliente])).rows as (ClienteKeplerCrudo & DireccionCliente)[];
+        const cli = clienteDelTicket({ cliente: tk.cliente, nombre: tk.nombre, clientes: fichas });
+        if (cli.falta) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}): ${cli.motivo}`));
+        const f0 = fichas[0];
+        d = { calle: f0.calle, ciudad: f0.ciudad, estado: f0.estado, cp: f0.cp, ...(cli.nombre ? { nombre: cli.nombre } : {}) };
+        // Sin grupo, la cuenta del catálogo de la UD1201 (el plan la pone si no recibe otra).
+        if (cli.cuenta_ventas) op = { cuentaVentas: cli.cuenta_ventas };
+      }
       // [CSU.36] `kdm2.c50` de la U-D-12 es el COSTO ESTÁNDAR de la ficha de esta sucursal (`kdii.c77`, por unidad base),
       // el vigente al escribir. Medido en la red desde el 1-oct (32,748 renglones): con el ticket del mismo día es el `c63`
       // que el POS congeló en él en 29,186 de 29,291; las capturadas el 2-dic, 156 de 156 contra el `c77` de ese día.
@@ -255,12 +300,15 @@ export class KeplerFacturaNoFiscalSinkAdapter implements OnModuleDestroy {
       if (!f.ok) return await this.deshacer(c, rechazo(f.motivo));
       const ticket: TicketParaConvertir = {
         sucursal: e.sucursal, caja: e.caja, folio: e.folio, fecha: tk.fecha, estado: tk.estado,
-        total: Number(tk.total), iva: Number(tk.iva), ieps: Number(tk.ieps), saldo: Number(tk.saldo), cliente: tk.nombre || 'CONTADO',
+        total: Number(tk.total), iva: Number(tk.iva), ieps: Number(tk.ieps), saldo: Number(tk.saldo),
+        cliente: tk.nombre || (conNombre ? tk.cliente : 'CONTADO'),
+        // [CSU.46] El descuento del ticket (`c19`): la factura lo copia, y uno vacío va '0'.
+        descuento: String(tk.descuento ?? ''),
         renglones: lineas.map((l) => ({
           renglon: Number(l.renglon), sku: l.sku, cantidad: Number(l.cantidad), pendiente: Number(l.pendiente), costo: costos.get(l.sku) as number,
         })),
       };
-      const r = planFacturaNoFiscal(ticket, cat, d, { folio: f.valor.folio, usuario: CAPTURISTA_SUITE, fechaCaptura: this.hoy, hora: this.hora });
+      const r = planFacturaNoFiscal(ticket, cat, d, { folio: f.valor.folio, usuario: CAPTURISTA_SUITE, fechaCaptura: this.hoy, hora: this.hora }, op);
       if (!r.ok) return await this.deshacer(c, rechazo(r.motivo));
       const plan = r.plan;
 

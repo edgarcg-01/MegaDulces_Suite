@@ -5,7 +5,7 @@ import type {
 import { CAPTURISTA_SUITE } from '@megadulces/platform-core';
 
 import { planFacturaNoFiscal, type CatalogoUD12, type TicketParaConvertir } from './factura-no-fiscal.armador';
-import type { FacturaEncontrada, ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
+import type { EntregaFacturaNoFiscal, FacturaEncontrada, ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import {
   DIAS_DE_GRACIA, documentoDelTicket, llaveTicket, type ClaseTicket, type DiaSinFactura, type RenglonTicketCrudo, type TicketSinFactura,
   type TicketSinFacturaCrudo,
@@ -53,6 +53,12 @@ export const SUCURSALES_V1: readonly string[] = ['03', '01', '02', '04', '05', '
 export const CANAL_TICKETS_SIN_FACTURA = 'tickets_sin_factura';
 /** El tipo del interruptor por sucursal (`commercial.kepler_push_switch.tipo`). */
 export const TIPO_INTERRUPTOR = 'factura_no_fiscal';
+/**
+ * `[CSU.46]` El interruptor de los tickets de un cliente con nombre (anexo TF §8f, D3), aparte del de CONTADO, que ya está
+ * encendido en las ocho tiendas. Nace apagado, sólo en la 08 y con tope 1 (migración `csu46_tickets_con_nombre_cola_e_interruptor`).
+ */
+export const TIPO_INTERRUPTOR_CON_NOMBRE = 'factura_no_fiscal_con_nombre';
+export type TipoInterruptor = typeof TIPO_INTERRUPTOR | typeof TIPO_INTERRUPTOR_CON_NOMBRE;
 
 /** Un renglón de la bitácora, como lo lee el servicio. */
 export interface FilaConversion {
@@ -63,6 +69,8 @@ export interface FilaConversion {
   /** `YYYY-MM-DD`: la fecha del ticket = la de la factura y su póliza (D2). */
   ticket_date: string;
   cut_key?: string | null;
+  /** `[CSU.46]` La clave del cliente de un ticket con nombre (`kdm1.c10`); `null` o ausente = CONTADO. */
+  customer_code?: string | null;
   amount: string | number;
   status: EstadoConversionTicket;
   attempts: number;
@@ -100,6 +108,17 @@ export interface CamposDelResultado {
 export const llaveFila = (f: Pick<FilaConversion, 'sucursal' | 'caja' | 'ticket_folio'>): string =>
   llaveTicket({ sucursal: f.sucursal, caja: f.caja, folio: f.ticket_folio });
 
+/**
+ * `[CSU.46]` C3 — Lo que todavía falta convertir. CSU.35 ve un ticket sin factura hasta que su `UD1201` llega al ODS, así
+ * que uno ya confirmado seguía sumando en «Se pueden convertir» junto a su «en cola» (revisión de diseño de C3: un ticket
+ * con nombre con su escritura apagada se queda en cola días). Sale el que ya está en la conversión y no se vuelve a
+ * mandar (`puedeReencolar`: la misma condición que la casilla del día); el que no se escribió sigue contando.
+ */
+export function sinLoQueYaEstaEnLaConversion<T extends TicketSinFactura>(tickets: readonly T[], filas: readonly FilaConversion[]): T[] {
+  const ocupados = new Set(filas.filter((f) => !puedeReencolar(f)).map(llaveFila));
+  return tickets.filter((t) => t.clase !== 'convertible' || !ocupados.has(llaveTicket(t)));
+}
+
 const minutosEntre = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / 60_000;
 const centavos = (n: number): number => Math.round(n * 100);
 
@@ -127,6 +146,41 @@ export function candidatosDeLaPasada(filas: readonly FilaConversion[], ahora: st
 export function sucursalPorDefecto(alcance: { todas: boolean; sucursales: readonly { codigo: string }[] }): string | null {
   const puede = (c: string) => alcance.todas || alcance.sucursales.some((x) => x.codigo === c);
   return SUCURSALES_V1.find(puede) ?? alcance.sucursales[0]?.codigo ?? null;
+}
+
+/** `[CSU.46]` Qué interruptor, y con él qué tope, aplica a un renglón de la cola: el de CONTADO o el de los tickets con nombre. */
+export function tipoDeLaFila(f: Pick<FilaConversion, 'customer_code'>): TipoInterruptor {
+  return (f.customer_code ?? '').trim() ? TIPO_INTERRUPTOR_CON_NOMBRE : TIPO_INTERRUPTOR;
+}
+
+/**
+ * `[CSU.46]` Lo que la pasada le pide al escritor por un renglón: el ticket, el corte que autorizó la persona y, si es con
+ * nombre, su cliente. Sin cliente el escritor sólo acepta CONTADO, como siempre; con él, comprueba que el ticket siga siendo
+ * de ese cliente.
+ */
+export function entregaDeLaFila(
+  f: Pick<FilaConversion, 'sucursal' | 'caja' | 'ticket_folio' | 'cut_key' | 'customer_code'>,
+): EntregaFacturaNoFiscal {
+  const cliente = (f.customer_code ?? '').trim();
+  return { sucursal: f.sucursal, caja: f.caja, folio: f.ticket_folio, cutKey: f.cut_key ?? null, ...(cliente ? { cliente } : {}) };
+}
+
+export interface GrupoDeLaPasada { sucursal: string; tipo: TipoInterruptor; filas: FilaConversion[] }
+
+/**
+ * `[CSU.46]` La pasada va por sucursal y por interruptor: cada grupo con su encendido y su tope del día, para que los
+ * tickets con nombre (tope 1 en el canario) no gasten el tope de CONTADO ni al revés. En el orden de los candidatos.
+ */
+export function gruposDeLaPasada(candidatos: readonly FilaConversion[]): GrupoDeLaPasada[] {
+  const m = new Map<string, GrupoDeLaPasada>();
+  for (const f of candidatos) {
+    const tipo = tipoDeLaFila(f);
+    const k = `${f.sucursal}|${tipo}`;
+    const g = m.get(k) ?? { sucursal: f.sucursal, tipo, filas: [] };
+    g.filas.push(f);
+    m.set(k, g);
+  }
+  return [...m.values()];
 }
 
 /** Cuántas facturas más puede escribir hoy la sucursal: `tope_dia` null = sin tope. */
@@ -164,19 +218,20 @@ export function camposDelResultado(
   return { status: 'rechazado', note: res.motivo };
 }
 
-/** Si la escritura de una sucursal está encendida: los candados de proceso, la v1 y el interruptor. */
+/** Si la escritura de una sucursal está encendida: los candados de proceso, la v1 y el interruptor (`[CSU.46]` el de su tipo). */
 export function configuracionDe(
   sucursal: string,
   proceso: { encendida: boolean; motivos: string[] },
   interruptor: { encendida: boolean; tope_dia: number | null } | null,
   escritasHoy: number,
+  tipo: TipoInterruptor = TIPO_INTERRUPTOR,
 ): ConfiguracionConversionDto {
   const motivos = [...proceso.motivos];
   if (!SUCURSALES_V1.includes(sucursal)) {
     motivos.push(`La v1 sólo convierte ${SUCURSALES_V1.join(', ')}: ${sucursal} no es una tienda con tickets de mostrador medidos (anexo TF §5)`);
   }
-  if (!interruptor) motivos.push(`La sucursal ${sucursal} no tiene interruptor «${TIPO_INTERRUPTOR}» (kepler_push_switch): apagada`);
-  else if (!interruptor.encendida) motivos.push(`El interruptor «${TIPO_INTERRUPTOR}» de la sucursal ${sucursal} está apagado (kepler_push_switch)`);
+  if (!interruptor) motivos.push(`La sucursal ${sucursal} no tiene interruptor «${tipo}» (kepler_push_switch): apagada`);
+  else if (!interruptor.encendida) motivos.push(`El interruptor «${tipo}» de la sucursal ${sucursal} está apagado (kepler_push_switch)`);
   return {
     encendida: !motivos.length, motivos, tope_dia: interruptor?.tope_dia ?? null, escritas_hoy: escritasHoy,
     sucursales_v1: [...SUCURSALES_V1],
@@ -184,6 +239,9 @@ export function configuracionDe(
 }
 
 const DIRECCION_DE_SIMULACION = { calle: '', ciudad: '', estado: '', cp: '' };
+
+/** `[CSU.46]` Lo que la simulación de un ticket con nombre toma de su cliente: la clave, el nombre y la cuenta de su grupo. */
+export interface ClienteDeLaSimulacion { clave: string; nombre: string | null; cuenta_ventas: string | null }
 const FOLIO_DE_SIMULACION = '0000000';
 
 /**
@@ -192,17 +250,19 @@ const FOLIO_DE_SIMULACION = '0000000';
  */
 export function simularTicket(
   crudo: Pick<TicketSinFacturaCrudo, 'renglones'>, t: TicketSinFactura, cat: CatalogoUD12 | null, hoy: string,
+  cliente: ClienteDeLaSimulacion | null = null,
 ): { asientos: AsientoPolizaDto[]; motivo: string | null } {
   if (!cat) return { asientos: [], motivo: 'NO MEDIDO: el ODS no trae el catálogo de la UD1201 de esta sucursal (kdmm)' };
   const renglones: RenglonTicketCrudo[] = typeof crudo.renglones === 'string' ? JSON.parse(crudo.renglones) : (crudo.renglones ?? []);
   const ticket: TicketParaConvertir = {
     sucursal: t.sucursal, caja: t.caja, folio: t.folio, fecha: t.fecha, estado: t.estado,
-    total: t.total, iva: t.iva, ieps: t.ieps, saldo: t.saldo, cliente: 'CONTADO',
+    total: t.total, iva: t.iva, ieps: t.ieps, saldo: t.saldo, cliente: cliente?.clave || 'CONTADO',
     renglones: renglones.map((r) => ({ renglon: Number(r.r), sku: '', cantidad: Number(r.q), pendiente: Number(r.p), costo: 0 })),
   };
-  const r = planFacturaNoFiscal(ticket, cat, DIRECCION_DE_SIMULACION, {
+  // [CSU.46] Con nombre, la póliza abona a la cuenta de su grupo (D4), como la escribirá el escritor; sin grupo, la del catálogo.
+  const r = planFacturaNoFiscal(ticket, cat, { ...DIRECCION_DE_SIMULACION, ...(cliente?.nombre ? { nombre: cliente.nombre } : {}) }, {
     folio: FOLIO_DE_SIMULACION, usuario: CAPTURISTA_SUITE, fechaCaptura: hoy, hora: '00:00',
-  });
+  }, cliente?.cuenta_ventas ? { cuentaVentas: cliente.cuenta_ventas } : {});
   if (!r.ok) return { asientos: [], motivo: r.motivo };
   return {
     asientos: r.plan.poliza.renglones.map((x) => ({ cuenta: String(x['c3']), cargo_abono: x['c4'] === 'C' ? 'C' : 'A', importe: Number(x['c5']) })),
@@ -307,6 +367,9 @@ const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSin
   no_efectivo: () => 'Kepler registra otro medio de pago; sólo se convierte efectivo por el total',
   pago_sin_confirmar: () => 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total',
   sin_corte: () => 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo',
+  // [CSU.46] Sólo tickets con nombre. Sin nombres de tablas: lo lee quien convierte.
+  sin_cliente: () => 'Su cliente no está una sola vez en el catálogo de clientes de la sucursal en Kepler: no hay a nombre de quién facturar',
+  sin_cuenta: () => 'El grupo de su cliente no dice a qué cuenta de ventas va la póliza en el catálogo de grupos de Kepler',
 };
 
 /** Lo que ya hizo la Suite con un ticket que está en la bitácora y no se vuelve a encolar. */
@@ -354,6 +417,51 @@ export function evaluarSeleccion(
     listos.push(x);
   }
   return { veredictos, listos };
+}
+
+// ── [CSU.46] Los tickets con nombre en la pestaña (anexo TF §8f, rebanada C3) ─────────────────────────────────────
+// Se leen y se ven sólo donde la sucursal tiene su interruptor de tickets con nombre (D3: el canario es la 08): lo nuevo
+// se apaga por sucursal (ley 15), y donde no lo tiene la pestaña queda exactamente como antes.
+
+/** Lo único que estas reglas miran de un ticket con nombre: que traiga su cliente (los de CONTADO no lo traen). */
+type ConCliente = { cliente?: { clave: string } | null };
+const clienteDe = (t: TicketSinFactura): { clave: string } | null => (t as TicketSinFactura & ConCliente).cliente ?? null;
+
+/** `[CSU.46]` A cada día, cuántos de sus tickets que se pueden convertir son de un cliente con nombre, y por cuánto. */
+export function conNombrePorDia(dias: readonly DiaSinFacturaDto[], tickets: readonly TicketSinFactura[]): DiaSinFacturaDto[] {
+  const m = new Map<string, { importe: number }[]>();
+  for (const t of tickets) {
+    if (t.clase === 'convertible' && clienteDe(t)) m.set(t.fecha, [...(m.get(t.fecha) ?? []), { importe: t.importe_sin_factura }]);
+  }
+  return dias.map((d) => {
+    const xs = m.get(d.fecha);
+    return xs ? { ...d, con_nombre: sumaConteo(xs) } : { ...d };
+  });
+}
+
+/**
+ * `[CSU.46]` Lo que dice «Convertir» al terminar, por tipo de ticket. Con sólo CONTADO es, letra por letra, el aviso de
+ * siempre (CSU.41); con tickets con nombre agrega su escritura, que tiene su interruptor y su tope propios (D3).
+ */
+export function avisoDeConfirmar(
+  sucursal: string,
+  conf: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia' | 'motivos'>,
+  confConNombre: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia'> | null,
+  contado: number, conNombre: number,
+): string {
+  const partes: string[] = [];
+  if (contado || !conNombre) {
+    partes.push(conf.encendida
+      ? `La Suite los escribe en Kepler uno por uno${conf.tope_dia === null ? '' : `, hasta ${conf.tope_dia} al día`}: el avance se ve en este día`
+      : `La escritura de ${sucursal} está apagada (${conf.motivos.join(' · ')}): quedan en cola, y al encenderla la Suite los escribe en su siguiente revisión de la cola (a lo más una hora)`);
+  }
+  if (conNombre) {
+    const tope = confConNombre?.tope_dia ?? null;
+    partes.push(confConNombre?.encendida
+      ? `Los de cliente con nombre se escriben uno por uno${tope === null ? '' : `, hasta ${tope} al día`}`
+      : 'Los de cliente con nombre quedan en cola hasta que se habilite su escritura en Kepler');
+  }
+  return partes.join('. ');
 }
 
 export function conversionDto(f: FilaConversion): ConversionTicketDto {

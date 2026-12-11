@@ -16,6 +16,7 @@ export type {
   RenglonParaConvertir,
   TicketParaConvertir,
   DireccionCliente,
+  MaestroDelCliente,
   CapturaFactura,
   CierreTicket,
   PlanFacturaNoFiscal,
