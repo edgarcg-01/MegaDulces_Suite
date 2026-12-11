@@ -89,6 +89,6 @@ describe('[GX.65.4a] la guarda lee el nombre del padrón', () => {
     // la pide y quién la autoriza con la MISMA identidad, y `[GX.115]` quién borra, restaura o mira lo
     // borrado (`quienBorraElVale`, una sola para los tres actos). Uno nuevo se agrega acá a propósito,
     // no de arrastre.
-    expect((SERVICIO.match(/this\.identidadConNombre\(/g) || []).length).toBe(7);
+    expect((SERVICIO.match(/this\.identidadConNombre\(/g) || []).length).toBe(8);
   });
 });
