@@ -1,91 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4458 KB, 17486 líneas, 79 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/01_TRACKER_PROGRESO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 92 | 99 | 15 | Tracker de Progreso |
-| 100 | 200 | 288 | 📊 Estado global de fases |
-| 201 | 227 | 1 | 🚦 Estado por item (granular) |
-| 228 | 5125 | 1261 | 🎯 EN PROGRESO |
-| 5142 | 5179 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
-| 5180 | 5213 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
-| 5214 | 5298 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
-| 5299 | 5402 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
-| 5403 | 5469 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
-| 5470 | 5573 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
-| 5574 | 5657 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
-| 5658 | 5827 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
-| 5828 | 5890 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
-| 5891 | 5963 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
-| 5964 | 6015 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
-| 6016 | 7044 | 340 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
-| 7045 | 7058 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
-| 7059 | 7083 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
-| 7084 | 7106 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
-| 7107 | 7145 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
-| 7146 | 8179 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
-| 8180 | 8364 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
-| 8365 | 8407 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
-| 8408 | 8485 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
-| 8486 | 8579 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
-| 8580 | 8715 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
-| 8716 | 8732 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
-| 8733 | 8787 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
-| 8788 | 8855 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
-| 8856 | 9108 | 20 | Fase CH — Checadores / Control de asistencia |
-| 9109 | 9174 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
-| 9175 | 9202 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
-| 9203 | 9369 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
-| 9370 | 9398 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
-| 9399 | 9809 | 229 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
-| 9810 | 9872 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
-| 9873 | 10002 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
-| 10003 | 10065 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
-| 10066 | 10226 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
-| 10227 | 10297 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
-| 10298 | 10346 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
-| 10347 | 10379 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
-| 10380 | 11448 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
-| 11449 | 11580 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
-| 11581 | 11675 | 87 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
-| 11676 | 11715 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
-| 11716 | 11768 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
-| 11769 | 11835 | 20 | Fase WMS-BI — Análisis BI de Almacén |
-| 11836 | 11998 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
-| 11999 | 12282 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
-| 12283 | 12450 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
-| 12451 | 14881 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
-| 14882 | 14890 | 1 | Fase RR — Ventas por ruta |
-| 14891 | 15210 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
-| 15211 | 15221 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
-| 15222 | 15242 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
-| 15243 | 15253 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
-| 15254 | 15265 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
-| 15266 | 15325 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
-| 15326 | 15753 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
-| 15754 | 15768 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
-| 15769 | 15810 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
-| 15811 | 15981 | 92 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
-| 15982 | 16013 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
-| 16014 | 16323 | 111 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16324 | 16399 | 113 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16400 | 16408 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16409 | 16582 | 143 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16589 | 16598 | 1 | 📝 Convenciones |
-| 16599 | 16638 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16639 | 16657 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16658 | 16710 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16711 | 17226 | 297 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17227 | 17257 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17258 | 17279 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17280 | 17346 | 44 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17347 | 17413 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17414 | 17573 | 157 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17574 | 17577 | 1 | Conciliación de Análisis de ventas al detalle |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17341,7 +17258,6 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 - [ ] **[ALC.7.17]** 🧪 **El reintento a Kepler es por EVENTO, no por reloj** (rebanada **R2**, capa C1; commit `4566231db`). ⛔⛔ Regla de Edgar (2026-11-10): «ningún importer y ningún cron». El motor de gastos reintenta con un `@Cron` cada 5 min —**59 intentos así en prod**— y esa parte **no se copió**: aquí el disparo es **el alta anterior**, el único evento que prueba, sin preguntar de más, que un servidor de Kepler responde. ⭐ **Buscar antes de crear (ley 9) ahorró casi todo el trabajo:** el reintento **manual ya existía completo** —`POST /:id/kepler` es idempotente por la marca `SUITE AC-<folio>` y reusa la misma clave, y la pantalla ya traía su botón «Reintentar en Kepler»—; lo único que faltaba era el disparo sin que una persona lo pida. Dos reglas puras, probadas sin base ni Kepler: `basesVivas` (sólo `escrita`/`ya_estaba` prueban que un servidor contesta; `rechazada` y `omitida` no prueban nada) y `valeLaPenaReintentar` (sólo si al menos una de las sucursales que faltan acaba de contestar — devolver `false` no es «ya está», es «todavía no, y por eso no se gasta el intento»). **Una sola solicitud por evento**, sin `await` y con `catch`, para no alargar el acto de quien dio el alta ni tumbarlo si el reintento falla; sin recursión (el reintento dispara con `'reintento'`). **Medido:** 21 casos verdes (12 de `[ALC.7.15]` + 9 nuevos) y **prueba negativa** —con `valeLaPenaReintentar` siempre `true`, 3 de 21 en rojo, verdes al restaurar—; la consulta **ejercida contra prod** encontró lo que leer el SQL no (**la columna es `folio_num`, no `folio`**: habría reventado en su primer uso real); con una fila fabricada en `BEGIN … ROLLBACK` devuelve la solicitud y sus servidores en el formato esperado, y el `ROLLBACK` no dejó rastro; la tabla tiene **RLS activo y forzado** con `tenant_isolation`, así que no puede cruzar tenants. ⚠️ **NO EJERCITADO EN PROD:** hoy no hay ninguna solicitud a medias y la bandeja tiene **0 filas**, porque nadie da de alta por la Suite — queda listo para **D24**, no probado con datos reales. ⚠️ **Rojo heredado, declarado y NO arreglado aquí:** el inventario de permisos de `customer-onboarding.controller.spec.ts` espera 20 endpoints y hay **21** (`divergenciaDeKepler`, que entró en `a46425623` `[ALC.7.3]` sin actualizar la prueba). El endpoint **sí declara su llave** (`COMMERCIAL_ALTA_CLIENTES_KEPLER`), así que **no hay hueco de permiso**: falla el conteo. Editar una prueba existente pide autorización — **pendiente de Edgar**.
 - [ ] **[ALC.7.18]** ⬜ **La 08 deja de teclear en Kepler — el canario de D24** (rebanada **R1**, capa C4; fecha **lun 15-dic-2026**, decidida por Edgar el 2026-12-10). ⭐ **Al medir los prerrequisitos se cayó la hipótesis:** el interruptor `commercial.kepler_push_switch` con `tipo='cliente'` ya está **encendido en las nueve sucursales**, así que D24 nunca fue un bloqueo técnico. El obstáculo es la **ley 8**: en la 08, **52 de 59 solicitudes de 30 días las crea un mismo usuario** (puesto `direccion`, adscrito a la 08), que además **liga 50 de 55** tecleando al cliente en Kepler —**1.6 min de mediana**, p90 9.5 min, y ese hueco *es* la doble captura— y **no tiene** `COMMERCIAL_ALTA_CLIENTES_KEPLER`, concedido sólo en `superadmin` (7 activas) y `credito_cobranza` (2), **ninguna en la 08**. ⚠️ Medir la llave con `-> 'KEY' IS NOT NULL` responde **42 puestos** y con `(->> 'KEY')::boolean` responde **2**: 40 la tienen presente en `false`. Prerrequisitos antes del lunes: (a) **validación visual** de `/comercial/alta-clientes` con su papel y en su equipo —hoy está en prod y **nadie la ha visto correr**—, (b) la llave repartida, (c) **un alta real de punta a punta** releída en las nueve. **Si (a) o (b) no se cumplen, la fecha se mueve** (ley 15). Reversa: apagar su renglón del interruptor, una fila, sin despliegue. Cierra cuando **M1 ≥ 1** y la semana al 22-dic no trae altas re-tecleadas a mano. Plan: anexo del concentrador §7.11. ⛔⛔ **CORREGIDO el mismo día, y cambia el diagnóstico:** la frase de arriba —que quien captura no tiene la llave— se contó sobre `identity.role_permissions` sola. Un permiso se alcanza por **tres vías** (`identity.user_permissions`, excepción por persona, **1,411 filas vivas**; `identity.user_roles`, roles extra; y el `role_name` de la ficha). Contadas las tres, la llave la alcanzan **15 personas activas** y **quien crea las 52 de la 08 es una**: carga `direccion`, `supervisor_ventas` y **`superadmin`**, y es el tercero el que se la da. En la 08, **12 capturan y 2 escriben**. Y `commercial.customer_kepler_attempts` sigue en **0 filas**: el botón **nunca se apretó**, no falló. ⭐ Entonces el canario **no lo destraba un permiso, lo destraba el uso**, y el prerrequisito que manda es el que sigue sin cumplirse: **nadie ha visto correr la pantalla**.
 - [x] **[ALC.7.19]** ✅ **La llave de escribir en Kepler se reparte a Gerencia de Zona, Dirección y Crédito y Cobranza** (migración `20261210171458_alc_7_19_...js`, **aplicada en prod el 2026-12-10, fila 1405 del ledger, 0.4 s**). Decidido por Edgar el 2026-12-10: *«jefes de zona, direccion y credito y cobranza»*. «Gerencia de Zona» es `supervisor_ventas` en `MATRIZ_ACCESOS.md`, y ⚠️ **ese `role_name` cubre también a «Supervisor de Ventas Ruta Directa»**: el modelo no los separa, así que la llave alcanza a los dos puestos (5 personas activas en 3 zonas). ⛔ **No es lo que destraba a `[ALC.7.18]`** —eso se midió y es el uso, no el permiso—; lo que arregla es la ley 8: hoy la 08 escribe **sólo porque alguien carga `superadmin`**, y un `direccion` o una Gerencia de Zona sin ese tercer rol no cierra el acto. ⚠️ Se aparta del patrón de `[CB.112]`: **pisa un `false` explícito** en `direccion` y `supervisor_ventas`, porque ese `false` no es decisión rastreable de nadie (`direccion` lo trae de una migración con `updated_by` nulo; `supervisor_ventas` carga **159 llaves en `false` de 199**, la forma por defecto) y la decisión de Edgar es posterior. La migración **declara el valor previo que pisa**, mide el alcance por las tres vías antes y después, y **falla si nadie queda alcanzando la llave**. Al aplicarla, las personas afectadas **tienen que volver a entrar**: el JWT trae los permisos. ✅ **Resultado medido, no el que imprimió la propia migración:** `supervisor_ventas` y `direccion` pasaron de `false` a `true` (las otras dos ya estaban), y el alcance subió de **15 a 20 personas activas**. ⭐ La prueba que importa es la de la ley 8: contando **sólo los roles y sin `superadmin`**, la llave la alcanzan **11 personas**, y **la que crea las 52 solicitudes de la 08 es una** — antes de esto llegaba *únicamente* por cargar `superadmin`. ⚠️ Los afectados **tienen que volver a entrar** (el JWT trae los permisos), y `customer_kepler_attempts` **sigue en 0**: esto reparte la llave, no destraba el canario.
-- [ ] **[ALC.7.20]** 🔨 **Crédito y Cobranza también captura** (`COMMERCIAL_ALTA_CLIENTES`; migración `20261210175422_alc_7_20_...js`). Decidido por Edgar el 2026-12-10: *«dales también la de capturar a crédito y cobranza»*. ⛔ **El hueco que cierra:** tenían `_VER` y `_KEPLER` en `true` y la de capturar en `false`, o sea que **podían empujar a Kepler una solicitud que no podían crear** — y D20 les deja justo el dictamen de RFC y nombre. ⚠️ **La llave abre más que «capturar»:** el controlador la exige en **ocho** endpoints — crear, revisar sin guardar, leer la Constancia del SAT y los documentos, el código postal, **ligar**, **cancelar** y **dictaminar duplicados**— y también enciende el botón de alta en la pantalla (`puedeAlta` sale de ella). **No hay llave más fina**: el controlador lo dice desde `[ALC.2]` («captura, ve y liga»), y partirla es otro trabajo. ⚠️ Igual que `[ALC.7.19]`, **pisa un `false` explícito**, que acá convive con `_VER` y `_KEPLER` en `true` — es la forma con la que nació el reparto de `[ALC.0.6]`, no un «no» de nadie. La migración declara el valor que pisa, mide el alcance por las tres vías antes y después, y **comprueba que el ciclo quede completo** (capturar + escribir). Al aplicarla, los afectados **vuelven a entrar**: el JWT trae los permisos.
 - [ ] **[ALC.9]** ⬜ Deuda ADR-056: las 5 regex sueltas de RFC (`commercial-vendor-routes`, `logistics-fleet`, `fiscal/listas`, `hr/talent/registro`, `purchase-book`) pasan a `validarRfc` de `platform-core`.
 - [ ] **[ALC.9b]** ⬜ Deuda ADR-056: el compresor de fotos de `[ALC.4.4]` es el tercero del front (Compras `imagenes-a-pdf.ts`, Finanzas `camera-shot`): unificarlos en `shared/`.
 
