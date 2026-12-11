@@ -34,7 +34,9 @@ export type AccionVale = 'aprobar' | 'comprobar' | 'rechazar' | 'pedir_reapertur
    * `[PGP.122.23]` DS76: quien autoriza cancela, junto a «Rechazar» (rechazar es «no procede, corrígelo»; esto, «ya no se
    * quiere»). Lo ofrece Aprobación sólo en la solicitud de la Suite sin firmar; emite `cancelarSolicitud`.
    */
-  | 'cancelar_como_autoriza';
+  | 'cancelar_como_autoriza'
+  /** `[GX.115]` Borrar un vale repetido. Destructivo: va aparte del pie, al final, sin el color de acción. */
+  | 'borrar';
 
 /**
  * `[GX.30]` Lo que viaja al aprobar. **No es sólo el vale**: quien firma puede decir que
@@ -475,12 +477,26 @@ type DocDelExpediente = DocEvidencia;
                     (click)="cancelarSolicitud.emit(p)"><i class="pi pi-ban" aria-hidden="true"></i>&nbsp;{{ b }}…</button>
           }
         }
+        @if (acciones().includes('borrar') && !kepler()?.nace_en_la_suite) {
+          <!-- [GX.115] Borrar un vale repetido: lejos de las decisiones, en rojo de texto y sin el color de acción
+               (Von Restorff). La página decide si se ofrece; la solicitud que nació en la Suite no lo pinta (ésa se cancela,
+               [PGP.122.23]); el diálogo pide el porqué y el servidor tiene la última palabra. -->
+          <div class="vp-borrar">
+            <button pButton type="button" class="p-button-sm p-button-text p-button-danger" [disabled]="ocupado()"
+                    (click)="borrar.emit(p)">
+              <span class="p-button-icon p-button-icon-left pi pi-trash" aria-hidden="true"></span>
+              <span class="p-button-label">Borrar vale</span></button>
+          </div>
+        }
         </div>
       </div>
     }
   </app-side-peek>
   `,
   styles: [`
+  /* [GX.115] Borrar va solo, al final y separado de las decisiones por un filete. */
+  .vp-borrar { display: flex; justify-content: flex-end; margin-top: var(--sp-4); padding-top: var(--sp-3);
+    border-top: 1px solid var(--border-color); }
   /* [GX.51] La nota de «queda abierto», donde estaba la fecha limite. */
   .vp-prov-libre { margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--fg-3);
     display: flex; align-items: center; gap: var(--sp-1); }
@@ -860,6 +876,8 @@ export class ValeGastoPeekComponent {
   readonly agregarEvidencia = output<ValeGasto>();
   /** `[PGP.122.23]` Cancelar la solicitud. La página abre el diálogo del motivo y vuelve a pedir la lista. */
   readonly cancelarSolicitud = output<ValeGasto>();
+  /** `[GX.115]` Borrar el vale repetido. La página abre el diálogo del porqué. */
+  readonly borrar = output<ValeGasto>();
 
   /**
    * `[GX.87]` Las acciones que DECIDEN sobre el vale (las del pie). Agregar evidencia no
@@ -867,7 +885,8 @@ export class ValeGastoPeekComponent {
    * decisión con un «Rechazar» que nadie le ofreció. `[PGP.122.23]` Cancelar la solicitud tampoco: es de quien la pidió. Y
    * la de quien autoriza (DS76) acompaña a una decisión, no la abre: sola, el pie pintaría un «Rechazar» que nadie ofreció.
    */
-  readonly decisiones = computed(() => this.acciones().filter((a) => a !== 'agregar_evidencia' && a !== 'cancelar_solicitud' && a !== 'cancelar_como_autoriza'));
+  readonly decisiones = computed(() => this.acciones().filter((a) => a !== 'agregar_evidencia' && a !== 'cancelar_solicitud' && a !== 'cancelar_como_autoriza'
+    && a !== 'borrar'));
   /** `[PGP.122.23]` Lo que se dice de la cancelación y el botón, sólo donde la página la ofrece. */
   readonly lineaCancelacion = computed(() =>
     (this.acciones().includes('cancelar_solicitud') ? lineaDeCancelacion(this.vale()?.cancelacion) : null));

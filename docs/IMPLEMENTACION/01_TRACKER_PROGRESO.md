@@ -7329,6 +7329,22 @@ Detalle: `docs/MODULOS/finanzas-mis-gastos-v2.md`. Sale de una auditoría en pro
   y en una maqueta con la pantalla real y datos de demo); sin medir modo claro, Alto Contraste y ancho de teléfono.
   Sin migraciones ni permisos nuevos → sin re-login. Pendiente del PM: relacionar el usuario de Kepler con el de la
   Suite (la mayoría de las solicitudes sin vale no le aparecen a nadie) y recordatorios por notificación.
+- [ ] **[GX.115]** 🔨 **2026-12-10 · Borrar un vale repetido, y restaurarlo** (pedido del usuario; tamaño mediano, con el «sí» de
+  Edgar). En Aprobación y en Mis gastos, el panel del vale ofrece **«Borrar vale»** (aparte de las decisiones, sin color
+  de acción) a su dueño y a quien aprueba, sólo mientras nadie lo ha revisado (`recibida`), con su porqué. El vale **no se
+  borra de la base** (ley 3): queda `rechazada` + `deleted_at/by/reason`, y las listas lo esconden (lista y contadores,
+  calendario, bandeja del día y atrasados, buscador, expediente, captura por folio, capturas sin folio). La ventana
+  **«Borrados»** muestra el historial (aprobador: todos; dueño: los suyos) y **restaura** si no hay otro vale vivo de la
+  misma solicitud. Bitácora sólo-inserción `finance.expense_proof_deletions`. No se borra: lo que nació como solicitud en
+  la Suite, lo que ya está en Kepler, lo que usa un pago de viaje. Validar, reabrir o casar un borrado no lo revive.
+  Por qué no un estado `borrada`: 28 lugares deciden «vivo» con `<> 'rechazada'` (folio ocupado, factura, pago de viaje,
+  Caja) y se lo habrían contado como vivo. Regla en `libs/contracts/src/finance/borrar-vale.contract.ts`; migración
+  `20261210170719_gx115_vale_borrado_y_restaurado.js`. **Pruebas:** contrato 30/30; servicio
+  (`borrar-vale.spec.ts`) 19/19 con mutante en rojo; módulo `expense-proofs` 502 ✓ y 1 ✗ (el candado GX.68 cuenta 6
+  usos de `identidadConNombre` y ahora son 7: espera permiso para subirlo); pantallas de Gastos verdes, `check:pantalla`
+  0 nuevas. **NO MEDIDO:** la prueba contra base real (`test-newdb-gx115-vale-borrado.js`) no corrió en local (la base
+  local no tiene la vista ni las columnas de PGP.122): la mide el CI; la causa de los repetidos (sin folio de ejemplo);
+  la pantalla viva con su papel. El aprobador ve los borrados de todos los departamentos.
 
 ### 🔨 [GX.88] · atrasados en Aprobación + buscador de gastos arriba de las pestañas — 2026-11-05
 

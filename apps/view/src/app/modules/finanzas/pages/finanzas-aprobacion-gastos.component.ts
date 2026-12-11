@@ -18,6 +18,10 @@ import {
 import { FINANZAS_SHARED_STYLES } from './finanzas-shared.styles';
 import { ValeGastoPeekComponent, type AccionVale, type AprobacionVale } from '../components/vale-gasto-peek.component';
 import { EvidenciaAdicionalDialogComponent, type EvidenciaAgregada } from '../components/evidencia-adicional-dialog.component';
+// `[GX.115]` borrar un vale repetido y el historial de lo borrado.
+import { BorrarValeDialogComponent } from '../components/borrar-vale-dialog.component';
+import { ValesBorradosDialogComponent } from '../components/vales-borrados-dialog.component';
+import { ESTADO_QUE_SE_BORRA } from '@megadulces/contracts';
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
 import { BuscadorGastosComponent } from '../components/buscador-gastos.component';
 import { CierreCanceladaDialogComponent, type CierreHecho, type ModoCierre } from '../components/cierre-cancelada-dialog.component';
@@ -132,7 +136,7 @@ const ESTADO_LABEL: Record<string, string> = {
   selector: 'app-finanzas-aprobacion-gastos',
   standalone: true,
   imports: [CommonModule, FormsModule, ButtonModule, SelectModule, TagModule, InputTextModule, ToastModule, ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CierreCanceladaDialogComponent, BuscadorGastosComponent,
-    CorregirProyectoDialogComponent, CancelacionesSolicitudComponent, CancelarSolicitudDialogComponent],
+    CorregirProyectoDialogComponent, CancelacionesSolicitudComponent, CancelarSolicitudDialogComponent, BorrarValeDialogComponent, ValesBorradosDialogComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -152,6 +156,10 @@ const ESTADO_LABEL: Record<string, string> = {
                 <!-- [GX.100] Actualizar NO quita la lista: la pone al día en su lugar (antes regresaba al inicio). -->
         <button pButton type="button" class="p-button-text" (click)="cargar(true)" [loading]="cargando() || actualizando()">
           <i class="pi pi-refresh" aria-hidden="true"></i>&nbsp;Actualizar
+        </button>
+        <!-- [GX.115] Los vales repetidos que se borraron, con quién, cuándo y por qué; de ahí se restauran. -->
+        <button pButton type="button" class="p-button-text" (click)="verBorrados.set(true)">
+          <i class="pi pi-trash" aria-hidden="true"></i>&nbsp;Borrados
         </button>
       </header>
       @if (buscandoArriba()) {
@@ -738,10 +746,15 @@ const ESTADO_LABEL: Record<string, string> = {
                            [ocupado]="actuando() !== null"
                            (aprobar)="aprobar($any($event))" (comprobar)="darPorComprobado($any($event))"
                            (rechazar)="rechazar($any($event))" (cancelarSolicitud)="paraCancelar.set($any($event))"
-                           (agregarEvidencia)="paraEvidencia.set($any($event))" />
+                           (agregarEvidencia)="paraEvidencia.set($any($event))"
+                           (borrar)="paraBorrar.set($any($event))" />
       <!-- [PGP.122.23] DS76: quien autoriza cancela la solicitud de la Suite sin firmar, con motivo (el mismo diálogo de «Mis gastos»). -->
       <app-cancelar-solicitud-dialog [open]="paraCancelar() !== null" (openChange)="$event || paraCancelar.set(null)"
                                      [vale]="$any(paraCancelar())" modo="quien_autoriza" (cancelada)="alCancelarDesdeAprobacion($event)" />
+      <!-- [GX.115] Borrar un vale repetido (con su porqué) y el historial de lo borrado, con Restaurar. -->
+      <app-borrar-vale-dialog [open]="paraBorrar() !== null" (openChange)="$event || paraBorrar.set(null)"
+                              [vale]="paraBorrar()" (borrado)="alBorrar()" />
+      <app-vales-borrados-dialog [(open)]="verBorrados" (restaurado)="cargar(true)" />
       <!-- [PGP.123] G.UI.1e — Cerrar el caso de una cancelada. -->
       <app-cierre-cancelada-dialog [open]="cierre() !== null" (openChange)="$event || cierre.set(null)"
                                    [vale]="cierre()?.vale ?? null" [modo]="cierre()?.modo ?? 'revisar'" [folio]="cierre()?.folio ?? null"
@@ -1732,7 +1745,10 @@ export class FinanzasAprobacionGastosComponent {
     const decisiones = this.accionesDe(p);
     // `[PGP.122.23]` DS76: la solicitud de la Suite sin firmar se cancela aquí («ya no se quiere»), no se rechaza.
     const conCancelar = this.esSolicitudSinFirmar(p) ? [...decisiones, 'cancelar_como_autoriza' as const] : decisiones;
-    return aceptaEvidenciaAdicional(p.status) ? [...conCancelar, 'agregar_evidencia'] : conCancelar;
+    const conEvidencia: readonly AccionVale[] = aceptaEvidenciaAdicional(p.status) ? [...conCancelar, 'agregar_evidencia'] : conCancelar;
+    // `[GX.115]` Borrar un repetido: sólo lo que nadie ha revisado. El vale propio también (borrar no es decidir sobre el
+    // dinero). El panel no lo pinta en la solicitud que nació en la Suite (ésa se cancela); lo demás lo dice el servidor.
+    return p.status === ESTADO_QUE_SE_BORRA ? [...conEvidencia, 'borrar'] : conEvidencia;
   }
 
   /**
@@ -1757,6 +1773,17 @@ export class FinanzasAprobacionGastosComponent {
     this.toast.add({ severity: 'info', summary: 'Solicitud cancelada', life: 8000,
       // Lo que pasó primero; de cuál, después (y su monto dice con IVA).
       detail: `${r.resultado}${p ? ` (${this.nombreDelVale(p)} con IVA)` : ''}. Le avisamos a quien la pidió.` });
+    this.cargar(true);
+  }
+
+  /** `[GX.115]` El vale que se va a borrar (abre el diálogo del porqué) y la ventana de lo borrado. */
+  readonly paraBorrar = signal<ExpedienteDelDia | null>(null);
+  readonly verBorrados = signal(false);
+  /** `[GX.115]` Se borró: se cierra el visor y la bandeja se pone al día (el vale ya no está). */
+  alBorrar(): void {
+    this.paraBorrar.set(null);
+    this.abierto.set(null);
+    this.toast.add({ severity: 'success', summary: 'Vale borrado', detail: 'Quedó en «Borrados», de donde se puede restaurar.', life: 5000 });
     this.cargar(true);
   }
 

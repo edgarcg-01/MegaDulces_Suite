@@ -10,6 +10,22 @@ import { TenantKnexService, TenantContextService, CloudinaryService, ObjectStora
 import { FINANCE_NOTIFIER_PORT, type FinanceNotifierPort, esFormaPagoValida, exigeDetalle, faltaParaMandar, esSolicitudDeNomina, type EstadoAporte } from '@megadulces/contracts';
 import { detallesDePago, unirDetallesDePago, montoDelAviso } from '@megadulces/contracts';
 import { aceptaEvidenciaAdicional, faltaParaEvidenciaAdicional, ROL_EVIDENCIA_ADICIONAL } from '@megadulces/contracts';
+// `[GX.115]` borrar un vale repetido y restaurarlo: la regla vive en el contrato, la misma que usa la pantalla.
+import {
+  ESTADO_DEL_BORRADO, ESTADO_QUE_SE_BORRA, PREFIJO_MOTIVO_BORRADO, faltaMotivoDeBorrado, normalizarMotivo,
+  porQueNoSeBorra, porQueNoSeRestaura, type ResultadoDeBorrado, type ValeBorrado,
+} from '@megadulces/contracts';
+/** `[GX.115]` Cuántos borrados trae el historial. Son pocos por naturaleza (sólo repetidos). */
+const TOPE_BORRADOS = 500;
+/**
+ * `[GX.115]` Esconde los vales borrados de una lectura. Se pregunta a la TABLA: la vista `v_expense_proofs` congeló sus
+ * columnas al crearse y no trae `deleted_at`. Son pocos (sólo repetidos) y los da el índice parcial `ix_expense_proofs_borrados`.
+ */
+function sinBorrados(qb: Knex.QueryBuilder, col = 'id'): Knex.QueryBuilder {
+  return qb.whereNotIn(col, function (this: Knex.QueryBuilder) {
+    this.from('finance.expense_proofs').whereNotNull('deleted_at').select('id');
+  });
+}
 import type { KeplerDelVale } from '@megadulces/contracts';
 // `[PGP.123]` G.9: lo que la cola dice del gasto (X-A-10) de cada vale.
 import type { ComprobacionEnLaCola, EstadoKeplerDelGasto, PistaCancelada, CanceladaResuelta, RevisionDeCancelada } from '@megadulces/contracts';
@@ -152,6 +168,14 @@ export function requiereEvidencia(c?: string | null): boolean {
   return c === 'fiscal' || c === 'no_fiscal_comprobable';
 }
 /** La captura sin folio que se va a casar con una solicitud de Kepler (`match`), con su origen. */
+/** `[GX.115]` Lo que `validate()` lee del vale (`clasificacion` y `comprobacion_nota` sólo si la columna existe). */
+interface ValeAValidar {
+  folio_solicitud: string | null;
+  files: string | unknown[] | null;
+  clasificacion?: string | null;
+  comprobacion_nota?: string | null;
+}
+
 interface CapturaPorCasar {
   id: string;
   files: ProofFile[] | string | null;
@@ -755,7 +779,8 @@ export class ExpenseProofsService {
    * una VISTA sobre el ODS y cruzarla con la tabla sale caro (medido en GX.15: >90 s).
    */
   private async valeParaReabrir(trx: Knex.Transaction, id: string): Promise<ValeParaReabrir | null> {
-    const v = await trx('finance.expense_proofs').where({ id })
+    // `[GX.115]` Un borrado no se reabre: se restaura (vuelve a `recibida` sin pasar por la reapertura).
+    const v = await trx('finance.expense_proofs').where({ id }).whereNull('deleted_at')
       .first('id', 'status', 'validated_by', 'created_by', 'folio_solicitud', 'sucursal');
     if (!v) return null;
     let estadoKepler: string | null = null;
@@ -1921,6 +1946,7 @@ export class ExpenseProofsService {
        */
       const filtros = (qb: Knex.QueryBuilder, tabla: TablaDeVales = 'finance.v_expense_proofs'): Knex.QueryBuilder => {
         if (q.status) qb.where('status', q.status);
+        sinBorrados(qb); // `[GX.115]` lo borrado no se lista ni se cuenta
       // [GX.29] Un rechazo deja de verse a las 24 h. Se DERIVA de la hora del rechazo, no
       // de un flag: un flag necesita un proceso que lo prenda, y uno que falla en silencio
       // deja vales visibles creyendo que se ocultaron. ⚠️ Ocultar NO es borrar: la fila queda.
@@ -2067,6 +2093,7 @@ export class ExpenseProofsService {
       const delMes = () => {
         const q = trx('finance.v_expense_proofs')
           .where({ tenant_id: tenantId })
+          .modify(sinBorrados) // `[GX.115]`
           .whereRaw(`created_at >= (?::date)::timestamp AT TIME ZONE 'America/Mexico_City'`, [desde])
           .whereRaw(`created_at <  (?::date)::timestamp AT TIME ZONE 'America/Mexico_City'`, [hasta]);
         // `[GX.34]` Mismo criterio que la lista: el calendario de «Míos» y «Mis gastos»
@@ -2985,6 +3012,7 @@ export class ExpenseProofsService {
       // (1) El dia que se mira, completo: alimenta la bandeja de entrada.
       const filasDelDia: FilaDelDiaCruda[] = await trx('finance.v_expense_proofs')
         .where({ tenant_id: tenantId })
+        .modify(sinBorrados) // `[GX.115]`
         .where('created_at', '>=', desde)
         .where('created_at', '<', hasta)
         .orderBy('created_at', 'desc')
@@ -3006,6 +3034,7 @@ export class ExpenseProofsService {
         // [GX.109] El MISMO filtro en la lista y en el total: abiertos de otro día, y lo de hoy que ya
         // se aprobó y espera algo más (no espera firma: la bandeja no lo muestra).
         .modify(filtroAtrasados, desde, hasta)
+        .modify(sinBorrados) // `[GX.115]`
         .orderBy('created_at', 'asc')
         .limit(lim)
         .select(...this.columnasDelDia(trx));
@@ -3016,6 +3045,7 @@ export class ExpenseProofsService {
         // [GX.109] El MISMO filtro en la lista y en el total: abiertos de otro día, y lo de hoy que ya
         // se aprobó y espera algo más (no espera firma: la bandeja no lo muestra).
         .modify(filtroAtrasados, desde, hasta)
+        .modify(sinBorrados) // `[GX.115]`
         .select(trx.raw('COUNT(*)::int AS n'), trx.raw('COALESCE(SUM(importe), 0)::numeric AS monto'));
 
       const particion = particionarDelDia(filasDelDia.map((f) => ({
@@ -3639,6 +3669,7 @@ export class ExpenseProofsService {
       return this.tk.run(async (trx) => {
         const filas: FilaDelDiaCruda[] = await trx('finance.v_expense_proofs as p')
           .where('p.tenant_id', tenantId).where('p.id', q.toLowerCase())
+          .modify(sinBorrados, 'p.id') // `[GX.115]`
           .select(...this.columnasDelDia(trx).map((c) => (typeof c === 'string' ? `p.${c}` : c)));
         return { ...vacio, recientes: false, vales: await this.detallarDelDia(trx, tenantId, filas) };
       });
@@ -3687,6 +3718,7 @@ export class ExpenseProofsService {
       //     Con los recientes, los últimos vales sin filtro: las solicitudes recientes no los eligen.
       const vq = trx('finance.v_expense_proofs as p')
         .where('p.tenant_id', tenantId)
+        .modify(sinBorrados, 'p.id') // `[GX.115]`
         .limit(lim + 1)
         .select(...this.columnasDelDia(trx).map((c) => (typeof c === 'string' ? `p.${c}` : c)));
       if (buscar) {
@@ -3803,6 +3835,7 @@ export class ExpenseProofsService {
       const opcionesCrudas: { departamento: string | null; vales: number | string }[] = await porFechas(
         trx('finance.v_expense_proofs as p')
           .where('p.tenant_id', tenantId)
+          .modify(sinBorrados, 'p.id') // `[GX.115]`
           .select(trx.raw(`NULLIF(btrim(p.departamento), '') AS departamento`), trx.raw('count(*)::int AS vales'))
           .groupByRaw(`NULLIF(btrim(p.departamento), '')`)
           .orderByRaw('count(*) DESC, 1 ASC'));
@@ -3830,6 +3863,7 @@ export class ExpenseProofsService {
 
       const q = trx('finance.v_expense_proofs as p')
         .where('p.tenant_id', tenantId)
+        .modify(sinBorrados, 'p.id') // `[GX.115]`
         .orderBy('p.created_at', 'desc')
         .limit(lim)
         .select(
@@ -4064,12 +4098,15 @@ export class ExpenseProofsService {
             // uno arbitrario entre ellos, que además entraría al mapa bajo la clave `null`.
             // El mapa es folio→expediente: lo que no tiene folio no le pertenece.
             .whereNotNull('folio_solicitud')
+            .whereNull('deleted_at') // `[GX.115]` el repetido borrado (más nuevo) taparía al vivo
             .select('id', 'folio_solicitud', 'sucursal', 'status', 'files',
               ...(tieneCol ? ['tiene_comprobacion', 'comprobacion_nota'] : []),
               ...(clasCol ? ['clasificacion'] : []),
               // Particiona por el par, no por el folio: el folio se repite entre sucursales
               // y `rn=1` elegiría el expediente de otra plaza. Ver `proofKey`.
-              trx.raw('row_number() OVER (PARTITION BY sucursal, folio_solicitud ORDER BY created_at DESC) AS rn'));
+              // `[GX.115]` El VIVO gana al rechazado más nuevo: al restaurar un borrado, su repetido (más nuevo) pudo quedar
+              // rechazado, y el mapa diría «rechazado» de un folio que sí tiene vale vivo.
+              trx.raw("row_number() OVER (PARTITION BY sucursal, folio_solicitud ORDER BY (status <> 'rechazada') DESC, created_at DESC) AS rn"));
         })
         .from('ranked').where('rn', 1).select('*');
       return Object.fromEntries(rows.map((r: any) => {
@@ -4108,11 +4145,13 @@ export class ExpenseProofsService {
       const suc = String(sucursal || '').trim();
       const r: any = await trx('finance.expense_proofs')
         .where('folio_solicitud', f)
+        .whereNull('deleted_at') // `[GX.115]`
         // Sin sucursal se cae a la vieja búsqueda ambigua (373 folios viven en más de una
         // plaza). Se acepta por compatibilidad —el capturista puede teclear sólo el folio—
         // pero quien la llame con la sucursal a mano DEBE pasarla.
         .modify((qb: any) => { if (suc) qb.where('sucursal', suc); })
-        .orderBy('created_at', 'desc')
+        // `[GX.115]` El vivo primero (ver statusByFolio): un restaurado es más viejo que su repetido rechazado.
+        .orderByRaw("(status <> 'rechazada') DESC, created_at DESC")
         .first('id', 'status', 'files',
           // `[GX.55]` Viaja para que la captura sepa que el vale DEBE su comprobante: sin
           // esto, un vale aprobado con cotizacion se lee como cerrado y no deja subir nada.
@@ -4171,8 +4210,9 @@ export class ExpenseProofsService {
       // `[GX.65.4a]` El dueño del vale no lo valida.
       await this.asegurarQueNoEsSuyo(trx, id, quien);
       const clasCol = await trx.schema.withSchema('finance').hasColumn('expense_proofs', 'clasificacion');
-      const cur: any = await trx('finance.expense_proofs').where({ id }).whereIn('status', ['aprobada', 'rechazada', 'revision'])
-        .first('folio_solicitud', 'files', ...(clasCol ? ['clasificacion', 'comprobacion_nota'] : []));
+      // `[GX.115]` Un rechazo se puede validar; un BORRADO no: se restaura primero.
+      const cur = await trx('finance.expense_proofs').where({ id }).whereIn('status', ['aprobada', 'rechazada', 'revision']).whereNull('deleted_at')
+        .first('folio_solicitud', 'files', ...(clasCol ? ['clasificacion', 'comprobacion_nota'] : [])) as ValeAValidar | undefined;
       if (!cur) throw new BadRequestException('solicitud no encontrada o ya validada');
 
       const finalClas = clasIn || (clasCol ? cur.clasificacion : null);
@@ -4193,7 +4233,7 @@ export class ExpenseProofsService {
         throw new BadRequestException('un gasto no comprobable exige un motivo');
       }
 
-      const [row] = await trx('finance.expense_proofs').where({ id }).whereIn('status', ['aprobada', 'rechazada', 'revision'])
+      const [row] = await trx('finance.expense_proofs').where({ id }).whereIn('status', ['aprobada', 'rechazada', 'revision']).whereNull('deleted_at')
         .update({
           status: 'validada', validated_by: actor || null, validated_at: trx.fn.now(),
           motivo_rechazo: null, revision_nota: null, updated_at: trx.fn.now(),
@@ -4291,6 +4331,131 @@ export class ExpenseProofsService {
   }
 
   // ══════════════════════════════════════════════════════════════════════════
+  // `[GX.115]` Borrar un vale repetido, y restaurarlo
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * `[GX.115]` Quién borra, restaura o mira lo borrado: su nombre del padrón (una sola resolución, `[GX.68]`) y, si
+   * trae el vale, que sea su dueño o quien aprueba.
+   */
+  private async quienBorraElVale(
+    trx: Knex.Transaction, quien: IdentidadQueDecide, esAprobador: boolean, vale?: DuenosDelVale, acto = 'hacerlo',
+  ): Promise<IdentidadQueDecide> {
+    const yo = await this.identidadConNombre(trx, quien);
+    if (vale && !esAprobador && !esDuenoDelVale(vale, yo)) {
+      throw new ForbiddenException(`Sólo quien levantó el vale o quien aprueba gastos puede ${acto}.`);
+    }
+    return yo;
+  }
+
+  /**
+   * `[GX.115]` **Borra un vale repetido**: queda muerto como un rechazo (`rechazada`) más quién,
+   * cuándo y por qué (`deleted_*`), y las listas lo esconden. Por qué no un estado nuevo: ver el contrato.
+   * ⛔ No es un DELETE (ley 3): la fila queda y la bitácora `expense_proof_deletions` guarda cada borrado.
+   *
+   * Quién: el dueño del vale o quien aprueba (`esAprobador`, lo decide el controller con el token). A diferencia de
+   * rechazar, el dueño SÍ puede: borrar lo suyo repetido no es decidir sobre el dinero, y sólo se puede antes de que
+   * nadie lo revise. Cuándo: lo dice `porQueNoSeBorra` (contrato), la misma regla con que la pantalla ofrece el botón.
+   * Con candado de fila: dos clics no dejan dos borrados en la bitácora, y lo que cambió mientras tanto se rechaza.
+   */
+  async borrar(id: string, motivoCrudo: string | null | undefined, quien: IdentidadQueDecide, esAprobador: boolean): Promise<ResultadoDeBorrado> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const falta = faltaMotivoDeBorrado(motivoCrudo);
+    if (falta) throw new BadRequestException(falta);
+    const motivo = normalizarMotivo(motivoCrudo);
+    return this.tk.run(async (trx) => {
+      const vale = await trx('finance.expense_proofs').where({ id }).forUpdate()
+        .first('id', 'status', 'deleted_at', 'origen', 'kepler_expense_status', 'created_by', 'evidencia_por') as
+        { id: string; status: string; deleted_at: string | null; origen: string | null; kepler_expense_status: string | null; created_by: string | null; evidencia_por: string | null } | undefined;
+      if (!vale) throw new NotFoundException('No encuentro ese vale.');
+      const yo = await this.quienBorraElVale(trx, quien, esAprobador, vale, 'borrarlo');
+      const ligado = await trx.schema.withSchema('finance').hasTable('trip_pay_lines')
+        ? !!(await trx('finance.trip_pay_lines').where({ expense_proof_id: id }).first('id'))
+        : false;
+      const no = porQueNoSeBorra({ ...vale, ligado_a_pago_de_viaje: ligado });
+      if (no) throw new ConflictException(no);
+
+      const autor = String(yo.full_name || yo.username || '').trim() || null;
+      const [row] = await trx('finance.expense_proofs').where({ id, status: ESTADO_QUE_SE_BORRA }).whereNull('deleted_at')
+        .update({
+          status: ESTADO_DEL_BORRADO, motivo_rechazo: PREFIJO_MOTIVO_BORRADO + motivo,
+          deleted_at: trx.fn.now(), deleted_by: autor, delete_reason: motivo, updated_at: trx.fn.now(),
+        })
+        .returning(['id', 'status']) as ResultadoDeBorrado[];
+      if (!row) throw new ConflictException('El vale cambió mientras lo borrabas: vuelve a abrirlo.');
+      await trx('finance.expense_proof_deletions').insert({
+        tenant_id: tenantId, proof_id: id, action: 'borrado', reason: motivo, previous_status: vale.status, created_by: autor,
+      });
+      this.logger.log(`[GX.115] vale ${id} borrado por ${autor ?? '?'} — ${motivo}`);
+      return row;
+    });
+  }
+
+  /**
+   * `[GX.115]` **Restaura un vale borrado**: vuelve a `recibida` (el único estado del que pudo salir) y a las bandejas.
+   * No se restaura si mientras tanto se capturó otro vale vivo de la misma solicitud o con la misma factura: serían
+   * dos otra vez. Mismo quién que borrar.
+   */
+  async restaurar(id: string, quien: IdentidadQueDecide, esAprobador: boolean): Promise<ResultadoDeBorrado> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const vale = await trx('finance.expense_proofs').where({ id }).forUpdate()
+        .first('id', 'status', 'deleted_at', 'sucursal', 'folio_solicitud', 'created_by', 'evidencia_por') as
+        { id: string; status: string; deleted_at: string | null; sucursal: string | null; folio_solicitud: string | null; created_by: string | null; evidencia_por: string | null } | undefined;
+      if (!vale) throw new NotFoundException('No encuentro ese vale.');
+      const yo = await this.quienBorraElVale(trx, quien, esAprobador, vale, 'restaurarlo');
+      const otro = vale.folio_solicitud
+        ? await trx('finance.expense_proofs')
+          .where({ folio_solicitud: vale.folio_solicitud }).whereNot({ id })
+          .modify((qb) => { if (vale.sucursal) qb.where('sucursal', vale.sucursal); else qb.whereNull('sucursal'); })
+          .whereNot('status', ESTADO_DEL_BORRADO)
+          .first('id')
+        : undefined;
+      const no = porQueNoSeRestaura(vale, !!otro);
+      if (no) throw new (vale.deleted_at ? ConflictException : BadRequestException)(no);
+
+      const autor = String(yo.full_name || yo.username || '').trim() || null;
+      const [row] = await trx('finance.expense_proofs').where({ id, status: ESTADO_DEL_BORRADO }).whereNotNull('deleted_at')
+        .update({ status: ESTADO_QUE_SE_BORRA, motivo_rechazo: null, deleted_at: null, deleted_by: null, delete_reason: null, updated_at: trx.fn.now() })
+        .returning(['id', 'status'])
+        .catch((e: { code?: string }) => {
+          // La factura (o un folio viejo) ya la respalda otro vale vivo: el índice único lo dice antes que nosotros.
+          if (e?.code === '23505') throw new ConflictException('Ya hay otro vale vivo de esta solicitud o con la misma factura: restaurarlo la dejaría repetida.');
+          throw e;
+        }) as ResultadoDeBorrado[];
+      if (!row) throw new ConflictException('El vale cambió mientras lo restaurabas: vuelve a abrirlo.');
+      await trx('finance.expense_proof_deletions').insert({
+        tenant_id: tenantId, proof_id: id, action: 'restaurado', reason: null, previous_status: ESTADO_DEL_BORRADO, created_by: autor,
+      });
+      this.logger.log(`[GX.115] vale ${id} restaurado por ${autor ?? '?'}`);
+      return row;
+    });
+  }
+
+  /**
+   * `[GX.115]` **El historial de lo borrado** (pestaña «Borrados»). Quien aprueba ve todos; el dueño, sólo los suyos
+   * (la misma regla de dueño que todo el módulo: `esDuenoDelVale`). Lo más reciente primero.
+   */
+  async borrados(quien: IdentidadQueDecide, esAprobador: boolean): Promise<ValeBorrado[]> {
+    this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      // El importe sale de la VISTA, como en todo el módulo ([GX.69]: es el Saldo del gasto en Kepler); quién, cuándo y
+      // por qué se borró, de la tabla (la vista congeló sus columnas antes de `deleted_*`).
+      const filas = await trx('finance.v_expense_proofs as p')
+        .join('finance.expense_proofs as e', 'e.id', 'p.id')
+        .whereNotNull('e.deleted_at')
+        .orderBy('e.deleted_at', 'desc').limit(TOPE_BORRADOS)
+        .select('p.id', 'p.folio_solicitud', 'p.sucursal', 'p.solicitante', 'p.proveedor', trx.raw('p.importe::numeric AS importe'),
+          'p.fecha_gasto', 'p.created_by', 'p.evidencia_por', 'p.created_at', 'e.deleted_by', 'e.deleted_at', 'e.delete_reason') as
+          (ValeBorrado & { evidencia_por: string | null })[];
+      const yo = esAprobador ? null : await this.quienBorraElVale(trx, quien, false);
+      return filas
+        .filter((f) => yo === null || esDuenoDelVale(f, yo))
+        .map(({ evidencia_por: _e, ...f }) => f);
+    });
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
   // GX.9 — Capturas SIN FOLIO (llegadas por link) y su casamiento
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -4306,7 +4471,7 @@ export class ExpenseProofsService {
       const base = () => {
         // `[PGP.122]` La solicitud que nació en la Suite tampoco tiene folio mientras espera firma, pero NO es una
         // captura por ligar: su folio lo pone Kepler al firmarla. Ligarla a mano rompía su escritura.
-        const b = trx('finance.expense_proofs as p').whereNull('p.folio_solicitud')
+        const b = trx('finance.expense_proofs as p').whereNull('p.folio_solicitud').whereNull('p.deleted_at')
           .where((w) => w.whereNull('p.origen').orWhere('p.origen', '<>', 'solicitud'));
         if (q?.search?.trim()) {
           // `[BU.2.2]` Motor único: proveedor, solicitante y comentarios, palabra por palabra.
@@ -4384,7 +4549,8 @@ export class ExpenseProofsService {
       const c = await trx('finance.v_expense_proofs').where({ id }).whereNull('folio_solicitud')
         .first('id', 'files', 'clasificacion', 'capture_meta', 'sucursal', trx.raw('importe::numeric AS importe'));
       if (!c) return c;
-      const o = await trx('finance.expense_proofs').where({ id }).first('origen');
+      const o = await trx('finance.expense_proofs').where({ id }).first('origen', 'deleted_at');
+      if (o?.deleted_at) return undefined; // `[GX.115]` una captura borrada no se casa: se restaura primero
       return { ...c, origen: o?.origen ?? null };
     });
     if (!cur) throw new BadRequestException('esta captura no existe o ya fue casada');
