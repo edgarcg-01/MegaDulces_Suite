@@ -38,7 +38,7 @@ import { money } from '../../../shared/util';
               <th scope="col">Borrado</th>
               <th scope="col">Folio de solicitud</th>
               <th scope="col">Proveedor</th>
-              <th scope="col" class="comm-num">Importe</th>
+              <th scope="col" class="comm-num">Importe con impuestos</th>
               <th scope="col">Motivo</th>
               <th scope="col"><span class="sr-only">Acción</span></th>
             </tr>
@@ -57,7 +57,7 @@ import { money } from '../../../shared/util';
                 {{ v.proveedor || '—' }}
                 <div class="vb-sub">Lo pidió {{ v.solicitante || v.created_by || '—' }}</div>
               </td>
-              <td class="comm-num dt-num" data-label="Importe">{{ money(v.importe) }}</td>
+              <td class="comm-num dt-num" data-label="Importe con impuestos">{{ money(v.importe) }}</td>
               <td data-label="Motivo" class="vb-motivo">{{ v.delete_reason || '—' }}</td>
               <td class="dt-actions">
                 <button pButton type="button" class="p-button-sm p-button-outlined" [loading]="restaurando() === v.id"
