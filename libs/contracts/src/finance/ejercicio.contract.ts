@@ -41,6 +41,8 @@
  * aplico. Un booleano no sabe decir «no se». Lo que no se pudo medir se declara.
  */
 
+import { frenadaPorProyecto } from './solicitud-gasto.contract';
+
 /** Nuestro tramite. Es el `status` de `finance.expense_proofs`. */
 export type StatusVale = 'recibida' | 'aprobada' | 'revision' | 'validada' | 'rechazada';
 
@@ -512,7 +514,8 @@ function lecturaDeLaSuite(k: KeplerDelVale, status: StatusVale | string): { text
     case 'retry': return { texto: 'Kepler: se reintenta sola', tono: 'warn' };
     case 'in_doubt': return { texto: 'Kepler: en duda (se pregunta antes de reintentar)', tono: 'warn' };
     case 'stuck': return { texto: 'Kepler: no se pudo escribir', tono: 'bad' };
-    case 'rejected_by_kepler': return { texto: 'Kepler: no la aceptó', tono: 'bad' };
+    // [PGP.122.24] La que frenó la Suite por su proyecto nunca llegó a Kepler: «no la aceptó» sería falso.
+    case 'rejected_by_kepler': return { texto: frenadaPorProyecto(n.nota) ? 'Kepler: la Suite no la escribió (proyecto)' : 'Kepler: no la aceptó', tono: 'bad' };
     case 'cancelled': return { texto: 'Kepler: no se escribirá (se rechazó aquí)', tono: 'neutro' };
     default: return { texto: 'Kepler: sin medir', tono: 'neutro' };
   }
@@ -530,8 +533,12 @@ function explicacionDeLaSuite(k: KeplerDelVale, status: StatusVale | string): st
     case 'pending': return `Firmada; todavía no se escribe en Kepler.${nota} Se escribe sola en cuanto el servidor de esa sucursal esté encendido.`;
     case 'retry': return `Kepler no la recibió y se reintenta sola${n.siguiente ? ' (siguiente intento programado)' : ''}.${nota}`;
     case 'in_doubt': return `No se sabe si llegó a Kepler: antes de reintentar se le pregunta por su marca, para no escribirla dos veces.${nota}`;
-    case 'stuck': return `No se pudo escribir después de ${n.intentos} intentos.${nota} Cuando se corrija, «Reintentar en Kepler».`;
-    case 'rejected_by_kepler': return `Kepler no la aceptó.${nota} Cuando se corrija (catálogo, acreedor), «Reintentar en Kepler».`;
+    // [PGP.122.24] Frenada por su proyecto: «Reintentar» tal cual vuelve a caer; se corrige en Aprobación.
+    case 'stuck': case 'rejected_by_kepler':
+      if (frenadaPorProyecto(n.nota)) return `La Suite no la escribió en Kepler.${nota} Se corrige con «Corregir proyecto» en Aprobación › Esperan a Kepler.`;
+      return n.status === 'stuck'
+        ? `No se pudo escribir después de ${n.intentos} intentos.${nota} Cuando se corrija, «Reintentar en Kepler».`
+        : `Kepler no la aceptó.${nota} Cuando se corrija (catálogo, acreedor), «Reintentar en Kepler».`;
     case 'cancelled': return 'Se rechazó en la Suite antes de escribirse: no se escribirá en Kepler.';
     default: return 'No se puede decir cómo va su escritura en Kepler.';
   }

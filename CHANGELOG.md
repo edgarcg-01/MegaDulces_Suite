@@ -9,6 +9,17 @@
 ---
 
 ## [Unreleased]
+### Fixed — Finanzas › Pedir un gasto y Aprobación de gastos: la solicitud que no llegaba a Kepler por un presupuesto de otro año (PGP.122.24 · 2026-12-08 · en código, sin soltar)
+- Pedido de Francisco: dos vales de CEDIS ($16,136.50 con IVA) estaban firmados y sin solicitud en Kepler. Un renglón traía un presupuesto de diciembre de 2025, cuyo nombre no dice el año; la Suite los frenó al firmar, nadie se enteró y ninguna pantalla dejaba corregirlos.
+- Al pedir un gasto, los presupuestos de otro año salen al final, deshabilitados y con su motivo, y el servidor los rechaza.
+- En Aprobación › «Esperan a Kepler», la solicitud frenada por el proyecto tiene «Corregir proyecto»: cada renglón frenado abre con el presupuesto del año que más usa su departamento («lo usa en 44 de 47 renglones»), la persona decide, y la solicitud se escribe en Kepler en el acto. Sólo cambia el proyecto.
+- El panel del vale ya no dice «Le toca a la Suite»: dice por qué no llegó y que se corrige en Aprobación. Ni el panel, ni el ejercicio, ni la cola dicen «Kepler no la aceptó» cuando la frenó la Suite.
+- Quien autoriza puede corregir el vale de una sucursal que no está en su alcance, y una solicitud de diciembre que se corrige en enero se juzga con su año. Si el intento de escribirla no sale (escritura apagada, Kepler caído), la Suite la reintenta sola; si truena, el proyecto queda corregido y el aviso lo dice.
+- Al corregir, reintentar o firmar, un solo aviso dice qué pasó en Kepler, con la sucursal por su nombre. En «Pedir un gasto», la sucursal sin presupuestos del año lo dice: «todavía no tiene presupuestos de 2027 en Kepler: pídeselos a Contabilidad».
+- La regla del año sólo juzga los presupuestos que de verdad llevan año: ya no frenaría `1-02-30-00`, `1-03-50-00` ni `1-10-02-01`, y ahora sí ve la forma de LPA (`142-12-25`).
+- El latido cuenta las solicitudes frenadas y, en diciembre, nombra las bases que no tienen presupuestos del año siguiente. Hoy son las 9: Contabilidad tiene que dar de alta los de 2027 antes del 1 de enero.
+- Con el dedo, «Corregir proyecto» de la fila, el selector y los botones del diálogo miden 44 px (medían 28–35 en el Fold 7 y en el celular). Probado en pantalla en escritorio, Fold 7, celular y oscuro.
+- Internal: `GET /finance/expenses/solicitudes/:id/proyectos` y `POST /finance/expenses/solicitudes/:id/corregir-proyecto` (los dos COMPROBAR), sin migración. Una revisión independiente encontró 2 defectos que rompían el arreglo y 8 importantes, todos arreglados con su prueba. `test-newdb-solicitud-gasto-suite.js` 226/0 y `test-newdb-comprobacion-gasto-suite.js` 85/0 contra Postgres real; se arreglaron 5 roturas heredadas de esas dos suites que el job informativo `pruebas-db` no mostraba.
 ### Added — Finanzas › Mis gastos y Aprobación de gastos: cancelar la solicitud de gasto (PGP.122.23 · 2026-12-08 · en código, sin soltar)
 - Pedido de Francisco: quien pidió el gasto cancela su solicitud desde el panel del vale.
   - **Sin firmar**, se cancela al confirmar.

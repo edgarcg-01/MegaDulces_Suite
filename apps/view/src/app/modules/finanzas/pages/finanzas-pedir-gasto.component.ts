@@ -22,7 +22,7 @@ import {
   esCuentaDeImpuesto, ponderacionDe, repartirPorPonderacion, LARGO_REFERENCIA_PAGO, LARGO_FOLIO_IMPUESTO, frenoDelRecibo, textoDeLaSolicitud,
   // `[PGP.122.21]` El MISMO juez que usan el boton y el 400 del servidor: el motivo que ve la persona
   // no se vuelve a escribir aca (ADR-056 -- escrito dos veces, se separa).
-  alcanceDelAcreedor,
+  alcanceDelAcreedor, anoDelProyecto,
   type ReciboDeImpuesto,
   type AcreedorDeGasto, type AlcanceDeLaBase, type CatalogoDeLaSolicitud, type DuplicadoProbable, type FacturaPorRegistrar, type FuenteDelDato,
   type InformacionDePago, type LecturaDelComprobante, type SolicitudGastoCreada, type TipoComprobante, type FaltanteSolicitud,
@@ -246,6 +246,7 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
                  suma da el total. Se propone el de la última solicitud a esa autoridad (del mismo registro, si lo hay). -->
             <fieldset class="pg-bloque">
               <legend class="pg-legend" id="pg-que" tabindex="-1"><span class="pg-num">3</span> Reparto por departamento</legend>
+              @if (sinPresupuestosDelAno(); as sp) { <p class="pg-nota-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ sp }}</p> }
               <p class="pg-fuente">{{ textoReparto() }}</p>
               @for (r of renglones(); track $index; let i = $index) {
                 <div class="pg-renglon pg-renglon-imp" role="group" [attr.aria-label]="'Renglón ' + (i + 1)">
@@ -260,8 +261,12 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
                   </div>
                   <div class="pg-campo">
                     <label [for]="'pg-pro-' + i" [id]="'pg-pro-l-' + i">Proyecto <span class="pg-req" aria-hidden="true">*</span></label>
-                    <p-select [inputId]="'pg-pro-' + i" [ariaLabelledBy]="'pg-pro-l-' + i" [required]="true" [invalid]="mal('pg-pro-' + i)" appendTo="body" [options]="proyectos()" optionLabel="etiqueta" optionValue="codigo" [filter]="true"
-                      filterBy="etiqueta" [ngModel]="r.proyecto" (ngModelChange)="cambiarRenglon(i, 'proyecto', $event)" [fluid]="true" placeholder="Proyecto" />
+                    <p-select [inputId]="'pg-pro-' + i" [ariaLabelledBy]="'pg-pro-l-' + i" [required]="true" [invalid]="mal('pg-pro-' + i)" appendTo="body" [options]="opcionesProyecto()" optionLabel="etiqueta" optionValue="codigo" optionDisabled="bloqueado" [filter]="true"
+                      filterBy="etiqueta" [ngModel]="r.proyecto" (ngModelChange)="cambiarRenglon(i, 'proyecto', $event)" [fluid]="true" placeholder="Proyecto">
+                      <ng-template #item let-p>
+                        <span class="pg-opcion">{{ p.etiqueta }}@if (p.motivo) {<small class="pg-opcion-motivo"><span class="sr-only">No se puede elegir: </span>{{ p.motivo }}</small>}</span>
+                      </ng-template>
+                    </p-select>
                   </div>
                   <div class="pg-campo">
                     <label [for]="'pg-dep-' + i" [id]="'pg-dep-l-' + i">Departamento <span class="pg-req" aria-hidden="true">*</span></label>
@@ -392,6 +397,7 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
           <!-- 4 · Qué y cuánto -->
           <fieldset class="pg-bloque">
             <legend class="pg-legend" id="pg-que" tabindex="-1"><span class="pg-num">4</span> Qué es y cuánto</legend>
+            @if (sinPresupuestosDelAno(); as sp) { <p class="pg-nota-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ sp }}</p> }
             @for (r of renglones(); track $index; let i = $index) {
               <div class="pg-renglon" role="group" [attr.aria-label]="'Renglón ' + (i + 1)">
                 <div class="pg-campo pg-ren-concepto">
@@ -409,8 +415,12 @@ type FacturaDelSat = NonNullable<LecturaDelComprobante['cfdi']>;
                 </div>
                 <div class="pg-campo">
                   <label [for]="'pg-pro-' + i" [id]="'pg-pro-l-' + i">Proyecto <span class="pg-req" aria-hidden="true">*</span></label>
-                  <p-select [inputId]="'pg-pro-' + i" [ariaLabelledBy]="'pg-pro-l-' + i" [required]="true" [invalid]="mal('pg-pro-' + i)" appendTo="body" [options]="proyectos()" optionLabel="etiqueta" optionValue="codigo" [filter]="true"
-                    filterBy="etiqueta" [ngModel]="r.proyecto" (ngModelChange)="cambiarRenglon(i, 'proyecto', $event)" [fluid]="true" placeholder="Proyecto" />
+                  <p-select [inputId]="'pg-pro-' + i" [ariaLabelledBy]="'pg-pro-l-' + i" [required]="true" [invalid]="mal('pg-pro-' + i)" appendTo="body" [options]="opcionesProyecto()" optionLabel="etiqueta" optionValue="codigo" optionDisabled="bloqueado" [filter]="true"
+                    filterBy="etiqueta" [ngModel]="r.proyecto" (ngModelChange)="cambiarRenglon(i, 'proyecto', $event)" [fluid]="true" placeholder="Proyecto">
+                      <ng-template #item let-p>
+                        <span class="pg-opcion">{{ p.etiqueta }}@if (p.motivo) {<small class="pg-opcion-motivo"><span class="sr-only">No se puede elegir: </span>{{ p.motivo }}</small>}</span>
+                      </ng-template>
+                    </p-select>
                 </div>
                 <div class="pg-campo">
                   <label [for]="'pg-dep-' + i" [id]="'pg-dep-l-' + i">Departamento <span class="pg-req" aria-hidden="true">*</span></label>
@@ -951,7 +961,28 @@ export class FinanzasPedirGastoComponent {
   readonly conceptosBloqueados = computed(() => (this.catalogo()?.conceptos ?? []).filter((c) => !c.fuera_de_alcance && !!c.distinto_de_cedis));
   /** El concepto de siempre de este proveedor no se puede pedir aquí (R14, y desde PGP.122.14 cualquier motivo): se dice. */
   readonly habitoBloqueado = signal<string | null>(null);
-  readonly proyectos = computed(() => (this.catalogo()?.proyectos ?? []).map((p) => ({ ...p, etiqueta: `${p.nombre || p.codigo} · ${p.codigo}` })));
+  /**
+   * `[PGP.122.24]` TODO el catálogo de proyectos: primero los del año de la solicitud y al final, deshabilitados y con su
+   * motivo, los de otro año (Kepler no los acepta). Antes se ofrecían igual: los nombres no dicen el año («PRESUPUESTO DIC
+   * …») y dos vales de CEDIS se firmaron con presupuestos de 2025 que la Suite ya no pudo escribir (2026-12-08).
+   */
+  readonly opcionesProyecto = computed(() => {
+    const todas = (this.catalogo()?.proyectos ?? []).map((p) => ({ ...p, etiqueta: `${p.nombre || p.codigo} · ${p.codigo}`, motivo: p.de_otro_ano ?? null, bloqueado: !!p.de_otro_ano }));
+    return [...todas.filter((p) => !p.bloqueado), ...todas.filter((p) => p.bloqueado)];
+  });
+  /** Los que SÍ se pueden elegir. Lo que la pantalla propone sola (hábito, como la última vez) sale sólo de aquí. */
+  readonly proyectos = computed(() => this.opcionesProyecto().filter((p) => !p.bloqueado));
+  /**
+   * `[PGP.122.24]` La base no tiene ni un presupuesto de ESTE año en Kepler: el riesgo del 1 de enero (medido el
+   * 2026-12-08, 0 de 2027 en las 9). Sin esto el selector enseña los del año pasado deshabilitados y no dice qué hacer.
+   */
+  readonly sinPresupuestosDelAno = computed<string | null>(() => {
+    const ops = this.opcionesProyecto();
+    const ano = Number(this.hoyIso().slice(0, 4));
+    if (!ops.some((p) => p.bloqueado) || ops.some((p) => !p.bloqueado && anoDelProyecto(p.codigo, ano) === ano)) return null;
+    const base = this.nombreSucursal();
+    return `${base.charAt(0).toUpperCase()}${base.slice(1)} todavía no tiene presupuestos de ${ano} en Kepler: pídeselos a Contabilidad`;
+  });
   readonly departamentos = computed(() => (this.catalogo()?.departamentos ?? []).map((d) => ({ ...d, etiqueta: `${d.nombre || d.codigo} · ${d.codigo}` })));
 
   // ── Lo capturado ─────────────────────────────────────────────────────────────────────────────

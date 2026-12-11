@@ -12,6 +12,49 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-08 — `[PGP.122.24]` La solicitud que no llegó a Kepler por el proyecto
+
+Francisco trajo un vale firmado y «sin folio» cuyo panel decía «Le toca a la Suite». Se midió en prod: son dos vales de
+CEDIS ($16,136.50 con IVA), y en cada uno un renglón trae un presupuesto de diciembre de 2025 cuyo nombre no dice el
+año. Construido y probado; sin soltar.
+
+- **Por qué nadie lo vio:**
+  - la regla del año vivía sólo en el armador, al firmar;
+  - el latido no contaba las frenadas;
+  - el aviso pedía «Reintentar en Kepler» y ninguna pantalla dejaba cambiar el proyecto.
+- **Lo construido:**
+  - una sola regla del año en el contrato, revisada al pedir, en el catálogo, en el detalle y al firmar;
+  - «Corregir proyecto» en Aprobación › «Esperan a Kepler», con la propuesta medida en Kepler;
+  - el panel del vale dice el motivo;
+  - el latido cuenta las frenadas y, en diciembre, nombra las bases sin presupuestos del año siguiente.
+  - Decisiones DS77–DS81 en el anexo S §24, por ratificar.
+- **La revisión independiente** (un agente sobre las pantallas y el servidor enteros) encontró 2 defectos que rompían
+  el arreglo: quien autoriza sin la sucursal en su alcance no podía abrir el diálogo, y la corregida que no se escribía
+  al primer intento quedaba frenada para siempre. Más 8 importantes (el año juzgado con la fecha de hoy, un 500 con el
+  proyecto ya cambiado, el mismo estado dicho con palabras distintas al corregir, al reintentar y al firmar). Todos arreglados con su prueba; 3
+  menores, declarados en el anexo S §24.6.
+- **Pruebas:**
+  - contrato finanzas 1,265, servidor 592, pantallas finanzas 2,689 (3 rojos ajenos, de las pestañas de otra sesión),
+    4 mutantes en rojo;
+  - Postgres real: solicitud 226/0 (sección S, con S5b–S5d) y comprobación 85/0;
+  - prueba visual contra la API compilada, Docker y un Kepler de prueba: escritorio 34/0 con el flujo entero, Fold 7
+    22/0, celular 22/0 y oscuro 21/0. Corrigió que, con el dedo, el pie del diálogo, el selector y el botón de la fila
+    medían 28–35 px; ahora miden 44.
+- ⛔ **El cambio de año:** 0 presupuestos de 2027 en las 9 bases. Contabilidad los da de alta antes del 1 de enero, o
+  desde ese día no se podrá pedir ningún gasto.
+
+**Lección:** una regla que se revisa al final del proceso, cuando la persona ya se fue, produce un registro atorado
+en vez de un error. Esta regla vivía en el armador, que corre al firmar. Movida al contrato, la persona la ve al pedir
+y quien autoriza la arregla al firmar.
+
+**Lección:** las dos suites de Postgres de estos vales estaban rojas por cinco roturas ajenas, y la más vieja era del
+20-nov. El job `pruebas-db` es informativo y nadie lee su registro. Una suite que nadie corre en verde ya no protege
+nada: se arregló antes de escribir la sección nueva, para que su verde volviera a significar algo.
+
+**Lección:** el primer arreglo pasó sus pruebas y sus compuertas, y aun así no servía a quien tenía que usarlo: el
+diálogo pedía el catálogo con el alcance de quien autoriza, no con el del vale. Las pruebas se escribieron desde el
+servidor; la revisión leyó la pantalla entera con los ojos de la persona. Un arreglo se prueba con el usuario que lo
+va a usar, no con el que lo escribió.
 ## 2026-12-08 — `[PGP.165.2]` La impresora de cheques no jala el cheque acostado
 
 Tesorería tiene impresora para cheques: Canon PIXMA G3170. La Suite generaba el cheque como página acostada de 160 × 70 mm, pero la G3170 sólo tiene la bandeja de atrás, acepta papel desde 55 × 89 mm y su manual pide cargar siempre vertical. Acostado, el cheque mide 70 mm de largo: no entra.

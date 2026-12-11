@@ -1,4 +1,5 @@
-import { rfcCompatible } from './solicitud-gasto.contract';
+import { frenadaPorProyecto, rfcCompatible } from './solicitud-gasto.contract';
+import { warehouseName } from '../http/warehouse-order.contract';
 import { textoDelFrenoDelRegistro, type MotivoNorma } from './norma-fiscal-cfdi.contract';
 
 /**
@@ -49,6 +50,11 @@ export interface ValeAComprobar {
    * del aviso en `revision_nota`: ver `montoLeidoDelVale`). `null` = no hubo lectura o cuadró.
    */
   monto_leido?: number | null;
+  /**
+   * `[PGP.122.24]` Sólo en un vale que nació en la Suite: cómo va la escritura de SU solicitud (X-A-15) en Kepler
+   * (`kepler_request_status` y su nota). Sin folio, es lo único que explica por qué falta: «no está ligado» no lo decía.
+   */
+  solicitud_suite?: { status: string | null; nota: string | null } | null;
 }
 
 /** La X-A-15 como la ve Kepler: el ODS para la lista, el Kepler vivo al escribir. */
@@ -96,8 +102,12 @@ export type MotivoSinComprobar =
  * aprueba el programa → Caja General lo ejecuta → el analista de egresos registra el pago y guarda su evidencia. Antes
  * esto decía `kepler` = «Finanzas, en Kepler» para todo lo que se hace a mano allá, y mandaba a Finanzas lo que es de
  * la sucursal.
+ *
+ * `aprobacion` (`[PGP.122.24]`): quien autoriza gastos, en la Suite (Aprobación › Esperan a Kepler). Es lo que necesita una
+ * solicitud de la Suite que no se pudo escribir: corregirla y reintentarla. Antes caía en `suite` («le toca a la Suite»),
+ * que se lee como «el sistema lo hará solo», y nadie la tocaba.
  */
-export type QuienResuelve = 'nadie' | 'suite' | 'sucursal' | 'finanzas' | 'contabilidad';
+export type QuienResuelve = 'nadie' | 'suite' | 'aprobacion' | 'sucursal' | 'finanzas' | 'contabilidad';
 
 export type Comprobacion =
   | { listo: true; fecha: string }
@@ -124,6 +134,24 @@ export function comprobacionDelVale(v: ValeAComprobar, s: SolicitudAComprobar | 
   if (v.status === 'rechazada') return no('rechazado', 'nadie', 'El vale se rechazó en la Suite: no se comprueba');
   if (v.status !== 'validada') return no('sin_cerrar', 'suite', 'El vale todavía no se valida en la Suite');
   if (!String(v.sucursal ?? '').trim() || !String(v.folio_solicitud ?? '').trim()) {
+    // [PGP.122.24] Si nació en la Suite, se dice qué pasó con su solicitud. *Cifra (prod, 2026-12-08): los 2 vales
+    // firmados sin folio de toda la base los frenó la Suite al escribirlos (proyecto de 2025), y la pantalla decía «no
+    // está ligado… le toca a la Suite».*
+    const st = String(v.solicitud_suite?.status ?? '');
+    const nota = String(v.solicitud_suite?.nota ?? '').trim().replace(/[.\s]+$/, '');
+    if (st === 'rejected_by_kepler' || st === 'stuck') {
+      // Sólo el proyecto se corrige en la Suite; lo demás (acreedor, catálogo de Kepler) se corrige fuera y se reintenta.
+      return frenadaPorProyecto(nota)
+        ? no('sin_solicitud', 'aprobacion', `La Suite no escribió la solicitud en Kepler: ${nota}. Se corrige con «Corregir proyecto» en Aprobación › Esperan a Kepler`)
+        : no('sin_solicitud', 'aprobacion', `La solicitud no llegó a Kepler${nota ? `: ${nota}` : ''}. Cuando se corrija, se reintenta en Aprobación › Esperan a Kepler`);
+    }
+    if (['pending', 'retry'].includes(st) && /apagad/i.test(nota)) {
+      // La nota del interruptor nombra la sucursal por número y la variable de entorno: aquí se dice en llano.
+      return no('sin_solicitud', 'suite', `La escritura de solicitudes en Kepler está apagada en ${warehouseName(v.sucursal)}: se escribe sola cuando la enciendan`);
+    }
+    if (['pending', 'retry', 'writing', 'in_doubt'].includes(st)) {
+      return no('sin_solicitud', 'suite', `La Suite todavía está escribiendo la solicitud en Kepler${nota ? `: ${nota}` : ''}`);
+    }
     return no('sin_solicitud', 'suite', 'El vale no está ligado a una solicitud de Kepler (sucursal y folio)');
   }
   if (!s) return no('sin_medir', 'nadie', 'No se pudo leer la solicitud en Kepler: no se sabe si se puede comprobar');
@@ -245,7 +273,7 @@ export interface EstadoKeplerDelGasto {
 
 /** A quién le toca, en llano (la cola y el panel lo dicen al lado del motivo). */
 export const QUIEN_RESUELVE_TEXTO: Readonly<Record<QuienResuelve, string>> = {
-  nadie: 'nadie', suite: 'la Suite', sucursal: 'la sucursal, en Kepler', finanzas: 'Finanzas, en Kepler', contabilidad: 'Contabilidad',
+  nadie: 'nadie', suite: 'la Suite', aprobacion: 'quien autoriza gastos, en Aprobación', sucursal: 'la sucursal, en Kepler', finanzas: 'Finanzas, en Kepler', contabilidad: 'Contabilidad',
 };
 
 /**
