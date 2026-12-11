@@ -41,6 +41,13 @@ import { leerCoberturaDelPrograma, leerGuiaFueraDePrograma, ventanaDeCobertura, 
 import type { CoberturaDelProgramaHttp, CorteSueltaRow, GuiaFueraDePrograma } from '@megadulces/contracts';
 import type { PagoParaCheque } from '@megadulces/contracts';
 import { leerCorteSueltas } from './corte-suelta.sql';
+// `[PGP.257]` Liberar a mano una factura «por confirmar» y bloquear su copia de Oficinas.
+import { TABLA_LIBERACIONES, hayTablaDeLiberaciones, leerEvidenciaCorte, leerLiberaciones, liberacionQueBloquea } from './corte-liberacion.sql';
+import { keplerPayableId } from '@megadulces/contracts/finance/kepler-payable-key';
+import {
+  copiasABloquear, diaYMes, leerLlaveDeObligacion, limpiarMotivo, motivoNoLiberable, motivoValido, nombreDeBase, pideConfirmarOtraFactura,
+  type CorteEvidenciaHttp, type CorteLiberacionRow, type LiberarCorteBody,
+} from '@megadulces/contracts';
 import { DIAS_PARA_LIBERAR, EVENTO_LIBERADO, decidirVencido, notaLiberado, type CuentaQueFrena, type MotivoConservar, type ResultadoPagosVencidos, type VencidosConMotivo } from '@megadulces/contracts';
 import {
   EVENTO_REABIERTO, SQL_COBERTURA_DE_CUENTAS, SQL_LIBERADOS_QUE_SALIERON, SQL_PENDIENTES_VENCIDOS, SQL_SALIDA_DE_BANCO, cuentasQueNoCubren, notaReabierto, paramsSalidaDeBanco,
@@ -673,6 +680,75 @@ export class PaymentCalendarService {
   async listCorteSueltas(): Promise<CorteSueltaRow[]> {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run((trx) => leerCorteSueltas(trx, tenantId));
+  }
+
+  /** `[PGP.257]` Por qué una factura sigue «por confirmar»: copias y pagos en Oficinas, lo aplicado y si ya se liberó. */
+  async corteEvidencia(entityRef: string): Promise<CorteEvidenciaHttp> {
+    if (!leerLlaveDeObligacion(entityRef)) throw new BadRequestException('La factura no se reconoce.');
+    const tenantId = this.tenantCtx.requireTenantId();
+    const e = await this.tk.run((trx) => leerEvidenciaCorte(trx, tenantId, entityRef));
+    if (!e) throw new NotFoundException('No es una factura de sucursal de antes del 1-oct que Kepler todavía deba: no está «por confirmar».');
+    return e;
+  }
+
+  /** `[PGP.257]` Las liberaciones vivas: qué factura se liberó y qué copias de Oficinas quedaron bloqueadas. */
+  async corteLiberaciones(): Promise<CorteLiberacionRow[]> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run((trx) => leerLiberaciones(trx, tenantId));
+  }
+
+  /**
+   * `[PGP.257]` **Libera a mano una factura «por confirmar»** (Francisco, 2026-12-08: «para evitar pagos dobles»). La
+   * evidencia se mide AQUÍ, no la manda la pantalla; sus copias de Oficinas sin pagar quedan bloqueadas y `createAllocation`/
+   * `addItem` las rechazan. ⛔ No se libera si una copia ya está en un pago vivo, ni sin confirmar cuando hay señal de
+   * que Oficinas ya la pagó (`pideConfirmarOtraFactura`). Regla: `corte-liberacion.contract.ts`.
+   */
+  async liberarCorte(body: LiberarCorteBody, username: string, nombre?: string | null): Promise<CorteLiberacionRow> {
+    const entityRef = String(body?.entity_ref ?? '').trim();
+    const llave = leerLlaveDeObligacion(entityRef);
+    if (!llave || llave.sucursal === '00') throw new BadRequestException('La factura no se reconoce.');
+    const motivo = limpiarMotivo(body?.reason);
+    if (!motivoValido(motivo)) throw new BadRequestException('Escribe el motivo: de 10 a 500 letras (qué revisaste y por qué se paga por aquí).');
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      // Sin la tabla (la migración `pgp257` no se ha aplicado) no se puede registrar: se dice qué hacer, no por qué.
+      if (!(await hayTablaDeLiberaciones(trx))) throw new ServiceUnavailableException('No se puede desbloquear ahora. Avisa a Sistemas.');
+      // Una a la vez por factura: dos personas liberándola al mismo tiempo no la registran dos veces.
+      await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`pgp257:${tenantId}:${entityRef}`]);
+      const e = await leerEvidenciaCorte(trx, tenantId, entityRef);
+      if (!e) throw new NotFoundException('No es una factura de sucursal de antes del 1-oct que Kepler todavía deba: no está «por confirmar».');
+      const no = motivoNoLiberable(e);
+      if (no) throw new ConflictException(no);
+      if (pideConfirmarOtraFactura(e) && body?.confirmo_sin_pagar !== true) {
+        throw new BadRequestException('Hay señal de que Oficinas ya la pagó: revisa lo que tiene Oficinas y confirma que esta factura sigue sin pagarse.');
+      }
+      const copias = copiasABloquear(e);
+      const bloquea = copias.map((c) => c.entity_ref);
+      const bloqueaIds = copias.map((c) => { const k = leerLlaveDeObligacion(c.entity_ref); return k ? keplerPayableId(k.sucursal, k.tipo, k.subtipo, k.folio) : null; });
+      if (bloqueaIds.some((x) => !x)) throw new BadRequestException('Una copia de Oficinas no se reconoce: no se libera.');
+      const [fila] = await trx(TABLA_LIBERACIONES).insert({
+        tenant_id: tenantId, entity_ref: e.entity_ref, obligation_id: keplerPayableId(llave.sucursal, llave.tipo, llave.subtipo, llave.folio),
+        blocked_entity_refs: bloquea, blocked_obligation_ids: bloqueaIds, reason: motivo,
+        evidence: JSON.stringify(e), confirmed_unpaid: body?.confirmo_sin_pagar === true, created_by: username,
+        created_by_name: (nombre ?? '').trim() || null, updated_by: username,
+      }).returning(['entity_ref', 'blocked_entity_refs', 'reason', 'created_by', 'created_by_name', 'created_at']);
+      this.logger.log(`[PGP.257] ${username} desbloqueó ${e.entity_ref} (${e.proveedor}, ${e.pendiente.toFixed(2)}); bloquea ${bloquea.length ? bloquea.join(', ') : 'ninguna copia'}`);
+      return { entity_ref: fila.entity_ref, bloquea: fila.blocked_entity_refs ?? [], motivo: fila.reason,
+        por: (fila.created_by_name ?? '').trim() || fila.created_by, cuando: new Date(fila.created_at).toISOString() };
+    });
+  }
+
+  /**
+   * `[PGP.257]` ⛔ Una copia de Oficinas bloqueada por una liberación no se agenda: se paga por la factura de sucursal
+   * liberada. Lo revisan `createAllocation` y `addItem` (la pantalla lo dice antes, pero el candado vive aquí).
+   */
+  private async assertNoBloqueadaPorLiberacion(trx: Knex.Transaction, tenantId: string, source: string, obligationId: string): Promise<void> {
+    if (source !== 'kepler_payable') return;
+    const l = await liberacionQueBloquea(trx, tenantId, obligationId);
+    if (!l) return;
+    const k = leerLlaveDeObligacion(l.entity_ref);
+    const cual = k ? `${nombreDeBase(k.sucursal)} ${k.folio}` : l.entity_ref;
+    throw new BadRequestException(`Esta factura de Oficinas es la copia de ${cual}, que ${l.por} desbloqueó el ${diaYMes(l.cuando)} para pagarse por ahí: no se agenda (sería pagar la misma deuda dos veces).`);
   }
 
   /**
@@ -2974,6 +3050,8 @@ export class PaymentCalendarService {
         // `[TP.18]` Para el origen derivado, "no encontrada" también significa **Kepler ya no la
         // debe** (la vista sólo trae saldo > 0): no se programa, que es el mismo veredicto.
         if (!row) throw new NotFoundException(`Obligación ${it.obligation_id} no encontrada`);
+        // `[PGP.257]` La copia de Oficinas de una factura liberada a mano no se agenda.
+        await this.assertNoBloqueadaPorLiberacion(trx, tenantId, it.obligation_source, it.obligation_id);
         if (row.status === 'cancelled') throw new BadRequestException('La obligación está cancelada');
         // `[PGP.126]` `nature` sólo existe en `supplier_payable` (el anticipo pedido en la Suite).
         assertDescuentoPermitido(it.obligation_source, classificationOf(it.obligation_source, row), it.discount_amount, row.nature);
@@ -3032,6 +3110,8 @@ export class PaymentCalendarService {
       if (itemLot && LOCKED_LOT_STATUSES.has(itemLot.status)) throw new BadRequestException('El día ya fue autorizado: no se le pueden sumar facturas a sus pagos (agrégalas a otro día).');
       const row = await this.loadObligationRow(trx, tenantId, item.obligation_source, item.obligation_id);
       if (!row) throw new NotFoundException('Obligación no encontrada');
+      // `[PGP.257]` La copia de Oficinas de una factura liberada a mano no se agenda.
+      await this.assertNoBloqueadaPorLiberacion(trx, tenantId, item.obligation_source, item.obligation_id);
       // `[TP.17.1b]` Va DESPUÉS de cargar la fila, y no antes como hasta ahora: la clasificación
       // del origen derivado vive en la fila (un crédito bancario no es una factura de mercancía),
       // así que no se puede decidir con sólo mirar el `obligation_source`.

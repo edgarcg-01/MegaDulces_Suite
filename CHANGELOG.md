@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Pagos › Calendario: Tesorería y Finanzas desbloquean a mano una factura «por confirmar» (PGP.257 · 2026-12-08 · en código, sin soltar)
+- En «Agregar facturas», cada factura «por confirmar» (de sucursal, antes del corte del 1-oct) tiene «Desbloquear…» para Tesorería y Finanzas: se ve por qué está bloqueada —sus copias en Oficinas y si están pagadas, los pagos de Oficinas por su importe, lo aplicado y si se canceló— y se escribe el motivo. Queda registrado quién la desbloqueó y cuándo.
+- Para que la misma deuda no se pague dos veces: al desbloquearla, sus copias de Oficinas sin pagar quedan bloqueadas (en la pantalla, en la propuesta del día y en el servidor al agendar); no se desbloquea si una copia ya está en un pago (y se ofrece ir a ese pago), y si hay señal de que Oficinas ya la pagó se pide confirmar que es de otra factura.
+- La factura desbloqueada dice quién la desbloqueó y cuándo, y el motivo se abre completo; sus copias de Oficinas salen de «por confirmar» a su propio bloque, «copias de Oficinas que no se agendan», cada una con la factura de la que es copia.
+- Internal: migración `20261208152155` (`finance.cutoff_releases` con RLS y la llave `FINANCE_CORTE_LIBERAR` para tesoreria, finanzas y finanzas_operativo; se aplica antes de soltar). Rutas `GET corte-evidencia`, `GET corte-liberaciones`, `POST corte-liberaciones`. Suite `test-newdb-pgp257-liberar-por-confirmar.js`.
+
 ### Added — Pagos › Contratos de cargo: cómo se captura en Kepler cada concepto (PGP.216.1 · 2026-12-09 · en código, sin soltar)
 - En «Revisar», cada concepto de un contrato de cargo dice cómo se captura su gasto en Kepler: acreedor, concepto, proyecto, departamento y sucursal, por su nombre. Lo propone la historia de los cargos de ese concepto (la forma más usada, cuántas veces de cuántos cargos, y el último gasto `X-A-10` de cada forma por su folio); Tesorería la confirma, o la corrige eligiendo cada campo por nombre, con búsqueda.
 - Si la historia no decide, no se elige sola: se muestran las formas que usó Finanzas, lo que comparten una sola vez y, de cada una, lo que la distingue. Una clave sin nombre dice qué es («Concepto 115», nunca «115» suelto).

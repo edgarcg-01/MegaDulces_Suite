@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, inject, signal, computed, effect, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, inject, signal, computed, effect, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -28,6 +28,10 @@ import { EVIDENCIA_REFS_POR_CONSULTA } from '@megadulces/contracts';
 import { PagosComprobantesService } from '../pagos-comprobantes.service';
 import type { CreditoPorSucursal, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 import { anteriorAlCorte, bloqueadaPorCorte, type CorteSueltaRow } from '@megadulces/contracts';
+// `[PGP.257]` Liberar a mano una factura «por confirmar» y bloquear su copia de Oficinas.
+import {
+  diaYMes, leerLlaveDeObligacion, type CorteLiberacionRow,
+} from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
@@ -44,6 +48,7 @@ import { nombreDeBase } from '@megadulces/contracts';
 import { anticiposDelDia, PERMISOS_PEDIR_ANTICIPO, type AnticipoSolicitadoRow } from '@megadulces/contracts';
 import { PedirAnticipoDialogComponent, diaInicialDelAnticipo, type AnticipoPedido } from '../components/pedir-anticipo-dialog.component';
 import { AvisoProveedorDialogComponent } from '../components/aviso-proveedor-dialog.component';
+import { CalendarioLiberarCorteDialogComponent } from '../components/calendario-liberar-corte-dialog.component';
 import { SuficienciaCuentasPeekComponent } from '../components/suficiencia-cuentas-peek.component';
 import { avisoDelOrigen, lineaDeLaSemana, type AvisoDelOrigen } from './calendario-pagos-suficiencia';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
@@ -205,7 +210,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
   selector: 'app-finanzas-calendario-pagos',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PagosTabsComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, SuficienciaCuentasPeekComponent],
+  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, SuficienciaCuentasPeekComponent],
   providers: [MessageService],
   template: `
     <!-- [TP.20.3] Las cuatro pantallas de Pagos son un ciclo, no cuatro reportes sueltos. -->
@@ -645,6 +650,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                               <span class="pg-sub pg-sub-2">
                                 <!-- [PGP.113] Por qué se puede programar aunque sea de antes del corte. -->
                                 @if (f.suelta; as s) { <span class="pg-pronto-no"><i class="pi pi-lock-open" aria-hidden="true"></i>{{ s }}</span> }
+                                <!-- [PGP.257] El motivo de quien la desbloqueó, a un clic y completo (con 500 letras el renglón medía media pantalla). -->
+                                @if (f.motivoDesbloqueo; as m) { <details class="pg-lib-motivo"><summary>Motivo</summary>{{ m }}</details> }
                                 @if (f.pronto; as p) { <span class="cal-pp" [class.cal-pp-urge]="p.urge"><i class="pi" [class.pi-bolt]="p.urge" [class.pi-tag]="!p.urge" aria-hidden="true"></i>{{ p.texto }}</span> }
                                 <!-- [PGP.14][PGP.17] El crédito a favor que nadie aplicó: abre su desglose. -->
                                 @if (f.credito; as c) {
@@ -684,7 +691,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                           @if (corteSueltasError()) { De sucursal, antes del 1-oct: pueden estar pagadas desde Oficinas. No se pudo revisar cuáles nunca registró Oficinas, así que todas siguen bloqueadas. }
                           @else if (corteSueltas() === null) { De sucursal, antes del 1-oct: pueden estar pagadas desde Oficinas. Revisando cuáles nunca registró… }
                           @else {
-                            De sucursal, antes del 1-oct: Oficinas tiene una copia o un pago por su importe, o ya llevan aplicada una nota, devolución o ajuste. Se revisan con Finanzas.
+                            De sucursal, antes del 1-oct: Oficinas tiene una copia o un pago por su importe, o ya llevan aplicada una nota, devolución o ajuste. Las desbloquea Tesorería o Finanzas.
+                            @if (corteLiberacionesError()) { No se pudieron leer las desbloqueadas: siguen bloqueadas. }
                             @if (obligacionesSueltas()) { Ya se pueden programar {{ facturas(obligacionesSueltas()) }} de antes del corte que Oficinas nunca registró. }
                           }
                         </span></span>
@@ -700,7 +708,39 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                             </span>
                             <span class="pg-dr-due">{{ venceTxt(o) }}</span>
                             <span class="pg-dr-amt comm-num">{{ money(o.available_amount) }}</span>
-                            <span class="pg-dr-acts"><i class="pi pi-lock" aria-label="No se puede programar"></i></span>
+                            <span class="pg-dr-acts">
+                              <!-- [PGP.257] Neutro: el color de acción es del botón principal del diálogo, no de cada renglón (regla 5). -->
+                              @if (puedeLiberar()) {
+                                <button pButton type="button" class="p-button-sm p-button-text p-button-secondary pg-liberar" (click)="dlgLiberar().abrir(o)" [attr.aria-label]="'Desbloquear la factura de ' + o.beneficiary + ' ' + o.concept"><span class="pi pi-lock-open" aria-hidden="true"></span>Desbloquear…</button>
+                              } @else {
+                                <span class="pi pi-lock" role="img" aria-label="Bloqueada: no se puede programar"></span>
+                              }
+                            </span>
+                          </div>
+                        }
+                      </div>
+                    }
+                  }
+                  <!-- [PGP.257] Las copias de Oficinas de una factura desbloqueada: decididas, no «por confirmar»; se ven con su porqué. -->
+                  @if (copiasNoAgendables().length) {
+                    <button type="button" class="pg-rev-h" [attr.aria-expanded]="verCopias()" (click)="verCopias.set(!verCopias())">
+                      <span class="pi pi-lock" aria-hidden="true"></span>
+                      <span class="pg-rev-t"><b>{{ copiasNoAgendables().length === 1 ? '1 copia de Oficinas que no se agenda' : copiasNoAgendables().length + ' copias de Oficinas que no se agendan' }} · <span class="comm-num">{{ money(copiasNoAgendablesTotal()) }}</span></b>
+                        <span>Se pagan por su factura de sucursal, que se desbloqueó.</span></span>
+                      <span class="pi pg-chev" [class.pi-angle-down]="verCopias()" [class.pi-angle-right]="!verCopias()" aria-hidden="true"></span>
+                    </button>
+                    @if (verCopias()) {
+                      <div class="pg-rev-list">
+                        @for (o of copiasNoAgendables(); track o.obligation_id) {
+                          <div class="pg-dr-row is-locked">
+                            <span class="pg-dr-main">
+                              <span class="cal-benef">{{ o.beneficiary }}</span>
+                              <span class="pg-sub"><span class="cal-suc">{{ branchLabel(o.branch_code) }}</span> {{ o.concept }}@if (o.doc_ref) { <span class="cal-ref">{{ o.doc_ref }}</span> } · {{ classLabel(o.classification) }}</span>
+                              @if (textoCopiaBloqueada(o); as t) { <span class="pg-sub pg-copia-bloq">{{ t }}</span> }
+                            </span>
+                            <span class="pg-dr-due">{{ venceTxt(o) }}</span>
+                            <span class="pg-dr-amt comm-num">{{ money(o.available_amount) }}</span>
+                            <span class="pg-dr-acts"><span class="pi pi-lock" role="img" aria-label="No se agenda"></span></span>
                           </div>
                         }
                       </div>
@@ -1844,6 +1884,9 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
       </div>
     </p-dialog>
 
+    <!-- [PGP.257] Desbloquear a mano una factura «por confirmar»: vive en su componente (los estilos de la página pasaban el presupuesto). -->
+    <app-calendario-liberar-corte-dialog (liberada)="alLiberar($event)" (irAlPago)="irAlPagoDeLaCopia($event)" />
+
     <!-- Dialog: reprogramar -->
     <p-dialog [(visible)]="reprogramVisible" [modal]="true" header="Mover a otro día" [style]="{ width: '26rem' }">
       <!-- [PGP.48] Uno o varios: los pagos de un día que ya pasó se mueven juntos. -->
@@ -2274,6 +2317,13 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     /* Los renglones fuera de vista no se maquetan ni se pintan hasta que se desplazan a la vista. */
     .pg-drawer-b .pg-dr-row { content-visibility:auto; contain-intrinsic-size:auto 3.25rem; }
     .pg-dr-row.is-locked { background:var(--surface-2); color:var(--text-muted); }
+    /* [PGP.257] «Desbloquear…» en la lista y la copia que no se agenda. Al dedo, el botón llega a --tap-min. */
+    .pg-liberar { white-space:nowrap; gap:4px; }
+    @media (pointer: coarse) { .pg-liberar { min-height:var(--tap-min); } }
+    .pg-copia-bloq { display:block; color:var(--text-main); }
+    .pg-lib-motivo { font-size:var(--fs-sm); color:var(--text-muted); }
+    .pg-lib-motivo summary { cursor:pointer; color:var(--text-main); }
+    @media (pointer: coarse) { .pg-lib-motivo summary { min-height:var(--tap-min); display:flex; align-items:center; } }
     /* Critico: bandera y palabra, en el color del texto. Era rojo: un critico no es un error. */
     .pg-crit { display:inline-flex; align-items:center; gap:3px; font-size:var(--fs-micro); font-weight:700; text-transform:uppercase; letter-spacing:.03em;
       color:var(--text-main); border:1px solid var(--border-color); border-radius:var(--r-sm); padding:0 4px; }
@@ -3245,6 +3295,31 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    */
   readonly corteSueltas = signal<ReadonlySet<string> | null>(null);
   readonly corteSueltasError = signal(false);
+  /**
+   * `[PGP.257]` Las facturas «por confirmar» que Tesorería o Finanzas liberó a mano, con las copias de Oficinas que cada una
+   * bloquea. `null` = sin leer o falló: las liberadas siguen bloqueadas (falla cerrado) y el servidor rechaza la copia al
+   * agendarla aunque la pantalla no la sepa bloqueada.
+   */
+  readonly corteLiberaciones = signal<readonly CorteLiberacionRow[] | null>(null);
+  readonly corteLiberacionesError = signal(false);
+  /** `[PGP.257]` Las llaves que se pueden programar: las que suelta la regla y las liberadas a mano. */
+  private readonly llavesSueltas = computed<ReadonlySet<string> | null>(() => {
+    const s = this.corteSueltas();
+    const l = this.corteLiberaciones() ?? [];
+    if (!s) return null;
+    return l.length ? new Set([...s, ...l.map((x) => x.entity_ref)]) : s;
+  });
+  /** `[PGP.257]` La liberación de cada factura liberada, por su llave. */
+  readonly liberadas = computed(() => new Map((this.corteLiberaciones() ?? []).map((l) => [l.entity_ref, l] as const)));
+  /** `[PGP.257]` Las copias de Oficinas bloqueadas, cada una con la liberación que la bloquea. */
+  readonly copiasBloqueadas = computed(() => {
+    const m = new Map<string, CorteLiberacionRow>();
+    for (const l of this.corteLiberaciones() ?? []) for (const b of l.bloquea) m.set(b, l);
+    return m;
+  });
+  private copiaBloqueada(o: { entity_ref?: string | null }): CorteLiberacionRow | null { return this.copiasBloqueadas().get((o.entity_ref ?? '').trim()) ?? null; }
+  /** `[PGP.257]` Quién libera: Tesorería y Finanzas (`FINANCE_CORTE_LIBERAR`). El servidor lo revisa igual. */
+  readonly puedeLiberar = computed(() => this.perms.isAdmin() || this.auth.user()?.permissions?.[Permission.FINANCE_CORTE_LIBERAR] === true);
   /** Las de antes del corte que ya se pueden programar, para decirlo junto a las que siguen bloqueadas. */
   // [PGP.113] La señal se lee ARRIBA, siempre: leída sólo dentro del `filter`, con la lista vacía el
   // computed quedaría sin depender de ella y no se recalcularía al llegar las sueltas.
@@ -3252,15 +3327,22 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const s = this.corteSueltas();
     return this.obligations().filter((o) => anteriorAlCorte(o) && !bloqueadaPorCorte(o, s)).length;
   });
-  readonly obligacionesEnRevision = computed(() => { const s = this.corteSueltas(); return this.obligations().filter((o) => bloqueadaPorCorte(o, s)); });
+  // `[PGP.257]` Sólo lo que espera decisión: la copia de una factura desbloqueada ya está decidida y va en su bloque (medido en
+  // la auditoría: con ella dentro, el encabezado contaba y sumaba la copia como si esperara decisión).
+  readonly obligacionesEnRevision = computed(() => { const s = this.llavesSueltas(); return this.obligations().filter((o) => bloqueadaPorCorte(o, s)); });
+  /** `[PGP.257]` Las copias de Oficinas que no se agendan porque su factura de sucursal se desbloqueó. */
+  readonly copiasNoAgendables = computed(() => { const c = this.copiasBloqueadas(); return this.obligations().filter((o) => c.has((o.entity_ref ?? '').trim())); });
+  readonly copiasNoAgendablesTotal = computed(() => this.copiasNoAgendables().reduce((t, o) => t + Number(o.available_amount ?? 0), 0));
+  readonly verCopias = signal(false);
   /**
    * `[PGP.129]` Lo que se puede agregar a mano. ⛔ Sin los anticipos pedidos: se agregan desde su franja (o
    * «Programar») como pago PROPIO; por aquí se sumaban al pago de facturas del mismo proveedor y sucursal.
    */
   readonly obligacionesProgramables = computed(() => {
-    const s = this.corteSueltas();
+    const s = this.llavesSueltas();
+    const c = this.copiasBloqueadas();
     const ant = new Set(this.anticiposPedidos().map((a) => a.obligation_id));
-    return this.obligations().filter((o) => !bloqueadaPorCorte(o, s) && !(o.obligation_source === 'supplier_payable' && ant.has(o.obligation_id)));
+    return this.obligations().filter((o) => !bloqueadaPorCorte(o, s) && !c.has((o.entity_ref ?? '').trim()) && !(o.obligation_source === 'supplier_payable' && ant.has(o.obligation_id)));
   });
   /**
    * `[PGP.15]` **Cada renglón del cajón, con sus textos ya calculados.** El cajón tiene ~1,000
@@ -3293,7 +3375,9 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
         // [PGP.48] Sólo los documentos con ficha (`oblig:`) tienen factura que buscar.
         buscaEvidencia: (o.entity_ref ?? '').trim().startsWith('oblig:'),
         // [PGP.113] Si llegó hasta acá siendo de antes del corte, es porque se soltó: se dice por qué.
-        suelta: anteriorAlCorte(o) ? 'antes del corte, pero Oficinas no la registró ni la pagó' : null,
+        // `[PGP.257]` La liberada a mano dice quién y por qué: «Oficinas no la registró» sería falso.
+        suelta: anteriorAlCorte(o) ? this.porQueSeSolto(o) : null,
+        motivoDesbloqueo: this.liberadas().get((o.entity_ref ?? '').trim())?.motivo ?? null,
         sucursal: this.branchLabel(o.branch_code),
         vence: this.venceTxt(o),
         importe: this.money(o.available_amount),
@@ -3632,7 +3716,41 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
         },
         error: () => { this.corteSueltas.set(null); this.corteSueltasError.set(true); },
       });
+    // `[PGP.257]` Las liberadas a mano y sus copias bloqueadas. Si falla, las liberadas siguen bloqueadas.
+    this.http.get<CorteLiberacionRow[]>(`${this.base}/corte-liberaciones`)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (rows) => { this.corteLiberaciones.set(rows ?? []); this.corteLiberacionesError.set(false); },
+        error: () => { this.corteLiberaciones.set(null); this.corteLiberacionesError.set(true); },
+      });
   }
+
+  // ── `[PGP.257]` Liberar a mano una factura «por confirmar» ─────────────────────────────────
+  /** El renglón de una factura de antes del corte que se puede agregar: por qué se soltó. */
+  porQueSeSolto(o: Obligation): string {
+    const l = this.liberadas().get((o.entity_ref ?? '').trim());
+    return l ? `antes del corte: la desbloqueó ${l.por} el ${diaYMes(l.cuando)}` : 'antes del corte, pero Oficinas no la registró ni la pagó';
+  }
+  /** La factura de sucursal de una liberación, en palabras («Padre Hidalgo 0000456»). */
+  facturaLiberada(l: CorteLiberacionRow): string {
+    const k = leerLlaveDeObligacion(l.entity_ref);
+    return k ? `${this.branchLabel(k.sucursal)} ${k.folio}` : l.entity_ref;
+  }
+  /** Por qué una copia de Oficinas está en «por confirmar». */
+  textoCopiaBloqueada(o: Obligation): string | null {
+    const l = this.copiaBloqueada(o);
+    return l ? `Copia de Oficinas de ${this.facturaLiberada(l)}, que ${l.por} desbloqueó el ${diaYMes(l.cuando)}: se paga por ésa.` : null;
+  }
+  /** El diálogo «Desbloquear factura por confirmar» (su evidencia, el motivo y el envío viven en él). */
+  readonly dlgLiberar = viewChild.required(CalendarioLiberarCorteDialogComponent);
+  /** Se desbloqueó: se suma a las liberadas, se avisa y se vuelven a leer las sueltas. */
+  alLiberar(l: CorteLiberacionRow): void {
+    this.corteLiberaciones.set([l, ...(this.corteLiberaciones() ?? []).filter((x) => x.entity_ref !== l.entity_ref)]);
+    this.toast.add({ severity: 'success', summary: 'Desbloqueada: ya se puede agregar', life: 8000,
+      detail: l.bloquea.length ? `Se ${l.bloquea.length === 1 ? 'bloqueó su copia' : `bloquearon sus ${l.bloquea.length} copias`} de Oficinas: sólo se paga una.` : 'No tenía copia de Oficinas sin pagar.' });
+    this.loadCorteSueltas();
+  }
+  /** Su copia de Oficinas ya está en un pago: cerrar el panel y llevar a ese día. */
+  irAlPagoDeLaCopia(dia: string): void { this.panelAgregar.set(false); this.irAlDia(dia); }
 
   /** `[PGP.141]` «Esta factura tiene notas de crédito aplicables…»: lo de SU sucursal, o nada. */
   textoNotaDeFactura(cr: { por_sucursal: CreditoPorSucursal[] } | null, sucursal: string | null | undefined): string | null {
@@ -5653,7 +5771,9 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
       // `[PGP.129]` ⛔ Ni los anticipos pedidos: la propuesta agrupa por proveedor y sucursal, y los sumaba al pago
       // de facturas (las ataba a la CLABE de la cotización, `[PGP.128]`) diciendo «1 factura». Entran como pago propio.
       const ant = this.anticiposDeLaDeuda;
-      const programables = this.deudaCompleta.filter((o) => !anteriorAlCorte(o) && !(o.obligation_source === 'supplier_payable' && ant.has(o.obligation_id)));
+      // `[PGP.257]` ⛔ Ni la copia de Oficinas de una factura liberada a mano: se paga por la de la sucursal.
+      const copias = this.copiasBloqueadas();
+      const programables = this.deudaCompleta.filter((o) => !anteriorAlCorte(o) && !copias.has((o.entity_ref ?? '').trim()) && !(o.obligation_source === 'supplier_payable' && ant.has(o.obligation_id)));
       /**
        * `[PGP.42]` Sin tope no se puede decir qué CABE, así que no se dibuja un «cabe» que
        * nadie midió (ADR-056). Se propone igual —que es lo que faltaba— y se declara.

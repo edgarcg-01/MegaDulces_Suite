@@ -46,6 +46,10 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // ve en Pagos. Medido en prod el 2026-11-26: los 3 roles que la reciben (tesoreria, finanzas_operativo, finanzas) tienen
   // FINANCE_PAYMENTS_VER, así que NINGUNO rebota.
   { perm: Permission.FINANCE_CHARGE_CONTRACTS_GESTIONAR, url: '/finanzas/calendario-pagos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_PAYMENTS_VER (los 3 roles con la llave la tienen)' },
+  // `[PGP.257]` Liberar a mano una factura «por confirmar» es una ACCIÓN sobre la lista que la persona ya ve en el Calendario.
+  // Medido en prod el 2026-12-08: los 3 roles que la reciben (tesoreria, finanzas_operativo, finanzas) tienen
+  // FINANCE_PAYMENTS_VER, así que NINGUNO rebota.
+  { perm: Permission.FINANCE_CORTE_LIBERAR, url: '/finanzas/calendario-pagos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_PAYMENTS_VER (los 3 roles con la llave la tienen)' },
   // `[CSU.41]` Convertir los tickets sin factura (encolar la U-D-12 que la Suite escribe en Kepler) es una ACCIÓN sobre los
   // días que la persona ya ve en Cortes: sin verlos no hay qué confirmar, y la API de la pestaña (días, simular, pólizas)
   // exige FINANCE_CORTES_VER. Medido en prod el 2026-12-02: 0 de 45 roles activos tienen la llave (D7, sin repartir) y 13
