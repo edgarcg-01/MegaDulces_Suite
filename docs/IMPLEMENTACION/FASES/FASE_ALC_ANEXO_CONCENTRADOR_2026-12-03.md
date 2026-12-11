@@ -450,7 +450,7 @@ sea que el 395 no es un cero disfrazado.
 | **D19** | Un cambio que una base rechaza | **Queda pendiente y se ve** (I3, R2) |
 | **D18** | ¿Única puerta o convivencia? | ✅ **Cerrada con D24**: era la misma pregunta con la cifra que faltaba |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**: ya tiene la llave y es trabajo de bandeja |
-| **D21** | Dueño y cierre comprometido de `[ALC.7]` | Sin esto la fase cae a ⏸️ por el método §3.0b. Sigue sin dueño desde el 2026-12-03 |
+| **D21** | Dueño y cierre comprometido de `[ALC.7]` | ✅ **Decidida el 2026-12-11 por Edgar: él es el dueño y la fase cierra el martes 22-dic.** Movida en el Tablero PM y verificada leyéndolo de vuelta. ⛔ **Y de paso cae lo que esta misma fila decía:** «sigue sin dueño desde el 2026-12-03» era **falso** — el tablero ya traía dueño y cierre el 19-dic, y el tablero manda sobre esta tabla (`CLAUDE.md`). Lo que Edgar decidió fue **correr la fecha tres días**, no estrenarla |
 
 ### 7.10 Cómo se sabe que funcionó
 
@@ -670,7 +670,7 @@ en la Suite. Nada de lo que se escriba ahí llega a Kepler.
   **Construido hoy:** `[ALC.7.15]` (R2, la bandeja), ensayado contra prod con `BEGIN…ROLLBACK` —
   detalle y pruebas negativas en §7.6.
 
-  ⛔ **Sigue abierta D15** (la zona de Padre Hidalgo) y sigue sin dueño **D16/D21**.
+  ⛔ **Sigue abierta D15** (la zona de Padre Hidalgo) y sigue sin dueño **D16**. *(D21 se cerró el 2026-12-11; ver §7.9.)*
 
 - **2026-12-10** · Edgar: *«re-hazme el plan, hay que basarnos en la ingeniería que lleva detrás, el
   proceso, y no tanto en el resultado»*. **§7 reescrita entera.** Al inventariar la maquinaria
@@ -830,3 +830,6 @@ en la Suite. Nada de lo que se escriba ahí llega a Kepler.
 - **2026-12-11** · Medido el maestro para la **D** del ciclo: `kdud` no tiene casilla de estatus,
   y el C-R-U-D que sí existe (`commercial-customers`) mira una sombra del **48.6 %** que no llega a
   Kepler. §7.12, y la fila **D** de §7.4 corregida: su premisa era falsa.
+- **2026-12-11** · **D21 cerrada**: Edgar es el dueño de `[ALC.7]` y la fase cierra el **martes 22-dic**
+  (tablero movido del 19 al 22 y verificado). Quedan **11 días naturales y 7 hábiles**, y el 22 es el
+  **mismo día** en que se mira la semana del canario de la 08: el cierre no tiene holgura para un arreglo.
