@@ -11,7 +11,7 @@ import { HrAttendanceClosuresService } from './attendance-closures.service';
 import { HrAttendanceSchedulesService, type HorarioPersonaDto, type HorarioSitioDto } from './attendance-schedules.service';
 import type { CapturaIncidencia } from './logic/incidencias';
 import type {
-  HrIncidenciasDePersonaDto,
+  HrIncidenciasDePersonaDto, HrQuitarReabriendoDto,
   HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrBancoHorasExtraDto, HrCierreDto, HrCrucesDto, HrPersonaDirectorioDto, HrResumenDePersonaDto,
 } from '@megadulces/contracts';
 import { RE_FECHA } from './logic/fechas';
@@ -330,6 +330,13 @@ export class HrAttendanceController {
   @ApiOperation({ summary: 'RH — anular un ajuste de horas extra (no se borra; exige motivo).' })
   anularAjusteHorasExtra(@Param('id') id: string, @Body() b: { reason?: string }): Promise<{ ok: true }> {
     return this.report.anularAjusteHorasExtra(id, String(b?.reason ?? ''));
+  }
+
+  @Post('closures/incidents/:id/void')
+  @RequirePermissions(Permission.HR_PERIOD_CLOSE)
+  @ApiOperation({ summary: 'RH — [RH.29.6] quitar una incidencia de una semana cerrada: la reabre con el mismo justificante y la anula.' })
+  quitarReabriendo(@Param('id') id: string, @Body() b: { reason?: string }, @Req() req: ReqUsuario): Promise<HrQuitarReabriendoDto> {
+    return this.closures.quitarReabriendo(id, String(b?.reason ?? ''), actorDe(req));
   }
 
   @Post('closures/:id/reopen')
