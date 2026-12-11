@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePickerModule } from 'primeng/datepicker';
 import type { SurtidorListaPedido, SurtidorListaResponse } from '@megadulces/contracts';
@@ -11,8 +11,16 @@ import { motivoHttp } from '../shared/http-motivo';
 import { sumarDiasIso } from '../pedidos-por-dia';
 import {
   diasConPendiente, fechaDeIso, fechaLarga, gruposPorTomar, isoDeCelda, isoDeFecha, resumenDelDia, sePuedeTomar,
-  textoDeAccion, textoDeEstado, tomadosDelDia, tuyos,
+  sinSurtir, textoDeAccion, textoDeEstado, tomadosDelDia, tuyos,
 } from '../surtir-lista.logica';
+
+/**
+ * Cada cuánto se vuelve a pedir la lista mientras se ve: la misma cadencia que Preventa (`SUCURSAL_CADA_MS`).
+ * Antes cargaba una sola vez al entrar y un pedido recién autorizado no salía hasta tocar «Actualizar».
+ * La cabecera del pedido llega de Kepler al ODS en un carril de ~1 s (`ops/k3s/27-ods-live-caja`), así que
+ * el atraso lo ponía la pantalla.
+ */
+export const LISTA_CADA_MS = 30_000;
 
 /**
  * `[GP.ST.1]` La lista del surtidor de Telemarketing: **la pantalla ES la lista** (Desarrollo, 2026-12-09: «un
@@ -108,7 +116,7 @@ import {
               @for (p of g.pedidos; track p.id) {
                 <li class="sl-fila" [attr.data-estado]="p.estado">
                   <span class="sl-cli">
-                    <span class="sl-cli-n">{{ p.customer_name || 'Cliente sin nombre' }}</span>
+                    <span class="sl-cli-n">{{ p.customer_name || 'Cliente sin nombre' }}@if (nuevos().has(p.id)) { <span class="sl-nuevo">Nuevo</span> }</span>
                     @if (estado(p); as t) { <span class="sl-nota-fila" [class.sl-nota-off]="!puede(p)">{{ t }}</span> }
                   </span>
                   <span class="sl-d sl-fol">{{ p.folio }}</span>
@@ -148,6 +156,9 @@ import {
           </ul>
         </details>
       }
+
+      <!-- Lo que llegó solo, dicho al lector de pantalla (la fila lo marca «Nuevo» a la vista). -->
+      <p class="sr-only sl-aviso" aria-live="polite">{{ avisoNuevos() }}</p>
 
       @if (datos()?.atorados?.count; as n) {
         <p class="sl-nota">
@@ -230,6 +241,9 @@ import {
     /* El cliente se lee entero (se parte en dos renglones si hace falta): es lo que el surtidor busca. */
     .sl-cli-n { font-weight: var(--fw-bold); overflow-wrap: anywhere; }
     .sl-nota-fila { font-size: var(--fs-xs); color: var(--text-main); }
+    /* Llegó mientras la lista estaba abierta: discreto, con texto (no sólo color). */
+    .sl-nuevo { display: inline-block; margin-left: var(--sp-2); padding: 0 var(--sp-2); border: 1px solid var(--border-color);
+      border-radius: var(--r-sm); font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--text-main); vertical-align: middle; }
     .sl-nota-off { color: var(--text-muted); }
     .sl-fol, .sl-hora { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
     .sl-fol { color: var(--text-muted); }
@@ -260,6 +274,7 @@ import {
 export class SurtirListaTlmkComponent {
   private readonly api = inject(PickingService);
   private readonly el = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly warehouseId = input.required<string>();
   /** El pedido que el padre está tomando (muestra «Tomando…» y frena los demás botones). */
@@ -315,6 +330,11 @@ export class SurtirListaTlmkComponent {
     return { fecha: dias[0].fecha, texto: `${cuantos} sin surtir ${cuando}`, accion: dias.length > 1 ? 'Ver el más reciente' : 'Ver ese día' };
   });
 
+  /** Pedidos por tomar que llegaron con la lista ya abierta (no los de la primera carga). */
+  readonly nuevos = signal<ReadonlySet<string>>(new Set());
+  /** Lo que se le dice al lector de pantalla cuando llega algo; vacío si no llegó nada. */
+  readonly avisoNuevos = signal('');
+
   readonly puede = sePuedeTomar;
   readonly estado = textoDeEstado;
   readonly accion = textoDeAccion;
@@ -327,6 +347,21 @@ export class SurtirListaTlmkComponent {
       if (w) untracked(() => this.cargar());
     });
     effect(() => this.hayTuyo.emit(this.mios().length > 0));
+
+    // Se recarga sola mientras se ve. La lista sólo existe con Surtir en «listo» (al surtir se destruye), así
+    // que el reloj no corre durante un surtido. Con la pestaña oculta o sin señal no pide; al volver, pide ya.
+    const reloj = setInterval(() => this.recargarSiSeVe(), LISTA_CADA_MS);
+    const alVolver = () => this.recargarSiSeVe();
+    document.addEventListener('visibilitychange', alVolver);
+    this.destroyRef.onDestroy(() => {
+      clearInterval(reloj);
+      document.removeEventListener('visibilitychange', alVolver);
+    });
+  }
+
+  private recargarSiSeVe(): void {
+    if (document.visibilityState !== 'visible' || !navigator.onLine || this.cargando()) return;
+    this.cargar(true);
   }
 
   fecha(f: string): string {
@@ -350,22 +385,47 @@ export class SurtirListaTlmkComponent {
     if (f instanceof Date) this.verDia(isoDeFecha(f));
   }
 
-  cargar(): void {
+  /**
+   * Pide la lista. `solo` = la recarga del reloj: si falla y ya había lista, la lista se queda (no se cambia por
+   * el error) y la pastilla de frescura sigue contando desde la última carga buena, que es lo que se puede afirmar.
+   */
+  cargar(solo = false): void {
     const w = this.warehouseId();
     if (!w) return;
     this.cargando.set(true);
     this.api.listaSurtidor(w, 'TELEMARK').subscribe({
       next: (r) => {
+        this.marcarNuevos(this.datos(), r);
         this.datos.set(r);
         this.cargadoEn.set(new Date());
         this.error.set(null);
         this.cargando.set(false);
       },
       error: (e) => {
-        this.error.set(motivoHttp(e, 'cargar la lista de pedidos'));
+        if (!(solo && this.datos())) this.error.set(motivoHttp(e, 'cargar la lista de pedidos'));
         this.cargando.set(false);
       },
     });
+  }
+
+  /** Los por tomar que no venían en la carga anterior se marcan «Nuevo» y se anuncian. La primera carga no marca nada. */
+  private marcarNuevos(antes: SurtidorListaResponse | null, ahora: SurtidorListaResponse): void {
+    const vigentes = new Set(ahora.data.filter(sinSurtir).map((p) => p.id));
+    const seguian = [...this.nuevos()].filter((id) => vigentes.has(id));
+    if (!antes) {
+      this.nuevos.set(new Set(seguian));
+      return;
+    }
+    const previos = new Set(antes.data.map((p) => p.id));
+    const llegaron = ahora.data.filter((p) => sinSurtir(p) && !previos.has(p.id));
+    this.nuevos.set(new Set([...seguian, ...llegaron.map((p) => p.id)]));
+    if (!llegaron.length) return;
+    const uno = llegaron[0];
+    this.avisoNuevos.set(
+      llegaron.length === 1
+        ? `Llegó un pedido nuevo: ${uno.customer_name || uno.folio}.`
+        : `Llegaron ${llegaron.length} pedidos nuevos.`,
+    );
   }
 
   dinero(n: number): string {
