@@ -77,7 +77,7 @@ export function porQueNoSeEdita(v: ValeQueSeEdita | null | undefined): string | 
 }
 
 /** ¿El botón «Editar» se ofrece para este vale? Mismo juicio que el servidor, sin el motivo. */
-export function sePuedeEditar(v: ValeQueSeEdita | null | undefined): boolean {
+export function sePuedeEditarElVale(v: ValeQueSeEdita | null | undefined): boolean {
   return porQueNoSeEdita(v) === null;
 }
 

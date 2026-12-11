@@ -1,6 +1,6 @@
 import {
   CAMPOS_EDITABLES, ESTADO_QUE_SE_EDITA, MOTIVO_EDICION_MINIMO,
-  cambiosDelVale, camposQueNoSeEditan, faltaMotivoDeEdicion, firmaConVersionVieja, porQueNoSeEdita, sePuedeEditar,
+  cambiosDelVale, camposQueNoSeEditan, faltaMotivoDeEdicion, firmaConVersionVieja, porQueNoSeEdita, sePuedeEditarElVale,
 } from './editar-vale.contract';
 
 /** `[GX.116]` Editar un vale mientras nadie lo aprueba: qué, cuándo, con su porqué, y no firmar una versión vieja. */
@@ -10,11 +10,11 @@ describe('[GX.116] porQueNoSeEdita', () => {
   it('se edita sólo en «Espera firma» (recibida)', () => {
     expect(ESTADO_QUE_SE_EDITA).toBe('recibida');
     expect(porQueNoSeEdita(RECIBIDA)).toBeNull();
-    expect(sePuedeEditar(RECIBIDA)).toBe(true);
+    expect(sePuedeEditarElVale(RECIBIDA)).toBe(true);
   });
   it.each(['aprobada', 'revision', 'validada', 'rechazada'])('en %s no: ya lo revisaron', (status) => {
     expect(porQueNoSeEdita({ ...RECIBIDA, status })).toMatch(/Ya lo revisaron/);
-    expect(sePuedeEditar({ ...RECIBIDA, status })).toBe(false);
+    expect(sePuedeEditarElVale({ ...RECIBIDA, status })).toBe(false);
   });
   it('uno borrado no se edita: se restaura primero', () => {
     expect(porQueNoSeEdita({ ...RECIBIDA, deleted_at: '2026-12-11T10:00:00Z' })).toMatch(/borrado/);
@@ -33,7 +33,7 @@ describe('[GX.116] porQueNoSeEdita', () => {
   });
   it('sin vale, lo dice', () => {
     expect(porQueNoSeEdita(null)).toMatch(/No encuentro/);
-    expect(sePuedeEditar(undefined)).toBe(false);
+    expect(sePuedeEditarElVale(undefined)).toBe(false);
   });
 });
 
