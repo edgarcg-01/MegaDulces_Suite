@@ -364,6 +364,8 @@ export * from './finance/rondas-revision-gastos.contract';
 export * from './finance/evidencia-adicional.contract';
 // `[GX.115]` borrar un vale repetido (queda `rechazada` + quién, cuándo y por qué) y restaurarlo.
 export * from './finance/borrar-vale.contract';
+// [GX.116] editar un vale mientras nadie lo aprueba: qué, cuándo, con su porqué, y no firmar una versión vieja.
+export * from './finance/editar-vale.contract';
 // `[PVI.17]` qué lados tiene un ejercicio de presupuesto y cuáles hacen falta para declarar un
 // resultado. Lo leen la pantalla del módulo y el desglose de la cola en «Mi trabajo».
 export * from './finance/budget-lados.contract';

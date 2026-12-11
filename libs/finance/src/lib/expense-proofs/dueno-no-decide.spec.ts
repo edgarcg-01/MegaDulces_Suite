@@ -87,8 +87,8 @@ describe('[GX.65.4a] la guarda lee el nombre del padrón', () => {
     // (revisarla y ligarla), y `[PGP.123]` G.14 quién genera el gasto en Kepler (el dueño del vale
     // o quien aprueba), `[PGP.122.23]` `identidadDe`: la cancelación de una solicitud decide quién
     // la pide y quién la autoriza con la MISMA identidad, y `[GX.115]` quién borra, restaura o mira lo
-    // borrado (`quienBorraElVale`, una sola para los tres actos). Uno nuevo se agrega acá a propósito,
-    // no de arrastre.
-    expect((SERVICIO.match(/this\.identidadConNombre\(/g) || []).length).toBe(8);
+    // borrado (`quienBorraElVale`, una sola para los tres actos), y `[GX.116]` `editar()`: sólo el dueño
+    // corrige su vale (D3). Uno nuevo se agrega acá a propósito, no de arrastre.
+    expect((SERVICIO.match(/this\.identidadConNombre\(/g) || []).length).toBe(9);
   });
 });
