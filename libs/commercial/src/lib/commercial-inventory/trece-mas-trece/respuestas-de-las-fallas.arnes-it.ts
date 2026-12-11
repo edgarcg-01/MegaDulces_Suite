@@ -65,6 +65,9 @@ const P = (...n: number[]): string[] => n.map((k) => `P${String(k).padStart(5, '
 /** ¿Alguien anotó ese lugar en el primer conteo? (lo que el servidor aceptó) */
 const seAnoto = (v: Vista, lugar: string): boolean => v.r.contexto.envios.some((e) => !e.rechazo && `${e.anaquel}|${e.nivel}|${e.sku}` === lugar);
 
+/** `[ICR.R2d]` ¿Alguien anotó ese producto en el primer conteo, en cualquier lugar? */
+const seAnotoElProducto = (v: Vista, sku: string): boolean => v.r.contexto.envios.some((e) => !e.rechazo && e.sku === sku);
+
 /** La tarea existe, se hizo y quien la hizo contó la verdad. */
 function corrigio(v: Vista, x: Exige, llave: string): void {
   const t = tarea(v, llave);
@@ -538,6 +541,45 @@ export const RESPUESTAS: Record<string, Particular> = {
         x(!tarea(v, `barrido_hallazgo|${par.noVisto.lugar}`), `el barrido también vio ${par.noVisto.lugar}`);
         x(final(v, sn) === piezasEn(v, par.noVisto.anotado), `${sn}: terminó en ${String(final(v, sn))}; se fijó lo anotado en su otro lugar (${piezasEn(v, par.noVisto.anotado)})`);
         soloFuera(v, x, [sn]);
+      }),
+  },
+  // ⭐ `[ICR.R2d]` (D16) «No hay» con el botón: el método da lo mismo que con el cero tecleado, y la marca queda.
+  'F-35': {
+    respuesta: 'corrige',
+    por: 'búsqueda: «No hay» se trata como el cero tecleado de F-10, y queda marcado en la bitácora',
+    hoy: (v) =>
+      revisa((x) => {
+        x(v.r.contexto.envios.some((e) => e.sku === 'P00010' && e.cantidad === 0 && !e.rechazo), '«No hay» de P00010 no se mandó o no se aceptó');
+        x(v.r.no_hay.includes('captura|A001|2|P00010'), `la captura de P00010 no quedó marcada «No hay» (marcadas: ${v.r.no_hay.join(', ') || 'ninguna'})`);
+        corrigio(v, x, 'busqueda|P00010');
+      }),
+  },
+  'F-36': {
+    respuesta: 'no_cubre',
+    por: 'la búsqueda es un solo testigo: «No hay» se da por bueno, como en F-22. Sólo el barrido lo ve; la marca dice quién lo dijo',
+    hoy: (v) =>
+      revisa((x) => {
+        const par = vistoYNoVisto(v, x, [{ lugar: 'A001|2|P00007' }, { lugar: 'A002|1|P00020' }]);
+        if (!par) return;
+        const [sv, sn] = [par.visto.lugar.split('|')[2], par.noVisto.lugar.split('|')[2]];
+        for (const s of [sv, sn]) {
+          x(tarea(v, `busqueda|${s}`)?.estado === 'hecha' && tarea(v, `busqueda|${s}`)?.cantidad === 0, `la búsqueda de ${s} no contestó «no hay»`);
+          x(v.r.no_hay.includes(`busqueda|${s}`), `la búsqueda de ${s} no quedó marcada «No hay» (marcadas: ${v.r.no_hay.join(', ') || 'ninguna'})`);
+        }
+        x(final(v, sv) === verdad(v, sv), `${sv}: el barrido cayó en su anaquel y terminó en ${String(final(v, sv))}, no en ${verdad(v, sv)}`);
+        x(final(v, sn) === 0, `${sn} terminó en ${String(final(v, sn))}; se fijó 0 (lo que dijo la búsqueda)`);
+        soloFuera(v, x, [sn]);
+      }),
+  },
+  'F-37': {
+    respuesta: 'corrige',
+    por: 'búsqueda: quien busca no lo encuentra y toca «No hay»; termina en 0, marcado',
+    hoy: (v) =>
+      revisa((x) => {
+        x(!seAnotoElProducto(v, 'F00002'), 'alguien anotó F00002 en el primer conteo: no está en el piso');
+        x(v.r.no_hay.includes('busqueda|F00002'), `la búsqueda de F00002 no quedó marcada «No hay» (marcadas: ${v.r.no_hay.join(', ') || 'ninguna'})`);
+        corrigio(v, x, 'busqueda|F00002');
+        todoEnSuVerdad(v, x);
       }),
   },
 };

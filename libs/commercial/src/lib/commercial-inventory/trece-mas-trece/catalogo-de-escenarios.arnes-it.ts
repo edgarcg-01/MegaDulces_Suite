@@ -215,6 +215,17 @@ function fallasSimples(): Entrada[] {
       fijo: { 'A002|1|P00003': null, 'A001|2|P00008': null },
       kepler: { P00003: q('A001|1|P00003') + q('A002|1|P00003') + 10, P00008: q('A001|2|P00008') + q('A002|2|P00008') + 10 },
     })),
+    // `[ICR.R2d]` (D16) «No hay» se dice con un botón y queda marcado. Los dos primeros son F-10 y F-22 con el teléfono
+    // nuevo: el método tiene que dar lo mismo, y la marca tiene que quedar. El tercero es el «no hay» verdadero.
+    falla('35', 'Toca «No hay» en un producto que sí está', 'D16 (R2d), F-10 con el botón', B1, ['no_hay_con_el_boton', 'cero_tecleado'], [], () => ({
+      fijo: { 'A001|2|P00010': 0 }, fallas: { noHayConBoton: true },
+    })),
+    falla('36', 'Quien busca toca «No hay» y sí está (uno en cada anaquel)', 'D16 (R2d), F-22 con el botón', B1, ['no_hay_con_el_boton', 'se_brinca', 'busqueda_equivocada'], ['testigo_equivocado'], () => ({
+      fijo: { 'A001|2|P00007': null, 'A002|1|P00020': null }, recuento: { miente: { 'busqueda|P00007': 0, 'busqueda|P00020': 0 } }, fallas: { noHayConBoton: true },
+    })),
+    falla('37', '«No hay» de verdad: Kepler tiene un producto que no está en el piso', 'D16 (R2d)', B1, ['no_hay_con_el_boton', 'kepler_sin_piso'], [], () => ({
+      kepler: { F00002: 6 }, fallas: { noHayConBoton: true },
+    })),
   ];
 }
 

@@ -17,7 +17,7 @@ const una = (id: string): Entrada => {
 
 describe('[ICR.13+13.O7] el catálogo de escenarios (sin base)', () => {
   it('tiene las cuatro familias, con los tamaños que se fijaron', () => {
-    expect({ F: de('F').length, N: de('N').length, C: de('C').length, Y: de('Y').length, total: todas.length }).toEqual({ F: 35, N: 228, C: 120, Y: 2, total: 385 });
+    expect({ F: de('F').length, N: de('N').length, C: de('C').length, Y: de('Y').length, total: todas.length }).toEqual({ F: 38, N: 228, C: 120, Y: 2, total: 388 });
   });
 
   it('ningún ID se repite, y todos tienen la forma familia-número', () => {
@@ -85,9 +85,9 @@ describe('[ICR.13+13.O7] el catálogo de escenarios (sin base)', () => {
   it('«siempre» corre las fallas simples, una muestra fija de las demás y la repetición chica', () => {
     const s = seleccionar(todas, {});
     const cuenta = (f: string) => s.filter((e) => e.familia === f).length;
-    expect({ F: cuenta('F'), N: cuenta('N'), C: cuenta('C'), Y: cuenta('Y') }).toEqual({ F: 35, N: 20, C: 10, Y: 1 });
-    expect(seleccionar(todas, { completo: true }).length).toBe(384);
-    expect(seleccionar(todas, { completo: true, pesado: true }).length).toBe(385);
+    expect({ F: cuenta('F'), N: cuenta('N'), C: cuenta('C'), Y: cuenta('Y') }).toEqual({ F: 38, N: 20, C: 10, Y: 1 });
+    expect(seleccionar(todas, { completo: true }).length).toBe(387);
+    expect(seleccionar(todas, { completo: true, pesado: true }).length).toBe(388);
   });
 
   it('las partes reparten el catálogo completo sin perder ni repetir, y la familia F va entera en la primera', () => {
@@ -95,7 +95,7 @@ describe('[ICR.13+13.O7] el catálogo de escenarios (sin base)', () => {
     const partes = [1, 2, 3, 4].map((i) => seleccionar(todas, { completo: true, parte: `${i}/${n}` }));
     const juntas = partes.flat().map((e) => e.id).sort();
     expect(juntas).toEqual(seleccionar(todas, { completo: true }).map((e) => e.id).sort());
-    expect(partes[0].filter((e) => e.familia === 'F').length).toBe(35);
+    expect(partes[0].filter((e) => e.familia === 'F').length).toBe(38);
     for (const p of partes.slice(1)) expect(p.filter((e) => e.familia === 'F').length).toBe(0);
     expect(() => seleccionar(todas, { parte: '5/4' })).toThrow(/SIM13_PARTE/);
   });
