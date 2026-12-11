@@ -398,7 +398,11 @@ jobs:
   verify:
     name: Lint & test (affected)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # `[OPS.CI.12]` 20 -> 35. Cuando el cambio toca apps/view, `Test (affected)` corre la suite entera
+    # de view: 13-15 min, mas ~5 de compuertas antes. Con 20 se cortaba: medido en las ultimas 40
+    # corridas de main, 4 canceladas en 850-892 s de prueba, y las 7 rojas terminaron a 761-896 s, al filo. Una cancelada
+    # no dice si la prueba pasaba: era un rojo que no se podia leer.
+    timeout-minutes: 35
     # ⭐⭐ **NO tiñe la corrida, pero AVISA en el PR. Decisión de Edgar, 2026-10-09.**
     #
     # ⛔ Lo que lo motivó, medido ese día sobre `main`: de **40 corridas, 26 fallidas, 13
