@@ -143,7 +143,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 | # | Decisión | Opciones | Elegida / recomendación |
 |---|---|---|---|
 | D1 | ¿Global o no fiscal? | a) global (CFDI) · b) `UD1201` no fiscal | ✅ **b** — Francisco, 2026-12-01: *«no toca factura global, se concilia vs Caja General el ingreso»*. Falta que Edgar la ratifique |
-| D2 | ¿Fecha de la factura? | a) hoy · b) la del ticket | ✅ **b** — Francisco, 2026-12-01. Consecuencia medida: la póliza nace en el mes del ticket (marzo y abril); Contabilidad necesita la lista de pólizas de meses pasados que escribió la Suite (CSU.41). Falta Edgar |
+| D2 | ¿Fecha de la factura? | a) hoy · b) la del ticket | ✅ **b** — Francisco, 2026-12-01. Consecuencia medida: la póliza nace en el mes del ticket (marzo y abril); Contabilidad necesita la lista de pólizas de meses pasados que escribió la Suite (CSU.41). ✅ **ratificada por Edgar, 2026-12-11**: la factura lleva **la fecha del movimiento**, no la de hoy. Los primeros días se regulariza lo atrasado —está contemplado— y después no quedan rezagos entre meses, así que la lista de pólizas de meses pasados es del arranque, no del régimen |
 | D3 | ¿La Suite escribe en Kepler? | a) sí, con ADR-129 · b) sólo detectar | ✅ **a** — Francisco: *«lo creamos»*. ADR-129 ⏳ propuesto: lo ratifica Edgar |
 | D4 | ¿Una factura por ticket o por día? | a) por ticket · b) por día («Partidas previas») | **a** (Claude, por medición): en 9,260 `U-D-12` de la red nunca hay más de un ticket, y la baja es por documento: 41 de 46 bajas fueron para darle CFDI a un cliente; con una por día, eso exigiría cancelar el día |
 | D5 | ¿Importes de la factura? | a) los del ticket (lo cobrado) · b) recalcular como Kepler | ✅ **a** — Francisco, 2026-12-01: *«d5 copia los importes»*. ADR-129 declara la diferencia de centavos contra Kepler |
@@ -155,7 +155,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 
 - La factura global, el CFDI o el timbrado (D1).
 - Clientes distintos de CONTADO: fuera de la 03, los tickets abiertos son casi todos de clientes con nombre.
-  **CSU.46 (2026-12-10, §8f) propone incluirlos, con la UD1201 como resguardo; ✅ **firmada por Edgar el 2026-12-11** (D1–D6 y D8; D7 queda con Contabilidad).**
+  **CSU.46 (2026-12-10, §8f) propone incluirlos, con la UD1201 como resguardo; ✅ **firmada por Edgar el 2026-12-11** (D1–D8; D7 aceptada el 2026-12-11).**
 - ~~Tickets recientes (menos de 3 días): los cubre la global del día.~~ Desde CSU.45 (2026-12-07, §8e) el ticket del día
   entra en cuanto su corte de caja está cerrado; sólo queda fuera el que trae una fecha posterior a hoy.
 - Ya facturados, parciales y los que no cuadran (D8), ni el arreglo del saldo fantasma en Kepler (§9).
@@ -409,17 +409,17 @@ FICHA: CSU.46 — el ticket con nombre que ninguna factura cubrió
 | D4 | ¿Cuenta de ventas? | a) catálogo `kduj` por el grupo del cliente · b) la historia del cliente (MCP.40) | **a** (Claude): 5,592 de 5,596, y es un dato de Kepler con dueño (ley 5). El escritor la lee en el Kepler vivo. Edgar decide si MCP.40 se muda a la misma regla ahora o después |
 | D5 | ¿Qué fechas? | a) todo 2026 · b) desde el 1-oct · c) también 2025 | **a** (Claude): con la fecha del ticket (D2 del anexo), las pólizas caen en su mes, igual que CONTADO de marzo y abril. Los 3 tickets de nov-2025 caen en otro ejercicio: se ven y no se convierten hasta que Contabilidad lo diga |
 | D6 | ¿Quién convierte? | la misma llave `FINANCE_CORTES_CONVERTIR` · otra llave | **la misma** (Claude): es el mismo acto, y la ley 8 pide una llave por acto |
-| D7 | ¿Qué sabe Contabilidad? | — | Edgar · Contabilidad: la baja borra la póliza del mes original sin hacer reversa (§3), el plazo para que un cliente pida su CFDI y la lista de pólizas por mes (CSU.41) |
+| D7 | ¿Qué sabe Contabilidad? | — | ✅ **ACEPTADA — Edgar, 2026-12-11.** Contabilidad queda enterada y de acuerdo: la baja borra la póliza del mes original sin hacer reversa (§3), el plazo para que un cliente pida su CFDI y la lista de pólizas por mes (CSU.41) |
 | D8 | ¿Qué ve la cajera? | — | Recomendación de Claude: el folio de la UD1201 de cada ticket convertido, para encontrarlo al darlo de baja, y un aviso a las cajeras: «un ticket barrido no aparece en Docto previo mientras su UD1201 esté viva» |
 
-**✅ Firma de Edgar, 2026-12-11.** Quedan firmadas **D1–D6 y D8** tal como están arriba: todos los clientes (D1), el
+**✅ Firma de Edgar, 2026-12-11.** Quedan firmadas **D1–D8** (D7 aceptada el mismo día, abajo) tal como están arriba: todos los clientes (D1), el
 ticket entra con su corte cerrado y efectivo completo (D2), interruptor propio por sucursal con canario en la 08 y
 tope 1 (D3), la cuenta de ventas sale del catálogo `kduj` (D4), todo 2026 (D5), la misma llave
 `FINANCE_CORTES_CONVERTIR` (D6) y la cajera ve el folio de la UD1201 (D8).
 
-⬜ **D7 NO queda cerrada con esta firma**, y no es de Edgar solo: es lo que Contabilidad tiene que saber y aceptar
-—que la baja borra la póliza del mes original sin hacer reversa (§3), el plazo para que un cliente pida su CFDI y la
-lista de pólizas por mes (CSU.41)—. Hasta que Contabilidad lo acepte por escrito, el canario no pasa de la 08.
+✅ **D7 queda ACEPTADA — Edgar, 2026-12-11.** Contabilidad queda enterada y de acuerdo con lo que cambia para
+ella: que la baja borra la póliza del mes original sin hacer reversa (§3), el plazo para que un cliente pida su
+CFDI y la lista de pólizas por mes (CSU.41). **Con esto el canario de la 08 ya no espera a nadie.**
 
 ⚠️ **El universo se mueve: la firma es sobre una REGLA, no sobre una lista.** Arbitrado contra `pg-prod` el
 2026-12-11 (sólo lectura, `system_identifier` verificado): los tickets con nombre en `A`/`N` con saldo eran **575 el
