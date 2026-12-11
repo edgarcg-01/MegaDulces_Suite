@@ -126,6 +126,36 @@ export function resultado(r: FollowUpRow): { texto: string; detalle: string | nu
   return { texto: 'Sin dato de Kepler', detalle: fue, icono: 'pi-minus' };
 }
 
+/**
+ * `[ICR.SEG.5]` ¿Puede Prevención rectificar este producto? La misma regla que el servidor (que es quien manda y
+ * contesta 409 si no): hay recuento, no cuadra contra Kepler al recontar, la rectificación se midió y no es cero, tiene
+ * ficha de Kepler, no está rectificado ya y quien rectifica no fue quien recontó.
+ */
+export function rectificable(r: FollowUpRow, uid: string | null | undefined): boolean {
+  if (r.rectified || !r.recount || r.verdict !== 'no_cuadra') return false;
+  if (r.rectification == null || r.rectification === 0 || r.recount.kepler_at_recount == null || !r.unit_base) return false;
+  return !uid || r.recount.counted_by.user_id !== uid;
+}
+
+/** Por qué no se ofrece rectificar, en una frase; `null` si sí se puede o ya está rectificado. */
+export function porQueNoSeRectifica(r: FollowUpRow, uid: string | null | undefined): string | null {
+  if (r.rectified || rectificable(r, uid)) return null;
+  if (!r.recount) return 'Se rectifica cuando la sucursal lo recuente.';
+  if (r.verdict === 'cuadra') return 'Cuadra con Kepler: no hay qué rectificar.';
+  if (r.recount.kepler_at_recount == null || r.rectification == null) return 'No se leyó lo que Kepler tenía al recontar: no se puede medir.';
+  if (!r.unit_base) return 'No tiene ficha de Kepler en la sucursal.';
+  if (r.rectification === 0) return 'La rectificación es cero.';
+  return 'Lo recontaste tú: lo rectifica otra persona de Prevención.';
+}
+
+/** Qué pasó con la rectificación guardada, en palabras: entrada o salida, y si ya salió a Kepler. */
+export function textoDeRectificada(x: NonNullable<FollowUpRow['rectified']>): { texto: string; detalle: string; deshacer: boolean } {
+  const doc = x.document === 'N-A-30' ? 'Entrada' : x.document === 'N-D-30' ? 'Salida' : x.document;
+  const deshacer = x.batch_status === 'generado';
+  const detalle = deshacer ? 'por escribir en Kepler' : x.kepler_folio ? `en Kepler, folio ${x.kepler_folio}` : 'ya salió a Kepler';
+  return { texto: `Rectificada · ${doc}`, detalle, deshacer };
+}
+
 /** La búsqueda de la tabla: nombre o SKU, cada palabra en cualquier orden y sin importar acentos. */
 export function coincide(r: FollowUpRow, q: string): boolean {
   return coincideBusqueda(q, r.name, r.sku);

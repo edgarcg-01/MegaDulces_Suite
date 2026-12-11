@@ -175,6 +175,12 @@ export interface AjusteResumen {
   neto_sin_iva: number;
   renglones_sin_costo: number;
   lotes: AjusteLote[];
+  /**
+   * `[ICR.SEG.7]` Los lotes de las rectificaciones de Prevención (sección `seguimiento`), aparte del cierre: no suman
+   * al bruto, al neto ni a «falta». Se exportan (eso los congela y les pone la fecha del día) y se acusan igual que los
+   * del cierre. Opcional: una API anterior no lo manda.
+   */
+  seguimiento?: AjusteLote[];
   bloqueos: AjusteBloqueo[];
   /** `adjustment_qty` = folio cerrado con cuadre a cero (manda el cierre); `calculo` = folio viejo. */
   fuente_del_ajuste: 'adjustment_qty' | 'calculo';

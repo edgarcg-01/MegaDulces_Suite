@@ -13,6 +13,7 @@ import { MessageService } from 'primeng/api';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
+import { AuthService } from '../../../core/services/auth.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
@@ -22,8 +23,8 @@ import {
   SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpRow,
 } from '../seguimiento/seguimiento.api';
 import {
-  cantidad, cantidadConSigno, coincide, conteos, diaYHora, dinero, filtrar, lineaDePersona, nombreDeUnidad, personas, resultado, resumen,
-  textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
+  cantidad, cantidadConSigno, coincide, conteos, diaYHora, dinero, filtrar, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
+  rectificable, resultado, resumen, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
 } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -36,8 +37,11 @@ import {
  * necesarios. La ubicación sólo al hacer clic. Lo que dice la sucursal que encontró. El estado de las dos personas.»
  *
  * Arriba, la respuesta (cuántos van y qué fueron); luego quién cuenta y cuánto lleva; abajo, la evidencia. El orden de la
- * tabla lo pone el servidor (lo que no se pudo medir primero, luego el valor de la diferencia). La rectificación todavía
- * no se escribe en Kepler desde aquí: se ve, y Prevención decide.
+ * tabla lo pone el servidor (lo que no se pudo medir primero, luego el valor de la diferencia).
+ *
+ * `[ICR.SEG.5]` (C3 de C2b) Prevención rectifica producto por producto (DS9): un clic en la fila o en la ficha y la
+ * diferencia contra Kepler al recontar entra al lote del ajuste del inventario (N-A-30 entrada, N-D-30 salida). Se deshace
+ * en la ficha mientras el lote no salga a Kepler; la escritura en Kepler la corre Sistemas con su ensayo (DS11).
  */
 @Component({
   selector: 'app-almacen-seguimiento',
@@ -141,6 +145,15 @@ import {
               <td class="comm-num dt-num" data-label="Rectificación" role="cell">
                 <span class="sg-fuerte">{{ signo(r.rectification, r.unit_base) }}</span>
                 @if (r.rectification_value != null) { <span class="sg-tenue sg-bloque">{{ pesos(r.rectification_value) }}</span> }
+                @if (r.rectified; as x) {
+                  <span class="sg-tenue sg-bloque"><i class="pi pi-check" aria-hidden="true"></i> {{ rectificada(x).texto }}</span>
+                } @else if (puedeGestionar() && puedeRectificar(r)) {
+                  <button pButton type="button" [text]="true" size="small" class="sg-rect" [disabled]="!!rectificando()"
+                          [loading]="rectificando() === r.task_id" (click)="$event.stopPropagation(); rectificar(r)"
+                          (keydown.enter)="$event.stopPropagation()" [attr.aria-label]="'Rectificar ' + (r.name || r.sku || 'el producto')">
+                    <span class="p-button-label">Rectificar</span>
+                  </button>
+                }
               </td>
               <td data-label="Resultado" role="cell">
                 @let x = res(r);
@@ -193,6 +206,27 @@ import {
             <dt>Rectificación</dt><dd>{{ signo(r.rectification, r.unit_base) }}@if (r.rectification_value != null) { · {{ pesos(r.rectification_value) }} }</dd>
             <dt>Costo unitario sin IVA</dt><dd>{{ pesos2(r.unit_cost) }}</dd>
           </dl>
+        </section>
+        <section class="sg-sec" aria-labelledby="sg-rect">
+          <h3 id="sg-rect" class="sg-h">Rectificación</h3>
+          @if (r.rectified; as x) {
+            @let t = rectificada(x);
+            <p>{{ t.texto }}, {{ t.detalle }}.</p>
+            <p class="sg-tenue">{{ x.by.name || 'Sin nombre' }} · {{ hora(x.at) }}</p>
+            @if (puedeGestionar() && t.deshacer) {
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" [disabled]="!!rectificando()"
+                      [loading]="rectificando() === r.task_id" (click)="deshacer(r)"><span class="p-button-label">Deshacer</span></button>
+            } @else if (!t.deshacer) {
+              <p class="sg-tenue">Ya salió a Kepler: se corrige con un contraajuste.</p>
+            }
+          } @else if (puedeGestionar() && puedeRectificar(r)) {
+            <p class="sg-tenue">Entra al ajuste del inventario como {{ (r.rectification ?? 0) > 0 ? 'entrada' : 'salida' }} de {{ signo(r.rectification, r.unit_base) }}.</p>
+            <button pButton type="button" size="small" [disabled]="!!rectificando()" [loading]="rectificando() === r.task_id" (click)="rectificar(r)">
+              <span class="p-button-label">Rectificar</span>
+            </button>
+          } @else {
+            <p class="sg-tenue">{{ porQueNo(r) || 'Rectificar es de Prevención.' }}</p>
+          }
         </section>
         @if (ficha(); as f) {
           @if (f.excluded.length) {
@@ -265,6 +299,7 @@ import {
     .sg-fuerte { font-weight: 700; }
     .sg-tenue { color: var(--text-muted); font-size: var(--fs-sm); }
     .sg-bloque { display: block; }
+    .sg-rect { margin-top: var(--sp-1); }
     .sg-res { white-space: nowrap; font-weight: 600; color: var(--text-main); }
     .sg-pie { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .sg-error { margin: 0 0 var(--sp-2); color: var(--bad-fg); font-size: var(--fs-sm); }
@@ -288,6 +323,7 @@ export class AlmacenSeguimientoComponent {
   private readonly api = inject(SeguimientoApi);
   private readonly perms = inject(PermissionsService);
   private readonly toast = inject(MessageService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
@@ -319,6 +355,9 @@ export class AlmacenSeguimientoComponent {
   readonly elegidas = signal<string[]>([]);
   readonly motivo = signal('');
   readonly designando = signal(false);
+  /** `[ICR.SEG.5]` La tarea que se está rectificando o deshaciendo: un clic a la vez, y el doble clic no repite. */
+  readonly rectificando = signal<string | null>(null);
+  readonly uid = computed(() => this.auth.user()?.sub ?? null);
 
   readonly opcionesDeLista = computed(() =>
     (this.bandeja()?.lists ?? []).map((l) => ({ value: l.count_id, label: `${l.warehouse || 'Sucursal sin nombre'} · ${l.folio}${l.status === 'terminada' ? ' · terminada' : ''}` })));
@@ -365,6 +404,9 @@ export class AlmacenSeguimientoComponent {
   readonly res = resultado;
   readonly uxcDe = uxc;
   readonly linea = lineaDePersona;
+  readonly rectificada = textoDeRectificada;
+  readonly puedeRectificar = (r: FollowUpRow) => rectificable(r, this.uid());
+  readonly porQueNo = (r: FollowUpRow) => porQueNoSeRectifica(r, this.uid());
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
@@ -455,6 +497,45 @@ export class AlmacenSeguimientoComponent {
     this.api.ficha(id, r.item_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (f) => { if (this.abierta()?.task_id === r.task_id) this.ficha.set(f); },
       error: (e) => { if (this.abierta()?.task_id === r.task_id) this.errorFicha.set(motivoHttp(e, 'leer la ficha del producto')); },
+    });
+  }
+
+  /** `[ICR.SEG.5]` Un clic: la diferencia contra Kepler al recontar entra al lote del ajuste. */
+  rectificar(r: FollowUpRow): void {
+    const id = this.countId();
+    if (!id || this.rectificando()) return;
+    this.rectificando.set(r.task_id);
+    this.api.rectificar(id, r.task_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.rectificando.set(null);
+        const doc = x.document === 'N-A-30' ? 'entrada' : x.document === 'N-D-30' ? 'salida' : 'ajuste';
+        this.toast.add({ severity: 'success', summary: x.repeated ? 'Ya estaba rectificado.' : `Rectificado: ${doc} de ${this.signo(x.rectification, r.unit_base)}.` });
+        this.cargarLista(id);
+      },
+      error: (e) => {
+        this.rectificando.set(null);
+        this.toast.add({ severity: 'error', summary: 'No se rectificó', detail: motivoHttp(e, 'rectificar') });
+        this.cargarLista(id);
+      },
+    });
+  }
+
+  /** Deshacer mientras el lote no salga a Kepler. */
+  deshacer(r: FollowUpRow): void {
+    const id = this.countId();
+    if (!id || this.rectificando()) return;
+    this.rectificando.set(r.task_id);
+    this.api.deshacerRectificacion(id, r.task_id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.rectificando.set(null);
+        this.toast.add({ severity: 'success', summary: x.repeated ? 'No estaba rectificado.' : 'Rectificación deshecha.' });
+        this.cargarLista(id);
+      },
+      error: (e) => {
+        this.rectificando.set(null);
+        this.toast.add({ severity: 'error', summary: 'No se deshizo', detail: motivoHttp(e, 'deshacer la rectificación') });
+        this.cargarLista(id);
+      },
     });
   }
 

@@ -171,6 +171,31 @@ del mismo día y el mismo importe al centavo a otro proveedor (CC010): con su ge
 **Lección:** la guarda de `[PGP.199]` tenía una salida («pide a Sistemas que lo libere») que no liberaba nada: liberar
 quitaba el pago, pero la lectura que lo atoraba se volvía a hacer igual sobre el pago nuevo. Un freno que pide a una
 persona tiene que dejar esa decisión en algo que la regla lea, o la persona sólo cambia el número del pago atorado.
+## 2026-12-11 — `[ICR.SEG.7]` La rectificación de Prevención sale a Kepler (C4 de C2b)
+
+**Pedido de Edgar:** «sigue con C4». Decisiones que aplica: DS11 (ensayo verde y se aplica; la primera vez con su OK) y DS12 (el documento va con la fecha del día en que se escribe).
+
+**Qué entró:** el bloque «Rectificaciones de Prevención» en la pantalla del ajuste, con descargar y acuse; el servidor congela el lote al exportarlo y le pone la fecha del día; `armar-seguimiento.js` arma la entrada del ensayo con la marca propia de la vuelta; `ensayo.ts` rechaza un renglón cuya unidad no es la de la ficha de Kepler.
+
+**Miré:** la prueba contra una base desechable con el rol de la app (6 de 6, con el armador corrido como proceso aparte), la pantalla montada (4 de 4) y las vecinas (127 del servidor, 376 de pantallas); tres negativas, rojas. **No miré:** el ensayo contra Kepler (no hay todavía un lote real de rectificación) ni la pantalla viva.
+
+**Lecciones:**
+
+- La prueba de la pantalla encontró un defecto que la lectura no vio: al juntar los lotes del cierre y de la rectificación en una sola lista, el «Descargar» de la rectificación le ganaba el botón principal al acuse pendiente del cierre. El orden de búsqueda también es una regla, y se prueba con los dos grupos a la vez.
+- Una marca de documento en Kepler sirve de llave para no escribir dos veces, así que una segunda escritura del mismo folio necesita su propia marca (`<folio>-R<n>`), no la del folio.
+
+## 2026-12-11 — `[ICR.SEG.6]` «Rectificar» en la pantalla de Prevención (C3 de C2b)
+
+**Pedido de Edgar:** «sigue» (después de C2b). La rebanada C2b sube a la interfaz: Prevención rectifica desde la tabla.
+
+**Qué entró:** en la columna Rectificación, un botón «Rectificar» sólo donde el servidor lo acepta, con la misma regla escrita en una función pura; ya rectificado, dice entrada o salida. La ficha dice si el lote ya salió a Kepler y ofrece «Deshacer» sólo mientras no. Donde no se puede rectificar, dice por qué.
+
+**Miré:** la prueba nueva con la pantalla montada (7 de 7) y las vecinas del seguimiento (34 de 34 en total); dos negativas, rojas en su prueba; las compuertas de pantalla, plantillas, estilos, cifras y tipo; y la plantilla tipada con el compilador de Angular acotado a la pantalla. C2b (`[ICR.SEG.5]`) quedó en prod: su migración aplicada y verificada, y su CI en verde. **No miré:** la pantalla viva con la cuenta de una auxiliar de Prevención, ni a 390 px.
+
+**Lecciones:**
+
+- La compuerta `check:pantalla` «tipa» dio 0 errores con un método que no existe en la plantilla (TS2339). Sin la prueba negativa se habría leído como verde. El compilador de Angular sobre toda la vista tampoco sirvió en esta máquina: se detiene antes de las plantillas por un paquete que falta en local (`pdfjs-dist`). Lo que sí lo vio fue el compilador acotado a la pantalla con un `tsconfig` de un solo archivo.
+
 ## 2026-12-10 — `[ICR.SEG.5]` Prevención rectifica producto por producto (C2b, capas C0–C2)
 
 **Pedido de Edgar:** «ya las miré, sigue con C2b». Firmó cuatro decisiones: producto por producto; sólo lo A; Sistemas ensaya desde `md` y, si el control sale verde, aplica (la primera vez con su sí); y el documento lleva la fecha del día en que se escribe. Con haber mirado las pantallas de C3, el alto de «sin validación visual» se levanta.

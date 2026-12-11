@@ -12,7 +12,10 @@
  * Entrada por stdin (la conexión nunca va en la línea de comandos):
  *   1. la URL de `kepler_push` del servidor
  *   2. un JSON: { modo, sucursal, fecha, folio_suite, count_id, plantillas: {acta, entrada, salida},
- *                 lineas: [{ sku, nombre, contado, diferencia_contra_foto }], muestra: [sku…] }
+ *                 lineas: [{ sku, nombre, contado, diferencia_contra_foto, unidad? }], muestra: [sku…] }
+ *
+ * `[ICR.SEG.7]` Si un renglón dice su `unidad`, tiene que ser la unidad base de la ficha de Kepler de esa sucursal
+ * (`kdii.c11`); con UNA sola que no coincida no se escribe nada, ni en ensayo (Edgar: «cuida mucho las unidades»).
  *
  * Salida: una línea JSON. Códigos: 0 verde · 1 fallas · 2 ⛔ el ensayo dejó algo escrito.
  */
@@ -29,7 +32,7 @@ interface Cfg {
   count_id: string;
   zona?: string;
   plantillas: { acta: string; entrada: string; salida: string };
-  lineas: { sku: string; nombre: string; contado: number; diferencia_contra_foto: number }[];
+  lineas: { sku: string; nombre: string; contado: number; diferencia_contra_foto: number; unidad?: string }[];
   muestra: string[];
 }
 
@@ -126,6 +129,19 @@ async function main(): Promise<void> {
     `SELECT c.relname tabla, t.tgname, p.proname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
        JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid
       WHERE n.nspname='md' AND c.relname IN ('kdm1','kdm2') AND NOT t.tgisinternal`)).rows;
+  // `[ICR.SEG.7]` La unidad del renglón contra la ficha de Kepler, ANTES de escribir.
+  const conUnidad = cfg.lineas.filter((l) => l.unidad != null);
+  if (conUnidad.length) {
+    const fichas = await k.query(`SELECT btrim(c1) sku, btrim(c11) unidad FROM md.kdii WHERE btrim(c1) = ANY($1)`, [conUnidad.map((l) => String(l.sku).trim())]);
+    const ficha = new Map<string, string>(fichas.rows.map((x: { sku: string; unidad: string }) => [x.sku, String(x.unidad ?? '').toUpperCase()]));
+    const malas = conUnidad
+      .filter((l) => ficha.get(String(l.sku).trim()) !== String(l.unidad).trim().toUpperCase())
+      .map((l) => ({ sku: l.sku, suite: l.unidad, kepler: ficha.get(String(l.sku).trim()) ?? null }));
+    if (malas.length) {
+      console.log(JSON.stringify({ modo: cfg.modo, rechazado: 'la unidad del renglón no es la de la ficha de Kepler', malas }));
+      await k.end(); process.exit(1);
+    }
+  }
   const previos = await marcados(k, s, cfg.folio_suite);
   const contAntes = await contadores(k, s);
   if (cfg.modo === 'aplicar' && previos.length) {

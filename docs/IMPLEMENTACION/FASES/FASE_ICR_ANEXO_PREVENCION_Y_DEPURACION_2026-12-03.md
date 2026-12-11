@@ -143,7 +143,16 @@ FICHA: Seguimiento después del inventario
   recuento propio. El doble clic no repite.
 - Deshacer saca el renglón y renumera el lote; si se queda vacío, se borra. Lo que ya salió a Kepler no se deshace:
   se corrige con contraajuste.
-- Lo que falta: el botón en la tabla de Prevención (C3) y la escritura en Kepler desde `md` (C4, DS11 y DS12).
+- C3 (`[ICR.SEG.6]`, 2026-12-11): en la tabla de Prevención, «Rectificar» aparece sólo en el producto que el servidor
+  acepta; la ficha dice en qué documento quedó, si ya salió a Kepler y, mientras no, ofrece «Deshacer». Donde no se
+  puede, dice por qué en una frase.
+- C4 (`[ICR.SEG.7]`, 2026-12-11): los lotes de la rectificación se descargan y se acusan desde la pantalla del ajuste,
+  en su propio bloque, y no tocan las cifras del cierre. Descargar los congela con la fecha del día (DS12). Sistemas
+  arma la entrada del ensayo con `armar-seguimiento.js` (sólo lectura, dentro del pod), con la marca `<folio>-R<n>`,
+  y corre `ensayo.ts` desde `md`: primero con ROLLBACK y, si el control por producto sale verde, lo aplica (DS11);
+  la primera vez, con el OK de Edgar. El ensayo rechaza un renglón cuya unidad no es la de la ficha de Kepler.
+- Lo que falta: la primera vuelta real, con la lista de Abastos sembrada (espera las tres respuestas de
+  `/admin/definiciones`).
 
 **Lo NO MEDIDO:**
 
@@ -157,6 +166,10 @@ FICHA: Seguimiento después del inventario
   la del día en que se escribe (DS12).
 - La rectificación se probó contra una base desechable con el rol de la app (8 pruebas y dos negativas); ni con
   Abastos ni con una auxiliar de Prevención.
+- El botón «Rectificar» se probó con la pantalla montada y el HTTP falso; nadie lo ha usado con la cuenta de una
+  auxiliar de Prevención, ni a 390 px.
+- El control de unidad del ensayo no tiene prueba automática (necesita la base de Kepler): su negativa se hace en el
+  primer ensayo, con un renglón de unidad equivocada a propósito.
 - La API se probó contra una base desechable con el rol de la app, y la batería del inventario la corrió verde en el
   CI; ni con Abastos ni con una persona en su celular.
 - ~~**Alto: las pantallas (C3) están sin validación visual.**~~ Edgar las miró el 10-dic: el alto se levanta. Falta que

@@ -465,6 +465,10 @@ export class AjusteKeplerService {
       ? await this.calcular(trx, f)
       : { calc: null, libroMedido: false, filtroPorAccion: false };
     const guardados = await this.lotesGuardados(trx, f.id);
+    // `[ICR.SEG.7]` Los lotes del seguimiento van aparte: no cuentan en el bruto, el neto ni en «falta» del cierre.
+    const delSeguimiento = (await trx(L).where({ count_id: f.id, seccion: SECCION_SEGUIMIENTO }).orderBy('created_at')) as LoteRow[];
+    const seguimiento: AjusteLote[] = [];
+    for (const l of delSeguimiento) seguimiento.push(this.aLote(l, null, await this.renglonesDe(trx, l.id)));
     const lotes: AjusteLote[] = [];
     for (const l of guardados) lotes.push(this.aLote(l, calc, await this.renglonesDe(trx, l.id)));
     if (calc) {
@@ -513,7 +517,7 @@ export class AjusteKeplerService {
       fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
       siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido,
       bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
-      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, bloqueos: calc?.bloqueos ?? [],
+      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, seguimiento, bloqueos: calc?.bloqueos ?? [],
       se_resuelve_capturando: calc?.por_capturar ?? [],
       fuente_del_ajuste: f.fuente_del_ajuste ?? 'calculo',
       control_difiere: calc?.control_difiere ?? [],
@@ -756,6 +760,20 @@ export class AjusteKeplerService {
           throw new ConflictException(`El lote ${l.documento} ya está «${l.estado}» (exportado ${iso(l.exportado_at)}): no se vuelve a exportar. Para corregirlo, contraajuste.`);
         }
         copia = `COPIA — este lote YA se exportó el ${iso(l.exportado_at)}${l.kepler_folio ? ` y se capturó en Kepler con el folio ${l.kepler_folio}` : ''}. NO lo captures de nuevo.`;
+      } else if (l.seccion === SECCION_SEGUIMIENTO) {
+        // `[ICR.SEG.7]` El lote del seguimiento no sale del cálculo del cierre: su verdad son sus renglones. Exportarlo lo
+        // congela (el disparador ya no deja tocar sus renglones; la siguiente rectificación abre otro lote) y le pone la
+        // fecha del día en que sale (DS12). El candado es el de quien rectifica: nadie suma un renglón a medio exportar.
+        await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-seguimiento:${countId}:${l.documento}`]);
+        const rs0 = await this.renglonesDe(trx, l.id);
+        if (!rs0.length) throw new ConflictException('El lote del seguimiento no tiene renglones: no hay nada que exportar.');
+        const hoy = todayMx();
+        const c = this.loteDelSeguimiento(l.documento, hoy, rs0);
+        await trx(L).where({ id: l.id }).update({
+          estado: 'exportado', via: 'archivo', exportado_at: trx.fn.now(), exportado_por: uid, fecha_documento: hoy, huella: c.huella,
+          renglones: rs0.length, cantidad_total: c.cantidad_total, importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
+          updated_at: trx.fn.now(), updated_by: uid,
+        });
       } else {
         if (l.contraajuste_de == null) {
           const { calc } = await this.calcular(trx, f);

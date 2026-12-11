@@ -79,6 +79,29 @@ export interface FollowUpRow {
   rectification_value: number | null;
   finding: Hallazgo | null;
   cancel_reason: string | null;
+  /** `[ICR.SEG.5]` Quién la rectificó y en qué lote del ajuste a Kepler. Opcional: una API anterior no lo manda. */
+  rectified?: FollowUpRectified | null;
+}
+
+/** `[ICR.SEG.5]` La rectificación ya guardada: va al lote del ajuste del inventario (N-A-30 entrada, N-D-30 salida). */
+export interface FollowUpRectified {
+  at: string;
+  by: Persona;
+  batch_id: string;
+  document: string;
+  /** `generado` = todavía no sale a Kepler y se puede deshacer; `exportado`/`acusado` = ya salió. */
+  batch_status: string;
+  kepler_folio: string | null;
+}
+
+export interface FollowUpRectification {
+  task_id: string;
+  status: 'rectificada' | 'sin_rectificar';
+  repeated: boolean;
+  batch_id: string | null;
+  document: string | null;
+  rectification: number | null;
+  batch_deleted?: boolean;
 }
 
 export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
@@ -143,6 +166,14 @@ export class SeguimientoApi {
   }
   designar(countId: string, userIds: string[], reason: string): Observable<Designacion> {
     return this.http.post<Designacion>(`${this.base}/${countId}/assignees`, { user_ids: userIds, reason });
+  }
+  /** `[ICR.SEG.5]` Rectificar un producto: su diferencia contra Kepler al recontar entra al lote del ajuste. */
+  rectificar(countId: string, taskId: string): Observable<FollowUpRectification> {
+    return this.http.post<FollowUpRectification>(`${this.base}/${countId}/tasks/${taskId}/rectification`, {});
+  }
+  /** Deshacer, mientras el lote no salga a Kepler; después se corrige con contraajuste. */
+  deshacerRectificacion(countId: string, taskId: string): Observable<FollowUpRectification> {
+    return this.http.delete<FollowUpRectification>(`${this.base}/${countId}/tasks/${taskId}/rectification`);
   }
   misTareas(): Observable<MyFollowUpTask[]> {
     return this.http.get<MyFollowUpTask[]>(`${this.tareas}/mine`);
