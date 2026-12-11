@@ -51,6 +51,7 @@ import {
 import { LoadStateComponent } from '../../shared/components/load-state/load-state.component';
 import { HlmBadgeDirective } from '../../shared/components/ui/badge/hlm-badge.directive';
 import { PeriodoStripComponent } from './periodo-strip.component';
+import { destinoDelInventario as destinoDe } from './destino-del-inventario';
 
 /**
  * `[SN.3]` `[SN.8]` `[SN.9]` `[SN.11]` — "Mi trabajo": la landing de la plataforma web (`/projects`).
@@ -267,15 +268,13 @@ export class MiTrabajoComponent {
    * al contador con una sola puerta lo sacaba a «Existencia y apartados» —la existencia de Kepler, en un conteo ciego—
    * antes de que viera su aviso.
    */
-  readonly destinoDelInventario = computed<string[] | null>(() => {
-    if (this.folioDeConteo()) return ['/almacen/inventory/count'];
-    const r = this.folioDeRecuento();
-    if (!r) return null;
-    return r.recuenta ? ['/almacen/inventory/recuento'] : ['/almacen/inventory/sessions', r.id, 'trece'];
-  });
+  readonly destinoDelInventario = computed<string[] | null>(() =>
+    destinoDe({ conteo: this.folioDeConteo(), recuento: this.folioDeRecuento(), seguimiento: !!this.seguimientoMio() }),
+  );
   /** `[EA.1.5]` Cuántas de las consultas del inventario ya contestaron (o fallaron): la auto-entrada las espera. */
   private readonly inventarioLeido = signal(0);
-  private inventarioPorLeer = 1;
+  // `[ICR.SEG.8]` Dos siempre: el recuento 13+13 y el seguimiento; tres con la llave de contar.
+  private inventarioPorLeer = 2;
   /** `[EA.1.6]` Una de las consultas del inventario falló: no se sabe si hay folio, así que no se auto-entra. */
   private readonly inventarioFallo = signal(false);
   /*
@@ -1010,7 +1009,7 @@ export class MiTrabajoComponent {
     // `[EA.1.5]` Con tiempo límite: la auto-entrada las espera, y una consulta colgada no puede dejar a nadie sin entrar.
     const leido = () => this.inventarioLeido.update((n) => n + 1);
     if (this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR)) {
-      this.inventarioPorLeer = 2;
+      this.inventarioPorLeer = 3;
       this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
         .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
         .subscribe({ next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); }, error: () => { this.folioDeConteo.set(null); this.inventarioFallo.set(true); leido(); } });
@@ -1034,8 +1033,10 @@ export class MiTrabajoComponent {
           const t = ts?.[0];
           const vence = t ? new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' }).format(new Date(t.due_at)).replace('.', '') : '';
           this.seguimientoMio.set(t ? { productos: ts.length, folio: t.folio, vence } : null);
+          leido();
         },
-        error: () => this.seguimientoMio.set(null),
+        // `[ICR.SEG.8]` Sin saber si tiene lista no se auto-entra: se queda en «Mi trabajo».
+        error: () => { this.seguimientoMio.set(null); this.inventarioFallo.set(true); leido(); },
       });
     this.cargarContexto();
     this.cargarTrabajo();

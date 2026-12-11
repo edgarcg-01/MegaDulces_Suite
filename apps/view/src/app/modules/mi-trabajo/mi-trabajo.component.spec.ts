@@ -157,6 +157,8 @@ interface Montaje {
   accesos?: AccesoMedido[] | 'error';
   /** `[EA.1.5]` Las consultas del inventario se contestan a mano (si no, `montar` las contesta vacías). */
   inventarioAMano?: boolean;
+  /** `[ICR.SEG.8]` La lista de seguimiento se contesta a mano (si no, `montar` la contesta vacía). */
+  seguimientoAMano?: boolean;
 }
 
 const con = (...p: Permission[]): Record<string, boolean> => Object.fromEntries(p.map((k) => [k, true]));
@@ -290,6 +292,10 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
     // `[EA.1.5]` La auto-entrada espera a las consultas del inventario: por omisión contestan «sin folios».
     if (!m.inventarioAMano) {
       for (const r of TestBed.inject(HttpTestingController).match((req) => /\/commercial\/inventory\/counts\/(mine|trece\/mios)$/.test(req.url))) r.flush([]);
+    }
+    // `[ICR.SEG.8]` La auto-entrada también espera la lista de seguimiento: por omisión contesta «sin lista».
+    if (!m.seguimientoAMano) {
+      for (const r of TestBed.inject(HttpTestingController).match((req) => req.url.endsWith('/commercial/inventory/follow-up-tasks/mine'))) r.flush([]);
     }
     await fix.whenStable();
     fix.detectChanges();
@@ -1925,6 +1931,33 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       await montar({ perms: UNA_PUERTA, inventarioAMano: true });
       contestar(null, { status: 500, statusText: 'Server Error' });
       expect(navigate, 'con la consulta caída la mandó a su puerta (la existencia de Kepler)').not.toHaveBeenCalled();
+    });
+
+    /*
+     * ⛔ `[ICR.SEG.8]` (simulación a 390 px con el bundle de prod, 2026-12-11) La designada a recontar el seguimiento de
+     * Abastos tiene UNA puerta: la app la sacaba a esa puerta antes de saber que tenía una lista esperando.
+     */
+    const seguimiento = (cuerpo: object | null, falla?: { status: number; statusText: string }) => {
+      const r = TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/commercial/inventory/follow-up-tasks/mine'));
+      if (falla) r.flush({ message: 'x' }, falla);
+      else r.flush(cuerpo);
+      fix.detectChanges();
+    };
+
+    it('⛔ [ICR.SEG.8] con una sola puerta y una lista de seguimiento, entra a «Seguimiento», no a su puerta', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true, seguimientoAMano: true });
+      contestar([]);
+      expect(navigate, 'decidió sin saber si tiene una lista de seguimiento').not.toHaveBeenCalled();
+      seguimiento([{ folio: 'INV-2026-00027', due_at: '2026-12-17T05:59:59Z' }]);
+      expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/seguimiento']);
+      expect(navigate).not.toHaveBeenCalledWith(['/almacen']);
+    });
+
+    it('⛔ [ICR.SEG.8] si la consulta del seguimiento FALLA no se auto-entra', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true, seguimientoAMano: true });
+      contestar([]);
+      seguimiento(null, { status: 500, statusText: 'Server Error' });
+      expect(navigate, 'con la consulta caída la mandó a su puerta').not.toHaveBeenCalled();
     });
   });
 });
