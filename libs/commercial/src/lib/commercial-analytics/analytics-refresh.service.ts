@@ -24,7 +24,7 @@ import { KNEX_NEW_DB_ADMIN } from '@megadulces/platform-core';
  * skippean automáticamente si el FDW no es alcanzable, sin reintentar 15min
  * más tarde y sin spamear el log.
  */
-const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = [
+const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number; offsetMin?: number }> = [
   // `[MR.8.5]` (mig 20260929130000) Copia materializada de `analytics.v_erp_unit_cost`, sin un
   // cambio de lógica. La vista enumera el cartesiano completo (180,384 filas / 161,147 buffers)
   // y cuesta **~1.25 s por pase** — que `/comercial/rentabilidad` pagaba en CADA consulta, y el
@@ -114,19 +114,19 @@ const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = 
   // `[RR.31]` (mig 20261007201545) La venta mensual de las rutas VECINALES, derivada del ODS.
   // Medido aislando las dos piernas de Ventas por ruta: la tabla `sales_by_route_monthly` cuesta
   // 5 ms y esta vista costaba **1,087 ms para 61 filas** — el 99% del tiempo de esa pantalla.
-  { name: 'analytics.mv_kepler_vecinal_monthly', everyMin: 30 },
+  { name: 'analytics.mv_kepler_vecinal_monthly', everyMin: 30, offsetMin: 15 },
   // `[VEC.39]` (mig 20261105122624) Los combos Producto/Cliente de la misma pantalla, en su parte
   // que se mueve (push + vecinal del ODS). Leídos en vivo costaban ~720 ms por combo; el REFRESH
   // del cuerpo midió 3.4 s. Va con su hermana de arriba: mismo rezago que el reporte que filtran.
   // ⚠️ Su gemela `mv_route_filter_options_wincaja` NO va aquí, a propósito: su fuente dejó de
   // moverse el 2026-08-12 y refrescarla costaría minutos para recalcular historia quieta.
-  { name: 'analytics.mv_route_filter_options_live', everyMin: 30 },
+  { name: 'analytics.mv_route_filter_options_live', everyMin: 30, offsetMin: 15 },
   // `[CDRP.4-perf]` (mig 20260922000000) La otra pierna de la misma portada: venta por
   // almacén × canal × día. `sales_daily` está al grano de PRODUCTO y el bloque sumaba 249,389
   // filas por carga; **1,124,926 filas de 200 d colapsan a 4,447** (253×).
   // `REFRESH CONCURRENTLY` medido: **2 s** — ocho veces más barato que el de rutas, así que la
   // cadencia de 30 min le sobra.
-  { name: 'analytics.mv_sales_daily_wh_200d', everyMin: 30 },
+  { name: 'analytics.mv_sales_daily_wh_200d', everyMin: 30, offsetMin: 15 },
   // `[CPU.2]` El resolvedor de unidad (ADR-057). Estaba SÓLO en el grupo nocturno, y eso dejaba de
   // ser tolerable el día que sus consumidores pasaron de la vista viva a esta copia: publicar el
   // factor de caja de anoche cuando antes era en vivo sería cambiar CPU por una mentira chica.
@@ -148,7 +148,7 @@ const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = 
   // (`analytics_refresh`) para todo el grupo. Sacarla de allá dejaría esa llave registrada y sin
   // nadie que la escriba = rojo permanente, que entrena a ignorar el tablero igual que un verde
   // falso. El precio de dejarla en los dos lados es UN refresco redundante de 9 s al día.
-  { name: 'analytics.mv_unit_truth', everyMin: 30 },
+  { name: 'analytics.mv_unit_truth', everyMin: 30, offsetMin: 15 },
   // [CGU.6] Costo logistico atribuido por guia de embarque (`/logistica/costs`).
   // `everyMin: 30` MEDIDO, no elegido de oido: el `REFRESH CONCURRENTLY` tarda **7.2 s** sobre
   // 108,221 filas / 57 MB. Y va cada 30 min y no nocturna a proposito: **el embarque es dato del
@@ -157,7 +157,7 @@ const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = 
   // ⚠️ Su umbral esta en `CRON_JOBS` (`analytics_refresh_guide_cost`): sin esa fila el sensor cae
   // en `cfg ? classify : 'ok'` y una MV parada se ve VERDE (OBS.1). Y parada no vacia la pantalla:
   // la deja publicando el costo de hace dias como si fuera el de hoy.
-  { name: 'analytics.mv_logistics_guide_cost', everyMin: 30 },
+  { name: 'analytics.mv_logistics_guide_cost', everyMin: 30, offsetMin: 15 },
   // `[NP.13]` Productos nuevos, SOLO KEPLER y en vivo (`/compras/catalogo/nuevos`). Va cada 30 min y
   // no sólo de noche por pedido explícito: *"quiero los datos activos 24/7"*. Lo de HOY ya llega en
   // vivo por `fn_new_products_movimientos` en cada consulta; este refresco es lo que hace que un
@@ -179,7 +179,7 @@ const MVS: Array<{ name: string; requires_fdw?: boolean; everyMin?: number }> = 
   // `everyMin: 60` y no 30: la factura llega de ContPAQi una vez al día y la aplicación se captura al
   // recibir; quien la lee (lo que aprende la historia de `[PQ.148]`, la validación de costo de `[PQ.157]`)
   // no cambia de respuesta en media hora. 24 corridas/día ≈ 3.5 min de CPU. Tope de 2 min abajo.
-  { name: 'analytics.mv_supplier_invoice_application', everyMin: 60 },
+  { name: 'analytics.mv_supplier_invoice_application', everyMin: 60, offsetMin: 15 },
   // NOTA: analytics.mv_wincaja_sales_daily NO va en este array de 15 min. Se alimenta de una carga
   // Access→Postgres que aterriza ~05:00 MX una vez al día (el resto del histórico está congelado) →
   // se refresca NIGHTLY en refreshWincajaDaily() (06:20 MX, tras la carga). Refrescarlo cada 15 min
@@ -862,7 +862,7 @@ export class AnalyticsRefreshService {
     // El MV de wincaja NO va en el cron de 15 min (MVS) pero SÍ en el refresh MANUAL, para que el botón
     // "Refresh" lo pueble on-demand — p.ej. la 1ª vez tras aplicar la migración (nace WITH NO DATA) sin
     // esperar al cron nocturno de 06:20. El loop ya maneja WITH NO DATA (REFRESH inicial no-CONCURRENTLY).
-    type MvEntry = { name: string; requires_fdw?: boolean; everyMin?: number };
+    type MvEntry = { name: string; requires_fdw?: boolean; everyMin?: number; offsetMin?: number };
     const list: MvEntry[] = source === 'manual'
       ? [...MVS,
          { name: 'analytics.mv_wincaja_sales_daily' },
@@ -884,7 +884,12 @@ export class AnalyticsRefreshService {
         if (source !== 'manual' && entry.everyMin && entry.everyMin > 15) {
           const d = new Date();
           const minutoDelDia = d.getHours() * 60 + d.getMinutes();
-          if (minutoDelDia % entry.everyMin >= 15 && !(await this.estaVacia(mv))) {
+          // `[OPS.MV.1]` `offsetMin` corre el turno: con 15, una de 30 min toca en :15 y :45 en vez de
+          // :00 y :30. Medido en prod el 2026-12-11 (pg_stat_statements, 3.5 dias): a las :00 y :30 se
+          // encadenaban ~180 s de REFRESH y a las :15 y :45 ~17 s; todo el pico caia junto, encima del
+          // trafico. Se mueven las que no leen ni son leidas por otra del mismo turno (pg_depend).
+          const enTurno = (((minutoDelDia - (entry.offsetMin ?? 0)) % entry.everyMin) + entry.everyMin) % entry.everyMin;
+          if (enTurno >= 15 && !(await this.estaVacia(mv))) {
             this.logger.debug(`Skip ${mv}: cadencia propia de ${entry.everyMin} min`);
             results.push({ mv, ok: true, skipped: true });
             continue;
