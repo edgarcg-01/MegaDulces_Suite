@@ -447,6 +447,7 @@ sea que el 395 no es un cero disfrazado.
 | **D24** | ⛔ **La doble captura.** ¿La Suite se vuelve la puerta y se deja de teclear en Kepler, o aceptamos ser un espejo? | ✅ **Decidida el 2026-12-10 por Edgar: la puerta, arrancando por la 08.** Fecha, lo que la destraba y cómo se revierte: **§7.11** |
 | **D23** | ⛔ **Qué impide dar de baja** (§7.8) | **Que el saldo advierta, no que impida.** 395 de 1,143 deben; un cliente que cerró y debe es justo el que hay que dejar de surtir |
 | **D22** | ¿Las ligas derivadas entran a `customer_branch_keys`? | **Medido: riesgo cero.** 0 pedidos alterados, 19 destrabados |
+| **D26** | ⛔ **¿Una pantalla de clientes o dos?** (§7.14) | **(a) La que existe pasa a mostrar el maestro.** La ley 9 es la que más caro ha salido acá; (b) la rompe a propósito y (c) ahorra mejor el riesgo. **Pendiente de Edgar** |
 | **D19** | Un cambio que una base rechaza | **Queda pendiente y se ve** (I3, R2) |
 | **D18** | ¿Única puerta o convivencia? | ✅ **Cerrada con D24**: era la misma pregunta con la cifra que faltaba |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**: ya tiene la llave y es trabajo de bandeja |
@@ -649,7 +650,7 @@ en la Suite. Nada de lo que se escriba ahí llega a Kepler.
 | | Acto | Dónde está de verdad | Qué le falta |
 |---|---|---|---|
 | **C** | Nace | Construido entero. **Ejercido cero veces**: las 103 solicitudes ligadas las tecleó una persona en Kepler y `kepler_written_at` está vacío en todas | el **GRANT** `[ALC.7.21]`; sin él ni siquiera se puede *pedir* una clave |
-| **R** | Se consulta | Sólo se llega **por el problema** (la bandeja de divergencia) | `[ALC.7.14]`, que no la bloquea nadie |
+| **R** | Se consulta | ⛔ **Corregido**: existe `/comercial/customers` («Clientes B2B»), que **sí** busca y lista — pero sobre la sombra: alcanza **1,539 de 3,177** claves | `[ALC.7.14]`: que alcance el maestro entero |
 | **U** | Cambia | **No existe** | `[ALC.7.1]` y un GRANT de `UPDATE` sobre `md.kdud` que tampoco existe |
 | **D** | Se da de baja | Libro en prod (ledger 1415 y 1416), verbo, tres endpoints y **30 casos verdes** con dos pruebas negativas | la **pantalla**, el **reparto de su llave**, y el efecto en Kepler |
 
@@ -690,6 +691,43 @@ vigía de la puerta de atrás). Son estructurales y piden su propia fase.
   se pudo medir» en vez de dibujar un cero.
 - **502 fichas vivas sólo existen en la Suite** (sin clave de ERP). Nunca van a tener ficha en Kepler
   y el plan no dice qué son ni qué les toca.
+
+### 7.14 ⛔ Corrección: la pantalla de clientes SÍ existe, y se llama en inglés (2026-12-11)
+
+**Lo que escribí mal hoy, horas antes, y de dónde salió el error.** Al abrir la **C3** de la baja
+busqué las pantallas de clientes con un `ls | grep cliente` y concluí que **ninguna** dejaba llegar
+a un cliente del maestro, y que la **D** «no tenía puerta». El archivo se llama
+`comercial-customers.component.ts`, **en inglés**, y la búsqueda en español no lo vio. Es el mismo
+defecto de instrumento que ya había cometido con `softDelete` el día anterior, en esta misma fase.
+
+**Lo que hay de verdad, medido contra prod:**
+
+| | Medido |
+|---|---|
+| `/comercial/customers` — «Clientes B2B» | **978 líneas, viva y registrada**, con permiso `COMMERCIAL_CUSTOMERS_VER` |
+| Lo que ofrece | crear · buscar · filtrar (activos, con ruta, crédito) · editar · **desactivar**, con su confirmación · acceso al portal B2B |
+| A cuántas claves llega | **1,539 de 3,177**. Quedan **1,643 claves del maestro** fuera de su alcance, y 5 fichas de la Suite traen una clave que el maestro no conoce |
+| Qué NO sabe | en cuántas bases de Kepler vive la ficha, si difieren entre sí, y **su «desactivar» no llega a Kepler** |
+
+⭐ **Y lo que sí se sostuvo, con mejor instrumento que el de la mañana:** en los **72 días** que
+cubre `analytics.ui_usage`, sus dos endpoints tienen **7,043 llamadas y las 7,043 son `GET`**. Cero
+`POST`, cero `PATCH`, cero `DELETE`. **El ciclo está construido y nadie lo ejerce**: se mira, no se
+escribe. Eso no lo arregla una pantalla nueva.
+
+#### ⛔ La decisión que esto abre, y que no es mía — **D26**
+
+Hay **dos** candidatas para el acto de dar de baja, y construir la segunda sin decidir empeora la
+ley 9 (una sola pieza por acto), que es justo lo que `[ALC.7.22]` ya tiene abierto:
+
+| | Qué | A favor | En contra |
+|---|---|---|---|
+| **(a)** ⭐ | **La pantalla que existe pasa a mostrar el maestro**: su lista deja de ser la sombra y es las 3,177 claves; su «desactivar» asienta en el libro de `[ALC.7.13]` | una sola pantalla de clientes; la ley 9 se cumple en vez de romperse más; no hay que enseñar nada nuevo | toca una pantalla **viva que 12 puestos abren**, a cuatro días del canario, y nadie la ha mirado con su papel |
+| **(b)** | **Una pantalla nueva** para el maestro, y la de B2B se queda como está | no toca nada vivo antes del canario | **dos pantallas de clientes**: la segunda contradice la ley 9 y el equipo tendría que saber cuál abrir |
+| **(c)** | **Nada antes del 22**: la baja se queda con su API y sin botón, y las dos se funden en enero con `[ALC.7.22]` | riesgo cero sobre el canario | la **D** del ciclo cierra el 22 **sin puerta**, y el ciclo completo era el mínimo (§7.8) |
+
+**Recomendación: (a).** La ley 9 es la que más caro ha salido en esta fase, y (b) la rompe a
+propósito para ahorrar riesgo que (c) ahorra mejor. Si el riesgo sobre el canario pesa más, **(c)**
+es honesta y (b) no lo es.
 
 ## 8. Bitácora
 
@@ -889,3 +927,13 @@ vigía de la puerta de atrás). Son estructurales y piden su propia fase.
   del cierre. La salida: extraer el primitivo del adaptador de **teléfono**, que hace lo mismo y no
   está en veda. Dos huecos nuevos: el **saldo no tiene fuente** en la Suite (la columna está en cero
   en los 2,050 vivos y los pedidos no avanzan de estado), y **502 fichas** viven sólo en la Suite.
+- **2026-12-11** · ⛔ **Corrección (§7.14): la pantalla de clientes existe y se llama en inglés.**
+  Escribí que la **D** «no tenía puerta» y es falso: `/comercial/customers` hace el ciclo completo
+  sobre `commercial.customers`. Mi `grep` en español no vio `comercial-customers.component.ts` —el
+  mismo defecto que con `softDelete` el día anterior—. Lo que sí se sostiene, y con mejor medición:
+  **7,043 llamadas en 72 días y las 7,043 son `GET`**; el ciclo está construido y **nadie lo
+  ejerce**. Abre **D26**: una pantalla de clientes o dos.
+- **2026-12-11** · `[ALC.7.14]` C0 y C2: `commercial.v_cliente_maestro` (3,177 claves, ejercida
+  contra prod en 167 ms antes de escribirla) y dos endpoints bajo `COMMERCIAL_CUSTOMERS_VER`.
+  **166 claves se llaman distinto según la base y 173 tienen RFC distinto**: la vista lo publica y
+  no elige. 12 casos verdes y dos pruebas negativas.

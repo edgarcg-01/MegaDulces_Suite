@@ -43,11 +43,24 @@ function aFicha(f: Fila): FichaClienteMaestro {
  * es el 48.6 % y una sombra que no llega a Kepler.
  *
  * ── Por qué existe ──────────────────────────────────────────────────────────────────────────
- * Medido el 2026-12-11: **ninguna pantalla** dejaba llegar a una clave del maestro. La bandeja de
- * divergencia sólo tiene las que difieren, la de duplicados sólo las que comparten RFC, y el único
- * consumidor del listado de clientes era un autocompletado dentro de un envío de logística. O sea
- * que la **R** del ciclo sólo se alcanzaba por el problema, y la **D** —que ya tiene libro, verbo y
- * endpoints desde `[ALC.7.13]`— **no tenía puerta**.
+ * ⛔ **CORRECCIÓN del 2026-12-11, el mismo día.** Primero escribí acá que «ninguna pantalla dejaba
+ * llegar a una clave del maestro» y que la **D** «no tenía puerta». **Las dos cosas son falsas**, y
+ * el error fue mío: busqué los archivos de pantalla por la palabra «cliente» y el archivo se llama
+ * `comercial-customers.component.ts`, en inglés. Lo que hay, medido:
+ *
+ * `/comercial/customers` («Clientes B2B», 978 líneas, viva) es un ciclo completo sobre
+ * `commercial.customers`: crear, buscar, editar, **desactivar** con su confirmación, y el acceso al
+ * portal. O sea que la **D** sí tiene puerta — **sobre la sombra, no sobre el maestro**.
+ *
+ * Lo que esa pantalla NO alcanza, y por eso esta vista existe igual:
+ *   · **1,643 de las 3,177 claves del maestro quedan fuera** (llega a 1,539);
+ *   · no dice en cuántas bases de Kepler vive una ficha ni si difieren entre sí;
+ *   · su «desactivar» escribe `deleted_at` en la Suite y **no llega a Kepler**.
+ *
+ * Y lo que sí se sostuvo de la medición anterior, ahora con mejor instrumento: **el ciclo de esa
+ * pantalla nunca lo ejerció una persona**. En los 72 días que cubre `analytics.ui_usage`, esos dos
+ * endpoints tienen **7,043 llamadas y las 7,043 son `GET`**: cero `POST`, cero `PATCH`, cero
+ * `DELETE`. Se mira, no se escribe.
  *
  * ⛔ **No elige por nadie.** Cuando las bases no coinciden en el nombre o el RFC, publica
  * `nombres_distintos` / `rfcs_distintos` y deja que la pantalla lo diga; el detalle casilla por
