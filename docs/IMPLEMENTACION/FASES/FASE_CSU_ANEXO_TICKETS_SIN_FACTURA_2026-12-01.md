@@ -29,6 +29,7 @@ ESTADO:    🔨 — D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01 («cont
            ajustes finales»); falta que Edgar las ratifique (D3 = escribir en Kepler un documento con póliza: ADR-129
            ⏳ propuesto). CSU.35, 37, 38, 39, 41 y 42 🧪 (C0–C3 en código, probados contra base real local y con
            prueba visual en 3 perfiles; nada encendido). La fila de CLAUDE.md y la tarjeta del Tablero PM las pone Edgar
+           · 2026-12-10: CSU.46, los tickets de clientes con nombre (§8f) — ficha GRANDE, C0 medido; ✅ FIRMADA por Edgar el 2026-12-11
 ```
 
 Medido en `pg-prod` (`system_identifier` 7688376744939610156), un usuario de sólo lectura, `BEGIN READ ONLY`, el 2026-12-01.
@@ -154,6 +155,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 
 - La factura global, el CFDI o el timbrado (D1).
 - Clientes distintos de CONTADO: fuera de la 03, los tickets abiertos son casi todos de clientes con nombre.
+  **CSU.46 (2026-12-10, §8f) propone incluirlos, con la UD1201 como resguardo; ✅ **firmada por Edgar el 2026-12-11** (D1–D6 y D8; D7 queda con Contabilidad).**
 - ~~Tickets recientes (menos de 3 días): los cubre la global del día.~~ Desde CSU.45 (2026-12-07, §8e) el ticket del día
   entra en cuanto su corte de caja está cerrado; sólo queda fuera el que trae una fecha posterior a hoy.
 - Ya facturados, parciales y los que no cuadran (D8), ni el arreglo del saldo fantasma en Kepler (§9).
@@ -337,6 +339,138 @@ también convertirlos: *«ver y converitr el limitante ahora tien que ser que es
   prod en sólo lectura (la 03, hoy). 94/0 en escritorio, Fold 7, celular, oscuro y un puesto sin la clave; con las
   respuestas de la espera de 3 días, la fila de hoy falta y 5 comprobaciones salen rojas.
 
+## 8f. Tickets con nombre: la U-D-12 como resguardo (CSU.46) — ficha ✅ FIRMADA por Edgar, 2026-12-11
+
+**El pedido literal** (Francisco, 2026-12-10, al auditar tickets cobrados en Morelia Abastos que no llegaron a ninguna
+factura): *«mejor integramos en un barrido para hacer las facturas contado no fiscal en este módulo»* · *«siguiendo la
+misma ruta que los de contado no fiscal, respetando el cliente»* · *«barrerlos todos aunque tengan RFC, de hecho se
+puede cancelar este movimiento y reemplazar el ticket por una factura cuando el cliente lo solicite: es una manera de
+mantenerlo en hold y no perder el control»*. El hueco: la global (`U-D-6`) sólo toma el cliente CONTADO, y el ticket
+de un cliente con nombre que nadie factura a mano se queda sin factura y sin póliza. La pestaña no lo ve: su consulta
+filtra `c10 = 'CONTADO'`. Medido en `pg-prod`, sólo lectura, el 2026-12-10; los guiones, en `C:\DEV\_tmp\csu46-con-nombre\`
+(fuera del repo). Este documento no lleva importes: van en el reporte de la auditoría, fuera del repo.
+
+```
+FICHA: CSU.46 — el ticket con nombre que ninguna factura cubrió
+1. Acto:       convertir a factura no fiscal (UD1201), con el cliente del ticket, el ticket de un cliente con nombre
+               pagado en efectivo, con su corte cerrado, que ninguna factura viva cubre
+2. Quién:      Finanzas (Ingresos) convierte en la pestaña, en escritorio · la cajera de la sucursal da de baja la UD1201
+               en Kepler cuando el cliente pide su CFDI y hace la U-D-5 · Contabilidad recibe las pólizas por mes (CSU.41)
+3. Cuándo:     uso diario, sin evento con gente a la vez (sin veda); la fecha del canario la pone Edgar al firmar
+4. Tamaño:     GRANDE — dos papeles o más: sí (tres) · escribe dinero: sí · cambia lo que otra pieza lee: sí (el
+               ticket convertido desaparece de «Docto previo» de la cajera) · escribe en Kepler: sí · evento: no
+5. Datos:      la tabla de abajo; testigo de cada regla = las 5,603 UD1201 que las tiendas hicieron a mano desde el 1-oct
+6. Heredado:   ver «Lo que toca»
+7. Decisiones: D1–D8 abajo; la baja de una UD1201 de la Suite es condición, no decisión
+8. Rebanadas:  C0 → C1 → C2 → C3 → C4, abajo; la primera la usa Francisco en la 08
+9. Pruebas:    abajo; el simulacro es el canario de la 08 con su cajera (baja + U-D-5), fecha al firmar
+```
+
+**Lo medido (C0).**
+
+| Qué | Medido el 2026-12-10 | Qué decide |
+|---|---|---|
+| El universo, con la consulta y el clasificador de la pestaña (sólo el filtro de cliente invertido) | 575 tickets con nombre en `A`/`N` con saldo en la red: **317 convertibles** · 179 ya facturados con saldo fantasma · 37 con otro medio de pago · 27 con el corte por confirmar · 11 no cuadran · 4 sin costo estándar | el trabajo |
+| Los convertibles por sucursal | 01 92 · 02 20 · 03 2 · 04 73 · 05 27 · 06 4 · 07 20 · 08 79 | el canario va donde más hay en curso: la 08 (73 desde el 1-oct) |
+| Por fecha | 161 desde el 1-oct; 153 de ene–sep de 2026; 3 de nov-2025 | D5 |
+| Por RFC del cliente (`kdud.c10`) | 268 genérico · 41 real · 7 ilegible · 1 sin cliente en `kdud` | D1; el que no está en `kdud` no se convierte |
+| Los 7 de la 08 del 9-dic que abrieron esta auditoría | 6 convertibles; el séptimo se pagó en parte con otro medio (`c84`) y sale «no se convierte», como un CONTADO con tarjeta | la regla de CSU.44 sirve igual |
+| **La cuenta de ventas** | el catálogo de grupos de clientes de Kepler, **`kduj`** (`c1` grupo, `c3` cuenta), igual en las ocho tiendas, con el grupo del cliente (`kdud.c13`): **5,592 de 5,596** UD1201 con nombre con póliza; las 4 restantes son facturas sueltas a `401-001` de clientes que en todo lo demás van a `401-004`. Sin grupo → la del catálogo de la UD1201 (`401-001`): 52 de 52. CONTADO (grupo `*VP0*`): 633 de 634, las 72 de la Suite incluidas | D4 |
+| El plan de CSU.38 contra lo que escribió Kepler, columna por columna (5,592 conversiones completas) | **259 de 288 comparaciones al 100 %**; fuera de D5 quedan las cinco reglas de abajo y ediciones de una persona (vendedor en 36, nombre en 4, cliente en 1) | C1 |
+| `c19` de la cabecera | Kepler copia la del ticket: 5,603 de 5,603 (con nombre trae 0, 2, 2.5, 3 o 30). El plan escribe `0`, que sólo coincide con CONTADO | C1: no se pisa |
+| `c86` | vacía en la factura: 5,603 de 5,603 (20 tickets traían `0`). El plan la copia (1 UD1201 de la Suite lleva `0`) | C1: se vacía |
+| La dirección (`c33`–`c35`) | la del ticket: 5,601 de 5,603 (la de `kdud`, 5,572) | C1: la del ticket |
+| El nombre en la póliza (`kdc2AAMM.c6`) | el del documento cortado a 40 caracteres: 18,686 de 18,780 renglones (lo demás, el nombre se editó en la factura). 388 clientes tienen más de 40. ⛔ NO MEDIDO: el tipo de la columna en Kepler (el ODS la trae como texto) | C1 corta a 40; el ensayo dice si uno más largo falla |
+| `c27` | Kepler la deja vacía al convertir en el día del ticket (5,129 de 5,172 con nombre) y la copia en un día pasado (430 de 431). En CONTADO del mismo día, a mano, va mixta (431 vacías, 111 copiadas). La Suite la copia siempre: las 70 UD1201 que escribió el 9-dic en el día del ticket la llevan copiada. ⛔ **NO DESCIFRADA**: tampoco sale de la hora del corte (leyendo `c27` del ticket como folio de su `U-D-23`, 4,258 se capturaron después del corte y la dejaron vacía; esa liga tampoco está verificada) | C0 abierto; **toca también a CSU.45** |
+| Cartera (`kdue`) | ninguna UD1201 con nombre la escribe desde el 2-oct (38 sólo el 1-oct) | igual que CONTADO |
+| Pólizas que faltan | 7 de 5,603 UD1201 hechas a mano no tienen ningún renglón de póliza en el ODS (6 de la 01 del 4-nov, 1 de la 08). ⛔ NO MEDIDO por qué | el escritor escribe la suya; el control compara factura y póliza |
+| La global y los tickets con nombre | en la 08 el 9-dic la global tomó 707 tickets, todos CONTADO. ⛔ NO MEDIDO en la red (la consulta excedió el tiempo) | si se confirma, aquí no existe la carrera con la global de CSU.45 |
+| **La baja** | desde el 1-oct, 32 bajas de UD1201 nacidas de ticket, **todas de facturas hechas a mano; 0 de las 2,167 de la Suite**. Reemplazos: 7 por otra UD1201, 3 por U-D-5 (1 cruzó de mes) | **condición antes del canario** |
+
+**Lo que toca (heredado).**
+
+- `tickets-sin-factura.ts` (CSU.35): la consulta filtra CONTADO y el ticket no trae su cliente.
+- `tickets-sin-factura.pasada.ts` (CSU.41): manda `cliente: 'CONTADO'` y el interruptor `factura_no_fiscal`, que ya está encendido en las ocho tiendas.
+- `kepler-factura-no-fiscal-sink.adapter.ts` (CSU.39): hace tres cosas que asumen CONTADO.
+  - Rechaza el ticket que no es de CONTADO.
+  - Lee la dirección de CONTADO.
+  - Pone el nombre de la póliza.
+- `factura-no-fiscal.armador.ts` (`platform-core`): ya acepta `cuentaVentas` (MCP.40.1.2). Los cambios de C1 (`c19`, `c86`, dirección, `c27`, 40 caracteres) los heredan CSU y MCP.40: se repite `csu38-plan-prod.js --v1` y la batería de MCP.40.
+- MCP.40 decide la cuenta con otra regla, la historia de pólizas del cliente (`cuentaDeVentas`, anexo TK D11). Esa regla se negaría con los 4 clientes que tienen dos cuentas en su historia. Dos reglas para el mismo acto van contra la ley 9.
+- «Docto previo» de Kepler oculta el ticket que una factura viva cubre (§5, #4). Por eso la cajera no puede hacer la U-D-5 sin dar antes de baja la UD1201.
+
+**Decisiones.**
+
+| # | Decisión | Opciones | Elegida / recomendación |
+|---|---|---|---|
+| D1 | ¿Qué clientes? | a) sólo RFC genérico · b) todos | ✅ **b** — Francisco, 2026-12-10: la UD1201 es un resguardo; si el cliente pide CFDI, se da de baja y se hace su U-D-5. ✅ ratificada por Edgar el 2026-12-11 |
+| D2 | ¿Cuándo entra un ticket? | a) corte cerrado y efectivo completo, como CONTADO · b) además, esperar al día siguiente | ✅ **a** — Francisco, 2026-12-10 («la misma ruta»). Consecuencia: la Suite puede ganarle a la cajera que factura tarde, y entonces toca una baja. Medido el 2026-12-10 en la 08: 18 de 699 tickets con nombre se facturaron después de su día |
+| D3 | ¿Interruptor? | a) el mismo de CONTADO · b) uno propio por sucursal | **b** (Claude): CONTADO ya está encendido en las ocho; los tickets con nombre empiezan apagados, con canario en la 08 y tope 1 |
+| D4 | ¿Cuenta de ventas? | a) catálogo `kduj` por el grupo del cliente · b) la historia del cliente (MCP.40) | **a** (Claude): 5,592 de 5,596, y es un dato de Kepler con dueño (ley 5). El escritor la lee en el Kepler vivo. Edgar decide si MCP.40 se muda a la misma regla ahora o después |
+| D5 | ¿Qué fechas? | a) todo 2026 · b) desde el 1-oct · c) también 2025 | **a** (Claude): con la fecha del ticket (D2 del anexo), las pólizas caen en su mes, igual que CONTADO de marzo y abril. Los 3 tickets de nov-2025 caen en otro ejercicio: se ven y no se convierten hasta que Contabilidad lo diga |
+| D6 | ¿Quién convierte? | la misma llave `FINANCE_CORTES_CONVERTIR` · otra llave | **la misma** (Claude): es el mismo acto, y la ley 8 pide una llave por acto |
+| D7 | ¿Qué sabe Contabilidad? | — | Edgar · Contabilidad: la baja borra la póliza del mes original sin hacer reversa (§3), el plazo para que un cliente pida su CFDI y la lista de pólizas por mes (CSU.41) |
+| D8 | ¿Qué ve la cajera? | — | Recomendación de Claude: el folio de la UD1201 de cada ticket convertido, para encontrarlo al darlo de baja, y un aviso a las cajeras: «un ticket barrido no aparece en Docto previo mientras su UD1201 esté viva» |
+
+**✅ Firma de Edgar, 2026-12-11.** Quedan firmadas **D1–D6 y D8** tal como están arriba: todos los clientes (D1), el
+ticket entra con su corte cerrado y efectivo completo (D2), interruptor propio por sucursal con canario en la 08 y
+tope 1 (D3), la cuenta de ventas sale del catálogo `kduj` (D4), todo 2026 (D5), la misma llave
+`FINANCE_CORTES_CONVERTIR` (D6) y la cajera ve el folio de la UD1201 (D8).
+
+⬜ **D7 NO queda cerrada con esta firma**, y no es de Edgar solo: es lo que Contabilidad tiene que saber y aceptar
+—que la baja borra la póliza del mes original sin hacer reversa (§3), el plazo para que un cliente pida su CFDI y la
+lista de pólizas por mes (CSU.41)—. Hasta que Contabilidad lo acepte por escrito, el canario no pasa de la 08.
+
+⚠️ **El universo se mueve: la firma es sobre una REGLA, no sobre una lista.** Arbitrado contra `pg-prod` el
+2026-12-11 (sólo lectura, `system_identifier` verificado): los tickets con nombre en `A`/`N` con saldo eran **575 el
+10-dic y 551 el 11-dic, −24 en un día**; entran ~**3.9 por día** que siguen sin factura, así que en los 21 días de un
+sprint cambia ~81, el 26 % del conjunto. Lo que se barra el día de correr serán los que cumplan el criterio ESE día,
+no estos 317: la cifra de C0 dimensiona el trabajo, no es la lista que se va a convertir.
+
+✅ **El filtro `c43 IN ('A','N')` queda arbitrado, no heredado.** Venía de la pestaña de CONTADO, donde el estado
+`R` es 4 de 2,563; en clientes con nombre es **122 de 673, uno de cada seis** (77 en la 04), así que parecía un
+filtro copiado sin revalidar. Se midió con la liga de `SQL_FACTURAS_DE_LOS_TICKETS` (cabecera `c36`/`c37`/`c38`/`c39`
+de `U-D-5`/`U-D-12`, y renglón `c19`/`c20`/`c21`/`c22` de las globales `U-D-6`): **los 122 en `R` están cubiertos al
+100 % por una factura viva** — `N` lo está en 129 de 491, y `A` en 50 de 60. Excluirlos es correcto. ⛔ Que no se
+«arregle» más adelante ampliando el filtro: `ERP_KEPLER.md` se contradice sobre `c43` (la línea 906 contra la 1518),
+y la respuesta no está en el documento sino en esta medición.
+
+**Condición antes del canario:** se da de baja en Kepler una UD1201 escrita por la Suite, en el ensayo. Pasa si queda
+la factura en `C`, sin renglones y sin póliza, con `kdc126` restado; el ticket vuelve a `A` con su saldo y su `c24`; y
+aparece en «Docto previo». Es la métrica 2 de este anexo, que CSU.40 dejó pendiente; sirve para CONTADO y para los
+tickets con nombre. La corre Edgar en `md`.
+
+**Rebanadas.**
+
+| Orden | Capa | Qué | Quién la usa primero |
+|---|---|---|---|
+| 0 | C0 | Lo de arriba. Falta: descifrar `c27` y medir la global en la red (en lotes por sucursal) | — |
+| 1 | C0 | La consulta trae el cliente (clave, nombre, RFC, grupo y cuenta de `kduj`), y la clase convertible se aplica igual a los tickets con nombre. Testigo: los conteos de arriba y los 6 + 1 de la 08 del 9-dic | Francisco, sólo ver |
+| 2 | C1 | El armador: `c19` del ticket, `c86` vacía, la dirección del ticket, `c27` por su regla, el nombre de la póliza a 40 y la cuenta de `kduj`. Pasa si `csu38` con nombre llega a 100 % fuera de D5 y de las ediciones humanas, y si CONTADO `--v1` no baja de 282 de 288 | — |
+| 3 | C2 | El escritor acepta tickets con nombre: lee la cuenta y el cliente en el Kepler vivo (el cliente tiene que existir en `kdud`), y la pasada manda el cliente del ticket. Lleva su interruptor propio (D3), los `GRANT` de lectura de `kduj` y el ensayo en `md` con la baja | Edgar (ensayo) |
+| 4 | C3 | La pestaña: el cliente y su RFC en el día y en el ticket, y el folio de la UD1201 convertida (D8). Antes de la plantilla, los doce pasos de la skill `diseno` | Francisco en la 08 |
+| 5 | C4 | El canario en la 08 con tope 1, la cajera da de baja una UD1201 de la Suite y hace la U-D-5, y se avisa a Contabilidad. Después se abre a las demás | la cajera de la 08 |
+
+**Pruebas.** La regla de cada columna se mide contra las 5,603 conversiones hechas a mano (el testigo es lo que escribió
+Kepler, no el plan). Casos negativos, cada uno con su caso real:
+
+- el ticket con pago mixto;
+- el corte abierto;
+- el cliente que no está en `kdud`;
+- el grupo que no está en `kduj`;
+- el nombre de más de 40 caracteres;
+- la cajera que convierte el mismo ticket mientras la Suite lo escribe (el ticket bloqueado y el `WHERE` con lo leído, CSU.39).
+
+A escala: los 317 en la base real local con el arnés de CSU.41. El ensayo en `md`, con `ROLLBACK`, y la baja. El
+simulacro con gente es el canario de la 08.
+
+**Lo que esto no resuelve:**
+
+- los 179 con saldo fantasma (igual que en CONTADO, §9);
+- los 37 pagados con otro medio, que CSU.44 tampoco convierte en CONTADO;
+- las 7 facturas hechas a mano sin póliza;
+- el CFDI: la U-D-5 sigue en Kepler.
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
@@ -422,3 +556,11 @@ también convertirlos: *«ver y converitr el limitante ahora tien que ser que es
   por qué la pestaña no mostraba los cortes del día y decidió que el único límite sea el corte cerrado. La espera de tres
   días pasa a cero: 1,646 tickets del día ($505,890.29 con impuestos) se pueden convertir, 1,252 esperan su corte.
   Consecuencia declarada: lo que se convierte antes de la global del día sale de ella.
+- **2026-12-10** — **CSU.46: los tickets de clientes con nombre** (§8f). La auditoría de los tickets del 9-dic de Morelia
+  Abastos encontró que la global sólo toma CONTADO y que el ticket con nombre que nadie factura a mano se queda fuera, sin
+  que la pestaña lo vea. Francisco propuso barrerlos con la misma ruta, todos, con la UD1201 como resguardo (D1, D2). C0
+  medido en sólo lectura: la cuenta de ventas sale del catálogo de grupos `kduj` (5,592 de 5,596), y el plan de CSU.38
+  reproduce 259 de 288 columnas; cinco reglas cambian el armador (`c19`, `c86`, la dirección, el nombre de la póliza a 40,
+  `c27`). Dos hallazgos que tocan lo que ya está en prod: `c27` no está descifrada y las 70 conversiones de CONTADO del
+  mismo día la llevan copiada (CSU.45); y ninguna de las 2,167 UD1201 de la Suite se ha dado de baja (CSU.40 sigue
+  pendiente). Corrección a la auditoría: de los 7 tickets del 9-dic, uno se pagó en parte con otro medio.
