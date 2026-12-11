@@ -588,6 +588,24 @@ jobs:
         if: ${{ !cancelled() }}
         run: node scripts/check-powershell.js
 
+      # -- [OPS.PUSH.1] EL PRE-PUSH SALTA LAS COMPUERTAS QUE NO PUEDEN CULPAR AL PUSH --
+      #
+      # Una compuerta en rojo solo frena si NOMBRA un archivo del push, y solo nombra lo que lee.
+      # scripts/compuertas-ambito.json dice (medido) que tipos de archivo lee cada una, y el pre-push
+      # salta las que no leen nada de lo que trae el push: medido el 2026-12-10, en 57 de los ultimos
+      # 200 commits no habia que correr ninguna. Si una compuerta empieza a leer otra cosa y nadie
+      # regenera el JSON, el pre-push la saltaria justo donde ahora aplica: el --check lo frena.
+      # La autoprueba del pre-push no corria en ningun lado; va antes, como las demas :self.
+      - name: Pre-push, autoprueba (seleccion por ambito y tope de paralelo)
+        id: g-gate-push-self
+        if: ${{ !cancelled() }}
+        run: npm run check:gate-push:self
+
+      - name: Pre-push, el ambito medido de cada compuerta sigue al dia
+        id: g-ambito-compuertas
+        if: ${{ !cancelled() }}
+        run: npm run check:ambito-compuertas
+
       # -- [LE4.E7] / [LE.E1] LA MISMA FALLA DE 2026-10-14, OTRA VEZ --
       #
       # Medido el 2026-12-06: de las 46 compuertas declaradas en package.json, **18 no las corre
@@ -730,6 +748,16 @@ jobs:
       # ⛔ Y NO se agregan aca las compuertas completas que hoy estan en ROJO (k3s con 8 de 178,
       #    dedup-por-llave con 2, importer-sin-agenda con 3): un CI rojo permanente no lo mira
       #    nadie. Su rojo se cobra en el push, que lo dirige a quien toco el archivo.
+      - name: Repositorio de nomina, prueba negativa
+        id: g-nomina-repo-self
+        if: ${{ !cancelled() }}
+        run: npm run check:nomina-repo:self
+
+      - name: Repositorio de nomina (nadie suma el ODS de nomina sin decir cual de los tres)
+        id: g-nomina-repo
+        if: ${{ !cancelled() }}
+        run: npm run check:nomina-repo
+
       - name: Caja sin Control, prueba negativa
         id: g-caja-control-self
         if: ${{ !cancelled() }}
@@ -913,6 +941,8 @@ jobs:
           node scripts/check-import-colgado.js
           node scripts/check-caja-sin-control.js --self-test
           node scripts/check-caja-sin-control.js
+          node scripts/check-nomina-repo.js --self-test
+          node scripts/check-nomina-repo.js
           node scripts/check-keyboard-nav.js
           node scripts/check-css-tokens.js
           node scripts/check-busqueda.js
@@ -1248,6 +1278,7 @@ jobs:
                  libs/finance/src/lib/caja/caja-custodia.servicio-real.spec.ts \
                  libs/finance/src/lib/caos/caos-ingreso-recon.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/reglas.libro-real.spec.ts \
+                 libs/finance/src/lib/cashbook/caja-de-ahorro-cuentas.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/apertura-caja-chica.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-caos.carril.servicio-real.spec.ts \

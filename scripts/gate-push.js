@@ -252,7 +252,23 @@ function correrGate(gate, topeMs = TOPE_MS) {
  * Las compuertas como las corre el push: cada una con el tope por omisión. La prueba propia usa ESTA función,
  * no correrGate suelto: así caza el defecto del 2026-11-20 (`map(correrGate)` pasaba el índice como tope).
  */
-const correrTodas = (gates) => Promise.all(gates.map((g) => correrGate(g)));
+const correrTodas = (gates, n = PARALELO) => correrConTope(gates, n);
+
+/**
+ * [OPS.PUSH.1] Cuántas a la vez. Antes iban las 43 juntas en `Promise.all`: en 12 núcleos se pelean por la
+ * CPU, y con otras sesiones trabajando los ~14 s medidos el 2026-12-10 se estiraban. Ahora, tantas como
+ * núcleos, y las lentas primero (`elegirGates` ordena por los `ms` medidos): la pared es la más lenta.
+ */
+const PARALELO = Math.max(1, Number(process.env.GATE_PUSH_PARALELO) || require('os').cpus().length);
+
+async function correrConTope(gates, n = PARALELO) {
+  const res = new Array(gates.length);
+  let i = 0;
+  // ⛔ Con flecha y sin índice: `correrGate(g)` toma el tope por omisión (ver el defecto del 2026-11-20 arriba).
+  const obrero = async () => { while (i < gates.length) { const k = i++; res[k] = await correrGate(gates[k]); } };
+  await Promise.all(Array.from({ length: Math.min(n, gates.length) }, obrero));
+  return res;
+}
 
 /**
  * El veredicto, sin efectos (para poder probarlo). `muertas` = NO MEDIDAS: frenan, como el boundary-gate
@@ -290,6 +306,48 @@ const RUTA = /(?:apps|libs|database|scripts|ops|tools)\/[A-Za-z0-9._/-]+\.[A-Za-
 
 function rutasQueNombra(salida) {
   return new Set(String(salida).replace(/\\/g, '/').match(RUTA) || []);
+}
+
+/**
+ * [OPS.PUSH.1] Qué compuertas pueden cambiar el veredicto de ESTE push. Una en rojo sólo frena si su salida
+ * NOMBRA un archivo del push (`clasificar`), así que:
+ *   1. Un archivo que no calza ENTERO con `RUTA` (docs/, la raíz, `ops/prod/Caddyfile` sin extensión, una
+ *      ruta con acento) no puede salir de `rutasQueNombra`: no lo puede culpar ninguna. Es exacto, no una
+ *      aproximación. Si no queda ninguno, no corre ninguna.
+ *   2. Una compuerta sólo puede nombrar lo que lee. `scripts/compuertas-ambito.json` dice qué tipos de archivo
+ *      lee cada una (MEDIDO por `medir-ambito-compuertas.js`, que el CI vuelve a medir con --check) o la regex
+ *      declarada de las que leen por `git`. Si el push no trae nada de eso, se salta.
+ *   ⛔ Corre TODAS si: el JSON no se puede leer, o el push toca `scripts/` (las compuertas y lo que cargan con
+ *      `require`, que la medición no ve). Una compuerta que no está en el JSON, o marcada `siempre`, corre.
+ */
+const RUTA_ENTERA = new RegExp(`^(?:${RUTA.source})$`);
+const claveDe = (f) => `${f.split('/')[0]}|${path.extname(f).toLowerCase()}`;
+
+function leerAmbito() {
+  try {
+    return JSON.parse(require('fs').readFileSync(path.join(__dirname, 'compuertas-ambito.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function elegirGates(gates, archivos, mapa) {
+  const revisables = [...archivos].filter((f) => RUTA_ENTERA.test(f));
+  if (!revisables.length) return { correr: [], saltadas: [...gates], revisables };
+  const ms = (g) => (mapa && mapa[g.script] && mapa[g.script].ms) || 1e9; // sin medición: primero
+  const ordenar = (xs) => xs.sort((a, b) => ms(b) - ms(a));
+  if (!mapa || revisables.some((f) => f.startsWith('scripts/'))) return { correr: ordenar([...gates]), saltadas: [], revisables };
+  const claves = new Set(revisables.map(claveDe));
+  const correr = [];
+  const saltadas = [];
+  for (const g of gates) {
+    const a = mapa[g.script];
+    const aplica = !a || a.siempre
+      || (typeof a.ambito === 'string' ? revisables.some((f) => new RegExp(a.ambito).test(f))
+        : !Array.isArray(a.claves) || a.claves.some((k) => claves.has(k)));
+    (aplica ? correr : saltadas).push(g);
+  }
+  return { correr: ordenar(correr), saltadas, revisables };
 }
 
 async function main() {
@@ -429,9 +487,17 @@ ${COMO}
     process.exit(0);
   }
 
+  const mapa = leerAmbito();
+  if (!mapa) console.error('ℹ️  [OPS.PUSH.1] no pude leer scripts/compuertas-ambito.json: corren todas las compuertas.');
+  const { correr, saltadas, revisables } = elegirGates(GATES, mios, mapa);
+  if (!correr.length) {
+    console.error(`✓ compuerta: ninguno de tus ${mios.size} archivo(s) lo puede culpar una compuerta (no son código revisable) — no corre ninguna.`);
+    process.exit(0);
+  }
+
   const t0 = Date.now();
   // ⛔ Con flecha: `map(correrGate)` le pasaba el ÍNDICE como tope (1 ms, 2 ms…) y mató 25 compuertas (2026-11-20).
-  const resultados = await correrTodas(GATES);
+  const resultados = await correrTodas(correr);
   const ms = Date.now() - t0;
 
   const { muertas, tuyos, ajenos } = clasificar(resultados, mios);
@@ -456,7 +522,7 @@ ${COMO}
   }
 
   if (tuyos.length === 0) {
-    console.error(`✓ compuerta: ${GATES.length} gates en ${ms} ms · nada rojo en tus ${mios.size} archivo(s).\n`);
+    console.error(`✓ compuerta: ${correr.length} de ${GATES.length} gates en ${ms} ms (${saltadas.length} no leen lo que traes) · nada rojo en tus ${revisables.length} archivo(s) revisables.\n`);
     process.exit(0);
   }
 
@@ -511,12 +577,63 @@ async function autoPrueba() {
     ['la roja con tu archivo frena', nombres(tuyos) === 'tuya'],
     ['por el camino de main() ninguna sana muere (el tope no es el índice)', comoMain.every((x) => !x.murio)],
     ['la verde no aparece en ninguna lista', !muertas.concat(tuyos, ajenos).some((x) => x.gate.nombre === 'verde')],
+    ...await casosDelAmbito(),
   ];
   fs.rmSync(dir, { recursive: true, force: true });
   for (const [txt, ok] of casos) console.log(`${ok ? '✓' : '✗'} ${txt}`);
   const fallas = casos.filter(([, ok]) => !ok).length;
   console.log(fallas ? `✗ gate-push --self-test: ${fallas} falla(s)` : `✓ gate-push --self-test: ${casos.length}/${casos.length}`);
   process.exit(fallas ? 1 : 0);
+}
+
+/** [OPS.PUSH.1] Los casos de `elegirGates` y del tope de paralelo. Cada uno con su contraparte negativa. */
+async function casosDelAmbito() {
+  const g = (script) => ({ nombre: script, script });
+  const todas = ['a', 'b', 'c', 'd', 'e'].map(g);
+  const mapa = {
+    a: { claves: ['ops|.yaml'], ms: 10 },
+    b: { claves: ['apps|.ts'], ms: 50 },
+    c: { siempre: true, ms: 5 },
+    d: { ambito: '^libs/.*\\.service\\.ts$', ms: 20 },
+    // e no está en el mapa
+  };
+  const nom = (xs) => xs.map((x) => x.script).join(',');
+  const ops = elegirGates(todas, new Set(['ops/k3s/x.yaml', 'docs/x.md']), mapa);
+  const svc = elegirGates(todas, new Set(['libs/f/a.service.ts']), mapa);
+  const ctl = elegirGates(todas, new Set(['libs/f/a.controller.ts']), mapa);
+  const scr = elegirGates(todas, new Set(['scripts/check-x.js']), mapa);
+  const sinMapa = elegirGates(todas, new Set(['ops/k3s/x.yaml']), null);
+  const docs = elegirGates(todas, new Set(['docs/x.md', 'ops/prod/Caddyfile', 'apps/ñandú.ts']), mapa);
+  const app = elegirGates(todas, new Set(['apps/view/x.ts']), mapa);
+  // tope de paralelo: con 2, nunca hay más de 2 vivas, y vuelven todas en su orden
+  const os = require('os');
+  const fsx = require('fs');
+  const d2 = fsx.mkdtempSync(path.join(os.tmpdir(), 'gate-push-par-'));
+  const marca = path.join(d2, 'vivas');
+  const lenta = (n) => {
+    const ruta = path.join(d2, `l${n}.js`);
+    fsx.writeFileSync(ruta, `const fs=require('fs');fs.appendFileSync(${JSON.stringify(marca)},'+');setTimeout(()=>{fs.appendFileSync(${JSON.stringify(marca)},'-');console.log('ok ${n}')},300);`);
+    return { nombre: `l${n}`, script: `l${n}.js`, ruta };
+  };
+  const par = await correrConTope([1, 2, 3, 4, 5].map(lenta), 2);
+  const traza = fsx.readFileSync(marca, 'utf8');
+  let vivas = 0;
+  let pico = 0;
+  for (const ch of traza) { vivas += ch === '+' ? 1 : -1; pico = Math.max(pico, vivas); }
+  fsx.rmSync(d2, { recursive: true, force: true });
+  return [
+    ['ámbito: un push de ops corre la que lee ops, la «siempre» y la que no está medida', nom(ops.correr) === 'e,c,a'.split(',').sort((x, y) => (mapa[y] ? mapa[y].ms : 1e9) - (mapa[x] ? mapa[x].ms : 1e9)).join(',')],
+    ['ámbito: y salta la que sólo lee apps .ts y la declarada de servicios', nom(ops.saltadas) === 'b,d'],
+    ['ámbito: un .service.ts corre la declarada', svc.correr.some((x) => x.script === 'd')],
+    ['ámbito: un .controller.ts NO corre la declarada de servicios (negativa)', !ctl.correr.some((x) => x.script === 'd')],
+    ['ámbito: tocar scripts/ corre todas', scr.correr.length === 5],
+    ['ámbito: sin JSON corren todas', sinMapa.correr.length === 5],
+    ['ámbito: docs, un archivo sin extensión y una ruta con acento no los culpa ninguna', docs.correr.length === 0 && docs.revisables.length === 0],
+    ['ámbito: un .ts de apps corre la que lee apps .ts (negativa de la de arriba)', app.correr.some((x) => x.script === 'b')],
+    ['ámbito: las lentas primero', nom(app.correr) === 'e,b,c'],
+    ['paralelo: con tope 2 nunca hay más de 2 vivas', pico === 2],
+    ['paralelo: vuelven las 5, cada una en su lugar', par.length === 5 && par.every((r, k) => r && r.gate.nombre === `l${k + 1}` && !r.rojo)],
+  ];
 }
 
 if (process.argv.includes('--self-test')) {

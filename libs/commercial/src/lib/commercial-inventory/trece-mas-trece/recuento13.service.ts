@@ -40,7 +40,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
-import { InventoryCountService, SIN_EQUIVALENCIA, sinEquivalenciaPendiente } from '../inventory-count.service';
+import { InventoryCountService, SIN_EQUIVALENCIA, TOPE_CANTIDAD_CONTADA, sinEquivalenciaPendiente } from '../inventory-count.service';
 import { costosDelInventario } from '../costo-del-inventario';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
 import { repetir } from './repeticion';
@@ -50,6 +50,8 @@ import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConEx
 import { METODO_13_13 } from './metodo';
 import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
+// `[ICR.R1.1b]` La unidad del recuento: el mismo rótulo de Kepler y el mismo factor verificado que el conteo.
+import { enLaUnidadDelProducto, factorVerificadoSiHayEscalera, type SelloDeUnidad } from '../presentaciones/presentaciones.lectura';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -196,6 +198,12 @@ export interface Firma13 {
   capitan: string | null;
 }
 
+/** `[ICR.R2a]` Una unidad en que se puede recontar: cuántas de la nativa trae. */
+export interface UnidadDeRecuento {
+  unidad: string;
+  factor: number;
+}
+
 /** Lo que la pantalla del recontador muestra de una tarea. ⛔ Sin cantidades de nadie. */
 export interface TareaCiega13 {
   tarea_id: string;
@@ -206,7 +214,19 @@ export interface TareaCiega13 {
    * `unidad` (`[ICR.13+13.O6.C3]`): la del renglón del libro, en la que se pide el número. No es un secreto —es la
    * unidad, no la cantidad— y sin ella la pantalla preguntaría «¿cuántas?» sin decir de qué.
    */
-  producto: { item_id: string; product_id: string | null; sku: string | null; nombre: string | null; unidad: string | null } | null;
+  producto: {
+    item_id: string;
+    product_id: string | null;
+    sku: string | null;
+    nombre: string | null;
+    unidad: string | null;
+    /**
+     * ⭐ `[ICR.R2a]` Las unidades en que se puede recontar, cada una con el factor que el servidor va a aplicar (la
+     * nativa primero, con 1). Sólo las que tienen factor verificado: otra unidad se rechazaría (`UNIDAD_SIN_EQUIVALENCIA`).
+     * No es un secreto: es la unidad y su equivalencia, nunca una cantidad (sigue ciega).
+     */
+    unidades: UnidadDeRecuento[];
+  } | null;
   anaquel: { id: string; codigo: string | null } | null;
   nivel: { id: string; codigo: string | null } | null;
   /** Dirigido y tercer conteo: los anaqueles donde alguien anotó el producto (ahí se recuenta). */
@@ -274,6 +294,14 @@ export interface HacerRecuento13Dto {
   encontrado?: number;
   /** Barrido: lo que viste en el anaquel, nivel por nivel. */
   vistos?: { bin_id: string; product_id: string; cantidad: number }[];
+  /**
+   * `[ICR.R1.1b]` En qué unidad se contó `cantidad` o `encontrado` (rótulo de Kepler: `CJA`, `PAQ`…; `CAJA` se lleva
+   * a `CJA`). Sin ella, la cantidad es de la unidad del producto, como antes. Con ella, el servidor la convierte con
+   * el factor VERIFICADO y guarda la unidad, el factor y su origen; sin factor verificado la rechaza
+   * (`UNIDAD_SIN_EQUIVALENCIA`): un recuento alimenta al motor y no puede quedar en una unidad que nadie sabe leer.
+   * No aplica al barrido (`vistos`), que se anota en la unidad del producto.
+   */
+  unidad?: string;
 }
 
 export interface Hecho13 {
@@ -461,7 +489,7 @@ async function reglaDelContador(trx: Knex.Transaction): Promise<string> {
   return contadorPuedeRecontar(rows?.[0]?.hay === true);
 }
 /** Los rechazos que son un dato mal escrito (400), no un conflicto con el estado del folio (409). */
-const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO', 'MOTIVO_REQUERIDO']);
+const DE_DATO = new Set(['CANTIDAD_INVALIDA', 'NIVEL_DESCONOCIDO', 'MOTIVO_REQUERIDO', 'UNIDAD_SIN_EQUIVALENCIA', 'CANTIDAD_SOBRE_EL_TOPE']);
 
 function rechazoHttp(codigo: string, detalle?: string): Error {
   const cuerpo = { code: codigo, message: MENSAJES[codigo] ?? detalle ?? codigo };
@@ -514,9 +542,38 @@ export class Recuento13Service {
    * (la pantalla lo declara; nunca la inventa).
    */
   private async unidadNativa(trx: Knex.Transaction, productId: string | null, sku: string | null, warehouseId: string | null): Promise<string | null> {
-    if (!this.conteo) return null;
-    const u = await trx.transaction((sp) => this.conteo!.unidadesDeConteo(sp as never, productId, sku, warehouseId)).catch(() => null);
-    return u?.nativa?.unit ?? null;
+    return (await this.unidadesDeLaTarea(trx, productId, sku, warehouseId, false)).nativa;
+  }
+
+  /**
+   * ⭐ `[ICR.R2a]` La nativa y las unidades en que se puede recontar, con el MISMO factor que `hacer` va a aplicar
+   * (`factorVerificadoSiHayEscalera`, la pieza de R1d): lo que la pantalla dice «= 48 piezas» es lo que se guarda.
+   * Una unidad sin factor verificado no se ofrece. En su punto de guardado: si la lectura falla, la nativa sale null y
+   * la lista vacía (la pantalla lo declara; nunca inventa una unidad).
+   */
+  private async unidadesDeLaTarea(
+    trx: Knex.Transaction,
+    productId: string | null,
+    sku: string | null,
+    warehouseId: string | null,
+    conOtras = true,
+  ): Promise<{ nativa: string | null; unidades: UnidadDeRecuento[] }> {
+    if (!this.conteo) return { nativa: null, unidades: [] };
+    return trx
+      .transaction(async (sp) => {
+        const u = await this.conteo!.unidadesDeConteo(sp as never, productId, sku, warehouseId);
+        const nativa = u?.nativa?.unit ?? null;
+        if (!nativa) return { nativa: null, unidades: [] };
+        const unidades: UnidadDeRecuento[] = [{ unidad: nativa, factor: 1 }];
+        if (!conOtras || !productId) return { nativa, unidades };
+        for (const o of u.opciones) {
+          if (!o.unit || o.es_nativa || unidades.some((x) => x.unidad === o.unit)) continue;
+          const r = await factorVerificadoSiHayEscalera(sp, productId, o.unit);
+          if (r?.verificado && r.factor > 0 && r.factor !== 1) unidades.push({ unidad: o.unit, factor: r.factor });
+        }
+        return { nativa, unidades };
+      })
+      .catch(() => ({ nativa: null, unidades: [] }));
   }
 
   // ── Recontador y supervisor ───────────────────────────────────────────────────────────────────────────────
@@ -659,7 +716,7 @@ export class Recuento13Service {
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, true);
       await candado13(trx, countId);
-      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id');
+      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id', 'product_id');
       if (!fila || !TOMABLES.includes(fila.list)) throw new NotFoundException('Esa tarea no existe en este folio.');
       // `[ICR.13+13.O4]` El motor puede cancelar una tarea que alguien trae tomada (el 2.º error de una muestra cancela
       // lo que faltaba de ella). Se dice con su código: la pantalla la retira y pide la siguiente. Antes contestaba
@@ -680,9 +737,9 @@ export class Recuento13Service {
       const tipo = fila.list as TipoTarea;
       try {
         if (tipo === 'busqueda') {
-          const n = numero(dto.encontrado, 'encontrado');
+          const { n, sello } = await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.encontrado, 'encontrado'), dto.unidad);
           r.folio.buscar(uid, idModelo, n);
-          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
+          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello });
         } else if (tipo === 'barrido') {
           const vistos = this.vistosDelBarrido(dto.vistos, fila.aisle_id, a.anaquelDeNivel, l.items);
           r.folio.barrer(uid, idModelo, vistos.map((v) => ({ nivel: v.bin_id, sku: v.item_id, cantidad: v.cantidad })));
@@ -705,7 +762,9 @@ export class Recuento13Service {
               })),
             );
         } else {
-          let n = numero(dto.cantidad, 'cantidad');
+          const convertida = await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto.cantidad, 'cantidad'), dto.unidad);
+          const sello = convertida.sello;
+          let n = convertida.n;
           // `[ICR.13+13.TIENDA]` Lo que se anotó es la tienda; la bodega (precaptura) se suma aquí.
           if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) {
             const tienda = n;
@@ -714,7 +773,7 @@ export class Recuento13Service {
             this.logger.log(`[ICR.13+13.TIENDA] folio ${countId}: tercer conteo ${tareaId} = tienda ${tienda} + bodega ${bodega} = ${n}.`);
           }
           r.folio.recontar(uid, idModelo, n, a.minuto(ahora));
-          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n });
+          await trx('commercial.inventory_count_recounts').where({ id: tareaId }).update({ ...hecha, quantity: n, ...sello });
         }
       } catch (e) {
         if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
@@ -734,6 +793,29 @@ export class Recuento13Service {
       const siguiente = await this.siguienteEn(trx, countId, uid);
       return { hecho: { tarea_id: tareaId, tipo }, motor, siguiente };
     });
+  }
+
+  /**
+   * ⭐ `[ICR.R1.1b]` Lo tecleado en un recuento, en la unidad del producto (`enLaUnidadDelProducto`, la misma pieza
+   * del factor verificado que `submitCount`). Sin factor verificado se rechaza y se dice cuál unidad: un recuento
+   * alimenta al motor y no puede quedar en una unidad que nadie sabe leer.
+   */
+  private async recontadoEnLaUnidadDelProducto(
+    trx: Knex.Transaction,
+    productId: string | null | undefined,
+    tecleado: number,
+    unidad: unknown,
+  ): Promise<{ n: number; sello: SelloDeUnidad | Record<string, never> }> {
+    const r = await enLaUnidadDelProducto(trx, productId, tecleado, unidad);
+    if (!r.ok)
+      throw rechazoHttp('UNIDAD_SIN_EQUIVALENCIA', `No se sabe cuántas piezas trae ${r.unidad} de este producto. Recuéntalo en la unidad del producto.`);
+    // ⛔ `[ICR.R2a]` El tope mira lo CONVERTIDO, como en el conteo (`[ICR.M47]`): 1,000,000 cajas × 18 pasaba el tope
+    // de lo tecleado y entraba 18 millones. Con unidades en el recuento, el mismo agujero se abría aquí.
+    if (r.n > TOPE_CANTIDAD_CONTADA) {
+      const cuenta = r.sello ? `${tecleado} ${r.sello.qty_unit} × ${r.sello.qty_factor} = ${r.n}` : String(r.n);
+      throw rechazoHttp('CANTIDAD_SOBRE_EL_TOPE', `${cuenta}: pasa del tope de ${TOPE_CANTIDAD_CONTADA.toLocaleString('es-MX')}. Revisa el número.`);
+    }
+    return { n: r.n, sello: r.sello ?? {} };
   }
 
   /**
@@ -1178,7 +1260,6 @@ export class Recuento13Service {
       const { rows: renglones } = (await trx.raw(
         `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
                 NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
-                COALESCE(p.nombre, p.description) AS descripcion,
                 ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia,
                 -- [O15.1] La misma clave que lee el ajuste (ajuste-kepler): sin ella, Kepler no recibe el renglón.
                 COALESCE(btrim(COALESCE(p.sku, i.product_sku)), '') = '' AS sin_clave
@@ -1186,7 +1267,7 @@ export class Recuento13Service {
            LEFT JOIN catalog.products p ON p.id = i.product_id
           WHERE i.count_id = ?`,
         [countId],
-      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; descripcion: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
       const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
       const empaque = new Map<string, { dos: number | null; tres: number | null }>();
       const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
@@ -1225,7 +1306,7 @@ export class Recuento13Service {
         const e = x.product_id ? empaque.get(x.product_id) : undefined;
         const d = decidirAlCierre({
           kepler, modelo, sin_equivalencia: x.sin_equivalencia === true, sin_clave: x.sin_clave === true,
-          factores: factoresDeEmpaque(x.descripcion, e?.dos ?? null, e?.tres ?? null),
+          factores: factoresDeEmpaque(e?.dos ?? null, e?.tres ?? null),
           vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
         }, modo);
         porClase[d.clase] = (porClase[d.clase] ?? 0) + 1;
@@ -1543,9 +1624,10 @@ export class Recuento13Service {
     const tipo = f['list'] as TipoTarea;
     // `[ICR.13+13.O6.C3]` La unidad en que se pide el número: la NATIVA (la del teórico y del primer conteo), con el
     // mismo resolvedor que el conteo. `unit_label` del renglón no sirve: en un folio total se guarda NULL.
-    const unidad = f['item_id']
-      ? await this.unidadNativa(trx, (f['product_id'] as string) ?? null, (f['product_sku'] as string) ?? null, (f['warehouse_id'] as string) ?? null)
-      : null;
+    // `[ICR.R2a]` Y las demás unidades en que se puede recontar, con el factor que `hacer` va a aplicar.
+    const { nativa: unidad, unidades } = f['item_id']
+      ? await this.unidadesDeLaTarea(trx, (f['product_id'] as string) ?? null, (f['product_sku'] as string) ?? null, (f['warehouse_id'] as string) ?? null)
+      : { nativa: null, unidades: [] as UnidadDeRecuento[] };
     const porProducto = tipo === 'dirigido' || tipo === 'tercer_conteo' || tipo === 'busqueda';
     const donde =
       porProducto && f['item_id']
@@ -1619,6 +1701,7 @@ export class Recuento13Service {
             sku: (f['product_sku'] as string) ?? null,
             nombre: (f['producto_nombre'] as string) ?? null,
             unidad,
+            unidades,
           }
         : null,
       anaquel: f['aisle_id'] ? { id: String(f['aisle_id']), codigo: (f['anaquel_codigo'] as string) ?? null } : null,

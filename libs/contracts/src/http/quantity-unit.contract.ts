@@ -121,3 +121,47 @@ export const QTY_UNIT_COLUMNS = ['qty_unit', 'qty_factor', 'qty_factor_source'] 
 export function tieneUnidadDeclarada(q: Partial<QuantityUnitStamp> | null | undefined): boolean {
   return !!q && typeof q.qty_unit === 'string' && q.qty_unit.trim().length > 0;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[ICR.R1.1]` LA UNIDAD QUE ESCRIBE UNA PERSONA, llevada al rótulo de Kepler — en la ENTRADA
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * ⭐ Los rótulos que una PERSONA escribió en un conteo y que Kepler no usa, con el rótulo de Kepler
+ * que significan. Sólo los MEDIDOS, no los imaginables.
+ *
+ * Testigo (prod, 2026-12-10): la escalera de Kepler (`analytics.v_kepler_unit_ladder`, todas las
+ * sucursales) usa 12 rótulos — PAQ, CJA, PZA, KG, BTO, 500, 250, SER, CUB, 400, 2KG, IND. En la
+ * bitácora del conteo aparecieron 7 que no son ninguno de ésos, todos tecleados en el campo libre
+ * «Otra unidad» (folios 16, 23 y 27): CAJA 20 (las 20 sin equivalencia), KGS 12, PAQUETE 3, PZ 1,
+ * KILOS 1, BOLSA 1 y BLT 1. Ninguno de los cinco de abajo choca con un rótulo de Kepler.
+ *
+ * ⛔ BOLSA y BLT **no** están: nada dice qué rótulo de Kepler son (BTO podría ser bulto o bolsa).
+ * Una equivalencia que no se puede probar es inventar la unidad, que es el pecado de ADR-056.
+ *
+ * ⛔ Se aplica a lo que ENTRA, nunca a lo guardado: una fila vieja con `CAJA` se queda con `CAJA`.
+ */
+export const SINONIMOS_DE_UNIDAD: Readonly<Record<string, string>> = Object.freeze({
+  KGS: 'KG',
+  KILOS: 'KG',
+  CAJA: 'CJA',
+  PAQUETE: 'PAQ',
+  PZ: 'PZA',
+});
+
+/** `' caja '` → `CJA` · `'kgs'` → `KG` · `'Paq'` → `PAQ` · `'BOLSA'` → `BOLSA` · vacío → `null`. Puro. */
+export function rotuloDeKepler(u: unknown): string | null {
+  const s = String(u ?? '').trim().toUpperCase();
+  if (!s) return null;
+  return SINONIMOS_DE_UNIDAD[s] ?? s;
+}
+
+/**
+ * `500`, `250`, `400`, `2KG` son el GRAMAJE de una bolsa que Kepler guarda donde va la unidad
+ * (`docs/UNIDADES_DE_MEDIDA.md` §7 regla 6): son rótulos de Kepler, pero no una unidad que alguien
+ * elija para contar. Puro.
+ */
+export function esGramajeDeKepler(u: unknown): boolean {
+  const s = rotuloDeKepler(u);
+  return !!s && /^[\d.]+(KG|G|GR)?$/.test(s);
+}

@@ -22,11 +22,19 @@ import type { ComprobacionEnLaCola } from '@megadulces/contracts';
 import { lineaDelGasto, pideGenerarOtraVez, puedeEscribirseYa } from '../pages/esperan-kepler.ayudas';
 import { RouterLink } from '@angular/router';
 import { ESTADO_DEL_PASO_TEXTO, pasoActual, rutaDelVale, type EstadoDelPaso, type SeccionDelPaso } from './ruta-del-vale';
+import { botonDeCancelacion, lineaDeCancelacion } from './cancelacion-solicitud.ayudas';
 
 /** Qué se puede hacer con el vale desde acá. Lo decide la PÁGINA, no este visor. */
 export type AccionVale = 'aprobar' | 'comprobar' | 'rechazar' | 'pedir_reapertura'
   /** `[GX.87]` Sumar evidencia con su porqué. NO es una decisión: no va al pie ni lo mueve. */
-  | 'agregar_evidencia';
+  | 'agregar_evidencia'
+  /** `[PGP.122.23]` Cancelar la solicitud (o pedirlo). Lo ofrece «Mis gastos»; si se pinta lo dice `vale.cancelacion`. */
+  | 'cancelar_solicitud'
+  /**
+   * `[PGP.122.23]` DS76: quien autoriza cancela, junto a «Rechazar» (rechazar es «no procede, corrígelo»; esto, «ya no se
+   * quiere»). Lo ofrece Aprobación sólo en la solicitud de la Suite sin firmar; emite `cancelarSolicitud`.
+   */
+  | 'cancelar_como_autoriza';
 
 /**
  * `[GX.30]` Lo que viaja al aprobar. **No es sólo el vale**: quien firma puede decir que
@@ -426,6 +434,11 @@ type DocDelExpediente = DocEvidencia;
               <button pButton type="button" class="p-button-outlined" [loading]="ocupado()" [disabled]="ocupado()"
                       (click)="pedirReapertura.emit(p)">Pedir que lo reabran</button>
             } @else {
+              @if (acciones().includes('cancelar_como_autoriza')) {
+                <!-- [PGP.122.23] DS76: «ya no se quiere» no es un rechazo. Destructiva: texto rojo; el diálogo pide el motivo. -->
+                <button pButton type="button" class="p-button-text p-button-danger" [disabled]="ocupado()"
+                        (click)="cancelarSolicitud.emit(p)"><i class="pi pi-ban" aria-hidden="true"></i>&nbsp;Cancelar solicitud…</button>
+              }
               <button pButton type="button" class="p-button-text" [disabled]="ocupado()"
                       (click)="rechazar.emit(p)">Rechazar</button>
               @if (acciones().includes('aprobar')) {
@@ -452,7 +465,15 @@ type DocDelExpediente = DocEvidencia;
                trámite terminado. -->
           <!-- [PGP.123] G-AUD.2 (2026-11-23): la frase salía a todo vale sin acciones para quien mira, también al que espera
                firma (medido: el solicitante leía «ya se resolvió» de un vale que nadie había firmado). Ahora dice a qué espera. -->
-          <p class="ap-faint vp-cerrado">{{ queEspera() }}</p>
+          <!-- [PGP.122.23] La cancelada ya no espera nada: lo dice su línea, no «se rechazó». -->
+          @if (!p.cancelacion?.cancelada) { <p class="ap-faint vp-cerrado">{{ queEspera() }}</p> }
+          <!-- [PGP.122.23] Quien pidió el gasto cancela su solicitud (o pide que la cancelen). Destructiva: texto rojo, sola,
+               y el diálogo pide el motivo antes de hacer nada. La pedida o la negada se dicen en una línea. -->
+          @if (lineaCancelacion(); as lc) { <p class="ap-faint vp-cerrado" [class.vp-can-neg]="lc.negada">{{ lc.texto }}</p> }
+          @if (botonCancelacion(); as b) {
+            <button pButton type="button" class="p-button-sm p-button-text p-button-danger vp-can-b" [disabled]="ocupado()"
+                    (click)="cancelarSolicitud.emit(p)"><i class="pi pi-ban" aria-hidden="true"></i>&nbsp;{{ b }}…</button>
+          }
         }
         </div>
       </div>
@@ -471,6 +492,10 @@ type DocDelExpediente = DocEvidencia;
   .vp-cancelar-l { font-weight: 600; color: var(--fg-1); }
   .vp-err { margin: 0; font-size: var(--fs-sm); color: var(--bad-soft-fg); }
   .vp-cancelar-b { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+  /* [PGP.122.23] La negada se lee con peso (no pide nada: sin rojo); el botón, a la izquierda y aparte. */
+  .vp-can-neg { color: var(--fg-1); }
+  .vp-can-b { align-self: flex-start; }
+  .vp-cerrado + .vp-cerrado { padding-top: 0; }
   /* [PGP.123] G.UI.5: el tono del gasto, además de su texto (los -soft-fg pasan AA como texto). */
   .vp-kep-t.ok { color: var(--ok-soft-fg); }
   .vp-kep-t.warn { color: var(--warn-soft-fg); }
@@ -833,13 +858,21 @@ export class ValeGastoPeekComponent {
   readonly pedirReapertura = output<ValeGasto>();
   /** `[GX.87]` Sumar evidencia. La página abre el diálogo y vuelve a pedir el detalle. */
   readonly agregarEvidencia = output<ValeGasto>();
+  /** `[PGP.122.23]` Cancelar la solicitud. La página abre el diálogo del motivo y vuelve a pedir la lista. */
+  readonly cancelarSolicitud = output<ValeGasto>();
 
   /**
    * `[GX.87]` Las acciones que DECIDEN sobre el vale (las del pie). Agregar evidencia no
    * cuenta: sin este filtro, un vale que sólo ofrece «Agregar evidencia» pintaba el pie de
-   * decisión con un «Rechazar» que nadie le ofreció.
+   * decisión con un «Rechazar» que nadie le ofreció. `[PGP.122.23]` Cancelar la solicitud tampoco: es de quien la pidió. Y
+   * la de quien autoriza (DS76) acompaña a una decisión, no la abre: sola, el pie pintaría un «Rechazar» que nadie ofreció.
    */
-  readonly decisiones = computed(() => this.acciones().filter((a) => a !== 'agregar_evidencia'));
+  readonly decisiones = computed(() => this.acciones().filter((a) => a !== 'agregar_evidencia' && a !== 'cancelar_solicitud' && a !== 'cancelar_como_autoriza'));
+  /** `[PGP.122.23]` Lo que se dice de la cancelación y el botón, sólo donde la página la ofrece. */
+  readonly lineaCancelacion = computed(() =>
+    (this.acciones().includes('cancelar_solicitud') ? lineaDeCancelacion(this.vale()?.cancelacion) : null));
+  readonly botonCancelacion = computed(() =>
+    (this.acciones().includes('cancelar_solicitud') ? botonDeCancelacion(this.vale()?.cancelacion) : null));
   readonly puedeAgregarEvidencia = computed(() =>
     this.acciones().includes('agregar_evidencia') && aceptaEvidenciaAdicional(this.vale()?.status));
 

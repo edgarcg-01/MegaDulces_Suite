@@ -1,32 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 94 KB, 1073 líneas, 20 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_COMPROBACION_DE_GASTO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_COMPROBACION_DE_GASTO.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 32 | 68 | 3 | Fase PGP · Anexo G — La comprobación del gasto (X-A-10) se escribe desde la Suite |
-| 69 | 78 | 1 | 1. El pedido, literal |
-| 79 | 118 | 3 | 2. Qué es comprobar hoy (medido) |
-| 119 | 279 | 11 | 3. Qué escribe un X-A-10 dentro de Kepler (las 9 escrituras) |
-| 280 | 296 | 1 | 4. Lo que Kepler no cuida y la Suite sí |
-| 297 | 394 | 6 | 5. El diseño |
-| 395 | 414 | 1 | 6. Alcance v1 y lo que no entra |
-| 415 | 421 | 1 | 7. El orden de construcción, de abajo hacia arriba |
-| 422 | 441 | 2 | 8. Plan por capas (`[PGP.123]`) |
-| 442 | 454 | 1 | 9. Pruebas (cada compuerta con su prueba negativa) |
-| 455 | 481 | 6 | 10. Decisiones |
-| 482 | 504 | 1 | 11. Riesgos y NO MEDIDO |
-| 505 | 517 | 1 | 12. Hallazgos fuera de alcance, con su dueño |
-| 518 | 559 | 10 | 13. Construcción — lo que ya está y lo que es de Edgar |
-| 560 | 908 | 31 | 14. La interfaz de la comprobación — prueba visual (2026-11-15) |
-| 909 | 941 | 3 | 15. El primer gasto escrito por la Suite (2026-11-20) |
-| 942 | 981 | 4 | 16. «Generar gasto»: una persona lo genera con un clic (G.14, 2026-11-21) |
-| 982 | 1015 | 3 | 17. Mis gastos: el folio de la comprobación con su columna (G.15, 2026-11-21) |
-| 1016 | 1040 | 2 | 18. En prod, en las 9, y «Ya lo comparé · Generar» (G.16, 2026-11-21) |
-| 1041 | 1105 | 4 | 19. El sexto paso: ¿ya salió el dinero? (G-PAG.1, 2026-11-30) |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo G — La comprobación del gasto (X-A-10) se escribe desde la Suite

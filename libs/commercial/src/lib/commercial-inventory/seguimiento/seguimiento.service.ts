@@ -1,0 +1,682 @@
+/**
+ * `[ICR.SEG.3]` **La API del seguimiento después del inventario** (C2).
+ *
+ * Dos puertas sobre la misma lista (`commercial.inventory_count_followups` y sus recuentos):
+ *  · **Prevención** (`COMMERCIAL_PREVENTION_VER` para ver, `..._GESTIONAR` para actuar): la bandeja de listas, la tabla
+ *    de una lista ordenada por el valor de la diferencia, la ficha de un producto, sembrar la lista de un folio que
+ *    cerró antes de que existiera (La Piedad Abastos) y designar a las 1 o 2 personas de la sucursal.
+ *  · **La sucursal** (la persona designada; la llave es la designación, como en el 13+13): sus tareas, a ciegas, y la
+ *    captura del recuento.
+ *
+ * ⛔⛔ **Toda unidad, caja y existencia sale del ODS** (Edgar, 2026-12-10: «toda unidad o caja, toda información debe
+ * salir del ODS; nuestra fuente debe ser una tabla o columna ya usada y verificada»):
+ *  · las unidades y su factor, de la ficha de Kepler de la sucursal del folio (`analytics.v_kepler_unit_ladder`, sobre
+ *    `kepler_ods.kdii`) con el testigo de costo (`factorDeLaEscalera`, la misma regla del teléfono y del conteo), sin
+ *    presentaciones ni códigos de barras, que no son del ODS. Una unidad sin factor verificado no se captura;
+ *  · lo que Kepler tenía al recontar, del libro (`analytics.v_inventory_count_book`, sobre `kepler_ods.kdil`), la
+ *    misma vista con la que el ajuste lee el libro.
+ *
+ * La regla de lectura (rectificación, veredicto, hallazgo) es pura y vive en `seguimiento.ts`.
+ */
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { Knex } from 'knex';
+import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
+import {
+  LISTA_BUSCAR,
+  LISTAS_SEGUIMIENTO,
+  leerRecuento,
+  prioridad,
+  type Hallazgo,
+  type Veredicto,
+} from './seguimiento';
+import { candado13 } from '../trece-mas-trece/reconciliador';
+import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca, type Designacion, type Siembra } from './seguimiento.db';
+
+const SEG = 'commercial.inventory_count_followups';
+const RECUENTOS = 'commercial.inventory_count_recounts';
+const VISTA = 'commercial.v_inventory_count_followup';
+const LIBRO = 'analytics.v_inventory_count_book';
+const ESCALERA = 'analytics.v_kepler_unit_ladder';
+const VIVAS = ['pendiente', 'tomada'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+const iso = (v: unknown): string | null => (v === null || v === undefined ? null : new Date(v as string).toISOString());
+const redondear = (n: number): number => Math.round(n * 1000) / 1000;
+const conflicto = (code: string, message: string) => new ConflictException({ statusCode: 409, error: 'Conflict', code, message });
+
+export interface Persona { user_id: string; name: string | null }
+
+/** Una unidad en que se puede capturar: su factor a la unidad base de Kepler, verificado en el ODS. */
+export interface FollowUpUnit { unit: string; factor: number; native: boolean }
+
+export interface FollowUpListSummary {
+  followup_id: string;
+  count_id: string;
+  folio: string;
+  warehouse_id: string;
+  warehouse: string | null;
+  status: 'abierta' | 'terminada';
+  close_reason: string | null;
+  due_at: string;
+  expired: boolean;
+  assignees: Persona[];
+  products: { search: number; recount: number };
+  tasks: { pending: number; taken: number; done: number; cancelled: number };
+  /** De lo hecho: cuántos cuadran con Kepler al recontar, cuántos no y en cuántos no se pudo leer Kepler. */
+  done: { matches: number; mismatches: number; not_measured: number };
+}
+
+export interface FollowUpInbox {
+  lists: FollowUpListSummary[];
+  /** Folios del 13+13 cerrados con su clase de cierre y sin lista: Prevención puede sembrarlos. */
+  unseeded: { count_id: string; folio: string; warehouse: string | null; reconciled_at: string | null; is_test: boolean }[];
+}
+
+export interface FollowUpRecount {
+  /** En la unidad base de Kepler. */
+  quantity: number;
+  /** Lo que tecleó la persona, en su unidad. */
+  typed_quantity: number | null;
+  unit: string | null;
+  unit_factor: number | null;
+  unit_factor_source: string | null;
+  found_bin: string | null;
+  counted_by: Persona;
+  counted_at: string | null;
+  /** Lo que Kepler tenía al capturar, en la unidad base. `null` = no se pudo leer. */
+  kepler_at_recount: number | null;
+  kepler_read_at: string | null;
+}
+
+export interface FollowUpRow {
+  task_id: string;
+  item_id: string;
+  product_id: string | null;
+  sku: string | null;
+  name: string | null;
+  abc_class: string | null;
+  kind: 'buscar' | 'recontar';
+  close_class: string | null;
+  follow_up_group: string;
+  /** La unidad base de la ficha de Kepler de la sucursal (la del teórico); `null` si la sucursal no tiene ficha. */
+  unit_base: string | null;
+  /** Las unidades de la ficha con factor verificado (ODS): de ahí sale la «UxC». */
+  units: FollowUpUnit[];
+  /** Kepler al corte (el teórico), en la unidad base. */
+  expected_qty: number | null;
+  /** Lo que contó el inventario, en la unidad base. */
+  counted_qty: number | null;
+  counted_source: string | null;
+  variance_qty: number | null;
+  /** Costo unitario sin IVA congelado al cierre. */
+  unit_cost: number | null;
+  /** Valor de la diferencia del inventario, sin IVA. `null` = no se pudo medir (entra primero). */
+  variance_value: number | null;
+  status: string;
+  owner: Persona | null;
+  map_bins: string[];
+  counted_bins: string[];
+  recount: FollowUpRecount | null;
+  verdict: Veredicto | null;
+  /** Recuento menos Kepler al recontar, en la unidad base: lo que se escribiría en Kepler. */
+  rectification: number | null;
+  /** La rectificación a costo, sin IVA. `null` si no hay costo o no hay rectificación. */
+  rectification_value: number | null;
+  finding: Hallazgo | null;
+  cancel_reason: string | null;
+}
+
+export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
+
+export interface FollowUpItem {
+  row: FollowUpRow;
+  counted_by: Persona[];
+  excluded: Persona[];
+  /** La bitácora de la tarea: quién la sembró, movió o contó, renglón por renglón. */
+  history: string[];
+}
+
+/** Una tarea de la sucursal: a ciegas, sin el teórico ni lo que contó el inventario. */
+export interface MyFollowUpTask {
+  task_id: string;
+  count_id: string;
+  folio: string;
+  warehouse: string | null;
+  kind: 'buscar' | 'recontar';
+  sku: string | null;
+  name: string | null;
+  /** Dónde dice el mapa que está (no es una cantidad). */
+  map_bins: string[];
+  unit_base: string | null;
+  units: FollowUpUnit[];
+  due_at: string;
+}
+
+export interface CountFollowUpTaskDto {
+  /** Cuántas encontraste, en `unit` (0 si no apareció). */
+  quantity?: number;
+  /** La unidad en que contaste; sin ella, la unidad base de Kepler. Sólo las de la ficha con factor verificado. */
+  unit?: string;
+  /** El código de la ubicación donde lo encontraste (opcional). */
+  bin_code?: string;
+}
+
+export interface CountedFollowUpTask {
+  done: { task_id: string; quantity: number; unit: string; unit_factor: number; repeated: boolean };
+  list: { status: 'abierta' | 'terminada'; close_reason: string | null };
+  next: MyFollowUpTask | null;
+}
+
+export interface AssignFollowUpDto { user_ids?: string[]; reason?: string }
+
+/**
+ * `[ICR.SEG.4]` Una persona que Prevención puede designar. Todas las internas activas, en este orden: las ya designadas,
+ * las de la sucursal del folio y las del equipo del inventario; las demás, por nombre (se busca).
+ */
+export interface FollowUpCandidate {
+  user_id: string;
+  name: string | null;
+  assigned: boolean;
+  /** Su almacén es el del folio. */
+  same_branch: boolean;
+  /** Estuvo asignada al folio del inventario. */
+  in_count: boolean;
+  /** De las tareas vivas de la lista, cuántas no puede recontar porque las contó en el inventario. */
+  excluded_tasks: number;
+}
+
+/** Las filas de la escalera de Kepler que pide `unidadesDelProducto`. */
+type FilaDeEscalera = Parameters<typeof unidadesDelProducto>[3][number];
+
+@Injectable()
+export class SeguimientoService {
+  private readonly logger = new Logger(SeguimientoService.name);
+
+  constructor(
+    private readonly tk: TenantKnexService,
+    private readonly tenantCtx: TenantContextService,
+  ) {}
+
+  private userId(): string {
+    const uid = this.tenantCtx.get()?.userId;
+    if (!uid) throw new ForbiddenException('Sesión sin usuario.');
+    return uid;
+  }
+
+  private folioId(countId: string): string {
+    if (!UUID.test(countId ?? '')) throw new BadRequestException('count_id inválido');
+    return countId;
+  }
+
+  // ── Lo que viene del ODS ─────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Las unidades de cada SKU según la ficha de Kepler de `sucursal`, con su factor verificado por el costo. Una sola
+   * lectura de la escalera para todos los SKU. Un SKU sin ficha en esa sucursal no tiene unidades: no se inventan.
+   */
+  private async unidadesDelODS(trx: Knex.Transaction, skus: readonly (string | null)[], sucursal: string | null): Promise<Map<string, { base: string | null; unidades: FollowUpUnit[] }>> {
+    const res = new Map<string, { base: string | null; unidades: FollowUpUnit[] }>();
+    const claves = [...new Set(skus.map((s) => String(s ?? '').trim()).filter(Boolean))];
+    if (!claves.length || !sucursal) return res;
+    const { rows: hay } = await trx.raw(`SELECT to_regclass(?) IS NOT NULL AS hay`, [ESCALERA]);
+    if (hay?.[0]?.hay !== true) return res;
+    const { rows } = (await trx.raw(
+      `SELECT sku, sucursal, u1_label, u2_label, u3_label, f2_cap, f3_cap, f2_costo, f3_costo FROM ${ESCALERA} WHERE sku = ANY(?::text[])`,
+      [claves],
+    )) as { rows: (FilaDeEscalera & { sku: string })[] };
+    const porSku = new Map<string, FilaDeEscalera[]>();
+    for (const r of rows) porSku.set(r.sku, [...(porSku.get(r.sku) ?? []), r]);
+    for (const sku of claves) {
+      const escalera = porSku.get(sku) ?? [];
+      // Sólo la ficha (ODS): sin códigos, sin el catálogo y sin presentaciones.
+      const { units_available } = unidadesDelProducto([], null, [], escalera, sucursal);
+      const conFactor = units_available.filter((u: UnidadDelTelefono) => u.factor !== null && u.factor > 0);
+      const base = conFactor.find((u) => u.es_nativa)?.unit ?? null;
+      res.set(sku, { base, unidades: base ? conFactor.map((u) => ({ unit: u.unit, factor: Number(u.factor), native: u.es_nativa })) : [] });
+    }
+    return res;
+  }
+
+  /** La sucursal de Kepler del almacén (`warehouses.kepler_code`). */
+  private async sucursalDe(trx: Knex.Transaction, warehouseId: string): Promise<string | null> {
+    const w = (await trx('commercial.warehouses').where({ id: warehouseId }).first(trx.raw('btrim(kepler_code) AS suc'))) as { suc: string | null } | undefined;
+    return w?.suc || null;
+  }
+
+  /**
+   * Lo que Kepler tiene hoy del producto en el almacén, en la unidad base (el libro, sin piso: los negativos entran).
+   * La vista sólo trae existencias distintas de cero: sin renglón, Kepler tiene cero. `null` = no se pudo leer.
+   */
+  private async keplerAhora(trx: Knex.Transaction, warehouseId: string, productId: string | null): Promise<number | null> {
+    if (!productId) return null;
+    try {
+      return await trx.transaction(async (sp) => {
+        const { rows: hay } = await sp.raw(`SELECT to_regclass(?) IS NOT NULL AS hay`, [LIBRO]);
+        if (hay?.[0]?.hay !== true) return null;
+        const { rows } = await sp.raw(`SELECT coalesce(sum(qty_stock_units), 0)::float8 AS q FROM ${LIBRO} WHERE warehouse_id = ? AND product_id = ?`, [warehouseId, productId]);
+        return num(rows?.[0]?.q);
+      });
+    } catch (e) {
+      this.logger.error(`[ICR.SEG.3] NO MEDIDO: no se pudo leer el libro de Kepler (${warehouseId}, ${productId}): ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+  private async nombres(trx: Knex.Transaction, ids: readonly (string | null | undefined)[]): Promise<Map<string, string | null>> {
+    const unicos = [...new Set(ids.filter((x): x is string => !!x))];
+    if (!unicos.length) return new Map();
+    const filas = (await trx('identity.users').whereIn('id', unicos).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[];
+    return new Map(filas.map((u) => [u.id, u.nombre ?? u.username]));
+  }
+
+  // ── Prevención ───────────────────────────────────────────────────────────────────────────────────────────
+
+  /** La bandeja: las listas (abiertas primero, la que vence antes arriba) y los folios que se pueden sembrar. */
+  async bandeja(): Promise<FollowUpInbox> {
+    const uid = this.userId();
+    return this.tk.run(async (trx) => {
+      // Sin cron: una lista vencida termina cuando alguien la mira.
+      const vencidas = (await trx(SEG).where({ status: 'abierta' }).where('due_at', '<=', trx.raw('clock_timestamp()')).select('count_id')) as { count_id: string }[];
+      for (const v of vencidas) await terminarSiToca(trx, v.count_id, uid);
+      const lists = await this.resumenes(trx, null);
+      const { rows: unseeded } = await trx.raw(
+        `SELECT c.id::text AS count_id, c.folio, w.name AS warehouse, c.reconciled_at,
+                COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS is_test
+           FROM commercial.inventory_counts c
+           LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
+          WHERE c.status = 'reconciled' AND to_jsonb(c)->>'method' = 'trece_mas_trece'
+            AND NOT EXISTS (SELECT 1 FROM ${SEG} h WHERE h.count_id = c.id)
+            AND EXISTS (SELECT 1 FROM commercial.inventory_count_items i WHERE i.count_id = c.id AND i.close_class IS NOT NULL)
+          ORDER BY c.reconciled_at DESC NULLS LAST`,
+      );
+      return {
+        lists,
+        unseeded: (unseeded as { count_id: string; folio: string; warehouse: string | null; reconciled_at: unknown; is_test: boolean }[])
+          .map((u) => ({ ...u, reconciled_at: iso(u.reconciled_at) })),
+      };
+    });
+  }
+
+  private async resumenes(trx: Knex.Transaction, countId: string | null): Promise<FollowUpListSummary[]> {
+    const { rows } = await trx.raw(
+      `SELECT h.id::text AS followup_id, h.count_id::text AS count_id, c.folio, h.warehouse_id::text AS warehouse_id, w.name AS warehouse,
+              h.status, h.close_reason, h.due_at, (clock_timestamp() >= h.due_at) AS expired,
+              h.assignees::text[] AS assignees, h.products_search, h.products_recount,
+              count(r.id) FILTER (WHERE r.status = 'pendiente') AS pending,
+              count(r.id) FILTER (WHERE r.status = 'tomada') AS taken,
+              count(r.id) FILTER (WHERE r.status = 'hecha') AS done,
+              count(r.id) FILTER (WHERE r.status = 'cancelada') AS cancelled,
+              count(r.id) FILTER (WHERE r.status = 'hecha' AND r.book_qty IS NOT NULL AND round(r.quantity - r.book_qty, 3) = 0) AS matches,
+              count(r.id) FILTER (WHERE r.status = 'hecha' AND r.book_qty IS NOT NULL AND round(r.quantity - r.book_qty, 3) <> 0) AS mismatches,
+              count(r.id) FILTER (WHERE r.status = 'hecha' AND (r.book_qty IS NULL OR r.quantity IS NULL)) AS not_measured
+         FROM ${SEG} h
+         JOIN commercial.inventory_counts c ON c.id = h.count_id
+         LEFT JOIN commercial.warehouses w ON w.id = h.warehouse_id
+         LEFT JOIN ${RECUENTOS} r ON r.count_id = h.count_id AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
+        WHERE (?::uuid IS NULL OR h.count_id = ?::uuid)
+        GROUP BY h.id, c.folio, w.name
+        ORDER BY (h.status = 'abierta') DESC, h.due_at ASC`,
+      [countId, countId],
+    );
+    const filas = rows as Record<string, unknown>[];
+    const nombre = await this.nombres(trx, filas.flatMap((f) => (f['assignees'] as string[] | null) ?? []));
+    return filas.map((f) => ({
+      followup_id: String(f['followup_id']),
+      count_id: String(f['count_id']),
+      folio: String(f['folio']),
+      warehouse_id: String(f['warehouse_id']),
+      warehouse: (f['warehouse'] as string | null) ?? null,
+      status: f['status'] as 'abierta' | 'terminada',
+      close_reason: (f['close_reason'] as string | null) ?? null,
+      due_at: iso(f['due_at']) as string,
+      expired: f['expired'] === true,
+      assignees: ((f['assignees'] as string[] | null) ?? []).map((id) => ({ user_id: id, name: nombre.get(id) ?? null })),
+      products: { search: Number(f['products_search'] ?? 0), recount: Number(f['products_recount'] ?? 0) },
+      tasks: { pending: Number(f['pending']), taken: Number(f['taken']), done: Number(f['done']), cancelled: Number(f['cancelled']) },
+      done: { matches: Number(f['matches']), mismatches: Number(f['mismatches']), not_measured: Number(f['not_measured']) },
+    }));
+  }
+
+  /** Los renglones de la lista de un folio, con su recuento y su lectura, en orden de prioridad. */
+  private async renglones(trx: Knex.Transaction, countId: string, itemId: string | null): Promise<{ rows: FollowUpRow[]; notas: Map<string, string | null>; excluidos: Map<string, string[]>; contaron: Map<string, string[]> }> {
+    const { rows } = await trx.raw(
+      `SELECT v.item_id::text AS item_id, v.product_id::text AS product_id, v.sku, v.product_name, v.abc_class, v.close_class,
+              v.follow_up, v.follow_up_group, v.expected_qty::float8 AS expected_qty, v.counted_qty::float8 AS counted_qty,
+              v.counted_source, v.variance_qty::float8 AS variance_qty, v.unit_cost::float8 AS unit_cost,
+              v.variance_value::float8 AS variance_value, v.counted_by::text[] AS counted_by, v.counted_bins, v.map_bins,
+              r.id::text AS task_id, r.status, r.taken_by::text AS taken_by, r.quantity::float8 AS quantity,
+              r.qty_unit, r.qty_factor::float8 AS qty_factor, r.qty_factor_source, r.recounted_by::text AS recounted_by,
+              r.recounted_at, r.book_qty::float8 AS book_qty, r.book_read_at, r.cancel_reason, r.note,
+              r.excluded_user_ids::text[] AS excluded, b.code AS found_bin
+         FROM ${VISTA} v
+         JOIN ${RECUENTOS} r ON r.id = v.followup_task_id
+         LEFT JOIN commercial.warehouse_bins b ON b.id = r.bin_id
+        WHERE v.count_id = ? AND v.follow_up IN ('buscar', 'recontar') AND (?::uuid IS NULL OR v.item_id = ?::uuid)`,
+      [countId, itemId, itemId],
+    );
+    const filas = rows as Record<string, unknown>[];
+    const folio = (await trx('commercial.inventory_counts').where({ id: countId }).first('warehouse_id')) as { warehouse_id: string } | undefined;
+    const sucursal = folio ? await this.sucursalDe(trx, folio.warehouse_id) : null;
+    const unidades = await this.unidadesDelODS(trx, filas.map((f) => f['sku'] as string | null), sucursal);
+    const nombre = await this.nombres(trx, filas.flatMap((f) => [f['taken_by'] as string | null, f['recounted_by'] as string | null]));
+    const salida: FollowUpRow[] = filas.map((f) => {
+      const u = unidades.get(String(f['sku'] ?? '').trim()) ?? { base: null, unidades: [] };
+      const hecha = f['status'] === 'hecha' && num(f['quantity']) !== null;
+      const cantidad = num(f['quantity']);
+      const factor = num(f['qty_factor']);
+      const lectura = leerRecuento(hecha ? cantidad : null, num(f['book_qty']), num(f['counted_qty']));
+      const costo = num(f['unit_cost']);
+      const dueno = (f['taken_by'] as string | null) ?? null;
+      return {
+        task_id: String(f['task_id']),
+        item_id: String(f['item_id']),
+        product_id: (f['product_id'] as string | null) ?? null,
+        sku: (f['sku'] as string | null) ?? null,
+        name: (f['product_name'] as string | null) ?? null,
+        abc_class: (f['abc_class'] as string | null) ?? null,
+        kind: f['follow_up'] as 'buscar' | 'recontar',
+        close_class: (f['close_class'] as string | null) ?? null,
+        follow_up_group: String(f['follow_up_group']),
+        unit_base: u.base,
+        units: u.unidades,
+        expected_qty: num(f['expected_qty']),
+        counted_qty: num(f['counted_qty']),
+        counted_source: (f['counted_source'] as string | null) ?? null,
+        variance_qty: num(f['variance_qty']),
+        unit_cost: costo,
+        variance_value: num(f['variance_value']),
+        status: String(f['status']),
+        owner: dueno ? { user_id: dueno, name: nombre.get(dueno) ?? null } : null,
+        map_bins: (f['map_bins'] as string[] | null) ?? [],
+        counted_bins: (f['counted_bins'] as string[] | null) ?? [],
+        recount: hecha
+          ? {
+              quantity: cantidad as number,
+              typed_quantity: factor ? redondear((cantidad as number) / factor) : null,
+              unit: (f['qty_unit'] as string | null) ?? null,
+              unit_factor: factor,
+              unit_factor_source: (f['qty_factor_source'] as string | null) ?? null,
+              found_bin: (f['found_bin'] as string | null) ?? null,
+              counted_by: { user_id: String(f['recounted_by']), name: nombre.get(String(f['recounted_by'])) ?? null },
+              counted_at: iso(f['recounted_at']),
+              kepler_at_recount: num(f['book_qty']),
+              kepler_read_at: iso(f['book_read_at']),
+            }
+          : null,
+        verdict: lectura.veredicto,
+        rectification: lectura.rectificacion,
+        rectification_value: lectura.rectificacion !== null && costo !== null && costo > 0 ? Math.round(lectura.rectificacion * costo * 100) / 100 : null,
+        finding: lectura.hallazgo,
+        cancel_reason: (f['cancel_reason'] as string | null) ?? null,
+      };
+    });
+    salida.sort((a, b) => prioridad({ valor: a.variance_value, item_id: a.item_id }, { valor: b.variance_value, item_id: b.item_id }));
+    return {
+      rows: salida,
+      notas: new Map(filas.map((f) => [String(f['item_id']), (f['note'] as string | null) ?? null])),
+      excluidos: new Map(filas.map((f) => [String(f['item_id']), (f['excluded'] as string[] | null) ?? []])),
+      contaron: new Map(filas.map((f) => [String(f['item_id']), (f['counted_by'] as string[] | null) ?? []])),
+    };
+  }
+
+  /** La tabla de una lista: cada producto con lo que dijo Kepler, el inventario y la sucursal. */
+  async lista(countId: string): Promise<FollowUpList> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    return this.tk.run(async (trx) => {
+      await terminarSiToca(trx, id, uid);
+      const [list] = await this.resumenes(trx, id);
+      if (!list) throw new NotFoundException('Ese folio no tiene lista de seguimiento.');
+      const { rows } = await this.renglones(trx, id, null);
+      return { list, rows };
+    });
+  }
+
+  /** La ficha de un producto de la lista: además de su renglón, quién lo contó, a quién se excluye y la bitácora. */
+  async ficha(countId: string, itemId: string): Promise<FollowUpItem> {
+    const id = this.folioId(countId);
+    if (!UUID.test(itemId ?? '')) throw new BadRequestException('item_id inválido');
+    return this.tk.run(async (trx) => {
+      const r = await this.renglones(trx, id, itemId);
+      const row = r.rows[0];
+      if (!row) throw new NotFoundException('Ese producto no está en la lista de seguimiento del folio.');
+      const contaron = r.contaron.get(itemId) ?? [];
+      const excluidos = r.excluidos.get(itemId) ?? [];
+      const nombre = await this.nombres(trx, [...contaron, ...excluidos]);
+      return {
+        row,
+        counted_by: contaron.map((u) => ({ user_id: u, name: nombre.get(u) ?? null })),
+        excluded: excluidos.map((u) => ({ user_id: u, name: nombre.get(u) ?? null })),
+        history: String(r.notas.get(itemId) ?? '').split('\n').map((l) => l.trim()).filter(Boolean),
+      };
+    });
+  }
+
+  /** Sembrar la lista de un folio cerrado que no la tiene (cerró antes de que existiera). Repetirlo no duplica. */
+  async sembrar(countId: string): Promise<Siembra> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    return this.tk.run(async (trx) => {
+      const s = await sembrarSeguimiento(trx, id, uid);
+      if (s.estado === 'sin_sembrar') this.logger.warn(`[ICR.SEG.3] folio ${id}: no se sembró: ${s.motivo}`);
+      else this.logger.log(`[ICR.SEG.3] folio ${id}: lista ${s.estado} por ${uid}, ${s.buscar} a buscar y ${s.recontar} a recontar`);
+      return s;
+    });
+  }
+
+  /** Designar a las 1 o 2 personas de la sucursal que buscan y recuentan. */
+  async designar(countId: string, dto: AssignFollowUpDto): Promise<Designacion> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    const personas = Array.isArray(dto?.user_ids) ? dto.user_ids : [];
+    if (personas.some((p) => !UUID.test(String(p)))) throw new BadRequestException('user_ids inválido');
+    return this.tk.run(async (trx) => {
+      try {
+        return await designarPersonas(trx, id, personas, uid, String(dto?.reason ?? ''));
+      } catch (e) {
+        if (e instanceof ErrorDelSeguimiento) throw conflicto('SEGUIMIENTO_RECHAZADO', e.message);
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * `[ICR.SEG.4]` A quién se puede designar. Sin la llave de asignar del inventario (Prevención no la tiene): la lista
+   * sale de la designación misma, que acepta a cualquier persona interna activa.
+   */
+  async candidatos(countId: string): Promise<FollowUpCandidate[]> {
+    const id = this.folioId(countId);
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `WITH f AS (
+           SELECT c.id, btrim(w.kepler_code) AS suc
+             FROM commercial.inventory_counts c
+             LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
+            WHERE c.id = ?
+         ),
+         equipo AS (SELECT DISTINCT a.user_id FROM commercial.inventory_count_assignments a WHERE a.count_id = ?),
+         excluye AS (
+           SELECT x.uid, count(*)::int AS n
+             FROM ${RECUENTOS} r, unnest(r.excluded_user_ids) AS x(uid)
+            WHERE r.count_id = ? AND r.list = ANY(?::text[]) AND r.status = ANY(?::text[])
+            GROUP BY x.uid
+         ),
+         designadas AS (SELECT DISTINCT unnest(s.assignees) AS uid FROM ${SEG} s WHERE s.count_id = ?)
+         -- Sin sucursal (o almacén sin código de Kepler) la comparación da NULL, y en DESC lo NULL sale primero: coalesce.
+         SELECT u.id::text AS user_id, coalesce(u.nombre, u.username) AS name,
+                (d.uid IS NOT NULL) AS assigned,
+                coalesce(btrim(u.warehouse_code) = f.suc, false) AS same_branch,
+                (e.user_id IS NOT NULL) AS in_count,
+                coalesce(x.n, 0) AS excluded_tasks
+           FROM identity.users u
+           CROSS JOIN f
+           LEFT JOIN equipo e ON e.user_id = u.id
+           LEFT JOIN excluye x ON x.uid = u.id
+           LEFT JOIN designadas d ON d.uid = u.id
+          WHERE u.activo = true AND coalesce(u.kind, 'interno') = 'interno' AND u.deleted_at IS NULL
+          ORDER BY (d.uid IS NOT NULL) DESC, coalesce(btrim(u.warehouse_code) = f.suc, false) DESC,
+                   (e.user_id IS NOT NULL) DESC, coalesce(u.nombre, u.username) NULLS LAST`,
+        [id, id, id, [...LISTAS_SEGUIMIENTO], VIVAS, id],
+      );
+      return ((rows ?? []) as Record<string, unknown>[]).map((r) => ({
+        user_id: String(r['user_id']),
+        name: (r['name'] as string | null) ?? null,
+        assigned: r['assigned'] === true,
+        same_branch: r['same_branch'] === true,
+        in_count: r['in_count'] === true,
+        excluded_tasks: Number(r['excluded_tasks'] ?? 0),
+      }));
+    });
+  }
+
+  // ── La sucursal ──────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Mis tareas del seguimiento, en orden de prioridad, sin cantidades. */
+  async misTareas(): Promise<MyFollowUpTask[]> {
+    const uid = this.userId();
+    return this.tk.run((trx) => this.tareasDe(trx, uid));
+  }
+
+  private async tareasDe(trx: Knex.Transaction, uid: string): Promise<MyFollowUpTask[]> {
+    const folios = (await trx(`${RECUENTOS} as r`)
+      .join(`${SEG} as h`, 'h.count_id', 'r.count_id')
+      .where({ 'r.taken_by': uid, 'r.status': 'tomada', 'h.status': 'abierta' })
+      .whereIn('r.list', [...LISTAS_SEGUIMIENTO])
+      .distinct('r.count_id')) as { count_id: string }[];
+    for (const f of folios) await terminarSiToca(trx, f.count_id, uid);
+    const { rows } = await trx.raw(
+      `SELECT r.id::text AS task_id, r.count_id::text AS count_id, c.folio, w.name AS warehouse, c.warehouse_id::text AS warehouse_id,
+              r.list, v.sku, v.product_name, v.map_bins, v.variance_value::float8 AS variance_value, v.item_id::text AS item_id, h.due_at
+         FROM ${RECUENTOS} r
+         JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
+         JOIN commercial.inventory_counts c ON c.id = r.count_id
+         LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
+         JOIN ${VISTA} v ON v.count_id = r.count_id AND v.followup_task_id = r.id
+        WHERE r.taken_by = ? AND r.status = 'tomada' AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')`,
+      [uid],
+    );
+    const filas = rows as Record<string, unknown>[];
+    const porAlmacen = new Map<string, Map<string, { base: string | null; unidades: FollowUpUnit[] }>>();
+    for (const w of [...new Set(filas.map((f) => String(f['warehouse_id'])))]) {
+      porAlmacen.set(w, await this.unidadesDelODS(trx, filas.filter((f) => String(f['warehouse_id']) === w).map((f) => f['sku'] as string | null), await this.sucursalDe(trx, w)));
+    }
+    return filas
+      .sort((a, b) => prioridad({ valor: num(a['variance_value']), item_id: String(a['item_id']) }, { valor: num(b['variance_value']), item_id: String(b['item_id']) }))
+      .map((f) => {
+        const u = porAlmacen.get(String(f['warehouse_id']))?.get(String(f['sku'] ?? '').trim()) ?? { base: null, unidades: [] };
+        return {
+          task_id: String(f['task_id']),
+          count_id: String(f['count_id']),
+          folio: String(f['folio']),
+          warehouse: (f['warehouse'] as string | null) ?? null,
+          kind: f['list'] === LISTA_BUSCAR ? 'buscar' : 'recontar',
+          sku: (f['sku'] as string | null) ?? null,
+          name: (f['product_name'] as string | null) ?? null,
+          map_bins: (f['map_bins'] as string[] | null) ?? [],
+          unit_base: u.base,
+          units: u.unidades,
+          due_at: iso(f['due_at']) as string,
+        };
+      });
+  }
+
+  /**
+   * **Capturar el recuento de una tarea.** La cantidad se lleva a la unidad base de Kepler con el factor verificado de
+   * la ficha (ODS) y se congela lo que Kepler tiene en ese momento: con eso Prevención rectifica. Lo asentado no se
+   * cambia: repetir la misma captura (doble clic) devuelve lo mismo; otra cantidad se rechaza.
+   */
+  async contar(taskId: string, dto: CountFollowUpTaskDto): Promise<CountedFollowUpTask> {
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    const tecleado = Number(dto?.quantity);
+    if (dto?.quantity === undefined || dto?.quantity === null || !Number.isFinite(tecleado) || tecleado < 0)
+      throw new BadRequestException('quantity: un número de 0 en adelante');
+    // Si la lista venció, termina en su propia transacción: el rechazo de esta captura no puede deshacer el vencimiento.
+    const delFolio = await this.tk.run(async (trx) => {
+      const r = (await trx(RECUENTOS).where({ id: taskId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).first('count_id')) as { count_id: string } | undefined;
+      if (r) await terminarSiToca(trx, r.count_id, uid);
+      return r?.count_id ?? null;
+    });
+    if (!delFolio) throw new NotFoundException('Esa tarea no existe.');
+    return this.tk.run(async (trx) => {
+      const t = (await trx(`${RECUENTOS} as r`)
+        .join('commercial.inventory_counts as c', 'c.id', 'r.count_id')
+        .leftJoin('catalog.products as p', 'p.id', 'r.product_id')
+        .where('r.id', taskId)
+        .whereIn('r.list', [...LISTAS_SEGUIMIENTO])
+        .first('r.id', 'r.count_id', 'r.product_id', 'r.status', 'r.taken_by', 'r.recounted_by', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'c.warehouse_id', trx.raw('btrim(p.sku) AS sku'))) as
+        | { id: string; count_id: string; product_id: string | null; status: string; taken_by: string | null; recounted_by: string | null; quantity: string | null; qty_unit: string | null; qty_factor: string | null; warehouse_id: string; sku: string | null }
+        | undefined;
+      if (!t) throw new NotFoundException('Esa tarea no existe.');
+      // El candado del folio antes que la fila, en el mismo orden que designar: dos personas a la vez no se traban.
+      await candado13(trx, t.count_id);
+
+      // La unidad y su factor, sólo de la ficha de Kepler de la sucursal (ODS).
+      const sucursal = await this.sucursalDe(trx, t.warehouse_id);
+      const u = (await this.unidadesDelODS(trx, [t.sku], sucursal)).get(String(t.sku ?? '').trim());
+      if (!u?.base) throw conflicto('SIN_FICHA_EN_KEPLER', 'Este producto no tiene ficha de Kepler en la sucursal: no se puede saber en qué unidad se cuenta. Avisa a Prevención.');
+      const pedida = String(dto.unit ?? '').trim().toUpperCase() || u.base;
+      const elegida = u.unidades.find((x) => x.unit.toUpperCase() === pedida);
+      if (!elegida)
+        throw conflicto('UNIDAD_SIN_EQUIVALENCIA', `No sé cuántas ${u.base} trae una ${pedida}: cuenta en ${u.unidades.map((x) => x.unit).join(' o ')}.`);
+      const cantidad = redondear(tecleado * elegida.factor);
+
+      // Doble clic: la misma captura devuelve lo mismo; lo asentado no se cambia.
+      if (t.status === 'hecha' && t.recounted_by === uid) {
+        if (num(t.quantity) !== cantidad) throw conflicto('TAREA_YA_HECHA', 'Ese producto ya lo contaste; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
+        const fin = await terminarSiToca(trx, t.count_id, uid);
+        return this.respuesta(trx, uid, t.id, cantidad, t.qty_unit ?? elegida.unit, num(t.qty_factor) ?? elegida.factor, true, fin);
+      }
+
+      const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
+      if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
+      const viva = (await trx(RECUENTOS).where({ id: t.id }).forUpdate().first('status', 'taken_by')) as { status: string; taken_by: string | null };
+      if (viva.status === 'cancelada') throw conflicto('TAREA_CANCELADA', 'Esa tarea se canceló. Pide la lista de nuevo.');
+      if (viva.status !== 'tomada' || viva.taken_by !== uid) throw conflicto('TAREA_NO_ES_TUYA', 'Esa tarea no está a tu nombre. Pide la lista de nuevo.');
+
+      let binId: string | null = null;
+      const codigo = String(dto.bin_code ?? '').trim();
+      if (codigo) {
+        const b = (await trx('commercial.warehouse_bins').where({ warehouse_id: t.warehouse_id }).whereRaw('upper(btrim(code)) = upper(?)', [codigo]).first('id')) as { id: string } | undefined;
+        if (!b) throw conflicto('UBICACION_NO_EXISTE', `La ubicación ${codigo} no existe en este almacén.`);
+        binId = b.id;
+      }
+
+      const kepler = await this.keplerAhora(trx, t.warehouse_id, t.product_id);
+      const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
+      const nota = `${ahora.toISOString().slice(0, 10)} contó ${tecleado} ${elegida.unit} (${cantidad} ${u.base})${codigo ? ` en ${codigo}` : ''}, por ${uid}`;
+      await trx(RECUENTOS).where({ id: t.id }).update({
+        status: 'hecha',
+        quantity: cantidad,
+        qty_unit: elegida.unit,
+        qty_factor: elegida.factor,
+        qty_factor_source: elegida.native ? 'nativa' : 'erp_resuelto',
+        bin_id: binId,
+        recounted_by: uid,
+        recounted_at: ahora,
+        book_qty: kepler,
+        book_read_at: kepler === null ? null : ahora,
+        note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), ?::text)`, [nota]),
+        updated_at: ahora,
+        updated_by: uid,
+      });
+      if (kepler === null) this.logger.warn(`[ICR.SEG.3] tarea ${t.id}: contada sin leer Kepler; su rectificación queda NO MEDIDA.`);
+      const despues = await terminarSiToca(trx, t.count_id, uid);
+      return this.respuesta(trx, uid, t.id, cantidad, elegida.unit, elegida.factor, false, despues);
+    });
+  }
+
+  private async respuesta(
+    trx: Knex.Transaction, uid: string, taskId: string, cantidad: number, unidad: string, factor: number, repetida: boolean,
+    fin: Awaited<ReturnType<typeof terminarSiToca>>,
+  ): Promise<CountedFollowUpTask> {
+    const siguientes = await this.tareasDe(trx, uid);
+    return {
+      done: { task_id: taskId, quantity: cantidad, unit: unidad, unit_factor: factor, repeated: repetida },
+      list: fin.estado === 'terminada' ? { status: 'terminada', close_reason: fin.motivo } : { status: 'abierta', close_reason: null },
+      next: siguientes[0] ?? null,
+    };
+  }
+}

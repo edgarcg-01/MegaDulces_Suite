@@ -103,6 +103,41 @@ export function elegirLaLista(renglones: readonly RenglonDelCierre[], reglas: Pi
   return lista.sort(prioridad);
 }
 
+/** Redondeo de una cantidad en la unidad base: el kilo admite gramos; más decimales son ruido de la conversión. */
+const redondear = (n: number): number => Math.round(n * 1000) / 1000;
+
+export type Veredicto = 'cuadra' | 'no_cuadra';
+/** Regla confirmada por Edgar el 2026-12-09. */
+export type Hallazgo = 'mal_conteo' | 'diferencia';
+
+export interface LecturaDelRecuento {
+  /** `cuadra` si lo que encontró la sucursal es lo que Kepler tenía al recontar. `null`: no se ha recontado o no se midió Kepler. */
+  veredicto: Veredicto | null;
+  /** Lo que hay que escribir en Kepler: recuento menos Kepler al recontar, en la unidad base. `null` = no se puede decir. */
+  rectificacion: number | null;
+  /** `mal_conteo`: lo que encontró la sucursal no es lo que contó el inventario. `diferencia`: coinciden. */
+  hallazgo: Hallazgo | null;
+}
+
+/**
+ * **Cómo se lee un recuento del seguimiento** (regla confirmada el 2026-12-09). Todo en la unidad base de Kepler:
+ *  · la rectificación es el recuento menos lo que Kepler tenía al recontar (no al corte: lo vendido entre el corte y el
+ *    recuento ya lo movió Kepler);
+ *  · el hallazgo compara el recuento con lo que contó el inventario: si coinciden, el inventario estaba bien y lo que
+ *    falla es Kepler (diferencia); si no, el inventario se contó mal (mal conteo).
+ * Sin el número de Kepler al recontar no hay veredicto ni rectificación: se declara, nunca se toma como cero.
+ */
+export function leerRecuento(recuento: number | null, keplerAlRecontar: number | null, contadoEnElInventario: number | null): LecturaDelRecuento {
+  if (recuento === null || !Number.isFinite(recuento)) return { veredicto: null, rectificacion: null, hallazgo: null };
+  const hallazgo: Hallazgo | null =
+    contadoEnElInventario === null || !Number.isFinite(contadoEnElInventario)
+      ? null
+      : redondear(recuento) === redondear(contadoEnElInventario) ? 'diferencia' : 'mal_conteo';
+  if (keplerAlRecontar === null || !Number.isFinite(keplerAlRecontar)) return { veredicto: null, rectificacion: null, hallazgo };
+  const rectificacion = redondear(recuento - keplerAlRecontar);
+  return { veredicto: rectificacion === 0 ? 'cuadra' : 'no_cuadra', rectificacion, hallazgo };
+}
+
 export interface TareaARepartir {
   id: string;
   item_id: string;

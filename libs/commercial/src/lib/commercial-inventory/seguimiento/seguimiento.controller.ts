@@ -1,0 +1,94 @@
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
+import {
+  SeguimientoService,
+  type AssignFollowUpDto,
+  type CountedFollowUpTask,
+  type CountFollowUpTaskDto,
+  type FollowUpCandidate,
+  type FollowUpInbox,
+  type FollowUpItem,
+  type FollowUpList,
+  type MyFollowUpTask,
+} from './seguimiento.service';
+import type { Designacion, Siembra } from './seguimiento.db';
+
+/**
+ * `[ICR.SEG.3]` La puerta de Prevención al seguimiento después del inventario (C2).
+ * Ver = `COMMERCIAL_PREVENTION_VER` · sembrar y designar = `COMMERCIAL_PREVENTION_GESTIONAR` (DS5: las 2 auxiliares
+ * de Prevención). Prevención no cuenta: la captura es de la sucursal (`FollowUpTasksController`).
+ */
+@ApiTags('commercial-inventory')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Controller('commercial/inventory/follow-ups')
+export class SeguimientoController {
+  constructor(private readonly service: SeguimientoService) {}
+
+  @Get()
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_VER)
+  @ApiOperation({ summary: 'Las listas del seguimiento y los folios cerrados que todavía no la tienen — ICR.SEG.3' })
+  inbox(): Promise<FollowUpInbox> {
+    return this.service.bandeja();
+  }
+
+  @Get(':countId')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_VER)
+  @ApiOperation({ summary: 'La lista de un folio: cada producto con Kepler, el inventario y el recuento, en orden de prioridad — ICR.SEG.3' })
+  list(@Param('countId') countId: string): Promise<FollowUpList> {
+    return this.service.lista(countId);
+  }
+
+  @Get(':countId/items/:itemId')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_VER)
+  @ApiOperation({ summary: 'La ficha de un producto de la lista: ubicaciones, quién contó, el recuento y su bitácora — ICR.SEG.3' })
+  item(@Param('countId') countId: string, @Param('itemId') itemId: string): Promise<FollowUpItem> {
+    return this.service.ficha(countId, itemId);
+  }
+
+  @Get(':countId/candidates')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'A quién se puede designar: las designadas, las de la sucursal y las del equipo del inventario primero — ICR.SEG.4' })
+  candidates(@Param('countId') countId: string): Promise<FollowUpCandidate[]> {
+    return this.service.candidatos(countId);
+  }
+
+  @Post(':countId/seed')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Sembrar la lista de un folio cerrado que no la tiene; repetirlo no duplica — ICR.SEG.3' })
+  seed(@Param('countId') countId: string): Promise<Siembra> {
+    return this.service.sembrar(countId);
+  }
+
+  @Post(':countId/assignees')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'Designar a las 1 o 2 personas de la sucursal; si una se detiene, sus pendientes pasan a la otra — ICR.SEG.3' })
+  assign(@Param('countId') countId: string, @Body() dto: AssignFollowUpDto): Promise<Designacion> {
+    return this.service.designar(countId, dto ?? {});
+  }
+}
+
+/**
+ * `[ICR.SEG.3]` La puerta de la sucursal: la persona designada ve sus tareas y captura. Sin llave nueva a propósito:
+ * la llave es la designación (como en el 13+13) y el servicio sólo deja tocar la tarea que está a su nombre. Las tareas
+ * no traen cantidades: el recuento es a ciegas.
+ */
+@ApiTags('commercial-inventory')
+@ApiBearerAuth()
+@Controller('commercial/inventory/follow-up-tasks')
+export class FollowUpTasksController {
+  constructor(private readonly service: SeguimientoService) {}
+
+  @Get('mine')
+  @ApiOperation({ summary: 'Mis tareas del seguimiento, en orden de prioridad y sin cantidades — ICR.SEG.3' })
+  mine(): Promise<MyFollowUpTask[]> {
+    return this.service.misTareas();
+  }
+
+  @Post(':taskId/count')
+  @ApiOperation({ summary: 'Capturar el recuento: cantidad, unidad de la ficha de Kepler y, si se quiere, la ubicación. Devuelve la siguiente tarea — ICR.SEG.3' })
+  count(@Param('taskId') taskId: string, @Body() dto: CountFollowUpTaskDto): Promise<CountedFollowUpTask> {
+    return this.service.contar(taskId, dto ?? {});
+  }
+}

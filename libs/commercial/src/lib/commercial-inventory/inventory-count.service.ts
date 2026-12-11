@@ -67,7 +67,8 @@ import { derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVuelta
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
-import { hayColumnaDeDesglose, resolverFactorVerificado } from './presentaciones/presentaciones.lectura';
+import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
+import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
@@ -2301,7 +2302,18 @@ export class InventoryCountService {
       // Sin unidad declarada y sin nativa conocida, el factor es 1 y la unidad queda NULL:
       // se comporta exactamente como antes y **se ve** que nadie declaró nada.
       const { nativa, opciones } = await this.unidadesDeConteo(trx, productId, productSku, count.warehouse_id);
-      const pedida = (dto.unit ?? '').trim().toUpperCase();
+      /*
+        ⭐⭐ `[ICR.R1.1]` **La unidad que entra se lleva a su rótulo de Kepler** (`CAJA` → `CJA`,
+        `KGS` → `KG`) y se busca entre las del producto por ese rótulo. Medido en prod el 2026-12-10:
+        44 capturas de los folios 16, 23 y 27 entraron con un rótulo que Kepler no usa —tecleado en
+        «Otra unidad»—, y las 20 de `CAJA` quedaron sin equivalencia aunque la escalera sí conocía la
+        caja. Una unidad que no es sinónimo de nada (`BOLSA`) entra tal cual y queda sin equivalencia
+        (`[ICR.M55]`): la lista cerrada vive en la pantalla, no aquí. ⛔ El servidor NO rechaza por
+        vocabulario: eso exige que la lista de Kepler esté completa, y en una base sin la escalera
+        entera rechazaba unidades buenas (`c8617495d`, revertido).
+      */
+      const pedida = rotuloDeKepler(dto.unit) ?? '';
+      const partes = dto.partes?.length ? dto.partes.map((p) => ({ ...p, unidad: rotuloDeKepler(p.unidad) ?? p.unidad })) : dto.partes;
 
       // ── ⛔⛔ `[ICR.M11]` Escanear la CAJA no puede contar piezas en silencio ───────────────
       //
@@ -2322,7 +2334,7 @@ export class InventoryCountService {
       if (
         !pedida
         // `[ICR.Z1.4]` La captura mixta YA dice sus unidades, parte por parte.
-        && !dto.partes?.length
+        && !partes?.length
         && codigoResuelto?.es_codigo_nativo === false
         && codigoResuelto.unidad_del_codigo
         && nativa?.unit
@@ -2382,7 +2394,7 @@ export class InventoryCountService {
       const traeFactorDeclarado = Number.isFinite(factorDeclarado) && factorDeclarado > 0;
       let unidadDeclarada = false;
       if (pedida) {
-        const elegida = opciones.find((o) => o.unit.toUpperCase() === pedida);
+        const elegida = opciones.find((o) => rotuloDeKepler(o.unit) === pedida);
         if (elegida) {
           unidadUsada = elegida.unit;
           // ⭐ Aun con la unidad en el catálogo, un factor declarado MANDA: la caja que está en
@@ -2416,8 +2428,9 @@ export class InventoryCountService {
       */
       let origenDelFactor: string | null = null;
       const esLaNativa = (u: string | null | undefined) =>
-        !!u && !!nativa?.unit && unidadCanonica(u) === unidadCanonica(nativa.unit);
-      if (pedida && !unidadDeclarada && !dto.partes?.length && !esLaNativa(pedida)) {
+        // `[ICR.R1.1]` Los dos lados en el rótulo de Kepler: una nativa «PZ» de la ficha es la «PZA» que llega.
+        !!u && !!nativa?.unit && rotuloDeKepler(unidadCanonica(u)) === rotuloDeKepler(unidadCanonica(nativa.unit));
+      if (pedida && !unidadDeclarada && !partes?.length && !esLaNativa(pedida)) {
         const r = await this.factorVerificadoSiSePuede(trx, productId, pedida);
         if (r) {
           factorUsado = r.verificado ? r.factor : null;
@@ -2430,19 +2443,19 @@ export class InventoryCountService {
         sin equivalencia (la fija el supervisor, y su factor queda verificado para la próxima).
       */
       let mixta: Extract<CapturaMixta, { ok: true }> | null = null;
-      if (dto.partes?.length) {
+      if (partes?.length) {
         // Sin la columna del desglose, una mixta perdería sus partes: se rechaza y se dice por qué.
         if (!(await hayColumnaDeDesglose(trx)))
           throw new ConflictException(cuerpoConCodigo(409, 'Conflict', 'La captura en varias unidades todavía no está disponible (falta la migración 20261202072439). Anota cada unidad por separado.', 'MIGRACION_PENDIENTE'));
         const factores = new Map<string, FactorVerificado | null>();
-        for (const parte of dto.partes) {
+        for (const parte of partes) {
           const u = unidadCanonica(parte.unidad);
           if (!u || factores.has(u)) continue;
           if (esLaNativa(u)) { factores.set(u, { factor: 1, origen: 'nativa', presentacion_id: null }); continue; }
           const r = await this.factorVerificadoSiSePuede(trx, productId, u);
           factores.set(u, r && r.verificado ? { factor: r.factor, origen: r.origen, presentacion_id: r.presentacion_id } : null);
         }
-        const m = expresarCapturaMixta(dto.partes, factores);
+        const m = expresarCapturaMixta(partes, factores);
         if (!m.ok) throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', m.message, m.code));
         mixta = m;
         unidadUsada = m.completa ? nativa?.unit ?? m.desglose.find((d) => d.origen === 'nativa')?.unidad ?? null : 'MIXTA';
@@ -4144,12 +4157,9 @@ ${cal.nota}` : cal.nota } : {}),
     unidad: string,
   ): Promise<ResolucionDelFactor | null> {
     if (!productId) return null;
-    const r = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
-    if (r?.rows?.[0]?.hay !== true) {
-      this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
-      return null;
-    }
-    return resolverFactorVerificado(trx, productId, unidad);
+    const r = await factorVerificadoSiHayEscalera(trx, productId, unidad);
+    if (!r) this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
+    return r;
   }
 
   /**

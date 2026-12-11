@@ -22,8 +22,13 @@ type Valor = string | number;
 
 /** Sólo nombres de columna de Kepler (`c1`…`c999`). */
 const COLUMNA = /^c\d{1,3}$/;
-/** Sólo tablas temporales del escritor (`_h`, `_l`, `_h0`…) o tablas de `md`. */
-const TABLA = /^(_[a-z0-9]{1,8}|md\.[a-z0-9_]{2,30})$/;
+/**
+ * Sólo tablas temporales del escritor (`_h`, `_l`, `_h0`…) o tablas de `md`.
+ * `[CC.38]` Hasta 10 caracteres tras el guion bajo: la plantilla de la ficha de CFDI es `_kdfe33m10` (9), y con el
+ * tope de 8 el primer ensayo del cobro con ficha (2026-12-10) murió aquí antes de escribir. Sigue sin admitir nada
+ * fuera de `[a-z0-9]`.
+ */
+const TABLA = /^(_[a-z0-9]{1,10}|md\.[a-z0-9_]{2,30})$/;
 
 function tabla(t: string): string {
   if (!TABLA.test(t)) throw new Error(`Tabla inválida: ${t}`);

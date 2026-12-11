@@ -58,6 +58,7 @@ const BASES = {
     'ops/prod/pgbackrest.conf',
     'ops/prod/crontab.backup',
     'ops/prod/offsite-sync.sh', // [OPS.OFF.1] la copia fuera de md (R2)
+    'ops/prod/wal-a-r2.sh', // [OPS.OFF.9] el WAL a R2 al momento
   ],
 };
 

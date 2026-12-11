@@ -194,3 +194,11 @@ database/scripts/out/
 # [PURGA.P3] Instantaneas de privilegios/alcance por usuario (nombres de usuario reales): las
 # generan database/scripts/snapshot-user-{privileges,scope}.js --write; son locales, el repo es PUBLICO.
 database/tests/fixtures/*-baseline.json
+
+# `[CSU.12b]` Los índices navegables de los documentos grandes: DERIVADOS, no se versionan.
+# Llevan números de línea, así que cualquier commit que agregue una línea corre los de todas las
+# secciones siguientes — dos ramas reescriben las mismas filas y chocan. Y GitHub NO aplica
+# `merge=union` (sólo el git de cada quien), así que el PR queda CONFLICTING sin motivo real.
+# Medido el 2026-12-10 sobre los 5 PR trabados: de 10 conflictos, 9 eran este bloque.
+# Se generan con `npm run docs:indices`; el documento guarda un puntero fijo que no puede chocar.
+*.INDICE.md

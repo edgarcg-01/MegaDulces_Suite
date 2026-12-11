@@ -100,17 +100,17 @@ const coinciden = (a: number, b: number): boolean => Math.abs(a - b) <= tol(Math
 /** La sospecha es holgada a propósito (±10 % o 1): sólo saca del ajuste, nunca corrige un número. */
 const cerca = (a: number, b: number): boolean => Math.abs(a - b) <= Math.max(Math.max(Math.abs(a), Math.abs(b)) * 0.1, 1);
 
-/** Factores de empaque: la escalera de Kepler (factor 2 y 3) y lo que dice la descripción («16P», «/40», «20 PZS»). */
-export function factoresDeEmpaque(descripcion: string | null, factorDos: number | null, factorTres: number | null): number[] {
+/**
+ * Factores de empaque: la escalera de Kepler (factor 2 y 3), y nada más.
+ *
+ * ⛔ `[ICR.R1.1c]` La DESCRIPCIÓN ya no es una fuente («16P», «/40», «20 PZS»): el factor de una unidad sale de la
+ * escalera del ERP, en un solo lugar (ley 2). Leerlo del nombre era inventar un factor que nadie verificó; medido en
+ * prod el 2026-12-10, la descripción de `53006` dice «/40» y su escalera dice 22. Antes/después, en el único 13+13
+ * cerrado (INV-2026-00027): 22 renglones cerraron como `U` y en los 22 el factor era de la escalera → 22 → 22.
+ */
+export function factoresDeEmpaque(factorDos: number | null, factorTres: number | null): number[] {
   const s = new Set<number>();
   for (const x of [factorDos, factorTres]) if (x != null && Number.isFinite(x) && x > 1) s.add(x);
-  const d = String(descripcion ?? '').toUpperCase();
-  for (const re of [/(\d+)\s*P\b/g, /\/\s*(\d+)/g, /(\d+)\s*PZS?\b/g, /(\d+)\s*\+\s*(\d+)\s*P\b/g]) {
-    for (const m of d.matchAll(re)) {
-      const n = m[2] ? Number(m[1]) + Number(m[2]) : Number(m[1]);
-      if (n > 1 && n <= 500) s.add(n);
-    }
-  }
   return [...s].sort((a, b) => a - b);
 }
 
