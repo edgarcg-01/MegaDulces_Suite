@@ -402,7 +402,8 @@ jobs:
     # de view: 13-15 min, mas ~5 de compuertas antes. Con 20 se cortaba: medido en las ultimas 40
     # corridas de main, 4 canceladas en 850-892 s de prueba, y las 7 rojas terminaron a 761-896 s, al filo. Una cancelada
     # no dice si la prueba pasaba: era un rojo que no se podia leer.
-    timeout-minutes: 35
+    # 35 -> 40 (Edgar, 2026-12-11): margen para que la suite de view no llegue al filo.
+    timeout-minutes: 40
     # ⭐⭐ **NO tiñe la corrida, pero AVISA en el PR. Decisión de Edgar, 2026-10-09.**
     #
     # ⛔ Lo que lo motivó, medido ese día sobre `main`: de **40 corridas, 26 fallidas, 13
