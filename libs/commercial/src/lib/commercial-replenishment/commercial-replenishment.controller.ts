@@ -610,6 +610,24 @@ export class CommercialReplenishmentController {
     return this.svc.pushToKepler(id, { consolidar: dto?.consolidar });
   }
 
+  /**
+   * `[PQ.186]` **«Mandar de todos modos»: la salida del freno cuando no hay OC que ligar.**
+   *
+   * Endpoint aparte y llave aparte a propósito. `push-kepler` es «volvé a intentar lo que no salió»
+   * y lo puede quien gestiona; esto es «ya vi que Kepler tiene parte de esta compra y aun así la
+   * mando», que puede comprar dos veces y por eso pide la llave de la escritura al ERP
+   * (`COMPRAS_KEPLER_ESCRITURA`). El servicio deja constancia en `notes` antes de escribir.
+   */
+  @Post('requisitions/:id/push-kepler-forzado')
+  @RequirePermissions(Permission.COMPRAS_KEPLER_ESCRITURA)
+  @ApiOperation({ summary: 'PQ.186 — manda la requisición a Kepler aunque el freno del duplicado la detenga, dejando constancia en notes de qué documentos se ignoraron. 400 si no está frenada. Body opcional: { consolidar }.' })
+  pushToKeplerForzado(
+    @Param('id') id: string,
+    @Body() dto?: { consolidar?: boolean },
+  ): ReturnType<CommercialReplenishmentService['pushToKepler']> {
+    return this.svc.pushToKeplerForzado(id, { consolidar: dto?.consolidar });
+  }
+
   /** `[PQ.20]` El interruptor de la escritura a Kepler: leerlo lo puede quien ve requisiciones. */
   @Get('kepler-escritura')
   @RequirePermissions(Permission.COMPRAS_REQUISICIONES_VER)

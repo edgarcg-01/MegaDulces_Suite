@@ -1820,6 +1820,15 @@ export class ComprasService {
   ligarOcKepler(id: string, oc: { oc_sucursal: string; oc_folio: string }): Observable<RequisicionLigadaOcDto> {
     return this.http.post<RequisicionLigadaOcDto>(`${this.base}/requisitions/${id}/ligar-oc-kepler`, oc);
   }
+  /**
+   * `[PQ.186]` **Manda la requisición aunque el freno del duplicado la detenga.** La tercera salida,
+   * para cuando no hay OC que ligar porque el documento que frena ya es de otra requisición de la
+   * Suite. Puede comprar dos veces: pide `COMPRAS_KEPLER_ESCRITURA` y el servidor deja constancia
+   * en las notas de la requisición. 400 si no está frenada (ahí el camino es «Reintentar»).
+   */
+  pushKeplerForzado(id: string): Observable<KeplerPushResult> {
+    return this.http.post<KeplerPushResult>(`${this.base}/requisitions/${id}/push-kepler-forzado`, {});
+  }
   /** `[AB.32]` El motivo es OBLIGATORIO si la pidió una sucursal (el servidor contesta 400 sin él). */
   reject(id: string, motivo?: string | null): Observable<{ id: string; estado: RequisitionEstado }> {
     return this.http.post<{ id: string; estado: RequisitionEstado }>(`${this.base}/requisitions/${id}/reject`, { motivo: motivo ?? null });
