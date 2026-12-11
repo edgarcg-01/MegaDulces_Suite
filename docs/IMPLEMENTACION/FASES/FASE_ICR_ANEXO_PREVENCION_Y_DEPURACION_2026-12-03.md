@@ -58,6 +58,10 @@ FICHA: Seguimiento después del inventario
 | **DS6** | **Dueño y fecha de cierre** | ⛔ **Falta** |
 | **DS7** | La hoja «ALEATORIO» sigue **un mes en paralelo** | Aprobada |
 | **DS8** | Lo **B y C** que se escribió a cero se queda como merma, sin buscarlo | Firmada |
+| **DS9** | Prevención rectifica **producto por producto**, en cuanto llega su recuento; no espera a que la lista termine | Firmada (10-dic) |
+| **DS10** | Se rectifica sólo lo **A**: contar y rectificar lo de poco valor es trabajo de más | Firmada (10-dic) |
+| **DS11** | Sistemas corre el **ensayo** con ROLLBACK desde `md`; si el control por producto sale verde, **lo aplica** y avisa. La primera vez, con el sí de Edgar | Firmada (10-dic) |
+| **DS12** | El documento en Kepler lleva **la fecha del día en que se escribe**, no la del corte: la rectificación es contra el Kepler de ese día | Firmada (10-dic) |
 | **Regla** | **Mal conteo**: lo que encontró la sucursal no coincide con lo que contó el inventario. **Diferencia**: coincide, y la diferencia es real. **Rectificación**: lo que encontró la sucursal menos lo que Kepler tiene al recontar, para que la venta de esos días no cuente como diferencia | Confirmada |
 
 **C0, en producción (2026-12-09):**
@@ -127,6 +131,20 @@ FICHA: Seguimiento después del inventario
   «Guardar conteo» o «No está».
 - El permiso de gestionar se reparte a las dos auxiliares de Prevención (DS5), que tienen que volver a entrar.
 
+**C2b, la rectificación (2026-12-10):** `[ICR.SEG.5]`
+
+- Prevención rectifica un producto con un clic, y lo deshace con otro mientras no haya salido. La rectificación (lo que
+  encontró la sucursal menos lo que Kepler tenía al recontar) se suma a un lote abierto del seguimiento: **entrada**
+  (N-A-30) si sobra, **salida** (N-D-30) si falta. Es el mismo lote que ya lleva el ajuste del cierre, con su propia
+  sección: el cierre no lo ve ni lo toca.
+- El renglón dice de qué recuento salió, en la unidad base de Kepler y con el costo del resolvedor único; sin costo
+  confiable va sin importe y se declara. El recuento guarda quién rectificó, cuándo y en qué lote.
+- No se rectifica lo que cuadra, lo que la sucursal no ha recontado, lo que no se pudo medir contra Kepler, ni el
+  recuento propio. El doble clic no repite.
+- Deshacer saca el renglón y renumera el lote; si se queda vacío, se borra. Lo que ya salió a Kepler no se deshace:
+  se corrige con contraajuste.
+- Lo que falta: el botón en la tabla de Prevención (C3) y la escritura en Kepler desde `md` (C4, DS11 y DS12).
+
 **Lo NO MEDIDO:**
 
 - La vista no existe en la base de pruebas del CI, porque ahí no existe la clase ABC: se verificó sólo leyendo prod.
@@ -134,12 +152,15 @@ FICHA: Seguimiento después del inventario
 - La siembra se probó contra una base desechable con el simulador de piso; ni con Abastos ni con personas.
 - En INV-2026-00027, lo contado de lo que no se ajustó sale de la primera captura (`count_1`), porque el cierre todavía
   no lo guardaba. La vista lo dice en `counted_source`.
-- La rectificación todavía no se escribe en Kepler: Prevención la ve, y escribirla es la rebanada siguiente (C2b), con
-  su ensayo y el sí de Edgar.
+- La rectificación ya se arma en su lote (C2b), pero todavía no se escribe en Kepler (C4): ensayo desde `md` y, la
+  primera vez, el sí de Edgar. El lote abierto lleva la fecha del día de la última rectificación; al escribirlo, lleva
+  la del día en que se escribe (DS12).
+- La rectificación se probó contra una base desechable con el rol de la app (8 pruebas y dos negativas); ni con
+  Abastos ni con una auxiliar de Prevención.
 - La API se probó contra una base desechable con el rol de la app, y la batería del inventario la corrió verde en el
   CI; ni con Abastos ni con una persona en su celular.
-- **Alto: las pantallas (C3) están sin validación visual.** Nadie las ha visto con la cuenta de una auxiliar de
-  Prevención ni con el celular de la sucursal; no se usan con gente hasta que Edgar las mire.
+- ~~**Alto: las pantallas (C3) están sin validación visual.**~~ Edgar las miró el 10-dic: el alto se levanta. Falta que
+  las use su papel con datos reales (Abastos), y eso espera las tres respuestas de Dirección.
 - El permiso de gestionar de Prevención también abre a las auxiliares los expedientes, el monitoreo y el riesgo.
 
 ---

@@ -171,6 +171,19 @@ del mismo día y el mismo importe al centavo a otro proveedor (CC010): con su ge
 **Lección:** la guarda de `[PGP.199]` tenía una salida («pide a Sistemas que lo libere») que no liberaba nada: liberar
 quitaba el pago, pero la lectura que lo atoraba se volvía a hacer igual sobre el pago nuevo. Un freno que pide a una
 persona tiene que dejar esa decisión en algo que la regla lea, o la persona sólo cambia el número del pago atorado.
+## 2026-12-10 — `[ICR.SEG.5]` Prevención rectifica producto por producto (C2b, capas C0–C2)
+
+**Pedido de Edgar:** «ya las miré, sigue con C2b». Firmó cuatro decisiones: producto por producto; sólo lo A; Sistemas ensaya desde `md` y, si el control sale verde, aplica (la primera vez con su sí); y el documento lleva la fecha del día en que se escribe. Con haber mirado las pantallas de C3, el alto de «sin validación visual» se levanta.
+
+**Qué entró:** la rectificación de cada producto se suma al lote del ajuste a Kepler que ya existía, con una sección propia: entrada si sobra, salida si falta, un lote abierto por documento. Prevención la rectifica con un clic y la deshace mientras no haya salido; el recuento guarda quién, cuándo y en qué lote, y el renglón dice de qué recuento salió. Sin tabla nueva.
+
+**Miré:** la prueba nueva contra base real con el rol de la app (8 de 8) con tres controles que dan lo mismo (la suma de los lotes, la de la tabla y un testigo SQL de los recuentos); las doce pruebas vecinas del seguimiento, del ajuste y del cierre (110 de 110, ninguna saltada); la migración en una base desechable (17 casos con sus negativas); dos negativas del código, rojas en su prueba; y los tipos de la librería (ningún error en lo que se tocó). **No miré:** el CI de este commit, la migración en prod, el botón en la tabla de Prevención ni la escritura en Kepler.
+
+**Lecciones:**
+
+- Agregar una sección a una tabla que ya tiene dueño no es sólo ampliar su CHECK: el cierre leía todos los lotes del folio y `generar` borra los que su cálculo no produce. Sin recorrer a todos los que leen la tabla, la primera vez que alguien recalculara el cierre se habrían borrado las rectificaciones de Prevención. Lo dijo la lectura de `generar`, y la prueba lo fija con una negativa.
+- El índice de «un solo lote abierto» chocaba con el contraajuste, que también nace abierto. Se vio leyendo `contraajustar` antes de escribir el código; el índice deja fuera al contraajuste y la prueba de la migración lo ejerce.
+
 ## 2026-12-10 — `[ICR.SEG.4]` Las pantallas del seguimiento después del inventario (C3)
 
 **Pedido de Edgar:** «sí, aplícala y sigue con C3». El diseño de Prevención salió de sus correcciones sobre la maqueta: sólo el seguimiento de sus diferencias (cuadra o no cuadra), una tabla en el orden de valor más diferencia, la ubicación sólo al tocar el producto, lo que dice la sucursal que encontró, el estado de las una o dos personas para que no se pisen, y sólo los productos A.

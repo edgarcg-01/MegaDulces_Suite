@@ -17,8 +17,12 @@
  *    misma vista con la que el ajuste lee el libro.
  *
  * La regla de lectura (rectificación, veredicto, hallazgo) es pura y vive en `seguimiento.ts`.
+ *
+ * `[ICR.SEG.5]` **Rectificar** (C2b, Edgar 2026-12-10: «producto por producto»): Prevención manda a Kepler, uno por uno,
+ * lo que no cuadra. La rectificación se suma al lote abierto del seguimiento (`AjusteKeplerService`, el mismo que lleva
+ * los lotes del cierre) y el recuento guarda quién, cuándo y en qué lote. Deshacer vale mientras el lote no sale.
  */
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
@@ -31,6 +35,7 @@ import {
   type Veredicto,
 } from './seguimiento';
 import { candado13 } from '../trece-mas-trece/reconciliador';
+import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca, type Designacion, type Siembra } from './seguimiento.db';
 
 const SEG = 'commercial.inventory_count_followups';
@@ -38,6 +43,7 @@ const RECUENTOS = 'commercial.inventory_count_recounts';
 const VISTA = 'commercial.v_inventory_count_followup';
 const LIBRO = 'analytics.v_inventory_count_book';
 const ESCALERA = 'analytics.v_kepler_unit_ladder';
+const LOTES = 'commercial.inventory_adjustment_batches';
 const VIVAS = ['pendiente', 'tomada'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -126,6 +132,31 @@ export interface FollowUpRow {
   rectification_value: number | null;
   finding: Hallazgo | null;
   cancel_reason: string | null;
+  /** `[ICR.SEG.5]` Si Prevención ya la mandó a Kepler: quién, cuándo, en qué documento y en qué estado está el lote. */
+  rectified: FollowUpRectified | null;
+}
+
+export interface FollowUpRectified {
+  at: string;
+  by: Persona;
+  batch_id: string;
+  /** `N-A-30` entrada (sobraba) o `N-D-30` salida (faltaba). */
+  document: string;
+  /** `generado` = espera a que Sistemas lo escriba (se puede deshacer); después, ya salió a Kepler. */
+  batch_status: string;
+  kepler_folio: string | null;
+}
+
+export interface FollowUpRectification {
+  task_id: string;
+  status: 'rectificada' | 'sin_rectificar';
+  /** Doble clic: ya estaba así, no se repitió nada. */
+  repeated: boolean;
+  batch_id: string | null;
+  document: string | null;
+  rectification: number | null;
+  /** Al deshacer: el lote se quedó sin renglones y se borró (nunca salió). */
+  batch_deleted?: boolean;
 }
 
 export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
@@ -197,6 +228,7 @@ export class SeguimientoService {
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
+    @Optional() private readonly ajuste?: AjusteKeplerService,
   ) {}
 
   private userId(): string {
@@ -349,10 +381,13 @@ export class SeguimientoService {
               r.id::text AS task_id, r.status, r.taken_by::text AS taken_by, r.quantity::float8 AS quantity,
               r.qty_unit, r.qty_factor::float8 AS qty_factor, r.qty_factor_source, r.recounted_by::text AS recounted_by,
               r.recounted_at, r.book_qty::float8 AS book_qty, r.book_read_at, r.cancel_reason, r.note,
-              r.excluded_user_ids::text[] AS excluded, b.code AS found_bin
+              r.excluded_user_ids::text[] AS excluded, b.code AS found_bin,
+              r.rectified_at, r.rectified_by::text AS rectified_by, lb.id::text AS rectified_batch_id,
+              lb.documento AS rectified_document, lb.estado AS rectified_batch_status, lb.kepler_folio AS rectified_kepler_folio
          FROM ${VISTA} v
          JOIN ${RECUENTOS} r ON r.id = v.followup_task_id
          LEFT JOIN commercial.warehouse_bins b ON b.id = r.bin_id
+         LEFT JOIN ${LOTES} lb ON lb.id = r.rectified_batch_id
         WHERE v.count_id = ? AND v.follow_up IN ('buscar', 'recontar') AND (?::uuid IS NULL OR v.item_id = ?::uuid)`,
       [countId, itemId, itemId],
     );
@@ -360,7 +395,7 @@ export class SeguimientoService {
     const folio = (await trx('commercial.inventory_counts').where({ id: countId }).first('warehouse_id')) as { warehouse_id: string } | undefined;
     const sucursal = folio ? await this.sucursalDe(trx, folio.warehouse_id) : null;
     const unidades = await this.unidadesDelODS(trx, filas.map((f) => f['sku'] as string | null), sucursal);
-    const nombre = await this.nombres(trx, filas.flatMap((f) => [f['taken_by'] as string | null, f['recounted_by'] as string | null]));
+    const nombre = await this.nombres(trx, filas.flatMap((f) => [f['taken_by'] as string | null, f['recounted_by'] as string | null, f['rectified_by'] as string | null]));
     const salida: FollowUpRow[] = filas.map((f) => {
       const u = unidades.get(String(f['sku'] ?? '').trim()) ?? { base: null, unidades: [] };
       const hecha = f['status'] === 'hecha' && num(f['quantity']) !== null;
@@ -410,6 +445,16 @@ export class SeguimientoService {
         rectification_value: lectura.rectificacion !== null && costo !== null && costo > 0 ? Math.round(lectura.rectificacion * costo * 100) / 100 : null,
         finding: lectura.hallazgo,
         cancel_reason: (f['cancel_reason'] as string | null) ?? null,
+        rectified: f['rectified_at']
+          ? {
+              at: iso(f['rectified_at']) as string,
+              by: { user_id: String(f['rectified_by']), name: nombre.get(String(f['rectified_by'])) ?? null },
+              batch_id: String(f['rectified_batch_id']),
+              document: String(f['rectified_document']),
+              batch_status: String(f['rectified_batch_status']),
+              kepler_folio: (f['rectified_kepler_folio'] as string | null) ?? null,
+            }
+          : null,
       };
     });
     salida.sort((a, b) => prioridad({ valor: a.variance_value, item_id: a.item_id }, { valor: b.variance_value, item_id: b.item_id }));
@@ -534,6 +579,86 @@ export class SeguimientoService {
   // ── La sucursal ──────────────────────────────────────────────────────────────────────────────────────────
 
   /** Mis tareas del seguimiento, en orden de prioridad, sin cantidades. */
+  // ── `[ICR.SEG.5]` Rectificar ──────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * **Rectificar un producto**: lo que la sucursal encontró menos lo que Kepler tenía al recontar va al lote abierto
+   * del seguimiento (entrada si sobra, salida si falta), y el recuento guarda quién, cuándo y en qué lote. El doble
+   * clic no repite. No se rectifica lo que cuadra, lo que no se recontó ni lo que no se pudo medir contra Kepler, y
+   * quien recontó no rectifica su propio recuento.
+   */
+  async rectificar(countId: string, taskId: string): Promise<FollowUpRectification> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    const ajuste = this.ajuste;
+    if (!ajuste) throw conflicto('SIN_LOTE_DEL_AJUSTE', 'El lote del ajuste a Kepler no está conectado: no se puede rectificar.');
+    return this.tk.run(async (trx) => {
+      await candado13(trx, id);
+      const t = await this.recuentoDelSeguimiento(trx, id, taskId);
+      if (t.rectified_at)
+        return { task_id: t.id, status: 'rectificada', repeated: true, batch_id: t.rectified_batch_id, document: null, rectification: null };
+      if (t.status !== 'hecha' || num(t.quantity) === null) throw conflicto('SIN_RECUENTO', 'La sucursal todavía no recuenta este producto.');
+      if (num(t.book_qty) === null)
+        throw conflicto('KEPLER_NO_MEDIDO', 'No se leyó lo que Kepler tenía al recontar: esta rectificación no se puede medir.');
+      if (t.recounted_by === uid) throw conflicto('RECONTO_EL_MISMO', 'Quien recontó no rectifica su propio recuento.');
+      const lectura = leerRecuento(num(t.quantity), num(t.book_qty), null);
+      if (lectura.veredicto !== 'no_cuadra' || lectura.rectificacion === null) throw conflicto('CUADRA', 'Cuadra con Kepler: no hay qué rectificar.');
+      const sucursal = await this.sucursalDe(trx, t.warehouse_id);
+      const u = (await this.unidadesDelODS(trx, [t.sku], sucursal)).get(String(t.sku ?? '').trim());
+      if (!t.sku || !u?.base) throw conflicto('SIN_FICHA_EN_KEPLER', 'Este producto no tiene ficha de Kepler en la sucursal: no se sabe en qué unidad se escribe.');
+      const lote = await ajuste.sumarAlSeguimiento(trx, id, {
+        recount_id: t.id, product_id: t.product_id, sku: t.sku, nombre: t.name, unidad: u.base,
+        kepler_al_recontar: num(t.book_qty) as number, recuento: num(t.quantity) as number, rectificacion: lectura.rectificacion,
+      }, uid);
+      await trx(RECUENTOS).where({ id: t.id }).update({
+        rectified_at: trx.raw('clock_timestamp()'), rectified_by: uid, rectified_batch_id: lote.lote_id,
+        updated_at: trx.raw('clock_timestamp()'), updated_by: uid,
+      });
+      this.logger.log(`[ICR.SEG.5] ${t.sku}: rectificado ${lectura.rectificacion} ${u.base} en ${lote.documento} (lote ${lote.lote_id}) por ${uid}.`);
+      return { task_id: t.id, status: 'rectificada', repeated: false, batch_id: lote.lote_id, document: lote.documento, rectification: lectura.rectificacion };
+    });
+  }
+
+  /**
+   * **Deshacer una rectificación** mientras su lote no haya salido a Kepler: el renglón sale del lote y el recuento
+   * vuelve a quedar sin rectificar. ⛔ Si ya salió, se rechaza: se corrige con contraajuste (ley 3).
+   */
+  async deshacerRectificacion(countId: string, taskId: string): Promise<FollowUpRectification> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    const ajuste = this.ajuste;
+    if (!ajuste) throw conflicto('SIN_LOTE_DEL_AJUSTE', 'El lote del ajuste a Kepler no está conectado: no se puede deshacer.');
+    return this.tk.run(async (trx) => {
+      await candado13(trx, id);
+      const t = await this.recuentoDelSeguimiento(trx, id, taskId);
+      if (!t.rectified_at) return { task_id: t.id, status: 'sin_rectificar', repeated: true, batch_id: null, document: null, rectification: null };
+      // Primero se suelta el recuento (su liga al lote), después sale el renglón: si el lote ya salió, todo se revierte.
+      await trx(RECUENTOS).where({ id: t.id }).update({
+        rectified_at: null, rectified_by: null, rectified_batch_id: null, updated_at: trx.raw('clock_timestamp()'), updated_by: uid,
+        note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), to_char(clock_timestamp() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') || ' se deshizo la rectificación, por ' || ?::text)`, [uid]),
+      });
+      const q = await ajuste.quitarDelSeguimiento(trx, id, t.id, uid);
+      this.logger.log(`[ICR.SEG.5] ${t.sku}: se deshizo la rectificación (lote ${q.lote_id}${q.lote_borrado ? ', borrado' : ''}) por ${uid}.`);
+      return { task_id: t.id, status: 'sin_rectificar', repeated: false, batch_id: q.lote_id, document: null, rectification: null, batch_deleted: q.lote_borrado };
+    });
+  }
+
+  /** El recuento del seguimiento de ese folio, bloqueado, con lo que hace falta para rectificarlo. */
+  private async recuentoDelSeguimiento(trx: Knex.Transaction, countId: string, taskId: string) {
+    const fila = (await trx(RECUENTOS).where({ id: taskId, count_id: countId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).forUpdate()
+      .first('id', 'status', 'quantity', 'book_qty', 'recounted_by', 'product_id', 'rectified_at', 'rectified_batch_id')) as
+      | { id: string; status: string; quantity: string | null; book_qty: string | null; recounted_by: string | null; product_id: string | null; rectified_at: Date | null; rectified_batch_id: string | null }
+      | undefined;
+    if (!fila) throw new NotFoundException('Ese producto no está en la lista de seguimiento del folio.');
+    const extra = (await trx('commercial.inventory_counts as c')
+      .leftJoin('catalog.products as p', 'p.id', trx.raw('?::uuid', [fila.product_id]))
+      .where('c.id', countId)
+      .first('c.warehouse_id', trx.raw('btrim(p.sku) AS sku'), 'p.nombre as name')) as { warehouse_id: string; sku: string | null; name: string | null };
+    return { ...fila, ...extra };
+  }
+
   async misTareas(): Promise<MyFollowUpTask[]> {
     const uid = this.userId();
     return this.tk.run((trx) => this.tareasDe(trx, uid));
