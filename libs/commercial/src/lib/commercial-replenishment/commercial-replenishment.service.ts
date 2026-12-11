@@ -6251,6 +6251,59 @@ export class CommercialReplenishmentService {
   }
 
   /**
+   * `[PQ.186]` **LA TERCERA SALIDA DEL FRENO: mandarla igual, con constancia de lo que se repite.**
+   *
+   * `[PQ.70]` frena el duplicado y `[PQ.174]` le dio UNA salida: ligar la requisición a la OC que ya
+   * está en Kepler. Esa salida **sólo existe si la OC no es de otra requisición** (`ocsLigables`
+   * descarta las que ya tienen dueña). Cuando el documento que frena lo escribió la propia Suite
+   * para otra RQ, no hay nada que ligar, reintentar vuelve a frenar, y lo único que queda es
+   * cancelar — que tira TAMBIÉN lo que ese documento no trae.
+   *
+   * ⛔ **Medido en prod el 2026-12-11** (`system_identifier` 7688376744939610156): RQ-2026-04514 y
+   * RQ-2026-04361, las dos de Morelia Abastos, frenadas por documentos que la Suite mandó con la
+   * RQ-2026-04524 y la RQ-2026-04363, con **0 ligables** en ambas. De sus $134,141.50, sólo
+   * $20,719.90 son SKU que Kepler ya tiene —y los tiene en cantidades MAYORES (378 contra 30, 36
+   * contra 5)—: los otros **$113,421.60 no los ha pedido nadie**. Cancelarlas los perdía. Hay 12
+   * requisiciones así, por $1,479,928, la más vieja del 27-oct: 45 días sin salida (ley 3).
+   *
+   * ⚠️ **Esto NO relaja el freno: lo firma.** El freno se sigue evaluando y su texto se guarda
+   * palabra por palabra en `notes` ANTES de escribir, con quién y cuándo, porque lo que sale de
+   * aquí puede comprar dos veces. Por eso pide `COMPRAS_KEPLER_ESCRITURA` —la llave de qué se
+   * escribe en el ERP— y no `GESTIONAR`, que en prod tienen **169 personas en 28 puestos**
+   * (cajeros, vendedores de ruta, surtidores). Si no hay nada que forzar es un 400: la que no
+   * está frenada usa «Reintentar», que sí pasa por el freno.
+   */
+  async pushToKeplerForzado(
+    id: string,
+    opts?: { consolidar?: boolean },
+  ): ReturnType<CommercialReplenishmentService['pushToKepler']> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const userId = this.tenantCtx.get()?.userId ?? null;
+    if (!UUID_RX.test(id)) throw new BadRequestException('id inválido');
+
+    // El freno se evalúa IGUAL, y la constancia se escribe en la misma transacción que lo leyó:
+    // así nadie fuerza sobre una lectura vieja. Si el ERP falla después, el rastro queda.
+    const motivo = await this.tk.run(async (trx) => {
+      const docs = await docsYaEnKepler(trx, tenantId, id);
+      if (!docs.length) return null;
+      const m = motivoYaEnKepler(docs);
+      const sello = `[${new Date().toISOString()}] Mandada a Kepler de todos modos por ${userId ?? 'desconocido'}, sabiendo que: ${m}`;
+      await trx('commercial.purchase_requisitions')
+        .where({ tenant_id: tenantId, id })
+        .update({ notes: trx.raw("btrim(COALESCE(notes, '') || E'\\n' || ?)", [sello]), updated_at: trx.fn.now() });
+      return m;
+    });
+    if (!motivo) {
+      throw new BadRequestException(
+        'Esta requisición no está frenada porque Kepler ya tenga la compra. Usá «Reintentar» para volver a enviarla.',
+      );
+    }
+    this.logger.warn(`[PQ.186] ${id}: empuje FORZADO a Kepler por ${userId ?? 'desconocido'} — ${motivo}`);
+
+    return this.pushToKepler(id, { consolidar: opts?.consolidar, duplicadoYaRevisado: true });
+  }
+
+  /**
    * `[KR.4]` — **Empuja la requisición a Kepler como documento `X-A-30`.**
    *
    * Primera escritura autorizada de la plataforma al ERP (excepción explícita a ADR-016/040,

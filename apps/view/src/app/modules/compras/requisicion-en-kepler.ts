@@ -39,6 +39,23 @@ export interface DocFreno { titulo: string; detalle: string; ligable: boolean; n
 const ESTADO_OC: Record<string, string> = { N: 'sin recibir', R: 'recibida a medias', F: 'recibida' };
 
 /**
+ * `[PQ.186]` **¿Esta requisicion se quedo SIN SALIDA?** Es la regla que decide si la ficha ofrece
+ * «Mandar de todos modos», y vive aca —no en el componente— para que la prueba ejerza ESTA y no
+ * una copia suya.
+ *
+ * Sin salida = la frenan documentos y NINGUNO se puede ligar, porque todos son ya de otra
+ * requisicion de la Suite (`ligada_a`). Mientras quede una OC ligable, ligar es la salida correcta
+ * —no escribe nada en el ERP— y forzar no debe competir con ella.
+ *
+ * ⚠️ Una REQUISICION de Kepler sin dueña no es salida: `ligarOcDeKepler` solo liga a una OC
+ * (`X-A-35`). Contarla dejaria a la ficha sin boton y sin nada que apretar, que es el callejon que
+ * esto viene a cerrar.
+ */
+export function sinSalidaDelFreno(docs: readonly RequisicionDocYaEnKeplerDto[] | null | undefined): boolean {
+  const ds = docs ?? [];
+  return ds.length > 0 && !ds.some((d) => d.tipo === 'oc' && !d.ligada_a);
+}
+/**
  * `[PQ.174]` Lo que la persona necesita para decidir «es la misma compra»: qué documento, de cuándo,
  * quién lo hizo, cuánto suma y cuántos productos comparte. `productos` = los de esta requisición.
  */
