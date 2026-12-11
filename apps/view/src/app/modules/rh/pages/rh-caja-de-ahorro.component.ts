@@ -198,7 +198,7 @@ import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caj
       </app-side-peek>
 
       <p-toast position="bottom-right" />
-      <p-confirmDialog />
+      <p-confirmdialog />
     </section>
   `,
   styles: [`
