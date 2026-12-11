@@ -35,6 +35,8 @@ export interface CapturaPropia {
   deshecha: boolean;
   /** Epoch ms de la captura (reloj del teléfono). */
   ts: number;
+  /** `[ICR.R2d]` Se anotó con «No hay» (D16): la lista lo dice con esas palabras, no «0 cja». */
+  noHay?: boolean;
 }
 
 /** El producto de una captura: por `product_id` si las dos lo tienen; si no, por código. */

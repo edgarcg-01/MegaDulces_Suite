@@ -1142,7 +1142,7 @@ interface CandidatoDeBusqueda {
             @if (noSeGuardo()) {
               <p class="ic-no-guardado" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <span>No se guardó. Toca «Anotar» otra vez; si vuelve a salir, avisa a tu supervisor.</span></p>
             }
-            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined || (qty() === 0 && !corrigiendo())))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
+            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined || (qty() === 0 && !corrigiendo())))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (qty() === 0 && !corrigiendo() && !partesAnteriores().length) { Anotar } @else if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
             <!--
               [ICR.Z1.4] CAPTURA MIXTA: «3 cajas + 2 paquetes + 7 piezas» en UNA anotacion. Lo ya puesto se lee en
               la cuenta de arriba. Las acciones van DEBAJO de «Anotar» (auditoria visual, ronda 4: arriba lo
@@ -1257,7 +1257,9 @@ interface CandidatoDeBusqueda {
                     @if (e.producto.detalle) {<span class="ic-feed-sku">{{ e.producto.detalle }}</span>}
                   </div>
                   @if (e.total !== null) {
-                    @if (e.mezcla) {
+                    @if (e.noHay) {
+                      <span class="ic-feed-qty">No hay</span>
+                    } @else if (e.mezcla) {
                       <span class="ic-feed-qty">{{ partesTexto(e) }}</span>
                     } @else {
                       <span class="ic-feed-qty">{{ e.total | number: '1.0-3' }} {{ palabraDeUnidad(e.unidad, e.total) }}</span>
@@ -4920,7 +4922,9 @@ export class ComercialInventoryCountComponent {
       product_id: productId, barcode: productId ? codigoEscaneado : barcode,
       sku: r?.sku ?? null, nombre: sinNombre ? 'Sin nombre' : r?.product_name || null,
       aisle_id: this.rackElegido(), capture_pass: capturePass,
-      cantidad: cuentaMixta?.total ?? quantity, unit: cuerpoMixta ? (cuentaMixta?.total != null ? cuentaMixta.nativa : 'MIXTA') : this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
+      cantidad: cuentaMixta?.total ?? quantity, unit: noHay ? null : cuerpoMixta ? (cuentaMixta?.total != null ? cuentaMixta.nativa : 'MIXTA') : this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
+      // `[ICR.R2d]` «No hay» se guarda en el teléfono como lo que es: la lista lo dice así.
+      ...(noHay ? { noHay: true } : {}),
       anaquel: rackDeLaCaptura?.aisle_id ? rackDeLaCaptura.code : null,
       nivel: nivelDeLaCaptura ? String(nivelDeLaCaptura.nivel ?? nivelDeLaCaptura.code) : null,
     }].slice(-400));
