@@ -285,8 +285,11 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 
 | # | Item | Estado |
 |---|---|---|
-| MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | ⬜ |
-| MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | ⬜ |
+| MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); falta la huella completa y el corte |
+| MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | 🔨 repartida para el canario el 2026-12-11; falta decidir si queda fija o se retira (Edgar) |
+| MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | 🧪 probado en local; en PR |
+| MCP.40.4.4 | Pendientes (app del vendedor) sigue listando en «Listos para entregar», con «Marcar entregado», los pedidos que van en una guía o ya se entregaron en ella | ⬜ |
+| MCP.40.4.5 | Las salidas de existencia (`commercial.stock_movements`) que dejó el «Marcar entregado» del canario: decidir si se revierten | ⬜ Edgar |
 
 ---
 
@@ -450,3 +453,16 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
 - **2026-12-06 (tarde)** — MCP.40.3.1b: el peso real del granel, a pedido de Edgar. El precio por kg es el del pedido (D3);
   el control es el ticket `0004003` de Kepler (20.86 kg, $1,221.77). Queda D18 para Edgar. El caso de integración contra
   Postgres no se pudo correr en local (sin base): lo corre el CI.
+- **2026-12-11** — Canario en la 01 (MCP.40.4.1), autorizado por Edgar ese día. La cajera vecinal cobró en Kepler, desde
+  Revisión, el pedido PD-2026-03546: ticket `01UD1004-0004206` y factura no fiscal `UD1201-0003801`, ligados con origen
+  `suite`. La venta de la apertura subió exactamente el importe del pedido y el cliente no tiene otro documento ese día.
+  No medido: `kdij`/`kdik`, la póliza, el ticket impreso y el corte.
+- **2026-12-11** — **La entrega se atascó.** Con el pedido ya cargado en su guía (GDC-2026-00011, impresa), la repartidora
+  lo marcó «Entregado» en Pendientes (`POST commercial/orders/:id/fulfill`): pasó a `fulfilled`, dejó salidas en
+  `commercial.stock_movements` y no emitió CFDI. Después, «Confirmar entrega» en la guía rebotó tres veces con «está
+  fulfilled: no lo entregues, regrésalo a caja»; la guía sólo se podía liquidar registrándolo como no entregado.
+  Reproducido en local con la misma frase.
+  Causa: dos piezas para el mismo acto (ley 9); MCP.6 deja el pedido de la guía en `confirmed` y `fulfill` no lo sabía.
+  Arreglo MCP.40.4.3, probado en local con Playwright: el pedido atascado se entrega en la guía y la guía se liquida;
+  «Marcar entregado» de un pedido cargado o ya entregado en una guía rebota con el folio de la guía. Quedan MCP.40.4.4
+  (Pendientes) y MCP.40.4.5 (las salidas de existencia del canario).

@@ -2287,10 +2287,38 @@ export class CommercialOrdersService {
           `Solo se puede fulfillar desde 'confirmed'. Estado actual: '${o.status}'`,
         );
       }
+      await this.frenoGuiaDeCarga(trx, orderId);
       return this.fulfillInTransaction(trx, orderId);
     });
     await this.tryAutoInvoice(order); // FE.5 best-effort (fuera de la trx)
     return order;
+  }
+
+  /**
+   * `[MCP.40]` Un pedido que va en una guía de carga de preventa se entrega en «Llevar» (`[MCP.6]`), no
+   * con «Marcar entregado» ni con la entrega inmediata. Esas dos lo pasan a `fulfilled`, consumen
+   * existencias e intentan facturarlo; la guía ya no podía registrar la entrega ni liquidarse.
+   * Medido en el canario del 2026-12-11: PD-2026-03546, cargado en GDC-2026-00011, se marcó
+   * «Entregado» desde Pendientes antes de entregarlo en su guía.
+   * `cargado` → se entrega en la guía; `entregado` → ya se entregó, no se marca otra vez.
+   * Una guía `cancelada` no frena, igual que en `LoadGuideService.renglonCargado`.
+   */
+  private async frenoGuiaDeCarga(trx: Knex.Transaction, orderId: string): Promise<void> {
+    const enGuia = (await trx('commercial.load_guide_orders as lgo')
+      .join('commercial.load_guides as g', function () {
+        this.on('g.id', '=', 'lgo.guide_id').andOn('g.tenant_id', '=', 'lgo.tenant_id');
+      })
+      .where('lgo.order_id', orderId)
+      .whereIn('lgo.status', ['cargado', 'entregado'])
+      .whereNot('g.status', 'cancelada')
+      .orderBy('lgo.added_at', 'desc')
+      .first('lgo.status', 'g.folio')) as { status: string; folio: string } | undefined;
+    if (!enGuia) return;
+    throw new ConflictException(
+      enGuia.status === 'entregado'
+        ? `Este pedido ya se entregó en la guía ${enGuia.folio}: no se marca entregado otra vez.`
+        : `Este pedido va en la guía ${enGuia.folio}: la entrega se registra en «Llevar», con el documento de Kepler y lo que cobraste.`,
+    );
   }
 
   /**
@@ -2320,6 +2348,7 @@ export class CommercialOrdersService {
         throw new ConflictException('Pedido ya entregado');
       if (order.status === 'cancelled')
         throw new ConflictException('Pedido cancelado no se puede entregar');
+      await this.frenoGuiaDeCarga(trx, orderId);
 
       const userId = this.tenantCtx.get()?.userId || null;
 
