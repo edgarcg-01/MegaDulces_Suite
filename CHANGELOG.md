@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Changed — Dashboard › Venta al detalle: el margen con el costo del día de la venta a bordo (AUD-DAT.41 R1 · 2026-12-11 · en código, sin soltar)
+- El margen se calculaba sobre cerca del 17 % de la venta de ruta: la venta de camionetas llegaba sin costo. Ahora lleva el costo estándar vigente el día en que se vendió (de la sucursal que surte la ruta, por producto y unidad), y la cobertura de los últimos 30 días sube a cerca del 80 %.
+- Cada margen dice qué parte de la venta cubre y de dónde salió el costo: el de arriba, «costo estándar o registrado en X% de la venta» (antes, la venta a bordo sola habría dicho «registrado»); cada tarjeta de canal, «estándar a la fecha de venta», «estándar actual» o «registrado en Wincaja»; y las tablas «Por sucursal madre» y «Ventas por ruta» ganan la columna «Venta con costo disponible».
+- Las comisiones no cambian: la vista de ventas de comisiones no lee el costo de camionetas.
+- «Mi trabajo»: el margen de rutas se calcula sobre la venta sin impuestos de los días con costo completo, y su cobertura con la venta de esos mismos días. Antes tomaba la venta con impuestos y los días incompletos: inflaba el margen de la preventa vecinal y, con el costo de camionetas, habría inflado también el de ellas.
+- Internal: migración `20261211012154` (rama push de `analytics.v_rd_route_daily` con `product_cost_history`; `costo_status` `estandar_del_dia` / `_incompleto` / `sin_dato_en_la_fuente`), `coverage.cost_origins` en `salesByRouteDashboard`. Pruebas: `test-newdb-auddat41-push-costo-del-dia.js` (con la vista anterior y las comisiones idénticas), `cost-origins.spec.ts`, `ventas-detalle.margen-sub.spec.ts`.
+
 ### Added — Pagos › Calendario: Tesorería y Finanzas desbloquean a mano una factura «por confirmar» (PGP.257 · 2026-12-08 · en código, sin soltar)
 - En «Agregar facturas», cada factura «por confirmar» (de sucursal, antes del corte del 1-oct) tiene «Desbloquear…» para Tesorería y Finanzas: se ve por qué está bloqueada —sus copias en Oficinas y si están pagadas, los pagos de Oficinas por su importe, lo aplicado y si se canceló— y se escribe el motivo. Queda registrado quién la desbloqueó y cuándo.
 - Para que la misma deuda no se pague dos veces: al desbloquearla, sus copias de Oficinas sin pagar quedan bloqueadas (en la pantalla, en la propuesta del día y en el servidor al agendar); no se desbloquea si una copia ya está en un pago (y se ofrece ir a ese pago), y si hay señal de que Oficinas ya la pagó se pide confirmar que es de otra factura.

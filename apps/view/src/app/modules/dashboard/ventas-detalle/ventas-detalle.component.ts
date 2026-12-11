@@ -29,7 +29,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { ThemeService } from '../../../core/services/theme.service';
-import type { SalesByRouteTops } from '../../comercial/comercial.service';
+import type { CostOrigin, SalesByRouteTops } from '../../comercial/comercial.service';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import {
   DetalleHomeService,
@@ -60,6 +60,18 @@ export interface DetalleTabItem {
 
 const iso = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/**
+ * `[AUD-DAT.41]` De dónde salió el costo, en la tarjeta de cada canal. «A la fecha de venta» contra
+ * «actual» es la diferencia que importa: el margen con el estándar actual de días pasados cambia si
+ * Compras edita la ficha. La fuente Wincaja cubre los dos canales, por eso no va en el rótulo del margen.
+ */
+const COST_ORIGIN_LABEL: Record<CostOrigin, string> = {
+  del_dia: 'estándar a la fecha de venta',
+  hoy: 'estándar actual',
+  registrado: 'registrado en Wincaja',
+  otro: 'de otro origen',
+};
 
 /**
  * Módulo de **Venta al Detalle** (`/dashboard/ventas-detalle`, gateado por `STORE_ANALYTICS_VER`).
@@ -423,8 +435,8 @@ export class VentasDetalleComponent implements OnInit {
    *
    * ⛔ Decia «sin venta en el período», que es falso y ademas tranquilizador: con $13.4M de venta
    * en pantalla, el motivo nunca fue que no se vendiera. El margen falta porque **el costo no
-   * esta en la fuente** — medido en prod, en el ultimo mes cerrado el costo solo existe en el
-   * 12.4 % de la venta de ruta, porque el push de camionetas no lo trae.
+   * esta en la fuente** — medido en prod el 2026-09-29, el costo solo existia en el 12.4 % de la
+   * venta de ruta. Desde `[AUD-DAT.41]` la venta a bordo lo trae (estandar a la fecha de venta).
    *
    * Y cuando SI hay margen, no se publica «% de la venta»: se publica sobre la venta QUE TIENE
    * COSTO, con su cobertura al lado, para que nadie lo lea como si cubriera el total.
@@ -432,7 +444,35 @@ export class VentasDetalleComponent implements OnInit {
   margenSub(r: DetalleReport): string {
     if (r.kpis.margin.cur === null) return 'Sin costo disponible';
     const coverage = this.numDec(r.coverage.cost_coverage_pct);
-    return `Sin impuestos · costo ${r.coverage.includes_standard_cost ? 'estándar o registrado' : 'registrado'} en ${coverage}% de la venta`;
+    /*
+     * `[AUD-DAT.41]` La misma forma corta de antes (cabe en la tira), pero la clase de costo sale
+     * de `cost_origins`: `includes_standard_cost` sólo marca el estándar vecinal, y la venta a bordo
+     * sola habría dicho «registrado». El detalle por canal (a la fecha de venta / actual / Wincaja)
+     * vive en la tarjeta de cada canal, a la que lleva este mismo margen. Sin el campo, el de antes.
+     */
+    const origins = r.coverage.cost_origins;
+    if (!origins?.length) {
+      return `Sin impuestos · costo ${r.coverage.includes_standard_cost ? 'estándar o registrado' : 'registrado'} en ${coverage}% de la venta`;
+    }
+    const clases = [
+      origins.some((o) => o === 'del_dia' || o === 'hoy') ? 'estándar' : null,
+      origins.includes('registrado') ? 'registrado' : null,
+      origins.includes('otro') ? 'de otro origen' : null,
+    ].filter((c): c is string => c !== null);
+    const clase = clases.length > 1 ? `${clases.slice(0, -1).join(', ')} o ${clases[clases.length - 1]}` : clases[0];
+    return `Sin impuestos · costo ${clase} en ${coverage}% de la venta`;
+  }
+
+  /** `[AUD-DAT.41]` De dónde salió el costo de un canal, en palabras; «—» si no tiene. */
+  costoOrigen(origins: readonly CostOrigin[] | undefined): string {
+    const parts = (origins ?? []).map((o) => COST_ORIGIN_LABEL[o]);
+    if (!parts.length) return '—';
+    return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}`;
+  }
+
+  /** Un porcentaje con un decimal, o «—» si no se puede calcular. */
+  pctDec(v: number | null): string {
+    return v == null ? '—' : `${this.numDec(v)}%`;
   }
 
 

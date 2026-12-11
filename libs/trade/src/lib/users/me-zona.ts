@@ -169,15 +169,59 @@ interface CanalCrudo {
   filtro: string | null;
 }
 
-interface Medida {
+export interface Medida {
   monto: number | null;
   comparado: number | null;
   ultima: string | null;
   /** `[CDRP.1]` Costo del tramo actual. `null` = la fuente no lo trae (no es cero). */
   costo?: number | null;
-  /** `[CDRP.1]` Venta que SI tiene costo, para poder declarar la cobertura del margen. */
+  /**
+   * `[CDRP.1]` Venta que SI tiene costo: la BASE del margen, en las mismas unidades que el costo.
+   * `[AUD-DAT.41]` En rutas es el subtotal SIN impuestos (el costo estándar no los lleva); en
+   * tiendas, la venta de siempre.
+   */
   venta_con_costo?: number | null;
+  /**
+   * `[AUD-DAT.41]` La misma venta con costo, pero en las unidades de `monto`, para la COBERTURA.
+   * Sólo viaja donde difiere de `venta_con_costo` (rutas: `monto` es la venta con impuestos).
+   * Sin ella, la cobertura sale de `venta_con_costo`, como antes.
+   */
+  venta_cc_monto?: number | null;
   tickets?: number | null;
+}
+
+/**
+ * `[AUD-DAT.41]` Qué día de ruta tiene un costo con el que se puede calcular margen. Es la MISMA
+ * regla que el tablero de Venta al detalle (`usable_cost` de `salesByRouteDashboard`): un día
+ * `_incompleto` trae el costo de una parte de sus renglones contra la venta entera del día, y
+ * sumarlo infla el margen.
+ */
+export const RUTA_COSTO_USABLE =
+  "costo IS NOT NULL AND subtotal > 0 AND subtotal_origen NOT LIKE '%incompleto' AND costo_status NOT LIKE '%incompleto'";
+
+/**
+ * `[CDRP.1]` `[AUD-DAT.41]` Margen y cobertura de un bloque (un canal), de las medidas de sus filas.
+ *
+ * El margen se calcula sobre la venta QUE TIENE COSTO, en las unidades del costo; la cobertura dice
+ * qué parte de `monto` es esa venta, en las unidades de `monto`. Sin costo, `null`: se declara,
+ * nunca se pinta como 100 % ni como cero.
+ */
+export function margenDelBloque(
+  crudas: readonly Medida[],
+  monto: number | null,
+): { margen_pct: number | null; margen_cobertura: number | null } {
+  const costo = sumaMedida(crudas.map((m) => m.costo ?? null));
+  const ventaConCosto = sumaMedida(crudas.map((m) => m.venta_con_costo ?? null));
+  const ventaConCostoMonto = sumaMedida(
+    crudas.map((m) => (m.venta_cc_monto === undefined ? (m.venta_con_costo ?? null) : m.venta_cc_monto)),
+  );
+  const margen_pct =
+    costo === null || ventaConCosto === null || ventaConCosto === 0
+      ? null
+      : (ventaConCosto - costo) / ventaConCosto;
+  const margen_cobertura =
+    ventaConCostoMonto === null || monto === null || monto === 0 ? null : ventaConCostoMonto / monto;
+  return { margen_pct, margen_cobertura };
 }
 
 /** Vacío cuando no hay nada que decir; `motivo` explica por qué (va a `no_medido`). */
@@ -497,6 +541,8 @@ export async function medirZona(
     costo?: unknown,
     ventaConCosto?: unknown,
     tickets?: unknown,
+    // `[AUD-DAT.41]` Sólo rutas: la venta con costo en las unidades de `monto` (con impuestos).
+    ventaCcMonto?: unknown,
   ) =>
     medidas.set(k, {
       // `null` se preserva: «no hubo ninguna fila» NO es «vendió cero».
@@ -506,6 +552,7 @@ export async function medirZona(
       costo: num(costo),
       venta_con_costo: num(ventaConCosto),
       tickets: num(tickets),
+      ...(ventaCcMonto === undefined ? {} : { venta_cc_monto: num(ventaCcMonto) }),
     });
 
   if (tiendasIds.length) {
@@ -578,22 +625,32 @@ export async function medirZona(
         ]),
         knex.raw('max(business_date) as ultima'),
         /*
-         * ⛔ `costo` viene y viene VACIO: medido el 2026-09-18, `costo_status` dice
-         * `sin_dato_en_la_fuente` en el 100% de las filas del tramo ($3.16M de venta). Se lee igual
-         * que en tiendas y se deja que el `null` viaje: inventarle un cero aca haria que el margen
-         * del bloque de rutas saliera 100%.
+         * `[AUD-DAT.41]` El costo de ruta ya viene: la venta de camionetas con el costo estándar del
+         * día (`estandar_del_dia`) y la vecinal con el de hoy. Dos cosas lo hacen comparable:
+         *   · sólo los días con costo COMPLETO (`RUTA_COSTO_USABLE`, la regla del tablero): un día
+         *     `_incompleto` trae el costo de una parte contra la venta entera;
+         *   · la base del margen es el SUBTOTAL, sin impuestos como el costo. `venta` lleva IVA e
+         *     IEPS: contra ella el margen salía inflado por los impuestos.
+         * La cobertura se mide con la `venta` de esos mismos días, que es la unidad de `monto`.
+         * Sin costo usable, `null` viaja: inventarle un cero haría que el margen saliera 100 %.
          */
-        knex.raw('sum(costo) filter (where business_date between ? and ?) as costo', [v.desde, v.hasta]),
-        knex.raw(
-          'sum(venta) filter (where business_date between ? and ? and costo is not null) as venta_cc',
-          [v.desde, v.hasta],
-        ),
+        knex.raw(`sum(costo) filter (where business_date between ? and ? and ${RUTA_COSTO_USABLE}) as costo`, [
+          v.desde, v.hasta,
+        ]),
+        knex.raw(`sum(subtotal) filter (where business_date between ? and ? and ${RUTA_COSTO_USABLE}) as venta_cc`, [
+          v.desde, v.hasta,
+        ]),
+        knex.raw(`sum(venta) filter (where business_date between ? and ? and ${RUTA_COSTO_USABLE}) as venta_cc_monto`, [
+          v.desde, v.hasta,
+        ]),
         knex.raw('sum(tickets) filter (where business_date between ? and ?) as tk', [v.desde, v.hasta]),
       )) as {
         route_code: string; mtd: string | null; prev: string | null; ultima: Date | null;
-        costo: string | null; venta_cc: string | null; tk: string | null;
+        costo: string | null; venta_cc: string | null; venta_cc_monto: string | null; tk: string | null;
       }[];
-    for (const f of filas) guardar(f.route_code, f.mtd, f.prev, f.ultima, f.costo, f.venta_cc, f.tk);
+    for (const f of filas) {
+      guardar(f.route_code, f.mtd, f.prev, f.ultima, f.costo, f.venta_cc, f.tk, f.venta_cc_monto);
+    }
   }
 
   /*
@@ -713,19 +770,12 @@ export async function medirZona(
      * publicable: sin ella, un margen calculado sobre el 89 % de la venta se lee exactamente igual
      * que uno calculado sobre el 100 %.
      *
-     * ⛔ Medido el 2026-09-18: el bloque de RUTAS sale con `margen_pct: null` — su fuente no trae
-     * costo en ninguna fila. Eso se DECLARA, no se dibuja como 100 % de margen ni como cero.
+     * ⛔ Un bloque sin costo sale con `margen_pct: null` (medido el 2026-09-18: así salían las
+     * RUTAS, hasta `[AUD-DAT.41]`). Eso se DECLARA, no se dibuja como 100 % de margen ni como cero.
      */
     const crudas = filasCrudas.map((c) => medidas.get(c.clave)).filter((m): m is Medida => !!m);
-    const costo = sumaMedida(crudas.map((m) => m.costo ?? null));
-    const ventaConCosto = sumaMedida(crudas.map((m) => m.venta_con_costo ?? null));
     const tickets = sumaMedida(crudas.map((m) => m.tickets ?? null));
-    const margen_pct =
-      costo === null || ventaConCosto === null || ventaConCosto === 0
-        ? null
-        : (ventaConCosto - costo) / ventaConCosto;
-    const margen_cobertura =
-      ventaConCosto === null || s.monto === null || s.monto === 0 ? null : ventaConCosto / s.monto;
+    const { margen_pct, margen_cobertura } = margenDelBloque(crudas, s.monto);
 
     bloques.push({
       grupo,
