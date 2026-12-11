@@ -8,6 +8,7 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { IconFieldModule } from 'primeng/iconfield';
@@ -18,14 +19,63 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { ComercialService, Customer, Store } from '../comercial.service';
+import type { FichaClienteMaestro, HallazgoEstadoCliente } from '@megadulces/contracts';
+import { warehouseName } from '@megadulces/contracts';
 import { LogisticaService, Route } from '../../logistica/logistica.service';
 import { makeLazyLoad, makeDebouncedSearch } from '../../../shared/util';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CustomerFormDialogComponent } from '../components/customer-form-dialog.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { Customer360PanelComponent } from '../../../shared/components/customer-360-panel/customer-360-panel.component';
 import { CountUpDirective } from '../../../shared/directives/count-up.directive';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { CUSTOMERS_TABS } from '../customers-tabs';
+
+/**
+ * `[ALC.7.14]` + **D26 (a)** — una fila de esta pantalla es una **clave del maestro**, no una ficha
+ * de la Suite. Trae lo que la ficha guarda cuando existe (1,539 de 3,177) y, cuando no, sólo lo que
+ * Kepler sabe: por eso `id` puede venir vacío y editar o dar acceso al portal se apagan ahí.
+ */
+type FilaMaestro = Customer & {
+  clave: string;
+  bases: number;
+  sucursalesTexto: string;
+  nombres_distintos: number;
+  fichas_en_la_suite: number;
+  estadoLibro: 'activo' | 'baja';
+  motivoLibro: string | null;
+};
+
+
+/**
+ * Una clave del maestro, en la forma que la tabla ya sabe pintar. Lo que la Suite no tiene se deja
+ * en `undefined` —no en cero ni en cadena vacía— para que la celda muestre «—» y no un dato falso.
+ */
+function aFila(m: FichaClienteMaestro): FilaMaestro {
+  const s = m.suite;
+  return {
+    id: s?.id ?? '',
+    clave: m.clave,
+    code: s?.code ?? m.clave,
+    name: s?.nombre ?? m.nombre ?? m.clave,
+    rfc: m.rfc ?? undefined,
+    email: s?.email ?? undefined,
+    phone: s?.telefono ?? m.telefono ?? undefined,
+    sales_route: s?.ruta ?? undefined,
+    route_id: s?.route_id ?? undefined,
+    store_id: s?.store_id ?? undefined,
+    credit_limit: s?.credito_mxn ?? undefined,
+    payment_terms_days: s?.dias_plazo ?? undefined,
+    active: s ? s.activa : undefined,
+    portal_username: s?.portal_usuario ?? undefined,
+    bases: m.bases,
+    sucursalesTexto: m.sucursales.map((b) => warehouseName(b)).join(', '),
+    nombres_distintos: m.nombres_distintos,
+    fichas_en_la_suite: m.fichas_en_la_suite,
+    estadoLibro: m.estado,
+    motivoLibro: m.motivo,
+  };
+}
 
 @Component({
   selector: 'app-comercial-customers',
@@ -40,6 +90,8 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
     TagModule,
     DialogModule,
     InputTextModule,
+
+    TextareaModule,
     InputNumberModule,
     ToggleSwitchModule,
     IconFieldModule,
@@ -156,20 +208,20 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
               <!-- Spacer -->
               <div class="cu-toolbar-spacer"></div>
     
-              <!-- Active toggle: segmented Activos / Todos -->
+              <!-- [ALC.7.13] El filtro es el del LIBRO: todo el maestro, o sólo lo dado de baja. -->
               <div class="cu-segment" role="group" aria-label="Filtro de estado">
                 <button
                   type="button"
                   class="cu-seg-btn"
-                  [class.active]="onlyActiveValue"
-                  (click)="setActive(true)"
-                >Activos</button>
+                  [class.active]="!soloBajas()"
+                  (click)="setSoloBajas(false)"
+                >Todos</button>
                 <button
                   type="button"
                   class="cu-seg-btn"
-                  [class.active]="!onlyActiveValue"
-                  (click)="setActive(false)"
-                >Todos</button>
+                  [class.active]="soloBajas()"
+                  (click)="setSoloBajas(true)"
+                >Dados de baja</button>
               </div>
             </div>
           </article>
@@ -198,6 +250,7 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
                   <th scope="col">Tienda enlazada</th>
                   <th scope="col">Ruta</th>
                   <th scope="col" class="comm-num">Crédito</th>
+                  <th scope="col">En Kepler</th>
                   <th scope="col">Estado</th>
                   <th scope="col"><span class="sr-only">Acciones</span></th>
                 </tr>
@@ -256,30 +309,54 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
                     <div class="comm-cell-strong">{{ c.credit_limit || 0 | currency:'MXN':'symbol-narrow':'1.0-2' }}</div>
                     <div class="comm-muted is-small">{{ c.payment_terms_days ?? 0 }}d pago</div>
                   </td>
+                  <td class="cu-link-cell">
+                    @if (c.bases > 0) {
+                      <span class="cu-store-chip" [pTooltip]="c.sucursalesTexto">
+                        <i class="pi pi-building" aria-hidden="true"></i>
+                        <span>{{ c.bases }} de 9</span>
+                      </span>
+                    } @else {
+                      <span class="comm-muted is-small">Sin ficha en Kepler</span>
+                    }
+                    @if (c.nombres_distintos > 1) {
+                      <div class="comm-muted is-small">Se llama distinto según la sucursal</div>
+                    }
+                  </td>
                   <td>
-                    <span class="cu-status" [class.is-on]="c.active !== false">
+                    <span class="cu-status" [class.is-on]="c.estadoLibro === 'activo'">
                       <span class="cu-status-dot" aria-hidden="true"></span>
-                      {{ c.active !== false ? 'Activo' : 'Inactivo' }}
+                      {{ c.estadoLibro === 'activo' ? 'Activo' : 'Dado de baja' }}
                     </span>
+                    @if (c.motivoLibro) {
+                      <div class="comm-muted is-small">{{ c.motivoLibro }}</div>
+                    }
+                    @if (!c.id) {
+                      <div class="comm-muted is-small">Sólo en Kepler</div>
+                    }
+                    @if (c.fichas_en_la_suite > 1) {
+                      <div class="comm-muted is-small">{{ c.fichas_en_la_suite }} fichas con esta clave</div>
+                    }
                   </td>
                   <td class="comm-actions" (click)="$event.stopPropagation()">
-                    <button pButton size="small" severity="secondary" [text]="true" (click)="openEdit(c)" pTooltip="Editar"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
-                    @if (c.active !== false) {
+                    <button pButton size="small" severity="secondary" [text]="true" [disabled]="!c.id" (click)="openEdit(c)" [pTooltip]="c.id ? 'Editar' : 'Esta clave sólo vive en Kepler: no hay ficha que editar'"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
+                    @if (c.id && c.active !== false) {
                       @if (c.portal_username) {
                         <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="resetPortalAccess(c)" [pTooltip]="'Resetear contraseña de ' + c.portal_username"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
                       } @else {
                         <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="createPortalAccess(c)" pTooltip="Crear acceso Portal B2B"><span class="p-button-icon p-button-icon-left pi pi-key" aria-hidden="true"></span></button>
                       }
                     }
-                    @if (c.active !== false) {
-                      <button pButton size="small" severity="secondary" [text]="true" (click)="confirmDelete(c)" pTooltip="Desactivar"><span class="p-button-icon p-button-icon-left pi pi-trash" aria-hidden="true"></span></button>
+                    @if (c.estadoLibro === 'activo') {
+                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirBaja(c)" pTooltip="Dar de baja"><span class="p-button-icon p-button-icon-left pi pi-ban" aria-hidden="true"></span></button>
+                    } @else {
+                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirReactivacion(c)" pTooltip="Reactivar"><span class="p-button-icon p-button-icon-left pi pi-undo" aria-hidden="true"></span></button>
                     }
                   </td>
                 </tr>
               </ng-template>
               <ng-template #emptymessage>
                 <tr>
-                  <td colspan="7" class="comm-empty-cell">
+                  <td colspan="8" class="comm-empty-cell">
                     <div class="comm-empty">
                       <div class="comm-empty-icon"><i class="pi pi-users" aria-hidden="true"></i></div>
                       <h3>Sin clientes</h3>
@@ -358,11 +435,73 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
         >
         <app-customer-360-panel [customerId]="peekRow()?.id || null" />
       </app-side-peek>
+
+      <!-- [ALC.7.13] + D26 (a) · El acto de baja y su reversa. El motivo es obligatorio: el libro
+           rechaza una fila sin él, así que se pide aquí en vez de dejar que el servidor lo niegue. -->
+      <p-dialog
+        [(visible)]="bajaVisible"
+        [modal]="true"
+        [draggable]="false"
+        [style]="{ width: '34rem' }"
+        [header]="bajaAccion() === 'baja' ? 'Dar de baja' : 'Reactivar'"
+      >
+        @if (bajaFila(); as f) {
+          <div class="cu-baja">
+            <p class="cu-baja-quien"><b>{{ f.name }}</b> · clave {{ f.clave }}</p>
+            @if (bajaAccion() === 'baja') {
+              <p class="cu-baja-alcance">
+                En Kepler el cliente <b>sigue pudiendo comprar</b>. Esta baja asienta el acto en la
+                Suite y apaga su ficha y su acceso al portal.
+              </p>
+            } @else {
+              <p class="cu-baja-alcance">
+                Devuelve la ficha. <b>No</b> reabre el acceso al portal: esa llave se da aparte.
+              </p>
+            }
+
+            <label class="cu-baja-label" for="cu-motivo">Motivo</label>
+            <textarea
+              pTextarea
+              id="cu-motivo"
+              rows="3"
+              [(ngModel)]="motivo"
+              [disabled]="bajaEnCurso()"
+              placeholder="Por qué, en una línea"
+            ></textarea>
+
+            @if (bajaAvisos().length) {
+              <ul class="cu-baja-avisos">
+                @for (a of bajaAvisos(); track a.campo) {
+                  <li [class.es-bloqueo]="a.gravedad === 'bloquea'">{{ a.mensaje }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+        <ng-template #footer>
+          <button pButton severity="secondary" [text]="true" (click)="bajaVisible = false" [disabled]="bajaEnCurso()">Cancelar</button>
+          <button
+            pButton
+            [severity]="bajaAccion() === 'baja' ? 'danger' : 'primary'"
+            [disabled]="bajaEnCurso() || bajaBloqueada()"
+            (click)="confirmarCambioEstado()"
+          >{{ etiquetaConfirmar() }}</button>
+        </ng-template>
+      </p-dialog>
     `,
   styles: [`
     :host { display:block; }
 
     .cu-head-actions { display:flex; gap:.5rem; align-items:center; }
+
+    /* ── [ALC.7.13] el diálogo del acto ── */
+    .cu-baja { display: flex; flex-direction: column; gap: .5rem; }
+    .cu-baja-quien { margin: 0; font-size: var(--fs-sm); color: var(--c-text-1); }
+    .cu-baja-alcance { margin: 0; font-size: var(--fs-xs); color: var(--c-text-2); }
+    .cu-baja-label { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--c-text-2); }
+    .cu-baja textarea { width: 100%; resize: vertical; }
+    .cu-baja-avisos { margin: .25rem 0 0; padding-left: 1.1rem; font-size: var(--fs-xs); color: var(--c-text-2); }
+    .cu-baja-avisos li.es-bloqueo { color: var(--bad-fg); font-weight: var(--fw-bold); }
     .surf-page-sub b { font-weight: var(--fw-bold); color: var(--c-text-1); }
 
     /* ── FILTERS TOOLBAR — densa, 32px alturas alineadas ── */
@@ -583,16 +722,26 @@ export class ComercialCustomersComponent {
   readonly page = signal(1);
   readonly pageSize = signal(25);
   readonly searchTerm = signal('');
-  onlyActiveValue = true;
-  readonly onlyActive = signal(true);
 
   // Listado principal (lectura reactiva): recarga solo al cambiar filtro/página.
+  // D26 (a): la fuente es el MAESTRO (3,177 claves), no `commercial.customers` (1,539). El filtro
+  // «Activos» pasa a significar «no dados de baja», que es lo que dice el libro de [ALC.7.13].
   private readonly listRes = rxResource({
-    params: () => ({ page: this.page(), pageSize: this.pageSize(), search: this.searchTerm() || undefined, active: this.onlyActive() ? true : undefined }),
-    stream: ({ params }) => this.api.listCustomers(params),
+    params: () => ({
+      page: this.page(),
+      pageSize: this.pageSize(),
+      q: this.searchTerm() || undefined,
+      soloBajas: this.soloBajas(),
+    }),
+    stream: ({ params }) => this.api.buscarEnMaestro(params),
   });
-  readonly rows = computed<Customer[]>(() => this.listRes.value()?.data ?? []);
-  readonly total = computed(() => this.listRes.value()?.pagination?.total ?? 0);
+  readonly rows = computed<FilaMaestro[]>(() =>
+    (this.listRes.value()?.items ?? []).map((m) => aFila(m)),
+  );
+  readonly total = computed(() => this.listRes.value()?.total ?? 0);
+  /** `true` = la lista está cortada. Se dice, no se esconde. */
+  readonly hayMas = computed(() => this.listRes.value()?.hay_mas === true);
+  readonly soloBajas = signal(false);
   readonly loading = computed(() => this.listRes.isLoading());
 
   // Side-peek: drill-down 360° (contenido en Customer360PanelComponent)
@@ -723,10 +872,9 @@ export class ComercialCustomersComponent {
     this.page.set(1);
   }
 
-  setActive(active: boolean): void {
-    if (this.onlyActiveValue === active) return;
-    this.onlyActiveValue = active;
-    this.onlyActive.set(active);
+  setSoloBajas(solo: boolean): void {
+    if (this.soloBajas() === solo) return;
+    this.soloBajas.set(solo);
     this.page.set(1);
   }
 
@@ -859,25 +1007,92 @@ export class ComercialCustomersComponent {
     });
   }
 
-  confirmDelete(c: Customer): void {
-    this.confirm.confirm({
-      message: `¿Desactivar al cliente ${c.name}? Esto NO borra los pedidos históricos.`,
-      header: 'Confirmar',
-      icon: 'pi pi-exclamation-triangle',
-      acceptLabel: 'Sí, desactivar',
-      rejectLabel: 'Cancelar',
-      acceptButtonStyleClass: 'p-button-danger',
-      accept: () => {
-        this.api.deleteCustomer(c.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-          next: () => {
-            this.toast.add({ severity: 'success', summary: 'Cliente desactivado' });
-            this.load();
-            this.loadSummary();
-          },
-          error: () => this.toast.add({ severity: 'error', summary: 'Error', detail: 'No se pudo desactivar' }),
-        });
+  // ── [ALC.7.13] + D26 (a) · dar de baja y reactivar una CLAVE del maestro ────────────────
+  // Va por `erp_customer_code`, no por el id de la ficha: 9 claves tienen dos fichas vivas, y
+  // apagar una dejaría viva a su gemela.
+
+  bajaVisible = false;
+  motivo = '';
+  readonly bajaFila = signal<FilaMaestro | null>(null);
+  readonly bajaAccion = signal<'baja' | 'reactivacion'>('baja');
+  readonly bajaAvisos = signal<HallazgoEstadoCliente[]>([]);
+  readonly bajaEnCurso = signal(false);
+  /** Un `bloquea` no se acusa: no hay botón que lo pase. */
+  readonly bajaBloqueada = computed(() => this.bajaAvisos().some((h) => h.gravedad === 'bloquea'));
+  readonly etiquetaConfirmar = computed(() => {
+    const baja = this.bajaAccion() === 'baja';
+    if (this.bajaAvisos().length && !this.bajaBloqueada()) return baja ? 'Dar de baja de todos modos' : 'Reactivar de todos modos';
+    return baja ? 'Dar de baja' : 'Reactivar';
+  });
+
+  pedirBaja(c: FilaMaestro): void {
+    this.abrirCambioEstado(c, 'baja');
+  }
+
+  pedirReactivacion(c: FilaMaestro): void {
+    this.abrirCambioEstado(c, 'reactivacion');
+  }
+
+  private abrirCambioEstado(c: FilaMaestro, accion: 'baja' | 'reactivacion'): void {
+    this.bajaFila.set(c);
+    this.bajaAccion.set(accion);
+    this.bajaAvisos.set([]);
+    this.motivo = '';
+    this.bajaVisible = true;
+  }
+
+  confirmarCambioEstado(): void {
+    const f = this.bajaFila();
+    if (!f || this.bajaEnCurso() || this.bajaBloqueada()) return;
+    const motivo = this.motivo.trim();
+    if (motivo.length < 3) {
+      this.toast.add({ severity: 'warn', summary: 'Falta el motivo', detail: 'Escribe por qué, en una línea' });
+      return;
+    }
+    // Segundo clic con avisos en pantalla = la persona ya los leyó.
+    const confirmar = this.bajaAvisos().length > 0;
+    const esBaja = this.bajaAccion() === 'baja';
+    this.bajaEnCurso.set(true);
+    const llamada = esBaja
+      ? this.api.darDeBajaClave(f.clave, motivo, confirmar)
+      : this.api.reactivarClave(f.clave, motivo, confirmar);
+    llamada.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.bajaEnCurso.set(false);
+        if (r.resultado === 'rechazado') {
+          this.bajaAvisos.set(r.hallazgos);
+          return;
+        }
+        this.bajaVisible = false;
+        if (r.resultado === 'ya_estaba') {
+          this.toast.add({ severity: 'info', summary: esBaja ? 'Ya estaba de baja' : 'Ya estaba activo', detail: 'No se asentó nada nuevo' });
+        } else {
+          this.toast.add({ severity: 'success', summary: esBaja ? 'Cliente dado de baja' : 'Cliente reactivado', detail: this.detalleDelEfecto(r.efecto_en_la_suite, r.kepler_pendiente, esBaja) });
+        }
+        this.load();
+        this.loadSummary();
+      },
+      error: (err) => {
+        this.bajaEnCurso.set(false);
+        this.toast.add({ severity: 'error', summary: 'Error', detail: motivoHttp(err, esBaja ? 'dar de baja' : 'reactivar') });
       },
     });
+  }
+
+  /** Dice lo que de verdad se movió, incluido lo que NO: en Kepler el cliente sigue comprando. */
+  private detalleDelEfecto(
+    efecto: { ficha_movida: boolean; accesos_apagados: number } | null,
+    keplerPendiente: boolean,
+    esBaja: boolean,
+  ): string {
+    const partes: string[] = [];
+    if (!efecto) partes.push('vive sólo en Kepler: no hay ficha que mover');
+    else {
+      if (efecto.ficha_movida) partes.push(esBaja ? 'ficha apagada' : 'ficha devuelta');
+      if (efecto.accesos_apagados > 0) partes.push(`${efecto.accesos_apagados} acceso(s) al portal cerrados`);
+    }
+    if (keplerPendiente && esBaja) partes.push('en Kepler sigue pudiendo comprar');
+    return partes.join(' · ');
   }
 
   /**

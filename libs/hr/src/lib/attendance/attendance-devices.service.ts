@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
+import type { HrRelojCorreccionFecha } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { HrAttendanceIngestService } from './attendance-ingest.service';
 import { avisarRelojes } from './avisos-relojes';
@@ -42,6 +43,42 @@ async function atrasoDeLlegadaPorReloj(trx: Knex.Transaction): Promise<Map<strin
 function fechaCorridaDe(dias: AtrasoDeLlegada[] | undefined): { medido: boolean; periodos: PeriodoFechaCorrida[] } {
   const lista = dias ?? [];
   return { medido: lista.some((d) => d.checadas >= MIN_CHECADAS_DIA), periodos: periodosFechaCorrida(lista) };
+}
+
+/** `[RH.26.4]` MOTIVO mínimo para encender o anular una corrección de fecha (la tabla exige lo mismo). */
+export const MOTIVO_MINIMO_CORRECCION = 5;
+
+/**
+ * `[RH.26.4]` La última corrección de fecha de cada reloj (vigente o anulada) y, si está vigente, lo que mueve hoy por
+ * días corridos. Lo que mueve lo dice la VISTA (`hr.v_attendance_logs_real`), que es quien aplica la regla: aquí no se
+ * recalcula. Sin la migración (API antes que la base), null: la pantalla no dice nada en vez de afirmar «sin corrección».
+ */
+async function correccionesDeFecha(trx: Knex.Transaction): Promise<Map<string, HrRelojCorreccionFecha> | null> {
+  const hay = (await trx.raw(`SELECT to_regclass('hr.v_attendance_logs_real') IS NOT NULL AS hay`)).rows?.[0]?.hay;
+  if (!hay) return null;
+  const { rows: fx } = await trx.raw<{ rows: Array<{
+    id: string; device_id: string; reason: string; created_by_name: string | null; created_at: Date | string;
+    voided_at: Date | string | null; voided_by_name: string | null; void_reason: string | null;
+  }> }>(`
+    SELECT DISTINCT ON (device_id) id, device_id, reason, created_by_name, created_at, voided_at, voided_by_name, void_reason
+      FROM hr.attendance_date_fixes ORDER BY device_id, created_at DESC`);
+  const out = new Map<string, HrRelojCorreccionFecha>();
+  if (!fx.length) return out;
+  const { rows: tr } = await trx.raw<{ rows: Array<{ device_id: string; dias: number; checadas: number; desde: string; hasta: string }> }>(`
+    SELECT device_id, date_shift_days AS dias, count(*)::int AS checadas,
+           to_char(min(punched_local_raw), 'YYYY-MM-DD') AS desde, to_char(max(punched_local_raw), 'YYYY-MM-DD') AS hasta
+      FROM hr.v_attendance_logs_real
+     WHERE date_shift_days <> 0 AND device_id = ANY(?::uuid[])
+     GROUP BY 1, 2 ORDER BY 1, min(punched_local_raw)`, [fx.filter((f) => !f.voided_at).map((f) => f.device_id)]);
+  for (const f of fx) {
+    out.set(f.device_id, {
+      id: f.id, activa: !f.voided_at, motivo: f.reason, por: f.created_by_name || '', creada: new Date(f.created_at).toISOString(),
+      ...(f.voided_at ? { anuladaPor: f.voided_by_name || '', motivoAnulacion: f.void_reason || '' } : {}),
+      tramos: tr.filter((t) => t.device_id === f.device_id)
+        .map((t) => ({ dias: Number(t.dias), checadas: Number(t.checadas), desde: t.desde, hasta: t.hasta })),
+    });
+  }
+  return out;
 }
 
 /**
@@ -123,6 +160,7 @@ export class HrAttendanceDevicesService {
             trx.raw('EXTRACT(EPOCH FROM (now() - last_seen_at))::int AS segundos'),
             trx.raw('EXTRACT(EPOCH FROM (now() - last_sync_at))::int AS segundos_lectura'));
       const llegadas = await atrasoDeLlegadaPorReloj(trx);
+      const correcciones = await correccionesDeFecha(trx);
       return rows.filter((r) => !esRelojDesconocido(r.serial_number)).map((r) => ({
         serie: r.serial_number, sucursalId: r['site_code'], alias: r['label'] || '', modo: r['ingest_mode'],
         ip: r['seen_ip'] || r['ip_address'] || '', nota: r['notes'] || '',
@@ -132,6 +170,8 @@ export class HrAttendanceDevicesService {
         desfaseRelojSeg: r['clock_drift_seconds'], ultimoError: r.last_error || '',
         agenteVersion: r['agent_version'] || '', agenteHost: r['agent_host'] || '',
         fechaCorrida: fechaCorridaDe(llegadas.get(String(r['id']))),
+        // [RH.26.4] Sin la migración, el campo no viaja (≠ null, que es «nunca se encendió»).
+        ...(correcciones ? { correccionFecha: correcciones.get(String(r['id'])) ?? null } : {}),
         semaforo: semaforoReloj({
           pendiente: r.is_paused, segundosSinSenal: r.segundos, error: r.last_error, segundosSinLectura: r.segundos_lectura,
         }),
@@ -263,6 +303,46 @@ export class HrAttendanceDevicesService {
       if (!n) throw new ConflictException('Ya no está pendiente: el agente la tomó o ya terminó.');
       return { ok: true as const };
     });
+  }
+
+  /**
+   * `[RH.26.4]` Encender la corrección de fecha de un reloj: desde ese momento sus checadas con días enteros de atraso
+   * (las pasadas y las que vengan) se leen en su fecha real. No toca una sola checada; anularla deja todo como estaba.
+   */
+  async encenderCorreccionFecha(serial: string, motivo: string): Promise<{ ok: true }> {
+    const m = String(motivo ?? '').trim();
+    if (m.length < MOTIVO_MINIMO_CORRECCION) throw new BadRequestException('Escribe por qué se corrige la fecha de este reloj.');
+    const q = this.quien();
+    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+      const dev = await this.relojPorSerie(trx, serial);
+      const vigente = await trx('hr.attendance_date_fixes').where({ device_id: dev.id }).whereNull('voided_at').first('id');
+      if (vigente) throw new ConflictException('La fecha de este reloj ya se está corrigiendo.');
+      await trx('hr.attendance_date_fixes').insert({
+        tenant_id: this.tenantCtx.requireTenantId(), device_id: dev.id, reason: m, created_by: q.id, created_by_name: q.nombre,
+      });
+      return { ok: true as const };
+    });
+  }
+
+  /** `[RH.26.4]` Deshacer la corrección: se ANULA con motivo (no se borra) y sus checadas vuelven a la fecha del reloj. */
+  async anularCorreccionFecha(serial: string, motivo: string): Promise<{ ok: true }> {
+    const m = String(motivo ?? '').trim();
+    if (m.length < MOTIVO_MINIMO_CORRECCION) throw new BadRequestException('Escribe por qué se deshace la corrección.');
+    const q = this.quien();
+    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+      const dev = await this.relojPorSerie(trx, serial);
+      const n = await trx('hr.attendance_date_fixes').where({ device_id: dev.id }).whereNull('voided_at')
+        .update({ voided_at: trx.fn.now(), voided_by: q.id, voided_by_name: q.nombre, void_reason: m });
+      if (!n) throw new ConflictException('La fecha de este reloj no se está corrigiendo.');
+      return { ok: true as const };
+    });
+  }
+
+  private async relojPorSerie(trx: Knex.Transaction, serial: string): Promise<{ id: string }> {
+    const serie = String(serial ?? '').trim();
+    const dev = serie ? await trx('hr.attendance_devices').where({ serial_number: serie }).first<{ id: string } | undefined>('id') : undefined;
+    if (!dev) throw new NotFoundException(`No existe el reloj «${serie}».`);
+    return dev;
   }
 
   // ── piezas ──────────────────────────────────────────────────────────────────────────────

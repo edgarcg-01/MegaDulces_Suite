@@ -114,6 +114,12 @@ export interface FichaClienteMaestro {
    * es lo mismo que «sin ruta» ni «sin crédito»: la pantalla lo dice, no pinta ceros.
    */
   suite: FichaEnLaSuite | null;
+  /**
+   * Cuántas fichas **vivas** tiene esa clave en la Suite. Medido el 2026-12-11: **9 claves tienen
+   * 2** y no hay índice único que lo impida. `suite` trae una (la más vieja); este número dice que
+   * hay otra, en vez de esconderla.
+   */
+  fichas_en_la_suite: number;
 }
 
 /** Lo que la Suite sabe de una clave del maestro. Todo opcional: su ficha puede estar a medias. */
@@ -134,13 +140,13 @@ export interface FichaEnLaSuite {
   portal_usuario: string | null;
 }
 
-/** El resultado de buscar en el maestro. El tope se declara: una lista que se corta lo dice. */
+/** El resultado de buscar en el maestro. El total y la página se declaran: nada se corta en silencio. */
 export interface BusquedaMaestro {
   items: FichaClienteMaestro[];
   /** Cuántas claves coinciden en total, no cuántas se devuelven. */
   total: number;
-  /** Cuántas se devuelven como mucho. */
-  tope: number;
+  pagina: number;
+  por_pagina: number;
   /** `true` = hay más que las que se ven. La pantalla lo dice, no lo esconde. */
   hay_mas: boolean;
 }

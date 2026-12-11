@@ -306,4 +306,32 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     // Nunca como columna directa en la bandeja (ni en knex ni en SQL crudo).
     expect(lista).not.toMatch(/['"`]r\.(oc_folio|kepler_folio|kepler_error)['"`]|\br\.(oc_folio|kepler_folio|kepler_error)\b/);
   });
+
+  /**
+   * `[PQ.186]` **La tercera salida del freno, y lo que la hace segura.**
+   *
+   * Se mide sobre `CODIGO`/`sinComentarios(CTRL)` y no sobre el texto crudo: el comentario de este
+   * metodo nombra las mismas palabras que las aserciones, y una prueba que lee comentarios da verde
+   * con el codigo apagado (medido el 2026-12-11 en el spec del front, con `toContain`).
+   */
+  it('[PQ.186] forzar pide la llave del ERP, deja constancia ANTES de escribir y 400 si no hay nada que forzar', () => {
+    const CTRL_COD = sinComentarios(CTRL);
+    // Endpoint y llave propios: `GESTIONAR` la tienen 169 personas en 28 puestos (prod, 2026-12-11).
+    expect(CTRL_COD).toContain("@Post('requisitions/:id/push-kepler-forzado')");
+    expect(CTRL_COD).toMatch(/push-kepler-forzado[\s\S]{0,200}?@RequirePermissions\(Permission\.COMPRAS_KEPLER_ESCRITURA\)/);
+
+    const cpo = cuerpo('pushToKeplerForzado');
+    // El freno se EVALUA igual: forzar no es saltarselo, es firmarlo.
+    expect(cpo).toContain('await docsYaEnKepler(trx, tenantId, id)');
+    // La constancia va antes del empuje, y en la misma transaccion que leyo el freno.
+    expect(cpo).toContain('motivoYaEnKepler(docs)');
+    expect(cpo).toMatch(/notes: trx\.raw\([\s\S]{0,80}COALESCE\(notes/);
+    expect(cpo.indexOf(".update({ notes")).toBeLessThan(cpo.indexOf("return this.pushToKepler("));
+    // Append, nunca pisar lo que ya habia.
+    expect(cpo).not.toMatch(/notes: *['"`]/);
+    // Sin documentos no hay nada que forzar: 400, no un empuje silencioso.
+    expect(cpo).toContain('throw new BadRequestException(');
+    // Y no vuelve a pagar el freno adentro.
+    expect(cpo).toContain('duplicadoYaRevisado: true');
+  });
 });

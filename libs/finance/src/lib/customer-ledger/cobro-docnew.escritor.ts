@@ -216,9 +216,13 @@ export async function darDeAltaCobroCfdi(
       if (JSON.stringify(otra.formulario) !== JSON.stringify(a.formulario)) {
         return { estado: 'sin_enviar', motivo: 'Los datos del cliente cambiaron desde que se preparó (saldo, facturas o catálogo): hay que volver a preparar' };
       }
-      paso = 'el reinicio y la configuración';
-      if (!okDe(await ses.pedir([comandoReinicio(), ...configuracion]))) return { estado: 'sin_enviar', motivo: `Kepler ${suc} no dio ${paso}` };
-      if (o.ensayo) return { estado: 'ensayada', motivo: 'Los tres turnos previos contestaron y el formulario coincide con el preparado; DocNew no se mandó' };
+      // El reinicio va SOLO en su turno. Medido en la 08 el 2026-12-11: reinicio + configuración en un mismo envío →
+      // contesta el reinicio (42 B, sin nodos) y la configuración se pierde; mandada después, en su turno, sí contesta.
+      paso = 'el reinicio';
+      await ses.pedir([comandoReinicio()]);
+      paso = 'la configuración después del reinicio';
+      if (!okDe(await ses.pedir(configuracion))) return { estado: 'sin_enviar', motivo: `Kepler ${suc} no dio ${paso}` };
+      if (o.ensayo) return { estado: 'ensayada', motivo: 'Los cuatro turnos previos contestaron y el formulario coincide con el preparado; DocNew no se mandó' };
     } catch (e) {
       return { estado: 'sin_enviar', motivo: `Kepler ${suc} no contestó ${paso}: ${(e as Error).message}` };
     }

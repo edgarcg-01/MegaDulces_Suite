@@ -7,7 +7,7 @@ import {
   type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto,
 } from '@megadulces/contracts';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
-import { bannerKepler, cancelacionEnFicha, docFreno, type BannerKepler, type CancelacionFicha, type DocFreno } from '../requisicion-en-kepler';
+import { bannerKepler, cancelacionEnFicha, docFreno, type BannerKepler, type CancelacionFicha, type DocFreno, sinSalidaDelFreno } from '../requisicion-en-kepler';
 import { avisoVigencia, type AvisoVigencia } from '../requisicion-vigencia';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -168,6 +168,19 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                 </li>
               }
             </ul>
+            <!-- [PQ.186] LA TERCERA SALIDA. Sale solo cuando NINGUN documento es ligable: si hay OC
+                 que ligar, ligar es la salida correcta y esta no compite con ella. Destructiva de
+                 verdad (puede comprar dos veces), asi que va en danger, separada, y el dialogo dice
+                 ANTES que se repite. Von Restorff + poka-yoke. -->
+            @if (sinSalida(r) && canForzar) {
+              <div class="rd-ruta rd-ruta-tenue" role="status">
+                <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                <span>Ninguna de esas OC se puede ligar: ya son de otra requisicion.</span>
+                <button pButton type="button" class="p-button-sm p-button-text p-button-danger rd-canc-btn" (click)="abrirForzar()">
+                  <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Mandar de todos modos</span>
+                </button>
+              </div>
+            }
           }
           @if (cancFicha(kb).nota; as nota) {
             <div class="rd-ruta rd-ruta-tenue" role="status">
@@ -347,6 +360,39 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
         </ng-template>
       </p-dialog>
 
+      <!-- [PQ.186] Mandarla igual. Dice ANTES, por SKU, que es lo que Kepler ya tiene: quien firma
+           tiene que poder ver que se repite sin salir de aqui. No se cierra mientras manda. -->
+      <p-dialog [visible]="forzarAbierto()" (visibleChange)="$event ? null : cerrarForzar()" [modal]="true"
+                [style]="{ width: '34rem' }" [breakpoints]="{ '40rem': '95vw' }"
+                [dismissableMask]="!forzando()" [closable]="!forzando()" [closeOnEscape]="!forzando()"
+                header="Mandar a Kepler de todos modos">
+        @if (req(); as r) {
+          <p class="rd-canc-que">
+            La {{ r.folio }} ({{ montoTxt(r) }}) se escribe en Kepler <strong>completa</strong>, aunque el ERP ya tenga
+            parte de esta compra. Lo que ya esta alla <strong>se vuelve a pedir</strong>.
+          </p>
+          @if (docsQueFrenan(r); as ds) {
+            <ul class="rd-docs" aria-label="Lo que Kepler ya tiene de esta compra">
+              @for (d of ds; track d.sucursal + d.folio) {
+                <li class="rd-doc"><span class="rd-doc-txt"><strong>{{ docFrenoDe(r, d).titulo }}</strong>
+                  <span class="rd-doc-det">{{ docFrenoDe(r, d).detalle }}</span></span></li>
+              }
+            </ul>
+          }
+          <p class="rd-muted">Queda anotado en las notas de la requisicion quien lo mando y que documentos se ignoraron.</p>
+          @if (forzarError(); as err) { <p class="rd-canc-err" role="alert">{{ err }}</p> }
+        }
+        <ng-template #footer>
+          <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [disabled]="forzando()" (click)="cerrarForzar()">
+            <span class="p-button-label">Volver</span>
+          </button>
+          <button pButton type="button" class="p-button-sm p-button-danger" [disabled]="forzando()" (click)="confirmarForzar()">
+            <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span>
+            <span class="p-button-label">{{ forzando() ? 'Mandando…' : 'Mandar de todos modos' }}</span>
+          </button>
+        </ng-template>
+      </p-dialog>
+
       <!-- [PQ.16] D21 / RQ.15: el documento de Kepler se captura con sus DOS coordenadas (el folio
            se repite entre sucursales). Mismo diálogo que la bandeja. -->
       <p-dialog [visible]="ocVisible()" (visibleChange)="ocVisible.set($event)" [modal]="true" [style]="{ width: '28rem' }"
@@ -491,6 +537,13 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
   busy = signal(false);
   exporting = signal(false);
   canManage = this.perms.isAdmin() || !!this.auth.user()?.permissions?.[Permission.COMPRAS_REQUISICIONES_GESTIONAR];
+  /**
+   * `[PQ.186]` Forzar el envio NO es gestionar: puede comprar dos veces. `GESTIONAR` la tienen 169
+   * personas en 28 puestos (medido en prod el 2026-12-11: cajeros, vendedores de ruta, surtidores);
+   * esta es la llave de que se escribe en el ERP. Hoy nadie la tiene repartida, asi que en los
+   * hechos la ejercen admin y superadmin hasta que se reparta.
+   */
+  canForzar = this.perms.isAdmin() || !!this.auth.user()?.permissions?.[Permission.COMPRAS_KEPLER_ESCRITURA];
   private id = '';
 
   /** Export XLSX con diseño (header + líneas + totales). Disponible en cualquier estado. */
@@ -731,6 +784,41 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
       error: (e) => { this.ligando.set(false); this.ligarError.set(motivoHttp(e, 'ligar la requisición a la OC')); },
     });
   }
+  // ── `[PQ.186]` Mandarla igual: la salida cuando no hay OC que ligar ──────────────────
+  readonly forzarAbierto = signal(false);
+  readonly forzando = signal(false);
+  readonly forzarError = signal<string | null>(null);
+  /** Los documentos que la frenan; `[]` si ninguno. */
+  docsQueFrenan(r: RequisitionDetail): RequisicionDocYaEnKeplerDto[] { return r.ya_en_kepler ?? []; }
+  /** `[PQ.186]` La regla vive en `requisicion-en-kepler.ts`, donde la prueba la ejerce de verdad. */
+  sinSalida(r: RequisitionDetail): boolean { return sinSalidaDelFreno(this.docsQueFrenan(r)); }
+  abrirForzar(): void {
+    if (!this.canForzar) return;
+    this.forzarError.set(null);
+    this.forzarAbierto.set(true);
+  }
+  cerrarForzar(): void {
+    if (this.forzando()) return;
+    this.forzarAbierto.set(false);
+  }
+  confirmarForzar(): void {
+    const r = this.req();
+    if (!r || this.forzando()) return;
+    this.forzando.set(true); // en el mismo clic: el doble clic no escribe dos documentos
+    this.forzarError.set(null);
+    this.api.pushKeplerForzado(r.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.forzando.set(false);
+        this.forzarAbierto.set(false);
+        this.toast.add({ severity: 'success', life: 9000, summary: `${r.folio} mandada a Kepler`,
+          detail: x.kepler?.folio ? `Quedo como ${x.kepler.folio}. Quedo anotado en las notas que se mando de todos modos.` : 'Quedo anotado en las notas que se mando de todos modos.' });
+        this.load();
+      },
+      // No se cierra: el porque se lee junto a lo que se intento.
+      error: (e) => { this.forzando.set(false); this.forzarError.set(motivoHttp(e, 'mandar la requisicion a Kepler')); },
+    });
+  }
+
   /** `[AB.32]` Rechazar pasa por el diálogo: una de sucursal exige motivo (el servidor también). */
   readonly rechazoAbierto = signal(false);
   readonly motivoRechazo = signal('');

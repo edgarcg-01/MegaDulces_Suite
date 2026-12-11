@@ -64,6 +64,20 @@ export class HrAttendanceDevicesController {
     return this.devices.cancelar(id);
   }
 
+  @Post(':serial/date-fix')
+  @RequirePermissions(Permission.HR_DEVICES_GESTIONAR)
+  @ApiOperation({ summary: 'RH — [RH.26.4] corregir la fecha de las checadas de un reloj que perdió su fecha (con motivo).' })
+  encenderCorreccionFecha(@Param('serial') serial: string, @Body() b: { reason?: string }): Promise<{ ok: true }> {
+    return this.devices.encenderCorreccionFecha(serial, String(b?.reason ?? ''));
+  }
+
+  @Post(':serial/date-fix/void')
+  @RequirePermissions(Permission.HR_DEVICES_GESTIONAR)
+  @ApiOperation({ summary: 'RH — [RH.26.4] deshacer la corrección de fecha de un reloj (se anula con motivo, no se borra).' })
+  anularCorreccionFecha(@Param('serial') serial: string, @Body() b: { reason?: string }): Promise<{ ok: true }> {
+    return this.devices.anularCorreccionFecha(serial, String(b?.reason ?? ''));
+  }
+
   @Put(':serial')
   @RequirePermissions(Permission.HR_DEVICES_GESTIONAR)
   @ApiOperation({ summary: 'RH — alta o edición de un reloj (sitio, IP, modo, pausa).' })

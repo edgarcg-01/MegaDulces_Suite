@@ -1,5 +1,5 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true`.
-import { bannerKepler, cancelacionEnFicha, docFreno, docsDelFreno, fechaCorta, salidaDelFreno, fechaMx, quienCuando, type BannerKepler } from './requisicion-en-kepler';
+import { bannerKepler, cancelacionEnFicha, docFreno, docsDelFreno, fechaCorta, salidaDelFreno, fechaMx, quienCuando, type BannerKepler, sinSalidaDelFreno } from './requisicion-en-kepler';
 import type { RequisicionCancelacionDisponibleDto, RequisicionDocYaEnKeplerDto } from '@megadulces/contracts';
 import type { RequisitionDetail } from './compras.service';
 
@@ -349,5 +349,47 @@ describe('[PQ.174] cada documento, dicho para decidir', () => {
     expect(src).toContain('this.api.ligarOcKepler(r.id, { oc_sucursal: d.sucursal, oc_folio: d.folio })');
     expect(src).toContain('[closable]="!ligando()"');
     expect(src).toContain("motivoHttp(e, 'ligar la requisición a la OC')");
+  });
+
+  /**
+   * `[PQ.186]` **La regla que decide si aparece «Mandar de todos modos», y su negativa.**
+   *
+   * El boton sale SOLO cuando ninguno de los documentos que frenan se puede ligar. Si hubiera una
+   * OC ligable, ligar es la salida correcta —no escribe nada en el ERP— y forzar no debe competir
+   * con ella. La negativa es el caso que importa: un ligable entre varios ya-de-otra TIENE que
+   * apagar el boton, porque si no, alguien compra dos veces teniendo a mano la salida que no compra.
+   */
+  it('sinSalida: con una sola OC ligable el boton NO sale; sin ninguna, si', () => {
+    const doc = (over: Partial<RequisicionDocYaEnKeplerDto> = {}): RequisicionDocYaEnKeplerDto => ({
+      tipo: 'oc', sucursal: '08', folio: '0000649', fecha: '2026-12-11', suite: true,
+      referencia: 'RQ-2026-04524', estado: 'N', total_ci: null, en_comun: 2, ligada_a: 'RQ-2026-04524', ...over,
+    });
+
+    // El caso medido en prod el 2026-12-11 (RQ-2026-04514): dos documentos, los dos de otra RQ.
+    expect(sinSalidaDelFreno([doc(), doc({ tipo: 'requisicion', folio: '0000243' })])).toBe(true);
+    // NEGATIVA: basta UNA ligable para que el boton se apague, aunque las demas sean de otra.
+    expect(sinSalidaDelFreno([doc(), doc({ folio: '0000700', ligada_a: null })])).toBe(false);
+    // Una requisicion sin dueña NO es una salida: solo se liga a una OC.
+    expect(sinSalidaDelFreno([doc({ tipo: 'requisicion', folio: '0000243', ligada_a: null })])).toBe(true);
+    // Sin documentos no hay freno, y por lo tanto nada que forzar.
+    expect(sinSalidaDelFreno([])).toBe(false);
+  });
+
+  it('la ficha ofrece mandar de todos modos solo sin salida, en danger y preguntando antes', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(__dirname, 'pages', 'compras-requisicion-detalle.component.ts'), 'utf8');
+    expect(src).toContain('@if (sinSalida(r) && canForzar)');
+    expect(src).toContain('Permission.COMPRAS_KEPLER_ESCRITURA');
+    // Destructiva: en danger, nunca con el color de accion.
+    expect(src).toMatch(/p-button-danger[^>]*\(click\)="abrirForzar\(\)"/);
+    // El doble clic no manda dos documentos, y el dialogo no se cierra mientras manda.
+    // Al pie de la linea, no dentro de un comentario: `toContain` lo encontraba igual comentado
+    // (medido al romperlo a proposito el 2026-12-11: la prueba seguia verde con el freno apagado).
+    expect(src).toMatch(/^\s*this\.forzando\.set\(true\);/m);
+    expect(src).toContain('[closable]="!forzando()"');
+    expect(src).toContain('this.api.pushKeplerForzado(r.id)');
+    // La ficha NO reimplementa la regla: llama a la del modulo puro, que es la que esta prueba ejerce.
+    expect(src).toContain('return sinSalidaDelFreno(this.docsQueFrenan(r));');
   });
 });

@@ -140,6 +140,7 @@ const codHijos = (hijos: KHijo[]): number[] => [
 ];
 const respuesta = (hijos: KHijo[]): Uint8Array => new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, ...codHijos(hijos)]);
 const ok = () => respuesta([e('ok', '1'), e('resLib', '', [e('ok', '1'), e('docParams')])]);
+const reinicio = () => respuesta([]);
 const datosDe = (c: KNodo) => respuesta([e('ok', '1'), { tipo: 'elm', nodo: c }]);
 
 function sesionFalsa(respuestas: Array<Uint8Array | Error>) {
@@ -150,9 +151,10 @@ function sesionFalsa(respuestas: Array<Uint8Array | Error>) {
     abierta++;
     return {
       async pedir(cmds: KComando[]) {
-        const xsp = cmds.find((c) => c.nodo.nombre === 'xsp')!;
-        const fn = (xsp.nodo.hijos[1] as { nodo: KNodo }).nodo.valor;
-        pedidos.push(cmds.some((c) => c.nodo.nombre === 'rst') ? `rst+${fn}` : fn);
+        const xsp = cmds.find((c) => c.nodo.nombre === 'xsp');
+        const fn = xsp ? (xsp.nodo.hijos[1] as { nodo: KNodo }).nodo.valor : '';
+        const rst = cmds.some((c) => c.nodo.nombre === 'rst');
+        pedidos.push(rst && fn ? `rst+${fn}` : rst ? 'rst' : fn);
         const r = respuestas.shift();
         if (!r || r instanceof Error) throw r ?? new Error('sin respuesta');
         return r;
@@ -182,20 +184,28 @@ function preparada(): AltaPreparada {
 const conSesion = (abrir: ContextoAltaKepler['abrirSesion']) => ({ ...contexto().ctx, abrirSesion: abrir });
 
 describe('[CC.40] dar de alta: la secuencia de la pantalla en una sola sesión', () => {
-  it('configuración → cliente → reinicio + configuración → DocNew, y lee el alta', async () => {
+  it('configuración → cliente → reinicio → configuración → DocNew, y lee el alta', async () => {
     const docnew = respuesta([e('ok', '1'), e('resLib', '', [e('ok', '1'), e('resDoc', '', [e('folio', '0000123')])])]);
-    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), ok(), docnew]);
+    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), reinicio(), ok(), docnew]);
     const r = await darDeAltaCobroCfdi(conSesion(s.abrir as never), preparada(), { encendida: true });
-    expect(s.pedidos).toEqual(['ObtenConfiguracion', 'GetDatosCliente', 'rst+ObtenConfiguracion', 'DocNew']);
+    // El reinicio va solo: junto con la configuración, la 08 contesta el reinicio y pierde la configuración.
+    expect(s.pedidos).toEqual(['ObtenConfiguracion', 'GetDatosCliente', 'rst', 'ObtenConfiguracion', 'DocNew']);
     expect(r).toEqual({ estado: 'alta', folio: '0000123', uuid: null });
     expect(s.cerradas()).toBe(1);
   });
 
-  it('el ensayo corre los tres turnos previos y NO manda DocNew', async () => {
-    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), ok()]);
+  it('el ensayo corre los cuatro turnos previos y NO manda DocNew', async () => {
+    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), reinicio(), ok()]);
     const r = await darDeAltaCobroCfdi(conSesion(s.abrir as never), preparada(), { encendida: false, ensayo: true });
     expect(r.estado).toBe('ensayada');
-    expect(s.pedidos).toEqual(['ObtenConfiguracion', 'GetDatosCliente', 'rst+ObtenConfiguracion']);
+    expect(s.pedidos).toEqual(['ObtenConfiguracion', 'GetDatosCliente', 'rst', 'ObtenConfiguracion']);
+  });
+
+  it('si tras el reinicio la configuración no contesta ok, DocNew no se manda (medido en la 08)', async () => {
+    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), reinicio(), reinicio()]);
+    const r = await darDeAltaCobroCfdi(conSesion(s.abrir as never), preparada(), { encendida: true });
+    expect(r.estado).toBe('sin_enviar');
+    expect(s.pedidos).not.toContain('DocNew');
   });
 
   it('con el interruptor apagado no abre la sesión', async () => {
@@ -231,14 +241,14 @@ describe('[CC.40] dar de alta: la secuencia de la pantalla en una sola sesión',
   });
 
   it('si DocNew se queda sin respuesta, es incierto y pide verificar antes de repetir', async () => {
-    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), ok(), new Error('sin respuesta en 180000 ms')]);
+    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), reinicio(), ok(), new Error('sin respuesta en 180000 ms')]);
     const r = await darDeAltaCobroCfdi(conSesion(s.abrir as never), preparada(), { encendida: true });
     expect(r.estado).toBe('incierta');
     if (r.estado === 'incierta') expect(r.motivo).toMatch(/verificar en Kepler/);
   });
 
   it('un rechazo de DocNew trae el errStr de Kepler', async () => {
-    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), ok(), respuesta([e('resLib', '', [e('ok', '0'), e('errStr', 'Fecha fuera de periodo')])])]);
+    const s = sesionFalsa([ok(), datosDe(clienteDePrueba()), reinicio(), ok(), respuesta([e('resLib', '', [e('ok', '0'), e('errStr', 'Fecha fuera de periodo')])])]);
     const r = await darDeAltaCobroCfdi(conSesion(s.abrir as never), preparada(), { encendida: true });
     expect(r).toEqual({ estado: 'rechazada', error: 'Fecha fuera de periodo' });
   });

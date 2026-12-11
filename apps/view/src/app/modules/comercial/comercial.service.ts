@@ -6,6 +6,7 @@ import { environment } from '../../../environments/environment';
 import type { Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
 import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
+import type { BusquedaMaestro, ResultadoCambioEstadoCliente } from '@megadulces/contracts';
 
 /** `[ICR.Z0.1]` Lo que devuelve abrir un folio (total o cíclico): un total trae sus negativos y su hora de corte. */
 export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
@@ -1081,6 +1082,34 @@ export class ComercialService {
   updateCustomer(id: string, body: Partial<Customer>) {
     return this.http.patch<Customer>(`${this.base}/customers/${id}`, body);
   }
+  // ── [ALC.7.14] El maestro de clientes (D26 a) ──────────────────────
+  /**
+   * Las claves del maestro de Kepler (3,177), con lo que la Suite guarda de cada una.
+   * ⛔ No reemplaza a `listCustomers`: ése lo consume la app del vendedor y su respuesta no cambia.
+   */
+  buscarEnMaestro(opts: { q?: string; soloBajas?: boolean; page?: number; pageSize?: number } = {}) {
+    let params = new HttpParams();
+    if (opts.q) params = params.set('q', opts.q);
+    if (opts.soloBajas) params = params.set('solo_bajas', 'true');
+    if (opts.page) params = params.set('page', String(opts.page));
+    if (opts.pageSize) params = params.set('pageSize', String(opts.pageSize));
+    return this.http.get<BusquedaMaestro>(`${this.base}/customers/maestro`, { params });
+  }
+  /** `[ALC.7.13]` Dar de baja una clave del maestro. Asienta el acto; el motivo es obligatorio. */
+  darDeBajaClave(clave: string, motivo: string, confirmarAvisos = false) {
+    return this.http.post<ResultadoCambioEstadoCliente>(
+      `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/deactivate`,
+      { motivo, confirmar_avisos: confirmarAvisos },
+    );
+  }
+  /** `[ALC.7.13]` Revertir una baja. No se corrige el evento: se asienta otro. */
+  reactivarClave(clave: string, motivo: string, confirmarAvisos = false) {
+    return this.http.post<ResultadoCambioEstadoCliente>(
+      `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/reactivate`,
+      { motivo, confirmar_avisos: confirmarAvisos },
+    );
+  }
+
   deleteCustomer(id: string) {
     return this.http.delete<{ ok: true }>(`${this.base}/customers/${id}`);
   }
@@ -3262,6 +3291,13 @@ export interface SalesByRouteDashboardScope {
   route_code?: string;
 }
 
+/**
+ * `[AUD-DAT.43]` De donde salio el costo: `del_dia` estandar vigente el dia de la venta (camionetas),
+ * `hoy` estandar actual (vecinal), `registrado` el que trae la venta (Wincaja), `otro` uno que el API
+ * no reconoce.
+ */
+export type CostOrigin = 'del_dia' | 'hoy' | 'registrado' | 'otro';
+
 export interface SalesByRouteDashboard {
   /** ⚠️ `lines` son RENGLONES, no unidades: la fuente hace `count(*)`, nunca `sum(qty)`. */
   series: Array<{ date: string; revenue: number; lines: number; tickets: number; cost: number | null }>;
@@ -3275,15 +3311,20 @@ export interface SalesByRouteDashboard {
     revenue: number; subtotal: number; lines: number; tickets: number;
     channel: 'rd' | 'vecinal';
     cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
+    /** `[AUD-DAT.43]` De donde salio el costo de esta ruta. Opcional: un API anterior no lo manda. */
+    cost_origins?: CostOrigin[];
   }>;
   /**
-   * El hueco del COSTO, declarado. Medido en prod: en el ultimo mes cerrado el costo solo existe
-   * en el 12.4 % de la venta de ruta, asi que el margen se calcula sobre `revenue_with_cost` y
-   * NUNCA sobre la venta total. `margin_pct` es `null` cuando no hay costo con que calcularlo.
+   * El hueco del COSTO, declarado: el margen se calcula sobre `revenue_with_cost` y NUNCA sobre
+   * la venta total. `margin_pct` es `null` cuando no hay costo con que calcularlo. Medido en prod
+   * el 2026-09-29: el costo solo existia en el 12.4 % de la venta de ruta. `[AUD-DAT.43]` Desde el
+   * 2026-12-11 la venta a bordo trae el costo estandar del dia (~80 % en 30 dias).
    */
   coverage: {
     revenue: number; revenue_with_cost: number; cost: number | null;
     subtotal_with_cost: number; includes_standard_cost: boolean;
+    /** `[AUD-DAT.43]` De donde salio el costo. Opcional: un API anterior no lo manda. */
+    cost_origins?: CostOrigin[];
     margin_pct: number | null; cost_coverage_pct: number;
     data_as_of: string | null;
     /** DESDE cuándo alcanza la fuente (200 días). Si el rango pide más, hay que decirlo. */

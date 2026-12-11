@@ -11,17 +11,22 @@ import { CortesSucursalesService } from './cortes-sucursales.service';
 import type { CatalogoUD12 } from './factura-no-fiscal.armador';
 import { KeplerFacturaNoFiscalSinkAdapter, type ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import {
-  DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_SIN_FACTURA, armarTicketsSinFactura, documentoDelTicket, llaveTicket,
-  parametrosFacturasDeLosTickets, parametrosTicketsSinFactura, resumirTicketsSinFactura, type ReferenciaCruda,
+  DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_CON_NOMBRE_SIN_FACTURA, SQL_TICKETS_SIN_FACTURA, armarTicketsSinFactura,
+  documentoDelTicket, llaveTicket, parametrosFacturasDeLosTickets, parametrosTicketsSinFactura, resumirTicketsSinFactura, type ReferenciaCruda,
   type TicketSinFactura, type TicketSinFacturaCrudo,
 } from './tickets-sin-factura';
+import { armarTicketsConNombre, clienteDto, type ClienteDelTicket, type TicketConNombreCrudo } from './tickets-con-nombre';
 import {
-  CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TOPE_POR_PASADA, camposDelResultado, candidatosDeLaPasada, configuracionDe,
-  conversionDto, deMesPasado, diasConConversion, disponiblesHoy, evaluarSeleccion, llaveFila, planDeConfirmacion, puedeReencolar, simularTicket,
-  sucursalPorDefecto, sumaConteo, sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia,
+  CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TIPO_INTERRUPTOR_CON_NOMBRE, TOPE_POR_PASADA, avisoDeConfirmar,
+  camposDelResultado, candidatosDeLaPasada, conNombrePorDia, configuracionDe, conversionDto, deMesPasado, diasConConversion, disponiblesHoy,
+  entregaDeLaFila, evaluarSeleccion, gruposDeLaPasada, llaveFila, planDeConfirmacion, puedeReencolar, simularTicket, sinLoQueYaEstaEnLaConversion,
+  sucursalPorDefecto, sumaConteo, sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia, type TipoInterruptor,
 } from './tickets-sin-factura.pasada';
 
 type Trx = Knex | Knex.Transaction;
+/** `[CSU.46]` Un ticket leído: de CONTADO, o de un cliente con nombre con su cliente (anexo TF §8f). */
+type TicketLeido = TicketSinFactura & { cliente?: ClienteDelTicket };
+const clienteDe = (t: TicketSinFactura): ClienteDelTicket | null => (t as TicketLeido).cliente ?? null;
 const TABLA = 'finance.ticket_invoice_kepler_writes';
 const SUCURSAL = /^\d{2}$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -100,13 +105,41 @@ export class TicketsSinFacturaService {
     return { sucursal: s, alcance };
   }
 
-  /** CSU.35 de una sucursal: las dos consultas y el cruce. */
-  private async leerTickets(trx: Trx, sucursal: string, hoy: string): Promise<{ crudos: TicketSinFacturaCrudo[]; tickets: TicketSinFactura[] }> {
-    const crudos = (await trx.raw(SQL_TICKETS_SIN_FACTURA, parametrosTicketsSinFactura([sucursal]))).rows as TicketSinFacturaCrudo[];
+  /**
+   * CSU.35 de una sucursal: los tickets de CONTADO y, desde `[CSU.46]` C3, los de un cliente con nombre (la misma consulta
+   * con el filtro de cliente invertido y su cliente) si la sucursal tiene su interruptor, y UN cruce de facturas para los dos.
+   */
+  private async leerTickets(
+    trx: Trx, sucursal: string, hoy: string, conNombreHabilitada: boolean,
+  ): Promise<{ crudos: TicketSinFacturaCrudo[]; tickets: TicketLeido[] }> {
+    const contado = (await trx.raw(SQL_TICKETS_SIN_FACTURA, parametrosTicketsSinFactura([sucursal]))).rows as TicketSinFacturaCrudo[];
+    const conNombre = conNombreHabilitada
+      ? (await trx.raw(SQL_TICKETS_CON_NOMBRE_SIN_FACTURA, parametrosTicketsSinFactura([sucursal]))).rows as TicketConNombreCrudo[]
+      : [];
+    const crudos: TicketSinFacturaCrudo[] = [...contado, ...conNombre];
     const refs = crudos.length
       ? (await trx.raw(SQL_FACTURAS_DE_LOS_TICKETS, parametrosFacturasDeLosTickets([sucursal], crudos))).rows as ReferenciaCruda[]
       : [];
-    return { crudos, tickets: armarTicketsSinFactura(crudos, refs, hoy) };
+    return { crudos, tickets: [...armarTicketsSinFactura(contado, refs, hoy), ...armarTicketsConNombre(conNombre, refs, hoy)] };
+  }
+
+  /**
+   * `[CSU.46]` La escritura de los tickets con nombre de una sucursal: su interruptor propio (D3) y su tope. `habilitada`
+   * = la sucursal tiene ese interruptor (encendido o no): sólo ahí se leen, se ven y se ponen en cola sus tickets con nombre.
+   */
+  private async configuracionConNombre(trx: Trx, tenantId: string, sucursal: string, hoy: string): Promise<ConfiguracionConversionDto> {
+    const sw = await this.interruptor(trx, tenantId, sucursal, TIPO_INTERRUPTOR_CON_NOMBRE);
+    const escritas = await this.escritasHoy(trx, tenantId, sucursal, hoy, TIPO_INTERRUPTOR_CON_NOMBRE);
+    return { ...configuracionDe(sucursal, this.kepler.configuracion(sucursal), sw, escritas, TIPO_INTERRUPTOR_CON_NOMBRE), habilitada: !!sw };
+  }
+
+  /** `[CSU.46]` El nombre de cada cliente en su ficha de la sucursal (para lo ya convertido, que la consulta ya no trae). */
+  private async nombresDeClientes(trx: Trx, sucursal: string, claves: readonly string[]): Promise<Map<string, string>> {
+    if (!claves.length) return new Map();
+    const r = await trx.raw(
+      `SELECT btrim(c2) AS clave, btrim(c3) AS nombre FROM kepler_ods.kdud WHERE sucursal = ? AND btrim(c2) = ANY(?::text[])`,
+      [sucursal, [...new Set(claves)]]);
+    return new Map((r.rows as { clave: string; nombre: string | null }[]).map((x) => [x.clave, x.nombre ?? '']));
   }
 
   private async bitacora(trx: Trx, tenantId: string, f: {
@@ -114,7 +147,7 @@ export class TicketsSinFacturaService {
   } = {}): Promise<FilaConversion[]> {
     const q = trx(TABLA).where({ tenant_id: tenantId }).select(
       'id', 'sucursal', 'caja', 'ticket_folio', 'amount', 'status', 'attempts', 'kepler_folio', 'kepler_poliza', 'kepler_poliza_table',
-      'note', 'confirmed_by_name', 'cut_key',
+      'note', 'confirmed_by_name', 'cut_key', 'customer_code',
       trx.raw(`to_char(ticket_date, 'YYYY-MM-DD') AS ticket_date`),
       trx.raw(`${ISO('updated_at')} AS updated_at`), trx.raw(`${ISO('written_at')} AS written_at`), trx.raw(`${ISO('confirmed_at')} AS confirmed_at`));
     if (f.sucursal) q.andWhere('sucursal', f.sucursal);
@@ -126,10 +159,12 @@ export class TicketsSinFacturaService {
     return ((await q) as FilaConversion[]).map((x) => ({ ...x, caja: Number(x.caja), attempts: Number(x.attempts) }));
   }
 
-  /** El interruptor de la sucursal. Sin renglón o sin la tabla = APAGADO (falla cerrada). */
-  private async interruptor(trx: Trx, tenantId: string, sucursal: string): Promise<{ encendida: boolean; tope_dia: number | null } | null> {
+  /** El interruptor de la sucursal (`[CSU.46]` el de su tipo). Sin renglón o sin la tabla = APAGADO (falla cerrada). */
+  private async interruptor(
+    trx: Trx, tenantId: string, sucursal: string, tipo: TipoInterruptor = TIPO_INTERRUPTOR,
+  ): Promise<{ encendida: boolean; tope_dia: number | null } | null> {
     try {
-      const r = await trx('commercial.kepler_push_switch').where({ tenant_id: tenantId, sucursal, tipo: TIPO_INTERRUPTOR })
+      const r = await trx('commercial.kepler_push_switch').where({ tenant_id: tenantId, sucursal, tipo })
         .first('encendida', 'tope_dia');
       return r ? { encendida: !!r.encendida, tope_dia: r.tope_dia === null || r.tope_dia === undefined ? null : Number(r.tope_dia) } : null;
     } catch (e: unknown) {
@@ -138,16 +173,24 @@ export class TicketsSinFacturaService {
     }
   }
 
-  /** Las que la Suite escribió hoy (hora de México) en esa sucursal: lo que cuenta contra el tope. */
-  private async escritasHoy(trx: Trx, tenantId: string, sucursal: string, hoy: string): Promise<number> {
-    const r = await trx(TABLA).where({ tenant_id: tenantId, sucursal, status: 'escrito' })
-      .andWhereRaw(`(written_at AT TIME ZONE 'America/Mexico_City')::date = ?::date`, [hoy]).count<{ n: string }[]>('* as n');
+  /**
+   * Las que la Suite escribió hoy (hora de México) en esa sucursal: lo que cuenta contra el tope. `[CSU.46]` Cada tipo
+   * cuenta las suyas: las de CONTADO sin cliente en la cola, las de un cliente con nombre con él.
+   */
+  private async escritasHoy(trx: Trx, tenantId: string, sucursal: string, hoy: string, tipo: TipoInterruptor = TIPO_INTERRUPTOR): Promise<number> {
+    const q = trx(TABLA).where({ tenant_id: tenantId, sucursal, status: 'escrito' })
+      .andWhereRaw(`(written_at AT TIME ZONE 'America/Mexico_City')::date = ?::date`, [hoy]);
+    if (tipo === TIPO_INTERRUPTOR_CON_NOMBRE) q.whereNotNull('customer_code');
+    else q.whereNull('customer_code');
+    const r = await q.count<{ n: string }[]>('* as n');
     return Number(r[0]?.n ?? 0);
   }
 
-  private async configuracion(trx: Trx, tenantId: string, sucursal: string, hoy: string): Promise<ConfiguracionConversionDto> {
-    return configuracionDe(sucursal, this.kepler.configuracion(sucursal), await this.interruptor(trx, tenantId, sucursal),
-      await this.escritasHoy(trx, tenantId, sucursal, hoy));
+  private async configuracion(
+    trx: Trx, tenantId: string, sucursal: string, hoy: string, tipo: TipoInterruptor = TIPO_INTERRUPTOR,
+  ): Promise<ConfiguracionConversionDto> {
+    return configuracionDe(sucursal, this.kepler.configuracion(sucursal), await this.interruptor(trx, tenantId, sucursal, tipo),
+      await this.escritasHoy(trx, tenantId, sucursal, hoy, tipo), tipo);
   }
 
   /** El catálogo de la `UD1201` de la sucursal, del ODS (el escritor lo relee del Kepler vivo). */
@@ -164,29 +207,39 @@ export class TicketsSinFacturaService {
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = todayMx();
     const t0 = Date.now();
-    const { tickets, filas, configuracion } = await this.tk.run(tenantId, async (trx) => ({
-      ...(await this.leerTickets(trx, sucursal, hoy)),
-      filas: await this.bitacora(trx, tenantId, { sucursal }),
-      configuracion: await this.configuracion(trx, tenantId, sucursal, hoy),
-    }));
-    const r = resumirTicketsSinFactura(tickets, hoy);
+    const { tickets, filas, configuracion, configuracionConNombre } = await this.tk.run(tenantId, async (trx) => {
+      const configuracionConNombre = await this.configuracionConNombre(trx, tenantId, sucursal, hoy);
+      return {
+        ...(await this.leerTickets(trx, sucursal, hoy, !!configuracionConNombre.habilitada)),
+        filas: await this.bitacora(trx, tenantId, { sucursal }),
+        configuracion: await this.configuracion(trx, tenantId, sucursal, hoy),
+        configuracionConNombre,
+      };
+    });
+    // [CSU.46] «Se pueden convertir» no cuenta lo que ya está en la cola: eso ya sale como «en cola» (revisión de C3).
+    const porConvertir = sinLoQueYaEstaEnLaConversion(tickets, filas);
+    const r = resumirTicketsSinFactura(porConvertir, hoy);
     this.logger.debug(`[CSU.41] tickets sin factura ${sucursal}: ${tickets.length} en ${Date.now() - t0} ms`);
     return {
       sucursal, nombre: branchName(sucursal), alcance, hoy, dias_de_gracia: DIAS_DE_GRACIA, configuracion,
-      por_clase: r.por_clase, dias: diasConConversion(r.dias, filas),
+      configuracion_con_nombre: configuracionConNombre,
+      por_clase: r.por_clase, dias: conNombrePorDia(diasConConversion(r.dias, filas), porConvertir),
     };
   }
 
   /** Lo que se ve y se encolaría de un día: CSU.35, la simulación y la bitácora. */
-  private async leerDia(trx: Trx, tenantId: string, sucursal: string, fecha: string, hoy: string) {
-    const { crudos, tickets } = await this.leerTickets(trx, sucursal, hoy);
+  private async leerDia(trx: Trx, tenantId: string, sucursal: string, fecha: string, hoy: string, conNombreHabilitada: boolean) {
+    const { crudos, tickets } = await this.leerTickets(trx, sucursal, hoy, conNombreHabilitada);
     const cat = await this.catalogo(trx, sucursal);
     const filas = await this.bitacora(trx, tenantId, { sucursal, fecha });
     const porLlave = new Map(filas.map((f) => [llaveFila(f), f]));
     const crudoDe = new Map(crudos.map((c) => [llaveTicket({ sucursal: c.sucursal, caja: c.caja, folio: c.folio }), c]));
     const delDia: TicketDelDia[] = tickets.filter((t) => t.fecha === fecha).map((t) => {
       const crudo = crudoDe.get(llaveTicket(t));
-      const simulacion = t.clase === 'convertible' && crudo ? simularTicket(crudo, t, cat, hoy) : null;
+      // [CSU.46] Con nombre, la póliza simulada va a la cuenta de su grupo, como la escribirá el escritor (D4).
+      const c = clienteDe(t);
+      const cliente = c ? { clave: c.clave, nombre: c.nombre ?? (c.nombre_ticket || null), cuenta_ventas: c.cuenta_ventas } : null;
+      const simulacion = t.clase === 'convertible' && crudo ? simularTicket(crudo, t, cat, hoy, cliente) : null;
       return { t, simulacion, fila: porLlave.get(llaveTicket(t)) ?? null };
     });
     return { delDia, filas, porLlave };
@@ -200,26 +253,40 @@ export class TicketsSinFacturaService {
     if (!tabla) throw new BadRequestException('"fecha" es el día de los tickets: AAAA-MM-DD.');
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = todayMx();
-    const { delDia, filas, configuracion } = await this.tk.run(tenantId, async (trx) => ({
-      ...(await this.leerDia(trx, tenantId, sucursal, fecha, hoy)),
-      configuracion: await this.configuracion(trx, tenantId, sucursal, hoy),
-    }));
+    const { delDia, filas, configuracion, configuracionConNombre, nombres } = await this.tk.run(tenantId, async (trx) => {
+      const configuracionConNombre = await this.configuracionConNombre(trx, tenantId, sucursal, hoy);
+      const leido = await this.leerDia(trx, tenantId, sucursal, fecha, hoy, !!configuracionConNombre.habilitada);
+      const vistas = new Set(leido.delDia.map((x) => llaveTicket(x.t)));
+      // [CSU.46] Lo ya convertido con cliente ya no lo trae la consulta: su nombre sale de su ficha.
+      const claves = leido.filas.filter((f) => !vistas.has(llaveFila(f)) && f.customer_code).map((f) => f.customer_code as string);
+      return {
+        ...leido,
+        configuracion: await this.configuracion(trx, tenantId, sucursal, hoy),
+        configuracionConNombre,
+        nombres: await this.nombresDeClientes(trx, sucursal, claves),
+      };
+    });
     const vistos = new Set(delDia.map((x) => llaveTicket(x.t)));
-    const ticketsDto: TicketSinFacturaDto[] = delDia.map(({ t, simulacion, fila }) => ({
-      caja: t.caja, folio: t.folio, documento: t.documento, fecha: t.fecha, estado: t.estado, total: t.total, iva: t.iva, ieps: t.ieps,
-      saldo: t.saldo, renglones: t.renglones, en_factura: t.en_factura, clase: t.clase, importe_sin_factura: t.importe_sin_factura,
-      sin_costo: t.sin_costo, corte: t.corte ?? null, simulacion, conversion: fila ? conversionDto(fila) : null,
-    }));
+    const ticketsDto: TicketSinFacturaDto[] = delDia.map(({ t, simulacion, fila }) => {
+      const c = clienteDe(t);
+      return {
+        caja: t.caja, folio: t.folio, documento: t.documento, fecha: t.fecha, estado: t.estado, total: t.total, iva: t.iva, ieps: t.ieps,
+        saldo: t.saldo, renglones: t.renglones, en_factura: t.en_factura, clase: t.clase, importe_sin_factura: t.importe_sin_factura,
+        sin_costo: t.sin_costo, corte: t.corte ?? null, simulacion, conversion: fila ? conversionDto(fila) : null,
+        ...(c ? { cliente: clienteDto(c) } : {}),
+      };
+    });
     // Lo que ya convirtió la Suite y el ODS ya no ve sin factura (está en F): aparte, con lo que guarda la bitácora.
     const yaConvertidos = filas.filter((f) => !vistos.has(llaveFila(f))).map((f) => ({
       caja: f.caja, folio: f.ticket_folio, documento: documentoDelTicket(f.caja, f.ticket_folio), total: Number(f.amount),
       conversion: conversionDto(f),
+      ...(f.customer_code ? { cliente: { clave: f.customer_code, nombre: nombres.get(f.customer_code) || null } } : {}),
     })).sort((a, b) => a.caja - b.caja || a.folio.localeCompare(b.folio));
     const porEncolar = delDia.filter((x) => x.t.clase === 'convertible' && x.simulacion?.motivo === null
       && (!x.fila || puedeReencolar(x.fila)));
     return {
       sucursal, nombre: branchName(sucursal), fecha, mes_contable: fecha.slice(0, 7), tabla_poliza: tabla,
-      mes_pasado: fecha.slice(0, 7) < hoy.slice(0, 7), configuracion,
+      mes_pasado: fecha.slice(0, 7) < hoy.slice(0, 7), configuracion, configuracion_con_nombre: configuracionConNombre,
       por_encolar: sumaConteo(porEncolar.map((x) => ({ importe: x.t.total }))),
       poliza_del_dia: sumarAsientos(porEncolar.map((x) => x.simulacion?.asientos ?? [])),
       tickets: ticketsDto.sort((a, b) => a.caja - b.caja || a.folio.localeCompare(b.folio)),
@@ -270,7 +337,8 @@ export class TicketsSinFacturaService {
     if (pre.motivo) return { ok: false, motivo: pre.motivo };
     const { sucursal, fecha, hoy } = pre;
     const tenantId = this.tenantCtx.requireTenantId();
-    const { delDia, porLlave } = await this.tk.run(tenantId, (trx) => this.leerDia(trx, tenantId, sucursal, fecha, hoy));
+    const { delDia, porLlave } = await this.tk.run(tenantId, async (trx) => this.leerDia(trx, tenantId, sucursal, fecha, hoy,
+      !!(await this.interruptor(trx, tenantId, sucursal, TIPO_INTERRUPTOR_CON_NOMBRE))));
     const ev = evaluarSeleccion(pre.elegidos, delDia, porLlave, sucursal, pre.corte);
     return {
       ok: true, sucursal, fecha, validado_en: new Date().toISOString(),
@@ -293,8 +361,11 @@ export class TicketsSinFacturaService {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(tenantId, async (trx) => {
       const conf = await this.configuracion(trx, tenantId, sucursal, hoy);
-      const { delDia, porLlave } = await this.leerDia(trx, tenantId, sucursal, fecha, hoy);
+      const confConNombre = await this.configuracionConNombre(trx, tenantId, sucursal, hoy);
+      const { delDia, porLlave } = await this.leerDia(trx, tenantId, sucursal, fecha, hoy, !!confConNombre.habilitada);
       const ev = evaluarSeleccion(elegidos, delDia, porLlave, sucursal, corte);
+      // [CSU.46] El cliente de cada ticket, para la cola: NULL = CONTADO (la pasada elige con él interruptor y tope).
+      const clienteDeLlave = new Map(delDia.map((x) => [llaveTicket(x.t), clienteDe(x.t)?.clave ?? null]));
       const convertibles = ev.listos.map((x) => x.t);
       const noEncolados = ev.veredictos.filter((v) => !v.listo);
       const plan = planDeConfirmacion(convertibles, porLlave);
@@ -307,33 +378,36 @@ export class TicketsSinFacturaService {
       }
       const ahora = new Date().toISOString();
       const confirmacion = { cut_key: corte, confirmed_by: quien.id, confirmed_by_name: quien.nombre, confirmed_at: ahora, updated_by: quien.id };
-      const encolados: number[] = [];
+      const encolados: { amount: number; customer_code: string | null }[] = [];
+      const fila = (r: { amount: unknown; customer_code?: unknown }) => ({ amount: Number(r.amount), customer_code: (r.customer_code as string | null) ?? null });
       if (plan.nuevos.length) {
         const nuevos = await trx(TABLA).insert(plan.nuevos.map((t) => ({
           tenant_id: tenantId, sucursal, caja: t.caja, ticket_folio: t.folio, ticket_date: t.fecha, amount: t.total, status: 'pendiente',
+          customer_code: clienteDeLlave.get(llaveTicket(t)) ?? null,
           note: `Confirmado por ${quien.nombre}: lo escribe la siguiente pasada`, created_by: quien.id, ...confirmacion,
-        }))).onConflict(['tenant_id', 'sucursal', 'caja', 'ticket_folio']).ignore().returning('amount');
-        encolados.push(...nuevos.map((f) => Number(f.amount)));
+        }))).onConflict(['tenant_id', 'sucursal', 'caja', 'ticket_folio']).ignore().returning(['amount', 'customer_code']);
+        encolados.push(...nuevos.map(fila));
       }
       for (const f of plan.reencolar) {
         const actualizacion = trx(TABLA).where({ tenant_id: tenantId, id: f.id, status: f.status, attempts: f.attempts });
         if (f.cut_key === null) actualizacion.whereNull('cut_key');
         const reencolados = await actualizacion.update({
           status: 'pendiente', attempts: 0, note: `Vuelto a confirmar por ${quien.nombre} (antes: ${f.note ?? f.status})`,
+          // [CSU.46] El cliente de HOY: si el ticket cambió de cliente en Kepler, la cola manda el nuevo.
+          customer_code: clienteDeLlave.get(llaveFila(f)) ?? null,
           ...confirmacion, updated_at: trx.fn.now(),
-        }).returning('amount');
-        encolados.push(...reencolados.map((r) => Number(r.amount)));
+        }).returning(['amount', 'customer_code']);
+        encolados.push(...reencolados.map(fila));
       }
       if (!encolados.length) return { ok: false as const, motivo: 'La cola cambió mientras confirmabas. Actualiza el corte y vuelve a validar', no_encolados: noEncolados };
       // Dentro de la transacción: Postgres entrega el aviso sólo si esto se confirma.
       await trx.raw('select pg_notify(?, ?)', [CANAL_TICKETS_SIN_FACTURA, JSON.stringify({ sucursal, fecha })]);
+      const conNombre = encolados.filter((e) => e.customer_code).length;
       return {
-        ok: true as const, encolados: encolados.length, importe: sumaConteo(encolados.map((importe) => ({ importe }))).importe,
+        ok: true as const, encolados: encolados.length, importe: sumaConteo(encolados.map((e) => ({ importe: e.amount }))).importe,
         ya_estaban: plan.ya_estaban,
         no_encolados: noEncolados,
-        aviso: conf.encendida
-          ? `La Suite los escribe en Kepler uno por uno${conf.tope_dia === null ? '' : `, hasta ${conf.tope_dia} al día`}: el avance se ve en este día`
-          : `La escritura de ${sucursal} está apagada (${conf.motivos.join(' · ')}): quedan en cola, y al encenderla la Suite los escribe en su siguiente revisión de la cola (a lo más una hora)`,
+        aviso: avisoDeConfirmar(sucursal, conf, confConNombre, encolados.length - conNombre, conNombre),
       };
     });
   }
@@ -376,7 +450,8 @@ export class TicketsSinFacturaService {
   // ── La pasada del worker: escribe en Kepler ─────────────────────────────────────────────────────────────────
 
   /**
-   * Escribe lo que está en cola, sucursal por sucursal, con su interruptor y su tope del día. Por cada ticket:
+   * Escribe lo que está en cola, sucursal por sucursal, con su interruptor y su tope del día (`[CSU.46]` los tickets con
+   * nombre, con los suyos: `gruposDeLaPasada`). Por cada ticket:
    *   1. **lo reclama** en la bitácora en una transacción propia (`escribiendo`; si otro lo tomó, lo salta);
    *   2. llama al escritor, que relee todo del Kepler vivo con el ticket bloqueado;
    *   3. tras un rechazo, pregunta a Kepler si la Suite ya lo había escrito; guarda lo que pasó.
@@ -388,17 +463,16 @@ export class TicketsSinFacturaService {
     const filas = await this.tk.run(tenantId, (trx) => this.bitacora(trx, tenantId, { estados: ['pendiente', 'apagado', 'en_duda', 'escribiendo'] }));
     const candidatos = candidatosDeLaPasada(filas, new Date().toISOString());
     r.candidatos = candidatos.length;
-    const porSucursal = new Map<string, FilaConversion[]>();
-    for (const f of candidatos) porSucursal.set(f.sucursal, [...(porSucursal.get(f.sucursal) ?? []), f]);
-
     let enLaPasada = 0;
-    for (const [sucursal, lista] of porSucursal) {
-      const conf = await this.tk.run(tenantId, (trx) => this.configuracion(trx, tenantId, sucursal, hoy));
-      if (!conf.encendida) { r.detenidas.push(`${sucursal}: ${conf.motivos.join(' · ')}`); continue; }
+    for (const { sucursal, tipo, filas: lista } of gruposDeLaPasada(candidatos)) {
+      // Lo que se dice de la sucursal: los de CONTADO como siempre; los con nombre, con su etiqueta.
+      const quien = tipo === TIPO_INTERRUPTOR_CON_NOMBRE ? `${sucursal} (con nombre)` : sucursal;
+      const conf = await this.tk.run(tenantId, (trx) => this.configuracion(trx, tenantId, sucursal, hoy, tipo));
+      if (!conf.encendida) { r.detenidas.push(`${quien}: ${conf.motivos.join(' · ')}`); continue; }
       let disponibles = disponiblesHoy(conf.tope_dia, conf.escritas_hoy);
       for (const f of lista) {
-        if (disponibles <= 0) { r.detenidas.push(`${sucursal}: llegó a su tope de hoy (${conf.tope_dia}); sigue mañana`); break; }
-        if (enLaPasada >= TOPE_POR_PASADA) { r.detenidas.push(`${sucursal}: la pasada llegó a ${TOPE_POR_PASADA}; sigue en la siguiente`); break; }
+        if (disponibles <= 0) { r.detenidas.push(`${quien}: llegó a su tope de hoy (${conf.tope_dia}); sigue mañana`); break; }
+        if (enLaPasada >= TOPE_POR_PASADA) { r.detenidas.push(`${quien}: la pasada llegó a ${TOPE_POR_PASADA}; sigue en la siguiente`); break; }
         // 1. Reclamar.
         const reclamado = await this.tk.run(tenantId, (trx) => trx(TABLA)
           .where({ tenant_id: tenantId, id: f.id, status: f.status, attempts: f.attempts })
@@ -406,7 +480,8 @@ export class TicketsSinFacturaService {
         if (reclamado !== 1) continue;
         enLaPasada++;
         // 2. Escribir.
-        const entrega = { sucursal, caja: f.caja, folio: f.ticket_folio, cutKey: f.cut_key ?? null };
+        // [CSU.46] Con el cliente si el ticket es con nombre: el escritor comprueba que siga siendo suyo.
+        const entrega = entregaDeLaFila(f);
         // Revisión: si el escritor lanza, no se cae la pasada ni queda el renglón «escribiendo»: es un rechazo pasajero.
         const res = await this.kepler.convertir(entrega).catch((e: unknown): ResultadoFacturaNoFiscal =>
           ({ estado: 'rechazado', motivo: `El escritor falló: ${(e as Error)?.message}`, reintentable: true }));
@@ -419,10 +494,10 @@ export class TicketsSinFacturaService {
         else if (campos.status === 'pendiente') r.reintentos++;
         else if (campos.status === 'en_duda') { r.en_duda++; r.fallas.push(`${ticket}: ${campos.note}`); }
         else if (campos.status === 'rechazado') { r.rechazados++; r.fallas.push(`${ticket}: ${campos.note}`); }
-        else if (campos.status === 'apagado') { r.detenidas.push(`${sucursal}: ${campos.note}`); break; }
+        else if (campos.status === 'apagado') { r.detenidas.push(`${quien}: ${campos.note}`); break; }
         // Kepler no contesta: seguir sería intentar cada ticket contra un servidor caído (medido en el arnés: 500 intentos
         // en una pasada). Se detiene esa sucursal; lo demás espera la siguiente revisión de la cola.
-        if (res.estado === 'rechazado' && kepplerNoContesta(res.motivo)) { r.detenidas.push(`${sucursal}: Kepler no contesta; sigue en la siguiente revisión`); break; }
+        if (res.estado === 'rechazado' && kepplerNoContesta(res.motivo)) { r.detenidas.push(`${quien}: Kepler no contesta; sigue en la siguiente revisión`); break; }
       }
     }
     return r;
