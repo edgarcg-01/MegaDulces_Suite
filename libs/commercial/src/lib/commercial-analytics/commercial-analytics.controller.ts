@@ -4,6 +4,8 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import {
   CommercialAnalyticsService,
+  type SalesByRouteDashboard,
+  type SalesByRouteTops,
   type RouteInventoryReport,
   type RouteInventoryDetail,
   type RouteCountInput,
@@ -1329,8 +1331,11 @@ export class CommercialAnalyticsController {
       + 'pesadas se mudaron a sales-by-route/tops: esto responde en 7 ms y pinta la pantalla. '
       + 'Params: from, to (YYYY-MM-DD).',
   })
-  salesByRouteDashboard(@Query('from') from: string, @Query('to') to: string) {
-    return this.service.salesByRouteDashboard(from, to);
+  salesByRouteDashboard(
+    @Query('from') from: string, @Query('to') to: string, @Query('channel') channel?: string,
+    @Query('warehouse_code') warehouse_code?: string, @Query('route_code') route_code?: string,
+  ): Promise<SalesByRouteDashboard> {
+    return this.service.salesByRouteDashboard(from, to, { channel, warehouse_code, route_code });
   }
 
   @Get('sales-by-route/tops')
@@ -1345,8 +1350,11 @@ export class CommercialAnalyticsController {
       + ', lo que baja una ventana post-corte de 3,941 ms a 195 ms con resultado identico. La '
       + 'respuesta declara en "fuente" si Wincaja entro y por que. Params: from, to (YYYY-MM-DD).',
   })
-  salesByRouteTops(@Query('from') from: string, @Query('to') to: string) {
-    return this.service.salesByRouteTops(from, to);
+  salesByRouteTops(
+    @Query('from') from: string, @Query('to') to: string, @Query('channel') channel?: string,
+    @Query('warehouse_code') warehouse_code?: string, @Query('route_code') route_code?: string,
+  ): Promise<SalesByRouteTops> {
+    return this.service.salesByRouteTops(from, to, { channel, warehouse_code, route_code });
   }
 
   @Get('sales-by-route/detail')

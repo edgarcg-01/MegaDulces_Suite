@@ -48,6 +48,8 @@ const real = (r) => `...require(${JSON.stringify(PC(r))})`;
 fs.writeFileSync(STUB, `'use strict';
 module.exports = {
   ${real('kepler/kepler-servidor.ts')},
+  // [MCP.40.2] kepler-filas se mudó a platform-core el 2026-12-05: sin él, el escritor de Kepler no carga (clonarFila).
+  ${real('kepler/kepler-filas.ts')},
   ${real('search/smart-search.ts')},
   ${real('date/mx-date.ts')},
   ${real('ability/platform-admin.ts')},
@@ -88,6 +90,7 @@ const { SolicitudGastoService } = require(path.join(EP, 'solicitud-kepler', 'sol
 const { KeplerSolicitudGastoSinkAdapter } = require(path.join(EP, 'solicitud-kepler', 'kepler-solicitud-gasto-sink.adapter.ts'));
 const { AutorizacionKeplerLecturaService } = require(path.join(EP, 'autorizacion-kepler', 'autorizacion-kepler-lectura.service.ts'));
 const { todayMx } = require(PC('date/mx-date.ts'));
+const { anoDelProyecto } = require(path.join(CONTRATOS, 'finance', 'solicitud-gasto.contract.ts'));
 
 // ── La base: cada transacción como la API (app_runtime + tenant), la siembra como administrador ─────
 const knex = require('knex')({ client: 'pg', connection: ADMIN_URL, pool: { min: 0, max: 8 } });
@@ -159,7 +162,9 @@ async function main() {
 
   const hoy = todayMx();
   const ayer = diasDesde(hoy, -1);
-  const PROYECTO = `9-99-${hoy.slice(2, 4)}-99`; // el armador exige el proyecto del año de la solicitud
+  const PROYECTO = `9-99-${hoy.slice(2, 4)}-12`; // el armador exige el proyecto del año de la solicitud ([PGP.122.24]: mes 01–12, o no es de un año)
+  const PROYECTO_SIG = `9-99-${String(Number(hoy.slice(2, 4)) + 1).padStart(2, '0')}-12`; // [PGP.122.24] el del año siguiente
+  const PROYECTO_ANT = `9-99-${String(Number(hoy.slice(2, 4)) - 1).padStart(2, '0')}-12`; // [PGP.122.24] el del año pasado
   const kep = await crearKeplerDePrueba(ADMIN_URL, { base: BASE, rol: ROL, clave: CLAVE, sucursal: SUC, plantilla: PLANTILLA, siguiente: '990001', proyecto: PROYECTO });
   const k = kep.k;
   await k.query('TRUNCATE md.kdxd, md.kdco, md.kdcp, md.kdc3');
@@ -247,6 +252,9 @@ async function main() {
       { sucursal: SUC, c1: 'ZPR', c2: 'GRUPO DE PRUEBA PGP122', c3: '150', c4: SUB_ACTIVO, c5: 30 },
     ]);
     await sembrar('kdcp', [{ sucursal: SUC, c1: PROYECTO, c2: 'PRESUPUESTO DE PRUEBA' }]);
+    // [PGP.122.24] Uno del año siguiente: en diciembre, sin él, la alarma del cambio de año pone el latido en rojo (S9 la prueba).
+    await sembrar('kdcp', [{ sucursal: SUC, c1: PROYECTO_SIG, c2: 'PRESUPUESTO DE PRUEBA DEL AÑO SIGUIENTE' }]);
+    let ctidSig = sembradas.kdcp[sembradas.kdcp.length - 1];
     await sembrar('kdc3', [{ sucursal: SUC, c1: DEPTO, c2: 'DEPTO PRUEBA' }]);
 
     // ── A ───────────────────────────────────────────────────────────────────────────────────────
@@ -401,10 +409,14 @@ async function main() {
     // DEBE sonar; sin ellas, el latido queda en verde. La prueba es correcta en una base limpia y en una usada.
     const ajenas = Number((await knex('finance.expense_proofs').where({ tenant_id: T, origen: 'solicitud', kepler_request_status: 'written' })
       .whereNotIn('id', ids).whereRaw(`kepler_request_at < now() - interval '30 minutes'`).count({ n: '*' }))[0].n);
-    check(ajenas
-      ? latido?.status === 'error' && /no aparecen en el ODS/.test(latido.error || '')
+    // [PGP.122.24] Lo mismo con las firmadas que la Suite no pudo escribir (rechazadas o atoradas), ajenas a la prueba.
+    const frenadasAjenas = Number((await knex('finance.expense_proofs').where({ tenant_id: T, origen: 'solicitud' })
+      .whereIn('status', ['aprobada', 'validada', 'revision']).whereNull('folio_solicitud').whereIn('kepler_request_status', ['rejected_by_kepler', 'stuck'])
+      .whereNotIn('id', ids).count({ n: '*' }))[0].n);
+    check(ajenas || frenadasAjenas
+      ? latido?.status === 'error' && (ajenas ? /no aparecen en el ODS/ : /no pudo escribir en Kepler/).test(latido.error || '')
       : latido?.status === 'ok' && /vistas en el ODS/.test(latido.note || ''),
-    ajenas ? `el latido sale en ROJO: ${ajenas} solicitud(es) ajena(s) a la prueba, escritas hace más de 30 min, no aparecen en el ODS`
+    ajenas || frenadasAjenas ? `el latido sale en ROJO: ${ajenas} escrita(s) sin ver en el ODS y ${frenadasAjenas} firmada(s) sin escribir, ajenas a la prueba`
       : 'el latido del cron queda en verde en analytics.cron_runs (lo ve db-health)', latido);
 
     // ── F ───────────────────────────────────────────────────────────────────────────────────────
@@ -747,7 +759,10 @@ async function main() {
       const MOTIVO = 'Prueba PGP.122.6: se pidió dos veces';
       // Lo que kepler_push ya tiene en los 9 servidores (PQ.110): UPDATE de las columnas que toca cancelar.
       await k.query(`GRANT UPDATE (c14, c16, c42, c43, c67, c68, c69) ON md.kdm1 TO ${ROL}`);
-      const comunK = { c1: SUC, c2: 'X', c3: 'A', c4: 15, c5: 1, c7: 'PESOS', c9: hoy, c10: ACR, c17: '0', c31: 'Sol', c40: 1, c63: 'XA1501-', c67: '05ANA', c68: hoy, c69: '09:00' };
+      // [PGP.122.8] Y el borrado de sus renglones, como prod (ops/prod/kepler-grants/pgp1228_cancelar_solicitud_kdm6.sql).
+      // Faltaba desde el 2026-11-20: la sección daba «permission denied for table kdm6» y el job informativo no lo gritó.
+      await k.query(`GRANT DELETE ON md.kdm6 TO ${ROL}`);
+      const comunK ={ c1: SUC, c2: 'X', c3: 'A', c4: 15, c5: 1, c7: 'PESOS', c9: hoy, c10: ACR, c17: '0', c31: 'Sol', c40: 1, c63: 'XA1501-', c67: '05ANA', c68: hoy, c69: '09:00' };
       await insertarKdm1(k, { ...comunK, c6: FO, c16: 300, c42: 300, c43: 'A', c24: 'CAPTURADA EN KEPLER' });
       await insertarKdm1(k, { ...comunK, c6: FO2, c16: 80, c42: 80, c43: 'N', c24: 'OTRA CAPTURADA EN KEPLER' });
       const enK = async (folio) => (await k.query(`SELECT btrim(c43) c43, c16::text c16, c42::text c42, btrim(c67) c67 FROM md.kdm1 WHERE c1 = $1 AND c4 = 15 AND btrim(c6) = $2`, [SUC, folio])).rows[0];
@@ -1072,6 +1087,179 @@ async function main() {
       check(cRef.status === 'recibida' && (await vale(cRef.id)).cfdi_uuid === UUID_REF,
         '⭐ el refrendo del mismo gobierno sí se pide como gasto (el freno no alcanza a lo que no es impuesto)', cRef);
       check(cRef.duplicados.length === 0, '… y como es un acreedor de la autoridad, el aviso miró 60 días en las 9 bases y no hay otro refrendo igual', cRef.duplicados);
+    }
+
+    // ── S · [PGP.122.24] El presupuesto de otro año (2026-12-08) ─────────────────────────────────────────────
+    // El caso de prod: dos vales de la 00 ($16,136.50) se firmaron con proyectos de diciembre de 2025. La Suite frenó su
+    // X-A-15 al firmar (bien), y ninguna pantalla dejaba corregirlo: «Reintentar en Kepler» volvía a caer en lo mismo.
+    console.log('\n— S. [PGP.122.24] El proyecto de otro año: el formulario lo frena; quien autoriza lo corrige y la Suite reintenta');
+    {
+      alcance.dim = { mode: 'all', values: [], resolvable: true };
+      await interruptor(true, 100);
+      await sembrar('kdcp', [{ sucursal: SUC, c1: PROYECTO_ANT, c2: 'PRESUPUESTO DE PRUEBA DEL AÑO PASADO' }]);
+      const FIRMADAS = ['aprobada', 'validada', 'revision'];
+      const lineaDe = (id) => knex('finance.expense_proof_lines').where({ proof_id: id, line_no: 1 }).first('id', 'project_code', 'updated_by');
+
+      // S1 · al pedir: el catálogo lo marca con su motivo y crear lo frena con los dos años
+      const catS = await svc.catalogo(SUC);
+      const pAnt = catS.proyectos.find((p) => p.codigo === PROYECTO_ANT);
+      const pSig = catS.proyectos.find((p) => p.codigo === PROYECTO_SIG);
+      const pHoy = catS.proyectos.find((p) => p.codigo === PROYECTO);
+      check(/^Es el presupuesto de \d{4}: elige uno de \d{4}$/.test(pAnt?.de_otro_ano || '') && /^Es el presupuesto de \d{4}/.test(pSig?.de_otro_ano || '') && !!pHoy && !pHoy.de_otro_ano,
+        'S1. el catálogo ofrece los del año pasado y el siguiente MARCADOS con su motivo; el del año, no', { pAnt, pSig, pHoy });
+      await no({ renglones: [{ concepto: C_GASTO, proyecto: PROYECTO_ANT, departamento: DEPTO, importe: 100 }] },
+        new RegExp(`proyecto ${PROYECTO_ANT} es de \\d{4} y la solicitud de \\d{4}: elige el presupuesto de \\d{4}`),
+        '⛔ S1. pedir con el proyecto del año pasado → 400 que dice los dos años y qué elegir');
+
+      // S2 · el caso de prod: un vale de ANTES de la regla (se le pone el proyecto viejo en su renglón, como quedaron los 2)
+      const cS = await pedir();
+      await knex('finance.expense_proof_lines').where({ id: (await lineaDe(cS.id)).id }).update({ project_code: PROYECTO_ANT });
+      const antesS = await contador();
+      const rS = await firmar(cS.id);
+      let vS = await vale(cS.id);
+      check(rS.solicitud_kepler?.status === 'rejected_by_kepler' && (vS.kepler_request_note || '').includes(`proyecto ${PROYECTO_ANT} es de`)
+        && !vS.folio_solicitud && (await enKepler(vS.kepler_request_mark)).length === 0 && (await contador()) === antesS,
+      'S2. firmado con el proyecto del año pasado: la Suite no lo escribe (rejected_by_kepler), la nota dice por qué y Kepler no se toca',
+      { st: rS.solicitud_kepler?.status, nota: vS.kepler_request_note });
+
+      // S3 · lo que ve Aprobación: el renglón marcado y la propuesta medida en Kepler (A sembró una X-A-15 de hace 10 días
+      //      con ese departamento y PROYECTO)
+      const r1 = (await svc.detalle(cS.id)).renglones[0];
+      check(r1?.proyecto === PROYECTO_ANT && /es de \d{4} y la solicitud de \d{4}/.test(r1.proyecto_de_otro_ano || '')
+        && r1.proyecto_sugerido?.codigo === PROYECTO && r1.proyecto_sugerido.nombre === 'PRESUPUESTO DE PRUEBA'
+        && r1.proyecto_sugerido.usos >= 1 && r1.proyecto_sugerido.de >= r1.proyecto_sugerido.usos,
+      'S3. el detalle marca el renglón y propone el presupuesto del año que ese departamento usa en Kepler, con cuántas veces', r1);
+
+      // S4 · los candados: cada uno → 400/404/409 y nada cambia
+      const corregir = (cambios, id = cS.id) => svc.corregirProyecto(id, { cambios }, FIRMA.full_name);
+      const casosS = [
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO_ANT }]), 400, 'al mismo proyecto que ya trae'],
+        [() => corregir([{ renglon: 1, proyecto: '8-88-88-88' }]), 400, 'a un proyecto que la sucursal no tiene'],
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO_SIG }]), 400, 'al presupuesto del año SIGUIENTE (la regla es la misma que al pedir)'],
+        [() => corregir([{ renglon: 2, proyecto: PROYECTO }]), 400, 'a un renglón que no existe'],
+        [() => corregir([{ renglon: 1, proyecto: "9-99'--" }]), 400, 'con comillas en el proyecto'],
+        [() => corregir([]), 400, 'sin cambios'],
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO }, { renglon: 1, proyecto: PROYECTO }]), 400, 'el mismo renglón dos veces'],
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO }], 'no-es-un-uuid'), 400, 'un id que no es vale'],
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO }], '00000000-0000-4000-8000-0000000000aa'), 404, 'un vale que no existe'],
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO }], c1.id), 409, 'un vale que Kepler YA tiene (con folio): se cambia en Kepler'],
+        [() => corregir([{ renglon: 1, proyecto: PROYECTO }], cN.id), 409, 'un vale rechazado'],
+      ];
+      for (const [fn, esperado, nombre] of casosS) check(await estatusDe(fn) === esperado, `⛔ S4. ${nombre} → ${esperado}`);
+      vS = await vale(cS.id);
+      check((await lineaDe(cS.id)).project_code === PROYECTO_ANT && vS.kepler_request_status === 'rejected_by_kepler' && !vS.folio_solicitud,
+        'S4. … y ninguno cambió el renglón ni el estado del vale');
+
+      // S5 · la corrección con el payload de la pantalla: cambia el proyecto, deja huella y, firmado, reintenta en el acto
+      const fix = await corregir([{ renglon: 1, proyecto: PROYECTO }]);
+      vS = await vale(cS.id);
+      const lS = await lineaDe(cS.id);
+      check(JSON.stringify(fix.cambios) === JSON.stringify([{ renglon: 1, antes: PROYECTO_ANT, despues: PROYECTO }]) && lS.project_code === PROYECTO && lS.updated_by === FIRMA.full_name,
+        'S5. el renglón queda con el presupuesto del año y dice quién lo cambió', { cambios: fix.cambios, linea: lS });
+      const metaS = typeof vS.capture_meta === 'string' ? JSON.parse(vS.capture_meta) : vS.capture_meta;
+      const huella = (metaS?.correcciones || [])[metaS?.correcciones?.length - 1];
+      check(metaS?.correcciones?.length === 1 && huella?.renglon === 1 && huella.campo === 'proyecto' && huella.antes === PROYECTO_ANT && huella.despues === PROYECTO
+        && huella.por === FIRMA.full_name && !Number.isNaN(Date.parse(huella.en)) && metaS.solicita_usuario === 'aprueba',
+      'S5. la huella en capture_meta.correcciones (renglón, antes, después, quién y cuándo) sin borrar lo que ya traía', metaS);
+      check(fix.kepler?.status === 'written' && !!vS.folio_solicitud && vS.kepler_request_status === 'written' && (await enKepler(vS.kepler_request_mark)).length === 1,
+        '⭐ S5. ya firmado: se reintenta en el acto y Kepler la recibe con su folio', { kepler: fix.kepler, folio: vS.folio_solicitud });
+      const c13 = (await k.query(`SELECT btrim(l.c13) AS c13 FROM md.kdm6 l JOIN md.kdm1 h ON h.c1 = l.c1 AND h.c2 = l.c2 AND h.c3 = l.c3 AND h.c4 = l.c4 AND h.c5 = l.c5 AND h.c6 = l.c6
+        WHERE btrim(h.c26) = $1`, [vS.kepler_request_mark])).rows.map((x) => x.c13);
+      check(JSON.stringify(c13) === JSON.stringify([PROYECTO]), 'S5. en Kepler, el renglón (kdm6.c13) lleva el proyecto corregido', c13);
+      const bS = await intentos(cS.id);
+      check(bS.length === 2 && bS[0].result !== 'escrito' && bS[1].trigger === 'reintento' && bS[1].result === 'escrito',
+        'S5. la bitácora: el intento de la firma (frenado) y el reintento (escrito)', bS);
+      check(await estatusDe(() => corregir([{ renglon: 1, proyecto: PROYECTO_ANT }])) === 409, '⛔ S5. ya escrita, corregirla otra vez → 409');
+
+      // S5b · lo que ofrece «Corregir proyecto» (B1 y B2 de la revisión independiente): quien autoriza no tiene por qué
+      //       tener el alcance de quien PIDE en esa base, y la marca es contra la fecha DE LA SOLICITUD, no contra hoy.
+      alcance.dim = { mode: 'listed', values: ['03', '07'], resolvable: true };
+      const pc = await svc.proyectosParaCorregir(cS.id);
+      check(await estatusDe(() => svc.catalogo(SUC)) === 403 && pc.sucursal === SUC && !!pc.proyectos.find((p) => p.codigo === PROYECTO && !p.de_otro_ano)
+        && /^Es el presupuesto de \d{4}: elige uno de \d{4}$/.test(pc.proyectos.find((p) => p.codigo === PROYECTO_ANT)?.de_otro_ano || '') && pc.departamentos.some((d) => d.codigo === DEPTO),
+      '⭐ S5b. sin el alcance de quien pide (el catálogo de «Pedir» da 403), los proyectos de ESA solicitud sí llegan, marcados', { sucursal: pc.sucursal, n: pc.proyectos.length });
+      alcance.dim = { mode: 'all', values: [], resolvable: true };
+      const anoS = (await knex.raw(`SELECT extract(year FROM requested_on)::int AS a FROM finance.expense_proofs WHERE id = ?`, [cS.id])).rows[0].a;
+      const cE = await pedir();
+      await knex('finance.expense_proofs').where({ id: cE.id }).update({ requested_on: `${anoS - 1}-12-30` });
+      const pcE = await svc.proyectosParaCorregir(cE.id);
+      check(pcE.fecha_solicitud === `${anoS - 1}-12-30` && !pcE.proyectos.find((p) => p.codigo === PROYECTO_ANT)?.de_otro_ano
+        && pcE.proyectos.find((p) => p.codigo === PROYECTO)?.de_otro_ano === `Es el presupuesto de ${anoS}: elige uno de ${anoS - 1}`,
+      '⛔ S5b. una solicitud de diciembre corregida en enero: se ofrece lo de SU año y se deshabilita lo de hoy (antes era al revés)', pcE.proyectos.filter((p) => [PROYECTO, PROYECTO_ANT].includes(p.codigo)));
+      check(await estatusDe(() => svc.proyectosParaCorregir('00000000-0000-4000-8000-0000000000aa')) === 404 && await estatusDe(() => svc.proyectosParaCorregir('x')) === 400,
+        '⛔ S5b. un vale que no existe → 404; un id que no es vale → 400');
+
+      // S5c · I1: corregida con el interruptor APAGADO, vuelve a «retry» (el ciclo la retoma al encender) y no a
+      //       rejected_by_kepler, que la sacaba del ciclo y volvía a ofrecer «Corregir proyecto» sin nada que corregir.
+      const cA = await pedir();
+      await knex('finance.expense_proof_lines').where({ id: (await lineaDe(cA.id)).id }).update({ project_code: PROYECTO_ANT });
+      await firmar(cA.id);
+      check((await vale(cA.id)).kepler_request_status === 'rejected_by_kepler', 'S5c. (preparación) firmada con el del año pasado → rejected_by_kepler');
+      await interruptor(false);
+      const fixA = await corregir([{ renglon: 1, proyecto: PROYECTO }], cA.id);
+      let vA = await vale(cA.id);
+      check(fixA.kepler?.status === 'retry' && vA.kepler_request_status === 'retry' && /interruptor/.test(vA.kepler_request_note || '') && !vA.folio_solicitud,
+        '⭐ S5c. con el interruptor apagado: corregida, queda «retry» con la nota del interruptor (no «rechazada»)', { kepler: fixA.kepler, st: vA.kepler_request_status });
+      await interruptor(true, 100);
+      await svc.ciclo();
+      vA = await vale(cA.id);
+      check(vA.kepler_request_status === 'written' && !!vA.folio_solicitud, '⭐ S5c. al encender, el ciclo la escribe sola con el proyecto corregido', { st: vA.kepler_request_status, folio: vA.folio_solicitud });
+
+      // S5d · I3: si el intento en Kepler truena DESPUÉS de guardar la corrección, no se dice «no se pudo corregir»
+      const cB = await pedir();
+      await knex('finance.expense_proof_lines').where({ id: (await lineaDe(cB.id)).id }).update({ project_code: PROYECTO_ANT });
+      await firmar(cB.id);
+      const reintentarDeVerdad = svc.reintentar;
+      svc.reintentar = async () => { throw new Error('se cayó la conexión con Kepler (prueba)'); };
+      let fixB = null; let errB = null;
+      try { fixB = await corregir([{ renglon: 1, proyecto: PROYECTO }], cB.id); } catch (e) { errB = e; } finally { svc.reintentar = reintentarDeVerdad; }
+      const vB = await vale(cB.id);
+      check(!errB && (await lineaDe(cB.id)).project_code === PROYECTO && fixB?.kepler?.status === 'retry' && /quedó corregido.*falló.*reintenta sola/.test(fixB?.kepler?.nota || '')
+        && vB.kepler_request_status === 'retry',
+      '⭐ S5d. el intento truena tras guardar: la respuesta dice que quedó corregido y que se reintenta sola (no un error)', { err: errB?.message, kepler: fixB?.kepler });
+
+      // S6 · sin firmar: se corrige y espera la firma, sin tocar Kepler
+      const cU = await pedir();
+      await knex('finance.expense_proof_lines').where({ id: (await lineaDe(cU.id)).id }).update({ project_code: PROYECTO_ANT });
+      const fixU = await corregir([{ renglon: 1, proyecto: PROYECTO }], cU.id);
+      const vU = await vale(cU.id);
+      check(fixU.kepler === null && (await lineaDe(cU.id)).project_code === PROYECTO && vU.status === 'recibida' && vU.kepler_request_status === 'pending'
+        && !vU.folio_solicitud && (await enKepler(vU.kepler_request_mark)).length === 0,
+      'S6. sin firmar: el proyecto se corrige y el vale espera su firma, sin tocar Kepler', { kepler: fixU.kepler, st: vU.kepler_request_status, status: vU.status });
+
+      // S7 · el latido: lo firmado que la Suite no pudo escribir suena (aquí, al menos el de H, rechazado a propósito)
+      const frenadasBD = Number((await knex('finance.expense_proofs').where({ tenant_id: T, origen: 'solicitud' }).whereIn('status', FIRMADAS)
+        .whereNull('folio_solicitud').whereIn('kepler_request_status', ['rejected_by_kepler', 'stuck']).count({ n: '*' }))[0].n);
+      const mS = await svc.ciclo();
+      const latS = await latidoError();
+      check(frenadasBD >= 1 && mS.frenadas === frenadasBD && latS.status === 'error' && latS.error.includes(`${frenadasBD} solicitud(es) firmadas que la Suite no pudo escribir`),
+        `S7. ${frenadasBD} firmada(s) sin escribir → latido en ROJO con la cuenta, y la corregida ya no cuenta`, { m: mS.frenadas, frenadasBD, latS });
+
+      // S8 · el cambio de año: en diciembre, la base abierta sin presupuesto del año siguiente suena. Fuera de diciembre se
+      //      prueba que NO suena; su regla con cualquier fecha la prueban las unitarias (basesSinPresupuestoSiguiente).
+      if (hoy.slice(5, 7) !== '12') {
+        check(!(mS.sin_presupuesto_siguiente || []).length && !/Sin presupuestos de/.test(latS.error || ''), 'S8. fuera de diciembre, la alarma del cambio de año no suena', mS.sin_presupuesto_siguiente);
+      } else {
+        const sig = Number(hoy.slice(0, 4)) + 1;
+        check(!(mS.sin_presupuesto_siguiente || []).includes(SUC), `S8. diciembre: con un presupuesto de ${sig} en el catálogo, la ${SUC} no suena`, mS.sin_presupuesto_siguiente);
+        const otrosSig = (await knex('kepler_ods.kdcp').where({ sucursal: SUC }).select(knex.raw('btrim(c1) AS c1')))
+          .filter((r) => r.c1 !== PROYECTO_SIG && anoDelProyecto(r.c1, sig) === sig).length;
+        if (otrosSig) {
+          console.log(`  ◻ NO MEDIDO — S8: el catálogo de esta base ya trae ${otrosSig} presupuesto(s) de ${sig} en la ${SUC}: no se puede dejarla sin ninguno`);
+        } else {
+          await knex.raw('DELETE FROM kepler_ods.kdcp WHERE ctid = ?::tid', [ctidSig]);
+          sembradas.kdcp = sembradas.kdcp.filter((c) => c !== ctidSig);
+          try {
+            const mS2 = await svc.ciclo();
+            const latS2 = await latidoError();
+            check((mS2.sin_presupuesto_siguiente || []).includes(SUC) && new RegExp(`Sin presupuestos de ${sig} en Kepler [0-9, ]*${SUC}`).test(latS2.error || ''),
+              `S8. diciembre: sin ninguno de ${sig}, la ${SUC} suena con el año y la base`, { m: mS2.sin_presupuesto_siguiente, latS2 });
+          } finally {
+            await sembrar('kdcp', [{ sucursal: SUC, c1: PROYECTO_SIG, c2: 'PRESUPUESTO DE PRUEBA DEL AÑO SIGUIENTE' }]);
+            ctidSig = sembradas.kdcp[sembradas.kdcp.length - 1];
+          }
+        }
+      }
     }
   } finally {
     // ── Limpieza: exactamente lo que se creó ─────────────────────────────────────────────────────

@@ -165,28 +165,3 @@ export function esGramajeDeKepler(u: unknown): boolean {
   const s = rotuloDeKepler(u);
   return !!s && /^[\d.]+(KG|G|GR)?$/.test(s);
 }
-
-export type UnidadDeLaLista =
-  | { ok: true; unidad: string; /** `false` = no se pudo leer la lista: la unidad pasó SIN revisar. */ revisada: boolean }
-  | { ok: false; motivo: 'vacia' }
-  | { ok: false; motivo: 'fuera_de_lista'; escrita: string };
-
-/**
- * ⭐⭐ `[ICR.R1.1]` **La lista cerrada.** Una unidad sólo entra si, ya llevada a su rótulo de Kepler,
- * es un rótulo de Kepler (`vocabulario`) o una unidad que el propio producto declara (`delProducto`).
- *
- * `vocabulario = null` quiere decir **no medido** (la vista no existe o vino vacía): la unidad pasa
- * con `revisada: false` en vez de rechazar todo. Un rechazo con la lista sin leer sería afirmar que
- * nada es una unidad. Puro.
- */
-export function unidadDeLaLista(
-  escrita: unknown,
-  vocabulario: ReadonlySet<string> | null,
-  delProducto: readonly (string | null | undefined)[] = [],
-): UnidadDeLaLista {
-  const u = rotuloDeKepler(escrita);
-  if (!u) return { ok: false, motivo: 'vacia' };
-  if (!vocabulario || vocabulario.size === 0) return { ok: true, unidad: u, revisada: false };
-  if (vocabulario.has(u) || delProducto.some((p) => rotuloDeKepler(p) === u)) return { ok: true, unidad: u, revisada: true };
-  return { ok: false, motivo: 'fuera_de_lista', escrita: String(escrita ?? '').trim() };
-}

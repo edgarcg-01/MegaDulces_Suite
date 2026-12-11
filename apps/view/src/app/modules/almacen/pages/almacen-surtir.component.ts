@@ -17,7 +17,7 @@ import { MessageService } from 'primeng/api';
 import type {
   KeplerWavesAutoResponse, PickerWave, PickerWaveLine, PresalePickBucket, PresalePickDetail,
   PresalePickInboxResponse, PresalePickInboxRow, PresalePickReport, PresaleOtherUnitsResponse, PresaleReviewStock,
-  PresaleSubstituteCandidate, PresaleSubstituteResponse,
+  PresaleSubstituteCandidate, PresaleSubstituteResponse, PickerTakeNextResponse, SurtidorListaPedido,
 } from '@megadulces/contracts';
 import { folioDeLectura, topeEnUnidad } from '@megadulces/contracts';
 import { type DatosEtiquetaPedido, esFolioDeSuite } from '../pedido-etiqueta-impresion';
@@ -36,10 +36,11 @@ import { agruparPorVendedor } from '../pedidos-por-vendedor';
 import { deVendedor, etiquetaDia, pendientesDeOtrosDias, vendedoresDe } from '../pedidos-por-dia';
 import { avisoBuscarEnBodega, sistemaSinProducto, textoSistema } from '../existencia-surtido';
 import { todayMx } from '../../../core/utils/mx-date';
-import { MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, textoDeMotivo, type OrderJustification } from '@megadulces/contracts';
+import { MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, errorDeMotivo, textoDeMotivo, type OrderJustification } from '@megadulces/contracts';
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import { JustificantesComponent } from '../shared/justificantes.component';
 import { SurtirCarretaComponent } from '../components/surtir-carreta.component';
+import { SurtirListaTlmkComponent } from '../components/surtir-lista-tlmk.component';
 import { camposDeMotivo, motivoDe, motivosIncompletos, type MotivoLinea } from '../shared/motivos-preventa';
 
 /**
@@ -85,6 +86,12 @@ const sustitutoParaEnviar = (x: OtraUnidad): { product_id: string; unit: string;
 /** Cada cuánto se vuelve a pedir la lista de Sucursal mientras se está viendo. */
 const SUCURSAL_CADA_MS = 30_000;
 
+/** `[GP.ST.3]` Unidades que se pesan: ahí no se cuenta en cajas completas + piezas (el factor es un promedio). */
+const UNIDADES_DE_PESO = ['KG', 'GR', 'LT', 'L', 'G', 'ML'];
+
+/** `[GP.ST.3]` Cuánto se queda el aviso «Guardado · Corregir» después de guardar un renglón. */
+const AVISO_GUARDADO_MS = 8000;
+
 /** "1 pedido" / "3 pedidos": nada de "pedido(s)" en una pantalla que se lee de reojo. */
 function plural(n: number, uno: string, varios: string): string {
   return `${n} ${n === 1 ? uno : varios}`;
@@ -116,7 +123,7 @@ function plural(n: number, uno: string, varios: string): string {
 @Component({
   selector: 'app-almacen-surtir',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule, TagModule, ToastModule, SelectModule, AlmacenRutasHoyComponent, ClientesNuevosAvisoComponent, FreshnessPillComponent, MotivoChipsComponent, JustificantesComponent, SurtirCarretaComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, TagModule, ToastModule, SelectModule, AlmacenRutasHoyComponent, ClientesNuevosAvisoComponent, FreshnessPillComponent, MotivoChipsComponent, JustificantesComponent, SurtirCarretaComponent, SurtirListaTlmkComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -186,7 +193,8 @@ function plural(n: number, uno: string, varios: string): string {
            estás surtiendo primero, cada pedido es una tarjeta que se toca entera, y el aviso de clientes abajo. -->
       @if (fase() === 'listo') {
         <!-- [GP.RF.27] Lo de Telemarketing que quedó a medias se AVISA; antes se retomaba solo al abrir. -->
-        @if (olaAMedias(); as o) {
+        <!-- [GP.ST.1] En Telemarketing con almacén, lo que traes lo dice la lista (con el cliente): aquí no se repite. -->
+        @if (olaAMedias(); as o) { @if (!(origen() === 'TELEMARK' && almacenId() && listaTraeTuyo())) {
           <!-- [GP.RF.35] Un renglón: el folio y cuántos pedidos (medido: la lista de 12 folios ocupaba ~240 px
                y empujaba los pedidos abajo del pliegue). Los folios se ven al continuar. -->
           <section class="sr-medias" role="status">
@@ -194,7 +202,7 @@ function plural(n: number, uno: string, varios: string): string {
             <span class="sr-banda-txt">Telemarketing a medias: <b class="sr-ola-code">{{ o.code }}</b>@if (o.pedidos.length) { · {{ plural(o.pedidos.length, 'pedido', 'pedidos') }} }</span>
             <button pButton type="button" class="sr-tap" (click)="continuarOla(o)">Continuar</button>
           </section>
-        }
+        } }
         <!-- [GP.RF.28][GP.RF.35] Almacén (por nombre) y origen en UN renglón. Con un solo almacén, su nombre va arriba.
              [GP.RF.41] Cada control lleva su rótulo VISIBLE encima (antes sólo aria-label: con el almacén ya
              elegido, el selector mostraba un nombre sin decir qué era). Los controles siguen en un renglón. -->
@@ -204,7 +212,7 @@ function plural(n: number, uno: string, varios: string): string {
               <span class="sr-l" id="sr-alm-l">Almacén</span>
               <p-select inputId="sr-alm" [options]="almacenes()" optionLabel="name" optionValue="id" [ngModel]="almacenId() || null"
                         (ngModelChange)="elegirAlmacen($event ?? '')" placeholder="Elige tu almacén" appendTo="body"
-                        styleClass="sr-select" ariaLabelledBy="sr-alm-l" />
+                        class="sr-select" [class.sr-select-pide]="!almacenId()" ariaLabelledBy="sr-alm-l" />
             </div>
           }
           <div class="sr-campo">
@@ -217,23 +225,17 @@ function plural(n: number, uno: string, varios: string): string {
             </div>
           </div>
         </section>
-        @if (!almacenId()) { <p class="sr-tip">Elige primero tu almacén.</p> }
+        <!-- [GP.ST.1] Sin almacén no se dibuja un botón apagado: se dice qué hacer. -->
+        @if (!almacenId()) {
+          <p class="sr-pide"><i class="pi pi-arrow-up" aria-hidden="true"></i><span><b>Elige tu almacén</b> para ver los pedidos que te tocan.</span></p>
+        }
 
-        @if (origen() === 'TELEMARK') {
-          <section class="sr-tm">
-            <button type="button" class="sr-btn sr-btn-go" [disabled]="!almacenId() || tomando()" (click)="tomar()">
-              @if (tomando()) {
-                <i class="pi pi-spin pi-spinner" aria-hidden="true"></i><span>Buscando trabajo…</span>
-              } @else {
-                <i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span>
-              }
-            </button>
-            @if (almacenId()) { <p class="sr-tip">Te toca el pedido que más urge. No se elige cuál.</p> }
-            <!-- [MCP.3.2] La lista de pedidos autorizados (folio y cliente): Surtir no tiene pestañas. -->
-            <button pButton type="button" [text]="true" severity="secondary" class="sr-tap sr-ver-lista" (click)="verLista()">
-              <span class="p-button-icon p-button-icon-left pi pi-list" aria-hidden="true"></span> Ver la lista de pedidos
-            </button>
-          </section>
+        <!-- [GP.ST.1] Telemarketing: la pantalla ES la lista de pedidos por tomar (Desarrollo, 2026-12-09). Antes abría con
+             «Tomar siguiente» (losa de 68 px); ahora es un enlace en el encabezado de la lista. Hoy por defecto; el
+             calendario abre los días anteriores. -->
+        @if (origen() === 'TELEMARK' && almacenId()) {
+          <app-surtir-lista-tlmk [warehouseId]="almacenId()" [ocupadoId]="tomandoLista()" [tomandoSiguiente]="tomando()"
+                                 (tomar)="tomarDeLista($event)" (siguiente)="tomar()" (hayTuyo)="listaTraeTuyo.set($event)"></app-surtir-lista-tlmk>
         }
 
         <!-- [MCP.3.1] Preventa: por día de entrega, el surtidor elige cuál. -->
@@ -374,7 +376,7 @@ function plural(n: number, uno: string, varios: string): string {
           }
         }
         <!-- [MCP.3.8][GP.RF.35] Clientes nuevos sin clave de Kepler: abajo, no es la tarea del surtidor; lleva a ligarlos. -->
-        <app-clientes-nuevos-aviso class="sr-nuevos" (sinClave)="sinClave.set($event)"></app-clientes-nuevos-aviso>
+        <app-clientes-nuevos-aviso class="sr-nuevos" [discreto]="origen() === 'TELEMARK'" (sinClave)="sinClave.set($event)"></app-clientes-nuevos-aviso>
 
         @if (sinTrabajo(); as s) {
           <section class="sr-card sr-vacio">
@@ -412,6 +414,10 @@ function plural(n: number, uno: string, varios: string): string {
             <span class="sr-ola-ped">{{ plural(o.pedidos.length, 'pedido', 'pedidos') }}: {{ o.pedidos.join(', ') }}</span>
             <span class="sr-ola-ped"><i class="pi pi-cloud" aria-hidden="true"></i> Cada toque se guarda al momento.</span>
             <span class="sr-ola-ped"><i class="pi pi-clock" aria-hidden="true"></i> {{ existenciaAlTexto(o.existencia_al) }}</span>
+            <!-- [GP.ST.3] El pedido de un vistazo, y lo que es igual en todos los renglones se dice UNA vez (D3). -->
+            <span class="sr-ola-ped sr-ola-res">
+              <strong>{{ plural(o.lines.length, 'renglón', 'renglones') }}</strong>@if (sumaPorUnidad()) { · {{ sumaPorUnidad() }} }@if (sinUbicacion()) { · Sin ubicación dada de alta }
+            </span>
           </section>
           <!-- [GP.11.5] La carreta se escanea ANTES del primer renglón (D7); una tanda va sin carreta por ahora. -->
           <app-surtir-carreta [warehouseId]="o.warehouse_id" [waveId]="o.id" [pedido]="o.pedidos[0] || 'este pedido'" (listo)="carretaLista.set($event)" />
@@ -469,20 +475,78 @@ function plural(n: number, uno: string, varios: string): string {
         @if (busqueda() && !visibles().length) {
           <p class="sr-sinhit">Ningún renglón de este surtido coincide con «{{ busqueda() }}». Revisa que el producto sea de este pedido.</p>
         } @else if (!pendientesTotal()) {
-          <p class="sr-tip sr-tip-ok"><i class="pi pi-check" aria-hidden="true"></i> Ya pasaste por todos los renglones. Revisa y termina.</p>
+          @if (faltantesLista().length) {
+            <!-- [GP.ST.3] Antes de terminar, lo que faltó a la vista y a un toque de corregirse. -->
+            <section class="sr-res" aria-labelledby="sr-res-t">
+              <p class="sr-tip sr-tip-ok" id="sr-res-t">
+                <i class="pi pi-check" aria-hidden="true"></i> Ya pasaste por todos los renglones:
+                {{ plural(o.lines.length - faltantesLista().length, 'completo', 'completos') }}, {{ plural(faltantesLista().length, 'con faltante', 'con faltante') }}.
+              </p>
+              <ul class="sr-res-lista">
+                @for (f of faltantesLista(); track f.id) {
+                  <li>
+                    <button type="button" class="sr-res-b" (click)="abrirFaltante(f)" [attr.aria-label]="'Corregir ' + (f.product_name || f.sku)">
+                      <span class="sr-res-t">
+                        <strong>{{ f.product_name || f.sku }}</strong>
+                        <span>{{ f.status === 'agotado' ? 'No había' : faltaronTexto(f) }}</span>
+                      </span>
+                      <i class="pi pi-angle-right sr-ir" aria-hidden="true"></i>
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+          } @else {
+            <p class="sr-tip sr-tip-ok"><i class="pi pi-check" aria-hidden="true"></i> Ya pasaste por todos los renglones. Revisa y termina.</p>
+          }
         }
 
         @for (l of visibles(); track l.id) {
-          @if (l.status === 'pendiente' || editando() === l.id) {
+          @if (conteo() && l.status === 'pendiente' && editando() !== l.id) {
+            <!-- [GP.ST.3] Telemarketing: un renglón por producto, para ver el pedido completo y decidir por dónde
+                 empezar. Se toca (o se escanea) para contar. Conserva las piezas de la tarjeta (cantidad, existencia,
+                 ubicación) con sus mismas clases y textos. -->
+            <button type="button" class="sr-ren sr-fila" [id]="'sr-ok-' + l.id" [disabled]="guardando().has(l.id)"
+                    (click)="abrirFaltante(l)" [attr.aria-label]="'Contar ' + (l.product_name || l.sku) + ', ' + cantidadPrincipal(l)">
+              <span class="sr-cant" [attr.aria-label]="'Surtir ' + cantidadPrincipal(l)">
+                <span class="sr-cant-n">{{ cantidadNumero(l) }}</span>
+                <span class="sr-cant-u">{{ unidadConteo(l) }}</span>
+              </span>
+              @if (cantidadBase(l); as b) { <span class="sr-cant-b">{{ b }}</span> }
+              <span class="sr-ren-prod">
+                <strong>{{ l.product_name || l.sku }}</strong>
+                <span class="sr-sub">
+                  <span class="sr-sku">{{ l.sku }}</span>
+                  @if (l.bin_code) { · <span class="sr-lugar">Ubicación <span class="sr-lugar-code">{{ l.bin_code }}</span></span> }
+                  · <span class="sr-dato" [ngClass]="'sr-exist-' + existenciaEstado(l)">
+                    @if (existenciaEstado(l) === 'cero' || existenciaEstado(l) === 'poca') { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> }
+                    {{ existenciaTexto(l) }}
+                  </span>
+                </span>
+              </span>
+              @if (l.unidad_mixta || l.aviso_caja) {
+                <span class="sr-fila-avisos">
+                  @if (l.unidad_mixta) { <span class="sr-tip"><i class="pi pi-info-circle" aria-hidden="true"></i> Los pedidos lo piden en unidades distintas: cuenta en {{ unidadConteo(l) }}.</span> }
+                  @if (l.aviso_caja; as a) {
+                    <span class="sr-tip sr-tip-caja" [class.sr-tip-bad]="a.tipo === 'capturada_con_otra'"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ a.texto }}</span>
+                  }
+                </span>
+              }
+              <i class="pi pi-angle-right sr-ir" aria-hidden="true"></i>
+            </button>
+          } @else if (l.status === 'pendiente' || editando() === l.id) {
             <!-- Renglón por surtir (o abierto para corregir): grande, con los botones del pulgar. -->
             <article class="sr-ren">
               <!-- [GP.RF.34][GP.RF.35] Lo primero es DÓNDE está: a eso camina el surtidor. En preventa, sólo si el
-                   servidor mandó el dato (sin él no se afirma «sin ubicación»). -->
+                   servidor mandó el dato (sin él no se afirma «sin ubicación»). [GP.ST.3] En Telemarketing «sin
+                   ubicación» ya se dijo una vez arriba: aquí sólo la que hay. -->
               @if (lugarDe(l); as lg) {
-                <p class="sr-lugar" [class.sr-lugar-no]="!lg.code">
-                  <i class="pi pi-map-marker" aria-hidden="true"></i>
-                  @if (lg.code) { Ubicación <span class="sr-lugar-code">{{ lg.code }}</span> } @else { Sin ubicación dada de alta }
-                </p>
+                @if (lg.code || !conteo()) {
+                  <p class="sr-lugar" [class.sr-lugar-no]="!lg.code">
+                    <i class="pi pi-map-marker" aria-hidden="true"></i>
+                    @if (lg.code) { Ubicación <span class="sr-lugar-code">{{ lg.code }}</span> } @else { Sin ubicación dada de alta }
+                  </p>
+                }
               }
               <div class="sr-ren-cab">
                 <div class="sr-ren-prod">
@@ -525,23 +589,52 @@ function plural(n: number, uno: string, varios: string): string {
 
               @if (editando() === l.id) {
                 <div class="sr-falta">
-                  <label class="sr-l" [for]="'sr-q-' + l.id">¿Cuánto levantaste? ({{ unidadConteo(l) }})</label>
-                  <input [id]="'sr-q-' + l.id" class="sr-falta-input" type="number" [attr.inputmode]="modoTeclado(l)"
-                         step="any" min="0" [attr.aria-describedby]="'sr-qh-' + l.id"
-                         [ngModel]="borrador()" (ngModelChange)="borrador.set($event)"
-                         (keydown.enter)="!guardando().has(l.id) && guardarFaltante(l)" (keydown.escape)="cerrarEditor()"
-                         (wheel)="$any($event.target).blur()" autocomplete="off" />
-                  <p class="sr-tip" [id]="'sr-qh-' + l.id" [class.sr-tip-bad]="borradorFueraDeRango(l)">
-                    @if (borradorFueraDeRango(l)) { No puede ser más de {{ cantidadPrincipal(l) }}. }
+                  @if (dosCampos(l)) {
+                    <!-- [GP.ST.3] Pidieron cajas y no se completan: las cajas completas y las piezas que hay. La pantalla
+                         hace la cuenta y guarda en la base, como siempre (sin «1.28 CJA»). -->
+                    <span class="sr-l" [id]="'sr-ql-' + l.id">¿Cuánto surtiste?</span>
+                    <div class="sr-dos" role="group" [attr.aria-labelledby]="'sr-ql-' + l.id">
+                      <label class="sr-dos-c">
+                        <span>{{ unidadConteo(l) }} completas</span>
+                        <input [id]="'sr-q-' + l.id" class="sr-falta-input" type="number" inputmode="numeric" step="1" min="0"
+                               [attr.aria-describedby]="'sr-qh-' + l.id" [ngModel]="borrador()" (ngModelChange)="borrador.set($event)"
+                               (keydown.enter)="enterCajas(l)" (keydown.escape)="cerrarEditor()" (wheel)="$any($event.target).blur()" autocomplete="off" />
+                      </label>
+                      <label class="sr-dos-c">
+                        <span>{{ unidadBase(l) }} sueltas</span>
+                        <input [id]="'sr-qp-' + l.id" class="sr-falta-input" type="number" inputmode="numeric" step="1" min="0"
+                               [attr.aria-describedby]="'sr-qh-' + l.id" [ngModel]="borradorPz()" (ngModelChange)="borradorPz.set($event)"
+                               (keydown.enter)="!guardando().has(l.id) && guardarFaltante(l)" (keydown.escape)="cerrarEditor()"
+                               (wheel)="$any($event.target).blur()" autocomplete="off" />
+                      </label>
+                    </div>
+                  } @else {
+                    <label class="sr-l" [for]="'sr-q-' + l.id">{{ conteo() ? '¿Cuánto surtiste?' : '¿Cuánto levantaste?' }} ({{ unidadConteo(l) }})</label>
+                    <input [id]="'sr-q-' + l.id" class="sr-falta-input" type="number" [attr.inputmode]="modoTeclado(l)"
+                           step="any" min="0" [attr.aria-describedby]="'sr-qh-' + l.id"
+                           [ngModel]="borrador()" (ngModelChange)="borrador.set($event)"
+                           (keydown.enter)="!guardando().has(l.id) && guardarFaltante(l)" (keydown.escape)="cerrarEditor()"
+                           (wheel)="$any($event.target).blur()" autocomplete="off" />
+                  }
+                  <p class="sr-tip" [id]="'sr-qh-' + l.id" [class.sr-tip-bad]="borradorFueraDeRango(l) || borradorNoEntero(l)">
+                    @if (borradorNoEntero(l)) { Escribe números enteros. }
+                    @else if (borradorFueraDeRango(l)) { No puede ser más de {{ cantidadPrincipal(l) }}@if (dosCampos(l)) { ({{ fmtNum(l.qty_requested) }} {{ unidadBase(l) }})}. }
                     @else { Entre 0 y {{ cantidadPrincipal(l) }}. }
                   </p>
+                  @if (sumaBorrador(l); as s) { <p class="sr-tip sr-suma">{{ s }}</p> }
                   <!-- [MCP.23] Va a quitar algo que el sistema dice que hay: que lo busque antes. No bloquea. -->
                   @if (buscarEnBodega(l, borrador()); as a) {
                     <p class="sr-bodega" role="note"><i class="pi pi-search" aria-hidden="true"></i> {{ a }}</p>
                   }
+                  <!-- [GP.ST.2] Si surtió menos, el motivo se elige AQUÍ, antes de guardar, y nada viene elegido. -->
+                  @if (faltaEnBorrador(l)) {
+                    <app-motivo-chips class="sr-motivo" [opciones]="motivosSurtido" [valor]="motivoDeLinea(l.id)" [idBase]="'sr-mot-q-' + l.id"
+                                      [etiqueta]="'Por qué faltó ' + (l.product_name || l.sku)" (cambio)="ponerMotivo(l.id, $event)"></app-motivo-chips>
+                    @if (!motivoListo(l.id)) { <p class="sr-tip sr-tip-bad sr-falta-motivo" role="status">Faltaron {{ faltanTexto(l) }}: elige por qué para guardar.</p> }
+                  }
                   <div class="sr-falta-acc">
                     <button pButton type="button" severity="secondary" [outlined]="true" class="sr-tap" (click)="cerrarEditor()">Cancelar</button>
-                    <button pButton type="button" class="sr-tap" [disabled]="!borradorValido(l) || guardando().has(l.id)"
+                    <button pButton type="button" class="sr-tap" [disabled]="!borradorValido(l) || guardando().has(l.id) || (faltaEnBorrador(l) && !motivoListo(l.id))"
                             [loading]="guardando().has(l.id)" (click)="guardarFaltante(l)">Guardar</button>
                   </div>
                   <!-- Separado y a lo ancho: es la afirmación más fuerte ("no había NADA") y no se
@@ -580,8 +673,10 @@ function plural(n: number, uno: string, varios: string): string {
             @if (l.status !== 'surtido' && buscarEnBodega(l, l.qty_picked); as a) {
               <p class="sr-bodega" role="note"><i class="pi pi-search" aria-hidden="true"></i> {{ a }}</p>
             }
-            <!-- [MCP.18] Por qué faltó: ya viene «No había en la sucursal» (lo que dice el botón); se cambia con un toque. -->
-            @if (pedidoSucursal() && l.status !== 'surtido') {
+            <!-- [MCP.18] Por qué faltó: ya viene «No había en la sucursal» (lo que dice el botón); se cambia con un toque.
+                 [GP.ST.3] En Telemarketing NO: el motivo se eligió dentro del editor y «Corregir» lo reabre con él.
+                 Desplegados bajo cada renglón guardado, seis motivos por faltante empujaban la lista (visto a 390 px). -->
+            @if (l.status !== 'surtido' && !conteo()) {
               <app-motivo-chips class="sr-motivo" [opciones]="motivosSurtido" [valor]="motivoDeLinea(l.id)" [idBase]="'sr-mot-' + l.id"
                                 [etiqueta]="'Por qué faltó ' + (l.product_name || l.sku)" (cambio)="ponerMotivo(l.id, $event)"></app-motivo-chips>
             }
@@ -703,6 +798,14 @@ function plural(n: number, uno: string, varios: string): string {
         }
 
         <footer class="sr-pie">
+          <!-- [GP.ST.3] Lo que se acaba de guardar, con «Corregir» a un toque: un dedazo no obliga a buscar el renglón.
+               (Regresarlo a «por surtir» necesita al servidor: no va en esta entrega.) -->
+          @if (ultimoGuardado(); as u) {
+            <div class="sr-guardado">
+              <span>{{ u.texto }}</span>
+              <button type="button" class="sr-guardado-b" (click)="corregirUltimo()">Corregir</button>
+            </div>
+          }
           <div class="sr-pie-n">
             @if (pendientesTotal()) {
               <span class="sr-pend">{{ plural(pendientesTotal(), 'renglón sin tocar', 'renglones sin tocar') }}</span>
@@ -711,7 +814,7 @@ function plural(n: number, uno: string, varios: string): string {
             }
             @if (conFaltante()) { · <span class="sr-falt">{{ plural(conFaltante(), 'con faltante', 'con faltante') }}</span> }
             @if (faltaMarcarIndicaciones()) { · <span class="sr-falt">Falta marcar «Cumplí las indicaciones»</span> }
-            @if (motivosSinCompletar().length) { · <span class="sr-falt">Escribe cuál fue el «Otro motivo»</span> }
+            @if (motivosSinCompletar().length) { · <span class="sr-falt">{{ conteo() ? 'Falta el motivo de ' + plural(motivosSinCompletar().length, 'renglón', 'renglones') : 'Escribe cuál fue el «Otro motivo»' }}</span> }
           </div>
           <!-- [MCP.27] Un pedido de preventa NO se cierra en cero: si no hubo nada, se avisa a la vendedora para que lo
                cancele. Antes el botón era «Terminé» y el servidor lo rechazaba sin salida (7 intentos en 3 min, 2026-11-20). -->
@@ -774,15 +877,10 @@ function plural(n: number, uno: string, varios: string): string {
             </button>
             <p class="sr-tip">Sale en la impresora de tickets la etiqueta de {{ et.folio }}. Si el pedido va en varias bolsas, imprime una por bolsa.</p>
           }
-          @if (origen() === 'SUCURSAL') {
-            <button type="button" class="sr-btn sr-btn-go" (click)="volverALista()">
-              <i class="pi pi-list" aria-hidden="true"></i><span>Ver pedidos</span>
-            </button>
-          } @else {
-            <button type="button" class="sr-btn sr-btn-go" [disabled]="tomando()" (click)="tomar()">
-              <i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span>
-            </button>
-          }
+          <!-- [GP.ST.1] Telemarketing también regresa a la lista (antes «Tomar siguiente»): ahí se escoge el que sigue. -->
+          <button type="button" class="sr-btn sr-btn-go" (click)="volverALista()">
+            <i class="pi pi-list" aria-hidden="true"></i><span>Ver pedidos</span>
+          </button>
         </section>
       }
     </div>
@@ -815,7 +913,13 @@ function plural(n: number, uno: string, varios: string): string {
     :host ::ng-deep .sr-cab .p-select { width: 100%; min-width: 0; min-height: var(--tap-min); align-items: center; }
     :host ::ng-deep .sr-cab .p-select-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sr-dias { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: var(--sp-2) 0; }
-    .sr-tm { display: flex; flex-direction: column; gap: var(--sp-2); }
+    /* [GP.ST.1] Sin almacén: una línea que dice qué hacer (antes un botón apagado de 68 px), y el selector pide atención. */
+    .sr-pide { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-3); padding: var(--sp-4);
+      border: 1px dashed var(--border-color); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-muted);
+      font-size: var(--fs-body); }
+    .sr-pide b { color: var(--text-main); }
+    /* PrimeNG 22: p-select ya no tiene styleClass; la clase va en el propio elemento (que es la caja con borde). */
+    :host ::ng-deep p-select.sr-select-pide { border: 2px solid var(--action); }
     /* El aviso de lo de Telemarketing a medias: texto legible (no --warn-fg, que da 2.15:1), borde ámbar. */
     .sr-medias { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
       border: 1px solid var(--warn-fg); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); }
@@ -844,6 +948,12 @@ function plural(n: number, uno: string, varios: string): string {
       border: 1px solid var(--surface-border); background: var(--surface-card); color: var(--text-main); font-size: var(--fs-body); }
     .sr-chip-on { border-color: var(--action); background: var(--surface-hover); font-weight: 700; }
     .sr-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    /* [GP.ST.1] «Pedidos de» es un control segmentado neutro (antes dos pastillas con borde naranja: el color de acción
+       queda para la acción). Mide lo mismo que el selector de almacén: 44 px. */
+    .sr-chips.sr-origen { gap: 0; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); overflow: hidden; }
+    .sr-origen .sr-chip { min-height: calc(var(--tap-min) - 2px); border: 0; border-radius: 0; background: transparent;
+      color: var(--text-muted); font-weight: 600; }
+    .sr-origen .sr-chip-on { background: var(--text-main); color: var(--card-bg); font-weight: 700; }
     /* [GP.RF.38] En alto contraste (forced-colors) el sistema pone fondo y borde: la elegida sólo se distinguía
        por la negrita (medido). Contorno Highlight hacia adentro, como app-segmented: no mueve nada. */
     @media (forced-colors: active) { .sr-chip-on { outline: 2px solid Highlight; outline-offset: -2px; } }
@@ -943,6 +1053,45 @@ function plural(n: number, uno: string, varios: string): string {
     .sr-cant-n { font-size: var(--fs-display); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
     .sr-cant-u { font-size: var(--fs-h2); font-weight: 800; }
     .sr-cant-b { font-size: var(--fs-body); color: var(--text-muted); text-align: right; }
+    /* [GP.ST.3] Telemarketing: un renglón por producto (60 px) en vez de la tarjeta (≈209 px, maqueta GP-ST). */
+    .sr-ren.sr-fila { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto; grid-template-areas: 'cant prod ir' 'base prod ir' 'avi avi avi';
+      align-items: center; column-gap: var(--sp-3); row-gap: 0; width: 100%; min-height: 3.75rem; padding: .45rem .75rem; margin-bottom: .35rem;
+      border-radius: var(--r-md); font: inherit; color: var(--text-main); text-align: left; cursor: pointer; }
+    .sr-fila:not(:disabled):hover { background: var(--surface-hover); }
+    .sr-fila:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .sr-fila:disabled { opacity: .55; cursor: not-allowed; }
+    .sr-fila .sr-cant { grid-area: cant; gap: .15rem; }
+    .sr-fila .sr-cant-n { font-size: var(--fs-h2); }
+    .sr-fila .sr-cant-u { font-size: var(--fs-sm); }
+    .sr-fila .sr-cant-b { grid-area: base; font-size: var(--fs-xs); text-align: left; font-variant-numeric: tabular-nums; }
+    .sr-fila .sr-ren-prod { grid-area: prod; }
+    .sr-fila .sr-ren-prod strong { font-size: var(--fs-body); font-weight: 700; line-height: 1.2; }
+    .sr-sub { display: block; margin-top: 2px; font-size: var(--fs-xs); color: var(--text-muted); }
+    .sr-fila .sr-dato { display: inline; font-size: var(--fs-xs); }
+    .sr-fila .sr-lugar { display: inline; font-size: var(--fs-xs); font-weight: 600; }
+    .sr-fila .sr-lugar-code { font-size: var(--fs-xs); }
+    .sr-fila-avisos { grid-area: avi; display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
+    .sr-ir { grid-area: ir; color: var(--text-muted); }
+    .sr-dos { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+    .sr-dos-c { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+    .sr-dos-c > span { font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted); text-align: center; }
+    .sr-dos .sr-falta-input { max-width: none; font-size: var(--fs-h1); }
+    .sr-suma { font-weight: 700; color: var(--text-main); }
+    .sr-res { margin-bottom: var(--sp-3); }
+    .sr-res-lista { margin: 0; padding: 0; list-style: none; display: grid; gap: .35rem; }
+    /* Se ve tocable como el renglón compacto (fondo, borde y flecha): sin eso se leía como texto suelto (visto a 390 px). */
+    .sr-res-b { width: 100%; min-height: var(--tap-min); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3);
+      padding: .45rem .75rem; border: 1px solid var(--surface-border); border-radius: var(--r-md); background: var(--surface-card);
+      color: var(--text-main); font: inherit; text-align: left; cursor: pointer; }
+    .sr-res-t { display: flex; flex-direction: column; min-width: 0; }
+    .sr-res-t > span { font-size: var(--fs-xs); color: var(--warn-soft-fg); font-weight: 600; }
+    .sr-res-b:hover { background: var(--surface-hover); }
+    .sr-res-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .sr-guardado { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: .25rem .25rem .25rem .75rem;
+      border-radius: var(--r-md); background: var(--text-main); color: var(--surface-card); font-size: var(--fs-sm); }
+    .sr-guardado-b { flex: none; min-height: var(--tap-min); padding: 0 .75rem; border: 0; background: transparent; color: inherit;
+      font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+    .sr-guardado-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .sr-datos { display: flex; flex-wrap: wrap; gap: .15rem .9rem; }
     .sr-dato { display: inline-flex; align-items: center; gap: .35rem; font-size: var(--fs-body); color: var(--text-muted); }
     .sr-exist-ok, .sr-exist-neutral { color: var(--text-main); }
@@ -950,6 +1099,8 @@ function plural(n: number, uno: string, varios: string): string {
     .sr-exist-cero { color: var(--bad-fg); font-weight: 700; }
 
     .sr-acc { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+    /* [GP.ST.2] Telemarketing: un solo botón, a lo ancho y neutro (el verde decía «Completo»; aquí aún no se sabe cuánto). */
+    .sr-acc-uno { grid-template-columns: 1fr; }
     .sr-falta { display: flex; flex-direction: column; align-items: stretch; gap: .5rem; }
     .sr-falta-input { align-self: center; width: 100%; max-width: 16rem; text-align: center; font-size: var(--fs-display);
       font-weight: 900; font-variant-numeric: tabular-nums; padding: .3rem .6rem; border: 2px solid var(--action);
@@ -1198,6 +1349,8 @@ export class AlmacenSurtirComponent implements OnInit {
   readonly carretaLista = signal(false);
   /** `[GP.RF.27]` El surtido de Telemarketing que quedó a medias: se avisa, no se retoma solo. */
   readonly olaAMedias = signal<PickerWave | null>(null);
+  /** `[GP.ST.1]` La lista de Telemarketing ya muestra lo que traes (con su cliente): el aviso de «a medias» no se repite. */
+  readonly listaTraeTuyo = signal(false);
   readonly sinTrabajo = signal<{ motivo: string; armado: KeplerWavesAutoResponse | null } | null>(null);
   /** Surtidos armados a mano que no se pudieron abrir (se liberaron): hay que avisar al supervisor. */
   readonly atoradas = signal<ReadonlyArray<{ code: string; motivo: string }>>([]);
@@ -1208,6 +1361,11 @@ export class AlmacenSurtirComponent implements OnInit {
   /** Renglón con el teclado de faltante abierto. */
   readonly editando = signal<string | null>(null);
   readonly borrador = signal<number | null>(null);
+  /** `[GP.ST.3]` Las piezas sueltas, cuando se cuentan cajas completas + piezas (`dosCampos`). */
+  readonly borradorPz = signal<number | null>(null);
+  /** `[GP.ST.3]` Lo último que se guardó en Telemarketing, para corregirlo a un toque (se va a los 8 s). */
+  readonly ultimoGuardado = signal<{ id: string; texto: string } | null>(null);
+  private ultimoReloj: ReturnType<typeof setTimeout> | null = null;
   /** `[MCP.17]` Por renglón: lo que faltó y se surte en una presentación más chica del mismo producto. */
   readonly otraUnidad = signal<Record<string, OtraUnidad>>({});
   /** `[MCP.18]` El motivo elegido por renglón con faltante; sin tocar = «No había en la sucursal». */
@@ -1219,8 +1377,16 @@ export class AlmacenSurtirComponent implements OnInit {
   readonly motivosSinCompletar = computed(() => {
     const m = this.motivosLinea();
     const ids = (this.ola()?.lines ?? []).filter((l) => l.status !== 'pendiente' && l.status !== 'surtido').map((l) => l.id);
-    return this.pedidoSucursal() ? motivosIncompletos(m, ids, MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION) : [];
+    // [GP.ST.2] En Telemarketing no hay motivo por omisión: el que no se eligió falta.
+    return this.pedidoSucursal() ? motivosIncompletos(m, ids, MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION) : ids.filter((id) => !this.motivoListo(id));
   });
+  /**
+   * `[GP.ST.2]` Surtido con cantidad (pedido de Desarrollo, 2026-12-09: «que escaneen lo que van encontrando,
+   * tecleen la cantidad que surtieron y, si hubo menos, lo arreglen»). Todo surtido que no es de Preventa
+   * (las olas de Kepler): escanear abre la cantidad vacía, no hay «Completo» de un toque y lo que falta
+   * lleva un motivo ELEGIDO. Preventa sigue como estaba (escanear la presentación pedida la marca completa).
+   */
+  readonly conteo = computed(() => !!this.ola() && !this.pedidoSucursal());
   /** El renglón cuyo panel «Surtir en otra unidad» está abierto. */
   readonly otraAbierta = signal<string | null>(null);
   readonly otraCarga = signal<{ estado: 'cargando' | 'error' | 'listo'; data?: PresaleOtherUnitsResponse; msg?: string }>({ estado: 'cargando' });
@@ -1266,6 +1432,23 @@ export class AlmacenSurtirComponent implements OnInit {
   readonly hechas = computed(() => this.filtradas().filter((l) => l.status !== 'pendiente'));
   readonly hechos = computed(() => (this.ola()?.lines ?? []).filter((l) => l.status !== 'pendiente').length);
   readonly pendientesTotal = computed(() => (this.ola()?.lines ?? []).filter((l) => l.status === 'pendiente').length);
+  /** `[GP.ST.3]` Telemarketing: ningún renglón tiene ubicación dada de alta (se dice una vez arriba, no en cada uno). */
+  readonly sinUbicacion = computed(() => this.conteo() && (this.ola()?.lines ?? []).every((l) => !l.bin_code));
+  /** `[GP.ST.3]` Cuánto suma el pedido, por la unidad en que se cuenta: «33 CJA, 2 EXH, 12 PZA». */
+  readonly sumaPorUnidad = computed(() => {
+    if (!this.conteo()) return '';
+    const suma = new Map<string, number>();
+    for (const l of this.ola()?.lines ?? []) {
+      const u = this.unidadConteo(l);
+      const n = this.tienePresentacion(l) ? Number(l.qty_presentacion) : Number(l.qty_requested);
+      if (u && Number.isFinite(n)) suma.set(u, (suma.get(u) ?? 0) + n);
+    }
+    return [...suma].map(([u, n]) => `${this.fmt(Math.round(n * 1000) / 1000)} ${u}`).join(', ');
+  });
+  /** `[GP.ST.3]` Lo que no se surtió completo, para revisarlo antes de «Terminé de surtir». */
+  readonly faltantesLista = computed(() =>
+    this.conteo() ? (this.ola()?.lines ?? []).filter((l) => l.status !== 'pendiente' && l.status !== 'surtido') : [],
+  );
   /**
    * `[MCP.27]` Pedido de preventa en el que no hubo NADA: todos los renglones tocados, ninguno con cantidad y sin otra
    * unidad puesta. No se cierra en cero (la regla de MCP): se avisa a la vendedora.
@@ -1297,7 +1480,10 @@ export class AlmacenSurtirComponent implements OnInit {
         this.cargarSucursal(true);
       }
     }, SUCURSAL_CADA_MS);
-    this.destroyRef.onDestroy(() => clearInterval(reloj));
+    this.destroyRef.onDestroy(() => {
+      clearInterval(reloj);
+      if (this.ultimoReloj) clearTimeout(this.ultimoReloj);
+    });
     // [GP.RF.38] El gesto «atrás» del celular con un pedido abierto (Modern Web Guidance, «stack-drill-down»):
     // el historial quita `?pedido=` y aquí se regresa a la lista. Medido antes: «atrás» sacaba de Surtir
     // (a /projects) con el pedido a medias. `skip(1)`: la primera emisión es la del arranque (la atiende `iniciar`).
@@ -1722,13 +1908,56 @@ export class AlmacenSurtirComponent implements OnInit {
   // ── [MCP.18] El justificante de cada faltante ──────────────────────────────────────────────
 
   motivoDeLinea(id: string): MotivoLinea {
+    // [GP.ST.2] En Telemarketing nada viene elegido: el surtidor dice por qué.
+    if (this.conteo()) return this.motivosLinea()[id] ?? { reason: '', note: '' };
     return motivoDe(this.motivosLinea(), id, MOTIVO_SURTIDO_POR_OMISION);
+  }
+
+  /** `[GP.ST.2]` ¿Ya tiene un motivo ELEGIDO y completo (con su nota si es «Otro motivo»)? */
+  motivoListo(id: string): boolean {
+    const m = this.motivosLinea()[id];
+    return !!m && !!m.reason && !errorDeMotivo(MOTIVOS_SURTIDO, { reason_code: m.reason, note: m.note });
+  }
+
+  /** `[GP.ST.2]` Lo tecleado es válido y es MENOS de lo pedido (entonces hay que decir por qué). */
+  faltaEnBorrador(l: PickerWaveLine): boolean {
+    return this.conteo() && this.borradorValido(l) && (this.baseDelBorrador(l) ?? Infinity) < Number(l.qty_requested);
+  }
+
+  /** Lo que faltó, en la unidad en que cuenta («2 CJA»; con cajas y piezas, «18 PZA» o «1 CJA y 3 PZA»). */
+  faltanTexto(l: PickerWaveLine): string {
+    if (this.dosCampos(l)) {
+      const b = this.baseDelBorrador(l);
+      return b == null ? 'piezas' : this.desglose(l, Number(l.qty_requested) - b);
+    }
+    const pedido = this.aBase(l, 1) > 0 ? Number(l.qty_requested) / this.aBase(l, 1) : NaN;
+    const falta = pedido - Number(this.borrador() ?? 0);
+    return Number.isFinite(falta) && falta > 0 ? `${this.fmtNum(falta)} ${this.unidadConteo(l)}` : 'piezas';
   }
 
   ponerMotivo(id: string, m: MotivoLinea): void {
     const o = this.ola();
     this.motivosLinea.update((x) => ({ ...x, [id]: m }));
     if (o) this.guardar(PREF_MOTIVO + o.id, JSON.stringify(this.motivosLinea()));
+    // [GP.ST.2] En Telemarketing el renglón ya se guardó al marcarlo: el motivo nuevo se guarda en ese momento.
+    // «Otro motivo» espera a que tenga su nota (el servidor la exige).
+    const l = o?.lines.find((x) => x.id === id);
+    if (o && l && !this.pedidoSucursal() && l.status !== 'surtido' && l.status !== 'pendiente' && l.qty_picked != null) {
+      if (m.reason === 'otro' && !m.note.trim()) return;
+      this.api.pick(o.id, l.id, { qty_picked: Number(l.qty_picked), status: l.status, ...this.motivoParaEnviar(l, Number(l.qty_picked)) }).subscribe({
+        error: (e) => this.avisar('error', this.mensaje(e, 'No se guardó el motivo. Vuelve a intentar.')),
+      });
+    }
+  }
+
+  /** [GP.ST.2] El motivo que viaja con un renglón de Telemarketing que no se surte completo; nada si va completo. */
+  private motivoParaEnviar(l: PickerWaveLine, qty: number): { reason_code?: string; note?: string } {
+    if (qty >= Number(l.qty_requested)) return {};
+    // [GP.ST.2] Sólo el elegido: sin motivo no se manda ninguno (la pantalla no deja guardar así).
+    const m = this.motivosLinea()[l.id];
+    if (!m?.reason) return {};
+    const nota = m.note.trim();
+    return nota ? { reason_code: m.reason, note: nota } : { reason_code: m.reason };
   }
 
   /** « · Dañado o caducado» en el resumen al cerrar; vacío si el reporte no trae motivo. */
@@ -1957,15 +2186,11 @@ export class AlmacenSurtirComponent implements OnInit {
     });
   }
 
-  /** `[MCP.3.2]` La lista de pedidos de Kepler por surtir (folio y cliente). */
-  verLista(): void {
-    irConservandoPanel(this.router, '/almacen/pedidos');
-  }
-
   volverALista(): void {
     this.reporte.set(null);
     this.fase.set('listo');
-    this.cargarSucursal();
+    // [GP.ST.1] Telemarketing: la lista se vuelve a pedir sola al dibujarse; la de preventa, aquí.
+    if (this.origen() === 'SUCURSAL') this.cargarSucursal();
   }
 
   /**
@@ -2140,21 +2365,7 @@ export class AlmacenSurtirComponent implements OnInit {
     this.api.tomarSiguiente({ warehouse_id: almacen, origen: 'TELEMARK' }).subscribe({
       next: (r) => {
         this.tomando.set(false);
-        this.error.set(null);
-        this.atoradas.set(r.atoradas ?? []);
-        if (r.estado === 'asignada') {
-          this.ola.set(r.ola);
-          this.busqueda.set('');
-          this.editando.set(null);
-          this.ocultarHechos.set(false);
-          this.fase.set('surtiendo');
-          this.alInicio();
-          this.anuncio.set(`Surtido ${r.ola.code}: ${plural(r.ola.lines.length, 'renglón', 'renglones')}.`);
-          if (r.ya_era_tuya) this.avisar('info', 'Sigues con el surtido que ya traías.');
-        } else {
-          this.sinTrabajo.set({ motivo: r.motivo, armado: r.armado });
-          this.fase.set('listo');
-        }
+        this.abrirTomada(r);
       },
       error: (e) => {
         this.tomando.set(false);
@@ -2167,16 +2378,83 @@ export class AlmacenSurtirComponent implements OnInit {
     });
   }
 
+  /** `[GP.ST.1]` El pedido que se está tomando desde la lista (su botón dice «Tomando…»). */
+  readonly tomandoLista = signal<string | null>(null);
+
+  /**
+   * `[GP.ST.1]` Toma el pedido ESCOGIDO de la lista y abre su surtido por el mismo camino que «Tomar
+   * siguiente». Si otra persona lo trae, o el surtidor ya trae otro, el servidor dice cuál (409) y se
+   * muestra en la pantalla.
+   */
+  tomarDeLista(p: SurtidorListaPedido): void {
+    const almacen = this.almacenId();
+    if (!almacen || this.tomandoLista()) return;
+    this.tomandoLista.set(p.id);
+    this.sinTrabajo.set(null);
+    this.api.tomarPedido({ warehouse_id: almacen, sucursal: p.sucursal, serie: p.serie, folio: p.folio, origen: 'TELEMARK' }).subscribe({
+      next: (r) => {
+        this.tomandoLista.set(null);
+        this.abrirTomada(r);
+      },
+      error: (e) => {
+        this.tomandoLista.set(null);
+        this.error.set(this.mensaje(e, 'No se pudo tomar el pedido.'));
+      },
+    });
+  }
+
+  /** Abre la ola que el servidor asignó (de «Tomar siguiente» o de la lista). */
+  private abrirTomada(r: PickerTakeNextResponse): void {
+    this.error.set(null);
+    this.atoradas.set(r.atoradas ?? []);
+    if (r.estado === 'asignada') {
+      this.ola.set(r.ola);
+      // [GP.ST.2] Los motivos que ya guardó el servidor (al retomar), para que los chips digan lo elegido.
+      this.motivosLinea.set(Object.fromEntries(r.ola.lines.filter((l) => !!l.reason_code).map((l) => [l.id, { reason: String(l.reason_code), note: l.note ?? '' }])));
+      this.busqueda.set('');
+      this.editando.set(null);
+      this.ocultarHechos.set(false);
+      this.fase.set('surtiendo');
+      this.alInicio();
+      this.anuncio.set(`Surtido ${r.ola.code}: ${plural(r.ola.lines.length, 'renglón', 'renglones')}.`);
+      if (r.ya_era_tuya) this.avisar('info', 'Sigues con el surtido que ya traías.');
+    } else {
+      this.sinTrabajo.set({ motivo: r.motivo, armado: r.armado });
+      this.fase.set('listo');
+    }
+  }
+
   completo(l: PickerWaveLine): void {
     this.marcar(l, l.qty_requested);
   }
 
   noHabia(l: PickerWaveLine): void {
+    // [GP.ST.2] En Telemarketing también lleva motivo: pone 0 y espera a que diga por qué.
+    if (this.conteo()) {
+      this.borrador.set(0);
+      if (this.dosCampos(l)) this.borradorPz.set(0);
+      return;
+    }
     this.marcar(l, 0, 'agotado');
   }
 
   abrirFaltante(l: PickerWaveLine): void {
     this.borrador.set(null);
+    this.borradorPz.set(null);
+    // [GP.ST.3] Al corregir en Telemarketing, el editor trae lo guardado (en cajas y piezas si así se cuenta).
+    if (this.conteo() && l.status !== 'pendiente' && l.qty_picked != null) {
+      const q = Number(l.qty_picked);
+      if (this.dosCampos(l)) {
+        const f = Math.round(this.factor(l) ?? 1);
+        const c = Math.floor(q / f + 1e-9);
+        this.borrador.set(c);
+        this.borradorPz.set(Math.round((q - c * f) * 1000) / 1000);
+      } else {
+        const f = this.factor(l);
+        this.borrador.set(f ? Math.round((q / f) * 1000) / 1000 : q);
+      }
+    }
+    this.ultimoGuardado.set(null);
     this.editando.set(l.id);
     // El cursor ya en el número: se teclea mirando el producto, no la pantalla.
     setTimeout(() => (document.getElementById('sr-q-' + l.id) as HTMLInputElement | null)?.focus());
@@ -2189,11 +2467,17 @@ export class AlmacenSurtirComponent implements OnInit {
   /** Lo capturado viene en la unidad que ve el surtidor; se convierte a la base para guardar. */
   guardarFaltante(l: PickerWaveLine): void {
     if (!this.borradorValido(l)) return;
-    const base = this.aBase(l, Number(this.borrador()));
+    if (this.faltaEnBorrador(l) && !this.motivoListo(l.id)) return;
+    const base = this.baseDelBorrador(l);
+    if (base == null) return;
     this.marcar(l, base, base === 0 ? 'agotado' : undefined);
   }
 
   borradorValido(l: PickerWaveLine): boolean {
+    if (this.dosCampos(l)) {
+      const b = this.baseDelBorrador(l);
+      return b != null && !this.borradorNoEntero(l) && b >= 0 && b <= l.qty_requested;
+    }
     const v = this.borrador();
     if (v == null || (v as unknown) === '' || !Number.isFinite(Number(v)) || Number(v) < 0) return false;
     return this.aBase(l, Number(v)) <= l.qty_requested;
@@ -2201,9 +2485,96 @@ export class AlmacenSurtirComponent implements OnInit {
 
   /** Para decir POR QUÉ "Guardar" está apagado, no sólo apagarlo. */
   borradorFueraDeRango(l: PickerWaveLine): boolean {
+    if (this.dosCampos(l)) {
+      const b = this.baseDelBorrador(l);
+      return b != null && !this.borradorNoEntero(l) && b > l.qty_requested;
+    }
     const v = this.borrador();
     if (v == null || (v as unknown) === '' || !Number.isFinite(Number(v))) return false;
     return Number(v) < 0 || this.aBase(l, Number(v)) > l.qty_requested;
+  }
+
+  // ── [GP.ST.3] Cajas completas + piezas sueltas ─────────────────────────────────────────────
+
+  /**
+   * `[GP.ST.3]` Se cuentan cajas completas y piezas sueltas (pidieron 2 CJA y sólo hay 1 y 7 PZA) cuando: es
+   * Telemarketing, la presentación es otra unidad que la base, el factor del MISMO renglón de Kepler es entero
+   * (25 PZA por CJA) y la base no se pesa. Con bultos de peso variable (75 KG / 3 BTO) el factor es un promedio:
+   * ahí se sigue contando en una sola casilla, como antes (D7 b de la ficha).
+   */
+  dosCampos(l: PickerWaveLine): boolean {
+    if (!this.conteo()) return false;
+    const f = this.factor(l);
+    if (!f || f <= 1 || !l.qty_unit || l.unidad_presentacion === l.qty_unit) return false;
+    if (UNIDADES_DE_PESO.includes(l.qty_unit.toUpperCase())) return false;
+    return Math.abs(f - Math.round(f)) < 1e-9;
+  }
+
+  unidadBase(l: PickerWaveLine): string {
+    return l.qty_unit ?? '';
+  }
+
+  /** Las casillas con algo que no es un entero ≥ 0 (en piezas y cajas no hay medias). */
+  borradorNoEntero(l: PickerWaveLine): boolean {
+    if (!this.dosCampos(l)) return false;
+    const malo = (x: number | null): boolean =>
+      x != null && (x as unknown) !== '' && !(Number.isInteger(Number(x)) && Number(x) >= 0);
+    return malo(this.borrador()) || malo(this.borradorPz());
+  }
+
+  /**
+   * Lo tecleado, en la unidad BASE (la que se guarda). Con una casilla, la conversión de siempre (`aBase`).
+   * Con dos: cajas × factor + piezas; las cajas completas de lo pedido son lo pedido EXACTO. `null` = nada tecleado.
+   */
+  private baseDelBorrador(l: PickerWaveLine): number | null {
+    const vacio = (x: number | null): boolean => x == null || (x as unknown) === '';
+    const v = this.borrador();
+    if (!this.dosCampos(l)) return vacio(v) || !Number.isFinite(Number(v)) ? null : this.aBase(l, Number(v));
+    const p = this.borradorPz();
+    if (vacio(v) && vacio(p)) return null;
+    const c = vacio(v) ? 0 : Number(v);
+    const pz = vacio(p) ? 0 : Number(p);
+    if (!Number.isFinite(c) || !Number.isFinite(pz)) return null;
+    if (pz === 0 && c === Number(l.qty_presentacion)) return l.qty_requested;
+    return Math.round((c * Math.round(this.factor(l) ?? 1) + pz) * 1000) / 1000;
+  }
+
+  /** Una cantidad de la base en cajas y piezas: 32 PZA (de 25) → «1 CJA y 7 PZA». */
+  desglose(l: PickerWaveLine, base: number): string {
+    if (!this.dosCampos(l)) return `${this.fmt(Math.round(base * 1000) / 1000)} ${this.unidadBase(l)}`.trim();
+    const f = Math.round(this.factor(l) ?? 1);
+    const c = Math.floor(base / f + 1e-9);
+    const p = Math.round((base - c * f) * 1000) / 1000;
+    const partes: string[] = [];
+    if (c) partes.push(`${c} ${this.unidadConteo(l)}`);
+    if (p || !c) partes.push(`${this.fmt(p)} ${this.unidadBase(l)}`);
+    return partes.join(' y ');
+  }
+
+  /** «= 32 de 50 PZA»: la cuenta hecha, para que el surtidor no la haga de cabeza. */
+  sumaBorrador(l: PickerWaveLine): string | null {
+    if (!this.dosCampos(l) || !this.borradorValido(l)) return null;
+    return `= ${this.fmt(this.baseDelBorrador(l) ?? 0)} de ${this.fmt(l.qty_requested)} ${this.unidadBase(l)}`;
+  }
+
+  /** Enter en las cajas: si ya completa lo pedido, guarda; si no, pasa a las piezas sueltas. */
+  enterCajas(l: PickerWaveLine): void {
+    if (this.guardando().has(l.id)) return;
+    if (this.borradorValido(l) && (this.baseDelBorrador(l) ?? 0) >= l.qty_requested) {
+      this.guardarFaltante(l);
+      return;
+    }
+    const pz = document.getElementById('sr-qp-' + l.id) as HTMLInputElement | null;
+    pz?.focus();
+    pz?.select();
+  }
+
+  /** «Corregir» del aviso de lo recién guardado: abre ese renglón con lo que se guardó. */
+  corregirUltimo(): void {
+    const u = this.ultimoGuardado();
+    const l = u && this.ola()?.lines.find((x) => x.id === u.id);
+    this.ultimoGuardado.set(null);
+    if (l) this.abrirFaltante(l);
   }
 
   /**
@@ -2222,6 +2593,15 @@ export class AlmacenSurtirComponent implements OnInit {
   enterBuscar(): void {
     this.avisoEscaneo.set(null);
     const r = leerEscaneo(this.busqueda(), this.ola()?.lines ?? []);
+    // [GP.ST.2] Telemarketing: escanear NO es haber contado. Abre «¿Cuánto surtiste?» vacío en ese renglón.
+    if (this.conteo() && (r?.tipo === 'completo' || r?.tipo === 'otra_presentacion')) {
+      const linea = r.linea;
+      this.busqueda.set('');
+      if (r.tipo === 'otra_presentacion') this.avisoEscaneo.set(`Escaneaste ${r.escaneada}; el pedido pide ${r.pedida}. Teclea cuánto en ${r.pedida}.`);
+      this.abrirFaltante(linea);
+      this.anuncio.set(`${linea.product_name || linea.sku}: teclea cuánto surtiste.`);
+      return;
+    }
     if (r?.tipo === 'completo') {
       const nombre = r.linea.product_name || r.linea.sku;
       this.completo(r.linea);
@@ -2240,6 +2620,11 @@ export class AlmacenSurtirComponent implements OnInit {
     }
     const p = this.pendientes();
     if (p.length === 1) {
+      if (this.conteo()) {
+        this.busqueda.set('');
+        this.abrirFaltante(p[0]);
+        return;
+      }
       (document.getElementById('sr-ok-' + p[0].id) as HTMLButtonElement | null)?.focus();
     }
   }
@@ -2354,6 +2739,7 @@ export class AlmacenSurtirComponent implements OnInit {
   /** "Faltaron 1 de 3 BTO": dice cuánto FALTÓ, que es lo que importa al checar. */
   faltaronTexto(l: PickerWaveLine): string {
     if (l.qty_picked == null) return 'Faltante';
+    if (this.dosCampos(l)) return `Faltaron ${this.desglose(l, Number(l.qty_requested) - Number(l.qty_picked))}`;
     const f = this.factor(l);
     const pedido = f ? Number(l.qty_presentacion) : l.qty_requested;
     const levantado = f ? l.qty_picked / f : l.qty_picked;
@@ -2404,7 +2790,8 @@ export class AlmacenSurtirComponent implements OnInit {
       return;
     }
     this.guardando.update((s) => new Set([...s, l.id]));
-    this.api.pick(o.id, l.id, { qty_picked: qty, status }).subscribe({
+    // [GP.ST.2] Lo que no se surte completo viaja con su motivo (sin tocar = «No había en la sucursal»).
+    this.api.pick(o.id, l.id, { qty_picked: qty, status, ...this.motivoParaEnviar(l, qty) }).subscribe({
       next: (upd) => {
         this.quitarGuardando(l.id);
         this.editando.set(null);
@@ -2428,8 +2815,21 @@ export class AlmacenSurtirComponent implements OnInit {
         // Si llegó por el buscador (escaneó la etiqueta), se limpia y el foco vuelve ahí para
         // escanear el siguiente. Si no, el foco va al "Completo" del siguiente pendiente: el botón
         // que se tocó desaparece y, sin esto, el foco quedaría perdido en la página.
-        if (venia) {
+        if (venia || this.conteo()) {
+          // [GP.ST.2] Con cantidad, lo siguiente es escanear el próximo producto.
           this.limpiarBusqueda();
+          if (this.conteo()) {
+            // [GP.ST.3] Lo guardado se ve 8 s con «Corregir»: el servidor no regresa un renglón a pendiente,
+            // así que no hay «deshacer»; corregir reabre el editor con lo que se guardó.
+            const guardada = { ...l, qty_picked: Number(upd.qty_picked), status: upd.status as PickerWaveLine['status'] };
+            const que = upd.status === 'surtido' ? 'completo' : upd.status === 'agotado' ? 'no había' : this.faltaronTexto(guardada).replace(/^F/, 'f');
+            this.ultimoGuardado.set({ id: l.id, texto: `${nombre}: ${que}` });
+            if (this.ultimoReloj) clearTimeout(this.ultimoReloj);
+            this.ultimoReloj = setTimeout(() => {
+              this.ultimoGuardado.set(null);
+              this.ultimoReloj = null;
+            }, AVISO_GUARDADO_MS);
+          }
         } else {
           const siguiente = this.pendientes()[0];
           if (siguiente) {

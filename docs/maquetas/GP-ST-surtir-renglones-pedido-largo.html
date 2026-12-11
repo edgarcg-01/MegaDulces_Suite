@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surtir Telemarketing · pedido largo</title>
+<meta name="claude:search" content="Maqueta interactiva de una pantalla de surtido de almacén en un teléfono: la lista de renglones de un pedido, hoy contra una propuesta compacta. Se toca un renglón, se teclea cuánto se surtió, se elige el motivo si faltó, se busca por nombre, clave o proveedor y se simula un escaneo. Prototipo de interfaz con dos teléfonos lado a lado.">
+<style>
+/* VOICE: herramienta de almacén, seria y quieta (sistema «Mercado», superficie Operations).
+   IDEA: la hoja de surtido de papel, un renglón por producto, que se va palomeando.
+   PICTURE: dos teléfonos lado a lado; la propuesta se puede usar.
+   COLOUR and TYPE: tokens reales de libs/design-tokens/tokens.css; neutros zinc, --action sólo para lo principal.
+   LAYOUT: los dos teléfonos arriba; abajo, qué cambia y qué decide Edgar. */
+:root {
+  color-scheme: light dark;
+  --page-bg: light-dark(#E9E9EC, #111113); --layout-bg: light-dark(#F4F4F5, #09090B); --card-bg: light-dark(#FFFFFF, #18181B);
+  --border-color: light-dark(#E4E4E7, #27272A); --text-main: light-dark(#09090B, #FAFAFA); --text-muted: light-dark(#52525B, #A1A1AA);
+  --done-bg: light-dark(#FAFAFA, #141416); --frame: light-dark(#D4D4D8, #3F3F46);
+  --action: #C8401A; --action-ink: #FFFFFF; --focus-ring: #C8401A;
+  --ok-soft-bg: light-dark(#DCFCE7, rgba(34,197,94,.15)); --ok-soft-fg: light-dark(#166534, #86EFAC);
+  --warn-fg: light-dark(#F59E0B, #FBBF24); --warn-soft-bg: light-dark(#FEF3C7, rgba(245,158,11,.15)); --warn-soft-fg: light-dark(#92400E, #FCD34D);
+  --bad-fg: light-dark(#B91C1C, #F87171);
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px; --r-pill: 999px;
+  --fs-display: 2.5rem; --fs-h2: 1.25rem; --fs-h3: 1rem; --fs-lg: 1.125rem; --fs-body: .875rem; --fs-sm: .8125rem; --fs-xs: .75rem;
+  --sp-2: 8px; --sp-3: 12px; --tap-min: 44px;
+  --font: 'Hanken Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, Consolas, monospace;
+}
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--page-bg); color: var(--text-main); font-family: var(--font); font-size: var(--fs-body); overflow-x: clip; }
+.doc { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 28px; }
+.doc h1 { margin: 0; font-size: 1.4rem; text-wrap: balance; }
+.doc > p { margin: 0; color: var(--text-muted); max-width: 78ch; line-height: 1.5; }
+.par { display: grid; grid-template-columns: repeat(2, 390px); gap: 40px; justify-content: center; }
+@media (max-width: 900px) { .par { grid-template-columns: minmax(0, 390px); } .par > .col:last-child { order: -1; } }
+.col h3 { margin: 0 0 8px; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.col .medida { margin: 8px 0 0; font-size: var(--fs-sm); font-weight: 600; }
+.tel { position: relative; width: 100%; height: 844px; overflow-y: auto; background: var(--layout-bg); border: 1px solid var(--frame); border-radius: 22px; padding: 12px 14px 24px; }
+.cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cab .salir { color: var(--text-muted); padding-top: 2px; }
+.cab .t { flex: 1; } .cab .t b { font-size: var(--fs-h3); display: block; } .cab .t small { color: var(--text-muted); font-size: var(--fs-xs); }
+.cab .av { font-weight: 800; font-size: var(--fs-h3); font-variant-numeric: tabular-nums; }
+.folio { font-family: var(--font-mono); font-weight: 800; font-size: var(--fs-h3); margin: 10px 0 2px; }
+.meta { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.6; }
+.sr-fijo { position: sticky; top: -12px; z-index: 5; padding: 8px 0 4px; background: var(--layout-bg); }
+.sr-buscar { display: flex; align-items: center; gap: .5rem; padding: .25rem .5rem .25rem .75rem; border: 1px solid var(--border-color); border-radius: var(--r-pill); background: var(--card-bg); }
+.sr-buscar > span { flex: 1; min-height: var(--tap-min); display: flex; align-items: center; color: var(--text-muted); }
+.sr-buscar input { flex: 1; min-height: var(--tap-min); border: 0; background: transparent; color: var(--text-main); font: inherit; font-size: 16px; }
+.sr-buscar input:focus { outline: none; } .sr-buscar:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sr-barra { height: 6px; border-radius: var(--r-pill); background: var(--border-color); margin: 8px 0 0; overflow: hidden; }
+.sr-barra > span { display: block; height: 100%; background: var(--action); transition: width .2s ease; }
+.sr-h3 { margin: .75rem 0 .5rem; font-size: var(--fs-h3); display: flex; align-items: center; gap: .5rem; font-weight: 600; }
+.sr-n { font-size: var(--fs-body); color: var(--text-muted); font-variant-numeric: tabular-nums; font-weight: 400; }
+/* HOY: copia del CSS de almacen-surtir.component.ts (.sr-*) */
+.sr-ren { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-lg); padding: .6rem .85rem; margin-bottom: .5rem; display: flex; flex-direction: column; gap: .4rem; }
+.sr-lugar-no { margin: 0; font-weight: 500; color: var(--text-muted); }
+.sr-ren-cab { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); }
+.sr-ren-prod { display: flex; flex-direction: column; }
+.sr-ren-prod strong { font-size: var(--fs-lg); line-height: 1.15; }
+.sr-sku { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted); }
+.sr-cant { display: flex; align-items: baseline; gap: .3rem; white-space: nowrap; }
+.sr-cant-n { font-size: var(--fs-display); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.sr-cant-u { font-size: var(--fs-h2); font-weight: 800; }
+.sr-cant-b { color: var(--text-muted); text-align: right; }
+.sr-dato { color: var(--text-muted); }
+.sr-btn { width: 100%; min-height: 4.25rem; border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-main); font: inherit; font-size: var(--fs-lg); font-weight: 800; }
+/* PROPUESTA */
+.pr-resumen { margin: 10px 0 0; font-size: var(--fs-sm); color: var(--text-muted); } .pr-resumen b { color: var(--text-main); }
+.pr-filtro { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: .6rem 0 .35rem; }
+.pr-filtro h2 { margin: 0; font-size: var(--fs-h3); font-weight: 600; }
+.chip { min-height: 36px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--r-pill); background: var(--card-bg); color: var(--text-main); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.chip[aria-pressed=true] { border-color: var(--action); font-weight: 700; }
+.pr-lista { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md); overflow: hidden; }
+.pr-ren { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 60px; padding: 8px 12px;
+  border: 0; border-top: 1px solid var(--border-color); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pr-lista > :first-child, .pr-lista > :first-child .pr-ren { border-top: 0; }
+.pr-ren:focus-visible, .lnk:focus-visible, .chip:focus-visible, .ed-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.pr-q { display: flex; flex-direction: column; line-height: 1.05; }
+.pr-q b { font-size: var(--fs-h2); font-weight: 900; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-q b small { font-size: var(--fs-sm); font-weight: 800; margin-left: 2px; }
+.pr-q > span { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; }
+.pr-p strong { display: block; font-weight: 700; line-height: 1.2; }
+.pr-p > span { display: block; font-size: var(--fs-xs); color: var(--text-muted); margin-top: 2px; }
+.pr-p .sku { font-family: var(--font-mono); } .pr-p .ub { font-family: var(--font-mono); font-weight: 800; color: var(--text-main); }
+.pr-p .prov { border-bottom: 1px dashed var(--warn-fg); } .pr-p .sinex { color: var(--bad-fg); font-weight: 700; }
+.pr-p .ex-poca { color: var(--warn-soft-fg); font-weight: 700; } .pr-p .ex-ok { color: var(--text-main); } .pr-p .ex-sd { color: var(--text-muted); }
+.pr-ir { color: var(--text-muted); font-size: 18px; }
+.hecho { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 52px; padding: 6px 4px 6px 12px;
+  border-top: 1px solid var(--border-color); background: var(--done-bg); }
+.hecho .pr-q b { font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.25; } .hecho strong { font-weight: 500; color: var(--text-muted); }
+.tag { display: inline-block; font-size: var(--fs-xs); font-weight: 700; padding: 1px 8px; border-radius: var(--r-pill); margin-top: 3px; }
+.tag.ok { background: var(--ok-soft-bg); color: var(--ok-soft-fg); } .tag.falta { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+.lnk { min-height: var(--tap-min); padding: 0 10px; border: 0; background: transparent; color: var(--text-main); font: inherit; font-weight: 700; font-size: var(--fs-sm); cursor: pointer; }
+.abierto { border-top: 1px solid var(--border-color); border-left: 4px solid var(--action); padding: 8px 12px 12px; }
+.abierto .pr-ren { padding: 0 0 6px; border: 0; min-height: 0; cursor: default; }
+.ed-l { font-weight: 700; display: block; text-align: center; margin: 6px 0; }
+.ed-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ed-campo { display: flex; flex-direction: column; gap: 4px; } .ed-campo > span { font-size: var(--fs-xs); font-weight: 700; color: var(--text-muted); text-align: center; }
+.ed-dos .ed-in { height: 56px; font-size: 1.6rem; }
+.ed-in { width: 100%; height: 64px; font: inherit; font-size: 2rem; font-weight: 900; text-align: center; border: 2px solid var(--action); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); }
+.ed-tip { margin: 4px 0 8px; font-size: var(--fs-xs); color: var(--text-muted); text-align: center; } .ed-tip.bad { color: var(--bad-fg); font-weight: 700; }
+.motivos { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; } .motivos .chip { min-height: var(--tap-min); text-align: left; }
+.nota { width: 100%; min-height: var(--tap-min); padding: 0 10px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); color: var(--text-main); font: inherit; font-size: 16px; margin-bottom: 8px; }
+.ed-acc { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ed-b { min-height: var(--tap-min); border-radius: var(--r-md); border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main); font: inherit; font-weight: 700; cursor: pointer; }
+.ed-b.pri { background: var(--action); color: var(--action-ink); border-color: var(--action); } .ed-b:disabled { opacity: .45; cursor: not-allowed; }
+.ed-nada { margin-top: 8px; width: 100%; border-style: dashed; color: var(--text-muted); }
+.aviso { margin: 8px 0 0; font-size: var(--fs-sm); color: var(--bad-fg); font-weight: 600; }
+.fin { margin: 10px 0 0; text-align: center; color: var(--text-muted); font-size: var(--fs-xs); }
+.listo { margin-top: 12px; padding: 12px; border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); }
+.listo p { margin: 0 0 8px; font-weight: 600; } .listo .ed-b { width: 100%; }
+.toast { position: sticky; bottom: 0; margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 4px 4px 12px; border-radius: var(--r-md); background: var(--text-main); color: var(--layout-bg); font-size: var(--fs-sm); box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+.toast .lnk { color: inherit; text-decoration: underline; flex: none; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.res { margin: 0 0 8px; padding: 0; list-style: none; display: grid; gap: 2px; }
+.res .lnk { width: 100%; text-align: left; font-weight: 600; padding: 0; min-height: 40px; }
+.res small { display: block; font-weight: 500; color: var(--warn-soft-fg); }
+.prueba { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: var(--fs-sm); color: var(--text-muted); }
+.cambios { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 18px; }
+.cambios h2 { margin: 0 0 8px; font-size: var(--fs-h3); }
+.cambios ul { margin: 0; padding-left: 20px; display: grid; gap: 7px; line-height: 1.45; }
+.cambios code { font-size: .78rem; background: var(--layout-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.scroll { overflow-x: auto; }
+.cambios table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); line-height: 1.4; }
+.cambios th, .cambios td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border-color); vertical-align: top; }
+.cambios th { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); border-top: 0; }
+.decision { border-color: var(--warn-soft-fg); }
+.nm { display: inline-block; font-size: var(--fs-xs); font-weight: 700; color: var(--warn-soft-fg); background: var(--warn-soft-bg); padding: 0 6px; border-radius: 4px; }
+@media (max-width: 600px) { .cambios table thead { display: none; } .cambios tr { display: grid; padding-block: 8px; border-top: 1px solid var(--border-color); } .cambios td { border: 0; padding: 2px 0; } }
+@media (prefers-reduced-motion: reduce) { .sr-barra > span { transition: none; } }
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>Surtir › Telemarketing: los renglones de un pedido largo · HOY contra PROPUESTA</h1>
+  <p>Dentro de un pedido de Telemarketing, en un teléfono de 390 px. El pedido de ejemplo tiene <b>30 renglones</b>: en
+    Padre Hidalgo, 9 de cada 10 pedidos de Telemarketing tienen 30 renglones o menos y el más largo tuvo 116 (medido en
+    Kepler, sólo lectura, el 2026-12-10). Productos, claves y folio son de ejemplo. La forma de contar (escanear o tocar,
+    teclear cuánto surtiste, el motivo si faltó) <b>no cambia</b>: cambia cómo se ve la lista.
+    <b>La propuesta se puede usar</b>; nada se guarda.</p>
+
+  <section id="par" class="par">
+    <div class="col">
+      <h3>HOY · reconstruido desde el código (sólo para comparar)</h3>
+      <div class="tel" id="tel-hoy">
+        <div class="cab"><span class="salir">← Salir</span><span class="t"><b>Surtir</b><small>Padre Hidalgo</small></span><span class="av">0 / 30</span></div>
+        <div class="folio">W-2026-00002</div>
+        <p class="meta">1 pedido: UD4001-0012345<br>☁ Cada toque se guarda al momento.<br>◷ Existencia de Kepler: no se sabe de qué hora es<br>ⓘ Este almacén todavía no tiene carretas dadas de alta: se surte sin carreta.</p>
+        <div class="sr-fijo">
+          <div class="sr-buscar">⌕ <span>Escanea la etiqueta o escribe el nombre</span></div>
+          <div class="sr-barra"><span style="width:0%"></span></div>
+        </div>
+        <h2 class="sr-h3">Por surtir <span class="sr-n">30 de 30</span></h2>
+        <div id="hoy-lista"></div>
+      </div>
+      <p class="medida" id="medida-hoy"></p>
+    </div>
+
+    <div class="col">
+      <h3>PROPUESTA · tócala</h3>
+      <div class="tel" id="tel-pro">
+        <div class="cab"><span class="salir">← Salir</span><span class="t"><b>Surtir</b><small>Padre Hidalgo</small></span><span class="av" id="pr-av">0 / 30</span></div>
+        <div class="folio">W-2026-00002</div>
+        <p class="meta">1 pedido: UD4001-0012345 · ☁ Cada toque se guarda al momento.</p>
+        <div class="sr-fijo">
+          <label class="sr-buscar">⌕ <input id="pr-busca" type="search" autocomplete="off" aria-label="Buscar producto"
+                 placeholder="Escanea o escribe nombre, clave o proveedor"></label>
+          <div class="sr-barra" role="progressbar" aria-label="Avance del surtido"><span id="pr-barra" style="width:0%"></span></div>
+          <p class="aviso" id="pr-aviso" role="alert" hidden></p>
+        </div>
+        <p class="pr-resumen"><b id="pr-suma">30 renglones</b> Existencia de Kepler de hace 42 min · Ubicación: sin dato en este pedido.</p>
+        <div class="pr-filtro"><h2 id="pr-titulo">Por surtir</h2><button class="chip" id="pr-ocultar" aria-pressed="false">Ocultar los ya surtidos</button></div>
+        <div class="pr-lista" id="pro-lista"></div>
+        <div id="pr-cierre"></div>
+        <div class="toast" id="pr-toast" hidden><span id="pr-toast-t"></span><button class="lnk" data-act="deshacer">Deshacer</button></div>
+        <p class="sr-only" id="pr-anuncio" aria-live="polite"></p>
+      </div>
+      <p class="medida" id="medida-pro"></p>
+      <div class="prueba">
+        <button class="chip" id="pr-escanear">Simular un escaneo</button>
+        <button class="chip" id="pr-reinicio">Volver a empezar</button>
+        <span>Prueba: escribe <b>05120</b> y Enter, o busca <b>Ricolino</b>.</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="cambios" class="cambios">
+    <h2>Qué cambia</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>#</th><th>Cambio</th><th>Hoy → propuesta</th><th>Dónde</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>Un renglón por producto</b>, no una tarjeta: cantidad a la izquierda, nombre, clave y, si la hay, la ubicación. Se toca el renglón para contar.</td><td id="c-alto">—</td><td><code>almacen-surtir.component.ts · .sr-ren</code></td></tr>
+        <tr><td>2</td><td><b>Lo que es igual en todos los renglones se dice una vez</b>, arriba: «Ubicación y existencia: sin dato en este pedido». La existencia sí va en cada renglón, porque cambia de uno a otro, con sus cinco estados de hoy: «Hay 300 PZA», «⚠ Hay sólo 12 PZA», «⚠ Sin existencia», «⚠ Kepler marca existencia negativa» y «Existencia: sin dato». Su edad («de hace 42 min») va una vez, arriba. Si ningún renglón trae existencia, se dice una vez arriba y no en cada renglón.</td><td>«Sin ubicación…» 30 veces → 1 línea · existencia: igual que hoy, en la 2.ª línea del renglón</td><td><code>.sr-lugar-no · .sr-datos</code></td></tr>
+        <tr><td>3</td><td><b>Sin botón por renglón.</b> «Teclear cuánto surtí» (68 px de alto, uno por tarjeta) se vuelve el toque al renglón; escanear sigue abriendo el mismo editor.</td><td>30 botones iguales → 0</td><td><code>.sr-acc-uno · .sr-btn-falta</code></td></tr>
+        <tr><td>4</td><td><b>El renglón abierto se cuenta en su lugar</b>, con el editor de hoy sin cambios (cantidad, motivo si faltó, «No había nada»).</td><td>igual</td><td><code>.sr-falta</code></td></tr>
+        <tr><td>5</td><td><b>Lo ya surtido se queda en su lugar</b>, en una línea gris con «Completo» o «Faltaron…» y «Corregir». Igual que hoy. Al guardar, el foco vuelve al buscador para escanear el siguiente.</td><td>igual</td><td><code>.sr-hecho</code></td></tr>
+        <tr><td>6</td><td><b>El orden es el de la captura del pedido</b>, el mismo de la hoja de Kepler. Hoy: primero lo pendiente, luego por ubicación, luego por nombre, y en Padre Hidalgo casi nada tiene ubicación, así que en la práctica queda alfabético.</td><td>alfabético → orden de captura</td><td><code>picking.service.ts:2390</code> + columna nueva (D1)</td></tr>
+        <tr><td>7</td><td><b>Buscar por proveedor</b>, además de nombre, clave y código de barras. El proveedor sale en la segunda línea del renglón.</td><td>nombre · clave · código → + proveedor</td><td><code>coincideBusqueda (:1293)</code> + el renglón del servidor <span class="nm">NO MEDIDO</span></td></tr>
+        <tr><td>8</td><td><b>Resumen del pedido arriba:</b> cuántos renglones y cuánto suma, por unidad. Sustituye las dos notas de «hora de la existencia» y «sin carretas», que no deciden nada en Telemarketing.</td><td>4 notas → 1 línea</td><td>encabezado del surtido</td></tr>
+        <tr><td>9</td><td><b>Cajas completas y piezas sueltas.</b> Si se pidió en caja (o bolsa, exhibidor) y no se completa, se teclean las cajas completas y las piezas que hay; la pantalla hace la cuenta («= 32 de 50 PZA», «Faltaron 18 PZA»). Se guarda en piezas, como hoy, con el factor del mismo renglón de Kepler, no del catálogo.</td><td>«1.28 CJA» → «1 CJA y 7 PZA»</td><td><code>aBase (:2301) · .sr-falta</code></td></tr>
+        <tr><td>10</td><td><b>Deshacer y resumen final.</b> Al guardar sale abajo «MAZAPAN…: completo · Deshacer» por 8 segundos. Al pasar por todo, antes de «Terminar surtido», la lista de lo que faltó, y cada uno se abre para corregir. Lo que pasa se anuncia al lector de pantalla.</td><td>sin deshacer · sin resumen → los dos</td><td><code>.sr-hecho · cierre del surtido</code></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="decisiones" class="cambios decision">
+    <h2>Para confirmar (lo decide Edgar: es mediano)</h2>
+    <ul>
+      <li><b>D1 · Orden de captura.</b> El servidor ya lee de Kepler el número de renglón de cada producto del pedido (<code>kepler-origen.ts:318</code>, y ordena por él en <code>:346</code>), pero <b>no lo guarda</b> al armar el surtido: no encontré esa columna en las migraciones de <code>wave_lines</code>. Hace falta una columna nueva que admita vacío, su migración y llenarla al armar el surtido; los surtidos ya armados quedan en el orden de hoy. Recomiendo hacerlo: es el orden que el surtidor ya conoce del papel.</li>
+      <li><b>D2 · Proveedor.</b> Sale del catálogo de la suite (1,509 de 1,510 productos de Padre Hidalgo lo tienen), pero <b>no se ha comparado contra Kepler</b>. Recomiendo compararlo antes de mostrarlo; mientras no, el renglón sale sin proveedor (en la maqueta va con borde punteado).</li>
+      <li><b>D3 · Esconder lo repetido.</b> Si un pedido tiene ubicación en unos renglones y en otros no, cada renglón dice la suya y el resumen ya no la menciona. La existencia va siempre en el renglón; sólo si <i>ningún</i> renglón la trae se dice una vez arriba.</li>
+      <li><b>D4 · Pruebas.</b> Una prueba que ya está en <code>main</code> revisa la tarjeta de hoy (la ubicación va primero dentro de <code>.sr-ren</code>, en <code>almacen-surtir.component.spec.ts</code>). Cambiarla va como decisión aquí (ley 16) y se declara en el commit. Las que buscan «Teclear cuánto surtí» son de surtir con cantidad, aún sin commit, y se ajustan con ese cambio.</li>
+      <li><b>D5 · Ensayo.</b> Antes de soltarlo, un surtidor de Padre Hidalgo surte con esto un pedido de 30 o más renglones, en su teléfono, y se mide cuánto tarda contra hoy.</li>
+      <li><b>D6 · ¿Por qué no había existencia? Resuelto: era la base local.</b> La captura que decía «Existencia: sin dato» en todos los renglones salió de una base de desarrollo: ese surtido no existe así en producción, y ahí tampoco se sabía la hora del dato. En producción (sólo lectura, 2026-12-10): los surtidos de Telemarketing ya armados traen existencia en 52 de 52 renglones en Padre Hidalgo, 5 de 5 en el almacén 05 y 136 de 138 en el 06; la vista de existencia de Padre Hidalgo cubre 4,883 productos y el dato es del momento. No hay nada que arreglar en el dato; la pantalla debe mostrar la existencia en cada renglón, como en la maqueta.</li>
+      <li><b>D7 · Cajas y piezas.</b> Hoy lo surtido ya se guarda en la unidad base, así que capturar «1 CJA y 7 PZA» no toca la base ni el servidor. Falta decidir: (a) si alguna vez se surte en una unidad intermedia (paquete, display); la maqueta sólo trae caja y pieza, y una intermedia saldría del catálogo, cuyos factores coinciden con Kepler en el 4.1 % de los casos; (b) bultos de peso variable: el factor es un promedio del renglón; (c) <span class="nm">NO RECORRIDO</span> cómo pintan «1 CJA y 7 PZA» quienes leen lo surtido después (checado, la vendedora, Facturación).</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+{
+// 30 renglones de ejemplo, en orden de captura: [nombre, clave, cantidad, unidad, factor, unidad base, proveedor].
+const R = [
+  ['BOT DORITOS NACHO 1350GR', '01079', 1, 'CJA', 25, 'PZA', 'Sabritas'],
+  ['GALL CHIPS AHOY 55.2 GR', '02126', 2, 'CJA', 18, 'PZA', 'Mondelez'],
+  ['PALETA PAYASO 45 GR', '03310', 3, 'CJA', 10, 'PZA', 'Ricolino'],
+  ['CHICLE TRIDENT MENTA 12S', '04412', 2, 'EXH', 12, 'PZA', 'Mondelez'],
+  ['MAZAPAN DE LA ROSA 28 GR', '01502', 4, 'CJA', 30, 'PZA', 'De la Rosa'],
+  ['GOMITA PANDITAS 1 KG', '05120', 6, 'BOL', 1, 'BOL', 'Ricolino'],
+  ['CHOCOLATE CARLOS V 18 GR', '02291', 2, 'CJA', 50, 'PZA', 'Nestlé'],
+  ['RUFLES QUESO 50 GR', '01088', 1, 'CJA', 20, 'PZA', 'Sabritas'],
+  ['TAMARINDO PELON PELO RICO', '06033', 3, 'CJA', 18, 'PZA', 'Hershey'],
+  ['CACAHUATE JAPONES 1 KG', '07015', 4, 'BOL', 1, 'BOL', 'Barcel'],
+  ['PALETA VERO MANGO 40S', '03322', 2, 'BOL', 40, 'PZA', 'Vero'],
+  ['GALLETA EMPERADOR 91 GR', '02140', 1, 'CJA', 12, 'PZA', 'Gamesa'],
+  ['LUCAS MUECAS CHAMOY', '06050', 2, 'CJA', 10, 'PZA', 'Mars'],
+  ['CHICLOSO TOFICO 1 KG', '05133', 1, 'BOL', 1, 'BOL', 'Coronado'],
+  ['SKWINKLES ROJO 24S', '06061', 1, 'CJA', 24, 'PZA', 'Mars'],
+  ['BUBULUBU 35 GR', '02310', 2, 'CJA', 24, 'PZA', 'Ricolino'],
+  ['TAKIS FUEGO 70 GR', '07022', 1, 'CJA', 24, 'PZA', 'Barcel'],
+  ['PULPARINDO 20S', '06044', 3, 'CJA', 20, 'PZA', 'De la Rosa'],
+  ['MALVAVISCO BOMBON 500 GR', '05141', 2, 'BOL', 1, 'BOL', 'Ricolino'],
+  ['CHOC KINDER DELICE', '02322', 1, 'CJA', 20, 'PZA', 'Ferrero'],
+  ['PIRULIN 25S', '03340', 1, 'BOL', 25, 'PZA', 'Pirulin'],
+  ['GALLETA MARIAS 170 GR', '02151', 2, 'CJA', 20, 'PZA', 'Gamesa'],
+  ['CHURRUMAIS 60 GR', '07030', 1, 'CJA', 20, 'PZA', 'Sabritas'],
+  ['DULCE RANCHERITO', '06070', 12, 'PZA', 1, 'PZA', 'Hershey'],
+  ['MAZAPAN GIGANTE 50 GR', '01511', 1, 'CJA', 20, 'PZA', 'De la Rosa'],
+  ['PALETA TUTSI POP 20S', '03351', 2, 'BOL', 20, 'PZA', 'Tootsie'],
+  ['CHOC CARLOS V MINI 1 KG', '02333', 1, 'BOL', 1, 'BOL', 'Nestlé'],
+  ['GOMITA BUBBALOO 50S', '04420', 2, 'CJA', 50, 'PZA', 'Mondelez'],
+  ['SALSAGHETI 30S', '06082', 1, 'BOL', 30, 'PZA', 'Bolsa Roja'],
+  ['CACAHUATE HOT NUTS 1 KG', '07041', 3, 'BOL', 1, 'BOL', 'Barcel'],
+];
+// Los motivos de surtido reales (MOTIVOS_SURTIDO en libs/contracts).
+const MOTIVOS = ['No había en la sucursal', 'El sistema dice que hay, pero no lo encontré',
+  'No había en la presentación que pidió (caja, paquete, pieza)', 'Dañado o caducado',
+  'Lo pidió quitar el vendedor o el cliente', 'Otro motivo'];
+const UBICACION = { 6: 'P03-B2' };
+// Existencia en la unidad base, como la trae el servidor (l.existencia + l.existencia_unidad). null = el sistema no la trae.
+const EX = [300, 90, 12, 48, 260, 14, 40, null, 0, 22, 160, 36, 30, 6, 72, 96, -4, 140, 9, 60, 75, 120, 80, 40, 100, 120, 5, 300, 90, 18];
+// Los cinco estados de hoy (existenciaEstado / existenciaTexto en almacen-surtir.component.ts:2443).
+function existencia(r, i) {
+  const n = EX[i]; const pedido = r[2] * r[4];
+  if (n == null) return '<span class="ex-sd">Existencia: sin dato</span>';
+  if (n < 0) return '<span class="ex-poca">⚠ Kepler marca existencia negativa</span>';
+  if (n === 0) return '<span class="sinex">⚠ Sin existencia</span>';
+  if (n < pedido) return `<span class="ex-poca">⚠ Hay sólo ${n} ${r[5]}</span>`;
+  return `<span class="ex-ok">Hay ${n} ${r[5]}</span>`;
+}
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const norm = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const fmt = (n) => Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '');
+
+// ── HOY: la tarjeta tal cual (Telemarketing: sin ubicación, sin existencia, un botón) ──
+$('hoy-lista').innerHTML = R.map((r) => `
+  <article class="sr-ren">
+    <p class="sr-lugar-no">⌖ Sin ubicación dada de alta</p>
+    <div class="sr-ren-cab">
+      <div class="sr-ren-prod"><strong>${esc(r[0])}</strong><span class="sr-sku">${r[1]}</span></div>
+      <div class="sr-cant"><span class="sr-cant-n">${r[2]}</span><span class="sr-cant-u">${r[3]}</span></div>
+    </div>
+    ${r[4] > 1 ? `<span class="sr-cant-b">= ${r[2] * r[4]} ${r[5]}</span>` : ''}
+    <span class="sr-dato">▢ Existencia: sin dato en el sistema</span>
+    <button class="sr-btn" tabindex="-1">✎ Teclear cuánto surtí</button>
+  </article>`).join('');
+
+// ── PROPUESTA: estado de la maqueta ──
+let st, abierto, borrC, borrP, mot, nota, ocultar, busca, terminado, ultimo = null, reloj = 0;
+// Lo surtido se guarda en la unidad base (como hoy: aBase en almacen-surtir.component.ts:2301).
+const fac = (i) => R[i][4];
+const doble = (i) => fac(i) > 1;                       // se pide en presentación (CJA, BOL, EXH) y la base es otra (PZA)
+const pedidoBase = (i) => R[i][2] * fac(i);
+function partes(i, base) {                             // 32 PZA con factor 25 → [1 CJA, 7 PZA]
+  const r = R[i]; if (!doble(i)) return [fmt(base) + ' ' + r[3]];
+  const c = Math.floor(base / fac(i) + 1e-9), p = Math.round((base - c * fac(i)) * 1000) / 1000;
+  const out = []; if (c) out.push(c + ' ' + r[3]); if (p || !c) out.push(fmt(p) + ' ' + r[5]); return out;
+}
+const desglose = (i, base) => partes(i, base).join(' y ');
+function reiniciar(demo) {
+  st = R.map(() => ({ s: 'pendiente', q: null, m: '', nota: '' }));
+  if (demo) {
+    for (const i of [0, 1, 3]) st[i] = { s: 'surtido', q: pedidoBase(i), m: '', nota: '' };
+    st[2] = { s: 'faltante', q: 24, m: MOTIVOS[0], nota: '' };   // pidieron 3 CJA de 10: surtió 2 CJA y 4 PZA
+  }
+  abierto = null; borrC = ''; borrP = ''; mot = ''; nota = ''; ocultar = false; busca = ''; terminado = false;
+  $('pr-busca').value = ''; $('pr-aviso').hidden = true; ultimo = null; $('pr-toast').hidden = true;
+}
+const anunciar = (t) => { $('pr-anuncio').textContent = t; };
+function resultado(i) {
+  const e = st[i]; const r = R[i];
+  if (e.s === 'surtido') return 'completo';
+  if (e.s === 'agotado') return 'no había';
+  return `${desglose(i, e.q)}, faltaron ${desglose(i, pedidoBase(i) - e.q)}`;
+}
+const entero = (v) => v === '' || (Number.isInteger(Number(v)) && Number(v) >= 0);
+function total(i) {
+  if (borrC === '' && borrP === '') return NaN;
+  return (borrC === '' ? 0 : Number(borrC)) * fac(i) + (doble(i) && borrP !== '' ? Number(borrP) : 0);
+}
+const valido = (i) => entero(borrC) && entero(borrP) && Number.isFinite(total(i)) && total(i) <= pedidoBase(i);
+const falta = (i) => valido(i) && total(i) < pedidoBase(i);
+const motivoListo = () => mot !== '' && (mot !== 'Otro motivo' || nota.trim() !== '');
+const puedeGuardar = (i) => valido(i) && (!falta(i) || motivoListo());
+const coincide = (r) => { const t = norm(busca).split(/\s+/).filter(Boolean); const h = norm(r[0] + ' ' + r[1] + ' ' + r[6]); return t.every((x) => h.includes(x)); };
+
+function renglon(r, i) {
+  const ub = UBICACION[i] ? ` · <span class="ub">${UBICACION[i]}</span>` : '';
+  const sx = ' · ' + existencia(r, i);
+  return `<button class="pr-ren" data-act="abrir" data-i="${i}" aria-label="Contar ${esc(r[0])}, ${r[2]} ${r[3]}">
+    <span class="pr-q"><b>${r[2]}<small>${r[3]}</small></b><span>${doble(i) ? pedidoBase(i) + ' ' + r[5] : ''}</span></span>
+    <span class="pr-p"><strong>${esc(r[0])}</strong><span><span class="sku">${r[1]}</span> · <span class="prov">${esc(r[6])}</span>${ub}${sx}</span></span>
+    <span class="pr-ir" aria-hidden="true">›</span></button>`;
+}
+function hecho(r, i) {
+  const e = st[i]; const motivo = e.m === 'Otro motivo' ? e.nota : e.m;
+  const tag = e.s === 'surtido' ? '<span class="tag ok">✓ Completo</span>'
+    : e.s === 'agotado' ? `<span class="tag falta">No había · ${esc(motivo)}</span>`
+    : `<span class="tag falta">Faltaron ${desglose(i, pedidoBase(i) - e.q)} · ${esc(motivo)}</span>`;
+  return `<div class="hecho"><span class="pr-q"><b>${partes(i, e.q).join('<br>')}</b></span>
+    <span class="pr-p"><strong>${esc(r[0])}</strong>${tag}</span>
+    <button class="lnk" data-act="abrir" data-i="${i}" aria-label="Corregir ${esc(r[0])}">Corregir</button></div>`;
+}
+function editorDinamico(i) {
+  const r = R[i]; let h = '';
+  const t = total(i); const pb = pedidoBase(i);
+  const malos = !entero(borrC) || !entero(borrP);
+  const fuera = malos || (Number.isFinite(t) && t > pb);
+  const tope = doble(i) ? `${r[2]} ${r[3]} (${pb} ${r[5]})` : `${r[2]} ${r[3]}`;
+  if (malos) h += '<p class="ed-tip bad">Escribe números enteros.</p>';
+  else if (fuera) h += `<p class="ed-tip bad">No puede ser más de ${tope}.</p>`;
+  else if (doble(i) && Number.isFinite(t)) h += `<p class="ed-tip">= <b>${fmt(t)} de ${pb} ${r[5]}</b></p>`;
+  else h += `<p class="ed-tip">Entre 0 y ${tope}.</p>`;
+  if (falta(i)) {
+    const n = t === 0 ? 'No había nada' : `Faltaron ${desglose(i, pb - t)}`;
+    h += `<p class="ed-tip${motivoListo() ? '' : ' bad'}">${n}: ${motivoListo() ? 'motivo elegido.' : 'elige por qué para guardar.'}</p>`;
+    h += `<div class="motivos" role="group" aria-label="Por qué faltó">${MOTIVOS.map((m, k) =>
+      `<button class="chip" data-act="motivo" data-k="${k}" aria-pressed="${mot === m}">${esc(m)}</button>`).join('')}</div>`;
+    if (mot === 'Otro motivo') h += `<input class="nota" id="ed-nota" placeholder="Escribe cuál fue" value="${esc(nota)}" aria-label="Cuál fue el otro motivo">`;
+  }
+  return h;
+}
+function editor(r, i) {
+  const campo = (id, val, et) => `<label class="ed-campo"><span>${et}</span>
+    <input class="ed-in" id="${id}" type="number" inputmode="numeric" min="0" step="1" value="${esc(val)}" autocomplete="off"></label>`;
+  const campos = doble(i)
+    ? `<p class="ed-l">¿Cuánto surtiste?</p><div class="ed-dos">${campo('ed-c', borrC, r[3] + ' completas')}${campo('ed-p', borrP, r[5] + ' sueltas')}</div>`
+    : `<p class="ed-l">¿Cuánto surtiste? (${r[3]})</p>${campo('ed-c', borrC, r[3])}`;
+  return `<div class="abierto">${renglon(r, i).replace('data-act="abrir"', 'data-act="nada-op" tabindex="-1"')}
+    ${campos}
+    <div id="ed-dyn">${editorDinamico(i)}</div>
+    <div class="ed-acc"><button class="ed-b" data-act="cancelar">Cancelar</button>
+      <button class="ed-b pri" id="ed-guardar" data-act="guardar" ${puedeGuardar(i) ? '' : 'disabled'}>Guardar</button></div>
+    <button class="ed-b ed-nada" data-act="nada">⊗ No había nada</button></div>`;
+}
+function pintar() {
+  const hechos = st.filter((e) => e.s !== 'pendiente').length;
+  $('pr-av').textContent = `${hechos} / ${R.length}`;
+  $('pr-barra').style.width = (hechos / R.length * 100) + '%';
+  const vis = R.map((r, i) => i).filter((i) => (!busca || coincide(R[i])) && (!ocultar || st[i].s === 'pendiente' || i === abierto));
+  $('pr-titulo').innerHTML = busca ? `${vis.length} ${vis.length === 1 ? 'coincidencia' : 'coincidencias'}`
+    : `Por surtir <span class="sr-n">${R.length - hechos} de ${R.length}</span>`;
+  $('pr-ocultar').setAttribute('aria-pressed', String(ocultar));
+  $('pr-ocultar').hidden = !hechos || !!busca;
+  $('pro-lista').innerHTML = vis.length ? vis.map((i) => i === abierto ? editor(R[i], i) : st[i].s === 'pendiente' ? renglon(R[i], i) : hecho(R[i], i)).join('')
+    : `<p class="fin" style="padding:12px">Ningún renglón de este pedido coincide con «${esc(busca)}».</p>`;
+  $('pr-cierre').innerHTML = terminado ? '<div class="listo"><p>✓ Surtido terminado.</p><span class="fin">En la maqueta no se guarda nada. «Volver a empezar» lo reinicia.</span></div>'
+    : hechos === R.length && abierto === null ? cierre()
+    : `<p class="fin">Fin del pedido · ${R.length} renglones</p>`;
+}
+function cierre() {
+  const faltan = R.map((r, i) => i).filter((i) => st[i].s !== 'surtido');
+  const lista = faltan.map((i) => `<li><button class="lnk" data-act="abrir" data-i="${i}" aria-label="Corregir ${esc(R[i][0])}">${esc(R[i][0])}<small>${st[i].s === 'agotado' ? 'No había' : 'Faltaron ' + desglose(i, pedidoBase(i) - st[i].q)}</small></button></li>`).join('');
+  return `<div class="listo"><p>Ya pasaste por los ${R.length} renglones: ${R.length - faltan.length} completos${faltan.length ? `, ${faltan.length} con faltante` : ''}.</p>${faltan.length ? `<ul class="res">${lista}</ul>` : ''}<button class="ed-b pri" data-act="terminar">Terminar surtido</button></div>`;
+}
+function refrescarEditor() {
+  if (abierto === null) return;
+  $('ed-dyn').innerHTML = editorDinamico(abierto);
+  $('ed-guardar').disabled = !puedeGuardar(abierto);
+}
+function abrir(i) {
+  abierto = i; const e = st[i];
+  if (e.s === 'pendiente') { borrC = ''; borrP = ''; }
+  else if (doble(i)) { const c = Math.floor(e.q / fac(i) + 1e-9); borrC = String(c); borrP = String(Math.round((e.q - c * fac(i)) * 1000) / 1000); }
+  else { borrC = String(e.q); borrP = ''; }
+  mot = e.m; nota = e.nota;
+  pintar();
+  const inp = $('ed-c'); inp.focus(); inp.select();
+  inp.closest('.abierto').scrollIntoView({ block: 'nearest' });
+}
+function cerrar() { abierto = null; pintar(); $('pr-busca').focus(); }
+function guardar() {
+  const i = abierto; if (i === null || !puedeGuardar(i)) return;
+  const q = total(i); const pb = pedidoBase(i);
+  const antes = { ...st[i] };
+  st[i] = { s: q >= pb ? 'surtido' : q === 0 ? 'agotado' : 'faltante', q, m: q >= pb ? '' : mot, nota: q >= pb ? '' : nota };
+  cerrar();
+  // Se puede deshacer unos segundos (ley 13): el surtidor no tiene que buscar el renglón para corregir un dedazo.
+  ultimo = { i, antes };
+  const t = `${R[i][0]}: ${resultado(i)}.`;
+  $('pr-toast-t').textContent = t; $('pr-toast').hidden = false; anunciar(t);
+  clearTimeout(reloj); reloj = setTimeout(() => { $('pr-toast').hidden = true; ultimo = null; }, 8000);
+}
+function deshacer() {
+  if (!ultimo) return;
+  st[ultimo.i] = ultimo.antes; const n = R[ultimo.i][0]; ultimo = null;
+  $('pr-toast').hidden = true; clearTimeout(reloj); pintar(); anunciar(`Se deshizo ${n}.`); $('pr-busca').focus();
+}
+function escanear(texto) {
+  const t = norm(texto).trim(); if (!t) return;
+  let i = R.findIndex((r) => r[1] === t);
+  if (i < 0) { const m = R.map((r, k) => k).filter((k) => coincide(R[k])); if (m.length === 1) i = m[0]; }
+  const av = $('pr-aviso');
+  if (i < 0) { av.textContent = `«${texto}» no está en este pedido. Revisa la etiqueta.`; av.hidden = false; return; }
+  av.hidden = true; busca = ''; $('pr-busca').value = ''; abrir(i);
+}
+
+const tel = $('tel-pro');
+tel.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-act]'); if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'abrir') abrir(Number(b.dataset.i));
+  else if (act === 'cancelar') cerrar();
+  else if (act === 'guardar') guardar();
+  else if (act === 'nada') {
+    borrC = '0'; $('ed-c').value = '0'; if (doble(abierto)) { borrP = '0'; $('ed-p').value = '0'; }
+    refrescarEditor(); const c = tel.querySelector('.motivos .chip'); if (c) c.focus();
+  }
+  else if (act === 'motivo') { mot = MOTIVOS[Number(b.dataset.k)]; refrescarEditor(); if (mot === 'Otro motivo') $('ed-nota').focus(); }
+  else if (act === 'terminar') { terminado = true; pintar(); }
+  else if (act === 'deshacer') deshacer();
+});
+tel.addEventListener('input', (ev) => {
+  if (ev.target.id === 'ed-c') { borrC = ev.target.value; refrescarEditor(); }
+  else if (ev.target.id === 'ed-p') { borrP = ev.target.value; refrescarEditor(); }
+  else if (ev.target.id === 'ed-nota') { nota = ev.target.value; $('ed-guardar').disabled = !puedeGuardar(abierto); }
+  else if (ev.target.id === 'pr-busca') { busca = ev.target.value; $('pr-aviso').hidden = true; pintar(); }
+});
+tel.addEventListener('keydown', (ev) => {
+  const id = ev.target.id;
+  if (id === 'pr-busca' && ev.key === 'Enter') { ev.preventDefault(); escanear(ev.target.value); }
+  // Enter en las cajas: si ya está completo guarda; si no, pasa a las piezas sueltas.
+  else if (id === 'ed-c' && ev.key === 'Enter' && doble(abierto) && !(valido(abierto) && total(abierto) >= pedidoBase(abierto))) { ev.preventDefault(); $('ed-p').focus(); $('ed-p').select(); }
+  else if ((id === 'ed-c' || id === 'ed-p' || id === 'ed-nota') && ev.key === 'Enter') { ev.preventDefault(); guardar(); }
+  else if (ev.key === 'Escape' && abierto !== null) cerrar();
+});
+tel.addEventListener('wheel', (ev) => { if (ev.target.classList.contains('ed-in')) ev.target.blur(); }, { passive: true });
+$('pr-ocultar').addEventListener('click', () => { ocultar = !ocultar; pintar(); });
+$('pr-reinicio').addEventListener('click', () => { reiniciar(false); pintar(); tel.scrollTop = 0; });
+$('pr-escanear').addEventListener('click', () => {
+  const p = R.map((r, k) => k).filter((k) => st[k].s === 'pendiente');
+  if (!p.length) return; const k = p[Math.floor(Math.random() * p.length)];
+  $('pr-busca').value = R[k][1]; escanear(R[k][1]);
+});
+
+// Resumen del pedido: suma por unidad.
+const suma = {}; R.forEach((r) => { suma[r[3]] = (suma[r[3]] || 0) + r[2]; });
+$('pr-suma').textContent = `${R.length} renglones · ` + Object.entries(suma).map(([u, n]) => n + ' ' + u).join(', ') + '.';
+
+// Medición sobre esta reconstrucción (no sobre la pantalla viva), con los 30 por surtir y nada abierto.
+function medir(telId, sel, outId, nombre) {
+  const t = $(telId); const items = [...t.querySelectorAll(sel)];
+  const visibles = items.filter((e) => e.offsetTop + e.offsetHeight <= t.clientHeight).length;
+  const pantallas = (t.scrollHeight / t.clientHeight).toFixed(1);
+  const alto = Math.round(items.reduce((s, e) => s + e.offsetHeight, 0) / items.length);
+  $(outId).textContent = `${nombre}, con los 30 por surtir y nada abierto: ${visibles} renglones a la vista al entrar · ${pantallas} pantallas de alto · ${alto} px por renglón`;
+  return { visibles, pantallas, alto };
+}
+reiniciar(false); pintar();
+const mh = medir('tel-hoy', '.sr-ren', 'medida-hoy', 'Hoy');
+const mp = medir('tel-pro', '.pr-ren', 'medida-pro', 'Propuesta');
+$('c-alto').textContent = `${mh.alto} px → ${mp.alto} px por renglón · ${mh.visibles} → ${mp.visibles} a la vista al entrar · ${mh.pantallas} → ${mp.pantallas} pantallas`;
+window.__medidas = { h: mh, p: mp };
+// Se abre a medio surtir: 4 renglones ya pasados.
+reiniciar(true); pintar();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+/**
+ * `[CB.132.1]` — **El efectivo de las tiendas, leído por su llave** (`finance/bank/efectivo-tienda`). Sólo lee.
+ *
+ * Plan: docs/IMPLEMENTACION/FASES/FASE_CB_ANEXO_EFECTIVO_DE_TIENDA_2026-12-09.md §8 (ficha firmada por Edgar el
+ * 2026-12-10: D1 pestaña nueva junto a «Cobros de tarjeta», D2 ventana de 7 días). La tienda deposita el efectivo de su
+ * venta con la referencia de seis dígitos `SSMMDD` (sucursal, mes y día de la venta, DEF1 a). Esto lee esa llave en cada
+ * renglón del banco y la contrasta con dos testigos: el efectivo del arqueo de ese día y el cobro que la tienda sigue
+ * tecleando en Kepler. ⛔ No escribe nada en Kepler (eso es C2, detrás de su interruptor por sucursal).
+ */
+
+/** Cómo llegó el efectivo al banco, según el concepto del renglón. */
+export type CanalEfectivoDto = 'ventanilla' | 'practicaja' | 'cajero';
+
+/** La llave que trae el renglón del banco. */
+export interface LlaveEfectivoDto {
+  sucursal: string;
+  dia_venta: string;
+  /** Los seis dígitos tal como llegaron. */
+  texto: string;
+}
+
+/**
+ * El testigo de un depósito con llave: el cobro (`U-A-5`) que la tienda tecleó por el mismo importe en la misma cuenta
+ * (±3 días), y los días de venta de los cortes a los que lo aplicó.
+ */
+export interface TestigoEfectivoDto {
+  sucursal: string;
+  folio: string;
+  /** Días de venta de los cortes que recibió el cobro (del arqueo; si no, la fecha del corte). */
+  dias_venta: string[];
+  /** La misma sucursal que la llave y su día está entre los del cobro. */
+  coincide: boolean;
+}
+
+export interface DepositoEfectivoDto {
+  /** El renglón del banco (`finance.bank_statement_lines.id`). */
+  renglon_banco: string;
+  /** El movimiento del libro de Bancos, si ya pasó al libro. */
+  movimiento: string | null;
+  banco: string;
+  /** La etiqueta de la cuenta en la Suite (`account_label`). */
+  cuenta: string;
+  fecha_banco: string;
+  /** Lo que abonó el banco: efectivo de una venta, con impuestos. */
+  importe_con_impuestos: number;
+  canal: CanalEfectivoDto;
+  concepto: string;
+  /** `null` = el renglón no trae una llave válida. */
+  llave: LlaveEfectivoDto | null;
+  /** `null` cuando no hay llave, o cuando no hay un solo cobro de la tienda que lo pruebe (ver `cobros_candidatos`). */
+  testigo: TestigoEfectivoDto | null;
+  /** Con llave: cuántos cobros de la tienda podrían ser el suyo (0 = la tienda todavía no lo tecleó; 2 o más = no se elige). */
+  cobros_candidatos: number | null;
+}
+
+/** Un día de venta de una sucursal que recibió depósitos con su llave. */
+export interface DiaEfectivoDto {
+  sucursal: string;
+  dia_venta: string;
+  /** El efectivo que espera el arqueo de ese día (suma de `kdpv_folio_caja.c15`); `null` = el arqueo no tiene el día. */
+  efectivo_arqueo: number | null;
+  /** Lo depositado con esa llave, dentro de los renglones leídos. */
+  depositado: number;
+  depositos: number;
+  /** `depositado − efectivo_arqueo`; `null` si el arqueo no tiene el día. */
+  diferencia: number | null;
+}
+
+export interface EfectivoTiendaDto {
+  /** Fechas del banco leídas (inclusive). */
+  desde: string;
+  hasta: string;
+  /** El renglón más nuevo de la descarga entre todas las cuentas (`null` = sin descarga en el rango). */
+  descarga_hasta: string | null;
+  /** La ventana de la llave: el día de venta va de 0 a este número de días antes del depósito (D2). */
+  ventana_dias: number;
+  resumen: {
+    depositos: number;
+    importe: number;
+    con_llave: number;
+    importe_con_llave: number;
+    /** Días de venta cuyo depósito no es el efectivo del arqueo (diferencia distinta de cero o arqueo sin el día). */
+    dias_que_no_cuadran: number;
+    /** Depósitos con llave cuyo cobro de la tienda dice otra sucursal u otro día. */
+    testigos_que_no_coinciden: number;
+  };
+  /** Los días de venta con llave; los que no cuadran, primero. */
+  dias: DiaEfectivoDto[];
+  /** Todos los depósitos en efectivo del rango; los que traen llave, primero. */
+  depositos: DepositoEfectivoDto[];
+}

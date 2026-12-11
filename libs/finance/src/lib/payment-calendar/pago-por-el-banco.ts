@@ -40,6 +40,8 @@ export interface PagoPendiente {
   referencia?: string | null;
   /** `[PGP.166]` La cuenta que alguien preparó; null = nadie. Un cheque se busca en ESA cuenta. */
   cuenta_planeada?: string | null;
+  /** `[PGP.256]` `payment_allocations.destination_account_text`: a qué cuenta del beneficiario va el dinero (null = nadie la dijo). */
+  destino?: string | null;
 }
 
 export interface SalidaBanco {
@@ -82,6 +84,8 @@ export function referenciaDeSalida(concepto: string | null | undefined): string 
 export function gruposQueCasan(p: PagoPendiente, libres: readonly SalidaBanco[]): SalidaBanco[][] {
   const grupos = new Map<string, SalidaBanco[]>();
   for (const s of libres) {
+    // `[PGP.256]` Una parte que el banco mandó a otra cuenta tampoco es de este pago.
+    if (salidaAOtraCuenta(p.destino, s.concepto)) continue;
     const ref = referenciaDeSalida(s.concepto);
     if (!ref) continue;
     const k = `${s.cuenta_id}|${s.fecha}|${ref}`;
@@ -175,8 +179,60 @@ export function decidirChequesCobrados(pagos: readonly PagoPendiente[], salidas:
   return out;
 }
 
+/**
+ * `[PGP.256]` La cuenta a la que el banco dice que mandó el dinero, del concepto de la salida. Sólo BanBajío la escribe
+ * («SPEI Enviado: | … | Cuenta Beneficiario: <CLABE de 18 dígitos> RFC Beneficiario: …»): medido el 2026-12-08, 28 salidas de
+ * la descarga desde septiembre, todas de cuentas BB; las de BBVA, Santander, Banorte y Banamex no la traen. Pura.
+ */
+export function cuentaBeneficiariaDeSalida(concepto: string | null | undefined): string | null {
+  // ` *` y no `\s*`: el `\s` de JS y el de Postgres no son el mismo (un espacio duro casaba aquí y no en la guarda).
+  const m = /cuenta beneficiario: *([0-9]{10,})/i.exec(String(concepto ?? ''));
+  return m ? m[1] : null;
+}
+
+/**
+ * `[PGP.256]` Las cuentas que dice el destino de un pago: sus números de 10 dígitos o más, **sin lo que no es la cuenta**
+ * —el segmento `Ref …` (la referencia fija del catálogo, `[PGP.90]`, va en el texto como `· Ref N`) y el `(alias)`— y
+ * con los grupos de dígitos que separa un espacio o un guion, juntos (una CLABE tecleada «0721 8001 …»). Lo pidió la
+ * revisión independiente del 2026-12-08: una referencia o un teléfono de 10 dígitos contaban como cuenta, y si la cuenta
+ * real no se leía, la salida se declaraba «a otra cuenta» y la guarda de `[PGP.199]` dejaba de frenar. Medido ese día en
+ * prod: 6 de 931 pagos traen destino (los 6, una cuenta suelta) y 2 de 11 cuentas del catálogo tienen referencia de 10+.
+ * ⛔ Sin `?` en las expresiones: su gemela SQL (`sqlSalidaAOtraCuenta`) corre con los `?` de knex. Pura.
+ */
+export function cuentasDelDestino(destino: string | null | undefined): string[] {
+  const sinRuido = String(destino ?? '')
+    .replace(/(^|[^a-z])ref(erencia){0,1}([^a-z][^·(]*|$)/gi, '$1 ')
+    .replace(/\([^)]*\)/g, ' ');
+  // Los números tal como vienen Y los grupos juntos: juntar sólo AGREGA lecturas. Juntar a secas le pegaba a la cuenta
+  // el número que la sigue («0123456789 2 pagos» → 01234567892) y la dejaba de reconocer.
+  const juntos = sinRuido.replace(/([0-9])[ -]+([0-9])/g, '$1$2');
+  return `${sinRuido} | ${juntos}`.match(/[0-9]{10,}/g) ?? [];
+}
+
+/**
+ * `[PGP.256]` **Una salida a OTRA cuenta no es de este pago.** Caso que lo pidió (Francisco, 2026-12-08): el pago de
+ * GRUBERSA (CS006, $129,346.57, a su cuenta de 10 dígitos) se vio «Salió del banco» por un SPEI de BB 3660 del mismo día y
+ * el mismo importe al centavo que fue a COMERCIALIZADORA DULCERA DE ABASTOS (CC010, Banorte): con su gemelo de
+ * $39,264.33 suma $168,610.90 = las facturas F-198553 a F-198558 de CC010. El renglón se quedó sin acciones y el pago, sin
+ * salir. El banco dice a quién mandó el dinero; el pago dice a dónde debe ir: si los dos lo dicen y no coinciden, no casan.
+ * Coinciden si una cuenta del destino (`cuentasDelDestino`) está dentro de la cuenta del banco o al revés (una CLABE
+ * contiene el número de cuenta). ⛔ Si falta cualquiera de los dos, no se descarta nada: se queda la regla de importe y fecha.
+ * No reusa `clabeDeTexto` (`libs/contracts`): sólo saca una CLABE válida, y el caso que lo pidió es una cuenta de 10
+ * dígitos sin CLABE; además la regla vive también en SQL, y las dos tienen que decir lo mismo.
+ * NO MEDIDO: un pago a tarjeta de débito (16 dígitos) contra una CLABE del mismo dueño se vería «a otra cuenta»; medido el
+ * 2026-12-08, de 7 cruces salida-con-cuenta × pago por importe, 6 no tenían destino y 1 era este caso. Pura.
+ */
+export function salidaAOtraCuenta(destino: string | null | undefined, concepto: string | null | undefined): boolean {
+  const beneficiario = cuentaBeneficiariaDeSalida(concepto);
+  if (!beneficiario) return false;
+  const cuentas = cuentasDelDestino(destino);
+  if (!cuentas.length) return false;
+  return !cuentas.some((c) => beneficiario.includes(c) || c.includes(beneficiario));
+}
+
 export function casaConElPago(p: PagoPendiente, s: SalidaBanco): boolean {
-  return Math.abs(s.importe - p.importe) <= TOLERANCIA_BANCO && Math.abs(dias(p.dia, s.fecha)) <= VENTANA_BANCO_DIAS;
+  return Math.abs(s.importe - p.importe) <= TOLERANCIA_BANCO && Math.abs(dias(p.dia, s.fecha)) <= VENTANA_BANCO_DIAS
+    && !salidaAOtraCuenta(p.destino, s.concepto);
 }
 
 /**

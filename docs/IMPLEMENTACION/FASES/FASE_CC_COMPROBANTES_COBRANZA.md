@@ -776,3 +776,127 @@ migración en batch 1281). `CC.33` está sellado y en `main`; con el interruptor
 no estaba, así que el INSERT la violaba y **congeló el despliegue** (cuatro PRs sellados esperando). Lo
 corrigió otra sesión (`bcae544ac`) leyendo el CHECK con `pg_get_constraintdef` en vez de copiar la lista al
 código. **El defecto era mío**: no medí el dominio del tipo antes de insertar.
+
+---
+
+## CC.38 — Cobro CFDI desde el estado de cuenta, con un clic (ficha, 2026-12-10)
+
+> Edgar, 2026-12-10, después de medir qué parte del libro de bancos escribe la Suite (**49 % de los documentos y
+> 75 % del dinero** del 1 al 10 de diciembre; los traspasos al 100 %, los cobros CFDI al **0 %**): *«arma la ficha
+> de la propuesta con un clic»*. Es **grande** (escribe en Kepler): no se escribe código hasta que Edgar firme
+> D1–D5.
+>
+> ✅ **Edgar firmó D1–D5 el 2026-12-10, tal como se recomiendan** (*«firmo D1 a D5»*). D3 queda en manos de Crédito
+> y Cobranza: avisar a los clientes de crédito de la 01, 06 y 08 que depositen con su código como referencia.
+
+### Lo medido antes (prod, sólo lectura, 2026-12-10 · `system_identifier` 7688376744939610156)
+
+Los **270 cobros CFDI (`U-A-7`) del 1 al 10 de diciembre** —01: 95, 06: 82, 08: 93; **$5.1 M**, los 270 timbrados,
+**ninguno** de la Suite— contra lo que dice el estado de cuenta, tomando como testigo lo que tecleó la persona
+(cliente en `kdm1.c10`, facturas en `kdm5`):
+
+| | Cobros | |
+|---|---:|---|
+| Con su renglón en el banco (importe al centavo y fecha real del complemento, `kdfe33pagm1.c7`) | **257** | 13 sin renglón; 23 con más de un candidato por importe |
+| Llegan **en efectivo** (ventanilla, practicaja, cajero) | 169 | sin nombre de quien deposita |
+| … y traen el **código del cliente** (`C1234`) en la referencia | **36** | falló **1 de 37** (el código de otro cliente) |
+| Llegan **por transferencia** | 80 | el banco no trae el ordenante, salvo BBAJIO (nombre y RFC) |
+| Cliente reconocido sólo por «esta referencia ya la usó antes» | 74 | ⛔ apuntó al **cliente equivocado 12 veces**: no sirve sola |
+| La factura sale sola: **una** factura cuyo saldo es el importe, al centavo (`CC.31`, modo `exacta`) | **88** | cero errores |
+| «La más vieja primero, la última parcial» igual a lo que aplicó la persona | 49 | la persona escoge qué paga: no es regla |
+| **Cliente y factura a la vez, sin un error** | **49** | **18 %** de los cobros, ~$0.8 M |
+
+⛔⛔ **Lo que decide el diseño ya está medido en `CC.34`:** un cobro `U-A-7` que escribe la Suite **no se puede
+timbrar desde Kepler** («Versión CFDI: (vacío)»), porque Kepler escribe una **quinta tabla** al crear —la ficha
+del CFDI en `kdfe33m1`, con UUID y sellos vacíos— y la Suite no. Ese canario **nunca se corrió**. Sin timbre, un
+cobro deja la factura PPD abierta ante el SAT (`CC.22`): escribir sin poder timbrar no es un camino (`CC.26`).
+
+### La ficha
+
+```
+FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
+1. Acto:       registrar en Kepler, con un clic, el cobro CFDI de un depósito de cliente de crédito cuyo cliente
+               y factura ya salen del banco
+2. Quién:      Crédito y Cobranza (credito_cobranza, 2 personas; un mismo capturista teclea ~95 % de los U-A-7
+               de la 01, 06 y 08, unos 1,280 al mes), en computadora de oficina · Tesorería lo ve en el
+               Cuadre 3 vías con la marca «Suite»
+3. Cuándo:     uso diario, sin evento con gente a la vez; arranca después del canario de timbre (R0)
+4. Tamaño:     GRANDE — dos papeles · escribe dinero · cambia la cartera y el Cuadre que otras piezas leen ·
+               escribe en Kepler · no es evento (sin veda)
+5. Datos:      depósito = finance.bank_statement_lines (descarga del banco; liga 'banco:'||line_key) ·
+               cliente = código C#### en la referencia, o RFC del ordenante (BBAJIO), contra kdud.c2/c10 de
+               la MISMA sucursal (el maestro no está sincronizado entre bases) · factura = saldo vivo en
+               analytics.customer_receivables_current, sólo el cuadre `exacta` de CC.31 · importes CON
+               impuestos (la factura PPD lleva IVA; el cobro es el total) · fecha de pago = la del banco
+               (va al complemento) · testigo = lo que teclea la persona (kdm1.c10, kdm5)
+6. Heredado:   CC.31 elegirFacturasQueCuadran · CC.33 armador U-A-7, kepler-cobro-sink, idempotencia por
+               llave, verificación dentro de la transacción, interruptor 'cobro' (apagado 9/9), botón en
+               fichas-clientes · CC.34 (sin kdfe33m1 no timbra) · Cuadre 3 vías (kdm1.c67='SUITE') ·
+               pestañas de Bancos (Cobros de tarjeta, Efectivo de tienda) · recálculo de cartera al escribir ·
+               CC.36 y CC.37 (🧪): el escritor ya mueve kdc126 y asienta la póliza como Kepler
+               CHOQUES: CC.33 arranca de la ficha (collection_deposits); aquí arranca del renglón del banco →
+               la llave pasa a ser 'banco:'||line_key y, si el mismo depósito ya tiene ficha o cobro, no se
+               propone dos veces · un renglón tomado por otro escritor (terminal, traspaso, comisión) no es
+               cobro de cliente
+7. Decisiones: D1–D5 abajo · NO resuelve: el timbre (lo hace Kepler con el PAC) ni los 4 de cada 5 cobros sin
+               código o con varias facturas, que siguen a mano con la ayuda de CC.31
+8. Rebanadas:  R0 canario de timbre → R1 la pestaña en sombra → R2 el clic en una sucursal → R3 las otras dos
+9. Pruebas:    ver abajo; simulacro = R1 en sombra una semana contra lo que teclea la capturista
+```
+
+### Decisiones para Edgar
+
+| | Decisión | Recomendación |
+|---|---|---|
+| **D1** | **El clic sólo escribe si Kepler timbra lo que escribe la Suite.** | ⭐ Correr primero el canario de `CC.34`: la Suite escribe también la ficha del CFDI (`kdfe33m1`, UUID y sellos vacíos, como la deja Kepler) en **un cobro nuestro**, y la capturista lo timbra desde Kepler. Si timbra, sigue R2. Si no, CC.38 se queda en R1 (la Suite prepara y la persona captura en Kepler, `D-CC2`), que vale menos. |
+| **D2** | **Qué se propone para un clic.** | Sólo cliente por **código `C####` o RFC del ordenante** y sólo factura **`exacta`**. ⛔ Nunca por historia de referencias (12 errores) ni por combinación de facturas. Lo demás va a «A mano», con lo que sí se sabe. |
+| **D3** | **Pedir a los clientes de crédito que depositen o transfieran con su código como referencia** (como DEF1 con las tiendas). | Sí, en la 01, 06 y 08: es la palanca que sube del 18 % (ya lo hacen 36 por su cuenta). Es hacia afuera, con clientes: lo decide Edgar. |
+| **D4** | **Quién da el clic.** | Una llave nueva por el acto, «Registrar cobro CFDI desde el banco», repartida a `credito_cobranza` (ley 8). Ver la pestaña, con la llave de Bancos. |
+| **D5** | **Sucursal piloto.** | La **06**: menos volumen (82) y ahí se hicieron las pruebas de `CC.33`/`CC.34`. ⬜ NO MEDIDO: cuántos derivables tiene cada sucursal. |
+
+### Rebanadas (cada una recorre C0 → C4)
+
+| | Qué | Quién la usa primero | Sale cuando |
+|---|---|---|---|
+| **R0** | **Canario de timbre**: el armador de `CC.33` escribe además `kdfe33m1` al crear; ensayado en `BEGIN … ROLLBACK`; se escribe **un** cobro de prueba nuestro en la 06 y la capturista lo timbra en Kepler | Edgar y la capturista | Kepler lo timbra, o queda medido que no (y CC.38 se detiene en R1) |
+| **R1** | **La pestaña, sólo lectura**: Bancos › «Cobros de clientes». Por depósito: cliente propuesto y **por qué** (código o RFC), factura `exacta`, o «A mano» con su motivo | La capturista, **una semana en sombra**: compara la propuesta con lo que teclea | En la semana, 0 propuestas distintas de lo tecleado |
+| **R2** | **El clic**: «Registrar» por fila y «Registrar los N listos» con confirmación; interruptor de la 06; la fila dice «Falta timbrar en Kepler» hasta que `kdfe33m1` tenga UUID | La capturista de la 06 | Una semana sin cobros dobles ni facturas mal aplicadas |
+| **R3** | La 01 y la 08, y el aviso de un cobro de la Suite sin timbrar a las 48 h | Crédito y Tesorería | — |
+
+### Pruebas (antes de que lo use una persona)
+
+- **La propuesta es una función pura** con el testigo de diciembre: los **49** deben salir iguales a lo tecleado;
+  los **12** de historia que apuntaban a otro cliente **no** deben proponerse (prueba negativa), ni el código
+  `C####` de otro cliente.
+- **La escritura corre contra base real** (`BEGIN … ROLLBACK`) en cada sucursal, con el rol de la app y lo que
+  manda la pantalla (ley 6).
+- **El doble clic y el reintento no duplican**: la llave es el renglón del banco.
+- **Un depósito que la persona capturó a mano antes del clic no se escribe**: se relee Kepler dentro de la
+  transacción.
+- **El cobro sin timbre se ve**: en la fila y en el Cuadre, nunca como «listo».
+
+### La pantalla (tipo `bandeja`)
+
+1. **Ve, en orden:** los depósitos listos para un clic (cliente y factura claros), luego los que esperan a mano con
+   su motivo, y los registrados que falta timbrar.
+2. **No ve:** depósitos de tienda, de terminal, traspasos ni comisiones (son de otras pestañas); los ya capturados
+   quedan a un clic, con su conteo.
+3. **Alcance:** buscable por cliente, importe o fecha; desde la fila se abren la factura y el renglón del banco.
+4. **Ligas:** viene del estado de cuenta; va al cobro `U-A-7` de Kepler y a su complemento; el Cuadre 3 vías lo
+   muestra con la marca «Suite».
+5. **Le toca:** sí, en Bancos (arranca del banco), junto a «Cobros de tarjeta»; la bandeja de fichas de Cobranza
+   sigue para lo que llega con ficha.
+
+### R0 — el primer cobro con ficha de CFDI, escrito (2026-12-10)
+
+- **Ensayo con `ROLLBACK`, verde al tercer intento.** El código de `CC.35` nunca había corrido y traía dos defectos,
+  arreglados en `12ede55e4`: la guarda de nombres de tabla no aceptaba los 9 caracteres de `_kdfe33m10`, y el control
+  del ensayo contaba en `kdfe33m1` el CFDI de cualquier tipo de documento (dio falsa alarma con dos facturas). Antes,
+  con autorización explícita de Edgar, se dio a `kepler_push` `SELECT, INSERT` sobre `md.kdfe33m1` **sólo en la 08**
+  (`ops/prod/kepler-grants/cc35_ficha_cfdi_cobro.sql`; sin `UPDATE` ni `DELETE`).
+- **Escrito de verdad** con `ops/prod/ensayo-cobro-kepler/escribir-ficha.ts` (el adaptador de producción, que
+  confirma): **08/U-A-7/0000667**, un depósito del 8-dic que traía el código del cliente y cuadra al centavo con una
+  factura, que quedó saldada. Póliza de ingreso cuadrada, contador del folio avanzado, ficha de CFDI **creada sin
+  timbrar**. Testigo en conexión nueva: una fila en `kdm1`, una en `kdfe33m1`. Referencia `SUITE-R0-C2023-1049`.
+- **Falta lo que R0 vino a contestar:** que la capturista de la 08 lo timbre desde Recepción de pagos SAT y que la
+  ficha reciba su UUID. Si Kepler no lo timbra, se borra con el procedimiento de `CC.34` y la persona lo captura a mano.

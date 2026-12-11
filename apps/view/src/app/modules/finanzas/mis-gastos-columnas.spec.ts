@@ -216,3 +216,40 @@ describe('[GX.97] situacionDe', () => {
     expect(situacionDe({})).toBeNull();
   });
 });
+
+/**
+ * `[PGP.122.23]` La cancelación de la solicitud en la lista. La cancelada se reconoce por el PREFIJO del motivo (lo escriben
+ * la Suite y la F3), no por `kepler_request_status`: un rechazo normal también lo pone en `cancelled`, y llamarlo
+ * «cancelada» le quitaría a quien lo pidió el «Captúralo de nuevo».
+ */
+describe('[PGP.122.23] situacionDe: la solicitud cancelada y la pedida', () => {
+  it('cancelada: cerrada, con su motivo y sin «Captúralo de nuevo»', () => {
+    expect(situacionDe({ status: 'rechazada', motivo_rechazo: 'Cancelada por quien la pidió: el viaje se canceló' })).toEqual({
+      aQuien: 'cerrado', etapaNombre: 'Solicitud', mal: false, texto: 'Cancelada: el viaje se canceló',
+    });
+    expect(situacionDe({ status: 'rechazada', motivo_rechazo: 'Cancelada en Kepler desde la Suite: duplicada' })?.texto)
+      .toBe('Cancelada: duplicada');
+  });
+
+  it('el motivo que manda el servidor gana sobre el del texto', () => {
+    expect(situacionDe({
+      status: 'rechazada', motivo_rechazo: 'Cancelada por quien la pidió: x',
+      cancelacion: { camino: null, porque_no: null, aviso: null, pedida: null, negada: null,
+        cancelada: { motivo: 'el viaje se canceló', at: null, automatica: true, autorizo: null } },
+    })?.texto).toBe('Cancelada: el viaje se canceló');
+  });
+
+  it('⛔ un rechazo normal sigue siendo «te lo devolvieron», aunque Kepler la marque cancelada', () => {
+    const s = situacionDe({ status: 'rechazada', motivo_rechazo: 'Falta la factura', kepler_request_status: 'cancelled' } as never);
+    expect(s?.aQuien).toBe('tu');
+    expect(s?.texto).toContain('Captúralo de nuevo');
+  });
+
+  it('pedida: espera a quien autoriza y conserva su etapa', () => {
+    const cancelacion = { camino: null, porque_no: null, aviso: null, negada: null, cancelada: null,
+      pedida: { id: 'a1', motivo: 'x', at: '2026-12-08T16:00:00Z' } };
+    expect(situacionDe({ status: 'aprobada', cancelacion })).toEqual({
+      aQuien: 'finanzas', etapaNombre: 'Pendiente de comprobación', mal: false, texto: 'Pediste cancelarla: espera que la autoricen',
+    });
+  });
+});

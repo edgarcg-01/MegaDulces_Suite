@@ -1,7 +1,7 @@
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Knex } from 'knex';
-import { KNEX_NEW_DB, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import { KNEX_NEW_DB, latirApagado, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { diaMxDeInstante } from '@megadulces/contracts';
 import { CaosIngresoReconService, conciliadorEncendido } from './caos-ingreso-recon.service';
 import { atribuirDeposito } from './caos-deposito-grano';
@@ -88,9 +88,11 @@ export class CaosIngresoCronService {
     let pendientes = 0;
     let motivo: string | null = null;
     /**
-     * ⛔ `[LE.0.0]` Con el reparto apagado (default) no se reparte NI se late: un latido «ok» de un
-     * carril que no corrió diría que la atribución está al día. El sensor ve el latido viejo y lo
-     * dice, que es la verdad. El grano de abajo sí sigue: sólo lee el `ref` y lo usará LE.1.2.
+     * ⛔ `[LE.0.0]` Con el reparto apagado (default) no se reparte NI se late «ok»: un latido «ok» de
+     * un carril que no corrió diría que la atribución está al día. El grano de abajo sí sigue: sólo
+     * lee el `ref` y lo usará LE.1.2.
+     * `[OPS.LAT.1]` Pero sí se DICE que está apagado (`latirApagado`, gris en el tablero): callar lo
+     * dejaba en CRÍTICO desde el 27-oct, un rojo que no significaba nada.
      */
     const encendido = conciliadorEncendido();
 
@@ -128,6 +130,13 @@ export class CaosIngresoCronService {
 
     if (!encendido) {
       this.logger.warn(`[LE.0.0] reparto de depósitos APAGADO (CAOS_INGRESO_CONCILIAR≠on): no se atribuye nada · grano ${granos}`);
+      await latirApagado(this.knex, {
+        jobKey: 'caos_ingreso_conciliar',
+        label: 'Atribución del efectivo de la caja fuerte a cobros de Kepler',
+        tenantId: MEGA,
+        motivo: `el reparto de depósitos está apagado (CAOS_INGRESO_CONCILIAR≠on, [LE.0.0]); el grano sí corre: ${granos} clasificado(s)${motivo ? ` · grano: ${motivo}` : ''}`,
+        host: 'worker',
+      });
       return { cubiertos: 0, pendientes: 0, motivo: 'apagado' };
     }
     await this.latir(cubiertos, pendientes, Date.now() - t0, motivo, granos);

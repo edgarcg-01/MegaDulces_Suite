@@ -18,6 +18,8 @@ import {
   type DisponibilidadDeLaSolicitud, type DuplicadoProbable, type EstadoKeplerDeLaSolicitud, type LecturaDelComprobante,
   type PrecargaDeLaSolicitud, type SolicitudGastoCreada, type DetalleDeLaSolicitud, type SucursalesAbiertasDeLaSolicitud,
   type SolicitudKeplerCancelada, type CancelacionDeSolicitudDisponible,
+  anoDelProyecto, proyectoDeOtroAno, basesSinPresupuestoSiguiente, marcarProyectosDelAno, MAX_RENGLONES, warehouseName,
+  type CorregirProyectoDto, type ProyectoCorregido, type ProyectoSugerido, type ProyectosParaCorregir,
 } from '@megadulces/contracts';
 import { textoDelFrenoDelRegistro } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
@@ -139,6 +141,13 @@ export interface ResultadoDelCiclo {
   sin_vale_en_kepler: number;
   /** R1: sucursales abiertas con el contador de folios atrasado. */
   contadores_atrasados: string[];
+  /**
+   * `[PGP.122.24]` Firmadas, sin folio, que la Suite no pudo escribir (`rejected_by_kepler` o `stuck`): esperan a que una
+   * persona las corrija y reintente. *Antes no sonaban: los 2 vales del 5 y el 8 de diciembre no avisaron a nadie.*
+   */
+  frenadas?: number;
+  /** `[PGP.122.24]` En diciembre: bases abiertas sin ningún presupuesto del año siguiente (el 1 de enero no se podría pedir). */
+  sin_presupuesto_siguiente?: string[];
 }
 
 /**
@@ -194,8 +203,9 @@ export class SolicitudGastoService {
       const conceptos = (await trx.raw(
         `SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS codigo, btrim(c2) AS nombre, btrim(coalesce(c3, '')) AS cuenta
            FROM kepler_ods.kdco WHERE sucursal = ? AND btrim(c1) <> '' ORDER BY btrim(c1), c2`, [s])).rows as Array<{ codigo: string; nombre: string; cuenta: string }>;
-      const proyectos = (await trx.raw(`SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS codigo, btrim(c2) AS nombre FROM kepler_ods.kdcp WHERE sucursal = ? ORDER BY btrim(c1)`, [s])).rows;
-      const departamentos = (await trx.raw(`SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS codigo, btrim(c2) AS nombre FROM kepler_ods.kdc3 WHERE sucursal = ? ORDER BY btrim(c1)`, [s])).rows;
+      // [PGP.122.24] Cada proyecto dice si es de otro año que HOY (la fecha con la que se pide): la pantalla lo deshabilita.
+      const proyectos = marcarProyectosDelAno(await this.proyectosDelCatalogo(trx, s), todayMx());
+      const departamentos = await this.departamentosDelCatalogo(trx, s);
       const cedis = await this.cuentasDeCedis(trx, s);
       const grupos = await this.gruposDeActivo(trx, s);
       return {
@@ -535,13 +545,21 @@ export class SolicitudGastoService {
       const lineas = await trx('finance.expense_proof_lines').where({ proof_id: limpio }).orderBy('line_no').select(
         'line_no', 'concept_code', 'concept_name', 'account', 'project_code', 'department_code', trx.raw('amount::float8 AS amount'),
         ...(conActivo ? ['asset_description', 'asset_quantity', 'asset_location'] : []));
+      // [PGP.122.24] Quien firma ve ANTES qué renglón la Suite no podría escribir, y el presupuesto que usa ese departamento.
+      const otroAno = new Map((lineas as Array<Record<string, unknown>>).map((l): [number, string | null] => [Number(l['line_no']), proyectoDeOtroAno(l['project_code'], v.requested_on)]));
+      const deptosMal = [...new Set((lineas as Array<Record<string, unknown>>).filter((l) => otroAno.get(Number(l['line_no']))).map((l) => String(l['department_code'])))];
+      const sugeridos = deptosMal.length && v.requested_on ? await this.proyectosQueUsan(trx, String(v.sucursal), deptosMal, Number(String(v.requested_on).slice(0, 4))) : new Map<string, ProyectoSugerido>();
       return {
         id: String(v.id), sucursal: String(v.sucursal), acreedor: { clave: String(v.creditor_code ?? ''), nombre: v.proveedor ?? null },
-        renglones: (lineas as Array<Record<string, unknown>>).map((l) => ({
-          linea: Number(l['line_no']), concepto: String(l['concept_code']), nombre: (l['concept_name'] as string | null) ?? null,
-          cuenta: (l['account'] as string | null) ?? null, proyecto: String(l['project_code']), departamento: String(l['department_code']), importe: Number(l['amount']),
-          ...(conActivo ? { activo: l['asset_description'] ? { descripcion: String(l['asset_description']), cantidad: Number(l['asset_quantity']), lugar: (l['asset_location'] as string | null) ?? null } : null } : {}),
-        })),
+        renglones: (lineas as Array<Record<string, unknown>>).map((l) => {
+          const mal = otroAno.get(Number(l['line_no'])) ?? null;
+          return {
+            linea: Number(l['line_no']), concepto: String(l['concept_code']), nombre: (l['concept_name'] as string | null) ?? null,
+            cuenta: (l['account'] as string | null) ?? null, proyecto: String(l['project_code']), departamento: String(l['department_code']), importe: Number(l['amount']),
+            ...(conActivo ? { activo: l['asset_description'] ? { descripcion: String(l['asset_description']), cantidad: Number(l['asset_quantity']), lugar: (l['asset_location'] as string | null) ?? null } : null } : {}),
+            ...(mal ? { proyecto_de_otro_ano: mal, proyecto_sugerido: sugeridos.get(String(l['department_code'])) ?? null } : {}),
+          };
+        }),
         iva: Number(v.iva ?? 0), total: Number(v.total ?? 0),
         documento: { tipo: v.document_type ?? null, folio: v.document_folio ?? null, fecha: v.document_date ?? null, uuid: v.cfdi_uuid ?? null },
         fecha_solicitud: v.requested_on ?? null,
@@ -553,6 +571,157 @@ export class SolicitudGastoService {
           : {}),
       };
     });
+  }
+
+  private async proyectosDelCatalogo(trx: Trx, s: string): Promise<Array<{ codigo: string; nombre: string }>> {
+    return (await trx.raw(`SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS codigo, btrim(c2) AS nombre FROM kepler_ods.kdcp WHERE sucursal = ? ORDER BY btrim(c1)`, [s])).rows;
+  }
+
+  private async departamentosDelCatalogo(trx: Trx, s: string): Promise<Array<{ codigo: string; nombre: string }>> {
+    return (await trx.raw(`SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS codigo, btrim(c2) AS nombre FROM kepler_ods.kdc3 WHERE sucursal = ? ORDER BY btrim(c1)`, [s])).rows;
+  }
+
+  /**
+   * `[PGP.122.24]` **Lo que ofrece «Corregir proyecto»**: los proyectos y departamentos de la sucursal de ESA solicitud,
+   * marcados contra SU fecha (la regla con la que `corregirProyecto` la juzga). Lo pide quien autoriza gastos: sin
+   * `base()`, que es el alcance de quien PIDE y le respondería «No puedes pedir gastos en…» (lo encontró la revisión
+   * independiente antes del PR). Y contra su fecha, no hoy: una solicitud de diciembre corregida en enero sólo acepta lo de
+   * diciembre, y marcar contra hoy deshabilitaría justo eso.
+   */
+  async proyectosParaCorregir(id: string): Promise<ProyectosParaCorregir> {
+    const limpio = String(id ?? '').trim().toLowerCase();
+    if (!UUID.test(limpio)) throw new BadRequestException('Vale inválido');
+    return this.tk.run(async (trx) => {
+      const v = await trx('finance.expense_proofs').where({ id: limpio }).first('origen', 'sucursal', trx.raw(`to_char(requested_on, 'YYYY-MM-DD') AS requested_on`)) as
+        { origen: string; sucursal: string | null; requested_on: string | null } | undefined;
+      if (!v || v.origen !== 'solicitud') throw new NotFoundException('No es una solicitud nacida en la Suite');
+      const s = this.sucursal(v.sucursal);
+      const fecha = v.requested_on ?? todayMx();
+      return { sucursal: s, fecha_solicitud: fecha, proyectos: marcarProyectosDelAno(await this.proyectosDelCatalogo(trx, s), fecha), departamentos: await this.departamentosDelCatalogo(trx, s) };
+    });
+  }
+
+  /**
+   * `[PGP.122.24]` **El presupuesto del año que usa cada departamento**, medido en Kepler: entre las X-A-15 vivas de ESA
+   * sucursal de los últimos 90 días, el proyecto del año `ano` con más renglones de ese departamento, y de cuántos.
+   * *Así se eligió el arreglo de los 2 vales del 8-dic: `1-01-44-00` usa `1-44-26-02` en 44 de 47 renglones.* Una
+   * propuesta con su evidencia, nunca una decisión. Lo que no se pudo leer no propone nada (mapa vacío).
+   */
+  private async proyectosQueUsan(trx: Trx, sucursal: string, deptos: string[], ano: number): Promise<Map<string, ProyectoSugerido>> {
+    const out = new Map<string, ProyectoSugerido>();
+    if (!deptos.length || !Number.isFinite(ano)) return out;
+    try {
+      // En su SAVEPOINT: una lectura del ODS que falle no aborta la transacción de la petición (GOTCHAS §2).
+      const filas = await (trx as Knex.Transaction).transaction(async (sp) => ((await sp.raw(
+        `SELECT btrim(l.c16) AS depto, btrim(l.c13) AS proyecto, count(*)::int AS n
+           FROM kepler_ods.kdm6 l
+           JOIN kepler_ods.kdm1 h ON h.sucursal = l.sucursal AND h.c1 = l.c1 AND h.c2 = l.c2 AND h.c3 = l.c3 AND h.c4 = l.c4 AND h.c5 = l.c5 AND h.c6 = l.c6
+          WHERE l.sucursal = ? AND l.c1 = l.sucursal AND l.c2 = 'X' AND l.c3 = 'A' AND l.c4 = 15 AND l.c5 = 1
+            AND h.c43 <> 'C' AND h.c9 >= current_date - 90 AND btrim(l.c16) = ANY(?::text[])
+          GROUP BY 1, 2`, [sucursal, deptos])) as { rows: Array<{ depto: string; proyecto: string; n: number }> }).rows);
+      const nombres = new Map<string, string>(((await (trx as Knex.Transaction).transaction(async (sp) => ((await sp.raw(
+        `SELECT DISTINCT ON (btrim(c1)) btrim(c1) AS c, btrim(c2) AS nombre FROM kepler_ods.kdcp WHERE sucursal = ? AND btrim(c1) = ANY(?::text[]) ORDER BY btrim(c1)`,
+        [sucursal, [...new Set(filas.map((f) => f.proyecto))]])) as { rows: Array<{ c: string; nombre: string }> }).rows)))
+        .map((r): [string, string] => [r.c, r.nombre]));
+      for (const d of deptos) {
+        const delDepto = filas.filter((f) => f.depto === d);
+        const de = delDepto.reduce((t, f) => t + Number(f.n), 0);
+        // Sólo un proyecto que exista hoy en el catálogo de la sucursal y sea del año: nunca se sugiere lo que la regla frenaría.
+        const mejor = delDepto.filter((f) => anoDelProyecto(f.proyecto, ano) === ano && nombres.has(f.proyecto)).sort((a, b) => b.n - a.n || a.proyecto.localeCompare(b.proyecto))[0];
+        if (mejor) out.set(d, { codigo: mejor.proyecto, nombre: nombres.get(mejor.proyecto) ?? null, usos: Number(mejor.n), de });
+      }
+    } catch (e) {
+      this.logger.warn(`[PGP.122.24] no se pudo medir qué presupuesto usan ${deptos.join(', ')} en ${sucursal}: ${(e as Error).message}`);
+    }
+    return out;
+  }
+
+  /**
+   * `[PGP.122.24]` **Corrige el proyecto de una solicitud de la Suite que no llegó a Kepler, y la reintenta.**
+   *
+   * Nace de los 2 vales del 8-dic: la Suite frenó su X-A-15 al firmar por un proyecto de 2025, el aviso decía «cuando se
+   * corrija, usa Reintentar en Kepler» y ninguna pantalla dejaba corregirlo (reintentar volvía a caer). Sólo el PROYECTO:
+   * el concepto, el departamento y el importe son lo que se firmó. Candados: el vale nació en la Suite, Kepler todavía no
+   * tiene su solicitud (sin folio; ni escribiéndose ni en duda), el proyecto nuevo está en el catálogo de esa sucursal y es
+   * del año de la solicitud. Se puede ANTES de firmar (quien firma lo ve en el detalle) y después; si ya está firmada, se
+   * reintenta en el acto. Cada cambio queda en `capture_meta.correcciones` (quién, cuándo, antes y después).
+   */
+  async corregirProyecto(id: string, dto: CorregirProyectoDto, actor: string): Promise<ProyectoCorregido> {
+    const limpio = String(id ?? '').trim().toLowerCase();
+    if (!UUID.test(limpio)) throw new BadRequestException('Vale inválido');
+    const pedidos = Array.isArray(dto?.cambios) ? dto.cambios : [];
+    if (!pedidos.length) throw new BadRequestException('Di qué renglón cambia y a qué proyecto');
+    if (pedidos.length > MAX_RENGLONES) throw new BadRequestException(`Son ${pedidos.length} cambios: una solicitud tiene hasta ${MAX_RENGLONES} renglones`);
+    const cambios = pedidos.map((c) => ({ renglon: Number(c?.renglon), proyecto: String(c?.proyecto ?? '').trim() }));
+    for (const c of cambios) {
+      if (!Number.isInteger(c.renglon) || c.renglon < 1) throw new BadRequestException(`Renglón inválido «${c.renglon}»`);
+      if (!/^[^'"\\]{1,10}$/.test(c.proyecto)) throw new BadRequestException(`Proyecto inválido «${c.proyecto}» (1 a 10 caracteres)`);
+    }
+    if (new Set(cambios.map((c) => c.renglon)).size !== cambios.length) throw new BadRequestException('Un renglón viene dos veces');
+
+    const r = await this.tk.run(async (trx) => {
+      const v = await trx('finance.expense_proofs').where({ id: limpio }).forUpdate().first(
+        'id', 'status', 'origen', 'sucursal', 'folio_solicitud', 'kepler_request_status', trx.raw(`to_char(requested_on, 'YYYY-MM-DD') AS requested_on`)) as
+        { id: string; status: string; origen: string; sucursal: string | null; folio_solicitud: string | null; kepler_request_status: string | null; requested_on: string | null } | undefined;
+      if (!v) throw new NotFoundException('No existe ese vale');
+      if (v.origen !== 'solicitud') throw new ConflictException('Este vale no nació en la Suite: su solicitud se corrige en Kepler');
+      if (v.status === 'rechazada') throw new ConflictException('El vale está rechazado: no se escribe en Kepler');
+      if (String(v.folio_solicitud ?? '').trim() || !['pending', 'retry', 'stuck', 'rejected_by_kepler'].includes(String(v.kepler_request_status))) {
+        throw new ConflictException(String(v.kepler_request_status) === 'writing' || String(v.kepler_request_status) === 'in_doubt'
+          ? 'La solicitud se está escribiendo en Kepler: espera unos minutos'
+          : 'Kepler ya tiene esta solicitud: su proyecto se cambia en Kepler');
+      }
+      const s = this.sucursal(v.sucursal);
+      const lineas = (await trx('finance.expense_proof_lines').where({ proof_id: limpio }).whereIn('line_no', cambios.map((c) => c.renglon))
+        .forUpdate().select('id', 'line_no', 'project_code')) as Array<{ id: string; line_no: number; project_code: string }>;
+      const enCatalogo = new Set(((await trx.raw(`SELECT DISTINCT btrim(c1) AS c FROM kepler_ods.kdcp WHERE sucursal = ? AND btrim(c1) = ANY(?::text[])`,
+        [s, cambios.map((c) => c.proyecto)])).rows as Array<{ c: string }>).map((x) => x.c));
+      const no: string[] = [];
+      const hechos: ProyectoCorregido['cambios'] = [];
+      for (const c of cambios) {
+        const l = lineas.find((x) => Number(x.line_no) === c.renglon);
+        if (!l) { no.push(`La solicitud no tiene renglón ${c.renglon}`); continue; }
+        if (String(l.project_code).trim() === c.proyecto) { no.push(`El renglón ${c.renglon} ya trae ${c.proyecto}`); continue; }
+        if (!enCatalogo.has(c.proyecto)) { no.push(`El proyecto ${c.proyecto} no está en el catálogo de ${warehouseName(s)}`); continue; }
+        const otro = proyectoDeOtroAno(c.proyecto, v.requested_on);
+        if (otro) { no.push(`Renglón ${c.renglon}: ${otro}`); continue; }
+        hechos.push({ renglon: c.renglon, antes: String(l.project_code).trim(), despues: c.proyecto });
+      }
+      if (no.length) throw new BadRequestException(no.join('; '));
+      const ahora = new Date().toISOString();
+      for (const h of hechos) {
+        const l = lineas.find((x) => Number(x.line_no) === h.renglon)!;
+        await trx('finance.expense_proof_lines').where({ id: l.id, project_code: l.project_code }).update({ project_code: h.despues, updated_by: actor || null, updated_at: trx.fn.now() });
+      }
+      const huella = hechos.map((h) => ({ renglon: h.renglon, campo: 'proyecto', antes: h.antes, despues: h.despues, por: actor || null, en: ahora }));
+      // Firmada y frenada: vuelve a «retry» para que el ciclo la tome aunque el reintento de abajo no llegue a Kepler
+      // (interruptor apagado, servidor caído). Dejarla en rejected_by_kepler la sacaba del ciclo y volvía a ofrecer
+      // «Corregir proyecto» sin nada que corregir (lo encontró la revisión independiente antes del PR).
+      const reabre = FIRMADAS.includes(v.status) && ['stuck', 'rejected_by_kepler'].includes(String(v.kepler_request_status));
+      await trx('finance.expense_proofs').where({ id: limpio }).update({
+        ...(reabre ? { kepler_request_status: 'retry', kepler_request_next_at: null } : {}),
+        capture_meta: trx.raw(`jsonb_set(coalesce(capture_meta, '{}'::jsonb), '{correcciones}', coalesce(capture_meta -> 'correcciones', '[]'::jsonb) || ?::jsonb)`, [JSON.stringify(huella)]),
+        kepler_request_note: `Proyecto corregido por ${actor || 'alguien'}: ${hechos.map((h) => `renglón ${h.renglon} ${h.antes} → ${h.despues}`).join('; ')}`.slice(0, 500),
+        updated_at: trx.fn.now(),
+      });
+      return { firmada: FIRMADAS.includes(v.status), hechos, sucursal: s };
+    });
+    this.logger.log(`[PGP.122.24] vale ${limpio} (${r.sucursal}): ${actor} corrigió ${r.hechos.map((h) => `renglón ${h.renglon} ${h.antes} → ${h.despues}`).join('; ')}`);
+    // Firmada: se reintenta ya. Sin firmar: espera la firma. La corrección YA quedó guardada: si el intento truena, no se
+    // dice «no se pudo corregir» (reintentar daría «ya trae ese proyecto»), se dice cómo quedó su escritura.
+    let kepler: EstadoKeplerDeLaSolicitud | null = null;
+    if (r.firmada) {
+      try {
+        kepler = await this.reintentar(limpio, actor);
+      } catch (e) {
+        this.logger.warn(`[PGP.122.24] vale ${limpio}: el proyecto quedó corregido y el intento en Kepler tronó: ${(e as Error)?.message ?? e}`);
+        const fila = await this.tk.run(async (trx) => trx('finance.expense_proofs').where({ id: limpio })
+          .first('id', 'folio_solicitud', 'kepler_request_status', 'kepler_request_note', 'kepler_request_attempts', 'kepler_request_next_at')).catch(() => undefined);
+        kepler = fila ? { ...this.estadoDe(fila as FilaEstadoKepler), nota: 'El proyecto quedó corregido, pero el intento en Kepler falló: la Suite lo reintenta sola' }
+          : { id: limpio, status: 'retry', folio: null, nota: 'El proyecto quedó corregido, pero el intento en Kepler falló: la Suite lo reintenta sola', intentos: 0, siguiente: null };
+      }
+    }
+    return { id: limpio, cambios: r.hechos, kepler };
   }
 
   // ── La Suite llena: lo que sale de la foto del comprobante ───────────────────────────────────
@@ -1316,6 +1485,25 @@ export class SolicitudGastoService {
         if (!k.ok) { fallas.push(`Contador de folios de Kepler ${s}: no se pudo revisar — ${k.motivo}`); continue; }
         if (k.atrasado) { m.contadores_atrasados.push(s); fallas.push(`El contador de folios de la solicitud de gasto en Kepler ${s} está ATRASADO (sqliov.c4 = ${k.contador}, último folio ${k.maximo}): la próxima captura a mano chocaría`); }
       }
+      // [PGP.122.24] Lo firmado que la Suite no pudo escribir espera a una persona: suena hasta que se corrige.
+      m.frenadas = Number((await run(async (trx) => trx('finance.expense_proofs')
+        .where({ tenant_id: MEGA, origen: 'solicitud' }).whereIn('status', FIRMADAS).whereNull('folio_solicitud')
+        .whereIn('kepler_request_status', ['rejected_by_kepler', 'stuck']).count<{ n: string }[]>('* as n')))[0]?.n ?? 0);
+      if (m.frenadas) fallas.push(`${m.frenadas} solicitud(es) firmadas que la Suite no pudo escribir en Kepler (rechazadas o atoradas): se corrigen y se reintentan en Aprobación › Esperan a Kepler`);
+      // [PGP.122.24] El cambio de año: en diciembre, cada base abierta necesita presupuestos del año siguiente, o desde el
+      // 1 de enero no se podrá pedir con ninguno (la regla del año los marca a todos). *Medido el 2026-12-08: 0 de 2027
+      // en las 9 bases.*
+      const hoy = todayMx();
+      if (hoy.slice(5, 7) === '12' && abiertas.length) {
+        const codigos = (await run(async (trx) => opcional(trx, (sp) => sp('kepler_ods.kdcp').whereIn('sucursal', abiertas)
+          .select<{ sucursal: string; c1: string }[]>('sucursal', sp.raw('btrim(c1) AS c1')), [] as { sucursal: string; c1: string }[])));
+        const faltan = basesSinPresupuestoSiguiente(hoy, abiertas, codigos);
+        if (!faltan) fallas.push('No se pudo leer el catálogo de presupuestos (kdcp) de las bases abiertas: no se sabe si ya tienen los del año siguiente');
+        m.sin_presupuesto_siguiente = faltan?.bases ?? [];
+        if (faltan?.bases.length) {
+          fallas.push(`Sin presupuestos de ${faltan.ano} en Kepler ${faltan.bases.join(', ')}: desde el 1 de enero la Suite no dejará pedir gastos con los de ${faltan.ano - 1} (los da de alta Contabilidad en cada base)`);
+        }
+      }
 
       // Las alarmas SUENAN: con fallas, el latido sale en rojo en db-health (antes quedaba en verde).
       if (m.sin_ver_30min) fallas.push(`${m.sin_ver_30min} solicitud(es) escritas en Kepler hace más de 30 min no aparecen en el ODS: revisar la ingesta o la escritura`);
@@ -1331,6 +1519,7 @@ export class SolicitudGastoService {
         durationMs: Date.now() - t0, rowsAffected: m.intentados + m.vistos_en_ods + m.huerfanos + m.canceladas_en_kepler, fallas,
         note: `${m.intentados} intentadas · ${m.vistos_en_ods} vistas en el ODS · ${m.huerfanos} huérfanas · ${m.sin_ver_30min} sin ver tras 30 min · ${m.en_duda} en duda`
           + ` · ${m.canceladas_en_kepler} canceladas en Kepler (${m.canceladas_firmadas} con el vale firmado) · ${m.sin_vale_en_kepler} sin vale · ${m.contadores_atrasados.length} contadores atrasados`
+          + ` · ${m.frenadas ?? 0} firmadas sin escribir`
           + ` · árbitro: ${m.vistos_en_ods + m.canceladas_en_kepler} las encontró el ciclo y no el aviso`,
         ceroEsOk: 'sin solicitudes firmadas esperando a Kepler: la escritura sigue apagada o ya se escribió todo',
       }).catch(() => undefined);

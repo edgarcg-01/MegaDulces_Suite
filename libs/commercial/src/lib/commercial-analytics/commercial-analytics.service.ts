@@ -346,6 +346,35 @@ const VECINAL_CASA_SQL = `
    GROUP BY route_no, warehouse_code
    ORDER BY route_no, sum(revenue) DESC NULLS LAST, warehouse_code`;
 
+// Una asignación por ruta. Si Wincaja declara dos sucursales madre, se conserva la venta sin asignarla dos veces.
+const ROUTE_DASHBOARD_HOMES = `
+  vecinal_home AS (${VECINAL_CASA_SQL}),
+  direct_home AS (
+    SELECT b.source_branch AS route_no,
+           CASE WHEN count(DISTINCT COALESCE(p.kepler_code, p.warehouse_code)) = 1
+                THEN min(COALESCE(p.kepler_code, p.warehouse_code)) END AS warehouse_code
+      FROM wincaja.branches b LEFT JOIN wincaja.branches p
+        ON p.tenant_id = b.tenant_id AND p.source_branch = b.parent_branch
+     WHERE b.tenant_id = ? AND b.is_route
+     GROUP BY b.source_branch
+  )`;
+
+function routeDashboardScope(tenantId: string, options: SalesByRouteDashboardScope) {
+  if (options.channel && !['rd', 'vecinal'].includes(options.channel)) {
+    throw new BadRequestException('Elige un canal de venta válido');
+  }
+  return {
+    joins: `LEFT JOIN vecinal_home v ON v.route_no = d.route_code AND d.channel = 'vecinal'
+            LEFT JOIN direct_home h ON h.route_no = d.route_code
+            LEFT JOIN commercial.warehouses w ON w.tenant_id = d.tenant_id
+              AND w.code = COALESCE(v.warehouse_code, h.warehouse_code) AND w.deleted_at IS NULL`,
+    where: `WHERE d.tenant_id = ?${options.channel ? ' AND d.channel = ?' : ''}`
+      + `${options.warehouse_code ? " AND COALESCE(w.code, 'unassigned') = ?" : ''}`
+      + `${options.route_code ? " AND 'WIN-' || d.route_code = ?" : ''}`,
+    bindings: [tenantId, options.channel, options.warehouse_code, options.route_code].filter((value): value is string => !!value),
+  };
+}
+
 /**
  * `[RD.10]` Una ruta en el cuadre de inventario. **Las dos columnas cierran**:
  * `carga_* − (cogs_costo | venta_cliente) − inventario_* = 0`, y `delta_*` lo lleva a pantalla.
@@ -695,6 +724,12 @@ export interface RouteInventoryReport {
   declara: { sin_ancla: string; costo: string; faltante: string; fuera_de_alcance: string };
 }
 
+export interface SalesByRouteDashboardScope {
+  channel?: string;
+  warehouse_code?: string;
+  route_code?: string;
+}
+
 export interface SalesByRouteDashboard {
   /**
    * Serie diaria REAL (una fila por dia del periodo), de `analytics.mv_rd_route_daily_200d`.
@@ -718,7 +753,8 @@ export interface SalesByRouteDashboard {
     /** Sin impuesto. La otra base, para poder cuadrar contra reportes que publican el neto. */
     subtotal: number;
     lines: number; tickets: number;
-    cost: number | null; revenue_with_cost: number;
+    channel: 'rd' | 'vecinal';
+    cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
   }>;
   /**
    * El hueco del COSTO, DECLARADO en vez de rellenado. `revenue_with_cost` es el denominador
@@ -728,7 +764,9 @@ export interface SalesByRouteDashboard {
   coverage: {
     revenue: number;
     revenue_with_cost: number;
-    cost: number;
+    cost: number | null;
+    subtotal_with_cost: number;
+    includes_standard_cost: boolean;
     margin_pct: number | null;
     cost_coverage_pct: number;
     /** Hasta cuando alcanza la matvista, para que la frescura viaje con el dato (ADR-056). */
@@ -749,8 +787,9 @@ export interface SalesByRouteDashboard {
  * del pliegue**. Pedirlas junto con los KPIs obligaba a esperarlas para pintar el encabezado.
  */
 export interface SalesByRouteTops {
-  top_products: Array<{ sku: string; name: string; revenue: number; units: number; share_pct: number }>;
+  top_products: Array<{ sku: string; name: string; revenue: number; units: number | null; unit: string | null; share_pct: number }>;
   top_clients: Array<{ code: string; name: string; revenue: number; tickets: number }>;
+  unidentified_revenue: number | null;
   /**
    * CON QUE se calcularon estas dos listas (ADR-056: el numero viaja con su procedencia).
    * `incluye_wincaja` en `false` NO significa que falte venta: significa que en esta ventana
@@ -7820,101 +7859,66 @@ export class CommercialAnalyticsService {
    * `business_date <= CURRENT_DATE` no es cosmetico: la fuente trae fechas futuras corruptas
    * (`mv_rd_route_daily_200d` llega a 2026-12-06). Mismo filtro que usa `salesByRouteDetail`.
    */
-  async salesByRouteDashboard(from: string, to: string): Promise<SalesByRouteDashboard> {
-    const dRx = /^\d{4}-\d{2}-\d{2}$/;
-    if (!dRx.test(from) || !dRx.test(to)) throw new BadRequestException('from/to deben ser YYYY-MM-DD');
-    if (from > to) throw new BadRequestException('from no puede ser mayor que to');
+  async salesByRouteDashboard(from: string, to: string, options: SalesByRouteDashboardScope = {}): Promise<SalesByRouteDashboard> {
+    this.checkRouteDashboardDates(from, to);
     const tenantId = this.tenantCtx.requireTenantId();
-    const num = (v: any) => Number(v) || 0;
-
-    // `[AUD-DAT.20]` Este metodo ya NO trae las dos listas pesadas: viven en `salesByRouteTops`.
-    // Las dos consultas que quedan leen una matvista de 656 kB y responden en **7 ms** juntas.
-    return this.tk.run(async (trx) => {
-      const series = (await trx.raw(
-        `SELECT to_char(business_date,'YYYY-MM-DD') AS date,
-                round(sum(venta),2)::float          AS revenue,
-                -- ⚠️ RENGLONES, no unidades: la matvista hace count(*), nunca sum(qty).
-                sum(lineas)::int                    AS lines,
-                sum(tickets)::int                   AS tickets,
-                round(sum(costo),2)::float          AS cost
-           FROM analytics.mv_rd_route_daily_200d
-          WHERE tenant_id = ? AND business_date >= ? AND business_date <= ?
-            AND business_date <= CURRENT_DATE
-          GROUP BY business_date ORDER BY business_date`, [tenantId, from, to])).rows;
-
-      const cov = (await trx.raw(
-        `SELECT round(sum(venta),2)::float revenue,
-                round(sum(venta) FILTER (WHERE costo IS NOT NULL),2)::float revenue_with_cost,
-                round(sum(costo),2)::float cost,
-                to_char(max(business_date),'YYYY-MM-DD') data_as_of,
-                to_char(min(business_date),'YYYY-MM-DD') data_from
-           FROM analytics.mv_rd_route_daily_200d
-          WHERE tenant_id = ? AND business_date >= ? AND business_date <= ?
-            AND business_date <= CURRENT_DATE`, [tenantId, from, to])).rows[0];
-
-      // `[AUD-DAT.21]` El desglose POR RUTA del MISMO rango. La atadura ruta -> almacen es la
-      // MISMA que usa `salesByRoute` (branches.is_route -> parent_branch -> warehouse), para que
-      // las dos pantallas hablen de la misma sucursal.
-      //
-      // ⛔ Los tres JOIN son LEFT a proposito. Con INNER, una ruta sin fila en `wincaja.branches`
-      // —`VEC-PH-H`, que no es numerica— desaparece del desglose y su venta se evapora sin que
-      // nada avise. Perder una fila es peor que no saber su almacen: lo segundo se declara.
-      const rutas = (await trx.raw(
-        `SELECT COALESCE(w.code, '(sin almacen)')                        AS warehouse_code,
-                COALESCE(w.name, initcap(pb.branch_name), 'Sin almacen') AS warehouse_name,
-                'WIN-' || d.route_code                                   AS route_code,
-                d.route_code                                             AS route_no,
-                round(sum(d.venta),2)::float                             AS revenue,
-                round(sum(d.subtotal),2)::float                          AS subtotal,
-                sum(d.lineas)::int                                       AS lines,
-                sum(d.tickets)::int                                      AS tickets,
-                round(sum(d.costo),2)::float                             AS cost,
-                round(sum(d.venta) FILTER (WHERE d.costo IS NOT NULL),2)::float AS revenue_with_cost
-           FROM analytics.mv_rd_route_daily_200d d
-           LEFT JOIN wincaja.branches b
-                  ON b.tenant_id = d.tenant_id AND b.source_branch = d.route_code AND b.is_route = true
-           LEFT JOIN wincaja.branches pb
-                  ON pb.tenant_id = b.tenant_id AND pb.source_branch = b.parent_branch
-           LEFT JOIN commercial.warehouses w
-                  ON w.tenant_id = d.tenant_id
-                 AND w.code = COALESCE(pb.kepler_code, pb.warehouse_code) AND w.deleted_at IS NULL
-          WHERE d.tenant_id = ? AND d.business_date >= ? AND d.business_date <= ?
-            AND d.business_date <= CURRENT_DATE
-          GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC`, [tenantId, from, to])).rows;
-
-      const revenue = num(cov?.revenue);
-      const revWithCost = num(cov?.revenue_with_cost);
-      const cost = num(cov?.cost);
-
-      return {
-        series: series.map((r: any) => ({
-          date: r.date, revenue: num(r.revenue), lines: num(r.lines),
-          tickets: num(r.tickets),
-          // null, NO 0: un dia sin costo en la fuente no vendio con costo cero.
-          cost: r.cost === null ? null : num(r.cost),
-        })),
-        by_route: rutas.map((r: any) => ({
-          route_code: r.route_code, route_no: r.route_no,
-          warehouse_code: r.warehouse_code, warehouse_name: r.warehouse_name,
-          revenue: num(r.revenue), subtotal: num(r.subtotal),
-          lines: num(r.lines), tickets: num(r.tickets),
-          cost: r.cost === null ? null : num(r.cost),
-          revenue_with_cost: num(r.revenue_with_cost),
-        })),
-        coverage: {
-          revenue, revenue_with_cost: revWithCost, cost,
-          // El margen se calcula SOBRE LO QUE TIENE COSTO. Si nada lo tiene, es null: no hay
-          // margen que reportar, y un 0 % se leeria como "vendimos sin ganancia".
-          margin_pct: revWithCost > 0
-            ? Number((((revWithCost - cost) / revWithCost) * 100).toFixed(2)) : null,
-          cost_coverage_pct: revenue > 0
-            ? Number(((revWithCost / revenue) * 100).toFixed(1)) : 0,
-          data_as_of: cov?.data_as_of ?? null,
-          data_from: cov?.data_from ?? null,
-        },
-      };
-    });
+    const scope = routeDashboardScope(tenantId, options);
+    const result = await this.tk.run(async (trx) => (await trx.raw(
+      `WITH ${ROUTE_DASHBOARD_HOMES},
+       observed AS (
+         SELECT min(business_date) AS first_day, max(business_date) AS last_day
+         FROM analytics.mv_rd_route_daily_200d WHERE tenant_id = ? AND business_date <= CURRENT_DATE
+       ), daily AS (
+         SELECT d.*, CASE WHEN d.source = 'kepler_vecinal' OR d.route_code ~ '${VECINAL_RX}'
+                            OR d.route_code LIKE 'VEC-%' THEN 'vecinal' ELSE 'rd' END AS channel
+         FROM analytics.mv_rd_route_daily_200d d
+         WHERE d.tenant_id = ? AND d.business_date BETWEEN ? AND ? AND d.business_date <= CURRENT_DATE
+       ), scoped AS (
+         SELECT d.*, COALESCE(w.code, 'unassigned') AS warehouse_code,
+                COALESCE(w.name, 'Sin sucursal asignada') AS warehouse_name,
+                d.costo IS NOT NULL AND d.subtotal > 0 AND d.subtotal_origen NOT LIKE '%incompleto'
+                  AND d.costo_status NOT LIKE '%incompleto' AS usable_cost
+         FROM daily d ${scope.joins} ${scope.where}
+       ), groups AS (
+         SELECT to_char(business_date, 'YYYY-MM-DD') AS date,
+                'WIN-' || route_code AS route_code, route_code AS route_no,
+                warehouse_code, warehouse_name, channel, GROUPING(business_date, route_code) AS level,
+                round(COALESCE(sum(venta), 0), 2)::float AS revenue,
+                round(COALESCE(sum(subtotal), 0), 2)::float AS subtotal,
+                COALESCE(sum(lineas), 0)::int AS lines, COALESCE(sum(tickets), 0)::int AS tickets,
+                round(sum(costo) FILTER (WHERE usable_cost), 2)::float AS cost,
+                round(COALESCE(sum(venta) FILTER (WHERE usable_cost), 0), 2)::float AS revenue_with_cost,
+                round(COALESCE(sum(subtotal) FILTER (WHERE usable_cost), 0), 2)::float AS subtotal_with_cost,
+                COALESCE(bool_or(costo_status = 'estandar_kepler_hoy') FILTER (WHERE usable_cost), false) AS includes_standard_cost
+         FROM scoped GROUP BY GROUPING SETS ((business_date), (route_code, warehouse_code, warehouse_name, channel), ())
+       )
+       SELECT COALESCE((SELECT json_agg(g ORDER BY date) FROM groups g WHERE level = 1), '[]') AS series,
+              COALESCE((SELECT json_agg(g ORDER BY revenue DESC) FROM groups g WHERE level = 2), '[]') AS by_route,
+              (SELECT row_to_json(g) FROM groups g WHERE level = 3) AS totals,
+              to_char(first_day, 'YYYY-MM-DD') AS data_from, to_char(last_day, 'YYYY-MM-DD') AS data_as_of
+         FROM observed`,
+      [tenantId, tenantId, tenantId, tenantId, from, to, ...scope.bindings],
+    )).rows[0]);
+    const totals: { revenue: number; revenue_with_cost: number; subtotal_with_cost: number; cost: number | null; includes_standard_cost: boolean } = result.totals;
+    const { revenue, revenue_with_cost, subtotal_with_cost, cost, includes_standard_cost } = totals;
+    return {
+      series: result.series,
+      by_route: result.by_route,
+      coverage: {
+        revenue, revenue_with_cost, subtotal_with_cost, cost, includes_standard_cost,
+        margin_pct: cost === null || subtotal_with_cost <= 0 ? null : (subtotal_with_cost - cost) * 100 / subtotal_with_cost,
+        cost_coverage_pct: revenue > 0 ? revenue_with_cost * 100 / revenue : 0,
+        data_from: result.data_from, data_as_of: result.data_as_of,
+      },
+    };
   }
+
+  private checkRouteDashboardDates(from: string, to: string): void {
+    const valid = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day)
+      && !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+    if (!valid(from) || !valid(to) || from > to) throw new BadRequestException('Elige un rango de fechas válido');
+  }
+
 
   /**
    * `[AUD-DAT.20]` — **Top Productos y Top Clientes, y por que ya no tardan 4 segundos.**
@@ -7952,11 +7956,10 @@ export class CommercialAnalyticsService {
    *
    * Candado: `database/tests/test-newdb-route-tops-cutover.js`.
    */
-  async salesByRouteTops(from: string, to: string): Promise<SalesByRouteTops> {
-    const dRx = /^\d{4}-\d{2}-\d{2}$/;
-    if (!dRx.test(from) || !dRx.test(to)) throw new BadRequestException('from/to deben ser YYYY-MM-DD');
-    if (from > to) throw new BadRequestException('from no puede ser mayor que to');
+  async salesByRouteTops(from: string, to: string, options: SalesByRouteDashboardScope = {}): Promise<SalesByRouteTops> {
+    this.checkRouteDashboardDates(from, to);
     const tenantId = this.tenantCtx.requireTenantId();
+    const scope = routeDashboardScope(tenantId, options);
     const num = (v: any) => Number(v) || 0;
 
     // `[VEC.9]` La pierna del push queda acotada a las CAMIONETAS (`route_no` numérico). Lo
@@ -7965,7 +7968,7 @@ export class CommercialAnalyticsService {
     // y clientes de la misma pantalla seguía mintiendo**.
     const RAMA_PUSH = `
       SELECT rpl.tenant_id, rpl.business_date, rpl.cliente, rpl.sku, rpl.qty, rpl.importe,
-             rpl.folio AS consecutivo
+             rpl.folio AS consecutivo, rpl.route_no AS route_code, 'rd' AS channel, 'push' AS source, rpl.unidad AS unit
         FROM analytics.route_push_lines rpl
        WHERE rpl.business_date >= ? AND rpl.business_date <= ? AND rpl.business_date <= CURRENT_DATE
          AND COALESCE(rpl.route_no, '') !~ '${VECINAL_RX}'`;
@@ -7973,19 +7976,24 @@ export class CommercialAnalyticsService {
     // Wincaja, que es de otra era y de otra pierna.
     const RAMA_VECINAL = `
       SELECT vl.tenant_id, vl.business_date, vl.cliente, vl.sku, vl.qty, vl.importe,
-             (vl.caja || '-' || vl.folio) AS consecutivo
+             (vl.caja || '-' || vl.folio) AS consecutivo, vl.route_no AS route_code, 'vecinal' AS channel,
+             'kepler_vecinal' AS source, vl.unidad AS unit
         FROM analytics.v_kepler_vecinal_sales_lines vl
        WHERE vl.business_date >= ? AND vl.business_date <= ? AND vl.business_date <= CURRENT_DATE`;
     // ⚠️ El push va PRIMERO: en un UNION los nombres de columna los pone la primera rama, y por
     // eso "folio" lleva alias explicito. Sin el alias la consulta truena con
     // "column l.consecutivo does not exist" -- paso al escribir el candado.
     const RAMA_WCJ_RUTA = `
-      SELECT vl.tenant_id, vl.business_date, vl.cliente, vl.sku, vl.qty, vl.importe, vl.consecutivo
+      SELECT vl.tenant_id, vl.business_date, vl.cliente, vl.sku, vl.qty,
+             vl.importe * (1 + COALESCE(vl.iva, 0) / 100.0 + COALESCE(vl.ieps, 0) / 100.0), vl.consecutivo,
+             vl.source_branch, 'rd', 'wincaja', NULL::text
         FROM wincaja.v_sales_lines vl
        WHERE vl.sale_channel = 'ruta_venta'
          AND vl.business_date >= ? AND vl.business_date <= ? AND vl.business_date <= CURRENT_DATE`;
     const RAMA_WCJ_VECINAL = `
-      SELECT vl.tenant_id, vl.business_date, vl.cliente, vl.sku, vl.qty, vl.importe, vl.consecutivo
+      SELECT vl.tenant_id, vl.business_date, vl.cliente, vl.sku, vl.qty,
+             vl.importe * (1 + COALESCE(vl.iva, 0) / 100.0 + COALESCE(vl.ieps, 0) / 100.0), vl.consecutivo,
+             'VEC-PH-H', 'vecinal', 'wincaja', NULL::text
         FROM wincaja.v_sales_lines vl
        WHERE vl.sale_channel = 'preventa_vecinal' AND vl.source_branch = '10'
          AND vl.business_date < '2026-06-28'::date
@@ -8028,25 +8036,33 @@ export class CommercialAnalyticsService {
       // mas de una vez, pero dejarlo escrito evita que un tercer uso cambie el plan sin que nadie
       // lo note.
       const tops = (await trx.raw(
-        `WITH lineas AS MATERIALIZED (${LINEAS}),
-              mias AS (SELECT * FROM lineas WHERE tenant_id = ?),
-              tot AS (SELECT sum(importe) AS rev FROM mias),
+        `WITH ${ROUTE_DASHBOARD_HOMES}, lineas AS (${LINEAS}),
+              mias AS MATERIALIZED (
+                SELECT d.*, NULLIF(upper(btrim(d.unit)), '') AS unit_label
+                FROM lineas d ${scope.joins} ${scope.where}
+              ), tot AS (
+                SELECT sum(importe) AS rev, sum(importe) FILTER (
+                  WHERE cliente IS NULL OR btrim(cliente) IN ('','0001')) AS unidentified FROM mias
+              ),
               p AS (
                 SELECT 'sku'::text kind, l.sku AS code,
                        round(sum(l.importe),2)::float rev, round(sum(l.qty),2)::float units,
+                       CASE WHEN count(DISTINCT unit_label) = 1 AND count(unit_label) = count(*)
+                            AND count(qty) = count(*) THEN min(unit_label) END AS unit,
                        0::int tickets
                   FROM mias l WHERE l.sku IS NOT NULL
-                 GROUP BY l.sku ORDER BY 3 DESC NULLS LAST LIMIT 10),
+                 GROUP BY l.sku ORDER BY rev DESC NULLS LAST, code LIMIT 10),
               c AS (
-                SELECT 'cliente'::text kind, l.cliente AS code,
-                       round(sum(l.importe),2)::float rev, 0::float units,
-                       count(DISTINCT l.consecutivo)::int tickets
+                SELECT 'cliente'::text kind, btrim(l.cliente) AS code,
+                       round(sum(l.importe),2)::float rev, NULL::float units, NULL::text AS unit,
+                       count(DISTINCT (l.source, l.route_code, l.business_date, l.consecutivo))
+                         FILTER (WHERE NULLIF(btrim(l.consecutivo), '') IS NOT NULL)::int tickets
                   FROM mias l
-                 WHERE l.cliente IS NOT NULL AND btrim(l.cliente) <> '' AND l.cliente <> '0001'
-                 GROUP BY l.cliente ORDER BY 3 DESC NULLS LAST LIMIT 10),
+                 WHERE btrim(l.cliente) NOT IN ('','0001')
+                 GROUP BY btrim(l.cliente) ORDER BY rev DESC NULLS LAST, code LIMIT 10),
               u AS (SELECT * FROM p UNION ALL SELECT * FROM c)
-         SELECT u.kind, u.code, u.rev, u.units, u.tickets,
-                (SELECT rev FROM tot)::float AS total_periodo,
+         SELECT u.kind, u.code, u.rev, u.units, u.unit, u.tickets,
+                tot.rev::float AS total_periodo, COALESCE(tot.unidentified, 0)::float AS unidentified,
                 COALESCE(
                   CASE WHEN u.kind = 'sku'
                        THEN (SELECT pp.nombre FROM catalog.products pp
@@ -8056,8 +8072,8 @@ export class CommercialAnalyticsService {
                               WHERE cc.tenant_id = ? AND cc.cliente = u.code
                               ORDER BY cc.cliente, cc.source_dataset DESC LIMIT 1)
                   END, u.code) AS name
-           FROM u`,
-        [...params, tenantId, tenantId, tenantId])).rows;
+           FROM tot LEFT JOIN u ON true ORDER BY u.kind, u.rev DESC NULLS LAST, u.code`,
+        [tenantId, tenantId, ...params, ...scope.bindings, tenantId, tenantId])).rows;
       // El rotulo se resuelve DESPUES del LIMIT 10: son 20 lookups, no uno por linea.
       const total = num(tops[0]?.total_periodo);
 
@@ -8065,12 +8081,13 @@ export class CommercialAnalyticsService {
         // ⚠️ "share_pct" es sobre la venta de ruta DEL PERIODO, no sobre el top 10: un 8 % del
         // top 10 y un 8 % del total son numeros distintos y el segundo es el que se lee.
         top_products: tops.filter((r: any) => r.kind === 'sku').map((r: any) => ({
-          sku: r.code, name: r.name, revenue: num(r.rev), units: num(r.units),
+          sku: r.code, name: r.name, revenue: num(r.rev), units: r.unit ? num(r.units) : null, unit: r.unit,
           share_pct: total > 0 ? Number(((num(r.rev) / total) * 100).toFixed(1)) : 0,
         })),
         top_clients: tops.filter((r: any) => r.kind === 'cliente').map((r: any) => ({
           code: r.code, name: r.name, revenue: num(r.rev), tickets: num(r.tickets),
         })),
+        unidentified_revenue: tops[0]?.total_periodo == null ? null : tops[0].unidentified,
         fuente: { incluye_wincaja: !saltar, wincaja_ultimo_dia: wUlt, motivo },
       };
     });

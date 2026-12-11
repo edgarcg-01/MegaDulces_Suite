@@ -97,6 +97,102 @@ function pickPriceTier(model, unitPrice) {
 }
 
 /**
+ * `[PQ.176.2]` La escalera de UNA sucursal, tal como la escribe su `kdii` (c81 piezas por paquete,
+ * c84 piezas por caja, c90/c91/c92 precios). Fila de entrada: { c81, c84, p_pza, p_paq, p_caja }.
+ *
+ * ⛔ **Un factor 1 que Kepler ESCRIBE es un dato, no un hueco**: dice «ese peldaño ES la pieza»
+ * (RA-PRO.70: Kepler repite rótulos con factor 1). Antes se leía como «no sé» y `pickPriceTier`
+ * caía a `packF`/`boxF` — o sea a `factor_sale`, la fuente sin unidad de U.5 — y fabricaba un
+ * paquete que el ERP no tiene, con el factor de la CAJA y el precio de la PIEZA: cualquier pieza
+ * vendida con descuento caía ahí y contaba ×24, ×50. Medido el 2026-12-09 en `kepler_ods.kdii`: el
+ * precio confirma el factor 1 en **29,228 de 29,439** paquetes (99.3 %) y **2,649 de 2,767** cajas
+ * (95.7 %), y los 31 SKUs que lo contradicen no tienen una sola venta cobrada en peldaño > 1 a 90 d.
+ * Sólo 0/NULL es «no lo sé» y deja caer al catálogo, como siempre.
+ */
+function ladderFromKdii(row) {
+  const factor = (v) => { const n = Number(v); return n >= 1 ? n : 0; };
+  return {
+    pPza: Number(row.p_pza) || 0, pPaq: Number(row.p_paq) || 0, pCaja: Number(row.p_caja) || 0,
+    c81: factor(row.c81), c84: factor(row.c84),
+  };
+}
+
+/**
+ * `[PQ.176.2]` ¿La escalera de UNA sucursal es coherente consigo misma? Cada peldaño de factor
+ * conocido (≥ 1) y con precio, dividido entre su factor, tiene que costar por pieza al menos la
+ * MITAD que la pieza suelta. Un paquete o una caja nunca sale tan barato por pieza: medido el
+ * 2026-12-09 en `kepler_ods.kdii`, de **112,480** peldaños de escaleras sanas **ninguno** queda
+ * debajo de 0.5 (el 1 % más bajo: 0.69 en caja y 0.77 en paquete; el 99 % más alto, 1.000). Las
+ * fichas pegadas del 2/3-dic ($80.08 / $76.11 / $1,334.13, `[PQ.112.9]`) bajan hasta **0.024**: un
+ * «paquete de 11 a $76.11» contra una pieza de $80.08.
+ * Sólo se juzga el lado BARATO a propósito: es el que jala una venta de pieza a un factor grande e
+ * infla. Una pieza sin precio no se puede juzgar y no descalifica.
+ *
+ * ⛔ Se juzga con el factor que **de verdad se va a aplicar**, no sólo con el que escribe Kepler:
+ * con c81/c84 en 0 («no lo sé»), `pickPriceTier` cae a `packF`/`boxF` del catálogo (`fb`, el modelo
+ * de `buildModel`), así que ése es el factor que hay que poner a prueba. Sin esto, una ficha pegada
+ * SIN factores pasaba por coherente, sus precios entraban al máximo y la venta volvía a contar ×50
+ * con `factor_sale` (lo encontró la revisión independiente del PR, 2026-12-09). Sin `fb`, un factor 0
+ * no se juzga.
+ */
+const COHERENCIA_MIN = 0.5;
+function isCoherentLadder(l, fb) {
+  if (!(l && l.pPza > 0)) return true;
+  const efectivo = (f, alt) => (f >= 1 ? f : (Number(alt) >= 1 ? Number(alt) : 0));
+  for (const [f, p] of [[efectivo(l.c81, fb && fb.packF), l.pPaq], [efectivo(l.c84, fb && fb.boxF), l.pCaja]]) {
+    if (f >= 1 && p > 0 && p / f / l.pPza < COHERENCIA_MIN) return false;
+  }
+  return true;
+}
+
+/**
+ * `[PQ.176.2]` La misma escalera sin el peldaño que Kepler dejó SIN factor (0) y que, con el factor del
+ * catálogo que se le aplicaría (`fb.packF`/`fb.boxF`), sale a menos de la mitad de la pieza: ese precio
+ * no es de un paquete de ese tamaño, así que no clasifica nada (precio 0). Lo demás queda igual.
+ */
+function sinPeldanoDudoso(l, fb) {
+  if (!(l && l.pPza > 0) || !fb) return l;
+  const dudoso = (f, alt, p) => !(f >= 1) && Number(alt) >= 1 && p > 0 && p / Number(alt) / l.pPza < COHERENCIA_MIN;
+  return {
+    ...l,
+    pPaq: dudoso(l.c81, fb.packF, l.pPaq) ? 0 : l.pPaq,
+    pCaja: dudoso(l.c84, fb.boxF, l.pCaja) ? 0 : l.pCaja,
+  };
+}
+
+/**
+ * `[PQ.176.2]` La escalera de un SKU para clasificar su venta: el máximo por columna — como siempre —
+ * pero SÓLO de las sucursales cuya escalera es coherente. `null` si ninguna lo es: entonces el SKU
+ * queda sin escalera, la línea no se resuelve y no se infla (`units_unresolved`, se declara).
+ *
+ * ⛔ Antes entraban las nueve sin mirar: una sola base con la ficha pegada movía la clasificación de
+ * todas, y como el nocturno recalcula 13 meses, la noche del 4-dic reescribió así la historia Kepler
+ * del 95001 (Canindo tiene $19.20 y vendía a $17.89; contra el máximo «paquete $76.11» cada pieza
+ * contó como 50).
+ * ⚠️ Por qué NO «la escalera de la sucursal de la venta», que fue lo primero que se probó: la ficha
+ * pegada también vive en la propia base de la venta (el 06015 la tiene en 00, 02, 04, 05 y 06), y
+ * medido contra prod clasificaba piezas de $10.71 como paquetes de 11 — tres SKUs, $63 mil, que
+ * el máximo dejaba en pieza. Quitar sólo lo incoherente deja todo lo demás exactamente como estaba.
+ *
+ * `fb` es el modelo del catálogo del SKU (`packF`/`boxF`). Tres escalones:
+ *   1. La escalera incoherente con SUS PROPIOS factores de Kepler no vota (la ficha pegada con factores).
+ *   2. De las demás, si hay alguna coherente también con el factor del catálogo, sólo votan ésas: así
+ *      sale la ficha pegada SIN factores, que sólo se delata con el factor que se le aplicaría.
+ *   3. Si ninguna pasa el 2, votan las del 1 pero sin el peldaño SIN factor que no cuadra
+ *      (`sinPeldanoDudoso`). Es el 83405: sus nueve bases dicen pieza $32.13 y «paquete» $27 sin
+ *      factor — un precio de mayoreo por pieza, no un paquete —; con el `factor_sale` 10 del catálogo
+ *      una venta a $27 contaba ×10, y descartar la escalera entera dejaba su venta «sin peldaño».
+ */
+function mergeLadders(ladders, fb) {
+  const propias = (ladders || []).filter((l) => isCoherentLadder(l));
+  if (!propias.length) return null;
+  const plenas = propias.filter((l) => isCoherentLadder(l, fb));
+  const ok = plenas.length ? plenas : propias.map((l) => sinPeldanoDudoso(l, fb));
+  const mx = (k) => Math.max(...ok.map((l) => Number(l[k]) || 0));
+  return { pPza: mx('pPza'), pPaq: mx('pPaq'), pCaja: mx('pCaja'), c81: mx('c81'), c84: mx('c84') };
+}
+
+/**
  * Canónico ANCLADO A PRECIO (fiel al ERP). Producto de PIEZA: pieza = cant × factor_del_nivel,
  * donde el nivel sale del precio unitario vs la escala de Kepler. Sin escala → NO infla (la
  * cantidad de Kepler ya suele ser atómica; multiplicar por factor_sale era el bug del 12×).
@@ -130,4 +226,4 @@ function toCanonical(model, u, cant) {
   return { qty: cant, ok: false, f: null }; // unidad de peso en producto de pieza (raro)
 }
 
-module.exports = { WEIGHT_U, kgFromUnit, gramajeKg, productKind, buildModel, toCanonical, pickPriceTier, toCanonicalPriced };
+module.exports = { WEIGHT_U, kgFromUnit, gramajeKg, productKind, buildModel, toCanonical, pickPriceTier, toCanonicalPriced, ladderFromKdii, isCoherentLadder, sinPeldanoDudoso, mergeLadders };

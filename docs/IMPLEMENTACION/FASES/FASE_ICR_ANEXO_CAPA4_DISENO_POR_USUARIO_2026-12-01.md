@@ -1,38 +1,14 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 94 KB, 1356 líneas, 18 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA4_DISENO_POR_USUARIO_2026-12-01.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 30 | 64 | 2 | Fase ICR — Capa 4: diseño de interfaz por usuario |
-| 65 | 86 | 1 | Índice |
-| 87 | 189 | 8 | 0. Convenciones comunes |
-| 190 | 341 | 12 | 1. F4 · Compuerta de cobertura — mesa de control (laptop) ⭐ |
-| 342 | 472 | 9 | 2. P1 · Contar — contador (teléfono 390 px, escáner, de pie) |
-| 473 | 593 | 8 | 3. P3a · Supervisión en vivo — supervisor (tableta) |
-| 594 | 716 | 9 | 4. F5 · Investigación por causa — investigador de Contraloría (escritorio) |
-| 717 | 812 | 6 | 5. F6 · Aprobación por monto — aprobador (escritorio) |
-| 813 | 905 | 5 | 6. F7a · Exportación a Kepler y acuse — tercero que captura (escritorio) |
-| 906 | 990 | 4 | 7. P1-rec · Recuento dirigido — equipo de recuento (teléfono 390 px) |
-| 991 | 1075 | 5 | 8. F3b · Acta de corte — capitán (firma) y encargado (testigo), tableta |
-| 1076 | 1148 | 4 | 9. F2 · Mapa contra cuenta física — capitán (tableta, caminando) |
-| 1149 | 1223 | 4 | 10. F8 · Indicadores del evento — capitán, Edgar (cualquier dispositivo) |
-| 1224 | 1301 | 4 | 11. F1 · Evento trimestral — coordinador (escritorio) |
-| 1302 | 1319 | 1 | 12. Resumen de clics y decisiones |
-| 1320 | 1366 | 11 | 13. Observaciones de diseño UI — revisión del plan (2026-12-01) |
-| 1367 | 1380 | 1 | 14. Lo NO MEDIDO |
-| 1381 | 1386 | 1 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Capa 4: diseño de interfaz por usuario
 
 > **Anexo de la Fase ICR · capa 4 del [plan](FASE_ICR_PLAN_CUADRE_A_CERO.md).** Diseño por usuario de las 11 interfaces prioritarias, escrito por un agente de diseño con las skills `diseno` y `auditoria-diseno` el 2026-12-01. Nivel C (sin pantalla viva): todo lo visual queda NO MEDIDO. Las cifras de las maquetas son ilustrativas salvo las marcadas [A1]–[A9]. Las decisiones del PM sobre sus observaciones están en la §17 del plan.
 
-<!-- INDICE-AUTO:INICIO -->
-<!-- INDICE-AUTO:FIN -->
 
 > **Qué es.** La cuarta capa del [plan de cuadre a cero](FASE_ICR_PLAN_CUADRE_A_CERO.md) (§11): por cada
 > interfaz de la [capa 3](FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md), **cómo se ve, en qué

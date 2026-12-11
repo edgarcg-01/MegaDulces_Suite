@@ -47,6 +47,7 @@ import type { ExtrasDelInforme, VersionLeida } from './informe';
 import { leerLoContadoPorTipo } from '../tipo-de-ubicacion.lectura';
 import { LINEA_PROMOCIONES_MKT, noEsFolioDePrueba } from '../cuadre-a-cero';
 import { leerCodigosCruzados } from '../sin-nombre/sin-nombre.service';
+import { SQL_LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
 
 /**
  * El costo de lo vendido lee renglones de Kepler: más de esto, NO MEDIDO. Medido en prod (2026-12-02): 04 en un
@@ -334,7 +335,8 @@ export async function leerExtrasDelInforme(t: Knex.Transaction, p: ParametrosDeL
       `SELECT count(DISTINCT item_id)::int AS enviados,
               count(DISTINCT item_id) FILTER (WHERE result = 'encontrado')::int AS encontrados,
               count(DISTINCT item_id) FILTER (WHERE result = 'no_esta')::int AS no_estaban
-         FROM commercial.inventory_count_recounts WHERE count_id = ?`,
+         FROM commercial.inventory_count_recounts
+        WHERE count_id = ? AND list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`, // [ICR.SEG.2] sin las tareas del seguimiento
       [id],
     )) as { rows: { enviados: number; encontrados: number; no_estaban: number }[] };
     return { enviados: Number(rows[0]?.enviados ?? 0), encontrados: Number(rows[0]?.encontrados ?? 0), no_estaban: Number(rows[0]?.no_estaban ?? 0) };

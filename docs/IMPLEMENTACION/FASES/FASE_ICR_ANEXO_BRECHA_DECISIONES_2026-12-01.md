@@ -1,20 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 39 KB, 331 líneas, 8 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_BRECHA_DECISIONES_2026-12-01.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 20 | 44 | 2 | ICR — Decisiones del frente rápido (M1–M59, 27-nov → 1-dic-2026) contra el plan de «cuadre a cero» |
-| 45 | 58 | 2 | 0. Lo esencial en diez líneas |
-| 59 | 130 | 10 | 1. Tabla de decisiones |
-| 131 | 195 | 6 | 2. Veredicto de cada decisión contra el plan de cuadre a cero |
-| 196 | 218 | 6 | 3. Los conflictos, en detalle, con recomendación |
-| 219 | 272 | 6 | 4. El piloto de Yurécuaro según las fuentes |
-| 273 | 342 | 6 | 5. Items M1–M59: estado y qué hace el plan nuevo con cada uno |
-| 343 | 351 | 1 | 6. Higiene documental pendiente (para quien integre) |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # ICR — Decisiones del frente rápido (M1–M59, 27-nov → 1-dic-2026) contra el plan de «cuadre a cero»

@@ -86,6 +86,11 @@ export interface ProofByFolio {
 export interface ExpenseProof {
   id: string;
   /**
+   * [PGP.122.23] Sólo en /mine: si se le ofrece cancelar su solicitud (y por qué puerta), la cancelación pedida, la
+   * negada o la ya cancelada. Ausente = servidor anterior: no se ofrece.
+   */
+  cancelacion?: CancelacionDelVale | null;
+  /**
    * `[PGP.123]` G.14 — Sólo en `/mine`, en los vales validados: lo que necesita «Generar gasto» (la misma respuesta que
    * la cola). Ausente = servidor viejo o no se pudo calcular: no se ofrece el botón.
    */
@@ -476,6 +481,8 @@ export interface ResultadoBusquedaGastos {
  */
 export interface ValeGasto {
   id: string;
+  /** [PGP.122.23] Igual que en ExpenseProof: sólo lo trae /mine. */
+  cancelacion?: CancelacionDelVale | null;
   folio_solicitud: string | null;
   sucursal: string | null;
   /** Cuando OCURRIO el gasto. Puede ser de otro dia que el levantamiento. */
@@ -565,6 +572,8 @@ export interface GastosDelDia {
  * idéntica y termina distinta, y el día que se desincroniza compila igual.
  */
 import type { ReaperturaPendiente } from '@megadulces/contracts';
+// [PGP.122.23] Cancelar la solicitud: lo que dice cada vale y la lista de quien autoriza.
+import type { CancelacionDecidida, CancelacionDelVale, CancelacionPedida, CancelacionesDeSolicitudes } from '@megadulces/contracts';
 export type { ReaperturaPendiente };
 
 // `[GX.78]` Los filtros del Historial: la misma regla la usa el servidor para el calendario.
@@ -788,6 +797,26 @@ export class ComprobacionesService {
   decidirReapertura(solicitudId: string, aprueba: boolean, nota?: string): Observable<{ proof_id: string; reabierto: boolean }> {
     return this.http.post<{ proof_id: string; reabierto: boolean }>(`${this.base}/reaperturas/${solicitudId}/decidir`, { aprueba, nota });
   }
+  /** [PGP.122.23] Quien pidió el gasto cancela su solicitud: sin firmar queda cancelada; firmada, queda pedida. */
+  pedirCancelacion(proofId: string, motivo: string): Observable<CancelacionPedida> {
+    return this.http.post<CancelacionPedida>(`${environment.apiUrl}/finance/expenses/cancelaciones`, { proof_id: proofId, motivo });
+  }
+
+  /** [PGP.122.23] DS76: quien autoriza gastos cancela la solicitud desde el vale (firmada o no), en el acto. */
+  cancelarDesdeAprobacion(proofId: string, motivo: string): Observable<CancelacionDecidida> {
+    return this.http.post<CancelacionDecidida>(`${environment.apiUrl}/finance/expenses/cancelaciones/desde-aprobacion`, { proof_id: proofId, motivo });
+  }
+
+  /** [PGP.122.23] La lista de quien autoriza gastos: por autorizar, decididas y las canceladas sin firmar. */
+  cancelaciones(): Observable<CancelacionesDeSolicitudes> {
+    return this.http.get<CancelacionesDeSolicitudes>(`${environment.apiUrl}/finance/expenses/cancelaciones`);
+  }
+
+  /** [PGP.122.23] Autorizar (la cancela en Kepler o en la Suite) o no autorizar, con nota. */
+  decidirCancelacion(id: string, autoriza: boolean, nota?: string): Observable<CancelacionDecidida> {
+    return this.http.post<CancelacionDecidida>(`${environment.apiUrl}/finance/expenses/cancelaciones/${id}/decidir`, { autoriza, nota });
+  }
+
   /** MOMENTO 3 — sube la evidencia de un gasto ya aprobado y comprobable (cuadre por visión → validada/revision). */
   addEvidence(id: string, body: CreateExpenseProof): Observable<{ id: string; folio_solicitud: string; status: string }> {
     return this.http.post<{ id: string; folio_solicitud: string; status: string }>(`${this.base}/${id}/evidence`, body);

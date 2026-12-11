@@ -379,9 +379,11 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
      * ⚠️ Salió también del `match`: dejarlo ahí encendía esta barra sobre una URL que ya
      * no cuelga de este shell.
      */
-    match: ['/almacen/prevencion', '/almacen/monitoreo', '/almacen/riesgo'],
+    match: ['/almacen/prevencion', '/almacen/seguimiento', '/almacen/monitoreo', '/almacen/riesgo'],
     tabs: [
       { label: 'Prevención', icon: 'pi pi-shield', route: '/almacen/prevencion', permission: Permission.COMMERCIAL_PREVENTION_VER, exact: true },
+      // [ICR.SEG.4] La lista que la sucursal busca o recuenta después de un inventario 13+13.
+      { label: 'Seguimiento', icon: 'pi pi-list', route: '/almacen/seguimiento', permission: Permission.COMMERCIAL_PREVENTION_VER, exact: true },
       { label: 'Monitoreo', icon: 'pi pi-eye', route: '/almacen/monitoreo', permission: Permission.COMMERCIAL_PREVENTION_VER, exact: true },
       { label: 'Riesgo', icon: 'pi pi-chart-bar', route: '/almacen/riesgo', permission: Permission.COMMERCIAL_PREVENTION_VER, exact: true },
     ],

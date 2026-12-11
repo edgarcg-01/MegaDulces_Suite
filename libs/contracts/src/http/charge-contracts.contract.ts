@@ -2,6 +2,7 @@ import type {
   CadenciaContratoCargo, ConceptoRenglonCargo, EstadoContratoCargo, EvidenciaDeSerie, MotivoCargoAutomatico, OrigenContratoCargo,
   ReglaImporteCargo, TipoContratoCargo,
 } from '../finance/contratos-de-cargo.contract';
+import type { PlantillaKeplerBody, PlantillaKeplerPropuesta } from '../finance/plantilla-kepler-de-cargo.contract';
 
 /**
  * `[PGP.213]` C2 — **La API de los contratos que sustentan los cargos del banco** (anexo CR §3.1–§3.4, DCR1/DCR2/DCR11).
@@ -227,5 +228,89 @@ export interface PasadaCargosDelBanco {
   cargos: ResumenCargosDelMes | null;
   cerrados: number | null;
   esperando: number | null;
+  /** `[PGP.215]` La nómina provisionada. `null` si sus pasos no corrieron (lo dicen `fallas`). */
+  nomina?: ResumenNominaDeLaPasada | null;
   fallas: string[];
+}
+
+/**
+ * `[PGP.215]` Lo que hizo la pasada con la nómina (anexo CR §3.5; DCR3, DCR7, DCR12). Cada número es `null` si su paso no
+ * corrió: no es «cero».
+ */
+export interface ResumenNominaDeLaPasada {
+  /** Contratos de nómina propuestos en esta pasada (una cuenta que la paga cada viernes). */
+  propuestas: number | null;
+  /** Provisiones programadas en esta pasada (la semana de hoy y la siguiente). */
+  provisionadas: number | null;
+  /** Lo que no se programó, con su motivo en llano. */
+  omitidas: { periodo: string; motivo: string }[];
+  /**
+   * Retiradas (una provisión no es un pago): porque el banco ya pagó la nómina de la semana, o cubiertas por el gasto de Kepler
+   * o por la nómina real ya programada en el Calendario.
+   */
+  pagadas: number | null;
+  cubiertas: number | null;
+  /** Pasado su viernes, sin pago del banco ni gasto completo: se quedan. */
+  vencidas: number | null;
+}
+
+// ─── [PGP.216.1] La plantilla de Kepler de cada renglón (anexo CR §3.9) ─────────────────────────
+
+/** La plantilla que Tesorería confirmó para un renglón: lo que se guarda (dato propio, HITL). */
+export interface PlantillaKeplerGuardada extends PlantillaKeplerBody {
+  confirmada: FirmaContratoCargo;
+}
+
+export interface PlantillaKeplerDeRenglon {
+  renglon_id: string;
+  descripcion: string;
+  /** Lo que dice la historia de Kepler de este renglón; `null` = no se pudo medir (sin ODS), nunca «sin historia». */
+  historia: PlantillaKeplerPropuesta | null;
+  /** La confirmada, si ya hay; `null` = nadie la ha confirmado. */
+  guardada: PlantillaKeplerGuardada | null;
+}
+
+/**
+ * Los nombres de Kepler de las claves que aparecen (en las formas de la historia o en lo guardado). La llave es
+ * `sucursal|clave`: el catálogo es de cada servidor. Una clave sin nombre aquí no está en el catálogo del ODS.
+ */
+export interface NombresKepler {
+  acreedores: Record<string, string>;
+  conceptos: Record<string, string>;
+  proyectos: Record<string, string>;
+  departamentos: Record<string, string>;
+}
+
+/** `GET finance/charge-contracts/:id/plantilla-kepler` — cómo se escribe en Kepler cada renglón, según la historia. */
+export interface PlantillaKeplerDelContratoResponse {
+  contrato_id: string;
+  /** `false` = sin el ODS de Kepler en esta base: la historia no se pudo leer (`motivo` dice por qué). */
+  medido: boolean;
+  motivo: string | null;
+  /** La ventana de la historia: los cargos del banco del contrato entre estas fechas. */
+  desde: string;
+  hasta: string;
+  renglones: PlantillaKeplerDeRenglon[];
+  /** Cargos del contrato que el banco no atribuye a ningún renglón (no votan en ninguno). */
+  cargos_sin_renglon: number;
+  /** Qué es el contrato según la cuenta contable que usó Finanzas; sólo con reglas explícitas, si no `null`. */
+  tipo_sugerido: { tipo: TipoContratoCargo; porque: string } | null;
+  nombres: NombresKepler;
+}
+
+/** `PUT finance/charge-contracts/:id/plantilla-kepler` — Tesorería confirma la plantilla de UN renglón. */
+export interface GuardarPlantillaKeplerBody extends PlantillaKeplerBody {
+  renglon_id: string;
+}
+
+/** `GET finance/charge-contracts/kepler-catalogo?sucursal=` — el catálogo de gasto de Kepler de ese servidor (ODS). */
+export interface CatalogoKeplerDeGasto {
+  sucursal: string;
+  /** `false` = sin el ODS: no hay de dónde ofrecer claves. */
+  medido: boolean;
+  /** Los acreedores de ese servidor (752–830 por sucursal): la plantilla los elige por nombre. */
+  acreedores: { codigo: string; nombre: string }[];
+  conceptos: { codigo: string; nombre: string; cuenta: string }[];
+  proyectos: { codigo: string; nombre: string }[];
+  departamentos: { codigo: string; nombre: string }[];
 }

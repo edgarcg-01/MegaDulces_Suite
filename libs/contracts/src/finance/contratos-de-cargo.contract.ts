@@ -10,6 +10,7 @@
  * prueba exige que sean las mismas) y las reglas puras: cómo se clasifica una serie del banco, cómo se agrupan las
  * propuestas y qué le falta a un contrato para confirmarse. La lectura y la escritura viven en `libs/finance`.
  */
+import { DIA_DE_NOMINA, fechaDeLaSemana, semanasPorProvisionar, vecesEnElMes } from './provision-de-nomina.contract';
 
 export type TipoContratoCargo =
   | 'arrendamiento' | 'credito' | 'seguro' | 'fonacot' | 'cuota_comision' | 'servicio' | 'nomina' | 'por_clasificar';
@@ -111,6 +112,8 @@ export interface EvidenciaDeSerie {
   maximo: number;
   fechas: string[];
   porque: string;
+  /** `[PGP.215]` La nómina: lo que se provisiona cada viernes (el promedio de los 4 viernes cerrados, DCR7). */
+  promedio?: number;
 }
 
 export interface PropuestaDeContrato {
@@ -236,31 +239,46 @@ export interface ImporteDelPeriodo {
 export function importeDelPeriodo(c: {
   renglones: readonly { regla_importe: ReglaImporteCargo; importe_fijo: number | null; cargos_por_periodo: number; series_key: string | null;
     tabla: readonly { fecha: string; importe: number }[] }[];
-  evidencia: readonly { series_key: string; ultimo_importe: number }[];
+  evidencia: readonly { series_key: string; ultimo_importe: number; promedio?: number }[];
+  /** `[PGP.215]` Un contrato semanal (la nómina) cobra cada semana: en el mes, tantas veces como su día cae en él (4 o 5). */
+  cadencia?: CadenciaContratoCargo;
+  dia_desde?: number;
 }, periodo: string): ImporteDelPeriodo {
   let importe = 0, estimado = false, sinDato = 0;
+  const semanas = c.cadencia === 'semanal' ? vecesEnElMes(periodoDe(periodo), Number(c.dia_desde) || DIA_DE_NOMINA) : 1;
   for (const r of c.renglones) {
-    const veces = Math.max(1, Number(r.cargos_por_periodo) || 1);
+    const veces = Math.max(1, Number(r.cargos_por_periodo) || 1) * semanas;
     if (r.regla_importe === 'fijo') {
       if (Number(r.importe_fijo) > 0) importe += Number(r.importe_fijo) * veces; else sinDato++;
     } else if (r.regla_importe === 'tabla') {
       const filas = r.tabla.filter((f) => periodoDe(f.fecha) === periodo);
       if (filas.length) importe += filas.reduce((s, f) => s + Number(f.importe), 0); else sinDato++;
     } else {
+      // La nómina trae su promedio (DCR7); lo demás, lo último que cobró el banco (DCR8/DCR10).
       const serie = r.series_key ? c.evidencia.find((e) => e.series_key === r.series_key) : undefined;
-      if (serie && Number(serie.ultimo_importe) > 0) { importe += Number(serie.ultimo_importe) * veces; estimado = true; } else sinDato++;
+      const base = Number(serie?.promedio ?? serie?.ultimo_importe);
+      if (serie && base > 0) { importe += base * veces; estimado = true; } else sinDato++;
     }
   }
   return { importe: Math.round(importe * 100) / 100, estimado, sin_dato: sinDato };
 }
 
 /**
- * `[PGP.214]` El día del próximo cargo de un contrato mensual a partir de `hoy` (el mismo día que usa
- * `generarCargosDelMes`: `dia_desde` del periodo). `null` si el contrato ya terminó para entonces o es semanal (la
- * nómina es `[PGP.215]`).
+ * `[PGP.214]` El día del próximo cargo de un contrato a partir de `hoy` (el mismo día que usa `generarCargosDelMes`:
+ * `dia_desde` del periodo). `null` si el contrato ya terminó para entonces. `[PGP.215]` Uno semanal (la nómina): su día de
+ * la semana, en la semana de hoy si su ventana no ha pasado, o en la siguiente.
  */
 export function proximoCargo(c: { cadencia: CadenciaContratoCargo; dia_desde: number; dia_hasta: number; inicio: string | null; fin: string | null }, hoy: string): string | null {
-  if (c.cadencia !== 'mensual') return null;
+  if (c.cadencia === 'semanal') {
+    for (const p of semanasPorProvisionar(hoy, 60)) {
+      const fecha = fechaDeLaSemana(p, c.dia_desde), cierre = fechaDeLaSemana(p, Math.max(c.dia_desde, c.dia_hasta));
+      if (!fecha || !cierre || cierre < hoy) continue;
+      if (c.inicio && fecha < c.inicio) continue;
+      if (c.fin && fecha > c.fin) return null;
+      return fecha;
+    }
+    return null;
+  }
   for (const p of periodosDelHorizonte(hoy, 14)) {
     const fecha = fechaEsperadaDelPeriodo(p, c.dia_desde);
     // Si hoy cae dentro de la ventana de cobro, el cargo de este mes sigue en curso.

@@ -15,6 +15,8 @@ import { KeplerSolicitudGastoSinkAdapter } from './solicitud-kepler/kepler-solic
 import { SolicitudGastoService } from './solicitud-kepler/solicitud-gasto.service';
 import { SolicitudGastoController } from './solicitud-kepler/solicitud-gasto.controller';
 import { SolicitudPorEventoService } from './solicitud-kepler/solicitud-por-evento.service';
+import { CancelacionSolicitudService } from './solicitud-kepler/cancelacion-solicitud.service';
+import { CancelacionSolicitudController } from './solicitud-kepler/cancelacion-solicitud.controller';
 import { FacturasSatService } from './solicitud-kepler/facturas-sat.service';
 import { FacturasSatController } from './solicitud-kepler/facturas-sat.controller';
 import { KeplerGastoSinkAdapter } from './comprobacion-kepler/kepler-gasto-sink.adapter';
@@ -46,7 +48,9 @@ import { FinancePaymentCalendarModule } from '../payment-calendar/finance-paymen
   // `[PGP.79]` AutorizacionKeplerController: la solicitud de Kepler de los vales que la pantalla ya tiene.
   // `[PGP.122]` SolicitudGastoController: la solicitud de gasto nace en la Suite (ruta propia).
   // `[PGP.122]` S.13 FacturasSatController: la bandeja de facturas del SAT por registrar (debajo de la de la solicitud).
-  controllers: [ExpenseProofsController, ExpenseCaptureLinksController, ExpenseCapturePublicController, AutorizacionKeplerController, SolicitudGastoController, FacturasSatController, GastosPorPagarController],
+  // `[PGP.122.23]` CancelacionSolicitudController: cancelar la solicitud desde «Mis gastos» (sin firmar, sola; firmada, autorizada).
+  controllers: [ExpenseProofsController, ExpenseCaptureLinksController, ExpenseCapturePublicController, AutorizacionKeplerController, SolicitudGastoController, FacturasSatController, GastosPorPagarController,
+    CancelacionSolicitudController],
   // `[GX.85]` CierreKeplerService: cierra el vale cuando Kepler lo aplica (F).
   // `[PGP.79]` KeplerAutorizacionGastoAdapter: firmar autoriza la solicitud en Kepler (apagado por default).
   // `[PGP.122]` KeplerSolicitudGastoSinkAdapter + SolicitudGastoService: firmar ESCRIBE en Kepler la solicitud
@@ -57,7 +61,7 @@ import { FinancePaymentCalendarModule } from '../payment-calendar/finance-paymen
   // PgListenService NO es global: cada módulo que escucha lo provee (como CarteraPorEventoService).
   providers: [ExpenseProofsService, ExpenseProofsGateway, ExpenseCaptureLinksService, CierreKeplerService, KeplerAutorizacionGastoAdapter, AutorizacionKeplerLecturaService,
     KeplerSolicitudGastoSinkAdapter, SolicitudGastoService, FacturasSatService, KeplerGastoSinkAdapter, ComprobacionGastoService,
-    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService],
+    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService, CancelacionSolicitudService],
   // `[CB.62.4]` Los dos escritores de Kepler se EXPORTAN para que las comisiones de la terminal (Bancos) los
   // encadenen en vez de inventar un tercero: una segunda instancia abriría su propio pozo de conexiones a cada
   // Kepler de sucursal.

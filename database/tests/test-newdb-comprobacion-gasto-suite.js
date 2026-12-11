@@ -49,6 +49,9 @@ const real = (r) => `...require(${JSON.stringify(PC(r))})`;
 fs.writeFileSync(STUB, `'use strict';
 module.exports = {
   ${real('kepler/kepler-servidor.ts')},
+  // [MCP.40.2] kepler-filas y kepler-contable se mudaron a platform-core el 2026-12-05: sin ellos, el escritor de Kepler no carga.
+  ${real('kepler/kepler-filas.ts')},
+  ${real('kepler/kepler-contable.ts')},
   ${real('search/smart-search.ts')},
   ${real('date/mx-date.ts')},
   ${real('ability/platform-admin.ts')},
@@ -106,7 +109,8 @@ const tk = {
   get global() { return knex; },
 };
 const ctx = { requireTenantId: () => T, getTenantId: () => T };
-const almacen = { getDataUri: async () => null };
+// signFiles: el servicio firma las urls de los archivos al listar; aquí no hay almacén, se devuelven tal cual (como en la suite de la solicitud).
+const almacen = { getDataUri: async () => null, signFiles: async (files) => files };
 const lector = { extractExpenseReceipt: async () => { throw new Error('la prueba no lee comprobantes'); } };
 
 const SUC = '05';
@@ -458,7 +462,7 @@ async function main() {
     check(rl2?.status === 'written' && (await gastoEnKepler('0990129')).length === 1 && /decía \$6000\.00: la comparó Captura De Prueba/.test(vl.kepler_expense_note ?? ''),
       'G.16: quien lo pidió dice que lo comparó → escrito, y el vale dice quién comparó y qué decía el comprobante', { rl2, nota: vl.kepler_expense_note });
     const il = await knex('finance.expense_request_kepler_attempts').where({ proof_id: l }).orderBy('created_at').select('result', 'plan', 'created_by');
-    check(il.some((x) => x.result === 'escrito' && /"lecturaComparada":\{"por":"Captura De Prueba","monto":6000\}/.test(String(x.plan ?? ''))),
+    check(il.some((x) => x.result === 'escrito' && /"lecturaComparada":\{"por":"Captura De Prueba","monto":6000\}/.test(typeof x.plan === 'string' ? x.plan : JSON.stringify(x.plan ?? null))),
       'la bitácora guarda en el plan quién comparó y el monto leído', il.map((x) => x.result));
 
     console.log('\n— I. G.UI.1b: el Expediente dice qué le falta en Kepler con la regla de la cola, y el monto de la cancelada');
@@ -697,10 +701,19 @@ async function main() {
       noMedido('falta la columna kepler_request_status (PGP.122) en esta base: el bloque O no se puede medir');
     } else {
       const nota = 'Kepler no aceptó el acreedor: está suspendido';
-      const o = await valeAprobado(null, { status: 'validada', origen: 'solicitud', kepler_request_status: 'rejected_by_kepler', kepler_request_note: nota, kepler_request_attempts: 1 });
+      // [PGP.122.24] Con acreedor y fecha de solicitud: el CHECK expense_proofs_solicitud_ck (2026-11-15) los exige a todo vale nacido
+      // en la Suite, y sin ellos esta sección se caía al sembrar desde que se escribió (2026-11-19).
+      const o = await valeAprobado(null, { status: 'validada', origen: 'solicitud', kepler_request_status: 'rejected_by_kepler', kepler_request_note: nota, kepler_request_attempts: 1,
+        creditor_code: 'GZPRU1', requested_on: hoy });
       const fo = (await proofs.esperanKepler(2000)).vales.find((x) => x.id === o);
       check(!!fo && fo.folio_solicitud == null && fo.nace_en_la_suite?.status === 'rejected_by_kepler' && fo.nace_en_la_suite?.nota === nota && fo.nace_en_la_suite?.intentos === 1,
         'la cola trae el vale sin folio CON cómo va su escritura (antes: sólo «sin_medir», y la pantalla decía «no se pudo leer»)', fo);
+      // [PGP.122.24] Y G.5 ya no dice «no está ligado… le toca a la Suite»: le toca a quien autoriza, con la causa. Lo pinta el
+      // vale abierto desde Mis gastos, el Expediente o el Historial (conGastoKepler); la cola lo lleva por nace_en_la_suite.
+      const go = (await proofs.conGastoKepler([{ id: o, status: 'validada' }]))[0]?.gasto_kepler?.comprobacion;
+      check(go?.listo === false && go.motivo === 'sin_solicitud' && go.quien === 'aprobacion'
+        && go.texto === `La solicitud no llegó a Kepler: ${nota}. Cuando se corrija, se reintenta en Aprobación › Esperan a Kepler`,
+      '[PGP.122.24] la comprobación del vale rechazado le toca a quien autoriza, en Aprobación, y dice la causa (sin prometer un botón que no hay)', go);
       const fv = (await proofs.esperanKepler(2000)).vales.find((x) => x.id === c);
       check(!!fv && fv.nace_en_la_suite === undefined, 'un vale que NO nació en la Suite no trae nace_en_la_suite', fv?.nace_en_la_suite);
       const bo = await proofs.buscarGastos(String(o));

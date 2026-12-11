@@ -4,8 +4,17 @@
  * 2026-11-04): todo objeto con `additionalProperties: false`; a lo más 16 parámetros con unión y 24 opcionales;
  * sin restricciones numéricas, de longitud ni de arreglos. Se rompe a propósito una vez (regla 12).
  */
-import { ALERGENOS, LECTURA_FOTO_VERSION, LEYENDAS_NOM051, NIVELES_FISICOS, NOMBRES_CAMPOS, SELLOS_NOM051 } from './lectura-foto.contract';
-import { ESQUEMA_LECTURA_FOTO, SYSTEM_LECTOR_FOTO, TOPE_UNIONES_STRUCTURED_OUTPUTS } from './lector-foto.schema';
+import { ALERGENOS, LECTURA_FOTO_VERSION, LEYENDAS_NOM051, NIVELES_FISICOS, SELLOS_NOM051 } from './lectura-foto.contract';
+import {
+  contarNodosEsquema,
+  ESQUEMA_LECTURA_FOTO,
+  CAMPOS_CITABLES,
+  NUTRIENTES,
+  SYSTEM_LECTOR_FOTO,
+  TOPE_NODOS_ESQUEMA,
+  TOPE_UNIONES_STRUCTURED_OUTPUTS,
+  UNIDADES_NUTRICION,
+} from './lector-foto.schema';
 
 type Nodo = Record<string, any>;
 
@@ -42,12 +51,42 @@ function auditarEsquema(raiz: Nodo): { uniones: number; opcionales: number; prob
 }
 
 describe('[NP.7.L.11d] esquema del lector', () => {
-  it('cabe en los topes de structured outputs: 13 uniones (tope 16), 0 opcionales, sin palabras prohibidas', () => {
+  it('cabe en los DOS topes de structured outputs: 0 uniones (tope 16) y el tamaño del esquema, 0 opcionales, sin palabras prohibidas', () => {
     const a = auditarEsquema(ESQUEMA_LECTURA_FOTO);
     expect(a.problemas).toEqual([]);
     expect(a.opcionales).toBe(0);
-    expect(a.uniones).toBe(13);
+    // Cero uniones desde el rediseño del 2026-12-09: ni una `anyOf`, así que el esquema puede crecer sin acercarse al tope.
+    expect(a.uniones).toBe(0);
     expect(a.uniones).toBeLessThanOrEqual(TOPE_UNIONES_STRUCTURED_OUTPUTS);
+  });
+
+  /**
+   * ⛔ La compuerta que faltaba, y la que de verdad costó: el 400 que rechazó cada llamada del encendido del
+   * 2026-12-09 fue `The compiled grammar is too large`, no el tope de uniones. El esquema anterior tenía 13
+   * uniones —holgado contra 16— y la API lo rechazaba igual. Contar sólo uniones medía lo que no era.
+   */
+  it('⭐ cabe en el tamaño que la API compila: medido contra la API real, no sacado de la documentación', () => {
+    const nodos = contarNodosEsquema(ESQUEMA_LECTURA_FOTO);
+    expect(nodos).toBeLessThanOrEqual(TOPE_NODOS_ESQUEMA);
+    // El tope se queda dentro de lo comprobado: 83 nodos compilaron, 104 fueron rechazados (2026-12-09).
+    expect(TOPE_NODOS_ESQUEMA).toBeLessThan(104);
+  });
+
+  it('prueba negativa del tamaño: la compuerta SÍ ve un esquema que la API rechazaría', () => {
+    // La forma vieja, en chico: un subobjeto {evidencia, valor, confianza} por campo. 21 campos la pasan del tope.
+    const campos: Nodo = {};
+    for (let i = 0; i < 21; i++) {
+      campos[`c${i}`] = {
+        type: 'object',
+        additionalProperties: false,
+        required: ['evidencia', 'valor', 'confianza'],
+        properties: { evidencia: { type: 'string' }, valor: { type: 'string' }, confianza: { type: 'string', enum: ['alta'] } },
+      };
+    }
+    const gordo: Nodo = { type: 'object', additionalProperties: false, required: ['campos'], properties: { campos: { type: 'object', additionalProperties: false, required: Object.keys(campos), properties: campos } } };
+    expect(contarNodosEsquema(gordo)).toBeGreaterThan(TOPE_NODOS_ESQUEMA);
+    // Y el instrumento no es un sí-a-todo: el esquema de verdad pasa.
+    expect(contarNodosEsquema(ESQUEMA_LECTURA_FOTO)).toBeLessThanOrEqual(TOPE_NODOS_ESQUEMA);
   });
 
   it('prueba negativa: la compuerta SÍ ve 17 uniones, un objeto abierto, un opcional y un minLength', () => {
@@ -64,24 +103,58 @@ describe('[NP.7.L.11d] esquema del lector', () => {
     expect(a.problemas).toEqual(['$.c0: minLength no lo admite la API', '$.abierto: additionalProperties no es false']);
   });
 
-  it('describe LecturaFotoV1: los 20 campos del contrato, en su orden, y las listas cerradas como enum', () => {
+  it('describe la forma de cable: valores planos, UNA lista de evidencias y la nutrición por renglones', () => {
     const p = ESQUEMA_LECTURA_FOTO['properties'] as Nodo;
-    expect(Object.keys(p)).toEqual(['version', 'persona_visible', 'rostro_visible', 'legible', 'motivo_no_legible', 'texto_literal', 'nivel_fisico', 'campos']);
+    expect(Object.keys(p)).toEqual([
+      'version', 'persona_visible', 'rostro_visible', 'legible', 'motivo_no_legible', 'nivel_fisico',
+      'texto_literal', 'valores', 'nutricion_base', 'nutricion', 'evidencias',
+    ]);
     expect(p['version']).toEqual({ type: 'string', const: LECTURA_FOTO_VERSION });
-    // Booleanos obligatorios y NO anulables: «no sé» no existe en el cable (y no suben el conteo de uniones).
+    // Booleanos obligatorios y NO anulables: «no sé» no existe en el cable.
     expect(p['persona_visible']).toEqual({ type: 'boolean' });
     expect(p['rostro_visible']).toEqual({ type: 'boolean' });
-    expect((ESQUEMA_LECTURA_FOTO['required'] as string[])).toContain('rostro_visible');
-    expect(p['nivel_fisico'].properties.valor.enum).toEqual([...NIVELES_FISICOS]);
-    const campos = p['campos'].properties as Nodo;
-    expect(Object.keys(campos)).toEqual([...NOMBRES_CAMPOS]);
-    // Evidencia antes que el valor: el modelo cita y después interpreta.
-    for (const k of NOMBRES_CAMPOS) expect(Object.keys(campos[k].properties)).toEqual(['evidencia', 'valor', 'confianza']);
-    expect(campos['sellos_nom051'].properties.valor.items.enum).toEqual([...SELLOS_NOM051]);
-    expect(campos['leyendas_nom051'].properties.valor.items.enum).toEqual([...LEYENDAS_NOM051]);
-    expect(campos['alergenos'].properties.valor.items.enum).toEqual([...ALERGENOS]);
-    expect(campos['puede_contener'].properties.valor.items.enum).toEqual([...ALERGENOS]);
-    expect(campos['alergenos_otros'].properties.valor.items).toEqual({ type: 'string' });
+    expect(ESQUEMA_LECTURA_FOTO['required'] as string[]).toContain('rostro_visible');
+    // El nivel físico es ahora un enum plano: su cita vive en `evidencias`, como la de cualquier otro campo.
+    expect(p['nivel_fisico'].enum).toEqual([...NIVELES_FISICOS]);
+    expect([...CAMPOS_CITABLES]).toContain('nivel_fisico');
+
+    const valores = p['valores'].properties as Nodo;
+    // Los 20 campos del contrato, con `empaque` abierto en sus tres partes (un subobjeto menos que compilar).
+    expect(Object.keys(valores)).toEqual([
+      'marca', 'denominacion', 'nombre_comercial', 'variante', 'edicion', 'fabricante',
+      'contenido_neto', 'piezas', 'contenido_por_pieza',
+      'sellos_nom051', 'leyendas_nom051', 'alergenos', 'puede_contener', 'alergenos_otros',
+      'ingredientes', 'codigo_barras_visible', 'pais_origen', 'conservacion',
+      'empaque_tipo', 'empaque_material', 'empaque_colores',
+    ]);
+
+    /**
+     * ⭐ Las listas cerradas salieron del esquema y viven en el prompt (ver abajo). Es un cambio REAL de
+     * garantía: antes la API no podía devolver un sello inventado; ahora sí puede, y quien lo cierra es
+     * `normalizarLectura`, que descarta lo que no está en la lista. Por eso el esquema las deja abiertas.
+     */
+    for (const k of ['sellos_nom051', 'leyendas_nom051', 'alergenos', 'puede_contener', 'alergenos_otros']) {
+      expect(valores[k], k).toEqual({ type: 'array', items: { type: 'string' } });
+    }
+
+    // Una entrada de evidencia por campo citado, con el campo tomado de la lista cerrada de nombres.
+    const ev = p['evidencias'].items.properties as Nodo;
+    expect(Object.keys(ev)).toEqual(['campo', 'cita', 'confianza']);
+    expect(ev['campo'].enum).toEqual([...CAMPOS_CITABLES]);
+    expect(ev['confianza'].enum).toEqual(['alta', 'media', 'baja']);
+
+    // La tabla nutrimental: un renglón por nutriente impreso, con su unidad.
+    const nut = p['nutricion'].items.properties as Nodo;
+    expect(Object.keys(nut)).toEqual(['nutriente', 'cantidad', 'unidad']);
+    expect(nut['nutriente'].enum).toEqual([...NUTRIENTES]);
+    expect(nut['unidad'].enum).toEqual([...UNIDADES_NUTRICION]);
+  });
+
+  it('⭐ lo que el esquema dejó de cerrar, el PROMPT lo dice: sellos, leyendas, alérgenos y nutrientes, con sus valores', () => {
+    for (const s of SELLOS_NOM051) expect(SYSTEM_LECTOR_FOTO, s).toContain(s);
+    for (const l of LEYENDAS_NOM051) expect(SYSTEM_LECTOR_FOTO, l).toContain(l);
+    for (const a of ALERGENOS) expect(SYSTEM_LECTOR_FOTO, a).toContain(a);
+    for (const n of NUTRIENTES) expect(SYSTEM_LECTOR_FOTO, n).toContain(n);
   });
 
   it('el system prompt es estable (sin fechas) y no nombra a Kepler ni pide el SKU (testigo independiente)', () => {

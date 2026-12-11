@@ -11,6 +11,7 @@ import { loContasteEnElPrimero, textoNoSeAnoto, type CapturaPropiaMin } from './
 
 const RETORNO = String.fromCharCode(13);
 const CONTEO = readFileSync(join(__dirname, 'comercial-inventory-count.component.ts'), 'utf8').split(RETORNO).join('');
+const PIEZA = readFileSync(join(__dirname, '../components/cantidad-contada.component.ts'), 'utf8').split(RETORNO).join('');
 const plantillaDe = (f: string): string => {
   const desde = f.indexOf('template: ');
   const hasta = f.indexOf('  styles: [');
@@ -43,7 +44,9 @@ function afirmarTecladoAbierto(f: string) {
   expect(p).toContain('[class.ic-plegado]="!!resolved() || sinQueEscanear()"');
   expect(s).toContain('.ic-code-row.ic-plegado, .ic-label.ic-plegado { display: none; }');
   expect(s, 'la unidad vuelve a ir al lado de la cantidad').toContain('.ic-cantidad-fila { flex-direction: column; }');
-  expect(s, 'la unidad no va en una sola fila').toContain('.ic-cantidad-fila .ic-unidades { flex-wrap: nowrap; }');
+  // [ICR.R2b] La fila de unidades es la de la pieza de cantidad.
+  expect(p).toContain('<app-cantidad-contada');
+  expect(PIEZA, 'la unidad no va en una sola fila').toContain('.cc-unidades { display: flex; flex-wrap: nowrap;');
   expect(p, 'la cantidad trae un 0 de antemano').not.toContain('placeholder="0"');
 }
 

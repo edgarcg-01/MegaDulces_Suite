@@ -629,6 +629,11 @@ export enum Permission {
   // prod el 2026-11-26). Ver los contratos es `FINANCE_PAYMENTS_VER`. Fuera de todo MODULE_GROUP (molde TP.6): se reparte
   // por migración a tesoreria, finanzas_operativo y finanzas (Francisco, 2026-11-26).
   FINANCE_CHARGE_CONTRACTS_GESTIONAR = 'FINANCE_CHARGE_CONTRACTS_GESTIONAR',
+  // `[PGP.257]` Liberar a mano una factura de sucursal «por confirmar» (corte del 1-oct) con su motivo; al liberarla, sus
+  // copias de Oficinas sin pagar quedan bloqueadas (sólo se paga una). Es el candado contra el pago doble: clave PROPIA,
+  // no `FINANCE_PAYMENTS_GESTIONAR` (la tienen 10 roles). Se reparte por migración a tesoreria, finanzas y
+  // finanzas_operativo (Francisco, 2026-12-08).
+  FINANCE_CORTE_LIBERAR = 'FINANCE_CORTE_LIBERAR',
   // Fase CG (ADR-070) — Caja General: la plataforma pasa a ser la FUENTE PRINCIPAL de los
   // ingresos y egresos de efectivo (hoy se capturan en el Access `Control`). Permisos PROPIOS:
   // hasta ahora los 15 endpoints de /finanzas/caja colgaban de FINANCE_BANK_VER, que es de

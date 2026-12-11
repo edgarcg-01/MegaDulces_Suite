@@ -10,7 +10,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { DataScopeService } from '../../../core/services/data-scope.service';
-import { encuestarVisible } from '../../../core/utils/poll-visible';
+import { encuestarVisible, type PararEncuesta } from '../../../core/utils/poll-visible';
 import { ServiceDeskService } from '../../servicio/service-desk.service';
 import { EtiquetasService } from '../../tienda/etiquetas.service';
 import { avisoDePrecio } from '../../tienda/aviso-precio';
@@ -350,7 +350,7 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
     }
     if (this.devActivo()) {
       this.pollDevueltas();
-      encuestarVisible(60_000, () => this.pollDevueltas(), { destroyRef: this.destroyRef, zone: this.zone });
+      this.pararDevueltas = encuestarVisible(60_000, () => this.pollDevueltas(), { destroyRef: this.destroyRef, zone: this.zone });
     }
     // `[RE.27.C]` Alcance de sucursales para filtrar los avisos de entradas. Va
     // cacheado en el servicio (una llamada por sesión) y es best-effort: si no
@@ -455,6 +455,9 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
    * devuelta o recordatorio nuevo entra al feed y, si la pestaña no se ve, sale el aviso de Windows.
    */
   private pollDevueltas(): void {
+    // `[OPS.PERM.1]` Si el servidor ya lo negó, no se pregunta: se para la encuesta (el primer 403 puede llegar
+    // antes de que exista, porque la primera lectura corre al montar).
+    if (this.devNegado) { this.pararDevueltas?.(); this.pararDevueltas = null; return; }
     this.entradas.devueltas().subscribe({
       next: (r) => {
         // Oficina (sube en todas): la campana no le muestra devueltas; la bandeja sigue a su alcance.
@@ -483,9 +486,23 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
         }
       },
       // Best-effort: un fallo no calla la campana; el contador queda en «sin medir» hasta la primera lectura.
-      error: () => undefined,
+      // ⛔ `[OPS.PERM.1]` Salvo un 403: el servidor dice que esta persona NO puede, y eso no se arregla
+      // reintentando. Medido el 2026-12-10: `etiquetas.01` (rol sin COMPRAS_ENTRADAS_GESTIONAR) recibía un
+      // 403 cada minuto exacto, toda la jornada. La pantalla creía tener el permiso y el servidor no; se deja
+      // de preguntar hasta que la persona vuelva a entrar (y el aviso del servidor ya dice qué ruta negó).
+      error: (e: { status?: number } | null) => {
+        if (e?.status !== 403) return;
+        this.devNegado = true;
+        this.pararDevueltas?.();
+        this.pararDevueltas = null;
+      },
     });
   }
+
+  /** `[OPS.PERM.1]` La encuesta de devueltas, para poder pararla si el servidor la niega. */
+  private pararDevueltas: PararEncuesta | null = null;
+  /** `[OPS.PERM.1]` El servidor contestó 403 a las devueltas: no se vuelve a preguntar en esta sesión. */
+  private devNegado = false;
 
   /** A dónde lleva un aviso: lo que es de quien atiende, a la bandeja; lo demás, a sus solicitudes. */
   private rutaServicio(event: string, requestId: string | null): string {
@@ -554,7 +571,7 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
   toggle(): void {
     const willOpen = !this.open();
     this.open.set(willOpen);
-    if (willOpen) { this.markRead(); if (this.canSeeFinance()) this.refresh(); if (this.rqActivo()) this.pollRequisiciones(); if (this.devActivo()) this.pollDevueltas(); }
+    if (willOpen) { this.markRead(); if (this.canSeeFinance()) this.refresh(); if (this.rqActivo()) this.pollRequisiciones(); if (this.devActivo() && !this.devNegado) this.pollDevueltas(); }
   }
   close(): void { this.open.set(false); }
 

@@ -1,4 +1,4 @@
-import type { HrPreregistroBody } from '@megadulces/contracts';
+import type { HrPersonalSucursalDto, HrPreregistroBody, HrPreregistroCorregirBody } from '@megadulces/contracts';
 import { Permission } from '../../core/constants/permissions';
 
 /**
@@ -52,6 +52,37 @@ export function cuerpoDelRegistro(f: FormRegistro): { body: HrPreregistroBody } 
       ? { nombre: f.nombre.trim(), puesto_code: f.puesto as string, seccion, horario }
       : { user_id: f.quien, seccion, horario },
   };
+}
+
+/** `[AU.51]` Lo que le falta a alguien de «Tu personal» para que Administración le pueda dar usuario. */
+export type FaltaDato = 'nombre' | 'puesto' | 'nombre_y_puesto';
+
+export const TEXTO_FALTA: Record<FaltaDato, string> = {
+  nombre: 'falta nombre completo',
+  puesto: 'falta puesto',
+  nombre_y_puesto: 'falta nombre completo y puesto',
+};
+
+/**
+ * `[AU.51]` Quien ya tiene usuario no entra (lo corrige Administración). Un nombre de una sola palabra es el apodo del
+ * reloj (un nombre de pila, como «Zoraida»): con él no se le puede dar usuario a nadie. `(sin nombre)` es como llega un nombre vacío.
+ */
+export function faltaDato(p: Pick<HrPersonalSucursalDto, 'nombre' | 'puesto_code' | 'tiene_usuario'>): FaltaDato | null {
+  if (p.tiene_usuario) return null;
+  const sinNombre = !p.nombre || p.nombre === '(sin nombre)' || palabras(p.nombre) < 2;
+  const sinPuesto = !p.puesto_code;
+  if (sinNombre && sinPuesto) return 'nombre_y_puesto';
+  if (sinNombre) return 'nombre';
+  if (sinPuesto) return 'puesto';
+  return null;
+}
+
+/** `[AU.51]` El cuerpo de «Corregir» o qué falta. El servidor vuelve a validar (y frena un nombre que ya es de otra persona). */
+export function cuerpoDeCorreccion(nombre: string, puesto: string | null): { body: HrPreregistroCorregirBody } | { error: string } {
+  const n = String(nombre ?? '').replace(/\s+/g, ' ').trim();
+  if (n === '(sin nombre)' || palabras(n) < 2) return { error: 'Escribe su nombre completo (nombre y apellidos).' };
+  if (!puesto) return { error: 'Elige su puesto.' };
+  return { body: { nombre: n, puesto_code: puesto } };
 }
 
 /**

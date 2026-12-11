@@ -36,8 +36,19 @@ export interface TareaCiega13 {
   tarea_id: string;
   tipo: TipoTarea13;
   pide: 'cantidad' | 'encontrado' | 'vistos';
-  /** `unidad` = la nativa de Kepler, en la que se pide el número; `null` = el servidor no la pudo resolver. */
-  producto: { item_id: string; product_id: string | null; sku: string | null; nombre: string | null; unidad: string | null } | null;
+  /**
+   * `unidad` = la nativa de Kepler, en la que se pide el número; `null` = el servidor no la pudo resolver.
+   * `[ICR.R2a]` `unidades`: en cuáles se puede recontar, con el factor que el servidor aplica (la nativa primero). Opcional:
+   * un servidor anterior no la manda, y la pantalla pide sólo la nativa.
+   */
+  producto: {
+    item_id: string;
+    product_id: string | null;
+    sku: string | null;
+    nombre: string | null;
+    unidad: string | null;
+    unidades?: { unidad: string; factor: number }[];
+  } | null;
   anaquel: Lugar13 | null;
   nivel: Lugar13 | null;
   donde_se_anoto: Lugar13[];
@@ -69,6 +80,8 @@ export interface VistoDelBarrido {
 export interface HacerRecuento13 {
   cantidad?: number;
   encontrado?: number;
+  /** `[ICR.R2a]` La unidad en que se recontó, sólo si no es la nativa (el servidor la convierte). */
+  unidad?: string;
   vistos?: VistoDelBarrido[];
 }
 

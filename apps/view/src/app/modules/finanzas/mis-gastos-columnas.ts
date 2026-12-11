@@ -30,6 +30,7 @@ import { estadoPagoDelVale, resumenTransferencias, type TransferenciaGasto } fro
 import {
   ETIQUETA_CIERRE, ETIQUETA_ESPERA_KEPLER, cicloCerrado as cicloCerradoDelContrato, esperaDeKepler, motivoDeCierre,
 } from '@megadulces/contracts';
+import { esMotivoDeCancelacion, motivoSinPrefijo, type CancelacionDelVale } from '@megadulces/contracts';
 
 export type ColumnaId = 'solicitudes' | 'comprobacion' | 'expedientes';
 export type ZonaId = 'pendiente' | 'espera';
@@ -101,10 +102,30 @@ export interface FilaConSituacion extends FilaUbicable {
    * (`pideComparar`). Edgar, 2026-11-25: «falta generar el gasto» parecía un paso pendiente sin más; el acto es comparar.
    */
   lecturaDistinta?: boolean;
+  /** `[PGP.122.23]` Cómo va la cancelación de su solicitud (sólo la trae `/mine`). */
+  cancelacion?: CancelacionDelVale | null;
 }
 
-/** `null` = un estado que esta regla no conoce: la pantalla lo cuenta y lo dice. */
+/**
+ * `null` = un estado que esta regla no conoce: la pantalla lo cuenta y lo dice.
+ *
+ * `[PGP.122.23]` La cancelada no es un devuelto: no te toca nada, cerró. Se reconoce por el inicio de su motivo (también
+ * la que canceló Finanzas en Kepler, que no trae registro). La pedida espera a quien autoriza: ya no te toca a ti ni a
+ * Kepler (generar su gasto se frena mientras tanto).
+ */
 export function situacionDe(f: FilaConSituacion): Situacion | null {
+  if (f.status === 'rechazada' && (f.cancelacion?.cancelada || esMotivoDeCancelacion(f.motivo_rechazo))) {
+    const motivo = f.cancelacion?.cancelada?.motivo ?? motivoSinPrefijo(f.motivo_rechazo);
+    return { aQuien: 'cerrado', etapaNombre: 'Solicitud', mal: false, texto: motivo ? `Cancelada: ${motivo}` : 'Cancelada' };
+  }
+  const s = situacionPorEstado(f);
+  if (s && f.cancelacion?.pedida && f.status !== 'rechazada') {
+    return { ...s, aQuien: 'finanzas', mal: false, texto: 'Pediste cancelarla: espera que la autoricen' };
+  }
+  return s;
+}
+
+function situacionPorEstado(f: FilaConSituacion): Situacion | null {
   if (f.etapa === 'asignado') {
     return { aQuien: 'tu', etapaNombre: 'Solicitud', texto: 'Falta que subas la evidencia', mal: false };
   }

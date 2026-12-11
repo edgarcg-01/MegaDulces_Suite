@@ -81,15 +81,66 @@ FICHA: Seguimiento después del inventario
   cuadre a cero y cancelar), con una sola pieza (`cancelarRecuentosVivos`), y el motor ya no escribe en un folio
   cerrado o cancelado. Los que quedaron vivos de antes (INV-2026-00027 e INV-2026-00025) los cancela la migración
   `20261209181259` con el mismo motivo, probada contra base real: ninguno de los dos folios está en operación.
-- La regla (A y $500) está escrita en la vista, y la ley 5 pide que sea un dato con dueño y vigencia. En C1, la siembra
-  la toma de los parámetros del folio, y la vista deja de decidir.
+- ~~La regla (A y $500) está escrita en la vista, y la ley 5 pide que sea un dato con dueño y vigencia.~~ `[ICR.SEG.2]`
+  (10-dic): la regla son tres preguntas a Dirección (`/admin/definiciones`), y la vista ya no decide: lee la siembra.
+
+**C1, la siembra (2026-12-10):**
+
+- Al cerrar un folio del 13+13, la sucursal recibe su lista: busca lo que se escribió a cero y recuenta lo que se
+  contó una sola vez o se quedó como Kepler, de las clases y desde la diferencia que contestó Dirección. Lo que no
+  tiene valor medible entra (DS1). Cada producto lleva excluido a quien lo contó en el inventario.
+- Las tareas son recuentos, como los del 13+13, de dos listas propias (`seguimiento_buscar`, `seguimiento_recontar`):
+  una sola por producto. El encabezado de la lista guarda con qué reglas se sembró y de qué respuesta salieron, cuándo
+  vence y quiénes la llevan; se abre al sembrar y termina al contar lo último o al vencer.
+- Prevención designa 1 o 2 personas. Cada producto queda con un solo dueño, nunca quien lo contó; quien ya tiene uno lo
+  conserva; si una persona se detiene, se designa de nuevo sin ella y sus pendientes pasan a la otra. Lo que la otra
+  contó en el inventario no lo puede recontar: se queda pendiente y se dice.
+- Sin las respuestas de Dirección no se siembra, y el cierre lo dice sin dejar de cerrar. **Falta que Edgar conteste
+  las tres preguntas.** Abastos ya cerró: su lista se siembra desde la API (C2).
+
+**C2, la API (2026-12-10):**
+
+- Prevención ve la bandeja (cada lista con cuántos productos cuadran, cuántos no y cuántos sin medir, y los folios
+  cerrados sin sembrar), la tabla de un folio en el orden de valor más diferencia y la ficha de un producto: dónde dice
+  el mapa que vive, dónde se contó, dónde lo encontró la sucursal, quién y el historial. Siembra un folio que cerró sin
+  las respuestas de Dirección (Abastos) y designa a las personas.
+- La sucursal ve sólo sus tareas, a ciegas: qué buscar y dónde dice el mapa que vive; ni Kepler, ni lo contado, ni la
+  diferencia. Captura la cantidad, la unidad y la ubicación donde lo encontró.
+- Cada recuento congela lo que Kepler tenía en ese momento. De ahí sale la **rectificación** (recuento menos Kepler al
+  recontar), el **veredicto** (cuadra o no cuadra) y el **hallazgo** (mal conteo o diferencia, por la regla de arriba).
+- La unidad sale **sólo del ODS** (Edgar, 2026-12-10): la escalera de la ficha de Kepler con su testigo de costo. Una
+  unidad que el ODS no verifica se rechaza aunque exista en otra tabla.
+- Si Kepler no se puede leer al recontar, la rectificación queda sin medir y se cuenta aparte, nunca como cero.
+
+**C3, las pantallas (2026-12-10):**
+
+- Prevención entra a `/almacen/seguimiento`. Arriba ve cuántos productos lleva contados la sucursal y cuándo vence,
+  y quiénes los buscan, con cuántos tiene cada una. Debajo, la tabla en el orden de valor más diferencia: producto,
+  UxC, sistema, conteo, lo que encontró la sucursal, diferencia, rectificación y si cuadra o no, y si fue mal conteo
+  o diferencia. La ubicación no va en la tabla: al tocar un producto se abre su ficha, con lo que dice la sucursal,
+  dónde dice el mapa que está y las cuentas en su unidad (Edgar, 2026-12-10).
+- Desde ahí crea la lista de un folio que cerró sin sembrar, designa hasta dos personas y pasa los pendientes de una
+  a la otra en un clic. La lista de personas pone primero a las designadas y a las de la sucursal, y dice cuántos
+  productos no puede contar cada una.
+- La sucursal entra desde «Mi trabajo», que le avisa cuántos productos tiene por buscar y cuándo vence. Ve un
+  producto a la vez, a ciegas: dónde buscarlo, la cantidad con las unidades del ODS y su total, dónde estaba, y
+  «Guardar conteo» o «No está».
+- El permiso de gestionar se reparte a las dos auxiliares de Prevención (DS5), que tienen que volver a entrar.
 
 **Lo NO MEDIDO:**
 
 - La vista no existe en la base de pruebas del CI, porque ahí no existe la clase ABC: se verificó sólo leyendo prod.
 - La clase ABC es la de hoy, no la del día del cierre: la lista se fija al sembrarla (C1).
+- La siembra se probó contra una base desechable con el simulador de piso; ni con Abastos ni con personas.
 - En INV-2026-00027, lo contado de lo que no se ajustó sale de la primera captura (`count_1`), porque el cierre todavía
   no lo guardaba. La vista lo dice en `counted_source`.
+- La rectificación todavía no se escribe en Kepler: Prevención la ve, y escribirla es la rebanada siguiente (C2b), con
+  su ensayo y el sí de Edgar.
+- La API se probó contra una base desechable con el rol de la app, y la batería del inventario la corrió verde en el
+  CI; ni con Abastos ni con una persona en su celular.
+- **Alto: las pantallas (C3) están sin validación visual.** Nadie las ha visto con la cuenta de una auxiliar de
+  Prevención ni con el celular de la sucursal; no se usan con gente hasta que Edgar las mire.
+- El permiso de gestionar de Prevención también abre a las auxiliares los expedientes, el monitoreo y el riesgo.
 
 ---
 

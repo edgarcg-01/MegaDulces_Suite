@@ -2,7 +2,7 @@ import type { ComprobacionEnLaCola, EstadoKeplerDelGasto, MotivoSinComprobar, Qu
 import type { ValeEsperaKepler } from '../comprobaciones.service';
 import {
   colaDeKepler, esCanceladaEnKepler, grupoDelVale, lecturaSinEscribir, lineaDelGasto, loEscribeLaSuite, partirCanceladas, polizaCorta,
-  puedeEscribirseYa, quienTexto, solicitudSinEscribir, TITULO_OTRO_MOTIVO,
+  puedeEscribirseYa, quienTexto, solicitudSinEscribir, TITULO_OTRO_MOTIVO, pideCorregirProyecto, avisoDeLaSolicitud,
 } from './esperan-kepler.ayudas';
 
 /**
@@ -156,6 +156,38 @@ describe('[PGP.123] G.9 la cola de comprobación', () => {
     expect(lecturaSinEscribir({ nace_en_la_suite: { status: 'retry', nota: null, siguiente: null, intentos: 1 } })).toEqual({ texto: 'Kepler: se reintenta sola', tono: 'warn' });
     // ⛔ Un punto final no se come la última letra de la nota.
     expect(lecturaSinEscribir({ nace_en_la_suite: { ...rech, nota: 'acreedor suspendido.' } }).texto).toBe('Kepler: no la aceptó · acreedor suspendido.');
+  });
+
+  it('[PGP.122.24] «Corregir proyecto» sólo donde lo que la frenó es el proyecto', () => {
+    const rech = { status: 'rejected_by_kepler', nota: 'Renglón 3: el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026: elige el presupuesto de 2026', siguiente: null, intentos: 1 };
+    expect(pideCorregirProyecto({ folio_solicitud: null, nace_en_la_suite: rech })).toBe(true);
+    expect(pideCorregirProyecto({ folio_solicitud: null, nace_en_la_suite: { ...rech, status: 'stuck', nota: 'el proyecto 9-99-26-12 no está en su catálogo' } })).toBe(true);
+    // ⛔ Otro motivo (el acreedor), la que se reintenta sola, la ya escrita o la que no nació en la Suite: no.
+    expect(pideCorregirProyecto({ folio_solicitud: null, nace_en_la_suite: { ...rech, nota: 'Kepler no aceptó el acreedor GP001' } })).toBe(false);
+    expect(pideCorregirProyecto({ folio_solicitud: null, nace_en_la_suite: { ...rech, status: 'retry' } })).toBe(false);
+    expect(pideCorregirProyecto({ folio_solicitud: '0000083', nace_en_la_suite: { ...rech, status: 'written' } })).toBe(false);
+    expect(pideCorregirProyecto({ folio_solicitud: null })).toBe(false);
+    // ⛔ Ya corregida, la nota que deja la corrección no vuelve a encender el botón.
+    expect(pideCorregirProyecto({ folio_solicitud: null, nace_en_la_suite: { ...rech, nota: 'Proyecto corregido por Ana: renglón 3 1-44-25-12 → 1-44-26-02' } })).toBe(false);
+  });
+
+  it('[PGP.122.24] avisoDeLaSolicitud: una voz para firmar, reintentar y corregir, que no afirma lo que no sabe', () => {
+    const k = (status: string, nota: string | null = null, folio: string | null = null) => ({ id: 'v', status, folio, nota, intentos: 1, siguiente: null });
+    expect(avisoDeLaSolicitud(k('written', null, '0000123'))).toMatchObject({ severity: 'success', summary: 'Escrita en Kepler' });
+    // En duda NO es «Kepler no la tiene»: puede ya tenerla.
+    expect(avisoDeLaSolicitud(k('in_doubt'))).toMatchObject({ severity: 'warn', summary: 'Kepler no contestó' });
+    expect(avisoDeLaSolicitud(k('writing'))?.summary).toBe('Se está escribiendo en Kepler');
+    // ⛔ El interruptor apagado no pega la nota cruda (sucursal por número, variable de entorno): la nombra.
+    const apagada = avisoDeLaSolicitud(k('retry', 'El interruptor solicitud_gasto de la sucursal 00 está apagado'), '', '00');
+    expect(apagada?.detail).toMatch(/^La escritura de solicitudes en Kepler está apagada en (?!00\b)\S.*: se escribe sola cuando la enciendan\.$/);
+    expect(apagada?.detail).not.toMatch(/solicitud_gasto|KEPLER_GASTO_SOLICITUD/);
+    // Frenada por su proyecto: manda a «Corregir proyecto», no a «Reintentar», que vuelve a caer.
+    const nota = 'Renglón 3: el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026: elige el presupuesto de 2026';
+    expect(avisoDeLaSolicitud(k('rejected_by_kepler', nota), 'El vale sí quedó aprobado aquí.')).toEqual({ severity: 'error', summary: 'La Suite no la escribió en Kepler', sticky: true,
+      detail: `${nota}. El vale sí quedó aprobado aquí. Se corrige con «Corregir proyecto», en Esperan a Kepler.` });
+    expect(avisoDeLaSolicitud(k('stuck', 'Kepler no aceptó el acreedor GP001.'))?.detail).toBe('Kepler no aceptó el acreedor GP001. Cuando se corrija, ábrela y usa «Reintentar en Kepler».');
+    expect(avisoDeLaSolicitud(null)).toBeNull();
+    expect(avisoDeLaSolicitud(k('cancelled'))).toBeNull();
   });
 
   it('G.UI.1c: las canceladas, partidas en con gasto (¿salió dinero?) y sin gasto', () => {

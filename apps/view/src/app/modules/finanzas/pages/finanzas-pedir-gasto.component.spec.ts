@@ -81,6 +81,9 @@ describe('[PGP.122] pedir-gasto · las reglas puras', () => {
     // [PGP.122.20] El recibo de un impuesto lleva a SU aviso (con el bloque centrado, el aviso quedaba bajo la barra), después del proveedor.
     expect(campoQueFalta([falta('fecha_documento'), falta('recibo')], [LLENO])).toBe('pg-recibo');
     expect(campoQueFalta([falta('recibo'), falta('acreedor')], [LLENO])).toBe('pg-acreedor');
+    // [PGP.122.24] El presupuesto de otro año lleva al selector de proyecto de SU renglón, aunque el renglón esté lleno.
+    expect(campoQueFalta([falta('proyecto', 'Renglón 2')], [LLENO, LLENO])).toBe('pg-pro-1');
+    expect(campoQueFalta([falta('proyecto', 'Renglón 1'), falta('forma_pago')], [LLENO])).toBe('pg-pro-0');
   });
 
   it('S.17 DS27 · sin base dice por qué y qué hacer (Sistemas, o «Tengo un folio de Kepler»)', () => {
@@ -190,6 +193,22 @@ describe('[PGP.122] S.17 FinanzasPedirGastoComponent · base, proveedor y sus fa
     expect(c.renglones()[0].concepto).toBeFalsy();
     expect(txt()).toContain(`El concepto que usa este proveedor no se ofrece aquí: ${MOTIVO}`);
     expect(txt()).not.toContain('No se ofrece: '); // un solo aviso, no dos
+  });
+
+  it('[PGP.122.24] sin ni un presupuesto del año en la base, la pantalla dice que se los pida a Contabilidad (el riesgo del 1-ene)', () => {
+    abrir();
+    c.hoyIso.set('2027-01-04');
+    const cat = (proyectos: Array<{ codigo: string; nombre: string; de_otro_ano?: string }>) =>
+      c.catalogo.set({ sucursal: '06', conceptos: [], departamentos: [], proyectos });
+    const DIC = { codigo: '1-44-26-12', nombre: 'PRESUPUESTO DIC', de_otro_ano: 'Es el presupuesto de 2026: elige uno de 2027' };
+    // Lo que sí se puede elegir es un proyecto SIN año (1-02-30-00): sigue sin haber presupuestos de 2027, y se dice.
+    cat([DIC, { codigo: '1-02-30-00', nombre: 'FIJO' }]);
+    expect(c.sinPresupuestosDelAno()).toMatch(/^\S.* todavía no tiene presupuestos de 2027 en Kepler: pídeselos a Contabilidad$/);
+    // ⛔ NEGATIVA — con uno de 2027, o sin nada deshabilitado, no hay aviso.
+    cat([DIC, { codigo: '1-44-27-01', nombre: 'PRESUPUESTO ENE' }]);
+    expect(c.sinPresupuestosDelAno()).toBeNull();
+    cat([{ codigo: '1-02-30-00', nombre: 'FIJO' }]);
+    expect(c.sinPresupuestosDelAno()).toBeNull();
   });
 
   it('[PGP.122.14] lo que no se puede pedir (SUA, sin cuenta) sale al final, deshabilitado y con su motivo; nada se propone con eso', () => {

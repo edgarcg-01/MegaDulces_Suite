@@ -1,41 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 47 KB, 728 líneas, 29 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 41 | 94 | 3 | LE · Anexo — el registro único de irregularidades (pasadas, actuales y futuras) |
-| 95 | 116 | 1 | 1. Lo primero: el problema se agranda mientras espera |
-| 117 | 134 | 1 | 2. Qué es una «irregularidad», con precisión |
-| 135 | 138 | 1 | 3. El catálogo de irregularidades, clasificado por tiempo |
-| 139 | 150 | 1 | 3.1 🔴 PASADAS — ya ocurrieron; se acotan, no se previenen |
-| 151 | 169 | 2 | 3.2 🔴 ACTUALES — están pasando hoy |
-| 170 | 194 | 2 | 3.3 🟡 FUTURAS — volverán a ocurrir si la estructura no cambia |
-| 195 | 196 | 1 | 4. ⭐ La ingeniería detrás |
-| 197 | 224 | 1 | 4.1 La decisión de fondo: ¿invariante o hallazgo? |
-| 225 | 263 | 2 | 4.2 La bandeja única: una tabla, no ocho |
-| 264 | 281 | 1 | 4.3 El dueño se deriva, no se asigna |
-| 282 | 311 | 1 | 4.4 Detección por evento, nunca por barrido |
-| 312 | 329 | 1 | 4.5 La tasa, no sólo el saldo |
-| 330 | 366 | 2 | 4.6 El catálogo de operaciones: lo que frena el crecimiento del código |
-| 367 | 421 | 3 | 4.7 ⭐⭐ El supervisor automático ya existe: es el hardware |
-| 422 | 445 | 1 | 4.8 El Suspenso ya está explicado: es la bóveda sin aplicar |
-| 446 | 594 | 10 | 4.9 ⭐⭐ ¿Puede NINGÚN egreso de CAOS salir sin que el sistema lo permita? |
-| 595 | 613 | 1 | 4.10 Cómo se prueba que esto funciona |
-| 614 | 615 | 1 | 5. Los items |
-| 616 | 622 | 1 | C0 · Dato |
-| 623 | 629 | 1 | C1 · Dominio |
-| 630 | 645 | 1 | C2 · API y base |
-| 646 | 666 | 1 | 6. El orden, y por qué |
-| 667 | 680 | 1 | 7. Qué NO incluye |
-| 681 | 699 | 4 | 8. Decisiones que necesitan firma del PM |
-| 700 | 714 | 1 | 9. Riesgos y bloqueos |
-| 715 | 743 | 2 | 10. Lo que NO se midió |
-| 744 | 755 | 1 | 11. Definición de Terminado |
-| 756 | 769 | 2 | 12. Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # LE · Anexo — el registro único de irregularidades (pasadas, actuales y futuras)

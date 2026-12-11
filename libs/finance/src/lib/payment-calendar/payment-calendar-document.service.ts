@@ -245,7 +245,8 @@ export class PaymentCalendarDocumentService {
 
   /**
    * `[PGP.165]` **El cheque de un pago del Calendario**, en un PDF del tamaño exacto del cheque (BanBajío, 160 × 70 mm),
-   * para meterlo suelto y centrado en la impresora. Con `prueba`, la hoja de prueba en carta con los datos de ESE pago
+   * para meterlo suelto en la impresora; `[PGP.165.2]` parado por omisión (la página de 70 × 160, el cheque girado), que es
+   * como lo jala la Canon G3170 de Tesorería. Con `prueba`, la hoja de prueba en carta con los datos de ESE pago
    * (para ver cómo cae un nombre largo sin gastar un cheque).
    *
    * El importe es el del pago al centavo y la fecha la del día del Calendario; nada viene de la pantalla. ⛔ Si el pago
@@ -259,14 +260,14 @@ export class PaymentCalendarDocumentService {
     if (!d.ok) throw new ConflictException(d.texto);
     const campos = camposDelCheque({ fecha: p.dia, beneficiario: d.beneficiario, centavos: d.centavos });
     const html = o.prueba ? hojaDePruebaHtml(d.plantilla, campos, o) : chequeHtml(d.plantilla, campos, o);
-    return { pdf: await this.renderPdfCheque(html, d.plantilla, !!o.prueba, `cheque ${d.folio}`), folio: d.folio };
+    return { pdf: await this.renderPdfCheque(html, d.plantilla, !!o.prueba, `cheque ${d.folio}`, o), folio: d.folio };
   }
 
   /** `[PGP.165]` La hoja de prueba sin pago, con un nombre y una cantidad largos a propósito: para calibrar cuando sea. */
   async renderChequePrueba(banco: string, o: OpcionesCheque): Promise<Buffer> {
     const pl = plantillaDeCheque(banco);
     if (!pl) throw new NotFoundException(`No hay plantilla de cheque para «${banco}»: hoy, ${PLANTILLAS_CHEQUE.map((p) => `${p.nombre} (${p.banco})`).join(' y ')}.`);
-    return this.renderPdfCheque(hojaDePruebaHtml(pl, camposDelCheque(datosDeChequeDePrueba(todayMx())), o), pl, true, 'hoja de prueba');
+    return this.renderPdfCheque(hojaDePruebaHtml(pl, camposDelCheque(datosDeChequeDePrueba(todayMx())), o), pl, true, 'hoja de prueba', o);
   }
 
   /**
@@ -312,7 +313,7 @@ export class PaymentCalendarDocumentService {
    * ya cargada (`__chequeListo`) y deja en el log lo que tuvo que comprimir: un nombre comprimido se lee, pero conviene
    * saber cuántos hay.
    */
-  private async renderPdfCheque(html: string, pl: PlantillaCheque, carta: boolean, que: string): Promise<Buffer> {
+  private async renderPdfCheque(html: string, pl: PlantillaCheque, carta: boolean, que: string, o?: OpcionesCheque): Promise<Buffer> {
     const browser = await PaymentCalendarDocumentService.getBrowser();
     const page = await browser.newPage();
     try {
@@ -320,7 +321,7 @@ export class PaymentCalendarDocumentService {
       await page.waitForFunction('window.__chequeListo === true', { timeout: 10000 });
       const comprimidos = await page.$$eval('text.fit[data-ajuste="comprimida"]', (ts) => ts.map((t) => t.getAttribute('class')));
       if (comprimidos.length) this.logger.warn(`[PGP.165] ${que}: comprimido para caber (${comprimidos.join(', ')})`);
-      return Buffer.from(await page.pdf(opcionesPdfCheque(pl, carta)));
+      return Buffer.from(await page.pdf(opcionesPdfCheque(pl, carta, o)));
     } finally {
       await page.close().catch(() => undefined);
       PaymentCalendarDocumentService.touchIdle();

@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   OnInit,
   computed,
   inject,
@@ -98,7 +99,8 @@ export const ESTADO_VIGENTES = 'active,invited';
 
       <!-- [AU.46]/[AU.49] Lo que registraron las sucursales y espera usuario: es TRABAJO, va antes de la lista (consulta). -->
       @if (puedeEscribir()) {
-        <app-personas-por-completar class="ap-por-completar" (abrir)="abrirPorId($event)" (listo)="onUsuarioDado($event)"></app-personas-por-completar>
+        <app-personas-por-completar class="ap-por-completar" (abrir)="abrirPorId($event)" (listo)="onUsuarioDado($event)"
+                                    (buscarEnPersonas)="buscarEnPersonas($event)"></app-personas-por-completar>
       }
 
       <div class="ap-filters">
@@ -119,7 +121,7 @@ export const ESTADO_VIGENTES = 'active,invited';
                   optionValue="value" class="ap-sel ap-sel-estado" appendTo="body" ariaLabel="Estado"></p-select>
         <span class="ap-search">
           <i class="pi pi-search" aria-hidden="true"></i>
-          <input pInputText type="search" [ngModel]="fSearch()"
+          <input #buscadorPersonas pInputText type="search" [ngModel]="fSearch()"
                  (ngModelChange)="fSearch.set($event); buscar$.next($event)"
                  placeholder="Nombre, usuario, puesto o sucursal" aria-label="Buscar personas" />
         </span>
@@ -461,6 +463,19 @@ export class AdminPersonasComponent implements OnInit {
   }
 
   private readonly porCompletar = viewChild(PersonasPorCompletarComponent);
+  private readonly buscadorPersonas = viewChild<ElementRef<HTMLInputElement>>('buscadorPersonas');
+
+  /**
+   * `[AU.51]` Desde «Completar usuarios»: lo buscado no espera usuario (quien ya lo tiene no sale ahí). Se busca entre
+   * todas las personas con el mismo texto y la vista baja al buscador, para que se vea dónde quedó el filtro.
+   */
+  buscarEnPersonas(q: string): void {
+    this.fSearch.set(q);
+    this.onFiltro();
+    const el = this.buscadorPersonas()?.nativeElement;
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus({ preventScroll: true });
+  }
 
   /** `[AU.46]` «Darle usuario»: la persona puede no estar en la página visible de la lista; se lee y se abre su ficha. */
   abrirPorId(id: string): void {

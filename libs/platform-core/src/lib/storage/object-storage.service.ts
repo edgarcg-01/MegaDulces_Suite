@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'crypto';
+import { Readable } from 'node:stream';
 
 /**
  * Object storage S3-compatible para comprobantes (Railway Bucket / Tigris).
@@ -115,9 +116,16 @@ export class ObjectStorageService {
 
   /**
    * Reemplaza `url` de cada archivo por una URL PREFIRMADA fresca a partir de su
-   * key (guardada en `public_id`). Para llamar en las lecturas (detail/list) antes
-   * de devolver los comprobantes al frontend. Archivos legacy (con url http de
-   * Cloudinary y sin key) se dejan tal cual.
+   * key. Para llamar en las lecturas (detail/list) antes de devolver los comprobantes al
+   * frontend. Archivos legacy (con url http de Cloudinary y sin key) se dejan tal cual.
+   *
+   * ⛔ La key se busca en `public_id` Y TAMBIEN en `url`. Mirar solo `public_id` dejaba sin
+   * firmar a todo modulo que guarda la key en `url` -- que son varios, y lo dicen en sus propios
+   * comentarios («url = key (placeholder)»). Medido en prod el 2026-12-10: las 3 fichas de
+   * deposito de cliente (origen 'cliente', desde el 24-nov) salian con su key cruda y daban 404
+   * al abrirlas, mientras los 6,053 archivos de gastos y recepciones, que si traen `public_id`,
+   * abrian bien. Es el mismo sintoma que `[PGP.59]` tapo en Pagos el 2026-11-04 filtrando lo que
+   * no se podia abrir: esto arregla la causa, de donde viene.
    */
   async signFiles<T extends { url?: string; public_id?: string }>(files: T[] | null | undefined, ttlSec = 600): Promise<T[]> {
     const list = Array.isArray(files) ? files : [];
@@ -135,9 +143,12 @@ export class ObjectStorageService {
     }
     let sinFirmar = 0;
     const firmados = await Promise.all(list.map(async (f) => {
-      const key = f?.public_id || '';
-      // key del bucket = "<folder>/<uuid>.pdf"; si no parece key nuestra (o ya es http), no firmar.
-      if (!key || /^https?:\/\//i.test(key)) return f;
+      // La key vive en `public_id` en unos modulos y en `url` en otros: se aceptan las dos.
+      const key = f?.public_id || f?.url || '';
+      // key del bucket = "<folder>/<uuid>.pdf"; si ya es http (legacy Cloudinary), no se firma.
+      if (/^https?:\/\//i.test(key)) return f;
+      // Sin key no se puede firmar, y eso NO se degrada en silencio: se cuenta y se dice.
+      if (!key) { sinFirmar += 1; return f; }
       const url = await this.signedUrl(key, ttlSec).catch((e: unknown) => {
         this.logger.warn(`signFiles: no se pudo firmar ${key}: ${e instanceof Error ? e.message : String(e)}`);
         return '';
@@ -167,6 +178,18 @@ export class ObjectStorageService {
     } catch (e: any) {
       this.logger.warn(`GET ${key} (getDataUri): ${e?.message || e}`);
       return null;
+    }
+  }
+
+  /** Lee un objeto privado sin cargarlo entero en la memoria de la API. */
+  async readStream(key: string): Promise<{ stream: Readable; length?: number } | null> {
+    if (!key || !this.isConfigured()) return null;
+    try {
+      const res = await this.client().send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      return res.Body instanceof Readable ? { stream: res.Body, length: res.ContentLength } : null;
+    } catch (error: unknown) {
+      if (error instanceof Error && (error.name === 'NoSuchKey' || error.name === 'NotFound')) return null;
+      throw error;
     }
   }
 

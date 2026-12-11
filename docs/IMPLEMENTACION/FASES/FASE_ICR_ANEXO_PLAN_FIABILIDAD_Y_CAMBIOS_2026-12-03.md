@@ -1,28 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 66 KB, 865 líneas, 16 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PLAN_FIABILIDAD_Y_CAMBIOS_2026-12-03.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 28 | 61 | 2 | ICR · Anexo · Se cuenta una vez y se mide qué tan bueno fue el conteo: el plan completo (2026-12-03) |
-| 62 | 107 | 3 | 0. Lo que queremos y cómo está armado, en una página |
-| 108 | 221 | 5 | 1. Antes contra ahora, con un ejemplo |
-| 222 | 288 | 5 | 2. Por qué: lo que pasó en Yurécuaro |
-| 289 | 447 | 9 | 3. Cómo funciona el sistema nuevo, paso a paso |
-| 448 | 488 | 2 | 4. Cómo se ve el día del inventario |
-| 489 | 561 | 4 | 5. El sistema nuevo simulado sobre Yurécuaro |
-| 562 | 587 | 1 | 6. Qué se busca |
-| 588 | 608 | 4 | 7. Decisiones |
-| 609 | 709 | 12 | 8. Plan de construcción por tandas |
-| 710 | 727 | 1 | 9. Lo mínimo para la siguiente sucursal |
-| 728 | 745 | 1 | 10. Riesgos |
-| 746 | 771 | 2 | 11. Lo que no se midió |
-| 772 | 783 | 1 | 12. Opciones que se descartaron |
-| 784 | 877 | 11 | 13. Requisitos y estándar de calidad: lo que el sistema tiene que cumplir y cómo se prueba |
-| 878 | 893 | 4 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # ICR · Anexo · Se cuenta una vez y se mide qué tan bueno fue el conteo: el plan completo (2026-12-03)

@@ -20,6 +20,86 @@ Kepler no gestiona ubicaciones: los 11,816 productos tienen `Z000`. La Suite se 
 
 ---
 
+## 0.1 El acto de cada submódulo (Edgar, 2026-12-10) — ficha de lo grande
+
+Pedido literal: *«necesito que le demos un enfoque correcto a cada submódulo. Mapa es imagen 3D y centro
+de control. El de asignación, una interfaz dedicada enteramente a darle accesibilidad al usuario de asignar
+producto en sus racks con la mayor facilidad y entendimiento posible. Contenido va a tener también un
+esquema 3D de saber qué hay en cada rack, una vista más amplia que también es importante que tenga acceso
+la persona que asigna para cuando llega producto nuevo.»*
+
+Las tres pestañas de `/almacen/ubicaciones` existen desde el 2026-10 y **nunca se declaró qué acto cierra
+cada una**; por eso se solapan. Esto lo fija.
+
+```
+FICHA: Ubicaciones — el acto de cada submódulo
+1. Acto      · Mapa:       decidir en qué parte del almacén hay que actuar hoy.
+             · Asignación: darle a un producto su lugar, en el menor número de pasos.
+             · Contenido:  ver qué hay dentro de un rack.
+             Ninguna frase lleva «y»: son tres actos distintos, no tres vistas del mismo.
+2. Quién     60 personas en 15 puestos tienen la llave de Mapa y Asignación; 148 en 27 la de Contenido.
+             Medido (30 días): la asignación se usa MÁS en teléfono (22 persona-días, 8 personas) que en
+             computadora (13); el mapa, 30 contra 42 (13 personas); Contenido, 1 contra 5 (1 persona).
+3. Cuándo    Permanente. ⛔ El mapa de ubicaciones es el UNIVERSO del inventario físico (fase ICR): cae
+             bajo la veda de la ley 10 cada vez que hay un conteo con gente.
+4. Tamaño    ⛔ GRANDE, y contesta que SÍ a las cinco preguntas de A.5:
+             dos papeles o más (15 puestos) · escribe y maneja cantidades con presentación ·
+             cambia un dato que ya leen el surtido, la recepción y el conteo · tres papeles o más ·
+             se usa en un evento con gente a la vez. Es el mismo perfil que el 13+13, que se trató
+             como chico. Por eso esta ficha va firmada ANTES del código.
+5. Datos     Medido en prod el 2026-12-10 (sólo lectura, system_identifier 7688376744939610156):
+             · Mapa real en 3 sucursales: Padre Hidalgo 471 ubicaciones / 22 racks · Abastos 394 / 19 ·
+               Yurécuaro 324 / 15. Las otras tienen 1 a 3: no hay mapa.
+             · Asignaciones: Abastos 3,374 (2,267 productos) · Yurécuaro 2,105 (1,659) · PH 55 (41).
+             · Ubicaciones sin NADA asignado: PH 466 de 471 (98.9 %) · Yurécuaro 71 (21.9 %) ·
+               Abastos 16 (4.3 %). Una sola ubicación llega a tener 44 productos.
+             · ⛔ El croquis está casi sin colocar: de 22 piezas en 4 sucursales, UNA tiene fila y
+               columna. 21 no tienen lugar.
+             · ⛔⛔ NO EXISTE el dato de capacidad ni de ocupación por ubicación. `warehouse_bins` no
+               tiene ninguna columna de cuánto cabe; `bin_assignments` sólo trae el mín/máx de reposición
+               de un producto. Lo único derivable es «tiene o no tiene algo asignado».
+6. Heredado  · El croquis YA está construido y vivo en el Mapa (`[UB.PL]`, `[UB.CR]`), con su editor.
+             · El modelo espacial ya está definido: anexo del 2026-12-07, cinco capas, y su principio —
+               **el 3D sale de extruir el plano, no son dos modelos** — con lo que se captura y lo que se
+               deriva ya repartido.
+             · Cómo debe verse el croquis ya está decidido: anexo del 2026-12-07 (qué codifica posición,
+               qué codifica color, vacío contra sin dato, el encuadre en teléfono, 9 criterios de
+               aceptación). ⛔ Incluye su propia auditoría: la maqueta publicada tiene un 🔴 vivo — la
+               columna sale del número de rack, y en los pasillos de numeración par/impar eso MIENTE.
+             · No hay ninguna librería 3D en el repo (ni three.js ni equivalente), y no hace falta: con
+               471 ubicaciones y 22 racks el isométrico sale del mismo dato del plano.
+7. Decisiones Las cinco que ya esperaban desde el 2026-12-07 y bloquean el plano — y por lo tanto el 3D:
+             D3 la puerta de armado · D7 par e impar son los dos lados del pasillo · D8 qué son las zonas
+             B y T · D9 si hay entrepiso · D10 quién declara la rejilla. Más las tres nuevas de §9.
+             ⛔ **Lo que esto NO puede resolver:** «¿dónde hay lugar?» —la razón por la que Edgar quiere
+             Contenido «para cuando llega producto nuevo»— no se puede contestar con el dato que existe.
+             Hoy sólo se puede decir «aquí no hay nada asignado», que es otra cosa. Para contestarlo de
+             verdad hace falta capturar capacidad, que es C0 y no es pantalla.
+8. Rebanadas  El orden lo fija lo que falta, no lo que luce:
+             R1 · El plano se puede colocar (21 piezas sin lugar) — sin esto el 3D dibuja una suposición.
+             R2 · Asignación, rehecha para su acto. Es la que más se usa, la única que escribe, y la que
+                  tiene el trabajo medido enfrente: 466 huecos vacíos en el piloto.
+             R3 · Contenido: qué hay dentro de un rack, con el hueco de permiso cerrado.
+             R4 · El isométrico, extruido del plano ya colocado, en Mapa y en Contenido.
+             El 3D va al final a propósito: es lo único que no se puede hacer bien antes que lo demás.
+9. Pruebas   Por rebanada, contra base real y con la cuenta de cada papel; y porque es grande, simulacro
+             con una persona de almacén en su equipo antes de anunciarlo (A.3b). Los 9 criterios de
+             aceptación del anexo del croquis valen tal cual para R4.
+```
+
+### Lo que cambia en cada pestaña, por su acto
+
+| | Hoy | Con su acto declarado | Qué sale de ahí |
+|---|---|---|---|
+| **Mapa** | croquis configurable + catálogo de ubicaciones + mantenimiento | **centro de control**: el almacén de un vistazo, en isométrico, con lo que pasa en cada mueble | el catálogo y el mantenimiento dejan de competir con el mapa: pasan a su propio lugar |
+| **Asignación** | lista + buscador + asignar, con el mapa al lado | **una sola tarea**, pensada para el teléfono, que es donde se usa | todo lo que no sea poner un producto en su lugar, fuera |
+| **Contenido** | tabla de qué hay en cada ubicación | **ver un rack por dentro**, para quien asigna y para quien recibe | gana el isométrico del rack; pierde su deuda de estilo |
+
+⛔ **Una advertencia que frena o se firma** (ley «una advertencia frena o se firma»): si el isométrico se
+construye antes de que el plano esté colocado, **dibuja un almacén que no existe**. Hoy 21 de 22 piezas no
+tienen lugar, y el 🔴 de la maqueta (la columna sale del número de rack) sigue vivo. R4 no empieza sin R1.
+---
+
 ## 1. Decisiones de Francisco (2026-10-06 → 2026-10-08)
 
 | # | Decisión | Fecha |
@@ -819,6 +899,21 @@ pasillo da **par** — en Padre Hidalgo 22, 20 y 18. En Yurécuaro son **15, 15 
 | U12 | Regla para convertir `BC110` de Wincaja (nivel 0) al formato nuevo, o descartarlo | UB.3 (sólo la propuesta) |
 | U13 | Confirmar la interpretación de D6 (PEPS siempre, caducidad sólo avisa) | UB.6 |
 | U14 | ¿Las estibas de cada vehículo se codifican por vehículo (`placa-01`…) o por tipo de unidad? ([GP.P2]) | UB.7 / GP.5 |
+
+### 9.1 Las decisiones del enfoque por submódulo (§0.1), al 2026-12-10
+
+⛔ Las cinco primeras ya esperaban desde el 2026-12-07 y **bloquean el plano, que bloquea el 3D**.
+
+| | Pregunta | Recomendación | Qué desbloquea |
+|---|---|---|---|
+| **D3** | ¿Dónde está la puerta por donde se arma y sale el pedido? | Una por sucursal, puesta por el encargado | sin ella no existe «cerca» ni «lejos», y «está mal acomodado» no llega a ser una cuenta |
+| **D7** | ¿Par e impar son los dos lados de un pasillo? | **Sí**, si el encargado lo confirma: el patrón está medido en 4 de los 13 pasillos de Abastos | si es sí, el lado de cada rack **no se captura**: se deriva del número que ya tiene. Y cierra el 🔴 vivo de la maqueta |
+| **D8** | ¿Qué son físicamente «zona B» y «zona T», y cómo se ubican entre sí? | Preguntárselo al encargado de cada sucursal | hoy se dibujan como dos bloques sueltos |
+| **D9** | ¿Alguna sucursal tiene entrepiso? | Si ninguna, el modelo arranca con una sola planta | decide si «arriba» es otra planta o una posición en el plano |
+| **D10** | ¿Quién declara la rejilla de cada sucursal? | El encargado del almacén, arrastrando rectángulos. Para Abastos son 1 planta, 2 áreas, 13 pasillos y 1 puerta: una tarde | **21 de 22 piezas no tienen lugar**; sin esto el isométrico dibuja una suposición |
+| **D11** | ⛔ **¿Qué contesta «Contenido» cuando llega producto nuevo?** El dato de capacidad **no existe**: ninguna columna dice cuánto cabe en una ubicación | **(a) Lo que hoy se puede decir con verdad**: qué productos tiene asignados cada rack y cuáles no tienen ninguno, dicho con esas palabras. (b) Capturar capacidad es C0, un frente aparte, y no es pantalla | que la pantalla no afirme «aquí hay lugar» sin saberlo (ley 12) |
+| **D12** | **4 personas que asignan no pueden ver «Contenido»**: `encargado_bodega` (2), `coordinador_embarques` (1) y `facturacion` (1) tienen la llave de Ubicaciones pero no la de Inventario, que es la que abre esa pestaña | **Repartirles la llave**, que es justo lo que pediste el 2026-12-10. Es permiso, no código | la ley 8: un módulo no está entregado hasta que su permiso está repartido |
+| **D13** | **¿Por dónde se empieza?** Padre Hidalgo es el piloto, tiene el mapa más grande (471 ubicaciones) y **466 sin nada asignado (98.9 %)**; Abastos tiene 3,374 asignaciones y sólo 16 huecos libres | **Asignación primero, en Padre Hidalgo**: es la pestaña que más se usa, la única que escribe, se usa en teléfono, y tiene el trabajo pendiente medido enfrente | el orden de las cuatro rebanadas de §0.1 |
 
 ## 10. Deuda con nombre
 

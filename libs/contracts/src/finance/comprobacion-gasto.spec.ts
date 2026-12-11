@@ -56,6 +56,27 @@ describe('[PGP.123] comprobacionDelVale', () => {
     expect(motivo({ sucursal: ' ' })).toBe('sin_solicitud/suite');
   });
 
+  it('⭐ [PGP.122.24] la solicitud nacida en la Suite que Kepler rechazó le toca a quien autoriza, con la causa', () => {
+    const nota = 'Renglón 3: el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026';
+    for (const status of ['rejected_by_kepler', 'stuck']) {
+      const r = comprobacionDelVale(vale({ folio_solicitud: null, solicitud_suite: { status, nota } }), null, HOY);
+      expect(r.listo ? 'listo' : `${r.motivo}/${r.quien}`, status).toBe('sin_solicitud/aprobacion');
+      expect(r.listo ? '' : r.texto, status).toBe(`La Suite no escribió la solicitud en Kepler: ${nota}. Se corrige con «Corregir proyecto» en Aprobación › Esperan a Kepler`);
+    }
+    // ⛔ Otro motivo: en la Suite no hay qué corregir; se corrige fuera y se reintenta (no se promete un botón que no hay).
+    const otro = comprobacionDelVale(vale({ folio_solicitud: null, solicitud_suite: { status: 'rejected_by_kepler', nota: 'Kepler no aceptó el acreedor GP001.' } }), null, HOY);
+    expect(otro.listo ? '' : otro.texto).toBe('La solicitud no llegó a Kepler: Kepler no aceptó el acreedor GP001. Cuando se corrija, se reintenta en Aprobación › Esperan a Kepler');
+    // El interruptor apagado se dice en llano, con la sucursal por nombre, y no como «todavía se está escribiendo».
+    const apagada = comprobacionDelVale(vale({ sucursal: '00', folio_solicitud: null, solicitud_suite: { status: 'pending', nota: 'El interruptor solicitud_gasto de la sucursal 00 está apagado' } }), null, HOY);
+    expect(apagada.listo ? '' : `${apagada.quien}: ${apagada.texto}`).toMatch(/^suite: La escritura de solicitudes en Kepler está apagada en (?!00\b)\S.*: se escribe sola cuando la enciendan$/);
+    // La que todavía se está escribiendo es de la Suite, y lo dice; sin estado, el texto de siempre.
+    for (const status of ['pending', 'retry', 'writing', 'in_doubt']) {
+      expect(motivo({ folio_solicitud: null, solicitud_suite: { status, nota: null } }), status).toBe('sin_solicitud/suite');
+    }
+    const r = comprobacionDelVale(vale({ folio_solicitud: null, solicitud_suite: null }), null, HOY);
+    expect(r.listo ? '' : r.texto).toBe('El vale no está ligado a una solicitud de Kepler (sucursal y folio)');
+  });
+
   it('⛔ si no se pudo leer la solicitud se DICE (sin_medir), no se adivina', () => {
     expect(motivo({}, null)).toBe('sin_medir/nadie');
     expect(motivo({}, { fecha: '10/11/2026' })).toBe('sin_medir/nadie');
@@ -121,7 +142,7 @@ describe('[PGP.123] comprobacionDelVale', () => {
     // Finanzas autoriza la solicitud (y revisa la cancelada); no comprueba.
     expect(motivo({}, { estado: 'N' })).toBe('sin_autorizar/finanzas');
     expect(QUIEN_RESUELVE_TEXTO).toEqual({
-      nadie: 'nadie', suite: 'la Suite', sucursal: 'la sucursal, en Kepler', finanzas: 'Finanzas, en Kepler', contabilidad: 'Contabilidad',
+      nadie: 'nadie', suite: 'la Suite', aprobacion: 'quien autoriza gastos, en Aprobación', sucursal: 'la sucursal, en Kepler', finanzas: 'Finanzas, en Kepler', contabilidad: 'Contabilidad',
     });
   });
 

@@ -173,6 +173,12 @@ async function sembrar(c) {
   await inc('incapacidad', dia(40), dia(38), 'calificada');
   await inc('vacaciones', dia(30), dia(30), 'anulada');
 
+  // 5b. `[AU.51]` Lo que dejó la carga de RH: sin usuario, con el apodo del reloj y sin puesto. En Sucursal › Personal
+  //     sale con «falta nombre completo y puesto» y «Corregir».
+  const apodo = await cuenta('apodo', 'Zoraida', 'sin_acceso', 'invited', null);
+  await ligar(apodo, '407', [A]);
+  await checar('407', [0, 1, 2]);
+
   // 6. Para el filtro de Estado
   await cuenta('suspendida', 'Cuenta Suspendida Prueba', 'sin_acceso', 'suspended', null);
   await cuenta('baja', 'Cuenta Baja Prueba', 'sin_acceso', 'terminated', null);

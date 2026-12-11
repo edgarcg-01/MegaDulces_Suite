@@ -1,0 +1,153 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import type { Observable } from 'rxjs';
+import { environment } from '../../../../environments/environment';
+
+/**
+ * ⭐ `[ICR.SEG.4]` El contrato del seguimiento del inventario tal como lo publica
+ * `libs/commercial/.../seguimiento/seguimiento.service.ts` (C2). Declarado aquí y no en `libs/contracts` por la misma
+ * deuda con nombre que `trece-mas-trece.api.ts`: el inventario físico todavía no tiene contrato compartido.
+ *
+ * Toda cantidad viaja en la unidad BASE de la ficha de Kepler de la sucursal (`unit_base`); las unidades en que se
+ * puede capturar y su factor salen de la misma ficha, verificada en el ODS. Todo monto es sin IVA.
+ * ⛔ Lo de la sucursal (`MyFollowUpTask`) es ciego: ni el teórico, ni lo que contó el inventario, ni la diferencia.
+ */
+export interface Persona { user_id: string; name: string | null }
+export interface FollowUpUnit { unit: string; factor: number; native: boolean }
+export type Veredicto = 'cuadra' | 'no_cuadra';
+export type Hallazgo = 'mal_conteo' | 'diferencia';
+
+export interface FollowUpListSummary {
+  followup_id: string;
+  count_id: string;
+  folio: string;
+  warehouse_id: string;
+  warehouse: string | null;
+  status: 'abierta' | 'terminada';
+  close_reason: string | null;
+  due_at: string;
+  expired: boolean;
+  assignees: Persona[];
+  products: { search: number; recount: number };
+  tasks: { pending: number; taken: number; done: number; cancelled: number };
+  done: { matches: number; mismatches: number; not_measured: number };
+}
+
+export interface FollowUpInbox {
+  lists: FollowUpListSummary[];
+  unseeded: { count_id: string; folio: string; warehouse: string | null; reconciled_at: string | null; is_test: boolean }[];
+}
+
+export interface FollowUpRecount {
+  quantity: number;
+  typed_quantity: number | null;
+  unit: string | null;
+  unit_factor: number | null;
+  unit_factor_source: string | null;
+  found_bin: string | null;
+  counted_by: Persona;
+  counted_at: string | null;
+  kepler_at_recount: number | null;
+  kepler_read_at: string | null;
+}
+
+export interface FollowUpRow {
+  task_id: string;
+  item_id: string;
+  product_id: string | null;
+  sku: string | null;
+  name: string | null;
+  abc_class: string | null;
+  kind: 'buscar' | 'recontar';
+  close_class: string | null;
+  follow_up_group: string;
+  unit_base: string | null;
+  units: FollowUpUnit[];
+  expected_qty: number | null;
+  counted_qty: number | null;
+  counted_source: string | null;
+  variance_qty: number | null;
+  unit_cost: number | null;
+  variance_value: number | null;
+  status: string;
+  owner: Persona | null;
+  map_bins: string[];
+  counted_bins: string[];
+  recount: FollowUpRecount | null;
+  verdict: Veredicto | null;
+  rectification: number | null;
+  rectification_value: number | null;
+  finding: Hallazgo | null;
+  cancel_reason: string | null;
+}
+
+export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
+export interface FollowUpItem { row: FollowUpRow; counted_by: Persona[]; excluded: Persona[]; history: string[] }
+
+export interface FollowUpCandidate {
+  user_id: string;
+  name: string | null;
+  assigned: boolean;
+  same_branch: boolean;
+  in_count: boolean;
+  excluded_tasks: number;
+}
+
+export type Siembra =
+  | { estado: 'sembrada' | 'ya_estaba'; seguimiento_id: string; buscar: number; recontar: number; vence: string }
+  | { estado: 'sin_sembrar'; motivo: string };
+
+export interface Designacion { personas: string[]; carga: Record<string, number>; movidas: number; sin_quien: string[] }
+
+export interface MyFollowUpTask {
+  task_id: string;
+  count_id: string;
+  folio: string;
+  warehouse: string | null;
+  kind: 'buscar' | 'recontar';
+  sku: string | null;
+  name: string | null;
+  map_bins: string[];
+  unit_base: string | null;
+  units: FollowUpUnit[];
+  due_at: string;
+}
+
+export interface CountFollowUpTask { quantity: number; unit?: string; bin_code?: string }
+export interface CountedFollowUpTask {
+  done: { task_id: string; quantity: number; unit: string; unit_factor: number; repeated: boolean };
+  list: { status: 'abierta' | 'terminada'; close_reason: string | null };
+  next: MyFollowUpTask | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class SeguimientoApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/commercial/inventory/follow-ups`;
+  private readonly tareas = `${environment.apiUrl}/commercial/inventory/follow-up-tasks`;
+
+  bandeja(): Observable<FollowUpInbox> {
+    return this.http.get<FollowUpInbox>(this.base);
+  }
+  lista(countId: string): Observable<FollowUpList> {
+    return this.http.get<FollowUpList>(`${this.base}/${countId}`);
+  }
+  ficha(countId: string, itemId: string): Observable<FollowUpItem> {
+    return this.http.get<FollowUpItem>(`${this.base}/${countId}/items/${itemId}`);
+  }
+  candidatos(countId: string): Observable<FollowUpCandidate[]> {
+    return this.http.get<FollowUpCandidate[]>(`${this.base}/${countId}/candidates`);
+  }
+  sembrar(countId: string): Observable<Siembra> {
+    return this.http.post<Siembra>(`${this.base}/${countId}/seed`, {});
+  }
+  designar(countId: string, userIds: string[], reason: string): Observable<Designacion> {
+    return this.http.post<Designacion>(`${this.base}/${countId}/assignees`, { user_ids: userIds, reason });
+  }
+  misTareas(): Observable<MyFollowUpTask[]> {
+    return this.http.get<MyFollowUpTask[]>(`${this.tareas}/mine`);
+  }
+  contar(taskId: string, body: CountFollowUpTask): Observable<CountedFollowUpTask> {
+    return this.http.post<CountedFollowUpTask>(`${this.tareas}/${taskId}/count`, body);
+  }
+}

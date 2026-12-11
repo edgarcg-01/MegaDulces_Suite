@@ -14,7 +14,10 @@ import type {
   PickerWave,
   PickerWaveLine,
   PickingWaveCreated,
+  SurtidorListaResponse,
+  TomarPedidoDto,
 } from '@megadulces/contracts';
+import { AVISO_PANTALLA_VIEJA, errorDeMotivo, MOTIVO_OBLIGATORIO_EN_SERVIDOR, MOTIVOS_SURTIDO } from '@megadulces/contracts';
 import { TenantKnexService } from '@megadulces/platform-core';
 import { TenantContextService, ScopeService } from '@megadulces/platform-core';
 import { repartirOla, resumenPorPedido } from './allocation';
@@ -35,6 +38,13 @@ import {
 import { congelarPorPedido, presentacionDeProducto, type PedidoCongelado } from './congelar';
 import { EXISTENCIA_ODS_SQL } from '../commercial-inventory/stock-state';
 import { avisoCaja, type CajaCapturada, type CambioFicha } from './aviso-caja';
+import {
+  OLAS_VIVAS_KEPLER_SQL,
+  armarListaSurtidor,
+  cabecerasKeplerSql,
+  type CabeceraLista,
+  type FilaOlaViva,
+} from './lista-surtidor';
 import {
   ROUTE_KINDS,
   type RouteKind,
@@ -640,6 +650,130 @@ export class PickingService {
   }
 
   /**
+   * `[GP.ST.1]` La lista del surtidor: los pedidos de Kepler autorizados del almacén —libres, en una
+   * tanda sin dueño, tuyos o de otra persona— para ESCOGER cuál surtir. Sólo lectura.
+   * Se arma con el mismo pool de «Tomar siguiente» y las olas vivas (`lista-surtidor.ts`).
+   */
+  async listaSurtidor(q: { warehouse_id: string; origen?: string; days?: number }): Promise<SurtidorListaResponse> {
+    const pool = await this.poolKepler(q);
+    const origen = q.origen ? String(q.origen).trim().toUpperCase() : null;
+    const userId = this.tenantCtx.get()?.userId || null;
+    return this.tk.run(async (trx) => {
+      const olas = (await trx.raw(OLAS_VIVAS_KEPLER_SQL, [q.warehouse_id])).rows as FilaOlaViva[];
+      const llaves = new Map<string, { sucursal: string; serie: number; folio: string }>();
+      for (const x of [...pool.data, ...olas]) {
+        const k = { sucursal: String(x.sucursal).trim(), serie: Number(x.serie), folio: String(x.folio).trim() };
+        llaves.set(`${k.sucursal}/${k.serie}/${k.folio}`, k);
+      }
+      const ks = [...llaves.values()];
+      const cabeceras = ks.length
+        ? ((await trx.raw(cabecerasKeplerSql(ks.length), ks.flatMap((k) => [k.sucursal, k.serie, k.folio]))).rows as CabeceraLista[])
+        : [];
+      return {
+        data: armarListaSurtidor({ pool: pool.data, olas, cabeceras, userId, origen }),
+        sucursal: pool.sucursal,
+        desde: pool.desde,
+        atorados: pool.atorados,
+      };
+    });
+  }
+
+  /**
+   * `[GP.ST.1]` Tomar UN pedido escogido de la lista. Las mismas reglas que «Tomar siguiente»:
+   *  · una ola a la vez por surtidor (si ya trae otra, 409 con cuál);
+   *  · si el pedido ya va en una ola de otra persona, 409 con quién y desde cuándo;
+   *  · si va en una ola sin dueño que se puede tomar, se la asigna (si es tanda, la tanda completa);
+   *  · si está fuera de ola, arma una ola de él solo a nombre del surtidor (`createWave`, que valida
+   *    que esté AUTORIZADO, sea de este almacén, no esté en otra ola y tenga catálogo; dos que lo
+   *    toman a la vez chocan en `ux_wo_order_viva` y el segundo recibe 409).
+   * Después lo arranca (`startPicking`). Si no arranca, la ola recién armada se cancela y el pedido
+   * vuelve a la lista.
+   *
+   * ⚠️ El candado por persona cubre «¿ya traes una?» y la asignación de una ola existente; armar una
+   * ola nueva va en su propia transacción (`createWave`), igual que en «Tomar siguiente».
+   */
+  async tomarPedido(dto: TomarPedidoDto): Promise<PickerTakeNextResponse> {
+    if (!UUID_RE.test(dto?.warehouse_id || '')) throw new BadRequestException('warehouse_id inválido');
+    const userId = this.tenantCtx.get()?.userId;
+    if (!userId) throw new BadRequestException('sin usuario en contexto: tomar un pedido necesita a quién asignarlo');
+    const k = normalizarLlave(dto);
+    if (!k) throw new BadRequestException('Pedido inválido: se espera { sucursal: "01", serie, folio }.');
+    const origen = dto.origen ? String(dto.origen).trim().toUpperCase() : null;
+    if (origen && !(ORIGENES_KEPLER as readonly string[]).includes(origen)) {
+      throw new BadRequestException(`origen inválido: ${origen}. Válidos: ${ORIGENES_KEPLER.join(', ')}`);
+    }
+    const doc = documentoKepler(k);
+
+    const existente = await this.tk.run(async (trx) => {
+      await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`gp3-surtidor:${userId}`]);
+      const { rows } = await trx.raw(
+        `SELECT pw.id, pw.code, pw.status, pw.assigned_to, pw.liberada_at, pw.started_at,
+                COALESCE(NULLIF(btrim(u.nombre), ''), u.username) AS assigned_nombre
+           FROM commercial.wave_orders wo
+           JOIN commercial.picking_waves pw ON pw.id = wo.wave_id
+           LEFT JOIN identity.users u ON u.id = pw.assigned_to
+          WHERE pw.warehouse_id = ? AND pw.status IN ('abierta', 'en_surtido') AND wo.source = 'kepler'
+            AND btrim(wo.kepler_sucursal) = ? AND wo.kepler_serie = ? AND btrim(wo.kepler_folio) = ?
+          LIMIT 1`,
+        [dto.warehouse_id, k.sucursal, k.serie, k.folio],
+      );
+      const ola = rows[0] as
+        | { id: string; code: string; status: string; assigned_to: string | null; liberada_at: Date | null; started_at: Date | null; assigned_nombre: string | null }
+        | undefined;
+      const mia: { id: string; code: string } | undefined = await trx('commercial.picking_waves')
+        .where({ assigned_to: userId })
+        .whereIn('status', ['abierta', 'en_surtido'])
+        .orderBy('created_at')
+        .first('id', 'code');
+      if (mia) {
+        if (ola && ola.id === mia.id) return { waveId: mia.id, ya: true };
+        throw new ConflictException(`Ya traes el surtido ${mia.code}. Termínalo antes de tomar otro pedido.`);
+      }
+      if (!ola) return null;
+      if (ola.assigned_to) {
+        const desde = ola.started_at
+          ? new Date(ola.started_at).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' })
+          : null;
+        throw new ConflictException(`El pedido ${doc} lo surte ${ola.assigned_nombre || 'otra persona'}${desde ? ` desde las ${desde}` : ''}.`);
+      }
+      const tomable = ola.status === 'abierta' || (ola.status === 'en_surtido' && !!ola.liberada_at);
+      if (!tomable) throw new ConflictException(`El pedido ${doc} ya se está surtiendo desde Reparto.`);
+      const { rows: upd } = await trx.raw(
+        `UPDATE commercial.picking_waves
+            SET assigned_to = ?, liberada_at = NULL, updated_at = now(), updated_by = ?
+          WHERE id = ? AND assigned_to IS NULL
+        RETURNING id`,
+        [userId, userId, ola.id],
+      );
+      if (!upd.length) throw new ConflictException(`Otro surtidor acaba de tomar el pedido ${doc}.`);
+      return { waveId: ola.id as string, ya: false };
+    });
+
+    let waveId = existente?.waveId ?? null;
+    let armadaAqui = false;
+    if (!waveId) {
+      const w = await this.createWave({
+        warehouse_id: dto.warehouse_id,
+        kepler_orders: [k],
+        assigned_to: userId,
+        origen: origen ?? undefined,
+        armada_por: 'auto',
+        notes: '[GP.ST.1] tomado de la lista del surtidor',
+      } as CreateWaveDto);
+      waveId = (w as { id: string }).id;
+      armadaAqui = true;
+    }
+
+    try {
+      await this.startPicking(waveId);
+    } catch (e) {
+      if (armadaAqui) await this.cancelWave(waveId, `[GP.ST.1] no se pudo arrancar al tomarlo: ${(e as Error).message}`);
+      throw e;
+    }
+    return { estado: 'asignada', ya_era_tuya: existente?.ya ?? false, ola: await this.olaParaSurtidor(waveId), atoradas: [] };
+  }
+
+  /**
    * `[GP.3]` En UNA transacción con candado por persona: la ola que el usuario ya trae, o si no,
    * la libre más vieja del almacén (y del origen pedido), reclamada con `SKIP LOCKED` para que
    * dos surtidores nunca se lleven la misma. `excluir` = olas que en esta misma petición no
@@ -784,6 +918,7 @@ export class PickingService {
             status: l['status'] as PickerWaveLine['status'],
             bin_code: (l['bin_code'] as string | null) ?? null,
             note: (l['note'] as string | null) ?? null,
+            reason_code: (l['reason_code'] as string | null) ?? null,
             aviso_caja: avisoCaja(
               cajas.capturadas.get(String(l['sku'] ?? '')) ?? [],
               cajas.cambios.get(String(l['sku'] ?? '')) ?? [],
@@ -1914,11 +2049,17 @@ export class PickingService {
   async pickLine(
     waveId: string,
     lineId: string,
-    dto: { qty_picked: number; status?: string; note?: string; bin_code?: string },
+    dto: { qty_picked: number; status?: string; note?: string; bin_code?: string; reason_code?: string },
   ) {
     if (!UUID_RE.test(waveId) || !UUID_RE.test(lineId)) throw new BadRequestException('id inválido');
     const qty = Number(dto?.qty_picked);
     if (!Number.isFinite(qty) || qty < 0) throw new BadRequestException('qty_picked debe ser >= 0');
+    // [GP.ST.2] El motivo, si viene, tiene que ser del catálogo del surtido (el de preventa, GP.12.0c).
+    const reasonCode = dto?.reason_code == null || dto.reason_code === '' ? null : String(dto.reason_code).trim();
+    if (reasonCode) {
+      const err = errorDeMotivo(MOTIVOS_SURTIDO, { reason_code: reasonCode, note: dto?.note ?? null });
+      if (err) throw new BadRequestException(err);
+    }
     const userId = this.tenantCtx.get()?.userId || null;
 
     return this.tk.run(async (trx) => {
@@ -1949,11 +2090,20 @@ export class PickingService {
         status = 'surtido';
       }
 
+      // [GP.ST.2] En Telemarketing, lo que no se surte completo lleva motivo (MOTIVO_OBLIGATORIO_EN_SERVIDOR,
+      // la misma regla del surtido de preventa). Sólo en olas TELEMARK: Reparto no pide motivo todavía.
+      const incompleto = qty < Number(line.qty_requested);
+      if (incompleto && !reasonCode && wave.origen === 'TELEMARK' && MOTIVO_OBLIGATORIO_EN_SERVIDOR) {
+        throw new BadRequestException(`Elige por qué no se surtió completo. ${AVISO_PANTALLA_VIEJA}`);
+      }
+
       const [upd] = await trx('commercial.wave_lines')
         .where({ id: lineId })
         .update({
           qty_picked: qty,
           status,
+          // Surtido completo no lleva motivo: si antes lo tenía (se corrigió), se borra.
+          reason_code: incompleto ? reasonCode : null,
           note: dto?.note ?? line.note,
           bin_code: dto?.bin_code ?? line.bin_code,
           picked_by: userId,

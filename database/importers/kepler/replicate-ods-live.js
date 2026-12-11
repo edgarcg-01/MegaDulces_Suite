@@ -211,6 +211,18 @@ const COLA_TABLES = (process.env.ODS_COLA_TABLES || '').split(',').map((s) => s.
 // que es lo único que la red seguía aportando. Sin cola en la rama, la red de siempre.
 const COLA_CUBRE = (process.env.ODS_COLA_CUBRE || '').split(',').map((s) => s.trim()).filter(Boolean);
 const COLA_VIGILADAS = [...new Set([...COLA_TABLES, ...COLA_CUBRE])];
+// `[OPS.ING.1]` EL ESPEJO TAMBIÉN VACÍA SU COLA (2026-12-10). `ODS_COLA_TABLES=*` quiere decir «las tablas que
+// ESTE carril revisa por HASH» (las de `tablesFor`, sin las de `ODS_COLA_EXCLUIR`). Medido ese día: el espejo
+// releía con md5 unas 320 tablas por rama cada 5 min —~95 s de CPU por vuelta, ~0.6 núcleos sostenidos en la
+// réplica— para encontrar ~800 filas cambiadas. Con la cola activa en una tabla, el hash completo corre UNA vez
+// al activarse (la puesta al día: lo de antes del trigger no está en la cola) y luego sólo como RED cada
+// `ODS_COLA_RED_HASH_SEC` (1 h): la cola ya trae cada INSERT y UPDATE.
+// ⛔ `ODS_COLA_EXCLUIR` lleva las tablas cuya cola vacía OTRO carril (el de caja): dos carriles sobre la misma
+// tabla se repartirían sus entradas. Lo vigila `test-ods-cola.js` contra los manifiestos.
+const COLA_PROPIAS = COLA_TABLES.includes('*');
+const COLA_EXCLUIR = (process.env.ODS_COLA_EXCLUIR || '').split(',').map((s) => s.trim()).filter(Boolean);
+const COLA_RED_HASH_MS = Math.max(60, Number(process.env.ODS_COLA_RED_HASH_SEC) || 3600) * 1000;
+const _hashConCola = new Map(); // `${code}/${table}` → cuándo corrió el último hash completo con la cola activa
 /** Los SKUs van al recálculo por el mismo `sink` que embarca filas (feed `raw-normalize`): -1 = la
  *  tabla no es enteramente coalescible y hay que seguir embarcando. */
 /** Columna del SKU en las tablas que COLA_CUBRE puede cubrir (la misma `skuCol` que declara
@@ -706,7 +718,7 @@ async function reenviarAbiertos(p, code, table, meta, {
 }
 
 /** Carril HASH: catálogos chicos mutables. Delta = filas cuyo md5(fila) difiere del shadow local. */
-async function syncHash(p, code, table, meta, { apply, full }) {
+async function syncHash(p, code, table, meta, { apply, full, colaActiva = false, ahora = Date.now() }) {
   const selList = meta.cols.map((c) => qid(c.column_name)).join(', ');
   const shipMeta = shipMetaOf(table, meta);
   const pkx = pkExpr(meta.pk);
@@ -724,6 +736,16 @@ async function syncHash(p, code, table, meta, { apply, full }) {
        RETURNING table_name`, [table, String(HASH_RESYNC_SEC)])).rowCount > 0;
   }
   const ignoreShadow = full || dueResync || DEST_CAMBIO.get(code) === true;
+  // `[OPS.ING.1]` Con la cola activa la tabla no se relee entera: la cola ya trajo cada cambio. Corre completa la
+  // PRIMERA vez (la puesta al día) y luego cada `COLA_RED_HASH_MS`; también con `--full`, con la red de
+  // resincronización o con destino nuevo. Sin cola, o si se apaga, el hash vuelve a correr en cada vuelta.
+  const llaveCola = `${code}/${table}`;
+  if (!colaActiva) _hashConCola.delete(llaveCola);
+  else if (apply && !ignoreShadow) {
+    const ultima = _hashConCola.get(llaveCola);
+    if (ultima != null && ahora - ultima < COLA_RED_HASH_MS) return { suc: code, tabla: table, carril: 'hash', cola: true, leidas: 0, escritas: 0 };
+  }
+  const marcarRed = () => { if (colaActiva && apply) _hashConCola.set(llaveCola, ahora); };
   // full = ignora shadow (re-shipea todo y reconstruye shadow); útil primera pasada / resync.
   const joinCond = ignoreShadow
     ? `FALSE`
@@ -740,7 +762,7 @@ async function syncHash(p, code, table, meta, { apply, full }) {
   }
 
   const rows = (await p.query(deltaSql)).rows;
-  if (!rows.length) return { suc: code, tabla: table, carril: 'hash', leidas: 0, escritas: 0 };
+  if (!rows.length) { marcarRed(); return { suc: code, tabla: table, carril: 'hash', leidas: 0, escritas: 0 }; }
 
   let changed = 0, buf = [], shadowVals = [];
   const flush = async () => {
@@ -768,6 +790,7 @@ async function syncHash(p, code, table, meta, { apply, full }) {
   }
   // `escritas` < `delta` es NORMAL: el upsert del destino filtra las filas ya idénticas. Lo que
   // importa del resync es justamente lo que escribe — eso es lo que el shadow había perdido.
+  marcarRed();
   console.log(`  ${dueResync ? '⛑' : '✓'} ${code}/${table} [hash${dueResync ? ' resync' : ''}]: ${rows.length} delta · ${changed} escritas`);
   return { suc: code, tabla: table, carril: 'hash', resync: dueResync || undefined, leidas: rows.length, escritas: changed };
 }
@@ -838,20 +861,31 @@ async function metaDe(p, table) {
   return meta;
 }
 
+/** `[OPS.ING.1]` Las tablas cuya cola vacía ESTE carril. `*` = las suyas del carril hash, menos `ODS_COLA_EXCLUIR`. */
+async function tablasDeCola(p) {
+  if (!COLA_PROPIAS) return expandirTablas(p, COLA_TABLES);
+  const excl = { lits: new Set(_lits(COLA_EXCLUIR)), globs: _globs(COLA_EXCLUIR) };
+  const propias = (await tablesFor(p)).filter((t) => isHashTable(t) && !excl.lits.has(t) && !matchesGlob(t, excl.globs));
+  return [...new Set([...(await expandirTablas(p, COLA_TABLES.filter((t) => t !== '*'))), ...propias])];
+}
+
 /** Dónde está activa la cola en esta rama. Se re-pregunta cada minuto: si alguien la apaga, las
  *  redes de seguridad vuelven solas en ≤ 60 s. */
 async function colaDe(p, code) {
   const hit = _colaEstado.get(code);
   if (hit && Date.now() - hit.en < COLA_ESTADO_MS) return hit;
   // `[OPS-AUD.13]` `kdc2*` se resuelve contra las tablas que EXISTEN en esta rama (una por mes).
-  const tablas = await expandirTablas(p, COLA_TABLES);
+  const tablas = await tablasDeCola(p);
   const vigiladas = [...new Set([...tablas, ...COLA_CUBRE])];
   const e = await estadoCola(p, vigiladas);
   const activas = new Set(vigiladas.filter((t) => e.tablas[t] === 'activa'));
   // Una tabla que NO estaba activa y ahora sí (se instaló, o se reinstaló tras quitarla) vuelve
   // a necesitar su puesta al día: lo que cambió mientras no había trigger no está en la cola.
   for (const t of vigiladas) if (!activas.has(t) || !hit?.activas.has(t)) _redConCola.delete(`${code}/${t}`);
-  const v = { en: Date.now(), tablas, activas, faltan: tablas.filter((t) => !activas.has(t)).map((t) => `${t}:${e.tablas[t]}`) };
+  const sinCola = tablas.filter((t) => !activas.has(t)).map((t) => `${t}:${e.tablas[t]}`);
+  // Con `*` son cientos de tablas: el latido dice cuántas y tres de muestra, no la lista entera cada minuto.
+  const faltan = sinCola.length > 5 ? [`${sinCola.length} tablas sin cola (${sinCola.slice(0, 3).join(' ')} …)`] : sinCola;
+  const v = { en: Date.now(), tablas, activas, faltan };
   _colaEstado.set(code, v);
   return v;
 }
@@ -907,7 +941,9 @@ async function pasarCola(p, code, cola, { apply }) {
     // cola 10 s de cada 60. El precio no se pierde: el carril caliente sigue embarcando `kdm2`
     // (ctid + red) y ahí se recalcula, igual que hoy.
     enviar: (t, meta, filas) => ship(filas.map((row) => ({ sucursal: code, ...row })),
-      { ...shipMetaOf(t, meta), normalize: false }),
+      // `[OPS.ING.1]` …salvo fuera de tiempo real: la cola del espejo trae catálogos (`kdpv_prod_util` y otras) cuyo
+      // precio derivado tiene que llegar con la fila, como llegaba por el hash. Sin esto esperaría a la red de 1 h.
+      { ...shipMetaOf(t, meta), ...(TIEMPO_REAL ? { normalize: false } : {}) }),
     borrar: COLA_BORRAR ? (t, meta, llaves) => borrarEnVivo({ code, tabla: t, meta, llaves }) : null,
   });
   const espera = rc.leidas ? rc.espera_max_ms + rc.ms : 0;
@@ -1253,6 +1289,10 @@ module.exports.__test = {
   reenviarAbiertos,
   OPEN_DOCS_INTERVAL_MS,
   syncCtid,
+  // [OPS.ING.1] El hash con la cola activa y la cola propia del espejo (test-ods-cola.js, bloque 8).
+  syncHash,
+  tablasDeCola,
+  COLA_RED_HASH_MS,
   // [OBS.15] El latido por ventana de TIEMPO_REAL (test-ods-cola.js, bloque 5).
   crearCicloTiempoReal,
   // [OBS.15.10] Los borrados en vivo y sus frenos (test-ods-cola.js, bloque 7).

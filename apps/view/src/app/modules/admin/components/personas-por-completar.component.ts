@@ -63,7 +63,8 @@ type Fila = PorCompletarDelPadron['filas'][number];
             <div class="ppc-bar">
               <span class="ppc-u">{{ resumen() }}</span>
               <input pInputText type="search" class="ppc-buscar" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
-                     placeholder="Buscar nombre, puesto o sucursal" aria-label="Buscar en Completar usuarios" />
+                     enterkeyhint="search" autocomplete="off"
+                     placeholder="Buscar entre quienes esperan usuario" aria-label="Buscar entre quienes esperan usuario" />
               <app-freshness-pill measures="data" [since]="datos()?.medido_at ?? null" label="Medido"></app-freshness-pill>
             </div>
             @if (datos()?.truncado) {
@@ -78,7 +79,19 @@ type Fila = PorCompletarDelPadron['filas'][number];
                     <th class="ppc-r"></th></tr>
               </ng-template>
               <ng-template #emptymessage>
-                <tr><td colspan="6">Nadie coincide con «{{ busqueda() }}».</td></tr>
+                <!-- [AU.51] Aquí sólo está quien NO tiene usuario: «nadie coincide» a secas hacía creer que la persona no
+                     existe (2026-12-07: se buscó a alguien que ya tenía usuario y la pantalla decía que nadie). -->
+                <tr><td colspan="6">
+                  <span class="ppc-vacio">
+                    <span>Nadie de quienes esperan usuario coincide con «{{ busqueda().trim() }}». Si ya tiene usuario, está en la lista de Personas.</span>
+                    @if (busqueda().trim()) {
+                      <button pButton type="button" class="p-button-sm p-button-text" (click)="buscarEnPersonas.emit(busqueda().trim())">
+                        <span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span>
+                        <span class="p-button-label">Buscar en todas las personas</span>
+                      </button>
+                    }
+                  </span>
+                </td></tr>
               </ng-template>
               <ng-template #body let-f>
                 <tr>
@@ -177,6 +190,7 @@ type Fila = PorCompletarDelPadron['filas'][number];
     .ppc-nom + .ppc-u { margin-left: var(--sp-2); }
     .ppc-falta { color: var(--warn-soft-fg); }
     .ppc-r { text-align: right; }
+    .ppc-vacio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .ppc-acc { white-space: nowrap; }
     .ppc-acc button + button { margin-left: var(--sp-1); }
     .ppc-form { display: grid; gap: var(--sp-4); }
@@ -196,6 +210,8 @@ export class PersonasPorCompletarComponent implements OnInit {
   @Output() readonly abrir = new EventEmitter<string>();
   /** `[AU.49]` Se le dio usuario: el mensaje para el aviso. La página recarga la lista y las cifras. */
   @Output() readonly listo = new EventEmitter<string>();
+  /** `[AU.51]` Lo buscado no espera usuario: la página lo busca entre todas las personas. */
+  @Output() readonly buscarEnPersonas = new EventEmitter<string>();
 
   readonly abierto = signal(true);
   readonly datos = signal<PorCompletarDelPadron | null>(null);

@@ -31,6 +31,14 @@ function abrDe(raw: string): string {
 }
 
 /**
+ * `[ICR.SEG.4]` La abreviatura de pantalla de un rótulo de Kepler (`CJA` → `cj`, `PZA` → `pz`), la del vocabulario
+ * (`VOCABULARIO_DE_PANTALLA.md`, unidades). Vacía si no hay rótulo: quien la usa decide qué decir sin unidad.
+ */
+export function abreviaturaDeUnidad(rotulo: string | null | undefined): string {
+  return abrDe((rotulo ?? '').trim().toUpperCase());
+}
+
+/**
  * `[RA-PRO.70]` La escalera REAL de unidades del artículo, de menor a mayor: 1, 2 o 3 unidades.
  *
  * Kepler RELLENA los tres peldaños aunque el artículo no los tenga: repite el rótulo con factor 1

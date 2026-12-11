@@ -8,10 +8,10 @@
  *
  * El puntero decide, porque es exactamente el conjunto de equipos donde incrustar un PDF es
  * confiable: con puntero **fino** (mouse/trackpad, escritorio) se incrusta; con puntero **grueso**
- * (táctil: el teléfono de sucursal) se abre en el visor nativo del equipo.
+ * (táctil: el teléfono de sucursal) se deja el renderizado al visor de la aplicación.
  *
  * `(pointer: coarse)` = el puntero **primario** es táctil. Un portátil Windows con trackpad es
- * `fine` y sigue incrustando; un teléfono es `coarse` y abre aparte.
+ * `fine` y sigue incrustando; un teléfono es `coarse` y usa el visor de la aplicación.
  *
  * `matcher` se inyecta para poder probar las dos ramas. Sin `matchMedia` (SSR, jsdom) se asume
  * escritorio —el caso que incrusta— para no cambiar lo que ya funcionaba.

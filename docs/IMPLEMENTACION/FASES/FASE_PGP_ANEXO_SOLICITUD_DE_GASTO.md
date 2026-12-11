@@ -1,35 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 195 KB, 2218 líneas, 23 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_SOLICITUD_DE_GASTO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_SOLICITUD_DE_GASTO.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 35 | 70 | 3 | Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler |
-| 71 | 83 | 1 | 1. El pedido, literal |
-| 84 | 99 | 1 | 2. Lo que ya existe: falta sólo la primera pieza |
-| 100 | 181 | 6 | 3. Lo que dicen las solicitudes (12,744 desde dic-2025) |
-| 182 | 200 | 1 | 4. Qué es una X-A-15 dentro de Kepler (lo que hay que escribir) |
-| 201 | 343 | 9 | 5. El escritor (C1–C2) |
-| 344 | 357 | 1 | 6. Alcance v1 y lo que no entra, con su dueño (DS3) |
-| 358 | 437 | 6 | 7. El proceso propuesto: la Suite llena, la persona valida |
-| 438 | 499 | 4 | 8. Plan por capas y orden de entrega |
-| 500 | 527 | 2 | 9. Pruebas (cada compuerta con su prueba negativa) |
-| 528 | 555 | 4 | 10. Decisiones |
-| 556 | 571 | 1 | 11. Riesgos y NO MEDIDO |
-| 572 | 600 | 2 | 12. Hallazgos fuera de alcance, con su dueño |
-| 601 | 626 | 5 | 13. Construcción — lo que ya está y lo que es de Edgar |
-| 627 | 865 | 23 | 14. S.13 — La bandeja de facturas del SAT por registrar |
-| 866 | 1001 | 13 | 15. S.17 — El orden del formulario: base, proveedor y sus facturas, y al final cómo se paga |
-| 1002 | 1255 | 18 | 16. Revisión del plan antes de encender (2026-11-17) |
-| 1256 | 1445 | 17 | 17. «Que todo el gasto se pueda hacer desde la Suite» — alcance y orden (2026-11-17) |
-| 1446 | 1552 | 11 | 18. Observaciones de usuarios tras los primeros usos (2026-11-21) |
-| 1553 | 1697 | 12 | 19. Los cuatro tipos de egreso en «Mis gastos», empezando por el activo fijo (2026-11-21) ⬜ |
-| 1698 | 1776 | 12 | 20. El formulario de compra de activo: diseño antes de construir (2026-11-21) 🧪 |
-| 1777 | 1841 | 5 | 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜ |
-| 1842 | 2253 | 37 | 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜ |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler
@@ -2250,3 +2223,359 @@ Quedan declarados, no cambiados:
 - El aviso y el recibo muestran a quien sólo ve su base el folio, el importe y el periodo de solicitudes de otras
   bases. Es lo que se decidió (DS68/DS69).
 - Ya existía: después de `crear`, un fallo al buscar duplicados se reporta como «no hay duplicados».
+
+## 23. Cancelar la solicitud desde «Mis gastos» (2026-12-08) 🧪 — `[PGP.122.23]`
+
+### 23.1 El pedido, literal
+
+Francisco, 2026-12-08: *«en el módulo de gastos vamos a agregar a la suite la cancelación de solicitud de gasto, dividido
+en 2 pasos: 1) cuando el gasto no ha sido aprobado/rechazado, esa cancelación queda en automático, y 2) cuando ya fue
+aprobada, se solicita una autorización para la cancelación, o sea que tiene que pasar al módulo de aprobación de gastos,
+y lo pones en otra pestaña dentro de la bandeja, solicitud · cancelaciones, y ya la ventana la divides en 2: solicitudes
+canceladas sin ser aprobadas, y cancelaciones que ya habían sido aprobadas, y que la cancelación quede en una persona con
+facultades de autorizar/rechazar».* Con la pantalla de Kepler «Cancela sol gasto» (MD_Gastos.kpl) como referencia.
+
+### 23.2 Lo que se midió antes de construir (prod, sólo lectura, 2026-12-08)
+
+- **Sólo las solicitudes que nacieron en la Suite** (`origen = 'solicitud'`) tienen quién las pidió en la Suite. La
+  capturada en Kepler se cancela en Kepler: el panel lo dice en vez de ofrecer un botón que no puede cumplir.
+- De las **277 solicitudes de la Suite ya firmadas, 230 tienen su gasto X-A-10 vivo** en Kepler, y Kepler no cancela
+  una X-A-15 con su gasto vivo (DS40). La mayoría de las cancelaciones de lo aprobado va a pedir primero cancelar el
+  gasto en Kepler.
+- La clave que firma gastos (`FINANCE_EXPENSES_COMPROBAR`) la tiene **1 persona** (Tesorería): es quien decide.
+
+### 23.3 Decisiones (las toma Claude con su porqué; Francisco las ratifica)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| DS70 | Se cancela **sólo la solicitud nacida en la Suite**; la de Kepler dice «se cancela en Kepler (Cancela sol gasto)» | Es la única con dueño en la Suite y con la marca que la F3 (`cancelarEnKepler`) verifica |
+| DS71 | **Sin firmar** (y Kepler no la tiene): se cancela al confirmar, sólo en la Suite. **Firmada**: queda pedida y la decide quien tiene `COMPROBAR`, **nunca quien la pidió** | El pedido; el dueño no decide lo suyo, como en la reapertura (GX.29) |
+| DS72 | Autorizar hace **lo que el vale pide en ese momento**: cancelar la X-A-15 en Kepler con la F3 (igual que «Cancela sol gasto»), o sólo cerrarla aquí si Kepler nunca la tuvo o ya la canceló. Con el gasto vivo o escribiéndose **no se ofrece el botón** y se dice qué hacer; la petición sigue pendiente con el último intento | No se escribe otro motor (ADR-056); no se decide a ciegas |
+| DS73 | El registro es `finance.proposed_actions` (kind `cancelacion_solicitud_gasto`), el de la reapertura. **Sin tabla ni migración** | Regla 2 |
+| DS74 | En la pestaña, **primero las ya aprobadas por autorizar** (la más vieja arriba) y después las canceladas sin aprobar (30 días); lo decidido, plegado | Lo que pide decisión va arriba. Francisco las listó al revés: se anuncia para que lo confirme |
+| DS75 | La cancelada se queda **30 días** en «Mis gastos › Cerrados» con su motivo, y se reconoce por el **prefijo del motivo**, no por `kepler_request_status` (un rechazo normal también lo pone en `cancelled`) | Que la persona vea que se hizo; que un rechazo siga diciendo «Captúralo de nuevo» |
+
+### 23.4 La construcción 🧪
+
+- **Contrato** (`cancelacion-solicitud.contract.ts`): las reglas, el plan de autorizar y los textos (camino, motivo,
+  prefijos, `planDeCancelacion`, `avisoAlPedirCancelacion`).
+- **Servidor**:
+  - `POST /finance/expenses/cancelaciones` `{ proof_id, motivo }` (VER, CAPTURAR o COMPROBAR; el servicio exige ser el dueño);
+  - `GET` la lista (COMPROBAR);
+  - `POST /:id/decidir` `{ autoriza, nota }` (COMPROBAR).
+  - El vale se toma `FOR UPDATE` al pedir: si la firma llega en el mismo instante, gana una de las dos.
+  - Generar el gasto se frena mientras la cancelación espera.
+- **Pantallas**:
+  - en el panel del vale (sólo «Mis gastos»), «Cancelar solicitud…» o «Pedir cancelación…», y la línea de la pedida,
+    la negada o la cancelada;
+  - el diálogo pide el motivo (10–300, la misma regla del servidor) y no se cierra solo;
+  - en Aprobación, la pestaña «Solicitudes · cancelaciones», con su conteo y un aviso en el selector de listas;
+  - autorizar pide un segundo clic y nombra qué se cancela y cuánto.
+- **Pruebas**:
+
+  | Qué | Resultado |
+  |---|---|
+  | Contrato | 37 ✓ |
+  | Servidor (incluye el arranque por aridad y metadatos del módulo) | 126 ✓ |
+  | Pantallas (las 4 nuevas, columnas, las 2 páginas y el panel) | 327 ✓ |
+  | Mutantes en rojo | 4 |
+  | Plantillas | ✓, con negativa |
+  | `lint:boundary`, `check:montos`, `check:unidades`, `check:texto` | ✓ |
+
+- **Postgres real** (`database/tests/test-newdb-cancelacion-solicitud.js`, con el payload de las dos pantallas y un
+  Kepler de prueba con los permisos de prod `pq110` + `pgp1228`): **53 ✓ · 0 ✗**, y en rojo al quitar la guarda del dueño.
+  Recorre:
+  - la automática;
+  - la pedida;
+  - no autorizar y volver a pedir;
+  - **dos personas que autorizan a la vez** (una la ejecuta, la otra recibe 409, Kepler la cancela una vez: c43 C y sin renglones);
+  - sólo en la Suite;
+  - el gasto vivo y la escritura en curso;
+  - tres carreras cancelar-contra-firmar;
+  - RLS.
+
+### 23.5 Declarado
+
+- **NO MEDIDO:** que el aviso llegue a la campana. Va al cuarto del nombre (`aprobado_por`, `created_by`), el mismo
+  mecanismo que la reapertura (GX.29), y el socket sólo entra a ese cuarto si el token trae `full_name`.
+- **Sin validación visual** hasta que Francisco la vea en `localhost:4200`.
+- En la carrera de dos que autorizan a la vez, la F3 del que pierde escribe en el log «quedó cancelada en Kepler, pero
+  el vale ya no estaba firmado: revisarlo a mano». Es una alarma falsa: el otro ya la cerró. Hoy decide una sola persona.
+- Hallazgo ajeno: el andamio de `test-newdb-solicitud-gasto-suite.js` no carga `kepler/kepler-filas.ts`, que el
+  escritor usa desde `[MCP.40.2]` (2026-12-05). Con ese mismo andamio, esta prueba falló con `clonarFila is not a
+  function`. Esa suite no se corrió.
+- **Falta:**
+  - PR (con el OK de Francisco);
+  - ratificar DS70–DS76;
+  - después de soltar, una cancelación real de cada camino en prod.
+
+### 23.6 DS76: rechazar no es cancelar (revisión local, 2026-12-08) 🧪
+
+**Lo que salió mal.** En la revisión en `localhost:4200`, Francisco abrió como quien firma una solicitud sin firmar
+(«Papelería Tony») y, para cancelarla, la **rechazó** con el motivo «la solicitaron cancelar». No había otro botón. El
+rechazo hizo lo que hace un rechazo:
+
+- no dejó **ningún registro** de cancelación y no apareció en «Solicitudes · cancelaciones»;
+- a quien la pidió, «Mis gastos» le dijo en rojo **«Te lo devolvieron… Captúralo de nuevo»**, con el botón «Capturar de
+  nuevo». Es lo contrario de lo que se quería.
+
+*«la de papeleria tony no me convence la logica»* (Francisco). Ninguna compuerta lo vio: el defecto no estaba en el
+código sino en que **faltaba el verbo**. Lo encontró la revisión con la pantalla viva.
+
+| # | Decisión | Por qué |
+|---|---|---|
+| DS76 | Quien autoriza gastos tiene **«Cancelar solicitud…» junto a «Rechazar»**, en el vale de una solicitud de la Suite **sin firmar**. Queda registrada como cancelación, con quién y por qué; sale en «Canceladas sin aprobar»; a quien la pidió le llega el aviso y su vale dice «La canceló …», cerrado. La **firmada** se cancela **en el acto** desde su «Cancelar en Kepler…», por el mismo camino (registro y aviso). **Rechazar** se queda para «no procede, corrígelo». La propia no: quien la pidió la cancela en «Mis gastos» | «Ya no se quiere» y «está mal hecha» son dos hechos distintos, y la pantalla los tiene que poder decir. Quien autoriza es quien decidiría la petición de todos modos: pedirle que se la autorice a sí mismo sería un trámite |
+
+**La construcción:**
+
+- **Contrato:**
+  - `cancelacionDesdeAprobacion(vale, quien)` decide la puerta: la propia → 403 «cancélala desde Mis gastos»; la de
+    Kepler, la cerrada o la reabierta → 409 con su porqué; si no, firmada o no;
+  - el prefijo nuevo «Cancelada por quien autoriza gastos» (el de DS75: el vale se reconoce como CANCELADO, no
+    rechazado);
+  - el camino `quien_autoriza` en el registro.
+- **Servidor:**
+  - `POST /finance/expenses/cancelaciones/desde-aprobacion` `{ proof_id, motivo }` (COMPROBAR).
+  - Sin firmar, se cierra `FOR UPDATE` y condicionado a lo que se leyó (si la firman en el mismo instante, 409).
+  - Firmada, hace lo que haría autorizar (el mismo `ejecutar`: la F3 en Kepler, o sólo cerrarla aquí). Con el gasto vivo,
+    409 y **nada registrado**.
+  - Si quien la pidió ya había pedido cancelarla, **se ejecuta esa petición**: un renglón, no dos.
+  - La lista acomoda las de quien autoriza por su estado de antes: firmada → «Ya decididas», sin firmar → «Canceladas
+    sin aprobar».
+- **Pantallas:**
+  - en Aprobación, «Cancelar solicitud…» (texto rojo, antes de «Rechazar») abre el **mismo diálogo** de «Mis gastos»
+    en modo `quien_autoriza`: misma regla del motivo, y dice qué pasa al confirmar y que se avisa;
+  - «Cancelar en Kepler…» de una solicitud de la Suite va ahora por este camino.
+  - La lista marca las suyas («(autoriza gastos)», «sin que la pidieran: …») y el panel de quien la pidió dice
+    «La canceló X el dd/mm/aa».
+- **De paso:** los errores del diálogo y de la lista usaban `motivoHttp`, el de bodega, que convierte **todo 403** en
+  «falta el permiso de inventario (asignar layout o recibir)». Aquí eso es falso y además tapa la regla que dijo el
+  servidor («Tú pediste este gasto…»). Ahora pasan por `motivoDeFalla`: el 403 de la regla se dice tal cual, y el del
+  candado de permisos, en llano.
+
+**Pruebas:**
+
+| Qué | Resultado |
+|---|---|
+| Contrato | 46 ✓ |
+| Servidor (comprobaciones completas) | 517 ✓ |
+| Pantallas (diálogo, panel, ayudas, lista y la página) | 175 ✓ |
+| Postgres real, sección G nueva | **76 ✓ · 0 ✗** |
+| Plantillas, con negativa | ✓ |
+| `lint:boundary`, `check:montos`, `check:unidades`, `check:texto`, `check:pantalla` (0 nuevas) | ✓ |
+
+- La sección G de Postgres recorre:
+  - sin firmar;
+  - firmada en Kepler, con **dos que la cancelan a la vez** (una gana; Kepler la cancela una vez, c43 C y sin renglones);
+  - con una petición esperando (se cierra ESA);
+  - el gasto vivo;
+  - la de Kepler;
+  - la propia.
+- **Mutantes en rojo (3):**
+  - sin la guarda de la propia, en el contrato;
+  - sin la condición del vale propio, en la pantalla;
+  - sin cerrar la petición pendiente, en el servidor (Postgres: dos renglones del mismo hecho).
+- **Validación visual (sólo escritorio 1440×900, Playwright, como `pgp12223_firma` y `pgp12223_pide`, Docker local):**
+  - sin firmar: botón, diálogo, aviso, «Canceladas sin aprobar»;
+  - firmada: «Cancelar en Kepler…» → X-A-15 `c43 = C` en el Kepler de prueba;
+  - «Mis gastos › Cerrados» dice «Cancelada: <motivo>».
+  - De ahí salió un ajuste: el aviso empezaba en minúscula, encadenaba dos «:» y su monto no decía «con IVA».
+
+**Declarado:**
+
+- **Sin validación visual** en celular ni en el Fold.
+- **NO MEDIDO**, igual que en §23.5: que el aviso llegue a la campana.
+- **Hallazgo heredado, sin arreglar:** en la carrera de dos que cancelan a la vez, quien pierde recibe de la F3 «quedó
+  cancelada en Kepler, pero el vale cambió: revísalo», y el log grita «revisarlo a mano». Es alarma falsa: la otra
+  persona ya la cerró. Pasa igual con dos que autorizan a la vez (§23.5). Va como deuda con nombre, porque arreglarlo
+  toca la F3 (`solicitud-gasto.service.ts`).
+- **No se reescribe la historia:** la «Papelería Tony» que se rechazó antes de DS76 sigue rechazada y en «Te toca».
+
+## 24. La solicitud que no llegó a Kepler por el proyecto (2026-12-08) 🧪 — `[PGP.122.24]`
+
+### 24.1 El pedido, literal
+
+Francisco trajo un vale de $2,900 «sin folio» cuyo panel decía «El vale no está ligado a una solicitud de Kepler… Le
+toca a la Suite»: *«un gasto que no llegó a Kepler, cómo lo solicitamos, e identificamos más casos como estos y cómo los
+solucionamos»*. Con el diagnóstico enfrente: *«ok, avanza»*.
+
+### 24.2 Lo que se midió (prod, sólo lectura, 2026-12-08)
+
+- **Dos vales** firmados sin X-A-15 en toda la base, los dos de CEDIS, **$16,136.50 con IVA**. Cada uno tiene un renglón
+  con un presupuesto de diciembre de 2025 (`1-44-25-12` «PRESUPUESTO DIC YURECUARO» y `1-40-25-12` «PRESUPUESTO DIC 8
+  ESQUINAS»), tecleado por la persona, no por la precarga. El nombre no dice el año y en diciembre parece el bueno; el
+  catálogo de CEDIS todavía trae 14 presupuestos de diciembre de 2025.
+- **Por qué nadie lo vio:** la regla del año vivía sólo en el armador, que corre **al firmar**. El vale quedaba firmado,
+  con `kepler_request_status = rejected_by_kepler` (Kepler nunca la vio: la frenó la Suite), y:
+  - el latido no contaba esas frenadas: no sonó nada;
+  - el aviso decía «cuando se corrija, usa Reintentar en Kepler», pero **ninguna pantalla dejaba cambiar el proyecto** y
+    reintentar volvía a caer;
+  - el panel del vale decía «Le toca a la Suite», sin el motivo.
+- **La regla vieja juzgaba de más y de menos.** Leía el año de todo código `d-dd-AA-MM`, sin mirar el mes:
+  `1-02-30-00`, `1-03-50-00` y `1-10-02-01` no son de 2030, 2050 ni 2002, y se usaron 25, 20 y 18 veces en 2026. Al
+  firmarlos, los habría frenado. Y no veía la forma de LPA, `ddd-MM-AA` (`142-12-25`).
+- **El cambio de año es el riesgo grande:** **0 presupuestos de 2027 en las 9 bases**. La Suite pide unas 23 solicitudes
+  al día. En enero de 2026, 298 de 2,652 renglones de CEDIS usaron un presupuesto de 2025.
+- La propuesta para cada vale sale de Kepler: en los últimos 90 días, ese departamento usó `1-44-26-02` en 44 de 47
+  renglones y `1-40-26-02` en 85 de 88.
+
+### 24.3 Decisiones (las toma Claude con su porqué; Francisco las ratifica)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| DS77 | **Una sola regla del año** (`proyectoDeOtroAno` en el contrato) para los cuatro que la usan: al pedir, el catálogo, el detalle y el armador. Sólo lee un año si el mes es 01–12 y el año cae de tres antes a uno después del de la solicitud | La regla de firmar llegaba tarde. Y con dos copias, una juzga distinto que la otra |
+| DS78 | Al pedir, los presupuestos de otro año **se ven deshabilitados, al final, con su motivo**; no se esconden | Quien busca «PRESUPUESTO DIC» entiende por qué no puede, en vez de creer que falta |
+| DS79 | **Corregir sólo cambia el proyecto.** Concepto, departamento e importe son lo que se firmó. Lo hace quien autoriza gastos (`FINANCE_EXPENSES_COMPROBAR`) desde Aprobación › «Esperan a Kepler». Firmada, se escribe en Kepler en el acto. Queda en `capture_meta.correcciones` (quién, cuándo, antes y después) | Cambiar otro campo sería cambiar lo que se autorizó. Quien autoriza es quien ya decide sobre la solicitud |
+| DS80 | La propuesta es el presupuesto **del año** que más usa ese departamento en esa sucursal (X-A-15 vivas de los últimos 90 días), con su evidencia («44 de 47 renglones»). Nunca uno de otro año ni fuera del catálogo; sin evidencia, no propone nada. **La persona decide** | Así se eligió el arreglo de los dos vales. Una propuesta sin su cifra sería adivinar |
+| DS81 | **El latido cuenta las frenadas** y se pone rojo. En diciembre, además, nombra las bases sin presupuestos del año siguiente; si no pudo leer el catálogo, lo dice (no da verde) | Los dos vales no avisaron a nadie. El 1 de enero, una base sin presupuestos del año no puede pedir ningún gasto |
+
+### 24.4 La construcción 🧪
+
+- **Contrato** (`solicitud-gasto.contract.ts`):
+  - `anoDelProyecto`, `proyectoDeOtroAno` y `basesSinPresupuestoSiguiente`;
+  - `faltaParaPedir` frena el renglón con «elige el presupuesto de AAAA», con su propio id (`proyecto`), para que el
+    foco caiga en el selector de ese renglón;
+  - el catálogo marca `de_otro_ano` (`marcarProyectosDelAno`, contra la fecha que se le da), y el detalle trae
+    `proyecto_de_otro_ano` y `proyecto_sugerido`;
+  - `frenadaPorProyecto(nota)`: la única lectura de «la frenó su proyecto», para el panel, el ejercicio y la cola;
+  - los tipos `CorregirProyectoDto`, `ProyectoCorregido` y `ProyectosParaCorregir`.
+- **El panel del vale** (`comprobacion-gasto.contract.ts`) dice por qué, según la causa:
+  - frenada por su proyecto: «La Suite no escribió la solicitud en Kepler: {motivo}. Se corrige con «Corregir proyecto»
+    en Aprobación › Esperan a Kepler», y le toca a quien autoriza gastos;
+  - frenada por otra causa: «La solicitud no llegó a Kepler: {motivo}. Cuando se corrija, se reintenta en Aprobación ›
+    Esperan a Kepler»;
+  - con la escritura apagada: «La escritura de solicitudes en Kepler está apagada en {sucursal, por nombre}: se escribe
+    sola cuando la enciendan», y le sigue tocando a la Suite. Mientras se está escribiendo, también.
+  - El ejercicio del gasto lee lo mismo: «Kepler: la Suite no la escribió (proyecto)», no «Kepler no la aceptó».
+- **Servidor:**
+  - `crear` rechaza con 400 el proyecto de otro año;
+  - el armador usa la regla del contrato, y su nota dice qué hacer;
+  - `GET /finance/expenses/solicitudes/:id/proyectos` (COMPROBAR) da el catálogo de la sucursal **del vale**, marcado
+    contra la **fecha de la solicitud**: quien autoriza puede no tener esa sucursal en su alcance (el catálogo de
+    «Pedir un gasto» le daba 403), y una solicitud de diciembre que se corrige en enero se juzga con su año;
+  - `POST /finance/expenses/solicitudes/:id/corregir-proyecto` (COMPROBAR) corrige con candados: el vale nació en la
+    Suite, no está rechazado, Kepler no tiene su solicitud, el renglón existe y cambia, y el proyecto nuevo está en el
+    catálogo de la sucursal y es del año de la solicitud. Si no, 409 o 400 con su porqué;
+  - la firmada y frenada vuelve a `retry` en la misma transacción: si el intento de escribirla no sale (interruptor
+    apagado, Kepler caído), el ciclo la retoma solo. Si el intento truena, el proyecto queda corregido y la respuesta lo
+    dice; no es un error 500;
+  - el ciclo agrega al latido `frenadas` y, en diciembre, `sin_presupuesto_siguiente`.
+- **Pantallas:**
+  - en «Pedir un gasto», los dos selectores de proyecto muestran deshabilitados los de otro año, con su motivo (también
+    para el lector de pantalla). Si la sucursal no tiene **ningún** presupuesto del año, lo dice: «{Sucursal} todavía no
+    tiene presupuestos de {año} en Kepler: pídeselos a Contabilidad»;
+  - en Aprobación › «Esperan a Kepler», la fila de una solicitud frenada por el proyecto tiene «Corregir proyecto», y su
+    grupo se titula «Su solicitud de la Suite no llegó a Kepler»;
+  - el diálogo muestra cada renglón con su importe sin IVA y su departamento, marca el frenado con su motivo, abre con la
+    propuesta y su evidencia («en 44 de 47 renglones de sus solicitudes en Kepler, en los últimos 90 días»), y manda sólo
+    lo que cambió. El proyecto actual que ya no está en el catálogo se ve, deshabilitado, con su porqué. El botón dice lo
+    que falta («Cargando…», «Falta: …»). El motivo y la evidencia se leen con el selector (`aria-describedby`).
+    «Cancelar» con un cambio pregunta antes de tirarlo;
+  - al corregir, reintentar o firmar, **un solo texto** dice qué pasó en Kepler (`avisoDeLaSolicitud`): escrita con su
+    folio, escribiéndose, sin respuesta de Kepler, en espera (con el interruptor apagado traducido y la sucursal por su
+    nombre), o frenada y qué hacer. Después, el foco vuelve al vale o, si la cola se vació, a su encabezado.
+
+### 24.5 Pruebas
+
+| Qué | Resultado |
+|---|---|
+| Contrato, todo `libs/contracts/src/finance` | 1,265 ✓ |
+| Servidor, `expense-proofs` y `compras-tarjeta` (el motor de la tarjeta usa el armador) | 592 ✓ |
+| Pantallas, todo `modules/finanzas` | 2,689 ✓ · 3 ✗ ajenos (ver abajo) |
+| Postgres real, `test-newdb-solicitud-gasto-suite.js` (sección S, con S5b–S5d) | **226 ✓ · 0 ✗** |
+| Postgres real, `test-newdb-comprobacion-gasto-suite.js` (el panel con `quien = aprobacion`) | **85 ✓ · 0 ✗** |
+| `tsc` de `libs/finance` | 0 errores en lo tocado (los 41 que da son TS1272, de antes y en otros archivos) |
+| `check:templates`, `check:templates-types` de los tres componentes, `check:pantalla -- finanzas` (0 nuevas) | ✓ |
+
+- Los 3 ✗ de pantallas son `finanzas-tabs`, `gastos-tabs` y `gastos-area-shell`: cuentan una pestaña de más que agregó
+  otra sesión en las rutas de Finanzas, en archivos que este item no toca.
+
+- La sección S de Postgres recorre, con el payload de las pantallas y un Kepler de prueba con los permisos de prod:
+  - el catálogo marca los de otro año, y `crear` los rechaza;
+  - un vale firmado con el proyecto viejo queda `rejected_by_kepler`, y su detalle marca el renglón y propone el bueno;
+  - 11 candados en negativo;
+  - corregir: cambia el renglón, deja la huella, la escribe en Kepler con el proyecto nuevo y el segundo intento da 409;
+  - sin firmar: se corrige y no se escribe;
+  - el latido de las frenadas se pone rojo, y la alarma de diciembre suena con el año y la base;
+  - S5b: quien autoriza sin la sucursal en su alcance recibe 403 del catálogo pero sí lee los proyectos del vale, y un
+    vale del 30 de diciembre se juzga con su año; 404 y 400 en negativo;
+  - S5c: con el interruptor apagado, corregir la deja en `retry` con la nota del interruptor; al encenderlo, el ciclo
+    la escribe sola;
+  - S5d: si el intento en Kepler truena, la respuesta no es un error, el renglón queda corregido y la solicitud en
+    `retry`.
+- **Mutantes en rojo (4):** sin la ventana de años, en el contrato; sin el renglón de `faltaParaPedir`; proponer lo que
+  el selector no deja elegir, en el diálogo; y no regresarla a `retry` al corregir, en el servidor (223 ✓ · 3 ✗).
+
+**Prueba visual (2026-12-08, pedida por Francisco).** Playwright sobre la vista y la API compiladas de una copia
+limpia del commit, contra la base local de Docker (nunca prod) y un Kepler de prueba donde sólo la 05 tiene escritura.
+Cuatro perfiles: escritorio 1440×900, Fold 7 750×832 con dedo, celular 390×844 con dedo y escritorio en oscuro. Quien
+autoriza es un usuario **sin la 05 en su alcance**, el caso del defecto B1.
+
+| Perfil | Resultado |
+|---|---|
+| Escritorio, el flujo entero | **34 ✓ · 0 ✗** |
+| Fold 7 | **22 ✓ · 0 ✗** |
+| Celular | **22 ✓ · 0 ✗** |
+| Oscuro | **21 ✓ · 0 ✗** |
+
+- **Control:** el catálogo de la 05 con ese usuario da 403, o sea que el defecto B1 se reproduce y el diálogo abre de
+  todos modos, por `GET …/:id/proyectos`.
+- **Lo que se vio en escritorio:**
+  - la fila frenada ofrece «Corregir proyecto» y no «Reintentar»;
+  - el diálogo trae los 2 renglones y marca sólo el de 2025, con su motivo y su evidencia al lector de pantalla;
+  - abre con la propuesta medida en el ODS: «GASTOS TPV · 9-04-26-10», que el departamento usa en 102 de 144 renglones;
+  - el de 2025 sale deshabilitado con «Es el presupuesto de 2025: elige uno de 2026», y Escape cierra la lista, no el
+    diálogo.
+- **Después de corregir y firmar:**
+  - el POST manda sólo el renglón que cambió;
+  - se escribió en el Kepler de prueba (`XA1501-0000091`) y el aviso lo dice;
+  - la base queda en `written`, con la huella de quién, qué renglón, antes y después;
+  - al firmar otro vale frenado, el aviso dice «La Suite no la escribió en Kepler» con el renglón y dónde se corrige.
+- **Al pedir**, como encargado de la 05, el de 2025 sale deshabilitado con su motivo y el de 2026 se puede elegir.
+- **Corregido en la prueba:** con el dedo, en el Fold 7 y en el celular, el pie del diálogo y el selector medían 35 px
+  y «Corregir proyecto» de la fila 28. Ahora miden 44, con `--tap-min` sólo cuando el puntero es grueso; en escritorio no
+  cambia nada.
+  - Prueba negativa: sin el arreglo, la misma corrida da 4 ✗ en el Fold 7.
+- **Dos expectativas de la prueba estaban mal, no la pantalla:**
+  - el título «Su solicitud de la Suite no llegó a Kepler» es del grupo de X-A-10; la sección de estas filas es
+    «Su solicitud todavía no está en Kepler»;
+  - la fila corregida no desaparece: pasa a «No se pudo leer su estado en Kepler», con su folio y sin el botón, porque
+    el ODS local no lee el Kepler de prueba.
+
+### 24.6 Declarado
+
+- **NO MEDIDO de la visual:**
+  - que la corregida pase a «escrita» al leerla el ODS (en local el ODS no ve el Kepler de prueba);
+  - un dedo real y un lector de pantalla;
+  - el Kepler vivo.
+- **Los dos vales de prod siguen frenados.** El arreglo está listo y probado en seco, pero escribe en prod y necesita a
+  alguien con permiso de escritura (Edgar). Después de soltar, también se arreglan desde «Corregir proyecto».
+- ⛔ **Fuera de la Suite:** Contabilidad tiene que dar de alta los presupuestos de 2027 en las 9 bases antes del 1 de
+  enero. Desde ese día la alarma de diciembre deja de sonar y la regla frena todo lo de 2026.
+- **Hallazgos heredados, arreglados de paso** (las dos suites de Postgres ya estaban rojas y nadie lo vio, porque el job
+  `pruebas-db` es informativo):
+  - el andamio no cargaba `kepler/kepler-filas.ts` (desde `[MCP.40.2]`, 2026-12-05) ni `kepler-contable`;
+  - al rol de prueba le faltaba `DELETE` sobre `kdm6` (desde `[PGP.122.8]`, 2026-11-20);
+  - la comprobación leía un `jsonb` con `String()`;
+  - su vale de ejemplo no cumplía el CHECK `expense_proofs_solicitud_ck`;
+  - su doble de almacenamiento no tenía `signFiles`.
+- **La revisión independiente** (un agente con ojos nuevos, sobre las pantallas y el servidor enteros) encontró dos
+  defectos que rompían el arreglo y ocho importantes; todos quedaron arreglados y con su prueba (§24.4 y §24.5):
+  - quien autoriza sin la sucursal del vale en su alcance no podía abrir el diálogo (403 del catálogo);
+  - corregir dejaba la solicitud en `rejected_by_kepler` si el intento no salía, y el ciclo nunca la retomaba;
+  - una solicitud de diciembre corregida en enero se juzgaba con el año de hoy;
+  - un error del intento en Kepler respondía 500 con el proyecto ya cambiado;
+  - el panel, el ejercicio y la cola decían «Kepler no la aceptó» cuando la frenó la Suite, y los avisos de corregir,
+    reintentar y firmar contaban el mismo estado con palabras distintas; uno mostraba «El interruptor … de la sucursal
+    00» crudo;
+  - el proyecto actual que ya no estaba en el catálogo desaparecía del selector.
+- **Lo que quedó sin arreglar, declarado:**
+  - el botón deshabilitado del diálogo no se alcanza con el teclado; dice lo que falta en su rótulo, como los demás
+    diálogos de la Suite;
+  - si la lectura del ODS para la propuesta falla, el diálogo abre sin propuesta y no dice que no pudo leer;
+  - el peek del vale (`vale-gasto-peek`, de otra sesión) sigue ofreciendo «Reintentar en Kepler» en una frenada por el
+    proyecto; su panel ya dice que se corrige con «Corregir proyecto».
+- **Falta:**
+  - PR (con el OK de Francisco);
+  - ratificar DS77–DS81;
+  - después de soltar, corregir los dos vales y ver su X-A-15 en Kepler.

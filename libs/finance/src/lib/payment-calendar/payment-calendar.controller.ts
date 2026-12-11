@@ -9,6 +9,8 @@ import {
 import type { AllocationRowLite, DayOrderRank, PrepararEnPartesDto } from './payment-calendar.service';
 import type { CfdiDelRenglon } from '@megadulces/contracts/finance/cfdi-factura';
 import { PaymentCalendarDocumentService } from './payment-calendar-document.service';
+// `[PGP.257]` Sólo tipos: el cuerpo es un tipo de contrato (con `import type` no hay metadato que Nest resuelva).
+import type { CorteEvidenciaHttp, CorteLiberacionRow, LiberarCorteBody } from '@megadulces/contracts';
 import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarPartido, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
@@ -48,6 +50,33 @@ export class PaymentCalendarController {
   @ApiOperation({ summary: 'Facturas de sucursal que vencen antes del corte del 1-oct-2026 y que Oficinas NUNCA registró: sin cargo del mismo acreedor por el importe o lo pendiente (±$1) en la 00 —salvo que su referencia tenga la serie de otra sucursal y otro número ([PGP.147])—, sin pago/anticipo de la 00 por el importe o lo pendiente, y sin nota, devolución o ajuste aplicado (un pago o anticipo de su propia sucursal no bloquea). Ésas se pueden programar; las demás siguen «por confirmar» (pueden estar pagadas desde Oficinas). Medido el 2026-11-18: 73 de 208 facturas, $1,471,894.74 pendientes.' })
   listCorteSueltas(): Promise<CorteSueltaRow[]> {
     return this.svc.listCorteSueltas();
+  }
+
+  /** `[PGP.257]` Por qué una factura sigue «por confirmar»: sus copias y pagos en Oficinas, lo aplicado y si ya se liberó. */
+  @Get('corte-evidencia')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.257] La evidencia de una factura «por confirmar»: copias y pagos de Oficinas del mismo acreedor por su importe o lo pendiente (±$1), lo aplicado (y si su documento se canceló en Kepler) y si ya se liberó.' })
+  corteEvidencia(@Query('entity_ref') entityRef: string): Promise<CorteEvidenciaHttp> {
+    return this.svc.corteEvidencia(entityRef);
+  }
+
+  /** `[PGP.257]` Las liberaciones vivas: la factura liberada y las copias de Oficinas que quedaron bloqueadas. */
+  @Get('corte-liberaciones')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.257] Las facturas «por confirmar» liberadas a mano (quién, cuándo, motivo) y las copias de Oficinas que cada una bloquea.' })
+  corteLiberaciones(): Promise<CorteLiberacionRow[]> {
+    return this.svc.corteLiberaciones();
+  }
+
+  /**
+   * `[PGP.257]` Libera a mano una factura «por confirmar» con su motivo; sus copias de Oficinas sin pagar quedan
+   * bloqueadas. Llave propia de Tesorería y Finanzas (`FINANCE_CORTE_LIBERAR`).
+   */
+  @Post('corte-liberaciones')
+  @RequirePermissions(Permission.FINANCE_CORTE_LIBERAR)
+  @ApiOperation({ summary: '[PGP.257] Libera una factura de sucursal «por confirmar» (corte del 1-oct) con su motivo. Sus copias de Oficinas sin pagar quedan bloqueadas para agendar. 409 si una copia ya está en un pago vivo; 400 sin motivo o sin confirmar cuando hay señal de que Oficinas ya la pagó.' })
+  liberarCorte(@Body() body: LiberarCorteBody, @Req() req: AuthedRequest): Promise<CorteLiberacionRow> {
+    return this.svc.liberarCorte(body, req.user?.username || 'sistema', req.user?.full_name || null);
   }
 
   /**
@@ -490,21 +519,25 @@ export class PaymentCalendarController {
 
   /**
    * `[PGP.165]` **El cheque del pago**, en PDF del tamaño del cheque (BanBajío). `?prueba=1`: la hoja de prueba en
-   * carta con los datos de este pago. `?dx=&dy=`: corrimiento de la impresora en mm (±15). Lo pide quien prepara los
-   * pagos (Tesorería): no escribe nada, y el importe y la fecha los pone el servidor.
+   * carta con los datos de este pago. `?dx=&dy=`: corrimiento de la impresora en mm (±15). `[PGP.165.2]`
+   * `?alimentacion=acostado`: la página acostada (160 × 70); sin él, parada (70 × 160), como la jala la Canon G3170.
+   * Lo pide quien prepara los pagos (Tesorería): no escribe nada, y el importe y la fecha los pone el servidor.
    */
   @Get('allocations/:id/cheque.pdf')
   @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
-  @ApiOperation({ summary: 'PGP.165 — el cheque del pago en PDF del tamaño del cheque (?prueba=1: hoja de prueba en carta; ?dx=&dy=: corrimiento en mm). 409 con el motivo si el pago no puede salir en cheque.' })
+  @ApiOperation({ summary: 'PGP.165 — el cheque del pago en PDF del tamaño del cheque, parado por omisión (?alimentacion=acostado: la página acostada; ?prueba=1: hoja de prueba en carta; ?dx=&dy=: corrimiento en mm). 409 con el motivo si el pago no puede salir en cheque.' })
   async chequePdf(
     @Param('id') id: string,
     @Query('prueba') prueba: string | undefined,
     @Query('dx') dx: string | undefined,
     @Query('dy') dy: string | undefined,
+    @Query('alimentacion') alimentacion: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
     const esPrueba = prueba === '1' || prueba === 'true';
-    const { pdf, folio } = await this.docs.renderCheque(id, { prueba: esPrueba, dx: Number(dx), dy: Number(dy) });
+    const { pdf, folio } = await this.docs.renderCheque(id, {
+      prueba: esPrueba, dx: Number(dx), dy: Number(dy), alimentacion: alimentacion === 'acostado' ? 'acostado' : 'parado',
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${esPrueba ? 'prueba-' : ''}cheque-${folio}.pdf"`);
     res.end(pdf);
@@ -527,14 +560,17 @@ export class PaymentCalendarController {
   /** `[PGP.165]` La hoja de prueba sin pago (nombre y cantidad largos a propósito), para calibrar la impresora. */
   @Get('cheques/prueba.pdf')
   @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
-  @ApiOperation({ summary: 'PGP.165 — hoja de prueba del cheque en carta, sin pago (?banco=BBAJIO; ?dx=&dy= en mm).' })
+  @ApiOperation({ summary: 'PGP.165 — hoja de prueba del cheque en carta, sin pago (?banco=BBAJIO; ?dx=&dy= en mm; ?alimentacion=acostado cambia las instrucciones de cómo meter el cheque).' })
   async chequePruebaPdf(
     @Query('banco') banco: string | undefined,
     @Query('dx') dx: string | undefined,
     @Query('dy') dy: string | undefined,
+    @Query('alimentacion') alimentacion: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
-    const pdf = await this.docs.renderChequePrueba(banco || 'BBAJIO', { dx: Number(dx), dy: Number(dy) });
+    const pdf = await this.docs.renderChequePrueba(banco || 'BBAJIO', {
+      dx: Number(dx), dy: Number(dy), alimentacion: alimentacion === 'acostado' ? 'acostado' : 'parado',
+    });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="prueba-cheque.pdf"');
     res.end(pdf);

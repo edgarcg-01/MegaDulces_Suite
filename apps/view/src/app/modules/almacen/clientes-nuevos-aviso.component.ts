@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { NewCustomersSummary } from '@megadulces/contracts';
@@ -20,7 +20,7 @@ import { ClientesNuevosService } from './clientes-nuevos.service';
   template: `
     @if (resumen(); as r) {
       @if (r.customers > 0) {
-        <a class="cna cna-warn" routerLink="/almacen/clientes-nuevos" role="status">
+        <a class="cna" [class.cna-warn]="!discreto()" [class.cna-discreto]="discreto()" routerLink="/almacen/clientes-nuevos" role="status">
           <i class="pi pi-user-plus" aria-hidden="true"></i>
           <span class="cna-txt">
             <!-- [GP.RF.29] Topada, la cifra es el tope de la lista: se dice «más de», no un número que parece exacto. -->
@@ -47,6 +47,10 @@ import { ClientesNuevosService } from './clientes-nuevos.service';
       font-size: var(--fs-body); cursor: pointer; background: var(--card-bg); }
     .cna-warn { color: var(--warn-soft-fg); background: var(--warn-soft-bg); border-color: var(--warn-border); }
     .cna-muted { color: var(--text-muted); border-color: var(--border-color); }
+    /* [GP.ST.1] En Telemarketing no es la tarea del surtidor (son clientes de la app): una línea gris, sin caja. */
+    .cna-discreto { color: var(--text-muted); border-color: transparent; background: transparent; padding-inline: 0; font-size: var(--fs-sm); }
+    .cna-discreto strong { font-weight: 600; }
+    .cna-discreto .cna-ir { color: var(--text-main); }
     .cna-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .cna-sub { font-size: var(--fs-sm); }
     .cna-ir { white-space: nowrap; font-weight: var(--fw-bold); }
@@ -57,6 +61,8 @@ export class ClientesNuevosAvisoComponent implements OnInit {
   private readonly api = inject(ClientesNuevosService);
   private readonly destroyRef = inject(DestroyRef);
 
+  /** `[GP.ST.1]` Gris y sin caja (Telemarketing: los pedidos son de preventa). Por defecto, el aviso ámbar de siempre. */
+  readonly discreto = input(false);
   /** Pedidos de clientes sin clave de Kepler (para marcarlos en la lista de Surtir). */
   readonly sinClave = output<Set<string>>();
 

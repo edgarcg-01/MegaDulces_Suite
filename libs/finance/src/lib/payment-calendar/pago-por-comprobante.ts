@@ -113,7 +113,8 @@ export const EVENTO_CONFIRMADO_POR_EL_BANCO = 'confirmado_por_el_banco';
  */
 export const SQL_POR_CONFIRMAR_EN_EL_BANCO = `
 SELECT a.id::text AS id, to_char(coalesce(p.ocr_fecha, p.pago_date, l.lot_date), 'YYYY-MM-DD') AS dia,
-       a.amount_assigned::float8 AS importe, a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada
+       a.amount_assigned::float8 AS importe, a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada,
+       a.destination_account_text AS destino
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
   LEFT JOIN finance.supplier_payment_proofs p ON p.id = a.paid_proof_id

@@ -69,6 +69,24 @@ export type LecturaConstancia =
 
 // ── La ficha de Kepler (forma «Datos del cliente», tabla `kdud`) ───────────────────────────
 /** Casillas de la forma con su columna y su largo máximo en Kepler (diccionario de formas). */
+/**
+ * `[ALC.7.15]` **Las nueve sucursales donde vive el maestro de clientes**, sin el concentrador.
+ *
+ * Vive en el contrato porque la necesitan los dos lados: el servidor para escribir y la pantalla
+ * para poder decir **en cuáles falta** una ficha. Antes sólo existía en el armador
+ * (`SERVIDORES_CLIENTE`, que además lleva `SC` adelante), así que la pantalla no tenía contra qué
+ * comparar y mostraba la clave sin decir si estaba completa (ley 9: una sola pieza por acto).
+ *
+ * ⛔ Se nombran con `| sucursal`, nunca se muestran como número.
+ */
+export const SUCURSALES_CLIENTE = ['00', '01', '02', '03', '04', '05', '06', '07', '08'] as const;
+
+/** Las sucursales donde esa ficha NO está, de las nueve. Vacío = está en todas. */
+export function sucursalesSinLaFicha(donde: readonly string[] | null | undefined): string[] {
+  const estan = new Set((donde ?? []).map((s) => String(s ?? '').trim()).filter(Boolean));
+  return SUCURSALES_CLIENTE.filter((s) => !estan.has(s));
+}
+
 export const CASILLAS_KEPLER = {
   nombre: { columna: 'c3', largo: 100, rotulo: 'Nombre' },
   direccion_1: { columna: 'c4', largo: 40, rotulo: 'Dirección (renglón 1)' },

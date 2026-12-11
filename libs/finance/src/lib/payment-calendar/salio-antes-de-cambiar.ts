@@ -16,7 +16,7 @@
  */
 import type { CierreKeplerPago } from '@megadulces/contracts';
 import { cierreCompleto, esPagoConDinero } from '@megadulces/contracts';
-import { sqlDescargaNoDevuelta, sqlLibroNoDevuelta } from './pago-por-el-banco.sql';
+import { sqlDescargaNoDevuelta, sqlLibroNoDevuelta, sqlSalidaAOtraCuenta } from './pago-por-el-banco.sql';
 
 /** Pesos de tolerancia (los mismos del carril del banco). */
 const TOLERANCIA = 1;
@@ -28,11 +28,12 @@ export const MIN_MOTIVO_AUNQUE_SALIO = 10;
 export const EVENTO_AUNQUE_SALIO = 'cambiado_aunque_salio';
 
 /**
- * La primera salida del banco que paga ESTE pago. Parámetros: `[tenant, importe, día del pago, hoy, id del pago]`.
- * Una fila (`fuente`, `fecha`, `cuenta`, `importe`) o ninguna.
+ * La primera salida del banco que paga ESTE pago. Parámetros: `[tenant, importe, día del pago, hoy, id del pago, destino]`.
+ * Una fila (`fuente`, `fecha`, `cuenta`, `importe`) o ninguna. `[PGP.256]` Sin las que el banco mandó a otra cuenta que la
+ * del destino del pago (`sqlSalidaAOtraCuenta`): es la regla de la pantalla; sin ella «Mover» se negaría por una salida ajena.
  */
 export const SQL_SALIDA_QUE_LO_PAGO = `
-WITH p AS (SELECT ?::uuid AS tenant, ?::numeric AS monto, ?::date AS dia, ?::date AS hoy, ?::uuid AS pago)
+WITH p AS (SELECT ?::uuid AS tenant, ?::numeric AS monto, ?::date AS dia, ?::date AS hoy, ?::uuid AS pago, ?::text AS destino)
 SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::float8 AS importe FROM (
   SELECT 'el libro del banco' AS fuente, b.movement_date AS fecha,
          coalesce(nullif(btrim(ba.alias), ''), ba.bank || ' ' || ba.account_label) AS cuenta, b.amount_out AS importe
@@ -40,6 +41,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
    WHERE b.tenant_id = p.tenant AND b.deleted_at IS NULL AND abs(b.amount_out - p.monto) < ${TOLERANCIA}
      AND b.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
      AND ${sqlLibroNoDevuelta('b')}
+     AND NOT ${sqlSalidaAOtraCuenta('b.concept', 'p.destino')}
      AND NOT EXISTS (SELECT 1 FROM finance.payment_allocations o
                       WHERE o.tenant_id = p.tenant AND o.id <> p.pago AND o.status <> 'cancelled' AND o.paid_bank_movement_id = b.id)
   UNION ALL
@@ -49,6 +51,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
    WHERE s.tenant_id = p.tenant AND abs(s.amount_out - p.monto) < ${TOLERANCIA}
      AND s.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
      AND ${sqlDescargaNoDevuelta('s')}
+     AND NOT ${sqlSalidaAOtraCuenta('s.concept', 'p.destino')}
   UNION ALL
   SELECT 'varias transferencias con la misma referencia', z.movement_date, z.cuenta, z.total FROM (
     SELECT g.movement_date, coalesce(nullif(btrim(ba.alias), ''), ba.bank || ' ' || ba.account_label) AS cuenta,
@@ -57,6 +60,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
      WHERE g.tenant_id = p.tenant AND g.deleted_at IS NULL AND g.amount_out > 0
        AND g.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
        AND ${sqlLibroNoDevuelta('g')}
+       AND NOT ${sqlSalidaAOtraCuenta('g.concept', 'p.destino')}
      GROUP BY 1, 2, 3) z, p
    WHERE z.ref IS NOT NULL AND z.ref !~ '^0+$' AND z.n >= 2 AND abs(z.total - p.monto) < ${TOLERANCIA}
 ) x

@@ -13,6 +13,8 @@ import type {
   KeplerWavesAutoResponse,
   PickerTakeNextResponse,
   PickerWave,
+  SurtidorListaResponse,
+  TomarPedidoDto,
 } from '@megadulces/contracts';
 import { CreateWaveDto, PickingService } from './picking.service';
 import { PickingConsolaService } from './picking-consola.service';
@@ -203,6 +205,36 @@ export class PickingController {
     return this.service.tomarSiguiente(body);
   }
 
+  /**
+   * `[GP.ST.1]` La lista del surtidor: los pedidos de Kepler autorizados del almacén con su estado
+   * (libre, en tanda, tuyo, de otra persona) para escoger cuál surtir. `?origen=TELEMARK`, `?days=7`.
+   */
+  @Get('lista')
+  @RequirePermissions(Permission.COMMERCIAL_PICKING_VER)
+  @ApiOperation({ summary: 'Pedidos de Kepler autorizados del almacén con quién los surte, para escoger uno. Lectura.' })
+  lista(
+    @Query('warehouse_id') warehouseId: string,
+    @Query('origen') origen?: string,
+    @Query('days') days?: string,
+  ): Promise<SurtidorListaResponse> {
+    return this.service.listaSurtidor({
+      warehouse_id: warehouseId,
+      origen: origen || undefined,
+      days: days == null || days === '' ? undefined : Number(days),
+    });
+  }
+
+  /**
+   * `[GP.ST.1]` Tomar UN pedido de la lista: se lo asigna al surtidor (o le da la ola sin dueño en la
+   * que ya va) y lo arranca. 409 si lo trae otra persona o si el surtidor ya trae otro.
+   */
+  @Post('tomar')
+  @RequirePermissions(Permission.COMMERCIAL_PICKING_GESTIONAR)
+  @ApiOperation({ summary: 'Tomar un pedido escogido de la lista (sin que dos tomen el mismo). Lo arranca.' })
+  tomarPedido(@Body() body: TomarPedidoDto): Promise<PickerTakeNextResponse> {
+    return this.service.tomarPedido(body);
+  }
+
   @Get('waves/:id')
   @RequirePermissions(Permission.COMMERCIAL_PICKING_VER)
   @ApiOperation({
@@ -308,7 +340,7 @@ export class PickingController {
   pick(
     @Param('id') id: string,
     @Param('lineId') lineId: string,
-    @Body() body: { qty_picked: number; status?: string; note?: string; bin_code?: string },
+    @Body() body: { qty_picked: number; status?: string; note?: string; bin_code?: string; reason_code?: string },
   ) {
     return this.service.pickLine(id, lineId, body);
   }

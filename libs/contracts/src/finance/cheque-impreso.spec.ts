@@ -124,7 +124,7 @@ describe('[PGP.165] ¿el pago puede salir en cheque impreso?', () => {
     expect(d.ok && d.plantilla.clave).toBe('bajio-conecta');
   });
 
-  it('control: el cheque 17252 de Santander 2169 (26-nov, el Calendario ya lo armó) sale con el papel de Santander', () => {
+  it('control: el cheque 17252 de Santander 2169 (26-nov, el Calendario ya lo armó) sale con la plantilla de Santander', () => {
     const d = dictamenCheque(pago({ reference_text: '17252', amount_assigned: '2482.40', banco: 'SANTANDER', items: [{ applied_amount: '2482.40', beneficiary: 'Proveedor SA' }] }));
     expect(d).toMatchObject({ ok: true, folio: '17252', centavos: 248_240 });
     expect(d.ok && d.plantilla.clave).toBe('santander-pyme');
@@ -227,28 +227,19 @@ describe('[PGP.165] la plantilla no pisa lo que el banco imprimió', () => {
     expect(plantillaDeCheque(null)).toBeNull();
   });
 
-  it('Santander: el importe empieza donde dice «INICIE AQUÍ» (pegado a la izquierda del recuadro), no centrado', () => {
-    const z = PLANTILLA_CHEQUE_SANTANDER.zonas.importe;
-    expect(z.alinear).toBe('izquierda');
-    expect(z.x - PLANTILLA_CHEQUE_SANTANDER.cajaImporte.x).toBeGreaterThan(0);
-    expect(z.x - PLANTILLA_CHEQUE_SANTANDER.cajaImporte.x).toBeLessThanOrEqual(1.5);
+  it('[PGP.165.2] Santander usa el formato de BanBajío: el mismo papel y las mismas posiciones; sólo cambia quién es', () => {
+    // Francisco, 2026-12-08: «revisando los dos cheques son iguales; la diferencia en el de Santander fue una medición mala».
+    const geometria = (p: PlantillaCheque) => ({ anchoMm: p.anchoMm, altoMm: p.altoMm, zonas: p.zonas, cajaImporte: p.cajaImporte, guias: p.guias, reservadas: p.reservadas });
+    expect(geometria(PLANTILLA_CHEQUE_SANTANDER)).toEqual(geometria(PLANTILLA_CHEQUE_BAJIO));
+    expect(PLANTILLA_CHEQUE_SANTANDER).toMatchObject({ clave: 'santander-pyme', banco: 'SANTANDER', nombre: 'Santander · PYME', anchoMm: 160, altoMm: 70 });
   });
 
-  it('Santander, prueba negativa: con más interlínea, el renglón de arriba de la cantidad sube a la línea del Páguese', () => {
-    const letra = { ...PLANTILLA_CHEQUE_SANTANDER.zonas.letra, interlinea: 6 };
-    const mala = { ...PLANTILLA_CHEQUE_SANTANDER, zonas: { ...PLANTILLA_CHEQUE_SANTANDER.zonas, letra } };
-    expect(choques(mala)).toContain('letra(2) × línea beneficiario');
-  });
-
-  it('Santander, prueba negativa: la cantidad que llega hasta «Moneda Nacional» pisa «INICIE AQUÍ» con dos renglones', () => {
-    const letra = { ...PLANTILLA_CHEQUE_SANTANDER.zonas.letra, ancho: 123 };
-    const mala = { ...PLANTILLA_CHEQUE_SANTANDER, zonas: { ...PLANTILLA_CHEQUE_SANTANDER.zonas, letra } };
-    expect(choques(mala)).toContain('letra(2) × INICIE AQUÍ');
-    expect(choques(mala)).not.toContain('letra × Moneda Nacional'); // a 135 todavía no: lo que estorba es el rótulo claro
-  });
-
-  it('ninguna plantilla se declara calibrada sin la hoja de prueba sobre un cheque real', () => {
-    // Cuando Tesorería confirme la hoja de prueba, se cambia a `true` aquí y en la plantilla, con la fecha en `medicion`.
-    expect(PLANTILLAS_CHEQUE.every((p) => p.calibrada === false)).toBe(true);
+  it('[PGP.165.2] las dos plantillas están calibradas en papel, y su medición dice cuándo y con qué', () => {
+    // Era `false` hasta la hoja de prueba sobre un cheque real: 2026-12-08, Canon G3170, cheque parado (Francisco).
+    for (const p of PLANTILLAS_CHEQUE) {
+      expect(p.calibrada, p.clave).toBe(true);
+      expect(p.medicion, p.clave).toContain('confirmad');
+      expect(p.medicion, p.clave).toContain('2026-12-08');
+    }
   });
 });

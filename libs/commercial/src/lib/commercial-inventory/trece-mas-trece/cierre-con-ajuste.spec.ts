@@ -77,10 +77,12 @@ describe('[ICR.13+13.O15] decidirAlCierre', () => {
 });
 
 describe('[ICR.13+13.O15] factores y sospecha de unidad', () => {
-  it('lee la escalera y la descripción', () => {
-    expect(factoresDeEmpaque('PALETA 16P /40', 12, null)).toEqual([12, 16, 40]);
-    expect(factoresDeEmpaque('CHICLE 20 PZS', 1, null)).toEqual([20]);
-    expect(factoresDeEmpaque(null, null, null)).toEqual([]);
+  // `[ICR.R1.1c]` Cambiada con el sí de Edgar (ley 16, 2026-12-10): antes leía también la descripción («16P», «/40»).
+  it('lee sólo la escalera de Kepler: la descripción ya no es una fuente de factor', () => {
+    expect(factoresDeEmpaque(12, null)).toEqual([12]);
+    expect(factoresDeEmpaque(24, 12)).toEqual([12, 24]);
+    expect(factoresDeEmpaque(1, null)).toEqual([]);
+    expect(factoresDeEmpaque(null, null)).toEqual([]);
   });
 
   it('marca sólo números positivos que son otro por un factor', () => {

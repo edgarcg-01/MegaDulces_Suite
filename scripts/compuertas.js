@@ -498,6 +498,7 @@ const COMPUERTAS = [
    *   `push: false` → entra a `npm run check`, que es una lista que alguien corre.
    */
   // ── Estáticas y rápidas: entran al push. ms medidos el 2026-12-07, misma tanda.
+  { nombre: 'nomina-repo', script: 'check-nomina-repo.js', que: 'nadie suma sobre la nomina del ODS sin decir que repositorio (la misma nomina esta TRES veces)', push: true, ms: 900 },
   { nombre: 'caja-control', script: 'check-caja-sin-control.js', que: 'ningún archivo NUEVO lee el Access «Control» (el histórico sí, declarado)', push: true, ms: 894 },
   { nombre: 'k3s', script: 'check-k3s-manifests.js', que: 'los manifiestos de k3s declaran singleton/migracion y no le ponen sonda de entrega a un Job', push: true, ms: 880 },
   { nombre: 'dedup-llave', script: 'check-dedup-por-llave.js', que: 'un descuento anti-duplicado va por LLAVE, no por un LIKE sobre prosa (GOTCHAS §86)', push: true, ms: 851 },
@@ -515,6 +516,9 @@ const COMPUERTAS = [
   { nombre: 'bandeja-res', cmd: 'node database/scripts/check-bandeja-residuo.js', que: 'la bandeja vacia es lo unico que prueba que el carril corrio', push: false, ms: 2638 },
   { nombre: 'suite-pub', script: 'check-suite-publica.js', que: 'la suite se abre entera desde todos los orígenes revisados', push: false, ms: 18876 },
   { nombre: 'compuerta-ci', cmd: 'sh ops/prod/test-compuerta-ci.sh', que: 'el candado `ci-green` se mueve solo cuando build y secret-scan pasan', push: false },
+  // `[OPS.MIG]` Con un ssh falso: sin red, sin base y sin tocar prod. Fuera del push porque lee `origin/main` y tarda
+  // ~8 s, y el criterio de admisión del push es ~3 s. Caso: sin la llave de md, `--pendientes` daba 1,732 con rc 0.
+  { nombre: 'mig-ledger', cmd: 'sh ops/prod/test-aplicar-migracion.sh', que: 'aplicar-migracion.sh no lista ni aplica nada si no puede leer el ledger de prod', push: false, ms: 8053 },
 
   /**
    * ⭐⭐ `[ETQ-FIT.4]` LA ETIQUETA SE MIDE RENDERIZADA, Y EN LOS DOS ESCENARIOS.

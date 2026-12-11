@@ -39,6 +39,7 @@ import {
 import { cteCapturasVivas, leerCompuertaConDetalle, MUESTRA_MAX_FALLAS, MUESTRA_RENGLONES, resultadoDeMuestra } from './compuerta.sql';
 import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
 import { negarEn1313 } from '../trece-mas-trece/no-aplica-al-13';
+import { SQL_LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -523,7 +524,7 @@ export class InventoryGateService {
          LEFT JOIN catalog.products p ON p.id = i.product_id
          LEFT JOIN commercial.v_warehouse_racks b ON b.id = r.bin_id
          LEFT JOIN identity.users cu ON cu.id = r.created_by
-        WHERE r.count_id = ?
+        WHERE r.count_id = ? AND r.list NOT IN (${SQL_LISTAS_SEGUIMIENTO})
         ORDER BY r.recounted_at DESC`,
       [countId],
     )) as {

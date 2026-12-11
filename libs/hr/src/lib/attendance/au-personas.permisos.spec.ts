@@ -12,8 +12,8 @@ import { HrExpedientePersonaController } from '../expediente/expediente-persona.
 const meta = (ctrl: { prototype: unknown }, key: string, handler: string): string[] | undefined =>
   Reflect.getMetadata(key, (ctrl.prototype as Record<string, object>)[handler]);
 
-describe('[AU.46] Sucursal › Personal: sólo con la llave del pre-registro', () => {
-  for (const h of ['preregistroPendientes', 'preregistrar', 'preregistroNueva']) {
+describe('[AU.46][AU.51] Sucursal › Personal: sólo con la llave del pre-registro', () => {
+  for (const h of ['preregistroPendientes', 'preregistrar', 'preregistroNueva', 'preregistroCorregir']) {
     it(`${h} exige HR_PREREGISTRO_CAPTURAR`, () => {
       expect(meta(HrAttendanceEnrollmentsController, PERMISSIONS_KEY, h)).toEqual([Permission.HR_PREREGISTRO_CAPTURAR]);
       expect(meta(HrAttendanceEnrollmentsController, ANY_PERMISSIONS_KEY, h)).toBeUndefined();

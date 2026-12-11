@@ -12,6 +12,8 @@
  *   4. Un vale **ya aplicado en Kepler no se toca**.
  */
 
+import { DIAS_CANCELADAS_A_LA_VISTA, sqlEsCancelada } from '@megadulces/contracts';
+
 /** Horas que un rechazo sigue a la vista antes de ocultarse. */
 export const HORAS_VISIBLE_TRAS_RECHAZO = 24;
 
@@ -148,9 +150,23 @@ export type TablaDeVales = 'finance.v_expense_proofs' | 'finance.expense_proofs'
  * que esta pregunta no necesita.
  *
  * ⚠️ Sigue siendo ocultar, no borrar: la fila queda.
+ *
+ * `[PGP.122.23]` **La CANCELADA no es un devuelto**: no pide nada, está cerrada. Se reconoce por el inicio fijo de su
+ * motivo (`sqlEsCancelada`, del contrato) y se ve `DIAS_CANCELADAS_A_LA_VISTA` días, en «Cerrados». Sin esto, la que
+ * cancela quien la pidió antes de firmarse (sin folio, Kepler nunca la tuvo) se quedaba para siempre en «Te toca»
+ * diciendo «Te lo devolvieron», y la que se canceló en Kepler desaparecía sin decir en qué quedó. El reloj es sólo de
+ * la cancelada: el devuelto sigue sin reloj (GX.94).
  */
 export function sqlRechazoSigueVisible(tabla: TablaDeVales): string {
-  return `(${tabla}.status <> 'rechazada' OR (
+  const cancelada = sqlEsCancelada(`${tabla}.motivo_rechazo`);
+  return `(${tabla}.status <> 'rechazada' OR `
+    + `(${cancelada} AND ${tabla}.validated_at > now() - interval '${DIAS_CANCELADAS_A_LA_VISTA} days') OR `
+    + `(NOT ${cancelada} AND ${sqlDevueltoPideAlgo(tabla)}))`;
+}
+
+/** `[GX.94]` El devuelto pide algo mientras no se recapture y Kepler no cancele su solicitud. Sin reloj. */
+export function sqlDevueltoPideAlgo(tabla: TablaDeVales): string {
+  return `(
     NOT EXISTS (SELECT 1 FROM finance.expense_proofs otro
                  WHERE otro.tenant_id = ${tabla}.tenant_id
                    AND otro.sucursal IS NOT DISTINCT FROM ${tabla}.sucursal
@@ -161,5 +177,5 @@ export function sqlRechazoSigueVisible(tabla: TablaDeVales): string {
                        AND sol.c2 = 'X' AND sol.c3 = 'A' AND btrim(sol.c4::text) = '15' AND btrim(sol.c5::text) = '1'
                        AND btrim(sol.c1) = sol.sucursal
                        AND btrim(sol.c6) = ${tabla}.folio_solicitud
-                       AND btrim(coalesce(sol.c43, '')) = 'C')))`;
+                       AND btrim(coalesce(sol.c43, '')) = 'C'))`;
 }

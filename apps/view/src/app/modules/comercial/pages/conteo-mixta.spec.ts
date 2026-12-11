@@ -49,7 +49,7 @@ describe('[ICR.Z1.4] conectada en la pantalla (fuente)', () => {
   const submit = C.slice(C.indexOf('  async submit() {'), C.indexOf('  private focusCode()'));
   const afirmar = (src: string, sub: string) => {
     expect(src).toContain('(click)="agregarOtraUnidad()"');
-    expect(src).toContain('[maxFractionDigits]="admiteDecimalesAhora() ? 3 : 0"');
+    expect(src).toContain('[admiteDecimales]="admiteDecimalesAhora()"');
     expect(sub).toContain('...(cuerpoMixta ? { partes: cuerpoMixta.partes } : {}),');
     expect(sub, 'la mixta pregunta el doble toque').toContain("if (tipo === 'add' && !sumarSinPreguntar && !cuerpoMixta) {");
   };

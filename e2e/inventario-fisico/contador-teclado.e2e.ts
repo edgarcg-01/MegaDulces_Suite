@@ -65,11 +65,11 @@ async function medir(page: Page): Promise<{ alto: number; anotar: Caja | null; u
   return page.evaluate(() => {
     const caja = (sel: string) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; };
     const pres = document.querySelector('.ic-prod-linea .ic-prod-presentacion') as HTMLElement | null;
-    const botones = [...document.querySelectorAll('.ic-cantidad-fila .ic-unidad-btn')] as HTMLElement[];
+    const botones = [...document.querySelectorAll('.ic-cantidad-fila .cc-unidades > button')] as HTMLElement[];
     // Un renglón = el texto no se corta (scrollWidth) y sus cajas de línea están todas a la misma altura.
     const renglon = (e: HTMLElement) => { const r = document.createRange(); r.selectNodeContents(e); const tops = new Set([...r.getClientRects()].filter((c) => c.width > 0).map((c) => Math.round(c.top))); return e.scrollWidth <= e.clientWidth + 1 && tops.size <= 1; };
     return {
-      alto: window.innerHeight, anotar: caja('.ic-submit'), unidades: caja('.ic-cantidad-fila .ic-unidades'), cuenta: caja('.ic-conversion'),
+      alto: window.innerHeight, anotar: caja('.ic-submit'), unidades: caja('.ic-cantidad-fila .cc-unidades'), cuenta: caja('.ic-cantidad-fila .cc-cuenta'),
       presentacionCompleta: !!pres && pres.scrollWidth <= pres.clientWidth + 1,
       botonesDeUnRenglon: botones.length > 0 && botones.every(renglon) && new Set(botones.map((b) => Math.round(b.getBoundingClientRect().top))).size === 1,
     };
@@ -89,7 +89,7 @@ async function productoEnCajas(page: Page, codigo = '8000500003787'): Promise<vo
   await page.press('#ic-code', 'Enter');
   await page.waitForSelector('.ic-submit');
   await page.fill('#ic-qty', '3');
-  await page.locator('.ic-unidad-btn', { hasText: 'Cajas' }).first().click();
+  await page.locator('.cc-unidad', { hasText: 'Cajas' }).first().click();
   await page.setViewportSize({ width: 390, height: 490 });
   await page.focus('#ic-qty');
 }
@@ -118,8 +118,8 @@ test.describe('pantalla del contador con el teclado abierto (390 x 490)', () => 
 
   test('NEGATIVA — con los rótulos largos partidos en dos renglones, el instrumento ve la fila rota y «Anotar» sin margen', async ({ page }) => {
     await productoEnCajas(page, '8000500167106');
-    await page.addStyleTag({ content: '.ic-cantidad-fila .ic-unidad-btn{white-space:normal!important;min-height:110px!important}.ic-conversion-verifica{white-space:normal!important}' });
-    await page.evaluate(() => document.querySelectorAll('.ic-cantidad-fila .ic-unidad-btn').forEach((b) => { if (!b.classList.contains('ic-unidad-btn--otra')) b.textContent = (b.textContent ?? '') + ' de 24 piezas cada uno'; }));
+    await page.addStyleTag({ content: '.ic-cantidad-fila .cc-unidades > button{white-space:normal!important;min-height:110px!important}.cc-pregunta{white-space:normal!important}' });
+    await page.evaluate(() => document.querySelectorAll('.ic-cantidad-fila .cc-unidades > button').forEach((b) => { if (!b.classList.contains('ic-unidad-btn--otra')) b.textContent = (b.textContent ?? '') + ' de 24 piezas cada uno'; }));
     const m = await medir(page);
     expect(m.botonesDeUnRenglon).toBe(false);
     expect(!!m.anotar && m.anotar.bottom <= m.alto - MARGEN).toBe(false);

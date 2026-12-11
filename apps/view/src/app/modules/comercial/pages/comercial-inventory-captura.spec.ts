@@ -32,6 +32,8 @@ const leer = (archivo: string): string =>
 
 const CONTEO = leer('comercial-inventory-count.component.ts');
 const DETALLE = leer('comercial-inventory-session-detail.component.ts');
+const leerComponente = (archivo: string): string =>
+  readFileSync(join(DIR, '../components', archivo), 'utf8').split(RETORNO).join('');
 
 /**
  * El cuerpo de `resolveCode()`: de su firma a la firma del método siguiente (dos espacios de
@@ -122,7 +124,18 @@ describe('[IC.F7] tras un código no reconocido, el foco vuelve al código', () 
 });
 
 describe('[IC.F8][IC.F9] el arreglo de la cantidad sigue CONECTADO en las dos pantallas', () => {
-  for (const [pantalla, src] of [['conteo (contador)', CONTEO], ['detalle (supervisor)', DETALLE]] as const) {
+  // [ICR.R2b] El contador captura en la pieza de cantidad: campo de texto (sin flechas que cambien el número, F9) que
+  // selecciona lo escrito al enfocar (F8). Importar sin declarar no hace nada: se exige también en `imports`.
+  it('conteo (contador): la cantidad es la pieza, declarada, y la pieza selecciona al enfocar y no tiene flechas', () => {
+    const PIEZA = leerComponente('cantidad-contada.component.ts');
+    expect(CONTEO).toContain('<app-cantidad-contada');
+    expect(CONTEO).toContain("from '../components/cantidad-contada.component'");
+    expect(CONTEO).toContain('CantidadContadaComponent,');
+    expect(PIEZA).toContain('<input #campo type="text"');
+    expect(PIEZA).toContain('(focus)="seleccionar()" (click)="seleccionar()"');
+    expect(PIEZA).toContain('this.campo?.nativeElement.select();');
+  });
+  for (const [pantalla, src] of [['detalle (supervisor)', DETALLE]] as const) {
     it(`${pantalla}: el campo de cantidad lleva appCantidadFisica y la directiva está declarada`, () => {
       expect(src).toContain('appCantidadFisica');
       expect(src).toContain("from '../../../shared/directives/cantidad-fisica.directive'");

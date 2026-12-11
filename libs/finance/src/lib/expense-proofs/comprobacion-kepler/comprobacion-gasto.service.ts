@@ -84,12 +84,19 @@ interface ValeParaGasto {
   /** DG12: el monto que leyó el comprobante cuando no cuadró, y el aviso del lector (de ahí sale si `monto_ocr` falta). */
   monto_ocr: string | number | null;
   revision_nota: string | null;
+  /** `[PGP.122.24]` La escritura de SU solicitud (X-A-15), si nació en la Suite: con ella G.5 dice por qué no tiene folio. */
+  kepler_request_status?: string | null;
+  kepler_request_note?: string | null;
 }
 const COLUMNAS_DEL_VALE = [
   'id', 'status', 'sucursal', 'folio_solicitud', 'importe', 'forma_pago', 'cfdi_uuid', 'kepler_expense_status', 'kepler_expense_folio',
   'kepler_expense_attempts', 'kepler_expense_note', 'kepler_expense_next_at', 'kepler_expense_policy', 'capture_meta',
-  'monto_ocr', 'revision_nota',
+  'monto_ocr', 'revision_nota', 'kepler_request_status', 'kepler_request_note',
 ] as const;
+
+/** `[PGP.122.24]` La escritura de la solicitud de la Suite, para G.5. `null` = no nació en la Suite (o un servidor viejo). */
+const solicitudSuite = (v: Pick<ValeParaGasto, 'kepler_request_status' | 'kepler_request_note'>): { status: string | null; nota: string | null } | null =>
+  v.kepler_request_status ? { status: v.kepler_request_status, nota: v.kepler_request_note ?? null } : null;
 
 /** La X-A-15 en el ODS, con el folio de su gasto vivo si lo tiene. */
 type SolicitudDelOds = SolicitudAComprobar & { gasto_folio: string | null; acreedor?: string | null };
@@ -366,7 +373,8 @@ export class ComprobacionGastoService {
         out.set(String(v.id), {
           pago: pagos && gf ? pagos.get(`${String(v.sucursal ?? '').trim()}|${gf}`) ?? null : null,
           comprobacion: comprobacionDelVale({ status: v.status, sucursal: v.sucursal, folio_solicitud: v.folio_solicitud,
-            total: totalParaComprobar(v.importe, v.capture_meta), cfdi, cfdi_declarado: declarado, monto_leido: montoLeidoDelVale(v.monto_ocr, v.revision_nota) }, s, hoy),
+            total: totalParaComprobar(v.importe, v.capture_meta), cfdi, cfdi_declarado: declarado, monto_leido: montoLeidoDelVale(v.monto_ocr, v.revision_nota),
+            solicitud_suite: solicitudSuite(v) }, s, hoy),
           gasto: conG6 && (v.kepler_expense_status || v.kepler_expense_folio) ? this.estadoDe(v) : null,
           escritura: this.escrituraEn(String(v.sucursal ?? '').trim(), encendidas),
         });
@@ -446,6 +454,7 @@ export class ComprobacionGastoService {
       // G.16: «Ya lo comparé» — una persona dice que comparó el comprobante con la solicitud: la lectura deja de frenar
       // (sólo ella; todo lo demás de la regla sigue). Sin ese acto, DG12 manda.
       monto_leido: comparada ? null : leido,
+      solicitud_suite: solicitudSuite(v),
     }, s, hoy);
     if (!decision.listo) {
       // Una persona ya lo capturó en Kepler: se reconoce con su folio y el lazo queda cerrado.
@@ -643,16 +652,21 @@ export class ComprobacionGastoService {
         // documento (la prueba lo encontró con la réplica de otra base; en Kepler el folio es único por sucursal).
         const ESTE_GASTO = `g.sucursal = p.sucursal AND g.c2 = 'X' AND g.c3 = 'A' AND g.c4 = 10 AND g.c5 = 1
               AND lpad(btrim(g.c6), 7, '0') = p.kepler_expense_folio AND lpad(btrim(g.c39), 7, '0') = lpad(btrim(p.folio_solicitud), 7, '0')`;
-        // «En duda» que el ODS ya resuelve: su solicitud tiene un gasto VIVO, así que quedó (lo escribiera la Suite o una
+        // Lo que el ODS ya resuelve: su solicitud tiene un gasto VIVO, así que quedó (lo escribiera la Suite o una
         // persona) y no se escribe otro. En TODAS las sucursales: no habla con Kepler, sirve aunque la base esté cerrada.
+        // `[PGP.123]` 2026-12-10: entran también `retry` y `stuck`, no sólo `in_doubt`. Desde que G.14 D2 (21-nov) sacó
+        // al cron de escribir gastos nuevos, un vale en `retry` sólo avanza con el botón — y si una persona ya capturó
+        // su gasto en Kepler, nada lo cerraba. Medido ese día en prod: 9 vales de la 05, validados el 20-nov, con su
+        // gasto ya en Kepler (folios 0000097–0000105) y la Suite sin enterarse 19 días. La condición de cierre no mira
+        // el estado, mira el ODS: si el gasto de su solicitud está vivo, el vale está cerrado venga de donde venga.
         const VIVO_DE_SU_SOLICITUD = `g.sucursal = p.sucursal AND g.c2 = 'X' AND g.c3 = 'A' AND g.c4 = 10 AND g.c5 = 1 AND btrim(g.c43) <> 'C'
               AND lpad(btrim(g.c39), 7, '0') = lpad(btrim(p.folio_solicitud), 7, '0')`;
         const dudas = await trx.raw(
           `UPDATE finance.expense_proofs p
               SET kepler_expense_status = 'seen_in_ods', kepler_expense_next_at = NULL, kepler_expense_at = now(), updated_at = now(),
                   kepler_expense_folio = (SELECT lpad(btrim(g.c6), 7, '0') FROM kepler_ods.kdm1 g WHERE ${VIVO_DE_SU_SOLICITUD} ORDER BY g.c6 LIMIT 1),
-                  kepler_expense_note = 'Estaba en duda y el ODS ya ve su gasto: quedó en Kepler, no se escribe otro'
-            WHERE p.tenant_id = ? AND p.kepler_expense_status = 'in_doubt' AND p.kepler_expense_folio IS NULL
+                  kepler_expense_note = 'El ODS ya ve el gasto de su solicitud: quedó en Kepler, no se escribe otro'
+            WHERE p.tenant_id = ? AND p.kepler_expense_status IN ('in_doubt', 'retry', 'stuck') AND p.kepler_expense_folio IS NULL
               AND EXISTS (SELECT 1 FROM kepler_ods.kdm1 g WHERE ${VIVO_DE_SU_SOLICITUD})`, [MEGA]);
         const vistos = await trx.raw(
           `UPDATE finance.expense_proofs p SET kepler_expense_status = 'seen_in_ods', updated_at = now()

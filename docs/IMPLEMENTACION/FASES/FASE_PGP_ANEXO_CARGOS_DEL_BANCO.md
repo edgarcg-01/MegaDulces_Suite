@@ -49,6 +49,9 @@ fuera a propósito («3 son cuotas fijas: fuera de alcance», §9.2 de CB): este
 - Kepler la registra como el acreedor **`GN001` «NÓMINA»**, pero no todas las semanas. En octubre, tres semanas
   quedaron sin documentos y otras dos con poco ($21 mil y $9 mil, contra $0.43–0.86 M en el banco). La semana del
   16-nov ya cubre un monto parecido: **$541 mil en Kepler contra $496 mil en el banco**.
+- ⚠️ **Corregido con el C0 de `[PGP.215]` (2026-11-30):** el párrafo anterior es falso. Leído por la semana que
+  escribe el propio gasto («NOM SEM: 47 (2026)»), **las 9 semanas de octubre y noviembre tienen su gasto, y de las 9
+  sucursales**: entre $563 mil y $685 mil por semana. El detalle está en §3.5.
 
 ### 1.4 El control: lo que sí está en el Calendario
 
@@ -121,7 +124,9 @@ De los 32 cargos de noviembre de §1.1 (≈ $708 mil), el detector propone **19,
 | **DCR8** | **Crédito: tabla de amortización del contrato + interés.** Si la tasa es variable, **el interés se calcula un día antes** del cargo. |
 | **DCR9** | **El cargo se contempla ANTES de hacer el programa**, para evitar moras, intereses y gastos de cobranza: el programa no puede llevarse el dinero que el banco va a cobrar. |
 | **DCR11** | **El PDF del contrato es obligatorio para confirmar arrendamiento, crédito, seguro y FONACOT** (Francisco, 2026-11-26). Opcional para cuotas de comisión (su contrato es el de la cuenta), servicio y nómina. |
+| **DCR12** | **La provisión de nómina se cierra con lo primero** (Francisco, 2026-11-30, con el C0 de `[PGP.215]`, §3.5): lo que el banco ya pagó de nómina desde esa cuenta en la semana deja de apartarse; pasado el viernes queda pagada con lo que salió del banco, y si el gasto no está en Kepler se dice qué sucursal falta. Desaparece cuando las sucursales pasan su gasto. ⚠️ **Precisión de cómo se registra (2026-11-30, al medir el pedido de `[PGP.234]`):** «queda pagada» se guarda como **retirada por el banco**, con su motivo. Una provisión no es un pago: las salidas del banco son de los pagos reales de nómina que Tesorería registra en el Calendario desde el 13-nov. |
 | **DCR10** | **La tasa variable la fija el contrato** (referencia + puntos). Mientras no se verifique una fuente contra lo que cobra el banco, el valor del día es **la tasa implícita del último cargo** (interés ÷ saldo ÷ días), rotulada «estimada». Una fuente externa (Banxico) es un feed nuevo y se decide aparte. |
+| **DCR13** | **El aguinaldo se queda en el promedio de los 4 viernes** (Francisco, 2026-12-10, en la revisión del PR de `[PGP.215]`). El viernes en que se paga sube el estimado de las 4 semanas siguientes y la provisión aparta de más. Se deja así: apartar de más es el lado seguro (DCR9). No se saca del promedio ningún viernes. |
 
 ## 3. Cómo queda
 
@@ -359,6 +364,124 @@ documentos `GN001` de esa semana (RH y Contabilidad «pasan el gasto»):
 
 Si la semana no trae documentos, la provisión **se queda y se ve vencida**: nunca se borra sola.
 
+**C0 de `[PGP.215]`, medido en prod en sólo lectura (2026-11-30, del 1-oct al 28-nov).** Los scripts quedan fuera del
+repo; las consultas usan `kepler_ods.kdm1` y `finance.bank_movements` y van resumidas aquí.
+
+1. **Qué documento es la nómina.** El gasto `X-A-10` del acreedor `GN001` (catálogo `kdxd`: «NOMINA»). Su pago es
+   el `X-D-26` (transferencia) o el `X-D-25` (cheque) del mismo acreedor, que lleva la cuenta en `c45`. Desde el corte
+   del 1-oct, **cada sucursal pasa su propia nómina**; antes, todo pasaba por el CEDIS.
+2. **A qué viernes corresponde: lo dice el texto.** `c24`–`c26` traen la semana: «NOM SEM: 47 (2026)» es la semana
+   ISO 47 de 2026, la del **viernes 20-nov**.
+   - Cobertura: **199 de 225 gastos, el 93 % del importe**.
+   - Los 26 que no la dicen son complementos sueltos (horas extra, «efectivo», estantería). A esos se les asigna
+     **el viernes en o antes de su fecha**, regla que en los 199 que sí dicen su semana acierta **193 veces (97 %)**.
+3. **Cuándo se pasa el gasto: el viernes o después, nunca antes.** Días entre el viernes de su semana y su fecha:
+
+   | Día | Gastos | Importe |
+   |---|---:|---:|
+   | El mismo viernes | 99 | $3.0 M |
+   | El sábado | 58 | $1.0 M |
+   | El martes siguiente | 35 | $1.0 M (finiquitos y complementos) |
+   | Más tarde | 7 | $0.1 M |
+
+   ⭐ O sea: **antes del día de pago, la provisión es la única señal**. Los «documentos reales que el Calendario ya
+   lee» llegan cuando el banco ya pagó.
+4. **Si cubre todas las sucursales: sí.** Las 9 sucursales pasan su nómina las 9 semanas. La última sucursal llega:
+   - el viernes, en 7 semanas;
+   - el sábado, en la del 6-nov;
+   - el martes, en la del 23-oct.
+
+   Cada semana suma **$551–685 mil**, entre 1.0 y 1.4 veces lo que salió del banco: el gasto incluye también la parte
+   en efectivo, la caja de ahorro, los finiquitos y la pensión alimenticia. La excepción es el 23-oct (0.74), en que el
+   banco sacó $857 mil.
+5. **De qué cuentas sale (DCR7, por cuenta).** Tres cuentas pagan nómina **los 4 de cada 4 viernes**:
+
+   | Cuenta | Por semana | Forma |
+   |---|---:|---|
+   | Banorte 7744 | ≈ $300 mil | transferencias |
+   | Santander 2169 | $120–470 mil | casi todo en cheques, que se cobran de lunes a miércoles |
+   | BanBajío 4166 | ≈ $25 mil | transferencias |
+
+   Las otras 9 cuentas que alguna vez pagan nómina lo hacen **1 o 2 de cada 4 viernes**. El efectivo (`c45` = `0011`,
+   ≈ $474 mil en noviembre) no pasa por un banco.
+6. **La estimación de DCR7, puesta a prueba** (7 viernes, del 9-oct al 20-nov). La provisión que se arma el lunes no
+   puede usar el viernes anterior: el banco todavía no lo categoriza, porque la categoría «nómina» de la descarga sale
+   del pago de Kepler casado. El viernes 27-nov, Banorte 7744 tiene $365 mil sin categoría. Así que usa **los 4
+   viernes anteriores a ése**:
+
+   | Cuenta | Error del total | Error por semana |
+   |---|---:|---:|
+   | Banorte 7744 | +9.5 % | 14 % |
+   | Santander 2169 | −12 % | 42 % (por los cheques) |
+   | BanBajío 4166 | +9 % | 11 % |
+
+   - Las tres juntas: de −35 % a +33 % por semana.
+   - En las cuentas ocasionales la estimación **no sirve**: yerra de +90 % a +13,000 %. Una de ellas tuvo un pago de
+     $0.8 M en septiembre que arrastra el promedio cuatro semanas.
+7. **Lo que el Calendario ya muestra como nómina.**
+   - `analytics.v_supplier_payables` trae **96 gastos `GN001` pendientes por $1.24 M**:
+     - **$0.80 M de noviembre**: la semana del 27-nov ya tiene su gasto y casi ningún pago capturado en Kepler, aunque
+       el banco ya pagó;
+     - **≈ $0.44 M de enero a mayo**, que Kepler sigue dando por pagar.
+   - Lo segundo no es de este item: es un hallazgo para Tesorería y Contabilidad (§7).
+8. **El control de §4, rehecho.**
+   - El banco sí da **$495,613** la semana del 16-nov.
+   - En Kepler, esa semana (SEM 47) tiene **$672 mil de gasto** y $523 mil de transferencias más $81 mil de cheques.
+     Los «$541 mil» del anexo no se reproducen.
+   - La provisión que se habría armado el lunes 16-nov para las tres cuentas era de **$562 mil**.
+
+**Lo que esto cambia del diseño:**
+
+- **La provisión es un contrato de nómina por cuenta**, como pide §3.2 («para la nómina, el patrón del viernes»).
+  - Ya existen en el modelo el tipo `nomina`, la cadencia `semanal` y la regla `estimado`. `generarCargosDelMes` los
+    omite hoy a propósito, porque esto es su lugar.
+  - Se propone sólo donde la cuenta pagó nómina **los 4 de los últimos 4 viernes**. Hoy son tres. Las cuentas
+    ocasionales no se proponen, y Tesorería puede dar de alta una a mano.
+- **El importe es DCR7 tal cual**, con los ceros contando: la suma de los 4 viernes cerrados dividida entre 4. Va
+  rotulado «estimado», y dice qué viernes usó.
+- **«Pasaron el gasto» quiere decir que las sucursales que pasaron nómina en las últimas 4 semanas ya tienen su gasto
+  de esa semana.** Hoy son las 9; la lista se deriva de los datos, no se escribe a mano. Si falta una, la provisión
+  dice cuál.
+- **Cómo conviven DCR3 y DCR9 entre el pago del banco y el gasto** (de 0 a 4 días, medido): lo decidió Francisco el
+  2026-11-30, **DCR12, «con lo primero»**.
+  - El problema: `[PGP.218]` cuenta también los pagos atrasados. Si la provisión siguiera completa después del
+    viernes, apartaría un dinero que el banco ya pagó.
+  - Cada pago de nómina que el banco ya hizo desde esa cuenta en la semana reduce lo que falta apartar. Los cheques
+    de Santander siguen apartados hasta que se cobran.
+  - Pasado el viernes, si el banco pagó, la provisión **se retira** con lo que salió del banco como motivo.
+  - Si el gasto todavía no está en Kepler, la nota lo dice: «faltan las 04, 05».
+  - **Corregido el 2026-11-30:** al medir el pedido de `[PGP.234]` se vio que Tesorería ya programa en el Calendario
+    cada gasto de nómina el viernes que se paga (28 desde el 13-nov) y lo marca pagado. La primera versión de este cierre
+    marcaba la provisión como pagada y se quedaba con las salidas del banco: le habría quitado su liga a esos pagos
+    reales. Ahora la provisión nunca se marca pagada, y también aparta de menos lo que la nómina real ya programó desde
+    esa cuenta; si eso cubre lo estimado, se retira.
+  - La provisión desaparece cuando las sucursales pasan su gasto.
+
+**En código (`[PGP.215]`, 2026-11-30, C1→C2).**
+
+- **Migración `20261130105202`:** amplía el CHECK de `[PGP.211]` para que un cargo de contrato lleve un mes
+  (`YYYY-MM`) **o una semana ISO** (`YYYY-Www`, de la 01 a la 53). No toca datos.
+- **Reglas puras** (`@megadulces/contracts`, `provision-de-nomina.contract.ts`):
+  - la semana ISO y su viernes, que nacen aquí; `sumarDias` y `diaIso` ya existían y se reusan;
+  - los 4 viernes cerrados (DCR7) y la semana del gasto (el texto, o su fecha);
+  - las sucursales que se esperan: las que pasaron nómina en las 4 semanas anteriores;
+  - la estimación y el método (cheque o transferencia);
+  - `decidirProvision`, que es DCR12.
+
+  Además, `importeDelPeriodo` y `proximoCargo` ya saben que un contrato semanal cobra cada viernes. Sin eso, la
+  pantalla de contratos habría mostrado la nómina de una semana como «al mes».
+- **Escritura** (`provision-de-nomina.sql.ts`, y la propuesta en `contratos-de-cargo.sql.ts`):
+  - `proponerNominaDesdeElBanco`;
+  - `programarProvisionesDeNomina`: el compromiso y su pago, ya autorizado por el contrato y «preparado»;
+  - `cerrarProvisionesDeNomina`, que reusa `ajustarImporteEstimado`. Retira la provisión (cancelada, con motivo y
+    nota) y no toca las salidas del banco. Lee la nómina real ya programada por la llave de cada gasto en el Calendario
+    (la misma de `sqlKeplerPayableId`).
+  - `cerrarCargosCobrados` deja fuera lo semanal.
+- **La pasada** de cada carga del banco corre tres pasos más: proponer, provisionar y cerrar. Confirmar un contrato
+  semanal programa su provisión en ese momento.
+- ⚠️ **El gasto llega por el ODS, no por el banco:** una provisión que espera su gasto se cierra en la siguiente carga
+  del banco. Es lo mismo que pide Edgar: ningún cron.
+
 ### 3.6 Las cuotas fijas de comisión, escritas en Kepler (DCR4)
 
 Con el contrato confirmado, cada cargo identificado arma el **gasto `X-A-10` + un pago `X-D-26` por cargo, con su
@@ -467,6 +590,116 @@ Medido en prod en sólo lectura el 2026-11-27, con el mismo código de la API (`
     - el nombre real del acreedor lo escribe Tesorería: el banco no lo da;
     - abrir el movimiento en Bancos (paso 7).
 
+### 3.9 Lo que Kepler ya dice de cada contrato: acreedor, concepto, proyecto y departamento (C0 de `[PGP.216]`/`[PGP.217]`, 2026-12-09)
+
+Pedido de Francisco (2026-12-09), desde la pantalla de contratos: *«revisar en Kepler cómo están capturados para
+dejar esa información prellenada —el departamento, concepto, proyecto y proveedor— para que se case en automático el
+gasto y se genere desde que se refleja en el estado de cuenta»*.
+
+**Con qué se midió:** `pg-prod`, `system_identifier` 7688376744939610156, sólo lectura, el 2026-12-09. Universo: los
+**446 cargos** del 1-ene al 9-dic de 2026 de los **45 contratos** (38 propuestos, 7 confirmados; **51 renglones**),
+por `finance.v_automatic_bank_charges`. Camino de cada cargo: su pago casado (`bank_recon_matches`; sin casar, un pago
+`X-D` de la misma cuenta por el mismo importe ±7 días —placebo +$37: **0**—) → el gasto al que se aplicó
+(`analytics.kepler_kdm5_vigente`) → su acreedor (`kdm1.c10`) y sus renglones (`kdm6`: `c12` concepto, `c8` cuenta,
+`c13` proyecto, `c16` departamento). Si el gasto trae varios renglones, cuenta sólo el del importe del cargo, o el que
+lo tiene como su IVA. Es el mismo camino de `compras-tarjeta.query.ts` (`[CB.112]`).
+
+1. **Kepler los registra como gasto + pago, siempre.** Tres formas:
+   - un gasto `X-A-10` por cargo y su pago `X-D-26`: cuotas de comisión, intereses de las disposiciones de BBVA, el
+     arrendamiento de vehículos, los créditos de Banorte (éstos, un gasto al mes con interés y capital de los dos);
+   - **el IVA del banco es otro pago al mismo gasto** (la forma de `[CB.62]`), aunque algunos meses Finanzas lo capturó
+     como gasto aparte con el IVA como base;
+   - el arrendamiento de la camioneta (`GS012`): **un solo gasto, el del activo** (cuenta 150-010), y cada mes un pago a
+     ese mismo documento. Ahí no hay gasto nuevo que escribir.
+2. **Cobertura:** de 446 cargos, **210 (47 %)** llegan a un renglón de gasto legible; **179** no tienen documento en
+   Kepler (ni casado ni por importe; 26 son de diciembre, el atraso normal), y 57 están casados a un gasto que junta
+   varias cosas o a un pago de otro importe.
+3. **Lo que dice Kepler, por tipo** (la forma más usada):
+
+   | Contratos | Acreedor | Concepto (cuenta) | Proyecto | Departamento |
+   |---|---|---|---|---|
+   | Cuotas de comisión de las 4 cuentas bancarias (y su IVA) | el banco: `GB001`–`GB004` | 339 manejo de cuenta (702-002); a veces 299 (702-002) | `9-04-26-07` gasto financiero 2026 | `1-09-04` Finanzas |
+   | Renta de terminal y afiliación TPV de Santander 1604 | `GB003` | 199 comisiones por venta (611-003) | `9-04-26-10` gastos TPV | la tienda (Morelia Abastos, Madero) |
+   | Intereses de los créditos de Banorte (y su IVA) | `GB001` | 198 intereses (702-001) | `9-04-26-07` | `1-09-04` |
+   | Capital de los créditos de Banorte | `GB001` | 296 y 297, **uno por crédito** (210-001) | `9-04-26-08` pago a capital | `1-09-04` |
+   | Intereses de las disposiciones de BBVA | `AB002` | 198 (702-001) | `9-04-26-07` | `1-09-04` |
+   | **Las 13 domiciliaciones «por clasificar» de Santander 2169** | **`GAR001`, la arrendadora de vehículos** | 115 arrendamiento vehicular (602-001); también panel solar (048), caja fuerte (355), herramienta (213), GPS (209) y seguro (111) | el presupuesto de la unidad que usa el bien (PH RD, TLMKT PH, Canindo, Vecinal PH, Yurécuaro) | el de esa unidad |
+   | Arrendamiento de la camioneta, BBVA 5712 | `GS012` | el pago va al gasto del activo (150-010) | `S/A` | `1-10-01-00` Dirección general |
+   | Seguros (familia y vida) y pago de tarjeta de crédito, BBVA 5712 | — | **nada en Kepler** de ninguno de sus 25 cargos | | |
+
+4. **Qué tan firme es la plantilla de cada renglón** (la forma más usada entre sus cargos legibles; el importe es lo que
+   cobró el banco en el último mes con cargo de cada renglón):
+
+   | Calidad | Regla | Renglones | Importe |
+   |---|---|---:|---:|
+   | firme | ≥ 75 % y ≥ 2 veces | 24 | ≈ $211 mil |
+   | probable | 50–75 % y ≥ 2 veces | 11 | ≈ $203 mil |
+   | ambigua | menos | 8 | ≈ $235 mil |
+   | una sola vez | 1 cargo legible | 4 | ≈ $52 mil |
+   | sin historia | 0 | 4 | ≈ $4 mil |
+
+   Las ambiguas son de dos clases: (a) **una serie del detector que junta varios arrendamientos del mismo importe** —dos
+   domiciliaciones de 2169 sin referencia en el concepto, 3–4 cargos al mes, cada uno de un bien con otro
+   departamento—: el banco no dice cuál es cuál; (b) **Finanzas no captura igual cada mes**: la renta de terminal de 1604
+   va unas veces a 611-003 con la tienda y otras a 702-002 con Finanzas, y el capital del segundo crédito de Banorte se
+   capturó 4 de 6 veces con el concepto del primero.
+5. **El proyecto lleva el año** (`9-04-26-07` = «gasto financiero 2026»). Kepler tiene **86 proyectos de 2026 y 0 de
+   2027**. Una plantilla prellenada hoy queda mal el 1-ene. ⚠️ **Corregido el 2026-12-09 al construir `[PGP.216.1]`:**
+   la plantilla guarda el proyecto **tal como lo confirmó Tesorería**, con su año; cambiar el año al del cargo (`-26-` →
+   `-27-`) y, si ese proyecto no existe en Kepler, **no escribir y decir cuál falta**, es del escritor (`[PGP.216.2]`),
+   con el mismo freno de `[PGP.122.24]` (`proyectoDeOtroAno`). Lo da de alta Contabilidad.
+
+**Lo que creíamos y cayó:**
+
+| Lo que decía | Lo que midió Kepler |
+|---|---|
+| DCR6 / `[PGP.217]`: «dar de alta en Kepler a la arrendadora y a los créditos como acreedores» | **Ya existen y se usan**: la arrendadora de vehículos es `GAR001`, la de la camioneta `GS012`, los créditos de Banorte se capturan al banco (`GB001`) y las disposiciones de BBVA a `AB002`. Lo que falta no es el alta, es que Contabilidad confirme las cuentas (D5 del anexo EC) |
+| Las 13 domiciliaciones de 2169 son «por clasificar» | Son **la arrendadora de vehículos**: la clase sale de su historia en Kepler |
+
+**Cómo queda (items `[PGP.216.1]` y `[PGP.216.2]`):**
+
+- **La plantilla se deriva, no se copia:** la Suite la calcula de la historia de los cargos de cada renglón (el mismo
+  camino de arriba), la prellena en «Revisar» con *«así lo capturó Finanzas N de M veces»* y ofrece las otras formas.
+  Tesorería la confirma —por concepto, aparte de confirmar el contrato, mientras esté propuesto o vigente— y **sólo
+  entonces se guarda** (dato propio). Una ambigua no se prellena sola: se elige.
+- **Construido el 2026-12-09 (`[PGP.216.1]`, sin commit en `origin`):**
+  - la regla pura en `libs/contracts/src/finance/plantilla-kepler-de-cargo.contract.ts`; la lectura de Kepler en
+    `libs/finance` con dos lectores compartidos nuevos (`shared/gasto-de-kepler.sql.ts` y `shared/catalogo-kepler.sql.ts`)
+    y el pago→gasto de `[CG.146]` reusado (`aplicacionesDeEstosPagos`);
+  - la plantilla confirmada vive en 9 columnas `kepler_*` de `finance.charge_contract_lines`, con un CHECK que exige lo
+    completo (gasto/IVA: concepto, proyecto y departamento; abono: el folio) y la firma;
+  - el servidor revisa contra el catálogo de Kepler de **esa** sucursal antes de guardar (acreedor, concepto con cuenta,
+    proyecto, departamento; en abono, que el gasto esté vivo y sea de ese acreedor). El folio se acepta sin los ceros
+    (`10185` = `0010185`: 12,700 de 12,700 folios de gasto de 2026 son de 7 dígitos, medido el 2026-12-09) y se guarda
+    como está en Kepler;
+  - cada forma dice su **último gasto `X-A-10` por folio y sucursal**: el documento fuente se ubica desde la pantalla;
+  - en «Revisar», después del PDF, sección «Cómo se captura en Kepler» y, junto a «Qué es», lo que dice Kepler del tipo
+    cuando la propuesta está por clasificar. Un solo botón confirma los conceptos listos, uno tras otro; si uno falla,
+    los demás quedan y el que falló conserva lo elegido. El acreedor se elige por nombre del catálogo de Kepler de esa
+    sucursal (`kdxd`); si la forma elegida no es la más usada, se dice («la forma más usada es otra»);
+  - una **auditoría independiente** del mismo día (veredicto «no listo») encontró tres 🔴, verificados y corregidos:
+    una etiqueta de calidad junto a una forma que no era la dominante; lo elegido y no confirmado se perdía al volver
+    a leer el mismo contrato, y la página apagaba «sin guardar» al subir el PDF; dos textos de consecuencia falsos para
+    la nómina semanal (ahora salen de lo que hace el servidor al confirmar);
+  - medido contra prod (sólo lectura): la lectura de un contrato tarda ≈ 1.1 s, casi todo en la vista de `[PGP.212]`.
+    De 210 cargos legibles del C0 salen **186**: el lector nuevo no usa un pago ya casado a otro movimiento del banco
+    (evita que un pago vote dos veces);
+  - **probado contra Postgres real el 2026-12-09** (Docker local, base nueva que se crea y se borra, como
+    `app_runtime`): `test-newdb-pgp2161-plantilla-kepler.js` 40/40 con los cuerpos de la pantalla, y las suites de
+    `[PGP.210]`–`[PGP.215]` sobre la misma base, en verde. Siete mutantes del servidor, los siete rojos; uno (tomar un
+    pago cuando un cargo tiene dos candidatos) sobrevivía a la primera versión de la prueba y se agregó su negativa;
+  - **prueba visual el 2026-12-09** en escritorio, Fold 7, celular y oscuro, sin levantar la API: el servicio real
+    contesta en el mismo proceso contra Docker, con datos de prueba (no de prod). La propuesta, el doble clic (un solo
+    envío), el rechazo del servidor, el catálogo que falla, la ambigua y «sin dato de Kepler» se ven y se miden; contraste
+    AA y 44 px al dedo. Los dos detalles que dejó (en la ambigua lo que distinguía a cada forma quedaba a media línea;
+    sin el dato de Kepler la línea confirmada traía claves sueltas) se corrigieron el mismo día: lo común se dice una
+    vez, cada forma empieza por lo que la distingue y toda clave sin nombre dice qué es. No medido: con datos de prod,
+    `forced-colors` y lector de pantalla.
+- **Al llegar el cargo en la descarga, el gasto y su pago se escriben solos** con la cadena de `[CB.62.4]`
+  (solicitud `X-A-15` → gasto `X-A-10` → pago `X-D-26`, sin escritor propio). El IVA es otro pago al mismo gasto; el
+  arrendamiento de la camioneta, sólo el pago a su documento. Candado: lo que Finanzas ya capturó no se escribe
+  (`cruzarConKepler`). Nace **apagado**: lo enciende Edgar por contrato.
+
 ## 4. Items
 
 | Item | Capa | Qué | Criterio verificable |
@@ -477,9 +710,12 @@ Medido en prod en sólo lectura el 2026-11-27, con el mismo código de la API (`
 | `[PGP.212]` | C1 | **Cargo sin contrato** (§3.4) | Hoy ≈ $0.7 M sin contrato (M1). Prueba negativa: un contrato confirmado lo saca de la lista |
 | `[PGP.213]` | C2 | **API de contratos:** proponer, confirmar (sólo Tesorería), editar y terminar. PDF con `ObjectStorageService` (platform-core). Contrato en `libs/contracts` | Probado contra Postgres real con el payload de la pantalla (regla 13). Permiso repartido en prod (regla 20) |
 | `[PGP.214]` | C3 | **Pantalla de contratos:** propuestas por confirmar, vigentes y cargos sin contrato | `diseno` §0b por escrito. `check:pantalla` antes y después. Validación visual en los 3 perfiles |
-| `[PGP.215]` | C0→C2 | **Nómina provisionada** (§3.5, DCR3). C0: qué documento `GN001` corresponde a qué viernes y si cubre todas las sucursales | Control: semana del 16-nov ($541 mil en Kepler contra $496 mil en el banco). Semanas de octubre sin documento → la provisión se queda |
+| `[PGP.215]` | C0→C2 | **Nómina provisionada** (§3.5, DCR3). C0: qué documento `GN001` corresponde a qué viernes y si cubre todas las sucursales — **medido el 2026-11-30**: lo dice el texto del gasto («NOM SEM: 47 (2026)»), las 9 sucursales todas las semanas | Control: semana del 16-nov, banco $495,613 (3 cuentas regulares), gasto SEM 47 $672 mil (9 sucursales), provisión del lunes $562 mil. Prueba negativa (sintética: en oct–nov ninguna semana quedó sin gasto): una sucursal sin su gasto → la provisión se queda y la nombra |
 | `[PGP.216]` | C0→C2 | **Cuotas fijas de comisión a Kepler** (§3.6, DCR4). C0: cómo las captura hoy Finanzas (acreedor `GB*`, grano, cuenta contable) | Sombra: lo armado = lo capturado por Finanzas, renglón por renglón. Candado: lo ya capturado no se escribe. **Depende de `[CB.62.4]`** |
-| `[PGP.217]` | C0→C2 | **Escribir en Kepler también los demás cargos con contrato**: arrendamiento, seguros e intereses (DCR6). Con Contabilidad: alta de los acreedores que faltan y sus cuentas | Va después de `[PGP.216]` en prod. Misma sombra y mismo candado |
+| `[PGP.217]` | C0→C2 | **Escribir en Kepler también los demás cargos con contrato**: arrendamiento, seguros e intereses (DCR6). Con Contabilidad: alta de los acreedores que faltan y sus cuentas. ⚠️ **C0 del 2026-12-09 (§3.9):** los acreedores ya existen (`GAR001`, `GS012`, `GB001`, `AB002`); falta que Contabilidad confirme las cuentas | Va después de `[PGP.216]` en prod. Misma sombra y mismo candado |
+| `[PGP.216.1]` | C1→C3 | **La plantilla de Kepler de cada renglón, prellenada** (§3.9): acreedor, sucursal, concepto, proyecto y departamento derivados de la historia de sus cargos; en «Revisar», con cuántas veces se capturó así y las otras formas; se guarda al confirmar. Reusa el camino de `[CB.112]` como primitivo compartido (ADR-056) | Control: los 24 renglones firmes de §3.9 salen prellenados con su forma; las 8 ambiguas, sin prellenar y con sus opciones. Prueba negativa: un renglón sin historia no inventa plantilla. El año del proyecto no lo cambia la plantilla: lo resuelve el escritor (`[PGP.216.2]`) |
+| `[PGP.216.2]` | C2 | **El gasto y su pago se escriben solos al llegar el cargo** con la cadena de `[CB.62.4]`; IVA = otro pago al mismo gasto; la camioneta = sólo el pago a su documento. Apagado por contrato | Sombra: lo que armaría = lo que capturó Finanzas, renglón por renglón, en los 210 cargos legibles. Candado: lo ya capturado no se escribe. Proyecto del año inexistente → no escribe y lo dice. Espera D5 y D8 del anexo EC y que Edgar lo encienda |
+| `[PGP.216.3]` | Deuda | **Un solo lector por tabla de Kepler** (ADR-056): los otros 7 archivos de `libs/finance` que leen `kdm6`/`kdco`/`kdcp`/`kdc3` por su lado pasan a `shared/gasto-de-kepler.sql.ts` y `shared/catalogo-kepler.sql.ts` | Un `grep` de esas tablas en `libs/finance` sólo encuentra los dos lectores compartidos; cada consumidor conserva sus pruebas |
 | `[PGP.218]` | C2→C3 | **Antes del programa, el dinero del cargo en su cuenta** (§3.0, DCR9): saldo al cierre (Bancos) − lo programado − los cargos automáticos de 7 días − el saldo mínimo, por cuenta, con aviso al armar y al autorizar | Control: repetir el 17-jul de BanBajío 4166 (penalización por fondos insuficientes); el aviso habría salido. Si los estados subidos no traen ese saldo, se declara. Prueba negativa: sin cargos esperados, no hay aviso. Saldo viejo → «hace N días» |
 | `[PGP.219]` | C0→C1 | **Interés variable calculado un día antes** (§3.3, DCR8) | C0: recalcular el interés de Banorte de octubre y noviembre con saldo, tasa y días, y que case con lo cobrado ±$1. Sin la tasa del contrato: NO MEDIDO, y el cargo queda «estimado» |
 
@@ -513,6 +749,11 @@ de la empresa manda fuera del programa. No es un contrato de este anexo. Lo cubr
 del banco sin programa (`[PGP.97]`): ese pago tiene que ligarse al documento `GF002` para que Kepler deje de darlo
 pendiente.
 
+**Nómina que Kepler sigue dando por pagar (C0 de `[PGP.215]`, 2026-11-30).** De los 96 gastos `GN001` pendientes que
+el Calendario muestra como deuda ($1.24 M), **≈ $0.44 M son de enero a mayo**: 53 gastos viejos que nadie va a pagar
+otra vez. Tesorería: no programarlos. Contabilidad: aplicarles su pago o cancelarlos en Kepler. Es el mismo caso que
+el FONACOT de arriba.
+
 ## 8. Lo NO MEDIDO
 
 - Los intereses del crédito nuevo del 20-nov a partir de diciembre.
@@ -524,6 +765,14 @@ pendiente.
 - Cómo captura Finanzas hoy las cuotas fijas en Kepler (`[PGP.216]` C0).
 - La historia de antes del 31-oct sale de los estados **subidos**, no de la descarga: un mes que nadie subió no está
   (agosto sólo existe en el libro, que reescribe el concepto).
+- `[PGP.215]` La hora en que se capturó un gasto de nómina: `kdm1` sólo guarda la fecha del documento (`c9`) y la
+  hora (`c69`), no el día en que se capturó. Que el gasto «llegue el viernes» quiere decir que su fecha es la del
+  viernes.
+- `[PGP.215]` La semana del texto cerca del fin de año: medida en octubre y noviembre (199 de 199 la siguen como
+  semana ISO). En la semana 53 de 2026 y la 1 de 2027 no hay datos todavía. ⚠️ El 1-ene-2027 es viernes: si Kepler
+  cuenta «semana 1 = la del 1-ene», va una semana adelante de la ISO todo 2027. Desde la revisión del PR (2026-12-10) el
+  texto se toma sólo si su viernes no cae después del gasto: en ese caso el gasto va por su fecha y ninguna provisión se
+  retira antes de tiempo. Lo que no se detecta es una numeración atrasada. Se mide con el primer gasto de nómina de enero.
 
 ## 9. Primitivos (ADR-056)
 
@@ -538,6 +787,7 @@ pendiente.
 | El contrato | — | `finance.charge_contracts` (dato propio, HITL) |
 | El interés de un crédito (`[PGP.219]`) | `fechaEsperadaDelPeriodo` (el día del contrato, de `[PGP.211]`); la historia de las series de `[PGP.209]` vía la vista de `[PGP.212]` | `interesDelPeriodo` en `@megadulces/contracts` (regla pura) |
 | Corregir el importe de un estimado | — | `ajustarImporteEstimado`: uno para el cierre (lo que cobró el banco) y el recálculo de un día antes |
+| La provisión de nómina (`[PGP.215]`) | el contrato semanal (`[PGP.210]`), `financial_commitments` con su periodo, `ajustarImporteEstimado`, `SQL_SALIDAS_LIGADAS` (para no contar dos veces lo ya ligado) y la llave de `sqlKeplerPayableId`; `sumarDias` y `diaIso` de contracts | `semanaIso`/`fechaDeLaSemana` (no había semana ISO compartida: sólo un método privado de la analítica semanal, que puede usarla) y `decidirProvision` (DCR12) |
 
 ⚠️ **Deuda con nombre:** `[PR.3]` de Presupuestos también genera obligaciones mensuales, desde el plan (estado
 `propuesta`). El generador mensual debe ser uno solo; se decide en `[PGP.211]` con Presupuestos. Si quedan dos, queda

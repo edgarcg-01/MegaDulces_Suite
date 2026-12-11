@@ -131,7 +131,8 @@ export class RolesGuard implements CanActivate {
       const missingAnd = hasAnd ? requiredPermissions!.filter((p) => permissions[p] !== true) : [];
       const missingAny = !anyOk ? `uno de [${anyPermissions!.join(', ')}]` : '';
       this.logger.warn(
-        `Bloqueo 403. Usuario: ${user.username} (rol ${user.role_name}). Faltan permisos: ${[missingAnd.join(', '), missingAny].filter(Boolean).join(' + ')}`,
+        // `[OPS.PERM.1]` Con la RUTA: sin ella, un 403 que se repetía cada minuto no decía qué pantalla lo pedía.
+        `Bloqueo 403. Usuario: ${user.username} (rol ${user.role_name}). ${request.method ?? '?'} ${String(request.originalUrl ?? request.url ?? '?').split('?')[0]}. Faltan permisos: ${[missingAnd.join(', '), missingAny].filter(Boolean).join(' + ')}`,
       );
       throw new ForbiddenException(
         'No tienes los permisos dinámicos necesarios.',

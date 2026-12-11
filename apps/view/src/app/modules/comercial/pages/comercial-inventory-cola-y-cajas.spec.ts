@@ -31,6 +31,8 @@ const leer = (archivo: string): string =>
   readFileSync(join(__dirname, archivo), 'utf8').split(RETORNO).join('');
 
 const CONTEO = leer('comercial-inventory-count.component.ts');
+const PIEZA = leer('../components/cantidad-contada.component.ts');
+const PIEZA_LOGICA = leer('../components/cantidad-contada.logic.ts');
 const GUARDA = readFileSync(
   join(__dirname, '..', '..', '..', 'core', 'guards', 'count-focus.guard.ts'),
   'utf8',
@@ -123,7 +125,9 @@ describe('[ICR.M6] contar en cajas muestra la cuenta antes de aceptar', () => {
     });
 
     it('la cuenta se pinta ANTES del botón, no después', () => {
-      const posCuenta = PLANTILLA.indexOf('ic-conversion-cuenta');
+      // [ICR.R2b] La cuenta la pinta la pieza de cantidad: la pieza entera va antes de «Anotar».
+      expect(PIEZA).toContain('@else if (cuenta(); as c) {');
+      const posCuenta = PLANTILLA.indexOf('<app-cantidad-contada');
       const posBoton = PLANTILLA.indexOf('ic-submit');
       expect(posCuenta, 'no se pinta la cuenta').toBeGreaterThan(-1);
       expect(posBoton).toBeGreaterThan(-1);
@@ -134,8 +138,11 @@ describe('[ICR.M6] contar en cajas muestra la cuenta antes de aceptar', () => {
     it('el factor se muestra SUELTO: es lo único que se puede cotejar contra la caja en la mano', () => {
       // [ICR.Z1.3] Sin siglas. (Auditoría visual, ronda 3) En una línea, como pregunta: «¿La caja trae 24?
       // Si no, toca otra unidad.» El factor sigue suelto en la cuenta («3 cajas × 24 = 72 piezas»).
-      expect(PLANTILLA).toContain('{{ preguntaDelFactor(c.unidad, c.factor) }}');
-      expect(PLANTILLA).toContain("× {{ c.factor | number: '1.0-3' }} =");
+      // [ICR.R2b] La escribe la pieza, con la regla de su lógica (la misma cuentaDeConversion de Contar).
+      expect(PIEZA).toContain('{{ c.operacion }} <b>{{ c.total }}</b><span class="cc-pregunta">{{ c.pregunta }}</span>');
+      expect(PIEZA_LOGICA).toContain('const c = cuentaDeConversion(cantidad, elegida, paraContar(unidades));');
+      expect(PIEZA_LOGICA).toContain('× ${miles(c.factor)} =');
+      expect(PIEZA_LOGICA).toContain('pregunta: preguntaDelFactor(c.unidad, c.factor),');
     });
 
     it('el botón dice la cifra que va a quedar escrita, en la unidad del teórico', () => {
@@ -167,7 +174,7 @@ describe('[ICR.M5] la cola se ve, y no se va con la persona', () => {
     // de la jornada se reconoce ahora por lo que SÓLO existe mientras se cuenta: el rack que la
     // cola entregó, el campo de cantidad y el botón de registrar.
     expect(SOLO_CONTANDO).toContain('@if (rackActual(); as r) {');
-    expect(SOLO_CONTANDO).toContain('(onKeyDown)="onQtyKey($event)"');
+    expect(SOLO_CONTANDO).toContain('(tecla)="onQtyKey($event)"');
     expect(SOLO_CONTANDO).toContain('class="ic-submit');
     // Y el ancla no se confundió con su negación (`@if (!sessionActive())`), que va antes.
     expect(PLANTILLA.slice(0, PLANTILLA.indexOf('@if (sessionActive()) {'))).not.toContain('onQtyKey(');

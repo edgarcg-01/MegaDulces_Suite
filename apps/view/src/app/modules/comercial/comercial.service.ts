@@ -2100,17 +2100,25 @@ export class ComercialService {
    * top productos, top clientes y la COBERTURA DEL COSTO. Reemplaza tres bloques que el frontend
    * inventaba. Pide el periodo elegido, no el anio entero.
    */
-  salesByRouteDashboard(from: string, to: string) {
+  salesByRouteDashboard(from: string, to: string, scope: SalesByRouteDashboardScope = {}) {
     return this.http.get<SalesByRouteDashboard>(`${this.base}/analytics/sales-by-route/dashboard`, {
-      params: new HttpParams().set('from', from).set('to', to),
+      params: this.routeDashboardParams(from, to, scope),
     });
   }
 
   /** `[AUD-DAT.20]` Top productos y top clientes. Se pide APARTE y DESPUES: ver el tipo. */
-  salesByRouteTops(from: string, to: string) {
+  salesByRouteTops(from: string, to: string, scope: SalesByRouteDashboardScope = {}) {
     return this.http.get<SalesByRouteTops>(`${this.base}/analytics/sales-by-route/tops`, {
-      params: new HttpParams().set('from', from).set('to', to),
+      params: this.routeDashboardParams(from, to, scope),
     });
+  }
+
+  private routeDashboardParams(from: string, to: string, scope: SalesByRouteDashboardScope): HttpParams {
+    let params = new HttpParams().set('from', from).set('to', to);
+    for (const [key, value] of Object.entries(scope)) {
+      if (value) params = params.set(key, value);
+    }
+    return params;
   }
 
   // ── RD.10 — Inventario de los camiones de Ruta Directa ──
@@ -3248,6 +3256,12 @@ export interface SalesByRouteParams {
   client?: string;
 }
 
+export interface SalesByRouteDashboardScope {
+  channel?: 'rd' | 'vecinal';
+  warehouse_code?: string;
+  route_code?: string;
+}
+
 export interface SalesByRouteDashboard {
   /** ⚠️ `lines` son RENGLONES, no unidades: la fuente hace `count(*)`, nunca `sum(qty)`. */
   series: Array<{ date: string; revenue: number; lines: number; tickets: number; cost: number | null }>;
@@ -3259,7 +3273,8 @@ export interface SalesByRouteDashboard {
     route_code: string; route_no: string;
     warehouse_code: string; warehouse_name: string;
     revenue: number; subtotal: number; lines: number; tickets: number;
-    cost: number | null; revenue_with_cost: number;
+    channel: 'rd' | 'vecinal';
+    cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
   }>;
   /**
    * El hueco del COSTO, declarado. Medido en prod: en el ultimo mes cerrado el costo solo existe
@@ -3267,7 +3282,8 @@ export interface SalesByRouteDashboard {
    * NUNCA sobre la venta total. `margin_pct` es `null` cuando no hay costo con que calcularlo.
    */
   coverage: {
-    revenue: number; revenue_with_cost: number; cost: number;
+    revenue: number; revenue_with_cost: number; cost: number | null;
+    subtotal_with_cost: number; includes_standard_cost: boolean;
     margin_pct: number | null; cost_coverage_pct: number;
     data_as_of: string | null;
     /** DESDE cuándo alcanza la fuente (200 días). Si el rango pide más, hay que decirlo. */
@@ -3280,8 +3296,9 @@ export interface SalesByRouteDashboard {
  * magnitud mas que el resto del tablero (7 ms contra 3,941 ms medidos) y viven debajo del pliegue.
  */
 export interface SalesByRouteTops {
-  top_products: Array<{ sku: string; name: string; revenue: number; units: number; share_pct: number }>;
+  top_products: Array<{ sku: string; name: string; revenue: number; units: number | null; unit: string | null; share_pct: number }>;
   top_clients: Array<{ code: string; name: string; revenue: number; tickets: number }>;
+  unidentified_revenue: number | null;
   /** Con que se calcularon: si Wincaja entro en el universo y por que. */
   fuente: { incluye_wincaja: boolean; wincaja_ultimo_dia: string | null; motivo: string };
 }

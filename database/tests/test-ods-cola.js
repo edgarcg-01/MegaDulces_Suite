@@ -17,7 +17,9 @@
  *   · que propague borrados en vivo (bloque 3): el origen PODA historia que el ODS conserva;
  *   · que con la cola activa el carril siga corriendo la red de 5 min (bloque 2), o que SIN cola
  *     la apague (bloque 2, control): esa red es lo único que hoy repone lo que el ctid salta;
- *   · que dos carriles vacíen la misma cola, o que el de caja no esté en tiempo real (bloque 4).
+ *   · que dos carriles vacíen la cola de la MISMA tabla, o que el de caja no esté en tiempo real (bloque 4);
+ *   · `[OPS.ING.1]` que el espejo, con la cola activa, siga releyendo la tabla entera cada 5 min, o que
+ *     se salte la puesta al día o la red de 1 h (bloque 9), o que su `*` alcance tablas de otro carril (9b).
  *
  * El bloque 3 necesita un Postgres LOCAL con superusuario (`SET session_replication_role` lo
  * exige): en CI es el de `pruebas-db`; en la máquina, `ODS_COLA_TEST_URL`. Sin eso: NO MEDIDO.
@@ -31,7 +33,7 @@ const { Client } = require('pg');
 // Antes del require: el carril lee la lista de la cola al cargar, y el bloque 5 mide su nota.
 process.env.ODS_COLA_TABLES = 'kdm1,kdm2';
 const { instalarSql, quitarSql, estadoCola, drenarCola, TRIGGER, autoSql, quitarAutoSql, expandirTablas, ponerAlDia } = require('../importers/lib/ods-cola');
-const { syncCtid, crearCicloTiempoReal, borrarEnVivo } = require('../importers/kepler/replicate-ods-live').__test;
+const { syncCtid, crearCicloTiempoReal, borrarEnVivo, syncHash, COLA_RED_HASH_MS, _globs, _lits, matchesGlob } = require('../importers/kepler/replicate-ods-live').__test;
 
 let ok = 0, fail = 0, noMedido = 0;
 const A = (cond, msg) => { if (cond) { ok++; console.log(`  ✔ ${msg}`); } else { fail++; console.log(`  ✖ ${msg}`); } };
@@ -266,14 +268,35 @@ const TABLAS = [{ tabla: 'kdm1', pk: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'] }, { t
     }
   }
 
-  console.log('\n[4] Los manifiestos: UN consumidor, y en tiempo real');
+  console.log('\n[4] Los manifiestos: ninguna tabla con dos consumidores, y caja en tiempo real');
   {
     const dir = path.join(__dirname, '../../ops/k3s');
     const yamls = fs.readdirSync(dir).filter((f) => f.endsWith('.yaml')).map((f) => ({ f, t: fs.readFileSync(path.join(dir, f), 'utf8') }));
     const conCola = yamls.filter((y) => /name: ODS_COLA_TABLES/.test(y.t));
-    A(conCola.length === 1, `ODS_COLA_TABLES en UN solo manifiesto (hay ${conCola.length}): dos consumidores se repartirían la cola`);
-    const caja = conCola[0]?.t || '';
-    A(/27-ods-live-caja/.test(conCola[0]?.f || ''), 'y es el carril de caja');
+    const envDe = (txt) => (k) => ((txt.match(new RegExp(`name: ${k}\\s*\\n\\s*value: "?([^"\\n]*)"?`)) || [])[1] || '').trim();
+    const lista = (s) => s.split(',').map((x) => x.trim()).filter(Boolean);
+    const cajaY = conCola.find((y) => /27-ods-live-caja/.test(y.f));
+    const espejoY = conCola.find((y) => /23-ods-live-mirror/.test(y.f));
+    A(!!cajaY, 'el carril de caja vacía su cola');
+    A(conCola.every((y) => y === cajaY || y === espejoY),
+      `sólo caja y el espejo vacían una cola (la vacían: ${conCola.map((y) => y.f).join(', ')})`);
+    // `[OPS.ING.1]` Dos consumidores, NUNCA sobre la misma tabla: cada tabla de la cola de caja tiene que
+    // quedar fuera del `*` del espejo (por ODS_EXCLUDE_TABLES, que ni la embarca, o por ODS_COLA_EXCLUIR).
+    const choqueDe = (fuera, deCaja) => {
+      const g = _globs(fuera), l = new Set(_lits(fuera));
+      return deCaja.filter((x) => !(l.has(x) || fuera.includes(x) || matchesGlob(x.replace(/\*$/, '2612'), g)));
+    };
+    const cajaTablas = lista(envDe(cajaY?.t || '')('ODS_COLA_TABLES'));
+    A(choqueDe(['kdm1', 'kdm2', 'kdc2*'], cajaTablas).length > 0,
+      'CONTROL NEGATIVO: sin ODS_COLA_EXCLUIR el espejo SÍ chocaría con caja (la regla puede fallar)');
+    if (espejoY) {
+      const ve = envDe(espejoY.t);
+      A(ve('ODS_COLA_TABLES') === '*', 'el espejo vacía la cola de SUS tablas (`*`), no una lista que se desfase');
+      const choque = choqueDe([...lista(ve('ODS_EXCLUDE_TABLES')), ...lista(ve('ODS_COLA_EXCLUIR'))], cajaTablas);
+      A(!choque.length, `⛔ ninguna tabla de la cola de caja la vacía también el espejo (chocan: ${choque.join(',') || 'ninguna'})`);
+      A(!/^(1|true|yes)$/i.test(ve('ODS_COLA_BORRAR')), 'el espejo NO propaga borrados (eso sigue siendo decisión del carril de caja)');
+    }
+    const caja = cajaY?.t || '';
     const valor = (k) => ((caja.match(new RegExp(`name: ${k}\\s*\\n\\s*value: "?([^"\\n]*)"?`)) || [])[1] || '').trim();
     A(valor('ODS_COLA_TABLES') === 'kdm1,kdm2,kdc2*,kdud,kduv,kduk,kdue,kdm5',
       'vacía kdm1 y kdm2 (cabecera antes que renglones), las pólizas kdc2* [OPS-AUD.13] y la cartera: cliente → documento → aplicación [CXC.45]');
@@ -514,6 +537,57 @@ const TABLAS = [{ tabla: 'kdm1', pk: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'] }, { t
         await c.end();
       }
     }
+  }
+
+  console.log('\n[9] [OPS.ING.1] El espejo con la cola activa: el hash completo sólo al activarse y como red de 1 h');
+  {
+    const META = { cols: [{ column_name: 'c1', data_type: 'character varying' }, { column_name: 'c2', data_type: 'numeric' }], pk: ['c1'] };
+    const correr = async (code, opts) => {
+      const consultas = [];
+      const p = { async query(sql) { consultas.push(String(sql)); return { rows: [], rowCount: 0 }; } };
+      const r = await syncHash(p, code, 'kdpv_bitacora_precios', META, { apply: true, full: false, ...opts });
+      return { r, relee: consultas.some((s) => /md5\(t::text\)/.test(s)) };
+    };
+    const t0 = 1e12;
+    const primera = await correr('06', { colaActiva: true, ahora: t0 });
+    A(primera.relee, '⛔ PRIMERA vuelta con cola: relee la tabla completa (la puesta al día de lo de antes del trigger)');
+    const segunda = await correr('06', { colaActiva: true, ahora: t0 + 300e3 });
+    A(!segunda.relee && segunda.r.cola === true, 'ya puesta al día: NO relee la tabla (eran los ~95 s de cada 5 min)');
+    const casi = await correr('06', { colaActiva: true, ahora: t0 + COLA_RED_HASH_MS - 1 });
+    A(!casi.relee, 'un milisegundo antes de la red, tampoco');
+    const red = await correr('06', { colaActiva: true, ahora: t0 + COLA_RED_HASH_MS });
+    A(red.relee, 'cumplida la red (1 h), relee: repone lo que la cola no haya entregado');
+    const sin1 = await correr('07', { colaActiva: false, ahora: t0 });
+    const sin2 = await correr('07', { colaActiva: false, ahora: t0 + 300e3 });
+    A(sin1.relee && sin2.relee, 'CONTROL: sin cola, relee en CADA vuelta, como siempre');
+    await correr('08', { colaActiva: true, ahora: t0 });
+    await correr('08', { colaActiva: false, ahora: t0 + 1e3 });
+    const vuelve = await correr('08', { colaActiva: true, ahora: t0 + 2e3 });
+    A(vuelve.relee, '⛔ si la cola se apaga y vuelve, la puesta al día corre otra vez');
+    const full = await correr('06', { colaActiva: true, full: true, ahora: t0 + COLA_RED_HASH_MS + 1e3 });
+    A(full.relee, '`--full` relee aunque haya cola (una reparación no se salta nada)');
+  }
+
+  console.log('\n[9b] [OPS.ING.1] El `*` del espejo = sus tablas hash, sin las de otro carril');
+  {
+    const claves = ['ODS_COLA_TABLES', 'ODS_COLA_EXCLUIR', 'KP_ODS_TABLES', 'ODS_EXCLUDE_TABLES'];
+    const antes = Object.fromEntries(claves.map((k) => [k, process.env[k]]));
+    Object.assign(process.env, { ODS_COLA_TABLES: '*', ODS_COLA_EXCLUIR: 'kduk,kdm5', KP_ODS_TABLES: '*', ODS_EXCLUDE_TABLES: 'kdm1,kdm2,kdc2*' });
+    const ruta = require.resolve('../importers/kepler/replicate-ods-live');
+    const guardado = require.cache[ruta];
+    delete require.cache[ruta];
+    let espejo;
+    try { espejo = require(ruta).__test; } finally {
+      for (const k of claves) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+      require.cache[ruta] = guardado;
+    }
+    const nombres = ['kdm1', 'kdm2', 'kdc22612', 'kduk', 'kdm5', 'kdpv_prod_util', 'kdpv_bitacora_precios', 'kdpord', 'kdmx_26'];
+    const p = { async query(sql) { return /information_schema\.tables/.test(sql) ? { rows: nombres.map((table_name) => ({ table_name })) } : { rows: [] }; } };
+    const tablas = await espejo.tablasDeCola(p);
+    A(tablas.includes('kdpv_prod_util') && tablas.includes('kdpv_bitacora_precios'), 'entran los catálogos que el espejo revisa por hash');
+    A(!['kdm1', 'kdm2', 'kdc22612'].some((x) => tablas.includes(x)), 'no entra lo que el espejo no embarca (ODS_EXCLUDE_TABLES)');
+    A(!tablas.includes('kduk') && !tablas.includes('kdm5'), '⛔ no entra lo que vacía la cola de caja (ODS_COLA_EXCLUIR)');
+    A(!tablas.includes('kdpord') && !tablas.includes('kdmx_26'), 'no entran las del carril ctid: su revisión ya es barata');
   }
 
   console.log('\n[5] El latido por ventana (TIEMPO_REAL): una escritura cada 10 s, no dos por ciclo');

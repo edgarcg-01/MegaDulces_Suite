@@ -175,3 +175,25 @@ FICHA: CB.132.1 — La llave del efectivo, leída en Bancos (C1, sin escribir en
                - Testigo: cada depósito de prueba contra el cobro que tecleó la tienda (misma tienda y día).
                - Simulacro: con los seis depósitos de §7, en cuanto lleguen.
 ```
+
+### 8.1 Construido el 2026-12-10 (R1 a R3, sin escribir en Kepler)
+
+Edgar firmó la ficha ese día: **D1** pestaña nueva «Efectivo de tienda» junto a «Cobros de tarjeta», **D2** ventana de 7 días.
+
+- **R1, el lector y la liga** (`libs/finance/src/lib/bank/efectivo-tienda/`): la llave son exactamente seis dígitos
+  solos, sucursal que existe (las que tienen arqueo en los últimos 90 días, del dato) y día de venta de 0 a 7 días antes
+  del depósito; dos llaves distintas en un renglón no eligen ninguna. Los testigos (arqueo del día y cobro de la tienda) se
+  leen sólo para los renglones con llave.
+- **R2, el endpoint** `GET finance/bank/efectivo-tienda`, sólo lectura, con `FINANCE_BANK_VER` (ya repartido: lo abren
+  los mismos roles que «Cobros de tarjeta»).
+- **R3, la pestaña** en Bancos › Contra Kepler: arriba cuántos depósitos traen la referencia; luego lo que no cuadra (días
+  contra su arqueo, cobros de la tienda que dicen otro día); abajo los depósitos, con y sin referencia.
+
+**Medido contra prod, en sólo lectura, el mismo día:**
+- Control negativo: noviembre, 1,575 depósitos en efectivo, **cero** llaves (nadie deposita con ella todavía). La lectura
+  tarda 0.2 s.
+- Con una llave puesta en memoria a cada renglón, para recorrer los testigos con datos reales: 4 s; el cobro de la tienda
+  aparece solo en 682 depósitos, 862 no tienen cobro por el mismo importe y 31 tienen dos o más.
+
+**Falta:** R4, que Tesorería la use con los depósitos de prueba de §7. Hasta que lleguen, la pestaña dice «Ningún depósito
+trae todavía la referencia de la tienda».

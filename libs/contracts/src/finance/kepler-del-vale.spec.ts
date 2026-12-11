@@ -70,6 +70,15 @@ describe('[PGP.122] la solicitud que NACE en la Suite — su pastilla y su expli
     expect(explicacionKepler(nace('rejected_by_kepler', null, 'el concepto 999 no tiene cuenta'), 'validada', null)).toMatch(/concepto 999.*Reintentar en Kepler/);
     expect(explicacionKepler(nace('written'), 'validada', null)).toMatch(/XA1501-0000081/);
   });
+  it('⛔ [PGP.122.24] la que frenó la Suite por su proyecto: ni «Kepler no la aceptó» ni «Reintentar», sino «Corregir proyecto»', () => {
+    const nota = 'Renglón 3: el proyecto 1-44-25-12 es de 2025 y la solicitud de 2026: elige el presupuesto de 2026';
+    for (const st of ['rejected_by_kepler', 'stuck']) {
+      expect(explicacionKepler(nace(st, null, nota), 'validada', null), st)
+        .toBe(`La Suite no la escribió en Kepler. ${nota}. Se corrige con «Corregir proyecto» en Aprobación › Esperan a Kepler.`);
+    }
+    expect(lecturaKepler(nace('rejected_by_kepler', null, nota), 'validada')).toEqual({ texto: 'Kepler: la Suite no la escribió (proyecto)', tono: 'bad' });
+    expect(explicacionKepler(nace('stuck', null, 'el acreedor GP001 está suspendido'), 'validada', null)).toMatch(/^No se pudo escribir.*suspendido.*Reintentar en Kepler/);
+  });
   it('⛔ si Kepler la canceló, eso manda (rojo), aunque la Suite la haya escrito', () => {
     expect(lecturaKepler(nace('written', 'C'), 'validada')).toEqual({ texto: 'Kepler: cancelada', tono: 'bad' });
   });

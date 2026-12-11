@@ -1,4 +1,7 @@
-import { QUIEN_RESUELVE_TEXTO, lecturaKepler, solicitudCanceladaEnKepler, type ComprobacionEnLaCola, type QuienResuelve } from '@megadulces/contracts';
+import {
+  QUIEN_RESUELVE_TEXTO, frenadaPorProyecto, lecturaKepler, solicitudCanceladaEnKepler, solicitudKepler, warehouseName,
+  type ComprobacionEnLaCola, type EstadoKeplerDeLaSolicitud, type QuienResuelve,
+} from '@megadulces/contracts';
 import type { ValeEsperaKepler } from '../comprobaciones.service';
 
 /**
@@ -51,9 +54,11 @@ export interface ColaDeKepler {
 }
 
 /** Primero lo que necesita una decisión (el fallo y las excepciones con su dueño); después lo rutinario. */
-export const ORDEN_GRUPOS: readonly ClaveDelGrupo[] = ['fallo', 'sucursal', 'finanzas', 'contabilidad', 'suite', 'apagada', 'sin_calcular', 'ya_tiene', 'nadie'];
+export const ORDEN_GRUPOS: readonly ClaveDelGrupo[] = ['fallo', 'aprobacion', 'sucursal', 'finanzas', 'contabilidad', 'suite', 'apagada', 'sin_calcular', 'ya_tiene', 'nadie'];
 export const TITULO_GRUPO: Readonly<Record<ClaveDelGrupo, string>> = {
   fallo: 'La Suite las intentó y necesitan a una persona',
+  // [PGP.122.24] Su solicitud de la Suite no llegó a Kepler. Normalmente van a «sinEscribir», arriba; esto es la red.
+  aprobacion: 'Su solicitud de la Suite no llegó a Kepler',
   // La comprobación (el «Alta gasto CFDI») es de la sucursal; Finanzas autoriza (Francisco, 2026-11-17).
   sucursal: 'Las comprueba la sucursal, en Kepler',
   finanzas: 'Le toca a Finanzas, en Kepler',
@@ -111,6 +116,54 @@ export function lecturaSinEscribir(v: Pick<ValeEsperaKepler, 'nace_en_la_suite'>
   const l = lecturaKepler({ solicitud: null, estado: null, suite: null, nace_en_la_suite: v.nace_en_la_suite }, 'validada');
   const nota = String(v.nace_en_la_suite?.nota ?? '').trim();
   return { texto: nota ? l.texto + ' · ' + nota : l.texto, tono: l.tono };
+}
+
+/**
+ * `[PGP.122.24]` ¿La solicitud de la Suite se quedó sin escribir por su PROYECTO (de otro año, o uno que esa base ya no
+ * tiene)? Entonces su acto en la fila es «Corregir proyecto»: reintentarla tal cual vuelve a caer en lo mismo. *El caso:
+ * dos vales de CEDIS firmados con presupuestos de diciembre de 2025 (2026-12-08), sin pantalla donde corregirlos.*
+ */
+export function pideCorregirProyecto(v: Pick<ValeEsperaKepler, 'folio_solicitud' | 'nace_en_la_suite'>): boolean {
+  const st = String(v.nace_en_la_suite?.status ?? '');
+  return solicitudSinEscribir(v) && (st === 'rejected_by_kepler' || st === 'stuck') && frenadaPorProyecto(v.nace_en_la_suite?.nota);
+}
+
+/** Un aviso de la página (la forma de `p-toast`). */
+export interface AvisoDeLaSolicitud { severity: 'success' | 'info' | 'warn' | 'error'; summary: string; detail: string; life?: number; sticky?: boolean }
+
+/**
+ * `[PGP.122.24]` **Cómo quedó la solicitud de la Suite en Kepler**, en una sola voz para firmar, «Reintentar en Kepler» y
+ * «Corregir proyecto». `despues`: lo que sigue siendo cierto aquí («El vale sí quedó aprobado aquí»); `sucursal`, para
+ * nombrarla. `null` = no hay qué decir. *Antes cada camino decía lo suyo: el de corregir ponía «Kepler no la tiene» también
+ * cuando podía ya tenerla (en duda), y pegaba la nota cruda del interruptor (la sucursal por número y una variable de
+ * entorno). Lo encontró la revisión independiente antes del PR.*
+ */
+export function avisoDeLaSolicitud(s: EstadoKeplerDeLaSolicitud | null | undefined, despues = '', sucursal?: string | null): AvisoDeLaSolicitud | null {
+  if (!s) return null;
+  const nota = String(s.nota ?? '').trim().replace(/[.\s]+$/, '');
+  const fin = despues ? ` ${despues}` : '';
+  switch (s.status) {
+    case 'written': case 'seen_in_ods':
+      return { severity: 'success', summary: 'Escrita en Kepler', detail: `Nació autorizada: ${solicitudKepler(s.folio) ?? 'folio ' + s.folio}.` };
+    case 'writing':
+      return { severity: 'info', summary: 'Se está escribiendo en Kepler', life: 8000, detail: `En unos minutos aparece con su folio.${fin}` };
+    case 'in_doubt':
+      return { severity: 'warn', summary: 'Kepler no contestó', life: 8000,
+        detail: `No se sabe si llegó: se le pregunta a Kepler antes de reintentar, para no escribirla dos veces.${fin}` };
+    case 'pending': case 'retry':
+      return { severity: 'warn', summary: 'Kepler todavía no la recibe', life: 8000,
+        detail: /apagad/i.test(nota)
+          ? `La escritura de solicitudes en Kepler está apagada en ${sucursal ? warehouseName(sucursal) : 'esa sucursal'}: se escribe sola cuando la enciendan.${fin}`
+          : `${nota ? nota + '. ' : ''}Se reintenta sola.${fin}` };
+    case 'rejected_by_kepler': case 'stuck':
+      return frenadaPorProyecto(nota)
+        ? { severity: 'error', summary: 'La Suite no la escribió en Kepler', sticky: true,
+            detail: `${nota}.${fin} Se corrige con «Corregir proyecto», en Esperan a Kepler.` }
+        : { severity: 'error', summary: 'Kepler no la aceptó', sticky: true,
+            detail: `${nota ? nota + '.' : ''}${fin} Cuando se corrija, ábrela y usa «Reintentar en Kepler».`.trim() };
+    default:
+      return null;
+  }
 }
 
 /** `[PGP.123]` G.UI.1c — ¿Kepler canceló su solicitud? Con su gasto generado (el hallazgo de GX.96) o sin él. */

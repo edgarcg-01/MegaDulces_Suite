@@ -1,4 +1,5 @@
 import { Inject, Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import type { Readable } from 'node:stream';
 import { ExpenseProofsGateway } from './expense-proofs.gateway';
 import { valeDuplicadoMensaje } from './vale-duplicado';
 import { agruparPorDepartamento, repartirPorDepartamento, type DepartamentoDelVale, type RenglonesDeDepartamento } from './departamentos-del-vale';
@@ -15,6 +16,9 @@ import type { ComprobacionEnLaCola, EstadoKeplerDelGasto, PistaCancelada, Cancel
 import { faltaEnLaNotaDeRevision } from '@megadulces/contracts';
 // `[PGP.123]` G.UI.1d — La pista de cada cancelada (el dinero y la recaptura), en lote.
 import { pistasDeCanceladas } from './pista-cancelada';
+// `[PGP.122.23]` La cancelación de la solicitud, para «Mis gastos»: la misma lectura que la lista de quien autoriza.
+import { cancelacionesDeLosVales } from './solicitud-kepler/cancelacion-solicitud.lectura';
+import { KIND_CANCELACION_SOLICITUD, type CancelacionDelVale } from '@megadulces/contracts';
 // [GX.17] La agrupacion de la pantalla de Aprobacion vive aparte, sin knex, porque decide
 // QUE VE quien firma y eso se prueba sin base.
 import { agruparParaAprobacion, type AgrupadoAprobacion, type ExpedientePendiente, type GrupoAprobacion } from './aprobacion-agrupar';
@@ -86,7 +90,7 @@ import { FILTRO_HISTORIAL_VACIO, type FiltroHistorial } from '@megadulces/contra
 import { ESTADOS_ABIERTOS, TOPE_ABIERTOS, unirAbiertosYCerrados } from './mis-gastos-abiertos';
 import { debeComprobante, soloCotizacion as esSoloCotizacion } from './debe-comprobante';
 import { agruparGastosPorSolicitud, datosKeplerDeLaFila } from './mis-gastos-kepler';
-import { esDuenoDelVale, puedeVerCualquierExpediente, MENSAJE_EXPEDIENTE_AJENO, MENSAJE_PROPIO_VALE, type IdentidadQueDecide, type QuienAbreExpediente } from '@megadulces/contracts';
+import { esDuenoDelVale, puedeVerCualquierExpediente, MENSAJE_EXPEDIENTE_AJENO, MENSAJE_PROPIO_VALE, type DuenosDelVale, type IdentidadQueDecide, type QuienAbreExpediente } from '@megadulces/contracts';
 // `[PGP.79]` Firmar autoriza la solicitud en Kepler (kdm1.c43 N→A). Apagado por default.
 import { KeplerAutorizacionGastoAdapter } from './autorizacion-kepler/kepler-autorizacion-gasto.adapter';
 import type { ResultadoAutorizacionKepler } from './autorizacion-kepler/autorizacion-kepler';
@@ -2157,10 +2161,7 @@ export class ExpenseProofsService {
        * después de quién es. Al revés, un id inexistente y uno ajeno darían la misma
        * respuesta y no habría forma de distinguir «no está» de «no te toca».
        */
-      if (quien && !puedeVerCualquierExpediente(quien, isPlatformAdminRole)) {
-        const yo = await this.identidadConNombre(trx, quien);
-        if (!esDuenoDelVale(r, yo)) throw new ForbiddenException(MENSAJE_EXPEDIENTE_AJENO);
-      }
+      if (quien) await this.autorizarLecturaExpediente(trx, r, quien);
       const files = typeof r.files === 'string' ? JSON.parse(r.files || '[]') : (r.files || []);
       // `[GX.39]` La etapa de ejercicio + el documento que Kepler genera al aplicar el gasto.
       const [conEtapa] = this.conEtapa([r], await this.keplerPorFolio(trx, [r]));
@@ -2186,6 +2187,33 @@ export class ExpenseProofsService {
         storage_ok: this.storage.isConfigured(),
       };
     });
+  }
+
+  async evidenciaPdf(id: string, archivo: string, quien: QuienAbreExpediente): Promise<{ stream: Readable; length?: number }> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const carpeta = `finance/${tenantId}/expense-proofs/`;
+    const llave = await this.tk.run(async (trx) => {
+      const vale = await trx<DuenosDelVale & { id: string; files: unknown }>('finance.expense_proofs')
+        .where({ id }).first('created_by', 'evidencia_por', 'files');
+      if (!vale) throw new NotFoundException('solicitud de reembolso no encontrada');
+      await this.autorizarLecturaExpediente(trx, vale, quien);
+      if (typeof archivo !== 'string' || !archivo.startsWith(carpeta)
+          || !/^[\w-]+\.[a-z0-9]+$/i.test(archivo.slice(carpeta.length))
+          || !archivosDe(vale.files).some((f) => f && (f.public_id || f.url) === archivo
+            && (f.kind === 'pdf' || /\.pdf$/i.test(archivo)))) {
+        throw new NotFoundException('PDF no encontrado en este vale');
+      }
+      return archivo;
+    });
+    const pdf = await this.storage.readStream(llave);
+    if (!pdf) throw new NotFoundException('PDF no disponible');
+    return pdf;
+  }
+
+  private async autorizarLecturaExpediente(trx: Knex.Transaction, vale: DuenosDelVale, quien: QuienAbreExpediente): Promise<void> {
+    if (puedeVerCualquierExpediente(quien, isPlatformAdminRole)) return;
+    const yo = await this.identidadConNombre(trx, quien);
+    if (!esDuenoDelVale(vale, yo)) throw new ForbiddenException(MENSAJE_EXPEDIENTE_AJENO);
   }
 
   /**
@@ -3296,8 +3324,15 @@ export class ExpenseProofsService {
           FROM v
           ${joinSolicitud}
           LEFT JOIN g ON g.sucursal = v.sucursal AND g.solicitud_folio = v.folio_solicitud
-          LEFT JOIN analytics.expense_requests r
-                 ON r.tenant_id = :t AND r.sucursal = v.sucursal AND r.folio = v.folio_solicitud
+          -- [OPS.PG.3] La solicitud se busca POR RENGLÓN, por el índice idx_kdm1_xa_doc (sucursal, tipo, folio). Con el
+          -- LEFT JOIN plano el planificador estimaba 1 solicitud donde hay 14,098 (correlación c2/c3 y filtros con btrim que
+          -- no puede estimar), elegía un ciclo anidado y comparaba 3,070 vales contra todas: 43 M de comparaciones, 7.3 s
+          -- por llamada en prod (2026-12-10). El OFFSET 0 impide que lo vuelva a aplanar en ese mismo join: medido, 0.46 s
+          -- y las mismas 156 filas, con la misma huella md5.
+          LEFT JOIN LATERAL (
+            SELECT * FROM analytics.expense_requests r0
+             WHERE r0.tenant_id = :t AND r0.sucursal = v.sucursal AND r0.folio = v.folio_solicitud
+            OFFSET 0) r ON true
          WHERE g.solicitud_folio IS NULL
             OR (btrim(coalesce(r.estado, '')) = 'C' AND r.aplicada IS TRUE)`, { t: tenantId })).rows as FilaEsperaKepler[];
 
@@ -3404,14 +3439,20 @@ export class ExpenseProofsService {
     const limpio = String(id ?? '').trim().toLowerCase();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(limpio)) throw new BadRequestException('Identificador de vale inválido');
     if (!this.comprobacionGasto) throw new ServiceUnavailableException('La comprobación del gasto en Kepler no está cargada en este servidor');
-    const { v, yo } = await this.tk.run(async (trx) => ({
+    const { v, yo, cancelacion } = await this.tk.run(async (trx) => ({
       v: await trx('finance.expense_proofs').where({ id: limpio }).first('status', 'created_by', 'evidencia_por') as
         { status: string; created_by: string | null; evidencia_por: string | null } | undefined,
       yo: await this.identidadConNombre(trx, quien),
+      // `[PGP.122.23]` ¿Su cancelación espera autorización? Generar el gasto ahora le cerraría la puerta: Kepler no deja
+      // cancelar una solicitud con su gasto vivo (DS40).
+      cancelacion: await trx('finance.proposed_actions')
+        .where({ tenant_id: this.tenantCtx.requireTenantId(), kind: KIND_CANCELACION_SOLICITUD, estado: 'pending_approval' })
+        .whereRaw(`payload->>'proof_id' = ?`, [limpio]).first('id') as { id: string } | undefined,
     }));
     if (!v) throw new NotFoundException('El vale no existe');
     if (!esAprobador && !esDuenoDelVale(v, yo)) throw new ForbiddenException('Sólo quien pidió el gasto o quien aprueba gastos puede generarlo en Kepler.');
     if (v.status !== 'validada') throw new ConflictException('Sólo un vale validado tiene gasto que generar en Kepler');
+    if (cancelacion) throw new ConflictException('Pidieron cancelar esta solicitud: primero se autoriza o no la cancelación (Aprobación › Solicitudes · cancelaciones), y después se genera su gasto.');
     // G.16: «Ya lo comparé» viaja tal cual; el servicio sólo lo toma si el vale trae una lectura distinta (DG12).
     return this.comprobacionGasto.generar(limpio, String(yo.full_name || yo.username || '').trim() || 'sistema', { lecturaComparada: opciones.lecturaComparada === true });
   }
@@ -3421,6 +3462,33 @@ export class ExpenseProofsService {
    * respuesta que la cola (`enLaCola`) para sus vales validados sin gasto. Nunca lanza: si no se pudo calcular, la
    * fila no trae el campo y la pantalla no ofrece el botón.
    */
+  /**
+   * `[PGP.122.23]` La identidad de quien decide, resuelta con el padrón (la misma de «nadie decide su propio vale»), para
+   * las cancelaciones de solicitudes, que viven en su propio servicio. No se copia la resolución: se presta.
+   */
+  async identidadDe(quien: IdentidadQueDecide): Promise<IdentidadQueDecide> {
+    return this.tk.run((trx) => this.identidadConNombre(trx, quien));
+  }
+
+  /**
+   * `[PGP.122.23]` A cada vale de «Mis gastos», cómo va su cancelación: si se le ofrece cancelar y por cuál puerta, la
+   * pedida, la cancelada o la que no se autorizó. Nunca lanza: si no se pudo leer, la fila no trae el campo y la
+   * pantalla no ofrece cancelar (no afirma que se puede).
+   */
+  async conCancelacion<T extends object>(rows: T[], quien: IdentidadQueDecide): Promise<Array<T & { cancelacion?: CancelacionDelVale }>> {
+    const ids = rows.map((r) => String((r as Record<string, unknown>)['id'] ?? '')).filter(Boolean);
+    if (!ids.length) return rows;
+    const mapa = await this.tk.run((trx) => cancelacionesDeLosVales(trx, this.tenantCtx.requireTenantId(), ids, quien)).catch((e) => {
+      this.logger.warn(`mis gastos: no se pudo leer la cancelación de ${ids.length} vales: ${(e as Error).message}`);
+      return null;
+    });
+    if (!mapa) return rows;
+    return rows.map((r) => {
+      const c = mapa.get(String((r as Record<string, unknown>)['id'] ?? ''));
+      return c ? { ...r, cancelacion: c } : r;
+    });
+  }
+
   async conGastoKepler<T extends object>(rows: T[]): Promise<Array<T & { gasto_kepler?: ComprobacionEnLaCola | null }>> {
     const campo = (r: T, k: 'id' | 'status'): string => String((r as Record<string, unknown>)[k] ?? '');
     const ids = rows.filter((r) => campo(r, 'status') === 'validada').map((r) => campo(r, 'id')).filter(Boolean);

@@ -79,6 +79,10 @@ import {
   siguienteClave, telefonoKepler, textoKepler, usoCfdiPorDefecto, type ArmadoClienteKepler,
 } from './kepler-cliente.armador';
 import { KeplerClienteSinkAdapter } from './kepler-cliente-sink.adapter';
+import {
+  RESULTADO_EN_BANDEJA, basesVivas, marcaAlta, sucursalesPendientes, valeLaPenaReintentar,
+  type DisparoEscrituraAlta,
+} from './bandeja-kepler';
 import { LectorDocumentoAltaService, type ArchivoParaModelo, type ResultadoLecturaAlta } from './ia/lector-documento-alta.service';
 import { MAX_ARCHIVOS, leerConfigLecturaAlta } from './ia/lectura-documento.config';
 import {
@@ -1328,6 +1332,49 @@ export class CustomerOnboardingService {
     });
   }
 
+  /**
+   * `[ALC.7.15]` **Un renglón por SERVIDOR y por intento, en la misma transacción que el resultado.**
+   *
+   * Hasta hoy lo único que quedaba de una escritura era `kepler_write_result`: un JSONB en UNA fila,
+   * **que se sobreescribe en cada intento**. Con eso no se puede preguntar qué bases faltan ni qué
+   * pasó la vez anterior — y «las nueve o ninguna» no lo sostenía nada, porque el sink escribe por
+   * servidor y **no hay transacción entre servidores**. La bandeja hace esa pregunta contestable:
+   * `commercial.v_customer_kepler_pendientes`.
+   *
+   * ⚠️ Se registran los DIEZ servidores que el sink intenta (`SC` incluido); la bandeja de
+   * pendientes recorre sólo las nueve sucursales, porque el concentrador es opcional
+   * (`[ALC.7.1b]`). Diez se registran, nueve se exigen.
+   *
+   * Mismo vocabulario que `finance.expense_request_kepler_attempts` (`[PGP.122.6]`) a propósito:
+   * las dos tablas se unifican en `[ALC.7.16]` y una traducción ahí costaría el doble.
+   */
+  private async bitacora(
+    trx: Knex | Knex.Transaction, id: string, disparo: DisparoEscrituraAlta, marca: string,
+    servidores: ResultadoServidorAlta[], clave: string, actor: string | null,
+  ): Promise<void> {
+    if (!servidores.length) return;
+    await trx('commercial.customer_kepler_attempts').insert(servidores.map((s) => {
+      // El plan es lo que se mandó, sin credenciales: sirve para saber si dos intentos fueron iguales.
+      const plan = JSON.stringify({ servidor: s.servidor, clave, estado: s.estado });
+      const quedo = s.estado === 'escrita' || s.estado === 'ya_estaba';
+      return {
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        request_id: id,
+        trigger: disparo,
+        server: s.servidor,
+        mark: marca,
+        result: RESULTADO_EN_BANDEJA[s.estado],
+        kepler_code: quedo ? clave : null,
+        // Sólo un rechazo se reintenta. `omitida` no: no falló, no se intentó.
+        retryable: s.estado === 'rechazada' ? true : null,
+        note: s.motivo,
+        plan,
+        plan_hash: createHash('sha256').update(plan).digest('hex'),
+        created_by: actor,
+      };
+    }));
+  }
+
   /** Suelta la marca de «escribiendo» sin tocar nada más (el intento no llegó a Kepler). */
   private async soltarIntento(id: string): Promise<void> {
     await this.tk.run((trx) => trx.raw(
@@ -1343,7 +1390,9 @@ export class CustomerOnboardingService {
    *  4. se escribe, servidor por servidor (el concentrador primero);
    *  5. se guarda el resultado de cada base. Si alguna falló, el reintento usa la MISMA clave.
    */
-  async escribirEnKepler(id: string, actor: ActorAlta, query: Record<string, unknown> = {}): Promise<SolicitudAlta> {
+  async escribirEnKepler(
+    id: string, actor: ActorAlta, query: Record<string, unknown> = {}, disparo: DisparoEscrituraAlta = 'alta',
+  ): Promise<SolicitudAlta> {
     const me = actor.userId;
     if (!me) throw new UnauthorizedException('Sin usuario en la sesión: el alta en Kepler la firma alguien.');
     if (!actor.puedeKepler) throw new ForbiddenException('Escribir en Kepler pide la llave «Dar de alta clientes en Kepler».');
@@ -1408,15 +1457,22 @@ export class CustomerOnboardingService {
         `/* alc:resultado-kepler */
          UPDATE commercial.customer_onboarding_requests
             SET kepler_write_started_at = NULL,
+                kepler_request_mark = COALESCE(kepler_request_mark, ?),
                 kepler_write_result = ?::jsonb,
                 kepler_written_at = CASE WHEN ? THEN now() ELSE kepler_written_at END,
                 kepler_code = CASE WHEN ? THEN NULL ELSE kepler_code END,
                 updated_at = now(), updated_by = ?
           WHERE id = ?`,
-        [JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
+        [marcaAlta(prep.s.folio), JSON.stringify({ intentada_el: new Date().toISOString(), servidores: entrega.servidores }), todas, entrega.claveAjena, me, id],
       );
+      // `[ALC.7.15]` La bitácora va en ESTA transacción: si el resultado se guarda, el rastro de
+      // por qué también. Guardarla aparte dejaría intentos sin resultado, o al revés.
+      await this.bitacora(trx, id, disparo, marcaAlta(prep.s.folio), entrega.servidores, clave.clave, me);
       const escritas = entrega.servidores.filter((x) => x.estado === 'escrita' || x.estado === 'ya_estaba').length;
+      const faltan = entrega.servidores.filter((x) => x.servidor !== 'SC' && x.estado !== 'escrita' && x.estado !== 'ya_estaba');
       this.logger.log(`[ALC] ${prep.s.folio} → Kepler ${clave.clave}: ${escritas}/${entrega.servidores.length} bases, por ${me}`);
+      // ⛔ Lo que falta se DICE, con nombre: es lo que queda en la bandeja de pendientes.
+      if (faltan.length) this.logger.warn(`[ALC.7.15] ${prep.s.folio} queda PENDIENTE en ${faltan.length} sucursal(es): ${faltan.map((x) => x.servidor).join(', ')}`);
       return this.leerUna(trx, id);
     });
     // La clave resultó de otro cliente en el concentrador y no se escribió nada: la reserva ya se
@@ -1424,7 +1480,59 @@ export class CustomerOnboardingService {
     if (entrega.claveAjena) {
       throw new ConflictException(`${entrega.servidores[0]?.motivo ?? `La clave ${clave.clave} ya existe en Kepler.`} Vuelve a intentar: se tomará la siguiente.`);
     }
+    // `[ALC.7.17]` **El reintento es por EVENTO, no por reloj** (regla de Edgar: ningún cron).
+    // Un alta que acaba de responder es la prueba más fresca de qué bases contestan hoy, así que
+    // se aprovecha para completar UNA solicitud que haya quedado a medias en esas mismas bases.
+    // ⛔ Sin `await`: el acto de quien dio el alta no se alarga por trabajo de fondo, y un fallo
+    // del reintento no puede tumbar un alta que ya quedó escrita.
+    if (disparo === 'alta') {
+      void this.reintentarEnLasQueViven(actor, basesVivas(entrega.servidores))
+        .catch((e: Error) => this.logger.warn(`[ALC.7.17] el reintento por evento no corrió: ${e.message}`));
+    }
     return solicitud;
+  }
+
+  /**
+   * `[ALC.7.17]` **Completa UNA solicitud a medias, en las bases que acaban de contestar.**
+   *
+   * ⛔⛔ No hay `@Cron` y no debe haberlo (regla de Edgar, 2026-11-10: «ningún importer y ningún
+   * cron»). El disparo es el alta anterior: el único evento que prueba, sin preguntar de más, que
+   * un servidor de Kepler está respondiendo.
+   *
+   * ⛔ **Una sola por evento**, a propósito: el reintento habla con Kepler y no puede convertirse en
+   * una ráfaga detrás del acto de una persona. Si quedaron varias, las completa el siguiente alta —
+   * y mientras tanto siguen nombradas en la bandeja, que es quien responde «qué falta».
+   *
+   * ⚠️ Lo que NO hace: adivinar. Si ninguna de las sucursales que le faltan es de las que acaban de
+   * contestar, no gasta el intento (`valeLaPenaReintentar`); y si no hay ninguna a medias, no hace
+   * nada. Las dos salidas se registran en el log, no en silencio.
+   */
+  private async reintentarEnLasQueViven(actor: ActorAlta, vivas: readonly string[]): Promise<void> {
+    if (!vivas.length) return;
+    const fila = await this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `/* alc:reintento-por-evento */
+         SELECT id, folio_num, kepler_write_result -> 'servidores' AS servidores
+           FROM commercial.customer_onboarding_requests
+          WHERE kepler_code IS NOT NULL
+            AND kepler_written_at IS NULL
+            AND kepler_write_started_at IS NULL
+            AND kepler_write_result IS NOT NULL
+            AND status NOT IN ('ligada', 'cancelada')
+          ORDER BY updated_at
+          LIMIT 1`,
+      );
+      return rows[0] as { id: string; folio_num: string; servidores: ResultadoServidorAlta[] } | undefined;
+    });
+    if (!fila) return;
+    const folio = `ALC-${String(fila.folio_num).padStart(5, '0')}`;
+    const faltan = sucursalesPendientes(fila.servidores ?? []);
+    if (!valeLaPenaReintentar(faltan, vivas)) {
+      this.logger.log(`[ALC.7.17] ${folio} sigue pendiente en ${faltan.join(', ') || '—'}: ninguna contestó recién, no se gasta el intento.`);
+      return;
+    }
+    this.logger.log(`[ALC.7.17] ${folio} se reintenta en ${faltan.join(', ')}: contestaron ${vivas.join(', ')}.`);
+    await this.escribirEnKepler(fila.id, actor, {}, 'reintento');
   }
 
   // ──────────── `[ALC.6.2]` Los duplicados que YA existen en Kepler ────────────

@@ -163,6 +163,42 @@ export const CUENTA = {
     code: `CUSTODIA:${parteDeCodigo(empleado)}`, name: `En custodia · ${nombre}`, class: 'custodia', currency: 'MXN',
     tracks_pieces: false, allows_negative: false, holder_kind: 'empleado', holder_ref: empleado, witness: 'rendición con comprobantes',
   }),
+  /**
+   * `[CAH.0.3]` **El ahorro de una persona en la caja de ahorro.** La empresa guarda dinero que es
+   * del empleado: custodia, y por eso **nunca negativa** — lo exige
+   * `cashbook_cuenta_fisica_no_negativa`, que para `custodia` obliga `allows_negative = false`, y lo
+   * vuelve a exigir `cashbook_saldo_no_negativo` sobre el saldo.
+   *
+   * ⛔ **No es `CUSTODIA:`**, aunque compartan clase. Esa cuenta dice «este empleado tiene efectivo
+   * de la empresa y lo tiene que rendir»; ésta dice lo contrario: «la empresa guarda dinero del
+   * empleado». Signo económico opuesto y testigo distinto. Mezclarlas en un saldo sería sumar dos
+   * cosas que no son la misma.
+   *
+   * Su testigo es el documento donde el descuento ocurre: la línea del recibo de nómina con el
+   * concepto `056`, publicada por `contpaqi_ods.v_nomina_detalle_concepto` (`[CAH.0.1]`).
+   */
+  cajaDeAhorro: (empleado: string, nombre: string): CuentaPropuesta => ({
+    code: `AHORRO:${parteDeCodigo(empleado)}`, name: `Caja de ahorro · ${nombre}`, class: 'custodia', currency: 'MXN',
+    tracks_pieces: false, allows_negative: false, holder_kind: 'empleado', holder_ref: empleado,
+    witness: 'recibo de nómina, concepto 056',
+  }),
+  /**
+   * `[CAH.0.3]` **Lo que una persona debe a la caja de ahorro por un préstamo.** Va aparte del
+   * ahorro, y no por gusto: un préstamo deja a la persona DEBIENDO, y una cuenta `custodia` no
+   * puede tener saldo negativo. Si ahorro y préstamo compartieran cuenta, el primer préstamo mayor
+   * al ahorrado violaría el CHECK y el asiento se caería.
+   *
+   * Y además son dos cosas distintas: el ahorro es un pasivo con la persona, el préstamo es un
+   * derecho de cobro. Netearlos escondería cuánto se prestó. Por eso `por_rendir`, igual que una
+   * ruta que tiene dinero nuestro y lo tiene que rendir — con el mismo signo: positivo = debe.
+   *
+   * Su testigo es el concepto `057` del recibo.
+   */
+  prestamoDeCajaDeAhorro: (empleado: string, nombre: string): CuentaPropuesta => ({
+    code: `PRESTAMO_AHORRO:${parteDeCodigo(empleado)}`, name: `Préstamo caja de ahorro · ${nombre}`, class: 'por_rendir', currency: 'MXN',
+    tracks_pieces: false, allows_negative: true, holder_kind: 'empleado', holder_ref: empleado,
+    witness: 'recibo de nómina, concepto 057',
+  }),
   egreso: (concepto: string): CuentaPropuesta => ({
     code: `EGRESO:${parteDeCodigo(concepto)}`, name: `Egresos · ${concepto}`, class: 'contrapartida', currency: 'MXN',
     tracks_pieces: false, allows_negative: true, holder_kind: 'concepto', holder_ref: parteDeCodigo(concepto), witness: 'comprobante / egreso de Kepler',

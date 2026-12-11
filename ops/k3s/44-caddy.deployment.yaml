@@ -128,13 +128,17 @@ spec:
           #    deployment `api` tiene su PROPIO `readinessProbe` contra `/api/health`. Cada
           #    componente mide lo suyo, que además es lo correcto — una sonda que se pone roja por
           #    culpa de otro servicio no dice quién está mal.
+          #
+          # ⭐ `[OPS.CADDY.1 2026-12-10]` Y ya no va al 80: el 308 contaba como éxito, pero kubelet
+          #    dejaba un evento «Probe terminated redirects» por sonda (58,961 medidos). Ahora va al
+          #    :8099, un sitio del Caddyfile que sólo contesta 200, sin hostPort (no sale a la red).
+          #    ⛔ Ese puerto vive en el Caddyfile de md (hostPath): si se quita de ahí, esta sonda
+          #    queda roja. Sin Service delante, roja no corta tráfico, pero el tablero lo muestra.
           readinessProbe:
             httpGet:
-              path: /api/health
-              port: 80
+              path: /
+              port: 8099
               scheme: HTTP
-              httpHeaders:
-                - { name: Host, value: interno.megadulcessuite.com }
             initialDelaySeconds: 10
             periodSeconds: 15
             timeoutSeconds: 10

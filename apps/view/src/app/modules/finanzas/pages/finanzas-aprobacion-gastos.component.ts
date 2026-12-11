@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { branchLabel } from '../../../core/constants/store-branches';
 import { CommonModule } from '@angular/common';
@@ -21,17 +21,21 @@ import { EvidenciaAdicionalDialogComponent, type EvidenciaAgregada } from '../co
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
 import { BuscadorGastosComponent } from '../components/buscador-gastos.component';
 import { CierreCanceladaDialogComponent, type CierreHecho, type ModoCierre } from '../components/cierre-cancelada-dialog.component';
+import { CorregirProyectoDialogComponent } from '../components/corregir-proyecto-dialog.component';
+import { CancelacionesSolicitudComponent } from '../components/cancelaciones-solicitud.component';
+import { CancelarSolicitudDialogComponent } from '../components/cancelar-solicitud-dialog.component';
+import type { CancelacionDecidida, CancelacionesDeSolicitudes } from '@megadulces/contracts';
 import { encuestarVisible } from '../../../core/utils/poll-visible';
 import { REFIRMAR_MS, REFRESCO_VALES_MS } from '../vales-refresco';
 import { parseLocalDate } from '../../../core/utils/mx-date';
 // `[GX.65.4a]` La MISMA regla que aplica el servidor, desde el contrato: dos copias se separan.
 import { aceptaEvidenciaAdicional, esDuenoDelVale, detallesParaMostrar, ETIQUETA_ESPERA_KEPLER, type EsperaKepler } from '@megadulces/contracts';
 // `[PGP.79]` Firmar autoriza en Kepler: la solicitud y su estado se leen con la MISMA regla en el renglón y en el detalle.
-import { lecturaKepler, solicitudKepler, type DetalleDeLaSolicitud, type KeplerDelVale, type TonoKepler } from '@megadulces/contracts';
+import { lecturaKepler, solicitudKepler, type DetalleDeLaSolicitud, type KeplerDelVale, type ProyectoCorregido, type TonoKepler } from '@megadulces/contracts';
 // `[PGP.123]` G.9 — La cola de comprobación: qué le falta a cada gasto autorizado, con las reglas puras de la cola.
 import type { ComprobacionEnLaCola } from '@megadulces/contracts';
 import { ETIQUETA_FALTA_EN_KEPLER, importeDelVale, lecturaDeLaCancelada } from '@megadulces/contracts';
-import { colaDeKepler, esCanceladaEnKepler, lecturaSinEscribir, lineaDelGasto, partirCanceladas, polizaCorta, pideComparar, pideGenerarOtraVez, puedeEscribirseYa, quienTexto, solicitudSinEscribir } from './esperan-kepler.ayudas';
+import { avisoDeLaSolicitud, colaDeKepler, esCanceladaEnKepler, lecturaSinEscribir, lineaDelGasto, partirCanceladas, polizaCorta, pideComparar, pideCorregirProyecto, pideGenerarOtraVez, puedeEscribirseYa, quienTexto, solicitudSinEscribir } from './esperan-kepler.ayudas';
 import { SolicitudGastoService } from '../solicitud-gasto.service';
 import { forkJoin } from 'rxjs';
 import { AuthService, type JwtPayload } from '../../../core/services/auth.service';
@@ -40,7 +44,7 @@ import { AuthService, type JwtPayload } from '../../../core/services/auth.servic
  * `[GX.88]` Las pestañas de ESTA pantalla. La bandeja es lo de hoy; «Atrasados», lo de otro día
  * que sigue abierto. (`PestanaGasto` del servicio sigue siendo la partición del servidor.)
  */
-export type PestanaAprobacion = 'entrada' | 'atrasados' | 'kepler' | 'canceladas';
+export type PestanaAprobacion = 'entrada' | 'atrasados' | 'kepler' | 'canceladas' | 'cancelaciones';
 
 const FORMA_PAGO_LABEL: Record<string, string> = {
   efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia',
@@ -127,7 +131,8 @@ const ESTADO_LABEL: Record<string, string> = {
 @Component({
   selector: 'app-finanzas-aprobacion-gastos',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, TagModule, InputTextModule, ToastModule, ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CierreCanceladaDialogComponent, BuscadorGastosComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, TagModule, InputTextModule, ToastModule, ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CierreCanceladaDialogComponent, BuscadorGastosComponent,
+    CorregirProyectoDialogComponent, CancelacionesSolicitudComponent, CancelarSolicitudDialogComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -222,6 +227,15 @@ const ESTADO_LABEL: Record<string, string> = {
             <button pButton type="button" class="p-button-outlined p-button-sm" (click)="verPestana('kepler')">Ver los listos</button>
           </div>
         }
+        <!-- [PGP.122.23] Igual que los listos para Kepler: lo que pide decisión no vive sólo adentro del selector. -->
+        @if (pestana() !== 'cancelaciones' && conteo('cancelaciones').n) {
+          <div class="ap-aviso ap-kep-aviso" role="status">
+            <i class="pi pi-ban" aria-hidden="true"></i>
+            <span><strong>Te piden cancelar {{ conteo('cancelaciones').n === 1 ? '1 solicitud aprobada' : conteo('cancelaciones').n + ' solicitudes aprobadas' }}</strong>
+              · {{ money(conteo('cancelaciones').monto) }} con IVA.</span>
+            <button pButton type="button" class="p-button-outlined p-button-sm" (click)="verPestana('cancelaciones')">Ver cancelaciones</button>
+          </div>
+        }
         <!-- [GX.105] Una lista como se ve cerrada y abierta: nombre, número y monto. -->
         <ng-template #opcionLista let-t>
           <span class="ap-op">
@@ -229,6 +243,10 @@ const ESTADO_LABEL: Record<string, string> = {
             @if ((t.id === 'kepler' || t.id === 'canceladas') && !keplerMedido()) {
               <span class="ap-op-n vacio">—</span>
               <span class="ap-op-m">{{ keplerError() || esperanKepler() ? 'sin medir' : 'cargando' }}</span>
+            } @else if (t.id === 'cancelaciones' && !cancelacionesSol()) {
+              <!-- [PGP.122.23] Sin la lista no se dice 0. -->
+              <span class="ap-op-n vacio">—</span>
+              <span class="ap-op-m">{{ cancelacionesError() ? 'sin medir' : 'cargando' }}</span>
             } @else if (t.id === 'atrasados' && !atrasadosMedidos()) {
               <!-- [GX.88] No se midió ≠ cero: sin datos del servidor, el contador no dice 0. -->
               <span class="ap-op-n vacio">—</span>
@@ -450,6 +468,11 @@ const ESTADO_LABEL: Record<string, string> = {
               <span>La lista de Kepler llegó al tope: <strong>puede haber más</strong> de las que se muestran.</span>
             </div>
           }
+        } @else if (pestana() === 'cancelaciones') {
+          <!-- [PGP.122.23] «Solicitudes · cancelaciones»: lo que ya estaba aprobado y alguien pide cancelar (se autoriza o no
+               aquí), y lo que se canceló solo antes de firmarse. -->
+          <app-cancelaciones-solicitud [datos]="cancelacionesSol()" [error]="cancelacionesSol() ? null : cancelacionesError()"
+                                       (decidida)="pedirCancelaciones()" (reintentar)="pedirCancelaciones()" />
         } @else if (!conteo(pestana()).n && !(pestana() === 'atrasados' && !atrasadosMedidos())) {
           <div class="ap-vacio">
             <i class="pi pi-check-circle" aria-hidden="true"></i>
@@ -512,7 +535,7 @@ const ESTADO_LABEL: Record<string, string> = {
            G.UI.6: en un autorizado sin gasto, la línea dice qué le falta. G.UI.7: la cancelada lleva un marcador, no el
            renglón en rojo; el folio es un enlace neutro. G.UI.8: las personas, por su nombre. -->
       <ng-template #filaKepler let-v let-enCanceladas="enCanceladas">
-        <div class="ap-kep" [class.hallazgo]="v.hallazgo">
+        <div class="ap-kep" [class.hallazgo]="v.hallazgo" [attr.data-vale]="v.id">
           <!-- [PGP.123] G.14 (D1/D2 de Edgar, 2026-11-21): el acto, primero y con su cifra. Sólo donde de verdad se puede
                (la regla dice «listo» y la base escribe); en las demás filas, el lugar vacío conserva la columna. -->
           @if (!enCanceladas && v.espera === 'falta_generar_gasto' && !v.hallazgo && puedeEscribirseYa(v.gasto_kepler)) {
@@ -541,6 +564,11 @@ const ESTADO_LABEL: Record<string, string> = {
                       (click)="confirmarOtraVez.set(v.id)" [attr.aria-label]="'Kepler canceló su gasto: generar otra vez el de la solicitud ' + (v.folio_solicitud || '') + ' por ' + money(importeEnCola(v))">
                 <span class="p-button-label">Generar otra vez · {{ money(importeEnCola(v)) }}</span></button>
             }
+          } @else if (!enCanceladas && pideCorregirProyecto(v)) {
+            <!-- [PGP.122.24] Lo frenó su proyecto: reintentarla tal cual vuelve a caer en lo mismo. El acto de la fila es corregirlo. -->
+            <button pButton type="button" size="small" [outlined]="true" class="ap-kep-gen" [disabled]="!!actuando()" (click)="paraCorregir.set(v)"
+                    [attr.aria-label]="'Corregir proyecto de la solicitud de ' + (v.proveedor || 'sin proveedor') + ' por ' + money(importeEnCola(v))">
+              <span class="p-button-label">Corregir proyecto</span></button>
           } @else {
             <span class="ap-kep-gen-vacio" aria-hidden="true"></span>
           }
@@ -709,12 +737,18 @@ const ESTADO_LABEL: Record<string, string> = {
                            [gastoKepler]="gastoDelAbierto()" [puedeReintentarGasto]="true" (reintentarGasto)="reintentarGasto($event)"
                            [ocupado]="actuando() !== null"
                            (aprobar)="aprobar($any($event))" (comprobar)="darPorComprobado($any($event))"
-                           (rechazar)="rechazar($any($event))"
+                           (rechazar)="rechazar($any($event))" (cancelarSolicitud)="paraCancelar.set($any($event))"
                            (agregarEvidencia)="paraEvidencia.set($any($event))" />
+      <!-- [PGP.122.23] DS76: quien autoriza cancela la solicitud de la Suite sin firmar, con motivo (el mismo diálogo de «Mis gastos»). -->
+      <app-cancelar-solicitud-dialog [open]="paraCancelar() !== null" (openChange)="$event || paraCancelar.set(null)"
+                                     [vale]="$any(paraCancelar())" modo="quien_autoriza" (cancelada)="alCancelarDesdeAprobacion($event)" />
       <!-- [PGP.123] G.UI.1e — Cerrar el caso de una cancelada. -->
       <app-cierre-cancelada-dialog [open]="cierre() !== null" (openChange)="$event || cierre.set(null)"
                                    [vale]="cierre()?.vale ?? null" [modo]="cierre()?.modo ?? 'revisar'" [folio]="cierre()?.folio ?? null"
                                    (hecho)="alCerrarCancelada($event)" />
+      <!-- [PGP.122.24] Corregir el proyecto de la solicitud que no llegó a Kepler; el servidor la escribe en el acto. -->
+      <app-corregir-proyecto-dialog [open]="paraCorregir() !== null" (openChange)="$event || paraCorregir.set(null)"
+                                    [vale]="paraCorregir()" (hecho)="alCorregirProyecto($event)" />
       <app-evidencia-adicional-dialog [open]="paraEvidencia() !== null" (openChange)="cerrarEvidencia($event)"
                                       [vale]="paraEvidencia()" (agregado)="alAgregarEvidencia($event)" />
     </div>
@@ -802,6 +836,8 @@ const ESTADO_LABEL: Record<string, string> = {
     @media (pointer: coarse) {
       .ap-kep-pleg > summary { min-height: 44px; }
       .ap-kep-folio { min-height: 44px; min-width: 44px; }
+      /* [PGP.122.24] Las acciones de la fila (Generar gasto, Reintentar, Corregir proyecto) medían 28 px con el dedo. */
+      button.ap-kep-gen { min-height: 44px; }
     }
     /* En angosto el proveedor se cortaba a tres letras («GAST…»): baja a su propia línea, completo. */
     @media (max-width: 40rem) {
@@ -918,6 +954,7 @@ export class FinanzasAprobacionGastosComponent {
   readonly branchLabel = branchLabel;
   private readonly svc = inject(ComprobacionesService);
   private readonly solicitudes = inject(SolicitudGastoService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly auth = inject(AuthService);
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
@@ -1001,6 +1038,8 @@ export class FinanzasAprobacionGastosComponent {
     { id: 'kepler', label: 'Esperan a Kepler' },
     // `[PGP.123]` G.UI.1c — Lo que Kepler canceló de lo ya comprobado (pedido de Francisco, 2026-11-16).
     { id: 'canceladas', label: 'Canceladas en Kepler' },
+    // `[PGP.122.23]` Lo que quien pidió el gasto quiere cancelar (pedido de Francisco, 2026-12-08).
+    { id: 'cancelaciones', label: 'Solicitudes · cancelaciones' },
   ];
 
   constructor() {
@@ -1126,6 +1165,8 @@ export class FinanzasAprobacionGastosComponent {
         next: (rs) => this.reaperturas.set(rs ?? []),
         error: () => this.reaperturas.set([]),
       });
+    // `[PGP.122.23]` Las cancelaciones, también en su propio viaje; su error se dice en su lista, no tumba el día.
+    this.pedirCancelaciones();
     // `[GX.96]` La cola de Kepler va en su propio viaje y su error no tumba la pantalla: se DICE
     // en su pestaña. Sólo al cargar (no en el refresco de cada minuto): es la consulta más cara.
     this.pedirCola();
@@ -1139,7 +1180,7 @@ export class FinanzasAprobacionGastosComponent {
     const q = this.ruta?.snapshot?.queryParamMap;
     if (!q) return;
     const p = q.get('pestana');
-    if (p === 'atrasados' || p === 'kepler' || p === 'canceladas') this.pestana.set(p);
+    if (p === 'atrasados' || p === 'kepler' || p === 'canceladas' || p === 'cancelaciones') this.pestana.set(p);
     const g = q.get('depto');
     if (g) this.grupo.set(g);
   }
@@ -1255,6 +1296,44 @@ export class FinanzasAprobacionGastosComponent {
     return lecturaDeLaCancelada(v.pista_cancelada);
   }
 
+  /** `[PGP.122.24]` La solicitud cuyo proyecto se corrige (`null` = el diálogo está cerrado). */
+  readonly paraCorregir = signal<ValeEsperaKepler | null>(null);
+  readonly pideCorregirProyecto = pideCorregirProyecto;
+  /** El renglón (o la sección) que recibe el foco cuando la cola vuelva a llegar: el siguiente pendiente. */
+  private focoTrasCola: string | null = null;
+
+  /**
+   * `[PGP.122.24]` Se corrigió el proyecto y el servidor ya intentó escribirla: se dice cómo quedó, se vuelve a pedir la
+   * cola (la escrita sale de «todavía no está en Kepler») y el foco pasa al siguiente pendiente de la sección.
+   */
+  alCorregirProyecto(r: ProyectoCorregido): void {
+    const lista = this.cola().sinEscribir;
+    const i = lista.findIndex((v) => v.id === r.id);
+    this.focoTrasCola = lista[i + 1]?.id ?? lista[i - 1]?.id ?? 'kep-sin-escribir';
+    const sucursal = this.paraCorregir()?.sucursal ?? null;
+    this.paraCorregir.set(null);
+    // Sin estado de Kepler (sin firmar) no hay qué decir de Kepler: sólo que se corrigió.
+    const a = avisoDeLaSolicitud(r.kepler, '', sucursal);
+    this.toast.add(a ? { ...a, detail: `Proyecto corregido. ${a.detail}` } : { severity: 'success', summary: 'Proyecto corregido', detail: 'Se escribe en Kepler al firmarla.' });
+    this.pedirCola();
+    this.pedirKepler([r.id]);
+  }
+
+  /** Al llegar la cola: el foco al renglón que quedó pendiente (su botón, o su folio) o, si ya no hay, al título de la sección. */
+  private enfocarTrasCola(): void {
+    const id = this.focoTrasCola;
+    this.focoTrasCola = null;
+    if (!id) return;
+    setTimeout(() => {
+      const raiz = this.host.nativeElement;
+      const fila = Array.from(raiz.querySelectorAll<HTMLElement>('[data-vale]')).find((x) => x.dataset['vale'] === id);
+      // Si la sección se vació (se escribió la última), el título de la pestaña, que siempre está: el foco no cae al body.
+      const destino = fila?.querySelector<HTMLElement>('button.ap-kep-gen, .ap-kep-folio')
+        ?? raiz.querySelector<HTMLElement>('#kep-sin-escribir') ?? raiz.querySelector<HTMLElement>('.ap-kep-cab .ap-kep-tot');
+      if (destino) { if (/^H[23]$/.test(destino.tagName)) destino.tabIndex = -1; destino.focus(); }
+    }, 0);
+  }
+
   /** `[PGP.123]` G.UI.1e — El caso que se está cerrando (`null` = el diálogo está cerrado). */
   readonly cierre = signal<{ vale: ValeEsperaKepler; modo: ModoCierre; folio: string | null } | null>(null);
   /** El servidor puede guardar la revisión (su migración ya está): manda `cancelada_revisada` en las canceladas. */
@@ -1289,8 +1368,8 @@ export class FinanzasAprobacionGastosComponent {
     this.svc.esperanKepler()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (r) => this.esperanKepler.set(r),
-        error: () => { this.esperanKepler.set(null); this.keplerError.set(true); },
+        next: (r) => { this.esperanKepler.set(r); this.enfocarTrasCola(); },
+        error: () => { this.esperanKepler.set(null); this.keplerError.set(true); this.focoTrasCola = null; },
       });
   }
 
@@ -1305,6 +1384,11 @@ export class FinanzasAprobacionGastosComponent {
   }
 
   conteo(p: PestanaAprobacion): { n: number; monto: number } {
+    // `[PGP.122.23]` Cuenta lo que pide decisión: las ya aprobadas que alguien quiere cancelar.
+    if (p === 'cancelaciones') {
+      const l = this.cancelacionesSol()?.por_autorizar ?? [];
+      return { n: l.length, monto: Math.round(l.reduce((s, f) => s + (Number(f.importe) || 0), 0) * 100) / 100 };
+    }
     const d = this.datos();
     if (!d) return { n: 0, monto: 0 };
     // `[GX.88]` El total REAL de atrasados, no sólo los que llegaron: si la lista se cortó, el
@@ -1413,6 +1497,17 @@ export class FinanzasAprobacionGastosComponent {
         this.pedirCola();
       },
       error: (e) => { this.actuando.set(null); this.falla('No se pudo generar el gasto', e); },
+    });
+  }
+
+  /** `[PGP.122.23]` Las cancelaciones de solicitudes: por autorizar, decididas y las que se cancelaron solas. */
+  readonly cancelacionesSol = signal<CancelacionesDeSolicitudes | null>(null);
+  readonly cancelacionesError = signal<string | null>(null);
+  pedirCancelaciones(): void {
+    this.svc.cancelaciones().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (c) => { this.cancelacionesSol.set(c); this.cancelacionesError.set(null); },
+      // Lo que ya se veía se queda; el error se dice en su lista.
+      error: () => this.cancelacionesError.set('Vuelve a actualizar.'),
     });
   }
 
@@ -1540,11 +1635,10 @@ export class FinanzasAprobacionGastosComponent {
     this.solicitudes.reintentarKepler(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (s) => {
         this.actuando.set(null);
-        if (s?.status === 'written' || s?.status === 'seen_in_ods') {
-          this.toast.add({ severity: 'success', summary: 'Escrita en Kepler', detail: `Nació autorizada: ${solicitudKepler(s.folio) ?? 'folio ' + s.folio}.` });
-        } else {
-          this.toast.add({ severity: 'warn', summary: 'Todavía no se escribe', life: 8000, detail: s?.nota ?? 'Kepler no la aceptó todavía.' });
-        }
+        // [PGP.122.24] La misma voz que al firmar y al corregir el proyecto.
+        const sucursal = this.cola().sinEscribir.find((v) => v.id === id)?.sucursal ?? null;
+        this.toast.add(avisoDeLaSolicitud(s, '', sucursal) ?? { severity: 'warn', summary: 'No se supo cómo quedó en Kepler', life: 8000,
+          detail: 'La Suite la revisa sola en unos minutos, sin escribirla dos veces.' });
         this.pedirKepler([id]);
       },
       error: (e) => { this.actuando.set(null); this.falla('No se pudo reintentar en Kepler', e); },
@@ -1588,14 +1682,16 @@ export class FinanzasAprobacionGastosComponent {
       return;
     }
     this.actuando.set(e.id);
-    this.solicitudes.cancelarEnKepler(e.id, e.motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (s) => {
+    // `[PGP.122.23]` DS76: la que nació en la Suite se cancela por el camino que la REGISTRA (sale en «Solicitudes ·
+    // cancelaciones» y le avisa a quien la pidió). Hace lo mismo que la F3 directa, más eso.
+    this.svc.cancelarDesdeAprobacion(e.id, e.motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
         this.actuando.set(null);
         this.abierto.set(null);
-        this.toast.add({ severity: 'info', summary: 'Cancelada en Kepler', life: 8000, detail: s.nota ?? `Solicitud ${solicitudKepler(s.folio) ?? s.folio ?? ''} cancelada; el vale quedó rechazado.` });
+        this.toast.add({ severity: 'info', summary: 'Solicitud cancelada', life: 8000, detail: `${r.resultado}; el vale quedó cerrado y le avisamos a quien la pidió.` });
         this.cargar(true);
       },
-      error: (err) => this.falla('No se pudo cancelar en Kepler', err),
+      error: (err) => this.falla('No se pudo cancelar', err),
     });
   }
 
@@ -1634,7 +1730,34 @@ export class FinanzasAprobacionGastosComponent {
   accionesDelVisor(p: ExpedienteDelDia | null): readonly AccionVale[] {
     if (!p) return [];
     const decisiones = this.accionesDe(p);
-    return aceptaEvidenciaAdicional(p.status) ? [...decisiones, 'agregar_evidencia'] : decisiones;
+    // `[PGP.122.23]` DS76: la solicitud de la Suite sin firmar se cancela aquí («ya no se quiere»), no se rechaza.
+    const conCancelar = this.esSolicitudSinFirmar(p) ? [...decisiones, 'cancelar_como_autoriza' as const] : decisiones;
+    return aceptaEvidenciaAdicional(p.status) ? [...conCancelar, 'agregar_evidencia'] : conCancelar;
+  }
+
+  /**
+   * `[PGP.122.23]` DS76: ¿es una solicitud que nació en la Suite y nadie ha firmado (Kepler no la tiene)? Sólo entonces se
+   * ofrece «Cancelar solicitud…» junto a «Rechazar». La firmada ya tiene «Cancelar en Kepler…». La propia no (la cancela
+   * en «Mis gastos»): `accionesDe` ya no ofrece decidir. La regla de verdad es la del servidor (`cancelacionDesdeAprobacion`).
+   */
+  esSolicitudSinFirmar(p: ExpedienteDelDia): boolean {
+    const n = this.kepler()[p.id]?.nace_en_la_suite;
+    return !!n && p.status === 'recibida' && !String(p.folio_solicitud ?? '').trim() && (!n.status || n.status === 'pending')
+      && this.accionesDe(p).length > 0;
+  }
+
+  /** `[PGP.122.23]` DS76: el vale cuya solicitud se va a cancelar (abre el diálogo del motivo). */
+  readonly paraCancelar = signal<ExpedienteDelDia | null>(null);
+
+  /** `[PGP.122.23]` DS76: quedó cancelada; se dice qué pasó y la bandeja (y la lista de cancelaciones) se vuelve a pedir. */
+  alCancelarDesdeAprobacion(r: CancelacionDecidida): void {
+    const p = this.paraCancelar();
+    this.paraCancelar.set(null);
+    this.abierto.set(null);
+    this.toast.add({ severity: 'info', summary: 'Solicitud cancelada', life: 8000,
+      // Lo que pasó primero; de cuál, después (y su monto dice con IVA).
+      detail: `${r.resultado}${p ? ` (${this.nombreDelVale(p)} con IVA)` : ''}. Le avisamos a quien la pidió.` });
+    this.cargar(true);
   }
 
   /** `[GX.87]` El vale al que se le está sumando evidencia (abre el diálogo). */
@@ -1738,17 +1861,11 @@ export class FinanzasAprobacionGastosComponent {
         }
         // `[PGP.122]` La solicitud que nació en la Suite no existía en Kepler: la firma la ESCRIBE, ya autorizada.
         const s = r?.solicitud_kepler;
-        if (s?.status === 'written' || s?.status === 'seen_in_ods') {
-          this.toast.add({ severity: 'success', summary: 'Escrita en Kepler', detail: `Nació autorizada: ${solicitudKepler(s.folio) ?? 'folio ' + s.folio}.` });
-        } else if (s?.status === 'retry' || s?.status === 'pending') {
-          this.toast.add({ severity: 'warn', summary: 'Kepler todavía no la recibe', life: 8000,
-            detail: `${s.nota ?? 'Se reintenta sola.'} El vale sí quedó aprobado aquí.` });
-        } else if (s?.status === 'in_doubt') {
-          this.toast.add({ severity: 'warn', summary: 'Kepler no contestó', life: 8000,
-            detail: 'No se sabe si llegó: se le pregunta a Kepler antes de reintentar, para no escribirla dos veces.' });
-        } else if (s?.status === 'rejected_by_kepler' || s?.status === 'stuck') {
-          this.toast.add({ severity: 'error', summary: 'Kepler no la aceptó', sticky: true,
-            detail: `${s.nota ?? ''} El vale sí quedó aprobado aquí; cuando se corrija, ábrelo y usa «Reintentar en Kepler».` });
+        // [PGP.122.24] Una sola voz para firmar, reintentar y corregir (`avisoDeLaSolicitud`): la frenada por su proyecto
+        // manda a «Corregir proyecto», no a «Reintentar», que volvería a caer en lo mismo.
+        const aviso = avisoDeLaSolicitud(s, 'El vale sí quedó aprobado aquí.', p.sucursal);
+        if (aviso) {
+          this.toast.add(aviso);
         } else if (!s && this.kepler()[p.id]?.nace_en_la_suite) {
           // La escritura no contestó (la firma sí quedó): el cron la revisa por su marca; no se calla.
           this.toast.add({ severity: 'warn', summary: 'No se supo si llegó a Kepler', life: 8000,

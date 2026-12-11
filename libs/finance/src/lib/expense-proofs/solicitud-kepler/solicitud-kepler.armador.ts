@@ -1,5 +1,5 @@
 import {
-  formaPago, lineaAmpara, referenciaDelComprobante, totalesDeLaSolicitud, type ComprobanteDeLaSolicitud,
+  formaPago, lineaAmpara, proyectoDeOtroAno, referenciaDelComprobante, totalesDeLaSolicitud, type ComprobanteDeLaSolicitud,
 } from '@megadulces/contracts';
 import { CAPTURISTA_SUITE, textoKeplerCabe } from '@megadulces/platform-core';
 
@@ -117,7 +117,6 @@ export type ResultadoSolicitudKepler = { ok: true; plan: PlanSolicitudKepler } |
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const HORA = /^\d{2}:\d{2}$/;
 const CLAVE = /^[^\s'"]{1,10}$/;
-/** `^\d-\d{2}-(\d{2})-\d{2}$`: los proyectos con año en el código (p. ej. `2-15-26-02` es de 2026). */
 /** `c90` decodificados: efectivo 01, cheque 02, transferencia 03, tarjeta 04, otro 99. «Vales» (07) va vacío. */
 export const C90_DECODIFICADOS: ReadonlySet<string> = new Set(['01', '02', '03', '04', '99']);
 
@@ -127,7 +126,6 @@ export const C90_DECODIFICADOS: ReadonlySet<string> = new Set(['01', '02', '03',
  */
 export const LARGO_DESCRIPCION_RENGLON = 30;
 
-const PROYECTO_CON_ANO = /^\d-\d{2}-(\d{2})-\d{2}$/;
 const cent = (n: unknown): number => Math.round(Number(n) * 100);
 const dias = (a: string, b: string): number => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86_400_000);
 
@@ -161,10 +159,10 @@ export function armarSolicitudKepler(d: DatosSolicitudKepler): ResultadoSolicitu
       if (!CLAVE.test(String(r[k] ?? '').trim())) no.push(`Renglón ${i + 1}: ${k} inválido «${r[k]}» (1 a 10 caracteres, sin comillas)`);
     }
     if (!(Number(r.importe) > 0) || cent(r.importe) / 100 !== Number(r.importe)) no.push(`Renglón ${i + 1}: importe inválido «${r.importe}»`);
-    const m = PROYECTO_CON_ANO.exec(String(r.proyecto ?? '').trim());
-    if (m && FECHA.test(d.fechaSolicitud ?? '') && m[1] !== d.fechaSolicitud.slice(2, 4)) {
-      no.push(`Renglón ${i + 1}: el proyecto ${r.proyecto} es de 20${m[1]} y la solicitud de ${d.fechaSolicitud.slice(0, 4)} (en enero de 2026, 305 renglones cayeron así)`);
-    }
+    // [PGP.122.24] La regla del contrato, la misma que revisa al pedir: sólo juzga lo que de verdad lleva año.
+    const deOtroAno = FECHA.test(d.fechaSolicitud ?? '') ? proyectoDeOtroAno(r.proyecto, d.fechaSolicitud) : null;
+    // La nota llega a la pantalla (Aprobación y el vale): dice qué hacer, no cuántas cayeron (en enero de 2026, 305 renglones).
+    if (deOtroAno) no.push(`Renglón ${i + 1}: ${deOtroAno}: elige el presupuesto de ${d.fechaSolicitud.slice(0, 4)}`);
   });
   if (!(Number(d.iva) >= 0) || cent(d.iva) / 100 !== Number(d.iva)) no.push(`IVA inválido «${d.iva}»`);
 

@@ -7,7 +7,7 @@
  *
  * La lista sale del catálogo que el teléfono ya descargó: cada producto trae las unidades de su ficha de
  * Kepler en la sucursal del folio, así que juntarlas da las unidades de esa sucursal — sin red y sin otra
- * consulta. El servidor revisa contra la misma escalera (`UNIDAD_FUERA_DE_LISTA`).
+ * consulta. El servidor lleva lo que llega al rótulo de Kepler (`CAJA` → `CJA`) y no rechaza: la lista vive aquí.
  *
  * Las cinco preguntas (skill `diseno` §0b):
  *  1. **¿Qué ve?** Al tocar «Otra», un botón por unidad de la sucursal que el producto no trae, la más usada primero.

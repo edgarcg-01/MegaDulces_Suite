@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
-import { KNEX_NEW_DB, latirCron, PgListenService, TenantContextService } from '@megadulces/platform-core';
+import { KNEX_NEW_DB, latirApagado, latirCron, olvidarApagado, PgListenService, TenantContextService } from '@megadulces/platform-core';
 import { CANAL_CAJA } from './caja-realtime.service';
 import { FINANCE_NOTIFIER_PORT, type FinanceNotifierPort } from '@megadulces/contracts';
 import type { Knex } from 'knex';
@@ -134,6 +134,17 @@ export class CajaAutollenadoService implements OnModuleInit, OnModuleDestroy {
    * `[CG.195]` vino a arreglar. Decidir si se llena es de `porAviso()`, no de acá.
    */
   onModuleInit(): void {
+    // `[OPS.LAT.1]` Apagado, lo DICE una vez al arrancar (gris en el tablero); encendido, borra ese
+    // aviso para que el tablero espere su primer latido de verdad. Sin esto llevaba en CRÍTICO desde
+    // el 19-oct estando apagado a propósito. Nunca tumba el arranque: las dos funciones no lanzan.
+    void (this.habilitado
+      ? olvidarApagado(this.knex, { jobKey: 'caja_autollenado', tenantId: MEGA })
+      : latirApagado(this.knex, {
+          jobKey: 'caja_autollenado',
+          label: 'Caja General: el libro se llena solo desde los documentos de Kepler',
+          tenantId: MEGA,
+          motivo: 'el autollenado está apagado (ENABLE_CAJA_AUTOLLENADO≠true): escucha los avisos y no escribe al libro',
+        }));
     try {
       this.dejarDeEscuchar = this.listen.escuchar(CANAL_CAJA, (p) => { void this.porAviso(p); });
       this.logger.log(

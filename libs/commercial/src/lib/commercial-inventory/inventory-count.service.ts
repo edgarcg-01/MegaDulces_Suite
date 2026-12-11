@@ -67,8 +67,8 @@ import { derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVuelta
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
-import { hayColumnaDeDesglose, resolverFactorVerificado, vocabularioDeKepler } from './presentaciones/presentaciones.lectura';
-import { rotuloDeKepler, unidadDeLaLista } from '@megadulces/contracts';
+import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
+import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
 import { todayMx } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
@@ -2303,25 +2303,17 @@ export class InventoryCountService {
       // se comporta exactamente como antes y **se ve** que nadie declaró nada.
       const { nativa, opciones } = await this.unidadesDeConteo(trx, productId, productSku, count.warehouse_id);
       /*
-        ⭐⭐ `[ICR.R1.1]` **La unidad que entra es de la LISTA CERRADA**, llevada a su rótulo de Kepler
-        (`CAJA` → `CJA`, `KGS` → `KG`). Medido en prod el 2026-12-10: 44 capturas de los folios 16, 23
-        y 27 entraron con un rótulo que Kepler no usa —tecleado en «Otra unidad»—, y las 20 de `CAJA`
-        quedaron sin equivalencia aunque la escalera sí conocía la caja. Un rótulo que no es de Kepler
-        ni del producto se rechaza y se dice cuál: no se guarda un número en una unidad que nadie sabe
-        leer. Sin la vista de la escalera (no medido) pasa sin revisar, como antes.
+        ⭐⭐ `[ICR.R1.1]` **La unidad que entra se lleva a su rótulo de Kepler** (`CAJA` → `CJA`,
+        `KGS` → `KG`) y se busca entre las del producto por ese rótulo. Medido en prod el 2026-12-10:
+        44 capturas de los folios 16, 23 y 27 entraron con un rótulo que Kepler no usa —tecleado en
+        «Otra unidad»—, y las 20 de `CAJA` quedaron sin equivalencia aunque la escalera sí conocía la
+        caja. Una unidad que no es sinónimo de nada (`BOLSA`) entra tal cual y queda sin equivalencia
+        (`[ICR.M55]`): la lista cerrada vive en la pantalla, no aquí. ⛔ El servidor NO rechaza por
+        vocabulario: eso exige que la lista de Kepler esté completa, y en una base sin la escalera
+        entera rechazaba unidades buenas (`c8617495d`, revertido).
       */
-      const vocabulario = await vocabularioDeKepler(trx);
-      const deLaLista = (escrita: unknown): string => {
-        const r = unidadDeLaLista(escrita, vocabulario, opciones.map((o) => o.unit));
-        if (r.ok) return r.unidad;
-        if (r.motivo === 'vacia') return '';
-        throw new BadRequestException({
-          ...cuerpoConCodigo(400, 'Bad Request', `«${r.escrita}» no es una unidad de Kepler. Elige una de la lista.`, 'UNIDAD_FUERA_DE_LISTA'),
-          units_available: opciones,
-        });
-      };
-      const pedida = deLaLista(dto.unit);
-      const partes = dto.partes?.length ? dto.partes.map((p) => ({ ...p, unidad: deLaLista(p.unidad) || p.unidad })) : dto.partes;
+      const pedida = rotuloDeKepler(dto.unit) ?? '';
+      const partes = dto.partes?.length ? dto.partes.map((p) => ({ ...p, unidad: rotuloDeKepler(p.unidad) ?? p.unidad })) : dto.partes;
 
       // ── ⛔⛔ `[ICR.M11]` Escanear la CAJA no puede contar piezas en silencio ───────────────
       //
@@ -2436,7 +2428,8 @@ export class InventoryCountService {
       */
       let origenDelFactor: string | null = null;
       const esLaNativa = (u: string | null | undefined) =>
-        !!u && !!nativa?.unit && unidadCanonica(u) === unidadCanonica(nativa.unit);
+        // `[ICR.R1.1]` Los dos lados en el rótulo de Kepler: una nativa «PZ» de la ficha es la «PZA» que llega.
+        !!u && !!nativa?.unit && rotuloDeKepler(unidadCanonica(u)) === rotuloDeKepler(unidadCanonica(nativa.unit));
       if (pedida && !unidadDeclarada && !partes?.length && !esLaNativa(pedida)) {
         const r = await this.factorVerificadoSiSePuede(trx, productId, pedida);
         if (r) {
@@ -4164,12 +4157,9 @@ ${cal.nota}` : cal.nota } : {}),
     unidad: string,
   ): Promise<ResolucionDelFactor | null> {
     if (!productId) return null;
-    const r = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
-    if (r?.rows?.[0]?.hay !== true) {
-      this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
-      return null;
-    }
-    return resolverFactorVerificado(trx, productId, unidad);
+    const r = await factorVerificadoSiHayEscalera(trx, productId, unidad);
+    if (!r) this.logger.warn(`[ICR.Z0.3] NO MEDIDO: sin analytics.v_kepler_unit_ladder no se verifica el factor de ${unidad}; queda el de antes.`);
+    return r;
   }
 
   /**

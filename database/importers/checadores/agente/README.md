@@ -39,7 +39,8 @@ _Lo que sigue es el README original de Mega Talento: explica **por qué** cada p
 |---|---|
 | `index.js` | arranque, config, elige origen, mantenimiento, apagado limpio |
 | `origen-hr.js` | el "trigger" de 30 s contra `hr.attendance_logs` |
-| `reloj.js` | modo `relojes`: stream en vivo + backfill horario sobre UNA sesión |
+| `reloj.js` | modo `relojes`: stream en vivo + backfill horario sobre UNA sesión; el vigía le corrige la hora al reloj (`[RH.26.3]`) |
+| `zk/hora.js` | `[RH.26.3]` la hora del reloj: leerla, decidir si se corrige (más de 2 min) y ponerla; `HR_AGENT_CORREGIR_HORA=0` lo apaga |
 | `descubrir.js` | encuentra un reloj por SERIE cuando el DHCP le movió la IP |
 | `cola.js` | cola local SQLite: un corte de internet no cuesta checadas |
 | `enviar.js` | el único punto que habla con la nube, con backoff |
