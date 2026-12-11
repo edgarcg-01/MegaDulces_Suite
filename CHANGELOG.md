@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Changed — Pagos › Contratos de cargos del banco: lo que ya cobra el banco se confirma sin el PDF (PGP.258 · 2026-12-11 · en código, sin soltar)
+- Pedido de Francisco, validado por Edgar (DCR14): un crédito, arrendamiento, seguro o FONACOT que la Suite propuso a partir de los cargos del banco se confirma aunque no esté su PDF, y su cargo del mes y el del siguiente entran al Calendario. Queda «Sin PDF» en el panel y en Vigentes hasta que se suba.
+- Un contrato dado de alta a mano de esos tipos sigue sin confirmarse sin su PDF, también en la base.
+- Por qué: sin el PDF a la mano, Tesorería no podía confirmar contratos que el banco ya cobraba, sus cargos no estaban en el Calendario y la arrendadora cobró un recargo.
+- Internal: migración `20261211031904` (reescribe `charge_contracts_document_required_ck` con `origin = 'manual'`; sólo afloja; se aplica antes de soltar). `exigeDocumentoParaConfirmar` en `@megadulces/contracts`.
 ### Changed — Dashboard › Venta al detalle: el margen con el costo del día de la venta a bordo (AUD-DAT.43 R1 · 2026-12-11 · en código, sin soltar)
 - El margen se calculaba sobre cerca del 17 % de la venta de ruta: la venta de camionetas llegaba sin costo. Ahora lleva el costo estándar vigente el día en que se vendió (de la sucursal que surte la ruta, por producto y unidad), y la cobertura de los últimos 30 días sube a cerca del 80 %.
 - Cada margen dice qué parte de la venta cubre y de dónde salió el costo: el de arriba, «costo estándar o registrado en X% de la venta» (antes, la venta a bordo sola habría dicho «registrado»); cada tarjeta de canal, «estándar a la fecha de venta», «estándar actual» o «registrado en Wincaja»; y las tablas «Por sucursal madre» y «Ventas por ruta» ganan la columna «Venta con costo disponible».

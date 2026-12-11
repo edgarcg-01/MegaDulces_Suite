@@ -207,11 +207,12 @@ function exigirCuerpo(problemas: readonly string[]): void {
 interface FilaContrato {
   id: string; status: EstadoContratoCargo; kind: TipoContratoCargo; creditor_name: string; cadence: CadenciaContratoCargo;
   day_from: number; day_to: number; starts_on: string | null; ends_on: string | null; document_storage_key: string | null;
+  origin: OrigenContratoCargo;
 }
 
 async function contratoParaCambiar(trx: Knex.Transaction, tenantId: string, id: string): Promise<FilaContrato> {
   const c = await trx('finance.charge_contracts').where({ tenant_id: tenantId, id }).forUpdate()
-    .first('id', 'status', 'kind', 'creditor_name', 'cadence', 'day_from', 'day_to', 'document_storage_key',
+    .first('id', 'status', 'kind', 'creditor_name', 'cadence', 'day_from', 'day_to', 'document_storage_key', 'origin',
       trx.raw(`to_char(starts_on, 'YYYY-MM-DD') AS starts_on`), trx.raw(`to_char(ends_on, 'YYYY-MM-DD') AS ends_on`)) as FilaContrato | undefined;
   if (!c) throw new ErrorDeContrato('no_existe', 'Ese contrato no existe.');
   return c;
@@ -255,6 +256,8 @@ export async function confirmarContrato(
     tipo: cambios.tipo ?? c.kind, acreedor: cambios.acreedor ?? c.creditor_name, cadencia: cambios.cadencia ?? c.cadence,
     dia_desde: cambios.dia_desde ?? c.day_from, dia_hasta: cambios.dia_hasta ?? c.day_to,
     inicio: cambios.inicio !== undefined ? cambios.inicio : c.starts_on, fin: cambios.fin !== undefined ? cambios.fin : c.ends_on,
+    // [PGP.258] DCR14: el PDF frena sólo al alta a mano (el origen no se corrige: lo dice quién lo propuso).
+    origen: c.origin,
     // DCR11: el PDF que ya tiene o el que trae al confirmar.
     tiene_documento: cambios.documento !== undefined ? !!cambios.documento?.storage_key : !!c.document_storage_key,
   };
@@ -456,7 +459,7 @@ export async function leerContratos(trx: Knex.Transaction, tenantId: string): Pr
       evidencia: Array.isArray(c.evidence) ? c.evidence : [],
       renglones: rs,
       faltan_para_confirmar: c.status === 'propuesto' ? problemasParaConfirmar({
-        tipo: c.kind, acreedor: c.creditor_name, cadencia: c.cadence, dia_desde: Number(c.day_from), dia_hasta: Number(c.day_to),
+        tipo: c.kind, origen: c.origin, acreedor: c.creditor_name, cadencia: c.cadence, dia_desde: Number(c.day_from), dia_hasta: Number(c.day_to),
         inicio: c.inicio, fin: c.fin, tiene_documento: c.con_documento,
       }, rs.map((r) => ({ descripcion: r.descripcion, regla_importe: r.regla_importe, importe_fijo: r.importe_fijo, filas_de_tabla: r.tabla.length }))) : [],
       alta: { por: c.created_by, el: iso(c.created_at) },
