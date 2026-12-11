@@ -91,3 +91,46 @@ export async function latirCron(knex: any, l: LatidoCron): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * `[OPS.LAT.1]` **El latido de un job APAGADO a propósito.** Escribe `status = 'off'` con el motivo,
+ * y el tablero lo pinta gris (`veredictoApagado` en db-health). Nunca lanza.
+ *
+ * ⛔ No es un «ok»: no dice que el trabajo esté hecho, dice que está apagado y por qué. Un job que
+ * calla cuando está apagado se ve muerto, y un rojo que no significa nada enseña a ignorar el rojo.
+ * No entra a la bitácora `cron_run_log` (su trigger sólo guarda `ok` y `error`): no es una corrida.
+ */
+export async function latirApagado(
+  knex: any,
+  l: { jobKey: string; label: string; tenantId: string; motivo: string; host?: string },
+): Promise<boolean> {
+  try {
+    await knex('analytics.cron_runs')
+      .insert({
+        tenant_id: l.tenantId, job_key: l.jobKey, label: l.label,
+        last_start: knex.fn.now(), last_finish: knex.fn.now(), status: 'off',
+        rows_affected: 0, duration_ms: 0, note: l.motivo.slice(0, 500), error: null,
+        host: l.host || 'api', updated_at: knex.fn.now(),
+      })
+      .onConflict(['tenant_id', 'job_key'])
+      .merge(['label', 'last_start', 'last_finish', 'status', 'rows_affected',
+        'duration_ms', 'note', 'error', 'host', 'updated_at']);
+    return true;
+  } catch (e) {
+    log.error(`latido "${l.jobKey}" (apagado) NO escrito: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  }
+}
+
+/**
+ * `[OPS.LAT.1]` Al ENCENDER un job que avisa por evento: borra su aviso de «apagado», para que el
+ * tablero lo vea como «declarado y nunca reportó» (`warn`) hasta su primer latido de verdad, y no
+ * siga gris por un aviso viejo. Sólo toca el renglón si dice `off`. Nunca lanza.
+ */
+export async function olvidarApagado(knex: any, l: { jobKey: string; tenantId: string }): Promise<void> {
+  try {
+    await knex('analytics.cron_runs').where({ tenant_id: l.tenantId, job_key: l.jobKey, status: 'off' }).del();
+  } catch (e) {
+    log.warn(`latido "${l.jobKey}": no se pudo borrar el aviso de apagado: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}

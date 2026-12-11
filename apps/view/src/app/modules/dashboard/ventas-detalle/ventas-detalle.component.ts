@@ -2,15 +2,19 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   OnInit,
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterModule, Router } from '@angular/router';
+import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
+import { coincideBusqueda } from '@megadulces/ui-web';
 
 // PrimeNG
 import { SelectModule } from 'primeng/select';
@@ -19,17 +23,14 @@ import { ButtonModule } from 'primeng/button';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { TableModule } from 'primeng/table';
 import { ChartModule } from 'primeng/chart';
-import { TagModule } from 'primeng/tag';
-import { TooltipModule } from 'primeng/tooltip';
-import { SkeletonModule } from 'primeng/skeleton';
-import { IconFieldModule } from 'primeng/iconfield';
-import { InputIconModule } from 'primeng/inputicon';
 import { InputTextModule } from 'primeng/inputtext';
 
 // Shared UI & Services
-import { MetricCardComponent } from '../../../shared/components/metric-card/metric-card.component';
+import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { ThemeService } from '../../../core/services/theme.service';
-import { AuthService } from '../../../core/services/auth.service';
+import type { SalesByRouteTops } from '../../comercial/comercial.service';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 import {
   DetalleHomeService,
   DetalleReport,
@@ -65,11 +66,10 @@ const iso = (d: Date): string =>
  *
  * Primera interfaz del equipo de ventas al detalle (Rutas Directas RD y Preventa Vecinal).
  * Mantiene fielmente el estilo y la filosofía de medición de Piso de Venta (tienda/analisis-semanal):
- *   - Matriz 5 × 2 de KPIs (volumen arriba, precio/eficiencia abajo).
- *   - Descomposición de la venta: tickets, partidas/ticket, $/partida, unidades/ticket, $/unidad, clientes.
+ *   - Venta, tickets y margen con el mismo alcance que su desglose.
  *   - Control único de tiempo con presets instantáneos y selector de rango.
  *   - Desglose por canal (Venta a bordo RD vs Preventa Vecinal).
- *   - Desglose detallado por ruta con chofer, supervisor y cumplimiento.
+ *   - Desglose por ruta, sucursal y canal.
  *   - Tendencia diaria con switch de variable y lectura Pareto de productos TOP.
  */
 @Component({
@@ -78,20 +78,15 @@ const iso = (d: Date): string =>
   imports: [
     CommonModule,
     FormsModule,
-    RouterModule,
     SelectModule,
     DatePickerModule,
     ButtonModule,
     SelectButtonModule,
     TableModule,
     ChartModule,
-    TagModule,
-    TooltipModule,
-    SkeletonModule,
-    IconFieldModule,
-    InputIconModule,
     InputTextModule,
-    MetricCardComponent,
+    MetricStripComponent,
+    LoadStateComponent,
   ],
   templateUrl: './ventas-detalle.component.html',
   styleUrls: ['./ventas-detalle.component.css'],
@@ -100,7 +95,6 @@ const iso = (d: Date): string =>
 export class VentasDetalleComponent implements OnInit {
   private readonly detalleSvc = inject(DetalleHomeService);
   private readonly theme = inject(ThemeService);
-  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -141,19 +135,25 @@ export class VentasDetalleComponent implements OnInit {
   readonly canalFilter = signal<'all' | 'rd' | 'vecinal'>('all');
 
   // Sucursal origen
-  readonly branchOptions = [
+  private readonly catalog = signal<DetalleRouteCatalogItem[]>([]);
+  readonly branchOptions = computed(() => [
     { label: 'Todas las sucursales', value: '' },
-    { label: '10 · Padre Hidalgo (01)', value: '01' },
-    { label: '32 · Morelia Madero (07)', value: '07' },
-    { label: '50 · Canindo (06)', value: '06' },
-    { label: '02 · La Piedad (02)', value: '02' },
-    { label: '08 · Morelia Abastos (08)', value: '08' },
-  ];
+    ...[...new Map(this.catalog().map((r) => [r.warehouse_code, r.warehouse_name]))]
+      .map(([value, label]) => ({ value, label })),
+    { label: 'Sin sucursal asignada', value: 'unassigned' },
+  ]);
   readonly storeFilter = signal<string>('');
 
   // Ruta individual
   readonly routeFilter = signal<string>('');
-  readonly routeCatalog = signal<DetalleRouteCatalogItem[]>([]);
+  readonly routeCatalog = computed(() => [
+    { label: 'Todas las rutas', value: '' },
+    ...this.catalog().filter((r) => {
+      const channel = /^(?:\dV\d|VEC-)/.test(r.route_no) ? 'vecinal' : 'rd';
+      return (!this.storeFilter() || r.warehouse_code === this.storeFilter())
+        && (this.canalFilter() === 'all' || channel === this.canalFilter());
+    }),
+  ]);
 
   // Búsqueda en tablas
   readonly routeSearch = signal<string>('');
@@ -172,17 +172,37 @@ export class VentasDetalleComponent implements OnInit {
 
   // ── Estado de Datos ───────────────────────────────────────────────────
   readonly loading = signal<boolean>(true);
-  readonly error = signal<boolean>(false);
+  readonly error = signal<string | null>(null);
+  readonly catalogError = signal<string | null>(null);
   readonly report = signal<DetalleReport | null>(null);
-  /**
-   * `[AUD-DAT.20]` Las dos tablas pesadas cargan APARTE y después. Su espera es propia: la
-   * pantalla no se bloquea por ellas, pero tampoco se dibujan vacías como si no hubiera venta.
-   */
   readonly topsLoading = signal<boolean>(false);
-  /** Rango (`from|to`) cuyas listas ya están cargadas: evita reconsultar al volver a la pestaña. */
-  readonly topsLoadedFor = signal<string>('');
-  /** Con qué se calcularon esas dos listas (si Wincaja entró en el universo y por qué). */
-  readonly topsFuente = signal<{ incluye_wincaja: boolean; wincaja_ultimo_dia: string | null; motivo: string } | null>(null);
+  readonly topsError = signal<string | null>(null);
+  readonly tops = signal<SalesByRouteTops | null>(null);
+  private reportRequest?: Subscription;
+  private topsRequest?: Subscription;
+  private readonly dailyDetails = viewChild<ElementRef<HTMLDetailsElement>>('dailyDetails');
+
+  readonly metrics = computed<MetricStripItem[]>(() => {
+    const report = this.report();
+    if (!report) return [];
+    const { revenue, tickets, avg_ticket, margin } = report.kpis;
+    return [
+      { label: 'Venta con impuestos', value: revenue.cur ?? '—', format: 'currency2', delta: revenue.delta_pct, drill: report.series.length ? 'daily' : undefined },
+      { label: 'Tickets', value: tickets.cur ?? '—', format: 'number', delta: tickets.delta_pct, sub: 'Documentos de venta', drill: report.series.length ? 'daily' : undefined },
+      { label: 'Ticket promedio', value: avg_ticket.cur ?? '—', format: 'currency2', delta: avg_ticket.delta_pct, sub: 'Con impuestos', drill: report.series.length ? 'daily' : undefined },
+      { label: 'Margen con costo disponible', value: margin.cur ?? '—', format: 'currency2', delta: margin.delta_pct,
+        sub: this.margenSub(report), drill: margin.cur === null ? undefined : 'routes' },
+    ];
+  });
+
+  openMetric(key: string): void {
+    if (key === 'routes') { this.setTab('rutas'); return; }
+    const el = this.dailyDetails()?.nativeElement;
+    if (el) {
+      el.open = true;
+      el.querySelector('summary')?.focus();
+    }
+  }
 
   // Días transcurridos
   readonly days = computed(() => {
@@ -195,53 +215,17 @@ export class VentasDetalleComponent implements OnInit {
   readonly filteredRoutes = computed<DetalleRouteRow[]>(() => {
     const rep = this.report();
     if (!rep) return [];
-    let list = rep.by_route;
-    const q = this.routeSearch().trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (r) =>
-          r.route_code.toLowerCase().includes(q) ||
-          r.name.toLowerCase().includes(q) ||
-          r.warehouse_name.toLowerCase().includes(q) ||
-          (r.chofer_nombre && r.chofer_nombre.toLowerCase().includes(q)) ||
-          (r.supervisor_nombre && r.supervisor_nombre.toLowerCase().includes(q))
-      );
-    }
-    return list;
+    return rep.by_route.filter((r) => coincideBusqueda(this.routeSearch(), r.route_code, r.name, r.warehouse_name));
   });
 
   // Top productos filtrados
   readonly filteredProducts = computed<DetalleTopProduct[]>(() => {
-    const rep = this.report();
-    if (!rep) return [];
-    let list = rep.top_products;
-    const q = this.productSearch().trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (p) =>
-          p.sku.toLowerCase().includes(q) ||
-          p.nombre.toLowerCase().includes(q) ||
-          (p.brand && p.brand.toLowerCase().includes(q))
-      );
-    }
-    return list;
+    return (this.tops()?.top_products ?? []).filter((p) => coincideBusqueda(this.productSearch(), p.sku, p.name));
   });
 
   // Clientes filtrados
   readonly filteredCustomers = computed<DetalleCustomerRow[]>(() => {
-    const rep = this.report();
-    if (!rep) return [];
-    let list = rep.customers;
-    const q = this.clientSearch().trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (c) =>
-          c.cliente_code.toLowerCase().includes(q) ||
-          c.cliente_nombre.toLowerCase().includes(q) ||
-          c.route_code.toLowerCase().includes(q)
-      );
-    }
-    return list;
+    return (this.tops()?.top_clients ?? []).filter((c) => coincideBusqueda(this.clientSearch(), c.code, c.name));
   });
 
   // ── Gráfico de Tendencia Diaria ──────────────────────────────────────
@@ -258,7 +242,7 @@ export class VentasDetalleComponent implements OnInit {
       labels: rep.series.map((s) => s.label),
       datasets: [
         {
-          label: m === 'revenue' ? 'Venta $' : m === 'tickets' ? 'Tickets' : 'Unidades',
+          label: m === 'revenue' ? 'Venta con impuestos' : m === 'tickets' ? 'Tickets' : 'Renglones',
           data: rep.series.map(pick),
           backgroundColor: `color-mix(in srgb, ${color} 70%, transparent)`,
           borderColor: color,
@@ -304,11 +288,13 @@ export class VentasDetalleComponent implements OnInit {
   }
 
   loadCatalog(): void {
+    this.catalogError.set(null);
     this.detalleSvc
       .loadRoutesCatalog()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((routes) => {
-        this.routeCatalog.set([{ label: 'Todas las rutas', value: '' }, ...routes]);
+      .subscribe({
+        next: (routes) => this.catalog.set(routes),
+        error: (err) => this.catalogError.set(motivoHttp(err, 'cargar las sucursales y rutas')),
       });
   }
 
@@ -338,6 +324,7 @@ export class VentasDetalleComponent implements OnInit {
   }
 
   onFilterChange(): void {
+    if (!this.routeCatalog().some((route) => route.value === this.routeFilter())) this.routeFilter.set('');
     this.loadData();
   }
 
@@ -347,75 +334,59 @@ export class VentasDetalleComponent implements OnInit {
     this.ensureTops();
   }
 
+  private queryParams(from = this.from(), to = this.to()) {
+    const route = this.catalog().find((r) => r.value === this.routeFilter());
+    return { from, to, canal: this.canalFilter(), warehouse_code: this.storeFilter() || route?.warehouse_code, route_code: route?.route_code };
+  }
+
   loadData(): void {
-    const f = this.from(), t = this.to();
-    if (!f || !t) return;
-
+    if (!this.from() || !this.to()) return;
+    this.reportRequest?.unsubscribe();
+    this.topsRequest?.unsubscribe();
+    this.report.set(null);
+    this.tops.set(null);
+    this.topsError.set(null);
+    this.topsLoading.set(false);
+    this.error.set(null);
     this.loading.set(true);
-    this.error.set(false);
 
-    this.detalleSvc
-      .getDetalleReport({
-        from: f,
-        to: t,
-        canal: this.canalFilter(),
-        warehouse_code: this.storeFilter() || undefined,
-        route_code: this.routeFilter() || undefined,
-      })
+    this.reportRequest = this.detalleSvc.getDetalleReport(this.queryParams())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (data) => {
-          this.report.set(data);
+        next: (report) => {
+          this.report.set(report);
           this.loading.set(false);
-          // El rango cambió: lo que estuviera cargado ya no corresponde.
-          this.topsLoadedFor.set('');
           this.ensureTops();
         },
         error: (err) => {
-          console.error('[DetalleHome] Error al cargar análisis:', err);
-          this.error.set(true);
+          this.error.set(motivoHttp(err, 'cargar el análisis'));
           this.loading.set(false);
         },
       });
   }
 
-  /**
-   * `[AUD-DAT.20]` — **Top Productos y Top Clientes se piden cuando se MIRAN, no antes.**
-   *
-   * Las dos tablas viven en sus propias pestañas y la pestaña de entrada es «Tráfico», así que
-   * en la carga normal de la pantalla **nadie las está viendo**. Traerlas igual era pagar
-   * 3,941 ms medidos —y el escaneo correspondiente en la base— por dos tablas que la mayoría de
-   * las visitas no abre. Se piden al abrir la pestaña y se recuerdan por rango: volver a la
-   * pestaña no vuelve a consultar; cambiar el rango sí.
-   */
-  private ensureTops(): void {
+  ensureTops(): void {
     const tab = this.activeTab();
-    if (tab !== 'productos' && tab !== 'clientes') return;
-    const f = this.from(), t = this.to();
-    if (!f || !t) return;
-    const clave = `${f}|${t}`;
-    if (this.topsLoadedFor() === clave || this.topsLoading()) return;
+    const report = this.report();
+    if ((tab !== 'productos' && tab !== 'clientes') || !report?.observed || !report.by_route.length
+      || this.tops() || this.topsLoading()) return;
 
+    this.topsError.set(null);
     this.topsLoading.set(true);
-    this.detalleSvc
-      .getTops(f, t)
+    this.topsRequest = this.detalleSvc.getTops(this.queryParams(report.observed.from, report.observed.to))
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (tops) => {
+        next: (data) => {
+          this.tops.set(data);
           this.topsLoading.set(false);
-          // Si el usuario ya cambió el rango, esta respuesta es vieja: se descarta en vez de
-          // pintarse sobre un periodo que no es el suyo.
-          if (this.from() !== f || this.to() !== t) return;
-          const rep = this.report();
-          if (rep) {
-            this.report.set({ ...rep, top_products: tops.top_products, customers: tops.customers });
-          }
-          this.topsFuente.set(tops.fuente);
-          this.topsLoadedFor.set(clave);
         },
-        error: () => this.topsLoading.set(false),
+        error: (err) => {
+          this.topsError.set(motivoHttp(err, 'cargar el listado'));
+          this.topsLoading.set(false);
+        },
       });
   }
+
 
   private computePresetDates(p: PresetKey): { from: string; to: string } | null {
     const now = new Date();
@@ -459,14 +430,15 @@ export class VentasDetalleComponent implements OnInit {
    * COSTO, con su cobertura al lado, para que nadie lo lea como si cubriera el total.
    */
   margenSub(r: DetalleReport): string {
-    const p = r.kpis.margin_pct.cur;
-    if (p == null) return 'el costo no está en la fuente';
-    return `${p.toLocaleString('es-MX', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% de la venta con costo`;
+    if (r.kpis.margin.cur === null) return 'Sin costo disponible';
+    const coverage = this.numDec(r.coverage.cost_coverage_pct);
+    return `Sin impuestos · costo ${r.coverage.includes_standard_cost ? 'estándar o registrado' : 'registrado'} en ${coverage}% de la venta`;
   }
+
 
   goToRouteDetails(r: DetalleRouteRow): void {
     this.router.navigate(['/comercial/ventas-por-ruta'], {
-      queryParams: { route: r.route_code, year: this.to().slice(0, 4) },
+      queryParams: { route: r.route_code, year: this.to().slice(0, 4), from: this.from(), to: this.to() },
     });
   }
 
@@ -480,19 +452,25 @@ export class VentasDetalleComponent implements OnInit {
     return v || fallback;
   }
 
-  money(v: number): string {
-    return (v || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
+  money(v: number | null): string {
+    return v == null ? '—' : v.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
   }
 
-  moneyDec(v: number): string {
-    return (v || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  moneyDec(v: number | null): string {
+    return v == null ? '—' : v.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
-  num(v: number): string {
-    return Math.round(v || 0).toLocaleString('es-MX');
+  num(v: number | null): string {
+    return v == null ? '—' : v.toLocaleString('es-MX');
   }
 
-  numDec(v: number, dec = 1): string {
-    return (v || 0).toLocaleString('es-MX', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  numDec(v: number | null, dec = 1): string {
+    return v == null ? '—' : v.toLocaleString('es-MX', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  quantity(units: number | null, unit: string | null): string {
+    if (units === null || !unit) return '—';
+    const labels: Record<string, string> = { PZA: 'pz', PAQ: 'paq', CJA: 'cj', CAJA: 'cj', KG: 'kg', BTO: 'bto', CUB: 'cub' };
+    return `${this.num(units)} ${labels[unit] ?? unit}`;
   }
 }

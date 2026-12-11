@@ -1,0 +1,361 @@
+<!-- INDICE-AUTO:INICIO -->
+
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_RH_FRENTE_CAH_CAJA_DE_AHORRO.INDICE.md`, que NO se versiona.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Si falta, generalo con `npm run docs:indices`.
+
+<!-- INDICE-AUTO:FIN -->
+# Fase RH · frente CAH — La caja de ahorro sale del Excel
+
+> **Frente de la fase RH**, no una fase nueva. El tablero tiene **14 fases 🔨** y creció **+9 en 30
+> días** (medido 2026-12-10 con `node .claude/skills/pm/tablero.js`): abrir una fase más sería
+> empeorar justo lo que el método quiere frenar. La caja de ahorro **es** RH —se descuenta de la
+> nómina, se le paga a una persona del padrón y la lleva el mismo equipo— y comparte el padrón,
+> `hr.*` y el frente [`NE`](FASE_RH_FRENTE_NE_NOMINA.md). Por eso cuelga de RH y **no agrega fila al
+> roadmap**.
+>
+> ⛔⛔ **Este repositorio es PÚBLICO.** Acá no entran importes de dinero, saldos, sueldos, nombres de
+> personas ni cuentas bancarias. Conteos, porcentajes y la mecánica, sí. Las cifras del fondo y el
+> padrón de ahorradores van al **anexo privado** (`ANEXO_CAH_LEVANTAMIENTO`, fuera del repo), igual
+> que en NE.
+
+```
+OBJETIVO: que el ahorro y los préstamos del personal dejen de llevarse en un libro de Excel que
+          imputa los descuentos en vez de registrarlos, y pasen a un libro con saldo por persona
+          que cuadre contra el banco.
+MÉTRICA:  descuentos semanales REGISTRADOS (con quién, cuándo y contra qué documento), sobre el
+          total de descuentos del ciclo
+          PARTIDA (2026-12-10, sobre el libro de Excel): 0 % — las 50 columnas de semana de las
+               dos rejillas (≈19,400 celdas) no se capturan: una fórmula las da por hechas si la
+               fecha de la semana ya pasó
+          HOY (2026-12-10, con [CAH.0.1] ya en prod): 100 % DEL DATO QUE LLEGA, hasta el 23-oct —
+               149 ahorradores, cada descuento con su recibo, su semana y su importe, y el
+               conjunto cuadrando contra el pasivo contable con razón 1.0033 (§1.3)
+          ⚠️ LO QUE FALTA NO ES CAPTURA, ES INGESTA: el desglose no se sincroniza desde el
+               30-oct (hecho 30), así que las últimas ~6 semanas del ciclo no están. La métrica
+               no se declara cumplida hasta que la ingesta se reanude.
+          META: 100 % del ciclo, con el saldo de cada persona recorrible hasta su documento
+          ⭐ CÓMO (corregido el 2026-12-10, §1.2): el descuento NO hay que capturarlo. Ya está
+               registrado en el recibo de nómina, con concepto e importe por persona; lo que
+               faltaba era publicarlo por vista. La métrica se cumple DERIVANDO, no tecleando.
+
+          2ª métrica (ya medible en prod hoy, y es la que vale dinero):
+          dispersiones de caja de ahorro bien CLASIFICADAS en el banco
+          PARTIDA (2026-12-10, pg-prod sólo lectura, clúster 7688376744939610156): 35 % —
+               34 movimientos de 2026 dicen «caja de ahorro» y sólo 12 están en la categoría
+               `caja_ahorro`; 21 están como `nomina` y 1 como `cobranza`
+          HOY (2026-12-10, después de aplicar la migración, leído del mismo clúster):
+               ✅ 100 % — los 34 están en `caja_ahorro`, 22 de ellos con
+               `category_reason = 'CAH.0.0…'`, y 0 movimientos cayeron en `caja_ahorro` sin
+               decirlo su concepto (control de falso positivo)
+          META: alcanzada; la sostiene la regla `priority 56` con su prueba negativa
+CAPA TOPE: C0 (no se sube de capa hasta que el ahorrador tenga llave y el saldo de arranque tenga
+           testigo)
+ÁREA:      RH
+DUEÑO:     <por asignar — PM>
+ESTADO:    🔨 (R0 ✅ en prod; el resto del frente espera las decisiones D1…D7 y el padrón)
+```
+
+---
+
+## 0. Ficha — antes de la primera línea de código
+
+| | |
+|---|---|
+| **Acto** | Registrar el ahorro, el préstamo y la entrega de cada ahorrador en un libro con saldo propio que cuadre contra el banco. |
+| **Quién** | **RH** da de alta, cambia la cuota y da de baja (oficina, escritorio) · **Tesorería** aplica la semana y paga la entrega (oficina) · **Contabilidad** registra el pasivo · **el ahorrador** consulta su estado de cuenta (teléfono, sin capacitación). Cuántas personas por papel: **NO MEDIDO** (D4). |
+| **Cuándo** | El ciclo corre de enero a diciembre, en 50 semanas de viernes a viernes. **La única ventana limpia de arranque es la semana 1 del ciclo**: entrar a mitad obliga a cargar saldos de arranque persona por persona. |
+| **Tamaño** | **Grande** por §A.5: toca más de un módulo (RH, Finanzas, Contabilidad), escribe dinero, lo usa gente fuera del equipo, es irreversible para el ahorrador y necesita migración de saldos. → ficha firmada antes de código. |
+| **Datos** | El descuento **no existe hoy como dato**: se imputa. La fuente real futura es la nómina (frente NE, hoy en Access). Testigos externos: el **estado de cuenta del banco** (lo que se dispersó y lo que se depositó) y el **pasivo contable** de caja de ahorro en ContPAQi. |
+| **Heredado** | `cashbook` (libro de partida doble, LE.1): ya tiene cuentas con `holder_kind='empleado'`, asientos con consecutivo sin huecos y cadena de hashes, idempotencia por evento y autorización a cuatro ojos · `hr.*` y el padrón de NE · `finance.bank_*` y las reglas de clasificación de CB · el armador contable de CP8. |
+| **Decisiones** | D1–D7 de §5. Lo que este frente **no** puede resolver solo: la llave del ahorrador (la debe NE/RH) y la regla de interés (la debe Dirección). |
+| **Rebanadas** | R1 saldo y libro · R2 descuento semanal · R3 préstamo · R4 entrega de fin de ciclo · R5 estado de cuenta del ahorrador. |
+| **Pruebas** | Un ciclo completo simulado en copia con el padrón real y una semana de descuentos; reverso de una semana aplicada; una baja a mitad de ciclo; un préstamo que se salda antes de tiempo. Simulacro con RH **antes** del arranque del ciclo. |
+| **Firma de Edgar** | **pendiente** |
+
+---
+
+## 1. Qué problema resuelve
+
+El libro vigente es un `.xlsx` de 5 hojas (`DESCUENTO`, `PRESTAMO`, `RETIRO`, `ESTADO DE MOV`,
+`ENTREGA`) con ~30,300 celdas con fórmula. **Medido el 2026-12-10 leyendo el XML del archivo**, no
+estimado:
+
+| # | Hecho | Qué significa |
+|---|---|---|
+| 1 | Las **50 columnas de semana** de las dos rejillas son `IF(fecha_de_corte >= fecha_de_la_semana, cuota, 0)` | **El descuento no se registra: se supone.** Una incapacidad, una baja, una semana sin saldo o un descuento parcial son invisibles por construcción |
+| 2 | **7 fórmulas clave apuntan a columnas con 0 celdas con dato** (interés por persona, % de participación, % de interés del préstamo, cantidad entregada, saldo bancario acumulado, ingresos y egresos por semana) | Interés 0, saldo que no acumula y resumen semanal en ceros **en cuanto el archivo recalcule**. Hoy la pantalla muestra el valor en caché de cuando las fórmulas apuntaban bien |
+| 3 | **91 de 240 rótulos** del archivo no los muestra ninguna celda; varias cabeceras guardan el índice del texto en vez del texto | Se perdieron en pantalla conceptos del negocio: tasa anual/semestral/mensual/semanal/diaria, disponible, diferencia, aval activo, inactivo por incapacidad |
+| 4 | La columna rotulada **SUCURSAL** del padrón contiene 154 fórmulas de importe, y las otras cuatro hojas leen la sucursal de ahí | Un rótulo que dice algo distinto de lo que muestra, propagado a todo el libro (ley 12) |
+| 5 | **0 validaciones, 0 protecciones de hoja** en las 5 hojas; el estatus se compara contra el texto literal `"SI AHORRA"` | Un acento o un espacio pone el ahorro activo de una persona en cero, sin aviso |
+| 6 | **0 registros de quién y cuándo**: ningún abono tiene folio, fecha de captura ni autor; cancelar es borrar el renglón | Ley 3: lo asentado no se edita ni se borra. Hoy sí |
+| 7 | Las capacidades no concuerdan entre hojas (`$B$4:$B$200`, `$B$4:$B$158`, `$A$5:$A$163`, `A2:A1000`, `O2:P4461` para los mismos datos) | A partir de cierta persona, existe para unas hojas y no para otras, en silencio |
+
+### 1.1 Lo que el banco ya sabe — y lo que no (pg-prod, sólo lectura, 2026-12-10)
+
+Medido con `database/scripts/medir-caja-de-ahorro.js` sobre el clúster `7688376744939610156`, con
+el estado de cuenta de 2026 cargado completo (68,910 movimientos, 1-ene → 10-dic). Sin importes,
+porque el repo es público; están en el chat de la sesión y en el anexo privado.
+
+| # | Hecho medido | Qué significa |
+|---|---|---|
+| 8 | **34 movimientos de 2026 dicen «caja de ahorro», y los 34 son SALIDAS. Entradas: 0** | El banco ve salir el dinero y **nunca verlo entrar** — el ahorro entra por descuento de nómina. El único registro del ingreso es el Excel, que lo imputa. **No hay testigo externo del lado que entra** |
+| 9 | **Sólo 12 de los 34 (35 %) están en la categoría `caja_ahorro`**; 21 quedaron como `nomina` y 1 como `cobranza` | La caja de ahorro carga a un **pasivo** y la nómina no: el 65 % del dinero se está contabilizando por la cuenta equivocada (ley 12 y CP8) |
+| 10 | Los 12 bien clasificados son de **enero a junio**; los 21 mal clasificados, de **abril a octubre** | La regla de clasificación existe (hay 1 regla que nombra el concepto) y **dejó de atrapar**. Nadie se enteró |
+| 11 | Las dispersiones son **semanales y llevan el número de semana en el concepto** (`N4`, `N10`, `NOM 43`…), y cubren **30 semanas distintas**, del 12-ene al 30-oct | Hay un testigo externo semanal, con llave natural: **la semana**. Es exactamente lo que el libro necesita para cuadrar (ley 4) |
+| 12 | Nada después del **30-oct**: faltan las últimas ~6 semanas del ciclo, y ~20 semanas del ciclo no aparecen en el banco | **NO MEDIDO** si no se dispersaron, si salieron por otra cuenta o si el concepto cambió de texto. Es el primer item de C0 |
+| 13 | `cashbook` está **vivo en prod**: 44 cuentas y 1,031 asientos (15-oct → 10-dic), ya con cuentas por **sucursal** y por **ruta**, y el `CHECK` de la tabla **ya admite `holder_kind='empleado'`** | El libro que este frente necesita no hay que construirlo ni modificarlo: hay que **usarlo** |
+| 14 | `hr.employees`, `hr.person_aliases` y `hr.payroll_periods` están en **0 filas**; el padrón que sí existe es `hr.person_site_profiles` (387 personas, 186 activas) y `identity.users` (1,299) | La llave del ahorrador **todavía no existe en `hr`**. Era el bloqueo que se daba por insalvable — hasta el hecho 20 |
+
+### 1.2 Lo que apareció al buscar el testigo del saldo (pg-prod, sólo lectura, 2026-12-10)
+
+> Esta tanda se midió para contestar una sola pregunta: **¿existe en algún sistema el saldo por
+> persona, o sólo en el Excel?** La respuesta cambió el orden del frente, así que va entera.
+
+| # | Hecho medido | Por qué importa |
+|---|---|---|
+| 15 | ContPAQi tiene **4 cuentas contables afectables** de caja de ahorro: el pasivo `CAJA DE AHORRO EMPLEADOS` (SAT 205.02), la cuenta bancaria del fondo (102.01) y dos de préstamo (107.05 y 205.02) | El circuito **sí está contabilizado**, y con la estructura correcta: pasivo para lo que se le debe a la gente, activo para lo prestado |
+| 16 | El libro mayor del pasivo cubre **107 meses** (2018-01 → 2026-12) sin huecos | Hay serie histórica completa para contrastar cualquier saldo de arranque que RH entregue |
+| 17 | ⛔ **El pasivo NO acumula: de marzo a noviembre de 2026, cargos = abonos al peso, todos los meses.** Y su `saldo_ini` es **por EJERCICIO**, no por mes (un valor por año, constante en los doce; cambia de año a año) | **El pasivo contable mide el FLUJO, no el fondo.** Lo que entra sale el mismo mes. Descarta la opción (b) de D7 como árbitro del saldo: no se puede cuadrar un acumulado contra una cuenta que se salda sola |
+| 18 | ⛔ **La contabilidad no sabe de quién es cada peso**: 36–50 líneas de póliza **por mes** para ~188 personas; `referencia` viene vacía en 918 de 927 líneas de 2025-2026 y `concepto` en **927 de 927** | El detalle por persona **no está en la contabilidad**. Las líneas son totales por póliza de nómina |
+| 19 | El fondo **se salda cada año**: los saldos iniciales de ejercicio son residuos de cuatro cifras frente a un flujo anual de siete, y en **diciembre de 2026 ya se están registrando las entregas** | Confirma que el ciclo es **anual y cierra en diciembre**. Es el dato que le pone fecha a D6: la ventana para arrancar en la Suite es el ciclo nuevo |
+| 20 | ⭐⭐ **El descuento por persona SÍ existe en prod**: `contpaqi_nom.add_nomina_detalle`, **2,060,165 filas** con `clave`, `concepto` e `importe` por línea de recibo, unida a `add_nomina` (288,424 recibos) que trae `numempleadorec` y las fechas del periodo | **R1 deja de estar bloqueado.** El saldo por persona no hay que capturarlo ni cargarlo del Excel: se **deriva** del recibo de nómina, que es el documento donde el descuento realmente ocurre (ley 1) |
+| 21 | El padrón de nómina existe y está publicado: `contpaqi_ods.v_nomina_empleado`, **1,741 personas**, de ellas **188 en estado `A`** — contra **186 activas** en el padrón de asistencia | La llave del ahorrador es `employee_code`. No hay que esperar a que `hr.employees` se llene, y los dos padrones coinciden en orden de magnitud (⚠️ que calcen **persona por persona** está **NO MEDIDO**) |
+| 22 | ⚠️ Lo que falta no es el dato sino **la vista**: las únicas dos vistas publicadas (`v_nomina_empleado`, `v_nomina_pago_periodo`) exponen el total de deducciones, **nunca el desglose por concepto**; y la cuenta de sólo lectura **no puede leer `contpaqi_nom.*`** (los 129 objetos dan `leer=NO`) | Es exactamente el trabajo que la ley 1 manda: publicar por vista, sin importer. Es `[CAH.0.1]` |
+| 23 | ⛔ Las PK del ODS de nómina incluyen `_repo` (`add_nomina (guiddocument, _repo)`), o sea que trae **más de un repositorio de ContPAQi** — y las dos vistas hermanas **no lo exponen** | Unir sólo por el guid **duplicaría** cada recibo presente en dos repos. Y que las vistas hermanas estén mezclando empresas queda **NO MEDIDO**: desde ellas no se puede ver |
+| 24 | ⚠️ `add_nomina_detalle` pesa **590 MB** y **no tiene índice por `guiddocument`** (su PK es `(iddetalle, _repo)`) | Recorrer el desglose entero es un seq scan. El índice que lo arregla es un `CREATE INDEX CONCURRENTLY` sobre 590 MB: no entra en una migración (skill `entrega` §5), va aparte y fuera de horario hábil |
+
+### 1.3 Lo que se midió **con la vista ya aplicada en prod** (2026-12-10)
+
+| # | Hecho medido | Por qué importa |
+|---|---|---|
+| 25 | ⭐⭐ **La caja de ahorro tiene código propio en el recibo**: `056 Caja de ahorro` (141,553 líneas, 611 personas, 2017→2026) y `057 Préstamo caja de ahorro` (51,108 líneas, 391 personas) | El ahorro y el préstamo **ya vienen separados en el documento**. No hay que inferir nada: el concepto los distingue, con código estable desde 2017 |
+| 26 | ⭐⭐ **El saldo por persona se recorre hoy**: en 2026 hay **149 ahorradores** con descuento `056`, con su fecha y su importe por semana | Es la métrica del frente, cumplida por derivación. Ya se puede decir cuánto lleva ahorrado cada persona y contra qué línea de qué recibo |
+| 27 | ⭐⭐ **CUADRE DE TRES VÍAS, CERRADO**: la suma de los descuentos `056` de un repositorio contra los **abonos del pasivo contable** del mismo periodo (ene–oct 2026) da **razón 1.0033** — 0.33 % de diferencia | El testigo es **independiente**: sale de la contabilidad, no de la nómina. Ley 4 cumplida: la suma, el documento de cada persona y un testigo externo |
+| 28 | ⛔⛔ **El ODS trae TRES repositorios y sumar sin filtrarlos DUPLICA**: `12677b5d` y `1c7bf869` traen **las mismas 149 personas** con importes casi iguales (149 de 149 difieren menos de $2,000; promedio de diferencia, tres cifras), y `d112b0ed` está congelado en nov-2025. Sumar los dos vivos da **razón 2.64** contra el testigo; filtrar uno da **1.0033** | ⭐ **Afinado el mismo día por §1.4 (hechos 32–34)**: sí son **dos bases de empresa distintas** —no comparten ni un `guiddocument`— pero con **los mismos recibos re-llaveados**, y la tercera es copia congelada de una de ellas. ⛔ **Toda suma sobre esta vista filtra por `source_repo` o miente por el doble.** `12677b5d` es el que cuadra |
+| 29 | ⛔⛔ **Las dos vistas hermanas no exponen `_repo`** (`v_nomina_empleado`, `v_nomina_pago_periodo`), así que **suman los tres repositorios sin que se pueda ver** | Cualquier importe sacado de `v_nomina_pago_periodo` está inflado y **no hay forma de notarlo desde la vista**. Es un defecto que excede este frente: queda declarado acá y va a `AUDITORIA_BASE_INICIAL.md` |
+| 30 | ⛔⛔ **La sincronización del desglose está DETENIDA desde el 30-oct-2026**: las **2,217,735** filas tienen el **mismo** `_synced_at`, y el último pago con desglose es del **23-oct**. La cabecera, en cambio, llega al **4-dic**: hay **1,278 recibos sin desglose** | 41 días sin sincronizar. ⚠️ **Y el banco se corta el mismo día** (hecho 12, nada después del 30-oct): dos fuentes distintas, la misma fecha. Ya no parece casualidad — apunta a la ingesta, no al negocio |
+| 31 | ⚠️ Mi primer cuadre dio **163 % de diferencia** porque el filtro `concept ~* 'CAJA DE AHORRO'` **también atrapa «Préstamo caja de ahorro»**, y porque sumaba los dos repositorios | Queda escrito como lección, no como anécdota: es el mismo modo de fallar que `[CAH.0.0]` —el texto parecido no es el mismo concepto—, y lo destapó el testigo externo, no la lectura del SQL |
+
+### 1.4 Qué son los tres repositorios, y cuál manda (`[CAH.0.1c]`, pg-prod sólo lectura, 2026-12-10)
+
+| # | Hecho medido | Por qué importa |
+|---|---|---|
+| 32 | ⭐⭐ **Son copias, probado por llave y no por parecido**: de los **5,112** pares (persona, fecha de pago) con descuento `056` en 2026, **5,108 están en los dos repositorios vivos** y **4,986** con el importe **idéntico**. Sólo 4 pares existen en uno solo | Cierra la duda de si eran dos nóminas distintas (dos razones sociales pagando a la misma gente). No lo son: **es el mismo recibo, dos veces** |
+| 33 | ⛔⛔ **`12677b5d` y `1c7bf869` no comparten NI UN `guiddocument`** (92,068 y 103,064 documentos, intersección **0**), mientras que los **92,014** de `d112b0ed` son **exactamente los mismos** que los de `1c7bf869` | Son **dos bases de empresa de ContPAQi** con los mismos recibos re-llaveados, más una **copia congelada** (último pago 2025-11-07). Por eso deduplicar por `guiddocument` **no sirve**: hay que elegir repositorio |
+| 34 | **Cobertura**: los dos vivos llegan al 2026-10-23; `12677b5d` arranca el **2017-12-29** (212 documentos en 2017) y `1c7bf869` el **2017-01-06** (11,277). En 2026, `12677b5d` trae **9,490** documentos contra **9,296** | El vigente es el **más completo en lo reciente** y el **más pobre en 2017**. ⛔ Antes del 2017-12-29 el dato por esta vía **no existe**: se declara NO MEDIDO, no se rellena con la otra empresa |
+| 35 | ⚠️ **Diferencia medida y NO explicada**: entre los dos repositorios vivos hay **2.3 %** de diferencia en el ahorro de 2026 — 122 pares con importe distinto y 194 documentos de más en `12677b5d` | Es lo que separa el **1.0033** del **0.9807** contra el mismo testigo. Ninguno de los dos cuadra exacto: queda anotado para que nadie lo descubra dos veces |
+| 36 | ⛔⛔ **`VERDAD_ABSOLUTA` §40.8 midió bien y concluyó mal**: decía que ContPAQi «dejó de guardar cada pago tres veces el 2026-10-30». Los **tres** repositorios tienen el mismo `_synced_at` —**2026-10-30**— y la cabecera de **uno** siguió llegando hasta el 4-dic | La triplicación **no se cortó: se cortó la ingesta de las copias**. Creer lo contrario lleva a sumar el dato nuevo tal cual, y en cuanto la ingesta se repare vuelve el doble. Corregido en `VERDAD_ABSOLUTA` §40.8b |
+
+⚠️ **NO MEDIDO, declarado:** cuál de los tres alimenta la cabecera después del 2026-10-30. Las
+vistas hermanas no exponen `_repo` (hecho 29), así que no se puede saber sin exponer la columna.
+
+---
+
+**Y ya no es un problema sólo de RH: el dinero de la caja de ahorro ya cruza la Suite y descuadra.**
+Medido antes, por otras sesiones, y citado acá sin importes (están en los docs internos):
+
+- **Caja General**: un paquete de caja de ahorro contado en un arqueo *se fue sin registro* y es la
+  mayor parte de la diferencia de un corte (`FASE_CGS_SUPERVISION_DE_CAJA.md`, CGS.51, 2026-10-22).
+- **Contabilidad**: ese mismo dinero entró clasificado como «115 ABONO A CLIENTES»
+  (`FASE_CGS…`, CGS.43), cuando la caja de ahorro **carga a un pasivo** y el armador de CP8 hoy
+  sólo acepta gasto `52*` y la rechazaría (`FASE_CP8_ATERRIZAJE.md` §Los demás egresos).
+- **Bancos**: en el libro de bancos que se está retirando, la caja de ahorro comparte código con la
+  compra de vehículos y los pagos a personas (`FASE_CB_CONCILIACION_BANCARIA.md` §0, ADR sobre el
+  workbook de bancos).
+- **`VERDAD_ABSOLUTA.md`**: el renglón de caja de ahorro de matriz 00 figura **«sin testigo de
+  origen»**.
+
+> **La conclusión, dicha como conclusión:** la caja de ahorro es hoy el único dinero de la empresa
+> que **se mueve por tres sistemas y no tiene libro propio en ninguno**. No es un Excel que molesta:
+> es un pasivo con el personal cuyo saldo por persona no se puede recorrer hasta su documento.
+>
+> ⭐⭐ **Corregido el mismo día, por la tanda §1.2:** «no se puede recorrer» describía dónde se
+> había buscado, no lo que hay. **El documento existe**: es el recibo de nómina, y su desglose por
+> concepto está en prod con 2 M de líneas (hecho 20). Lo que falta es publicarlo por vista. El
+> frente no arranca cargando saldos de un Excel en blanco: arranca **derivando** el saldo del
+> documento donde el descuento realmente ocurrió.
+
+---
+
+### 1.5 Dónde cabe el ahorro en `cashbook` (`[CAH.0.3]`, pg-prod sólo lectura, 2026-12-10)
+
+| # | Hecho medido |
+|---|---|
+| 37 | `cashbook` tiene **44 cuentas** en prod, de clases `fisica`, `por_rendir`, `puente`, `sistema`, `transito` y `contrapartida`, con titular `ninguno`, `sucursal` o `ruta`. **Ninguna con `holder_kind` de empleado**: la fábrica `CUENTA.custodia`, que ya existe en el contrato y lo usa, **nunca se ejerció en prod** |
+| 38 | La restricción, leída del catálogo: `cashbook_cuenta_fisica_no_negativa` obliga a que una cuenta de clase `fisica`, `custodia` o `transito` **no admita saldo negativo**, y `cashbook_saldo_no_negativo` lo vuelve a exigir sobre el saldo. ⭐ Eso confirma el hallazgo con el que se abrió el item: **el ahorro y el préstamo no caben en la misma cuenta** |
+| 39 | `holder_kind` es **`text` sin enumeración ni `CHECK` de valores** (sólo `cashbook_cuenta_titular`, que exige que el titular esté puesto si y sólo si la clase de titular no es «ninguno»). El valor «empleado» es admisible **sin migración** |
+| 40 | **No hay endpoint para crear una cuenta.** El patrón de la casa es abrirla **cuando la regla la necesita**, con `cashbook.open_account(jsonb)`, desde la forma que publica el contrato (`CUENTA.*`). Las fijas viven en `CUENTAS_FIJAS`; las de ruta y las de custodia nacen solas |
+| 41 | El universo no es el padrón: **149 ahorradores en 2026**, pero sólo **102** con descuento en octubre, **28** dejaron de aparecer antes de julio y **88 de los 149** siguen activos en el padrón de nómina. Los códigos de los 149 pasan el `CHECK` de forma del código de cuenta y **ninguno choca** con las 44 cuentas vivas |
+| 42 | ⛔ **Una cuenta de `cashbook` es INMUTABLE**: no se corrige ni se borra, ni como `postgres`. Lo único que se le puede hacer es cerrarla |
+
+> **La decisión que sale de 41 + 42, y que no es de Edgar:** **no se siembra nada.** Una migración
+> que abriera las 149 cuentas dejaría **61 cuentas inmutables de personas que ya no trabajan acá**,
+> y lo haría antes de que exista el acto que las usa. Las cuentas **nacen en el alta** (`CAH.1.1`),
+> una por persona, cuando el acto la necesita — que es como ya nacen las de ruta y las de custodia.
+> Lo que este item entrega es **la forma**, no las filas.
+
+---
+
+## 2. Qué NO incluye
+
+- **No construye un libro nuevo.** El libro es `cashbook` (ley 9: se busca antes de crear otra
+  pieza). Si `cashbook` no sirviera para esto, es una decisión escrita, no una tabla nueva.
+- **No mueve la nómina.** Eso es el frente NE. Este frente consume el descuento; no lo calcula.
+- **No escribe en Kepler ni en ContPAQi.** La póliza del pasivo la arma CP8 cuando el libro exista.
+- **No reemplaza el Excel a mitad de ciclo** salvo que D6 lo decida con su carga de saldos.
+- **No toca CORS, credenciales ni el `.env`** (regla del repo).
+- **No incluye préstamos a terceros ni avales fuera del padrón**: el libro vigente menciona «AVAL
+  ACTIVO» y no se midió qué es (D5).
+
+---
+
+## 3. El universo y el trabajo
+
+| | |
+|---|---|
+| **Universo** | El molde del libro admite **155 ahorradores, 196 préstamos, 50 semanas, 999 movimientos de banco**: ésa es la capacidad del formato, **no** el padrón |
+| **Trabajo** | Cuántas personas ahorran de verdad y cuántos préstamos vivos hay: **NO MEDIDO** — el archivo entregado es la plantilla en blanco (todas las celdas de dato en 0 y `#DIV/0!`). Se mide con el libro del ciclo vivo, que **todavía no se entregó**. Lo que **sí** está medido es el lado del banco: **34 dispersiones en 30 semanas de 2026** (§1.1), que acotan el fondo por abajo |
+| **Lo que se puede arreglar hoy, sin esperar nada** | La clasificación bancaria: **22 movimientos de 34** están en la categoría equivocada. No necesita padrón, ni libro, ni decisión de negocio |
+
+---
+
+## 4. Lo que creíamos y cayó
+
+| # | Lo que se decía | Lo que se midió (2026-12-10) |
+|---|---|---|
+| 1 | «Es un Excel de RH, aparte del sistema» | Su dinero ya aparece en Caja General, en bancos y en contabilidad, y ahí descuadra |
+| 2 | «El libro lleva el registro de los descuentos» | No los lleva: los deduce de la fecha. 0 % registrado |
+| 3 | «Está funcionando» | Funciona **en caché**. Las fórmulas y los valores guardados ya no dicen lo mismo: hay 7 que apuntan a columnas vacías |
+| 4 | «Hay que programar un libro de ahorro» | El libro ya existe **y está vivo** en prod: `cashbook`, 1,031 asientos desde el 15-oct, y su `CHECK` ya admite cuentas con titular **empleado** |
+| 5 | «El banco no sabe nada de esto» | Sabe de las salidas: 34 movimientos en 30 semanas de 2026, con el número de semana en el concepto. Lo que **no** tiene es una sola entrada |
+| 6 | «La categoría `caja_ahorro` lo resuelve» | Existe desde CB, y hoy atrapa el 35 %. Una categoría sin compuerta no es una garantía |
+
+---
+
+## 5. Decisiones a firmar
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D1** | **De dónde sale el descuento semanal** | (a) de la nómina, cuando NE la mude del Access · (b) una captura semanal en la Suite, hecha por RH, mientras NE llega · (c) de una carga desde el libro actual | **(b)**. NE está ⬜ con capa tope C0 y `hr.employees` en 0 filas: amarrar la caja de ahorro a NE es amarrarla a algo sin fecha. Con (b) el libro nace registrado desde la semana 1 y, cuando NE llegue, el descuento pasa a venir de la nómina **sin cambiar el libro** |
+| **D2** | **Dónde vive el saldo de cada ahorrador** | (a) una cuenta por ahorrador en `cashbook` (`class='custodia'`, `holder_kind='empleado'`) · (b) tablas propias en `hr.*` | **(a)**. Trae gratis lo que el Excel no tiene: consecutivo sin huecos, cadena de hashes, autorización a cuatro ojos, idempotencia por evento y la prohibición de editar lo asentado. 155 cuentas × 50 semanas son ~7,750 asientos al año: irrelevante para el candado por tenant |
+| **D3** | **La regla de interés y los plazos** | El libro vigente trae plazos de 10/15/20/25 semanas con tasas distintas y un «interés proporcional» por persona — **y las fórmulas que los aplican apuntan a celdas vacías**, así que lo vigente no se puede leer del archivo | **Edgar/Dirección las dicta por escrito**, y entran como dato con vigencia (ley 5), nunca como número en el código. Sin esto, R4 (la entrega) no se puede construir |
+| **D4** | **Quién hace cada acto** | — | Decisión de Edgar: quién da de alta, quién autoriza un préstamo, quién aplica la semana y quién paga. El permiso es una llave por acto (ley 8) y el módulo no se entrega hasta que esté repartido en prod |
+| **D5** | **Qué es un «aval»** y qué pasa con el ahorro de quien se da de baja a mitad de ciclo | — | Que RH lo describa en una frase cada uno; hoy el libro los nombra y no los define |
+| **D6** | **Cuándo arranca** | (a) con el ciclo nuevo, desde la semana 1 · (b) a mitad de ciclo, cargando saldos | **(a)**, y ahora con fecha: el hecho 19 muestra que **el ciclo cierra en diciembre y las entregas de 2026 ya se están registrando**, así que la ventana es **enero**. ⭐ Y la objeción que hacía cara la opción (b) **se cayó**: con `[CAH.0.1]` publicada no hay que cargar saldos a mano ni pedirle el Excel a nadie — el saldo de cualquier corte se **deriva** de los recibos. Si Edgar prefiere (b), ya es viable; (a) sigue siendo más limpio porque arranca en cero |
+| **D7** | **Contra qué se cuadra** (sin árbitro no hay código) | (a) el estado de cuenta del banco · (b) el pasivo contable de ContPAQi · (c) los dos | ⭐⭐ **Reescrita el 2026-12-10 con la medición en la mano**, porque la primera redacción ofrecía una opción que no existe. Los tres controles de la ley 4 quedan así: **la suma** = los asientos del libro en `cashbook`; **el documento de cada persona** = su línea de recibo en `[CAH.0.1]`, que es donde el descuento ocurre; **el testigo externo** = las dos cosas a la vez, cada una para lo suyo — el **banco** arbitra lo que SALE (dispersiones y entregas, ya clasificadas por `[CAH.0.0]`) y el **pasivo contable** arbitra el FLUJO del mes, nunca el acumulado (hecho 17: se salda solo). ⛔ **Ninguno de los dos puede arbitrar el saldo del fondo**: eso lo arbitra la suma de los recibos. Lo que Edgar firma ya no es «contra qué», sino **quién manda cuando el recibo y el banco difieren** |
+| **D8** | **Cuál repositorio del ODS de nómina es el oficial** (nuevo, 2026-12-10) | (a) `12677b5d` · (b) `1c7bf869` · (c) preguntarle a Contabilidad cuál empresa de ContPAQi es la viva | **(a) `12677b5d`**, por tres razones medidas: cuadra **1.0033** contra el testigo contable (el otro da 0.9807), trae **más documentos en 2026** (9,490 contra 9,296) y la contabilidad que sirve de testigo es de **una sola empresa**. ⛔ Su límite: arranca el **2017-12-29**; antes de esa fecha el dato se declara NO MEDIDO. ⚠️ Y el **2.3 %** que separa a los dos (hecho 35) sigue sin explicación: (c) la cerraría de verdad y cuesta una pregunta |
+
+---
+
+## 6. El orden
+
+| orden | rebanada | por qué va ahí |
+|---|---|---|
+| 0 | ✅ **R0 · Que el banco lo llame por su nombre** (C0, esfuerzo S) — **en prod el 2026-12-10** | 22 de 34 movimientos estaban en la categoría equivocada y eso mandaba el 65 % del dinero a la cuenta contable que no es. **No dependía de ninguna decisión ni del padrón**: se arregló la regla, se reclasificó lo de 2026 y quedó con prueba negativa. Era el pedazo chico que se llevaba la mayor parte del dinero (criterios §1) |
+| 1 | **R1 · El saldo y el libro** (C0) — 🔨 **arrancada el 2026-12-10** | Se creía que era *«lo único que hoy no existe en ningún sistema»*. **Medido, era falso**: el descuento por persona está en los recibos de nómina (hecho 20) y lo que faltaba era publicarlo por vista. R1 arranca por ahí (`[CAH.0.1]`), y el saldo deja de ser algo que alguien captura para ser algo que se **deriva** del documento |
+| 2 | **R2 · El descuento semanal** (C1→C3) | Es el acto que ocurre 50 veces al año; convierte el 0 % de la métrica en 100 % |
+| 3 | **R3 · El préstamo** (C1→C3) | Depende del saldo (R1) y de la tasa (D3) |
+| 4 | **R4 · La entrega de fin de ciclo** (C1→C3) | Una vez al año, pero es cuando el dinero sale: no se construye antes de que R1 cuadre contra el banco |
+| 5 | **R5 · El estado de cuenta del ahorrador** (C3) | Lo que vuelve innecesario preguntarle a RH. Va al final porque sólo tiene sentido si lo de abajo es verdad |
+
+---
+
+## 7. Las capas
+
+### C0 · Dato
+| # | Item | Estado | Verificado contra |
+|---|---|---|---|
+| CAH.0.0 | **R0 · La regla que clasifica**: que un movimiento cuyo concepto diga «caja de ahorro» no pueda quedar en `nomina`, y reclasificar los 22 de 2026 que hoy lo están. Con **prueba negativa** | ✅ **PROD (2026-12-10)** — migración `20261210132729_bank_rules_caja_de_ahorro.js` aplicada con `aplicar-migracion.sh`, lote `1398`, 0.8 s; regla por concepto en `priority 56`, arriba de cobranza (61/70) y nómina (90). Candado `bank-classify-caja-ahorro.spec.ts` (17 casos con los conceptos reales de prod, 5 negativas, **17/17 en verde**; mutación a `priority 145` verificada **en rojo**: 4 casos caen). ⭐ El motor lee las reglas **de la tabla** (`descarga-en-movimientos.query.ts`), así que la API que ya corría tomó la regla sin esperar despliegue | Lo verificado **después** de aplicar, leyendo prod (clúster `7688376744939610156`): los **34** movimientos del circuito están en `caja_ahorro`, **22** con `category_reason = 'CAH.0.0…'` —el mismo número que el predicado había predicho **sin escribir** (21 de `nomina` + 1 de `cobranza`)— y **0** movimientos quedaron en `caja_ahorro` sin decirlo su concepto. El «BONO POR AHORRO DE GASTO» no calza |
+| CAH.0.1 | **R1 · El desglose del recibo, por persona y por concepto, publicado por vista** — `contpaqi_ods.v_nomina_detalle_concepto` sobre `contpaqi_nom.add_nomina_detalle` unida a `add_nomina` por `(guiddocument, _repo)` | ✅ **PROD (2026-12-10)** — migración `20261210141228`, lote `1399`, 1.3 s. **2,217,735 líneas**, de 2017-01-06 al 2026-10-23. Expone `source_repo` a propósito (hecho 23) y **no filtra por concepto** | ⭐⭐ **Cuadre de tres vías CERRADO** (hecho 27): descuentos `056` del repo `12677b5d`, ene–oct 2026, contra los **abonos del pasivo contable** del mismo periodo → **razón 1.0033**. El testigo es independiente: sale de la contabilidad, no de la nómina |
+| CAH.0.1b | **Medir el HOY real** con la vista ya publicada | ✅ **medido 2026-12-10**: **149 ahorradores** en 2026 con descuento `056`; el ahorro y el préstamo vienen **separados por código desde 2017** (`056` / `057`); el saldo de cada persona se recorre hasta su línea de recibo | El pasivo contable del mismo periodo (hecho 27) |
+| CAH.0.1c | ⛔⛔ **Declarar cuál repositorio manda** y hacerlo cumplir: toda suma sobre la vista filtra por `source_repo`, o duplica | 🧪 **PROBADO, falta empujar** — la declaración vive en `libs/hr/src/lib/nomina/repo-de-nomina.ts` (`REPO_NOMINA_VIGENTE = 12677b5d`, con su evidencia y su límite desde 2017-12-29) y el candado en `scripts/check-nomina-repo.js`. Por qué ese y no el otro: §1.4, hechos 32–35 | ✅ **Prueba negativa, verificada en rojo tres veces contra el árbol real**: (1) sin la lista de excepciones marca el archivo que hoy agrega sin filtrar; (2) un archivo nuevo que suma sin filtrar lo marca; (3) el mismo archivo, filtrando, pasa. Más 12 casos de autoprueba (4 que marcan, 8 que no) y 8 pruebas unitarias, de las que la del «manda exactamente uno» se verificó roja con dos vigentes. ⛔ **Deuda con nombre**: es una regla de negocio escrita en el código — pasa a catálogo con vigencia cuando se firme **D8** |
+| CAH.0.2 | **Llave del ahorrador**: cada ahorrador apunta a una persona del padrón, no a un nombre | ⭐ **destrabado 2026-12-10** — la llave es `employee_code` de `contpaqi_ods.v_nomina_empleado` (1,741 personas, 188 en estado `A`). **Ya no espera a `hr.employees` ni a NE C0** | ⚠️ **NO MEDIDO**: que esas 188 calcen **persona por persona** con las 186 activas de `hr.person_site_profiles`. Los `person_code` de asistencia son numéricos y **ligan 0 con `identity.users`** por username y por nombre: la liga entre los tres padrones es trabajo aparte, y lo que no ligue se declara |
+| CAH.0.3 | **La forma de las dos cuentas** del ahorrador en `cashbook` — una de ahorro (`custodia`, nunca negativa) y una de préstamo (`por_rendir`, sí negativa) — publicadas como fábricas del contrato, para que el acto del alta las abra | 🔨 **en código** — el hallazgo se confirmó contra el catálogo de prod (hecho 38) y obliga a **dos** cuentas, no una. Quedan `CUENTA.cajaDeAhorro` y `CUENTA.prestamoDeCajaDeAhorro` en `libro-efectivo.contract.ts`, con 10 pruebas de forma en verde. ⚠️ **NO MEDIDO todavía**: que la base acepte estas formas y rechace la prohibida — eso lo ejerce `caja-de-ahorro-cuentas.libro-real.spec.ts` contra Postgres real, y **se lee cuando corra el CI**. ⛔ **No se siembran las 149** (hechos 41–42): las cuentas nacen en el alta | La prueba negativa contra base real: abrir la cuenta de ahorro con saldo negativo permitido tiene que **fallar** |
+| CAH.0.4 | **Catálogo de reglas con vigencia**: cuota, plazos y tasas como dato con fecha de inicio y fin (ley 5) | ⬜ | Lo que firme D3 |
+| CAH.0.5 | **El índice que hace barata la vista** | ✅ **el índice, en PROD** (`add_nomina_numempleado_repo_idx`, 2.1 MB, creado como `postgres` fuera del aplicador en 1.1 s) · 🧪 la migración `20261210164940`, que **lo registra y no lo crea**, falta aplicar | ⭐⭐ **La medición corrigió el item**: el índice que esta fila pedía —`add_nomina_detalle (guiddocument, _repo)`— **no entraba en el plan**, porque el lado de la cabecera ya tenía el suyo (`add_nomina_pkey` es justo esas dos columnas). Lo caro eran **60,457 pinchazos a la cabecera** para tirar el 99 % por empleado. El índice que los quita es el de la **cabecera por empleado**, y cuesta 2.1 MB, no 100. Medido con `EXPLAIN (ANALYZE, BUFFERS)`: el saldo de una persona pasa de **1,272 ms a ~285 ms**, y el plan ahora abre por los **483 documentos** de la persona. ⚠️ El reloj está sesgado (el «antes» corrió con caché más fría): **la evidencia dura es el cambio de plan**. ✅ Prueba negativa contra prod: la migración da verde con el índice puesto y **rojo** tanto si falta como si está `INVALID` |
+
+⛔ **Lo que se decidió NO indexar, con su motivo** (`[CAH.0.5]`, que un recorte es una
+afirmación): `add_nomina_detalle (guiddocument, _repo)` son **100 MB** y lo único que quitarían
+hoy es el recorrido de las 2.06 M filas del detalle — **~280 ms en una consulta que todavía
+ningún código llama**, porque la pantalla no existe. Se decide cuando exista y se mida la mezcla
+real. Y `(clave, _repo)` tampoco: los conceptos `056`/`057` son el ~9 % de las filas y el
+planificador seguiría prefiriendo el recorrido completo; si duele, la opción barata es un índice
+**parcial** sobre esos dos conceptos (~6 MB), medido antes.
+
+⛔ Sin importer: nada se copia de Kepler ni del Excel por un carril automático. El arranque es una
+**carga única verificada** (como el histórico de asistencia de RH), con su testigo y su acta.
+
+### C1 · Dominio
+| # | Item | Estado | Prueba que lo ejerce |
+|---|---|---|---|
+| CAH.1.1 | **Alta, cambio de cuota y baja** del ahorrador como máquina de estados (ley 3) | ⬜ | Una baja a mitad de ciclo deja el saldo intacto y la cuota en cero |
+| CAH.1.2 | **Aplicar la semana**: un asiento por ahorrador, idempotente por `(semana, persona)`; reaplicar no duplica | ⬜ | Aplicar dos veces la misma semana deja un solo asiento (prueba negativa) |
+| CAH.1.3 | **Revertir una semana** mal aplicada con un asiento contrario, nunca borrando | ⬜ | El saldo vuelve al valor anterior y los dos asientos quedan |
+| CAH.1.4 | **Préstamo**: alta con plazo y tasa vigentes, abono semanal, saldo pendiente, saldo anticipado | ⬜ | Un préstamo saldado antes de tiempo no cobra las semanas que faltan |
+| CAH.1.5 | **Cierre de ciclo**: interés por persona según D3 y lo que se entrega, descontando el préstamo vivo | ⬜ | La suma de lo entregado + lo retenido = el fondo, al peso |
+
+### C2 · API
+| # | Item | Estado | ¿Escribe? | Prueba contra base real |
+|---|---|---|---|---|
+| CAH.2.1 | Alta/baja/cuota del ahorrador | ⬜ | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla |
+| CAH.2.2 | Aplicar y revertir la semana | ⬜ | sí | ⛔ obligatoria; incluye el segundo intento (idempotencia) |
+| CAH.2.3 | Préstamo: alta, abono, saldo | ⬜ | sí | ⛔ obligatoria |
+| CAH.2.4 | Lectura: saldo por persona y del fondo, con su recorrido hasta el asiento | ⬜ | no | |
+
+### C3 · Interfaz
+No se planea en detalle hasta que C0 tenga árbitro. Las cuatro pantallas previstas, con su tipo:
+**Ahorradores** (lista de trabajo, RH) · **La semana** (acto único: aplicar/revertir, Tesorería) ·
+**Préstamos** (lista de trabajo + detalle) · **Mi caja de ahorro** (consulta, teléfono, para una
+persona sin capacitación). Cada una pasa por las cinco preguntas y por la skill `diseno`.
+
+### C4 · Proceso
+| # | Item | Estado |
+|---|---|---|
+| CAH.4.1 | Ensayo con RH y Tesorería sobre una copia, con el padrón real y una semana completa | ⬜ |
+| CAH.4.2 | Interruptor por si hay que volver al Excel durante el primer mes | ⬜ |
+| CAH.4.3 | Apagado del Excel, con acta de qué saldo quedó como verdad y quién lo firmó | ⬜ |
+
+---
+
+## 8. Riesgos y bloqueos
+
+| bloqueo | dueño | causa | qué lo destraba |
+|---|---|---|---|
+| ~~El HOY del ciclo vivo no está medido~~ | PM | ~~El archivo entregado es la plantilla en blanco~~ | ✅ **Dejó de depender de RH el 2026-12-10**: con `[CAH.0.1]` el ciclo vivo se mide desde los recibos. Pedir el libro sigue sirviendo para **contrastar**, no para arrancar |
+| ⛔⛔ **La ingesta del desglose de nómina lleva 41 días detenida** (hecho 30), y el banco se corta **el mismo día** (hecho 12) | Plataforma / ingesta | Las 2,217,735 filas comparten `_synced_at` del **30-oct-2026**; la cabecera sí avanza (llega al 4-dic), así que hay **1,278 recibos sin desglose** | **Es lo primero que hay que destrabar**, y excede este frente: sin ingesta, el saldo por persona se queda clavado en octubre. Que dos fuentes distintas se corten el mismo día es la pista |
+| ~20 semanas del ciclo no aparecen en el banco, y nada después del 30-oct | Tesorería | Probablemente **la misma causa** que el renglón de arriba, no un hecho del negocio | Reabrir con la ingesta al día; recién entonces tiene sentido buscar semanas faltantes |
+| ⛔⛔ Las vistas hermanas de nómina **suman los tres repositorios sin exponerlo** (hecho 29) | Plataforma | `v_nomina_empleado` y `v_nomina_pago_periodo` no traen `_repo` | Todo importe sacado de ellas está inflado y **no se puede notar desde la vista**. Va a `AUDITORIA_BASE_INICIAL.md` como hallazgo propio |
+| ~~El ingreso del ahorro no tiene testigo externo~~ | PM | ~~Entra por descuento de nómina: el banco sólo ve la salida~~ | ✅ **Resuelto por medición**: el testigo del ingreso es **el recibo de nómina**, que es el documento donde el descuento ocurre (hecho 20). El banco nunca iba a verlo, y eso ya no es una falta |
+| ~~El ahorrador no tiene llave~~ | RH / NE | ~~`hr.employees` sigue en 0 filas~~ | ✅ **Dejó de bloquear**: la llave es `employee_code` (hecho 21). `hr.employees` sigue en 0 y **ya no importa para este frente** |
+| ⚠️ Los tres padrones no están ligados entre sí | RH | `person_code` (asistencia) liga **0** con `identity.users`; que `employee_code` calce con ellos está **NO MEDIDO** | Trabajo propio, en `[CAH.0.2]`. No bloquea C0 del frente: la caja de ahorro se liga por `employee_code`, que es el del documento |
+| La tasa vigente no se puede leer del archivo | Dirección | Las fórmulas que la aplican apuntan a celdas vacías | D3 por escrito |
+| La ventana de arranque | PM | El ciclo corre de enero a diciembre | D6 antes del arranque del ciclo nuevo |
+
+---
+
+## 9. DoD (las 7)
+
+- [ ] Ficha de §0 firmada por Edgar
+- [ ] HOY medido con su testigo (CAH.0.1)
+- [ ] Capas C0→C3 recorridas por rebanada, cada una verificada antes de abrir la siguiente
+- [ ] Pruebas negativas por cada compuerta (reaplicar la semana, revertir, baja a mitad de ciclo)
+- [ ] Permiso por acto repartido en prod
+- [ ] Usado por su papel, en su equipo, con datos reales (CAH.4.1)
+- [ ] Lo NO MEDIDO declarado en el doc, nunca pintado como cero
+
+---
+
+## 10. Bitácora
+
+| fecha | qué | dónde |
+|---|---|---|
+| 2026-12-10 | **`[CAH.0.3]` en código, sin empujar — y la base confirmó el hallazgo.** Se midió `cashbook` en prod (sólo lectura): §1.5, hechos 37–42. Lo central: el `CHECK` que obliga a **dos** cuentas está medido en el catálogo (38), el titular «empleado» ya es admisible y la fábrica que lo usa **nunca se ejerció en prod** (37, 39), y **no hay endpoint de alta de cuentas** — el patrón de la casa es abrirlas desde la regla que las necesita (40). ⭐ **Decisión tomada y anunciada, no elevada**: no se siembran las 149 cuentas, porque **61 serían de gente que ya no trabaja acá** y una cuenta es inmutable (41–42). Quedan las dos fábricas en el contrato (+10 pruebas de forma) y el spec contra Postgres real registrado en el CI, con su **prueba negativa**: abrir la cuenta de ahorro admitiendo saldo negativo tiene que fallar. ⚠️ Ese spec **todavía no corrió**: sin `CAJA_TEST_DB_URL` se declara NO MEDIDO, no verde. ⛔ Nota de método: la primera escritura de este bloque duplicó medio documento porque el texto trae un `$` pegado a un acento grave y `String.replace` lo lee como «insertá todo lo anterior»; se restauró desde `origin/main` y se rehízo con reemplazo por función | esta sesión |
+| 2026-12-10 | **`[CAH.0.5]`: el índice en prod, y el item corregido por la medición.** Antes de construir se midió con `EXPLAIN (ANALYZE, BUFFERS)`, y el índice que el plan pedía resultó **no entrar en el plan de la consulta**: el lado de la cabecera ya tenía el suyo. Lo caro eran los **60,457 pinchazos** a la cabecera por consulta. Creado `add_nomina_numempleado_repo_idx` como `postgres`, fuera del aplicador, con `lock_timeout` alto: **1.1 s, 2.1 MB**, válido, sin transacciones viejas en el camino ni restos `INVALID`. El saldo de una persona pasó de **1,272 ms a ~285 ms** y el plan ahora abre por los 483 documentos de la persona. ⚠️ **Dicho como corrección**: predije «decenas de milisegundos» y no fue — le había atribuido 4 ms al recorrido del detalle, pero esos 4 ms eran sólo su I/O; el CPU de recorrer 2.06 M filas es lo que queda. Por eso el índice de 100 MB **no se creó**: se decide con una pantalla real que medir. La migración `20261210164940` **verifica y no crea** (el rol de la api no es dueño de `contpaqi_nom`, y el `lock_timeout` de 15 s del aplicador dejaría el índice `INVALID`), y se probó contra prod en verde y en sus dos rojos | esta sesión |
+| 2026-12-10 | **`[CAH.0.1c]` probado, sin empujar — y una «verdad absoluta» corregida.** Se midió prod (sólo lectura) para contestar cuál de los tres repositorios manda, y la respuesta cambió el diagnóstico: §1.4, hechos 32–36. Lo central: **son copias probadas por llave** (5,108 de 5,112 pares persona-fecha están en los dos repositorios vivos, 4,986 con el importe idéntico), `12677b5d` y `1c7bf869` **no comparten ni un `guiddocument`** (dos bases de empresa, mismos recibos re-llaveados) y `d112b0ed` es copia congelada de `1c7bf869`. Queda la declaración en `libs/hr/src/lib/nomina/repo-de-nomina.ts` (+8 pruebas), el candado `scripts/check-nomina-repo.js` (12 casos de autoprueba, **verificado en rojo tres veces contra el árbol real**) enganchado al push y al CI, y **D8** abierta con recomendación. ⭐⭐ Y se corrigió `VERDAD_ABSOLUTA` §40.8, que decía que ContPAQi «dejó de triplicar el 2026-10-30»: los tres repositorios tienen el mismo `_synced_at` de ese día — **no se cortó la triplicación, se cortó la ingesta de las copias** (§40.8b) | esta sesión |
+| 2026-12-10 | Análisis estructural del libro vigente (5 hojas, ~30,300 fórmulas) leyendo el XML: 0 % de descuentos registrados, 7 fórmulas a columnas vacías, 91 rótulos perdidos, 0 validaciones. Frente propuesto, estado ⬜, sin fila en el roadmap | esta sesión |
+| 2026-12-10 | **R0 en código** (`[CAH.0.0]`, commit `eecbee5f2` en `origin/main` — el commit se armó fuera del árbol compartido, así que el SHA local no es el que quedó publicado): migración `20261210132729` con la regla por concepto en `priority 56` y el `UPDATE` de los 22, más el candado con 17 casos y 5 pruebas negativas. **Causa raíz medida**: la regla específica de caja de ahorro exige `code ^613$` y la genérica de nómina (`code ^610$`, `priority 90`) no mira el concepto y se evalúa 60 puestos antes — el mismo defecto de colocación que `[CB.52.1]` | esta sesión |
+| 2026-12-10 | **`[CAH.0.1]` en prod, y el cuadre de tres vías cerrado** (§1.3, hechos 25–31). Migración `20261210141228` aplicada (lote `1399`, 1.3 s): la vista trae **2,217,735** líneas. La caja de ahorro resultó tener **código propio** en el recibo desde 2017 (`056` ahorro, `057` préstamo), hay **149 ahorradores** en 2026 y el saldo de cada uno se recorre hasta su línea. **El cuadre contra el pasivo contable da razón 1.0033.** ⚠️ Tres cosas que no se declaran como éxito: la ingesta del desglose lleva **41 días detenida** (y el banco se corta el mismo día), las vistas hermanas **suman los tres repositorios sin exponerlo**, y mi primer cuadre dio 163 % porque el filtro de texto atrapaba también el préstamo — lo destapó el testigo externo, no leer el SQL | esta sesión |
+| 2026-12-10 | **R1 arrancada, y el bloqueo que la detenía resultó falso** (`[CAH.0.1]`). Se midió prod (sólo lectura) para contestar «¿el saldo por persona existe en algún sistema o sólo en el Excel?». Resultado en §1.2, hechos 15–24. Lo central: el pasivo contable **se salda cada mes** y su `saldo_ini` es del ejercicio, así que mide flujo y no fondo (descarta una opción de D7); la contabilidad **no sabe de quién es cada peso** (36–50 líneas/mes para ~188 personas, `concepto` vacío en 927 de 927); pero **`contpaqi_nom.add_nomina_detalle` tiene 2,060,165 líneas de recibo con concepto e importe por persona**, y el padrón de nómina está publicado con 1,741 personas. Escrita la migración que lo publica por vista, con el join por `(guiddocument, _repo)` porque el ODS trae más de un repositorio. **Sin aplicar** | esta sesión |
+| 2026-12-10 | **R0 aplicado en prod y verificado leyendo prod** (`[CAH.0.0]`). `sh ops/prod/aplicar-migracion.sh database/migrations-newdb/20261210132729_bank_rules_caja_de_ahorro.js` → identidad del clúster verificada (`7688376744939610156`), lote `1398`, 0.8 s, y la migración imprimió lo que había predicho: «regla 56 en su lugar · 22 movimientos reclasificados». **El testigo independiente** —una lectura aparte, con el mismo instrumento de la medición de partida— dice: los 34 del circuito en `caja_ahorro`, 22 con `category_reason = 'CAH.0.0…'`, **0** falsos positivos, y la regla 56 colocada entre `comision_bancaria` (55) y `ingreso_devolucion` (60). ⭐ **No hubo que esperar al despliegue**: el motor compila las reglas desde `finance.bank_classify_rules` en cada descarga, así que la API que ya corría (`55999372c`) la toma sola. La 2ª métrica del frente pasó de **35 % a 100 %** | esta sesión |
+| 2026-12-10 | **Medido en pg-prod, sólo lectura** (clúster `7688376744939610156`, cuenta sin permiso de escritura), con `database/scripts/medir-caja-de-ahorro.js`: 34 movimientos de caja de ahorro en 2026, **todos salidas, 0 entradas**, en 30 semanas distintas (12-ene → 30-oct); **sólo 12 clasificados** como `caja_ahorro`, 21 como `nomina` y 1 como `cobranza`; `cashbook` vivo con 1,031 asientos y `holder_kind='empleado'` permitido; `hr.employees` en 0 filas. De ahí salen la 2ª métrica y la rebanada R0 | esta sesión |

@@ -1,22 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 64 KB, 303 líneas, 10 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_INVESTIGACION_CUADRE_A_CERO_2026-12-01.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_INVESTIGACION_CUADRE_A_CERO_2026-12-01.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 22 | 33 | 3 | Cuadrar a cero sin borrar mercancía real |
-| 34 | 73 | 9 | Lo no contado deja de existir: el cuadre a cero invierte el riesgo |
-| 74 | 118 | 9 | Un faltante falso tiene precio fiscal: lo que exigen la ley mexicana y la auditoría |
-| 119 | 181 | 17 | El procedimiento ideal, de T-4 semanas al cierre del ejercicio |
-| 182 | 250 | 10 | La compuerta antes del cero: cobertura, revisión de ceros y conciliación |
-| 251 | 272 | 4 | Qué medir: cobertura primero, exactitud y merma después |
-| 273 | 282 | 4 | Tiempos, productividad y tecnología: medir el ritmo propio |
-| 283 | 305 | 3 | Errores típicos y el control que los previene |
-| 306 | 319 | 2 | Huecos de evidencia que el procedimiento debe declarar |
-| 320 | 325 | 1 | Conclusión |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Cuadrar a cero sin borrar mercancía real
@@ -24,8 +10,6 @@
 > **Anexo de la Fase ICR** · Investigación pedida por Edgar el **2026-12-01**: *«no te enfoques en lo que tenemos, sino en lo que debe ser y cómo debe ser… una investigación exhaustiva»*, con «cuadre a cero» definido por él como *«ponemos todo en cero y sólo se cuenta lo que existe físicamente, para que la diferencia se haga con lo real y no exista lo no contado con su inventario en positivos»*.
 > Describe el **estado ideal** según fuentes públicas (GAO-02-447G, ISA/NIA 501, LISR/CFF/LIVA/RLISR, NIF C-4, estudios académicos, firmas de conteo). **No describe la Suite.** Lo que no tiene fuente va marcado como inferencia o recomendación. El plan que lo vuelve trabajo es [`FASE_ICR_PLAN_CUADRE_A_CERO`](FASE_ICR_PLAN_CUADRE_A_CERO.md).
 
-<!-- INDICE-AUTO:INICIO -->
-<!-- INDICE-AUTO:FIN -->
 
 Un inventario físico total con **«cuadre a cero»** (todo se pone en cero, sólo existe lo que se contó y el ajuste es absoluto) es defendible ante un auditor y ante el SAT sólo si una regla gobierna todo el procedimiento: **la cobertura completa del recorrido**. La práctica de referencia ya conoce esa regla, pero este método la vuelve la principal. En el ajuste clásico por diferencia, una ubicación que nadie contó deja intacto el saldo del sistema y esconde la merma. En el cuadre a cero, esa misma ubicación **borra mercancía que existe**. Fabrica un faltante falso que en México se presume venta para IVA (LIVA arts. 8 y 11) e ingreso para ISR (CFF arts. 59 fr. V y 60), y reaparece semanas después como sobrante, o como existencia negativa cuando se vende. Por eso, el procedimiento ideal que se arma con GAO-02-447G, ISA/NIA 501 y la práctica de las firmas de conteo pone una **compuerta antes de aplicar el cero**. Exige cuatro cosas: el 100 % de las ubicaciones del mapa cerradas, incluso las vacías (con un cero capturado a propósito); el control de folios sin huecos; un recuento, hecho por otro equipo, de cada producto que pasa a cero teniendo saldo positivo en libros («la bandera roja más útil», según una firma de conteo); y la revisión de cada sobrante. El cuadre a cero fija la existencia en lo real. Después, la conciliación explica cada diferencia con su causa y su evidencia. Lo que queda sin explicar se declara como merma desconocida y nunca se tapa con un ajuste forzado. En la operación, la secuencia es: corte de documentos con hora, foto de los libros, conteo ciego por ubicación, recuento en menos de 24 horas, investigación el mismo día o al siguiente, y ajuste con **fecha efectiva del corte**, valuado a costo y aprobado por alguien que no custodia ni contó. Las fuentes no traen ninguna definición formal de «cuadre a cero» ni benchmarks públicos de productividad. Esas piezas se marcan como inferencia y deben medirse primero en una sucursal piloto.
 

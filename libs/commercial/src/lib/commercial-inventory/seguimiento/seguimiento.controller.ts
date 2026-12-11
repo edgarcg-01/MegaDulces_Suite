@@ -6,6 +6,7 @@ import {
   type AssignFollowUpDto,
   type CountedFollowUpTask,
   type CountFollowUpTaskDto,
+  type FollowUpCandidate,
   type FollowUpInbox,
   type FollowUpItem,
   type FollowUpList,
@@ -44,6 +45,13 @@ export class SeguimientoController {
   @ApiOperation({ summary: 'La ficha de un producto de la lista: ubicaciones, quién contó, el recuento y su bitácora — ICR.SEG.3' })
   item(@Param('countId') countId: string, @Param('itemId') itemId: string): Promise<FollowUpItem> {
     return this.service.ficha(countId, itemId);
+  }
+
+  @Get(':countId/candidates')
+  @RequirePermissions(Permission.COMMERCIAL_PREVENTION_GESTIONAR)
+  @ApiOperation({ summary: 'A quién se puede designar: las designadas, las de la sucursal y las del equipo del inventario primero — ICR.SEG.4' })
+  candidates(@Param('countId') countId: string): Promise<FollowUpCandidate[]> {
+    return this.service.candidatos(countId);
   }
 
   @Post(':countId/seed')

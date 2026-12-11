@@ -29,3 +29,4 @@ export * from './lib/nomina/recibo';
 export * from './lib/nomina/sobre';
 export * from './lib/nomina/entrega';
 export * from './lib/nomina/puente-padrones';
+export * from './lib/nomina/repo-de-nomina';

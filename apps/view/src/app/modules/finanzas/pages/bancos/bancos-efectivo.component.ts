@@ -94,7 +94,7 @@ import { BANCOS_STYLES } from './bancos.styles';
                      [paginator]="filas().length > 50" [rows]="50">
               <ng-template #header>
                 <tr>
-                  <th class="col-w6">Banco</th><th class="col-w8">Cuenta</th><th class="col-w6">Por</th>
+                  <th class="col-w6">Fecha</th><th class="col-w8">Cuenta</th><th class="col-w6">Por</th>
                   <th class="comm-num col-w8">Importe con impuestos</th>
                   @if (vista() === 'con_llave') { <th class="col-w8">Sucursal</th><th class="col-w6">Venta</th><th>Cobro de la tienda</th> }
                   @else { <th>Concepto del banco</th> }
@@ -103,7 +103,7 @@ import { BANCOS_STYLES } from './bancos.styles';
               <ng-template #body let-x>
                 <tr class="fb-row-click" tabindex="0" [attr.aria-label]="'Ver el depósito del ' + dc(x.fecha_banco)"
                     (click)="sel.set(x)" (keyup.enter)="sel.set(x)">
-                  <td data-label="Banco" class="mono">{{ dc(x.fecha_banco) }}</td>
+                  <td data-label="Fecha" class="mono">{{ dc(x.fecha_banco) }}</td>
                   <td data-label="Cuenta">{{ x.banco }} {{ x.cuenta }}</td>
                   <td data-label="Por">{{ canal(x) }}</td>
                   <td data-label="Importe con impuestos" class="comm-num">{{ x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>

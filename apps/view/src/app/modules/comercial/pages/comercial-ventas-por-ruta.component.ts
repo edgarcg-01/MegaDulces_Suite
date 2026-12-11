@@ -2252,6 +2252,13 @@ export class ComercialVentasPorRutaComponent {
     const rutas = this.lista(qp.get('route') ?? qp.get('routes'));
     if (rutas.length) this.routes = rutas;
 
+    const from = qp.get('from'), to = qp.get('to');
+    const dia = (value: string | null): value is string => !!value && /^\d{4}-\d{2}-\d{2}$/.test(value)
+      && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    if (rutas.length === 1 && dia(from) && dia(to) && from <= to) {
+      this.routeLink = { route: rutas[0], from, to: correrDias(to, 1) };
+    }
+
     const sucursales = this.lista(qp.get('branch') ?? qp.get('branches'));
     if (sucursales.length) this.fBranch.set(sucursales);
 
@@ -2259,6 +2266,8 @@ export class ComercialVentasPorRutaComponent {
     const tipo = qp.get('tipo');
     if (tipo) this.setTipo(tipo);
   }
+
+  private routeLink?: { route: string; from: string; to: string };
 
   /** `'01,02 , 03'` → `['01','02','03']`. Vacío si no vino nada útil. */
   private lista(v: string | null): string[] {
@@ -2299,6 +2308,12 @@ export class ComercialVentasPorRutaComponent {
         next: (r) => {
           if (turno !== this.turnoReporte) return;
           this.report.set(r); this.loading.set(false);
+          const link = this.routeLink;
+          if (link) {
+            this.routeLink = undefined;
+            const row = r.rows.find((entry) => entry.route_code === link.route);
+            this.openRoute(row ?? { route_code: link.route, monthly: {} }, undefined, link);
+          }
         },
         error: (e) => {
           if (turno !== this.turnoReporte) return;
@@ -2327,7 +2342,7 @@ export class ComercialVentasPorRutaComponent {
   }
 
   /** Último mes CON VENTA de la fila: el default sano cuando no hay rango elegido. */
-  private lastMonthWithSales(row: SalesByRouteRow): string | null {
+  private lastMonthWithSales(row: Pick<SalesByRouteRow, 'monthly'>): string | null {
     const months = this.visibleMonths();
     for (let i = months.length - 1; i >= 0; i--) {
       if ((row.monthly[months[i]]?.revenue ?? 0) > 0) return months[i];
@@ -2340,12 +2355,12 @@ export class ComercialVentasPorRutaComponent {
    * mes = 1.2 s. Se abre en el mes que el usuario clickeó, o en el último con venta;
    * el año queda a un click explícito en el chip de periodo.
    */
-  openRoute(row: SalesByRouteRow, month?: string) {
+  openRoute(row: SalesByRouteRow | Pick<SalesByRouteRow, 'route_code' | 'monthly'>, month?: string, range?: { from: string; to: string }) {
     this.tab.set('productos');
     this.detail.set(null);
     // `[CG.58.7]` La fila entera, para resolver el depósito de ESTA ruta. El reporte se tira: si
     // no, la ruta nueva mostraría los depósitos de la anterior mientras carga.
-    this.peekRow.set(row);
+    this.peekRow.set('warehouse_code' in row ? row : null);
     this.depReporte.set(null);
     this.depError.set(null);
     /**
@@ -2384,7 +2399,7 @@ export class ComercialVentasPorRutaComponent {
     this.ticket.set(null);
     this.tkQuery.set(''); this.tkUnit.set(null); this.tkDocType.set(null);
     this.tkOffset.set(0); this.tkSort.set('date'); this.tkDir.set('desc');
-    this.dUnit.set(null); this.dDay.set(null); this.dRango.set(null);
+    this.dUnit.set(null); this.dDay.set(null); this.dRango.set(range ?? null);
     // Las facetas de producto/cliente se siembran del filtro de página: lo que el
     // usuario ya eligió arriba sigue valiendo adentro, y queda visible como chip.
     this.dSku.set(this.fProduct() || null);

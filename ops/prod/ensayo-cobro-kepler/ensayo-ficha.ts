@@ -64,7 +64,10 @@ async function main(): Promise<void> {
   try {
     const q = await k.query(
       `SELECT (SELECT count(*) FROM md.kdm1 WHERE c1=$1 AND c2='U' AND c3='A' AND c4=7 AND btrim(c11)=$2) AS kdm1,
-              (SELECT count(*) FROM md.kdfe33m1 WHERE c1=$1 AND btrim(c13) = $3) AS ficha`,
+              (SELECT count(*) FROM md.kdfe33m1 WHERE c1=$1 AND btrim(c13) = $3
+                  AND btrim(c9) = 'U' AND btrim(c10) = 'A' AND btrim(c11::text) = '7') AS ficha`,
+      // [CC.38] Con el tipo: kdfe33m1 guarda el CFDI de TODO documento, y el folio se repite entre tipos. El primer
+      // ensayo (2026-12-10, 08/0000667) contó dos facturas timbradas U-D-8 y U-D-5 con ese folio y dio una falsa alarma.
       [e.sucursal, e.referencia, r.estado === 'escrito' ? r.kepler.folio : '-']);
     console.log(`CONTROL tras el ROLLBACK: kdm1=${q.rows[0].kdm1} ficha=${q.rows[0].ficha} (los dos deben ser 0)`);
     if (Number(q.rows[0].kdm1) !== 0 || Number(q.rows[0].ficha) !== 0) {

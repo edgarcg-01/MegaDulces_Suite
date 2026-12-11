@@ -1,36 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 207 KB, 2385 líneas, 24 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_SOLICITUD_DE_GASTO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_PGP_ANEXO_SOLICITUD_DE_GASTO.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 36 | 71 | 3 | Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler |
-| 72 | 84 | 1 | 1. El pedido, literal |
-| 85 | 100 | 1 | 2. Lo que ya existe: falta sólo la primera pieza |
-| 101 | 182 | 6 | 3. Lo que dicen las solicitudes (12,744 desde dic-2025) |
-| 183 | 201 | 1 | 4. Qué es una X-A-15 dentro de Kepler (lo que hay que escribir) |
-| 202 | 344 | 9 | 5. El escritor (C1–C2) |
-| 345 | 358 | 1 | 6. Alcance v1 y lo que no entra, con su dueño (DS3) |
-| 359 | 438 | 6 | 7. El proceso propuesto: la Suite llena, la persona valida |
-| 439 | 500 | 4 | 8. Plan por capas y orden de entrega |
-| 501 | 528 | 2 | 9. Pruebas (cada compuerta con su prueba negativa) |
-| 529 | 556 | 4 | 10. Decisiones |
-| 557 | 572 | 1 | 11. Riesgos y NO MEDIDO |
-| 573 | 601 | 2 | 12. Hallazgos fuera de alcance, con su dueño |
-| 602 | 627 | 5 | 13. Construcción — lo que ya está y lo que es de Edgar |
-| 628 | 866 | 23 | 14. S.13 — La bandeja de facturas del SAT por registrar |
-| 867 | 1002 | 13 | 15. S.17 — El orden del formulario: base, proveedor y sus facturas, y al final cómo se paga |
-| 1003 | 1256 | 18 | 16. Revisión del plan antes de encender (2026-11-17) |
-| 1257 | 1446 | 17 | 17. «Que todo el gasto se pueda hacer desde la Suite» — alcance y orden (2026-11-17) |
-| 1447 | 1553 | 11 | 18. Observaciones de usuarios tras los primeros usos (2026-11-21) |
-| 1554 | 1698 | 12 | 19. Los cuatro tipos de egreso en «Mis gastos», empezando por el activo fijo (2026-11-21) ⬜ |
-| 1699 | 1777 | 12 | 20. El formulario de compra de activo: diseño antes de construir (2026-11-21) 🧪 |
-| 1778 | 1842 | 5 | 21. El catálogo de conceptos en la Suite (propuesta, 2026-11-21) ⬜ |
-| 1843 | 2254 | 37 | 22. Los impuestos y el SUA desde «Mis gastos», sólo para Contabilidad (2026-12-02) ⬜ |
-| 2255 | 2421 | 11 | 23. Cancelar la solicitud desde «Mis gastos» (2026-12-08) 🧪 — `[PGP.122.23]` |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase PGP · Anexo S — La solicitud de gasto nace en la Suite y se escribe en Kepler

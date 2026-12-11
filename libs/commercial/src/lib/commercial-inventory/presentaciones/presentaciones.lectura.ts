@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import { rotuloDeKepler } from '@megadulces/contracts';
 import {
   claseDePesoDeLaFicha,
   esRotuloDeGramaje,
@@ -8,6 +9,7 @@ import {
   type ClaseDePeso,
   type FactorVerificado,
   type MetodoDePresentacion,
+  type MotivoSinFactor,
   type ParteDelDesglose,
   type ResolucionDelFactor,
 } from './presentaciones';
@@ -40,7 +42,7 @@ import {
 /** Lo mínimo que estas funciones le piden a la transacción. */
 export type TrxDePresentaciones = Knex | Knex.Transaction;
 
-interface FilaDeEscalera {
+export interface FilaDeEscalera {
   sucursal: string | null;
   u1_label: string | null;
   u2_label: string | null;
@@ -53,6 +55,7 @@ interface FilaDeEscalera {
 
 interface FilaDePresentacion {
   id: string;
+  unit: string;
   factor: string | number;
   origin: FactorVerificado['origen'];
   status: 'vigente' | 'conflicto' | 'retirada';
@@ -133,6 +136,58 @@ export function factorDeLaEscalera(filas: readonly FilaDeEscalera[], unidad: str
   return { estado: 'resuelto', factor: [...testigos][0] };
 }
 
+/** Una presentación guardada (`commercial.product_presentations`), como la leen el servidor y el teléfono. */
+export interface PresentacionGuardada {
+  id?: string | null;
+  unit: string | null;
+  factor: string | number;
+  origin: FactorVerificado['origen'];
+  status: 'vigente' | 'conflicto' | 'retirada';
+}
+
+/**
+ * ⭐⭐ `[ICR.R1.1d]` **La precedencia del factor, en UNA sola pieza** (ley 9). Antes vivía dos veces:
+ * en `resolverFactorVerificado` (lo que el servidor guarda) y en `unidadesDelProducto` del catálogo
+ * del teléfono (lo que la pantalla muestra). Coincidían, pero cambiar una sola hacía que el teléfono
+ * mostrara «= 240 pzas» y el servidor guardara otro número (ley 12). Ahora las dos llaman a estas.
+ *
+ * Pasos 1 y 2: una presentación en conflicto anula; una vigente manda. `null` = las presentaciones
+ * no deciden y sigue la escalera. Puro.
+ */
+export function decisionDeLasPresentaciones(
+  presentaciones: readonly PresentacionGuardada[],
+  unidad: string | null | undefined,
+): ResolucionDelFactor | null {
+  const u = unidadCanonica(unidad);
+  if (!u) return { verificado: false, motivo: 'unidad_invalida' };
+  const deEsta = presentaciones.filter((p) => p.status !== 'retirada' && unidadCanonica(p.unit) === u);
+  if (deEsta.some((p) => p.status === 'conflicto')) return { verificado: false, motivo: 'en_conflicto' };
+  const v = deEsta.find((p) => p.status === 'vigente');
+  return v ? { verificado: true, factor: Number(v.factor), origen: v.origin, presentacion_id: v.id ?? null } : null;
+}
+
+/** Pasos 3 y 4: la escalera de Kepler con testigo de costo, o por qué no hay factor. Puro. */
+export function decisionDeLaEscalera(filas: readonly FilaDeEscalera[], unidad: string | null | undefined): ResolucionDelFactor {
+  const u = unidadCanonica(unidad);
+  if (!u) return { verificado: false, motivo: 'unidad_invalida' };
+  const e = factorDeLaEscalera(filas, u);
+  if (e.estado === 'nativa') return { verificado: true, factor: 1, origen: 'nativa', presentacion_id: null };
+  if (e.estado === 'resuelto') return { verificado: true, factor: e.factor, origen: 'erp_resuelto', presentacion_id: null };
+  if (esRotuloDeGramaje(u)) return { verificado: false, motivo: 'unidad_invalida' };
+  if (e.estado === 'sin_testigo') return { verificado: false, motivo: 'erp_sin_testigo' };
+  if (e.estado === 'en_disputa') return { verificado: false, motivo: 'erp_en_disputa' };
+  return { verificado: false, motivo: 'sin_dato' };
+}
+
+/** La precedencia completa sobre filas ya leídas (lo que usa el catálogo del teléfono). Puro. */
+export function factorConPrecedencia(
+  presentaciones: readonly PresentacionGuardada[],
+  filas: readonly FilaDeEscalera[],
+  unidad: string | null | undefined,
+): ResolucionDelFactor {
+  return decisionDeLasPresentaciones(presentaciones, unidad) ?? decisionDeLaEscalera(filas, unidad);
+}
+
 /**
  * ⭐⭐ **El contrato para `submitCount`** (lo enchufa otro agente): el factor de `unidad` para
  * `productId` que se puede usar SIN preguntar, con su origen — o por qué no hay. Va ANTES que
@@ -150,26 +205,68 @@ export async function resolverFactorVerificado(
 
   if (await hayTablaDePresentaciones(trx)) {
     const { rows } = await trx.raw(
-      `SELECT id, factor, origin, status FROM commercial.product_presentations
+      `SELECT id, unit, factor, origin, status FROM commercial.product_presentations
         WHERE tenant_id = public.current_tenant_id() AND product_id = ?::uuid AND unit = ?
           AND deleted_at IS NULL AND status IN ('vigente','conflicto')`,
       [productId, u],
     );
-    const filas = (rows ?? []) as FilaDePresentacion[];
-    if (filas.some((f) => f.status === 'conflicto')) return { verificado: false, motivo: 'en_conflicto' };
-    const v = filas.find((f) => f.status === 'vigente');
-    if (v) return { verificado: true, factor: Number(v.factor), origen: v.origin, presentacion_id: v.id };
+    // `[ICR.R1.1d]` La misma pieza que el catálogo del teléfono.
+    const d = decisionDeLasPresentaciones((rows ?? []) as FilaDePresentacion[], u);
+    if (d) return d;
   }
-
   const sku = await skuDelProducto(trx, productId);
   if (!sku) return { verificado: false, motivo: 'sin_dato' };
-  const e = factorDeLaEscalera(await escaleraDelSku(trx, sku), u);
-  if (e.estado === 'nativa') return { verificado: true, factor: 1, origen: 'nativa', presentacion_id: null };
-  if (e.estado === 'resuelto') return { verificado: true, factor: e.factor, origen: 'erp_resuelto', presentacion_id: null };
-  if (esRotuloDeGramaje(u)) return { verificado: false, motivo: 'unidad_invalida' };
-  if (e.estado === 'sin_testigo') return { verificado: false, motivo: 'erp_sin_testigo' };
-  if (e.estado === 'en_disputa') return { verificado: false, motivo: 'erp_en_disputa' };
-  return { verificado: false, motivo: 'sin_dato' };
+  return decisionDeLaEscalera(await escaleraDelSku(trx, sku), u);
+}
+
+/**
+ * ⭐ `[ICR.R1.1b]` El factor verificado, o `null` si la base no puede contestarlo (sin la vista
+ * `analytics.v_kepler_unit_ladder`, no medido). Una sola pieza para el conteo (`submitCount`) y el recuento del
+ * 13+13 (`Recuento13Service.hacer`): quien la llama decide qué hacer con el `null`, nunca lo toma por un 1.
+ */
+export async function factorVerificadoSiHayEscalera(
+  trx: TrxDePresentaciones,
+  productId: string | null | undefined,
+  unidad: string,
+): Promise<ResolucionDelFactor | null> {
+  if (!productId) return null;
+  const r = (await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS hay`)) as { rows?: { hay?: boolean }[] } | undefined;
+  if (r?.rows?.[0]?.hay !== true) return null;
+  return resolverFactorVerificado(trx, productId, unidad);
+}
+
+/**
+ * `[ICR.R1.1b]` El sello de la unidad de una cantidad: las `QTY_UNIT_COLUMNS` del contrato. `qty_factor_source` es el
+ * ORIGEN que da `resolverFactorVerificado` (`nativa`, `erp_resuelto`, el de una presentación verificada): el
+ * vocabulario de las presentaciones, no uno nuevo.
+ */
+export interface SelloDeUnidad {
+  qty_unit: string;
+  qty_factor: number;
+  qty_factor_source: string;
+}
+
+export type CantidadEnLaUnidadDelProducto =
+  | { ok: true; n: number; /** `null` = no se declaró unidad: el número ya era de la unidad del producto. */ sello: SelloDeUnidad | null }
+  | { ok: false; unidad: string; motivo: 'sin_escalera' | MotivoSinFactor };
+
+/**
+ * ⭐ `[ICR.R1.1b]` Lo que alguien tecleó en una unidad, llevado a la unidad del producto, con su sello. Sin unidad
+ * declarada, el número se queda como está y no se sella nada (un sello vacío dice «no se declaró», nunca «pieza»).
+ * Con unidad, el factor es el VERIFICADO; si no lo hay, NO se convierte: se devuelve por qué, y quien llama decide.
+ */
+export async function enLaUnidadDelProducto(
+  trx: TrxDePresentaciones,
+  productId: string | null | undefined,
+  tecleado: number,
+  unidadEscrita: unknown,
+): Promise<CantidadEnLaUnidadDelProducto> {
+  const unidad = rotuloDeKepler(unidadEscrita);
+  if (!unidad) return { ok: true, n: tecleado, sello: null };
+  const r = await factorVerificadoSiHayEscalera(trx, productId, unidad);
+  if (!r) return { ok: false, unidad, motivo: 'sin_escalera' };
+  if (!r.verificado) return { ok: false, unidad, motivo: r.motivo };
+  return { ok: true, n: tecleado * r.factor, sello: { qty_unit: unidad, qty_factor: r.factor, qty_factor_source: r.origen } };
 }
 
 /** ⭐ La forma corta del contrato: `{factor, origen, presentacion_id} | null`. */

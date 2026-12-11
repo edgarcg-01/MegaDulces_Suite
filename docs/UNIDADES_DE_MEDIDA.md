@@ -1,32 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 63 KB, 1079 líneas, 20 secciones.
+> **Índice navegable** — está en `docs/UNIDADES_DE_MEDIDA.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/UNIDADES_DE_MEDIDA.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 33 | 44 | 1 | Unidades de medida — investigación |
-| 45 | 67 | 1 | 1. El tamaño del problema |
-| 68 | 100 | 1 | 2. El catálogo y el ERP no se ponen de acuerdo — 73.6% |
-| 101 | 111 | 1 | 3. El vocabulario está sucio en las dos puntas |
-| 112 | 164 | 2 | 4. ⭐ El resolvedor canónico devuelve dos unidades en la misma columna |
-| 165 | 197 | 2 | 5. El 40% de la venta resuelve su caja sin ancla |
-| 198 | 220 | 1 | 6. La prueba del dinero: en qué unidad está el fact |
-| 221 | 243 | 5 | 7. Reglas que salen de esto |
-| 244 | 278 | 2 | 8. Defectos concretos, accionables |
-| 279 | 330 | 3 | 8bis. El rótulo esconde la mezcla *dentro de sí mismo* (RR-PROMO.1, 2026-09-02) |
-| 331 | 381 | 3 | 8ter. Wincaja contra Kepler: la unidad no se hereda entre capas (ADR-055, 2026-09-03) |
-| 382 | 438 | 3 | 8quater. ¿En qué peldaño está `cost_with_tax`? (U.0, 2026-09-03) |
-| 439 | 479 | 2 | 8quinquies. Por qué la VENTA sí se convierte a cajas y la EXISTENCIA no (U.2b, 2026-09-03) |
-| 480 | 635 | 10 | 8sexies. El resolvedor con VEREDICTO y MÉTODO (U.4–U.7, 2026-09-07 · ADR-057) |
-| 636 | 831 | 10 | 8septies. El peldaño COBRADO como testigo del factor — en una sola dirección (KX, 2026-09-09) |
-| 832 | 959 | 6 | 8octies. ⭐⭐ LA MEDIDA QUE KEPLER HACE — reproducir en vez de arbitrar (VK.1, 2026-09-12 · ADR-063) |
-| 960 | 1062 | 6 | 8nonies. ⭐ La unidad es de la CELDA, no de la fila (SO.U / EC.U, 2026-09-12) |
-| 1063 | 1089 | 2 | 8decies. ⭐⭐ La RECEPCIÓN no convierte: el kardex suma lo que dice el renglón (`[PQ.112.2]`, 2026-11-24) |
-| 1090 | 1104 | 2 | 9. Lo que NO se investigó |
-| 1105 | 1111 | 1 | Referencias |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 

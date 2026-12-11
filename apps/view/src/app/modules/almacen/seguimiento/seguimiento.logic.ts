@@ -1,0 +1,239 @@
+import { abreviaturaDeUnidad } from '@megadulces/contracts';
+import { coincideBusqueda } from '@megadulces/ui-web';
+import type { FollowUpListSummary, FollowUpRow, FollowUpUnit, MyFollowUpTask, Persona, Siembra } from './seguimiento.api';
+
+/**
+ * ⭐ `[ICR.SEG.4]` Lo que las dos pantallas del seguimiento dicen, en funciones puras (C3).
+ *
+ * Una sola regla para las dos: la cantidad va en la unidad base de la ficha de Kepler, con su abreviatura del
+ * vocabulario; lo que no se pudo medir es «—», nunca cero; todo monto es sin IVA.
+ */
+
+const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 });
+const PESOS = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
+const PESOS2 = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const DIA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' });
+const HORA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/Mexico_City' });
+
+export const SIN_DATO = '—';
+
+/** «12 pz»; sin número, «—»; sin unidad, el número solo. */
+export function cantidad(n: number | null | undefined, unidadBase: string | null | undefined): string {
+  if (n == null || !Number.isFinite(Number(n))) return SIN_DATO;
+  const abr = abreviaturaDeUnidad(unidadBase);
+  return abr ? `${NUM.format(Number(n))} ${abr}` : NUM.format(Number(n));
+}
+
+/** Con signo: «+3 pz», «−2 pz», «0 pz». */
+export function cantidadConSigno(n: number | null | undefined, unidadBase: string | null | undefined): string {
+  if (n == null || !Number.isFinite(Number(n))) return SIN_DATO;
+  const v = Number(n);
+  const texto = cantidad(Math.abs(v), unidadBase);
+  return v > 0 ? `+${texto}` : v < 0 ? `−${texto}` : texto;
+}
+
+export function dinero(n: number | null | undefined, centavos = false): string {
+  if (n == null || !Number.isFinite(Number(n))) return SIN_DATO;
+  const v = Number(n);
+  const t = (centavos ? PESOS2 : PESOS).format(Math.abs(v));
+  return v < 0 ? `−${t}` : t;
+}
+
+export function diaCorto(iso: string | null | undefined): string {
+  if (!iso) return SIN_DATO;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? SIN_DATO : DIA.format(d).replace('.', '');
+}
+
+export function diaYHora(iso: string | null | undefined): string {
+  if (!iso) return SIN_DATO;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? SIN_DATO : HORA.format(d).replace('.', '');
+}
+
+/** La «UxC»: cuántas unidades base trae la unidad mayor de la ficha (`24 pz`); `—` si sólo hay la base. */
+export function uxc(r: Pick<FollowUpRow, 'units' | 'unit_base'>): string {
+  const mayor = [...(r.units ?? [])].sort((a, b) => b.factor - a.factor)[0];
+  if (!mayor || !(mayor.factor > 1)) return SIN_DATO;
+  return cantidad(mayor.factor, r.unit_base);
+}
+
+// ── Prevención: la tabla ────────────────────────────────────────────────────────────────────
+
+export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar';
+
+const viva = (r: FollowUpRow) => r.status !== 'cancelada';
+const contada = (r: FollowUpRow) => !!r.recount;
+
+/** En qué filtro cae el renglón. Un renglón contado sin veredicto (no se pudo leer Kepler) no es «por contar». */
+export function grupoDe(r: FollowUpRow): Exclude<Filtro, 'todos'> | null {
+  if (!viva(r) && !contada(r)) return null;
+  if (!contada(r)) return 'por_contar';
+  return r.finding === 'mal_conteo' ? 'mal_conteo' : r.finding === 'diferencia' ? 'diferencia' : null;
+}
+
+export function filtrar(rows: FollowUpRow[], f: Filtro): FollowUpRow[] {
+  if (f === 'todos') return rows.filter((r) => viva(r) || contada(r));
+  return rows.filter((r) => grupoDe(r) === f);
+}
+
+export function conteos(rows: FollowUpRow[]): Record<Filtro, number> {
+  const c: Record<Filtro, number> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0 };
+  for (const r of rows) {
+    if (!viva(r) && !contada(r)) continue;
+    c.todos++;
+    const g = grupoDe(r);
+    if (g) c[g]++;
+  }
+  return c;
+}
+
+/** «Contados 5 de 138: 3 fueron mal conteo y 2 son diferencia. Faltan 133 · vence el 16 dic». */
+export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string {
+  const c = conteos(rows);
+  const hechos = c.todos - c.por_contar;
+  const partes = [`Contados ${NUM.format(hechos)} de ${NUM.format(c.todos)}`];
+  if (hechos) {
+    const sinDato = hechos - c.mal_conteo - c.diferencia;
+    const detalle = [
+      c.mal_conteo ? `${NUM.format(c.mal_conteo)} ${c.mal_conteo === 1 ? 'fue' : 'fueron'} mal conteo` : '',
+      c.diferencia ? `${NUM.format(c.diferencia)} ${c.diferencia === 1 ? 'es' : 'son'} diferencia` : '',
+      sinDato ? `${NUM.format(sinDato)} sin dato de Kepler` : '',
+    ].filter(Boolean);
+    partes[0] += `: ${unirConY(detalle)}`;
+  }
+  let cola: string;
+  if (list.status === 'terminada') cola = list.close_reason === 'vencio_el_plazo' ? `Venció el ${diaCorto(list.due_at)}` : 'Terminada';
+  else if (list.expired) cola = `Faltan ${NUM.format(c.por_contar)} · venció el ${diaCorto(list.due_at)}`;
+  else cola = c.por_contar ? `Faltan ${NUM.format(c.por_contar)} · vence el ${diaCorto(list.due_at)}` : `Vence el ${diaCorto(list.due_at)}`;
+  return `${partes[0]}. ${cola}`;
+}
+
+function unirConY(xs: string[]): string {
+  if (xs.length <= 1) return xs[0] ?? '';
+  return `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
+}
+
+/** El resultado de un renglón en palabras: qué dice el recuento contra Kepler y qué fue. */
+export function resultado(r: FollowUpRow): { texto: string; detalle: string | null; icono: string } {
+  if (!r.recount) {
+    if (r.status === 'cancelada') return { texto: 'Cancelado', detalle: null, icono: 'pi-ban' };
+    return { texto: 'Por contar', detalle: r.owner?.name ?? 'Sin persona', icono: 'pi-clock' };
+  }
+  const fue = r.finding === 'mal_conteo' ? 'Mal conteo' : r.finding === 'diferencia' ? 'Diferencia' : null;
+  if (r.verdict === 'cuadra') return { texto: 'Cuadra', detalle: fue, icono: 'pi-check' };
+  if (r.verdict === 'no_cuadra') return { texto: 'No cuadra', detalle: fue, icono: 'pi-times' };
+  return { texto: 'Sin dato de Kepler', detalle: fue, icono: 'pi-minus' };
+}
+
+/** La búsqueda de la tabla: nombre o SKU, cada palabra en cualquier orden y sin importar acentos. */
+export function coincide(r: FollowUpRow, q: string): boolean {
+  return coincideBusqueda(q, r.name, r.sku);
+}
+
+// ── Prevención: las personas ────────────────────────────────────────────────────────────────
+
+export interface EstadoDePersona {
+  user_id: string;
+  name: string;
+  hechas: number;
+  pendientes: number;
+  /** Cuándo contó por última vez; `null` si no ha contado. */
+  ultima: string | null;
+}
+
+/** Cada persona designada: cuántas lleva, cuántas tiene y cuándo contó por última vez. */
+export function personas(list: FollowUpListSummary, rows: FollowUpRow[]): EstadoDePersona[] {
+  return list.assignees.map((p: Persona) => {
+    const mias = rows.filter((r) => r.recount?.counted_by.user_id === p.user_id);
+    const ultima = mias.map((r) => r.recount?.counted_at ?? '').filter(Boolean).sort().pop() ?? null;
+    return {
+      user_id: p.user_id,
+      name: p.name ?? 'Sin nombre',
+      hechas: mias.length,
+      pendientes: rows.filter((r) => !r.recount && viva(r) && r.owner?.user_id === p.user_id).length,
+      ultima,
+    };
+  });
+}
+
+/** «Ana · 4 de 69 · contó a las 10:40» / «… · sin contar todavía». */
+export function lineaDePersona(p: EstadoDePersona): string {
+  const total = p.hechas + p.pendientes;
+  const cuando = p.ultima ? `contó por última vez el ${diaYHora(p.ultima)}` : 'sin contar todavía';
+  return `${p.name} · ${NUM.format(p.hechas)} de ${NUM.format(total)} · ${cuando}`;
+}
+
+/** Lo que dice la siembra, en palabras de Prevención (sin nombres internos). */
+export function textoDeSiembra(s: Siembra): { listo: boolean; texto: string; reglas: boolean } {
+  if (s.estado !== 'sin_sembrar') {
+    return s.estado === 'sembrada'
+      ? { listo: true, texto: `Lista creada: ${NUM.format(s.buscar + s.recontar)} productos, vence el ${diaCorto(s.vence)}.`, reglas: false }
+      : { listo: true, texto: 'La lista ya existía.', reglas: false };
+  }
+  if (/^Direcci[oó]n no ha contestado/.test(s.motivo)) return { listo: false, texto: 'Dirección no ha fijado las reglas del seguimiento.', reglas: true };
+  if (/no est[aá] cerrado/.test(s.motivo)) return { listo: false, texto: 'El inventario todavía no está cerrado.', reglas: false };
+  return { listo: false, texto: 'Este inventario no se cerró con el método 13+13: no tiene lista.', reglas: false };
+}
+
+// ── La sucursal: capturar ───────────────────────────────────────────────────────────────────
+
+const NOMBRES: Record<string, [string, string]> = {
+  pz: ['pieza', 'piezas'], paq: ['paquete', 'paquetes'], cj: ['caja', 'cajas'], kg: ['kg', 'kg'],
+  bto: ['bulto', 'bultos'], cub: ['cubeta', 'cubetas'], 'u.': ['unidad', 'unidades'],
+};
+
+/** El nombre de la unidad para el teléfono («cajas»); un rótulo desconocido, en minúsculas. */
+export function nombreDeUnidad(rotulo: string | null | undefined, plural = true): string {
+  const abr = abreviaturaDeUnidad(rotulo);
+  const n = NOMBRES[abr];
+  return n ? n[plural ? 1 : 0] : abr;
+}
+
+export interface OpcionDeUnidad { unit: string; factor: number; texto: string }
+
+/** Las unidades en que se puede contar, de menor a mayor: «Piezas», «Cajas de 24 pz». */
+export function unidadesParaContar(t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): OpcionDeUnidad[] {
+  return [...(t.units ?? [])]
+    .filter((u: FollowUpUnit) => u.factor > 0)
+    .sort((a, b) => a.factor - b.factor)
+    .map((u) => {
+      const nombre = nombreDeUnidad(u.unit);
+      const cap = nombre.charAt(0).toUpperCase() + nombre.slice(1);
+      return { unit: u.unit, factor: u.factor, texto: u.factor === 1 ? cap : `${cap} de ${cantidad(u.factor, t.unit_base)}` };
+    });
+}
+
+/** La unidad que se propone: la base de la ficha; si no está entre las que se pueden contar, la menor. */
+export function unidadInicial(t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): string | null {
+  const ops = unidadesParaContar(t);
+  return ops.find((o) => o.unit === t.unit_base)?.unit ?? ops[0]?.unit ?? null;
+}
+
+/** Lo tecleado: un número de cero en adelante. Acepta coma decimal. */
+export function leerNumero(texto: string): { valor: number | null; error: string | null } {
+  const t = (texto ?? '').trim().replace(',', '.');
+  if (!t) return { valor: null, error: null };
+  if (!/^\d+(\.\d+)?$/.test(t)) return { valor: null, error: 'Escribe sólo el número, sin signos.' };
+  const v = Number(t);
+  return Number.isFinite(v) ? { valor: v, error: null } : { valor: null, error: 'Escribe sólo el número, sin signos.' };
+}
+
+/** «Son 48 piezas»: lo tecleado en la unidad base, para que la persona confirme antes de guardar. */
+export function totalEnBase(valor: number | null, unidad: string | null, t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): string | null {
+  if (valor == null || !unidad) return null;
+  const u = (t.units ?? []).find((x) => x.unit === unidad);
+  if (!u || u.factor === 1) return null;
+  return `Son ${NUM.format(valor * u.factor)} ${nombreDeUnidad(t.unit_base, valor * u.factor !== 1)}`;
+}
+
+/** Lo que se pide: «Búscalo» si el inventario no lo encontró, «Recuéntalo» si lo contó distinto a Kepler. */
+export function tituloDeTarea(t: Pick<MyFollowUpTask, 'kind'>): string {
+  return t.kind === 'buscar' ? 'Búscalo' : 'Recuéntalo';
+}
+
+/** El código de ubicación como lo escribe la etiqueta (sin espacios, en mayúsculas). */
+export function leerUbicacion(texto: string): string | null {
+  const t = (texto ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  return t || null;
+}

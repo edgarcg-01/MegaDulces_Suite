@@ -51,6 +51,15 @@ spec:
               value: "*"
             - name: ODS_EXCLUDE_TABLES
               value: kdm1,kdm2,kdij,kdue,kdii,kdil,kdik,kdig,kdib,kdid,kduv,kdud,kdb1,kdco,kdc3,kdpv_folio_caja,kdxd,kdxe,kdc2*
+            # [OPS.ING.1] El espejo vacía la cola de cambios de SUS tablas hash (`*`) donde el trigger está
+            # activo: ahí no relee la tabla entera cada 5 min, sólo al activarse y como red de 1 h. Donde no
+            # hay trigger, todo sigue como antes. ⛔ ODS_COLA_EXCLUIR = las tablas de la cola de CAJA que el
+            # espejo embarca (kduk, kdm5): dos carriles vaciando la misma tabla se repartirían sus entradas.
+            # Lo vigila test-ods-cola.js (bloque 4) contra el manifiesto de caja.
+            - name: ODS_COLA_TABLES
+              value: "*"
+            - name: ODS_COLA_EXCLUIR
+              value: kduk,kdm5
           livenessProbe:
             exec:
               command: ["node", "/app/ops/ingest/health.js"]

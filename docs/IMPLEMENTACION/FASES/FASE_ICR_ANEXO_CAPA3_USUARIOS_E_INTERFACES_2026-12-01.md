@@ -1,30 +1,14 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 62 KB, 707 líneas, 10 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_CAPA3_USUARIOS_E_INTERFACES_2026-12-01.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 22 | 65 | 3 | Fase ICR — Capa 3: usuarios e interfaces, etapa por etapa |
-| 66 | 104 | 3 | 0. Lo principal, en diez líneas |
-| 105 | 242 | 12 | 1. Los usuarios |
-| 243 | 336 | 6 | 2. Matriz etapa × usuario |
-| 337 | 595 | 25 | 3. Las interfaces, una por una |
-| 596 | 615 | 1 | 4. Las interfaces por usuario (vista inversa) |
-| 616 | 670 | 5 | 5. Separación de funciones aplicada a las interfaces |
-| 671 | 698 | 4 | 6. Qué hace el sistema solo, etapa por etapa |
-| 699 | 723 | 3 | 7. Lo que no se sabe, y quién lo contesta |
-| 724 | 729 | 1 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Fase ICR — Capa 3: usuarios e interfaces, etapa por etapa
 
 > **Anexo de la Fase ICR · capa 3 del [plan](FASE_ICR_PLAN_CUADRE_A_CERO.md).** Escrito por un agente analista el 2026-12-01 por encargo del PM, en sólo lectura sobre `origin/main` y los documentos de la fase. Sin pantalla viva: los clics de «hoy» son estimados leyendo el código. Sin nombres de personas.
 
-<!-- INDICE-AUTO:INICIO -->
-<!-- INDICE-AUTO:FIN -->
 
 > **Qué es este documento.** La **tercera capa** del [plan de cuadre a cero](FASE_ICR_PLAN_CUADRE_A_CERO.md)
 > (§11): por cada etapa del inventario físico total trimestral, **qué persona actúa, qué tiene que

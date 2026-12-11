@@ -1,47 +1,8 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 232 KB, 2216 líneas, 35 secciones.
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
-> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/FASES/FASE_ICR_ESPECIFICACION_INVENTARIO_13-13.md`.
-> Lo genera `npm run docs:indices` — no lo edites a mano.
-
-| Desde | Hasta | KB | Sección |
-|---:|---:|---:|---|
-| 47 | 58 | 1 | Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026) |
-| 59 | 70 | 1 | 1. Qué es |
-| 71 | 85 | 3 | 2. El flujo, en orden |
-| 86 | 96 | 1 | 3. Quién hace qué |
-| 97 | 109 | 1 | 4. Las reglas que nunca se rompen |
-| 110 | 116 | 1 | 5. Qué significa «funciona» |
-| 117 | 120 | 1 | 6. Plan B por pieza |
-| 121 | 131 | 1 | 7. Fuera de alcance el 8 (declarado) |
-| 132 | 145 | 1 | 8. Lo que falta para firmar |
-| 146 | 177 | 5 | 9. Objetivos y entregables |
-| 178 | 179 | 1 | 10. Avance y hallazgos |
-| 180 | 203 | 3 | O3 · La red — hecha en local, falta verla en el CI |
-| 204 | 223 | 2 | O2 · El modelo — hecho |
-| 224 | 254 | 3 | O6 · La estructura en la base (C0) — hecha en local |
-| 255 | 323 | 6 | O6 · El motor (C1) — hecho en local |
-| 324 | 382 | 6 | O6 · La API del recuento (C2) — hecha en local |
-| 383 | 458 | 6 | O6 · Las pantallas (C3) — diseño, escrito antes de construir |
-| 459 | 562 | 13 | O6 · Las pantallas (C3) — hechas en local |
-| 563 | 614 | 6 | O4 · El simulador de piso — diseño, escrito antes de construir |
-| 615 | 772 | 14 | O4 · El simulador de piso — hecho en local |
-| 773 | 865 | 9 | O7 · El catálogo de escenarios — diseño, escrito antes de construir |
-| 866 | 1160 | 31 | O7 · El catálogo de escenarios — hecho en local |
-| 1161 | 1233 | 13 | O5 · Los arreglos del conteo — diseño, escrito antes de construir |
-| 1234 | 1575 | 38 | O5 · Los arreglos del conteo — hechos en local |
-| 1576 | 1635 | 6 | O8 · El plan B — diseño, escrito antes de construir |
-| 1636 | 1771 | 11 | O8 · El plan B — hecho en local |
-| 1772 | 1814 | 7 | O9 · La tabla pieza por pieza — propuesta, espera la firma de Edgar |
-| 1815 | 1874 | 6 | O13 · El protocolo del día — borrador, lo revisa Edgar |
-| 1875 | 1943 | 4 | O11 · La Piedad lista — lo que se puede medir desde el sistema |
-| 1944 | 2034 | 6 | O12 · La gente lista — lo que se puede medir desde el sistema, y la capacitación en borrador |
-| 2035 | 2075 | 3 | RC · El recuento completo de quien contó poco lo ordena el supervisor — hecho en local |
-| 2076 | 2123 | 4 | F · La firma del acta — hecha en local |
-| 2124 | 2155 | 4 | SIM · Lo que destapó el simulacro — arreglado en local |
-| 2156 | 2237 | 7 | O8 · La vigilancia — tres listas de pistas, hechas y probadas en local |
-| 2238 | 2263 | 11 | Bitácora |
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 # Inventario 13+13 · Especificación (La Piedad Abastos, 8-dic-2026)
