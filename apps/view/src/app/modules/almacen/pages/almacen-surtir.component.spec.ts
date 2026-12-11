@@ -35,6 +35,8 @@ vi.mock('../pedido-etiqueta-impresion', async (orig) => ({
   imprimirTicketPedido: vi.fn(() => Promise.resolve()),
 }));
 import { ClientesNuevosService } from '../clientes-nuevos.service';
+import { sumarDiasIso } from '../pedidos-por-dia';
+import { todayMx } from '../../../core/utils/mx-date';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 
@@ -112,6 +114,21 @@ const OLA = (lines: PickerWaveLine[] = [L()]): PickerWave => ({
   lines,
 });
 
+/** [GP.ST.1] Lo que devuelve la lista del surtidor: uno libre y otro de otra persona, los dos de hoy. */
+const LISTA = () => {
+  const hoy = todayMx();
+  const base = { sucursal: '01', serie: 1, origen: 'TELEMARK', cliente_code: 'C', vendedor_code: 'V', vendedor_nombre: 'Vendedora de prueba',
+    lines: 3, total: 100, sin_catalogo: 0, wave_id: null, wave_code: null, tomado_por: null, tomado_desde: null, pedidos_en_ola: 0 };
+  return {
+    sucursal: '01', desde: hoy, atorados: { count: 0, desde: null },
+    data: [
+      { ...base, id: 'p1', folio: '0099777', code: 'UD4001-0099777', fecha: hoy, hora: '09:00', customer_name: 'Abarrotes de prueba', estado: 'libre' },
+      { ...base, id: 'p2', folio: '0099778', code: 'UD4001-0099778', fecha: hoy, hora: '09:30', customer_name: 'Tienda de prueba', estado: 'tomado',
+        tomado_por: 'Otra persona', tomado_desde: new Date().toISOString(), wave_id: 'w9', pedidos_en_ola: 1 },
+    ],
+  };
+};
+
 const ASIGNADA = (ola: PickerWave = OLA(), extra: Partial<PickerTakeNextResponse> = {}): PickerTakeNextResponse =>
   ({ estado: 'asignada', ya_era_tuya: false, ola, atoradas: [], ...extra }) as PickerTakeNextResponse;
 
@@ -121,6 +138,8 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   let api: {
     misOlas: ReturnType<typeof vi.fn>;
     tomarSiguiente: ReturnType<typeof vi.fn>;
+    listaSurtidor: ReturnType<typeof vi.fn>;
+    tomarPedido: ReturnType<typeof vi.fn>;
     pick: ReturnType<typeof vi.fn>;
     finish: ReturnType<typeof vi.fn>;
     almacenesSurtido: ReturnType<typeof vi.fn>;
@@ -210,6 +229,9 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     api = {
       misOlas: vi.fn(() => of([])),
       tomarSiguiente: vi.fn(() => of(ASIGNADA())),
+      // [GP.ST.1] La lista del surtidor: dos pedidos de hoy, uno libre y otro que surte otra persona.
+      listaSurtidor: vi.fn(() => of(LISTA())),
+      tomarPedido: vi.fn(() => of(ASIGNADA())),
       pick: vi.fn((_w: string, lineId: string, dto: { qty_picked: number; status?: string }) => {
         const st = dto.status ?? (dto.qty_picked === 0 ? 'agotado' : dto.qty_picked < 75 ? 'faltante' : 'surtido');
         return of({ id: lineId, qty_picked: dto.qty_picked, status: st });
@@ -226,7 +248,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('monta, y sin ola pendiente queda lista para tomar trabajo', async () => {
     await montar();
     expect(c.fase()).toBe('listo');
-    expect(boton('Tomar siguiente')).toBeTruthy();
+    expect(boton('Tomar el que más urge')).toBeTruthy();
   });
 
   it('sólo ofrece sucursales Kepler (código de 2 dígitos): ni camiones ni sub-almacenes de ruta', async () => {
@@ -240,11 +262,13 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).toContain('Padre Hidalgo');
   });
 
-  it('sin almacén en la ficha ni guardado, "Tomar siguiente" está apagado (prueba negativa)', async () => {
+  it('[GP.ST.1] sin almacén en la ficha ni guardado, no hay botón apagado: dice que elija su almacén (prueba negativa)', async () => {
     user = {};
     await montar();
     expect(c.almacenId()).toBe('');
-    expect(boton('Tomar siguiente')?.disabled).toBe(true);
+    expect(boton('Tomar')).toBeUndefined();
+    expect(api.listaSurtidor).not.toHaveBeenCalled();
+    expect(texto()).toContain('Elige tu almacén para ver los pedidos que te tocan');
   });
 
   // [GP.RF.27] Decisión de Edgar (2026-11-17): lo de Telemarketing a medias se AVISA, no se retoma solo.
@@ -302,7 +326,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('tomar manda el almacén y el origen elegido', async () => {
     await montar();
     clic('Telemarketing');
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(api.tomarSiguiente).toHaveBeenCalledWith({ warehouse_id: 'w-ph', origen: 'TELEMARK' });
   });
 
@@ -324,11 +348,79 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(chips).toEqual(['Preventa', 'Telemarketing']);
   });
 
-  it('[MCP.3.2] en Telemarketing hay "Ver la lista de pedidos" y lleva al tablero (vista del surtidor)', async () => {
+  it('[GP.ST.1] en Telemarketing la pantalla ES la lista: «Tomar» toma ése y abre su surtido', async () => {
     await montar();
-    const nav = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-    clic('Ver la lista de pedidos');
-    expect(String(nav.mock.calls[0][0])).toBe('/almacen/pedidos');
+    expect(api.listaSurtidor).toHaveBeenCalledWith('w-ph', 'TELEMARK');
+    const filas = Array.from(el().querySelectorAll('.sl-fila'));
+    expect(filas.length).toBe(1);
+    expect(texto()).toContain('Hoy ·');
+    const libre = filas.find((f) => f.textContent?.includes('Abarrotes de prueba')) as HTMLElement;
+    (libre.querySelector('.sl-tomar') as HTMLButtonElement).click();
+    fix.detectChanges();
+    expect(api.tomarPedido).toHaveBeenCalledWith({ warehouse_id: 'w-ph', sucursal: '01', serie: 1, folio: '0099777', origen: 'TELEMARK' });
+    expect(c.fase()).toBe('surtiendo');
+  });
+
+  it('[GP.ST.1] NEGATIVA: el pedido que surte otra persona sale de la tabla, sin botón, y dice quién lo trae', async () => {
+    await montar();
+    expect(Array.from(el().querySelectorAll('.sl-fila')).some((f) => f.textContent?.includes('Tienda de prueba'))).toBe(false);
+    const tomado = Array.from(el().querySelectorAll('.sl-otro')).find((f) => f.textContent?.includes('Tienda de prueba')) as HTMLElement;
+    expect(tomado.querySelector('button')).toBeNull();
+    expect(tomado.textContent).toContain('Lo surte Otra persona');
+    expect(el().querySelector('.sl-otros summary')?.textContent).toContain('Ya se están surtiendo · 1');
+  });
+
+  it('[GP.ST.1] sólo se ve HOY: lo de ayer sin surtir no entra a la tabla, se avisa y «Ver ese día» lo abre', async () => {
+    const ayer = sumarDiasIso(todayMx(), -1);
+    const l = LISTA();
+    l.data.push({ ...l.data[0], id: 'p3', folio: '0099779', code: 'UD4001-0099779', fecha: ayer, hora: '17:50', customer_name: 'Pendiente de ayer' });
+    api.listaSurtidor = vi.fn(() => of(l));
+    await montar();
+    expect(Array.from(el().querySelectorAll('.sl-fila')).map((f) => f.textContent?.includes('Pendiente de ayer'))).toEqual([false]);
+    expect(el().querySelector('.sl-atras')?.textContent?.replace(/\s+/g, ' ')).toContain('1 pedido quedó sin surtir ayer');
+    clic('Ver ese día');
+    const filas = Array.from(el().querySelectorAll('.sl-fila'));
+    expect(filas.map((f) => f.textContent?.includes('Pendiente de ayer'))).toEqual([true]);
+    expect(texto()).toContain('Estás viendo un día anterior');
+    clic('Volver a hoy');
+    expect(Array.from(el().querySelectorAll('.sl-fila')).some((f) => f.textContent?.includes('Pendiente de ayer'))).toBe(false);
+  });
+
+  it('[GP.ST.1] el calendario se cierra con Escape y al tocar fuera; tocar dentro NO lo cierra (negativa)', async () => {
+    await montar();
+    const abrir = (): void => { (el().querySelector('.sl-fecha') as HTMLButtonElement).click(); fix.detectChanges(); };
+    abrir();
+    expect(el().querySelector('.sl-cal')).not.toBeNull();
+    (el().querySelector('.sl-cal-ley') as HTMLElement).click();
+    fix.detectChanges();
+    expect(el().querySelector('.sl-cal')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fix.detectChanges();
+    expect(el().querySelector('.sl-cal')).toBeNull();
+    abrir();
+    (el().querySelector('.sl-t') as HTMLElement).click();
+    fix.detectChanges();
+    expect(el().querySelector('.sl-cal')).toBeNull();
+  });
+
+  it('[GP.ST.1] NEGATIVA: sin pendientes de días anteriores no hay aviso de atrasados', async () => {
+    await montar();
+    expect(el().querySelector('.sl-atras')).toBeNull();
+  });
+
+  it('[GP.ST.1] si ya traes uno, va arriba con «Seguir surtiendo» y los demás esperan (no ofrece «Tomar»)', async () => {
+    const l = LISTA();
+    l.data.push({ ...l.data[0], id: 'p4', folio: '0099780', code: 'UD4001-0099780', customer_name: 'El mío', estado: 'tuyo', wave_id: 'w1', pedidos_en_ola: 1 });
+    api.listaSurtidor = vi.fn(() => of(l));
+    api.misOlas = vi.fn(() => of([OLA()]));
+    await montar();
+    expect(el().querySelector('.sl-tuyo')?.textContent).toContain('Estás surtiendo El mío');
+    expect(el().querySelector('.sr-medias')).toBeNull();
+    expect(el().querySelector('.sl-tomar')).toBeNull();
+    expect(texto()).toContain('al terminar el tuyo');
+    expect(boton('Tomar el que más urge')).toBeUndefined();
+    clic('Seguir surtiendo');
+    expect(api.tomarPedido).toHaveBeenCalledWith(expect.objectContaining({ folio: '0099780' }));
   });
 
   it('[MCP.3.6] lo guardado de antes (Telemarketing o el viejo "Todos") ya no decide: abre en Sucursal', async () => {
@@ -343,7 +435,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('prueba negativa: "Tomar siguiente" sólo pide Telemarketing, nunca todo mezclado', async () => {
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     for (const [arg] of api.tomarSiguiente.mock.calls) expect(arg.origen).toBe('TELEMARK');
   });
 
@@ -351,7 +443,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     await montar();
     clic('Preventa');
     expect(pv.inbox).toHaveBeenCalled();
-    expect(boton('Tomar siguiente')).toBeFalsy();
+    expect(boton('Tomar el que más urge')).toBeFalsy();
     expect(texto()).toContain('ABARROTES ROSY');
     expect(texto()).toContain('Vendedora Prueba');
     expect(texto()).not.toContain('ESCUELA AMARILLA'); // es de mañana
@@ -761,7 +853,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).toContain('Se quitó SALSA MAGA');
     expect(texto()).toContain('ya se le avisó a la vendedora');
     expect(boton('Ver pedidos')).toBeTruthy();
-    expect(boton('Tomar siguiente')).toBeFalsy();
+    expect(boton('Tomar el que más urge')).toBeFalsy();
   });
 
   it('[MCP.32] al terminar un pedido de preventa se ofrece su etiqueta (QR + barras) en la impresora de tickets', async () => {
@@ -940,7 +1032,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('[MCP.17] prueba negativa: en Telemarketing (olas de Kepler) no se ofrece', async () => {
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     c.noHabia(c.pendientes()[0]);
     fix.detectChanges();
     expect(boton('Surtir en otra unidad')).toBeFalsy();
@@ -1333,7 +1425,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('⭐ [GP.11.5] NEGATIVA: con la ola tomada y SIN carreta, no hay renglones ni «Terminé de surtir»: primero la carreta', async () => {
     carretaLista = false;
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(el().querySelector('.sc-sustituta')).not.toBeNull();
     expect(cantidades()).toEqual([]);
     expect(texto()).not.toContain('Terminé de surtir');
@@ -1341,7 +1433,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('⭐ con la ola tomada, la cantidad sale en la presentación de la hoja y la base debajo', async () => {
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(cantidades()).toEqual(['Surtir 3 BTO']);
     expect(texto()).toContain('= 75 KG');
     expect(texto()).toContain('UD4001-0002840');
@@ -1350,7 +1442,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('sin presentación (pedido de la Suite) muestra la unidad base, sin el "=" de abajo', async () => {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA([L({ qty_presentacion: null, unidad_presentacion: null, qty_requested: 12, qty_unit: 'PAQ' })]))));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(cantidades()).toEqual(['Surtir 12 PAQ']);
     expect(texto()).not.toContain('= 12');
   });
@@ -1358,7 +1450,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('una presentación en 0 se ignora: no muestra "0 BTO"', async () => {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA([L({ qty_presentacion: 0 })]))));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(cantidades()).toEqual(['Surtir 75 KG']);
   });
 
@@ -1376,7 +1468,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
       } as PickerTakeNextResponse),
     );
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(c.fase()).toBe('listo');
     expect(texto()).toContain('No hay pedidos por surtir');
     expect(texto()).toContain('UD4001-0002999');
@@ -1386,7 +1478,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('las olas de la consola que no arrancaron se avisan arriba', async () => {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA(), { atoradas: [{ code: 'W-2026-00007', motivo: 'clave fuera del catálogo' }] })));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(texto()).toContain('Avísale a tu supervisor');
     expect(texto()).toContain('W-2026-00007');
   });
@@ -1394,7 +1486,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('si tomar falla, avisa y sigue en "listo" (no se queda cargando)', async () => {
     api.tomarSiguiente = vi.fn(() => throwError(() => ({ error: { message: 'sin conexión' } })));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
     expect(c.tomando()).toBe(false);
     expect(c.fase()).toBe('listo');
   });
@@ -1404,12 +1496,38 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   async function surtiendo(lines: PickerWaveLine[] = [L()]): Promise<void> {
     api.tomarSiguiente = vi.fn(() => of(ASIGNADA(OLA(lines))));
     await montar();
-    clic('Tomar siguiente');
+    clic('Tomar el que más urge');
   }
 
-  it('⭐ Completo manda lo pedido en la unidad BASE y el renglón pasa a "Ya surtidos"', async () => {
+  /** [GP.ST.3] En Telemarketing el renglón pendiente es un botón compacto: tocarlo abre «¿Cuánto surtiste?». */
+  function abrirRenglon(): void {
+    (el().querySelector('.sr-fila') as HTMLButtonElement).click();
+    fix.detectChanges();
+  }
+
+  /**
+   * [GP.ST.2] En Telemarketing no hay «Completo» de un toque: se abre la cantidad del primer renglón pendiente,
+   * se teclea (`'todo'` = lo pedido, en la unidad en que cuenta) y, si faltó, se elige el motivo.
+   */
+  function surtirCon(n: number | 'todo', motivo?: string): void {
+    abrirRenglon();
+    const max = Number((texto().match(/Entre 0 y ([\d.]+)/) ?? [])[1]);
+    c.borrador.set(n === 'todo' ? max : n);
+    fix.detectChanges();
+    if (motivo) clic(motivo);
+    clic('Guardar');
+  }
+
+  it('[GP.ST.2] NEGATIVA: en Telemarketing no hay «Completo» de un toque; el renglón pide teclear cuánto', async () => {
     await surtiendo();
-    clic('Completo');
+    expect(boton('Completo')).toBeUndefined();
+    expect(boton('Faltó')).toBeUndefined();
+    expect(el().querySelector('.sr-fila')).toBeTruthy();
+  });
+
+  it('⭐ teclear lo pedido manda lo pedido en la unidad BASE y el renglón pasa a "Ya surtidos"', async () => {
+    await surtiendo();
+    surtirCon('todo');
     expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 75, status: undefined });
     expect(c.pendientes().length).toBe(0);
     expect(c.hechas().length).toBe(1);
@@ -1418,12 +1536,18 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('⭐ Faltante se captura en la presentación (2 BTO) y se guarda convertido a la base (50 KG)', async () => {
     await surtiendo();
-    clic('Faltó');
-    expect(texto()).toContain('¿Cuánto levantaste? (BTO)');
+    abrirRenglon();
+    expect(texto()).toContain('¿Cuánto surtiste? (BTO)');
     c.borrador.set(2);
     fix.detectChanges();
+    // [GP.ST.2] NEGATIVA: sin motivo elegido no guarda (nada viene elegido de antemano).
+    expect(texto()).toContain('Faltaron 1 BTO: elige por qué para guardar');
+    expect(boton('Guardar')?.disabled).toBe(true);
+    c.guardarFaltante(c.pendientes()[0]);
+    expect(api.pick).not.toHaveBeenCalled();
+    clic('El sistema dice que hay, pero no lo encontré');
     clic('Guardar');
-    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 50, status: undefined });
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 50, status: undefined, reason_code: 'no_localizado' });
     expect(texto()).toContain('Faltaron 1 de 3 BTO');
   });
 
@@ -1441,21 +1565,22 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     await surtiendo([CANINDO]);
     expect(texto()).toContain('Cuenta 400 PAQ, no cajas.');
     expect(c.cantidadPrincipal(c.pendientes()[0])).toBe('400 PAQ');
-    clic('Faltó');
-    expect(texto()).toContain('¿Cuánto levantaste? (PAQ)');
+    abrirRenglon();
+    expect(texto()).toContain('¿Cuánto surtiste? (PAQ)');
     c.borrador.set(250);
     fix.detectChanges();
+    clic('No había en la sucursal');
     clic('Guardar');
     // 250 PAQ tal cual — con el factor viejo habrían sido 250 × 40.
-    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 250, status: undefined });
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 250, status: undefined, reason_code: 'sin_existencia' });
   });
 
   it('[GP.9.2] caja en transición: se avisa, pero se sigue contando en la presentación de la hoja', async () => {
     await surtiendo([L({ aviso_caja: { tipo: 'transicion', unidad: 'BTO', factor_antes: 20, factor_hoy: 25, desde: '2026-11-10T16:00:00.000Z',
       texto: 'La BTO cambió de 20 a 25 el 10 nov: revisa cuántas piezas trae antes de contarla por caja.' } })]);
     expect(texto()).toContain('La BTO cambió de 20 a 25 el 10 nov');
-    clic('Faltó');
-    expect(texto()).toContain('¿Cuánto levantaste? (BTO)');
+    abrirRenglon();
+    expect(texto()).toContain('¿Cuánto surtiste? (BTO)');
   });
 
   it('[GP.9.2] sin aviso no se pinta ninguna nota de caja (prueba negativa)', async () => {
@@ -1465,7 +1590,9 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('no deja guardar más de lo pedido (4 BTO de 3) ni el campo vacío (prueba negativa)', async () => {
     await surtiendo();
-    clic('Faltó');
+    abrirRenglon();
+    // [GP.ST.2] Sale vacío: no se puede dar Enter sin contar.
+    expect(c.borrador()).toBeNull();
     c.borrador.set(4);
     fix.detectChanges();
     expect(boton('Guardar')?.disabled).toBe(true);
@@ -1476,24 +1603,27 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('capturar la presentación completa guarda lo pedido EXACTO (sin 74.99999 por la división)', async () => {
     await surtiendo([L({ qty_requested: 61.74, qty_presentacion: 3 })]);
-    clic('Faltó');
+    abrirRenglon();
     c.borrador.set(3);
     fix.detectChanges();
     clic('Guardar');
     expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 61.74, status: undefined });
   });
 
-  it('No había manda 0 con causa "agotado"', async () => {
+  it('No había manda 0 con causa "agotado", y en Telemarketing también espera el motivo', async () => {
     await surtiendo();
-    clic('Faltó');
-    clic('No había');
-    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 0, status: 'agotado' });
+    abrirRenglon();
+    clic('No había nada');
+    expect(api.pick).not.toHaveBeenCalled();
+    clic('Dañado o caducado');
+    clic('Guardar');
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 0, status: 'agotado', reason_code: 'danado' });
     expect(texto()).toContain('No había');
   });
 
   it('un renglón ya surtido se puede corregir', async () => {
     await surtiendo();
-    clic('Completo');
+    surtirCon('todo');
     clic('Corregir');
     expect(c.editando()).toBe('l1');
   });
@@ -1509,7 +1639,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     await surtiendo([L(), L({ id: 'l2', product_id: 'p2', product_name: 'PAL JUMBO CEREZA', sku: '70079' })]);
     c.busqueda.set('70079');
     fix.detectChanges();
-    clic('Completo');
+    surtirCon('todo');
     expect(c.busqueda()).toBe('');
     expect(c.pendientes().map((l) => l.id)).toEqual(['l1']);
   });
@@ -1529,33 +1659,48 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).not.toContain('Ya pasaste por todos');
   });
 
-  it('Enter del escáner con una sola coincidencia lleva el foco a su "Completo" (no lo marca solo)', async () => {
+  it('[GP.ST.2] Enter del escáner con una sola coincidencia abre «¿Cuánto surtiste?» de ese renglón (no lo marca)', async () => {
     await surtiendo([L(), L({ id: 'l2', product_id: 'p2', sku: '70079', barcode: '7509999999999' })]);
     c.busqueda.set('70079');
     fix.detectChanges();
     c.enterBuscar();
-    expect(document.activeElement?.id).toBe('sr-ok-l2');
+    fix.detectChanges();
+    expect(c.editando()).toBe('l2');
+    expect(c.borrador()).toBeNull();
     expect(api.pick).not.toHaveBeenCalled();
+  });
+
+  it('[GP.ST.2] ⭐ escanear la presentación pedida en Telemarketing NO marca Completo: abre la cantidad vacía', async () => {
+    await surtiendo([L({ presentaciones: [{ unit: 'BTO', codigos: ['7500000000777'] }] })]);
+    c.busqueda.set('7500000000777');
+    fix.detectChanges();
+    c.enterBuscar();
+    fix.detectChanges();
+    expect(api.pick).not.toHaveBeenCalled();
+    expect(c.ola()!.lines[0].status).toBe('pendiente');
+    expect(c.editando()).toBe('l1');
+    expect(texto()).toContain('¿Cuánto surtiste? (BTO)');
+    expect(c.busqueda()).toBe('');
   });
 
   it('⭐ un renglón marcado se queda EN SU LUGAR (encogido): la lista no se mueve bajo el dedo', async () => {
     await surtiendo([L(), L({ id: 'l2', product_id: 'p2', sku: '70079' }), L({ id: 'l3', product_id: 'p3', sku: '70080' })]);
     const orden = (): string[] => c.visibles().map((l) => l.id);
-    clic('Completo');
+    surtirCon('todo');
     expect(orden()).toEqual(['l1', 'l2', 'l3']);
     expect(el().querySelectorAll('.sr-hecho').length).toBe(1);
   });
 
   it('"Ocultar los ya surtidos" deja sólo lo pendiente', async () => {
     await surtiendo([L(), L({ id: 'l2', product_id: 'p2', sku: '70079' })]);
-    clic('Completo');
+    surtirCon('todo');
     clic('Ocultar los ya surtidos');
     expect(c.visibles().map((l) => l.id)).toEqual(['l2']);
   });
 
   it('el faltante dice el máximo, y explica por qué no deja guardar si se pasa', async () => {
     await surtiendo();
-    clic('Faltó');
+    abrirRenglon();
     expect(texto()).toContain('Entre 0 y 3 BTO');
     c.borrador.set(5);
     fix.detectChanges();
@@ -1575,18 +1720,251 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('si guardar falla, el renglón sigue pendiente y los botones vuelven a servir', async () => {
     await surtiendo();
     api.pick = vi.fn(() => throwError(() => ({ status: 500, error: { message: 'caído' } })));
-    clic('Completo');
+    surtirCon('todo');
     expect(c.pendientes().length).toBe(1);
     expect(c.guardando().size).toBe(0);
-    expect(boton('Completo')?.disabled).toBe(false);
+    // Lo tecleado sigue ahí para volver a guardar.
+    expect(boton('Guardar')?.disabled).toBe(false);
   });
 
   it('⭐ un 409 al guardar (la consola canceló la ola) regresa a "Tomar siguiente": no deja la pantalla sin salida', async () => {
     await surtiendo();
     api.pick = vi.fn(() => throwError(() => ({ status: 409, error: { message: 'La ola está cancelada' } })));
-    clic('Completo');
+    surtirCon('todo');
     expect(c.fase()).toBe('listo');
     expect(c.ola()).toBeNull();
+  });
+
+  // ── [GP.ST.3] Renglón compacto, cajas + piezas, aviso tras guardar, resumen de faltantes ─────
+
+  /** 2 CJA de 25 = 50 PZA: se cuenta en cajas completas + piezas sueltas. */
+  const CAJAS = (p: Partial<PickerWaveLine> = {}): PickerWaveLine =>
+    L({ product_name: 'PALETA FRESA', qty_requested: 50, qty_unit: 'PZA', qty_presentacion: 2, unidad_presentacion: 'CJA',
+      existencia: 300, existencia_unidad: 'PZA', ...p });
+  /** El servidor decide el estado por la cantidad, contra lo pedido de cada renglón. */
+  const pickContra = (pedido: number) =>
+    vi.fn((_w: string, lineId: string, dto: { qty_picked: number; status?: string }) =>
+      of({ id: lineId, qty_picked: dto.qty_picked, status: dto.status ?? (dto.qty_picked === 0 ? 'agotado' : dto.qty_picked < pedido ? 'faltante' : 'surtido') }));
+  const casilla = (id: string): HTMLInputElement | null => el().querySelector('#' + id);
+
+  it('[GP.ST.3] ⭐ el renglón pendiente es UN botón compacto: cantidad, producto y existencia; no abre nada solo', async () => {
+    await surtiendo([CAJAS()]);
+    const fila = el().querySelector('.sr-fila') as HTMLButtonElement;
+    expect(fila.tagName).toBe('BUTTON');
+    expect(fila.getAttribute('aria-label')).toBe('Contar PALETA FRESA, 2 CJA');
+    expect(cantidades()).toEqual(['Surtir 2 CJA']);
+    expect(datoExist()).toBe('Hay 300 PZA en el sistema');
+    expect(boton('Guardar')).toBeUndefined();
+    expect(c.editando()).toBeNull();
+  });
+
+  it('[GP.ST.3] ⭐ cajas completas + piezas sueltas: 1 CJA y 7 PZA se guardan como 32 PZA (la base)', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS()]);
+    abrirRenglon();
+    expect(casilla('sr-q-l1')).toBeTruthy();
+    expect(casilla('sr-qp-l1')).toBeTruthy();
+    expect(texto()).toContain('CJA completas');
+    expect(texto()).toContain('PZA sueltas');
+    c.borrador.set(1);
+    c.borradorPz.set(7);
+    fix.detectChanges();
+    expect(texto()).toContain('= 32 de 50 PZA');
+    // Faltó: sin motivo no guarda (la regla de GP.ST.2 sigue igual con dos casillas).
+    expect(boton('Guardar')?.disabled).toBe(true);
+    clic('No había en la sucursal');
+    clic('Guardar');
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 32, status: undefined, reason_code: 'sin_existencia' });
+    expect(texto()).toContain('Faltaron 18 PZA');
+  });
+
+  it('[GP.ST.3] las cajas pedidas completas guardan lo pedido EXACTO, y 0 CJA + 50 PZA también es completo', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' })]);
+    abrirRenglon();
+    c.borrador.set(2);
+    fix.detectChanges();
+    clic('Guardar');
+    expect(api.pick).toHaveBeenLastCalledWith('ola-1', 'l1', { qty_picked: 50, status: undefined });
+    abrirRenglon();
+    c.borrador.set(0);
+    c.borradorPz.set(50);
+    fix.detectChanges();
+    expect(texto()).not.toContain('elige por qué');
+    clic('Guardar');
+    expect(api.pick).toHaveBeenLastCalledWith('ola-1', 'l2', { qty_picked: 50, status: undefined });
+    expect(c.pendientes().length).toBe(0);
+  });
+
+  it('[GP.ST.3] NEGATIVA: medias cajas o piezas negativas no se guardan, y dice por qué', async () => {
+    await surtiendo([CAJAS()]);
+    abrirRenglon();
+    c.borrador.set(1.5);
+    fix.detectChanges();
+    expect(texto()).toContain('Escribe números enteros.');
+    expect(boton('Guardar')?.disabled).toBe(true);
+    c.borrador.set(1);
+    c.borradorPz.set(-3);
+    fix.detectChanges();
+    expect(texto()).toContain('Escribe números enteros.');
+    expect(boton('Guardar')?.disabled).toBe(true);
+    expect(api.pick).not.toHaveBeenCalled();
+  });
+
+  it('[GP.ST.3] NEGATIVA: más de lo pedido (2 CJA y 1 PZA de 50 PZA) no se guarda y lo dice en las dos unidades', async () => {
+    await surtiendo([CAJAS()]);
+    abrirRenglon();
+    c.borrador.set(2);
+    c.borradorPz.set(1);
+    fix.detectChanges();
+    expect(texto()).toContain('No puede ser más de 2 CJA (50 PZA).');
+    expect(boton('Guardar')?.disabled).toBe(true);
+    expect(texto()).not.toContain('= 51');
+  });
+
+  it('[GP.ST.3] NEGATIVA: con las dos casillas vacías no se guarda', async () => {
+    await surtiendo([CAJAS()]);
+    abrirRenglon();
+    expect(c.borrador()).toBeNull();
+    expect(c.borradorPz()).toBeNull();
+    expect(boton('Guardar')?.disabled).toBe(true);
+  });
+
+  it('[GP.ST.3] Enter en las cajas: si faltan, pasa a las piezas; si completa, guarda', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS()]);
+    abrirRenglon();
+    c.borrador.set(1);
+    fix.detectChanges();
+    c.enterCajas(c.pendientes()[0]);
+    expect(document.activeElement?.id).toBe('sr-qp-l1');
+    expect(api.pick).not.toHaveBeenCalled();
+    c.borrador.set(2);
+    fix.detectChanges();
+    c.enterCajas(c.pendientes()[0]);
+    expect(api.pick).toHaveBeenCalledWith('ola-1', 'l1', { qty_picked: 50, status: undefined });
+  });
+
+  it('[GP.ST.3] «No había nada» pone las dos casillas en 0', async () => {
+    await surtiendo([CAJAS()]);
+    abrirRenglon();
+    clic('No había nada');
+    expect(c.borrador()).toBe(0);
+    expect(c.borradorPz()).toBe(0);
+  });
+
+  it('[GP.ST.3] ⭐ tras guardar se ve qué quedó, con «Corregir», y se va solo a los 8 s', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' })]);
+    vi.useFakeTimers();
+    try {
+      abrirRenglon();
+      c.borrador.set(1);
+      c.borradorPz.set(7);
+      fix.detectChanges();
+      clic('No había en la sucursal');
+      clic('Guardar');
+      expect(el().querySelector('.sr-guardado span')?.textContent?.trim()).toBe('PALETA FRESA: faltaron 18 PZA');
+      expect(el().querySelector('.sr-guardado-b')?.textContent?.trim()).toBe('Corregir');
+      vi.advanceTimersByTime(7999);
+      fix.detectChanges();
+      expect(el().querySelector('.sr-guardado')).toBeTruthy();
+      vi.advanceTimersByTime(1);
+      fix.detectChanges();
+      expect(el().querySelector('.sr-guardado')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('[GP.ST.3] ⭐ «Corregir» del aviso reabre el renglón con lo guardado partido en cajas y piezas', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' })]);
+    abrirRenglon();
+    c.borrador.set(1);
+    c.borradorPz.set(7);
+    fix.detectChanges();
+    clic('No había en la sucursal');
+    clic('Guardar');
+    (el().querySelector('.sr-guardado-b') as HTMLButtonElement).click();
+    fix.detectChanges();
+    expect(c.editando()).toBe('l1');
+    expect(c.borrador()).toBe(1);
+    expect(c.borradorPz()).toBe(7);
+    expect(el().querySelector('.sr-guardado')).toBeNull();
+  });
+
+  it('[GP.ST.3] con una sola casilla (BTO de KG) corregir trae lo guardado en la presentación', async () => {
+    await surtiendo();
+    abrirRenglon();
+    c.borrador.set(2);
+    fix.detectChanges();
+    clic('No había en la sucursal');
+    clic('Guardar');
+    c.corregirUltimo();
+    fix.detectChanges();
+    expect(c.editando()).toBe('l1');
+    expect(c.borrador()).toBe(2);
+  });
+
+  it('[GP.ST.3] NEGATIVA: bultos de peso (3 BTO = 75 KG) siguen con UNA casilla: el factor es un promedio', async () => {
+    await surtiendo();
+    abrirRenglon();
+    expect(casilla('sr-q-l1')).toBeTruthy();
+    expect(casilla('sr-qp-l1')).toBeNull();
+    expect(c.dosCampos(c.pendientes()[0])).toBe(false);
+  });
+
+  it('[GP.ST.3] NEGATIVA: factor no entero (61.74 KG en 3) o sin presentación: una casilla', async () => {
+    await surtiendo([CAJAS({ qty_requested: 52 , qty_presentacion: 3 }), L({ id: 'l2', qty_presentacion: null, unidad_presentacion: null, qty_unit: 'PAQ' })]);
+    const [a, b] = c.ola()!.lines;
+    expect(c.dosCampos(a)).toBe(false);
+    expect(c.dosCampos(b)).toBe(false);
+  });
+
+  it('[GP.ST.3] ⭐ al pasar por todos, la lista de lo que faltó va antes de «Terminé», y cada uno se corrige de un toque', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079', product_name: 'PALETA UVA' })]);
+    surtirCon('todo');
+    surtirCon(1, 'No había en la sucursal');
+    expect(texto()).toContain('Ya pasaste por todos los renglones: 1 completo, 1 con faltante.');
+    const b = el().querySelector('.sr-res-b') as HTMLButtonElement;
+    expect(b.getAttribute('aria-label')).toBe('Corregir PALETA UVA');
+    expect(b.textContent).toContain('Faltaron 1 CJA');
+    b.click();
+    fix.detectChanges();
+    expect(c.editando()).toBe('l2');
+  });
+
+  it('[GP.ST.3] NEGATIVA: un renglón guardado con faltante NO despliega los motivos debajo; se cambian con «Corregir»', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' })]);
+    surtirCon(1, 'El sistema dice que hay, pero no lo encontré');
+    expect(c.editando()).toBeNull();
+    expect(el().querySelector('.sr-motivo')).toBeNull();
+    clic('Corregir');
+    expect(el().querySelector('.sr-falta .sr-motivo')).toBeTruthy();
+    expect(c.motivoListo('l1')).toBe(true);
+  });
+
+  it('[GP.ST.3] NEGATIVA: si todo salió completo no hay lista de faltantes, sólo «Revisa y termina»', async () => {
+    api.pick = pickContra(50);
+    await surtiendo([CAJAS()]);
+    surtirCon('todo');
+    expect(el().querySelector('.sr-res')).toBeNull();
+    expect(texto()).toContain('Ya pasaste por todos los renglones. Revisa y termina.');
+  });
+
+  it('[GP.ST.3] el encabezado dice cuánto suma el pedido por unidad, y «Sin ubicación» UNA vez, no en cada renglón', async () => {
+    await surtiendo([CAJAS(), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' }), L({ id: 'l3', product_id: 'p3', sku: '70080' })]);
+    expect(texto()).toContain('3 renglones · 4 CJA, 3 BTO · Sin ubicación dada de alta');
+    expect(texto().split('Sin ubicación dada de alta').length - 1).toBe(1);
+  });
+
+  it('[GP.ST.3] NEGATIVA: con una ubicación dada de alta no se dice «Sin ubicación» en el encabezado', async () => {
+    await surtiendo([CAJAS({ bin_code: 'BC110' }), CAJAS({ id: 'l2', product_id: 'p2', sku: '70079' })]);
+    expect(texto()).not.toContain('Sin ubicación dada de alta');
+    expect(texto()).toContain('Ubicación BC110');
   });
 
   // ── [GP.3c] Existencia y ubicación ─────────────────────────────────────────────────────
@@ -1651,28 +2029,31 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('⭐ "Terminé de surtir" está apagado mientras haya renglones sin tocar', async () => {
     await surtiendo([L(), L({ id: 'l2', product_id: 'p2', sku: '70079' })]);
     expect(boton('Terminé de surtir')?.disabled).toBe(true);
-    clic('Completo');
+    surtirCon('todo');
     expect(boton('Terminé de surtir')?.disabled).toBe(true);
-    clic('Completo');
+    surtirCon(1, 'No había en la sucursal');
     expect(boton('Terminé de surtir')?.disabled).toBe(false);
   });
 
   it('al cerrar muestra el resumen y el aviso si el pedido cambió en Kepler', async () => {
     api.finish = vi.fn(() => of({ id: 'ola-1', status: 'surtida', cambios_en_kepler: ['clave 70034: 75 → 50'] }));
     await surtiendo();
-    clic('Completo');
+    surtirCon('todo');
     clic('Terminé de surtir');
     expect(c.fase()).toBe('cerrada');
     expect(texto()).toContain('Surtido terminado');
     expect(texto()).toContain('1 renglón completo');
     expect(texto()).toContain('clave 70034: 75 → 50');
-    expect(boton('Tomar siguiente')).toBeTruthy();
+    // [GP.ST.1] Al terminar regresa a la lista (antes «Tomar siguiente»): ahí escoge el que sigue.
+    clic('Ver pedidos');
+    expect(c.fase()).toBe('listo');
+    expect(boton('Tomar el que más urge')).toBeTruthy();
   });
 
   it('[GP.RF.23] un cierre rechazado deja su motivo por el canal de incidentes', async () => {
     api.finish = vi.fn(() => throwError(() => ({ status: 422, error: { message: 'El renglón 2 ya lo cerró otra persona' } })));
     await surtiendo();
-    clic('Completo');
+    surtirCon('todo');
     clic('Terminé de surtir');
     expect(uso.reportarIncidente).toHaveBeenCalledTimes(1);
     const [nombre, props] = uso.reportarIncidente.mock.calls[0];
@@ -1682,7 +2063,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
 
   it('[GP.RF.23] NEGATIVA: un cierre que pasa no reporta nada', async () => {
     await surtiendo();
-    clic('Completo');
+    surtirCon('todo');
     clic('Terminé de surtir');
     expect(api.finish).toHaveBeenCalled();
     expect(uso.reportarIncidente).not.toHaveBeenCalled();
@@ -1691,7 +2072,7 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
   it('si cerrar falla, sigue surtiendo con la ola intacta', async () => {
     api.finish = vi.fn(() => throwError(() => ({ status: 500, error: { message: 'caído' } })));
     await surtiendo();
-    clic('Completo');
+    surtirCon('todo');
     clic('Terminé de surtir');
     expect(c.fase()).toBe('surtiendo');
     expect(c.ola()).not.toBeNull();

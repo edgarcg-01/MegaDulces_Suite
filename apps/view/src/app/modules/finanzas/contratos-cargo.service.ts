@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type {
-  CargosSinContratoResponse, ConfirmarContratoCargoBody, ContratoCargoEscrito, ContratosCargoResponse, CrearContratoCargoBody,
+  CargosSinContratoResponse, CatalogoKeplerDeGasto, ConfirmarContratoCargoBody, GuardarPlantillaKeplerBody, PlantillaKeplerDelContratoResponse, ContratoCargoEscrito, ContratosCargoResponse, CrearContratoCargoBody,
   DocumentoContratoCargoBody, DocumentoContratoCargoUrl, EditarContratoCargoBody, MotivoContratoCargoBody, PaymentOriginAccount,
   ResultadoPropuestaContratos,
 } from '@megadulces/contracts';
@@ -58,6 +58,21 @@ export class ContratosCargoService {
 
   subirDocumento(id: string, body: DocumentoContratoCargoBody): Observable<ContratoCargoEscrito> {
     return this.http.post<ContratoCargoEscrito>(`${this.base}/${encodeURIComponent(id)}/documento`, body);
+  }
+
+  /** `[PGP.216.1]` Cómo se escribe en Kepler cada concepto del contrato, según la historia, y lo ya confirmado. */
+  plantillaKepler(id: string): Observable<PlantillaKeplerDelContratoResponse> {
+    return this.http.get<PlantillaKeplerDelContratoResponse>(`${this.base}/${encodeURIComponent(id)}/plantilla-kepler`);
+  }
+
+  /** `[PGP.216.1]` Tesorería confirma la plantilla de UN concepto; devuelve la del contrato como quedó. */
+  guardarPlantillaKepler(id: string, body: GuardarPlantillaKeplerBody): Observable<PlantillaKeplerDelContratoResponse> {
+    return this.http.put<PlantillaKeplerDelContratoResponse>(`${this.base}/${encodeURIComponent(id)}/plantilla-kepler`, body);
+  }
+
+  /** `[PGP.216.1]` Los conceptos, proyectos y departamentos de gasto de Kepler de esa sucursal, para elegir. */
+  catalogoKepler(sucursal: string): Observable<CatalogoKeplerDeGasto> {
+    return this.http.get<CatalogoKeplerDeGasto>(`${this.base}/kepler-catalogo`, { params: new HttpParams().set('sucursal', sucursal) });
   }
 
   cuentas(): Observable<PaymentOriginAccount[]> {

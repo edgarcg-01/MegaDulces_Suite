@@ -7,12 +7,15 @@ import type {
   CargosSinContratoResponse, ConfirmarContratoCargoBody, ContratoCargo, ContratoCargoEscrito, ContratosCargoResponse, CrearContratoCargoBody,
   DocumentoContratoCargoBody, DocumentoContratoCargoUrl, EditarContratoCargoBody, EstadoContratoCargo, MotivoContratoCargoBody,
   PasadaCargosDelBanco, ResultadoPropuestaContratos, ResumenCargosDelMes,
+  CatalogoKeplerDeGasto, GuardarPlantillaKeplerBody, PlantillaKeplerDelContratoResponse,
 } from '@megadulces/contracts';
 import {
   ErrorDeContrato, cancelarContrato, confirmarContrato, crearContrato, editarPropuesta, guardarDocumento, leerCargosSinContrato,
-  leerContratos, llaveDelDocumento, proponerDesdeLaHistoria, terminarContrato,
+  leerContratos, llaveDelDocumento, proponerDesdeLaHistoria, proponerNominaDesdeElBanco, terminarContrato,
 } from './contratos-de-cargo.sql';
-import { cerrarCargosCobrados, generarCargosDelMes, recalcularInteresesDelCredito, retirarCargosTrasElFin } from './cargo-del-mes.sql';
+import { MOTIVO_SEMANAL, cerrarCargosCobrados, generarCargosDelMes, recalcularInteresesDelCredito, retirarCargosTrasElFin } from './cargo-del-mes.sql';
+import { cerrarProvisionesDeNomina, programarProvisionesDeNomina } from './provision-de-nomina.sql';
+import { guardarPlantillaKepler, leerCatalogoKeplerDeGasto, leerPlantillaKepler } from './plantilla-kepler.sql';
 
 /** Cuántos cargos sin contrato devuelve una página, y el techo que acepta. */
 export const SIN_CONTRATO_POR_PAGINA = 200;
@@ -111,7 +114,7 @@ export class ChargeContractsService {
     let cargos: ResumenCargosDelMes | null = null;
     let aviso: string | null = null;
     try {
-      cargos = await this.programarCargosDelMes(tenantId, actor, todayMx());
+      cargos = await this.programarAlConfirmar(tenantId, actor, todayMx());
     } catch (e: unknown) {
       aviso = `Contrato confirmado, pero su cargo del mes no se pudo programar ahora (${(e as Error)?.message}). Se vuelve a intentar con la siguiente carga del banco.`;
       this.logger.error(`confirmar ${id}: ${aviso}`);
@@ -160,6 +163,33 @@ export class ChargeContractsService {
     return { contrato: await this.uno(id) };
   }
 
+  /**
+   * `[PGP.216.1]` Cómo se escribe en Kepler cada renglón del contrato: la plantilla de la historia (N de M veces, las
+   * otras formas) y la confirmada. Sin el ODS: `medido: false`, nunca «sin historia».
+   */
+  async plantillaKepler(id: string): Promise<PlantillaKeplerDelContratoResponse> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    this.exigirId(id);
+    return this.correr((trx) => leerPlantillaKepler(trx, tenantId, id, todayMx()));
+  }
+
+  /** `[PGP.216.1]` Tesorería confirma la plantilla de UN renglón; devuelve la plantilla del contrato ya con ella. */
+  async guardarPlantillaKepler(id: string, body: GuardarPlantillaKeplerBody, actor: string): Promise<PlantillaKeplerDelContratoResponse> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    this.exigirId(id);
+    if (!body || typeof body !== 'object') throw new BadRequestException('Falta la plantilla.');
+    if (!UUID.test(String(body.renglon_id ?? ''))) throw new BadRequestException('Di a qué concepto del contrato va la plantilla.');
+    await this.correr((trx) => guardarPlantillaKepler(trx, tenantId, id, actor, body));
+    return this.plantillaKepler(id);
+  }
+
+  /** `[PGP.216.1]` El catálogo de gasto de Kepler de una sucursal (ODS), para elegir lo que la historia no propone. */
+  async catalogoKepler(sucursal?: string): Promise<CatalogoKeplerDeGasto> {
+    this.tenantCtx.requireTenantId();
+    const s = String(sucursal ?? '').trim();
+    return this.correr((trx) => leerCatalogoKeplerDeGasto(trx, s));
+  }
+
   async urlDocumento(id: string): Promise<DocumentoContratoCargoUrl> {
     const tenantId = this.tenantCtx.requireTenantId();
     this.exigirId(id);
@@ -188,12 +218,39 @@ export class ChargeContractsService {
     const cierre = await paso('cerrar lo cobrado', () => this.tk.run((trx) => cerrarCargosCobrados(trx, tenantId, actor)));
     out.cerrados = cierre ? cierre.cerrados.length : null;
     out.esperando = cierre ? cierre.esperando.length : null;
+    // [PGP.215] La nómina: proponer (la cuenta que la paga cada viernes) → provisionar la semana de hoy y la siguiente →
+    // cerrar con lo primero: lo que pagó el banco o el gasto de las sucursales (DCR12).
+    const propuestaNomina = await paso('proponer la nómina', () => this.tk.run((trx) => proponerNominaDesdeElBanco(trx, tenantId, actor, hoy)));
+    const provisiones = await paso('provisionar la nómina', () => this.tk.run((trx) => programarProvisionesDeNomina(trx, tenantId, actor, hoy)));
+    const cierreNomina = await paso('cerrar la nómina', () => this.tk.run((trx) => cerrarProvisionesDeNomina(trx, tenantId, actor, hoy)));
+    out.nomina = {
+      propuestas: propuestaNomina ? propuestaNomina.contratos : null,
+      provisionadas: provisiones ? provisiones.generadas.length : null,
+      omitidas: provisiones ? provisiones.omitidas.map((o) => ({ periodo: o.periodo, motivo: o.motivo })) : [],
+      pagadas: cierreNomina ? cierreNomina.cerradas.filter((c) => c.accion === 'pagada_por_el_banco').length : null,
+      cubiertas: cierreNomina ? cierreNomina.cerradas.filter((c) => c.accion !== 'pagada_por_el_banco').length : null,
+      vencidas: cierreNomina ? cierreNomina.vencidas.length : null,
+    };
     return out;
   }
 
   private async programarCargosDelMes(tenantId: string, actor: string, hoy: string): Promise<ResumenCargosDelMes> {
     const r = await this.tk.run((trx) => generarCargosDelMes(trx, tenantId, actor, hoy));
     return { generados: r.generados.length, ya_estaban: r.ya_estaban, omitidos: r.omitidos };
+  }
+
+  /**
+   * `[PGP.215]` Al CONFIRMAR: el cargo del mes y, si el contrato es semanal (la nómina), su provisión de la semana de hoy y la
+   * siguiente. El «es semanal» de `generarCargosDelMes` sale del resumen: la provisión lo cubre (y si no se pudo, lo dice).
+   */
+  private async programarAlConfirmar(tenantId: string, actor: string, hoy: string): Promise<ResumenCargosDelMes> {
+    const mes = await this.programarCargosDelMes(tenantId, actor, hoy);
+    const nomina = await this.tk.run((trx) => programarProvisionesDeNomina(trx, tenantId, actor, hoy));
+    return {
+      generados: mes.generados + nomina.generadas.length,
+      ya_estaban: mes.ya_estaban + nomina.ya_estaban,
+      omitidos: [...mes.omitidos.filter((o) => o.motivo !== MOTIVO_SEMANAL), ...nomina.omitidas],
+    };
   }
 
   private async uno(id: string): Promise<ContratoCargo> {

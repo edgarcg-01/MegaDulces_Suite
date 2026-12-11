@@ -43,5 +43,6 @@ describe('[PGP.214] proximoCargo', () => {
   it('el día 31 en un mes de 30 cae el 30', () => expect(proximoCargo({ ...m, dia_desde: 31, dia_hasta: 31 }, '2026-11-02')).toBe('2026-11-30'));
   it('un contrato que empieza después: su primer mes', () => expect(proximoCargo({ ...m, inicio: '2027-02-01' }, '2026-11-27')).toBe('2027-02-12'));
   it('un contrato que ya terminó para el próximo cargo: ninguno', () => expect(proximoCargo({ ...m, fin: '2026-12-01' }, '2026-11-27')).toBeNull());
-  it('semanal: no aplica (la nómina es PGP.215)', () => expect(proximoCargo({ ...m, cadencia: 'semanal', dia_desde: 5, dia_hasta: 5 }, '2026-11-27')).toBeNull());
+  // `[PGP.215]` Antes «no aplica»: la nómina semanal ya tiene su provisión de cada viernes.
+  it('semanal: el viernes de esta semana (el viernes 27 es hoy)', () => expect(proximoCargo({ ...m, cadencia: 'semanal', dia_desde: 5, dia_hasta: 5 }, '2026-11-27')).toBe('2026-11-27'));
 });

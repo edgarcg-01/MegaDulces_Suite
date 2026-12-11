@@ -51,6 +51,68 @@ export interface KeplerPickPoolResponse {
   atorados: { count: number; desde: string | null };
 }
 
+/**
+ * `[GP.ST.1]` Cómo está un pedido en la lista del surtidor:
+ *  · `libre`        se puede tomar (fuera de ola, o en una ola de él solo sin dueño);
+ *  · `en_tanda`     va en una ola sin dueño con otros pedidos: tomarlo es tomar la tanda;
+ *  · `tuyo`         ya es tuyo (lo retomas);
+ *  · `tomado`       lo surte otra persona (o se está surtiendo desde Reparto);
+ *  · `sin_catalogo` trae claves fuera del catálogo: no puede entrar a una ola.
+ */
+export type SurtidorListaEstado = 'libre' | 'en_tanda' | 'tuyo' | 'tomado' | 'sin_catalogo';
+
+/** `[GP.ST.1]` Un pedido de Kepler en la lista del surtidor (`GET reparto/surtido/lista`). */
+export interface SurtidorListaPedido {
+  /** UUID derivado de la llave (el mismo `order_id` que usa la ola). */
+  id: string;
+  sucursal: string;
+  serie: number;
+  folio: string;
+  /** Como se ve en Kepler: `UD4001-0002781`. */
+  code: string;
+  /** `YYYY-MM-DD`; vacío si Kepler ya no trae la cabecera. */
+  fecha: string;
+  hora: string | null;
+  origen: string | null;
+  cliente_code: string | null;
+  /** Nombre del cliente o destino tal como lo trae el pedido (`c32`). */
+  customer_name: string | null;
+  /** Vendedor de Kepler (`c12`) y su nombre en el catálogo de vendedores. */
+  vendedor_code: string | null;
+  vendedor_nombre: string | null;
+  lines: number;
+  /** Importe del pedido en Kepler (`c16`), con impuestos. */
+  total: number | null;
+  estado: SurtidorListaEstado;
+  sin_catalogo: number;
+  wave_id: string | null;
+  wave_code: string | null;
+  /** Quién lo surte y desde cuándo (ISO), sólo en `tomado` y `tuyo`. */
+  tomado_por: string | null;
+  tomado_desde: string | null;
+  /** Cuántos pedidos van en su ola (0 = fuera de ola). */
+  pedidos_en_ola: number;
+}
+
+export interface SurtidorListaResponse {
+  data: SurtidorListaPedido[];
+  sucursal: string;
+  /** Primer día de la ventana, `YYYY-MM-DD` (MX). */
+  desde: string;
+  /** Pedidos que siguen AUTORIZADO con fecha anterior a `desde`: fuera de la lista, contados. */
+  atorados: { count: number; desde: string | null };
+}
+
+/** `[GP.ST.1]` Tomar UN pedido de la lista (`POST reparto/surtido/tomar`). */
+export interface TomarPedidoDto {
+  warehouse_id: string;
+  sucursal: string;
+  serie: number;
+  folio: string;
+  /** `TELEMARK` | `SUCURSAL`: el origen de la ola que se arma si el pedido está fuera de ola. */
+  origen?: string;
+}
+
 /** Una ola tal como la devuelve el alta (`commercial.picking_waves` + conteo de pedidos). */
 export interface PickingWaveCreated {
   id: string;
@@ -102,6 +164,8 @@ export interface PickerWaveLine {
   /** `[GP.RF.34]` Orden de la ubicación en el recorrido del almacén; ausente o null = sin ubicación. */
   orden_recorrido?: number | null;
   note: string | null;
+  /** `[GP.ST.2]` Por qué no se surtió completo: clave de `MOTIVOS_SURTIDO`. null = completo o sin motivo. */
+  reason_code?: string | null;
   /**
    * [GP.3c] Existencia en sistema en el almacén de la ola (Kepler, unidad BASE). null = no se pudo
    * medir (sin ficha o sin dato), que NO es lo mismo que 0.

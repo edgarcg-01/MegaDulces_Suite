@@ -2390,3 +2390,192 @@ código sino en que **faltaba el verbo**. Lo encontró la revisión con la panta
   persona ya la cerró. Pasa igual con dos que autorizan a la vez (§23.5). Va como deuda con nombre, porque arreglarlo
   toca la F3 (`solicitud-gasto.service.ts`).
 - **No se reescribe la historia:** la «Papelería Tony» que se rechazó antes de DS76 sigue rechazada y en «Te toca».
+
+## 24. La solicitud que no llegó a Kepler por el proyecto (2026-12-08) 🧪 — `[PGP.122.24]`
+
+### 24.1 El pedido, literal
+
+Francisco trajo un vale de $2,900 «sin folio» cuyo panel decía «El vale no está ligado a una solicitud de Kepler… Le
+toca a la Suite»: *«un gasto que no llegó a Kepler, cómo lo solicitamos, e identificamos más casos como estos y cómo los
+solucionamos»*. Con el diagnóstico enfrente: *«ok, avanza»*.
+
+### 24.2 Lo que se midió (prod, sólo lectura, 2026-12-08)
+
+- **Dos vales** firmados sin X-A-15 en toda la base, los dos de CEDIS, **$16,136.50 con IVA**. Cada uno tiene un renglón
+  con un presupuesto de diciembre de 2025 (`1-44-25-12` «PRESUPUESTO DIC YURECUARO» y `1-40-25-12` «PRESUPUESTO DIC 8
+  ESQUINAS»), tecleado por la persona, no por la precarga. El nombre no dice el año y en diciembre parece el bueno; el
+  catálogo de CEDIS todavía trae 14 presupuestos de diciembre de 2025.
+- **Por qué nadie lo vio:** la regla del año vivía sólo en el armador, que corre **al firmar**. El vale quedaba firmado,
+  con `kepler_request_status = rejected_by_kepler` (Kepler nunca la vio: la frenó la Suite), y:
+  - el latido no contaba esas frenadas: no sonó nada;
+  - el aviso decía «cuando se corrija, usa Reintentar en Kepler», pero **ninguna pantalla dejaba cambiar el proyecto** y
+    reintentar volvía a caer;
+  - el panel del vale decía «Le toca a la Suite», sin el motivo.
+- **La regla vieja juzgaba de más y de menos.** Leía el año de todo código `d-dd-AA-MM`, sin mirar el mes:
+  `1-02-30-00`, `1-03-50-00` y `1-10-02-01` no son de 2030, 2050 ni 2002, y se usaron 25, 20 y 18 veces en 2026. Al
+  firmarlos, los habría frenado. Y no veía la forma de LPA, `ddd-MM-AA` (`142-12-25`).
+- **El cambio de año es el riesgo grande:** **0 presupuestos de 2027 en las 9 bases**. La Suite pide unas 23 solicitudes
+  al día. En enero de 2026, 298 de 2,652 renglones de CEDIS usaron un presupuesto de 2025.
+- La propuesta para cada vale sale de Kepler: en los últimos 90 días, ese departamento usó `1-44-26-02` en 44 de 47
+  renglones y `1-40-26-02` en 85 de 88.
+
+### 24.3 Decisiones (las toma Claude con su porqué; Francisco las ratifica)
+
+| # | Decisión | Por qué |
+|---|---|---|
+| DS77 | **Una sola regla del año** (`proyectoDeOtroAno` en el contrato) para los cuatro que la usan: al pedir, el catálogo, el detalle y el armador. Sólo lee un año si el mes es 01–12 y el año cae de tres antes a uno después del de la solicitud | La regla de firmar llegaba tarde. Y con dos copias, una juzga distinto que la otra |
+| DS78 | Al pedir, los presupuestos de otro año **se ven deshabilitados, al final, con su motivo**; no se esconden | Quien busca «PRESUPUESTO DIC» entiende por qué no puede, en vez de creer que falta |
+| DS79 | **Corregir sólo cambia el proyecto.** Concepto, departamento e importe son lo que se firmó. Lo hace quien autoriza gastos (`FINANCE_EXPENSES_COMPROBAR`) desde Aprobación › «Esperan a Kepler». Firmada, se escribe en Kepler en el acto. Queda en `capture_meta.correcciones` (quién, cuándo, antes y después) | Cambiar otro campo sería cambiar lo que se autorizó. Quien autoriza es quien ya decide sobre la solicitud |
+| DS80 | La propuesta es el presupuesto **del año** que más usa ese departamento en esa sucursal (X-A-15 vivas de los últimos 90 días), con su evidencia («44 de 47 renglones»). Nunca uno de otro año ni fuera del catálogo; sin evidencia, no propone nada. **La persona decide** | Así se eligió el arreglo de los dos vales. Una propuesta sin su cifra sería adivinar |
+| DS81 | **El latido cuenta las frenadas** y se pone rojo. En diciembre, además, nombra las bases sin presupuestos del año siguiente; si no pudo leer el catálogo, lo dice (no da verde) | Los dos vales no avisaron a nadie. El 1 de enero, una base sin presupuestos del año no puede pedir ningún gasto |
+
+### 24.4 La construcción 🧪
+
+- **Contrato** (`solicitud-gasto.contract.ts`):
+  - `anoDelProyecto`, `proyectoDeOtroAno` y `basesSinPresupuestoSiguiente`;
+  - `faltaParaPedir` frena el renglón con «elige el presupuesto de AAAA», con su propio id (`proyecto`), para que el
+    foco caiga en el selector de ese renglón;
+  - el catálogo marca `de_otro_ano` (`marcarProyectosDelAno`, contra la fecha que se le da), y el detalle trae
+    `proyecto_de_otro_ano` y `proyecto_sugerido`;
+  - `frenadaPorProyecto(nota)`: la única lectura de «la frenó su proyecto», para el panel, el ejercicio y la cola;
+  - los tipos `CorregirProyectoDto`, `ProyectoCorregido` y `ProyectosParaCorregir`.
+- **El panel del vale** (`comprobacion-gasto.contract.ts`) dice por qué, según la causa:
+  - frenada por su proyecto: «La Suite no escribió la solicitud en Kepler: {motivo}. Se corrige con «Corregir proyecto»
+    en Aprobación › Esperan a Kepler», y le toca a quien autoriza gastos;
+  - frenada por otra causa: «La solicitud no llegó a Kepler: {motivo}. Cuando se corrija, se reintenta en Aprobación ›
+    Esperan a Kepler»;
+  - con la escritura apagada: «La escritura de solicitudes en Kepler está apagada en {sucursal, por nombre}: se escribe
+    sola cuando la enciendan», y le sigue tocando a la Suite. Mientras se está escribiendo, también.
+  - El ejercicio del gasto lee lo mismo: «Kepler: la Suite no la escribió (proyecto)», no «Kepler no la aceptó».
+- **Servidor:**
+  - `crear` rechaza con 400 el proyecto de otro año;
+  - el armador usa la regla del contrato, y su nota dice qué hacer;
+  - `GET /finance/expenses/solicitudes/:id/proyectos` (COMPROBAR) da el catálogo de la sucursal **del vale**, marcado
+    contra la **fecha de la solicitud**: quien autoriza puede no tener esa sucursal en su alcance (el catálogo de
+    «Pedir un gasto» le daba 403), y una solicitud de diciembre que se corrige en enero se juzga con su año;
+  - `POST /finance/expenses/solicitudes/:id/corregir-proyecto` (COMPROBAR) corrige con candados: el vale nació en la
+    Suite, no está rechazado, Kepler no tiene su solicitud, el renglón existe y cambia, y el proyecto nuevo está en el
+    catálogo de la sucursal y es del año de la solicitud. Si no, 409 o 400 con su porqué;
+  - la firmada y frenada vuelve a `retry` en la misma transacción: si el intento de escribirla no sale (interruptor
+    apagado, Kepler caído), el ciclo la retoma solo. Si el intento truena, el proyecto queda corregido y la respuesta lo
+    dice; no es un error 500;
+  - el ciclo agrega al latido `frenadas` y, en diciembre, `sin_presupuesto_siguiente`.
+- **Pantallas:**
+  - en «Pedir un gasto», los dos selectores de proyecto muestran deshabilitados los de otro año, con su motivo (también
+    para el lector de pantalla). Si la sucursal no tiene **ningún** presupuesto del año, lo dice: «{Sucursal} todavía no
+    tiene presupuestos de {año} en Kepler: pídeselos a Contabilidad»;
+  - en Aprobación › «Esperan a Kepler», la fila de una solicitud frenada por el proyecto tiene «Corregir proyecto», y su
+    grupo se titula «Su solicitud de la Suite no llegó a Kepler»;
+  - el diálogo muestra cada renglón con su importe sin IVA y su departamento, marca el frenado con su motivo, abre con la
+    propuesta y su evidencia («en 44 de 47 renglones de sus solicitudes en Kepler, en los últimos 90 días»), y manda sólo
+    lo que cambió. El proyecto actual que ya no está en el catálogo se ve, deshabilitado, con su porqué. El botón dice lo
+    que falta («Cargando…», «Falta: …»). El motivo y la evidencia se leen con el selector (`aria-describedby`).
+    «Cancelar» con un cambio pregunta antes de tirarlo;
+  - al corregir, reintentar o firmar, **un solo texto** dice qué pasó en Kepler (`avisoDeLaSolicitud`): escrita con su
+    folio, escribiéndose, sin respuesta de Kepler, en espera (con el interruptor apagado traducido y la sucursal por su
+    nombre), o frenada y qué hacer. Después, el foco vuelve al vale o, si la cola se vació, a su encabezado.
+
+### 24.5 Pruebas
+
+| Qué | Resultado |
+|---|---|
+| Contrato, todo `libs/contracts/src/finance` | 1,265 ✓ |
+| Servidor, `expense-proofs` y `compras-tarjeta` (el motor de la tarjeta usa el armador) | 592 ✓ |
+| Pantallas, todo `modules/finanzas` | 2,689 ✓ · 3 ✗ ajenos (ver abajo) |
+| Postgres real, `test-newdb-solicitud-gasto-suite.js` (sección S, con S5b–S5d) | **226 ✓ · 0 ✗** |
+| Postgres real, `test-newdb-comprobacion-gasto-suite.js` (el panel con `quien = aprobacion`) | **85 ✓ · 0 ✗** |
+| `tsc` de `libs/finance` | 0 errores en lo tocado (los 41 que da son TS1272, de antes y en otros archivos) |
+| `check:templates`, `check:templates-types` de los tres componentes, `check:pantalla -- finanzas` (0 nuevas) | ✓ |
+
+- Los 3 ✗ de pantallas son `finanzas-tabs`, `gastos-tabs` y `gastos-area-shell`: cuentan una pestaña de más que agregó
+  otra sesión en las rutas de Finanzas, en archivos que este item no toca.
+
+- La sección S de Postgres recorre, con el payload de las pantallas y un Kepler de prueba con los permisos de prod:
+  - el catálogo marca los de otro año, y `crear` los rechaza;
+  - un vale firmado con el proyecto viejo queda `rejected_by_kepler`, y su detalle marca el renglón y propone el bueno;
+  - 11 candados en negativo;
+  - corregir: cambia el renglón, deja la huella, la escribe en Kepler con el proyecto nuevo y el segundo intento da 409;
+  - sin firmar: se corrige y no se escribe;
+  - el latido de las frenadas se pone rojo, y la alarma de diciembre suena con el año y la base;
+  - S5b: quien autoriza sin la sucursal en su alcance recibe 403 del catálogo pero sí lee los proyectos del vale, y un
+    vale del 30 de diciembre se juzga con su año; 404 y 400 en negativo;
+  - S5c: con el interruptor apagado, corregir la deja en `retry` con la nota del interruptor; al encenderlo, el ciclo
+    la escribe sola;
+  - S5d: si el intento en Kepler truena, la respuesta no es un error, el renglón queda corregido y la solicitud en
+    `retry`.
+- **Mutantes en rojo (4):** sin la ventana de años, en el contrato; sin el renglón de `faltaParaPedir`; proponer lo que
+  el selector no deja elegir, en el diálogo; y no regresarla a `retry` al corregir, en el servidor (223 ✓ · 3 ✗).
+
+**Prueba visual (2026-12-08, pedida por Francisco).** Playwright sobre la vista y la API compiladas de una copia
+limpia del commit, contra la base local de Docker (nunca prod) y un Kepler de prueba donde sólo la 05 tiene escritura.
+Cuatro perfiles: escritorio 1440×900, Fold 7 750×832 con dedo, celular 390×844 con dedo y escritorio en oscuro. Quien
+autoriza es un usuario **sin la 05 en su alcance**, el caso del defecto B1.
+
+| Perfil | Resultado |
+|---|---|
+| Escritorio, el flujo entero | **34 ✓ · 0 ✗** |
+| Fold 7 | **22 ✓ · 0 ✗** |
+| Celular | **22 ✓ · 0 ✗** |
+| Oscuro | **21 ✓ · 0 ✗** |
+
+- **Control:** el catálogo de la 05 con ese usuario da 403, o sea que el defecto B1 se reproduce y el diálogo abre de
+  todos modos, por `GET …/:id/proyectos`.
+- **Lo que se vio en escritorio:**
+  - la fila frenada ofrece «Corregir proyecto» y no «Reintentar»;
+  - el diálogo trae los 2 renglones y marca sólo el de 2025, con su motivo y su evidencia al lector de pantalla;
+  - abre con la propuesta medida en el ODS: «GASTOS TPV · 9-04-26-10», que el departamento usa en 102 de 144 renglones;
+  - el de 2025 sale deshabilitado con «Es el presupuesto de 2025: elige uno de 2026», y Escape cierra la lista, no el
+    diálogo.
+- **Después de corregir y firmar:**
+  - el POST manda sólo el renglón que cambió;
+  - se escribió en el Kepler de prueba (`XA1501-0000091`) y el aviso lo dice;
+  - la base queda en `written`, con la huella de quién, qué renglón, antes y después;
+  - al firmar otro vale frenado, el aviso dice «La Suite no la escribió en Kepler» con el renglón y dónde se corrige.
+- **Al pedir**, como encargado de la 05, el de 2025 sale deshabilitado con su motivo y el de 2026 se puede elegir.
+- **Corregido en la prueba:** con el dedo, en el Fold 7 y en el celular, el pie del diálogo y el selector medían 35 px
+  y «Corregir proyecto» de la fila 28. Ahora miden 44, con `--tap-min` sólo cuando el puntero es grueso; en escritorio no
+  cambia nada.
+  - Prueba negativa: sin el arreglo, la misma corrida da 4 ✗ en el Fold 7.
+- **Dos expectativas de la prueba estaban mal, no la pantalla:**
+  - el título «Su solicitud de la Suite no llegó a Kepler» es del grupo de X-A-10; la sección de estas filas es
+    «Su solicitud todavía no está en Kepler»;
+  - la fila corregida no desaparece: pasa a «No se pudo leer su estado en Kepler», con su folio y sin el botón, porque
+    el ODS local no lee el Kepler de prueba.
+
+### 24.6 Declarado
+
+- **NO MEDIDO de la visual:**
+  - que la corregida pase a «escrita» al leerla el ODS (en local el ODS no ve el Kepler de prueba);
+  - un dedo real y un lector de pantalla;
+  - el Kepler vivo.
+- **Los dos vales de prod siguen frenados.** El arreglo está listo y probado en seco, pero escribe en prod y necesita a
+  alguien con permiso de escritura (Edgar). Después de soltar, también se arreglan desde «Corregir proyecto».
+- ⛔ **Fuera de la Suite:** Contabilidad tiene que dar de alta los presupuestos de 2027 en las 9 bases antes del 1 de
+  enero. Desde ese día la alarma de diciembre deja de sonar y la regla frena todo lo de 2026.
+- **Hallazgos heredados, arreglados de paso** (las dos suites de Postgres ya estaban rojas y nadie lo vio, porque el job
+  `pruebas-db` es informativo):
+  - el andamio no cargaba `kepler/kepler-filas.ts` (desde `[MCP.40.2]`, 2026-12-05) ni `kepler-contable`;
+  - al rol de prueba le faltaba `DELETE` sobre `kdm6` (desde `[PGP.122.8]`, 2026-11-20);
+  - la comprobación leía un `jsonb` con `String()`;
+  - su vale de ejemplo no cumplía el CHECK `expense_proofs_solicitud_ck`;
+  - su doble de almacenamiento no tenía `signFiles`.
+- **La revisión independiente** (un agente con ojos nuevos, sobre las pantallas y el servidor enteros) encontró dos
+  defectos que rompían el arreglo y ocho importantes; todos quedaron arreglados y con su prueba (§24.4 y §24.5):
+  - quien autoriza sin la sucursal del vale en su alcance no podía abrir el diálogo (403 del catálogo);
+  - corregir dejaba la solicitud en `rejected_by_kepler` si el intento no salía, y el ciclo nunca la retomaba;
+  - una solicitud de diciembre corregida en enero se juzgaba con el año de hoy;
+  - un error del intento en Kepler respondía 500 con el proyecto ya cambiado;
+  - el panel, el ejercicio y la cola decían «Kepler no la aceptó» cuando la frenó la Suite, y los avisos de corregir,
+    reintentar y firmar contaban el mismo estado con palabras distintas; uno mostraba «El interruptor … de la sucursal
+    00» crudo;
+  - el proyecto actual que ya no estaba en el catálogo desaparecía del selector.
+- **Lo que quedó sin arreglar, declarado:**
+  - el botón deshabilitado del diálogo no se alcanza con el teclado; dice lo que falta en su rótulo, como los demás
+    diálogos de la Suite;
+  - si la lectura del ODS para la propuesta falla, el diálogo abre sin propuesta y no dice que no pudo leer;
+  - el peek del vale (`vale-gasto-peek`, de otra sesión) sigue ofreciendo «Reintentar en Kepler» en una frenada por el
+    proyecto; su panel ya dice que se corrige con «Corregir proyecto».
+- **Falta:**
+  - PR (con el OK de Francisco);
+  - ratificar DS77–DS81;
+  - después de soltar, corregir los dos vales y ver su X-A-15 en Kepler.

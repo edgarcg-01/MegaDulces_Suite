@@ -44,6 +44,8 @@ export const EVENTO_PAGADO_POR_CONTRATO = 'pagado_por_contrato';
 export const EVENTO_RECALCULADO_POR_CONTRATO = 'recalculado_por_contrato';
 
 export const NOTA_ULTIMO_COBRADO = 'Importe estimado: lo último que cobró el banco (DCR8/DCR10).';
+/** `[PGP.215]` Un contrato semanal no tiene cargo del mes: lo provisiona cada semana `programarProvisionesDeNomina`. */
+export const MOTIVO_SEMANAL = 'Es semanal: no lleva cargo del mes, se provisiona cada semana ([PGP.215]).';
 export const NOTA_INTERES_CALCULADO = 'Interés calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10); estimado.';
 
 export interface CargoGenerado {
@@ -185,7 +187,7 @@ export async function generarCargosDelMes(
     for (const p of periodos) {
       const omitir = (motivo: string) => out.omitidos.push({ contrato_id: r.contrato_id, renglon_id: r.renglon_id, periodo: p, motivo });
       if (yaEstan.has(`${r.renglon_id}|${p}`)) { out.ya_estaban++; continue; }
-      if (r.cadence === 'semanal') { omitir('Es semanal: la provisión de nómina es [PGP.215].'); continue; }
+      if (r.cadence === 'semanal') { omitir(MOTIVO_SEMANAL); continue; }
       if (r.kepler_creditor_code) { omitir('Tiene acreedor en Kepler: su documento ya está en el Calendario y no se duplica.'); continue; }
       if (r.inicio && finDelPeriodo(p) < r.inicio) { omitir('El contrato todavía no empieza.'); continue; }
       if (r.fin && `${p}-01` > r.fin) { omitir('El contrato ya terminó.'); continue; }
@@ -311,10 +313,10 @@ export interface ResultadoCierre { revisados: number; cerrados: CargoCerrado[]; 
 
 /**
  * El nuevo importe de un cargo estimado todavía pendiente: compromiso, pago y renglón del pago, y la reserva. El orden
- * respeta el CHECK reservado + pagado ≤ original en cada paso. Lo usan el cierre (lo que cobró el banco) y el recálculo
- * del interés un día antes.
+ * respeta el CHECK reservado + pagado ≤ original en cada paso. Lo usan el cierre (lo que cobró el banco), el recálculo
+ * del interés un día antes y `[PGP.215]` (lo que falta apartar de la nómina y lo que pagó el banco).
  */
-async function ajustarImporteEstimado(
+export async function ajustarImporteEstimado(
   trx: Knex.Transaction, actor: string, p: { commitment_id: string; item_id: string; allocation_id: string; original: number }, nuevo: number,
 ): Promise<void> {
   if (nuevo > p.original) await trx('finance.financial_commitments').where({ id: p.commitment_id }).update({ original_amount: nuevo, updated_by: actor, updated_at: trx.fn.now() });
@@ -383,6 +385,8 @@ export async function cerrarCargosCobrados(trx: Knex.Transaction, tenantId: stri
       JOIN finance.financial_commitments fc ON fc.id = i.obligation_id AND fc.contract_line_id IS NOT NULL
       JOIN finance.charge_contract_lines l ON l.id = fc.contract_line_id
      WHERE a.tenant_id = ? AND a.status = 'pending' AND a.paid_bank_movement_id IS NULL
+       -- [PGP.215] La provisión semanal de nómina no se cierra por la liga de PGP.212: la cierra su propia regla (DCR12).
+       AND fc.period ~ '^[0-9]{4}-[0-9]{2}$'
      ORDER BY fc.original_due_date, a.id`, [tenantId])).rows as
     { allocation_id: string; asignado: number; item_id: string; commitment_id: string; renglon: string; periodo: string; base: ReglaImporteCargo; original: number; fecha: string; cargos: number }[];
   out.revisados = pendientes.length;
