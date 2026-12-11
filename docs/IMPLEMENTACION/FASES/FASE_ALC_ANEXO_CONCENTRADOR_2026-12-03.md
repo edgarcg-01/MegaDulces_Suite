@@ -447,7 +447,7 @@ sea que el 395 no es un cero disfrazado.
 | **D24** | ⛔ **La doble captura.** ¿La Suite se vuelve la puerta y se deja de teclear en Kepler, o aceptamos ser un espejo? | ✅ **Decidida el 2026-12-10 por Edgar: la puerta, arrancando por la 08.** Fecha, lo que la destraba y cómo se revierte: **§7.11** |
 | **D23** | ⛔ **Qué impide dar de baja** (§7.8) | **Que el saldo advierta, no que impida.** 395 de 1,143 deben; un cliente que cerró y debe es justo el que hay que dejar de surtir |
 | **D22** | ¿Las ligas derivadas entran a `customer_branch_keys`? | **Medido: riesgo cero.** 0 pedidos alterados, 19 destrabados |
-| **D26** | ⛔ **¿Una pantalla de clientes o dos?** (§7.14) | **(a) La que existe pasa a mostrar el maestro.** La ley 9 es la que más caro ha salido acá; (b) la rompe a propósito y (c) ahorra mejor el riesgo. **Pendiente de Edgar** |
+| **D26** | ⛔ **¿Una pantalla de clientes o dos?** (§7.14) | **(a) La que existe pasa a mostrar el maestro.** La ley 9 es la que más caro ha salido acá; (b) la rompe a propósito y (c) ahorra mejor el riesgo. **Pendiente de Edgar**  **FIRMADA (a), 2026-12-11 — hecha (`eec126c0a`).** |
 | **D19** | Un cambio que una base rechaza | **Queda pendiente y se ve** (I3, R2) |
 | **D18** | ¿Única puerta o convivencia? | ✅ **Cerrada con D24**: era la misma pregunta con la cifra que faltaba |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**: ya tiene la llave y es trabajo de bandeja |
@@ -914,6 +914,21 @@ es honesta y (b) no lo es.
 - **2026-12-03** · Edgar: *«ahora nosotros seremos el concentrador»*. Medido el estado del maestro en
   prod (sólo lectura) y escrito este anexo. Una medición intermedia (la bitácora `kdlogmov`) se
   **descartó por fallar su control** y queda registrada en §2 para que nadie la repita.
+- **2026-12-11** · ✅ **D26 (a) hecha, de punta a punta (`eec126c0a`).** La pantalla
+  `/comercial/customers` lee el **maestro** (3,177 claves) y no la ficha de la Suite (1,539):
+  **1,643 claves que nunca mostró** ahora se encuentran, cada una dice en cuántas de las nueve
+  bases de Kepler vive, y **166 avisan que se llaman distinto según la sucursal**. Su botón de
+  desactivar dejó de escribir `deleted_at` a secas y llama al verbo del libro de `[ALC.7.13]`,
+  **por `erp_customer_code`** — porque **9 claves tienen dos fichas vivas** y apagar una dejaba
+  viva a su gemela. El acuse declara lo que NO pasó: *en Kepler el cliente sigue comprando*.
+  La vista quedó **aplicada en prod** (ledger 2330) después de que el vigía frenara el despliegue
+  por ella; verificada desde afuera: `security_invoker = true`, 3,177 filas.
+  ⚠️ Dos cosas que esto NO cierra: la pantalla **sigue sin validación visual**, y
+  `COMMERCIAL_CUSTOMERS_BAJA` **sigue sin repartir**, así que el acto todavía no se puede ejercer.
+  ⭐ Medido de paso: `check:tokens` en modo acotado **dice ✅ sobre 0 archivos** cuando el trabajo
+  no está commiteado — así se me colaron cuatro `var()` a tokens inexistentes (`--fs-1`, `--fs-2`),
+  que sólo aparecieron al correrla con `--todo`. Correr una compuerta acotada antes del commit no
+  mide nada.
 - **2026-12-11** · Medido el maestro para la **D** del ciclo: `kdud` no tiene casilla de estatus,
   y el C-R-U-D que sí existe (`commercial-customers`) mira una sombra del **48.6 %** que no llega a
   Kepler. §7.12, y la fila **D** de §7.4 corregida: su premisa era falsa.
