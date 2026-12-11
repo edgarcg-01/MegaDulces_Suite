@@ -971,3 +971,20 @@ FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
 - **Falta:** el resultado de la prueba de las 19:00; un usuario de Kepler sólo para la Suite (hoy queda como
   capturista el 07, SUPERADMIN de una persona); el interruptor por sucursal y la bandeja que lo use.
 
+### R3 — el envío en un solo bloque y la primera alta timbrada (2026-12-11)
+
+- **Por qué cortaba Kepler.** Con la pantalla timbrando un cobro real (captura de esta laptop, borrada al terminar
+  porque lleva la contraseña en claro), el formulario de la Suite armado con los mismos datos salió **idéntico byte
+  por byte** (895 campos, cero diferencias), y la secuencia de turnos era la misma. La diferencia era el envío: la
+  pantalla manda cada turno en **una sola trama**, también el `DocNew` de 46 KB; la Suite partía todo mensaje de más
+  de 8 KB en tramas de 8 KB, y el único que pasa de ese tamaño es el alta.
+- **Confirmado sin escribir nada** (dos sondas de sólo lectura contra la 08): una `ObtenConfiguracion` inflada a
+  12.6 KB en una trama → contesta y la sesión sigue; la misma partida en tramas de 8 KB → el servidor cierra sin
+  contestar. El 1801 siguió arriba. Corregido en `enmarcar()` (`8921f400a`), con su prueba negativa.
+- ⭐⭐ **Primera alta timbrada por la Suite** (OK de Edgar, 17:10): un depósito SPEI del banco con el código del
+  cliente en el concepto, contra una factura viva de importe exacto, sin cobro previo. `DocNew` contestó en 16 s
+  con folio y UUID; leído en la 08: el cobro `U-A-7` en estatus normal, la ficha de CFDI con UUID y versión 4.0.
+  Lo armó y lo timbró Kepler mismo, por el camino de la pantalla.
+- **No medido:** que la factura haya quedado en cero (la cartera de la Suite todavía no se refrescaba al escribir
+  esto). **Falta:** un usuario de Kepler sólo para la Suite (hoy es el 07, de una persona); el interruptor por
+  sucursal y la bandeja que lo use (`[CC.38]`).
