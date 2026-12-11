@@ -106,13 +106,26 @@ function cajonArqueo(raiz: HTMLElement): HTMLElement | null {
   return peeks.find((p) => !p.closest('app-caja-reposicion') && !p.closest('app-caja-anticipos-por-entregar')) ?? null;
 }
 
+/**
+ * `[AUD.2026-12-11]` El día SIGUIENTE en el calendario de México, que es el que `bloqueos()`
+ * usa como hoy (`motivosDeBloqueo(..., todayMx())`). Antes la fecha adelantada de
+ * `GASTO_TRABADO` estaba clavada en `2026-12-10`, y al llegar ese día dejó de ser futura:
+ * las dos pruebas del freno pasaron a rojo sin que nadie tocara el código.
+ */
+function manana(): string {
+  const d = new Date(`${todayMx()}T12:00:00`);
+  d.setDate(d.getDate() + 1);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** Una fila real de la bandeja: un pago de caja chica SIN cuenta declarada. Es el caso que
  *  dejaba el arqueo muerto — con 0 reglas de gasto, todas las filas se ven así. */
 const GASTO_TRABADO: MovimientoPendiente = {
   origen_ref: '00|X-D-26|0001298|0011',
   tipo: 'gasto', origen_tipo: 'pago_proveedor', clave_banco: '0011',
   caja_nombre: 'CAJA GENERAL', sucursal: '00', doc_tipo: 'X-D-26', folio: '0001298',
-  fecha_valor: '2026-12-10', entidad_code: 'GG015',
+  fecha_valor: manana(), entidad_code: 'GG015',
   beneficiario: 'GASTOS GENERALES CAJA CHICA MORELIA ABASTOS',
   concepto: null, metodo: null, monto: 1060,
   confirmable: false, kepler_cuenta: null, kepler_concepto: null,
@@ -1849,7 +1862,7 @@ describe('FinanzasCajaGeneralComponent · CG.22', () => {
     comp.sinDocumentoMotivo.set('cobranza de ruta sin documento en Kepler');
     contar({ 500: 2, 100: 1 });
 
-    expect(comp.f().fecha).toBe('2026-12-10');   // la fecha llega del documento, como siempre
+    expect(comp.f().fecha).toBe(GASTO_TRABADO.fecha_valor);   // la fecha llega del documento, como siempre
     expect(comp.bloqueos()).toContain('fecha_futura');
     comp.guardar();
     // Lo que importa no es el aviso: es que NO se mandó nada al servidor.
@@ -6990,7 +7003,16 @@ describe('[CG.160] cierre de un corte con conteo ya sellado', () => {
  */
 describe('[CG.145] diasDeEspera — cuánto lleva esperando un gasto', () => {
   const comp = Object.create(FinanzasCajaGeneralComponent.prototype) as FinanzasCajaGeneralComponent;
-  const hace = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
+  // `[AUD.2026-12-11]` El día se arma con el calendario LOCAL, el mismo que usa `diasDeEspera`.
+  // Con `toISOString()` el día salía en UTC: de noche en México el día UTC ya es el siguiente,
+  // así que `hace(1)` devolvía hoy y la prueba daba rojo según la hora a la que se corriera.
+  const hace = (d: number) => {
+    const x = new Date();
+    x.setHours(12, 0, 0, 0);
+    x.setDate(x.getDate() - d);
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${x.getFullYear()}-${p(x.getMonth() + 1)}-${p(x.getDate())}`;
+  };
 
   it('cuenta los días cumplidos', () => {
     expect(comp.diasDeEspera(hace(1))).toBe(1);
