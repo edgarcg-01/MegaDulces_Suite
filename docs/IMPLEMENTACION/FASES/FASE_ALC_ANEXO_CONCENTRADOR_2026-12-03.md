@@ -642,6 +642,55 @@ en la Suite. Nada de lo que se escriba ahí llega a Kepler.
 
 **Recomiendo (a)**, con la baja guardada en **una sola** marca, no en dos.
 
+### 7.13 Qué falta para cerrar el 22-dic — reanálisis medido el 2026-12-11
+
+**El ciclo, acto por acto, contra lo que hay en prod hoy:**
+
+| | Acto | Dónde está de verdad | Qué le falta |
+|---|---|---|---|
+| **C** | Nace | Construido entero. **Ejercido cero veces**: las 103 solicitudes ligadas las tecleó una persona en Kepler y `kepler_written_at` está vacío en todas | el **GRANT** `[ALC.7.21]`; sin él ni siquiera se puede *pedir* una clave |
+| **R** | Se consulta | Sólo se llega **por el problema** (la bandeja de divergencia) | `[ALC.7.14]`, que no la bloquea nadie |
+| **U** | Cambia | **No existe** | `[ALC.7.1]` y un GRANT de `UPDATE` sobre `md.kdud` que tampoco existe |
+| **D** | Se da de baja | Libro en prod (ledger 1415 y 1416), verbo, tres endpoints y **30 casos verdes** con dos pruebas negativas | la **pantalla**, el **reparto de su llave**, y el efecto en Kepler |
+
+#### ⛔ El choque de calendario que hay que resolver antes de prometer la U
+
+`[ALC.7.1]` —un solo primitivo de escritura de ficha— es la llave de **dos** cosas: el cambio (**U**)
+y el apagado en Kepler de la baja (**D**). Y toca `kepler-cliente-sink.adapter.ts`, que es **el camino
+del alta**: por la ley 10, está en **veda** desde 7 días antes del canario de la 08. El canario es el
+**martes 15** y se revisa el **22**, que es el día del cierre. O sea: **la U no entra antes del cierre
+si se hace por el camino obvio.**
+
+⭐ **La salida, y no cuesta más:** el primitivo se extrae del **adaptador del teléfono**
+(`[CXC.48]`), que ya hace exactamente lo que falta —`SELECT … FOR UPDATE` → `UPDATE` casilla por
+casilla → renglón en `kdlogmov`— y **no está en el camino del alta**. La baja lo usa; el alta migra
+después del 22. Eso saca a la U y a la D de la veda sin tocar el canario.
+
+#### El orden de lo que queda, por lo que destraba
+
+| | Qué | Quién | Bloquea a |
+|---|---|---|---|
+| 1 | **El GRANT del alta** (`[ALC.7.21]`) | **Edgar** (pide su contraseña) | el canario del 15 y todo el acto **C** |
+| 2 | **Repartir `COMMERCIAL_CUSTOMERS_BAJA`** | **Edgar** | que la **D** se pueda ejercer (ley 8) |
+| 3 | **La pantalla de la baja** (C3 de `[ALC.7.13]`) | Claude | — |
+| 4 | **El primitivo desde el teléfono** (`[ALC.7.1]`, por la salida de arriba) | Claude | la **U** y el apagado de la **D** |
+| 5 | **El GRANT de `UPDATE`** sobre `kdud` | **Edgar** | que 4 sirva de verdad |
+| 6 | **Buscar un cliente cualquiera** (`[ALC.7.14]`) | Claude | el acto **R** |
+
+**Lo que NO cabe antes del 22, y conviene decirlo ahora:** `[ALC.7.22]` (unificar los dos módulos),
+`[ALC.7.16]` (una sola bandeja para todo el ERP), `[ALC.7.11]` (el expediente) y `[ALC.7.12]` (el
+vigía de la puerta de atrás). Son estructurales y piden su propia fase.
+
+#### Dos huecos que el plan no tenía y ahora sí
+
+- **El saldo de un cliente no tiene fuente en la Suite.** Medido hoy: `commercial.customers.balance`
+  está en **cero en los 2,050** vivos —columna muerta, no un saldo— y `commercial.orders` lleva
+  **3,420 `confirmed` contra 7 `fulfilled`**, o sea que su estado no avanza y contar «sin surtir» ahí
+  no mide nada. Por eso **D23 no se puede instrumentar todavía** aunque se decida: la baja avisa «no
+  se pudo medir» en vez de dibujar un cero.
+- **502 fichas vivas sólo existen en la Suite** (sin clave de ERP). Nunca van a tener ficha en Kepler
+  y el plan no dice qué son ni qué les toca.
+
 ## 8. Bitácora
 
 - **2026-12-10** · Edgar firma **D24** (*«sí, empieza»*): **la Suite se vuelve la puerta**, con fecha
@@ -833,3 +882,10 @@ en la Suite. Nada de lo que se escriba ahí llega a Kepler.
 - **2026-12-11** · **D21 cerrada**: Edgar es el dueño de `[ALC.7]` y la fase cierra el **martes 22-dic**
   (tablero movido del 19 al 22 y verificado). Quedan **11 días naturales y 7 hábiles**, y el 22 es el
   **mismo día** en que se mira la semana del canario de la 08: el cierre no tiene holgura para un arreglo.
+- **2026-12-11** · **Reanálisis del plan completo** (§7.13), pedido por Edgar. El ciclo, acto por
+  acto: **C** construido y ejercido cero veces, **R** sólo por el problema, **U** inexistente, **D**
+  con C0, C1 y C2 en pie (30 casos verdes). ⛔ Y el choque que hay que resolver antes de prometer la
+  **U**: `[ALC.7.1]` toca el camino del alta, que está en **veda** hasta el 22 — o sea, hasta el día
+  del cierre. La salida: extraer el primitivo del adaptador de **teléfono**, que hace lo mismo y no
+  está en veda. Dos huecos nuevos: el **saldo no tiene fuente** en la Suite (la columna está en cero
+  en los 2,050 vivos y los pedidos no avanzan de estado), y **502 fichas** viven sólo en la Suite.
