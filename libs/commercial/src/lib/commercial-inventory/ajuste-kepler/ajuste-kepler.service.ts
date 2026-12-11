@@ -31,12 +31,14 @@ import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente, cuerpoFolioDePrueba } from 
 import { esCuadreACero } from '../cuadre-a-cero';
 import { costosDelInventario, RESOLVEDOR_DEL_COSTO, SIN_COSTO_CONFIABLE } from '../costo-del-inventario';
 import { METODO_13_13 } from '../trece-mas-trece/metodo';
+import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
 import {
   DOCUMENTO_NOMBRE,
   calcularAjusteContraFoto,
   csvDelLote,
   entradaDelEscritor,
   huellaDeLote,
+  UNIDAD_BASE,
   type AjusteCalculado,
   type LoteCalculado,
   type NegativoFueraEntrada,
@@ -345,11 +347,14 @@ export class AjusteKeplerService {
     const ids = [...new Set([...items.map((i) => i.product_id), ...negativos.map((n) => n.product_id)].filter((x): x is string => !!x))];
     const cst = await this.costos(trx, f.warehouse_id, ids);
 
+    // `[ICR.AJ.U1]` El renglón dice su unidad: la del conteo si la trae, si no la base de la ficha de Kepler de la sucursal.
+    // El 13+13 no llena unit_label: sin esto, los 1,589 renglones de Abastos se guardaron como «unidad base Kepler».
+    const ficha = await unidadBaseDeLaFicha(trx, [...items.filter((i) => !i.unidad?.trim()).map((i) => i.sku), ...negativos.map((n) => n.sku)], f.kepler_code);
     const folio: RenglonFolioEntrada[] = items.map((i) => {
       const c = i.product_id ? cst.get(i.product_id) : undefined;
       const n = porSku.get(String(i.sku ?? '').trim());
       return {
-        product_id: i.product_id, sku: String(i.sku ?? ''), nombre: i.nombre, unidad: i.unidad,
+        product_id: i.product_id, sku: String(i.sku ?? ''), nombre: i.nombre, unidad: i.unidad?.trim() || ficha.get(String(i.sku ?? '').trim()) || null,
         foto: numOrNull(i.foto), contado: numOrNull(i.contado), no_comparable: !!i.no_comparable,
         libro_al_generar: n ? n.libro : null, costo_folio: numOrNull(i.costo_folio),
         costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null,
@@ -362,7 +367,7 @@ export class AjusteKeplerService {
       .filter((n) => !enFolio.has(n.sku.trim()))
       .map((n) => {
         const c = cst.get(n.product_id);
-        return { product_id: n.product_id || null, sku: n.sku, nombre: n.nombre, libro_al_generar: n.libro,
+        return { product_id: n.product_id || null, sku: n.sku, nombre: n.nombre, libro_al_generar: n.libro, unidad: ficha.get(n.sku.trim()) ?? null,
           costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null, costo_veredicto: c?.veredicto ?? null };
       });
     // Manda el cierre (adjustment_qty) si el folio se cerró con la regla del cuadre a cero: es total y
@@ -392,8 +397,18 @@ export class AjusteKeplerService {
 
   private async renglonesDe(trx: Knex.Transaction, loteId: string): Promise<AjusteRenglon[]> {
     const rows = (await trx(R).where({ batch_id: loteId }).orderBy('renglon', 'asc')) as RenglonRow[];
+    // `[ICR.AJ.U1]` Lo guardado antes con el rótulo «unidad base Kepler» se LEE con la unidad de la ficha; el renglón
+    // no se edita (un lote exportado está congelado, ley 3) y la huella no incluye la unidad.
+    let ficha = new Map<string, string>();
+    if (rows.some((r) => r.unidad === UNIDAD_BASE)) {
+      const kc = (await trx(`${L} as l`).join('commercial.inventory_counts as c', 'c.id', 'l.count_id')
+        .join('commercial.warehouses as w', 'w.id', 'c.warehouse_id').where('l.id', loteId)
+        .first(trx.raw('btrim(w.kepler_code) AS kc'))) as { kc: string | null } | undefined;
+      ficha = await unidadBaseDeLaFicha(trx, rows.filter((r) => r.unidad === UNIDAD_BASE).map((r) => r.sku), kc?.kc);
+    }
     return rows.map((r) => ({
-      renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre, unidad: r.unidad, caso: r.caso,
+      renglon: r.renglon, product_id: r.product_id, sku: r.sku, nombre: r.nombre,
+      unidad: r.unidad === UNIDAD_BASE ? ficha.get(String(r.sku).trim()) ?? r.unidad : r.unidad, caso: r.caso,
       foto: numOrNull(r.foto), contado: numOrNull(r.contado), libro_al_generar: numOrNull(r.libro_al_generar),
       fuente_cantidad: r.fuente_cantidad, cantidad: Number(r.cantidad), costo_unitario: numOrNull(r.costo_unitario),
       costo_fuente: r.costo_fuente, costo_veredicto: r.costo_veredicto, importe_sin_iva: numOrNull(r.importe_sin_iva),

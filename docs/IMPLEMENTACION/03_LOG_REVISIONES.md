@@ -171,6 +171,18 @@ del mismo día y el mismo importe al centavo a otro proveedor (CC010): con su ge
 **Lección:** la guarda de `[PGP.199]` tenía una salida («pide a Sistemas que lo libere») que no liberaba nada: liberar
 quitaba el pago, pero la lectura que lo atoraba se volvía a hacer igual sobre el pago nuevo. Un freno que pide a una
 persona tiene que dejar esa decisión en algo que la regla lea, o la persona sólo cambia el número del pago atorado.
+## 2026-12-11 — `[ICR.AJ.U1]` El renglón del ajuste a Kepler dice su unidad
+
+**Pedido de Edgar:** «sí, corrige la unidad del cierre», después de que al verificar el control de unidades de C4 apareció que los renglones del ajuste de Abastos guardaban el rótulo «unidad base Kepler» en vez de la unidad.
+
+**Qué entró:** la unidad base de la ficha de Kepler de la sucursal, del ODS, en una sola función; al generar se guarda; lo ya guardado con el rótulo se lee con la de la ficha sin editar el renglón exportado.
+
+**Miré:** en prod, la unidad de la escalera contra `kdii.c11` de Kepler 02 (coinciden en todos los productos de Abastos con ficha); la prueba contra base desechable (3 de 3) y las vecinas (130 de 130); dos negativas, rojas. **No miré:** la pantalla de Abastos viva.
+
+**Lecciones:**
+
+- Un rótulo de respaldo («unidad base Kepler») escrito donde va un dato parece un dato: pasó las pruebas, la pantalla y el archivo durante todo el cierre de Abastos sin que nadie lo notara. Lo encontró un control que comparaba la unidad contra la ficha de Kepler. Donde falta un dato se declara como faltante, no con un texto que se lee igual que un valor.
+
 ## 2026-12-11 — `[ICR.SEG.7]` La rectificación de Prevención sale a Kepler (C4 de C2b)
 
 **Pedido de Edgar:** «sigue con C4». Decisiones que aplica: DS11 (ensayo verde y se aplica; la primera vez con su OK) y DS12 (el documento va con la fecha del día en que se escribe).
