@@ -1407,7 +1407,10 @@ medición C0 de `[CAH.0.1]`, al cuadrar el descuento de caja de ahorro contra la
   `contpaqi_ods.v_nomina_pago_periodo`— **no exponen esa columna**, así que toda suma hecha sobre ellas
   acumula los tres y **no hay forma de notarlo desde la vista**.
 - **Cuánto infla, medido:** la suma de los descuentos de caja de ahorro de 2026 da **razón 2.64** contra su
-  testigo contable si no se filtra, y **1.0033** si se filtra por `12677b5d`. Los dos repositorios vivos traen
+  testigo contable si no se filtra, y **1.0033** si se filtra por `12677b5d`. ⛔ **Corregido el 2026-12-11:
+  ese 1.0033 estaba inflado por otro defecto** —una semana cargada dos veces dentro del mismo repositorio,
+  `AUD-DAT.41`—; descontándola da **0.9801**, que es lo mismo que da el otro repositorio (0.9807). Los dos
+  repositorios vivos traen
   **las mismas 149 personas**, con diferencias por persona de tres cifras: no son tres empresas, es el mismo
   dato tres veces.
 - **Por qué nadie lo vio:** los conteos (`count(distinct employee_code)`) **no se duplican**, sólo las sumas de
@@ -1417,6 +1420,33 @@ medición C0 de `[CAH.0.1]`, al cuadrar el descuento de caja de ahorro contra la
   `v_nomina_detalle_concepto`), y declarar cuál repositorio manda. ⛔ Agregar la columna cambia el contrato de
   dos vistas en uso: no se toca sin medir quién las consume.
 
+---
+
+## Addendum — `AUD-DAT.41`: una semana de nómina está cargada DOS VECES dentro del mismo repositorio (2026-12-11)
+
+**Estado: medido en pg-prod (sólo lectura, clúster `7688376744939610156`), sin arreglo. Excede al frente que lo
+encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al buscar la llave de idempotencia.
+
+- **Qué pasa:** la semana del **2026-06-13** tiene en `12677b5d` **402 recibos para 201 personas** —exactamente
+  el doble—, cuando cualquier otra semana trae uno por persona. Los dos ejemplares son **idénticos en todo lo
+  visible**: misma versión, mismo tipo de nómina, misma fecha de pago, mismos días pagados, misma deducción
+  total y **la misma marca de carga**. Sólo difieren en `guiddocument`. No es un recibo reemitido ni una
+  corrección: es la misma carga repetida.
+- **No es un caso aislado:** en 2026, `12677b5d` tiene **229** pares (persona, semana) duplicados y
+  `1c7bf869` tiene **25**. En años anteriores también aparece (2023 es el peor).
+- ⛔ **Lo que esto invalidó:** la razón **1.0033** publicada en `AUD-DAT.39` y en el frente CAH. Descontando esa
+  semana, `12677b5d` da **0.9801** y `1c7bf869` **0.9807**: los dos repositorios **coinciden**, y la supuesta
+  ventaja de uno sobre otro era este defecto. La diferencia del **2.3 %** que quedó declarada como no explicada
+  **era esto**.
+- **Por qué nadie lo vio:** contar personas no lo muestra (siguen siendo 201) y contar documentos tampoco llama
+  la atención sin comparar semana contra semana. Sólo salta al **sumar dinero** y contrastarlo con un testigo
+  externo — otra vez, igual que `AUD-DAT.39`.
+- **Consecuencia para quien sume nómina:** la llave `(recibo, persona, concepto)` **es única** y aun así **no
+  alcanza**: hay dos recibos distintos con el mismo contenido. Todo cálculo que sume importes de nómina de ese
+  repositorio tiene que **deduplicar por (persona, semana, concepto)**, no confiar en el documento.
+- **Arreglo propuesto, sin aplicar:** que la ingesta no vuelva a cargar una semana ya cargada (una llave única
+  por persona y periodo), y decidir cuál de los dos ejemplares de junio se retira. ⛔ Borrar filas del ODS no
+  es de este frente.
 ---
 
 ## Addendum — `AUD-DAT.40`: la ingesta del desglose de nómina está detenida desde el 30-oct-2026, y el banco se corta el mismo día (2026-12-10)
