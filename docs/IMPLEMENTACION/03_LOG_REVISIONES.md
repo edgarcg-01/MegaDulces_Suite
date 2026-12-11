@@ -87,7 +87,8 @@ encontró seis defectos. Se corrigieron antes de empujar, cada uno con su negati
 - el gasto de nómina no filtraba el género (`c2 = 'X'`), así que un `U-A-10` contaba como gasto;
 - en sábado o domingo, «al confirmar» prometía una provisión que el servidor ya no programa. Ahora los dos usan la misma
   regla.
-- Quedan sin corregir, declarados en el PR: el aguinaldo en el promedio de diciembre (es una decisión), el ODS leído sin
+- Quedan sin corregir, declarados en el PR: el aguinaldo en el promedio de diciembre (Francisco decidió el mismo día
+  dejarlo así, porque aparta de más: DCR13), el ODS leído sin
   tenant (patrón heredado), y dos cosas sin medir: si la llave de `kdm1` da el mismo uuid que la de `kdxe` en prod, y
   cómo numera Kepler las semanas de 2027.
 
