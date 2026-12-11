@@ -6,6 +6,7 @@ import { environment } from '../../../environments/environment';
 import type { Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
 import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
+import type { BusquedaMaestro, ResultadoCambioEstadoCliente } from '@megadulces/contracts';
 
 /** `[ICR.Z0.1]` Lo que devuelve abrir un folio (total o cíclico): un total trae sus negativos y su hora de corte. */
 export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
@@ -1081,6 +1082,34 @@ export class ComercialService {
   updateCustomer(id: string, body: Partial<Customer>) {
     return this.http.patch<Customer>(`${this.base}/customers/${id}`, body);
   }
+  // ── [ALC.7.14] El maestro de clientes (D26 a) ──────────────────────
+  /**
+   * Las claves del maestro de Kepler (3,177), con lo que la Suite guarda de cada una.
+   * ⛔ No reemplaza a `listCustomers`: ése lo consume la app del vendedor y su respuesta no cambia.
+   */
+  buscarEnMaestro(opts: { q?: string; soloBajas?: boolean; page?: number; pageSize?: number } = {}) {
+    let params = new HttpParams();
+    if (opts.q) params = params.set('q', opts.q);
+    if (opts.soloBajas) params = params.set('solo_bajas', 'true');
+    if (opts.page) params = params.set('page', String(opts.page));
+    if (opts.pageSize) params = params.set('pageSize', String(opts.pageSize));
+    return this.http.get<BusquedaMaestro>(`${this.base}/customers/maestro`, { params });
+  }
+  /** `[ALC.7.13]` Dar de baja una clave del maestro. Asienta el acto; el motivo es obligatorio. */
+  darDeBajaClave(clave: string, motivo: string, confirmarAvisos = false) {
+    return this.http.post<ResultadoCambioEstadoCliente>(
+      `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/deactivate`,
+      { motivo, confirmar_avisos: confirmarAvisos },
+    );
+  }
+  /** `[ALC.7.13]` Revertir una baja. No se corrige el evento: se asienta otro. */
+  reactivarClave(clave: string, motivo: string, confirmarAvisos = false) {
+    return this.http.post<ResultadoCambioEstadoCliente>(
+      `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/reactivate`,
+      { motivo, confirmar_avisos: confirmarAvisos },
+    );
+  }
+
   deleteCustomer(id: string) {
     return this.http.delete<{ ok: true }>(`${this.base}/customers/${id}`);
   }

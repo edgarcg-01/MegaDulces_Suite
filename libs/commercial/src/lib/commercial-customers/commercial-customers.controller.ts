@@ -59,8 +59,15 @@ export class CommercialCustomersController {
   buscarEnMaestro(
     @Query('q') q?: string,
     @Query('solo_bajas') soloBajas?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ): Promise<BusquedaMaestro> {
-    return this.maestro.buscar(q, soloBajas === 'true' || soloBajas === '1');
+    return this.maestro.buscar(
+      q,
+      soloBajas === 'true' || soloBajas === '1',
+      Number(page) || 1,
+      Number(pageSize) || undefined,
+    );
   }
 
   @Get('maestro/:code')

@@ -55,6 +55,7 @@ function aFicha(f: Fila): FichaClienteMaestro {
     desde: f['desde'] ? new Date(f['desde'] as string).toISOString() : null,
     kepler_estado: (texto(f['kepler_estado']) as FichaClienteMaestro['kepler_estado']) ?? null,
     customer_id: texto(f['customer_id']),
+    fichas_en_la_suite: Number(f['fichas_en_la_suite'] ?? 0),
     suite: aSuite(f),
   };
 }
@@ -123,8 +124,8 @@ const FUENTE = `
  */
 @Injectable()
 export class CustomerMaestroService {
-  /** El tope de la búsqueda. Se devuelve junto con el total, para que la pantalla diga que cortó. */
-  static readonly TOPE = 50;
+  /** Cuántas filas trae una página si nadie pide otra cosa. El tope duro es 200. */
+  static readonly POR_PAGINA = 50;
 
   constructor(private readonly tk: TenantKnexService) {}
 
@@ -132,9 +133,16 @@ export class CustomerMaestroService {
    * Busca por clave, nombre o RFC. Sin texto devuelve las primeras por clave, **no una lista
    * vacía**: una lista que sólo aparece al buscar no existe para quien entra por primera vez.
    */
-  async buscar(busqueda: string | undefined, soloBajas = false): Promise<BusquedaMaestro> {
+  async buscar(
+    busqueda: string | undefined,
+    soloBajas = false,
+    pagina = 1,
+    porPagina = CustomerMaestroService.POR_PAGINA,
+  ): Promise<BusquedaMaestro> {
     const q = (busqueda ?? '').trim();
-    const tope = CustomerMaestroService.TOPE;
+    const pag = Math.max(1, Math.trunc(Number(pagina) || 1));
+    const tam = Math.min(200, Math.max(1, Math.trunc(Number(porPagina) || CustomerMaestroService.POR_PAGINA)));
+    const salto = (pag - 1) * tam;
     return this.tk.run(async (trxKnex) => {
       const trx = trxKnex as unknown as Crudo;
       const filtros: string[] = [];
@@ -154,15 +162,16 @@ export class CustomerMaestroService {
       const filas = await trx.raw(
         `SELECT * FROM (${FUENTE}) q ${donde}
           ORDER BY (estado = 'baja') DESC, clave ASC
-          LIMIT ${tope}`,
+          LIMIT ${tam} OFFSET ${salto}`,
         valores,
       );
       const n = Number(total.rows[0]?.['n'] ?? 0);
       return {
         items: filas.rows.map(aFicha),
         total: n,
-        tope,
-        hay_mas: n > filas.rows.length,
+        pagina: pag,
+        por_pagina: tam,
+        hay_mas: n > salto + filas.rows.length,
       };
     });
   }
