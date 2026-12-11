@@ -60,6 +60,18 @@ fi
 IMAGENES="${IMAGENES:-local}"
 GHCR="${AUTO_DEPLOY_GHCR:-ghcr.io/edgarcg-01}"
 GHCR_ESPERA_MIN="${AUTO_DEPLOY_GHCR_ESPERA_MIN:-30}"
+# `[OPS.DOCK.2]` Las imágenes pasan de GHCR al registro de `md` con `crane copy`, registro a registro, sin
+# Docker: no quedan en un almacén intermedio (eran ~13 GB de imágenes que nadie corría) y el digest es el mismo que
+# dejaba `docker pull`+`push` (medido el 2026-12-11 con `8921f400a`: `sha256:fc490d0f…` en los dos), así que
+# k3s no nota el cambio. Binario en `~/ops/bin/crane` (v0.22.1, sha256 verificado contra `checksums.txt`).
+CRANE="${AUTO_DEPLOY_CRANE:-$HOME/ops/bin/crane}"
+en_registro() { # en_registro <img> <tag> — ¿el registro de md ya la tiene?
+  curl -fsS -o /dev/null \
+    -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+    -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+    -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    "http://127.0.0.1:5000/v2/$1/manifests/$2" 2>/dev/null
+}
 # `[VL.20.4]` `SERVICIOS` YA NO SE FIJA ACÁ: se calcula más abajo, cuando ya se sabe contra qué
 # commit comparar (api y worker siempre; portal y vendedor sólo si cambiaron). Dejarlo también
 # acá daría dos fuentes de verdad para lo mismo. `AUTO_DEPLOY_SERVICIOS` sigue mandando.
@@ -205,11 +217,14 @@ DESEADO=$(git rev-parse HEAD | cut -c1-9)
 export K3S_DIR="${K3S_DIR:-$REPO_DIR/ops/k3s}"
 
 # ── Qué está corriendo, según la IMAGEN (no según lo que alguien anotó) ─────
-# ⛔ Se le pregunta a Docker cuál etiqueta de commit comparte ID con `:latest`, igual que
-# `deploy.sh`: el commit que sirve es el que está HORNEADO, no el del último `git pull`.
-VIVO=$(docker images --format '{{.Tag}} {{.ID}}' trade-prod-api 2>/dev/null \
-  | grep -v '^latest ' \
-  | awk -v v="$(docker images --format '{{.ID}}' trade-prod-api:latest 2>/dev/null | head -1)" '$2==v {print $1; exit}')
+# ⛔ `[OPS.DOCK.2]` Se le pregunta al Deployment `api` qué imagen pide: la etiqueta ES el commit horneado
+# (`localhost:5000/trade-prod-api:<sha9>`). Antes se le preguntaba a Docker cuál etiqueta compartía ID con
+# `:latest`, pero desde `[OPS.CI.1]` la imagen ya no pasaba por `:latest` de Docker en el camino de GHCR, y sin
+# Docker esa pregunta no tiene a quién hacerse. Un despliegue fallido hace `rollout undo`, así que el Deployment
+# vuelve a pedir la imagen anterior.
+VIVO=$(KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl -n prod get deploy api \
+         -o jsonpath='{.spec.template.spec.containers[?(@.name=="api")].image}' 2>/dev/null \
+       | sed -n 's#^localhost:5000/trade-prod-api:\([0-9a-f]\{7,40\}\)$#\1#p')
 [ -n "$VIVO" ] || VIVO=desconocido
 
 if [ "$ESTADO" = 1 ]; then
@@ -340,6 +355,12 @@ for s in $SERVICIOS; do
   esac
 done
 SERVICIOS_COMPOSE=$(echo "$SERVICIOS_COMPOSE" | sed 's/^ *//')
+# `[OPS.DOCK.2]` Lo que no vive en K3s se levanta con Compose, y md ya no tiene Docker: se dice y se frena aquí,
+# antes de traer o aplicar nada, en vez de dejar un despliegue a medias.
+if [ -n "$SERVICIOS_COMPOSE" ] && ! command -v docker >/dev/null 2>&1; then
+  di "FALLO: $SERVICIOS_COMPOSE se despliegan con Compose y md ya no tiene Docker — muévelos a K3s"
+  latir error "servicio en Compose sin Docker: $SERVICIOS_COMPOSE"; exit 1
+fi
 _s_k3s_tocados=$(echo "$_s_k3s_tocados" | sed 's/^ *//')
 di "   en Compose: ${SERVICIOS_COMPOSE:-(ninguno)}  ·  en K3s: ${_s_k3s_tocados:-(ninguno)}"
 
@@ -598,6 +619,9 @@ fi
 # saber a qué volver: la etiqueta de commit puede no existir para ese servicio, pero el ID que
 # estaba corriendo siempre existe.
 guardar_anteriores() {
+  # `[OPS.DOCK.2]` Sólo los contenedores de Compose tienen "imagen anterior" en Docker; los de K3s se revierten con
+  # `rollout undo`. Sin Docker no hay nada que guardar, y la función sigue existiendo (la comprueba el bloque de abajo).
+  command -v docker >/dev/null 2>&1 || return 0
   for s in $SERVICIOS; do
     c=$(cont_de "$s"); [ -n "$c" ] || continue
     _id=$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null)
@@ -747,7 +771,8 @@ traer_de_ghcr() { # traer_de_ghcr <img>
   _ref="$GHCR/$1:$SHA_COMPLETO"
   _fin=$(( $(date +%s) + GHCR_ESPERA_MIN * 60 ))
   di "trayendo $1:$DESEADO de GHCR — la construyó el CI"
-  until docker pull -q "$_ref" >"/tmp/auto-pull-$1.log" 2>&1; do
+  [ -x "$CRANE" ] || { di "FALLO: falta crane en $CRANE ([OPS.DOCK.2])"; latir error "auto-deploy sin crane"; return 1; }
+  until "$CRANE" digest "$_ref" >"/tmp/auto-pull-$1.log" 2>&1; do
     if [ "$(date +%s)" -ge "$_fin" ]; then
       di "FALLO: GHCR no tiene $_ref tras ${GHCR_ESPERA_MIN} min — $(tail -1 "/tmp/auto-pull-$1.log")"
       di "  ¿corrió «Imágenes (GHCR)» para este commit? ¿el paquete es público?"
@@ -765,13 +790,19 @@ traer_de_ghcr() { # traer_de_ghcr <img>
     fi
     sleep 30
   done
-  _sello=$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$_ref" 2>/dev/null \
+  _sello=$("$CRANE" config "$_ref" 2>/dev/null | jq -r '.config.Env[]?' 2>/dev/null \
              | sed -n 's/^GIT_COMMIT_SHA=//p')
   if [ "$_sello" != "$DESEADO" ]; then
     di "FALLO: la imagen de GHCR dice GIT_COMMIT_SHA=${_sello:-vacío} y este despliegue es $DESEADO"
     latir error "sello de $1 en GHCR (${_sello:-vacío}) distinto de $DESEADO"; return 1
   fi
-  docker tag "$_ref" "$1:$DESEADO" && docker tag "$_ref" "$1:latest"
+  # Directo al registro de md con la etiqueta corta que piden los manifiestos. Ya no hay `:latest` local: nadie lo
+  # leía desde que las apps viven en K3s, que piden la imagen por commit.
+  if ! "$CRANE" copy "$_ref" "localhost:5000/$1:$DESEADO" >"/tmp/auto-copia-$1.log" 2>&1; then
+    di "FALLO: no se pudo copiar $_ref al registro — $(tail -1 "/tmp/auto-copia-$1.log")"
+    latir error "crane copy de $1:$DESEADO falló"; return 1
+  fi
+  di "  copiada a localhost:5000/$1:$DESEADO"
 }
 [ "$IMAGENES" = ghcr ] && di "imágenes de las apps: GHCR ($GHCR), no se construye acá"
 
@@ -880,11 +911,7 @@ _LISTA_BASES=$(mktemp); printf '%s\n' "$_bases_k3s" > "$_LISTA_BASES"
 while IFS=' ' read -r img tag; do
   [ -n "$img" ] && [ -n "$tag" ] || continue
   # Si el registry YA la tiene, no se toca: ése es todo el punto — que no cambie nada.
-  if curl -fsS -o /dev/null \
-       -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
-       -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
-       -H 'Accept: application/vnd.oci.image.index.v1+json' \
-       "http://127.0.0.1:5000/v2/$img/manifests/$tag" 2>/dev/null; then
+  if en_registro "$img" "$tag"; then
     di "  $img:$tag ya está en el registry — no se reconstruye (y por eso el pod NO se recrea)"
     continue
   fi
@@ -896,6 +923,23 @@ while IFS=' ' read -r img tag; do
        latir error "auto-deploy no sabe construir la base $img"; rm -f "$_LISTA_BASES"; exit 1 ;;
   esac
   [ -f "$_dfb" ] || { di "FALLO: falta $_dfb para $img"; latir error "falta $_dfb"; rm -f "$_LISTA_BASES"; exit 1; }
+  # `[OPS.DOCK.2]` En modo ghcr la construye el job `bases` de «Imágenes (GHCR)» y acá sólo se copia, con la
+  # misma espera que las apps: el CI publica minutos después de sellar.
+  if [ "$IMAGENES" = ghcr ]; then
+    [ -x "$CRANE" ] || { di "FALLO: falta crane en $CRANE"; latir error "auto-deploy sin crane"; rm -f "$_LISTA_BASES"; exit 1; }
+    _ref="$GHCR/$img:$tag"; _fin=$(( $(date +%s) + GHCR_ESPERA_MIN * 60 ))
+    di "trayendo IMAGEN BASE $img:$tag de GHCR (cambió alguna de sus entradas)"
+    until "$CRANE" copy "$_ref" "localhost:5000/$img:$tag" >"/tmp/auto-copia-$img.log" 2>&1; do
+      if [ "$(date +%s)" -ge "$_fin" ]; then
+        di "FALLO: GHCR no tiene $_ref tras ${GHCR_ESPERA_MIN} min — $(tail -1 "/tmp/auto-copia-$img.log")"
+        di "  ¿corrió el job «bases» de «Imágenes (GHCR)»? ¿el paquete es público?"
+        latir error "GHCR sin la base $img:$tag"; rm -f "$_LISTA_BASES"; exit 1
+      fi
+      sleep 30
+    done
+    di "  publicada $img:$tag"
+    continue
+  fi
   di "construyendo IMAGEN BASE $img:$tag (cambió alguna de sus entradas)"
   # ⛔ Sin `--build-arg GIT_COMMIT_*`: meter el commit acá volvería la imagen distinta en cada
   # despliegue otra vez, que es el bug que este bloque existe para no repetir.
@@ -938,6 +982,8 @@ _publicar="$_publicar $_imgs_k3s"
 for img in $_publicar; do
   case " $_ya_publicadas " in *" $img "*) continue ;; esac
   _ya_publicadas="$_ya_publicadas $img"
+  # `[OPS.DOCK.2]` En modo ghcr `crane copy` ya la dejó en el registro: no hay copia local que retaguear.
+  if en_registro "$img" "$DESEADO"; then di "en el registro: localhost:5000/$img:$DESEADO"; continue; fi
   docker image inspect "$img:$DESEADO" >/dev/null 2>&1 || continue
   docker tag "$img:$DESEADO" "localhost:5000/$img:$DESEADO" 2>/dev/null
   if docker push "localhost:5000/$img:$DESEADO" >/dev/null 2>&1; then

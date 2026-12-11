@@ -116,13 +116,19 @@ for img in $PIDEN; do
     ref="$GHCR/$img:$SHA"
     fin=$(( $(date +%s) + ESPERA_MIN * 60 ))
     di "  $img:$tag es nueva — la trae de GHCR ($ref)"
-    until docker pull -q "$ref" >"/tmp/ingesta-pull-$img.log" 2>&1; do
+    # `[OPS.DOCK.2]` Con `crane`, registro a registro y sin Docker (ver `auto-deploy.sh`).
+    CRANE="${AUTO_DEPLOY_CRANE:-$HOME/ops/bin/crane}"
+    [ -x "$CRANE" ] || fallo "falta crane en $CRANE ([OPS.DOCK.2])"
+    until "$CRANE" digest "$ref" >"/tmp/ingesta-pull-$img.log" 2>&1; do
       [ "$(date +%s)" -ge "$fin" ] && fallo "GHCR no tiene $ref tras ${ESPERA_MIN} min — $(tail -1 "/tmp/ingesta-pull-$img.log") (¿corrió «Imágenes (GHCR)» para este commit? ¿el paquete es público?)"
       sleep 30
     done
-    rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref" 2>/dev/null)
+    rev=$("$CRANE" config "$ref" 2>/dev/null | jq -r '.config.Labels["org.opencontainers.image.revision"] // empty' 2>/dev/null)
     [ "$rev" = "$SHA" ] || fallo "la imagen $ref dice revision=${rev:-vacía}, no $SHA"
-    docker tag "$ref" "localhost:5000/$img:$tag"
+    "$CRANE" copy "$ref" "localhost:5000/$img:$tag" >"/tmp/ingesta-copia-$img.log" 2>&1 \
+      || fallo "no se pudo copiar $ref al registro — $(tail -1 "/tmp/ingesta-copia-$img.log")"
+    di "  publicada localhost:5000/$img:$tag"
+    continue
   else
     di "  $img:$tag es nueva — se construye acá (AUTO_DEPLOY_IMAGENES=$IMAGENES)"
     docker build -q -f "$df" -t "localhost:5000/$img:$tag" . >"/tmp/ingesta-build-$img.log" 2>&1 \
