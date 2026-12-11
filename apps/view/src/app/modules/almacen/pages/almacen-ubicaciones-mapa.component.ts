@@ -1927,7 +1927,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * media para encontrar lo que uno acaba de pedir. *Edgar: «muestra la cantidad de productos, pero no
    * te dice cuáles y no te permite borrarlos».* Estaban los dos — fuera de la vista.
    *
-   * Es el mismo defecto que `[UB.RF.21]` arregló en Asignación y que acá seguía entero.
+   * Es el mismo defecto que `[UB.RF.42]` arregló en Asignación y que acá seguía entero.
    *
    * ⚠️ `scroll-margin-top` deja aire arriba para que el título del panel no quede pegado al borde, y
    * `block: 'start'` sube el panel en vez de centrarlo: en un teléfono, centrar lo deja a la mitad.
@@ -2109,8 +2109,15 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
       },
       error: (e: HttpErrorResponse) => {
         this.creando.set(false);
-        const m = e.error?.message;
-        this.crearErr.set(typeof m === 'string' ? m : 'No se pudo dar de alta la ubicación.');
+        const m = typeof e.error?.message === 'string' ? e.error.message : 'No se pudo dar de alta la ubicación.';
+        // [UB.RF.42] Un 409 dice que el SERVIDOR ya tiene esa ubicación y este mapa no la está
+        // pintando: la vista quedó vieja, no el dato. Medido en prod el 2026-12-11 — TB183 de Padre
+        // Hidalgo existía activa desde las 15:53 y el mapa abierto desde antes la mostraba como «sin
+        // dar de alta», así que el error invitaba a un segundo intento idéntico. Ya había costado
+        // cinco (ver `otroConTrabajo`). Se vuelve a pedir el mapa; no se afirma el resultado, porque
+        // la recarga todavía no contestó.
+        this.crearErr.set(e.status === 409 ? `${m} Se volvió a pedir el mapa.` : m);
+        if (e.status === 409) this.reload();
       },
     });
   }
