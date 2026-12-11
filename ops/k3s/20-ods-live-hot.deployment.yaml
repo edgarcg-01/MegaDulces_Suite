@@ -76,6 +76,15 @@ spec:
             # cada ventana cubre todo por ~6 s. El tope de presupuesto (10 s) sigue igual.
             - name: ODS_PRICE_COALESCE_CHUNK
               value: "5000"
+            # `[OPS.ING.2]` LA VENTANA DEL PRECIO DE VENTA PASA DE 60 s A 5 MIN. El costo por corrida es
+            # PLANO y lo fija la ventana de 90 días de documentos de venta, no el lote: medido en prod el
+            # 2026-12-11 (sólo lectura, dos corridas) 50 SKUs = 4.3 s y 300 SKUs = 5.5 s, contra 2.5–2.9 s en
+            # septiembre, porque los documentos de la ventana pasaron de 18,937 a 37,691 (Kepler ya en las
+            # 9 sucursales). Corriendo cada minuto eran ~1,240 corridas al día (~2 h de CPU de la base). A
+            # 5 min, ~290 (~25 min). El precio de la VENTA es una moda de 90 días: 5 min no la mueven. Los
+            # cambios de precio de Kepler (kdii, kdpv_prod_util) NO se juntan y siguen llegando al momento.
+            - name: ODS_PRICE_COALESCE_SEC
+              value: "300"
             # `[OBS.15.12]` Los renglones de `kdm2` los entrega la cola (`ods-live-caja`). Donde está
             # activa, la red de 3 días de este carril deja de re-embarcar la ventana (~82k renglones
             # cada 5 min; con tienda abierta el ciclo llegó a mediana 16.3 s y máx 134 s) y sólo junta
