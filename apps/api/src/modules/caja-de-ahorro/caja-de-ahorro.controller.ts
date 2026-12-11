@@ -8,10 +8,10 @@
  * ⭐ `VER` existe antes que la pantalla y no es un lujo: es lo que permite recorrer la cifra
  * hasta su documento (ley 12) y lo que una persona mira ANTES de que el libro escriba.
  */
-import { Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
-import { CajaDeAhorroService, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
+import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
 
 @ApiTags('rh-caja-de-ahorro')
 @ApiBearerAuth()
@@ -19,6 +19,16 @@ import { CajaDeAhorroService, type ResultadoDeSemana, type SemanaDeAhorro } from
 @Controller('rh/caja-de-ahorro')
 export class CajaDeAhorroController {
   constructor(private readonly svc: CajaDeAhorroService) {}
+
+  @Get('semanas')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.2] Las semanas de la ventana y en qué estado está cada una. NO escribe. ' +
+      'Trae también hasta dónde llegó el dato, para que una semana vacía no se lea como «nadie ahorró».',
+  })
+  verSemanas(@Query('desde') desde?: string): Promise<BandejaDeSemanas> {
+    return this.svc.verSemanas(desde);
+  }
 
   @Get('semana/:sabado')
   @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
