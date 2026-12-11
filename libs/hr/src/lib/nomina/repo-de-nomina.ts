@@ -24,9 +24,13 @@
  *
  * ── Por qué `12677b5d` y no el otro
  *
- *   1. Es el que **cuadra contra el testigo externo**: 1.0033 contra la contabilidad; `1c7bf869` da
- *      0.9807 sobre el mismo periodo y el mismo testigo.
- *   2. Es el **más completo en lo reciente**: 9,490 documentos en 2026 contra 9,296.
+ *   1. ⛔ **Esta razón se cayó el 2026-12-11.** Decía: «cuadra 1.0033 contra la contabilidad, y
+ *      `1c7bf869` da 0.9807». Ese 1.0033 estaba **inflado por un defecto**, no por calidad: una
+ *      semana de nómina cargada dos veces dentro del propio `12677b5d` (`AUD-DAT.41`).
+ *      Descontándola da **0.9801**, o sea **lo mismo** que el otro repositorio. Contra el testigo
+ *      contable **los dos empatan**; ninguno cuadra exacto.
+ *   2. La razón que **sí queda en pie**: es el **más completo en lo reciente** — 10,539 recibos
+ *      únicos de 2026 contra 9,271 (9,490 documentos contra 9,296 contándolos con duplicados).
  *   3. La contabilidad que sirve de testigo es de **una sola empresa** (`gen_listaempresas` trae una
  *      fila), y es con ésa con la que cuadra.
  *
@@ -34,9 +38,17 @@
  * documentos contra los 11,277 de `1c7bf869`. Antes de esa fecha, el dato por esta vía **no existe**
  * — no se rellena con el otro repo, que es otra empresa. Se declara NO MEDIDO.
  *
- * ⚠️ **Lo no explicado, anotado para que nadie lo descubra dos veces:** entre los dos repos vivos
- * hay un **2.3 %** de diferencia en el ahorro de 2026 (122 pares con importe distinto y 194
- * documentos de más en `12677b5d`). Está medido, no entendido.
+ * ✅ **Lo que estaba sin explicar, ya está explicado (2026-12-11).** El **2.3 %** de diferencia
+ * entre los dos repos vivos en el ahorro de 2026 **era la semana duplicada del 2026-06-13**
+ * (`AUD-DAT.41`). No es un misterio del negocio ni un criterio contable distinto: es una carga
+ * repetida. Al deduplicar por `(persona, semana, concepto)` la diferencia desaparece.
+ *
+ * ⛔ **Consecuencia operativa, y vale para cualquiera que sume nómina:** filtrar por este repo
+ * **no alcanza**. Dentro de él hay recibos repetidos bajo `guiddocument` distintos — 471 grupos
+ * en nueve años, tres semanas enteras y 7 personas sueltas. Toda suma deduplica por
+ * `(persona, semana, concepto)`; la pieza que lo hace es `derivarSemanaDeAhorro`
+ * (`libs/hr/src/lib/caja-de-ahorro/semana-de-ahorro.ts`), ejercida contra los 60,457 renglones
+ * reales y cuadrada al centavo contra un testigo SQL independiente.
  *
  * ── Deuda con nombre (ADR-056)
  *
