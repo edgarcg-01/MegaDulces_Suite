@@ -11,7 +11,7 @@ import {
   FORMAS_PAGO, MAX_ARCHIVO_GASTO_BYTES, MAX_ARCHIVO_GASTO_MB, MOTIVO_EDICION_MINIMO,
   cambiosDelVale, detallesDePago, esSolicitudDeNomina, exigeDetalle, faltaMotivoDeEdicion, faltaParaMandar,
   formaPago, unirDetallesDePago,
-  type EdicionDeVale, type ResultadoDeEdicion,
+  type EdicionDeVale, type FormaPago, type ResultadoDeEdicion,
 } from '@megadulces/contracts';
 import {
   ComprobacionesService, ROLES_COMPROBANTE, ROLES_EVIDENCIA,
@@ -191,7 +191,8 @@ export class EditarValeDialogComponent {
   /** Se guardó: viaja lo que contestó el servidor (cuántas ediciones lleva) para que la página recargue. */
   readonly editado = output<ResultadoDeEdicion>();
 
-  readonly formas = FORMAS_PAGO;
+  /** Copia del catálogo: `p-select` pide un arreglo mutable y el del contrato es `readonly` (TS4104 en la plantilla). */
+  readonly formas: FormaPago[] = [...FORMAS_PAGO];
   readonly minimo = MOTIVO_EDICION_MINIMO;
   readonly maxArchivoBytes = MAX_ARCHIVO_GASTO_BYTES;
   readonly maxMb = MAX_ARCHIVO_GASTO_MB;
