@@ -319,7 +319,7 @@ No «qué pantalla falta», sino **por dónde viaja cada acto** y qué lo garant
 | **C** | **Nace** | Constancia leída (I) o captura | reservar clave (B) → armar casilla por casilla (F) → escribir por servidor (D) → guardar resultado | Nada técnico: **falta ejercerlo** (0 intentos) |
 | **R** | **Se consulta** | Nombre, clave o RFC | Hoy sólo se llega **por el problema**: la bandeja de divergencia | `[ALC.7.14]` buscar cualquiera |
 | **U** | **Cambia** | Un campo de la ficha + motivo | **Reusa B→F→D tal cual**: cambiar es escribir las mismas casillas con otro valor | `[ALC.7.2]` el verbo, la bandeja de pendientes (I3) y el historial (I5) |
-| **D** | **Se da de baja** | Motivo, reversible | Un campo de estatus en `kdud`: **el mismo camino que U** | `[ALC.7.13]` + D23 |
+| **D** | **Se da de baja** | Motivo, reversible | ⛔ **Medido el 2026-12-11: `kdud` NO tiene casilla de estatus** (§7.12). El camino que queda es apagar el efecto —límite en 0, vendedor vacío— por `UPDATE`, como `[CXC.48]` | `[ALC.7.13]` + D23 + **D25** |
 | **+** | **Se funde** con su duplicado | Dictamen de una persona | Motor hecho (J); la ficha perdedora apunta a la ganadora, **sin fusionar sola** | Sólo pantalla |
 
 ⭐ **Lo que esta tabla revela y la versión anterior no decía:** *cambiar*, *dar de baja* y *fundir*
@@ -520,14 +520,56 @@ Ruta Directa»**: el modelo de permisos no los separa.
 
 | Cuándo | Qué pasa | De quién depende |
 |---|---|---|
-| **jue 11-dic** | La pantalla `/comercial/alta-clientes` se recorre **con el papel que la va a usar y en su equipo**, en computadora y en celular, claro y oscuro. Hoy está en producción y **nadie la ha visto correr** | Claude, con la persona de la 08 |
-| **vie 12-dic** | Se reparte la llave (abajo) y se hace **un alta real de punta a punta**: la Suite escribe, se relee en las nueve bases y se mira la ficha en Kepler | Edgar decide el puesto; Claude prepara la migración y mira el resultado |
-| **lun 15-dic** | **La 08 deja de teclear en Kepler.** Toda alta nueva de esa sucursal entra por la Suite | la persona de la 08 |
-| **lun 22-dic** | Se mira la semana: M1 y M2 de §7.10 contra cero, y cuántas altas volvieron a teclearse a mano | Claude; decide Edgar si siguen las otras ocho |
+| **vie 11-dic** | La pantalla `/comercial/alta-clientes` se recorre **con el papel que la va a usar y en su equipo**, en computadora y en celular, claro y oscuro. Sigue en producción **sin que nadie la haya visto correr**. ⚠️ Lo único medido al 2026-12-11 es el contrato, no la vista: las tres pantallas de alta **tipan limpio y cumplen las 13 reglas**, y el módulo no trae ninguna falla nueva — eso **no** es haberla mirado | Claude, con la persona de la 08. **Bloqueado: hace falta un usuario para entrar a `https://interno.megadulcessuite.com`** |
+| **lun 14-dic** | ✅ La llave **ya se repartió** el 2026-12-10 (`[ALC.7.19]` y `[ALC.7.20]`, las dos en prod). Queda **un alta real de punta a punta**: la Suite escribe, se relee en las nueve bases y se mira la ficha en Kepler | Claude lo corre y mira el resultado; necesita una solicitud real de la 08 |
+| **mar 15-dic** | **La 08 deja de teclear en Kepler.** Toda alta nueva de esa sucursal entra por la Suite | la persona de la 08 |
+| **mar 22-dic** | Se mira la semana: M1 y M2 de §7.10 contra cero, y cuántas altas volvieron a teclearse a mano | Claude; decide Edgar si siguen las otras ocho |
 
-**Si el jueves o el viernes no se cumplen, la fecha se mueve.** La ley 15 pide que lo use su papel, en
+**Si los dos días de preparación no se cumplen, la fecha se mueve.** La ley 15 pide que lo use su papel, en
 su equipo y con datos reales antes de salir; soltar el lunes sin eso sería repetir los 9 errores de
 pantallas que nadie usó con su papel.
+
+> ⚠️ **Corregido el 2026-12-11: este calendario nació con TODOS los días de la semana mal.** Decía «jue
+> 11-dic», «vie 12-dic», «lun 15-dic» y «lun 22-dic»; el 11 es **viernes**, el 12 es **sábado** —un día sin
+> nadie para ensayar—, y el 15 y el 22 son **martes**. Se conservan las **fechas**, que son las que Edgar
+> aprobó, y se mueve el ensayo del sábado al **lunes 14**. ⭐ La lección, que es de método y no de este
+> calendario: **el día de la semana de una fecha se calcula, no se supone** —`date -d 2026-12-15 +%A`—,
+> igual que cualquier otra cifra que se publica.
+
+#### Cómo se recorre la pantalla (lo hace Edgar con la persona de la 08)
+
+> Decidido el 2026-12-11: el recorrido lo hace Edgar, no Claude. Esta lista es para los dos, y sirve
+> igual para las otras ocho sucursales cuando les toque.
+
+**Antes de abrirla — y esto no es un detalle:**
+
+- Se entra por `https://interno.megadulcessuite.com/comercial/alta-clientes`. **Por la IP la pantalla
+  sale en blanco sin un solo error** (GOTCHAS §93).
+- Con **su** usuario y en **su** equipo. No con el de Edgar: lo que se quiere saber es qué ve ella.
+- ⚠️ **Primero que capture un cliente de verdad.** Medido el 2026-12-11: su alcance es `{07, 08}`
+  —una regla de `identity.user_scopes`, que la limita **aunque cargue `superadmin`**— y ahí hay **69
+  ligadas, 16 canceladas y CERO pendientes**; las cuatro que están «por dar de alta» son de La Piedad y
+  Zamora, fuera de su alcance. Sin una solicitud viva la pantalla abre vacía y **el botón «Abrir la
+  escritura a Kepler» no aparece en ningún lado** — que es exactamente lo único que nunca se ha apretado.
+
+**Qué mirar, en este orden:**
+
+| | Qué | Qué sería una falla |
+|---|---|---|
+| 1 | **Lo primero que ve al entrar.** Abre en «Pendientes» | que su primer acto sea cambiar de pestaña |
+| 2 | **Los seis contadores** (Pendientes, Crédito por aprobar, Por dar de alta, Ligadas, Canceladas, Todas) | que un número no cuadre con las filas que muestra al abrirlo |
+| 3 | **Las tres cifras de arriba** | que una no se pueda abrir, o lleve a otras filas |
+| 4 | ⭐ **El botón «Abrir la escritura a Kepler»** | que no aparezca; que no diga en qué sucursales falta; que el doble clic escriba dos veces |
+| 5 | **Cargando, vacío y error** se ven distintos (para el error, quitarle el wifi un segundo y recargar) | que los tres se vean igual, o que el error se vea como vacío |
+| 6 | **En su celular** | que la tabla no se apile, que haya que mover de lado, que el botón principal no se alcance con el pulgar |
+| 7 | **Claro y oscuro** | que algo se pierda contra el fondo |
+
+**Y se cierra con dos preguntas, que valen más que la lista:** *¿qué te sobra de esta pantalla?* y
+*¿qué buscaste y no encontraste?*
+
+⚠️ Lo medido el 2026-12-11 es el **contrato**, no la vista: las tres pantallas de alta tipan limpio y
+cumplen las 13 reglas, y el módulo no trae ninguna falla nueva (95 pantallas auditadas, 0 nuevas). Eso
+**no** sustituye a este recorrido.
 
 #### Cómo se revierte, si algo sale mal
 
@@ -541,6 +583,64 @@ Las otras ocho sucursales siguen con doble captura hasta que la semana de la 08 
 forma `md_cat_cli.kpl` de Kepler **sigue abierta** (D11): esto es un canario, no el cierre de la
 puerta vieja.
 
+
+### 7.12 ⛔ La baja no tiene dónde vivir — y el CRUD que sí existe mira otra tabla (2026-12-11)
+
+**Lo que §7.4 daba por hecho era falso.** Su fila **D** decía «un campo de estatus en `kdud`: el
+mismo camino que U». Medido hoy contra prod en sólo lectura: **`md.kdud` no tiene casilla de
+estatus.**
+
+| Lo que se midió | Resultado |
+|---|---|
+| Columnas de `kepler_ods.kdud` | **30** (`c1`…`c30`) más `sucursal`; ninguna `_synced_at`, ninguna `_deleted` |
+| Casillas con forma de bandera | `c19`: 24,886 vacías y **2** con `'2'` · `c17` es el % de descuento · `c25` es texto libre |
+| Casillas que el alta deja vacías (`c18`…`c26`) | `c20`, `c21`, `c22`, `c23`: **cero filas con algo** en las 24,888 · `c18`: 16 · `c24`: 257 · `c26`: 4 |
+| Un centinela en grupo o vendedor | `c13` son **24 listas de precio** (`2V001`…), `c12` son claves de vendedor. **Ningún «BAJA»** |
+| Una tabla hermana que guarde el estado | `kdudp` tiene 110 columnas y **18 filas** (parámetros) · `kdudent` son domicilios · `kepler_ods.shadow` es el hash de la ingesta |
+
+⭐ **Y el ODS no puede suplirlo:** sólo espeja. Si una ficha desaparece en Kepler, desaparece de la
+vista en la siguiente pasada **sin dejar renglón**. Cuadra con lo que ya sabíamos: *Kepler no tiene
+disparadores, la existencia la mueve el programa*.
+
+**El maestro, de paso, es más chico de lo que veníamos diciendo:** esas 24,888 filas son **3,176
+claves distintas** repetidas por base — 2,559 viven en las nueve, 380 en una sola. La cifra de filas
+no es la cifra de clientes.
+
+#### Lo segundo, y pesa más: el ciclo completo YA existe, sobre otra tabla
+
+`libs/commercial/src/lib/commercial-customers/` publica **C-R-U-D entero** sobre
+`commercial.customers`, con `COMMERCIAL_CUSTOMERS_GESTIONAR` en cada acto que escribe:
+
+| Verbo | Endpoint | ¿Lo llama una pantalla? |
+|---|---|---|
+| **C** | `POST /commercial/customers` | **no** |
+| **R** | `GET /commercial/customers` | sí |
+| **U** | `PATCH /commercial/customers/:id` | **no** |
+| **D** | `DELETE /commercial/customers/:id` — *«soft-delete (deleted_at + active=false)»* | **no** |
+| + | `POST /commercial/customers/from-store` | sí |
+
+**Tres de los cuatro actos no tienen puerta.** Y la baja **nunca se ejerció**: de las 2,923 filas con
+`deleted_at`, **2,922 se escribieron el mismo día** (2026-06-22) y **las 2,923 tienen `deleted_by`
+vacío** — fue un script, no una persona. Una fila quedó incoherente (`active = true` con `deleted_at`
+puesto): la tabla lleva **dos** marcas de estado que pueden discrepar entre sí.
+
+**Y esa tabla no es el maestro:** 2,049 clientes vivos, de los que 1,547 traen clave del ERP y
+**1,542 existen de verdad en `kdud`** — el **48.6 %** de las 3,176 claves. Los otros 502 viven sólo
+en la Suite. Nada de lo que se escriba ahí llega a Kepler.
+
+> ⛔ Es la ley 9 (*una sola pieza por acto*) rota en dos: `customer-onboarding` crea y escribe en
+> Kepler pero no cambia ni da de baja; `commercial-customers` hace las cuatro sobre una sombra
+> parcial que no sale de la Suite. **Ninguno de los dos es el concentrador.**
+
+#### D25 — dónde vive la baja (espera a Edgar)
+
+| | Camino | Qué pasa en Kepler | Qué cuesta |
+|---|---|---|---|
+| **a** ⭐ | La baja vive en la **Suite** (una marca, con motivo y quién), y en Kepler se apaga el efecto: **límite en 0 y vendedor vacío**, por `UPDATE` casilla por casilla — el camino que ya existe en `[CXC.48]` para el teléfono | el cliente deja de poder comprar a crédito; la ficha y su histórico siguen ahí | un GRANT de `UPDATE`, el verbo, y unificar las dos tablas |
+| **b** | Sólo en la Suite, sin tocar Kepler | **nada**: quien venda desde Kepler no se entera | barato, y miente |
+| **c** | Borrar la ficha en Kepler | irreversible, y se lleva el histórico | ⛔ no |
+
+**Recomiendo (a)**, con la baja guardada en **una sola** marca, no en dos.
 
 ## 8. Bitácora
 
@@ -727,3 +827,6 @@ puerta vieja.
 - **2026-12-03** · Edgar: *«ahora nosotros seremos el concentrador»*. Medido el estado del maestro en
   prod (sólo lectura) y escrito este anexo. Una medición intermedia (la bitácora `kdlogmov`) se
   **descartó por fallar su control** y queda registrada en §2 para que nadie la repita.
+- **2026-12-11** · Medido el maestro para la **D** del ciclo: `kdud` no tiene casilla de estatus,
+  y el C-R-U-D que sí existe (`commercial-customers`) mira una sombra del **48.6 %** que no llega a
+  Kepler. §7.12, y la fila **D** de §7.4 corregida: su premisa era falsa.
