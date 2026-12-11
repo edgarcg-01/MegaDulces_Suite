@@ -168,6 +168,14 @@ export function requiereEvidencia(c?: string | null): boolean {
   return c === 'fiscal' || c === 'no_fiscal_comprobable';
 }
 /** La captura sin folio que se va a casar con una solicitud de Kepler (`match`), con su origen. */
+/** `[GX.115]` Lo que `validate()` lee del vale (`clasificacion` y `comprobacion_nota` sólo si la columna existe). */
+interface ValeAValidar {
+  folio_solicitud: string | null;
+  files: string | unknown[] | null;
+  clasificacion?: string | null;
+  comprobacion_nota?: string | null;
+}
+
 interface CapturaPorCasar {
   id: string;
   files: ProofFile[] | string | null;
@@ -4203,8 +4211,8 @@ export class ExpenseProofsService {
       await this.asegurarQueNoEsSuyo(trx, id, quien);
       const clasCol = await trx.schema.withSchema('finance').hasColumn('expense_proofs', 'clasificacion');
       // `[GX.115]` Un rechazo se puede validar; un BORRADO no: se restaura primero.
-      const cur: any = await trx('finance.expense_proofs').where({ id }).whereIn('status', ['aprobada', 'rechazada', 'revision']).whereNull('deleted_at')
-        .first('folio_solicitud', 'files', ...(clasCol ? ['clasificacion', 'comprobacion_nota'] : []));
+      const cur = await trx('finance.expense_proofs').where({ id }).whereIn('status', ['aprobada', 'rechazada', 'revision']).whereNull('deleted_at')
+        .first('folio_solicitud', 'files', ...(clasCol ? ['clasificacion', 'comprobacion_nota'] : [])) as ValeAValidar | undefined;
       if (!cur) throw new BadRequestException('solicitud no encontrada o ya validada');
 
       const finalClas = clasIn || (clasCol ? cur.clasificacion : null);
