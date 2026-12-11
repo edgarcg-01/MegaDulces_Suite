@@ -1,0 +1,112 @@
+import { Injectable } from '@nestjs/common';
+import { TenantKnexService } from '@megadulces/platform-core';
+import type { BusquedaMaestro, FichaClienteMaestro } from '@megadulces/contracts';
+import { normalizarClave } from './customer-status.rules';
+
+/** Lo poco que este servicio le pide a Knex. Tipado a mano para no pasar `any`. */
+type Fila = Record<string, unknown>;
+interface Crudo {
+  raw(sql: string, valores?: unknown[]): Promise<{ rows: Fila[] }>;
+}
+
+const texto = (x: unknown): string | null =>
+  x === null || x === undefined || x === '' ? null : String(x);
+
+/**
+ * La vista deja el estado en `NULL` cuando la clave no tiene ningún evento en el libro. Eso **no es
+ * «no medido»**: es la regla del dominio —sin evento, el cliente está activo— y la misma que ya
+ * aplica `customer-status.rules.ts`. Por eso acá se resuelve a `'activo'` y no a un guion.
+ */
+function aFicha(f: Fila): FichaClienteMaestro {
+  return {
+    clave: String(f['clave']),
+    nombre: texto(f['nombre']),
+    rfc: texto(f['rfc']),
+    telefono: texto(f['telefono']),
+    bases: Number(f['bases'] ?? 0),
+    sucursales: Array.isArray(f['sucursales']) ? (f['sucursales'] as string[]) : [],
+    nombres_distintos: Number(f['nombres_distintos'] ?? 0),
+    rfcs_distintos: Number(f['rfcs_distintos'] ?? 0),
+    estado: f['estado'] === 'baja' ? 'baja' : 'activo',
+    motivo: texto(f['motivo']),
+    desde: f['desde'] ? new Date(f['desde'] as string).toISOString() : null,
+    kepler_estado: (texto(f['kepler_estado']) as FichaClienteMaestro['kepler_estado']) ?? null,
+    customer_id: texto(f['customer_id']),
+  };
+}
+
+/**
+ * `[ALC.7.14]` — **Encontrar un cliente cualquiera del maestro, y ver su ficha.**
+ *
+ * Plan: §7.13 del anexo del concentrador. Lee `commercial.v_cliente_maestro`, que deriva del ODS
+ * las **3,177** claves de `kepler_ods.kdud` — no las 1,542 que alcanza `commercial.customers`, que
+ * es el 48.6 % y una sombra que no llega a Kepler.
+ *
+ * ── Por qué existe ──────────────────────────────────────────────────────────────────────────
+ * Medido el 2026-12-11: **ninguna pantalla** dejaba llegar a una clave del maestro. La bandeja de
+ * divergencia sólo tiene las que difieren, la de duplicados sólo las que comparten RFC, y el único
+ * consumidor del listado de clientes era un autocompletado dentro de un envío de logística. O sea
+ * que la **R** del ciclo sólo se alcanzaba por el problema, y la **D** —que ya tiene libro, verbo y
+ * endpoints desde `[ALC.7.13]`— **no tenía puerta**.
+ *
+ * ⛔ **No elige por nadie.** Cuando las bases no coinciden en el nombre o el RFC, publica
+ * `nombres_distintos` / `rfcs_distintos` y deja que la pantalla lo diga; el detalle casilla por
+ * casilla ya vive en la bandeja de divergencia. Elegir un valor en silencio sería dibujar una
+ * verdad que no hay (ley 12).
+ */
+@Injectable()
+export class CustomerMaestroService {
+  /** El tope de la búsqueda. Se devuelve junto con el total, para que la pantalla diga que cortó. */
+  static readonly TOPE = 50;
+
+  constructor(private readonly tk: TenantKnexService) {}
+
+  /**
+   * Busca por clave, nombre o RFC. Sin texto devuelve las primeras por clave, **no una lista
+   * vacía**: una lista que sólo aparece al buscar no existe para quien entra por primera vez.
+   */
+  async buscar(busqueda: string | undefined, soloBajas = false): Promise<BusquedaMaestro> {
+    const q = (busqueda ?? '').trim();
+    const tope = CustomerMaestroService.TOPE;
+    return this.tk.run(async (trxKnex) => {
+      const trx = trxKnex as unknown as Crudo;
+      const filtros: string[] = [];
+      const valores: unknown[] = [];
+      if (q) {
+        const like = `%${q}%`;
+        filtros.push('(clave ILIKE ? OR nombre ILIKE ? OR rfc ILIKE ? OR clave = ?)');
+        valores.push(like, like, like, normalizarClave(q));
+      }
+      if (soloBajas) filtros.push("estado = 'baja'");
+      const donde = filtros.length ? `WHERE ${filtros.join(' AND ')}` : '';
+
+      const total = await trx.raw(
+        `SELECT count(*)::int AS n FROM commercial.v_cliente_maestro ${donde}`,
+        valores,
+      );
+      const filas = await trx.raw(
+        `SELECT * FROM commercial.v_cliente_maestro ${donde}
+          ORDER BY (estado = 'baja') DESC, clave ASC
+          LIMIT ${tope}`,
+        valores,
+      );
+      const n = Number(total.rows[0]?.['n'] ?? 0);
+      return {
+        items: filas.rows.map(aFicha),
+        total: n,
+        tope,
+        hay_mas: n > filas.rows.length,
+      };
+    });
+  }
+
+  /** Una ficha. `null` si la clave no existe en ninguna base: no se inventa una vacía. */
+  async ficha(codigo: string): Promise<FichaClienteMaestro | null> {
+    const clave = normalizarClave(codigo);
+    return this.tk.run(async (trxKnex) => {
+      const trx = trxKnex as unknown as Crudo;
+      const r = await trx.raw('SELECT * FROM commercial.v_cliente_maestro WHERE clave = ?', [clave]);
+      return r.rows[0] ? aFicha(r.rows[0]) : null;
+    });
+  }
+}

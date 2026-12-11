@@ -16,9 +16,12 @@ import {
   UpdateCustomerDto,
 } from './commercial-customers.service';
 import { CustomerStatusService } from './customer-status.service';
+import { CustomerMaestroService } from './customer-maestro.service';
 import type {
+  BusquedaMaestro,
   CambioEstadoClienteBody,
   EstadoClienteVigente,
+  FichaClienteMaestro,
   ResultadoCambioEstadoCliente,
 } from '@megadulces/contracts';
 import { RolesGuard } from '@megadulces/platform-core';
@@ -40,7 +43,35 @@ export class CommercialCustomersController {
   constructor(
     private readonly service: CommercialCustomersService,
     private readonly estados: CustomerStatusService,
+    private readonly maestro: CustomerMaestroService,
   ) {}
+
+  // ── [ALC.7.14] La ficha de cualquier cliente del maestro ──────────────────────────────
+  // Van ANTES de `:id` a propósito: `maestro` es un segmento, y si quedaran después, la ruta de
+  // un solo parámetro se los comería y "maestro" entraría como un id.
+
+  @Get('maestro')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({
+    summary:
+      '[ALC.7.14] Busca en el maestro (3,177 claves del ODS) por clave, nombre o RFC. Devuelve el total y el tope: una lista que se corta lo dice',
+  })
+  buscarEnMaestro(
+    @Query('q') q?: string,
+    @Query('solo_bajas') soloBajas?: string,
+  ): Promise<BusquedaMaestro> {
+    return this.maestro.buscar(q, soloBajas === 'true' || soloBajas === '1');
+  }
+
+  @Get('maestro/:code')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({
+    summary:
+      '[ALC.7.14] La ficha de una clave: qué dice cada base, si las bases no coinciden, y su estado vigente. null si no existe',
+  })
+  fichaDelMaestro(@Param('code') code: string): Promise<FichaClienteMaestro | null> {
+    return this.maestro.ficha(code);
+  }
 
   // ── [ALC.7.13] La baja del maestro, llaveada por la CLAVE de Kepler ───────────────────
   // Van antes de `:id` a propósito: son de tres segmentos y no chocan, pero así nadie las

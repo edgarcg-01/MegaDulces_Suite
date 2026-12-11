@@ -63,3 +63,43 @@ export interface ResultadoCambioEstadoCliente {
    */
   kepler_pendiente: boolean;
 }
+
+// ── `[ALC.7.14]` La ficha de cualquier cliente del maestro ──────────────────────────────────
+//
+// Hasta esta rebanada no existía forma de llegar a una clave del maestro: la bandeja de
+// divergencia sólo tiene las que difieren y la de duplicados sólo las que comparten RFC. Sin
+// esto, la **R** del ciclo sólo se alcanza por el problema y la **D** no tiene puerta.
+
+/** Una clave del maestro, como la ve `commercial.v_cliente_maestro`. */
+export interface FichaClienteMaestro {
+  /** La clave de Kepler, que es la llave del maestro (`kdud.c2`). */
+  clave: string;
+  /** El nombre de la sucursal más baja. ⚠️ Si `nombres_distintos > 1`, las bases NO coinciden. */
+  nombre: string | null;
+  rfc: string | null;
+  telefono: string | null;
+  /** En cuántas de las nueve bases vive la ficha. */
+  bases: number;
+  sucursales: string[];
+  /** Cuántos nombres distintos tienen las bases para esta clave. `1` = todas dicen lo mismo. */
+  nombres_distintos: number;
+  rfcs_distintos: number;
+  /** Derivado del libro de `[ALC.7.13]`: una clave sin ningún evento está **activa**. */
+  estado: 'activo' | 'baja';
+  motivo: string | null;
+  desde: string | null;
+  kepler_estado: EstadoKeplerBaja | null;
+  /** `null` = la ficha vive sólo en Kepler y no tiene espejo en la Suite. */
+  customer_id: string | null;
+}
+
+/** El resultado de buscar en el maestro. El tope se declara: una lista que se corta lo dice. */
+export interface BusquedaMaestro {
+  items: FichaClienteMaestro[];
+  /** Cuántas claves coinciden en total, no cuántas se devuelven. */
+  total: number;
+  /** Cuántas se devuelven como mucho. */
+  tope: number;
+  /** `true` = hay más que las que se ven. La pantalla lo dice, no lo esconde. */
+  hay_mas: boolean;
+}
