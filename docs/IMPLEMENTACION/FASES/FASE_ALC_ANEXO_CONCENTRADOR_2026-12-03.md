@@ -319,7 +319,7 @@ No «qué pantalla falta», sino **por dónde viaja cada acto** y qué lo garant
 | **C** | **Nace** | Constancia leída (I) o captura | reservar clave (B) → armar casilla por casilla (F) → escribir por servidor (D) → guardar resultado | Nada técnico: **falta ejercerlo** (0 intentos) |
 | **R** | **Se consulta** | Nombre, clave o RFC | Hoy sólo se llega **por el problema**: la bandeja de divergencia | `[ALC.7.14]` buscar cualquiera |
 | **U** | **Cambia** | Un campo de la ficha + motivo | **Reusa B→F→D tal cual**: cambiar es escribir las mismas casillas con otro valor | `[ALC.7.2]` el verbo, la bandeja de pendientes (I3) y el historial (I5) |
-| **D** | **Se da de baja** | Motivo, reversible | Un campo de estatus en `kdud`: **el mismo camino que U** | `[ALC.7.13]` + D23 |
+| **D** | **Se da de baja** | Motivo, reversible | ⛔ **Medido el 2026-12-11: `kdud` NO tiene casilla de estatus** (§7.12). El camino que queda es apagar el efecto —límite en 0, vendedor vacío— por `UPDATE`, como `[CXC.48]` | `[ALC.7.13]` + D23 + **D25** |
 | **+** | **Se funde** con su duplicado | Dictamen de una persona | Motor hecho (J); la ficha perdedora apunta a la ganadora, **sin fusionar sola** | Sólo pantalla |
 
 ⭐ **Lo que esta tabla revela y la versión anterior no decía:** *cambiar*, *dar de baja* y *fundir*
@@ -584,6 +584,64 @@ forma `md_cat_cli.kpl` de Kepler **sigue abierta** (D11): esto es un canario, no
 puerta vieja.
 
 
+### 7.12 ⛔ La baja no tiene dónde vivir — y el CRUD que sí existe mira otra tabla (2026-12-11)
+
+**Lo que §7.4 daba por hecho era falso.** Su fila **D** decía «un campo de estatus en `kdud`: el
+mismo camino que U». Medido hoy contra prod en sólo lectura: **`md.kdud` no tiene casilla de
+estatus.**
+
+| Lo que se midió | Resultado |
+|---|---|
+| Columnas de `kepler_ods.kdud` | **30** (`c1`…`c30`) más `sucursal`; ninguna `_synced_at`, ninguna `_deleted` |
+| Casillas con forma de bandera | `c19`: 24,886 vacías y **2** con `'2'` · `c17` es el % de descuento · `c25` es texto libre |
+| Casillas que el alta deja vacías (`c18`…`c26`) | `c20`, `c21`, `c22`, `c23`: **cero filas con algo** en las 24,888 · `c18`: 16 · `c24`: 257 · `c26`: 4 |
+| Un centinela en grupo o vendedor | `c13` son **24 listas de precio** (`2V001`…), `c12` son claves de vendedor. **Ningún «BAJA»** |
+| Una tabla hermana que guarde el estado | `kdudp` tiene 110 columnas y **18 filas** (parámetros) · `kdudent` son domicilios · `kepler_ods.shadow` es el hash de la ingesta |
+
+⭐ **Y el ODS no puede suplirlo:** sólo espeja. Si una ficha desaparece en Kepler, desaparece de la
+vista en la siguiente pasada **sin dejar renglón**. Cuadra con lo que ya sabíamos: *Kepler no tiene
+disparadores, la existencia la mueve el programa*.
+
+**El maestro, de paso, es más chico de lo que veníamos diciendo:** esas 24,888 filas son **3,176
+claves distintas** repetidas por base — 2,559 viven en las nueve, 380 en una sola. La cifra de filas
+no es la cifra de clientes.
+
+#### Lo segundo, y pesa más: el ciclo completo YA existe, sobre otra tabla
+
+`libs/commercial/src/lib/commercial-customers/` publica **C-R-U-D entero** sobre
+`commercial.customers`, con `COMMERCIAL_CUSTOMERS_GESTIONAR` en cada acto que escribe:
+
+| Verbo | Endpoint | ¿Lo llama una pantalla? |
+|---|---|---|
+| **C** | `POST /commercial/customers` | **no** |
+| **R** | `GET /commercial/customers` | sí |
+| **U** | `PATCH /commercial/customers/:id` | **no** |
+| **D** | `DELETE /commercial/customers/:id` — *«soft-delete (deleted_at + active=false)»* | **no** |
+| + | `POST /commercial/customers/from-store` | sí |
+
+**Tres de los cuatro actos no tienen puerta.** Y la baja **nunca se ejerció**: de las 2,923 filas con
+`deleted_at`, **2,922 se escribieron el mismo día** (2026-06-22) y **las 2,923 tienen `deleted_by`
+vacío** — fue un script, no una persona. Una fila quedó incoherente (`active = true` con `deleted_at`
+puesto): la tabla lleva **dos** marcas de estado que pueden discrepar entre sí.
+
+**Y esa tabla no es el maestro:** 2,049 clientes vivos, de los que 1,547 traen clave del ERP y
+**1,542 existen de verdad en `kdud`** — el **48.6 %** de las 3,176 claves. Los otros 502 viven sólo
+en la Suite. Nada de lo que se escriba ahí llega a Kepler.
+
+> ⛔ Es la ley 9 (*una sola pieza por acto*) rota en dos: `customer-onboarding` crea y escribe en
+> Kepler pero no cambia ni da de baja; `commercial-customers` hace las cuatro sobre una sombra
+> parcial que no sale de la Suite. **Ninguno de los dos es el concentrador.**
+
+#### D25 — dónde vive la baja (espera a Edgar)
+
+| | Camino | Qué pasa en Kepler | Qué cuesta |
+|---|---|---|---|
+| **a** ⭐ | La baja vive en la **Suite** (una marca, con motivo y quién), y en Kepler se apaga el efecto: **límite en 0 y vendedor vacío**, por `UPDATE` casilla por casilla — el camino que ya existe en `[CXC.48]` para el teléfono | el cliente deja de poder comprar a crédito; la ficha y su histórico siguen ahí | un GRANT de `UPDATE`, el verbo, y unificar las dos tablas |
+| **b** | Sólo en la Suite, sin tocar Kepler | **nada**: quien venda desde Kepler no se entera | barato, y miente |
+| **c** | Borrar la ficha en Kepler | irreversible, y se lleva el histórico | ⛔ no |
+
+**Recomiendo (a)**, con la baja guardada en **una sola** marca, no en dos.
+
 ## 8. Bitácora
 
 - **2026-12-10** · Edgar firma **D24** (*«sí, empieza»*): **la Suite se vuelve la puerta**, con fecha
@@ -769,3 +827,6 @@ puerta vieja.
 - **2026-12-03** · Edgar: *«ahora nosotros seremos el concentrador»*. Medido el estado del maestro en
   prod (sólo lectura) y escrito este anexo. Una medición intermedia (la bitácora `kdlogmov`) se
   **descartó por fallar su control** y queda registrada en §2 para que nadie la repita.
+- **2026-12-11** · Medido el maestro para la **D** del ciclo: `kdud` no tiene casilla de estatus,
+  y el C-R-U-D que sí existe (`commercial-customers`) mira una sombra del **48.6 %** que no llega a
+  Kepler. §7.12, y la fila **D** de §7.4 corregida: su premisa era falsa.
