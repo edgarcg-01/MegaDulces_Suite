@@ -27,6 +27,7 @@
 #
 # Uso:   sh ops/prod/aplicar-migracion.sh <archivo.js>
 #        sh ops/prod/aplicar-migracion.sh --pendientes     (sólo lista, no aplica)
+# Prueba: sh ops/prod/test-aplicar-migracion.sh            (con un ssh falso; nunca toca prod)
 set -u
 
 MD="${MIG_MD:-superoot@192.168.0.222}"
@@ -68,6 +69,39 @@ copiar_al_pod() { # copiar_al_pod <archivo> <ruta-origen>
 
 git fetch origin --quiet 2>/dev/null || aviso "no se pudo hacer fetch — se juzga contra el origin/main que haya en disco"
 
+# ── El ledger de prod: leído entero, o nada ──────────────────────────────────────────────────
+#
+# ⛔ **Hasta el 2026-12-11 se leía con `2>/dev/null` y sin mirar cómo salía el ssh.** Desde una PC
+# sin la llave de `md`, el ledger quedaba vacío y `--pendientes` listaba las 1,732 migraciones de
+# main como pendientes —desde las de mayo— y salía con 0. Al aplicar, seguía hasta intentar copiar
+# al pod y paraba con «la copia no coincide en bytes», que manda a buscar otra cosa. Un instrumento
+# que no pudo leer y contesta como si hubiera leído.
+#
+# Ahora la lectura falla, con su causa, si el ssh (o el kubectl/psql de adentro) sale mal, o si trae
+# menos de la mitad de los nombres que tiene main: en prod coinciden casi uno a uno (1,660 contra
+# 1,660 el 2026-12-03), así que tan pocos es una lectura cortada o la base equivocada, no un
+# ledger. ⚠️ No se valida el formato de cada nombre: el ledger de prod no se pudo medir desde
+# donde se escribió esto, y un nombre legítimo con otra forma dejaría a todos sin migrar.
+leer_ledger() { # leer_ledger <salida>: deja ahí los nombres, ordenados y sin \r; o falla
+  _crudo=$(mktemp); _err=$(mktemp)
+  ssh -o BatchMode=yes "$MD" "$KC; kubectl -n prod exec -i deploy/pg-prod -- psql -U postgres -d railway -At -c 'select name from public.knex_migrations;'" \
+    > "$_crudo" 2> "$_err"
+  _rc=$?
+  if [ "$_rc" -ne 0 ]; then
+    rojo "no se pudo leer el ledger de prod (ssh $MD salió con $_rc):"
+    grep -v 'Defaulted container' "$_err" | tail -3 | sed 's/^/     /' >&2
+    rm -f "$_crudo" "$_err"; return 1
+  fi
+  tr -d '\r' < "$_crudo" | awk 'NF' | LC_ALL=C sort > "$1"
+  rm -f "$_crudo" "$_err"
+  _n=$(wc -l < "$1" | tr -d ' ')
+  _en_main=$(git ls-tree -r --name-only origin/main "$DIR/" 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$_n" -lt $((_en_main / 2)) ]; then
+    rojo "el ledger de prod trajo $_n nombre(s) y main tiene $_en_main: lectura incompleta o base equivocada — no se compara nada"
+    return 1
+  fi
+}
+
 # ── Lo que el ledger nombra y AL POD le falta ────────────────────────────────────────────────
 #
 # ⛔ **La primera versión de esto comparaba contra `origin/main` y estaba MAL.** Falló en su primer
@@ -80,8 +114,7 @@ git fetch origin --quiet 2>/dev/null || aviso "no se pudo hacer fetch — se juz
 # un archivo puede estar en `main`, en el ledger, y aun así faltar en el contenedor — y ésa es
 # justamente la combinación que aborta el aplicador.
 faltan_en_el_pod() {
-  ssh -o BatchMode=yes "$MD" "$KC; kubectl -n prod exec -i deploy/pg-prod -- psql -U postgres -d railway -At -c 'select name from public.knex_migrations;'" 2>/dev/null \
-    | tr -d '\r' | LC_ALL=C sort > /tmp/_mig_led.$$
+  leer_ledger /tmp/_mig_led.$$ || { rm -f /tmp/_mig_led.$$; return 1; }
   ssh -o BatchMode=yes "$MD" "$KC; kubectl -n prod exec deploy/api -c api -- sh -c 'ls /app/$DIR'" 2>/dev/null \
     | tr -d '\r' | LC_ALL=C sort > /tmp/_mig_pod.$$
   # ⚠️ Si el `ls` viene vacío, NO se devuelve "faltan todas": sería pedir copiar 1,100 archivos por
@@ -97,16 +130,15 @@ faltan_en_el_pod() {
 # Lo que el ledger nombra y en `main` no está — sólo para INFORMAR en `--pendientes`. Es deuda de
 # proceso (alguien aplicó sin empujar), distinta de lo que hay que copiar para destrabar.
 huerfanos() {
-  ssh -o BatchMode=yes "$MD" "$KC; kubectl -n prod exec -i deploy/pg-prod -- psql -U postgres -d railway -At -c 'select name from public.knex_migrations;'" 2>/dev/null \
-    | tr -d '\r' | LC_ALL=C sort > /tmp/_mig_prod.$$
+  leer_ledger /tmp/_mig_prod.$$ || { rm -f /tmp/_mig_prod.$$; return 1; }
   git ls-tree -r --name-only origin/main "$DIR/" 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort > /tmp/_mig_main.$$
   LC_ALL=C comm -13 /tmp/_mig_main.$$ /tmp/_mig_prod.$$
   rm -f /tmp/_mig_prod.$$ /tmp/_mig_main.$$
 }
 
 if [ "${1:-}" = "--pendientes" ]; then
-  ssh -o BatchMode=yes "$MD" "$KC; kubectl -n prod exec -i deploy/pg-prod -- psql -U postgres -d railway -At -c 'select name from public.knex_migrations;'" 2>/dev/null \
-    | tr -d '\r' | LC_ALL=C sort > /tmp/_p.$$
+  # Sin ledger no se lista nada: contra un ledger vacío, TODO main sale «pendiente».
+  leer_ledger /tmp/_p.$$ || { rm -f /tmp/_p.$$; rojo "no se listan pendientes sin el ledger de prod"; exit 1; }
   git ls-tree -r --name-only origin/main "$DIR/" | sed 's|.*/||' | LC_ALL=C sort > /tmp/_m.$$
   echo "── pendientes (en main, no en prod) ──"; LC_ALL=C comm -23 /tmp/_m.$$ /tmp/_p.$$ | sed 's/^/  /'
   echo "── huérfanas (en prod, no en main) ──"
@@ -132,7 +164,7 @@ fi
 echo "✓ '$ARCHIVO' está en origin/main"
 
 # ── Destrabar el ledger: copiar lo que ya nombra y a la imagen le falta ──────────────────────
-FALTAN=$(faltan_en_el_pod)
+FALTAN=$(faltan_en_el_pod) || { rojo "sin el ledger de prod no se toca el pod ni se aplica nada"; exit 1; }
 if [ -n "$FALTAN" ]; then
   echo "── el ledger nombra $(printf '%s\n' "$FALTAN" | awk 'NF' | wc -l | tr -d ' ') archivo(s) que el pod no tiene; se copian para destrabar ──"
   # ⚠️ Sin tubería: un `while read` del otro lado de un `|` corre en una subshell, y ahí los
