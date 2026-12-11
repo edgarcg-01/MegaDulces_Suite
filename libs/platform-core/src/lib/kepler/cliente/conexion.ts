@@ -11,12 +11,16 @@
  * el mensaje armado nunca se registra entero: para bitácoras está `describir`, que la tacha.
  */
 
-import { connect } from 'node:net';
+import { connect, type Socket } from 'node:net';
 import {
   CODIGO_COMANDO,
+  CODIGO_RESET,
   desenmarcar,
   enmarcar,
+  escribirComandos,
   escribirMensaje,
+  leerRespuesta,
+  type KComando,
   type KHijo,
   type KMensaje,
   type KNodo,
@@ -43,18 +47,36 @@ const att = (nombre: string, valor: string): KHijo => ({ tipo: 'att', nombre, va
 /** Un argumento de `xsp`: texto suelto, o un árbol (como el formulario completo de `DocNew`). */
 export type ArgumentoXsp = string | KNodo;
 
-export function mensajeXsp(
-  s: SesionKepler,
-  pagina: string,
-  libreria: string,
-  funcion: string,
-  argumentos: ArgumentoXsp[],
-): KMensaje {
-  const args: KHijo[] = [libreria, funcion, 'resLib', ...argumentos].map((a) =>
+/** Una llamada a una librería del servidor: `xsp <librería> <función> resLib <argumentos…>` y su `exec`. */
+export interface LlamadaXsp {
+  libreria: string;
+  funcion: string;
+  argumentos: ArgumentoXsp[];
+}
+
+export function comandosXsp(l: LlamadaXsp): KComando[] {
+  const args: KHijo[] = [l.libreria, l.funcion, 'resLib', ...l.argumentos].map((a) =>
     typeof a === 'string' ? elm(a) : { tipo: 'elm', nodo: a },
   );
-  if (args.length > ARGUMENTOS_XSP) throw new Error(`xsp ${libreria}.${funcion}: ${args.length} argumentos, el máximo es ${ARGUMENTOS_XSP}`);
+  if (args.length > ARGUMENTOS_XSP) throw new Error(`xsp ${l.libreria}.${l.funcion}: ${args.length} argumentos, el máximo es ${ARGUMENTOS_XSP}`);
   while (args.length < ARGUMENTOS_XSP) args.push(elm(''));
+  return [
+    { codigo: CODIGO_COMANDO, nodo: { nombre: 'xsp', valor: '', hijos: args } },
+    { codigo: CODIGO_COMANDO, nodo: { nombre: 'exec', valor: '', hijos: [] } },
+  ];
+}
+
+/** El `rst` que la pantalla manda al limpiar su variable de resultado (`rstXml(resLibD)`), tal como se capturó. */
+export function comandoReinicio(): KComando {
+  return { codigo: CODIGO_RESET, nodo: { nombre: 'rst', valor: '', hijos: [att('ok', 'Hello'), elm('resLib')] } };
+}
+
+/**
+ * Una sesión: la cabecera (usuario, rol, página) una sola vez y luego los comandos en orden. Medido el
+ * 2026-12-11: la pantalla de Cobros manda en la MISMA conexión `ObtenConfiguracion` del documento antes de
+ * `DocNew`; `DocNew` sola, en una conexión nueva, se queda sin respuesta (el servidor cierra sin contestar).
+ */
+export function mensajeSesion(s: SesionKepler, pagina: string, comandos: KComando[]): KMensaje {
   return {
     servicio: 'Servicio80',
     marcas: [0, 0],
@@ -66,11 +88,18 @@ export function mensajeXsp(
       att('src', ''),
       att('page', pagina),
     ],
-    comandos: [
-      { codigo: CODIGO_COMANDO, nodo: { nombre: 'xsp', valor: '', hijos: args } },
-      { codigo: CODIGO_COMANDO, nodo: { nombre: 'exec', valor: '', hijos: [] } },
-    ],
+    comandos,
   };
+}
+
+export function mensajeXsp(
+  s: SesionKepler,
+  pagina: string,
+  libreria: string,
+  funcion: string,
+  argumentos: ArgumentoXsp[],
+): KMensaje {
+  return mensajeSesion(s, pagina, comandosXsp({ libreria, funcion, argumentos }));
 }
 
 export interface OpcionesEnvio {
@@ -114,6 +143,88 @@ export function enviarAKepler(s: SesionKepler, m: KMensaje, o: OpcionesEnvio = {
     sock.on('end', () => terminar());
     sock.on('error', (e) => terminar(new Error(`Kepler ${s.host}: ${e.message}`)));
   });
+}
+
+/** Una respuesta está completa cuando sus tramas descomprimen en un árbol que se lee entero. */
+function respuestaCompleta(buf: Buffer): Uint8Array | null {
+  const r = desenmarcar(new Uint8Array(buf));
+  if (!r) return null;
+  try {
+    leerRespuesta(r.mensaje);
+    return r.mensaje;
+  } catch {
+    return null;
+  }
+}
+
+/** Una sesión abierta con el servidor: se piden turnos uno por uno, cada uno con su respuesta. */
+export interface SesionAbiertaKepler {
+  pedir(comandos: KComando[], tiempoMaximoMs?: number): Promise<Uint8Array>;
+  cerrar(): void;
+}
+
+/**
+ * Una sesión por turnos, como la pantalla: la cabecera (usuario, rol, página) va en el primer turno y los
+ * siguientes llevan sólo sus comandos; cada turno espera su respuesta completa antes del siguiente.
+ * Medido el 2026-12-11 en la 08: dos llamadas en el mismo envío → el servidor contesta la primera y se
+ * queda esperando; la segunda llamada, mandada al recibir la primera respuesta y sin cabecera, sí contesta;
+ * con cabecera repetida, no contesta.
+ *
+ * Si un turno se queda sin respuesta, la sesión se cierra: lo que ese turno pedía pudo haberse ejecutado.
+ */
+export function abrirSesionKepler(s: SesionKepler, pagina: string): SesionAbiertaKepler {
+  let sock: Socket | undefined;
+  let buf = Buffer.alloc(0);
+  let cerrada = false;
+  let primero = true;
+  let espera: { resolve: (b: Uint8Array) => void; reject: (e: Error) => void; reloj: NodeJS.Timeout } | undefined;
+  const fallar = (e: Error): void => {
+    cerrada = true;
+    sock?.destroy();
+    const w = espera;
+    espera = undefined;
+    if (w) {
+      clearTimeout(w.reloj);
+      w.reject(e);
+    }
+  };
+  const conectar = (): Socket => {
+    const k = connect({ host: s.host, port: s.puerto ?? PUERTO_CLIENTE_KEPLER });
+    k.on('data', (d: Buffer) => {
+      buf = Buffer.concat([buf, d]);
+      const r = respuestaCompleta(buf);
+      if (!r || !espera) return;
+      buf = Buffer.alloc(0);
+      const w = espera;
+      espera = undefined;
+      clearTimeout(w.reloj);
+      w.resolve(r);
+    });
+    k.on('end', () => fallar(new Error(`Kepler ${s.host}: el servidor cerró la sesión sin contestar el turno`)));
+    k.on('error', (e) => fallar(new Error(`Kepler ${s.host}: ${e.message}`)));
+    return k;
+  };
+  return {
+    pedir(comandos: KComando[], tiempoMaximoMs = 60_000): Promise<Uint8Array> {
+      if (cerrada) return Promise.reject(new Error(`Kepler ${s.host}: la sesión ya está cerrada`));
+      if (espera) return Promise.reject(new Error(`Kepler ${s.host}: hay un turno esperando respuesta`));
+      if (!sock) sock = conectar();
+      const bytes = primero ? escribirMensaje(mensajeSesion(s, pagina, comandos)) : escribirComandos(comandos);
+      primero = false;
+      return new Promise((resolve, reject) => {
+        const reloj = setTimeout(
+          () => fallar(new Error(`Kepler ${s.host}: sin respuesta en ${tiempoMaximoMs} ms — el pedido pudo haberse ejecutado, verificar antes de repetir`)),
+          tiempoMaximoMs,
+        );
+        espera = { resolve, reject, reloj };
+        sock!.write(enmarcar(bytes));
+      });
+    },
+    cerrar(): void {
+      cerrada = true;
+      sock?.destroy();
+    },
+  };
 }
 
 // ── la respuesta ──────────────────────────────────────────────────────────────────────────

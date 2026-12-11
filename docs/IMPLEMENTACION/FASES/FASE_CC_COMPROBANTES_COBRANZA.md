@@ -943,3 +943,31 @@ FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
 - **Falta:** medir la respuesta de `GetDatosCliente` (la sonda), armar el formulario y compararlo contra el capturado,
   un usuario de Kepler sólo para la Suite (no el SUPERADMIN de una persona), y un primer envío real con OK de Edgar:
   `DocNew` timbra ante el SAT, no hay `ROLLBACK`; si sale mal, se cancela por `DocCancel`.
+
+### R2 — el formulario, la sesión y el primer intento (2026-12-11)
+
+- **El formulario se arma solo y es el de la pantalla.** `cobro-docnew.armador.ts` arma los 49 campos de `DocNew`
+  con lo que devuelve `GetDatosCliente` (medido en vivo con el usuario 07: 4.5 s, 10 facturas abiertas). Con los
+  datos del alta capturada rehace el formulario **byte por byte** (45,372 bytes); la prueba corre fuera del repo
+  porque la captura lleva datos de un cliente. Se niega con régimen fiscal no medido, otra moneda, factura que no
+  está en la cartera o importe mayor que su saldo.
+- **El escritor** (`cobro-docnew.escritor.ts`) prepara sólo leyendo —banco, folio que sigue, que nadie haya
+  capturado ya un cobro igual, datos del cliente— y da de alta por el camino de la pantalla.
+  Script: `ops/prod/kepler-cliente/alta-cobro-cfdi.ts`, en tres modos: sin bandera (muestra qué daría de alta),
+  `--ensayar` (corre los turnos previos sin `DocNew`) y `--dar-de-alta` (con `CONFIRMO=` sucursal/cliente/total).
+- ⭐⭐ **La conexión es una sesión por turnos.** La cabecera (usuario, contraseña, rol, página) va sólo en el primer
+  turno; cada turno siguiente lleva sólo sus comandos y sale al recibir la respuesta del anterior. Medido en la 08:
+  dos llamadas en un mismo envío → contesta la primera y se cuelga; la cabecera repetida en el segundo turno → se
+  cuelga. Antes de `DocNew` la pantalla corre, en la misma sesión, `ObtenConfiguracion` del documento →
+  `GetDatosCliente` → `rst` + `ObtenConfiguracion`. El escritor hace lo mismo y, antes de `DocNew`, vuelve a armar
+  el formulario con los datos de ese momento: si cambiaron, no lo manda.
+- **Primer intento (C2023, $10,660.33 contra la factura 0000951, OK de Edgar):** `DocNew` sola, en una conexión
+  nueva → el servidor cerró sin contestar. **No escribió nada**: contador de folios en 670, último cobro 0000669,
+  la factura sin aplicaciones (verificado dos veces).
+- ⛔ **Esa mañana el servicio de Kepler de la 08 dejó de escuchar unos 2 minutos** (08:49–08:51; sus conexiones a
+  Postgres renacieron a las 08:51:26), después de varias pruebas que dejaron sesiones colgadas. La causa no está
+  probada, pero la regla queda: **no se experimenta contra el puerto 1801 de una sucursal en horario hábil**. La
+  prueba completa se movió a las 19:00, con la 08 avisada.
+- **Falta:** el resultado de la prueba de las 19:00; un usuario de Kepler sólo para la Suite (hoy queda como
+  capturista el 07, SUPERADMIN de una persona); el interruptor por sucursal y la bandeja que lo use.
+

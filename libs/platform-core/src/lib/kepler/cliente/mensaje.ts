@@ -105,6 +105,33 @@ export function leerMensaje(b: Uint8Array): KMensaje {
   return { servicio, marcas, cabecera, comandos };
 }
 
+/**
+ * La respuesta del servidor (medida el 2026-12-11 con `GetDatosCliente` en la 08, 36,252 bytes):
+ * `u32 u32 hijos "end"` — dos marcas en 0 y la misma gramática de hijos, sin servicio ni cabecera. El primer
+ * elemento es `ok` (valor 1 si la sesión entró, con `code` y `mssg`), y el resultado de la librería viene en
+ * `resLib`. Un usuario que no es del programa (p. ej. `sa`, el de la base) no recibe respuesta: el servidor
+ * cierra la conexión sin mandar nada.
+ */
+export function leerRespuesta(b: Uint8Array): KNodo {
+  const l = new Lector(b);
+  l.u32();
+  l.u32();
+  const hijos = leerHijos(l);
+  if (!l.fin) throw new Error('respuesta Kepler: sobran bytes después del end final');
+  return { nombre: '', valor: '', hijos };
+}
+
+/** El valor de un atributo `@nombre` de un nodo. */
+export function atributo(n: KNodo | undefined, nombre: string): string | undefined {
+  const a = n?.hijos.find((h) => h.tipo === 'att' && h.nombre === nombre);
+  return a && a.tipo === 'att' ? a.valor : undefined;
+}
+
+/** Los hijos-elemento directos de un nodo, en orden (`r0`, `r1`, … en las listas de Kepler). */
+export function elementos(n: KNodo | undefined): KNodo[] {
+  return (n?.hijos ?? []).flatMap((h) => (h.tipo === 'elm' ? [h.nodo] : []));
+}
+
 // ── escritura ─────────────────────────────────────────────────────────────────────────────
 
 class Escritor {
@@ -159,6 +186,19 @@ function escribirNodo(e: Escritor, n: KNodo): void {
   e.cadena(n.nombre);
   e.cadena(n.valor);
   escribirHijos(e, n.hijos);
+}
+
+/**
+ * Los comandos solos, sin servicio ni cabecera: así viaja cada petición después de la primera en la misma
+ * conexión (la cabecera va una sola vez, al abrir la sesión).
+ */
+export function escribirComandos(comandos: KComando[]): Uint8Array {
+  const e = new Escritor();
+  for (const c of comandos) {
+    e.u32(c.codigo);
+    escribirNodo(e, c.nodo);
+  }
+  return e.bytes();
 }
 
 export function escribirMensaje(m: KMensaje): Uint8Array {
