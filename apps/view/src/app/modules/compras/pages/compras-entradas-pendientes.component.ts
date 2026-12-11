@@ -22,7 +22,7 @@ import {
   EntradasService, EntradaRow, EntradasReport, EntradasQuery, EntradaDetail, ProofFile, RemisionOcr, AttachReceipt,
   type OrdenEntradas, type DocPresence, duplicadoBloquea, duplicadoAvisa, duplicadoMensaje,
 } from '../entradas.service';
-import { receptionSource, roleOptsFor, checklist, missingGroups } from '../receipt-roles';
+import { receptionSource, roleOptsFor, checklist, missingGroups, rolDeLectura } from '../receipt-roles';
 import { GoodsReceiptsSocketService } from '../goods-receipts-socket.service';
 import { DocViewerComponent, DocViewerFile } from '../../../shared/components/doc-viewer/doc-viewer.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
@@ -35,10 +35,15 @@ import { motivoLabel, motivoDescarteLabel, plural } from '../receipt-verdict';
 import { ofrecerSelectorSucursal } from '../sucursal-selector';
 import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { escalaDeLectura, type MismaFacturaDuplicado } from '@megadulces/contracts';
+import { ETIQUETA_MARCA_SAT, escalaDeLectura, type MarcaSat, type MismaFacturaDuplicado } from '@megadulces/contracts';
 import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
+
+/** `[RE.101]` El icono de cada marca del SAT. */
+const ICONO_MARCA_SAT: Record<MarcaSat, string> = {
+  ligada: 'pi-check', por_confirmar: 'pi-question-circle', no_llega: 'pi-clock', no_esta: 'pi-minus-circle',
+};
 
 /** En qué punto va una hoja de la bandeja. `enlazada` = ya sabe a qué entrada pertenece. */
 type EstadoHoja = 'leyendo' | 'enlazada' | 'ambigua' | 'sin_match' | 'duplicada' | 'guardada' | 'error';
@@ -74,6 +79,14 @@ interface Hoja {
   /** `[RE.28]` Tipos que el OCR reconoció en esta hoja (un PDF combinado trae varios). */
   ocrDocs?: string[] | null;
   ocrDocsDetail?: DocPresence[] | null;
+  /**
+   * `[RE.101]` La marca del SAT del papel, de la misma búsqueda que usa «Subir varias» (`identificar`). `buscando`
+   * mientras corre · `sin_lectura` si no se leyó con qué buscar (ni RFC, ni total, ni folio fiscal) · `error` si la
+   * búsqueda falló (se reintenta) · `sin_dato` si el servidor no la dio. Se muestra sólo si la hoja es factura (D4).
+   */
+  sat?: MarcaSat | 'buscando' | 'sin_lectura' | 'error' | 'sin_dato';
+  /** `[RE.101]` El CFDI que encontró, para nombrarlo en la tarjeta. */
+  satCfdi?: { folio: string | null; emisor: string | null } | null;
   /** A qué orden de entrada va. Se preselecciona si el PDF se soltó sobre una fila. */
   entrada?: EntradaRow | null;
   /** Se enlazó por importe y no por folio: vale decirlo, es un enlace más débil. */
@@ -454,6 +467,12 @@ interface Hoja {
                               <i class="pi pi-exclamation-triangle ep-warn" pTooltip="El total de la factura no cuadra con Kepler" tooltipPosition="top"></i>
                             }
                           </span>
+                          <!-- [RE.101] La marca del SAT de la factura, con la misma regla que la tarjeta al soltarla. -->
+                          @if (satSinDato(c.expediente)) {
+                            <span class="ep-sat-fila"><i class="pi pi-minus" aria-hidden="true"></i> SAT: sin dato</span>
+                          } @else if (c.expediente?.sat; as s) {
+                            <span class="ep-sat-fila"><i class="pi" [ngClass]="iconoSat(s)" aria-hidden="true"></i> {{ etiquetaSat(s) }}</span>
+                          }
                         } @else if (canManage()) {
                           <label class="ep-rowpick">
                             <span class="ep-rp-ancho">{{ c.deposit_status === 'rechazado' ? 'Soltar el PDF corregido' : 'Soltar PDF' }} · <b>elegir</b></span>
@@ -717,6 +736,43 @@ interface Hoja {
                     <span>No pude leer el importe de la factura, así que no puedo comparar. Se puede enviar igual.</span>
                   }
                 </p>
+
+                <!-- [RE.101] La marca del SAT del papel (D1, D2): sólo si es factura (D4). Palabra e icono, sin color: ninguna
+                     frena el envío. Cambiar «Qué es esta hoja» a factura la muestra sin volver a buscar. -->
+                @if (h.role === 'factura' && h.sat) {
+                  <p class="ep-an-msg" role="status" [class.ep-sat-err]="h.sat === 'error'">
+                    @switch (h.sat) {
+                      @case ('buscando') {
+                        <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> <span>Buscando su CFDI en el SAT…</span>
+                      }
+                      @case ('ligada') {
+                        <i class="pi pi-check" aria-hidden="true"></i> <span><b>{{ etiquetaSat('ligada') }}</b>: es {{ nombreCfdi(h) }}.</span>
+                      }
+                      @case ('por_confirmar') {
+                        <i class="pi pi-question-circle" aria-hidden="true"></i>
+                        <span><b>{{ etiquetaSat('por_confirmar') }}</b>: @if (h.satCfdi) { se parece {{ alCfdi(h) }}. } @else { hay varios CFDI parecidos. }
+                          Lo confirma quien valida; se puede enviar.</span>
+                      }
+                      @case ('no_llega') {
+                        <i class="pi pi-clock" aria-hidden="true"></i> <span><b>{{ etiquetaSat('no_llega') }}</b>: no aparece en el SAT. Se puede enviar; se vuelve a buscar sola.</span>
+                      }
+                      @case ('no_esta') {
+                        <i class="pi pi-minus-circle" aria-hidden="true"></i> <span><b>{{ etiquetaSat('no_esta') }}</b>: no aparece su CFDI. Se puede enviar; quien valida lo verá marcado.</span>
+                      }
+                      @case ('sin_lectura') {
+                        <i class="pi pi-minus" aria-hidden="true"></i> <span>SAT: sin dato; no se leyó el RFC, el total ni el folio fiscal. Se puede enviar.</span>
+                      }
+                      @case ('error') {
+                        <i class="pi pi-exclamation-circle" aria-hidden="true"></i> <span>SAT: no se pudo buscar su CFDI. Se puede enviar.</span>
+                        <button type="button" class="ep-link ep-sat-retry" (click)="reintentarSat(h)">Reintentar</button>
+                      }
+                      @default {
+                        <i class="pi pi-minus" aria-hidden="true"></i> <span>SAT: sin dato. Se puede enviar.</span>
+                      }
+                    }
+                  </p>
+                }
+
 
                 <!-- [RE.31] El duplicado que NO frena: la hoja ya estaba en una entrada que Kepler
                      borró. Se dice, porque esa evidencia vieja queda huerfana y el dato importa
@@ -1070,6 +1126,13 @@ interface Hoja {
     }
     .ep-descartada i { font-size: var(--fs-xs); }
     .ep-wait { color: var(--text-muted); }
+    /* [RE.101] La marca del SAT, debajo del estado: gris como él. Informa, no pide nada. */
+    .ep-sat-fila { display: block; color: var(--text-muted); }
+    .ep-sat-fila .pi { font-size: var(--fs-xs); }
+    /* [RE.101] Con el dedo, 44 px (--tap-min vale 0 con mouse): la línea crece sólo en táctil. */
+    .ep-link.ep-sat-retry { display: inline-flex; align-items: center; min-height: var(--tap-min);
+      border-bottom: 0; text-decoration: underline; text-underline-offset: 2px; }
+    .ep-an-msg.ep-sat-err { align-items: center; }
     .ep-rowpick { color: var(--text-faint); cursor: pointer; }
     .ep-rowpick b { color: var(--text-muted); font-weight: 600; border-bottom: 1px solid currentColor; }
     .ep-rowpick:hover b { color: var(--action); }
@@ -1491,6 +1554,9 @@ export class ComprasEntradasPendientesComponent {
           ...serverSortParams(this.sort()),
           page: this.page(),
           pageSize: this.pageSize,
+          // `[RE.101]` El expediente de los renglones de ESTA página, para la marca del SAT de cada factura por revisar.
+          // Sólo se calcula para lo que espera decisión: en «Sin factura» no hay qué calcular.
+          expediente_lote: 'pagina',
         };
         return this.svc.list(q).pipe(catchError((e) => {
           this.error.set(e?.error?.message || 'No se pudo cargar la lista de pendientes.');
@@ -1907,8 +1973,8 @@ export class ComprasEntradasPendientesComponent {
         blobUrl: URL.createObjectURL(f),
         bytes: Math.round((dataUri.length - (dataUri.indexOf(',') + 1)) * 0.75),
         estado: 'leyendo',
-        // `[RE.28]` Arranca en `factura` porque es lo que se sube el 90% de las veces; el OCR lo
-        // corrige solo si reconoce otra cosa (ver `leerYEnlazar`), y el capturista puede cambiarlo.
+        // `[RE.28]` Arranca en `factura` mientras se lee. `[RE.101]` Al terminar la lectura nace con lo que ésta
+        // reconoció (`rolDeLectura`, D5), y el capturista lo cambia en la tarjeta.
         role: 'factura',
         entrada: destino,
         busqueda: '',
@@ -1941,17 +2007,21 @@ export class ComprasEntradasPendientesComponent {
       // decide el duplicado en vez de sólo avisar.
       const destino = h.entrada ? { sucursal: h.entrada.sucursal, folio: h.entrada.folio } : null;
       const o = await firstValueFrom(this.svc.ocr(h.dataUri, h.role, destino));
+      const tipos = (o.documents_present ?? []).map((d) => d.type);
+      // `[RE.101]` D5: el tipo con que NACE la hoja sale de la lectura —factura, remisión o ticket— y el capturista
+      // lo cambia en la tarjeta. Nunca la hoja interna: ver `rolDeLectura`.
+      const role = rolDeLectura(tipos, o.uuid);
       this.parchar(h.id, {
         sha256: o.sha256, folioOcr: o.folio, total: o.total, subtotal: o.subtotal,
-        fecha: o.fecha, rfc: o.rfc, ocr: o,
+        fecha: o.fecha, rfc: o.rfc, ocr: o, role,
         // `[RE.28]` Lo que el OCR reconoció dentro de la hoja alimenta el checklist como `auto`.
-        // **No se usa para cambiarle el rol**: el rol lo DECLARA el capturista, y RE.25 ya midió
-        // por qué (el rol encuentra la hoja interna en 93 de 161 y el OCR en 7). Construir el
-        // control sobre la adivinanza reprobaba al capturista por un error del modelo; dejarlo
-        // que además pise lo declarado sería la misma trampa al revés.
-        ocrDocs: (o.documents_present ?? []).map((d) => d.type),
+        // **No declara la hoja interna**: eso lo declara el capturista, y RE.25 ya midió por qué (el
+        // rol encuentra la hoja interna en 93 de 161 y el OCR en 7). Construir el control sobre la
+        // adivinanza reprobaba al capturista por un error del modelo.
+        ocrDocs: tipos,
         ocrDocsDetail: o.documents_present ?? [],
       });
+      this.buscarEnSat(h.id, o);
       /**
        * ⭐ `[RE.31]` Un duplicado sólo frena si la entrada donde ya vive la hoja SIGUE en Kepler.
        *
@@ -1981,7 +2051,7 @@ export class ComprasEntradasPendientesComponent {
         folio: o.folio || undefined,
         total: o.total ?? o.subtotal ?? undefined,
         fecha: o.fecha || undefined,
-        role: h.role, rfc: o.rfc, proveedor: o.proveedor,
+        role, rfc: o.rfc, proveedor: o.proveedor,
       }));
       const cands = r?.entradas || [];
       if (cands.length === 1) {
@@ -1996,6 +2066,55 @@ export class ComprasEntradasPendientesComponent {
     } catch (e: any) {
       this.parchar(h.id, { estado: 'error', motivo: e?.error?.message || 'No se pudo leer el PDF' });
     }
+  }
+
+  /**
+   * `[RE.101]` La marca del SAT al soltar el PDF: la MISMA búsqueda que «Subir varias» (`identificar`), con lo leído
+   * del papel. No frena nada (D2): si falla, la hoja se envía igual y su fila lo vuelve a buscar en cada lectura.
+   */
+  private buscarEnSat(id: number, o: Pick<RemisionOcr, 'uuid' | 'rfc' | 'proveedor' | 'folio' | 'total' | 'fecha'>): void {
+    this.parchar(id, { sat: 'buscando', satCfdi: null });
+    this.svc.identificar({ uuid: o.uuid ?? null, rfc: o.rfc, proveedor: o.proveedor, folio: o.folio, total: o.total, fecha: o.fecha })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => this.parchar(id, {
+          // `null` = no se leyó con qué buscar; ausente = un servidor anterior a RE.101, que no la sabe dar.
+          sat: r.sat === undefined ? 'sin_dato' : r.sat ?? 'sin_lectura',
+          satCfdi: r.cfdi ? { folio: r.cfdi.folio, emisor: r.cfdi.emisor_nombre } : null,
+        }),
+        error: () => this.parchar(id, { sat: 'error', satCfdi: null }),
+      });
+  }
+
+  /** `[RE.101]` El rótulo de la marca: el mismo texto en la fila y en la bandeja (`ETIQUETA_MARCA_SAT`). */
+  etiquetaSat(m: MarcaSat): string { return ETIQUETA_MARCA_SAT[m]; }
+  /**
+   * `[RE.101]` La fila no sabe la marca, contra la fila que no lleva marca. El contrato separa dos ausencias que
+   * un `@if (sat)` vuelve a juntar: `sat: null` = **no lleva** (no es factura de un proveedor de fuera, o su
+   * lectura dice remisión y su CFDI no aparece: D4), y la propiedad **ausente** = el servidor es anterior a RE.101
+   * y no la calcula. La primera no se dice, porque del papel no hay nada que decir; la segunda sí, porque callarla
+   * afirma que ese papel no lleva marca —y es otra cosa— (ley 12). La tarjeta al soltar el PDF ya las separa
+   * (`sin_dato`): esto es la misma regla en la bandeja.
+   */
+  satSinDato(e: { sat?: MarcaSat | null } | null | undefined): boolean { return !!e && !('sat' in e); }
+  /** `[RE.101]` Palabra e icono, sin color (regla 9): ninguna de las cuatro frena el envío. */
+  iconoSat(m: MarcaSat): string { return ICONO_MARCA_SAT[m]; }
+  /** `[RE.101]` «el CFDI A-1203 de DULCES LAS DELICIAS»: lo que la persona reconoce en su papel. */
+  nombreCfdi(h: Hoja): string {
+    const c = h.satCfdi;
+    if (!c) return 'su CFDI';
+    return (c.folio ? 'el CFDI ' + c.folio : 'su CFDI') + (c.emisor ? ' de ' + c.emisor : '');
+  }
+  /** `[RE.101]` Lo mismo tras «se parece»: «al CFDI A-1203 de …» o «a su CFDI» (nunca «a el»). */
+  alCfdi(h: Hoja): string {
+    const n = this.nombreCfdi(h);
+    return n.startsWith('el ') ? 'al ' + n.slice(3) : 'a ' + n;
+  }
+  /** `[RE.101]` Falló la búsqueda, no la lectura: se vuelve a buscar con lo que ya se leyó del papel. */
+  reintentarSat(h: Hoja): void {
+    const o = h.ocr;
+    if (!o) return;
+    this.buscarEnSat(h.id, { uuid: o.uuid ?? null, rfc: o.rfc ?? null, proveedor: o.proveedor ?? null, folio: o.folio ?? null, total: o.total ?? null, fecha: o.fecha ?? null });
   }
 
   private parchar(id: number, p: Partial<Hoja>): void {

@@ -91,18 +91,29 @@ export const REQUIRED_BY_SOURCE: Record<FuenteRecepcion, { keys: string[]; label
  * Tienen que **cubrir todo tipo del checklist** de su fuente: si un requerido no se puede marcar a
  * mano, queda imposible de cumplir cuando el OCR no lo reconoce, y Guardar se traba sin salida.
  */
+//
+// `[RE.101]` Las dos listas ofrecen ahora todo tipo con que la hoja puede NACER (`rolDeLectura`): Kepler no tenía
+// «Remisión» ni «Ticket», y Wincaja no tenía «Factura» —su «Remisión/Factura» guardaba `remision`, y una factura
+// guardada así no busca su CFDI—. Una hoja que nace con un tipo que su lista no ofrece se ve en blanco.
 export const ROLE_OPTS_KEPLER = [
   { label: 'Aplica orden entrada', value: 'orden_entrada' },
   { label: 'Factura', value: 'factura' },
+  { label: 'Remisión', value: 'remision' },
+  { label: 'Ticket de compra', value: 'ticket' },
   { label: 'Otra evidencia', value: 'evidencia' },
 ];
 export const ROLE_OPTS_WINCAJA = [
   { label: 'Ticket de compra', value: 'ticket' },
   { label: 'Orden de recepción', value: 'orden_recepcion' },
   { label: 'Aplica orden entrada', value: 'orden_entrada' },
-  { label: 'Remisión/Factura', value: 'remision' },
+  { label: 'Factura', value: 'factura' },
+  { label: 'Remisión', value: 'remision' },
   { label: 'Otra evidencia', value: 'evidencia' },
 ];
+
+// `[RE.101]` La regla del tipo con que nace la hoja vive en el contrato: el servidor la usa también, para no marcar
+// «No está en el SAT» una remisión que quedó guardada como factura.
+export { rolDeLectura } from '@megadulces/contracts';
 
 export const roleOptsFor = (fuente: FuenteRecepcion) => (fuente === 'wincaja' ? ROLE_OPTS_WINCAJA : ROLE_OPTS_KEPLER);
 
