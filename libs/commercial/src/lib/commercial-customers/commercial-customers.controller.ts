@@ -15,6 +15,12 @@ import {
   CreateCustomerDto,
   UpdateCustomerDto,
 } from './commercial-customers.service';
+import { CustomerStatusService } from './customer-status.service';
+import type {
+  CambioEstadoClienteBody,
+  EstadoClienteVigente,
+  ResultadoCambioEstadoCliente,
+} from '@megadulces/contracts';
 import { RolesGuard } from '@megadulces/platform-core';
 import { RequirePermissions } from '@megadulces/platform-core';
 import { RequireAnyPermission } from '@megadulces/platform-core';
@@ -31,7 +37,41 @@ import { Permission } from '@megadulces/platform-core';
 @UseGuards(RolesGuard)
 @Controller('commercial/customers')
 export class CommercialCustomersController {
-  constructor(private readonly service: CommercialCustomersService) {}
+  constructor(
+    private readonly service: CommercialCustomersService,
+    private readonly estados: CustomerStatusService,
+  ) {}
+
+  // ── [ALC.7.13] La baja del maestro, llaveada por la CLAVE de Kepler ───────────────────
+  // Van antes de `:id` a propósito: son de tres segmentos y no chocan, pero así nadie las
+  // deja después, detrás de una ruta de un solo segmento, el día que alguien reordene.
+
+  @Get('by-erp/:code/status')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({ summary: '[ALC.7.13] Estado vigente de una clave del maestro; sin eventos = activo' })
+  estadoPorClave(@Param('code') code: string): Promise<EstadoClienteVigente> {
+    return this.estados.estado(code);
+  }
+
+  @Post('by-erp/:code/deactivate')
+  @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({ summary: '[ALC.7.13] Dar de baja una ficha del maestro. No apaga nada en Kepler todavía' })
+  darDeBaja(
+    @Param('code') code: string,
+    @Body() body: Omit<CambioEstadoClienteBody, 'erp_customer_code'>,
+  ): Promise<ResultadoCambioEstadoCliente> {
+    return this.estados.cambiar('baja', { ...body, erp_customer_code: code });
+  }
+
+  @Post('by-erp/:code/reactivate')
+  @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({ summary: '[ALC.7.13] Revertir una baja: no se corrige el evento, se asienta otro (ley 3)' })
+  reactivar(
+    @Param('code') code: string,
+    @Body() body: Omit<CambioEstadoClienteBody, 'erp_customer_code'>,
+  ): Promise<ResultadoCambioEstadoCliente> {
+    return this.estados.cambiar('reactivacion', { ...body, erp_customer_code: code });
+  }
 
   @Post()
   @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_GESTIONAR)
