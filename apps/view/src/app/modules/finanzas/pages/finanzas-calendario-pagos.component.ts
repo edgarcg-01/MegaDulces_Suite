@@ -699,7 +699,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                       <span class="pi pg-chev" [class.pi-angle-down]="verRevision()" [class.pi-angle-right]="!verRevision()" aria-hidden="true"></span>
                     </button>
                     @if (verRevision()) {
-                      <div class="pg-rev-list">
+                      <div class="pg-rev-list" [class.pg-rev-lib]="puedeLiberar()">
                         @for (o of obligacionesEnRevision(); track o.obligation_id) {
                           <div class="pg-dr-row is-locked">
                             <span class="pg-dr-main">
@@ -2320,6 +2320,11 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     /* [PGP.257] «Desbloquear…» en la lista y la copia que no se agenda. Al dedo, el botón llega a --tap-min. */
     .pg-liberar { white-space:nowrap; gap:4px; }
     @media (pointer: coarse) { .pg-liberar { min-height:var(--tap-min); } }
+    /* [PGP.257.2] La columna de acciones mide 4.5rem (un icono) y el botón la llenaba cortado: «Desbloquea». Donde va el
+       botón, la columna toma lo que él mide; en el teléfono la regla de abajo la vuelve a apilar. Con 40 px menos de nombre,
+       la referencia se partía en su guion («10-» / «3901»): una referencia no se parte. */
+    .pg-rev-lib .pg-dr-row { grid-template-columns:minmax(0, 1fr) 10rem 8.5rem auto; }
+    .pg-rev-list .cal-ref { white-space:nowrap; }
     .pg-copia-bloq { display:block; color:var(--text-main); }
     .pg-lib-motivo { font-size:var(--fs-sm); color:var(--text-muted); }
     .pg-lib-motivo summary { cursor:pointer; color:var(--text-main); }
@@ -2528,7 +2533,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
       .pg-prep tr:not(.pg-xrow) > td { height:auto; }
       .pg-prep .pg-ben { white-space:normal; }
       .pg-dr-hd { display:none; }
-      .pg-dr-row { grid-template-columns:minmax(0, 1fr) auto; }
+      .pg-dr-row, .pg-rev-lib .pg-dr-row { grid-template-columns:minmax(0, 1fr) auto; }
       .pg-dr-row .pg-dr-due { grid-column:1; grid-row:2; }
       .pg-dr-row .pg-dr-amt { grid-column:2; grid-row:1; }
       .pg-dr-row .pg-dr-acts { grid-column:2; grid-row:2; }
