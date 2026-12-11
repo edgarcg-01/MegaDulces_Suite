@@ -553,7 +553,8 @@ export class ComercialInventoryRecuentoComponent {
   }
 
   salir(): void {
-    this.router.navigate(['/mi-trabajo']);
+    // `[ICR.SEG.8]` «Mi trabajo» vive en /projects (/mi-trabajo daba 404), y con `stay` no lo regresa solo a recontar.
+    this.router.navigate(['/projects'], { state: { stay: true } });
   }
 
   /**

@@ -1,9 +1,9 @@
 import {
   CONCEPTOS_RENGLON_CARGO, NOMBRE_TIPO_CONTRATO_CARGO, TIPOS_CON_DOCUMENTO, WAREHOUSE_DISPLAY_ORDER, problemasDeEncabezado, problemasDeRenglon,
-  problemasParaConfirmar,
+  exigeDocumentoParaConfirmar, problemasParaConfirmar,
   type CadenciaContratoCargo, type ConceptoRenglonCargo, type ContratoCargo, type CrearContratoCargoBody, type EditarContratoCargoBody,
-  type EncabezadoContratoCargoBody, type FilaTablaContratoCargo, type ReglaImporteCargo, type RenglonContratoCargoBody,
-  type TipoContratoCargo,
+  type EncabezadoContratoCargoBody, type EstadoContratoCargo, type FilaTablaContratoCargo, type OrigenContratoCargo, type ReglaImporteCargo,
+  type RenglonContratoCargoBody, type TipoContratoCargo,
 } from '@megadulces/contracts';
 
 /**
@@ -154,9 +154,12 @@ export function cuerpoDeAlta(b: BorradorContrato): CrearContratoCargoBody {
 
 /**
  * Lo que impide GUARDAR el borrador (las reglas de la API = los CHECK de la base) y, si `paraConfirmar`, lo que además le
- * falta para confirmarse (`problemasParaConfirmar`: tipo, PDF, conceptos con importe). Vacío = se puede.
+ * falta para confirmarse (`problemasParaConfirmar`: tipo, PDF, conceptos con importe). Vacío = se puede. El PDF sólo lo
+ * pide un alta a mano (`[PGP.258]`, DCR14): lo que vino de los cargos del banco se confirma sin él.
  */
-export function problemasDelBorrador(b: BorradorContrato, o: { paraConfirmar: boolean; tieneDocumento: boolean; esAlta?: boolean }): string[] {
+export function problemasDelBorrador(
+  b: BorradorContrato, o: { paraConfirmar: boolean; tieneDocumento: boolean; origen: OrigenContratoCargo; esAlta?: boolean },
+): string[] {
   const p: string[] = [];
   if (o.esAlta && !b.cuenta_id) p.push('Falta la cuenta de la que cobra el banco.');
   if (b.dia_desde === null || b.dia_hasta === null) p.push('Faltan los días de cobro.');
@@ -164,14 +167,25 @@ export function problemasDelBorrador(b: BorradorContrato, o: { paraConfirmar: bo
   b.renglones.forEach((r, i) => p.push(...problemasDeRenglon(cuerpoDeRenglon(r), i + 1)));
   if (o.paraConfirmar) {
     p.push(...problemasParaConfirmar(
-      { tipo: b.tipo, acreedor: b.acreedor, cadencia: b.cadencia, dia_desde: b.dia_desde ?? 0, dia_hasta: b.dia_hasta ?? 0, inicio: b.inicio, fin: b.fin, tiene_documento: o.tieneDocumento },
+      { tipo: b.tipo, origen: o.origen, acreedor: b.acreedor, cadencia: b.cadencia, dia_desde: b.dia_desde ?? 0, dia_hasta: b.dia_hasta ?? 0, inicio: b.inicio, fin: b.fin, tiene_documento: o.tieneDocumento },
       b.renglones.map((r) => ({ descripcion: texto(r.descripcion) || 'Sin descripción', regla_importe: r.regla_importe, importe_fijo: r.importe_fijo, filas_de_tabla: r.tabla.length })),
     ));
   }
   return [...new Set(p)];
 }
 
+/** El tipo lleva el PDF de su contrato (DCR11): si no lo tiene, se marca «Sin PDF». Frenar la confirmación es otra regla. */
 export const pideDocumento = (tipo: TipoContratoCargo) => TIPOS_CON_DOCUMENTO.includes(tipo);
+
+/**
+ * `[PGP.258]` La línea de un contrato sin PDF: si frena la confirmación (alta a mano, DCR14) o si sólo está pendiente (lo
+ * que vino de los cargos del banco). Una línea de estado, no una explicación.
+ */
+export function textoSinDocumento(tipo: TipoContratoCargo, origen: OrigenContratoCargo, estado: EstadoContratoCargo): string {
+  if (!pideDocumento(tipo)) return 'Sin PDF (para este tipo es opcional).';
+  if (estado === 'propuesto' && exigeDocumentoParaConfirmar(tipo, origen)) return 'Sin PDF. Un alta a mano de este tipo lo lleva para confirmarse.';
+  return estado === 'propuesto' ? 'Sin PDF. Se puede confirmar así; súbelo cuando lo tengas.' : 'Sin PDF. Súbelo cuando lo tengas.';
+}
 
 // ─── La tabla de amortización pegada desde Excel (Postel: liberal con la FORMA, nunca con el significado) ────────────
 
