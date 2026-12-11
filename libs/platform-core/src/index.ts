@@ -108,6 +108,9 @@ export * from './lib/kepler/kepler-contable';
 export * from './lib/kepler/factura-no-fiscal.armador';
 // [MCP.40.2] Clonar una fila que Kepler ya aceptó y pisarle columnas (ADR-092): finanzas y la preventa de comercial.
 export * from './lib/kepler/kepler-filas';
+// [ALC.7.1] El UNICO primitivo que escribe casillas de la ficha de un cliente en Kepler (ADR-056):
+// el alta lo usa con todas, el cambio con las que cambian, el telefono con una.
+export * from './lib/kepler/ficha-cliente.sink';
 export * from './lib/kepler/cliente/lzo1x';
 export * from './lib/kepler/cliente/mensaje';
 export * from './lib/kepler/cliente/conexion';
