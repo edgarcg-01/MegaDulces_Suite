@@ -14,12 +14,15 @@ import { commitDelBuildOpcional } from './build-info';
 import * as Sentry from '@sentry/nestjs';
 
 const dsn = process.env.SENTRY_DSN;
+// `[OPS.ERR.1]` Las trazas sólo se activan con una tasa > 0. Con `tracesSampleRate: 0` el SDK igual
+// instala la instrumentación de trazas (http, pg…) sin muestrear nada: costo sin beneficio.
+// Prod lleva SENTRY_TRACES_SAMPLE_RATE vacío = sólo errores.
+const tasaTrazas = Number(process.env.SENTRY_TRACES_SAMPLE_RATE || 0);
 if (dsn) {
   Sentry.init({
     dsn,
     environment: process.env.NODE_ENV || 'development',
-    // Trazas de performance: bajo por default (barato). Subir si se quiere APM.
-    tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE ?? 0.1),
+    ...(tasaTrazas > 0 ? { tracesSampleRate: tasaTrazas } : {}),
     // No mandar PII (headers/cookies/body) salvo que se active explícito.
     // ⛔ `[DEPS.4]` Sentry 11 retiró `sendDefaultPii` y, si `dataCollection` queda SIN
     // declarar, junta por default cuerpos HTTP (el login lleva la contraseña), cookies,
