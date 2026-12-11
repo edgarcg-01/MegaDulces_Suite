@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, inject, signal, computed, effect, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, inject, signal, computed, effect, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -10,9 +10,6 @@ import { InputTextModule } from 'primeng/inputtext';
 import { SelectModule } from 'primeng/select';
 import { DialogModule } from 'primeng/dialog';
 import { CheckboxModule } from 'primeng/checkbox';
-import { TextareaModule } from 'primeng/textarea';
-// `[PGP.257]` Regla 20 de la hoja corta: el error del servidor, siempre por `motivoHttp`.
-import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { ToastModule } from 'primeng/toast';
 import { TooltipModule } from 'primeng/tooltip';
 import { MessageService } from 'primeng/api';
@@ -33,8 +30,7 @@ import type { CreditoPorSucursal, SupplierCreditRow, SupplierPaymentHabit, Suppl
 import { anteriorAlCorte, bloqueadaPorCorte, type CorteSueltaRow } from '@megadulces/contracts';
 // `[PGP.257]` Liberar a mano una factura «por confirmar» y bloquear su copia de Oficinas.
 import {
-  LARGO_MOTIVO_LIBERACION, copiasABloquear, diaYMes, leerLlaveDeObligacion, motivoNoLiberable, motivoValido, pideConfirmarOtraFactura, textoConfirmacion,
-  type CorteEvidenciaHttp, type CorteLiberacionRow, type LiberarCorteBody,
+  diaYMes, leerLlaveDeObligacion, type CorteLiberacionRow,
 } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -52,6 +48,7 @@ import { nombreDeBase } from '@megadulces/contracts';
 import { anticiposDelDia, PERMISOS_PEDIR_ANTICIPO, type AnticipoSolicitadoRow } from '@megadulces/contracts';
 import { PedirAnticipoDialogComponent, diaInicialDelAnticipo, type AnticipoPedido } from '../components/pedir-anticipo-dialog.component';
 import { AvisoProveedorDialogComponent } from '../components/aviso-proveedor-dialog.component';
+import { CalendarioLiberarCorteDialogComponent } from '../components/calendario-liberar-corte-dialog.component';
 import { SuficienciaCuentasPeekComponent } from '../components/suficiencia-cuentas-peek.component';
 import { avisoDelOrigen, lineaDeLaSemana, type AvisoDelOrigen } from './calendario-pagos-suficiencia';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
@@ -213,7 +210,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
   selector: 'app-finanzas-calendario-pagos',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PagosTabsComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, TextareaModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, SuficienciaCuentasPeekComponent],
+  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, SuficienciaCuentasPeekComponent],
   providers: [MessageService],
   template: `
     <!-- [TP.20.3] Las cuatro pantallas de Pagos son un ciclo, no cuatro reportes sueltos. -->
@@ -714,7 +711,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                             <span class="pg-dr-acts">
                               <!-- [PGP.257] Neutro: el color de acción es del botón principal del diálogo, no de cada renglón (regla 5). -->
                               @if (puedeLiberar()) {
-                                <button pButton type="button" class="p-button-sm p-button-text p-button-secondary pg-liberar" (click)="abrirLiberar(o)" [attr.aria-label]="'Desbloquear la factura de ' + o.beneficiary + ' ' + o.concept"><span class="pi pi-lock-open" aria-hidden="true"></span>Desbloquear…</button>
+                                <button pButton type="button" class="p-button-sm p-button-text p-button-secondary pg-liberar" (click)="dlgLiberar().abrir(o)" [attr.aria-label]="'Desbloquear la factura de ' + o.beneficiary + ' ' + o.concept"><span class="pi pi-lock-open" aria-hidden="true"></span>Desbloquear…</button>
                               } @else {
                                 <span class="pi pi-lock" role="img" aria-label="Bloqueada: no se puede programar"></span>
                               }
@@ -1887,70 +1884,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
       </div>
     </p-dialog>
 
-    <!-- [PGP.257] Liberar a mano una factura «por confirmar»: la evidencia, qué se bloquea y el motivo. -->
-    <p-dialog [(visible)]="liberarVisible" [modal]="true" header="Desbloquear factura por confirmar" [style]="{ width: '40rem', maxWidth: 'calc(100vw - 2rem)' }" (onHide)="alCerrarLiberar()">
-      <div class="cal-lib-cuerpo">
-      @if (liberarObl(); as o) {
-        <p class="cal-dlg-p"><strong>{{ o.beneficiary }}</strong> · {{ branchLabel(o.branch_code) }} {{ o.concept }}@if (o.doc_ref) { <span class="cal-ref">{{ o.doc_ref }}</span> } · <b class="comm-num">{{ money(o.available_amount) }}</b> con impuestos</p>
-      }
-      @if (liberarCargando()) {
-        <p class="cal-dlg-hint" aria-live="polite">Revisando qué tiene Oficinas de esta factura…</p>
-      } @else if (liberarEvid(); as e) {
-        <div class="cal-lib">
-          <p class="cal-dlg-label">Copias en Oficinas (mismo proveedor, mismo importe)</p>
-          @if (e.copias.length) {
-            <ul class="cal-lib-list">
-              @for (c of e.copias; track c.entity_ref) {
-                <li><span>Oficinas {{ c.folio }}@if (c.referencia) { <span class="cal-ref">{{ c.referencia }}</span> }</span>
-                  <span class="comm-num">{{ money(c.importe) }}</span>
-                  <span class="cal-lib-est">@if (c.de_otra_factura) { de otra factura } @else if (c.saldo > 0.005) { sin pagar } @else { pagada }@if (c.en_calendario) { · en el pago del {{ diaYMes(c.en_calendario) }} }</span></li>
-              }
-            </ul>
-          } @else { <p class="cal-dlg-hint">Ninguna.</p> }
-          <p class="cal-dlg-label">Pagos de Oficinas por su importe</p>
-          @if (e.pagos_en_oficinas.length) {
-            <ul class="cal-lib-list">
-              @for (p of e.pagos_en_oficinas; track p.folio + p.tipo) {
-                <li><span>X-D-{{ p.tipo }} {{ p.folio }}@if (p.fecha) { · {{ diaYMes(p.fecha) }} }</span><span class="comm-num">{{ money(p.importe) }}</span><span></span></li>
-              }
-            </ul>
-          } @else { <p class="cal-dlg-hint">Ninguno.</p> }
-          <p class="cal-dlg-label">Notas, devoluciones o ajustes aplicados</p>
-          @if (e.notas.length) {
-            <ul class="cal-lib-list">
-              @for (n of e.notas; track n.folio + n.tipo) {
-                <li><span>@if (n.tipo) { X-D-{{ n.tipo }} } {{ n.folio }}</span><span class="comm-num">{{ money(n.aplicado) }}</span><span class="cal-lib-est">@if (n.cancelada) { cancelada en Kepler: ya no cuenta } @else { aplicada }</span></li>
-              }
-            </ul>
-          } @else { <p class="cal-dlg-hint">Ninguna.</p> }
-          @if (liberarVeredicto(); as v) {
-            @if (v.no) {
-              <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ v.no }}</p>
-              @if (fechaDelPagoDeLaCopia(); as dia) { <button type="button" class="pg-saldada-btn" (click)="irAlPagoDeLaCopia(dia)">Ir al pago del {{ diaYMes(dia) }}</button> }
-            } @else {
-              <p class="cal-dlg-hint cal-lib-consecuencia"><i class="pi pi-lock-open" aria-hidden="true"></i> Al desbloquearla se puede agregar al Calendario.@if (v.bloquea.length) { Se bloquea{{ v.bloquea.length === 1 ? '' : 'n' }} su{{ v.bloquea.length === 1 ? '' : 's' }} copia{{ v.bloquea.length === 1 ? '' : 's' }} de Oficinas sin pagar ({{ foliosDe(v.bloquea) }}): sólo se paga una. }</p>
-              @if (v.confirmar) {
-                <label class="cal-check cal-lib-confirma"><p-checkbox inputId="cal-lib-confirma" [binary]="true" [(ngModel)]="liberarConfirmo" (ngModelChange)="liberarError.set(null)" /><span>{{ textoConfirmar() }}</span></label>
-              }
-              <label class="cal-dlg-label" for="cal-lib-motivo">Motivo: qué revisaste y por qué se paga por aquí</label>
-              <textarea id="cal-lib-motivo" pTextarea rows="3" class="cal-dlg-full" [attr.maxlength]="largoMotivo.max" [(ngModel)]="liberarMotivo" (ngModelChange)="liberarError.set(null)"></textarea>
-              <p class="cal-dlg-hint">De {{ largoMotivo.min }} a {{ largoMotivo.max }} letras. Queda registrado con tu nombre.</p>
-            }
-          }
-        </div>
-      }
-      @if (liberarError(); as er) {
-        <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ er }}
-          @if (!liberarEvid() && !liberarCargando() && liberarObl(); as o) { <button type="button" class="pg-saldada-btn" (click)="cargarEvidencia(o)">Reintentar</button> }</p>
-      }
-      <div class="cal-dlg-actions">
-        <button pButton type="button" class="p-button-text p-button-secondary" (click)="liberarVisible = false">Cancelar</button>
-        @if (liberarEvid() && !liberarVeredicto()?.no) {
-          <button pButton type="button" [disabled]="!puedeConfirmarLiberar()" [loading]="liberando()" (click)="confirmarLiberar()">Desbloquear factura</button>
-        }
-      </div>
-      </div>
-    </p-dialog>
+    <!-- [PGP.257] Desbloquear a mano una factura «por confirmar»: vive en su componente (los estilos de la página pasaban el presupuesto). -->
+    <app-calendario-liberar-corte-dialog (liberada)="alLiberar($event)" (irAlPago)="irAlPagoDeLaCopia($event)" />
 
     <!-- Dialog: reprogramar -->
     <p-dialog [(visible)]="reprogramVisible" [modal]="true" header="Mover a otro día" [style]="{ width: '26rem' }">
@@ -2386,22 +2321,9 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     .pg-liberar { white-space:nowrap; gap:4px; }
     @media (pointer: coarse) { .pg-liberar { min-height:var(--tap-min); } }
     .pg-copia-bloq { display:block; color:var(--text-main); }
-    .cal-lib { display:grid; gap:var(--sp-1); }
-    .cal-lib-list { list-style:none; margin:0 0 var(--sp-2); padding:0; border-top:1px solid var(--border-color); }
-    .cal-lib-list li { display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 12rem); gap:var(--sp-2); padding:4px 0; border-bottom:1px solid var(--border-color); font-size:var(--fs-sm); }
-    .cal-lib-est { color:var(--text-muted); text-align:right; }
-    /* La casilla parte su texto: cal-check es nowrap, y a 390 px desbordaba el diálogo (608 px en 388, auditoría). */
-    .cal-lib-confirma { margin:var(--sp-2) 0; color:var(--text-main); white-space:normal; display:flex; align-items:flex-start; gap:var(--sp-2); }
-    .cal-lib-consecuencia { color:var(--text-main); }
     .pg-lib-motivo { font-size:var(--fs-sm); color:var(--text-muted); }
     .pg-lib-motivo summary { cursor:pointer; color:var(--text-main); }
-    @media (max-width: 35rem) { .cal-lib-list li { grid-template-columns:minmax(0, 1fr) auto; } .cal-lib-est { grid-column:1 / -1; text-align:left; } }
-    /* Al dedo, los botones del diálogo y la casilla con su texto llegan a --tap-min (medido: 34 y 19 px en el Fold 7 y el celular). */
-    @media (pointer: coarse) {
-      .cal-lib-cuerpo .cal-dlg-actions button, .cal-lib-cuerpo textarea { min-height:var(--tap-min); }
-      .cal-lib-confirma { min-height:var(--tap-min); }
-      .pg-lib-motivo summary { min-height:var(--tap-min); display:flex; align-items:center; }
-    }
+    @media (pointer: coarse) { .pg-lib-motivo summary { min-height:var(--tap-min); display:flex; align-items:center; } }
     /* Critico: bandera y palabra, en el color del texto. Era rojo: un critico no es un error. */
     .pg-crit { display:inline-flex; align-items:center; gap:3px; font-size:var(--fs-micro); font-weight:700; text-transform:uppercase; letter-spacing:.03em;
       color:var(--text-main); border:1px solid var(--border-color); border-radius:var(--r-sm); padding:0 4px; }
@@ -3818,90 +3740,17 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const l = this.copiaBloqueada(o);
     return l ? `Copia de Oficinas de ${this.facturaLiberada(l)}, que ${l.por} desbloqueó el ${diaYMes(l.cuando)}: se paga por ésa.` : null;
   }
-  liberarVisible = false;
-  readonly liberarObl = signal<Obligation | null>(null);
-  readonly liberarEvid = signal<CorteEvidenciaHttp | null>(null);
-  readonly liberarCargando = signal(false);
-  readonly liberarError = signal<string | null>(null);
-  readonly liberando = signal(false);
-  liberarMotivo = '';
-  liberarConfirmo = false;
-  readonly largoMotivo = LARGO_MOTIVO_LIBERACION;
-  /** El día como lo dice la pantalla («8 dic»), en la plantilla. */
-  readonly diaYMes = diaYMes;
-  /** Desde dónde se abrió el diálogo, para devolverle el foco al cerrar; y la que se acaba de desbloquear. */
-  private disparadorLiberar: HTMLElement | null = null;
-  private recienDesbloqueada: Obligation | null = null;
-  /** Lo que la persona confirma: nombra lo que hay (el pago, la copia pagada, la nota). */
-  readonly textoConfirmar = computed(() => { const e = this.liberarEvid(); return e ? textoConfirmacion(e) : ''; });
-  /** El día del pago donde ya está la copia de Oficinas (cuando no se puede desbloquear por eso). */
-  readonly fechaDelPagoDeLaCopia = computed(() => { const e = this.liberarEvid(); return e ? (copiasABloquear(e).find((c) => !!c.en_calendario)?.en_calendario ?? null) : null; });
-  foliosDe(cs: readonly { folio: string }[]): string { return cs.map((c) => c.folio).join(', '); }
-  irAlPagoDeLaCopia(dia: string): void { this.liberarVisible = false; this.panelAgregar.set(false); this.irAlDia(dia); }
-  /** Los errores de esta acción con palabras de Finanzas: sin red y sin permiso tienen su frase; lo demás, `motivoHttp`. */
-  private motivoDeDesbloquear(err: { status?: number } | null | undefined, accion: string): string {
-    const st = Number(err?.status ?? 0);
-    if (st === 0) return `No se pudo ${accion}: no hay conexión. Revisa la red y reintenta.`;
-    if (st === 403) return `No tienes permiso para ${accion}. Lo tiene Tesorería o Finanzas.`;
-    return motivoHttp(err, accion);
+  /** El diálogo «Desbloquear factura por confirmar» (su evidencia, el motivo y el envío viven en él). */
+  readonly dlgLiberar = viewChild.required(CalendarioLiberarCorteDialogComponent);
+  /** Se desbloqueó: se suma a las liberadas, se avisa y se vuelven a leer las sueltas. */
+  alLiberar(l: CorteLiberacionRow): void {
+    this.corteLiberaciones.set([l, ...(this.corteLiberaciones() ?? []).filter((x) => x.entity_ref !== l.entity_ref)]);
+    this.toast.add({ severity: 'success', summary: 'Desbloqueada: ya se puede agregar', life: 8000,
+      detail: l.bloquea.length ? `Se ${l.bloquea.length === 1 ? 'bloqueó su copia' : `bloquearon sus ${l.bloquea.length} copias`} de Oficinas: sólo se paga una.` : 'No tenía copia de Oficinas sin pagar.' });
+    this.loadCorteSueltas();
   }
-  /** Lo que se decide con la evidencia: si no se puede, por qué; qué copias se bloquean; si hay que confirmar. */
-  readonly liberarVeredicto = computed(() => {
-    const e = this.liberarEvid();
-    if (!e) return null;
-    return { no: motivoNoLiberable(e), bloquea: copiasABloquear(e), confirmar: pideConfirmarOtraFactura(e) };
-  });
-  abrirLiberar(o: Obligation): void {
-    this.disparadorLiberar = (typeof document !== 'undefined' ? document.activeElement : null) as HTMLElement | null;
-    // Reabrir la MISMA factura conserva lo escrito: un Esc no tira el motivo (auditoría, 🔴).
-    if ((this.liberarObl()?.entity_ref ?? '') !== (o.entity_ref ?? '')) { this.liberarMotivo = ''; this.liberarConfirmo = false; }
-    this.liberarObl.set(o); this.liberarEvid.set(null); this.liberarError.set(null); this.recienDesbloqueada = null;
-    this.liberarVisible = true;
-    this.cargarEvidencia(o);
-  }
-  /** Al cerrar: el foco vuelve a donde estaba; si se desbloqueó, al «Agregar» de esa factura (el siguiente paso). */
-  alCerrarLiberar(): void {
-    const o = this.recienDesbloqueada;
-    const disparador = this.disparadorLiberar;
-    setTimeout(() => {
-      const fin = o ? `: ${o.beneficiary} ${o.concept}` : null;
-      const agregar = fin ? [...document.querySelectorAll<HTMLElement>('button[aria-label^="Agregar completa al"]')].find((b) => (b.getAttribute('aria-label') ?? '').endsWith(fin)) : null;
-      const destino = agregar ?? (disparador && document.contains(disparador) ? disparador : null);
-      destino?.focus();
-    });
-  }
-  cargarEvidencia(o: Obligation): void {
-    this.liberarCargando.set(true); this.liberarError.set(null);
-    this.http.get<CorteEvidenciaHttp>(`${this.base}/corte-evidencia`, { params: { entity_ref: (o.entity_ref ?? '').trim() } })
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (e) => { this.liberarEvid.set(e); this.liberarCargando.set(false); },
-        error: (err) => { this.liberarError.set(this.motivoDeDesbloquear(err, 'leer por qué está bloqueada')); this.liberarCargando.set(false); },
-      });
-  }
-  puedeConfirmarLiberar(): boolean {
-    const v = this.liberarVeredicto();
-    return !!v && !v.no && motivoValido(this.liberarMotivo) && (!v.confirmar || this.liberarConfirmo) && !this.liberando();
-  }
-  confirmarLiberar(): void {
-    const e = this.liberarEvid();
-    const v = this.liberarVeredicto();
-    // Un doble clic no manda dos (auditoría): mientras va uno, no sale otro.
-    if (!e || !v || v.no || this.liberando()) return;
-    if (!motivoValido(this.liberarMotivo)) { this.liberarError.set(`Escribe el motivo: de ${this.largoMotivo.min} a ${this.largoMotivo.max} letras.`); return; }
-    if (v.confirmar && !this.liberarConfirmo) { this.liberarError.set('Confirma que revisaste lo de arriba y que esta factura sigue sin pagarse.'); return; }
-    const body: LiberarCorteBody = { entity_ref: e.entity_ref, reason: this.liberarMotivo, ...(v.confirmar ? { confirmo_sin_pagar: true } : {}) };
-    this.liberando.set(true); this.liberarError.set(null);
-    this.http.post<CorteLiberacionRow>(`${this.base}/corte-liberaciones`, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (l) => {
-        this.liberando.set(false); this.recienDesbloqueada = this.liberarObl(); this.liberarMotivo = ''; this.liberarConfirmo = false; this.liberarVisible = false;
-        this.corteLiberaciones.set([l, ...(this.corteLiberaciones() ?? []).filter((x) => x.entity_ref !== l.entity_ref)]);
-        this.toast.add({ severity: 'success', summary: 'Desbloqueada: ya se puede agregar', life: 8000,
-          detail: l.bloquea.length ? `Se ${l.bloquea.length === 1 ? 'bloqueó su copia' : `bloquearon sus ${l.bloquea.length} copias`} de Oficinas: sólo se paga una.` : 'No tenía copia de Oficinas sin pagar.' });
-        this.loadCorteSueltas();
-      },
-      error: (err) => { this.liberando.set(false); this.liberarError.set(this.motivoDeDesbloquear(err, 'desbloquear la factura')); },
-    });
-  }
+  /** Su copia de Oficinas ya está en un pago: cerrar el panel y llevar a ese día. */
+  irAlPagoDeLaCopia(dia: string): void { this.panelAgregar.set(false); this.irAlDia(dia); }
 
   /** `[PGP.141]` «Esta factura tiene notas de crédito aplicables…»: lo de SU sucursal, o nada. */
   textoNotaDeFactura(cr: { por_sucursal: CreditoPorSucursal[] } | null, sucursal: string | null | undefined): string | null {

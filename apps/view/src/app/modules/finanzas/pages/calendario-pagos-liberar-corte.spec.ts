@@ -31,8 +31,9 @@ function montar(conLlave = true) {
   fixture.detectChanges();
   http.match(() => true);   // lo que la pantalla lee al entrar: no es de esta prueba
   const c = fixture.componentInstance;
+  const d = c.dlgLiberar();   // el diálogo «Desbloquear factura por confirmar», en su componente
   const pintar = () => { fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck(); fixture.detectChanges(); };
-  return { fixture, c, http, pintar };
+  return { fixture, c, d, http, pintar };
 }
 
 const SUC = 'oblig:01|20|1|0000123';
@@ -91,13 +92,13 @@ describe('[PGP.257] desbloquear a mano una factura «por confirmar»', () => {
   });
 
   it('el diálogo pide la evidencia, dice qué copia bloquea y manda el motivo sin confirmar cuando no hay señal de pago', () => {
-    const { c, http, pintar } = montar();
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    const { c, d, http, pintar } = montar();
+    d.abrir(obl(SUC, '01', '0000123') as never);
     const pedida = http.expectOne((r) => r.url.endsWith('/corte-evidencia'));
     expect(pedida.request.params.get('entity_ref')).toBe(SUC);
     pedida.flush(evidencia());
     pintar();
-    const v = c.liberarVeredicto();
+    const v = d.veredicto();
     expect(v?.no).toBeNull();
     expect(v?.bloquea.map((x) => x.folio)).toEqual(['0009999']);
     expect(v?.confirmar).toBe(false);
@@ -105,99 +106,99 @@ describe('[PGP.257] desbloquear a mano una factura «por confirmar»', () => {
     expect(dlg).toContain('Desbloquear factura por confirmar');
     expect(dlg).toContain('sin pagar');
     expect(dlg).toContain('Se bloquea su copia de Oficinas sin pagar (0009999): sólo se paga una.');
-    expect(c.puedeConfirmarLiberar()).toBe(false);   // ⛔ sin motivo
-    c.liberarMotivo = 'corta';
-    expect(c.puedeConfirmarLiberar()).toBe(false);   // ⛔ motivo de menos de 10
-    c.liberarMotivo = 'revisado con contabilidad';
-    expect(c.puedeConfirmarLiberar()).toBe(true);
-    c.confirmarLiberar();
-    c.confirmarLiberar();   // ⛔ el doble clic no manda dos
+    expect(d.puedeConfirmar()).toBe(false);   // ⛔ sin motivo
+    d.motivo.set('corta');
+    expect(d.puedeConfirmar()).toBe(false);   // ⛔ motivo de menos de 10
+    d.motivo.set('revisado con contabilidad');
+    expect(d.puedeConfirmar()).toBe(true);
+    d.confirmar();
+    d.confirmar();   // ⛔ el doble clic no manda dos
     const post = http.match((r) => r.method === 'POST' && r.url.endsWith('/corte-liberaciones'));
     expect(post.length).toBe(1);
     expect(post[0].request.body).toEqual({ entity_ref: SUC, reason: 'revisado con contabilidad' });
     post[0].flush(liberacion);
     http.match(() => true);
-    expect(c.liberarVisible).toBe(false);
+    expect(d.visible()).toBe(false);
     expect(c.corteLiberaciones()?.[0]?.entity_ref).toBe(SUC);
     // Lo escrito se limpia al desbloquear: la siguiente factura no hereda el motivo.
-    expect(c.liberarMotivo).toBe('');
+    expect(d.motivo()).toBe('');
   });
 
   it('cerrar con Esc y reabrir la MISMA factura conserva el motivo; otra factura empieza en blanco', () => {
-    const { c, http } = montar();
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    const { c, d, http } = montar();
+    d.abrir(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia());
-    c.liberarMotivo = 'revisado con contabilidad';
-    c.liberarConfirmo = true;
-    c.liberarVisible = false;   // Esc
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    d.motivo.set('revisado con contabilidad');
+    d.confirmo.set(true);
+    d.visible.set(false);   // Esc
+    d.abrir(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia());
-    expect(c.liberarMotivo).toBe('revisado con contabilidad');
-    expect(c.liberarConfirmo).toBe(true);
-    c.liberarVisible = false;
-    c.abrirLiberar(obl('oblig:02|20|1|0000777', '02', '0000777') as never);
+    expect(d.motivo()).toBe('revisado con contabilidad');
+    expect(d.confirmo()).toBe(true);
+    d.visible.set(false);
+    d.abrir(obl('oblig:02|20|1|0000777', '02', '0000777') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia({ entity_ref: 'oblig:02|20|1|0000777' }));
-    expect(c.liberarMotivo).toBe('');
-    expect(c.liberarConfirmo).toBe(false);
+    expect(d.motivo()).toBe('');
+    expect(d.confirmo()).toBe(false);
   });
 
   it('con un pago de Oficinas por su importe exige confirmar nombrando el pago, y lo manda', () => {
-    const { c, http, pintar } = montar();
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    const { c, d, http, pintar } = montar();
+    d.abrir(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia({ copias: [], pagos_en_oficinas: [{ folio: '0000555', tipo: 26, importe: 1000, fecha: '2026-09-20' }] }));
     pintar();
-    expect(c.liberarVeredicto()?.confirmar).toBe(true);
+    expect(d.veredicto()?.confirmar).toBe(true);
     expect(texto(document.body)).toContain('Revisé lo de arriba: esta factura sigue sin pagarse (el pago de Oficinas 0000555 es de otra).');
-    c.liberarMotivo = 'el pago de Oficinas es de otra factura';
-    expect(c.puedeConfirmarLiberar()).toBe(false);   // ⛔ sin confirmar
-    c.liberarConfirmo = true;
-    expect(c.puedeConfirmarLiberar()).toBe(true);
-    c.confirmarLiberar();
+    d.motivo.set('el pago de Oficinas es de otra factura');
+    expect(d.puedeConfirmar()).toBe(false);   // ⛔ sin confirmar
+    d.confirmo.set(true);
+    expect(d.puedeConfirmar()).toBe(true);
+    d.confirmar();
     const post = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/corte-liberaciones'));
     expect(post.request.body).toEqual({ entity_ref: SUC, reason: 'el pago de Oficinas es de otra factura', confirmo_sin_pagar: true });
   });
 
   it('⛔ si su copia ya está en un pago, lo dice, no ofrece «Desbloquear» y lleva a ese pago', () => {
-    const { c, http, pintar } = montar();
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    const { c, d, http, pintar } = montar();
+    d.abrir(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia({
       copias: [{ entity_ref: COPIA, folio: '0009999', referencia: '10-123', importe: 1000, saldo: 1000, de_otra_factura: false, en_calendario: '2026-12-08' }],
     }));
     pintar();
-    expect(c.liberarVeredicto()?.no).toMatch(/0009999 ya está en el pago del 8 dic/);
+    expect(d.veredicto()?.no).toMatch(/0009999 ya está en el pago del 8 dic/);
     const botones = [...document.body.querySelectorAll('p-dialog button')].map((b) => (b.textContent ?? '').trim());
     expect(botones).not.toContain('Desbloquear factura');
     expect(botones).toContain('Ir al pago del 8 dic');
-    c.liberarMotivo = 'revisado con contabilidad';
-    expect(c.puedeConfirmarLiberar()).toBe(false);
+    d.motivo.set('revisado con contabilidad');
+    expect(d.puedeConfirmar()).toBe(false);
   });
 
   it('el rechazo del servidor se queda en el diálogo con su mensaje', () => {
-    const { c, http } = montar();
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    const { c, d, http } = montar();
+    d.abrir(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia());
-    c.liberarMotivo = 'revisado con contabilidad';
-    c.confirmarLiberar();
+    d.motivo.set('revisado con contabilidad');
+    d.confirmar();
     http.expectOne((r) => r.method === 'POST').flush({ message: 'Su copia de Oficinas 0009999 ya está en el pago del 9 dic.' }, { status: 409, statusText: 'Conflict' });
-    expect(c.liberarVisible).toBe(true);
-    expect(c.liberarError()).toMatch(/ya está en el pago del 9 dic/);
+    expect(d.visible()).toBe(true);
+    expect(d.error()).toMatch(/ya está en el pago del 9 dic/);
   });
 
   it('sin permiso y sin red, el error lo dice con palabras de Finanzas; si la evidencia no llegó, se puede reintentar', () => {
-    const { c, http, pintar } = montar();
-    c.abrirLiberar(obl(SUC, '01', '0000123') as never);
+    const { c, d, http, pintar } = montar();
+    d.abrir(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).error(new ProgressEvent('error'), { status: 0, statusText: '' });
     pintar();
-    expect(c.liberarError()).toBe('No se pudo leer por qué está bloqueada: no hay conexión. Revisa la red y reintenta.');
+    expect(d.error()).toBe('No se pudo leer por qué está bloqueada: no hay conexión. Revisa la red y reintenta.');
     const botones = [...document.body.querySelectorAll('p-dialog button')].map((b) => (b.textContent ?? '').trim());
     expect(botones).toContain('Reintentar');
     expect(botones).not.toContain('Desbloquear factura');   // ⛔ sin evidencia no hay botón principal
-    c.cargarEvidencia(obl(SUC, '01', '0000123') as never);
+    d.cargarEvidencia(obl(SUC, '01', '0000123') as never);
     http.expectOne((r) => r.url.endsWith('/corte-evidencia')).flush(evidencia());
-    expect(c.liberarError()).toBeNull();
-    c.liberarMotivo = 'revisado con contabilidad';
-    c.confirmarLiberar();
+    expect(d.error()).toBeNull();
+    d.motivo.set('revisado con contabilidad');
+    d.confirmar();
     http.expectOne((r) => r.method === 'POST').flush({ message: 'Forbidden' }, { status: 403, statusText: 'Forbidden' });
-    expect(c.liberarError()).toBe('No tienes permiso para desbloquear la factura. Lo tiene Tesorería o Finanzas.');
+    expect(d.error()).toBe('No tienes permiso para desbloquear la factura. Lo tiene Tesorería o Finanzas.');
   });
 });
