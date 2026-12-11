@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Changed — Pagos › Contratos de cargos del banco: lo que ya cobra el banco se confirma sin el PDF (PGP.258 · 2026-12-11 · en código, sin soltar)
+- Pedido de Francisco, validado por Edgar (DCR14): un crédito, arrendamiento, seguro o FONACOT que la Suite propuso a partir de los cargos del banco se confirma aunque no esté su PDF, y su cargo del mes y el del siguiente entran al Calendario. Queda «Sin PDF» en el panel y en Vigentes hasta que se suba.
+- Un contrato dado de alta a mano de esos tipos sigue sin confirmarse sin su PDF, también en la base.
+- Por qué: sin el PDF a la mano, Tesorería no podía confirmar contratos que el banco ya cobraba, sus cargos no estaban en el Calendario y la arrendadora cobró un recargo.
+- Internal: migración `20261211031904` (reescribe `charge_contracts_document_required_ck` con `origin = 'manual'`; sólo afloja; se aplica antes de soltar). `exigeDocumentoParaConfirmar` en `@megadulces/contracts`.
+
 ### Added — Pagos › Calendario: Tesorería y Finanzas desbloquean a mano una factura «por confirmar» (PGP.257 · 2026-12-08 · en código, sin soltar)
 - En «Agregar facturas», cada factura «por confirmar» (de sucursal, antes del corte del 1-oct) tiene «Desbloquear…» para Tesorería y Finanzas: se ve por qué está bloqueada —sus copias en Oficinas y si están pagadas, los pagos de Oficinas por su importe, lo aplicado y si se canceló— y se escribe el motivo. Queda registrado quién la desbloqueó y cuándo.
 - Para que la misma deuda no se pague dos veces: al desbloquearla, sus copias de Oficinas sin pagar quedan bloqueadas (en la pantalla, en la propuesta del día y en el servidor al agendar); no se desbloquea si una copia ya está en un pago (y se ofrece ir a ese pago), y si hay señal de que Oficinas ya la pagó se pide confirmar que es de otra factura.
