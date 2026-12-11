@@ -596,7 +596,7 @@ export interface MeZonaBloque {
    * venta por ruta **no tiene costo** — `analytics.v_rd_route_daily.costo_status` dice
    * `sin_dato_en_la_fuente` en el **100 %** de las filas del tramo ($3.16 M). Un «margen de la
    * zona» que sumara los dos canales taparía que un 11 % de la venta no tiene con qué calcularlo.
-   * `[AUD-DAT.41]` Desde 2026-12 la ruta sí trae costo (camionetas con el estándar del día, vecinal
+   * `[AUD-DAT.43]` Desde 2026-12 la ruta sí trae costo (camionetas con el estándar del día, vecinal
    * con el de hoy): su margen se calcula sobre el subtotal SIN impuestos de los días con costo
    * completo, y la cobertura sobre la venta de esos días.
    *

@@ -27,7 +27,7 @@ export type DetalleRouteRow = SalesByRouteDashboard['by_route'][number] & {
   basket: number | null;
   margin: number | null;
   margin_pct: number | null;
-  /** [AUD-DAT.41] Qué parte de la venta de la ruta tiene costo: el universo de su margen. */
+  /** [AUD-DAT.43] Qué parte de la venta de la ruta tiene costo: el universo de su margen. */
   cost_coverage_pct: number | null;
   share_pct: number | null;
 };
@@ -41,7 +41,7 @@ export interface DetalleSummary {
   margin: number | null;
   margin_pct: number | null;
   cost_coverage_pct: number | null;
-  /** [AUD-DAT.41] De dónde salió el costo de las rutas que lo tienen, en orden fijo. */
+  /** [AUD-DAT.43] De dónde salió el costo de las rutas que lo tienen, en orden fijo. */
   cost_origins: CostOrigin[];
   share_pct: number | null;
 }

@@ -3263,7 +3263,7 @@ export interface SalesByRouteDashboardScope {
 }
 
 /**
- * `[AUD-DAT.41]` De donde salio el costo: `del_dia` estandar vigente el dia de la venta (camionetas),
+ * `[AUD-DAT.43]` De donde salio el costo: `del_dia` estandar vigente el dia de la venta (camionetas),
  * `hoy` estandar actual (vecinal), `registrado` el que trae la venta (Wincaja), `otro` uno que el API
  * no reconoce.
  */
@@ -3282,19 +3282,19 @@ export interface SalesByRouteDashboard {
     revenue: number; subtotal: number; lines: number; tickets: number;
     channel: 'rd' | 'vecinal';
     cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
-    /** `[AUD-DAT.41]` De donde salio el costo de esta ruta. Opcional: un API anterior no lo manda. */
+    /** `[AUD-DAT.43]` De donde salio el costo de esta ruta. Opcional: un API anterior no lo manda. */
     cost_origins?: CostOrigin[];
   }>;
   /**
    * El hueco del COSTO, declarado: el margen se calcula sobre `revenue_with_cost` y NUNCA sobre
    * la venta total. `margin_pct` es `null` cuando no hay costo con que calcularlo. Medido en prod
-   * el 2026-09-29: el costo solo existia en el 12.4 % de la venta de ruta. `[AUD-DAT.41]` Desde el
+   * el 2026-09-29: el costo solo existia en el 12.4 % de la venta de ruta. `[AUD-DAT.43]` Desde el
    * 2026-12-11 la venta a bordo trae el costo estandar del dia (~80 % en 30 dias).
    */
   coverage: {
     revenue: number; revenue_with_cost: number; cost: number | null;
     subtotal_with_cost: number; includes_standard_cost: boolean;
-    /** `[AUD-DAT.41]` De donde salio el costo. Opcional: un API anterior no lo manda. */
+    /** `[AUD-DAT.43]` De donde salio el costo. Opcional: un API anterior no lo manda. */
     cost_origins?: CostOrigin[];
     margin_pct: number | null; cost_coverage_pct: number;
     data_as_of: string | null;

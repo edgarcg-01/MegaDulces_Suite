@@ -13,7 +13,7 @@
  *      Ruta Directa se pagaría con ella—; la de familia devuelve la de Ruta Directa.
  *   4. La vista: las filas `kepler_vecinal` declaran su costo (`estandar_kepler_*`) y las de
  *      push también: `estandar_del_dia*` con costo, o `sin_dato_en_la_fuente` sin él
- *      (`[AUD-DAT.41]`, 2026-12-11; antes el push no traía costo). Sin filas en el destino: NO MEDIDO.
+ *      (`[AUD-DAT.43]`, 2026-12-11; antes el push no traía costo). Sin filas en el destino: NO MEDIDO.
  *
  * Sin la migración en el destino: NO MEDIDO, no verde.
  *
@@ -115,7 +115,7 @@ async function codigo(db, sql, params = []) {
      WHERE business_date >= CURRENT_DATE - 30`);
   if (!v.vecinal) noMedido('el costo vecinal', 'el destino no tiene venta vecinal en 30 días');
   else check(`las ${v.vecinal} filas vecinales declaran estandar_kepler_* (${v.vecinal_mal} no)`, v.vecinal_mal === 0);
-  // [AUD-DAT.41] Antes afirmaba «push sigue sin costo»; desde 20261211012154 lleva el estándar del día.
+  // [AUD-DAT.43] Antes afirmaba «push sigue sin costo»; desde 20261211012154 lleva el estándar del día.
   if (!v.push) noMedido('el costo del push', 'el destino no tiene push en 30 días');
   else check(`las ${v.push} filas push declaran estandar_del_dia* con costo, o sin_dato_en_la_fuente sin él (${v.push_mal} no)`, v.push_mal === 0);
 

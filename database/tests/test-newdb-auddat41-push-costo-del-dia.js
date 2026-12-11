@@ -1,6 +1,6 @@
 /* eslint-disable no-console */
 /**
- * `[AUD-DAT.41]` R1 — La venta de camionetas (push) lleva el costo estándar DEL DÍA en que se vendió
+ * `[AUD-DAT.43]` R1 — La venta de camionetas (push) lleva el costo estándar DEL DÍA en que se vendió
  * (`20261211012154`).
  *
  * Siembra, en una transacción que se revierte, renglones de push en fechas de 2099 (ninguna venta
@@ -79,11 +79,11 @@ async function laRuta(db, tenantId) {
   const RUTA = '9941'; const SUC = 'Z4';
   const err = await enSavepoint(db, async () => {
     const { rows: [m] } = await db.query(`INSERT INTO commercial.warehouses (tenant_id, code, name, kepler_code)
-       VALUES ($1, 'ZZAUD41-M', 'Almacén madre de prueba AUD-DAT.41', $2) RETURNING id`, [tenantId, SUC]);
+       VALUES ($1, 'ZZAUD41-M', 'Almacén madre de prueba AUD-DAT.43', $2) RETURNING id`, [tenantId, SUC]);
     const { rows: [w] } = await db.query(`INSERT INTO commercial.warehouses (tenant_id, code, name, kind, source_warehouse_id)
-       VALUES ($1, $2, 'Camión de prueba AUD-DAT.41', 'truck', $3) RETURNING id`, [tenantId, `RUTA-${RUTA}`, m.id]);
+       VALUES ($1, $2, 'Camión de prueba AUD-DAT.43', 'truck', $3) RETURNING id`, [tenantId, `RUTA-${RUTA}`, m.id]);
     await db.query(`INSERT INTO analytics.transfer_dest_map (tenant_id, dest_code, dest_label, warehouse_id)
-       VALUES ($1, $2, 'prueba AUD-DAT.41', $3)`, [tenantId, `RUTA ${RUTA}`, w.id]);
+       VALUES ($1, $2, 'prueba AUD-DAT.43', $3)`, [tenantId, `RUTA ${RUTA}`, w.id]);
     await db.query(`INSERT INTO kepler_ods.kdm1 (sucursal, c1, c2, c3, c4, c5, c6, c9, c10)
        VALUES ($1, '01', 'U', 'D', 41, 1, 'ZZAUD41', '2099-01-01', $2)`, [SUC, `RUTA ${RUTA}`]);
     await db.query('REFRESH MATERIALIZED VIEW analytics.mv_rd_route_identity');
@@ -109,7 +109,7 @@ const comisiones = async (db, tenantId, rutas) => (await db.query(`
 correr(async () => {
   const db = new Client({ connectionString: URL, statement_timeout: 120000 });
   await db.connect();
-  console.log(`\n=== [AUD-DAT.41] push con el costo estándar del día · ${URL.replace(/:\/\/[^@]*@/, '://***@')} ===`);
+  console.log(`\n=== [AUD-DAT.43] push con el costo estándar del día · ${URL.replace(/:\/\/[^@]*@/, '://***@')} ===`);
 
   console.log('\n— 0. la migración');
   const { rows: [def] } = await db.query(`SELECT to_regclass('analytics.v_rd_route_daily') IS NOT NULL AS hay,
@@ -145,7 +145,7 @@ correr(async () => {
               ($1, $2, $3, 'CJA', 200.00, '2099-03-01')`, [ten.id, r.suc, SKU_A, D_CAMBIO]);
     // El push. La llave es (tenant, ruta, día, folio, sku): pieza y caja del mismo SKU van en folios distintos.
     const linea = `INSERT INTO analytics.route_push_lines (tenant_id, route_no, business_date, folio, sku, producto, qty, importe, unidad)
-       VALUES ($1, $2, $3::date, $4, $5, 'prueba AUD-DAT.41', $6, $7, $8)`;
+       VALUES ($1, $2, $3::date, $4, $5, 'prueba AUD-DAT.43', $6, $7, $8)`;
     await db.query(linea, [ten.id, r.ruta, D_ANTES, 'ZZ41-0', SKU_A, 1, 15, 'PZA']);
     await db.query(linea, [ten.id, r.ruta, D1, 'ZZ41-1', SKU_A, 3, 45, 'pza']);   // la unidad llega en minúsculas
     await db.query(linea, [ten.id, r.ruta, D1, 'ZZ41-2', SKU_A, 2, 500, 'CJA']);
@@ -204,7 +204,7 @@ correr(async () => {
       // Con las dos, el día parcial tiene el subtotal COMPLETO y sólo el costo incompleto: lo que lo
       // aparta es la regla del costo, no la del subtotal.
       const tasaErr = await enSavepoint(db, () => db.query(`INSERT INTO kepler_ods.kdii (sucursal, c1, c2, c3, c18, c19)
-         VALUES ('00', $1, 'prueba AUD-DAT.41', 'ZZ41', 16, 0), ('00', $2, 'prueba AUD-DAT.41', 'ZZ41', 16, 0)`, [SKU_A, SKU_B]));
+         VALUES ('00', $1, 'prueba AUD-DAT.43', 'ZZ41', 16, 0), ('00', $2, 'prueba AUD-DAT.43', 'ZZ41', 16, 0)`, [SKU_A, SKU_B]));
       if (tasaErr) nota('el margen de Mi trabajo', `no se pudo sembrar la tasa: ${tasaErr.code} ${tasaErr.message}`);
       else {
         const { rows: [z] } = await db.query(`

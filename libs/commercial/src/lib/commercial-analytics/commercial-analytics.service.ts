@@ -731,7 +731,7 @@ export interface SalesByRouteDashboardScope {
 }
 
 /**
- * `[AUD-DAT.41]` De donde salio el costo de un dia de ruta, en palabras de la pantalla:
+ * `[AUD-DAT.43]` De donde salio el costo de un dia de ruta, en palabras de la pantalla:
  *   `del_dia`    camionetas (push): estandar vigente ESE dia, de `product_cost_history`
  *   `hoy`        vecinal: estandar de HOY (`kdii.c77`), D3 de la ficha
  *   `registrado` Wincaja: el costo que trae la venta
@@ -776,13 +776,13 @@ export interface SalesByRouteDashboard {
     lines: number; tickets: number;
     channel: 'rd' | 'vecinal';
     cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
-    /** `[AUD-DAT.41]` De donde salio el costo de esta ruta (la tarjeta de su canal lo dice). */
+    /** `[AUD-DAT.43]` De donde salio el costo de esta ruta (la tarjeta de su canal lo dice). */
     cost_origins: CostOrigin[];
   }>;
   /**
    * El hueco del COSTO, DECLARADO en vez de rellenado. `revenue_with_cost` es el denominador
    * honesto: un margen sobre la venta TOTAL estaria dividiendo por un numero que el costo no
-   * cubre. `[AUD-DAT.41]` Desde el 2026-12-11 el push de camionetas trae el costo estandar DEL
+   * cubre. `[AUD-DAT.43]` Desde el 2026-12-11 el push de camionetas trae el costo estandar DEL
    * DIA (`estandar_del_dia`); lo que sigue sin costo son los dias `_incompleto` y los anteriores
    * a la historia de costos (17-oct-2026).
    */
@@ -793,7 +793,7 @@ export interface SalesByRouteDashboard {
     subtotal_with_cost: number;
     /** El costo vecinal es el estandar de HOY: un margen de dias pasados se mueve si Compras edita la ficha. */
     includes_standard_cost: boolean;
-    /** `[AUD-DAT.41]` De donde salio el costo de la venta que lo tiene, para que el rotulo lo diga. Vacio = ninguna. */
+    /** `[AUD-DAT.43]` De donde salio el costo de la venta que lo tiene, para que el rotulo lo diga. Vacio = ninguna. */
     cost_origins: CostOrigin[];
     margin_pct: number | null;
     cost_coverage_pct: number;
@@ -7876,7 +7876,7 @@ export class CommercialAnalyticsService {
    * la fuente lo declara (`costo_status='sin_dato_en_la_fuente'`). Por eso aca el margen NO se
    * publica sobre la venta total: viaja con `revenue_with_cost` y su cobertura.
    *
-   * `[AUD-DAT.41]` (2026-12-11) El push ya trae el costo estandar del dia (migracion
+   * `[AUD-DAT.43]` (2026-12-11) El push ya trae el costo estandar del dia (migracion
    * `20261211012154`): en los ultimos 30 dias la cobertura pasa del 16.7 % a ~80 %. Lo que falta
    * son los dias vecinales `_incompleto` (R2). `cost_origins` le dice al rotulo de donde salio.
    *

@@ -7,7 +7,7 @@ import { DetalleHomeService, DetalleQueryParams } from './detalle-home.service';
 import { ComercialService, CostOrigin, SalesByRouteDashboard } from '../../comercial/comercial.service';
 
 /**
- * `[AUD-DAT.41]` Cada margen de «Venta al detalle» viaja con su universo: la tabla de rutas y la de
+ * `[AUD-DAT.43]` Cada margen de «Venta al detalle» viaja con su universo: la tabla de rutas y la de
  * sucursales dicen qué parte de su venta tiene costo, y la tarjeta de cada canal dice de dónde salió
  * ese costo. Antes las rutas de camioneta salían en «—»; desde que traen el costo a la fecha de venta
  * muestran un margen, y sin su cobertura al lado se leería como si cubriera toda su venta.
@@ -41,7 +41,7 @@ async function reporte(by_route: Ruta[]) {
   return firstValueFrom(TestBed.inject(DetalleHomeService).getDetalleReport(scope));
 }
 
-describe('AUD-DAT.41 · cada margen con su universo', () => {
+describe('AUD-DAT.43 · cada margen con su universo', () => {
   it('la ruta dice qué parte de su venta tiene costo', async () => {
     const r = await reporte([ruta('21', 'rd', 1000, 600, 400, ['del_dia']), ruta('22', 'rd', 500, 0, null, [])]);
     const por = Object.fromEntries(r.by_route.map((x) => [x.route_no, x.cost_coverage_pct]));

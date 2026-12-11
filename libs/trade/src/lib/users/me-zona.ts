@@ -177,12 +177,12 @@ export interface Medida {
   costo?: number | null;
   /**
    * `[CDRP.1]` Venta que SI tiene costo: la BASE del margen, en las mismas unidades que el costo.
-   * `[AUD-DAT.41]` En rutas es el subtotal SIN impuestos (el costo estándar no los lleva); en
+   * `[AUD-DAT.43]` En rutas es el subtotal SIN impuestos (el costo estándar no los lleva); en
    * tiendas, la venta de siempre.
    */
   venta_con_costo?: number | null;
   /**
-   * `[AUD-DAT.41]` La misma venta con costo, pero en las unidades de `monto`, para la COBERTURA.
+   * `[AUD-DAT.43]` La misma venta con costo, pero en las unidades de `monto`, para la COBERTURA.
    * Sólo viaja donde difiere de `venta_con_costo` (rutas: `monto` es la venta con impuestos).
    * Sin ella, la cobertura sale de `venta_con_costo`, como antes.
    */
@@ -191,7 +191,7 @@ export interface Medida {
 }
 
 /**
- * `[AUD-DAT.41]` Qué día de ruta tiene un costo con el que se puede calcular margen. Es la MISMA
+ * `[AUD-DAT.43]` Qué día de ruta tiene un costo con el que se puede calcular margen. Es la MISMA
  * regla que el tablero de Venta al detalle (`usable_cost` de `salesByRouteDashboard`): un día
  * `_incompleto` trae el costo de una parte de sus renglones contra la venta entera del día, y
  * sumarlo infla el margen.
@@ -200,7 +200,7 @@ export const RUTA_COSTO_USABLE =
   "costo IS NOT NULL AND subtotal > 0 AND subtotal_origen NOT LIKE '%incompleto' AND costo_status NOT LIKE '%incompleto'";
 
 /**
- * `[CDRP.1]` `[AUD-DAT.41]` Margen y cobertura de un bloque (un canal), de las medidas de sus filas.
+ * `[CDRP.1]` `[AUD-DAT.43]` Margen y cobertura de un bloque (un canal), de las medidas de sus filas.
  *
  * El margen se calcula sobre la venta QUE TIENE COSTO, en las unidades del costo; la cobertura dice
  * qué parte de `monto` es esa venta, en las unidades de `monto`. Sin costo, `null`: se declara,
@@ -541,7 +541,7 @@ export async function medirZona(
     costo?: unknown,
     ventaConCosto?: unknown,
     tickets?: unknown,
-    // `[AUD-DAT.41]` Sólo rutas: la venta con costo en las unidades de `monto` (con impuestos).
+    // `[AUD-DAT.43]` Sólo rutas: la venta con costo en las unidades de `monto` (con impuestos).
     ventaCcMonto?: unknown,
   ) =>
     medidas.set(k, {
@@ -625,7 +625,7 @@ export async function medirZona(
         ]),
         knex.raw('max(business_date) as ultima'),
         /*
-         * `[AUD-DAT.41]` El costo de ruta ya viene: la venta de camionetas con el costo estándar del
+         * `[AUD-DAT.43]` El costo de ruta ya viene: la venta de camionetas con el costo estándar del
          * día (`estandar_del_dia`) y la vecinal con el de hoy. Dos cosas lo hacen comparable:
          *   · sólo los días con costo COMPLETO (`RUTA_COSTO_USABLE`, la regla del tablero): un día
          *     `_incompleto` trae el costo de una parte contra la venta entera;
@@ -771,7 +771,7 @@ export async function medirZona(
      * que uno calculado sobre el 100 %.
      *
      * ⛔ Un bloque sin costo sale con `margen_pct: null` (medido el 2026-09-18: así salían las
-     * RUTAS, hasta `[AUD-DAT.41]`). Eso se DECLARA, no se dibuja como 100 % de margen ni como cero.
+     * RUTAS, hasta `[AUD-DAT.43]`). Eso se DECLARA, no se dibuja como 100 % de margen ni como cero.
      */
     const crudas = filasCrudas.map((c) => medidas.get(c.clave)).filter((m): m is Medida => !!m);
     const tickets = sumaMedida(crudas.map((m) => m.tickets ?? null));

@@ -1,13 +1,13 @@
 import { margenDelBloque, type Medida } from './me-zona';
 
 /**
- * `[AUD-DAT.41]` El margen de un bloque de «Mi trabajo» se calcula sobre la venta QUE TIENE COSTO en
+ * `[AUD-DAT.43]` El margen de un bloque de «Mi trabajo» se calcula sobre la venta QUE TIENE COSTO en
  * las unidades del costo, y la cobertura en las unidades de `monto`. En rutas difieren: el costo
  * estándar no lleva impuestos y `monto` es la venta con impuestos.
  */
 const m = (x: Partial<Medida>): Medida => ({ monto: null, comparado: null, ultima: null, ...x });
 
-describe('[AUD-DAT.41] margenDelBloque', () => {
+describe('[AUD-DAT.43] margenDelBloque', () => {
   it('tiendas, sin venta_cc_monto: margen y cobertura salen de la misma venta, como antes', () => {
     const r = margenDelBloque([m({ costo: 80, venta_con_costo: 100 }), m({ costo: 20, venta_con_costo: 25 })], 250);
     expect(r.margen_pct).toBeCloseTo((125 - 100) / 125, 10);

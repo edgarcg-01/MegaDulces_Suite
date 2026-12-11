@@ -1,6 +1,6 @@
 'use strict';
 /**
- * `[AUD-DAT.41]` R1 — **La venta de camionetas (push) lleva el costo estándar DEL DÍA en que se vendió.**
+ * `[AUD-DAT.43]` R1 — **La venta de camionetas (push) lleva el costo estándar DEL DÍA en que se vendió.**
  *
  * ── Por qué ─────────────────────────────────────────────────────────────────────────────────
  * «Venta al detalle» publicaba el margen sobre el 16.7 % de la venta de ruta: el push llegaba con
@@ -133,7 +133,7 @@ CREATE OR REPLACE VIEW analytics.v_rd_route_daily AS ${CTES_COMUNES}
      LEFT JOIN analytics.mv_rd_route_identity ri ON sl.source = 'push'::text
           AND ri.tenant_id = sl.tenant_id AND ri.route_no = sl.source_branch
      LEFT JOIN LATERAL (
-         -- [AUD-DAT.41] La historia trae una fila SOLO cuando el costo cambia: vale el último cambio
+         -- [AUD-DAT.43] La historia trae una fila SOLO cuando el costo cambia: vale el último cambio
          -- en o antes del día vendido, de la sucursal emisora, el sku y la unidad. Una búsqueda por la
          -- llave primaria por renglón; una ventana lead() sobre toda la historia hacía la lectura en
          -- vivo de 4 a 9 veces más lenta (medido en una copia a la escala de prod).
@@ -175,7 +175,7 @@ CREATE OR REPLACE VIEW analytics.v_rd_route_daily AS ${CTES_COMUNES}
      LEFT JOIN costo_std cs ON sl.source = 'kepler_vecinal'::text AND cs.articulo = btrim(sl.sku)
   GROUP BY sl.tenant_id, sl.source_branch, sl.business_date, sl.source`;
 
-const COMENTARIO = `'RD.2 / RD.95 / RD.103 / AUD-DAT.41 - venta por ruta y dia. Push y vecinal (kepler_vecinal): subtotal derivado con la tasa de KEPLER (kdii.c18/c19; IEPS sobre la base, IVA sobre base+IEPS); la vecinal toma 00 y si falta, otra sucursal. Costo push (AUD-DAT.41) = cantidad x costo estandar vigente ESE dia (product_cost_history de la sucursal emisora de la ruta, por sku y unidad; desde 2026-10-17): estandar_del_dia / _incompleto / sin_dato_en_la_fuente; testigo: costo del embarque, 0.03 % el 2026-12-11. Costo vecinal (RD.103.2) = cantidad x kdii.c77 de 00, costo estandar de HOY (costo_status estandar_kepler_hoy / _incompleto); medido contra el libro de Comercial: error mediano 0.51 %, 18 de 27 dias dentro de +-1 %.'`;
+const COMENTARIO = `'RD.2 / RD.95 / RD.103 / AUD-DAT.43 - venta por ruta y dia. Push y vecinal (kepler_vecinal): subtotal derivado con la tasa de KEPLER (kdii.c18/c19; IEPS sobre la base, IVA sobre base+IEPS); la vecinal toma 00 y si falta, otra sucursal. Costo push (AUD-DAT.43) = cantidad x costo estandar vigente ESE dia (product_cost_history de la sucursal emisora de la ruta, por sku y unidad; desde 2026-10-17): estandar_del_dia / _incompleto / sin_dato_en_la_fuente; testigo: costo del embarque, 0.03 % el 2026-12-11. Costo vecinal (RD.103.2) = cantidad x kdii.c77 de 00, costo estandar de HOY (costo_status estandar_kepler_hoy / _incompleto); medido contra el libro de Comercial: error mediano 0.51 %, 18 de 27 dias dentro de +-1 %.'`;
 const COMENTARIO_ANTES = `'RD.2 / RD.95 / RD.103 - venta por ruta y dia. Push y vecinal (kepler_vecinal): subtotal derivado con la tasa de KEPLER (kdii.c18/c19; IEPS sobre la base, IVA sobre base+IEPS); la vecinal toma 00 y si falta, otra sucursal. Costo vecinal (RD.103.2) = cantidad x kdii.c77 de 00, costo estandar de HOY (costo_status estandar_kepler_hoy / _incompleto); medido contra el libro de Comercial: error mediano 0.51 %, 18 de 27 dias dentro de +-1 %.'`;
 
 exports.up = async function up(knex) {

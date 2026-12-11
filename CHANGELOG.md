@@ -9,7 +9,7 @@
 ---
 
 ## [Unreleased]
-### Changed — Dashboard › Venta al detalle: el margen con el costo del día de la venta a bordo (AUD-DAT.41 R1 · 2026-12-11 · en código, sin soltar)
+### Changed — Dashboard › Venta al detalle: el margen con el costo del día de la venta a bordo (AUD-DAT.43 R1 · 2026-12-11 · en código, sin soltar)
 - El margen se calculaba sobre cerca del 17 % de la venta de ruta: la venta de camionetas llegaba sin costo. Ahora lleva el costo estándar vigente el día en que se vendió (de la sucursal que surte la ruta, por producto y unidad), y la cobertura de los últimos 30 días sube a cerca del 80 %.
 - Cada margen dice qué parte de la venta cubre y de dónde salió el costo: el de arriba, «costo estándar o registrado en X% de la venta» (antes, la venta a bordo sola habría dicho «registrado»); cada tarjeta de canal, «estándar a la fecha de venta», «estándar actual» o «registrado en Wincaja»; y las tablas «Por sucursal madre» y «Ventas por ruta» ganan la columna «Venta con costo disponible».
 - Las comisiones no cambian: la vista de ventas de comisiones no lee el costo de camionetas.
