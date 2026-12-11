@@ -145,6 +145,7 @@ const datosDe = (c: KNodo) => respuesta([e('ok', '1'), { tipo: 'elm', nodo: c }]
 function sesionFalsa(respuestas: Array<Uint8Array | Error>) {
   const pedidos: string[] = [];
   let abierta = 0;
+  let cerradas = 0;
   const abrir = () => {
     abierta++;
     return {
@@ -156,10 +157,12 @@ function sesionFalsa(respuestas: Array<Uint8Array | Error>) {
         if (!r || r instanceof Error) throw r ?? new Error('sin respuesta');
         return r;
       },
-      cerrar() {},
+      cerrar() {
+        cerradas++;
+      },
     };
   };
-  return { pedidos, abrir, abiertas: () => abierta };
+  return { pedidos, abrir, abiertas: () => abierta, cerradas: () => cerradas };
 }
 
 const entrada = {
@@ -185,6 +188,7 @@ describe('[CC.40] dar de alta: la secuencia de la pantalla en una sola sesión',
     const r = await darDeAltaCobroCfdi(conSesion(s.abrir as never), preparada(), { encendida: true });
     expect(s.pedidos).toEqual(['ObtenConfiguracion', 'GetDatosCliente', 'rst+ObtenConfiguracion', 'DocNew']);
     expect(r).toEqual({ estado: 'alta', folio: '0000123', uuid: null });
+    expect(s.cerradas()).toBe(1);
   });
 
   it('el ensayo corre los tres turnos previos y NO manda DocNew', async () => {
