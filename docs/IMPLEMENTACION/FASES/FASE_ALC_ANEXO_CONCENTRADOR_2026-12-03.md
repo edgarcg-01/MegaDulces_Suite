@@ -536,6 +536,41 @@ pantallas que nadie usó con su papel.
 > calendario: **el día de la semana de una fecha se calcula, no se supone** —`date -d 2026-12-15 +%A`—,
 > igual que cualquier otra cifra que se publica.
 
+#### Cómo se recorre la pantalla (lo hace Edgar con la persona de la 08)
+
+> Decidido el 2026-12-11: el recorrido lo hace Edgar, no Claude. Esta lista es para los dos, y sirve
+> igual para las otras ocho sucursales cuando les toque.
+
+**Antes de abrirla — y esto no es un detalle:**
+
+- Se entra por `https://interno.megadulcessuite.com/comercial/alta-clientes`. **Por la IP la pantalla
+  sale en blanco sin un solo error** (GOTCHAS §93).
+- Con **su** usuario y en **su** equipo. No con el de Edgar: lo que se quiere saber es qué ve ella.
+- ⚠️ **Primero que capture un cliente de verdad.** Medido el 2026-12-11: su alcance es `{07, 08}`
+  —una regla de `identity.user_scopes`, que la limita **aunque cargue `superadmin`**— y ahí hay **69
+  ligadas, 16 canceladas y CERO pendientes**; las cuatro que están «por dar de alta» son de La Piedad y
+  Zamora, fuera de su alcance. Sin una solicitud viva la pantalla abre vacía y **el botón «Abrir la
+  escritura a Kepler» no aparece en ningún lado** — que es exactamente lo único que nunca se ha apretado.
+
+**Qué mirar, en este orden:**
+
+| | Qué | Qué sería una falla |
+|---|---|---|
+| 1 | **Lo primero que ve al entrar.** Abre en «Pendientes» | que su primer acto sea cambiar de pestaña |
+| 2 | **Los seis contadores** (Pendientes, Crédito por aprobar, Por dar de alta, Ligadas, Canceladas, Todas) | que un número no cuadre con las filas que muestra al abrirlo |
+| 3 | **Las tres cifras de arriba** | que una no se pueda abrir, o lleve a otras filas |
+| 4 | ⭐ **El botón «Abrir la escritura a Kepler»** | que no aparezca; que no diga en qué sucursales falta; que el doble clic escriba dos veces |
+| 5 | **Cargando, vacío y error** se ven distintos (para el error, quitarle el wifi un segundo y recargar) | que los tres se vean igual, o que el error se vea como vacío |
+| 6 | **En su celular** | que la tabla no se apile, que haya que mover de lado, que el botón principal no se alcance con el pulgar |
+| 7 | **Claro y oscuro** | que algo se pierda contra el fondo |
+
+**Y se cierra con dos preguntas, que valen más que la lista:** *¿qué te sobra de esta pantalla?* y
+*¿qué buscaste y no encontraste?*
+
+⚠️ Lo medido el 2026-12-11 es el **contrato**, no la vista: las tres pantallas de alta tipan limpio y
+cumplen las 13 reglas, y el módulo no trae ninguna falla nueva (95 pantallas auditadas, 0 nuevas). Eso
+**no** sustituye a este recorrido.
+
 #### Cómo se revierte, si algo sale mal
 
 Apagar el renglón de la 08 en `commercial.kepler_push_switch` (`tipo='cliente'`): una fila, sin
