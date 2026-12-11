@@ -1,10 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   CargosSinContratoResponse, ConfirmarContratoCargoBody, ContratoCargoEscrito, ContratosCargoResponse, CrearContratoCargoBody,
   DocumentoContratoCargoBody, DocumentoContratoCargoUrl, EditarContratoCargoBody, MotivoContratoCargoBody, PasadaCargosDelBanco,
-  ResultadoPropuestaContratos,
+  ResultadoPropuestaContratos, CatalogoKeplerDeGasto, GuardarPlantillaKeplerBody, PlantillaKeplerDelContratoResponse,
 } from '@megadulces/contracts';
 import { ChargeContractsService } from './charge-contracts.service';
 
@@ -36,6 +36,27 @@ export class ChargeContractsController {
   @ApiOperation({ summary: '[PGP.213] Los cargos automáticos del banco que no sustenta un contrato confirmado (por omisión, este mes y el anterior), con su motivo. `total` e `importe_total` son del rango completo aunque la lista se tope (`has_more`).' })
   sinContrato(@Query('desde') desde?: string, @Query('hasta') hasta?: string, @Query('limit') limit?: string): Promise<CargosSinContratoResponse> {
     return this.svc.sinContrato({ desde, hasta, limit });
+  }
+
+  @Get('kepler-catalogo')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.216.1] El catálogo de gasto de Kepler de una sucursal (acreedores, conceptos con su cuenta, proyectos, departamentos), leído del ODS. Sin el ODS, medido: false.' })
+  catalogoKepler(@Query('sucursal') sucursal?: string): Promise<CatalogoKeplerDeGasto> {
+    return this.svc.catalogoKepler(sucursal);
+  }
+
+  @Get(':id/plantilla-kepler')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: '[PGP.216.1] Cómo se escribe en Kepler cada renglón del contrato: la plantilla que dice la historia de sus cargos (cuántas veces la usó Finanzas, las otras formas, los cargos que no se dejan leer y por qué) y la que confirmó Tesorería.' })
+  plantillaKepler(@Param('id') id: string): Promise<PlantillaKeplerDelContratoResponse> {
+    return this.svc.plantillaKepler(id);
+  }
+
+  @Put(':id/plantilla-kepler')
+  @RequirePermissions(Permission.FINANCE_CHARGE_CONTRACTS_GESTIONAR)
+  @ApiOperation({ summary: '[PGP.216.1] Tesorería confirma la plantilla de Kepler de UN renglón (propuesto o confirmado). Se niega en llano si falta algo o si una clave no está en el catálogo de Kepler de esa sucursal; sin el ODS no se guarda (503).' })
+  guardarPlantillaKepler(@Param('id') id: string, @Body() body: GuardarPlantillaKeplerBody, @Req() req: AuthedRequest): Promise<PlantillaKeplerDelContratoResponse> {
+    return this.svc.guardarPlantillaKepler(id, body, quien(req));
   }
 
   @Get(':id/documento')

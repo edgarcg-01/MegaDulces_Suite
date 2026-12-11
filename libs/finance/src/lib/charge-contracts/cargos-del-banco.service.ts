@@ -15,7 +15,9 @@ const ESPERA_MS = 60_000;
  * `bancos_movimientos` (`aviso-bancos.ts`); al aviso —y una vez al arrancar, porque `NOTIFY` no se guarda— corre una pasada
  * por tenant (`ChargeContractsService.pasada`): proponer lo nuevo que ve el banco (DCR1) → recalcular el interés de un
  * crédito un día antes (`[PGP.219]`) → programar el cargo de cada mes de lo confirmado (DCR5) → cerrar lo que el banco ya
- * cobró, por la liga de `[PGP.212]`. Todo es idempotente: dos avisos seguidos dan las mismas filas.
+ * cobró, por la liga de `[PGP.212]` → `[PGP.215]` proponer la nómina, provisionar sus viernes y cerrarlos con lo primero
+ * (lo que pagó el banco o el gasto de las sucursales, DCR12). Todo es idempotente: dos avisos seguidos dan las mismas filas.
+ * ⚠️ El gasto de nómina llega por el ODS, no por el banco: una provisión que lo espera se cierra en la siguiente carga.
  *
  * ── Junto a `[PGP.121]` ───────────────────────────────────────────────────────────────────────────
  * `PagosPorElBancoService` escucha el mismo canal y cierra por importe (±$1, ±3 días). No se pisan: lo que él cierra
@@ -71,7 +73,9 @@ export class CargosDelBancoService implements OnModuleInit, OnModuleDestroy {
         const p = r.propuesta;
         this.logger.log(`cargos del banco ${r.hoy}: ${p ? `${p.contratos} propuestas nuevas (${p.series} series, ${p.ya_citadas} ya citadas)` : 'proponer sin correr'}`
           + ` · ${r.recalculados ?? '—'} intereses recalculados · ${r.cargos ? `${r.cargos.generados} cargos programados, ${r.cargos.ya_estaban} ya estaban, ${r.cargos.omitidos.length} omitidos` : 'programar sin correr'}`
-          + ` · ${r.cerrados ?? '—'} cerrados, ${r.esperando ?? '—'} esperando al banco`);
+          + ` · ${r.cerrados ?? '—'} cerrados, ${r.esperando ?? '—'} esperando al banco`
+          + (r.nomina ? ` · nómina: ${r.nomina.propuestas ?? '—'} propuestas, ${r.nomina.provisionadas ?? '—'} provisionadas, ${r.nomina.pagadas ?? '—'} pagadas por el banco,`
+            + ` ${r.nomina.cubiertas ?? '—'} cubiertas por el gasto, ${r.nomina.vencidas ?? '—'} vencidas` : ''));
         for (const f of r.fallas) this.logger.error(`cargos del banco (tenant ${tenantId}): ${f}`);
       } catch (e: unknown) {
         this.logger.error(`cargos del banco (tenant ${tenantId}): la pasada falló: ${(e as Error)?.message}`);

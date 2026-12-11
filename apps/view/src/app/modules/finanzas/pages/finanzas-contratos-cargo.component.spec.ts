@@ -9,6 +9,7 @@ import type { CargosSinContratoResponse, ContratoCargo, ContratosCargoResponse }
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { todayMx } from '../../../core/utils/mx-date';
+import { fechaCortaMx } from '@megadulces/contracts/finance/cfdi-factura';
 import { ContratoCargoDetalleComponent } from '../components/contrato-cargo-detalle.component';
 import { FinanzasContratosCargoComponent } from './finanzas-contratos-cargo.component';
 
@@ -71,6 +72,10 @@ const SOLO_VER = [Permission.FINANCE_PAYMENTS_VER];
 
 const esLista = (r: { method: string; url: string }) => r.method === 'GET' && /\/finance\/charge-contracts$/.test(r.url);
 const esSin = (r: { method: string; url: string }) => r.method === 'GET' && r.url.endsWith('/finance/charge-contracts/sin-contrato');
+/** `[PGP.216.1]` Al abrir un contrato, su sección de Kepler pide la plantilla: eso es de su propia prueba
+ *  (`contrato-cargo-kepler.component.spec.ts`), no de ésta. Lo demás tiene que quedar atendido. */
+const esPlantilla = (r: { method: string; url: string }) => r.method === 'GET' && r.url.endsWith('/plantilla-kepler');
+function verificar(http: HttpTestingController): void { http.match(esPlantilla); http.verify(); }
 
 function montar(llaves: string[], o: { sin?: CargosSinContratoResponse | 'falla' } = {}) {
   TestBed.configureTestingModule({
@@ -103,7 +108,7 @@ function servir(http: HttpTestingController, sin: CargosSinContratoResponse | 'f
 }
 
 describe('[PGP.214] Contratos de cargos del banco — la lista', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => verificar(TestBed.inject(HttpTestingController)));
 
   it('abre con el faltante del mes y las propuestas; las de MÁS dinero al mes primero', () => {
     const { c, texto } = montar(GESTION);
@@ -182,7 +187,7 @@ describe('[PGP.214] Contratos de cargos del banco — la lista', () => {
 });
 
 describe('[PGP.214] Contratos de cargos del banco — confirmar, rechazar, terminar', () => {
-  afterEach(() => TestBed.inject(HttpTestingController).verify());
+  afterEach(() => verificar(TestBed.inject(HttpTestingController)));
 
   it('⛔ una propuesta con lo que le falta NO se puede confirmar (el botón se apaga y dice qué falta)', () => {
     const { c, fixture, boton, texto } = montar(GESTION);
@@ -190,6 +195,24 @@ describe('[PGP.214] Contratos de cargos del banco — confirmar, rechazar, termi
     fixture.detectChanges();
     expect(boton('Confirmar contrato')!.disabled).toBe(true);
     expect(texto()).toMatch(/Le falta para confirmarse.*Falta decir qué es/);
+  });
+
+  it('[PGP.216.1] por clasificar: ofrece lo que dice Kepler junto a «Qué es», y usarlo lo pone (y ya no se ofrece)', () => {
+    const { c, fixture, http, boton, texto, detalle } = montar(GESTION);
+    c.abrir(P1);
+    fixture.detectChanges();
+    expect(boton(/^Usar «/)).toBeUndefined();
+    http.expectOne((r) => r.url.endsWith('/finance/charge-contracts/p1/plantilla-kepler')).flush({
+      contrato_id: 'p1', medido: true, motivo: null, desde: '2025-12-09', hasta: '2026-12-09', renglones: [], cargos_sin_renglon: 0,
+      tipo_sugerido: { tipo: 'arrendamiento', porque: 'arrendamiento vehicular, cuenta 602-001' },
+      nombres: { acreedores: {}, conceptos: {}, proyectos: {}, departamentos: {} },
+    });
+    fixture.detectChanges();
+    expect(texto()).toContain('Arrendamiento vehicular, cuenta 602-001.');
+    boton('Usar «Arrendamiento»')!.click();
+    fixture.detectChanges();
+    expect(detalle()!.borrador().tipo).toBe('arrendamiento');
+    expect(boton(/^Usar «/)).toBeUndefined();
   });
 
   it('sin correcciones, confirmar es UN POST con cuerpo vacío; el doble clic no confirma dos veces', () => {
@@ -279,6 +302,68 @@ describe('[PGP.214] Contratos de cargos del banco — confirmar, rechazar, termi
     expect(peek.sucio()).toBe(true);
   });
 
+  it('⛔ subir el PDF NO guarda lo tecleado: después de subirlo, el cajón sigue preguntando antes de cerrar', () => {
+    const { c, fixture, http, detalle } = montar(GESTION);
+    c.abrir(P2);
+    fixture.detectChanges();
+    detalle()!.poner('referencia', 'CTO-1');
+    fixture.detectChanges();
+    const conPdf = { ...P2, documento: { nombre: 'contrato.pdf' } };
+    detalle()!.escrito.emit({ contrato: conPdf, resumen: 'PDF guardado', detalle: 'contrato.pdf', tono: 'success' });
+    servir(http, SIN, { ...LISTA, contratos: LISTA.contratos.map((x) => (x.id === 'p2' ? conPdf : x)) });
+    fixture.detectChanges();
+    expect(detalle()!.borrador().referencia).toBe('CTO-1');
+    expect(c.sucio()).toBe(true);
+  });
+
+  it('guardar la corrección la vuelve la base: ya no queda nada «sin guardar» que preguntar', () => {
+    const { c, fixture, http, boton, detalle } = montar(GESTION);
+    c.abrir(P2);
+    fixture.detectChanges();
+    detalle()!.poner('acreedor', 'BANCO X SA');
+    fixture.detectChanges();
+    expect(c.sucio()).toBe(true);
+    boton('Guardar sin confirmar')!.click();
+    const corregido = { ...P2, acreedor: 'BANCO X SA' };
+    http.expectOne((r) => r.method === 'PATCH' && r.url.endsWith('/finance/charge-contracts/p2')).flush({ contrato: corregido });
+    servir(http, SIN, { ...LISTA, contratos: LISTA.contratos.map((x) => (x.id === 'p2' ? corregido : x)) });
+    fixture.detectChanges();
+    expect(detalle()!.borrador().acreedor).toBe('BANCO X SA');
+    expect(detalle()!.sucio()).toBe(false);
+    expect(c.sucio()).toBe(false);
+  });
+
+  it('lo que pasa al confirmar depende del contrato: el semanal provisiona, el que ya está en Kepler no programa nada', () => {
+    const { c, fixture, texto, detalle } = montar(GESTION);
+    c.abrir(P2);
+    fixture.detectChanges();
+    expect(texto()).toContain('su cargo de este mes y el del siguiente entran al Calendario');
+    detalle()!.poner('kepler_acreedor', 'GS012');
+    fixture.detectChanges();
+    expect(texto()).toContain('Al confirmarlo no se programa ningún cargo');
+    expect(texto()).toContain('Con él, el cargo del mes no se programa');
+    detalle()!.poner('cadencia', 'semanal');
+    detalle()!.poner('dia_desde', 5);
+    fixture.detectChanges();
+    // Las fechas se cuentan aquí, aparte de la regla: el viernes de esta semana si no ha pasado, y el de la siguiente.
+    const d = new Date(`${HOY}T12:00:00Z`);
+    const dow = d.getUTCDay() || 7;
+    const viernes = (k: number) => fechaCortaMx(new Date(d.getTime() + (5 - dow + 7 * k) * 86_400_000).toISOString().slice(0, 10));
+    expect(texto()).toContain(dow <= 5 ? `la provisión del ${viernes(0)} y la del ${viernes(1)} entran al Calendario` : `la provisión del ${viernes(1)} entra al Calendario`);
+    expect(texto()).toContain('Con él, la semana cuyo gasto ya está en Kepler no se provisiona.');
+  });
+
+  it('⛔ [negativa] con un día de pago que no es de la semana, no promete fechas', () => {
+    const { c, fixture, texto, detalle } = montar(GESTION);
+    c.abrir(P2);
+    fixture.detectChanges();
+    detalle()!.poner('cadencia', 'semanal');
+    detalle()!.poner('dia_desde', 15);
+    fixture.detectChanges();
+    expect(texto()).toContain('cada semana su provisión entra al Calendario antes del día de pago');
+    expect(texto()).not.toContain('la provisión del');
+  });
+
   it('⛔ la fecha del selector conserva su identidad al teclear otra cosa (un Date nuevo por ciclo = NG0103)', () => {
     // Medido 2026-11-29 en el navegador: con `[ngModel]="aFecha(...)"` cada ciclo entregaba un Date nuevo, el datepicker
     // lo reescribía y pedía otro ciclo — «Algo falló en esta pantalla» al abrir el detalle y en cada tecla.
@@ -316,6 +401,6 @@ describe('[PGP.214] la liga desde otra pantalla', () => {
     expect(c.vista()).toBe('vig');
     expect(c.abiertoContrato()?.id).toBe('v1');
     expect((harness.routeNativeElement?.textContent ?? '').replace(/\s+/g, ' ')).toMatch(/Próximo cargo el .*Verlo en el Calendario/);
-    http.verify();
+    verificar(http);
   });
 });

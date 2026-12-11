@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, untracked,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
@@ -12,13 +14,14 @@ import { DatePickerModule } from 'primeng/datepicker';
 import { TextareaModule } from 'primeng/textarea';
 import { TagModule } from 'primeng/tag';
 import {
-  NOMBRE_TIPO_CONTRATO_CARGO, importeDelPeriodo, periodoDe, proximoCargo, sePuedeEditar, sePuedeSubirDocumento,
+  NOMBRE_TIPO_CONTRATO_CARGO, importeDelPeriodo, periodoDe, provisionesPorProgramar, proximoCargo, sePuedeEditar, sePuedeSubirDocumento,
   type ContratoCargo, type ContratoCargoEscrito, type PaymentOriginAccount,
 } from '@megadulces/contracts';
 import { fechaCortaMx } from '@megadulces/contracts/finance/cfdi-factura';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { money } from '../../../shared/util/money.util';
 import { ContratosCargoService } from '../contratos-cargo.service';
+import { ContratoCargoKeplerComponent, type TipoSugeridoKepler } from './contrato-cargo-kepler.component';
 import {
   CONCEPTOS_ELEGIBLES, NOMBRE_CONCEPTO, NOMBRE_ESTADO, NOMBRE_REGLA, REGLAS_ELEGIBLES, SUCURSALES_ELEGIBLES, TIPOS_ELEGIBLES, aFecha,
   borradorDe, cuerpoDeAlta, cuerpoDeEdicion, deFecha, estaSucio, leerTablaPegada, pideDocumento, problemasDelBorrador, renglonNuevo,
@@ -50,7 +53,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
 @Component({
   selector: 'app-contrato-cargo-detalle',
   standalone: true,
-  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, InputNumberModule, SelectModule, DatePickerModule, TextareaModule, TagModule, SucursalPipe],
+  imports: [RouterLink, FormsModule, ButtonModule, InputTextModule, InputNumberModule, SelectModule, DatePickerModule, TextareaModule, TagModule, SucursalPipe, ContratoCargoKeplerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let c = contrato();
@@ -79,7 +82,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
             <p class="cd-proximo">Próximo cargo el {{ fecha(p) }}, {{ textoImporte() }}.
               <a routerLink="/finanzas/calendario-pagos" [queryParams]="{ vista: 'dia', fecha: p }">Verlo en el Calendario</a></p>
           } @else {
-            <p class="cd-meta">Sin próximo cargo mensual: {{ c.cadencia === 'semanal' ? 'la nómina semanal se programa aparte' : 'el contrato termina antes' }}.</p>
+            <p class="cd-meta">Sin próximo cargo: el contrato termina antes.</p>
           }
         }
       </section>
@@ -108,8 +111,14 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
         <div class="cd-grid">
           <label class="cd-campo"><span>Qué es</span>
             <p-select [options]="tipos" optionLabel="label" optionValue="value" [ngModel]="b.tipo === 'por_clasificar' ? null : b.tipo"
-                      (ngModelChange)="poner('tipo', $event)" placeholder="Elige: arrendamiento, crédito…" appendTo="body" [fluid]="true" ariaLabel="Qué es" />
+                      (ngModelChange)="poner('tipo', $event)" placeholder="Elige: arrendamiento, crédito…" appendTo="body" [fluid]="true" ariaLabel="Qué es" inputId="cd-tipo" />
           </label>
+          @if (c && b.tipo === 'por_clasificar' && tipoKepler(); as s) {
+            <div class="cd-campo"><span>Según Kepler</span>
+              <p class="cd-valor">{{ conMayuscula(s.porque) }}.</p>
+              <button pButton type="button" class="p-button-sm p-button-text p-button-secondary cd-usar" (click)="usarTipoKepler(s.tipo)">Usar «{{ nombreTipo(s.tipo) }}»</button>
+            </div>
+          }
           <label class="cd-campo"><span>Acreedor (quién cobra)</span>
             <input pInputText [ngModel]="b.acreedor" (ngModelChange)="poner('acreedor', $event)" maxlength="200" autocomplete="off" />
           </label>
@@ -137,9 +146,10 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
               <p-datepicker [inputStyle]="alDedo" [ngModel]="finFecha()" (ngModelChange)="poner('fin', aTexto($event))" dateFormat="dd/mm/yy" appendTo="body" [showClear]="true" [fluid]="true" placeholder="abierto" ariaLabel="Vigente hasta (vacío = sin fin)" />
             </div>
           </div>
-          <label class="cd-campo"><span>Acreedor en Kepler <em>(si existe)</em></span>
-            <input pInputText [ngModel]="b.kepler_acreedor" (ngModelChange)="poner('kepler_acreedor', $event)" maxlength="20" autocomplete="off" spellcheck="false" placeholder="GS012" />
-          </label>
+          <div class="cd-campo"><label for="cd-kacr">Deuda ya capturada en Kepler: acreedor <em>(opcional)</em></label>
+            <input pInputText id="cd-kacr" aria-describedby="cd-kacr-ayuda" [ngModel]="b.kepler_acreedor" (ngModelChange)="poner('kepler_acreedor', $event)" maxlength="20" autocomplete="off" spellcheck="false" placeholder="GS012" />
+            <em id="cd-kacr-ayuda">{{ b.cadencia === 'semanal' ? 'Con él, la semana cuyo gasto ya está en Kepler no se provisiona.' : 'Con él, el cargo del mes no se programa: el Calendario ya trae su documento de Kepler.' }}</em>
+          </div>
           <label class="cd-campo"><span>Sucursal del gasto <em>(opcional)</em></span>
             <p-select [options]="sucursales" optionLabel="label" optionValue="value" [ngModel]="b.sucursal" (ngModelChange)="poner('sucursal', $event)"
                       [showClear]="true" placeholder="Sin sucursal" appendTo="body" [fluid]="true" ariaLabel="Sucursal del gasto" />
@@ -156,7 +166,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
           <div><dt>Cuenta de cargo</dt><dd>{{ c.cuenta.banco }} {{ c.cuenta.etiqueta }}</dd></div>
           <div><dt>Días en que cobra</dt><dd>{{ dias(c) }}</dd></div>
           <div><dt>Vigencia</dt><dd>{{ c.inicio ? fecha(c.inicio) : 'sin inicio' }} – {{ c.fin ? fecha(c.fin) : 'abierto' }}</dd></div>
-          @if (c.kepler_acreedor) { <div><dt>Acreedor en Kepler</dt><dd class="cd-mono">{{ c.kepler_acreedor }}</dd></div> }
+          @if (c.kepler_acreedor) { <div><dt>Deuda capturada en Kepler (acreedor)</dt><dd class="cd-mono">{{ c.kepler_acreedor }}</dd></div> }
           @if (c.sucursal) { <div><dt>Sucursal del gasto</dt><dd>{{ c.sucursal | sucursal }}</dd></div> }
           @if (c.notas) { <div class="cd-ancho"><dt>Notas</dt><dd>{{ c.notas }}</dd></div> }
         </dl>
@@ -183,8 +193,8 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
                   <p-inputnumber [inputStyle]="alDedo" [ngModel]="r.importe_fijo" (ngModelChange)="ponerRenglon(i, 'importe_fijo', $event)" mode="currency" currency="MXN" locale="es-MX" [min]="0" [fluid]="true" [ariaLabel]="'Importe del concepto ' + (i + 1)" />
                 </label>
               }
-              <label class="cd-campo"><span>Cargos al mes</span>
-                <p-inputnumber [inputStyle]="alDedo" [ngModel]="r.cargos_por_periodo" (ngModelChange)="ponerRenglon(i, 'cargos_por_periodo', $event || 1)" [min]="1" [max]="31" [useGrouping]="false" [fluid]="true" [ariaLabel]="'Cargos al mes del concepto ' + (i + 1)" />
+              <label class="cd-campo"><span>{{ porPeriodo() }}</span>
+                <p-inputnumber [inputStyle]="alDedo" [ngModel]="r.cargos_por_periodo" (ngModelChange)="ponerRenglon(i, 'cargos_por_periodo', $event || 1)" [min]="1" [max]="31" [useGrouping]="false" [fluid]="true" [ariaLabel]="porPeriodo() + ' del concepto ' + (i + 1)" />
               </label>
               @if (r.concepto === 'interes') {
                 <label class="cd-campo"><span>Tasa: referencia <em>(si es variable)</em></span>
@@ -241,6 +251,8 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
           </label>
         }
       </section>
+      <app-contrato-cargo-kepler [contrato]="c" [puedeGestionar]="puedeGestionar()" [hoy]="hoy()"
+                                 (tipoSugerido)="tipoKepler.set($event)" (sucioCambio)="plantillaSucia.set($event)" />
     }
 
     @if (puedeGestionar()) {
@@ -252,7 +264,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
         </footer>
       } @else if (c.estado === 'propuesto') {
         <footer class="cd-pie">
-          <p class="cd-meta">Al confirmarlo, su cargo de este mes y el del siguiente entran al Calendario programados, sin firma: la firma es la tuya, aquí.</p>
+          <p class="cd-meta">{{ alConfirmar() }}</p>
           <div class="cd-botones">
             <button pButton type="button" class="p-button-sm p-button-text" [disabled]="enviando() || !sucio() || faltanParaGuardar().length > 0" (click)="guardar()">Guardar sin confirmar</button>
             <button pButton type="button" class="p-button-sm" [disabled]="enviando() || faltan().length > 0" (click)="confirmar()">Confirmar contrato</button>
@@ -317,6 +329,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
     .cd-campo em { font-style: normal; color: var(--c-text-3); }
     .cd-campo input, .cd-campo textarea { width: 100%; font-size: var(--fs-sm); }
     .cd-valor { margin: 0; font-size: var(--fs-sm); color: var(--c-text-1); }
+    .cd-usar { align-self: flex-start; }
     .cd-dias-in { display: flex; align-items: center; gap: var(--sp-2); }
     .cd-dias-in > * { flex: 1 1 0; min-width: 0; }
     .cd-dias-in > span { flex: 0 0 auto; font-size: var(--fs-xs); }
@@ -334,7 +347,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
     .cd-peligro { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--c-divider); display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
     .cd-peligro .cd-campo, .cd-peligro .cd-botones { align-self: stretch; }
     @media (pointer: coarse) {
-      .cd-botones button, .cd-peligro > button, .cd-agregar, .cd-pdf button, .cd-subir .p-button { min-height: 44px; }
+      .cd-botones button, .cd-peligro > button, .cd-agregar, .cd-pdf button, .cd-subir .p-button, .cd-usar { min-height: 44px; }
       /* Los campos al dedo: medidos en 38 px en Fold y celular (2026-11-29). El input de p-inputnumber y p-datepicker
          vive dentro de PrimeNG y recibe la altura por [inputStyle]="alDedo", sin ::ng-deep; p-select es su propio host. */
       .cd-campo input[pInputText],
@@ -345,6 +358,8 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
 export class ContratoCargoDetalleComponent {
   private readonly api = inject(ContratosCargoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   /** El contrato abierto; `null` = dar de alta uno nuevo. */
   readonly contrato = input<ContratoCargo | null>(null);
@@ -373,6 +388,9 @@ export class ContratoCargoDetalleComponent {
   readonly enviando = signal(false);
   readonly abriendo = signal(false);
   readonly cerrando = signal<'rechazar' | 'terminar' | null>(null);
+  /** `[PGP.216.1]` Qué es el contrato según Kepler (lo dice la sección de la plantilla), y si esa sección tiene cambios sin confirmar. */
+  readonly tipoKepler = signal<TipoSugeridoKepler | null>(null);
+  readonly plantillaSucia = signal(false);
   readonly motivo = signal('');
   readonly finTerminar = signal<string | null>(null);
   /**
@@ -407,15 +425,38 @@ export class ContratoCargoDetalleComponent {
     ])];
   });
   readonly proximo = computed(() => { const c = this.contrato(); return c ? proximoCargo(c, this.hoy()) : null; });
+  /** `[PGP.215]` El rótulo de «cuántas veces cobra»: la nómina cobra por semana, lo demás al mes. */
+  readonly porPeriodo = computed(() => (this.borrador().cadencia === 'semanal' ? 'Cargos por semana' : 'Cargos al mes'));
   readonly textoImporte = computed(() => {
     const c = this.contrato();
     const b = this.borrador();
     const p = this.proximo() ?? this.hoy();
-    const i = importeDelPeriodo({ renglones: b.renglones, evidencia: c?.evidencia ?? [] }, periodoDe(p));
+    // [PGP.215] La nómina es semanal: «al mes» cuenta sus viernes del mes (4 o 5), no un solo cargo.
+    const i = importeDelPeriodo({ renglones: b.renglones, evidencia: c?.evidencia ?? [], cadencia: b.cadencia, dia_desde: b.dia_desde ?? undefined }, periodoDe(p));
     const partes = [`${i.estimado ? '≈ ' : ''}${money(i.importe)} al mes`];
+    if (b.cadencia === 'semanal') partes.push('se provisiona cada semana');
     if (i.estimado) partes.push('estimado');
     if (i.sin_dato) partes.push(`${i.sin_dato} ${i.sin_dato === 1 ? 'concepto' : 'conceptos'} sin importe`);
     return partes.join(' · ');
+  });
+  /**
+   * Lo que pasa al confirmar, según el contrato como va (confirmar guarda primero lo corregido). Contrastado con el
+   * servidor el 2026-12-09: el semanal provisiona su día de pago de esta semana, si no ha pasado, y el de la siguiente,
+   * autorizados por el contrato (`programarProvisionesDeNomina`, con la MISMA regla `provisionesPorProgramar`); el
+   * mensual con acreedor de Kepler no programa nada (`generarCargosDelMes`).
+   */
+  readonly alConfirmar = computed(() => {
+    const b = this.borrador();
+    if (b.cadencia === 'semanal') {
+      const hoy = this.hoy();
+      const dias = provisionesPorProgramar(hoy, Number(b.dia_desde))
+        .map((p) => p.fecha).filter((f) => (!b.inicio || f >= b.inicio) && (!b.fin || f <= b.fin));
+      if (dias.length > 1) return `Al confirmarlo, la provisión del ${fechaCortaMx(dias[0])} y la del ${fechaCortaMx(dias[1])} entran al Calendario, ya autorizadas: la firma es la tuya, aquí.`;
+      if (dias.length === 1) return `Al confirmarlo, la provisión del ${fechaCortaMx(dias[0])} entra al Calendario, ya autorizada: la firma es la tuya, aquí.`;
+      return 'Al confirmarlo, cada semana su provisión entra al Calendario antes del día de pago, ya autorizada: la firma es la tuya, aquí.';
+    }
+    if (b.kepler_acreedor?.trim()) return 'Al confirmarlo no se programa ningún cargo: el Calendario ya trae su documento de Kepler.';
+    return 'Al confirmarlo, su cargo de este mes y el del siguiente entran al Calendario programados, sin firma: la firma es la tuya, aquí.';
   });
   readonly opcionesCuenta = computed(() => this.cuentas().map((a) => ({ label: `${a.bank} ${a.alias || a.account_label}`, value: a.id })));
 
@@ -428,6 +469,7 @@ export class ContratoCargoDetalleComponent {
       const id = c?.id ?? null;
       untracked(() => {
         if (id === abierto && id !== null && this.sucio()) return;
+        if (id !== abierto) { this.tipoKepler.set(null); this.plantillaSucia.set(false); }
         abierto = id;
         const b = c ? borradorDe(c) : pre ?? borradorDe0();
         this.original.set(b);
@@ -439,8 +481,15 @@ export class ContratoCargoDetalleComponent {
         this.finTerminar.set(this.hoy());
       });
     });
-    effect(() => this.sucioCambio.emit(this.sucio()));
+    effect(() => this.sucioCambio.emit(this.sucio() || this.plantillaSucia()));
   }
+
+  /** «Usar» lo que dice Kepler: el botón desaparece al elegirlo, así que el foco vuelve a «Qué es». */
+  usarTipoKepler(t: TipoSugeridoKepler['tipo']): void {
+    this.poner('tipo', t);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('#cd-tipo')?.focus(), { injector: this.injector });
+  }
+  conMayuscula(t: string): string { return t ? t[0].toUpperCase() + t.slice(1) : t; }
 
   poner<K extends keyof BorradorContrato>(k: K, v: BorradorContrato[K]): void {
     this.borrador.update((b) => ({ ...b, [k]: v }));
@@ -490,7 +539,11 @@ export class ContratoCargoDetalleComponent {
     let guardado = false;
     const corregir: Observable<ContratoCargoEscrito | null> = this.sucio() ? this.api.editar(c.id, cuerpoDeEdicion(this.original(), this.borrador())) : of(null);
     corregir.pipe(
-      switchMap((r) => { guardado = r !== null; return this.api.confirmar(c.id, {}); }),
+      switchMap((r) => {
+        // Lo corregido ya quedó guardado: es la base, aunque confirmar falle después.
+        if (r) { guardado = true; this.nuevaBase(r.contrato); }
+        return this.api.confirmar(c.id, {});
+      }),
       takeUntilDestroyed(this.destroyRef),
     ).subscribe({
       next: (r) => this.terminado(this.resumenConfirmar(r), true),
@@ -578,9 +631,21 @@ export class ContratoCargoDetalleComponent {
     return { contrato: r.contrato, resumen: 'Contrato confirmado', detalle: partes.join(' '), tono: mios.length && !generados ? 'warn' : 'success' };
   }
 
+  /**
+   * Lo que devolvió el servidor pasa a ser la base: ya no hay nada sin guardar. Sin esto el borrador seguía «sucio»
+   * contra el original viejo, y la página lo apagaba a la fuerza después de CUALQUIER escritura (también al subir el
+   * PDF, que no guarda lo tecleado): el cajón se cerraba sin preguntar y se perdía la corrección (auditoría 2026-12-09).
+   */
+  private nuevaBase(c: ContratoCargo): void {
+    const b = borradorDe(c);
+    this.original.set(b);
+    this.borrador.set(structuredClone(b));
+    this.pegado.set({});
+    this.erroresTabla.set({});
+  }
   private terminado(e: ContratoEscrito, limpiar: boolean): void {
     this.enviando.set(false);
-    if (limpiar) { this.cerrando.set(null); this.motivo.set(''); }
+    if (limpiar) { this.cerrando.set(null); this.motivo.set(''); if (e.contrato) this.nuevaBase(e.contrato); }
     this.escrito.emit(e);
   }
   private fallo(resumen: string, e: HttpErrorResponse | null): void {
@@ -597,7 +662,7 @@ export class ContratoCargoDetalleComponent {
   nombreEstado(c: ContratoCargo): string { return NOMBRE_ESTADO[c.estado]; }
   severidadEstado(c: ContratoCargo): 'success' | 'warn' | 'secondary' { return c.estado === 'confirmado' ? 'success' : c.estado === 'propuesto' ? 'warn' : 'secondary'; }
   textoRegla(r: RenglonBorrador): string {
-    const veces = r.cargos_por_periodo > 1 ? ` × ${r.cargos_por_periodo} al mes` : '';
+    const veces = r.cargos_por_periodo > 1 ? ` × ${r.cargos_por_periodo} ${this.borrador().cadencia === 'semanal' ? 'por semana' : 'al mes'}` : '';
     if (r.regla_importe === 'fijo') return `${r.importe_fijo !== null ? money(r.importe_fijo) : 'sin importe'}${veces}`;
     return `${NOMBRE_REGLA[r.regla_importe]}${veces}`;
   }

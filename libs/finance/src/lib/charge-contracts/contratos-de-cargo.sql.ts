@@ -1,13 +1,14 @@
 import type { Knex } from 'knex';
 import {
-  agruparPropuestas, problemasDeEncabezado, problemasDeRenglon, problemasParaConfirmar, sePuedeEditar, sePuedeSubirDocumento,
-  transicionPermitida,
+  DIA_DE_NOMINA, agruparPropuestas, estimarProvision, pagaNominaCadaViernes, problemasDeEncabezado, problemasDeRenglon, problemasParaConfirmar,
+  sePuedeEditar, sePuedeSubirDocumento, serieDeNomina, sumarDias, transicionPermitida, viernesCerrados,
   type CadenciaContratoCargo, type CargoSinContrato, type CargosSinContratoResponse, type ConceptoRenglonCargo, type ContratoCargo,
   type EditarContratoCargoBody, type EstadoContratoCargo, type EvidenciaDeSerie, type FilaTablaContratoCargo,
   type MotivoCargoAutomatico, type OrigenContratoCargo, type ReglaImporteCargo, type RenglonContratoCargo, type SerieParaProponer,
   type TipoContratoCargo,
 } from '@megadulces/contracts';
 import { VISTA_DE_CARGOS } from '../payment-calendar/suficiencia-de-cuentas.query';
+import { acreedorDeNomina, leerNominaDelBanco, nominaPorCuenta } from './provision-de-nomina.sql';
 
 /**
  * `[PGP.210]` C1 — **Escribir y leer el contrato de un cargo del banco** (anexo CR §3.1–§3.2, DCR1/DCR2). Los caminos que
@@ -16,6 +17,9 @@ import { VISTA_DE_CARGOS } from '../payment-calendar/suficiencia-de-cuentas.quer
  *  · `proponerDesdeLaHistoria` — el sistema propone (DCR1): cada serie vigente de `[PGP.209]` que ningún renglón cita
  *    se vuelve un contrato `propuesto` (el crédito agrupa sus conceptos por su número). Idempotente: correrla dos veces
  *    no propone dos veces (y una propuesta rechazada no se vuelve a proponer: su renglón sigue citando la serie).
+ *  · `proponerNominaDesdeElBanco` — `[PGP.215]` la nómina (§3.2: «para la nómina, el patrón del viernes»): cada cuenta
+ *    que pagó nómina los 4 de los últimos 4 viernes cerrados se vuelve un contrato semanal `propuesto`, con su renglón
+ *    «estimado» que cita la serie `nomina|<cuenta>` (así una propuesta rechazada no se vuelve a proponer).
  *  · `crearContrato` — una persona da de alta un contrato que el detector no ve (la línea de crédito de BBVA, uno
  *    nuevo). Nace `propuesto`, como todos: confirmar es otro acto.
  *  · `confirmarContrato` — Tesorería confirma (y corrige lo que haga falta); se niega con lo que falta, en llano.
@@ -79,6 +83,53 @@ export async function proponerDesdeLaHistoria(
     }
   }
   return { series: series.length, ya_citadas: series.length - nuevas.length, contratos, renglones };
+}
+
+export interface ResultadoPropuestaNomina {
+  /** Cuentas que pagaron nómina los 4 viernes cerrados. */
+  cuentas: number;
+  /** De ésas, las que ya cita un renglón (propuesto, confirmado, terminado o rechazado). */
+  ya_citadas: number;
+  contratos: number;
+  /** El acreedor de nómina de Kepler que llevan las propuestas; `null` si el catálogo no lo dice (el gasto no se mide). */
+  acreedor: string | null;
+}
+
+/**
+ * `[PGP.215]` El sistema propone la nómina de cada cuenta que la paga cada viernes (DCR1, DCR7). Las cuentas que pagan
+ * nómina de vez en cuando no se proponen: su estimación yerra de 90 % a 13,000 % (C0); si hace falta, Tesorería da de alta
+ * una a mano. Idempotente, con el mismo candado que `proponerDesdeLaHistoria`.
+ */
+export async function proponerNominaDesdeElBanco(trx: Knex.Transaction, tenantId: string, actor: string, hoy: string): Promise<ResultadoPropuestaNomina> {
+  await candado(trx, tenantId);
+  const cerrados = viernesCerrados(hoy);
+  const porCuenta = nominaPorCuenta(await leerNominaDelBanco(trx, tenantId, sumarDias(cerrados[cerrados.length - 1], -6), cerrados[0]));
+  const regulares = [...porCuenta].filter(([, n]) => pagaNominaCadaViernes(n.pagos, cerrados));
+  const citadas = new Set(((await trx('finance.charge_contract_lines')
+    .where({ tenant_id: tenantId }).whereLike('series_key', 'nomina|%').select('series_key')) as { series_key: string }[]).map((r) => r.series_key));
+  const nuevas = regulares.filter(([cuenta]) => !citadas.has(serieDeNomina(cuenta)));
+  const acreedor = nuevas.length ? await acreedorDeNomina(trx) : null;
+  for (const [cuenta, n] of nuevas) {
+    const estimado = estimarProvision(n.pagos, cerrados);
+    const importes = estimado.viernes.map((v) => v.importe);
+    const evidencia: EvidenciaDeSerie = {
+      series_key: serieDeNomina(cuenta), regla: 'variable_amount', meses: new Set(cerrados.map((v) => v.slice(0, 7))).size,
+      cargos: cerrados.length, primero: cerrados[cerrados.length - 1], ultimo: cerrados[0], importe_fijo: null,
+      ultimo_importe: estimado.viernes[0].importe, minimo: Math.min(...importes), maximo: Math.max(...importes), fechas: [...cerrados].reverse(),
+      porque: `pagó nómina los ${cerrados.length} viernes cerrados; cada viernes se provisiona su promedio (DCR7)`, promedio: estimado.importe,
+    };
+    const [c] = await trx('finance.charge_contracts').insert({
+      tenant_id: tenantId, kind: 'nomina', creditor_name: 'Nómina', charge_bank_account_id: cuenta, cadence: 'semanal',
+      day_from: DIA_DE_NOMINA, day_to: DIA_DE_NOMINA, starts_on: cerrados[cerrados.length - 1], status: 'propuesto', origin: 'historia',
+      kepler_creditor_code: acreedor, evidence: JSON.stringify([evidencia]), created_by: actor, updated_by: actor,
+    }).returning('id');
+    await trx('finance.charge_contract_lines').insert({
+      tenant_id: tenantId, contract_id: (c as { id: string }).id, concept: 'otro', description: 'Nómina del viernes', bank_concept_head: null,
+      amount_rule: 'estimado', fixed_amount: null, charges_per_period: 1, series_key: serieDeNomina(cuenta), sort_order: 1,
+      created_by: actor, updated_by: actor,
+    });
+  }
+  return { cuentas: regulares.length, ya_citadas: regulares.length - nuevas.length, contratos: nuevas.length, acreedor };
 }
 
 export interface RenglonNuevo {
