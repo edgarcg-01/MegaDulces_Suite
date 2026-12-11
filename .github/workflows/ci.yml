@@ -1279,6 +1279,7 @@ jobs:
                  libs/finance/src/lib/caos/caos-ingreso-recon.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/reglas.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/caja-de-ahorro-cuentas.libro-real.spec.ts \
+                 libs/finance/src/lib/cashbook/caja-de-ahorro-semana.libro-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/apertura-caja-chica.servicio-real.spec.ts \
                  libs/finance/src/lib/cashbook/cashbook-caos.carril.servicio-real.spec.ts \

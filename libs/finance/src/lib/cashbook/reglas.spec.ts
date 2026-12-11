@@ -1,9 +1,9 @@
 import { DineroInvalido, valorDePiezas, type AsientoPropuesto, type CuentaPropuesta, type PiezasTexto } from '@megadulces/contracts';
-import { identidadDeCaos, llaveDePiezaCaos, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
+import { identidadDeCaos, identidadDeSemanaDeAhorro, llaveDePiezaCaos, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
 import {
   CUENTAS_FIJAS, ReglaInvalida, apertura, chequeDepositado, chequeDevuelto, chequeRecibido, clasificarSuspenso, cobranzaRuta,
   cobroEnDolares, depositoEnBanco, entregaRuta, esSinRegla, faltante, gasto, movimientoCaos, otroIngreso, pagoDelCajon, regresoCustodiaAlCajon,
-  cambioDeMonedas, aCustodiaDesdeCajon,
+  cambioDeMonedas, aCustodiaDesdeCajon, semanaDeCajaDeAhorro,
   sobrante, type Contexto, type Propuesta, type ResultadoRegla,
 } from './reglas';
 
@@ -391,5 +391,72 @@ describe('[LE.2.11] E-29 · monedas por billetes con alguien de fuera', () => {
     const custodia = [sale, regresa, comision].flatMap((p) => p.asiento.lines).filter((l) => l.account.startsWith('CUSTODIA:'));
     expect(custodia).toHaveLength(3);
     expect(custodia.reduce((t, l) => t + BigInt(l.amount_minor), 0n)).toBe(0n);
+  });
+});
+
+describe('[CAH.1.2] la semana de caja de ahorro', () => {
+  const TESORERIA: Contexto = { actor: { kind: 'persona', user_id: 'u-tesoreria', employee_id: 'e-tesoreria' }, valueAt: '2026-06-19T12:00:00-06:00' };
+  const base = { empleado: '0123', nombre: 'Juana Pérez', semana: '2026-06-13', concepto: '056', centavos: '20000' };
+
+  it('mueve la cuenta de la persona contra el fondo, y cuadra', () => {
+    const p = semanaDeCajaDeAhorro(base, TESORERIA);
+    verificar(p);
+    expect(p.asiento.lines).toHaveLength(2);
+    expect(linea(p, 'AHORRO:0123').amount_minor).toBe('20000');
+    expect(linea(p, 'FONDO_CAJA_AHORRO').amount_minor).toBe('-20000');
+  });
+
+  it('el 057 va al PRÉSTAMO, no al ahorro: son dos cuentas distintas', () => {
+    const p = semanaDeCajaDeAhorro({ ...base, concepto: '057', centavos: '5000' }, TESORERIA);
+    verificar(p);
+    expect(linea(p, 'PRESTAMO_AHORRO:0123').amount_minor).toBe('5000');
+    expect(p.asiento.lines.some((l) => l.account === 'AHORRO:0123')).toBe(false);
+  });
+
+  it('declara las dos cuentas que la API tiene que abrir antes', () => {
+    const p = semanaDeCajaDeAhorro(base, TESORERIA);
+    expect(p.cuentas.map((c) => c.code).sort()).toEqual(['AHORRO:0123', 'FONDO_CAJA_AHORRO']);
+    expect(p.cuentas.find((c) => c.code === 'AHORRO:0123')?.allows_negative).toBe(false);
+    expect(p.cuentas.find((c) => c.code === 'FONDO_CAJA_AHORRO')?.allows_negative).toBe(true);
+  });
+
+  it('la llave del hecho es (persona, semana, concepto) — NO el recibo', () => {
+    const p = semanaDeCajaDeAhorro(base, TESORERIA);
+    expect(p.asiento.event_ref).toBe('cah:0123:2026-06-13:056');
+    expect(p.asiento.event_version).toBe(1);
+    expect(p.asiento.meta?.grano).toBe('0123|2026-06-13|056');
+  });
+
+  it('⛔ la huella CAMBIA con el importe: un monto corregido no puede pasar como «el mismo hecho»', () => {
+    const a = semanaDeCajaDeAhorro(base, TESORERIA).asiento;
+    const b = semanaDeCajaDeAhorro({ ...base, centavos: '30000' }, TESORERIA).asiento;
+    expect(a.event_ref).toBe(b.event_ref);
+    expect(a.event_hash).not.toBe(b.event_hash);
+    expect(a.event_hash).toBeTruthy();
+  });
+
+  it('⭐ la huella NO cambia con los documentos: que el ODS recargue el recibo no es un hecho nuevo', () => {
+    const a = semanaDeCajaDeAhorro({ ...base, documentos: ['doc-A'] }, TESORERIA).asiento;
+    const b = semanaDeCajaDeAhorro({ ...base, documentos: ['doc-A', 'doc-B'] }, TESORERIA).asiento;
+    expect(a.event_hash).toBe(b.event_hash);
+    expect(b.meta?.folio).toBe('doc-A,doc-B');
+  });
+
+  it('⚠️ el asiento NO fija business_date: la semana viaja en value_at (la jornada la pone el libro)', () => {
+    const p = semanaDeCajaDeAhorro(base, TESORERIA);
+    expect((p.asiento as unknown as Record<string, unknown>)['business_date']).toBeUndefined();
+    expect(p.asiento.value_at).toBe('2026-06-19T12:00:00-06:00');
+  });
+
+  it('rechaza con el nombre de la base lo que no es de caja de ahorro', () => {
+    expect(() => semanaDeCajaDeAhorro({ ...base, concepto: '001' }, TESORERIA)).toThrow(ReglaInvalida);
+    expect(() => semanaDeCajaDeAhorro({ ...base, semana: '13/06/2026' }, TESORERIA)).toThrow(ReglaInvalida);
+    expect(() => semanaDeCajaDeAhorro({ ...base, centavos: '0' }, TESORERIA)).toThrow(ReglaInvalida);
+    expect(() => semanaDeCajaDeAhorro({ ...base, centavos: '-20000' }, TESORERIA)).toThrow(ReglaInvalida);
+  });
+
+  it('la identidad se arma igual llamándola sola', () => {
+    expect(identidadDeSemanaDeAhorro({ empleado: '0123', semana: '2026-06-13', concepto: '056', centavos: '20000' }).event_ref)
+      .toBe(semanaDeCajaDeAhorro(base, TESORERIA).asiento.event_ref);
   });
 });

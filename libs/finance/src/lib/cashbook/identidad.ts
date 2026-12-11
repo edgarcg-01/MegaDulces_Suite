@@ -111,6 +111,29 @@ export function identidadDeCaos(m: MovimientoCaos): { event_ref: string; event_h
 }
 
 /** `event_ref` + `event_hash` de un cobro de Kepler (su `origen_ref`, el mismo que usa el libro viejo). */
+/**
+ * `[CAH.1.2]` **La identidad del descuento semanal de caja de ahorro.**
+ *
+ * El `event_ref` es *(persona, semana, concepto)* — NO el recibo. Medido en prod el 2026-12-11:
+ * el ODS trae el mismo recibo cargado dos veces bajo `guiddocument` distintos (471 grupos en
+ * nueve años), así que una llave por documento le cobraría doble a la gente. La semana es el
+ * **sábado** de la semana de calendario, porque los periodos del ODS se solapan.
+ *
+ * ⛔ El `event_hash` NO es decorativo. Sin él, `cashbook._post` compara `NULL` con `NULL`,
+ * concluye «es el mismo hecho» y **devuelve el asiento viejo en silencio**: un importe corregido
+ * se perdería sin un solo error. Con él, el libro responde `cashbook_evento_cambio` y obliga a
+ * reversar y versionar, que es lo que la ley 3 pide.
+ *
+ * Los documentos NO entran en la huella: que el ODS recargue el mismo recibo bajo otro
+ * `guiddocument` no cambia el hecho, y meterlos haría que una recarga pareciera un hecho nuevo.
+ */
+export function identidadDeSemanaDeAhorro(c: { empleado: string; semana: string; concepto: string; centavos: string }): { event_ref: string; event_hash: string } {
+  return {
+    event_ref: `cah:${c.empleado}:${c.semana}:${c.concepto}`,
+    event_hash: huella({ empleado: c.empleado, semana: c.semana, concepto: c.concepto, centavos: c.centavos }),
+  };
+}
+
 export function identidadDeCobroKepler(c: { origen_ref: string; monto: string; fecha: string; ruta: string }): { event_ref: string; event_hash: string } {
   return { event_ref: `kepler:${c.origen_ref}`, event_hash: huella({ monto: c.monto, fecha: c.fecha, ruta: c.ruta }) };
 }

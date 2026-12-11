@@ -76,6 +76,8 @@ export const EVENTOS_LIBRO = [
   'retiro_a_custodia', 'gasto', 'regreso_custodia', 'deposito_caja_caos', 'cambio',
   'envio_a_banco', 'deposito_banco', 'cobro_usd', 'cheque_recibido', 'cheque_depositado',
   'cheque_devuelto', 'otro_ingreso', 'faltante', 'sobrante', 'ajuste', 'apertura',
+  // [CAH.1.2] La semana de caja de ahorro: derivada del recibo, no capturada (D1).
+  'caja_ahorro_semana',
 ] as const;
 export type EventoLibro = (typeof EVENTOS_LIBRO)[number];
 
@@ -198,6 +200,25 @@ export const CUENTA = {
     code: `PRESTAMO_AHORRO:${parteDeCodigo(empleado)}`, name: `Préstamo caja de ahorro · ${nombre}`, class: 'por_rendir', currency: 'MXN',
     tracks_pieces: false, allows_negative: true, holder_kind: 'empleado', holder_ref: empleado,
     witness: 'recibo de nómina, concepto 057',
+  }),
+  /**
+   * `[CAH.1.2]` **El fondo de la caja de ahorro: la contrapartida de todo lo que se retiene.**
+   *
+   * El descuento semanal NO mueve efectivo: la empresa retiene de la nómina y queda debiéndole a
+   * la caja. Por eso el asiento es «la cuenta de la persona crece, el fondo baja», igual que
+   * `COBRANZA_KEPLER` hace con una ruta. Su saldo es el **negativo** de lo que el fondo debe a
+   * todos: por eso `allows_negative`.
+   *
+   * No es una cuenta fija sembrada por migración: se abre al usarse, como `EGRESO:`. Así no hay
+   * una fila esperando en prod por un acto que todavía no existe.
+   *
+   * Su testigo es la cuenta del pasivo en ContPAQi (`2140290000`), contra la que ya se cuadró el
+   * descuento (`[CAH.0.1b]`).
+   */
+  fondoDeCajaAhorro: (): CuentaPropuesta => ({
+    code: 'FONDO_CAJA_AHORRO', name: 'Fondo de la caja de ahorro', class: 'contrapartida', currency: 'MXN',
+    tracks_pieces: false, allows_negative: true, holder_kind: 'concepto', holder_ref: 'CAJA_DE_AHORRO',
+    witness: 'pasivo de caja de ahorro en ContPAQi (2140290000)',
   }),
   egreso: (concepto: string): CuentaPropuesta => ({
     code: `EGRESO:${parteDeCodigo(concepto)}`, name: `Egresos · ${concepto}`, class: 'contrapartida', currency: 'MXN',
