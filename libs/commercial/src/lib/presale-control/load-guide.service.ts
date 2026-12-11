@@ -33,6 +33,7 @@ import { htmlLiquidacion, pieLiquidacion, type LiquidationSnapshot } from './loa
 import {
   bloqueoSucursalesLiquidacion,
   completarGrupos,
+  entregableEnGuia,
   partesFolio,
   porSucursalLiquidacion,
   resumenLiquidacion,
@@ -427,7 +428,9 @@ export class LoadGuideService {
     await this.tk.run(async (trx) => {
       const r = await this.tomarParaEntrega(trx, orderId, userId, quien, 'entregado');
       if (!r) return; // ya estaba entregado por quien pregunta: reintento
-      if (r.order_status !== 'confirmed') {
+      // `[MCP.40]` `fulfilled` también se entrega aquí: la vendedora lo marcó «Entregado» en Pendientes
+      // estando ya cargado (antes del candado de `fulfill`). Es el mismo hecho; sin esto se quedaba atascado.
+      if (!entregableEnGuia(r.order_status)) {
         throw new ConflictException(`El pedido ${r.order_code} está ${r.order_status === 'cancelled' ? 'cancelado' : r.order_status}: no lo entregues, regrésalo a caja.`);
       }
       if (r.guide_status !== 'impresa') {
@@ -467,6 +470,11 @@ export class LoadGuideService {
       if (!r) return; // reintento de lo mismo
       if (r.guide_status !== 'impresa') {
         throw new ConflictException('Tu guía no se ha impreso todavía: si no lo vas a llevar, quítalo de la guía.');
+      }
+      // `[MCP.40]` Si ya se marcó «Entregado» (Pendientes), «no se pudo entregar» contradice ese hecho y lo
+      // soltaría para salir otro día: lo que falta es registrar la entrega.
+      if (r.order_status === 'fulfilled') {
+        throw new ConflictException(`El pedido ${r.order_code} ya se marcó entregado: registra la entrega con «Confirmar entrega».`);
       }
       const n = await trx('commercial.load_guide_orders')
         .where({ id: r.id, status: 'cargado' })

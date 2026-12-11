@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en código, sin soltar)
+- Lo encontró el canario de «Cobrar en Kepler»: el pedido ya cargado en su guía se marcó «Entregado» en Pendientes, y la guía dejó de aceptar su entrega («regrésalo a caja»): sólo se podía liquidar registrándolo como no entregado.
+- «Marcar entregado» y la entrega inmediata se niegan para un pedido que va en una guía («la entrega se registra en «Llevar»…») o que ya se entregó en ella, y dicen el folio de la guía.
+- El pedido que ya quedó «Entregado» se entrega en su guía con «Confirmar entrega» (si ya tiene su ticket ligado) y la guía se liquida; «No se pudo entregar» se niega para él.
+- Internal: `entregableEnGuia` en `presale-control.engine.ts` (5 pruebas); `fulfill` toma el candado del pedido antes del freno, el mismo que toma cargar en una guía (6 pruebas del freno, con mutantes). Sin migraciones ni llaves nuevas.
 ### Changed — Pagos › Contratos de cargos del banco: lo que ya cobra el banco se confirma sin el PDF (PGP.258 · 2026-12-11 · en código, sin soltar)
 - Pedido de Francisco, validado por Edgar (DCR14): un crédito, arrendamiento, seguro o FONACOT que la Suite propuso a partir de los cargos del banco se confirma aunque no esté su PDF, y su cargo del mes y el del siguiente entran al Calendario. Queda «Sin PDF» en el panel y en Vigentes hasta que se suba.
 - Un contrato dado de alta a mano de esos tipos sigue sin confirmarse sin su PDF, también en la base.

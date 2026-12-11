@@ -2280,17 +2280,55 @@ export class CommercialOrdersService {
     if (!UUID_REGEX.test(orderId))
       throw new BadRequestException('orderId inválido');
     const order = await this.tk.run(async (trx) => {
-      const o = await trx('commercial.orders').where({ id: orderId }).first();
+      // `[MCP.40]` Candado ANTES del freno de la guía: cargar en una guía toma el mismo candado
+      // (`LoadGuideService.cargar`). Sin él, un «Marcar entregado» que corre mientras se carga el
+      // pedido no ve el renglón de la guía y lo deja `fulfilled` y cargado a la vez.
+      const o = await trx('commercial.orders').where({ id: orderId }).forUpdate().first();
       if (!o) throw new NotFoundException(`Order ${orderId} no encontrada`);
       if (o.status !== 'confirmed') {
         throw new ConflictException(
           `Solo se puede fulfillar desde 'confirmed'. Estado actual: '${o.status}'`,
         );
       }
+      await this.frenoGuiaDeCarga(trx, orderId);
       return this.fulfillInTransaction(trx, orderId);
     });
     await this.tryAutoInvoice(order); // FE.5 best-effort (fuera de la trx)
     return order;
+  }
+
+  /**
+   * `[MCP.40]` Un pedido que va en una guía de carga de preventa se entrega en «Llevar» (`[MCP.6]`), no
+   * con «Marcar entregado» ni con la entrega inmediata. Esas dos lo pasan a `fulfilled`, consumen
+   * existencias e intentan facturarlo; la guía ya no podía registrar la entrega ni liquidarse.
+   * Medido en el canario del 2026-12-11: PD-2026-03546, cargado en GDC-2026-00011, se marcó
+   * «Entregado» desde Pendientes antes de entregarlo en su guía.
+   * `cargado` → se entrega en la guía; `entregado` → ya se entregó, no se marca otra vez.
+   * Una guía `cancelada` no frena, igual que en `LoadGuideService.renglonCargado`.
+   * Quien llama ya tiene el candado del pedido (`FOR UPDATE`): cargar en una guía toma el mismo.
+   * El mensaje lo leen la vendedora (Pendientes), la oficina (detalle del pedido) y el repartidor.
+   */
+  private async frenoGuiaDeCarga(trx: Knex.Transaction, orderId: string): Promise<void> {
+    const enGuia = (await trx('commercial.load_guide_orders as lgo')
+      .join('commercial.load_guides as g', function () {
+        this.on('g.id', '=', 'lgo.guide_id').andOn('g.tenant_id', '=', 'lgo.tenant_id');
+      })
+      .where('lgo.order_id', orderId)
+      .whereIn('lgo.status', ['cargado', 'entregado'])
+      .whereNot('g.status', 'cancelada')
+      .orderBy('lgo.added_at', 'desc')
+      .first('lgo.status', 'g.folio', 'g.status as guide_status')) as
+      | { status: string; folio: string; guide_status: string }
+      | undefined;
+    if (!enGuia) return;
+    if (enGuia.status === 'entregado') {
+      throw new ConflictException(`Este pedido ya se entregó en la guía ${enGuia.folio}: no se marca entregado otra vez.`);
+    }
+    throw new ConflictException(
+      enGuia.guide_status === 'abierta'
+        ? `Este pedido va en la guía ${enGuia.folio}, que todavía no se imprime: si no va a salir en ella, quítalo de la guía antes de marcarlo entregado.`
+        : `Este pedido va en la guía ${enGuia.folio}: su entrega la registra el repartidor en «Llevar», con el documento de Kepler y lo que cobró.`,
+    );
   }
 
   /**
@@ -2320,6 +2358,7 @@ export class CommercialOrdersService {
         throw new ConflictException('Pedido ya entregado');
       if (order.status === 'cancelled')
         throw new ConflictException('Pedido cancelado no se puede entregar');
+      await this.frenoGuiaDeCarga(trx, orderId);
 
       const userId = this.tenantCtx.get()?.userId || null;
 
