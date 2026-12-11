@@ -155,3 +155,100 @@ describe('[ALC.7.13] el estado vigente', () => {
     expect(s).toMatchObject({ erp_customer_code: 'C00123', status: 'activo', ultima_accion: null });
   });
 });
+
+/**
+ * **D26 (a)** — el efecto sobre la sombra de la Suite. Lo que vigilan estas pruebas:
+ *  · que una clave CON ficha apague la ficha y el acceso al portal;
+ *  · que una clave que vive SÓLO en Kepler no mienta: `null`, no un efecto en cero;
+ *  · que la reactivación devuelva la ficha y **no** reabra el acceso;
+ *  · que un rechazo o una repetición no muevan nada.
+ */
+describe('[ALC.7.13] D26 (a): el efecto sobre la ficha de la Suite', () => {
+  /** La base fingida de arriba no sabe de UPDATE: ésta cuenta las filas que cada uno movería. */
+  function conSombra(parcial: Partial<Estado> & { fichaApagable?: boolean; accesos?: number } = {}) {
+    const sqls: string[] = [];
+    const e: Estado = {
+      bases: 9, vigente: null, insertados: [], candados: [],
+      ligaCliente: parcial.ligaCliente ?? 'cli-1', ...parcial,
+    };
+    const base = baseFingida(e);
+    const movio = parcial.fichaApagable ?? true;
+    const accesos = parcial.accesos ?? 2;
+    const crudo = base.raw;
+    base.raw = (sql: string, v?: unknown[]) => {
+      sqls.push(sql.replace(/\s+/g, ' ').trim());
+      if (/UPDATE commercial\.customers/.test(sql)) {
+        return Promise.resolve({ rows: movio ? [{ id: 'cli-1' }] : [] });
+      }
+      if (/UPDATE identity\.users/.test(sql)) {
+        return Promise.resolve({ rows: Array.from({ length: accesos }, (_, i) => ({ id: `u${i}` })) });
+      }
+      return crudo(sql, v);
+    };
+    const tk = { run: (fn: (trx: unknown) => unknown) => fn(base) } as any;
+    const ctx = { get: () => ({ userId: 'u-1' }) } as any;
+    return { svc: new CustomerStatusService(tk, ctx), e, sqls };
+  }
+
+  it('una baja apaga la ficha y los accesos al portal, y lo CUENTA', async () => {
+    const { svc, sqls } = conSombra({ accesos: 2 });
+    const r = await svc.cambiar('baja', BAJA);
+    expect(r.resultado).toBe('asentado');
+    expect(r.efecto_en_la_suite).toEqual({ ficha_movida: true, accesos_apagados: 2 });
+    expect(sqls.some((s) => /UPDATE commercial\.customers SET deleted_at = now\(\)/.test(s))).toBe(true);
+    expect(sqls.some((s) => /UPDATE identity\.users SET activo = false/.test(s))).toBe(true);
+  });
+
+  it('una clave que vive SÓLO en Kepler contesta null, no un efecto en cero', async () => {
+    const { svc, sqls } = conSombra({ ligaCliente: null });
+    const r = await svc.cambiar('baja', BAJA);
+    expect(r.resultado).toBe('asentado');
+    expect(r.efecto_en_la_suite).toBeNull();
+    expect(sqls.some((s) => /UPDATE commercial\.customers/.test(s))).toBe(false);
+  });
+
+  it('si la ficha ya estaba apagada lo dice: ficha_movida en false, no un error', async () => {
+    const { svc } = conSombra({ fichaApagable: false, accesos: 0 });
+    const r = await svc.cambiar('baja', BAJA);
+    expect(r.efecto_en_la_suite).toEqual({ ficha_movida: false, accesos_apagados: 0 });
+  });
+
+  it('⛔ la reactivación devuelve la ficha pero NO reabre el acceso al portal', async () => {
+    const { svc, sqls } = conSombra({
+      vigente: { erp_customer_code: 'C00123', status: 'baja', kepler_status: 'pendiente' },
+    });
+    const r = await svc.cambiar('reactivacion', { ...BAJA, motivo: 'volvió a abrir' });
+    expect(r.resultado).toBe('asentado');
+    expect(r.efecto_en_la_suite).toEqual({ ficha_movida: true, accesos_apagados: 0 });
+    expect(sqls.some((s) => /UPDATE commercial\.customers SET deleted_at = NULL/.test(s))).toBe(true);
+    expect(sqls.some((s) => /UPDATE identity\.users/.test(s))).toBe(false);
+  });
+
+  it('un rechazo no mueve la sombra: sin motivo, no se toca nada', async () => {
+    const { svc, sqls } = conSombra();
+    const r = await svc.cambiar('baja', { ...BAJA, motivo: '  ' });
+    expect(r.resultado).toBe('rechazado');
+    expect(r.efecto_en_la_suite).toBeNull();
+    expect(sqls.some((s) => /UPDATE /.test(s))).toBe(false);
+  });
+
+  it('repetir una baja no vuelve a apagar nada', async () => {
+    const { svc, sqls } = conSombra({
+      vigente: { erp_customer_code: 'C00123', status: 'baja', kepler_status: 'pendiente' },
+    });
+    const r = await svc.cambiar('baja', BAJA);
+    expect(r.resultado).toBe('ya_estaba');
+    expect(r.efecto_en_la_suite).toBeNull();
+    expect(sqls.some((s) => /UPDATE /.test(s))).toBe(false);
+  });
+
+  it('⛔ apaga TODAS las fichas de la clave, no una: 9 claves tienen dos vivas en prod', async () => {
+    const { svc, sqls } = conSombra({ accesos: 0 });
+    await svc.cambiar('baja', BAJA);
+    const baja = sqls.find((s) => /UPDATE commercial\.customers SET deleted_at = now\(\)/.test(s)) ?? '';
+    expect(baja).toContain('erp_customer_code = ?');
+    expect(baja).not.toContain('WHERE id = ?');
+    const portal = sqls.find((s) => /UPDATE identity\.users/.test(s)) ?? '';
+    expect(portal).toContain('erp_customer_code = ?');
+  });
+});

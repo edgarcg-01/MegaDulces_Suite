@@ -47,7 +47,11 @@ describe('[ALC.7.14] buscar en el maestro', () => {
     const { servicio, sqls, valores } = baseFingida([FILA_ACTIVA], 3177);
     const r = await servicio.buscar(undefined);
     expect(r.items).toHaveLength(1);
-    expect(sqls.some((s) => /WHERE/.test(s))).toBe(false);
+    // Buscaba «ningún WHERE», y eso dejó de poder medirse: la fuente trae un LATERAL que lleva el
+    // suyo propio. Se afirma lo mismo con precisión — ningún filtro de búsqueda, ningún valor
+    // atado — en vez de aflojar la prueba.
+    expect(sqls.some((s) => /ILIKE/.test(s))).toBe(false);
+    expect(sqls.some((s) => /\) q WHERE/.test(s))).toBe(false);
     expect(valores.every((v) => v.length === 0)).toBe(true);
   });
 

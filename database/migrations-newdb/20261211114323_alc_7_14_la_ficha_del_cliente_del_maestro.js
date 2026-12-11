@@ -71,11 +71,22 @@ exports.up = async function up(knex) {
       s.by_user           AS por_usuario,
       s.kepler_status     AS kepler_estado,
       -- la liga con la Suite: NULL = la ficha vive sólo en Kepler
-      c.id                AS customer_id
+      c.id                AS customer_id,
+      -- ⛔ Medido el 2026-12-11: **9 claves tienen DOS fichas vivas** en la Suite (18 en total, las
+      -- 18 activas) y no hay indice unico que lo impida. Un LEFT JOIN directo duplicaba la clave
+      -- -3,186 filas en vez de 3,177- asi que se toma UNA con LATERAL y se publica cuantas
+      -- hay: esconder la segunda seria el defecto, no la cura.
+      c.cuantas           AS fichas_en_la_suite
     FROM por_clave p
     LEFT JOIN commercial.v_customer_status s ON s.erp_customer_code = p.clave
-    LEFT JOIN commercial.customers        c ON c.erp_customer_code = p.clave
-                                           AND c.deleted_at IS NULL
+    LEFT JOIN LATERAL (
+      SELECT x.id,
+             count(*) OVER ()::int AS cuantas
+        FROM commercial.customers x
+       WHERE x.erp_customer_code = p.clave AND x.deleted_at IS NULL
+       ORDER BY x.created_at ASC, x.id ASC
+       LIMIT 1
+    ) c ON TRUE
   `);
 
   await knex.raw(`GRANT SELECT ON ${VISTA} TO app_runtime`);
@@ -100,11 +111,22 @@ exports.up = async function up(knex) {
     throw new Error('[ALC.7.14] la vista NO quedo con security_invoker: leeria con los permisos del dueno.');
   }
 
+  const [{ dup }] = (await knex.raw(
+    `SELECT count(*)::int AS dup FROM (SELECT clave FROM ${VISTA} GROUP BY clave HAVING count(*) > 1) q`
+  )).rows;
+  if (dup !== 0) {
+    throw new Error(`[ALC.7.14] la vista duplica ${dup} clave(s): el join con la Suite multiplico filas.`);
+  }
+
+  const [{ con_dos_fichas }] = (await knex.raw(
+    `SELECT count(*)::int AS con_dos_fichas FROM ${VISTA} WHERE fichas_en_la_suite > 1`
+  )).rows;
   const [{ con_nombre_distinto }] = (await knex.raw(
     `SELECT count(*)::int AS con_nombre_distinto FROM ${VISTA} WHERE nombres_distintos > 1`
   )).rows;
   console.log(`[ALC.7.14] ${claves} claves del maestro, todas; security_invoker verificado.`);
   console.log(`[ALC.7.14] ${con_nombre_distinto} de ellas se llaman distinto segun la base: la ficha lo dice, no elige.`);
+  console.log(`[ALC.7.14] ${con_dos_fichas} claves tienen MAS DE UNA ficha viva en la Suite: la vista toma una y publica cuantas.`);
   console.log('[ALC.7.14] la vista NO cambia el estado de nadie: solo deja encontrar y mirar.');
 };
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { TenantKnexService } from '@megadulces/platform-core';
-import type { BusquedaMaestro, FichaClienteMaestro } from '@megadulces/contracts';
+import type { BusquedaMaestro, FichaClienteMaestro, FichaEnLaSuite } from '@megadulces/contracts';
 import { normalizarClave } from './customer-status.rules';
 
 /** Lo poco que este servicio le pide a Knex. Tipado a mano para no pasar `any`. */
@@ -12,6 +12,29 @@ interface Crudo {
 const texto = (x: unknown): string | null =>
   x === null || x === undefined || x === '' ? null : String(x);
 
+/** Los `numeric` de Postgres llegan como **string** por JSON: sin esto el dinero se pinta mal. */
+const numero = (x: unknown): number | null =>
+  x === null || x === undefined || x === '' ? null : Number(x);
+
+/** Lo que la Suite guarda de la clave. `null` cuando no tiene ficha: no es «sin ruta», es sin ficha. */
+function aSuite(f: Fila): FichaEnLaSuite | null {
+  const id = texto(f['s_id']);
+  if (!id) return null;
+  return {
+    id,
+    code: texto(f['s_code']),
+    nombre: texto(f['s_nombre']),
+    email: texto(f['s_email']),
+    telefono: texto(f['s_telefono']),
+    ruta: texto(f['s_ruta']),
+    route_id: texto(f['s_route_id']),
+    store_id: texto(f['s_store_id']),
+    credito_mxn: numero(f['s_credito']),
+    dias_plazo: numero(f['s_dias']),
+    activa: f['s_activa'] === true,
+    portal_usuario: texto(f['s_portal']),
+  };
+}
 /**
  * La vista deja el estado en `NULL` cuando la clave no tiene ningún evento en el libro. Eso **no es
  * «no medido»**: es la regla del dominio —sin evento, el cliente está activo— y la misma que ya
@@ -32,8 +55,39 @@ function aFicha(f: Fila): FichaClienteMaestro {
     desde: f['desde'] ? new Date(f['desde'] as string).toISOString() : null,
     kepler_estado: (texto(f['kepler_estado']) as FichaClienteMaestro['kepler_estado']) ?? null,
     customer_id: texto(f['customer_id']),
+    suite: aSuite(f),
   };
 }
+
+/**
+ * La vista del maestro **más** lo que la Suite guarda de esa clave, cuando la tiene. El join vive
+ * acá y no en la vista a propósito: la vista es C0 (el maestro del ODS, 3,177 claves) y mezclarle
+ * las columnas de la Suite la volvería dos cosas. `LATERAL` toma **un** usuario de portal activo,
+ * no multiplica la fila si hubiera dos.
+ */
+const FUENTE = `
+      SELECT m.*,
+             c.id                   AS s_id,
+             c.code                 AS s_code,
+             c.name                 AS s_nombre,
+             c.email                AS s_email,
+             c.phone                AS s_telefono,
+             c.sales_route          AS s_ruta,
+             c.route_id             AS s_route_id,
+             c.store_id             AS s_store_id,
+             c.credit_limit         AS s_credito,
+             c.payment_terms_days   AS s_dias,
+             c.active               AS s_activa,
+             u.username             AS s_portal
+        FROM commercial.v_cliente_maestro m
+        LEFT JOIN commercial.customers c
+               ON c.id = m.customer_id
+        LEFT JOIN LATERAL (
+               SELECT x.username FROM identity.users x
+                WHERE x.customer_id = c.id AND x.activo
+                ORDER BY x.username LIMIT 1
+             ) u ON TRUE
+`;
 
 /**
  * `[ALC.7.14]` — **Encontrar un cliente cualquiera del maestro, y ver su ficha.**
@@ -94,11 +148,11 @@ export class CustomerMaestroService {
       const donde = filtros.length ? `WHERE ${filtros.join(' AND ')}` : '';
 
       const total = await trx.raw(
-        `SELECT count(*)::int AS n FROM commercial.v_cliente_maestro ${donde}`,
+        `SELECT count(*)::int AS n FROM (${FUENTE}) q ${donde}`,
         valores,
       );
       const filas = await trx.raw(
-        `SELECT * FROM commercial.v_cliente_maestro ${donde}
+        `SELECT * FROM (${FUENTE}) q ${donde}
           ORDER BY (estado = 'baja') DESC, clave ASC
           LIMIT ${tope}`,
         valores,
@@ -118,7 +172,7 @@ export class CustomerMaestroService {
     const clave = normalizarClave(codigo);
     return this.tk.run(async (trxKnex) => {
       const trx = trxKnex as unknown as Crudo;
-      const r = await trx.raw('SELECT * FROM commercial.v_cliente_maestro WHERE clave = ?', [clave]);
+      const r = await trx.raw(`SELECT * FROM (${FUENTE}) q WHERE clave = ?`, [clave]);
       return r.rows[0] ? aFicha(r.rows[0]) : null;
     });
   }
