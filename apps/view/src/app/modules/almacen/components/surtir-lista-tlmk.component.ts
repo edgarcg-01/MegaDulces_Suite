@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { DatePickerModule } from 'primeng/datepicker';
 import type { SurtidorListaPedido, SurtidorListaResponse } from '@megadulces/contracts';
@@ -341,10 +342,20 @@ export class SurtirListaTlmkComponent {
   readonly isoCelda = isoDeCelda;
 
   constructor() {
+    // Otro almacén es otra lista: lo que trae no «llegó», así que se compara desde cero (antes de pedirla).
+    let almacenPrevio: string | null = null;
     effect(() => {
       const w = this.warehouseId();
       this.version();
-      if (w) untracked(() => this.cargar());
+      untracked(() => {
+        if (almacenPrevio !== null && w !== almacenPrevio) {
+          this.datos.set(null);
+          this.nuevos.set(new Set());
+          this.avisoNuevos.set('');
+        }
+        almacenPrevio = w;
+        if (w) this.cargar();
+      });
     });
     effect(() => this.hayTuyo.emit(this.mios().length > 0));
 
@@ -393,7 +404,7 @@ export class SurtirListaTlmkComponent {
     const w = this.warehouseId();
     if (!w) return;
     this.cargando.set(true);
-    this.api.listaSurtidor(w, 'TELEMARK').subscribe({
+    this.api.listaSurtidor(w, 'TELEMARK').pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.marcarNuevos(this.datos(), r);
         this.datos.set(r);

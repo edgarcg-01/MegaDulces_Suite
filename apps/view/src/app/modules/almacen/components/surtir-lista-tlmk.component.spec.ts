@@ -102,6 +102,18 @@ describe('SurtirListaTlmkComponent · se recarga sola', () => {
     expect(texto()).not.toContain('Nuevo');
   });
 
+  it('al cambiar de almacén no marca «Nuevo» lo que ya tenía el otro almacén', () => {
+    montar(R(P('1')), R(P('7'), P('8')));
+    fix.componentRef.setInput('warehouseId', 'w-otro');
+    fix.detectChanges();
+    TestBed.flushEffects();
+    fix.detectChanges();
+    expect(api.listaSurtidor).toHaveBeenLastCalledWith('w-otro', 'TELEMARK');
+    expect(filas()).toHaveLength(2);
+    expect(texto()).not.toContain('Nuevo');
+    expect(aviso()).toBe('');
+  });
+
   it('con la pestaña oculta no pide; al volver a ella pide en ese momento', () => {
     montar(R(P('1')), R(P('1'), P('2')));
     visible = 'hidden';
