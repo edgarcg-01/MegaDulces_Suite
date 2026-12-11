@@ -108,9 +108,11 @@ export function marcaSat(x: {
 
 /**
  * `[RE.101]` **El tipo con que NACE la hoja sale de su lectura** (D5, validada el 2026-12-11). Antes nacía siempre en
- * `factura` y casi nadie lo cambiaba: medido en prod el 2026-12-09, de 2,767 entradas con su hoja guardada como factura
- * desde el 1-ago, en 1,218 la lectura decía otra cosa (699 remisiones, 106 tickets). Y una remisión guardada como factura
- * busca un CFDI que no tiene: la marca del SAT saldría como faltante en papeles que no lo son.
+ * `factura` y casi nadie lo cambiaba. Arbitrado contra `pg-prod` el 2026-12-11 (sólo lectura, `system_identifier`
+ * verificado) con ESTA misma función: de **2,907** hojas guardadas como factura desde el 1-ago, su lectura dice otra
+ * cosa en **1,045** —874 remisiones y 171 tickets—, el 36 %. ⚠️ El universo se mueve (el 2026-12-09 eran 2,767 hojas):
+ * la cifra se cita con su fecha y su universo, nunca sola. Y una remisión guardada como factura busca un CFDI que no
+ * tiene: la marca del SAT saldría como faltante en papeles que no lo son.
  *
  *  · UUID leído o `factura` entre lo que reconoció → `factura` (gana sobre lo demás: un PDF combinado trae la factura
  *    y nuestra hoja, y lo que se compara es la factura).

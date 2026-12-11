@@ -468,7 +468,9 @@ interface Hoja {
                             }
                           </span>
                           <!-- [RE.101] La marca del SAT de la factura, con la misma regla que la tarjeta al soltarla. -->
-                          @if (c.expediente?.sat; as s) {
+                          @if (satSinDato(c.expediente)) {
+                            <span class="ep-sat-fila"><i class="pi pi-minus" aria-hidden="true"></i> SAT: sin dato</span>
+                          } @else if (c.expediente?.sat; as s) {
                             <span class="ep-sat-fila"><i class="pi" [ngClass]="iconoSat(s)" aria-hidden="true"></i> {{ etiquetaSat(s) }}</span>
                           }
                         } @else if (canManage()) {
@@ -2086,6 +2088,15 @@ export class ComprasEntradasPendientesComponent {
 
   /** `[RE.101]` El rótulo de la marca: el mismo texto en la fila y en la bandeja (`ETIQUETA_MARCA_SAT`). */
   etiquetaSat(m: MarcaSat): string { return ETIQUETA_MARCA_SAT[m]; }
+  /**
+   * `[RE.101]` La fila no sabe la marca, contra la fila que no lleva marca. El contrato separa dos ausencias que
+   * un `@if (sat)` vuelve a juntar: `sat: null` = **no lleva** (no es factura de un proveedor de fuera, o su
+   * lectura dice remisión y su CFDI no aparece: D4), y la propiedad **ausente** = el servidor es anterior a RE.101
+   * y no la calcula. La primera no se dice, porque del papel no hay nada que decir; la segunda sí, porque callarla
+   * afirma que ese papel no lleva marca —y es otra cosa— (ley 12). La tarjeta al soltar el PDF ya las separa
+   * (`sin_dato`): esto es la misma regla en la bandeja.
+   */
+  satSinDato(e: { sat?: MarcaSat | null } | null | undefined): boolean { return !!e && !('sat' in e); }
   /** `[RE.101]` Palabra e icono, sin color (regla 9): ninguna de las cuatro frena el envío. */
   iconoSat(m: MarcaSat): string { return ICONO_MARCA_SAT[m]; }
   /** `[RE.101]` «el CFDI A-1203 de DULCES LAS DELICIAS»: lo que la persona reconoce en su papel. */
