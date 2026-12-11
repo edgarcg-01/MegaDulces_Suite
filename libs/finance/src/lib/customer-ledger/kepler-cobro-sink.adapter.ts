@@ -8,6 +8,7 @@ import { esSuDeposito } from '../bank/comisiones-kepler/comisiones-kepler.armado
 import { TOLERANCIA_CANDADO, diceTarjeta, sumaQueLoCobra } from '../bank/depositos-terminal/detector';
 import { planDeCancelacion, referenciaDeCancelacion, type CobroDeTiendaVivo } from '../bank/depositos-terminal/cancelar-duplicado';
 import type { ReasignacionCorte } from '../bank/depositos-terminal/reasignar-corte-de-mas';
+import { planCancelacionSinTimbre, referenciaSinTimbre, type CobroSinTimbreVivo } from './cancelar-cobro-sin-timbre';
 import {
   CAPTURISTA_SUITE, POLIZA_INGRESOS, SERIE_COBRO, SERIE_CORTE, TIPO_COBRO, TIPO_COBRO_TERMINAL, TIPO_CORTE,
   armarCobro, referenciaDeCobroTerminal, tablaDePoliza, type FacturaDelCobro, type PlanCobro,
@@ -187,6 +188,20 @@ export type ResultadoReasignacionKepler =
     estado: 'reasignado'; poliza: number; tabla: string;
     desde: { corte: string; antes: number; despues: number }; hacia: { corte: string; antes: number; despues: number };
   }
+  | { estado: 'apagado'; motivo: string }
+  | { estado: 'rechazado'; motivo: string; reintentable: boolean };
+
+/** `[CC.38]` Cancelar un cobro `U-A-7` de la Suite que Kepler no pudo timbrar. */
+export interface CancelacionSinTimbre {
+  sucursal: string;
+  folio: string;
+  /** La referencia con que la Suite lo escribió (`kdm1.c11`): sin ella, no se toca. */
+  referencia: string;
+}
+
+export type ResultadoCancelacionSinTimbre =
+  | { estado: 'cancelado'; folio: string; poliza: number; tabla: string; documentos: { documento: string; antes: number; despues: number }[] }
+  | { estado: 'ya_estaba'; folio: string }
   | { estado: 'apagado'; motivo: string }
   | { estado: 'rechazado'; motivo: string; reintentable: boolean };
 
@@ -911,6 +926,151 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
       await c.query('ROLLBACK').catch(() => undefined);
       const motivo = (err as Error).message;
       this.logger.error(`Cancelar el duplicado ${e.sucursal}/U-A-5/${e.folioTienda} rechazado por Kepler: ${motivo}`);
+      return { estado: 'rechazado', motivo, reintentable: REINTENTABLE.test(motivo) };
+    } finally {
+      c.release();
+    }
+  }
+
+  /**
+   * `[CC.38]` **Cancela un cobro `U-A-7` que escribió la Suite y que Kepler no pudo timbrar**, como Kepler cancela
+   * los suyos (`cancelar-cobro-sin-timbre.ts` dice cómo se midió): sus aplicaciones y su póliza fuera, `kdc126`
+   * restado, `kdm1` en `C` con total y saldo en cero, la cartera en cero y la ficha sin timbrar intacta.
+   *
+   * ⛔ Antes de tocar nada relee con candado y exige que sea de la Suite, con esa referencia, y que su ficha **no tenga
+   * folio fiscal ni sello** (un CFDI vivo se cancela por Kepler ante el SAT). Antes de confirmar comprueba que cada
+   * documento recuperó exactamente lo aplicado y que la póliza ya no está. Un ensayo cambia `cerrar` por `ROLLBACK`.
+   * Interruptor por sucursal: `KEPLER_COBRO_CANCELAR_SIN_TIMBRE_<NN>=encendida`.
+   */
+  async cancelarCobroSinTimbre(e: CancelacionSinTimbre): Promise<ResultadoCancelacionSinTimbre> {
+    const n = normalizarSucursal(e.sucursal);
+    if (!n.ok) return { estado: 'apagado', motivo: n.motivo };
+    const sw = `KEPLER_COBRO_CANCELAR_SIN_TIMBRE_${n.valor}`;
+    if (valorDeEnv(this.env, sw) !== 'encendida') return { estado: 'apagado', motivo: `${sw} no está «encendida»` };
+    const srv = urlDeServidor(e.sucursal, this.env);
+    if (!srv.ok) return { estado: 'apagado', motivo: srv.motivo };
+    const llave = [e.sucursal, TIPO_COBRO, SERIE_COBRO];
+
+    let c: PoolClient;
+    try {
+      c = await this.poolDe(srv.valor).connect();
+    } catch (err) {
+      return { estado: 'rechazado', motivo: `No se pudo conectar a Kepler ${e.sucursal}: ${(err as Error).message}`, reintentable: true };
+    }
+    const no = async (motivo: string, reintentable = false): Promise<ResultadoCancelacionSinTimbre> => {
+      await c.query('ROLLBACK');
+      return { estado: 'rechazado', motivo, reintentable };
+    };
+    try {
+      await c.query('BEGIN');
+      await c.query(`SET LOCAL lock_timeout = '5s'`);
+
+      const h = (await c.query(
+        `SELECT btrim(coalesce(c43, '')) AS estatus, btrim(coalesce(c67, '')) AS capturista, btrim(coalesce(c11, '')) AS referencia,
+                round(c16::numeric, 2) AS total, to_char(c9, 'YYYY-MM-DD') AS fecha, to_char(c68, 'YYYY-MM-DD') AS capturado
+           FROM md.kdm1 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4
+            FOR UPDATE`, [...llave, e.folio])).rows[0];
+      if (!h) return no(`El U-A-7 ${e.folio} no está en Kepler ${e.sucursal}.`);
+      const aplicaciones = (await c.query(
+        `SELECT btrim(c8) AS c8, c9::int AS c9, c10::int AS c10, btrim(c11) AS c11, round(c12::numeric, 2)::float AS c12
+           FROM md.kdm5 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folio])).rows as CobroSinTimbreVivo['aplicaciones'];
+      const kdue = Number((await c.query(
+        `SELECT count(*)::int AS n FROM md.kdue WHERE c1 = $1 AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folio])).rows[0].n);
+      const fichas = (await c.query(
+        `SELECT btrim(coalesce(c54, '')) AS uuid, btrim(coalesce(c46, '')) AS sello FROM md.kdfe33m1
+          WHERE c1 = $1 AND btrim(c9) = 'U' AND btrim(c10) = 'A' AND btrim(c11::text) = $2 AND btrim(c13) = $3`,
+        [e.sucursal, String(TIPO_COBRO), e.folio])).rows as CobroSinTimbreVivo['fichas'];
+      const poliza: CobroSinTimbreVivo['poliza'] = [];
+      for (const tb of [...new Set([h.fecha, h.capturado].filter(Boolean).map((f: string) => tablaDePoliza(f)))]) {
+        if (!TABLA_POLIZA.test(tb)) continue;
+        const ok = (await c.query(`SELECT to_regclass($1) IS NOT NULL AND has_table_privilege($1, 'SELECT') AS ok`, [`md.${tb}`])).rows[0].ok;
+        if (!ok) continue;
+        const r = (await c.query(
+          `SELECT c1::int AS poliza, btrim(c3) AS cuenta, btrim(c4) AS ca, round(c5::numeric, 2)::float AS importe FROM md.${tb}
+            WHERE c8 = $1 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $2 AND btrim(c18::text) = $3 AND btrim(c19) = $4`,
+          [POLIZA_INGRESOS, String(TIPO_COBRO), String(SERIE_COBRO), e.folio])).rows as { poliza: number; cuenta: string; ca: string; importe: number }[];
+        for (const p of r) poliza.push({ tabla: tb, ...p });
+      }
+      const p = planCancelacionSinTimbre(
+        { estatus: h.estatus, capturista: h.capturista, referencia: h.referencia, total: Number(h.total), aplicaciones, poliza, kdue, fichas },
+        { folio: e.folio, referencia: e.referencia, hoy: this.hoy },
+      );
+      if (!p.ok) {
+        await c.query('ROLLBACK');
+        return p.yaCancelado ? { estado: 'ya_estaba', folio: e.folio } : { estado: 'rechazado', motivo: p.motivo, reintentable: false };
+      }
+      const plan = p.plan;
+      if (!TABLA_POLIZA.test(plan.tabla)) return no(`Tabla de pólizas inválida: ${plan.tabla}`);
+
+      const antes = new Map<string, number>();
+      for (const d of plan.documentos) {
+        const s = await this.saldoDe(c, e.sucursal, d);
+        if (!s) return no(`El documento U-D-${d.tipo}-${d.serie}-${d.folio} no está en Kepler ${e.sucursal}.`);
+        antes.set(`${d.tipo}|${d.serie}|${d.folio}`, s.saldo);
+      }
+
+      // ── Lo que hace el programa de Kepler al cancelar ──────────────────────────────────────────────────────
+      const borradas = await c.query(
+        `DELETE FROM md.kdm5 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folio]);
+      if (borradas.rowCount !== plan.aplicaciones) throw new Error(`Se borraron ${borradas.rowCount} aplicaciones (kdm5) y se esperaban ${plan.aplicaciones}`);
+      const pol = await c.query(
+        `DELETE FROM md.${plan.tabla}
+          WHERE c1 = $1 AND c8 = $2 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $3 AND btrim(c18::text) = $4 AND btrim(c19) = $5`,
+        [plan.poliza, POLIZA_INGRESOS, String(TIPO_COBRO), String(SERIE_COBRO), e.folio]);
+      if (pol.rowCount !== plan.renglonesPoliza) throw new Error(`Se borraron ${pol.rowCount} renglones de la póliza y se esperaban ${plan.renglonesPoliza}`);
+      const k = columnasKdc126(plan.mes);
+      for (const m of plan.kdc126) {
+        const r = await c.query(
+          `UPDATE md.kdc126 SET ${k.cargo[0]} = ${k.cargo[0]} - $1, ${k.cargo[1]} = ${k.cargo[1]} - $1,
+                                ${k.abono[0]} = ${k.abono[0]} - $2, ${k.abono[1]} = ${k.abono[1]} - $2
+            WHERE btrim(c1) = $3`, [m.cargo, m.abono, m.cuenta]);
+        if (r.rowCount !== 1) throw new Error(`El acumulado de la cuenta ${m.cuenta} (kdc126) trae ${r.rowCount} filas en ${e.sucursal}: se esperaba una`);
+      }
+      const doc = await c.query(
+        `UPDATE md.kdm1 SET c43 = 'C', c16 = 0, c42 = 0, c11 = $5, c67 = $6, c68 = $7::date, c69 = $8
+          WHERE c1 = $1 AND c2 = 'U' AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folio, referenciaSinTimbre(e.folio), CAPTURISTA_SUITE, this.hoy, this.ahora]);
+      if (doc.rowCount !== 1) throw new Error(`El documento U-A-7 ${e.folio} se actualizó ${doc.rowCount} veces`);
+      const car = await c.query(
+        `UPDATE md.kdue SET c11 = 0, c17 = 0, c16 = $5
+          WHERE c1 = $1 AND c3 = 'A' AND c4 = $2::numeric AND c5 = $3::numeric AND btrim(c6) = $4`,
+        [...llave, e.folio, referenciaSinTimbre(e.folio)]);
+      if (car.rowCount !== 1) throw new Error(`La cartera (kdue) del U-A-7 ${e.folio} se actualizó ${car.rowCount} veces`);
+
+      // ── El efecto, antes de confirmar ──────────────────────────────────────────────────────────────────────
+      const documentos: { documento: string; antes: number; despues: number }[] = [];
+      for (const d of plan.documentos) {
+        const s = await this.saldoDe(c, e.sucursal, d);
+        const a = antes.get(`${d.tipo}|${d.serie}|${d.folio}`) as number;
+        const esperado = Math.round((a + d.aplicado) * 100) / 100;
+        if (!s || Math.abs(s.saldo - esperado) > 0.005) {
+          throw new Error(`El documento ${d.tipo}-${d.serie}-${d.folio} quedó debiendo ${s?.saldo.toFixed(2)} y debía quedar en ${esperado.toFixed(2)}: algo más se movió`);
+        }
+        documentos.push({ documento: `${d.tipo}-${d.serie}-${d.folio}`, antes: a, despues: s.saldo });
+      }
+      const quedan = Number((await c.query(
+        `SELECT count(*)::int AS n FROM md.${plan.tabla} WHERE c8 = $1 AND btrim(c15) = 'U' AND btrim(c16) = 'A' AND btrim(c17::text) = $2 AND btrim(c19) = $3`,
+        [POLIZA_INGRESOS, String(TIPO_COBRO), e.folio])).rows[0].n);
+      if (quedan) throw new Error(`La póliza del U-A-7 ${e.folio} sigue con ${quedan} renglones`);
+
+      try {
+        await this.cerrar(c);
+      } catch (err) {
+        throw new Error(`COMMIT en duda: ${(err as Error).message}`);
+      }
+      this.logger.log(
+        `Cobro sin timbre cancelado: Kepler ${e.sucursal}/U-A-7/${e.folio} por ${plan.total.toFixed(2)} (${e.referencia}; ` +
+        `póliza ${POLIZA_INGRESOS} ${plan.poliza} en ${plan.tabla}; ` +
+        `${documentos.map((x) => `${x.documento} ${x.antes.toFixed(2)}→${x.despues.toFixed(2)}`).join(', ')}). La ficha sin timbrar queda, como la deja Kepler.`,
+      );
+      return { estado: 'cancelado', folio: e.folio, poliza: plan.poliza, tabla: plan.tabla, documentos };
+    } catch (err) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      const motivo = (err as Error).message;
+      this.logger.error(`Cancelar el cobro sin timbre ${e.sucursal}/U-A-7/${e.folio} rechazado por Kepler: ${motivo}`);
       return { estado: 'rechazado', motivo, reintentable: REINTENTABLE.test(motivo) };
     } finally {
       c.release();

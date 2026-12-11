@@ -900,3 +900,46 @@ FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
   timbrar**. Testigo en conexión nueva: una fila en `kdm1`, una en `kdfe33m1`. Referencia `SUITE-R0-C2023-1049`.
 - **Falta lo que R0 vino a contestar:** que la capturista de la 08 lo timbre desde Recepción de pagos SAT y que la
   ficha reciba su UUID. Si Kepler no lo timbra, se borra con el procedimiento de `CC.34` y la persona lo captura a mano.
+
+### R0 — Kepler no lo timbró, y se canceló como Kepler cancela los suyos (2026-12-10)
+
+- **La capturista de la 08 intentó timbrarlo** y `FE4Cobro` contestó lo mismo que en `CC.29` y `CC.34`: *«El CFDI
+  asignado a este documento KEPLER, no puede ser procesado por esta página. Versión CFDI: (vacío). Permitidas en esta
+  versión: 4.0»*. **La ficha no era lo que faltaba**: la nuestra es igual, campo por campo, a una ficha sin timbrar
+  hecha por Kepler, con las llaves idénticas byte a byte.
+- **Un cobro timbrado deja cuatro tablas fiscales, no dos** (medido con el administrador, sólo lectura): la ficha
+  (`kdfe33m1`), el nodo Pago (`kdfe33pagm1`), los documentos relacionados (`kdfe33pagm2`) y los Totales de Pagos 2.0
+  (`kdfe4pagm0`, que ningún documento nuestro conocía). **Las tres de pago sólo existen en cobros timbrados**: nacen
+  del timbre, no de la captura. La Suite no las escribe ni debe.
+- **Conclusión, con lo medido:** Kepler timbra dentro del alta, que captura y timbra de un tirón; un cobro que ya
+  existe sin timbrar no tiene por dónde reintentarse. **La ruta de R0 —la Suite inserta en las tablas y Kepler timbra
+  después— no funciona.** Se intentó dos veces (0000667 y 0000668) y las dos se cancelaron.
+- **Se canceló, no se borró**, con el procedimiento nuevo `cancelarCobroSinTimbre` (adaptador de producción, ensayo
+  con `ROLLBACK` y control negativo contra un cobro timbrado de una persona, que se niega). Es lo que hace Kepler con
+  sus propios cobros CFDI sin timbrar (08/0000002–0000006): `kdm1` en `C` con total y saldo en cero, `kdue` en cero,
+  sin aplicaciones ni póliza, y la ficha sin timbrar se queda. No deja hueco de folio y cumple la ley 3; los borrados
+  de `cc29`/`cc34` son de antes de saberlo. Testigo, en las dos: la factura volvió a deber lo suyo, la póliza I 126 salió, y el
+  ODS ya lo refleja (el espejo sí vio los `DELETE`).
+
+### R1 — el alta de Kepler se puede pedir desde afuera: `libKDoc.DocNew` (2026-12-10)
+
+- **Se capturó el tráfico de un alta real** hecha en el programa de Kepler de la laptop (08/U-A-7/0000669, el mismo
+  depósito; timbró bien: ficha en 4/1 con UUID, una aplicación). El programa habla con el servidor de la sucursal por
+  **TCP 1801**; cada mensaje va en tramas `[u32 comprimido][u32 original][LZO1X]` y, adentro, cadenas UTF-16 en un
+  árbol `elm/att/end`.
+- ⭐⭐ **Guardar y timbrar es UNA llamada:** `xsp libKDoc DocNew` con el formulario entero. El servidor asigna el
+  folio, aplica a la factura, arma la póliza (I-132), llama al PAC y guarda el XML; contesta `resDoc ok=1` con folio y
+  póliza, más el timbre. Lo confirma el propio programa de la pantalla (`FE4Cobro.kpl`, que el cliente guarda en su
+  carpeta `temp`): `AsXSP("libKDoc","DocNew", frn.dataPag())`, *«todo se ejecuta como 1 solo proceso en
+  servidor»*. Las facturas y sus impuestos los trae `FE4LibPrPagos.GetDatosCliente` (sólo lee), y la cancelación de
+  un CFDI timbrado es `ValidaDocCancel` → `DocCancel`.
+- **Por eso el insertar nunca iba a timbrar**, y la ruta correcta es otra: **la Suite le pide a Kepler su propia
+  alta.** Kepler escribe y timbra como si capturara una persona; la Suite no toca las tablas.
+- **Construido (`[CC.40]`, capa C2, sin escribir nada):** `libs/platform-core/src/lib/kepler/cliente/` lee y escribe
+  el protocolo. La prueba de fondo: leer el alta capturada y volverla a escribir dio **los mismos 49,772 bytes**. md
+  alcanza el puerto 1801 de los 8 servidores. Sonda de sólo lectura: `ops/prod/kepler-cliente/consultar-cliente.ts`.
+- ⛔ **La contraseña del usuario de Kepler viaja en claro** (sólo comprimida) en cada mensaje: quien escuche la red de
+  una sucursal la obtiene. La captura se borró por eso.
+- **Falta:** medir la respuesta de `GetDatosCliente` (la sonda), armar el formulario y compararlo contra el capturado,
+  un usuario de Kepler sólo para la Suite (no el SUPERADMIN de una persona), y un primer envío real con OK de Edgar:
+  `DocNew` timbra ante el SAT, no hay `ROLLBACK`; si sale mal, se cancela por `DocCancel`.

@@ -89,7 +89,7 @@ async function productoEnCajas(page: Page, codigo = '8000500003787'): Promise<vo
   await page.press('#ic-code', 'Enter');
   await page.waitForSelector('.ic-submit');
   await page.fill('#ic-qty', '3');
-  await page.locator('.cc-unidad', { hasText: 'Cajas' }).first().click();
+  await page.locator('.cc-unidad', { hasText: /^Cja/ }).first().click();
   await page.setViewportSize({ width: 390, height: 490 });
   await page.focus('#ic-qty');
 }

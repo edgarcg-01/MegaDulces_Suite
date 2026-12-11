@@ -10,7 +10,9 @@ import { TagModule } from 'primeng/tag';
 import { SelectModule } from 'primeng/select';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { InputTextModule } from 'primeng/inputtext';
-import { InputNumberModule } from 'primeng/inputnumber';
+import { CantidadContadaComponent } from './cantidad-contada.component';
+import { numeroDeLaCantidad } from './cantidad-contada.logic';
+import { admiteDecimales } from '../pages/conteo-mixta';
 import { DialogModule } from 'primeng/dialog';
 import { DrawerModule } from 'primeng/drawer';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -123,7 +125,7 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
   selector: 'app-inventory-supervisor-panel',
   standalone: true,
   imports: [
-    DatePipe, FormsModule, ButtonModule, TagModule, SelectModule, MultiSelectModule, InputTextModule, InputNumberModule, DialogModule,
+    DatePipe, FormsModule, ButtonModule, TagModule, SelectModule, MultiSelectModule, InputTextModule, CantidadContadaComponent, DialogModule,
     LoadStateComponent, SegmentedComponent, TableModule, DrawerModule, NgTemplateOutlet,
     InventoryTrailComponent, InventorySinNombreAvisoComponent,
   ],
@@ -603,13 +605,18 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
         @for (r of sinEquivalenciaAtendible(); track r.id) {
           @let porque = porQueNoFijar(fijarPiezas()[r.id], motivoFijar(), ocupado());
           @let base = palabraDeUnidad(r.unidad_base, 2);
+          <!-- [ICR.R2c] Si lo tecleado no se puede guardar, lo dice la pieza: el «por qué» de «Guardar» no lo repite. -->
+          @let noSeGuarda = !!(fijarTexto()[r.id] ?? '').trim() && fijarPiezas()[r.id] == null;
           <li class="sp-item">
-            <div class="sp-item-txt"><b>{{ r.product_name || r.sku }}</b><span class="sp-item-det">Se contó en {{ palabraDeUnidad(r.count_2_unit || r.count_1_unit, 2) }} · Kepler lo lleva en {{ base }}</span></div>
-            <div class="sp-item-acc">
-              <p-inputnumber [ngModel]="fijarPiezas()[r.id] ?? null" (ngModelChange)="ponerPiezas(r.id, $event)" [min]="0" [maxFractionDigits]="3" inputmode="decimal" [placeholder]="'Total en ' + base" [attr.aria-label]="'Total en ' + base + ' de ' + (r.product_name || r.sku)" />
+            <div class="sp-item-txt" [id]="'sp-fijar-prod-' + r.id"><b>{{ r.product_name || r.sku }}</b><span class="sp-item-det">Se contó en {{ palabraDeUnidad(r.count_2_unit || r.count_1_unit, 2) }} · Kepler lo lleva en {{ base }}</span></div>
+            <div class="sp-item-acc sp-item-acc--fijar">
+              <!-- ⭐ [ICR.R2c] La misma pieza que Contar y Recontar: decimales sólo en kilos, y dice por qué no se puede guardar. -->
+              <app-cantidad-contada class="sp-fijar-cantidad" [idDelCampo]="'sp-fijar-' + r.id" [etiqueta]="'Total en ' + base" [describedBy]="'sp-fijar-prod-' + r.id"
+                                    [admiteDecimales]="admiteDecimales(r.unidad_base)" [avisaNoValido]="true"
+                                    [cantidad]="fijarTexto()[r.id] ?? ''" (cantidadChange)="ponerPiezas(r.id, $event)" (listo)="fijar(r)" />
               <button pButton type="button" size="small" class="sp-btn" [disabled]="!!porque" (click)="fijar(r)"><span class="p-button-label">Guardar</span></button>
               @if (msg('fijar:' + r.id); as m) { <span class="sp-msg" [class.sp-msg--mal]="m.mal" role="status">{{ m.texto }}</span> }
-              @else if (porque) { <span class="sp-porque">{{ porque }}</span> }
+              @else if (porque && !noSeGuarda) { <span class="sp-porque">{{ porque }}</span> }
             </div>
           </li>
         } @empty { <li class="sp-nada">No queda ninguno por fijar.</li> }
@@ -674,6 +681,9 @@ type Fuera = 'transito' | 'camionetas' | 'terceros';
     .sp-item-txt { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
     .sp-item-det, .sp-universo { font-size: var(--fs-sm); color: var(--fg-2); margin: 0; }
     .sp-item-acc { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+    /* [ICR.R2c] La pieza lleva su etiqueta arriba: «Guardar» se alinea con el campo, no con la etiqueta. */
+    .sp-item-acc--fijar { align-items: flex-end; }
+    .sp-fijar-cantidad { flex: 1 1 10rem; min-width: 8rem; }
     .sp-chip { font-size: var(--fs-xs); color: var(--fg-2); }
     .sp-nada { margin: 0; color: var(--fg-2); }
     .sp-nomedido { margin: 0; font-size: var(--fs-xs); color: var(--fg-3); }
@@ -747,6 +757,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
   readonly lecturaMotivos = signal<Lectura>('cargando');
   readonly afirmable = computed(() => avisosAfirmables(this.lecturaCola(), this.lecturaSinEq()));
   readonly porQueNoFijar = porQueNoFijar;
+  readonly admiteDecimales = admiteDecimales;
 
   readonly compuerta = signal<CompuertaDelFolio | null>(null);
   /** `[ICR.Z.A3]` El renglón cuyo rastro está abierto (side-peek). */
@@ -785,7 +796,14 @@ export class InventorySupervisorPanelComponent implements OnInit {
   /** `[ICR.UI.J]` El último recontador elegido: se recuerda (por folio, en este aparato). */
   readonly ultimoRecontador = signal<{ user_id: string; nombre: string } | null>(null);
   readonly fijarAbierto = signal(false);
-  readonly fijarPiezas = signal<Record<string, number | null>>({});
+  /** ⭐ `[ICR.R2c]` Lo tecleado en la bandeja, tal cual; el número sale de la regla de la pieza (decimales sólo en kilos). */
+  readonly fijarTexto = signal<Record<string, string>>({});
+  readonly fijarPiezas = computed(() => {
+    const texto = this.fijarTexto();
+    const out: Record<string, number | null> = {};
+    for (const r of this.sinEquivalencia()) out[r.id] = numeroDeLaCantidad(texto[r.id], admiteDecimales(r.unidad_base));
+    return out;
+  });
   readonly motivoFijar = signal<string | null>(null);
 
   readonly tiposFuera: { tipo: Fuera; rotulo: string }[] = [
@@ -1194,7 +1212,7 @@ export class InventorySupervisorPanelComponent implements OnInit {
     // Sin nadie recordado, el que se elige aquí pasa a ser el de los siguientes.
     if (!this.ultimoRecontador() && v) this.elegirRecontador(v);
   }
-  ponerPiezas(id: string, v: number | null): void { this.fijarPiezas.set({ ...this.fijarPiezas(), [id]: v }); }
+  ponerPiezas(id: string, texto: string): void { this.fijarTexto.set({ ...this.fijarTexto(), [id]: texto }); }
 
   abrirAnaquel(id: string | null): void {
     this.motivoLiberar.set('');
