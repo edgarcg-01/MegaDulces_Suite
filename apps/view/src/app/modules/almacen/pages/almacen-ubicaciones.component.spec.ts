@@ -200,7 +200,49 @@ describe('[UB.CR.5] las dos mitades del universo, antes de la lista', () => {
     expect(con.value).toBe(5);
     expect(sin.value).toBe(466);
     expect(Number(con.value) + Number(sin.value)).toBe(471);
-    expect(con.sub).toBe('de 471 ubicaciones');
+    expect(con.sub).toBe('de 471 ubicaciones activas');
+  });
+
+  it('⛔⛔ NEGATIVA, el caso de prod: las DADAS DE BAJA no engordan «sin nada asignado»', () => {
+    // La Piedad Abastos el 2026-12-11: 394 en total, 24 de baja (el pasillo TF), 354 con producto.
+    // Con las bajas adentro la pantalla decía 40 lugares libres; vivos hay 16.
+    const r = resumenDeContenido(370, 354, true, 24);
+    const [con, sin, bajas] = r;
+    expect(sin.value).toBe(16);
+    expect(sin.value).not.toBe(40);
+    expect(con.sub).toBe('de 370 ubicaciones activas');
+    expect(bajas.label).toBe('Dadas de baja');
+    expect(bajas.value).toBe(24);
+    // Las tres cifras son de universos distintos y ninguna se come a otra.
+    expect(Number(con.value) + Number(sin.value)).toBe(370);
+  });
+
+  it('sin ninguna de baja no agrega la tercera cifra: no se publica un cero que no hace falta', () => {
+    expect(resumenDeContenido(370, 354, true, 0).length).toBe(2);
+    expect(resumenDeContenido(370, 354, true).length).toBe(2);
+  });
+
+  /**
+   * ⛔⛔ La función sola no basta: el defecto de prod no estaba en ella sino en QUIÉN la llama.
+   * Probar `resumenDeContenido(370, …)` con el número ya correcto absuelve a un componente que le
+   * pasa 394. Por eso esta prueba monta la pantalla con una baja real y lee la cifra pintada.
+   */
+  it('⛔⛔ NEGATIVA en la PANTALLA: con una ubicación de baja, la tira no la cuenta como libre', async () => {
+    const { c, pausa } = montar({
+      bins: [BIN('BA051'), { ...BIN('TF261'), estado: 'baja' }],
+      asignados: 28,
+    });
+    await pausa();
+    expect(c.ubicacionesReales().length).toBe(2);
+    expect(c.ubicacionesActivas().length).toBe(1);
+    expect(c.ubicacionesDeBaja().length).toBe(1);
+    const r = c.resumen();
+    const sin = r.find((m) => m.label === 'Sin nada asignado');
+    const bajas = r.find((m) => m.label === 'Dadas de baja');
+    // BA051 tiene 28 productos: activa y con producto. TF261 está de baja: no es lugar libre.
+    expect(sin?.value).toBe(0);
+    expect(bajas?.value).toBe(1);
+    expect(r.find((m) => m.label === 'Con producto asignado')?.sub).toBe('de 1 ubicaciones activas');
   });
 
   it('marca la mitad vacía sólo cuando es la mayoría', () => {

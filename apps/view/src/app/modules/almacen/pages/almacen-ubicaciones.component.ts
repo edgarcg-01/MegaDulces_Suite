@@ -91,11 +91,19 @@ interface UbicacionFila extends WarehouseBin {
  * ⛔ Y si el conteo por código todavía no llegó (`medido: false`), no se publica un cero: «ninguna
  * tiene producto» y «todavía no sé qué tienen» se leen igual y significan lo contrario — el mismo
  * defecto que ADR-056 nombra. `productosDe()` ya devuelve `null` en ese caso; esto lo respeta.
+ *
+ * ⛔⛔ `[UB.RF.20]` **LAS DADAS DE BAJA NO SON LUGAR LIBRE, Y ESTABAN DENTRO DEL DENOMINADOR.**
+ * Medido en prod el 2026-12-11, La Piedad Abastos: la pantalla decía «Sin nada asignado: **40**»
+ * sobre 394 ubicaciones, y de esas 40 **24 estaban dadas de baja** — el pasillo TF entero, que
+ * Edgar mandó eliminar el 2026-12-07 y que el servidor devuelve con su motivo escrito. Lugares
+ * vivos sin producto: **16**. La cifra ofrecía dos veces y media el trabajo que existe, y lo
+ * ofrecía justo a quien abre esta pantalla para repartir producto nuevo. Las de baja van en su
+ * propia cifra: contar dos universos en uno es lo que la ley 12 llama un rótulo que miente.
  */
-export function resumenDeContenido(ubicaciones: number, conProducto: number, medido: boolean): MetricStripItem[] {
+export function resumenDeContenido(activas: number, conProducto: number, medido: boolean, deBaja = 0): MetricStripItem[] {
   if (!medido) {
     return [
-      { label: 'Ubicaciones', value: ubicaciones, sub: 'en este almacén' },
+      { label: 'Ubicaciones', value: activas, sub: deBaja ? `activas, y ${deBaja} dadas de baja` : 'en este almacén' },
       {
         label: 'Qué tienen dentro',
         value: 'sin medir',
@@ -105,16 +113,19 @@ export function resumenDeContenido(ubicaciones: number, conProducto: number, med
       },
     ];
   }
-  const sinNada = Math.max(0, ubicaciones - conProducto);
-  return [
-    { label: 'Con producto asignado', value: conProducto, sub: `de ${ubicaciones} ubicaciones` },
+  const sinNada = Math.max(0, activas - conProducto);
+  const items: MetricStripItem[] = [
+    { label: 'Con producto asignado', value: conProducto, sub: `de ${activas} ubicaciones activas` },
     {
       label: 'Sin nada asignado',
       value: sinNada,
       tone: sinNada > conProducto ? 'warn' : undefined,
-      sub: 'nadie les asignó un producto',
+      sub: 'activas, y nadie les asignó un producto',
     },
   ];
+  // [UB.RF.20] Las de baja se dicen aparte, nunca sumadas: no son lugar donde poner nada.
+  if (deBaja > 0) items.push({ label: 'Dadas de baja', value: deBaja, sub: 'no se pueden usar' });
+  return items;
 }
 
 @Component({
@@ -210,7 +221,9 @@ export function resumenDeContenido(ubicaciones: number, conProducto: number, med
           lugar»: eso va primero y lo demas se dice en palabras, cuando aplica.
         -->
         <p class="ub-resumen">
-          <b>{{ conProducto().length | number }}</b> de {{ ubicacionesReales().length | number }} ubicaciones tienen producto.
+          <!-- [UB.RF.20] El mismo universo que la tira de arriba: activas. Si dijera el total con
+               las bajas adentro, las dos cifras de la misma pantalla se contradirían. -->
+          <b>{{ conProducto().length | number }}</b> de {{ ubicacionesActivas().length | number }} ubicaciones activas tienen producto.
           @if (fueraDelMapa() > 0) { <span class="ub-sub">Y {{ fueraDelMapa() }} {{ fueraDelMapa() === 1 ? 'carreta o lugar de espera' : 'carretas y lugares de espera' }}, fuera del mapa.</span> }
           @if (porUbicarTotal() > 0) { <span class="ub-sub">Hay {{ porUbicarTotal() | number }} unidades recibidas por acomodar — abajo.</span> }
           @if (conMercancia() === 0) { <span class="ub-sub">El acomodo con escaneo todavía no registra mercancía en este almacén: lo que se ve son los lugares, no las existencias.</span> }
@@ -840,6 +853,9 @@ export class AlmacenUbicacionesComponent implements OnInit {
    * ubicacion, que es lo que era antes de que la columna existiera.
    */
   readonly ubicacionesReales = computed(() => this.filas().filter((b) => !b.familia || b.familia === 'ubicacion' || b.familia === 'legado'));
+  /** `[UB.RF.20]` Las que se pueden usar, y las que alguien dio de baja: dos universos, dos cifras. */
+  readonly ubicacionesActivas = computed(() => this.ubicacionesReales().filter((b) => b.estado !== 'baja'));
+  readonly ubicacionesDeBaja = computed(() => this.ubicacionesReales().filter((b) => b.estado === 'baja'));
   readonly fueraDelMapa = computed(() => this.filas().length - this.ubicacionesReales().length);
   readonly conMercancia = computed(() => this.filas().filter((b) => b.unidades > 0).length);
   readonly porUbicarTotal = computed(() => this.unlocated().reduce((a, u) => a + Number(u.to_locate || 0), 0));
@@ -914,7 +930,12 @@ export class AlmacenUbicacionesComponent implements OnInit {
    * «todavía no sé», no «ninguna tiene»: es la misma guarda que ya hace `productosDe()`.
    */
   readonly resumen = computed(() =>
-    resumenDeContenido(this.ubicacionesReales().length, this.conProducto().length, this.conteoPorCodigo().size > 0),
+    resumenDeContenido(
+      this.ubicacionesActivas().length,
+      this.conProducto().filter((b) => b.estado !== 'baja').length,
+      this.conteoPorCodigo().size > 0,
+      this.ubicacionesDeBaja().length,
+    ),
   );
 
   /** `[UB.RF.38]` Mostrar sólo las que tienen producto (por omisión) o todas, con su conteo dicho. */

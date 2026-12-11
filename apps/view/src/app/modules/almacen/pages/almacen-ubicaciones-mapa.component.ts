@@ -249,33 +249,46 @@ export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean)
 /**
  * `[UB.CR.4]` **Cuánto falta del plano, dicho arriba y no enterrado en la bandeja del acomodador.**
  *
- * Medido en prod el 2026-12-10: **6 de 35 caras acomodadas, todas en Padre Hidalgo**; Abastos (4
- * caras) y Yurécuaro (14) sin empezar, y 21 de 22 piezas sin lugar. El dato existía —la bandeja lo
- * pinta como «Sin lugar · n»— pero vivía dentro del acomodador, o sea sólo lo veía quien ya había
- * decidido acomodar. Mientras el plano no esté, el mapa **no puede contestar su pregunta** (dónde
- * meter la mano hoy), así que es la cifra que decide si hay mapa que mirar.
+ * Medido en prod el 2026-12-10: **6 de 35 caras acomodadas, todas en Padre Hidalgo**; Abastos y
+ * Yurécuaro sin empezar. El dato existía —la bandeja lo pinta como «Sin lugar · n»— pero vivía
+ * dentro del acomodador, o sea sólo lo veía quien ya había decidido acomodar. Mientras el plano no
+ * esté, el mapa **no puede contestar su pregunta** (dónde meter la mano hoy).
  *
- * ⛔ Las tres ramas son distintas a propósito, y la primera es la que importa: **sin caras dibujadas
- * no se publica un cero**. «0 por acomodar» y «nadie dibujó nada» se leen igual y significan lo
- * contrario — uno es trabajo terminado y el otro es trabajo que ni empezó (ley 12, ADR-056).
+ * ⛔⛔ `[UB.RF.20]` **EL UNIVERSO ES EL ALMACÉN, NO EL CROQUIS.** Esta función nació contando
+ * «n por acomodar de N dibujadas», y eso es cierto y engaña: en prod el 2026-12-11, La Piedad
+ * Abastos publicaba **«Plano por acomodar: 2, de 2 dibujadas»** —que se lee «ya casi»— al lado de
+ * un mapa con **7 pasillos, 14 caras y 80 racks**. Las 12 caras restantes ni siquiera estaban
+ * dibujadas, así que no entraban en ningún denominador: el 86 % del trabajo era invisible. Dibujar
+ * una cara y acomodarla son dos trabajos, y los dos faltan hasta que la cara tiene su lugar, así
+ * que la cifra suma **las que faltan por dibujar más las dibujadas sin lugar**, sobre el total de
+ * frentes que el mapa conoce.
  *
- * Recibe las dos cuentas ya hechas, con la MISMA base que usa la bandeja, para que las dos cifras
- * de la pantalla no puedan contradecirse.
+ * ⛔ Las cuatro ramas son distintas a propósito: **nunca se publica un cero** donde el trabajo no
+ * empezó. «0 por acomodar» y «nadie dibujó nada» se leen igual y significan lo contrario — uno es
+ * trabajo terminado y el otro es trabajo que ni empezó (ley 12, ADR-056).
+ *
+ * Recibe las cuentas ya hechas, con la MISMA base que usan el mapa y la bandeja, para que las tres
+ * cifras de la pantalla no puedan contradecirse.
  */
-export function avanceDelPlano(carasDibujadas: number, carasPorAcomodar: number): MetricStripItem {
-  if (!carasDibujadas) {
+export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, carasPorAcomodar: number): MetricStripItem {
+  if (!carasDelAlmacen) {
     return {
       label: 'Plano del almacén',
-      value: 'sin dibujar',
+      value: 'sin medir',
       format: 'text',
       state: 'no_medido',
-      stateNote: 'Todavía nadie dibujó los muebles de este almacén, así que no hay plano que acomodar ni que mostrar en el mapa.',
+      stateNote: 'Este almacén no tiene ningún frente de rack en el mapa, así que no hay plano que dibujar ni contra qué compararlo.',
     };
   }
-  if (carasPorAcomodar > 0) {
-    return { label: 'Plano por acomodar', value: carasPorAcomodar, tone: 'warn', sub: `de ${carasDibujadas} dibujadas` };
+  const sinDibujar = Math.max(0, carasDelAlmacen - carasDibujadas);
+  const faltan = sinDibujar + carasPorAcomodar;
+  if (faltan >= carasDelAlmacen) {
+    return { label: 'Plano por dibujar', value: carasDelAlmacen, tone: 'warn', sub: `las ${carasDelAlmacen} caras del almacén, ninguna en su lugar` };
   }
-  return { label: 'Plano del almacén', value: 'completo', format: 'text', sub: `${carasDibujadas} con su lugar` };
+  if (faltan > 0) {
+    return { label: 'Plano por acomodar', value: faltan, tone: 'warn', sub: `de ${carasDelAlmacen} caras del almacén` };
+  }
+  return { label: 'Plano del almacén', value: 'completo', format: 'text', sub: `${carasDelAlmacen} caras con su lugar` };
 }
 
 @Component({
@@ -1256,8 +1269,10 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     if (bloqueadas > 0) items.push({ label: 'Bloqueadas', value: bloqueadas, tone: 'bad', sub: 'no se sugieren' });
     if (r.legado > 0) items.push({ label: 'Código libre', value: r.legado, tone: 'warn', sub: 'sin el formato BA053' });
     // [UB.CR.4] Cuánto falta del plano, arriba y no sólo dentro de la bandeja del acomodador.
-    // La misma base que la bandeja, para que las dos cifras no puedan contradecirse.
-    items.push(avanceDelPlano(this.caras().length, this.carasSinLugar().length));
+    // [UB.RF.20] `filas()` es el universo: los frentes que el MAPA conoce (nones y pares de cada
+    // pasillo de esta zona), no los que alguien alcanzó a dibujar. Sin eso la cifra decía «2 de 2»
+    // sobre un almacén de 14 caras. Las tres salen de la misma zona, así que no pueden discrepar.
+    items.push(avanceDelPlano(this.filas().length, this.caras().length, this.carasSinLugar().length));
     return items;
   });
 
