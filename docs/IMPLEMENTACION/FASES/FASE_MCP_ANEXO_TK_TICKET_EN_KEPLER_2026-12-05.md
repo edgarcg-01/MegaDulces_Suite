@@ -287,7 +287,7 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 |---|---|---|
 | MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); falta la huella completa y el corte |
 | MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | 🔨 repartida para el canario el 2026-12-11; falta decidir si queda fija o se retira (Edgar) |
-| MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | 🧪 probado en local; en PR |
+| MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata, con el candado del pedido, se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | 🧪 probado en local; en PR |
 | MCP.40.4.4 | Pendientes (app del vendedor) sigue listando en «Listos para entregar», con «Marcar entregado», los pedidos que van en una guía o ya se entregaron en ella | ⬜ |
 | MCP.40.4.5 | Las salidas de existencia (`commercial.stock_movements`) que dejó el «Marcar entregado» del canario: decidir si se revierten | ⬜ Edgar |
 
@@ -464,5 +464,8 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
   Reproducido en local con la misma frase.
   Causa: dos piezas para el mismo acto (ley 9); MCP.6 deja el pedido de la guía en `confirmed` y `fulfill` no lo sabía.
   Arreglo MCP.40.4.3, probado en local con Playwright: el pedido atascado se entrega en la guía y la guía se liquida;
-  «Marcar entregado» de un pedido cargado o ya entregado en una guía rebota con el folio de la guía. Quedan MCP.40.4.4
-  (Pendientes) y MCP.40.4.5 (las salidas de existencia del canario).
+  «Marcar entregado» de un pedido cargado o ya entregado en una guía rebota con el folio de la guía. La revisión
+  independiente del diff encontró que `fulfill` frenaba antes de tomar el candado del pedido (una carga simultánea se
+  colaba): corregido, con su prueba y su mutante en rojo. Medido en prod, sólo lectura: el único pedido `fulfilled`
+  que sigue cargado es el del canario, ya ligado, y su cliente no tiene datos fiscales completos, así que el reintento
+  de factura (FE.13) no lo toma. Quedan MCP.40.4.4 (Pendientes) y MCP.40.4.5 (las salidas de existencia del canario).

@@ -2280,7 +2280,10 @@ export class CommercialOrdersService {
     if (!UUID_REGEX.test(orderId))
       throw new BadRequestException('orderId inválido');
     const order = await this.tk.run(async (trx) => {
-      const o = await trx('commercial.orders').where({ id: orderId }).first();
+      // `[MCP.40]` Candado ANTES del freno de la guía: cargar en una guía toma el mismo candado
+      // (`LoadGuideService.cargar`). Sin él, un «Marcar entregado» que corre mientras se carga el
+      // pedido no ve el renglón de la guía y lo deja `fulfilled` y cargado a la vez.
+      const o = await trx('commercial.orders').where({ id: orderId }).forUpdate().first();
       if (!o) throw new NotFoundException(`Order ${orderId} no encontrada`);
       if (o.status !== 'confirmed') {
         throw new ConflictException(
@@ -2302,6 +2305,8 @@ export class CommercialOrdersService {
    * «Entregado» desde Pendientes antes de entregarlo en su guía.
    * `cargado` → se entrega en la guía; `entregado` → ya se entregó, no se marca otra vez.
    * Una guía `cancelada` no frena, igual que en `LoadGuideService.renglonCargado`.
+   * Quien llama ya tiene el candado del pedido (`FOR UPDATE`): cargar en una guía toma el mismo.
+   * El mensaje lo leen la vendedora (Pendientes), la oficina (detalle del pedido) y el repartidor.
    */
   private async frenoGuiaDeCarga(trx: Knex.Transaction, orderId: string): Promise<void> {
     const enGuia = (await trx('commercial.load_guide_orders as lgo')
@@ -2312,12 +2317,17 @@ export class CommercialOrdersService {
       .whereIn('lgo.status', ['cargado', 'entregado'])
       .whereNot('g.status', 'cancelada')
       .orderBy('lgo.added_at', 'desc')
-      .first('lgo.status', 'g.folio')) as { status: string; folio: string } | undefined;
+      .first('lgo.status', 'g.folio', 'g.status as guide_status')) as
+      | { status: string; folio: string; guide_status: string }
+      | undefined;
     if (!enGuia) return;
+    if (enGuia.status === 'entregado') {
+      throw new ConflictException(`Este pedido ya se entregó en la guía ${enGuia.folio}: no se marca entregado otra vez.`);
+    }
     throw new ConflictException(
-      enGuia.status === 'entregado'
-        ? `Este pedido ya se entregó en la guía ${enGuia.folio}: no se marca entregado otra vez.`
-        : `Este pedido va en la guía ${enGuia.folio}: la entrega se registra en «Llevar», con el documento de Kepler y lo que cobraste.`,
+      enGuia.guide_status === 'abierta'
+        ? `Este pedido va en la guía ${enGuia.folio}, que todavía no se imprime: si no va a salir en ella, quítalo de la guía antes de marcarlo entregado.`
+        : `Este pedido va en la guía ${enGuia.folio}: su entrega la registra el repartidor en «Llevar», con el documento de Kepler y lo que cobró.`,
     );
   }
 

@@ -13,7 +13,7 @@
 - Lo encontró el canario de «Cobrar en Kepler»: el pedido ya cargado en su guía se marcó «Entregado» en Pendientes, y la guía dejó de aceptar su entrega («regrésalo a caja»): sólo se podía liquidar registrándolo como no entregado.
 - «Marcar entregado» y la entrega inmediata se niegan para un pedido que va en una guía («la entrega se registra en «Llevar»…») o que ya se entregó en ella, y dicen el folio de la guía.
 - El pedido que ya quedó «Entregado» se entrega en su guía con «Confirmar entrega» (si ya tiene su ticket ligado) y la guía se liquida; «No se pudo entregar» se niega para él.
-- Internal: `entregableEnGuia` en `presale-control.engine.ts` (5 pruebas). Sin migraciones ni llaves nuevas.
+- Internal: `entregableEnGuia` en `presale-control.engine.ts` (5 pruebas); `fulfill` toma el candado del pedido antes del freno, el mismo que toma cargar en una guía (6 pruebas del freno, con mutantes). Sin migraciones ni llaves nuevas.
 
 ### Added — Pagos › Calendario: Tesorería y Finanzas desbloquean a mano una factura «por confirmar» (PGP.257 · 2026-12-08 · en código, sin soltar)
 - En «Agregar facturas», cada factura «por confirmar» (de sucursal, antes del corte del 1-oct) tiene «Desbloquear…» para Tesorería y Finanzas: se ve por qué está bloqueada —sus copias en Oficinas y si están pagadas, los pagos de Oficinas por su importe, lo aplicado y si se canceló— y se escribe el motivo. Queda registrado quién la desbloqueó y cuándo.
