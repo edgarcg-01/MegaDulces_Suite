@@ -219,8 +219,13 @@ export function escribirMensaje(m: KMensaje): Uint8Array {
 const u32le = (b: Uint8Array, p: number): number =>
   (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16)) + b[p + 3] * 2 ** 24;
 
-/** Parte un mensaje en tramas `[u32 comprimido][u32 original][LZO1X]` de hasta `maximo` bytes originales. */
-export function enmarcar(mensaje: Uint8Array, maximo = 8192): Uint8Array {
+/**
+ * Enmarca un mensaje en tramas `[u32 comprimido][u32 original][LZO1X]`. Por omisión va en UNA sola trama, como
+ * la pantalla: medido en la 08 el 2026-12-11, la pantalla manda cada turno en una trama, también el `DocNew` de
+ * 46,226 B; partido en tramas de 8 KB, Kepler cortó la conexión (ECONNRESET) sin contestar ni escribir nada.
+ * `maximo` queda sólo para probar el desenmarcado de varias tramas.
+ */
+export function enmarcar(mensaje: Uint8Array, maximo = Number.POSITIVE_INFINITY): Uint8Array {
   const tramas: Uint8Array[] = [];
   for (let p = 0; p < mensaje.length; p += maximo) {
     let trozo = mensaje.subarray(p, Math.min(p + maximo, mensaje.length));

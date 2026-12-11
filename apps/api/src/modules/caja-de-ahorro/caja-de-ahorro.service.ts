@@ -38,33 +38,47 @@ import {
   type RenglonDeRecibo,
 } from '@megadulces/hr';
 import { semanaDeCajaDeAhorro, type Contexto } from '@megadulces/finance';
+// ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
+// forma, esto no compila: el amarre lo hace el compilador, no una prueba.
+import type {
+  BandejaDeSemanasHttp, ResultadoDeSemanaHttp, SemanaDeAhorroHttp, SemanaEnLaBandejaHttp,
+} from '@megadulces/contracts';
 
-/** Lo que el servicio sabe de una semana ANTES de escribir: es lo que la pantalla muestra. */
-export interface SemanaDeAhorro {
-  /** El sábado que nombra la semana (la llave; **no** es `period_from`, que se solapa). */
-  semana: string;
-  /** Lo que se asentaría, persona por persona. */
-  asientos: Array<Omit<AsientoDeSemana, 'centavos'> & { centavos: string; nombre: string }>;
-  /** Lo que frena la semana entera. Vacío = se puede asentar. */
-  conflictos: ConflictoDeSemana[];
-  /** Renglones que eran copia del mismo recibo y no se contaron dos veces. */
-  copiasDescartadas: number;
-  puedeAsentarse: boolean;
-  /** Suma en centavos por concepto — la cifra que la pantalla muestra, recorrible a sus asientos. */
-  totales: { ahorro: string; prestamo: string };
-  /** Cuántos renglones del ODS se leyeron. Universo del cálculo (ley 12). */
-  renglonesLeidos: number;
-}
-
-/** Lo que pasó al asentar. `yaEstaban` es la idempotencia del libro, no un error. */
-export interface ResultadoDeSemana {
-  semana: string;
-  asentados: number;
-  yaEstaban: number;
-  entradas: Array<{ empleado: string; concepto: string; centavos: string; entryId: string; nuevo: boolean }>;
-}
+/**
+ * Lo que el servicio devuelve es **el contrato**, no una forma propia: una segunda declaración de
+ * la misma forma es como la pantalla y la API empiezan a decir cosas distintas.
+ */
+export type SemanaDeAhorro = SemanaDeAhorroHttp;
+export type SemanaEnLaBandeja = SemanaEnLaBandejaHttp;
+export type BandejaDeSemanas = BandejaDeSemanasHttp;
+export type ResultadoDeSemana = ResultadoDeSemanaHttp;
 
 const SABADO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Cuántas semanas atrás mira la bandeja por defecto. Medido el 2026-12-11: hay **435 semanas** de
+ * historia y **D6 arranca el ciclo en enero**, así que abrir con nueve años invita a asentar lo que
+ * nadie pidió. Seis meses cubre el trabajo y deja ver lo que quedó atrás.
+ */
+const SEMANAS_EN_LA_BANDEJA = 26;
+
+/** Los renglones del ODS y, aparte, cómo se llama cada persona. */
+interface Lectura { renglones: RenglonDeRecibo[]; nombres: Map<string, string> }
+
+function aLectura(rows: Record<string, string | null>[]): Lectura {
+  const nombres = new Map<string, string>();
+  const renglones = rows.map((r) => {
+    const code = String(r['employee_code']);
+    if (r['full_name']) nombres.set(code, String(r['full_name']));
+    return {
+      sourceRepo: String(r['source_repo']), employeeCode: code, payrollDoc: String(r['payroll_doc']),
+      conceptCode: String(r['concept_code']), amount: String(r['amount']),
+      periodFrom: String(r['period_from']), periodTo: String(r['period_to']), paidOn: String(r['paid_on']),
+      payrollType: String(r['payroll_type']), periodicity: String(r['periodicity']),
+    };
+  });
+  return { renglones, nombres };
+}
 
 @Injectable()
 export class CajaDeAhorroService {
@@ -105,7 +119,7 @@ export class CajaDeAhorroService {
    * mismo sábado (la de 2026 es 2026-03-07 y 2026-03-10), y las dos tienen que caer en la
    * misma semana. `[s, s+6]` es exactamente el conjunto de fechas cuyo sábado es `s`.
    */
-  private async renglones(trx: Knex.Transaction, sabado: string): Promise<RenglonDeRecibo[]> {
+  private async renglones(trx: Knex.Transaction, sabado: string): Promise<Lectura> {
     const { rows } = await trx.raw(
       `SELECT d.source_repo, d.employee_code, d.payroll_doc::text AS payroll_doc, d.concept_code,
               d.amount::text AS amount,
@@ -122,15 +136,50 @@ export class CajaDeAhorroService {
         ORDER BY d.employee_code, d.concept_code`,
       [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO], sabado, sabado],
     );
-    this.nombres = new Map(rows.map((r: { employee_code: string; full_name: string | null }) => [r.employee_code, r.full_name ?? r.employee_code]));
-    return rows.map((r: Record<string, string>) => ({
-      sourceRepo: r.source_repo, employeeCode: r.employee_code, payrollDoc: r.payroll_doc,
-      conceptCode: r.concept_code, amount: r.amount, periodFrom: r.period_from,
-      periodTo: r.period_to, paidOn: r.paid_on, payrollType: r.payroll_type, periodicity: r.periodicity,
-    }));
+    return aLectura(rows);
   }
 
-  private nombres = new Map<string, string>();
+  /**
+   * Lo mismo, pero de un sábado en adelante: la bandeja.
+   *
+   * ⭐ Reusa la MISMA consulta salvo el borde de arriba, para que la lista y el detalle no puedan
+   * leer universos distintos.
+   */
+  private async renglonesDesde(trx: Knex.Transaction, desde: string): Promise<RenglonDeRecibo[]> {
+    const { rows } = await trx.raw(
+      `SELECT d.source_repo, d.employee_code, d.payroll_doc::text AS payroll_doc, d.concept_code,
+              d.amount::text AS amount,
+              to_char(d.period_from,'YYYY-MM-DD') AS period_from,
+              to_char(d.period_to,'YYYY-MM-DD')   AS period_to,
+              to_char(d.paid_on,'YYYY-MM-DD')     AS paid_on,
+              d.payroll_type, d.periodicity
+         FROM contpaqi_ods.v_nomina_detalle_concepto d
+        WHERE d.${SQL_REPO_VIGENTE}
+          AND d.concept_code = ANY(?)
+          AND d.period_from >= ?::date
+        ORDER BY d.employee_code, d.concept_code`,
+      [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO], desde],
+    );
+    return aLectura(rows).renglones;
+  }
+
+  /**
+   * Hasta dónde llegó el dato. ⛔ Sin esto, una semana sin renglones se leería como «nadie ahorró»
+   * cuando lo que pasa es que la carga del recibo no ha llegado.
+   */
+  private async ultimoDato(trx: Knex.Transaction): Promise<{ ultimaSemanaConDato: string | null; datoRecibidoEl: string | null }> {
+    const { rows } = await trx.raw(
+      `SELECT to_char(max(d.period_from),'YYYY-MM-DD') AS ultimo,
+              max(d.synced_at)::text AS recibido
+         FROM contpaqi_ods.v_nomina_detalle_concepto d
+        WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?)`,
+      [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO]],
+    );
+    const u = rows[0]?.ultimo as string | null;
+    let semana: string | null = null;
+    if (u) { try { semana = sabadoDeLaSemana(u); } catch { semana = null; } }
+    return { ultimaSemanaConDato: semana, datoRecibidoEl: (rows[0]?.recibido as string) ?? null };
+  }
 
   /** Lo que se asentaría. **No escribe.** */
   async verSemana(fecha: string, tenantId?: string): Promise<SemanaDeAhorro> {
@@ -139,18 +188,67 @@ export class CajaDeAhorroService {
   }
 
   private async armar(trx: Knex.Transaction, semana: string): Promise<SemanaDeAhorro> {
-    const renglones = await this.renglones(trx, semana);
+    const { renglones, nombres } = await this.renglones(trx, semana);
     const d = derivarSemanaDeAhorro(renglones);
     const suma = (c: string) => d.asientos.filter((a) => a.concepto === c).reduce((s, a) => s + a.centavos, 0n).toString();
     return {
       semana,
-      asientos: d.asientos.map((a) => ({ ...a, centavos: a.centavos.toString(), nombre: this.nombres.get(a.employeeCode) ?? a.employeeCode })),
+      asientos: d.asientos.map((a) => ({ ...a, centavos: a.centavos.toString(), nombre: nombres.get(a.employeeCode) ?? a.employeeCode })),
       conflictos: d.conflictos,
       copiasDescartadas: d.copiasDescartadas,
       puedeAsentarse: d.puedeAsentarse,
       totales: { ahorro: suma('056'), prestamo: suma('057') },
       renglonesLeidos: renglones.length,
     };
+  }
+
+  /**
+   * La bandeja: qué semanas hay en la ventana y en qué estado está cada una.
+   *
+   * ⛔ Devuelve también `ultimaSemanaConDato` y `datoRecibidoEl` porque **una semana vacía es
+   * ambigua**: puede ser que nadie ahorró, o que el dato todavía no llegó. Sin esos dos campos la
+   * pantalla pintaría un cero donde no hubo medición.
+   */
+  async verSemanas(desde?: string, tenantId?: string): Promise<BandejaDeSemanas> {
+    const inicio = desde ? this.sabado(desde) : sabadoDeLaSemana(new Date(Date.now() - SEMANAS_EN_LA_BANDEJA * 7 * 86400000).toISOString().slice(0, 10));
+    return this.enTenant(tenantId, async (trx) => {
+      const renglones = await this.renglonesDesde(trx, inicio);
+      const porSemana = new Map<string, RenglonDeRecibo[]>();
+      for (const r of renglones) {
+        let s: string;
+        try { s = sabadoDeLaSemana(r.periodFrom); } catch { continue; }
+        const g = porSemana.get(s);
+        if (g) g.push(r); else porSemana.set(s, [r]);
+      }
+
+      const yaEran = await this.refsExistentes(trx, null);
+      const semanas: SemanaEnLaBandeja[] = [];
+      for (const [semana, g] of porSemana) {
+        const d = derivarSemanaDeAhorro(g);
+        const suma = (c: string) => d.asientos.filter((a) => a.concepto === c).reduce((t, a) => t + a.centavos, 0n).toString();
+        const asentados = d.asientos.filter((a) => yaEran.has(`cah:${a.employeeCode}:${a.semana}:${a.concepto}`)).length;
+        const deberia = d.asientos.length;
+        semanas.push({
+          semana,
+          personas: new Set(d.asientos.map((a) => a.employeeCode)).size,
+          ahorro: suma('056'),
+          prestamo: suma('057'),
+          conflictos: d.conflictos.length,
+          asentados,
+          deberia,
+          // ⛔ El orden importa: una semana detenida NO se llama «lista» aunque parte ya esté
+          // asentada, porque lo que falta no va a poder entrar hasta que alguien la mire.
+          estado: d.conflictos.length ? 'detenida'
+            : deberia === 0 ? 'lista'
+            : asentados === deberia ? 'asentada'
+            : asentados > 0 ? 'parcial' : 'lista',
+        });
+      }
+      semanas.sort((a, b) => b.semana.localeCompare(a.semana));
+
+      const ultima = await this.ultimoDato(trx);
+      return { semanas, desde: inicio, ...ultima };
+    });
   }
 
   /**
@@ -208,11 +306,11 @@ export class CajaDeAhorroService {
    * segundo intento informaría el mismo número que el primero. Un contador que no puede dar
    * cero no mide nada.
    */
-  private async refsExistentes(trx: Knex.Transaction, semana: string): Promise<Set<string>> {
+  private async refsExistentes(trx: Knex.Transaction, semana: string | null): Promise<Set<string>> {
     const { rows } = await trx.raw(
       `SELECT event_ref FROM cashbook.entries
         WHERE event_kind = 'caja_ahorro_semana' AND event_ref LIKE ?`,
-      [`cah:%:${semana}:%`],
+      [semana === null ? 'cah:%' : `cah:%:${semana}:%`],
     );
     return new Set(rows.map((r: { event_ref: string }) => r.event_ref));
   }

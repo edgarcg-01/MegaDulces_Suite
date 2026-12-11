@@ -40,6 +40,7 @@ const FILA_ACTIVA: Fila = {
   desde: null,
   kepler_estado: null,
   customer_id: null,
+  fichas_en_la_suite: 0,
 };
 
 describe('[ALC.7.14] buscar en el maestro', () => {
@@ -59,7 +60,8 @@ describe('[ALC.7.14] buscar en el maestro', () => {
     const { servicio } = baseFingida([FILA_ACTIVA], 3177);
     const r = await servicio.buscar('abarrotes');
     expect(r.total).toBe(3177);
-    expect(r.tope).toBe(CustomerMaestroService.TOPE);
+    expect(r.por_pagina).toBe(CustomerMaestroService.POR_PAGINA);
+    expect(r.pagina).toBe(1);
     expect(r.hay_mas).toBe(true);
   });
 
@@ -86,6 +88,29 @@ describe('[ALC.7.14] buscar en el maestro', () => {
     const { servicio, sqls } = baseFingida([FILA_ACTIVA], 1);
     await servicio.buscar('');
     expect(sqls.some((s) => /ORDER BY \(estado = 'baja'\) DESC/.test(s))).toBe(true);
+  });
+  it('la página 2 salta las de la 1, y sigue diciendo el total',
+ async () => {
+    const { servicio, sqls } = baseFingida([FILA_ACTIVA], 3177);
+    const r = await servicio.buscar(undefined, false, 2, 50);
+    expect(r.pagina).toBe(2);
+    expect(sqls.some((s) => /LIMIT 50 OFFSET 50/.test(s))).toBe(true);
+    expect(r.total).toBe(3177);
+    expect(r.hay_mas).toBe(true);
+  });
+
+  it('la última página NO dice que hay más',
+ async () => {
+    const { servicio } = baseFingida([FILA_ACTIVA], 51);
+    const r = await servicio.buscar(undefined, false, 2, 50);
+    expect(r.hay_mas).toBe(false);
+  });
+
+  it('⛔ publica cuántas fichas tiene la clave en la Suite: 9 tienen dos',
+ async () => {
+    const { servicio } = baseFingida([{ ...FILA_ACTIVA, fichas_en_la_suite: 2 }], 1);
+    const f = await servicio.ficha(String(FILA_ACTIVA.clave));
+    expect(f?.fichas_en_la_suite).toBe(2);
   });
 });
 

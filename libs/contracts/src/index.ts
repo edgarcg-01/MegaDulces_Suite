@@ -194,6 +194,8 @@ export * from './http/vecinal-monitor.contract';
 export * from './http/new-customers-kepler.contract';
 // `[ALC]` Alta de clientes: constancia del SAT, ficha de Kepler y solicitud de alta.
 export * from './http/alta-clientes.contract';
+// `[CAH.1.2]` La semana de caja de ahorro: lo que se asentaría, lo que la detiene y su estado.
+export * from './http/caja-de-ahorro.contract';
 export * from './http/customer-status.contract';
 export * from './http/presale-route.contract';
 export * from './http/supervisor-board.contract';

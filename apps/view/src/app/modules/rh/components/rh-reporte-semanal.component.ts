@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import type { HrPersonaAsistencia } from '@megadulces/contracts';
 import {
   type BloqueIncidencia, type ColumnaDia, type GrupoDepartamento, type IncidenciaPendiente, type Irregularidad, bloquesDeCelda, celdaDe,
@@ -25,7 +26,7 @@ function vistaDe(tipo: string, conBloques: boolean): 'dia' | 'falta' | 'nada' | 
 
 /** `[RH.18.5]` Dónde se recuerda si la persona quiere ver la columna Horario. */
 const LLAVE_VER_HORARIO = 'rh.asistencia.verHorario';
-const leerVerHorario = (): boolean => { try { return localStorage.getItem(LLAVE_VER_HORARIO) === '1'; } catch { return false; } };
+export const leerVerHorario = (): boolean => { try { return localStorage.getItem(LLAVE_VER_HORARIO) === '1'; } catch { return false; } };
 
 /**
  * Fase RH · `[RH.1.7c]` — el reporte semanal «calcado» de Mega Talento: una fila por persona y una columna por día,
@@ -39,6 +40,7 @@ const leerVerHorario = (): boolean => { try { return localStorage.getItem(LLAVE_
 @Component({
   selector: 'app-rh-reporte-semanal',
   standalone: true,
+  imports: [RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p class="rs-estrecha">En pantalla chica se ven los totales de cada quien: toca a una persona para ver su semana día por día.</p>
@@ -124,7 +126,14 @@ const leerVerHorario = (): boolean => { try { return localStorage.getItem(LLAVE_
                 <td class="num">{{ horas(f.p.minutosTrabajados) }}</td>
                 <td class="num rs-extra-tot rs-c-gano">{{ f.p.horasExtraGanadasMin ? horas(f.p.horasExtraGanadasMin) : '' }}</td>
                 <td class="num rs-usada-tot rs-c-uso">{{ f.p.horasExtraUsadasMin ? horas(f.p.horasExtraUsadasMin) : '' }}</td>
-                <td class="num rs-c-saldo" [class.rs-neg]="(f.saldo ?? 0) < 0">@if (saldos()) { {{ saldoTexto(f.saldo) }} } @else { <span class="na">—</span> }</td>
+                <!-- [RH.29.3] El saldo lleva a su detalle en Horas extra (lo ganado, lo usado, lo pagado y los ajustes), donde RH lo ajusta con motivo. -->
+                <td class="num rs-c-saldo" [class.rs-neg]="(f.saldo ?? 0) < 0">@if (saldos()) {
+                  @if (f.saldo != null) {
+                    <a class="rs-saldo-a" [routerLink]="['/rh/asistencia/horas-extra']" [queryParams]="{ persona: f.p.codigo }"
+                       [attr.aria-label]="'Saldo de ' + (f.p.nombreCompleto || f.p.nombre) + ', ' + saldoTexto(f.saldo) + ': ver el detalle y ajustarlo'"
+                       title="Ver el detalle y ajustar el saldo">{{ saldoTexto(f.saldo) }}</a>
+                  }
+                } @else { <span class="na">—</span> }</td>
                 <td class="num" [class.rs-ret]="mideRetardo() && f.p.atrasoBrutoMin > 0">@if (mideRetardo()) { {{ f.p.atrasoBrutoMin || '' }} } @else { <span class="na">—</span> }</td>
                 @if (hayAsignados()) { <td class="num rs-c-vs" [class.menos]="(f.dif ?? 0) < 0" [class.mas]="(f.dif ?? 0) > 0">{{ firma(f.dif) }}</td> }
               </tr>
@@ -240,13 +249,17 @@ const leerVerHorario = (): boolean => { try { return localStorage.getItem(LLAVE_
     .rs-tabla td.rs-celda { min-width: 4.6rem; padding-inline: 3px; text-align: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
     .rs-celda .j { display: block; font-weight: 500; white-space: nowrap; }
     .rs-celda .t { display: block; color: var(--text-muted); font-size: var(--fs-micro); line-height: 1.35; }
-    .rs-celda .t span { display: inline-block; white-space: nowrap; margin: 0 2px; }
-    .rs-celda .pz { display: flex; justify-content: center; gap: 6px; font-size: var(--fs-micro); color: var(--text-muted); margin-top: 1px; }
+    /* [RH.29.2] Una pausa por renglón, en el orden del día: el desayuno arriba y la comida debajo (RH: se lee mejor). */
+    .rs-celda .t span { display: block; white-space: nowrap; }
+    .rs-celda .pz { display: flex; flex-direction: column; align-items: center; font-size: var(--fs-micro); color: var(--text-muted); margin-top: 1px; }
     .rs-extra { display: block; text-align: center; font-size: var(--fs-micro); font-weight: 700; color: var(--ok-soft-fg); margin-top: 1px; }
     .rs-extra-tot { color: var(--ok-soft-fg); font-weight: 700; }
     .rs-usada { display: block; text-align: center; font-size: var(--fs-micro); font-weight: 700; color: var(--info-soft-fg); margin-top: 1px; }
     .rs-usada-tot { color: var(--info-soft-fg); font-weight: 700; }
     .rs-neg { color: var(--bad-soft-fg); font-weight: 600; }
+    .rs-saldo-a { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
+    .rs-saldo-a:hover { color: var(--action); }
+    .rs-saldo-a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
     .rs-celda .exc, .rs-celda .antes { color: var(--warn-soft-fg); background: var(--warn-soft-bg); border-radius: 3px; padding: 0 3px; font-weight: 700; }
     .rs-celda.tarde .j { color: var(--bad-soft-fg); font-weight: 600; }
     /* [RH.18.4] La celda que levanta la incidencia: se nota al pasar, y su «+» es la puerta del teclado. */

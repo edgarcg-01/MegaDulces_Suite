@@ -22,12 +22,24 @@ interface LlamadaSql { sql: string; bind: unknown[] }
 function dobleDelLibro(opciones: {
   renglones?: Record<string, unknown>[];
   refsExistentes?: string[];
+  recibidoEl?: string;
 } = {}) {
   const llamadas: LlamadaSql[] = [];
   let siguienteId = 0;
   const trx = {
     raw(sql: string, bind: unknown[] = []) {
       llamadas.push({ sql, bind });
+      if (sql.includes('max(d.period_from)')) {
+        const rs = opciones.renglones ?? [];
+        const ultimo = rs.length ? rs.map((r) => String((r as Record<string, string>)['period_from'])).sort().at(-1) : null;
+        return Promise.resolve({ rows: [{ ultimo, recibido: opciones.recibidoEl ?? null }] });
+      }
+      if (sql.includes('v_nomina_detalle_concepto') && !sql.includes('period_from <')) {
+        // La lectura de la BANDEJA: sólo borde de abajo.
+        const desde = String(bind[2]);
+        const rows = (opciones.renglones ?? []).filter((r) => String((r as Record<string, string>)['period_from']) >= desde);
+        return Promise.resolve({ rows });
+      }
       if (sql.includes('v_nomina_detalle_concepto')) {
         // ⭐ El doble APLICA la ventana que el SQL pide, leyendo la columna del propio SQL y las
         // fechas de los bindings. Sin esto, cambiar `period_from` por `period_to` sólo tumbaría
@@ -164,6 +176,92 @@ describe('[CAH.1.2] CajaDeAhorroService — la semana antes y después del libro
       await expect(svc.asentarSemana('2026-06-13')).rejects.toMatchObject({
         response: { codigo: 'semana_con_conflictos' },
       });
+      expect(de('post_entry')).toHaveLength(0);
+      expect(de('open_account')).toHaveLength(0);
+    });
+  });
+
+  describe('la bandeja de semanas', () => {
+    const tresSemanas = (refs: string[] = []) => dobleDelLibro({
+      refsExistentes: refs,
+      recibidoEl: '2026-10-30 09:36:28-06',
+      renglones: [
+        renglon({ employee_code: 'A', payroll_doc: 'd1', period_from: '2026-10-17', period_to: '2026-10-23', paid_on: '2026-10-23' }),
+        renglon({ employee_code: 'B', payroll_doc: 'd2', period_from: '2026-10-17', period_to: '2026-10-23', paid_on: '2026-10-23', amount: '200.000000' }),
+        renglon({ employee_code: 'A', payroll_doc: 'd3', period_from: '2026-10-10', period_to: '2026-10-16', paid_on: '2026-10-16', amount: '300.000000' }),
+        // la semana detenida: dos importes para la misma persona
+        renglon({ employee_code: 'C', payroll_doc: 'd4', period_from: '2026-10-03', period_to: '2026-10-09', paid_on: '2026-10-09', amount: '100.000000' }),
+        renglon({ employee_code: 'C', payroll_doc: 'd5', period_from: '2026-10-03', period_to: '2026-10-09', paid_on: '2026-10-09', amount: '150.000000' }),
+      ],
+    });
+
+    it('trae una semana por renglón, la más reciente arriba', async () => {
+      const b = await tresSemanas().svc.verSemanas('2026-09-05');
+      expect(b.semanas.map((s) => s.semana)).toEqual(['2026-10-17', '2026-10-10', '2026-10-03']);
+    });
+
+    it('cuenta personas y dinero con la MISMA derivación que el detalle', async () => {
+      const { svc } = tresSemanas();
+      const b = await svc.verSemanas('2026-09-05');
+      const uno = b.semanas[0];
+      expect(uno).toMatchObject({ personas: 2, ahorro: '70000', prestamo: '0', conflictos: 0 });
+      // y el detalle de esa misma semana tiene que decir lo mismo, al centavo
+      const d = await svc.verSemana('2026-10-17');
+      expect(d.totales.ahorro).toBe(uno.ahorro);
+      expect(d.asientos.length).toBe(uno.deberia);
+    });
+
+    it('la semana con dos importes sale DETENIDA, no lista', async () => {
+      const b = await tresSemanas().svc.verSemanas('2026-09-05');
+      const detenida = b.semanas.find((s) => s.semana === '2026-10-03');
+      expect(detenida).toMatchObject({ estado: 'detenida', conflictos: 1 });
+    });
+
+    it('⛔ una semana DETENIDA sigue detenida aunque todo lo demás ya esté asentado', async () => {
+      // El hueco que una mutación destapó: si el estado se decidiera por «asentados === deberia»
+      // antes que por el conflicto, esta semana diría «asentada» y el conflicto quedaría tapado.
+      const { svc } = dobleDelLibro({
+        refsExistentes: ['cah:D:2026-10-03:056'],
+        renglones: [
+          renglon({ employee_code: 'C', payroll_doc: 'd4', period_from: '2026-10-03', period_to: '2026-10-09', paid_on: '2026-10-09', amount: '100.000000' }),
+          renglon({ employee_code: 'C', payroll_doc: 'd5', period_from: '2026-10-03', period_to: '2026-10-09', paid_on: '2026-10-09', amount: '150.000000' }),
+          renglon({ employee_code: 'D', payroll_doc: 'd6', period_from: '2026-10-03', period_to: '2026-10-09', paid_on: '2026-10-09', amount: '400.000000' }),
+        ],
+      });
+      const b = await svc.verSemanas('2026-10-03');
+      expect(b.semanas[0]).toMatchObject({ estado: 'detenida', conflictos: 1, asentados: 1, deberia: 1 });
+    });
+
+    it('distingue lista, parcial y asentada', async () => {
+      const b = await tresSemanas(['cah:A:2026-10-17:056']).svc.verSemanas('2026-09-05');
+      expect(b.semanas.find((s) => s.semana === '2026-10-17')).toMatchObject({ estado: 'parcial', asentados: 1, deberia: 2 });
+      expect(b.semanas.find((s) => s.semana === '2026-10-10')).toMatchObject({ estado: 'lista', asentados: 0, deberia: 1 });
+      const todas = await tresSemanas(['cah:A:2026-10-10:056']).svc.verSemanas('2026-10-10');
+      expect(todas.semanas.find((s) => s.semana === '2026-10-10')).toMatchObject({ estado: 'asentada' });
+    });
+
+    it('⛔ dice hasta dónde llegó el dato, para que una semana vacía no se lea como «nadie ahorró»', async () => {
+      const b = await tresSemanas().svc.verSemanas('2026-09-05');
+      expect(b.ultimaSemanaConDato).toBe('2026-10-17');
+      expect(b.datoRecibidoEl).toBe('2026-10-30 09:36:28-06');
+      expect(b.desde).toBe('2026-09-05');
+    });
+
+    it('rechaza una ventana que no empieza en sábado', async () => {
+      const { svc } = tresSemanas();
+      await expect(svc.verSemanas('2026-09-09')).rejects.toMatchObject({ response: { codigo: 'semana_no_es_sabado' } });
+    });
+
+    it('no lee nada anterior a la ventana', async () => {
+      const { svc, de } = tresSemanas();
+      const b = await svc.verSemanas('2026-10-10');
+      expect(b.semanas.map((s) => s.semana)).toEqual(['2026-10-17', '2026-10-10']);
+      expect(de('v_nomina_detalle_concepto')[0].bind[2]).toBe('2026-10-10');
+    });
+
+    it('no escribe una sola línea', async () => {
+      const { svc, de } = tresSemanas();
+      await svc.verSemanas('2026-09-05');
       expect(de('post_entry')).toHaveLength(0);
       expect(de('open_account')).toHaveLength(0);
     });

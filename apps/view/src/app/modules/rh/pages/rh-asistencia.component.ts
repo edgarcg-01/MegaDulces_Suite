@@ -9,17 +9,18 @@ import { SelectModule } from 'primeng/select';
 import { Popover, PopoverModule } from 'primeng/popover';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import { esDeptoDePromotoria } from '@megadulces/contracts';
-import type { HrCatalogosFichaDto, HrFichaPersonaDto, HrIncidenciaDto, HrPersonaAsistencia, HrSinPlazasDto, HrTipoIncidenciaDto } from '@megadulces/contracts';
+import type { HrCatalogosFichaDto, HrFichaPersonaDto, HrIncidenciaDelDia, HrIncidenciaDto, HrPersonaAsistencia, HrSinPlazasDto, HrTipoIncidenciaDto } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { RhMarcoComponent } from '../components/rh-marco.component';
 import { RhAvisosSemanaComponent, RhFiltrosComponent } from '../components/rh-semana-barra.component';
-import { RhReporteSemanalComponent } from '../components/rh-reporte-semanal.component';
+import { RhReporteSemanalComponent, leerVerHorario } from '../components/rh-reporte-semanal.component';
 import { RhPersonaDiasComponent } from '../components/rh-persona-dias.component';
 import { RhExpedienteFirmasComponent } from '../components/rh-expediente-firmas.component';
 import { RhCapturaIncidenciaComponent } from '../components/rh-captura-incidencia.component';
+import { RhIncidenciasDelDiaComponent } from '../components/rh-incidencias-del-dia.component';
 import { type FormCaptura, aliasDelDia, contextoDelDia, formDelDia, sugerenciasDelDia } from '../incidencia-captura';
 import { RhFaltasComponent } from './rh-faltas.component';
 import { RhToleranciaComponent } from './rh-tolerancia.component';
@@ -53,7 +54,7 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
   standalone: true,
   imports: [
     NgTemplateOutlet, FormsModule, ButtonModule, InputTextModule, SelectModule, PopoverModule, LoadStateComponent, SidePeekComponent,
-    RhMarcoComponent, RhFiltrosComponent, RhAvisosSemanaComponent, RhReporteSemanalComponent, RhPersonaDiasComponent, RhExpedienteFirmasComponent, RhCapturaIncidenciaComponent,
+    RhMarcoComponent, RhFiltrosComponent, RhAvisosSemanaComponent, RhReporteSemanalComponent, RhPersonaDiasComponent, RhExpedienteFirmasComponent, RhCapturaIncidenciaComponent, RhIncidenciasDelDiaComponent,
     RhFaltasComponent, RhToleranciaComponent, RhIncidenciasComponent, RhRelojesComponent, RhNombresPorConfirmarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -364,6 +365,10 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
         @if (captura(); as c) {
           @if (c.origen === 'tabla') {
             <div class="ra-globo">
+              <!-- [RH.29.4] Lo que el día ya tiene, con «Quitar» (justificante) y las que se quitaron ese día. -->
+              <app-rh-incidencias-del-dia [incidencias]="c.incidencias" [site]="est.sitio()" [codigo]="c.codigo" [fecha]="c.fecha"
+                                          [tipos]="tiposInc()" [puedeQuitar]="puedeCalificar()" (quitada)="incidenciaQuitada()"
+                                          [semanaCerrada]="cerradaEl(c.fecha)" [puedeReabrir]="puedeReabrir()" (reabrioSemanas)="semanasReabiertas.set($event)" />
               <app-rh-captura-incidencia [(form)]="capturaForm" [site]="est.sitio()" [tipos]="tiposInc()" [sugeridos]="c.sugeridos" [alias]="c.alias"
                                          [persona]="c.nombre" [titulo]="'Incidencia del ' + diaLargo(c.fecha)"
                                          [deLoChecado]="c.deLoChecado" [contexto]="c.contexto" [puedeCalificar]="puedeCalificar()"
@@ -600,12 +605,16 @@ export class RhAsistenciaComponent {
   esPromotoraFicha(fd: HrFichaPersonaDto): boolean { return fd.promotora || esDeptoDePromotoria(fd.seccion); }
   readonly puedeCapturar = computed(() => this.perms.has(Permission.HR_INCIDENTS_CAPTURAR));
   readonly puedeCalificar = computed(() => this.perms.has(Permission.HR_INCIDENTS_CALIFICAR));
+  /** `[RH.29.6]` Reabrir una semana cerrada para quitar una incidencia es de quien cierra semanas. */
+  readonly puedeReabrir = computed(() => this.perms.has(Permission.HR_PERIOD_CLOSE));
+  /** `[RH.29.6]` Las semanas que se reabrieron para quitar la última incidencia (para decirlo en el aviso). */
+  readonly semanasReabiertas = signal<Array<{ desde: string; hasta: string }>>([]);
   /** `[RH.18.2]` Quien ve Personas (Administración) puede ir directo a cambiar lo que aquí no se puede. */
   readonly puedeVerPersonas = computed(() => this.perms.has(Permission.USUARIOS_VER));
   irAPersonas(ev: Event): void { ev.preventDefault(); void this.router.navigate(['/admin/users']); }
   /** `[RH.18.1]` La incidencia que se está capturando desde un día (de quién, qué día, qué se le propone). */
   /** `[RH.18.4]` La incidencia que se está capturando desde una celda de la tabla (de quién, qué día, qué se le propone). */
-  readonly captura = signal<{ codigo: string; nombre: string; fecha: string; sugeridos: string[]; alias: Record<string, string>; deLoChecado: boolean; contexto: string; origen: 'tabla' } | null>(null);
+  readonly captura = signal<{ codigo: string; nombre: string; fecha: string; sugeridos: string[]; alias: Record<string, string>; deLoChecado: boolean; contexto: string; origen: 'tabla'; incidencias: HrIncidenciaDelDia[] } | null>(null);
   /** `[RH.18.7]` Los grupos de la leyenda de bloques. */
   readonly gruposInc = GRUPOS_INCIDENCIA;
   /** El nombre de cada tipo (para las pendientes de la tabla, que sólo traen su clave). */
@@ -614,6 +623,8 @@ export class RhAsistenciaComponent {
   readonly destello = signal<{ codigo: string; fecha: string } | null>(null);
   /** `[RH.18.4]` El globo de la tabla semanal. */
   private readonly capPop = viewChild<Popover>('capPop');
+  /** `[RH.29.1]` El reporte de la plaza: de él se lee si la columna Horario está a la vista (el PDF sale igual). */
+  private readonly reporte = viewChild(RhReporteSemanalComponent);
   /** Se cambió de celda con el globo abierto: se abre la nueva cuando termina de cerrarse la anterior. */
   private reabrir: (() => void) | null = null;
   readonly capturaForm = signal<FormCaptura | null>(null);
@@ -850,7 +861,7 @@ export class RhAsistenciaComponent {
     const hoy = this.est.hoy();
     const form = formDelDia(p.codigo, fecha, d);
     this.capturaForm.set(form);
-    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy), origen });
+    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy), origen, incidencias: d?.incidencias ?? [] });
   }
 
   cerrarCaptura(): void { this.captura.set(null); this.capturaForm.set(null); }
@@ -862,6 +873,25 @@ export class RhAsistenciaComponent {
     if (c?.origen === 'tabla') this.capPop()?.hide();
     this.cerrarCaptura();
     this.aviso.set({ texto: n.status === 'calificada' ? 'Incidencia guardada y calificada: ya cuenta en la asistencia.' : 'Incidencia guardada. Cuenta cuando otra persona la califique (en Incidencias).', mal: false });
+    this.est.asegurar(true);
+  }
+
+  /** `[RH.29.6]` ¿El día cae en una semana cerrada para prenómina? Con los cierres que ya leyó la pantalla (sin leerlos, no). */
+  cerradaEl(fecha: string): boolean {
+    return (this.est.cierres() ?? []).some((k) => k.vigente && k.period_start <= fecha && fecha <= k.period_end);
+  }
+
+  /** `[RH.29.4]` Se quitó una incidencia desde la celda: se cierra el globo, se dice y se recalcula. */
+  incidenciaQuitada(): void {
+    const c = this.captura();
+    if (c) { this.destello.set(null); queueMicrotask(() => this.destello.set({ codigo: c.codigo, fecha: c.fecha })); }
+    if (c?.origen === 'tabla') this.capPop()?.hide();
+    this.cerrarCaptura();
+    const reab = this.semanasReabiertas();
+    this.semanasReabiertas.set([]);
+    this.aviso.set(reab.length
+      ? { texto: `Se reabrió la semana del ${reab.map((s) => `${fechaCorta(s.desde)} al ${fechaCorta(s.hasta)}`).join(' y del ')} y se quitó la incidencia. Vuelve a cerrarla y a pedir las firmas.`, mal: false }
+      : { texto: 'Incidencia quitada. Queda en el historial con tu justificante.', mal: false });
     this.est.asegurar(true);
   }
 
@@ -1025,6 +1055,8 @@ export class RhAsistenciaComponent {
     return {
       plaza: this.est.nombreSitio(), periodo: this.periodoTexto(), parcial: this.parcial(), columnas: this.columnas(),
       hoy: this.est.hoy(), mideRetardo: this.mide(), saldos: this.est.saldosHE(),
+      // `[RH.29.1]` Oculto en pantalla, oculto en el papel. Sin reporte pintado, lo que el navegador recuerda.
+      conHorario: this.reporte()?.verHorario() ?? leerVerHorario(),
     };
   }
 
