@@ -1614,7 +1614,7 @@ export class ComercialInventorySessionDetailComponent {
               summary: 'Este folio lo estás contando',
               detail: 'Te llevamos a tu pantalla de conteo.',
             });
-            this.router.navigateByUrl('/almacen/inventory/count');
+            this.router.navigate(['/almacen/inventory/count']);
             return;
           }
           this.progress.set(null);

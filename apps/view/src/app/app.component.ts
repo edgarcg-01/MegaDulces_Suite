@@ -1,5 +1,5 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
-import { RouterOutlet, Router } from '@angular/router';
+import { RouterOutlet, Router, NavigationEnd } from '@angular/router';
 import { DiagnosticsRecorderService } from './core/errors/diagnostics-recorder.service';
 import { SwUpdate, VersionReadyEvent, UnrecoverableStateEvent } from '@angular/service-worker';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -188,6 +188,10 @@ export class AppComponent implements OnInit {
     this.pwaInstallService.installPrompt$.subscribe(canShow => {
       if (canShow) this.pwaInstallService.showInstallNotification();
     });
+    // `[ICR]` Al entrar a una ruta de conteo, el aviso de instalar se quita (no se da por descartado).
+    this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd), takeUntilDestroyed(this.destroyRef))
+      .subscribe((e) => this.pwaInstallService.retirarAvisoEnRutaDeConteo(e.urlAfterRedirects));
   }
 
   /**

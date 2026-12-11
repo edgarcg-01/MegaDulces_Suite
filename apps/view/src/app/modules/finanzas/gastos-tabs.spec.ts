@@ -21,6 +21,8 @@ describe('[GX.80] las pestañas de Gastos', () => {
     expect(GASTOS_TABS.map((t) => t.route)).toEqual([
       '/finanzas/aprobacion-gastos', '/finanzas/mis-gastos', '/finanzas/gastos-tablero', '/finanzas/gastos',
       '/finanzas/expediente', '/finanzas/gastos-historial', '/finanzas/comisiones-logistica',
+      // [PGP.253] Lo aplicado en Kepler que nadie pagó: al final, para no cambiar a dónde entra nadie.
+      '/finanzas/gastos-por-pagar',
     ]);
   });
 

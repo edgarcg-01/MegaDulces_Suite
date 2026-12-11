@@ -553,7 +553,7 @@ export class ComercialInventoryRecuentoComponent {
   }
 
   salir(): void {
-    this.router.navigateByUrl('/mi-trabajo');
+    this.router.navigate(['/mi-trabajo']);
   }
 
   /**

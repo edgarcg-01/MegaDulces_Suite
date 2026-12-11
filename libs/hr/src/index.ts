@@ -30,3 +30,5 @@ export * from './lib/nomina/sobre';
 export * from './lib/nomina/entrega';
 export * from './lib/nomina/puente-padrones';
 export * from './lib/nomina/repo-de-nomina';
+// Fase RH · frente CAH — la semana de caja de ahorro, derivada del recibo (ley 9: el acto vive en un solo lugar).
+export * from './lib/caja-de-ahorro/semana-de-ahorro';

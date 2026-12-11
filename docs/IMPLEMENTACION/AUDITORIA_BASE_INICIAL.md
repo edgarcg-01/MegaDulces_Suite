@@ -1434,6 +1434,18 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   corrección: es la misma carga repetida.
 - **No es un caso aislado:** en 2026, `12677b5d` tiene **229** pares (persona, semana) duplicados y
   `1c7bf869` tiene **25**. En años anteriores también aparece (2023 es el peor).
+- ⭐⭐ **Precisado el 2026-12-11, sobre los conceptos de caja de ahorro (`056`/`057`) y toda la
+  historia de `12677b5d`** — el alcance es mayor que «una semana», y la forma del defecto es
+  siempre la misma:
+  - **471 grupos** *(persona, semana, concepto)* traen más de un renglón. En **los 471** coinciden
+    importe, fecha de pago, tipo de nómina, periodicidad y periodo; lo único que cambia es
+    `guiddocument`, y en **470 de 471** también `_synced_at`. **Nunca** son dos recibos distintos.
+  - Son **tres semanas enteras** al 100 % —**2023-06-03**, **2023-06-10** y **2026-06-13**— más
+    **7 personas sueltas**: 3 el 2020-06-06 y una en cada una de 2024-01-06, 01-13 y 01-27.
+  - **Cero grupos con importes distintos en nueve años.** Eso es lo que hace que deduplicar sea
+    seguro hoy: no hay que elegir entre dos verdades, hay que no contar dos veces la misma.
+  - ⚠️ **Lo que sigue NO MEDIDO:** si el mismo patrón afecta a los demás conceptos del recibo
+    (percepciones, ISR, IMSS). Se midió sólo lo de caja de ahorro, que es lo que el frente usa.
 - ⛔ **Lo que esto invalidó:** la razón **1.0033** publicada en `AUD-DAT.39` y en el frente CAH. Descontando esa
   semana, `12677b5d` da **0.9801** y `1c7bf869` **0.9807**: los dos repositorios **coinciden**, y la supuesta
   ventaja de uno sobre otro era este defecto. La diferencia del **2.3 %** que quedó declarada como no explicada
@@ -1444,6 +1456,12 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 - **Consecuencia para quien sume nómina:** la llave `(recibo, persona, concepto)` **es única** y aun así **no
   alcanza**: hay dos recibos distintos con el mismo contenido. Todo cálculo que sume importes de nómina de ese
   repositorio tiene que **deduplicar por (persona, semana, concepto)**, no confiar en el documento.
+- **Quién ya se defiende de esto:** `derivarSemanaDeAhorro`
+  (`libs/hr/src/lib/caja-de-ahorro/semana-de-ahorro.ts`, `[CAH.1.2]`) deduplica por
+  *(persona, semana, concepto)* y **detiene la semana** ante cualquier diferencia que no sea el
+  documento. Ejercida contra los 60,457 renglones reales: 59,986 asientos, 471 copias descartadas,
+  **0 conflictos**, cuadrada al centavo contra un testigo SQL independiente. ⛔ Eso protege **a
+  este frente**, no al resto: cualquier otra suma de nómina sigue expuesta.
 - **Arreglo propuesto, sin aplicar:** que la ingesta no vuelva a cargar una semana ya cargada (una llave única
   por persona y periodo), y decidir cuál de los dos ejemplares de junio se retira. ⛔ Borrar filas del ODS no
   es de este frente.

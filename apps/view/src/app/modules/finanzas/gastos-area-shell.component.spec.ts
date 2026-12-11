@@ -29,11 +29,13 @@ describe('[GX.80] GastosAreaShellComponent', () => {
   /** Todas, en orden. `[LE.6.19]` quitó «Hoja de zona»: se paga en Caja General, sin aprobarla aparte.
    *  `[PGP.122.10]` + «Pedir un gasto» (antes sólo un botón de Mis gastos: 4 clics para quien aprueba).
    *  `[GZ.5c]` + «Todos los gastos»: el tablero del ciclo completo, que no tenía pestaña ninguna. */
-  const TODAS = ['Aprobación de gastos', 'Mis gastos', 'Todos los gastos', 'Pedir un gasto', 'Expediente', 'Historial', 'Comisiones de logística'];
+  const DE_QUIEN_FIRMA = ['Aprobación de gastos', 'Mis gastos', 'Todos los gastos', 'Pedir un gasto', 'Expediente', 'Historial', 'Comisiones de logística'];
+  /** `[PGP.253]` «Por pagar» pide ver los gastos de TODOS (`FINANCE_EXPENSES_VER_ALL`): quien firma no la ve. */
+  const TODAS = [...DE_QUIEN_FIRMA, 'Por pagar'];
 
   it('quien firma ve la barra con todas las pantallas (EMB.29: + Comisiones de logística; PGP.122.10: + Pedir un gasto)', async () => {
     const el = await render({ FINANCE_EXPENSES_COMPROBAR: true, FINANCE_EXPENSES_VER: true });
-    expect(etiquetas(el)).toEqual(TODAS);
+    expect(etiquetas(el)).toEqual(DE_QUIEN_FIRMA);
   });
 
   it('con VER (sin firmar) ve Mis gastos, Todos los gastos, Pedir un gasto e Historial', async () => {

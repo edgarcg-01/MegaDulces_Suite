@@ -31,6 +31,10 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // `[PQ.110]` Cancelar una OC en Kepler es una ACCIÓN sobre la lista: sin verla no hay qué cancelar.
   // Medido en prod el 2026-11-13: los 6 roles con la llave también tienen COMPRAS_PEDIDO_VER.
   { perm: Permission.COMPRAS_OC_CANCELAR, url: '/compras/oc-abiertas', motivo: 'llave de acción, no de entrada: la ruta exige COMPRAS_PEDIDO_VER (los 6 roles con la llave la tienen)' },
+  // `[PQ.160]` Editar las cantidades de una OC de Kepler es una ACCIÓN del detalle de la OC: sin ver la lista
+  // no hay qué editar. Medido en prod el 2026-12-11: los 6 roles con la llave (encargado_tienda,
+  // compras_operaciones, auxiliar_compras, superadmin, gerente_compras, compras) tienen COMPRAS_PEDIDO_VER.
+  { perm: Permission.COMPRAS_OC_EDITAR, url: '/compras/oc-abiertas', motivo: 'llave de acción, no de entrada: la ruta exige COMPRAS_PEDIDO_VER (los 6 roles con la llave la tienen)' },
   // `[PQ.151]` Emparejar la factura con la OC se abre desde el detalle de la OC (la sucursal no sale de la factura,
   // anexo P §4b): sin ver la lista no hay de dónde abrirlo. Medido en prod el 2026-12-02: 0 de 60 roles tienen la llave
   // (sin repartir, Edgar) y 29 tienen COMPRAS_PEDIDO_VER; a quien se le reparta tiene que tener las dos.

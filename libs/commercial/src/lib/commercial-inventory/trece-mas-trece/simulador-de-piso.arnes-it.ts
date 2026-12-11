@@ -134,6 +134,11 @@ export interface Fallas {
    * simulador hace lo que la pantalla enseña: los niveles «contado» no se vuelven a contar (§4.6).
    */
   recuentaLoYaContado?: boolean;
+  /**
+   * ⭐ `[ICR.R2d]` (D16) El teléfono nuevo: un 0 se dice con «No hay». Cada captura en 0 viaja con `none_found`, y
+   * cada recuento que contesta 0 (cantidad o encontrado) manda sólo la marca. Lo que se teclea no cambia.
+   */
+  noHayConBoton?: boolean;
 }
 
 /** Algo que el escenario INTENTÓ a propósito y cómo contestó el servicio. `codigo` es `null` si lo aceptó. */
@@ -193,6 +198,8 @@ export interface Lectura {
   veredictos: Record<Persona, { ronda: 1 | 2; errores: number; veredicto: string }>;
   tareas: TareaLeida[];
   capturas: string[];
+  /** `[ICR.R2d]` Lo que quedó marcado «No hay» en la base: `captura|A001|2|P00010` y `busqueda|P00007`. */
+  no_hay: string[];
   vacios: string[];
   cierres: string[];
   terminos: string[];
@@ -694,7 +701,7 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
           const mandar = (envio: Envio) =>
             llamar('contar.capturar', () =>
               conteo(p).submitCount(folio, {
-                product_id: productoDe[envio.sku], ...comoSeTeclea(envio.cantidad), scan_uuid: envio.scan_uuid, capture_pass: t.pass, aisle_id: t.aisle, capture_kind: 'add', bin_id: bin,
+                product_id: productoDe[envio.sku], ...comoSeTeclea(envio.cantidad), ...(fallas.noHayConBoton && envio.cantidad === 0 ? { none_found: true } : {}), scan_uuid: envio.scan_uuid, capture_pass: t.pass, aisle_id: t.aisle, capture_kind: 'add', bin_id: bin,
               } as never),
             );
           for (const s of Object.keys(productos).sort()) {
@@ -809,7 +816,7 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
             envios.push(x.envio);
             const rt = await llamar('contar.capturar', () =>
               conteo(p).submitCount(folio, {
-                product_id: productoDe[x.envio.sku], ...comoSeTeclea(x.envio.cantidad), scan_uuid: x.envio.scan_uuid, capture_pass: x.pass, aisle_id: x.aisle, capture_kind: 'add', bin_id: x.bin,
+                product_id: productoDe[x.envio.sku], ...comoSeTeclea(x.envio.cantidad), ...(fallas.noHayConBoton && x.envio.cantidad === 0 ? { none_found: true } : {}), scan_uuid: x.envio.scan_uuid, capture_pass: x.pass, aisle_id: x.aisle, capture_kind: 'add', bin_id: x.bin,
               } as never),
             );
             if (rt.error) x.envio.rechazo = { codigo: rt.error.codigo, mensaje: rt.error.mensaje };
@@ -868,6 +875,8 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
         actividad = true;
         const llave = llaveDeLaTarea(t);
         let dto = llave ? contestar(t, llave) : null;
+        // `[ICR.R2d]` Con el teléfono nuevo, un recuento en 0 se dice con «No hay».
+        if (dto && fallas.noHayConBoton && !dto.vistos && (dto.cantidad === 0 || dto.encontrado === 0)) dto = { none_found: true };
         if (!llave || !dto) {
           tropiezos.push(`${p}: la tarea ${t.tipo} no dice dónde o de qué (${JSON.stringify({ producto: t.producto?.sku, anaquel: t.anaquel?.codigo, nivel: t.nivel?.codigo, donde: t.donde_se_anoto.map((d) => d.codigo) })})`);
           await llamar('recontar.soltar', () => rec(p).soltar(folio, t.tarea_id));
@@ -1131,12 +1140,22 @@ export async function leerElPiso(db: Knex | Knex.Transaction, c: ContextoDelPiso
 
   const contadores = l.roles.filter((x) => x.rol === 'counter');
   const pide = r.folio.pendientes();
+  // `[ICR.R2d]` La marca «No hay», leída de la base por su lado (la bitácora reconstruida no la trae).
+  const marcadas = await db.raw(
+    `SELECT 'captura' AS de, l.item_id, l.bin_id, NULL::text AS list, NULL::uuid AS aisle_id FROM commercial.inventory_count_scan_log l WHERE l.count_id = ? AND l.none_found
+     UNION ALL SELECT 'recuento', r.item_id, r.bin_id, r.list, r.aisle_id FROM commercial.inventory_count_recounts r WHERE r.count_id = ? AND r.none_found`,
+    [c.folio, c.folio],
+  );
+  const no_hay = (marcadas.rows as { de: string; item_id: string | null; bin_id: string | null; list: string | null; aisle_id: string | null }[])
+    .map((m) => (m.de === 'captura' ? `captura|${N(m.bin_id)}|${S(m.item_id)}` : llaveNombrada({ list: m.list ?? '', item_id: m.item_id, bin_id: m.bin_id, aisle_id: m.aisle_id })))
+    .sort();
   return {
     finales,
     ajenos,
     acta: actaConNombres,
     veredictos,
     tareas,
+    no_hay,
     capturas: l.capturas.map((x) => `${P(x.applied_by ?? null)}|${N(x.bin_id ?? null)}|${S(x.item_id)}|${String(Number(x.quantity_native))}|${x.slot}|${String(x.capture_kind ?? '')}`).sort(),
     vacios: l.vacios.map((v) => `${N(v.bin_id)}|${P(v.declared_by)}`).sort(),
     cierres: l.racks.filter((x) => x.pass === 1 && x.status === 'done').map((x) => `${A(x.aisle_id)}|${P(x.finished_by)}`).sort(),

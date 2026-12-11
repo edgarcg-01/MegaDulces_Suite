@@ -217,6 +217,8 @@ describe('[GX.18] las puertas del gasto en el nav', () => {
     const DE_CAJA = [
       '/finanzas/caja-general',
       '/finanzas/caja-general/arqueos',
+      // [LE.E2d] Cajas chicas: abrir una caja y su primera cuenta, antes del Cuadre.
+      '/finanzas/caja-general/cajas-chicas',
       // [CGA-A.67] El Cuadre (libro contra Kepler) se mudó de Control (histórico) a esta barra.
       '/finanzas/caja-general/cuadre',
       '/finanzas/caos',
@@ -258,6 +260,13 @@ describe('[GX.18] las puertas del gasto en el nav', () => {
       expect(t('/finanzas/caja-general/arqueos')?.permission).toBe(Permission.FINANCE_CAJA_VER);
       expect(t('/finanzas/caja-general/arqueos')?.anyOf).toBeUndefined();
       // [CGA-A.67] Ruta: anyPermissionGuard(CAJA_VER, BANK_VER) — los roles de bancos lo veían en Control.
+      // [LE.E2d] Ruta: anyPermissionGuard(VER, GESTIONAR, AUTORIZAR).
+      expect(t('/finanzas/caja-general/cajas-chicas')?.anyOf).toEqual([
+        Permission.FINANCE_CAJA_VER,
+        Permission.FINANCE_CAJA_GESTIONAR,
+        Permission.FINANCE_CAJA_AUTORIZAR,
+      ]);
+      expect(t('/finanzas/caja-general/cajas-chicas')?.permission).toBeUndefined();
       expect(t('/finanzas/caja-general/cuadre')?.anyOf).toEqual([Permission.FINANCE_CAJA_VER, Permission.FINANCE_BANK_VER]);
       expect(t('/finanzas/caja-general/cuadre')?.permission).toBeUndefined();
       // [LE.6.38] El estado de cuenta es un diálogo de Arqueos, no una pestaña.
@@ -275,6 +284,7 @@ describe('[GX.18] las puertas del gasto en el nav', () => {
       const ARCHIVOS: Record<string, string> = {
         '/finanzas/caja-general': 'caja-general/finanzas-caja-general.component.ts',
         '/finanzas/caja-general/arqueos': 'caja-general/finanzas-caja-arqueos.component.ts',
+        '/finanzas/caja-general/cajas-chicas': 'caja-general/finanzas-cajas-chicas.component.ts',
         '/finanzas/caja-general/cuadre': 'caja-general/finanzas-caja-cuadre.component.ts',
         '/finanzas/caos': 'caos/finanzas-caos.component.ts',
       };

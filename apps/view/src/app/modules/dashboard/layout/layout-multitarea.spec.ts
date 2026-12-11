@@ -139,7 +139,7 @@ describe('LayoutComponent · `[MT.3]` el botón de multitarea', () => {
         { provide: DataUpdateService, useValue: { hasPendingUpdate: signal(false), init: vi.fn(), destroy: vi.fn() } },
         { provide: WebSocketService, useValue: { connected: signal(false) } },
         { provide: HapticService, useValue: { tap: vi.fn(), impact: vi.fn() } },
-        { provide: CountFocusService, useValue: { active: signal(false) } },
+        { provide: CountFocusService, useValue: { active: signal(false), sinMarco: signal(false) } },
         { provide: DataScopeService, useValue: { dim: () => of(null) } },
         { provide: AlertsSocketService, useValue: { connect: vi.fn(), disconnect: vi.fn(), alert$: new Subject(), connected: signal(false) } },
         { provide: FindingsService, useValue: { stats: () => of({}) } },
