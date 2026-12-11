@@ -14,6 +14,7 @@ import { RhService, rhError } from '../rh.service';
 import { RhRelojesFranjaComponent } from '../components/rh-relojes-franja.component';
 import { RhSinPersonaComponent } from '../components/rh-sin-persona.component';
 import { RhCumplimientoComponent } from '../components/rh-cumplimiento.component';
+import { fechaCorridaTexto, tramoCorregidoTexto } from '../relojes-formato';
 
 /**
  * Fase RH · `[RH.1.7]` — Relojes checadores (`/rh/relojes`). Antes: el semáforo, el padrón de relojes, los lotes
@@ -134,6 +135,34 @@ interface FormReloj { serie: string; nuevo: boolean; site_code: string; label: s
               <p-button label="Cancelar" [text]="true" severity="secondary" (onClick)="peek.set(false)" />
             </div>
           </form>
+          <!-- [RH.26.4] La fecha de las checadas: encender o deshacer la corrección, con motivo. Sólo si hay algo que
+               corregir o ya está encendida, y sólo con GESTIONAR (el panel ya lo exige). Aparte del formulario: «Guardar»
+               no la toca. -->
+          @if (correccionForm(); as c) {
+            <section class="rr-fecha" aria-label="Fecha de las checadas">
+              <h3>Fecha de las checadas</h3>
+              @if (c.activa) {
+                <p>Cuentan en su día real desde el {{ c.creada | date: 'd MMM' }}@if (c.por) { · {{ c.por }}}. {{ c.motivo }}</p>
+                @if (c.tramos.length) {
+                  <ul class="rr-tramos">
+                    @for (t of c.tramos; track t.desde + t.dias) { <li>{{ tramo(t) }}</li> }
+                  </ul>
+                }
+              } @else {
+                <p>Reloj con {{ c.corrida }}. Esas checadas aparecen en otro día.</p>
+                @if (c.anulada) { <p class="rr-nota">Se deshizo antes: {{ c.anulada }}</p> }
+              }
+              <label>Motivo
+                <input pInputText name="motivoFecha" [ngModel]="motivoFecha()" (ngModelChange)="motivoFecha.set($event)"
+                       [placeholder]="c.activa ? '¿Por qué se deshace?' : '¿Por qué se corrige?'" />
+              </label>
+              @if (avisoFecha(); as a) { <p class="rr-banner bad" role="alert">{{ a }}</p> }
+              <div class="rr-form-btns">
+                <p-button [label]="c.activa ? 'Deshacer corrección' : 'Corregir fecha'" severity="secondary" [outlined]="true"
+                          [loading]="ocupado()" (onClick)="cambiarCorreccionFecha()" />
+              </div>
+            </section>
+          }
         }
       </app-side-peek>
     </div>
@@ -163,6 +192,11 @@ interface FormReloj { serie: string; nuevo: boolean; site_code: string; label: s
     .rr-form label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); }
     .rr-form .rr-check { flex-direction: row; align-items: center; gap: var(--sp-2); }
     .rr-form-btns { display: flex; gap: var(--sp-2); }
+    .rr-fecha { margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-main); }
+    .rr-fecha h3 { margin: 0; font-size: var(--fs-sm); font-weight: 600; }
+    .rr-fecha p { margin: 0; }
+    .rr-fecha label { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); }
+    .rr-tramos { margin: 0; padding-left: var(--sp-4); font-variant-numeric: tabular-nums; }
     @media (max-width: 40rem) {
       .rr-page { padding: var(--sp-3); }
     }
@@ -202,6 +236,30 @@ export class RhRelojesComponent implements OnInit {
 
   readonly gestiona = computed(() => this.perms.has(Permission.HR_DEVICES_GESTIONAR));
 
+  /** `[RH.26.4]` El motivo para encender o deshacer la corrección de fecha, y lo que respondió el servidor. */
+  readonly motivoFecha = signal('');
+  readonly avisoFecha = signal<string | null>(null);
+
+  /**
+   * `[RH.26.4]` La corrección de fecha del reloj que se está editando. null = no se ofrece: reloj nuevo, sin GESTIONAR,
+   * API anterior (el campo no viene), o nada que corregir (sin fecha corrida y sin corrección encendida).
+   */
+  readonly correccionForm = computed(() => {
+    const f = this.form();
+    if (!f || f.nuevo || !this.gestiona()) return null;
+    const e = this.estado().find((x) => x.serie === f.serie);
+    if (!e || e.correccionFecha === undefined) return null;
+    const c = e.correccionFecha;
+    const corrida = fechaCorridaTexto(e);
+    if (!c?.activa && !corrida) return null;
+    return {
+      activa: !!c?.activa, motivo: c?.motivo ?? '', por: c?.por ?? '', creada: c?.creada ?? '', tramos: c?.activa ? c.tramos : [],
+      corrida, anulada: c && !c.activa ? (c.motivoAnulacion || null) : null,
+    };
+  });
+
+  tramo(t: { dias: number; checadas: number; desde: string; hasta: string }): string { return tramoCorregidoTexto(t); }
+
   ngOnInit(): void {
     this.api.sitios().subscribe({
       next: (s) => { this.sitios.set(s); if (!this.sitioOrdenes() && s.length) this.sitioOrdenes.set(s[0].code); },
@@ -224,6 +282,8 @@ export class RhRelojesComponent implements OnInit {
   editar(serie: string | null): void {
     const r = serie ? this.relojes().find((x) => x.serial_number === serie) : null;
     this.avisoForm.set(null);
+    this.motivoFecha.set('');
+    this.avisoFecha.set(null);
     this.form.set(r
       ? { serie: r.serial_number, nuevo: false, site_code: r.site_code ?? '', label: r.label ?? '', ip_address: r.ip_address ?? '', port: r.port,
           ingest_mode: r.ingest_mode, comm_key: r.comm_key, is_active: r.is_active, is_paused: r.is_paused, notes: r.notes ?? '' }
@@ -254,6 +314,25 @@ export class RhRelojesComponent implements OnInit {
     this.api.guardarReloj(f.serie.trim(), this.cuerpo(f)).subscribe({
       next: () => { this.ocupado.set(false); this.peek.set(false); this.cargar(); },
       error: (e) => { this.ocupado.set(false); this.avisoForm.set(rhError(e, 'No se pudo guardar el reloj.')); },
+    });
+  }
+
+  /** `[RH.26.4]` Encender o deshacer la corrección de fecha del reloj abierto, con su motivo. */
+  cambiarCorreccionFecha(): void {
+    const f = this.form();
+    const c = this.correccionForm();
+    if (!f || !c) return;
+    const motivo = this.motivoFecha().trim();
+    if (motivo.length < 5) { this.avisoFecha.set('Escribe el motivo: 5 letras o más.'); return; }
+    this.ocupado.set(true);
+    this.avisoFecha.set(null);
+    const pedido = c.activa ? this.api.deshacerCorreccionFecha(f.serie, motivo) : this.api.corregirFechaReloj(f.serie, motivo);
+    pedido.subscribe({
+      next: () => { this.ocupado.set(false); this.motivoFecha.set(''); this.cargar(); },
+      error: (e) => {
+        this.ocupado.set(false);
+        this.avisoFecha.set(rhError(e, c.activa ? 'No se deshizo la corrección.' : 'No se corrigió la fecha.'));
+      },
     });
   }
 

@@ -181,6 +181,28 @@ export class HrAttendanceReportService {
     }));
   }
 
+  /** `[RH.29.5]` Los ajustes QUITADOS de la plaza, por persona: el historial (no cuentan en el saldo). */
+  private async ajustesQuitadosHorasExtra(trx: Knex.Transaction, site: string, hasta: string): Promise<Map<string, HrAjusteHorasExtraDto[]>> {
+    const rows: Array<{ id: string; person_code: string; fecha: string; minutes: number; reason: string; created_by_name: string | null;
+      created_at: Date | string; voided_by_name: string | null; voided_at: Date | string; void_reason: string | null }> =
+      await trx('hr.overtime_adjustments').where({ site_code: site }).whereNotNull('voided_at').where('effective_date', '<=', hasta)
+        .orderBy([{ column: 'voided_at', order: 'desc' }])
+        .select('id', 'person_code', 'minutes', 'reason', 'created_by_name', 'created_at', 'voided_by_name', 'voided_at', 'void_reason',
+          trx.raw(`to_char(effective_date, 'YYYY-MM-DD') AS fecha`));
+    const out = new Map<string, HrAjusteHorasExtraDto[]>();
+    for (const r of rows) {
+      const codigo = String(r.person_code).trim();
+      const lista = out.get(codigo) ?? [];
+      lista.push({
+        id: r.id, fecha: r.fecha, minutos: Number(r.minutes), motivo: r.reason, creadoPor: r.created_by_name || '',
+        creadoEn: new Date(r.created_at).toISOString(), quitadoPor: r.voided_by_name || '', quitadoEn: new Date(r.voided_at).toISOString(),
+        motivoQuitado: r.void_reason || '',
+      });
+      out.set(codigo, lista);
+    }
+    return out;
+  }
+
   /** El banco de la plaza (o de una persona), desde que arrancó hasta `date_to` (hoy si no viene). */
   async bancoHorasExtra(p: { site_code?: string; date_to?: string; person_code?: string }): Promise<HrBancoHorasExtraDto> {
     const site = String(p.site_code || '').trim();
@@ -191,7 +213,10 @@ export class HrAttendanceReportService {
     return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
       const asistencia = hasta < desde ? null : await this.calcular(trx, site, desde, hasta);
       const ajustes = await this.ajustesHorasExtra(trx, site, hasta);
-      return bancoHorasExtra({ siteCode: site, desde, hasta, codigo: p.person_code ? String(p.person_code).trim() : undefined, asistencia, ajustes });
+      const banco = bancoHorasExtra({ siteCode: site, desde, hasta, codigo: p.person_code ? String(p.person_code).trim() : undefined, asistencia, ajustes });
+      // [RH.29.5] El historial de cada persona: lo que se quitó, con quién y por qué (no cambia el saldo).
+      const quitados = await this.ajustesQuitadosHorasExtra(trx, site, hasta);
+      return { ...banco, personas: banco.personas.map((x) => ({ ...x, ajustesQuitados: quitados.get(x.codigo) ?? [] })) };
     });
   }
 

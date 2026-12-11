@@ -325,6 +325,16 @@ export interface HrIncidenciaDto {
 }
 
 /**
+ * `[RH.29.6]` `POST /hr/attendance/closures/incidents/:id/void` — quitar una incidencia de una semana YA CERRADA: se
+ * reabre (con el mismo justificante) cada semana cerrada que toca y se anula, en un solo paso. Hay que volver a cerrarla.
+ */
+export interface HrQuitarReabriendoDto {
+  incidencia: HrIncidenciaDto;
+  /** Las semanas que se reabrieron (jueves a miércoles). */
+  reabiertas: Array<{ desde: string; hasta: string }>;
+}
+
+/**
  * `[AU.41]` `GET /hr/attendance/incidents/person?user_id=&date_from=&date_to=` — las incidencias de UNA persona
  * de la Suite en todas sus plazas (por los relojes ligados a su usuario), de la más nueva a la más vieja, sin
  * anuladas, máximo 200. `plazas` vacío = la persona no tiene reloj ligado (no es lo mismo que «sin incidencias»).
@@ -439,6 +449,10 @@ export interface HrAjusteHorasExtraDto {
   motivo: string;
   creadoPor: string;
   creadoEn: string;
+  /** `[RH.29.5]` Sólo en `ajustesQuitados`: quién lo quitó, cuándo (ISO) y por qué. */
+  quitadoPor?: string;
+  quitadoEn?: string;
+  motivoQuitado?: string;
 }
 
 /** `[RH.6.7]` Un pago de horas extras: el TOTAL pagado en una fecha, con su referencia. */
@@ -465,6 +479,11 @@ export interface HrPersonaHorasExtraDto {
   ganadas: HrDiaHorasExtraDto[];
   usos: HrUsoHorasExtraDto[];
   ajustes: HrAjusteHorasExtraDto[];
+  /**
+   * `[RH.29.5]` El historial: los ajustes que se quitaron (no cuentan en el saldo), con quién, cuándo y por qué.
+   * Opcional: una API anterior no lo manda (≠ «ninguno»).
+   */
+  ajustesQuitados?: HrAjusteHorasExtraDto[];
   /** `[RH.6.7]` Cada «Pago de horas extras» del banco. */
   pagos?: HrPagoHorasExtraDto[];
 }
@@ -608,6 +627,34 @@ export interface HrRelojEstadoDto {
    * días). `medido: false` = no hubo checadas suficientes para juzgar. Opcional: una API anterior no lo manda.
    */
   fechaCorrida?: HrRelojFechaCorrida;
+  /**
+   * `[RH.26.4]` La corrección de fecha de este reloj (la última, vigente o anulada); null = nunca se encendió.
+   * Opcional: una API anterior no lo manda (≠ «no tiene»).
+   */
+  correccionFecha?: HrRelojCorreccionFecha | null;
+}
+
+/**
+ * `[RH.26.4]` Un reloj con la corrección de fecha: sus checadas se leen en su fecha REAL (`hr.v_attendance_logs_real`).
+ * La regla vive en la migración 20261210163534; esto es lo que la pantalla necesita para decirlo y deshacerlo.
+ */
+export interface HrRelojCorreccionFecha {
+  id: string;
+  /** false = anulada: sus checadas se leen otra vez con la fecha del reloj. */
+  activa: boolean;
+  motivo: string;
+  por: string;
+  /** Cuándo se encendió (ISO). */
+  creada: string;
+  anuladaPor?: string;
+  motivoAnulacion?: string;
+  /** Lo que mueve hoy, por días corridos (vacío si está anulada o no hay nada que mover). Fechas = las del reloj. */
+  tramos: Array<{ dias: number; checadas: number; desde: string; hasta: string }>;
+}
+
+/** `[RH.26.4]` `POST /hr/attendance/devices/:serial/date-fix` y `.../date-fix/void`: el motivo, 5 letras o más. */
+export interface HrCorreccionFechaBody {
+  reason: string;
 }
 
 /** `[RH.26.1]` Ver `periodosFechaCorrida` en `libs/hr/.../logic/relojes.ts`. */
