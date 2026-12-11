@@ -520,14 +520,21 @@ Ruta Directa»**: el modelo de permisos no los separa.
 
 | Cuándo | Qué pasa | De quién depende |
 |---|---|---|
-| **jue 11-dic** | La pantalla `/comercial/alta-clientes` se recorre **con el papel que la va a usar y en su equipo**, en computadora y en celular, claro y oscuro. Hoy está en producción y **nadie la ha visto correr** | Claude, con la persona de la 08 |
-| **vie 12-dic** | Se reparte la llave (abajo) y se hace **un alta real de punta a punta**: la Suite escribe, se relee en las nueve bases y se mira la ficha en Kepler | Edgar decide el puesto; Claude prepara la migración y mira el resultado |
-| **lun 15-dic** | **La 08 deja de teclear en Kepler.** Toda alta nueva de esa sucursal entra por la Suite | la persona de la 08 |
-| **lun 22-dic** | Se mira la semana: M1 y M2 de §7.10 contra cero, y cuántas altas volvieron a teclearse a mano | Claude; decide Edgar si siguen las otras ocho |
+| **vie 11-dic** | La pantalla `/comercial/alta-clientes` se recorre **con el papel que la va a usar y en su equipo**, en computadora y en celular, claro y oscuro. Sigue en producción **sin que nadie la haya visto correr**. ⚠️ Lo único medido al 2026-12-11 es el contrato, no la vista: las tres pantallas de alta **tipan limpio y cumplen las 13 reglas**, y el módulo no trae ninguna falla nueva — eso **no** es haberla mirado | Claude, con la persona de la 08. **Bloqueado: hace falta un usuario para entrar a `https://interno.megadulcessuite.com`** |
+| **lun 14-dic** | ✅ La llave **ya se repartió** el 2026-12-10 (`[ALC.7.19]` y `[ALC.7.20]`, las dos en prod). Queda **un alta real de punta a punta**: la Suite escribe, se relee en las nueve bases y se mira la ficha en Kepler | Claude lo corre y mira el resultado; necesita una solicitud real de la 08 |
+| **mar 15-dic** | **La 08 deja de teclear en Kepler.** Toda alta nueva de esa sucursal entra por la Suite | la persona de la 08 |
+| **mar 22-dic** | Se mira la semana: M1 y M2 de §7.10 contra cero, y cuántas altas volvieron a teclearse a mano | Claude; decide Edgar si siguen las otras ocho |
 
-**Si el jueves o el viernes no se cumplen, la fecha se mueve.** La ley 15 pide que lo use su papel, en
+**Si los dos días de preparación no se cumplen, la fecha se mueve.** La ley 15 pide que lo use su papel, en
 su equipo y con datos reales antes de salir; soltar el lunes sin eso sería repetir los 9 errores de
 pantallas que nadie usó con su papel.
+
+> ⚠️ **Corregido el 2026-12-11: este calendario nació con TODOS los días de la semana mal.** Decía «jue
+> 11-dic», «vie 12-dic», «lun 15-dic» y «lun 22-dic»; el 11 es **viernes**, el 12 es **sábado** —un día sin
+> nadie para ensayar—, y el 15 y el 22 son **martes**. Se conservan las **fechas**, que son las que Edgar
+> aprobó, y se mueve el ensayo del sábado al **lunes 14**. ⭐ La lección, que es de método y no de este
+> calendario: **el día de la semana de una fecha se calcula, no se supone** —`date -d 2026-12-15 +%A`—,
+> igual que cualquier otra cifra que se publica.
 
 #### Cómo se revierte, si algo sale mal
 
