@@ -986,12 +986,12 @@ FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
   con folio y UUID; leído en la 08: el cobro `U-A-7` en estatus normal, la ficha de CFDI con UUID y versión 4.0.
   Lo armó y lo timbró Kepler mismo, por el camino de la pantalla.
 - ✅ **La factura quedó en cero** (medido el 2026-12-12, prod sólo lectura, `system_identifier`
-  7688376744939610156, rol `edgar`): el alta es **08/U-A-7/0000671** (C2023, $10,660.33, fecha 11-dic, estado `N`),
+  7688376744939610156, rol `edgar`): el alta es **08/U-A-7/0000671** (fecha 11-dic, estado `N`),
   con una sola aplicación a la factura **0000951** por el importe completo. En `customer_receivables_current` y en la
   vista viva, la factura dice saldo `0.00` y su aplicación es «Cobro CFDI 0000671». La cartera por evento la recalculó
   sola.
 - ⚠️ **No se distingue de una captura de persona.** El 0000671 lleva capturista `07`, igual que el **0000672**
-  (C2035, $5,894.39, mismo día), y desde el ODS no se puede saber si ése lo dio de alta la Suite o la persona. El
+  (mismo día, otro cliente), y desde el ODS no se puede saber si ése lo dio de alta la Suite o la persona. El
   usuario propio de la Suite no es sólo por seguridad: es la **marca** que el Cuadre 3 vías necesita.
 - **Falta:** un usuario de Kepler sólo para la Suite (hoy es el 07, de una persona); el interruptor por
   sucursal y la bandeja que lo use (`[CC.38]`).
