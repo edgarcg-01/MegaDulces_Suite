@@ -16,9 +16,16 @@ import {
   UpdateCustomerDto,
 } from './commercial-customers.service';
 import { CustomerStatusService } from './customer-status.service';
+import { CustomerFieldService } from './customer-field.service';
+import { CustomerMaestroService } from './customer-maestro.service';
 import type {
+  CasillaAntesDelCambio,
+  CambioFichaClienteBody,
+  ResultadoCambioFicha,
+  BusquedaMaestro,
   CambioEstadoClienteBody,
   EstadoClienteVigente,
+  FichaClienteMaestro,
   ResultadoCambioEstadoCliente,
 } from '@megadulces/contracts';
 import { RolesGuard } from '@megadulces/platform-core';
@@ -40,7 +47,43 @@ export class CommercialCustomersController {
   constructor(
     private readonly service: CommercialCustomersService,
     private readonly estados: CustomerStatusService,
+    private readonly fichas: CustomerFieldService,
+    private readonly maestro: CustomerMaestroService,
   ) {}
+
+  // ── [ALC.7.14] La ficha de cualquier cliente del maestro ──────────────────────────────
+  // Van ANTES de `:id` a propósito: `maestro` es un segmento, y si quedaran después, la ruta de
+  // un solo parámetro se los comería y "maestro" entraría como un id.
+
+  @Get('maestro')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({
+    summary:
+      '[ALC.7.14] Busca en el maestro (3,177 claves del ODS) por clave, nombre o RFC. Devuelve el total y el tope: una lista que se corta lo dice',
+  })
+  buscarEnMaestro(
+    @Query('q') q?: string,
+    @Query('solo_bajas') soloBajas?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ): Promise<BusquedaMaestro> {
+    return this.maestro.buscar(
+      q,
+      soloBajas === 'true' || soloBajas === '1',
+      Number(page) || 1,
+      Number(pageSize) || undefined,
+    );
+  }
+
+  @Get('maestro/:code')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_BAJA)
+  @ApiOperation({
+    summary:
+      '[ALC.7.14] La ficha de una clave: qué dice cada base, si las bases no coinciden, y su estado vigente. null si no existe',
+  })
+  fichaDelMaestro(@Param('code') code: string): Promise<FichaClienteMaestro | null> {
+    return this.maestro.ficha(code);
+  }
 
   // ── [ALC.7.13] La baja del maestro, llaveada por la CLAVE de Kepler ───────────────────
   // Van antes de `:id` a propósito: son de tres segmentos y no chocan, pero así nadie las
@@ -71,6 +114,27 @@ export class CommercialCustomersController {
     @Body() body: Omit<CambioEstadoClienteBody, 'erp_customer_code'>,
   ): Promise<ResultadoCambioEstadoCliente> {
     return this.estados.cambiar('reactivacion', { ...body, erp_customer_code: code });
+  }
+
+  // ── [ALC.7.2] La U del ciclo: corregir la identidad de una ficha ──────────────────────
+  // Llave propia y no GESTIONAR: medido el 2026-12-12, a GESTIONAR la alcanzan 10 puestos,
+  // entre ellos cajero, marketing y telemarketing. Esto escribe en las nueve bases.
+
+  @Get('by-erp/:code/fields')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_CORREGIR)
+  @ApiOperation({ summary: '[ALC.7.2] Qué dice cada casilla de identidad EN CADA BASE, antes de corregir' })
+  casillasAntes(@Param('code') code: string): Promise<CasillaAntesDelCambio[]> {
+    return this.fichas.antes(code);
+  }
+
+  @Post('by-erp/:code/fields')
+  @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_CORREGIR)
+  @ApiOperation({ summary: '[ALC.7.2] Corregir la identidad de una ficha. No escribe en Kepler todavía' })
+  corregirFicha(
+    @Param('code') code: string,
+    @Body() body: Omit<CambioFichaClienteBody, 'erp_customer_code'>,
+  ): Promise<ResultadoCambioFicha> {
+    return this.fichas.corregir({ ...body, erp_customer_code: code });
   }
 
   @Post()

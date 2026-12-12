@@ -29,10 +29,12 @@ describe('[CSU.38] el plan reproduce UD1201-0000437', () => {
       c4: 12, c5: 1, c6: '0000437', c9: '2026-03-13', c19: '0', c20: '0', c21: '0', c31: 'Fac',
       c33: 'PINO SUAREZ', c34: 'LA PIEDAD', c35: 'MICHOACAN 59300', c36: 'D', c37: 10, c38: 1, c39: '0020448',
       c41: '2000-01-01', c42: 52.13, c43: 'N', c44: '', c62: '', c63: 'UD1201-', c67: 'PRUEBA', c68: '2026-12-01', c69: '12:46',
-      c80: '', c83: '', c84: '', c85: '', c87: '', c88: '', c97: '',
+      c80: '', c83: '', c84: '', c85: '', c86: '', c87: '', c88: '', c92: '', c97: '',
     });
-    // 30 medidas + c5 (la serie de la UD1201 es 1; en un ticket de la caja 1 coincide y por eso no salió entre las 30).
-    expect(Object.keys(p.cabecera)).toHaveLength(31);
+    // 30 medidas + c5 (la serie de la UD1201 es 1; en un ticket de la caja 1 coincide y por eso no salió entre las 30)
+    // + c86 [CSU.46]: el sexto medio de pago, vacío en la factura como los otros cinco (en la 03 el ticket ya lo traía vacío).
+    // + c92 [CSU.46]: vacía en las 7,980 conversiones de Kepler desde el 1-sep (en la 03 el ticket ya la traía vacía).
+    expect(Object.keys(p.cabecera)).toHaveLength(33);
   });
 
   it('D5: los importes no se pisan, se quedan los del ticket', () => {

@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 import type { HrBancoHorasExtraDto, HrPersonaHorasExtraDto } from '@megadulces/contracts';
@@ -172,5 +172,56 @@ describe('[RH.1.10] RhHorasExtraComponent', () => {
     c.motivoAnular.set('se capturó dos veces');
     c.anular('a1');
     expect(api['anularAjusteHorasExtra']).toHaveBeenCalledWith('a1', 'se capturó dos veces');
+  });
+});
+
+/**
+ * `[RH.29.3]` Desde el saldo de /rh/asistencia se llega con `?persona=`: el detalle de esa persona (con «Ajustar el
+ * saldo») se abre solo. Sin la persona en el banco, no se abre nada (nunca la de otra).
+ */
+describe('[RH.29.3] llegar desde el saldo de Asistencia', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function llegar(url: string, claves: string[]) {
+    const api = {
+      sitios: vi.fn(() => of(SITIOS)),
+      bancoHorasExtra: vi.fn(() => of(banco([ana(), ana({ codigo: '16', nombreCompleto: 'Prueba Dos', saldoMin: -45 })]))),
+      nombresPorConfirmar: vi.fn(() => of({ filas: [], total: 0 })),
+      posiblesBajas: vi.fn(() => of({ site_code: '', dias: 31, filas: [], explicadas: [] })),
+      fichaPersona: vi.fn(() => of(null)),
+      catalogosFicha: vi.fn(() => of({ departamentos: [], puestos: [], sucursales: [] })),
+      asistencia: vi.fn(() => of(asistencia([]))),
+      estadoRelojes: vi.fn(() => of([])),
+      estadoCierre: vi.fn(() => of([])),
+      directorio: vi.fn(() => of([])),
+      incidencias: vi.fn(() => of([])),
+    };
+    TestBed.configureTestingModule({
+      imports: [RhHorasExtraComponent],
+      providers: [
+        provideRouter([{ path: '**', children: [] }]),
+        { provide: RhService, useValue: api },
+        { provide: PermissionsService, useValue: permisos(...claves) },
+        { provide: AuthService, useValue: authCon(...claves) },
+      ],
+    });
+    await TestBed.inject(Router).navigateByUrl(url);
+    const fix = TestBed.createComponent(RhHorasExtraComponent);
+    fix.detectChanges();
+    await fix.whenStable();
+    fix.detectChanges();
+    return fix;
+  }
+
+  it('⭐ con ?persona=16 se abre su detalle con el formulario para ajustar el saldo', async () => {
+    const fix = await llegar('/rh/asistencia/horas-extra?persona=16', [Permission.HR_ATTENDANCE_GESTIONAR]);
+    expect(fix.componentInstance.sel()?.codigo).toBe('16');
+    expect(document.body.querySelector('form[aria-label="Ajustar el saldo"]')).not.toBeNull();
+  });
+
+  it('⛔ NEGATIVA — sin ?persona, o con una que no está en el banco, no se abre ninguna', async () => {
+    expect((await llegar('/rh/asistencia/horas-extra', [Permission.HR_ATTENDANCE_VER])).componentInstance.sel()).toBeNull();
+    TestBed.resetTestingModule();
+    expect((await llegar('/rh/asistencia/horas-extra?persona=999', [Permission.HR_ATTENDANCE_VER])).componentInstance.sel()).toBeNull();
   });
 });

@@ -851,6 +851,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Control (histórico)', icon: 'pi pi-calculator', route: '/finanzas/caja', permission: Permission.FINANCE_BANK_VER },
         // `[NAV.7]` Bancos + Tareas de conciliación + Cancelados (ver `bancos-conciliacion-tabs.ts`).
         { label: BANCOS_CONCILIACION_LABEL, icon: 'pi pi-building-columns', route: '/finanzas/bancos', tabs: BANCOS_CONCILIACION_TABS },
+        // `[CAH.1.2]` Tesoreria es la unica que REGISTRA la semana, y navega por Finanzas. La misma
+        // entrada vive en RH; las dos filtran por `HR_CAJA_AHORRO_VER`.
+        { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
       ],
     },
     {
@@ -966,6 +969,15 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Asistencia', icon: 'pi pi-calendar', route: '/rh/asistencia', anyOf: [Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR] },
         { label: 'Incidencias', icon: 'pi pi-file-edit', route: '/rh/incidencias', anyOf: [Permission.HR_ATTENDANCE_VER, Permission.HR_INCIDENTS_CAPTURAR, Permission.HR_INCIDENTS_CALIFICAR, Permission.HR_INCIDENTS_AUDITAR, Permission.HR_PERIOD_CLOSE], exceptAnyOf: [Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR] },
         { label: 'Relojes', icon: 'pi pi-clock', route: '/rh/relojes', anyOf: [Permission.HR_ATTENDANCE_VER, Permission.HR_DEVICES_GESTIONAR], exceptAnyOf: [Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR] },
+      ],
+    },
+    {
+      // `[CAH.1.2]` La miran RH, Tesoreria, Contabilidad y Direccion; la MISMA entrada esta en
+      // Finanzas, porque Tesoreria -- la unica que registra -- navega por ahi. Cada una filtra por
+      // su permiso, asi que nadie la ve de mas.
+      title: 'Prestaciones',
+      items: [
+        { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
       ],
     },
   ];

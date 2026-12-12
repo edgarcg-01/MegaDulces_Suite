@@ -3531,18 +3531,22 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
   'tickets-sin-factura': {
     title: 'Tickets sin factura',
     // [CSU.45] Desde el 2026-12-07 se ven también los del día en curso: el límite es el corte cerrado, no 3 días.
-    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día —el de hoy incluido—, los tickets que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno en cuanto su corte de caja está cerrado.',
+    intro: 'Todo ticket de contado debe terminar en una factura. Aquí se ven, por día —el de hoy incluido—, los tickets que ninguna factura viva cubre (lo mismo que Kepler ofrece en «Docto previo» de Alta de factura directa), y se pueden convertir en factura no fiscal sin capturarlos uno por uno en cuanto su corte de caja está cerrado. En algunas sucursales también se ven los tickets de un cliente con nombre: la pestaña lo dice abajo de la lista de días.',
     groups: [
       {
         heading: 'Qué es cada ticket',
         entries: [
-          { term: 'Se puede convertir', def: 'El ticket está sin factura, sus importes cuadran, Kepler registra el total pagado en efectivo y el ticket pertenece a un corte cerrado.' },
+          { term: 'Se puede convertir', def: 'El ticket está sin factura, sus importes cuadran, Kepler registra el total pagado en efectivo y el ticket pertenece a un corte cerrado. Si es de un cliente con nombre, además su cliente tiene ficha en Kepler y su grupo dice su cuenta de ventas.' },
           { term: 'Ya facturado', def: 'Una factura viva ya lo cubre. Kepler puede seguir mostrándole saldo y estado abierto: es un saldo que no es real, y facturarlo otra vez lo facturaría dos veces. No se toca.' },
           { term: 'No cuadra', def: 'Sus renglones no suman su total, o Kepler dice que un renglón ya se facturó y ninguna factura lo cubre. Se revisa en Kepler, a mano.' },
           { term: 'Sin costo estándar', def: 'Se podría convertir, pero un producto no tiene costo estándar en la ficha de la sucursal en Kepler (o la sucursal no tiene su ficha). La factura no fiscal lleva el costo de cada producto, y la Suite no escribe uno inventado. El ticket dice qué producto es; se convierte en cuanto la ficha tenga su costo.' },
           { term: 'Corte por confirmar', def: 'Su corte de caja todavía no está cerrado en Kepler (lo normal en los tickets del día), o no se identificó uno solo. Se convierte en cuanto el corte cierra.' },
           { term: 'Del día en curso', def: 'Se pueden convertir en cuanto su corte cierra, sin esperar la factura global del día. Lo que se convierte ya no entra a esa global: Kepler no ofrece en «Docto previo» un ticket que una factura viva ya cubre.' },
           { term: 'Fecha posterior a hoy', def: 'Kepler le puso al ticket una fecha que todavía no llega. No se convierte: se revisa en Kepler.' },
+          // [CSU.46] Los tickets de un cliente con nombre, sólo donde la sucursal los convierte.
+          { term: 'A nombre de un cliente', def: 'Un ticket de un cliente registrado, no del cliente genérico de contado. Ninguna factura global lo toma, así que si nadie lo factura se queda sin factura. Se convierte igual que uno de contado, pero la factura no fiscal va a nombre del cliente, con el nombre de su ficha en Kepler, y su póliza a la cuenta de ventas de su grupo. Su escritura se habilita aparte, sucursal por sucursal: mientras no se habilita, lo convertido queda en cola, y ya habilitada sale un número fijo de facturas por día, del ticket más viejo al más nuevo. Se buscan con «cliente», su nombre, su clave o su RFC.' },
+          { term: 'Cliente sin ficha', def: 'El cliente del ticket no está en el catálogo de clientes de la sucursal en Kepler, o está dos veces: no hay a nombre de quién facturar. El ticket dice qué cliente es. Se corrige el catálogo en Kepler.' },
+          { term: 'Grupo sin cuenta', def: 'El grupo del cliente no dice en Kepler a qué cuenta de ventas va la póliza. El ticket dice qué grupo es. Se corrige el catálogo de grupos en Kepler.' },
         ],
       },
       {
@@ -3551,11 +3555,11 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           // [CSU.43] El acto ya no es confirmar el día entero: se marcan los tickets, se validan y se convierten.
           { term: 'Corte de caja', def: 'Elige un corte para marcar sus tickets. Antes de que Kepler emitiera UD2301, el grupo se identifica como cierre histórico de caja. La opción «Todos los tickets del día» muestra las causas sin activar la selección.' },
           { term: 'Marcar', def: 'Cada ticket convertible del corte activo lleva su casilla. «Marcar los N que se pueden convertir» marca sólo ese corte. Pide el permiso «Convertir tickets sin factura».' },
-          { term: 'Validar', def: 'Revisa los marcados con lo que hay ahora, sin escribir nada: que sigan sin factura, que cuadren, que sus productos tengan costo estándar y que no estén ya en la conversión. Dice de cada uno si está listo o por qué no, y la póliza de los listos. Si cambias una marca, hay que volver a validar. Lee la réplica de Kepler: si alguien convirtió un ticket a mano hace un minuto, todavía puede salir listo, y al escribir la Suite lo detecta y no le escribe otra factura.' },
+          { term: 'Validar', def: 'Revisa los marcados con lo que hay ahora, sin escribir nada: que sigan sin factura, que cuadren, que sus productos tengan costo estándar, que no estén ya en la conversión y, en uno de un cliente con nombre, que su cliente tenga ficha y su grupo, cuenta. Dice de cada uno si está listo o por qué no, y la póliza de los listos. Si cambias una marca, hay que volver a validar. Lee la réplica de Kepler: si alguien convirtió un ticket a mano hace un minuto, todavía puede salir listo, y al escribir la Suite lo detecta y no le escribe otra factura.' },
           { term: 'Convertir a factura contado no fiscal', def: 'Se enciende sólo con la validación de los marcados de ahora. Pone en cola los que pasaron (los demás no se mandan y lo dicen en su renglón), y la Suite escribe en Kepler una factura no fiscal (UD1201) por ticket, con la fecha y los importes del ticket, uno por uno y sin capturar nada.' },
-          { term: 'Póliza', def: 'Cada factura lleva su póliza de diario en el mes del ticket: cargo al total con impuestos, abono al IVA, al IEPS y a la venta sin impuestos. Si el mes ya pasó, Contabilidad lo ve en «Pólizas escritas».' },
-          { term: 'Estados', def: 'En cola: espera su turno. Escrita: Kepler ya la tiene (con su folio UD1201). No se escribió: Kepler la rechazó y dice por qué (por ejemplo, alguien la convirtió a mano antes). Espera el encendido: la escritura de esa sucursal está apagada.' },
-          { term: 'Dar de baja', def: 'Una factura que escribió la Suite se da de baja en Kepler, como cualquier otra: el ticket regresa a como estaba.' },
+          { term: 'Póliza', def: 'Cada factura lleva su póliza de diario en el mes del ticket: cargo al total con impuestos, abono al IVA, al IEPS y a la venta sin impuestos (en un ticket con nombre, a la cuenta de ventas de su grupo). Si el mes ya pasó, Contabilidad lo ve en «Pólizas escritas».' },
+          { term: 'Estados', def: 'En cola: espera su turno; el renglón dice si espera a que se habilite su escritura o al tope de facturas del día. Escrita: Kepler ya la tiene (con su folio UD1201). No se escribió: Kepler la rechazó y dice por qué (por ejemplo, alguien la convirtió a mano antes). Espera el encendido: la escritura de esa sucursal está apagada (en un ticket con nombre, la de los tickets con nombre).' },
+          { term: 'Dar de baja', def: 'Una factura que escribió la Suite se da de baja en Kepler, como cualquier otra: el ticket regresa a como estaba. Si el cliente de un ticket convertido pide su factura con CFDI, primero se da de baja su factura no fiscal: mientras esté viva, Kepler no ofrece el ticket en «Docto previo».' },
         ],
       },
     ],

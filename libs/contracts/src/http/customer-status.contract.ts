@@ -62,4 +62,91 @@ export interface ResultadoCambioEstadoCliente {
    * sobre `md.kdud`). Se declara en vez de pintarse de verde.
    */
   kepler_pendiente: boolean;
+  /**
+   * **D26 (a)**: un acto, tres efectos — el libro (el registro, siempre), la ficha de la Suite (si
+   * la clave tiene una) y Kepler (todavía pendiente). `null` = la clave vive sólo en Kepler y no
+   * hay ficha que apagar, que no es lo mismo que no haberlo hecho.
+   */
+  efecto_en_la_suite: EfectoEnLaSuite | null;
+}
+
+/** Lo que el acto movió en la sombra de la Suite. Se cuenta, no se supone. */
+export interface EfectoEnLaSuite {
+  /** La ficha quedó apagada (o devuelta). `false` = ya estaba así; el acto no la volvió a tocar. */
+  ficha_movida: boolean;
+  /**
+   * Cuántos accesos al portal B2B se apagaron. ⛔ En una **reactivación** siempre es `0`: devolver
+   * la ficha no reabre el acceso — volver a dar una llave es otra decisión, y hacerlo en silencio
+   * sería darla sin que nadie la pida.
+   */
+  accesos_apagados: number;
+}
+
+// ── `[ALC.7.14]` La ficha de cualquier cliente del maestro ──────────────────────────────────
+//
+// Hasta esta rebanada no existía forma de llegar a una clave del maestro: la bandeja de
+// divergencia sólo tiene las que difieren y la de duplicados sólo las que comparten RFC. Sin
+// esto, la **R** del ciclo sólo se alcanza por el problema y la **D** no tiene puerta.
+
+/** Una clave del maestro, como la ve `commercial.v_cliente_maestro`. */
+export interface FichaClienteMaestro {
+  /** La clave de Kepler, que es la llave del maestro (`kdud.c2`). */
+  clave: string;
+  /** El nombre de la sucursal más baja. ⚠️ Si `nombres_distintos > 1`, las bases NO coinciden. */
+  nombre: string | null;
+  rfc: string | null;
+  telefono: string | null;
+  /** En cuántas de las nueve bases vive la ficha. */
+  bases: number;
+  sucursales: string[];
+  /** Cuántos nombres distintos tienen las bases para esta clave. `1` = todas dicen lo mismo. */
+  nombres_distintos: number;
+  rfcs_distintos: number;
+  /** Derivado del libro de `[ALC.7.13]`: una clave sin ningún evento está **activa**. */
+  estado: 'activo' | 'baja';
+  motivo: string | null;
+  desde: string | null;
+  kepler_estado: EstadoKeplerBaja | null;
+  /** `null` = la ficha vive sólo en Kepler y no tiene espejo en la Suite. */
+  customer_id: string | null;
+  /**
+   * Lo que la Suite guarda de esa clave, cuando la tiene. `null` = **sólo vive en Kepler**, que no
+   * es lo mismo que «sin ruta» ni «sin crédito»: la pantalla lo dice, no pinta ceros.
+   */
+  suite: FichaEnLaSuite | null;
+  /**
+   * Cuántas fichas **vivas** tiene esa clave en la Suite. Medido el 2026-12-11: **9 claves tienen
+   * 2** y no hay índice único que lo impida. `suite` trae una (la más vieja); este número dice que
+   * hay otra, en vez de esconderla.
+   */
+  fichas_en_la_suite: number;
+}
+
+/** Lo que la Suite sabe de una clave del maestro. Todo opcional: su ficha puede estar a medias. */
+export interface FichaEnLaSuite {
+  id: string;
+  code: string | null;
+  nombre: string | null;
+  email: string | null;
+  telefono: string | null;
+  ruta: string | null;
+  route_id: string | null;
+  store_id: string | null;
+  /** Límite de crédito **en pesos y sin impuestos**, como lo guarda la ficha. */
+  credito_mxn: number | null;
+  dias_plazo: number | null;
+  activa: boolean;
+  /** Usuario del portal B2B enlazado y **activo**. `null` = no tiene acceso abierto. */
+  portal_usuario: string | null;
+}
+
+/** El resultado de buscar en el maestro. El total y la página se declaran: nada se corta en silencio. */
+export interface BusquedaMaestro {
+  items: FichaClienteMaestro[];
+  /** Cuántas claves coinciden en total, no cuántas se devuelven. */
+  total: number;
+  pagina: number;
+  por_pagina: number;
+  /** `true` = hay más que las que se ven. La pantalla lo dice, no lo esconde. */
+  hay_mas: boolean;
 }

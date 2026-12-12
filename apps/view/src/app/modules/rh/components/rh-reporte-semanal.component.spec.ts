@@ -1,5 +1,6 @@
 import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import type { HrPersonaAsistencia } from '@megadulces/contracts';
 
 import { persona } from '../../../../testing/rh.fixture';
@@ -76,5 +77,36 @@ describe('[RH.21] la persona de baja que checó', () => {
     const marca = (codigo: string) => filas.find((f) => f.querySelector('td.rs-clv')?.textContent?.trim() === codigo)?.querySelector('.rs-debaja');
     expect(marca('1')?.textContent?.trim()).toBe('de baja');
     expect(marca('2')).toBeFalsy();
+  });
+});
+
+/** `[RH.29.3]` El saldo de cada persona lleva a su detalle en Horas extra (`?persona=`), donde RH lo ajusta con motivo. */
+describe('[RH.29.3] el saldo lleva a Horas extra', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  const conSaldos = (saldos: Map<string, number> | null) => {
+    TestBed.configureTestingModule({ imports: [RhReporteSemanalComponent], providers: [provideRouter([])] });
+    const fix = TestBed.createComponent(RhReporteSemanalComponent);
+    const ps = [persona({ codigo: '7', nombreCompleto: 'Prueba Siete' }), persona({ codigo: '8', nombreCompleto: 'Prueba Ocho' })];
+    fix.componentRef.setInput('grupos', porDepartamento(ps, ps));
+    fix.componentRef.setInput('todas', ps);
+    fix.componentRef.setInput('columnas', columnasDelRango('2026-11-12', '2026-11-18', HOY));
+    fix.componentRef.setInput('irregularidades', new Map());
+    fix.componentRef.setInput('hoy', HOY);
+    fix.componentRef.setInput('saldos', saldos);
+    fix.detectChanges();
+    return fix.nativeElement as HTMLElement;
+  };
+
+  it('⭐ con saldo, la cifra es una liga a /rh/asistencia/horas-extra con su clave', () => {
+    const a = conSaldos(new Map([['7', 150], ['8', -60]])).querySelectorAll<HTMLAnchorElement>('a.rs-saldo-a');
+    expect([...a].map((x) => x.getAttribute('href')).sort()).toEqual(['/rh/asistencia/horas-extra?persona=7', '/rh/asistencia/horas-extra?persona=8']);
+    expect([...a].find((x) => x.getAttribute('href')?.endsWith('=8'))?.textContent?.trim()).toBe('−1h 00m');
+  });
+
+  it('⛔ NEGATIVA — sin saldo leído, «—» y ninguna liga (no se ofrece ajustar lo que no se pudo leer)', () => {
+    const el = conSaldos(null);
+    expect(el.querySelector('a.rs-saldo-a')).toBeNull();
+    expect(el.querySelector('tr.rs-fila td.rs-c-saldo')?.textContent?.trim()).toBe('—');
   });
 });

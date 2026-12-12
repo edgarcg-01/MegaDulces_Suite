@@ -1,10 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
-import type { HrCierreDto } from '@megadulces/contracts';
+import type { HrCierreDto, HrIncidenciaDto, HrQuitarReabriendoDto } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import * as reader from './attendance-reader';
 import { HrAttendanceReportService } from './attendance-report.service';
-import { HrAttendanceIncidentsService, type FilaIncidencia } from './attendance-incidents.service';
+import { HrAttendanceIncidentsService, type ActorIncidencia, type FilaIncidencia } from './attendance-incidents.service';
 import { inicioSemana } from './logic/horario-deducido';
 import { hoyMexico, masDias, RE_FECHA } from './logic/fechas';
 import { textoSemanaCerrada } from './logic/incidencias';
@@ -170,8 +170,38 @@ export class HrAttendanceClosuresService {
   async reabrir(id: string, motivo: string): Promise<unknown> {
     const m = String(motivo || '').trim();
     if (!m) throw new BadRequestException('Escribe por qué se reabre la semana: queda en el registro.');
-    const q = this.quien();
+    return this.tk.run(this.tenantCtx.requireTenantId(), (trx) => this.reabrirEnTrx(trx, id, m));
+  }
+
+  /**
+   * `[RH.29.6]` Quitar una incidencia de una semana YA CERRADA (decisión de David, 2026-12-10, opción A): reabre con
+   * el mismo justificante cada cierre vigente que la toca y la anula, en UNA transacción. Si quitarla se rechaza (sin
+   * permiso de calificar, ya anulada…), no se reabre nada. Después hay que volver a cerrar (y a firmar) la semana.
+   */
+  async quitarReabriendo(incidentId: string, motivo: string, actor: ActorIncidencia): Promise<HrQuitarReabriendoDto> {
+    const m = String(motivo || '').trim();
+    if (!m) throw new BadRequestException('Escribe por qué se quita: queda en el historial y en la reapertura de la semana.');
     return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+      const { rows: [inc] } = await trx.raw<{ rows: Array<{ site_code: string; date_from: string; date_to: string }> }>(
+        `SELECT site_code, to_char(date_from, 'YYYY-MM-DD') AS date_from, to_char(date_to, 'YYYY-MM-DD') AS date_to
+           FROM hr.attendance_incidents WHERE id = ? FOR UPDATE`, [incidentId]);
+      if (!inc) throw new NotFoundException('Esa incidencia ya no existe.');
+      const cierres: Array<{ id: string; period_start: string; period_end: string }> = await trx('hr.attendance_closures')
+        .where({ site_code: inc.site_code }).whereNull('reopened_at')
+        .where('period_start', '<=', inc.date_to).where('period_end', '>=', inc.date_from)
+        .orderBy('period_start')
+        .select('id', trx.raw(`to_char(period_start, 'YYYY-MM-DD') AS period_start`), trx.raw(`to_char(period_end, 'YYYY-MM-DD') AS period_end`));
+      if (!cierres.length) throw new ConflictException('Esa semana no está cerrada: quítala con «Quitar».');
+      for (const c of cierres) await this.reabrirEnTrx(trx, c.id, `Para quitar una incidencia: ${m}`);
+      const incidencia = await this.incidents.pasoEnTrx(trx, incidentId, 'anular', m, actor);
+      return { incidencia: incidencia as unknown as HrIncidenciaDto, reabiertas: cierres.map((c) => ({ desde: c.period_start, hasta: c.period_end })) };
+    });
+  }
+
+  /** Reabrir dentro de una transacción ya abierta (lo usan `reabrir` y `quitarReabriendo`). */
+  private async reabrirEnTrx(trx: Knex.Transaction, id: string, m: string): Promise<unknown> {
+    const q = this.quien();
+    {
       const n = await trx('hr.attendance_closures').where({ id }).whereNull('reopened_at')
         .update({ reopened_by: q.id, reopened_by_name: q.nombre, reopened_at: trx.fn.now(), reopen_reason: m });
       if (!n) throw new ConflictException('Esa semana ya no está cerrada.');
@@ -194,6 +224,6 @@ export class HrAttendanceClosuresService {
         await this.incidents.registrar(trx, fila, 'reabierta', antes.status, `Se reabrió la semana del ${desde} al ${hasta}: ${m}`);
       }
       return act;
-    });
+    }
   }
 }

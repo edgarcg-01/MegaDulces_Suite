@@ -154,6 +154,28 @@ export enum Permission {
   HR_EXPEDIENTE_VER = 'HR_EXPEDIENTE_VER',
   HR_EXPEDIENTE_GESTIONAR = 'HR_EXPEDIENTE_GESTIONAR',
 
+  // Módulo: RH / Caja de ahorro — frente CAH, `[CAH.1.2]`. **DOS llaves, no una**, y la razón está
+  // medida en este mismo repo: `[NE.2.6]` quedó desplegado en prod y sin poder producir una fila
+  // porque UNA sola clave gateaba los cinco verbos y esperaba a una pantalla que esperaba a la API.
+  // ⭐ `VER` sólo LEE lo que se asentaría (derivado del ODS): no escribe nada, así que se reparte
+  // de una vez a los cuatro papeles que D4 nombra (tesorería, RH, contabilidad, dirección).
+  // ⭐ `ASENTAR` escribe en el libro. El asiento es DERIVADO del recibo —no se promedia, no se
+  // elige, y repetirlo no duplica (índice único de `cashbook.entries`)— y la semana entra entera o
+  // no entra. Se reparte a **tesorería**, que es quien D4 (firmada el 2026-12-11) dice que aplica
+  // la semana; medido en prod ese día: 2 personas vivas, y ya tiene las tres claves del libro.
+  // ⚠️ Deuda con nombre, declarada y no tapada: todavía NO existe el acto que revierte una semana
+  // asentada (`[CAH.1.3]`). Hasta que exista, deshacer exige un reverso a mano en el libro.
+  // ⭐ `REVERTIR` y `AUTORIZAR_REVERSA` son el acto que deshace una semana (`[CAH.1.3]`), y van
+  // partidas porque **la base exige que sean dos PERSONAS distintas**, no dos permisos:
+  // `cashbook.authorize_request` falla con `cashbook_autoriza_quien_registra` (B10, B43) si quien
+  // firma es quien pidió. Darle las dos a una sola persona no la deja revertir sola: la deja sin
+  // poder terminar. ⛔ No se reusan `FINANCE_CAJA_GESTIONAR`/`FINANCE_CAJA_AUTORIZAR`: ésas son
+  // del cajón de efectivo, y quien revierte una semana de ahorro no tiene por qué tocarlo.
+  HR_CAJA_AHORRO_VER = 'HR_CAJA_AHORRO_VER',
+  HR_CAJA_AHORRO_ASENTAR = 'HR_CAJA_AHORRO_ASENTAR',
+  HR_CAJA_AHORRO_REVERTIR = 'HR_CAJA_AHORRO_REVERTIR',
+  HR_CAJA_AHORRO_AUTORIZAR_REVERSA = 'HR_CAJA_AHORRO_AUTORIZAR_REVERSA',
+
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume
   // (`/api/kp/*`, `/api/sucursales`) son `@Public()` porque también los lee el kiosco sin
@@ -188,10 +210,19 @@ export enum Permission {
   STORE_POS_VOID_CAPTURAR = 'STORE_POS_VOID_CAPTURAR',
   STORE_POS_VOID_VER = 'STORE_POS_VOID_VER',
 
+  // Módulo: Tienda — la caja de mostrador local primero (`[PDV.R0b]`, ADR-135). Dos claves porque son dos oficios:
+  //  · CAJA_REGISTRAR — dar de alta una caja en una sucursal y darla de baja: ata un equipo a una sucursal y a una
+  //    numeración. La encargada, no la cajera.
+  //  · LIBRO_SUBIR — subir el libro de eventos de la caja y leer hasta dónde llegó. Lo hace la caja con la sesión de
+  //    quien esté en ella: los mismos papeles que hoy capturan el arqueo (STORE_ARQUEO_CAPTURAR).
+  STORE_POS_CAJA_REGISTRAR = 'STORE_POS_CAJA_REGISTRAR',
+  STORE_POS_LIBRO_SUBIR = 'STORE_POS_LIBRO_SUBIR',
+
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',
   COMMERCIAL_CUSTOMERS_GESTIONAR = 'COMMERCIAL_CUSTOMERS_GESTIONAR',
   COMMERCIAL_CUSTOMERS_BAJA = 'COMMERCIAL_CUSTOMERS_BAJA',
+  COMMERCIAL_CUSTOMERS_CORREGIR = 'COMMERCIAL_CUSTOMERS_CORREGIR',
 
   // Módulo: Comercial — Almacenes y Pricing
   COMMERCIAL_WAREHOUSES_VER = 'COMMERCIAL_WAREHOUSES_VER',

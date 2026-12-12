@@ -62,6 +62,8 @@ export function facturaDelTicket(ticket: PlanTicket, cliente: ClienteTicket, cap
     ieps: ticket.totales.ieps,
     saldo: ticket.totales.total,
     cliente: cliente.nombre,
+    // [CSU.46] El descuento que lleva el ticket (`c19`): la factura lo copia, como en las conversiones de Kepler.
+    descuento: cliente.c19,
     renglones: ticket.renglones.map((r) => ({
       renglon: r.renglon,
       sku: String(r.columnas.c8),
@@ -71,7 +73,8 @@ export function facturaDelTicket(ticket: PlanTicket, cliente: ClienteTicket, cap
     })),
   };
   // El ticket ya trae el estado con su código postal en `c35` («MICHOACAN 59340»): va entero, sin partir.
-  const direccion = { calle: cliente.c33, ciudad: cliente.c34, estado: cliente.c35, cp: '' };
+  // [CSU.46] El nombre del maestro: Kepler lo relee al convertir; el ticket se armó con el mismo, así que no cambia.
+  const direccion = { calle: cliente.c33, ciudad: cliente.c34, estado: cliente.c35, cp: '', nombre: cliente.nombre };
   const r = planFacturaNoFiscal(t, e.catalogo, direccion, e.captura, { cuentaVentas: e.cuentaVentas });
   if (!r.ok) return r;
   // `[MCP.40.2]` La factura se clona del ticket y heredaría su marca (`c24` = el folio `PD-`); la de Kepler la trae vacía

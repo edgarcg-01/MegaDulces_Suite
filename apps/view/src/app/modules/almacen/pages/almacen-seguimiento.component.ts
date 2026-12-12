@@ -113,9 +113,11 @@ import {
                  placeholder="SKU o nombre" aria-label="Buscar producto" enterkeyhint="search" autocomplete="off" />
         </div>
 
+        <!-- [ICR.SEG.9] Sin .dt-scope la consulta de contenedor no tiene qué medir y .dt-stack no apilaba a 390 px. -->
+        <div class="dt-scope">
         <p-table [value]="visibles()" selectionMode="single" dataKey="task_id" size="small" [rowHover]="true"
                  [paginator]="visibles().length > tam" [rows]="tam"
-                 class="surf-table surf-table--plain surf-table--sticky dt-stack" (onRowSelect)="abrir($any($event).data)" (onRowUnselect)="abrir($any($event).data)">
+                 class="surf-table surf-table--plain surf-table--sticky dt-stack dt-aire" (onRowSelect)="abrir($any($event).data)" (onRowUnselect)="abrir($any($event).data)">
           <ng-template #header>
             <tr>
               <th>Producto</th>
@@ -130,19 +132,20 @@ import {
           </ng-template>
           <ng-template #body let-r>
             <tr [pSelectableRow]="r">
-              <td class="dt-id" data-label="Producto" role="cell">
+              <!-- [ICR.SEG.9] Cada celda de varias piezas va en UN <div>: apilada, la celda es flex y repartía cada pieza. -->
+              <td class="dt-id" role="cell"><div>
                 <span class="sg-prod">{{ r.name || 'Producto sin nombre' }}</span>
                 <span class="sg-sku">{{ r.sku || '—' }}@if (r.kind === 'buscar') { · no se encontró en el inventario }</span>
-              </td>
+              </div></td>
               <td class="comm-num dt-num" data-label="UxC" role="cell">{{ uxcDe(r) }}</td>
               <td class="comm-num dt-num" data-label="Sistema" role="cell">{{ cant(r.expected_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num" data-label="Conteo" role="cell">{{ cant(r.counted_qty, r.unit_base) }}</td>
               <td class="comm-num dt-num sg-fuerte" data-label="Encontró" role="cell">{{ cant(r.recount?.quantity, r.unit_base) }}</td>
-              <td class="comm-num dt-num" data-label="Diferencia" role="cell">
+              <td class="comm-num dt-num" data-label="Diferencia" role="cell"><div>
                 <span>{{ signo(r.variance_qty, r.unit_base) }}</span>
                 <span class="sg-tenue sg-bloque">{{ pesos(r.variance_value) }}</span>
-              </td>
-              <td class="comm-num dt-num" data-label="Rectificación" role="cell">
+              </div></td>
+              <td class="comm-num dt-num" data-label="Rectificación" role="cell"><div>
                 <span class="sg-fuerte">{{ signo(r.rectification, r.unit_base) }}</span>
                 @if (r.rectification_value != null) { <span class="sg-tenue sg-bloque">{{ pesos(r.rectification_value) }}</span> }
                 @if (r.rectified; as x) {
@@ -154,18 +157,19 @@ import {
                     <span class="p-button-label">Rectificar</span>
                   </button>
                 }
-              </td>
-              <td data-label="Resultado" role="cell">
+              </div></td>
+              <td data-label="Resultado" role="cell"><div>
                 @let x = res(r);
                 <span class="sg-res"><i [class]="'pi ' + x.icono" aria-hidden="true"></i> {{ x.texto }}</span>
                 @if (x.detalle) { <span class="sg-tenue sg-bloque">{{ x.detalle }}</span> }
-              </td>
+              </div></td>
             </tr>
           </ng-template>
           <ng-template #emptymessage>
             <tr><td colspan="8" class="sg-tenue">Ningún producto con este filtro.</td></tr>
           </ng-template>
         </p-table>
+        </div>
         <p class="sg-pie">Mostrando {{ visibles().length }} de {{ cuantos().todos }} productos, de mayor a menor valor de la diferencia del inventario. Montos sin IVA.</p>
       }
     </app-load-state>
@@ -300,6 +304,8 @@ import {
     .sg-tenue { color: var(--text-muted); font-size: var(--fs-sm); }
     .sg-bloque { display: block; }
     .sg-rect { margin-top: var(--sp-1); }
+    /* [ICR.SEG.9] Al tacto manda Fitts: «Rectificar» medía 28 px de alto a 390. */
+    @media (pointer: coarse) { .sg-rect { min-height: 44px; } }
     .sg-res { white-space: nowrap; font-weight: 600; color: var(--text-main); }
     .sg-pie { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .sg-error { margin: 0 0 var(--sp-2); color: var(--bad-fg); font-size: var(--fs-sm); }

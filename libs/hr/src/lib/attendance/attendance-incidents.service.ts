@@ -226,9 +226,16 @@ export class HrAttendanceIncidentsService {
   /** Un paso sobre una incidencia guardada: calificar, rechazar, anular o auditar. */
   async paso(id: string, accion: string, motivo: string, actor: ActorIncidencia): Promise<FilaIncidencia> {
     if (!(accion in PASOS)) throw new NotFoundException('Paso desconocido.');
-    const a = accion as Accion;
+    return this.tk.run(this.tenantCtx.requireTenantId(), (trx) => this.pasoEnTrx(trx, id, accion as Accion, motivo, actor));
+  }
+
+  /**
+   * `[RH.29.6]` El mismo paso, dentro de una transacción que ya está abierta: así «reabrir y quitar» (cierres) es UNA
+   * sola escritura — si el paso se rechaza, tampoco se reabre nada.
+   */
+  async pasoEnTrx(trx: Knex.Transaction, id: string, a: Accion, motivo: string, actor: ActorIncidencia): Promise<FilaIncidencia> {
     const q = this.quien();
-    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+    {
       const { rows: [actual] } = await trx.raw<{ rows: FilaIncidencia[] }>(
         `SELECT ${await this.selectFila(trx)} FROM hr.attendance_incidents i WHERE i.id = ? FOR UPDATE`, [id]);
       if (!actual) throw new NotFoundException('Esa incidencia ya no existe.');
@@ -248,7 +255,7 @@ export class HrAttendanceIncidentsService {
       const r = await this.leer(trx, id);
       await this.registrar(trx, r, PASOS[a].hacia, actual.status, motivo || null);
       return { ...r, banderas: banderasDe(r) };
-    });
+    }
   }
 
   private async exigirSemanaAbierta(trx: Knex.Transaction, site: string, desde: string, hasta: string): Promise<void> {

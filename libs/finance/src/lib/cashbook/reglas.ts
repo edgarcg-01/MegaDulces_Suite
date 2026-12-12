@@ -34,7 +34,7 @@ import {
 } from '@megadulces/contracts';
 import { atribuirDeposito, esVecinal } from '../caos/caos-deposito-grano';
 import { efectoDeTipo } from '../caos/caos-saldo';
-import { identidadDeCaos, identidadDeCobroKepler, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
+import { identidadDeCaos, identidadDeCobroKepler, identidadDeSemanaDeAhorro, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
 
 /** Cambia cada vez que cambie QUÉ asiento produce un hecho. Va en cada asiento (B22). */
 export const REGLAS_VERSION = 'le2-2026-10-27.2';
@@ -204,6 +204,57 @@ export function cobranzaRuta(h: { ruta: string; origenRef: string; monto: string
     { cuenta: CUENTA.porRendirRuta(h.ruta), monto: m },
     { cuenta: F.COBRANZA_KEPLER, monto: -m },
   ], { ...id, event_version: h.version ?? 1, meta: { origen: 'kepler', folio: h.origenRef } });
+}
+
+// ── E-22 · [CAH.1.2] La semana de caja de ahorro, derivada del recibo ─────────────────────────
+
+/**
+ * `[CAH.1.2]` **El descuento de una persona en una semana, asentado.**
+ *
+ * Qué mueve: la cuenta de la persona crece y el fondo baja. Nada de efectivo cambia de manos —
+ * la empresa retiene de la nómina y queda debiéndole a la caja. Es la misma forma que
+ * `cobranza_ruta`: una cuenta con titular contra una contrapartida.
+ *
+ * El concepto decide a qué cuenta de la persona va (`[CAH.0.3]`, medido contra el CHECK de la
+ * base): `056` al **ahorro** (`custodia`, nunca negativa) y `057` al **préstamo**
+ * (`por_rendir`, donde positivo = debe, así que abonar lo acerca a cero).
+ *
+ * ⚠️ **La fecha de la semana NO es la del asiento.** Medido en `cashbook._post`: el
+ * `business_date` es SIEMPRE la jornada abierta, y mandar otra falla con
+ * `cashbook_jornada_cerrada`. La semana viaja en `value_at` (fecha valor), en el `event_ref`
+ * y en `meta.grano`. Quien busque «la semana del 13 de junio» la encuentra por ahí, no por el día
+ * en que alguien la registró.
+ *
+ * Quién lo registra lo decide el llamador (`ctx.actor`): por **D4** (firmada el 2026-12-11) el
+ * acto es de Tesorería, o sea una persona, no un proceso anónimo.
+ */
+export function semanaDeCajaDeAhorro(
+  h: { empleado: string; nombre: string; semana: string; concepto: string; centavos: string | bigint; documentos?: string[]; version?: number },
+  ctx: Contexto,
+): Propuesta {
+  const m = positivo(h.centavos, 'caja_ahorro_semana');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(h.semana)) {
+    throw new ReglaInvalida('cashbook_evento_invalido', `caja_ahorro_semana: «${h.semana}» no es una fecha de semana (YYYY-MM-DD)`);
+  }
+  if (h.concepto !== '056' && h.concepto !== '057') {
+    throw new ReglaInvalida('cashbook_evento_invalido', `caja_ahorro_semana: el concepto ${h.concepto} no es de caja de ahorro (056 ahorro, 057 préstamo)`);
+  }
+  const cuenta = h.concepto === '056'
+    ? CUENTA.cajaDeAhorro(h.empleado, h.nombre)
+    : CUENTA.prestamoDeCajaDeAhorro(h.empleado, h.nombre);
+  const id = identidadDeSemanaDeAhorro({ empleado: h.empleado, semana: h.semana, concepto: h.concepto, centavos: centavosATexto(m) });
+  return armar('caja_ahorro_semana', ctx, [
+    { cuenta, monto: m },
+    { cuenta: CUENTA.fondoDeCajaAhorro(), monto: -m },
+  ], {
+    ...id,
+    event_version: h.version ?? 1,
+    meta: {
+      origen: 'nomina',
+      grano: `${h.empleado}|${h.semana}|${h.concepto}`,
+      ...(h.documentos?.length ? { folio: h.documentos.join(',') } : {}),
+    },
+  });
 }
 
 // ── E-02, E-07, E-08, E-13, E-14, E-15, E-17 · Lo que hace la máquina ─────────────────────────

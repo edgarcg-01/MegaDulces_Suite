@@ -25,6 +25,20 @@ export const MAX_REINTENTOS_ENTREGA = PRESALE_MAX_REINTENTOS;
 /** Los estados de `commercial.orders` que entran a la mesa. Los borradores no son pedido todavía. */
 export const STATUS_EN_MESA = ['confirmed', 'fulfilled', 'cancelled'] as const;
 
+/**
+ * `[MCP.40]` Con qué estado del pedido el repartidor puede registrar la entrega en su guía.
+ *
+ * - `confirmed`: lo normal. La entrega en la guía no toca `orders.status` (`[MCP.6]`: no se pasa a
+ *   `fulfilled` para no facturarlo otra vez).
+ * - `fulfilled`: la vendedora lo marcó «Entregado» desde Pendientes estando ya cargado en su guía.
+ *   El candado de `fulfill` lo impide desde el 2026-12-11; los que cayeron antes (el canario
+ *   PD-2026-03546) se destraban registrando aquí la entrega. Es el mismo hecho: se entregó.
+ * - `cancelled`, `draft`, `pending_approval`: no se entregan; el pedido regresa a caja.
+ */
+export function entregableEnGuia(status: unknown): boolean {
+  return status === 'confirmed' || status === 'fulfilled';
+}
+
 export interface HechosEtapa {
   status: string;
   /** Etapa de la ola VIVA más reciente (`commercial.wave_orders.stage`), o `null` si no tiene. */

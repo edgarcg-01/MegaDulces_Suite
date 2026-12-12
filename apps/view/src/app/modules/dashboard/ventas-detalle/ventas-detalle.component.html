@@ -195,6 +195,7 @@
                 <span>Renglones <strong>{{ num(channel.lines) }}</strong></span>
                 <span>Margen sin impuestos <strong>{{ moneyDec(channel.margin) }}</strong></span>
                 <span>Venta con costo disponible <strong>{{ channel.cost_coverage_pct === null ? '—' : numDec(channel.cost_coverage_pct) + '%' }}</strong></span>
+                <span>Costo <strong>{{ costoOrigen(channel.cost_origins) }}</strong></span>
               </div>
             </section>
           }
@@ -206,6 +207,7 @@
           <ng-template #header><tr>
             <th scope="col">Sucursal madre</th><th scope="col">Rutas</th><th scope="col">Venta con impuestos</th>
             <th scope="col">Tickets</th><th scope="col">Renglones</th><th scope="col">Margen sin impuestos</th>
+            <th scope="col">Venta con costo disponible</th>
           </tr></ng-template>
           <ng-template #body let-b><tr>
             <td role="cell" data-label="Sucursal madre">{{ b.name }}</td>
@@ -214,6 +216,7 @@
             <td role="cell" data-label="Tickets">{{ num(b.tickets) }}</td>
             <td role="cell" data-label="Renglones">{{ num(b.lines) }}</td>
             <td role="cell" data-label="Margen sin impuestos">{{ moneyDec(b.margin) }}</td>
+            <td role="cell" data-label="Venta con costo disponible">{{ pctDec(b.cost_coverage_pct) }}</td>
           </tr></ng-template>
         </p-table>
       </section>
@@ -227,7 +230,7 @@
           <ng-template #header><tr>
             <th scope="col">Ruta</th><th scope="col">Canal</th><th scope="col">Sucursal madre</th>
             <th scope="col">Venta con impuestos</th><th scope="col">Tickets</th><th scope="col">Renglones por ticket</th>
-            <th scope="col">Margen sin impuestos</th>
+            <th scope="col">Margen sin impuestos</th><th scope="col">Venta con costo disponible</th>
           </tr></ng-template>
           <ng-template #body let-rt><tr>
             <td role="cell" data-label="Ruta">
@@ -239,8 +242,9 @@
             <td role="cell" data-label="Tickets">{{ num(rt.tickets) }}</td>
             <td role="cell" data-label="Renglones por ticket">{{ numDec(rt.basket, 2) }}</td>
             <td role="cell" data-label="Margen sin impuestos">{{ moneyDec(rt.margin) }}</td>
+            <td role="cell" data-label="Venta con costo disponible">{{ pctDec(rt.cost_coverage_pct) }}</td>
           </tr></ng-template>
-          <ng-template #emptymessage><tr><td colspan="7">Sin rutas que coincidan con la búsqueda.</td></tr></ng-template>
+          <ng-template #emptymessage><tr><td colspan="8">Sin rutas que coincidan con la búsqueda.</td></tr></ng-template>
         </p-table>
       </section>
     }

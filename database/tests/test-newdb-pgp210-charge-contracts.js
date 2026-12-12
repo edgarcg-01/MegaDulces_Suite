@@ -67,6 +67,7 @@ function listasDelContrato() {
   return {
     kind: lista('TIPOS_CONTRATO_CARGO'), status: lista('ESTADOS_CONTRATO_CARGO'), origin: lista('ORIGENES_CONTRATO_CARGO'),
     cadence: lista('CADENCIAS_CONTRATO_CARGO'), concept: lista('CONCEPTOS_RENGLON_CARGO'), amount_rule: lista('REGLAS_IMPORTE_CARGO'),
+    con_documento: lista('TIPOS_CON_DOCUMENTO'),
   };
 }
 
@@ -100,6 +101,11 @@ function haceMeses(k, dia) {
     const enCheck = valoresDe(col, defs, (d) => new RegExp(`^CHECK \\(\\(?${col} = ANY`).test(d));
     ok(JSON.stringify(enCheck) === JSON.stringify(contrato[col]), `${col}: el código y el CHECK aceptan lo mismo (${contrato[col].join(', ')})${JSON.stringify(enCheck) === JSON.stringify(contrato[col]) ? '' : ` — CHECK: ${enCheck.join(', ')}`}`);
   }
+  // [PGP.258] DCR14: la regla del PDF de la base es la del código — los mismos tipos, y sólo para el alta a mano.
+  const dDoc = (await knex.raw(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'charge_contracts_document_required_ck'`)).rows[0]?.def ?? '';
+  const tiposDoc = valoresDe('kind', [dDoc]);
+  ok(JSON.stringify(tiposDoc) === JSON.stringify(contrato.con_documento) && /origin = 'manual'::text/.test(dDoc),
+    `DCR14: el CHECK del PDF pide los tipos del código (${contrato.con_documento.join(', ')}) y sólo al alta a mano${/origin = 'manual'/.test(dDoc) ? '' : ` — CHECK: ${dDoc}`}`);
 
   const trx = await knex.transaction();
   const sp = async (nombre, fn) => {
@@ -177,9 +183,11 @@ function haceMeses(k, dia) {
     await SQL.cancelarContrato(trx, T, com.id, 'tesoreria', 'es la comisión del paquete: va con el contrato de la cuenta');
     const r3 = await SQL.proponerDesdeLaHistoria(trx, T, 'prueba-pgp210');
     ok(r3.contratos === 0, 'lo rechazado no se vuelve a proponer');
-    const e9 = await err(() => SQL.confirmarContrato(trx, T, credito.id, 'tesoreria', { acreedor: 'Banco de prueba, crédito simple' }));
-    ok(e9?.codigo === 'incompleto' && /Falta el PDF del contrato/.test(e9.message), 'DCR11: un crédito no se confirma sin el PDF del contrato');
-    await SQL.confirmarContrato(trx, T, credito.id, 'tesoreria', { acreedor: 'Banco de prueba, crédito simple', documento: { storage_key: 'contratos/credito.pdf', nombre: 'credito.pdf' } });
+    // [PGP.258] DCR14: el crédito que la Suite propuso desde los cargos del banco se confirma SIN el PDF (queda «sin PDF»).
+    await SQL.confirmarContrato(trx, T, credito.id, 'tesoreria', { acreedor: 'Banco de prueba, crédito simple' });
+    const credC = (await trx.raw(`SELECT status, origin, document_storage_key FROM finance.charge_contracts WHERE id = ?`, [credito.id])).rows[0];
+    ok(credC.status === 'confirmado' && credC.origin === 'historia' && credC.document_storage_key === null,
+      `DCR14: el crédito propuesto desde los cargos del banco se confirma sin el PDF (${credC.status}, ${credC.origin})`);
     await SQL.terminarContrato(trx, T, credito.id, 'tesoreria', 'se liquidó el crédito', haceMeses(0, 1));
     const credT = (await trx.raw(`SELECT status, end_reason, to_char(ends_on, 'YYYY-MM-DD') AS fin, terminated_by FROM finance.charge_contracts WHERE id = ?`, [credito.id])).rows[0];
     ok(credT.status === 'terminado' && credT.end_reason === 'se liquidó el crédito' && credT.fin === haceMeses(0, 1) && credT.terminated_by === 'tesoreria', 'terminar deja motivo, fecha de fin y quién');
@@ -195,6 +203,8 @@ function haceMeses(k, dia) {
     const lin = (await trx.raw(`SELECT c.status, c.origin, (SELECT count(*)::int FROM finance.charge_contract_schedule s JOIN finance.charge_contract_lines l ON l.id = s.line_id WHERE l.contract_id = c.id) AS filas,
         (SELECT rate_reference FROM finance.charge_contract_lines WHERE contract_id = c.id AND concept = 'interes') AS tasa FROM finance.charge_contracts c WHERE c.id = ?`, [linea])).rows[0];
     ok(lin.status === 'propuesto' && lin.origin === 'manual' && lin.filas === 3 && lin.tasa === 'TIIE28', 'nace propuesto, a mano, con el interés de tasa variable y la tabla de 3 pagos');
+    const e9 = await err(() => SQL.confirmarContrato(trx, T, linea, 'tesoreria'));
+    ok(e9?.codigo === 'incompleto' && /Falta el PDF del contrato/.test(e9.message), 'NEGATIVA DCR14: un crédito dado de alta a mano no se confirma sin el PDF');
     await SQL.confirmarContrato(trx, T, linea, 'tesoreria', { documento: { storage_key: 'contratos/linea.pdf', nombre: 'linea.pdf' } });
     ok((await trx.raw(`SELECT status FROM finance.charge_contracts WHERE id = ?`, [linea])).rows[0].status === 'confirmado', 'y se confirma');
     const vacia = await SQL.crearContrato(trx, T, 'tesoreria', { tipo: 'credito', acreedor: 'Sin tabla', cuenta_id: cta.id, cadencia: 'mensual', dia_desde: 5, dia_hasta: 5,
@@ -219,7 +229,9 @@ function haceMeses(k, dia) {
     await rebota('k11', '23514', () => ins({ status: 'cancelado', cancelled_at: trx.fn.now(), cancelled_by: 'x', cancel_reason: 'no' }), 'rechazado con motivo de 2 letras');
     await rebota('k12', '23514', () => ins({ document_storage_key: 'x.pdf' }), 'el PDF sin su nombre');
     await rebota('k13', '23514', () => ins({ sucursal: 'Morelia' }), 'la sucursal que no es de dos dígitos');
-    await rebota('k14', '23514', () => ins({ kind: 'arrendamiento', status: 'confirmado', confirmed_at: trx.fn.now(), confirmed_by: 'x' }), 'DCR11: arrendamiento confirmado sin PDF');
+    await rebota('k14', '23514', () => ins({ kind: 'arrendamiento', status: 'confirmado', confirmed_at: trx.fn.now(), confirmed_by: 'x' }), 'DCR14: arrendamiento dado de alta a mano y confirmado sin PDF');
+    const historiaSinPdf = await sp('k14b', async () => { await ins({ kind: 'arrendamiento', origin: 'historia', status: 'confirmado', confirmed_at: trx.fn.now(), confirmed_by: 'x' }); return true; }).catch(() => false);
+    ok(historiaSinPdf, 'DCR14: un arrendamiento propuesto desde los cargos del banco sí se confirma sin PDF en la base');
     const sinPdf = await sp('k15', async () => { await ins({ kind: 'cuota_comision', status: 'confirmado', confirmed_at: trx.fn.now(), confirmed_by: 'x' }); return true; }).catch(() => false);
     ok(sinPdf, 'DCR11: una cuota de comisión sí se confirma sin PDF (control de la negativa)');
     const lin1 = (extra) => trx('finance.charge_contract_lines').insert({ tenant_id: T, contract_id: domi.id, concept: 'renta', description: 'Renta', amount_rule: 'fijo', fixed_amount: 10, created_by: 'prueba', ...extra });

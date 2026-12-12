@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { ButtonModule } from 'primeng/button';
@@ -178,6 +179,21 @@ export const minutosDeTexto = (t: string): number | null => {
               </ul>
             }
 
+            <!-- [RH.29.5] El historial: lo que se quitó del saldo, con quién y por qué. Sin la API nueva no se dice nada. -->
+            @if (p.ajustesQuitados?.length) {
+              <h3>Quitados</h3>
+              <ul class="he-lista he-quitados">
+                @for (a of p.ajustesQuitados; track a.id) {
+                  <li>
+                    <span>{{ corta(a.fecha) }}</span>
+                    <span>{{ a.motivo }}@if (a.creadoPor) { <em> · {{ a.creadoPor }}</em> }
+                      <em class="he-quito"> · lo quitó {{ a.quitadoPor || 'Sin dato' }}@if (a.quitadoEn) { el {{ diaHora(a.quitadoEn) }}}: {{ a.motivoQuitado }}</em></span>
+                    <s class="mono">{{ firma(a.minutos) }}</s>
+                  </li>
+                }
+              </ul>
+            }
+
             @if (gestiona()) {
               <form class="he-form" (ngSubmit)="guardarAjuste()" aria-label="Ajustar el saldo">
                 <h3>Ajustar el saldo</h3>
@@ -185,13 +201,18 @@ export const minutosDeTexto = (t: string): number | null => {
                 <div class="he-campos">
                   <label>Suma o resta
                     <select name="signo" [ngModel]="signo()" (ngModelChange)="signo.set($event)" aria-label="Suma o resta">
-                      <option value="1">Suma</option><option value="-1">Resta</option>
+                      <option value="1">Suma</option><option value="-1">Resta</option><option value="fijar">Dejar el saldo en</option>
                     </select>
                   </label>
                   <label>Horas <input pInputText type="time" name="horas" [ngModel]="horasAjuste()" (ngModelChange)="horasAjuste.set($event)" aria-label="Horas del ajuste" /></label>
-                  <label>Desde <input pInputText type="date" name="fecha" [ngModel]="fechaAjuste()" (ngModelChange)="fechaAjuste.set($event)" aria-label="Desde cuándo cuenta" /></label>
+                  @if (signo() !== 'fijar') {
+                    <label>Desde <input pInputText type="date" name="fecha" [ngModel]="fechaAjuste()" (ngModelChange)="fechaAjuste.set($event)" aria-label="Desde cuándo cuenta" /></label>
+                  }
                   <label class="he-ancho">Motivo <input pInputText name="motivo" [ngModel]="motivoAjuste()" (ngModelChange)="motivoAjuste.set($event)" placeholder="Ej. saldo que traía al 23 de septiembre" /></label>
                 </div>
+                @if (signo() === 'fijar' && minutosAjuste()) {
+                  <p class="he-ayuda">Saldo hoy {{ firma(p.saldoMin) }} · se guarda un ajuste de {{ firma(minutosAjuste()) }}.</p>
+                }
                 <p-button type="submit" label="Guardar ajuste" size="small" [disabled]="!ajusteValido()" [loading]="ocupado()" />
               </form>
             }
@@ -203,6 +224,8 @@ export const minutosDeTexto = (t: string): number | null => {
   `,
   styles: [`
     :host { display: block; }
+    .he-quitados { color: var(--text-muted); }
+    .he-quito { font-style: normal; }
     .he-nom { min-height: var(--tap-min); }
     /* [RH.13.5] Con el dedo, todo lo que se toca mide al menos 44 px (--tap-min: 0 con mouse, 44 en táctil). */
     :host ::ng-deep .p-button, :host ::ng-deep .p-select, :host ::ng-deep .p-multiselect, :host ::ng-deep input.p-inputtext { min-height: var(--tap-min); }
@@ -260,6 +283,8 @@ export class RhHorasExtraComponent {
   readonly est = inject(RhAsistenciaEstado);
   private readonly api = inject(RhService);
   private readonly perms = inject(PermissionsService);
+  /** `[RH.29.3]` Quien llega desde el saldo de /rh/asistencia (`?persona=`): su detalle se abre solo, una vez. */
+  private personaPedida: string | null = inject(ActivatedRoute).snapshot.queryParamMap.get('persona');
 
   readonly banco = signal<HrBancoHorasExtraDto | null>(null);
   readonly loading = signal(false);
@@ -267,7 +292,8 @@ export class RhHorasExtraComponent {
   readonly sel = signal<HrPersonaHorasExtraDto | null>(null);
   readonly ocupado = signal(false);
   readonly aviso = signal<{ texto: string; mal: boolean } | null>(null);
-  readonly signo = signal<'1' | '-1'>('1');
+  /** `[RH.29.5]` 'fijar' = «Dejar el saldo en»: las horas son el saldo correcto y se guarda la diferencia. */
+  readonly signo = signal<'1' | '-1' | 'fijar'>('1');
   readonly horasAjuste = signal('');
   readonly fechaAjuste = signal('');
   readonly motivoAjuste = signal('');
@@ -293,11 +319,14 @@ export class RhHorasExtraComponent {
     const p = this.sel();
     return p ? `#${p.codigo}${p.departamento ? ' · ' + p.departamento : ''} · ${this.segun(p)}` : '';
   });
-  /** Minutos del ajuste a partir de «hh:mm», con su signo; 0 si no es válido. */
+  /** Minutos del ajuste a partir de «hh:mm», con su signo; 0 si no es válido. Con «Dejar el saldo en», la diferencia. */
   readonly minutosAjuste = computed(() => {
     const m = /^(\d{1,3}):(\d{2})$/.exec(this.horasAjuste().trim());
-    const t = m ? Number(m[1]) * 60 + Number(m[2]) : 0;
-    return t * Number(this.signo());
+    if (!m) return 0;
+    const t = Number(m[1]) * 60 + Number(m[2]);
+    if (this.signo() !== 'fijar') return t * Number(this.signo());
+    const p = this.sel();
+    return p ? t - p.saldoMin : 0;
   });
   readonly ajusteValido = computed(() => this.minutosAjuste() !== 0 && this.motivoAjuste().trim().length >= MOTIVO_MINIMO);
 
@@ -320,6 +349,10 @@ export class RhHorasExtraComponent {
         // La ficha abierta se refresca con lo nuevo (o se cierra si la persona ya no aparece).
         const abierta = this.sel();
         if (abierta) this.sel.set(b.personas.find((p) => p.codigo === abierta.codigo) ?? null);
+        const pedida = this.personaPedida;
+        this.personaPedida = null;
+        const p = pedida && !abierta ? b.personas.find((x) => x.codigo === pedida) : undefined;
+        if (p) this.abrir(p);
       },
       error: (e) => { if (mi !== this.seq) return; this.error.set(rhError(e, 'No se pudo calcular el banco de horas extra.')); this.loading.set(false); },
     });
@@ -341,9 +374,13 @@ export class RhHorasExtraComponent {
     if (!p || !site || !this.ajusteValido()) return;
     this.ocupado.set(true);
     this.aviso.set(null);
+    const fijar = this.signo() === 'fijar';
+    const minutos = this.minutosAjuste();
+    // [RH.29.5] «Dejar el saldo en»: el historial dice de cuánto a cuánto, y cuenta hasta el día del saldo que se vio.
+    const reason = fijar ? `Saldo de ${this.firma(p.saldoMin)} a ${this.firma(p.saldoMin + minutos)}: ${this.motivoAjuste().trim()}` : this.motivoAjuste().trim();
     this.api.crearAjusteHorasExtra({
-      site_code: site, person_code: p.codigo, minutes: this.minutosAjuste(), reason: this.motivoAjuste().trim(),
-      effective_date: this.fechaAjuste() || undefined,
+      site_code: site, person_code: p.codigo, minutes: minutos, reason,
+      effective_date: (fijar ? this.banco()?.hasta : this.fechaAjuste()) || undefined,
     }).subscribe({
       next: () => {
         this.ocupado.set(false);
@@ -401,6 +438,11 @@ export class RhHorasExtraComponent {
   horasOCero(min: number): string { return horasOCero(min); }
   firma(min: number): string { return firmaHoras(min); }
   corta(f: string): string { return fechaCorta(f); }
+  /** «10 dic 17:05» en hora de México, para cuándo se quitó un ajuste. */
+  diaHora(iso: string): string {
+    return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Mexico_City' })
+      .format(new Date(iso)).replace('.', '').replace(',', '');
+  }
   dia(f: string): string { return diaLargo(f); }
   segun(p: HrPersonaHorasExtraDto): string {
     return p.segun === 'asignado' ? 'Horario asignado' : p.segun === 'deducido' ? 'Horario de sus checadas (revisar)' : 'Sin horario fijo';

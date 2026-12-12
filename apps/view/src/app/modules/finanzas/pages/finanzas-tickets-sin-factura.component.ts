@@ -35,8 +35,9 @@ import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, ESTADO, avanceDeLaConversion, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cumpleFiltro, desgloseRevisar, ordenarTickets, estadoDeLaEscritura, lineaDeValidacion,
-  mesLargo, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia, respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
+  CLASE, ESTADO, avanceDelDia, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
+  estadoDeLaEscritura, lineaDeValidacion, mesLargo, notaDeLaConversion, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia,
+  respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
   textoDeConvertir, textoMarcarTodos, type FiltroDias, type RenglonDia, type Severidad, type ValidacionHecha,
 } from './tickets-sin-factura.shared';
 
@@ -56,6 +57,10 @@ type Vista = 'dias' | 'polizas';
  *
  * ⛔ Convertir no escribe en Kepler: encola (CSU.41) y la pasada del worker escribe, con el interruptor de la sucursal.
  * Sin `FINANCE_CORTES_CONVERTIR` (D7) ni casillas ni botones: se dice qué falta.
+ *
+ * `[CSU.46]` (anexo TF §8f, rebanada C3) Donde la sucursal tiene el interruptor de tickets con nombre (D3: la 08), el
+ * servidor trae también los tickets de un cliente con nombre: cada uno dice a nombre de quién va (su ficha en Kepler, RFC
+ * y clave) y se marcan, validan y convierten igual que los de CONTADO. Donde no lo tiene, la pestaña queda como antes.
  */
 @Component({
   selector: 'app-finanzas-tickets-sin-factura',
@@ -100,7 +105,7 @@ type Vista = 'dias' | 'polizas';
 
       @if (vista() === 'dias') {
         <app-load-state [loading]="loading() && !data()" [error]="err()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
-                        emptyTitle="Ningún ticket sin factura en esta sucursal" emptyHint="Todos sus tickets de contado, los de hoy incluidos, tienen una factura viva." (retry)="cargar()">
+                        emptyTitle="Ningún ticket sin factura en esta sucursal" [emptyHint]="vacioDias()" (retry)="cargar()">
           @if (data(); as d) {
             <app-metric-strip [items]="kpis()" [instant]="true" ariaLabel="Resumen de los tickets sin factura" [selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
             @if (resumen().reciente.tickets) {
@@ -130,7 +135,9 @@ type Vista = 'dias' | 'polizas';
                   <ng-template #body let-r>
                     <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir el día ' + dmy(r.fecha)">
                       <td role="cell" class="num" data-label="Día del ticket">{{ dmy(r.fecha) }}</td>
-                      <td role="cell" class="ta-r num" data-label="Se pueden convertir">@if (r.convertible; as c) { <span class="ts-strong">{{ c.tickets.toLocaleString('es-MX') }}</span> · {{ money(c.importe) }} } @else { <span class="muted">ninguno</span> }</td>
+                      <!-- [CSU.46] Un solo bloque de valor: apilada (390 px) la celda es flex, y la subcifra suelta salía en el
+                           mismo renglón, cortada fuera de la pantalla (prueba visual de la revisión de C3). -->
+                      <td role="cell" class="ta-r num" data-label="Se pueden convertir">@if (r.convertible; as c) { <div class="ts-celda-detalle"><span class="ts-strong">{{ c.tickets.toLocaleString('es-MX') }}</span> · {{ money(c.importe) }}@if (r.conNombre; as cn) { <span class="ts-sub">{{ cn.tickets.toLocaleString('es-MX') }} a nombre de un cliente</span> }</div> } @else { <span class="muted">ninguno</span> }</td>
                       <td role="cell" data-label="No se convierten">@if (r.noSe) { {{ r.noSe }} } @else { <span class="muted">—</span> }</td>
                       <td role="cell" data-label="Conversión">@if (r.conversion) { @if (r.conRechazo) { <p-tag value="Revisar" severity="danger" /> } {{ r.conversion }} } @else if (r.convertible) { <span class="muted">sin confirmar</span> } @else { <span class="muted">—</span> }</td>
                     </tr>
@@ -140,7 +147,7 @@ type Vista = 'dias' | 'polizas';
                 <div class="ts-empty"><i class="pi pi-filter-slash" aria-hidden="true"></i><span>Ningún día con este filtro.</span>
                   <button type="button" class="ts-link" (click)="filtro.set('todos')">Ver todos</button></div>
               }
-              <p class="ts-hint ts-pad">Los importes son los del ticket, con impuestos. Un ticket ya facturado no se vuelve a facturar aunque Kepler le siga mostrando saldo: lo cubre una factura viva.</p>
+              <p class="ts-hint ts-pad">{{ universoDias() }} Los importes son los del ticket, con impuestos. Un ticket ya facturado no se vuelve a facturar aunque Kepler le siga mostrando saldo: lo cubre una factura viva.</p>
             </section>
           }
         </app-load-state>
@@ -232,7 +239,7 @@ type Vista = 'dias' | 'polizas';
                 <p-table [value]="pv.asientos" size="small" class="surf-table dt-stack">
                   <ng-template #header><tr class="ts-thr"><th scope="col">Cuenta</th><th scope="col">Qué es</th><th scope="col" class="ta-r">Cargo</th><th scope="col" class="ta-r">Abono</th></tr></ng-template>
                   <ng-template #body let-a>
-                    <tr><td role="cell" class="ts-mono" data-label="Cuenta">{{ a.cuenta }}</td><td role="cell" data-label="Qué es">{{ queEsLaCuenta(a) }}</td>
+                    <tr><td role="cell" class="ts-mono" data-label="Cuenta">{{ a.cuenta }}</td><td role="cell" data-label="Qué es">{{ queEsLaCuenta(a, cuentasConNombre()) }}</td>
                       <td role="cell" class="ta-r num" data-label="Cargo">@if (a.cargo_abono === 'C') { {{ money(a.importe) }} }</td>
                       <td role="cell" class="ta-r num" data-label="Abono">@if (a.cargo_abono === 'A') { {{ money(a.importe) }} }</td></tr>
                   </ng-template>
@@ -244,7 +251,7 @@ type Vista = 'dias' | 'polizas';
                 <p-iconfield>
                   <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
                   <input #buscador pInputText id="ts-q" type="search" class="ts-q" autocomplete="off" enterkeyhint="search" [ngModel]="q()" (ngModelChange)="q.set($event)"
-                         (keydown.escape)="q.set('')" placeholder="Folio (20447), UD1001-0020447, monto, «no cuadra»…" />
+                         (keydown.escape)="q.set('')" placeholder="Folio (20447), UD1001-0020447, cliente, monto…" />
                 </p-iconfield>
               </div>
               @if (ticketsVisibles().length) {
@@ -265,6 +272,11 @@ type Vista = 'dias' | 'polizas';
                       <td role="cell" data-label="Ticket en Kepler">
                         <div class="ts-celda-detalle">
                           <span class="ts-mono">{{ t.documento }}</span>
+                          @if (t.cliente; as c) {
+                            <!-- [CSU.46] A nombre de quién se factura: el nombre de su ficha en Kepler, su RFC y su clave. -->
+                            <span class="ts-cliente">{{ c.nombre ?? 'Sin nombre en Kepler' }}</span>
+                            <span class="ts-sub">RFC <span class="ts-mono">{{ c.rfc ?? '—' }}</span>@if (c.clave) { · clave {{ c.clave }} }</span>
+                          }
                           <span class="ts-sub">{{ plural(t.renglones, 'renglón', 'renglones') }}</span>
                           @if (!corteSel() && t.corte) { <span class="ts-sub">{{ nombreCorte(t.corte) }}</span> }
                         </div>
@@ -284,7 +296,7 @@ type Vista = 'dias' | 'polizas';
                         @if (t.conversion; as c) {
                           @if (c.requiere_confirmar_corte) { <span class="ts-sub">Confirma de nuevo en su corte</span> }
                           <p-tag [value]="estadoDe(c.estado).label" [severity]="estadoDe(c.estado).sev" />@if (c.folio) { <span class="ts-mono"> UD1201-{{ c.folio }}</span> }
-                          @if (c.estado !== 'escrito' && c.nota) { <span class="ts-sub">{{ c.nota }}</span> }
+                          @if (notaDeLaConversion(t, d); as n) { <span class="ts-sub">{{ n }}</span> }
                         } @else if (!veredictoDe(t)) { <span class="muted">—</span> }</td>
                     </tr>
                   </ng-template>
@@ -298,14 +310,14 @@ type Vista = 'dias' | 'polizas';
                 <h3 class="ts-h3">Ya facturados en Kepler <span class="ts-hint">la lista de Kepler ya no los ve sin factura; cada uno dice qué hizo la Suite</span></h3>
                 <ul class="ts-lista">
                   @for (x of d.ya_convertidos; track x.documento) {
-                    <li><span class="ts-mono">{{ x.documento }}</span> → @if (x.conversion.folio) { <span class="ts-mono">UD1201-{{ x.conversion.folio }}</span> } · {{ money(x.total) }} con impuestos · <p-tag [value]="ESTADO[x.conversion.estado].label" [severity]="ESTADO[x.conversion.estado].sev" /></li>
+                    <li><span class="ts-mono">{{ x.documento }}</span>@if (x.cliente; as c) { · {{ c.nombre ?? 'clave ' + c.clave }} } → @if (x.conversion.folio) { <span class="ts-mono">UD1201-{{ x.conversion.folio }}</span> } · {{ money(x.total) }} con impuestos · <p-tag [value]="ESTADO[x.conversion.estado].label" [severity]="ESTADO[x.conversion.estado].sev" /></li>
                   }
                 </ul>
               }
 
               <p class="ts-hint ts-pie">El ticket es un documento de caja de Kepler sin archivo: se ubica por su folio en «Docto previo». Lo ya facturado se ve en
                 <a class="ts-link" [routerLink]="['/finanzas/cortes-sucursales/facturas']" [queryParams]="{ month: d.fecha.slice(0, 7), sucursal: d.sucursal }">Facturas de contado de {{ mesLargo(d.fecha) }}</a>.
-                Una factura escrita por la Suite se da de baja en Kepler.</p>
+                Una factura escrita por la Suite se da de baja en Kepler.@if (d.configuracion_con_nombre?.habilitada) { Si el cliente de un ticket con nombre pide su factura con CFDI, primero se da de baja su UD1201: mientras esté viva, el ticket no aparece en «Docto previo». }</p>
             </div>
           }
         </app-load-state>
@@ -352,6 +364,10 @@ type Vista = 'dias' | 'polizas';
     .ts-thr > th { font-size:var(--fs-xs); line-height:1.25; }
     .ts-th-de { display:block; font-size:var(--fs-micro); font-weight:400; color:var(--text-faint); }
     .ts-sub { display:block; font-size:var(--fs-xs); color:var(--text-muted); }
+    /* [CSU.46] «N a nombre de un cliente» es texto aunque viva en una celda de cifra: sin la monoespaciada. */
+    .num .ts-sub { font-family:var(--font-body); }
+    /* [CSU.46] El nombre del cliente se lee completo (regla 6): se parte en renglones, no se corta con «…». */
+    .ts-cliente { display:block; font-size:var(--fs-sm); font-weight:var(--fw-medium); color:var(--text-main); overflow-wrap:anywhere; }
     .ts-celda-detalle { min-inline-size:0; }
     .ts-block .ta-r, .ts-dia .ta-r { text-align:right; }
     .num, .ts-mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -460,6 +476,22 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return resumenTickets(d ?? { por_clase: {}, dias: [] });
   });
 
+  /** `[CSU.46]` De lo que se puede convertir, los tickets a nombre de un cliente. */
+  readonly conNombre = computed(() => (this.data()?.dias ?? []).reduce((s, d) => s + (d.con_nombre?.tickets ?? 0), 0));
+  /**
+   * `[CSU.46]` Qué tickets ve la lista (revisión de diseño de C3: los de un cliente con nombre se leen sólo donde la
+   * sucursal tiene su interruptor, y eso no se decía).
+   */
+  readonly universoDias = computed(() => (this.data()?.configuracion_con_nombre?.habilitada
+    ? 'Se ven los tickets de contado y los de un cliente con nombre.'
+    : 'Se ven los tickets de contado; los de un cliente con nombre todavía no se ven en esta sucursal.'));
+  readonly vacioDias = computed(() => (this.data()?.configuracion_con_nombre?.habilitada
+    ? 'Todos sus tickets de contado y los de un cliente con nombre, los de hoy incluidos, tienen una factura viva.'
+    : 'Todos sus tickets de contado, los de hoy incluidos, tienen una factura viva.'));
+  /** `[CSU.46]` Las cuentas de venta que en el día abierto sólo usan los tickets con nombre (la de su grupo). */
+  readonly cuentasConNombre = computed(() => cuentasSoloConNombre(this.dia()?.tickets ?? []));
+  readonly notaDeLaConversion = notaDeLaConversion;
+
   readonly nombreV1 = computed(() => (this.data()?.configuracion.sucursales_v1 ?? [])
     .map((c) => SUCURSALES_POS.find((s) => s.codigo === c)?.nombre ?? c).join(', '));
 
@@ -470,7 +502,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
 
   readonly escritura = computed(() => {
     const d = this.data();
-    return d ? estadoDeLaEscritura(d.configuracion, d.sucursal, d.nombre, this.nombreV1()) : null;
+    return d ? estadoDeLaEscritura(d.configuracion, d.sucursal, d.nombre, this.nombreV1(), d.configuracion_con_nombre ?? null) : null;
   });
 
   readonly kpis = computed<MetricStripItem[]>(() => {
@@ -479,7 +511,8 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return [
       {
         label: 'Por convertir', value: r.convertible.tickets, format: 'number', drill: 'convertible', drillLabel: 'Ver los días con tickets que se pueden convertir',
-        sub: `${money(r.convertible.importe)} con impuestos · ${plural(r.diasConvertibles, 'día', 'días')}`,
+        // [CSU.46] Cuántos van a nombre de un cliente (sólo donde la sucursal los convierte).
+        sub: `${money(r.convertible.importe)} con impuestos · ${plural(r.diasConvertibles, 'día', 'días')}${this.conNombre() ? ` · ${this.conNombre().toLocaleString('es-MX')} a nombre de un cliente` : ''}`,
       },
       {
         label: 'Ya facturados', value: r.yaFacturado.tickets, format: 'number', drill: 'ya_facturado', drillLabel: 'Ver los días con tickets ya facturados',
@@ -534,12 +567,10 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return respuestaDelDia(d);
   });
 
-  /** Lo que va de la conversión del día, si hay algo en la bitácora. */
+  /** Lo que va de la conversión del día, si hay algo en la bitácora (`[CSU.46]` el porqué de la espera, por tipo de ticket). */
   readonly avanceDia = computed(() => {
     const d = this.dia();
-    if (!d) return null;
-    const estados = [...d.tickets.map((t) => t.conversion), ...d.ya_convertidos.map((x) => x.conversion)].flatMap((c) => (c ? [c.estado] : []));
-    return avanceDeLaConversion(estados, d.configuracion);
+    return d ? avanceDelDia(d) : null;
   });
 
   // ── [CSU.43] ────────────────────────────────────────────────────────────────────────────────────────────────────

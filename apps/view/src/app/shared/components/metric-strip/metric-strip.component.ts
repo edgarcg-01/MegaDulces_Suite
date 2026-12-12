@@ -171,7 +171,16 @@ export interface MetricStripItem {
     </div>
     `,
   styles: [`
-    :host { display:block; }
+    /* ⛔⛔ [UB.RF.20] SIN ESTA LINEA EL DISENO DE CELULAR NO EXISTE. El bloque de abajo que
+       acomoda las cifras en dos columnas es una @container, y una container query NO SE ACTIVA
+       si ningun ancestro se declara contenedor: la regla queda escrita y muerta. Medido en prod el
+       2026-12-11 en /almacen/ubicaciones con un telefono de 360px: los 7 ancestros decian
+       container-type: normal, la query nunca corrio, y las cifras caian al flex-wrap de
+       emergencia -- apiladas en 4 filas, con la PRIMERA 20px a la izquierda de las otras tres (por
+       :first-child{padding-left:.15rem}, que en una sola columna deja de alinear y pasa a
+       sangrar). Se lee como si las tres colgaran de la primera. Lo usan 221 pantallas.
+       Verificado: a 1280px el layout es identico al byte; a 360px pasa de flex a grid 2x2. */
+    :host { display:block; container-type:inline-size; }
 
     /* ── [VP.MS] chip de ESTADO DE MEDICIÓN ──────────────────────────────────────
        Neutrales estructurales a propósito: el color entero queda para el tono. Se
@@ -312,8 +321,15 @@ export interface MetricStripItem {
     .ms--compact .ms-v { font-size:var(--fs-lg); }
     /* móvil: grid 2 columnas con un divisor central por fila */
     @container (max-width:35rem) {
-      .ms:not(.ms--composition) { display:grid; grid-template-columns:1fr 1fr; row-gap:.85rem; }
+      /* minmax(0,1fr) y no 1fr: con 1fr el minimo es auto, asi que un rotulo largo
+         ensancha su columna y las dos quedan disparejas (medido: 190px contra 137px). */
+      .ms:not(.ms--composition) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); row-gap:.85rem; }
       .ms-item { padding:.1rem 1rem; }
+      /* La sangria se reparte POR COLUMNA, no por ser el primero. :first-child{padding-left:.15rem}
+         alinea bien en una fila, pero en la rejilla deja la celda 1 pegada al borde y la 3 sangrada
+         1rem: la misma columna, dos margenes (medido: texto en 18px y en 32px). */
+      .ms-item:nth-child(odd) { padding-left:.15rem; }
+      .ms-item:nth-child(even) { padding-left:1rem; }
       .ms-item:not(:first-child)::before { display:none; }
       .ms-item:nth-child(even)::before { display:block; }
     }

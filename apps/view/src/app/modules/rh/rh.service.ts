@@ -3,7 +3,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs';
 import type {
   HrAccionIncidencia, HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrAsistenciaResponse, HrBancoHorasExtraDto, HrCapturaIncidenciaBody, HrCierreDto, HrEstadoDia, HrEstadoIncidencia, HrSinIdentificarDto,
-  HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrResumenDePersonaDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrRelojBody,
+  HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrResumenDePersonaDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrQuitarReabriendoDto, HrRelojBody,
   HrRelojDto, HrRelojEstadoDto, HrSemaforoReloj, HrSiteDto, HrTipoIncidenciaDto,
   HrAltaPersonaBody, HrBajaPlazaBody, HrBajaPlazaDto, HrCrucesDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto, HrPersonaBuscadaDto, HrSinPersonaResponse,
   HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaResultadoDto, HrCatalogosFichaDto, HrFichaPersonaDto,
@@ -83,6 +83,11 @@ export class RhService {
     return this.http.post<HrIncidenciaDto>(`${this.base}/incidents`, b);
   }
 
+  /** `[RH.29.6]` Quitar de una semana cerrada: se reabre con el mismo justificante y se quita, en un paso. */
+  quitarIncidenciaReabriendo(id: string, reason: string): Observable<HrQuitarReabriendoDto> {
+    return this.http.post<HrQuitarReabriendoDto>(`${this.base}/closures/incidents/${encodeURIComponent(id)}/void`, { reason });
+  }
+
   paso(id: string, accion: HrAccionIncidencia, reason?: string): Observable<HrIncidenciaDto> {
     return this.http.post<HrIncidenciaDto>(`${this.base}/incidents/${encodeURIComponent(id)}/${accion}`, { reason: reason ?? '' });
   }
@@ -127,6 +132,16 @@ export class RhService {
 
   estadoRelojes(): Observable<HrRelojEstadoDto[]> {
     return this.http.get<HrRelojEstadoDto[]>(`${this.base}/devices/status`);
+  }
+
+  /** `[RH.26.4]` Encender la corrección de fecha de un reloj (sus checadas con días corridos cuentan en su día real). */
+  corregirFechaReloj(serie: string, reason: string): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(`${this.base}/devices/${encodeURIComponent(serie)}/date-fix`, { reason });
+  }
+
+  /** `[RH.26.4]` Deshacerla: se anula con motivo y sus checadas vuelven a la fecha del reloj. */
+  deshacerCorreccionFecha(serie: string, reason: string): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(`${this.base}/devices/${encodeURIComponent(serie)}/date-fix/void`, { reason });
   }
 
   guardarReloj(serie: string, b: HrRelojBody): Observable<HrRelojDto> {

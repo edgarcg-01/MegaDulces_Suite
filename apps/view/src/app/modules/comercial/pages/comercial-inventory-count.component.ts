@@ -39,7 +39,7 @@ import { rotulosDeUnidad as decidirRotulosDeUnidad, type RotuloDeUnidad } from '
 import { avancePublicado, type AvancePublicado } from './conteo-avance-publicado';
 import { faseDeLaCaptura } from './conteo-fase';
 import {
-  acumuladoPropio, dobleToque, dondeEstaElAnaquel, esEtiquetaDelAnaquel, mismaIdentidad, ubicadoEnOtroAnaquel,
+  acumuladoPropio, dobleToque, otraUnidadQueAntes, dondeEstaElAnaquel, esEtiquetaDelAnaquel, mismaIdentidad, ubicadoEnOtroAnaquel,
   type CapturaPropia,
 } from './conteo-anaquel';
 import {
@@ -1142,7 +1142,7 @@ interface CandidatoDeBusqueda {
             @if (noSeGuardo()) {
               <p class="ic-no-guardado" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <span>No se guardó. Toca «Anotar» otra vez; si vuelve a salir, avisa a tu supervisor.</span></p>
             }
-            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined || (qty() === 0 && !corrigiendo())))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
+            <button pButton class="ic-submit" [loading]="submitting()" [disabled]="!codigoParaAnotar() || (!partesAnteriores().length && (qty() === null || qty() === undefined || (qty() === 0 && !corrigiendo())))" (click)="submit()"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">@if (qty() === 0 && !corrigiendo() && !partesAnteriores().length) { Anotar } @else if (partesConLaActual().length > 1) { Anotar {{ textoDePartes(partesConLaActual()) }} } @else if (conversion(); as c) { Anotar {{ c.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(c.unidad, c.cantidad) }} = {{ c.total | number: '1.0-3' }} {{ palabraDeUnidad(c.nativa, c.total) }} } @else { Anotar@if (qty() !== null && qty() !== undefined) { {{ qty() }} {{ palabraDeUnidad(unidadEnviada(), qty()) }}} }</span></button>
             <!--
               [ICR.Z1.4] CAPTURA MIXTA: «3 cajas + 2 paquetes + 7 piezas» en UNA anotacion. Lo ya puesto se lee en
               la cuenta de arriba. Las acciones van DEBAJO de «Anotar» (auditoria visual, ronda 4: arriba lo
@@ -1189,6 +1189,19 @@ interface CandidatoDeBusqueda {
                   <!-- (auditoria visual pm-09) Los dos con el MISMO peso: lo mas probable, medido, es un doble toque. -->
                   <button pButton severity="secondary" [outlined]="true" (click)="sumarDobleToque()"><span class="p-button-label">Sumar</span></button>
                   <button pButton severity="secondary" [outlined]="true" (click)="eraElMismo()"><span class="p-button-label">Era el mismo</span></button>
+                </div>
+                <input #dobleEscaneo class="ic-escaneo-oculto" type="text" inputmode="none" autocomplete="off" aria-label="Lector (contesta primero la pregunta)"
+                       [(ngModel)]="escaneoEnDoble" (keydown.enter)="alEscanearEnDoble()" />
+              } @else if (preguntaUnidad(); as u) {
+                <!-- [ICR.R2d] D18: el mismo producto, en este nivel, ya va en otra unidad. Un toque, sin explicacion. -->
+                <p id="ic-doble-pregunta" class="ic-doble-pregunta">¿{{ u.cantidad }} {{ nombreDeUnidad(u.unidad, u.cantidad) }}?</p>
+                <p class="ic-doble-meta">Aquí ya anotaste {{ u.previa.cantidad }} {{ nombreDeUnidad(u.previa.unit, u.previa.cantidad) }}</p>
+                @if (dobleEscaneoNo()) {
+                  <p class="ic-doble-no" role="alert">Primero contesta: ¿en qué unidad?</p>
+                }
+                <div class="ic-doble-botones">
+                  <button pButton severity="secondary" [outlined]="true" (click)="anotarEnLaNueva()"><span class="p-button-label">Sí, {{ u.cantidad }} {{ nombreDeUnidad(u.unidad, u.cantidad) }}</span></button>
+                  <button pButton severity="secondary" [outlined]="true" (click)="anotarEnLaDeAntes()"><span class="p-button-label">No, {{ u.cantidad }} {{ nombreDeUnidad(u.previa.unit, u.cantidad) }}</span></button>
                 </div>
                 <input #dobleEscaneo class="ic-escaneo-oculto" type="text" inputmode="none" autocomplete="off" aria-label="Lector (contesta primero la pregunta)"
                        [(ngModel)]="escaneoEnDoble" (keydown.enter)="alEscanearEnDoble()" />
@@ -1257,7 +1270,9 @@ interface CandidatoDeBusqueda {
                     @if (e.producto.detalle) {<span class="ic-feed-sku">{{ e.producto.detalle }}</span>}
                   </div>
                   @if (e.total !== null) {
-                    @if (e.mezcla) {
+                    @if (e.noHay) {
+                      <span class="ic-feed-qty ic-feed-nohay">No hay</span>
+                    } @else if (e.mezcla) {
                       <span class="ic-feed-qty">{{ partesTexto(e) }}</span>
                     } @else {
                       <span class="ic-feed-qty">{{ e.total | number: '1.0-3' }} {{ palabraDeUnidad(e.unidad, e.total) }}</span>
@@ -1654,6 +1669,8 @@ interface CandidatoDeBusqueda {
     .ic-feed-name { font-weight: 600; overflow-wrap: anywhere; color: var(--text-main, #09090B); }
     .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-family: var(--font-mono, monospace); }
     .ic-feed-qty { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); }
+    /* [ICR.R2d] «No hay» es una palabra, no una cifra: con la letra del texto, no la de los números. */
+    .ic-feed-qty.ic-feed-nohay { font-family: var(--font-body, system-ui, sans-serif); font-variant-numeric: normal; }
 
     /*
       [ICR.UI.8] EL ANAQUEL ES EL ANCLA: primario de la pantalla por tamano y peso (Q.5), no por
@@ -4805,6 +4822,23 @@ export class ComercialInventoryCountComponent {
     }
     this.preguntaDobleToque.set(null);
 
+    // ⛔ `[ICR.R2d]` D18: el mismo producto, en este nivel, ya va en otra unidad → «¿2 cajas?» con un toque.
+    const unidadSinPreguntar = this.unidadSinPreguntar || noHay;
+    this.unidadSinPreguntar = false;
+    if (tipo === 'add' && !unidadSinPreguntar && !cuerpoMixta) {
+      const unidadNueva = this.unidadEnviada();
+      const previa = otraUnidadQueAntes(this.capturasPropias(), {
+        count_id: id, product_id: productoEnPantalla, barcode: codigoParaIdentidad,
+        aisle_id: this.rackElegido(), capture_pass: this.faseParaCapturar(), cantidad: quantity, unit: unidadNueva,
+        bin_id: this.nivelActual(),
+      });
+      if (previa && unidadNueva) {
+        this.preguntaUnidad.set({ cantidad: quantity, unidad: unidadNueva, previa });
+        return;
+      }
+    }
+    this.preguntaUnidad.set(null);
+
     // ⛔⛔ `[ICR.M8b]` **La vuelta es la DEL RACK, no la del folio.** Un rack pasa a su segunda
     // vuelta en cuanto cierra la primera, sin esperar a que el folio entero avance (§4.6). Si acá
     // se mandara `currentPass()` —la del folio—, las capturas de la segunda vuelta de un rack
@@ -4920,7 +4954,9 @@ export class ComercialInventoryCountComponent {
       product_id: productId, barcode: productId ? codigoEscaneado : barcode,
       sku: r?.sku ?? null, nombre: sinNombre ? 'Sin nombre' : r?.product_name || null,
       aisle_id: this.rackElegido(), capture_pass: capturePass,
-      cantidad: cuentaMixta?.total ?? quantity, unit: cuerpoMixta ? (cuentaMixta?.total != null ? cuentaMixta.nativa : 'MIXTA') : this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
+      cantidad: cuentaMixta?.total ?? quantity, unit: noHay ? null : cuerpoMixta ? (cuentaMixta?.total != null ? cuentaMixta.nativa : 'MIXTA') : this.unidadEnviada(), tipo, deshecha: false, ts: Date.now(), bin_id: binId,
+      // `[ICR.R2d]` «No hay» se guarda en el teléfono como lo que es: la lista lo dice así.
+      ...(noHay ? { noHay: true } : {}),
       anaquel: rackDeLaCaptura?.aisle_id ? rackDeLaCaptura.code : null,
       nivel: nivelDeLaCaptura ? String(nivelDeLaCaptura.nivel ?? nivelDeLaCaptura.code) : null,
     }].slice(-400));
@@ -4977,6 +5013,8 @@ export class ComercialInventoryCountComponent {
   /** `[ICR.Z1.14]` La persona ya contestó «Sumar»: la siguiente captura no vuelve a preguntar. */
   private sumarSinPreguntar = false;
   readonly preguntaDobleToque = signal<{ cantidad: number; previa: CapturaPropia; segundos: number } | null>(null);
+  /** `[ICR.R2d]` D18: la pregunta «¿2 cajas?» cuando aquí ya va en otra unidad. */
+  readonly preguntaUnidad = signal<{ cantidad: number; unidad: string; previa: CapturaPropia } | null>(null);
 
   @ViewChild('dobleDialog') dobleDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('dobleEscaneo') dobleEscaneo?: ElementRef<HTMLInputElement>;
@@ -4987,7 +5025,7 @@ export class ComercialInventoryCountComponent {
    * lector dentro del dialog: si fuera a «Sumar», el Enter del lector lo contestaría solo.
    */
   private readonly abrirPreguntaDoble = effect(() => {
-    const abierta = !!this.preguntaDobleToque();
+    const abierta = !!this.preguntaDobleToque() || !!this.preguntaUnidad();
     untracked(() => {
       this.dobleEscaneoNo.set(false);
       if (abierta) this.senal('pregunta');
@@ -5011,6 +5049,32 @@ export class ComercialInventoryCountComponent {
   sumarDobleToque() {
     this.preguntaDobleToque.set(null);
     this.sumarSinPreguntar = true;
+    void this.submit();
+  }
+
+  /** La persona ya contestó la unidad: la siguiente captura no vuelve a preguntar. */
+  private unidadSinPreguntar = false;
+
+  /** «Sí, 2 cajas»: se anota como está. */
+  anotarEnLaNueva() {
+    this.preguntaUnidad.set(null);
+    this.unidadSinPreguntar = true;
+    void this.submit();
+  }
+
+  /** «No, 2 piezas»: el mismo número, en la unidad de antes. */
+  anotarEnLaDeAntes() {
+    const q = this.preguntaUnidad();
+    this.preguntaUnidad.set(null);
+    if (!q?.previa.unit) return;
+    const u = q.previa.unit;
+    if ((this.resolved()?.units_available ?? []).some((o) => o.unit === u)) {
+      this.tocarUnidad(u);
+    } else {
+      this.unidad.set(ComercialInventoryCountComponent.OTRA);
+      this.otraUnidad.set(u);
+    }
+    this.unidadSinPreguntar = true;
     void this.submit();
   }
 

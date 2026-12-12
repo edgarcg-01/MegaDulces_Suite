@@ -52,6 +52,17 @@ describe('[RH.1.7c] filasExportacion', () => {
     expect(filasExportacion(porDepartamento([a, b], [a]), [a, b], ctx, false).filas.map((f) => f.tipo)).toEqual(['depto', 'persona']);
   });
 
+  it('[RH.29.1] con «Ocultar horario», el PDF tampoco lleva la columna Horario (encabezado, persona y subtotal)', () => {
+    const { encabezado, filas } = filasExportacion(porDepartamento([a, b], [a]), [a, b], { ...ctx, conHorario: false }, true);
+    expect(encabezado).toEqual(['Clv', 'Nombre', 'Lun 5', 'Mar 6', 'Horas', 'HE ganó', 'HE usó', 'HE saldo', 'Min. retardo']);
+    expect(filas[1].celdas.slice(0, 3)).toEqual(['1', 'Alfa', '07:56 - 17:04\n14:01–15:00\nC 59']);
+    expect(filas[1].celdas).not.toContain('Deducido · 8:00 am');
+    // Cada renglón mide lo mismo que el encabezado: sin eso, el PDF corre las columnas.
+    for (const f of filas.filter((x) => x.tipo !== 'depto')) expect(f.celdas.length).toBe(encabezado.length);
+    // A la vista (o sin dato), sale como siempre.
+    expect(filasExportacion(porDepartamento([a, b], [a]), [a, b], { ...ctx, conHorario: true }, true).encabezado[2]).toBe('Horario');
+  });
+
   it('el PDF sólo lleva Latin-1: guiones largos, puntos suspensivos y comillas se reemplazan', () => {
     expect(latin1('08:01 - … · 14:01–15:00 «hoy» −5')).toBe('08:01 - ... · 14:01-15:00 "hoy" -5');
   });

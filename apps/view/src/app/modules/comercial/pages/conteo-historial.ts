@@ -54,6 +54,8 @@ export interface RenglonDelHistorial {
   corregida: boolean;
   unidad: string | null;
   mezcla: boolean;
+  /** `[ICR.R2d]` Todo lo vivo de este producto en este nivel es «No hay»: se dice así, no «0 cja». */
+  noHay: boolean;
   /** El producto tiene también algo vivo en otro nivel del anaquel: «Corregir» reemplazaría los dos. */
   enOtrosNiveles: boolean;
 }
@@ -110,6 +112,7 @@ function renglonDe(grupo: CapturaDelHistorial[], vivasDelNivel: CapturaPropia[],
     corregida,
     unidad: vivasDelNivel.length && unidades.size === 1 ? vivasDelNivel[0].unit : null,
     mezcla: unidades.size > 1,
+    noHay: vivasDelNivel.length > 0 && vivasDelNivel.every((v) => v.noHay === true),
     enOtrosNiveles,
   };
 }

@@ -23,7 +23,7 @@ import { CatalogsModule } from '@megadulces/trade';
 // Fase K — AI product match en captures wizard paso 5.
 import { AiProductMatcherModule, BusinessDefinitionsModule, BuzonesAdminModule, ChecklistsModule, WorkOrdersModule } from '@megadulces/platform-core';
 // Fase V — OCR del ticket del vendedor (Claude Haiku vision + matcher).
-import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPromoAgreementsModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, SupplierReviewsModule, SupplierVisitsModule, SupplierContactsModule, ApplicationCostModule, SupplierDeliveryNoticeModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
+import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPosModule, CommercialPromoAgreementsModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, SupplierReviewsModule, SupplierVisitsModule, SupplierContactsModule, ApplicationCostModule, SupplierDeliveryNoticeModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
 import { ScoringModule } from '@megadulces/trade';
 import { ScoringV2Module } from '@megadulces/trade';
 import { ReportsModule } from '@megadulces/trade';
@@ -138,6 +138,9 @@ import { InvoiceIssuerBindingModule } from './composition/invoice-issuer.binding
 import { OrderFulfillmentBindingModule } from './composition/order-fulfillment.binding.module';
 import { CustomerProvisioningBindingModule } from './composition/customer-provisioning.binding.module';
 import { KeplerConsolidadoModule } from './modules/kepler-consolidado/kepler-consolidado.module';
+// `[CAH.1.2]` Caja de ahorro: vive en la app porque necesita `hr` y `finance`, que los límites de Nx
+// no dejan verse entre sí.
+import { CajaDeAhorroModule } from './modules/caja-de-ahorro/caja-de-ahorro.module';
 import { StoreModule } from './modules/store/store.module';
 import { KpModule } from './modules/kp/kp.module';
 import { CatalogoInternoModule } from './modules/catalogo-interno/catalogo-interno.module';
@@ -175,6 +178,8 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       // [DEV] Desarrolladores › Proyectos (bitácora del equipo, tablas devtools.* con RLS).
       DevProjectsModule,
       CommercialPosVoidsModule,
+      // `[PDV.R0b]` Las cajas de mostrador de la Suite y su libro de eventos (ADR-135).
+      CommercialPosModule,
       CommercialPromoAgreementsModule,
       CommercialPromoSelloutModule,
       MktRankingModule,
@@ -507,6 +512,7 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
     // Consolidación de ventas Kepler (polling inteligente sobre kepler_consolidado).
     // Null-safe: inerte si DATABASE_URL_KEPLER_CONSOLIDADO no está seteado.
     KeplerConsolidadoModule,
+    CajaDeAhorroModule,
     // Proyecto Tienda (TDA) — monitor de tickets de venta en vivo (WS /store).
     StoreModule,
     // Verificador de precios de mostrador (KP) — rutas públicas read-only sobre

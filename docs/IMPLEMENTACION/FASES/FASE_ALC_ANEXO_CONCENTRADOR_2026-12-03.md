@@ -447,6 +447,8 @@ sea que el 395 no es un cero disfrazado.
 | **D24** | ⛔ **La doble captura.** ¿La Suite se vuelve la puerta y se deja de teclear en Kepler, o aceptamos ser un espejo? | ✅ **Decidida el 2026-12-10 por Edgar: la puerta, arrancando por la 08.** Fecha, lo que la destraba y cómo se revierte: **§7.11** |
 | **D23** | ⛔ **Qué impide dar de baja** (§7.8) | **Que el saldo advierta, no que impida.** 395 de 1,143 deben; un cliente que cerró y debe es justo el que hay que dejar de surtir |
 | **D22** | ¿Las ligas derivadas entran a `customer_branch_keys`? | **Medido: riesgo cero.** 0 pedidos alterados, 19 destrabados |
+| **D26** | ⛔ **¿Una pantalla de clientes o dos?** (§7.14) | **(a) La que existe pasa a mostrar el maestro.** La ley 9 es la que más caro ha salido acá; (b) la rompe a propósito y (c) ahorra mejor el riesgo. **Pendiente de Edgar**  **FIRMADA (a), 2026-12-11 — hecha (`eec126c0a`).** |
+| **D27** | **¿Qué casillas se corrigen desde la Suite?** (§7.4, el acto U) | ✅ **FIRMADA (Edgar, 2026-12-11): sólo identidad** — nombre, dirección, CP, los tres teléfonos, RFC, CURP y correo. **Fuera** vendedor, grupo, zona, límite de crédito, plazo y descuento, aunque el vendedor sea **el que más diverge** (351 de las 2,802 claves que viven en dos o más bases): mueven dinero o la relación comercial, y su divergencia puede ser legítima —a un cliente lo puede atender otro vendedor en Morelia que en La Piedad—, así que igualarlos desde la Suite cambiaría a quién le toca la comisión. Hecho en `[ALC.7.2]` |
 | **D19** | Un cambio que una base rechaza | **Queda pendiente y se ve** (I3, R2) |
 | **D18** | ¿Única puerta o convivencia? | ✅ **Cerrada con D24**: era la misma pregunta con la cifra que faltaba |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**: ya tiene la llave y es trabajo de bandeja |
@@ -649,7 +651,7 @@ en la Suite. Nada de lo que se escriba ahí llega a Kepler.
 | | Acto | Dónde está de verdad | Qué le falta |
 |---|---|---|---|
 | **C** | Nace | Construido entero. **Ejercido cero veces**: las 103 solicitudes ligadas las tecleó una persona en Kepler y `kepler_written_at` está vacío en todas | el **GRANT** `[ALC.7.21]`; sin él ni siquiera se puede *pedir* una clave |
-| **R** | Se consulta | Sólo se llega **por el problema** (la bandeja de divergencia) | `[ALC.7.14]`, que no la bloquea nadie |
+| **R** | Se consulta | ⛔ **Corregido**: existe `/comercial/customers` («Clientes B2B»), que **sí** busca y lista — pero sobre la sombra: alcanza **1,539 de 3,177** claves | `[ALC.7.14]`: que alcance el maestro entero |
 | **U** | Cambia | **No existe** | `[ALC.7.1]` y un GRANT de `UPDATE` sobre `md.kdud` que tampoco existe |
 | **D** | Se da de baja | Libro en prod (ledger 1415 y 1416), verbo, tres endpoints y **30 casos verdes** con dos pruebas negativas | la **pantalla**, el **reparto de su llave**, y el efecto en Kepler |
 
@@ -690,6 +692,43 @@ vigía de la puerta de atrás). Son estructurales y piden su propia fase.
   se pudo medir» en vez de dibujar un cero.
 - **502 fichas vivas sólo existen en la Suite** (sin clave de ERP). Nunca van a tener ficha en Kepler
   y el plan no dice qué son ni qué les toca.
+
+### 7.14 ⛔ Corrección: la pantalla de clientes SÍ existe, y se llama en inglés (2026-12-11)
+
+**Lo que escribí mal hoy, horas antes, y de dónde salió el error.** Al abrir la **C3** de la baja
+busqué las pantallas de clientes con un `ls | grep cliente` y concluí que **ninguna** dejaba llegar
+a un cliente del maestro, y que la **D** «no tenía puerta». El archivo se llama
+`comercial-customers.component.ts`, **en inglés**, y la búsqueda en español no lo vio. Es el mismo
+defecto de instrumento que ya había cometido con `softDelete` el día anterior, en esta misma fase.
+
+**Lo que hay de verdad, medido contra prod:**
+
+| | Medido |
+|---|---|
+| `/comercial/customers` — «Clientes B2B» | **978 líneas, viva y registrada**, con permiso `COMMERCIAL_CUSTOMERS_VER` |
+| Lo que ofrece | crear · buscar · filtrar (activos, con ruta, crédito) · editar · **desactivar**, con su confirmación · acceso al portal B2B |
+| A cuántas claves llega | **1,539 de 3,177**. Quedan **1,643 claves del maestro** fuera de su alcance, y 5 fichas de la Suite traen una clave que el maestro no conoce |
+| Qué NO sabe | en cuántas bases de Kepler vive la ficha, si difieren entre sí, y **su «desactivar» no llega a Kepler** |
+
+⭐ **Y lo que sí se sostuvo, con mejor instrumento que el de la mañana:** en los **72 días** que
+cubre `analytics.ui_usage`, sus dos endpoints tienen **7,043 llamadas y las 7,043 son `GET`**. Cero
+`POST`, cero `PATCH`, cero `DELETE`. **El ciclo está construido y nadie lo ejerce**: se mira, no se
+escribe. Eso no lo arregla una pantalla nueva.
+
+#### ⛔ La decisión que esto abre, y que no es mía — **D26**
+
+Hay **dos** candidatas para el acto de dar de baja, y construir la segunda sin decidir empeora la
+ley 9 (una sola pieza por acto), que es justo lo que `[ALC.7.22]` ya tiene abierto:
+
+| | Qué | A favor | En contra |
+|---|---|---|---|
+| **(a)** ⭐ | **La pantalla que existe pasa a mostrar el maestro**: su lista deja de ser la sombra y es las 3,177 claves; su «desactivar» asienta en el libro de `[ALC.7.13]` | una sola pantalla de clientes; la ley 9 se cumple en vez de romperse más; no hay que enseñar nada nuevo | toca una pantalla **viva que 12 puestos abren**, a cuatro días del canario, y nadie la ha mirado con su papel |
+| **(b)** | **Una pantalla nueva** para el maestro, y la de B2B se queda como está | no toca nada vivo antes del canario | **dos pantallas de clientes**: la segunda contradice la ley 9 y el equipo tendría que saber cuál abrir |
+| **(c)** | **Nada antes del 22**: la baja se queda con su API y sin botón, y las dos se funden en enero con `[ALC.7.22]` | riesgo cero sobre el canario | la **D** del ciclo cierra el 22 **sin puerta**, y el ciclo completo era el mínimo (§7.8) |
+
+**Recomendación: (a).** La ley 9 es la que más caro ha salido en esta fase, y (b) la rompe a
+propósito para ahorrar riesgo que (c) ahorra mejor. Si el riesgo sobre el canario pesa más, **(c)**
+es honesta y (b) no lo es.
 
 ## 8. Bitácora
 
@@ -876,6 +915,21 @@ vigía de la puerta de atrás). Son estructurales y piden su propia fase.
 - **2026-12-03** · Edgar: *«ahora nosotros seremos el concentrador»*. Medido el estado del maestro en
   prod (sólo lectura) y escrito este anexo. Una medición intermedia (la bitácora `kdlogmov`) se
   **descartó por fallar su control** y queda registrada en §2 para que nadie la repita.
+- **2026-12-11** · ✅ **D26 (a) hecha, de punta a punta (`eec126c0a`).** La pantalla
+  `/comercial/customers` lee el **maestro** (3,177 claves) y no la ficha de la Suite (1,539):
+  **1,643 claves que nunca mostró** ahora se encuentran, cada una dice en cuántas de las nueve
+  bases de Kepler vive, y **166 avisan que se llaman distinto según la sucursal**. Su botón de
+  desactivar dejó de escribir `deleted_at` a secas y llama al verbo del libro de `[ALC.7.13]`,
+  **por `erp_customer_code`** — porque **9 claves tienen dos fichas vivas** y apagar una dejaba
+  viva a su gemela. El acuse declara lo que NO pasó: *en Kepler el cliente sigue comprando*.
+  La vista quedó **aplicada en prod** (ledger 2330) después de que el vigía frenara el despliegue
+  por ella; verificada desde afuera: `security_invoker = true`, 3,177 filas.
+  ⚠️ Dos cosas que esto NO cierra: la pantalla **sigue sin validación visual**, y
+  `COMMERCIAL_CUSTOMERS_BAJA` **sigue sin repartir**, así que el acto todavía no se puede ejercer.
+  ⭐ Medido de paso: `check:tokens` en modo acotado **dice ✅ sobre 0 archivos** cuando el trabajo
+  no está commiteado — así se me colaron cuatro `var()` a tokens inexistentes (`--fs-1`, `--fs-2`),
+  que sólo aparecieron al correrla con `--todo`. Correr una compuerta acotada antes del commit no
+  mide nada.
 - **2026-12-11** · Medido el maestro para la **D** del ciclo: `kdud` no tiene casilla de estatus,
   y el C-R-U-D que sí existe (`commercial-customers`) mira una sombra del **48.6 %** que no llega a
   Kepler. §7.12, y la fila **D** de §7.4 corregida: su premisa era falsa.
@@ -889,3 +943,47 @@ vigía de la puerta de atrás). Son estructurales y piden su propia fase.
   del cierre. La salida: extraer el primitivo del adaptador de **teléfono**, que hace lo mismo y no
   está en veda. Dos huecos nuevos: el **saldo no tiene fuente** en la Suite (la columna está en cero
   en los 2,050 vivos y los pedidos no avanzan de estado), y **502 fichas** viven sólo en la Suite.
+- **2026-12-11** · ⛔ **Corrección (§7.14): la pantalla de clientes existe y se llama en inglés.**
+  Escribí que la **D** «no tenía puerta» y es falso: `/comercial/customers` hace el ciclo completo
+  sobre `commercial.customers`. Mi `grep` en español no vio `comercial-customers.component.ts` —el
+  mismo defecto que con `softDelete` el día anterior—. Lo que sí se sostiene, y con mejor medición:
+  **7,043 llamadas en 72 días y las 7,043 son `GET`**; el ciclo está construido y **nadie lo
+  ejerce**. Abre **D26**: una pantalla de clientes o dos.
+- **2026-12-11** · `[ALC.7.14]` C0 y C2: `commercial.v_cliente_maestro` (3,177 claves, ejercida
+  contra prod en 167 ms antes de escribirla) y dos endpoints bajo `COMMERCIAL_CUSTOMERS_VER`.
+  **166 claves se llaman distinto según la base y 173 tienen RFC distinto**: la vista lo publica y
+  no elige. 12 casos verdes y dos pruebas negativas.
+
+### 7.15 La U construida, de C0 a C2 — lo medido el 2026-12-12
+
+Con **D27** firmada (sólo identidad), el acto **U** quedó construido hasta la capa C2. Lo que se midió
+al hacerlo, y que cambia cómo hay que leer el maestro:
+
+- **El valor anterior no es uno.** Por eso el libro `commercial.customer_field_changes` guarda **una
+  fila por casilla y por base** (ledger 1426). De las 2,802 claves que viven en dos o más bases,
+  difieren el nombre en 202, la dirección en 178, el RFC en 244 y el teléfono en 101. Un libro con un
+  solo `old_value` tendría que elegir una base y mentir sobre las otras ocho.
+- ⭐ **Los números de «basura» del maestro estaban inflados.** Limpiando el retorno de carro primero,
+  los RFC que pasan de 13 caracteres son **128**, no 310: más de la mitad era un `\r` pegado, porque
+  `btrim()` de Postgres **no lo quita**. Lo que sí es real: de 24,266 RFC, **314** no tienen formato
+  válido; **98** códigos postales no son cinco dígitos; **9** CURP traen 19 caracteres.
+- **El tope de largo de cada casilla NO se puede medir desde aquí.** Vive en Kepler, y en el ODS todas
+  son `text` sin tope. Lo único medible es el valor más largo que ya convive: nombre 72, direcciones
+  40, estado 31, correo 42. Eso es un **piso conocido**, no un tope, así que el largo **avisa** y no
+  bloquea. El formato sí bloquea, porque ése sí se sabe.
+- ⭐ **Una prueba encontró un defecto del propio diseño**: normalizar el código postal a dígitos
+  convertía `abcde` en vacío, y el servicio lo leía como «vaciar la casilla a propósito». Habría
+  borrado el dato bueno de Kepler sin que nadie lo pidiera. Ahora se distingue el vacío de origen del
+  vacío por normalización.
+- **Llave propia, no `GESTIONAR`.** A `COMMERCIAL_CUSTOMERS_GESTIONAR` la alcanzan **10 puestos**,
+  entre ellos cajero, marketing y telemarketing; corregir una ficha escribe en las nueve bases. La
+  llave nueva `COMMERCIAL_CUSTOMERS_CORREGIR` se repartió a los mismos tres de la baja (ledger 1427):
+  **11 personas, 11 sin contar `superadmin`** — la prueba de la ley 8.
+- **Deuda con nombre**: el teléfono (`c7`) queda en **dos** libros, éste y `finance.customer_phone_changes`
+  de `[CXC.48]`, que tiene 0 filas y nunca se ejerció. No se funden hoy porque `finance` y `commercial`
+  no se importan entre sí. Para que no haya dos verdades **al leer**, la vista `v_customer_field_changes`
+  une los dos.
+
+⚠️ **Lo que falta, y no se pinta de verde:** la **C3** (la pantalla del cambio), el **GRANT `alc72`**
+sin correr —por eso toda fila nace `kepler_status = pendiente` y la ficha en Kepler sigue diciendo lo
+de antes— y el recorrido con una persona de verdad (ley 15).

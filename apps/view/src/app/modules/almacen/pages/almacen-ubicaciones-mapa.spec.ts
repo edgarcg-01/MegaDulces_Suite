@@ -442,41 +442,61 @@ describe('[UB.CR.4.7] loQueDiceUnRack — el cuadro dice su número, y «no medi
 });
 
 /**
- * `[UB.CR.4]` **«0 por acomodar» y «nadie dibujó nada» se leen igual y significan lo contrario.**
+ * `[UB.CR.4]` + `[UB.RF.20]` **El universo de la cifra del plano es el ALMACÉN, no el croquis.**
  *
- * Medido en prod el 2026-12-10: de 35 caras del croquis sólo 6 tenían lugar, y las 6 en Padre
- * Hidalgo; La Piedad Abastos (4 caras) y Yurécuaro (14) no tenían ninguna. Si la cifra de arriba
- * dijera «0 por acomodar» para Abastos, publicaría trabajo TERMINADO sobre un almacén donde el
- * trabajo ni empezó — que es exactamente el cero que ADR-056 prohíbe.
+ * Medido en prod el 2026-12-11, La Piedad Abastos, zona tienda: el mapa dibuja **7 pasillos, 14
+ * caras y 80 racks**, y el croquis tiene **2 caras**, las del pasillo A. Con el denominador viejo
+ * la pantalla publicaba «Plano por acomodar: 2, de 2 dibujadas» — cierto en el universo del
+ * croquis y falso en el que lee la persona, que ve el mapa entero al lado. Dibujar una cara y
+ * acomodarla son dos trabajos y los dos faltan, así que la cifra los suma.
+ *
+ * Y sigue valiendo lo de origen: **«0 por acomodar» y «nadie dibujó nada» se leen igual y
+ * significan lo contrario**, uno es trabajo terminado y el otro trabajo que ni empezó (ADR-056).
  */
 describe('[UB.CR.4] cuánto falta del plano, en la cifra de arriba', () => {
-  it('⛔ NEGATIVA: sin caras dibujadas NO publica un cero, declara que no está medido', () => {
-    const m = avanceDelPlano(0, 0);
-    expect(m.value).toBe('sin dibujar');
+  it('⛔⛔ NEGATIVA, el caso de prod: con 14 caras y 2 dibujadas NO dice «2», dice las 14', () => {
+    const m = avanceDelPlano(14, 2, 2); // La Piedad Abastos, tienda, 2026-12-11
+    expect(m.value).toBe(14);
+    expect(m.value).not.toBe(2);
+    expect(m.label).toBe('Plano por dibujar');
+    expect(m.sub).toBe('las 14 caras del almacén, ninguna en su lugar');
+    expect(m.tone).toBe('warn');
+  });
+
+  it('⛔ NEGATIVA: sin ningún frente en el mapa NO publica un cero, declara que no está medido', () => {
+    const m = avanceDelPlano(0, 0, 0);
+    expect(m.value).toBe('sin medir');
     expect(m.state).toBe('no_medido');
     expect(m.stateNote).toBeTruthy();
     expect(m.value).not.toBe(0);
     expect(m.tone).toBeUndefined();
   });
 
+  it('⛔ NEGATIVA: una cara dibujada y sin lugar NO absuelve a las que faltan por dibujar', () => {
+    // 14 caras, 13 dibujadas, 1 de ellas sin lugar → faltan la que falta por dibujar + esa = 2.
+    const m = avanceDelPlano(14, 13, 1);
+    expect(m.value).toBe(2);
+    expect(m.sub).toBe('de 14 caras del almacén');
+  });
+
   it('con caras sin acomodar dice cuántas faltan, de cuántas, y lo marca', () => {
-    const m = avanceDelPlano(15, 9); // Padre Hidalgo el 2026-12-10
+    const m = avanceDelPlano(15, 15, 9); // Padre Hidalgo el 2026-12-10: dibujadas todas, 9 sin lugar
     expect(m.value).toBe(9);
     expect(m.tone).toBe('warn');
-    expect(m.sub).toBe('de 15 dibujadas');
+    expect(m.sub).toBe('de 15 caras del almacén');
     expect(m.state).toBeUndefined();
   });
 
   it('con todas acomodadas dice «completo», y NO se marca como pendiente', () => {
-    const m = avanceDelPlano(15, 0);
+    const m = avanceDelPlano(15, 15, 0);
     expect(m.value).toBe('completo');
-    expect(m.sub).toBe('15 con su lugar');
+    expect(m.sub).toBe('15 caras con su lugar');
     expect(m.tone).toBeUndefined();
     expect(m.state).toBeUndefined();
   });
 
-  it('⭐ las tres ramas dan un rótulo distinto: ninguna se puede confundir con otra', () => {
-    const rotulos = [avanceDelPlano(0, 0), avanceDelPlano(15, 9), avanceDelPlano(15, 0)].map((m) => `${m.label}=${m.value}`);
-    expect(new Set(rotulos).size).toBe(3);
+  it('⭐ las cuatro ramas dan un rótulo distinto: ninguna se puede confundir con otra', () => {
+    const rotulos = [avanceDelPlano(0, 0, 0), avanceDelPlano(14, 2, 2), avanceDelPlano(15, 15, 9), avanceDelPlano(15, 15, 0)].map((m) => `${m.label}=${m.value}`);
+    expect(new Set(rotulos).size).toBe(4);
   });
 });

@@ -1197,6 +1197,13 @@ export const routes: Routes = [
         canActivate: [rhHomeGuard],
         loadComponent: () => import('./modules/rh/pages/rh-asistencia.component').then(m => m.RhAsistenciaComponent),
       },
+      // `[CAH.1.2]` Caja de ahorro: la bandeja de semanas. Ver la miran RH, Tesoreria, Contabilidad y
+      // Direccion; registrar es solo de Tesoreria y lo pide el endpoint, no la ruta.
+      {
+        path: 'caja-de-ahorro',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro.component').then(m => m.RhCajaDeAhorroComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

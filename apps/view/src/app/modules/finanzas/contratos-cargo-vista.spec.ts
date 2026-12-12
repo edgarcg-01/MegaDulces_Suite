@@ -1,7 +1,7 @@
 import type { ContratoCargo } from '@megadulces/contracts';
 import {
   aFecha, borradorDe, borradorNuevo, cuerpoDeAlta, cuerpoDeEdicion, deFecha, estaSucio, leerFecha, leerImporte, leerTablaPegada,
-  problemasDelBorrador, renglonNuevo, SUCURSALES_ELEGIBLES,
+  problemasDelBorrador, renglonNuevo, SUCURSALES_ELEGIBLES, textoSinDocumento,
 } from './contratos-cargo-vista';
 
 /**
@@ -62,21 +62,35 @@ describe('[PGP.214] el borrador de un contrato', () => {
 });
 
 describe('[PGP.214] qué impide guardar o confirmar', () => {
-  it('una propuesta por clasificar y sin PDF: dice las dos cosas para confirmar, ninguna para guardar', () => {
-    const b = borradorDe(contrato());
-    expect(problemasDelBorrador(b, { paraConfirmar: false, tieneDocumento: false })).toEqual([]);
-    const p = problemasDelBorrador({ ...b, tipo: 'arrendamiento' }, { paraConfirmar: true, tieneDocumento: false });
+  it('[PGP.258] un alta a mano por clasificar y sin PDF: dice las dos cosas para confirmar, ninguna para guardar', () => {
+    const b = borradorDe(contrato({ origen: 'manual' }));
+    expect(problemasDelBorrador(b, { paraConfirmar: false, tieneDocumento: false, origen: 'manual' })).toEqual([]);
+    const p = problemasDelBorrador({ ...b, tipo: 'arrendamiento' }, { paraConfirmar: true, tieneDocumento: false, origen: 'manual' });
     expect(p.some((t) => /PDF/.test(t))).toBe(true);
-    expect(problemasDelBorrador(b, { paraConfirmar: true, tieneDocumento: false }).some((t) => /qué es/.test(t))).toBe(true);
+    expect(problemasDelBorrador(b, { paraConfirmar: true, tieneDocumento: false, origen: 'manual' }).some((t) => /qué es/.test(t))).toBe(true);
+  });
+
+  it('[PGP.258] DCR14: lo que vino de los cargos del banco se confirma sin PDF; sólo le falta decir qué es', () => {
+    const b = borradorDe(contrato());
+    expect(problemasDelBorrador({ ...b, tipo: 'arrendamiento' }, { paraConfirmar: true, tieneDocumento: false, origen: 'historia' })).toEqual([]);
+    expect(problemasDelBorrador({ ...b, tipo: 'credito' }, { paraConfirmar: true, tieneDocumento: false, origen: 'historia' })).toEqual([]);
+    expect(problemasDelBorrador(b, { paraConfirmar: true, tieneDocumento: false, origen: 'historia' }).some((t) => /qué es/.test(t))).toBe(true);
+  });
+
+  it('[PGP.258] la línea del PDF dice si frena (alta a mano) o si sólo está pendiente (vino del banco)', () => {
+    expect(textoSinDocumento('credito', 'manual', 'propuesto')).toMatch(/lo lleva para confirmarse/);
+    expect(textoSinDocumento('credito', 'historia', 'propuesto')).toMatch(/Se puede confirmar así/);
+    expect(textoSinDocumento('credito', 'historia', 'confirmado')).toBe('Sin PDF. Súbelo cuando lo tengas.');
+    expect(textoSinDocumento('cuota_comision', 'manual', 'propuesto')).toMatch(/opcional/);
   });
 
   it('una cuota de comisión no pide PDF', () => {
     const b = { ...borradorDe(contrato()), tipo: 'cuota_comision' as const };
-    expect(problemasDelBorrador(b, { paraConfirmar: true, tieneDocumento: false })).toEqual([]);
+    expect(problemasDelBorrador(b, { paraConfirmar: true, tieneDocumento: false, origen: 'manual' })).toEqual([]);
   });
 
   it('el alta pide la cuenta y los días', () => {
-    const p = problemasDelBorrador(borradorNuevo(), { paraConfirmar: false, tieneDocumento: false, esAlta: true });
+    const p = problemasDelBorrador(borradorNuevo(), { paraConfirmar: false, tieneDocumento: false, origen: 'manual', esAlta: true });
     expect(p).toEqual(expect.arrayContaining(['Falta la cuenta de la que cobra el banco.', 'Faltan los días de cobro.']));
   });
 
@@ -88,7 +102,7 @@ describe('[PGP.214] qué impide guardar o confirmar', () => {
 
   it('el día «hasta» antes del «desde» no se puede guardar', () => {
     const b = { ...borradorDe(contrato()), dia_desde: 20, dia_hasta: 10 };
-    expect(problemasDelBorrador(b, { paraConfirmar: false, tieneDocumento: false }).join(' ')).toMatch(/hasta/);
+    expect(problemasDelBorrador(b, { paraConfirmar: false, tieneDocumento: false, origen: 'historia' }).join(' ')).toMatch(/hasta/);
   });
 
   it('las sucursales se ofrecen por NOMBRE y guardan el código de dos dígitos de Kepler', () => {

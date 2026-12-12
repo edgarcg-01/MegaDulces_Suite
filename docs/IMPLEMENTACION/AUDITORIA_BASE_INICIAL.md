@@ -1506,3 +1506,71 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 - **Lo que no arregla:** la sincronía horaria sigue con el tope de 100,000. Las otras 17 tablas siguen
   congeladas, y la nómina del 18-dic vuelve a quedar fuera hasta que el script tenga carril para estas tablas
   y el latido se ponga en amarillo con una tabla «sin carril».
+
+## Addendum — `AUD-UI.10`: la tira de cifras de `/comercial/customers` se calcula sobre 200 fichas de 2,050 (2026-12-12)
+
+**Estado: ⬜ abierto. Sin item.** Lo encontró la auditoría de la pantalla entera pedida al construir la C3 de `[ALC.7.2]`.
+
+- **Qué pasa:** el componente pide `listCustomers({ pageSize: 9999 })`
+  (`comercial-customers.component.ts:1017`) y el servicio topa en `Math.min(200, …)`
+  (`commercial-customers.service.ts:175`). El servidor devuelve **200 filas**, nunca más. El
+  componente toma `r.data` y **descarta `r.pagination.total`**, que viene en la misma respuesta.
+- **Cuánto, medido en prod el 2026-12-12:** 2,050 fichas vivas en `commercial.customers`. Las cuatro
+  cifras del encabezado —«Activos», «Con ruta», «Tienda enlazada» y **«Crédito asignado · suma de
+  límites activos»**, un monto en pesos— se calculan sobre 200: cubren el **9.8 %**. Las 2,050 fichas
+  tienen `credit_limit`, así que el monto publicado es la suma de 200 de 2,050 límites. Los dos
+  porcentajes de la pantalla salen de ese mismo universo.
+- **Evidencia:** nivel B. Lectura del componente y del servicio, más la cuenta de prod en sólo
+  lectura. **NO MEDIDO:** qué 200 filas devuelve el `ORDER BY`, y por tanto el valor exacto que
+  hoy se publica.
+- **Por qué nadie lo vio:** `check:pantalla` verifica que exista la tira de cifras, no de qué
+  universo salen sus números. Es el patrón del libro que decía 248 movimientos y pintaba 100.
+- **Arreglo, sin hacer:** las cifras se derivan en el servidor sobre el universo completo, o la
+  pantalla declara el universo en el rótulo. ⛔ Un monto de dinero no se publica sobre una página.
+
+## Addendum — `AUD-UI.11`: ningún botón de `/comercial/customers` consulta su permiso, y la pantalla reparte cuatro llaves (2026-12-12)
+
+**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+
+- **Qué pasa:** el controlador protege sus actos con **cuatro llaves distintas** —
+  `COMMERCIAL_CUSTOMERS_VER`, `_BAJA`, `_CORREGIR` y `_GESTIONAR`— y el componente pinta los cinco
+  botones de cada fila y el de «Nuevo cliente» **sin consultar ninguna**: `grep` de
+  `permissions?.[`, `hasPermission` y `puede*` sobre el componente da **0**.
+- **Cuánto:** quien sólo alcanza `VER` ve 5 botones por fila; en una página de 25 son 125 botones, y
+  **cuatro de cada cinco** devuelven 403 con un aviso cuyo título es «Error». `_GESTIONAR` la
+  alcanzan 10 puestos, entre ellos cajero, marketing y telemarketing.
+- **Evidencia:** nivel B, por lectura del componente y del controlador. **NO MEDIDO:** cuántas
+  personas reales caen en ese caso.
+- **La pieza ya existe en esta misma pantalla:** `page-tabs.component.ts` filtra sus pestañas con
+  `auth.user()?.permissions?.[p] === true`, y `CUSTOMERS_TABS` declara el permiso de cada una.
+- **Arreglo, sin hacer:** cada botón de fila se gatea con su llave. Ley 8.
+
+## Addendum — `AUD-UI.12`: las 458 claves que no coinciden entre sucursales no se pueden encontrar en `/comercial/customers` (2026-12-12)
+
+**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+
+- **Qué pasa:** la pantalla marca fila por fila «Se llama distinto según la sucursal» y «Sin ficha en
+  Kepler», pero **ninguna columna es ordenable** (`grep pSortableColumn|sortField` → **0**) y el único
+  filtro es un segmentado «Todos / Dados de baja» más una búsqueda de texto. No hay filtro por «dice
+  distinto», ni por «sin ficha», ni por «sin ruta».
+- **Cuánto:** las **458 claves** con una casilla de identidad divergente y las **1,654 sin ficha**
+  (medido en prod el 2026-12-12) sólo se encuentran recorriendo **128 páginas de 25**.
+- **Por qué importa:** es el trabajo que la pantalla existe para hacer, y es la explicación más
+  plausible del hecho ya medido de que **nadie la usó en 30 días**.
+- **Arreglo, sin hacer:** un segmentado que filtre por «no coinciden» y «sin ficha», con su conteo.
+
+## Addendum — `AUD-UI.13`: el panel 360° pinta las cifras del cliente anterior bajo el nombre del nuevo (2026-12-12)
+
+**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+
+- **Qué pasa:** `customer-360-panel.component.ts:244-250` tiene
+  `effect(() => { const id = this.customerId(); if (!id || id === this.lastId) return; … })`. Con
+  `id` nulo el efecto **sale sin limpiar `data()`**, así que el panel conserva lo del cliente
+  anterior mientras el encabezado ya muestra el nombre y la clave del nuevo.
+- **Cuánto:** **1,654 claves del maestro no tienen ficha** (medido en prod el 2026-12-12) y entran al
+  panel con `id` vacío. Lo que queda pintado son pedidos, monto de 90 días, ticket promedio y
+  «cliente desde»: dinero atribuido a quien no es.
+- **Evidencia:** nivel B, por lectura. **NO MEDIDO** en pantalla viva.
+- **Arreglo, sin hacer:** limpiar `data()` y `lastId` cuando `customerId` es nulo. Y el vacío del
+  panel dice «Sin datos de 360° todavía» también cuando nunca se preguntó y cuando la carga falló:
+  los tres estados tienen que distinguirse (ley 12).

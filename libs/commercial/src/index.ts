@@ -29,6 +29,8 @@ export * from './lib/commercial-stockouts/commercial-stockouts.module';
 export * from './lib/commercial-stockouts/floor-stockouts.service';
 // [BP] Bitácora de retiros en caja: Kepler exige contraseña de supervisor y no guarda el hecho.
 export * from './lib/commercial-pos-voids/commercial-pos-voids.module';
+// `[PDV.R0b]` Las cajas de mostrador de la Suite y su libro de eventos.
+export * from './lib/commercial-pos/commercial-pos.module';
 export * from './lib/commercial-pos-voids/pos-line-voids.service';
 export * from './lib/commercial-standard-cost/commercial-standard-cost.module';
 export * from './lib/commercial-standard-cost/standard-cost.service';

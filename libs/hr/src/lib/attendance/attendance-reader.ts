@@ -330,7 +330,8 @@ export async function estanciasDelRango(trx: Knex.Transaction, userIds: string[]
            count(*)::int AS marcas
       FROM hr.device_enrollments e
       JOIN hr.attendance_devices d ON d.tenant_id = e.tenant_id AND d.id = e.device_id
-      JOIN hr.attendance_logs l ON l.tenant_id = e.tenant_id AND l.device_id = e.device_id AND l.device_user_id = e.device_user_id
+      -- [RH.26.4] La fecha REAL de cada checada (la vista corrige la de un reloj que perdió su fecha).
+      JOIN hr.v_attendance_logs_real l ON l.tenant_id = e.tenant_id AND l.device_id = e.device_id AND l.device_user_id = e.device_user_id
      WHERE e.user_id = ANY(?::uuid[]) AND e.match_status <> 'ignorado' AND d.site_code IS NOT NULL
        AND l.punched_at >= (?::date - 1)::timestamptz AND l.punched_at < (?::date + 2)::timestamptz
        AND l.punched_local >= ?::date AND l.punched_local < (?::date + 1)
@@ -516,10 +517,13 @@ export async function checaronEnSemana(trx: Knex.Transaction, siteCode: string, 
              (array_agg(e.user_id) FILTER (WHERE e.user_id IS NOT NULL))[1] AS user_id,
              bool_and(COALESCE(e.match_status, 'pendiente') = 'ignorado') AS ignorado,
              max(e.device_name) AS device_name
-        FROM hr.attendance_logs l
+        -- [RH.26.4] La fecha REAL (vista). El margen por punched_at deja entrar por el índice: sin él, la vista recorre
+        -- toda la tabla (medido en prod el 2026-12-10: 166 ms sin margen, 81 ms con él; antes de la vista, 40 ms).
+        FROM hr.v_attendance_logs_real l
         JOIN hr.attendance_devices d ON d.tenant_id = l.tenant_id AND d.id = l.device_id AND d.site_code = ?
         LEFT JOIN hr.device_enrollments e ON e.tenant_id = l.tenant_id AND e.device_id = l.device_id AND e.device_user_id = l.device_user_id
-       WHERE l.punched_local >= ?::date AND l.punched_local < (?::date + 1)
+       WHERE l.punched_at >= (?::date - 1)::timestamptz AND l.punched_at < (?::date + 2)::timestamptz
+         AND l.punched_local >= ?::date AND l.punched_local < (?::date + 1)
        GROUP BY 1)
     SELECT a.code, a.checadas, u.id AS user_id, a.ignorado, a.device_name, u.nombre, u.department_code, dep.name AS department_name,
            psp.report_section, psp.is_promoter
@@ -527,7 +531,7 @@ export async function checaronEnSemana(trx: Knex.Transaction, siteCode: string, 
       LEFT JOIN identity.users u ON u.id = a.user_id AND u.deleted_at IS NULL
       LEFT JOIN identity.departments dep ON dep.tenant_id = u.tenant_id AND dep.code = u.department_code AND dep.deleted_at IS NULL
       LEFT JOIN hr.person_site_profiles psp ON psp.site_code = ? AND psp.person_code = a.code`,
-  [siteCode, desde, hasta, siteCode]);
+  [siteCode, desde, hasta, desde, hasta, siteCode]);
   return rows.map((r) => ({
     codigo: r.code,
     checadas: r.checadas,

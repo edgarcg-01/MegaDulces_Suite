@@ -29,6 +29,8 @@ export interface ContextoExport {
   mideRetardo: boolean;
   /** `[RH.6.4]` Saldo de horas extra por código al fin del periodo; null = no se pudo leer (sale «-», no un cero). */
   saldos?: Map<string, number> | null;
+  /** `[RH.29.1]` La columna Horario sale sólo si se ve en pantalla: «Ocultar horario» también la quita del PDF. Sin dato, sale. */
+  conHorario?: boolean;
 }
 
 /** Texto apto para las fuentes estándar del PDF. */
@@ -49,7 +51,8 @@ export interface FilaExport {
  */
 export function filasExportacion(grupos: GrupoDepartamento[], todas: HrPersonaAsistencia[], c: ContextoExport, conSubtotales: boolean): { encabezado: string[]; filas: FilaExport[] } {
   const hayAsig = todas.some((p) => !!p.horarioAsignado);
-  const encabezado = ['Clv', 'Nombre', 'Horario', ...c.columnas.map((x) => `${x.dow} ${x.dia}`), 'Horas', 'HE ganó', 'HE usó', 'HE saldo', c.mideRetardo ? 'Min. retardo' : 'Retardo', ...(hayAsig ? ['vs. horario'] : [])];
+  const conHor = c.conHorario !== false;
+  const encabezado = ['Clv', 'Nombre', ...(conHor ? ['Horario'] : []), ...c.columnas.map((x) => `${x.dow} ${x.dia}`), 'Horas', 'HE ganó', 'HE usó', 'HE saldo', c.mideRetardo ? 'Min. retardo' : 'Retardo', ...(hayAsig ? ['vs. horario'] : [])];
   const o = { hoy: c.hoy, mideRetardo: c.mideRetardo };
   // `[RH.6.4]` Ganadas, usadas y saldo, como en pantalla (Mega Talento 8dd5521). Sin saldo leído, «-»: nunca un cero.
   const saldo = (ps: HrPersonaAsistencia[]): string => (c.saldos
@@ -69,7 +72,7 @@ export function filasExportacion(grupos: GrupoDepartamento[], todas: HrPersonaAs
       });
       filas.push({
         tipo: 'persona',
-        celdas: [p.codigo, p.nombreCompleto || p.nombre, horarioDe(p).texto, ...dia, horasTexto(p.minutosTrabajados),
+        celdas: [p.codigo, p.nombreCompleto || p.nombre, ...(conHor ? [horarioDe(p).texto] : []), ...dia, horasTexto(p.minutosTrabajados),
           p.horasExtraGanadasMin ? horasTexto(p.horasExtraGanadasMin) : '',
           p.horasExtraUsadasMin ? horasTexto(p.horasExtraUsadasMin) : '', saldoDe(p),
           c.mideRetardo ? String(p.atrasoBrutoMin || '') : '-', ...(hayAsig ? [firmaHoras(difHorario(p))] : [])],
@@ -82,7 +85,7 @@ export function filasExportacion(grupos: GrupoDepartamento[], todas: HrPersonaAs
       const ret = completo.reduce((t, p) => t + p.atrasoBrutoMin, 0);
       const extra = completo.reduce((t, p) => t + (p.horasExtraGanadasMin || 0), 0);
       const usadas = completo.reduce((t, p) => t + (p.horasExtraUsadasMin || 0), 0);
-      filas.push({ tipo: 'subtotal', celdas: ['', '', '', ...c.columnas.map(() => ''), horasTexto(min), extra ? horasTexto(extra) : '',
+      filas.push({ tipo: 'subtotal', celdas: ['', '', ...(conHor ? [''] : []), ...c.columnas.map(() => ''), horasTexto(min), extra ? horasTexto(extra) : '',
         usadas ? horasTexto(usadas) : '', saldo(completo), c.mideRetardo ? String(ret) : '', ...(hayAsig ? [''] : [])] });
     }
   }
@@ -113,7 +116,7 @@ export async function exportarPdfPlaza(grupos: GrupoDepartamento[], todas: HrPer
       : f.celdas.map((x) => ({ content: latin1(x), styles: f.tipo === 'subtotal' ? { fontStyle: 'bold', textColor: MUTED } : {} }))),
     styles: { font: 'helvetica', fontSize: nDias > 7 ? 5.5 : 6.5, cellPadding: 2.5, textColor: INK, lineColor: RULE, lineWidth: 0.4, valign: 'top' },
     headStyles: { fillColor: HEAD, textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
-    columnStyles: { 0: { cellWidth: 28 }, 1: { cellWidth: 104 }, 2: { cellWidth: 62 } },
+    columnStyles: { 0: { cellWidth: 28 }, 1: { cellWidth: 104 }, ...(c.conHorario !== false ? { 2: { cellWidth: 62 } } : {}) },
   });
   pie(doc);
   doc.save(nombreArchivo(c, c.parcial, 'pdf'));

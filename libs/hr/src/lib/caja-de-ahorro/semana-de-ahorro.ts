@@ -251,7 +251,10 @@ export function derivarSemanaDeAhorro(renglones: readonly RenglonDeRecibo[]): Se
   return { asientos, conflictos, copiasDescartadas, puedeAsentarse: conflictos.length === 0 };
 }
 
-/** La llave de idempotencia del asiento: reaplicar la semana no puede duplicar (ley 6). */
-export function llaveDeAsiento(a: Pick<AsientoDeSemana, 'employeeCode' | 'semana' | 'concepto'>): string {
-  return `CAH:${a.employeeCode}:${a.semana}:${a.concepto}`;
-}
+/*
+ * ⛔ Acá vivía `llaveDeAsiento`, y se quitó el 2026-12-11 al escribir C2: la identidad del asiento
+ * la define el LIBRO, no el dominio de nómina (`identidadDeSemanaDeAhorro`, en
+ * `libs/finance/src/lib/cashbook/identidad.ts`). Tenerla en dos lugares ya había producido dos
+ * formatos distintos para la misma llave —`CAH:…` acá y `cah:…` allá—, que es justo cómo empieza
+ * un peso contado dos veces (ley 9). Este archivo dice QUÉ se asienta; el libro, cómo se llama.
+ */

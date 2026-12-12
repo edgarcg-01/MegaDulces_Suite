@@ -308,13 +308,26 @@ export function transicionPermitida(de: EstadoContratoCargo, a: EstadoContratoCa
 }
 
 /**
- * DCR11 (Francisco, 2026-11-26): el PDF del contrato es obligatorio para confirmar estos tipos. Una cuota de comisión
- * no tiene contrato aparte (es el de la cuenta); servicio y nómina tampoco lo exigen.
+ * DCR11 (Francisco, 2026-11-26): estos tipos llevan el PDF de su contrato. Una cuota de comisión no tiene contrato aparte
+ * (es el de la cuenta); servicio y nómina tampoco lo llevan. Lo que no lo tiene se marca «sin PDF».
  */
 export const TIPOS_CON_DOCUMENTO: readonly TipoContratoCargo[] = ['arrendamiento', 'credito', 'seguro', 'fonacot'];
 
+/**
+ * `[PGP.258]` DCR14 (Francisco, 2026-12-11; Edgar validó), que revisa DCR11: **el PDF frena sólo al alta a mano.** Lo que
+ * la Suite propuso desde los cargos del banco (`historia`) se confirma sin él —su prueba son sus cargos— y su cargo entra
+ * al Calendario; queda «sin PDF» hasta que se suba. Un alta a mano (`manual`) de estos tipos no se confirma sin él,
+ * aunque el banco ya la cobre. La misma regla está en el CHECK `charge_contracts_document_required_ck`.
+ */
+export const exigeDocumentoParaConfirmar = (tipo: TipoContratoCargo, origen: OrigenContratoCargo): boolean =>
+  origen === 'manual' && TIPOS_CON_DOCUMENTO.includes(tipo);
+
+export const FALTA_DOCUMENTO = 'Falta el PDF del contrato: un arrendamiento, crédito, seguro o FONACOT dado de alta a mano lo lleva para confirmarse.';
+
 export interface ContratoParaRevisar {
   tipo: TipoContratoCargo;
+  /** `[PGP.258]` Quién lo propuso: la historia del banco o una persona (DCR14). */
+  origen: OrigenContratoCargo;
   acreedor: string;
   cadencia: CadenciaContratoCargo;
   dia_desde: number;
@@ -345,9 +358,7 @@ export function problemasParaConfirmar(c: ContratoParaRevisar, renglones: readon
   const p: string[] = [];
   if (c.tipo === 'por_clasificar') p.push('Falta decir qué es: arrendamiento, crédito, seguro, FONACOT, cuota de comisión, servicio o nómina.');
   if (!String(c.acreedor ?? '').trim()) p.push('Falta el acreedor.');
-  if (TIPOS_CON_DOCUMENTO.includes(c.tipo) && !c.tiene_documento) {
-    p.push('Falta el PDF del contrato: arrendamiento, crédito, seguro y FONACOT lo llevan para confirmarse.');
-  }
+  if (exigeDocumentoParaConfirmar(c.tipo, c.origen) && !c.tiene_documento) p.push(FALTA_DOCUMENTO);
   if (!diaValido(c.cadencia, c.dia_desde) || !diaValido(c.cadencia, c.dia_hasta)) {
     p.push(c.cadencia === 'semanal' ? 'Los días de cobro van del 1 (lunes) al 7 (domingo).' : 'Los días de cobro van del 1 al 31.');
   }
@@ -369,7 +380,7 @@ export function problemasParaConfirmar(c: ContratoParaRevisar, renglones: readon
  */
 export const sePuedeEditar = (estado: EstadoContratoCargo): boolean => estado === 'propuesto';
 
-/** El PDF se sube a una propuesta (para confirmarla, DCR11) o a un contrato confirmado que llegó sin él. */
+/** El PDF se sube a una propuesta (el alta a mano lo pide para confirmarse, DCR14) o a un contrato confirmado sin él. */
 export const sePuedeSubirDocumento = (estado: EstadoContratoCargo): boolean => estado === 'propuesto' || estado === 'confirmado';
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;

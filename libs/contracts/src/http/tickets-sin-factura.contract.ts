@@ -21,7 +21,29 @@ import type { CortesAlcance } from './cortes-sucursales.contract';
  * producto no tiene costo estándar en la ficha de la sucursal (`kdii.c77`) y la factura llevaría uno inventado.
  */
 export type ClaseTicketSinFactura = 'convertible' | 'reciente' | 'ya_facturado' | 'parcial' | 'no_cuadra' | 'sin_renglones' | 'sin_costo'
-  | 'no_efectivo' | 'pago_sin_confirmar' | 'sin_corte';
+  | 'no_efectivo' | 'pago_sin_confirmar' | 'sin_corte'
+  /**
+   * `[CSU.46]` Sólo los tickets de un cliente con nombre (anexo TF §8f), y sólo en lugar de `convertible`:
+   * `sin_cliente` el cliente no está una sola vez en el catálogo de clientes de la sucursal (no hay a nombre de quién
+   * facturar); `sin_cuenta` el grupo del cliente no dice a qué cuenta de ventas va la póliza.
+   */
+  | 'sin_cliente' | 'sin_cuenta';
+
+/**
+ * `[CSU.46]` El cliente de un ticket con nombre (anexo TF §8f). Un ticket de CONTADO no lo trae: la factura se hace a
+ * CONTADO, como siempre.
+ */
+export interface ClienteDelTicketDto {
+  /** La clave del cliente en Kepler. */
+  clave: string;
+  /** El de la ficha del cliente (el que lleva la factura); sin ficha, el que trae el ticket. `null` si ninguno. */
+  nombre: string | null;
+  rfc: string | null;
+  /** La cuenta de ventas de su grupo (`401-004`); `null` = la del catálogo de la factura (cliente sin grupo) o no se sabe. */
+  cuenta_ventas: string | null;
+  /** Qué impide facturarle y qué se corrige en Kepler, en llano (qué cliente, qué grupo). Sin él, nada lo impide. */
+  causa?: string;
+}
 
 /**
  * El estado de un ticket en la bitácora de la Suite (`finance.ticket_invoice_kepler_writes.status`).
@@ -68,6 +90,12 @@ export interface ConfiguracionConversionDto {
   escritas_hoy: number;
   /** Las sucursales que la v1 convierte (las ocho tiendas desde el 2026-12-07; fuera queda el CEDIS: anexo TF §5). */
   sucursales_v1: string[];
+  /**
+   * `[CSU.46]` Sólo en `configuracion_con_nombre`: la sucursal tiene su interruptor de tickets con nombre (encendido o
+   * apagado), así que sus tickets con nombre se marcan y se ponen en cola. Sin él, se ven y no se convierten (D3: el
+   * canario es la 08).
+   */
+  habilitada?: boolean;
 }
 
 /** Un día de una sucursal: lo que hay por clase y en qué va la conversión. */
@@ -76,6 +104,8 @@ export interface DiaSinFacturaDto {
   por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>;
   /** Tickets de ese día en la bitácora, por estado. */
   conversion: Partial<Record<EstadoConversionTicket, number>>;
+  /** `[CSU.46]` De los que se pueden convertir, los de un cliente con nombre (ya contados en `por_clase.convertible`). */
+  con_nombre?: ConteoClaseDto;
 }
 
 /**
@@ -95,6 +125,12 @@ export interface TicketsSinFacturaDto {
    */
   dias_de_gracia: number;
   configuracion: ConfiguracionConversionDto;
+  /** `[CSU.46]` La escritura de los tickets con nombre: su interruptor propio por sucursal (D3). */
+  configuracion_con_nombre?: ConfiguracionConversionDto;
+  /**
+   * CONTADO y, desde `[CSU.46]`, los tickets de un cliente con nombre. `convertible` no cuenta lo que ya está en la
+   * conversión (en cola, escribiéndose o escrito sin llegar al ODS): eso va en `dias[].conversion`.
+   */
   por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>;
   /** Días con algo que no sea `reciente`, del más viejo al más nuevo. */
   dias: DiaSinFacturaDto[];
@@ -145,6 +181,8 @@ export interface TicketSinFacturaDto {
    */
   simulacion: { asientos: AsientoPolizaDto[]; motivo: string | null } | null;
   conversion: ConversionTicketDto | null;
+  /** `[CSU.46]` El cliente, si el ticket es de un cliente con nombre; sin él, es de CONTADO. */
+  cliente?: ClienteDelTicketDto | null;
 }
 
 /** `GET finance/cortes-sucursales/tickets-sin-factura/dia?sucursal=03&fecha=2026-03-13` — simular un día. Sólo lee. */
@@ -159,7 +197,12 @@ export interface DiaTicketsSinFacturaDto {
   /** El mes contable ya pasó: Contabilidad tiene que saber que ahí aparecen pólizas nuevas. */
   mes_pasado: boolean;
   configuracion: ConfiguracionConversionDto;
-  /** Lo que confirmar encolaría: los `convertible` que la simulación no rechaza y no están ya en la bitácora. */
+  /** `[CSU.46]` La escritura de los tickets con nombre de la sucursal (D3). */
+  configuracion_con_nombre?: ConfiguracionConversionDto;
+  /**
+   * Lo que confirmar encolaría: los `convertible` que la simulación no rechaza y no están ya en la bitácora (`[CSU.46]`
+   * los con nombre, sólo si la sucursal tiene su interruptor).
+   */
   por_encolar: ConteoClaseDto;
   /** La suma por cuenta de las pólizas de los tickets por encolar. */
   poliza_del_dia: AsientoPolizaDto[];
@@ -168,7 +211,11 @@ export interface DiaTicketsSinFacturaDto {
    * Tickets del día que están en la bitácora y CSU.35 ya no ve sin factura (Kepler ya los tiene facturados): por la Suite
    * si dicen `escrito`, o por otra vía (p. ej. una persona en Kepler) si no. Sólo lo que guarda la bitácora.
    */
-  ya_convertidos: { caja: number; folio: string; documento: string; total: number; conversion: ConversionTicketDto }[];
+  ya_convertidos: {
+    caja: number; folio: string; documento: string; total: number; conversion: ConversionTicketDto;
+    /** `[CSU.46]` El cliente con que se confirmó; sin él, CONTADO. El nombre, de su ficha en Kepler (`null` si no se halló). */
+    cliente?: { clave: string; nombre: string | null } | null;
+  }[];
 }
 
 /** `[CSU.43]` Un ticket marcado en la pantalla: su caja y su folio (el día y la sucursal van en el cuerpo). */

@@ -156,7 +156,8 @@ const aFechaLocal = (iso: string): Date => { const [y, m, d] = iso.split('-').ma
       <!-- [RH.26.1] La fecha del reloj corrida: los días de esa semana NO son ciertos. Sólo aparece si pasa (Zamora
            Catedral, nov-2026); no es la franja que se quitó en RH.18.14. -->
       @if (fechaCorrida(); as fc) {
-        <div class="mc-cierre" data-t="warn" role="note">
+        <!-- [RH.26.4] Ya corregida y el reloj al día: neutro, no pide nada. -->
+        <div class="mc-cierre" [attr.data-t]="fc.corregida && !fc.vigente ? 'mute' : 'warn'" role="note">
           <i class="pi pi-calendar-times" aria-hidden="true"></i>
           <p>{{ fc.texto }}</p>
           @if (veRelojes()) {

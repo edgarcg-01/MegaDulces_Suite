@@ -17,9 +17,21 @@ const HORA = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', 
 
 export const SIN_DATO = '—';
 
+/**
+ * ⛔ `[ICR.SEG.8]` **La unidad «500» de la ficha de Kepler es medio kilo.** Medido en `analytics.v_kepler_unit_ladder` el
+ * 2026-12-11: 82 productos la tienen de base; en los 29 que además tienen KG, el KG vale exactamente 2 de «500», y
+ * ninguno tiene nombre de líquido. El vocabulario compartido la lee como «u.»: el teléfono decía «Unidades», elegida de
+ * entrada, y quien contaba kilos guardaba la mitad. Aquí se nombra por lo que es; el vocabulario compartido no se toca
+ * (lo usan otras pantallas: queda declarado en el tracker).
+ */
+export function esMedioKilo(rotulo: string | null | undefined): boolean {
+  return String(rotulo ?? '').trim() === '500';
+}
+
 /** «12 pz»; sin número, «—»; sin unidad, el número solo. */
 export function cantidad(n: number | null | undefined, unidadBase: string | null | undefined): string {
   if (n == null || !Number.isFinite(Number(n))) return SIN_DATO;
+  if (esMedioKilo(unidadBase)) return `${NUM.format(Number(n))} ${Number(n) === 1 ? 'medio kilo' : 'medios kilos'}`;
   const abr = abreviaturaDeUnidad(unidadBase);
   return abr ? `${NUM.format(Number(n))} ${abr}` : NUM.format(Number(n));
 }
@@ -215,9 +227,21 @@ const NOMBRES: Record<string, [string, string]> = {
 
 /** El nombre de la unidad para el teléfono («cajas»); un rótulo desconocido, en minúsculas. */
 export function nombreDeUnidad(rotulo: string | null | undefined, plural = true): string {
+  if (esMedioKilo(rotulo)) return plural ? 'medios kilos' : 'medio kilo';
   const abr = abreviaturaDeUnidad(rotulo);
   const n = NOMBRES[abr];
   return n ? n[plural ? 1 : 0] : abr;
+}
+
+const MASCULINOS = new Set(['paquetes', 'kg', 'bultos', 'medios kilos']);
+const FEMENINOS = new Set(['piezas', 'cajas', 'cubetas', 'unidades']);
+
+/** «¿Cuántas cajas encontraste?», «¿Cuántos kg encontraste?»; una unidad sin nombre conocido no se adivina de género. */
+export function preguntaDeCantidad(rotulo: string | null | undefined): string {
+  const n = nombreDeUnidad(rotulo);
+  if (MASCULINOS.has(n)) return `¿Cuántos ${n} encontraste?`;
+  if (FEMENINOS.has(n)) return `¿Cuántas ${n} encontraste?`;
+  return `¿Cuánto encontraste, en ${n}?`;
 }
 
 export interface OpcionDeUnidad { unit: string; factor: number; texto: string }

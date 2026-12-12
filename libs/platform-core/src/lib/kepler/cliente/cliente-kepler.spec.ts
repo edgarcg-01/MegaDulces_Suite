@@ -124,6 +124,21 @@ describe('las tramas', () => {
     expect(Buffer.from(r!.mensaje).equals(Buffer.from(d))).toBe(true);
   });
 
+  it('un mensaje grande va en UNA trama, como la pantalla (medido en la 08: DocNew de 46,226 B en una trama)', () => {
+    const d = new Uint8Array(46_226).map((_, i) => (i * 7) & 0xff);
+    const t = enmarcar(d);
+    const comprimido = t[0] | (t[1] << 8) | (t[2] << 16) | (t[3] << 24);
+    const original = t[4] | (t[5] << 8) | (t[6] << 16) | (t[7] << 24);
+    expect(original).toBe(46_226);
+    expect(t.length).toBe(8 + comprimido);
+    expect(Buffer.from(desenmarcar(t)!.mensaje).equals(Buffer.from(d))).toBe(true);
+  });
+
+  it('desenmarcar junta varias tramas cuando vienen partidas', () => {
+    const d = new Uint8Array(20_000).map((_, i) => (i * 13) & 0xff);
+    expect(Buffer.from(desenmarcar(enmarcar(d, 8192))!.mensaje).equals(Buffer.from(d))).toBe(true);
+  });
+
   it('una respuesta a medias no se da por completa', () => {
     const t = enmarcar(new Uint8Array(500).fill(7));
     expect(desenmarcar(t.subarray(0, t.length - 1))).toBeNull();

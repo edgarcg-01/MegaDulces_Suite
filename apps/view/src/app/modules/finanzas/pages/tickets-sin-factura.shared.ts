@@ -26,13 +26,18 @@ export const CLASE: Record<ClaseTicketSinFactura, { label: string; causa: string
   no_efectivo: { label: 'Otro medio de pago', causa: 'El ticket se pagó total o parcialmente con un medio distinto del efectivo', sev: 'secondary' },
   pago_sin_confirmar: { label: 'Pago por confirmar', causa: 'El desglose de pagos de Kepler no comprueba cómo se cubrió el total', sev: 'warn' },
   sin_corte: { label: 'Corte por confirmar', causa: 'Su corte de caja todavía no está cerrado en Kepler, o no se identificó uno solo', sev: 'warn' },
+  // [CSU.46] Sólo tickets de un cliente con nombre: lo que de otro modo se convertiría y le falta un dato del cliente en Kepler.
+  sin_cliente: { label: 'Cliente sin ficha', causa: 'Su cliente no está una sola vez en el catálogo de clientes de la sucursal en Kepler: no hay a nombre de quién facturar. Se corrige en Kepler', sev: 'warn' },
+  sin_cuenta: { label: 'Grupo sin cuenta', causa: 'El grupo de su cliente no dice a qué cuenta de ventas va la póliza en el catálogo de grupos de Kepler. Se corrige en Kepler', sev: 'warn' },
 };
 
 /**
  * `[CSU.35c]` La causa de UN ticket: la de su clase y, si le falta un costo, qué producto (Q.3: señalar dónde está, no
  * sólo que algo falta — es lo que alguien tiene que ir a corregir en la ficha de Kepler).
  */
-export function causaDeTicket(t: Pick<TicketSinFacturaDto, 'clase' | 'sin_costo'>): string {
+export function causaDeTicket(t: Pick<TicketSinFacturaDto, 'clase' | 'sin_costo'> & Partial<Pick<TicketSinFacturaDto, 'cliente'>>): string {
+  // [CSU.46] Revisión de diseño de C3: qué cliente o qué grupo se corrige, no sólo que falta algo del cliente (Q.3).
+  if ((t.clase === 'sin_cliente' || t.clase === 'sin_cuenta') && t.cliente?.causa) return `${t.cliente.causa} Se corrige en Kepler`;
   if (t.clase !== 'sin_costo' || !t.sin_costo?.length) return CLASE[t.clase].causa;
   const n = t.sin_costo.length;
   return `Kepler no tiene costo estándar ${n === 1 ? 'del producto' : 'de los productos'} ${t.sin_costo.join(', ')} en la ficha de esta sucursal: `
@@ -53,7 +58,9 @@ export const ESTADO: Record<EstadoConversionTicket, { label: string; sev: Severi
 export const EN_CURSO: readonly EstadoConversionTicket[] = ['pendiente', 'escribiendo', 'en_duda', 'apagado'];
 
 /** Lo que no se puede convertir y se revisa en Kepler (la cifra «Para revisar»). */
-export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = ['no_cuadra', 'sin_costo', 'parcial', 'sin_renglones', 'no_efectivo', 'pago_sin_confirmar', 'sin_corte'];
+export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = [
+  'no_cuadra', 'sin_costo', 'parcial', 'sin_renglones', 'no_efectivo', 'pago_sin_confirmar', 'sin_corte', 'sin_cliente', 'sin_cuenta',
+];
 
 /** Cómo se dice cada clase de «Para revisar» al contarla: «2 no cuadran», «6 sin costo estándar». */
 const DICHO_REVISAR: Record<string, [string, string]> = {
@@ -64,6 +71,8 @@ const DICHO_REVISAR: Record<string, [string, string]> = {
   no_efectivo: ['con otro medio de pago', 'con otro medio de pago'],
   pago_sin_confirmar: ['con pago por confirmar', 'con pago por confirmar'],
   sin_corte: ['sin corte confirmado', 'sin corte confirmado'],
+  sin_cliente: ['con cliente sin ficha', 'con cliente sin ficha'],
+  sin_cuenta: ['con grupo sin cuenta', 'con grupo sin cuenta'],
 };
 
 /**
@@ -131,6 +140,8 @@ export interface RenglonDia {
   /** Hubo algo que no se escribió. */
   conRechazo: boolean;
   clases: Set<ClaseTicketSinFactura>;
+  /** `[CSU.46]` De los que se pueden convertir, los de un cliente con nombre. `null` = ninguno. */
+  conNombre: ConteoClaseDto | null;
 }
 
 export function renglonDia(d: DiaSinFacturaDto): RenglonDia {
@@ -150,6 +161,7 @@ export function renglonDia(d: DiaSinFacturaDto): RenglonDia {
     convertible: n('convertible') ? (d.por_clase.convertible as ConteoClaseDto) : null,
     noSe: noSe.join(' · '), conversion: conv.join(' · '), enCurso: curso > 0, conRechazo: c('rechazado') > 0,
     clases: new Set((Object.keys(d.por_clase) as ClaseTicketSinFactura[]).filter((k) => n(k) > 0)),
+    conNombre: d.con_nombre?.tickets ? d.con_nombre : null,
   };
 }
 
@@ -168,8 +180,40 @@ export function cumpleFiltro(r: RenglonDia, f: FiltroDias): boolean {
   return PARA_REVISAR.some((c) => r.clases.has(c));
 }
 
-/** Lo que puede hacer la Suite en esa sucursal, en una frase para la gente. Los motivos técnicos van aparte. */
-export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: string, nombre: string, nombreV1: string): {
+/**
+ * Lo que puede hacer la Suite en esa sucursal, en una frase para la gente. Los motivos técnicos van aparte. `[CSU.46]` Con
+ * `conNombre` (la sucursal tiene el interruptor de tickets con nombre), una frase más con su escritura, que es aparte (D3).
+ */
+export function estadoDeLaEscritura(c: ConfiguracionConversionDto, sucursal: string, nombre: string, nombreV1: string,
+  conNombre: ConfiguracionConversionDto | null = null): {
+  tono: 'info' | 'aviso'; texto: string; tecnico: string[];
+} {
+  const base = escrituraDeContado(c, sucursal, nombre, nombreV1);
+  if (!conNombre?.habilitada || !c.sucursales_v1.includes(sucursal)) return base;
+  // Revisión de diseño de C3: los motivos del interruptor de los de nombre no se suman a «Para Sistemas» (nombraban la
+  // sucursal por su número y repetían los de contado); la frase ya dice qué escritura espera.
+  if (conNombre.encendida) {
+    const tope = conNombre.tope_dia === null ? ''
+      : `, con su propio tope: hasta ${plural(conNombre.tope_dia, 'factura', 'facturas')} al día, hoy van ${conNombre.escritas_hoy.toLocaleString('es-MX')}`;
+    // Con la de contado apagada, su frase («la Suite todavía no escribe en Kepler») negaría la de los de nombre; y el
+    // vocabulario pide el estado, no «la Suite todavía no…».
+    if (!c.encendida) {
+      return {
+        ...base,
+        texto: `La escritura en Kepler de los tickets de contado de ${nombre} está apagada: lo confirmado queda en cola hasta que se habilite. `
+          + `Los de un cliente con nombre sí se escriben${tope}.`,
+      };
+    }
+    return { ...base, texto: `${base.texto} Los tickets de un cliente con nombre también se escriben${tope}.` };
+  }
+  if (!c.encendida) return base;
+  return {
+    tono: 'aviso', tecnico: base.tecnico,
+    texto: `${base.texto} Los tickets de un cliente con nombre se validan y quedan en cola hasta que se habilite su escritura.`,
+  };
+}
+
+function escrituraDeContado(c: ConfiguracionConversionDto, sucursal: string, nombre: string, nombreV1: string): {
   tono: 'info' | 'aviso'; texto: string; tecnico: string[];
 } {
   if (!c.sucursales_v1.includes(sucursal)) {
@@ -206,19 +250,103 @@ export function avanceDeLaConversion(
     enCola ? `${enCola.toLocaleString('es-MX')} en cola` : '',
     n('rechazado') ? plural(n('rechazado'), 'no se escribió', 'no se escribieron') : '',
   ].filter(Boolean);
-  let espera = '';
-  if (enCola && !c.encendida) espera = ' Lo que está en cola espera a que se habilite la escritura en Kepler.';
-  else if (enCola && c.tope_dia !== null && c.escritas_hoy >= c.tope_dia) {
-    espera = ` Hoy ya se escribió el tope de ${plural(c.tope_dia, 'factura', 'facturas')} al día: lo que está en cola sigue mañana.`;
-  }
-  return `En la conversión: ${partes.join(' · ')}.${espera}`;
+  const espera = esperaDeLaCola(enCola, c);
+  return `En la conversión: ${partes.join(' · ')}.${espera ? ` ${espera}` : ''}`;
 }
 
-/** Qué es cada cuenta de la póliza: la base del importe, no el nombre contable (ése vive en Kepler). */
-export function queEsLaCuenta(a: AsientoPolizaDto): string {
+/** Por qué espera lo que está en cola, con la escritura que le toca; `''` si nada lo detiene. */
+function esperaDeLaCola(enCola: number, c: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia' | 'escritas_hoy'>): string {
+  if (enCola && !c.encendida) return 'Lo que está en cola espera a que se habilite la escritura en Kepler.';
+  if (enCola && c.tope_dia !== null && c.escritas_hoy >= c.tope_dia) {
+    return `Hoy ya se escribió el tope de ${plural(c.tope_dia, 'factura', 'facturas')} al día: lo que está en cola sigue mañana.`;
+  }
+  return '';
+}
+
+/**
+ * `[CSU.46]` Por qué espera lo que está en cola de un cliente con nombre. Su tope nace en 1 (D3): «sigue mañana» sería falso
+ * con cinco en cola (revisión de diseño de C3), así que se dice el ritmo, en el orden en que la pasada los toma.
+ */
+function esperaDeLaColaConNombre(enCola: number, c: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia' | 'escritas_hoy'>): string {
+  if (!enCola) return '';
+  if (!c.encendida) return 'Lo que está en cola espera a que se habilite su escritura en Kepler.';
+  if (c.tope_dia === null) return '';
+  const caben = Math.max(0, c.tope_dia - c.escritas_hoy);
+  if (enCola <= caben) return '';
+  const ritmo = `Sale a ${plural(c.tope_dia, 'factura', 'facturas')} por día, del ticket más viejo al más nuevo`;
+  if (caben) return `${ritmo}: hoy ${caben === 1 ? 'cabe 1 más' : `caben ${caben.toLocaleString('es-MX')} más`}.`;
+  return `${ritmo}: ${c.tope_dia === 1 ? 'la de hoy ya salió' : 'las de hoy ya salieron'}.`;
+}
+
+/**
+ * `[CSU.46]` El avance del día con los dos tipos de ticket: cada uno espera por su propia escritura (D3), así que el porqué
+ * se dice por tipo. Sin tickets con nombre en cola es, letra por letra, el de siempre.
+ */
+export function avanceDelDia(
+  d: Pick<DiaTicketsSinFacturaDto, 'tickets' | 'ya_convertidos' | 'configuracion' | 'configuracion_con_nombre'>,
+): string | null {
+  const filas = [
+    ...d.tickets.map((t) => ({ c: t.conversion, conNombre: !!t.cliente })),
+    ...d.ya_convertidos.map((x) => ({ c: x.conversion, conNombre: !!x.cliente })),
+  ];
+  const estados = filas.flatMap((x) => (x.c ? [x.c.estado] : []));
+  const enCola = (conNombre: boolean) => filas.filter((x) => x.c && x.conNombre === conNombre && EN_CURSO.includes(x.c.estado)).length;
+  const cn = d.configuracion_con_nombre;
+  if (!cn?.habilitada || !enCola(true)) return avanceDeLaConversion(estados, d.configuracion);
+  // Sólo el conteo: el porqué va por tipo.
+  const linea = avanceDeLaConversion(estados, { encendida: true, tope_dia: null, escritas_hoy: 0 }) as string;
+  const contado = esperaDeLaCola(enCola(false), d.configuracion);
+  const conNombre = esperaDeLaColaConNombre(enCola(true), cn);
+  return [linea, contado ? `De contado: ${minuscula(contado)}` : '', conNombre ? `De un cliente con nombre: ${minuscula(conNombre)}` : '']
+    .filter(Boolean).join(' ');
+}
+
+const minuscula = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/**
+ * `[CSU.46]` La nota del ticket en la conversión. La que se guarda al confirmar dice «lo escribe la siguiente pasada», y es
+ * falsa si la escritura de su tipo está apagada o ya llegó a su tope de hoy (revisión de diseño de C3): lo que espera se
+ * dice con la escritura que le toca (la de un cliente con nombre o la de contado), con quién lo confirmó. El reintento de
+ * algo pasajero conserva su motivo; lo escrito no lleva nota (su folio ya lo dice); lo demás, la nota guardada.
+ */
+export function notaDeLaConversion(
+  t: Pick<TicketSinFacturaDto, 'conversion' | 'cliente'>,
+  d: Pick<DiaTicketsSinFacturaDto, 'configuracion' | 'configuracion_con_nombre'>,
+): string | null {
+  const c = t.conversion;
+  if (!c || c.estado === 'escrito') return null;
+  if ((c.estado !== 'pendiente' && c.estado !== 'apagado') || c.requiere_confirmar_corte) return c.nota;
+  const conf = t.cliente ? d.configuracion_con_nombre ?? null : d.configuracion;
+  const quien = c.confirmado_por ? `Confirmó ${c.confirmado_por}. ` : '';
+  const cuando = (s: string) => `${quien}${s}`;
+  if (!conf?.encendida) return cuando('Espera a que se habilite su escritura en Kepler.');
+  if (conf.tope_dia !== null && conf.escritas_hoy >= conf.tope_dia) {
+    return cuando(`Hoy ya se escribió el tope de ${plural(conf.tope_dia, 'factura', 'facturas')} al día: sale en otro día, del ticket más viejo al más nuevo.`);
+  }
+  if (c.estado === 'pendiente' && c.intentos > 0) return c.nota;
+  return cuando('La Suite lo escribe en su siguiente revisión de la cola (a lo más una hora).');
+}
+
+/**
+ * `[CSU.46]` Las cuentas de venta que en este día sólo usan los tickets de un cliente con nombre (la de su grupo, D4). Las
+ * que comparten con los de contado no entran: ahí la venta es de los dos.
+ */
+export function cuentasSoloConNombre(tickets: readonly Pick<TicketSinFacturaDto, 'cliente' | 'simulacion'>[]): Set<string> {
+  const ventas = (conCliente: boolean) => new Set(tickets.filter((t) => !!t.cliente === conCliente)
+    .flatMap((t) => (t.simulacion?.asientos ?? []).filter((a) => a.cargo_abono === 'A' && a.cuenta.startsWith('401')).map((a) => a.cuenta)));
+  const contado = ventas(false);
+  return new Set([...ventas(true)].filter((c) => !contado.has(c)));
+}
+
+/**
+ * Qué es cada cuenta de la póliza: la base del importe, no el nombre contable (ése vive en Kepler). `[CSU.46]` La venta que
+ * va a la cuenta del grupo de un cliente con nombre lo dice (con dos renglones de venta, decían lo mismo).
+ */
+export function queEsLaCuenta(a: AsientoPolizaDto, soloConNombre: ReadonlySet<string> = new Set()): string {
   if (a.cargo_abono === 'C') return 'El total de los tickets, con impuestos';
   if (a.cuenta.startsWith('205-001')) return 'El IVA';
   if (a.cuenta.startsWith('205-002')) return 'El IEPS';
+  if (soloConNombre.has(a.cuenta)) return 'La venta de los tickets con nombre, sin impuestos (la cuenta de su grupo)';
   if (a.cuenta.startsWith('401')) return 'La venta, sin impuestos';
   return 'Abono';
 }
@@ -283,11 +411,31 @@ export function puedeConvertirSeleccion(v: ValidacionSeleccionSinFacturaDto | nu
   return !!v && vigente && v.ok && v.listos.tickets > 0;
 }
 
-/** `[CSU.43]` La pregunta de convertir: la de confirmar, más los marcados que no pasaron y no se mandan. */
-export function textoDeConvertir(d: { fecha: string; nombre: string; mes_contable: string; tabla_poliza: string; mes_pasado: boolean },
+/**
+ * `[CSU.46]` Lo que pasa con las facturas de un cliente con nombre, en una frase (revisión de diseño de C3: confirmar y la
+ * respuesta del día no lo decían). `''` si no hay.
+ */
+function fraseDeLosConNombre(n: number, cn: Pick<ConfiguracionConversionDto, 'encendida'> | null | undefined): string {
+  if (!n) return '';
+  const espera = !cn?.encendida;
+  return n === 1
+    ? `La de un cliente con nombre sale a su nombre${espera ? ' y queda en cola hasta que se habilite su escritura' : ''}.`
+    : `Las de un cliente con nombre salen a su nombre${espera ? ' y quedan en cola hasta que se habilite su escritura' : ''}.`;
+}
+
+/**
+ * `[CSU.43]` La pregunta de convertir: la de confirmar, más los marcados que no pasaron y no se mandan. `[CSU.46]` Con los
+ * tickets del día, también cuántos de los listos van a nombre de un cliente y qué pasa con ellos.
+ */
+export function textoDeConvertir(d: { fecha: string; nombre: string; mes_contable: string; tabla_poliza: string; mes_pasado: boolean;
+  tickets?: readonly Pick<TicketSinFacturaDto, 'documento' | 'cliente'>[]; configuracion_con_nombre?: ConfiguracionConversionDto },
   v: ValidacionHecha, dmy: (f: string) => string): string {
   const no = v.tickets.filter((t) => !t.listo).length;
+  const conCliente = new Set((d.tickets ?? []).filter((t) => t.cliente).map((t) => t.documento));
+  const conNombre = v.tickets.filter((t) => t.listo && conCliente.has(t.documento)).length;
+  const frase = fraseDeLosConNombre(conNombre, d.configuracion_con_nombre);
   return textoDeConfirmar(d, v.listos.tickets, v.listos.importe, dmy)
+    + (frase ? ` De ellos, ${plural(conNombre, 'va', 'van')} a nombre de un cliente. ${frase}` : '')
     + (no ? ` ${plural(no, 'marcado no pasó la validación y no se manda', 'marcados no pasaron la validación y no se mandan')}.` : '');
 }
 
@@ -303,7 +451,9 @@ export function ordenarTickets(ts: TicketSinFacturaDto[]): TicketSinFacturaDto[]
  * La respuesta de un día (Q.1), sin afirmar de más (revisión de CSU.42): cuánto se puede convertir; qué ya está en la
  * conversión; qué no se escribiría (la simulación lo rechazó, con su motivo); y fuera de la v1, que ahí no se convierte.
  */
-export function respuestaDelDia(d: Pick<DiaTicketsSinFacturaDto, 'tickets' | 'por_encolar' | 'mes_contable' | 'nombre' | 'sucursal' | 'configuracion'>): string {
+export function respuestaDelDia(
+  d: Pick<DiaTicketsSinFacturaDto, 'tickets' | 'por_encolar' | 'mes_contable' | 'nombre' | 'sucursal' | 'configuracion' | 'configuracion_con_nombre'>,
+): string {
   const conv = d.tickets.filter((t) => t.clase === 'convertible');
   const no = d.tickets.length - conv.length;
   const noTxt = no ? ` ${plural(no, 'ticket no se puede convertir', 'tickets no se pueden convertir')}: cada uno dice por qué.` : '';
@@ -320,8 +470,12 @@ export function respuestaDelDia(d: Pick<DiaTicketsSinFacturaDto, 'tickets' | 'po
     noSeEscribirian ? `${plural(noSeEscribirian, 'no se escribiría', 'no se escribirían')} (cada uno dice por qué)` : '',
   ].filter(Boolean);
   if (d.por_encolar.tickets) {
-    return `Se pueden convertir ${plural(d.por_encolar.tickets, 'ticket', 'tickets')} por ${money(d.por_encolar.importe)} con impuestos: `
+    // [CSU.46] Cuántos de ellos van a nombre de un cliente (la misma condición con que se marcan).
+    const conNombre = d.tickets.filter((t) => t.cliente && seleccionable(t)).length;
+    return `Se pueden convertir ${plural(d.por_encolar.tickets, 'ticket', 'tickets')}`
+      + `${conNombre ? ` (${conNombre.toLocaleString('es-MX')} a nombre de un cliente)` : ''} por ${money(d.por_encolar.importe)} con impuestos: `
       + `una factura no fiscal por ticket, con la fecha del ticket, y su póliza en ${mesLargo(d.mes_contable)}.`
+      + `${conNombre ? ` ${fraseDeLosConNombre(conNombre, d.configuracion_con_nombre)}` : ''}`
       + `${otros.length ? ` Además: ${otros.join('; ')}.` : ''}${noTxt}`;
   }
   if (otros.length) return `Nada por convertir: ${otros.join('; ')}.${noTxt}`;
@@ -335,5 +489,8 @@ export function camposBuscablesDeTicket(t: TicketSinFacturaDto): string[] {
     CLASE[t.clase].label, t.conversion ? ESTADO[t.conversion.estado].label : '', t.conversion?.folio ? `UD1201-${t.conversion.folio}` : '',
     // [CSU.35c] Quien corrige la ficha llega con la clave del producto.
     ...(t.sin_costo ?? []),
+    // [CSU.46] La cajera llega con el nombre del cliente, su clave o su RFC; y «cliente» trae a todos los de nombre (lo que
+    // dice la tira del día, «a nombre de un cliente», y la búsqueda lo ofrece).
+    ...(t.cliente ? ['con nombre', 'a nombre de un cliente', t.cliente.clave, t.cliente.nombre ?? '', t.cliente.rfc ?? ''] : []),
   ];
 }

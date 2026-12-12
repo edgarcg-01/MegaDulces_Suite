@@ -1,5 +1,5 @@
 import {
-  derivarSemanaDeAhorro, sabadoDeLaSemana, aCentavos, llaveDeAsiento,
+  derivarSemanaDeAhorro, sabadoDeLaSemana, aCentavos,
   CONCEPTO_AHORRO, CONCEPTO_PRESTAMO, type RenglonDeRecibo,
 } from './semana-de-ahorro';
 
@@ -200,14 +200,5 @@ describe('derivarSemanaDeAhorro — lo que DETIENE la semana', () => {
     // …y aun así devuelve los 10 limpios, para que la pantalla muestre las dos cosas.
     expect(d.asientos).toHaveLength(10);
     expect(d.conflictos).toHaveLength(1);
-  });
-});
-
-describe('llaveDeAsiento', () => {
-  it('es estable y distingue persona, semana y concepto', () => {
-    const a = { employeeCode: '0123', semana: '2026-06-13', concepto: CONCEPTO_AHORRO } as const;
-    expect(llaveDeAsiento(a)).toBe('CAH:0123:2026-06-13:056');
-    expect(llaveDeAsiento({ ...a, concepto: CONCEPTO_PRESTAMO })).not.toBe(llaveDeAsiento(a));
-    expect(llaveDeAsiento({ ...a, semana: '2026-06-20' })).not.toBe(llaveDeAsiento(a));
   });
 });

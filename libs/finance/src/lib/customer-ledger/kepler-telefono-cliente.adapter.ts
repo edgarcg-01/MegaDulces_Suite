@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
-import { urlDelConcentrador, urlDeServidor, type Env, type Resolucion } from '@megadulces/platform-core';
+import { escribirCasillasEnBase, urlDelConcentrador, urlDeServidor, type Env, type Resolucion } from '@megadulces/platform-core';
 
 /**
  * `[CXC.48]` C2 — **El teléfono del cliente, escrito en Kepler en cada base donde está su clave** (Edgar, 2026-11-20).
@@ -66,17 +66,19 @@ export function urlDeServidorTelefono(servidor: string, env: Env): Resolucion<st
  * Exportada para probarla con un cliente falso (el SQL es el real).
  */
 export async function escribirTelefonoEnBase(c: ClienteSql, servidor: string, clave: string, telefono: string): Promise<ResultadoServidorTelefono> {
-  const fila = (await c.query(`SELECT c7 FROM md.kdud WHERE btrim(c2) = $1 FOR UPDATE`, [clave])).rows[0];
-  if (!fila) return { servidor, estado: 'no_esta', anterior: null, motivo: null };
-  const anterior = fila['c7'] == null ? '' : String(fila['c7']).trim();
-  if (anterior.replace(/\D/g, '') === telefono) return { servidor, estado: 'ya_estaba', anterior, motivo: null };
-  await c.query(`UPDATE md.kdud SET c7 = $2 WHERE btrim(c2) = $1`, [clave, telefono]);
-  await c.query(
-    `INSERT INTO md.kdlogmov (c1, c2, c3, c4, c5, c6, c7, c8, c9)
-     VALUES ($1, (now() AT TIME ZONE 'America/Mexico_City')::date, to_char(now() AT TIME ZONE 'America/Mexico_City', 'HH24:MI:SS'),
-             $1, '7', $2, $3, 'kdud', $4)`,
-    [CAPTURISTA_SUITE, telefono, anterior, `'${clave}'`]);
-  return { servidor, estado: 'escrita', anterior, motivo: null };
+  // [ALC.7.1] El SQL ya no vive aquí: es el primitivo único de `platform-core`, que escribe casilla
+  // por casilla y deja su renglón en `kdlogmov`. Lo propio del teléfono es UNA cosa, y se pasa:
+  // comparar por DÍGITOS, para que «(351) 111-1111» y «3511111111» no se reescriban entre sí.
+  const porDigitos = (a: string, b: string) => a.replace(/\D/g, '') === b.replace(/\D/g, '');
+  const r = await escribirCasillasEnBase(c, servidor, clave, [{ columna: 'c7', valor: telefono }], porDigitos);
+  if (r.estado === 'no_esta') return { servidor, estado: 'no_esta', anterior: null, motivo: null };
+  const casilla = r.casillas[0];
+  return {
+    servidor,
+    estado: casilla.estado === 'ya_estaba' ? 'ya_estaba' : 'escrita',
+    anterior: casilla.anterior,
+    motivo: null,
+  };
 }
 
 @Injectable()

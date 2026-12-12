@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, forkJoin, map, of, shareReplay } from 'rxjs';
 import {
-  ComercialService, SalesByRouteDashboard, SalesByRouteDashboardScope, SalesByRouteOption, SalesByRouteTops,
+  ComercialService, CostOrigin, SalesByRouteDashboard, SalesByRouteDashboardScope, SalesByRouteOption, SalesByRouteTops,
 } from '../../comercial/comercial.service';
 
 type Channel = 'rd' | 'vecinal';
@@ -27,6 +27,8 @@ export type DetalleRouteRow = SalesByRouteDashboard['by_route'][number] & {
   basket: number | null;
   margin: number | null;
   margin_pct: number | null;
+  /** [AUD-DAT.43] Qué parte de la venta de la ruta tiene costo: el universo de su margen. */
+  cost_coverage_pct: number | null;
   share_pct: number | null;
 };
 
@@ -39,6 +41,8 @@ export interface DetalleSummary {
   margin: number | null;
   margin_pct: number | null;
   cost_coverage_pct: number | null;
+  /** [AUD-DAT.43] De dónde salió el costo de las rutas que lo tienen, en orden fijo. */
+  cost_origins: CostOrigin[];
   share_pct: number | null;
 }
 
@@ -58,6 +62,7 @@ export interface DetalleReport {
 
 const DAY = 86_400_000;
 const CHANNELS = { rd: 'Venta a bordo', vecinal: 'Preventa vecinal' } as const;
+const COST_ORIGIN_ORDER: readonly CostOrigin[] = ['del_dia', 'hoy', 'registrado', 'otro'];
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const rounded = (n: number) => Math.round(n * 100) / 100;
 const ratio = (n: number, d: number) => d > 0 ? n / d : null;
@@ -80,6 +85,7 @@ function covered(range: Range, c: Coverage): boolean {
 
 function summarize(rows: DetalleRouteRow[], total: number): DetalleSummary {
   let revenue = 0, tickets = 0, lines = 0, netWithCost = 0, grossWithCost = 0, cost = 0;
+  const origins = new Set<CostOrigin>();
   for (const row of rows) {
     revenue += row.revenue;
     tickets += row.tickets;
@@ -89,6 +95,7 @@ function summarize(rows: DetalleRouteRow[], total: number): DetalleSummary {
       netWithCost += row.subtotal_with_cost;
       cost += row.cost;
     }
+    for (const o of row.cost_origins ?? []) origins.add(o);
   }
   const margin = netMargin(netWithCost, netWithCost > 0 ? cost : null);
   return {
@@ -96,6 +103,7 @@ function summarize(rows: DetalleRouteRow[], total: number): DetalleSummary {
     avg_ticket: ratio(revenue, tickets), margin,
     margin_pct: margin === null ? null : ratio(margin * 100, netWithCost),
     cost_coverage_pct: ratio(grossWithCost * 100, revenue),
+    cost_origins: COST_ORIGIN_ORDER.filter((o) => origins.has(o)),
     share_pct: ratio(revenue * 100, total),
   };
 }
@@ -135,6 +143,7 @@ export class DetalleHomeService {
           ...r, name: `Ruta ${r.route_no}`, canal: r.channel, canal_label: CHANNELS[r.channel],
           avg_ticket: ratio(r.revenue, r.tickets), basket: ratio(r.lines, r.tickets),
           margin, margin_pct: margin === null ? null : ratio(margin * 100, r.subtotal_with_cost),
+          cost_coverage_pct: ratio(r.revenue_with_cost * 100, r.revenue),
           share_pct: ratio(r.revenue * 100, coverage.revenue),
         };
       });

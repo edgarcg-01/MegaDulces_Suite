@@ -121,15 +121,39 @@ export function fechaCorridaTexto(r: HrRelojEstadoDto): string {
  * (son evidencia, `[RH.15.1]`): lo dice, para que RH no califique esos días como si fueran ciertos, y que se corrija en
  * el equipo. Una línea por reloj con tramos en los últimos 35 días; null si no hay ninguno.
  */
-export function avisoFechaCorrida(relojes: HrRelojEstadoDto[]): { texto: string; vigente: boolean } | null {
+export function avisoFechaCorrida(relojes: HrRelojEstadoDto[]): { texto: string; vigente: boolean; corregida?: boolean } | null {
   const con = relojes.filter((r) => (r.fechaCorrida?.periodos ?? []).length);
   if (!con.length) return null;
   const vigente = con.some((r) => r.fechaCorrida!.periodos.some((p) => p.vigente));
   const partes = con.map((r) => `${r.alias || 'el reloj de este sitio'}: ${r.fechaCorrida!.periodos.map(tramoTexto).join(' y ')}`);
+  // [RH.26.4] Con la corrección encendida en TODOS los relojes del aviso, sus checadas ya cuentan en su día real: ya no
+  // se pide desconfiar de esos días; sólo, mientras siga corrida, que se arregle el equipo.
+  if (con.every((r) => r.correccionFecha?.activa)) {
+    const pide = vigente ? ' Que corrijan la fecha en el reloj.' : '';
+    return { texto: `La fecha del reloj estuvo corrida — ${partes.join(' · ')}. Sus checadas ya cuentan en su día real.${pide}`, vigente, corregida: true };
+  }
   const cola = vigente
     ? 'Las checadas de esos días aparecen en otro día: no las califiques como ciertas y que corrijan la fecha en el reloj.'
     : 'Las checadas de esos días aparecen en otro día: no las califiques como ciertas.';
   return { texto: `La fecha del reloj está corrida — ${partes.join(' · ')}. ${cola}`, vigente };
+}
+
+/**
+ * `[RH.26.4]` El chip del reloj con la corrección de fecha encendida: cuántas checadas se leen hoy en su día real.
+ * Vacío si no está encendida (o la API no lo manda).
+ */
+export function correccionFechaTexto(r: HrRelojEstadoDto): string {
+  const c = r.correccionFecha;
+  if (!c?.activa) return '';
+  const n = c.tramos.reduce((s, t) => s + t.checadas, 0);
+  return n ? `fecha corregida: ${n.toLocaleString('es-MX')} checadas` : 'fecha corregida';
+}
+
+/** `[RH.26.4]` Un tramo corregido, para el panel del reloj: «+2 días · 365 checadas del 25 nov al 8 dic». */
+export function tramoCorregidoTexto(t: { dias: number; checadas: number; desde: string; hasta: string }): string {
+  const dias = `${t.dias > 0 ? '+' : '−'}${Math.abs(t.dias)} día${Math.abs(t.dias) === 1 ? '' : 's'}`;
+  const cuando = t.desde === t.hasta ? `el ${diaCorto(t.desde)}` : `del ${diaCorto(t.desde)} al ${diaCorto(t.hasta)}`;
+  return `${dias} · ${t.checadas.toLocaleString('es-MX')} checada${t.checadas === 1 ? '' : 's'} ${cuando}`;
 }
 
 /** Lo que le falta a la base contra lo que el equipo dice tener. Vacío si no se sabe; «completo» si no falta nada. */

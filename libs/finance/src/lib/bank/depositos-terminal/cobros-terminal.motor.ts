@@ -72,6 +72,8 @@ export interface EscritorDeCobroTerminal {
   /** `[CB.103.5]` El cancelador del duplicado de la tienda, con su interruptor por sucursal. */
   configuracionCancelador?(sucursal: string): { encendida: boolean; motivos: string[] };
   cancelarDuplicadoDeTienda?(e: CancelacionDuplicado): Promise<ResultadoCancelacionKepler>;
+  /** `[CB.102.3]` La regla de calendario del detector, con su interruptor por sucursal (apagada si falta). */
+  configuracionCalendario?(sucursal: string): { encendida: boolean; motivos: string[] };
   /** `[CB.103.7]` El reasignador del corte cobrado de más, con su interruptor por sucursal. */
   configuracionReasignador?(sucursal: string): { encendida: boolean; motivos: string[] };
   reasignarCorteDeMas?(e: ReasignacionCorte): Promise<ResultadoReasignacionKepler>;
@@ -107,6 +109,13 @@ export interface ResultadoPasadaCobrosTerminal {
   cortes_cobrados_de_mas: string[];
   /** `[CB.103.7]` Los que la Suite corrigió en esta pasada, en llano (ya no van en `cortes_cobrados_de_mas`). */
   cortes_corregidos: string[];
+}
+
+/** `[CB.102.3]` Las sucursales de los hechos con la regla de calendario encendida. */
+export function sucursalesConCalendario(dep: Pick<DependenciasPasada, 'escritor'>, h: HechosDepositosTerminal): Set<string> {
+  const out = new Set<string>();
+  for (const { sucursal } of h.terminales.values()) if (dep.escritor.configuracionCalendario?.(sucursal).encendida) out.add(sucursal);
+  return out;
 }
 
 /** `[CB.103.7]` La bitácora de las correcciones (`20261209152412_cb1037_bitacora_reasignacion_cortes`). */
@@ -307,7 +316,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   if (!encendidas.size) return r;
 
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
-  const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }));
+  const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }, sucursalesConCalendario(dep, h)));
   const movimientoDe = new Map(h.depositos.map((d) => [d.id, d.movimiento]));
   const sucursalDe = sucursalDelDeposito(h);
   const candidatos = candidatosDeLaPasada(det.cobros, porRenglon, encendidas, desde, ahora()).slice(0, TOPE_POR_PASADA);
@@ -375,7 +384,7 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
   const sucursales = [...new Set([...h.terminales.values()].map((x) => x.sucursal))].sort();
   const configuracion: ConfiguracionCobroTerminalDto[] = sucursales.map((s) => ({ sucursal: s, ...dep.escritor.configuracionTerminal(s) }));
   const encendidas = new Set(configuracion.filter((c) => c.encendida).map((c) => c.sucursal));
-  const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }));
+  const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }, sucursalesConCalendario(dep, h)));
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
   const depositoDe = new Map(h.depositos.map((d) => [d.id, d]));
   // [CB.104] La tarjeta que registró el POS cada día (el arqueo), en centavos para sumar sin flotantes.

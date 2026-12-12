@@ -730,6 +730,27 @@ export interface SalesByRouteDashboardScope {
   route_code?: string;
 }
 
+/**
+ * `[AUD-DAT.43]` De donde salio el costo de un dia de ruta, en palabras de la pantalla:
+ *   `del_dia`    camionetas (push): estandar vigente ESE dia, de `product_cost_history`
+ *   `hoy`        vecinal: estandar de HOY (`kdii.c77`), D3 de la ficha
+ *   `registrado` Wincaja: el costo que trae la venta
+ *   `otro`       un `costo_status` que este mapa no conoce: se declara, no se esconde
+ */
+export type CostOrigin = 'del_dia' | 'hoy' | 'registrado' | 'otro';
+
+const COST_ORIGIN: Record<string, CostOrigin> = {
+  estandar_del_dia: 'del_dia',
+  estandar_kepler_hoy: 'hoy',
+  erp_reexpresado_cada_corrida: 'registrado',
+};
+
+/** `costo_status` de los dias con costo usable → origenes, sin repetir y en orden fijo. */
+export function costOrigins(statuses: readonly string[] | null | undefined): CostOrigin[] {
+  const vistos = new Set((statuses ?? []).map((s) => COST_ORIGIN[s] ?? 'otro'));
+  return (['del_dia', 'hoy', 'registrado', 'otro'] as const).filter((o) => vistos.has(o));
+}
+
 export interface SalesByRouteDashboard {
   /**
    * Serie diaria REAL (una fila por dia del periodo), de `analytics.mv_rd_route_daily_200d`.
@@ -755,18 +776,25 @@ export interface SalesByRouteDashboard {
     lines: number; tickets: number;
     channel: 'rd' | 'vecinal';
     cost: number | null; revenue_with_cost: number; subtotal_with_cost: number;
+    /** `[AUD-DAT.43]` De donde salio el costo de esta ruta (la tarjeta de su canal lo dice). */
+    cost_origins: CostOrigin[];
   }>;
   /**
    * El hueco del COSTO, DECLARADO en vez de rellenado. `revenue_with_cost` es el denominador
-   * honesto: el push de camionetas no trae costo (`costo_status='sin_dato_en_la_fuente'`), asi
-   * que un margen sobre la venta TOTAL estaria dividiendo por un numero que el costo no cubre.
+   * honesto: un margen sobre la venta TOTAL estaria dividiendo por un numero que el costo no
+   * cubre. `[AUD-DAT.43]` Desde el 2026-12-11 el push de camionetas trae el costo estandar DEL
+   * DIA (`estandar_del_dia`); lo que sigue sin costo son los dias `_incompleto` y los anteriores
+   * a la historia de costos (17-oct-2026).
    */
   coverage: {
     revenue: number;
     revenue_with_cost: number;
     cost: number | null;
     subtotal_with_cost: number;
+    /** El costo vecinal es el estandar de HOY: un margen de dias pasados se mueve si Compras edita la ficha. */
     includes_standard_cost: boolean;
+    /** `[AUD-DAT.43]` De donde salio el costo de la venta que lo tiene, para que el rotulo lo diga. Vacio = ninguna. */
+    cost_origins: CostOrigin[];
     margin_pct: number | null;
     cost_coverage_pct: number;
     /** Hasta cuando alcanza la matvista, para que la frescura viaje con el dato (ADR-056). */
@@ -7848,6 +7876,10 @@ export class CommercialAnalyticsService {
    * la fuente lo declara (`costo_status='sin_dato_en_la_fuente'`). Por eso aca el margen NO se
    * publica sobre la venta total: viaja con `revenue_with_cost` y su cobertura.
    *
+   * `[AUD-DAT.43]` (2026-12-11) El push ya trae el costo estandar del dia (migracion
+   * `20261211012154`): en los ultimos 30 dias la cobertura pasa del 16.7 % a ~80 %. Lo que falta
+   * son los dias vecinales `_incompleto` (R2). `cost_origins` le dice al rotulo de donde salio.
+   *
    * De donde sale cada cosa:
    *   - serie diaria -> `analytics.mv_rd_route_daily_200d` (ya materializada, refresco cada
    *     30 min, y declara la procedencia de cada numero: `subtotal_origen`, `venta_origen`,
@@ -7889,7 +7921,8 @@ export class CommercialAnalyticsService {
                 round(sum(costo) FILTER (WHERE usable_cost), 2)::float AS cost,
                 round(COALESCE(sum(venta) FILTER (WHERE usable_cost), 0), 2)::float AS revenue_with_cost,
                 round(COALESCE(sum(subtotal) FILTER (WHERE usable_cost), 0), 2)::float AS subtotal_with_cost,
-                COALESCE(bool_or(costo_status = 'estandar_kepler_hoy') FILTER (WHERE usable_cost), false) AS includes_standard_cost
+                COALESCE(bool_or(costo_status = 'estandar_kepler_hoy') FILTER (WHERE usable_cost), false) AS includes_standard_cost,
+                COALESCE(array_agg(DISTINCT costo_status ORDER BY costo_status) FILTER (WHERE usable_cost), '{}') AS cost_origins
          FROM scoped GROUP BY GROUPING SETS ((business_date), (route_code, warehouse_code, warehouse_name, channel), ())
        )
        SELECT COALESCE((SELECT json_agg(g ORDER BY date) FROM groups g WHERE level = 1), '[]') AS series,
@@ -7899,13 +7932,16 @@ export class CommercialAnalyticsService {
          FROM observed`,
       [tenantId, tenantId, tenantId, tenantId, from, to, ...scope.bindings],
     )).rows[0]);
-    const totals: { revenue: number; revenue_with_cost: number; subtotal_with_cost: number; cost: number | null; includes_standard_cost: boolean } = result.totals;
+    const totals: { revenue: number; revenue_with_cost: number; subtotal_with_cost: number; cost: number | null; includes_standard_cost: boolean; cost_origins: string[] | null } = result.totals;
     const { revenue, revenue_with_cost, subtotal_with_cost, cost, includes_standard_cost } = totals;
     return {
       series: result.series,
-      by_route: result.by_route,
+      // El SQL entrega los `costo_status` crudos en cada nivel; se traducen igual que los del total.
+      by_route: (result.by_route as Array<Omit<SalesByRouteDashboard['by_route'][number], 'cost_origins'> & { cost_origins: string[] | null }>)
+        .map((r) => ({ ...r, cost_origins: costOrigins(r.cost_origins) })),
       coverage: {
         revenue, revenue_with_cost, subtotal_with_cost, cost, includes_standard_cost,
+        cost_origins: costOrigins(totals.cost_origins),
         margin_pct: cost === null || subtotal_with_cost <= 0 ? null : (subtotal_with_cost - cost) * 100 / subtotal_with_cost,
         cost_coverage_pct: revenue > 0 ? revenue_with_cost * 100 / revenue : 0,
         data_from: result.data_from, data_as_of: result.data_as_of,

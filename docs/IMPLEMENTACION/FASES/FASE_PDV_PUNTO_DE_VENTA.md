@@ -180,7 +180,7 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 | # | Qué | Quién la usa primero | Estado |
 |---|---|---|---|
 | R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | 🔨 en código (abajo) |
-| R0b | El endpoint HTTP `/pos/devices` y `/pos/devices/:id/events` con su clave propia `STORE_POS_*` (PDV.26), repartida | el CI, con el payload de la caja | ⬜ espera a que `permissions.ts` no tenga cambios de otra sesión |
+| R0b | El libro por HTTP (`/api/commercial/pos/devices`): registrar, listar, dar de baja, leer el estado y subir un lote, con dos claves propias repartidas (PDV.26) | el CI, con el payload de la caja | 🔨 en código (0.6b) |
 | R1 | La caja de práctica guarda de verdad en su base local (IndexedDB persistente) y sube directo a la central | Edgar, en una caja de prueba | ⬜ |
 | R2 | El nodo en el servidor de Kepler (Postgres propio) y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ antes: medir los 9 servidores, acceso de administrador y aviso al proveedor (DD) |
 | R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
@@ -223,13 +223,48 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
     antes sin red, se aceptaban llaves desconocidas y objetos que no son JSON, y volver a registrar una caja dada de baja
     callaba.
 - **Deuda con nombre:**
-  - **(R0b/R1) La huella no lleva llave.** Quien conozca el `device_id` puede rehacerla, y junto a un hueco gana el
-    primero que llega. Lo cierra la autenticación por caja (HMAC o firma) antes de cobrar en real; hoy no hay endpoint.
+  - **(R1) La huella no lleva llave.** Desde R0b, rehacerla exige además una sesión con `STORE_POS_LIBRO_SUBIR` y
+    alcance de escritura en la sucursal de la caja; dentro de esa sucursal, quien conozca el `device_id` y un hueco
+    todavía gana el primero que llega. Lo cierra la firma por caja (llave generada en la caja al registrarse, la central
+    guarda la pública) antes de cobrar en real.
   - **(R1) La caja borra sólo lo confirmado.** Un evento se borra si su resultado fue `nuevo` o `duplicado` y está bajo
     la marca; la marca sola no basta (regla 4 del protocolo).
   - **(R1) Un `base_rechazo` permanente dejaría un hueco.** Con la validación estricta ya no se conoce ningún caso; si
     aparece, hace falta un evento terminal que la marca pueda saltar.
   - La marca recorre los eventos de la caja (O(n)); si se mide lento, se guarda en `pos_devices`.
+
+### 0.6b Lo que entregó R0b (2026-12-12)
+
+- **Endpoints** en `libs/commercial/src/lib/commercial-pos/pos-caja.controller.ts`, bajo `/api/commercial/pos/devices`:
+
+  | Acto | Ruta | Llave |
+  |---|---|---|
+  | Registrar una caja | `POST /` | `STORE_POS_CAJA_REGISTRAR` |
+  | Las cajas de una sucursal, con lo subido | `GET /?warehouse_code=` | cualquiera de las dos |
+  | Dar de baja (definitiva, con motivo) | `POST /:id/retire` | `STORE_POS_CAJA_REGISTRAR` |
+  | Hasta dónde llegó (marca y huecos) | `GET /:id/state` | cualquiera de las dos |
+  | Subir un lote | `POST /:id/events` | `STORE_POS_LIBRO_SUBIR` |
+
+- **El alcance se verifica antes de tocar el libro**, con la sucursal GUARDADA de la caja, no la del cuerpo. Quien
+  registra, da de baja o sube sale de la sesión.
+- **Cambiar el nombre de una caja no existe, a propósito**: `app_runtime` sólo puede tocar las columnas de la baja; una
+  caja mal nombrada se da de baja y se registra otra.
+- **Reparto** (migración `20261212110910_pdv_r0b_reparto_llaves_de_la_caja`), medido en prod el 2026-12-12 antes de
+  escribirla: `LIBRO_SUBIR` a cajero, auxiliar_tienda, piso_tienda, encargado_tienda y superadmin (los mismos que hoy
+  capturan el arqueo); `CAJA_REGISTRAR` a encargado_tienda y superadmin. Imprime cuántas personas alcanzan cada llave
+  por las tres vías y frena si hay gente en esos roles y nadie la alcanza.
+- **Pruebas:** `pos-caja.llaves.spec.ts` (13: la llave de cada acto y el orden alcance → libro; quitar la verificación
+  del alcance al subir deja 2 en rojo) y `pos-caja.it.spec.ts` (7 casos contra base real: baja, lista, sucursal y que la
+  app no reescriba una caja; en local se saltan).
+- ⛔ **Defecto de R0 hallado por su prueba en el CI y medido en prod (2026-12-12):** el esquema `commercial` da a
+  `app_runtime` UPDATE y DELETE por omisión (`ALTER DEFAULT PRIVILEGES` de `20260526100001`), así que las dos tablas
+  nacieron editables por la app. El libro seguía inmutable por el disparador, pero la app podía cambiar la sucursal de
+  una caja, que es justo lo que el endpoint usa para el alcance. Lo cierra `20261212111808_pdv_r0b_el_libro_de_la_caja_no_se_edita_desde_la_app`
+  (REVOKE y el control dentro de la migración). La de R0 se aplicó antes en prod (lote 1429) para destrabar el
+  despliegue: las tablas están vacías y ningún código desplegado escribe en ellas.
+- ⚠️ El tope de cuerpo JSON de la API es 2 MB: un lote de 500 eventos cabe si cada uno pesa menos de ~4 KB. La caja (R1)
+  parte el lote también por bytes.
+- ⬜ La matriz de accesos se regenera después de aplicar la migración en prod (lee `role_permissions` de prod).
 
 ---
 
@@ -414,7 +449,7 @@ El núcleo (catálogo local, cola, cobro, corte) vive en `libs/` para que Venta 
 | PDV.23 | `POST /pos/approvals` + aviso al celular por el WebSocket `/store` | ⬜ | sí | Vencida o de otra sucursal → rechazada |
 | PDV.24 | Envío a Kepler según D1, ticket por ticket, y conciliador contra el ODS al centavo, con alarma por evento (no nocturno) | ⬜ | sí (Kepler) | En el entorno que fije D1 |
 | PDV.25 | Consulta, reimpresión «COPIA» y cancelación, reusando la búsqueda TK | ⬜ | sí | Toda reimpresión queda en bitácora |
-| PDV.26 | Claves `STORE_POS_*` en `libs/contracts` y **repartidas** en prod a cajero, auxiliar y encargado | ⬜ | sí (permisos) | Verificado leyendo prod |
+| PDV.26 | Claves `STORE_POS_CAJA_REGISTRAR` (encargada) y `STORE_POS_LIBRO_SUBIR` (quien opera la caja) en `libs/contracts`, **repartidas** por la migración `20261212110910` | 🔨 | sí (permisos) | Verificado leyendo prod después de aplicarla |
 
 **Compuerta G1:** todos los endpoints que escriben ejercidos en el CI; el envío a Kepler probado en el
 entorno de D1.

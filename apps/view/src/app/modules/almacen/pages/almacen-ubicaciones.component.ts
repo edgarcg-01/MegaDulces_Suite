@@ -91,11 +91,19 @@ interface UbicacionFila extends WarehouseBin {
  * ⛔ Y si el conteo por código todavía no llegó (`medido: false`), no se publica un cero: «ninguna
  * tiene producto» y «todavía no sé qué tienen» se leen igual y significan lo contrario — el mismo
  * defecto que ADR-056 nombra. `productosDe()` ya devuelve `null` en ese caso; esto lo respeta.
+ *
+ * ⛔⛔ `[UB.RF.20]` **LAS DADAS DE BAJA NO SON LUGAR LIBRE, Y ESTABAN DENTRO DEL DENOMINADOR.**
+ * Medido en prod el 2026-12-11, La Piedad Abastos: la pantalla decía «Sin nada asignado: **40**»
+ * sobre 394 ubicaciones, y de esas 40 **24 estaban dadas de baja** — el pasillo TF entero, que
+ * Edgar mandó eliminar el 2026-12-07 y que el servidor devuelve con su motivo escrito. Lugares
+ * vivos sin producto: **16**. La cifra ofrecía dos veces y media el trabajo que existe, y lo
+ * ofrecía justo a quien abre esta pantalla para repartir producto nuevo. Las de baja van en su
+ * propia cifra: contar dos universos en uno es lo que la ley 12 llama un rótulo que miente.
  */
-export function resumenDeContenido(ubicaciones: number, conProducto: number, medido: boolean): MetricStripItem[] {
+export function resumenDeContenido(activas: number, conProducto: number, medido: boolean, deBaja = 0): MetricStripItem[] {
   if (!medido) {
     return [
-      { label: 'Ubicaciones', value: ubicaciones, sub: 'en este almacén' },
+      { label: 'Ubicaciones', value: activas, sub: deBaja ? `activas, y ${deBaja} dadas de baja` : 'en este almacén' },
       {
         label: 'Qué tienen dentro',
         value: 'sin medir',
@@ -105,16 +113,21 @@ export function resumenDeContenido(ubicaciones: number, conProducto: number, med
       },
     ];
   }
-  const sinNada = Math.max(0, ubicaciones - conProducto);
-  return [
-    { label: 'Con producto asignado', value: conProducto, sub: `de ${ubicaciones} ubicaciones` },
+  const sinNada = Math.max(0, activas - conProducto);
+  const items: MetricStripItem[] = [
+    { label: 'Con producto asignado', value: conProducto, sub: `de ${activas} ubicaciones activas`, drill: 'con', drillLabel: 'Ver sólo las que tienen producto' },
     {
       label: 'Sin nada asignado',
       value: sinNada,
       tone: sinNada > conProducto ? 'warn' : undefined,
-      sub: 'nadie les asignó un producto',
+      sub: 'activas, y nadie les asignó un producto',
+      drill: 'sin',
+      drillLabel: 'Ver sólo las que no tienen nada asignado',
     },
   ];
+  // [UB.RF.20] Las de baja se dicen aparte, nunca sumadas: no son lugar donde poner nada.
+  if (deBaja > 0) items.push({ label: 'Dadas de baja', value: deBaja, sub: 'no se pueden usar', drill: 'baja', drillLabel: 'Ver sólo las dadas de baja' });
+  return items;
 }
 
 @Component({
@@ -147,7 +160,8 @@ export function resumenDeContenido(ubicaciones: number, conProducto: number, med
 
       <!-- [UB.CR.5] Las dos mitades del universo, antes de la lista. La de «sin nada asignado» es
            la que no se veía: arranca filtrada fuera, y en Padre Hidalgo son 466 de 471. -->
-      <app-metric-strip [items]="resumen()" ariaLabel="Qué hay dentro de las ubicaciones" />
+      <app-metric-strip [items]="resumen()" ariaLabel="Qué hay dentro de las ubicaciones"
+        (drill)="verDesdeResumen($event)" />
 
       <!-- ── Escaneá el rack: la pregunta más frecuente de la bodega ──────── -->
       <section class="surf-card ub-scan">
@@ -210,7 +224,9 @@ export function resumenDeContenido(ubicaciones: number, conProducto: number, med
           lugar»: eso va primero y lo demas se dice en palabras, cuando aplica.
         -->
         <p class="ub-resumen">
-          <b>{{ conProducto().length | number }}</b> de {{ ubicacionesReales().length | number }} ubicaciones tienen producto.
+          <!-- [UB.RF.20] El mismo universo que la tira de arriba: activas. Si dijera el total con
+               las bajas adentro, las dos cifras de la misma pantalla se contradirían. -->
+          <b>{{ conProducto().length | number }}</b> de {{ ubicacionesActivas().length | number }} ubicaciones activas tienen producto.
           @if (fueraDelMapa() > 0) { <span class="ub-sub">Y {{ fueraDelMapa() }} {{ fueraDelMapa() === 1 ? 'carreta o lugar de espera' : 'carretas y lugares de espera' }}, fuera del mapa.</span> }
           @if (porUbicarTotal() > 0) { <span class="ub-sub">Hay {{ porUbicarTotal() | number }} unidades recibidas por acomodar — abajo.</span> }
           @if (conMercancia() === 0) { <span class="ub-sub">El acomodo con escaneo todavía no registra mercancía en este almacén: lo que se ve son los lugares, no las existencias.</span> }
@@ -239,9 +255,12 @@ export function resumenDeContenido(ubicaciones: number, conProducto: number, med
             @if (conteoPorCodigo().size) {
               <div class="ub-chips" role="group" aria-label="Qué ubicaciones ver">
                 <button type="button" class="ub-chip" [class.ub-chip-on]="soloConProducto()" [attr.aria-pressed]="soloConProducto()"
-                  (click)="soloConProducto.set(true)">Con producto ({{ conProducto().length }})</button>
-                <button type="button" class="ub-chip" [class.ub-chip-on]="!soloConProducto()" [attr.aria-pressed]="!soloConProducto()"
-                  (click)="soloConProducto.set(false)">Todas ({{ ubicacionesReales().length }})</button>
+                  (click)="verDesdeResumen('con')">Con producto ({{ conProducto().length }})</button>
+                <button type="button" class="ub-chip" [class.ub-chip-on]="soloSinProducto()" [attr.aria-pressed]="soloSinProducto()"
+                  (click)="verDesdeResumen('sin')">Sin nada ({{ sinProducto().length }})</button>
+                <button type="button" class="ub-chip" [class.ub-chip-on]="!soloConProducto() && !soloSinProducto()"
+                  [attr.aria-pressed]="!soloConProducto() && !soloSinProducto()"
+                  (click)="verDesdeResumen('todas')">Todas ({{ ubicacionesReales().length }})</button>
               </div>
             }
             @if (hayTipoViejo()) {
@@ -826,7 +845,15 @@ export class AlmacenUbicacionesComponent implements OnInit {
     const q = this.busqueda();
     const t = this.tipoFiltro();
     const m = this.conteoPorCodigo();
-    const base = this.soloConProducto() && m.size ? this.conProducto() : this.ubicacionesReales();
+    // `[UB.CR.8]` Tres mitades, no dos: con producto · sin nada · todas. Sin conteos (`m` vacío)
+    // no se puede decir cuál es cuál, así que se cae a «todas» en vez de dibujar una lista falsa.
+    const base = !m.size
+      ? this.ubicacionesReales()
+      : this.soloSinProducto()
+        ? this.sinProducto()
+        : this.soloConProducto()
+          ? this.conProducto()
+          : this.ubicacionesReales();
     return base.filter((b) => {
       if (t && b.tipo !== t) return false;
       return coincideBusqueda(q, b.code, b.label, b.tipoLabel);
@@ -840,6 +867,9 @@ export class AlmacenUbicacionesComponent implements OnInit {
    * ubicacion, que es lo que era antes de que la columna existiera.
    */
   readonly ubicacionesReales = computed(() => this.filas().filter((b) => !b.familia || b.familia === 'ubicacion' || b.familia === 'legado'));
+  /** `[UB.RF.20]` Las que se pueden usar, y las que alguien dio de baja: dos universos, dos cifras. */
+  readonly ubicacionesActivas = computed(() => this.ubicacionesReales().filter((b) => b.estado !== 'baja'));
+  readonly ubicacionesDeBaja = computed(() => this.ubicacionesReales().filter((b) => b.estado === 'baja'));
   readonly fueraDelMapa = computed(() => this.filas().length - this.ubicacionesReales().length);
   readonly conMercancia = computed(() => this.filas().filter((b) => b.unidades > 0).length);
   readonly porUbicarTotal = computed(() => this.unlocated().reduce((a, u) => a + Number(u.to_locate || 0), 0));
@@ -914,11 +944,48 @@ export class AlmacenUbicacionesComponent implements OnInit {
    * «todavía no sé», no «ninguna tiene»: es la misma guarda que ya hace `productosDe()`.
    */
   readonly resumen = computed(() =>
-    resumenDeContenido(this.ubicacionesReales().length, this.conProducto().length, this.conteoPorCodigo().size > 0),
+    resumenDeContenido(
+      this.ubicacionesActivas().length,
+      this.conProducto().filter((b) => b.estado !== 'baja').length,
+      this.conteoPorCodigo().size > 0,
+      this.ubicacionesDeBaja().length,
+    ),
   );
 
   /** `[UB.RF.38]` Mostrar sólo las que tienen producto (por omisión) o todas, con su conteo dicho. */
   readonly soloConProducto = signal(true);
+
+  /**
+   * `[UB.CR.8]` **La mitad vacía también se puede LISTAR, no sólo contar.**
+   *
+   * `[UB.CR.5]` puso arriba «Sin nada asignado: N», que es la cifra que busca quien llega con
+   * producto nuevo. Pero la lista sólo sabía dos cosas —«Con producto» y «Todas»—, así que para
+   * ver esas N había que apagar un filtro y después encontrarlas a ojo entre las demás. Una cifra
+   * que se publica y no se puede recorrer es la ley 12: el número denuncia y no lleva a arreglarlo.
+   *
+   * Medido en prod el 2026-12-12 (una fila por ubicación; el `LEFT JOIN` a `bin_assignments`
+   * multiplica y daba 3,252 donde hay 370): La Piedad Abastos **16 vacías de 370**, Yurécuaro
+   * **71 de 324**, Padre Hidalgo **402 de 407**. En Abastos son 16 renglones entre 370: a ojo no
+   * se encuentran.
+   *
+   * ⛔ Las dadas de baja NO entran acá, por `[UB.RF.20]`: no tener producto y no poder usarse son
+   * cosas distintas, y mezclarlas ofrecería como lugar lo que Edgar mandó eliminar.
+   */
+  readonly soloSinProducto = signal(false);
+
+  /** `[UB.CR.8]` Activas (no de baja) a las que nadie asignó producto. Vacío si aún no se midió. */
+  readonly sinProducto = computed(() => {
+    const m = this.conteoPorCodigo();
+    if (!m.size) return [];
+    return this.ubicacionesActivas().filter((b) => (m.get(b.code.toUpperCase()) ?? 0) === 0);
+  });
+
+  /** `[UB.CR.8]` Un clic en una cifra de arriba deja la lista en esa mitad. */
+  verDesdeResumen(llave: string): void {
+    this.soloConProducto.set(llave === 'con');
+    this.soloSinProducto.set(llave === 'sin');
+    if (llave === 'baja') this.busqueda.set('');
+  }
 
   /**
    * `[UB.VN.7]` Los productos de la ubicación abierta, **pedidos por nivel**. Antes se pedía el RACK

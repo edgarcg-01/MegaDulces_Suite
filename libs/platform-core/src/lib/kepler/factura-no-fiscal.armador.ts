@@ -56,13 +56,33 @@ export interface TicketParaConvertir {
   estado: string;
   /** `kdm1.c16`, `c14`, `c15`, `c42`. */
   total: number; iva: number; ieps: number; saldo: number;
-  /** `kdm1.c32`: el nombre que lleva la póliza (`c6`). */
+  /** `kdm1.c32`: el nombre del ticket. Lo lleva la póliza (`c6`) si el maestro no da otro (`MaestroDelCliente.nombre`). */
   cliente: string;
+  /**
+   * `[CSU.46]` `kdm1.c19` del ticket, tal cual: el % de descuento del documento. La factura lo COPIA: medido contra prod el
+   * 2026-12-11 en las conversiones a mano desde el 1-oct, 5,628 de 5,628 con cliente con nombre (también un 30 % tecleado
+   * en caja que el maestro no tiene). Vacío —los tickets CONTADO hasta agosto de 2026— va `'0'`: 3,392 de 3,392.
+   * Sin él, `'0'`, como hacía el plan antes de CSU.46.
+   */
+  descuento?: string;
   renglones: RenglonParaConvertir[];
 }
 
 /** La dirección del cliente en `kdud`: `c4` calle, `c5` ciudad, `c6` estado, `c27` código postal. */
 export interface DireccionCliente { calle: string; ciudad: string; estado: string; cp: string }
+
+/**
+ * `[CSU.46]` **Lo que Kepler relee del maestro del cliente (`kdud`) al convertir**: la dirección y, con un cliente con
+ * nombre, el nombre. Medido contra prod el 2026-12-11 (conversiones a mano desde el 1-oct): en las 44 facturas con nombre
+ * cuyo ticket y maestro de hoy difieren en la dirección, la factura lleva la que tenía el maestro AL CONVERTIR —3 la del
+ * maestro, que ya salía en documentos anteriores; 41 la del ticket, porque el maestro cambió después—, y los 3 nombres que
+ * difieren del ticket son los del maestro. Con CONTADO la dirección es la del maestro (3,391 de 3,392; la del ticket,
+ * 1,219) y el nombre se queda el que se tecleó en el ticket (3,391 de 3,392): no se pasa `nombre`.
+ */
+export interface MaestroDelCliente extends DireccionCliente {
+  /** `kdud.c3`. Va a la factura (`c32`) y a su póliza (`c6`). */
+  nombre?: string;
+}
 
 export interface CapturaFactura {
   /** El folio reservado en `sqliov` (`reservarFolioKepler`), con sus ceros. */
@@ -101,16 +121,32 @@ const centavos = (n: number): number => Math.round(n * 100);
 const pesos = (c: number): number => c / 100;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Las 30 columnas de la cabecera que Kepler cambia al convertir (434 de 434 pares de la 03), más la serie `c5`. */
-export function columnasCabecera(t: TicketParaConvertir, d: DireccionCliente, cap: CapturaFactura): Record<string, Valor> {
+/**
+ * Las 30 columnas de la cabecera que Kepler cambia al convertir (434 de 434 pares de la 03), más la serie `c5`.
+ *
+ * `[CSU.46]` Con los clientes con nombre (5,628 conversiones a mano desde el 1-oct, medidas el 2026-12-11):
+ *  · `c19` no se pisa: es el descuento del ticket; sólo uno vacío va `'0'` (ver `TicketParaConvertir.descuento`);
+ *  · `c86` es uno de los medios de pago (`c83`–`c88`) y la factura lo lleva vacío como a los otros cinco: 5,628 de 5,628
+ *    con nombre y 3,391 de 3,392 CONTADO. En la 03 no salía entre las 30 porque sus tickets lo traían vacío;
+ *  · `c32`, el nombre del maestro cuando lo hay (`MaestroDelCliente`);
+ *  · `c92` va vacía: 7,980 de 7,980 conversiones de Kepler desde el 1-sep, sin las de la Suite. Sólo 2 tickets traían un
+ *    valor, y en los dos la factura quedó vacía (medido el 2026-12-11, al clasificar las diferencias de `csu38`).
+ * ⭐ `c27` (la apertura) NO se pisa: la factura copia la del ticket TAL COMO ESTÁ al convertir. El ticket nace con ella
+ * vacía y el corte la llena (`ticket-kepler.armador.ts`, MCP.40): convertida antes del documento del corte (`U-D-23`) de
+ * su apertura, la factura sale vacía (5,562 de 5,562); después, con la apertura (154 de 154 el mismo día, 447 de 448 otro
+ * día). Como el clon sale del ticket vivo, sale bien sin regla aquí.
+ */
+export function columnasCabecera(t: TicketParaConvertir, d: MaestroDelCliente, cap: CapturaFactura): Record<string, Valor> {
+  const nombre = d.nombre?.trim();
   return {
     c4: 12, c5: 1, c6: cap.folio, c9: t.fecha,
-    c19: '0', c20: '0', c21: '0', c31: 'Fac',
+    ...((t.descuento ?? '').trim() === '' ? { c19: '0' } : {}), c20: '0', c21: '0', c31: 'Fac',
+    ...(nombre ? { c32: nombre } : {}),
     c33: d.calle.trim(), c34: d.ciudad.trim(), c35: `${d.estado.trim()} ${d.cp.trim()}`.trim(),
     c36: 'D', c37: 10, c38: t.caja, c39: t.folio,
     c41: '2000-01-01', c42: pesos(centavos(t.total)), c43: 'N', c44: '', c62: '', c63: 'UD1201-',
     c67: cap.usuario, c68: cap.fechaCaptura, c69: cap.hora,
-    c80: '', c83: '', c84: '', c85: '', c87: '', c88: '', c97: '',
+    c80: '', c83: '', c84: '', c85: '', c86: '', c87: '', c88: '', c92: '', c97: '',
   };
 }
 
@@ -131,15 +167,23 @@ export function columnasRenglon(t: TicketParaConvertir, r: RenglonParaConvertir,
  */
 export interface OpcionesFactura { cuentaVentas?: string }
 
+/**
+ * `[CSU.46]` El concepto de la póliza (`c6`) es el nombre a 40 caracteres: medido contra prod el 2026-12-11, en las pólizas
+ * de la U-D-12 de noviembre el más largo mide 40 (65 de 8,499) y ninguno termina en espacio, mientras que la factura
+ * (`kdm1.c32`) guarda nombres de hasta 45.
+ */
+export const LARGO_CONCEPTO_POLIZA = 40;
+
 /** La póliza de diario de la factura: los renglones en cero no se escriben (medido en las 8 pólizas de la 03 de hoy). */
 export function polizaDeLaFactura(t: TicketParaConvertir, cat: CatalogoUD12, folio: string, op: OpcionesFactura = {}): PolizaKepler {
   const total = centavos(t.total), iva = centavos(t.iva), ieps = centavos(t.ieps);
   const ventas = op.cuentaVentas ?? cat.ventas;
+  const concepto = t.cliente.trim().slice(0, LARGO_CONCEPTO_POLIZA).trimEnd();
   const asientos: [string, 'C' | 'A', number][] = [
     [cat.cargo, 'C', total], [cat.iva, 'A', iva], [cat.ieps, 'A', ieps], [ventas, 'A', total - iva - ieps],
   ];
   const renglones = asientos.filter(([, , c]) => c !== 0).map(([cuenta, ca, c], i) => ({
-    c2: t.fecha, c3: cuenta, c4: ca, c5: pesos(c), c6: t.cliente.trim(), c7: '', c8: 'D', c9: pesos(c), c10: i + 1,
+    c2: t.fecha, c3: cuenta, c4: ca, c5: pesos(c), c6: concepto, c7: '', c8: 'D', c9: pesos(c), c10: i + 1,
     c14: t.sucursal, c15: 'U', c16: 'D', c17: '12', c18: '1', c19: folio, c23: '0',
   }));
   return { tipo: 'D', fecha: t.fecha, renglones };
@@ -164,14 +208,15 @@ export function motivoParaNoConvertir(t: TicketParaConvertir, cat: CatalogoUD12,
 }
 
 export function planFacturaNoFiscal(
-  t: TicketParaConvertir, cat: CatalogoUD12, d: DireccionCliente, cap: CapturaFactura, op: OpcionesFactura = {},
+  t: TicketParaConvertir, cat: CatalogoUD12, d: MaestroDelCliente, cap: CapturaFactura, op: OpcionesFactura = {},
 ): ResultadoPlan {
   const motivo = motivoParaNoConvertir(t, cat, cap);
   if (motivo) return { ok: false, motivo };
   if (op.cuentaVentas !== undefined && !/^\d{3}(-\d{3})?$/.test(op.cuentaVentas)) {
     return { ok: false, motivo: `Cuenta de ventas inválida: «${op.cuentaVentas}»` };
   }
-  const poliza = polizaDeLaFactura(t, cat, cap.folio, op);
+  // [CSU.46] La póliza lleva el nombre que lleva la factura: el del maestro si lo hay.
+  const poliza = polizaDeLaFactura({ ...t, cliente: d.nombre?.trim() || t.cliente }, cat, cap.folio, op);
   return {
     ok: true,
     plan: {

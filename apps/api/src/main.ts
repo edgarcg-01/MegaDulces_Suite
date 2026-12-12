@@ -39,6 +39,7 @@ process.on('uncaughtException', (err: Error) => {
   fatalLogger.error(`Uncaught Exception: ${err.stack || err.message}`);
 });
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { swaggerSoloEnLaRed } from './swagger-solo-en-la-red';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { join } from 'path';
@@ -391,6 +392,8 @@ async function bootstrap() {
     .addBearerAuth()
     .build();
 
+  // `[OPS.SEC.1]` Swagger no contesta a internet (lo que llega por el tunel de Cloudflare), si a la red.
+  app.use(swaggerSoloEnLaRed(apiPrefix));
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup(`${apiPrefix}/docs`, app, document);
 

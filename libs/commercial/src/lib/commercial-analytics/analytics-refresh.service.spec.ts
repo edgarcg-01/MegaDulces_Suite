@@ -274,3 +274,37 @@ describe('[OPS.WAL.1] cada refresco bueno deja su sello, y el sello nunca dice Â
     expect(Date.parse(String(sello!.binds[1]))).toBeLessThanOrEqual(refresco!.at);
   });
 });
+
+/**
+ * `[OPS.MV.1]` El turno de una matvista se puede correr 15 min (`offsetMin`) para que no caigan todas a
+ * la hora en punto. `mv_logistics_guide_cost` (30 min, desfase 15) toca en :15 y :45; la de 30 min sin
+ * desfase sigue en :00 y :30.
+ */
+describe('[OPS.MV.1] el desfase reparte el refresco en la hora', () => {
+  const GUIA = 'analytics.mv_logistics_guide_cost';
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  async function aLas(h: number, m: number): Promise<string[]> {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 11, h, m, 0));
+    const { k, refrescos } = knexFalso();
+    await new AnalyticsRefreshService(k).refreshAll('cron');
+    return refrescos();
+  }
+
+  it('con desfase: se refresca a las 11:15 y a las 11:45', async () => {
+    expect((await aLas(11, 15)).some((s) => s.includes(GUIA))).toBe(true);
+    expect((await aLas(11, 45)).some((s) => s.includes(GUIA))).toBe(true);
+  });
+
+  it('[negativa] con desfase: a las 11:00 y a las 11:30 no le toca', async () => {
+    expect((await aLas(11, 0)).some((s) => s.includes(GUIA))).toBe(false);
+    expect((await aLas(11, 30)).some((s) => s.includes(GUIA))).toBe(false);
+  });
+
+  it('sin desfase: la otra de 30 min sigue a las 11:00 y no a las 11:15', async () => {
+    expect((await aLas(11, 0)).some((s) => s.includes(OTRA_DE_30))).toBe(true);
+    expect((await aLas(11, 15)).some((s) => s.includes(OTRA_DE_30))).toBe(false);
+  });
+});

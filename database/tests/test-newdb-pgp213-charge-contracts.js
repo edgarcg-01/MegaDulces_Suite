@@ -225,9 +225,12 @@ function haceMeses(k, dia) {
     e = await rechazo(() => s.editar(domi.id, { dia_desde: 28, dia_hasta: 3 }, 'tesoreria'));
     ok(e?.status === 400, `NEGATIVA: «hasta» antes que «desde» → 400 (${e?.msg})`);
 
-    console.log('\n 5. Confirmar (DCR11 y DCR5)');
-    e = await rechazo(() => s.confirmar(domi.id, {}, 'tesoreria'));
-    ok(e?.status === 400 && /Falta el PDF/.test(e.msg), `sin el PDF del arrendamiento → 400 en llano (${e?.msg})`);
+    console.log('\n 5. Confirmar (DCR14 y DCR5)');
+    // [PGP.258] DCR14: el PDF frena sólo al alta a mano. El seguro de arriba (a mano) no se confirma sin él; el
+    // arrendamiento que la Suite propuso desde los cargos del banco ya no lo tiene en lo que le falta.
+    e = await rechazo(() => s.confirmar(alta.contrato.id, {}, 'tesoreria'));
+    ok(e?.status === 400 && /Falta el PDF/.test(e.msg), `NEGATIVA: el seguro dado de alta a mano, sin el PDF → 400 en llano (${e?.msg})`);
+    ok(!domi.faltan_para_confirmar.some((p) => /PDF/.test(p)), `el arrendamiento propuesto desde el banco no pide el PDF (${domi.faltan_para_confirmar.join(' ') || 'nada le falta'})`);
     e = await rechazo(() => s.subirDocumento(domi.id, { pdf: 'data:image/png;base64,iVBOR', nombre: 'foto.png' }, 'tesoreria'));
     ok(e?.status === 400 && subidos.length === 0, `NEGATIVA: una imagen no es el PDF → 400, nada subido (${e?.msg})`);
     const doc = await s.subirDocumento(domi.id, { pdf: 'data:application/pdf;base64,JVBERi0xLjQK', nombre: 'Contrato arrendamiento.pdf' }, 'tesoreria');

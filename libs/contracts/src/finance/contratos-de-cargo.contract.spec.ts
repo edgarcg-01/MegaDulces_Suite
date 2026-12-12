@@ -1,6 +1,6 @@
 import {
   SUBTIPOS_COMPROMISO, agruparPropuestas, autorizadoPorContrato, clasificarSerie, diaValido, fechaEsperadaDelPeriodo, numeroDeCredito,
-  periodosDelHorizonte, problemasParaConfirmar, subtipoDelCargo, transicionPermitida,
+  FALTA_DOCUMENTO, exigeDocumentoParaConfirmar, periodosDelHorizonte, problemasParaConfirmar, subtipoDelCargo, transicionPermitida,
   type ContratoParaRevisar, type SerieParaProponer,
 } from './contratos-de-cargo.contract';
 
@@ -137,7 +137,7 @@ describe('[PGP.210] el contrato que sustenta un cargo del banco', () => {
   });
 
   describe('lo que le falta para confirmarse', () => {
-    const bien: ContratoParaRevisar = { tipo: 'arrendamiento', acreedor: 'Arrendadora', cadencia: 'mensual', dia_desde: 23, dia_hasta: 27, inicio: '2026-06-01', fin: null, tiene_documento: true };
+    const bien: ContratoParaRevisar = { tipo: 'arrendamiento', origen: 'manual', acreedor: 'Arrendadora', cadencia: 'mensual', dia_desde: 23, dia_hasta: 27, inicio: '2026-06-01', fin: null, tiene_documento: true };
     const fijo = { descripcion: 'Renta', regla_importe: 'fijo' as const, importe_fijo: 21291, filas_de_tabla: 0 };
     it('NEGATIVA: un contrato completo no tiene problemas', () => {
       expect(problemasParaConfirmar(bien, [fijo])).toEqual([]);
@@ -153,13 +153,22 @@ describe('[PGP.210] el contrato que sustenta un cargo del banco', () => {
     it('la tabla con filas y el estimado pasan', () => {
       expect(problemasParaConfirmar(bien, [{ descripcion: 'Capital', regla_importe: 'tabla', importe_fijo: null, filas_de_tabla: 24 }, { descripcion: 'Interés', regla_importe: 'estimado', importe_fijo: null, filas_de_tabla: 0 }])).toEqual([]);
     });
-    it('DCR11: arrendamiento, crédito, seguro y FONACOT no se confirman sin el PDF; cuota, servicio y nómina sí', () => {
+    it('[PGP.258] DCR14: el alta a mano de arrendamiento, crédito, seguro y FONACOT no se confirma sin el PDF; cuota, servicio y nómina sí', () => {
       for (const tipo of ['arrendamiento', 'credito', 'seguro', 'fonacot'] as const) {
-        expect(problemasParaConfirmar({ ...bien, tipo, tiene_documento: false }, [fijo])).toEqual(['Falta el PDF del contrato: arrendamiento, crédito, seguro y FONACOT lo llevan para confirmarse.']);
+        expect(problemasParaConfirmar({ ...bien, tipo, tiene_documento: false }, [fijo])).toEqual([FALTA_DOCUMENTO]);
+        expect(exigeDocumentoParaConfirmar(tipo, 'manual')).toBe(true);
       }
       for (const tipo of ['cuota_comision', 'servicio', 'nomina'] as const) {
         expect(problemasParaConfirmar({ ...bien, tipo, tiene_documento: false }, [fijo])).toEqual([]);
       }
+    });
+    it('[PGP.258] DCR14: lo que la Suite propuso desde los cargos del banco se confirma sin el PDF, de cualquier tipo', () => {
+      for (const tipo of ['arrendamiento', 'credito', 'seguro', 'fonacot', 'cuota_comision', 'servicio', 'nomina'] as const) {
+        expect(problemasParaConfirmar({ ...bien, tipo, origen: 'historia', tiene_documento: false }, [fijo])).toEqual([]);
+        expect(exigeDocumentoParaConfirmar(tipo, 'historia')).toBe(false);
+      }
+      // Lo demás se le sigue pidiendo: sin el PDF, «por clasificar» y sin acreedor no se confirma.
+      expect(problemasParaConfirmar({ ...bien, tipo: 'por_clasificar', origen: 'historia', acreedor: '', tiene_documento: false }, [fijo])).toHaveLength(2);
     });
     it('semanal: el día va de lunes (1) a domingo (7)', () => {
       expect(problemasParaConfirmar({ ...bien, cadencia: 'semanal', dia_desde: 5, dia_hasta: 5 }, [fijo])).toEqual([]);

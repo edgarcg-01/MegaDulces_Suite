@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal } from '@angular/core';
 import type { HrRelojEstadoDto, HrSiteDto } from '@megadulces/contracts';
-import { desdeCuando, desfaseTexto, faltantesTexto, fechaCorridaTexto, motivoReloj, peorSemaforo, resumenRelojes } from '../relojes-formato';
+import { correccionFechaTexto, desdeCuando, desfaseTexto, faltantesTexto, fechaCorridaTexto, motivoReloj, peorSemaforo, resumenRelojes } from '../relojes-formato';
 
 /**
  * Fase RH · `[RH.1.7b]` — la franja de relojes, con el formato que RH ya conoce de Mega Talento
@@ -55,7 +55,13 @@ import { desdeCuando, desfaseTexto, faltantesTexto, fechaCorridaTexto, motivoRel
                   <span class="rf-chip warn" title="La tolerancia del horario se está midiendo contra una hora que no es. Se corrige en el equipo, no en el sistema.">{{ d }}</span>
                 }
                 @if (fechaCorrida(r); as fc) {
-                  <span class="rf-chip warn" title="La fecha del reloj no es la real: sus checadas aparecen en otro día. Se corrige en el equipo; la Suite no mueve checadas.">{{ fc }}</span>
+                  <span class="rf-chip warn" [attr.title]="r.correccionFecha?.activa
+                    ? 'La fecha del reloj no es la real. Sus checadas ya cuentan en su día real; la fecha se corrige en el equipo.'
+                    : 'La fecha del reloj no es la real: sus checadas aparecen en otro día. Se corrige en el equipo; la Suite no mueve checadas.'">{{ fc }}</span>
+                }
+                <!-- [RH.26.4] La corrección encendida: cuántas checadas ya cuentan en su día real. Neutro: no pide nada. -->
+                @if (correccion(r); as cf) {
+                  <span class="rf-chip" title="Las checadas de este reloj con la fecha corrida cuentan en su día real.">{{ cf }}</span>
                 }
                 @if (faltantes(r); as f) {
                   @if (f !== 'completo') {
@@ -152,6 +158,7 @@ export class RhRelojesFranjaComponent implements OnInit {
   cuando(r: HrRelojEstadoDto): string { return desdeCuando(r); }
   desfase(r: HrRelojEstadoDto): string { return desfaseTexto(r); }
   fechaCorrida(r: HrRelojEstadoDto): string { return fechaCorridaTexto(r); }
+  correccion(r: HrRelojEstadoDto): string { return correccionFechaTexto(r); }
   faltantes(r: HrRelojEstadoDto): string { return faltantesTexto(r); }
   motivo(r: HrRelojEstadoDto): string { return motivoReloj(r); }
 }

@@ -28,11 +28,24 @@
 /** Lo mínimo que se necesita de un `HttpErrorResponse`, sin atarse a Angular. */
 export interface ErrorHttpLike {
   status?: number;
-  error?: { message?: string | string[] } | string | null;
+  /** `mensaje` es la forma de este backend; `message` la de Nest por omisión. Se leen las dos. */
+  error?: { message?: string | string[]; mensaje?: string } | string | null;
   message?: string;
 }
 
-/** El texto que mandó el backend, si mandó alguno utilizable. */
+/**
+ * El texto que mandó el backend, si mandó alguno utilizable.
+ *
+ * ⛔⛔ **`mensaje` se lee igual que `message`, y de eso depende que este traductor sirva.**
+ * Medido el 2026-12-12: cuando un servicio lanza `new UnprocessableEntityException({ codigo,
+ * mensaje })`, Nest manda ese objeto **tal cual** —no hay filtro global que lo normalice—, así
+ * que el cuerpo llega como `{"codigo":"…","mensaje":"…"}` **sin `message`**. Leyendo sólo
+ * `message`, la frase que escribió quien conoce la regla se perdía y la pantalla contestaba
+ * «algún dato del formulario no es válido», que no distingue nada.
+ *
+ * *Cifra del mismo día: 314 `mensaje:` en 87 archivos de la API, y ninguna pantalla de
+ * `apps/view` lo leía.*
+ */
 function mensajeDelServidor(e: ErrorHttpLike | null | undefined): string {
   const err = e?.error;
   if (!err) return '';
@@ -42,7 +55,7 @@ function mensajeDelServidor(e: ErrorHttpLike | null | undefined): string {
     const t = err.trim();
     return t.startsWith('<') ? '' : t.slice(0, 300);
   }
-  const m = err.message;
+  const m = err.message ?? err.mensaje;
   if (Array.isArray(m)) return m.join(' · ').slice(0, 300);
   return (m || '').slice(0, 300);
 }

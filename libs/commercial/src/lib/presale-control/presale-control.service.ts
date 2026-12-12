@@ -33,6 +33,7 @@ import {
   estadoNotaCredito,
   normalizarClaveKepler,
   MAX_REINTENTOS_ENTREGA,
+  entregableEnGuia,
   partesFolio,
   requiereDevolucion,
   semaforo,
@@ -261,7 +262,7 @@ export class PresaleControlService {
     if (!partes) throw new BadRequestException('folio_digital inválido (ej. 04UD1003-0002097)');
     const [fila] = await this.leerPedidos(trx, { almacenes: null, orderId });
     if (!fila) throw new NotFoundException('Pedido de preventa no encontrado.');
-    if (fila['status'] !== 'confirmed') {
+    if (!entregableEnGuia(fila['status'])) {
       throw new ConflictException(`El pedido está ${fila['status'] as string}: no se entrega. Regrésalo a caja.`);
     }
     const viva = await this.ligaViva(trx, orderId);

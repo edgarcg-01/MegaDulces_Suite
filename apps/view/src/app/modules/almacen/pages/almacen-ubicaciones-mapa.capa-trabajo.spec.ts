@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AlmacenUbicacionesMapaComponent } from './almacen-ubicaciones-mapa.component';
 import type { ActividadResponse, CroquisResponse, WarehouseLocationRow } from '@megadulces/contracts';
 
@@ -187,5 +187,71 @@ describe('[UB.CR.4.8] el piso pintado por trabajo, renderizado', () => {
     expect(antes.length).toBeGreaterThan(0);
     expect(despues).toContain(antes);
     expect(despues).toContain('en 90 días');
+  });
+});
+
+/**
+ * `[UB.RF.42]` **Un 409 significa que ESTE mapa está viejo, no que el dato esté mal.**
+ *
+ * El caso, medido en prod el 2026-12-11: `TB183` de Padre Hidalgo existía activa desde las 15:53;
+ * un mapa abierto desde antes la pintaba como «sin dar de alta». El alta devolvía «Ya existe la
+ * ubicación TB183 en ese almacén.», la pantalla NO volvía a pedir nada, y la celda seguía viéndose
+ * vacía — o sea que el error invitaba a repetir exactamente el mismo intento. Ya había costado
+ * cinco en la misma pantalla.
+ *
+ * Se monta el componente de verdad: el defecto vivía en el `error:` del componente, no en ninguna
+ * función pura, así que una prueba de función pura lo habría absuelto.
+ */
+describe('[UB.RF.42] el alta que choca con un 409 vuelve a pedir el mapa', () => {
+  function montarParaCrear() {
+    const { fixture, c } = montar();
+    const http = TestBed.inject(HttpTestingController);
+    http.match(() => true).forEach((r) => r.flush({}));            // lo que haya disparado el montaje
+    const cc = c as unknown as {
+      warehouseId: { set: (v: string) => void };
+      codigo: { set: (v: string) => void };
+      crearErr: () => string | null;
+      creando: () => boolean;
+      crear: () => void;
+    };
+    cc.warehouseId.set('w');
+    cc.codigo.set('TB183');
+    return { fixture, cc, http };
+  }
+
+  it('⭐ el caso de prod: con 409 vuelve a pedir las ubicaciones y lo dice', () => {
+    const { cc, http } = montarParaCrear();
+    cc.crear();
+    const alta = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/warehouse/locations'));
+    alta.flush({ message: 'Ya existe la ubicación TB183 en ese almacén.' }, { status: 409, statusText: 'Conflict' });
+
+    const recargas = http.match((r) => r.method === 'GET' && r.url.endsWith('/warehouse/locations'));
+    expect(recargas.length).toBeGreaterThan(0);                     // ⬅ el defecto: antes era 0
+    expect(cc.crearErr()).toContain('Ya existe la ubicación TB183');
+    expect(cc.crearErr()).toContain('Se volvió a pedir el mapa.');
+    expect(cc.creando()).toBe(false);
+    http.match(() => true).forEach((r) => r.flush({}));
+  });
+
+  it('⛔ NEGATIVA: un error que NO es 409 no recarga nada ni inventa la frase', () => {
+    const { cc, http } = montarParaCrear();
+    cc.crear();
+    const alta = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/warehouse/locations'));
+    alta.flush({ message: 'El código BA0 está incompleto.' }, { status: 400, statusText: 'Bad Request' });
+
+    expect(http.match((r) => r.method === 'GET' && r.url.endsWith('/warehouse/locations')).length).toBe(0);
+    expect(cc.crearErr()).toBe('El código BA0 está incompleto.');
+    http.match(() => true).forEach((r) => r.flush({}));
+  });
+
+  it('⛔ NEGATIVA: sin mensaje del servidor no se inventa uno, y el 409 igual recarga', () => {
+    const { cc, http } = montarParaCrear();
+    cc.crear();
+    const alta = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/warehouse/locations'));
+    alta.flush(null, { status: 409, statusText: 'Conflict' });
+
+    expect(cc.crearErr()).toContain('No se pudo dar de alta la ubicación.');
+    expect(http.match((r) => r.method === 'GET' && r.url.endsWith('/warehouse/locations')).length).toBeGreaterThan(0);
+    http.match(() => true).forEach((r) => r.flush({}));
   });
 });

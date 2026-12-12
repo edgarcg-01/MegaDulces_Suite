@@ -8,6 +8,7 @@ import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { IconFieldModule } from 'primeng/iconfield';
@@ -18,14 +19,71 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { ComercialService, Customer, Store } from '../comercial.service';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+import type {
+  CasillaAntesDelCambio,
+  CasillaPedida,
+  FichaClienteMaestro,
+  HallazgoCambioFicha,
+  HallazgoEstadoCliente,
+  ResultadoCambioFicha,
+} from '@megadulces/contracts';
+import { warehouseName } from '@megadulces/contracts';
 import { LogisticaService, Route } from '../../logistica/logistica.service';
 import { makeLazyLoad, makeDebouncedSearch } from '../../../shared/util';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CustomerFormDialogComponent } from '../components/customer-form-dialog.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { Customer360PanelComponent } from '../../../shared/components/customer-360-panel/customer-360-panel.component';
 import { CountUpDirective } from '../../../shared/directives/count-up.directive';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { CUSTOMERS_TABS } from '../customers-tabs';
+
+/**
+ * `[ALC.7.14]` + **D26 (a)** — una fila de esta pantalla es una **clave del maestro**, no una ficha
+ * de la Suite. Trae lo que la ficha guarda cuando existe (1,539 de 3,177) y, cuando no, sólo lo que
+ * Kepler sabe: por eso `id` puede venir vacío y editar o dar acceso al portal se apagan ahí.
+ */
+type FilaMaestro = Customer & {
+  clave: string;
+  bases: number;
+  sucursalesTexto: string;
+  nombres_distintos: number;
+  fichas_en_la_suite: number;
+  estadoLibro: 'activo' | 'baja';
+  motivoLibro: string | null;
+};
+
+
+/**
+ * Una clave del maestro, en la forma que la tabla ya sabe pintar. Lo que la Suite no tiene se deja
+ * en `undefined` —no en cero ni en cadena vacía— para que la celda muestre «—» y no un dato falso.
+ */
+function aFila(m: FichaClienteMaestro): FilaMaestro {
+  const s = m.suite;
+  return {
+    id: s?.id ?? '',
+    clave: m.clave,
+    code: s?.code ?? m.clave,
+    name: s?.nombre ?? m.nombre ?? m.clave,
+    rfc: m.rfc ?? undefined,
+    email: s?.email ?? undefined,
+    phone: s?.telefono ?? m.telefono ?? undefined,
+    sales_route: s?.ruta ?? undefined,
+    route_id: s?.route_id ?? undefined,
+    store_id: s?.store_id ?? undefined,
+    credit_limit: s?.credito_mxn ?? undefined,
+    payment_terms_days: s?.dias_plazo ?? undefined,
+    active: s ? s.activa : undefined,
+    portal_username: s?.portal_usuario ?? undefined,
+    bases: m.bases,
+    sucursalesTexto: m.sucursales.map((b) => warehouseName(b)).join(', '),
+    nombres_distintos: m.nombres_distintos,
+    fichas_en_la_suite: m.fichas_en_la_suite,
+    estadoLibro: m.estado,
+    motivoLibro: m.motivo,
+  };
+}
 
 @Component({
   selector: 'app-comercial-customers',
@@ -40,6 +98,9 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
     TagModule,
     DialogModule,
     InputTextModule,
+    SucursalPipe,
+
+    TextareaModule,
     InputNumberModule,
     ToggleSwitchModule,
     IconFieldModule,
@@ -156,20 +217,20 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
               <!-- Spacer -->
               <div class="cu-toolbar-spacer"></div>
     
-              <!-- Active toggle: segmented Activos / Todos -->
+              <!-- [ALC.7.13] El filtro es el del LIBRO: todo el maestro, o sólo lo dado de baja. -->
               <div class="cu-segment" role="group" aria-label="Filtro de estado">
                 <button
                   type="button"
                   class="cu-seg-btn"
-                  [class.active]="onlyActiveValue"
-                  (click)="setActive(true)"
-                >Activos</button>
+                  [class.active]="!soloBajas()"
+                  (click)="setSoloBajas(false)"
+                >Todos</button>
                 <button
                   type="button"
                   class="cu-seg-btn"
-                  [class.active]="!onlyActiveValue"
-                  (click)="setActive(false)"
-                >Todos</button>
+                  [class.active]="soloBajas()"
+                  (click)="setSoloBajas(true)"
+                >Dados de baja</button>
               </div>
             </div>
           </article>
@@ -198,6 +259,7 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
                   <th scope="col">Tienda enlazada</th>
                   <th scope="col">Ruta</th>
                   <th scope="col" class="comm-num">Crédito</th>
+                  <th scope="col">En Kepler</th>
                   <th scope="col">Estado</th>
                   <th scope="col"><span class="sr-only">Acciones</span></th>
                 </tr>
@@ -256,30 +318,55 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
                     <div class="comm-cell-strong">{{ c.credit_limit || 0 | currency:'MXN':'symbol-narrow':'1.0-2' }}</div>
                     <div class="comm-muted is-small">{{ c.payment_terms_days ?? 0 }}d pago</div>
                   </td>
+                  <td class="cu-link-cell">
+                    @if (c.bases > 0) {
+                      <span class="cu-store-chip" [pTooltip]="c.sucursalesTexto">
+                        <i class="pi pi-building" aria-hidden="true"></i>
+                        <span>{{ c.bases }} de 9</span>
+                      </span>
+                    } @else {
+                      <span class="comm-muted is-small">Sin ficha en Kepler</span>
+                    }
+                    @if (c.nombres_distintos > 1) {
+                      <div class="comm-muted is-small">Se llama distinto según la sucursal</div>
+                    }
+                  </td>
                   <td>
-                    <span class="cu-status" [class.is-on]="c.active !== false">
+                    <span class="cu-status" [class.is-on]="c.estadoLibro === 'activo'">
                       <span class="cu-status-dot" aria-hidden="true"></span>
-                      {{ c.active !== false ? 'Activo' : 'Inactivo' }}
+                      {{ c.estadoLibro === 'activo' ? 'Activo' : 'Dado de baja' }}
                     </span>
+                    @if (c.motivoLibro) {
+                      <div class="comm-muted is-small">{{ c.motivoLibro }}</div>
+                    }
+                    @if (!c.id) {
+                      <div class="comm-muted is-small">Sólo en Kepler</div>
+                    }
+                    @if (c.fichas_en_la_suite > 1) {
+                      <div class="comm-muted is-small">{{ c.fichas_en_la_suite }} fichas con esta clave</div>
+                    }
                   </td>
                   <td class="comm-actions" (click)="$event.stopPropagation()">
-                    <button pButton size="small" severity="secondary" [text]="true" (click)="openEdit(c)" pTooltip="Editar"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
-                    @if (c.active !== false) {
+                    <button pButton size="small" severity="secondary" [text]="true" [disabled]="!c.id" (click)="openEdit(c)" [pTooltip]="c.id ? 'Editar' : 'Esta clave sólo vive en Kepler: no hay ficha que editar'"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
+                    @if (c.id && c.active !== false) {
                       @if (c.portal_username) {
                         <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="resetPortalAccess(c)" [pTooltip]="'Resetear contraseña de ' + c.portal_username"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
                       } @else {
                         <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="createPortalAccess(c)" pTooltip="Crear acceso Portal B2B"><span class="p-button-icon p-button-icon-left pi pi-key" aria-hidden="true"></span></button>
                       }
                     }
-                    @if (c.active !== false) {
-                      <button pButton size="small" severity="secondary" [text]="true" (click)="confirmDelete(c)" pTooltip="Desactivar"><span class="p-button-icon p-button-icon-left pi pi-trash" aria-hidden="true"></span></button>
+                    <button pButton size="small" severity="secondary" [text]="true" (click)="pedirCorregir(c)" pTooltip="Corregir ficha"><span class="p-button-icon pi pi-id-card"></span></button>
+                    @if (c.estadoLibro === 'activo') {
+                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirBaja(c)" pTooltip="Dar de baja"><span class="p-button-icon p-button-icon-left pi pi-ban" aria-hidden="true"></span></button>
+                    } @else {
+                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirReactivacion(c)" pTooltip="Reactivar"><span class="p-button-icon p-button-icon-left pi pi-undo" aria-hidden="true"></span></button>
                     }
                   </td>
                 </tr>
               </ng-template>
               <ng-template #emptymessage>
                 <tr>
-                  <td colspan="7" class="comm-empty-cell">
+                  <td colspan="8" class="comm-empty-cell">
                     <div class="comm-empty">
                       <div class="comm-empty-icon"><i class="pi pi-users" aria-hidden="true"></i></div>
                       <h3>Sin clientes</h3>
@@ -358,11 +445,228 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
         >
         <app-customer-360-panel [customerId]="peekRow()?.id || null" />
       </app-side-peek>
+
+      <!-- [ALC.7.13] + D26 (a) · El acto de baja y su reversa. El motivo es obligatorio: el libro
+           rechaza una fila sin él, así que se pide aquí en vez de dejar que el servidor lo niegue. -->
+      <p-dialog
+        [(visible)]="bajaVisible"
+        [modal]="true"
+        [draggable]="false"
+        [style]="{ width: '34rem' }"
+        [header]="bajaAccion() === 'baja' ? 'Dar de baja' : 'Reactivar'"
+      >
+        @if (bajaFila(); as f) {
+          <div class="cu-baja">
+            <p class="cu-baja-quien"><b>{{ f.name }}</b> · clave {{ f.clave }}</p>
+            @if (bajaAccion() === 'baja') {
+              <p class="cu-baja-alcance">
+                En Kepler el cliente <b>sigue pudiendo comprar</b>. Esta baja asienta el acto en la
+                Suite y apaga su ficha y su acceso al portal.
+              </p>
+            } @else {
+              <p class="cu-baja-alcance">
+                Devuelve la ficha. <b>No</b> reabre el acceso al portal: esa llave se da aparte.
+              </p>
+            }
+
+            <label class="cu-baja-label" for="cu-motivo">Motivo</label>
+            <textarea
+              pTextarea
+              id="cu-motivo"
+              rows="3"
+              [(ngModel)]="motivo"
+              [disabled]="bajaEnCurso()"
+              placeholder="Por qué, en una línea"
+            ></textarea>
+
+            @if (bajaAvisos().length) {
+              <ul class="cu-baja-avisos">
+                @for (a of bajaAvisos(); track a.campo) {
+                  <li [class.es-bloqueo]="a.gravedad === 'bloquea'">{{ a.mensaje }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+        <ng-template #footer>
+          <button pButton severity="secondary" [text]="true" (click)="bajaVisible = false" [disabled]="bajaEnCurso()">Cancelar</button>
+          <button
+            pButton
+            [severity]="bajaAccion() === 'baja' ? 'danger' : 'primary'"
+            [disabled]="bajaEnCurso() || bajaBloqueada()"
+            (click)="confirmarCambioEstado()"
+          >{{ etiquetaConfirmar() }}</button>
+        </ng-template>
+      </p-dialog>
+
+      <!-- [ALC.7.2] Corregir la identidad de una ficha. Regla 8: se corrige en la misma pantalla. -->
+      <p-dialog
+        [(visible)]="corregirVisible"
+        [modal]="true"
+        [draggable]="false"
+        [style]="{ width: '40rem' }"
+        header="Corregir ficha"
+      >
+        @if (corregirFila(); as f) {
+          <div class="cu-fix">
+            <p class="cu-fix-quien"><b>{{ f.name }}</b> · clave {{ f.clave }}</p>
+
+            @if (corregirCargando()) {
+              <p class="cu-fix-nota">Cargando lo que dice cada sucursal…</p>
+            } @else if (corregirNoCargo()) {
+              <p class="cu-fix-nota es-bloqueo">{{ corregirNoCargo() }}</p>
+            } @else if (!casillas().length || !casillas()[0].sucursales.length) {
+              <p class="cu-fix-nota">Esta clave no está en ninguna sucursal, así que no hay ficha que corregir.</p>
+            } @else {
+              <p class="cu-fix-alcance">
+                Está en {{ sucursalesDeLaFicha() }}.
+                @if (casillasQueDiscrepan().length === 1) {
+                  <b>1 dato</b> dice cosas distintas según la sucursal: elige cuál queda.
+                } @else if (casillasQueDiscrepan().length) {
+                  <b>{{ casillasQueDiscrepan().length }} datos</b> dicen cosas distintas según la
+                  sucursal: elige cuál queda en cada uno.
+                }
+              </p>
+
+              <div class="cu-fix-campos">
+                @for (c of casillasOrdenadas(); track c.campo) {
+                  <div class="cu-fix-campo" [class.es-distinta]="c.divergente">
+                    <label class="cu-fix-label" [for]="'cu-f-' + c.campo">{{ c.rotulo }}</label>
+                    <input
+                      pInputText
+                      [id]="'cu-f-' + c.campo"
+                      [ngModel]="valorDe(c.campo)"
+                      (ngModelChange)="ponerValor(c.campo, $any($event))"
+                      [ngModelOptions]="{ standalone: true }"
+                      [disabled]="corrigiendo()"
+                      [attr.inputmode]="tecladoDe(c.campo)"
+                      [attr.autocomplete]="'off'"
+                    />
+                    @if (c.divergente) {
+                      <button
+                        pButton
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        type="button"
+                        (click)="verDesglose(c.campo)"
+                      >{{ desgloseAbierto().includes(c.campo) ? 'Ocultar' : queDicenLasDemas(c) }}</button>
+                      @if (desgloseAbierto().includes(c.campo)) {
+                        <ul class="cu-fix-desglose">
+                          @for (s of c.sucursales; track s.branch) {
+                            <li>
+                              <span>{{ s.branch | sucursal }}</span>
+                              <button
+                                type="button"
+                                class="cu-fix-elige"
+                                [class.es-elegido]="valorDe(c.campo) === (s.valor || '')"
+                                [attr.aria-pressed]="valorDe(c.campo) === (s.valor || '')"
+                                [attr.aria-label]="'Dejar lo que dice ' + (s.branch | sucursal) + ': ' + (s.valor || 'sin dato')"
+                                [disabled]="corrigiendo() || !s.valor"
+                                (click)="ponerValor(c.campo, s.valor || '')"
+                              >{{ s.valor || 'Sin dato' }}</button>
+                            </li>
+                          }
+                        </ul>
+                      }
+                    }
+                    @for (h of avisosDe(c.campo); track h.mensaje) {
+                      <p class="cu-fix-nota" [class.es-bloqueo]="h.gravedad === 'bloquea'">{{ h.mensaje }}</p>
+                    }
+                  </div>
+                }
+              </div>
+
+              <label class="cu-fix-label" for="cu-fix-motivo">Motivo</label>
+              <textarea
+                pTextarea
+                id="cu-fix-motivo"
+                rows="2"
+                [(ngModel)]="motivoFix"
+                (ngModelChange)="alTocarMotivo()"
+                [ngModelOptions]="{ standalone: true }"
+                [disabled]="corrigiendo()"
+                placeholder="Por qué, en una línea"
+              ></textarea>
+
+              @if (avisosSinCampo().length) {
+                <ul class="cu-baja-avisos">
+                  @for (a of avisosSinCampo(); track a.mensaje) {
+                    <li [class.es-bloqueo]="a.gravedad === 'bloquea'">{{ a.mensaje }}</li>
+                  }
+                </ul>
+              }
+
+              <p class="cu-fix-nota">
+                Esto deja anotada la corrección. En Kepler la ficha sigue diciendo lo de antes:
+                corrígela ahí también.
+              </p>
+            }
+          </div>
+        }
+        <ng-template #footer>
+          <button pButton severity="secondary" [text]="true" (click)="corregirVisible = false" [disabled]="corrigiendo()">Cancelar</button>
+          <button
+            pButton
+            [disabled]="corrigiendo() || corregirCargando() || !hayQueCorregir() || corregirBloqueado()"
+            (click)="confirmarCorreccion()"
+          >{{ etiquetaCorregir() }}</button>
+        </ng-template>
+      </p-dialog>
     `,
   styles: [`
     :host { display:block; }
 
+    /* [ALC.7.2] Corregir ficha. Lo que discrepa pesa mas; lo demas es neutro (regla 9). */
+    .cu-fix { display:flex; flex-direction:column; gap: var(--sp-3); }
+    .cu-fix-quien { margin:0; font-size: var(--fs-sm); color: var(--c-text-1); }
+    .cu-fix-alcance { margin:0; font-size: var(--fs-xs); color: var(--c-text-2); }
+    .cu-fix-nota { margin:0; font-size: var(--fs-xs); color: var(--c-text-3); }
+    .cu-fix-nota.es-bloqueo { color: var(--bad-fg); }
+    .cu-fix-campos { display:grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+    .cu-fix-campo { display:flex; flex-direction:column; gap: var(--sp-1); min-width:0; }
+    .cu-fix-campo input { width:100%; }
+    /* La casilla que discrepa se marca con un borde, no con color de fondo. */
+    .cu-fix-campo.es-distinta {
+      border-left: 2px solid var(--c-warn);
+      padding-left: var(--sp-2);
+      margin-left: calc(var(--sp-2) * -1);
+    }
+    .cu-fix-label { font-size: var(--fs-micro); color: var(--c-text-2); font-weight: var(--fw-medium); }
+    .cu-fix-desglose {
+      list-style:none; margin: var(--sp-1) 0 0; padding: var(--sp-2);
+      background: var(--c-surface-2); border-radius: var(--r-sm);
+      display:flex; flex-direction:column; gap: var(--sp-1);
+    }
+    .cu-fix-desglose li {
+      display:flex; justify-content:space-between; gap: var(--sp-2);
+      font-size: var(--fs-micro); color: var(--c-text-2);
+    }
+    /* Cada valor del desglose se elige: no hay voto, elige la persona. */
+    .cu-fix-elige {
+      background:none; border:1px solid transparent; border-radius: var(--r-sm);
+      padding: var(--sp-1) var(--sp-2); cursor:pointer; text-align:right;
+      color: var(--c-text-1); font: inherit; font-weight: var(--fw-medium);
+      min-height: 2rem;
+    }
+    .cu-fix-elige:hover:not(:disabled) { background: var(--overlay-hover); }
+    .cu-fix-elige:disabled { cursor:default; color: var(--c-text-3); font-weight: var(--fw-regular); }
+    .cu-fix-elige.es-elegido { border-color: var(--action); background: var(--overlay-selected); }
+    /* En telefono, una sola columna: nada se corta ni se desplaza (regla 11, M.4). */
+    @media (max-width: 40rem) {
+      .cu-fix-campos { grid-template-columns: 1fr; }
+    }
+
     .cu-head-actions { display:flex; gap:.5rem; align-items:center; }
+
+    /* ── [ALC.7.13] el diálogo del acto ── */
+    .cu-baja { display: flex; flex-direction: column; gap: .5rem; }
+    .cu-baja-quien { margin: 0; font-size: var(--fs-sm); color: var(--c-text-1); }
+    .cu-baja-alcance { margin: 0; font-size: var(--fs-xs); color: var(--c-text-2); }
+    .cu-baja-label { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--c-text-2); }
+    .cu-baja textarea { width: 100%; resize: vertical; }
+    .cu-baja-avisos { margin: .25rem 0 0; padding-left: 1.1rem; font-size: var(--fs-xs); color: var(--c-text-2); }
+    .cu-baja-avisos li.es-bloqueo { color: var(--bad-fg); font-weight: var(--fw-bold); }
     .surf-page-sub b { font-weight: var(--fw-bold); color: var(--c-text-1); }
 
     /* ── FILTERS TOOLBAR — densa, 32px alturas alineadas ── */
@@ -583,16 +887,26 @@ export class ComercialCustomersComponent {
   readonly page = signal(1);
   readonly pageSize = signal(25);
   readonly searchTerm = signal('');
-  onlyActiveValue = true;
-  readonly onlyActive = signal(true);
 
   // Listado principal (lectura reactiva): recarga solo al cambiar filtro/página.
+  // D26 (a): la fuente es el MAESTRO (3,177 claves), no `commercial.customers` (1,539). El filtro
+  // «Activos» pasa a significar «no dados de baja», que es lo que dice el libro de [ALC.7.13].
   private readonly listRes = rxResource({
-    params: () => ({ page: this.page(), pageSize: this.pageSize(), search: this.searchTerm() || undefined, active: this.onlyActive() ? true : undefined }),
-    stream: ({ params }) => this.api.listCustomers(params),
+    params: () => ({
+      page: this.page(),
+      pageSize: this.pageSize(),
+      q: this.searchTerm() || undefined,
+      soloBajas: this.soloBajas(),
+    }),
+    stream: ({ params }) => this.api.buscarEnMaestro(params),
   });
-  readonly rows = computed<Customer[]>(() => this.listRes.value()?.data ?? []);
-  readonly total = computed(() => this.listRes.value()?.pagination?.total ?? 0);
+  readonly rows = computed<FilaMaestro[]>(() =>
+    (this.listRes.value()?.items ?? []).map((m) => aFila(m)),
+  );
+  readonly total = computed(() => this.listRes.value()?.total ?? 0);
+  /** `true` = la lista está cortada. Se dice, no se esconde. */
+  readonly hayMas = computed(() => this.listRes.value()?.hay_mas === true);
+  readonly soloBajas = signal(false);
   readonly loading = computed(() => this.listRes.isLoading());
 
   // Side-peek: drill-down 360° (contenido en Customer360PanelComponent)
@@ -723,10 +1037,9 @@ export class ComercialCustomersComponent {
     this.page.set(1);
   }
 
-  setActive(active: boolean): void {
-    if (this.onlyActiveValue === active) return;
-    this.onlyActiveValue = active;
-    this.onlyActive.set(active);
+  setSoloBajas(solo: boolean): void {
+    if (this.soloBajas() === solo) return;
+    this.soloBajas.set(solo);
     this.page.set(1);
   }
 
@@ -859,25 +1172,302 @@ export class ComercialCustomersComponent {
     });
   }
 
-  confirmDelete(c: Customer): void {
-    this.confirm.confirm({
-      message: `¿Desactivar al cliente ${c.name}? Esto NO borra los pedidos históricos.`,
-      header: 'Confirmar',
-      icon: 'pi pi-exclamation-triangle',
-      acceptLabel: 'Sí, desactivar',
-      rejectLabel: 'Cancelar',
-      acceptButtonStyleClass: 'p-button-danger',
-      accept: () => {
-        this.api.deleteCustomer(c.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-          next: () => {
-            this.toast.add({ severity: 'success', summary: 'Cliente desactivado' });
-            this.load();
-            this.loadSummary();
-          },
-          error: () => this.toast.add({ severity: 'error', summary: 'Error', detail: 'No se pudo desactivar' }),
+  // ── [ALC.7.13] + D26 (a) · dar de baja y reactivar una CLAVE del maestro ────────────────
+  // Va por `erp_customer_code`, no por el id de la ficha: 9 claves tienen dos fichas vivas, y
+  // apagar una dejaría viva a su gemela.
+
+  bajaVisible = false;
+  motivo = '';
+  readonly bajaFila = signal<FilaMaestro | null>(null);
+  readonly bajaAccion = signal<'baja' | 'reactivacion'>('baja');
+  readonly bajaAvisos = signal<HallazgoEstadoCliente[]>([]);
+  readonly bajaEnCurso = signal(false);
+  /** Un `bloquea` no se acusa: no hay botón que lo pase. */
+  readonly bajaBloqueada = computed(() => this.bajaAvisos().some((h) => h.gravedad === 'bloquea'));
+  readonly etiquetaConfirmar = computed(() => {
+    const baja = this.bajaAccion() === 'baja';
+    if (this.bajaAvisos().length && !this.bajaBloqueada()) return baja ? 'Dar de baja de todos modos' : 'Reactivar de todos modos';
+    return baja ? 'Dar de baja' : 'Reactivar';
+  });
+
+  // ── [ALC.7.2] Corregir la identidad de una ficha ────────────────────────────────────────
+  // Lo que el sistema ya sabe no se pregunta (regla 7): las once casillas llegan llenas con lo que
+  // dice Kepler. Y no se muestran las nueve sucursales en columnas —el 81 % de las claves vive en
+  // las nueve, serían 99 celdas—: se deriva un valor y el desglose queda a un clic, sólo donde
+  // las sucursales discrepan (458 claves de 3,187, medido el 2026-12-12).
+
+  corregirVisible = false;
+  motivoFix = '';
+  readonly corregirFila = signal<FilaMaestro | null>(null);
+  readonly casillas = signal<CasillaAntesDelCambio[]>([]);
+  readonly valores = signal<Record<string, string>>({});
+  readonly corregirCargando = signal(false);
+  readonly corregirNoCargo = signal<string | null>(null);
+  readonly corrigiendo = signal(false);
+  readonly corregirAvisos = signal<HallazgoCambioFicha[]>([]);
+  readonly desgloseAbierto = signal<string[]>([]);
+
+  readonly casillasQueDiscrepan = computed(() => this.casillas().filter((c) => c.divergente));
+
+  /** Lo que discrepa primero: es el trabajo. El resto conserva el orden de la ficha. */
+  readonly casillasOrdenadas = computed(() => {
+    const cs = this.casillas();
+    return [...cs.filter((c) => c.divergente), ...cs.filter((c) => !c.divergente)];
+  });
+
+  /** Las sucursales donde vive la ficha, por nombre (ley 17), no por número. */
+  readonly sucursalesDeLaFicha = computed(() => {
+    const cs = this.casillas();
+    const n = cs[0]?.sucursales.length ?? 0;
+    if (!n) return 'ninguna sucursal';
+    if (n === 1) return warehouseName(cs[0].sucursales[0].branch);
+    return `${n} sucursales`;
+  });
+
+  readonly hayQueCorregir = computed(() => this.cambiosPedidos().length > 0);
+  readonly corregirBloqueado = computed(() => this.corregirAvisos().some((h) => h.gravedad === 'bloquea'));
+  readonly etiquetaCorregir = computed(() =>
+    this.corregirAvisos().length && !this.corregirBloqueado() ? 'Guardar de todos modos' : 'Guardar ficha');
+
+  valorDe(campo: string): string {
+    return this.valores()[campo] ?? '';
+  }
+
+  ponerValor(campo: string, v: string): void {
+    this.valores.update((m) => ({ ...m, [campo]: v ?? '' }));
+    // Un aviso viejo no juzga lo que se acaba de teclear.
+    if (this.corregirAvisos().length) this.corregirAvisos.set([]);
+  }
+
+  /**
+   * ⛔ Sin esto, pedir el motivo era un callejón: el aviso «escribe por qué» apagaba el botón y
+   * sólo se limpiaba al teclear en una de las once casillas, nunca al escribir el motivo que el
+   * propio aviso pedía. La única salida era cancelar y recapturar todo.
+   */
+  alTocarMotivo(): void {
+    if (this.corregirAvisos().length) this.corregirAvisos.set([]);
+  }
+
+  /** El hallazgo se pinta pegado a su casilla; sin eso hay que adivinar cuál de las once falló. */
+  avisosDe(campo: string): HallazgoCambioFicha[] {
+    return this.corregirAvisos().filter((h) => h.campo === campo);
+  }
+
+  /** Los que no son de una casilla (el motivo, un rechazo general) van al pie. */
+  readonly avisosSinCampo = computed(() => this.corregirAvisos().filter((h) => !h.campo));
+
+  /** El teclado correcto por casilla (regla 11). */
+  tecladoDe(campo: string): string {
+    if (campo === 'c7' || campo === 'c8' || campo === 'c9') return 'tel';
+    if (campo === 'c27') return 'numeric';
+    if (campo === 'c11') return 'email';
+    return 'text';
+  }
+
+  verDesglose(campo: string): void {
+    const a = this.desgloseAbierto();
+    this.desgloseAbierto.set(a.includes(campo) ? a.filter((x) => x !== campo) : [...a, campo]);
+  }
+
+  /** «3 sucursales dicen otra cosa» — el conteo, no la lista, que va en el desglose. */
+  queDicenLasDemas(c: CasillaAntesDelCambio): string {
+    const mayoria = this.mayoritario(c);
+    const otras = c.sucursales.filter((s) => (s.valor ?? '') !== mayoria).length;
+    return otras === 1 ? '1 sucursal dice otra cosa' : `${otras} sucursales dicen otra cosa`;
+  }
+
+  /**
+   * Lo que dice la mayoría de las sucursales. ⛔ **No se precarga en el campo**: elegir por
+   * votación es tirar una moneda al aire sobre la identidad de un cliente, y el servidor se
+   * niega a hacerlo a propósito. Sólo sirve para decir «lo dicen N de M» y ordenar el desglose.
+   */
+  private mayoritario(c: CasillaAntesDelCambio): string {
+    const cuenta = new Map<string, number>();
+    for (const s of c.sucursales) {
+      const v = s.valor ?? '';
+      cuenta.set(v, (cuenta.get(v) ?? 0) + 1);
+    }
+    let mejor = '';
+    let max = -1;
+    for (const [v, n] of cuenta) if (n > max) { max = n; mejor = v; }
+    return mejor;
+  }
+
+  /**
+   * Lo que la casilla dice hoy, cuando dice UNA sola cosa. Si las sucursales discrepan no hay
+   * valor de origen: nadie puede decir cuál de los dos es el bueno, así que el campo nace vacío
+   * y la persona elige. Es la diferencia entre proponer y decidir por ella.
+   */
+  private valorDeOrigen(c: CasillaAntesDelCambio): string {
+    return c.divergente ? '' : (c.sucursales[0]?.valor ?? '');
+  }
+
+  /**
+   * Lo que viaja: **sólo lo que la persona escribió o eligió**, y sólo si dice algo distinto de
+   * lo que la casilla ya decía. Un campo que quedó vacío no se manda: vaciarlo no es el acto, y
+   * mandar lo que nadie tocó asentaría una identidad que nadie eligió.
+   */
+  private cambiosPedidos(): CasillaPedida[] {
+    const v = this.valores();
+    return this.casillas()
+      .map((c) => ({ campo: c.campo, valor: (v[c.campo] ?? '').trim(), origen: this.valorDeOrigen(c) }))
+      .filter((x) => x.valor !== '' && x.valor !== x.origen)
+      .map(({ campo, valor }) => ({ campo, valor }));
+  }
+
+  pedirCorregir(c: FilaMaestro): void {
+    // Cerrar sin guardar no tira lo tecleado: al volver al MISMO cliente sigue ahí. Las casillas
+    // sí se releen de Kepler, porque entre una vuelta y otra la ficha pudo cambiar allá.
+    const mismaFicha = this.corregirFila()?.clave === c.clave;
+    this.corregirFila.set(c);
+    if (!mismaFicha) {
+      this.motivoFix = '';
+      this.valores.set({});
+    }
+    this.casillas.set([]);
+    this.corregirAvisos.set([]);
+    this.desgloseAbierto.set([]);
+    this.corregirNoCargo.set(null);
+    this.corregirCargando.set(true);
+    this.corregirVisible = true;
+    this.api.casillasDeFicha(c.clave).subscribe({
+      next: (cs) => {
+        this.casillas.set(cs);
+        const previo = mismaFicha ? this.valores() : {};
+        const m: Record<string, string> = {};
+        for (const x of cs) m[x.campo] = previo[x.campo] ?? this.valorDeOrigen(x);
+        this.valores.set(m);
+        // La casilla que discrepa abre su desglose sola: es lo que hay que leer para elegir.
+        this.desgloseAbierto.set(cs.filter((x) => x.divergente).map((x) => x.campo));
+        this.corregirCargando.set(false);
+      },
+      error: (e) => {
+        this.corregirCargando.set(false);
+        this.corregirNoCargo.set(motivoHttp(e, 'No se pudo cargar la ficha. Reintenta.'));
+      },
+    });
+  }
+
+  confirmarCorreccion(): void {
+    const f = this.corregirFila();
+    const cambios = this.cambiosPedidos();
+    if (!f || !cambios.length || this.corrigiendo()) return;
+    if (this.motivoFix.trim().length < 3) {
+      this.corregirAvisos.set([{ campo: '', gravedad: 'bloquea', mensaje: 'Escribe por qué se corrige la ficha.' }]);
+      return;
+    }
+    // El segundo clic reconoce los avisos que el primero trajo.
+    const confirmar = this.corregirAvisos().length > 0;
+    this.corrigiendo.set(true);
+    this.api.corregirFicha(f.clave, cambios, this.motivoFix.trim(), confirmar).subscribe({
+      next: (r) => {
+        this.corrigiendo.set(false);
+        if (r.resultado === 'rechazado') {
+          this.corregirAvisos.set(r.hallazgos);
+          return;
+        }
+        this.corregirVisible = false;
+        this.toast.add({
+          severity: 'success',
+          summary: 'Ficha corregida',
+          detail: this.loQueQuedo(r),
+          life: 6000,
+        });
+        this.listRes.reload();
+      },
+      error: (e) => {
+        this.corrigiendo.set(false);
+        this.toast.add({
+          severity: 'error',
+          summary: 'No se guardó la ficha',
+          detail: motivoHttp(e, 'Reintenta.'),
         });
       },
     });
+  }
+
+  /** Qué quedó, en palabras: cuántas casillas y en cuántas sucursales. */
+  private loQueQuedo(r: ResultadoCambioFicha): string {
+    if (!r.resultados.length) return 'La ficha ya decía eso en todas sus sucursales.';
+    const casillas = new Set(r.resultados.map((x) => x.campo)).size;
+    const sucursales = new Set(r.resultados.map((x) => x.branch)).size;
+    const c = casillas === 1 ? '1 dato' : `${casillas} datos`;
+    const s = sucursales === 1 ? '1 sucursal' : `${sucursales} sucursales`;
+    // ⛔ «Quedó anotado», no «quedó corregido»: toda fila nace pendiente mientras Kepler no
+    // acepte la escritura, y decir lo segundo sería pintar de verde algo que no pasó.
+    return r.kepler_pendiente
+      ? `${c} en ${s}, anotados. En Kepler corrígela también.`
+      : `${c} en ${s}, corregidos.`;
+  }
+
+  pedirBaja(c: FilaMaestro): void {
+    this.abrirCambioEstado(c, 'baja');
+  }
+
+  pedirReactivacion(c: FilaMaestro): void {
+    this.abrirCambioEstado(c, 'reactivacion');
+  }
+
+  private abrirCambioEstado(c: FilaMaestro, accion: 'baja' | 'reactivacion'): void {
+    this.bajaFila.set(c);
+    this.bajaAccion.set(accion);
+    this.bajaAvisos.set([]);
+    this.motivo = '';
+    this.bajaVisible = true;
+  }
+
+  confirmarCambioEstado(): void {
+    const f = this.bajaFila();
+    if (!f || this.bajaEnCurso() || this.bajaBloqueada()) return;
+    const motivo = this.motivo.trim();
+    if (motivo.length < 3) {
+      this.toast.add({ severity: 'warn', summary: 'Falta el motivo', detail: 'Escribe por qué, en una línea' });
+      return;
+    }
+    // Segundo clic con avisos en pantalla = la persona ya los leyó.
+    const confirmar = this.bajaAvisos().length > 0;
+    const esBaja = this.bajaAccion() === 'baja';
+    this.bajaEnCurso.set(true);
+    const llamada = esBaja
+      ? this.api.darDeBajaClave(f.clave, motivo, confirmar)
+      : this.api.reactivarClave(f.clave, motivo, confirmar);
+    llamada.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.bajaEnCurso.set(false);
+        if (r.resultado === 'rechazado') {
+          this.bajaAvisos.set(r.hallazgos);
+          return;
+        }
+        this.bajaVisible = false;
+        if (r.resultado === 'ya_estaba') {
+          this.toast.add({ severity: 'info', summary: esBaja ? 'Ya estaba de baja' : 'Ya estaba activo', detail: 'No se asentó nada nuevo' });
+        } else {
+          this.toast.add({ severity: 'success', summary: esBaja ? 'Cliente dado de baja' : 'Cliente reactivado', detail: this.detalleDelEfecto(r.efecto_en_la_suite, r.kepler_pendiente, esBaja) });
+        }
+        this.load();
+        this.loadSummary();
+      },
+      error: (err) => {
+        this.bajaEnCurso.set(false);
+        this.toast.add({ severity: 'error', summary: 'Error', detail: motivoHttp(err, esBaja ? 'dar de baja' : 'reactivar') });
+      },
+    });
+  }
+
+  /** Dice lo que de verdad se movió, incluido lo que NO: en Kepler el cliente sigue comprando. */
+  private detalleDelEfecto(
+    efecto: { ficha_movida: boolean; accesos_apagados: number } | null,
+    keplerPendiente: boolean,
+    esBaja: boolean,
+  ): string {
+    const partes: string[] = [];
+    if (!efecto) partes.push('vive sólo en Kepler: no hay ficha que mover');
+    else {
+      if (efecto.ficha_movida) partes.push(esBaja ? 'ficha apagada' : 'ficha devuelta');
+      if (efecto.accesos_apagados > 0) partes.push(`${efecto.accesos_apagados} acceso(s) al portal cerrados`);
+    }
+    if (keplerPendiente && esBaja) partes.push('en Kepler sigue pudiendo comprar');
+    return partes.join(' · ');
   }
 
   /**

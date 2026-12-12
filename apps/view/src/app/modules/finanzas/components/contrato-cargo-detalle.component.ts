@@ -24,7 +24,8 @@ import { ContratosCargoService } from '../contratos-cargo.service';
 import { ContratoCargoKeplerComponent, type TipoSugeridoKepler } from './contrato-cargo-kepler.component';
 import {
   CONCEPTOS_ELEGIBLES, NOMBRE_CONCEPTO, NOMBRE_ESTADO, NOMBRE_REGLA, REGLAS_ELEGIBLES, SUCURSALES_ELEGIBLES, TIPOS_ELEGIBLES, aFecha,
-  borradorDe, cuerpoDeAlta, cuerpoDeEdicion, deFecha, estaSucio, leerTablaPegada, pideDocumento, problemasDelBorrador, renglonNuevo,
+  borradorDe, cuerpoDeAlta, cuerpoDeEdicion, deFecha, estaSucio, leerTablaPegada, problemasDelBorrador, renglonNuevo,
+  textoSinDocumento,
   type BorradorContrato, type RenglonBorrador,
 } from '../contratos-cargo-vista';
 
@@ -240,7 +241,7 @@ const mismaFecha = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) ==
           <p class="cd-pdf"><i class="pi pi-file-pdf" aria-hidden="true"></i> {{ c.documento.nombre || 'contrato.pdf' }}
             <button pButton type="button" class="p-button-sm p-button-text" [disabled]="abriendo()" (click)="verPdf()">Ver PDF</button></p>
         } @else {
-          <p class="cd-meta">{{ pideDoc() ? 'Sin PDF. Arrendamiento, crédito, seguro y FONACOT lo llevan para confirmarse.' : 'Sin PDF (para este tipo es opcional).' }}</p>
+          <p class="cd-meta">{{ sinPdf() }}</p>
         }
         @if (puedeGestionar() && subePdf()) {
           <label class="cd-subir">
@@ -408,11 +409,17 @@ export class ContratoCargoDetalleComponent {
   readonly sucio = computed(() => estaSucio(this.original(), this.borrador())
     || Object.values(this.erroresTabla()).some((e) => e.length > 0)
     || (this.cerrando() !== null && largo(this.motivo()) > 0));
-  readonly pideDoc = computed(() => pideDocumento(this.borrador().tipo));
+  /** `[PGP.258]` Si la falta del PDF frena la confirmación (alta a mano) o sólo está pendiente (vino de los cargos del banco). */
+  readonly sinPdf = computed(() => {
+    const c = this.contrato();
+    return c ? textoSinDocumento(this.borrador().tipo, c.origen, c.estado) : '';
+  });
   readonly subePdf = computed(() => { const c = this.contrato(); return !!c && sePuedeSubirDocumento(c.estado); });
   /** Lo que impide guardar (las reglas de la API). */
   readonly faltanParaGuardar = computed(() => [
-    ...problemasDelBorrador(this.borrador(), { paraConfirmar: false, tieneDocumento: !!this.contrato()?.documento, esAlta: !this.contrato() }),
+    ...problemasDelBorrador(this.borrador(), {
+      paraConfirmar: false, tieneDocumento: !!this.contrato()?.documento, origen: this.contrato()?.origen ?? 'manual', esAlta: !this.contrato(),
+    }),
     ...Object.values(this.erroresTabla()).flat(),
   ]);
   /** Lo que impide confirmar (o dar de alta): lo de guardar más lo de confirmar, con el borrador como va. */
@@ -420,7 +427,7 @@ export class ContratoCargoDetalleComponent {
     const c = this.contrato();
     if (!c) return this.faltanParaGuardar();
     return [...new Set([
-      ...problemasDelBorrador(this.borrador(), { paraConfirmar: true, tieneDocumento: !!c.documento }),
+      ...problemasDelBorrador(this.borrador(), { paraConfirmar: true, tieneDocumento: !!c.documento, origen: c.origen }),
       ...Object.values(this.erroresTabla()).flat(),
     ])];
   });

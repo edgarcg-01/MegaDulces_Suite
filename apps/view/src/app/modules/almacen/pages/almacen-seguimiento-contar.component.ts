@@ -7,7 +7,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { motivoHttp } from '../shared/http-motivo';
 import { SeguimientoApi, type MyFollowUpTask } from '../seguimiento/seguimiento.api';
 import {
-  diaCorto, leerNumero, leerUbicacion, nombreDeUnidad, tituloDeTarea, totalEnBase, unidadInicial, unidadesParaContar,
+  diaCorto, leerNumero, leerUbicacion, nombreDeUnidad, preguntaDeCantidad, tituloDeTarea, totalEnBase, unidadInicial, unidadesParaContar,
 } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -70,7 +70,7 @@ import {
             <p class="bc-aviso" role="note">Este producto no tiene unidad en Kepler para esta sucursal. Avisa a Prevención antes de contarlo.</p>
           } @else {
             <label class="bc-campo">
-              <span class="bc-campo-et">¿Cuántas {{ nombreUnidad() }} encontraste?</span>
+              <span class="bc-campo-et">{{ pregunta() }}</span>
               <input #campo type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
                      [ngModel]="texto()" (ngModelChange)="texto.set($event); error.set(null)" (keydown.enter)="guardar()"
                      [attr.aria-invalid]="!!errorNumero()" aria-describedby="bc-error" />
@@ -195,7 +195,8 @@ export class AlmacenSeguimientoContarComponent {
   });
   /** El error del número se dice al teclear, no al guardar. */
   readonly errorNumero = computed(() => leerNumero(this.texto()).error);
-  readonly nombreUnidad = computed(() => nombreDeUnidad(this.unidad()));
+  /** `[ICR.SEG.8]` «¿Cuántos kg…?», «¿Cuántas cajas…?»: la pregunta con el género de la unidad. */
+  readonly pregunta = computed(() => preguntaDeCantidad(this.unidad()));
   readonly total = computed(() => {
     const t = this.tarea();
     return t ? totalEnBase(leerNumero(this.texto()).valor, this.unidad(), t) : null;
@@ -279,6 +280,7 @@ export class AlmacenSeguimientoContarComponent {
   }
 
   salir(): void {
-    void this.router.navigate(['/mi-trabajo']);
+    // `[ICR.SEG.8]` «Mi trabajo» vive en /projects (/mi-trabajo daba 404), y con `stay` no la regresa sola a esta lista.
+    void this.router.navigate(['/projects'], { state: { stay: true } });
   }
 }

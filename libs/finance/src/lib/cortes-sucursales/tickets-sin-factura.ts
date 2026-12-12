@@ -52,20 +52,47 @@ export const VENTANA_GLOBAL_DIAS = 5;
  * `[CSU.35c]` El costo viaja crudo (`kdii.c77` es texto en el ODS) y se lee en el cruce: un valor que no es número no
  * tumba la consulta, cuenta como «sin costo». La liga va por la llave primaria de `kdii` (`sucursal`, `c1`): ni `c8`
  * ni `c1` traen espacios (medido el 2026-12-04: 0 de 86,713 fichas y 0 de 6,277 renglones).
+ *
+ * `[CSU.46]` La misma consulta sirve a los tickets de un cliente CON NOMBRE (anexo TF §8f): sólo cambia el filtro de
+ * cliente, y cada ticket trae además su cliente (`sqlTicketsSinFactura('con_nombre')`). ⛔ El filtro `c43 IN ('A','N')`
+ * NO se amplía para ellos: medido contra `pg-prod` el 2026-12-11, los 122 tickets con nombre en `R` con saldo están
+ * cubiertos al 100 % por una factura viva (`ERP_KEPLER.md` se contradice sobre `c43`; la respuesta es la medición).
  */
-export const SQL_TICKETS_SIN_FACTURA = `
+export type ClientesDelTicket = 'contado' | 'con_nombre';
+
+/**
+ * `[CSU.46]` Lo que la consulta con nombre agrega a cada ticket: la clave del cliente (`kdm1.c10`), el nombre que lleva el
+ * ticket (`kdm1.c32`, el que copia la póliza) y su ficha en el catálogo de clientes de la sucursal (`kdud`, llave
+ * `(sucursal, c2)`): nombre, RFC, grupo (`c13`) y las cuentas de ventas de ese grupo en el catálogo de grupos (`kduj.c3`,
+ * llave `(sucursal, c1)`). Viajan en una lista y no por `JOIN` para que un cliente o un grupo repetido no duplique el
+ * ticket: la lista se corta en 2 y el cruce dice «repetido». Un grupo vacío no busca en `kduj` (va a la cuenta del
+ * catálogo de la `UD1201`, 52 de 52 medidos).
+ */
+const SQL_CLIENTE_DEL_TICKET = `
+       t.cliente, t.nombre,
+       (SELECT json_agg(json_build_object('clave', btrim(d.c2), 'nombre', btrim(d.c3), 'rfc', btrim(d.c10), 'grupo', btrim(d.c13),
+                                          'cuentas', (SELECT json_agg(btrim(j.c3)) FROM kepler_ods.kduj j
+                                                       WHERE j.sucursal = d.sucursal AND btrim(j.c1) = btrim(d.c13)
+                                                         AND btrim(d.c13) <> '')))
+          FROM (SELECT * FROM kepler_ods.kdud x WHERE x.sucursal = t.sucursal AND btrim(x.c2) = t.cliente LIMIT 2) d) AS clientes,`;
+
+/** La consulta 1 para los tickets de CONTADO (CSU.35) o los de un cliente con nombre (CSU.46). */
+export function sqlTicketsSinFactura(clientes: ClientesDelTicket): string {
+  const conNombre = clientes === 'con_nombre';
+  return `
 WITH t AS MATERIALIZED (
   SELECT k.sucursal, k.c5, k.c6, (k.c5)::integer AS caja, btrim(k.c6) AS folio, k.c9::date AS fecha,
          btrim(k.c43) AS estado, round(k.c16::numeric, 2) AS total, round(k.c42::numeric, 2) AS saldo,
          round(k.c14::numeric, 2) AS iva, round(k.c15::numeric, 2) AS ieps,
-         ARRAY[k.c83, k.c84, k.c85, k.c86, k.c87, k.c88] AS medios,
+         ARRAY[k.c83, k.c84, k.c85, k.c86, k.c87, k.c88] AS medios,${conNombre ? `
+         btrim(k.c10) AS cliente, btrim(k.c32) AS nombre,` : ''}
          (SELECT json_agg(c) FROM (${corteDelTicketSql('kepler_ods')}) c) AS cierres
     FROM kepler_ods.kdm1 k
    WHERE k.c2 = 'U' AND k.c3 = 'D' AND k.c4 = 10
      AND k.c1 = k.sucursal AND k.sucursal = ANY(?::text[])
-     AND k.c43 IN ('A', 'N') AND k.c42 > 0 AND k.c10 = 'CONTADO'
+     AND k.c43 IN ('A', 'N') AND k.c42 > 0 AND k.c10 ${conNombre ? `<> 'CONTADO'` : `= 'CONTADO'`}
 )
-SELECT t.sucursal, t.caja, t.folio, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.estado, t.total, t.saldo, t.iva, t.ieps, t.medios, t.cierres,
+SELECT t.sucursal, t.caja, t.folio, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.estado, t.total, t.saldo, t.iva, t.ieps, t.medios, t.cierres,${conNombre ? SQL_CLIENTE_DEL_TICKET : ''}
        coalesce((
          SELECT json_agg(json_build_object('r', (l.c7)::integer, 'q', l.c9, 'p', l.c24, 'i', round(l.c13::numeric, 2),
                                            's', btrim(l.c8), 'k', i.c77)
@@ -78,6 +105,11 @@ SELECT t.sucursal, t.caja, t.folio, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.e
   FROM t
  ORDER BY t.sucursal, t.fecha, t.caja, t.folio
 `;
+}
+
+export const SQL_TICKETS_SIN_FACTURA = sqlTicketsSinFactura('contado');
+/** `[CSU.46]` Anexo TF §8f: los tickets de clientes con nombre, cada uno con su cliente. */
+export const SQL_TICKETS_CON_NOMBRE_SIN_FACTURA = sqlTicketsSinFactura('con_nombre');
 
 /**
  * Consulta 2 (`parametrosFacturasDeLosTickets`): qué apunta una factura viva a esos tickets.

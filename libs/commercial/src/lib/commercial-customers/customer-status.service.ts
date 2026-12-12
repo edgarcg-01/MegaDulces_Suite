@@ -3,6 +3,7 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import type {
   AccionEstadoCliente,
   CambioEstadoClienteBody,
+  EfectoEnLaSuite,
   EstadoClienteVigente,
   HallazgoEstadoCliente,
   ResultadoCambioEstadoCliente,
@@ -96,6 +97,7 @@ export class CustomerStatusService {
           estado: await this.vigente(trx, clave),
           hallazgos,
           kepler_pendiente: true,
+          efecto_en_la_suite: null,
         };
       }
 
@@ -117,6 +119,8 @@ export class CustomerStatusService {
           updated_by: userId,
         })
         .returning('id');
+      // D26 (a): un acto, tres efectos. El libro ya quedó; ahora la sombra de la Suite.
+      const efecto = customerId ? await this.aplicarEnLaSuite(trx, clave, accion, userId) : null;
 
       return {
         resultado: 'asentado' as const,
@@ -124,6 +128,7 @@ export class CustomerStatusService {
         estado: await this.vigente(trx, clave),
         hallazgos,
         kepler_pendiente: true,
+        efecto_en_la_suite: efecto,
       };
     });
   }
@@ -134,7 +139,68 @@ export class CustomerStatusService {
     estado: EstadoClienteVigente,
     hallazgos: HallazgoEstadoCliente[],
   ): ResultadoCambioEstadoCliente {
-    return { resultado: 'rechazado', evento_id: null, estado, hallazgos, kepler_pendiente: true };
+    return {
+      resultado: 'rechazado',
+      evento_id: null,
+      estado,
+      hallazgos,
+      kepler_pendiente: true,
+      // Nada se asentó, así que nada se movió: `null` no es «no se pudo medir», es «no hubo acto».
+      efecto_en_la_suite: null,
+    };
+  }
+
+  /**
+   * **D26 (a)** — el efecto del acto sobre la **sombra** de la Suite.
+   *
+   * El libro es el registro (quién, cuándo, por qué, y reversible con otra fila); esto es su
+   * efecto donde hoy se lee, igual que `kepler_status` lo será del efecto en Kepler. No son dos
+   * verdades: hay un acto, y el estado vigente siempre se deriva del libro.
+   *
+   * ⛔ **La reactivación devuelve la ficha pero NO reabre el acceso al portal.** Volver a dar una
+   * llave es otra decisión; reabrirla en silencio sería darla sin que nadie la pida. Por eso en
+   * una reactivación `accesos_apagados` es siempre 0, y el contrato lo dice.
+   *
+   * ⛔ **Va por CLAVE, no por `id`.** Medido el 2026-12-11: **9 claves tienen dos fichas vivas** en
+   * `commercial.customers` (18 en total, las 18 activas) y no hay índice único que lo impida. Dar
+   * de baja por `id` apagaría una y dejaría viva su gemela, con la pantalla diciendo que se hizo.
+   */
+  private async aplicarEnLaSuite(
+    trx: TrxCliente,
+    clave: string,
+    accion: AccionEstadoCliente,
+    userId: string | null,
+  ): Promise<EfectoEnLaSuite> {
+    if (accion === 'baja') {
+      const ficha = await trx.raw(
+        `UPDATE commercial.customers
+            SET deleted_at = now(), active = false, updated_at = now(),
+                deleted_by = ?, updated_by = ?
+          WHERE erp_customer_code = ? AND deleted_at IS NULL
+        RETURNING id`,
+        [userId, userId, clave],
+      );
+      // El acceso al portal se apaga con la ficha: si no, la persona entra y no encuentra su
+      // cliente. Es la misma razón por la que ya lo hacía el borrado suave de `[ALC.7.22]`.
+      const accesos = await trx.raw(
+        `UPDATE identity.users SET activo = false
+          WHERE activo = true AND customer_id IN (
+                SELECT id FROM commercial.customers WHERE erp_customer_code = ?
+              )
+        RETURNING id`,
+        [clave],
+      );
+      return { ficha_movida: ficha.rows.length > 0, accesos_apagados: accesos.rows.length };
+    }
+
+    const ficha = await trx.raw(
+      `UPDATE commercial.customers
+          SET deleted_at = NULL, active = true, updated_at = now(), updated_by = ?
+        WHERE erp_customer_code = ? AND deleted_at IS NOT NULL
+      RETURNING id`,
+      [userId, clave],
+    );
+    return { ficha_movida: ficha.rows.length > 0, accesos_apagados: 0 };
   }
 
   private async basesKepler(trx: TrxCliente, clave: string): Promise<number | null> {
