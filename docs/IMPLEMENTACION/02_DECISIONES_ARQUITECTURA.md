@@ -5265,7 +5265,8 @@ También se midió que 72 vistas leen tablas con RLS como superusuario.
 
 ## ADR-135 — La caja de mostrador es local primero: la caja y la central son el libro del ticket, y Kepler recibe una copia
 
-**Fecha:** 2026-12-12 · **Estado:** ✅ DA–DE firmadas por Edgar (*«sí, firmo como recomiendas, arranca con R0»*) ·
+**Fecha:** 2026-12-12 · **Estado:** ✅ DA–DE firmadas por Edgar (*«sí, firmo como recomiendas, arranca con R0»*); DD
+cambiada y DF y DG firmadas el mismo día (enmienda al final) ·
 **Fase:** PDV ([plan](FASES/FASE_PDV_PUNTO_DE_VENTA.md) §0) · **Items:** `[PDV.R0]` a `[PDV.R5]` · **Acota:** ADR-086
 («lo operativo será historia de otro momento») al mostrador · **Hereda:** ADR-056 · ADR-059 · ADR-132 (la escritura
 del ticket `U-D-10` en Kepler, con interruptor por sucursal) · **No reemplaza:** D0 del plan PDV, que sigue pidiendo la
@@ -5311,7 +5312,20 @@ la venta y la central no lo recalcula; cada caja tiene su serie de folios.
   no alcanzó a replicar al nodo, y la caja lo declara cuando se acumula.
 - `commercial.pos_events` es dato propio (excepción de la ley 1): nace en la caja y no hay de dónde derivarlo.
 - ⚠️ Sin DB contestada, el piloto vende pero Kepler no descuenta inventario: R4 y R5 esperan.
-- ⚠️ Una baja de usuario no llega a una sucursal sin red hasta que reconecte: la copia local de usuarios (DF, por
-  firmar) tendrá vigencia máxima.
+- ⚠️ Una baja de usuario no llega a una sucursal sin red hasta que reconecte: la copia local de usuarios (DF) vence a
+  las 72 h sin hablar con la central.
 - 🔄 Reversible: hasta R5 la caja de Kepler sigue cobrando; apagar la caja de la Suite no pierde nada que ya esté en la
   central.
+
+### Enmienda del 2026-12-12 — DD cambia, DF y DG se firman
+
+- **DD · El nodo es el servidor de Kepler de cada sucursal** (propuesta de Edgar), con un **Postgres propio de la
+  Suite**, servicio y puerto aparte: nunca la base ni las tablas de Kepler. Ya está en la LAN, ya corre todo el día y
+  ya replica a `md`; no se compra equipo. Medidos 3 de 9: Windows, PostgreSQL 16.4, `wal_level = logical`, se
+  reinician seguido. Se rechaza una base dentro del Postgres de Kepler: la toca su mantenimiento y obliga a editar su
+  configuración. Pendiente: medir los 9 y avisarle al proveedor.
+- **DF · Usuarios en el nodo**: sólo huellas, refrescados por evento, vencen a las **72 h** sin central. Autoriza la
+  copia de esa tabla (regla ⛔2) para este fin y ninguno más.
+- **DG · Siempre operativa, nivel 3** (*«3»*): local primero + réplica a una caja vecina, turno de la cajera y no del
+  equipo, no-break y actualizaciones fuera de horario + talonario de contingencia preregistrado que entra al mismo libro.
+  Se rechazan el nivel 1 (la muerte de un equipo o un apagón paran la venta) y el 2 (sin luz ni equipos, no hay venta).
