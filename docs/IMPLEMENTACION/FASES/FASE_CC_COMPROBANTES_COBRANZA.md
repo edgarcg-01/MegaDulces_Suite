@@ -981,7 +981,7 @@ FICHA: CC.38 — Cobro CFDI desde el estado de cuenta, con un clic
 - **Confirmado sin escribir nada** (dos sondas de sólo lectura contra la 08): una `ObtenConfiguracion` inflada a
   12.6 KB en una trama → contesta y la sesión sigue; la misma partida en tramas de 8 KB → el servidor cierra sin
   contestar. El 1801 siguió arriba. Corregido en `enmarcar()` (`8921f400a`), con su prueba negativa.
-- ⭐⭐ **Primera alta timbrada por la Suite** (OK de Edgar, 17:10): un depósito SPEI del banco con el código del
+- ⭐⭐ **Primera alta timbrada por la Suite** (OK de Edgar, 17:10): un depósito **en efectivo** del banco (decía «SPEI»: corregido el 2026-12-12 contra el renglón de la descarga; el complemento declara `01` y la hora del depósito) con el código del
   cliente en el concepto, contra una factura viva de importe exacto, sin cobro previo. `DocNew` contestó en 16 s
   con folio y UUID; leído en la 08: el cobro `U-A-7` en estatus normal, la ficha de CFDI con UUID y versión 4.0.
   Lo armó y lo timbró Kepler mismo, por el camino de la pantalla.

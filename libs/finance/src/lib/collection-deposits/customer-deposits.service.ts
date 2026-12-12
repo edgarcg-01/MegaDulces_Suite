@@ -12,6 +12,9 @@ import { KeplerCobroSinkAdapter, escrituraDeCobroEncendida, type ResultadoCobroK
 import {
   FichaEnBanco, FilaFichaEnBanco, clasificarFichaEnBanco, marcarDisputas, sqlFichaEnBanco,
 } from './ficha-en-banco';
+// `[CC.31]` La decisión de qué factura cuadra vive en su propio archivo puro (`[CAU.1.2]`); se reexporta más abajo
+// para que nada de lo que la importaba de este servicio cambie.
+import { elegirFacturasQueCuadran, type FacturaQueCuadra, type FacturasQueCuadran } from './facturas-que-cuadran';
 
 /**
  * `[CC.20]` **El cliente sube su ficha de depósito desde su enlace personal.** Edgar, 2026-11-17: «lo más práctico y
@@ -70,41 +73,7 @@ export interface AbonoDeclaradoResp { ok: boolean; bank_movement_id: string; cus
 export interface CobroCandidato { cliente_code: string | null; del_cliente: boolean; [k: string]: unknown }
 export interface CambioFichaResp { id: string; status: string }
 
-/** `[CC.31]` Una factura viva del cliente, como la ve quien va a capturar el cobro en Kepler. */
-export interface FacturaQueCuadra {
-  doc_code: string; folio: string; importe: number; saldo: number;
-  fecha: string | null; vencimiento: string | null;
-}
-/**
- * `[CC.31]` Qué factura cuadra con el depósito. `modo` dice **cuánta confianza tiene la propuesta**, que es la
- * diferencia entre ayudar y afirmar: `exacta` (una, al centavo) · `una_de_varias` (hay empate, elige la persona) ·
- * `parcial` (ninguna sola cuadra; van las más viejas para que decida).
- */
-export interface FacturasQueCuadran {
-  modo: 'exacta' | 'una_de_varias' | 'parcial';
-  monto: number;
-  facturas: FacturaQueCuadra[];
-}
-/** Cuántas facturas se ofrecen cuando ninguna cuadra sola: las más viejas, que es por donde se cobra. */
-export const FACTURAS_SI_NO_CUADRA = 6;
-
-/**
- * `[CC.31]` La decisión, **pura**: de las facturas vivas del cliente y el importe del depósito, cuál proponer.
- *
- * ⛔ **El centavo manda.** Una factura «cuadra» si su saldo **es** el importe, no si se le parece: proponer por
- * cercanía sería el cruce por importe sin control negativo, que ya costó antes. Y **nunca se propone una
- * combinación** de dos facturas que sumen el importe — que dos sumen lo mismo no prueba nada.
- *
- * El `modo` existe para que la pantalla diga **cuánta confianza tiene** la propuesta, en vez de afirmar siempre.
- */
-export function elegirFacturasQueCuadran(monto: number, vivas: FacturaQueCuadra[]): FacturasQueCuadran {
-  const lista = (vivas ?? []).filter((v) => Number.isFinite(v?.saldo));
-  if (!Number.isFinite(monto) || monto <= 0) return { modo: 'parcial', monto: monto || 0, facturas: [] };
-  const cuadran = lista.filter((v) => Math.abs(v.saldo - monto) <= 0.005);
-  if (cuadran.length === 1) return { modo: 'exacta', monto, facturas: cuadran };
-  if (cuadran.length > 1) return { modo: 'una_de_varias', monto, facturas: cuadran };
-  return { modo: 'parcial', monto, facturas: lista.slice(0, FACTURAS_SI_NO_CUADRA) };
-}
+export { elegirFacturasQueCuadran, FACTURAS_SI_NO_CUADRA, type FacturaQueCuadra, type FacturasQueCuadran } from './facturas-que-cuadran';
 const mensajeDe = (e: unknown): string => (e as { message?: string } | null)?.message || String(e);
 
 export interface EnvioFichaDto {
