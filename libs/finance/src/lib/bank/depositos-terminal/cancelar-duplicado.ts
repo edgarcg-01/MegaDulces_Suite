@@ -44,19 +44,34 @@ export function cortesDelDia(h: Pick<HechosDepositosTerminal, 'turnos' | 'cortes
 /**
  * `[CB.103.5]` Del vigía, lo que se cancela solo y lo que sigue esperando a una persona. Un cobro de la tienda que dos
  * depósitos de la Suite reclaman no se cancela: no se sabe de cuál es.
+ *
+ * `[CB.103.8]` **El pareo al centavo** (Edgar, 2026-12-12). Con la regla `rotulo_en_el_corte` el vigía lista TODOS los
+ * cobros rotulados «tarjeta» del día, y cada depósito de la Suite los reclama a todos: medido en la 05, dos depósitos
+ * de la Suite y dos cobros de la tienda, cada uno por exactamente lo mismo que uno de la Suite. Se cancela el cobro de
+ * la tienda que vale al centavo lo que un depósito de la Suite, cuando es el ÚNICO así para ese depósito y ningún otro
+ * depósito lo parea. `sumado` no se parea (cubre varios depósitos). Lo demás lo sigue comprobando `planDeCancelacion`
+ * contra el Kepler vivo: su total, que sólo esté aplicado a cortes de ese día, y su póliza.
  */
 export function duplicadosQueSeCancelan(
   v: Pick<VigiaCobrosDobles, 'dobles'>, h: Pick<HechosDepositosTerminal, 'turnos' | 'cortes'>,
 ): { cancelar: DuplicadoACancelar[]; aMano: CobroDobleTerminal[] } {
   const reclamos = new Map<string, number>();
   for (const x of v.dobles) for (const c of x.cobrosTienda) reclamos.set(`${c.sucursal}|${c.folio}`, (reclamos.get(`${c.sucursal}|${c.folio}`) ?? 0) + 1);
+  // `[CB.103.8]` El pareo al centavo: el cobro rotulado de la tienda que vale EXACTAMENTE lo que un depósito de la Suite.
+  const exactos = (x: CobroDobleTerminal) => x.regla === 'rotulo_en_el_corte'
+    ? x.cobrosTienda.filter((c) => c.sucursal === x.sucursal && cent(c.importe) === cent(x.deposito.importe)) : [];
+  const pareos = new Map<string, number>();
+  for (const x of v.dobles) for (const c of exactos(x)) pareos.set(`${c.sucursal}|${c.folio}`, (pareos.get(`${c.sucursal}|${c.folio}`) ?? 0) + 1);
   const cancelar: DuplicadoACancelar[] = [];
   const aMano: CobroDobleTerminal[] = [];
   for (const x of v.dobles) {
-    const t = x.cobrosTienda[0];
-    const solo = x.regla === 'mismo_importe' && x.cobrosTienda.length === 1 && t.sucursal === x.sucursal
-      && reclamos.get(`${t.sucursal}|${t.folio}`) === 1;
-    if (!solo) { aMano.push(x); continue; }
+    const t0 = x.cobrosTienda[0];
+    const solo = x.regla === 'mismo_importe' && x.cobrosTienda.length === 1 && t0.sucursal === x.sucursal
+      && reclamos.get(`${t0.sucursal}|${t0.folio}`) === 1;
+    const par = exactos(x);
+    const pareado = !solo && par.length === 1 && pareos.get(`${par[0].sucursal}|${par[0].folio}`) === 1;
+    if (!solo && !pareado) { aMano.push(x); continue; }
+    const t = solo ? t0 : par[0];
     cancelar.push({
       sucursal: x.sucursal, folioTienda: t.folio, folioSuite: x.folioSuite, diaVenta: x.diaVenta,
       deposito: { id: x.deposito.id, fecha: x.deposito.fecha, importe: x.deposito.importe },

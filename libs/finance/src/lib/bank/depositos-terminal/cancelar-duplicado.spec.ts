@@ -39,7 +39,8 @@ describe('[CB.103.5] duplicadosQueSeCancelan: sólo cuando el cobro de la tienda
 
   it('⛔ sumado o rotulado: el cobro de la tienda cubre más que este depósito → a una persona', () => {
     for (const regla of ['sumado', 'rotulo_en_el_corte'] as const) {
-      const r = duplicadosQueSeCancelan({ dobles: [doble({ regla })] }, h);
+      // [CB.103.8] Cubre más que el depósito: no vale lo mismo al centavo (el rotulado exacto se parea: cancelar-duplicado.pareo.spec.ts).
+      const r = duplicadosQueSeCancelan({ dobles: [doble({ regla, cobrosTienda: [{ sucursal: '01', folio: '0000700', importe: 1500 }] })] }, h);
       expect(r.cancelar).toEqual([]);
       expect(r.aMano).toHaveLength(1);
     }
