@@ -34,3 +34,4 @@ export * from './lib/nomina/repo-de-nomina';
 export * from './lib/caja-de-ahorro/semana-de-ahorro';
 // Fase RH · frente CAH — deshacer una semana asentada reusando el reverso del libro (`[CAH.1.3]`).
 export * from './lib/caja-de-ahorro/reverso-de-semana';
+export * from './lib/caja-de-ahorro/estado-de-ahorrador';
