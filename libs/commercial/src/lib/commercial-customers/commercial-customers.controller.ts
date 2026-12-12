@@ -16,8 +16,12 @@ import {
   UpdateCustomerDto,
 } from './commercial-customers.service';
 import { CustomerStatusService } from './customer-status.service';
+import { CustomerFieldService } from './customer-field.service';
 import { CustomerMaestroService } from './customer-maestro.service';
 import type {
+  CasillaAntesDelCambio,
+  CambioFichaClienteBody,
+  ResultadoCambioFicha,
   BusquedaMaestro,
   CambioEstadoClienteBody,
   EstadoClienteVigente,
@@ -43,6 +47,7 @@ export class CommercialCustomersController {
   constructor(
     private readonly service: CommercialCustomersService,
     private readonly estados: CustomerStatusService,
+    private readonly fichas: CustomerFieldService,
     private readonly maestro: CustomerMaestroService,
   ) {}
 
@@ -109,6 +114,27 @@ export class CommercialCustomersController {
     @Body() body: Omit<CambioEstadoClienteBody, 'erp_customer_code'>,
   ): Promise<ResultadoCambioEstadoCliente> {
     return this.estados.cambiar('reactivacion', { ...body, erp_customer_code: code });
+  }
+
+  // ── [ALC.7.2] La U del ciclo: corregir la identidad de una ficha ──────────────────────
+  // Llave propia y no GESTIONAR: medido el 2026-12-12, a GESTIONAR la alcanzan 10 puestos,
+  // entre ellos cajero, marketing y telemarketing. Esto escribe en las nueve bases.
+
+  @Get('by-erp/:code/fields')
+  @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_CORREGIR)
+  @ApiOperation({ summary: '[ALC.7.2] Qué dice cada casilla de identidad EN CADA BASE, antes de corregir' })
+  casillasAntes(@Param('code') code: string): Promise<CasillaAntesDelCambio[]> {
+    return this.fichas.antes(code);
+  }
+
+  @Post('by-erp/:code/fields')
+  @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_CORREGIR)
+  @ApiOperation({ summary: '[ALC.7.2] Corregir la identidad de una ficha. No escribe en Kepler todavía' })
+  corregirFicha(
+    @Param('code') code: string,
+    @Body() body: Omit<CambioFichaClienteBody, 'erp_customer_code'>,
+  ): Promise<ResultadoCambioFicha> {
+    return this.fichas.corregir({ ...body, erp_customer_code: code });
   }
 
   @Post()

@@ -82,6 +82,7 @@ export const PERMISSION_META: Record<string, PermissionMetaEntry> = {
   [Permission.COMMERCIAL_CUSTOMERS_VER]: { label: 'Ver Clientes', description: 'Consultar la cartera de clientes B2B.', category: 'Comercial' },
   [Permission.COMMERCIAL_CUSTOMERS_GESTIONAR]: { label: 'Gestionar Clientes', description: 'Alta, edición y baja de clientes B2B.', category: 'Comercial' },
   [Permission.COMMERCIAL_CUSTOMERS_BAJA]: { label: 'Dar de baja un cliente', description: 'Dar de baja una ficha del maestro en las nueve bases, y reactivarla. Separada de Gestionar Clientes porque alcanza al maestro entero, no a la cartera local.', category: 'Comercial' },
+  [Permission.COMMERCIAL_CUSTOMERS_CORREGIR]: { label: 'Corregir la ficha de un cliente', description: 'Corregir las casillas de identidad de una ficha del maestro -- nombre, direccion, telefonos, RFC, CURP, correo y codigo postal -- en las nueve bases. Separada de Gestionar Clientes porque alcanza al maestro entero: la alcanzan 10 puestos, entre ellos cajero y marketing.', category: 'Comercial' },
   [Permission.COMMERCIAL_WAREHOUSES_VER]: { label: 'Ver Almacenes', description: 'Consultar almacenes y centros de distribución.', category: 'Comercial' },
   [Permission.COMMERCIAL_WAREHOUSES_GESTIONAR]: { label: 'Gestionar Almacenes', description: 'Alta y edición de almacenes (incluye almacén default).', category: 'Comercial' },
   [Permission.COMMERCIAL_PRICING_VER]: { label: 'Ver Precios', description: 'Consultar listas de precios y precios por cliente.', category: 'Comercial' },
