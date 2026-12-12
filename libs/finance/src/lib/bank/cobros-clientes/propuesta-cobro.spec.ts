@@ -1,6 +1,6 @@
 import { digitoVerificadorRfc } from '@megadulces/platform-core';
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
-import { formaDePagoDelRenglon, leerCodigosDeCliente, proponerCobro, rfcQueIdentifica, type ClienteDeSucursal, type RenglonDeposito } from './propuesta-cobro';
+import { formaDePagoDelRenglon, leerCodigosDeCliente, proponerCobro, referenciaDePago, rfcQueIdentifica, type ClienteDeSucursal, type RenglonDeposito } from './propuesta-cobro';
 
 /**
  * `[CAU.1.2]` La propuesta de cobro. Los conceptos tienen la forma de los de la descarga real (medidos el 2026-12-12,
@@ -152,5 +152,20 @@ describe('[CAU.1.2] formaDePagoDelRenglon', () => {
   it('la propuesta lista lleva la forma de pago', () => {
     const p = proponerCobro(renglon(['DEPOSITO EN EFECTIVO POR 820.50 MXN C1001'], 820.5), CLIENTES, facturasDe);
     expect(p).toMatchObject({ estado: 'lista', forma_pago: '01' });
+  });
+});
+
+describe('[CAU.3.2] referenciaDePago', () => {
+  it('sucursal y código pegados, y el lector la lee de vuelta con su sucursal, también dentro del texto del banco', () => {
+    expect(referenciaDePago('06', 'c1001')).toBe('06C1001');
+    for (const texto of ['06C1001', 'Deposito en Efectivo por 1.00 mxn 06C1001', 'CONCEPTO DEL PAGO: 06C1001 FULANA']) {
+      expect(leerCodigosDeCliente([texto])).toEqual([{ codigo: 'C1001', sucursal: '06', texto: '06C1001' }]);
+    }
+  });
+
+  it('⛔ no inventa una referencia de lo que no es una sucursal y un código de cliente', () => {
+    expect(referenciaDePago('6', 'C1001')).toBeNull();
+    expect(referenciaDePago('06', '25025')).toBeNull();
+    expect(referenciaDePago('06', 'C10012')).toBeNull();
   });
 });

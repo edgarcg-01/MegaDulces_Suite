@@ -128,6 +128,17 @@ export interface CodigoLeido {
  */
 const CODIGO = /(?<![A-Z0-9])(?:(\d{2})-?)?C[ -]?(\d{4})(?!\d)/g;
 
+/**
+ * `[CAU.3.2]` La referencia que se le pide al cliente al depositar (D2): su sucursal y su código, pegados (`06C1001`).
+ * Es la forma que `leerCodigosDeCliente` lee con la sucursal: lo que la Suite imprime, la Suite lo lee. Sin guion ni
+ * espacio porque la practicaja y el concepto del SPEI los cambian o los quitan. `null` si no es un código de cliente.
+ */
+export function referenciaDePago(sucursal: string, codigo: string): string | null {
+  const s = String(sucursal ?? '').trim();
+  const c = String(codigo ?? '').trim().toUpperCase();
+  return /^\d{2}$/.test(s) && /^C\d{4}$/.test(c) ? `${s}${c}` : null;
+}
+
 /** Lee los códigos de cliente del texto, sin repetir (el mismo código dos veces es UN código). */
 export function leerCodigosDeCliente(textos: Array<string | null | undefined>): CodigoLeido[] {
   const vistos = new Map<string, CodigoLeido>();

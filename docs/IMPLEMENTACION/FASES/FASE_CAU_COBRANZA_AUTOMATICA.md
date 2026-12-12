@@ -133,8 +133,27 @@ llegar a la Suite, `[CC.21]`).
 
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| CAU.3.1 | C0 | Medir cuántos clientes de crédito de la 01, 06 y 08 tienen correo válido (en `kdud` y en la Suite) | ⬜ | ⬜ NO MEDIDO hoy: sin esto, R3 no se puede prometer |
-| CAU.3.2 | C1 | La referencia: `sucursal + código de cliente` (D2), con su lector, que acepta lo que el banco deja en el concepto | ⬜ | los 36 depósitos de `[CC.38]` que ya traen el código |
+| CAU.3.1 | C0 | Medir cuántos clientes de crédito de la 01, 06 y 08 tienen correo y teléfono utilizables (`kdud.c11`, `kdud.c7`) | ✅ | 2026-12-12, abajo |
+| CAU.3.2 | C1 | La referencia: `sucursal + código de cliente` (D2), con su lector, que acepta lo que el banco deja en el concepto: `referenciaDePago` junto a `leerCodigosDeCliente` | 🧪 | ida y vuelta probada, también dentro del texto del banco · ⚠️ sólo para códigos `C####`: los numéricos esperan D10 |
+
+#### Lo medido para R3 (2026-12-12, prod, sólo lectura)
+
+Las 555 cuentas con factura viva de la 01, 06 y 08:
+
+| | 01 | 06 | 08 | Total |
+|---|---:|---:|---:|---:|
+| Cuentas | 301 | 108 | 146 | 555 |
+| Con correo válido | 65 | **9** | **2** | 76 (14 %) |
+| Con teléfono de 10 dígitos | 112 | **11** | 96 | 219 (39 %) |
+| Con código numérico, no `C####` (todas «cliente final») | 166 | 8 | 42 | 216 |
+
+- ⛔ **D4 («correo primero») no alcanza**: 14 % de las cuentas, y en la 06 —el piloto— 9 de 108. Por teléfono,
+  la 06 tiene 11. **La 06 no tiene canal digital**: ni correo ni teléfono. El único papel que llega al 100 % de los
+  clientes es la **factura impresa** que viaja con el pedido (la imprime Kepler, no la Suite). D4 se vuelve a llevar
+  a Edgar (D9).
+- ⛔ **216 de las 554 cuentas tienen un código numérico** (`25025`), no `C####`: el formato de D2 no los cubre, y
+  un número suelto no se puede leer del texto del banco, que trae folios, recibos y cuentas. Hace falta una marca
+  fija delante (D10).
 | CAU.3.3 | C2 | Al nacer la factura de un cliente de crédito (evento del ODS sobre `kdm1`), el correo con la factura, su liga y su referencia, por **bandeja de salida** en la misma transacción (ley 6), con interruptor por sucursal | ⬜ | ensayo con un correo interno; un reenvío no duplica |
 | CAU.3.4 | C3 | En la ficha del cliente: qué se le envió, cuándo y si rebotó | ⬜ | `check:pantalla` |
 
@@ -169,11 +188,15 @@ llegar a la Suite, `[CC.21]`).
 |---|---|---|
 | **D1** | Detectar el pago: preguntar al banco por conexión directa y por CLABE o referencia por cliente; mientras, una persona y una hora fija suben la descarga diaria | 2026-12-12 |
 | **D2** | La referencia es `sucursal + código de cliente` (el maestro no está sincronizado entre bases), en el concepto de la transferencia y en la ficha; desde la liga, la referencia queda atada a las facturas escogidas | 2026-12-12 |
-| **D3** | Reparto: lo que diga el cliente → de la más vieja a la más nueva, la última parcial → lo que sobra a saldo a favor, sin automatizar | 2026-12-12 · ⚠️ **el punto 2 se vuelve a firmar**: medido el mismo día, coincide con la persona en 2 de 30 (R1, sombra). Recomendación nueva: sin elección del cliente, **a mano**, y la liga de R3 pide escoger facturas |
+| **D3** | Reparto: lo que diga el cliente → de la más vieja a la más nueva, la última parcial → lo que sobra a saldo a favor, sin automatizar | 2026-12-12 · ✅ **corregida el mismo día** («tus recomendaciones son acertadas»): el punto 2 se medía en 2 de 30 (R1, sombra), así que **sin elección del cliente el pago va a mano**, y la liga de R3 le pide escoger facturas |
 | **D4** | Canal: correo primero; WhatsApp con plantillas cuando se decida ADR-006 | 2026-12-12 |
 | **D5** | El recordatorio por atraso se cuelga de la primera corrida del día de la cartera por evento | 2026-12-12 |
 | **D6** | El pedido pasa solo sólo en telemarketing (como hoy) hasta un mes estable de R1 | 2026-12-12 |
 | **D7** | Piloto: la 06 | 2026-12-12 |
+| **D8** | **El orden cambia**: R3 (la factura con su referencia) va antes de terminar R1, y Crédito y Cobranza pide a los clientes su referencia en cada depósito. Sin referencia, R1 cubre ≈ 1 % | 2026-12-12 |
+| **D9** | Las facturas vivas en la base `00` (anteriores al corte del 1-oct): quién las cobra y dónde se aplica el pago es un pendiente de Crédito y Cobranza, **fuera de CAU** | 2026-12-12 |
+| **D10** | ⬜ **El canal de R3**, ya que el correo llega al 14 % (6 % en la 06). Recomendación: la referencia **impresa en la factura** de Kepler (llega al 100 %; la cambia quien administra el formato de Kepler) y, donde hay teléfono, WhatsApp cuando se decida ADR-006 | pendiente |
+| **D11** | ⬜ **La forma de la referencia para los códigos numéricos** (216 cuentas). Recomendación: una marca fija delante, igual para todos: `MD` + sucursal + código (`MD06C1001`, `MD0825025`); el lector sigue aceptando el `C####` suelto que ya usan algunos | pendiente |
 
 ---
 
@@ -207,4 +230,5 @@ llegar a la Suite, `[CC.21]`).
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-12 | Pedido de Edgar; análisis del flujo contra lo que existe; medido el HOY; D1–D7 firmadas; ficha escrita | Edgar · Claude |
+| 2026-12-12 | Edgar firma D3 corregida, D8 y D9. R3 arranca: CAU.3.1 medido (correo 14 %, teléfono 39 %, la 06 casi sin ninguno; 216 códigos numéricos) y CAU.3.2 (la referencia, 🧪). Quedan D10 (canal) y D11 (forma de la referencia) | Edgar · Claude |
 | 2026-12-12 | Dueños: Edgar y Claude («nosotros somos los dueños, arranca»). R1 arranca: CAU.1.2 (propuesta pura, 🧪) y la sombra retroactiva — 9 de 9 aciertos, ≈ 1 % de cobertura; la regla 2 de D3 no se sostiene (2 de 30); facturas vivas en la `00` | Edgar · Claude |
