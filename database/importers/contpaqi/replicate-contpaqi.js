@@ -29,7 +29,9 @@
  *   Es un árbitro y no una bitácora: compara el ORIGEN contra la RÉPLICA, así que también ve una réplica que se movió sola.
  *   ⚠️ Lo que NO ve, declarado: un cambio SÓLO de texto o de fecha en una tabla SIN `RowVersion` (nóminas, SAT,
  *   directorio; contabilidad y generales la traen todas). Una tabla sin llave entera se compara entera hasta
- *   `--tabla-entera-max` filas; arriba de eso queda «sin carril» en `_sync_status.note` y su `last_push_at` envejece.
+ *   `--tabla-entera-max` filas; arriba de eso, por el prefijo de su GUID (`[AUD-DAT.40]`, modo `guid`: ≈256 filas por
+ *   tramo, recopia en lotes de `--guid-lote` filas, una transacción cada uno). Sólo una tabla grande SIN llave entera y
+ *   SIN columna GUID queda «sin carril» en `_sync_status.note`, y su `last_push_at` envejece.
  *
  * ── Uso (en la LAN; la contraseña nunca va en el repo) ──────────────────────────────────────
  *   CONTPAQI_SQL_PASSWORD=… node database/importers/contpaqi/replicate-contpaqi.js            # en seco: plan + 1 fila de cada tabla
@@ -74,6 +76,19 @@ const SYNC = process.argv.includes('--sync');
 const WATCH_MIN = Number(arg('watch', 0));
 const CUBETA = Number(arg('cubeta', 4096));
 const TABLA_ENTERA_MAX = Number(arg('tabla-entera-max', 100000));
+/**
+ * `[AUD-DAT.40]` Modo `guid`: cuántas filas se buscan por tramo (el número de caracteres del prefijo sale de aquí) y
+ * cuántas filas, como mucho, se recopian en una transacción. Fino a propósito: un GUID nuevo cae en un tramo al azar,
+ * así que una semana de nómina (≈220 recibos) toca ≈220 tramos; con tramos de ≈200 filas eso es ≈44 mil, no la tabla.
+ */
+const GUID_FILAS_POR_TRAMO = Number(arg('guid-filas-tramo', 256));
+const GUID_LOTE = Number(arg('guid-lote', 50000));
+/**
+ * Qué tablas (por nombre en el origen) usan el modo `guid`. R1 lo abre sólo a nómina: el resto del ADD trae seis semanas
+ * de atraso (desde el 30-oct) y su primera vuelta recopia millones de filas contra el servidor de contabilidad; esa
+ * vuelta va fuera de horario y en un Job aparte (R2), y después se abre aquí. Las demás siguen «sin carril», declaradas.
+ */
+const GUID_TABLAS = new RegExp(arg('guid-tablas', '^nomina'), 'i');
 const CONTROL = process.argv.includes('--control');
 /** `job_key` del latido de la sincronía (`--latido=…`). Su umbral va en `CRON_JOBS` cuando se agenda, no antes. */
 const LATIDO = arg('latido', null);
@@ -454,14 +469,40 @@ function diferencias(origen, replica) {
 
 /**
  * Cómo se compara la tabla: por TRAMOS de la primera columna de la llave si es entera (también en llaves compuestas,
- * `idempleado, …`); si no, ENTERA hasta `TABLA_ENTERA_MAX` filas; arriba de eso, SIN CARRIL (declarado).
+ * `idempleado, …`); si no, ENTERA hasta `TABLA_ENTERA_MAX` filas; arriba de eso, por el PREFIJO DE SU GUID si tiene uno
+ * (`[AUD-DAT.40]`); y sólo sin nada de eso, SIN CARRIL (declarado).
+ *
+ * ⛔ Antes del modo `guid`, toda tabla del ADD sin llave entera y de más de 100 mil filas se quedaba con su carga del
+ * 30-oct-2026: el desglose de nómina, los comprobantes y los REP, 21 tablas que el latido contaba y daba por `ok`.
  */
 function planSync(t) {
   const k = t.llave[0];
   if (k && ENTERO.has(k.tipo)) return { modo: 'tramos', k };
   if (t.filas <= TABLA_ENTERA_MAX) return { modo: 'entera' };
+  const g = GUID_TABLAS.test(t.tabla) ? columnaGuid(t) : null;
+  if (g) return { modo: 'guid', k: g, digitos: digitosGuid(t.filas) };
   return { modo: 'sin carril' };
 }
+
+/** La columna GUID que reparte la tabla: la de la llave, si no `GuidDocument` (todo el ADD la trae), si no la primera. */
+function columnaGuid(t) {
+  const guids = t.columnas.filter((c) => c.tipo === 'uniqueidentifier');
+  if (!guids.length) return null;
+  return guids.find((c) => t.llave.some((k) => k.nombre === c.nombre))
+    || guids.find((c) => /^guiddocument$/i.test(c.nombre)) || guids[0];
+}
+/** Caracteres hexadecimales del prefijo: 16^d tramos para ≈`GUID_FILAS_POR_TRAMO` filas cada uno (entre 1 y 5). */
+function digitosGuid(filas) {
+  const tramos = Math.max(1, filas / Math.max(1, GUID_FILAS_POR_TRAMO));
+  return Math.min(5, Math.max(1, Math.ceil(Math.log(tramos) / Math.log(16))));
+}
+/**
+ * El tramo de una fila por su GUID, igual en los dos motores: los primeros `d` caracteres del GUID en texto, leídos
+ * como hexadecimal; un GUID nulo cae en el tramo −1. SQL Server da el texto en mayúsculas y Postgres en minúsculas: el
+ * hexadecimal no distingue. Se rellena a 8 caracteres para leerlo como 4 bytes; con d ≤ 5 nunca llega al bit de signo.
+ */
+const tramoGuidMs = (k, d) => `COALESCE(CONVERT(int, CONVERT(varbinary(4), RIGHT('00000000' + LEFT(CONVERT(char(36), ${msId(k.nombre)}), ${d}), 8), 2)), -1)`;
+const tramoGuidPg = (k, d) => `COALESCE(('x' || lpad(left(${pgId(k.nombre.toLowerCase())}::text, ${d}), 8, '0'))::bit(32)::int, -1)`;
 
 /**
  * Ancho del tramo para que cada uno tenga ~`CUBETA` filas. Los tramos se cuentan desde la llave MÍNIMA del origen: así
@@ -484,6 +525,10 @@ async function huellaOrigen(pool, t, x, sumables, p) {
   if (p.modo === 'entera') {
     return aMapa((await pool.request().query(`SELECT 0 AS __tramo, COUNT_BIG(*) AS n${sumas} FROM ${x.desde} WITH (NOLOCK)`)).recordset, sumables.length);
   }
+  if (p.modo === 'guid') {
+    return aMapa((await pool.request().query(`SELECT __tramo, COUNT_BIG(*) AS n${sumas} FROM (SELECT ${tramoGuidMs(p.k, p.digitos)} AS __tramo${cols}
+      FROM ${x.desde} WITH (NOLOCK)) z GROUP BY __tramo`)).recordset, sumables.length);
+  }
   const req = pool.request().input('kmin', sql.BigInt, p.kmin).input('w', sql.BigInt, p.w);
   return aMapa((await req.query(`SELECT __tramo, COUNT_BIG(*) AS n${sumas} FROM (SELECT (${msId(p.k.nombre)} - @kmin) / @w AS __tramo${cols}
     FROM ${x.desde} WITH (NOLOCK)) z GROUP BY __tramo`)).recordset, sumables.length);
@@ -495,6 +540,10 @@ async function huellaReplica(pg, f, x, sumables, p) {
   if (p.modo === 'entera') {
     return aMapa((await pg.query(`SELECT 0 AS __tramo, count(*) AS n${sumas} FROM ${x.destino}${f.repo ? ' WHERE "_repo" = $1' : ''}`,
       f.repo ? [f.repo] : [])).rows, sumables.length);
+  }
+  if (p.modo === 'guid') {
+    return aMapa((await pg.query(`SELECT ${tramoGuidPg(p.k, p.digitos)} AS __tramo, count(*) AS n${sumas}
+      FROM ${x.destino}${f.repo ? ' WHERE "_repo" = $1' : ''} GROUP BY 1`, f.repo ? [f.repo] : [])).rows, sumables.length);
   }
   return aMapa((await pg.query(`SELECT ${tramoPg(p, '$1', '$2')} AS __tramo, count(*) AS n${sumas}
     FROM ${x.destino}${f.repo ? ' WHERE "_repo" = $3' : ''} GROUP BY 1`, f.repo ? [p.kmin, p.w, f.repo] : [p.kmin, p.w])).rows, sumables.length);
@@ -558,6 +607,43 @@ async function recopiarEntera(pool, pg, f, t, x) {
 }
 
 /**
+ * `[AUD-DAT.40]` Los tramos `guid` que difieren, en lotes de hasta `GUID_LOTE` filas del origen: cada lote es UNA lectura
+ * del origen y UNA transacción en la réplica, así nadie ve el tramo a medias y la memoria no crece con la tabla. Un tramo
+ * que sólo existe en la réplica (el origen lo borró) pesa 0 y viaja con cualquier lote.
+ */
+function lotesGuid(difieren, origen) {
+  const lotes = [];
+  let lote = [];
+  let filas = 0;
+  for (const b of difieren) {
+    const n = origen.get(b)?.n || 0;
+    if (lote.length && filas + n > GUID_LOTE) { lotes.push(lote); lote = []; filas = 0; }
+    lote.push(b);
+    filas += n;
+  }
+  if (lote.length) lotes.push(lote);
+  return lotes;
+}
+/** Recopia un lote de tramos `guid`. Los tramos son enteros que calculó este mismo script: van en línea, no del usuario. */
+async function recopiarTramosGuid(pool, pg, f, t, x, p, tramos) {
+  const lista = tramos.map((b) => Number(b)).filter(Number.isInteger);
+  let filas = [];
+  try {
+    filas = (await pool.request().query(`SET LOCK_TIMEOUT ${ESPERA_CANDADO_MS}; SELECT ${x.select} FROM ${x.desde}
+      WHERE ${tramoGuidMs(p.k, p.digitos)} IN (${lista.join(',')})`)).recordset;
+  } catch (e) {
+    if (esperaDeCandado(e)) return null;
+    throw e;
+  }
+  await enTransaccion(pg, async () => {
+    await pg.query(`DELETE FROM ${x.destino} WHERE ${tramoGuidPg(p.k, p.digitos)} = ANY($1::int[])${f.repo ? ' AND "_repo" = $2' : ''}`,
+      f.repo ? [lista, f.repo] : [lista]);
+    if (filas.length) await insertar(pg, x.destino, t.columnas, f.repo, filas);
+  });
+  return filas.length;
+}
+
+/**
  * ⛔ Prueba negativa (regla 12): dentro de una transacción que se DESHACE, mueve una fila de la réplica (una columna
  * sumable +1, o la borra si no hay) y exige que la huella marque SU tramo. Una huella que nunca difiere es un espejo.
  */
@@ -565,12 +651,12 @@ async function controlNegativo(pg, f, t, x, sumables, p, origen, antes) {
   if (p.modo === 'entera' && antes.length) return 'no concluyente (la tabla ya difería)';
   const col = sumables.find((c) => !t.llave.some((k) => k.nombre === c.nombre));
   const cq = col ? pgId(col.nombre.toLowerCase()) : null;
-  const tramo = p.modo === 'tramos' ? tramoPg(p, Number(p.kmin), Number(p.w)) : '0';
+  const tramo = p.modo === 'tramos' ? tramoPg(p, Number(p.kmin), Number(p.w)) : p.modo === 'guid' ? tramoGuidPg(p.k, p.digitos) : '0';
   // La fila se elige FUERA de los tramos que ya difieren: si no, el control no distingue su efecto del que ya había.
   const params = [];
   const donde = [];
   if (f.repo) { params.push(f.repo); donde.push(`"_repo" = $${params.length}`); }
-  if (p.modo === 'tramos' && antes.length) { params.push(antes); donde.push(`${tramo} <> ALL($${params.length}::bigint[])`); }
+  if (p.modo !== 'entera' && antes.length) { params.push(antes); donde.push(`${tramo} <> ALL($${params.length}::bigint[])`); }
   const buscar = async (extra) => (await pg.query(`SELECT ctid::text AS ctid, ${tramo} AS __tramo FROM ${x.destino}
     ${[...donde, extra].filter(Boolean).length ? `WHERE ${[...donde, extra].filter(Boolean).join(' AND ')}` : ''} LIMIT 1`, params)).rows[0];
   try {
@@ -629,6 +715,7 @@ async function sincronizarTabla(pool, pg, f, t) {
   const esperando = [];
   if (APPLY && difieren.length) {
     const lotes = p.modo === 'entera' ? [[difieren, () => recopiarEntera(pool, pg, f, t, x)]]
+      : p.modo === 'guid' ? lotesGuid(difieren, origen).map((l) => [l, () => recopiarTramosGuid(pool, pg, f, t, x, p, l)])
       : difieren.map((b) => [[b], () => recopiarTramo(pool, pg, f, t, x, p, b, origen.has(b))]);
     for (const [tramos, recopiar] of lotes) {
       const n = await recopiar();
