@@ -11,9 +11,10 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { HalladoCatalogo, ProductoPrecio, SucursalVerificador, VerificadorService } from '../verificador.service';
 import { GavetaService } from '../gaveta.service';
+import { todayMx } from '../../../core/utils/mx-date';
 import { nombreDe } from '../mostrador-catalogo';
 import {
-  EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
+  EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, elegirTurnoDeCaja, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, pesos, precioRenglon, r2, totalesCaja,
 } from '../caja-motor';
 
@@ -39,6 +40,11 @@ interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number
 
 const CANAL_CLIENTE = 'md-caja-cliente';
 
+/** La hora (0–23) en México, para saber si un turno de ayer todavía puede ser el de la madrugada. */
+function horaMx(): number {
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Mexico_City', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
+}
+
 @Component({
   selector: 'app-tienda-caja',
   standalone: true,
@@ -53,8 +59,9 @@ const CANAL_CLIENTE = 'md-caja-cliente';
       <!-- [PDV.UI.6] Arriba sólo lo que identifica la caja, lo que pide actuar AHORA y las teclas de cada venta.
            Lo de una vez al día (pantalla del cliente, gaveta, cerrar turno, fondo) vive en «Turno y equipo». -->
       @if (turnoK(); as tk) { <span class="cj-grupo"><b>Kepler</b> caja {{ tk.caja }} · folio {{ tk.folio }}</span> }
+      @else if (turnosVarios()) { <span class="cj-chip cj-chip-warn" role="status"><b>Kepler</b> varios turnos abiertos: el arqueo va en Arqueo de Tienda</span> }
       <span class="cj-practica" role="note"><i class="pi pi-info-circle" aria-hidden="true"></i>
-        Práctica: la venta no se guarda{{ puedeArqueo && turnoK() ? ' · el arqueo sí' : '' }}</span>
+        Práctica: la venta no se guarda ni aplica promociones{{ puedeArqueo && turnoK() ? ' · el arqueo sí' : '' }}</span>
       @if (respaldoEnTicket(); as r) { <span class="cj-chip cj-chip-warn" role="status">Precios del respaldo de {{ r }}: Kepler no contestó en vivo</span> }
       @else if (datosAl(); as d) { <app-freshness-pill measures="data" [since]="d" label="Precios de Kepler" [staleAfterSec]="900" /> }
       @if (turno() && !turnoK()) {
@@ -398,15 +405,28 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly sucursalPropia = inject(AuthService).user()?.warehouse_code || null;
   nombreSucursal(c: string): string { return warehouseName(c); }
   /** El arqueo vive DENTRO de la caja (una sola interfaz): el mismo componente real de /tienda/arqueo. */
-  readonly puedeArqueo = [Permission.STORE_ARQUEO_VER, Permission.STORE_ARQUEO_CAPTURAR, Permission.STORE_ARQUEO_SIN_CAJA_CAPTURAR].some((p) => inject(PermissionsService).has(p));
+  // [PDV.R0] Sólo CAPTURAR: `GET /store/arqueo/turnos` y `POST /store/arqueo` lo exigen. Con VER o SIN_CAJA la caja
+  // ofrecía «Mi arqueo» y después decía «no hay turno», que era falso: lo que faltaba era el permiso.
+  readonly puedeArqueo = inject(PermissionsService).has(Permission.STORE_ARQUEO_CAPTURAR);
   private readonly arqSvc = inject(ArqueoService);
   readonly cajon = inject(GavetaService);
   readonly denomsMx = DENOMINACIONES_MXN;
   /** Los turnos de Kepler que el servidor le deja ver a esta persona; la caja usa el de su sucursal. */
   private readonly turnosKepler = signal<Turno[]>([]);
-  readonly turnoK = computed(() => {
-    const ts = this.turnosKepler().filter((t) => t.warehouse_code === this.suc());
-    return ts.find((t) => t.abierto) ?? ts[0] ?? null;
+  private readonly yo = (inject(AuthService).user()?.username || '').trim().toUpperCase();
+  /**
+   * [PDV.R0] A qué turno van el retiro y el corte. Antes: «el primero abierto, o si no el primero», y el servidor
+   * lista del más viejo al más nuevo con los abiertos de cualquier fecha: un turno colgado desde enero se llevaba
+   * el retiro de hoy. Ahora sólo un turno abierto de hoy o de ayer, y con dos o más la caja no elige.
+   */
+  readonly turnoEleccion = computed(() => elegirTurnoDeCaja(this.turnosKepler(), this.suc(), this.yo, todayMx(), horaMx()));
+  /** [PDV.R0] Si la última lectura de turnos de Kepler salió bien. Con error, la caja no decide «no hay turno». */
+  private readonly turnosLeidos = signal<'nunca' | 'ok' | 'error'>('nunca');
+  readonly turnoK = computed(() => { const e = this.turnoEleccion(); return e.tipo === 'uno' ? e.turno : null; });
+  /** Con dos o más turnos abiertos, la frase que manda a escoger en Arqueo de Tienda; null si no aplica. */
+  readonly turnosVarios = computed(() => {
+    const e = this.turnoEleccion();
+    return e.tipo === 'varios' ? 'Hay ' + e.turnos.length + ' turnos abiertos (' + e.turnos.map((t) => 'caja ' + t.caja + ' · folio ' + t.folio).join(', ') + '): captúralo en Arqueo de Tienda, donde escoges el turno.' : null;
   });
   readonly arq = signal<{ paso: 'tipo' | 'conteo' | 'confirmar' | 'guardando' | 'listo'; tipo: ArqueoTipo; i: number; vals: number[]; resultado: ArqueoResult | null } | null>(null);
   /**
@@ -415,7 +435,6 @@ export class TiendaCajaComponent implements OnDestroy {
    * `cajero_code` que mandamos (`atribuir()` en store-arqueo.controller). A la cajera el servidor le
    * impone su propio usuario y sólo le lista sus turnos, así que para ella esto queda en null.
    */
-  private readonly yo = (inject(AuthService).user()?.username || '').trim().toUpperCase();
   readonly ajeno = computed(() => {
     const c = (this.turnoK()?.cajero_code || '').trim().toUpperCase();
     return c && c !== this.yo ? c : null;
@@ -435,7 +454,12 @@ export class TiendaCajaComponent implements OnDestroy {
     const t = this.turno();
     return t ? r2(t.fondo + this.efectivoVendido() - t.retiros.reduce((a, x) => a + x.monto, 0)) : 0;
   });
-  readonly nivelGaveta = computed(() => (this.gaveta() >= this.maximoGaveta ? 'maximo' : this.gaveta() >= this.avisoGaveta ? 'aviso' : 'ok'));
+  // [PDV.R0] Con turnos de Kepler (uno o varios) o sin poder leerlos, la gaveta de práctica no bloquea: antes, con
+  // varios turnos, el máximo de práctica frenaba el ticket y F8 ya no podía bajarlo (la caja quedaba trabada).
+  readonly nivelGaveta = computed(() => {
+    if (this.turnosLeidos() !== 'ok' || this.turnoEleccion().tipo !== 'ninguno') return 'ok';
+    return this.gaveta() >= this.maximoGaveta ? 'maximo' : this.gaveta() >= this.avisoGaveta ? 'aviso' : 'ok';
+  });
   /** El PIN (de supervisor o de quien recibe un retiro) no se ve al teclearlo. */
   readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denominaciones(c.tipo).length); });
   readonly sumaConteo = computed(() => {
@@ -598,7 +622,7 @@ export class TiendaCajaComponent implements OnDestroy {
 
     if (this.arq()) return this.teclaArqueo(e, k, v);
     if (this.conteo()) return this.teclaConteo(e, k, v);
-    if (!this.auth() && (k === 'F6' || k === 'F7')) { k === 'F6' ? this.abrirVerificador() : this.irArqueo(); return; }
+    if (!this.auth() && (k === 'F6' || k === 'F7')) { if (k === 'F6') this.abrirVerificador(); else void this.irArqueo(); return; }
     if (this.auth()) return this.teclaAutorizacion(e, k);
     if (this.verificando()) {
       // Mismas teclas que al vender: las letras abren la lista, las flechas eligen y Enter verifica la elegida.
@@ -619,7 +643,7 @@ export class TiendaCajaComponent implements OnDestroy {
     }
     if (this.estado() === 'cobro') return this.teclaCobro(e, k, v);
     // F8 (retiro) también justo después de cobrar: es el momento natural de vaciar la gaveta.
-    if (k === 'F8' && this.estado() !== 'cobro') { this.retiro(); return; }
+    if (k === 'F8' && this.estado() !== 'cobro') { void this.retiro(); return; }
     if (this.estado() === 'cobrado') { if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault(); return; }
 
     switch (k) {
@@ -640,7 +664,7 @@ export class TiendaCajaComponent implements OnDestroy {
       case '+': if (v) return; e.preventDefault(); this.sumar(); return;
       case '-': if (v) return; e.preventDefault(); this.restar(); return;
       case 'F4': this.cambiarPresentacion(); return;
-      case 'F8': this.retiro(); return;
+      case 'F8': void this.retiro(); return;
       case 'F9': void this.buscarTexto(v || ' ', true); return;
       case 'F10': this.pedir('quitar', this.sel()); return;
       case 'Delete':
@@ -882,10 +906,13 @@ export class TiendaCajaComponent implements OnDestroy {
 
   // ── Verificador (F6) y arqueo (F7) ──
   abrirVerificador(): void { this.cerrarResultados(); this.limpiar(); this.verificado.set(null); this.verificadoRespaldo.set(null); this.verificando.set(true); this.enfocar(); }
-  irArqueo(tipo?: ArqueoTipo): void {
+  async irArqueo(tipo?: ArqueoTipo, yaLeidos = false): Promise<void> {
     if (this.tot().renglones && this.estado() !== 'cobrado') return this.avisar('aviso', 'Para hacer tu arqueo, termina o cancela el ticket en curso.');
     if (!this.puedeArqueo) return this.avisar('aviso', 'Tu puesto no tiene el arqueo de caja.');
-    if (!this.turnoK()) return this.avisar('error', 'No hay un turno de Kepler en ' + warehouseName(this.suc()) + ' que puedas arquear. Sin turno se captura en Arqueo de Tienda.');
+    if (!yaLeidos && !(await this.refrescarTurnos())) return this.avisar('error', this.sinTurnos);
+    const varios = this.turnosVarios();
+    if (varios) return this.avisar('error', varios);
+    if (!this.turnoK()) return this.avisar('error', 'No hay un turno de Kepler abierto hoy en ' + warehouseName(this.suc()) + ' que puedas arquear. Un turno de otro día, o sin turno, se captura en Arqueo de Tienda.');
     if (this.estado() === 'cobrado') this.siguienteCliente();
     this.cerrarResultados();
     this.verificando.set(false);
@@ -896,9 +923,25 @@ export class TiendaCajaComponent implements OnDestroy {
     this.enfocar();
   }
 
-  private cargarTurnos(): void {
-    this.arqSvc.turnos().subscribe({ next: (r) => this.turnosKepler.set(r.turnos ?? []), error: () => this.turnosKepler.set([]) });
+
+  private cargarTurnos(): void { void this.refrescarTurnos(); }
+
+  /** Lee los turnos de Kepler; false si no se pudo (red o servidor). Sin el permiso del arqueo no hay qué leer. */
+  private async refrescarTurnos(): Promise<boolean> {
+    if (!this.puedeArqueo) { this.turnosKepler.set([]); this.turnosLeidos.set('ok'); return true; }
+    try {
+      const r = await firstValueFrom(this.arqSvc.turnos());
+      this.turnosKepler.set(r.turnos ?? []);
+      this.turnosLeidos.set('ok');
+      return true;
+    } catch {
+      this.turnosLeidos.set('error');
+      return false;
+    }
   }
+
+  private readonly sinTurnos = 'No pude leer los turnos de Kepler: revisa la red e intenta otra vez. No se guardó nada.';
+
 
   tipoTexto(t: ArqueoTipo): string { return t === 'retiro' ? 'Retiro de caja' : t === 'relevo' ? 'Relevo de cajera' : 'Corte del turno'; }
 
@@ -1026,7 +1069,16 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   /** Botón y tecla F8 hacen LO MISMO: con turno de Kepler es el arqueo real; sin él, el retiro de práctica. */
-  retiro(): void { this.turnoK() ? this.irArqueo('retiro') : this.abrirRetiro(); }
+  async retiro(): Promise<void> {
+    // [PDV.R0] Se lee ANTES de decidir: con la lista vieja, un retiro real podía irse a la práctica sin avisar.
+    if (!(await this.refrescarTurnos())) return this.avisar('error', this.sinTurnos);
+    // Con varios turnos de Kepler abiertos el retiro es real pero la caja no sabe de cuál: no cae a la práctica.
+    const varios = this.turnosVarios();
+    if (varios) return this.avisar('error', varios);
+    if (this.turnoK()) await this.irArqueo('retiro', true);
+    else this.abrirRetiro();
+  }
+
 
   abrirRetiro(): void {
     if (!this.turno()) return this.avisar('aviso', 'Primero abre el turno.');
@@ -1040,13 +1092,27 @@ export class TiendaCajaComponent implements OnDestroy {
     this.enfocar();
   }
 
-  cerrarTurno(): void {
+  async cerrarTurno(): Promise<void> {
     if (this.lineas().length && this.estado() !== 'cobrado') return this.avisar('aviso', 'Termina o cancela el ticket en curso antes de cerrar el turno.');
     if (!this.puedeArqueo) return this.avisar('aviso', 'Tu puesto no tiene el arqueo de caja: el cierre lo hace quien sí lo tiene.');
     if (this.estado() === 'cobrado') this.siguienteCliente();
+    // [PDV.R0] Se lee ANTES de decidir: con una lista vieja, «no hay turno de Kepler» podía ser falso.
+    if (!(await this.refrescarTurnos())) return this.avisar('error', this.sinTurnos);
+    // Sin UN turno de Kepler claro no hay corte real que guardar desde aquí: se cierra la práctica y se dice. Antes fallaba
+    // y dejaba `cerrandoTurno` prendido, y el siguiente corte real cerraba la práctica sin avisar.
+    if (!this.turnoK()) {
+      const varios = this.turnosVarios();
+      this.turno.set(null);
+      this.efectivoVendido.set(0);
+      this.avisar(varios ? 'aviso' : 'ok', 'Turno de práctica cerrado. ' + (varios ?? 'Sin turno de Kepler abierto hoy no se guardó ningún corte.'));
+      this.abrirApertura();
+      return;
+    }
     this.cerrandoTurno = true;
-    this.irArqueo('cierre');
+    await this.irArqueo('cierre', true);
+    if (!this.arq()) this.cerrandoTurno = false;
   }
+
 
   private teclaConteo(e: KeyboardEvent, k: string, v: string): void {
     const c = this.conteo()!;

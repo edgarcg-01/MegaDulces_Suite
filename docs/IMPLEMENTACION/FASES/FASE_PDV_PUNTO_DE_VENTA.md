@@ -20,7 +20,7 @@ MÉTRICA 3 (velocidad): tickets por caja-hora en el pico
 CAPA TOPE: C3
 ÁREA:      Comercial (Tienda / Sucursales)
 DUEÑO:     Edgar (decisiones y fase) · desarrollo: NO ASIGNADO · operación del piloto: encargado(a) de Yurécuaro
-ESTADO:    ⬜ planeada — no se abre: hay 6 fases 🔨 contra un tope de 4 (`tablero.js`, 2026-10-31)
+ESTADO:    🔨 abierta el 2026-12-12 como «caja local primero» (§0, ADR-135). Antes: ⬜ por cupo (2026-10-31)
 ```
 
 **Con qué se midió.** `pg-prod` (`system_identifier 7688376744939610156`), usuario de sólo lectura con
@@ -35,6 +35,150 @@ caja, y el motor de precio decide lo que se cobra. Esfuerzo **XL** (~13 semanas 
 piloto y despliegue). Prioridad **2**. Su pedazo **M** que se lleva el dinero —el gemelo y el motor de
 precio único— ya existe como deuda con nombre, **`[VAC.L2]` «resolver único»** (⏸️ en el tracker): se
 puede trabajar como ese item **sin abrir fase**, con PDV.4 como árbitro.
+
+---
+
+## 0. La caja local primero (pedido de Edgar, 2026-12-12) — manda sobre lo que contradiga más abajo
+
+> «necesito dos cosas importantes: que este deje de depender de Kepler pero pueda funcionar en sincronía con la base
+> de datos. punto 2: necesito que pueda ser 100% offline y al menos funcionar en una red LAN para que no pierda la
+> información y mantener un protocolo adecuado» — Edgar, 2026-12-12, después de la auditoría de `/tienda/caja`.
+
+```
+FICHA: PDV-OFF — caja de mostrador local primero
+1. Acto:       la cajera cobra un ticket completo sin Kepler, sin internet y sin LAN, sin perder ningún evento
+2. Quién:      cajera (caja Windows) · encargada/supervisor (autoriza por LAN) · Tesorería (corte) · central (conciliador)
+               · 8 sucursales, 37 cajas, 61 usuarios
+3. Cuándo:     piloto en una caja de Yurécuaro (R5); arranque y corte son eventos con gente a la vez → veda
+4. Tamaño:     GRANDE — las cinco preguntas de A.5 dan sí: 3+ papeles, dinero, cambia lo que leen el ODS y Kepler,
+               módulo nuevo que escribirá en Kepler, arranque con gente
+5. Datos:      catálogo y precio de Kepler por el ODS (copia versionada en caja y nodo); el ticket NACE en la caja
+6. Heredado:   /tienda/caja (práctica) · el verificador con respaldo · la cola sin red de apps/vendor (que tira a
+               «muertos» tras N intentos: aquí NO) · el arqueo ciego · todo lo que lee U-D-10 del ODS ·
+               la escritura de tickets en Kepler de ADR-132
+7. Decisiones: DA–DE firmadas (abajo) · DF por firmar · D0 sigue siendo de Dirección General
+8. Rebanadas:  R0–R5 (abajo)
+9. Pruebas:    cada rebanada con sus negativas contra base real en el CI; R2 con el simulacro de fallas en una copia
+               (cable fuera, nodo apagado, sin internet, caja muerta a mitad de un cobro)
+```
+
+### 0.1 Decisiones
+
+| # | Decisión | Firma |
+|---|---|---|
+| **DA** | La caja y la central son el **libro del ticket**; Kepler recibe una copia después y sigue con inventario, cartera, contabilidad y factura global | ✅ Edgar, 2026-12-12 |
+| **DB** | El ticket llega a Kepler por un **servicio del proveedor**. Respaldo, mientras no conteste: la escritura de ADR-132 (preventa), detrás de su interruptor por sucursal | ✅ Edgar, 2026-12-12 · costo y plazo del proveedor NO MEDIDOS |
+| **DC** | La **factura global** la sigue haciendo Kepler con la copia; el emisor CFDI de la Suite sigue dormido | ✅ Edgar, 2026-12-12 |
+| **DD** | Un **nodo por sucursal** (equipo chico, 9) junta las cajas por LAN, sirve la app, valida autorizaciones y reenvía | ✅ Edgar, 2026-12-12 · costo NO MEDIDO |
+| **DE** | **Precios y promociones** se siguen configurando en Kepler; la caja vende con la copia y dice su edad | ✅ Edgar, 2026-12-12 |
+| **DF** | **Usuarios para un día entero sin internet** (pregunta de Edgar: «¿podemos insertar los usuarios en las bases de cada sucursal?») — ver 0.2 | ⬜ por firmar |
+| D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
+
+### 0.2 DF — los usuarios en la sucursal
+
+**Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Recomendación:
+
+- **No en Kepler.** Sus bases son del proveedor (ley 7: escribir afuera pide interruptor y ensayo) y sus usuarios
+  (`kdku`) no son los de la Suite: no traen permisos ni PIN de supervisor. Insertar ahí no le sirve a la caja.
+- **En el nodo, una copia derivada de `identity`** con los usuarios de esa sucursal y los supervisores con alcance en
+  ella: usuario, **huella** de la contraseña y del PIN (nunca el texto), sus claves de caja y su vigencia. La caja guarda
+  la de sus propias cajeras, para el día en que ni el nodo conteste.
+- **Se refresca por evento** cuando la central cambia a alguien, y **vence**: si el nodo lleva más de N horas sin
+  hablar con la central (N lo fija Edgar; propuesta: 72 h), pide supervisor para entrar. Es lo que acota el riesgo de
+  que una baja no haya llegado.
+- **La sesión sin internet la firma el nodo** con una llave propia de su sucursal; la central sólo la acepta para
+  eventos de esa sucursal. Esa llave es una credencial: se crea y se guarda en `md`, no en el repo.
+- ⚠️ Es una **copia de tabla** (regla ⛔2): pide autorización explícita, y por eso es DF y no una decisión técnica.
+- Para que el día sin internet funcione **desde que se prende la caja**, además de DF hacen falta R2 (el nodo sirve la
+  app) y R3 (el catálogo baja por el nodo). Con R1 sola, la caja vende sin red sólo si ya tenía sesión y catálogo.
+
+### 0.3 La arquitectura
+
+```
+ CAJA (base local)  ──LAN──▶  NODO DE SUCURSAL  ──WAN──▶  CENTRAL (md, pg-prod)  ──traductor──▶  Kepler
+ vende sola                    junta las cajas            commercial.pos_events      (DB, con interruptor)
+                               sirve la app, autoriza     conciliador vs ODS
+```
+
+| Se cae | Sigue |
+|---|---|
+| Internet | Todo: venta, autorizaciones y retiros por LAN; la central se pone al día después |
+| La LAN de una caja | Esa caja vende sola; el PIN del supervisor se valida contra la copia de DF |
+| El nodo | Las cajas siguen y suben directo a la central si hay internet |
+| La caja | Lo que ya llegó al nodo está a salvo; se pierden los segundos no replicados, y la caja avisa en grande cuando se acumulan |
+| Kepler | Nada: la caja nunca le pregunta para vender |
+
+### 0.4 El protocolo (decisión técnica; código en `libs/contracts/src/pos/protocolo-caja.ts`)
+
+1. Todo acto es un **evento que no se edita ni se borra**; cancelar también es un evento. Doce tipos, lista cerrada.
+2. Cada evento lleva **UUID**, la **caja** y su **consecutivo sin huecos**, la **huella SHA-256** de su texto canónico
+   (JSON con llaves ordenadas) y la **huella del anterior**: cambiar o quitar uno rompe la cadena.
+3. **Se escribe primero en la caja**: no hay «Cobrado» ni ticket impreso antes de que el evento quede en su base.
+4. **Al menos una vez + idempotente**: la central deduplica por `event_id`; repetir un lote da «duplicado», nunca error.
+5. La caja borra su copia sólo hasta la **marca de agua** (1…N todos guardados) que devuelve la central; los huecos se
+   nombran y se reenvían. Con el nodo (R2) la caja espera la confirmación de los dos.
+6. **Ningún rechazo se tira**: se conserva y se muestra (huella alterada, consecutivo ocupado, cadena rota, sucursal
+   distinta…). Un rechazo es una alarma, no un reintento.
+7. **El precio viaja con la venta**; la central no recalcula: verifica y marca la diferencia.
+8. **Cada caja tiene su serie de folios**; las ventas sólo se agregan, así que no hay conflictos entre cajas. Sin red se
+   vende aunque la existencia quede negativa, con marca.
+9. **La app se sirve desde el nodo**, o sin internet no carga.
+10. **Kepler va detrás de una capa que traduce y no decide** (ley 7), con conciliador al centavo contra el ODS y alarma
+    por evento.
+
+### 0.5 Rebanadas
+
+| # | Qué | Quién la usa primero | Estado |
+|---|---|---|---|
+| R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | 🔨 en código (abajo) |
+| R0b | El endpoint HTTP `/pos/devices` y `/pos/devices/:id/events` con su clave propia `STORE_POS_*` (PDV.26), repartida | el CI, con el payload de la caja | ⬜ espera a que `permissions.ts` no tenga cambios de otra sesión |
+| R1 | La caja de práctica guarda de verdad en su base local (IndexedDB persistente) y sube directo a la central | Edgar, en una caja de prueba | ⬜ |
+| R2 | El nodo de sucursal y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ espera hardware (DD) |
+| R3 | El catálogo versionado y los usuarios (DF) bajan por el nodo | encargada de Yurécuaro | ⬜ espera DF |
+| R4 | El traductor a Kepler y el conciliador | Tesorería | ⬜ espera DB |
+| R5 | Piloto en Yurécuaro con la caja de Kepler de respaldo | 3 cajeras | ⬜ espera D0 |
+
+### 0.6 Lo que entregó R0 (2026-12-12)
+
+- **Migración** `20261212091902_commercial_pos_libro_de_la_caja`: `commercial.pos_devices` y `commercial.pos_events`.
+  Llave `(tenant_id, event_id)`, único `(tenant_id, device_id, seq)`, CHECK de la cadena, texto canónico guardado (con
+  él se recalcula la huella sin el código), disparador que impide UPDATE, DELETE y TRUNCATE aun al dueño, RLS forzado y
+  a `app_runtime` sólo SELECT e INSERT.
+- **Protocolo** en `libs/contracts/src/pos/protocolo-caja.ts` (alias `@megadulces/contracts/pos/protocolo-caja`), con 16
+  pruebas puras (valores escritos a mano, vector estándar de SHA-256 como control).
+- **Entrada** en `libs/commercial/src/lib/commercial-pos/pos-libro.ts`: registrar caja e ingerir lote, con candado por
+  caja, SAVEPOINT por evento y la cadena verificada contra los dos vecinos guardados. **Prueba contra base real**
+  (`pos-libro.it.spec.ts`, 18 casos, como `app_runtime`): duplicados, desorden, huella alterada, id suplantado,
+  consecutivo ocupado, cadena rota por los dos lados, lote mixto, inmutable aun para el dueño, recálculo desde lo
+  guardado, marca en SQL = marca pura, y RLS. ⚠️ En esta máquina se **salta** (no hay Postgres local: Docker no
+  responde); **corre en el job de integración del CI**, y no está verde hasta que ese job lo diga.
+- **Caja** (`/tienda/caja`): el arqueo ya no va al turno más viejo (`elegirTurnoDeCaja`, 9 pruebas; el mutante con la
+  regla vieja deja 4 en rojo); sólo turnos de hoy, y los de ayer sólo de madrugada; con dos turnos abiertos no elige y
+  manda a Arqueo de Tienda; los turnos se vuelven a leer antes de cada retiro, arqueo y cierre, y «no pude leerlos» ya
+  no se confunde con «no hay turno»; «Mi arqueo» sólo con
+  `STORE_ARQUEO_CAPTURAR` (punto 5); cerrar el turno de práctica sin turno de Kepler ya funciona (punto 6); el aviso
+  dice que la práctica no aplica promociones (punto 3).
+- **Revisión independiente (2026-12-12)**, un agente que leyó el código sin las conclusiones de quien lo escribió:
+  6 defectos confirmados y 7 plausibles, todos arreglados en el mismo commit salvo los dos de diseño de abajo:
+  - el CHECK de la cadena dejaba pasar `prev_hash` NULL con `seq > 1` (`false OR NULL` pasa un CHECK);
+  - con varios turnos abiertos la caja se trababa: el máximo de la gaveta de práctica frenaba el ticket y F8 ya no lo
+    bajaba;
+  - la lista de turnos se leía una vez y la caja decidía con ella;
+  - el turno colgado de ayer seguía llevándose el retiro de hoy;
+  - fechas que `Date.parse` acepta y Postgres no (30 de febrero, `+20:00`) y largos sin tope pasaban la forma, se
+    rechazaban en la base y dejaban un hueco eterno;
+  - un `seq` sin tope envenenaba la marca;
+  - además: el candado distinguía mayúsculas, el aislamiento no se verificaba, dar de baja una caja tiraba lo que hizo
+    antes sin red, se aceptaban llaves desconocidas y objetos que no son JSON, y volver a registrar una caja dada de baja
+    callaba.
+- **Deuda con nombre:**
+  - **(R0b/R1) La huella no lleva llave.** Quien conozca el `device_id` puede rehacerla, y junto a un hueco gana el
+    primero que llega. Lo cierra la autenticación por caja (HMAC o firma) antes de cobrar en real; hoy no hay endpoint.
+  - **(R1) La caja borra sólo lo confirmado.** Un evento se borra si su resultado fue `nuevo` o `duplicado` y está bajo
+    la marca; la marca sola no basta (regla 4 del protocolo).
+  - **(R1) Un `base_rechazo` permanente dejaría un hueco.** Con la validación estricta ya no se conoce ningún caso; si
+    aparece, hace falta un evento terminal que la marca pueda saltar.
+  - La marca recorre los eventos de la caja (O(n)); si se mide lento, se guarda en `pos_devices`.
 
 ---
 
@@ -496,3 +640,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-11-03 | Auditoría de diseño de `/tienda/caja` en nivel A con datos de prueba (§13b): 4 🔴 (la frescura dice «ahora» con precios del respaldo de 6 h · «Cobrado $0.00» con tarjeta · el botón Retiro y la tecla F8 hacen cosas distintas · «Práctica: no guarda» es falso para el arqueo y la gaveta), 5 🟠 y 2 🟡 | Claude (pedido de Edgar) |
 | 2026-11-03 | [PDV.34] La gaveta se calibra por CICLO (`calibrarGaveta`): al conectar se lee el nivel, se manda el pulso y se vuelve a leer; el de antes es «cerrada» sólo si el pulso lo cambió. Antes se suponía cerrada al conectar: conectada abierta, quedaba invertida y dejaba cobrar con la gaveta abierta. Sin cambio, no calibra y lo dice. Prueba con mutante (el comportamiento viejo la pone roja) y nivel A con la impresora falsa: cerrada al conectar → calibra; abierta al conectar → no calibra. Sigue ABIERTO: con la gaveta desconectada o sin sensor se deja cobrar (decisión al salir de práctica) | Claude |
 | 2026-11-03 | [PDV.6] Herramienta del censo en `ops/cajas/` (script de la caja + consolidador, con control: la ficha de 44Caja1 da «Star BSC10 · USB → agente», 1024 px y lector con Enter; la TSC y la Brother no se confunden con la de tickets). [PDV.UI.6][PDV.UI.7] cabecera de un renglón a 1366 y «Conectar gaveta» que no finge. Estados al día: PDV.4, 6, 31, 33 y 34 pasan a 🔨 (tenían código o corridas con ⬜). NO MEDIDO: PS 2 en un Windows 7 real; la detección `usbprint` en una caja real | Claude |
+| 2026-12-12 | Auditoría de `/tienda/caja` (pedido de Edgar): el arqueo de la caja se guardaba en el turno abierto MÁS VIEJO (uno colgado desde enero se llevaba el retiro de hoy), sin prueba del componente, sin aviso de que la práctica no aplica promociones. Edgar pide la caja local primero y firma DA–DE (§0, ADR-135). R0 en código: protocolo, libro, entrada idempotente con prueba contra base real, y los puntos 1, 3, 5 y 6 de la auditoría | Claude (pedido de Edgar) |

@@ -1,0 +1,246 @@
+/**
+ * `[PDV.R0]` El protocolo de la caja de mostrador: cómo viaja un evento de la caja al nodo de la sucursal y a la
+ * central sin perderse, sin duplicarse y sin poder alterarse en el camino (`FASE_PDV_PUNTO_DE_VENTA.md` §0, DA–DE
+ * firmadas por Edgar el 2026-12-12).
+ *
+ * Son funciones PURAS: las usan la caja (navegador, R1) y el servidor (Node, `libs/commercial/.../pos-libro`), así que
+ * no tocan `crypto` ni la red. La huella se calcula afuera —SubtleCrypto en la caja, `node:crypto` en el servidor— sobre
+ * el MISMO texto: {@link textoCanonico}.
+ *
+ * Las reglas, en corto:
+ *  1. Todo acto de la caja es un evento que no se edita ni se borra; cancelar también es un evento.
+ *  2. Cada dispositivo numera sus eventos 1, 2, 3… sin huecos (`seq`) y encadena cada uno con la huella del anterior
+ *     (`prev_hash`): cambiar o quitar uno rompe la cadena y se nota.
+ *  3. Se entrega al menos una vez y la central deduplica por `event_id`: repetir un lote no duplica nada.
+ *  4. La caja borra su copia de un evento sólo si la central lo confirmó: su resultado fue `nuevo` o `duplicado` (o
+ *     ya lo había sido) Y su `seq` está bajo la marca de agua ({@link marcaDeAgua}). ⚠️ La marca sola NO basta: si el
+ *     `seq` k lo ocupa OTRO evento (`seq_ocupado`, `cadena_rota`, `mismo_id_otro_contenido`), la marca cubre k y el
+ *     evento de la caja sigue rechazado: se conserva y se muestra.
+ *  5. `base_rechazo` puede ser pasajero (candado, tiempo de espera): ése sí se reintenta. Todo otro rechazo es una
+ *     alarma y no se reintenta solo.
+ *
+ * ⚠️ Deuda con nombre, para R0b/R1: la huella NO lleva llave. Quien conozca el `device_id` puede rehacerla y, si hay
+ * un hueco al lado, el primero en llegar gana. Lo cierra la autenticación del dispositivo (HMAC o firma por caja) antes
+ * de que la caja cobre en real; mientras tanto no hay endpoint (R0b) y nadie externo puede subir eventos.
+ */
+
+/** Sube cuando cambia la forma del evento o del texto canónico. La central rechaza versiones que no conoce. */
+export const PROTOCOLO_CAJA_VERSION = 1;
+
+/** Tope de eventos por lote: un lote más grande se parte en la caja. */
+export const LOTE_CAJA_MAX = 500;
+
+/**
+ * Los actos de la caja. La lista es CERRADA a propósito (la base la repite en un CHECK): un tipo nuevo es un cambio de
+ * protocolo, no un texto libre que llega de un dispositivo.
+ */
+export const TIPOS_EVENTO_CAJA = [
+  'turno_abierto',
+  'turno_cerrado',
+  'renglon_agregado',
+  'renglon_cambiado',
+  'renglon_quitado',
+  'pago_aplicado',
+  'ticket_cerrado',
+  'ticket_cancelado',
+  'retiro',
+  'corte',
+  'gaveta_abierta',
+  'autorizacion',
+] as const;
+export type TipoEventoCaja = (typeof TIPOS_EVENTO_CAJA)[number];
+
+export interface EventoCaja {
+  /** Versión del protocolo con que se armó ({@link PROTOCOLO_CAJA_VERSION}). */
+  v: number;
+  /** UUID del evento, generado en la caja. Es la llave de idempotencia. */
+  event_id: string;
+  /** UUID del dispositivo (la caja), generado una vez al registrarla. */
+  device_id: string;
+  /** Consecutivo del dispositivo: 1, 2, 3… sin huecos. */
+  seq: number;
+  kind: TipoEventoCaja;
+  /** Cuándo pasó, con el reloj de la caja, en ISO-8601 CON zona (`…-06:00` o `…Z`). */
+  occurred_at: string;
+  /** Sucursal de la caja (código de Kepler, `01`…`09`). */
+  warehouse_code: string;
+  /** Usuario que hizo el acto en la caja. */
+  actor: string;
+  /** Quién lo autorizó, cuando el acto lo pide (quitar, cancelar, retiro). */
+  authorized_by: string | null;
+  /** El contenido del acto. Su forma por tipo la fija R1; aquí sólo se exige que sea un objeto JSON. */
+  payload: Record<string, unknown>;
+  /** Huella del evento `seq - 1` del mismo dispositivo; `null` sólo en el `seq = 1`. */
+  prev_hash: string | null;
+  /** SHA-256 en hexadecimal (minúsculas) de {@link textoCanonico} del evento sin este campo. */
+  hash: string;
+}
+
+export type EventoSinHuella = Omit<EventoCaja, 'hash'>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const HUELLA = /^[0-9a-f]{64}$/;
+/** ISO-8601 con zona explícita: sin zona, la hora de la caja no se puede ordenar contra la del servidor. */
+const ISO_CON_ZONA = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+/** Los largos que guarda la base (`commercial.pos_events`): pasarse aquí es un rechazo claro, no un `base_rechazo`. */
+export const LARGOS_CAJA = { usuario: 80, sucursal: 10 } as const;
+
+/** Las llaves del evento: una de más cambiaría la huella sin que el contrato lo sepa (un nodo que «agrega» algo). */
+const LLAVES_EVENTO = ['v', 'event_id', 'device_id', 'seq', 'kind', 'occurred_at', 'warehouse_code', 'actor', 'authorized_by', 'payload', 'prev_hash', 'hash'];
+
+/**
+ * Fecha y hora ISO con zona que Postgres acepta igual: el día existe (no 30 de febrero), la hora es real, el desfase no
+ * pasa de ±14:00 y el año está entre 2000 y 2999. `Date.parse` acepta cosas que Postgres rechaza; ésta no.
+ */
+export function esFechaHoraValida(v: unknown): boolean {
+  if (typeof v !== 'string') return false;
+  const m = ISO_CON_ZONA.exec(v);
+  if (!m) return false;
+  const [anio, mes, dia, hora, min, seg] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? '0'].map(Number);
+  if (anio < 2000 || anio > 2999 || mes < 1 || mes > 12 || hora > 23 || min > 59 || seg > 59) return false;
+  if (dia < 1 || dia > new Date(Date.UTC(anio, mes, 0)).getUTCDate()) return false;
+  if (m[7] !== 'Z') {
+    const dh = Number(m[9]), dm = Number(m[10]);
+    if (dm > 59 || dh * 60 + dm > 14 * 60) return false;
+  }
+  return true;
+}
+
+/**
+ * El texto sobre el que se calcula la huella: JSON con las llaves ordenadas en todos los niveles, sin espacios.
+ * Es determinista: el mismo evento da el mismo texto aunque sus llaves lleguen en otro orden (lo que pasa al guardarlo
+ * en `jsonb`). Rechaza lo que JSON no representa igual en todos lados (`NaN`, `Infinity`, `undefined`, funciones).
+ */
+export function textoCanonico(valor: unknown): string {
+  return canon(valor, '$');
+}
+
+function canon(v: unknown, ruta: string): string {
+  if (v === null) return 'null';
+  switch (typeof v) {
+    case 'string':
+    case 'boolean':
+      return JSON.stringify(v);
+    case 'number':
+      if (!Number.isFinite(v)) throw new Error(`${ruta}: número no representable (${v})`);
+      return JSON.stringify(v);
+    case 'object': {
+      if (Array.isArray(v)) return '[' + v.map((x, i) => canon(x, `${ruta}[${i}]`)).join(',') + ']';
+      // Un Date, un Map o una clase viajan por JSON distinto de como se ven aquí: sólo objetos simples.
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) throw new Error(`${ruta}: sólo objetos simples viajan en un evento`);
+      const o = v as Record<string, unknown>;
+      return '{' + Object.keys(o).sort().map((k) => {
+        if (o[k] === undefined) throw new Error(`${ruta}.${k}: undefined no viaja en un evento (usa null)`);
+        return JSON.stringify(k) + ':' + canon(o[k], `${ruta}.${k}`);
+      }).join(',') + '}';
+    }
+    default:
+      throw new Error(`${ruta}: ${typeof v} no viaja en un evento`);
+  }
+}
+
+/** El texto canónico de un evento para su huella: todo menos `hash`. */
+export function textoParaHuella(e: EventoSinHuella | EventoCaja): string {
+  const { hash: _fuera, ...resto } = e as EventoCaja;
+  return textoCanonico(resto);
+}
+
+/**
+ * Lo que está mal en un evento, en palabras; `[]` si está bien formado. No mira la huella (eso pide SHA-256, que vive
+ * afuera) ni la cadena (eso pide al vecino, que vive en la base).
+ */
+export function problemasDelEvento(e: unknown): string[] {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return ['el evento no es un objeto'];
+  const x = e as Partial<EventoCaja>;
+  const p: string[] = [];
+  const sobran = Object.keys(x).filter((k) => !LLAVES_EVENTO.includes(k));
+  if (sobran.length) p.push('llaves que el protocolo no conoce: ' + sobran.join(', '));
+  const largo = (v: unknown, n: number) => typeof v === 'string' && v.trim().length > n;
+  if (x.v !== PROTOCOLO_CAJA_VERSION) p.push(`versión de protocolo desconocida (${String(x.v)})`);
+  if (typeof x.event_id !== 'string' || !UUID.test(x.event_id)) p.push('event_id no es un UUID');
+  if (typeof x.device_id !== 'string' || !UUID.test(x.device_id)) p.push('device_id no es un UUID');
+  if (!Number.isSafeInteger(x.seq) || (x.seq as number) < 1) p.push('seq debe ser un entero desde 1');
+  if (!TIPOS_EVENTO_CAJA.includes(x.kind as TipoEventoCaja)) p.push(`tipo de evento desconocido (${String(x.kind)})`);
+  if (!esFechaHoraValida(x.occurred_at)) p.push('occurred_at debe ser fecha y hora ISO con zona');
+  if (typeof x.warehouse_code !== 'string' || !x.warehouse_code.trim()) p.push('falta la sucursal');
+  else if (largo(x.warehouse_code, LARGOS_CAJA.sucursal)) p.push(`la sucursal pasa de ${LARGOS_CAJA.sucursal} caracteres`);
+  if (typeof x.actor !== 'string' || !x.actor.trim()) p.push('falta quién hizo el acto');
+  else if (largo(x.actor, LARGOS_CAJA.usuario)) p.push(`actor pasa de ${LARGOS_CAJA.usuario} caracteres`);
+  if (largo(x.authorized_by, LARGOS_CAJA.usuario)) p.push(`authorized_by pasa de ${LARGOS_CAJA.usuario} caracteres`);
+  if (x.authorized_by !== null && (typeof x.authorized_by !== 'string' || !x.authorized_by.trim())) {
+    p.push('authorized_by debe ser un usuario o null');
+  }
+  if (!x.payload || typeof x.payload !== 'object' || Array.isArray(x.payload)) p.push('payload debe ser un objeto');
+  if (x.seq === 1 ? x.prev_hash !== null : typeof x.prev_hash !== 'string' || !HUELLA.test(x.prev_hash)) {
+    p.push(x.seq === 1 ? 'el primer evento no lleva prev_hash' : 'prev_hash debe ser la huella del evento anterior');
+  }
+  if (typeof x.hash !== 'string' || !HUELLA.test(x.hash)) p.push('hash debe ser SHA-256 en hexadecimal');
+  if (!p.length) {
+    try { textoParaHuella(x as EventoCaja); } catch (err) { p.push((err as Error).message); }
+  }
+  return p;
+}
+
+/**
+ * La marca de agua: el consecutivo más alto tal que 1…marca están TODOS. Es lo único que la caja puede dar por
+ * guardado en la central: un `seq` más alto que llegó antes que sus anteriores no cuenta hasta que llegan los huecos.
+ */
+export function marcaDeAgua(seqs: Iterable<number>): number {
+  const s = new Set(seqs);
+  let m = 0;
+  while (s.has(m + 1)) m++;
+  return m;
+}
+
+/** Los consecutivos que faltan entre 1 y el más alto recibido, los primeros `tope`. */
+export function huecos(seqs: Iterable<number>, tope = 100): number[] {
+  const s = new Set(seqs);
+  let max = 0;
+  for (const n of s) if (n > max) max = n;
+  const out: number[] = [];
+  for (let n = 1; n <= max && out.length < tope; n++) if (!s.has(n)) out.push(n);
+  return out;
+}
+
+/** Cómo quedó cada evento de un lote en la central. */
+export type EstadoIngesta = 'nuevo' | 'duplicado' | 'rechazado';
+
+/**
+ * Por qué se rechazó. La caja NO tira un evento rechazado: lo conserva y lo muestra, porque un rechazo es una
+ * alarma (alguien alteró algo, o dos cajas creen ser la misma), no un error que se reintenta.
+ */
+export type MotivoRechazoCaja =
+  | 'mal_formado'
+  | 'huella_no_coincide'
+  | 'dispositivo_no_registrado'
+  | 'dispositivo_dado_de_baja'
+  | 'sucursal_distinta'
+  | 'mismo_id_otro_contenido'
+  | 'seq_ocupado'
+  | 'cadena_rota'
+  | 'lote_de_varios_dispositivos'
+  /** El `seq` está más allá de lo guardado + un lote: no puede ser de esta caja (envenenaría la marca y los huecos). */
+  | 'seq_fuera_de_rango'
+  /** La base lo rechazó. Puede ser pasajero (candado, tiempo de espera): éste sí se reintenta. */
+  | 'base_rechazo';
+
+export interface ResultadoEventoCaja {
+  event_id: string;
+  seq: number;
+  estado: EstadoIngesta;
+  motivo?: MotivoRechazoCaja;
+  detalle?: string;
+}
+
+export interface RespuestaLoteCaja {
+  device_id: string;
+  /** Hasta dónde la caja puede borrar su copia: 1…marca están guardados en la central. */
+  marca: number;
+  /** El `seq` más alto guardado del dispositivo. */
+  max: number;
+  /** Lo que falta entre 1 y `max`: la caja los reenvía. */
+  huecos: number[];
+  resultados: ResultadoEventoCaja[];
+}

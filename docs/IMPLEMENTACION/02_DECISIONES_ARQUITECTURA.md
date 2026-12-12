@@ -5262,3 +5262,56 @@ También se midió que 72 vistas leen tablas con RLS como superusuario.
   `CLAUDE.md` viejo si la tabla no está entre marcadores.
 
 ---
+
+## ADR-135 — La caja de mostrador es local primero: la caja y la central son el libro del ticket, y Kepler recibe una copia
+
+**Fecha:** 2026-12-12 · **Estado:** ✅ DA–DE firmadas por Edgar (*«sí, firmo como recomiendas, arranca con R0»*) ·
+**Fase:** PDV ([plan](FASES/FASE_PDV_PUNTO_DE_VENTA.md) §0) · **Items:** `[PDV.R0]` a `[PDV.R5]` · **Acota:** ADR-086
+(«lo operativo será historia de otro momento») al mostrador · **Hereda:** ADR-056 · ADR-059 · ADR-132 (la escritura
+del ticket `U-D-10` en Kepler, con interruptor por sucursal) · **No reemplaza:** D0 del plan PDV, que sigue pidiendo la
+firma de Dirección General antes de que la caja de la Suite cobre dinero real
+
+### Contexto
+
+Edgar pidió el 2026-12-12 que la caja de la Suite **deje de depender de Kepler** sin dejar de estar sincronizada con
+la base, que funcione **100 % sin internet** y, al menos, **en la LAN de la sucursal**, sin perder información y con
+un protocolo adecuado. Hoy las 8 sucursales cobran en la caja de Kepler, que depende de su servidor local; la caja de
+la Suite (`/tienda/caja`) es de práctica: no guarda la venta, toma el precio de Kepler en vivo o de un respaldo, y lo
+único real que escribe es el arqueo. La Suite entra por internet (Cloudflare) aun dentro de la oficina, así que sin
+internet ni siquiera carga.
+
+### Decisión
+
+- **DA · El libro del ticket.** La caja y la central (pg-prod) son el libro de la venta de mostrador; Kepler recibe una
+  copia después y sigue siendo el libro de inventario, cartera, contabilidad y factura global.
+- **DB · Cómo llega a Kepler.** Se le pide al proveedor un servicio para dar de alta el ticket. Mientras no conteste, el
+  respaldo es la escritura que ADR-132 ya construyó para la preventa (copiar un ticket de la propia caja como plantilla,
+  detrás de su interruptor por sucursal).
+- **DC · Factura global.** La sigue haciendo Kepler con la copia; el emisor CFDI de la Suite sigue dormido.
+- **DD · Nodo por sucursal.** Un equipo chico en cada sucursal junta las cajas por LAN, sirve la app, valida
+  autorizaciones y reenvía a la central. Costo: no medido.
+- **DE · Precios.** Se siguen configurando en Kepler; la caja vende con una copia versionada y declara su edad.
+
+El **protocolo**, decisión técnica (`libs/contracts/src/pos/protocolo-caja.ts`): todo acto es un evento que no se edita
+ni se borra; cada caja numera sus eventos sin huecos y encadena cada uno con la huella SHA-256 del anterior; nada se da
+por cobrado antes de quedar escrito en la caja; se entrega al menos una vez y la central deduplica por `event_id`; la
+caja borra su copia sólo hasta la marca de agua que confirma la central; un rechazo nunca se tira; el precio viaja con
+la venta y la central no lo recalcula; cada caja tiene su serie de folios.
+
+**Se rechaza:**
+- (a) **que la Suite sea el libro de todo** (inventario y factura global incluidos): es reemplazar Kepler, y otra fase;
+- (b) **que Kepler no se entere**: rompería todo lo que lee el ticket del ODS (inventario, cartera, factura global,
+  comisiones, sell-out, tienda en vivo);
+- (c) **una caja sólo web sin nodo**: un disco que muere se lleva lo no replicado, y sin internet la app no carga;
+- (d) **un resumen por turno a Kepler**: lo descarta D1 del plan por la misma razón que (b).
+
+### Consecuencias
+
+- La caja vende aunque Kepler, internet o la LAN estén caídos; lo único que puede perderse es lo que una caja muerta
+  no alcanzó a replicar al nodo, y la caja lo declara cuando se acumula.
+- `commercial.pos_events` es dato propio (excepción de la ley 1): nace en la caja y no hay de dónde derivarlo.
+- ⚠️ Sin DB contestada, el piloto vende pero Kepler no descuenta inventario: R4 y R5 esperan.
+- ⚠️ Una baja de usuario no llega a una sucursal sin red hasta que reconecte: la copia local de usuarios (DF, por
+  firmar) tendrá vigencia máxima.
+- 🔄 Reversible: hasta R5 la caja de Kepler sigue cobrando; apagar la caja de la Suite no pierde nada que ya esté en la
+  central.

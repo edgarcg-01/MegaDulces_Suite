@@ -181,6 +181,48 @@ export function abreGavetaAlCobrar(pagos: readonly { forma: string }[]): boolean
   return pagos.some((p) => p.forma === 'Efectivo');
 }
 
+// ── El turno de Kepler que arquea la caja ──
+
+/** Lo mínimo de un turno de Kepler que la caja necesita para elegirlo (es un subconjunto de `Turno` de arqueo.service). */
+export interface TurnoElegible { warehouse_code: string; caja: string; folio: string; business_date: string; cajero_code: string | null; abierto: boolean }
+
+export type EleccionTurno<T> = { tipo: 'uno'; turno: T } | { tipo: 'ninguno' } | { tipo: 'varios'; turnos: T[] };
+
+/**
+ * `[PDV.R0]` (punto 1 de la auditoría del 2026-12-12) El turno al que la caja le guarda un retiro o un corte.
+ *
+ * Antes se tomaba «el primer abierto, o si no el primero», y el servidor lista del MÁS VIEJO al más nuevo e incluye los
+ * abiertos de cualquier fecha (SM.37): con un turno colgado desde enero, el retiro de hoy quedaba a su nombre; sin
+ * ninguno abierto, en el cerrado más viejo de la semana. Ahora:
+ *  · sólo turnos ABIERTOS de la sucursal y de HOY; los de AYER sólo si no hay ninguno de hoy y es de madrugada
+ *    (antes de las {@link HORA_FIN_MADRUGADA}): la caja que cruzó la medianoche sigue entrando, y el turno que alguien
+ *    dejó colgado ayer no se lleva el retiro de hoy (hallazgo de la revisión del 2026-12-12);
+ *  · si hay de quien está en la caja, sólo los suyos;
+ *  · si queda exactamente uno, ése; si no queda ninguno o quedan varios, la caja NO elige: lo dice y manda a Arqueo de
+ *    Tienda, donde la persona escoge el turno.
+ */
+export function elegirTurnoDeCaja<T extends TurnoElegible>(turnos: readonly T[], sucursal: string | null, yo: string, hoy: string, horaMx: number): EleccionTurno<T> {
+  if (!sucursal) return { tipo: 'ninguno' };
+  const ayer = diaAnterior(hoy);
+  const delDia = (d: string) => turnos.filter((t) => t.warehouse_code === sucursal && t.abierto && t.business_date.slice(0, 10) === d);
+  const deHoy = delDia(hoy);
+  const abiertos = deHoy.length ? deHoy : horaMx < HORA_FIN_MADRUGADA ? delDia(ayer) : [];
+  const mio = (t: T) => (t.cajero_code || '').trim().toUpperCase() === yo.trim().toUpperCase();
+  const candidatos = abiertos.some(mio) ? abiertos.filter(mio) : abiertos;
+  if (candidatos.length === 1) return { tipo: 'uno', turno: candidatos[0] };
+  return candidatos.length ? { tipo: 'varios', turnos: candidatos } : { tipo: 'ninguno' };
+}
+
+/** La operación del mostrador arranca a las 6 (plan PDV §1): antes de eso, un turno de ayer todavía es la noche anterior. */
+export const HORA_FIN_MADRUGADA = 6;
+
+/** `YYYY-MM-DD` del día anterior, sin zona (aritmética de calendario sobre la fecha ya en hora de México). */
+function diaAnterior(ymd: string): string {
+  const d = new Date(ymd + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 /** «hace 25 min», «hace 6 h», «hace 2 días»: la edad de un respaldo de precios. Sin fecha se dice, no se inventa. */
 export function edadTexto(iso: string | null | undefined, ahora: number): string {
   const t = iso ? Date.parse(iso) : NaN;
