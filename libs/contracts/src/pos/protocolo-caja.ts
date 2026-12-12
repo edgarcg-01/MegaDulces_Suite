@@ -244,3 +244,88 @@ export interface RespuestaLoteCaja {
   huecos: number[];
   resultados: ResultadoEventoCaja[];
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// `[PDV.R1]` Lo que la caja necesita para ARMAR su libro. Vive aquí, y no en la app, para que la caja y la central
+// armen y lean el mismo evento con el mismo código (los defectos viven en la frontera entre piezas).
+// ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** La huella SHA-256 en hexadecimal de un texto UTF-8. La caja usa WebCrypto; la central, node:crypto. */
+export type Sha256Hex = (texto: string) => Promise<string>;
+
+/**
+ * La hora del equipo CON SU ZONA (`2026-12-12T10:05:03.120-06:00`). La zona viaja escrita porque la distancia entre el
+ * reloj de la caja y el de la central es información (protocolo, regla 2), y `Date.toISOString()` la perdería.
+ */
+export function fechaHoraConZona(d: Date): string {
+  const p = (n: number, w = 2) => String(n).padStart(w, '0');
+  const off = -d.getTimezoneOffset();
+  const a = Math.abs(off);
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}` +
+    `.${p(d.getMilliseconds(), 3)}${off >= 0 ? '+' : '-'}${p(Math.floor(a / 60))}:${p(a % 60)}`;
+}
+
+export interface DatosDeEvento {
+  event_id: string;
+  kind: TipoEventoCaja;
+  occurred_at: string;
+  warehouse_code: string;
+  actor: string;
+  authorized_by?: string | null;
+  payload: Record<string, unknown>;
+}
+
+/** El evento que sigue en la cadena de una caja: consecutivo + 1 y la huella del anterior. Sin huella todavía. */
+export function siguienteEvento(deviceId: string, ultimo: { seq: number; hash: string } | null, d: DatosDeEvento): EventoSinHuella {
+  return {
+    v: PROTOCOLO_CAJA_VERSION, event_id: d.event_id, device_id: deviceId, seq: (ultimo?.seq ?? 0) + 1, kind: d.kind,
+    occurred_at: d.occurred_at, warehouse_code: d.warehouse_code, actor: d.actor, authorized_by: d.authorized_by ?? null,
+    payload: d.payload, prev_hash: ultimo?.hash ?? null,
+  };
+}
+
+/** Le pone la huella a un evento. Falla (no sella) si el evento no pasaría la forma que exige la central. */
+export async function sellarEvento(e: EventoSinHuella, sha256: Sha256Hex): Promise<EventoCaja> {
+  const sellado: EventoCaja = { ...e, hash: await sha256(textoParaHuella(e)) };
+  const p = problemasDelEvento(sellado);
+  if (p.length) throw new Error(`El evento no se puede sellar: ${p.join('; ')}`);
+  return sellado;
+}
+
+/**
+ * Qué hace la caja con su copia de un evento después de una respuesta de la central:
+ *  · `confirmado` — guardado y bajo la marca: ya se puede borrar (protocolo, regla 5).
+ *  · `guardado`   — está en la central, pero hay un hueco abajo: no se reenvía y todavía no se borra.
+ *  · `reintentar` — no llegó o la base lo rechazó de paso (`base_rechazo`): va en el siguiente lote.
+ *  · `esperar_registro` — la caja no está registrada: se reenvía cuando la registren, no es alarma.
+ *  · `alarma`     — un rechazo de verdad (huella, cadena, consecutivo, baja…): se conserva y se muestra; nunca se tira.
+ */
+export type DestinoLocal = 'confirmado' | 'guardado' | 'reintentar' | 'esperar_registro' | 'alarma';
+
+export function destinoDelResultado(r: ResultadoEventoCaja, marca: number): DestinoLocal {
+  if (r.estado === 'nuevo' || r.estado === 'duplicado') return r.seq <= marca ? 'confirmado' : 'guardado';
+  if (r.motivo === 'base_rechazo') return 'reintentar';
+  if (r.motivo === 'dispositivo_no_registrado') return 'esperar_registro';
+  return 'alarma';
+}
+
+/** El cuerpo JSON de la API tiene tope (2 MB); se deja margen para el sobre. */
+export const LOTE_CAJA_MAX_BYTES = 1_500_000;
+
+/**
+ * Parte los eventos en lotes de a lo más `LOTE_CAJA_MAX` eventos y `maxBytes` de JSON, en el orden en que vienen. Un
+ * evento que solo ya pasa del tope va en un lote propio: la central lo nombrará y la caja lo conservará.
+ */
+export function partirEnLotes<T>(eventos: T[], maxBytes = LOTE_CAJA_MAX_BYTES, maxEventos = LOTE_CAJA_MAX): T[][] {
+  const lotes: T[][] = [];
+  let actual: T[] = [];
+  let bytes = 2;
+  for (const e of eventos) {
+    const b = new TextEncoder().encode(JSON.stringify(e)).length + 1;
+    if (actual.length && (actual.length >= maxEventos || bytes + b > maxBytes)) { lotes.push(actual); actual = []; bytes = 2; }
+    actual.push(e);
+    bytes += b;
+  }
+  if (actual.length) lotes.push(actual);
+  return lotes;
+}

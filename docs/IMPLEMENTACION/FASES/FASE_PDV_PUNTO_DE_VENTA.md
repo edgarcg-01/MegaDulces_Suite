@@ -179,9 +179,10 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 
 | # | Qué | Quién la usa primero | Estado |
 |---|---|---|---|
-| R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | 🔨 en código (abajo) |
-| R0b | El libro por HTTP (`/api/commercial/pos/devices`): registrar, listar, dar de baja, leer el estado y subir un lote, con dos claves propias repartidas (PDV.26) | el CI, con el payload de la caja | 🔨 en código (0.6b) |
-| R1 | La caja de práctica guarda de verdad en su base local (IndexedDB persistente) y sube directo a la central | Edgar, en una caja de prueba | ⬜ |
+| R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | ✅ en prod (0.6): 18 casos contra base en verde en el CI |
+| R0b | El libro por HTTP (`/api/commercial/pos/devices`): registrar, listar, dar de baja, leer el estado y subir un lote, con dos claves propias repartidas (PDV.26) | el CI, con el payload de la caja | ✅ en prod (0.6b): 7 casos contra base en verde, permisos medidos en prod, matriz regenerada |
+| R1a | Sin pantalla: cómo arma la caja cada evento (compartido con la central), el libro en IndexedDB y la subida que aplica la respuesta | las pruebas; en el navegador, con R1b | 🔨 en código (0.6c) |
+| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | ⬜ |
 | R2 | El nodo en el servidor de Kepler (Postgres propio) y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ antes: medir los 9 servidores, acceso de administrador y aviso al proveedor (DD) |
 | R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
 | R2c | No-break y contingencia en papel: talonario preregistrado, evento de venta de contingencia, ensayo en la sucursal piloto | encargada de Yurécuaro | ⬜ (DG) · costo NO MEDIDO |
@@ -264,7 +265,29 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
   despliegue: las tablas están vacías y ningún código desplegado escribe en ellas.
 - ⚠️ El tope de cuerpo JSON de la API es 2 MB: un lote de 500 eventos cabe si cada uno pesa menos de ~4 KB. La caja (R1)
   parte el lote también por bytes.
-- ⬜ La matriz de accesos se regenera después de aplicar la migración en prod (lee `role_permissions` de prod).
+- ✅ Matriz de accesos regenerada desde prod (sólo lectura) el 2026-12-12, con la migración `20261212111808` ya aplicada.
+
+### 0.6c Lo que entregó R1a (2026-12-12) — sin pantalla todavía
+
+- **El armado del evento vive en el contrato**, junto a lo que valida la central (`libs/contracts/src/pos/protocolo-caja.ts`):
+  la hora con su zona, el siguiente eslabón, el sello (no sella lo que la central rechazaría), qué hacer con cada
+  respuesta (`confirmado`, `guardado`, `reintentar`, `esperar_registro`, `alarma`) y el lote partido por número y
+  por bytes (1.5 MB, bajo el tope de 2 MB de la API).
+- **El libro del equipo** (`apps/view/src/app/modules/tienda/caja-libro/`): `LibroCaja` es la lógica, sin IndexedDB
+  ni HTTP; `AlmacenDexie` guarda una base por EQUIPO (`md-caja-libro`) con el consecutivo como llave, y
+  `LibroCajaService` la arma con la API: sube al iniciar, cada 30 s, al volver la red y después de cada acto, y pide al
+  navegador almacenamiento persistente.
+- **Un consecutivo sin huecos aunque haya dos pestañas**: el eslabón se arma bajo Web Locks; sin ellas (`http://` en
+  la LAN, R2) cae a un candado de la pestaña, el almacén rechaza el consecutivo repetido y la caja lo vuelve a armar.
+- **La huella funciona sin contexto seguro**: WebCrypto cuando existe y, si no, SHA-256 en JavaScript, comparado contra
+  `node:crypto` con acentos, ñ, emoji y los bordes del relleno.
+- **Nada se tira**: un rechazo de verdad queda como alarma con su motivo y no se reenvía; lo único que se borra es lo
+  confirmado bajo la marca, y aun eso se guarda 3 días en el equipo.
+- **Pruebas:** contrato 25 (9 nuevas) y caja 19 (libro 12, huella 4, candado 3). Negativas: sin candado, 20 actos a la
+  vez chocan; una constante del SHA alterada deja 3 en rojo; el candado de respaldo sin fila deja 1 en rojo. La prueba
+  del libro halló un defecto antes de salir: la vuelta de huecos pisaba una alarma con «reintentar».
+- ⬜ **No miré** `AlmacenDexie` en un navegador: no hay IndexedDB en las pruebas (jsdom) y no se agrega una dependencia
+  para eso. Se ejerce en R1b, en la caja de práctica, antes de declararla.
 
 ---
 
@@ -728,3 +751,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-11-03 | [PDV.6] Herramienta del censo en `ops/cajas/` (script de la caja + consolidador, con control: la ficha de 44Caja1 da «Star BSC10 · USB → agente», 1024 px y lector con Enter; la TSC y la Brother no se confunden con la de tickets). [PDV.UI.6][PDV.UI.7] cabecera de un renglón a 1366 y «Conectar gaveta» que no finge. Estados al día: PDV.4, 6, 31, 33 y 34 pasan a 🔨 (tenían código o corridas con ⬜). NO MEDIDO: PS 2 en un Windows 7 real; la detección `usbprint` en una caja real | Claude |
 | 2026-12-12 | Auditoría de `/tienda/caja` (pedido de Edgar): el arqueo de la caja se guardaba en el turno abierto MÁS VIEJO (uno colgado desde enero se llevaba el retiro de hoy), sin prueba del componente, sin aviso de que la práctica no aplica promociones. Edgar pide la caja local primero y firma DA–DE (§0, ADR-135). R0 en código: protocolo, libro, entrada idempotente con prueba contra base real, y los puntos 1, 3, 5 y 6 de la auditoría | Claude (pedido de Edgar) |
 | 2026-12-12 | Edgar firma **DF** (usuarios en el nodo, vencen a las 72 h sin central), cambia **DD** (el nodo es el servidor de Kepler de cada sucursal, con un Postgres propio de la Suite; medidos 3 de 9: Windows, PostgreSQL 16.4, replicación lógica activa, reinicios frecuentes) y firma **DG** (siempre operativa, nivel 3: réplica a caja vecina, no-break y talonario de contingencia preregistrado). Nuevas rebanadas R2b y R2c (§0.2b, §0.2c) |
+| 2026-12-12 | R0 y R0b en prod (las 18 y las 7 pruebas contra base en verde en el CI; matriz regenerada). R1a en código: el armado del evento en el contrato, el libro del equipo en IndexedDB con su subida, huella con respaldo para http en la LAN y candado entre pestañas; 19 pruebas de la caja, que hallaron una alarma pisada por la vuelta de huecos. |
