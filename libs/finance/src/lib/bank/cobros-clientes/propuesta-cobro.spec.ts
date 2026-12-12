@@ -155,17 +155,39 @@ describe('[CAU.1.2] formaDePagoDelRenglon', () => {
   });
 });
 
-describe('[CAU.3.2] referenciaDePago', () => {
-  it('sucursal y código pegados, y el lector la lee de vuelta con su sucursal, también dentro del texto del banco', () => {
-    expect(referenciaDePago('06', 'c1001')).toBe('06C1001');
-    for (const texto of ['06C1001', 'Deposito en Efectivo por 1.00 mxn 06C1001', 'CONCEPTO DEL PAGO: 06C1001 FULANA']) {
-      expect(leerCodigosDeCliente([texto])).toEqual([{ codigo: 'C1001', sucursal: '06', texto: '06C1001' }]);
+describe('[CAU.3.2] referenciaDePago (D11: MD + sucursal + código)', () => {
+  it('ida y vuelta: lo que se imprime se lee con su sucursal, también dentro del texto del banco', () => {
+    for (const [suc, cod] of [['06', 'c1001'], ['08', '25025'], ['01', 'AB123'], ['03', '99']]) {
+      const ref = referenciaDePago(suc, cod);
+      expect(ref).toBe(`MD${suc}${cod.toUpperCase()}`);
+      for (const texto of [ref, `Deposito en Efectivo por 1.00 mxn ${ref}`, `CONCEPTO DEL PAGO: ${ref} FULANA`, `PAGO ${ref?.toLowerCase()}`]) {
+        expect(leerCodigosDeCliente([texto])).toEqual([{ codigo: cod.toUpperCase(), sucursal: suc, texto: ref }]);
+      }
     }
   });
 
-  it('⛔ no inventa una referencia de lo que no es una sucursal y un código de cliente', () => {
+  it('tolera el espacio o el guion que mete la practicaja, y no lo cuenta dos veces con el C#### suelto', () => {
+    expect(leerCodigosDeCliente(['MD 06 C1001'])).toEqual([{ codigo: 'C1001', sucursal: '06', texto: 'MD 06 C1001' }]);
+    expect(leerCodigosDeCliente(['MD-08-25025 C1001'])).toHaveLength(2);
+    expect(leerCodigosDeCliente(['MD06C1001 C1001'])).toHaveLength(1);
+  });
+
+  it('⛔ un número suelto nunca es un cliente: sin la marca MD no se lee', () => {
+    expect(leerCodigosDeCliente(['RECIBO # 0825025 FOLIO:25025 0625025'])).toEqual([]);
+    expect(leerCodigosDeCliente(['CMD0825025', 'MD08250251234567'])).toEqual([]);
+  });
+
+  it('⛔ no inventa una referencia de lo que no cabe', () => {
     expect(referenciaDePago('6', 'C1001')).toBeNull();
-    expect(referenciaDePago('06', '25025')).toBeNull();
-    expect(referenciaDePago('06', 'C10012')).toBeNull();
+    expect(referenciaDePago('06', 'C1234567')).toBeNull();
+    expect(referenciaDePago('06', 'ABCD 99')).toBeNull();
+    expect(referenciaDePago('06', '99-99')).toBeNull();
+  });
+
+  it('una referencia MD de código numérico llega a una propuesta lista', () => {
+    const clientes = [...CLIENTES, { sucursal: '08', codigo: '25025' }];
+    const p = proponerCobro(renglon(['Deposito en Efectivo por 700.00 mxn MD0825025'], 700), clientes,
+      (s, c) => (s === '08' && c === '25025' ? [factura('0000777', 700)] : facturasDe(s, c)));
+    expect(p).toMatchObject({ estado: 'lista', sucursal: '08', cliente: '25025', por: 'codigo', evidencia: 'MD0825025', forma_pago: '01' });
   });
 });

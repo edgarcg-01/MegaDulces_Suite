@@ -129,14 +129,28 @@ export interface CodigoLeido {
 const CODIGO = /(?<![A-Z0-9])(?:(\d{2})-?)?C[ -]?(\d{4})(?!\d)/g;
 
 /**
- * `[CAU.3.2]` La referencia que se le pide al cliente al depositar (D2): su sucursal y su código, pegados (`06C1001`).
- * Es la forma que `leerCodigosDeCliente` lee con la sucursal: lo que la Suite imprime, la Suite lo lee. Sin guion ni
- * espacio porque la practicaja y el concepto del SPEI los cambian o los quitan. `null` si no es un código de cliente.
+ * `[CAU.3.2]` La forma de un código de cliente que cabe en una referencia: hasta dos letras y de 2 a 6 dígitos
+ * (`C1001`, `25025`, `AB123`). Medido el 2026-12-12 sobre las cuentas con factura viva: `99999` y `A9999` son el
+ * grueso; las que llevan espacio o guion (`AAAA 99`, `99-99`) no caben y van a mano.
+ */
+const CODIGO_REFERENCIABLE = /^[A-Z]{0,2}\d{2,6}$/;
+
+/**
+ * `[CAU.3.2]` D11 (Edgar, 2026-12-12): `MD` + sucursal + código, pegados (`MD06C1001`, `MD0825025`). La marca `MD`
+ * es lo que deja leer un código NUMÉRICO del texto del banco, que trae folios, recibos y cuentas: un número suelto
+ * nunca se lee como cliente. Admite un espacio o un guion entre las partes, que la practicaja a veces mete.
+ */
+const REFERENCIA_MD = /(?<![A-Z0-9])MD[ -]?(\d{2})[ -]?([A-Z]{0,2}\d{2,6})(?![A-Z0-9])/g;
+
+/**
+ * `[CAU.3.2]` La referencia que se le pide al cliente al depositar (D2, D11): `MD` + sucursal + código. Es la forma
+ * que `leerCodigosDeCliente` lee con su sucursal: lo que la Suite imprime, la Suite lo lee. `null` si la sucursal o
+ * el código no caben (entonces ese cliente no tiene referencia y su depósito va a mano).
  */
 export function referenciaDePago(sucursal: string, codigo: string): string | null {
   const s = String(sucursal ?? '').trim();
   const c = String(codigo ?? '').trim().toUpperCase();
-  return /^\d{2}$/.test(s) && /^C\d{4}$/.test(c) ? `${s}${c}` : null;
+  return /^\d{2}$/.test(s) && CODIGO_REFERENCIABLE.test(c) ? `MD${s}${c}` : null;
 }
 
 /** Lee los códigos de cliente del texto, sin repetir (el mismo código dos veces es UN código). */
@@ -144,6 +158,10 @@ export function leerCodigosDeCliente(textos: Array<string | null | undefined>): 
   const vistos = new Map<string, CodigoLeido>();
   for (const t of textos) {
     const s = String(t ?? '').toUpperCase();
+    for (const m of s.matchAll(REFERENCIA_MD)) {
+      const llave = `${m[1]}|${m[2]}`;
+      if (!vistos.has(llave)) vistos.set(llave, { codigo: m[2], sucursal: m[1], texto: m[0] });
+    }
     for (const m of s.matchAll(CODIGO)) {
       const codigo = `C${m[2]}`;
       const sucursal = m[1] ?? null;

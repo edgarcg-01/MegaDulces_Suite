@@ -134,7 +134,9 @@ llegar a la Suite, `[CC.21]`).
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
 | CAU.3.1 | C0 | Medir cuántos clientes de crédito de la 01, 06 y 08 tienen correo y teléfono utilizables (`kdud.c11`, `kdud.c7`) | ✅ | 2026-12-12, abajo |
-| CAU.3.2 | C1 | La referencia: `sucursal + código de cliente` (D2), con su lector, que acepta lo que el banco deja en el concepto: `referenciaDePago` junto a `leerCodigosDeCliente` | 🧪 | ida y vuelta probada, también dentro del texto del banco · ⚠️ sólo para códigos `C####`: los numéricos esperan D10 |
+| CAU.3.2 | C1 | La referencia `MD` + sucursal + código (D2, D11), con su lector, que acepta lo que el banco deja en el concepto: `referenciaDePago` junto a `leerCodigosDeCliente` | 🧪 | ida y vuelta para `C####`, numéricos y de dos letras, dentro del texto del banco; negativa: un número suelto nunca es cliente (rota a propósito, rojo verificado). Los códigos con espacio o guion no tienen referencia y van a mano |
+| CAU.3.5 | C4 | **La línea en la factura impresa de Kepler** (D10), en las facturas de crédito de la 06 primero: *«Para pagar: deposita o transfiere y escribe en la referencia o el concepto: `MD` + sucursal + código de cliente»* (sucursal = `kdm1.c1`, cliente = `kdm1.c10`; para la cuenta `C1001` de la 06, `MD06C1001`) | ⬜ | ⚠️ quien administra el formato de impresión de Kepler; testigo: una factura impresa y el primer depósito que la traiga |
+| CAU.3.6 | C0 | **La credencial de Kepler de la Suite en el secreto `kepler-push` de prod** (D12): llaves `KEPLER_COBRO_USUARIO` y `KEPLER_COBRO_CONTRASENA`, agregadas con `kubectl patch` (nunca recrear el secreto: borra llaves que sólo viven ahí) | ⬜ | ⚠️ la sesión no tiene acceso a `md`; lo corre Edgar. Testigo: el nombre de las llaves en el secreto, nunca su valor |
 
 #### Lo medido para R3 (2026-12-12, prod, sólo lectura)
 
@@ -195,8 +197,9 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 | **D7** | Piloto: la 06 | 2026-12-12 |
 | **D8** | **El orden cambia**: R3 (la factura con su referencia) va antes de terminar R1, y Crédito y Cobranza pide a los clientes su referencia en cada depósito. Sin referencia, R1 cubre ≈ 1 % | 2026-12-12 |
 | **D9** | Las facturas vivas en la base `00` (anteriores al corte del 1-oct): quién las cobra y dónde se aplica el pago es un pendiente de Crédito y Cobranza, **fuera de CAU** | 2026-12-12 |
-| **D10** | ⬜ **El canal de R3**, ya que el correo llega al 14 % (6 % en la 06). Recomendación: la referencia **impresa en la factura** de Kepler (llega al 100 %; la cambia quien administra el formato de Kepler) y, donde hay teléfono, WhatsApp cuando se decida ADR-006 | pendiente |
-| **D11** | ⬜ **La forma de la referencia para los códigos numéricos** (216 cuentas). Recomendación: una marca fija delante, igual para todos: `MD` + sucursal + código (`MD06C1001`, `MD0825025`); el lector sigue aceptando el `C####` suelto que ya usan algunos | pendiente |
+| **D10** | **El canal de R3**, ya que el correo llega al 14 % (6 % en la 06): la referencia **impresa en la factura** de Kepler (llega al 100 %; la cambia quien administra el formato de Kepler) y, donde hay teléfono, WhatsApp cuando se decida ADR-006 | 2026-12-12 |
+| **D11** | **La forma de la referencia**, igual para todos: `MD` + sucursal + código (`MD06C1001`, `MD0825025`); el lector sigue aceptando el `C####` suelto que ya usan algunos | 2026-12-12 |
+| **D12** | **El usuario de Kepler de la Suite es, por ahora, el `07`** (Edgar, 2026-12-12), guardado en el secreto de prod. ⚠️ No reemplaza CAU.1.1: es el usuario de una persona, con permisos de SUPERADMIN, y el Cuadre no distingue lo que escribe la Suite de lo que escribe esa persona | 2026-12-12 |
 
 ---
 
@@ -204,7 +207,7 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
 |---|---|---|---|
-| Sin usuario propio de Kepler | ⬜ Sistemas | El alta usa el `07` de una persona; su contraseña viaja en claro por la red de la sucursal | CAU.1.1 |
+| Sin usuario propio de Kepler | ⬜ Sistemas | El alta usa el `07` de una persona (D12), SUPERADMIN y con una contraseña muy corta; el protocolo de Kepler la manda **en claro** por la red de la sucursal en cada mensaje, así que guardarla cifrada protege el disco, no la red | CAU.1.1: usuario propio, contraseña larga, permisos mínimos |
 | `DocNew` timbra y no tiene vuelta atrás | dueño de R1 | Un error es un CFDI vivo ante el SAT | interruptor, idempotencia, relectura antes de escribir; la salida es la cancelación de Kepler (`DocCancel`) |
 | El servicio de Kepler de la 08 dejó de escuchar ~2 min tras pruebas (2026-12-11) | dueño de R1 | Sesiones colgadas, causa no probada | nada contra el 1801 en horario hábil |
 | La descarga llega cuando alguien la sube | Tesorería | Archivo manual | CAU.2.2 y CAU.2.3 |
@@ -230,5 +233,6 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-12 | Pedido de Edgar; análisis del flujo contra lo que existe; medido el HOY; D1–D7 firmadas; ficha escrita | Edgar · Claude |
+| 2026-12-12 | Edgar firma D10, D11 y D12. CAU.3.2 cubre ya los códigos numéricos (`MD` + sucursal + código). Quedan para Edgar: la línea en la factura de Kepler (CAU.3.5) y la credencial en el secreto de prod (CAU.3.6) | Edgar · Claude |
 | 2026-12-12 | Edgar firma D3 corregida, D8 y D9. R3 arranca: CAU.3.1 medido (correo 14 %, teléfono 39 %, la 06 casi sin ninguno; 216 códigos numéricos) y CAU.3.2 (la referencia, 🧪). Quedan D10 (canal) y D11 (forma de la referencia) | Edgar · Claude |
 | 2026-12-12 | Dueños: Edgar y Claude («nosotros somos los dueños, arranca»). R1 arranca: CAU.1.2 (propuesta pura, 🧪) y la sombra retroactiva — 9 de 9 aciertos, ≈ 1 % de cobertura; la regla 2 de D3 no se sostiene (2 de 30); facturas vivas en la `00` | Edgar · Claude |
