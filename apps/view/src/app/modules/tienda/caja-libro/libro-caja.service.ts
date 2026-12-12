@@ -6,12 +6,13 @@
  * respuesta no es un error de la caja: lo anotado sigue en el equipo y sale en la siguiente vuelta.
  */
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import type { EventoCaja, RespuestaLoteCaja } from '@megadulces/contracts/pos/protocolo-caja';
 import { environment } from '../../../../environments/environment';
 import { uuidV4 } from '../../../core/utils/uuid';
 import { AlmacenDexie } from './almacen-dexie';
+import { siguienteNombreDeCaja } from './aviso-libro';
 import { sha256Hex } from './huella';
 import { LibroCaja, type Acto, type DestinoEvento, type IdentidadCaja, type ResultadoSubida } from './libro-caja';
 
@@ -22,6 +23,18 @@ export interface ResumenLibro {
   /** Hora del equipo de la última vez que la central contestó. */
   ultimaRespuestaAt: Date | null;
   subiendo: boolean;
+  /** Por qué no contestó la central la última vez: no es lo mismo no tener red que no tener la llave. */
+  sinRespuesta: CausaSinRespuesta | null;
+}
+
+export type CausaSinRespuesta = 'sin_red' | 'sin_permiso' | 'sin_sesion' | 'falla';
+
+export function causaSinRespuesta(e: unknown): CausaSinRespuesta {
+  const st = e instanceof HttpErrorResponse ? e.status : (e as { status?: number })?.status;
+  if (st === 0 || st === undefined) return 'sin_red';
+  if (st === 401) return 'sin_sesion';
+  if (st === 403) return 'sin_permiso';
+  return 'falla';
 }
 
 const CADA_MS = 30_000;
@@ -55,11 +68,18 @@ export class LibroCajaService {
     uuid: uuidV4,
     ahora: () => new Date(),
     candado: candadoDelNavegador(),
-    subir: (deviceId: string, events: EventoCaja[]) =>
-      firstValueFrom(this.http.post<RespuestaLoteCaja>(`${this.base}/${encodeURIComponent(deviceId)}/events`, { events })),
+    subir: async (deviceId: string, events: EventoCaja[]) => {
+      try {
+        return await firstValueFrom(this.http.post<RespuestaLoteCaja>(`${this.base}/${encodeURIComponent(deviceId)}/events`, { events }));
+      } catch (e) {
+        this.causa = causaSinRespuesta(e);
+        throw e;
+      }
+    },
   });
+  private causa: CausaSinRespuesta | null = null;
 
-  readonly resumen = signal<ResumenLibro>({ identidad: null, conteo: {}, ultimaSubida: null, ultimaRespuestaAt: null, subiendo: false });
+  readonly resumen = signal<ResumenLibro>({ identidad: null, conteo: {}, ultimaSubida: null, ultimaRespuestaAt: null, subiendo: false, sinRespuesta: null });
   private iniciado = false;
 
   /** Una vez por pestaña. Pide que el navegador no borre la base por espacio, y arranca la subida periódica. */
@@ -102,13 +122,21 @@ export class LibroCajaService {
     return r;
   }
 
+  /** Registra esta caja en la sucursal con el nombre que sigue («Caja 3»): lo que el sistema ya sabe no se pregunta. */
+  async registrarEn(warehouseCode: string): Promise<IdentidadCaja> {
+    const cajas = await firstValueFrom(this.http.get<{ label: string }[]>(this.base, { params: { warehouse_code: warehouseCode } }));
+    return this.registrar(warehouseCode, siguienteNombreDeCaja(cajas.map((c) => c.label)));
+  }
+
   async subir(): Promise<ResultadoSubida | null> {
     if (this.resumen().subiendo) return null;
     this.resumen.update((r) => ({ ...r, subiendo: true }));
     try {
+      this.causa = null;
       const res = await this.libro.subirPendientes();
       const contesto = res.estado === 'subido';
-      this.resumen.update((r) => ({ ...r, ultimaSubida: res, ultimaRespuestaAt: contesto ? new Date() : r.ultimaRespuestaAt }));
+      const sinRespuesta = res.estado === 'sin_respuesta' ? this.causa ?? 'falla' : null;
+      this.resumen.update((r) => ({ ...r, ultimaSubida: res, ultimaRespuestaAt: contesto ? new Date() : r.ultimaRespuestaAt, sinRespuesta }));
       return res;
     } finally {
       this.resumen.update((r) => ({ ...r, subiendo: false }));

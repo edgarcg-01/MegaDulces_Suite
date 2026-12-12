@@ -182,7 +182,7 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 | R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | ✅ en prod (0.6): 18 casos contra base en verde en el CI |
 | R0b | El libro por HTTP (`/api/commercial/pos/devices`): registrar, listar, dar de baja, leer el estado y subir un lote, con dos claves propias repartidas (PDV.26) | el CI, con el payload de la caja | ✅ en prod (0.6b): 7 casos contra base en verde, permisos medidos en prod, matriz regenerada |
 | R1a | Sin pantalla: cómo arma la caja cada evento (compartido con la central), el libro en IndexedDB y la subida que aplica la respuesta | las pruebas; en el navegador, con R1b | 🔨 en código (0.6c) |
-| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | ⬜ |
+| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | 🔨 en código (0.6c) · falta que Edgar la use |
 | R2 | El nodo en el servidor de Kepler (Postgres propio) y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ antes: medir los 9 servidores, acceso de administrador y aviso al proveedor (DD) |
 | R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
 | R2c | No-break y contingencia en papel: talonario preregistrado, evento de venta de contingencia, ensayo en la sucursal piloto | encargada de Yurécuaro | ⬜ (DG) · costo NO MEDIDO |
@@ -288,6 +288,26 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
   del libro halló un defecto antes de salir: la vuelta de huecos pisaba una alarma con «reintentar».
 - ⬜ **No miré** `AlmacenDexie` en un navegador: no hay IndexedDB en las pruebas (jsdom) y no se agrega una dependencia
   para eso. Se ejerce en R1b, en la caja de práctica, antes de declararla.
+
+**R1b (2026-12-12), la pantalla `/tienda/caja`:**
+
+- **Qué se anota:** abrir turno (billetes y monedas), renglón quitado o bajado (con motivo, y si fue corrección
+  inmediata o con supervisor), ticket cobrado (renglones, precio e importe con impuestos, pagos y cambio), ticket
+  cancelado, retiro y cerrar turno. Todos con `practica: true`: el traductor a Kepler (R4) no manda ninguno. El escaneo
+  de cada renglón no se anota: el ticket cobrado lleva sus renglones.
+- **La pantalla confirma después de guardar:** «cobrado», «turno abierto» o «retiro registrado» salen sólo si el acto
+  quedó en el libro; mientras se guarda, las teclas esperan (un Enter doble no lo repite); si falla, lo dice y Enter
+  reintenta.
+- **Registrar la caja es el interruptor, caja por caja:** sin registro la caja sigue como la práctica de antes y la nota
+  dice «la venta no se guarda»; quien tiene la llave ve «Caja sin registrar» y la registra en «Turno y equipo» con un
+  clic (el nombre, «Caja N», se propone solo). Registrada, la nota dice «no va a Kepler».
+- **Una sola pieza dice el estado del libro**, con palabra e icono: «Todo enviado», «N por enviar», «Sin conexión: N
+  guardados en la caja», «Sesión vencida…», «Tu usuario no puede enviar la caja…» (no es lo mismo la red que el
+  permiso) y, en rojo, «N rechazados: avisa a Sistemas».
+- **Pruebas:** caja 29 (actos 3, aviso 7, más las 19 de R1a) y las 542 de tienda en verde; la pantalla tipa sin errores.
+- ⬜ **No miré la pantalla:** no se levanta en local y la central de prod no tiene todavía este código. Se mira en prod,
+  en la caja de práctica, al soltarse: es el criterio de R1b. El uso actual de `/tienda/caja` quedó **sin medir**: el
+  instrumento de uso dio cero también para el arqueo, que se usa a diario.
 
 ---
 
@@ -752,3 +772,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-12 | Auditoría de `/tienda/caja` (pedido de Edgar): el arqueo de la caja se guardaba en el turno abierto MÁS VIEJO (uno colgado desde enero se llevaba el retiro de hoy), sin prueba del componente, sin aviso de que la práctica no aplica promociones. Edgar pide la caja local primero y firma DA–DE (§0, ADR-135). R0 en código: protocolo, libro, entrada idempotente con prueba contra base real, y los puntos 1, 3, 5 y 6 de la auditoría | Claude (pedido de Edgar) |
 | 2026-12-12 | Edgar firma **DF** (usuarios en el nodo, vencen a las 72 h sin central), cambia **DD** (el nodo es el servidor de Kepler de cada sucursal, con un Postgres propio de la Suite; medidos 3 de 9: Windows, PostgreSQL 16.4, replicación lógica activa, reinicios frecuentes) y firma **DG** (siempre operativa, nivel 3: réplica a caja vecina, no-break y talonario de contingencia preregistrado). Nuevas rebanadas R2b y R2c (§0.2b, §0.2c) |
 | 2026-12-12 | R0 y R0b en prod (las 18 y las 7 pruebas contra base en verde en el CI; matriz regenerada). R1a en código: el armado del evento en el contrato, el libro del equipo en IndexedDB con su subida, huella con respaldo para http en la LAN y candado entre pestañas; 19 pruebas de la caja, que hallaron una alarma pisada por la vuelta de huecos. |
+| 2026-12-12 | R1b en código: `/tienda/caja` anota cada acto en el libro de la caja antes de confirmarlo, el aviso dice si ya se envió y por qué no, y registrar la caja es el interruptor caja por caja. Falta que Edgar la use en prod. |
