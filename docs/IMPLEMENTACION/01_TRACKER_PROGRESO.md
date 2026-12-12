@@ -17552,7 +17552,9 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
 - [ ] 🔨 **[PDV.R0.4]** `/tienda/caja`: el arqueo va al turno abierto de hoy de quien está en la caja, o no elige (`elegirTurnoDeCaja`, 9 pruebas; mutante con la regla vieja: 4 rojas; con «hoy o ayer a cualquier hora»: 2 rojas); los turnos se releen antes de decidir; «Mi arqueo» sólo con `STORE_ARQUEO_CAPTURAR`; cerrar la práctica sin turno de Kepler; aviso de «sin promociones». Criterio: verde en el CI y mirado en la pantalla con la cuenta de una cajera.
 - [ ] ⬜ **[PDV.R0b]** Endpoints `POST /pos/devices` y `POST /pos/devices/:id/events` con la clave `STORE_POS_REGISTRAR` repartida (PDV.26). Espera a que `libs/contracts/src/authz/permissions.ts` no tenga cambios de otra sesión.
 - [ ] ⬜ **[PDV.R1]** La caja de práctica escribe primero en su base local (IndexedDB persistente) y sube a la central.
-- [ ] ⬜ **[PDV.R2]** Nodo de sucursal, doble confirmación y simulacro de fallas en una copia. Espera hardware (DD).
-- [ ] ⬜ **[PDV.R3]** Catálogo versionado y usuarios (DF) por el nodo. Espera DF.
+- [ ] ⬜ **[PDV.R2]** Nodo en el servidor de Kepler de cada sucursal (Postgres propio de la Suite, DD), doble confirmación y simulacro de fallas en una copia. Antes: medir los 9 servidores desde `md` (disco, memoria, respaldo, reinicios), acceso de administrador y aviso al proveedor.
+- [ ] ⬜ **[PDV.R2b]** Réplica de cada evento a una caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión (DG).
+- [ ] ⬜ **[PDV.R2c]** No-break y contingencia en papel: talonario preregistrado, evento «venta de contingencia» (sube la versión del protocolo) y ensayo en la sucursal piloto (DG). Costo NO MEDIDO.
+- [ ] ⬜ **[PDV.R3]** Catálogo versionado y usuarios (DF firmada: vencen a las 72 h sin central) por el nodo. Espera R2.
 - [ ] ⬜ **[PDV.R4]** Traductor a Kepler y conciliador. Espera DB.
 - [ ] ⬜ **[PDV.R5]** Piloto en Yurécuaro. Espera D0.

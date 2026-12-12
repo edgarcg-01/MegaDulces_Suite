@@ -56,10 +56,11 @@ FICHA: PDV-OFF — caja de mostrador local primero
 6. Heredado:   /tienda/caja (práctica) · el verificador con respaldo · la cola sin red de apps/vendor (que tira a
                «muertos» tras N intentos: aquí NO) · el arqueo ciego · todo lo que lee U-D-10 del ODS ·
                la escritura de tickets en Kepler de ADR-132
-7. Decisiones: DA–DE firmadas (abajo) · DF por firmar · D0 sigue siendo de Dirección General
+7. Decisiones: DA–DG firmadas (abajo) · D0 sigue siendo de Dirección General
 8. Rebanadas:  R0–R5 (abajo)
 9. Pruebas:    cada rebanada con sus negativas contra base real en el CI; R2 con el simulacro de fallas en una copia
-               (cable fuera, nodo apagado, sin internet, caja muerta a mitad de un cobro)
+               (cable fuera, nodo apagado, sin internet, caja muerta a mitad de un cobro, luz cortada); R2c con
+               el ensayo del talonario de contingencia en la sucursal piloto
 ```
 
 ### 0.1 Decisiones
@@ -69,14 +70,16 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DA** | La caja y la central son el **libro del ticket**; Kepler recibe una copia después y sigue con inventario, cartera, contabilidad y factura global | ✅ Edgar, 2026-12-12 |
 | **DB** | El ticket llega a Kepler por un **servicio del proveedor**. Respaldo, mientras no conteste: la escritura de ADR-132 (preventa), detrás de su interruptor por sucursal | ✅ Edgar, 2026-12-12 · costo y plazo del proveedor NO MEDIDOS |
 | **DC** | La **factura global** la sigue haciendo Kepler con la copia; el emisor CFDI de la Suite sigue dormido | ✅ Edgar, 2026-12-12 |
-| **DD** | Un **nodo por sucursal** (equipo chico, 9) junta las cajas por LAN, sirve la app, valida autorizaciones y reenvía | ✅ Edgar, 2026-12-12 · costo NO MEDIDO |
+| **DD** | El **nodo de cada sucursal es su servidor de Kepler**, con un **Postgres propio de la Suite** (servicio y puerto aparte, nunca la base ni las tablas de Kepler): junta las cajas por LAN, sirve la app, valida autorizaciones y reenvía — ver 0.2b | ✅ Edgar, 2026-12-12 (el mismo día reemplazó «un equipo chico por sucursal», a propuesta suya) · equipo sin costo; acceso de administrador y aviso al proveedor pendientes |
 | **DE** | **Precios y promociones** se siguen configurando en Kepler; la caja vende con la copia y dice su edad | ✅ Edgar, 2026-12-12 |
-| **DF** | **Usuarios para un día entero sin internet** (pregunta de Edgar: «¿podemos insertar los usuarios en las bases de cada sucursal?») — ver 0.2 | ⬜ por firmar |
+| **DF** | **Usuarios para un día entero sin internet**, en el nodo de la sucursal (no en Kepler), sólo huellas, refrescados por evento y con **vencimiento de 72 h** sin hablar con la central — ver 0.2 | ✅ Edgar, 2026-12-12 («firmo DF con 72 h») |
+| **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
 
-### 0.2 DF — los usuarios en la sucursal
+### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
-**Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Recomendación:
+**Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Con DD el nodo vive en el servidor de Kepler de la
+sucursal, pero en el Postgres propio de la Suite (0.2b), no en sus tablas:
 
 - **No en Kepler.** Sus bases son del proveedor (ley 7: escribir afuera pide interruptor y ensayo) y sus usuarios
   (`kdku`) no son los de la Suite: no traen permisos ni PIN de supervisor. Insertar ahí no le sirve a la caja.
@@ -84,18 +87,62 @@ FICHA: PDV-OFF — caja de mostrador local primero
   ella: usuario, **huella** de la contraseña y del PIN (nunca el texto), sus claves de caja y su vigencia. La caja guarda
   la de sus propias cajeras, para el día en que ni el nodo conteste.
 - **Se refresca por evento** cuando la central cambia a alguien, y **vence**: si el nodo lleva más de N horas sin
-  hablar con la central (N lo fija Edgar; propuesta: 72 h), pide supervisor para entrar. Es lo que acota el riesgo de
+  hablar con la central (**N = 72 h**, firmado por Edgar), pide supervisor para entrar. Es lo que acota el riesgo de
   que una baja no haya llegado.
 - **La sesión sin internet la firma el nodo** con una llave propia de su sucursal; la central sólo la acepta para
   eventos de esa sucursal. Esa llave es una credencial: se crea y se guarda en `md`, no en el repo.
-- ⚠️ Es una **copia de tabla** (regla ⛔2): pide autorización explícita, y por eso es DF y no una decisión técnica.
+- ⚠️ Es una **copia de tabla** (regla ⛔2): la autorizó Edgar con DF el 2026-12-12, sólo para este fin y sólo con
+  huellas. Ninguna otra tabla se copia al nodo con esta firma.
 - Para que el día sin internet funcione **desde que se prende la caja**, además de DF hacen falta R2 (el nodo sirve la
   app) y R3 (el catálogo baja por el nodo). Con R1 sola, la caja vende sin red sólo si ya tenía sesión y catálogo.
+
+### 0.2b DD — el nodo es el servidor de Kepler de la sucursal
+
+Propuesta de Edgar el 2026-12-12 («usemos el servidor de cada sucursal para concentrar sus ventas y escribir los
+usuarios en la misma»). Medido ese día, sólo en lectura, en **3 de 9** (Padre Hidalgo, Canindo, Morelia Madero; las
+otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
+
+| Dato | Medido | Qué implica |
+|---|---|---|
+| Sistema | Windows, PostgreSQL 16.4 | El servicio del nodo corre en Windows |
+| Replicación | `wal_level = logical`, 1 de 10 slots en uso | La central ya jala de ahí; las ventas pueden subir por el mismo camino |
+| Carga | 34 a 67 de 500 conexiones; bases de 1.3 a 3.5 GB | Sobra espacio para lo de la caja |
+| Permisos | `platform_ro` es de sólo lectura | Instalar pide la cuenta de administrador (Sistemas o el proveedor) |
+| Reinicios | arrancaron el 28-nov, el 10-dic y el 11-dic | Se reinician seguido: la caja vende con el nodo apagado (ya es el diseño) |
+
+- **Postgres propio, no una base dentro del de Kepler**: una actualización o restauración del proveedor no toca lo
+  nuestro, no se edita su `pg_hba.conf`, y la ley 7 queda limpia (no escribimos en lo de Kepler).
+- **El servicio del nodo corre con un usuario de Windows propio**, y la llave que firma las sesiones sin internet se
+  guarda cifrada con ese usuario (DPAPI): el soporte remoto del proveedor entra a ese equipo.
+- Si muere el disco del servidor caen las dos cajas, la de Kepler y la de la Suite. No se pierde dinero (cada caja
+  guarda lo suyo hasta que la confirma alguien, y además la caja vecina por DG), pero la sucursal vende en contingencia
+  hasta cambiar el equipo — igual que hoy.
+- ⬜ **NO MEDIDO**: disco libre, memoria y CPU; quién tiene la cuenta de administrador; si esos servidores tienen
+  respaldo; por qué se reinician tan seguido; las otras 6 sucursales (se miden desde `md`, sólo lectura). Va en R2,
+  antes de instalar nada, junto con el aviso al proveedor (que se junta con la pregunta de DB).
+
+### 0.2c DG — siempre operativa (nivel 3)
+
+**Meta:** ninguna falla de una sola pieza detiene la venta más de un minuto, y ninguna pierde un ticket cobrado.
+
+- **Respaldo físico (R2b):** cada evento sube al nodo al instante y también a una caja vecina por LAN, así que la
+  muerte de un equipo no se lleva lo que no alcanzó a subir. El turno es de la cajera, no del equipo: sigue en otra
+  caja. La app no se actualiza en horario de venta; cada caja guarda la versión anterior y se puede regresar, y la
+  versión es fija por sucursal (ley 15: se apaga por sucursal).
+- **No-break (R2c):** en cajas, servidor y router de cada sucursal; meta de 30 a 60 min. Antes de comprar se miden
+  las cajas por sucursal (el censo de PDV.0) y los no-break que ya existen.
+- **Contingencia en papel (R2c):** un talonario foliado por sucursal, **preregistrado** (cada folio existe en la
+  central antes de usarse: una nota no se inventa ni se duplica). Al volver, cada nota se captura como «venta de
+  contingencia» firmada por el supervisor y entra al mismo libro. ⚠️ Pide un tipo de evento nuevo: hoy la lista
+  cerrada del protocolo tiene 12 y no lo incluye (sube la versión del protocolo en R2c).
+- Mientras la caja de Kepler siga instalada (hasta después de R5), es un respaldo más.
 
 ### 0.3 La arquitectura
 
 ```
  CAJA (base local)  ──LAN──▶  NODO DE SUCURSAL  ──WAN──▶  CENTRAL (md, pg-prod)  ──traductor──▶  Kepler
+   ⇅ caja vecina (DG)          (servidor Kepler,
+                                Postgres propio)
  vende sola                    junta las cajas            commercial.pos_events      (DB, con interruptor)
                                sirve la app, autoriza     conciliador vs ODS
 ```
@@ -105,7 +152,9 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | Internet | Todo: venta, autorizaciones y retiros por LAN; la central se pone al día después |
 | La LAN de una caja | Esa caja vende sola; el PIN del supervisor se valida contra la copia de DF |
 | El nodo | Las cajas siguen y suben directo a la central si hay internet |
-| La caja | Lo que ya llegó al nodo está a salvo; se pierden los segundos no replicados, y la caja avisa en grande cuando se acumulan |
+| La caja | Lo que ya llegó al nodo o a la caja vecina está a salvo; la cajera sigue su turno en otra caja (DG) |
+| La luz | Siguen cajas, servidor y router con no-break, 30 a 60 min (DG) |
+| Todo a la vez | Se vende con el talonario de contingencia y se captura al volver (DG) |
 | Kepler | Nada: la caja nunca le pregunta para vender |
 
 ### 0.4 El protocolo (decisión técnica; código en `libs/contracts/src/pos/protocolo-caja.ts`)
@@ -133,8 +182,10 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | 🔨 en código (abajo) |
 | R0b | El endpoint HTTP `/pos/devices` y `/pos/devices/:id/events` con su clave propia `STORE_POS_*` (PDV.26), repartida | el CI, con el payload de la caja | ⬜ espera a que `permissions.ts` no tenga cambios de otra sesión |
 | R1 | La caja de práctica guarda de verdad en su base local (IndexedDB persistente) y sube directo a la central | Edgar, en una caja de prueba | ⬜ |
-| R2 | El nodo de sucursal y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ espera hardware (DD) |
-| R3 | El catálogo versionado y los usuarios (DF) bajan por el nodo | encargada de Yurécuaro | ⬜ espera DF |
+| R2 | El nodo en el servidor de Kepler (Postgres propio) y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ antes: medir los 9 servidores, acceso de administrador y aviso al proveedor (DD) |
+| R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
+| R2c | No-break y contingencia en papel: talonario preregistrado, evento de venta de contingencia, ensayo en la sucursal piloto | encargada de Yurécuaro | ⬜ (DG) · costo NO MEDIDO |
+| R3 | El catálogo versionado y los usuarios (DF, 72 h) bajan por el nodo | encargada de Yurécuaro | ⬜ espera R2 |
 | R4 | El traductor a Kepler y el conciliador | Tesorería | ⬜ espera DB |
 | R5 | Piloto en Yurécuaro con la caja de Kepler de respaldo | 3 cajeras | ⬜ espera D0 |
 
@@ -641,3 +692,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-11-03 | [PDV.34] La gaveta se calibra por CICLO (`calibrarGaveta`): al conectar se lee el nivel, se manda el pulso y se vuelve a leer; el de antes es «cerrada» sólo si el pulso lo cambió. Antes se suponía cerrada al conectar: conectada abierta, quedaba invertida y dejaba cobrar con la gaveta abierta. Sin cambio, no calibra y lo dice. Prueba con mutante (el comportamiento viejo la pone roja) y nivel A con la impresora falsa: cerrada al conectar → calibra; abierta al conectar → no calibra. Sigue ABIERTO: con la gaveta desconectada o sin sensor se deja cobrar (decisión al salir de práctica) | Claude |
 | 2026-11-03 | [PDV.6] Herramienta del censo en `ops/cajas/` (script de la caja + consolidador, con control: la ficha de 44Caja1 da «Star BSC10 · USB → agente», 1024 px y lector con Enter; la TSC y la Brother no se confunden con la de tickets). [PDV.UI.6][PDV.UI.7] cabecera de un renglón a 1366 y «Conectar gaveta» que no finge. Estados al día: PDV.4, 6, 31, 33 y 34 pasan a 🔨 (tenían código o corridas con ⬜). NO MEDIDO: PS 2 en un Windows 7 real; la detección `usbprint` en una caja real | Claude |
 | 2026-12-12 | Auditoría de `/tienda/caja` (pedido de Edgar): el arqueo de la caja se guardaba en el turno abierto MÁS VIEJO (uno colgado desde enero se llevaba el retiro de hoy), sin prueba del componente, sin aviso de que la práctica no aplica promociones. Edgar pide la caja local primero y firma DA–DE (§0, ADR-135). R0 en código: protocolo, libro, entrada idempotente con prueba contra base real, y los puntos 1, 3, 5 y 6 de la auditoría | Claude (pedido de Edgar) |
+| 2026-12-12 | Edgar firma **DF** (usuarios en el nodo, vencen a las 72 h sin central), cambia **DD** (el nodo es el servidor de Kepler de cada sucursal, con un Postgres propio de la Suite; medidos 3 de 9: Windows, PostgreSQL 16.4, replicación lógica activa, reinicios frecuentes) y firma **DG** (siempre operativa, nivel 3: réplica a caja vecina, no-break y talonario de contingencia preregistrado). Nuevas rebanadas R2b y R2c (§0.2b, §0.2c) |
