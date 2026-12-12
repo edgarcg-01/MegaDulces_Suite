@@ -448,6 +448,7 @@ sea que el 395 no es un cero disfrazado.
 | **D23** | ⛔ **Qué impide dar de baja** (§7.8) | **Que el saldo advierta, no que impida.** 395 de 1,143 deben; un cliente que cerró y debe es justo el que hay que dejar de surtir |
 | **D22** | ¿Las ligas derivadas entran a `customer_branch_keys`? | **Medido: riesgo cero.** 0 pedidos alterados, 19 destrabados |
 | **D26** | ⛔ **¿Una pantalla de clientes o dos?** (§7.14) | **(a) La que existe pasa a mostrar el maestro.** La ley 9 es la que más caro ha salido acá; (b) la rompe a propósito y (c) ahorra mejor el riesgo. **Pendiente de Edgar**  **FIRMADA (a), 2026-12-11 — hecha (`eec126c0a`).** |
+| **D27** | **¿Qué casillas se corrigen desde la Suite?** (§7.4, el acto U) | ✅ **FIRMADA (Edgar, 2026-12-11): sólo identidad** — nombre, dirección, CP, los tres teléfonos, RFC, CURP y correo. **Fuera** vendedor, grupo, zona, límite de crédito, plazo y descuento, aunque el vendedor sea **el que más diverge** (351 de las 2,802 claves que viven en dos o más bases): mueven dinero o la relación comercial, y su divergencia puede ser legítima —a un cliente lo puede atender otro vendedor en Morelia que en La Piedad—, así que igualarlos desde la Suite cambiaría a quién le toca la comisión. Hecho en `[ALC.7.2]` |
 | **D19** | Un cambio que una base rechaza | **Queda pendiente y se ve** (I3, R2) |
 | **D18** | ¿Única puerta o convivencia? | ✅ **Cerrada con D24**: era la misma pregunta con la cifra que faltaba |
 | **D20** | ¿Quién dictamina RFC y nombre? | **Crédito y Cobranza**: ya tiene la llave y es trabajo de bandeja |
@@ -952,3 +953,37 @@ es honesta y (b) no lo es.
   contra prod en 167 ms antes de escribirla) y dos endpoints bajo `COMMERCIAL_CUSTOMERS_VER`.
   **166 claves se llaman distinto según la base y 173 tienen RFC distinto**: la vista lo publica y
   no elige. 12 casos verdes y dos pruebas negativas.
+
+### 7.15 La U construida, de C0 a C2 — lo medido el 2026-12-12
+
+Con **D27** firmada (sólo identidad), el acto **U** quedó construido hasta la capa C2. Lo que se midió
+al hacerlo, y que cambia cómo hay que leer el maestro:
+
+- **El valor anterior no es uno.** Por eso el libro `commercial.customer_field_changes` guarda **una
+  fila por casilla y por base** (ledger 1426). De las 2,802 claves que viven en dos o más bases,
+  difieren el nombre en 202, la dirección en 178, el RFC en 244 y el teléfono en 101. Un libro con un
+  solo `old_value` tendría que elegir una base y mentir sobre las otras ocho.
+- ⭐ **Los números de «basura» del maestro estaban inflados.** Limpiando el retorno de carro primero,
+  los RFC que pasan de 13 caracteres son **128**, no 310: más de la mitad era un `\r` pegado, porque
+  `btrim()` de Postgres **no lo quita**. Lo que sí es real: de 24,266 RFC, **314** no tienen formato
+  válido; **98** códigos postales no son cinco dígitos; **9** CURP traen 19 caracteres.
+- **El tope de largo de cada casilla NO se puede medir desde aquí.** Vive en Kepler, y en el ODS todas
+  son `text` sin tope. Lo único medible es el valor más largo que ya convive: nombre 72, direcciones
+  40, estado 31, correo 42. Eso es un **piso conocido**, no un tope, así que el largo **avisa** y no
+  bloquea. El formato sí bloquea, porque ése sí se sabe.
+- ⭐ **Una prueba encontró un defecto del propio diseño**: normalizar el código postal a dígitos
+  convertía `abcde` en vacío, y el servicio lo leía como «vaciar la casilla a propósito». Habría
+  borrado el dato bueno de Kepler sin que nadie lo pidiera. Ahora se distingue el vacío de origen del
+  vacío por normalización.
+- **Llave propia, no `GESTIONAR`.** A `COMMERCIAL_CUSTOMERS_GESTIONAR` la alcanzan **10 puestos**,
+  entre ellos cajero, marketing y telemarketing; corregir una ficha escribe en las nueve bases. La
+  llave nueva `COMMERCIAL_CUSTOMERS_CORREGIR` se repartió a los mismos tres de la baja (ledger 1427):
+  **11 personas, 11 sin contar `superadmin`** — la prueba de la ley 8.
+- **Deuda con nombre**: el teléfono (`c7`) queda en **dos** libros, éste y `finance.customer_phone_changes`
+  de `[CXC.48]`, que tiene 0 filas y nunca se ejerció. No se funden hoy porque `finance` y `commercial`
+  no se importan entre sí. Para que no haya dos verdades **al leer**, la vista `v_customer_field_changes`
+  une los dos.
+
+⚠️ **Lo que falta, y no se pinta de verde:** la **C3** (la pantalla del cambio), el **GRANT `alc72`**
+sin correr —por eso toda fila nace `kepler_status = pendiente` y la ficha en Kepler sigue diciendo lo
+de antes— y el recorrido con una persona de verdad (ley 15).
