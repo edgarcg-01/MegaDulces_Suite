@@ -1,15 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { rxResource } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
+import { TextareaModule } from 'primeng/textarea';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
 import {
-  conceptoDeAhorroEnPalabras, estadoDeSemanaEnPalabras,
-  type BandejaDeSemanasHttp, type SemanaDeAhorroHttp, type SemanaEnLaBandejaHttp,
+  conceptoDeAhorroEnPalabras, estadoDeSemanaEnPalabras, estadoDelReversoEnPalabras,
+  type BandejaDeSemanasHttp, type ReversoDeSemanaHttp, type SemanaDeAhorroHttp,
+  type SemanaEnLaBandejaHttp,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -19,7 +22,11 @@ import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
-import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caja-de-ahorro-formato';
+import { AuthService } from '../../../core/services/auth.service';
+import {
+  avisoDeDatoViejo, estaPendiente, pesos, porQueNoFirmo, puedeFirmarse, puedePedirse,
+  reversoEnUnaFrase, semanaEnPalabras,
+} from '../caja-de-ahorro-formato';
 
 /**
  * `[CAH.1.2]` **Caja de ahorro** — qué semanas faltan por entrar al libro.
@@ -44,19 +51,31 @@ import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caj
  *    va al libro de `cashbook`, donde cada peso queda con su cuenta. Lo que se registra acá es lo
  *    que después cuadra el Cuadre 3 vías.
  * 5. **Le toca a esta pantalla.** Sí: el acto de **registrar la semana** vive acá y en ningún otro
- *    lado. Quién puede hacerlo es Tesorería (`HR_CAJA_AHORRO_ASENTAR`); RH, Contabilidad y
- *    Dirección **miran** (`HR_CAJA_AHORRO_VER`). El alta de la persona y su cuota es `[CAH.1.1]`,
- *    otra pantalla.
+ *    lado, y `[CAH.1.3]` suma su inverso —**deshacerla**— en el mismo lugar, porque mandar a
+ *    alguien a otra pantalla a deshacer lo que acaba de registrar es trabajo de más (ley 13).
+ *    Quién puede qué: registrar, Tesorería (`HR_CAJA_AHORRO_ASENTAR`); pedir que se deshaga,
+ *    `HR_CAJA_AHORRO_REVERTIR`; firmarlo, `HR_CAJA_AHORRO_AUTORIZAR_REVERSA`; mirar, RH,
+ *    Contabilidad y Dirección (`HR_CAJA_AHORRO_VER`). El alta de la persona y su cuota es
+ *    `[CAH.1.1]`, otra pantalla. **Deshacer un movimiento suelto** vive en el libro, no acá: la
+ *    pantalla lo dice cuando una semana quedó a medias.
  *
- * ── ⛔⛔ Lo que esta pantalla NO hace todavía, y por eso no lo promete ───────────────────────
+ * ── `[CAH.1.3]` Deshacer: dos pasos y dos personas ───────────────────────────────────────────
  *
- * **No deshace.** El acto que revierte una semana registrada es `[CAH.1.3]` y no existe. Por eso
- * registrar **se confirma antes** y el texto dice que no se puede deshacer desde aquí: un botón
- * que promete lo contrario sería una afirmación falsa.
+ * ⛔⛔ **Pedir no deshace.** La base exige que la reversa la firme **otra persona**
+ * (`cashbook_autoriza_quien_registra`), así que el acto son dos: se pide con un motivo —que
+ * quien firma lee— y después se firma. El botón de firmar **no se le muestra a quien pidió**:
+ * para esa persona falla siempre, y un botón que siempre falla no es un botón, es un callejón.
  *
- * *Medido en prod el 2026-12-11 (`system_identifier` 7688376744939610156): 435 semanas con dato,
- * 578 personas, **0 conflictos de importe en nueve años**, 0 semanas registradas todavía, y la
- * lista tarda 778 ms.*
+ * ⭐ Y lo que mueve dinero es la firma, no el pedido. Por eso el pedido no se confirma (su
+ * fricción es escribir el motivo) y la firma sí, diciendo cuánto vuelve atrás.
+ *
+ * *Medido en prod el 2026-12-12 (`system_identifier` 7688376744939610156): 1,071 asientos en el
+ * libro, **0 reversas en toda su historia**, 0 de caja de ahorro, y las dos llaves de deshacer
+ * **todavía no las alcanza nadie** (0 personas por las tres vías) — con lo cual hoy esta parte
+ * de la pantalla no se le muestra a nadie, que es lo honesto hasta que se repartan.*
+ *
+ * *Del 2026-12-11: 435 semanas con dato, 578 personas, **0 conflictos de importe en nueve
+ * años**, 0 semanas registradas todavía, y la lista tarda 778 ms.*
  */
 @Component({
   selector: 'app-rh-caja-de-ahorro',
@@ -64,7 +83,7 @@ import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caj
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ConfirmationService, MessageService],
   imports: [
-    ButtonModule, TableModule, TagModule, ConfirmDialogModule, ToastModule,
+    FormsModule, ButtonModule, TableModule, TagModule, TextareaModule, ConfirmDialogModule, ToastModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent,
   ],
   template: `
@@ -183,7 +202,7 @@ import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caj
                 </section>
               }
 
-              @if (puedeAsentar) {
+              @if (puedeAsentar && !yaEnElLibro()) {
                 <div class="ca-acciones">
                   <button pButton type="button" [disabled]="!d.puedeAsentarse || registrando()"
                           [loading]="registrando()" (click)="confirmar(d)">Registrar la semana</button>
@@ -194,6 +213,76 @@ import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caj
               }
             }
           </app-load-state>
+
+          @if (yaEnElLibro()) {
+            <section class="ca-reverso">
+              <h3>Deshacer esta semana</h3>
+
+              @if (errorReverso(); as e) {
+                <p class="ca-r-falla" role="status">{{ e }}</p>
+              } @else if (reversoRes.isLoading() && !reverso()) {
+                <p class="ca-r-frase">Viendo qué se puede deshacer…</p>
+              } @else if (reverso(); as r) {
+                <p class="ca-r-estado">
+                  <span class="ca-r-pastilla">{{ estadoDelReverso(r) }}</span>
+                  <span class="ca-r-frase">{{ enUnaFrase(r) }}</span>
+                </p>
+
+                @if (r.motivo) {
+                  <p class="ca-r-motivo">
+                    <span class="ca-r-rotulo">Por qué se pidió</span>
+                    <span class="ca-r-texto">{{ r.motivo }}</span>
+                    @if (r.pedidaPor) {
+                      <span class="ca-r-quien">La pidió {{ r.pedidaPor }}.</span>
+                    }
+                  </p>
+                }
+
+                @if (r.estado === 'mixta') {
+                  <p class="ca-r-nota">
+                    Desde aquí sólo se deshace lo que sigue en el libro. Lo que ya volvió atrás no
+                    se toca otra vez.
+                  </p>
+                }
+
+                @if (pidiendoMotivo()) {
+                  <div class="ca-r-form">
+                    <label for="ca-motivo">Por qué hay que deshacerla</label>
+                    <textarea pTextarea id="ca-motivo" rows="2" maxlength="300" autofocus
+                              [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"
+                              placeholder="Qué pasó con esta semana"></textarea>
+                    <div class="ca-acciones">
+                      <button pButton type="button" [disabled]="!motivoListo() || pidiendo()"
+                              [loading]="pidiendo()" (click)="pedir(r)">Pedir que se deshaga</button>
+                      <button pButton type="button" [text]="true" severity="secondary"
+                              (click)="cancelarPedido()">Cancelar</button>
+                      @if (!motivoListo()) {
+                        <span class="ca-porque">Escribe por qué antes de pedirlo.</span>
+                      }
+                    </div>
+                  </div>
+                } @else {
+                  <div class="ca-acciones">
+                    @if (puedePedir()) {
+                      <button pButton type="button" severity="secondary"
+                              (click)="abrirPedido()">Pedir que se deshaga</button>
+                    }
+                    @if (puedeFirmar()) {
+                      <button pButton type="button" severity="danger" [disabled]="firmando()"
+                              [loading]="firmando()" (click)="confirmarFirma(r)">Firmar y deshacer</button>
+                    }
+                    @if (porQueNoFirmo(); as p) {
+                      <span class="ca-porque">{{ p }}</span>
+                    }
+                  </div>
+                }
+
+                @if (puedePedir() && !pidiendoMotivo()) {
+                  <p class="ca-r-nota">Pedirlo no mueve un peso: hace falta que lo firme otra persona.</p>
+                }
+              }
+            </section>
+          }
         }
       </app-side-peek>
 
@@ -229,6 +318,25 @@ import { avisoDeDatoViejo, estaPendiente, pesos, semanaEnPalabras } from '../caj
     .ca-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center;
                    margin: var(--sp-5) 0 0; padding-top: var(--sp-3); border-top: 1px solid var(--border-color); }
     .ca-porque { font-size: var(--fs-sm); color: var(--text-muted); }
+    .ca-reverso { margin: var(--sp-5) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--border-color); }
+    .ca-reverso h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); }
+    .ca-r-estado { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; margin: 0; }
+    .ca-r-pastilla { font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--fg-1);
+                     border: 1px solid var(--border-color); border-radius: var(--r-pill);
+                     padding: 2px var(--sp-2); white-space: nowrap; }
+    .ca-r-frase { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ca-r-falla { margin: 0; font-size: var(--fs-sm); color: var(--bad-fg); }
+    .ca-r-motivo { display: flex; flex-direction: column; gap: 2px; margin: var(--sp-3) 0 0;
+                   padding: var(--sp-2) var(--sp-3); border-left: 2px solid var(--border-color);
+                   font-size: var(--fs-sm); }
+    .ca-r-rotulo { font-size: var(--fs-xs); color: var(--text-muted); }
+    .ca-r-texto { color: var(--fg-1); }
+    .ca-r-quien { font-size: var(--fs-xs); color: var(--text-muted); }
+    .ca-r-nota { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
+    .ca-r-form { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-3) 0 0; }
+    .ca-r-form label { font-size: var(--fs-sm); color: var(--fg-2); }
+    .ca-r-form textarea { width: 100%; }
+    .ca-r-form .ca-acciones { margin: 0; padding-top: 0; border-top: 0; }
     @media (pointer: coarse) { .ca-fila td { min-height: 44px; } }
   `],
 })
@@ -237,9 +345,13 @@ export class RhCajaDeAhorroComponent {
   private readonly confirmacion = inject(ConfirmationService);
   private readonly avisos = inject(MessageService);
   private readonly perms = inject(PermissionsService);
+  private readonly auth = inject(AuthService);
 
   /** Quién puede registrar. Quien no la tiene **no ve el botón**, no lo ve deshabilitado. */
   readonly puedeAsentar = this.perms.has(Permission.HR_CAJA_AHORRO_ASENTAR);
+  /** `[CAH.1.3]` Dos llaves distintas, porque la base exige **dos personas** para deshacer. */
+  readonly puedeRevertir = this.perms.has(Permission.HR_CAJA_AHORRO_REVERTIR);
+  readonly puedeAutorizar = this.perms.has(Permission.HR_CAJA_AHORRO_AUTORIZAR_REVERSA);
 
   readonly res = rxResource({ stream: () => this.svc.bandeja() });
   readonly bandeja = computed<BandejaDeSemanasHttp | null>(() => this.res.value() ?? null);
@@ -250,6 +362,26 @@ export class RhCajaDeAhorroComponent {
 
   readonly abierta = signal<SemanaEnLaBandejaHttp | null>(null);
   readonly registrando = signal(false);
+  readonly pidiendo = signal(false);
+  readonly firmando = signal(false);
+  readonly pidiendoMotivo = signal(false);
+  readonly motivo = signal('');
+
+  /**
+   * La fila de la semana abierta, **tomada de la bandeja recién leída**.
+   *
+   * ⛔ La fila sobre la que se hizo clic queda vieja en cuanto se registra la semana: diría
+   * `asentados: 0` y el bloque de deshacer no aparecería hasta volver a entrar.
+   */
+  readonly semanaAbierta = computed<SemanaEnLaBandejaHttp | null>(() => {
+    const a = this.abierta();
+    const todas = this.semanas();                     // se lee SIEMPRE: si no, no recalcula
+    if (!a) return null;
+    return todas.find((s) => s.semana === a.semana) ?? a;
+  });
+
+  /** Sólo una semana que ya tiene movimientos en el libro se puede deshacer. */
+  readonly yaEnElLibro = computed(() => (this.semanaAbierta()?.asentados ?? 0) > 0);
 
   readonly detalleRes = rxResource({
     params: () => this.abierta()?.semana ?? undefined,
@@ -263,6 +395,29 @@ export class RhCajaDeAhorroComponent {
 
   /** La más nueva primero: es la que se viene a registrar. El servidor ya las ordena así. */
   readonly semanas = computed(() => this.bandeja()?.semanas ?? []);
+
+  /**
+   * `[CAH.1.3]` En qué estado está el reverso. **Sólo se pide para semanas que están en el
+   * libro**: para el resto la respuesta es siempre `sin_asentar` y sería una consulta de más
+   * sobre una lectura que ya tarda ~490 ms.
+   */
+  readonly reversoRes = rxResource({
+    params: () => (this.yaEnElLibro() ? this.semanaAbierta()!.semana : undefined),
+    stream: ({ params }) => this.svc.reverso(params as string),
+  });
+  readonly reverso = computed<ReversoDeSemanaHttp | null>(() => this.reversoRes.value() ?? null);
+  readonly errorReverso = computed(() => {
+    const e = this.reversoRes.error() as HttpErrorResponse | undefined;
+    return e ? motivoHttp(e, 'ver qué se puede deshacer') : null;
+  });
+
+  /** El nombre de usuario de quien está mirando: con él se sabe si pidió la reversa. */
+  readonly yo = computed(() => this.auth.user()?.username ?? null);
+
+  readonly puedePedir = computed(() => puedePedirse(this.reverso(), this.puedeRevertir));
+  readonly puedeFirmar = computed(() => puedeFirmarse(this.reverso(), this.puedeAutorizar, this.yo()));
+  readonly porQueNoFirmo = computed(() => porQueNoFirmo(this.reverso(), this.puedeAutorizar, this.yo()));
+  readonly motivoListo = computed(() => this.motivo().trim().length > 0);
 
   readonly aviso = computed(() => avisoDeDatoViejo(this.bandeja()));
 
@@ -302,6 +457,8 @@ export class RhCajaDeAhorroComponent {
   dinero(c: string): string { return pesos(c); }
   concepto(c: string): string { return conceptoDeAhorroEnPalabras(c); }
   estado(s: SemanaEnLaBandejaHttp): string { return estadoDeSemanaEnPalabras(s.estado); }
+  estadoDelReverso(r: ReversoDeSemanaHttp): string { return estadoDelReversoEnPalabras(r.estado); }
+  enUnaFrase(r: ReversoDeSemanaHttp): string { return reversoEnUnaFrase(r); }
 
   /** El estado se dice con palabra **y** color; nunca sólo con color. */
   severidad(s: SemanaEnLaBandejaHttp): 'success' | 'danger' | 'warn' | 'info' {
@@ -320,13 +477,23 @@ export class RhCajaDeAhorroComponent {
     return 'Ya está registrada.';
   }
 
-  abrir(s: SemanaEnLaBandejaHttp): void { this.abierta.set(s); }
+  abrir(s: SemanaEnLaBandejaHttp): void {
+    this.abierta.set(s);
+    this.cancelarPedido();                   // ⛔ el motivo de una semana no vale para otra
+  }
 
-  cerrar(abierto: boolean): void { if (!abierto) this.abierta.set(null); }
+  cerrar(abierto: boolean): void {
+    if (abierto) return;
+    this.abierta.set(null);
+    this.cancelarPedido();                   // un motivo a medio escribir no sobrevive al cierre
+  }
 
   /**
-   * ⛔ Se confirma **antes**, y el texto dice lo que de verdad pasa: `[CAH.1.3]`, el acto que
-   * revierte una semana, todavía no existe, así que desde aquí no se puede deshacer.
+   * ⛔ Se confirma **antes**, y el texto dice lo que de verdad pasa.
+   *
+   * Hasta `[CAH.1.3]` decía «no se puede deshacer desde aquí», y con el reverso construido eso
+   * pasó a ser **falso**. Ahora dice lo que cuesta deshacerlo, que es la verdad del acto: dos
+   * firmas de dos personas distintas, porque la base no acepta menos.
    */
   confirmar(d: SemanaDeAhorroHttp): void {
     const n = d.asientos.length;
@@ -334,7 +501,7 @@ export class RhCajaDeAhorroComponent {
       header: 'Registrar la semana',
       message: `Van al libro ${n} ${n === 1 ? 'movimiento' : 'movimientos'} por ` +
         `${pesos((BigInt(d.totales.ahorro) + BigInt(d.totales.prestamo)).toString())}. ` +
-        'No se puede deshacer desde aquí.',
+        'Deshacerlo después pide dos firmas de dos personas distintas.',
       acceptLabel: 'Registrar',
       rejectLabel: 'Cancelar',
       accept: () => this.registrar(d.semana),
@@ -355,12 +522,91 @@ export class RhCajaDeAhorroComponent {
         });
         this.detalleRes.reload();
         this.res.reload();
+        this.reversoRes.reload();      // ya está en el libro: desde ahora se puede deshacer
       },
       error: (e: HttpErrorResponse) => {
         this.registrando.set(false);
         this.avisos.add({
           severity: 'error', summary: 'No se registró',
           detail: motivoHttp(e, 'registrar la semana'),
+        });
+      },
+    });
+  }
+
+  // ── `[CAH.1.3]` Deshacer ────────────────────────────────────────────────────────────────
+
+  abrirPedido(): void { this.pidiendoMotivo.set(true); }
+
+  cancelarPedido(): void {
+    this.pidiendoMotivo.set(false);
+    this.motivo.set('');
+  }
+
+  /**
+   * Pide que se deshaga. ⭐ **No revierte nada**: deja una solicitud por movimiento, y el aviso
+   * lo dice, porque un «listo» a secas se leería como que el dinero ya volvió.
+   */
+  pedir(r: ReversoDeSemanaHttp): void {
+    if (this.pidiendo() || !this.motivoListo()) return;     // el doble clic no pide dos veces
+    this.pidiendo.set(true);
+    this.svc.pedirReversa(r.semana, this.motivo().trim()).subscribe({
+      next: (res) => {
+        this.pidiendo.set(false);
+        this.cancelarPedido();
+        this.avisos.add({
+          severity: 'success', summary: 'Pedido, falta la firma',
+          detail: res.yaEstaban
+            ? `${res.pedidas} movimientos esperan firma; ${res.yaEstaban} ya la esperaban.`
+            : `${res.pedidas} movimientos esperan la firma de otra persona.`,
+        });
+        this.reversoRes.reload();
+      },
+      error: (e: HttpErrorResponse) => {
+        this.pidiendo.set(false);
+        this.avisos.add({
+          severity: 'error', summary: 'No se pidió',
+          detail: motivoHttp(e, 'pedir que se deshaga la semana'),
+        });
+      },
+    });
+  }
+
+  /**
+   * ⛔ Firmar **sí mueve dinero**: escribe el asiento contrario de cada movimiento. Por eso se
+   * confirma antes y el texto dice cuánto vuelve atrás, no sólo cuántos renglones.
+   */
+  confirmarFirma(r: ReversoDeSemanaHttp): void {
+    const n = r.porAutorizar;
+    this.confirmacion.confirm({
+      header: 'Firmar y deshacer',
+      message: `Vuelven atrás ${n} ${n === 1 ? 'movimiento' : 'movimientos'} por ` +
+        `${pesos(r.centavosPorRevertir)}. Queda escrito en el libro con tu firma y la de quien lo pidió.`,
+      acceptLabel: 'Firmar y deshacer',
+      rejectLabel: 'Cancelar',
+      accept: () => this.firmar(r.semana),
+    });
+  }
+
+  private firmar(semana: string): void {
+    if (this.firmando()) return;                            // el doble clic no firma dos veces
+    this.firmando.set(true);
+    this.svc.firmarReversa(semana).subscribe({
+      next: (res) => {
+        this.firmando.set(false);
+        this.avisos.add({
+          severity: 'success', summary: 'Semana deshecha',
+          detail: `${res.autorizadas} movimientos volvieron atrás en el libro.`,
+        });
+        this.reversoRes.reload();
+        this.detalleRes.reload();
+        this.res.reload();
+      },
+      error: (e: HttpErrorResponse) => {
+        this.firmando.set(false);
+        this.avisos.add({
+          severity: 'error', summary: 'No se deshizo',
+          detail: motivoHttp(e, 'firmar que se deshaga la semana'),
         });
       },
     });

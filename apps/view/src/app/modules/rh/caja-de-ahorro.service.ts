@@ -1,14 +1,21 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import type { BandejaDeSemanasHttp, ResultadoDeSemanaHttp, SemanaDeAhorroHttp } from '@megadulces/contracts';
+import type {
+  BandejaDeSemanasHttp, ResultadoDeReversoHttp, ResultadoDeSemanaHttp,
+  ReversoDeSemanaHttp, SemanaDeAhorroHttp,
+} from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
  * `[CAH.1.2]` — La semana de caja de ahorro.
  *
- * Tres llamadas y ninguna más: la bandeja, el detalle de una semana y registrarla. Las dos
- * primeras no escriben nada; la tercera pide `HR_CAJA_AHORRO_ASENTAR`, que no todos tienen.
+ * La bandeja, el detalle de una semana y registrarla; y de `[CAH.1.3]`, en qué estado está su
+ * reverso, pedirlo y firmarlo. Las dos lecturas no escriben nada.
+ *
+ * ⭐ **Pedir no deshace.** `pedirReversa` deja una solicitud por asiento y no mueve un peso;
+ * `firmarReversa` es la que escribe los asientos contrarios, y la base la rechaza si la firma
+ * quien la pidió. Por eso son dos llamadas y dos llaves, no un botón con dos modos.
  */
 @Injectable({ providedIn: 'root' })
 export class CajaDeAhorroService {
@@ -29,5 +36,20 @@ export class CajaDeAhorroService {
   /** Registra la semana en el libro. Repetirlo no duplica: el libro lo impide. */
   registrar(sabado: string): Observable<ResultadoDeSemanaHttp> {
     return this.http.post<ResultadoDeSemanaHttp>(`${this.base}/semana/${sabado}/asentar`, {});
+  }
+
+  /** En qué estado está el reverso de la semana. No escribe; pide la misma llave que mirar. */
+  reverso(sabado: string): Observable<ReversoDeSemanaHttp> {
+    return this.http.get<ReversoDeSemanaHttp>(`${this.base}/semana/${sabado}/reverso`);
+  }
+
+  /** PIDE deshacer la semana. ⭐ No revierte nada: deja la solicitud esperando otra firma. */
+  pedirReversa(sabado: string, motivo: string): Observable<ResultadoDeReversoHttp> {
+    return this.http.post<ResultadoDeReversoHttp>(`${this.base}/semana/${sabado}/reversa`, { motivo });
+  }
+
+  /** FIRMA lo pedido: acá sí se escriben los asientos contrarios. La base rechaza al que pidió. */
+  firmarReversa(sabado: string): Observable<ResultadoDeReversoHttp> {
+    return this.http.post<ResultadoDeReversoHttp>(`${this.base}/semana/${sabado}/reversa/autorizar`, {});
   }
 }

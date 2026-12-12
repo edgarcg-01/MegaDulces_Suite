@@ -80,6 +80,37 @@ describe('motivoHttp', () => {
     expect(t).toBe('code requerido · quantity debe ser > 0');
   });
 
+  // ── `[CAH.1.3]` El cuerpo que de verdad manda esta API ─────────────────────────────────────
+  //
+  // ⛔⛔ Medido el 2026-12-12 corriendo Nest: `new UnprocessableEntityException({ codigo,
+  // mensaje })` serializa **ese objeto tal cual**, sin `message`, y no hay filtro global que lo
+  // normalice. Son 314 `mensaje:` en 87 archivos de la API. Leyendo sólo `message`, cada una de
+  // esas frases se perdía.
+
+  it('⛔ 422 con { codigo, mensaje }: se muestra el MENSAJE, no la frase genérica', () => {
+    const t = motivoHttp(
+      { status: 422, error: { codigo: 'autoriza_quien_registra', mensaje: 'Quien pidió la reversa no puede firmarla. La firma otra persona.' } },
+      'firmar la reversa',
+    );
+    expect(t).toBe('Quien pidió la reversa no puede firmarla. La firma otra persona.');
+    expect(t).not.toContain('no es válido');
+  });
+
+  it('400 con { codigo, mensaje } también', () => {
+    const t = motivoHttp({ status: 400, error: { codigo: 'reversa_sin_motivo', mensaje: 'Una reversa dice por qué. Escribe el motivo.' } }, ACCION);
+    expect(t).toBe('Una reversa dice por qué. Escribe el motivo.');
+  });
+
+  it('si vienen los dos, manda `message`: es el que ya leían 35 pantallas', () => {
+    const t = motivoHttp({ status: 409, error: { message: 'el de Nest', mensaje: 'el nuestro' } }, ACCION);
+    expect(t).toBe('el de Nest');
+  });
+
+  it('un `mensaje` vacío no tapa la frase de respaldo', () => {
+    const t = motivoHttp({ status: 422, error: { codigo: 'x', mensaje: '' } }, ACCION);
+    expect(t).toContain(ACCION);
+  });
+
   it('NUNCA devuelve la palabra "Error" sola, en ningún estado', () => {
     for (const status of [0, 400, 401, 403, 404, 409, 413, 418, 422, 429, 500, 503]) {
       const t = motivoHttp({ status }, ACCION);

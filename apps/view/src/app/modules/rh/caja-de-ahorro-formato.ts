@@ -1,4 +1,7 @@
-import { formatearDinero, type BandejaDeSemanasHttp, type SemanaEnLaBandejaHttp } from '@megadulces/contracts';
+import {
+  formatearDinero,
+  type BandejaDeSemanasHttp, type ReversoDeSemanaHttp, type SemanaEnLaBandejaHttp,
+} from '@megadulces/contracts';
 
 /**
  * `[CAH.1.2]` — Cómo se dicen en pantalla la semana, el dinero y lo que falta.
@@ -61,4 +64,77 @@ export function avisoDeDatoViejo(b: BandejaDeSemanasHttp | null, hoy: Date = new
   const semanas = Math.floor((dias - 7) / 7);
   return `El último recibo es de la semana ${semanaEnPalabras(b.ultimaSemanaConDato).toLowerCase()}. ` +
     `Faltan alrededor de ${semanas} semanas por llegar: avisa a quien carga la nómina.`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[CAH.1.3]` — quién puede hacer qué con el reverso.
+//
+// ⛔⛔ **La base exige dos PERSONAS distintas, no dos permisos** (`cashbook_autoriza_quien_
+// `registra`). Un botón de firmar que aparece para quien pidió la reversa falla **siempre** para
+// esa persona: no es un botón, es un callejón. Por eso la comparación vive acá, en una función
+// pura que se puede probar, y no adentro de la plantilla.
+//
+// ⭐ El servidor sigue siendo el guardia: esto sólo evita ofrecer lo que ya se sabe que no se
+// puede. Cuando acá no alcanza para saberlo, se deja intentar y manda el servidor.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Dos nombres de usuario son el mismo si sólo difieren en espacios o mayúsculas. */
+function mismoUsuario(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  return a.trim().toLocaleLowerCase('es-MX') === b.trim().toLocaleLowerCase('es-MX');
+}
+
+/** Hay algo que pedir: asientos vivos sin solicitud. Sin la llave no se ofrece. */
+export function puedePedirse(r: ReversoDeSemanaHttp | null, tengoLaLlave: boolean): boolean {
+  return !!r && tengoLaLlave && r.porPedir > 0;
+}
+
+/**
+ * Hay algo que firmar y no lo pedí yo.
+ *
+ * ⭐ Con `pedidaPor` en nulo **se deja intentar**: no se sabe quién pidió, y esconder el botón
+ * por las dudas dejaría la semana sin forma de deshacerse. El rechazo de la base se lee.
+ */
+export function puedeFirmarse(
+  r: ReversoDeSemanaHttp | null, tengoLaLlave: boolean, yo: string | null | undefined,
+): boolean {
+  if (!r || !tengoLaLlave || r.porAutorizar < 1) return false;
+  return !mismoUsuario(r.pedidaPor, yo);
+}
+
+/**
+ * Por qué no aparece el botón de firmar, cuando la razón le importa a quien mira.
+ *
+ * Devuelve `null` cuando no hay nada que explicar: o se puede firmar, o la persona ni siquiera
+ * tiene la llave y entonces el acto no es suyo y no se le menciona.
+ */
+export function porQueNoFirmo(
+  r: ReversoDeSemanaHttp | null, tengoLaLlave: boolean, yo: string | null | undefined,
+): string | null {
+  if (!r || !tengoLaLlave || r.porAutorizar < 1) return null;
+  if (mismoUsuario(r.pedidaPor, yo)) return 'Tú la pediste: la tiene que firmar otra persona.';
+  return null;
+}
+
+/**
+ * Qué dice la pantalla del reverso, en una frase, para cada estado.
+ *
+ * ⛔ `mixta` no se promedia ni se esconde: alguien revirtió un movimiento suelto en el libro, y
+ * decir «registrada» o «deshecha» sería falso en los dos sentidos.
+ */
+export function reversoEnUnaFrase(r: ReversoDeSemanaHttp | null): string {
+  if (!r) return '';
+  const mov = (n: number) => `${n} ${n === 1 ? 'movimiento' : 'movimientos'}`;
+  switch (r.estado) {
+    case 'sin_asentar':
+      return 'Esta semana todavía no está en el libro, así que no hay nada que deshacer.';
+    case 'revertida':
+      return `Ya se deshizo entera: ${mov(r.yaRevertidos)} por ${pesos(r.centavosRevertidos)} volvieron atrás.`;
+    case 'reversa_pedida':
+      return `${mov(r.porAutorizar)} por ${pesos(r.centavosPorRevertir)} esperan una segunda firma para volver atrás.`;
+    case 'mixta':
+      return `Esta semana está a medias: ${mov(r.yaRevertidos)} ya se deshicieron y ${mov(r.porPedir + r.porAutorizar)} siguen en el libro.`;
+    default:
+      return `${mov(r.porPedir)} por ${pesos(r.centavosPorRevertir)} están en el libro y se pueden deshacer.`;
+  }
 }
