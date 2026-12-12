@@ -2,8 +2,8 @@
  * `[PDV.R0]` La entrada de la central al libro de la caja: registrar un dispositivo y recibir un lote de sus eventos.
  *
  * Funciones que reciben la transacción (como `lotes-declarados.ts`): quien llama ya fijó el tenant
- * (`app.tenant_id`) y el rol de la app. El endpoint HTTP que las envuelve es R0b: entra con su clave propia
- * (`[PDV.26]`, `STORE_POS_*`) cuando `libs/contracts/src/authz/permissions.ts` no tenga cambios de otra sesión.
+ * (`app.tenant_id`) y el rol de la app. El endpoint HTTP que las envuelve es `pos-caja.controller.ts` (R0b), con sus
+ * dos llaves: `STORE_POS_CAJA_REGISTRAR` (dar de alta y de baja una caja) y `STORE_POS_LIBRO_SUBIR` (subir su libro).
  *
  * El protocolo (qué es un evento, su texto canónico, la marca de agua) vive en
  * `@megadulces/contracts/pos/protocolo-caja`, que comparte con la caja. Aquí sólo lo que pide la base:
@@ -17,7 +17,7 @@
  * Un rechazo NO se reintenta en silencio: la respuesta lo nombra y la caja lo conserva (ver `MotivoRechazoCaja`).
  */
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import {
   LARGOS_CAJA, LOTE_CAJA_MAX, problemasDelEvento, textoParaHuella,
@@ -66,6 +66,81 @@ export async function registrarDispositivo(trx: Knex.Transaction, r: RegistroDis
   }
   if (ya?.retired_at) throw new ConflictException('Esa caja está dada de baja: una caja nueva se registra con otro id.');
   return { nuevo: false };
+}
+
+/**
+ * `[PDV.R0b]` Da de baja una caja. La baja es definitiva (una caja nueva se registra con otro id) y no borra nada: lo que
+ * la caja hizo ANTES de la baja, aunque llegue después (se hizo sin red), sigue entrando al libro. Lo único que
+ * `app_runtime` puede cambiar de una caja son estas tres columnas, y el CHECK de la tabla exige las tres juntas.
+ */
+export async function darDeBajaDispositivo(
+  trx: Knex.Transaction,
+  b: { tenantId: string; deviceId: string; motivo: string; porQuien: string },
+): Promise<{ retired_at: string }> {
+  if (!UUID.test(b.deviceId)) throw new BadRequestException('El id de la caja no es un UUID.');
+  const motivo = exigirTexto(b.motivo, 'el motivo de la baja', 300);
+  const quien = exigirTexto(b.porQuien, 'quién da de baja', LARGOS_CAJA.usuario);
+  const r = await trx.raw(
+    `UPDATE commercial.pos_devices SET retired_at = now(), retired_by = ?, retired_reason = ?
+      WHERE tenant_id = ? AND id = ? AND retired_at IS NULL RETURNING retired_at`,
+    [quien, motivo, b.tenantId, b.deviceId],
+  );
+  if (r.rows.length) return { retired_at: new Date(r.rows[0].retired_at).toISOString() };
+  const ya = await trx('commercial.pos_devices').where({ tenant_id: b.tenantId, id: b.deviceId }).first('retired_at');
+  if (!ya) throw new NotFoundException('Esa caja no está registrada.');
+  throw new ConflictException('Esa caja ya estaba dada de baja.');
+}
+
+/** La sucursal de una caja registrada, o null. La usa el endpoint para verificar el alcance ANTES de tocar el libro. */
+export async function sucursalDeCaja(trx: Knex.Transaction, tenantId: string, deviceId: string): Promise<string | null> {
+  if (!UUID.test(deviceId)) throw new BadRequestException('El id de la caja no es un UUID.');
+  const f = await trx('commercial.pos_devices').where({ tenant_id: tenantId, id: deviceId }).first('warehouse_code');
+  return f ? String(f.warehouse_code).trim() : null;
+}
+
+export interface CajaDeSucursal {
+  device_id: string;
+  label: string;
+  registered_by: string;
+  registered_at: string;
+  retired_at: string | null;
+  retired_by: string | null;
+  retired_reason: string | null;
+  /** Eventos guardados de esa caja (todos, sin tope: es un conteo, no una lista). */
+  eventos: number;
+  /** El consecutivo más alto guardado; 0 si la caja nunca subió nada. */
+  max: number;
+  /** Cuándo pasó el último evento guardado (la hora de la caja), o null si nunca subió nada. */
+  ultimo_evento_at: string | null;
+  /** Cuándo llegó a la central el último evento, o null. Dice si la caja está subiendo, no sólo si vendió. */
+  ultima_llegada_at: string | null;
+}
+
+/**
+ * Las cajas de una sucursal, vivas y dadas de baja, con lo que llevan subido. La marca de agua y los huecos de cada una
+ * se leen con `estadoDeCaja` (por caja), no aquí: esta lista es para elegir, no para conciliar.
+ */
+export async function listarDispositivos(trx: Knex.Transaction, tenantId: string, warehouseCode: string): Promise<CajaDeSucursal[]> {
+  const suc = exigirTexto(warehouseCode, 'la sucursal', LARGOS_CAJA.sucursal);
+  const r = await trx.raw(
+    `SELECT d.id AS device_id, d.label, d.registered_by, d.registered_at, d.retired_at, d.retired_by, d.retired_reason,
+            COALESCE(e.n, 0)::bigint AS eventos, COALESCE(e.max, 0)::bigint AS max, e.ultimo AS ultimo_evento_at,
+            e.llegada AS ultima_llegada_at
+       FROM commercial.pos_devices d
+       LEFT JOIN LATERAL (
+         SELECT count(*) AS n, max(seq) AS max, max(occurred_at) AS ultimo, max(received_at) AS llegada
+           FROM commercial.pos_events ev WHERE ev.tenant_id = d.tenant_id AND ev.device_id = d.id) e ON true
+      WHERE d.tenant_id = ? AND d.warehouse_code = ?
+      ORDER BY d.retired_at IS NOT NULL, d.label, d.registered_at`,
+    [tenantId, suc],
+  );
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+  return r.rows.map((x: Record<string, unknown>) => ({
+    device_id: String(x.device_id), label: String(x.label), registered_by: String(x.registered_by),
+    registered_at: iso(x.registered_at) as string, retired_at: iso(x.retired_at),
+    retired_by: (x.retired_by as string) ?? null, retired_reason: (x.retired_reason as string) ?? null,
+    eventos: Number(x.eventos), max: Number(x.max), ultimo_evento_at: iso(x.ultimo_evento_at), ultima_llegada_at: iso(x.ultima_llegada_at),
+  }));
 }
 
 interface Guardado { event_id: string; seq: number; hash: string; prev_hash: string | null }

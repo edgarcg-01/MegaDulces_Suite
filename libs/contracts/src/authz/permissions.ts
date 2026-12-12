@@ -210,6 +210,14 @@ export enum Permission {
   STORE_POS_VOID_CAPTURAR = 'STORE_POS_VOID_CAPTURAR',
   STORE_POS_VOID_VER = 'STORE_POS_VOID_VER',
 
+  // Módulo: Tienda — la caja de mostrador local primero (`[PDV.R0b]`, ADR-135). Dos claves porque son dos oficios:
+  //  · CAJA_REGISTRAR — dar de alta una caja en una sucursal y darla de baja: ata un equipo a una sucursal y a una
+  //    numeración. La encargada, no la cajera.
+  //  · LIBRO_SUBIR — subir el libro de eventos de la caja y leer hasta dónde llegó. Lo hace la caja con la sesión de
+  //    quien esté en ella: los mismos papeles que hoy capturan el arqueo (STORE_ARQUEO_CAPTURAR).
+  STORE_POS_CAJA_REGISTRAR = 'STORE_POS_CAJA_REGISTRAR',
+  STORE_POS_LIBRO_SUBIR = 'STORE_POS_LIBRO_SUBIR',
+
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',
   COMMERCIAL_CUSTOMERS_GESTIONAR = 'COMMERCIAL_CUSTOMERS_GESTIONAR',
