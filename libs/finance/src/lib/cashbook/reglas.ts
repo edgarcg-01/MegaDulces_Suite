@@ -34,7 +34,7 @@ import {
 } from '@megadulces/contracts';
 import { atribuirDeposito, esVecinal } from '../caos/caos-deposito-grano';
 import { efectoDeTipo } from '../caos/caos-saldo';
-import { identidadDeCaos, identidadDeCobroKepler, identidadDeSemanaDeAhorro, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
+import { identidadDeCaos, identidadDeCobroKepler, identidadDeSemanaDeAhorro, identidadDeEnvioAlFondo, identidadDeEntregaDeAhorro, piezasQueEntranALaMaquina, type MovimientoCaos } from './identidad';
 
 /** Cambia cada vez que cambie QUÉ asiento produce un hecho. Va en cada asiento (B22). */
 export const REGLAS_VERSION = 'le2-2026-10-27.2';
@@ -257,6 +257,84 @@ export function semanaDeCajaDeAhorro(
   });
 }
 
+// ── `[CAH.1.1b]` · El envío semanal al fondo: el único paso con testigo bancario propio ───────
+
+/**
+ * **La empresa le manda al fondo lo que retuvo.** El descuento semanal no mueve efectivo: deja a
+ * `FONDO_CAJA_AHORRO` debiendo. Este asiento lo salda contra la cuenta de banco por la que el
+ * dinero sale de verdad.
+ *
+ * Medido en prod el 2026-12-12 sobre `STDR 2169`, la cuenta que la Suite ya liga a `1020100000`:
+ * **34 movimientos** en 2026, **todos de salida**, y cada concepto lleva el número de nómina
+ * («NOM 2 CAJA DE AHORRO RH», «N14 CAJA DE AHORRO RRHH»). En enero los cuatro suman **$238,340.70
+ * contra $238,340.70 descontados: diferencia exacta de $0.00**. Ése es el testigo de D5.
+ *
+ * ⛔ **Sin este asiento, `FONDO_CAJA_AHORRO` crece para siempre** y el cuadre de tres vías nunca
+ * cierra: el recibo dice qué se retuvo, el libro qué se le debe a cada quien, y este paso qué
+ * salió. Faltando el tercero, los otros dos no se pueden arbitrar.
+ *
+ * La cuenta de banco **viaja en el acto**, no es una constante del código (ley 5): quien registra
+ * el envío dice de cuál salió, y el estado de cuenta de ÉSA es el testigo.
+ */
+export function envioAlFondoDeCajaAhorro(
+  h: { semana: string; cuentaBanco: string; centavos: string | bigint; referencia?: string; version?: number },
+  ctx: Contexto,
+): Propuesta {
+  const m = positivo(h.centavos, 'envio_fondo_ahorro');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(h.semana)) {
+    throw new ReglaInvalida('cashbook_evento_invalido', `envio_fondo_ahorro: «${h.semana}» no es una fecha de semana (YYYY-MM-DD)`);
+  }
+  if (!h.cuentaBanco?.trim()) {
+    throw new ReglaInvalida('cashbook_evento_invalido', 'envio_fondo_ahorro: el envío no dice de qué cuenta de banco salió, y sin eso no tiene testigo');
+  }
+  const id = identidadDeEnvioAlFondo({ semana: h.semana, centavos: centavosATexto(m) });
+  return armar('envio_fondo_ahorro', ctx, [
+    { cuenta: CUENTA.fondoDeCajaAhorro(), monto: m },
+    { cuenta: CUENTA.banco(h.cuentaBanco), monto: -m },
+  ], {
+    ...id,
+    event_version: h.version ?? 1,
+    meta: { origen: 'banco', grano: `${h.semana}|${h.cuentaBanco}`, ...(h.referencia ? { folio: h.referencia } : {}) },
+  });
+}
+
+// ── `[CAH.1.1c]` · La entrega a quien se da de baja: SIN testigo nuestro, y se declara ────────
+
+/**
+ * **La persona deja de tener saldo en la caja.**
+ *
+ * ⛔⛔ Lo que este asiento **no** prueba: que el dinero le llegó. Medido el 2026-12-12, la entrega
+ * la hace **el fondo**, con dinero que ya salió de Mega Dulces por el envío semanal; no pasa por
+ * ninguna cuenta nuestra y **ningún estado de cuenta nuestro la atestigua**. Por eso este asiento
+ * registra el hecho contable —la custodia se vacía y el fondo deja de deberle— y quien lo muestre
+ * tiene que decir, con todas sus letras, que el pago lo confirma el fondo y no la Suite.
+ *
+ * El importe es **lo que el libro tiene asentado**, no lo que el recibo descontó en nueve años.
+ * Hoy el libro tiene 0 asientos de caja de ahorro: a quien lleva ocho años ahorrando, esto le
+ * entregaría cero — y decirlo es correcto, inventar la cifra del recibo no lo sería.
+ *
+ * ⛔ El préstamo **no se toca acá**. `PRESTAMO_AHORRO:` admite negativo y el acto que lo otorga
+ * (`[CAH.1.4]`) todavía no existe, así que el signo de una deuda viva **no está medido**. Quien
+ * decide la baja frena si esa cuenta tiene saldo; esta regla no adivina qué hacer con él.
+ */
+export function entregaDeCajaDeAhorro(
+  h: { empleado: string; nombre: string; fecha: string; centavos: string | bigint; version?: number },
+  ctx: Contexto,
+): Propuesta {
+  const m = positivo(h.centavos, 'entrega_caja_ahorro');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(h.fecha)) {
+    throw new ReglaInvalida('cashbook_evento_invalido', `entrega_caja_ahorro: «${h.fecha}» no es una fecha (YYYY-MM-DD)`);
+  }
+  const id = identidadDeEntregaDeAhorro({ empleado: h.empleado, fecha: h.fecha, centavos: centavosATexto(m) });
+  return armar('entrega_caja_ahorro', ctx, [
+    { cuenta: CUENTA.cajaDeAhorro(h.empleado, h.nombre), monto: -m },
+    { cuenta: CUENTA.fondoDeCajaAhorro(), monto: m },
+  ], {
+    ...id,
+    event_version: h.version ?? 1,
+    meta: { origen: 'baja', grano: `${h.empleado}|${h.fecha}` },
+  });
+}
 // ── E-02, E-07, E-08, E-13, E-14, E-15, E-17 · Lo que hace la máquina ─────────────────────────
 
 /** Qué dijo una PERSONA de un movimiento de la máquina. Sin esto, la contraparte es Suspenso. */
