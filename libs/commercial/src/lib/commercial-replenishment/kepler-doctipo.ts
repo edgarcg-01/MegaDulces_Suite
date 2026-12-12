@@ -80,6 +80,17 @@ export interface DoctipoSpec {
    * estado no es elegible y `estado_inicial` se rechaza.
    */
   estadosIniciales?: readonly string[];
+  /**
+   * `[PQ.134]` D1 (propuesta de Francisco, 2026-12-12): si el molde configurado está **muerto**
+   * —no existe, está cancelado (`c43='C'`) o no tiene renglones—, el sink copia el documento sano más
+   * reciente del mismo servidor y serie, elegido con el criterio con que se eligió el molde a mano:
+   * mismo `c27`, nacido en `c11`, a una sucursal (`c10` = `TI###`), abierto (`c43='N'`), con las
+   * columnas de `limpiar` vacías, con renglones y sin la marca de la Suite. Ver `kepler-molde-vivo.ts`.
+   *
+   * ⛔ Sólo en el traspaso. La compra no se midió para esto y se queda como estaba: su molde se usa
+   * tal cual, y si no existe o no tiene renglones el sink lo rechaza con su motivo de siempre.
+   */
+  moldeSustituto?: boolean;
 }
 
 export const DOCTIPOS: Readonly<Record<KeplerDoctipo, DoctipoSpec>> = Object.freeze({
@@ -125,6 +136,9 @@ export const DOCTIPOS: Readonly<Record<KeplerDoctipo, DoctipoSpec>> = Object.fre
     // estado que no sea `AUTORIZADO` se rechaza antes de abrir la conexión. Escribir un `c11`
     // inventado no falla —por eso es peligroso—, deja el documento fuera de todos los filtros.
     estadosIniciales: ['AUTORIZADO'],
+    // `[PQ.134]` Medido el 2026-12-12: el molde de la 08 (`1/0001597`) estaba cancelado y sin
+    // renglones, y 180 traspasos rebotaron en 19 días sin que nadie lo viera.
+    moldeSustituto: true,
   },
 });
 

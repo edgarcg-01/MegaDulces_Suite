@@ -10,6 +10,7 @@ import { reservarFolioKepler } from '@megadulces/platform-core';
 
 import { DOCTIPOS, coordenada } from './kepler-doctipo';
 import { MARCA_SUITE, plantillaDe, servidoresEncendidos, topeDiario, urlDeServidor } from './kepler-servidores';
+import { moldeVivo } from './kepler-molde-vivo';
 import { piezasEnteras } from './fraccion-caja';
 import { cajaFichaKepler, factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja } from './ficha-kepler';
 // `[PQ.112.7]` La FORMA del renglón (qué va en c9/c11/c12/c55/c56/c57/c58) vive aparte, para poder
@@ -230,7 +231,8 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
     // un `U-D-40` en `AUTORIZADO`. Clonar uno procesado arrastra quién surtió, checó y embarcó.
     const pl = plantillaDe(tipo, e.sucursal, process.env);
     if (!pl.ok) return { estado: 'rechazada', motivo: `${pl.motivo} (${coordenada(tipo)})` };
-    const tmpl = pl.valor;
+    /** El molde que dice el secreto. El que se clona es `tmpl`, ya comprobado vivo (`[PQ.134]`). */
+    const configurado = pl.valor;
 
     const c = await this.poolDe(srv.valor).connect();
     try {
@@ -519,6 +521,18 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         }
       }
 
+      // ⛔⛔ `[PQ.134]` El molde tiene que estar VIVO, y se comprueba antes de abrir la transacción.
+      // El 2026-12-12 el de la 08 (`1/0001597`) estaba cancelado y vacío: 180 traspasos rebotaron en
+      // 19 días con «no tiene renglones», que no decía por qué. En el traspaso, un molde muerto se
+      // reemplaza por el sano más reciente del servidor (D1, `kepler-molde-vivo.ts`); la compra no cambia.
+      const molde = await moldeVivo(c, tipo, e.sucursal, configurado);
+      if (!molde.ok) return { estado: 'rechazada', motivo: molde.motivo };
+      const tmpl = molde.valor;
+      if (tmpl.sustituye) {
+        this.logger.warn(`[PQ.134] ${e.folio_suite}: la plantilla ${coordenada(tipo)} ${e.sucursal}/${tmpl.serie}/${tmpl.sustituye.folio} `
+          + `${tmpl.sustituye.porque}; se copia ${tmpl.serie}/${tmpl.folio}. Elegir otra en ${d.envFolio}_${e.sucursal}`);
+      }
+
       await c.query('BEGIN');
 
       const h = await c.query(
@@ -725,7 +739,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
 
       await this.confirmar(c, !!ordenFolio);
 
-      this.logger.log(`Requisición ${e.folio_suite} → Kepler ${e.sucursal}/${folio} (${n} renglones)${ordenFolio ? ` + OC ${ordenFolio}` : ''}; contador ${reserva.valor.llave} ${reserva.valor.contadorAntes} → ${reserva.valor.contadorNuevo}${reserva.valor.contadorAtrasado ? ', VENÍA ATRASADO' : ''}`);
+      this.logger.log(`Requisición ${e.folio_suite} → Kepler ${e.sucursal}/${folio} (${n} renglones)${ordenFolio ? ` + OC ${ordenFolio}` : ''}${tmpl.sustituye ? `; molde ${tmpl.folio} en lugar de ${tmpl.sustituye.folio}` : ''}; contador ${reserva.valor.llave} ${reserva.valor.contadorAntes} → ${reserva.valor.contadorNuevo}${reserva.valor.contadorAtrasado ? ', VENÍA ATRASADO' : ''}`);
       return {
         estado: 'entregada', kepler: { sucursal: e.sucursal, folio, renglones: n }, lineas: resueltas,
         ...(ordenFolio ? { orden: { folio: ordenFolio } } : {}),
