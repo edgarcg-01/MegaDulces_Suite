@@ -19,7 +19,15 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { ComercialService, Customer, Store } from '../comercial.service';
-import type { FichaClienteMaestro, HallazgoEstadoCliente } from '@megadulces/contracts';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+import type {
+  CasillaAntesDelCambio,
+  CasillaPedida,
+  FichaClienteMaestro,
+  HallazgoCambioFicha,
+  HallazgoEstadoCliente,
+  ResultadoCambioFicha,
+} from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
 import { LogisticaService, Route } from '../../logistica/logistica.service';
 import { makeLazyLoad, makeDebouncedSearch } from '../../../shared/util';
@@ -90,6 +98,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
     TagModule,
     DialogModule,
     InputTextModule,
+    SucursalPipe,
 
     TextareaModule,
     InputNumberModule,
@@ -346,6 +355,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                         <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="createPortalAccess(c)" pTooltip="Crear acceso Portal B2B"><span class="p-button-icon p-button-icon-left pi pi-key" aria-hidden="true"></span></button>
                       }
                     }
+                    <button pButton size="small" severity="secondary" [text]="true" (click)="pedirCorregir(c)" pTooltip="Corregir ficha"><span class="p-button-icon pi pi-id-card"></span></button>
                     @if (c.estadoLibro === 'activo') {
                       <button pButton size="small" severity="secondary" [text]="true" (click)="pedirBaja(c)" pTooltip="Dar de baja"><span class="p-button-icon p-button-icon-left pi pi-ban" aria-hidden="true"></span></button>
                     } @else {
@@ -488,9 +498,164 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
           >{{ etiquetaConfirmar() }}</button>
         </ng-template>
       </p-dialog>
+
+      <!-- [ALC.7.2] Corregir la identidad de una ficha. Regla 8: se corrige en la misma pantalla. -->
+      <p-dialog
+        [(visible)]="corregirVisible"
+        [modal]="true"
+        [draggable]="false"
+        [style]="{ width: '40rem' }"
+        header="Corregir ficha"
+      >
+        @if (corregirFila(); as f) {
+          <div class="cu-fix">
+            <p class="cu-fix-quien"><b>{{ f.name }}</b> · clave {{ f.clave }}</p>
+
+            @if (corregirCargando()) {
+              <p class="cu-fix-nota">Cargando lo que dice cada sucursal…</p>
+            } @else if (corregirNoCargo()) {
+              <p class="cu-fix-nota es-bloqueo">{{ corregirNoCargo() }}</p>
+            } @else if (!casillas().length || !casillas()[0].sucursales.length) {
+              <p class="cu-fix-nota">Esta clave no está en ninguna sucursal, así que no hay ficha que corregir.</p>
+            } @else {
+              <p class="cu-fix-alcance">
+                Está en {{ sucursalesDeLaFicha() }}.
+                @if (casillasQueDiscrepan().length === 1) {
+                  <b>1 dato</b> dice cosas distintas según la sucursal: elige cuál queda.
+                } @else if (casillasQueDiscrepan().length) {
+                  <b>{{ casillasQueDiscrepan().length }} datos</b> dicen cosas distintas según la
+                  sucursal: elige cuál queda en cada uno.
+                }
+              </p>
+
+              <div class="cu-fix-campos">
+                @for (c of casillasOrdenadas(); track c.campo) {
+                  <div class="cu-fix-campo" [class.es-distinta]="c.divergente">
+                    <label class="cu-fix-label" [for]="'cu-f-' + c.campo">{{ c.rotulo }}</label>
+                    <input
+                      pInputText
+                      [id]="'cu-f-' + c.campo"
+                      [ngModel]="valorDe(c.campo)"
+                      (ngModelChange)="ponerValor(c.campo, $any($event))"
+                      [ngModelOptions]="{ standalone: true }"
+                      [disabled]="corrigiendo()"
+                      [attr.inputmode]="tecladoDe(c.campo)"
+                      [attr.autocomplete]="'off'"
+                    />
+                    @if (c.divergente) {
+                      <button
+                        pButton
+                        size="small"
+                        severity="secondary"
+                        [text]="true"
+                        type="button"
+                        (click)="verDesglose(c.campo)"
+                      >{{ desgloseAbierto().includes(c.campo) ? 'Ocultar' : queDicenLasDemas(c) }}</button>
+                      @if (desgloseAbierto().includes(c.campo)) {
+                        <ul class="cu-fix-desglose">
+                          @for (s of c.sucursales; track s.branch) {
+                            <li>
+                              <span>{{ s.branch | sucursal }}</span>
+                              <button
+                                type="button"
+                                class="cu-fix-elige"
+                                [class.es-elegido]="valorDe(c.campo) === (s.valor || '')"
+                                [attr.aria-pressed]="valorDe(c.campo) === (s.valor || '')"
+                                [attr.aria-label]="'Dejar lo que dice ' + (s.branch | sucursal) + ': ' + (s.valor || 'sin dato')"
+                                [disabled]="corrigiendo() || !s.valor"
+                                (click)="ponerValor(c.campo, s.valor || '')"
+                              >{{ s.valor || 'Sin dato' }}</button>
+                            </li>
+                          }
+                        </ul>
+                      }
+                    }
+                    @for (h of avisosDe(c.campo); track h.mensaje) {
+                      <p class="cu-fix-nota" [class.es-bloqueo]="h.gravedad === 'bloquea'">{{ h.mensaje }}</p>
+                    }
+                  </div>
+                }
+              </div>
+
+              <label class="cu-fix-label" for="cu-fix-motivo">Motivo</label>
+              <textarea
+                pTextarea
+                id="cu-fix-motivo"
+                rows="2"
+                [(ngModel)]="motivoFix"
+                (ngModelChange)="alTocarMotivo()"
+                [ngModelOptions]="{ standalone: true }"
+                [disabled]="corrigiendo()"
+                placeholder="Por qué, en una línea"
+              ></textarea>
+
+              @if (avisosSinCampo().length) {
+                <ul class="cu-baja-avisos">
+                  @for (a of avisosSinCampo(); track a.mensaje) {
+                    <li [class.es-bloqueo]="a.gravedad === 'bloquea'">{{ a.mensaje }}</li>
+                  }
+                </ul>
+              }
+
+              <p class="cu-fix-nota">
+                Esto deja anotada la corrección. En Kepler la ficha sigue diciendo lo de antes:
+                corrígela ahí también.
+              </p>
+            }
+          </div>
+        }
+        <ng-template #footer>
+          <button pButton severity="secondary" [text]="true" (click)="corregirVisible = false" [disabled]="corrigiendo()">Cancelar</button>
+          <button
+            pButton
+            [disabled]="corrigiendo() || corregirCargando() || !hayQueCorregir() || corregirBloqueado()"
+            (click)="confirmarCorreccion()"
+          >{{ etiquetaCorregir() }}</button>
+        </ng-template>
+      </p-dialog>
     `,
   styles: [`
     :host { display:block; }
+
+    /* [ALC.7.2] Corregir ficha. Lo que discrepa pesa mas; lo demas es neutro (regla 9). */
+    .cu-fix { display:flex; flex-direction:column; gap: var(--sp-3); }
+    .cu-fix-quien { margin:0; font-size: var(--fs-sm); color: var(--c-text-1); }
+    .cu-fix-alcance { margin:0; font-size: var(--fs-xs); color: var(--c-text-2); }
+    .cu-fix-nota { margin:0; font-size: var(--fs-xs); color: var(--c-text-3); }
+    .cu-fix-nota.es-bloqueo { color: var(--bad-fg); }
+    .cu-fix-campos { display:grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+    .cu-fix-campo { display:flex; flex-direction:column; gap: var(--sp-1); min-width:0; }
+    .cu-fix-campo input { width:100%; }
+    /* La casilla que discrepa se marca con un borde, no con color de fondo. */
+    .cu-fix-campo.es-distinta {
+      border-left: 2px solid var(--c-warn);
+      padding-left: var(--sp-2);
+      margin-left: calc(var(--sp-2) * -1);
+    }
+    .cu-fix-label { font-size: var(--fs-micro); color: var(--c-text-2); font-weight: var(--fw-medium); }
+    .cu-fix-desglose {
+      list-style:none; margin: var(--sp-1) 0 0; padding: var(--sp-2);
+      background: var(--c-surface-2); border-radius: var(--r-sm);
+      display:flex; flex-direction:column; gap: var(--sp-1);
+    }
+    .cu-fix-desglose li {
+      display:flex; justify-content:space-between; gap: var(--sp-2);
+      font-size: var(--fs-micro); color: var(--c-text-2);
+    }
+    /* Cada valor del desglose se elige: no hay voto, elige la persona. */
+    .cu-fix-elige {
+      background:none; border:1px solid transparent; border-radius: var(--r-sm);
+      padding: var(--sp-1) var(--sp-2); cursor:pointer; text-align:right;
+      color: var(--c-text-1); font: inherit; font-weight: var(--fw-medium);
+      min-height: 2rem;
+    }
+    .cu-fix-elige:hover:not(:disabled) { background: var(--overlay-hover); }
+    .cu-fix-elige:disabled { cursor:default; color: var(--c-text-3); font-weight: var(--fw-regular); }
+    .cu-fix-elige.es-elegido { border-color: var(--action); background: var(--overlay-selected); }
+    /* En telefono, una sola columna: nada se corta ni se desplaza (regla 11, M.4). */
+    @media (max-width: 40rem) {
+      .cu-fix-campos { grid-template-columns: 1fr; }
+    }
 
     .cu-head-actions { display:flex; gap:.5rem; align-items:center; }
 
@@ -1024,6 +1189,216 @@ export class ComercialCustomersComponent {
     if (this.bajaAvisos().length && !this.bajaBloqueada()) return baja ? 'Dar de baja de todos modos' : 'Reactivar de todos modos';
     return baja ? 'Dar de baja' : 'Reactivar';
   });
+
+  // ── [ALC.7.2] Corregir la identidad de una ficha ────────────────────────────────────────
+  // Lo que el sistema ya sabe no se pregunta (regla 7): las once casillas llegan llenas con lo que
+  // dice Kepler. Y no se muestran las nueve sucursales en columnas —el 81 % de las claves vive en
+  // las nueve, serían 99 celdas—: se deriva un valor y el desglose queda a un clic, sólo donde
+  // las sucursales discrepan (458 claves de 3,187, medido el 2026-12-12).
+
+  corregirVisible = false;
+  motivoFix = '';
+  readonly corregirFila = signal<FilaMaestro | null>(null);
+  readonly casillas = signal<CasillaAntesDelCambio[]>([]);
+  readonly valores = signal<Record<string, string>>({});
+  readonly corregirCargando = signal(false);
+  readonly corregirNoCargo = signal<string | null>(null);
+  readonly corrigiendo = signal(false);
+  readonly corregirAvisos = signal<HallazgoCambioFicha[]>([]);
+  readonly desgloseAbierto = signal<string[]>([]);
+
+  readonly casillasQueDiscrepan = computed(() => this.casillas().filter((c) => c.divergente));
+
+  /** Lo que discrepa primero: es el trabajo. El resto conserva el orden de la ficha. */
+  readonly casillasOrdenadas = computed(() => {
+    const cs = this.casillas();
+    return [...cs.filter((c) => c.divergente), ...cs.filter((c) => !c.divergente)];
+  });
+
+  /** Las sucursales donde vive la ficha, por nombre (ley 17), no por número. */
+  readonly sucursalesDeLaFicha = computed(() => {
+    const cs = this.casillas();
+    const n = cs[0]?.sucursales.length ?? 0;
+    if (!n) return 'ninguna sucursal';
+    if (n === 1) return warehouseName(cs[0].sucursales[0].branch);
+    return `${n} sucursales`;
+  });
+
+  readonly hayQueCorregir = computed(() => this.cambiosPedidos().length > 0);
+  readonly corregirBloqueado = computed(() => this.corregirAvisos().some((h) => h.gravedad === 'bloquea'));
+  readonly etiquetaCorregir = computed(() =>
+    this.corregirAvisos().length && !this.corregirBloqueado() ? 'Guardar de todos modos' : 'Guardar ficha');
+
+  valorDe(campo: string): string {
+    return this.valores()[campo] ?? '';
+  }
+
+  ponerValor(campo: string, v: string): void {
+    this.valores.update((m) => ({ ...m, [campo]: v ?? '' }));
+    // Un aviso viejo no juzga lo que se acaba de teclear.
+    if (this.corregirAvisos().length) this.corregirAvisos.set([]);
+  }
+
+  /**
+   * ⛔ Sin esto, pedir el motivo era un callejón: el aviso «escribe por qué» apagaba el botón y
+   * sólo se limpiaba al teclear en una de las once casillas, nunca al escribir el motivo que el
+   * propio aviso pedía. La única salida era cancelar y recapturar todo.
+   */
+  alTocarMotivo(): void {
+    if (this.corregirAvisos().length) this.corregirAvisos.set([]);
+  }
+
+  /** El hallazgo se pinta pegado a su casilla; sin eso hay que adivinar cuál de las once falló. */
+  avisosDe(campo: string): HallazgoCambioFicha[] {
+    return this.corregirAvisos().filter((h) => h.campo === campo);
+  }
+
+  /** Los que no son de una casilla (el motivo, un rechazo general) van al pie. */
+  readonly avisosSinCampo = computed(() => this.corregirAvisos().filter((h) => !h.campo));
+
+  /** El teclado correcto por casilla (regla 11). */
+  tecladoDe(campo: string): string {
+    if (campo === 'c7' || campo === 'c8' || campo === 'c9') return 'tel';
+    if (campo === 'c27') return 'numeric';
+    if (campo === 'c11') return 'email';
+    return 'text';
+  }
+
+  verDesglose(campo: string): void {
+    const a = this.desgloseAbierto();
+    this.desgloseAbierto.set(a.includes(campo) ? a.filter((x) => x !== campo) : [...a, campo]);
+  }
+
+  /** «3 sucursales dicen otra cosa» — el conteo, no la lista, que va en el desglose. */
+  queDicenLasDemas(c: CasillaAntesDelCambio): string {
+    const mayoria = this.mayoritario(c);
+    const otras = c.sucursales.filter((s) => (s.valor ?? '') !== mayoria).length;
+    return otras === 1 ? '1 sucursal dice otra cosa' : `${otras} sucursales dicen otra cosa`;
+  }
+
+  /**
+   * Lo que dice la mayoría de las sucursales. ⛔ **No se precarga en el campo**: elegir por
+   * votación es tirar una moneda al aire sobre la identidad de un cliente, y el servidor se
+   * niega a hacerlo a propósito. Sólo sirve para decir «lo dicen N de M» y ordenar el desglose.
+   */
+  private mayoritario(c: CasillaAntesDelCambio): string {
+    const cuenta = new Map<string, number>();
+    for (const s of c.sucursales) {
+      const v = s.valor ?? '';
+      cuenta.set(v, (cuenta.get(v) ?? 0) + 1);
+    }
+    let mejor = '';
+    let max = -1;
+    for (const [v, n] of cuenta) if (n > max) { max = n; mejor = v; }
+    return mejor;
+  }
+
+  /**
+   * Lo que la casilla dice hoy, cuando dice UNA sola cosa. Si las sucursales discrepan no hay
+   * valor de origen: nadie puede decir cuál de los dos es el bueno, así que el campo nace vacío
+   * y la persona elige. Es la diferencia entre proponer y decidir por ella.
+   */
+  private valorDeOrigen(c: CasillaAntesDelCambio): string {
+    return c.divergente ? '' : (c.sucursales[0]?.valor ?? '');
+  }
+
+  /**
+   * Lo que viaja: **sólo lo que la persona escribió o eligió**, y sólo si dice algo distinto de
+   * lo que la casilla ya decía. Un campo que quedó vacío no se manda: vaciarlo no es el acto, y
+   * mandar lo que nadie tocó asentaría una identidad que nadie eligió.
+   */
+  private cambiosPedidos(): CasillaPedida[] {
+    const v = this.valores();
+    return this.casillas()
+      .map((c) => ({ campo: c.campo, valor: (v[c.campo] ?? '').trim(), origen: this.valorDeOrigen(c) }))
+      .filter((x) => x.valor !== '' && x.valor !== x.origen)
+      .map(({ campo, valor }) => ({ campo, valor }));
+  }
+
+  pedirCorregir(c: FilaMaestro): void {
+    // Cerrar sin guardar no tira lo tecleado: al volver al MISMO cliente sigue ahí. Las casillas
+    // sí se releen de Kepler, porque entre una vuelta y otra la ficha pudo cambiar allá.
+    const mismaFicha = this.corregirFila()?.clave === c.clave;
+    this.corregirFila.set(c);
+    if (!mismaFicha) {
+      this.motivoFix = '';
+      this.valores.set({});
+    }
+    this.casillas.set([]);
+    this.corregirAvisos.set([]);
+    this.desgloseAbierto.set([]);
+    this.corregirNoCargo.set(null);
+    this.corregirCargando.set(true);
+    this.corregirVisible = true;
+    this.api.casillasDeFicha(c.clave).subscribe({
+      next: (cs) => {
+        this.casillas.set(cs);
+        const previo = mismaFicha ? this.valores() : {};
+        const m: Record<string, string> = {};
+        for (const x of cs) m[x.campo] = previo[x.campo] ?? this.valorDeOrigen(x);
+        this.valores.set(m);
+        // La casilla que discrepa abre su desglose sola: es lo que hay que leer para elegir.
+        this.desgloseAbierto.set(cs.filter((x) => x.divergente).map((x) => x.campo));
+        this.corregirCargando.set(false);
+      },
+      error: (e) => {
+        this.corregirCargando.set(false);
+        this.corregirNoCargo.set(motivoHttp(e, 'No se pudo cargar la ficha. Reintenta.'));
+      },
+    });
+  }
+
+  confirmarCorreccion(): void {
+    const f = this.corregirFila();
+    const cambios = this.cambiosPedidos();
+    if (!f || !cambios.length || this.corrigiendo()) return;
+    if (this.motivoFix.trim().length < 3) {
+      this.corregirAvisos.set([{ campo: '', gravedad: 'bloquea', mensaje: 'Escribe por qué se corrige la ficha.' }]);
+      return;
+    }
+    // El segundo clic reconoce los avisos que el primero trajo.
+    const confirmar = this.corregirAvisos().length > 0;
+    this.corrigiendo.set(true);
+    this.api.corregirFicha(f.clave, cambios, this.motivoFix.trim(), confirmar).subscribe({
+      next: (r) => {
+        this.corrigiendo.set(false);
+        if (r.resultado === 'rechazado') {
+          this.corregirAvisos.set(r.hallazgos);
+          return;
+        }
+        this.corregirVisible = false;
+        this.toast.add({
+          severity: 'success',
+          summary: 'Ficha corregida',
+          detail: this.loQueQuedo(r),
+          life: 6000,
+        });
+        this.listRes.reload();
+      },
+      error: (e) => {
+        this.corrigiendo.set(false);
+        this.toast.add({
+          severity: 'error',
+          summary: 'No se guardó la ficha',
+          detail: motivoHttp(e, 'Reintenta.'),
+        });
+      },
+    });
+  }
+
+  /** Qué quedó, en palabras: cuántas casillas y en cuántas sucursales. */
+  private loQueQuedo(r: ResultadoCambioFicha): string {
+    if (!r.resultados.length) return 'La ficha ya decía eso en todas sus sucursales.';
+    const casillas = new Set(r.resultados.map((x) => x.campo)).size;
+    const sucursales = new Set(r.resultados.map((x) => x.branch)).size;
+    const c = casillas === 1 ? '1 dato' : `${casillas} datos`;
+    const s = sucursales === 1 ? '1 sucursal' : `${sucursales} sucursales`;
+    // ⛔ «Quedó anotado», no «quedó corregido»: toda fila nace pendiente mientras Kepler no
+    // acepte la escritura, y decir lo segundo sería pintar de verde algo que no pasó.
+    return r.kepler_pendiente
+      ? `${c} en ${s}, anotados. En Kepler corrígela también.`
+      : `${c} en ${s}, corregidos.`;
+  }
 
   pedirBaja(c: FilaMaestro): void {
     this.abrirCambioEstado(c, 'baja');

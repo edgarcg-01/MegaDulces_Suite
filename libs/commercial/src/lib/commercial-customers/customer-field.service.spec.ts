@@ -154,3 +154,46 @@ describe('[ALC.7.2] corregir una ficha', () => {
     expect(antes).toHaveLength(11);
   });
 });
+
+describe('[ALC.7.2] la ficha de la Suite no queda con otra verdad', () => {
+  function conEspejo(ligaCliente: string | null) {
+    const e: Estado = { enKepler: EN_DOS_BASES, insertados: [], candados: [], ligaCliente };
+    const espejo: { sql: string; v: unknown[] }[] = [];
+    const base = baseFingida(e);
+    const raw = base.raw;
+    base.raw = (sql: string, v?: unknown[]) => {
+      if (sql.includes('UPDATE commercial.customers')) { espejo.push({ sql, v: v ?? [] }); return Promise.resolve({ rows: [] }); }
+      return raw(sql, v);
+    };
+    const tk = { run: (fn: (trx: unknown) => unknown) => fn(base) } as any;
+    const ctx = { get: () => ({ userId: 'u-1', tenantId: 't-1' }) } as any;
+    return { svc: new CustomerFieldService(tk, ctx), espejo, e };
+  }
+
+  it('⭐ corregir el nombre lo deja igual en la ficha de la Suite', async () => {
+    const { svc, espejo } = conEspejo('cust-9');
+    await svc.corregir({ erp_customer_code: 'C00123', motivo: MOTIVO, cambios: [{ campo: 'c3', valor: 'LA ESQUINA SA DE CV' }] });
+    expect(espejo).toHaveLength(1);
+    expect(espejo[0].sql).toContain('name = $2');
+    expect(espejo[0].v).toEqual(['cust-9', 'LA ESQUINA SA DE CV']);
+  });
+
+  it('una clave SIN fila en la Suite no intenta actualizar nada', async () => {
+    const { svc, espejo } = conEspejo(null);
+    await svc.corregir({ erp_customer_code: 'C00123', motivo: MOTIVO, cambios: [{ campo: 'c3', valor: 'OTRO' }] });
+    expect(espejo).toHaveLength(0);
+  });
+
+  it('una casilla sin equivalente en la Suite no la toca', async () => {
+    const { svc, espejo } = conEspejo('cust-9');
+    // La colonia (c5) no tiene columna espejo.
+    await svc.corregir({ erp_customer_code: 'C00123', motivo: MOTIVO, cambios: [{ campo: 'c5', valor: 'SAN JOSE' }] });
+    expect(espejo).toHaveLength(0);
+  });
+
+  it('vaciar una casilla deja null en la Suite, no cadena vacía', async () => {
+    const { svc, espejo } = conEspejo('cust-9');
+    await svc.corregir({ erp_customer_code: 'C00123', motivo: MOTIVO, cambios: [{ campo: 'c7', valor: '' }] });
+    expect(espejo[0].v).toEqual(['cust-9', null]);
+  });
+});

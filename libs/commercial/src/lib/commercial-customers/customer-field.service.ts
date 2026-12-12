@@ -47,6 +47,15 @@ interface TrxFicha {
 const PERMITIDAS: ReadonlySet<string> = new Set(Object.keys(ROTULO_CASILLA));
 const CASILLAS = Object.keys(ROTULO_CASILLA) as CasillaFichaCliente[];
 
+/**
+ * Qué columna de `commercial.customers` dice lo mismo que cada casilla. Sin esto quedarían **dos
+ * verdades** para el nombre de un cliente: la de Kepler y la de la Suite. Las casillas que no
+ * aparecen aquí no tienen equivalente en la ficha de la Suite.
+ */
+const ESPEJO_EN_LA_SUITE: Readonly<Partial<Record<CasillaFichaCliente, string>>> = Object.freeze({
+  c3: 'name', c7: 'phone', c10: 'rfc', c11: 'email',
+});
+
 @Injectable()
 export class CustomerFieldService {
   constructor(
@@ -148,6 +157,8 @@ export class CustomerFieldService {
         })),
       ).returning('id');
 
+      await this.espejoEnLaSuite(trx, customerId, limpios);
+
       return {
         resultado: 'asentado',
         request_id: requestId,
@@ -158,6 +169,28 @@ export class CustomerFieldService {
         kepler_pendiente: true,
       };
     });
+  }
+
+  /**
+   * Deja la ficha de la Suite diciendo lo mismo que Kepler. Sin esto, corregir el nombre dejaría
+   * **dos verdades**: la del maestro y la de `commercial.customers`, que es la que lee media app.
+   * Sólo toca las claves que tienen fila (1,542 de 3,176) y sólo las casillas que tienen espejo.
+   */
+  private async espejoEnLaSuite(
+    trx: TrxFicha,
+    customerId: string | null,
+    limpios: readonly { campo: CasillaFichaCliente; valor: string }[],
+  ): Promise<void> {
+    if (!customerId) return;
+    const tocadas = limpios.filter((c) => ESPEJO_EN_LA_SUITE[c.campo]);
+    if (!tocadas.length) return;
+    // Concatenado y no interpolado a propósito: el `$` del placeholder de Postgres dentro de un
+    // template literal se pierde con facilidad, y ya costó un `SET name = 2` que no es SQL válido.
+    const sets = tocadas.map((c, i) => ESPEJO_EN_LA_SUITE[c.campo] + ' = $' + (i + 2)).join(', ');
+    await trx.raw(
+      `UPDATE commercial.customers SET ${sets}, updated_at = now() WHERE id = $1`,
+      [customerId, ...tocadas.map((c) => (c.valor === '' ? null : c.valor))],
+    );
   }
 
   /** Lo que cada base dice hoy de esta clave. Sale del ODS, que es la única fuente (ley 1). */

@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 // [VP.2.1] La forma de la procedencia la define el contrato, no cada consumidor.
-import type { Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
+import type { CasillaAntesDelCambio, CasillaPedida, ResultadoCambioFicha, Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
 import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
 import type { BusquedaMaestro, ResultadoCambioEstadoCliente } from '@megadulces/contracts';
@@ -1100,6 +1100,19 @@ export class ComercialService {
     return this.http.post<ResultadoCambioEstadoCliente>(
       `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/deactivate`,
       { motivo, confirmar_avisos: confirmarAvisos },
+    );
+  }
+  /** `[ALC.7.2]` Qué dice cada casilla de identidad EN CADA SUCURSAL, antes de corregir. */
+  casillasDeFicha(clave: string) {
+    return this.http.get<CasillaAntesDelCambio[]>(
+      `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/fields`,
+    );
+  }
+  /** `[ALC.7.2]` Corregir la identidad de una ficha. Deja todas las sucursales diciendo lo mismo. */
+  corregirFicha(clave: string, cambios: CasillaPedida[], motivo: string, confirmarAvisos = false) {
+    return this.http.post<ResultadoCambioFicha>(
+      `${this.base}/customers/by-erp/${encodeURIComponent(clave)}/fields`,
+      { cambios, motivo, confirmar_avisos: confirmarAvisos },
     );
   }
   /** `[ALC.7.13]` Revertir una baja. No se corrige el evento: se asienta otro. */
