@@ -323,3 +323,202 @@ describe('[CAH.1.2] CajaDeAhorroService — la semana antes y después del libro
     });
   });
 });
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// `[CAH.1.3]` — deshacer una semana asentada.
+//
+// ⛔ Acá NO se prueba que el reverso cuadre: eso lo hace `cashbook._espejo` dentro de Postgres y
+// se ejerce contra base real en el CI. Lo que se prueba es lo que ESTE servicio decide: qué
+// manda, con qué llave, a quién deja firmar y qué cuenta. ⭐ Y se prueba expresamente que **no
+// manda los importes contrarios**: si algún día alguien "ayuda" calculándolos acá, esto da rojo.
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+
+interface AsientoDelDoble {
+  id: string; empleado?: string; concepto?: string; nombre?: string; centavos?: string;
+  yaRevertido?: boolean; solicitudViva?: string | null; motivo?: string | null;
+  pedidaPor?: string | null; intentosMuertos?: number;
+}
+
+function dobleDelReverso(asientos: AsientoDelDoble[] = [], opciones: { fallaAlFirmar?: string } = {}) {
+  const llamadas: LlamadaSql[] = [];
+  const firmadas: string[] = [];
+  const fila = (a: AsientoDelDoble) => ({
+    id: a.id, empleado: a.empleado ?? '001', concepto: a.concepto ?? '056',
+    nombre: a.nombre ?? 'QUIEN SEA', centavos: a.centavos ?? '50000',
+    ya_revertido: a.yaRevertido === true,
+    solicitud_viva: a.solicitudViva ?? null,
+    motivo: a.motivo ?? null,
+    pedida_por: a.pedidaPor ?? null,
+    intentos_muertos: a.intentosMuertos ?? 0,
+  });
+  const trx = {
+    raw(sql: string, bind: unknown[] = []) {
+      llamadas.push({ sql, bind });
+      if (sql.includes('AS intentos_muertos')) return Promise.resolve({ rows: asientos.map(fila) });
+      if (sql.includes('AS n') && sql.includes('muertas')) {
+        return Promise.resolve({ rows: asientos.map((a) => ({ id: a.id, n: a.intentosMuertos ?? 0 })) });
+      }
+      if (sql.includes('cashbook.create_request')) return Promise.resolve({ rows: [{ id: 'req' }] });
+      if (sql.includes('JOIN cashbook.entries e ON e.id')) {
+        return Promise.resolve({ rows: asientos.filter((a) => a.solicitudViva).map((a) => ({ id: a.solicitudViva })) });
+      }
+      if (sql.includes('cashbook.authorize_request')) {
+        if (opciones.fallaAlFirmar) return Promise.reject(new Error(opciones.fallaAlFirmar));
+        firmadas.push(String(bind[0]));
+        return Promise.resolve({ rows: [{}] });
+      }
+      throw new Error('consulta no prevista por el doble del reverso: ' + sql);
+    },
+  };
+  const svc = new CajaDeAhorroService(
+    { run: (_c: unknown, f: () => unknown) => f(), requireTenantId: () => undefined } as never,
+    { run: (f: (t: unknown) => unknown) => f(trx) } as never,
+  );
+  const de = (aguja: string) => llamadas.filter((l) => l.sql.includes(aguja));
+  return { svc, llamadas, firmadas, de };
+}
+
+const YO = '11111111-1111-1111-1111-111111111111';
+const SABADO = '2026-06-13';
+
+describe('[CAH.1.3] deshacer una semana asentada', () => {
+  describe('ver en qué estado está el reverso', () => {
+    it('todos los asientos vivos: la semana está asentada y todo se puede pedir', async () => {
+      const { svc } = dobleDelReverso([{ id: 'e1' }, { id: 'e2', centavos: '25000' }]);
+      const r = await svc.verReverso(SABADO);
+      expect(r.estado).toBe('asentada');
+      expect(r.porPedir).toBe(2);
+      expect(r.centavosPorRevertir).toBe('75000');
+      expect(r.centavosRevertidos).toBe('0');
+    });
+
+    it('⛔ uno revertido y otro no es A MEDIAS, y el dinero se parte en los dos lados', async () => {
+      const { svc } = dobleDelReverso([{ id: 'e1', yaRevertido: true }, { id: 'e2' }]);
+      const r = await svc.verReverso(SABADO);
+      expect(r.estado).toBe('mixta');
+      expect(r.centavosRevertidos).toBe('50000');
+      expect(r.centavosPorRevertir).toBe('50000');
+    });
+
+    it('dice QUIÉN pidió la reversa: sin ese dato la pantalla ofrecería una firma que siempre falla', async () => {
+      const { svc } = dobleDelReverso([{ id: 'e1', solicitudViva: 'r1', motivo: 'semana equivocada', pedidaPor: 'tesoreria' }]);
+      const r = await svc.verReverso(SABADO);
+      expect(r.estado).toBe('reversa_pedida');
+      expect(r.motivo).toBe('semana equivocada');
+      expect(r.pedidaPor).toBe('tesoreria');
+    });
+
+    it('no lee asientos que SON reversas: pediría la reversa de una reversa', async () => {
+      const { svc, de } = dobleDelReverso([{ id: 'e1' }]);
+      await svc.verReverso(SABADO);
+      expect(de('AS intentos_muertos')[0].sql).toContain('e.reverses_entry_id IS NULL');
+    });
+  });
+
+  describe('pedir la reversa', () => {
+    it('sin motivo no se pide: la base lo rechazaría igual', async () => {
+      const { svc, llamadas } = dobleDelReverso([{ id: 'e1' }]);
+      await expect(svc.pedirReversaDeSemana(SABADO, '   ', { id: YO }))
+        .rejects.toMatchObject({ response: { codigo: 'reversa_sin_motivo' } });
+      expect(llamadas).toHaveLength(0);
+    });
+
+    it('sin usuario identificado no se pide nada', async () => {
+      const { svc, llamadas } = dobleDelReverso([{ id: 'e1' }]);
+      await expect(svc.pedirReversaDeSemana(SABADO, 'un motivo', { id: undefined }))
+        .rejects.toMatchObject({ response: { codigo: 'sin_usuario' } });
+      expect(llamadas).toHaveLength(0);
+    });
+
+    it('una semana que nunca se asentó no tiene nada que deshacer', async () => {
+      const { svc, de } = dobleDelReverso([]);
+      await expect(svc.pedirReversaDeSemana(SABADO, 'un motivo', { id: YO }))
+        .rejects.toMatchObject({ response: { codigo: 'semana_sin_asentar' } });
+      expect(de('create_request')).toHaveLength(0);
+    });
+
+    it('⭐ NO manda los importes contrarios: las líneas van vacías porque las arma el libro', async () => {
+      const { svc, de } = dobleDelReverso([{ id: 'e1', centavos: '50000' }]);
+      await svc.pedirReversaDeSemana(SABADO, 'semana equivocada', { id: YO });
+      const p = JSON.parse(String(de('create_request')[0].bind[0]));
+      expect(p.lines).toEqual([]);
+      expect(p.reverses_entry_id).toBe('e1');
+      expect(p.reason).toBe('semana equivocada');
+      expect(p.actor).toEqual({ kind: 'persona', user_id: YO });
+      expect(JSON.stringify(p)).not.toContain('50000');
+      expect(JSON.stringify(p)).not.toContain('-50000');
+    });
+
+    it('la llave es la MISMA en dos pedidos seguidos: no se crean dos solicitudes', async () => {
+      const uno = dobleDelReverso([{ id: 'e1' }]);
+      await uno.svc.pedirReversaDeSemana(SABADO, 'mismo motivo', { id: YO });
+      const otro = dobleDelReverso([{ id: 'e1' }]);
+      await otro.svc.pedirReversaDeSemana(SABADO, 'mismo motivo', { id: YO });
+      const a = JSON.parse(String(uno.de('create_request')[0].bind[0])).request_id;
+      const b = JSON.parse(String(otro.de('create_request')[0].bind[0])).request_id;
+      expect(a).toBe(b);
+    });
+
+    it('⛔ con un intento MUERTO la llave cambia: una solicitud vencida no bloquea el asiento', async () => {
+      const vivo = dobleDelReverso([{ id: 'e1', intentosMuertos: 0 }]);
+      await vivo.svc.pedirReversaDeSemana(SABADO, 'mismo motivo', { id: YO });
+      const muerto = dobleDelReverso([{ id: 'e1', intentosMuertos: 1 }]);
+      await muerto.svc.pedirReversaDeSemana(SABADO, 'mismo motivo', { id: YO });
+      const a = JSON.parse(String(vivo.de('create_request')[0].bind[0])).request_id;
+      const b = JSON.parse(String(muerto.de('create_request')[0].bind[0])).request_id;
+      expect(a).not.toBe(b);
+    });
+
+    it('cuenta lo nuevo contra lo que ya estaba: un contador que no puede dar cero no mide', async () => {
+      const { svc } = dobleDelReverso([{ id: 'e1' }, { id: 'e2', solicitudViva: 'r2' }]);
+      const r = await svc.pedirReversaDeSemana(SABADO, 'un motivo', { id: YO });
+      expect(r).toMatchObject({ semana: SABADO, pedidas: 1, yaEstaban: 1, autorizadas: 0 });
+    });
+
+    it('no vuelve a pedir lo que ya está revertido', async () => {
+      const { svc, de } = dobleDelReverso([{ id: 'e1', yaRevertido: true }, { id: 'e2' }]);
+      await svc.pedirReversaDeSemana(SABADO, 'un motivo', { id: YO });
+      const pedidos = de('create_request').map((l) => JSON.parse(String(l.bind[0])).reverses_entry_id);
+      expect(pedidos).toEqual(['e2']);
+    });
+  });
+
+  describe('firmar la reversa', () => {
+    it('sin solicitudes esperando no hay nada que firmar', async () => {
+      const { svc, de } = dobleDelReverso([{ id: 'e1' }]);
+      await expect(svc.autorizarReversaDeSemana(SABADO, { id: YO }))
+        .rejects.toMatchObject({ response: { codigo: 'sin_reversa_pedida' } });
+      expect(de('authorize_request')).toHaveLength(0);
+    });
+
+    it('firma todas las pedidas de la semana, una por asiento', async () => {
+      const { svc, firmadas } = dobleDelReverso([
+        { id: 'e1', solicitudViva: 'r1' }, { id: 'e2', solicitudViva: 'r2' },
+      ]);
+      const r = await svc.autorizarReversaDeSemana(SABADO, { id: YO });
+      expect(firmadas).toEqual(['r1', 'r2']);
+      expect(r.autorizadas).toBe(2);
+    });
+
+    it('⛔ si firma quien pidió, la base lo rechaza y NO se firma ninguna', async () => {
+      const { svc, firmadas } = dobleDelReverso(
+        [{ id: 'e1', solicitudViva: 'r1' }, { id: 'e2', solicitudViva: 'r2' }],
+        { fallaAlFirmar: 'cashbook_autoriza_quien_registra: quien registró no autoriza lo suyo' },
+      );
+      await expect(svc.autorizarReversaDeSemana(SABADO, { id: YO }))
+        .rejects.toMatchObject({ response: { codigo: 'autoriza_quien_registra' } });
+      expect(firmadas).toEqual([]);
+    });
+
+    it('un error distinto de la base NO se disfraza de «firmó quien pidió»', async () => {
+      const { svc } = dobleDelReverso([{ id: 'e1', solicitudViva: 'r1' }], { fallaAlFirmar: 'cashbook_solicitud_vencida: 2026-06-01' });
+      await expect(svc.autorizarReversaDeSemana(SABADO, { id: YO })).rejects.toThrow(/cashbook_solicitud_vencida/);
+    });
+
+    it('sin usuario identificado no se firma nada', async () => {
+      const { svc, llamadas } = dobleDelReverso([{ id: 'e1', solicitudViva: 'r1' }]);
+      await expect(svc.autorizarReversaDeSemana(SABADO, {})).rejects.toMatchObject({ response: { codigo: 'sin_usuario' } });
+      expect(llamadas).toHaveLength(0);
+    });
+  });
+});

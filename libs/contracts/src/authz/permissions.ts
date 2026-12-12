@@ -165,8 +165,16 @@ export enum Permission {
   // la semana; medido en prod ese día: 2 personas vivas, y ya tiene las tres claves del libro.
   // ⚠️ Deuda con nombre, declarada y no tapada: todavía NO existe el acto que revierte una semana
   // asentada (`[CAH.1.3]`). Hasta que exista, deshacer exige un reverso a mano en el libro.
+  // ⭐ `REVERTIR` y `AUTORIZAR_REVERSA` son el acto que deshace una semana (`[CAH.1.3]`), y van
+  // partidas porque **la base exige que sean dos PERSONAS distintas**, no dos permisos:
+  // `cashbook.authorize_request` falla con `cashbook_autoriza_quien_registra` (B10, B43) si quien
+  // firma es quien pidió. Darle las dos a una sola persona no la deja revertir sola: la deja sin
+  // poder terminar. ⛔ No se reusan `FINANCE_CAJA_GESTIONAR`/`FINANCE_CAJA_AUTORIZAR`: ésas son
+  // del cajón de efectivo, y quien revierte una semana de ahorro no tiene por qué tocarlo.
   HR_CAJA_AHORRO_VER = 'HR_CAJA_AHORRO_VER',
   HR_CAJA_AHORRO_ASENTAR = 'HR_CAJA_AHORRO_ASENTAR',
+  HR_CAJA_AHORRO_REVERTIR = 'HR_CAJA_AHORRO_REVERTIR',
+  HR_CAJA_AHORRO_AUTORIZAR_REVERSA = 'HR_CAJA_AHORRO_AUTORIZAR_REVERSA',
 
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume

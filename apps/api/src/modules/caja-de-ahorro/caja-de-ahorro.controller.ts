@@ -7,11 +7,20 @@
  *
  * ⭐ `VER` existe antes que la pantalla y no es un lujo: es lo que permite recorrer la cifra
  * hasta su documento (ley 12) y lo que una persona mira ANTES de que el libro escriba.
+ *
+ * `[CAH.1.3]` agrega el acto que **deshace** una semana, en dos pasos y con dos llaves, porque
+ * la base obliga a que lo firmen **dos personas distintas** (`cashbook_autoriza_quien_registra`,
+ * B10/B43). Pedir no revierte nada; revertir es la firma. Leer en qué estado está el reverso usa
+ * la misma llave `VER`: mirar nunca cuesta un permiso aparte.
  */
-import { Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
+import type { ResultadoDeReversoHttp, ReversoDeSemanaHttp } from '@megadulces/contracts';
 import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
+
+/** Lo mínimo que hace falta del usuario: su uuid. Lo demás no se mira. */
+interface PeticionConUsuario { user?: { id?: string; sub?: string; userId?: string } }
 
 @ApiTags('rh-caja-de-ahorro')
 @ApiBearerAuth()
@@ -48,5 +57,41 @@ export class CajaDeAhorroController {
   })
   asentarSemana(@Param('sabado') sabado: string): Promise<ResultadoDeSemana> {
     return this.svc.asentarSemana(sabado);
+  }
+
+  @Get('semana/:sabado/reverso')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.3] En qué estado está el reverso de la semana: qué se puede deshacer, qué espera firma ' +
+      'y qué ya se deshizo. NO escribe. Dice también QUIÉN pidió la reversa, porque esa persona no puede firmarla.',
+  })
+  verReverso(@Param('sabado') sabado: string): Promise<ReversoDeSemanaHttp> {
+    return this.svc.verReverso(sabado);
+  }
+
+  @Post('semana/:sabado/reversa')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_REVERTIR)
+  @ApiOperation({
+    summary: '[CAH.1.3] PIDE deshacer la semana: deja una solicitud por asiento y NO revierte nada. ' +
+      'Exige motivo. Pedirlo dos veces no crea dos solicitudes.',
+  })
+  pedirReversa(@Param('sabado') sabado: string, @Body() body: { motivo?: string }, @Req() req: PeticionConUsuario): Promise<ResultadoDeReversoHttp> {
+    return this.svc.pedirReversaDeSemana(sabado, body?.motivo ?? '', this.usuario(req));
+  }
+
+  @Post('semana/:sabado/reversa/autorizar')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_AUTORIZAR_REVERSA)
+  @ApiOperation({
+    summary: '[CAH.1.3] FIRMA las reversas pedidas: acá sí se escribe el asiento contrario. ' +
+      'La base rechaza que firme quien pidió, y entonces no se firma ninguna.',
+  })
+  autorizarReversa(@Param('sabado') sabado: string, @Req() req: PeticionConUsuario): Promise<ResultadoDeReversoHttp> {
+    return this.svc.autorizarReversaDeSemana(sabado, this.usuario(req));
+  }
+
+  /** El uuid de quien pide o firma. El servicio decide si alcanza; acá sólo se lee. */
+  private usuario(req: PeticionConUsuario): { id?: string } {
+    const u = req?.user ?? {};
+    return { id: u.id ?? u.sub ?? u.userId };
   }
 }
