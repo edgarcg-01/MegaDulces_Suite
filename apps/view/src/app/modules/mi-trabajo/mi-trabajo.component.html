@@ -126,8 +126,15 @@
   @if (seguimientoMio(); as m) {
     <a class="mt-conteo" routerLink="/almacen/inventory/seguimiento">
       <i class="pi pi-search" aria-hidden="true"></i>
-      <span class="mt-conteo-txt">Tienes <b>{{ m.productos }}</b> {{ m.productos === 1 ? 'producto' : 'productos' }} por buscar del inventario {{ m.folio }} · vence el {{ m.vence }}</span>
-      <span class="mt-conteo-btn">Buscar</span>
+      <!-- [ICR.SEG.10] Lo por recontar y lo por buscar se cuentan aparte: decía «por buscar» de toda la lista. -->
+      <span class="mt-conteo-txt">Tienes
+        @if (m.recontar && m.buscar) {
+          <b>{{ m.recontar }}</b> por recontar y <b>{{ m.buscar }}</b> por buscar
+        } @else {
+          <b>{{ m.productos }}</b> {{ m.productos === 1 ? 'producto' : 'productos' }} por {{ m.buscar ? 'buscar' : 'recontar' }}
+        }
+        del inventario {{ m.folio }} · vence el {{ m.vence }}</span>
+      <span class="mt-conteo-btn">{{ m.boton }}</span>
     </a>
   }
 

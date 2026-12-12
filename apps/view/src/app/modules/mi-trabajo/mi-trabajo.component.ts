@@ -52,6 +52,7 @@ import { LoadStateComponent } from '../../shared/components/load-state/load-stat
 import { HlmBadgeDirective } from '../../shared/components/ui/badge/hlm-badge.directive';
 import { PeriodoStripComponent } from './periodo-strip.component';
 import { destinoDelInventario as destinoDe } from './destino-del-inventario';
+import { resumenDelSeguimiento, type ResumenDelSeguimiento } from './tarjeta-del-seguimiento';
 
 /**
  * `[SN.3]` `[SN.8]` `[SN.9]` `[SN.11]` — "Mi trabajo": la landing de la plataforma web (`/projects`).
@@ -258,10 +259,11 @@ export class MiTrabajoComponent {
   readonly folioDeRecuento = signal<{ id: string; folio: string; recuenta: boolean } | null>(null);
   /**
    * ⭐ `[ICR.SEG.4]` Los productos que Prevención le designó a la persona en el seguimiento de un inventario: el aviso la
-   * lleva a «Buscar y recontar». Se pregunta a TODOS (quien busca es gente de la sucursal, sin clave de inventario), y no
-   * entra a la auto-entrada: es trabajo de días, no un folio abierto.
+   * lleva a «Buscar y recontar». Se pregunta a TODOS (quien busca es gente de la sucursal, sin clave de inventario).
+   * `[ICR.SEG.8]` Con una sola puerta, la auto-entrada la lleva a su lista. `[ICR.SEG.10]` La tarjeta cuenta por
+   * separado lo que es por recontar y lo que es por buscar.
    */
-  readonly seguimientoMio = signal<{ productos: number; folio: string; vence: string } | null>(null);
+  readonly seguimientoMio = signal<(ResumenDelSeguimiento & { productos: number; folio: string; vence: string }) | null>(null);
   /**
    * ⛔ `[EA.1.5]` (S5-1) A dónde entra quien tiene un folio de inventario vivo: contar, recontar o el panel del
    * supervisor. La auto-entrada lo usa en lugar de su única puerta: antes la decisión miraba sólo `users/me/work`, y
@@ -1026,13 +1028,13 @@ export class MiTrabajoComponent {
         },
         error: () => { this.folioDeRecuento.set(null); this.inventarioFallo.set(true); leido(); },
       });
-    this.http.get<{ folio: string; due_at: string }[]>(`${environment.apiUrl}/commercial/inventory/follow-up-tasks/mine`)
+    this.http.get<{ folio: string; due_at: string; kind: string }[]>(`${environment.apiUrl}/commercial/inventory/follow-up-tasks/mine`)
       .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (ts) => {
           const t = ts?.[0];
           const vence = t ? new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' }).format(new Date(t.due_at)).replace('.', '') : '';
-          this.seguimientoMio.set(t ? { productos: ts.length, folio: t.folio, vence } : null);
+          this.seguimientoMio.set(t ? { ...resumenDelSeguimiento(ts), productos: ts.length, folio: t.folio, vence } : null);
           leido();
         },
         // `[ICR.SEG.8]` Sin saber si tiene lista no se auto-entra: se queda en «Mi trabajo».
