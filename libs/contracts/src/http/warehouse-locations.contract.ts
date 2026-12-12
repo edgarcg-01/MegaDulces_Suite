@@ -220,6 +220,9 @@ export function esPrefijoDeUbicacion(texto: string | null | undefined): boolean 
  */
 export const LOCATION_RACK_RE = /^([TB])([A-Z])(0[1-9]|[1-9][0-9])$/;
 
+/** `[UB.VN.4]` Un pasillo es la zona y su letra (`TA`): el corredor entero, con todos sus racks. */
+export const LOCATION_AISLE_RE = /^([TB])([A-Z])$/;
+
 /** `[UB.RF.15]` El rack de un código de ubicación (`TA012` → `TA01`); `null` si no es un código válido. */
 export function rackOfLocationCode(raw: string | null | undefined): string | null {
   const p = parseLocationCode(raw);
@@ -1130,4 +1133,93 @@ export interface MapReviewDeactivateResult {
   dadas_de_baja: number;
   /** Asignaciones de productos SIN existencia que se quitaron junto con el anaquel. */
   asignaciones_quitadas: number;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────────────────────────
+ * `[UB.VN.3]` `[UB.VN.4]` El ciclo completo de una ubicación: darla de baja, bloquearla y volver
+ * a darla de alta — desde el sistema, no desde la base.
+ *
+ * Por qué existe: el 2026-12-12, de **1,115 ubicaciones en prod, CERO se habían dado de baja
+ * nunca desde el sistema**. La única escritura de `estado='baja'` vivía dentro de una revisión de
+ * mapa, y en prod no se había abierto **ninguna revisión en toda la historia**. Resultado: cada
+ * baja y cada alta de Padre Hidalgo se hizo por SQL contra la base, sin pantalla, sin permiso
+ * verificado y sin registro de quién lo decidió.
+ * ────────────────────────────────────────────────────────────────────────────────────────────── */
+
+/** Los tres estados de una ubicación. Es el `CHECK ck_wh_bins_estado` de la base. */
+export type LocationEstado = 'activa' | 'bloqueada' | 'baja';
+
+export const LOCATION_ESTADOS: ReadonlyArray<{ key: LocationEstado; label: string; ayuda: string }> = [
+  { key: 'activa', label: 'Activa', ayuda: 'Se puede asignar producto y contar.' },
+  { key: 'bloqueada', label: 'Bloqueada', ayuda: 'Existe en el piso pero hoy no se usa: se ve, no se asigna.' },
+  { key: 'baja', label: 'Dada de baja', ayuda: 'No existe en el piso. Sale del mapa; se puede volver a dar de alta.' },
+] as const;
+
+export function isLocationEstado(x: unknown): x is LocationEstado {
+  return typeof x === 'string' && LOCATION_ESTADOS.some((e) => e.key === x);
+}
+
+export function locationEstadoLabel(x: LocationEstado | null | undefined): string {
+  if (x == null) return 'Sin dato';
+  return LOCATION_ESTADOS.find((e) => e.key === x)?.label ?? x;
+}
+
+/** Tope de ubicaciones por llamada, igual que el de tipo. */
+export const LOCATION_ESTADO_BATCH_MAX = 2000;
+
+/** El motivo se escribe, no se elige de una lista: tiene que decir algo. */
+export const LOCATION_MOTIVO_MIN = 8;
+export const LOCATION_MOTIVO_MAX = 200;
+
+/**
+ * `PATCH warehouse/locations/estado` — cambia el estado de una o muchas ubicaciones de UN almacén.
+ *
+ * - `pasillos` son zona + letra (`TA`) y alcanzan **todo el pasillo**; `racks` son códigos de rack
+ *   (`TA01`) y alcanzan todos sus niveles; `bin_ids`, niveles sueltos. Al menos uno de los tres.
+ * - `motivo` es obligatorio para `baja` y `bloqueada` (lo exige `ck_wh_bins_motivo`); al reactivar
+ *   se guarda `NULL`.
+ * - `confirmo` es obligatorio para `baja`: es la única que saca ubicaciones del mapa.
+ *
+ * ⛔ **Dar de alta devuelve el LUGAR, nunca el CONTENIDO.** Las asignaciones que se quitaron al
+ * dar de baja NO vuelven. Medido el 2026-12-12: al reactivar 54 ubicaciones de Padre Hidalgo con
+ * sus 50 asignaciones, el mapa viejo quedó encima del recién capturado y hubo que volver a
+ * deshacerlo. Lo que se recupera es el hueco; qué va dentro se decide otra vez.
+ */
+export interface SetLocationEstadoBody {
+  warehouse_id: string;
+  estado: LocationEstado;
+  motivo?: string | null;
+  pasillos?: string[] | null;
+  racks?: string[] | null;
+  bin_ids?: string[] | null;
+  confirmo?: boolean;
+}
+
+export interface SetLocationEstadoResult {
+  estado: LocationEstado;
+  /** Ubicaciones que cambiaron de estado. */
+  cambiadas: number;
+  /** Ubicaciones que ya estaban así (no se tocan ni se re-firman). */
+  ya_estaban: number;
+  /** Asignaciones de producto quitadas al dar de baja: borrado suave y firmado, nunca `DELETE`. */
+  asignaciones_quitadas: number;
+  ubicaciones: Array<{ id: string; code: string; estado: LocationEstado; motivo_estado: string | null }>;
+}
+
+/**
+ * Por qué el servidor se niega a dar de baja. Son 409, no 400: el pedido está bien escrito, lo que
+ * pasa es que el piso dice otra cosa.
+ *
+ * - `UBICACION_CON_EXISTENCIA`: algún producto asignado ahí **tiene existencia**. Primero se mueve
+ *   la mercancía; el sistema no borra un lugar donde hay algo.
+ * - `EXISTENCIA_NO_MEDIDA`: no se pudo leer la existencia (la vista del ERP no contestó a tiempo).
+ *   ⛔ **No medido no es cero** (ADR-056): se frena y se dice, no se asume que está vacío.
+ */
+export type SetLocationEstadoRefusal = 'UBICACION_CON_EXISTENCIA' | 'EXISTENCIA_NO_MEDIDA';
+
+export interface SetLocationEstadoRefusalBody {
+  code: SetLocationEstadoRefusal;
+  message: string;
+  /** Qué ubicaciones frenaron la baja, con lo que se midió. Vacío en `EXISTENCIA_NO_MEDIDA`. */
+  con_existencia: Array<{ code: string; product_id: string; sku: string | null; existencia: number }>;
 }
