@@ -47,7 +47,7 @@ exports.up = async function up(knex) {
   const antes = await alcanzan(knex);
   // Lo que cada puesto decía: no se pisa una decisión previa sin decirlo.
   const previo = await knex.raw(
-    `SELECT role_name, permissions->>? AS valor FROM identity.role_permissions
+    `SELECT role_name, permissions->>?::text AS valor FROM identity.role_permissions
       WHERE deleted_at IS NULL AND role_name = ANY(?) ORDER BY role_name`,
     [LLAVE, PUESTOS],
   );
@@ -57,7 +57,7 @@ exports.up = async function up(knex) {
 
   await knex.raw(
     `UPDATE identity.role_permissions
-        SET permissions = permissions || jsonb_build_object(?, true),
+        SET permissions = permissions || jsonb_build_object(?::text, true),
             updated_at = now()
       WHERE deleted_at IS NULL AND role_name = ANY(?)`,
     [LLAVE, PUESTOS],
@@ -77,7 +77,7 @@ exports.up = async function up(knex) {
 exports.down = async function down(knex) {
   await knex.raw(
     `UPDATE identity.role_permissions
-        SET permissions = permissions - ?, updated_at = now()
+        SET permissions = permissions - ?::text, updated_at = now()
       WHERE deleted_at IS NULL AND role_name = ANY(?)`,
     [LLAVE, PUESTOS],
   );
