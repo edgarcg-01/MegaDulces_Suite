@@ -84,11 +84,17 @@ const TABLA_ENTERA_MAX = Number(arg('tabla-entera-max', 100000));
 const GUID_FILAS_POR_TRAMO = Number(arg('guid-filas-tramo', 256));
 const GUID_LOTE = Number(arg('guid-lote', 50000));
 /**
- * Qué tablas (por nombre en el origen) usan el modo `guid`. R1 lo abre sólo a nómina: el resto del ADD trae seis semanas
- * de atraso (desde el 30-oct) y su primera vuelta recopia millones de filas contra el servidor de contabilidad; esa
- * vuelta va fuera de horario y en un Job aparte (R2), y después se abre aquí. Las demás siguen «sin carril», declaradas.
+ * Qué tablas (por nombre en el origen) usan el modo `guid`. R1 lo abrió sólo a nómina; R2 (2026-12-12) puso al día el
+ * resto del ADD con un Job aparte, tabla por tabla, y lo abrió a todas. Se deja el argumento para acotarlo en una prueba.
  */
-const GUID_TABLAS = new RegExp(arg('guid-tablas', '^nomina'), 'i');
+const GUID_TABLAS = new RegExp(arg('guid-tablas', '.'), 'i');
+/**
+ * `[AUD-DAT.40]` R3 · Las únicas tablas que pueden quedar «sin carril» sin poner el latido en rojo (D1, firmada por Edgar
+ * el 2026-12-12): no tienen llave entera ni GUID, y nada las lee (medido con `pg_depend` y en el código). Cualquier otra
+ * «sin carril» es un dato que deja de llegar sin aviso —21 tablas lo hicieron seis semanas con el latido en `ok`—, así
+ * que se reporta como falla. La lista sólo baja; si algo empieza a leer una de estas, sale de aquí y se le da carril.
+ */
+const SIN_CARRIL_DECLARADAS = /^(impuesto_traslado_concepto|tempasoctoolaccountingpol)$/i;
 const CONTROL = process.argv.includes('--control');
 /** `job_key` del latido de la sincronía (`--latido=…`). Su umbral va en `CRON_JOBS` cuando se agenda, no antes. */
 const LATIDO = arg('latido', null);
@@ -624,13 +630,18 @@ function lotesGuid(difieren, origen) {
   if (lote.length) lotes.push(lote);
   return lotes;
 }
-/** Recopia un lote de tramos `guid`. Los tramos son enteros que calculó este mismo script: van en línea, no del usuario. */
+/**
+ * Recopia un lote de tramos `guid`. Los tramos son enteros que calculó este mismo script: van en línea, no del usuario.
+ * ⛔ El lote se lee con un JOIN contra una tabla de valores, NUNCA con `WHERE <expresión> IN (…)`: SQL Server evalúa la
+ * expresión del GUID una vez POR CADA valor de la lista. Medido el 2026-12-12 sobre `TimbreTemp` (640 mil filas): `IN`
+ * con 640 tramos, 186 s; el JOIN con 2,400 tramos, 0.5 s. Con `IN`, la primera vuelta de R2 iba a durar horas.
+ */
 async function recopiarTramosGuid(pool, pg, f, t, x, p, tramos) {
   const lista = tramos.map((b) => Number(b)).filter(Number.isInteger);
   let filas = [];
   try {
     filas = (await pool.request().query(`SET LOCK_TIMEOUT ${ESPERA_CANDADO_MS}; SELECT ${x.select} FROM ${x.desde}
-      WHERE ${tramoGuidMs(p.k, p.digitos)} IN (${lista.join(',')})`)).recordset;
+      JOIN (VALUES ${lista.map((b) => `(${b})`).join(',')}) AS __lote(__tramo) ON __lote.__tramo = ${tramoGuidMs(p.k, p.digitos)}`)).recordset;
   } catch (e) {
     if (esperaDeCandado(e)) return null;
     throw e;
@@ -759,7 +770,7 @@ async function sincronizar(pool, pg, bases, graves) {
     const t0 = Date.now();
     // La primera vuelta la abrió el main, antes de conectar.
     if (REPORTA && vuelta > 1) await latido.begin(LATIDO, ETIQUETA_LATIDO);
-    const v = { tablas: 0, alDia: 0, tramos: 0, difieren: 0, recopiadas: 0, esperando: 0, sinCarril: 0, lentas: [], fallas: [],
+    const v = { tablas: 0, alDia: 0, tramos: 0, difieren: 0, recopiadas: 0, esperando: 0, sinCarril: 0, sinCarrilNoDeclaradas: [], lentas: [], fallas: [],
       control: { vio: 0, noVio: 0, sinConcluir: 0 } };
     for (const f of fuentes(bases)) {
       if (detener) break;
@@ -777,6 +788,7 @@ async function sincronizar(pool, pg, bases, graves) {
           v.lentas.push([s, r.x.destino]);
           if (r.modo === 'sin carril') {
             v.sinCarril += 1;
+            if (!SIN_CARRIL_DECLARADAS.test(t.tabla)) v.sinCarrilNoDeclaradas.push(r.x.clave);
             if (APPLY) await pg.query(`UPDATE ${r.x.esquemaPg}._sync_status SET note = $2 WHERE table_name = $1`, [r.x.clave, r.nota]);
             if (vuelta === 1) console.log(`  · ${t.tabla.padEnd(34)} ${r.nota}`);
             continue;
@@ -824,9 +836,13 @@ async function sincronizar(pool, pg, bases, graves) {
         + ` · sin concluir en ${v.control.sinConcluir}`);
     }
     if (v.fallas.length) console.log(`  ✗ fallas (${v.fallas.length}):\n    ${v.fallas.join('\n    ')}`);
+    if (v.sinCarrilNoDeclaradas.length) {
+      console.log(`  ✗ sin carril y NO declaradas (${v.sinCarrilNoDeclaradas.length}): ${v.sinCarrilNoDeclaradas.join(', ')}`);
+    }
     fallas += v.fallas.length;
     if (REPORTA) {
-      const problemas = [...v.fallas, ...graves.map((g) => `no medida: ${g}`), ...est.siguenSin.map((t) => `sin estadísticas: ${t}`)];
+      const problemas = [...v.sinCarrilNoDeclaradas.map((c) => `sin carril, no declarada: ${c}`), ...v.fallas,
+        ...graves.map((g) => `no medida: ${g}`), ...est.siguenSin.map((t) => `sin estadísticas: ${t}`)];
       await latido.end(LATIDO, {
         status: problemas.length ? 'error' : 'ok',
         rows: v.recopiadas,
