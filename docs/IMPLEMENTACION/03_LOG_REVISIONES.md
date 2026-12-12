@@ -12,6 +12,28 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-12 — `[MSP.6]` `[MSP.7]` Presupuestos y Requerimientos: también levantan Logística y los puestos de mando
+
+Dos pedidos de Sistemas en una semana ampliaron quién puede levantar en el área (D1b y D1c del plan). Los dos son una
+migración que sólo agrega puestos a `servicedesk.queues.requester_positions`, sin código: el catálogo y el alta leen la
+cola en cada operación, así que surten efecto al aplicarse y sin volver a iniciar sesión.
+
+- **`[MSP.6]` ✅** — «Auxiliar Administrativo de Logística» (2 cuentas). PR #695 (`4cba641af`), migración
+  `20261204133244` aplicada el 2026-12-04 a las 16:31 (hora de México, batch 1347); primera solicitud de ese puesto el
+  2026-12-05.
+- **`[MSP.7]` ✅** — los 18 puestos de mando (jefatura, gerencia Administrativa y Financiera, coordinación y supervisión);
+  la lista pasa de 4 a 22 puestos y las cuentas que levantan, de 20 a 41. PR #742 (`5f9cfa193`), migración
+  `20261210114733` aplicada el 2026-12-11 a las 10:49 (batch 1417); primera solicitud de un puesto de mando el
+  2026-12-12 (`SRV-2026-00218`, «Gastos operativos»). Quedan fuera, a propósito, Dirección y los dos puestos sin nivel.
+- **Pruebas:** las dos migraciones en el Postgres local :5442, dentro de una transacción con ROLLBACK — 5/5 y 8/8; 2 y 3
+  mutantes en rojo; en los dos, el de quitar la guarda de lista NULL sobrevive por **equivalente**.
+- **Lo que enseña:** la lista de quién levanta vive en una migración, y en una semana cambió dos veces. Cada cambio pidió
+  un PR, su fusión y que alguien con acceso al servidor aplicara la migración antes de soltar. El arreglo es
+  `[MSP.D1]` (que la Configuración del área edite quién levanta), y sigue abierto.
+- **Medido de paso (sólo lectura, el 2026-12-12):** **0 órdenes de servicio en toda la Mesa**, en 217 solicitudes. El
+  paso del dictamen a la orden de TI o Mantenimiento existe y nunca se ejerció en prod: hasta hacer una de punta a punta,
+  ese cero no distingue un defecto del desuso.
+
 ## 2026-12-09 — `[PGP.216.1]` La plantilla de Kepler de cada concepto de un contrato de cargo
 
 Francisco pidió dejar prellenado en «Contratos de cargos del banco» cómo se captura en Kepler cada cargo (acreedor,
