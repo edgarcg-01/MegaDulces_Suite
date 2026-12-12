@@ -17,6 +17,12 @@
  * escribe en su cobro en 94 % (de los 8 desacuerdos, 6 son errores evidentes de la tienda); con la tarjeta de OTRA
  * sucursal, cero soluciones únicas. A $1 de tolerancia el placebo ya inventa: por eso es al centavo.*
  *
+ * ── `[CB.102.3]` Antes que la combinación, el calendario (DDT5 cambiada por Edgar, 2026-12-12) ──────────────────
+ * En las sucursales donde está encendida, un depósito que llega un día hábil cuyo día anterior también fue hábil es de
+ * la venta de ese día anterior (`diaDeVentaPorCalendario`, 98 % contra dos testigos). Esos depósitos se escriben sin
+ * buscar combinación, y salen de las candidatas de los demás días: el fin de semana se busca sólo entre lo que llegó
+ * el lunes. El resto de los candados (la tienda ya lo tecleó, cajas abiertas, el corte que debe menos) aplica igual.
+ *
  * ── Lo que no se escribe, y por qué (cada día detenido lleva su motivo) ───────────────────────────────────────
  *  - **Ninguna combinación cuadra** (7 de cada 10 días): el POS registró la tarjeta distinto de lo que depositó el
  *    banco. Ese día espera al detalle del banco (`[CB.101.5]`) o a la tienda; nunca se escribe por parecido.
@@ -93,13 +99,39 @@ export interface EntradaDepositosTerminal {
   cobrados: ReadonlySet<string>;
   /** Hasta qué día (inclusive) está la descarga de cada cuenta. */
   descargaHasta: ReadonlyMap<string, string>;
+  /**
+   * `[CB.102.3]` La regla de calendario y las sucursales donde está encendida. Sin ella (o fuera de esas sucursales),
+   * el detector sólo prueba por combinación, como antes.
+   */
+  calendario?: { bancario: CalendarioBancario; sucursales: ReadonlySet<string> } | null;
+}
+
+/**
+ * `[CB.102.3]` Los días hábiles bancarios que alguien declaró, con su vigencia. Hoy salen de la versión vigente del
+ * pronóstico de ingresos (`budget.income_forecasts.parametros.inhabiles`, de Finanzas): fuera de `desde`–`hasta` no se
+ * sabe qué día fue inhábil y la regla no se aplica.
+ */
+export interface CalendarioBancario {
+  desde: string;
+  hasta: string;
+  /** `YYYY-MM-DD` de lunes a viernes en que el banco no abona (feriados bancarios). */
+  inhabiles: ReadonlySet<string>;
+  /** De dónde salió (para la evidencia): el nombre de la versión. */
+  fuente: string;
 }
 
 /** Lo que un cobro aplica a un corte: un renglón `kdm5`. */
 export interface AplicacionACorte { corte: string; referencia: string; importe: number }
 
+/** Con qué se probó el día: la única combinación banco–POS (`CB.102`) o el calendario del banco (`CB.102.3`). */
+export type PruebaDelDia = 'combinacion' | 'calendario';
+
 /** Un depósito con su día probado y su reparto entre los cortes de ese día. */
-export interface CobroProbado { deposito: DepositoTerminal; sucursal: string; diaVenta: string; aplicaciones: AplicacionACorte[] }
+export interface CobroProbado {
+  deposito: DepositoTerminal; sucursal: string; diaVenta: string; aplicaciones: AplicacionACorte[];
+  /** `[CB.102.3]` Sin el campo, es por combinación (los cobros escritos antes de la regla de calendario). */
+  prueba?: PruebaDelDia;
+}
 
 export type MotivoDia =
   | 'cajas_abiertas' | 'descarga_incompleta' | 'sin_combinacion' | 'varias_combinaciones' | 'demasiadas_combinaciones'
@@ -117,6 +149,28 @@ export interface ResultadoDepositosTerminal {
 const centavos = (n: number): number => Math.round(Number(n) * 100);
 const pesos = (c: number): string => (c / 100).toFixed(2);
 const masDias = (f: string, n: number): string => new Date(Date.parse(`${f}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * `[CB.102.3]` **El día de venta por calendario.** El banco abona la tarjeta de cada día el siguiente día hábil: si el
+ * día del depósito y el anterior son hábiles bancarios (lunes a viernes, sin feriado), la venta es del día anterior. Un
+ * depósito de lunes o del día siguiente a un feriado junta varios días de venta: ahí devuelve `null` y el día se
+ * busca por combinación.
+ *
+ * *Medido del 20-oct al 10-dic de 2026 (anexo DT §2.2): acierta en 545 de 552 depósitos contra el día del corte al que
+ * la tienda aplicó su cobro (98.7 %) y en 123 de 126 contra el día que prueban el banco y el POS al centavo (97.6 %);
+ * aprendida antes del 20-nov y juzgada después, 163 de 167. Cubre el 57 % de los depósitos. 6 de las 7 fallas son de
+ * la 06: por eso se enciende por sucursal.*
+ */
+export function diaDeVentaPorCalendario(fecha: string, cal: CalendarioBancario): string | null {
+  const antes = masDias(fecha, -1);
+  if (antes < cal.desde || fecha > cal.hasta) return null;
+  return esHabilBancario(fecha, cal) && esHabilBancario(antes, cal) ? antes : null;
+}
+
+function esHabilBancario(f: string, cal: CalendarioBancario): boolean {
+  const d = new Date(Date.parse(`${f}T12:00:00Z`)).getUTCDay();
+  return d >= 1 && d <= 5 && !cal.inhabiles.has(f);
+}
 
 /** La referencia del corte de un turno, como Kepler la escribe en `kdm1.c11`: «Caja 2-314». */
 export function referenciaDeCorte(caja: string | number, folio: string | number): string {
@@ -356,11 +410,38 @@ export function depositosConDiaProbado(
   const detener = (sucursal: string, dia: string, motivo: MotivoDia, detalle: string, depositos: readonly DepositoTerminal[] = []): void => {
     detenidos.push({ sucursal, dia, motivo, detalle, depositos: depositos.map((d) => d.id) });
   };
-  const propuestas: { sucursal: string; dia: string; depositos: DepositoTerminal[]; turnos: TurnoArqueo[] }[] = [];
+  const propuestas: { sucursal: string; dia: string; depositos: DepositoTerminal[]; turnos: TurnoArqueo[]; prueba: PruebaDelDia }[] = [];
 
-  for (const k of [...turnosDe.keys()].sort()) {
-    const turnos = turnosDe.get(k)!;
+  // [CB.102.3] Primero el calendario: el depósito cuyo día lo dice el calendario no entra a ninguna combinación.
+  const porCalendario = new Map<string, DepositoTerminal[]>();
+  const deCalendario = new Set<string>();
+  if (e.calendario) {
+    for (const [sucursal, ds] of porSucursal) {
+      if (!e.calendario.sucursales.has(sucursal)) continue;
+      for (const d of ds) {
+        const dia = diaDeVentaPorCalendario(d.fecha, e.calendario.bancario);
+        if (!dia) continue;
+        const k = `${sucursal}|${dia}`;
+        (porCalendario.get(k) ?? porCalendario.set(k, []).get(k)!).push(d);
+        deCalendario.add(d.id);
+      }
+    }
+  }
+
+  for (const k of [...new Set([...turnosDe.keys(), ...porCalendario.keys()])].sort()) {
+    const turnos = turnosDe.get(k) ?? [];
     const [sucursal, dia] = k.split('|');
+    const delCalendario = porCalendario.get(k);
+    if (delCalendario) {
+      if (!turnos.length) {
+        detener(sucursal, dia, 'corte_no_existe', `el arqueo del POS no tiene turnos del ${dia}: no hay corte a cuál aplicar`, delCalendario);
+      } else if (turnos.some((t) => !t.cerrado)) {
+        detener(sucursal, dia, 'cajas_abiertas', `${turnos.filter((t) => !t.cerrado).length} turno(s) del día sin cerrar: su corte todavía puede cambiar`, delCalendario);
+      } else {
+        propuestas.push({ sucursal, dia, depositos: delCalendario.slice().sort(porFechaCuentaClase), turnos, prueba: 'calendario' });
+      }
+      continue;
+    }
     const meta = turnos.reduce((s, t) => s + centavos(t.tarjeta), 0);
     if (meta <= 0) continue;
     if (!porSucursal.has(sucursal) && !cuentasDe.has(sucursal)) continue; // la sucursal no tiene terminal
@@ -375,7 +456,7 @@ export function depositosConDiaProbado(
       continue;
     }
     const desde = masDias(dia, 1);
-    const candidatos = (porSucursal.get(sucursal) ?? []).filter((d) => d.fecha >= desde && d.fecha <= hasta);
+    const candidatos = (porSucursal.get(sucursal) ?? []).filter((d) => d.fecha >= desde && d.fecha <= hasta && !deCalendario.has(d.id));
     const b = combinacionesQueCuadran(candidatos, meta, tolerancia, 2, topeRamas);
     if (b.agotada) {
       detener(sucursal, dia, 'demasiadas_combinaciones', `${candidatos.length} depósitos candidatos: la búsqueda pasó de ${topeRamas} ramas sin terminar`, candidatos);
@@ -384,7 +465,7 @@ export function depositosConDiaProbado(
     } else if (b.soluciones.length > 1) {
       detener(sucursal, dia, 'varias_combinaciones', `más de una combinación de depósitos suma ${pesos(meta)}: no se sabe cuál es`, candidatos);
     } else {
-      propuestas.push({ sucursal, dia, depositos: b.soluciones[0].slice().sort(porFechaCuentaClase), turnos });
+      propuestas.push({ sucursal, dia, depositos: b.soluciones[0].slice().sort(porFechaCuentaClase), turnos, prueba: 'combinacion' });
     }
   }
 
@@ -426,7 +507,7 @@ export function depositosConDiaProbado(
       continue;
     }
     const reparto = repartir(depositos, delDia, cap);
-    for (const d of depositos) cobros.push({ deposito: d, sucursal, diaVenta: dia, aplicaciones: reparto.get(d.id)! });
+    for (const d of depositos) cobros.push({ deposito: d, sucursal, diaVenta: dia, aplicaciones: reparto.get(d.id)!, prueba: p.prueba });
   }
   return { cobros, detenidos, sinSucursal };
 }

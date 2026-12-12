@@ -159,6 +159,20 @@ export function cancelacionDeDuplicadoEncendida(sucursal: string, env: Env): Res
     : { ok: false, motivo: `${k} no está «encendida»: el cancelador del duplicado de la ${n.valor} nace apagado` };
 }
 
+/**
+ * `[CB.102.3]` El interruptor de la regla de calendario del detector, **por sucursal**:
+ * `KEPLER_COBRO_TERMINAL_CALENDARIO_<NN>=encendida`. Apagada, el día sólo se prueba por combinación. Nace apagada en
+ * todas; la 06 se queda apagada hasta medir por qué ahí falla (6 de las 7 fallas medidas).
+ */
+export function calendarioDeTerminalEncendido(sucursal: string, env: Env): Resolucion<string> {
+  const n = normalizarSucursal(sucursal);
+  if (!n.ok) return n;
+  const k = `KEPLER_COBRO_TERMINAL_CALENDARIO_${n.valor}`;
+  return valorDeEnv(env, k) === 'encendida'
+    ? { ok: true, valor: n.valor }
+    : { ok: false, motivo: `${k} no está «encendida»: la regla de calendario de la ${n.valor} nace apagada` };
+}
+
 /** `[CB.103.5]` Cancelar el `U-A-5` que la tienda tecleó de un depósito que la Suite ya cobró. */
 export interface CancelacionDuplicado {
   sucursal: string;
@@ -752,6 +766,12 @@ export class KeplerCobroSinkAdapter implements OnModuleDestroy {
     } finally {
       c.release();
     }
+  }
+
+  /** `[CB.102.3]` ¿Está encendida la regla de calendario del detector en esa sucursal? No escribe: no pide URL. */
+  configuracionCalendario(sucursal: string): { encendida: boolean; motivos: string[] } {
+    const on = calendarioDeTerminalEncendido(sucursal, this.env);
+    return on.ok ? { encendida: true, motivos: [] } : { encendida: false, motivos: [on.motivo] };
   }
 
   /** `[CB.103.5]` ¿Está encendido y configurado el cancelador del duplicado en esa sucursal? */

@@ -115,5 +115,7 @@ export function evidenciaCongelada(c: CobroProbado, claveKepler: string, ahora: 
     deposito: { id: c.deposito.id, cuenta: c.deposito.cuenta, clave_kepler: claveKepler, fecha: c.deposito.fecha,
       importe: c.deposito.importe, terminal: c.deposito.terminal, clase: c.deposito.clase },
     aplicaciones: c.aplicaciones.map((a) => ({ corte: a.corte, referencia: a.referencia, importe: a.importe })),
+    // [CB.102.3] Sin la llave, el día lo probó la combinación banco–POS (como todo lo escrito antes de esta regla).
+    ...(c.prueba === 'calendario' ? { prueba: 'calendario' } : {}),
   };
 }

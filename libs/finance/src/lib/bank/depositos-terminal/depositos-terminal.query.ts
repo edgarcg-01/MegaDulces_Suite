@@ -2,9 +2,10 @@ import type { Knex } from 'knex';
 
 import { depositoDeTarjeta, esSuDeposito, llaveDeTerminal, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import { acreedoresDeLasCuentas, terminalesDeLaVentana } from '../comisiones-kepler/comisiones-kepler.query';
+import { versionVigente, type IngresoVersion } from '../../budget/income-forecast.sql';
 import {
   depositosYaCobrados, diceTarjeta, referenciaDeCorte, sumaQueLoCobra, TOLERANCIA_CANDADO, vecinosDelDeposito, VENTANA_DIAS,
-  type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
+  type CalendarioBancario, type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
 } from './detector';
 
 /**
@@ -85,6 +86,19 @@ export interface HechosDepositosTerminal {
   descargaHasta: Map<string, string>;
   /** Etiqueta de la cuenta en la Suite (`account_label`) → su clave en Kepler (`kdb1.c1` = `kdm1.c45`). */
   claveDe: Map<string, string>;
+  /** `[CB.102.3]` Los días inhábiles bancarios declarados (`calendarioBancarioDe`); `null` si nadie los declaró. */
+  calendario?: CalendarioBancario | null;
+}
+
+/**
+ * `[CB.102.3]` El calendario bancario de la versión vigente del pronóstico de ingresos, que es donde Finanzas declara
+ * los días inhábiles (`parametros.inhabiles`, el mismo dato que usa la capacidad de pago). ⛔ Si la versión no trae la
+ * lista, no es «ningún feriado»: es que nadie lo dijo, y la regla de calendario no se aplica (`null`).
+ */
+export function calendarioBancarioDe(v: IngresoVersion | null): CalendarioBancario | null {
+  const x = (v?.parametros as { inhabiles?: unknown } | undefined)?.inhabiles;
+  if (!v || !Array.isArray(x) || !FECHA.test(v.desde) || !FECHA.test(v.hasta)) return null;
+  return { desde: v.desde, hasta: v.hasta, inhabiles: new Set(x.filter((d): d is string => typeof d === 'string' && FECHA.test(d))), fuente: v.nombre };
 }
 
 /** El capturista con el que firma el escritor (`CAPTURISTA_SUITE` del armador). Literal para no importar el armador aquí. */
@@ -202,7 +216,10 @@ export async function leerHechosDeDepositosTerminal(
        AND btrim(c1) = btrim(sucursal) AND btrim(coalesce(c43, '')) <> 'C' AND c9::date BETWEEN ?::date AND ?::date`,
   [claves, masDias(d0, -7), masDias(d9, 7)])).rows as CobroLeido[]).map((c) => ({ ...c, importe: Number(c.importe) }));
 
-  return { desde, hasta, depositos, terminales, turnos, cortes: [...cortes.values()], cobros, descargaHasta, claveDe };
+  // 8) [CB.102.3] El calendario bancario declarado (sólo lectura; una tabla chica).
+  const calendario = calendarioBancarioDe(await versionVigente(db as Knex.Transaction, tenantId));
+
+  return { desde, hasta, depositos, terminales, turnos, cortes: [...cortes.values()], cobros, descargaHasta, claveDe, calendario };
 }
 
 /** Los cobros que escribió la Suite: firmados con su capturista, o con su folio en la bitácora. */
@@ -227,7 +244,11 @@ const esUA5 = (doc: string): boolean => doc === 'U-A-5';
  *    transferencias y efectivo: con DDT1 habría detenido 30 de 54 días de noviembre; ahora, ninguno.
  *  - `cobrados` = el candado de un depósito y el **sumado** (`depositosYaCobrados` con la sucursal de cada depósito).
  */
-export function entradaDelDetector(h: HechosDepositosTerminal, suite: LoDeLaSuite): EntradaDepositosTerminal {
+export function entradaDelDetector(
+  h: HechosDepositosTerminal, suite: LoDeLaSuite,
+  /** `[CB.102.3]` Las sucursales con la regla de calendario encendida. Sin calendario declarado, no se aplica en ninguna. */
+  conCalendario: ReadonlySet<string> = new Set(),
+): EntradaDepositosTerminal {
   const deLaSuite = (sucursal: string, folio: string, capturista: string): boolean =>
     capturista === SUITE || suite.folios.has(`${sucursal}|${folio}`);
   const etiquetaDe = new Map([...h.claveDe].map(([e, c]) => [c, e]));
@@ -254,6 +275,7 @@ export function entradaDelDetector(h: HechosDepositosTerminal, suite: LoDeLaSuit
     cortes,
     cobrados: depositosYaCobrados(h.depositos, deLaTienda, undefined, { sucursalDe: sucursalDelDeposito(h) }),
     descargaHasta: h.descargaHasta,
+    calendario: h.calendario && conCalendario.size ? { bancario: h.calendario, sucursales: conCalendario } : null,
   };
 }
 

@@ -203,6 +203,52 @@ a). Pero da dos cosas:
    que el efectivo esperado de la caja está corrido por la misma cantidad; parte de los faltantes y sobrantes de caja
    puede ser tarjeta mal registrada. Y la división crédito/débito del POS no sirve para nada que pida exactitud.
 
+#### La regla de calendario (`CB.102.3`, 2026-12-12, a pregunta de Edgar: «podemos aplicar ingeniería inversa»)
+
+Lo que se buscó primero, y no está: **Kepler no guarda qué ticket se pagó con tarjeta.** El ticket (`kdm1` `U-D-10`)
+no trae la forma de pago en ninguna columna, `kdmx_26` no guarda nada de los tickets, y en la base de la sucursal
+`pos95caja` está vacía; `store_live_tickets.forma_pago` sólo distingue contado de crédito. La tarjeta del turno
+(`kdpv_folio_caja.c16 + c17`) es lo que declara el cajero al corte, y por eso no se puede bajar al ticket para hallar
+la brecha de los 7 de cada 10 días.
+
+Lo que sí está: **el banco abona la tarjeta de cada día el siguiente día hábil.** Se midió del 20-oct al 10-dic de
+2026, sólo lectura, con el retraso entre el día de venta y el del depósito por cuenta, clase y día de la semana:
+
+| Lo que se probó | Resultado |
+|---|---|
+| Depósitos de miércoles, jueves y viernes, contra el día del corte que eligió la tienda | casi todos son del día anterior |
+| Los del lunes | mezclan viernes, sábado y domingo |
+| Los del martes | del lunes, salvo el martes siguiente a un feriado (2-nov y 16-nov) |
+| **La regla**: si el día del depósito y el anterior son hábiles bancarios, la venta es del día anterior | **545 de 552** contra el día de la tienda (98.7 %); **123 de 126** contra el día que prueban el banco y el POS al centavo (97.6 %) |
+| La misma, aprendida antes del 20-nov y juzgada sólo con lo que vino después | 163 de 167 |
+| Cobertura | **57 %** de los depósitos (contra 5–17 % de la combinación) |
+| Las fallas | 6 de 7 son de la 06 (la tienda dice dos días antes): ahí la regla queda apagada hasta medirlo |
+
+**Por qué esto no es la «regla simple» descartada arriba.** El 60.7 % de arriba se juzgó eligiendo un **corte**, y su
+placebo (los cortes de otra sucursal) no podía distinguir una regla de calendario: cualquier regla que diga «el día
+anterior» acierta igual con otra tienda. Aquí se juzga la **fecha**, contra dos testigos independientes entre sí —el
+voucher que lee la tienda y la suma al centavo del banco con el POS—, y sólo en los días donde el calendario la
+determina. El corte al que se aplica sigue saliendo del reparto del detector (la tarjeta de cada caja primero, el resto
+a los demás cortes del día), no de una convención.
+
+**Cómo quedó en el código.** `diaDeVentaPorCalendario` en `detector.ts`; el detector la aplica **antes** que la
+combinación en las sucursales encendidas (`KEPLER_COBRO_TERMINAL_CALENDARIO_<NN>=encendida`, nace apagada), y los
+depósitos que asigna salen de las candidatas de los demás días: el fin de semana se busca sólo entre lo que llegó el
+lunes. Los candados no cambian (la tienda ya lo tecleó, cajas abiertas, el corte que debe menos), y un día por
+calendario sin turnos en el arqueo se detiene con su motivo. Los días inhábiles son un dato con dueño: los
+`parametros.inhabiles` de la versión vigente del pronóstico de ingresos (Finanzas), el mismo que usa la capacidad de
+pago; fuera de su vigencia, o si la versión no trae la lista, la regla no se aplica. La evidencia de cada cobro escrito
+por calendario lleva `prueba: 'calendario'`.
+
+**Medido con el detector real, sólo lectura, encendida en todas menos la 06:** del 1 al 11 de diciembre, el día
+probado pasa de 12 a **98** de 266 depósitos y lo que queda por escribir de 3 a **89**; en noviembre, de 4 a 9, porque
+la tienda ya tecleó casi todo (425 depósitos ceden por eso).
+
+⚠️ **Lo que no se midió:** si encendida la Suite escribe antes que la tienda en la mayoría de los días (la tienda
+teclea con una mediana de 3 días; lo que teclee después lo cancela `CB.103.5`); la vigencia del calendario termina el
+31-dic y para 2027 Finanzas tiene que declarar los inhábiles; y la pantalla todavía no dice qué sucursal tiene la regla
+encendida ni con qué se probó cada día.
+
 #### El control del detector real (`CB.102`, 2026-12-06)
 
 El detector del repo (`libs/finance/src/lib/bank/depositos-terminal/detector.ts`), corrido sobre los mismos datos de
@@ -392,7 +438,7 @@ de cifras · terciario = las dos listas y su panel.
 | **DDT2** | **Encender la escritura en prod**, tienda por tienda, empezando por un canario | Edgar (escribe en Kepler) | La tienda que `CB.101.4` muestre con más depósitos a un solo corte y cero ambigüedad. ⚠️ No la 04 sin DDT1: no rotula su tarjeta (`CB.103.2`). ⛔ **Ninguna tienda sin DDT1** (§5.2): sin la orden, 37 de 49 cobros de la Suite los teclea la tienda después | ✅ **Edgar, 2026-12-08**: encendidas todas menos la 04 (`KEPLER_COBRO_TERMINAL_ESCRITURA_<NN>=encendida` para 00–03 y 05–08 en el secreto `kepler-push`, con `kubectl patch`: 68 → 76 llaves). ⚠️ La 04 queda apagada porque no rotula su tarjeta: su duplicado no lo verían ni el candado ni el vigía, y no se podría cancelar |
 | **DDT3** | **Dueño y fecha de cierre** del frente | Edgar | — | ⬜ |
 | DDT4 | Si `CB.101.3` muestra que el `U-A-5` sí lleva complemento: ¿se escribe y se timbra por el camino de Kepler, como `[CC.33]`? | Edgar, sólo si aplica | — | ✅ **sin objeto**: el `U-A-5` no lleva CFDI (`CB.101.3`) |
-| **DDT5** | **¿Con qué se decide a qué corte va cada depósito?** Ni el banco ni el arqueo del POS dicen de qué día de venta es (`CB.101.4`); sólo la tienda lo sabe, por el comprobante de la terminal. Tres caminos: **(a)** pedir al banco el detalle de liquidaciones de cada terminal (BBVA y Banorte), que suele decir qué días de venta liquida cada abono — ⚠️ NO MEDIDO: no se sabe si nuestras cuentas lo tienen ni en qué formato; si existe, la regla deja de adivinar y el frente queda como se planeó · **(b)** convención: el corte con saldo más reciente hacia atrás — cubre el 100 % y coincide con el día de la tienda en el 61 %; el cobro se escribe solo, pero la aplicación afirma en Kepler un día que nadie midió, y el motor de comisiones pierde el día de venta (escribiría «CARGO») · **(c)** la Suite arma el cobro y la tienda sólo dice el día, con un toque y sin teclear en Kepler: conserva el dato que sólo ella tiene | Edgar (pedido al banco; qué afirma Kepler de cada corte) | **(a)**, porque es la única que trae un hecho; mientras llega, nada se escribe. Si el banco no lo da, **(c)** antes que (b) | ✅ **(a)**, Edgar, 2026-12-06: lo pide Tesorería (§5.1) y se mide en `CB.101.5`. Si el banco no trae el día de venta, vuelve a Edgar entre (c) y (b) |
+| **DDT5** | **¿Con qué se decide a qué corte va cada depósito?** Ni el banco ni el arqueo del POS dicen de qué día de venta es (`CB.101.4`); sólo la tienda lo sabe, por el comprobante de la terminal. Tres caminos: **(a)** pedir al banco el detalle de liquidaciones de cada terminal (BBVA y Banorte), que suele decir qué días de venta liquida cada abono — ⚠️ NO MEDIDO: no se sabe si nuestras cuentas lo tienen ni en qué formato; si existe, la regla deja de adivinar y el frente queda como se planeó · **(b)** convención: el corte con saldo más reciente hacia atrás — cubre el 100 % y coincide con el día de la tienda en el 61 %; el cobro se escribe solo, pero la aplicación afirma en Kepler un día que nadie midió, y el motor de comisiones pierde el día de venta (escribiría «CARGO») · **(c)** la Suite arma el cobro y la tienda sólo dice el día, con un toque y sin teclear en Kepler: conserva el dato que sólo ella tiene | Edgar (pedido al banco; qué afirma Kepler de cada corte) | **(a)**, porque es la única que trae un hecho; mientras llega, nada se escribe. Si el banco no lo da, **(c)** antes que (b) | ✅ **(a)**, Edgar, 2026-12-06: lo pide Tesorería (§5.1) y se mide en `CB.101.5`. Si el banco no trae el día de venta, vuelve a Edgar entre (c) y (b) **2026-12-12, Edgar: cambia a la regla de calendario (§2.2, `CB.102.3`), apagada en la 06; el detalle del banco ya no la bloquea.** |
 | **DDT6** | **¿Se escribe ya, antes del detalle del banco, lo que el banco y el arqueo prueban al centavo** (~22 % de los depósitos, `CB.101.6`)? El día no sale de una convención sino de dos testigos independientes, y el depósito se reparte entre las cajas del día según la tarjeta de cada una | Edgar (qué afirma Kepler; abre C1 por un subconjunto) | **Sí**: abre C1 con lo que ya está probado, y el detector se reusa tal cual cuando llegue el archivo del banco. Antes de escribir, el ensayo con `ROLLBACK` lo verifica y los 2 desacuerdos dudosos se revisan a mano | ✅ **Sí**, Edgar, 2026-12-06 («sí, empieza con el 22 %») → `CB.102` |
 | — | Reusar el escritor de `[CC.33]`, el detector de terminales de `[CB.62.33]` y la tolerancia de `[CB.62.45]`; concepto uniforme; oyente en vez de reloj | Claude (diseño y proceso) | Decidido aquí, por ADR-056 | ✅ |
 
@@ -502,6 +548,7 @@ DDT5 (la tienda dice el día con un toque en la Suite; la Suite escribe todo).
 | 2026-12-09 | Edgar: *«si, aplícalos y ensáyalo»* y *«enciéndelo en todas y empuja»*. `CB.103.7` en prod (`28826f44d`, migración `20261209152412` aplicada). Permisos de Kepler en la 06, ensayo con `ROLLBACK` 4 de 4, y encendido en la 06: la primera pasada corrigió los 4 cortes cobrados de más ($27,843.56) y el ODS lo confirma. Las demás sucursales, apagadas hasta tener sus permisos. |
 | 2026-12-09 | Edgar: *«aplícalos en todas y enciéndelo»* y *«aplica los de la 02»*. `CB.103.7` encendido en todas las sucursales con terminal (01–03 y 05–08), con sus permisos de Kepler comprobados; la primera pasada, sana. En la 02 también quedaron los permisos de cancelar (`cb1035`) y su ensayo con `ROLLBACK`, verde; su cancelación sigue apagada. |
 | 2026-12-09 | Edgar: *«enciéndelo en la 02»*. La cancelación del duplicado de la tienda (`CB.103.5`) queda encendida también en la 02: corre en 01, 02, 03, 05, 06, 07 y 08. La primera pasada, sana y sin duplicados abiertos. |
+| 2026-12-12 | Edgar: *«podemos aplicar ingeniería inversa»* y *«si, firmo, constrúyela»*. Kepler no guarda qué ticket se pagó con tarjeta; el banco sí sigue un calendario: la regla de calendario (§2.2, `CB.102.3`) acierta 98 % contra dos testigos y cubre el 57 % de los depósitos. **DDT5 cambia de (a) a la regla de calendario, apagada en la 06.** Construida con su interruptor por sucursal (nace apagada) y los inhábiles del pronóstico de ingresos. |
 
 ---
 
