@@ -1482,3 +1482,27 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   no tiene por qué declarar su propia frescura.
 - **Qué falta:** nadie lo estaba mirando. Un latido que se ponga rojo cuando el `_synced_at` más nuevo de una
   tabla del ODS pase de N días es trabajo de plataforma, no de este frente.
+
+### 2026-12-12 — causa medida, dato recargado, carril pendiente
+
+**Estado: el dato está al día contra el origen; la causa sigue viva. Vuelve a abrirse con la próxima nómina.**
+
+- **El origen tiene todo.** Leído en el SQL Server de ContPAQi Nóminas (`COMPAC`, desde el pod
+  `ingesta/contpaqi-replica`, usuario de sólo lectura): el repositorio `12677b5d` trae recibos y desglose hasta
+  el 4-dic y `1c7bf869` hasta el 11-dic. No es el negocio ni la nómina: es la réplica.
+- **La causa:** `replicate-contpaqi.js --sync` no tiene carril para una tabla **sin llave entera** de más de
+  `--tabla-entera-max` (100,000) filas: la marca «sin carril: vale la última carga completa» y no la vuelve a
+  copiar (lo declara el encabezado del script). Le pasó al desglose de los tres repositorios desde la carga
+  del 30-oct, y a la cabecera de `1c7bf869` cuando cruzó las 100,000 filas ese mismo día. Por eso la cabecera
+  «avanzaba» a la mitad: sólo la de `12677b5d`, que sigue abajo del tope y lo cruzará sin aviso.
+- **No es sólo nómina:** son **21 tablas** congeladas desde el 30-oct (`contpaqi_replica_resto` las cuenta en
+  su nota y sale `ok`). Entre ellas `add_comprobante`, `add_documento`, `add_pagos` y `add_pagos_doc_rel`, que
+  lee **`analytics.v_rep_de_factura`** (los REP de Pagos a proveedor, PGP.110): un REP recibido después del
+  30-oct no aparece ahí.
+- **Recarga del 2026-12-12, 09:13–09:15:** un Job aparte (`ingesta/recarga-nomina-20261212`, la misma imagen y
+  secreto que la réplica) corrió la sincronía sólo para `Nomina` y `Nomina_Detalle` con el tope subido, **una
+  transacción por tabla**. Miré: prod contra el origen, por repositorio y fecha de pago del 16-oct al 11-dic,
+  recibos y líneas iguales; `v_nomina_detalle_concepto` llega al 11-dic.
+- **Lo que no arregla:** la sincronía horaria sigue con el tope de 100,000. Las otras 17 tablas siguen
+  congeladas, y la nómina del 18-dic vuelve a quedar fuera hasta que el script tenga carril para estas tablas
+  y el latido se ponga en amarillo con una tabla «sin carril».
