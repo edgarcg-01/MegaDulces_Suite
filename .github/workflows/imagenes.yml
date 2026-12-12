@@ -386,7 +386,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          # 2: hace falta el commit anterior para saber si la etiqueta base cambió en este push.
+          fetch-depth: 2
 
       - uses: docker/setup-buildx-action@v3
 
@@ -408,9 +409,18 @@ jobs:
             exit 1
           fi
           echo "tag=$t" >> "$GITHUB_OUTPUT"
+          # La etiqueta del commit anterior. Si no cambió, md ya tiene esa imagen en su registro (la construyó él
+          # antes de [OPS.DOCK.2]) y nadie la va a pedir a GHCR: no se reconstruye. Medido el 2026-12-11:
+          # `Dockerfile.pg` ya no se puede reconstruir desde cero (fija pgbackrest de Debian 12 y su FROM es una
+          # etiqueta móvil que cambió de base), así que reconstruir sin necesidad dejaba este job en rojo en cada push.
+          prev=$(git grep -h -e "localhost:5000/${IMAGEN}:base-" HEAD~1 -- ops/k3s/ 2>/dev/null \
+                 | sed -n "s#.*localhost:5000/${IMAGEN}:\(base-[0-9a-f]\{6,\}\).*#\1#p" | sort -u)
           if docker buildx imagetools inspect "ghcr.io/edgarcg-01/$IMAGEN:$t" >/dev/null 2>&1; then
             echo "falta=no" >> "$GITHUB_OUTPUT"
             echo "ghcr.io/edgarcg-01/$IMAGEN:$t ya existe: no se construye"
+          elif [ "$prev" = "$t" ]; then
+            echo "falta=no" >> "$GITHUB_OUTPUT"
+            echo "::notice::$IMAGEN:$t no cambió en este push: md ya la tiene en su registro, no se construye"
           else
             echo "falta=si" >> "$GITHUB_OUTPUT"
           fi
