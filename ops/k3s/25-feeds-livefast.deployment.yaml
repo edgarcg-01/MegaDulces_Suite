@@ -36,6 +36,37 @@ spec:
         singleton: "true"
     spec:
       restartPolicy: Always
+      # [OPS.NET.2] Espera a que pg-prod acepte la conexión antes de arrancar.
+      # La regla pg-prod-quien-entra (OPS.NET.1) reconoce a un pod nuevo unos
+      # segundos después de nacer; mientras, su conexión se rechaza (ECONNREFUSED).
+      # Medido el 2026-12-12 10:05:47: ods-live-caja se cayó y store-poller y
+      # feeds-livefast perdieron su primer latido. A los 60 s arranca igual.
+      initContainers:
+        - name: espera-pg-prod
+          image: localhost:5000/trade-ingest:__COMMIT__
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          command:
+            - node
+            - -e
+            - |
+              const net = require('net');
+              const host = 'pg-prod-pod.prod.svc.cluster.local', fin = Date.now() + 60000;
+              (function intento(n) {
+                const s = net.connect(5432, host);
+                let hecho = false;
+                s.setTimeout(2000);
+                s.once('connect', () => { hecho = true; s.destroy(); console.log('pg-prod acepta (intento ' + n + ')'); process.exit(0); });
+                const otra = (e) => {
+                  if (hecho) return; hecho = true; s.destroy();
+                  if (Date.now() > fin) { console.log('pg-prod no aceptó en 60 s (' + ((e && e.code) || 'timeout') + '); arranca igual'); process.exit(0); }
+                  setTimeout(() => intento(n + 1), 1000);
+                };
+                s.once('error', otra);
+                s.once('timeout', () => otra());
+              })(1);
       containers:
         - name: feeds
           image: localhost:5000/trade-ingest:__COMMIT__
