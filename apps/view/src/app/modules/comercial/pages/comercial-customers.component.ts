@@ -27,6 +27,7 @@ import type {
   HallazgoCambioFicha,
   HallazgoEstadoCliente,
   ResultadoCambioFicha,
+  ResumenDeCartera,
 } from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
 import { LogisticaService, Route } from '../../logistica/logistica.service';
@@ -136,19 +137,31 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
         </div>
       </header>
     
-      <!-- KPI STRIP — resumen del total (no del paginado) -->
-      @if (summaryAll().length > 0) {
+      <!-- [AUD-UI.10] KPI STRIP — lo cuenta el SERVIDOR sobre TODAS las fichas, no sobre una página -->
+      @if (resumenCargando()) {
+        <div class="sheet cols-12">
+          <article class="cell cell-span-12 is-flush">
+            <span class="cell-sub">Contando la cartera…</span>
+          </article>
+        </div>
+      } @else if (resumenNoCargo()) {
+        <div class="sheet cols-12">
+          <article class="cell cell-span-12 is-flush">
+            <span class="cell-sub cu-cifra-sin">{{ resumenNoCargo() }} Las cifras de arriba no se pueden mostrar.</span>
+          </article>
+        </div>
+      } @else if (resumen(); as r) {
         <div class="sheet cols-12">
           <article class="cell cell-span-3">
             <span class="cell-icon" aria-hidden="true"><i class="pi pi-users"></i></span>
             <span class="cell-label">Activos</span>
-            <span class="cell-value is-headline" [appCountUp]="kpis().active" countUpFormat="int"></span>
-            <span class="cell-sub">en la cartera · altas/día 30d</span>
+            <span class="cell-value is-headline" [appCountUp]="r.activas" countUpFormat="int"></span>
+            <span class="cell-sub">de {{ r.fichas }} fichas · altas por día, 30 días</span>
             @if (newBars(); as b) {
               <div class="cu-minibars" aria-hidden="true">
                 <svg [attr.viewBox]="'0 0 ' + b.W + ' ' + b.H" preserveAspectRatio="none">
-                  @for (r of b.rects; track r) {
-                    <rect [attr.x]="r.x" [attr.y]="r.y" [attr.width]="r.w" [attr.height]="r.h"></rect>
+                  @for (rect of b.rects; track rect) {
+                    <rect [attr.x]="rect.x" [attr.y]="rect.y" [attr.width]="rect.w" [attr.height]="rect.h"></rect>
                   }
                 </svg>
               </div>
@@ -157,28 +170,33 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
           <article class="cell cell-span-3">
             <span class="cell-icon" aria-hidden="true"><i class="pi pi-directions"></i></span>
             <span class="cell-label">Con ruta</span>
-            <span class="cell-value" [appCountUp]="kpis().withRoute" countUpFormat="int"></span>
-            <span class="cell-sub">asignada a reparto</span>
-            <div class="cu-ratio" [attr.aria-label]="routeRatio() + '% de activos con ruta'">
-              <div class="cu-ratio-track"><div class="cu-ratio-fill" [style.width.%]="routeRatio()"></div></div>
-              <span class="cu-ratio-pct">{{ routeRatio() }}%</span>
-            </div>
+            <span class="cell-value" [appCountUp]="r.con_ruta.valor" countUpFormat="int"></span>
+            <span class="cell-sub">de {{ r.con_ruta.de }} activos, con reparto</span>
+            @if (routeRatio(); as pct) {
+              <div class="cu-ratio" [attr.aria-label]="pct + '% de los activos tiene ruta'">
+                <div class="cu-ratio-track"><div class="cu-ratio-fill" [style.width.%]="pct"></div></div>
+                <span class="cu-ratio-pct">{{ pct }}%</span>
+              </div>
+            }
           </article>
           <article class="cell cell-span-3">
             <span class="cell-icon" aria-hidden="true"><i class="pi pi-map-marker"></i></span>
             <span class="cell-label">Tienda enlazada</span>
-            <span class="cell-value" [appCountUp]="kpis().withStore" countUpFormat="int"></span>
-            <span class="cell-sub">visibles en Trade</span>
-            <div class="cu-ratio" [attr.aria-label]="storeRatio() + '% de activos con tienda'">
-              <div class="cu-ratio-track"><div class="cu-ratio-fill" [style.width.%]="storeRatio()"></div></div>
-              <span class="cu-ratio-pct">{{ storeRatio() }}%</span>
-            </div>
+            <span class="cell-value" [appCountUp]="r.con_tienda.valor" countUpFormat="int"></span>
+            <span class="cell-sub">de {{ r.con_tienda.de }} activos, visibles en Trade</span>
+            @if (storeRatio(); as pct) {
+              <div class="cu-ratio" [attr.aria-label]="pct + '% de los activos tiene tienda'">
+                <div class="cu-ratio-track"><div class="cu-ratio-fill" [style.width.%]="pct"></div></div>
+                <span class="cu-ratio-pct">{{ pct }}%</span>
+              </div>
+            }
           </article>
           <article class="cell cell-span-3">
             <span class="cell-icon" aria-hidden="true"><i class="pi pi-wallet"></i></span>
             <span class="cell-label">Crédito asignado</span>
-            <span class="cell-value" [appCountUp]="kpis().totalCredit" countUpFormat="money-short"></span>
-            <span class="cell-sub">suma de límites activos</span>
+            <!-- Un monto con el que se decide no se anima: un valor intermedio es un monto que no existe. -->
+            <span class="cell-value">{{ r.credito_asignado | currency:r.credito_moneda:'symbol-narrow':'1.0-0' }}</span>
+            <span class="cell-sub">suma de límites de {{ r.activas }} activos, sin impuestos</span>
           </article>
         </div>
       }
@@ -238,7 +256,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
     
         <!-- TABLA flush -->
         <div class="sheet cols-12">
-          <article class="cell cell-span-12 is-flush">
+          <article class="cell cell-span-12 is-flush dt-scope">
             <p-table
               [value]="rows()"
               [loading]="loading()"
@@ -250,6 +268,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
               [rowsPerPageOptions]="[25, 50, 100, 200]"
               (onLazyLoad)="onLazyLoad($event)"
              
+              class="dt-stack"
               styleClass="p-datatable-sm surf-table surf-table--sticky surf-table--frozen-first"
               >
               <ng-template #header>
@@ -268,8 +287,8 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                 <tr (click)="openCustomer(c)" (keydown.enter)="openCustomer(c)" (keydown.space)="$event.preventDefault(); openCustomer(c)"
                   tabindex="0" role="button"
                   [attr.aria-label]="'Ver 360° de ' + c.name" class="comm-row-clickable">
-                  <td><code class="comm-code">{{ c.code }}</code></td>
-                  <td>
+                  <td class="dt-id" data-label="Código" role="cell"><code class="comm-code">{{ c.code }}</code></td>
+                  <td data-label="Cliente" role="cell">
                     <div class="comm-cell-strong">{{ c.name }}</div>
                     <div class="cu-cell-meta">
                       @if (c.legal_name) {
@@ -292,7 +311,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                       }
                     </div>
                   </td>
-                  <td class="cu-link-cell">
+                  <td class="cu-link-cell" data-label="Tienda enlazada" role="cell">
                     @if (c.store_id) {
                       <span class="cu-store-chip" pTooltip="Vínculo 1:1 fijado al alta de la tienda">
                         <i class="pi pi-map-marker" aria-hidden="true"></i>
@@ -303,7 +322,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                       <span class="comm-muted is-small">—</span>
                     }
                   </td>
-                  <td class="cu-link-cell">
+                  <td class="cu-link-cell" data-label="Ruta" role="cell">
                     @if (c.sales_route) {
                       <span class="cu-store-chip">
                         <i class="pi pi-directions" aria-hidden="true"></i>
@@ -314,11 +333,11 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                       <span class="comm-muted is-small">—</span>
                     }
                   </td>
-                  <td class="comm-num">
+                  <td class="comm-num dt-num" data-label="Crédito" role="cell">
                     <div class="comm-cell-strong">{{ c.credit_limit || 0 | currency:'MXN':'symbol-narrow':'1.0-2' }}</div>
                     <div class="comm-muted is-small">{{ c.payment_terms_days ?? 0 }}d pago</div>
                   </td>
-                  <td class="cu-link-cell">
+                  <td class="cu-link-cell" data-label="En Kepler" role="cell">
                     @if (c.bases > 0) {
                       <span class="cu-store-chip" [pTooltip]="c.sucursalesTexto">
                         <i class="pi pi-building" aria-hidden="true"></i>
@@ -331,7 +350,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                       <div class="comm-muted is-small">Se llama distinto según la sucursal</div>
                     }
                   </td>
-                  <td>
+                  <td data-label="Estado" role="cell">
                     <span class="cu-status" [class.is-on]="c.estadoLibro === 'activo'">
                       <span class="cu-status-dot" aria-hidden="true"></span>
                       {{ c.estadoLibro === 'activo' ? 'Activo' : 'Dado de baja' }}
@@ -346,7 +365,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                       <div class="comm-muted is-small">{{ c.fichas_en_la_suite }} fichas con esta clave</div>
                     }
                   </td>
-                  <td class="comm-actions" (click)="$event.stopPropagation()">
+                  <td class="comm-actions dt-actions" data-label="Acciones" role="cell" (click)="$event.stopPropagation()">
                     <button pButton size="small" severity="secondary" [text]="true" [disabled]="!c.id" (click)="openEdit(c)" [pTooltip]="c.id ? 'Editar' : 'Esta clave sólo vive en Kepler: no hay ficha que editar'"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
                     @if (c.id && c.active !== false) {
                       @if (c.portal_username) {
@@ -657,6 +676,8 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
       .cu-fix-campos { grid-template-columns: 1fr; }
     }
 
+    /* [AUD-UI.10] Cuando no se pudo contar, se dice: pintar ceros afirmaria una cartera vacia. */
+    .cu-cifra-sin { color: var(--bad-fg); }
     .cu-head-actions { display:flex; gap:.5rem; align-items:center; }
 
     /* ── [ALC.7.13] el diálogo del acto ── */
@@ -928,31 +949,26 @@ export class ComercialCustomersComponent {
   readonly accessMode = signal<'created' | 'reset'>('created');
   accessDialogVisible = false;
 
-  /** Resumen total cargado aparte (todas las filas) para KPI strip — independiente del paginado actual. */
-  readonly summaryAll = signal<Customer[]>([]);
-  readonly kpis = computed(() => {
-    const list = this.summaryAll();
-    const active = list.filter((c) => c.active !== false);
-    return {
-      active: active.length,
-      withRoute: active.filter((c) => !!c.sales_route).length,
-      withStore: active.filter((c) => !!c.store_id).length,
-      totalCredit: active.reduce((s, c) => s + Number(c.credit_limit || 0), 0),
-    };
-  });
+  /** `[AUD-UI.10]` El resumen que cuenta el servidor sobre TODAS las fichas, con sus tres estados. */
+  readonly resumen = signal<ResumenDeCartera | null>(null);
+  readonly resumenCargando = signal(false);
+  readonly resumenNoCargo = signal<string | null>(null);
 
   /** Altas de clientes/día (serie real) → mini-barras de la card "Activos". */
   readonly newSeries = signal<number[]>([]);
   readonly newBars = computed(() => this.bars(this.newSeries()));
 
-  /** Ratios de cobertura (% de activos) → barra de ratio en sus cards. */
+  /**
+   * El porcentaje sale de la cifra y de SU universo, los dos del servidor. `null` cuando no hay
+   * sobre qué calcular: una barra en 0 % afirmaría que ninguna ficha tiene ruta.
+   */
   readonly routeRatio = computed(() => {
-    const k = this.kpis();
-    return k.active > 0 ? Math.round((k.withRoute / k.active) * 100) : 0;
+    const r = this.resumen();
+    return r && r.con_ruta.de > 0 ? Math.round((r.con_ruta.valor / r.con_ruta.de) * 100) : null;
   });
   readonly storeRatio = computed(() => {
-    const k = this.kpis();
-    return k.active > 0 ? Math.round((k.withStore / k.active) * 100) : 0;
+    const r = this.resumen();
+    return r && r.con_tienda.de > 0 ? Math.round((r.con_tienda.valor / r.con_tienda.de) * 100) : null;
   });
 
   /** Geometría de un mini-bar chart. viewBox 100×28, stretch. */
@@ -1013,13 +1029,27 @@ export class ComercialCustomersComponent {
     });
   }
 
+  /**
+   * `[AUD-UI.10]` Las cifras las cuenta el SERVIDOR, sobre todas las fichas.
+   *
+   * ⛔ Antes se pedía `listCustomers({ pageSize: 9999 })` y se sumaba en el navegador. El listado
+   * topa en 200 filas, así que la tira publicaba 200 de 2,050 fichas y un crédito de $20,000
+   * donde la cartera suma $315,000 (medido en prod el 2026-12-12). Y el error se leía como cero.
+   */
   private loadSummary(): void {
-    this.api.listCustomers({ pageSize: 9999 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => this.summaryAll.set(r.data || []),
-      error: () => this.summaryAll.set([]),
+    this.resumenCargando.set(true);
+    this.resumenNoCargo.set(null);
+    this.api.resumenDeCartera().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.resumen.set(r); this.resumenCargando.set(false); },
+      error: (e) => {
+        this.resumen.set(null);
+        this.resumenCargando.set(false);
+        // Lo que no se pudo medir se dice; pintar ceros sería afirmar una cartera vacía.
+        this.resumenNoCargo.set(motivoHttp(e, 'No se pudieron contar los clientes.'));
+      },
     });
     this.api.newCustomersDaily(30).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (rows) => this.newSeries.set((rows || []).map((r) => r.count)),
+      next: (rows) => this.newSeries.set((rows || []).map((r) => r.altas)),
       error: () => this.newSeries.set([]),
     });
   }

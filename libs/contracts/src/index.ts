@@ -198,6 +198,7 @@ export * from './http/alta-clientes.contract';
 export * from './http/caja-de-ahorro.contract';
 export * from './http/customer-status.contract';
 export * from './http/customer-field.contract';
+export * from './http/customer-summary.contract';
 export * from './http/presale-route.contract';
 export * from './http/supervisor-board.contract';
 export * from './http/contabilidad-contpaqi.contract';

@@ -7,6 +7,7 @@ import type { CasillaAntesDelCambio, CasillaPedida, ResultadoCambioFicha, Freshn
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
 import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
 import type { BusquedaMaestro, ResultadoCambioEstadoCliente } from '@megadulces/contracts';
+import type { AltaPorDia, ResumenDeCartera } from '@megadulces/contracts';
 
 /** `[ICR.Z0.1]` Lo que devuelve abrir un folio (total o cíclico): un total trae sus negativos y su hora de corte. */
 export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
@@ -1071,10 +1072,17 @@ export class ComercialService {
   getCustomer(id: string) {
     return this.http.get<Customer>(`${this.base}/customers/${id}`);
   }
-  /** Altas de clientes por día (mini-charts del KPI strip). */
-  newCustomersDaily(days = 30): Observable<Array<{ day: string; count: number }>> {
+  /**
+   * `[AUD-UI.10]` El resumen de la cartera, contado por el servidor sobre TODAS las fichas.
+   * ⛔ No se arma sumando lo que devuelve `listCustomers`: ése topa en 200 filas por página.
+   */
+  resumenDeCartera(): Observable<ResumenDeCartera> {
+    return this.http.get<ResumenDeCartera>(`${this.base}/customers/stats/summary`);
+  }
+  /** Altas de clientes por día. Los días sin altas vienen en cero: la serie no tiene huecos. */
+  newCustomersDaily(days = 30): Observable<AltaPorDia[]> {
     const params = new HttpParams().set('days', String(days));
-    return this.http.get<Array<{ day: string; count: number }>>(`${this.base}/customers/stats/new-daily`, { params });
+    return this.http.get<AltaPorDia[]>(`${this.base}/customers/stats/new-daily`, { params });
   }
   createCustomer(body: Partial<Customer>) {
     return this.http.post<Customer>(`${this.base}/customers`, body);
