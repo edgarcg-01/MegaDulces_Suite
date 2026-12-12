@@ -115,16 +115,18 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
   }
   const sinNada = Math.max(0, activas - conProducto);
   const items: MetricStripItem[] = [
-    { label: 'Con producto asignado', value: conProducto, sub: `de ${activas} ubicaciones activas` },
+    { label: 'Con producto asignado', value: conProducto, sub: `de ${activas} ubicaciones activas`, drill: 'con', drillLabel: 'Ver sólo las que tienen producto' },
     {
       label: 'Sin nada asignado',
       value: sinNada,
       tone: sinNada > conProducto ? 'warn' : undefined,
       sub: 'activas, y nadie les asignó un producto',
+      drill: 'sin',
+      drillLabel: 'Ver sólo las que no tienen nada asignado',
     },
   ];
   // [UB.RF.20] Las de baja se dicen aparte, nunca sumadas: no son lugar donde poner nada.
-  if (deBaja > 0) items.push({ label: 'Dadas de baja', value: deBaja, sub: 'no se pueden usar' });
+  if (deBaja > 0) items.push({ label: 'Dadas de baja', value: deBaja, sub: 'no se pueden usar', drill: 'baja', drillLabel: 'Ver sólo las dadas de baja' });
   return items;
 }
 
@@ -158,7 +160,8 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
 
       <!-- [UB.CR.5] Las dos mitades del universo, antes de la lista. La de «sin nada asignado» es
            la que no se veía: arranca filtrada fuera, y en Padre Hidalgo son 466 de 471. -->
-      <app-metric-strip [items]="resumen()" ariaLabel="Qué hay dentro de las ubicaciones" />
+      <app-metric-strip [items]="resumen()" ariaLabel="Qué hay dentro de las ubicaciones"
+        (drill)="verDesdeResumen($event)" />
 
       <!-- ── Escaneá el rack: la pregunta más frecuente de la bodega ──────── -->
       <section class="surf-card ub-scan">
@@ -252,9 +255,12 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
             @if (conteoPorCodigo().size) {
               <div class="ub-chips" role="group" aria-label="Qué ubicaciones ver">
                 <button type="button" class="ub-chip" [class.ub-chip-on]="soloConProducto()" [attr.aria-pressed]="soloConProducto()"
-                  (click)="soloConProducto.set(true)">Con producto ({{ conProducto().length }})</button>
-                <button type="button" class="ub-chip" [class.ub-chip-on]="!soloConProducto()" [attr.aria-pressed]="!soloConProducto()"
-                  (click)="soloConProducto.set(false)">Todas ({{ ubicacionesReales().length }})</button>
+                  (click)="verDesdeResumen('con')">Con producto ({{ conProducto().length }})</button>
+                <button type="button" class="ub-chip" [class.ub-chip-on]="soloSinProducto()" [attr.aria-pressed]="soloSinProducto()"
+                  (click)="verDesdeResumen('sin')">Sin nada ({{ sinProducto().length }})</button>
+                <button type="button" class="ub-chip" [class.ub-chip-on]="!soloConProducto() && !soloSinProducto()"
+                  [attr.aria-pressed]="!soloConProducto() && !soloSinProducto()"
+                  (click)="verDesdeResumen('todas')">Todas ({{ ubicacionesReales().length }})</button>
               </div>
             }
             @if (hayTipoViejo()) {
@@ -839,7 +845,15 @@ export class AlmacenUbicacionesComponent implements OnInit {
     const q = this.busqueda();
     const t = this.tipoFiltro();
     const m = this.conteoPorCodigo();
-    const base = this.soloConProducto() && m.size ? this.conProducto() : this.ubicacionesReales();
+    // `[UB.CR.8]` Tres mitades, no dos: con producto · sin nada · todas. Sin conteos (`m` vacío)
+    // no se puede decir cuál es cuál, así que se cae a «todas» en vez de dibujar una lista falsa.
+    const base = !m.size
+      ? this.ubicacionesReales()
+      : this.soloSinProducto()
+        ? this.sinProducto()
+        : this.soloConProducto()
+          ? this.conProducto()
+          : this.ubicacionesReales();
     return base.filter((b) => {
       if (t && b.tipo !== t) return false;
       return coincideBusqueda(q, b.code, b.label, b.tipoLabel);
@@ -940,6 +954,38 @@ export class AlmacenUbicacionesComponent implements OnInit {
 
   /** `[UB.RF.38]` Mostrar sólo las que tienen producto (por omisión) o todas, con su conteo dicho. */
   readonly soloConProducto = signal(true);
+
+  /**
+   * `[UB.CR.8]` **La mitad vacía también se puede LISTAR, no sólo contar.**
+   *
+   * `[UB.CR.5]` puso arriba «Sin nada asignado: N», que es la cifra que busca quien llega con
+   * producto nuevo. Pero la lista sólo sabía dos cosas —«Con producto» y «Todas»—, así que para
+   * ver esas N había que apagar un filtro y después encontrarlas a ojo entre las demás. Una cifra
+   * que se publica y no se puede recorrer es la ley 12: el número denuncia y no lleva a arreglarlo.
+   *
+   * Medido en prod el 2026-12-12 (una fila por ubicación; el `LEFT JOIN` a `bin_assignments`
+   * multiplica y daba 3,252 donde hay 370): La Piedad Abastos **16 vacías de 370**, Yurécuaro
+   * **71 de 324**, Padre Hidalgo **402 de 407**. En Abastos son 16 renglones entre 370: a ojo no
+   * se encuentran.
+   *
+   * ⛔ Las dadas de baja NO entran acá, por `[UB.RF.20]`: no tener producto y no poder usarse son
+   * cosas distintas, y mezclarlas ofrecería como lugar lo que Edgar mandó eliminar.
+   */
+  readonly soloSinProducto = signal(false);
+
+  /** `[UB.CR.8]` Activas (no de baja) a las que nadie asignó producto. Vacío si aún no se midió. */
+  readonly sinProducto = computed(() => {
+    const m = this.conteoPorCodigo();
+    if (!m.size) return [];
+    return this.ubicacionesActivas().filter((b) => (m.get(b.code.toUpperCase()) ?? 0) === 0);
+  });
+
+  /** `[UB.CR.8]` Un clic en una cifra de arriba deja la lista en esa mitad. */
+  verDesdeResumen(llave: string): void {
+    this.soloConProducto.set(llave === 'con');
+    this.soloSinProducto.set(llave === 'sin');
+    if (llave === 'baja') this.busqueda.set('');
+  }
 
   /**
    * `[UB.VN.7]` Los productos de la ubicación abierta, **pedidos por nivel**. Antes se pedía el RACK
