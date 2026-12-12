@@ -1,5 +1,5 @@
 // [PDV.31] Sin `import ... from 'vitest'`: la config usa `globals: true`.
-import { abreGavetaAlCobrar, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
+import { abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
 
 // Los precios son los cobrados en Yurécuaro del 24 al 30 de octubre (prototipo validado con Edgar).
 const linea = (p: Partial<LineaCaja>): LineaCaja => ({
@@ -128,5 +128,49 @@ describe('[PDV.31] edad del respaldo de precios', () => {
   it('sin fecha no se inventa una edad', () => {
     expect(edadTexto(null, ahora)).toBe('fecha desconocida');
     expect(edadTexto('no-es-fecha', ahora)).toBe('fecha desconocida');
+  });
+});
+
+// [PDV.R0] Punto 1 de la auditoría del 2026-12-12: la caja guardaba el retiro en el turno MÁS VIEJO abierto.
+describe('[PDV.R0] elegirTurnoDeCaja — a qué turno de Kepler va el arqueo de la caja', () => {
+  const HOY = '2026-12-12';
+  const t = (p: Partial<TurnoElegible>): TurnoElegible => ({ warehouse_code: '04', caja: '1', folio: '100', business_date: HOY, cajero_code: 'ANA', abierto: true, ...p });
+  // Como los manda el servidor: del más viejo al más nuevo (ORDER BY k.c5 ASC).
+  const colgadoDeEnero = t({ folio: '7', business_date: '2026-01-31' });
+  const deHoy = t({ folio: '900' });
+
+  it('el caso medido: con un turno colgado desde enero y el de hoy, elige el de HOY (antes: el de enero)', () => {
+    expect(elegirTurnoDeCaja([colgadoDeEnero, deHoy], '04', 'ANA', HOY, 10)).toEqual({ tipo: 'uno', turno: deHoy });
+  });
+  it('NEGATIVA: sin turno abierto no cae en un cerrado (antes: el cerrado más viejo de la semana)', () => {
+    expect(elegirTurnoDeCaja([t({ abierto: false })], '04', 'ANA', HOY, 10)).toEqual({ tipo: 'ninguno' });
+  });
+  it('la caja que cruzó la medianoche (abierta ayer) sigue entrando DE MADRUGADA', () => {
+    const deAyer = t({ business_date: '2026-12-11T00:00:00.000Z' });
+    expect(elegirTurnoDeCaja([deAyer], '04', 'ANA', HOY, 1)).toEqual({ tipo: 'uno', turno: deAyer });
+  });
+  it('NEGATIVA (revisión): el turno que Ana dejó colgado ayer NO se lleva el retiro de hoy a media mañana', () => {
+    const deAyer = t({ folio: '899', business_date: '2026-12-11' });
+    expect(elegirTurnoDeCaja([deAyer], '04', 'ANA', HOY, 10)).toEqual({ tipo: 'ninguno' });
+  });
+  it('NEGATIVA (revisión): colgado de ayer + el de hoy → el de hoy, no «varios» (que la dejaba trabada)', () => {
+    const deAyer = t({ folio: '899', business_date: '2026-12-11' });
+    expect(elegirTurnoDeCaja([deAyer, deHoy], '04', 'ANA', HOY, 1)).toEqual({ tipo: 'uno', turno: deHoy });
+  });
+  it('si hay turnos de quien está en la caja, sólo cuentan los suyos', () => {
+    const deBeto = t({ caja: '2', cajero_code: 'BETO' });
+    expect(elegirTurnoDeCaja([deBeto, deHoy], '04', 'ana', HOY, 10)).toEqual({ tipo: 'uno', turno: deHoy });
+  });
+  it('NEGATIVA: con dos abiertos posibles NO elige: los devuelve para que la persona escoja', () => {
+    const otro = t({ caja: '2', folio: '901' });
+    expect(elegirTurnoDeCaja([deHoy, otro], '04', 'ANA', HOY, 10)).toEqual({ tipo: 'varios', turnos: [deHoy, otro] });
+  });
+  it('NEGATIVA: otra sucursal o sin sucursal, ninguno', () => {
+    expect(elegirTurnoDeCaja([deHoy], '07', 'ANA', HOY, 10)).toEqual({ tipo: 'ninguno' });
+    expect(elegirTurnoDeCaja([deHoy], null, 'ANA', HOY, 10)).toEqual({ tipo: 'ninguno' });
+  });
+  it('el día anterior se calcula bien en el cambio de mes y de año', () => {
+    const fin = t({ business_date: '2026-12-31' });
+    expect(elegirTurnoDeCaja([fin], '04', 'ANA', '2027-01-01', 2)).toEqual({ tipo: 'uno', turno: fin });
   });
 });

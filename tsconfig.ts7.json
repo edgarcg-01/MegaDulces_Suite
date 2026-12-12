@@ -47,6 +47,7 @@
       "@megadulces/contracts/http/alta-persona": ["./libs/contracts/src/http/alta-persona.contract.ts"],
       "@megadulces/contracts/personas/nombre-propio": ["./libs/contracts/src/personas/nombre-propio.ts"],
       "@megadulces/contracts/http/arqueo-cajas": ["./libs/contracts/src/http/arqueo-cajas.contract.ts"],
+      "@megadulces/contracts/pos/protocolo-caja": ["./libs/contracts/src/pos/protocolo-caja.ts"],
       "@megadulces/contracts/http/codigo-de-barras": ["./libs/contracts/src/http/codigo-de-barras.contract.ts"],
       "@megadulces/contracts/http/application-cost": ["./libs/contracts/src/http/application-cost.contract.ts"],
       "@megadulces/contracts/http/supplier-delivery-notice": ["./libs/contracts/src/http/supplier-delivery-notice.contract.ts"],

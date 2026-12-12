@@ -17522,3 +17522,18 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 ## Conciliación de Análisis de ventas al detalle
 
 - [ ] 🧪 **[AUD-DAT.21]** Filtros comunes de periodo, canal, sucursal madre y ruta en indicadores, series y listados. Se recupera la asignación de Preventa vecinal y se declara el costo que falta. Verificado en sólo lectura contra el agregado diario y en navegador con API simulada, en los tres tamaños en claro y oscuro. Pendiente publicar y validar con una cuenta operativa.
+
+## Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PDV_PUNTO_DE_VENTA.md) §0 · ADR-135
+
+DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firmar; D0 (dinero real) de Dirección General.
+
+- [ ] 🔨 **[PDV.R0.1]** Protocolo de la caja en funciones puras (`libs/contracts/src/pos/protocolo-caja.ts`): evento, texto canónico, problemas (fecha estricta, largos, llaves de más), marca de agua y huecos. 16 pruebas puras en verde en local (control: vector estándar de SHA-256). Criterio: verde en el CI.
+- [ ] 🔨 **[PDV.R0.2]** Migración `20261212091902_commercial_pos_libro_de_la_caja`: `commercial.pos_devices` y `commercial.pos_events`, inmutables por disparador, RLS forzado, `app_runtime` sólo SELECT/INSERT. Criterio: aplicada en el CI y en prod una por una, verificado leyendo prod.
+- [ ] 🔨 **[PDV.R0.3]** Entrada idempotente (`libs/commercial/src/lib/commercial-pos/pos-libro.ts`) con `pos-libro.it.spec.ts` (18 casos contra base real como `app_runtime`). En local se SALTA (sin Postgres). Criterio: los 18 en verde en el job «Pruebas de integración» del CI, leídos en su log, no en el resumen.
+- [ ] 🔨 **[PDV.R0.4]** `/tienda/caja`: el arqueo va al turno abierto de hoy de quien está en la caja, o no elige (`elegirTurnoDeCaja`, 9 pruebas; mutante con la regla vieja: 4 rojas; con «hoy o ayer a cualquier hora»: 2 rojas); los turnos se releen antes de decidir; «Mi arqueo» sólo con `STORE_ARQUEO_CAPTURAR`; cerrar la práctica sin turno de Kepler; aviso de «sin promociones». Criterio: verde en el CI y mirado en la pantalla con la cuenta de una cajera.
+- [ ] ⬜ **[PDV.R0b]** Endpoints `POST /pos/devices` y `POST /pos/devices/:id/events` con la clave `STORE_POS_REGISTRAR` repartida (PDV.26). Espera a que `libs/contracts/src/authz/permissions.ts` no tenga cambios de otra sesión.
+- [ ] ⬜ **[PDV.R1]** La caja de práctica escribe primero en su base local (IndexedDB persistente) y sube a la central.
+- [ ] ⬜ **[PDV.R2]** Nodo de sucursal, doble confirmación y simulacro de fallas en una copia. Espera hardware (DD).
+- [ ] ⬜ **[PDV.R3]** Catálogo versionado y usuarios (DF) por el nodo. Espera DF.
+- [ ] ⬜ **[PDV.R4]** Traductor a Kepler y conciliador. Espera DB.
+- [ ] ⬜ **[PDV.R5]** Piloto en Yurécuaro. Espera D0.
