@@ -199,6 +199,42 @@ suite('[CPAG.2] el complemento de cada PPD recibida contra Postgres real (transa
     expect(r.fuentes).toEqual({ sat_hasta: '2030-03-27', contpaqi_hasta: '2030-06-01' });
   });
 
+  it('⛔ la copia de un pago en la base de otra sucursal no se cuenta dos veces', async () => {
+    const sp = await trx.transaction();
+    try {
+      await sp.raw('RESET ROLE');
+      // El mismo pago de F1 (c1 = '00') replicado en la base de la 07: es de la 00, no de la 07.
+      await sp('kepler_ods.kdxf').insert({
+        sucursal: '07', c1: '00', c2: PROV, c3: '2030-04-20 00:00:00', c4: 26, c5: 1, c6: 'P1-0', c7: 20, c8: 1, c9: 'F1', c10: 1160, c11: 1160,
+      });
+      await sp.raw('SET LOCAL ROLE app_runtime');
+      const f = (await leerComplementos(sp, M, RANGO, '2030-06-10')).facturas.find((x) => x.uuid === U(1));
+      expect(f).toMatchObject({ sucursal: '00', pagado: 1160, primer_pago: '2030-04-20' });
+    } finally {
+      await sp.rollback().catch(() => undefined);
+    }
+  });
+
+  it('⭐ hasta dónde sabe el SAT: el día de México del REP más nuevo de la descarga masiva; otra fuente no cuenta; sin ninguno, null', async () => {
+    const sp = await trx.transaction();
+    try {
+      await sp.raw('RESET ROLE');
+      const rep = (uuid: string, fecha: string | null, source: string) => sp('fiscal.cfdis').insert({
+        tenant_id: M, uuid, rol: 'recibidas', tipo_comprobante: 'P', source, estatus_sat: 'vigente', emisor_rfc: RFC, total: 0, fecha, moneda: 'XXX',
+      });
+      await rep(U(40), '2030-03-31 23:30:00-06', 'descarga_masiva');  // ya es 1-abr en UTC: cuenta el día de México
+      await rep(U(41), '2030-05-20 12:00:00-06', 'contpaqi_add');     // más nuevo, pero no es la descarga del SAT
+      await rep(U(42), null, 'descarga_masiva');                     // sin fecha: max() la ignora; el orden DESC la pondría primero
+      await sp.raw('SET LOCAL ROLE app_runtime');
+      expect((await leerComplementos(sp, M, RANGO, '2030-06-10')).fuentes.sat_hasta).toBe('2030-03-31');
+    } finally {
+      await sp.rollback().catch(() => undefined);
+    }
+    // Control: al revertir vuelve el de antes; y un tenant sin ningún REP no inventa fecha.
+    expect((await leer('2030-06-10')).fuentes.sat_hasta).toBe('2030-03-27');
+    expect((await leerComplementos(trx, '00000000-0000-0000-0000-0000000000ee', RANGO, '2030-06-10')).fuentes.sat_hasta).toBeNull();
+  });
+
   it('el filtro por RFC deja sólo ese proveedor', async () => {
     const r = await leerComplementos(trx, M, { ...RANGO, emisor_rfc: SIN_KEPLER.toLowerCase() }, '2030-06-10');
     expect(r.facturas.map((f) => f.uuid)).toEqual([U(15)]);

@@ -39,11 +39,19 @@ SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS emisor_rfc, c.emisor_
    AND c.fecha >= ?::date AND c.fecha < (?::date + 1)
    AND (?::text IS NULL OR c.emisor_rfc = ?::text)`;
 
-/** El REP más nuevo de la descarga del SAT: hasta dónde sabe esa fuente. Parámetros: `[tenant]`. */
+/**
+ * El REP más nuevo de la descarga del SAT: hasta dónde sabe esa fuente. Parámetros: `[tenant]`. Sin ninguno, no hay fila.
+ * Es el día de la `fecha` más nueva y no `max()` del día: con `source = 'descarga_masiva'` el día es siempre el de
+ * México, que crece con la fecha, y así el índice `(tenant_id, fecha)` lo encuentra al revés. Medido en prod el
+ * 2026-12-13 con el mismo resultado: 190–222 ms → menos de 1 ms (`visual/variantes.js`).
+ */
 export const SQL_SAT_HASTA = `
-SELECT max(${sqlDiaDelCfdi('c')}) AS hasta
+SELECT ${sqlDiaDelCfdi('c')} AS hasta
   FROM fiscal.cfdis c
- WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'P' AND c.source = 'descarga_masiva'`;
+ WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'P' AND c.source = 'descarga_masiva'
+   AND c.fecha IS NOT NULL
+ ORDER BY c.fecha DESC
+ LIMIT 1`;
 
 /** REP vigentes de la copia de ContPAQi por factura. Parámetros: `[uuids en MAYÚSCULAS (text[])]`. */
 export const SQL_REPS_CONTPAQI = `
@@ -77,6 +85,9 @@ const TIPOS = TIPOS_PAGO_CON_COMPLEMENTO.join(', ');
 /**
  * Lo pagado a cada documento ligado: aplicaciones de `kdxf` con 25/26/60, sin las de un pago CANCELADO (`[PGP.67]`).
  * La fecha del pago es la de la aplicación (`kdxf.c3`), la misma de la medición del 2026-12-13.
+ * Sin `btrim(x.c1) = x.sucursal`: sobra, porque `x.c1 = d.c1` y los `d` salen de `SQL_DOCUMENTOS_DE_ACREEDORES`, que ya
+ * lo exige. Con él, el planificador esperaba 189 aplicaciones en vez de ~38 mil y ordenaba todas; sin él recorre la llave
+ * de `kdxf` ya ordenada. Medido en prod el 2026-12-13 con el mismo resultado: 264–267 ms → 64–66 ms.
  * Parámetros: `[llaves, sucursales, c1, c2, tipos (int[]), subtipos (int[]), folios]`, alineados.
  */
 export const SQL_PAGOS_DE_DOCUMENTOS = `
@@ -84,7 +95,7 @@ SELECT d.llave, sum(x.c10)::float8 AS pagado,
        to_char(min(x.c3), 'YYYY-MM-DD') AS primer_pago, to_char(max(x.c3), 'YYYY-MM-DD') AS ultimo_pago
   FROM unnest(?::text[], ?::text[], ?::text[], ?::text[], ?::int[], ?::int[], ?::text[]) AS d(llave, sucursal, c1, c2, t, s, folio)
   JOIN kepler_ods.kdxf x
-    ON btrim(x.c1) = x.sucursal AND x.sucursal = d.sucursal AND x.c1 = d.c1 AND x.c2 = d.c2
+    ON x.sucursal = d.sucursal AND x.c1 = d.c1 AND x.c2 = d.c2
    AND x.c7 = d.t AND x.c8 = d.s AND btrim(x.c9) = d.folio AND x.c4 IN (${TIPOS})
  WHERE NOT EXISTS (
          SELECT 1 FROM kepler_ods.kdm1 m
