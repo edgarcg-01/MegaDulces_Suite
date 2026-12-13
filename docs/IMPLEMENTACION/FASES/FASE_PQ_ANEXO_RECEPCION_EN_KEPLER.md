@@ -38,6 +38,8 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            renglones en la foto) y la deja en A. En 30 días (serie 1, las 9) la Suite escribe 432 de 539
            requisiciones X-A-30 y 398 de 1,033 OC X-A-35; vales X-A-37, órdenes de entrada X-A-40 y aplicaciones
            X-A-20: 0. Francisco propone que el vale salga antes que la orden de entrada (cambia DR1): espera a Edgar.
+           2026-12-13 (§8): el vale primero, contado — el escritor más los ocho lectores de §3i, grande,
+           4 a 7 semanas estimadas en cinco rebanadas; R1 («llegó» = orden de entrada) va primero aunque no se firme.
 ```
 
 ## 1. El pedido, literal
@@ -744,6 +746,39 @@ sólo lectura no compite con ellos.
 | 5 | **PQ.112.5** el Andén entra por la OC y cerrar escribe el vale | C3 | Las cinco preguntas de `diseno` §0b por escrito, con los seis capturistas |
 | 6 | **PQ.112.6** la orden de entrada (escalón 2) | C1–C3 | Sólo con D37 firmada y 1–5 verificados en la piloto |
 
+### El vale primero, contado (2026-12-13)
+
+Si Edgar firma la propuesta de §3h (el vale sale antes que la orden de entrada), el trabajo no es sólo
+`[PQ.112.4]`: son también los ocho lectores de §3i, que hoy entienden «vale» como «llegó». Contado en el código
+de `main`. Las semanas son una **estimación por analogía** con los tres escritores de OC que ya existen; cuánto
+tardaron de verdad `[PQ.110]` y `[PQ.160]` está **NO MEDIDO**.
+
+**Tamaño (método §A.5): grande** en los tres bloques. Los lectores de peso alto, porque «en camino» lo leen 13
+roles. Los de peso medio, porque cancelar y editar la OC escriben en Kepler. Y el escritor, porque escribe en
+Kepler y lo usan Compras y Recepción. Ninguno se usa en un evento con gente a la vez, así que no lleva veda.
+
+| Rebanada | Qué toca (filas de §3i) | Esfuerzo |
+|---|---|---|
+| **R1** · «llegó» = la orden de entrada `X-A-40` | Filas 1–3, con una sola pieza que diga qué llegó y qué va en camino: «en camino» (5 lugares en 3 archivos, uno es el plan nocturno), OC abiertas (4 archivos, uno de pantalla) y existencia negativa (una vista nueva). Unos 12 archivos de prueba que ya existen | M |
+| **R2** · lectores de peso medio | Filas 5–8: cancelar y editar la OC (2 archivos), la fecha de recepción (una vista que leen unos 10 servicios), el surtido del proveedor (una vista materializada) y la cadena de Maat (cálculo nocturno). Unos 10 archivos de prueba | M |
+| **R3** · el escritor, `[PQ.112.4]` | Alta del vale, rebaja de la OC y baja (§3g y §3h), con interruptor y tope, ensayo contra el Kepler vivo de la 08 sin guardar y prueba contra base real. Por analogía, lo que hacen juntos los escritores de OC: alta 756 líneas, cancelar 628, editar 271 | L |
+| **R4** · la pantalla | Fila 4: el botón en Emparejar, y que el aviso deje de restarse dos veces | S–M |
+| **R5** · piloto en la 08 | Compras y Recepción con sus cuentas, con la métrica de antes y después | NO MEDIDO |
+
+En total, **4 a 7 semanas de una persona** sin el piloto: XL en la escala de `criterios.md`, que pide partirlo, y
+eso son R1–R5. El escritor solo pasa de **M** (el «escalón 1» de arriba) a **L**, porque ahora lleva la rebaja de la OC
+y su baja medidas.
+
+- ⇒ **R1 va primero, aunque no se firme el vale primero.** Hoy el vale llega una mediana de 3 minutos antes que su
+  orden de entrada (§3i), así que «llegó = orden de entrada» casi no debería mover ninguna cifra, y ése es su
+  control. Además limpia el ruido de los 33 vales vivos sin orden y deja a los lectores listos para cuando el vale
+  se adelante.
+- ⚠️ Hay pruebas que ya existen y codifican la regla vieja («vale vivo = falta la entrada»): cambiarlas pide
+  permiso (ley 16).
+- Lo que exige el tamaño grande: la ficha firmada, las decisiones firmadas antes de cada rebanada, la prueba a escala
+  real y un simulacro con gente aprobado, verificar en el equipo de cada papel, soltar fuera de horas de uso y la
+  métrica de antes y después.
+
 ## 9. Items
 
 - **`[PQ.112.1]`** 🔨 (2026-11-24: vale medido; orden de entrada sin `kdil`/`kdik` antes/después, §3b)
@@ -913,6 +948,7 @@ sólo lectura no compite con ellos.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-13 | **El vale primero, contado** (§8): el escritor `[PQ.112.4]` más los ocho lectores de §3i salen grandes en los tres bloques, de 4 a 7 semanas estimadas por analogía, en cinco rebanadas: R1 «llegó» = orden de entrada (M), R2 lectores de peso medio (M), R3 el escritor (L), R4 la pantalla (S–M) y R5 el piloto en la 08 (NO MEDIDO). R1 va primero aunque no se firme el vale primero: hoy casi no mueve cifras, y ése es su control. Agregado a `MegaDulces_PM#138` para Edgar | Francisco · Claude |
 | 2026-12-13 | **`[PQ.112.1]` quién lee el vale hoy, antes de voltearlo** (§3i, condición de DR0): en Kepler, quien captura la orden de entrada (mediana 3 minutos después del vale); en la Suite, cuatro lectores de peso alto —«en camino» del sugerido (23,703 llamadas en 30 días), OC abiertas, existencia negativa y el propio aviso de entrega—, cuatro de peso medio y el resto sólo muestra el folio. El volteo exige una sola definición de «llegó»: la orden de entrada | Francisco · Claude |
 | 2026-12-13 | **`[PQ.112.1]` la baja del vale** (§3h): el cancelado queda en `C`, en cero y sin renglones; la OC recupera su pendiente (16 de 17 OC estáticas; 6 de 6 y 82 de 82 renglones contra la foto), su saldo vuelve al total y queda en `A` si no le queda vale vivo (18 de las 19 en `A` tienen un cancelado, contra 2.3 %). El vale rebaja la OC en cualquier estado vivo. Con orden de entrada: ningún vale se cancela con su orden viva (158 de 158 canceladas, siempre antes o en el mismo minuto), y cancelar la orden devuelve el pendiente al vale y lo deja en `A` (15 de 17). Sin causa: 2 de 134 OC de septiembre que no recuperaron todo. **Propuesta de Francisco:** el vale sale antes que la orden de entrada (cambia DR1); espera a Edgar | Francisco · Claude |
 | 2026-12-12 | **`[PQ.112.1]` la comparación contra la foto** (§3g; tocaba el 7). El saldo de la OC **sí tiene regla**: lo recibido a precio de la OC por el factor de impuestos de toda la OC (50 de 50 vales, 168 de 168 OC de la Suite en R, placebo 0–1). Corrige §3f.4, que leyó `c15` como subtotal y es el IEPS. El vale queda con todo su efecto sobre la OC medido. La orden de entrada: costo = última entrada en 142 de 142 y acumulados en 126 de 142; 12 se reinician por periodo, con regla NO MEDIDA, y eso frena `[PQ.112.6]` | Claude |
