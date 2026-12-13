@@ -3,8 +3,10 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { Subscription, catchError, forkJoin, of } from 'rxjs';
+import { SelectModule } from 'primeng/select';
 import { coincideBusqueda } from '@megadulces/ui-web';
+import { warehouseName } from '@megadulces/contracts';
 import type {
   LoadGuide,
   LoadGuideOrderRow,
@@ -14,7 +16,7 @@ import type {
   PresaleOrderRow,
   PresaleStage,
 } from '@megadulces/contracts';
-import { PresaleLoadService } from './presale-load.service';
+import { PresaleLoadService, type SucursalDeReparto } from './presale-load.service';
 import { esSinSenal } from '../../core/http/sin-senal';
 import { avisoGrupo, companeros, esDeGrupo, juntarGrupos, recoleccion } from './presale-grupos.util';
 
@@ -27,6 +29,9 @@ const ETAPA: Partial<Record<PresaleStage, string>> = {
 
 const money = (n: number | null | undefined): string =>
   '$' + Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** `[MCP.40.4.7]` La última sucursal que eligió quien reparte para varias: la siguiente vez ya no se le pregunta. */
+export const SUCURSAL_GUARDADA = 'md.llevar.sucursal';
 
 const dm = (v: string | null | undefined): string => {
   if (!v) return '—';
@@ -45,12 +50,18 @@ const dm = (v: string | null | undefined): string => {
  * de Kepler que entrega (el más parecido al pedido arriba), dice si fue completo o con diferencia y
  * cuánto cobró en efectivo y en transferencia. Si no se pudo, registra el motivo y el pedido queda
  * libre para otro día. Nada de esto factura ni mueve inventario: el cobro ya ocurrió en Kepler.
+ *
+ * `[MCP.40.4.7]` Quién lleva qué (regla de negocio, 2026-12-13): el repartidor, los pedidos de todos los vendedores
+ * de su sucursal; el del CEDIS, que da servicio a todas, elige primero la sucursal y ve los de ésa; el vendedor que
+ * reparte, sólo los suyos. Las sucursales salen de su alcance (`me/scope`): con una sola no hay nada que elegir; con
+ * varias, se le propone la que eligió la vez pasada (se recuerda en el teléfono) o la de su ficha, y si ninguna está
+ * en su alcance, elige. «Mis guías de hoy» no se recorta: son todas las suyas.
  */
 @Component({
   selector: 'app-presale-load',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SelectModule],
   template: `
     <div class="pl">
       <div class="pl-head">
@@ -75,7 +86,7 @@ const dm = (v: string | null | undefined): string => {
               <i class="pi pi-directions" aria-hidden="true"></i>
               <div>
                 @for (r of porRecolectar(); track r.branch) {
-                  <div><b>Recolectar en {{ r.branch }}: {{ r.productos }} {{ r.productos === 1 ? 'producto' : 'productos' }}</b><span class="muted"> · {{ r.pedidos }} {{ r.pedidos === 1 ? 'pedido' : 'pedidos' }}@if (r.grupos.length) { de <span class="mono">{{ r.grupos.join(', ') }}</span> }</span></div>
+                  <div><b>Recolectar en {{ nombreSucursal(r.branch) }}: {{ r.productos }} {{ r.productos === 1 ? 'producto' : 'productos' }}</b><span class="muted"> · {{ r.pedidos }} {{ r.pedidos === 1 ? 'pedido' : 'pedidos' }}@if (r.grupos.length) { de <span class="mono">{{ r.grupos.join(', ') }}</span> }</span></div>
                 }
                 <span class="muted">Partes de pedidos agrupados: pasa por ellas a esa sucursal. Todo el cobro se entrega en la caja del pedido.</span>
               </div>
@@ -84,7 +95,7 @@ const dm = (v: string | null | undefined): string => {
           @for (g of d.mine; track g.id) {
             <section class="pl-guia" [class.impresa]="g.status !== 'abierta'">
               <div class="pl-guia-h">
-                <div><b class="mono">{{ g.folio }}</b><span class="muted"> · {{ g.sales_route }} · {{ g.branch }}</span></div>
+                <div><b class="mono">{{ g.folio }}</b><span class="muted"> · {{ g.sales_route }} · {{ nombreSucursal(g.branch) }}</span></div>
                 <span class="pl-tag" [class.ok]="g.status !== 'abierta'">{{ g.status === 'liquidada' ? 'Liquidada' : g.status === 'impresa' ? 'Impresa' : 'Por imprimir' }}</span>
               </div>
               @for (o of ordenados(g.orders); track o.order_id) {
@@ -122,12 +133,24 @@ const dm = (v: string | null | undefined): string => {
         }
 
         <h2 class="pl-h2">Para llevar</h2>
-        <p class="pl-src muted">{{ d.source === 'propios' ? 'Pedidos que tú levantaste.' : 'Pedidos de las sucursales que te tocan.' }}</p>
+        @if (eligeSucursal()) {
+          <!-- [MCP.40.4.7] Quien reparte para varias sucursales (el CEDIS) elige a cuál da servicio, y ve los pedidos de ésa. -->
+          <label class="pl-suc-l" for="pl-suc">Sucursal a la que das servicio</label>
+          <p-select inputId="pl-suc" [options]="opcionesSucursal()" optionLabel="label" optionValue="value"
+                    [ngModel]="sucursal()" (ngModelChange)="elegirSucursal($event)"
+                    placeholder="Elige la sucursal" appendTo="body" panelStyleClass="pl-suc-panel"></p-select>
+        }
+        <p class="pl-src muted" role="status">{{ fuenteTexto() }}</p>
+        @if (faltaElegir()) {
+          <div class="pl-empty"><i class="pi pi-building" aria-hidden="true"></i><span>Elige la sucursal a la que vas a dar servicio.</span></div>
+        } @else if (cambiando()) {
+          <div class="pl-skel" aria-busy="true"><div></div><div></div></div>
+        } @else {
         @if (d.available.length > 6) {
           <input class="pl-q" type="search" [ngModel]="q()" (ngModelChange)="q.set($event)" placeholder="Buscar cliente, folio o ruta" aria-label="Buscar cliente, folio o ruta" />
         }
         @if (!visibles().length) {
-          <div class="pl-empty"><i class="pi pi-inbox" aria-hidden="true"></i><span>{{ d.available.length ? 'Ningún pedido con esa búsqueda.' : 'No hay pedidos de preventa para llevar.' }}</span></div>
+          <div class="pl-empty"><i class="pi pi-inbox" aria-hidden="true"></i><span>{{ d.available.length ? 'Ningún pedido con esa búsqueda.' : vacioTexto() }}</span></div>
         }
         @for (grupo of grupos(); track grupo.ruta) {
           <div class="pl-ruta">{{ grupo.ruta }} <span class="muted">· {{ grupo.pedidos.length }}</span></div>
@@ -148,6 +171,7 @@ const dm = (v: string | null | undefined): string => {
               </div>
             </label>
           }
+        }
         }
       }
 
@@ -257,6 +281,9 @@ const dm = (v: string | null | undefined): string => {
     @media (prefers-reduced-motion: reduce) { .pl-refresh.spinning i { animation:none; } }
     .pl-h2 { font-size:var(--fs-h3); font-weight:700; margin:1.1rem 0 .45rem; }
     .pl-src { font-size:var(--fs-xs); margin:-.25rem 0 .5rem; }
+    .pl-suc-l { display:block; font-size:var(--fs-sm); font-weight:600; margin:0 0 .3rem; }
+    /* Al crecer a 44 px el texto se quedaba arriba (visto en la captura): se centra. */
+    p-select { width:100%; min-height:2.75rem; margin-bottom:.6rem; align-items:center; }
     .pl-msg { margin:.6rem 0; padding:.6rem .75rem; border-radius:10px; background:var(--card-bg); border:1px solid var(--border-color); font-size:var(--fs-sm); }
     .pl-msg.bad, .bad { color:var(--bad-fg); }
     .pl-msg.bad { border-left:3px solid var(--bad-fg); }
@@ -346,6 +373,35 @@ export class PresaleLoadComponent implements OnInit {
   readonly q = signal('');
   readonly ocupado = signal<'cargar' | 'quitar' | 'detalle' | 'entregar' | 'no' | null>(null);
 
+  // [MCP.40.4.7] Sucursal a la que da servicio quien reparte para varias.
+  /** Las de su alcance. `null` = no se supo (sin señal o falló): la lista sale como antes, recortada por el servidor. */
+  readonly sucursales = signal<SucursalDeReparto[] | null>(null);
+  /** La que eligió. Sólo se llena cuando tiene varias: con una, el servidor ya recorta a ésa. */
+  readonly sucursal = signal<string | null>(null);
+  /** Entre que cambia de sucursal y llega la lista nueva: no se le muestra la de la sucursal anterior. */
+  readonly cambiando = signal(false);
+  readonly nombreSucursal = warehouseName;
+  readonly opcionesSucursal = computed(() =>
+    (this.sucursales() ?? []).map((s) => ({ value: s.value, label: this.nombreDe(s) })));
+  /** Reparte por sucursal (no sólo lo suyo) y le tocan varias: elige. */
+  readonly eligeSucursal = computed(() => this.data()?.source === 'sucursal' && (this.sucursales()?.length ?? 0) > 1);
+  readonly faltaElegir = computed(() => this.eligeSucursal() && !this.sucursal());
+  readonly fuenteTexto = computed(() => {
+    const d = this.data();
+    if (!d || d.source === 'propios') return 'Pedidos que tú levantaste.';
+    const s = this.sucursales();
+    if (s === null) return 'Pedidos de las sucursales que te tocan.';
+    if (!s.length) return 'No tienes sucursal asignada: pide en oficina que te la asignen.';
+    if (s.length === 1) return 'Pedidos de ' + this.nombreDe(s[0]) + '.';
+    const elegida = s.find((x) => x.value === this.sucursal());
+    return elegida ? 'Pedidos de ' + this.nombreDe(elegida) + '.' : '';
+  });
+  readonly vacioTexto = computed(() => {
+    const s = this.sucursales();
+    const una = s?.length === 1 ? s[0] : s?.find((x) => x.value === this.sucursal());
+    return 'No hay pedidos de preventa para llevar' + (una && this.data()?.source === 'sucursal' ? ' en ' + this.nombreDe(una) : '') + '.';
+  });
+
   // [MCP.6] Hoja de entrega.
   readonly entregaId = signal<string | null>(null);
   readonly detalle = signal<PresaleFieldOrderDetail | null>(null);
@@ -420,18 +476,46 @@ export class PresaleLoadComponent implements OnInit {
   );
 
   ngOnInit(): void {
-    this.reload();
     this.destroyRef.onDestroy(() => { this.sub?.unsubscribe(); this.subDet?.unsubscribe(); });
+    // [MCP.40.4.7] Primero sus sucursales, para pedir la lista ya de la que le toca: la que eligió la vez pasada y,
+    // si no, la de su ficha; las dos, sólo si están en su alcance. Si no se pueden leer, la lista sale como antes:
+    // el servidor la recorta igual a su alcance.
+    this.loading.set(true);
+    forkJoin({
+      s: this.api.misSucursales(),
+      ficha: this.api.miSucursalDeFicha().pipe(catchError(() => of(null))),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ s, ficha }) => {
+        this.sucursales.set(s);
+        const inicial = [this.leerGuardada(), ficha].find((v) => !!v && s.some((x) => x.value === v));
+        if (s.length > 1 && inicial) this.sucursal.set(inicial);
+        this.reload();
+      },
+      error: () => this.reload(),
+    });
+  }
+
+  /** `[MCP.40.4.7]` Cambia la sucursal a la que da servicio: la lista se vuelve a pedir de ésa. */
+  elegirSucursal(valor: string | null): void {
+    if (!valor || valor === this.sucursal()) return;
+    this.sucursal.set(valor);
+    try { localStorage.setItem(SUCURSAL_GUARDADA, valor); } catch { /* sin almacenamiento: se vuelve a preguntar */ }
+    // Lo elegido de la otra sucursal no se carga en ésta.
+    this.sel.set(new Set());
+    this.msg.set(null);
+    this.cambiando.set(true);
+    this.reload();
   }
 
   reload(): void {
     this.loading.set(true);
     this.err.set(null);
     this.sub?.unsubscribe();
-    this.sub = this.api.campo().subscribe({
+    this.sub = this.api.campo(this.sucursal()).subscribe({
       next: (d) => this.aplicar(d),
       error: (e: HttpErrorResponse) => {
         this.loading.set(false);
+        this.cambiando.set(false);
         // [VTK.16] Sin señal también es el 504 sin cuerpo del service worker (en el navegador).
         this.err.set(esSinSenal(e) ? 'Sin conexión: revisa tu señal y actualiza.' : e?.status === 403 ? 'Tu usuario no tiene permiso para llevar pedidos.' : 'No se pudieron cargar los pedidos. Actualiza en un momento.');
       },
@@ -455,9 +539,9 @@ export class PresaleLoadComponent implements OnInit {
   /** `[MCP.3.13]` En «Mis guías»: de qué pedido es la parte y dónde se recoge (la sucursal es la de la guía). */
   avisoGuia(o: LoadGuideOrderRow, g: LoadGuide): string | null {
     if (!esDeGrupo(o)) return null;
-    if (o.group_main_branch && o.group_main_branch !== g.branch) return 'Parte de ' + (o.group_code ?? 'un pedido agrupado') + ': recolectar en ' + g.branch;
+    if (o.group_main_branch && o.group_main_branch !== g.branch) return 'Parte de ' + (o.group_code ?? 'un pedido agrupado') + ': recolectar en ' + warehouseName(g.branch);
     const otras = (o.group_branches ?? []).filter((b) => b !== g.branch);
-    return otras.length ? 'Parte de este pedido sale de ' + otras.join(', ') : null;
+    return otras.length ? 'Parte de este pedido sale de ' + otras.map((b) => warehouseName(b)).join(', ') : null;
   }
 
   llevar(): void {
@@ -465,7 +549,7 @@ export class PresaleLoadComponent implements OnInit {
     if (!ids.length) return;
     this.ocupado.set('cargar');
     this.msg.set(null);
-    this.api.cargar(ids).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.cargar(ids, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         this.ocupado.set(null);
         this.aplicar(d);
@@ -478,7 +562,7 @@ export class PresaleLoadComponent implements OnInit {
   quitar(orderId: string): void {
     this.ocupado.set('quitar');
     this.msg.set(null);
-    this.api.quitar(orderId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.quitar(orderId, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => { this.ocupado.set(null); this.aplicar(d); },
       error: (e: HttpErrorResponse) => { this.ocupado.set(null); this.msg.set({ texto: this.errorTexto(e, 'No se pudo quitar el pedido.'), mal: true }); this.reload(); },
     });
@@ -559,7 +643,7 @@ export class PresaleLoadComponent implements OnInit {
       cash_amount: this.num(this.efectivo()),
       transfer_amount: t,
       transfer_ref: t > 0 ? this.ref().trim() : undefined,
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    }, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         this.ocupado.set(null);
         this.aplicar(d);
@@ -576,7 +660,7 @@ export class PresaleLoadComponent implements OnInit {
     if (!orderId || reason.length < 5) return;
     this.ocupado.set('no');
     this.errEntrega.set(null);
-    this.api.noEntregado({ order_id: orderId, reason }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.noEntregado({ order_id: orderId, reason }, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         this.ocupado.set(null);
         this.aplicar(d);
@@ -637,9 +721,20 @@ export class PresaleLoadComponent implements OnInit {
   private aplicar(d: PresaleFieldResponse): void {
     this.data.set(d);
     this.loading.set(false);
+    this.cambiando.set(false);
     // La selección sólo conserva lo que sigue disponible.
     const libres = new Set(d.available.map((p) => p.id));
     this.sel.set(new Set([...this.sel()].filter((id) => libres.has(id))));
+  }
+
+  /** La sucursal por su nombre (`warehouseName`, el de toda la app); si no la conoce, el que dio el servidor. */
+  private nombreDe(s: SucursalDeReparto): string {
+    const n = warehouseName(s.value);
+    return n && n !== s.value ? n : s.label || s.value;
+  }
+
+  private leerGuardada(): string | null {
+    try { return localStorage.getItem(SUCURSAL_GUARDADA); } catch { return null; }
   }
 
   private errorTexto(e: HttpErrorResponse, defecto: string): string {

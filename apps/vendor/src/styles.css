@@ -165,6 +165,15 @@ button, [role="button"], [role="tab"] {
   -webkit-user-select: none;
 }
 
+/* [MCP.40.4.7] La lista del selector de sucursal de «Llevar pedidos» sale en <body> (appendTo), fuera
+   del alcance de los estilos del componente: sus opciones se tocan con el dedo y medían 29 px en la
+   prueba visual. Sólo esa lista (panelStyleClass), para no mover los demás selectores sin mirarlos. */
+@media (pointer: coarse) {
+  .pl-suc-panel .p-select-option {
+    min-height: var(--tap-min);
+  }
+}
+
 /*
  * iOS auto-zoom kill: inputs <16px detonan auto-zoom de Safari mobile que
  * desencaja layout y molesta. Forzamos 16px en mobile para los inputs.

@@ -234,6 +234,12 @@ export interface ListOrdersQuery {
    * mesa y caja NO, porque cada sucursal surte y cobra su parte.
    */
   group?: boolean;
+  /**
+   * `[MCP.40.4.4]` «Por entregar» de la app del vendedor: deja fuera lo que ya se entregó en una guía de carga y
+   * trae `load_guide_folio`, `load_guide_status`, `load_guide_rider_name` y `load_guide_is_mine` de lo que va cargado
+   * en una, que entrega en «Llevar» quien reparte la guía ({@link ESTADOS_EN_GUIA}). Sin la marca, la lista no cambia.
+   */
+  pending_delivery?: boolean;
 }
 
 /**
@@ -264,6 +270,27 @@ const GRUPO_PARTES_SQL = `CASE WHEN o.group_id IS NULL THEN NULL ELSE (
     LEFT JOIN commercial.warehouses gw ON gw.id = g.warehouse_id
     LEFT JOIN commercial.presale_picks pp ON pp.tenant_id = g.tenant_id AND pp.order_id = g.id
    WHERE g.tenant_id = o.tenant_id AND g.group_id = o.group_id AND g.deleted_at IS NULL) END`;
+
+/**
+ * `[MCP.40.4.4]` Un pedido va en una guía de carga cuando su renglón más reciente en una guía que no está cancelada
+ * está `cargado`, y ya se entregó en ella cuando está `entregado`. `quitado`, `regreso` y `no_entregado` lo devuelven
+ * a entregable. La misma regla frena «Marcar entregado» (`frenoGuiaDeCarga`) y separa «Por entregar» en la app del
+ * vendedor (`list` con `pending_delivery`): la entrega en la guía no cambia el estado del pedido (`[MCP.6]`), así que
+ * sin esta regla un pedido entregado en su guía seguía «Listo para entregar» (19 en prod el 2026-12-12).
+ */
+export const ESTADOS_EN_GUIA = ['cargado', 'entregado'] as const;
+
+/** `[MCP.40.4.4]` La guía vigente del pedido `o` como `gv` (`status`, `folio`, `guide_status`, y quién la reparte:
+ * `rider_user_id`, `rider_name`), con {@link ESTADOS_EN_GUIA}. La entrega la registra quien reparte la guía. */
+const GUIA_VIGENTE_SQL = `LEFT JOIN LATERAL (
+    SELECT lgo.status, g.folio, g.status AS guide_status, g.rider_user_id, ru.nombre AS rider_name
+      FROM commercial.load_guide_orders lgo
+      JOIN commercial.load_guides g ON g.id = lgo.guide_id AND g.tenant_id = lgo.tenant_id
+      LEFT JOIN identity.users ru ON ru.id = g.rider_user_id AND ru.tenant_id = g.tenant_id
+     WHERE lgo.tenant_id = o.tenant_id AND lgo.order_id = o.id
+       AND lgo.status IN (${ESTADOS_EN_GUIA.map((s) => `'${s}'`).join(', ')}) AND g.status <> 'cancelada'
+     ORDER BY lgo.added_at DESC
+     LIMIT 1) gv ON true`;
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -2314,7 +2341,7 @@ export class CommercialOrdersService {
         this.on('g.id', '=', 'lgo.guide_id').andOn('g.tenant_id', '=', 'lgo.tenant_id');
       })
       .where('lgo.order_id', orderId)
-      .whereIn('lgo.status', ['cargado', 'entregado'])
+      .whereIn('lgo.status', [...ESTADOS_EN_GUIA])
       .whereNot('g.status', 'cancelada')
       .orderBy('lgo.added_at', 'desc')
       .first('lgo.status', 'g.folio', 'g.status as guide_status')) as
@@ -3398,6 +3425,11 @@ export class CommercialOrdersService {
       if (query.to) q = q.where('o.created_at', '<=', query.to);
       // [MCP.3.14] Agrupado: sólo el principal (o el pedido sin grupo); sus partes se suman a él.
       if (query.group) q = q.where((w) => w.whereNull('o.group_id').orWhereRaw('o.group_id = o.id'));
+      // [MCP.40.4.4] Lo entregado en su guía ya no está por entregar (sigue `confirmed`, MCP.6); lo cargado viaja con
+      // su guía. Antes del conteo, para que `total` diga lo mismo que la lista.
+      if (query.pending_delivery) {
+        q = q.joinRaw(GUIA_VIGENTE_SQL).where((w) => w.whereNull('gv.status').orWhereNot('gv.status', 'entregado'));
+      }
       // [MCP.30] Buscar en TODO lo que cumple los filtros, no sólo en la página: folio, cliente, su clave,
       // productos, quién lo levantó y ruta (el mismo motor que «Mis pedidos»). `total` cuenta lo encontrado.
       if (typeof query.q === 'string' && query.q.trim()) {
@@ -3453,6 +3485,17 @@ export class CommercialOrdersService {
           'o.confirmed_at',
           'o.fulfilled_at',
           'o.cancelled_at',
+          ...(query.pending_delivery
+            ? [
+                'gv.folio as load_guide_folio',
+                'gv.guide_status as load_guide_status',
+                'gv.rider_name as load_guide_rider_name',
+                // ¿La reparte quien pregunta? Sólo entonces la pantalla lo manda a «Llevar pedidos».
+                trx.raw('coalesce(gv.rider_user_id = ?::uuid, false) as load_guide_is_mine', [
+                  this.tenantCtx.get()?.userId || null,
+                ]),
+              ]
+            : []),
         )
         .orderBy('o.created_at', 'desc')
         .limit(pageSize)

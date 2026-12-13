@@ -217,6 +217,14 @@ export interface VendorOrder extends Order {
   route_name?: string | null;
   folio?: string;
   requested_delivery_date?: string | null;
+  /** `[MCP.40.4.4]` La guía de carga en la que va el pedido (sólo «Por entregar»); su entrega se registra en «Llevar pedidos». */
+  load_guide_folio?: string | null;
+  /** `[MCP.40.4.4]` `abierta` (todavía sin imprimir) o `impresa`. */
+  load_guide_status?: string | null;
+  /** `[MCP.40.4.4]` Quién reparte esa guía: es quien registra la entrega. */
+  load_guide_rider_name?: string | null;
+  /** `[MCP.40.4.4]` La guía la reparte quien está viendo la lista: sólo entonces se le manda a «Llevar pedidos». */
+  load_guide_is_mine?: boolean | null;
 }
 
 // ─── Cierre de ruta ───
@@ -697,6 +705,8 @@ export class VendorService {
     let params = new HttpParams()
       .set('mine', 'true')
       .set('statuses', 'pending_approval,confirmed')
+      // [MCP.40.4.4] Sin lo ya entregado en una guía, y con la guía de lo que va cargado en una.
+      .set('pending_delivery', 'true')
       .set('pageSize', String(POR_ENTREGAR_TOPE));
     if (q?.trim()) params = params.set('q', q.trim());
     return this.http

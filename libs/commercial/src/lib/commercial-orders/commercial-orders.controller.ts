@@ -76,6 +76,8 @@ export class CommercialOrdersController {
     @Query('group') group?: string,
     // [MCP.30] Buscar en todos los que cumplen los filtros (no sólo en la página).
     @Query('q') q?: string,
+    // [MCP.40.4.4] «Por entregar» del vendedor: sin lo ya entregado en una guía, y con la guía de lo cargado.
+    @Query('pending_delivery') pendingDelivery?: string,
   ) {
     return this.service.list({
       q,
@@ -90,6 +92,7 @@ export class CommercialOrdersController {
       pageSize: pageSize ? Number(pageSize) : undefined,
       // [MCP.3.14] Un renglón por pedido agrupado (app del vendedor).
       group: group === 'true' || group === '1',
+      pending_delivery: pendingDelivery === 'true',
     });
   }
 

@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { TestBed } from '@angular/core/testing';
-import { MetricStripComponent, MetricStripItem } from './metric-strip.component';
+import { MetricStripComponent, MetricStripItem, MetricStripMode } from './metric-strip.component';
 
 /**
  * La ausencia NO se pinta como cero (ADR-056).
@@ -181,5 +183,79 @@ describe('MetricStripComponent · desglose (LC.21)', () => {
     con.click();
     con.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(emitidas).toEqual(['descuadre', 'descuadre']);
+  });
+});
+
+/**
+ * [UB.RF.48] Un contenedor se mide como si no tuviera hijos. Cuando la tira toma su ancho de su
+ * contenido (en una fila flex, sin ancho propio), declararla contenedor la deja en 0 px y la
+ * `@container` la parte en dos columnas vacías con las cifras encimadas: así se veía el encabezado
+ * de «Pagos del día» el 2026-12-12. jsdom no calcula layout, así que se prueba la decisión (la
+ * clase del host), que la regla que la cumple siga en los estilos (sin contar comentarios) y que
+ * las tiras que viven en una fila sigan apagándolo.
+ */
+describe('MetricStripComponent · contenedor del diseño de celular (UB.RF.48)', () => {
+  const sinContenedor = (o: { density?: 'normal' | 'compact'; mode?: MetricStripMode; contenedor?: boolean } = {}) => {
+    TestBed.configureTestingModule({});
+    const fix = TestBed.createComponent(MetricStripComponent);
+    fix.componentRef.setInput('items', [{ label: 'Tope del día', value: 5113587, format: 'currency2' }]);
+    if (o.density) fix.componentRef.setInput('density', o.density);
+    if (o.mode) fix.componentRef.setInput('mode', o.mode);
+    if (o.contenedor !== undefined) fix.componentRef.setInput('contenedor', o.contenedor);
+    fix.detectChanges();
+    return (fix.nativeElement as HTMLElement).classList.contains('ms-sin-contenedor');
+  };
+
+  it('por omisión la normal no lleva la clase que apaga el contenedor', () => {
+    expect(sinContenedor()).toBe(false);
+  });
+
+  it('por omisión la compacta tampoco: la de bloque conserva su rejilla de celular', () => {
+    expect(sinContenedor({ density: 'compact' })).toBe(false);
+  });
+
+  it('NEGATIVA: la normal que vive en una fila lo apaga con [contenedor]="false"', () => {
+    expect(sinContenedor({ contenedor: false })).toBe(true);
+  });
+
+  it('NEGATIVA: la compacta que vive en una fila también (en Pagos medía 0 px)', () => {
+    expect(sinContenedor({ density: 'compact', contenedor: false })).toBe(true);
+  });
+
+  it('NEGATIVA: la composición nunca es contenedor (la @container no le aplica)', () => {
+    expect(sinContenedor({ mode: 'composition' })).toBe(true);
+  });
+
+  it('NEGATIVA: los estilos, sin comentarios, declaran sólo esos dos container-type', () => {
+    const fuente = readFileSync(join(__dirname, 'metric-strip.component.ts'), 'utf8');
+    const css = (fuente.match(/styles:\s*\[`([\s\S]*?)`\]/)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+    const declaraciones = [...css.matchAll(/([^{}]+)\{[^}]*container-type:\s*([\w-]+)/g)].map((m) => `${m[1].trim()} -> ${m[2]}`);
+    expect(declaraciones).toEqual([':host -> inline-size', ':host(.ms-sin-contenedor) -> normal']);
+  });
+
+  it('NEGATIVA: las 13 tiras que viven en una fila siguen pasando [contenedor]="false"', () => {
+    const enFila: [string, string][] = [
+      ['finanzas/pages/finanzas-calendario-pagos.component.ts', 'El tope del día'],
+      ['compras/lo-pedido.component.ts', 'Lo pedido, en cifras'],
+      ['compras/pages/compras-catalogo-precios.component.ts', 'Lista de precios'],
+      ['compras/pages/compras-costos-matriz.component.ts', 'Coincidencia de '],
+      ['compras/pages/compras-mantenimiento-diferencias.component.ts', 'Coincidencia de la ficha'],
+      ['compras/pages/compras-mantenimiento-en-ceros.component.ts', 'Costo o precio en cero'],
+      ['compras/pages/compras-mantenimiento-sin-clasificar.component.ts', 'Sin clasificar'],
+      ['tienda/pages/tienda-cambios-precio.component.ts', 'Resumen del día'],
+      ['logistica/pages/logistica-actividad.component.ts', 'Actividad del día'],
+      ['comercial/components/alta-clientes-duplicados.component.ts', 'Clientes repetidos en Kepler'],
+      ['comercial/components/alta-clientes-escritura.component.ts', 'Sucursales que dan de alta clientes en Kepler'],
+      ['comercial/pages/comercial-visitas-dia.component.ts', 'Visitas del día'],
+      ['compras/pages/compras-kepler-escritura.component.ts', 'Sucursales que escriben en Kepler'],
+    ];
+    const sinApagar = enFila
+      .filter(([archivo, rotulo]) => {
+        const fuente = readFileSync(join(__dirname, '../../../modules', archivo), 'utf8');
+        const etiqueta = [...fuente.matchAll(/<app-metric-strip\b[^>]*>/g)].map((m) => m[0]).find((t) => t.includes(rotulo));
+        return !etiqueta?.includes('[contenedor]="false"');
+      })
+      .map(([archivo]) => archivo);
+    expect(sinApagar).toEqual([]);
   });
 });

@@ -60,7 +60,7 @@ const ESPEJO_DETENIDO_SEG = 30 * 60;
             @if (!q()) { <span class="pd-titular-sub">de {{ n(d.productos_comparados) }} que se venden en más de una</span> }
           </p>
           @if (kpis().length) {
-            <app-metric-strip [items]="kpis()" mode="strip" density="compact" ariaLabel="Coincidencia de la ficha" />
+            <app-metric-strip [contenedor]="false" [items]="kpis()" mode="strip" density="compact" ariaLabel="Coincidencia de la ficha" />
           }
         }
         <div class="pd-cabeza-der">

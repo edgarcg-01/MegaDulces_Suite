@@ -9,7 +9,27 @@
 ---
 
 ## [Unreleased]
-### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en código, sin soltar)
+### Added — Ruta › Llevar pedidos: quien reparte para varias sucursales elige a cuál da servicio (MCP.40.4.7 · 2026-12-13 · en prod con #760)
+- Quien reparte para varias sucursales (el CEDIS) elige la sucursal a la que da servicio y ve sólo los pedidos de ésa; se le propone la que eligió la vez pasada o la de su ficha. Con una sola sucursal no hay nada que elegir: la pantalla dice cuál es. El vendedor que reparte sigue viendo sólo los suyos, y «Mis guías de hoy» muestra todas sus guías.
+- La guía, lo que hay que recolectar y las partes de los pedidos agrupados nombran la sucursal en vez de su número.
+- Internal: la app manda `warehouse_codes` en cada llamada de `field/presale`; el servidor ya lo cruzaba con el alcance del repartidor y ahora también lo respeta para el god, que antes veía todas. Las sucursales salen de `GET users/me/scope` y la de la ficha de `GET users/me/context`. Pendiente de Edgar: el alcance del rol de repartidor es «todas» (MCP.40.4.8).
+### Fixed — Ruta › Por entregar: lo que va en una guía ya no ofrece «Marcar entregado» (MCP.40.4.4 · 2026-12-13 · en prod con #756)
+- Entregar un pedido en su guía no cambia su estado, así que «Por entregar» seguía mostrando en «Listos para entregar», con «Marcar entregado», pedidos ya entregados en su guía (19 en prod) y pedidos cargados en una. El botón rebota desde MCP.40.4.3: en 30 días rebotaron 15 de 19 intentos.
+- Lo ya entregado en una guía sale de la lista y de su conteo. Lo que va cargado sale en una sección propia, «Van en una guía», sin botones, con el folio y quién reparte la guía, que es quien registra la entrega; a quien la reparte, ya impresa, lo manda a «Llevar pedidos», y si falta imprimirla le dice que la pida en caja.
+- Si «Marcar entregado» o «Corregir» rebota porque el pedido cambió, la lista se vuelve a leer y el aviso dura 12 segundos.
+- Internal: `GET commercial/orders?pending_delivery=true` (opcional: sin él la lista no cambia) devuelve `load_guide_folio`, `load_guide_status`, `load_guide_rider_name` y `load_guide_is_mine`; `ESTADOS_EN_GUIA` es la misma regla del freno de `fulfill`. Sin migración ni permisos.
+### Changed — Mesa de Servicio › Presupuestos y Requerimientos: también levantan Logística y los puestos de mando (MSP.6 · MSP.7 · 2026-12-11 · en prod)
+- Los jefes de área (jefaturas, la gerencia Administrativa y Financiera, coordinaciones y supervisiones) y el Auxiliar Administrativo de Logística ya pueden pedir gastos en el área; antes se los rechazaba con «Esta área sólo recibe solicitudes de: …». Con los puestos de mando, las cuentas que levantan pasan de 20 a 41.
+- Dirección y los puestos sin nivel en el organigrama siguen fuera, a propósito.
+- Internal: migraciones `20261204133244` (batch 1347) y `20261210114733` (batch 1417), sólo `UPDATE` de `requester_positions`; sin código. Primera solicitud de un puesto de mando: 2026-12-12.
+### Fixed — Almacén › Autoabasto y Compras: el pedido de sucursal ya no rebota cuando se cancela su molde en Kepler (PQ.134 · 2026-12-12 · en prod con #749; mirado el 2026-12-13)
+- La Suite escribe el pedido de sucursal (`U-D-40`) copiando un pedido real de Kepler. El de Morelia Abastos estaba cancelado y vacío: desde el 24-nov rebotaron 180 pedidos con «no tiene renglones de los que copiar», que no decía por qué, y ninguno llegó nunca a Kepler.
+- Antes de escribir, el molde se revisa: si no existe, está cancelado o no tiene renglones, se copia el pedido sano más reciente de ese servidor (abierto, `AUTORIZADO`, dirigido a otra sucursal y no a una ruta, sin responsables, con renglones y no escrito por la Suite). Si no hay ninguno, el aviso dice qué pasó y qué hay que cambiar.
+- La requisición de compra no cambia.
+- Mirado el 13-dic: el primer pedido de sucursal de la Suite (Morelia Madero ← Morelia Abastos) llegó a Kepler, Abastos lo surtió y lo embarcó, Madero lo recibió con una pieza menos y esa pieza se saldó en Kepler.
+- Internal: `kepler-molde-vivo.ts` (`moldeVivo`, `porQueMuerto`); `DOCTIPOS.traspaso.moldeSustituto`; el registro de la API avisa con `[PQ.134]` qué molde reemplazó. Sin migración ni permisos.
+
+### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en prod con #747; mirado el 2026-12-12)
 - Lo encontró el canario de «Cobrar en Kepler»: el pedido ya cargado en su guía se marcó «Entregado» en Pendientes, y la guía dejó de aceptar su entrega («regrésalo a caja»): sólo se podía liquidar registrándolo como no entregado.
 - «Marcar entregado» y la entrega inmediata se niegan para un pedido que va en una guía («la entrega se registra en «Llevar»…») o que ya se entregó en ella, y dicen el folio de la guía.
 - El pedido que ya quedó «Entregado» se entrega en su guía con «Confirmar entrega» (si ya tiene su ticket ligado) y la guía se liquida; «No se pudo entregar» se niega para él.

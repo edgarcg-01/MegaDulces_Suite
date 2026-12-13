@@ -35,7 +35,10 @@ import { motivoLabel, motivoDescarteLabel, plural } from '../receipt-verdict';
 import { ofrecerSelectorSucursal } from '../sucursal-selector';
 import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { ETIQUETA_MARCA_SAT, escalaDeLectura, type MarcaSat, type MismaFacturaDuplicado } from '@megadulces/contracts';
+import {
+  ETIQUETA_MARCA_SAT, ETIQUETA_SAT_SIN_DATO, TEXTO_SAT_SIN_DATO, escalaDeLectura, lecturaDice, marcaSatSegunLectura, satSinDatoDelPapel,
+  type MarcaSat, type MismaFacturaDuplicado, type SatSinDato,
+} from '@megadulces/contracts';
 import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -83,8 +86,11 @@ interface Hoja {
    * `[RE.101]` La marca del SAT del papel, de la misma búsqueda que usa «Subir varias» (`identificar`). `buscando`
    * mientras corre · `sin_lectura` si no se leyó con qué buscar (ni RFC, ni total, ni folio fiscal) · `error` si la
    * búsqueda falló (se reintenta) · `sin_dato` si el servidor no la dio. Se muestra sólo si la hoja es factura (D4).
+   * `[RE.101.1]` `sin_senal` si no apareció su CFDI y la lectura no muestra que sea factura (`satSinDato` dice por qué).
    */
-  sat?: MarcaSat | 'buscando' | 'sin_lectura' | 'error' | 'sin_dato';
+  sat?: MarcaSat | 'buscando' | 'sin_lectura' | 'error' | 'sin_dato' | 'sin_senal';
+  /** `[RE.101.1]` Por qué no lleva marca cuando `sat` es `sin_senal`. */
+  satSinDato?: SatSinDato | null;
   /** `[RE.101]` El CFDI que encontró, para nombrarlo en la tarjeta. */
   satCfdi?: { folio: string | null; emisor: string | null } | null;
   /** A qué orden de entrada va. Se preselecciona si el PDF se soltó sobre una fila. */
@@ -472,6 +478,9 @@ interface Hoja {
                             <span class="ep-sat-fila"><i class="pi pi-minus" aria-hidden="true"></i> SAT: sin dato</span>
                           } @else if (c.expediente?.sat; as s) {
                             <span class="ep-sat-fila"><i class="pi" [ngClass]="iconoSat(s)" aria-hidden="true"></i> {{ etiquetaSat(s) }}</span>
+                          } @else if (c.expediente?.sat_sin_dato; as m) {
+                            <!-- [RE.101.1] Sin CFDI y sin señal de factura: no se afirma «No está en el SAT»; se dice por qué. -->
+                            <span class="ep-sat-fila"><i class="pi pi-minus" aria-hidden="true"></i> SAT: sin dato · {{ etiquetaSatSinDato(m) }}</span>
                           }
                         } @else if (canManage()) {
                           <label class="ep-rowpick">
@@ -758,6 +767,9 @@ interface Hoja {
                       }
                       @case ('no_esta') {
                         <i class="pi pi-minus-circle" aria-hidden="true"></i> <span><b>{{ etiquetaSat('no_esta') }}</b>: no aparece su CFDI. Se puede enviar; quien valida lo verá marcado.</span>
+                      }
+                      @case ('sin_senal') {
+                        <i class="pi pi-minus" aria-hidden="true"></i> <span>SAT: sin dato; {{ textoSatSinDato(h.satSinDato) }}. Se puede enviar.</span>
                       }
                       @case ('sin_lectura') {
                         <i class="pi pi-minus" aria-hidden="true"></i> <span>SAT: sin dato; no se leyó el RFC, el total ni el folio fiscal. Se puede enviar.</span>
@@ -1127,7 +1139,9 @@ interface Hoja {
     .ep-descartada i { font-size: var(--fs-xs); }
     .ep-wait { color: var(--text-muted); }
     /* [RE.101] La marca del SAT, debajo del estado: gris como él. Informa, no pide nada. */
-    .ep-sat-fila { display: block; color: var(--text-muted); }
+    /* [RE.101.1] Se parte en renglones, nunca se corta: «SAT: sin dato · sólo la orden de entrada» no cabe en los 14rem
+       de la celda en escritorio, que es nowrap (.ep-cta). */
+    .ep-sat-fila { display: block; color: var(--text-muted); white-space: normal; }
     .ep-sat-fila .pi { font-size: var(--fs-xs); }
     /* [RE.101] Con el dedo, 44 px (--tap-min vale 0 con mouse): la línea crece sólo en táctil. */
     .ep-link.ep-sat-retry { display: inline-flex; align-items: center; min-height: var(--tap-min);
@@ -2077,11 +2091,20 @@ export class ComprasEntradasPendientesComponent {
     this.svc.identificar({ uuid: o.uuid ?? null, rfc: o.rfc, proveedor: o.proveedor, folio: o.folio, total: o.total, fecha: o.fecha })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (r) => this.parchar(id, {
-          // `null` = no se leyó con qué buscar; ausente = un servidor anterior a RE.101, que no la sabe dar.
-          sat: r.sat === undefined ? 'sin_dato' : r.sat ?? 'sin_lectura',
-          satCfdi: r.cfdi ? { folio: r.cfdi.folio, emisor: r.cfdi.emisor_nombre } : null,
-        }),
+        next: (r) => {
+          // `[RE.101.1]` «No está» y «esperando» afirman que el papel es factura: si la lectura no lo muestra (`nada`),
+          // se dice «sin dato» y por qué, con la misma regla que la fila (`marcaSatSegunLectura`).
+          const hoja = this.hojas().find((x) => x.id === id);
+          const tipos = hoja?.ocrDocs ?? [];
+          const dice = lecturaDice(tipos, o.uuid);
+          const sinSenal = dice === 'nada' && r.sat != null && marcaSatSegunLectura(r.sat, dice) === null;
+          this.parchar(id, {
+            // `null` = no se leyó con qué buscar; ausente = un servidor anterior a RE.101, que no la sabe dar.
+            sat: r.sat === undefined ? 'sin_dato' : sinSenal ? 'sin_senal' : r.sat ?? 'sin_lectura',
+            satSinDato: sinSenal ? satSinDatoDelPapel({ esFactura: true, dice, sat: null, tipos, ocrStatus: hoja?.ocr?.ocr_status ?? null }) : null,
+            satCfdi: r.cfdi ? { folio: r.cfdi.folio, emisor: r.cfdi.emisor_nombre } : null,
+          });
+        },
         error: () => this.parchar(id, { sat: 'error', satCfdi: null }),
       });
   }
@@ -2097,6 +2120,10 @@ export class ComprasEntradasPendientesComponent {
    * (`sin_dato`): esto es la misma regla en la bandeja.
    */
   satSinDato(e: { sat?: MarcaSat | null } | null | undefined): boolean { return !!e && !('sat' in e); }
+  /** `[RE.101.1]` Por qué no lleva marca, en la tarjeta (`TEXTO_SAT_SIN_DATO`); el renglón dice lo mismo, corto. */
+  textoSatSinDato(m: SatSinDato | null | undefined): string { return m ? TEXTO_SAT_SIN_DATO[m] : 'la lectura no muestra que sea factura'; }
+  /** `[RE.101.1]` Lo mismo, corto, para la celda del renglón. */
+  etiquetaSatSinDato(m: SatSinDato): string { return ETIQUETA_SAT_SIN_DATO[m]; }
   /** `[RE.101]` Palabra e icono, sin color (regla 9): ninguna de las cuatro frena el envío. */
   iconoSat(m: MarcaSat): string { return ICONO_MARCA_SAT[m]; }
   /** `[RE.101]` «el CFDI A-1203 de DULCES LAS DELICIAS»: lo que la persona reconoce en su papel. */

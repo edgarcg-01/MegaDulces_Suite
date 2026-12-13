@@ -285,11 +285,14 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 
 | # | Item | Estado |
 |---|---|---|
-| MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); falta la huella completa y el corte |
+| MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); vuelta completa (entrega y liquidación) el 2026-12-12; factura no fiscal, póliza y corte medidos el 2026-12-12; falta el ticket impreso (TK.UI.2), `kdik` y lo que no se replica (0.2) |
 | MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | 🔨 repartida para el canario el 2026-12-11; falta decidir si queda fija o se retira (Edgar) |
-| MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata, con el candado del pedido, se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | 🧪 probado en local; en PR |
-| MCP.40.4.4 | Pendientes (app del vendedor) sigue listando en «Listos para entregar», con «Marcar entregado», los pedidos que van en una guía o ya se entregaron en ella | ⬜ |
+| MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata, con el candado del pedido, se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | ✅ en prod (#747); mirado el 2026-12-12 con el pedido del canario |
+| MCP.40.4.4 | «Por entregar» (app del vendedor): lo que va en una guía sale en «Van en una guía», con su folio y sin «Marcar entregado»; lo ya entregado en una guía sale de la lista y de su conteo | 🧪 en prod con #756 (2026-12-13); falta mirarlo en el teléfono de una vendedora |
 | MCP.40.4.5 | Las salidas de existencia (`commercial.stock_movements`) que dejó el «Marcar entregado» del canario: decidir si se revierten | ⬜ Edgar |
+| MCP.40.4.6 | «Por entregar» ofrece «Marcar entregado» en la preventa de ruta que todavía no va en una guía: marcarla la deja `fulfilled`, con salidas de existencia, y ya no se puede cargar (3 en 30 días, medido el 2026-12-13). La preventa la entrega quien la lleva en una guía en «Llevar pedidos»: el repartidor, la de los vendedores de su sucursal (el de CEDIS, la del almacén que atiende); el vendedor que reparte, sólo la suya (Francisco, 2026-12-13; el del CEDIS elige la sucursal desde MCP.40.4.7). Decidir si `fulfill` la niega, o si la pantalla manda a «Llevar pedidos» a quien la reparte y a los demás les dice quién la lleva | ⬜ Edgar |
+| MCP.40.4.7 | «Llevar pedidos»: quien reparte para varias sucursales elige a cuál da servicio y ve los pedidos de ésa (la pieza de Cotizaciones: con una sucursal no se pregunta; con varias se propone la que eligió la vez pasada o la de su ficha, y si no, elige); el servidor respeta la elegida también al god; la guía nombra su sucursal | 🚀 en prod con #760 (2026-12-13); visto en local con la API simulada (celular, Fold y escritorio, claro y oscuro); falta mirarlo en el teléfono de quien reparte |
+| MCP.40.4.8 | El alcance de sucursal del rol de repartidor es «todas» (2 personas activas, medido el 2026-12-13): con la regla, el rol va con «su sucursal» y «todas» sólo por persona a quien reparte desde el CEDIS; las 2 personas del CEDIS que traen la llave de repartir tienen alcance sólo del CEDIS. Se cambia desde la administración de usuarios, no en la base | ⬜ Edgar |
 
 ---
 
@@ -469,3 +472,54 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
   colaba): corregido, con su prueba y su mutante en rojo. Medido en prod, sólo lectura: el único pedido `fulfilled`
   que sigue cargado es el del canario, ya ligado, y su cliente no tiene datos fiscales completos, así que el reintento
   de factura (FE.13) no lo toma. Quedan MCP.40.4.4 (Pendientes) y MCP.40.4.5 (las salidas de existencia del canario).
+- **2026-12-12** — MCP.40.4.3 ✅. El arreglo (#747) llegó a prod el 2026-12-11. Al día siguiente la repartidora registró en
+  «Llevar» la entrega de PD-2026-03546 al primer intento, sin errores: documento `01UD1004-0004206`, efectivo, resultado
+  completo. La caja liquidó la guía GDC-2026-00011 en LQP-2026-00006: lo declarado igual a los documentos de Kepler, sin
+  diferencia sin explicar, y una diferencia de centavos en el conteo con su nota. Medido en sólo lectura: el pedido quedó
+  sin CFDI, con un solo ticket y la liga intacta, y ya no hay pedidos `fulfilled` cargados en una guía. Es la primera
+  vuelta completa de un pedido cobrado por la Suite: cobro en Kepler, guía, entrega y liquidación.
+- **2026-12-12** — MCP.40.4.1: la factura no fiscal y el corte del canario, medidos en el ODS (sólo lectura). La factura
+  `UD1201-0003801` apunta a su ticket (`c36`–`c39`) y sus 7 renglones a los del ticket (`c19`–`c23`, con `c24` =
+  `c31`); el ticket quedó con `c42` = 0, `c43` = `F` y `kdm2.c24` = 0 en sus 7 renglones, igual que una conversión
+  hecha a mano. Ningún otro documento lo apunta; la global del día, capturada después, no lo tomó (tampoco toma ningún
+  ticket de la caja 4, porque todos se facturan: lo que lo protege es `c24` = 0); la póliza de diario cuadra, con la
+  cuenta de ventas de la ruta. Contra las 30 conversiones a mano del mismo día en la misma caja, la factura de la Suite no
+  cambia ninguna columna que ellas no cambien, y difiere en tres, las tres esperadas: `c24` vacía (a propósito: la marca
+  se queda en el ticket), `c69` igual a la del ticket (se escriben juntos) y el total igual al del ticket (a mano, Kepler
+  recalcula los impuestos y mueve centavos). El corte de la apertura 148 es `UD2301-0000375`: no cuadraba con la suma de
+  sus tickets por una nota de crédito `U-A-25` de la misma tarde, sobre otro ticket («cobro de producto equivocado»), que
+  el corte resta; restándola, cuadra al centavo. La regla «corte = tickets − notas de crédito de la apertura» sale de este
+  solo caso. Testigos de sólo lectura fuera del repo.
+- **2026-12-13** — MCP.40.4.4 en código. Medido en prod, sólo lectura: de los pedidos confirmados, 19 ya se entregaron
+  en una guía (14 en guías liquidadas y 5 en una impresa) y seguían en «Listos para entregar», porque la entrega en la
+  guía no cambia el estado del pedido (MCP.6); otros 32 siguen cargados en guías abiertas desde septiembre–noviembre. En
+  30 días el vendedor de ruta tocó «Marcar entregado» 19 veces y rebotaron 15 (el 28-nov, 9 de 12; el 5-dic, 6 de 6).
+  La lista de pedidos acepta `pending_delivery`: deja fuera lo entregado en una guía no cancelada y dice la guía de lo
+  cargado; la regla (`ESTADOS_EN_GUIA`) es la misma del freno de `fulfill`. La app pone lo de una guía en «Van en una
+  guía», sin botones, con el folio y quién la reparte; a quien la reparte, ya impresa, la manda a «Llevar pedidos». Los
+  32 de guías abiertas viejas salen ahora como «por imprimir»: es lo cierto, y sacarlos de su guía o cancelarla no es de
+  esta pantalla. La auditoría de diseño (agente con ojos nuevos, nivel código) encontró y se arregló: el texto no decía
+  quién registra la entrega y mandaba a «Llevar pedidos» a quien ahí no lo encuentra; un 409 no releía la lista; la
+  etiqueta de origen sobraba en la guía. Lo que ya estaba queda declarado: la lista va de lo más nuevo a lo más viejo con
+  tope de 200 (una bandeja pone arriba lo más urgente) y no muestra la fecha de entrega; el mensaje del servidor se pinta
+  tal cual (regla 20); botones de menos de 44 px en táctil; la cantidad sin unidad y los montos sin decir si llevan IVA;
+  la cantidad en color de marca no llega al contraste en claro; el error pinta su ícono en verde; siete tamaños de letra
+  fuera de la escala; «Corregir» no tiene candado propio de guía (no se verificó si el freno de surtido lo cubre siempre);
+  y es la tercera definición de «entregado en guía» (la de Pagos no excluye las guías canceladas). Y una que pide decisión:
+  MCP.40.4.6. Testigos de sólo lectura fuera del repo.
+- **2026-12-13** — MCP.40.4.7 en código. La regla (Francisco): el repartidor lleva los pedidos de todos los vendedores
+  de su sucursal; el del CEDIS, que da servicio a todas, elige primero la sucursal; el vendedor que reparte, sólo los
+  suyos. Medido en prod, sólo lectura: sólo el rol de repartidor trae la llave de repartir (el vendedor de ruta no, y por
+  eso ya ve sólo lo suyo), y su alcance es «todas»: por el código, quien reparte en Padre Hidalgo ve en una sola lista los
+  pedidos de las nueve sucursales (no se vio en su pantalla). La pieza ya existía en Cotizaciones (COT.19) y en el
+  verificador. «Llevar pedidos» lee las sucursales del alcance (`GET users/me/scope`); con una no pregunta y la nombra;
+  con varias propone la que eligió la vez pasada (se recuerda en el teléfono) o la de su ficha (`GET users/me/context`),
+  las dos sólo si están en su alcance, y si no, pide elegir y no muestra pedidos de ninguna. Cada llamada manda
+  `warehouse_codes`, que el servidor ya cruzaba con el alcance del repartidor; al god se le ignoraba (el selector habría
+  dicho una sucursal y la lista habría traído todas) y ahora se le respeta. Al cambiar de sucursal no se ve la lista
+  anterior ni queda lo elegido de la otra; «Mis guías de hoy» no se recorta. De paso, la guía, la recolección y las partes
+  de pedidos agrupados nombran la sucursal en vez de su número. Pruebas: 5 del servidor y 13 de la pantalla; 13 mutantes,
+  los 13 en rojo. Lo que sigue es de Edgar: el alcance del rol (MCP.40.4.8). Mientras siga en «todas», quien reparte en
+  Padre Hidalgo ve el selector, con su sucursal ya propuesta. Revisión visual en local con la API simulada (15
+  escenas: celular, Fold y escritorio, claro y oscuro): las opciones de la lista medían 29 px con el dedo y se subieron a
+  44; el texto del selector se centró. Testigos de sólo lectura fuera del repo.

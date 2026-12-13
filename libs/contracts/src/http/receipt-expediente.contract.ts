@@ -72,6 +72,11 @@ export interface ExpedienteResumenFila {
    * Ausente en respuestas anteriores a RE.101.
    */
   sat?: MarcaSat | null;
+  /**
+   * `[RE.101.1]` Cuando `sat` es `null` porque la lectura no muestra que sea factura (`satSinDatoDelPapel`): el porqué.
+   * `null` en todo lo demás. Ausente en respuestas anteriores a RE.101.1.
+   */
+  sat_sin_dato?: SatSinDato | null;
 }
 
 /**
@@ -125,11 +130,23 @@ export function marcaSat(x: {
  * Sigue siendo el valor INICIAL: quien declara es el capturista (RE.28), y lo cambia en la misma tarjeta.
  */
 export function rolDeLectura(tipos: readonly string[] | null | undefined, uuid?: string | null): 'factura' | 'remision' | 'ticket' {
+  const d = lecturaDice(tipos, uuid);
+  return d === 'nada' ? 'factura' : d;
+}
+
+/**
+ * `[RE.101.1]` **Lo que la lectura dice que es el papel**, sin el valor inicial: `nada` cuando no leyó un folio fiscal
+ * ni reconoció una factura, una remisión o un ticket. `rolDeLectura` convierte `nada` en `factura` porque el tipo tiene
+ * que nacer en algo (D5); la marca del SAT, en cambio, no puede afirmar sobre una factura que nadie vio.
+ */
+export type LecturaDice = 'factura' | 'remision' | 'ticket' | 'nada';
+
+export function lecturaDice(tipos: readonly string[] | null | undefined, uuid?: string | null): LecturaDice {
   const t = new Set(tipos ?? []);
   if ((uuid && uuid.trim()) || t.has('factura')) return 'factura';
   if (t.has('remision') || t.has('vale')) return 'remision';
   if (t.has('ticket')) return 'ticket';
-  return 'factura';
+  return 'nada';
 }
 
 /**
@@ -139,18 +156,73 @@ export function rolDeLectura(tipos: readonly string[] | null | undefined, uuid?:
  * el motor contra prod el 2026-12-11: de lo que esperaba decisión, 845 papeles cuya lectura dice remisión o ticket
  * habrían salido «No está en el SAT», que afirma una factura que no es. Si la lectura contradice al tipo y no aparece
  * su CFDI, no lleva marca; si su CFDI aparece, se dice (es factura, o una persona la declaró así).
+ *
+ * `[RE.101.1]` Lo mismo cuando la lectura no dice nada (`nada`): medido con el motor contra prod el 2026-12-13, de **201**
+ * papeles marcados «No está en el SAT» sólo **12** traían señal de factura (folio fiscal leído o factura reconocida);
+ * los otros 189 eran notas de productores chicos, sólo nuestra orden de entrada o papeles ilegibles.
  */
 export function marcaSatDelPapel(x: Parameters<typeof marcaSat>[0] & {
   /** El tipo guardado es factura y la entrada no es interna. */
   esFactura: boolean;
-  /** `rolDeLectura` de su lectura. */
-  lecturaDice: ReturnType<typeof rolDeLectura>;
+  /** Lo que dice su lectura (`lecturaDice`; `rolDeLectura` también sirve, pero nunca da `nada`). */
+  lecturaDice: LecturaDice;
 }): MarcaSat | null {
   if (!x.esFactura) return null;
-  const m = marcaSat(x);
-  if (x.lecturaDice !== 'factura' && (m === 'no_esta' || m === 'no_llega')) return null;
+  return marcaSatSegunLectura(marcaSat(x), x.lecturaDice);
+}
+
+/**
+ * `[RE.101.1]` «No está» y «esperando» afirman que el papel ES una factura: sólo se dicen si la lectura lo muestra. Lo
+ * que ya encontró su CFDI se dice siempre. Es la misma regla para el listado (`marcaSatDelPapel`) y para la tarjeta al
+ * soltar el PDF, que recibe la marca de `identificar` y conoce lo que la lectura reconoció.
+ */
+export function marcaSatSegunLectura(m: MarcaSat | null, dice: LecturaDice): MarcaSat | null {
+  if (dice !== 'factura' && (m === 'no_esta' || m === 'no_llega')) return null;
   return m;
 }
+
+/**
+ * `[RE.101.1]` Por qué un papel guardado como factura queda sin marca: no apareció su CFDI y su lectura no muestra que
+ * sea factura. Se dice en vez de callarlo: «sin marca» y «sin dato» no son lo mismo para quien revisa.
+ *  · `ilegible`          — el lector no pudo leer el papel, o no hubo lector (manda sobre lo demás).
+ *  · `solo_nuestra_hoja` — sólo se reconoció nuestra orden de entrada o de recepción: falta el papel del proveedor.
+ *  · `sin_folio_fiscal`  — se leyó algo, pero ni un folio fiscal ni una factura.
+ */
+export type SatSinDato = 'ilegible' | 'solo_nuestra_hoja' | 'sin_folio_fiscal';
+
+/** Las hojas que el lector reconoce y son NUESTRAS (no del proveedor). */
+const HOJAS_NUESTRAS_DEL_LECTOR = new Set(['aplica_orden_entrada', 'orden_recepcion']);
+
+export function satSinDatoDelPapel(x: {
+  esFactura: boolean;
+  dice: LecturaDice;
+  sat: MarcaSat | null;
+  tipos: readonly string[] | null | undefined;
+  /** `ocr_status` de la lectura (`ok`; `ilegible` o `sin_key` cuando no se pudo leer). */
+  ocrStatus?: string | null;
+}): SatSinDato | null {
+  if (!x.esFactura || x.sat !== null || x.dice !== 'nada') return null;
+  // No se pudo leer manda aunque el lector haya reconocido algo: lo que sigue es volver a subir el papel. Cuenta todo
+  // estado que no es `ok` (`ilegible`, `sin_key` cuando no hubo lector); sin estado es una lectura vieja y sigue abajo.
+  if (x.ocrStatus && x.ocrStatus !== 'ok') return 'ilegible';
+  const t = (x.tipos ?? []).filter((y) => !!y);
+  if (t.length && t.every((y) => HOJAS_NUESTRAS_DEL_LECTOR.has(y))) return 'solo_nuestra_hoja';
+  return 'sin_folio_fiscal';
+}
+
+/** `[RE.101.1]` El porqué en palabras, en la tarjeta al soltar el PDF. */
+export const TEXTO_SAT_SIN_DATO: Record<SatSinDato, string> = {
+  ilegible: 'no se pudo leer el papel',
+  solo_nuestra_hoja: 'sólo se leyó nuestra hoja de entrada, no el papel del proveedor',
+  sin_folio_fiscal: 'no se leyó un folio fiscal',
+};
+
+/** `[RE.101.1]` El mismo porqué, corto, para la celda «Factura» del renglón (cabe en la columna angosta). */
+export const ETIQUETA_SAT_SIN_DATO: Record<SatSinDato, string> = {
+  ilegible: 'no se pudo leer',
+  solo_nuestra_hoja: 'sólo nuestra hoja',
+  sin_folio_fiscal: 'folio fiscal sin leer',
+};
 
 /** `[RE.101]` El rótulo corto de la marca: la fila de Captura y la bandeja dicen lo mismo. */
 export const ETIQUETA_MARCA_SAT: Record<MarcaSat, string> = {

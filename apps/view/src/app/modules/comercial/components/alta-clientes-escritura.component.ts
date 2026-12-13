@@ -70,7 +70,7 @@ interface FilaEscritura extends SucursalEscrituraAlta {
                       emptyTitle="Sin sucursales" (retry)="cargar()" class="dt-scope">
 
         <div class="ae-top">
-          <app-metric-strip [items]="metricas()" ariaLabel="Sucursales que dan de alta clientes en Kepler" />
+          <app-metric-strip [items]="metricas()" [contenedor]="false" ariaLabel="Sucursales que dan de alta clientes en Kepler" />
           <app-freshness-pill measures="fetch" [since]="leidoEn()" label="estado leído" />
         </div>
         @if (tablero() && !tablero()!.migrada) {

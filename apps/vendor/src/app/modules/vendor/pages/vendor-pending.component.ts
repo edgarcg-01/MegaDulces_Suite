@@ -14,7 +14,7 @@ import { ButtonModule } from 'primeng/button';
 import { SkeletonModule } from 'primeng/skeleton';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
 import { POR_ENTREGAR_TOPE, VendorService, VendorOrder } from '../vendor.service';
@@ -45,6 +45,7 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
     ButtonModule,
     SkeletonModule,
     ConfirmDialogModule,
+    RouterLink,
     VendorMotivoSheetComponent,
   ],
   providers: [ConfirmationService],
@@ -68,7 +69,7 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
         <h1 class="page-title">Por entregar</h1>
         @if (!loading() && !loadError() && !enBusqueda()) {
           <p class="subtitle">
-            {{ toApprove().length }} por aprobar · {{ toDeliver().length }} por entregar
+            {{ toApprove().length }} por aprobar · {{ toDeliver().length }} por entregar@if (enGuia().length) { · {{ enGuia().length }} en una guía }
           </p>
         }
       </div>
@@ -153,6 +154,15 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
       <ng-container
         *ngTemplateOutlet="section; context: { title: 'Listos para entregar', list: toDeliver(), kind: 'deliver' }"
       ></ng-container>
+      <!-- [MCP.40.4.4] Lo que va cargado en una guía de carga se entrega en «Llevar pedidos», con su documento de Kepler y lo
+           que se cobró. Aquí sólo se ve, con el folio de su guía: «Marcar entregado» lo sacaba de la guía (canario del
+           2026-12-11). Lo ya entregado en su guía no llega: el servidor lo deja fuera. -->
+      @if (!enBusqueda() && toApprove().length === 0 && toDeliver().length === 0) {
+        <p class="pe-nota" role="status">Nada por aprobar ni por entregar.</p>
+      }
+      <ng-container
+        *ngTemplateOutlet="section; context: { title: 'Van en una guía', list: enGuia(), kind: 'guide' }"
+      ></ng-container>
     }
     
     <ng-template #section let-title="title" let-list="list" let-kind="kind">
@@ -179,15 +189,33 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
                     </div>
                   </div>
                   <div class="right">
-                    <p-tag
-                      [value]="o.is_preventa ? 'Preventa' : 'Campo'"
-                      [severity]="o.is_preventa ? 'info' : 'secondary'"
-                      styleClass="origin-tag"
-                    ></p-tag>
+                    <!-- En una guía todo es preventa de ruta: la etiqueta de origen no distingue nada ahí. -->
+                    @if (kind !== 'guide') {
+                      <p-tag
+                        [value]="o.is_preventa ? 'Preventa' : 'Campo'"
+                        [severity]="o.is_preventa ? 'info' : 'secondary'"
+                        styleClass="origin-tag"
+                      ></p-tag>
+                    }
                     <div class="total">{{ fmtMoney(o.total) }}</div>
                   </div>
                   <i class="pi chevron" [ngClass]="isOpen(o.id) ? 'pi-chevron-up' : 'pi-chevron-down'"></i>
                 </div>
+                <!-- [MCP.40.4.4] Arriba de los productos, para que se lea aunque la tarjeta esté abierta. La entrega la
+                     registra quien reparte la guía en «Llevar pedidos», y sólo cuando la caja ya la imprimió. -->
+                @if (kind === 'guide') {
+                  <p class="pe-guia">
+                    <i class="pi pi-truck" aria-hidden="true"></i>
+                    @if (o.load_guide_is_mine) {
+                      <span>Va en tu guía <b>{{ o.load_guide_folio }}</b>{{ o.load_guide_status === 'abierta' ? ', por imprimir: pide en caja que la impriman.' : '.' }}</span>
+                    } @else {
+                      <span>Va en la guía <b>{{ o.load_guide_folio }}</b>{{ o.load_guide_rider_name ? ' de ' + o.load_guide_rider_name : '' }}{{ o.load_guide_status === 'abierta' ? ', por imprimir' : '' }}. {{ o.load_guide_rider_name || 'Quien la reparte' }} registra la entrega.</span>
+                    }
+                  </p>
+                  @if (o.load_guide_is_mine && o.load_guide_status !== 'abierta') {
+                    <a class="pe-guia-ir" routerLink="/vendor/llevar">Registrar la entrega en «Llevar pedidos» <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
+                  }
+                }
                 @if (isOpen(o.id)) {
                   <div class="lines">
                     @if (linesLoading().has(o.id)) {
@@ -207,17 +235,19 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
                     }
                   </div>
                 }
-                <div class="actions">
-                  <!-- Corregir sin cancelar: hasta acá la única salida era cancelar el
-                       pedido y recapturarlo entero. Entregado no aparece: eso es devolución. -->
-                  <button pButton size="small" [text]="true" [loading]="processing().has(o.id)" (click)="askReopen(o)"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span><span class="p-button-label">Corregir</span></button>
-                  @if (kind === 'approve') {
-                    <button pButton size="small" [loading]="processing().has(o.id)" (click)="askApprove(o)"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Aprobar</span></button>
-                  }
-                  @if (kind === 'deliver') {
-                    <button pButton severity="success" size="small" [loading]="processing().has(o.id)" (click)="askFulfill(o)"><span class="p-button-icon p-button-icon-left pi pi-truck" aria-hidden="true"></span><span class="p-button-label">Marcar entregado</span></button>
-                  }
-                </div>
+                @if (kind !== 'guide') {
+                  <div class="actions">
+                    <!-- Corregir sin cancelar: hasta acá la única salida era cancelar el
+                         pedido y recapturarlo entero. Entregado no aparece: eso es devolución. -->
+                    <button pButton size="small" [text]="true" [loading]="processing().has(o.id)" (click)="askReopen(o)"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span><span class="p-button-label">Corregir</span></button>
+                    @if (kind === 'approve') {
+                      <button pButton size="small" [loading]="processing().has(o.id)" (click)="askApprove(o)"><span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span><span class="p-button-label">Aprobar</span></button>
+                    }
+                    @if (kind === 'deliver') {
+                      <button pButton severity="success" size="small" [loading]="processing().has(o.id)" (click)="askFulfill(o)"><span class="p-button-icon p-button-icon-left pi pi-truck" aria-hidden="true"></span><span class="p-button-label">Marcar entregado</span></button>
+                    }
+                  </div>
+                }
               </p-card>
             }
           </div>
@@ -283,6 +313,12 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
       .line .ltotal { font-variant-numeric: tabular-nums; color: var(--text-muted); }
       .empty-line { color: var(--text-muted); font-style: italic; }
       .actions { margin-top: 0.75rem; display: flex; justify-content: flex-end; }
+      /* [MCP.40.4.4] Lo que va en una guía: el folio de la guía y dónde se registra la entrega, sin botones. */
+      .pe-guia { margin: var(--sp-3) 0 0; display: flex; gap: var(--sp-2); align-items: baseline; font-size: var(--fs-sm); color: var(--text-muted); }
+      .pe-guia b { color: var(--text-main); font-variant-numeric: tabular-nums; }
+      .pe-guia-ir { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; font-size: var(--fs-sm); font-weight: 600; color: var(--action); text-decoration: none; }
+      .pe-guia-ir:hover { text-decoration: underline; }
+      .pe-guia-ir:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
       /* [MCP.30] El buscador de pedidos: 44 px, 16 px de letra (iOS no hace zoom al enfocarlo). */
       .pe-bs { position: relative; margin-bottom: var(--sp-3); }
       .pe-bs > .pi-box { position: absolute; left: var(--sp-3); top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
@@ -335,7 +371,10 @@ export class VendorPendingComponent implements OnInit {
   /** Lo que se ve: los resultados mientras busca, si no la lista. Las dos secciones salen de aquí. */
   readonly fuente = computed<VendorOrder[]>(() => (this.enBusqueda() ? (this.resultados()?.data ?? []) : this.orders()));
   readonly toApprove = computed(() => this.fuente().filter((o) => o.status === 'pending_approval'));
-  readonly toDeliver = computed(() => this.fuente().filter((o) => o.status === 'confirmed'));
+  /** `[MCP.40.4.4]` Lo que el vendedor puede entregar: confirmado y fuera de una guía de carga. */
+  readonly toDeliver = computed(() => this.fuente().filter((o) => o.status === 'confirmed' && !o.load_guide_folio));
+  /** `[MCP.40.4.4]` Lo que va cargado en una guía: se entrega en «Llevar pedidos», aquí sólo se ve. */
+  readonly enGuia = computed(() => this.fuente().filter((o) => o.status === 'confirmed' && !!o.load_guide_folio));
 
   readonly open = signal<Set<string>>(new Set());
   readonly linesById = signal<Record<string, OrderLine[]>>({});
@@ -530,6 +569,8 @@ export class VendorPendingComponent implements OnInit {
             detail: e?.error?.message || 'Intenta de nuevo.',
             life: 12000,
           });
+          // [MCP.40.4.4] Como en `run`: el pedido cambió desde que se leyó la lista; se vuelve a leer.
+          if (e?.status === 409) this.reload(true);
         },
       });
   }
@@ -561,7 +602,11 @@ export class VendorPendingComponent implements OnInit {
           severity: 'error',
           summary: 'No se pudo completar',
           detail: e?.error?.message || 'Intenta de nuevo.',
+          life: 12000,
         });
+        // [MCP.40.4.4] Un 409 dice que el pedido cambió desde que se leyó la lista (p. ej., ya va en una guía): se vuelve
+        // a leer para que la tarjeta salga en su sección y no se repita el mismo clic.
+        if (e?.status === 409) this.reload(true);
       },
     });
   }

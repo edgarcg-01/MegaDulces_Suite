@@ -57,7 +57,7 @@ type Vista = 'pendientes' | 'probables' | 'todos';
       <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!grupos().length"
                       [skeletonRows]="6" emptyTitle="Ningún cliente repetido" (retry)="cargar()" class="dt-scope">
         <div class="ad-top">
-          <app-metric-strip [items]="metricas()" ariaLabel="Clientes repetidos en Kepler" />
+          <app-metric-strip [items]="metricas()" [contenedor]="false" ariaLabel="Clientes repetidos en Kepler" />
           <app-freshness-pill measures="fetch" [since]="leidoEn()" label="leído del ERP" />
         </div>
 
