@@ -15,7 +15,7 @@
  *
  * Pura: la lectura (`libs/fiscal`, `complementos.sql.ts`) junta las fuentes; aquí se liga y se decide.
  */
-import { candidatosCfdi, cfdisDeFacturas, type CfdiRecibido, type FacturaParaCfdi } from './cfdi-factura.contract';
+import { buscadorDeCandidatos, cfdisDeFacturas, type CfdiRecibido, type FacturaParaCfdi } from './cfdi-factura.contract';
 
 /** Los documentos de pago de Kepler (`kdxf.c4`) que piden complemento: cheque 25, transferencia 26 y 60. Una nota de crédito (55) o devolución (40) no. */
 export const TIPOS_PAGO_CON_COMPLEMENTO = ['25', '26', '60'] as const;
@@ -254,10 +254,19 @@ export function ligasDeLasFacturasPpd(
   cfdis: readonly CfdiRecibido[],
 ): Map<string, LigaDeLaFacturaPpd> {
   const norm = (r: string) => r.trim().toUpperCase();
-  const docsPorRfc = new Map<string, DocumentoKepler[]>();
-  for (const d of documentos) docsPorRfc.set(norm(d.rfc), [...(docsPorRfc.get(norm(d.rfc)) ?? []), d]);
-  const cfdisPorRfc = new Map<string, CfdiRecibido[]>();
-  for (const c of cfdis) cfdisPorRfc.set(norm(c.emisor_rfc), [...(cfdisPorRfc.get(norm(c.emisor_rfc)) ?? []), c]);
+  // Agrupar con push, no copiando el arreglo en cada inserción: con miles de documentos por RFC eso era cuadrático.
+  const agrupar = <T>(xs: readonly T[], llave: (x: T) => string): Map<string, T[]> => {
+    const m = new Map<string, T[]>();
+    for (const x of xs) {
+      const k = llave(x);
+      const g = m.get(k);
+      if (g) g.push(x);
+      else m.set(k, [x]);
+    }
+    return m;
+  };
+  const docsPorRfc = agrupar(documentos, (d) => norm(d.rfc));
+  const cfdisPorRfc = agrupar(cfdis, (c) => norm(c.emisor_rfc));
 
   const ligados = new Map<string, DocumentoKepler[]>();  // uuid → documentos que lo ligan (uno a uno: 0 o 1)
   const candidatos = new Map<string, number>();          // uuid → documentos que lo tienen de candidato
@@ -265,10 +274,11 @@ export function ligasDeLasFacturasPpd(
     const delRfc = cfdisPorRfc.get(rfc) ?? [];
     const facturas: FacturaParaCfdi[] = docs.map((d) => ({ item_id: d.llave, rfc, importe: d.importe, fecha: d.fecha }));
     const res = cfdisDeFacturas(facturas, delRfc);
+    const buscar = buscadorDeCandidatos(delRfc);
     for (let i = 0; i < docs.length; i++) {
       const r = res.get(docs[i].llave);
       if (r?.estado === 'unico' && r.cfdi) ligados.set(r.cfdi.uuid, [...(ligados.get(r.cfdi.uuid) ?? []), docs[i]]);
-      for (const c of candidatosCfdi(facturas[i], delRfc)) candidatos.set(c.uuid, (candidatos.get(c.uuid) ?? 0) + 1);
+      for (const c of buscar(facturas[i])) candidatos.set(c.uuid, (candidatos.get(c.uuid) ?? 0) + 1);
     }
   }
   const out = new Map<string, LigaDeLaFacturaPpd>();
@@ -298,4 +308,60 @@ export interface ComplementosDePago {
   fuentes: { sat_hasta: string | null; contpaqi_hasta: string | null };
   /** PPD del rango en otra moneda: no entran a estas cuentas (se dicen, no se suman). */
   otra_moneda: number;
+  /**
+   * `[CPAG.3]` Cuándo se leyeron las fuentes y se ligó contra Kepler (instante ISO del servidor): la pantalla dice la
+   * edad de lo que muestra. El estado de cada factura sí es de `hoy` (se pone al día en cada petición).
+   */
+  calculado_en: string;
+  /** `[CPAG.3]` Lo mostrado tiene más de unos minutos y el servidor ya lo está recalculando: la pantalla vuelve a pedir. */
+  recalculando: boolean;
+}
+
+/**
+ * `[CPAG.3]` **Lo que se guarda de una lectura**: lo caro (las fuentes, la liga con Kepler y lo pagado), sin lo que
+ * depende del día ni del filtro. Con esto la vista carga sin volver a leer (la regla de Edgar: < 500 ms al cargar) y
+ * cada petición lo pone al día con {@link complementosDeLaLectura}.
+ */
+export interface LecturaDeComplementos {
+  desde: string;
+  hasta: string;
+  calculado_en: string;
+  /** Con su estado del día en que se leyeron; {@link complementoAlDia} los pone al día. */
+  facturas: FacturaConComplemento[];
+  fuentes: ComplementosDePago['fuentes'];
+  /** Las PPD en otra moneda, por RFC: con el filtro de RFC se cuentan sólo las suyas. */
+  otra_moneda_por_rfc: Record<string, number>;
+}
+
+/**
+ * `[CPAG.3]` **La misma factura vista otro día.** Lo único de la regla que depende de `hoy` es si una pagada ya venció
+ * y cuántos días lleva; lo demás (complemento, liga, pago) no cambia con la fecha. Pura.
+ */
+export function complementoAlDia(f: FacturaConComplemento, hoy: string): FacturaConComplemento {
+  if (f.estado !== 'vencido' && f.estado !== 'en_plazo') return f;
+  // Vencida o en plazo implica: sin complemento de ninguna fuente y ligada (si no, sería otro estado).
+  return {
+    ...f,
+    ...complementoDeLaFactura({
+      uuid: f.uuid, fecha: f.fecha, total: f.total, reps_sat: 0, reps_contpaqi: 0, liga: f.liga,
+      pagado: f.pagado, primer_pago: f.primer_pago, ultimo_pago: f.ultimo_pago,
+    }, hoy),
+  };
+}
+
+/** `[CPAG.3]` La respuesta de la vista a partir de lo guardado: al día de `hoy` y, si se da, sólo de ese RFC. Pura. */
+export function complementosDeLaLectura(l: LecturaDeComplementos, hoy: string, emisorRfc: string | null = null, recalculando = false): ComplementosDePago {
+  const rfc = emisorRfc ? emisorRfc.trim().toUpperCase() : null;
+  const facturas = l.facturas.filter((f) => !rfc || f.emisor_rfc === rfc).map((f) => complementoAlDia(f, hoy));
+  const otra = Object.entries(l.otra_moneda_por_rfc).reduce((s, [r, n]) => s + (!rfc || r === rfc ? n : 0), 0);
+  return {
+    hoy, desde: l.desde, hasta: l.hasta,
+    resumen: resumenComplementos(facturas),
+    proveedores: complementosPorProveedor(facturas),
+    facturas,
+    fuentes: l.fuentes,
+    otra_moneda: otra,
+    calculado_en: l.calculado_en,
+    recalculando,
+  };
 }

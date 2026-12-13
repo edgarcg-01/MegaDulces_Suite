@@ -1,13 +1,15 @@
 import { BadRequestException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
+import { TenantCacheService, TenantKnexService, TenantContextService, todayMx } from '@megadulces/platform-core';
 import { FINANCE_FINDINGS_SINK_PORT, FinanceFindingsSinkPort, FinanceFindingInput, FinanceRuleInput } from '@megadulces/contracts';
-import type { ComplementosDePago, FacturaConComplemento } from '@megadulces/contracts/finance/complemento-de-pago';
-import { leerComplementos } from './complementos.sql';
+import { complementosDeLaLectura, type ComplementosDePago, type FacturaConComplemento, type LecturaDeComplementos } from '@megadulces/contracts/finance/complemento-de-pago';
+import { leerComplementos, leerLecturaDeComplementos } from './complementos.sql';
 
 export interface ConciliacionFilters {
   rol?: string; from?: string; to?: string; emisor_rfc?: string;
   limit?: number; offset?: number;
+  /** `[CPAG.3]` «Actualizar» de la vista: recalcula ahora en vez de servir lo guardado. */
+  fresh?: string;
 }
 
 /**
@@ -24,6 +26,16 @@ const DIAS_REP_VENCIDO = 40;
 export const VENTANA_COMPLEMENTOS_DIAS = 365;
 /** El rango más largo que se acepta en la pantalla (cada consulta liga contra Kepler: no es gratis). */
 const RANGO_MAXIMO_DIAS = 731;
+
+/**
+ * `[CPAG.3]` **Lo guardado de la vista.** Leer y ligar tarda segundos (medido en prod el 2026-12-13: ~2 s dentro de
+ * la base, sin contar la red) y la regla de Edgar pide menos de 500 ms al cargar. Se guarda lo caro
+ * (`LecturaDeComplementos`) y cada petición lo pone al día de hoy. Con más de {@link FRESCO_MS} se responde lo guardado
+ * y se recalcula por detrás; «Actualizar» recalcula en el momento. Vive {@link GUARDADO_MS} para que la primera
+ * consulta de la mañana (o del lunes) no espere: dice su edad y se recalcula sola.
+ */
+const FRESCO_MS = 10 * 60_000;
+const GUARDADO_MS = 72 * 3_600_000;
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 function sumarDias(fecha: string, n: number): string {
@@ -44,10 +56,15 @@ function sumarDias(fecha: string, n: number): string {
 export class ConciliacionService {
   private readonly logger = new Logger(ConciliacionService.name);
 
+  /** `[CPAG.3]` Las llaves que este proceso ya está recalculando por detrás (no se lanzan dos a la vez). */
+  private readonly recalculando = new Set<string>();
+
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
     @Optional() @Inject(FINANCE_FINDINGS_SINK_PORT) private readonly sink?: FinanceFindingsSinkPort,
+    // Global (TenantCacheModule). Sin él (pruebas que arman el servicio a mano) se lee cada vez, como antes.
+    @Optional() private readonly cache?: TenantCacheService,
   ) {}
 
   /** Facturas PPD con pagos parciales y saldo pendiente. */
@@ -95,9 +112,41 @@ export class ConciliacionService {
    */
   async complementos(f: ConciliacionFilters): Promise<ComplementosDePago> {
     const hoy = todayMx();
-    const rango = this.rangoComplementos(f, hoy);
+    this.rangoComplementos(f, hoy);   // valida el rango antes de tocar lo guardado
     const tenantId = this.tenantCtx.requireTenantId();
-    return this.tk.run(async (trx) => leerComplementos(trx, tenantId, { ...rango, emisor_rfc: f.emisor_rfc || null }, hoy));
+    const rfc = f.emisor_rfc || null;
+    // Sin rango, la ventana que corre con los días: una sola llave, y lo guardado dice qué rango leyó.
+    const porOmision = !f.from && !f.to;
+    const llave = `cpag:complementos:v1:${porOmision ? 'ventana' : `${f.from ?? ''}|${f.to ?? ''}`}`;
+    const leer = (): Promise<LecturaDeComplementos> => {
+      const dia = todayMx();
+      return this.tk.run(tenantId, async (trx) => leerLecturaDeComplementos(trx, tenantId, this.rangoComplementos(f, dia), dia));
+    };
+    if (!this.cache) return complementosDeLaLectura(await leer(), hoy, rfc);
+
+    let lectura: LecturaDeComplementos;
+    if (f.fresh === '1' || f.fresh === 'true') {
+      lectura = await leer();
+      await this.cache.set(llave, GUARDADO_MS, lectura);
+    } else {
+      lectura = await this.cache.getOrSet(llave, GUARDADO_MS, leer);
+    }
+    const viejo = Date.now() - Date.parse(lectura.calculado_en) > FRESCO_MS;
+    return complementosDeLaLectura(lectura, hoy, rfc, viejo && this.recalcularPorDetras(`${tenantId}|${llave}`, llave, leer));
+  }
+
+  /**
+   * `[CPAG.3]` Recalcula lo guardado sin hacer esperar a nadie; un fallo se registra y lo guardado sigue sirviendo
+   * (con su edad a la vista). Devuelve si hay un recálculo en curso.
+   */
+  private recalcularPorDetras(marca: string, llave: string, leer: () => Promise<LecturaDeComplementos>): boolean {
+    if (this.recalculando.has(marca)) return true;
+    this.recalculando.add(marca);
+    void leer()
+      .then((l) => this.cache?.set(llave, GUARDADO_MS, l))
+      .catch((e: unknown) => this.logger.error(`[CPAG.3] no se recalcularon los complementos (${llave}): ${e instanceof Error ? e.message : String(e)}`))
+      .finally(() => this.recalculando.delete(marca));
+    return true;
   }
 
   private rangoComplementos(f: ConciliacionFilters, hoy: string): { desde: string; hasta: string } {

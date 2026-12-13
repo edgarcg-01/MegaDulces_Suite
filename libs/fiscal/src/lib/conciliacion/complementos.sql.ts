@@ -2,8 +2,8 @@ import type { Knex } from 'knex';
 import { SQL_CFDIS_CANDIDATOS, sqlDiaDelCfdi, sqlIvaDelCfdi } from '@megadulces/contracts/finance/cfdi-lectura';
 import { VENTANA_CFDI_DIAS, type CfdiRecibido } from '@megadulces/contracts/finance/cfdi-factura';
 import {
-  TIPOS_PAGO_CON_COMPLEMENTO, complementoDeLaFactura, complementosPorProveedor, ligasDeLasFacturasPpd, resumenComplementos,
-  type ComplementosDePago, type DocumentoKepler, type FacturaConComplemento,
+  TIPOS_PAGO_CON_COMPLEMENTO, complementoDeLaFactura, complementosDeLaLectura, ligasDeLasFacturasPpd,
+  type ComplementosDePago, type DocumentoKepler, type FacturaConComplemento, type LecturaDeComplementos,
 } from '@megadulces/contracts/finance/complemento-de-pago';
 
 /**
@@ -126,9 +126,19 @@ export interface FiltroComplementos {
 
 /**
  * `[CPAG.2]` **Las PPD recibidas del rango, cada una con el estado de su complemento hoy**, por proveedor. `hoy` es el
- * día de México. Sólo lectura; todo en la transacción del tenant que se le pasa.
+ * día de México. Sólo lectura; todo en la transacción del tenant que se le pasa. Lo usa el escaneo de Maat; la vista
+ * pasa por lo guardado (`[CPAG.3]`, `ConciliacionService.complementos`) y arma lo mismo con `complementosDeLaLectura`.
  */
 export async function leerComplementos(trx: Knex | Knex.Transaction, tenantId: string, f: FiltroComplementos, hoy: string): Promise<ComplementosDePago> {
+  return complementosDeLaLectura(await leerLecturaDeComplementos(trx, tenantId, f, hoy), hoy, f.emisor_rfc ?? null);
+}
+
+/**
+ * `[CPAG.3]` **Lo caro de la vista, para guardarlo**: las fuentes, la liga con Kepler y lo pagado de las PPD recibidas
+ * del rango, con su estado de `hoy` (`complementoAlDia` lo pone al día otro día). Sólo lectura.
+ */
+export async function leerLecturaDeComplementos(trx: Knex | Knex.Transaction, tenantId: string, f: FiltroComplementos, hoy: string): Promise<LecturaDeComplementos> {
+  const calculado_en = new Date().toISOString();
   const rfc = f.emisor_rfc ? f.emisor_rfc.trim().toUpperCase() : null;
   const todas = ((await trx.raw(SQL_PPD_RECIBIDAS, [tenantId, f.desde, f.hasta, rfc, rfc])).rows as PpdLeida[])
     .map((p) => ({ ...p, total: Number(p.total), iva: p.iva === null ? null : Number(p.iva), reps_sat: Number(p.reps_sat) }));
@@ -192,12 +202,11 @@ export async function leerComplementos(trx: Knex | Knex.Transaction, tenantId: s
     };
   });
 
+  const otra_moneda_por_rfc: Record<string, number> = {};
+  for (const p of todas) if (p.moneda !== 'MXN') otra_moneda_por_rfc[p.emisor_rfc] = (otra_moneda_por_rfc[p.emisor_rfc] ?? 0) + 1;
   return {
-    hoy, desde: f.desde, hasta: f.hasta,
-    resumen: resumenComplementos(facturas),
-    proveedores: complementosPorProveedor(facturas),
-    facturas,
+    desde: f.desde, hasta: f.hasta, calculado_en, facturas,
     fuentes: { sat_hasta: sat?.hasta ?? null, contpaqi_hasta: add.hasta },
-    otra_moneda: todas.length - ppd.length,
+    otra_moneda_por_rfc,
   };
 }

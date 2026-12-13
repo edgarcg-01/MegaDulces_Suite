@@ -87,6 +87,40 @@ export function candidatosCfdi(f: FacturaParaCfdi, cfdis: readonly CfdiRecibido[
     && Math.abs(dias(c.fecha, f.fecha as string)) <= VENTANA_CFDI_DIAS);
 }
 
+/** Un centavo de holgura en el pre-filtro por total: cubre el redondeo de la resta, nunca deja fuera un candidato. */
+const HOLGURA_DEL_INDICE = 0.01;
+
+/**
+ * `[CPAG.2]` **Los candidatos de MUCHAS facturas contra la misma lista de CFDI, sin recorrerla entera por cada una.**
+ * Un índice por total que sólo PRE-FILTRA (±$1 más un centavo) y le pasa a `candidatosCfdi` —la regla, intacta— los
+ * pocos CFDI que pueden caer, en el orden de la lista original: el resultado es el mismo que `candidatosCfdi(f, cfdis)`
+ * (lo prueba `cfdi-factura.buscador.spec.ts` contra la regla directa). Con tamaños de prod (2026-12-13: 7,885
+ * documentos, 8,851 CFDI) recorrer la lista por cada documento era lo que más tardaba de la liga en Node.
+ */
+export function buscadorDeCandidatos(cfdis: readonly CfdiRecibido[]): (f: FacturaParaCfdi) => CfdiRecibido[] {
+  const orden = cfdis.map((c, i) => ({ total: Number(c.total), i })).filter((x) => !Number.isNaN(x.total))
+    .sort((a, b) => a.total - b.total);
+  const primeroDesde = (v: number): number => {
+    let lo = 0;
+    let hi = orden.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (orden[m].total < v) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  };
+  return (f) => {
+    if (f.importe === null) return [];
+    const importe = Number(f.importe);
+    if (Number.isNaN(importe)) return [];
+    const hasta = importe + TOLERANCIA_CFDI + HOLGURA_DEL_INDICE;
+    const cerca: number[] = [];
+    for (let k = primeroDesde(importe - TOLERANCIA_CFDI - HOLGURA_DEL_INDICE); k < orden.length && orden[k].total <= hasta; k++) cerca.push(orden[k].i);
+    return candidatosCfdi(f, cerca.sort((a, b) => a - b).map((i) => cfdis[i]));
+  };
+}
+
 /**
  * El CFDI de cada factura. Pura. Uno a uno: un CFDI que es el único candidato de dos facturas no
  * liga ninguna.
@@ -95,8 +129,9 @@ export function cfdisDeFacturas(facturas: readonly FacturaParaCfdi[], cfdis: rea
   const out = new Map<string, CfdiDeLaFactura>();
   const unicos = new Map<string, string[]>(); // uuid → facturas que lo tienen como único candidato
   const cand = new Map<string, CfdiRecibido[]>();
+  const buscar = buscadorDeCandidatos(cfdis);
   for (const f of facturas) {
-    const c = candidatosCfdi(f, cfdis);
+    const c = buscar(f);
     cand.set(f.item_id, c);
     if (c.length === 1) unicos.set(c[0].uuid, [...(unicos.get(c[0].uuid) ?? []), f.item_id]);
   }

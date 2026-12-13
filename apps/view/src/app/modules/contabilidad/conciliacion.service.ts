@@ -41,9 +41,13 @@ export class ConciliacionService {
     return s ? `?${s}` : '';
   }
 
-  /** `[CPAG.3]` Recibidas: el estado real del complemento de cada PPD, por proveedor. Sin rango, el servidor lee 365 días. */
-  complementos(f: ConcFilters = {}): Observable<ComplementosDePago> {
-    return this.http.get<ComplementosDePago>(`${this.base}/complementos${this.qs({ from: f.from, to: f.to, rfc: f.rfc }, 'emisor_rfc')}`);
+  /**
+   * `[CPAG.3]` Recibidas: el estado real del complemento de cada PPD, por proveedor. Sin rango, el servidor lee 365 días.
+   * El servidor sirve lo que ya tiene calculado (dice cuándo); `recalcular` lo calcula en el momento («Actualizar»).
+   */
+  complementos(f: ConcFilters = {}, recalcular = false): Observable<ComplementosDePago> {
+    const qs = this.qs({ from: f.from, to: f.to, rfc: f.rfc }, 'emisor_rfc');
+    return this.http.get<ComplementosDePago>(`${this.base}/complementos${qs}${recalcular ? `${qs ? '&' : '?'}fresh=1` : ''}`);
   }
 
   stats(f: ConcFilters = {}): Observable<ConciliacionStats> { return this.http.get<ConciliacionStats>(`${this.base}/stats${this.qs(f, 'emisor_rfc')}`); }

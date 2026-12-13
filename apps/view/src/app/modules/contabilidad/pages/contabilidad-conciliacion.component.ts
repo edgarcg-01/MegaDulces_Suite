@@ -30,6 +30,9 @@ import { ConciliacionService, PpdRow, ConciliacionStats, CruceStats, CfdiSinPoli
 
 type VistaComplementos = 'pedir' | 'sin_pagar' | 'sin_liga' | 'con_complemento';
 
+/** `[CPAG.3]` Cada cuánto se vuelve a pedir mientras el servidor recalcula, y cuántas veces como mucho (~1 min). */
+const ConciliacionComponentLimites = { ESPERA_MS: 4_000, REINTENTOS: 15 } as const;
+
 const TEXTO_LIGA: Record<LigaKepler, string> = {
   ligada: 'Ligada a Kepler',
   varios: 'Varios documentos posibles',
@@ -63,8 +66,10 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
           <p class="surf-page-sub">Complementos de pago y cruce de CFDI contra la póliza.</p>
         </div>
         <div class="co-head-actions">
-          <button pButton type="button" class="p-button-sm p-button-text" [loading]="loading() || compLoading()" (click)="reload()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span></button>
-          @if (loadedAt()) { <app-freshness-pill measures="fetch" [since]="loadedAt()" /> }
+          <button pButton type="button" class="p-button-sm p-button-text" [loading]="loading() || compLoading() || esperandoRecalculo()" [disabled]="loading() || compLoading() || esperandoRecalculo()" (click)="reload(true)"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span></button>
+          <!-- [CPAG.3] En recibidas la píldora mide el DATO (cuándo calculó el servidor), no cuándo cargó la pantalla. -->
+          @if (esRecibidas() && comp(); as d) { <app-freshness-pill measures="data" [since]="d.calculado_en" label="calculado" [staleAfterSec]="600" /> }
+          @else if (loadedAt()) { <app-freshness-pill measures="fetch" [since]="loadedAt()" /> }
         </div>
       </header>
 
@@ -99,6 +104,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
             y de ContPAQi al <span [class.co-viejo]="fuenteVieja(d.fuentes.contpaqi_hasta, d.hoy)">{{ fechaFuente(d.fuentes.contpaqi_hasta, d.hoy) }}</span>
             @if (d.resumen.por_estado.en_plazo.facturas; as n) { · {{ n === 1 ? '1 pagada en plazo todavía no se pide' : n + ' pagadas en plazo todavía no se piden' }} }
             @if (d.otra_moneda) { · {{ d.otra_moneda }} en otra moneda no se suman }
+            @if (d.recalculando && esperandoRecalculo()) { · <span class="co-recalc" role="status">recalculando con lo más nuevo…</span> }
           </p>
           @if (avisoSat(d); as aviso) {
             <p class="co-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span>{{ aviso }}</span></p>
@@ -311,6 +317,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
     .co-universo { margin: 0 0 .25rem; font-size: var(--fs-sm); color: var(--text-muted); }
     .co-universo:last-of-type { margin-bottom: 1rem; }
     .co-viejo { font-weight: 700; color: var(--text-main); }
+    .co-recalc { white-space: nowrap; }
     .co-aviso { display: flex; gap: .5rem; align-items: baseline; margin: 0 0 1rem; font-size: var(--fs-sm); color: var(--text-main); }
     .co-aviso .pi { color: var(--warn-fg); }
     .co-nw { white-space: nowrap; }
@@ -375,6 +382,11 @@ export class ContabilidadConciliacionComponent implements OnInit {
   readonly compTab = signal<VistaComplementos>('pedir');
   readonly abierta = signal<FacturaConComplemento | null>(null);
   private llaveComp: string | null = null;
+  /** `[CPAG.3]` La próxima carga de recibidas recalcula en el servidor (sólo el botón «Actualizar»). */
+  private recalcular = false;
+  private reintento: ReturnType<typeof setTimeout> | null = null;
+  /** El servidor recalcula por detrás y la pantalla espera lo nuevo: el botón «Actualizar» gira y lo dice. */
+  readonly esperandoRecalculo = signal(false);
 
   readonly proveedores = computed<ProveedorConComplementos[]>(() => this.comp()?.proveedores ?? []);
   /** Las facturas por pedir de cada proveedor: la vencida más vieja primero, luego las que vencen antes. */
@@ -504,7 +516,10 @@ export class ContabilidadConciliacionComponent implements OnInit {
     ];
   }
 
-  ngOnInit() { this.reload(); }
+  ngOnInit() {
+    this.destroyRef.onDestroy(() => this.cancelarReintento());
+    this.reload();
+  }
 
   private fmt(d: Date | null): string | undefined {
     if (!d) return undefined;
@@ -517,7 +532,9 @@ export class ContabilidadConciliacionComponent implements OnInit {
   esRecibidas(): boolean { return this.view() === 'rep' && this.rol() === 'recibidas'; }
 
   /** Recarga lo visible con los filtros actuales (y las cifras del cruce, para cambiar de vista sin esperar). */
-  reload() {
+  /** `recalcular`: el botón «Actualizar» — en recibidas el servidor calcula en el momento en vez de servir lo guardado. */
+  reload(recalcular = false) {
+    this.recalcular = recalcular;
     const f = this.filters();
     if (this.view() === 'rep' && this.rol() === 'emitidas') {
       this.svc.stats(f).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => this.repStats.set(s), error: () => {} });
@@ -529,14 +546,38 @@ export class ContabilidadConciliacionComponent implements OnInit {
   /** `[CPAG.3]` Las PPD recibidas con el estado de su complemento (el rango por omisión lo pone el servidor). */
   cargarComplementos() {
     const f = this.filters();
+    const recalcular = this.recalcular;
+    this.recalcular = false;
+    this.cancelarReintento();
     // Con otro filtro, la tira de la consulta anterior ya no dice nada de ésta; si la consulta falla, tampoco.
     const llave = [f.from ?? '', f.to ?? '', f.rfc ?? ''].join('|');
     if (llave !== this.llaveComp) this.comp.set(null);
     this.compLoading.set(true); this.compError.set(null);
-    this.svc.complementos(f).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => { this.comp.set(d); this.llaveComp = llave; this.compLoading.set(false); this.loadedAt.set(Date.now()); },
+    this.svc.complementos(f, recalcular).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { this.comp.set(d); this.llaveComp = llave; this.compLoading.set(false); this.loadedAt.set(Date.now()); this.seguirRecalculo(d, llave, 0); },
       error: (e) => { this.comp.set(null); this.llaveComp = null; this.compError.set(motivoHttp(e, 'cargar los complementos')); this.compLoading.set(false); },
     });
+  }
+
+  /**
+   * `[CPAG.3]` Si el servidor dijo que está recalculando, se vuelve a pedir en silencio (lo que se ve no se borra ni
+   * parpadea) hasta que llegue lo nuevo; con tope, y si un reintento falla se queda lo que hay, con su edad a la vista.
+   */
+  private seguirRecalculo(d: ComplementosDePago, llave: string, intento: number) {
+    if (!d.recalculando || intento >= ConciliacionComponentLimites.REINTENTOS) { this.esperandoRecalculo.set(false); return; }
+    this.esperandoRecalculo.set(true);
+    this.reintento = setTimeout(() => {
+      this.reintento = null;
+      if (llave !== this.llaveComp || !this.esRecibidas()) { this.esperandoRecalculo.set(false); return; }
+      this.svc.complementos(this.filters()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (n) => { if (llave === this.llaveComp) { this.comp.set(n); this.seguirRecalculo(n, llave, intento + 1); } else this.esperandoRecalculo.set(false); },
+        error: () => this.esperandoRecalculo.set(false),
+      });
+    }, ConciliacionComponentLimites.ESPERA_MS);
+  }
+  private cancelarReintento() {
+    if (this.reintento) { clearTimeout(this.reintento); this.reintento = null; }
+    this.esperandoRecalculo.set(false);
   }
 
   /** Carga solo la tabla visible (con limit/offset) — no re-consulta las demás. */

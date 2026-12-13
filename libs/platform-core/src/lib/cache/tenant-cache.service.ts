@@ -88,6 +88,20 @@ export class TenantCacheService {
     return val;
   }
 
+  /**
+   * `[CPAG.3]` Guarda (o reemplaza) una key del tenant actual con un valor ya calculado: para recalcular algo a
+   * pedido o por detrás sin pasar por `getOrSet`, que no pisa una key viva. Nunca lanza ni espera a un cache trabado.
+   */
+  async set<T>(key: string, ttlMs: number, val: T): Promise<void> {
+    const k = this.key(key);
+    try {
+      const r = await this.conTope(this.cache.set(k, val, ttlMs));
+      if (r === TenantCacheService.SIN_RESPUESTA) this.avisarSinRespuesta('set', k);
+    } catch (e) {
+      this.logger.warn(`cache set falló (${k}): ${(e as Error).message}`);
+    }
+  }
+
   /** Invalidá una key del tenant actual (llamar tras un write que la afecta). */
   async invalidate(key: string): Promise<void> {
     try {
