@@ -1,8 +1,16 @@
+<!-- INDICE-AUTO:INICIO -->
+
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_PQ_ANEXO_TRASPASOS.INDICE.md`, que NO se versiona.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Si falta, generalo con `npm run docs:indices`.
+
+<!-- INDICE-AUTO:FIN -->
 # Fase PQ · Anexo T — Una sola puerta para los traspasos
 
-> Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md). Agrega **PQ.115–PQ.121**.
+> Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md). Agrega **PQ.115–PQ.121**,
+> **PQ.134–PQ.143** (§7, §9) y **PQ.187–PQ.192** (§10, la recepción desde la Suite).
 > Método: [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md). Las decisiones de este anexo se
-> numeran **DT1–DT4** para no confundirlas con las D*n* del plan base.
+> numeran **DT1–DT16** para no confundirlas con las D*n* del plan base.
 
 ```
 OBJETIVO: que un traspaso se vea y se trabaje en UN lugar, por su folio, de que se pide a que se
@@ -188,6 +196,8 @@ contra piezas, así que «hecho» puede estar subcontado.
 | 2026-11-22 | **[PQ.138] el pedido de sucursal sale al ERP al enviarlo**, no al aprobarlo: `soltarPedidoDeSucursal` aprueba y empuja, en serie, fuera de transacción y sin lanzar; cada pedido vuelve con su folio de Kepler o con el motivo. La compra a proveedor NO se suelta (4 mutantes muertos). ⭐ Al medirlo apareció **por qué nunca llegó nada**: las 360 requisiciones de traspaso aprobadas fallaron TODAS en el interruptor, apagado desde el 28-oct por una razón ya resuelta (§8.8) — no por la plantilla ni por el código. Y el item se corrigió en dos puntos: **no hace falta migración** (las columnas `kepler_*` y la idempotencia ya existen en `purchase_requisitions`; duplicarlas violaría ADR-056) y **el borrador no se cierra** (contradice a `[DT8]`: el pedido se manda parcial varias veces al día) |
 | 2026-11-22 | **D1 cerrada por Edgar: `AUTORIZADO`** — *«seguimos el modelo de Kepler»*. El documento nace donde caen los 4,182 capturados a mano y la revisión del origen se muda al **borrador de la Suite**. En el código: `estadosIniciales` pasa de dos opciones a **una puerta** (`CREADO` entre los rechazados, 5 mutantes muertos); `WAREHOUSE_ORDER_ABIERTOS` conserva `CREADO` pero **por tolerancia de lectura**, declarado en cero; caen la condición de PQ.136 (nombrar quién autoriza) y el «cierra D1» de PQ.140. Los dos hallazgos de §8.4 quedan **anotados, no abiertos** (§8.7) — y el del sugerido trae su razón: *«nunca se hizo la configuración del sugerido, y es donde nace la necesidad del módulo de Autoabasto»* |
 | 2026-11-22 | **El PM recorrió el carril entero a mano**, con un faltante deliberado, y lo cerró con un `U-D-90`. **§8**. Confirma `c10`, `c24` y `limpiar`; **corrige** dos cifras propias (`c28` **no** sigue al encabezado: guarda el estado de nacimiento, 81,482 renglones lo prueban; `c51` está en la **presentación**, no en unidad base) y **cierra D1** con evidencia: 0 de 4,182 pedidos de sucursal nacen `CREADO`, el estado es del carril de telemarketing y el menú del pedido de sucursal no tiene paso de autorización. Destapa dos cosas nuevas: el faltante **en tránsito** no lo ve nadie (35 embarques de 90 días llevan más de 11 días sin recepción) y Kepler **ya tiene una columna «Cant. Sug»** vacía donde cabría el sugerido de Autoabasto |
+| 2026-12-13 | **Anexo T.5 (§10), pedido del dev en turno: la recepción del traspaso desde la Suite.** Ficha GRANDE (escribe en Kepler, en dos servidores), C0 medido en sólo lectura y cómo guarda Kepler una recepción: dos escrituras en dos servidores, y la segunda —el descuento en el embarque del origen— falla sin reintento (125 embarques de 90 días recibidos con el origen sin descontar). Decisiones DT9–DT16, items PQ.187–PQ.192. Sin código hasta el «sí» de Edgar |
+| 2026-12-13 | **Edgar valida DT9–DT16** en su tarjeta, tras discutirlas en persona con el dev en turno. Equipo: celular, tableta o PC; se recibe rastrillando caja por caja contra el código de barras, que es el modo de escaneo que el Andén ya tiene (ADR-044). Sigue PQ.187, que necesita una copia de Kepler |
 
 ---
 
@@ -518,3 +528,130 @@ que se pide · secundario = el pedido por origen con «A pedir» · terciario = 
 
 ⚠️ **Lo que NO se toca:** la cuenta del renglón, el motor, «¿Hasta dónde pides?», los grupos y el
 PDF. Esto parte una acción; no cambia ningún número.
+
+---
+
+## 10. Anexo T.5 — La recepción del traspaso, desde la Suite (2026-12-13)
+
+**Lo que lo abre, del dev en turno (2026-12-13):** *«vamos a comenzar con el módulo que se conecta [con]
+Autoabasto, que es Recepción Traspaso Sucursal, para llevarlo desde la Suite y se escriba en Kepler»*. Llega
+al día siguiente de que la Suite escribiera su primer traspaso en Kepler (`[PQ.134]`): el pedido ya sale de
+la Suite y la recepción se sigue capturando en Kepler. Toma la primera fila de §8.7 («la recepción que no se
+captura»).
+
+```
+FICHA: Recepción de traspaso desde la Suite
+1. Acto:       que la sucursal que recibe un traspaso registre en la Suite lo que llegó, con su
+               recepción escrita en Kepler.
+2. Quién:      quien recibe en el almacén de la sucursal destino (lo opera) · el almacén de origen (ve
+               el pendiente y lo salda). Equipo: celular, tableta o PC, los tres; se recibe rastrillando
+               caja por caja contra el código de barras (dev en turno con Edgar, 2026-12-13). ⚠️ SIN
+               MEDIR: cuántas personas por sucursal; PQ.141 midió cero almacenistas con almacén
+               asignado en 07 y 08.
+3. Cuándo:     diario, con cada camión de traspaso; no es un evento con gente a la vez. Fecha del
+               piloto: por fijar con Edgar, no antes de que PQ.187 tenga su copia de Kepler.
+4. Tamaño:     GRANDE. A.5: dos papeles, sí · cantidades, sí · cambia un dato que otros leen, sí
+               (Autoabasto y el Andén leen el pendiente del embarque) · escribe en Kepler, sí → grande ·
+               evento con gente, no.
+5. Datos:      lo embarcado, del ODS (`U-D-41` del origen, renglones de `kdm2`), en la unidad del
+               renglón. Se escribe el `U-A-50` en el servidor del destino, y el pendiente por renglón
+               más el estado del embarque en el servidor del origen (§10.2). Testigo: la recepción real
+               `U-A-50 07/1/0000484` (9 de 10 recibidas) y su saldo `U-D-90 08/1/0000002`.
+6. Heredado:   el vale de traspaso del Andén (`receiving_sessions`, `erp_transfer`, WMS-REC.17), que ya
+               escanea caja por caja contra lo esperado (ADR-044) y no escribe en Kepler; `VIENE_DOCS_SQL` y `v_traspasos_ciclo` (PQ.115), que leen el `U-A-50`;
+               el sink de traspaso de PQ.134 y el cliente de Kepler de CC.40. Nadie escribe hoy
+               `U-A-50` ni `U-D-90`, ni escribe en dos servidores para un mismo acto (§10.3).
+7. Decisiones: DT9–DT16 (§10.4), validadas por Edgar el 2026-12-13.
+8. Rebanadas:  R0 testigo del alta (PQ.187) → R1 recibir completo (PQ.188) → R2 recibir con faltante
+               y descontar en el origen sin perderlo (PQ.189) → la pantalla (PQ.190) → piloto 08→07 y
+               una sucursal a la vez (PQ.191).
+9. Pruebas:    en una copia de Kepler, nunca en la viva: la Suite reproduce el testigo columna por
+               columna · repetir no duplica · interruptor apagado no escribe · origen caído → el
+               descuento espera y sale solo · cuadre embarcado = recibido + pendiente, por renglón y en
+               el kardex. Simulacro con quien recibe en Madero: fecha por fijar con Edgar.
+```
+
+### 10.1 Lo medido (2026-12-13, ODS de `pg-prod`, `system_identifier` 7688376744939610156, sólo lectura)
+
+| | |
+|---|---|
+| `U-A-50` de 90 días | 3,441 en las 9 sucursales, de 4 a 11 por día según la sucursal. Todas serie 1, todas nacen `c43 = 'N'` y todas apuntan a un `U-D-41` (`c37 = 41`) |
+| Renglones por recepción | mediana 4 · p90 23 · máximo 178 |
+| Huella en el kardex (`kdij`), en el testigo | el embarque deja **S** de 10 en la 08; la recepción, **E** de 9 en la 07, con su origen `D-41`. El pedido `U-D-40` y el saldo `U-D-90` **no** dejan kardex |
+| Forma del encabezado, contra su embarque | 18 columnas iguales y 37 distintas: `c10` pasa al `TI` del origen, la dirección a la del origen, `c37–c39` apuntan al embarque, `c42 = c16`, `c43 = 'N'`; responsables y transporte (`c80–c87`, `c100–c103`) vacíos |
+| Embarques a sucursal de 90 días, ligados por la pareja de sucursales | 3,253 recibidos y saldados en el origen · **125 recibidos con el origen sin descontar** (casi todos de sep–oct) · 159 sin recepción · 7 cancelados · 3 en otros estados |
+
+⭐ **Los 125 son el hueco que la Suite tiene que cerrar, no repetir** (§10.2): la recepción quedó en el
+destino y el embarque del origen sigue diciendo que todo está pendiente. Antes de ligar por la pareja de
+sucursales (sólo por serie y folio) la cifra salía 353: el cruce correcto la bajó.
+
+### 10.2 Cómo guarda hoy Kepler una recepción
+
+Leído del programa de la pantalla «Recepción Traspaso Suc» que guarda el cliente de Kepler (sólo lectura).
+Aceptar hace **dos escrituras en dos servidores**:
+
+1. En el **destino**, le pide al servidor el alta del documento (`k_opeIns`) y actualiza los folios. Lo que
+   el servidor escribe dentro de esa llamada —encabezado, renglones, kardex, saldos— **no está medido**
+   (PQ.187).
+2. Si el alta salió bien, escribe los renglones en el destino y después **se conecta desde la PC al
+   servidor del origen** para escribirle al embarque `U-D-41` el pendiente de cada renglón (lo embarcado
+   menos lo recibido) y el estado del encabezado: `c43 = 'R'` si quedó pendiente, `'F'` si no.
+
+Si la conexión al origen falla, la pantalla avisa «No se Saldó el Embarque» **con la recepción ya
+guardada**, y no hay reintento. Es el origen probable de los 125 de §10.1 (inferido: el ODS no guarda el
+aviso).
+
+⛔ **Hay un hallazgo de seguridad abierto sobre esta pantalla.** El detalle va en la tarjeta privada de
+Edgar, no aquí: el repo es público.
+
+### 10.3 Lo que la Suite ya tiene
+
+| Pieza | Qué hace hoy | Qué le falta |
+|---|---|---|
+| Vale de traspaso del Andén (`receiving-transfer.ts`, WMS-REC.17) | abre la recepción **desde el embarque** (`source_ref = 'UD41/…'`); su modo de escaneo (ADR-044) compara caja por caja contra lo esperado; al cerrarla escribe `stock_movements` y deja reclamar el faltante | no escribe en Kepler. Uso medido: 1 vale de traspaso |
+| `VIENE_DOCS_SQL` y `v_traspasos_ciclo` (PQ.115) | leen el `U-A-50` por `c37 = 41` | nada: un `U-A-50` escrito por la Suite es un documento de Kepler y lo ven solas |
+| Sink de traspaso (PQ.134) y cliente de Kepler (CC.40) | escriben un documento en **un** servidor, con interruptor por tipo y sucursal y tope diario | escribir en dos servidores para un acto, y una bandeja de salida con reintento: **no existen** |
+
+### 10.4 Decisiones
+
+> Propuestas por Claude el 2026-12-13. **Edgar validó las ocho el mismo día**, en su tarjeta, después de
+> discutirlas en persona con el dev en turno.
+
+| | Decisión | Estado |
+|---|---|---|
+| **DT9** | **Kepler hace su propia alta.** La Suite pide el `U-A-50` por el mismo camino que la pantalla (`k_opeIns`, por el protocolo del cliente que ya usa CC.40) y no copia filas de un molde: copiar obligaría a recalcular existencias con la regla de periodos de `kdil`/`kdik`, que no está medida (anexo R §3g). Si PQ.187 muestra que no se puede, se vuelve a decidir | Técnica; validada por Edgar el 2026-12-13. La confirma PQ.187 |
+| **DT10** | **Se recibe en el vale de traspaso del Andén**, como ya dice DT4 (§4.4: «recibir en el Andén»), no en una pantalla nueva | ✅ Validada por Edgar el 2026-12-13 (ley 9) |
+| **DT11** | **Conteo a ciegas**: quien recibe no ve lo embarcado; al terminar, la Suite le muestra las diferencias para recontar o confirmar. Con la cantidad a la vista la recepción deja de ser un control (ley 4). Cuesta poco: la mitad de las recepciones trae 4 renglones o menos. **Cómo** (dev en turno con Edgar, 2026-12-13): rastrillando caja por caja contra el código de barras, en celular, tableta o PC | ✅ Validada por Edgar el 2026-12-13 |
+| **DT12** | **El faltante lo salda el origen en Kepler, como hoy**: el embarque queda en `R` con su pendiente y el origen lo cierra con su `U-D-90`. Que la Suite escriba también el `U-D-90` es otra escritura que toca inventario: va aparte, después | ✅ Validada por Edgar el 2026-12-13 |
+| **DT13** | **No se recibe más de lo embarcado**: la Suite lo frena y el sobrante se reporta aparte | ✅ Validada por Edgar el 2026-12-13 |
+| **DT14** | **Piloto: Morelia Madero (07) recibiendo de Morelia Abastos (08)**, la pareja de PQ.134, con interruptor por sucursal y tope diario. La pantalla de Kepler sigue viva en paralelo | ✅ Validada por Edgar el 2026-12-13; encender el interruptor sigue siendo suyo |
+| **DT15** | **Las dos escrituras salen por una bandeja**: cerrar el vale las encola en la misma transacción; la del origen sale sólo cuando la del destino ya salió, con reintento hasta lograrlo y una lista de lo atorado (ley 6). Una recepción nunca se queda sin su descuento en silencio. Antes de crear la bandeja se busca si alguna existente sirve (ley 9) | ✅ Validada por Edgar el 2026-12-13 |
+| **DT16** | **Los 125 embarques viejos no se tocan desde la Suite** (`CLAUDE.md`, «Nunca» 11: no se interviene por fuera del sistema): la lista por pareja de sucursales va a los almacenes, que deciden si los saldan en Kepler | ✅ Validada por Edgar el 2026-12-13 |
+
+**Contestado el 2026-12-13 (dev en turno con Edgar):** se recibe en celular, tableta o PC —los tres— y
+rastrillando caja por caja contra el código de barras. Falta saber cuántas personas reciben en cada sucursal.
+
+### 10.5 Items
+
+| Item | Capa | Qué | Árbitro / prueba |
+|---|---|---|---|
+| **PQ.187** | C0 | **Testigo del alta de la recepción**: qué manda la pantalla a `k_opeIns`, qué escribe el servidor dentro de esa llamada (`kdm1`, `kdm2`, `kdij`, `kdil`/`kdik`, `sqliov`) y qué escribe el cliente después (renglones en el destino; pendiente y estado en el origen). Prerrequisito: **una copia de Kepler donde probar**; si no existe, conseguirla es lo primero | Reproducir en la copia el testigo `07/1/0000484` y que salga igual columna por columna, incluidas las 37 que cambian contra su embarque |
+| **PQ.188** | C1–C2 | **Recibir completo**: cerrar un vale de traspaso escribe el `U-A-50` en el destino, detrás de un interruptor por sucursal con tope, con llave de idempotencia (embarque + vale) | Contra base real, con el rol de la app: repetir no duplica; interruptor apagado no escribe; `VIENE_DOCS_SQL` y `v_traspasos_ciclo` lo ven sin cambiarlas |
+| **PQ.189** | C1–C2 | **Recibir con faltante y descontar en el origen** (DT12, DT15): pendiente por renglón y estado del embarque en el origen, por la bandeja, con reintento y lista de atorados | Cuadre de tres: embarcado = recibido + pendiente, por renglón · kardex E del destino = S del origen − pendiente · el pendiente aparece en «Saldar documento» de Kepler. Origen caído en la copia → la recepción queda y el descuento sale al volver |
+| **PQ.190** | C3 | **La pantalla**: el vale de traspaso del Andén en su modo de escaneo (ADR-044): rastrillar caja por caja contra el código de barras sin ver lo embarcado (DT11), diferencias al terminar y el freno de DT13; primero lo que espera recibirse. En celular, tableta y PC. Cinco preguntas por escrito | `check:pantalla`; prueba visual en los tres perfiles, con el lector de quien recibe |
+| **PQ.191** | C4 | **Piloto 08→07 y una sucursal a la vez** (DT14): ensayo en la copia, simulacro con quien recibe en Madero, encender el interruptor de la 07 y medir una semana contra la pantalla de Kepler | Recepciones de la 07 hechas desde la Suite sobre el total; embarques recibidos sin descontar en el origen = 0 |
+| **PQ.192** | C0 | **Los 125 embarques recibidos sin descontar** (DT16): la lista por pareja de sucursales, a los almacenes | Cada uno saldado en Kepler o explicado; la Suite no escribe nada |
+
+### 10.6 Lo NO medido
+
+- Qué escribe el servidor de Kepler dentro de `k_opeIns`: si mueve el kardex y los saldos él solo o si
+  los mueve otra pieza (PQ.187).
+- Si los 125 de §10.1 son fallas del paso al origen o capturas hechas de otra forma: el ODS no guarda el
+  aviso de la pantalla.
+- Qué columna de `kdm2` del embarque guarda el pendiente por renglón: el programa de la pantalla apunta a
+  `c24`; se confirma en PQ.187.
+- Si existe una copia de Kepler para probar (prerrequisito de PQ.187).
+- Cuántas personas reciben en cada sucursal.
+- Si el código de barras de cada caja se traduce bien a la unidad del renglón del embarque: el Andén
+  resuelve el código por `catalog.product_barcodes` (por unidad) y el `U-D-41` trae su propia unidad y
+  factor (ley 2). Se mide contra embarques reales antes de PQ.190.
