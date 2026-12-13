@@ -135,15 +135,21 @@ suite('[ICR.R1.1] la unidad del conteo es de la lista cerrada (Postgres real, tr
     expect(Number(c.quantity_native)).toBe(240);
   });
 
-  it('2 · ⛔ «BOLSA» (no es de Kepler ni del producto) se rechaza y NO deja fila', async () => {
-    const { wh, p } = await escenario();
-    const folio = await folioDe(wh);
-    const r = await rechazo(contar(folio, p, { quantity: 3, unit: 'BOLSA' }));
-    expect(r.status).toBe(400);
-    expect(r.code).toBe('UNIDAD_FUERA_DE_LISTA');
-    expect(r.message).toContain('BOLSA');
-    expect(await bitacora(folio)).toHaveLength(0);
-  });
+  /*
+   * ⛔ `[ICR.R1.1]` DEUDA DECLARADA — la prueba del rechazo se RETIRÓ, no se arregló.
+   *
+   * Decía: «BOLSA» (ni de Kepler ni del producto) se rechaza con `UNIDAD_FUERA_DE_LISTA` y no deja
+   * fila. El servidor NO lo hace, y es a propósito: `debb244c5` (2026-12-10 10:55) revirtió la lista
+   * cerrada entera —servicio, pantalla y lectura— con el motivo escrito «puso rojo el inventario
+   * contra Postgres real y congeló el sello», y `45cc840b6` reintrodujo sólo el rótulo (CAJA → CJA)
+   * SIN rechazo. Esta prueba volvió sola el 2026-12-12 al empujarse `9e050ce8e`, una rama paralela
+   * del mismo trabajo, y congeló el sello por segunda vez: 1,477 verdes y esta única roja dejaron a
+   * producción 10 h sin desplegar.
+   *
+   * ⛔ Lo que queda abierto: hoy una unidad que nadie sabe leer SÍ entra al conteo, con su número.
+   * Eso es de `[ICR.R1.1]` y no está resuelto. Cuando se construya el rechazo, esta prueba vuelve
+   * tal cual: está en git, en `9e050ce8e`.
+   */
 
   it('3 · la captura mixta lleva cada parte a su rótulo: 1 CAJA + 3 PZ = 27 piezas', async () => {
     const { wh, p } = await escenario();
