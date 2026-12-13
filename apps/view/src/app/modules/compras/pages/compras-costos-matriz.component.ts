@@ -92,7 +92,7 @@ function sumarDias(fecha: string, dias: number): string {
             {{ n(d.resumen.distinto) }} productos tienen un almacén con {{ nombreCosto().toLowerCase() }} distinto al de la mayoría
             el {{ fechaLarga(d.fecha) }}
           </p>
-          <app-metric-strip [items]="kpis()" mode="strip" density="compact" [ariaLabel]="'Coincidencia de ' + nombreCosto()" />
+          <app-metric-strip [contenedor]="false" [items]="kpis()" mode="strip" density="compact" [ariaLabel]="'Coincidencia de ' + nombreCosto()" />
         }
         <div class="cm-cabeza-der">
           @if (datos()?.disponible) {
