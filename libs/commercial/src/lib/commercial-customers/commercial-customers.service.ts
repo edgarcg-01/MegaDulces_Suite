@@ -16,7 +16,7 @@ import {
   AddressJsonb,
   validateJsonb,
 } from '@megadulces/platform-core';
-import { CustomerProvisioningPort } from '@megadulces/contracts';
+import { AltaPorDia, CustomerProvisioningPort, ResumenDeCartera } from '@megadulces/contracts';
 
 export interface CreateCustomerDto {
   code: string;
@@ -257,19 +257,90 @@ export class CommercialCustomersService implements CustomerProvisioningPort {
   }
 
   /** Altas de clientes por día (TZ MX) en la ventana. Para mini-charts del KPI strip. */
-  async newDaily(days = 30): Promise<Array<{ day: string; count: number }>> {
+  /**
+   * `[AUD-UI.10]` — **El resumen de la cartera, contado sobre TODAS las fichas.**
+   *
+   * ⛔ No se deriva de `list()`: ése topa en 200 filas por página, y la tira de cifras lo usaba
+   * como si fuera el universo. Medido en prod el 2026-12-12, publicaba 200 de 2,050 fichas y un
+   * crédito de $20,000 donde la cartera suma $315,000.
+   *
+   * Una sola consulta agregada, con los mismos predicados que la tabla usa para «activo» y «con
+   * ruta», para que la cifra de arriba y las filas de abajo no cuenten universos distintos.
+   */
+  async resumenDeCartera(): Promise<ResumenDeCartera> {
+    return this.tk.run(async (trx) => {
+      const [r] = await trx('commercial.customers')
+        .whereNull('deleted_at')
+        .select(
+          trx.raw('COUNT(*)::int as fichas'),
+          trx.raw('COUNT(*) FILTER (WHERE active IS DISTINCT FROM false)::int as activas'),
+          trx.raw(
+            `COUNT(*) FILTER (WHERE active IS DISTINCT FROM false
+               AND sales_route IS NOT NULL AND sales_route <> '')::int as con_ruta`,
+          ),
+          trx.raw(
+            `COUNT(*) FILTER (WHERE active IS DISTINCT FROM false
+               AND store_id IS NOT NULL)::int as con_tienda`,
+          ),
+          trx.raw(
+            `COALESCE(SUM(credit_limit) FILTER (WHERE active IS DISTINCT FROM false), 0)::numeric as credito`,
+          ),
+        );
+      const activas = Number(r?.activas ?? 0);
+      return {
+        fichas: Number(r?.fichas ?? 0),
+        activas,
+        con_ruta: { valor: Number(r?.con_ruta ?? 0), de: activas },
+        con_tienda: { valor: Number(r?.con_tienda ?? 0), de: activas },
+        credito_asignado: Number(r?.credito ?? 0),
+        credito_moneda: 'MXN',
+        medido_en: new Date().toISOString(),
+      };
+    });
+  }
+
+  async newDaily(days = 30): Promise<AltaPorDia[]> {
     const windowDays = Math.min(Math.max(days, 1), 365);
     return this.tk.run(async (trx) => {
-      const rows = await trx('commercial.customers')
-        .whereNull('deleted_at')
-        .whereRaw(`created_at >= NOW() - (? || ' days')::interval`, [windowDays])
-        .select(
-          trx.raw(`DATE_TRUNC('day', created_at AT TIME ZONE 'America/Mexico_City')::date as day`),
-          trx.raw('COUNT(*)::int as count'),
+      // ⛔ `generate_series`: sin él, los días sin altas no vienen y las mini-barras dibujan
+      // días no consecutivos como si fueran una serie. Una barra por día, siempre.
+      const rows = await trx
+        .select(trx.raw('d::date as dia'), trx.raw('COALESCE(a.n, 0)::int as altas'))
+        .from(
+          trx.raw(
+            `generate_series(
+               (NOW() AT TIME ZONE 'America/Mexico_City')::date - (? || ' days')::interval,
+               (NOW() AT TIME ZONE 'America/Mexico_City')::date,
+               interval '1 day') as d`,
+            [windowDays - 1],
+          ),
         )
-        .groupByRaw(`DATE_TRUNC('day', created_at AT TIME ZONE 'America/Mexico_City')`)
-        .orderBy('day', 'asc');
-      return rows.map((r: any) => ({ day: r.day, count: Number(r.count) }));
+        .leftJoin(
+          trx
+            .select(
+              trx.raw(`DATE_TRUNC('day', created_at AT TIME ZONE 'America/Mexico_City')::date as dia`),
+              trx.raw('COUNT(*)::int as n'),
+            )
+            .from('commercial.customers')
+            .whereNull('deleted_at')
+            // ⛔ La MISMA ventana que `generate_series`, al arranque del día. Con `NOW() - 30 days`
+            // entraban altas de un día que la serie no dibuja: el `LEFT JOIN` las tiraba en
+            // silencio y la suma de las barras no daba el total. Medido en prod: 2 de 127.
+            .whereRaw(
+              `(created_at AT TIME ZONE 'America/Mexico_City')::date
+                 >= (NOW() AT TIME ZONE 'America/Mexico_City')::date - (? || ' days')::interval`,
+              [windowDays - 1],
+            )
+            .groupByRaw(`DATE_TRUNC('day', created_at AT TIME ZONE 'America/Mexico_City')`)
+            .as('a'),
+          'a.dia',
+          trx.raw('d::date'),
+        )
+        .orderBy('dia', 'asc');
+      return (rows as Array<{ dia: string | Date; altas: number | string }>).map((x) => ({
+        dia: String(x.dia).slice(0, 10),
+        altas: Number(x.altas),
+      }));
     });
   }
 
