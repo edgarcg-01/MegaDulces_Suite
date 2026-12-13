@@ -58,7 +58,7 @@ import { ContextHelpComponent } from '../../../shared/context-help/context-help.
 
       <!-- KPIs del día (MetricStrip, ADR-033). Flota route: composición captura vs sin captura. -->
       <div class="rk-kpi-strip">
-        <app-metric-strip mode="strip" [items]="kpiStrip()" ariaLabel="Actividad del día" />
+        <app-metric-strip [contenedor]="false" mode="strip" [items]="kpiStrip()" ariaLabel="Actividad del día" />
         @if (captureComp(); as cc) {
           <app-metric-strip class="rk-cov" mode="composition" [items]="cc" ariaLabel="Capturas de las paradas en tienda" />
         }
