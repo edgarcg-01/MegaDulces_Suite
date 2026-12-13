@@ -56,10 +56,31 @@ export interface ClienteDelTicketDto {
  */
 export type EstadoConversionTicket = 'pendiente' | 'escribiendo' | 'escrito' | 'rechazado' | 'en_duda' | 'apagado';
 
+/**
+ * `[CSU.47]` Lo que dice Kepler (su réplica, el ODS) de una `UD1201` que la Suite escribió (anexo TF §8g). La bitácora no
+ * cambia: `escrito` dice lo que hizo la Suite, y esto dice si la factura sigue viva. Se busca por la llave completa de la
+ * factura (sucursal, `U-D-12`, serie 1 y su folio) y se verifica que apunte a su ticket.
+ *  · `viva`      está en Kepler y no está cancelada.
+ *  · `de_baja`   Kepler la dio de baja (`c43` = `C`): no cuenta como escrita, ni su póliza en el total del mes.
+ *  · `sin_ver`   todavía no aparece en la réplica (va atrás de Kepler): cuenta como escrita, y se dice.
+ *  · `liga_rota` el folio es de una `UD1201` que no apunta a este ticket: no cuenta como escrita, y se revisa en Kepler.
+ */
+export type EnKeplerUd1201 = 'viva' | 'de_baja' | 'sin_ver' | 'liga_rota';
+
+/**
+ * `[CSU.47]` ¿Cuenta como escrita? Sí, salvo que Kepler la dio de baja o que su folio es de otro ticket. Sin el dato (no se
+ * preguntó a Kepler), cuenta: es lo que dice la bitácora.
+ */
+export function cuentaComoEscrita(enKepler: EnKeplerUd1201 | null | undefined): boolean {
+  return enKepler !== 'de_baja' && enKepler !== 'liga_rota';
+}
+
 /** Lo que la Suite ya hizo con un ticket. */
 export interface ConversionTicketDto {
   requiere_confirmar_corte?: boolean;
   estado: EstadoConversionTicket;
+  /** `[CSU.47]` Sólo en `escrito`: lo que dice Kepler de su `UD1201`. Ausente = no se preguntó. */
+  en_kepler?: EnKeplerUd1201;
   /** El folio de la `UD1201` en Kepler (`UD1201-<folio>`). */
   folio: string | null;
   poliza: number | null;
@@ -102,10 +123,20 @@ export interface ConfiguracionConversionDto {
 export interface DiaSinFacturaDto {
   fecha: string;
   por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>;
-  /** Tickets de ese día en la bitácora, por estado. */
+  /** Tickets de ese día en la bitácora, por estado. `escrito` cuenta lo que escribió la Suite, viva o no: ver `en_kepler`. */
   conversion: Partial<Record<EstadoConversionTicket, number>>;
+  /**
+   * `[CSU.47]` Las `escrito` de ese día según Kepler; suman `conversion.escrito`. Las que cuentan como escritas son
+   * `escritasQueCuentan(dia)`. Ausente = no se preguntó a Kepler.
+   */
+  en_kepler?: Partial<Record<EnKeplerUd1201, number>>;
   /** `[CSU.46]` De los que se pueden convertir, los de un cliente con nombre (ya contados en `por_clase.convertible`). */
   con_nombre?: ConteoClaseDto;
+}
+
+/** `[CSU.47]` Las escritas de un día que cuentan: sin las que Kepler dio de baja ni las de liga rota. */
+export function escritasQueCuentan(d: Pick<DiaSinFacturaDto, 'conversion' | 'en_kepler'>): number {
+  return (d.conversion.escrito ?? 0) - (d.en_kepler?.de_baja ?? 0) - (d.en_kepler?.liga_rota ?? 0);
 }
 
 /**
@@ -316,14 +347,25 @@ export interface PolizaEscritaDto {
   confirmado_por: string | null;
   /** Se escribió en un mes posterior al de la póliza: el mes contable ya estaba cerrado o en revisión. */
   mes_pasado: boolean;
+  /**
+   * `[CSU.47]` Lo que dice Kepler de la factura. Una dada de baja se queda en la lista, marcada, para que Contabilidad la
+   * encuentre (anexo TF §8g, D3), y no cuenta en `total` ni en los conteos del mes. Ausente = no se preguntó.
+   */
+  en_kepler?: EnKeplerUd1201;
 }
 
-/** `GET finance/cortes-sucursales/tickets-sin-factura/polizas?mes=2026-03` — lo escrito por mes contable. Sólo lee. */
+/**
+ * `GET finance/cortes-sucursales/tickets-sin-factura/polizas?mes=2026-03` — lo escrito por mes contable. Sólo lee.
+ * `[CSU.47]` `polizas` trae también las que Kepler dio de baja (marcadas); `total` y `meses` cuentan sólo las que
+ * `cuentaComoEscrita`.
+ */
 export interface PolizasEscritasDto {
   mes: string;
   polizas: PolizaEscritaDto[];
-  /** Con impuestos. */
+  /** Con impuestos, sin las dadas de baja en Kepler. */
   total: number;
-  /** Los meses contables con algo escrito por la Suite, para navegar. */
-  meses: { mes: string; polizas: number; total: number; de_mes_pasado: number }[];
+  /** `[CSU.47]` Las del mes que no cuentan: dadas de baja en Kepler, o con el folio de otro ticket. */
+  fuera?: { de_baja: number; liga_rota: number; total: number };
+  /** Los meses contables con algo escrito por la Suite, para navegar. `[CSU.47]` `de_baja`: las que Kepler canceló. */
+  meses: { mes: string; polizas: number; total: number; de_mes_pasado: number; de_baja?: number }[];
 }

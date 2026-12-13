@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService, branchName, todayMx } from '@megadulces/platform-core';
+import { cuentaComoEscrita } from '@megadulces/contracts';
 import type {
   CortesAlcance, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, ConfiguracionConversionDto, DiaTicketsSinFacturaDto, EstadoConversionTicket,
   PolizasEscritasDto, TicketElegidoDto, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody,
@@ -11,15 +12,15 @@ import { CortesSucursalesService } from './cortes-sucursales.service';
 import type { CatalogoUD12 } from './factura-no-fiscal.armador';
 import { KeplerFacturaNoFiscalSinkAdapter, type ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import {
-  DIAS_DE_GRACIA, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_CON_NOMBRE_SIN_FACTURA, SQL_TICKETS_SIN_FACTURA, armarTicketsSinFactura,
-  documentoDelTicket, llaveTicket, parametrosFacturasDeLosTickets, parametrosTicketsSinFactura, resumirTicketsSinFactura, type ReferenciaCruda,
-  type TicketSinFactura, type TicketSinFacturaCrudo,
+  DIAS_DE_GRACIA, SQL_ESTADO_EN_KEPLER, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_CON_NOMBRE_SIN_FACTURA, SQL_TICKETS_SIN_FACTURA,
+  armarTicketsSinFactura, documentoDelTicket, llaveTicket, parametrosEstadoEnKepler, parametrosFacturasDeLosTickets, parametrosTicketsSinFactura,
+  resumirTicketsSinFactura, type EstadoEnKeplerCrudo, type ReferenciaCruda, type TicketSinFactura, type TicketSinFacturaCrudo,
 } from './tickets-sin-factura';
 import { armarTicketsConNombre, clienteDto, type ClienteDelTicket, type TicketConNombreCrudo } from './tickets-con-nombre';
 import {
   CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TIPO_INTERRUPTOR_CON_NOMBRE, TOPE_POR_PASADA, avisoDeConfirmar,
-  camposDelResultado, candidatosDeLaPasada, conNombrePorDia, configuracionDe, conversionDto, deMesPasado, diasConConversion, disponiblesHoy,
-  entregaDeLaFila, evaluarSeleccion, gruposDeLaPasada, llaveFila, planDeConfirmacion, puedeReencolar, simularTicket, sinLoQueYaEstaEnLaConversion,
+  camposDelResultado, candidatosDeLaPasada, conEstadoEnKepler, conNombrePorDia, configuracionDe, conversionDto, deMesPasado, diasConConversion,
+  disponiblesHoy, enKeplerDe, entregaDeLaFila, escritasConFolio, evaluarSeleccion, gruposDeLaPasada, llaveFila, planDeConfirmacion, puedeReencolar, simularTicket, sinLoQueYaEstaEnLaConversion,
   sucursalPorDefecto, sumaConteo, sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia, type TipoInterruptor,
 } from './tickets-sin-factura.pasada';
 
@@ -159,6 +160,17 @@ export class TicketsSinFacturaService {
     return ((await q) as FilaConversion[]).map((x) => ({ ...x, caja: Number(x.caja), attempts: Number(x.attempts) }));
   }
 
+  /**
+   * `[CSU.47]` Lo que dice Kepler de las `UD1201` que escribió la Suite (anexo TF §8g; D1 de Edgar: se lee al mostrar y la
+   * bitácora no cambia). Sólo pregunta por las `escrito` con folio: sin ninguna, no lee el ODS. La pasada no la usa.
+   */
+  private async estadoEnKepler(trx: Trx, filas: FilaConversion[]): Promise<FilaConversion[]> {
+    const preguntadas = escritasConFolio(filas);
+    if (!preguntadas.length) return filas;
+    const r = await trx.raw(SQL_ESTADO_EN_KEPLER, parametrosEstadoEnKepler(preguntadas));
+    return conEstadoEnKepler(filas, preguntadas, r.rows as EstadoEnKeplerCrudo[]);
+  }
+
   /** El interruptor de la sucursal (`[CSU.46]` el de su tipo). Sin renglón o sin la tabla = APAGADO (falla cerrada). */
   private async interruptor(
     trx: Trx, tenantId: string, sucursal: string, tipo: TipoInterruptor = TIPO_INTERRUPTOR,
@@ -211,7 +223,7 @@ export class TicketsSinFacturaService {
       const configuracionConNombre = await this.configuracionConNombre(trx, tenantId, sucursal, hoy);
       return {
         ...(await this.leerTickets(trx, sucursal, hoy, !!configuracionConNombre.habilitada)),
-        filas: await this.bitacora(trx, tenantId, { sucursal }),
+        filas: await this.estadoEnKepler(trx, await this.bitacora(trx, tenantId, { sucursal })),
         configuracion: await this.configuracion(trx, tenantId, sucursal, hoy),
         configuracionConNombre,
       };
@@ -231,7 +243,7 @@ export class TicketsSinFacturaService {
   private async leerDia(trx: Trx, tenantId: string, sucursal: string, fecha: string, hoy: string, conNombreHabilitada: boolean) {
     const { crudos, tickets } = await this.leerTickets(trx, sucursal, hoy, conNombreHabilitada);
     const cat = await this.catalogo(trx, sucursal);
-    const filas = await this.bitacora(trx, tenantId, { sucursal, fecha });
+    const filas = await this.estadoEnKepler(trx, await this.bitacora(trx, tenantId, { sucursal, fecha }));
     const porLlave = new Map(filas.map((f) => [llaveFila(f), f]));
     const crudoDe = new Map(crudos.map((c) => [llaveTicket({ sucursal: c.sucursal, caja: c.caja, folio: c.folio }), c]));
     const delDia: TicketDelDia[] = tickets.filter((t) => t.fecha === fecha).map((t) => {
@@ -422,28 +434,47 @@ export class TicketsSinFacturaService {
     const alcance = await this.cortes.alcance();
     const sucursales = alcance.todas ? null : alcance.sucursales.map((s) => s.codigo);
     const tenantId = this.tenantCtx.requireTenantId();
-    const escritas = sucursales && !sucursales.length ? [] : await this.tk.run(tenantId, (trx) => this.bitacora(trx, tenantId, { estados: ['escrito'], sucursales }));
-    const meses = new Map<string, { mes: string; polizas: number; c: number; de_mes_pasado: number }>();
+    const escritas = sucursales && !sucursales.length ? [] : await this.tk.run(tenantId,
+      async (trx) => this.estadoEnKepler(trx, await this.bitacora(trx, tenantId, { estados: ['escrito'], sucursales })));
+    // [CSU.47] Una que Kepler dio de baja (o cuyo folio es de otro ticket) no cuenta en el mes: se queda en la lista,
+    // marcada, para que Contabilidad la encuentre (D3).
+    const meses = new Map<string, { mes: string; polizas: number; c: number; de_mes_pasado: number; de_baja: number }>();
     for (const f of escritas) {
-      const m = meses.get(f.ticket_date.slice(0, 7)) ?? { mes: f.ticket_date.slice(0, 7), polizas: 0, c: 0, de_mes_pasado: 0 };
-      m.polizas++;
-      m.c += Math.round(Number(f.amount) * 100);
-      if (f.written_at && deMesPasado(f.ticket_date, f.written_at)) m.de_mes_pasado++;
+      const m = meses.get(f.ticket_date.slice(0, 7)) ?? { mes: f.ticket_date.slice(0, 7), polizas: 0, c: 0, de_mes_pasado: 0, de_baja: 0 };
+      const k = enKeplerDe(f);
+      if (k === 'de_baja') m.de_baja++;
+      if (cuentaComoEscrita(k)) {
+        m.polizas++;
+        m.c += Math.round(Number(f.amount) * 100);
+        if (f.written_at && deMesPasado(f.ticket_date, f.written_at)) m.de_mes_pasado++;
+      }
       meses.set(m.mes, m);
     }
     const delMes = escritas.filter((f) => f.ticket_date.slice(0, 7) === mes)
       .sort((a, b) => a.ticket_date.localeCompare(b.ticket_date) || a.sucursal.localeCompare(b.sucursal) || (a.kepler_folio ?? '').localeCompare(b.kepler_folio ?? ''));
+    const cuentan = delMes.filter((f) => cuentaComoEscrita(enKeplerDe(f)));
+    const fuera = delMes.filter((f) => !cuentaComoEscrita(enKeplerDe(f)));
     return {
       mes,
-      polizas: delMes.map((f) => ({
-        sucursal: f.sucursal, documento: `UD1201-${f.kepler_folio}`, folio: f.kepler_folio as string,
-        ticket: `UD10${String(f.caja).padStart(2, '0')}-${f.ticket_folio}`, fecha: f.ticket_date, tabla_poliza: f.kepler_poliza_table,
-        poliza: f.kepler_poliza, total: Number(f.amount), escrito_en: f.written_at as string, confirmado_por: f.confirmed_by_name,
-        mes_pasado: !!f.written_at && deMesPasado(f.ticket_date, f.written_at),
-      })),
-      total: sumaConteo(delMes.map((f) => ({ importe: Number(f.amount) }))).importe,
+      polizas: delMes.map((f) => {
+        const enKepler = enKeplerDe(f);
+        return {
+          sucursal: f.sucursal, documento: `UD1201-${f.kepler_folio}`, folio: f.kepler_folio as string,
+          ticket: `UD10${String(f.caja).padStart(2, '0')}-${f.ticket_folio}`, fecha: f.ticket_date, tabla_poliza: f.kepler_poliza_table,
+          poliza: f.kepler_poliza, total: Number(f.amount), escrito_en: f.written_at as string, confirmado_por: f.confirmed_by_name,
+          mes_pasado: !!f.written_at && deMesPasado(f.ticket_date, f.written_at),
+          ...(enKepler ? { en_kepler: enKepler } : {}),
+        };
+      }),
+      total: sumaConteo(cuentan.map((f) => ({ importe: Number(f.amount) }))).importe,
+      ...(fuera.length ? {
+        fuera: {
+          de_baja: fuera.filter((f) => enKeplerDe(f) === 'de_baja').length, liga_rota: fuera.filter((f) => enKeplerDe(f) === 'liga_rota').length,
+          total: sumaConteo(fuera.map((f) => ({ importe: Number(f.amount) }))).importe,
+        },
+      } : {}),
       meses: [...meses.values()].sort((a, b) => a.mes.localeCompare(b.mes))
-        .map(({ mes: m, polizas, c, de_mes_pasado }) => ({ mes: m, polizas, total: c / 100, de_mes_pasado })),
+        .map(({ mes: m, polizas, c, de_mes_pasado, de_baja }) => ({ mes: m, polizas, total: c / 100, de_mes_pasado, ...(de_baja ? { de_baja } : {}) })),
     };
   }
 

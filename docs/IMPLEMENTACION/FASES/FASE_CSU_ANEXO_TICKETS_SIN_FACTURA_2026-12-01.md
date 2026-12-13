@@ -806,6 +806,111 @@ simulacro con gente es el canario de la 08.
 - las 7 facturas hechas a mano sin póliza;
 - el CFDI: la U-D-5 sigue en Kepler.
 
+## 8g. La baja en Kepler se ve en la Suite (CSU.47) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
+
+**De dónde sale.** El 2026-12-13, 60 tickets de la 01 (Padre Hidalgo) del 11-dic tenían dos facturas vivas: la UD1201
+de la Suite y la global `UD601-0000225` que la sucursal timbró esa noche (CSU.45). Contabilidad dio de baja en Kepler
+las 60 UD1201 (decisión 1, opción a) y se midieron limpias: factura en `C`, sin póliza, el ticket saldado por la global.
+Pero la bitácora sigue diciendo `escrito` en las 60, así que la pestaña las cuenta como escritas y «Pólizas escritas»
+las lista con una póliza que Kepler ya borró. La misma baja es la condición de CSU.46 (§8f): cuando la cajera dé de
+baja una UD1201 con nombre para hacer la U-D-5, la Suite tiene que enterarse. Edgar decidió el 2026-12-13 que la Suite
+lo lea en Kepler (D1). Medido en `pg-prod`, sólo lectura, el 2026-12-13; los guiones, en `C:\DEV\_tmp\csu47\` (fuera
+del repo). Este documento no lleva importes.
+
+```
+FICHA: CSU.47 — la UD1201 que Kepler dio de baja deja de contar como escrita
+1. Acto:       decir, de cada UD1201 que escribió la Suite, si sigue viva en Kepler o se dio de baja, y no contar la
+               dada de baja como escrita ni su póliza en el total del mes
+2. Quién:      Finanzas (Ingresos), en los días de la pestaña, en escritorio · Contabilidad, en «Pólizas escritas», por
+               mes · quien da la baja (Contabilidad o la cajera) lo hace en Kepler y no usa esta pantalla
+3. Cuándo:     al abrir la pestaña o la lista; uso diario, sin evento con gente a la vez (sin veda)
+4. Tamaño:     MEDIANO — dos papeles: sí (Finanzas y Contabilidad) · escribe: no, pero maneja dinero: sí (el total de
+               pólizas del mes) · cambia lo que otra pieza lee: sí (la cuenta de escritas y el total que Contabilidad
+               cuadra) · módulo nuevo, tres papeles o escribe en Kepler: no · evento: no
+5. Datos:      la tabla de abajo; testigo = el estado (`kdm1.c43`) de las UD1201 de la Suite en el ODS
+6. Heredado:   ver «Lo que toca»
+7. Decisiones: D1 de Edgar; D2–D6 abajo
+8. Rebanadas:  una sola, C0 → C4, abajo
+9. Pruebas:    abajo; la simulación es el ensayo de baja de CSU.46 en `md`, y el testigo vivo, las 60 de la 01
+```
+
+**Lo medido (C0).**
+
+| Qué | Medido el 2026-12-13 | Qué decide |
+|---|---|---|
+| La bitácora | 3,673 `escrito` y 180 `rechazado` (todos los rechazados, de la 01 del 11-dic) | el universo |
+| El estado en el ODS de las UD1201 de la Suite | 3,613 vivas (`N`), 60 dadas de baja (`C`, las 60 de la 01) y **0 sin encontrar** | el testigo |
+| La serie | la Suite aparta el folio siempre en la serie 1 (`reservarFolioKepler`, `serie: 1`): 2,840 de 2,840 en la 03 | la búsqueda lleva `c5 = 1` |
+| Espacios en el folio | 0 de 14,611 UD1201 de la red, en `c6` y en `c39` | se compara sin `btrim`: con `btrim` el índice no sirve |
+| La llave | con la llave primaria completa de `kdm1` (`sucursal`, `c1`, `U`, `D`, `12`, `1`, folio) se encuentran las 3,673 | sin índice nuevo ni migración |
+| La liga al ticket | la UD1201 encontrada por su folio apunta a su ticket (`c36` = `D`, `c37` = 10, `c38` caja, `c39` folio) en 3,673 de 3,673 | se verifica en la misma búsqueda (D4) |
+| El costo en una sucursal | la 03 (2,840 renglones): 20.6 ms; con la llave completa, 6.8 ms | sin problema |
+| El costo de todas las escritas | `polizas()` lee todas las escritas de todos los meses para los totales, así que crece cada día. Uniendo por sucursal y filtrando el folio: **5.3 s**. Con la llave completa, **2.9 s**: el planeador estima 1 fila de `kdm1` por los filtros de `c36`/`c37`, devuelve 9,752, empareja cada escrita con todas las UD1201 de su sucursal y descarta 8.1 millones de pares; un `LATERAL` sin `LIMIT` se aplana en el mismo plan. `LATERAL` con `LIMIT 1`: **59 ms**; unir sólo por la llave: 44 ms; una segunda consulta con la lista de folios: 45 ms | D2 |
+| El retraso del ODS | ⛔ NO MEDIDO: cuánto tarda en aparecer en `kdm1` una UD1201 recién escrita | D4: la que no se encuentra no se pinta como baja |
+
+**Lo que toca (heredado).**
+
+- `bitacora()` de `tickets-sin-factura.service.ts` lee la bitácora sola. La usan:
+  - `estado()`, para los días;
+  - `dia()`, para «ya convertidos»;
+  - `polizas()`, para la lista de Contabilidad.
+- `diasConConversion` y `conversionDto` (`tickets-sin-factura.pasada.ts`) cuentan por `status`.
+- `escritasHoy()` es el tope del día y cuenta escrituras (D5).
+- El contrato `tickets-sin-factura.contract.ts`: `ConversionTicketDto`, `DiaSinFacturaDto`, `PolizaEscritaDto` y `PolizasEscritasDto.meses`.
+  Tocar `libs/contracts` mete a `view` al CI.
+- En la pantalla, `finanzas-tickets-sin-factura.component.ts`:
+  - «Escritas por la Suite» en la tira de cifras;
+  - «ya convertido» y la etiqueta de la conversión en el renglón del ticket;
+  - el avance del día («En la conversión: N escritas») y su respuesta («N tickets ya están en la conversión»);
+  - «Ya facturados en Kepler» del día;
+  - la vista «Pólizas escritas» y su exportación.
+- **La bitácora no cambia.** `escrito` dice lo que hizo la Suite, y lo asentado no se edita (ley 3). La baja es un
+  documento de Kepler, y la Suite lo lee.
+
+**Decisiones.**
+
+| # | Decisión | Opciones | Elegida / recomendación |
+|---|---|---|---|
+| D1 | ¿Cómo se entera la Suite? | a) lee el estado en Kepler al mostrar · b) la pasada marca la bitácora · c) nadie: se avisa a mano | ✅ **a** — Edgar, 2026-12-13 (decisión 3 de la tarjeta de la doble factura). La bitácora no se toca |
+| D2 | ¿Cómo se lee? | `LATERAL` con `LIMIT 1` · unir por la llave · segunda consulta | **`LATERAL` con `LIMIT 1`** (Claude, de herramienta): el plan no depende de lo que estime el planeador (una búsqueda por renglón, 59 ms con las 3,673), y la liga se verifica en la misma búsqueda |
+| D3 | ¿Qué hace «Pólizas escritas» con una dada de baja? | a) se queda en la lista marcada «Dada de baja en Kepler», fuera del conteo y del total · b) sale de la lista | **a** (Claude, de diseño): Contabilidad cuadra contra Kepler, y la póliza que Kepler borró tiene que poder encontrarse. Cada mes dice cuántas se dieron de baja, y el Excel lleva la columna |
+| D4 | ¿Y la que no está en el ODS, o la de liga rota? | — | (Claude) La que no se encuentra sigue contando como escrita y dice «Escrita · Sin dato de Kepler»: no se pinta como baja ni como viva (ley 12). La de liga rota (el folio es de una UD1201 de otro ticket) se dice y no cuenta como viva. Hoy, 0 y 0 |
+| D5 | ¿La dada de baja cuenta para el tope del día? | a) sí · b) no | **a** (Claude): el tope limita cuántas veces escribe la Suite en Kepler en un día, y una baja no deshace la escritura |
+| D6 | ¿Se vuelve a convertir el ticket cuya UD1201 se dio de baja? | a) no: se ve y se cuenta aparte · b) se vuelve a poner en cola solo | ✅ **a — aprobada por Francisco, 2026-12-13.** Con nombre, a la baja le sigue la U-D-5 (§8f, D1), y las 60 de la 01 las cubrió la global. Si un ticket queda sin factura después de la baja, la pestaña lo dice («su UD1201 se dio de baja») en lugar de «ya convertido», y se decide con el caso en la mano. Volver a encolarlo solo podría duplicar otra vez con la global |
+
+**La rebanada.**
+
+| Capa | Qué | Cómo se prueba |
+|---|---|---|
+| C0 | ✅ Medido arriba (13-dic: `c0`, `c0b`, `c0c`). Sin migración: la llave primaria de `kdm1` basta | — |
+| C1 | Una función pura convierte el estado de Kepler y la liga en `viva`, `de_baja`, `sin_ver` o `liga_rota`. Escritas = `viva` + `sin_ver`; dadas de baja, aparte | Pruebas de unidad con los cuatro casos. La prueba negativa: contar la dada de baja como escrita pone la prueba en rojo |
+| C2 | `estadoEnKepler()` lee el estado de las escritas que devuelve `bitacora()`, con `LATERAL` + `LIMIT 1` por la llave completa; si no hay escritas, no lee el ODS. Lo usan `estado()`, `dia()` y `polizas()`; la pasada no. El contrato gana `en_kepler` en la conversión y en la póliza, `en_kepler` por estado en el día, `fuera` en las pólizas del mes y `de_baja` en cada mes. Conteo y total sin las dadas de baja ni las de liga rota | Contra Postgres real (`tickets-sin-factura.en-kepler.base-real.spec.ts`), con una UD1201 en `C`, una en `N`, una que no está, una de liga rota y una en otra serie. ⚠️ Como las otras `base-real` de la carpeta, pide `CSU_TEST_DB_URL` y **el CI la salta**: corrió en Postgres local, no en el CI. ✅ La duración de `polizas()`, medida en prod en sólo lectura el 2026-12-13 (`c1.sql`): la bitácora 7 ms y el estado de las 3,674 escritas 173 ms con la caché fría (una búsqueda por la llave primaria por escrita), contra el criterio de 2 s. Testigo: 60 dadas de baja, 3,614 vivas, 0 sin dato y 0 con la liga rota |
+| C3 | «Dada de baja en Kepler» donde hoy dice «Escrita» o «ya convertido». «Escritas por la Suite» sin ellas, con cuántas se dieron de baja. En «Pólizas escritas», el conteo y el total sin ellas, el renglón marcado, la cuenta de bajas en cada mes y la columna en el Excel | Pruebas de la pantalla y prueba visual en los tres perfiles |
+| C4 | Francisco abre la 01 del 11-dic y ve 306 escritas vivas y 60 dadas de baja. Contabilidad ve diciembre con las 60 marcadas y fuera del total. Testigo: el conteo de `c43` en el ODS en ese momento. Después, el ensayo de baja de CSU.46 en `md`: el ticket vuelve a quedar sin factura, y la pestaña lo dice | La persona del papel lo usa antes de anunciarlo |
+
+**Las cinco preguntas (C3).**
+
+```
+Ficha de pantalla: /finanzas/cortes-sucursales (pestaña Tickets sin factura)
+1. Ve, en orden: arriba, «Escritas por la Suite» sin las dadas de baja y cuántas se dieron de baja; en el día, cada
+   ticket con el estado de su UD1201 en Kepler
+2. No ve: una cifra de escritas o un total de pólizas que incluya facturas que Kepler ya canceló
+3. Alcance: la dada de baja sigue a un clic, marcada en «Pólizas escritas» de su mes, con su folio UD1201 para
+   ubicarla en Kepler
+4. Ligas: viene de la escritura (CSU.39–46) y de la baja en Kepler; va a la póliza del mes que cuadra Contabilidad
+5. Le toca: sí; la baja se hace en Kepler, no aquí
+```
+
+El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no está declarada en
+`scripts/tipos-de-pantalla.json`; es deuda heredada, y CSU.47 no le agrega estructura.
+
+**Lo que esto no resuelve:**
+
+- volver a convertir un ticket después de su baja (D6);
+- el aviso de que hay dos facturas vivas: después de la decisión 2 (Contabilidad timbra la global al día siguiente) se
+  ofreció un guion diario y está sin decidir;
+- el retraso del ODS, que no está medido.
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |

@@ -1,6 +1,7 @@
+import { escritasQueCuentan } from '@megadulces/contracts';
 import type {
-  AsientoPolizaDto, ClaseTicketSinFactura, ConfiguracionConversionDto, ConteoClaseDto, DiaSinFacturaDto, DiaTicketsSinFacturaDto, EstadoConversionTicket,
-  TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto,
+  AsientoPolizaDto, ClaseTicketSinFactura, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, DiaTicketsSinFacturaDto,
+  EnKeplerUd1201, EstadoConversionTicket, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto,
 } from '@megadulces/contracts';
 import { money } from './finanzas-format';
 
@@ -53,6 +54,22 @@ export const ESTADO: Record<EstadoConversionTicket, { label: string; sev: Severi
   en_duda: { label: 'Por confirmar en Kepler', sev: 'warn' },
   apagado: { label: 'Espera el encendido', sev: 'secondary' },
 };
+
+/**
+ * `[CSU.47]` Una escrita, según lo que dice Kepler de su UD1201 (anexo TF §8g). La que no tiene dato de Kepler sigue
+ * siendo «Escrita», y lo dice en gris. La dada de baja va neutra: no pide nada aquí, se da de baja en Kepler.
+ */
+export const EN_KEPLER: Record<EnKeplerUd1201, { label: string; sev: Severidad; nota: string | null }> = {
+  viva: { label: 'Escrita', sev: 'success', nota: null },
+  sin_ver: { label: 'Escrita', sev: 'success', nota: 'Sin dato de Kepler' },
+  de_baja: { label: 'Dada de baja en Kepler', sev: 'secondary', nota: null },
+  liga_rota: { label: 'Revisar en Kepler', sev: 'danger', nota: 'En Kepler ese folio es de otro ticket' },
+};
+
+/** `[CSU.47]` La etiqueta de una conversión: la de la bitácora, o la de Kepler si está escrita y se le preguntó. */
+export function etiquetaDeConversion(c: Pick<ConversionTicketDto, 'estado' | 'en_kepler'>): { label: string; sev: Severidad; nota: string | null } {
+  return c.estado === 'escrito' && c.en_kepler ? EN_KEPLER[c.en_kepler] : { ...ESTADO[c.estado], nota: null };
+}
 
 /** Lo que todavía no termina: lo que la pasada tiene por hacer. */
 export const EN_CURSO: readonly EstadoConversionTicket[] = ['pendiente', 'escribiendo', 'en_duda', 'apagado'];
@@ -108,7 +125,12 @@ export interface ResumenTickets {
   yaFacturado: ConteoClaseDto;
   revisar: ConteoClaseDto;
   reciente: ConteoClaseDto;
+  /** `[CSU.47]` Sin las que Kepler dio de baja ni las de liga rota. */
   escritas: number;
+  /** `[CSU.47]` Las que escribió la Suite y Kepler dio de baja. */
+  deBaja: number;
+  /** `[CSU.47]` Las que en Kepler tienen el folio de otro ticket. */
+  ligaRota: number;
   enCurso: number;
   noSeEscribieron: number;
 }
@@ -121,7 +143,9 @@ export function resumenTickets(d: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias
     yaFacturado: sumaConteos([d.por_clase.ya_facturado]),
     revisar: sumaConteos(PARA_REVISAR.map((c) => d.por_clase[c])),
     reciente: sumaConteos([d.por_clase.reciente]),
-    escritas: conv('escrito'),
+    escritas: d.dias.reduce((s, x) => s + escritasQueCuentan(x), 0),
+    deBaja: d.dias.reduce((s, x) => s + (x.en_kepler?.de_baja ?? 0), 0),
+    ligaRota: d.dias.reduce((s, x) => s + (x.en_kepler?.liga_rota ?? 0), 0),
     enCurso: EN_CURSO.reduce((s, e) => s + conv(e), 0),
     noSeEscribieron: conv('rechazado'),
   };
@@ -152,7 +176,11 @@ export function renglonDia(d: DiaSinFacturaDto): RenglonDia {
   if (revisar) noSe.push(revisar);
   const c = (e: EstadoConversionTicket) => d.conversion[e] ?? 0;
   const conv: string[] = [];
-  if (c('escrito')) conv.push(plural(c('escrito'), 'escrita', 'escritas'));
+  const escritas = escritasQueCuentan(d);
+  if (escritas) conv.push(plural(escritas, 'escrita', 'escritas'));
+  // [CSU.47] Lo que Kepler dio de baja ya no cuenta como escrita: se dice aparte.
+  if (d.en_kepler?.de_baja) conv.push(plural(d.en_kepler.de_baja, 'dada de baja en Kepler', 'dadas de baja en Kepler'));
+  if (d.en_kepler?.liga_rota) conv.push(plural(d.en_kepler.liga_rota, 'por revisar en Kepler', 'por revisar en Kepler'));
   const curso = EN_CURSO.reduce((s, e) => s + c(e), 0);
   if (curso) conv.push(`${curso.toLocaleString('es-MX')} en cola`);
   if (c('rechazado')) conv.push(plural(c('rechazado'), 'no se escribió', 'no se escribieron'));
@@ -241,12 +269,17 @@ function escrituraDeContado(c: ConfiguracionConversionDto, sucursal: string, nom
  */
 export function avanceDeLaConversion(
   estados: readonly EstadoConversionTicket[], c: Pick<ConfiguracionConversionDto, 'encendida' | 'tope_dia' | 'escritas_hoy'>,
+  kepler: { de_baja: number; liga_rota: number } = { de_baja: 0, liga_rota: 0 },
 ): string | null {
   if (!estados.length) return null;
   const n = (e: EstadoConversionTicket) => estados.filter((x) => x === e).length;
   const enCola = estados.filter((x) => EN_CURSO.includes(x)).length;
+  // [CSU.47] Lo que Kepler dio de baja (o cuyo folio es de otro ticket) ya no cuenta como escrita: se dice aparte.
+  const escritas = n('escrito') - kepler.de_baja - kepler.liga_rota;
   const partes = [
-    n('escrito') ? plural(n('escrito'), 'escrita', 'escritas') : '',
+    escritas ? plural(escritas, 'escrita', 'escritas') : '',
+    kepler.de_baja ? plural(kepler.de_baja, 'dada de baja en Kepler', 'dadas de baja en Kepler') : '',
+    kepler.liga_rota ? `${kepler.liga_rota.toLocaleString('es-MX')} por revisar en Kepler` : '',
     enCola ? `${enCola.toLocaleString('es-MX')} en cola` : '',
     n('rechazado') ? plural(n('rechazado'), 'no se escribió', 'no se escribieron') : '',
   ].filter(Boolean);
@@ -290,11 +323,13 @@ export function avanceDelDia(
     ...d.ya_convertidos.map((x) => ({ c: x.conversion, conNombre: !!x.cliente })),
   ];
   const estados = filas.flatMap((x) => (x.c ? [x.c.estado] : []));
+  const fuera = (k: EnKeplerUd1201) => filas.filter((x) => x.c?.estado === 'escrito' && x.c.en_kepler === k).length;
+  const kepler = { de_baja: fuera('de_baja'), liga_rota: fuera('liga_rota') };
   const enCola = (conNombre: boolean) => filas.filter((x) => x.c && x.conNombre === conNombre && EN_CURSO.includes(x.c.estado)).length;
   const cn = d.configuracion_con_nombre;
-  if (!cn?.habilitada || !enCola(true)) return avanceDeLaConversion(estados, d.configuracion);
+  if (!cn?.habilitada || !enCola(true)) return avanceDeLaConversion(estados, d.configuracion, kepler);
   // Sólo el conteo: el porqué va por tipo.
-  const linea = avanceDeLaConversion(estados, { encendida: true, tope_dia: null, escritas_hoy: 0 }) as string;
+  const linea = avanceDeLaConversion(estados, { encendida: true, tope_dia: null, escritas_hoy: 0 }, kepler) as string;
   const contado = esperaDeLaCola(enCola(false), d.configuracion);
   const conNombre = esperaDeLaColaConNombre(enCola(true), cn);
   return [linea, contado ? `De contado: ${minuscula(contado)}` : '', conNombre ? `De un cliente con nombre: ${minuscula(conNombre)}` : '']
@@ -463,10 +498,16 @@ export function respuestaDelDia(
       ? `${plural(conv.length, 'ticket no tiene', 'tickets no tienen')} factura (${money(imp)} con impuestos), pero en ${d.nombre} la conversión todavía no está disponible.${noTxt}`
       : `Ningún ticket de este día se puede convertir.${noTxt}`;
   }
-  const enConversion = conv.filter((t) => t.conversion && t.conversion.estado !== 'rechazado' && t.conversion.estado !== 'en_duda').length;
+  // [CSU.47] El que tiene su UD1201 dada de baja (o con el folio de otro ticket) no «está en la conversión»: se dice qué le pasó.
+  const enKepler = (k: EnKeplerUd1201) => conv.filter((t) => t.conversion?.estado === 'escrito' && t.conversion.en_kepler === k).length;
+  const baja = enKepler('de_baja');
+  const rota = enKepler('liga_rota');
+  const enConversion = conv.filter((t) => t.conversion && t.conversion.estado !== 'rechazado' && t.conversion.estado !== 'en_duda').length - baja - rota;
   const noSeEscribirian = conv.filter((t) => !!t.simulacion?.motivo).length;
   const otros = [
     enConversion ? `${plural(enConversion, 'ticket ya está', 'tickets ya están')} en la conversión` : '',
+    baja ? `${plural(baja, 'ticket tiene', 'tickets tienen')} su factura dada de baja en Kepler y se ${baja === 1 ? 'revisa' : 'revisan'} con Contabilidad` : '',
+    rota ? `${plural(rota, 'ticket tiene', 'tickets tienen')} en Kepler el folio de otro ticket y se ${rota === 1 ? 'revisa' : 'revisan'} en Kepler` : '',
     noSeEscribirian ? `${plural(noSeEscribirian, 'no se escribiría', 'no se escribirían')} (cada uno dice por qué)` : '',
   ].filter(Boolean);
   if (d.por_encolar.tickets) {
