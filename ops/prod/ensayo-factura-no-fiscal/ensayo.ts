@@ -7,7 +7,7 @@
  *
  * Entrada por stdin, una línea cada una (la conexión nunca va en la línea de comandos):
  *   1. la URL de `kepler_push` del servidor de la sucursal
- *   2. JSON: { sucursal, caja, folio, cutKey }  — `cutKey` es la clave del corte que muestra la pantalla (la que el
+ *   2. JSON: { sucursal, caja, folio, cutKey, cliente? }  — `cliente` sólo para un ticket con nombre (`[CSU.46]`); `cutKey` es la clave del corte que muestra la pantalla (la que el
  *      worker manda siempre desde CSU.44). Se toma del ODS, no de este mismo Kepler: si el ensayo la calculara con la
  *      función del escritor, la comparación no podría fallar. Sin `cutKey` el ensayo se niega: ese camino ya no lo
  *      recorre nadie en producción.
@@ -88,13 +88,15 @@ async function main(): Promise<void> {
   for await (const l of rl) lineas.push(l);
   const [url, json] = lineas;
   if (!url || !json) throw new Error('Faltan las dos líneas de entrada (URL y JSON)');
-  const p = JSON.parse(json) as { sucursal: string; caja: number; folio: string; cutKey?: string };
+  // `[CSU.46]` `cliente` = la clave del cliente del ticket con nombre (`kdm1.c10`), la que la cola guarda en
+  // `customer_code`. Sin ella el escritor sólo acepta un ticket de CONTADO; con ella, sólo uno de ese cliente.
+  const p = JSON.parse(json) as { sucursal: string; caja: number; folio: string; cutKey?: string; cliente?: string };
   if (!p.cutKey) throw new Error('Falta cutKey: el worker la manda siempre (CSU.44) y el ensayo recorre ese camino');
   const env: Env = { KEPLER_FACTURA_NO_FISCAL_ESCRITURA: 'encendida', [`KEPLER_PUSH_URL_${p.sucursal}`]: url };
 
   const antes = await foto(url, p.sucursal, p.caja, p.folio);
   const ad = new AdaptadorEnsayo(env);
-  const r = await ad.convertir({ sucursal: p.sucursal, caja: p.caja, folio: p.folio, cutKey: p.cutKey });
+  const r = await ad.convertir({ sucursal: p.sucursal, caja: p.caja, folio: p.folio, cutKey: p.cutKey, ...(p.cliente ? { cliente: p.cliente } : {}) });
   await ad.onModuleDestroy();
   const despues = await foto(url, p.sucursal, p.caja, p.folio);
 
