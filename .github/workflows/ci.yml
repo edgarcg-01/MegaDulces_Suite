@@ -1616,6 +1616,13 @@ jobs:
     # commit cuya corrida se cancela no se sella solo; lo cubre el sello del siguiente (`ci-green` sólo avanza).
     # Medido sobre los 120 pushes del 7 al 9-dic, con la batería en 7–8 min: la peor espera de un commit hasta
     # quedar sellado habría sido de 27–36 min, en la ráfaga del 8-dic; nunca horas.
+    # ⛔⛔ **Esa predicción falló el 2026-12-13, y así es como falla.** «Lo cubre el sello del siguiente» vale
+    # sólo si el siguiente SELLA. De las 30 corridas de `main` entre el 12-dic 12:00 y el 13-dic 03:00,
+    # **16 se cancelaron (53 %)**: de cada ráfaga sobrevive UNA, y si ésa da rojo, la ráfaga entera queda sin
+    # sellar. Pasó con una prueba huérfana que exigía un rechazo revertido a propósito el 10-dic, y prod se
+    # quedó **10 h 36 min** en `7755d5e92` con seis PRs ya mergeados detrás. ⭐ El cancel no causó el rojo:
+    # convirtió UN commit rojo en SIETE sin sellar. Y no sólo cuesta espera — `e7cf7886f` tenía Lint, Build y
+    # Secret scan en VERDE y se quedó sin sello porque otro commit llegó 2 min después.
     concurrency:
       group: pruebas-inventario-${{ github.ref }}
       cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
