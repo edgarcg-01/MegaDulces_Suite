@@ -176,3 +176,48 @@ otro camión, *cuando* se escanea, *entonces* avisa y no la cuenta.
 | 2026-12-09 | **GP.ST.2, surtir con cantidad** (pedido de Desarrollo; contradice GP.RF.33 en Telemarketing → **D-T9, ✅ firmada por Edgar el 2026-12-11: opción a)**): en los surtidos de Kepler, escanear abre «¿Cuánto surtiste?» vacío (no marca), el renglón ya no tiene «Completo» de un toque sino «Teclear cuánto surtí», y si fue menos el motivo se elige DENTRO del editor, sin uno por omisión: «Guardar» y «Terminé de surtir» esperan. «No había nada» pone 0 y también pide motivo. Al guardar, el foco vuelve al escáner. Preventa sin cambio (sus pruebas de GP.RF.33 siguen en verde). Pruebas: Surtir 138 (+2), almacén+reparto 1277; mutación (guardar sin motivo) en rojo en 4 pruebas; tipos de plantilla en verde. Visto en el view local con `/api` simulado: escanear la caja → «2» de 3 CJA → motivo → guarda 48 PZA con `no_localizado`, foco al escáner, sin errores a 1280 y 390 px. Caja por piezas: E1b, aparte |
 | 2026-12-10 | **GP.ST.3 · R1, el pedido largo en el celular** (maqueta `docs/maquetas/GP-ST-surtir-renglones-pedido-largo.html`; ficha mediana, **«sí» de Edgar transmitido de palabra por el dev el 2026-12-10**, sin texto escrito todavía). Sólo pantalla, sólo Telemarketing; Preventa sin cambio. (1) El renglón pendiente es **un botón compacto**: cantidad, producto, clave, ubicación si la hay y existencia de Kepler; tocarlo abre «¿Cuánto surtiste?». (2) **Cajas completas + piezas sueltas** cuando la presentación es otra unidad, el factor del renglón es entero y la base no se pesa: 1 CJA y 7 PZA se guardan como 32 PZA (el servidor ya guarda en la base: sin cambio de API); los bultos de peso siguen con una casilla. (3) Tras guardar, **8 s de aviso con «Corregir»** — no «deshacer»: `pickLine` no regresa un renglón a pendiente. (4) Al pasar por todos, **la lista de lo que faltó**, cada uno corregible de un toque. (5) El encabezado suma el pedido por unidad y dice «Sin ubicación dada de alta» una vez. Pruebas: Surtir 155 (+17, siete negativas), con revisión de preventa 223 en verde; tipos de plantilla en verde; `check:pantalla` 0 nuevas. **Sin validación visual** (el stack local no estaba levantado). Pendiente D7 (Edgar): cómo leen «1 CJA y 7 PZA» checado, vendedora y Facturación — NO RECORRIDO. R2 (orden de captura, migración) y R3 (proveedor) aparte |
 | 2026-12-11 | **La lista de Telemarketing se recarga sola** (pedido de Desarrollo: «cuando un pedido esté aprobado, que salga rápido en la bandeja de los surtidores»). Medido en prod (sólo lectura): la lista sólo muestra `AUTORIZADO` de 7 días, sea capturado en Kepler o desde la Suite; la cabecera llega al ODS en un carril de ~1 s (`ops/k3s/27-ods-live-caja`, NO medido directo); **el atraso lo ponía la pantalla**: cargaba una vez al entrar y no se volvía a pedir sin «Actualizar». Ahora pide cada 30 s (la cadencia de Preventa) sólo con la pestaña visible y con señal, pide al volver a la pestaña, una recarga que falla no borra la lista (la pastilla de frescura sigue contando), y lo que llega con la lista abierta se marca «Nuevo» y se anuncia al lector de pantalla. Chico, sólo C3. Pruebas: 9 nuevas en `surtir-lista-tlmk.component.spec.ts` (sin el reloj fallan 5; sin la regla del fallo, 1), Surtir y lista 187 en verde, `check:pantalla` 0 nuevas. Visto en el view local con `/api` simulado y el reloj acortado en el navegador de prueba, a 1280 y 390 px. **No visto con un pedido real autorizado en vivo** (ley 15): falta que un surtidor lo vea llegar. Lo que NO resuelve: lo que el almacén surte en Kepler antes de que alguien lo tome desaparece en cuanto pasa a SURTIDO |
+| 2026-12-13 | **GP.ST.7 y GP.ST.8, construidos en local, sin push** (pedido de Telemarketing del 2026-12-12, ver §9; chicos, sólo C3 y papel). **GP.ST.7** 🧪: al pedir la carreta, Surtir muestra las **libres** del almacén por tipo (carritos / carretas), cada una un botón de 44 px que la toma por el mismo camino que escanearla (`surtir-carreta.component.ts`, lee `GET /warehouse/carts`, que el surtidor ya puede leer con `COMMERCIAL_PICKING_VER`); las ocupadas, plegadas con su pedido, quién y desde cuándo; la hora de lectura y «Actualizar». Si la lista falla, el campo sigue sirviendo y se dice. Pruebas: 7 nuevas en `surtir-carreta-libres.spec.ts` (sin el filtro de «activa», 1 en rojo); las 7 de GP.11.5 sin tocar y en verde; tipos de plantilla (`ngc`) sin errores; `check:pantalla` 123 → 123, 0 nuevas. **GP.ST.8** 🧪: la etiqueta del bulto en el rollo amarillo de las ubicaciones (`etiqueta-bulto.ts`, 55 × 25 y 60 × 29): cliente y folio · número grande, tipo y qué lleva · barras de 12 dígitos del checado, caja negra con parada y unidad («P — / U —» si no hay) y, sólo en paquetería, QR de 10.5 mm. **No la llama nadie todavía** (GP.ST.9). Pruebas: 16 (geometría en los dos rollos; una liga web en el QR la pone en rojo). Salida real impresa a PDF (3 hojas del tamaño del rollo) y decodificada: las 3 barras y el QR leen en los dos rollos. **No impresa en la TSC** ni vista en el view local: la API local apunta a prod y tomar una carreta escribe |
+
+---
+
+## 9. Etiquetas, carretas libres y acomodo en el camión (pedido de Telemarketing, 2026-12-12)
+
+> Ficha para Edgar. **Tamaño: grande** (§A.5): cinco papeles (surtidor, checadora, quien carga, coordinador de
+> embarques, chofer), una vista nueva en C0 y una pantalla nueva. Sólo GP.ST.7 y GP.ST.8 se construyeron (chicos,
+> sin servidor nuevo); **lo demás espera el «sí»**. Maqueta: `GP-ST-etiquetas-y-acomodo.html` (en el equipo del
+> dev, todavía fuera del repo).
+
+**Lo que pidió Telemarketing**, en sus palabras: carritos y carretas con número, y que al surtidor se le diga
+cuáles están libres · que al checar una bolsa, una paquetería o un bulto **salga su etiqueta sola** · que la
+paquetería (varios paquetes sueltos empacados en una caja) **se pueda escanear para ver qué lleva** · que el camión
+se cargue en el orden de la ruta: **el primer cliente, pegado a la puerta (se carga al último); el último, al fondo
+(se carga primero)** · los papeles separados, para pulirlos uno por uno.
+
+| Item | Qué | Capas | Depende de | Estado |
+|---|---|---|---|---|
+| **GP.ST.7** | Carretas y carritos **libres** al pedir la carreta en Surtir | C3 | GP.11.5 | 🧪 local |
+| **GP.ST.8** | La **etiqueta del bulto** en el rollo amarillo (55 × 25 / 60 × 29) | C3 (papel) | — | 🧪 local, sin conectar |
+| **GP.ST.9** | La etiqueta sale **sola al cerrar** la bolsa, la paquetería o el bulto en el checado | C2→C3 | GP.ST.8, D-T12 | ⬜ |
+| **GP.ST.10** | **Unidad y parada** de cada pedido abierto: `kdm1.c83` (unidad) y la ruta del domicilio de entrega (`kdm1.c10` + `c85` → `kdudent.c13`) con su orden en `kdm_rutas2.c4` (`ERP_KEPLER.md`, tabla de la guía). Hoy el orden sólo existe ya embarcado (`analytics.erp_shipment_stops.orden_visita`) | C0→C2 | D-T10, D-T11 | ⬜ |
+| **GP.ST.11** | **Ver qué lleva una paquetería** escaneando su etiqueta: los escaneos del checado ya guardan producto, unidad y cantidad por paquete (`commercial.check_scans`); falta el endpoint por código y la pantalla | C2→C3 | GP.ST.9, D-T13 | ⬜ |
+| **GP.ST.12** | **Plan de carga**: los bultos de la unidad en el orden inverso de las paradas (1.º en cargarse = última parada), con lo pendiente a la vista; el escaneo de carga es GP.ST.6 / GP.15.3 | C1→C3 | GP.ST.10, D-T6 | ⬜ |
+| **GP.ST.13** | **Los papeles**: quien carga no tiene rol en la Suite, y el puesto de checador no tiene personas (`MATRIZ_ACCESOS.md`) | C4 (permisos) | — | ⬜ |
+
+**Rebanadas** (cada una probada y simulada antes de que la use una persona, §A.3b): R1 GP.ST.10 (vista de unidad
+y parada, arbitrada contra la guía de reparto ya embarcada) → R2 GP.ST.9 + GP.ST.8 en el checado → R3 GP.ST.11 →
+R4 GP.ST.12. GP.ST.7 puede ir sola, antes.
+
+**Decisiones**
+
+| # | Decisión | Opciones | Recomendación | Quién |
+|---|---|---|---|---|
+| **D-T10** | ¿Cuándo queda fija la unidad de un pedido? | a) la que trae Kepler al autorizar (`c83`) · b) la pone Embarques al armar el camión | **a)** como punto de partida, y Embarques la cambia: es lo que Kepler ya hace | Coordinación de embarques |
+| **D-T11** | ¿El chofer sigue el orden de visita de Kepler (`kdm_rutas2.c4`)? | sí · lo reordena Embarques por día | Medirlo contra rutas ya entregadas antes de decidir | Logística |
+| **D-T12** | El checado sólo recibe lo surtido **en la Suite**; Telemarketing surte en Kepler | a) checar también lo que Kepler marcó SURTIDO · b) esperar a que todo se surta en la Suite | **a)**: sin eso, GP.ST.9 no tiene a quién etiquetar | Edgar (dueño de GP.4) |
+| **D-T13** | ¿Quién puede ver qué lleva una paquetería? | almacén y embarques · también el chofer y el cliente (liga pública) | **Almacén y embarques, dentro de la Suite**: una liga pública necesita un QR de ≥ 11 mm que no cabe en 55 × 25 junto a las barras | Edgar |
+| **D-T14** | ¿La hoja carta de GP.ST.4 sigue? | además de la etiqueta · se reemplaza por el número de carreta (GP.11) y la etiqueta del bulto | **Se reemplaza**: Telemarketing aclaró que quiere carretas con número y saber cuáles están libres, no una hoja por pedido | PM |
+| **D-T15** | ¿Rollo amarillo (el de ubicaciones) o uno blanco para los bultos? | amarillo · blanco | Amarillo para la prueba (ya está en la TSC); que lo decida el dueño de piso después de imprimir la hoja de prueba | Dueño de piso |
+
+**Lo que no se midió:** la hoja de prueba no se ha impreso en la TSC ni leído con la pistola y un celular de piso;
+cuántas carretas y carritos hay dados de alta hoy en Padre Hidalgo (prod sin conexión desde el 2026-12-13); si
+`kdm1.c83` viene lleno en los pedidos de Telemarketing al autorizar.
