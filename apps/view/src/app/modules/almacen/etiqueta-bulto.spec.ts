@@ -25,19 +25,19 @@ import {
  * aquí se fija la geometría que hizo posible esa lectura, para que nadie la achique sin que una prueba se ponga roja.
  *
  * Desde el 2026-12-13 (tarde) habla las unidades del checado: «P3» la paquetería, «3/7» lo cerrado sobre todo el
- * pedido aunque mezcle cajas, bultos, cubetas y bolsas. Los ejemplos de abajo son la forma que manda el servidor.
+ * pedido aunque mezcle cajas, bultos y cubetas (las únicas cerradas para el servidor). Los ejemplos de abajo son la
+ * forma que manda el servidor.
  */
 
 const ROLLOS = Object.keys(ROLLOS_AMARILLOS) as RolloAmarillo[];
 const PEDIDO = 'UD4001-0002840';
 const CAJA_P: ChecadoEtiquetaP = { id: 'p3', numero: 3, order_code: PEDIDO, destino: 'Abarrotes de prueba', articulos: 8, productos: 3 };
-/** Un pedido que mezcla unidades: 2 cajas, 1 bulto, 1 cubeta y 1 bolsa = 5 cerradas, numeradas 1/5 … 5/5. */
+/** Un pedido que mezcla unidades: 2 cajas, 1 bulto y 1 cubeta = 4 cerradas, numeradas 1/4 … 4/4 (la bolsa va a la caja P). */
 const MEZCLA: ChecadoEtiquetaCJ[] = [
-  { n: 1, total: 5, sku: '1001', producto: 'Paleta de cajeta 40 pz', unidad: 'CJA' },
-  { n: 2, total: 5, sku: '1001', producto: 'Paleta de cajeta 40 pz', unidad: 'CJA' },
-  { n: 3, total: 5, sku: '2002', producto: 'Azúcar glass 25 kg', unidad: 'BTO' },
-  { n: 4, total: 5, sku: '3003', producto: 'Chamoy 5 L', unidad: 'CUB' },
-  { n: 5, total: 5, sku: '4004', producto: 'Gomita enchilada 1 kg', unidad: 'BOL' },
+  { n: 1, total: 4, sku: '1001', producto: 'Paleta de cajeta 40 pz', unidad: 'CJA' },
+  { n: 2, total: 4, sku: '1001', producto: 'Paleta de cajeta 40 pz', unidad: 'CJA' },
+  { n: 3, total: 4, sku: '2002', producto: 'Azúcar glass 25 kg', unidad: 'BTO' },
+  { n: 4, total: 4, sku: '3003', producto: 'Chamoy 5 L', unidad: 'CUB' },
 ];
 const BASE: EtiquetaBulto = bultoDeCajaP(CAJA_P, { parada: 2, unidad: 'U 00008' });
 
@@ -73,12 +73,12 @@ describe('[GP.ST.8] etiqueta del bulto · QR de 10.5 mm', () => {
 });
 
 describe('[GP.ST.8] etiqueta del bulto · las unidades del mismo pedido', () => {
-  it('⭐ un pedido con cajas, bulto, cubeta y bolsa: cada una con su empaque y numeradas 1/5 … 5/5', () => {
+  it('⭐ un pedido con cajas, bulto y cubeta: cada una con su empaque y numeradas 1/4 … 4/4', () => {
     const es = MEZCLA.map((e) => bultoDeCerrada(e, PEDIDO, 'Abarrotes de prueba'));
-    expect(es.map(numeroGrande)).toEqual(['1/5', '2/5', '3/5', '4/5', '5/5']);
-    expect(es.map((e) => rotuloEmpaque(e.tipo, e.empaque))).toEqual(['CAJA', 'CAJA', 'BULTO', 'CUBETA', 'BOLSA']);
+    expect(es.map(numeroGrande)).toEqual(['1/4', '2/4', '3/4', '4/4']);
+    expect(es.map((e) => rotuloEmpaque(e.tipo, e.empaque))).toEqual(['CAJA', 'CAJA', 'BULTO', 'CUBETA']);
     const h = etiquetaBultoHtml(es[2]);
-    expect(h).toContain('<span class="eb-num">3/5</span>');
+    expect(h).toContain('<span class="eb-num">3/4</span>');
     expect(h).toContain('<b>BULTO</b><span>Azúcar glass 25 kg</span>');
   });
 
@@ -98,6 +98,7 @@ describe('[GP.ST.8] etiqueta del bulto · las unidades del mismo pedido', () => 
   it('una unidad que no está en la tabla sale con su clave, y sin unidad cuenta como caja (igual que el checado)', () => {
     expect(rotuloEmpaque('cerrada', 'TIRA')).toBe('TIRA');
     expect(rotuloEmpaque('cerrada', 'bto')).toBe('BULTO');
+    expect(rotuloEmpaque('cerrada', 'BOL')).toBe('BOLSA'); // por si D-T16 decide que la bolsa grande lleva la suya
     expect(rotuloEmpaque('cerrada', null)).toBe('CAJA');
     expect(rotuloEmpaque('paqueteria', 'CJA')).toBe('PAQUETERÍA');
   });
@@ -159,9 +160,9 @@ describe('[GP.ST.8] etiqueta del bulto · lo que dice', () => {
     expect(etiquetaBultoHtml(BASE)).toContain('class="eb-bar"');
   });
 
-  it('una hoja con la paquetería y las 5 cerradas: seis etiquetas y un solo QR', async () => {
+  it('una hoja con la paquetería y las 4 cerradas: cinco etiquetas y un solo QR', async () => {
     const h = await etiquetasBultoHtml([BASE, ...MEZCLA.map((e) => bultoDeCerrada(e, PEDIDO, null))]);
-    expect(h.match(/class="et eb /g)?.length).toBe(6);
+    expect(h.match(/class="et eb /g)?.length).toBe(5);
     expect(h.match(/class="eb-qr"/g)?.length).toBe(1);
   });
 });

@@ -15,7 +15,7 @@ import { codigoEtiqueta } from './checado-etiquetas';
  * esté medido en la impresora.
  *
  * ⭐ **Habla igual que el checado**, con las unidades que use el pedido (David, 2026-12-13): la paquetería es «P1, P2…»
- * y lo cerrado es «1/7 … 7/7» sobre TODO el pedido aunque mezcle cajas, bultos, cubetas y bolsas; el código de barras
+ * y lo cerrado es «1/7 … 7/7» sobre TODO el pedido aunque mezcle cajas, bultos y cubetas; el código de barras
  * es el mismo `codigoEtiqueta` que ya escanea la pistola. Los adaptadores `bultoDeCajaP` y `bultoDeCerrada` toman lo
  * que el servidor ya manda (`ChecadoEtiquetaP`, `ChecadoEtiquetaCJ`): no hace falta un dato nuevo, salvo la parada
  * y el camión (GP.ST.10), que mientras no existan salen en blanco.
@@ -40,8 +40,11 @@ import { codigoEtiqueta } from './checado-etiquetas';
 /**
  * Los dos tipos de bulto del checado (`checado.service.ts`), con su misma numeración:
  *   · **paquetería** (la caja P): sueltos de varios productos empacados juntos. Se numera aparte: «P1», «P2»…
- *   · **cerrada**: lo que va en su empaque (caja, bulto, cubeta, bolsa…). Se numera sobre TODO el pedido, mezclando
+ *   · **cerrada**: lo que va en su empaque (caja, bulto o cubeta). Se numera sobre TODO el pedido, mezclando
  *     unidades: «1/7 … 7/7» aunque sean 4 cajas, 2 bultos y 1 cubeta (`etiquetasCJ`, decisión del 2026-10-08).
+ *     Para el servidor sólo CJA, BTO y CUB son cerradas (`UNIDADES_CERRADAS` en `libs/commercial/src/lib/shared/kdii-codigo.ts`):
+ *     una bolsa (BOL) o un paquete (PAQ) van a la paquetería y no llevan etiqueta propia. Si una bolsa grande debe
+ *     llevarla es D-T16 del anexo; la tabla de abajo ya sabe nombrarla.
  */
 export type TipoBulto = 'paqueteria' | 'cerrada';
 
@@ -69,7 +72,7 @@ export interface EtiquetaBulto {
   numero: number;
   /** Cerrada: cuántas unidades cerradas lleva el pedido (el 7 de «3/7»). Paquetería: `null`. */
   total: number | null;
-  /** Cerrada: la clave de su empaque (CJA, BTO, CUB, BOL…). Paquetería: `null`. */
+  /** Cerrada: la clave de su empaque (hoy CJA, BTO o CUB). Paquetería: `null`. */
   empaque: string | null;
   /** Qué lleva, en una línea: el producto (cerrada) o «12 artículos · 4 productos» (paquetería). */
   detalle: string;
