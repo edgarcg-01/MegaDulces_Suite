@@ -288,9 +288,11 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 | MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); vuelta completa (entrega y liquidación) el 2026-12-12; factura no fiscal, póliza y corte medidos el 2026-12-12; falta el ticket impreso (TK.UI.2), `kdik` y lo que no se replica (0.2) |
 | MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | 🔨 repartida para el canario el 2026-12-11; falta decidir si queda fija o se retira (Edgar) |
 | MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata, con el candado del pedido, se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | ✅ en prod (#747); mirado el 2026-12-12 con el pedido del canario |
-| MCP.40.4.4 | «Por entregar» (app del vendedor): lo que va en una guía sale en «Van en una guía», con su folio y sin «Marcar entregado»; lo ya entregado en una guía sale de la lista y de su conteo | 🧪 en código (2026-12-13); falta el CI, prod y mirarlo en el teléfono de una vendedora |
+| MCP.40.4.4 | «Por entregar» (app del vendedor): lo que va en una guía sale en «Van en una guía», con su folio y sin «Marcar entregado»; lo ya entregado en una guía sale de la lista y de su conteo | 🧪 en prod con #756 (2026-12-13); falta mirarlo en el teléfono de una vendedora |
 | MCP.40.4.5 | Las salidas de existencia (`commercial.stock_movements`) que dejó el «Marcar entregado» del canario: decidir si se revierten | ⬜ Edgar |
-| MCP.40.4.6 | «Por entregar» ofrece «Marcar entregado» en la preventa de ruta que todavía no va en una guía: marcarla la deja `fulfilled`, con salidas de existencia, y ya no se puede cargar (3 en 30 días, medido el 2026-12-13). La preventa la entrega quien la lleva en una guía en «Llevar pedidos»: el repartidor, la de los vendedores de su sucursal (el de CEDIS, la del almacén que atiende); el vendedor que reparte, sólo la suya (Francisco, 2026-12-13; en el código el repartidor ve todo su alcance y no se encontró dónde elige el almacén). Decidir si `fulfill` la niega, o si la pantalla manda a «Llevar pedidos» a quien la reparte y a los demás les dice quién la lleva | ⬜ Edgar |
+| MCP.40.4.6 | «Por entregar» ofrece «Marcar entregado» en la preventa de ruta que todavía no va en una guía: marcarla la deja `fulfilled`, con salidas de existencia, y ya no se puede cargar (3 en 30 días, medido el 2026-12-13). La preventa la entrega quien la lleva en una guía en «Llevar pedidos»: el repartidor, la de los vendedores de su sucursal (el de CEDIS, la del almacén que atiende); el vendedor que reparte, sólo la suya (Francisco, 2026-12-13; el del CEDIS elige la sucursal desde MCP.40.4.7). Decidir si `fulfill` la niega, o si la pantalla manda a «Llevar pedidos» a quien la reparte y a los demás les dice quién la lleva | ⬜ Edgar |
+| MCP.40.4.7 | «Llevar pedidos»: quien reparte para varias sucursales elige a cuál da servicio y ve los pedidos de ésa (la pieza de Cotizaciones: con una sucursal no se pregunta; con varias se propone la que eligió la vez pasada o la de su ficha, y si no, elige); el servidor respeta la elegida también al god; la guía nombra su sucursal | 🧪 en código (2026-12-13); visto en local con la API simulada (celular, Fold y escritorio, claro y oscuro); falta el CI, prod y mirarlo en el teléfono de quien reparte |
+| MCP.40.4.8 | El alcance de sucursal del rol de repartidor es «todas» (2 personas activas, medido el 2026-12-13): con la regla, el rol va con «su sucursal» y «todas» sólo por persona a quien reparte desde el CEDIS; las 2 personas del CEDIS que traen la llave de repartir tienen alcance sólo del CEDIS. Se cambia desde la administración de usuarios, no en la base | ⬜ Edgar |
 
 ---
 
@@ -505,3 +507,19 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
   fuera de la escala; «Corregir» no tiene candado propio de guía (no se verificó si el freno de surtido lo cubre siempre);
   y es la tercera definición de «entregado en guía» (la de Pagos no excluye las guías canceladas). Y una que pide decisión:
   MCP.40.4.6. Testigos de sólo lectura fuera del repo.
+- **2026-12-13** — MCP.40.4.7 en código. La regla (Francisco): el repartidor lleva los pedidos de todos los vendedores
+  de su sucursal; el del CEDIS, que da servicio a todas, elige primero la sucursal; el vendedor que reparte, sólo los
+  suyos. Medido en prod, sólo lectura: sólo el rol de repartidor trae la llave de repartir (el vendedor de ruta no, y por
+  eso ya ve sólo lo suyo), y su alcance es «todas»: por el código, quien reparte en Padre Hidalgo ve en una sola lista los
+  pedidos de las nueve sucursales (no se vio en su pantalla). La pieza ya existía en Cotizaciones (COT.19) y en el
+  verificador. «Llevar pedidos» lee las sucursales del alcance (`GET users/me/scope`); con una no pregunta y la nombra;
+  con varias propone la que eligió la vez pasada (se recuerda en el teléfono) o la de su ficha (`GET users/me/context`),
+  las dos sólo si están en su alcance, y si no, pide elegir y no muestra pedidos de ninguna. Cada llamada manda
+  `warehouse_codes`, que el servidor ya cruzaba con el alcance del repartidor; al god se le ignoraba (el selector habría
+  dicho una sucursal y la lista habría traído todas) y ahora se le respeta. Al cambiar de sucursal no se ve la lista
+  anterior ni queda lo elegido de la otra; «Mis guías de hoy» no se recorta. De paso, la guía, la recolección y las partes
+  de pedidos agrupados nombran la sucursal en vez de su número. Pruebas: 5 del servidor y 13 de la pantalla; 13 mutantes,
+  los 13 en rojo. Lo que sigue es de Edgar: el alcance del rol (MCP.40.4.8). Mientras siga en «todas», quien reparte en
+  Padre Hidalgo ve el selector, con su sucursal ya propuesta. Revisión visual en local con la API simulada (15
+  escenas: celular, Fold y escritorio, claro y oscuro): las opciones de la lista medían 29 px con el dedo y se subieron a
+  44; el texto del selector se centró. Testigos de sólo lectura fuera del repo.

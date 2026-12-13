@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, ScopeService, branchName, branchKeySql } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, ScopeService, branchName, branchKeySql, parseScopeParam } from '@megadulces/platform-core';
 import { DENOMINACIONES_MXN, denomDe, totalDenominaciones } from '@megadulces/contracts';
 import type {
   LoadGuide,
@@ -984,7 +984,11 @@ export class LoadGuideService {
     quien: QuienPide,
     userId: string,
   ): Promise<{ almacenes: string[] | null; autorId?: string }> {
-    if (quien.god) return { almacenes: null };
+    // `[MCP.40.4.7]` El god ve todas las sucursales; si eligió una en «Llevar pedidos», se le respeta. Sin esto el
+    // selector diría una sucursal y la lista seguiría trayendo las de todas.
+    if (quien.god) {
+      return { almacenes: parseScopeParam(query, 'warehouse', 'field/presale').values ? await this.scope.readParam(query, 'warehouse', 'field/presale') : null };
+    }
     if (quien.repartidor) return { almacenes: await this.scope.readParam(query, 'warehouse', 'field/presale') };
     return { almacenes: null, autorId: userId };
   }
