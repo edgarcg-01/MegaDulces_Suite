@@ -4,9 +4,9 @@ import { ScopeService, TenantContextService, TenantKnexService } from '@megadulc
 import type {
   EntradasSinOcFila, EntradasSinOcResumen, ExpedienteConteos, ExpedienteCubo, ExpedienteDocTipo, ExpedienteHallazgo,
   ExpedienteLectura, ExpedienteLiga, ExpedienteResumenFila, FacturaCompartidaExpediente, IdentificacionCandidata, IdentificacionEntrada,
-  IdentificarLectura, MarcaSat, ReceiptExpediente,
+  IdentificarLectura, LecturaDice, MarcaSat, ReceiptExpediente, SatSinDato,
 } from '@megadulces/contracts';
-import { EXPEDIENTE_HALLAZGOS, marcaSat, marcaSatDelPapel, rolDeLectura } from '@megadulces/contracts';
+import { EXPEDIENTE_HALLAZGOS, lecturaDice, marcaSat, marcaSatDelPapel, satSinDatoDelPapel } from '@megadulces/contracts';
 import {
   CfdiCandidato, HistorialEmisor, NotaConRelacion, NotaCredito, NotaRelacionada, REGLA_EXPEDIENTE, TOLERANCIA_ABS, TOLERANCIA_PCT, Veredicto,
   DIAS_ESPERA_CFDI, cuadra, extraerUuid, hallazgosDe, ligarCfdi, notasParaFactura, promoverRfcImporte, proveedorEnContpaqi, veredictoExpediente,
@@ -89,6 +89,8 @@ export interface ExpedienteCalculado {
   compartida: FacturaCompartidaExpediente | null;
   /** `[RE.101]` La marca del SAT (`marcaSatDelPapel`); `null` = no lleva: no es factura, es interna, o su lectura dice remisión y no aparece su CFDI. */
   sat: MarcaSat | null;
+  /** `[RE.101.1]` Por qué no lleva marca cuando su lectura no muestra que sea factura (`satSinDatoDelPapel`); `null` en lo demás. */
+  satSinDato: SatSinDato | null;
 }
 
 export interface LlaveEntrada { sucursal: string; folio: string }
@@ -213,7 +215,7 @@ export class GoodsReceiptExpedienteService {
     const porCubo: Record<ExpedienteCubo, number> = { auto: 0, revisar: 0, sin_cfdi_aun: 0, sin_documento: 0, fuera_de_alcance: 0 };
     const porHallazgo = Object.fromEntries(EXPEDIENTE_HALLAZGOS.map((h) => [h, 0])) as Record<ExpedienteHallazgo, number>;
     for (const [k, x] of lote) {
-      filas.set(k, { cubo: x.veredicto.cubo, hallazgos: x.hallazgos, motivo: x.veredicto.motivos[0] ?? null, sat: x.sat });
+      filas.set(k, { cubo: x.veredicto.cubo, hallazgos: x.hallazgos, motivo: x.veredicto.motivos[0] ?? null, sat: x.sat, sat_sin_dato: x.satSinDato });
       porCubo[x.veredicto.cubo]++;
       for (const h of x.hallazgos) porHallazgo[h]++;
     }
@@ -307,8 +309,10 @@ export class GoodsReceiptExpedienteService {
     // Prepara cada entrada: tipo de documento y lectura del papel
     interface Prep {
       e: EntradaFila; k: string; docTipo: ExpedienteDocTipo; lectura: ExpedienteLectura | null; interno: boolean; pivote: string | null;
-      /** `[RE.101]` Qué dice la lectura del papel que es (`rolDeLectura`): decide si lleva marca del SAT. */
-      lecturaDice: ReturnType<typeof rolDeLectura>;
+      /** `[RE.101]` Qué dice la lectura del papel que es (`lecturaDice`, RE.101.1: `nada` si no reconoció nada): decide si lleva marca del SAT. */
+      lecturaDice: LecturaDice;
+      /** `[RE.101.1]` Lo que el lector reconoció en el papel, para decir por qué no lleva marca. */
+      tipos: string[];
     }
     const preps: Prep[] = entradas.map((e) => {
       const k = llave(e.sucursal, e.folio);
@@ -340,7 +344,7 @@ export class GoodsReceiptExpedienteService {
       const tipos = Array.isArray(crudo?.['documents_present'])
         ? (crudo['documents_present'] as unknown[]).map((d) => String((d as { type?: unknown } | null)?.type ?? ''))
         : [];
-      return { e, k, docTipo, lectura, interno, pivote: e.receipt_date ?? lectura?.fecha ?? null, lecturaDice: rolDeLectura(tipos, lectura?.uuid) };
+      return { e, k, docTipo, lectura, interno, pivote: e.receipt_date ?? lectura?.fecha ?? null, lecturaDice: lecturaDice(tipos, lectura?.uuid), tipos };
     });
 
     // 5. Candidatos CFDI de todas las facturas, en UNA consulta
@@ -576,19 +580,23 @@ export class GoodsReceiptExpedienteService {
       // `[RE.63]` Sin factura CFDI ligada el lado del SAT no se mide (`null`), no es «sin notas».
       const lados = notasLados(notasKeplerCmp, cfdi ? (notasPorFactura.get(cfdi.uuid.toUpperCase()) ?? []) : null,
         { factura: cfdi?.total ?? null, entrada: montoCmp });
+      // `[RE.101]` Sólo la factura de un proveedor de fuera busca su CFDI (D4: la remisión no), y sin marcar «no está»
+      // la que su lectura dice remisión (`marcaSatDelPapel`) ni la que no dice nada (RE.101.1). `sin_cfdi_aun` ES la
+      // espera de ContPAQi: el motor la decide con `DIAS_ESPERA_CFDI` y aquí no se vuelve a calcular.
+      const esFactura = p.docTipo === 'factura' && !p.interno;
+      const sat = marcaSatDelPapel({
+        esFactura, lecturaDice: p.lecturaDice,
+        cfdi: !!cfdi, liga: l?.liga ?? null, ambiguos: l?.ambiguos ?? 0, enEspera: v.cubo === 'sin_cfdi_aun',
+      });
       out.set(p.k, {
         entrada: p.e, docTipo: p.docTipo, lectura: p.lectura, cfdi, liga: l?.liga ?? null, veredicto: v, lados,
         compartida: compartidas.has(p.k)
           ? { motivo: compartidas.get(p.k) ?? null, entradas: grupo.map((k) => { const [s, f] = k.split('/'); return { sucursal: s, folio: f, monto: montoDe.get(k) ?? null }; }), monto_grupo: montoCmp }
           : null,
         hallazgos: hallazgosDe(v, ajustes.get(p.k) ?? { operativo: 0, comercial: 0 }, lados),
-        // `[RE.101]` Sólo la factura de un proveedor de fuera busca su CFDI (D4: la remisión no), y sin marcar «no está»
-        // la que su lectura dice remisión (`marcaSatDelPapel`). `sin_cfdi_aun` ES la espera de ContPAQi: el motor la
-        // decide con `DIAS_ESPERA_CFDI` y aquí no se vuelve a calcular.
-        sat: marcaSatDelPapel({
-          esFactura: p.docTipo === 'factura' && !p.interno, lecturaDice: p.lecturaDice,
-          cfdi: !!cfdi, liga: l?.liga ?? null, ambiguos: l?.ambiguos ?? 0, enEspera: v.cubo === 'sin_cfdi_aun',
-        }),
+        sat,
+        // `[RE.101.1]` Sin marca porque su lectura no muestra que sea factura: se dice por qué.
+        satSinDato: satSinDatoDelPapel({ esFactura, dice: p.lecturaDice, sat, tipos: p.tipos, ocrStatus: p.lectura?.ocr_status ?? null }),
       });
     }
     return out;
