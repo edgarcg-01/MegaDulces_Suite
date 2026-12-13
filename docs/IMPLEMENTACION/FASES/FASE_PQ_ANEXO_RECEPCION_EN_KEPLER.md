@@ -34,6 +34,10 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            a la OC en Kepler —folio, c24, la regla del saldo c42 (50 de 50) y la del cierre—; le falta
            sólo el ensayo en el Kepler vivo. La orden de entrada reproduce el costo (142 de 142) y los
            acumulados en 126 de 142; 12 se reinician por periodo, y esa regla falta (frena PQ.112.6).
+           2026-12-13 (§3h): la baja del vale, medida — devuelve el pendiente a la OC (16 de 17 OC; 6 de 6
+           renglones en la foto) y la deja en A. En 30 días (serie 1, las 9) la Suite escribe 432 de 539
+           requisiciones X-A-30 y 398 de 1,033 OC X-A-35; vales X-A-37, órdenes de entrada X-A-40 y aplicaciones
+           X-A-20: 0. Francisco propone que el vale salga antes que la orden de entrada (cambia DR1): espera a Edgar.
 ```
 
 ## 1. El pedido, literal
@@ -502,6 +506,68 @@ movimiento cambiaron.
   (142 de 142) y los acumulados en 126 de 142; el resto depende de la regla del reinicio. Con D37 firmada («donde no
   sepamos reproducir el costo, la entrada lo declara»), lo que falta es esa regla, no la del costo.
 
+## 3h. La baja del vale, medida (2026-12-13) — `[PQ.112.1]`
+
+D37 pide la baja antes que el alta. Lo que hace Kepler cuando se cancela un vale `X-A-37`, en `pg-prod` en sólo lectura
+(scripts `m24`–`m27` de la sesión, no versionados): estático sobre las OC de 150 días de las 9 sucursales, y dinámico
+contra la foto del 2026-12-05 (00, 06 y 08).
+
+**1. El vale cancelado** queda con `c43 = 'C'`, el total `c16` en cero y **sin renglones**: 304 de 304 cancelados en 120
+días (los vivos conservan los suyos: 4,438 de 4,438). Conserva la liga a su OC en la cabecera (`c37`/`c38`/`c39`). Su
+`c68` pasa a ser la fecha de la cancelación: en 69 de 189 es posterior a la de sus dos vecinos de folio, contra 0 de 3,993
+en los vivos. Qué pasa con `c67` y `c69`: **NO MEDIDO**.
+
+**2. El pendiente de la OC vuelve.** Como el cancelado pierde sus renglones, la prueba es la regla «`c24` = `c9` − lo de
+los vales vivos» (`kdm2.c23` liga el renglón): si la baja no devolviera, aparecerían renglones **más bajos** que la regla.
+
+| Prueba | Resultado | Control |
+|---|---|---|
+| Estática: OC cuyos vales están todos cancelados | **16 de 17** con todos sus renglones de vuelta a `c24 = c9` (252 de 314 renglones) | OC sin vales: 2,050 de 2,050 renglones con `c24 = c9` |
+| Estática: OC con vales cancelados y vivos | 1,613 de 1,782 renglones con la regla; **1** más bajo | OC sólo con vivos: 24,928 de 26,565; **0** más bajos |
+| Dinámica: vale vivo en la foto y cancelado el 9-dic (00/0007302) | **6 de 6** renglones subieron | — |
+| Dinámica: vales nacidos y cancelados después de la foto (4 OC) | **82 de 82** renglones en neto cero | — |
+
+Lo que no cuadra en las dos estáticas es `c24` **más alto** que la regla, en proporción parecida (9.4 % y 6.2 %): ruido de
+la regla estática, no de la baja. Los 62 renglones más bajos del primer renglón de la tabla son todos de **una** OC
+(00/0006970, de septiembre): su saldo volvió al total y sus renglones no (punto 6).
+
+**3. El saldo y el estado de la OC.** Sin vale vivo, `c42` vuelve al total (17 de 17) y `c43` queda en **`A`** (15 de 17;
+2 en `N`). `A` es la marca de la baja: 18 de las 19 OC en `A` tienen un vale cancelado, contra 107 de las otras 4,683
+(2.3 %). Si quedan vales vivos, la OC sigue las reglas del alta: `c42` cuadra en 31 de 31 en `F` y 60 de 64 en `R`. Qué
+permite la pantalla de Kepler con una OC en `A`: **NO MEDIDO** (hay 3 con vales vivos después).
+
+**4. De paso: el vale rebaja la OC en cualquiera de sus estados vivos.** OC con vales sólo en `N`: 1,134 de 1,248
+renglones con la regla; en `R`, 963 de 966; en `F`, 22,426 de 23,922; en `A`, 39 de 39. Un vale en `N` vive meses
+(mediana 18 días, p90 110): no espera otro paso para rebajar.
+
+**5. La baja de un vale con orden de entrada** (vales cancelados de 180 días, las 9 sucursales; `m29`–`m30`). La orden
+apunta a su vale como el vale a su OC (§3b).
+
+- **Ningún vale se cancela con su orden viva.** De 413 vales cancelados, 158 tenían orden de entrada y **las 158 están
+  canceladas también**; 255 no tenían.
+- **La orden va primero.** De esos 158 vales, 156 se cancelaron el mismo día que su orden y 2 en un día posterior. En los
+  157 pares orden–vale del mismo día (un vale puede tener más de una orden), la orden se canceló antes (88) o en el mismo
+  minuto (69), **nunca después**. Si lo impide la pantalla de Kepler o la gente lo
+  hace en ese orden: **NO MEDIDO**.
+- **Cancelar la orden le hace al vale lo mismo que cancelar el vale a la OC.** De 17 órdenes canceladas cuyo vale siguió
+  vivo y sin otra orden, 15 vales recuperaron su pendiente (`c24 = c9`) y su saldo (`c42 = c16`) y quedaron en `A`; 2
+  quedaron en `F`. Con otra orden viva, el vale sigue en `F` o `R` (37 de 37). `A` es, en los dos niveles, el estado de un
+  documento al que le cancelaron el hijo.
+- **Y la OC recupera igual:** 41 de 42 OC cuyo vale cancelado tenía orden, contra 91 de 92 sin orden.
+- Lo que la baja de la orden le hace al kardex y a la existencia es de `[PQ.112.6]`: **NO MEDIDO** aquí.
+
+**6. Las dos excepciones.** La **00/0006970** se capturó el 23-sep a las 10:22, de la requisición 0003090. Tiene un solo
+vale (0009873), sin orden de entrada, cancelado ese mismo día a las 17:36 por la misma persona que capturó la OC, y ningún
+otro documento ni renglón la menciona. Sus 62 renglones quedaron con `c24 = 0`, como si todo se hubiera recibido, mientras
+el saldo volvió al total y el estado a `A`: la baja devolvió el saldo y no el pendiente. La otra es la **08/0000007**: un
+renglón de 4 quedó bajo; su vale se canceló el 29-sep, un minuto después de su orden. Septiembre no tiene nada especial
+(40 vales cancelados con OC, entre los 31 y 81 de los otros meses). Son 2 de 134 OC; la causa: **NO MEDIDO**.
+
+- ⇒ **La baja del escritor (`[PQ.112.4]`):** el vale a `C`, total en cero y sin renglones; a cada renglón de la OC se le
+  devuelve su cantidad en `c24`; `c42` por la regla de §3g; `c43` a `A` si no queda vale vivo, y si queda, `R` o `F` por
+  la regla de cierre (§3f.2). **Si el vale tiene una orden de entrada viva, la baja se niega** y pide cancelar primero la
+  orden, como hace Kepler en 158 de 158. Mientras `[PQ.112.6]` no exista, esa orden se cancela en Kepler.
+
 ## 4. Lo que creíamos y se matiza
 
 | # | Lo que decía | Lo que midió prod hoy |
@@ -811,6 +877,7 @@ sólo lectura no compite con ellos.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-13 | **`[PQ.112.1]` la baja del vale** (§3h): el cancelado queda en `C`, en cero y sin renglones; la OC recupera su pendiente (16 de 17 OC estáticas; 6 de 6 y 82 de 82 renglones contra la foto), su saldo vuelve al total y queda en `A` si no le queda vale vivo (18 de las 19 en `A` tienen un cancelado, contra 2.3 %). El vale rebaja la OC en cualquier estado vivo. Con orden de entrada: ningún vale se cancela con su orden viva (158 de 158 canceladas, siempre antes o en el mismo minuto), y cancelar la orden devuelve el pendiente al vale y lo deja en `A` (15 de 17). Sin causa: 2 de 134 OC de septiembre que no recuperaron todo. **Propuesta de Francisco:** el vale sale antes que la orden de entrada (cambia DR1); espera a Edgar | Francisco · Claude |
 | 2026-12-12 | **`[PQ.112.1]` la comparación contra la foto** (§3g; tocaba el 7). El saldo de la OC **sí tiene regla**: lo recibido a precio de la OC por el factor de impuestos de toda la OC (50 de 50 vales, 168 de 168 OC de la Suite en R, placebo 0–1). Corrige §3f.4, que leyó `c15` como subtotal y es el IEPS. El vale queda con todo su efecto sobre la OC medido. La orden de entrada: costo = última entrada en 142 de 142 y acumulados en 126 de 142; 12 se reinician por periodo, con regla NO MEDIDA, y eso frena `[PQ.112.6]` | Claude |
 | 2026-12-05 | **`[PQ.112.1]` lo que faltaba del testigo** (§3f): el folio de vale y orden de entrada sale del mismo contador que la OC (9 de 9, sin huecos, al día); Kepler da por terminada la OC con saldo ≤ 0 y ningún renglón negativo (4,465 de 4,469): explica las 31 cerradas con pendientes y las 274 que no cierran nunca; el 73 % de las OC de la Suite con vale quedaron parciales (205 de 281, contra 7.1 % a mano) por la `CJA`. El saldo `c42` de la parcial sigue sin regla (7 fórmulas, la mejor 17 %): foto de existencia, costo y OC abiertas tomada para compararla el lunes, con sus instrumentos probados con control positivo | Claude |
 | 2026-12-05 | ⛔⛔ **Edgar firma las SIETE decisiones, y el diseño cambia** (§6, una por una, con el análisis de cada una): el **proveedor escribe el vale** y **Recepción la orden de entrada**; *«la existencia la escribimos nosotros en Kepler»*. **D37 sí**, en la misma entrega que el vale (se le marcó que ~1 de cada 13 entradas no sigue ninguna regla de costo medida y lo reafirmó: riesgo asumido y escrito). **D38 sí**: se reabre. **DR1 no se parte**; **DR3** Kepler, midiendo antes quién lee la existencia del Andén; **DR5 en la unidad de la FACTURA** (opción nueva, ni la de la OC ni la base); **DR7** al confirmar la cita; **DR4** la 08 y sus proveedores de más renglones. **DP1 (anexo P): cuenta de proveedor, directo.** Añade la condición de los impuestos: las facturas vienen netas o con IVA desglosado según el proveedor, así que se lee el desglose del XML del CFDI, no el número impreso. **Medido ese día en prod (sólo lectura)** para sostener la discusión: el permiso del Andén **sí** está repartido (10 personas), y aun así el Andén lleva **39 recepciones desde agosto** — 20 de almacenistas entre el 18-sep y el 7-oct, **cero en noviembre**: se usó tres semanas y se apagó, y `[PQ.112.3]` sigue sin contestar. `COMPRAS_AVISO_ENTREGA` está en **CERO roles** con su código ya en producción (regla 20), contra `COMPRAS_COSTO_DECIDIR`, repartida a 10 personas y con 9 decisiones reales en 2 días. ⭐ **Queda por hacer: reescribir el §5**, que describe el plan anterior. Tarjeta: `MegaDulces_PM#138` | Claude |
