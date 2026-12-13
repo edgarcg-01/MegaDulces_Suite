@@ -288,8 +288,9 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 | MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); vuelta completa (entrega y liquidación) el 2026-12-12; factura no fiscal, póliza y corte medidos el 2026-12-12; falta el ticket impreso (TK.UI.2), `kdik` y lo que no se replica (0.2) |
 | MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | 🔨 repartida para el canario el 2026-12-11; falta decidir si queda fija o se retira (Edgar) |
 | MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata, con el candado del pedido, se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | ✅ en prod (#747); mirado el 2026-12-12 con el pedido del canario |
-| MCP.40.4.4 | Pendientes (app del vendedor) sigue listando en «Listos para entregar», con «Marcar entregado», los pedidos que van en una guía o ya se entregaron en ella | ⬜ |
+| MCP.40.4.4 | «Por entregar» (app del vendedor): lo que va en una guía sale en «Van en una guía», con su folio y sin «Marcar entregado»; lo ya entregado en una guía sale de la lista y de su conteo | 🧪 en código (2026-12-13); falta el CI, prod y mirarlo en el teléfono de una vendedora |
 | MCP.40.4.5 | Las salidas de existencia (`commercial.stock_movements`) que dejó el «Marcar entregado» del canario: decidir si se revierten | ⬜ Edgar |
+| MCP.40.4.6 | «Por entregar» ofrece «Marcar entregado» en la preventa de ruta que todavía no va en una guía: marcarla la deja `fulfilled`, con salidas de existencia, y ya no se puede cargar (3 en 30 días, medido el 2026-12-13). La preventa la entrega quien la lleva en una guía en «Llevar pedidos»: el repartidor, la de los vendedores de su sucursal (el de CEDIS, la del almacén que atiende); el vendedor que reparte, sólo la suya (Francisco, 2026-12-13; en el código el repartidor ve todo su alcance y no se encontró dónde elige el almacén). Decidir si `fulfill` la niega, o si la pantalla manda a «Llevar pedidos» a quien la reparte y a los demás les dice quién la lleva | ⬜ Edgar |
 
 ---
 
@@ -487,3 +488,20 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
   sus tickets por una nota de crédito `U-A-25` de la misma tarde, sobre otro ticket («cobro de producto equivocado»), que
   el corte resta; restándola, cuadra al centavo. La regla «corte = tickets − notas de crédito de la apertura» sale de este
   solo caso. Testigos de sólo lectura fuera del repo.
+- **2026-12-13** — MCP.40.4.4 en código. Medido en prod, sólo lectura: de los pedidos confirmados, 19 ya se entregaron
+  en una guía (14 en guías liquidadas y 5 en una impresa) y seguían en «Listos para entregar», porque la entrega en la
+  guía no cambia el estado del pedido (MCP.6); otros 32 siguen cargados en guías abiertas desde septiembre–noviembre. En
+  30 días el vendedor de ruta tocó «Marcar entregado» 19 veces y rebotaron 15 (el 28-nov, 9 de 12; el 5-dic, 6 de 6).
+  La lista de pedidos acepta `pending_delivery`: deja fuera lo entregado en una guía no cancelada y dice la guía de lo
+  cargado; la regla (`ESTADOS_EN_GUIA`) es la misma del freno de `fulfill`. La app pone lo de una guía en «Van en una
+  guía», sin botones, con el folio y quién la reparte; a quien la reparte, ya impresa, la manda a «Llevar pedidos». Los
+  32 de guías abiertas viejas salen ahora como «por imprimir»: es lo cierto, y sacarlos de su guía o cancelarla no es de
+  esta pantalla. La auditoría de diseño (agente con ojos nuevos, nivel código) encontró y se arregló: el texto no decía
+  quién registra la entrega y mandaba a «Llevar pedidos» a quien ahí no lo encuentra; un 409 no releía la lista; la
+  etiqueta de origen sobraba en la guía. Lo que ya estaba queda declarado: la lista va de lo más nuevo a lo más viejo con
+  tope de 200 (una bandeja pone arriba lo más urgente) y no muestra la fecha de entrega; el mensaje del servidor se pinta
+  tal cual (regla 20); botones de menos de 44 px en táctil; la cantidad sin unidad y los montos sin decir si llevan IVA;
+  la cantidad en color de marca no llega al contraste en claro; el error pinta su ícono en verde; siete tamaños de letra
+  fuera de la escala; «Corregir» no tiene candado propio de guía (no se verificó si el freno de surtido lo cubre siempre);
+  y es la tercera definición de «entregado en guía» (la de Pagos no excluye las guías canceladas). Y una que pide decisión:
+  MCP.40.4.6. Testigos de sólo lectura fuera del repo.
