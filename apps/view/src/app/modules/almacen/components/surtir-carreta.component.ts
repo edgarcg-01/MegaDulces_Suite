@@ -89,7 +89,7 @@ import { UsoService } from '../../../core/services/uso.service';
               }
               @if (l.ocupadas.length) {
                 <details class="sc-ocup">
-                  <summary>Ocupadas ({{ l.ocupadas.length }})</summary>
+                  <summary><i class="pi pi-angle-right sc-flecha" aria-hidden="true"></i>Ocupadas ({{ l.ocupadas.length }})</summary>
                   <ul>
                     @for (c of l.ocupadas; track c.id) {
                       <li><b>{{ nombre(c) }}</b> · {{ c.ocupacion?.pedido }} · {{ c.ocupacion?.occupied_by_name }} · desde {{ hora(c.ocupacion?.occupied_at) }}</li>
@@ -137,7 +137,11 @@ import { UsoService } from '../../../core/services/uso.service';
     .sc-act { min-height: 44px; padding: 0 var(--sp-2); border: 0; background: none; color: var(--action); font: inherit; cursor: pointer; text-decoration: underline; }
     .sc-act:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
     .sc-ocup { font-size: var(--fs-sm); color: var(--text-muted); }
-    .sc-ocup summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+    .sc-ocup summary { min-height: 44px; display: flex; align-items: center; gap: var(--sp-1); cursor: pointer; list-style: none; }
+    .sc-ocup summary::-webkit-details-marker { display: none; }
+    .sc-flecha { transition: transform .15s; }
+    .sc-ocup[open] .sc-flecha { transform: rotate(90deg); }
+    @media (prefers-reduced-motion: reduce) { .sc-flecha { transition: none; } }
     .sc-ocup ul { margin: 0; padding-left: var(--sp-3); }
   `],
 })
@@ -239,10 +243,12 @@ export class SurtirCarretaComponent {
     }
   }
 
-  /** Un toque en una libre: el mismo camino que escanearla. */
-  tomarLibre(c: CartRow): void {
+  /** Un toque en una libre: el mismo camino que escanearla. Si no se pudo (otro se la llevó), el campo no se queda
+   *  con un número que ya no sirve: la lista se vuelve a leer y se escoge otra. */
+  async tomarLibre(c: CartRow): Promise<void> {
     this.entrada.set(c.code);
-    void this.tomar();
+    await this.tomar();
+    if (this.entrada() === c.code) this.entrada.set('');
   }
 
   hora(iso: string | null | undefined): string {

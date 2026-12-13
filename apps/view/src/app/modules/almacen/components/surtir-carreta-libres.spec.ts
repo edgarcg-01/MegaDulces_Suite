@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { CartOccupation, CartRow, CartsResponse, WaveCartsResponse } from '@megadulces/contracts';
@@ -32,11 +33,13 @@ const CATALOGO: CartsResponse = {
   ocupadas: 1,
 };
 
-function montar(opts: { lista?: CartsResponse | 'falla'; carretas?: CartRow[] } = {}) {
+function montar(opts: { lista?: CartsResponse | 'falla'; carretas?: CartRow[]; occupyFalla?: boolean } = {}) {
   const api = {
     forWave: vi.fn(() => of(W({ carretas: opts.carretas ?? [] }))),
     list: vi.fn(() => (opts.lista === 'falla' ? throwError(() => new Error('red')) : of(opts.lista ?? CATALOGO))),
-    occupy: vi.fn(() => of({ carreta: CATALOGO.carretas[0], ya_estaba: false })),
+    occupy: vi.fn(() => (opts.occupyFalla
+      ? throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Ese carrito ya va con otro pedido.' } }))
+      : of({ carreta: CATALOGO.carretas[0], ya_estaba: false }))),
     undo: vi.fn(() => of(CATALOGO.carretas[0])),
   };
   TestBed.configureTestingModule({
@@ -121,5 +124,25 @@ describe('[GP.ST.7] Surtir · la lista dice de cuándo es', () => {
     el.querySelector<HTMLButtonElement>('.sc-act')?.click();
     await pausa();
     expect(api.list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('[GP.ST.7] Surtir · otro se llevó la libre un segundo antes', () => {
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('⭐ dice por qué, vuelve a leer la lista y el campo NO se queda con el número rechazado', async () => {
+    const { el, api, fix, pausa, texto } = montar({ occupyFalla: true });
+    await pausa();
+    el.querySelector<HTMLButtonElement>('.sc-libre')?.click();
+    await pausa();
+    expect(texto()).toContain('Ese carrito ya va con otro pedido.');
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(fix.componentInstance.entrada()).toBe('');
+  });
+
+  it('«Ocupadas» se ve desplegable: lleva su flecha', async () => {
+    const { el, pausa } = montar();
+    await pausa();
+    expect(el.querySelector('details.sc-ocup summary .sc-flecha')).not.toBeNull();
   });
 });
