@@ -10,6 +10,8 @@ import { BadRequestException } from '@nestjs/common';
  */
 export const UX_SESIONES_CLIENT_UUID = 'ux_recv_sessions_client_uuid';
 export const UX_CAPTURAS_CLIENT_UUID = 'ux_recv_lot_captures_client_uuid';
+/** `[PQ.193]` Cada lectura del vale de traspaso (mig 20261213120456). */
+export const UX_LECTURAS_CLIENT_UUID = 'ux_receiving_scans_client_uuid';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
