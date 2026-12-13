@@ -6295,7 +6295,7 @@ export class CommercialReplenishmentService {
     });
     if (!motivo) {
       throw new BadRequestException(
-        'Esta requisición no está frenada porque Kepler ya tenga la compra. Usá «Reintentar» para volver a enviarla.',
+        'Esta requisición no está frenada porque Kepler ya tenga la compra. Usa «Reintentar» para volver a enviarla.',
       );
     }
     this.logger.warn(`[PQ.186] ${id}: empuje FORZADO a Kepler por ${userId ?? 'desconocido'} — ${motivo}`);
