@@ -9,7 +9,6 @@
 ---
 
 ## [Unreleased]
-### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en prod con #747; mirado el 2026-12-12)
 ### Changed — Mesa de Servicio › Presupuestos y Requerimientos: también levantan Logística y los puestos de mando (MSP.6 · MSP.7 · 2026-12-11 · en prod)
 - Los jefes de área (jefaturas, la gerencia Administrativa y Financiera, coordinaciones y supervisiones) y el Auxiliar Administrativo de Logística ya pueden pedir gastos en el área; antes se los rechazaba con «Esta área sólo recibe solicitudes de: …». Con los puestos de mando, las cuentas que levantan pasan de 20 a 41.
 - Dirección y los puestos sin nivel en el organigrama siguen fuera, a propósito.
@@ -20,7 +19,7 @@
 - La requisición de compra no cambia.
 - Internal: `kepler-molde-vivo.ts` (`moldeVivo`, `porQueMuerto`); `DOCTIPOS.traspaso.moldeSustituto`; el registro de la API avisa con `[PQ.134]` qué molde reemplazó. Sin migración ni permisos.
 
-### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en código, sin soltar)
+### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en prod con #747; mirado el 2026-12-12)
 - Lo encontró el canario de «Cobrar en Kepler»: el pedido ya cargado en su guía se marcó «Entregado» en Pendientes, y la guía dejó de aceptar su entrega («regrésalo a caja»): sólo se podía liquidar registrándolo como no entregado.
 - «Marcar entregado» y la entrega inmediata se niegan para un pedido que va en una guía («la entrega se registra en «Llevar»…») o que ya se entregó en ella, y dicen el folio de la guía.
 - El pedido que ya quedó «Entregado» se entrega en su guía con «Confirmar entrega» (si ya tiene su ticket ligado) y la guía se liquida; «No se pudo entregar» se niega para él.
