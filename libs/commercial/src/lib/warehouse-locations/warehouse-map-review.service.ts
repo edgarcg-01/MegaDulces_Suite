@@ -13,6 +13,7 @@ import {
   type MapReviewVerdict,
   type MapReviewVerdictBody,
 } from '@megadulces/contracts';
+import { existenciaDeProductos } from './warehouse-locations-existencia';
 import { almacenDeUbicaciones, type AlmacenUbicaciones } from './warehouse-locations-scope';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -213,23 +214,13 @@ export class WarehouseMapReviewService {
   }
 
   /**
-   * La existencia de los productos en el almacén, de la vista derivada del ODS. `protected` para
-   * que la prueba de integración pueda poner una existencia conocida sin sembrar Kepler.
-   * ⛔ Lanza si no se puede leer: quien llama NO lo trata como cero.
+   * La existencia de los productos en el almacén. La consulta vive en
+   * `warehouse-locations-existencia.ts` porque la comparte con el cambio de estado (ley 9);
+   * este método sigue `protected` para que la prueba de integración pueda poner una existencia
+   * conocida sin sembrar Kepler. ⛔ Lanza si no se puede leer: quien llama NO lo trata como cero.
    */
   protected async existencia(trx: Knex, warehouseId: string, productIds: string[]): Promise<Map<string, number>> {
-    if (!productIds.length) return new Map();
-    const rows = await trx.transaction(async (sp) => {
-      await sp.raw(`SET LOCAL statement_timeout = '10s'`);
-      return (await sp.raw(
-        `SELECT product_id, sum(qty_stock_units)::float8 AS q
-           FROM analytics.v_erp_stock_on_hand
-          WHERE warehouse_id = ? AND product_id = ANY(?::uuid[])
-          GROUP BY product_id`,
-        [warehouseId, productIds],
-      )).rows as Array<{ product_id: string; q: number }>;
-    });
-    return new Map(rows.map((r) => [r.product_id, Number(r.q) || 0]));
+    return existenciaDeProductos(trx, warehouseId, productIds);
   }
 
   async deactivate(reviewId: string, rackRaw: string, body: { confirmo?: boolean }): Promise<MapReviewDeactivateResult> {

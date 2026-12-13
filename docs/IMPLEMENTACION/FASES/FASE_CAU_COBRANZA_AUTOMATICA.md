@@ -1,0 +1,238 @@
+# Fase CAU — Cobranza automática: de la factura al siguiente pedido sin que nadie capture
+
+> El método que la gobierna: [`docs/METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md).
+> Nace del pedido de Edgar del 2026-12-12: *«necesito agilizar el proceso de la recepción de sus pagos»*. Las
+> decisiones D1–D7 las firmó ese mismo día (*«sigamos tu recomendación»*).
+
+```
+OBJETIVO: que el pago de un cliente de crédito se registre y se timbre en Kepler solo, y que su siguiente pedido pase sin supervisión
+MÉTRICA:  cobros CFDI (U-A-7) de la 01, 06 y 08 registrados sin captura de una persona
+          — HOY: 0 de 1,023 (capturados del 12-nov al 11-dic, medido el 2026-12-12)
+          → META: en la 06, todos los depósitos con referencia de cliente y factura exacta, registrados por la Suite
+            el mismo día que llega la descarga del banco · fecha: la pone el dueño
+          Segunda métrica — días del pago a su cobro en Kepler: HOY mediana 1, p90 3 (mismo corte); 352 de 1,023 el mismo día
+CAPA TOPE: C4
+ÁREA:      Finanzas
+DUEÑO:     Edgar y Claude (2026-12-12)
+ESTADO:    🔨 (R1)
+```
+
+Medido en `pg-prod` (`system_identifier` 7688376744939610156), rol `edgar`, sólo lectura: `kepler_ods.kdm1`, cobros
+`U-A-7` no cancelados de la 01, 06 y 08, por fecha de captura (`c68`); los días son `c68 − c9` (captura menos fecha
+de pago que teclea la persona). Ninguno lleva capturista `SUITE`: la única alta de la Suite (`08/U-A-7/0000671`,
+11-dic) salió con el usuario `07` de una persona, y por eso no se distingue (ver R1).
+
+---
+
+## 0. Ficha
+
+| | |
+|---|---|
+| **Acto** | Registrar en Kepler, sin captura, el cobro timbrado de un depósito de cliente de crédito. |
+| **Quién** | Crédito y Cobranza (`credito_cobranza`, 2 personas, computadora de oficina): deja de capturar los casos claros y atiende sólo lo que la Suite no puede decidir · Tesorería: sube la descarga del banco a hora fija (D1) · el cliente: recibe su factura con liga y referencia, paga, y escoge qué facturas paga (D3) · Crédito: recibe el aviso de cada pedido que pasó solo (ya existe, `[GP.A.3.c]`) |
+| **Cuándo** | Uso diario, sin evento con gente a la vez (sin veda). Piloto en la 06 (D7). Nada contra el puerto 1801 de Kepler en horario hábil (regla de `[CC.40]` R2). |
+| **Tamaño** | **Grande.** Dos papeles o más · escribe dinero y timbra ante el SAT · cambia la cartera, el Cuadre 3 vías y la autorización de pedidos, que otras piezas leen · escribe en Kepler · manda mensajes a clientes (hacia afuera) |
+| **Datos** | Depósito = `finance.bank_statement_lines` (liga exacta `'banco:'‖line_key`) · cliente = referencia `sucursal + código` (D2) contra `kdud` de la **misma** sucursal · factura = `analytics.customer_receivables_current` · cobro y timbre = Kepler, por su propia alta (`libKDoc.DocNew`) · importes **con impuestos**: la factura PPD lleva IVA y el cobro es el total · fecha del pago = la del banco, que va al complemento · testigo = lo que hoy teclea la capturista (`kdm1.c10`, `kdm5`) |
+| **Heredado** | Fase CC: `[CC.31]` facturas que cuadran · `[CC.38]` la bandeja del banco (R1 sombra, R2 clic) · `[CC.40]` el alta por `DocNew`, ya timbró una vez y dejó la factura en cero · `cancelarCobroSinTimbre`. Fase CXC: cartera por evento, enlace personal del cliente (`[CC.20]`), mensaje y PDF del estado de cuenta (`[CXC.47]`). Fase GP: autorización de pedidos por evento (`[GP.A.3]`, encendida, sólo TELEMARK) y su aviso. **Choques:** CC.38 arranca con un clic; aquí el clic es sólo la etapa de prueba y la meta es sin clic · el enlace de `[CC.20]` es por cliente; la referencia por facturas (D3) es nueva · la cartera se publica por `customer_receivables_current`: la autorización se entera del cobro sólo cuando la cola la recalcula |
+| **Decisiones** | D1–D7 (§4), firmadas el 2026-12-12. **No resuelve:** el depósito en efectivo sin referencia (el banco no dice quién depositó), la transferencia sin ordenante (sólo BBAJIO lo trae), el pago de más (va a saldo a favor y lo atiende una persona), ni la CLABE por cliente (producto del banco, D1) |
+| **Rebanadas** | R1 cobro automático en la 06 → R2 la descarga diaria → R3 la factura sale con su liga y su referencia → R4 un pago, varias facturas → R5 el recordatorio por atraso → R6 el pase automático más allá de telemarketing (§3) |
+| **Pruebas** | §3, por rebanada. Simulacro: R1 una semana **en sombra** en la 06 contra lo que teclea la capturista, antes de cualquier escritura sin clic |
+| **Firma de Edgar** | Decisiones D1–D7: 2026-12-12. Dueño, fecha de cierre y el orden de las rebanadas: **pendiente** |
+
+---
+
+## 1. Qué problema resuelve
+
+- **Una persona captura cada cobro.** Del 12-nov al 11-dic, los 1,023 cobros CFDI de la 01, 06 y 08 los tecleó
+  alguien; la mediana es un día entre el pago y su captura, y uno de cada diez espera tres días o más.
+- **Mientras el cobro no está en Kepler, el cliente sigue debiendo** para la Suite y para Kepler: su siguiente
+  pedido se detiene por deuda aunque ya haya pagado. El motor de autorización ya re-decide cuando la cartera
+  cambia (`[GP.A.3.a]`, disparo `cartera_sucia`): lo que falta es que la cartera cambie a tiempo.
+- **El SAT**: un pago de factura PPD sin complemento timbrado deja la factura abierta (`[CC.22]`). El complemento se
+  emite a más tardar el día 5 del mes siguiente; un cobro atrasado en diciembre se vuelve problema fiscal en enero.
+
+---
+
+## 2. Qué NO incluye
+
+- **Escribir en las tablas de Kepler para el cobro.** Se probó dos veces y no timbra (`[CC.38]` R0): el cobro sale
+  sólo por la alta de Kepler (`DocNew`), que guarda y timbra de un tirón.
+- **El depósito en efectivo sin referencia y la transferencia sin ordenante**: siguen en la bandeja «A mano» de
+  `[CC.38]`, con la ayuda de `[CC.31]`.
+- **Repartir por el historial de referencias**: apuntó al cliente equivocado 12 veces en 74 (`[CC.38]`).
+- **WhatsApp a clientes**: espera ADR-006 (Meta exige plantillas aprobadas para escribir primero). R3 y R5 salen
+  por correo.
+- **Un cron.** Todo disparo es un evento (Edgar, 2026-11-10: «ningún cron»); el único que depende del calendario,
+  el recordatorio por atraso, se cuelga de un evento que ya existe (D5).
+- **Cobrar el pago de más**: el sobrante queda como saldo a favor y lo decide una persona.
+
+---
+
+## 3. Las rebanadas, cada una C0 → C4
+
+### R1 — Cobro automático de los casos claros en la 06
+
+Es `[CC.38]` R1–R3 llevado al final: de la sombra al clic, y del clic a sin clic.
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.1.1 | C0 | **Usuario de Kepler sólo para la Suite** en la 06 (y la 08), con los permisos mínimos del alta y la cancelación de cobros. Es la **marca**: hoy el alta de la Suite sale como `07` y no se distingue de una persona | ⬜ | `kdm1.c67` del primer cobro escrito con él |
+| CAU.1.2 | C1 | La propuesta (cliente por referencia o RFC, factura `exacta`, forma de pago) como **función pura**: [`propuesta-cobro.ts`](../../../libs/finance/src/lib/bank/cobros-clientes/propuesta-cobro.ts) | 🧪 | 22 pruebas propias con sus negativas (código de otro cliente, misma clave con factura exacta en dos bases, RFC genérico, RFC de dos cuentas, forma de pago ambigua); rota a propósito una vez, rojo verificado. Sombra retroactiva: abajo |
+| CAU.1.3 | C2 | Interruptor por sucursal y por acto («cobro CFDI desde el banco»), nace apagado · llave de idempotencia = renglón del banco · se relee Kepler justo antes de `DocNew` · respuesta ilegible = **incierto**, se verifica antes de repetir | ⬜ | ensayo en la 06 fuera de horario; doble envío y reintento no duplican |
+| CAU.1.4 | C3 | Bancos › «Cobros de clientes» (tipo `bandeja`, ficha de pantalla en `[CC.38]`): listos, a mano con su motivo, registrados sin timbre | ⬜ | `check:pantalla` antes → después |
+| CAU.1.5 | C4 | Una semana **en sombra** (0 propuestas distintas de lo tecleado) → una semana **con clic** (0 dobles, 0 mal aplicados) → **sin clic** en la 06 | ⬜ | lo que teclea la capturista; el Cuadre 3 vías con la marca del usuario Suite |
+| CAU.1.6 | C4 | Aviso de cobro de la Suite **sin timbre** a las 48 h, a Crédito y Tesorería | ⬜ | prueba negativa con un cobro de prueba sin UUID |
+
+#### Lo medido al arrancar R1: la sombra retroactiva (2026-12-12)
+
+La función de CAU.1.2 corrida sobre **todos** los depósitos de la descarga del 12-nov al 8-dic (2,664), contra lo que
+tecleó la persona en Kepler (`kdm1`/`kdm5` y el nodo de pago del complemento, `kdfe33pagm1`: fecha y forma de pago).
+Prod, sólo lectura, `system_identifier` 7688376744939610156. El script vive fuera del repo porque lee datos de
+clientes. Las facturas vivas en la fecha del depósito se reconstruyen sumando al saldo de hoy las aplicaciones de 3
+días antes en adelante: es una aproximación, y por eso esta sombra **no reemplaza** la semana en sombra con la
+capturista (CAU.1.5).
+
+| | Depósitos |
+|---|---:|
+| Propuestos para registrarse solos | **9** — **9 aciertos**: el mismo cliente, la misma factura y la misma fecha de pago que tecleó la persona; **0 errores** |
+| A mano: sin código ni RFC que identifique | 2,596 |
+| A mano: cliente claro, ninguna factura cuadra sola | 38 |
+| A mano: RFC del ordenante de varias cuentas | 15 |
+| A mano: cliente y factura claros, el banco no dice si fue efectivo o transferencia («ABONO POR COBRANZA») | 6 |
+
+- ⛔ **Lo que esto cubre hoy es muy poco: 9 de 814 cobros CFDI de la 01, 06 y 08 en la ventana (≈ 1 %)**, uno solo
+  en la 06. No se reproduce el 18 % de `[CC.38]`, que partía del cobro (el cliente ya conocido); esta sombra parte
+  del banco, como trabajará la Suite. **La palanca no es el código, es la referencia**: casi ningún cliente la pone.
+  Eso sube el peso de R3 (la liga con su referencia) y de D2 (pedirla), y baja el de pulir R1.
+- ⭐ **La forma de pago sale del banco, y ahí la Suite acierta más que la captura.** El primer alta de la Suite
+  (`08/U-A-7/0000671`) fue un depósito **en efectivo** y su complemento dice `01` con la hora del depósito: correcto
+  (la nota de `[CC.40]` R3 decía «SPEI» y se corrigió). En la sombra, un cobro que llegó por **SPEI** lo timbró la
+  persona como **efectivo (`01`)**: un complemento con la forma de pago equivocada ante el SAT. No se tocó; queda
+  para Crédito y Cobranza.
+- ⛔ **Los 38 «sin factura exacta» tienen todos facturas vivas en la base `00`** (la concentradora de antes del corte
+  del 1-oct) además de la de su sucursal: 28 clientes. Un cobro de la sucursal no puede aplicarse a una factura de
+  la `00` (otra base de Kepler). **Quién cobra y dónde se aplica lo que quedó en la `00` es una pregunta abierta.**
+- ⛔⛔ **La regla 2 de D3 —«de la más vieja a la más nueva»— coincide con lo que aplicó la persona en 2 de 30 casos**
+  (contando sólo la sucursal del cliente), y casi nunca empieza por la misma factura: la persona paga facturas
+  recientes, no las más viejas. Parte puede ser la aproximación del saldo (notas de crédito o restos de centavos en
+  facturas viejas), pero el patrón es claro. **D3 se vuelve a llevar a Edgar antes de construir R4** (§4).
+
+### R2 — La descarga del banco llega todos los días
+
+Sin esto, «automático» significa «cuando alguien suba el archivo» (hoy, cada 1 a 5 días; un abono tardaba unos 3 en
+llegar a la Suite, `[CC.21]`).
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.2.1 | C0 | Medir el retraso real banco → Suite por cuenta, últimos 30 días | ⬜ | fecha del renglón contra fecha de carga del archivo |
+| CAU.2.2 | C4 | Una persona y una hora límite para subir la descarga cada día (D6 del [anexo BFU](FASE_CB_ANEXO_BANCO_FUENTE_UNICA.md)) | ⬜ | ⚠️ firma de Edgar con Tesorería |
+| CAU.2.3 | C4 | Edgar pregunta al banco por conexión directa y por CLABE o referencia por cliente (D1) | ⬜ | ⚠️ respuesta del banco |
+| CAU.2.4 | C3 | «La descarga de hoy no ha llegado» visible en Bancos, por cuenta | ⬜ | prueba negativa: un día sin archivo |
+
+### R3 — La factura sale con su liga y su referencia
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.3.1 | C0 | Medir cuántos clientes de crédito de la 01, 06 y 08 tienen correo y teléfono utilizables (`kdud.c11`, `kdud.c7`) | ✅ | 2026-12-12, abajo |
+| CAU.3.2 | C1 | La referencia `MD` + sucursal + código (D2, D11), con su lector, que acepta lo que el banco deja en el concepto: `referenciaDePago` junto a `leerCodigosDeCliente` | 🧪 | ida y vuelta para `C####`, numéricos y de dos letras, dentro del texto del banco; negativa: un número suelto nunca es cliente (rota a propósito, rojo verificado). Los códigos con espacio o guion no tienen referencia y van a mano |
+| CAU.3.5 | C4 | **La línea en la factura impresa de Kepler** (D10), en las facturas de crédito de la 06 primero: *«Para pagar: deposita o transfiere y escribe en la referencia o el concepto: `MD` + sucursal + código de cliente»* (sucursal = `kdm1.c1`, cliente = `kdm1.c10`; para la cuenta `C1001` de la 06, `MD06C1001`) | ⬜ | ⚠️ quien administra el formato de impresión de Kepler; testigo: una factura impresa y el primer depósito que la traiga |
+| CAU.3.6 | C0 | **La credencial de Kepler de la Suite en el secreto `kepler-push` de prod** (D12): llaves `KEPLER_COBRO_USUARIO` y `KEPLER_COBRO_CONTRASENA`, agregadas con `kubectl patch` (nunca recrear el secreto: borra llaves que sólo viven ahí) | ⬜ | ⚠️ la sesión no tiene acceso a `md`; lo corre Edgar. Testigo: el nombre de las llaves en el secreto, nunca su valor |
+
+#### Lo medido para R3 (2026-12-12, prod, sólo lectura)
+
+Las 555 cuentas con factura viva de la 01, 06 y 08:
+
+| | 01 | 06 | 08 | Total |
+|---|---:|---:|---:|---:|
+| Cuentas | 301 | 108 | 146 | 555 |
+| Con correo válido | 65 | **9** | **2** | 76 (14 %) |
+| Con teléfono de 10 dígitos | 112 | **11** | 96 | 219 (39 %) |
+| Con código numérico, no `C####` (todas «cliente final») | 166 | 8 | 42 | 216 |
+
+- ⛔ **D4 («correo primero») no alcanza**: 14 % de las cuentas, y en la 06 —el piloto— 9 de 108. Por teléfono,
+  la 06 tiene 11. **La 06 no tiene canal digital**: ni correo ni teléfono. El único papel que llega al 100 % de los
+  clientes es la **factura impresa** que viaja con el pedido (la imprime Kepler, no la Suite). D4 se vuelve a llevar
+  a Edgar (D9).
+- ⛔ **216 de las 554 cuentas tienen un código numérico** (`25025`), no `C####`: el formato de D2 no los cubre, y
+  un número suelto no se puede leer del texto del banco, que trae folios, recibos y cuentas. Hace falta una marca
+  fija delante (D10).
+| CAU.3.3 | C2 | Al nacer la factura de un cliente de crédito (evento del ODS sobre `kdm1`), el correo con la factura, su liga y su referencia, por **bandeja de salida** en la misma transacción (ley 6), con interruptor por sucursal | ⬜ | ensayo con un correo interno; un reenvío no duplica |
+| CAU.3.4 | C3 | En la ficha del cliente: qué se le envió, cuándo y si rebotó | ⬜ | `check:pantalla` |
+
+### R4 — Un pago, varias facturas
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.4.1 | C1 | La regla de reparto como **dato con dueño y vigencia** (ley 5): 1) lo que escogió el cliente en su liga; 2) si no, de la más vieja a la más nueva, la última parcial; 3) lo que sobra, a saldo a favor, sin automatizar (D3) | ⬜ | lo que aplicó la persona en noviembre; la regla 2 hoy coincide sólo en 49 de 270: **se mide cuánto falla antes de encenderla** |
+| CAU.4.2 | C3 | En la liga del cliente: sus facturas abiertas, escoge cuáles paga, y la liga le da la referencia de **ese** pago | ⬜ | prueba con un cliente interno |
+| CAU.4.3 | C2 | El alta con varias facturas (un complemento con varios documentos relacionados) por `DocNew` | ⬜ | ensayo en la 06 fuera de horario; el testigo es Kepler |
+| CAU.4.4 | — | Confirmar con el contador la regla de imputación del pago (el deudor escoge; si no, cuál) | ⬜ | ⚠️ contador |
+
+### R5 — El recordatorio por atraso
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.5.1 | C1 | La política (a cuántos días, cada cuánto, tope de envíos) como dato con dueño | ⬜ | ⚠️ la fija Crédito y Cobranza |
+| CAU.5.2 | C2 | Se dispara en **la primera corrida del día** de `drain_customer_receivables`, que ya recalcula todo (D5): ningún reloj nuevo | ⬜ | prueba negativa: un día sin corrida no envía dos veces al siguiente |
+| CAU.5.3 | C2 | El correo con el mensaje y el PDF que ya existen (`[CXC.47]`) | ⬜ | lo mismo que hoy se envía a mano |
+
+### R6 — El pase automático más allá de telemarketing
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.6.1 | — | Se abre **después de un mes estable** de R1 en la 06 (D6) | ⬜ | ⚠️ firma de Edgar al cumplirse el mes |
+
+---
+
+## 4. Decisiones
+
+| # | Decisión | Firmada |
+|---|---|---|
+| **D1** | Detectar el pago: preguntar al banco por conexión directa y por CLABE o referencia por cliente; mientras, una persona y una hora fija suben la descarga diaria | 2026-12-12 |
+| **D2** | La referencia es `sucursal + código de cliente` (el maestro no está sincronizado entre bases), en el concepto de la transferencia y en la ficha; desde la liga, la referencia queda atada a las facturas escogidas | 2026-12-12 |
+| **D3** | Reparto: lo que diga el cliente → de la más vieja a la más nueva, la última parcial → lo que sobra a saldo a favor, sin automatizar | 2026-12-12 · ✅ **corregida el mismo día** («tus recomendaciones son acertadas»): el punto 2 se medía en 2 de 30 (R1, sombra), así que **sin elección del cliente el pago va a mano**, y la liga de R3 le pide escoger facturas |
+| **D4** | Canal: correo primero; WhatsApp con plantillas cuando se decida ADR-006 | 2026-12-12 |
+| **D5** | El recordatorio por atraso se cuelga de la primera corrida del día de la cartera por evento | 2026-12-12 |
+| **D6** | El pedido pasa solo sólo en telemarketing (como hoy) hasta un mes estable de R1 | 2026-12-12 |
+| **D7** | Piloto: la 06 | 2026-12-12 |
+| **D8** | **El orden cambia**: R3 (la factura con su referencia) va antes de terminar R1, y Crédito y Cobranza pide a los clientes su referencia en cada depósito. Sin referencia, R1 cubre ≈ 1 % | 2026-12-12 |
+| **D9** | Las facturas vivas en la base `00` (anteriores al corte del 1-oct): quién las cobra y dónde se aplica el pago es un pendiente de Crédito y Cobranza, **fuera de CAU** | 2026-12-12 |
+| **D10** | **El canal de R3**, ya que el correo llega al 14 % (6 % en la 06): la referencia **impresa en la factura** de Kepler (llega al 100 %; la cambia quien administra el formato de Kepler) y, donde hay teléfono, WhatsApp cuando se decida ADR-006 | 2026-12-12 |
+| **D11** | **La forma de la referencia**, igual para todos: `MD` + sucursal + código (`MD06C1001`, `MD0825025`); el lector sigue aceptando el `C####` suelto que ya usan algunos | 2026-12-12 |
+| **D12** | **El usuario de Kepler de la Suite es, por ahora, el `07`** (Edgar, 2026-12-12), guardado en el secreto de prod. ⚠️ No reemplaza CAU.1.1: es el usuario de una persona, con permisos de SUPERADMIN, y el Cuadre no distingue lo que escribe la Suite de lo que escribe esa persona | 2026-12-12 |
+
+---
+
+## 5. Riesgos y bloqueos
+
+| Bloqueo | Dueño | Causa | Qué lo destraba |
+|---|---|---|---|
+| Sin usuario propio de Kepler | ⬜ Sistemas | El alta usa el `07` de una persona (D12), SUPERADMIN y con una contraseña muy corta; el protocolo de Kepler la manda **en claro** por la red de la sucursal en cada mensaje, así que guardarla cifrada protege el disco, no la red | CAU.1.1: usuario propio, contraseña larga, permisos mínimos |
+| `DocNew` timbra y no tiene vuelta atrás | dueño de R1 | Un error es un CFDI vivo ante el SAT | interruptor, idempotencia, relectura antes de escribir; la salida es la cancelación de Kepler (`DocCancel`) |
+| El servicio de Kepler de la 08 dejó de escuchar ~2 min tras pruebas (2026-12-11) | dueño de R1 | Sesiones colgadas, causa no probada | nada contra el 1801 en horario hábil |
+| La descarga llega cuando alguien la sube | Tesorería | Archivo manual | CAU.2.2 y CAU.2.3 |
+| No se sabe cuántos clientes tienen correo | dueño de R3 | No medido | CAU.3.1 |
+
+---
+
+## 6. Definición de Terminado
+
+- [ ] 1. Métrica de la cabecera **remedida**, antes/después publicado
+- [ ] 2. Cada capa verificada **o declarada NO MEDIDA** (ADR-056)
+- [ ] 3. Todo endpoint que escribe **ejercido contra base real** con el payload de la pantalla; los escenarios de falla **simulados con su control y a escala real**, y el simulacro con gente **aprobado** (método §A.3b)
+- [ ] 4. Toda compuerta nueva **rota a propósito una vez**, rojo verificado
+- [ ] 5. Todo primitivo genérico en `libs/` compartido **o** deuda con nombre en el tracker
+- [ ] 6. Tracker + `03_LOG_REVISIONES.md` + estado de las fases del roadmap al día
+- [ ] 7. **En prod y ya lo usó la persona que lo va a usar**, o escrito por qué no y qué falta
+- [ ] 8. **Ninguna advertencia abierta**: cada NO MEDIDO o riesgo es un candado o una firma de Edgar, y cada lección apunta a su estructura
+
+---
+
+## 7. Bitácora
+
+| Fecha | Qué pasó | Quién |
+|---|---|---|
+| 2026-12-12 | Pedido de Edgar; análisis del flujo contra lo que existe; medido el HOY; D1–D7 firmadas; ficha escrita | Edgar · Claude |
+| 2026-12-12 | Edgar firma D10, D11 y D12. CAU.3.2 cubre ya los códigos numéricos (`MD` + sucursal + código). Quedan para Edgar: la línea en la factura de Kepler (CAU.3.5) y la credencial en el secreto de prod (CAU.3.6) | Edgar · Claude |
+| 2026-12-12 | Edgar firma D3 corregida, D8 y D9. R3 arranca: CAU.3.1 medido (correo 14 %, teléfono 39 %, la 06 casi sin ninguno; 216 códigos numéricos) y CAU.3.2 (la referencia, 🧪). Quedan D10 (canal) y D11 (forma de la referencia) | Edgar · Claude |
+| 2026-12-12 | Dueños: Edgar y Claude («nosotros somos los dueños, arranca»). R1 arranca: CAU.1.2 (propuesta pura, 🧪) y la sombra retroactiva — 9 de 9 aciertos, ≈ 1 % de cobertura; la regla 2 de D3 no se sostiene (2 de 30); facturas vivas en la `00` | Edgar · Claude |

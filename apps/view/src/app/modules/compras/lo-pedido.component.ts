@@ -54,7 +54,7 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
       <!-- dt-scope: el panel es angosto; la tabla responde a SU ancho, no al de la ventana. -->
       <div class="lp dt-scope">
         <div class="lp-top">
-          <app-metric-strip [items]="cifras()" [instant]="true" density="compact" ariaLabel="Lo pedido, en cifras"></app-metric-strip>
+          <app-metric-strip [contenedor]="false" [items]="cifras()" [instant]="true" density="compact" ariaLabel="Lo pedido, en cifras"></app-metric-strip>
           <app-freshness-pill measures="fetch" [since]="cargadoEn()" />
         </div>
         <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!porAprobar().length && !recientes().length"

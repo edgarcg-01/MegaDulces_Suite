@@ -27,6 +27,7 @@ import type {
   EstadoClienteVigente,
   FichaClienteMaestro,
   ResultadoCambioEstadoCliente,
+  ResumenDeCartera,
 } from '@megadulces/contracts';
 import { RolesGuard } from '@megadulces/platform-core';
 import { RequirePermissions } from '@megadulces/platform-core';
@@ -199,9 +200,25 @@ export class CommercialCustomersController {
     return this.service.findMine();
   }
 
+  @Get('stats/summary')
+  @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_VER)
+  @ApiOperation({
+    summary: 'Resumen de la cartera, contado sobre TODAS las fichas.',
+    description:
+      'Cada cifra viaja con el universo sobre el que se contó. Existe porque la pantalla las ' +
+      'derivaba de una página de 200 filas: publicaba 200 de 2,050 fichas y un crédito de ' +
+      '$20,000 donde la cartera suma $315,000 (medido en prod el 2026-12-12).',
+  })
+  resumenDeCartera(): Promise<ResumenDeCartera> {
+    return this.service.resumenDeCartera();
+  }
+
   @Get('stats/new-daily')
   @RequirePermissions(Permission.COMMERCIAL_CUSTOMERS_VER)
-  @ApiOperation({ summary: 'Altas de clientes por día (ventana) para mini-charts del KPI strip.' })
+  @ApiOperation({
+    summary: 'Altas de clientes por día, una barra por día.',
+    description: 'Los días sin altas vienen en cero: la serie no tiene huecos que finjan ser días contiguos.',
+  })
   newDaily(@Query('days') days?: string) {
     return this.service.newDaily(days ? parseInt(days, 10) || 30 : 30);
   }

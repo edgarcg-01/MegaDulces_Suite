@@ -6,6 +6,8 @@ import { WarehouseLocationsAssignService } from './warehouse-locations-assign.se
 import { WarehouseCartsController } from './warehouse-carts.controller';
 import { WarehouseCartsService } from './warehouse-carts.service';
 import { WarehouseFixturesService } from './warehouse-fixtures.service';
+// `[UB.VN.3]` Baja, bloqueo y alta de una ubicación: el ciclo completo, desde el sistema.
+import { WarehouseLocationsEstadoService } from './warehouse-locations-estado.service';
 // `[ICR.Z0.2]` La revisión del mapa contra el piso (cuenta física del capitán).
 import { WarehouseMapReviewController } from './warehouse-map-review.controller';
 import { WarehouseMapReviewService } from './warehouse-map-review.service';
@@ -20,7 +22,7 @@ import { WarehouseLabelPrintsService } from './warehouse-label-prints.service';
  */
 @Module({
   controllers: [WarehouseLocationsController, WarehouseCartsController, WarehouseLabelPrintsController, WarehouseMapReviewController],
-  providers: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseCartsService, WarehouseFixturesService, WarehouseLabelPrintsService, WarehouseMapReviewService],
-  exports: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseFixturesService],
+  providers: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseCartsService, WarehouseFixturesService, WarehouseLabelPrintsService, WarehouseMapReviewService, WarehouseLocationsEstadoService],
+  exports: [WarehouseLocationsService, WarehouseLocationsBulkService, WarehouseLocationsAssignService, WarehouseFixturesService, WarehouseLocationsEstadoService],
 })
 export class WarehouseLocationsModule {}

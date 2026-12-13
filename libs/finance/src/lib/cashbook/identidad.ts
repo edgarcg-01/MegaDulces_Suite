@@ -127,6 +127,29 @@ export function identidadDeCaos(m: MovimientoCaos): { event_ref: string; event_h
  * Los documentos NO entran en la huella: que el ODS recargue el mismo recibo bajo otro
  * `guiddocument` no cambia el hecho, y meterlos haría que una recarga pareciera un hecho nuevo.
  */
+/**
+ * `[CAH.1.1b]` **El envío semanal al fondo.** La llave es la semana: un envío por semana, y
+ * repetirlo no duplica. El importe entra en la huella para que un envío por otro monto no se
+ * confunda con el mismo (se detiene en vez de pisarse).
+ */
+export function identidadDeEnvioAlFondo(c: { semana: string; centavos: string }): { event_ref: string; event_hash: string } {
+  return {
+    event_ref: `cah:envio:${c.semana}`,
+    event_hash: huella({ semana: c.semana, centavos: c.centavos }),
+  };
+}
+
+/**
+ * `[CAH.1.1c]` **La entrega del ahorro.** La llave es la persona y el día: una persona se da de
+ * baja una vez. Si la entrega se repite el mismo día por otro importe, la huella cambia y el
+ * libro la detiene.
+ */
+export function identidadDeEntregaDeAhorro(c: { empleado: string; fecha: string; centavos: string }): { event_ref: string; event_hash: string } {
+  return {
+    event_ref: `cah:entrega:${c.empleado}:${c.fecha}`,
+    event_hash: huella({ empleado: c.empleado, fecha: c.fecha, centavos: c.centavos }),
+  };
+}
 export function identidadDeSemanaDeAhorro(c: { empleado: string; semana: string; concepto: string; centavos: string }): { event_ref: string; event_hash: string } {
   return {
     event_ref: `cah:${c.empleado}:${c.semana}:${c.concepto}`,

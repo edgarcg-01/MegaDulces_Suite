@@ -101,6 +101,7 @@ export interface MetricStripItem {
   selector: 'app-metric-strip',
   standalone: true,
   imports: [CountUpDirective, SparklineComponent, RingGaugeComponent],
+  host: { '[class.ms-sin-contenedor]': 'sinContenedor()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ms" [class]="'ms--' + mode()" [class.ms--compact]="density() === 'compact'" role="group" [attr.aria-label]="ariaLabel() || null">
@@ -181,6 +182,15 @@ export interface MetricStripItem {
        sangrar). Se lee como si las tres colgaran de la primera. Lo usan 221 pantallas.
        Verificado: a 1280px el layout es identico al byte; a 360px pasa de flex a grid 2x2. */
     :host { display:block; container-type:inline-size; }
+    /* ⛔⛔ [UB.RF.48] ...Y CON ESA LINEA, LA TIRA QUE TOMA SU ANCHO DE SU CONTENIDO MIDE 0 PX. Un
+       contenedor se calcula como si no tuviera hijos: en una fila flex, sin flex ni width propios,
+       la tira colapsa, la @container la cree un telefono y la parte en dos columnas de 0 px con
+       las cifras encimadas. Medido el 2026-12-12 en el encabezado de Pagos del dia: Comprometido
+       y Libre una encima de otra y TOPE DEL DIA una palabra por renglon; el mismo patron estaba en
+       otras 12 tiras. La que vive en una fila lo apaga con [contenedor]="false" y queda como antes
+       del 2026-12-11; la de bloque, en las dos densidades, conserva su rejilla 2x2 de celular. La
+       composicion nunca lo es: la @container no le aplica y solo la clavaba a su min-width. */
+    :host(.ms-sin-contenedor) { container-type:normal; }
 
     /* ── [VP.MS] chip de ESTADO DE MEDICIÓN ──────────────────────────────────────
        Neutrales estructurales a propósito: el color entero queda para el tono. Se
@@ -349,6 +359,17 @@ export class MetricStripComponent implements AfterViewInit {
    * `strip`; los demás modos ignoran la densidad.
    */
   readonly density = input<'normal' | 'compact'>('normal');
+  /**
+   * `[UB.RF.48]` ¿La tira se declara contenedor para su diseño de celular (la `@container` de los
+   * estilos)? Un contenedor se mide como si no tuviera hijos, así que la tira que toma su ancho de
+   * su contenido —en una fila flex, sin `flex` ni `width` propios— colapsa a 0 px y sus cifras se
+   * enciman (medido en Pagos el 2026-12-12). Por omisión sí, en las dos densidades: la tira de
+   * bloque gana su rejilla 2×2 en el celular. La que vive en una fila pasa `false`; si en la fila
+   * se le da ancho propio (`flex: 1 1 20rem`, por ejemplo), puede quedarse en `true`. El modo
+   * `composition` nunca es contenedor: la `@container` no le aplica.
+   */
+  readonly contenedor = input(true);
+  readonly sinContenedor = computed(() => !this.contenedor() || this.mode() === 'composition');
   /**
    * `[PGP.15]` Las cifras aparecen con su valor final, sin contar desde 0. **Aditivo**: el default
    * (`false`) deja el count-up como siempre en las demás pantallas.

@@ -33,11 +33,14 @@ import type {
   DerivarPiezasResult,
   SetInventoryClassBody,
   SetInventoryClassResult,
+  SetLocationEstadoBody,
+  SetLocationEstadoResult,
 } from '@megadulces/contracts';
 import { WarehouseLocationsService } from './warehouse-locations.service';
 import { WarehouseLocationsBulkService } from './warehouse-locations-bulk.service';
 import { WarehouseLocationsAssignService } from './warehouse-locations-assign.service';
 import { WarehouseFixturesService } from './warehouse-fixtures.service';
+import { WarehouseLocationsEstadoService } from './warehouse-locations-estado.service';
 
 /**
  * `[UB.1]` Catálogo de ubicaciones (Fase UB, ADR-090) — pantalla `/almacen/ubicaciones`.
@@ -59,6 +62,7 @@ export class WarehouseLocationsController {
     // ⚠️ Un parámetro más en el constructor de un controlador de Nest: es exactamente lo que tiró la
     // API en prod con el CI en verde (#414). Lo cubre el job `boot-api`, que arranca la aplicación.
     private readonly fixtures: WarehouseFixturesService,
+    private readonly estado: WarehouseLocationsEstadoService,
   ) {}
 
   // Leer el catálogo es parte de acomodar y de gestionar: quien tiene cualquiera de las tres lo lee.
@@ -84,6 +88,17 @@ export class WarehouseLocationsController {
   @ApiOperation({ summary: 'Cambia el tipo para el inventario (venta, bodega, andén, devoluciones, dañado, no vendible, ajeno, en tránsito) de racks enteros o niveles sueltos.' })
   setInventoryClass(@Body() body: SetInventoryClassBody): Promise<SetInventoryClassResult> {
     return this.svc.setInventoryClass(body);
+  }
+
+  // ── `[UB.VN.3]`/`[UB.VN.4]` El ciclo completo: baja, bloqueo y alta de nuevo ─────────────────
+  // Mismo permiso que el tipo (GESTIONAR, ya repartido: sin clave nueva). Hasta hoy la baja sólo
+  // existía dentro de una revisión de mapa, que en prod NUNCA se abrió: por eso cada baja y cada
+  // alta de una ubicación se hacía por SQL contra la base.
+  @Patch('estado')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: 'Da de baja, bloquea o vuelve a dar de alta racks enteros o niveles sueltos. La baja exige motivo, confirmación y que no haya existencia.' })
+  setEstado(@Body() body: SetLocationEstadoBody): Promise<SetLocationEstadoResult> {
+    return this.estado.setEstado(body);
   }
 
   // ── `[UB.2]` Captura masiva. Todo GESTIONAR: es catálogo, no piso. ──────────────────────────

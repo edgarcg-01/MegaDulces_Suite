@@ -68,7 +68,7 @@ const ROTULO: Record<KeplerTipo, string> = { compra: 'Compra', traspaso: 'Traspa
         }
 
         <div class="ke-top">
-          <app-metric-strip [items]="metricas()" ariaLabel="Sucursales que escriben en Kepler" />
+          <app-metric-strip [items]="metricas()" [contenedor]="false" ariaLabel="Sucursales que escriben en Kepler" />
           <div class="ke-acc">
             <app-freshness-pill measures="fetch" [since]="leidoEn()" label="estado leído" />
             <button pButton type="button" class="p-button-sm p-button-text" (click)="cargar()" [disabled]="loading()">

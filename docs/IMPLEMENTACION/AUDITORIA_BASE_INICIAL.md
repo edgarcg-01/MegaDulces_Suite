@@ -1507,9 +1507,26 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   congeladas, y la nómina del 18-dic vuelve a quedar fuera hasta que el script tenga carril para estas tablas
   y el latido se ponga en amarillo con una tabla «sin carril».
 
+### 2026-12-12 (tarde) — cerrado en el carril: R1, R2 y R3 en prod
+
+**Estado: ✅ la réplica sostiene las 21 tablas sola; queda por ver el primer uso real, la nómina del 18-dic.**
+
+- **R1** (`293c049a3`): modo `guid` en `replicate-contpaqi.js`. Una tabla sin llave entera de más de 100,000 filas
+  se compara y recopia por el prefijo de su GUID (≈256 filas por tramo), en lotes de una transacción cada uno.
+- **R2** (`da6d0e2a2`): el modo se abre a todo el ADD. La primera vuelta puso al día las 15 tablas congeladas.
+  ⛔ La lectura del lote va con `JOIN (VALUES …)`, no con `WHERE <expresión> IN (…)`: SQL Server evaluaba la
+  expresión del GUID una vez por cada valor de la lista (640 tramos, 186 s; con el JOIN, 2,400 tramos en 0.5 s).
+- **R3** (mismo commit, D1 firmada): sólo `Impuesto_Traslado_Concepto` y `TempAsocToolAccountingPol` (sin llave
+  entera ni GUID, nada las lee) pueden quedar sin carril. Cualquier otra pone la vuelta del latido en error;
+  probado en negativo (con el modo acotado a nómina marcó las 15).
+- **Miré:** en `contpaqi_ods._sync_status`, cada tabla del ADD dice «al día», con filas del origen igual a filas
+  copiadas, salvo las dos declaradas. `contpaqi_replica_resto` de las 11:49: `ok`, 345 de 347 tablas al día y 2 sin
+  carril. `analytics.v_rep_de_factura` ya trae REP después del 30-oct, hasta el 11-dic, y el desglose de nómina
+  llega al 11-dic.
+
 ## Addendum — `AUD-UI.10`: la tira de cifras de `/comercial/customers` se calcula sobre 200 fichas de 2,050 (2026-12-12)
 
-**Estado: ⬜ abierto. Sin item.** Lo encontró la auditoría de la pantalla entera pedida al construir la C3 de `[ALC.7.2]`.
+**Estado: ✅ CERRADO el 2026-12-12 por `[ALC.7.23]`.** Las cuatro cifras las deriva ahora el servidor en una consulta agregada sobre las 2,050 fichas, sin `limit`, y **cada una viaja con su universo** (`{valor, de}`): el rótulo dice «1,922 de 2,050 activos». El monto de crédito pasa de publicar **$20,000** a **$315,000**, que es el testigo medido en prod antes de escribir el SQL (`2050 | 2050 | 1922 | 182 | 315000.00`) y reproducido por él. La serie de 30 días se arma con `generate_series`, así que ya no saltea los 4 días en cero, y las dos ventanas quedan alineadas: la suma de las barras (125) cuadra con el total del rango (125) — antes el `LEFT JOIN` tiraba 2 de 127 altas en silencio. Si la cuenta falla, la pantalla lo dice en vez de pintar ceros. La prueba que lo sostiene es negativa y verificada: volver a poner `limit(200)` la tumba. **Queda sin mirar la pantalla viva.**
 
 - **Qué pasa:** el componente pide `listCustomers({ pageSize: 9999 })`
   (`comercial-customers.component.ts:1017`) y el servicio topa en `Math.min(200, …)`
@@ -1525,8 +1542,9 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   hoy se publica.
 - **Por qué nadie lo vio:** `check:pantalla` verifica que exista la tira de cifras, no de qué
   universo salen sus números. Es el patrón del libro que decía 248 movimientos y pintaba 100.
-- **Arreglo, sin hacer:** las cifras se derivan en el servidor sobre el universo completo, o la
-  pantalla declara el universo en el rótulo. ⛔ Un monto de dinero no se publica sobre una página.
+- **Arreglo, hecho:** las cifras las deriva el servidor sobre el universo completo **y** la pantalla
+  declara el universo en el rótulo — las dos salidas, no una. ⛔ Un monto de dinero no se publica
+  sobre una página.
 
 ## Addendum — `AUD-UI.11`: ningún botón de `/comercial/customers` consulta su permiso, y la pantalla reparte cuatro llaves (2026-12-12)
 

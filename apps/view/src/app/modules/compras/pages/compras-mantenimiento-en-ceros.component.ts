@@ -44,7 +44,7 @@ const ESPEJO_DETENIDO_SEG = 30 * 60;
         @if (datos(); as d) {
           <p class="ec-titular">{{ n(d.con_cero) }} productos tienen costo o precio en cero en alguna sucursal</p>
           @if (kpis().length) {
-            <app-metric-strip [items]="kpis()" mode="strip" density="compact" ariaLabel="Costo o precio en cero" />
+            <app-metric-strip [contenedor]="false" [items]="kpis()" mode="strip" density="compact" ariaLabel="Costo o precio en cero" />
           }
         }
         <div class="ec-cabeza-der">

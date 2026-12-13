@@ -78,6 +78,12 @@ export const EVENTOS_LIBRO = [
   'cheque_devuelto', 'otro_ingreso', 'faltante', 'sobrante', 'ajuste', 'apertura',
   // [CAH.1.2] La semana de caja de ahorro: derivada del recibo, no capturada (D1).
   'caja_ahorro_semana',
+  // [CAH.1.1b] El envío semanal al fondo: el pasivo se salda contra el banco, y el estado de
+  // cuenta del Santander lo atestigua (D5). Sin esto, FONDO_CAJA_AHORRO crece para siempre.
+  'envio_fondo_ahorro',
+  // [CAH.1.1c] La entrega a quien se da de baja. ⛔ La paga el FONDO, no Mega Dulces: este
+  // asiento registra que la persona dejó de tener saldo, y NO tiene testigo bancario nuestro.
+  'entrega_caja_ahorro',
 ] as const;
 export type EventoLibro = (typeof EVENTOS_LIBRO)[number];
 

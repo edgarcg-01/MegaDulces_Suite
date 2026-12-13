@@ -78,7 +78,7 @@ const ORDENES: OrdenListaPrecios[] = ['articulo', 'linea', 'tipo', 'grupo'];
               @if (soloCambios() && fechaCambios()) { cambiaron de precio el {{ fechaLarga(fechaCambios()!) }} }
             </p>
             @if (kpis().length) {
-              <app-metric-strip [items]="kpis()" mode="strip" density="compact" ariaLabel="Lista de precios" />
+              <app-metric-strip [contenedor]="false" [items]="kpis()" mode="strip" density="compact" ariaLabel="Lista de precios" />
             }
           }
         }

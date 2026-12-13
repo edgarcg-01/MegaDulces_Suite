@@ -20,7 +20,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService, type ResolucionDeRenglon, type SubmitCountDto } from '../inventory-count.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
-import { claseDePeso, factorVerificado, resolverFactorVerificado } from './presentaciones.lectura';
+import { claseDePeso, factorVerificado, olvidarVocabularioDeKepler, resolverFactorVerificado } from './presentaciones.lectura';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -233,9 +233,13 @@ suite('[ICR.Z0.3] presentaciones verificadas al fijar a mano (Postgres real, tra
     expect(await factorVerificado(trx, p, 'PZA')).toEqual({ factor: 1, origen: 'nativa', presentacion_id: null });
     // ⛔ CONTROL: nada se copió a la tabla (se LEE de la vista).
     expect(await presentaciones(p)).toHaveLength(0);
-    // Unidad que el catálogo no conoce → el conteo la guarda sin equivalencia y el supervisor fija 12 por caja.
-    const { folio, item } = await contado(wh, p, [{ quantity: 10, unit: 'BULTO' }]);
-    expect((await fijar(folio, item, 120)).presentacion).toMatchObject({ estado: 'vigente', unidad: 'BULTO', factor: 12 });
+    // Unidad que el catálogo del PRODUCTO no conoce → el conteo la guarda sin equivalencia y el supervisor fija 12 por paquete.
+    // `[ICR.R1.1]` Era «BULTO», que no es un rótulo de Kepler: desde la lista cerrada se rechaza (`unidad-de-la-lista.it.spec.ts`).
+    // PAQ sí es de Kepler —otra ficha lo trae— y este producto no lo tiene: sigue probando lo mismo.
+    await escenario({ c83: 'PAQ', c84: 6 });
+    olvidarVocabularioDeKepler();
+    const { folio, item } = await contado(wh, p, [{ quantity: 10, unit: 'PAQ' }]);
+    expect((await fijar(folio, item, 120)).presentacion).toMatchObject({ estado: 'vigente', unidad: 'PAQ', factor: 12 });
     // Ahora contra Kepler: otro producto con caja 24 resuelta y alguien la fija en 12.
     // (Hoy `submitCount` no consulta la escalera: la caja queda sin equivalencia. Cuando se enchufe
     //  `factorVerificado`, este renglón ya no quedará sin equivalencia y el caso lo dirá abajo.)

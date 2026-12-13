@@ -30,6 +30,10 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            recibieron se quedaron parciales por la CJA (PQ.112.7 corta la causa). Falta el saldo c42 de la
            OC parcial y la existencia y el costo antes/después: foto tomada, comparación el lunes. Con D37
            firmada el mismo día (§6), esa comparación pasa a ser condición de la firma.
+           2026-12-12 (§3g): la comparación, una semana tarde. El vale tiene medido todo lo que le hace
+           a la OC en Kepler —folio, c24, la regla del saldo c42 (50 de 50) y la del cierre—; le falta
+           sólo el ensayo en el Kepler vivo. La orden de entrada reproduce el costo (142 de 142) y los
+           acumulados en 126 de 142; 12 se reinician por periodo, y esa regla falta (frena PQ.112.6).
 ```
 
 ## 1. El pedido, literal
@@ -424,7 +428,9 @@ OC que escribe la Suite nacen en unidad base, **104 de 104** (21 OC), contra 268
 ya existen no se corrigen solas; qué hacer con ellas (saldarlas en Kepler —`X-A-90` sigue sin testigo, anexo K §3c— o
 que la Suite las muestre como recibidas) es una decisión aparte.
 
-**4. El saldo `c42` de la OC parcial: sin regla todavía.** Siete fórmulas contra las 502 OC en R: total − vales vivos
+**4. El saldo `c42` de la OC parcial: sin regla todavía.** ⛔ **Corregido el 2026-12-12 (§3g.1): sí la hay.** Las
+fórmulas con impuestos de este punto tomaron `c15` como subtotal, y es el IEPS (`c14` el IVA; [`ERP_KEPLER.md`](../../ERP_KEPLER.md)
+ya lo decía). El texto se conserva como estaba. Siete fórmulas contra las 502 OC en R: total − vales vivos
 (58), con los cancelados (58), con subtotales (4), pendiente × precio (83), total − lo recibido a precio de la OC (80), lo
 mismo con impuestos (0), total − órdenes de entrada (56). En las **335 OC en R con un solo vale**, lo que bajó el saldo es
 el total del vale en **50**; en una muestra de 8, el descuento le gana al vale entre 1 % y 17 %, por qué **NO MEDIDO**. En F
@@ -443,6 +449,58 @@ propio instrumento —las fechas de la foto contra las de la consulta salían «
 Con eso queda sólo lo que exige el Kepler vivo: qué impide extraer en la pantalla, y el folio en el servidor de verdad.
 Con D37 firmada (§6), (a) deja de ser «sólo para D37»: es lo que permite cumplir su condición —donde no sepamos
 reproducir el costo, la entrada lo declara—, y el 7.7 % sin regla de §3b.4 se vuelve a medir con estas mismas entradas.
+
+## 3g. La comparación, una semana después (2026-12-12) — `[PQ.112.1]`
+
+Contra la foto del 2026-12-05 (§3f.5), en `pg-prod` en sólo lectura, una consulta a la vez (scripts `m8`, `m10` y
+`m17`–`m22` de la sesión, no versionados). Tocaba el lunes 7 y corrió el 12: con una semana encima quedan menos SKUs
+limpios, pero alcanzan.
+
+**1. El saldo de la OC tiene regla** (corrige §3f.4).
+
+- `c24`, el pendiente del renglón, baja **exactamente la cantidad del vale, cruda, en la unidad del vale**: 743 de 749
+  renglones, y en 49 de 50 OC todos sus renglones.
+- El saldo: **`c42 = c16 − Σ (c9 − c24) × c12 × k`**, con **`k = c16 / Σ (c9 × c12)`**. Es lo recibido, a precio de la OC,
+  por el factor de impuestos de **toda** la OC, no el de cada renglón. Un impuesto negativo en el renglón (`c17` IVA,
+  `c18` IEPS) es impuesto incluido en el precio, y `k` lo cubre solo (da 1).
+
+| Prueba | Cuadra | Placebo (los renglones de otra OC) |
+|---|---:|---:|
+| Dinámica: lo que bajó `c42` con cada vale nuevo, 50 OC que estaban abiertas en la foto | **50 de 50** a ±$1 (48 al centavo) | — |
+| … de ellas, con tasas de impuesto distintas entre renglones | 17 de 17 | — |
+| Estática, OC de la Suite en R (00, 06, 08) | **168 de 168** | 1 |
+| Estática, OC capturadas a mano en R | **583 de 609 (95.7 %)** | 0 |
+
+En N la regla es trivial (`c42 = c16`). Las 26 a mano que no cuadran: **NO MEDIDO**. Con el impuesto de cada renglón,
+lo primero que se probó, la dinámica cuadra en 26 de 50: falla justo donde la OC mezcla tasas.
+
+- **Por qué las OC de la Suite en `CJA` quedan con saldos negativos enormes:** quien recibe captura piezas contra un
+  renglón en cajas, `c24` baja en piezas y `c42` las valúa a precio de caja. En la 00/0007472 entraron 240 piezas contra
+  renglones en caja, y el saldo cayó a varias veces el total de la OC. Con `[PQ.112.7]` (OC en unidad base) deja de nacer.
+- ⇒ **El escritor del vale ya tiene medido todo lo que Kepler le hace a la OC:** `c24` menos la cantidad, por renglón y en
+  la unidad de la OC; `c42` por esta regla; y `c43` por la de §3f.2. Sólo le falta el ensayo en el Kepler vivo: qué
+  impide extraer en la pantalla y el folio en el servidor de verdad.
+
+**2. Existencia y costo después de una orden de entrada.** 185 órdenes de entrada nuevas en 00, 06 y 08. De los SKUs que
+tocaron, **142 limpios**: su único movimiento de kardex desde la foto es la orden. Control: **0 de 600** SKUs sin
+movimiento cambiaron.
+
+| Lo que hace la orden | SKUs |
+|---|---:|
+| `kdik.c16` = costo unitario de **la última entrada** (importe a costo ÷ cantidad del kardex; confirma `[PQ.112.9]`) | **142 de 142** |
+| Entradas acumuladas (`kdil.c8`, `kdik.c5`) y su valor (`kdik.c8`) suben la cantidad y el importe de la orden, **crudos** | **126 de 142** |
+| … los acumulados se **reinician** y quedan sólo con lo del periodo nuevo | 12 |
+| … la orden ya estaba contada antes de la foto (`0010482` de la 00, capturada el 9-dic con fecha del 26-nov) | 4 |
+
+- El reinicio: con el primer movimiento de un periodo nuevo, `kdik` deja entradas y salidas (`c5`, `c6`, `c8`, `c9`)
+  sólo con lo del periodo, y cambia también un segundo juego (`c60`, `c61`, `c65`, `c66`). La fecha de la última entrada
+  va en `kdik.c14`/`c15` y en `kdil.c6`. En el 70462 (00) las entradas pasaron de 200 a 80 con una entrada de 80, y el
+  kardex dice existencia previa 0: **después de un reinicio, `c4 + c8 − c9` no es la existencia** (§3b.4 ya sospechaba de
+  «los cortes de periodo de `kdil`»). Qué es el periodo, cuándo se reinicia y a dónde va lo anterior: **NO MEDIDO**. Por
+  qué la `0010482` ya estaba contada: **NO MEDIDO**.
+- ⇒ **El escritor de la orden de entrada (`[PQ.112.6]`) todavía no puede tocar `kdil`/`kdik`.** El costo se reproduce
+  (142 de 142) y los acumulados en 126 de 142; el resto depende de la regla del reinicio. Con D37 firmada («donde no
+  sepamos reproducir el costo, la entrada lo declara»), lo que falta es esa regla, no la del costo.
 
 ## 4. Lo que creíamos y se matiza
 
@@ -753,6 +811,7 @@ sólo lectura no compite con ellos.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-12 | **`[PQ.112.1]` la comparación contra la foto** (§3g; tocaba el 7). El saldo de la OC **sí tiene regla**: lo recibido a precio de la OC por el factor de impuestos de toda la OC (50 de 50 vales, 168 de 168 OC de la Suite en R, placebo 0–1). Corrige §3f.4, que leyó `c15` como subtotal y es el IEPS. El vale queda con todo su efecto sobre la OC medido. La orden de entrada: costo = última entrada en 142 de 142 y acumulados en 126 de 142; 12 se reinician por periodo, con regla NO MEDIDA, y eso frena `[PQ.112.6]` | Claude |
 | 2026-12-05 | **`[PQ.112.1]` lo que faltaba del testigo** (§3f): el folio de vale y orden de entrada sale del mismo contador que la OC (9 de 9, sin huecos, al día); Kepler da por terminada la OC con saldo ≤ 0 y ningún renglón negativo (4,465 de 4,469): explica las 31 cerradas con pendientes y las 274 que no cierran nunca; el 73 % de las OC de la Suite con vale quedaron parciales (205 de 281, contra 7.1 % a mano) por la `CJA`. El saldo `c42` de la parcial sigue sin regla (7 fórmulas, la mejor 17 %): foto de existencia, costo y OC abiertas tomada para compararla el lunes, con sus instrumentos probados con control positivo | Claude |
 | 2026-12-05 | ⛔⛔ **Edgar firma las SIETE decisiones, y el diseño cambia** (§6, una por una, con el análisis de cada una): el **proveedor escribe el vale** y **Recepción la orden de entrada**; *«la existencia la escribimos nosotros en Kepler»*. **D37 sí**, en la misma entrega que el vale (se le marcó que ~1 de cada 13 entradas no sigue ninguna regla de costo medida y lo reafirmó: riesgo asumido y escrito). **D38 sí**: se reabre. **DR1 no se parte**; **DR3** Kepler, midiendo antes quién lee la existencia del Andén; **DR5 en la unidad de la FACTURA** (opción nueva, ni la de la OC ni la base); **DR7** al confirmar la cita; **DR4** la 08 y sus proveedores de más renglones. **DP1 (anexo P): cuenta de proveedor, directo.** Añade la condición de los impuestos: las facturas vienen netas o con IVA desglosado según el proveedor, así que se lee el desglose del XML del CFDI, no el número impreso. **Medido ese día en prod (sólo lectura)** para sostener la discusión: el permiso del Andén **sí** está repartido (10 personas), y aun así el Andén lleva **39 recepciones desde agosto** — 20 de almacenistas entre el 18-sep y el 7-oct, **cero en noviembre**: se usó tres semanas y se apagó, y `[PQ.112.3]` sigue sin contestar. `COMPRAS_AVISO_ENTREGA` está en **CERO roles** con su código ya en producción (regla 20), contra `COMPRAS_COSTO_DECIDIR`, repartida a 10 personas y con 9 decisiones reales en 2 días. ⭐ **Queda por hacer: reescribir el §5**, que describe el plan anterior. Tarjeta: `MegaDulces_PM#138` | Claude |
 | 2026-11-26 | **`[PQ.157]` C3 🧪:** «Costo contra la OC» en el panel de Revisión de facturas (que ahora se llama «Aplicación» y dice el folio de su orden de entrada); decidir en el renglón, con el tope del reclamo y «ya se aceptó antes». Prueba visual en 4 corridas y el proceso entero, 73/73, contra la aplicación real 01/0000872 en Docker. De paso, «No cuadra el importe» en vez del segundo «Por revisar» (AUD-DAT.35) | Claude |

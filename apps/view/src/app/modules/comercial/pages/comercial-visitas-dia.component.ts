@@ -155,7 +155,7 @@ export function routeCode(route: string): string {
         [emptyHint]="emptyHint()" (retry)="load()">
         @if (data(); as d) {
           <div class="vd-kpis">
-            <app-metric-strip [items]="kpis()" ariaLabel="Visitas del día" />
+            <app-metric-strip [items]="kpis()" [contenedor]="false" ariaLabel="Visitas del día" />
             <app-context-help topic="visitas-del-dia" />
           </div>
           @if (sinUbicacionTotal(); as su) {
