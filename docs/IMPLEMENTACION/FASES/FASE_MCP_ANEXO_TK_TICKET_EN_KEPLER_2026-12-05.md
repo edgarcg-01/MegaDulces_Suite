@@ -285,7 +285,7 @@ completa una presentación más barata, para que la cajera o la vendedora decida
 
 | # | Item | Estado |
 |---|---|---|
-| MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); vuelta completa (entrega y liquidación) el 2026-12-12; falta la huella completa y el corte |
+| MCP.40.4.1 | Canario: tope 1 por día en la 01 con la cajera; comparar la huella de cada ticket contra §3 y su corte | 🔨 primer ticket el 2026-12-11 (bitácora); vuelta completa (entrega y liquidación) el 2026-12-12; factura no fiscal, póliza y corte medidos el 2026-12-12; falta el ticket impreso (TK.UI.2), `kdik` y lo que no se replica (0.2) |
 | MCP.40.4.2 | Clave repartida en prod a la cajera (regla 20) | 🔨 repartida para el canario el 2026-12-11; falta decidir si queda fija o se retira (Edgar) |
 | MCP.40.4.3 | La entrega en la guía no se atasca por «Marcar entregado»: `fulfill` y la entrega inmediata, con el candado del pedido, se niegan para un pedido cargado o entregado en una guía; la guía entrega un pedido `fulfilled` que ya tiene su liga; «No se pudo entregar» se niega para uno `fulfilled` | ✅ en prod (#747); mirado el 2026-12-12 con el pedido del canario |
 | MCP.40.4.4 | Pendientes (app del vendedor) sigue listando en «Listos para entregar», con «Marcar entregado», los pedidos que van en una guía o ya se entregaron en ella | ⬜ |
@@ -475,3 +475,15 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
   diferencia sin explicar, y una diferencia de centavos en el conteo con su nota. Medido en sólo lectura: el pedido quedó
   sin CFDI, con un solo ticket y la liga intacta, y ya no hay pedidos `fulfilled` cargados en una guía. Es la primera
   vuelta completa de un pedido cobrado por la Suite: cobro en Kepler, guía, entrega y liquidación.
+- **2026-12-12** — MCP.40.4.1: la factura no fiscal y el corte del canario, medidos en el ODS (sólo lectura). La factura
+  `UD1201-0003801` apunta a su ticket (`c36`–`c39`) y sus 7 renglones a los del ticket (`c19`–`c23`, con `c24` =
+  `c31`); el ticket quedó con `c42` = 0, `c43` = `F` y `kdm2.c24` = 0 en sus 7 renglones, igual que una conversión
+  hecha a mano. Ningún otro documento lo apunta; la global del día, capturada después, no lo tomó (tampoco toma ningún
+  ticket de la caja 4, porque todos se facturan: lo que lo protege es `c24` = 0); la póliza de diario cuadra, con la
+  cuenta de ventas de la ruta. Contra las 30 conversiones a mano del mismo día en la misma caja, la factura de la Suite no
+  cambia ninguna columna que ellas no cambien, y difiere en tres, las tres esperadas: `c24` vacía (a propósito: la marca
+  se queda en el ticket), `c69` igual a la del ticket (se escriben juntos) y el total igual al del ticket (a mano, Kepler
+  recalcula los impuestos y mueve centavos). El corte de la apertura 148 es `UD2301-0000375`: no cuadraba con la suma de
+  sus tickets por una nota de crédito `U-A-25` de la misma tarde, sobre otro ticket («cobro de producto equivocado»), que
+  el corte resta; restándola, cuadra al centavo. La regla «corte = tickets − notas de crédito de la apertura» sale de este
+  solo caso. Testigos de sólo lectura fuera del repo.
