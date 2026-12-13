@@ -2,8 +2,8 @@ import type { Knex } from 'knex';
 import { sqlKeplerPayableId } from '@megadulces/contracts/finance/kepler-payable-key';
 import { VENTANA_CFDI_DIAS, cfdisDeFacturas, type CfdiDeLaFactura, type CfdiDelRenglon, type CfdiRecibido, type FacturaPagadaCancelada, type FacturaParaCfdi } from '@megadulces/contracts/finance/cfdi-factura';
 import { normaDelPago, type NormaDelCfdi } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
+import { SQL_CFDIS_CANDIDATOS } from '@megadulces/contracts/finance/cfdi-lectura';
 import { leerAutorizacionesNorma } from '../shared/norma-fiscal-autorizaciones.sql';
-import { sqlDiaDelCfdi } from '../shared/dia-del-cfdi.sql';
 
 /**
  * `[PGP.108]` **La lectura del CFDI de cada factura de los pagos de un día.** La regla vive en el
@@ -66,21 +66,10 @@ export const SQL_RFC_DE_ACREEDORES = `
 SELECT sucursal, proveedor_code, proveedor_nombre, rfc FROM analytics.v_supplier_rfc WHERE proveedor_code = ANY(?::text[])`;
 
 /**
- * Los CFDI recibidos tipo I, no cancelados, de esos RFC y alrededor de esas fechas. El IVA y el IEPS
- * salen del propio CFDI (`impuestos`), nunca se calculan. Parámetros: `[tenant, rfcs (text[]), desde, hasta]`.
+ * Los CFDI recibidos tipo I, no cancelados, de esos RFC y alrededor de esas fechas. Vive en `contracts` desde
+ * `[CPAG.2]` (Fiscal la usa para los complementos de pago); el texto es el mismo. Parámetros: `[tenant, rfcs, desde, hasta]`.
  */
-export const SQL_CFDIS_CANDIDATOS = `
-SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS emisor_rfc, c.total::float8 AS total,
-       ${sqlDiaDelCfdi('c')} AS fecha,
-       c.metodo_pago, c.forma_pago,
-       c.estatus_sat, c.receptor_uso_cfdi, c.receptor_regimen, c.emisor_regimen,
-       nullif(c.impuestos ->> 'iva_trasladado', '')::float8 AS iva,
-       nullif(c.impuestos ->> 'ieps_trasladado', '')::float8 AS ieps,
-       c.total_retenidos::float8 AS retenido
-  FROM fiscal.cfdis c
- WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I' AND c.estatus_sat <> 'cancelado'
-   AND c.emisor_rfc = ANY(?::text[])
-   AND c.fecha >= ?::date AND c.fecha < (?::date + 1)`;
+export { SQL_CFDIS_CANDIDATOS };
 
 function sumarDias(fecha: string, n: number): string {
   const d = new Date(`${fecha}T12:00:00Z`);

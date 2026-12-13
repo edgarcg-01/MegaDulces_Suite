@@ -2,6 +2,7 @@ import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import type { ComplementosDePago } from '@megadulces/contracts/finance/complemento-de-pago';
 import { ConciliacionService, ConciliacionFilters } from './conciliacion.service';
 import { PolizaCruceService, CruceFilters } from './poliza-cruce.service';
 
@@ -20,6 +21,12 @@ export class ConciliacionController {
   @RequirePermissions(Permission.FISCAL_CONCILIACION_VER)
   @ApiOperation({ summary: 'Resumen: PPD totales, sin REP, con saldo, saldo total.' })
   stats(@Query() q: ConciliacionFilters) { return this.svc.stats(q); }
+
+  /** `[CPAG.3]` Recibidas: el estado real del complemento (pagada y vencida, en plazo, sin pagar, sin liga, con complemento). */
+  @Get('complementos')
+  @RequirePermissions(Permission.FISCAL_CONCILIACION_VER)
+  @ApiOperation({ summary: 'PPD recibidas con el estado real de su complemento de pago, por proveedor (CPAG.2/CPAG.3).' })
+  complementos(@Query() q: ConciliacionFilters): Promise<ComplementosDePago> { return this.svc.complementos(q); }
 
   @Get('ppd-sin-rep')
   @RequirePermissions(Permission.FISCAL_CONCILIACION_VER)

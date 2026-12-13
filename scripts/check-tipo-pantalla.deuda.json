@@ -156,7 +156,6 @@
   "apps/view/src/app/modules/compras/pages/compras-temporadas.component.ts",
   "apps/view/src/app/modules/compras/pages/compras-vencimientos.component.ts",
   "apps/view/src/app/modules/contabilidad/pages/contabilidad-cierre.component.ts",
-  "apps/view/src/app/modules/contabilidad/pages/contabilidad-conciliacion.component.ts",
   "apps/view/src/app/modules/contabilidad/pages/contabilidad-contabilidad.component.ts",
   "apps/view/src/app/modules/contabilidad/pages/contabilidad-contpaqi-puente.component.ts",
   "apps/view/src/app/modules/contabilidad/pages/contabilidad-contpaqi.component.ts",

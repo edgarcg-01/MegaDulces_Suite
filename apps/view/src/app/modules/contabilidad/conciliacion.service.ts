@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import type { ComplementosDePago } from '@megadulces/contracts/finance/complemento-de-pago';
 import { environment } from '../../../environments/environment';
 
 /** FISCAL.5 — cliente de conciliación PUE/PPD↔REP + CFDI↔póliza. /fiscal/conciliacion. */
@@ -38,6 +39,11 @@ export class ConciliacionService {
     if (f.offset != null) p.set('offset', String(f.offset));
     const s = p.toString();
     return s ? `?${s}` : '';
+  }
+
+  /** `[CPAG.3]` Recibidas: el estado real del complemento de cada PPD, por proveedor. Sin rango, el servidor lee 365 días. */
+  complementos(f: ConcFilters = {}): Observable<ComplementosDePago> {
+    return this.http.get<ComplementosDePago>(`${this.base}/complementos${this.qs({ from: f.from, to: f.to, rfc: f.rfc }, 'emisor_rfc')}`);
   }
 
   stats(f: ConcFilters = {}): Observable<ConciliacionStats> { return this.http.get<ConciliacionStats>(`${this.base}/stats${this.qs(f, 'emisor_rfc')}`); }

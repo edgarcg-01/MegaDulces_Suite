@@ -1289,16 +1289,21 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'Vistas',
         entries: [
-          { term: 'PUE/PPD ↔ REP', def: 'Verifica que las facturas a crédito (PPD) tengan su complemento de pago (REP) y sin saldo pendiente.' },
+          { term: 'Complementos de pago', def: 'Recibidas: a qué proveedor hay que pedirle qué complemento de pago (REP) de lo que ya se le pagó. Emitidas: los complementos que nos toca emitir.' },
           { term: 'CFDI ↔ póliza', def: 'Cruza los CFDI descargados contra los gastos registrados en la contabilidad (heurístico).' },
         ],
       },
       {
         heading: 'Complementos de pago (REP)',
         entries: [
-          { term: 'PUE', def: 'Pago en Una Exhibición: se pagó de contado; no requiere REP.' },
-          { term: 'PPD', def: 'Pago en Parcialidades o Diferido: a crédito; cada pago debe documentarse con un REP.' },
-          { term: 'PPD sin REP', def: 'Factura a crédito que aún no tiene su complemento de pago — hay que emitirlo/exigirlo.' },
+          { term: 'PUE', def: 'Pago en Una Exhibición: se pagó de contado; no requiere complemento.' },
+          { term: 'PPD', def: 'Pago en Parcialidades o Diferido: a crédito; cada pago debe documentarse con un complemento de pago (REP).' },
+          { term: 'Complemento vencido', def: 'Recibidas: la factura PPD ya se pagó en Kepler y su complemento no está ni en la descarga del SAT ni en ContPAQi después del día 5 del mes siguiente al PRIMER pago. Es lo que se le pide al proveedor; sin él no se acredita el IVA de lo pagado.' },
+          { term: 'En plazo', def: 'Pagada en Kepler, sin complemento todavía, pero aún no pasa el día 5 del mes siguiente al primer pago: no se pide.' },
+          { term: 'Sin pagar', def: 'Factura PPD que Kepler todavía no paga: no lleva complemento hasta que se pague.' },
+          { term: 'Sin liga a Kepler', def: 'El CFDI no se pudo ligar a un solo documento de Kepler (mismo RFC, total ±$1, fecha ±45 días): no se sabe si se pagó, así que no se pide. Dice por qué: varios documentos posibles, ninguno, o Kepler no tiene el RFC.' },
+          { term: 'Con complemento', def: 'Su complemento está en la descarga del SAT, en ContPAQi o en las dos; se dice de cuál. Uno cancelado no cuenta.' },
+          { term: 'Emitidas: PPD sin REP', def: 'Factura nuestra a crédito sin ningún complemento a 40 días de emitida, pagada o no (regla anterior; cambia con la fase de cobranza).' },
           { term: 'Saldo insoluto', def: 'Parte de una factura PPD que todavía no se ha pagado (total − pagado).' },
         ],
       },

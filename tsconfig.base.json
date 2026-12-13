@@ -76,6 +76,10 @@
       "@megadulces/contracts/finance/aviso-de-pago": ["libs/contracts/src/finance/aviso-de-pago.contract.ts"],
       // [PGP.108] La factura del pago con su CFDI (PUE/PPD): la leen la API y la pantalla de Pagos.
       "@megadulces/contracts/finance/cfdi-factura": ["libs/contracts/src/finance/cfdi-factura.contract.ts"],
+      // [CPAG.2] Las lecturas de fiscal.cfdis que comparten Finanzas y Fiscal (el día del CFDI y sus candidatos).
+      "@megadulces/contracts/finance/cfdi-lectura": ["libs/contracts/src/finance/cfdi-lectura.contract.ts"],
+      // [CPAG.2] El complemento de pago de cada PPD recibida: la leen la API (Fiscal) y la pantalla de Conciliación.
+      "@megadulces/contracts/finance/complemento-de-pago": ["libs/contracts/src/finance/complemento-de-pago.contract.ts"],
       // [PGP.223] La norma fiscal del CFDI (qué factura sirve para pagar, comprar, gastar o vender): API y pantallas.
       "@megadulces/contracts/finance/norma-fiscal-cfdi": ["libs/contracts/src/finance/norma-fiscal-cfdi.contract.ts"],
       // [PGP.109] Cuándo se genera la póliza de egreso (PUE al pagar, PPD con el REP).
