@@ -9,6 +9,10 @@
 ---
 
 ## [Unreleased]
+### Changed — Mesa de Servicio › Presupuestos y Requerimientos: también levantan Logística y los puestos de mando (MSP.6 · MSP.7 · 2026-12-11 · en prod)
+- Los jefes de área (jefaturas, la gerencia Administrativa y Financiera, coordinaciones y supervisiones) y el Auxiliar Administrativo de Logística ya pueden pedir gastos en el área; antes se los rechazaba con «Esta área sólo recibe solicitudes de: …». Con los puestos de mando, las cuentas que levantan pasan de 20 a 41.
+- Dirección y los puestos sin nivel en el organigrama siguen fuera, a propósito.
+- Internal: migraciones `20261204133244` (batch 1347) y `20261210114733` (batch 1417), sólo `UPDATE` de `requester_positions`; sin código. Primera solicitud de un puesto de mando: 2026-12-12.
 ### Fixed — Almacén › Autoabasto y Compras: el pedido de sucursal ya no rebota cuando se cancela su molde en Kepler (PQ.134 · 2026-12-12 · en código, sin soltar)
 - La Suite escribe el pedido de sucursal (`U-D-40`) copiando un pedido real de Kepler. El de Morelia Abastos estaba cancelado y vacío: desde el 24-nov rebotaron 180 pedidos con «no tiene renglones de los que copiar», que no decía por qué, y ninguno llegó nunca a Kepler.
 - Antes de escribir, el molde se revisa: si no existe, está cancelado o no tiene renglones, se copia el pedido sano más reciente de ese servidor (abierto, `AUTORIZADO`, dirigido a otra sucursal y no a una ruta, sin responsables, con renglones y no escrito por la Suite). Si no hay ninguno, el aviso dice qué pasó y qué hay que cambiar.
