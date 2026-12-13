@@ -198,6 +198,7 @@ contra piezas, así que «hecho» puede estar subcontado.
 | 2026-11-22 | **El PM recorrió el carril entero a mano**, con un faltante deliberado, y lo cerró con un `U-D-90`. **§8**. Confirma `c10`, `c24` y `limpiar`; **corrige** dos cifras propias (`c28` **no** sigue al encabezado: guarda el estado de nacimiento, 81,482 renglones lo prueban; `c51` está en la **presentación**, no en unidad base) y **cierra D1** con evidencia: 0 de 4,182 pedidos de sucursal nacen `CREADO`, el estado es del carril de telemarketing y el menú del pedido de sucursal no tiene paso de autorización. Destapa dos cosas nuevas: el faltante **en tránsito** no lo ve nadie (35 embarques de 90 días llevan más de 11 días sin recepción) y Kepler **ya tiene una columna «Cant. Sug»** vacía donde cabría el sugerido de Autoabasto |
 | 2026-12-13 | **Anexo T.5 (§10), pedido del dev en turno: la recepción del traspaso desde la Suite.** Ficha GRANDE (escribe en Kepler, en dos servidores), C0 medido en sólo lectura y cómo guarda Kepler una recepción: dos escrituras en dos servidores, y la segunda —el descuento en el embarque del origen— falla sin reintento (125 embarques de 90 días recibidos con el origen sin descontar). Decisiones DT9–DT16, items PQ.187–PQ.192. Sin código hasta el «sí» de Edgar |
 | 2026-12-13 | **Edgar valida DT9–DT16** en su tarjeta, tras discutirlas en persona con el dev en turno. Equipo: celular, tableta o PC; se recibe rastrillando caja por caja contra el código de barras, que es el modo de escaneo que el Andén ya tiene (ADR-044). Sigue PQ.187, que necesita una copia de Kepler |
+| 2026-12-13 | **No hay copia de Kepler** (dev en turno): la Suite avanza hasta que Edgar sólo pone la clave y corre el primer canario. **§10.7**. El testigo de la alta pasa a ser la captura de red de una recepción real; el descuento en el origen, la bandeja y su interruptor (apagado en la 07) quedan en código y probados, con su GRANT y su ensayo con ROLLBACK para la 08. Se mide la regla R/F y la unidad del pendiente sobre las recepciones parciales reales, y se destapan dos cosas para PQ.190: el escaneo suma 1 por lectura contra un esperado en unidad base, y el vale del Andén nunca ha cerrado un traspaso |
 
 ---
 
@@ -635,11 +636,11 @@ rastrillando caja por caja contra el código de barras. Falta saber cuántas per
 
 | Item | Capa | Qué | Árbitro / prueba |
 |---|---|---|---|
-| **PQ.187** | C0 | **Testigo del alta de la recepción**: qué manda la pantalla a `k_opeIns`, qué escribe el servidor dentro de esa llamada (`kdm1`, `kdm2`, `kdij`, `kdil`/`kdik`, `sqliov`) y qué escribe el cliente después (renglones en el destino; pendiente y estado en el origen). Prerrequisito: **una copia de Kepler donde probar**; si no existe, conseguirla es lo primero | Reproducir en la copia el testigo `07/1/0000484` y que salga igual columna por columna, incluidas las 37 que cambian contra su embarque |
+| **PQ.187** | C0 | **Testigo del alta de la recepción**: qué manda la pantalla a `k_opeIns`, qué escribe el servidor dentro de esa llamada (`kdm1`, `kdm2`, `kdij`, `kdil`/`kdik`, `sqliov`) y qué escribe el cliente después (renglones en el destino; pendiente y estado en el origen). ~~Prerrequisito: una copia de Kepler~~ No hay copia (§10.7): el testigo es la **captura de red de una recepción real** hecha en la pantalla de Kepler | Lo que manda `k_opeIns`, campo por campo, desde la captura; el armador de la Suite reproduce ese mensaje byte por byte con el mismo embarque; y el canario (§10.7) sale igual, columna por columna, que una recepción de la pantalla (las 37 que cambian contra su embarque) |
 | **PQ.188** | C1–C2 | **Recibir completo**: cerrar un vale de traspaso escribe el `U-A-50` en el destino, detrás de un interruptor por sucursal con tope, con llave de idempotencia (embarque + vale) | Contra base real, con el rol de la app: repetir no duplica; interruptor apagado no escribe; `VIENE_DOCS_SQL` y `v_traspasos_ciclo` lo ven sin cambiarlas |
-| **PQ.189** | C1–C2 | **Recibir con faltante y descontar en el origen** (DT12, DT15): pendiente por renglón y estado del embarque en el origen, por la bandeja, con reintento y lista de atorados | Cuadre de tres: embarcado = recibido + pendiente, por renglón · kardex E del destino = S del origen − pendiente · el pendiente aparece en «Saldar documento» de Kepler. Origen caído en la copia → la recepción queda y el descuento sale al volver |
+| **PQ.189** | C1–C2 | **Recibir con faltante y descontar en el origen** (DT12, DT15): pendiente por renglón y estado del embarque en el origen, por la bandeja, con reintento y lista de atorados | Cuadre de tres: embarcado = recibido + pendiente, por renglón · kardex E del destino = S del origen − pendiente · el pendiente aparece en «Saldar documento» de Kepler. Conexión al origen cortada en la prueba de la pasada → la recepción queda y el descuento sale al volver. **🔨 en código (§10.7)** |
 | **PQ.190** | C3 | **La pantalla**: el vale de traspaso del Andén en su modo de escaneo (ADR-044): rastrillar caja por caja contra el código de barras sin ver lo embarcado (DT11), diferencias al terminar y el freno de DT13; primero lo que espera recibirse. En celular, tableta y PC. Cinco preguntas por escrito | `check:pantalla`; prueba visual en los tres perfiles, con el lector de quien recibe |
-| **PQ.191** | C4 | **Piloto 08→07 y una sucursal a la vez** (DT14): ensayo en la copia, simulacro con quien recibe en Madero, encender el interruptor de la 07 y medir una semana contra la pantalla de Kepler | Recepciones de la 07 hechas desde la Suite sobre el total; embarques recibidos sin descontar en el origen = 0 |
+| **PQ.191** | C4 | **Piloto 08→07 y una sucursal a la vez** (DT14): ~~ensayo en la copia~~ el ensayo del descuento con ROLLBACK en la 08 y el canario de la alta con tope 1 (§10.7), simulacro con quien recibe en Madero, encender el interruptor de la 07 y medir una semana contra la pantalla de Kepler | Recepciones de la 07 hechas desde la Suite sobre el total; embarques recibidos sin descontar en el origen = 0 |
 | **PQ.192** | C0 | **Los 125 embarques recibidos sin descontar** (DT16): la lista por pareja de sucursales, a los almacenes | Cada uno saldado en Kepler o explicado; la Suite no escribe nada |
 
 ### 10.6 Lo NO medido
@@ -648,10 +649,65 @@ rastrillando caja por caja contra el código de barras. Falta saber cuántas per
   los mueve otra pieza (PQ.187).
 - Si los 125 de §10.1 son fallas del paso al origen o capturas hechas de otra forma: el ODS no guarda el
   aviso de la pantalla.
-- Qué columna de `kdm2` del embarque guarda el pendiente por renglón: el programa de la pantalla apunta a
-  `c24`; se confirma en PQ.187.
-- Si existe una copia de Kepler para probar (prerrequisito de PQ.187).
+- ~~Qué columna de `kdm2` del embarque guarda el pendiente por renglón~~ **Medido el 2026-12-13 (§10.7):**
+  `c24`, en unidad base, y en Kepler es `double precision`.
+- ~~Si existe una copia de Kepler para probar~~ **No existe** (dev en turno, 2026-12-13): ver §10.7.
 - Cuántas personas reciben en cada sucursal.
-- Si el código de barras de cada caja se traduce bien a la unidad del renglón del embarque: el Andén
-  resuelve el código por `catalog.product_barcodes` (por unidad) y el `U-D-41` trae su propia unidad y
-  factor (ley 2). Se mide contra embarques reales antes de PQ.190.
+- ~~Si el código de barras de cada caja se traduce bien a la unidad del renglón~~ **Medido el 2026-12-13:** no
+  se traduce. El escaneo del Andén suma 1 por lectura (o lo que mande la pantalla) y el renglón espera unidad
+  base (`c9`): una caja de 24 contaría 1 contra 24. PQ.190 tiene que sumar el factor de la presentación del
+  código leído (`KDII_CASILLAS_POR_PRESENTACION`, VAC.COD.1). Sigue sin medir cuántos códigos de caja del
+  catálogo caen en una presentación conocida.
+- El Kepler REAL de la 08 con el descuento: tipos, permisos y `rowCount` sólo los dice el ensayo de §10.7.
+
+### 10.7 Sin copia: hasta dónde llega la Suite y qué hace Edgar (2026-12-13)
+
+No hay copia de Kepler. Lo que se puede probar sin escribir en Kepler se construye y se prueba en el CI; lo que
+no, se deja listo para que Edgar sólo ponga la clave y corra el primer canario, como en PQ.134.
+
+**Lo medido (ODS de `pg-prod`, sólo lectura, antes del código):**
+
+- **El pendiente baja en unidad base.** En los 10 embarques TI que Kepler dejó en `R` (recibidos a medias),
+  203 de 203 renglones cumplen `c9 − c24` = lo que recibieron sus `U-A-50` en `c9`, incluidos los 121 con
+  factor ≠ 1 y los 4 recibidos a medias.
+- **La regla del estado.** Los 10 `R` tienen `c42 = 1` y conservan algún renglón con pendiente; los 4,465 `F`
+  tienen `c42 = 0`. En los `N`, `c42` trae otro valor (un importe): el descuento lo pisa con 1 o 0, como la
+  pantalla. La Suite marca `R` si algún renglón del embarque conserva pendiente después del descuento; la
+  pantalla usa además «hay más renglones que en la recepción» (`npar_ori > N`), que en los 10 `R` da lo mismo.
+- **Recibir de más existe en Kepler:** 5 renglones de embarques `F` quedaron con pendiente negativo. DT13 lo
+  frena en la Suite.
+- **Los tipos** (de la réplica): `kdm2.c24` y `c9` son `double precision`; `kdm1.c42`, `c4`, `c5` y `kdm2.c7`,
+  numeric; `c6` y `c43`, texto.
+- **El vale del Andén nunca ha cerrado un traspaso:** 1 abierto desde el 2-dic y 0 cerrados; de compra, 10
+  cerrados en total, el último el 7-oct.
+
+**Lo que ya está en código y probado (sin escribir en Kepler, nadie lo llama todavía):**
+
+| Pieza | Dónde | Prueba |
+|---|---|---|
+| El descuento en el origen, en dos tiempos. **Antes de la alta, la foto** (sólo lectura): el pendiente vivo de cada renglón, con DT13 comprobado ahí, antes de escribir nada en el destino. **Después, el descuento contra la foto**: bloquea renglones y luego encabezado (el orden de la pantalla de Kepler, con tope de espera de 5 s), exige `N`/`R` y que su `c10` sea el TI del destino (`md.pv_suc_ip`, como PQ.134), escribe cada `c24` y el estado; no hace COMMIT. **Repetirlo no descuenta dos veces**: si el pendiente ya es foto − recibido, contesta «ya aplicado» sin escribir | `libs/commercial/.../kepler-descuento-embarque.ts` | 43 pruebas, 5 mutantes muertos (entre ellos, descontar contra lo vivo en vez de la foto) |
+| La bandeja: un renglón por vale cerrado con lo recibido por renglón del embarque en unidad base, el sobrante aparte (DT13), la foto, la llave del embarque única y el orden en CHECK (sin foto no hay recepción, sin recepción no hay descuento); el interruptor `recepcion_traspaso` apagado en la 07 con tope 1 | migración `pq189_recepcion_traspaso_bandeja_e_interruptor` | `up()` real dos veces, `down()`, 12 negativas cada una por su restricción, RLS y sin DELETE para la app |
+| Las reglas de la pasada: repartir lo recibido por clave entre los renglones (el vale no guarda el `c7`), no encolar si nada va a Kepler, qué toma, qué paso sigue (foto, alta, descuento; una fila en duda **busca su `U-A-50` antes de repetir la alta**) y qué estado deja cada paso, con intentos propios para cada escritura | `libs/commercial/.../recepcion-traspaso-kepler.pasada.ts` | 29 pruebas, 4 mutantes muertos |
+| El GRANT del descuento en la 08 y el ensayo con ROLLBACK: foto, descuento y el descuento **repetido**, que tiene que dar «ya aplicado» sin UPDATE | `ops/prod/kepler-grants/pq189_descuento_embarque.sql`, `ops/prod/ensayo-descuento-embarque-kepler/` | contra un Postgres con los tipos de Kepler, con ese GRANT y ese paquete: 15 de 15 |
+
+**Lo que falta de la Suite, en orden:**
+
+1. **Escaneo con factor** (PQ.190, C1): cada lectura suma el factor de la presentación del código.
+2. **Encolar al cerrar el vale** (C2): en la misma transacción del cierre, si el interruptor de la sucursal que
+   recibe está encendido y algo de lo recibido va a Kepler (`seEncola`). Lo que Kepler ya recibió desde la pantalla lo
+   frena la foto (DT13), antes de escribir en el destino.
+3. **La pasada del worker** (C2): reclamar, tomar la foto, escribir y guardar con las reglas ya probadas; buscar la
+   `U-A-50` de la Suite en el destino antes de repetir una alta en duda; y la conexión al origen cortada como prueba.
+4. **La alta `U-A-50`** (PQ.188), **con la captura**: el comando `sp` en el cliente de CC.40, el armador del
+   formulario de `k_opeIns` desde el embarque, comparado byte por byte contra lo capturado.
+5. **La pantalla** (PQ.190, C3): el vale a ciegas en los tres perfiles.
+
+**Lo de Francisco:** capturar una recepción real hecha en la pantalla de Kepler desde su equipo (la próxima
+08→07). La captura lleva la contraseña de Kepler en claro: se decodifica fuera del repo, se tacha y se borra.
+
+**Lo de Edgar, y nada más:**
+
+1. La clave: el usuario de Kepler con que la Suite recibe en la 07 (va al secreto, nunca al repo).
+2. `pq189_descuento_embarque.sql` en la 08 y el ensayo del descuento con ROLLBACK (`ops/prod/ensayo-descuento-embarque-kepler/README.md`).
+3. Encender `recepcion_traspaso` en la 07 con tope 1 y correr el primer canario: un embarque 08→07 recibido desde
+   la Suite, comparado contra una recepción de la pantalla.
