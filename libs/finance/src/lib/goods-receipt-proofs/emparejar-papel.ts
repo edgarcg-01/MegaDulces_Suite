@@ -110,6 +110,8 @@ export interface LecturaPapel {
 export interface CandidataEntrada {
   proveedor_nombre?: string | null;
   proveedor_rfc?: string | null;
+  /** `[RE.101.2]` El RFC con que ContPAQi tiene al proveedor. Sólo SUMA: si coincide con el papel, es el proveedor. */
+  proveedor_rfc_contpaqi?: string | null;
   receipt_date?: string | Date | null;
   monto?: number | string | null;
   deposits?: number | string | null;
@@ -141,8 +143,10 @@ const diaUtc = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.sl
 export function desempate(c: CandidataEntrada, l: LecturaPapel, rfcPropio?: string | null): Desempate {
   const rfcPapel = rfcBienFormado(l.rfc) && !esRfcPropio(l.rfc, rfcPropio) ? rfcComparable(l.rfc) : null;
   const rfcK = rfcBienFormado(c.proveedor_rfc) ? rfcComparable(c.proveedor_rfc) : null;
+  const rfcC = rfcBienFormado(c.proveedor_rfc_contpaqi) ? rfcComparable(c.proveedor_rfc_contpaqi) : null;
   let proveedor_ok: boolean | null = null;
-  if (rfcPapel && rfcK) proveedor_ok = rfcPapel === rfcK;
+  if (rfcPapel && rfcC && rfcPapel === rfcC) proveedor_ok = true;
+  else if (rfcPapel && rfcK) proveedor_ok = rfcPapel === rfcK;
   else {
     // El nombre sólo SUMA: el papel trae la razón social y Kepler el nombre comercial (GEORGINA
     // CUELLAR MARTÍNEZ ↔ EL FAROLITO). Un nombre distinto no prueba otro proveedor.
