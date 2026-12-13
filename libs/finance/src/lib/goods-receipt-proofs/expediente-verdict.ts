@@ -147,6 +147,24 @@ export interface LlavesLiga {
    * papel suelto) no se pasa y el UUID liga como antes.
    */
   nombreKepler?: string | null;
+  /**
+   * `[RE.101.2]` RFC del proveedor según ContPAQi (`analytics.v_supplier_rfc`, sólo cuando lo resolvió
+   * por nombre). Se SUMA al de Kepler, no lo reemplaza: medido en prod el 2026-12-13, en 124 facturas
+   * Kepler y ContPAQi traen RFC distintos y en algunas el bueno es el de Kepler (ContPAQi da de alta
+   * con el RFC viejo). Sumar no cambió ni perdió el CFDI de ninguna entrada.
+   */
+  rfcContpaqi?: string | null;
+}
+
+/** Los RFC con que el proveedor de la entrada puede firmar su CFDI: el leído, el de Kepler y el de ContPAQi. */
+export function rfcsDeLaEntrada(k: Pick<LlavesLiga, 'rfcLeido' | 'rfcKepler' | 'rfcContpaqi'>): string[] {
+  const out: string[] = [];
+  for (const r of [k.rfcLeido, k.rfcKepler, k.rfcContpaqi]) {
+    if (!rfcBienFormado(r)) continue;
+    const c = rfcComparable(r)!;
+    if (!out.includes(c)) out.push(c);
+  }
+  return out;
 }
 
 export interface ResultadoLiga {
@@ -175,8 +193,8 @@ export function ligarCfdi(k: LlavesLiga, candidatos: CfdiCandidato[]): Resultado
     if (a) return { cfdi: a, liga: { metodo: 'asignado', exacta: true, candidatos: 1 }, ambiguos: 0 };
   }
 
-  const rfcs = [k.rfcLeido, k.rfcKepler].filter((r) => rfcBienFormado(r)).map((r) => rfcComparable(r));
-  const deRfc = (c: CfdiCandidato) => rfcs.includes(rfcComparable(c.emisor_rfc));
+  const rfcs = rfcsDeLaEntrada(k);
+  const deRfc = (c: CfdiCandidato) => { const r = rfcComparable(c.emisor_rfc); return !!r && rfcs.includes(r); };
 
   if (k.uuidLeido) {
     const u = k.uuidLeido.toUpperCase();
@@ -297,7 +315,7 @@ export function candidatosPosibles(
   const agregar = (lista: CfdiCandidato[] | undefined, pasa: (c: CfdiCandidato) => boolean = () => true) => {
     if (lista) for (const c of lista) if (esSuyo(c) && pasa(c)) out.add(c);
   };
-  for (const r of [k.rfcLeido, k.rfcKepler]) if (rfcBienFormado(r)) agregar(indice.porRfc.get(rfcComparable(r)!));
+  for (const r of rfcsDeLaEntrada(k)) agregar(indice.porRfc.get(r));
   const folio = folioNumero(k.folioLeido);
   if (folio) agregar(indice.porFolio.get(folio));
   for (const t of [k.totalLeido, k.montoEntrada]) {
@@ -328,9 +346,11 @@ export function promoverRfcImporte(liga: ExpedienteLiga | null, entradasMismoImp
  */
 export function proveedorEnContpaqi(
   nombre: string | null, rfcKepler: string | null, candidatos: Pick<CfdiCandidato, 'emisor_rfc' | 'emisor_nombre'>[],
+  rfcContpaqi: string | null = null,
 ): boolean {
-  const rfc = rfcBienFormado(rfcKepler) ? rfcComparable(rfcKepler) : null;
-  if (rfc && candidatos.some((c) => rfcComparable(c.emisor_rfc) === rfc)) return true;
+  // `[RE.101.2]` Por el RFC de Kepler o por el de ContPAQi: cualquiera de los dos prueba que factura.
+  const rfcs = rfcsDeLaEntrada({ rfcLeido: null, rfcKepler, rfcContpaqi });
+  if (rfcs.length && candidatos.some((c) => { const r = rfcComparable(c.emisor_rfc); return !!r && rfcs.includes(r); })) return true;
   // `[RE.35.5]` Se compara contra los NOMBRES DISTINTOS, no contra cada CFDI: en la ventana hay ~4 mil
   // CFDI pero unos cientos de emisores (medido: 1.1 s → la décima parte en 447 entradas).
   const nombres = new Set<string>();

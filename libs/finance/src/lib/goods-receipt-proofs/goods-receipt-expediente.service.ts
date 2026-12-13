@@ -404,6 +404,8 @@ export class GoodsReceiptExpedienteService {
      * fuera de su ventana. Medido: 456 ms del paso, la misma pregunta repetida por cada factura.
      */
     const memoContpaqi = new Map<string, boolean>();
+    // `[RE.101.2]` La tercera llave: el RFC de ContPAQi del proveedor (sólo se lee si hay facturas que ligar).
+    const rfcCtp = facturas.length ? await this.rfcsContpaqi(trx, facturas.map((p) => p.e)) : new Map<string, string>();
     // `[RE.50]` `ligarCfdi` recibe sólo los candidatos que alguna llave puede elegir (ver
     // `candidatosPosibles`): mismo resultado que con la ventana entera, sin recorrerla en cada filtro.
     const indice = indexarCandidatos(vistos);
@@ -421,6 +423,7 @@ export class GoodsReceiptExpedienteService {
         const d = diaDeCfdi.get(c);
         return (d !== undefined && !Number.isNaN(d0) && d >= d0 - VENTANA_BUSQUEDA && d <= d0 + VENTANA_BUSQUEDA) || deFuera.has(c);
       };
+      const rfcContpaqi = rfcCtp.get(llave(p.e.sucursal, (p.e.proveedor_code ?? '').trim())) ?? null;
       const llaves = {
         uuidLeido: p.lectura?.uuid ?? null, folioLeido: p.lectura?.folio ?? null, rfcLeido: p.lectura?.rfc ?? null,
         totalLeido: p.lectura?.total ?? null, fechaLeida: p.lectura?.fecha ?? null,
@@ -428,14 +431,15 @@ export class GoodsReceiptExpedienteService {
         asignadoId: asig,
         // `[RE.58]` Con la entrada a la mano, un UUID leído sólo liga a un emisor coherente con ella.
         nombreKepler: p.e.proveedor_nombre ?? null,
+        rfcContpaqi,
       };
       const r = ligarCfdi(llaves, candidatosPosibles(llaves, suyos, indice, esSuyo, [...cerca]));
       // Sin CFDI: ¿el proveedor factura en ContPAQi? Si no, su papel se revisa como remisión.
       let enContpaqi: boolean | undefined;
       if (!r.cfdi) {
-        const clave = extra.length ? null : `${p.e.proveedor_nombre ?? ''}\u0000${p.e.proveedor_rfc ?? ''}\u0000${diaDe(p.pivote)}`;
+        const clave = extra.length ? null : `${p.e.proveedor_nombre ?? ''}\u0000${p.e.proveedor_rfc ?? ''}\u0000${rfcContpaqi ?? ''}\u0000${diaDe(p.pivote)}`;
         const hit = clave === null ? undefined : memoContpaqi.get(clave);
-        enContpaqi = hit ?? proveedorEnContpaqi(p.e.proveedor_nombre ?? null, p.e.proveedor_rfc ?? null, suyos);
+        enContpaqi = hit ?? proveedorEnContpaqi(p.e.proveedor_nombre ?? null, p.e.proveedor_rfc ?? null, suyos, rfcContpaqi);
         if (clave !== null && hit === undefined) memoContpaqi.set(clave, enContpaqi);
       }
       ligas.set(p.k, { ...r, enContpaqi });
@@ -677,7 +681,7 @@ export class GoodsReceiptExpedienteService {
           .leftJoin(dep, (j) => { j.on('c.sucursal', 'd.sucursal').andOn('c.folio', 'd.folio'); })
           .where('c.tenant_id', tenantId).whereNull('c.dup_of_folio').where('c.monto', '>', 0)
           .whereRaw('abs(c.monto - ?) < ?', [totalObj, TOLERANCIA_ABS])
-          .select('c.sucursal', 'c.folio', 'c.proveedor_nombre', 'c.proveedor_rfc', 'c.oc_folio',
+          .select('c.sucursal', 'c.folio', 'c.proveedor_code', 'c.proveedor_nombre', 'c.proveedor_rfc', 'c.oc_folio',
             trx.raw(`to_char(c.receipt_date, 'YYYY-MM-DD') AS receipt_date`), trx.raw('c.monto::float8 AS monto'),
             trx.raw('COALESCE(d.n, 0)::int AS deposits'))
           .limit(50);
@@ -687,13 +691,17 @@ export class GoodsReceiptExpedienteService {
         if (fechaObj) q.whereBetween('c.receipt_date', [sumarDias(fechaObj, -15), sumarDias(fechaObj, VENTANA_BUSQUEDA)]);
         else q.whereRaw(`c.receipt_date >= current_date - 120`);
         if (visibles) { if (visibles.length) q.whereIn('c.sucursal', visibles); else q.whereRaw('false'); }
-        const filas = (await q) as EntradaParaIdentificar[];
+        const filas = (await q) as (EntradaParaIdentificar & { proveedor_code?: string | null })[];
         const rfcCmp = rfcBienFormado(rfcObj) ? rfcComparable(rfcObj) : null;
+        // `[RE.101.2]` El RFC de ContPAQi sólo SUMA: si coincide, es el proveedor; si no, decide el de Kepler, como antes.
+        const rfcCtp = rfcCmp ? await this.rfcsContpaqi(trx, filas) : new Map<string, string>();
         candidatas = filas
-          .map((e) => {
+          .map(({ proveedor_code, ...e }) => {
             const monto = Number(e.monto);
             const diferencia = Math.round((totalObj - monto) * 100) / 100;
-            const rfcEq = rfcCmp && rfcBienFormado(e.proveedor_rfc) ? rfcComparable(e.proveedor_rfc) === rfcCmp : null;
+            const ctp = rfcCtp.get(llave(e.sucursal, (proveedor_code ?? '').trim()));
+            const rfcEq = rfcCmp && ctp && rfcComparable(ctp) === rfcCmp ? true
+              : rfcCmp && rfcBienFormado(e.proveedor_rfc) ? rfcComparable(e.proveedor_rfc) === rfcCmp : null;
             const nom = parecidoNombre(nombreObj, e.proveedor_nombre);
             // El RFC de Kepler falta o está mal en ~60%: el nombre también confirma. Sólo se descarta
             // cuando las dos señales dicen que es OTRO proveedor.
@@ -718,25 +726,27 @@ export class GoodsReceiptExpedienteService {
       const nucleo = folioNucleo(folio);
       if (!candidatas.length && nucleo && llaveDelFolio('factura', folio) === 'proveedor') {
         const inicio = await this.inicioRecepcion(trx, tenantId);
-        const porRef = async (where: string, b: string[]): Promise<EntradaParaIdentificar[]> => {
+        const porRef = async (where: string, b: string[]): Promise<(EntradaParaIdentificar & { proveedor_code?: string | null })[]> => {
           const q = trx('analytics.erp_goods_receipts as c')
             .where('c.tenant_id', tenantId).whereNull('c.dup_of_folio')
             .whereRaw(where, b)
-            .select('c.sucursal', 'c.folio', 'c.proveedor_nombre', 'c.proveedor_rfc', 'c.oc_folio',
+            .select('c.sucursal', 'c.folio', 'c.proveedor_code', 'c.proveedor_nombre', 'c.proveedor_rfc', 'c.oc_folio',
               trx.raw(`to_char(c.receipt_date, 'YYYY-MM-DD') AS receipt_date`), trx.raw('c.monto::float8 AS monto'),
               trx.raw(`(SELECT count(*)::int FROM finance.goods_receipt_proofs p WHERE p.tenant_id = c.tenant_id
                          AND p.sucursal = c.sucursal AND p.folio = c.folio AND p.status <> 'rechazado') AS deposits`))
             .limit(50);
           if (inicio) q.where('c.receipt_date', '>=', inicio);
           if (visibles) { if (visibles.length) q.whereIn('c.sucursal', visibles); else q.whereRaw('false'); }
-          return (await q) as EntradaParaIdentificar[];
+          return (await q) as (EntradaParaIdentificar & { proveedor_code?: string | null })[];
         };
         let filas = await porRef(`${sqlNucleoReferencia('c.referencia')} = ?`, [nucleo]);
         if (!filas.length) filas = await porRef(sqlSufijoReferencia('c.referencia'), [nucleo, nucleo]);
         const emisora = await trx('fiscal.issuer_config')
           .where({ tenant_id: tenantId, active: true }).orderBy('is_default', 'desc').first('rfc');
+        const rfcCtp = rfcBienFormado(rfcObj) ? await this.rfcsContpaqi(trx, filas) : new Map<string, string>();
         candidatas = ordenarCandidatas(
-          filas.filter((e) => this.scope.canWrite(alcance, 'warehouse', e.sucursal)),
+          filas.filter((e) => this.scope.canWrite(alcance, 'warehouse', e.sucursal))
+            .map(({ proveedor_code, ...e }) => ({ ...e, proveedor_rfc_contpaqi: rfcCtp.get(llave(e.sucursal, (proveedor_code ?? '').trim())) ?? null })),
           { rfc: rfcObj, proveedor: nombreObj, fecha: fechaObj, total: totalObj }, emisora?.rfc ?? null,
         ).map((e) => {
           const monto = Number(e.monto);
@@ -802,6 +812,25 @@ export class GoodsReceiptExpedienteService {
         monto_sin_oc: filas.reduce((s, f) => s + Number(f.monto_sin_oc), 0),
       };
     });
+  }
+
+  /**
+   * `[RE.101.2]` El RFC con que ContPAQi tiene dado de alta a cada proveedor, por `sucursal/código` de Kepler. Sólo
+   * cuando `analytics.v_supplier_rfc` lo resolvió por nombre (`fuente = 'nombre'`): es el RFC con que factura, y el
+   * de Kepler está mal escrito, falta o es otro en cientos de fichas (medido en prod el 2026-12-13). Se usa como
+   * TERCERA llave, sumada a la leída y a la de Kepler, nunca en su lugar. Sin la vista (una base sin ContPAQi) no
+   * hay tercera llave y el motor queda como antes. Costo medido en prod: ~160 ms la página, ~210 ms el lote entero.
+   */
+  private async rfcsContpaqi(trx: Knex.Transaction, filas: { sucursal: string; proveedor_code?: string | null }[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const codes = [...new Set(filas.map((f) => (f.proveedor_code ?? '').trim()).filter(Boolean))];
+    if (!codes.length || !(await this.existeTabla(trx, 'analytics', 'v_supplier_rfc'))) return out;
+    const rows = (await trx.raw(
+      `SELECT sucursal, btrim(proveedor_code) AS code, rfc FROM analytics.v_supplier_rfc
+        WHERE fuente = 'nombre' AND rfc IS NOT NULL AND btrim(proveedor_code) = ANY(?::text[])
+        ORDER BY sucursal, btrim(proveedor_code), rfc`, [codes])).rows as { sucursal: string; code: string; rfc: string }[];
+    for (const r of rows) { const k = llave(r.sucursal, r.code); if (!out.has(k)) out.set(k, r.rfc); }
+    return out;
   }
 
   /** Códigos de proveedor marcados como internos en el catálogo (\`is_internal\`, RE.30). */
