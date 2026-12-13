@@ -3,8 +3,8 @@
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md). Desarrolla
 > **`[PQ.112]`** (vale + orden de entrada) y **`[PQ.114]`** (aplicación) del
 > [anexo K](FASE_PQ_ANEXO_MENU_COMPRAS_KEPLER.md) §4, que ya les dio destino: el Andén y «Control de
-> entradas», sin pantallas nuevas. Agrega los sub-items **PQ.112.1–PQ.112.6**. Sus decisiones se numeran
-> **DR1–DR4**; D37 y D38 son las del plan base (§20.4) y siguen sin firma.
+> entradas», sin pantallas nuevas. Agrega los sub-items **PQ.112.1–PQ.112.8, PQ.112.10 y PQ.112.11**. Sus decisiones se
+> numeran **DR0–DR10**; D37 y D38 son las del plan base (§20.4). Edgar las firmó el 2026-12-05 y el 2026-12-13 (§6).
 
 ```
 OBJETIVO: que una recepción se capture UNA vez, en la Suite y junto al camión, y que Kepler reciba
@@ -19,7 +19,7 @@ MÉTRICA:  HOY (2026-11-14, prod, 30 días por fecha de captura, 9 sucursales):
           → META (propuesta, a firmar con DR4): a 60 días de encender el escalón 1 en la piloto, ≥ 80 %.
 CAPA TOPE: C3 en /almacen/anden, que ya existe (cero pantallas nuevas)
 ÁREA:      Almacén (recepción) · Compras · Finanzas (cuentas por pagar, sólo como consumidor)
-DUEÑO:     a firmar (lo pidió Francisco el 2026-11-14)
+DUEÑO:     Francisco, dueño de ejecución (firmado por Edgar el 2026-12-13; lo pidió Francisco el 2026-11-14)
 ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 contra un cupo de 4).
            2026-11-24 (Francisco: «avanzamos a terminar el proceso desde la Suite»): PQ.112.2 ✅ y
            PQ.112.1 medido en el ODS para el vale y casi completo para la orden de entrada (§3b).
@@ -40,6 +40,10 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            X-A-20: 0. Francisco propone que el vale salga antes que la orden de entrada (cambia DR1): espera a Edgar.
            2026-12-13 (§8): el vale primero, contado — el escritor más los ocho lectores de §3i, grande,
            4 a 7 semanas estimadas en cinco rebanadas; R1 («llegó» = orden de entrada) va primero aunque no se firme.
+           2026-12-13 (§6): ⭐ Edgar firma el vale primero (DR1) y las cinco rebanadas, y nombra a Francisco dueño.
+           R1 = PQ.112.10 arranca ya, con su ficha antes del código; R2 = PQ.112.11 tampoco espera. R3, el escritor
+           (PQ.112.4), espera a que Compras empareje facturas reales en la 08. La orden de entrada (PQ.112.6) sale
+           de la misma entrega: se hace cuando su regla esté medida (foto el 31-dic, comparación el 2-ene).
 ```
 
 ## 1. El pedido, literal
@@ -616,21 +620,30 @@ El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada 
 
 ## 5. Cómo se lleva a la Suite: el acto, no tres pantallas
 
-1. **Llega el camión → `/almacen/anden`.** Se entra por la **OC de Kepler** (folio del papel, escaneado
-   o tecleado) o, sin OC (19.6 %), por proveedor. Sucursal y almacén salen de la OC y no se re-preguntan.
-2. **Se cuenta** con la barra única del Andén. La cantidad se captura en la **unidad de la OC**; la
-   conversión pieza ↔ unidad de compra la calcula el servidor una vez, con el factor del renglón
-   (PQ.112.2). Precio: el de la factura cuando difiere. Caducidad por renglón, faltante → reclamo
-   (WMS-REC.8, ya existe).
-3. **Cerrar la recepción = escribir en Kepler**, en una transacción por servidor, con la liga que usa
-   Kepler (`c36`–`c39` en cabecera, `c19`–`c23` en renglón) y `c67 = 'SUITE'`:
-   - **Escalón 1 (DR1):** sólo el **vale**. La orden de entrada y la aplicación se hacen en Kepler desde
-     ese vale («Docto previo»), que ya trae la cantidad contada: el 94.6 % de los renglones hoy no
-     cambia de vale a orden. Mismo riesgo que la OC que ya escribimos (no mueve inventario).
-   - **Escalón 2 (D37):** el vale **y** la orden de entrada. Quita una captura más, y mete inventario.
-4. **La aplicación** sigue en Kepler (D38, «no por ahora»).
-5. **La cantidad es de Kepler** (DR3): el Andén deja de escribir existencia propia; se queda con lo que
-   Kepler no tiene: lote, caducidad, ubicación, foto e incidencia.
+> **Reescrito el 2026-12-13** con lo que firmó Edgar (§6): DR0, D37, D38, DR3, DR4, DR5 y DR7 el 5-dic, y el vale
+> primero (DR1) el 13-dic. El plan anterior, de dos escalones y con el vale escrito al cerrar el conteo en el Andén,
+> queda en la bitácora del 2026-11-14.
+
+Todo empieza en la **08** (DR4), con el interruptor por sucursal **apagado** y un tope diario.
+
+1. **Antes del vale, los lectores** (`[PQ.112.10]` y `[PQ.112.11]`). «Llegó» pasa a ser la orden de entrada
+   `X-A-40`, para que un vale que nace antes del camión no se lea como mercancía recibida (§3i).
+2. **El aviso escribe el vale.** El proveedor empareja su factura con la OC ([anexo P](FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md),
+   `[PQ.151]`); mientras no tenga cuenta (DP1), lo captura Compras en «Emparejar». Cuando Compras **confirma el
+   aviso**, la Suite escribe el vale `X-A-37` en Kepler (`[PQ.112.4]` y `[PQ.112.5]`, DR7):
+   - uno por factura, en la unidad de la factura (DR5), con la liga que usa Kepler (`c36`–`c39` en la cabecera y
+     `c19`–`c23` en el renglón) y `c67 = 'SUITE'`;
+   - rebaja la OC como la rebaja Kepler (§3g) y no mueve inventario (§3.4);
+   - tiene su baja (§3h), que se niega si el vale ya tiene una orden de entrada viva.
+
+   Cuando exista la cita (`[PQ.156]`), la cita usa el mismo escritor.
+3. **Llega el camión: la orden de entrada.** Hoy Recepción la captura en Kepler desde ese vale («Docto previo»).
+   La Suite la escribe (D37, `[PQ.112.6]`) cuando su regla esté medida: foto el 31-dic y comparación el 2-ene, por
+   el reinicio por periodo de §3g. Ahí se rastrillan lote, caducidad, piezas y peso (`[PQ.159]`, DR8).
+4. **La aplicación** (D38: sí, reabierta). Validar el costo ya vive en la Suite (`[PQ.157]`); escribir `X-A-20`
+   va después de la orden de entrada.
+5. **La cantidad es de Kepler** (DR3). El Andén deja de escribir existencia propia y se queda con lo que Kepler
+   no tiene: lote, caducidad, ubicación, foto e incidencia. Antes de apagarla, se mide quién lee esa existencia.
 
 **Los campos de la pantalla de Kepler, uno por uno** (la captura del pedido):
 
@@ -641,7 +654,7 @@ El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada 
 | Docto previo | la OC (para el vale) y el vale (para la orden) |
 | Referencia | la remisión o factura del papel (columna exacta: NO MEDIDO, va en PQ.112.1) |
 | Escaneo por código de barras «se sumarizará en la unidad de la compra» | la barra única del Andén; la conversión, en el servidor |
-| Artículo · Cantidad recibida · Cantidad vale · Unidad · P.U. · Importe · Descripción | el conteo; cantidad vale = la de la OC |
+| Artículo · Cantidad recibida · Cantidad vale · Unidad · P.U. · Importe · Descripción | en el vale, lo de la factura emparejada; en la orden de entrada, el conteo |
 | Subtotal · Descuento · Flete · IEPS · IVA · Importe | ¿los calcula el cliente de Kepler o se guardan? NO MEDIDO (PQ.112.1); IEPS/IVA deben salir del producto, no teclearse |
 | Plazo · Condiciones · Método de pago | del plazo del proveedor en la Suite (RE.30). Hoy el 61.8 % dice «Pago de contado», que es «nadie capturó el plazo» (`FLUJO_COMPRA_A_PAGO` §4.5): si llega a la aplicación, los vencimientos mejoran. Si se propaga de la orden a la aplicación: NO MEDIDO |
 | Fecha y hora de entrega | la hora real del cierre (Kepler hoy no guarda la llegada física) |
@@ -652,9 +665,29 @@ El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada 
 
 ## 6. Decisiones a firmar
 
+> ⭐⭐ **FIRMADO POR EDGAR EL 2026-12-13: el vale primero** (respuesta en
+> [`MegaDulces_PM#138`](https://github.com/edgarcg-01/MegaDulces_PM/issues/138) a los cinco pedidos de Francisco).
+> Lo firmado el 5-dic sigue en pie, salvo lo que cambia aquí.
+>
+> | # | Pedido | Firmado |
+> |---|---|---|
+> | 1 · **DR1** | el vale primero | **Sí**: en la 08, con el interruptor apagado y un tope diario. La orden de entrada se construye cuando su regla esté medida (foto el 31-dic, comparación el 2-ene). ⚠️ Con esto cambia el «en la misma entrega» de D37; el resto de D37 se queda |
+> | 2 · `[PQ.112.4]` | el escritor del vale, su baja y los 8 lectores | **Sí, con una condición: R3, el escritor, no arranca hasta que Compras empareje facturas reales en la 08.** Hoy hay 0 avisos en 7 días, con la llave repartida a 10 personas; no se repite lo del Andén (construir la escritura a Kepler sobre una pantalla que nadie usa). La cifra de uso que lo destraba se propone en la ficha de R3 y Edgar la firma ahí. R1 y R2 no esperan esa condición |
+> | 3 · **DR7** | el primer vale, cuando Compras confirma el aviso | **Sí.** Cuando exista la cita (`[PQ.156]`), usa el mismo escritor |
+> | 4 · R1 (`[PQ.112.10]`) | arrancar ya con «llegó» = orden de entrada | **Sí, ya**, con su ficha firmada antes del código, porque es grande. Su control: «en camino», OC abiertas y existencia negativa medidas antes y después; si se mueven más de lo que explican los vales vivos sin orden (33 el 13-dic), se para y se mira |
+> | 5 · Ley 16 | cambiar las pruebas que ya existen | **Sí, acotado**: sólo las que codifican «vale vivo = falta la entrada», listadas en la ficha de R1 con su valor esperado antes y después. Cualquier otra se pide aparte |
+>
+> **Dueño de ejecución: Francisco.** Queda cerrado el pendiente abierto desde el 2026-11-14.
+>
+> **Lo que sigue abierto:** que Compras empareje facturas reales en la 08 (la condición de R3) · medir que los
+> permisos de `kepler_push` para rebajar la OC estén aplicados en la 08, antes del ensayo de R3 · ~~reescribir el
+> cuerpo del anexo con lo firmado~~ (hecho el 2026-12-13: §5, §8, §9 y §10).
+>
+> ---
+>
 > ⛔⛔ **TODAS FIRMADAS POR EDGAR EL 2026-12-05 — y el diseño CAMBIÓ.** Las recomendaciones de la tabla
-> de abajo quedaron como registro de lo que se propuso, **no de lo que se hace**. ⭐ **El §5 de este
-> anexo describe el plan ANTERIOR (dos escalones, el vale escrito por nosotros) y hay que reescribirlo.**
+> de abajo quedaron como registro de lo que se propuso, **no de lo que se hace**. ⭐ El §5 describía el plan
+> ANTERIOR (dos escalones, el vale escrito al cerrar el conteo); **se reescribió el 2026-12-13**.
 > Tarjeta con el detalle y las condiciones: [`MegaDulces_PM#138`](https://github.com/edgarcg-01/MegaDulces_PM/issues/138).
 >
 > **El reparto, en sus palabras:** *«el proveedor escribe el vale de entrada y recepción la orden de
@@ -664,9 +697,9 @@ El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada 
 > |---|---|---|
 > | **DR0** (previa, nueva) | el **proveedor** escribe el vale; **Recepción**, la orden de entrada | sí: el origen del vale sale de la empresa. Hace del [anexo P](FASE_PQ_ANEXO_PROVEEDOR_AVISO_DE_ENTREGA.md) el camino principal |
 > | **DP1** (anexo P) | **cuenta de proveedor, directo**: la Suite se abre a externos | es la (a), el destino; se recomendaba (c) como respaldo |
-> | **D37** | **sí, en la MISMA entrega que el vale**, piloto + interruptor | ⛔ sí. Riesgo del costo **asumido y declarado** |
+> | **D37** | **sí, en la MISMA entrega que el vale**, piloto + interruptor — ⚠️ **el 2026-12-13 sale de la misma entrega**: la orden de entrada va cuando su regla esté medida | ⛔ sí. Riesgo del costo **asumido y declarado** |
 > | **D38** | **sí: se reabre y se construye** | sí (decía «no por ahora»; el PM la tenía ⏸️ desde el 18-nov) |
-> | **DR1** | **no se parte: los dos juntos** | sí (cerrada por implicación de D37) |
+> | **DR1** | **no se parte: los dos juntos** — ⚠️ **cambiada el 2026-12-13: el vale primero** (arriba) | sí (cerrada por implicación de D37) |
 > | **DR3** | **la cantidad es de Kepler**, midiendo antes quién lee la existencia del Andén | como se recomendó, con la medición previa explícita |
 > | **DR5** | **en la unidad de la FACTURA** | ⭐ opción **nueva**: ni la de la OC ni la unidad base |
 > | **DR7** | **al confirmar la cita** (por construcción) | como se recomendó |
@@ -684,7 +717,7 @@ El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada 
 > (de *nuestro conteo* a *lo que el proveedor anunció*): **medir quién lee vales hoy antes de voltearlo**,
 > y recordar que descuenta el pendiente de la OC.
 >
-> ⚠️ **Sigue sin dueño de ejecución**, desde el 2026-11-14.
+> ~~⚠️ Sigue sin dueño de ejecución, desde el 2026-11-14.~~ **Dueño: Francisco** (Edgar, 2026-12-13).
 >
 > ---
 >
@@ -742,9 +775,11 @@ sólo lectura no compite con ellos.
 | 2 | **PQ.112.2** la unidad, probada | C0 | El error más caro posible (§3.6). **✅ 2026-11-24 (§3b.5)** |
 | 2b | **PQ.112.7** la OC de la Suite nace en unidad base (DR6) | C1–C2 | El ahorro más barato: 1,143 conversiones a mano por mes, en un escritor que ya existe |
 | 3 | **PQ.112.3** preguntas a los capturistas | C0 | Por qué el Andén no se usa; maniobras; quién captura la orden cuando no es quien hizo el vale |
-| 4 | **PQ.112.4** escribir y dar de baja el vale | C1–C2 | Escalón 1: adaptador hermano del de la OC, mismo patrón (plantilla, folio dentro del `UPDATE`, sin `LOCK TABLE`) |
-| 5 | **PQ.112.5** el Andén entra por la OC y cerrar escribe el vale | C3 | Las cinco preguntas de `diseno` §0b por escrito, con los seis capturistas |
-| 6 | **PQ.112.6** la orden de entrada (escalón 2) | C1–C3 | Sólo con D37 firmada y 1–5 verificados en la piloto |
+| 3b | **PQ.112.10** R1: «llegó» = la orden de entrada | C1–C3 | ⭐ **Firmada «sí, ya» el 2026-12-13.** Va antes que el vale (§3i) y casi no mueve cifras hoy: ése es su control |
+| 3c | **PQ.112.11** R2: los lectores de peso medio | C1–C2 | Tampoco espera la condición de R3 |
+| 4 | **PQ.112.4** R3: escribir y dar de baja el vale | C1–C2 | Adaptador hermano del de la OC, mismo patrón (plantilla, folio dentro del `UPDATE`, sin `LOCK TABLE`). ⛔ **No arranca hasta que Compras empareje facturas reales en la 08** (Edgar, 2026-12-13) |
+| 5 | **PQ.112.5** R4: confirmar el aviso escribe el vale | C3 | Las cinco preguntas de `diseno` §0b por escrito. Antes era «el Andén entra por la OC y cerrar escribe el vale»; con DR0 y DR7 el vale nace en «Emparejar» |
+| 6 | **PQ.112.6** la orden de entrada | C1–C3 | Ya no va en la misma entrega que el vale (2026-12-13): cuando su regla esté medida (foto el 31-dic, comparación el 2-ene) |
 
 ### El vale primero, contado (2026-12-13)
 
@@ -778,6 +813,9 @@ y su baja medidas.
 - Lo que exige el tamaño grande: la ficha firmada, las decisiones firmadas antes de cada rebanada, la prueba a escala
   real y un simulacro con gente aprobado, verificar en el equipo de cada papel, soltar fuera de horas de uso y la
   métrica de antes y después.
+- ⭐ **Firmado por Edgar el mismo día (§6):** R1 (`[PQ.112.10]`) arranca ya, con su ficha antes del código; R2
+  (`[PQ.112.11]`) tampoco espera; R3 (`[PQ.112.4]`) espera a que Compras empareje facturas reales en la 08, con la
+  cifra de uso que lo destraba propuesta en su ficha; R4 es `[PQ.112.5]`; R5 es el cierre de R3 y R4 en la piloto.
 
 ## 9. Items
 
@@ -826,17 +864,39 @@ y su baja medidas.
 - **`[PQ.112.3]`** ⬜ **C0 — Preguntar a quien recibe** (como parámetro o por el canal del PM, no de
   memoria): a las seis claves de §3.8, por qué el Andén no se usa desde el 07-oct, quién captura la
   orden de entrada cuando no es quien hizo el vale (21.5 %), y qué es la maniobra.
-- **`[PQ.112.4]`** ⬜ **C1–C2 — Escribir y dar de baja el vale `X-A-37`** desde una OC con las cantidades
-  contadas, y sin OC por proveedor. Interruptor por sucursal **apagado** con tope diario, ensayo contra
-  el Kepler vivo sin escribir, prueba contra base real (regla 13), permisos de `kepler_push` firmados.
-  Depende de PQ.112.1 y DR1.
-- **`[PQ.112.5]`** ⬜ **C3 — El Andén entra por la OC y cerrar la recepción escribe el vale** (DR3: deja de
-  escribir existencia propia). Skill `diseno`. Cierre: medición antes/después de la métrica principal en
-  la piloto (DR4).
-- **`[PQ.112.6]`** ⚠️ D37 — **Escalón 2: la orden de entrada `X-A-40` y su baja**, en la misma transacción
-  que el vale. Sólo si PQ.112.1 muestra que se puede escribir igual que Kepler. **2026-11-24 (§3c):** es
-  el rastrillo en vivo del almacén; ya no va «en la misma transacción que el vale» (el vale nace en la
-  cita, DR7), sino al cerrar el conteo en el Andén.
+- **`[PQ.112.10]`** ⬜ ⭐ **firmada «sí, ya» por Edgar el 2026-12-13 (R1)** — **C1–C3 — «Llegó» = la orden de
+  entrada `X-A-40`.** Una sola pieza dice qué llegó y qué va en camino (lo pedido sin vale, más los vales sin
+  orden de entrada), y la usan «en camino» (el sugerido, el libro y el plan nocturno `analytics.replenishment_plan`),
+  OC abiertas y existencia negativa (§3i, filas 1–3). Es grande: la ficha se firma antes del código. **Control
+  (Edgar):** «en camino», OC abiertas y existencia negativa, medidas antes y después; si se mueven más de lo que
+  explican los vales vivos sin orden (33 el 13-dic), se para y se mira. **Pruebas (ley 16):** sólo se cambian las
+  que codifican «vale vivo = falta la entrada», listadas en la ficha con su valor esperado antes y después;
+  cualquier otra se pide aparte.
+- **`[PQ.112.11]`** ⬜ **(R2) C1–C2 — Los lectores de peso medio** (§3i, filas 5–8):
+  - cancelar y editar la OC: con un vale de cita, primero su baja, y el mensaje deja de decir «ya se recibió»;
+  - la fecha y la persona de recepción de `analytics.erp_goods_receipts`, que salen de la orden de entrada y no
+    del vale;
+  - el surtido del proveedor;
+  - la cadena de Maat.
+
+  No espera la condición de R3.
+- **`[PQ.112.4]`** ⬜ **(R3) C1–C2 — Escribir y dar de baja el vale `X-A-37`** al confirmar el aviso: uno por
+  factura, en su unidad (DR5), con la rebaja de la OC de §3g y la baja de §3h, que se niega si hay una orden de
+  entrada viva. Interruptor por sucursal **apagado** con tope diario, ensayo contra el Kepler vivo sin guardar y
+  prueba contra base real (regla 13). ✅ **DR1 firmada el 2026-12-13**, con una condición:
+  - ⛔ **no arranca hasta que Compras empareje facturas reales en la 08** (0 avisos en 7 días, con la llave en 10
+    personas); la cifra de uso que lo destraba se propone en su ficha y Edgar la firma ahí;
+  - antes del ensayo, hay que medir que los permisos de `kepler_push` para rebajar la OC estén aplicados en la 08.
+
+  Va después de `[PQ.112.10]` y `[PQ.112.11]` (§3i).
+- **`[PQ.112.5]`** ⬜ **(R4) C3 — Confirmar el aviso escribe el vale.** Antes decía «el Andén entra por la OC y
+  cerrar la recepción escribe el vale»; con DR0 y DR7 (2026-12-05) el vale nace en «Emparejar» (`[PQ.151]`). Lleva
+  el botón que escribe el vale, y que el aviso deje de restarse dos veces del pendiente (§3i, fila 4). Skill
+  `diseno`. Cierre (R5): la métrica principal en la piloto, antes y después (DR4).
+- **`[PQ.112.6]`** ⚠️ D37 — **La orden de entrada `X-A-40` y su baja.** Es el rastrillo en vivo del almacén
+  (§3c), y aquí se mudan el conteo del Andén y DR3 (el Andén deja de escribir existencia propia). **2026-12-13
+  (Edgar):** ya no va en la misma entrega que el vale; se construye cuando su regla esté medida (foto el 31-dic,
+  comparación el 2-ene, por el reinicio por periodo de §3g). El resto de D37 se queda.
 - **`[PQ.157]`** 🔨 (**C0 🧪 2026-11-25, §3d**: `commercial.v_application_line_cost`, mig `20261125214023`;
   **C1 🧪 2026-11-26**: `commercial.application_cost_decisions`, mig `20261126001925`; **C2 🧪 2026-11-26**: la API
   `compras/costo-aplicado` y la clave `COMPRAS_COSTO_DECIDIR`, mig `20261126003314`; **C3 🧪 2026-11-26**: «Costo contra la
@@ -925,9 +985,10 @@ y su baja medidas.
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
 |---|---|---|---|
-| D37 y DR1–DR4 sin firma | Edgar | escribir en Kepler lo que mueve inventario | este anexo + PQ.112.1/.2 |
-| Permisos de `kepler_push` para el vale (y, en escalón 2, `kdij`/`kdil`/`kdik`) | Edgar firma; el PM los corre | el rol no los tiene | un archivo en `ops/prod/kepler-grants/` después del testigo, como D40 |
-| PQ sin dueño nombrado | Edgar | cabecera del plan base | nombrarlo (método §3) |
+| ~~D37 y DR1–DR4 sin firma~~ | — | — | **firmadas el 2026-12-05 y el 2026-12-13** (§6) |
+| ⛔ Compras no empareja: 0 avisos en 7 días, con la llave en 10 personas | Compras; lo sigue Francisco | NO MEDIDO (por qué no se usa) | facturas reales emparejadas en la 08, con la cifra que se firma en la ficha de R3. **Frena `[PQ.112.4]`** |
+| Permisos de `kepler_push` para el vale (y, para la orden de entrada, `kdij`/`kdil`/`kdik`) | Edgar firma; el PM los corre | para rebajar la OC en la 08: **NO MEDIDO** si están aplicados | medirlos antes del ensayo de R3 (Edgar, 2026-12-13); lo que falte, un archivo en `ops/prod/kepler-grants/`, como D40 |
+| ~~PQ sin dueño nombrado~~ | — | — | **Francisco** (Edgar, 2026-12-13) |
 | El Andén no se usa | quien recibe (las seis claves) | NO MEDIDO | PQ.112.3 |
 | Kepler sin triggers: la Suite reproduce la lógica de su cliente | — | estructura del ERP | PQ.112.1; si no se puede igualar, el escalón 2 no se hace |
 | DR5 y DR6 sin firma | Edgar | la unidad de lo que escribe la Suite (DR6 cambia una decisión de KR.6/PQ.17) | §3b.5 |
@@ -937,7 +998,7 @@ y su baja medidas.
 
 - [ ] C0 con árbitro: testigo (PQ.112.1) y unidad (PQ.112.2) publicados aquí. *(2026-11-24: unidad ✅;
   testigo del vale ✅, de la orden de entrada falta `kdil`/`kdik` — §3b)*
-- [ ] Decisiones DR1–DR4 y D37 firmadas, con quién y cuándo.
+- [x] Decisiones DR1–DR4 y D37 firmadas, con quién y cuándo (Edgar, 2026-12-05 y 2026-12-13, §6).
 - [ ] Escritura probada contra base real con el payload de la pantalla (regla 13), baja incluida.
 - [ ] Ensayo contra el Kepler vivo de la piloto, sin escribir, en verde.
 - [ ] Permiso de la pantalla repartido en prod (regla 20) y matriz de accesos regenerada.
@@ -948,6 +1009,7 @@ y su baja medidas.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-13 | ⭐ **Edgar firma el vale primero** (§6, respuesta a los cinco pedidos en `MegaDulces_PM#138`): DR1 sí, en la 08, con el interruptor apagado y un tope diario; la orden de entrada sale de la misma entrega (cambia esa parte de D37) y se hace cuando su regla esté medida (foto el 31-dic, comparación el 2-ene). `[PQ.112.4]` sí, con condición: R3 no arranca hasta que Compras empareje facturas reales en la 08 (0 avisos en 7 días). DR7 sí. R1 sí, ya, con su ficha y su control de antes y después. Ley 16: sólo las pruebas de «vale vivo = falta la entrada». **Francisco es el dueño de ejecución.** Ese mismo día se reescribieron el §5, el §8, el §9 y el §10; nacen `[PQ.112.10]` (R1) y `[PQ.112.11]` (R2), y `[PQ.112.5]` pasa a ser «confirmar el aviso escribe el vale» | Edgar · Francisco · Claude |
 | 2026-12-13 | **El vale primero, contado** (§8): el escritor `[PQ.112.4]` más los ocho lectores de §3i salen grandes en los tres bloques, de 4 a 7 semanas estimadas por analogía, en cinco rebanadas: R1 «llegó» = orden de entrada (M), R2 lectores de peso medio (M), R3 el escritor (L), R4 la pantalla (S–M) y R5 el piloto en la 08 (NO MEDIDO). R1 va primero aunque no se firme el vale primero: hoy casi no mueve cifras, y ése es su control. Agregado a `MegaDulces_PM#138` para Edgar | Francisco · Claude |
 | 2026-12-13 | **`[PQ.112.1]` quién lee el vale hoy, antes de voltearlo** (§3i, condición de DR0): en Kepler, quien captura la orden de entrada (mediana 3 minutos después del vale); en la Suite, cuatro lectores de peso alto —«en camino» del sugerido (23,703 llamadas en 30 días), OC abiertas, existencia negativa y el propio aviso de entrega—, cuatro de peso medio y el resto sólo muestra el folio. El volteo exige una sola definición de «llegó»: la orden de entrada | Francisco · Claude |
 | 2026-12-13 | **`[PQ.112.1]` la baja del vale** (§3h): el cancelado queda en `C`, en cero y sin renglones; la OC recupera su pendiente (16 de 17 OC estáticas; 6 de 6 y 82 de 82 renglones contra la foto), su saldo vuelve al total y queda en `A` si no le queda vale vivo (18 de las 19 en `A` tienen un cancelado, contra 2.3 %). El vale rebaja la OC en cualquier estado vivo. Con orden de entrada: ningún vale se cancela con su orden viva (158 de 158 canceladas, siempre antes o en el mismo minuto), y cancelar la orden devuelve el pendiente al vale y lo deja en `A` (15 de 17). Sin causa: 2 de 134 OC de septiembre que no recuperaron todo. **Propuesta de Francisco:** el vale sale antes que la orden de entrada (cambia DR1); espera a Edgar | Francisco · Claude |
