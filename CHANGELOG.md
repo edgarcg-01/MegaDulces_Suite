@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Fixed — Ruta › Por entregar: lo que va en una guía ya no ofrece «Marcar entregado» (MCP.40.4.4 · 2026-12-13 · en código, sin soltar)
+- Entregar un pedido en su guía no cambia su estado, así que «Por entregar» seguía mostrando en «Listos para entregar», con «Marcar entregado», pedidos ya entregados en su guía (19 en prod) y pedidos cargados en una. El botón rebota desde MCP.40.4.3: en 30 días rebotaron 15 de 19 intentos.
+- Lo ya entregado en una guía sale de la lista y de su conteo. Lo que va cargado sale en una sección propia, «Van en una guía», sin botones, con el folio y quién reparte la guía, que es quien registra la entrega; a quien la reparte, ya impresa, lo manda a «Llevar pedidos», y si falta imprimirla le dice que la pida en caja.
+- Si «Marcar entregado» o «Corregir» rebota porque el pedido cambió, la lista se vuelve a leer y el aviso dura 12 segundos.
+- Internal: `GET commercial/orders?pending_delivery=true` (opcional: sin él la lista no cambia) devuelve `load_guide_folio`, `load_guide_status`, `load_guide_rider_name` y `load_guide_is_mine`; `ESTADOS_EN_GUIA` es la misma regla del freno de `fulfill`. Sin migración ni permisos.
 ### Changed — Mesa de Servicio › Presupuestos y Requerimientos: también levantan Logística y los puestos de mando (MSP.6 · MSP.7 · 2026-12-11 · en prod)
 - Los jefes de área (jefaturas, la gerencia Administrativa y Financiera, coordinaciones y supervisiones) y el Auxiliar Administrativo de Logística ya pueden pedir gastos en el área; antes se los rechazaba con «Esta área sólo recibe solicitudes de: …». Con los puestos de mando, las cuentas que levantan pasan de 20 a 41.
 - Dirección y los puestos sin nivel en el organigrama siguen fuera, a propósito.
