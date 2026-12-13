@@ -290,7 +290,7 @@ import { MODOS_PRECIO, ModoPrecio, ProductoCambio, agruparPorCodigo } from '../e
              lado. Ninguno se quitó: suben + bajan + sin precio siguen sumando el total. -->
         <div class="cpr-resumen">
           @if (!datos.isLoading() && items().length) {
-            <app-metric-strip [items]="resumen()" mode="strip" density="compact" ariaLabel="Resumen del día" />
+            <app-metric-strip [contenedor]="false" [items]="resumen()" mode="strip" density="compact" ariaLabel="Resumen del día" />
           }
           <p class="cpr-ayuda">Lo que el ERP movió ese día en tu tienda. Haz clic en un producto para imprimir su etiqueta, o marca varios y mándalos juntos.</p>
         </div>

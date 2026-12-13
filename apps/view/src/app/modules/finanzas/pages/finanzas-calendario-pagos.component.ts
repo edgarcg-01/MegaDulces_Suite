@@ -763,7 +763,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
               <div class="pg-vd-row2">
                 @if (day.summary.capacity_defined) {
                   <!-- [PGP.15] La tira de métricas compartida (Q.1), compacta y sin conteo animado. -->
-                  <app-metric-strip class="pg-cap-ms" [items]="capKpis(day)" ariaLabel="El tope del día" density="compact" [instant]="true" />
+                  <app-metric-strip [contenedor]="false" class="pg-cap-ms" [items]="capKpis(day)" ariaLabel="El tope del día" density="compact" [instant]="true" />
                 } @else {
                   <span class="pg-cap-say">Sin tope fijado</span>
                 }

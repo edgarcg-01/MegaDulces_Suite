@@ -39,7 +39,7 @@ const ESPEJO_DETENIDO_SEG = 30 * 60;
         @if (datos(); as d) {
           <p class="sc-titular">{{ n(d.con_falta) }} productos no tienen su clasificación completa en ninguna sucursal</p>
           @if (kpis().length) {
-            <app-metric-strip [items]="kpis()" mode="strip" density="compact" ariaLabel="Sin clasificar" />
+            <app-metric-strip [contenedor]="false" [items]="kpis()" mode="strip" density="compact" ariaLabel="Sin clasificar" />
           }
         }
         <div class="sc-cabeza-der">
