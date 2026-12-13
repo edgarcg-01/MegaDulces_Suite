@@ -25,6 +25,26 @@ export function sqlDiaDelCfdi(alias = 'c'): string {
 }
 
 /**
+ * **El IVA trasladado de un CFDI de `fiscal.cfdis`.** La descarga de ContPAQi lo trae resumido (`iva_trasladado`); la
+ * descarga masiva guarda el nodo crudo del XML (`Traslados.Traslado`, un objeto o una lista): ahí es la suma de los
+ * traslados del impuesto 002. Nunca `total_trasladados`, que incluye el IEPS. Sin ninguno de los dos, `NULL` (no
+ * medido), nunca 0. Vive aquí desde `[CPAG.2]`: Finanzas la escribió para las facturas del SAT (`facturas-sat`) y
+ * los complementos de pago, en Fiscal, la necesitaron igual.
+ *
+ * ⚠️ Deuda con nombre: `SQL_CFDIS_CANDIDATOS` (abajo, `[PGP.108]`) todavía lee sólo el resumen; cambiarlo mueve el IVA
+ * que muestra el Calendario y va con su medición.
+ */
+export function sqlIvaDelCfdi(alias = 'c'): string {
+  return `COALESCE(nullif(${alias}.impuestos ->> 'iva_trasladado', '')::float8,
+  (SELECT sum(nullif(t ->> '@_Importe', '')::float8)
+     FROM jsonb_array_elements(CASE jsonb_typeof(${alias}.impuestos #> '{Traslados,Traslado}')
+                                 WHEN 'array' THEN ${alias}.impuestos #> '{Traslados,Traslado}'
+                                 WHEN 'object' THEN jsonb_build_array(${alias}.impuestos #> '{Traslados,Traslado}')
+                                 ELSE '[]'::jsonb END) t
+    WHERE t ->> '@_Impuesto' = '002'))`;
+}
+
+/**
  * `[PGP.108]` Los CFDI recibidos tipo I, no cancelados, de esos RFC y alrededor de esas fechas: los candidatos de la
  * liga con el documento de Kepler (`cfdisDeFacturas`). El IVA y el IEPS salen del propio CFDI (`impuestos`), nunca se
  * calculan. Parámetros: `[tenant, rfcs (text[]), desde, hasta]`.

@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { SQL_CFDIS_CANDIDATOS, sqlDiaDelCfdi } from '@megadulces/contracts/finance/cfdi-lectura';
+import { SQL_CFDIS_CANDIDATOS, sqlDiaDelCfdi, sqlIvaDelCfdi } from '@megadulces/contracts/finance/cfdi-lectura';
 import { VENTANA_CFDI_DIAS, type CfdiRecibido } from '@megadulces/contracts/finance/cfdi-factura';
 import {
   TIPOS_PAGO_CON_COMPLEMENTO, complementoDeLaFactura, complementosPorProveedor, ligasDeLasFacturasPpd, resumenComplementos,
@@ -26,7 +26,7 @@ export const SQL_PPD_RECIBIDAS = `
 SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS emisor_rfc, c.emisor_nombre,
        nullif(coalesce(c.serie, '') || coalesce(c.folio, ''), '') AS serie_folio,
        ${sqlDiaDelCfdi('c')} AS fecha, c.total::float8 AS total,
-       nullif(c.impuestos ->> 'iva_trasladado', '')::float8 AS iva,
+       ${sqlIvaDelCfdi('c')} AS iva,
        coalesce(nullif(btrim(c.moneda), ''), 'MXN') AS moneda,
        (SELECT count(DISTINCT l.rep_uuid)::int
           FROM fiscal.cfdi_payment_links l

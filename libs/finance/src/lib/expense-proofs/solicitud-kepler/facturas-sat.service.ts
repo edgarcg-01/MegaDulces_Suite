@@ -15,6 +15,7 @@ import {
 import { construirPadron, resolverRfcAcreedor, type ViaRfc } from '../../contpaqi/rfc-acreedor';
 import { conceptosDelCfdi } from '../../goods-receipt-proofs/fuente-renglones';
 import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
+import { sqlIvaDelCfdi } from '@megadulces/contracts/finance/cfdi-lectura';
 import { leerDecisionesNorma } from '../../shared/norma-fiscal-autorizaciones.sql';
 
 /** La vía del contrato y la del primitivo CP.8.71 son la misma: si una cambia, esto deja de compilar. */
@@ -35,18 +36,8 @@ const DIAS_DEL_PADRON = 540;
  * La lectura vive en `shared/dia-del-cfdi.sql.ts` (`[PGP.225]` la necesitó también para el freno de la PUE).
  */
 const SQL_DIA_DEL_CFDI = sqlDiaDelCfdi('c');
-/**
- * El IVA trasladado. La descarga de ContPAQi lo trae resumido (`iva_trasladado`); la descarga masiva guarda el nodo
- * crudo del XML (`Traslados.Traslado`, un objeto o una lista): ahí es la suma de los traslados del impuesto 002.
- * Nunca `total_trasladados`, que incluye el IEPS.
- */
-const SQL_IVA_DEL_CFDI = `COALESCE(nullif(c.impuestos ->> 'iva_trasladado', '')::float8,
-  (SELECT sum(nullif(t ->> '@_Importe', '')::float8)
-     FROM jsonb_array_elements(CASE jsonb_typeof(c.impuestos #> '{Traslados,Traslado}')
-                                 WHEN 'array' THEN c.impuestos #> '{Traslados,Traslado}'
-                                 WHEN 'object' THEN jsonb_build_array(c.impuestos #> '{Traslados,Traslado}')
-                                 ELSE '[]'::jsonb END) t
-    WHERE t ->> '@_Impuesto' = '002'))`;
+/** El IVA trasladado: el resumen de ContPAQi o la suma de los traslados 002 de la descarga masiva (`cfdi-lectura`). */
+const SQL_IVA_DEL_CFDI = sqlIvaDelCfdi('c');
 
 interface ClaveDeAcreedor {
   rfc: string;

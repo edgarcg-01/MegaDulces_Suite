@@ -117,6 +117,12 @@ suite('[CPAG.2] el complemento de cada PPD recibida contra Postgres real (transa
     // Para el escaneo: una recibida y una emitida PPD viejas sin ningún REP (la regla vieja las marcaba a las dos).
     await cfdi(U(19), 20880, '2026-01-15', { emisor_rfc: SIN_KEPLER });
     await cfdi(U(20), 22040, '2026-01-16', { rol: 'emitidas', emisor_rfc: 'MDU010101AA1', receptor_rfc: RFC });
+    // El IVA de cada forma de `impuestos` (en 2028: fuera del rango y de la ventana del escaneo).
+    const traslado = (impuesto: string, importe: string) => ({ '@_Impuesto': impuesto, '@_TipoFactor': 'Tasa', '@_Importe': importe });
+    await cfdi(U(30), 1240, '2028-03-01', { emisor_rfc: SIN_KEPLER, impuestos: JSON.stringify({ Traslados: { Traslado: [traslado('002', '160.00'), traslado('003', '80.00')] } }) });
+    await cfdi(U(31), 500, '2028-03-02', { emisor_rfc: SIN_KEPLER, impuestos: JSON.stringify({ Traslados: { Traslado: traslado('002', '0.00') } }) });
+    await cfdi(U(32), 700, '2028-03-03', { emisor_rfc: SIN_KEPLER, impuestos: JSON.stringify({ iva_trasladado: 0, ieps_trasladado: 56 }) });
+    await cfdi(U(33), 900, '2028-03-04', { emisor_rfc: SIN_KEPLER, impuestos: JSON.stringify({}) });
 
     await trx.raw('SET LOCAL ROLE app_runtime');
   }, 120_000);
@@ -196,6 +202,15 @@ suite('[CPAG.2] el complemento de cada PPD recibida contra Postgres real (transa
   it('el filtro por RFC deja sólo ese proveedor', async () => {
     const r = await leerComplementos(trx, M, { ...RANGO, emisor_rfc: SIN_KEPLER.toLowerCase() }, '2030-06-10');
     expect(r.facturas.map((f) => f.uuid)).toEqual([U(15)]);
+  });
+
+  it('⭐ el IVA sale del CFDI con la lectura de Finanzas: el resumen de ContPAQi o los traslados 002 de la descarga masiva', async () => {
+    const r = await leerComplementos(trx, M, { desde: '2028-01-01', hasta: '2028-12-31' }, '2030-06-10');
+    const iva = Object.fromEntries(r.facturas.map((f) => [f.uuid, f.iva]));
+    expect(iva[U(30)]).toBe(160);   // sólo el 002: el IEPS (003) no es IVA
+    expect(iva[U(31)]).toBe(0);     // tasa 0 en el nodo crudo: cero medido
+    expect(iva[U(32)]).toBe(0);     // tasa 0 en el resumen de ContPAQi: cero medido
+    expect(iva[U(33)]).toBeNull();  // sin impuestos: sin dato, nunca 0
   });
 
   describe('[CPAG.3] el escaneo de Maat usa la misma regla', () => {
