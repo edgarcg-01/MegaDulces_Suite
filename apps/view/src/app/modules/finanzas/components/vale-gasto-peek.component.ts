@@ -532,7 +532,8 @@ type DocDelExpediente = DocEvidencia;
   .vp-editado { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); }
   .vp-editado-t { margin: 0; font-size: var(--fs-sm); color: var(--warn-soft-fg); display: flex; align-items: baseline; gap: var(--sp-1); flex-wrap: wrap; }
   .vp-cambios { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--fg-2); }
-  .vp-cambio-campo { color: var(--fg-3); }
+  /* Angular quita el espacio entre etiquetas: sin margen se leía «Forma de pago:Efectivo». */
+  .vp-cambio-campo { color: var(--fg-3); margin-right: var(--sp-1); }
   .vp-cambio-antes { color: var(--fg-3); }
   .vp-cambios .pi { font-size: var(--fs-micro); color: var(--fg-3); margin: 0 var(--sp-1); }
   .vp-borrar { display: flex; justify-content: flex-end; margin-top: var(--sp-4); padding-top: var(--sp-3);

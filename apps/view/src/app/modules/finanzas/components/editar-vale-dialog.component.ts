@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, model, output, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, of, catchError, map } from 'rxjs';
@@ -19,6 +20,7 @@ import {
 } from '../comprobaciones.service';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { money } from '../../../shared/util';
+import { parseLocalDate } from '../../../core/utils/mx-date';
 
 /** Un archivo nuevo, elegido en el diálogo. `subido` se llena al subirlo: si guardar falla, no se re-sube. */
 interface Nuevo { clave: string; nombre: string; dataUri: string; subido: ProofFile | null; }
@@ -41,7 +43,7 @@ export type ValeAEditar = Pick<ValeGasto,
 @Component({
   selector: 'app-editar-vale-dialog',
   standalone: true,
-  imports: [FormsModule, ButtonModule, DialogModule, FileUploadModule, SelectModule, TextareaModule],
+  imports: [DatePipe, FormsModule, ButtonModule, DialogModule, FileUploadModule, SelectModule, TextareaModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <!-- Sin cierre implícito: Esc o la X tirando lo ya corregido es la pérdida silenciosa que DESIGN.md §8 prohíbe. -->
@@ -120,7 +122,7 @@ export type ValeAEditar = Pick<ValeGasto,
           <div class="ev-fijos">
             <b>No se edita aquí — viene de la solicitud en Kepler:</b>
             importe <span class="ev-mono">{{ money(v.importe) }}</span> · proveedor {{ v.proveedor || 'sin proveedor' }}
-            @if (v.fecha_gasto) { · fecha <span class="ev-mono">{{ v.fecha_gasto }}</span> }.
+            @if (v.fecha_gasto) { · fecha <span class="ev-mono">{{ diaLocal(v.fecha_gasto) | date: 'dd/MM/yy' }}</span> }.
             <br>Si alguno está mal, corrígelo en Kepler, o borra este vale y vuelve a capturarlo.
           </div>
 
@@ -197,6 +199,8 @@ export class EditarValeDialogComponent {
   readonly maxArchivoBytes = MAX_ARCHIVO_GASTO_BYTES;
   readonly maxMb = MAX_ARCHIVO_GASTO_MB;
   readonly money = money;
+  /** La fecha del gasto llega como ISO a medianoche UTC: se lee como día local, igual que el vale. */
+  diaLocal(iso: string | null | undefined): Date | null { return parseLocalDate(iso); }
 
   readonly concepto = signal('');
   readonly forma = signal<string | null>(null);
