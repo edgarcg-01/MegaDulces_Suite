@@ -9,7 +9,7 @@
 ---
 
 ## [Unreleased]
-### Added — Ruta › Llevar pedidos: quien reparte para varias sucursales elige a cuál da servicio (MCP.40.4.7 · 2026-12-13 · en código, sin soltar)
+### Added — Ruta › Llevar pedidos: quien reparte para varias sucursales elige a cuál da servicio (MCP.40.4.7 · 2026-12-13 · en prod con #760)
 - Quien reparte para varias sucursales (el CEDIS) elige la sucursal a la que da servicio y ve sólo los pedidos de ésa; se le propone la que eligió la vez pasada o la de su ficha. Con una sola sucursal no hay nada que elegir: la pantalla dice cuál es. El vendedor que reparte sigue viendo sólo los suyos, y «Mis guías de hoy» muestra todas sus guías.
 - La guía, lo que hay que recolectar y las partes de los pedidos agrupados nombran la sucursal en vez de su número.
 - Internal: la app manda `warehouse_codes` en cada llamada de `field/presale`; el servidor ya lo cruzaba con el alcance del repartidor y ahora también lo respeta para el god, que antes veía todas. Las sucursales salen de `GET users/me/scope` y la de la ficha de `GET users/me/context`. Pendiente de Edgar: el alcance del rol de repartidor es «todas» (MCP.40.4.8).
