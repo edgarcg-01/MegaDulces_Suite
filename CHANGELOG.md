@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Fixed — Almacén › Autoabasto y Compras: el pedido de sucursal ya no rebota cuando se cancela su molde en Kepler (PQ.134 · 2026-12-12 · en código, sin soltar)
+- La Suite escribe el pedido de sucursal (`U-D-40`) copiando un pedido real de Kepler. El de Morelia Abastos estaba cancelado y vacío: desde el 24-nov rebotaron 180 pedidos con «no tiene renglones de los que copiar», que no decía por qué, y ninguno llegó nunca a Kepler.
+- Antes de escribir, el molde se revisa: si no existe, está cancelado o no tiene renglones, se copia el pedido sano más reciente de ese servidor (abierto, `AUTORIZADO`, dirigido a otra sucursal y no a una ruta, sin responsables, con renglones y no escrito por la Suite). Si no hay ninguno, el aviso dice qué pasó y qué hay que cambiar.
+- La requisición de compra no cambia.
+- Internal: `kepler-molde-vivo.ts` (`moldeVivo`, `porQueMuerto`); `DOCTIPOS.traspaso.moldeSustituto`; el registro de la API avisa con `[PQ.134]` qué molde reemplazó. Sin migración ni permisos.
+
 ### Fixed — Ruta › Llevar: un pedido cargado en su guía ya no se marca «Entregado» desde Pendientes (MCP.40.4.3 · 2026-12-11 · en código, sin soltar)
 - Lo encontró el canario de «Cobrar en Kepler»: el pedido ya cargado en su guía se marcó «Entregado» en Pendientes, y la guía dejó de aceptar su entrega («regrésalo a caja»): sólo se podía liquidar registrándolo como no entregado.
 - «Marcar entregado» y la entrega inmediata se niegan para un pedido que va en una guía («la entrega se registra en «Llevar»…») o que ya se entregó en ella, y dicen el folio de la guía.
