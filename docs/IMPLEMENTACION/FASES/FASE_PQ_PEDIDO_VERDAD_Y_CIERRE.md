@@ -210,7 +210,9 @@ veredicto por renglón.
   de M1. PQ.6 es el único que toca un número, y va condicionado.
 - **Las actas completas** de P-COM-00 (ACT-KEP, ACT-CIE): acá sólo el motivo de cancelación (PQ.9) y
   la constancia de aprobación (PQ.11). El primitivo compartido de actas va aparte (ADR-056).
-- **Autoabasto** (`/almacen/autoabasto`, Fase AB): mismo motor, otra decisión, otra audiencia.
+- **El motor y la pantalla de Autoabasto** (`/almacen/autoabasto`, Fase AB): mismo motor, otra decisión, otra audiencia.
+  ⚠️ Corregido el 2026-12-13 al cerrar `[PQ.134]` (DT6 del anexo de traspasos): **el envío del pedido de sucursal
+  a Kepler sí es de PQ**: vive en `FASE_PQ_ANEXO_TRASPASOS.md` por DT1, firmada por Edgar el 2026-11-09.
 - **Auditoría visual** de la pantalla: nivel A pendiente; RA-UX.10 la hizo el 21-oct y está en prod.
 - Por regla del repo: sin importers, sin copias de tabla, sin levantar backend local, sin push ni PR
   sin pedir, CORS y credenciales fuera.
