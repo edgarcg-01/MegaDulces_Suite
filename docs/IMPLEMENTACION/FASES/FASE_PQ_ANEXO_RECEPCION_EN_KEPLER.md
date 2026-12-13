@@ -568,6 +568,42 @@ renglón de 4 quedó bajo; su vale se canceló el 29-sep, un minuto después de 
   la regla de cierre (§3f.2). **Si el vale tiene una orden de entrada viva, la baja se niega** y pide cancelar primero la
   orden, como hace Kepler en 158 de 158. Mientras `[PQ.112.6]` no exista, esa orden se cancela en Kepler.
 
+## 3i. Quién lee el vale hoy, antes de voltearlo (2026-12-13) — condición de DR0
+
+DR0 voltea el significado del vale: hoy es *lo que llegó y se contó*; con la cita será *lo que el proveedor anunció*,
+antes del camión. Medido en `pg-prod` en sólo lectura (scripts `m31`–`m35` de la sesión) y en el código de `main`.
+
+**En Kepler** el lector del vale es quien captura la orden de entrada desde él (30 días, las 9 sucursales). Hoy la orden
+llega una mediana de **3 minutos** después del vale (p75 206 min): 693 de 1,120 en menos de una hora y 111 después de un
+día. La captura la misma clave en el 91–100 % de las sucursales, salvo la 00 (33 %). Vales vivos sin orden: 33 (mediana
+2 días). Hoy, «vale» es casi «llegó el camión».
+
+**En la Suite**, el uso es el de `analytics.ui_usage` en 30 días (llamadas a la API por rol; no dice persona):
+
+| Lector | Qué toma del vale | Uso | Si el vale nace en la cita | Peso |
+|---|---|---|---|---|
+| «En camino» del pedido sugerido, el libro y el plan nocturno (`analytics.replenishment_plan`, al día) | la OC sale de «en camino» si tiene orden de entrada o su `c43` es `R`, `F` o `C` | 23,703 llamadas, 31 de 31 días, 13 roles | la OC sale de «en camino» con la cita, y el sugerido vuelve a pedir lo anunciado | **Alto** |
+| OC abiertas | vale vivo sin orden = «falta la entrada: es de almacén»; probabilidad de llegar 0 si `R` o `F` | 2,777, 28 días, 11 roles | toda OC con cita se rotula como falla de almacén | **Alto** |
+| Existencia negativa | «vale sin orden de entrada» como causa del negativo | 732, 14 días, prevención | cada vale de cita se vuelve una causa falsa | **Alto** |
+| Aviso de entrega (`[PQ.151]`) | pendiente = pedido − vales vivos − avisos confirmados | 238, 9 días, 5 roles | el aviso que escribe su vale se resta dos veces | **Alto** (es nuestro) |
+| Cancelar y editar la OC | se niega si hay un vale vivo: «ya se recibió algo» | 1,296, 26 días, 9 roles | la OC se congela desde la cita y el mensaje dice algo falso | Medio |
+| Expediente de recepción y entregas pendientes (`analytics.erp_goods_receipts`) | fecha, hora y usuario de recepción = captura del vale | 3,145 y 212 | dice la fecha y la persona de la cita | Medio |
+| Surtido del proveedor (sugerido y revisión de proveedor) | lo surtido = renglones del vale que ya tienen aplicación | revisión: 70 | lo surtido pasa a ser lo anunciado | Medio |
+| Maat («factura sin recepción») y materialidad (`analytics.expense_doc_chain`: 14,883 de 16,172 filas con vale) | el vale es la recepción | 214 y 2 | un vale anunciado cuenta como recibido | Medio |
+| Ligas y folios (cadena de documentos, costo contra la OC, revisión de facturas, etiquetas del Andén) | sólo muestran el folio | — | nada | Bajo |
+| Calendario de compras, flujo de compras, calendario de pagos | no leen el vale (el vencimiento es el de Kepler) | — | — | Ninguno |
+
+El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada en 30 días.
+
+- ⇒ **Lo que exige el volteo, antes o junto con `[PQ.112.4]`:**
+  - **Una sola definición de «llegó»: la orden de entrada `X-A-40`**, no el vale ni el estado de la OC. «En camino»
+    pasa a ser lo pedido sin vale más los vales sin orden. Cambia las filas 1, 2, 3, 6, 7 y 8.
+  - El aviso deja de contar como «en camino» en cuanto escribe su vale (fila 4).
+  - Cancelar o editar una OC con un vale de cita: primero la baja del vale (§3h), y el mensaje deja de decir «ya se
+    recibió» (fila 5).
+  - En Kepler no cambia nada: quien captura la orden de entrada sigue leyendo el vale; sólo que ahora el vale llega antes.
+  - Con el interruptor por sucursal (D37), todo esto pesa sólo en la piloto mientras dure el piloto.
+
 ## 4. Lo que creíamos y se matiza
 
 | # | Lo que decía | Lo que midió prod hoy |
@@ -877,6 +913,7 @@ sólo lectura no compite con ellos.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-13 | **`[PQ.112.1]` quién lee el vale hoy, antes de voltearlo** (§3i, condición de DR0): en Kepler, quien captura la orden de entrada (mediana 3 minutos después del vale); en la Suite, cuatro lectores de peso alto —«en camino» del sugerido (23,703 llamadas en 30 días), OC abiertas, existencia negativa y el propio aviso de entrega—, cuatro de peso medio y el resto sólo muestra el folio. El volteo exige una sola definición de «llegó»: la orden de entrada | Francisco · Claude |
 | 2026-12-13 | **`[PQ.112.1]` la baja del vale** (§3h): el cancelado queda en `C`, en cero y sin renglones; la OC recupera su pendiente (16 de 17 OC estáticas; 6 de 6 y 82 de 82 renglones contra la foto), su saldo vuelve al total y queda en `A` si no le queda vale vivo (18 de las 19 en `A` tienen un cancelado, contra 2.3 %). El vale rebaja la OC en cualquier estado vivo. Con orden de entrada: ningún vale se cancela con su orden viva (158 de 158 canceladas, siempre antes o en el mismo minuto), y cancelar la orden devuelve el pendiente al vale y lo deja en `A` (15 de 17). Sin causa: 2 de 134 OC de septiembre que no recuperaron todo. **Propuesta de Francisco:** el vale sale antes que la orden de entrada (cambia DR1); espera a Edgar | Francisco · Claude |
 | 2026-12-12 | **`[PQ.112.1]` la comparación contra la foto** (§3g; tocaba el 7). El saldo de la OC **sí tiene regla**: lo recibido a precio de la OC por el factor de impuestos de toda la OC (50 de 50 vales, 168 de 168 OC de la Suite en R, placebo 0–1). Corrige §3f.4, que leyó `c15` como subtotal y es el IEPS. El vale queda con todo su efecto sobre la OC medido. La orden de entrada: costo = última entrada en 142 de 142 y acumulados en 126 de 142; 12 se reinician por periodo, con regla NO MEDIDA, y eso frena `[PQ.112.6]` | Claude |
 | 2026-12-05 | **`[PQ.112.1]` lo que faltaba del testigo** (§3f): el folio de vale y orden de entrada sale del mismo contador que la OC (9 de 9, sin huecos, al día); Kepler da por terminada la OC con saldo ≤ 0 y ningún renglón negativo (4,465 de 4,469): explica las 31 cerradas con pendientes y las 274 que no cierran nunca; el 73 % de las OC de la Suite con vale quedaron parciales (205 de 281, contra 7.1 % a mano) por la `CJA`. El saldo `c42` de la parcial sigue sin regla (7 fórmulas, la mejor 17 %): foto de existencia, costo y OC abiertas tomada para compararla el lunes, con sus instrumentos probados con control positivo | Claude |
