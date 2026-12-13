@@ -231,7 +231,7 @@ function exportaDelBarril(barril, { archivos, leer }) {
     for (const m of texto.matchAll(RE_EXPORTA)) nombres.add(m[1]);
     for (const m of texto.matchAll(RE_EXPORT_LLAVE)) {
       for (const parte of m[1].split(',')) {
-        const t = parte.trim();
+        const t = parte.trim().replace(/^type\s+/, ''); // `export { A, type B }`: el type es de la LISTA
         if (!t) continue;
         const como = t.split(/\s+as\s+/);
         nombres.add((como[1] || como[0]).trim());
@@ -369,6 +369,20 @@ if (process.argv.includes('--self-test')) {
   ck('un comentario de bloque de verdad sí se ignora',
     analizar('X', falso({ 'a.ts': "/* import('./falta'); */\nexport const A = 1;" })).length === 0);
 
+  // 9. ⭐ REGRESIÓN. En `export { A, type B }` el `type` es parte de la LISTA, no del `export`:
+  //    la regex sólo pelaba el prefijo de `export type { … }`, así que el barril de finance
+  //    registraba el nombre literal "type Contexto" y `Contexto` nunca se encontraba. Medido el
+  //    2026-12-12: `caja-de-ahorro.service.ts` salía ROJO contra un barril que SÍ lo exporta
+  //    (línea 106), y con eso `Lint & test` quedó rojo en main para todas las sesiones.
+  const r9 = analizar('X', falso({
+    'apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.service.ts':
+      "import { semanaDeCajaDeAhorro, Contexto } from '@megadulces/finance';",
+    'libs/finance/src/index.ts':
+      "export { semanaDeCajaDeAhorro, type Contexto } from './lib/caja/estado-de-ahorrador';",
+    'libs/finance/src/lib/caja/estado-de-ahorrador.ts':
+      'export type Contexto = { tenant: string };\nexport function semanaDeCajaDeAhorro() {}',
+  }));
+  ck('un `type` inline dentro de export { } no se pega al nombre', r9.length === 0);
   console.log(fallas ? `\n  ${fallas} falla(s)\n` : '\n  self-test OK\n');
   process.exit(fallas ? 1 : 0);
 }
