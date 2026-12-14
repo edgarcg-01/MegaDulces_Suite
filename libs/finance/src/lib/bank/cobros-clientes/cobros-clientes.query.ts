@@ -74,7 +74,7 @@ export async function leerHechosCobrosClientes(trx: Knex.Transaction, tenantId: 
             coalesce(array_agg(DISTINCT btrim(m.c11::text)) FILTER (WHERE m.c11 IS NOT NULL), '{}') AS facturas
        FROM kepler_ods.kdm1 h
        LEFT JOIN kepler_ods.kdfe33pagm1 p ON p.sucursal = h.sucursal AND p.c2 = h.sucursal || 'UA0701' AND p.c3 = btrim(h.c6::text)
-       LEFT JOIN kepler_ods.kdm5 m ON m.sucursal = h.sucursal AND btrim(m.c1) = h.sucursal AND m.c2 = 'U' AND m.c3 = 'A'
+       LEFT JOIN analytics.kepler_kdm5_vigente m ON m.sucursal = h.sucursal AND btrim(m.c1) = h.sucursal AND m.c2 = 'U' AND m.c3 = 'A'
                                   AND m.c4::text = '7' AND m.c6 = h.c6
       WHERE btrim(h.c1) = h.sucursal AND h.c2 = 'U' AND h.c3 = 'A' AND h.c4::text = '7' AND btrim(h.c43) <> 'C'
         AND h.c9::date BETWEEN (?::date - ${DIAS_DE_COBROS}) AND (?::date + ${DIAS_DE_COBROS})
