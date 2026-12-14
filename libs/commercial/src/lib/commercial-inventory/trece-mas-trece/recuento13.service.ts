@@ -39,7 +39,7 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, cambiarEstado } from '@megadulces/platform-core';
 import { InventoryCountService, SIN_EQUIVALENCIA, TOPE_CANTIDAD_CONTADA, sinEquivalenciaPendiente } from '../inventory-count.service';
 import { costosDelInventario } from '../costo-del-inventario';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
@@ -1195,9 +1195,11 @@ export class Recuento13Service {
         created_by: uid,
         updated_by: uid,
       });
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({ status: 'ready_to_reconcile', updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'ready_to_reconcile', actor: uid, nombre: `El folio ${folio.folio}`,
+        reason: conSalvedades ? escritas : null,
+        set: { updated_at: trx.raw('clock_timestamp()'), updated_by: uid },
+      });
       this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${firmaComo}${conSalvedades ? ', con salvedades' : ''})`);
     });
     return (await this.estado(countId, tieneClaveDeFirma)).firma;
@@ -1389,11 +1391,11 @@ export class Recuento13Service {
       const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
       // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre: si no, siguen vivos en un folio cerrado.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
-      await trx('commercial.inventory_counts').where({ id: countId }).update({
-        status: 'reconciled', reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
+      await cambiarEstado(trx, { machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'reconciled', actor: uid, nombre: `El folio ${folio.folio}`, set: {
+        reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
         updated_at: trx.fn.now(), updated_by: uid,
-      });
+      } });
       // `[ICR.SEG.2]` La lista que la sucursal busca y recuenta, sembrada con el folio ya cerrado. Si no se puede (las
       // reglas sin contestar), el cierre sigue y lo dice; la lista se siembra después.
       const seguimiento = await sembrarAlCerrar(trx, countId, uid, this.logger);

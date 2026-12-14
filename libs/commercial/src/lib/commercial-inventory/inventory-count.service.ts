@@ -70,7 +70,7 @@ import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type Re
 import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
-import { todayMx } from '@megadulces/platform-core';
+import { cambiarEstado, todayMx } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
 import { reservaExiste } from './reserva-por-tipo';
@@ -3008,9 +3008,10 @@ export class InventoryCountService {
         ? await leerProductosDeLosRacks(trx, count.test_aisle_ids as string[])
         : null;
       const freeze = count.es_prueba ? false : dto.freeze_movements !== false;
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({ status: 'counting', cut_at: trx.fn.now(), freeze_movements: freeze, updated_at: trx.fn.now(), updated_by: uid });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'counting', actor: uid, nombre: `El folio ${count.folio}`,
+        set: { cut_at: trx.fn.now(), freeze_movements: freeze, updated_at: trx.fn.now(), updated_by: uid },
+      });
       await sembrarFotoDelLibro(trx, { countId, warehouseId: count.warehouse_id, promociones, subsetIds, alCortar: true });
       const [{ n }] = await trx('commercial.inventory_count_items').where({ count_id: countId }).count<{ n: string }[]>('* as n');
       if (Number(n || 0) === 0)
@@ -3398,9 +3399,10 @@ ${cal.nota}` : cal.nota } : {}),
         }
       }
 
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({ status: 'review', updated_at: trx.fn.now(), updated_by: this.userId() });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'review', actor: this.userId() ?? null, nombre: `El folio ${count.folio}`,
+        set: { updated_at: trx.fn.now(), updated_by: this.userId() },
+      });
 
       /** `sin_equivalencia`: renglones que NO se calificaron por estar contados en una unidad sin
        *  equivalencia conocida. Se declara: no son resueltos ni discrepancias (regla 11). */
@@ -5615,10 +5617,9 @@ ${cal.nota}` : cal.nota } : {}),
         uid)
       : { created: 0, folios: [] as string[] };
     const corregirFactor = aj.filas.filter((x) => x.accion === 'ajusta_y_corrige_factor').map((x) => x.id);
-    await trx('commercial.inventory_counts')
-      .where({ id: count.id })
-      .update({
-        status: 'reconciled',
+    await cambiarEstado(trx, {
+      machine: 'inventory_count', table: 'commercial.inventory_counts', id: count.id, to: 'reconciled', actor: uid, nombre: `El folio ${count.folio}`,
+      set: {
         reconciled_at: trx.fn.now(),
         reconciled_by: uid,
         closed_at: trx.fn.now(),
@@ -5626,7 +5627,8 @@ ${cal.nota}` : cal.nota } : {}),
         variance_value_abs: aj.valor_abs,
         updated_at: trx.fn.now(),
         updated_by: uid,
-      });
+      },
+    });
     // ⭐ `[ICR.Z0.8]` (integración) El conteo completa el mapa: lo ENCONTRADO donde no estaba asignado
     // se agrega a `bin_assignments` (origen «encontrado en conteo», con el folio). Lo que se propone
     // QUITAR no se toca: lo aprueba el supervisor por rack. En un savepoint: si el mapa no se puede
@@ -6208,10 +6210,9 @@ ${cal.nota}` : cal.nota } : {}),
         );
       }
 
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({
-          status: 'reconciled',
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'reconciled', actor: uid, nombre: `El folio ${count.folio}`,
+        set: {
           reconciled_at: trx.fn.now(),
           reconciled_by: uid,
           closed_at: trx.fn.now(),
@@ -6219,7 +6220,8 @@ ${cal.nota}` : cal.nota } : {}),
           variance_value_abs: +absVarValue.toFixed(2),
           updated_at: trx.fn.now(),
           updated_by: uid,
-        });
+        },
+      });
 
       // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
@@ -6361,10 +6363,9 @@ ${cal.nota}` : cal.nota } : {}),
       // avance forzado (`[Etiqueta] … · quién · fecha · Motivo: …`). Antes se pegaba AL PRINCIPIO y
       // sin salto, así que el historial quedaba al revés y no se podía leer por línea.
       const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({
-          status: 'cancelled',
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'cancelled', actor: this.userId() ?? quien, reason: motivo, nombre: `El folio ${count.folio}`,
+        set: {
           closed_at: trx.fn.now(),
           notes: trx.raw(
             `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
@@ -6372,7 +6373,8 @@ ${cal.nota}` : cal.nota } : {}),
           ),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
-        });
+        },
+      });
       // `[ICR.SEG.1.0]` Cancelar el folio cancela sus recuentos vivos: nadie los va a hacer.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CANCELADO, this.userId() ?? null);
       if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cancelar.`);
@@ -6954,7 +6956,10 @@ ${cal.nota}` : cal.nota } : {}),
         await trx('commercial.inventory_counts').where({ id: countId }).update({ current_pass: 2 });
         return { current_pass: 2, status: 'counting', next: 'count_pass_2' };
       }
-      await trx('commercial.inventory_counts').where({ id: countId }).update({ status: 'review' });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'review', actor: this.userId() ?? null, nombre: `El folio ${count.folio}`,
+        reason: motivoForzar || null,
+      });
       return { current_pass: pass, status: 'review', next: 'review' };
     });
 

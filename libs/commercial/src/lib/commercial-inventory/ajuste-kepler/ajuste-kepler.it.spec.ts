@@ -15,6 +15,7 @@ import knexFactory, { type Knex } from 'knex';
 import type { KeplerInventarioEntrada, KeplerInventarioResultado, KeplerInventoryAdjustmentSinkPort } from '@megadulces/contracts';
 import { AjusteKeplerService, ENV_ESCRITURA } from './ajuste-kepler.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
+import { folioEnEstado } from '../folio-en-estado.arnes-it';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -90,7 +91,8 @@ suite('[ICR.Z7] Ajuste y exportación contra Postgres real', () => {
       ritmo: opts.ritmo ?? 'adhoc',
     };
     if (tieneCutAt) fila.cut_at = '2026-12-02T13:00:00Z'; // 07:00 en México
-    const [c] = await trx('commercial.inventory_counts').insert(fila).returning('id');
+    // `[ICR.R3b]` Nace contando y llega a su estado por el mapa: un folio que nace conciliado lo rechaza la base.
+    const c = { id: await folioEnEstado(trx, fila) };
     const id: Record<string, string> = {};
     const sku: Record<string, string> = {};
     for (const [i, p] of prods.entries()) {
