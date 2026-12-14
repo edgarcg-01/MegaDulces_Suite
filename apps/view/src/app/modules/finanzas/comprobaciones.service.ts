@@ -92,6 +92,8 @@ export interface ExpenseProof {
    */
   ediciones?: number;
   ultima_edicion?: EdicionRegistrada | null;
+  /** `[GX.116]` De dónde nació el vale (`solicitud` = en la Suite). Sólo lo trae /mine; ausente = no se sabe y decide el servidor. */
+  origen?: string | null;
   /**
    * [PGP.122.23] Sólo en /mine: si se le ofrece cancelar su solicitud (y por qué puerta), la cancelación pedida, la
    * negada o la ya cancelada. Ausente = servidor anterior: no se ofrece.
@@ -502,6 +504,8 @@ export interface ValeGasto {
    */
   ediciones?: number;
   ultima_edicion?: EdicionRegistrada | null;
+  /** `[GX.116]` De dónde nació el vale (`solicitud` = en la Suite). Sólo lo trae /mine; ausente = no se sabe y decide el servidor. */
+  origen?: string | null;
   /** [PGP.122.23] Igual que en ExpenseProof: sólo lo trae /mine. */
   cancelacion?: CancelacionDelVale | null;
   folio_solicitud: string | null;

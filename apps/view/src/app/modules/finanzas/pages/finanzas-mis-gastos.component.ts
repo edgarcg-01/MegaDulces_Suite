@@ -34,7 +34,7 @@ import { aceptaEvidenciaAdicional } from '@megadulces/contracts';
 import { ESTADO_QUE_SE_BORRA } from '@megadulces/contracts';
 import { BorrarValeDialogComponent } from '../components/borrar-vale-dialog.component';
 // `[GX.116]` Corregir tu vale mientras nadie lo aprueba.
-import { ESTADO_QUE_SE_EDITA, type ResultadoDeEdicion } from '@megadulces/contracts';
+import { sePuedeEditarElVale, type ResultadoDeEdicion } from '@megadulces/contracts';
 import { EditarValeDialogComponent } from '../components/editar-vale-dialog.component';
 import { ValesBorradosDialogComponent } from '../components/vales-borrados-dialog.component';
 import {
@@ -719,9 +719,10 @@ export class FinanzasMisGastosComponent {
     // `[GX.115]` Tu vale repetido se borra mientras nadie lo ha revisado. Lo demás (nació en la Suite, está en Kepler, lo
     // usa un viaje) lo dice el servidor al intentarlo.
     const conBorrar: readonly AccionVale[] = status === ESTADO_QUE_SE_BORRA ? [...conCancelar, 'borrar'] : conCancelar;
-    // `[GX.116]` Y se corrige mientras nadie lo aprueba. Lo demás (nació en la Suite, está en Kepler, lo usa un viaje) lo
-    // dice el servidor al guardar, con la misma regla del contrato.
-    return status === ESTADO_QUE_SE_EDITA ? [...conBorrar, 'editar'] : conBorrar;
+    // `[GX.116]` Y se corrige mientras nadie lo aprueba, con la MISMA regla del contrato que aplica el servidor: una
+    // solicitud que nació en la Suite no ofrece «Editar» (el servidor la rechazaría al guardar). Lo que la lista no trae
+    // (si un viaje lo usa) lo sigue diciendo el servidor al guardar.
+    return sePuedeEditarElVale(this.abierto()) ? [...conBorrar, 'editar'] : conBorrar;
   }
   cerrarCancelar(abierto: boolean): void { if (!abierto) this.paraCancelar.set(null); }
 

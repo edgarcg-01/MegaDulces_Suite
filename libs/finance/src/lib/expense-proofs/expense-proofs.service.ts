@@ -1948,6 +1948,9 @@ export class ExpenseProofsService {
           // `[GX.54]` Viaja para que la tarea diga QUE falta: el vale aprobado con cotizacion
           // debe la FACTURA, y «subi la evidencia» se lee como que no se recibio nada.
           'provisional',
+          // `[GX.116]` Viaja para que «Mis gastos» no ofrezca «Editar» en una solicitud que nació en la Suite: el servidor
+          // la rechazaría al guardar (`porQueNoSeEdita`), y pedir trabajo para luego negarlo es lo que la ley 13 prohíbe.
+          'origen',
           'validated_by', 'validated_at', 'motivo_rechazo', 'created_by', 'created_at')
         .orderBy('created_at', 'desc').limit(limit);
       /**
