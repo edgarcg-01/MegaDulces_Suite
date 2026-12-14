@@ -70,10 +70,10 @@ function montar(llaves: string[]) {
     resumenDeCartera: vi.fn(() =>
       of({
         fichas: 1,
-        activas: { valor: 1, de: 1 },
+        activas: 1,
         con_ruta: { valor: 1, de: 1 },
         con_tienda: { valor: 0, de: 1 },
-        credito_asignado: { valor: 5000, de: 1 },
+        credito_asignado: 5000,
         credito_moneda: 'MXN',
         medido_en: '2026-12-12T00:00:00.000Z',
       }),

@@ -159,7 +159,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
           <article class="cell cell-span-3">
             <span class="cell-icon" aria-hidden="true"><i class="pi pi-users"></i></span>
             <span class="cell-label">Activos</span>
-            <span class="cell-value is-headline" [appCountUp]="r.activas.valor" countUpFormat="int"></span>
+            <span class="cell-value is-headline" [appCountUp]="r.activas" countUpFormat="int"></span>
             <span class="cell-sub">de {{ r.fichas }} fichas · altas por día, 30 días</span>
             @if (newBars(); as b) {
               <div class="cu-minibars" aria-hidden="true">
@@ -199,8 +199,8 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
             <span class="cell-icon" aria-hidden="true"><i class="pi pi-wallet"></i></span>
             <span class="cell-label">Crédito asignado</span>
             <!-- Un monto con el que se decide no se anima: un valor intermedio es un monto que no existe. -->
-            <span class="cell-value">{{ r.credito_asignado.valor | currency:r.credito_moneda:'symbol-narrow':'1.0-0' }}</span>
-            <span class="cell-sub">suma de límites de {{ r.credito_asignado.de }} activos, sin impuestos</span>
+            <span class="cell-value">{{ r.credito_asignado | currency:r.credito_moneda:'symbol-narrow':'1.0-0' }}</span>
+            <span class="cell-sub">suma de límites de {{ r.activas }} activos, sin impuestos</span>
           </article>
         </div>
       }
