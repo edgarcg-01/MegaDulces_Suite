@@ -181,6 +181,7 @@ otro camión, *cuando* se escanea, *entonces* avisa y no la cuenta.
 | 2026-12-13 | **GP.ST.8 habla las unidades del pedido, y el checado visto con `/api` simulado.** La etiqueta amarilla se numera como el checado: la paquetería «P1, P2…» y lo cerrado «1/7 … 7/7» sobre todo el pedido aunque mezcle cajas, bultos y cubetas, con el empaque escrito (CAJA, BULTO, CUBETA; una clave desconocida sale tal cual). Toma lo que el servidor ya manda (`bultoDeCajaP`, `bultoDeCerrada` sobre `ChecadoEtiquetaP` / `ChecadoEtiquetaCJ`): mismo número grande y mismo código de barras que la etiqueta de hoy. La parada dice «PARADA 4» y no «P4», que se confundía con la caja P4; el camión pasa al renglón del folio. Pruebas: 25 (de 16; el spec es de esta misma sesión, no estaba en `main`); dos mutaciones en rojo; la caja negra sin QR se desbordaba 0.45 mm y la prueba nueva lo cazó. Salida real a PDF: 6 hojas por rollo y las 7 lecturas (6 barras y el QR de P1) decodifican en los dos. Pantalla real del checado en local con `/api` simulado, a 390 y 1280 px, con un pedido mixto y una paquetería: sin errores; lo que imprime hoy (GP.4) se capturó de `printIsolated`. Hallazgo: la etiqueta de hoy no dice el empaque, sólo el producto. ⚠️ **Corrección (misma tarde):** ese pedido traía una bolsa como unidad cerrada y la pantalla dijo «1 bol»; eso lo fabricó el dato simulado: para el servidor sólo CJA, BTO y CUB son cerradas (`UNIDADES_CERRADAS`, `libs/commercial/src/lib/shared/kdii-codigo.ts`) y la bolsa va a la paquetería. Se corrigieron el spec y los comentarios; la pregunta queda como D-T16 **Sigue sin conectarse al checado** (GP.ST.9, espera el «sí»); **no impresa en la TSC** |
 | 2026-12-13 | **Simulador del flujo completo, fuera del repo** (scratchpad del dev): tres ventanas — surtidor (`/almacen/surtir`), checadora (`/almacen/checar`) y simulador (recorrido, botón de Facturación, hoja de códigos e impresora) — con las pantallas reales del view local y todo `/api` contestado en el navegador (websockets cerrados; nada llega a la API). Las reglas del checado se copiaron de `checado.service.ts` para imitarlo. Prueba automática de punta a punta: surtir 7 renglones con carreta → el checado dice que espera a Facturación → Facturación (simulada) → checar con un código ajeno, uno que sobra y dos cajas P → terminar → 3 trabajos a la impresora, cada uno junto a su etiqueta amarilla. Hallazgo: **Surtir con un solo almacén y una cuenta sin almacén asignado dice «Elige tu almacén» y no muestra con qué elegirlo** (el selector sólo sale con 2 o más y no toma el único, como sí hace Checar en `almacen-checar.component.ts:498`); no se tocó |
 | 2026-12-14 | **Surtir con un solo almacén ya no pide «Elige tu almacén» sin selector** (`bb3cae099`, GP.ST.1): sin almacén guardado ni uno de la cuenta que coincida, toma el único, igual que Checar. Con 2 o más sigue pidiendo elegir (la prueba negativa existente no cambió). Spec de Surtir 159/159; se agregó un `it.each` de 2 casos que sale rojo sin el arreglo (ley 16: prueba nueva, ninguna existente cambió). `check:pantalla almacen`: 0 nuevas. Mirado en local con `/api` simulado (view reiniciado, cuenta sin almacén, un almacén): sale «Padre Hidalgo» arriba y la lista de Telemarketing con su «Tomar», sin «Elige tu almacén». No mirado en prod con una cuenta real |
+| 2026-12-14 | **El recorrido de un pedido de Telemarketing por las ocho pantallas de Kepler, leído en el ODS** (§10, para el PM). Se hizo en el Kepler vivo de la 01, no en uno de pruebas, y la factura quedó timbrada: cancelarla lo decide Facturación. Lectura en sólo lectura, con el `system_identifier` de prod verificado, del pedido, su `U-D-41` y su `U-D-08`. Nuevo: el chofer está en `kdm1.c84`; las cantidades por etapa (`kdm2.c51`–`c54`) van en la presentación; los responsables son claves de Kepler. Todo indica que la guía nace en la asignación de transporte (P-GP.9), pero falta una foto antes y después para atribuir cada columna a su pantalla. Sin código. Abre D-K1–D-K4 para Edgar |
 
 ---
 
@@ -226,3 +227,68 @@ R4 GP.ST.12. GP.ST.7 puede ir sola, antes.
 **Lo que no se midió:** la hoja de prueba no se ha impreso en la TSC ni leído con la pistola y un celular de piso;
 cuántas carretas y carritos hay dados de alta hoy en Padre Hidalgo (prod sin conexión desde el 2026-12-13); si
 `kdm1.c83` viene lleno en los pedidos de Telemarketing al autorizar.
+
+---
+
+## 10. Cómo se hace hoy en Kepler, de punta a punta (recorrido del 2026-12-14)
+
+> Para el PM. Contexto para escribir en Kepler (ADR-117, GP.12): **no propone nada nuevo**. Agrega evidencia a
+> GP.12.0a y a dos preguntas abiertas, **P-GP.9** (asignación de transporte) y **P-GP.11** (responsables).
+
+**Qué se hizo:** Desarrollo recorrió un pedido de Telemarketing de una caja por las ocho pantallas de Kepler en
+Padre Hidalgo, de las 12:13 a las 12:33. Se tomó una captura de cada pantalla y de cada confirmación. Después se leyó
+el resultado en el ODS de prod, en sólo lectura (`system_identifier` verificado): el pedido (`U-D-40`), su salida
+(`U-D-41`) y su factura (`U-D-08`).
+
+⚠️ **Se hizo en el Kepler vivo de la 01, no en uno de pruebas.** La salida movió inventario y la factura quedó
+timbrada. Cancelarla y regresar el inventario lo decide Facturación. Es el riesgo que GP.12.2 evita al exigir un
+Kepler de pruebas.
+
+| # | Pantalla de Kepler | Queda | Quién lo hace hoy en la Suite | ADR-117 |
+|---|---|---|---|---|
+| 1 | Alta de pedido | `U-D-40` CREADO | La cotización, con `kepler-pedido-tlmk-sink.adapter.ts` | ya escribe |
+| 2 | Autorizar (dentro del límite) | AUTORIZADO (`kdm1.c11`) | El panel de Crédito; el motor GP.A.3 🔨 | enmienda del 2026-11-20 |
+| 3 | Estatus Surtido | SURTIDO | Surtir, sólo en la Suite | GP.12.1 + GP.12.2 ⬜ |
+| 4 | Estatus Checado | CHECADO | Checar | GP.12.4 ⬜ |
+| 5 | Estatus Embarque | EMBARCADO, `c43 = A` | — | GP.12.5 ⬜ |
+| 6 | Asignación de transporte | unidad, chofer y guía | — | **P-GP.9** |
+| 7 | Salida por Embarque | `U-D-41`, saca inventario; `c43 = F` | — | sigue en Kepler (D26) |
+| 8 | Factura CFDI | `U-D-08`, con la `U-D-41` como documento previo | — | sigue en Kepler (D26) |
+
+**Lo que dice el ODS sobre el pedido ya cerrado.** Cada valor se buscó por su contenido en la fila:
+
+| Dato en pantalla | Columna | Nota |
+|---|---|---|
+| Unidad de transporte | `kdm1.c83` | La «unidad» de D-T10 |
+| **Chofer** | **`kdm1.c84`** | **Nuevo.** GP.12.0a sólo sabía que se pone en `'0'` al surtir |
+| Guía de embarque | `kdm1.c86` | El mismo número en la `U-D-41` |
+| Responsable de surtido / checado / embarque | `kdm1.c100` / `c102` / `c103` | **Claves de dos dígitos del catálogo de Kepler**, no personas de la Suite (P-GP.11). La `U-D-41` las copia en `c80`–`c82` |
+| Quien capturó | `kdm1.c67` | NO MEDIDO: no se sabe si es el usuario de Kepler o la licencia |
+| Hora de la última captura de estatus | `kdm1.c69` | Quedó con la hora del embarque, 12:21. La asignación (12:23) y la salida (12:25) no la movieron |
+| Ubicación de surtido / checado / embarque | `kdm2.c59` / `c60` / `c61` | Como en GP.12.0a |
+| Cantidad pedida / surtida / checada / embarcada | `kdm2.c51` / `c52` / `c53` / `c54` | **En la presentación** (`c55`, aquí CJA), no en la base (`c9`, aquí 8 PZA) |
+| Ruta | — | No está en el documento: vive en la asignación (`kdm_rutas*`) |
+| Documento de origen | `U-D-41` `c36`–`c39` → el pedido; `U-D-08` `c36`–`c39` → la `U-D-41` | La cadena pedido → salida → factura |
+| Saldo | `U-D-08.c42` | El cargo al cliente vive en la factura; el pedido queda con saldo 0 |
+
+**Lo que cambia para el plan:**
+- **P-GP.9.** La guía ya existía antes de dar la salida: en la captura de las 12:24 la pantalla de salida la trae
+  llena antes de guardar. Por eso todo indica que **la escribe la Asignación de transporte**, junto con la unidad
+  (`c83`) y el chofer (`c84`), y que la salida sólo la copia.
+  - Con un solo caso ya cerrado no se puede atribuir cada columna a su pantalla. Confirmarlo pide una foto antes y
+    después de la asignación, como en GP.12.0a.
+- **GP.12.0e.** El permiso de `UPDATE` sobre `c83`–`c85` incluye el chofer (`c84`), y `c86` (la guía) queda fuera a
+  propósito. Las dos cosas siguen bien mientras la asignación de transporte siga en Kepler.
+- **Cantidades.** Cuando la Suite escriba `c52`–`c54`, va **en la presentación del renglón** (`c55`), como ya decía
+  GP.12.1.
+
+**Decisiones para Edgar:**
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| D-K1 | Abrir E3 (GP.12.1 + GP.12.2) | Sí, empezando por SURTIDO sin diferencias, piloto en la 01 y el interruptor apagado |
+| D-K2 | Contra qué Kepler se prueba | Una copia de `md_01` levantada por Sistemas. Este recorrido muestra lo fácil que es acabar en el vivo |
+| D-K3 | Quién va como responsable cuando escribe la Suite (P-GP.11) | Un puente de la persona de la Suite a su clave de Kepler, no una clave fija «SUITE» |
+| D-K4 | ¿La asignación de transporte se queda en Kepler? (P-GP.9) | Sí, por ahora: la guía nace ahí y la salida sigue en Kepler |
+
+**Además, el PM** tiene que correr el archivo de permisos de GP.12.0e.
