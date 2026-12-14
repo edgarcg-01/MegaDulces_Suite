@@ -42,3 +42,14 @@ export function toMxDateKey(value: Date | string | null | undefined): string {
 export function todayMx(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: MX_TZ });
 }
+
+/**
+ * Días de calendario de `desde` a `hasta` (`hasta − desde`), ambas `YYYY-MM-DD`. Se calcula a
+ * mediodía UTC para que ningún cambio de horario mueva el resultado. Negativo si `hasta` es antes.
+ * (Hay copias locales de esta cuenta en otros módulos; ésta es la que se reusa — ley 9.)
+ */
+export function diasEntreFechas(desde: string, hasta: string): number {
+  return Math.round(
+    (Date.parse(`${hasta.slice(0, 10)}T12:00:00Z`) - Date.parse(`${desde.slice(0, 10)}T12:00:00Z`)) / 86_400_000,
+  );
+}

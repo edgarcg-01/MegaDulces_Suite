@@ -142,6 +142,11 @@ export enum Permission {
   // ⛔ Lo que NO entra acá y se queda en `HR_NOMINA_GESTIONAR`: el puente (escribe identidad por
   // empate de NOMBRE) y la cola (muestra nombres y pide firma). Ésos sí esperan la pantalla.
   HR_NOMINA_CALENDARIO = 'HR_NOMINA_CALENDARIO',
+  // Módulo: RH / Nómina — `[NE.3.3]` / `[PGP.172]` R1. Llevar la lista de quién cobra la nómina por
+  // cheque (con motivo y vigencia) y confirmar o descartar, semana por semana, lo que la Suite
+  // propone (D6 (a), Edgar, 2026-12-14). Ver, decidir y llevar la lista son el mismo acto de RH.
+  // Imprimir el cheque es de Tesorería y va con su propia clave en R2.
+  HR_NOMINA_CHEQUES = 'HR_NOMINA_CHEQUES',
   // Módulo: RH / Reclutamiento — `[RH.2.2]`, lo que antes vivía en el portal de Mega Talento.
   // VER lee candidatos y vacantes; GESTIONAR mueve de etapa, registra eventos, marca (no
   // recontratable, spam), fusiona duplicados, manda a la papelera y publica vacantes. La pantalla es

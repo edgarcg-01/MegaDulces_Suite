@@ -2,9 +2,12 @@ import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
+  HrAgregaAListaChequeDto, HrCierraListaChequeDto, HrDecideChequeDto, HrRenglonChequeDto, HrRevierteChequeDto,
+  HrSemanaChequesDto, HrVigenciaChequeDto,
   HrColaNominaDto, HrPeriodosDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaColaService } from './nomina-cola.service';
+import { HrNominaChequesService } from './nomina-cheques.service';
 import { HrNominaPeriodosService } from './nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina-puente.service';
 
@@ -37,6 +40,7 @@ export class HrNominaController {
     private readonly puente: HrNominaPuenteService,
     private readonly periodos: HrNominaPeriodosService,
     private readonly colaSrv: HrNominaColaService,
+    private readonly cheques: HrNominaChequesService,
   ) {}
 
   // ⭐ El único verbo del módulo que NO toca personas: por eso lleva su propia clave y puede
@@ -88,5 +92,49 @@ export class HrNominaController {
   })
   resuelve(@Body() b: HrResuelveCasoDto): Promise<HrResolucionDto> {
     return this.colaSrv.resuelve(b);
+  }
+
+  // ── [NE.3.3] / [PGP.172] R1 — la lista semanal de cheques de nómina ─────────────────────
+
+  @Get('cheques')
+  @RequirePermissions(Permission.HR_NOMINA_CHEQUES)
+  @ApiOperation({ summary: 'RH · nómina — la lista de cheques de UNA semana de pago (la última si no se dice): lo que la Suite propone, lo confirmado y lo descartado, con el neto del recibo timbrado. No escribe nada.' })
+  semanaDeCheques(@Query('pago') pago?: string): Promise<HrSemanaChequesDto> {
+    return this.cheques.semana(pago || undefined);
+  }
+
+  @Post('cheques/decidir')
+  @RequirePermissions(Permission.HR_NOMINA_CHEQUES)
+  @ApiOperation({ summary: 'RH · nómina — confirmar o descartar el cheque de UNA persona en UNA semana. El importe lo copia el servidor del recibo; repetir no duplica; cambiar una decisión exige deshacerla primero.' })
+  decideCheque(@Body() b: HrDecideChequeDto): Promise<HrRenglonChequeDto> {
+    return this.cheques.decide(b);
+  }
+
+  @Post('cheques/deshacer')
+  @RequirePermissions(Permission.HR_NOMINA_CHEQUES)
+  @ApiOperation({ summary: 'RH · nómina — deshacer la decisión de un cheque: no se borra, queda revertida con quién, cuándo y por qué.' })
+  revierteCheque(@Body() b: HrRevierteChequeDto): Promise<HrRenglonChequeDto | null> {
+    return this.cheques.revierte(b);
+  }
+
+  @Get('cheques/lista')
+  @RequirePermissions(Permission.HR_NOMINA_CHEQUES)
+  @ApiOperation({ summary: 'RH · nómina — quién está (y estuvo) en la lista de cheques, con motivo y vigencia.' })
+  listaDeCheques(): Promise<HrVigenciaChequeDto[]> {
+    return this.cheques.lista();
+  }
+
+  @Post('cheques/lista/agregar')
+  @RequirePermissions(Permission.HR_NOMINA_CHEQUES)
+  @ApiOperation({ summary: 'RH · nómina — poner a una persona en la lista de cheques desde hoy, con motivo y nota.' })
+  agregaALista(@Body() b: HrAgregaAListaChequeDto): Promise<HrVigenciaChequeDto[]> {
+    return this.cheques.agregaALista(b);
+  }
+
+  @Post('cheques/lista/cerrar')
+  @RequirePermissions(Permission.HR_NOMINA_CHEQUES)
+  @ApiOperation({ summary: 'RH · nómina — sacar a una persona de la lista de cheques (p. ej. ya tiene cuenta): se cierra su vigencia con nota, no se borra.' })
+  cierraLista(@Body() b: HrCierraListaChequeDto): Promise<HrVigenciaChequeDto[]> {
+    return this.cheques.cierraLista(b);
   }
 }
