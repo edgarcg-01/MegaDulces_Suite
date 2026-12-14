@@ -438,7 +438,7 @@ FICHA: GP.CK.6 · método de entrega del pedido, visto y corregido en Checar
                c) en este almacén «paquetería» ya es la caja P de piezas sueltas (GP.ST.8 y GP.ST.14): una
                   opción de envío por paquetería necesita otro rótulo
 7. Decisiones: D-CK6.1 a D-CK6.4, abajo. Lo que esto no resuelve: si nadie lo lee después (D-CK6.3), es una nota
-8. Rebanadas:  R0 medir (sólo lectura) → R1 dato y API → R2 Checar → R3 Embarques (sólo si D3 = a)
+8. Rebanadas:  R0 medir (sólo lectura) → R1 dato y API → R2 Checar → R3 Embarques (sólo si D-CK6.3 = a)
 9. Pruebas:    abajo; simulación en el CI o en una copia, nunca sobre lo vivo
 ```
 
