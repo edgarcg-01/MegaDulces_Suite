@@ -33,6 +33,8 @@ import { ScanFieldComponent } from '../anden/components/scan-field.component';
 import { elegirAlmacen, guardarAlmacenPreferido } from '../shared/almacen-preferido';
 import { AndenCartelComponent, CartelUbicacion } from '../anden/components/anden-cartel.component';
 import { UsoService } from '../../../core/services/uso.service';
+import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.component';
+import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 
 /** Una ubicación con lo que la pantalla deriva para poder ordenarla y filtrarla. */
@@ -136,7 +138,7 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
   imports: [
     CommonModule, FormsModule, ButtonModule, TableModule, TagModule, SelectModule,
     InputTextModule, DialogModule, ToastModule, ProductSearchComponent, LoadStateComponent,
-    ScanFieldComponent, AndenCartelComponent, MetricStripComponent,
+    ScanFieldComponent, AndenCartelComponent, MetricStripComponent, UbicacionesBajaComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -323,6 +325,14 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
                     <button pButton [text]="true" size="small" severity="secondary" (click)="reimprimirCartel(b)">
                       <span class="p-button-icon p-button-icon-left pi pi-print" aria-hidden="true"></span> Cartel
                     </button>
+                    @if (puedeGestionar() && b.estado !== 'baja') {
+                      <!-- [UB.VN.9] La baja va DONDE SE VE EL ERROR: con el nivel abierto. En rojo y
+                           separada de la navegacion, que es lo unico mas que hay en este renglon. -->
+                      <button pButton [text]="true" size="small" severity="danger" (click)="pedirBaja(b)"
+                        [attr.aria-label]="'Dar de baja ' + b.code">
+                        <span class="p-button-icon p-button-icon-left pi pi-ban" aria-hidden="true"></span> Dar de baja
+                      </button>
+                    }
                     <button pButton [text]="true" size="small" severity="secondary" (click)="cerrarDetalle()">
                       <span class="p-button-icon pi pi-times" aria-hidden="true"></span>
                     </button>
@@ -546,6 +556,10 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
 
       <!-- Cartel para reimprimir (mismo componente y mismo formato que el Andén:
            dos carteles por hoja carta, con su CODE128). -->
+      <!-- [UB.VN.9] Una sola pieza para la baja; el alcance es lo que cambia. -->
+      <app-ubicaciones-baja [warehouseId]="warehouseId" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
+        (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
+
       <p-dialog [visible]="!!cartel()" (visibleChange)="!$event && cartel.set(null)" [modal]="true"
         [style]="{ width: '640px' }" header="Cartel de la ubicación" [dismissableMask]="true">
         @if (cartel(); as cs) {
@@ -578,11 +592,16 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
               <td>{{ b.label || '—' }}</td>
               <td class="num">{{ b.unidades | number }}</td>
               <td>
-                <!-- Borrar exige ASIGNAR y que esté vacía: el backend lo rechaza igual,
-                     pero un botón que siempre falla es peor que un botón ausente. -->
-                <button pButton size="small" severity="danger" [text]="true" (click)="deleteBin(b)"
-                  title="Eliminar" [disabled]="b.unidades > 0">
-                  <span class="pi pi-trash" aria-hidden="true"></span>
+                <!--
+                  [UB.VN.9] Antes llamaba a DELETE /commercial/inventory/bins/:id, que se niega si la
+                  ubicacion TUVO alguna vez una asignacion aunque este quitada: un boton que casi
+                  siempre falla. Ahora da de baja, que es lo que la persona queria hacer, y deja
+                  rastro de quien y por que. El DELETE sigue vivo para otros modulos ([UB.VN.6]).
+                -->
+                <button pButton size="small" severity="danger" [text]="true" (click)="pedirBaja(b)"
+                  [title]="b.estado === 'baja' ? 'Ya está de baja' : 'Dar de baja'"
+                  [disabled]="b.estado === 'baja'" [attr.aria-label]="'Dar de baja ' + b.code">
+                  <span class="pi pi-ban" aria-hidden="true"></span>
                 </button>
               </td>
             </tr>
@@ -733,6 +752,10 @@ export class AlmacenUbicacionesComponent implements OnInit {
   readonly tipoFiltro = signal('');
 
   readonly seleccionada = signal<UbicacionFila | null>(null);
+
+  /** `[UB.VN.9]` Qué se está por dar de baja, y con qué contarlo antes de confirmar. */
+  readonly bajaAlcance = signal<Alcance | null>(null);
+  readonly bajaUbis = signal<readonly UbicacionDelAlcance[]>([]);
   readonly contenido = signal<LotLocation[]>([]);
   readonly cargandoDetalle = signal(false);
   readonly errorDetalle = signal<string | null>(null);
@@ -1361,6 +1384,16 @@ export class AlmacenUbicacionesComponent implements OnInit {
         this.toast.add({ severity: 'error', summary: 'No se pudo crear', life: 9000, detail: motivoHttp(e, 'crear la ubicación') });
       },
     });
+  }
+
+  /**
+   * `[UB.VN.9]` Pide dar de baja UN nivel. La cuenta sale de lo que la pantalla ya tiene —estado y
+   * productos asignados— así que el diálogo abre con la cifra puesta, sin ir al servidor primero.
+   */
+  pedirBaja(b: UbicacionFila): void {
+    const code = b.code.toUpperCase();
+    this.bajaUbis.set([{ code, estado: b.estado, productos: this.conteoPorCodigo().get(code) ?? 0 }]);
+    this.bajaAlcance.set({ tipo: 'niveles', binIds: [b.id], codes: [b.code] });
   }
 
   deleteBin(b: UbicacionFila): void {
