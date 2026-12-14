@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { TenantKnexService } from '@megadulces/platform-core';
-import type { BusquedaMaestro, FichaClienteMaestro, FichaEnLaSuite } from '@megadulces/contracts';
+import type {
+  BusquedaMaestro,
+  ConteosDelMaestro,
+  FichaClienteMaestro,
+  FichaEnLaSuite,
+  VistaDelMaestro,
+} from '@megadulces/contracts';
 import { normalizarClave } from './customer-status.rules';
 
 /** Lo poco que este servicio le pide a Knex. Tipado a mano para no pasar `any`. */
@@ -91,6 +97,32 @@ const FUENTE = `
 `;
 
 /**
+ * `[AUD-UI.12]` — El predicado de cada vista, en un solo lugar. La pantalla manda un **nombre**, no
+ * un SQL: así el rótulo que lee la persona y las filas que recibe salen de la MISMA definición, y
+ * el conteo de la pestaña no puede decir una cosa y la lista otra.
+ *
+ * ⚠️ `no_coinciden` es **nombre o RFC**, que es lo que `v_cliente_maestro` sabe. No es toda la
+ * divergencia: `v_cliente_divergencia_kepler` ve también teléfono, dirección, correo y CP, y da
+ * **324 claves contra 243** (medido en prod el 2026-12-14). Unirla acá costaba **854 ms por página
+ * contra 335**, y la pagaba toda búsqueda aunque nadie usara el filtro: la pantalla **declara** la
+ * diferencia y ofrece el camino a `/comercial/fichas-que-no-coinciden`, en vez de dejar creer que
+ * éstas son todas (ley 12).
+ */
+const PREDICADO: Record<VistaDelMaestro, string> = {
+  todas: 'TRUE',
+  no_coinciden: '(nombres_distintos > 1 OR rfcs_distintos > 1)',
+  sin_ficha: 'customer_id IS NULL',
+  bajas: "estado = 'baja'",
+};
+
+/** Las vistas que existen. Una vista inventada en la URL cae a `todas`, nunca a una lista vacía. */
+export const VISTAS_DEL_MAESTRO = Object.keys(PREDICADO) as VistaDelMaestro[];
+
+/** Traduce lo que llega de afuera a una vista real. Sin esto, un typo devolvería cero filas. */
+export const normalizarVista = (v: unknown): VistaDelMaestro =>
+  VISTAS_DEL_MAESTRO.includes(v as VistaDelMaestro) ? (v as VistaDelMaestro) : 'todas';
+
+/**
  * `[ALC.7.14]` — **Encontrar un cliente cualquiera del maestro, y ver su ficha.**
  *
  * Plan: §7.13 del anexo del concentrador. Lee `commercial.v_cliente_maestro`, que deriva del ODS
@@ -132,14 +164,21 @@ export class CustomerMaestroService {
   /**
    * Busca por clave, nombre o RFC. Sin texto devuelve las primeras por clave, **no una lista
    * vacía**: una lista que sólo aparece al buscar no existe para quien entra por primera vez.
+   *
+   * `[AUD-UI.12]` Los **cuatro conteos** salen de la misma consulta que el total y llevan el filtro
+   * de texto aplicado, pero **no** el de la vista: así cada pestaña dice cuánto hay *dentro de lo
+   * que se está buscando*, y el total de la vista actual es su propio conteo —no hay forma de que
+   * el rótulo diga 243 y la lista traiga otra cosa. Cuesta **+41 ms** sobre los 153 del `count(*)`
+   * de antes (medido en prod el 2026-12-14): una consulta menos que pedirlos por separado.
    */
   async buscar(
     busqueda: string | undefined,
-    soloBajas = false,
+    vista: VistaDelMaestro = 'todas',
     pagina = 1,
     porPagina = CustomerMaestroService.POR_PAGINA,
   ): Promise<BusquedaMaestro> {
     const q = (busqueda ?? '').trim();
+    const v = normalizarVista(vista);
     const pag = Math.max(1, Math.trunc(Number(pagina) || 1));
     const tam = Math.min(200, Math.max(1, Math.trunc(Number(porPagina) || CustomerMaestroService.POR_PAGINA)));
     const salto = (pag - 1) * tam;
@@ -152,11 +191,17 @@ export class CustomerMaestroService {
         filtros.push('(clave ILIKE ? OR nombre ILIKE ? OR rfc ILIKE ? OR clave = ?)');
         valores.push(like, like, like, normalizarClave(q));
       }
-      if (soloBajas) filtros.push("estado = 'baja'");
-      const donde = filtros.length ? `WHERE ${filtros.join(' AND ')}` : '';
+      /** El texto, sin la vista: es el universo sobre el que se cuentan las cuatro pestañas. */
+      const dondeTexto = filtros.length ? `WHERE ${filtros.join(' AND ')}` : '';
+      const dondeVista = filtros.concat(PREDICADO[v] === 'TRUE' ? [] : [PREDICADO[v]]);
+      const donde = dondeVista.length ? `WHERE ${dondeVista.join(' AND ')}` : '';
 
-      const total = await trx.raw(
-        `SELECT count(*)::int AS n FROM (${FUENTE}) q ${donde}`,
+      const cuenta = await trx.raw(
+        `SELECT count(*) FILTER (WHERE ${PREDICADO['todas']})::int        AS todas,
+                count(*) FILTER (WHERE ${PREDICADO['no_coinciden']})::int AS no_coinciden,
+                count(*) FILTER (WHERE ${PREDICADO['sin_ficha']})::int    AS sin_ficha,
+                count(*) FILTER (WHERE ${PREDICADO['bajas']})::int        AS bajas
+           FROM (${FUENTE}) q ${dondeTexto}`,
         valores,
       );
       const filas = await trx.raw(
@@ -165,13 +210,22 @@ export class CustomerMaestroService {
           LIMIT ${tam} OFFSET ${salto}`,
         valores,
       );
-      const n = Number(total.rows[0]?.['n'] ?? 0);
+      const c = cuenta.rows[0] ?? {};
+      const conteos: ConteosDelMaestro = {
+        todas: Number(c['todas'] ?? 0),
+        no_coinciden: Number(c['no_coinciden'] ?? 0),
+        sin_ficha: Number(c['sin_ficha'] ?? 0),
+        bajas: Number(c['bajas'] ?? 0),
+      };
+      const n = conteos[v];
       return {
         items: filas.rows.map(aFicha),
         total: n,
         pagina: pag,
         por_pagina: tam,
         hay_mas: n > salto + filas.rows.length,
+        vista: v,
+        conteos,
       };
     });
   }

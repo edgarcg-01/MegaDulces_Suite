@@ -19,7 +19,14 @@ function baseFingida(filas: Fila[], total = filas.length) {
     raw: (sql: string, v?: unknown[]) => {
       sqls.push(sql.replace(/\s+/g, ' ').trim());
       valores.push(v ?? []);
-      return Promise.resolve({ rows: /count\(\*\)/.test(sql) ? [{ n: total }] : filas });
+      // `[AUD-UI.12]` La consulta de conteos pasó de un `n` a las cuatro vistas. Lo que cambia acá
+      // es el ANDAMIO —la forma que devuelve la base fingida— para que siga pareciéndose a la real;
+      // ninguna afirmación de este archivo se tocó.
+      return Promise.resolve({
+        rows: /count\(\*\)/.test(sql)
+          ? [{ n: total, todas: total, no_coinciden: 0, sin_ficha: 0, bajas: 0 }]
+          : filas,
+      });
     },
   };
   const tk = { run: (fn: (t: unknown) => Promise<unknown>) => fn(trx) };
@@ -157,5 +164,107 @@ describe('[ALC.7.14] la ficha de una clave', () => {
     expect(f?.customer_id).toBeNull();
     expect(f?.bases).toBe(9);
     expect(f?.sucursales).toHaveLength(9);
+  });
+});
+
+/**
+ * `[AUD-UI.12]` — **Las cuatro vistas del maestro.**
+ *
+ * Nacen porque las claves que no cuadran sólo se encontraban recorriendo 128 páginas de 25: la
+ * pantalla marcaba «se llama distinto según la sucursal» fila por fila y no había forma de pedir
+ * sólo ésas. Lo que estas pruebas vigilan, que es donde una lista filtrada miente:
+ *
+ *  · que el filtro de la vista llegue a las FILAS pero **no** a los conteos — si llegara, cada
+ *    pestaña contaría sólo lo suyo y las otras tres dirían cero sin que nada avise;
+ *  · que el **total sea el de la vista pedida**, no el de `todas`, para que el paginador no
+ *    prometa páginas que no existen;
+ *  · que el **texto sí** llegue a los conteos: la pestaña dice cuánto hay *dentro de la búsqueda*;
+ *  · que una vista inventada caiga a `todas` y **nunca a una lista vacía**, que se leería como
+ *    «no hay nada».
+ */
+describe('[AUD-UI.12] las cuatro vistas del maestro', () => {
+  /** Conteos distintos entre sí, a propósito: con cuatro números iguales no se puede ver el error. */
+  const CONTEOS = { todas: 3205, no_coinciden: 243, sin_ficha: 1667, bajas: 7 };
+
+  function conVistas(filas: Fila[] = [FILA_ACTIVA]) {
+    const sqls: string[] = [];
+    const trx = {
+      raw: (sql: string, v?: unknown[]) => {
+        sqls.push(sql.replace(/\s+/g, ' ').trim());
+        return Promise.resolve({ rows: /count\(\*\) FILTER/.test(sql) ? [CONTEOS] : filas });
+      },
+    };
+    const tk = { run: (fn: (t: unknown) => Promise<unknown>) => fn(trx) };
+    return {
+      servicio: new CustomerMaestroService(tk as never),
+      /** El SQL que trae las filas: el único que lleva `LIMIT`. */
+      deFilas: () => sqls.find((s) => /LIMIT/.test(s)) ?? '',
+      /** El SQL que cuenta las cuatro vistas. */
+      deConteos: () => sqls.find((s) => /count\(\*\) FILTER/.test(s)) ?? '',
+    };
+  }
+
+  it('el total es el de la VISTA pedida, no el de todas', async () => {
+    const { servicio } = conVistas();
+    expect((await servicio.buscar(undefined, 'no_coinciden')).total).toBe(243);
+    expect((await servicio.buscar(undefined, 'sin_ficha')).total).toBe(1667);
+    expect((await servicio.buscar(undefined, 'todas')).total).toBe(3205);
+  });
+
+  it('los cuatro conteos viajan siempre, para que cada pestaña diga cuánto hay detrás', async () => {
+    const { servicio } = conVistas();
+    expect((await servicio.buscar(undefined, 'bajas')).conteos).toEqual(CONTEOS);
+  });
+
+  it('el servidor dice QUÉ vista contestó: la pantalla no la adivina', async () => {
+    const { servicio } = conVistas();
+    expect((await servicio.buscar(undefined, 'sin_ficha')).vista).toBe('sin_ficha');
+  });
+
+  it('el filtro de la vista va a las FILAS y NO a los conteos', async () => {
+    const { servicio, deFilas, deConteos } = conVistas();
+    await servicio.buscar(undefined, 'no_coinciden');
+    expect(deFilas()).toMatch(/WHERE \(nombres_distintos > 1 OR rfcs_distintos > 1\)/);
+    // Si el predicado se colara al WHERE de los conteos, las otras tres pestañas dirían cero.
+    expect(deConteos()).not.toMatch(/\) q WHERE/);
+  });
+
+  it('cada vista lleva SU predicado, y `todas` no agrega ningún WHERE', async () => {
+    for (const [vista, trozo] of [
+      ['sin_ficha', 'customer_id IS NULL'],
+      ['bajas', "estado = 'baja'"],
+    ] as const) {
+      const { servicio, deFilas } = conVistas();
+      await servicio.buscar(undefined, vista);
+      expect(deFilas()).toContain(trozo);
+    }
+    const { servicio, deFilas } = conVistas();
+    await servicio.buscar(undefined, 'todas');
+    expect(deFilas()).not.toMatch(/\) q WHERE/);
+  });
+
+  it('el texto SÍ entra a los conteos: la pestaña cuenta dentro de la búsqueda', async () => {
+    const { servicio, deConteos, deFilas } = conVistas();
+    await servicio.buscar('ABARROTES', 'no_coinciden');
+    expect(deConteos()).toMatch(/ILIKE/);
+    // y en las filas conviven los dos: el texto Y la vista
+    expect(deFilas()).toMatch(/ILIKE/);
+    expect(deFilas()).toMatch(/nombres_distintos > 1/);
+  });
+
+  it('una vista inventada cae a `todas`, nunca a una lista vacía', async () => {
+    const { servicio, deFilas } = conVistas();
+    const r = await servicio.buscar(undefined, 'no_existe' as never);
+    expect(r.vista).toBe('todas');
+    expect(r.total).toBe(3205);
+    expect(deFilas()).not.toMatch(/\) q WHERE/);
+  });
+
+  it('`hay_mas` se mide contra el total de la VISTA, no contra el del maestro', async () => {
+    const { servicio } = conVistas([FILA_ACTIVA]);
+    // 243 en la vista, 1 fila traída desde el inicio: hay más.
+    expect((await servicio.buscar(undefined, 'no_coinciden', 1, 1)).hay_mas).toBe(true);
+    // la página 244 de una vista de 243 ya no tiene nada después
+    expect((await servicio.buscar(undefined, 'no_coinciden', 244, 1)).hay_mas).toBe(false);
   });
 });

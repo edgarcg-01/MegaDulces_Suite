@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
@@ -28,6 +29,7 @@ import type {
   HallazgoEstadoCliente,
   ResultadoCambioFicha,
   ResumenDeCartera,
+  VistaDelMaestro,
 } from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
 import { LogisticaService, Route } from '../../logistica/logistica.service';
@@ -93,6 +95,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
   standalone: true,
   imports: [
     CommonModule,
+    RouterLink,
     FormsModule,
     ReactiveFormsModule,
     ButtonModule,
@@ -239,22 +242,40 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
               <!-- Spacer -->
               <div class="cu-toolbar-spacer"></div>
     
-              <!-- [ALC.7.13] El filtro es el del LIBRO: todo el maestro, o sólo lo dado de baja. -->
-              <div class="cu-segment" role="group" aria-label="Filtro de estado">
-                <button
-                  type="button"
-                  class="cu-seg-btn"
-                  [class.active]="!soloBajas()"
-                  (click)="setSoloBajas(false)"
-                >Todos</button>
-                <button
-                  type="button"
-                  class="cu-seg-btn"
-                  [class.active]="soloBajas()"
-                  (click)="setSoloBajas(true)"
-                >Dados de baja</button>
+              <!--
+                [AUD-UI.12] Cada vista es un trabajo, no un adorno: sin ellas, las claves que no
+                cuadran sólo se encontraban recorriendo 128 páginas de 25. El conteo va en el botón
+                para que se vea cuánto hay detrás ANTES de entrar.
+              -->
+              <div class="cu-segment" role="group" aria-label="Qué claves se muestran">
+                @for (v of vistas; track v.valor) {
+                  <button
+                    type="button"
+                    class="cu-seg-btn"
+                    [class.active]="vista() === v.valor"
+                    [attr.aria-pressed]="vista() === v.valor"
+                    (click)="setVista(v.valor)"
+                  >{{ v.etiqueta }}
+                    @if (conteos(); as c) {
+                      <span class="cu-seg-n comm-num">{{ c[v.valor] | number }}</span>
+                    }
+                  </button>
+                }
               </div>
             </div>
+
+            <!--
+              [AUD-UI.12] El filtro mira nombre y RFC, que es lo que el maestro sabe decir de una
+              clave. La divergencia completa (teléfono, dirección, correo, CP) vive en su bandeja, y
+              es MÁS: decirlo acá evita leer 243 como si fueran todas.
+            -->
+            @if (vista() === 'no_coinciden') {
+              <p class="cu-aclara">
+                Esto mira el nombre y el RFC.
+                <a routerLink="/comercial/fichas-que-no-coinciden">Ver todas las diferencias</a>,
+                incluidas teléfono, dirección, correo y código postal.
+              </p>
+            }
           </article>
         </div>
     
@@ -787,6 +808,20 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
       white-space: nowrap;
     }
     .cu-seg-btn:hover { color: var(--c-text-1); }
+    /* [AUD-UI.12] El conteo es terciario: acompaña a la etiqueta, no compite con ella. */
+    .cu-seg-n {
+      margin-left: .375rem;
+      color: var(--c-text-3);
+      font-weight: var(--fw-regular);
+      font-variant-numeric: tabular-nums;
+    }
+    .cu-seg-btn.active .cu-seg-n { color: inherit; opacity: .75; }
+    .cu-aclara {
+      margin: .5rem 0 0;
+      font-size: var(--fs-xs);
+      color: var(--c-text-2);
+    }
+    .cu-aclara a { color: var(--action); text-decoration: underline; }
     .cu-seg-btn.active {
       background: var(--c-surface-1);
       color: var(--c-text-1);
@@ -958,7 +993,7 @@ export class ComercialCustomersComponent {
       page: this.page(),
       pageSize: this.pageSize(),
       q: this.searchTerm() || undefined,
-      soloBajas: this.soloBajas(),
+      vista: this.vista(),
     }),
     stream: ({ params }) => this.api.buscarEnMaestro(params),
   });
@@ -968,7 +1003,21 @@ export class ComercialCustomersComponent {
   readonly total = computed(() => this.listRes.value()?.total ?? 0);
   /** `true` = la lista está cortada. Se dice, no se esconde. */
   readonly hayMas = computed(() => this.listRes.value()?.hay_mas === true);
-  readonly soloBajas = signal(false);
+
+  // ── [AUD-UI.12] Las cuatro vistas del maestro ────────────────────────────────────────
+  /** Las etiquetas dicen qué contiene cada vista, no cómo se llama el predicado. */
+  readonly vistas: ReadonlyArray<{ valor: VistaDelMaestro; etiqueta: string }> = [
+    { valor: 'todas', etiqueta: 'Todas' },
+    { valor: 'no_coinciden', etiqueta: 'No coinciden' },
+    { valor: 'sin_ficha', etiqueta: 'Sin ficha' },
+    { valor: 'bajas', etiqueta: 'Dadas de baja' },
+  ];
+  readonly vista = signal<VistaDelMaestro>('todas');
+  /**
+   * Los conteos los cuenta el SERVIDOR sobre el universo entero, no la página. `null` mientras no
+   * contestó: un conteo en cero que en realidad no se midió sería dibujar un cero (ley 12).
+   */
+  readonly conteos = computed(() => this.listRes.value()?.conteos ?? null);
   readonly loading = computed(() => this.listRes.isLoading());
 
   // Side-peek: drill-down 360° (contenido en Customer360PanelComponent)
@@ -1108,9 +1157,11 @@ export class ComercialCustomersComponent {
     this.page.set(1);
   }
 
-  setSoloBajas(solo: boolean): void {
-    if (this.soloBajas() === solo) return;
-    this.soloBajas.set(solo);
+  setVista(v: VistaDelMaestro): void {
+    if (this.vista() === v) return;
+    this.vista.set(v);
+    // Volver a la 1: quedarse en la página 7 de una vista que tiene 3 muestra una lista vacía que
+    // parece «no hay nada» cuando sí lo hay.
     this.page.set(1);
   }
 
