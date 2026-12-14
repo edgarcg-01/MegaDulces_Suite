@@ -699,6 +699,68 @@ pasa a venta en un toque con precios de hoy, y su catálogo dice la existencia.
   casi no se verá).
 - Telemarketing sigue pasando a pedido por COT.7 (Kepler), con la escritura apagada: decisión de Edgar, no se tocó.
 
+### 6.12 Ficha para Edgar — en Revisión, elegir la unidad del producto (MCP.49, MCP.50) (⬜ espera tu «sí», 2026-12-14)
+
+> **Espera tu «sí».** Es **mediana**: escribe cantidades que se cobran (método §A.5, pregunta 2) y la R2 cambia una regla
+> del servidor que hoy rechaza el caso. Sin código todavía.
+
+**Pedido de David (2026-12-14), con una captura de Revisión («¿Cuántos vienen? 0 cajas · deben ser 1»):** *«cuando vayan a
+cambiar [o] modificar pedidos, hay que dejarlos seleccionar la unidad de medida que se maneje con ese producto»*. Al
+preguntarle cuál de los dos casos era: **«las dos»**.
+
+**Lo que pasa hoy** (leído en el código el 2026-12-14):
+
+- **Cambiar por otro producto (MCP.46) toma siempre la primera unidad.** `elegirSustituto` usa `c.units[0]`
+  (`apps/view/src/app/modules/almacen/pages/almacen-revision-preventa.component.ts:1238`). El buscador ya trae todas
+  las unidades del candidato con su precio de Kepler (`PresaleSubstituteCandidate.units`, `libs/contracts/src/http/presale-picking.contract.ts:195`),
+  pero la pantalla no deja elegir. Si el sustituto viene en paquetes y su primera unidad es la caja, hoy no se puede.
+- **Contar el mismo producto en otra unidad no existe en Revisión.** En Surtir sí: «Surtir en otra unidad» (MCP.17,
+  `almacen-surtir.component.ts:701`, `GET …/lines/:lineId/other-units` con `COMMERCIAL_PICKING_GESTIONAR`,
+  `presale-picking.controller.ts:109`). En Revisión, si no llegó la caja completa y vienen 8 paquetes, la cajera sólo
+  puede poner 0 cajas. Si intenta ponerlo como «otro producto», el servidor lo rechaza: *«ya está en el pedido:
+  cuéntalo en su renglón»* (`validarSustitutos`, `presale-review.engine.ts:326`).
+- ⚠️ **El servidor confía en la unidad y el factor que manda la pantalla.** `validarSustitutos` exige que vengan
+  `qty_unit` y `qty_factor > 0`, pero no comprueba que sean una unidad real de ese producto
+  (`presale-review.engine.ts:330-333`). Con un selector de unidades eso tiene que cerrarse en el servidor, no en la pantalla.
+
+```
+FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que la cajera tiene en la mano
+1. Acto:       que la cajera ponga lo que llegó en caja, paquete o pieza —del mismo producto o del que lo reemplaza—
+               sin perder la venta por no tener la caja completa
+2. Quién:      cajera / revisora de la sucursal (PC con lector) · el vendedor y el cliente reciben el pedido cobrado ·
+               cuántas personas: NO MEDIDO
+3. Cuándo:     sin fecha ni evento con gente. Después de tu «sí»
+4. Tamaño:     MEDIANO. Escribe cantidades que se cobran; la R2 cambia una regla del servidor (validarSustitutos)
+5. Datos:      sin tabla ni columna nueva. Las unidades y su factor salen de lo que ya usan Surtir y el buscador de
+               sustitutos (precio de Kepler por sucursal). Testigo: lo físico en la mesa y el total del pedido = suma
+               de renglones (como en MCP.46)
+6. Heredado:   MCP.13 (sustituto con su unidad, al surtir) · MCP.17 (mismo producto en otra unidad, con topeEnUnidad y
+               same_product) · MCP.46 (cambiar en Revisión, agregarSustitutos, la nota «cambiado en caja») ·
+               «ya está en el pedido» de validarSustitutos
+7. Decisiones: D24 y D25 (abajo)
+8. Rebanadas:  R1 (MCP.49) selector de unidad al «Cambiar por otro producto»: botones con las unidades del candidato y
+                  su precio; si tiene una sola, no aparece. El servidor valida que la unidad y el factor sean del
+                  producto (los toma del catálogo, no de la pantalla)
+               R2 (MCP.50) «Contar en otra unidad» en un renglón que quedó corto: unidades más chicas del mismo
+                  producto (reusa otherUnits con una ruta y llave de Revisión), con el tope de topeEnUnidad; el
+                  servidor acepta el mismo producto sólo en una unidad más chica y hasta lo que faltó
+9. Pruebas:    reglas puras con mutantes en rojo: elige PAQ → manda PAQ y su factor · factor alterado → 400 (negativa) ·
+               unidad que el producto no tiene → 400 · mismo producto en la misma unidad → sigue rechazado ·
+               en otra unidad más chica → entra, hasta lo que faltó; uno más → 400 · producto con una unidad → sin
+               selector. Contra Postgres local con el payload de la pantalla (test-newdb-revision-caja.js, sin cambiar
+               sus casos existentes): total = suma de renglones. Simulacro: un pedido de 1 CJA revisado con 8 PAQ
+               en la pantalla local, antes de que lo use una cajera
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D24** | ¿Se abre MCP.49 + MCP.50? | a) las dos · b) sólo R1 · c) esperar | **a)** | Lo pidió David para los dos casos; la R1 casi no toca el servidor y la R2 copia lo que Surtir ya probó |
+| **D25** | En la R2, ¿se puede poner **más** de lo que faltó en otra unidad? (faltó 1 CJA de 24, vienen 3 PAQ de 10 = 30) | a) no: hasta lo que faltó, hacia abajo, como Surtir (`topeEnUnidad`) · b) sí, y el pedido sube | **a)** | Es la misma regla que el surtidor ya usa; si el cliente se queda con lo de más, ya existe «Se queda con lo de más» (MCP.46) |
+
+**Lo que no se midió:** cuántas revisiones terminan hoy con un faltante que se pudo cubrir en otra unidad (se lee en las
+revisiones guardadas, en sólo lectura y con permiso); si el precio de Kepler que muestra el selector lleva impuestos
+(mismo NO MEDIDO que MCP.46).
+
 ## 7. Fuera de alcance
 
 - **Embudo de altas de clientes** (D7): módulo propio, fase aparte. Esta fase sólo **bloquea** el

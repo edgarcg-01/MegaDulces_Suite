@@ -363,3 +363,42 @@ GP.7 (indicadores) y GP.8 (piloto) siguen, después de GP.15.
 | 2026-11-13 | E0 (sólo lectura): unidad de cantidades resuelta, Kepler recalcula el importe al bajar una cantidad, Salida por Embarque separada del estatus, D21 y D23 medidas. D4/D15 interpretadas, D26–D28 decididas por encargo del PM ([plan §2.1](FASE_GP_PLAN_IMPLEMENTACION.md)) | Claude |
 | 2026-11-13 | GP.10.0 en código (los cancelados ya no se cuentan como vivos). GP.12.0d verificado. Borrador de ADR-117 para D13/D17. Nuevo pendiente P-GP.10 (agregar productos en piso) | Claude |
 | 2026-11-13 | Edgar firma ADR-117, decide D29 (agregar productos sólo en el checado) y abre E1 por encima del cupo (GP pasa a 🔨, 7ª fase). El push espera. GP.10.1 en 🧪 | Edgar, Claude |
+| 2026-12-14 | Notas del almacén sobre Checar (11 puntos, traídas por David): ficha para Edgar en §12, sin código. Dos ya tienen ficha propia en el anexo de Telemarketing (§11 GP.12 y §12 GP.ST.14–15); la de cobrar choca con D26 | David, Claude |
+
+## 12. Ficha para Edgar — las notas del almacén sobre Checar (GP.CK.1 a GP.CK.11, 2026-12-14)
+
+> **Espera tu «sí».** Son once notas del almacén sobre `/almacen/checar`, del 14-dic, traídas por David. Mezclan
+> ajustes chicos de pantalla con dos cosas grandes (escribir en Kepler y cobrar). Sin código todavía. ⚠️ El
+> componente de Checar tiene hoy trabajo sin commitear de otra sesión (GP.ST.9, el papel de etiquetas); nada de
+> esto se construye encima hasta que esa sesión commitee.
+
+**Las notas, tal como llegaron:** *«Que imprima el ticket directo con el de Kepler · Muchos clics para salir ·
+Método de entrega · Depurar lo viejo para iniciar de 0 hoy · Menos de 10 pz se rastrilla y si son más de 10 que sea
+una sola · Estatus de pedido · Pedidos de nivel pz en niveles; pedidos grandes de carretas en piso · Guía de carga
+agregarla · Agregar arqueos · Cobrar en Kepler automático al terminar de checar · Hacer conteo de los clientes»*.
+
+| Item | Nota | Lo que hay hoy (leído el 2026-12-14) | Tamaño | Qué falta |
+|---|---|---|---|---|
+| **GP.CK.1** | Muchos clics para salir | Terminar cuesta «Terminar checado» → «Sí, terminar» y deja una pantalla con «Tomar siguiente»; para irse hay que subir a «Salir» (`almacen-checar.component.ts`). GP.RF.30 ya arregló *a dónde* regresa, no cuántos pasos cuesta | Chico | Que alguien del almacén diga cuál es la salida que le cuesta |
+| **GP.CK.2** | Estatus de pedido | Es GP.12 (anexo de Telemarketing, §11): SURTIDO, CHECADO y EMBARCADO escritos en Kepler. Si sólo es *ver* el paso en Checar, es chico | Grande (escribir) / chico (ver) | Tu firma a D-K1–D-K4, o aclarar que sólo es verlo |
+| **GP.CK.3** | Depurar lo viejo para iniciar de 0 | Lo asentado no se borra (ley 3): se cancela o se cierra con su motivo. Hacerlo por la base con gente operando lo prohíbe el «Nunca» 11 | Mediano | D-CK1 |
+| **GP.CK.4** | Menos de 10 pz se rastrilla; más de 10, una sola lectura | Hoy se cuenta de una en una, con «¿Varias iguales sin etiqueta?» (−/+, +5, +10) para contar varias en una lectura. Se cruza con GP.ST.15 (anexo §12: la unidad del pedido decide si es caja) | Mediano | D-CK2 |
+| **GP.CK.5** | Piezas en niveles; carretas en piso | Separar el trabajo por dónde se arma. Se cruza con GP.ST.7 (carretas libres) y con Ubicaciones | Mediano | Quién define «pedido grande» y dónde se checa cada uno |
+| **GP.CK.6** | Método de entrega | El pedido ya trae `delivery_type` (`route`, `home_delivery` en `libs/commercial`); Checar no lo muestra. Mostrarlo es chico; capturarlo en Checar sería mediano | Chico (ver) | Confirmar que es verlo |
+| **GP.CK.7** | Guía de carga | Ya existe: «Guías de carga», `/almacen/pedidos/guias` (MCP.5, `PREVENTA_GUIAS_GESTIONAR`). Se cruza con el acomodo en el camión (GP.ST, anexo §9) | Chico (liga) | Confirmar que es esa guía y que la checadora tiene la llave |
+| **GP.CK.8** | Agregar arqueos | NO DEFINIDO. Si es un arqueo de caja, primero hay que confirmar que no es Caja General (de Edgar) | ¿? | Que el almacén diga qué arqueo |
+| **GP.CK.9** | Cobrar en Kepler automático al terminar de checar | **Choca con D26**: la Salida por Embarque y la factura siguen en Kepler. Escribiría dinero en el ERP (ley 7: interruptor y ensayo). COT.7 hizo algo parecido y quedó construido y apagado | **Grande** | D-CK3 |
+| **GP.CK.10** | Que imprima el ticket directo con el de Kepler | NO DEFINIDO: ¿el mismo formato que Kepler, o imprimir sin el cuadro de diálogo del navegador? (lo segundo ya se hace en el ticket de venta: el equipo abre el navegador con `--kiosk-printing`, `apps/view/src/app/modules/comercial/ticket-venta.ts:41`; es configuración de cada PC, no código) | ¿? | Que el almacén lo aclare |
+| **GP.CK.11** | Hacer conteo de los clientes | NO DEFINIDO: ¿cuántos clientes hay en la fila, o los bultos por cliente? | ¿? | Que el almacén lo aclare |
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-CK1** | ¿Cómo se «inicia de 0» la fila de Checar? | a) un filtro: Checar sólo ofrece pedidos desde una fecha, sin tocar los viejos · b) cerrar los viejos en lote con su motivo, por una acción del sistema | **a)** | No cambia ningún documento y se deshace quitando el filtro; b) cierra pedidos que alguien podría seguir esperando |
+| **D-CK2** | ¿La regla de 10 piezas cambia el conteo? | a) no: «más de 10» sigue siendo una lectura con la cantidad, como hoy, y se hace más visible · b) sí: arriba de 10 piezas ya no se rastrilla ni se cuenta | **a)** | b) deja salir pedidos sin contar lo que llevan; el error del checado se encuentra cuando el cliente reclama |
+| **D-CK3** | ¿Se reabre D26 para cobrar en Kepler al terminar de checar? | a) no por ahora: primero GP.12 R1 (estatus), después se mide · b) sí, como fase propia, con ficha grande | **a)** | Es la escritura más riesgosa del ERP (dinero y factura), y ni la escritura de estatus tiene todavía la copia de Kepler para ensayar (D-K2) |
+
+**Lo que se propone construir primero, con tu «sí»:** GP.CK.1, GP.CK.6 (ver) y GP.CK.7 (liga), que son chicos y no
+escriben nada, cuando la otra sesión commitee Checar. Lo demás, según D-CK1 a D-CK3 y lo que aclare el almacén.
+
+**Lo que no se midió:** cuántos pedidos viejos hay hoy en la fila de Checar; cuántas checadoras lo usan y en qué equipo;
+cuántos checados usan hoy el −/+ de «varias iguales» (se lee en `commercial.check_scans`, en sólo lectura y con permiso).
