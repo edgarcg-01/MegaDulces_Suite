@@ -25,10 +25,9 @@ if (!URL) console.log('[PDV.CLI] NO MEDIDO: sin TP_IT_DB la lista de clientes de
 suite('[PDV.CLI] clientes de la caja contra Postgres real (transacción revertida)', () => {
   let knex: Knex;
   let trx: Knex.Transaction;
-  let folio = Math.floor(9e8 + Math.random() * 9e7);
 
   const alta = (o: Record<string, unknown>) => trx('commercial.customer_onboarding_requests').insert({
-    id: randomUUID(), tenant_id: M, folio_num: folio++, status: 'ligada', origin: 'manual', branch: '04', person_type: 'moral',
+    id: randomUUID(), tenant_id: M, status: 'ligada', origin: 'manual', branch: '04', person_type: 'moral',
     rfc: 'AAA010101AA1', fiscal_name: 'CLIENTE DE PRUEBA', tax_regime: '601', fiscal_zip: '58000', kepler_sheet: '{}', ...o,
   });
   const ficha = (sucursal: string, c2: string, c10: string) => trx('kepler_ods.kdud').insert({ sucursal, c2, c3: 'X', c10 });
