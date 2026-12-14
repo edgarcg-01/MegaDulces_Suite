@@ -24,6 +24,8 @@ import {
 import { ClientesCajaService, buscarClientes, clienteDelTicket, revisarClienteEnSucursal, type ClienteCaja } from '../caja-libro/clientes-caja';
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
 import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
+import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
+import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, elegirTurnoDeCaja, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, pesos, precioRenglon, r2, totalesCaja,
@@ -334,7 +336,7 @@ function horaMx(): number {
             <div class="cj-sub">Recibido {{ dinero(recibidoTotal()) }} · total {{ dinero(tot().total) }} · {{ formasTexto() }}</div>
           </div>
           @if (cajon.estado() === 'abierta') { <div class="cj-aviso cj-error" role="status">Entrega el cambio y cierra la gaveta: con la gaveta abierta no se cobra el siguiente ticket.</div> }
-          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se imprimió ni se mandó a Kepler. Escanea el siguiente producto para empezar otro ticket.</div>
+          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. <kbd>F9</kbd> imprime el ticket de práctica. Escanea el siguiente producto para empezar otro ticket.</div>
         }
       </aside>
     </main>
@@ -348,7 +350,7 @@ function horaMx(): number {
       @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>F5</kbd> cliente</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
       @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> crédito</span><span><kbd>F3</kbd> débito</span><span><kbd>F4</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
-      @else { <span>Escanea o teclea para el siguiente cliente</span> }
+      @else { <span>Escanea o teclea para el siguiente cliente</span><span><kbd>F9</kbd> imprimir ticket de práctica</span> }
     </footer>
   </div>
   `,
@@ -738,7 +740,11 @@ export class TiendaCajaComponent implements OnDestroy {
     if (this.estado() === 'cobro') return this.teclaCobro(e, k, v);
     // F8 (retiro) también justo después de cobrar: es el momento natural de vaciar la gaveta.
     if (k === 'F8' && this.estado() !== 'cobro') { void this.retiro(); return; }
-    if (this.estado() === 'cobrado') { if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault(); return; }
+    if (this.estado() === 'cobrado') {
+      if (k === 'F9') { e.preventDefault(); this.imprimirTicket(); return; }
+      if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault();
+      return;
+    }
 
     switch (k) {
       case 'Enter': e.preventDefault(); void this.entrar(v); this.teclas = []; return;
@@ -1051,6 +1057,18 @@ export class TiendaCajaComponent implements OnDestroy {
     this.tono(1320, 60);
   }
 
+  /** `[PDV.CLI]` F9 al terminar de cobrar: el ticket de práctica en el rollo de 80 mm, con el cliente y cómo pagó. */
+  imprimirTicket(): void {
+    if (this.estado() !== 'cobrado') return;
+    const s = this.suc();
+    const ok = imprimirTicketVenta(ticketDeCaja({
+      folio: this.folio(), fecha: todayMx(), sucursal: s || null, sucursalNombre: s ? warehouseName(s) : null, cajero: this.yo || null,
+      cliente: this.cliente() ? clienteDelTicket(this.cliente()!) : null, lineas: this.lineas(),
+      pagos: this.pagos().map((p) => ({ forma: p.forma, recibido: p.recibido, referencia: p.referencia, cambio: p.cambio })),
+    }));
+    if (!ok) this.avisar('error', 'No se pudo preparar la impresión. Vuelve a dar F9.');
+  }
+
   private siguienteCliente(): void {
     this.numero++;
     this.ticketId = uuidV4();
@@ -1233,6 +1251,7 @@ export class TiendaCajaComponent implements OnDestroy {
       efectivo: this.hayEfectivo(), formas: this.formasTexto(),
       verificador: this.paraClienteVerificador(),
       sucursal: this.suc() ? warehouseName(this.suc()) : '',
+      cliente: this.cliente() ? { nombre: this.cliente()!.nombre, rfc: this.cliente()!.rfc } : null,
       empujon: p?.siguiente ? 'Llevando ' + (p.siguiente.desde - l!.cantidad) + ' más de ' + l!.nombre + ', te quedan en ' + pesos(p.siguiente.precio) + ' cada uno.' : '',
       lineas: this.lineas().map((x, i) => ({ nombre: x.nombre, cantidad: x.granel ? x.cantidad.toFixed(3) + ' kg' : x.cantidad + ' ' + x.unidad.toLowerCase(), importe: importeRenglon(x), quitado: !!x.quitado, sel: i === this.sel() })),
     };
