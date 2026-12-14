@@ -400,3 +400,4 @@ export * from './finance/ajuste-abono.contract';
 export * from './finance/facturas-fuera-de-norma.contract';
 // `[ICR.Z7]` «Ajuste y exportación» de un inventario total: lotes N-A-30/N-D-30 contra la foto del corte, con acuse.
 export * from './http/inventory-adjustment-kepler.contract';
+export * from './http/embarque-ruta.contract';

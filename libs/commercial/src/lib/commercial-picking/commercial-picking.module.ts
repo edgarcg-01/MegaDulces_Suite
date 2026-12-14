@@ -9,6 +9,7 @@ import { ChecadoController } from './checado.controller';
 import { ChecadoService } from './checado.service';
 import { ChecadoKeplerService } from './checado-kepler.service';
 import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
+import { EmbarqueRutaModule } from './embarque-ruta.module';
 
 /**
  * Fase SU.2 — pool de pedidos por surtir y olas de surtido (ADR-067).
@@ -20,7 +21,7 @@ import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
  * de las demás. Mismo criterio que `commercial-promo-sellout`.
  */
 @Module({
-  imports: [ScopeModule],
+  imports: [ScopeModule, EmbarqueRutaModule],
   // [GP.3c.2] La consola del coordinador va en su propio controlador y servicio: otro permiso
   // (ALMACEN_SURTIDO_COORDINAR) y otra persona que la del surtidor.
   controllers: [PickingController, PickingConsolaController, ChecadoController],
