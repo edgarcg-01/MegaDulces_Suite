@@ -403,6 +403,12 @@ export function verificarReglas(
         anaquelCerrado.add(ev.anaquel);
         break;
       }
+      case 'cortar_reconteo': {
+        // `[ICR.RD3b]` (D33) La hora de corte es DESPUÉS de contar todo: sin anaqueles en el croquis no hay «todo».
+        const sinCerrar = [...nivelesDe.keys()].filter((a) => !anaquelCerrado.has(a));
+        if (!nivelesDe.size || sinCerrar.length) add(3, `#${i} hora de corte con ${nivelesDe.size ? `anaqueles abiertos: ${sinCerrar.join(', ')}` : 'el croquis vacío'}`);
+        break;
+      }
       case 'ver_teorico':
         vio.add(`${ev.por}|${ev.sku}`);
         break;

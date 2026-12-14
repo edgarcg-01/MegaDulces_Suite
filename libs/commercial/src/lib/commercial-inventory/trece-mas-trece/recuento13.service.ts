@@ -44,7 +44,7 @@ import { InventoryCountService, SIN_EQUIVALENCIA, TOPE_CANTIDAD_CONTADA, sinEqui
 import { costosDelInventario } from '../costo-del-inventario';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
 import { repetir } from './repeticion';
-import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
+import { Rechazo, type EstadoActa, type Folio1313, type MotivoPrevencion, type TipoTarea } from './modelo';
 import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
 import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
@@ -355,6 +355,22 @@ export interface Estado13 {
   excepciones: Excepcion13[];
   /** ⭐ `[ICR.13+13.E14]` Quien pregunta puede autorizarla: supervisor del folio o capitán, con el folio contándose. */
   puede_autorizar_excepcion: boolean;
+  /** `[ICR.RD3b]` El conteo y reconteo de diferencias; `null` en el 13+13 de La Piedad. ⛔ Sin cantidades. */
+  diferencias: Diferencias13 | null;
+}
+
+/** `[ICR.RD3b]` Lo que el supervisor ve del reconteo de diferencias: la hora de corte, Prevención y la calidad del conteo. */
+export interface Diferencias13 {
+  /** Quién dio la hora de corte y cuándo; `null` si no se ha cortado. */
+  corte: { en: string; user_id: string; nombre: string | null } | null;
+  /** Quien pregunta puede dar la hora de corte ahora (la misma regla que la acción). */
+  puede_cortar: boolean;
+  /** Por qué no, en palabras; `null` si puede o si ya se cortó. */
+  no_corta: string | null;
+  /** Lo que pasó a Prevención hasta ahora, por motivo (D31). */
+  prevencion: { total: number; por_motivo: Record<MotivoPrevencion, number> };
+  /** La calidad del conteo por persona, de los reconteos de diferencias (D32): ubicaciones recontadas y en cuántas acertó. */
+  calidad: { user_id: string; nombre: string | null; revisados: number; aciertos: number }[];
 }
 
 /** `[ICR.13+13.E14]` Una persona del folio por su nombre (el id se queda para la acción). */
@@ -1109,8 +1125,42 @@ export class Recuento13Service {
         })),
         puede_autorizar_excepcion:
           !!uid && CONTABLES.includes(folio.status) && (l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid) || l.folio.captain_user_id === uid),
+        diferencias: r.folio.esDeDiferencias() ? await this.diferenciasDelFolio(trx, r.folio, l.folio, folio.status, uid, nombres) : null,
       };
     });
+  }
+
+  /**
+   * `[ICR.RD3b]` El bloque del reconteo de diferencias para el supervisor. Quién puede cortar lo dice el modelo
+   * (`porQueNoCorta`, la misma regla que la acción); quién y cuándo cortó, el folio. Sin cantidades.
+   */
+  private async diferenciasDelFolio(
+    trx: Knex.Transaction,
+    modelo: Folio1313,
+    f: { recount_cutoff_at?: Date | string | null; recount_cutoff_by?: string | null },
+    status: string,
+    uid: string | null,
+    conocidos: ReadonlyMap<string, string | null>,
+  ): Promise<Diferencias13> {
+    const calidad = modelo.calidadPorContador();
+    const faltan = [...new Set([...calidad.map((c) => c.persona), ...(f.recount_cutoff_by ? [f.recount_cutoff_by] : [])])].filter((id) => !conocidos.has(id) && UUID.test(id));
+    const mas = new Map<string, string | null>(
+      faltan.length ? ((await trx('identity.users').whereIn('id', faltan).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[]).map((u) => [u.id, u.nombre ?? u.username]) : [],
+    );
+    const nombre = (id: string) => conocidos.get(id) ?? mas.get(id) ?? null;
+    const por_motivo: Record<MotivoPrevencion, number> = { reconteo_no_cuadra: 0, no_se_encontro: 0, sobrante: 0, corte: 0 };
+    const prev = modelo.enPrevencion();
+    for (const p of prev) por_motivo[p.motivo]++;
+    const no = uid ? modelo.porQueNoCorta(uid) : 'NO_PUEDE_CORTAR';
+    const contandose = CONTABLES.includes(status);
+    const cortado = !!f.recount_cutoff_at && !!f.recount_cutoff_by;
+    return {
+      corte: cortado ? { en: iso(f.recount_cutoff_at)!, user_id: f.recount_cutoff_by!, nombre: nombre(f.recount_cutoff_by!) } : null,
+      puede_cortar: contandose && no === null,
+      no_corta: cortado || (contandose && no === null) ? null : !contandose ? 'El folio ya no se está contando.' : MENSAJES[no!] ?? no,
+      prevencion: { total: prev.length, por_motivo },
+      calidad: calidad.map((c) => ({ user_id: c.persona, nombre: nombre(c.persona), revisados: c.revisados, aciertos: c.aciertos })),
+    };
   }
 
   // ── `[ICR.13+13.F]` La firma del acta ───────────────────────────────────────────────────────────────────────
