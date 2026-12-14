@@ -779,6 +779,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
 
     it('⛔ NEGATIVA: con un renglón sin contar NO se reconcilia', async () => {
       const { e, folio } = await folioListo([{ key: 'p', erp: 10 }, { key: 'nadie', erp: 4 }], { p: 10 });
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       // REGLA VIGENTE — cambia en T2 (cuadre a cero) sólo para folios full
@@ -792,6 +794,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       const e = await escenario([{ key: 'p', erp: 10 }]);
       const { id: folio } = await abrirCiclo(e);
       await contar(folio, U.ana, e.p['p'], 10);
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       expect(r.message).toMatch(/sin valor final/);
@@ -804,6 +808,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await contar(folio, U.ana, e.p['p'], 8);
       await segundaVuelta(folio);
       await contar(folio, U.beto, e.p['p'], 9);
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       expect(r.message).toMatch(/discrepancia\(s\) sin resolver/);
@@ -815,6 +821,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await trx('commercial.stock_movements').insert({
         tenant_id: M, warehouse_id: e.wh, product_id: e.p['p'], movement_type: 'out', quantity: 1, reference_type: 'sale',
       });
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       expect(r.message).toMatch(/movimiento\(s\) de stock/);
@@ -982,7 +990,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(num(row.count_2)).toBe(125);
       expect(row.status).toBe('resolved');
       expect(num(row.final_qty)).toBe(125);
-      expect((await svc(U.sup).getProgress(folio)).bloqueos).toEqual([]);
+      // [ICR.R3c] (D25) Recapturar destraba el renglón: lo único que queda es cerrar el conteo.
+      expect(codigos((await svc(U.sup).getProgress(folio)).bloqueos)).toEqual(['estado']);
     });
 
     it('⛔ NEGATIVA `[ICR.T1.D1]`: calcular diferencias NO reabre un folio reconciliado ni cancelado, y un folio se ajusta UNA sola vez', async () => {

@@ -134,6 +134,14 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
    */
   /** `[ICR.R3b]` El supervisor terminó de contar: el folio pasa a revisión. Desde R3b (D25) sólo de ahí se concilia. */
   const aRevision = (folio: string) => trx('commercial.inventory_counts').where({ id: folio, status: 'counting' }).update({ status: 'review' });
+  /** [ICR.R3c] Corre fn con el folio puesto en revisión A MANO y lo deshace: para probar la barrera que va detrás del estado. */
+  const enRevision = async <T>(folio: string, fn: () => Promise<T>): Promise<T> => {
+    await trx.raw('SAVEPOINT r3c_en_revision');
+    await aRevision(folio);
+    const r = await fn();
+    await trx.raw('ROLLBACK TO SAVEPOINT r3c_en_revision');
+    return r;
+  };
 
   async function folioTotal(fotos: Record<string, number>, cuentas: Record<string, number>, extra: Partial<OpenCountDto> = {}) {
     const e = await escenario(Object.entries(fotos).map(([key, erp]) => ({ key, erp, ubicado: true })));
@@ -213,7 +221,9 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
 
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
-      expect(r.code).toBe('ACTA_DE_COBERTURA_FALTA');
+      expect(r.code).toBe('TRANSICION_NO_PERMITIDA'); // [ICR.R3c] (D25) primero frena el estado: el folio se cuenta
+      // …y puesto en revisión a mano, el acta frena igual (la barrera de atrás).
+      expect((await enRevision(folio, () => rechazo(svc(U.rec).reconcile(folio)))).code).toBe('ACTA_DE_COBERTURA_FALTA');
       expect((await renglones(folio))[e.p['nadie']].final_qty).toBeNull();
       expect((await folioRow(folio)).status).not.toBe('reconciled');
       await sinTocarExistencia(e, folio);
@@ -274,7 +284,10 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
     it('⭐ un total ADHOC (como lo abre la pantalla, sin ritmo) también cierra con cuadre a cero', async () => {
       const { e, folio } = await folioTotal({ p: 10, nadie: 4 }, { p: 10 }, { ritmo: 'adhoc' });
       // Sin acta, no (y nada pasa a cero)…
-      expect((await rechazo(svc(U.rec).reconcile(folio))).code).toBe('ACTA_DE_COBERTURA_FALTA');
+      const r = await rechazo(svc(U.rec).reconcile(folio));
+      expect(r.code).toBe('TRANSICION_NO_PERMITIDA'); // [ICR.R3c] (D25) primero frena el estado: el folio se cuenta
+      // …y puesto en revisión a mano, el acta frena igual (la barrera de atrás).
+      expect((await enRevision(folio, () => rechazo(svc(U.rec).reconcile(folio)))).code).toBe('ACTA_DE_COBERTURA_FALTA');
       expect((await renglones(folio))[e.p['nadie']].final_qty).toBeNull();
       // …con acta, lo no contado pasa a 0 con su causa.
       actas.add(folio);
@@ -465,6 +478,7 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
       const ia = await itemId(folio, e.p['a']);
       // c1 = c2 = 8 se resolvió solo, con diferencia −2 y SIN causa: el cierre lo frena.
       expect((await renglones(folio))[e.p['a']].status).toBe('resolved');
+      await aRevision(folio); // [ICR.R3c] (D25) desde revisión: lo que se prueba es la causa, no el estado
       const cierre = await rechazo(svc(U.rec).reconcile(folio));
       expect(cierre.status).toBe(409);
       expect(cierre.message).toMatch(/diferencia\(s\) sin causa/);
@@ -660,6 +674,7 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
       await svc(U.sup).resolveItem(folio, await itemId(folio, e.p['a']), { final_qty: 9, reason_code: 'merma' });
       actas.add(folio);
       // Sin costo ⇒ el valor es desconocido ⇒ aun con umbral definido pide la firma (no se afirma «debajo»).
+      await aRevision(folio); // [ICR.R3c] (D25) desde revisión: lo que se prueba es la firma, no el estado
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.code).toBe('APROBACION_REQUERIDA');
       expect(r.message).toMatch(/el umbral es \$5000\.00/);
@@ -797,7 +812,9 @@ suite('[ICR.Z1] El cierre del inventario total (cuadre a cero), contra Postgres 
       await trx(TABLA_ACTA_DE_COBERTURA).insert({ tenant_id: M, count_id: folio, pass: 1, signed_by: U.sup, read_at: trx.fn.now(), gate: '{}' });
       expect(await leer()).toMatchObject({ firmada: false, medida: true });
       const r = await rechazo(svc(U.rec).reconcile(folio));
-      expect(r.code).toBe('ACTA_DE_COBERTURA_FALTA');
+      expect(r.code).toBe('TRANSICION_NO_PERMITIDA'); // [ICR.R3c] (D25) primero frena el estado: el folio se cuenta
+      // …y puesto en revisión a mano, el acta frena igual (la barrera de atrás).
+      expect((await enRevision(folio, () => rechazo(svc(U.rec).reconcile(folio)))).code).toBe('ACTA_DE_COBERTURA_FALTA');
       // `[ICR.Z1.6]` Tampoco «calcular» lo pasa a revisión con el acta de OTRA vuelta (lector real).
       const calc = await rechazo(svc(U.sup).computeDiscrepancies(folio));
       expect(calc).toMatchObject({ status: 409, code: 'ACTA_DE_COBERTURA_SIN_FIRMAR' });

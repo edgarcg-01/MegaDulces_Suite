@@ -66,6 +66,23 @@ export class TransicionNoPermitida extends ConflictException {
   }
 }
 
+/**
+ * [ICR.R3c] ¿El mapa permite `de → a` para este tenant hoy? La misma pregunta que hace
+ * `cambiarEstado()`, para el que necesita saberlo ANTES de trabajar (avisar en la pantalla, frenar
+ * un cierre antes de calcularlo). Lee el dato, no una lista escrita en el código (ley 5).
+ */
+export async function transicionPermitida(
+  trx: Knex.Transaction | Knex,
+  t: { machine: string; tenantId: string; from: string | null; to: string },
+): Promise<boolean> {
+  const fila = await trx('analytics.state_machine_transitions')
+    .first(trx.raw('1 AS ok'))
+    .where({ tenant_id: t.tenantId, machine: t.machine, to_status: t.to })
+    .whereRaw('from_status IS NOT DISTINCT FROM ?', [t.from])
+    .whereRaw('valid_from <= current_date');
+  return !!fila;
+}
+
 export async function cambiarEstado(trx: Knex.Transaction, c: CambioDeEstado): Promise<ResultadoDelCambio> {
   if (!IDENTIFICADOR.test(c.table)) throw new Error(`cambiarEstado: tabla inválida «${c.table}»`);
   if (!c.to) throw new Error('cambiarEstado: falta el estado destino');
@@ -80,11 +97,7 @@ export async function cambiarEstado(trx: Knex.Transaction, c: CambioDeEstado): P
     return { from, to: c.to, cambio: false };
   }
 
-  const permitida = await trx('analytics.state_machine_transitions')
-    .first(trx.raw('1 AS ok'))
-    .where({ tenant_id: fila.tenant_id, machine: c.machine, to_status: c.to })
-    .whereRaw('from_status IS NOT DISTINCT FROM ?', [from])
-    .whereRaw('valid_from <= current_date');
+  const permitida = await transicionPermitida(trx, { machine: c.machine, tenantId: fila.tenant_id, from, to: c.to });
   if (!permitida) throw new TransicionNoPermitida(from, c.to, nombre);
 
   const antes = (

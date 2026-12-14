@@ -70,7 +70,7 @@ import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type Re
 import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
-import { cambiarEstado, todayMx } from '@megadulces/platform-core';
+import { cambiarEstado, todayMx, transicionPermitida } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
 import { reservaExiste } from './reserva-por-tipo';
@@ -3900,6 +3900,7 @@ ${cal.nota}` : cal.nota } : {}),
         ? []
         : this.bloqueosParaReconciliar(count, await this.renglonesConEquivalencia(trx, countId), {
             acta: (await this.actaDeCoberturaFirmada(trx, countId)).firmada,
+            estadoConcilia: await this.estadoConcilia(trx, count),
           });
 
       // `[ICR.UI.17]` El detalle es de UN folio: dice de qué sucursal es (tipo `detalle`, regla 17).
@@ -5120,6 +5121,23 @@ ${cal.nota}` : cal.nota } : {}),
    * mismo array lo consume `reconcile()` para rechazar y `getProgress()` para avisar: si un día
    * divergen, es porque alguien tocó UNA línea, no dos.
    */
+/**
+   * `[ICR.R3c]` (D25) ¿El estado del folio permite conciliarlo? Lo dice el mapa
+   * (`analytics.state_machine_transitions`), no una lista de estados escrita aquí.
+   */
+  private estadoConcilia(trx: Knex.Transaction, count: { status: string; tenant_id: string }): Promise<boolean> {
+    return transicionPermitida(trx, { machine: 'inventory_count', tenantId: count.tenant_id, from: count.status, to: 'reconciled' });
+  }
+
+  /** `[ICR.R3c]` El porqué, en palabras y con la salida. Pura. */
+  static porQueElEstadoNoConcilia(status: string): string {
+    if (status === 'counting')
+      return 'El folio todavía se está contando: ciérralo con «Cerrar conteo y revisar» y después reconcílialo.';
+    if (status === 'open')
+      return 'El folio está en preconteo: el conteo todavía no empieza.';
+    return 'El folio no está en revisión: sólo un folio revisado se reconcilia.';
+  }
+
   private bloqueosParaReconciliar(
     count: Record<string, unknown>,
     itemsDelFolio: readonly Record<string, unknown>[],
@@ -5128,9 +5146,22 @@ ${cal.nota}` : cal.nota } : {}),
      * (`actaDeCoberturaFirmada(trx, id).firmada`). ⛔ Quien NO lo pasa (o pasa `false`) obtiene el
      * bloqueo `sin_acta_de_cobertura`: sin acta, nada pasa a cero. Los demás folios lo ignoran.
      */
-    ctx: { acta?: boolean } = {},
+    ctx: {
+      acta?: boolean;
+      /**
+       * ⛔ `[ICR.R3c]` (D25) Si el mapa deja pasar el folio de su estado a `reconciled`
+       * (`estadoConcilia()`). `false` = bloqueo `estado`, el PRIMERO: no se concilia un folio que
+       * todavía se cuenta. Quien no lo pasa no recibe el bloqueo, pero `cambiarEstado()` y la base
+       * lo frenan igual al escribir.
+       */
+      estadoConcilia?: boolean;
+    } = {},
   ): { code: string; items: number; mensaje: string }[] {
     const b: { code: string; items: number; mensaje: string }[] = [];
+    if (ctx.estadoConcilia === false) b.push({
+      code: 'estado', items: 0,
+      mensaje: InventoryCountService.porQueElEstadoNoConcilia(String(count.status ?? '')),
+    });
     const total = esCuadreACero(count);
     // ⛔⛔ `[ICR.Z1.1]` Inventario total: sin el acta de cobertura firmada no se cierra, y con ella
     // lo NO contado no bloquea — pasa a 0 con su causa al reconciliar (`cerrarNoContadosTrasActa`).
@@ -5932,6 +5963,14 @@ ${cal.nota}` : cal.nota } : {}),
         throw new ConflictException('El folio ya fue reconciliado.');
       if (count.status === 'cancelled')
         throw new ConflictException('El folio fue cancelado.');
+      // ⛔ `[ICR.R3c]` (D25) Sólo se concilia lo revisado. Va ANTES de cargar renglones y calcular el
+      // ajuste: un folio que todavía se cuenta no llega a la cuenta. Es el mismo bloqueo que el avance
+      // (`getProgress`) muestra y que deshabilita el botón.
+      if (!(await this.estadoConcilia(trx, count)))
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: 'TRANSICION_NO_PERMITIDA', from: count.status, to: 'reconciled',
+          message: `No se puede reconciliar: ${InventoryCountService.porQueElEstadoNoConcilia(count.status)}`,
+        });
       // ⛔⛔ `[ICR.T1.D1]` **Un folio se ajusta UNA vez, diga lo que diga su estado.** El estado es
       // una columna que otro camino puede reescribir —así pasó: «calcular diferencias» regresaba
       // un `reconciled` a `review` y este método ajustaba otra vez—. El testigo de que el ajuste
