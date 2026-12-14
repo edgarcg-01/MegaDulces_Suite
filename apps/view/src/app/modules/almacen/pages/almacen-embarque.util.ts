@@ -1,6 +1,7 @@
 import {
   ESTIBAS_MAX,
   leerCodigoPosicion,
+  type BultoContenidoPedido,
   type EmbarqueAcomodoResultado,
   type EmbarqueCarga,
   type EmbarqueEscaneoResultado,
@@ -71,4 +72,18 @@ export function estibaInicial(actual: number | null, estibas: number | null): nu
   const lista = estibasDe(estibas);
   if (actual != null && lista.includes(actual)) return actual;
   return lista.length === 1 ? 1 : null;
+}
+
+/** Qué pide el campo de escaneo según el modo (y, al acomodar, si ya hay posición). */
+export function textoDelCampo(modo: 'cargar' | 'acomodar' | 'ver', posicion: string | null): string {
+  if (modo === 'cargar') return 'Escanea la etiqueta del bulto';
+  if (modo === 'ver') return 'Escanea un bulto para ver qué lleva';
+  return posicion ? 'Escanea el bulto, u otra posición' : 'Escanea la posición (E01…)';
+}
+
+/** `[GP.ST.11]` Dónde está el bulto ahora: arriba de una unidad gana a la posición (subir lo saca de ahí). */
+export function dondeEstaBulto(p: Pick<BultoContenidoPedido, 'posicion' | 'subido_a' | 'estiba'>): string {
+  if (p.subido_a) return p.estiba != null ? `Arriba de ${p.subido_a}, estiba ${p.estiba}` : `Arriba de ${p.subido_a}`;
+  if (p.posicion) return `En ${p.posicion}`;
+  return 'Sin acomodar ni subir';
 }

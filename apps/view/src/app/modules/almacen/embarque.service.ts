@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
+  BultoContenidoResponse,
   ConsolaSurtidoAlmacen,
   EmbarqueAcomodoResponse,
   EmbarqueAltaPosicionesResult,
@@ -77,5 +78,12 @@ export class EmbarqueService {
 
   acomodar(warehouseId: string, posicion: string, codigo: string): Observable<EmbarqueAcomodoResponse> {
     return this.http.post<EmbarqueAcomodoResponse>(`${this.base}/posiciones/acomodar`, { warehouse_id: warehouseId, posicion, codigo });
+  }
+
+  /** `[GP.ST.11]` Qué lleva un bulto, por su etiqueta (sólo lee; lo abre también quien checa). */
+  contenidoDeBulto(warehouseId: string, codigo: string): Observable<BultoContenidoResponse> {
+    return this.http.get<BultoContenidoResponse>(`${environment.apiUrl}/almacen/bulto/contenido`, {
+      params: new HttpParams().set('warehouse_id', warehouseId).set('codigo', codigo),
+    });
   }
 }

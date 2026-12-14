@@ -3,6 +3,8 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import type {
+  BultoContenidoPedido,
+  BultoContenidoResponse,
   ConsolaSurtidoAlmacen,
   EmbarqueCarga,
   EmbarquePedidoSinUnidad,
@@ -20,14 +22,16 @@ import {
   estibasDe,
   filtrarUnidades,
   leerCampo,
+  dondeEstaBulto,
   textoAvance,
+  textoDelCampo,
   textoPendiente,
   tonoDeAcomodo,
   tonoDeEscaneo,
   type Tono,
 } from './almacen-embarque.util';
 
-type Modo = 'cargar' | 'acomodar';
+type Modo = 'cargar' | 'acomodar' | 'ver';
 interface Respuesta { tono: Tono; mensaje: string }
 
 /**
@@ -69,7 +73,7 @@ interface Respuesta { tono: Tono; mensaje: string }
           <app-segmented [options]="modos" [value]="modo()" (valueChange)="cambiarModo($event)" ariaLabel="Qué vas a hacer" />
 
           <!-- El campo de escaneo: uno solo, siempre con el foco. Lo que se lee depende del modo. -->
-          @if (modo() === 'acomodar' || carga()?.status === 'abierta') {
+          @if (modo() !== 'cargar' || carga()?.status === 'abierta') {
             <section class="em-scan" aria-label="Escaneo">
               @if (modo() === 'cargar') {
                 <p class="em-where">
@@ -97,13 +101,13 @@ interface Respuesta { tono: Tono; mensaje: string }
                     }
                   </div>
                 }
-              } @else {
+              } @else if (modo() === 'acomodar') {
                 <p class="em-where">
                   <span class="em-where-l">Posición</span>
                   <span class="em-where-v">{{ posicion() ?? 'Escanea la posición' }}</span>
                 </p>
               }
-              <label for="em-codigo" class="em-l">{{ modo() === 'cargar' ? 'Escanea la etiqueta del bulto' : (posicion() ? 'Escanea el bulto, u otra posición' : 'Escanea la posición (E01…)') }}</label>
+              <label for="em-codigo" class="em-l">{{ etiquetaDelCampo() }}</label>
               <input #campo id="em-codigo" class="em-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off"
                      [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" (keydown.enter)="enviar()"
                      [attr.aria-busy]="ocupado()" aria-describedby="em-resp" />
@@ -249,6 +253,36 @@ interface Respuesta { tono: Tono; mensaje: string }
                 </footer>
               }
             }
+          } @else if (modo() === 'ver') {
+            <!-- [GP.ST.11] Qué lleva un bulto: sólo lee, no sube ni acomoda nada -->
+            <section class="em-sec" aria-label="Qué lleva el bulto" aria-live="polite">
+              @if (buscandoBulto()) {
+                <p class="em-mut">Buscando el bulto…</p>
+              } @else if (bulto(); as b) {
+                @if (b.encontrado) {
+                  @for (p of b.pedidos; track p.order_code) {
+                    <article class="em-bulto">
+                      <p class="em-bulto-h"><b>{{ p.order_code }}</b> · bulto {{ p.etiqueta }}</p>
+                      <p class="em-mut">{{ p.destino ?? 'Sin destino' }} · {{ dondeEsta(p) }}</p>
+                      @if (p.renglones.length) {
+                        <ul class="em-list">
+                          @for (r of p.renglones; track $index) {
+                            <li class="em-sin"><span class="em-sin-t">{{ r.producto ?? r.sku ?? 'Producto sin nombre' }}</span>
+                              <span class="em-bulto-c">{{ r.cantidad }} {{ r.unidad ?? '' }}</span></li>
+                          }
+                        </ul>
+                      } @else {
+                        <p class="em-mut">El checado no registró nada en este bulto.</p>
+                      }
+                    </article>
+                  }
+                } @else {
+                  <p class="em-mut">{{ b.motivo }}</p>
+                }
+              } @else {
+                <p class="em-mut">Escanea la etiqueta de cualquier bulto checado de esta sucursal para ver de qué pedido es y qué lleva.</p>
+              }
+            </section>
           } @else {
             <!-- Acomodar: lo checado espera en su posición -->
             <section class="em-sec" aria-label="Posiciones de embarque">
@@ -326,6 +360,9 @@ interface Respuesta { tono: Tono; mensaje: string }
     .em-sin { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 44px; padding: var(--sp-1) 0; border-bottom: 1px solid var(--border-color); }
     .em-sin-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-main); }
     .em-pos--on .em-sin-t b { color: var(--action); }
+    .em-bulto { display: flex; flex-direction: column; gap: var(--sp-1); padding-bottom: var(--sp-3); }
+    .em-bulto-h { margin: 0; font-size: var(--fs-lg); color: var(--text-main); }
+    .em-bulto-c { font-variant-numeric: tabular-nums; color: var(--text-main); white-space: nowrap; }
     .em-asignar { padding: var(--sp-2) var(--sp-3); border: 1px dashed var(--border-color); border-radius: var(--r-md); }
     .em-ped { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); display: flex; flex-direction: column; gap: var(--sp-1); }
     .em-ped-h { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
@@ -359,6 +396,8 @@ export class AlmacenEmbarqueComponent implements OnInit {
   readonly modos: SegOption[] = [
     { label: 'Cargar unidad', value: 'cargar' },
     { label: 'Acomodar en posición', value: 'acomodar' },
+    // [GP.ST.11] Ver qué lleva un bulto escaneando su etiqueta (sólo lee).
+    { label: 'Ver un bulto', value: 'ver' },
   ];
 
   readonly almacenes = signal<ConsolaSurtidoAlmacen[]>([]);
@@ -394,6 +433,11 @@ export class AlmacenEmbarqueComponent implements OnInit {
   readonly altaDesde = signal<number>(1);
   readonly altaHasta = signal<number>(10);
 
+  /** [GP.ST.11] Lo último que se escaneó en «Ver un bulto». */
+  readonly bulto = signal<BultoContenidoResponse | null>(null);
+  readonly buscandoBulto = signal(false);
+  readonly etiquetaDelCampo = computed(() => textoDelCampo(this.modo(), this.posicion()));
+
   readonly codigo = signal('');
   readonly respuesta = signal<Respuesta | null>(null);
   /** Se pone ANTES de pedir y se quita al responder: el doble toque no manda dos veces. */
@@ -405,6 +449,7 @@ export class AlmacenEmbarqueComponent implements OnInit {
 
   icono(t: Tono): string { return ICONO_TONO[t]; }
   palabra(t: Tono): string { return PALABRA_TONO[t]; }
+  dondeEsta(p: BultoContenidoPedido): string { return dondeEstaBulto(p); }
 
   cargarAlmacenes(): void {
     this.cargandoAlmacenes.set(true);
@@ -435,12 +480,12 @@ export class AlmacenEmbarqueComponent implements OnInit {
   }
 
   cambiarModo(v: string): void {
-    const m: Modo = v === 'acomodar' ? 'acomodar' : 'cargar';
+    const m: Modo = v === 'acomodar' || v === 'ver' ? v : 'cargar';
     this.modo.set(m);
     this.respuesta.set(null);
     this.codigo.set('');
     if (m === 'acomodar') this.cargarPosiciones();
-    else if (!this.carga()) this.cargarUnidades();
+    else if (m === 'cargar' && !this.carga()) this.cargarUnidades();
     this.enfocar();
   }
 
@@ -496,6 +541,23 @@ export class AlmacenEmbarqueComponent implements OnInit {
     const leido = leerCampo(this.codigo());
     if (leido.tipo === 'vacio') return;
     this.codigo.set('');
+    if (this.modo() === 'ver') {
+      // Aquí nada se cuenta: lo que no se encontró va en el panel, no en la respuesta «No se contó».
+      if (leido.tipo === 'posicion') { this.bulto.set({ encontrado: false, codigo: leido.code, motivo: 'Eso es una posición. Escanea la etiqueta del bulto.' }); this.enfocar(); return; }
+      this.ocupado.set(true);
+      this.buscandoBulto.set(true);
+      this.respuesta.set(null);
+      this.api.contenidoDeBulto(this.almacenId(), leido.codigo).subscribe({
+        next: (b) => { this.bulto.set(b); this.buscandoBulto.set(false); this.ocupado.set(false); this.enfocar(); },
+        error: (e) => {
+          this.buscandoBulto.set(false);
+          this.ocupado.set(false);
+          this.bulto.set({ encontrado: false, codigo: leido.codigo, motivo: motivoHttp(e, 'buscar el bulto') });
+          this.enfocar();
+        },
+      });
+      return;
+    }
     if (this.modo() === 'acomodar') {
       if (leido.tipo === 'posicion') {
         this.posicion.set(leido.code);

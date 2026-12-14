@@ -189,7 +189,7 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
      * entran aquí como tabs con su pantalla; no se declaran antes porque sin ruta el tab tiraría
      * 404. Permiso propio `ALMACEN_PEDIDOS_VER` (ver el comentario en `authz-tree.ts`).
      */
-    match: ['/almacen/pedidos', '/almacen/pedidos-por-capturar', '/almacen/surtido-consola', '/almacen/surtir', '/almacen/surtir-preventa', '/almacen/clientes-nuevos', '/almacen/checar'],
+    match: ['/almacen/pedidos', '/almacen/pedidos-por-capturar', '/almacen/surtido-consola', '/almacen/surtir', '/almacen/surtir-preventa', '/almacen/clientes-nuevos', '/almacen/checar', '/almacen/embarque'],
     tabs: [
       // [MCP.39] Quien lo ve sólo de preventa también tiene su pestaña (el servidor le recorta la lista).
       { label: 'Tablero', icon: 'pi pi-list-check', route: '/almacen/pedidos', anyOf: [Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER], exact: true },
@@ -202,6 +202,9 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
       { label: 'Guías de carga', icon: 'pi pi-print', route: '/almacen/pedidos/guias', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
       // [MCP.10] Antes de cobrar, la caja revisa cada pedido de preventa surtido. Mismo permiso que las guías.
       { label: 'Revisión de pedidos', icon: 'pi pi-list-check', route: '/almacen/pedidos/revision', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
+      // [GP.15] Cargar la unidad escaneando cada bulto. Pestaña y no foco: la pantalla no tiene «Salir» propio, y
+      // quien sólo carga aterriza aquí con la barra a la vista. Clave propia ALMACEN_EMBARQUE_GESTIONAR.
+      { label: 'Embarque', icon: 'pi pi-truck', route: '/almacen/embarque', permission: Permission.ALMACEN_EMBARQUE_GESTIONAR, exact: true },
     ],
     focusEntries: [
       // [GP.3b] Surtir desde el celular: foco, sin barra. Se entra directo (no hace falta elegir
