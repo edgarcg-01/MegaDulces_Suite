@@ -20,6 +20,7 @@ import { ScopeService, TenantContextService, TenantKnexService } from '@megadulc
 import { PickingCapturaService } from './picking-captura.service';
 import { cabeceraVigenteSql } from './kepler-origen';
 import { PickingConsolaService } from './picking-consola.service';
+import { ChecadoKeplerService } from './checado-kepler.service';
 import { esCerrada, resolverCodigo, unidadMayor } from '../shared/kdii-codigo';
 import { kdiiPorCodigo, kdiiPorSku } from '../shared/kdii-lectura';
 
@@ -241,6 +242,10 @@ interface Chk {
   order_code: string;
   destino_nombre: string | null;
   sucursal: string;
+  /** `[GP.12.4]` La llave del pedido en Kepler, para escribirle CHECADO. */
+  kepler_sucursal: string | null;
+  kepler_serie: number | null;
+  kepler_folio: string | null;
 }
 
 /**
@@ -267,6 +272,7 @@ export class ChecadoService {
     private readonly scope: ScopeService,
     private readonly captura: PickingCapturaService,
     private readonly consola: PickingConsolaService,
+    private readonly keplerChecado: ChecadoKeplerService,
   ) {}
 
   /** Las sucursales donde puede checar quien consulta (su alcance). */
@@ -548,7 +554,9 @@ export class ChecadoService {
   async terminar(checkId: string, dto: ChecadoTerminarDto): Promise<ChecadoTerminarResponse> {
     const userId = this.usuario();
     const espera = dto?.wait_location ? String(dto.wait_location).trim().slice(0, 40) : null;
-    return this.tk.run(async (trx) => {
+    const tenantId = this.tenantCtx.requireTenantId();
+    let aKepler = false;
+    const res = await this.tk.run(async (trx) => {
       const chk = await this.checadoMio(trx, checkId, userId);
       const etiquetaP = await this.cerrarAbierta(trx, chk);
       await this.descartarCajaVacia(trx, chk.id);
@@ -568,6 +576,12 @@ export class ChecadoService {
       // [GP.ST.14] (D-T17 a) Todas las etiquetas salen aquí: las de las cajas P también, con su lugar «n/N».
       await trx('commercial.check_packages').where({ check_id: chk.id, status: 'cerrada' }).whereNull('label_printed_at')
         .update({ label_printed_at: trx.fn.now(), updated_at: trx.fn.now() });
+      // [GP.12.4] Sin diferencias y con el interruptor de su sucursal encendido: queda pedida la escritura de CHECADO
+      // en Kepler, en ESTA transacción (ley 6). Con diferencias no se escribe todavía (D27, segundo tiempo).
+      aKepler = await this.keplerChecado.encolar(trx, tenantId, {
+        check_id: chk.id, sucursal: chk.kepler_sucursal, serie: chk.kepler_serie, folio: chk.kepler_folio,
+        renglones: pedido.renglones.length, diferencias: diferencias.length, checked_by: userId,
+      });
       const { etiquetas_cj, cajas_p } = await this.etiquetasDelPedido(trx, chk);
       this.logger.log(`[GP.4] checado terminado ${chk.order_code}: ${diferencias.length} diferencia(s), ${cajasP} caja(s) P, ${etiquetas_cj.length + cajas_p.length} bulto(s)`);
       return {
@@ -580,6 +594,13 @@ export class ChecadoService {
         cajas_p: cajasP,
       };
     });
+    // Ya con el checado guardado: la pasada lleva a Kepler lo encolado. Si falla, la fila queda pendiente y la toma la
+    // siguiente; el checador no espera a Kepler.
+    if (aKepler) {
+      void this.keplerChecado.pasada(tenantId)
+        .catch((e: unknown) => this.logger.error(`[GP.12.4] la pasada de checado → Kepler falló: ${(e as Error)?.message}`));
+    }
+    return res;
   }
 
   /**
@@ -642,7 +663,8 @@ export class ChecadoService {
       .join('commercial.warehouses as w', 'w.id', 'oc.warehouse_id')
       .where('oc.id', checkId)
       .forUpdate('oc')
-      .first('oc.id', 'oc.status', 'oc.assigned_to', 'oc.order_code', 'oc.destino_nombre', trx.raw('btrim(w.code) AS sucursal'));
+      .first('oc.id', 'oc.status', 'oc.assigned_to', 'oc.order_code', 'oc.destino_nombre', trx.raw('btrim(w.code) AS sucursal'),
+        'oc.kepler_sucursal', 'oc.kepler_serie', 'oc.kepler_folio');
     if (!chk) throw new NotFoundException('Checado no encontrado.');
     if (chk.assigned_to !== userId) throw new ConflictException('Este pedido lo está checando otra persona.');
     if (chk.status !== 'en_checado') throw new ConflictException(`Este checado ya está ${chk.status}.`);

@@ -7,6 +7,8 @@ import { PickingConsolaService } from './picking-consola.service';
 import { PickingCapturaService } from './picking-captura.service';
 import { ChecadoController } from './checado.controller';
 import { ChecadoService } from './checado.service';
+import { ChecadoKeplerService } from './checado-kepler.service';
+import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
 
 /**
  * Fase SU.2 — pool de pedidos por surtir y olas de surtido (ADR-067).
@@ -22,7 +24,11 @@ import { ChecadoService } from './checado.service';
   // [GP.3c.2] La consola del coordinador va en su propio controlador y servicio: otro permiso
   // (ALMACEN_SURTIDO_COORDINAR) y otra persona que la del surtidor.
   controllers: [PickingController, PickingConsolaController, ChecadoController],
-  providers: [PickingService, PickingConsolaService, PickingCapturaService, ChecadoService],
+  providers: [
+    PickingService, PickingConsolaService, PickingCapturaService, ChecadoService,
+    // [GP.12.4] El CHECADO hacia Kepler: la bandeja y su escritor (interruptor por sucursal, apagado al nacer).
+    ChecadoKeplerService, KeplerPedidoChecadoAdapter,
+  ],
   exports: [PickingService],
 })
 export class CommercialPickingModule {}
