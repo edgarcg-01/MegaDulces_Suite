@@ -65,6 +65,10 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // afectada, y la destapó el commit de CB.112 al tocar contracts.
   { perm: Permission.FINANCE_BANK_TRASPASO_CONFIRMAR, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER (los 4 roles con la llave la tienen)' },
   { perm: Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER (los 4 roles con la llave la tienen)' },
+  // `[CAU.1.3]` Registrar en Kepler el cobro de un cliente es una ACCIÓN sobre un depósito que la persona ya ve en Bancos ›
+  // Cobros de clientes. Medido en prod el 2026-12-14 por las tres vías: 13 personas tienen la llave (credito_cobranza y
+  // superadmin) y las 13 tienen FINANCE_BANK_VER, así que NINGUNA rebota.
+  { perm: Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER (las 13 personas con la llave la tienen)' },
   { perm: Permission.FINANCE_CORTES_CONVERTIR, url: '/finanzas/cortes-sucursales', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_CORTES_VER (hoy ningún rol tiene la llave: D7)' },
   // `[ALC]` Escribir la ficha del cliente en Kepler es una ACCIÓN sobre una solicitud ya lista:
   // sin ver el alta no hay nada que escribir. Medido en prod el 2026-11-15: los 42 roles que
