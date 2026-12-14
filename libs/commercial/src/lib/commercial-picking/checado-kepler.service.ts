@@ -3,13 +3,10 @@ import type { Knex } from 'knex';
 import { TenantKnexService, todayMx } from '@megadulces/platform-core';
 
 import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
-import { camposDelResultado } from './kepler-pedido-checado';
-import { horaMx } from '../commercial-replenishment/kepler-requisition-sink.adapter';
+import { interruptorDe, pasadaDeBandeja, type ResultadoPasadaEstatus } from './kepler-bandeja-estatus';
 
 const TABLA = 'commercial.order_check_kepler_writes';
 export const TIPO_INTERRUPTOR_CHECADO = 'checado_pedido';
-/** Cuántos pedidos escribe una pasada como máximo (el resto, en la siguiente). */
-const TOPE_POR_PASADA = 20;
 
 /** Lo que `terminar` sabe del checado al cerrarlo. */
 export interface ChecadoTerminado {
@@ -40,24 +37,7 @@ export function llaveFolio(folio: string | null): string | null {
   return /^\d{1,7}$/.test(f) ? f.padStart(7, '0') : null;
 }
 
-export interface ResultadoPasadaChecado {
-  candidatos: number;
-  escritos: number;
-  reintentos: number;
-  rechazados: number;
-  en_duda: number;
-  detenidas: string[];
-}
-
-interface FilaBandeja {
-  id: string;
-  branch: string;
-  order_series: number;
-  order_folio: string;
-  lines: number;
-  status: string;
-  attempts: number;
-}
+export type ResultadoPasadaChecado = ResultadoPasadaEstatus;
 
 /**
  * `[GP.12.4]` — **La bandeja del CHECADO hacia Kepler.**
@@ -75,12 +55,8 @@ export class ChecadoKeplerService {
     private readonly kepler: KeplerPedidoChecadoAdapter,
   ) {}
 
-  private async interruptor(trx: Knex.Transaction, tenantId: string, sucursal: string | null) {
-    if (!sucursal) return null;
-    if (!(await trx.raw(`SELECT to_regclass('${TABLA}') IS NOT NULL AS hay`)).rows[0]?.hay) return null;
-    return (await trx('commercial.kepler_push_switch')
-      .where({ tenant_id: tenantId, sucursal, tipo: TIPO_INTERRUPTOR_CHECADO })
-      .first('encendida', 'tope_dia')) as { encendida: boolean; tope_dia: number | null } | undefined ?? null;
+  private interruptor(trx: Knex.Transaction, tenantId: string, sucursal: string | null) {
+    return interruptorDe(trx, tenantId, TABLA, TIPO_INTERRUPTOR_CHECADO, sucursal);
   }
 
   /** Dentro de la transacción de `terminar`. Devuelve si quedó en la bandeja. Nunca tumba el checado. */
@@ -99,50 +75,10 @@ export class ChecadoKeplerService {
   }
 
   /** Lleva a Kepler lo pendiente del tenant. */
-  async pasada(tenantId: string, hoy = todayMx()): Promise<ResultadoPasadaChecado> {
-    const r: ResultadoPasadaChecado = { candidatos: 0, escritos: 0, reintentos: 0, rechazados: 0, en_duda: 0, detenidas: [] };
-    const filas = await this.tk.run(tenantId, async (trx) => {
-      if (!(await trx.raw(`SELECT to_regclass('${TABLA}') IS NOT NULL AS hay`)).rows[0]?.hay) return [] as FilaBandeja[];
-      // `escribiendo` de hace más de 10 min = una pasada que se cayó a media escritura: se vuelve a leer de Kepler.
-      return (await trx(TABLA).where({ tenant_id: tenantId })
-        .where((q) => q.where('status', 'pendiente').orWhere((w) => w.where('status', 'escribiendo').where('updated_at', '<', trx.raw(`now() - interval '10 minutes'`))))
-        .orderBy('checked_at').limit(200)
-        .select('id', 'branch', 'order_series', 'order_folio', 'lines', 'status', 'attempts')) as FilaBandeja[];
-    });
-    r.candidatos = filas.length;
-    let enLaPasada = 0;
-    const porSucursal = new Map<string, FilaBandeja[]>();
-    for (const f of filas) porSucursal.set(f.branch, [...(porSucursal.get(f.branch) ?? []), f]);
-
-    for (const [sucursal, lista] of porSucursal) {
-      const conf = await this.tk.run(tenantId, async (trx) => {
-        const sw = await this.interruptor(trx, tenantId, sucursal);
-        const hoyEscritos = Number((await trx(TABLA).where({ tenant_id: tenantId, branch: sucursal, status: 'escrito' })
-          .whereRaw(`(written_at AT TIME ZONE 'America/Mexico_City')::date = ?::date`, [hoy]).count('* as n').first())?.n ?? 0);
-        return { sw, hoyEscritos };
-      });
-      if (!conf.sw?.encendida) { r.detenidas.push(`${sucursal}: interruptor de checado apagado`); continue; }
-      let disponibles = conf.sw.tope_dia == null ? Infinity : Math.max(0, conf.sw.tope_dia - conf.hoyEscritos);
-      for (const f of lista) {
-        if (disponibles <= 0) { r.detenidas.push(`${sucursal}: llegó a su tope de hoy (${conf.sw.tope_dia}); sigue mañana`); break; }
-        if (enLaPasada >= TOPE_POR_PASADA) { r.detenidas.push(`${sucursal}: la pasada llegó a ${TOPE_POR_PASADA}; sigue en la siguiente`); break; }
-        const reclamado = await this.tk.run(tenantId, (trx) => trx(TABLA)
-          .where({ tenant_id: tenantId, id: f.id, status: f.status, attempts: f.attempts })
-          .update({ status: 'escribiendo', attempts: trx.raw('attempts + 1'), updated_at: trx.fn.now() }));
-        if (reclamado !== 1) continue;
-        enLaPasada++;
-        const res = await this.kepler.escribir({ sucursal, serie: f.order_series, folio: f.order_folio, renglones: f.lines, hora: horaMx() })
-          .catch((e: unknown) => ({ estado: 'rechazado' as const, motivo: `El escritor falló: ${(e as Error)?.message}`, reintentable: true }));
-        const campos = camposDelResultado(res, f.attempts + 1, new Date().toISOString());
-        await this.tk.run(tenantId, (trx) => trx(TABLA).where({ tenant_id: tenantId, id: f.id }).update({ ...campos, updated_at: trx.fn.now() }));
-        if (campos.status === 'escrito') { r.escritos++; disponibles--; }
-        else if (campos.status === 'pendiente') r.reintentos++;
-        else if (campos.status === 'en_duda') r.en_duda++;
-        else r.rechazados++;
-        if (campos.status !== 'escrito') this.logger.warn(`[GP.12.4] ${sucursal} ${f.order_series}-${f.order_folio}: ${campos.status} · ${campos.note ?? ''}`);
-        if (res.estado === 'rechazado' && /no responde/.test(res.motivo ?? '')) { r.detenidas.push(`${sucursal}: Kepler no contesta; sigue en la siguiente`); break; }
-      }
-    }
-    return r;
+  pasada(tenantId: string, hoy = todayMx()): Promise<ResultadoPasadaChecado> {
+    return pasadaDeBandeja(this.tk, tenantId, hoy, {
+      tabla: TABLA, tipo: TIPO_INTERRUPTOR_CHECADO, ordenarPor: 'checked_at', etiqueta: '[GP.12.4]',
+      escribir: (f, hora) => this.kepler.escribir({ sucursal: f.branch, serie: f.order_series, folio: f.order_folio, renglones: f.lines, hora }),
+    }, this.logger);
   }
 }

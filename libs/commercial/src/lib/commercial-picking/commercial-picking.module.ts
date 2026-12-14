@@ -9,6 +9,8 @@ import { ChecadoController } from './checado.controller';
 import { ChecadoService } from './checado.service';
 import { ChecadoKeplerService } from './checado-kepler.service';
 import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
+import { EmbarcadoKeplerService } from './embarcado-kepler.service';
+import { KeplerPedidoEmbarcadoAdapter } from './kepler-pedido-embarcado.adapter';
 import { EmbarqueRutaModule } from './embarque-ruta.module';
 import { EmbarqueRutaService } from './embarque-ruta.service';
 import { EmbarqueCargaController } from './embarque-carga.controller';
@@ -32,6 +34,8 @@ import { EMBARQUE_PARADAS, EmbarqueCargaService } from './embarque-carga.service
     PickingService, PickingConsolaService, PickingCapturaService, ChecadoService,
     // [GP.12.4] El CHECADO hacia Kepler: la bandeja y su escritor (interruptor por sucursal, apagado al nacer).
     ChecadoKeplerService, KeplerPedidoChecadoAdapter,
+    // [GP.12.5] La bandeja de EMBARCADO hacia Kepler (se llena al terminar la carga).
+    EmbarcadoKeplerService, KeplerPedidoEmbarcadoAdapter,
     // [GP.15] La carga por escaneo; la parada de cada pedido sale de embarque-ruta (GP.ST.10).
     EmbarqueCargaService, { provide: EMBARQUE_PARADAS, useExisting: EmbarqueRutaService },
   ],

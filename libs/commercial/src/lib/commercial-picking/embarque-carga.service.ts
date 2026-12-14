@@ -32,6 +32,7 @@ import {
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { PickingConsolaService } from './picking-consola.service';
 import { etiquetasCJ } from './checado.service';
+import { EmbarcadoKeplerService } from './embarcado-kepler.service';
 import {
   bultosDelPedido,
   decidirAcomodo,
@@ -115,6 +116,8 @@ export class EmbarqueCargaService {
     private readonly scope: ScopeService,
     private readonly consola: PickingConsolaService,
     @Optional() @Inject(EMBARQUE_PARADAS) private readonly paradas?: FuenteDeParadas,
+    /** [GP.12.5] La bandeja de EMBARCADO hacia Kepler. Opcional: sin ella, terminar la carga no pide nada a Kepler. */
+    @Optional() private readonly keplerEmbarcado?: EmbarcadoKeplerService,
   ) {}
 
   /** Las sucursales donde puede cargar quien consulta (su alcance). */
@@ -411,6 +414,7 @@ export class EmbarqueCargaService {
     const { userId, nombre } = await this.quien();
     const whId = await this.tk.run((trx) => this.cargaFila(trx, loadId, false).then((c) => c.warehouse_id));
     await this.almacen(whId, true);
+    let aKepler = 0;
     const base = await this.tk.run(async (trx) => {
       const c = await this.cargaFila(trx, loadId, true);
       const antes = await this.armar(trx, loadId);
@@ -419,9 +423,17 @@ export class EmbarqueCargaService {
       await trx('commercial.vehicle_loads').where({ id: loadId }).update({
         status: 'terminada', finished_at: trx.fn.now(), finished_by: userId, finished_by_name: nombre, updated_at: trx.fn.now(), updated_by: userId,
       });
+      // [GP.12.5] Cada pedido cuyo CHECADO escribió la Suite queda pedido EMBARCADO en Kepler, en ESTA transacción (ley 6).
+      if (this.keplerEmbarcado) aKepler = await this.keplerEmbarcado.encolar(trx, this.tenantCtx.requireTenantId(), loadId, userId);
       this.logger.log(`[GP.15] carga terminada ${loadId} · ${c.vehicle_label} · ${antes.pedidos.length} pedido(s), ${antes.total_bultos} bulto(s)`);
       return this.armar(trx, loadId);
     });
+    // Ya con la carga guardada: la pasada lleva a Kepler lo encolado; si falla, queda pendiente para la siguiente.
+    if (aKepler > 0 && this.keplerEmbarcado) {
+      const tenantId = this.tenantCtx.requireTenantId();
+      void this.keplerEmbarcado.pasada(tenantId)
+        .catch((e: unknown) => this.logger.error(`[GP.12.5] la pasada de embarcado → Kepler falló: ${(e as Error)?.message}`));
+    }
     return this.conParadas(base);
   }
 
