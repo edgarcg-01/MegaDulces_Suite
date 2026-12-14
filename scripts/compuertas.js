@@ -307,6 +307,14 @@ const COMPUERTAS = [
    */
   { nombre: 'tipo-pantalla', script: 'check-tipo-pantalla.js', que: 'cada pantalla nueva declara su tipo (bandeja, lista, detalle, captura, catalogo, tablero, piso)', push: false, ms: 800 },
   /**
+   * `[CSU.48]` EL CONTRATO DE TABLA: en cada `<p-table>` de `view`, la columna de fecha o de dinero se ordena y la tabla
+   * con dinero lleva su renglón de total. Nace del 2026-12-14: tickets sin factura salió a prod con cinco tablas, dos
+   * columnas ordenables y ningún total, con todas las compuertas de pantalla en verde; lo vio Edgar. 619 fallas en 187
+   * archivos selladas al nacer (394 de orden, 225 sin total). `push: false`, como `tipo-pantalla`, hasta que Edgar decida
+   * qué compuertas de UI frenan (D4 del anexo de EA). `:self` con 15 casos, el control es la pantalla que la hizo nacer.
+   */
+  { nombre: 'contrato de tabla', script: 'check-contrato-tabla.js', que: 'ninguna tabla NUEVA sin orden en sus fechas y montos ni sin renglón de total (skill diseno §5a)', push: false, ms: 400 },
+  /**
    * `[PGP.230]` Si un CFDI sirve lo decide la norma fiscal (`normaFiscalDelCfdi`, anexo NF de PGP), no una comparación
    * a mano. Nace del 2026-11-30: el ajuste de abono filtraba con `estatus_sat <> 'Cancelado'`, que el CHECK de la columna
    * hace imposible (sólo minúsculas): el filtro no excluía nada. Rojo SIEMPRE ante un valor imposible (libs, apps y

@@ -883,6 +883,58 @@ endpoint de resumen por sucursal (la bandeja lee las tiendas de tres en tres con
 corte nativo (`<select>`) por `p-select`; aligerar el día (un día de 911 tickets pesa 521 KB, la tercera parte en la
 simulación por ticket, que no se pinta).
 
+## 8h. El contrato de tabla en las seis tablas (CSU.48) — 2026-12-14
+
+**Lo que pasó.** CSU.47 salió a prod el mismo día y Edgar preguntó: *«faltaron muchas cosas como poner un rango de
+fechas, un total, poder ascendente o descendente las fechas… ¿por qué esa falta de criterio al generar interfaces?»*.
+La causa: la corrección salió de la lista de hallazgos de la auditoría, no de lo que toda tabla tiene que tener. Ninguna
+compuerta lo vio. Él contestó *«sí, hazlo en las cinco tablas y la skill»*. Al hacerlo, la compuerta nueva encontró una
+sexta tabla: la póliza que se escribiría, con Cargo y Abono, sin orden y sin decir si cuadra.
+
+**Las seis tablas, y lo que lleva cada una:**
+
+| Tabla | Se ordena por | Renglón de total |
+|---|---|---|
+| Todas las sucursales | sucursal, lo que se puede convertir, el día con más, lo que no se escribió | sucursales leídas · tickets e importe · no escritos (una que no se pudo leer no suma un cero) |
+| Días de una sucursal | día, lo que se puede convertir, lo que no se convierte, la conversión | días · tickets e importe · no se convierten · escritas |
+| La póliza que se escribiría | cuenta, cargo, abono | cargos, abonos y **«cuadra»** o **«difieren por $…»** |
+| Tickets del corte o del día | ticket, total, IVA, qué es, conversión | tickets · total · IVA · IEPS de lo que deja ver la búsqueda, todas las páginas |
+| Ya facturados | ticket, factura, total, qué pasó | tickets · total |
+| Pólizas escritas | factura, ticket, fecha, póliza, total, escrita | facturas · total |
+
+**El rango de la fecha del ticket** va en la barra de filtros, con un solo selector para los días, la bandeja y las
+pólizas. Se guarda en la dirección (`desde`, `hasta`). Con rango, la tira de cifras, la tabla y su total cuentan **el
+mismo universo**: la respuesta de cada sucursal se recorta a sus días dentro del rango y su `por_clase` se vuelve a sumar
+de esos días (`conRango`). Sin rango manda el total del servidor, como antes. «Ver todos» quita el filtro y el rango.
+
+**Decisiones de diseño (de Claude, anunciadas):** el total suma en centavos; la casilla del renglón de total va vacía y
+oculta al lector; a 390 px el total sobrevive al apilado como una ficha más, porque `dense-table.css` esconde el pie y
+deja a cada pantalla traer el suyo; la regla global no se toca, porque cambiaría todas las pantallas a la vez.
+
+**Lo que va a quedar para todas las pantallas:**
+
+- la skill `diseno` §5a, «El contrato de tabla» (T.1 a T.6) y la lección, *corregir una auditoría no es parchar sólo sus
+  hallazgos*; tres renglones en `auditoria-diseno/VALORES.md` §8;
+- `npm run check:contrato-tabla`, que frena una tabla nueva con fecha o monto sin orden, o con dinero y sin pie. Nace
+  con 619 fallas selladas en 187 archivos (394 de orden y 225 sin total, sobre 559 tablas); `push: false`, como
+  `tipo-pantalla`, hasta que Edgar decida qué compuertas de interfaz frenan (D4 del anexo de EA).
+
+**Medido.** 14 pruebas nuevas de las reglas: rango, totales, póliza y fechas de ida y vuelta. Prueba negativa: si
+`conRango` no vuelve a sumar `por_clase`, 3 pruebas en rojo. La compuerta tiene 15 casos en su `--self-test`, y su
+control es esta pantalla: quitar el orden de «Fecha» o el pie de pólizas la pone en rojo. **Mirado** con el frente
+compilado en local y las respuestas reales de prod (escrituras bloqueadas):
+
+- en claro y oscuro: el total de la tira es igual al del pie con y sin rango, en los días, la bandeja y las pólizas;
+- el orden asc/desc en las seis tablas;
+- la póliza dice «cuadra»;
+- a 390 px, el campo de fechas y el total apilado.
+
+**No miré:** Alto Contraste de Windows, lector de pantalla, ni el equipo de quien convierte.
+
+**Límite de la compuerta, declarado:** sólo reconoce dinero y fechas por el rótulo de la columna. Una columna cuyo
+dinero se nombra en el sub-rótulo («Se pueden convertir · importe») no cuenta, y quitarle el pie no da rojo. Rango,
+dirección, «N de M» y exportar (T.3 a T.6) siguen a mano.
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |

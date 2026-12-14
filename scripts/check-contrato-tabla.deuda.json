@@ -1,0 +1,995 @@
+{
+  "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": [
+    "ORDEN|A cargo",
+    "TOTAL|A cargo"
+  ],
+  "apps/view/src/app/modules/almacen/components/kardex-producto.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Día",
+    "ORDEN|Saldo",
+    "TOTAL|Saldo"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-analisis-bi.component.ts": [
+    "ORDEN|Costo catálogo",
+    "ORDEN|Costo ERP",
+    "TOTAL|Costo catálogo · Costo ERP",
+    "ORDEN|Costo del movimiento",
+    "ORDEN|Importe costo",
+    "ORDEN|Importe venta",
+    "ORDEN|IVA valor",
+    "ORDEN|IEPS valor",
+    "ORDEN|Venta neta",
+    "ORDEN|Costo catálogo (hoy)",
+    "TOTAL|Costo del movimiento · Importe · Importe costo · Importe venta · IVA valor · IEPS valor · Venta neta · Costo catálogo (hoy)"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-autoabasto.component.ts": [
+    "ORDEN|Venta 30 d",
+    "TOTAL|Venta 30 d"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-bi-documento.component.ts": [
+    "ORDEN|Costo unitario",
+    "ORDEN|Importe"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-cuadre.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Venta total",
+    "ORDEN|Forma de pago",
+    "TOTAL|Venta total · Forma de pago",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-existencia-historico.component.ts": [
+    "ORDEN|Costo estándar",
+    "TOTAL|Costo estándar"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-existencia-negativa.component.ts": [
+    "ORDEN|Valor a costo",
+    "TOTAL|Valor a costo"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-incidencias.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Por su costo",
+    "TOTAL|Importe · Por su costo"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-movimientos.component.ts": [
+    "ORDEN|Día",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-pedidos.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-prevencion.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-preventa.component.ts": [
+    "ORDEN|Total pedido",
+    "TOTAL|Total pedido"
+  ],
+  "apps/view/src/app/modules/almacen/pages/almacen-rutas-conteos.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/almacen/pages/autoabasto-ordenes.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/comercial/components/alta-clientes-duplicados.component.ts": [
+    "ORDEN|Saldo abierto",
+    "TOTAL|Saldo abierto"
+  ],
+  "apps/view/src/app/modules/comercial/components/alta-clientes-escritura.component.ts": [
+    "ORDEN|Tope por día"
+  ],
+  "apps/view/src/app/modules/comercial/components/embarques-sin-factura.component.ts": [
+    "ORDEN|Total sin factura",
+    "TOTAL|Total sin factura",
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/comercial/components/inventory-cut-act.component.ts": [
+    "ORDEN|Fecha doc."
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-comisiones.component.ts": [
+    "ORDEN|Subtotal",
+    "ORDEN|Venta"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-dead-stock.component.ts": [
+    "ORDEN|Costo",
+    "TOTAL|Costo"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-documentos.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Vence",
+    "ORDEN|Total",
+    "ORDEN|Saldo",
+    "TOTAL|Total · Saldo"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-egreso-detalle.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Fecha",
+    "ORDEN|Costo u.",
+    "TOTAL|Costo u. · Importe"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-egresos.component.ts": [
+    "TOTAL|Importe",
+    "ORDEN|Saldo",
+    "TOTAL|Saldo",
+    "ORDEN|Fecha",
+    "ORDEN|Importe"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-expedientes.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-expiry-reviews.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventario-ruta.component.ts": [
+    "ORDEN|Última venta",
+    "TOTAL|Última venta",
+    "ORDEN|Día",
+    "ORDEN|Carga vs venta",
+    "TOTAL|Carga vs venta",
+    "ORDEN|Costo por unidad",
+    "TOTAL|Costo por unidad",
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory-abc.component.ts": [
+    "ORDEN|$ / dia"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory-ajuste-kepler.component.ts": [
+    "ORDEN|Importe a costo sin IVA",
+    "ORDEN|Costo unitario sin IVA",
+    "ORDEN|Importe sin IVA",
+    "TOTAL|Importe a costo sin IVA · Costo unitario sin IVA · Importe sin IVA"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory-health.component.ts": [
+    "ORDEN|Venta/día",
+    "TOTAL|Venta/día"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory-indicadores.component.ts": [
+    "ORDEN|Costo sin IVA",
+    "TOTAL|Costo sin IVA"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory-informe-final.component.ts": [
+    "ORDEN|Libro a costo sin IVA",
+    "ORDEN|Contado a costo sin IVA",
+    "ORDEN|Neta a costo sin IVA",
+    "ORDEN|Bruta a costo sin IVA",
+    "TOTAL|Libro a costo sin IVA · Contado a costo sin IVA · Neta a costo sin IVA · Bruta a costo sin IVA",
+    "ORDEN|A costo sin IVA",
+    "TOTAL|A costo sin IVA"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory-variance.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Costo",
+    "ORDEN|Importe",
+    "ORDEN|Costo vs. contado",
+    "TOTAL|Costo · Importe · Costo vs. contado"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-inventory.component.ts": [
+    "ORDEN|Costo",
+    "TOTAL|Costo"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-monitoreo-vecinal.component.ts": [
+    "ORDEN|Movió el total",
+    "TOTAL|Movió el total"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-motor-margen.component.ts": [
+    "ORDEN|Precio",
+    "ORDEN|Costo",
+    "TOTAL|Precio · Costo"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-order-detail.component.ts": [
+    "ORDEN|Precio unit",
+    "ORDEN|Total línea",
+    "TOTAL|Precio unit · Total línea",
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-orders.component.ts": [
+    "ORDEN|Total",
+    "ORDEN|Fecha",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-pricing.component.ts": [
+    "TOTAL|Costo · Precio"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-razonamiento.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-route-credit.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Vence",
+    "ORDEN|Importe",
+    "ORDEN|Saldo",
+    "TOTAL|Importe · Saldo"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-route-tickets.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-ruta-caja-caos.component.ts": [
+    "ORDEN|Día de venta",
+    "TOTAL|Día de venta"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-ruta-directa-gastos.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-ruta-directa-rentabilidad.component.ts": [
+    "ORDEN|Venta sin IVA",
+    "ORDEN|Costo",
+    "ORDEN|Venta por km",
+    "TOTAL|Venta por km"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-salidas.component.ts": [
+    "TOTAL|Costo x Caja · Venta · Costo · Venta · Costo · Venta TOTAL · Venta paq · Venta cja"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-supervisor-board.component.ts": [
+    "ORDEN|Venta hoy",
+    "TOTAL|Venta hoy"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-thot-curation.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-vecinal-recon.component.ts": [
+    "ORDEN|Día",
+    "ORDEN|Venta vecinal",
+    "ORDEN|Venta de la caja",
+    "TOTAL|Venta vecinal · Venta de la caja"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-vendor-menu.component.ts": [
+    "ORDEN|Día"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-vendor-sales.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-ventas-por-ruta.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Día",
+    "ORDEN|Venta",
+    "TOTAL|Venta",
+    "ORDEN|Precio",
+    "ORDEN|Venta de la ruta",
+    "TOTAL|Venta de la ruta",
+    "ORDEN|Día de venta",
+    "TOTAL|Día de venta"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-viajes-tlmk.component.ts": [
+    "ORDEN|Costo del viaje",
+    "TOTAL|Venta · Costo del viaje · % de la venta"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comercial-wincaja.component.ts": [
+    "ORDEN|Venta",
+    "ORDEN|Venta perdida"
+  ],
+  "apps/view/src/app/modules/comercial/pages/comisiones-desglose.component.ts": [
+    "ORDEN|Día",
+    "ORDEN|Venta",
+    "ORDEN|Subtotal",
+    "ORDEN|Precio"
+  ],
+  "apps/view/src/app/modules/comercial/pages/mkt-acuerdos.component.ts": [
+    "ORDEN|Monto pactado",
+    "TOTAL|Monto pactado"
+  ],
+  "apps/view/src/app/modules/comercial/pages/mkt-ranking.component.ts": [
+    "ORDEN|Última venta",
+    "TOTAL|Última venta",
+    "ORDEN|Total con impuestos",
+    "TOTAL|Total con impuestos"
+  ],
+  "apps/view/src/app/modules/comercial/pages/mkt-resultado.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-acuerdos.component.ts": [
+    "ORDEN|Vence"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-aviso-entrega.component.ts": [
+    "ORDEN|Precio sin imp.",
+    "TOTAL|Precio sin imp."
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-calendario.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-catalogo-codigos.component.ts": [
+    "ORDEN|Precio",
+    "TOTAL|Precio · Precio"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-catalogo.component.ts": [
+    "ORDEN|Día",
+    "ORDEN|Precio",
+    "ORDEN|Último costo sin IVA ni IEPS",
+    "TOTAL|Precio · Último costo sin IVA ni IEPS"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-costo-estandar.component.ts": [
+    "ORDEN|Precio si capturas",
+    "TOTAL|Precio si capturas"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-costo-neto.component.ts": [
+    "ORDEN|Costo neto",
+    "TOTAL|Costo neto"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-costos-historial.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-costos-ultimo.component.ts": [
+    "ORDEN|Último costo",
+    "ORDEN|Venta 30 d",
+    "TOTAL|Último costo · Venta 30 d"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-cuadre-proveedor.component.ts": [
+    "ORDEN|Pagado",
+    "TOTAL|Pagado",
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe · Importe",
+    "ORDEN|Saldo",
+    "TOTAL|Pagado · Saldo"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-descuentos.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Monto",
+    "TOTAL|Monto",
+    "ORDEN|Pago (c84)",
+    "ORDEN|Total",
+    "TOTAL|Pago (c84) · Total",
+    "ORDEN|Monto sin desc.",
+    "TOTAL|Monto sin desc."
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-entradas.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Costo",
+    "ORDEN|Importe",
+    "ORDEN|Costo u.",
+    "TOTAL|Costo u. · Importe"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-entrega-pendientes.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-entregas.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-flujo.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|$ Pedido sin IVA",
+    "TOTAL|$ Pedido sin IVA · $ Pedido sin IVA",
+    "ORDEN|$ Negado sin IVA",
+    "TOTAL|$ Negado sin IVA"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts": [
+    "ORDEN|Costo est. con impuestos",
+    "TOTAL|Costo est. con impuestos"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-mantenimiento-diferencias.component.ts": [
+    "ORDEN|Venta 30 d",
+    "TOTAL|Venta 30 d"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-mantenimiento-en-ceros.component.ts": [
+    "ORDEN|Venta 30 d",
+    "TOTAL|Venta 30 d"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-mantenimiento-sin-clasificar.component.ts": [
+    "ORDEN|Venta 30 d",
+    "TOTAL|Venta 30 d"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-obligaciones.component.ts": [
+    "ORDEN|Vence"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-orden-detalle.component.ts": [
+    "ORDEN|Costo unit.",
+    "ORDEN|Importe",
+    "TOTAL|Costo unit. · Importe",
+    "ORDEN|Fecha",
+    "ORDEN|Costo",
+    "TOTAL|Costo"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-ordenes.component.ts": [
+    "ORDEN|Importe sin IVA",
+    "TOTAL|Importe sin IVA",
+    "ORDEN|Costo sin IVA",
+    "ORDEN|Creada",
+    "TOTAL|Costo sin IVA"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-pedido-real.component.ts": [
+    "ORDEN|Costo/Cja con impuestos",
+    "ORDEN|Valor venta con IVA",
+    "ORDEN|Costo con impuestos",
+    "TOTAL|Costo/Cja con impuestos · Valor venta con IVA · Costo con impuestos",
+    "ORDEN|Comprado sin IVA",
+    "TOTAL|Comprado sin IVA",
+    "TOTAL|Costo con impuestos"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-reclamos.component.ts": [
+    "ORDEN|Monto est.",
+    "TOTAL|Monto est."
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-requisicion-detalle.component.ts": [
+    "ORDEN|Costo unit. sin IVA",
+    "ORDEN|Importe con impuestos",
+    "ORDEN|Importe sin IVA",
+    "TOTAL|Costo unit. sin IVA · Importe con impuestos · Importe sin IVA"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-requisiciones.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/compras/pages/compras-temporadas.component.ts": [
+    "ORDEN|Venta del mayorista",
+    "TOTAL|Venta del mayorista",
+    "ORDEN|Venta en la temporada",
+    "TOTAL|Venta en la temporada"
+  ],
+  "apps/view/src/app/modules/compras/pages/producto-ficha-detallada.component.ts": [
+    "ORDEN|Precio",
+    "TOTAL|Precio"
+  ],
+  "apps/view/src/app/modules/compras/pages/producto-ficha.component.ts": [
+    "ORDEN|Precio",
+    "TOTAL|Precio"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-cfdi.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-cierre.component.ts": [
+    "ORDEN|Cargo",
+    "ORDEN|Abono",
+    "TOTAL|Cargo · Abono"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-conciliacion.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Total",
+    "ORDEN|Pagado",
+    "ORDEN|Saldo",
+    "TOTAL|Total · Pagado · Saldo",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-contpaqi-puente.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-contpaqi.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total",
+    "ORDEN|Cargo",
+    "ORDEN|Abono",
+    "TOTAL|Cargo · Abono",
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-descarga.component.ts": [
+    "ORDEN|Creada"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-diot.component.ts": [
+    "ORDEN|IVA 16%",
+    "ORDEN|IVA ret.",
+    "TOTAL|IVA 16% · IVA ret."
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-facturar.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Subtotal",
+    "ORDEN|IVA",
+    "ORDEN|Total",
+    "TOTAL|Subtotal · IVA · Total",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "TOTAL|Total",
+    "ORDEN|Día"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-listas-sat.component.ts": [
+    "ORDEN|Importe",
+    "ORDEN|Fecha",
+    "TOTAL|Importe · Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/contabilidad-materialidad.component.ts": [
+    "ORDEN|Monto",
+    "TOTAL|Monto",
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/libro-compras/libro-compras.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|IEPS",
+    "ORDEN|IVA",
+    "ORDEN|Total",
+    "TOTAL|IEPS · IVA · Total"
+  ],
+  "apps/view/src/app/modules/contabilidad/pages/libro-compras/movimientos-no-asociados.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|IEPS 8%",
+    "ORDEN|IVA",
+    "ORDEN|Total"
+  ],
+  "apps/view/src/app/modules/dashboard/captures/captures.component.html": [
+    "ORDEN|Venta Add",
+    "TOTAL|Venta Add",
+    "ORDEN|Venta Total",
+    "TOTAL|Venta Total"
+  ],
+  "apps/view/src/app/modules/dashboard/reports/graphics/reports.component.ts": [
+    "ORDEN|Jornada / Fecha",
+    "ORDEN|Total venta",
+    "TOTAL|Total venta"
+  ],
+  "apps/view/src/app/modules/dashboard/reports/reports.component.html": [
+    "ORDEN|Jornada / Fecha",
+    "ORDEN|Total venta",
+    "TOTAL|Total venta",
+    "ORDEN|Venta",
+    "TOTAL|Venta",
+    "ORDEN|Frecuencia Total",
+    "TOTAL|Frecuencia Total"
+  ],
+  "apps/view/src/app/modules/dashboard/reports/routes-tab/routes-tab.component.html": [
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/dashboard/ventas-detalle/ventas-detalle.component.html": [
+    "ORDEN|Día",
+    "ORDEN|Venta con impuestos",
+    "TOTAL|Venta con impuestos",
+    "ORDEN|Venta con costo disponible",
+    "TOTAL|Venta con impuestos · Venta con costo disponible",
+    "ORDEN|Precio por unidad con impuestos",
+    "TOTAL|Venta con impuestos · Precio por unidad con impuestos"
+  ],
+  "apps/view/src/app/modules/finanzas/components/buscador-gastos.component.ts": [
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/components/cancelaciones-solicitud.component.ts": [
+    "ORDEN|Importe con IVA",
+    "TOTAL|Importe con IVA"
+  ],
+  "apps/view/src/app/modules/finanzas/components/suficiencia-cuentas-peek.component.ts": [
+    "ORDEN|Saldo",
+    "TOTAL|Saldo",
+    "ORDEN|Día",
+    "ORDEN|Cargo",
+    "ORDEN|Importe",
+    "TOTAL|Cargo · Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-comisiones.component.ts": [
+    "ORDEN|Día",
+    "ORDEN|Venta con tarjeta",
+    "TOTAL|Venta con tarjeta"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-conciliacion.component.ts": [
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-cuentas.component.ts": [
+    "TOTAL|Saldo final"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-efectivo.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe con impuestos",
+    "ORDEN|Venta",
+    "TOTAL|Importe con impuestos · Venta"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-estado-banco.component.ts": [
+    "ORDEN|Saldo inicial → final",
+    "TOTAL|Saldo inicial → final",
+    "ORDEN|Saldo inicial",
+    "ORDEN|Saldo final",
+    "TOTAL|Saldo inicial · Saldo final"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-factoraje.component.ts": [
+    "ORDEN|Costo ContPAQi",
+    "TOTAL|Costo ContPAQi"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-movimientos.component.ts": [
+    "ORDEN|Pago",
+    "ORDEN|Total",
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Pago · Total · Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-tarjeta.component.ts": [
+    "ORDEN|Día del cargo",
+    "ORDEN|Importe con impuestos",
+    "TOTAL|Día del cargo · Importe con impuestos",
+    "ORDEN|Escrita"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-terminal.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta",
+    "ORDEN|Importe con impuestos",
+    "TOTAL|Venta · Importe con impuestos"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/bancos/bancos-traspasos.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/caja-cuentas-kepler.component.ts": [
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/caja-reposicion.component.ts": [
+    "ORDEN|Día de pago",
+    "ORDEN|Importe",
+    "TOTAL|Día de pago · Importe",
+    "ORDEN|Monto",
+    "TOTAL|Monto · Importe",
+    "TOTAL|Monto",
+    "ORDEN|Días de pago",
+    "ORDEN|Total",
+    "TOTAL|Días de pago · Total",
+    "ORDEN|Día",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/deposito-cobros.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/finanzas-caja-arqueos.component.ts": [
+    "ORDEN|Día"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/finanzas-caja-cuadre.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Monto",
+    "TOTAL|Monto",
+    "ORDEN|Día"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/finanzas-caja-general.component.ts": [
+    "ORDEN|Cargo",
+    "ORDEN|Abono",
+    "ORDEN|Monto",
+    "TOTAL|Cargo · Abono · Monto",
+    "ORDEN|Importe",
+    "TOTAL|Monto · Importe",
+    "TOTAL|Monto",
+    "ORDEN|Fecha",
+    "ORDEN|Importe con impuestos",
+    "TOTAL|Importe con impuestos",
+    "ORDEN|Importe (ERP)",
+    "TOTAL|Importe (ERP)",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caja-general/finanzas-caja-ventanilla.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Total",
+    "TOTAL|Total",
+    "ORDEN|A su cargo",
+    "TOTAL|A su cargo"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/caos/finanzas-caos.component.ts": [
+    "ORDEN|Monto",
+    "ORDEN|Importe",
+    "ORDEN|Fecha",
+    "TOTAL|Monto · Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-anticipos-solicitados.component.ts": [
+    "ORDEN|Importe",
+    "ORDEN|Pago",
+    "TOTAL|Importe · Pago",
+    "ORDEN|Fecha",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-caja.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Venta",
+    "TOTAL|Venta",
+    "ORDEN|Total",
+    "TOTAL|Total",
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-calendario-pagos.component.ts": [
+    "ORDEN|@if (day) { Folio } @else { Día }",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-cancelados.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-capturas-sin-folio.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-cobranza.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Monto",
+    "TOTAL|Monto",
+    "ORDEN|Abono",
+    "TOTAL|Abono"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-contratos-cargo.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe con impuestos",
+    "TOTAL|Importe con impuestos"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-cortes-sucursales.component.ts": [
+    "ORDEN|Día",
+    "ORDEN|Monto",
+    "ORDEN|Saldo",
+    "ORDEN|Importe",
+    "TOTAL|Monto · Saldo · Monto · Saldo · Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-cuentas-pago.component.ts": [
+    "ORDEN|Pagado",
+    "ORDEN|Cobertura si se da de alta",
+    "ORDEN|Último pago",
+    "TOTAL|Pagado · Último pago"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-estado-cuenta-acreedores.component.ts": [
+    "ORDEN|Saldo",
+    "TOTAL|Saldo"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-facturas-contado.component.ts": [
+    "ORDEN|Monto con impuestos",
+    "TOTAL|Monto con impuestos",
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-facturas-fuera-de-norma.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Total con impuestos",
+    "ORDEN|Pago",
+    "TOTAL|Total con impuestos · Pago"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-gastos-por-pagar.component.ts": [
+    "ORDEN|Importe con impuestos",
+    "TOTAL|Importe con impuestos",
+    "ORDEN|Monto con impuestos",
+    "TOTAL|Monto con impuestos"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-hallazgos.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-ingresos.component.ts": [
+    "TOTAL|Importe",
+    "ORDEN|Importe",
+    "ORDEN|Fecha",
+    "ORDEN|Saldo"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-mis-gastos.component.ts": [
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-notas-sat.component.ts": [
+    "ORDEN|Importe (con impuestos)",
+    "TOTAL|Importe (con impuestos)"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-pagos-comprobantes.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-por-autorizar.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-presupuesto.component.ts": [
+    "ORDEN|Venta plan",
+    "ORDEN|Venta real",
+    "ORDEN|Costo",
+    "TOTAL|Venta plan · Venta real · Costo",
+    "ORDEN|Saldo proyectado",
+    "TOTAL|Saldo proyectado",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Día",
+    "ORDEN|Ingreso del día",
+    "ORDEN|Vence",
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-programa-pagos.component.ts": [
+    "ORDEN|Pagado no en Kepler",
+    "TOTAL|Pagado no en Kepler",
+    "ORDEN|Fecha",
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-salidas-banco.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe",
+    "ORDEN|Importe del banco",
+    "TOTAL|Importe del banco",
+    "ORDEN|Monto",
+    "TOTAL|Monto · Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-solicitudes.component.ts": [
+    "TOTAL|Importe con impuestos"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/finanzas-tareas.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/finanzas/pages/presupuesto-ingresos.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total · Total",
+    "ORDEN|Total semana",
+    "ORDEN|total",
+    "TOTAL|Total semana · total"
+  ],
+  "apps/view/src/app/modules/logistica/components/erp-trips-panel.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/logistica/components/guide-cost-panel.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Costo",
+    "TOTAL|Costo"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-costo-unidad-pendientes.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-costo-unidad-presupuesto.component.ts": [
+    "ORDEN|Total anual"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-costo-unidad.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-costs.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|TOTAL",
+    "TOTAL|TOTAL"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-dashboard.component.ts": [
+    "ORDEN|Costo",
+    "TOTAL|Costo"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-driver-assignments.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-fleet.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Costo",
+    "TOTAL|Costo",
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-pagos-personas.component.ts": [
+    "ORDEN|Total a pedir",
+    "ORDEN|Centro de costo",
+    "ORDEN|Importe",
+    "TOTAL|Centro de costo · Importe",
+    "ORDEN|Fecha",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-pagos-viajes.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Importe"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-payroll.component.ts": [
+    "ORDEN|Pago",
+    "TOTAL|Pago",
+    "ORDEN|Fecha",
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-reports.component.ts": [
+    "TOTAL|Costo"
+  ],
+  "apps/view/src/app/modules/logistica/pages/logistica-shipments.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/reparto/pages/home-delivery-dispatch.component.ts": [
+    "ORDEN|Importe"
+  ],
+  "apps/view/src/app/modules/reparto/pages/reparto-surtido.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/reparto/pages/rider-liquidation.component.ts": [
+    "ORDEN|Monto",
+    "TOTAL|Monto"
+  ],
+  "apps/view/src/app/modules/reparto/pages/whatsapp-orders.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total",
+    "ORDEN|Subtotal"
+  ],
+  "apps/view/src/app/modules/rh/pages/rh-reclutamiento-resumen.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/sucursal/pages/sucursal-pendientes.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ],
+  "apps/view/src/app/modules/televenta/components/quote-lines-table.component.ts": [
+    "ORDEN|Precio",
+    "ORDEN|Importe",
+    "TOTAL|Precio · Importe"
+  ],
+  "apps/view/src/app/modules/televenta/pages/televenta-dashboard.component.ts": [
+    "ORDEN|Total",
+    "TOTAL|Total",
+    "ORDEN|Ventas",
+    "TOTAL|Ventas",
+    "ORDEN|Subtotal",
+    "TOTAL|Subtotal"
+  ],
+  "apps/view/src/app/modules/televenta/pages/televenta-quotes.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Total",
+    "TOTAL|Total"
+  ],
+  "apps/view/src/app/modules/tienda/analisis/analisis-cascada.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/tienda/analisis/analisis-clientes.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/tienda/analisis/analisis-productos.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/tienda/analisis/analisis-top.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/tienda/analisis/analisis-trafico.component.ts": [
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/tienda/components/historial-precio.component.ts": [
+    "ORDEN|Fecha",
+    "ORDEN|Precio",
+    "ORDEN|Veces escrito",
+    "TOTAL|Precio"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-arqueo-promos.component.ts": [
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-caducidades-dias.component.ts": [
+    "ORDEN|Día"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-caducidades-expediente.component.ts": [
+    "ORDEN|Vence",
+    "ORDEN|Fecha"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-caducidades.component.ts": [
+    "ORDEN|Vence"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-caja.component.ts": [
+    "ORDEN|Precio",
+    "ORDEN|Importe",
+    "TOTAL|Precio · Importe"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-cajas.component.ts": [
+    "ORDEN|Venta hoy",
+    "TOTAL|Venta hoy",
+    "ORDEN|Venta",
+    "TOTAL|Venta"
+  ],
+  "apps/view/src/app/modules/tienda/pages/tienda-etiquetas.component.ts": [
+    "ORDEN|Precio grande",
+    "TOTAL|Precio grande"
+  ],
+  "apps/view/src/app/shared/components/cfdi-visor/cfdi-visor.component.ts": [
+    "ORDEN|Importe",
+    "TOTAL|Importe"
+  ]
+}

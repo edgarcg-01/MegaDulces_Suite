@@ -159,6 +159,10 @@ export interface RenglonDia {
   convertible: ConteoClaseDto | null;
   /** `[CSU.47]` El importe que se puede convertir (0 si ninguno), para ordenar la columna. */
   importe: number;
+  /** `[CSU.48]` Los tickets que se pueden convertir, los que no se convierten y los escritos: para ordenar y sumar. */
+  tickets: number;
+  noSeTickets: number;
+  escritas: number;
   /** Lo que no se convierte, con su causa: «657 ya facturados · 2 no cuadran». Vacío = nada. */
   noSe: string;
   /** Lo que va de la conversión: «594 escritas · 1 no se escribió». Vacío = nada en la bitácora. */
@@ -191,6 +195,9 @@ export function renglonDia(d: DiaSinFacturaDto): RenglonDia {
     fecha: d.fecha,
     convertible: n('convertible') ? (d.por_clase.convertible as ConteoClaseDto) : null,
     importe: d.por_clase.convertible?.importe ?? 0,
+    tickets: n('convertible'),
+    noSeTickets: n('ya_facturado') + PARA_REVISAR.reduce((acc, k) => acc + n(k), 0),
+    escritas: c('escrito'),
     noSe: noSe.join(' · '), conversion: conv.join(' · '), enCurso: curso > 0, conRechazo: rechazos > 0,
     clases: new Set((Object.keys(d.por_clase) as ClaseTicketSinFactura[]).filter((k) => n(k) > 0)),
     conNombre: d.con_nombre?.tickets ? d.con_nombre : null,
@@ -552,8 +559,11 @@ export interface FilaSucursal {
  * `[CSU.47]` La fila de una sucursal con su respuesta; `null` = no se pudo leer. Medido el 2026-12-14: cinco tiendas tenían
  * tickets por convertir y nadie las abría, porque la pantalla sólo mostraba una sucursal a la vez.
  */
-export function filaDeSucursal(base: Pick<FilaSucursal, 'codigo' | 'nombre'>, d: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'> | null): FilaSucursal {
-  if (!d) return { ...base, estado: 'error', convertible: { tickets: 0, importe: 0 }, diaMayor: null, noSeEscribieron: 0 };
+export function filaDeSucursal(base: Pick<FilaSucursal, 'codigo' | 'nombre'>, dto: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'> | null,
+  rango: Rango = { desde: null, hasta: null }): FilaSucursal {
+  if (!dto) return { ...base, estado: 'error', convertible: { tickets: 0, importe: 0 }, diaMayor: null, noSeEscribieron: 0 };
+  // [CSU.48] Con rango, la sucursal cuenta sólo sus días dentro del rango.
+  const d = conRango(dto, rango);
   const r = resumenTickets(d);
   let mayor: FilaSucursal['diaMayor'] = null;
   for (const x of d.dias) {
@@ -599,4 +609,67 @@ export function estadoDeYaFacturado(c: Pick<NonNullable<TicketSinFacturaDto['con
   const motivo = motivoEnPalabras(c.nota);
   const cubierto = !!motivo && /^(Kepler ya|Ya lo cubre)/.test(motivo);
   return { ...(cubierto ? ESTADO_CUBIERTO : { label: 'Ya no está sin factura', sev: 'secondary' as const }), motivo };
+}
+
+// ── [CSU.48] El contrato de tabla: rango de fechas y totales ─────────────────────────────────────────────────────
+
+/** Un rango de fechas del ticket, `YYYY-MM-DD`, con los dos extremos incluidos. `null` = abierto de ese lado. */
+export interface Rango { desde: string | null; hasta: string | null }
+export const SIN_RANGO: Rango = { desde: null, hasta: null };
+export const hayRango = (r: Rango): boolean => !!(r.desde || r.hasta);
+export const enRango = (fecha: string, r: Rango): boolean => (!r.desde || fecha >= r.desde) && (!r.hasta || fecha <= r.hasta);
+
+/**
+ * `[CSU.48]` La respuesta de una sucursal recortada al rango: sus días y su `por_clase` sumado de esos días. Sin rango, la
+ * misma respuesta (su `por_clase` es el del servidor). Así la tira de arriba, la tabla y su total cuentan el mismo universo.
+ */
+export function conRango<T extends Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'>>(d: T, r: Rango): T {
+  if (!hayRango(r)) return d;
+  const dias = d.dias.filter((x) => enRango(x.fecha, r));
+  const por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>> = {};
+  for (const x of dias) {
+    for (const k of Object.keys(x.por_clase) as ClaseTicketSinFactura[]) por_clase[k] = sumaConteos([por_clase[k], x.por_clase[k]]);
+  }
+  return { ...d, dias, por_clase };
+}
+
+/** `[CSU.48]` El renglón de total de la tabla de días: lo que se ve con el rango y el filtro. */
+export function totalDias(rs: readonly RenglonDia[]): { dias: number; tickets: number; importe: number; noSeTickets: number; escritas: number } {
+  return {
+    dias: rs.length,
+    tickets: rs.reduce((a, r) => a + r.tickets, 0),
+    importe: rs.reduce((a, r) => a + Math.round(r.importe * 100), 0) / 100,
+    noSeTickets: rs.reduce((a, r) => a + r.noSeTickets, 0),
+    escritas: rs.reduce((a, r) => a + r.escritas, 0),
+  };
+}
+
+/** `[CSU.48]` El total de la bandeja: sólo las sucursales leídas (una que no se pudo leer no suma un cero). */
+export function totalSucursales(fs: readonly FilaSucursal[]): { sucursales: number; convertible: ConteoClaseDto; noSeEscribieron: number } {
+  const listas = fs.filter((x) => x.estado === 'lista');
+  return { sucursales: listas.length, convertible: sumaConteos(listas.map((x) => x.convertible)), noSeEscribieron: listas.reduce((a, x) => a + x.noSeEscribieron, 0) };
+}
+
+/** `[CSU.48]` Suma de importes en centavos, para el renglón de total de cualquier tabla. */
+export function sumaImportes<T>(xs: readonly T[], f: (x: T) => number | string | null | undefined): number {
+  return xs.reduce((a, x) => a + Math.round(Number(f(x) ?? 0) * 100), 0) / 100;
+}
+
+/** `[CSU.48]` Un renglón de la póliza con su cargo y su abono en columnas propias, para ordenar cada una. */
+export interface AsientoEnColumnas { cuenta: string; cargo_abono: 'C' | 'A'; importe: number; cargo: number | null; abono: number | null }
+export function asientosEnColumnas(xs: readonly { cuenta: string; cargo_abono: 'C' | 'A'; importe: number }[]): AsientoEnColumnas[] {
+  return xs.map((a) => ({ ...a, cargo: a.cargo_abono === 'C' ? Number(a.importe) : null, abono: a.cargo_abono === 'A' ? Number(a.importe) : null }));
+}
+/** `[CSU.48]` El total de la póliza: cargos, abonos y lo que difieren (0 = cuadra). */
+export function totalPoliza(xs: readonly AsientoEnColumnas[]): { cargo: number; abono: number; diferencia: number } {
+  const cargo = sumaImportes(xs, (a) => a.cargo);
+  const abono = sumaImportes(xs, (a) => a.abono);
+  return { cargo, abono, diferencia: Math.round((cargo - abono) * 100) / 100 };
+}
+
+/** `[CSU.48]` `Date` del selector (medianoche local) → `YYYY-MM-DD`, y de regreso. */
+export const isoDeFecha = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export function fechaDeIso(s: string | null): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? '');
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
