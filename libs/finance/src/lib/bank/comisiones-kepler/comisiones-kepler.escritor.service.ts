@@ -241,10 +241,11 @@ export function notaDeDocumentosAjenos(folios: readonly string[], sucursal: stri
 
 /** `[CB.62.38]` Las dos cosas ajenas de un día —la solicitud y los documentos sueltos— en una sola nota. */
 export function loAjenoDelDia(
-  continuar: { folio: string } | null | undefined, ajenos: readonly string[] | null | undefined,
+  continuar: { folio: string; propia?: boolean } | null | undefined, ajenos: readonly string[] | null | undefined,
   sucursal: string, dia: string,
 ): string | null {
-  const folio = continuar?.folio ? String(continuar.folio).trim() : '';
+  // ⛔ `[CB.136]` La solicitud que la propia Suite dejó a medias no es «de Finanzas»: no se nombra como ajena.
+  const folio = continuar?.folio && !continuar.propia ? String(continuar.folio).trim() : '';
   // ⛔⛔ `[CB.62.36c]` **Las dos listas no hablan el mismo idioma, y por eso este filtro nunca filtró nada.**
   // `continuar.folio` es el número pelado (`0000233`); `ajenos_del_dia` trae la etiqueta entera
   // (`solicitud 0000233 ($581.91)`). Comparados por igualdad **jamás** coinciden, así que la solicitud

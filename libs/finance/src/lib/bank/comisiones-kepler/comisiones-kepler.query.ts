@@ -111,7 +111,7 @@ export interface DiaPropuesta {
    * levantar el candado del armado (`esLaQueSeContinua`) y **nombrarlo** en la bitácora, para que no quede
    * una provisión abierta en silencio.
    */
-  continuar: { folio: string } | null;
+  continuar: { folio: string; propia?: true } | null;
 
   /**
    * `[CB.62.38]` **Los documentos que Finanzas tiene de esa fecha y que no casan con estos cargos.**
@@ -323,6 +323,29 @@ export function cargosDelComplemento(
  * — $7,926.53 en solicitudes correctas que nadie convirtió en gasto, el montón más grande y el único en el
  * que no hay nada mal.* No confunde «incompleto» con «equivocado»: borrarlas destruiría trabajo bueno.
  */
+/**
+ * `[CB.136]` ¿La solicitud que se continúa la escribió la Suite? Pasa cuando la Suite escribió la solicitud y su gasto
+ * falló (el tope diario del servidor, por ejemplo): al reintentar, su propia solicitud aparece como la del día. Sólo
+ * `true` si TODAS las comisiones del día dicen que su documento es de la Suite; uno ajeno o sin dueño, `false`.
+ */
+/**
+ * `[CB.136]` Los cargos de un día cuyo gasto ya está en Kepler y a los que les falta su pago. ⛔ Sin los días `lista`:
+ * el que continúa una solicitud trae `kepler_gasto` en sus comisiones y ya se cuenta en `listos`. Medido en prod el
+ * 2026-12-14: 20 cargos contados dos veces, y «por revisar» daba −20.
+ */
+export function cargosConGastoSinPago(
+  dias: readonly { estado: DiaPropuesta['estado']; cargos: readonly Pick<CargoPropuesta, 'kepler_pago' | 'kepler_gasto'>[] }[],
+): number {
+  return dias
+    .filter((d) => d.estado !== 'lista' && d.cargos.some((c) => c.kepler_gasto))
+    .reduce((s, d) => s + d.cargos.filter((c) => !c.kepler_pago).length, 0);
+}
+
+export function solicitudPropia(cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_gasto_propio'>[]): boolean {
+  const comisiones = cargos.filter((c) => c.tipo === 'comision');
+  return comisiones.length > 0 && comisiones.every((c) => c.kepler_gasto_propio === true);
+}
+
 export function solicitudQueSeContinua(
   cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[],
 ): { folio: string; comisiones: number } | null {
@@ -691,7 +714,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     // ⛔ `[CB.62.36c]` Lo que se PUBLICA como ajeno es sólo lo de Finanzas: una solicitud nuestra de un
     // intento anterior frena igual (abajo), pero no se reporta como anomalía de nadie más.
     const ajenosDeFinanzas = capturas.filter((c) => !c.propia).map((c) => c.etiqueta);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null, ajenos_del_dia: ajenosDeFinanzas.length ? ajenosDeFinanzas : null };
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio, ...(solicitudPropia(cargos) ? { propia: true as const } : {}) } : null, ajenos_del_dia: ajenosDeFinanzas.length ? ajenosDeFinanzas : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);
@@ -749,7 +772,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // ni renglón de gasto), y un bloque en espera tampoco.
   const nListos = listos.reduce((s, d) => s + d.cargos.length, 0);
   const nKepler = todos.filter((c) => enKepler.has(c.id)).length;
-  const nGastoSinPago = dias.filter((d) => d.cargos.some((c) => c.kepler_gasto)).reduce((s, d) => s + d.cargos.filter((c) => !c.kepler_pago).length, 0);
+  const nGastoSinPago = cargosConGastoSinPago(dias);
   const nEspera = por_revisar.filter((b) => b.espera).reduce((s, b) => s + b.cargos.length, 0);
   return {
     medido: true, motivo: null, desde, hasta, descarga, dias, por_revisar, huerfanos: huerfanos.map(vista),
