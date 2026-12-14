@@ -8,7 +8,8 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { RouterLink } from '@angular/router';
 import { MessageService } from 'primeng/api';
-import { MOTIVO_MAX, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoAutorizadoSolo, type PedidoPorAutorizar } from '@megadulces/contracts';
+import { MOTIVO_MAX, comoQuedo, masNuevaPrimero, proximoVencimiento, type AccionDecisionPedido, type BandejaAutorizacion, type DecisionVigente, type PedidoAutorizadoSolo, type PedidoPorAutorizar, type PedidosPasaronSolos } from '@megadulces/contracts';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -180,7 +181,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
   selector: 'app-finanzas-por-autorizar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonModule, TableModule, TagModule, TextareaModule, ToastModule, FreshnessPillComponent, LoadStateComponent, MetricStripComponent, SidePeekComponent, CarteraSegmentsComponent, ContextHelpComponent],
+  imports: [RouterLink, ButtonModule, TableModule, TagModule, TextareaModule, ToastModule, FreshnessPillComponent, LoadStateComponent, MetricStripComponent, SidePeekComponent, CarteraSegmentsComponent, ContextHelpComponent, SucursalPipe],
   providers: [MessageService],
   template: `
     <p-toast position="bottom-right" />
@@ -214,12 +215,12 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               {{ acusando() ? 'Marcando…' : 'Ya los vi' }}
             </button>
           </div>
-          <p class="pa-sub">Los autorizó la regla porque el cliente cumplía todas las condiciones. Si alguno no debió pasar, regrésalo desde «Decididos».</p>
+          <p class="pa-sub">Los autorizó la regla porque el cliente cumplía todas las condiciones. Después de verlos quedan {{ solos()?.dias ?? 30 }} días en «Pasaron solos».</p>
           <ul class="pa-auto-lista">
             @for (a of automaticos(); track a.id) {
               <li>
                 <span class="pa-auto-cliente">{{ a.cliente_nombre || a.cliente }}</span>
-                <span class="pa-auto-pedido">suc {{ a.sucursal }} · {{ a.serie }}-{{ a.folio.trim() }}</span>
+                <span class="pa-auto-pedido">{{ a.sucursal | sucursal }} · {{ a.serie }}-{{ a.folio.trim() }}</span>
                 <span class="pa-auto-importe">{{ dinero(a.importe_con_iva) }} con IVA</span>
                 <span class="pa-auto-limite">
                   @if (a.limite === null) { límite sin dato } @else { límite {{ dinero(a.limite) }} }
@@ -234,7 +235,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
         </section>
       }
 
-      <app-load-state [loading]="loading()" [error]="error()" [isEmpty]="!loading() && !error() && !lista().length"
+      <app-load-state [loading]="loading()" [error]="error()" [isEmpty]="!loading() && !error() && vista() !== 'solos' && !lista().length"
                       emptyIcon="pi-check-circle" [emptyTitle]="tituloVacio()"
                       (retry)="cargar()">
         @if (data(); as d) {
@@ -247,6 +248,15 @@ export function esperaDe(p: PedidoPorAutorizar): string {
               @if (vista() === 'aparte') { Más de {{ d.parametros.pedidoViejoDias }} días sin movimiento o de la ruta vecinal: no se autorizan solos ni ocupan la lista del día. }
               @else if (vista() === 'decididos') { Decididos ya, por ti o por la regla: Kepler todavía los muestra sin autorizar. Si hay que reconsiderar uno, se decide de nuevo desde aquí. }
               @else if (vista() === 'contado') { Ventas de contado: no usan crédito, así que las condiciones de límite y vencido no les aplican y no necesitan tu autorización. }
+              @else if (vista() === 'solos') { Autorizados por la regla en {{ solos()?.dias ?? 30 }} días, y cómo están hoy. }
+            </p>
+            <!-- [GP.A.3.f] El historial de lo que pasó solo va a un clic, no en la tira: en una bandeja lo resuelto no es
+                 pendiente. Siempre visible, también si no se pudo leer: así su error se alcanza y se dice. -->
+            <p class="pa-sub">
+              <button pButton type="button" class="p-button-text p-button-sm" [attr.aria-pressed]="vista() === 'solos'"
+                      (click)="verLista(vista() === 'solos' ? 'pendientes' : 'solos')">
+                <span class="p-button-label">{{ textoSolos() }}</span>
+              </button>
             </p>
             <!-- [GP.A.5e] El estado REAL del automático, una vez arriba y no por fila. [D-A16] El tope del día dejó
                  de ser requisito el 2026-12-04: ya no se avisa «falta el tope», porque sin tope ahora SÍ autoriza. -->
@@ -274,6 +284,60 @@ export function esperaDe(p: PedidoPorAutorizar): string {
              ($1,734,359.85; 544 con más de 90 días, el más viejo de 253) y sacarlos de uno en uno costaba ~2,400
              interacciones y 807 motivos tecleados. Sólo RECHAZAR: no toca Kepler, sólo deja dicho por qué y los saca
              de la lista. Autorizar en bloque escribe en Kepler y no se ofrece aquí. -->
+        <!-- [GP.A.3.f] Lo que pasó solo, visto o no, y cómo terminó. Antes, un pedido ya visto y autorizado en Kepler
+             no salía en ninguna lista: la banda lo soltaba al acusarlo y «Decididos» sólo trae lo que Kepler aún no
+             autoriza (los dos del 12-dic de la 01: uno cancelado y otro facturado sin pagar, sin rastro en pantalla). -->
+        @if (vista() === 'solos') {
+          @if (errorSolos()) {
+            <p class="pa-error" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> No se pudo cargar.
+              <button pButton type="button" class="p-button-text p-button-sm" (click)="cargarSolos()"><span class="p-button-label">Reintentar</span></button></p>
+          } @else if (solos(); as s) {
+            @if (!s.pedidos.length) {
+              <p class="pa-sub">Ningún pedido pasó solo en los últimos {{ s.dias }} días.</p>
+            } @else {
+              <p-table [value]="s.pedidos" dataKey="id" size="small" [paginator]="true" [rows]="50" [alwaysShowPaginator]="false"
+                       currentPageReportTemplate="{first}–{last} de {totalRecords}" [showCurrentPageReport]="true"
+                       class="surf-table surf-table--plain surf-table--sticky dt-stack">
+                <ng-template #header>
+                  <tr>
+                    <th>Cliente</th>
+                    <th>Pedido</th>
+                    <th class="comm-num">Importe con impuestos</th>
+                    <th class="comm-num">Límite que vio</th>
+                    <th>Cómo quedó</th>
+                    <th>Visto</th>
+                  </tr>
+                </ng-template>
+                <ng-template #body let-a>
+                  <tr>
+                    <td role="cell" data-label="Cliente">
+                      <div class="pa-cliente">{{ a.cliente_nombre || a.cliente }}</div>
+                      <div class="pa-tenue">{{ a.sucursal | sucursal }}</div>
+                    </td>
+                    <td role="cell" data-label="Pedido">
+                      <div class="pa-num">{{ a.serie }}-{{ a.folio.trim() }}</div>
+                      <div class="pa-tenue">{{ cuando(a.cuando) }}</div>
+                    </td>
+                    <td role="cell" data-label="Importe con impuestos" class="comm-num">{{ dinero(a.importe_con_iva) }}</td>
+                    <td role="cell" data-label="Límite que vio" class="comm-num">{{ a.limite == null ? '—' : dinero(a.limite) }}</td>
+                    <td role="cell" data-label="Cómo quedó">
+                      <div>{{ quedo(a).texto }}</div>
+                      @if (quedo(a).debe; as debe) {
+                        <a class="pa-num pa-ec-liga" [routerLink]="['/finanzas/cartera']" [queryParams]="{ suc: a.sucursal, cliente: a.cliente }">Debe {{ dinero(debe) }} con impuestos</a>
+                      }
+                    </td>
+                    <td role="cell" data-label="Visto" [class.pa-tenue]="!a.visto_by">
+                      {{ a.visto_by ? (a.visto_nombre || 'Alguien de crédito') + ' · ' + cuando(a.visto_at) : 'Sin ver' }}
+                    </td>
+                  </tr>
+                </ng-template>
+              </p-table>
+              @if (s.topado) { <p class="pa-sub"><span class="pa-aviso">Mostrando los {{ s.pedidos.length }} más recientes; hay más en el periodo.</span></p> }
+            }
+          } @else {
+            <p class="pa-sub">Cargando…</p>
+          }
+        } @else {
         @if (puedeDecidir() && marcados().length) {
           <div class="pa-lote" role="group" aria-label="Decidir en bloque">
             <p class="pa-lote-cuenta"><b>{{ marcados().length }}</b> seleccionados · {{ dinero(importeMarcado()) }}</p>
@@ -345,6 +409,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
             </tr>
           </ng-template>
         </p-table>
+        }
       </app-load-state>
     </div>
 
@@ -599,6 +664,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
     .pa-lote .pa-resultado { flex-basis: 100%; }
     .pa-motivo { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
     .pa-tenue { font-size: var(--fs-xs); color: var(--text-muted); }
+    .pa-num { font-variant-numeric: tabular-nums; }
     .pa-panel { display: flex; flex-direction: column; gap: var(--sp-5); }
     .pa-bloque { display: flex; flex-direction: column; gap: var(--sp-2); }
     .pa-veredicto { margin: 0; font-size: var(--fs-lg); font-weight: 700; }
@@ -656,7 +722,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);
   /** Qué lista se está viendo. `decididos` y `contado` sólo aparecen cuando hay algo en ellas. */
-  readonly vista = signal<'pendientes' | 'aparte' | 'decididos' | 'contado'>('pendientes');
+  readonly vista = signal<'pendientes' | 'aparte' | 'decididos' | 'contado' | 'solos'>('pendientes');
   readonly sel = signal<PedidoPorAutorizar | null>(null);
   readonly peekOpen = signal(false);
   /** `[GP.A.5]` El motivo que se está escribiendo y la acción en vuelo (deshabilita los dos botones al primer clic). */
@@ -745,6 +811,8 @@ export class FinanzasPorAutorizarComponent implements OnInit {
     if (this.vista() === 'aparte') return d.aparte;
     if (this.vista() === 'decididos') return d.decididos;
     if (this.vista() === 'contado') return d.contado;
+    // «Pasaron solos» tiene su propia tabla: la lista de decisión queda vacía para que nada la pinte encima.
+    if (this.vista() === 'solos') return [];
     return d.pendientes;
   });
 
@@ -865,6 +933,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
       next: (r) => {
         this.acusando.set(false);
         this.automaticos.set([]);
+        this.cargarSolos();
         this.toast.add({ severity: 'success', summary: 'Listo', detail: `${r.vistos} aviso(s) marcados como vistos.`, life: 4000 });
       },
       error: () => {
@@ -874,7 +943,29 @@ export class FinanzasPorAutorizarComponent implements OnInit {
     });
   }
 
-  ngOnInit(): void { this.cargar(); this.cargarAutomaticos(); }
+  // ── [GP.A.3.f] Lo que pasó solo en el periodo, visto o no, y cómo terminó ───────────────────────
+  readonly solos = signal<PedidosPasaronSolos | null>(null);
+  readonly errorSolos = signal(false);
+  readonly quedo = comoQuedo;
+  // El botón siempre está: sin dato lo dice, y con cero también se abre (la pantalla lo declara, no lo esconde).
+  readonly textoSolos = computed(() => {
+    if (this.vista() === 'solos') return 'Volver a pendientes';
+    if (this.errorSolos()) return 'Pasaron solos: sin dato';
+    const s = this.solos();
+    if (!s) return 'Pasaron solos';
+    return s.topado ? `Pasaron solos (más de ${s.pedidos.length})` : `Pasaron solos (${s.pedidos.length})`;
+  });
+
+  /** Falla aparte: si el historial no se lee, la lista de decidir sigue sirviendo y la vista lo dice al abrirla. */
+  cargarSolos(): void {
+    this.errorSolos.set(false);
+    this.api.historialAutomaticos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => this.solos.set(r),
+      error: () => this.errorSolos.set(true),
+    });
+  }
+
+  ngOnInit(): void { this.cargar(); this.cargarAutomaticos(); this.cargarSolos(); }
 
   cargar(): void {
     this.loading.set(true);
@@ -917,7 +1008,7 @@ export class FinanzasPorAutorizarComponent implements OnInit {
   }
 
   verLista(cual: string): void {
-    this.vista.set(cual === 'aparte' || cual === 'decididos' || cual === 'contado' ? cual : 'pendientes');
+    this.vista.set(cual === 'aparte' || cual === 'decididos' || cual === 'contado' || cual === 'solos' ? cual : 'pendientes');
     this.seleccion.set(new Set());
     // Cambiar de lista vuelve a la primera página Y recalcula el total: sin esto el paginador se queda
     // con el conteo de la lista anterior y publica «1–1 de 1» sobre 120 filas (medido en vivo, 2026-11-23).
