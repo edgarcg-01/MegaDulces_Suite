@@ -462,6 +462,8 @@ export type ChecadoTomarResponse =
       esperando_facturacion: number;
       /** Pedidos surtidos en la Suite que Kepler ya trae CHECADO o EMBARCADO sin haber pasado por aquí. */
       checados_fuera: number;
+      /** `[GP.13.2]` La carreta escaneada, cuando la toma fue por carreta: el motivo habla de ESE pedido. */
+      carreta?: string;
     };
 
 /**
@@ -497,6 +499,11 @@ export interface ChecadoSiguienteDto {
    * («Soltar y tomar otro»). Sólo cuenta si el checado es suyo; si no hay otro, «sin trabajo» como siempre.
    */
   skip_check_id?: string;
+  /**
+   * `[GP.13.2]` El código de la carreta que se escaneó (`C012`). Se le abre el pedido que trae esa carreta, con
+   * las mismas reglas que «Tomar siguiente» (surtido en Kepler, cuadrado, y que no lo haya surtido quien checa).
+   */
+  carreta?: string;
 }
 
 export interface ChecadoTerminarDto {

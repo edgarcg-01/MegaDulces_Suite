@@ -145,6 +145,11 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
               <i class="pi pi-play" aria-hidden="true"></i><span>{{ ocupado() ? 'Buscando…' : 'Tomar siguiente' }}</span>
             </button>
             @if (!almacenId() && almacenes().length > 1) { <p class="ck-muted">Elige primero tu almacén.</p> }
+            <!-- [GP.13.2] La carreta trae su pedido: escanearla lo abre, con las mismas reglas que «Tomar siguiente». -->
+            <label class="ck-l" for="ck-carreta">O escanea la carreta</label>
+            <input id="ck-carreta" class="ck-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   placeholder="C012" [disabled]="!almacenId() || ocupado()" [ngModel]="carreta()" (ngModelChange)="carreta.set($event)"
+                   (keydown.enter)="$event.preventDefault(); tomarCarreta()" />
             @if (ultimo(); as u) {
               <button type="button" class="ck-sec ck-soltar" [disabled]="ocupado()" (click)="reimprimirUltimo()">Reimprimir etiquetas de {{ u.code }}</button>
             }
@@ -161,7 +166,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
           </section>
           @if (sinTrabajo(); as s) {
             <section class="ck-card ck-vacio" role="status">
-              <h2>No hay pedidos por checar</h2>
+              <h2>{{ carretaSin() ? 'La carreta ' + carretaSin() + ' no abrió un pedido' : 'No hay pedidos por checar' }}</h2>
               <p>{{ s }}</p>
             </section>
           }
@@ -493,6 +498,10 @@ export class AlmacenChecarComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly aviso = signal<{ tono: Tono; texto: string } | null>(null);
   readonly sinTrabajo = signal<string | null>(null);
+  /** `[GP.13.2]` Lo que va escaneando el campo de la carreta. */
+  readonly carreta = signal('');
+  /** La carreta cuyo pedido no se abrió: el aviso habla de ella, no de toda la sucursal. */
+  readonly carretaSin = signal<string | null>(null);
   readonly ocupado = signal(false);
   readonly enLinea = signal(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
   readonly codigo = signal('');
@@ -617,13 +626,24 @@ export class AlmacenChecarComponent implements OnInit {
    * `saltar`: el checado recién soltado («Soltar y tomar otro»); `antes`: lo que se dice si ya no hay otro.
    * `[GP.CK.1]` `previo`: el pedido que se acaba de terminar. Si entra otro, se dice arriba; si no, queda su tarjeta.
    */
-  tomar(saltar?: string, antes?: string, previo?: ChecadoTerminarResponse): void {
+  /** `[GP.13.2]` El escáner manda el código de la carreta y Enter: se abre el pedido que trae. */
+  tomarCarreta(): void {
+    const c = this.carreta().trim().toUpperCase();
+    if (!c) return;
+    this.carreta.set('');
+    this.tomar(undefined, undefined, undefined, c);
+  }
+
+  tomar(saltar?: string, antes?: string, previo?: ChecadoTerminarResponse, carreta?: string): void {
     const alm = this.almacenId();
     if (!alm || this.ocupado()) return;
     this.ocupado.set(true);
     this.error.set(null);
     this.sinTrabajo.set(null);
-    const pedir = saltar ? this.api.checadoSiguiente(alm, this.origen() || undefined, saltar) : this.api.checadoSiguiente(alm, this.origen() || undefined);
+    this.carretaSin.set(null);
+    const pedir = carreta
+      ? this.api.checadoSiguiente(alm, undefined, undefined, carreta)
+      : saltar ? this.api.checadoSiguiente(alm, this.origen() || undefined, saltar) : this.api.checadoSiguiente(alm, this.origen() || undefined);
     pedir.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
@@ -636,6 +656,7 @@ export class AlmacenChecarComponent implements OnInit {
           this.sinTrabajo.set(r.motivo);
         } else {
           this.fase.set('listo');
+          this.carretaSin.set(r.carreta ?? null);
           this.sinTrabajo.set(antes ? `${antes} ${r.motivo}` : r.motivo);
         }
       },

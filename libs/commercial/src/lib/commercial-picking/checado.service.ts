@@ -110,6 +110,39 @@ export function unidadDeLectura(
   return { unidad: linea.unidad_pedida, factor: fp, por_pedido: true };
 }
 
+/** `[GP.13.2]` El código de una carreta como lo imprime su etiqueta (`C012`); `null` si no parece uno. */
+export function normalizarCarreta(raw: unknown): string | null {
+  const c = String(raw ?? '').trim().toUpperCase();
+  return /^[A-Z0-9-]{1,20}$/.test(c) ? c : null;
+}
+
+/** `[GP.13.2]` Por qué no se abrió el pedido de la carreta escaneada, en palabras del piso. */
+export type CarretaSinPedido =
+  | { tipo: 'no_existe' }
+  | { tipo: 'vacia' }
+  | { tipo: 'preventa' }
+  | { tipo: 'en_checado'; por: string | null }
+  | { tipo: 'ya_checado' }
+  | { tipo: 'no_disponible' }
+  | { tipo: 'estatus'; estatus: string | null }
+  | { tipo: 'sin_cuadrar' };
+
+export function motivoCarreta(code: string, pedido: string | null, s: CarretaSinPedido): string {
+  const el = pedido ? `El pedido ${pedido} (carreta ${code})` : `El pedido de la carreta ${code}`;
+  switch (s.tipo) {
+    case 'no_existe': return `No hay una carreta ${code} en este almacén.`;
+    case 'vacia': return `La carreta ${code} no trae pedido: se le asigna al empezar a surtir.`;
+    case 'preventa': return `La carreta ${code} trae un pedido de preventa: ése no se checa aquí.`;
+    case 'en_checado': return `${el} ya lo está checando ${s.por ?? 'otra persona'}.`;
+    case 'ya_checado': return `${el} ya se checó.`;
+    case 'no_disponible': return `${el} no te toca: o no se terminó de surtir en este almacén, o lo surtiste tú (lo checa otra persona).`;
+    case 'sin_cuadrar': return `${el} está en SURTIDO en Kepler, pero no cuadra con lo surtido: Facturación tiene que corregirlo.`;
+    case 'estatus':
+      if (s.estatus === 'AUTORIZADO' || s.estatus === 'CREADO') return `${el} todavía no está en SURTIDO en Kepler: Facturación tiene que pasarlo.`;
+      return `${el} está ${s.estatus ?? 'sin estatus'} en Kepler: ya no se checa aquí.`;
+  }
+}
+
 const num = (n: number): string => String(r3(n));
 const junto = (...partes: Array<string | number | null | undefined>): string =>
   partes.filter((p) => p !== null && p !== undefined && String(p).trim() !== '').join(' ');
@@ -241,12 +274,38 @@ export class ChecadoService {
     const alm = await this.almacenParaEscribir(dto?.warehouse_id);
     const origen = dto?.origen ? String(dto.origen).toUpperCase() : null;
     if (origen && !ORIGENES.has(origen)) throw new BadRequestException('Origen no válido.');
+    const carreta = dto?.carreta == null || dto.carreta === '' ? null : normalizarCarreta(dto.carreta);
+    if (dto?.carreta && !carreta) throw new BadRequestException('Escanea la etiqueta de la carreta.');
 
     return this.tk.run(async (trx) => {
       // Un checador, un pedido: dos toques seguidos no le dan dos pedidos.
       await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`gp4-checador:${userId}`]);
       const mio = await trx('commercial.order_checks').where({ assigned_to: userId, status: 'en_checado' }).orderBy('started_at').first('id');
       if (mio) return { estado: 'asignado', ya_era_tuyo: true, pedido: await this.cargar(trx, mio.id) };
+
+      // [GP.13.2] Por carreta: sólo el pedido que trae esa carreta, por el MISMO camino (mismas reglas).
+      const sinCarreta = (s: CarretaSinPedido, pedido: string | null = null): ChecadoTomarResponse => ({
+        estado: 'sin_trabajo', motivo: motivoCarreta(carreta ?? '', pedido, s), esperando_facturacion: 0, checados_fuera: 0, carreta: carreta ?? undefined,
+      });
+      let soloPedido: string | null = null;
+      let pedidoCarreta: string | null = null;
+      if (carreta) {
+        const { rows: cr } = await trx.raw(
+          `SELECT b.code, o.source, o.order_id, o.kepler_serie, o.kepler_folio
+             FROM commercial.warehouse_bins b
+             LEFT JOIN commercial.cart_occupations o
+               ON o.tenant_id = b.tenant_id AND o.bin_id = b.id AND o.released_at IS NULL
+            WHERE b.warehouse_id = ? AND b.familia = 'carreta' AND upper(b.code) = ?
+            LIMIT 1`,
+          [alm.id, carreta],
+        );
+        const f = cr[0] as { code: string; source: string | null; order_id: string | null; kepler_serie: number | null; kepler_folio: string | null } | undefined;
+        if (!f) return sinCarreta({ tipo: 'no_existe' });
+        if (!f.order_id) return sinCarreta({ tipo: 'vacia' });
+        if (f.source !== 'kepler') return sinCarreta({ tipo: 'preventa' });
+        soloPedido = f.order_id;
+        pedidoCarreta = f.kepler_folio ? `${String(f.kepler_serie ?? '').padStart(2, '0')}-${f.kepler_folio}` : null;
+      }
 
       // Todos los surtidos sin checar de la ventana, con el estatus VIGENTE de Kepler. Filtrar por
       // estatus ANTES de recortar: si no, los que Kepler ya checó por fuera ocupan el lote y el que
@@ -266,6 +325,7 @@ export class ChecadoService {
           WHERE pw.warehouse_id = ? AND pw.status = 'surtida'
             AND pw.finished_at >= now() - (? || ' days')::interval
             AND (?::text IS NULL OR pw.origen = ?::text)
+            AND (?::uuid IS NULL OR wo.order_id = ?::uuid)
             AND EXISTS (SELECT 1 FROM commercial.wave_order_lines wol WHERE wol.wave_id = pw.id AND wol.order_id = wo.order_id)
             AND NOT EXISTS (SELECT 1 FROM commercial.order_checks oc WHERE oc.order_id = wo.order_id AND oc.status <> 'cancelado')
             -- P4: quien arrancó la ola, quien la terminó y a quien se la quitaron no la checan…
@@ -283,7 +343,7 @@ export class ChecadoService {
                        AND d.fecha = (now() AT TIME ZONE 'America/Mexico_City')::date
                        AND d.destino_code = wo.destino_code) ASC NULLS LAST,
                    pw.finished_at, wo.order_id`,
-        [alm.id, DIAS, origen, origen, userId, userId, userId, userId],
+        [alm.id, DIAS, origen, origen, soloPedido, soloPedido, userId, userId, userId, userId],
       );
       type Cand = { order_id: string; wave_id: string; kepler_sucursal: string; kepler_serie: number; kepler_folio: string; destino_nombre: string | null; order_code: string | null; estatus: string | null };
       const todos = rows as Cand[];
@@ -320,6 +380,24 @@ export class ChecadoService {
           this.logger.log(`[GP.4] checado ${c.order_code} → ${userId}`);
           return { estado: 'asignado', ya_era_tuyo: false, pedido: await this.cargar(trx, ins[0].id) };
         }
+      }
+
+      if (carreta && soloPedido) {
+        // [GP.13.2] Por qué ESE pedido no se abrió: un motivo, no el conteo de toda la sucursal.
+        const { rows: ya } = await trx.raw(
+          `SELECT oc.status, u.nombre FROM commercial.order_checks oc
+             LEFT JOIN identity.users u ON u.id = oc.assigned_to
+            WHERE oc.order_id = ? AND oc.status <> 'cancelado' ORDER BY oc.created_at DESC LIMIT 1`,
+          [soloPedido],
+        );
+        const y = ya[0] as { status: string; nombre: string | null } | undefined;
+        if (y?.status === 'en_checado') return sinCarreta({ tipo: 'en_checado', por: y.nombre }, pedidoCarreta);
+        if (y) return sinCarreta({ tipo: 'ya_checado' }, pedidoCarreta);
+        // `todos` sólo trae el pedido si pasó las reglas de quién checa; ahí, lo que falta es Kepler.
+        const c = todos[0];
+        if (c && c.estatus !== 'SURTIDO') return sinCarreta({ tipo: 'estatus', estatus: c.estatus }, pedidoCarreta);
+        if (c && c.order_id !== skip) return sinCarreta({ tipo: 'sin_cuadrar' }, pedidoCarreta);
+        return sinCarreta({ tipo: 'no_disponible' }, pedidoCarreta);
       }
 
       const partes: string[] = [];
