@@ -180,6 +180,14 @@ export enum Permission {
   HR_CAJA_AHORRO_ASENTAR = 'HR_CAJA_AHORRO_ASENTAR',
   HR_CAJA_AHORRO_REVERTIR = 'HR_CAJA_AHORRO_REVERTIR',
   HR_CAJA_AHORRO_AUTORIZAR_REVERSA = 'HR_CAJA_AHORRO_AUTORIZAR_REVERSA',
+  // ⭐⭐ `PADRON` administra QUIÉNES son socios: inscribir, dictar y cambiar la cuota, suspender
+  // por incapacidad y dar de baja (`[CAH.1.0a-d]`). Va aparte de `ASENTAR` porque son dos riesgos
+  // distintos: asentar mueve dinero de una semana ya descontada; el padrón decide a quién se le
+  // descuenta de aquí en adelante. Los cuatro actos comparten una sola llave a propósito: son la
+  // misma decisión —la membresía— y partirlos en cuatro dejaría a una persona sin poder corregir
+  // lo que ella misma dio de alta. ⛔ Ninguno de los cuatro mueve un peso: eso sigue siendo
+  // `ASENTAR` y, para la entrega, `[CAH.1.1c]`.
+  HR_CAJA_AHORRO_PADRON = 'HR_CAJA_AHORRO_PADRON',
 
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume
