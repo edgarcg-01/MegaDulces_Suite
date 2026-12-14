@@ -244,29 +244,58 @@ exports.up = async function up(knex) {
   const id = await socio('PRUEBA-CAH-1', 999001);
 
   const fallas = [];
-  const probar = async (nombre, patron, fn) => {
+  /**
+   * ⛔⛔ Cómo se LEE el rechazo, y por qué no por su texto.
+   *
+   * El `message` de knex es `<SQL> - <error de pg>`, así que con un INSERT de varias líneas la
+   * PRIMERA LÍNEA NO TRAE EL ERROR — está vacía. Medido el 2026-12-14 contra esta misma base:
+   * una primera versión de esta prueba miraba `message.split(un salto de linea)[0]` y leyó los cuatro
+   * rechazos como «rechazado, pero por otra cosa», con lo que la migración se negó a aplicarse.
+   * Los candados estaban bien; ciego estaba el instrumento que los medía.
+   *
+   * Lo que se mira ahora es lo que Postgres informa como DATO, no como prosa: `e.code` (la clase
+   * del rechazo) y `e.constraint` (el nombre exacto del candado). Es más estricto que antes:
+   * un rechazo del candado equivocado ya no pasaría.
+   */
+  const probar = async (nombre, esperado, fn) => {
     const e = await debeRechazar(fn);
     if (!e) { fallas.push(`${nombre}: la base lo ACEPTÓ`); return; }
-    const msg = String(e.message).split('\n')[0];
-    if (!patron.test(msg)) fallas.push(`${nombre}: rechazado, pero por otra cosa — ${msg}`);
-    else console.log(`${TAG}   ✓ ${nombre} — ${msg.slice(0, 80)}`);
+    const code = e.code ?? null;
+    const candado = e.constraint ?? null;
+    const detalle = `code=${code} constraint=${candado}`;
+    if (code !== esperado.code) {
+      fallas.push(`${nombre}: se esperaba ${esperado.code} y vino ${detalle} — ${String(e.message).replace(/\s+/g, ' ').trim().slice(0, 140)}`);
+      return;
+    }
+    // ⚠️ Dos de los cinco candados son ÍNDICES únicos parciales, no restricciones (una restricción
+    //    no admite `WHERE`). Postgres informa el nombre del índice en `constraint`, pero eso no se
+    //    pudo ejercer desde esta sesión —el rol de la laptop es de sólo lectura—, así que el nombre
+    //    también se busca en el mensaje: si `constraint` viniera vacío, la prueba sigue exigiendo
+    //    que el rechazo NOMBRE a ese candado y no a otro. No se afloja cuál, sólo de dónde se lee.
+    const nombraElCandado = candado === esperado.candado
+      || (candado === null && new RegExp(`\\b${esperado.candado}\\b`).test(String(e.message)));
+    if (!nombraElCandado) {
+      fallas.push(`${nombre}: lo rechazó OTRO candado — se esperaba ${esperado.candado} y vino ${detalle}`);
+      return;
+    }
+    console.log(`${TAG}   ✓ ${nombre} — ${detalle}`);
   };
 
-  await probar('1. número repetido', /ux_savings_members_numero|duplicate key/i,
+  await probar('1. número repetido', { code: '23505', candado: `ux_${M}_numero` },
     () => socio('PRUEBA-CAH-2', 999001));
-  await probar('1b. persona inscrita dos veces a la vez', /ux_savings_members_persona_abierta|duplicate key/i,
+  await probar('1b. persona inscrita dos veces a la vez', { code: '23505', candado: `ux_${M}_persona_abierta` },
     () => socio('PRUEBA-CAH-1', 999002));
 
   await cuota(id, '2026-01-03', null);
-  await probar('2. dos cuotas vigentes a la vez', /sin_solape|exclusion constraint/i,
+  await probar('2. dos cuotas vigentes a la vez', { code: '23P01', candado: `${Q}_sin_solape` },
     () => cuota(id, '2026-06-01', null));
 
   await tramo(id, 'activo', '2026-01-03', null);
-  await probar('3. dos estados vigentes a la vez', /sin_solape|exclusion constraint/i,
+  await probar('3. dos estados vigentes a la vez', { code: '23P01', candado: `${P}_sin_solape` },
     () => tramo(id, 'suspendido', '2026-06-01', null));
 
   // Y un control que NO es de solape: una baja sin motivo no se puede registrar.
-  await probar('4. baja sin motivo', /baja_ck|check constraint/i,
+  await probar('4. baja sin motivo', { code: '23514', candado: `${M}_baja_ck` },
     () => knex.raw(`UPDATE hr.${M} SET left_on = '2026-12-01'::date WHERE id = ?`, [id]));
 
   await knex.raw('ROLLBACK TO SAVEPOINT pruebas_del_padron');
@@ -278,7 +307,7 @@ exports.up = async function up(knex) {
     if (c.n !== 0) throw new Error(`${TAG} la prueba dejó ${c.n} fila(s) en hr.${t}: el rollback no limpió`);
   }
 
-  console.log(`${TAG} hr.${M} + hr.${Q} + hr.${P} creadas vacías · 4 candados probados en rojo · el alta la trae CAH.1.0a (C2)`);
+  console.log(`${TAG} hr.${M} + hr.${Q} + hr.${P} creadas vacías · 5 candados probados en rojo por su código de pg y su nombre · el alta la trae CAH.1.0a (C2)`);
 };
 
 exports.down = async function down(knex) {
