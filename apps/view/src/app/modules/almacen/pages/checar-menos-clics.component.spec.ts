@@ -72,8 +72,32 @@ describe('AlmacenChecarComponent · menos toques para el siguiente pedido (GP.CK
     espera.value = 'A2'; espera.dispatchEvent(new Event('input')); render();
     clic('Terminar checado');
     expect(api['checadoTerminar']).toHaveBeenCalledWith('chk-1', 'A2');
-    expect(c.fase()).toBe('terminado');
     expect(boton('Sí, terminar')).toBeUndefined();
+    // …y en el MISMO toque toma el siguiente (David, 2026-12-14: «que tome el siguiente solo en un toque»).
+    expect(api['checadoSiguiente']).toHaveBeenCalledTimes(1);
+    expect(c.fase()).toBe('checando');
+    expect(texto()).toContain('UD4001-0002790');
+    expect(texto()).toContain('UD4001-0002781 checado');
+  });
+
+  it('⭐ la franja del anterior reimprime SUS etiquetas, no las del que sigue', async () => {
+    await montar(P());
+    clic('Terminar checado');
+    imprimir.mockClear();
+    clic('Reimprimir etiquetas 1/2');
+    expect(imprimir).toHaveBeenCalledTimes(1);
+    const [lista] = imprimir.mock.calls[0] as [Array<{ order_code?: string }>];
+    expect(lista.length).toBe(2);
+  });
+
+  it('NEGATIVO: el anterior no se arrastra — al soltar el nuevo y tomar otro, la franja ya no sale', async () => {
+    await montar(P());
+    clic('Terminar checado');
+    expect(texto()).toContain('UD4001-0002781 checado');
+    clic('Soltar este pedido');
+    clic('Soltar y tomar otro');
+    expect(c.fase()).toBe('checando');
+    expect(texto()).not.toContain('UD4001-0002781 checado');
   });
 
   it('NEGATIVO: con algo pendiente, terminar sigue pidiendo confirmar y enseña qué falta', async () => {
@@ -84,12 +108,16 @@ describe('AlmacenChecarComponent · menos toques para el siguiente pedido (GP.CK
     expect(boton('Sí, terminar')).toBeDefined();
   });
 
-  it('⭐ al terminar, «Tomar siguiente» queda con el foco (el Enter de la pistola lo toma)', async () => {
+  it('⭐ si al terminar ya no hay otro: se queda en «terminado», dice por qué y «Tomar siguiente» queda con el foco', async () => {
     vi.useFakeTimers();
     try {
       await montar(P());
+      api['checadoSiguiente'].mockReturnValueOnce(of({ estado: 'sin_trabajo', motivo: 'No hay pedidos surtidos por checar.', esperando_facturacion: 0, checados_fuera: 0 }));
       clic('Terminar checado');
       vi.runAllTimers();
+      render();
+      expect(c.fase()).toBe('terminado');
+      expect(texto()).toContain('No hay pedidos surtidos por checar.');
       expect(document.activeElement?.textContent).toContain('Tomar siguiente');
     } finally {
       vi.useRealTimers();

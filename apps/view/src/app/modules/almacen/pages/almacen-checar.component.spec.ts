@@ -274,7 +274,9 @@ describe('AlmacenChecarComponent · la pantalla del checador (GP.4)', () => {
     expect(texto()).toContain('CHOC SNICKERS /6: Pendiente');
     boton('Sí, terminar')?.click();
     render();
-    expect(c.fase()).toBe('terminado');
+    // [GP.CK.1] 2026-12-14 (autorizado por David, ley 16): al terminar toma solo el siguiente
+    // pedido; antes se quedaba en 'terminado'. La reimpresión sigue en la franja del anterior.
+    expect(c.fase()).toBe('checando');
     const [lista] = imprimir.mock.calls.at(-1) ?? [[]];
     expect(lista.map((e: { grande: string }) => e.grande)).toEqual(['1/2', '2/2']);
     expect(boton('Reimprimir etiquetas 1/2')).toBeDefined();

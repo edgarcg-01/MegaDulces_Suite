@@ -168,6 +168,18 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
         }
 
         @case ('checando') {
+          <!-- [GP.CK.1] Al terminar entra solo el siguiente: lo que se acaba de terminar se dice aquí, con su reimpresión. -->
+          @if (anterior(); as a) {
+            <section class="ck-prev" role="status">
+              <p><b>{{ a.order_code }} checado</b> · {{ a.diferencias.length ? 'salió con ' + plural(a.diferencias.length, 'diferencia', 'diferencias') : 'todo cuadró' }}@if (bultosDe(a)) { · se mandaron a imprimir sus {{ bultosDe(a) }} etiquetas}</p>
+              @if (a.diferencias.length) {
+                <ul class="ck-dif">
+                  @for (d of a.diferencias; track $index) { <li>{{ d.producto ?? d.sku }}: pedido {{ d.pedido_texto }}, checado {{ d.checado_texto }}</li> }
+                </ul>
+              }
+              @if (bultosDe(a)) { <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(a) }}</button> }
+            </section>
+          }
           @if (pedido(); as p) {
             <section class="ck-head">
               <div><span class="ck-code">{{ p.order_code }}</span><span class="ck-dest">{{ p.destino || '—' }}</span></div>
@@ -336,6 +348,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                   <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(f) }}</button>
                 </div>
               }
+              @if (sinTrabajo(); as s) { <p class="ck-muted" role="status">{{ s }}</p> }
               <!-- [GP.CK.1] Con el foco: el Enter de la pistola o del teclado toma el siguiente sin buscar el botón. -->
               <button #siguienteBtn type="button" class="ck-go" [disabled]="ocupado()" (click)="tomar()"><i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span></button>
             </section>
@@ -348,6 +361,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     :host { display:block; }
     .ck { max-width:40rem; margin:0 auto; padding:var(--sp-3) var(--sp-3) var(--sp-6); }
     .ck-top { display:flex; align-items:center; gap:var(--sp-3); margin-bottom:var(--sp-3); flex-wrap:wrap; }
+    .ck-prev { display:grid; gap:var(--sp-2); padding:var(--sp-3); margin-bottom:var(--sp-3); border-radius:var(--r-lg);
+      background:var(--ok-soft-bg); color:var(--ok-soft-fg); font-size:var(--fs-body); }
+    .ck-prev p { margin:0; }
+    .ck-prev .ck-sec { justify-self:start; }
     .ck-top h1 { margin:0; font-size:var(--fs-h2); font-weight:700; }
     .ck-alm { margin-left:auto; font-size:var(--fs-sm); color:var(--text-muted); }
     .ck-salir { display:inline-flex; align-items:center; gap:.4rem; min-height:var(--tap-min); color:var(--text-muted); text-decoration:none; font-size:var(--fs-body); }
@@ -494,6 +511,8 @@ export class AlmacenChecarComponent implements OnInit {
   readonly soltando = signal(false);
   readonly espera = signal('');
   readonly fin = signal<ChecadoTerminarResponse | null>(null);
+  /** `[GP.CK.1]` El pedido recién terminado cuando ya entró el siguiente: se dice arriba, con su reimpresión. */
+  readonly anterior = signal<ChecadoTerminarResponse | null>(null);
   readonly ultimo = signal<{ id: string; code: string } | null>(null);
   private readonly cola = signal<EnCola[]>([]);
   private enviando = false;
@@ -594,8 +613,11 @@ export class AlmacenChecarComponent implements OnInit {
     this.sinTrabajo.set(null);
   }
 
-  /** `saltar`: el checado recién soltado («Soltar y tomar otro»); `antes`: lo que se dice si ya no hay otro. */
-  tomar(saltar?: string, antes?: string): void {
+  /**
+   * `saltar`: el checado recién soltado («Soltar y tomar otro»); `antes`: lo que se dice si ya no hay otro.
+   * `[GP.CK.1]` `previo`: el pedido que se acaba de terminar. Si entra otro, se dice arriba; si no, queda su tarjeta.
+   */
+  tomar(saltar?: string, antes?: string, previo?: ChecadoTerminarResponse): void {
     const alm = this.almacenId();
     if (!alm || this.ocupado()) return;
     this.ocupado.set(true);
@@ -606,7 +628,12 @@ export class AlmacenChecarComponent implements OnInit {
       next: (r) => {
         this.ocupado.set(false);
         if (r.estado === 'asignado') {
-          this.entrar(r.pedido, r.ya_era_tuyo ? 'Retomaste el pedido que traías.' : 'Empieza a escanear.');
+          this.entrar(r.pedido, r.ya_era_tuyo ? 'Retomaste el pedido que traías.' : previo ? `Ya va el siguiente: ${r.pedido.order_code}. Empieza a escanear.` : 'Empieza a escanear.');
+          this.anterior.set(previo ?? null);
+        } else if (previo) {
+          // No hay otro: se queda la tarjeta del que se terminó, con el porqué y «Tomar siguiente» a la mano.
+          this.fase.set('terminado');
+          this.sinTrabajo.set(r.motivo);
         } else {
           this.fase.set('listo');
           this.sinTrabajo.set(antes ? `${antes} ${r.motivo}` : r.motivo);
@@ -614,7 +641,7 @@ export class AlmacenChecarComponent implements OnInit {
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
-        this.fase.set('listo');
+        this.fase.set(previo ? 'terminado' : 'listo');
         this.error.set(this.mensaje(e, 'No se pudo tomar un pedido.'));
       },
     });
@@ -741,9 +768,12 @@ export class AlmacenChecarComponent implements OnInit {
         this.confirmando.set(false);
         this.espera.set('');
         this.fase.set('terminado');
-        this.mostrar(() => undefined, this.siguienteBtn);
+        this.anterior.set(null);
         // [GP.ST.14] Todas las etiquetas del pedido en UNA impresión: las cajas P (por triplicado) y lo cerrado.
         this.imprimirTodo(r.etiquetas_cj, this.cajasPDe(r), r.order_code, r.destino);
+        // [GP.CK.1] Un toque: terminado, entra solo el siguiente (almacén, 2026-12-14). Si no hay, queda la tarjeta.
+        this.tomar(undefined, undefined, r);
+        if (this.fase() === 'terminado') this.mostrar(() => undefined, this.siguienteBtn);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -762,6 +792,7 @@ export class AlmacenChecarComponent implements OnInit {
       next: () => {
         this.ocupado.set(false);
         this.soltando.set(false);
+        this.anterior.set(null);
         this.pedido.set(null);
         this.cola.set([]);
         this.fase.set('listo');
@@ -798,7 +829,7 @@ export class AlmacenChecarComponent implements OnInit {
 
   /** Reimprime todas las etiquetas del pedido recién terminado. */
   imprimirCajas(): void {
-    const f = this.fin();
+    const f = this.fin() ?? this.anterior();
     if (f) this.imprimirTodo(f.etiquetas_cj, this.cajasPDe(f), f.order_code, f.destino);
   }
 

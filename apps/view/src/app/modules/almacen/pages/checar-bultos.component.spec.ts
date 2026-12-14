@@ -51,6 +51,8 @@ describe('Checar · una sola cuenta de bultos y el papel de cada equipo (GP.ST.1
       checadoAlmacenes: vi.fn(() => of([{ id: 'w-01', code: '01', nombre: 'Padre Hidalgo' }])),
       checadoMio: vi.fn(() => of(PEDIDO)),
       checadoTerminar: vi.fn(() => of(fin)),
+      // [GP.CK.1] 2026-12-14: al terminar se toma solo el siguiente; aquí no hay más (sólo se agrega el doble).
+      checadoSiguiente: vi.fn(() => of({ estado: 'sin_trabajo', motivo: 'No hay pedidos surtidos por checar.', esperando_facturacion: 0, checados_fuera: 0 })),
       checadoEscanear: vi.fn(),
     };
     tres = vi.spyOn(etiquetas, 'imprimirEtiquetas').mockImplementation(() => undefined);

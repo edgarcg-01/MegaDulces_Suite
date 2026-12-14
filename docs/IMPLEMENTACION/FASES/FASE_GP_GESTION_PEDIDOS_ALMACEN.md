@@ -404,6 +404,9 @@ escriben nada, cuando la otra sesión commitee Checar. Lo demás, según D-CK1 a
 - GP.CK.1: los toques estorban «en todo momento»: al terminar, al salir para revisar otro pedido y al soltar. **🧪 en
   código el mismo día:** con todo cuadrado se termina en un toque, «Tomar siguiente» queda con el foco y «Soltar y tomar
   otro» no devuelve el mismo pedido. De 3 toques a 2 en los dos caminos. Ver el tracker.
+  Después, David: *«que tome el siguiente solo en un toque»*: al terminar entra solo el siguiente pedido, con una franja
+  arriba que dice cómo salió el anterior y reimprime sus etiquetas; si no hay otro, queda la tarjeta con el porqué.
+  Terminar + siguiente: **1 toque**. Cambió dos pruebas existentes con su autorización (ley 16, ver el tracker).
 - GP.CK.6: el método de entrega **no existe en Kepler**, y lo quieren **ver y cambiar** en Checar. Entonces es un dato
   nuevo que captura la Suite sobre un pedido de Kepler: tabla o columna nueva (C0) y una escritura que otros leen
   (quien carga, el chofer). Sale **mediano**: necesita su ficha y el «sí» de Edgar, más la lista de opciones del almacén.
