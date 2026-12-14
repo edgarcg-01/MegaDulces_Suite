@@ -1,7 +1,7 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
-import type { CobrosClientesDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
 import { CobrosClientesService } from './cobros-clientes.service';
 
@@ -13,8 +13,9 @@ const haceUnaSemana = (hoy: string): string => {
 
 /**
  * `[CAU.1.4]` — **Los cobros de clientes que el banco prueba** (`finance/bank/cobros-clientes`). Sólo lee: es la semana
- * en sombra (CAU.1.5). Ver = `FINANCE_BANK_VER`, como los demás de Bancos. ⛔ Sin botón de escribir: el alta en Kepler
- * llega con CAU.1.3, con su interruptor por sucursal y su permiso propio.
+ * en sombra (CAU.1.5). Ver = `FINANCE_BANK_VER`, como los demás de Bancos.
+ * `[CAU.1.3]` Registrar = `FINANCE_BANK_COBRO_CLIENTE_REGISTRAR` (D4 de CC.38) y el interruptor de la sucursal, que
+ * nace apagado. ⛔ `ensayo` habla con el puerto 1801 de la sucursal: sólo fuera de horario.
  */
 @ApiTags('finance-bank')
 @ApiBearerAuth()
@@ -29,5 +30,13 @@ export class CobrosClientesController {
   bandeja(@Query('date_from') desde?: string, @Query('date_to') hasta?: string): Promise<CobrosClientesDto> {
     const hoy = todayMx();
     return this.svc.bandeja(desde || haceUnaSemana(hoy), hasta || hoy);
+  }
+
+  @Post(':lineKey/registrar')
+  @HttpCode(200)
+  @RequirePermissions(Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR)
+  @ApiOperation({ summary: '[CAU.1.3] Registra en Kepler el cobro CFDI del depósito (Kepler lo timbra). La propuesta la recalcula el servidor; repetirlo no duplica. Con { ensayo: true } corre los pasos previos sin DocNew.' })
+  registrar(@Param('lineKey') lineKey: string, @Body() body?: { ensayo?: boolean }): Promise<RegistroCobroClienteDto> {
+    return this.svc.registrar(lineKey, body?.ensayo === true);
   }
 }

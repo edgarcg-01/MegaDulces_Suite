@@ -78,3 +78,21 @@ export interface CobrosClientesDto {
   /** Cuándo se recalculó la cartera de la que salen los saldos (`computed_at` más reciente). */
   cartera_al: string | null;
 }
+
+/**
+ * `[CAU.1.3]` Lo que contesta `POST finance/bank/cobros-clientes/:line_key/registrar`. `escrito`: la Suite lo dio de alta
+ * y Kepler lo timbró · `cedido`: Kepler ya lo tenía (lo tecleó una persona) · `ya_estaba`: se había registrado antes
+ * (doble clic) · `rechazado`: no se escribió nada, con su motivo · `en_duda`: se mandó y la respuesta no se leyó; se
+ * verifica en Kepler antes de repetir · `apagado`: el interruptor de la sucursal · `no_listo`: el depósito no tiene
+ * propuesta lista · `ocupado`: otra persona lo está registrando · `ensayado`: corrió sin `DocNew`.
+ */
+export type EstadoRegistroCobroDto =
+  | 'escrito' | 'cedido' | 'ya_estaba' | 'rechazado' | 'en_duda' | 'apagado' | 'no_listo' | 'ocupado' | 'ensayado';
+
+export interface RegistroCobroClienteDto {
+  estado: EstadoRegistroCobroDto;
+  /** El folio del cobro `U-A-7` en Kepler, 7 dígitos. */
+  folio: string | null;
+  uuid: string | null;
+  motivo: string | null;
+}
