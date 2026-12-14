@@ -1420,6 +1420,14 @@ medición C0 de `[CAH.0.1]`, al cuadrar el descuento de caja de ahorro contra la
   `v_nomina_detalle_concepto`), y declarar cuál repositorio manda. ⛔ Agregar la columna cambia el contrato de
   dos vistas en uso: no se toca sin medir quién las consume.
 
+**2026-12-14 — medido otra vez, y el alcance era la mitad.** Sólo `v_nomina_pago_periodo` tiene el defecto: lee
+`contpaqi_nom.add_nomina`, que lleva los tres `_repo`. `v_nomina_empleado` **no**: lee `contpaqi_nom.nom_nom10001`,
+el padrón de la empresa en NomiPAQ, que es una sola fuente y ni siquiera tiene `_repo`. El arreglo es
+`20261214092837_aud_dat39_pago_periodo_expone_repo.js` (`[NE.3.1]`): `source_repo` al final de la vista, con la ACL
+intacta. Ensayado en prod dentro de una transacción deshecha: desde nov-2026 los dos repositorios vivos traen el
+mismo número de recibos y el mismo neto, así que filtrar por uno no pierde nada. Toda suma sigue teniendo que
+deduplicar por (persona, semana) por `AUD-DAT.41`.
+
 ---
 
 ## Addendum — `AUD-DAT.41`: una semana de nómina está cargada DOS VECES dentro del mismo repositorio (2026-12-11)
