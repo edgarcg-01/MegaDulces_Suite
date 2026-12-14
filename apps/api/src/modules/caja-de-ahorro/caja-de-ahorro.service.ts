@@ -43,6 +43,11 @@ import {
   motivoDeReverso,
   planDeReverso,
   type AsientoDeLaSemana,
+  CONCEPTO_AHORRO,
+  CONCEPTO_PRESTAMO,
+  aCentavos,
+  derivarEstadoDeAhorrador,
+  estadoPorDiasSinDescuento,
 } from '@megadulces/hr';
 import { semanaDeCajaDeAhorro, type Contexto } from '@megadulces/finance';
 // ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
@@ -50,6 +55,7 @@ import { semanaDeCajaDeAhorro, type Contexto } from '@megadulces/finance';
 import type {
   AsientoRevertibleHttp, BandejaDeSemanasHttp, ConceptoDeAhorro, ResultadoDeReversoHttp,
   ResultadoDeSemanaHttp, ReversoDeSemanaHttp, SemanaDeAhorroHttp, SemanaEnLaBandejaHttp,
+  AhorradorEnPadronHttp, AhorradorHttp, MovimientoDeAhorradorHttp, PadronDeAhorradoresHttp,
 } from '@megadulces/contracts';
 
 /**
@@ -541,6 +547,166 @@ export class CajaDeAhorroService {
     return new Set(rows.map((r: { event_ref: string }) => r.event_ref));
   }
 
+  /**
+   * `[CAH.1.1]` **El padrón**: una fila por persona.
+   *
+   * ── Por qué se agrega en la base y no en el módulo puro ───────────────────────────────────
+   * Traer los renglones crudos cuesta **61,307 filas y 15.2 MB** (medido en prod el 2026-12-12).
+   * El detalle de UNA persona sí los trae (538 filas la más antigua) y ahí sí corre el módulo
+   * puro. ⛔ Y como entonces el estado se calcula por dos caminos, el umbral NO se repite: los
+   * dos llaman a `estadoPorDiasSinDescuento`, que vive en `libs/hr`. Si se escribiera dos veces,
+   * la lista y el detalle de la misma persona podrían decir cosas distintas el mismo día.
+   *
+   * ── La conversión a centavos es la MISMA regla ────────────────────────────────────────────
+   * `aCentavos` trunca a dos decimales y **rechaza** un tercer decimal con valor. El agregado lo
+   * replica con `amount = trunc(amount,2)`: lo que no cumple no se suma, se **cuenta** como
+   * ilegible. Hoy son 0 de 61,307 — pero si mañana aparece uno, se declara en vez de redondearse
+   * en silencio.
+   */
+  async verPadron(tenantId?: string): Promise<PadronDeAhorradoresHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const { rows } = await trx.raw(
+        `WITH r AS (
+           SELECT d.employee_code, (d.concept_code = ?) AS es_ahorro, d.paid_on, d.amount,
+                  (d.amount IS NULL OR d.amount <> trunc(d.amount, 2)) AS ilegible
+             FROM contpaqi_ods.v_nomina_detalle_concepto d
+            WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?)
+         )
+         SELECT r.employee_code,
+                coalesce(e.full_name, r.employee_code) AS nombre,
+                round(coalesce(sum(r.amount) FILTER (WHERE r.es_ahorro AND NOT r.ilegible), 0) * 100)::bigint::text AS descontado,
+                round(coalesce(sum(r.amount) FILTER (WHERE NOT r.es_ahorro AND NOT r.ilegible), 0) * 100)::bigint::text AS abonado,
+                count(DISTINCT r.paid_on) FILTER (WHERE r.es_ahorro AND NOT r.ilegible) AS semanas,
+                to_char(min(r.paid_on) FILTER (WHERE r.es_ahorro AND NOT r.ilegible), 'YYYY-MM-DD') AS desde,
+                to_char(max(r.paid_on) FILTER (WHERE r.es_ahorro AND NOT r.ilegible), 'YYYY-MM-DD') AS hasta,
+                count(DISTINCT r.amount) FILTER (WHERE r.es_ahorro AND NOT r.ilegible) AS cuotas,
+                round(((array_agg(r.amount ORDER BY r.paid_on DESC)
+                        FILTER (WHERE r.es_ahorro AND NOT r.ilegible))[1]) * 100)::bigint::text AS cuota
+           FROM r LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = r.employee_code
+          GROUP BY r.employee_code, e.full_name`,
+        [CONCEPTO_AHORRO, REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO]],
+      );
+
+      // El corte es el día de pago más reciente del repositorio, igual que `ultimaSemanaDelRepositorio`
+      // del módulo puro. ⛔ Nunca el reloj: el día que la carga del recibo se atrase, medir contra hoy
+      // declararía inactivo al padrón entero sin que nadie se hubiera ido.
+      let corte: string | null = null;
+      for (const f of rows as Record<string, string | null>[]) {
+        const h = f['hasta'];
+        if (h && (corte === null || h > corte)) corte = h;
+      }
+
+      const ahorradores: AhorradorEnPadronHttp[] = (rows as Record<string, string | null>[]).map((f) => {
+        const hasta = f['hasta'] ?? null;
+        const dias = hasta && corte ? this.diasEntre(hasta, corte) : Number.MAX_SAFE_INTEGER;
+        return {
+          employeeCode: String(f['employee_code']),
+          nombre: String(f['nombre']),
+          estado: estadoPorDiasSinDescuento(dias),
+          diasSinDescuento: dias,
+          descontado: String(f['descontado'] ?? '0'),
+          abonadoAlPrestamo: String(f['abonado'] ?? '0'),
+          semanas: Number(f['semanas'] ?? 0),
+          desde: f['desde'] ?? null,
+          hasta,
+          cuotaVigente: f['cuota'] ?? null,
+          cuotasDistintas: Number(f['cuotas'] ?? 0),
+        };
+      });
+
+      // El mismo orden que el módulo puro: quien más lleva descontado, primero.
+      ahorradores.sort((a, b) => {
+        const x = BigInt(a.descontado), y = BigInt(b.descontado);
+        return x < y ? 1 : x > y ? -1 : a.employeeCode < b.employeeCode ? -1 : 1;
+      });
+
+      const { datoRecibidoEl } = await this.ultimoDato(trx);
+      return { ahorradores, corte, datoRecibidoEl, entregadoConocido: false as const };
+    });
+  }
+
+  /**
+   * `[CAH.1.1]` **Una persona**, con sus movimientos, para que cada cifra se recorra hasta su
+   * documento (ley 12). Acá sí corre el módulo puro sobre los renglones.
+   */
+  async verAhorrador(empleado: string, tenantId?: string): Promise<AhorradorHttp> {
+    const code = String(empleado ?? '').trim();
+    if (!code) throw new BadRequestException('Falta el número de empleado');
+    return this.enTenant(tenantId, async (trx) => {
+      const { rows } = await trx.raw(
+        `SELECT d.source_repo, d.employee_code, d.payroll_doc::text AS payroll_doc, d.concept_code,
+                d.amount::text AS amount,
+                to_char(d.period_from,'YYYY-MM-DD') AS period_from,
+                to_char(d.period_to,'YYYY-MM-DD')   AS period_to,
+                to_char(d.paid_on,'YYYY-MM-DD')     AS paid_on,
+                d.payroll_type, d.periodicity, e.full_name
+           FROM contpaqi_ods.v_nomina_detalle_concepto d
+           LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = d.employee_code
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?) AND d.employee_code = ?
+          ORDER BY d.paid_on DESC, d.concept_code`,
+        [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO], code],
+      );
+      const { renglones, nombres } = aLectura(rows);
+      const { ultimaSemanaConDato, datoRecibidoEl } = await this.ultimoDato(trx);
+
+      // ⛔ El corte lo fija el repositorio entero, no los renglones de esta persona: si se midiera
+      // contra su último descuento, todo el mundo saldría «ahorrando» el día de su baja.
+      const { rows: cr } = await trx.raw(
+        `SELECT to_char(max(d.paid_on),'YYYY-MM-DD') AS corte
+           FROM contpaqi_ods.v_nomina_detalle_concepto d
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?)`,
+        [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO]],
+      );
+      const corte = (cr[0]?.['corte'] as string | null) ?? null;
+      if (!corte) {
+        throw new UnprocessableEntityException(
+          'El recibo de nómina no tiene ningún descuento de caja de ahorro cargado todavía.',
+        );
+      }
+
+      const e = derivarEstadoDeAhorrador(code, renglones, corte);
+      const movimientos: MovimientoDeAhorradorHttp[] = [];
+      for (const r of renglones) {
+        if (r.sourceRepo !== REPO_NOMINA_VIGENTE) continue;
+        const c = aCentavos(r.amount);
+        if (c === null) continue;
+        if (r.conceptCode !== CONCEPTO_AHORRO && r.conceptCode !== CONCEPTO_PRESTAMO) continue;
+        movimientos.push({
+          semana: this.sabado(r.periodFrom),
+          paidOn: r.paidOn,
+          concepto: r.conceptCode === CONCEPTO_AHORRO ? CONCEPTO_AHORRO : CONCEPTO_PRESTAMO,
+          centavos: c.toString(),
+          documento: r.payrollDoc,
+        });
+      }
+
+      return {
+        employeeCode: code,
+        nombre: nombres.get(code) ?? code,
+        estado: e.estado,
+        diasSinDescuento: e.diasSinDescuento,
+        descontado: e.descontado.toString(),
+        abonadoAlPrestamo: e.abonadoAlPrestamo.toString(),
+        semanas: e.semanas,
+        desde: e.desde,
+        hasta: e.hasta,
+        cuotaVigente: e.cuotaVigente === null ? null : e.cuotaVigente.toString(),
+        cuotasDistintas: e.cuotasDistintas,
+        cuotaDesde: e.cuotaDesde,
+        corte: ultimaSemanaConDato ?? corte,
+        datoRecibidoEl,
+        entregadoConocido: false as const,
+        movimientos,
+        renglonesIlegibles: e.renglonesIlegibles,
+      };
+    });
+  }
+
+  /** Días entre dos `YYYY-MM-DD`, sin husos: las dos fechas vienen del mismo repositorio. */
+  private diasEntre(a: string, b: string): number {
+    const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);
+    return Math.round(ms / 86400000);
+  }
   private enTenant<T>(tenantId: string | undefined, fn: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
     if (tenantId) return this.tenantCtx.run({ tenantId }, () => this.tk.run(fn));
     this.tenantCtx.requireTenantId();

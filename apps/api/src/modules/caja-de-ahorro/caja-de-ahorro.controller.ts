@@ -16,7 +16,9 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
-import type { ResultadoDeReversoHttp, ReversoDeSemanaHttp } from '@megadulces/contracts';
+import type {
+  AhorradorHttp,
+  PadronDeAhorradoresHttp, ResultadoDeReversoHttp, ReversoDeSemanaHttp } from '@megadulces/contracts';
 import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
 
 /** Lo mínimo que hace falta del usuario: su uuid. Lo demás no se mira. */
@@ -29,6 +31,24 @@ interface PeticionConUsuario { user?: { id?: string; sub?: string; userId?: stri
 export class CajaDeAhorroController {
   constructor(private readonly svc: CajaDeAhorroService) {}
 
+  @Get('ahorradores')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.1] El padrón: lo que el recibo DESCONTÓ a cada persona. NO escribe. ' +
+      '⛔ No es un saldo: nadie registra las entregas del fondo, y el abono al préstamo no es el adeudo.',
+  })
+  verPadron(): Promise<PadronDeAhorradoresHttp> {
+    return this.svc.verPadron();
+  }
+
+  @Get('ahorrador/:empleado')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.1] Una persona, con cada movimiento del recibo y su documento. NO escribe.',
+  })
+  verAhorrador(@Param('empleado') empleado: string): Promise<AhorradorHttp> {
+    return this.svc.verAhorrador(empleado);
+  }
   @Get('semanas')
   @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
   @ApiOperation({
