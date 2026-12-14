@@ -103,7 +103,15 @@ export interface EntradaDepositosTerminal {
    * `[CB.102.3]` La regla de calendario y las sucursales donde está encendida. Sin ella (o fuera de esas sucursales),
    * el detector sólo prueba por combinación, como antes.
    */
-  calendario?: { bancario: CalendarioBancario; sucursales: ReadonlySet<string> } | null;
+  calendario?: {
+    bancario: CalendarioBancario;
+    sucursales: ReadonlySet<string>;
+    /**
+     * `[CB.102.4]` Los días en que cada terminal depositó (`diaDeDeposito`), de lo leído. Con él, el calendario sólo
+     * decide un depósito si su terminal también depositó el día anterior. Lo arma `entradaDelDetector`.
+     */
+    diasConDeposito?: ReadonlySet<string>;
+  } | null;
 }
 
 /**
@@ -160,11 +168,22 @@ const masDias = (f: string, n: number): string => new Date(Date.parse(`${f}T12:0
  * la tienda aplicó su cobro (98.7 %) y en 123 de 126 contra el día que prueban el banco y el POS al centavo (97.6 %);
  * aprendida antes del 20-nov y juzgada después, 163 de 167. Cubre el 57 % de los depósitos. 6 de las 7 fallas son de
  * la 06: por eso se enciende por sucursal.*
+ *
+ * `[CB.102.4]` **Y la terminal tuvo que depositar el día anterior** (lo aplica `depositosConDiaProbado` con
+ * `calendario.diasConDeposito`). Las fallas de
+ * la 06 eran miércoles sin depósito el martes: el del miércoles traía el lunes. *Medido del 20-oct al 12-dic: con el
+ * candado acierta 621 de 623 contra la tienda y 117 de 117 contra el POS (sin él, 629 de 636 y 123 de 126), y la 06
+ * pasa de 49 de 55 a 49 de 50; cubre 694 depósitos en vez de 716.*
  */
 export function diaDeVentaPorCalendario(fecha: string, cal: CalendarioBancario): string | null {
   const antes = masDias(fecha, -1);
   if (antes < cal.desde || fecha > cal.hasta) return null;
   return esHabilBancario(fecha, cal) && esHabilBancario(antes, cal) ? antes : null;
+}
+
+/** `[CB.102.4]` La llave de «esta terminal depositó ese día». */
+export function diaDeDeposito(cuenta: string, terminal: string, fecha: string): string {
+  return `${llaveDeTerminal(cuenta, terminal)}|${fecha}`;
 }
 
 function esHabilBancario(f: string, cal: CalendarioBancario): boolean {
@@ -416,11 +435,13 @@ export function depositosConDiaProbado(
   const porCalendario = new Map<string, DepositoTerminal[]>();
   const deCalendario = new Set<string>();
   if (e.calendario) {
+    // [CB.102.4] Sin depósito de la terminal el día anterior, éste junta más de un día de venta: no se decide por calendario.
+    const depositoEl = e.calendario.diasConDeposito;
     for (const [sucursal, ds] of porSucursal) {
       if (!e.calendario.sucursales.has(sucursal)) continue;
       for (const d of ds) {
         const dia = diaDeVentaPorCalendario(d.fecha, e.calendario.bancario);
-        if (!dia) continue;
+        if (!dia || (depositoEl && !depositoEl.has(diaDeDeposito(d.cuenta, d.terminal, dia)))) continue;
         const k = `${sucursal}|${dia}`;
         (porCalendario.get(k) ?? porCalendario.set(k, []).get(k)!).push(d);
         deCalendario.add(d.id);
