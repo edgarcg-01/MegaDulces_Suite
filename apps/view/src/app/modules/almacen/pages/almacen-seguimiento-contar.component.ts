@@ -8,6 +8,7 @@ import { motivoHttp } from '../shared/http-motivo';
 import { SeguimientoApi, type MyFollowUpTask } from '../seguimiento/seguimiento.api';
 import {
   diaCorto, leerNumero, leerUbicacion, nombreDeUnidad, preguntaDeCantidad, tituloDeTarea, totalEnBase, unidadInicial, unidadesParaContar,
+  vacioDeLaLista, yaEstabaGuardado,
 } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -45,8 +46,7 @@ import {
 
       <app-load-state class="bc-cuerpo" [loading]="tareas() === null && !errorCarga()" [error]="errorCarga()" [isEmpty]="!!tareas() && !tareas()!.length"
                       [skeletonRows]="3" errorTitle="No se pudo leer tu lista" emptyIcon="pi-check-circle"
-                      [emptyTitle]="hecho() ? 'Terminaste tu lista.' : 'No tienes productos por buscar.'"
-                      emptyHint="Prevención te los asigna después de un inventario." (retry)="cargar()">
+                      [emptyTitle]="vacio().titulo" [emptyHint]="vacio().pista" (retry)="cargar()">
         @if (hecho(); as h) { <p class="bc-hecho" role="status"><i class="pi pi-check" aria-hidden="true"></i> Listo: {{ h }}.</p> }
 
         @if (tarea(); as t) {
@@ -188,6 +188,9 @@ export class AlmacenSeguimientoContarComponent {
   readonly error = signal<string | null>(null);
   readonly hecho = signal<string | null>(null);
   readonly confirmarNoEsta = signal(false);
+  /** `[ICR.SEG.12]` La lista terminó (venció o se contó todo) mientras la persona la tenía abierta. */
+  readonly terminada = signal(false);
+  readonly vacio = computed(() => vacioDeLaLista(!!this.hecho(), this.terminada()));
 
   readonly unidades = computed(() => {
     const t = this.tarea();
@@ -271,6 +274,15 @@ export class AlmacenSeguimientoContarComponent {
           this.confirmarNoEsta.set(false);
           const codigo = (e as { error?: { code?: string } })?.error?.code;
           this.error.set(motivoHttp(e, 'guardar el conteo'));
+          // `[ICR.SEG.12]` Ya estaba guardado (la respuesta anterior no llegó y tecleó otro número): no se queda atorada
+          // en un producto que ya no puede cambiar; se dice qué pasó y sigue con el siguiente.
+          if (codigo === 'TAREA_YA_HECHA') {
+            this.error.set(null);
+            this.hecho.set(yaEstabaGuardado(t.name || t.sku || 'el producto'));
+            this.api.misTareas().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (ts) => this.mostrar(ts ?? []) });
+            return;
+          }
+          if (codigo === 'LISTA_TERMINADA') this.terminada.set(true);
           // La tarea dejó de ser suya o ya no existe: se pide la lista otra vez, sin borrar el aviso.
           if (codigo === 'TAREA_NO_ES_TUYA' || codigo === 'TAREA_CANCELADA' || codigo === 'LISTA_TERMINADA') {
             this.api.misTareas().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (ts) => this.tareas.set(ts ?? []) });
