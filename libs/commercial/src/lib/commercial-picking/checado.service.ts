@@ -143,6 +143,19 @@ export function motivoCarreta(code: string, pedido: string | null, s: CarretaSin
   }
 }
 
+/**
+ * `[GP.13.3]` (UI.7) Hasta cuándo trae el ODS los pedidos de Kepler (`kdm1`): «no hay trabajo» con el dato de hace
+ * una hora no es lo mismo que con el de hace un minuto. `null` = no se pudo medir (se declara, no se supone).
+ */
+export async function keplerLeidoAl(trx: Knex | Knex.Transaction): Promise<string | null> {
+  const { rows: t } = await trx.raw(`SELECT to_regclass('kepler_ods._sync_status') IS NOT NULL AS hay`);
+  if (!t[0]?.hay) return null;
+  const { rows } = await trx.raw(`SELECT last_push_at FROM kepler_ods._sync_status WHERE table_name = 'kdm1'`);
+  const v = rows[0]?.last_push_at as Date | string | null | undefined;
+  if (v == null) return null;
+  return v instanceof Date ? v.toISOString() : String(v);
+}
+
 const num = (n: number): string => String(r3(n));
 const junto = (...partes: Array<string | number | null | undefined>): string =>
   partes.filter((p) => p !== null && p !== undefined && String(p).trim() !== '').join(' ');
@@ -408,6 +421,7 @@ export class ChecadoService {
         motivo: partes.join(' ') || 'No hay pedidos surtidos por checar en esta sucursal.',
         esperando_facturacion: esperando,
         checados_fuera: fuera,
+        kepler_al: await keplerLeidoAl(trx),
       };
     });
   }

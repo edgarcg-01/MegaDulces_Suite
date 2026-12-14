@@ -464,6 +464,8 @@ export type ChecadoTomarResponse =
       checados_fuera: number;
       /** `[GP.13.2]` La carreta escaneada, cuando la toma fue por carreta: el motivo habla de ESE pedido. */
       carreta?: string;
+      /** `[GP.13.3]` (UI.7) Hasta cuándo trae el ODS los pedidos de Kepler (ISO); `null` = no se pudo medir. */
+      kepler_al?: string | null;
     };
 
 /**

@@ -22,6 +22,10 @@ import { AuthService } from '../../../core/services/auth.service';
 import { type Etiqueta, etiquetaDeCaja, etiquetaDeCajaP, imprimirEtiquetas } from '../checado-etiquetas';
 import { type EtiquetaBulto, bultoDeCajaP, bultoDeCerrada, imprimirEtiquetasBulto } from '../etiqueta-bulto';
 import type { RolloAmarillo } from '../anden/etiqueta-ubicacion';
+import { HapticService } from '../../../core/services/haptic.service';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { tocarSenal, type Reproductor } from '../../../shared/senal-de-escaneo';
+import type { TipoDeSenal } from '../../comercial/pages/conteo-senal';
 
 /**
  * `[GP.ST.9]` El papel de las etiquetas lo elige CADA EQUIPO, porque depende del rollo que tenga puesto su
@@ -79,6 +83,8 @@ const junto = (...partes: Array<string | number | null | undefined>): string =>
 const TONO: Record<ChecadoEscaneoResultado, Tono> = {
   ok: 'ok', sobra: 'warn', pide_peso: 'warn', no_es_caja: 'warn', ajeno: 'bad', desconocido: 'bad', ambiguo: 'bad',
 };
+/** `[GP.13.3]` (UI.8) Cada aviso suena y vibra distinto: la checadora mira la mercancía, no la pantalla. */
+const SENAL: Record<Tono, TipoDeSenal> = { ok: 'anotado', warn: 'pregunta', bad: 'error' };
 const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta: 1, pendiente: 2, completo: 3 };
 
 /**
@@ -98,7 +104,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
   selector: 'app-almacen-checar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule, FreshnessPillComponent],
   template: `
     <div class="ck">
       <header class="ck-top">
@@ -168,6 +174,13 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             <section class="ck-card ck-vacio" role="status">
               <h2>{{ carretaSin() ? 'La carreta ' + carretaSin() + ' no abrió un pedido' : 'No hay pedidos por checar' }}</h2>
               <p>{{ s }}</p>
+              <!-- [GP.13.3] (UI.7) «No hay trabajo» con Kepler atrasado no es lo mismo: se dice. -->
+              @if (keplerAtrasado(); as min) {
+                <p class="ck-warn">Kepler tiene {{ min }} min sin llegar: puede haber pedidos surtidos que todavía no se ven. Vuelve a intentar en un momento.</p>
+              } @else if (keplerSinMedir()) {
+                <p class="ck-muted">No se pudo medir qué tan al día está Kepler.</p>
+              }
+              @if (keplerAl(); as k) { <app-freshness-pill measures="data" [since]="k" label="Kepler" [staleAfterSec]="900" /> }
             </section>
           }
         }
@@ -474,6 +487,15 @@ export class AlmacenChecarComponent implements OnInit {
    */
   readonly salida = this.router.parseUrl(destinoDeSalida(urlPrevia(this.router), puedeAbrirTablero(inject(PermissionsService))));
   private readonly destroyRef = inject(DestroyRef);
+  private readonly haptic = inject(HapticService);
+  private readonly reproductor: Reproductor = { audio: null };
+  /** `[GP.13.3]` (UI.8) Suena y vibra el aviso de un escaneo. */
+  private senal(tono: Tono): void {
+    tocarSenal(SENAL[tono], this.reproductor, (h) => {
+      if (h === 'light' || h === 'medium') void this.haptic.impact(h);
+      else void this.haptic.notification(h);
+    });
+  }
   private readonly codigoInput = viewChild<ElementRef<HTMLInputElement>>('codigoInput');
   private readonly pesoInput = viewChild<ElementRef<HTMLInputElement>>('pesoInput');
   private readonly confirmTerminar = viewChild<ElementRef<HTMLElement>>('confirmTerminar');
@@ -500,6 +522,16 @@ export class AlmacenChecarComponent implements OnInit {
   readonly sinTrabajo = signal<string | null>(null);
   /** `[GP.13.2]` Lo que va escaneando el campo de la carreta. */
   readonly carreta = signal('');
+  /** `[GP.13.3]` (UI.7) Hasta cuándo trae el ODS los pedidos de Kepler, cuando no hubo trabajo. `undefined` = no aplica. */
+  readonly keplerAl = signal<string | null | undefined>(undefined);
+  readonly keplerSinMedir = computed(() => this.keplerAl() === null);
+  /** Minutos sin llegar Kepler, si pasan de 15 (umbral de esta pantalla, no medido contra el feed). */
+  readonly keplerAtrasado = computed(() => {
+    const k = this.keplerAl();
+    if (!k) return null;
+    const min = Math.floor((Date.now() - Date.parse(k)) / 60000);
+    return Number.isFinite(min) && min > 15 ? min : null;
+  });
   /** La carreta cuyo pedido no se abrió: el aviso habla de ella, no de toda la sucursal. */
   readonly carretaSin = signal<string | null>(null);
   readonly ocupado = signal(false);
@@ -641,6 +673,7 @@ export class AlmacenChecarComponent implements OnInit {
     this.error.set(null);
     this.sinTrabajo.set(null);
     this.carretaSin.set(null);
+    this.keplerAl.set(undefined);
     const pedir = carreta
       ? this.api.checadoSiguiente(alm, undefined, undefined, carreta)
       : saltar ? this.api.checadoSiguiente(alm, this.origen() || undefined, saltar) : this.api.checadoSiguiente(alm, this.origen() || undefined);
@@ -657,6 +690,7 @@ export class AlmacenChecarComponent implements OnInit {
         } else {
           this.fase.set('listo');
           this.carretaSin.set(r.carreta ?? null);
+          this.keplerAl.set(r.kepler_al);
           this.sinTrabajo.set(antes ? `${antes} ${r.motivo}` : r.motivo);
         }
       },
@@ -967,6 +1001,7 @@ export class AlmacenChecarComponent implements OnInit {
           this.enviando = false;
           this.pedido.set(r.pedido);
           this.aviso.set({ tono: TONO[r.resultado], texto: r.mensaje });
+          this.senal(TONO[r.resultado]);
           this.lecturas.update((n) => n + 1);
           if (pesoKg === undefined) this.cola.update((c) => c.slice(1));
           if (r.resultado === 'pide_peso') {
@@ -983,6 +1018,7 @@ export class AlmacenChecarComponent implements OnInit {
           this.enviando = false;
           if (pesoKg === undefined) this.cola.update((c) => c.slice(1));
           this.aviso.set({ tono: 'bad', texto: `${item.code}: ${this.mensaje(e, 'no se registró. Vuelve a escanearlo.')}` });
+          this.senal('bad');
           this.siguienteDeLaCola();
           this.enfocar();
         },
