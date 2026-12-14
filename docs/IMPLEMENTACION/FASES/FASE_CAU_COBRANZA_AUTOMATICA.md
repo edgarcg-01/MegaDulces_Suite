@@ -125,10 +125,10 @@ llegar a la Suite, `[CC.21]`).
 
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| CAU.2.1 | C0 | Medir el retraso real banco → Suite por cuenta, últimos 30 días | ⬜ | fecha del renglón contra fecha de carga del archivo |
+| CAU.2.1 | C0 | Medir el retraso real banco → Suite por cuenta, últimos 30 días | ✅ | 2026-12-14, prod en sólo lectura: fecha del movimiento contra la primera carga del renglón (`bank_statement_lines.created_at`, que no se repite al volver a subir), en **días hábiles**. De 2,949 depósitos de 30 días, el **92 %** llegó a la Suite a más tardar el día hábil siguiente; el peor, a los 5. Las cuentas se cargan casi todos los días hábiles, por la mañana. ⭐ **El «3 días» de `[CC.21]` ya no vale**: en días de calendario la cola larga es el fin de semana (lo del viernes entra el lunes). Lo que queda es el mismo día: un depósito de hoy entra mañana, y eso sólo lo cambia una conexión directa (CAU.2.3) |
 | CAU.2.2 | C4 | Una persona y una hora límite para subir la descarga cada día (D6 del [anexo BFU](FASE_CB_ANEXO_BANCO_FUENTE_UNICA.md)) | ⬜ | ⚠️ firma de Edgar con Tesorería |
 | CAU.2.3 | C4 | Edgar pregunta al banco por conexión directa y por CLABE o referencia por cliente (D1) | ⬜ | ⚠️ respuesta del banco |
-| CAU.2.4 | C3 | «La descarga de hoy no ha llegado» visible en Bancos, por cuenta | ⬜ | prueba negativa: un día sin archivo |
+| CAU.2.4 | C3 | «La descarga de hoy no ha llegado» visible en Bancos, por cuenta | ✅ | Ya existía: el aviso de `[CB.59]` arriba del Cierre de Bancos («Faltan descargas del banco: N de M cuentas no llegan a ayer», con el nombre de cada cuenta), con su prueba en `bancos-descargas-aviso.component.spec.ts`. No se construyó otro (ley 9) |
 
 ### R3 — La factura sale con su liga y su referencia
 
