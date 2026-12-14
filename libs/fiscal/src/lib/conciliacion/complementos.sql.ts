@@ -1,6 +1,7 @@
 import type { Knex } from 'knex';
 import { SQL_CFDIS_CANDIDATOS, sqlDiaDelCfdi, sqlIvaDelCfdi } from '@megadulces/contracts/finance/cfdi-lectura';
 import { VENTANA_CFDI_DIAS, type CfdiRecibido } from '@megadulces/contracts/finance/cfdi-factura';
+import { cfdiCancelado } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 import {
   TIPOS_PAGO_CON_COMPLEMENTO, complementoDeLaFactura, complementosDeLaLectura, ligasDeLasFacturasPpd,
   type ComplementosDePago, type DocumentoKepler, type FacturaConComplemento, type LecturaDeComplementos,
@@ -21,21 +22,24 @@ import {
  * (`libs/finance`, `cierre-kepler.sql.ts`) y el de `analytics.v_supplier_payables`. Si cambia allá, cambia aquí.
  */
 
-/** PPD recibidas del rango con sus REP del SAT. Parámetros: `[tenant, desde, hasta, rfc|null, rfc|null]`. */
+/**
+ * PPD recibidas del rango con sus REP del SAT, CANDIDATAS: trae también las canceladas y los REP cancelados, con su
+ * estatus, porque si un CFDI cancelado cuenta lo decide la norma (`cfdiCancelado`, anexo NF §3.3), no este SQL.
+ * Parámetros: `[tenant, desde, hasta, rfc|null, rfc|null]`.
+ */
 export const SQL_PPD_RECIBIDAS = `
 SELECT c.uuid::text AS uuid, upper(btrim(c.emisor_rfc)) AS emisor_rfc, c.emisor_nombre,
        nullif(coalesce(c.serie, '') || coalesce(c.folio, ''), '') AS serie_folio,
        ${sqlDiaDelCfdi('c')} AS fecha, c.total::float8 AS total,
        ${sqlIvaDelCfdi('c')} AS iva,
-       coalesce(nullif(btrim(c.moneda), ''), 'MXN') AS moneda,
-       (SELECT count(DISTINCT l.rep_uuid)::int
+       coalesce(nullif(btrim(c.moneda), ''), 'MXN') AS moneda, c.estatus_sat,
+       (SELECT coalesce(json_agg(json_build_object('uuid', l.rep_uuid, 'estatus_sat', r.estatus_sat)), '[]'::json)
           FROM fiscal.cfdi_payment_links l
           JOIN fiscal.cfdis r ON r.tenant_id = l.tenant_id AND r.uuid = l.rep_uuid
-                             AND r.rol = 'recibidas' AND r.tipo_comprobante = 'P' AND r.estatus_sat <> 'cancelado'
+                             AND r.rol = 'recibidas' AND r.tipo_comprobante = 'P'
          WHERE l.tenant_id = c.tenant_id AND l.docto_uuid = c.uuid) AS reps_sat
   FROM fiscal.cfdis c
  WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I' AND c.metodo_pago = 'PPD'
-   AND c.estatus_sat <> 'cancelado'
    AND c.fecha >= ?::date AND c.fecha < (?::date + 1)
    AND (?::text IS NULL OR c.emisor_rfc = ?::text)`;
 
@@ -104,6 +108,9 @@ SELECT d.llave, sum(x.c10)::float8 AS pagado,
             AND m.c4 = x.c4 AND m.c5 = x.c5 AND m.c6 = x.c6)
  GROUP BY d.llave`;
 
+/** Un REP del SAT ligado a la factura, con su estatus (la norma decide si cuenta). */
+interface RepLeido { uuid: string; estatus_sat: string | null }
+interface PpdFila extends Omit<PpdLeida, 'reps_sat'> { estatus_sat: string | null; reps_sat: RepLeido[] | null }
 interface PpdLeida {
   uuid: string; emisor_rfc: string; emisor_nombre: string | null; serie_folio: string | null;
   fecha: string; total: number; iva: number | null; moneda: string; reps_sat: number;
@@ -151,8 +158,14 @@ export async function leerComplementos(trx: Knex | Knex.Transaction, tenantId: s
 export async function leerLecturaDeComplementos(trx: Knex | Knex.Transaction, tenantId: string, f: FiltroComplementos, hoy: string): Promise<LecturaDeComplementos> {
   const calculado_en = new Date().toISOString();
   const rfc = f.emisor_rfc ? f.emisor_rfc.trim().toUpperCase() : null;
-  const todas = ((await trx.raw(SQL_PPD_RECIBIDAS, [tenantId, f.desde, f.hasta, rfc, rfc])).rows as PpdLeida[])
-    .map((p) => ({ ...p, total: Number(p.total), iva: p.iva === null ? null : Number(p.iva), reps_sat: Number(p.reps_sat) }));
+  // La factura cancelada no espera complemento y el REP cancelado no cuenta: lo decide la norma (N0), no el SQL.
+  const todas: PpdLeida[] = ((await trx.raw(SQL_PPD_RECIBIDAS, [tenantId, f.desde, f.hasta, rfc, rfc])).rows as PpdFila[])
+    .filter((p) => !cfdiCancelado(p.estatus_sat))
+    .map((p) => ({
+      uuid: p.uuid, emisor_rfc: p.emisor_rfc, emisor_nombre: p.emisor_nombre, serie_folio: p.serie_folio, fecha: p.fecha,
+      total: Number(p.total), iva: p.iva === null ? null : Number(p.iva), moneda: p.moneda,
+      reps_sat: new Set((p.reps_sat ?? []).filter((r) => !cfdiCancelado(r.estatus_sat)).map((r) => String(r.uuid).toUpperCase())).size,
+    }));
   // Ley 2: el dinero viaja con su moneda. Las de otra moneda se dicen y no se suman con pesos.
   const ppd = todas.filter((p) => p.moneda === 'MXN');
   const { rows: [sat] } = await trx.raw(SQL_SAT_HASTA, [tenantId]);

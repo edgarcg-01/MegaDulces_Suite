@@ -154,7 +154,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
                         <ng-template #header>
                           <tr>
                             <th>Factura</th><th>Documento de Kepler</th><th>Primer pago</th><th>Vence</th>
-                            <th class="ta-r comm-num">Atraso</th><th class="ta-r comm-num">Pagado</th><th class="ta-r comm-num">Total</th>
+                            <th class="ta-r comm-num">Atraso</th><th class="ta-r comm-num">Pagado</th><th class="ta-r comm-num">Total con impuestos</th>
                           </tr>
                         </ng-template>
                         <ng-template #body let-f>
@@ -181,7 +181,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
                   <tr>
                     <th>Proveedor</th><th>Factura</th>
                     <th>{{ detalleRotulo() }}</th>
-                    <th class="ta-r comm-num">Total</th>
+                    <th class="ta-r comm-num">Total con impuestos</th>
                   </tr>
                 </ng-template>
                 <ng-template #body let-f>

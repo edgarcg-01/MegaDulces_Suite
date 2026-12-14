@@ -152,6 +152,15 @@ const SEVERIDAD: Record<VeredictoNorma, number> = { apta: 0, sin_medir: 1, requi
 
 const limpio = (v: string | null | undefined): string => String(v ?? '').trim();
 
+/**
+ * N0 sola: **el SAT tiene cancelado este CFDI** (cualquier caja: «Cancelado» con mayúscula también es cancelado). La usa
+ * `normaFiscalDelCfdi` y quien sólo necesita esa regla (`[CPAG.2]`: una factura cancelada no espera complemento y un
+ * complemento cancelado no cuenta), para que nadie la vuelva a escribir a mano en un SQL (anexo NF §3.3).
+ */
+export function cfdiCancelado(estatusSat: string | null | undefined): boolean {
+  return limpio(estatusSat).toLowerCase().startsWith('cancel');
+}
+
 /** El día (México) de la fecha del CFDI: un texto sin zona es hora de México; un instante se pasa a México. */
 export function diaDelCfdi(v: Date | string | null | undefined): string | null {
   if (v == null || v === '') return null;
@@ -174,7 +183,7 @@ export function normaFiscalDelCfdi(e: EntradaNorma): NormaDelCfdi {
   const venta = e.uso === 'venta';
 
   // N0 · cancelada (cualquier caja: «Cancelado» con mayúscula también es cancelado).
-  if (estatus.startsWith('cancel')) {
+  if (cfdiCancelado(c.estatus_sat)) {
     m.push({ regla: 'cancelada', veredicto: 'solo_informativa', texto: 'El SAT la tiene cancelada: sólo informativa. Pide la que la sustituye' });
   }
 
