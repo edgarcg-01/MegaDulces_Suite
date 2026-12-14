@@ -158,6 +158,7 @@ export * from './http/creditor-statements.contract';
 export * from './http/sat-credit-notes.contract';
 // [PGP.1] A quién le falta cuenta de pago — la llave que destraba el Calendario de Pagos.
 export * from './http/cuentas-pago-faltantes.contract';
+export * from './http/fiscal-rep-por-reclamar.contract';
 // [PGP.154] El buscador de proveedores de Pago a proveedor: sólo los que existen en Kepler, con su clave.
 export * from './http/proveedor-selector.contract';
 // [PGP.6] La deuda viva que todavía no está programada, y cómo se programa un documento.

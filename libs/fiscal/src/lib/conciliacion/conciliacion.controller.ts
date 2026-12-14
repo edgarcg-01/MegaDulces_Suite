@@ -2,6 +2,7 @@ import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import type { FiscalRepPorReclamarDto } from '@megadulces/contracts';
 import { ConciliacionService, ConciliacionFilters } from './conciliacion.service';
 import { PolizaCruceService, CruceFilters } from './poliza-cruce.service';
 
@@ -25,6 +26,11 @@ export class ConciliacionController {
   @RequirePermissions(Permission.FISCAL_CONCILIACION_VER)
   @ApiOperation({ summary: 'Facturas PPD sin ningún complemento de pago (REP).' })
   ppdSinRep(@Query() q: ConciliacionFilters) { return this.svc.ppdSinRep(q); }
+
+  @Get('rep-por-reclamar')
+  @RequirePermissions(Permission.FISCAL_CONCILIACION_VER)
+  @ApiOperation({ summary: '[PGP.259] Facturas PPD recibidas ya pagadas sin su REP, por proveedor, para reclamarlo.' })
+  repPorReclamar(@Query('desde') desde?: string): Promise<FiscalRepPorReclamarDto> { return this.svc.repPorReclamar(desde); }
 
   @Get('saldo-insoluto')
   @RequirePermissions(Permission.FISCAL_CONCILIACION_VER)
