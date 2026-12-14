@@ -57,6 +57,27 @@ export const ESTADO: Record<EstadoConversionTicket, { label: string; sev: Severi
 /** Lo que todavía no termina: lo que la pasada tiene por hacer. */
 export const EN_CURSO: readonly EstadoConversionTicket[] = ['pendiente', 'escribiendo', 'en_duda', 'apagado'];
 
+/**
+ * `[CSU.47]` Un «no se escribió» que ya cubre otra factura (la global del día o una hecha en Kepler): no pide nada, así que
+ * no va en rojo. Medido el 2026-12-14: 180 tickets de Padre Hidalgo del 11-dic salían en rojo y ya estaban facturados.
+ */
+export const ESTADO_CUBIERTO: { label: string; sev: Severidad } = { label: 'Lo cubrió otra factura', sev: 'secondary' };
+
+/**
+ * `[CSU.47]` El motivo con que Kepler no escribió un ticket, en palabras de quien convierte. Las notas que deja la pasada
+ * (medidas en la bitácora el 2026-12-14) nombran renglones, estados de una letra y «factura viva»; lo que no se reconoce
+ * pasa tal cual.
+ */
+export function motivoEnPalabras(nota: string | null | undefined): string | null {
+  const n = (nota ?? '').trim();
+  if (!n) return null;
+  if (/^Renglones no pendientes completos/i.test(n)) return 'Kepler ya facturó sus renglones';
+  if (/está en «F»/.test(n)) return 'Kepler ya lo marca como facturado';
+  if (/Una factura viva ya apunta.*\(global\)/i.test(n)) return 'Ya lo cubre la factura global del día';
+  if (/Una factura viva ya apunta/i.test(n)) return 'Ya lo cubre otra factura';
+  return n;
+}
+
 /** Lo que no se puede convertir y se revisa en Kepler (la cifra «Para revisar»). */
 export const PARA_REVISAR: readonly ClaseTicketSinFactura[] = [
   'no_cuadra', 'sin_costo', 'parcial', 'sin_renglones', 'no_efectivo', 'pago_sin_confirmar', 'sin_corte', 'sin_cliente', 'sin_cuenta',
@@ -110,11 +131,15 @@ export interface ResumenTickets {
   reciente: ConteoClaseDto;
   escritas: number;
   enCurso: number;
+  /** `[CSU.47]` Los que no se escribieron y siguen sin factura: los que piden algo. */
   noSeEscribieron: number;
+  /** `[CSU.47]` Los que no se escribieron porque otra factura ya los cubría: no piden nada. */
+  cubiertos: number;
 }
 
 export function resumenTickets(d: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'>): ResumenTickets {
   const conv = (e: EstadoConversionTicket) => d.dias.reduce((s, x) => s + (x.conversion[e] ?? 0), 0);
+  const cubiertos = d.dias.reduce((s, x) => s + (x.rechazado_cubierto ?? 0), 0);
   return {
     convertible: sumaConteos([d.por_clase.convertible]),
     diasConvertibles: d.dias.filter((x) => (x.por_clase.convertible?.tickets ?? 0) > 0).length,
@@ -123,7 +148,8 @@ export function resumenTickets(d: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias
     reciente: sumaConteos([d.por_clase.reciente]),
     escritas: conv('escrito'),
     enCurso: EN_CURSO.reduce((s, e) => s + conv(e), 0),
-    noSeEscribieron: conv('rechazado'),
+    noSeEscribieron: conv('rechazado') - cubiertos,
+    cubiertos,
   };
 }
 
@@ -131,13 +157,15 @@ export function resumenTickets(d: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias
 export interface RenglonDia {
   fecha: string;
   convertible: ConteoClaseDto | null;
+  /** `[CSU.47]` El importe que se puede convertir (0 si ninguno), para ordenar la columna. */
+  importe: number;
   /** Lo que no se convierte, con su causa: «657 ya facturados · 2 no cuadran». Vacío = nada. */
   noSe: string;
   /** Lo que va de la conversión: «594 escritas · 1 no se escribió». Vacío = nada en la bitácora. */
   conversion: string;
   /** Hay algo que la pasada todavía tiene que hacer. */
   enCurso: boolean;
-  /** Hubo algo que no se escribió. */
+  /** Hubo algo que no se escribió y sigue sin factura (`[CSU.47]` lo que ya cubrió otra factura no cuenta). */
   conRechazo: boolean;
   clases: Set<ClaseTicketSinFactura>;
   /** `[CSU.46]` De los que se pueden convertir, los de un cliente con nombre. `null` = ninguno. */
@@ -155,22 +183,28 @@ export function renglonDia(d: DiaSinFacturaDto): RenglonDia {
   if (c('escrito')) conv.push(plural(c('escrito'), 'escrita', 'escritas'));
   const curso = EN_CURSO.reduce((s, e) => s + c(e), 0);
   if (curso) conv.push(`${curso.toLocaleString('es-MX')} en cola`);
-  if (c('rechazado')) conv.push(plural(c('rechazado'), 'no se escribió', 'no se escribieron'));
+  const cubiertos = Math.min(d.rechazado_cubierto ?? 0, c('rechazado'));
+  const rechazos = c('rechazado') - cubiertos;
+  if (rechazos) conv.push(plural(rechazos, 'no se escribió', 'no se escribieron'));
+  if (cubiertos) conv.push(`${cubiertos.toLocaleString('es-MX')} ya ${cubiertos === 1 ? 'lo cubrió' : 'los cubrió'} otra factura`);
   return {
     fecha: d.fecha,
     convertible: n('convertible') ? (d.por_clase.convertible as ConteoClaseDto) : null,
-    noSe: noSe.join(' · '), conversion: conv.join(' · '), enCurso: curso > 0, conRechazo: c('rechazado') > 0,
+    importe: d.por_clase.convertible?.importe ?? 0,
+    noSe: noSe.join(' · '), conversion: conv.join(' · '), enCurso: curso > 0, conRechazo: rechazos > 0,
     clases: new Set((Object.keys(d.por_clase) as ClaseTicketSinFactura[]).filter((k) => n(k) > 0)),
     conNombre: d.con_nombre?.tickets ? d.con_nombre : null,
   };
 }
 
 /**
- * El orden de los días: primero los que tienen algo que convertir (lo que se viene a hacer), del más viejo al más nuevo
- * (el rezago más viejo es el de la póliza del mes más viejo); después los demás, también del más viejo al más nuevo.
+ * El orden de los días: primero los que tienen algo que convertir (lo que se viene a hacer), después los demás; dentro, del
+ * más nuevo al más viejo. `[CSU.47]` Antes era del más viejo al más nuevo (anexo §8b: el rezago de tres días viejos de la
+ * 03). Medido el 2026-12-14: el trabajo es el día de ayer, y en Padre Hidalgo el 13-dic (833 tickets) quedaba en el
+ * renglón 43 de 57.
  */
 export function ordenarDias(rs: RenglonDia[]): RenglonDia[] {
-  return [...rs].sort((a, b) => Number(!!b.convertible) - Number(!!a.convertible) || a.fecha.localeCompare(b.fecha));
+  return [...rs].sort((a, b) => Number(!!b.convertible) - Number(!!a.convertible) || b.fecha.localeCompare(a.fecha));
 }
 
 export function cumpleFiltro(r: RenglonDia, f: FiltroDias): boolean {
@@ -315,6 +349,8 @@ export function notaDeLaConversion(
 ): string | null {
   const c = t.conversion;
   if (!c || c.estado === 'escrito') return null;
+  // [CSU.47] Lo que no se escribió, en palabras (la nota de la pasada nombra renglones y estados de una letra).
+  if (c.estado === 'rechazado') return motivoEnPalabras(c.nota);
   if ((c.estado !== 'pendiente' && c.estado !== 'apagado') || c.requiere_confirmar_corte) return c.nota;
   const conf = t.cliente ? d.configuracion_con_nombre ?? null : d.configuracion;
   const quien = c.confirmado_por ? `Confirmó ${c.confirmado_por}. ` : '';
@@ -355,7 +391,7 @@ export function queEsLaCuenta(a: AsientoPolizaDto, soloConNombre: ReadonlySet<st
 export function textoDeConfirmar(d: { fecha: string; nombre: string; mes_contable: string; tabla_poliza: string; mes_pasado: boolean },
   n: number, importe: number, dmy: (f: string) => string): string {
   return `Se ponen en cola ${plural(n, 'ticket', 'tickets')} del ${dmy(d.fecha)} de ${d.nombre}, por ${money(importe)} con impuestos. `
-    + `La Suite escribirá en Kepler una factura no fiscal por ticket, con la fecha del ticket, y su póliza quedará en ${mesLargo(d.mes_contable)} (${d.tabla_poliza})`
+    + `La Suite escribirá en Kepler una factura no fiscal por ticket, con la fecha del ticket, y su póliza quedará en ${mesLargo(d.mes_contable)}`
     + `${d.mes_pasado ? ', un mes que ya pasó: Contabilidad la verá en «Pólizas escritas»' : ''}. Una factura escrita se da de baja en Kepler.`;
 }
 
@@ -493,4 +529,74 @@ export function camposBuscablesDeTicket(t: TicketSinFacturaDto): string[] {
     // dice la tira del día, «a nombre de un cliente», y la búsqueda lo ofrece).
     ...(t.cliente ? ['con nombre', 'a nombre de un cliente', t.cliente.clave, t.cliente.nombre ?? '', t.cliente.rfc ?? ''] : []),
   ];
+}
+
+// ── [CSU.47] Todas las sucursales: dónde está el trabajo ─────────────────────────────────────────────────────────────
+
+/** El valor de «Todas las sucursales» en el selector y en la dirección (`?sucursal=todas`). */
+export const TODAS = 'todas';
+
+/** Una sucursal en la bandeja de todas: lo que se puede convertir, su día más grande y lo que no se escribió. */
+export interface FilaSucursal {
+  codigo: string;
+  nombre: string;
+  estado: 'leyendo' | 'lista' | 'error';
+  convertible: ConteoClaseDto;
+  /** El día con más importe por convertir: el que se abre primero. `null` = ninguno. */
+  diaMayor: { fecha: string; tickets: number; importe: number } | null;
+  /** Los que no se escribieron y siguen sin factura (lo que ya cubrió otra factura no cuenta). */
+  noSeEscribieron: number;
+}
+
+/**
+ * `[CSU.47]` La fila de una sucursal con su respuesta; `null` = no se pudo leer. Medido el 2026-12-14: cinco tiendas tenían
+ * tickets por convertir y nadie las abría, porque la pantalla sólo mostraba una sucursal a la vez.
+ */
+export function filaDeSucursal(base: Pick<FilaSucursal, 'codigo' | 'nombre'>, d: Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'> | null): FilaSucursal {
+  if (!d) return { ...base, estado: 'error', convertible: { tickets: 0, importe: 0 }, diaMayor: null, noSeEscribieron: 0 };
+  const r = resumenTickets(d);
+  let mayor: FilaSucursal['diaMayor'] = null;
+  for (const x of d.dias) {
+    const c = x.por_clase.convertible;
+    if (c?.tickets && (!mayor || c.importe > mayor.importe)) mayor = { fecha: x.fecha, tickets: c.tickets, importe: c.importe };
+  }
+  return { ...base, estado: 'lista', convertible: r.convertible, diaMayor: mayor, noSeEscribieron: r.noSeEscribieron };
+}
+
+/** La que más importe tiene por convertir, primero; empate, por nombre. */
+export function ordenarSucursales(fs: readonly FilaSucursal[]): FilaSucursal[] {
+  return [...fs].sort((a, b) => b.convertible.importe - a.convertible.importe || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/** «8 de 9 sucursales leídas · 1 no se pudo leer · 1,509 tickets por $1,000.00 con impuestos». Nunca un cero mientras se lee. */
+export function textoDeTodas(fs: readonly FilaSucursal[]): string {
+  const leidas = fs.filter((x) => x.estado !== 'leyendo').length;
+  const errores = fs.filter((x) => x.estado === 'error').length;
+  const suma = sumaConteos(fs.filter((x) => x.estado === 'lista').map((x) => x.convertible));
+  const partes: string[] = [];
+  if (leidas < fs.length) partes.push(`${leidas.toLocaleString('es-MX')} de ${plural(fs.length, 'sucursal leída', 'sucursales leídas')}`);
+  if (errores) partes.push(plural(errores, 'no se pudo leer', 'no se pudieron leer'));
+  if (suma.tickets) partes.push(`${plural(suma.tickets, 'ticket', 'tickets')} por ${money(suma.importe)} con impuestos`);
+  else if (leidas === fs.length && !errores) partes.push('nada por convertir');
+  return partes.join(' · ');
+}
+
+/** `[CSU.47]` Lo que se puede buscar de un ticket ya facturado: su documento, su folio, su factura, su importe y su cliente. */
+export function camposBuscablesYa(x: DiaTicketsSinFacturaDto['ya_convertidos'][number]): string[] {
+  return [
+    x.documento, x.folio, String(Number(x.folio)), `${x.caja}-${Number(x.folio)}`, money(x.total), String(x.total),
+    x.conversion.folio ? `UD1201-${x.conversion.folio}` : '', x.cliente?.nombre ?? '', x.cliente?.clave ?? '',
+  ];
+}
+
+/**
+ * `[CSU.47]` Lo que pasó con un ticket ya facturado. Un «no se escribió» de esta lista ya no pide nada (Kepler ya no lo
+ * ve sin factura): va en gris. Dice «Lo cubrió otra factura» sólo si su motivo lo dice; si no (un ticket cancelado en
+ * Kepler también sale de la lista), dice sólo que ya no está sin factura.
+ */
+export function estadoDeYaFacturado(c: Pick<NonNullable<TicketSinFacturaDto['conversion']>, 'estado' | 'nota'>): { label: string; sev: Severidad; motivo: string | null } {
+  if (c.estado !== 'rechazado') return { ...ESTADO[c.estado], motivo: null };
+  const motivo = motivoEnPalabras(c.nota);
+  const cubierto = !!motivo && /^(Kepler ya|Ya lo cubre)/.test(motivo);
+  return { ...(cubierto ? ESTADO_CUBIERTO : { label: 'Ya no está sin factura', sev: 'secondary' as const }), motivo };
 }

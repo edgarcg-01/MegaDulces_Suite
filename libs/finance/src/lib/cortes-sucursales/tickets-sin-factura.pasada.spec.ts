@@ -1,7 +1,7 @@
 import { CATALOGO_UD12_MEDIDO } from './factura-no-fiscal.armador';
 import { armarTicketsSinFactura, type TicketSinFacturaCrudo } from './tickets-sin-factura';
 import {
-  MAX_EN_DUDA, MAX_INTENTOS, MINUTOS_ESCRIBIENDO, camposDelResultado, candidatosDeLaPasada, configuracionDe, deMesPasado, diasConConversion,
+  MAX_EN_DUDA, MAX_INTENTOS, MINUTOS_ESCRIBIENDO, camposDelResultado, candidatosDeLaPasada, configuracionDe, conRechazosCubiertos, deMesPasado, diasConConversion,
   disponiblesHoy, evaluarSeleccion, llaveFila, MAX_TICKETS_ELEGIDOS, planDeConfirmacion, retomable, simularTicket, sucursalPorDefecto,
   sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia,
 } from './tickets-sin-factura.pasada';
@@ -308,5 +308,31 @@ describe('[CSU.43] los tickets marcados: la regla de «Validar» y de «Converti
       expect(ticketsElegidos(n(MAX_TICKETS_ELEGIDOS)).ok).toBe(true);
       expect(ticketsElegidos(n(MAX_TICKETS_ELEGIDOS + 1))).toEqual({ ok: false, motivo: expect.stringMatching(/hasta 2,000 tickets por vez; llegaron 2,001/) });
     });
+  });
+});
+
+describe('[CSU.47] de los que no se escribieron, cuáles ya cubre otra factura', () => {
+  // El caso medido el 2026-12-14: 180 tickets de Padre Hidalgo del 11-dic quedaron «rechazado» porque la factura global del
+  // día ya los cubría; ya no están entre los sin factura y no piden nada. Uno que sigue sin factura sí pide algo.
+  const dia = { fecha: '2026-12-11', por_clase: {}, conversion: { rechazado: 3 } };
+  const t = (folio: string, clase: string) => ({ sucursal: '03', caja: 1, folio, clase }) as never;
+  const filas = [
+    fila({ id: 'a', ticket_folio: '0000001', ticket_date: '2026-12-11', status: 'rechazado' }),
+    fila({ id: 'b', ticket_folio: '0000002', ticket_date: '2026-12-11', status: 'rechazado' }),
+    fila({ id: 'c', ticket_folio: '0000003', ticket_date: '2026-12-11', status: 'rechazado' }),
+    fila({ id: 'd', ticket_folio: '0000004', ticket_date: '2026-12-11', status: 'escrito' }),
+  ];
+
+  it('ausente de los tickets o ya facturado cuenta como cubierto; el que sigue convertible, no', () => {
+    const [d] = conRechazosCubiertos([dia], filas, [t('0000002', 'ya_facturado'), t('0000003', 'convertible')]);
+    expect(d.rechazado_cubierto).toBe(2);
+  });
+  it('un día sin rechazos cubiertos queda igual, sin el campo', () => {
+    const [d] = conRechazosCubiertos([dia], filas, [t('0000001', 'convertible'), t('0000002', 'convertible'), t('0000003', 'sin_ficha')]);
+    expect(d).toEqual(dia);
+  });
+  it('un «escrito» que ya no está entre los tickets no cuenta: sólo los rechazados', () => {
+    const [d] = conRechazosCubiertos([{ ...dia, conversion: { escrito: 1 } }], [filas[3]], []);
+    expect(d.rechazado_cubierto).toBeUndefined();
   });
 });
