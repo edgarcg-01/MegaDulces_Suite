@@ -5559,3 +5559,44 @@ escribe. En prod hay 25 matvistas con `now()` en su definición.
 y lee `materializedAt()` de `platform-core`. Una matvista nueva **no** lleva `now()` por fila. Quitársela a una
 que existe exige redefinirla (DROP + CREATE … WITH DATA, sus índices y sus GRANT): fuera de horario y
 **después** de desplegar el código que escribe el sello, o su edad queda sin medir hasta el siguiente refresco.
+
+## 105. ⛔⛔ Un build acotado a `nx affected` DEJA DE MIRAR un proyecto que ya no compila, y los commits siguientes SELLAN en verde sobre él
+
+`Build & typecheck (affected)` construye **sólo los proyectos que el commit vuelve afectados**. Si un
+commit rompe `apps/view` y los siguientes no tocan nada de lo que `view` depende, el job no lo
+construye y sale en **verde** — y `sellar` mueve `ci-green` y `prod-release` sobre un proyecto que no
+compila. El verde no dice «compila»: dice «no se miró».
+
+**Medido el 2026-12-14 en `main`:**
+
+| commit | `view:build` corrió | Build & typecheck | selló |
+|---|---|---|---|
+| `269467de4` | sí | **rojo** (3 × `TS2339`) | no |
+| `d86e2b530` | **no** | verde | **sí** |
+| `9b5ca53d1` | **no** | verde | **sí** |
+| `63552e6e0` | **no** | verde | **sí** |
+| `a7d36f42c` | sí (tocó `libs/contracts`) | **rojo**, los mismos 3 | no |
+
+Los tres errores eran de plantilla, en `apps/view/src/app/modules/comercial/pages/comercial-customers.component.ts`:
+`r.activas.valor`, `r.credito_asignado.valor` y `r.credito_asignado.de`, contra `activas: number` en
+`libs/contracts/src/http/customer-summary.contract.ts`. Estuvieron en `main` **todo ese tramo**, y
+`ci-green` quedó apuntando a `63552e6e0`, sellado sobre un `view` roto.
+
+**Cómo no comerse el verde falso:**
+
+```bash
+# ¿el run construyó DE VERDAD el proyecto, o lo salteó por no estar afectado?
+gh run view <run-id> --log | sed 's/\x1b\[[0-9;]*m//g' | grep -c "nx run view:build"
+# 0 = NO se midió. El verde de ese job no absuelve a `view`.
+```
+
+⭐ **Y al revés: si el build se pone rojo con TU commit, medí antes de arreglar nada ajeno.** Compará
+el archivo culpable entre tu padre y tu commit; si es idéntico, el defecto es anterior y lo tuyo sólo
+volvió a encender la luz:
+
+```bash
+git rev-parse "<padre>:<archivo>"   # si los dos sha coinciden,
+git rev-parse "<tu-commit>:<archivo>"  # vos no lo tocaste
+```
+
+⛔ El rojo de uno **traba el sello de todos**: mientras `view` no compile, ningún frente suelta a prod.

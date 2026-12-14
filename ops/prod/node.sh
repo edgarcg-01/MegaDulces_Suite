@@ -31,28 +31,30 @@
 # ⚠️ Corre como root dentro del contenedor y escribe con ese owner en el volumen montado. Para
 #    lectura y para los scripts de `database/scripts/` alcanza; si algo tiene que escribir en el
 #    repo, revisar el owner despues.
+#
+# ── `[OPS.DOCK.4]` Ya no usa Docker (2026-12-12) ───────────────────────────────────────────
+# Corria `docker run` sobre `trade-prod-worker:latest`, la imagen que Docker guardaba de cada
+# despliegue. Desde `[OPS.DOCK.2]` el despliegue copia las imagenes con `crane` y esa etiqueta se
+# quedo en la del 11-dic: node.sh corria el codigo de hoy con las dependencias de ese dia. Ahora
+# corre en un pod de un solo uso con la imagen que el deployment `worker` sirve EN ESTE MOMENTO,
+# que es la paridad que este guion prometia. (Medido ese dia: la app ya corre node v22.24.0, no
+# la v20 que dice arriba.) `NODE_IMAGEN` sigue sirviendo para pedir otra imagen.
 # ═══════════════════════════════════════════════════════════════════════════════════════════
 set -eu
 
 REPO="${AUTO_DEPLOY_REPO:-$HOME/auto-deploy/repo}"
-IMAGEN="${NODE_IMAGEN:-trade-prod-worker:latest}"
+IMAGEN="${NODE_IMAGEN:-@worker}"
 
 if [ ! -d "$REPO" ]; then
   echo "⛔ no existe $REPO — ¿corrio alguna vez auto-deploy.sh?" >&2
   exit 1
 fi
 
-if ! docker image inspect "$IMAGEN" >/dev/null 2>&1; then
-  echo "⛔ falta la imagen $IMAGEN en este host." >&2
-  echo "   Es la de la app: aparece con el primer despliegue. docker images | grep trade-prod" >&2
-  exit 1
-fi
-
-# `--network host` para que los scripts que hablan con la base la alcancen igual que el host.
+# `--red-host` para que los scripts que hablan con la base la alcancen igual que el host.
 # `--entrypoint node` saltea el CMD de la imagen (que arrancaria el worker).
-# Sin `-it`: esto se usa tambien desde cron y desde auto-deploy, donde no hay TTY.
-exec docker run --rm \
-  --network host \
+# Sin `-i`: con la entrada pegada, lo que un script imprime antes de que kubectl se pegue se
+# pierde (medido). Un script que necesite su entrada se corre con `correr-pod.sh -i` directo.
+exec sh "$HOME/ops/prod/correr-pod.sh" --red-host \
   -v "$REPO":/repo \
   -w /repo \
   --entrypoint node \

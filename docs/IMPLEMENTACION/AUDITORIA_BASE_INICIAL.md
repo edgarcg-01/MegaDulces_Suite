@@ -1548,7 +1548,7 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 
 ## Addendum — `AUD-UI.11`: ningún botón de `/comercial/customers` consulta su permiso, y la pantalla reparte cuatro llaves (2026-12-12)
 
-**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+**Estado: ✅ CERRADO el 2026-12-12 por `[ALC.7.24]`.** El «NO MEDIDO» quedó medido en prod, por las tres vías y sin `superadmin`: **82** personas entran a la pantalla, **28** de ellas no pueden usar ninguno de los cinco botones de fila —en una página de 25 son **125 botones que devuelven 403**— y **76 de 82** no pueden dar de baja ni corregir. Apareció además un caso que esta ficha no tenía: la **fila entera** era un botón (`role="button"`, `tabindex="0"`) hacia el 360°, que vive tras su propia llave, y **66 de las 82** no la tienen. Cada botón va ahora bajo la llave de su acto, la fila sólo es clicable con la llave del 360°, y cuando no queda ninguna acción la celda dice «Sólo lectura» en vez de quedarse vacía. 7 pruebas con negativa verificada: anular el `@if` de `CORREGIR` tumba 2 de las 7.
 
 - **Qué pasa:** el controlador protege sus actos con **cuatro llaves distintas** —
   `COMMERCIAL_CUSTOMERS_VER`, `_BAJA`, `_CORREGIR` y `_GESTIONAR`— y el componente pinta los cinco
@@ -1561,7 +1561,10 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   personas reales caen en ese caso.
 - **La pieza ya existe en esta misma pantalla:** `page-tabs.component.ts` filtra sus pestañas con
   `auth.user()?.permissions?.[p] === true`, y `CUSTOMERS_TABS` declara el permiso de cada una.
-- **Arreglo, sin hacer:** cada botón de fila se gatea con su llave. Ley 8.
+- **Arreglo, hecho:** cada botón va bajo la llave de su acto y la fila sólo es clicable con la del
+  360°. Ley 8. ⭐ Y la primera prueba que MONTA el componente encontró tres defectos que `AUD-UI.10`
+  había dejado en `main` el día anterior, entre ellos el monto de crédito pasado al pipe de moneda
+  como objeto: no se pintaba.
 
 ## Addendum — `AUD-UI.12`: las 458 claves que no coinciden entre sucursales no se pueden encontrar en `/comercial/customers` (2026-12-12)
 

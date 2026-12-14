@@ -63,6 +63,8 @@ import { AndenCartelComponent, type CartelUbicacion, type FormatoCartel } from '
 import { ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
 import { UbicacionesEtiquetasNivelComponent } from '../components/ubicaciones-etiquetas-nivel.component';
 import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-tipo-inventario.component';
+import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.component';
+import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
@@ -295,7 +297,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -385,6 +387,8 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
           } @else if (enRevision()) {
+            <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
+              (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
             <app-ubicaciones-revision-mapa [warehouseId]="d.warehouse.id" [puedeRevisar]="puedeRevisar()" [puedeDarDeBaja]="puedeGestionar()"
               (cerrar)="verRevision(false)" (imprimir)="imprimirDesdeRevision()" (cambioElMapa)="reload()" />
           } @else if (enCarretas()) {
@@ -819,6 +823,18 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                     </div>
 
                     <div class="ub-acts ub-acts-start">
+                      @if (puedeGestionar() && s.celda.estado !== 'baja') {
+                        <!--
+                          [UB.VN.9] La baja del RACK va donde se ve el error: con el rack abierto en el
+                          mapa. Es la unica destructiva del renglon y va en rojo, separada de las dos de
+                          navegacion (ver en Asignacion, imprimir). Hasta hoy esto solo existia dentro de
+                          una revision de piso, que en prod nunca se abrio: las bajas se hacian por SQL.
+                        -->
+                        <button pButton type="button" class="p-button-sm p-button-text" severity="danger"
+                          (click)="pedirBajaRack(s.pasillo, s.celda)" [attr.aria-label]="'Dar de baja el rack ' + zona() + s.pasillo + dos(s.celda.rack)">
+                          <span class="p-button-icon pi pi-ban" aria-hidden="true"></span><span class="p-button-label">Dar de baja el rack</span>
+                        </button>
+                      }
                       <!-- [UB.RF.17] Q.4: el número del mapa lleva a donde se arregla — y desde
                            [UB.RF.30] el filtro por rack está en el repo, así que ya se puede prometer. -->
                       <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verAsignacion()"><span class="p-button-icon pi pi-sitemap" aria-hidden="true"></span><span class="p-button-label">Asignar productos</span></button>
@@ -1161,6 +1177,23 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly sel = signal<{ pasillo: string; celda: Celda } | null>(null);
   /** `[UB.RF.30]` Los productos del rack seleccionado: se piden al seleccionarlo, no al cargar el mapa. */
   readonly prodRack = signal<ProductLocationsList | null>(null);
+
+  /** `[UB.VN.9]` Qué se está por dar de baja, y con qué contarlo antes de confirmar. */
+  readonly bajaAlcance = signal<Alcance | null>(null);
+  readonly bajaUbis = signal<readonly UbicacionDelAlcance[]>([]);
+
+
+  /**
+   * `[UB.VN.9]` Pide dar de baja un rack entero. La cuenta sale de los niveles que el mapa YA
+   * tiene —su estado y sus productos asignados—, así que el diálogo abre con la cifra puesta.
+   */
+  pedirBajaRack(pasillo: string, celda: Celda): void {
+    const rack = `${this.zona()}${pasillo}${this.dos(celda.rack)}`;
+    this.bajaUbis.set(celda.niveles.map((n): UbicacionDelAlcance => ({
+      code: n.code, estado: n.estado, productos: Number(n.productos_asignados ?? 0),
+    })));
+    this.bajaAlcance.set({ tipo: 'rack', rack });
+  }
   readonly cargandoProd = signal(false);
   readonly errProd = signal<string | null>(null);
   /**

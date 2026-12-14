@@ -4,7 +4,7 @@ import { depositoDeTarjeta, esSuDeposito, llaveDeTerminal, type RenglonDescarga 
 import { acreedoresDeLasCuentas, terminalesDeLaVentana } from '../comisiones-kepler/comisiones-kepler.query';
 import { versionVigente, type IngresoVersion } from '../../budget/income-forecast.sql';
 import {
-  depositosYaCobrados, diceTarjeta, referenciaDeCorte, sumaQueLoCobra, TOLERANCIA_CANDADO, vecinosDelDeposito, VENTANA_DIAS,
+  depositosYaCobrados, diaDeDeposito, diceTarjeta, referenciaDeCorte, sumaQueLoCobra, TOLERANCIA_CANDADO, vecinosDelDeposito, VENTANA_DIAS,
   type CalendarioBancario, type CorteKepler, type DepositoTerminal, type EntradaDepositosTerminal, type TurnoArqueo,
 } from './detector';
 
@@ -275,7 +275,9 @@ export function entradaDelDetector(
     cortes,
     cobrados: depositosYaCobrados(h.depositos, deLaTienda, undefined, { sucursalDe: sucursalDelDeposito(h) }),
     descargaHasta: h.descargaHasta,
-    calendario: h.calendario && conCalendario.size ? { bancario: h.calendario, sucursales: conCalendario } : null,
+    calendario: h.calendario && conCalendario.size
+      ? { bancario: h.calendario, sucursales: conCalendario, diasConDeposito: new Set(h.depositos.map((x) => diaDeDeposito(x.cuenta, x.terminal, x.fecha))) }
+      : null,
   };
 }
 

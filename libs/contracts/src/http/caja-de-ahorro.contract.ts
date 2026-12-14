@@ -175,3 +175,85 @@ export function estadoDelReversoEnPalabras(e: EstadoDelReversoHttp): string {
     default: return 'Registrada';
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[CAH.1.1]` El ahorrador: lo que el recibo descontó, por persona.
+//
+// ⛔⛔ NINGÚN campo de acá se llama «saldo», y es a propósito. Medido en prod el 2026-12-12:
+//  · El recibo sólo ve ENTRAR. `056` y `057` son los dos deducciones (`detail_kind` 004); no
+//    existe un concepto de devolución, así que a quien ya retiró su ahorro el recibo lo sigue
+//    contando como si lo tuviera. La suma es lo DESCONTADO en nueve años, no lo que tiene.
+//  · La entrega la hace el fondo, que es externo a Mega Dulces, y ningún libro nuestro la
+//    atestigua. Por eso `entregadoConocido` es `false` y no hay un campo que lo niegue.
+//  · `057` es el ABONO semanal al préstamo, nunca el adeudo. El otorgamiento no está en el
+//    recibo (0 renglones) y la cuenta contable global lleva 3,095 movimientos con 20
+//    referencias distintas, así que tampoco se puede repartir por persona. Sumar `057` dice
+//    cuánto PAGÓ alguien, jamás cuánto debe — y por eso acá no hay ningún campo de deuda.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Dónde está una persona respecto de su ahorro, derivado de cuándo fue su último descuento. */
+export type EstadoDeAhorradorHttp = 'ahorrando' | 'pausado' | 'inactivo';
+
+/** Una persona en la lista. Trae sólo lo que el agregado puede sostener; el resto, en su detalle. */
+export interface AhorradorEnPadronHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  readonly estado: EstadoDeAhorradorHttp;
+  /** Días entre su último descuento de ahorro y el corte del repositorio. */
+  readonly diasSinDescuento: number;
+  /** Centavos. ⛔ Lo DESCONTADO por el recibo, sin impuestos; no es lo que la persona tiene. */
+  readonly descontado: string;
+  /** Centavos. Lo que abonó a su préstamo. ⛔ No es lo que debe. */
+  readonly abonadoAlPrestamo: string;
+  /** Semanas distintas con descuento de ahorro. Una semana recargada cuenta UNA vez. */
+  readonly semanas: number;
+  readonly desde: string | null;
+  readonly hasta: string | null;
+  /** Centavos del descuento más reciente. `null` si nunca tuvo uno. */
+  readonly cuotaVigente: string | null;
+  /** Cuántos importes distintos usó. 1 = cuota fija; más = la cambió. */
+  readonly cuotasDistintas: number;
+}
+
+/** La lista entera, con hasta dónde llegó el dato que la sostiene. */
+export interface PadronDeAhorradoresHttp {
+  readonly ahorradores: readonly AhorradorEnPadronHttp[];
+  /** El día de pago más reciente del repositorio vigente: el corte contra el que se midió el estado. */
+  readonly corte: string | null;
+  /** Cuándo llegó ese dato a la Suite. ⛔ Si está viejo, TODA la lista está vieja. */
+  readonly datoRecibidoEl: string | null;
+  /** ⛔ Siempre `false`: nadie registra las entregas del fondo (ver el aviso de arriba). */
+  readonly entregadoConocido: false;
+}
+
+/** Un movimiento del recibo, para que cada cifra se pueda recorrer hasta su documento (ley 12). */
+export interface MovimientoDeAhorradorHttp {
+  readonly semana: string;
+  readonly paidOn: string;
+  readonly concepto: '056' | '057';
+  /** Centavos, sin impuestos. */
+  readonly centavos: string;
+  readonly documento: string;
+}
+
+/** Una persona, con sus movimientos. */
+export interface AhorradorHttp extends AhorradorEnPadronHttp {
+  /** Desde cuándo repite el mismo importe sin cambiarlo. */
+  readonly cuotaDesde: string | null;
+  readonly corte: string | null;
+  readonly datoRecibidoEl: string | null;
+  readonly entregadoConocido: false;
+  /** Del más nuevo al más viejo. */
+  readonly movimientos: readonly MovimientoDeAhorradorHttp[];
+  /** Renglones que no se pudieron leer: se declaran, no se descartan en silencio. */
+  readonly renglonesIlegibles: number;
+}
+
+/** El estado del ahorrador, en palabras de quien lo opera. ⛔ Sin códigos internos (ley 18). */
+export function estadoDeAhorradorEnPalabras(e: EstadoDeAhorradorHttp): string {
+  switch (e) {
+    case 'ahorrando': return 'Ahorrando';
+    case 'pausado': return 'Sin descuento reciente';
+    default: return 'Dejó de ahorrar';
+  }
+}

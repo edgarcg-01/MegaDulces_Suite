@@ -91,6 +91,18 @@ function diasEntre(desde: string, hasta: string): number {
 }
 
 /**
+ * El umbral vive aqui y SOLO aqui. Dos caminos lo usan: el que recorre renglon por renglon
+ * (una persona) y el que recibe la ultima fecha ya agregada por SQL (el padron entero, que en
+ * prod son 61,307 renglones y 15.2 MB si se traen crudos). Si el umbral se escribiera dos veces,
+ * el padron y el detalle de la misma persona podrian decir estados distintos el mismo dia.
+ */
+export function estadoPorDiasSinDescuento(dias: number): EstadoDeAhorrador {
+  if (dias <= DIAS_PARA_SEGUIR_AHORRANDO) return 'ahorrando';
+  if (dias <= DIAS_PARA_PAUSADO) return 'pausado';
+  return 'inactivo';
+}
+
+/**
  * El estado de UNA persona.
  *
  * `corte` es la última semana del repositorio (`ultimaSemanaDelRepositorio`), no la fecha de hoy.
@@ -141,10 +153,7 @@ export function derivarEstadoDeAhorrador(
   }
 
   const diasSinDescuento = hasta ? diasEntre(hasta, corte) : Number.MAX_SAFE_INTEGER;
-  const estado: EstadoDeAhorrador =
-    diasSinDescuento <= DIAS_PARA_SEGUIR_AHORRANDO ? 'ahorrando'
-    : diasSinDescuento <= DIAS_PARA_PAUSADO ? 'pausado'
-    : 'inactivo';
+  const estado = estadoPorDiasSinDescuento(diasSinDescuento);
 
   return {
     employeeCode,
