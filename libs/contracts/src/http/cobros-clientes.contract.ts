@@ -50,8 +50,10 @@ export interface CobroClienteDto {
   por: 'codigo' | 'rfc' | null;
   sucursal: string | null;
   cliente: string | null;
+  /** El nombre del cliente en la ficha de Kepler de SU sucursal (`kdud.c3`); null = la ficha no lo tiene. */
+  cliente_nombre: string | null;
   /** En `a_mano`, las cuentas candidatas que sí se reconocieron: la persona no empieza de cero. */
-  cuentas: Array<{ sucursal: string; cliente: string }>;
+  cuentas: Array<{ sucursal: string; cliente: string; nombre: string | null }>;
   /** La factura que cuadra exacta (sólo en `lista`). */
   factura: { folio: string; fecha: string; saldo: number } | null;
   /** `01` efectivo · `03` transferencia (sólo en `lista`). */

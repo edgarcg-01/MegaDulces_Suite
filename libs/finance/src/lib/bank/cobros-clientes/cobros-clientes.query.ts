@@ -53,8 +53,13 @@ export async function leerHechosCobrosClientes(trx: Knex.Transaction, tenantId: 
   }));
 
   const clientes: ClienteDeSucursal[] = (await trx.raw(
-    `SELECT DISTINCT sucursal, btrim(c2) AS codigo, nullif(btrim(c10), '') AS rfc
-       FROM kepler_ods.kdud WHERE btrim(c2) <> ''`,
+    // Las mismas filas que antes (una por sucursal, código y RFC): el nombre se toma de una de ellas, sin multiplicar
+    // cuentas, porque la propuesta cuenta cuentas con estas filas. `btrim` no quita `\r` (las fichas lo traen).
+    `SELECT DISTINCT ON (sucursal, btrim(c2), nullif(btrim(c10), ''))
+            sucursal, btrim(c2) AS codigo, nullif(btrim(c10), '') AS rfc,
+            nullif(btrim(regexp_replace(coalesce(c3, ''), '[\\r\\n\\t]+', ' ', 'g')), '') AS nombre
+       FROM kepler_ods.kdud WHERE btrim(c2) <> ''
+      ORDER BY sucursal, btrim(c2), nullif(btrim(c10), ''), (nullif(btrim(c3), '') IS NULL)`,
   )).rows;
 
   const facturas: FacturaDeCartera[] = (await trx.raw(

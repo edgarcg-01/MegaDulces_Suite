@@ -1843,6 +1843,21 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  bancos_cobros_clientes: {
+    title: 'Cobros de clientes',
+    intro: 'Cada depósito de un cliente de crédito que el banco permite reconocer: por su clave en la referencia (MD, la sucursal y la clave, como MD06C1001) o por el RFC de quien transfiere. La Suite propone el cobro sólo si una factura de ese cliente debía exactamente ese importe el día del depósito. Por ahora sólo lo muestra: quien registra sigue siendo Crédito y Cobranza en Kepler, y aquí se compara lo que haría la Suite con lo que se tecleó.',
+    groups: [
+      {
+        heading: 'Cómo leerla',
+        entries: [
+          { term: 'Se registrarían solos', def: 'Depósitos con un solo cliente reconocido, una sola factura que debía ese importe exacto y forma de pago clara (efectivo o transferencia).' },
+          { term: 'Kepler dice otra cosa', def: 'La persona registró ese importe en Kepler, hasta 5 días antes o después, pero a otra factura o a otro cliente. Uno de los dos está mal: se revisa antes de que la Suite registre sola.' },
+          { term: 'Nadie lo ha registrado', def: 'Todavía no hay un cobro en Kepler por ese depósito. Es lo que la Suite registraría primero cuando se encienda.' },
+          { term: 'A mano', def: 'Depósitos que traen una clave o un RFC, pero no alcanza para registrarlos solos: se dice por qué y qué cliente se leyó. Los que no traen ni clave ni RFC no se muestran.' },
+        ],
+      },
+    ],
+  },
   bancos_efectivo_tienda: {
     title: 'Efectivo de las tiendas',
     intro: 'Cada tienda deposita el efectivo de su venta con una referencia de seis dígitos: su clave, el mes y el día de la venta, sin espacios. La venta del 11 de diciembre de la tienda 06 se deposita con 061211, aunque se deposite el 12. Con esa referencia la Suite sabe de qué tienda y de qué día es cada depósito.',

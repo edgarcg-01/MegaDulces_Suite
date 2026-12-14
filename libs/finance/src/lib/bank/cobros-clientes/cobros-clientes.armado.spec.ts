@@ -45,6 +45,18 @@ describe('armarCobrosClientes', () => {
     expect(r.renglones.find((x) => x.renglon_banco === 'L1')).toMatchObject({ testigo: 'sin_cobro', cobro_kepler: null });
   });
 
+  it('[CAU.1.4] cada cuenta lleva el nombre de la ficha de SU sucursal; sin nombre, null (nunca el código)', () => {
+    const r = armarCobrosClientes(hechos({
+      clientes: [{ sucursal: '06', codigo: 'C1001', nombre: 'ABARROTES LUPITA' }, { sucursal: '08', codigo: 'C1001', nombre: 'OTRA PERSONA' }],
+    }), '2026-12-08', '2026-12-08');
+    const l1 = r.renglones.find((x) => x.renglon_banco === 'L1');
+    expect(l1?.cliente_nombre).toBe('ABARROTES LUPITA');
+    expect(l1?.cuentas).toEqual([{ sucursal: '06', cliente: 'C1001', nombre: 'ABARROTES LUPITA' }]);
+    expect(r.renglones.find((x) => x.renglon_banco === 'L3')?.cliente_nombre).toBe('ABARROTES LUPITA');
+    const sinNombre = armarCobrosClientes(hechos(), '2026-12-08', '2026-12-08');
+    expect(sinNombre.renglones.find((x) => x.renglon_banco === 'L1')?.cliente_nombre).toBeNull();
+  });
+
   it('una factura emitida después del depósito no se le propone', () => {
     const r = armarCobrosClientes(hechos({
       facturas: [{ sucursal: '06', cliente: 'C1001', folio: '0000999', doc_code: 'U-A-1', importe: 1500, saldo: 1500, fecha: '2026-12-10', vencimiento: null, aplicaciones: [] }],

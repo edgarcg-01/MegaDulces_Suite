@@ -17,6 +17,9 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
     const lista = porCuenta.get(k);
     if (lista) lista.push(f); else porCuenta.set(k, [f]);
   }
+  const nombres = new Map<string, string>();
+  for (const c of hechos.clientes) if (c.nombre && !nombres.has(`${c.sucursal}|${c.codigo}`)) nombres.set(`${c.sucursal}|${c.codigo}`, c.nombre);
+  const nombreDe = (sucursal: string, cliente: string): string | null => nombres.get(`${sucursal}|${cliente}`) ?? null;
   const usados = new Set<string>();
   const testigo: Record<TestigoKeplerDto, number> = { coincide: 0, otra_factura: 0, otro_cliente: 0, sin_cobro: 0 };
   const aMano: Partial<Record<MotivoCobroAManoDto, number>> = {};
@@ -36,7 +39,9 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
       const una = p.cuentas.length === 1 ? p.cuentas[0] : null;
       renglones.push({
         renglon_banco: d.line_key, fecha_banco: d.fecha, importe: p.importe, evidencia: p.evidencia, estado: 'a_mano',
-        motivo: p.motivo, por: p.por, sucursal: una?.sucursal ?? null, cliente: una?.cliente ?? null, cuentas: p.cuentas,
+        motivo: p.motivo, por: p.por, sucursal: una?.sucursal ?? null, cliente: una?.cliente ?? null,
+        cliente_nombre: una ? nombreDe(una.sucursal, una.cliente) : null,
+        cuentas: p.cuentas.map((c) => ({ ...c, nombre: nombreDe(c.sucursal, c.cliente) })),
         factura: null, forma_pago: null, testigo: null, cobro_kepler: null,
       });
       continue;
@@ -47,7 +52,8 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
     testigo[t.testigo]++;
     renglones.push({
       renglon_banco: d.line_key, fecha_banco: d.fecha, importe: p.importe, evidencia: p.evidencia, estado: 'lista',
-      motivo: null, por: p.por, sucursal: p.sucursal, cliente: p.cliente, cuentas: [{ sucursal: p.sucursal, cliente: p.cliente }],
+      motivo: null, por: p.por, sucursal: p.sucursal, cliente: p.cliente, cliente_nombre: nombreDe(p.sucursal, p.cliente),
+      cuentas: [{ sucursal: p.sucursal, cliente: p.cliente, nombre: nombreDe(p.sucursal, p.cliente) }],
       factura: { folio: p.factura.folio, fecha: p.factura.fecha ?? '', saldo: p.factura.saldo }, forma_pago: p.forma_pago,
       testigo: t.testigo, cobro_kepler: t.cobro ? { ...t.cobro, facturas: [...t.cobro.facturas] } : null,
     });
