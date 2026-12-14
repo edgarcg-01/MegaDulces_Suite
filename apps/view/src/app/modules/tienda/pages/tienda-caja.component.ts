@@ -220,14 +220,16 @@ function horaMx(): number {
           <div class="cj-box cj-box-act">
             <span class="cj-lbl">{{ c.tipo === 'apertura' ? 'Abrir turno · cuenta el fondo que recibes' : 'Retiro de efectivo · conteo ciego' }}</span>
             <div class="cj-sub">{{ c.tipo === 'apertura' ? 'Cuenta por pieza; la caja suma. Sin turno abierto no se vende.' : 'La caja no dice cuánto hay en la gaveta: lo cuentas tú y lo cuenta quien lo recibe.' }}</div>
-            @for (d of denominaciones(c.tipo); track d[1]; let i = $index) {
+            <div class="cj-dens">
+            @for (d of denomsMx; track d.key; let i = $index) {
               <div class="cj-fila cj-den" [class.cj-den-on]="i === c.i && !c.pin">
-                <span>{{ d[1] }}</span>
-                <span class="num">{{ c.vals[i] === undefined ? '—' : (d[0] ? c.vals[i] + ' = ' + dinero(c.vals[i] * d[0]) : dinero(c.vals[i])) }}</span>
+                <span>{{ d.label }} <span class="cj-sub">{{ d.familia }}</span></span>
+                <span class="num">{{ c.vals[i] === undefined ? '—' : c.vals[i] + ' = ' + dinero(c.vals[i] * d.valor) }}</span>
               </div>
             }
+            </div>
             <div class="cj-fila"><b>{{ c.tipo === 'apertura' ? 'Fondo contado' : 'Retiras' }}</b><span class="cj-grande">{{ dinero(sumaConteo()) }}</span></div>
-            @if (c.i >= denominaciones(c.tipo).length) {
+            @if (c.i >= denomsMx.length) {
               <div class="cj-h3">{{ c.tipo === 'apertura' ? 'Enter abre el turno con este fondo.' : 'Quien recibe teclea su PIN arriba y Enter.' }}</div>
             }
           </div>
@@ -481,12 +483,12 @@ export class TiendaCajaComponent implements OnDestroy {
     return this.gaveta() >= this.maximoGaveta ? 'maximo' : this.gaveta() >= this.avisoGaveta ? 'aviso' : 'ok';
   });
   /** El PIN (de supervisor o de quien recibe un retiro) no se ve al teclearlo. */
-  readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denominaciones(c.tipo).length); });
+  readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denomsMx.length); });
+  /** Lo que la pantalla suma mientras cuentas; lo que se guarda lo vuelve a calcular el acto con el catálogo. */
   readonly sumaConteo = computed(() => {
     const c = this.conteo();
     if (!c) return 0;
-    const den = this.denominaciones(c.tipo);
-    return r2(c.vals.reduce((a, n, i) => a + (den[i][0] ? n * den[i][0] : n), 0));
+    return r2(c.vals.reduce((a, n, i) => a + n * this.denomsMx[i].valor, 0));
   });
   readonly dinero = pesos;
 
@@ -562,7 +564,7 @@ export class TiendaCajaComponent implements OnDestroy {
     const q = this.arq();
     if (q) return q.paso === 'tipo' ? 'Elegir' : q.paso === 'listo' ? 'Listo' : q.paso === 'confirmar' ? 'Confirmar' : 'Piezas';
     const c = this.conteo();
-    if (c) return c.i >= this.denominaciones(c.tipo).length ? (c.tipo === 'retiro' ? 'PIN' : 'Confirmar') : 'Piezas';
+    if (c) return c.i >= this.denomsMx.length ? (c.tipo === 'retiro' ? 'PIN' : 'Confirmar') : 'Piezas';
     const a = this.auth();
     if (a) return a.motivo ? 'PIN' : 'Motivo';
     if (this.verificando()) return 'Verificar';
@@ -574,7 +576,7 @@ export class TiendaCajaComponent implements OnDestroy {
     const q = this.arq();
     if (q) return q.paso === 'tipo' ? '1 retiro · 2 corte · 3 relevo' : q.paso === 'conteo' && q.i < this.denomsMx.length ? (this.denomsMx[q.i].familia === 'moneda' ? 'Monedas de ' : 'Billetes de ') + this.denomsMx[q.i].label + ': cuántas, y Enter' : q.paso === 'listo' ? 'Enter para volver a vender' : q.paso === 'confirmar' ? 'Enter guarda a nombre de ' + this.ajeno() + ' · Esc regresa' : 'Enter entrega el conteo';
     const c = this.conteo();
-    if (c) return c.i < this.denominaciones(c.tipo).length ? this.denominaciones(c.tipo)[c.i][1] + ': cuántas, y Enter' : c.tipo === 'retiro' ? 'PIN de quien recibe' : 'Enter abre el turno';
+    if (c) return c.i < this.denomsMx.length ? (this.denomsMx[c.i].familia === 'moneda' ? 'Monedas de ' : 'Billetes de ') + this.denomsMx[c.i].label + ': cuántas, y Enter' : c.tipo === 'retiro' ? 'PIN de quien recibe' : 'Enter abre el turno';
     const a = this.auth();
     if (a) return a.motivo ? 'PIN del supervisor' : 'Elige 1, 2, 3 o 4';
     if (this.verificando()) return 'Código o nombre del producto';
@@ -1104,11 +1106,9 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   // ── Turno: apertura, retiro y cierre ──
-  denominaciones(tipo: 'apertura' | 'retiro'): readonly (readonly [number, string])[] {
-    return tipo === 'apertura'
-      ? [[500, 'Billetes de $500'], [200, 'Billetes de $200'], [100, 'Billetes de $100'], [50, 'Billetes de $50'], [20, 'Billetes de $20'], [0, 'Monedas (importe)']]
-      : [[1000, 'Billetes de $1,000'], [500, 'Billetes de $500'], [200, 'Billetes de $200'], [100, 'Billetes de $100']];
-  }
+  // La apertura y el retiro se cuentan con el MISMO catálogo que el arqueo (`DENOMINACIONES_MXN`: billetes de $1,000 a
+  // $20 y monedas de $20 a 50¢), pieza por pieza. Antes cada uno traía su lista escrita aquí: la apertura juntaba las
+  // monedas en un solo importe y el retiro no aceptaba billetes de $50 ni de $20.
 
   private abrirApertura(): void {
     if (this.turno() || this.conteo()) return;
@@ -1166,7 +1166,6 @@ export class TiendaCajaComponent implements OnDestroy {
 
   private teclaConteo(e: KeyboardEvent, k: string, v: string): void {
     const c = this.conteo()!;
-    const den = this.denominaciones(c.tipo);
     if (k === 'Escape') {
       e.preventDefault();
       this.limpiar();
@@ -1174,11 +1173,11 @@ export class TiendaCajaComponent implements OnDestroy {
       else this.conteo.set(null);
       return;
     }
-    if (k !== 'Enter') { if (k.length === 1 && !/[\d.,]/.test(k) && !e.ctrlKey) e.preventDefault(); return; }
+    if (k !== 'Enter') { if (k.length === 1 && !/[\d]/.test(k) && !e.ctrlKey) e.preventDefault(); return; }
     e.preventDefault();
-    if (c.i < den.length) {
-      const n = v === '' ? 0 : leerImporte(v);
-      if (n === null || (den[c.i][0] && n % 1)) return this.avisar('error', den[c.i][0] ? 'Teclea cuántas piezas (número entero).' : 'Teclea el importe en monedas, por ejemplo 36.50.');
+    if (c.i < this.denomsMx.length) {
+      const n = v === '' ? 0 : Number(v);
+      if (!Number.isInteger(n) || n < 0) return this.avisar('error', 'Teclea cuántas piezas (número entero).');
       this.conteo.set({ ...c, i: c.i + 1, vals: [...c.vals, n] });
       this.limpiar();
       return;
@@ -1187,13 +1186,12 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   private async confirmarConteo(c: Conteo, v: string): Promise<void> {
-    const den = this.denominaciones(c.tipo);
     const total = this.sumaConteo();
-    const billetes = den.map(([valor], i) => ({ valor, cantidad: c.vals[i] ?? 0 })).filter((p) => p.valor > 0);
+    const piezas: Record<string, number> = {};
+    this.denomsMx.forEach((d, i) => { piezas[d.key] = c.vals[i] ?? 0; });
     if (c.tipo === 'apertura') {
       if (!(total > 0)) return this.avisar('error', 'El fondo no puede ser cero: vuelve a contar (Esc).');
-      const monedas = den.reduce((a, [valor], i) => (valor ? a : a + (c.vals[i] ?? 0)), 0);
-      if (!(await this.anotar(actoTurnoAbierto(this.yo, total, billetes, monedas)))) return;
+      if (!(await this.anotar(actoTurnoAbierto(this.yo, piezas)))) return;
       this.turno.set({ desde: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }), fondo: total, retiros: [] });
       this.conteo.set(null);
       this.limpiar();
@@ -1204,7 +1202,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (v.length < 4) return this.avisar('error', 'Quien recibe el dinero teclea su PIN (al menos 4 dígitos). En práctica no se valida.');
     const t = this.turno()!;
     const folio = 'R-' + String(t.retiros.length + 1).padStart(4, '0');
-    if (!(await this.anotar(actoRetiro(this.yo, folio, total, billetes)))) return;
+    if (!(await this.anotar(actoRetiro(this.yo, folio, piezas)))) return;
     this.turno.set({ ...t, retiros: [...t.retiros, { folio, monto: total, hora: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }) }] });
     this.conteo.set(null);
     this.limpiar();

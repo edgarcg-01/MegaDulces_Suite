@@ -29,9 +29,14 @@ export interface ResumenLibro {
 
 export type CausaSinRespuesta = 'sin_red' | 'sin_permiso' | 'sin_sesion' | 'falla';
 
-export function causaSinRespuesta(e: unknown): CausaSinRespuesta {
+/**
+ * ⚠️ Sin red, la petición casi nunca llega con estado 0: el service worker de la Suite la contesta él mismo con
+ * 504. Medido en prod el 2026-12-12 con Playwright: sin red, la caja decía «se reintenta solo» en vez de «Sin
+ * conexión». Un 504 del servidor también es «no contestó», y para la cajera significa lo mismo.
+ */
+export function causaSinRespuesta(e: unknown, enLinea: boolean = globalThis.navigator?.onLine ?? true): CausaSinRespuesta {
   const st = e instanceof HttpErrorResponse ? e.status : (e as { status?: number })?.status;
-  if (st === 0 || st === undefined) return 'sin_red';
+  if (!enLinea || st === 0 || st === undefined || st === 504) return 'sin_red';
   if (st === 401) return 'sin_sesion';
   if (st === 403) return 'sin_permiso';
   return 'falla';

@@ -182,7 +182,7 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 | R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | ✅ en prod (0.6): 18 casos contra base en verde en el CI |
 | R0b | El libro por HTTP (`/api/commercial/pos/devices`): registrar, listar, dar de baja, leer el estado y subir un lote, con dos claves propias repartidas (PDV.26) | el CI, con el payload de la caja | ✅ en prod (0.6b): 7 casos contra base en verde, permisos medidos en prod, matriz regenerada |
 | R1a | Sin pantalla: cómo arma la caja cada evento (compartido con la central), el libro en IndexedDB y la subida que aplica la respuesta | las pruebas; en el navegador, con R1b | 🔨 en código (0.6c) |
-| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | 🔨 en código (0.6c) · falta que Edgar la use |
+| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | 🧪 probada en prod con Playwright (0.6c) · falta la firma de Edgar |
 | R2 | El nodo en el servidor de Kepler (Postgres propio) y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ antes: medir los 9 servidores, acceso de administrador y aviso al proveedor (DD) |
 | R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
 | R2c | No-break y contingencia en papel: talonario preregistrado, evento de venta de contingencia, ensayo en la sucursal piloto | encargada de Yurécuaro | ⬜ (DG) · costo NO MEDIDO |
@@ -305,9 +305,27 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
   guardados en la caja», «Sesión vencida…», «Tu usuario no puede enviar la caja…» (no es lo mismo la red que el
   permiso) y, en rojo, «N rechazados: avisa a Sistemas».
 - **Pruebas:** caja 29 (actos 3, aviso 7, más las 19 de R1a) y las 542 de tienda en verde; la pantalla tipa sin errores.
-- ⬜ **No miré la pantalla:** no se levanta en local y la central de prod no tiene todavía este código. Se mira en prod,
-  en la caja de práctica, al soltarse: es el criterio de R1b. El uso actual de `/tienda/caja` quedó **sin medir**: el
-  instrumento de uso dio cero también para el arqueo, que se usa a diario.
+- ✅ **Probada en prod con Playwright (2026-12-12, pedido de Edgar)**, por la pantalla y con la sesión de `superoot`, en
+  Yurécuaro (prod `7755d5e92`): registrar «Caja 1» con un clic, abrir turno, 5 tickets (2 sin red), quitar un renglón
+  con autorización, cancelar un ticket, un retiro y cerrar turno. En la base de prod: 10 eventos, consecutivos 1–10 sin
+  hueco ni doble, cada huella recalculada con `node:crypto` igual a la guardada, la cadena íntegra y todos con
+  `practica: true`. Los dos tickets sin red ocurrieron a las 13:11:33 y 13:11:38 y llegaron a las 13:12:15, cuando volvió
+  la red; la pantalla dijo «2 movimientos guardados en la caja» mientras tanto y «Todo enviado» al volver.
+- ⛔ **Lo que la prueba halló:** sin red, el aviso decía «se reintenta solo» en vez de «Sin conexión»: el service worker
+  de la Suite contesta 504 cuando no hay red, no estado 0. Corregido (504 o `navigator.onLine` falso = sin red), con su
+  prueba y su negativa.
+- La caja de prueba («Caja 1», Yurécuaro) quedó registrada en prod y su identidad vive en el navegador de la prueba.
+- El uso actual de `/tienda/caja` quedó **sin medir**: el instrumento de uso dio cero también para el arqueo.
+- **Billetes y monedas (2026-12-14, pedido de Edgar).** La apertura y el retiro se cuentan con el mismo catálogo que el
+  arqueo (`DENOMINACIONES_MXN`: billetes de $1,000 a $20 y monedas de $20 a 50¢), pieza por pieza. Antes la apertura
+  juntaba las monedas en un solo importe y el retiro sólo aceptaba billetes de $1,000 a $100. El libro guarda
+  `denominations` con la llave del catálogo, la misma forma que `reconciliation.blind_counts.denominations` (así la
+  moneda de $20 no se confunde con el billete), y el importe lo calcula el acto con `totalDenominaciones`. Una llave
+  desconocida o piezas a medias frenan el acto (prueba negativa; el mutante sin el freno da rojo). Cambia la forma de
+  `turno_abierto` y `retiro` (`billetes`/`monedas_importe` → `denominations`): los 10 eventos de la prueba del 12-dic
+  llevan la forma vieja y son de práctica; quien lea el libro lee las dos.
+- ⛔ El arreglo del 504 se dio por empujado el 2026-12-14 (`b393ded86`) y **no estaba en `main`**: el commit existía sólo
+  en esta máquina. Entra junto con el de billetes y monedas.
 
 ---
 
@@ -773,3 +791,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-12 | Edgar firma **DF** (usuarios en el nodo, vencen a las 72 h sin central), cambia **DD** (el nodo es el servidor de Kepler de cada sucursal, con un Postgres propio de la Suite; medidos 3 de 9: Windows, PostgreSQL 16.4, replicación lógica activa, reinicios frecuentes) y firma **DG** (siempre operativa, nivel 3: réplica a caja vecina, no-break y talonario de contingencia preregistrado). Nuevas rebanadas R2b y R2c (§0.2b, §0.2c) |
 | 2026-12-12 | R0 y R0b en prod (las 18 y las 7 pruebas contra base en verde en el CI; matriz regenerada). R1a en código: el armado del evento en el contrato, el libro del equipo en IndexedDB con su subida, huella con respaldo para http en la LAN y candado entre pestañas; 19 pruebas de la caja, que hallaron una alarma pisada por la vuelta de huecos. |
 | 2026-12-12 | R1b en código: `/tienda/caja` anota cada acto en el libro de la caja antes de confirmarlo, el aviso dice si ya se envió y por qué no, y registrar la caja es el interruptor caja por caja. Falta que Edgar la use en prod. |
+| 2026-12-12 | R1 probada en prod con Playwright (pedido de Edgar): 10 actos de práctica en Yurécuaro, 2 sin red, llegaron todos sin hueco ni doble y con la cadena íntegra. Halló que sin red el aviso no decía «Sin conexión» (el service worker contesta 504): corregido. |
+| 2026-12-14 | Billetes y monedas en la caja (pedido de Edgar, tras auditar el Arqueo): apertura y retiro con el catálogo completo del arqueo, pieza por pieza, guardados con la llave del catálogo; el arreglo del 504, que no había llegado a `main`, entra con él |

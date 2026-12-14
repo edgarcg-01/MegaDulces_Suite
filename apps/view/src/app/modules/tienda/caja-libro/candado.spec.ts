@@ -34,3 +34,19 @@ describe('[PDV.R1] candado sin Web Locks', () => {
     expect(esConsecutivoTomado(undefined)).toBe(false);
   });
 });
+
+describe('[PDV.R1b] por qué no contestó la central', () => {
+  it('sin red el service worker contesta 504 (medido en prod): es «sin red», no una falla', async () => {
+    const { causaSinRespuesta } = await import('./libro-caja.service');
+    expect(causaSinRespuesta({ status: 504 }, true)).toBe('sin_red');
+    expect(causaSinRespuesta({ status: 0 }, true)).toBe('sin_red');
+    expect(causaSinRespuesta({ status: 500 }, false)).toBe('sin_red');
+    expect(causaSinRespuesta({ status: 401 }, true)).toBe('sin_sesion');
+    expect(causaSinRespuesta({ status: 403 }, true)).toBe('sin_permiso');
+  });
+  it('NEGATIVA: un 500 con red es una falla del servidor, no falta de conexión', async () => {
+    const { causaSinRespuesta } = await import('./libro-caja.service');
+    expect(causaSinRespuesta({ status: 500 }, true)).toBe('falla');
+    expect(causaSinRespuesta({ status: 502 }, true)).toBe('falla');
+  });
+});
