@@ -444,10 +444,10 @@ planificador seguiría prefiriendo el recorrido completo; si duele, la opción b
 ### C1 · Dominio
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| CAH.1.0a | ⭐⭐ **Inscribir a un ahorrador**: número de ahorrador, cuota semanal, desde qué semana y quién lo autorizó (hechos 117–120) | 🔨 C1 en `main` | Dos altas no pueden tomar el mismo número; un alta sin cuota o sin autoridad es rechazada; la cuenta del libro se abre **dentro del alta**, no como efecto colateral de asentar |
-| CAH.1.0b | **Cambiar la cuota**, con vigencia y autor: dos cuotas no pueden valer a la vez para la misma persona | 🔨 C1 en `main` | `EXCLUDE` como el de `savings_loan_terms`; la semana asentada usa la cuota vigente **de esa semana**, no la de hoy |
-| CAH.1.0c | **Suspender y reanudar** (incapacidad): la persona sigue siendo socia y el sistema deja de esperarle descuento | 🔨 C1 en `main` | Una semana sin descuento dentro de una suspensión **no** se marca; fuera de ella, sí |
-| CAH.1.0d | ⭐ **El recibo como TESTIGO, no como fuente**: la semana marca cuando el descuento difiere de la cuota dictada | 🔨 C1 en `main` | Cuota $500 y recibo $300 → la semana sale marcada con los dos importes; iguales → limpia. Es el control que invierte la flecha (hecho 118) |
+| CAH.1.0a | ⭐⭐ **Inscribir a un ahorrador**: número de ahorrador, cuota semanal, desde qué semana y quién lo autorizó (hechos 117–120) | 🔨 C1 + C2 en `main` | Dos altas no pueden tomar el mismo número; un alta sin cuota o sin autoridad es rechazada; la cuenta del libro se abre **dentro del alta**, no como efecto colateral de asentar |
+| CAH.1.0b | **Cambiar la cuota**, con vigencia y autor: dos cuotas no pueden valer a la vez para la misma persona | 🔨 C1 + C2 en `main` | `EXCLUDE` como el de `savings_loan_terms`; la semana asentada usa la cuota vigente **de esa semana**, no la de hoy |
+| CAH.1.0c | **Suspender y reanudar** (incapacidad): la persona sigue siendo socia y el sistema deja de esperarle descuento | 🔨 C1 + C2 en `main` | Una semana sin descuento dentro de una suspensión **no** se marca; fuera de ella, sí |
+| CAH.1.0d | ⭐ **El recibo como TESTIGO, no como fuente**: la semana marca cuando el descuento difiere de la cuota dictada | 🔨 C1 + C2 en `main` | Cuota $500 y recibo $300 → la semana sale marcada con los dos importes; iguales → limpia. Es el control que invierte la flecha (hecho 118) |
 | CAH.1.1 | **El estado de cada ahorrador**, derivado del recibo (hechos 94–95, 99–100) | 🔨 | C1 + C2 en `main`: `GET rh/caja-de-ahorro/ahorradores` y `…/ahorrador/:empleado`, los dos de sólo lectura. El padrón se agrega en la base (61,307 filas crudas = 15.2 MB) y la ficha corre el módulo puro; el umbral vive en un solo lugar y los dos caminos coinciden en los 8 campos (hecho 109). ⛔ Ningún campo se llama «saldo» y no hay ninguno de deuda (hechos 106–108). Falta **C3**. |
 | CAH.1.1b | **El envío semanal al fondo**, contra el movimiento del Santander (paso 2 del hecho 103) | ⬜ | `FONDO_CAJA_AHORRO` deja de crecer, y cada envío se casa con su movimiento del banco o se declara sin casar |
 | CAH.1.1c | **La baja**: entregar el ahorro y cerrar la cuenta (paso 3) | ⬜ | Lo entregado sale del libro y la cuenta cerrada no admite un asiento más; la pantalla dice que el pago lo hace el fondo y que la Suite no lo atestigua |
@@ -470,10 +470,34 @@ le abre una cuenta **inmutable** del libro sin que nadie lo autorice (hecho 119)
 en rojo — que el no-socio pase como «cuadra» (2 rojos), que el alta acepte autoridad vacía (1) y que la
 cuota nueva pueda empezar el mismo día que la vigente (1). Restaurado, 30 verdes.
 
+⭐⭐ **C2 del padrón, en `main` (commit `a8fe0909d`, 2026-12-14)** — seis endpoints bajo
+`/caja-de-ahorro/padron`: el padrón vigente (que además nombra a **quienes descuentan sin ser
+socios**), inscribir, cambiar cuota, suspender o reanudar, dar de baja y el contraste de una semana.
+El alta abre las **dos cuentas del libro dentro de la misma transacción** —que es el criterio de
+`CAH.1.0a`—, rechaza a quien no está en la nómina (`no_esta_en_nomina`) y a quien ya es socio
+(`ya_es_socio`). La cuota viaja en centavos con su moneda y declara que es una **retención neta**:
+no lleva impuestos ni los causa (ley 2). Medido antes de empujar: `tsc` de `apps/api` en **0
+errores**; los 4 hallazgos de `eslint` del servicio son la dependencia circular preexistente,
+verificados idénticos contra la versión de `origin/main`.
+
+⭐ **Una sola llave para los cuatro actos** (`HR_CAJA_AHORRO_PADRON`): son la misma decisión —la
+membresía— y partirla dejaría a una persona sin poder corregir lo que ella misma dio de alta. No es
+el caso del reverso, donde las dos llaves están partidas porque **la base** exige dos personas
+distintas. La reparte la migración `20261214140936` a `recursos_humanos` y `superadmin`, que es
+literal lo que dice **D4** (firmada el 2026-12-11). Esa migración lleva dos controles, y el segundo
+es el que ninguna cuenta sola puede dar: que alguien la alcance, y que **todo el que administre el
+padrón pueda además verlo** —`PADRON` sin `VER` es escribir a ciegas—. Simulado contra prod en sólo
+lectura antes de aplicarla (clúster `7688376744939610156`): **13 personas** administrarían y las 13
+ya tienen `VER`, así que los dos controles pasarían.
+
+⬜ **Hueco declarado, no arreglado**: las 4 claves `HR_CAJA_AHORRO_*` que ya existían **no tienen
+entrada** en `permission-meta.ts`, así que en `/admin/roles` se ven con su clave cruda. La nueva sí
+la tiene.
+
 ### C2 · API
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
-| CAH.2.1 | Alta/baja/cuota del ahorrador | ⬜ | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla |
+| CAH.2.1 | Alta/baja/cuota del ahorrador | 🔨 **C2 en `main`** (`a8fe0909d`): los seis endpoints del padrón, con su llave repartida por la migración `20261214140936`. ⬜ Falta **C3** y falta la prueba contra base real: el rol de la laptop es de sólo lectura, así que el alta no se pudo ejercer desde aquí | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla — **NO MEDIDA todavía** |
 | CAH.2.2 | Aplicar y revertir la semana | ⬜ | sí | ⛔ obligatoria; incluye el segundo intento (idempotencia) |
 | CAH.2.3 | Préstamo: alta, abono, saldo | ⬜ | sí | ⛔ obligatoria |
 | CAH.2.4 | Lectura: saldo por persona y del fondo, con su recorrido hasta el asiento | ⬜ | no | |
