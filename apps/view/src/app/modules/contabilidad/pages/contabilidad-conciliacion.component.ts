@@ -537,7 +537,8 @@ export class ContabilidadConciliacionComponent implements OnInit {
     this.recalcular = recalcular;
     const f = this.filters();
     if (this.view() === 'rep' && this.rol() === 'emitidas') {
-      this.svc.stats(f).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => this.repStats.set(s), error: () => {} });
+      // Si las cifras fallan, la tira se quita: las del filtro anterior ya no dicen nada de éste.
+      this.svc.stats(f).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => this.repStats.set(s), error: () => this.repStats.set(null) });
     }
     this.svc.cruceStats(f).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (s) => this.cruceStats.set(s), error: () => {} });
     this.loadVisible();
