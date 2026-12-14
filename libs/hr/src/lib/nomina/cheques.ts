@@ -90,6 +90,11 @@ export interface EntradaDeLaSemana {
   padron: readonly PersonaDelPadron[];
   lista: readonly VigenciaEnLista[];
   decisiones: readonly DecisionTomada[];
+  /**
+   * Altas que RH ya DESCARTÓ en una semana anterior (cobran por banco): no se vuelven a proponer.
+   * Sin esto, la misma alta reaparecería hasta cuatro semanas seguidas (ley 13).
+   */
+  altasYaDescartadas?: readonly string[];
 }
 
 export interface RenglonDeCheque {
@@ -155,6 +160,7 @@ export function armarSemanaDeCheques(e: EntradaDeLaSemana): SemanaDeCheques {
   const decision = new Map(e.decisiones.map((d) => [d.employeeCode, d.decision]));
   const enLista = new Map<string, VigenciaEnLista>();
   for (const v of e.lista) if (vigenteEl(v, e.pago)) enLista.set(v.employeeCode, v);
+  const yaDescartadas = new Set(e.altasYaDescartadas ?? []);
 
   const renglones = new Map<string, RenglonDeCheque>();
   const agrega = (code: string, motivo: MotivoDeCheque, dias: number | null) => {
@@ -186,7 +192,7 @@ export function armarSemanaDeCheques(e: EntradaDeLaSemana): SemanaDeCheques {
     }
     if (p.alta) {
       const d = diasEntre(p.alta, e.pago);
-      if (d >= 0 && d <= DIAS_ALTA_RECIENTE) agrega(code, 'alta_reciente', d);
+      if (d >= 0 && d <= DIAS_ALTA_RECIENTE && !yaDescartadas.has(code)) agrega(code, 'alta_reciente', d);
     }
   }
 

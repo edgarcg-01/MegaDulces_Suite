@@ -128,7 +128,7 @@ export class HrNominaChequesService {
 
   /** Lee todo lo que la regla necesita para UNA semana y la aplica. */
   private async armar(trx: Knex.Transaction, tenant: string, pago: string): Promise<SemanaDeCheques> {
-    const [recibosRows, listaRows, decisionRows] = await Promise.all([
+    const [recibosRows, listaRows, decisionRows, descartadasRows] = await Promise.all([
       trx.raw(
         `SELECT employee_code, round(net_paid * 100)::bigint AS neto, payroll_doc
            FROM contpaqi_ods.v_nomina_pago_periodo
@@ -139,6 +139,9 @@ export class HrNominaChequesService {
         .select('employee_code', 'reason', trx.raw('valid_from::text AS valid_from'), trx.raw('valid_to::text AS valid_to')),
       trx('hr.payroll_cheque_decisions').where({ tenant_id: tenant, paid_on: pago }).whereNull('reversed_at').whereNull('deleted_at')
         .select('employee_code', 'decision'),
+      trx('hr.payroll_cheque_decisions').where({ tenant_id: tenant, decision: 'descartada', reason: 'alta_reciente' })
+        .where('paid_on', '<', pago).whereNull('reversed_at').whereNull('deleted_at')
+        .distinct('employee_code'),
     ]);
 
     const recibos: ReciboDeLaSemana[] = recibosRows.rows.map((r: Record<string, unknown>) => ({
@@ -170,7 +173,8 @@ export class HrNominaChequesService {
       baja: r['baja'] && String(r['baja']) >= '2000-01-01' ? String(r['baja']) : null,
     }));
 
-    return armarSemanaDeCheques({ pago, recibos, padron, lista, decisiones });
+    const altasYaDescartadas = descartadasRows.map((r) => String(r['employee_code']));
+    return armarSemanaDeCheques({ pago, recibos, padron, lista, decisiones, altasYaDescartadas });
   }
 
   // ── Decidir ─────────────────────────────────────────────────────────────────────────────

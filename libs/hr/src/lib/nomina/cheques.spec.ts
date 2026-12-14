@@ -82,6 +82,15 @@ describe('las propuestas', () => {
     expect(s.renglones).toEqual([]);
   });
 
+  it('un alta ya descartada en otra semana no se vuelve a proponer; la baja sí sale', () => {
+    const s = armarSemanaDeCheques(base({
+      padron: [persona('P1', '2026-12-01'), persona('P2', '2026-12-01'), persona('P3', '2026-12-01', '2026-12-15')],
+      recibos: [recibo('P1', 1), recibo('P2', 1), recibo('P3', 1)],
+      altasYaDescartadas: ['P1', 'P3'],
+    }));
+    expect(s.renglones.map((r) => [r.employeeCode, r.motivo])).toEqual([['P2', 'alta_reciente'], ['P3', 'baja']]);
+  });
+
   it('control: una persona de antigüedad que cobra normal no aparece', () => {
     const s = armarSemanaDeCheques(base({ padron: [persona('E1', '2019-05-01')], recibos: [recibo('E1', 100)] }));
     expect(s.renglones).toEqual([]);
