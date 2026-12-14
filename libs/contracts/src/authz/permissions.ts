@@ -648,6 +648,10 @@ export enum Permission {
   // documentos con póliza en el ERP. Y distinta de ella: confirmar un traspaso no decide a qué departamento va la
   // gasolina.
   FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR = 'FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR',
+  // [CAU.1.3] Registrar el cobro de un cliente desde un depósito del banco: la Suite le pide a Kepler el alta de un cobro
+  // CFDI U-A-7 y Kepler lo TIMBRA ante el SAT (sin vuelta atrás; sólo la cancelación). D4 de [CC.38]: llave propia por
+  // el acto, a credito_cobranza. Además exige el interruptor de la sucursal, que nace apagado.
+  FINANCE_BANK_COBRO_CLIENTE_REGISTRAR = 'FINANCE_BANK_COBRO_CLIENTE_REGISTRAR',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',
