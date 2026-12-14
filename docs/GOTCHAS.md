@@ -5600,3 +5600,35 @@ git rev-parse "<tu-commit>:<archivo>"  # vos no lo tocaste
 ```
 
 ⛔ El rojo de uno **traba el sello de todos**: mientras `view` no compile, ningún frente suelta a prod.
+
+⭐⭐ **Y el error que lo causó NO lo ve ninguna compuerta del push.** Medido el 2026-12-14 con el
+error puesto a propósito en la plantilla:
+
+| instrumento | con el error presente |
+|---|---|
+| `npx tsc --noEmit -p apps/view/tsconfig.app.json` | **limpio** — TypeScript pelado nunca mira la plantilla de un componente |
+| `npm run check:pantalla -- comercial` | **«tipa (0 errores semánticos)»** |
+| `npx ngc -p apps/view/tsconfig.app.json --noEmit` | **TS2339**, con la línea exacta |
+
+**Si tocás una plantilla de `view`, ése es el único instrumento que la mira.** Verificado con prueba
+negativa en los dos sentidos: con la expresión rota da el error; al restaurarla, limpio.
+
+**Cerrado el 2026-12-14** en `4b696871`. ⚠️ Y la pieza que estaba atrás **no era el contrato**: declara
+`CifraDeCartera { valor, de }` sólo para `con_ruta` y `con_tienda`, y `number` plano para `activas` y
+`credito_asignado`; el servidor devuelve exactamente eso. Lo equivocado era la plantilla, que pedía
+`.valor` a las cuatro. El arreglo fueron 3 líneas de plantilla y 2 de su prueba: ni contrato ni backend.
+
+⭐⭐ **Si el job que sella está muerto, hay un SEGUNDO testigo que sí compila `view`.** El workflow
+**`Imágenes (GHCR)`** construye `view` y `api` en producción **dentro del Dockerfile y sin pasar por
+Nx Cloud**. El 14-dic, mientras `CI / Build & typecheck` moría por el 502 y no compilaba nada, ese
+otro workflow sacó `view` en verde (`view:build:production`, 2 m 27 s, run `49320641580` de
+`4b696871`). Entre «compila» y «no se midió», ése es el que lo decide cuando el del sello no puede:
+
+```bash
+# ¿compila view, aunque el job del sello esté caído?
+gh run list --branch main --workflow "Imágenes (GHCR)" --limit 3 \
+  --json headSha,conclusion --jq '.[] | "\(.headSha[0:9]) \(.conclusion)"'
+```
+
+⚠️ No lo reemplaza: `sellar` sigue dependiendo de `CI / Build & typecheck`, así que un verde allá
+**no destraba producción**. Sirve para saber dónde estás parado, no para soltar.

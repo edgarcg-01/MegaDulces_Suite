@@ -7,7 +7,7 @@ import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
 import type {
   CancelacionDuplicado, EntregaCobroTerminal, ResultadoCancelacionKepler, ResultadoCobroTerminalKepler, ResultadoReasignacionKepler,
 } from '../../customer-ledger/kepler-cobro-sink.adapter';
-import { duplicadosQueSeCancelan } from './cancelar-duplicado';
+import { doblesQueSiguenAbiertos, duplicadosQueSeCancelan, type DuplicadoACancelar } from './cancelar-duplicado';
 import { detalleDeLaReasignacion, planDeReasignacion, type ReasignacionCorte } from './reasignar-corte-de-mas';
 import { depositosConDiaProbado, referenciaDeCorte, vecinosDelDeposito } from './detector';
 import {
@@ -286,7 +286,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   if (vigia.fueraDeLaVentana) r.fallas.push(`${vigia.fueraDeLaVentana} cobro(s) de la Suite sin su depósito en lo leído: NO se vigilaron`);
   // [CB.103.5] Lo que la tienda tecleó de un depósito que la Suite ya cobró, y que es sólo ese depósito, se cancela del
   // lado de la tienda (Edgar, 2026-12-08). Corre también con la escritura apagada: lo escrito sigue ahí.
-  const canceladas = new Set<string>();
+  const resueltos: DuplicadoACancelar[] = [];
   for (const x of duplicadosQueSeCancelan(vigia, h).cancelar) {
     if (!dep.escritor.cancelarDuplicadoDeTienda || !dep.escritor.configuracionCancelador?.(x.sucursal).encendida) continue;
     let res: ResultadoCancelacionKepler;
@@ -297,16 +297,15 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
     } catch (e) {
       res = { estado: 'rechazado', reintentable: true, motivo: `el cancelador falló sin decir qué pasó (${(e as Error)?.message})` };
     }
-    if (res.estado === 'cancelado' || res.estado === 'ya_estaba') canceladas.add(`${x.sucursal}|${x.folioTienda}`);
+    if (res.estado === 'cancelado' || res.estado === 'ya_estaba') resueltos.push(x);
     if (res.estado === 'cancelado') {
       r.duplicados_cancelados.push(`${x.sucursal}/U-A-5/${x.folioTienda} de la tienda (${pesos(x.deposito.importe)}, depósito del ${x.deposito.fecha}) repetía el U-A-5 ${x.folioSuite} de la Suite`);
     } else if (res.estado === 'rechazado') {
       r.fallas.push(`${x.sucursal}/U-A-5/${x.folioTienda}: no se canceló el duplicado: ${res.motivo}`);
     }
   }
-  r.cobros_dobles = vigia.dobles
-    .filter((x) => !(x.cobrosTienda.length === 1 && canceladas.has(`${x.cobrosTienda[0].sucursal}|${x.cobrosTienda[0].folio}`)))
-    .map(detalleDelCobroDoble);
+  // [CB.103.9] Lo que esta pasada canceló ya no es un cobro doble abierto.
+  r.cobros_dobles = doblesQueSiguenAbiertos(vigia.dobles, resueltos).map(detalleDelCobroDoble);
   // [CB.103.6] El otro cobro de más: la tienda aplica su efectivo al corte completo encima de la tarjeta de la Suite.
   const deMas = cortesCobradosDeMas(h, escritosDeLaBitacora(filas), vigia.dobles);
   // [CB.103.7] Y la Suite lo corrige sola donde hay una sola caja destino con el mismo cobro (Edgar, 2026-12-09). Corre

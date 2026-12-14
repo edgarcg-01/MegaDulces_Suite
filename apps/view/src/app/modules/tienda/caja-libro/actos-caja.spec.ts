@@ -31,11 +31,11 @@ describe('[PDV.R1b] actos de la caja de práctica', () => {
     await l.registrada('04', 'Caja 1');
     const t = 'b3f1c2d4-0000-4000-8000-000000000001';
     const actos = [
-      actoTurnoAbierto('CAJERA1', 1536.5, [{ valor: 500, cantidad: 3 }], 36.5),
+      actoTurnoAbierto('CAJERA1', { '500': 3, '10': 3, '5': 1, '1': 1, '0.5': 1 }),
       actoRenglonQuitado('CAJERA1', t, 'P-000001', linea({ quitado: { motivo: 'Cliente ya no lo quiere', quien: 'x' } }), { accion: 'quitar', motivo: 'Cliente ya no lo quiere', inmediata: false }),
       actoTicketCerrado('CAJERA1', t, 'P-000001', [linea(), linea({ codigo: '7502', cantidad: 10 })], 147.5, [{ forma: 'Efectivo', recibido: 200, aplicado: 147.5, cambio: 52.5 }]),
       actoTicketCancelado('CAJERA1', t, 'P-000002', [linea()], 37.5, 'Cliente se retiró'),
-      actoRetiro('CAJERA1', 'R-0001', 2000, [{ valor: 1000, cantidad: 2 }]),
+      actoRetiro('CAJERA1', 'R-0001', { '1000': 2 }),
       actoTurnoCerrado('CAJERA1', 'sin turno de Kepler'),
     ];
     for (const a of actos) {
@@ -52,6 +52,25 @@ describe('[PDV.R1b] actos de la caja de práctica', () => {
     const r = a.payload['renglones'] as { precio_con_impuestos: number; importe_con_impuestos: number }[];
     expect(r.map((x) => [x.precio_con_impuestos, x.importe_con_impuestos])).toEqual([[12.5, 37.5], [11, 110]]);
     expect(a.payload['moneda']).toBe('MXN');
+  });
+
+  it('la apertura guarda las piezas con la llave del catálogo: la moneda de $20 no se vuelve billete', () => {
+    // 2 × $500 + 1 billete de $20 + 3 monedas de $20 + 4 de 50¢ = 1,000 + 20 + 60 + 2 = $1,082.00 (hecho a mano)
+    const a = actoTurnoAbierto('C', { '500': 2, '200': 0, '20': 1, '20m': 3, '0.5': 4 });
+    expect(a.payload['fondo']).toBe(1082);
+    expect(a.payload['denominations']).toEqual({ '500': 2, '20': 1, '20m': 3, '0.5': 4 });
+  });
+
+  it('el retiro acepta billetes de $50 y $20 y monedas, y su monto sale de las piezas', () => {
+    // 4 × $50 + 5 × $20 + 3 × $10 = 200 + 100 + 30 = $330.00 (hecho a mano)
+    const a = actoRetiro('C', 'R-0001', { '50': 4, '20': 5, '10': 3 });
+    expect(a.payload['monto']).toBe(330);
+    expect(a.payload['denominations']).toEqual({ '50': 4, '20': 5, '10': 3 });
+  });
+
+  it('NEGATIVA: una denominación que no existe o piezas a medias frenan el acto', () => {
+    expect(() => actoRetiro('C', 'R-1', { '3': 1 })).toThrow(/desconocida/);
+    expect(() => actoTurnoAbierto('C', { '100': 1.5 })).toThrow(/inválidas/);
   });
 
   it('NEGATIVA: un precio que no es número no se sella (no se guarda algo que la central rechazaría)', async () => {

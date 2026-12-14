@@ -81,6 +81,21 @@ export function duplicadosQueSeCancelan(
   return { cancelar, aMano };
 }
 
+/**
+ * `[CB.103.9]` Los cobros dobles que siguen abiertos después de cancelar: se quita el doble cuyo duplicado de la tienda
+ * ya quedó cancelado. Por el depósito de la Suite (`folioSuite`), no sólo cuando el doble lista un único cobro: en el
+ * pareo al centavo (`CB.103.8`) cada doble lista TODOS los rotulados del día, y el aviso seguía diciendo «cobro doble»
+ * de lo que la misma pasada acababa de cancelar (medido en la 05 el 2026-12-12).
+ */
+export function doblesQueSiguenAbiertos(
+  dobles: readonly CobroDobleTerminal[], resueltos: readonly Pick<DuplicadoACancelar, 'sucursal' | 'folioSuite' | 'folioTienda'>[],
+): CobroDobleTerminal[] {
+  const porSuite = new Set(resueltos.map((x) => `${x.sucursal}|${x.folioSuite}`));
+  const porTienda = new Set(resueltos.map((x) => `${x.sucursal}|${x.folioTienda}`));
+  return dobles.filter((x) => !porSuite.has(`${x.sucursal}|${x.folioSuite}`)
+    && !(x.cobrosTienda.length === 1 && porTienda.has(`${x.cobrosTienda[0].sucursal}|${x.cobrosTienda[0].folio}`)));
+}
+
 /** El `U-A-5` de la tienda tal como se releyó del Kepler vivo, dentro de la transacción y con candado. */
 export interface CobroDeTiendaVivo {
   /** `kdm1.c43`. */

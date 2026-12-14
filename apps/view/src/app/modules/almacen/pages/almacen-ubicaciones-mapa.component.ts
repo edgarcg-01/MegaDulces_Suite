@@ -5,6 +5,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
@@ -297,6 +298,9 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
+  // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
+  providers: [MessageService],
   imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent],
   template: `
     <div class="surf-page in">
@@ -384,11 +388,18 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
             </section>
           }
 
+          <!--
+            [UB.VN.10] ⛔ Esta pieza va FUERA de la cadena @if/@else, no dentro de una rama.
+            Nació dentro de @else if (enRevision()) y el botón que la abre vive en el panel del
+            rack, que está en el @else del mapa normal: dos ramas EXCLUYENTES. El botón ponía la
+            señal y no pasaba nada en pantalla, y así llegó a prod. El propio diálogo se esconde
+            solo cuando no hay alcance ([visible] ligado a alcance()), así que no estorba a nadie.
+          -->
+          <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
+            (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
           } @else if (enRevision()) {
-            <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
-              (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
             <app-ubicaciones-revision-mapa [warehouseId]="d.warehouse.id" [puedeRevisar]="puedeRevisar()" [puedeDarDeBaja]="puedeGestionar()"
               (cerrar)="verRevision(false)" (imprimir)="imprimirDesdeRevision()" (cambioElMapa)="reload()" />
           } @else if (enCarretas()) {

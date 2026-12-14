@@ -66,7 +66,9 @@ const RETIRO: [RegExp, string][] = [
   [/DOMICILIACION|^CFE\b|COMISION FEDERA|TELMEX|TELEFONOS DE MEXICO/, 'servicios'],
   // `[BFU.7.8]` BBVA abrevia: «COM SERV BBVA NET CAS», «SERV BANCA INTERNET». Testigo: cada uno trae su IVA del 16 % el
   // mismo día (uno exacto, dos sumados en un solo renglón de IVA). Anclados al inicio: «PAGO COM SERVICIOS…» no es del banco.
-  [/TASA DE DES|\bCOMISION\b|^COM VTAS|^COM SERV|^SERV BANCA INTERNET|RENTA (DE )?TERMINAL|RENTA TPV|CUOTA AFILIACION|MEMBRESIA|ANUALIDAD/, 'comision_bancaria'],
+  // `[CB.134]` AMEX lo escribe con puntos y en singular: «COM. VTA. NAL. AMEX/…», «COM. VTA. INTL. AMEX/…». Medido en
+  // prod el 2026-12-14: los 503 retiros que empiezan así son comisión; 4 de diciembre quedaban sin categoría.
+  [/TASA DE DES|\bCOMISION\b|^COM\.? VTAS?\b|^COM SERV|^SERV BANCA INTERNET|RENTA (DE )?TERMINAL|RENTA TPV|CUOTA AFILIACION|MEMBRESIA|ANUALIDAD/, 'comision_bancaria'],
   [/DISPOSICION POR POS/, 'compra_tarjeta'],
   [/^TRASPASO (ENTRE|CUENTAS PROPIAS|A (?!CUENTA DE TERCEROS))|RETIRO DE RECURSOS/, 'traspaso_entre_cuentas'],
 ];
