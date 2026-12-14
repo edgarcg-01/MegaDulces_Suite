@@ -10,6 +10,8 @@
  *     cancela con su motivo, el folio guarda quién y cuándo, y P1 pasa a Prevención por la hora de corte.
  *  3. Dirección firma el acta con salvedades (lo de Prevención no está verificado: la exactitud no llega a la meta).
  *  4. El cierre «sólo lo confirmado»: P1 y P6 cierran como P, sin ajuste y con su motivo; lo que cuadró, B y ajusta.
+ *  5. `[ICR.RD3a]` Lo de Prevención entra a la bandeja del seguimiento aunque Dirección pida sólo clase A desde $500:
+ *     P6 (nadie lo encontró) a buscar, P1 a recontar sin quien lo anotó; lo que cuadró no entra.
  *
  * Los valores esperados salen del piso (Kepler y lo anotado), no del cierre.
  * ⛔ Sólo corre con `TP_IT_DB` apuntando a una base LOCAL que no sea prod.
@@ -26,6 +28,9 @@ import { CODIGOS_FIRMA_13, Recuento13Service } from './recuento13.service';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13 } from './cierre-con-ajuste';
 import { parametrosParaAbrir } from './metodo';
 import { PARAMETROS_DIFERENCIAS } from './reglas';
+import { BusinessDefinitionsService, todayMx } from '@megadulces/platform-core';
+import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO } from '../seguimiento/seguimiento';
+import { sembrarSeguimiento } from '../seguimiento/seguimiento.db';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -35,6 +40,7 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = (f: string) => `../../../../../../database/migrations-newdb/${f}`;
 const RD1B = '20261214145104_icr_rd1b_reconteo_de_diferencias.js';
 const RD2 = '20261214153923_icr_rd2_el_acta_del_reconteo_de_diferencias.js';
+const RD3A = '20261214162110_icr_rd3a_prevencion_en_el_seguimiento.js';
 
 async function migUp(rel: string, k: Knex): Promise<void> {
   const m = createRequire(__filename)(resolvePath(__dirname, rel)) as { up: (k: Knex) => Promise<void> };
@@ -237,5 +243,39 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
       expect(de(p)).toMatchObject({ close_class: 'B', adjustment_action: ACCION_AJUSTA_13 });
       expect(Number(de(p).final_qty)).toBe(LIBRO[p]);
     }
+  });
+
+  it('5 · [ICR.RD3a] lo de Prevención entra a la bandeja aunque las reglas de Dirección lo dejarían fuera', async () => {
+    // La clase ABC de prueba (la base del CI no tiene la de prod) y la vista del seguimiento encima, como en prod.
+    if (!(await existe('analytics.v_abc_class'))) await trx.raw(`CREATE TABLE analytics.v_abc_class (tenant_id uuid, warehouse_id uuid, product_id uuid, abc_class text)`);
+    await trx.raw(
+      `INSERT INTO analytics.v_abc_class (tenant_id, warehouse_id, product_id, abc_class)
+       SELECT i.tenant_id, ?::uuid, i.product_id, 'C' FROM commercial.inventory_count_items i WHERE i.count_id = ?`,
+      [wh, folio],
+    );
+    await migUp(MIG('20261209172648_icr_seg_2_vista_del_seguimiento.js'), trx);
+    await migUp(MIG('20261210092547_icr_seg_2_2_la_vista_lee_la_siembra.js'), trx);
+    await migUp(MIG(RD3A), trx);
+    await migUp(MIG(RD3A), trx);
+    // Dirección: sólo clase A y desde $500. Ningún producto del folio es A: sin RD3a, la lista saldría vacía.
+    const valores: Record<string, unknown> = { [DEFINICION_DIFERENCIA_MINIMA]: 500, [DEFINICION_CLASES_ABC]: ['A'], [DEFINICION_PLAZO_DIAS]: 7 };
+    const defs = new BusinessDefinitionsService(tk as never, ctx(U.cap) as never);
+    for (const key of DEFINICIONES_SEGUIMIENTO) {
+      const def = (await trx('platform.business_definitions').where({ key }).first('id')) as { id: string };
+      await defs.actualizar(def.id, { assigned_to: U.cap });
+      await defs.contestar(def.id, { value: valores[key], valid_from: todayMx(), note: 'Prueba RD3a: sólo A desde 500.' });
+    }
+    const vista = await trx('commercial.v_inventory_count_followup').where({ count_id: folio }).select('product_id', 'follow_up_group');
+    const grupo = (p: Prod) => vista.find((v: any) => v.product_id === P[p])?.follow_up_group;
+    expect([grupo('P1'), grupo('P6'), grupo('P2')]).toEqual(['prevencion', 'prevencion', 'confirmado']);
+
+    const s: any = await tk.run((x) => sembrarSeguimiento(x, folio, U.cap));
+    expect(s).toMatchObject({ estado: 'sembrada', buscar: 1, recontar: 1 });
+    const lista = await trx('commercial.inventory_count_recounts').where({ count_id: folio }).whereIn('list', ['seguimiento_buscar', 'seguimiento_recontar'])
+      .select('product_id', 'list', 'status', 'excluded_user_ids');
+    const quienAnotoP1 = (await trx('commercial.inventory_count_scan_log').where({ count_id: folio, item_id: await itemDe('P1') }).distinct('applied_by')).map((x: any) => x.applied_by);
+    expect(lista.find((t: any) => t.product_id === P.P6)).toMatchObject({ list: 'seguimiento_buscar', status: 'pendiente', excluded_user_ids: [] });
+    expect(lista.find((t: any) => t.product_id === P.P1)).toMatchObject({ list: 'seguimiento_recontar', status: 'pendiente', excluded_user_ids: quienAnotoP1 });
+    expect(lista).toHaveLength(2);
   });
 });

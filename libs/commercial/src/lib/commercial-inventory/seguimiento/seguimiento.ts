@@ -64,7 +64,12 @@ export interface RenglonDelCierre {
   variance_value: number | null;
   /** Quién lo contó en el inventario: a quién se excluye. */
   counted_by: string[] | null;
+  /** `[ICR.RD3a]` Lo contado según el cierre (en la unidad base). En lo de Prevención, 0 = nadie lo encontró. */
+  counted_qty?: number | string | null;
 }
+
+/** `[ICR.RD3a]` El grupo de lo que pasó a Prevención en el reconteo de diferencias (clase `P` del cierre). */
+export const GRUPO_PREVENCION = 'prevencion' as const;
 
 export interface TareaASembrar {
   item_id: string;
@@ -86,10 +91,21 @@ export function prioridad(a: { valor: number | null; item_id: string }, b: { val
  * **Qué entra a la lista.** Se busca lo que se escribió a cero; se recuenta lo que se contó una sola vez y lo que se
  * quedó como Kepler sin confirmar. Sólo de las clases que decidió Dirección, y sólo si la diferencia llega al mínimo o
  * no se puede medir (DS1: lo que no tiene valor medible entra).
+ *
+ * `[ICR.RD3a]` Lo que pasó a Prevención en el reconteo de diferencias entra SIEMPRE, sin el filtro de clase ni el
+ * mínimo (Edgar, 2026-12-14, D31: «no cuadra, se queda así y se pasa a Prevención»): el inventario no lo verificó y
+ * Kepler se quedó como estaba, así que sólo la bandeja lo resuelve. Se busca lo que nadie encontró (contado 0); lo
+ * demás se recuenta.
  */
 export function elegirLaLista(renglones: readonly RenglonDelCierre[], reglas: Pick<ReglasDelSeguimiento, 'diferencia_minima' | 'clases'>): TareaASembrar[] {
   const lista: TareaASembrar[] = [];
   for (const r of renglones) {
+    const valorDe = r.variance_value === null || r.variance_value === undefined ? null : Number(r.variance_value);
+    if (r.follow_up_group === GRUPO_PREVENCION) {
+      const contado = r.counted_qty === null || r.counted_qty === undefined ? null : Number(r.counted_qty);
+      lista.push({ item_id: r.item_id, product_id: r.product_id, lista: contado === 0 ? LISTA_BUSCAR : LISTA_RECONTAR, excluidos: [...new Set(r.counted_by ?? [])], valor: valorDe });
+      continue;
+    }
     const cual: ListaSeguimiento | null =
       r.follow_up_group === 'escrito_a_cero' ? LISTA_BUSCAR
         : r.follow_up_group === 'contado_una_vez' || r.follow_up_group === 'quedo_como_kepler' ? LISTA_RECONTAR
