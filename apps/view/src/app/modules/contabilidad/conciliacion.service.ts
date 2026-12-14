@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import type { FiscalRepPorReclamarDto } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /** FISCAL.5 — cliente de conciliación PUE/PPD↔REP + CFDI↔póliza. /fiscal/conciliacion. */
@@ -41,7 +42,10 @@ export class ConciliacionService {
   }
 
   stats(f: ConcFilters = {}): Observable<ConciliacionStats> { return this.http.get<ConciliacionStats>(`${this.base}/stats${this.qs(f, 'emisor_rfc')}`); }
-  ppdSinRep(f: ConcFilters = {}): Observable<PpdRow[]> { return this.http.get<PpdRow[]>(`${this.base}/ppd-sin-rep${this.qs(f, 'emisor_rfc')}`); }
+  /** `[PGP.259]` PPD recibidas ya pagadas sin su REP, por proveedor. `desde` AAAA-MM-DD; sin él, el 1-ene del año. 503 = falta una fuente. */
+  repPorReclamar(desde?: string): Observable<FiscalRepPorReclamarDto> {
+    return this.http.get<FiscalRepPorReclamarDto>(`${this.base}/rep-por-reclamar${desde ? `?desde=${encodeURIComponent(desde)}` : ''}`);
+  }
   saldoInsoluto(f: ConcFilters = {}): Observable<PpdRow[]> { return this.http.get<PpdRow[]>(`${this.base}/saldo-insoluto${this.qs(f, 'emisor_rfc')}`); }
 
   cruceStats(f: ConcFilters = {}): Observable<CruceStats> { return this.http.get<CruceStats>(`${this.base}/cruce/stats${this.qs(f, 'rfc')}`); }
