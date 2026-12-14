@@ -1204,6 +1204,14 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
         loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro.component').then(m => m.RhCajaDeAhorroComponent),
       },
+      // `[CAH.1.0a-d]` Socios de caja de ahorro: el padron del fondo. Mirarlo es la misma llave que
+      // la bandeja; inscribir, cambiar la cuota, suspender y dar de baja piden HR_CAJA_AHORRO_PADRON,
+      // que los endpoints exigen. La ruta no la pide: quien solo mira tiene que poder entrar.
+      {
+        path: 'caja-de-ahorro/socios',
+        canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro-padron.component').then(m => m.RhCajaDeAhorroPadronComponent),
+      },
       // `[NE.3.3]` / `[PGP.172]` R1 Cheques de nomina: RH confirma o descarta lo que la Suite propone y
       // lleva la lista. La misma llave que todos los endpoints de `hr/nomina/cheques`.
       {

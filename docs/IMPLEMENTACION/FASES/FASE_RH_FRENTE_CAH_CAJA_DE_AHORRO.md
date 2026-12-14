@@ -497,7 +497,7 @@ la tiene.
 ### C2 · API
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
-| CAH.2.1 | Alta/baja/cuota del ahorrador | 🔨 **C2 en `main`** (`a8fe0909d`): los seis endpoints del padrón, con su llave repartida por la migración `20261214140936`. ⬜ Falta **C3** y falta la prueba contra base real: el rol de la laptop es de sólo lectura, así que el alta no se pudo ejercer desde aquí | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla — **NO MEDIDA todavía** |
+| CAH.2.1 | Alta/baja/cuota del ahorrador | 🔨 **C2 + C3 en `main`**: los seis endpoints (`a8fe0909d`) y la pantalla «Socios de caja de ahorro», con sus 40 pruebas y tres mutaciones en rojo. ⬜ La llave **sigue sin repartirse en prod** (la migración `20261214140936` está empujada y sin aplicar), ⬜ nadie la recorrió con su papel y ⬜ falta la prueba contra base real: el rol de la laptop es de sólo lectura, así que el alta no se pudo ejercer desde aquí | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla — **NO MEDIDA todavía** |
 | CAH.2.2 | Aplicar y revertir la semana | ⬜ | sí | ⛔ obligatoria; incluye el segundo intento (idempotencia) |
 | CAH.2.3 | Préstamo: alta, abono, saldo | ⬜ | sí | ⛔ obligatoria |
 | CAH.2.4 | Lectura: saldo por persona y del fondo, con su recorrido hasta el asiento | ⬜ | no | |
@@ -507,6 +507,31 @@ No se planea en detalle hasta que C0 tenga árbitro. Las cuatro pantallas previs
 **Ahorradores** (lista de trabajo, RH) · **La semana** (acto único: aplicar/revertir, Tesorería) ·
 **Préstamos** (lista de trabajo + detalle) · **Mi caja de ahorro** (consulta, teléfono, para una
 persona sin capacitación). Cada una pasa por las cinco preguntas y por la skill `diseno`.
+
+⭐⭐ **C3 del padrón: «Socios de caja de ahorro»** (`/rh/caja-de-ahorro/socios`, tipo `catalogo`).
+Lo primero que se ve no es la lista, son **las personas a las que el recibo les descuenta sin estar
+inscritas**: a cada una, registrar la semana le abre una cuenta **inmutable** del libro que nadie
+autorizó, y hasta ahora no había dónde verlo. Después los socios, el suspendido primero y el resto
+por nombre; las bajas quedan a un clic, con su conteo. La fila abre la ficha al lado, y ahí viven
+los tres cambios: la cuota, suspender o reanudar, y dar de baja —separada, abajo y con
+confirmación—. ⛔ Esa confirmación dice lo que la Suite **no** hace: no le entrega su ahorro, lo
+paga el fondo y acá no queda registrado.
+
+El número de socio se propone hecho y **cuenta a los dados de baja**, porque el número no se
+reutiliza: proponer el de alguien que salió haría fallar el alta siempre. La cuota se teclea en
+pesos, acepta lo que sale de copiar una celda y viaja en centavos; dice su periodo y que es sin
+impuestos.
+
+**27 pruebas** del módulo de decisiones (`caja-de-ahorro-padron-formato.ts`) y **13 de pantalla**,
+con tres mutaciones verificadas en rojo: que el número reutilice el de quien se dio de baja, que
+las bajas se vean siempre y que una cuota de cero pase. ⭐ Dos defectos los encontró el
+instrumento, no la lectura: la búsqueda traía a quien tiene la clave `E12` al teclear «1» (ahora
+la clave y el número se buscan **exactos**; el nombre, por parte), y un `TS4104` de `p-table` con
+`readonly` que `check:pantalla` dio por «tipa, 0 errores» y sólo vio `ngc`.
+
+⬜ **Sin validación visual**: no se vio en pantalla, ni a 390 px ni en escritorio, ni con su papel
+(ley 15). ⬜ Y la llave `HR_CAJA_AHORRO_PADRON` **sigue sin repartirse en prod**: la migración
+`20261214140936` está empujada y sin aplicar, así que hoy nadie vería los botones de cambiar.
 
 ### C4 · Proceso
 | # | Item | Estado |
