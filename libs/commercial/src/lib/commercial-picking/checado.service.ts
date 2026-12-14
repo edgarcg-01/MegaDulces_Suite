@@ -57,9 +57,12 @@ export function excede(esperado: number, checadoAntes: number, agrega: number, s
 /**
  * Las etiquetas de unidad cerrada, numeradas sobre TODO el pedido: "1/7 … 7/7" (decisión de
  * Francisco, 2026-10-08). Una por caja escaneada; "3 cajas sin etiqueta" da tres.
+ *
+ * `[GP.ST.14]` (2026-12-14, «sí» de Edgar): el total cuenta TODOS los bultos, también las cajas P
+ * (`cajasP`), que van numeradas al final con `etiquetasPEnPedido`: 10 cajas y 2 cajas P dan «1/12 … 12/12».
  */
-export function etiquetasCJ(cajas: Array<{ sku: string | null; producto: string | null; unidad: string | null; cajas: number }>): ChecadoEtiquetaCJ[] {
-  const total = cajas.reduce((s, c) => s + Math.max(0, Math.round(c.cajas)), 0);
+export function etiquetasCJ(cajas: Array<{ sku: string | null; producto: string | null; unidad: string | null; cajas: number }>, cajasP = 0): ChecadoEtiquetaCJ[] {
+  const total = cajas.reduce((s, c) => s + Math.max(0, Math.round(c.cajas)), 0) + Math.max(0, Math.trunc(cajasP));
   const out: ChecadoEtiquetaCJ[] = [];
   let n = 0;
   for (const c of cajas) {
@@ -69,6 +72,39 @@ export function etiquetasCJ(cajas: Array<{ sku: string | null; producto: string 
     }
   }
   return out;
+}
+
+/**
+ * `[GP.ST.14]` Las cajas P cerradas con su lugar entre todos los bultos: van después de lo cerrado
+ * (`cerradas` = cuántas unidades cerradas lleva el pedido), en el orden de su número (P1, P2…).
+ */
+export function etiquetasPEnPedido(cajas: readonly ChecadoEtiquetaP[], cerradas: number): ChecadoEtiquetaP[] {
+  const base = Math.max(0, Math.trunc(cerradas));
+  const total = base + cajas.length;
+  return [...cajas].sort((a, b) => a.numero - b.numero).map((c, i) => ({ ...c, n: base + i + 1, total }));
+}
+
+/**
+ * `[GP.ST.15]` (2026-12-14, «sí» de Edgar) En qué unidad cuenta una lectura. Lo que se leyó ya cerrado (el código
+ * de la caja) cuenta como se leyó. Si se leyó otra cosa (la pieza, el paquete) y el renglón se PIDIÓ en una unidad
+ * cerrada (CJA, BTO, CUB), cuenta como cajas del pedido mientras falten cajas completas: las cajas sin código propio
+ * ya no dependen de que la checadora marque nada. Lo que no completa una caja va suelto a la caja P, y «Esta va
+ * suelta» (`sueltas`) lo fuerza. Un pedido en piezas que justo completa cajas sigue suelto (D-T19 a): manda la unidad
+ * del pedido, no la cantidad.
+ */
+export function unidadDeLectura(
+  leida: { unidad: string | null; factor: number },
+  linea: { unidad_pedida: string | null; factor_pedida: number | null },
+  cantidad: number,
+  restante: number,
+  sueltas: boolean,
+): { unidad: string | null; factor: number; por_pedido: boolean } {
+  const tal = { unidad: leida.unidad, factor: leida.factor, por_pedido: false };
+  if (sueltas || esCerrada(leida.unidad) || !esCerrada(linea.unidad_pedida)) return tal;
+  const fp = linea.factor_pedida == null ? NaN : Number(linea.factor_pedida);
+  if (!Number.isFinite(fp) || fp <= leida.factor) return tal;
+  if (restante + 1e-9 < cantidad * fp) return tal;
+  return { unidad: linea.unidad_pedida, factor: fp, por_pedido: true };
 }
 
 const num = (n: number): string => String(r3(n));
@@ -299,6 +335,7 @@ export class ChecadoService {
     const cantidad = peso !== null ? 1 : dto?.cantidad == null ? 1 : Number(dto.cantidad);
     if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 999) throw new BadRequestException('La cantidad va de 1 a 999.');
     const comoCajas = dto?.como_cajas === true;
+    const sueltas = dto?.sueltas === true;
     const userId = this.usuario();
 
     return this.tk.run(async (trx) => {
@@ -323,8 +360,10 @@ export class ChecadoService {
       }
       const nombre = linea.product_name ?? r.sku;
 
-      // Qué se está contando: una caja cerrada (por su etiqueta, o la pieza con "son cajas") o
-      // paquetería suelta que va a la caja P.
+      // Qué se está contando: una caja cerrada (por su etiqueta, porque el pedido es en cajas [GP.ST.15], o la
+      // pieza con "son cajas") o paquetería suelta que va a la caja P.
+      const esperado = Number(linea.qty_expected);
+      const antes = Number(linea.qty_checked);
       let unidad = r.unidad;
       let factor = r.factor;
       if (comoCajas) {
@@ -333,6 +372,11 @@ export class ChecadoService {
         }
         unidad = linea.unidad_mayor;
         factor = Number(linea.factor_mayor);
+      } else if (peso === null) {
+        const fp = linea.factor_pedida == null ? null : Number(linea.factor_pedida);
+        const u = unidadDeLectura({ unidad, factor }, { unidad_pedida: linea.unidad_pedida, factor_pedida: fp }, cantidad, esperado - antes, sueltas);
+        unidad = u.unidad;
+        factor = u.factor;
       }
       const kind: 'mayor' | 'menor' = comoCajas || esCerrada(unidad) ? 'mayor' : 'menor';
 
@@ -345,8 +389,6 @@ export class ChecadoService {
       }
 
       // Lo que sobra NO se registra: físicamente se regresa a su lugar.
-      const esperado = Number(linea.qty_expected);
-      const antes = Number(linea.qty_checked);
       if (excede(esperado, antes, qtyBase, linea.se_pesa)) {
         const fp = linea.factor_pedida == null ? null : Number(linea.factor_pedida);
         const en = (n: number) => cantidadEnUnidad(n, linea.qty_unit, linea.unidad_pedida, fp);
@@ -384,7 +426,7 @@ export class ChecadoService {
       if (!scan) throw new ConflictException('Ese escaneo ya se deshizo.');
       if (scan.package_id) {
         const caja = await trx('commercial.check_packages').where({ id: scan.package_id }).first('status', 'numero');
-        if (caja?.status === 'cerrada') throw new ConflictException(`La caja P${caja.numero} ya se cerró y etiquetó: ese escaneo ya no se deshace.`);
+        if (caja?.status === 'cerrada') throw new ConflictException(`La caja P${caja.numero} ya se cerró: ese escaneo ya no se deshace.`);
       }
       await trx('commercial.check_scans').where({ id: scanId }).update({ undone_at: trx.fn.now() });
       if (scan.line_id) {
@@ -424,13 +466,18 @@ export class ChecadoService {
       await trx('commercial.order_checks').where({ id: chk.id }).update({
         status: 'checado', finished_at: trx.fn.now(), wait_location: espera, updated_at: trx.fn.now(), updated_by: userId,
       });
-      this.logger.log(`[GP.4] checado terminado ${chk.order_code}: ${diferencias.length} diferencia(s), ${cajasP} caja(s) P`);
+      // [GP.ST.14] (D-T17 a) Todas las etiquetas salen aquí: las de las cajas P también, con su lugar «n/N».
+      await trx('commercial.check_packages').where({ check_id: chk.id, status: 'cerrada' }).whereNull('label_printed_at')
+        .update({ label_printed_at: trx.fn.now(), updated_at: trx.fn.now() });
+      const { etiquetas_cj, cajas_p } = await this.etiquetasDelPedido(trx, chk);
+      this.logger.log(`[GP.4] checado terminado ${chk.order_code}: ${diferencias.length} diferencia(s), ${cajasP} caja(s) P, ${etiquetas_cj.length + cajas_p.length} bulto(s)`);
       return {
         order_code: chk.order_code,
         destino: chk.destino_nombre,
         diferencias,
-        etiquetas_cj: await this.etiquetasCJDe(trx, chk.id),
-        etiqueta_p: etiquetaP,
+        etiquetas_cj,
+        etiqueta_p: etiquetaP ? (cajas_p.find((c) => c.id === etiquetaP.id) ?? etiquetaP) : null,
+        etiquetas_p: cajas_p,
         cajas_p: cajasP,
       };
     });
@@ -463,23 +510,8 @@ export class ChecadoService {
       const chk = await trx('commercial.order_checks').where({ id: checkId }).first('id', 'assigned_to', 'order_code', 'destino_nombre');
       if (!chk) throw new NotFoundException('Checado no encontrado.');
       if (chk.assigned_to !== userId) throw new ConflictException('Ese pedido lo checó otra persona.');
-      const { rows } = await trx.raw(
-        `SELECT c.id, c.numero, coalesce(sum(s.qty_units), 0) AS articulos, count(DISTINCT s.line_id)::int AS productos
-           FROM commercial.check_packages c
-           LEFT JOIN commercial.check_scans s ON s.package_id = c.id AND s.undone_at IS NULL
-          WHERE c.check_id = ? AND c.status = 'cerrada'
-          GROUP BY c.id, c.numero ORDER BY c.numero`,
-        [chk.id],
-      );
-      return {
-        order_code: chk.order_code,
-        destino: chk.destino_nombre,
-        etiquetas_cj: await this.etiquetasCJDe(trx, chk.id),
-        cajas_p: (rows as Array<{ id: string; numero: number; articulos: string; productos: number }>).map((r) => ({
-          id: r.id, numero: Number(r.numero), order_code: chk.order_code, destino: chk.destino_nombre,
-          articulos: r3(Number(r.articulos)), productos: Number(r.productos),
-        })),
-      };
+      const { etiquetas_cj, cajas_p } = await this.etiquetasDelPedido(trx, chk);
+      return { order_code: chk.order_code, destino: chk.destino_nombre, etiquetas_cj, cajas_p };
     });
   }
 
@@ -527,7 +559,11 @@ export class ChecadoService {
     return (nueva as { id: string }).id;
   }
 
-  /** Cierra la caja P abierta si lleva algo, y devuelve su etiqueta. null = no había o iba vacía. */
+  /**
+   * Cierra la caja P abierta si lleva algo, y devuelve lo que lleva. null = no había o iba vacía.
+   * `[GP.ST.14]` (D-T17 a) Cerrarla ya no la etiqueta: su número «n/N» depende del total del pedido, que sólo
+   * se sabe al terminar; `label_printed_at` lo pone `terminar`.
+   */
   private async cerrarAbierta(trx: Knex.Transaction, chk: { id: string; order_code: string; destino_nombre: string | null }): Promise<ChecadoEtiquetaP | null> {
     const caja = await trx('commercial.check_packages').where({ check_id: chk.id, status: 'abierta' }).forUpdate().first('id', 'numero');
     if (!caja) return null;
@@ -538,7 +574,7 @@ export class ChecadoService {
     );
     if (Number(rows[0].articulos) <= 0) return null;
     await trx('commercial.check_packages').where({ id: caja.id }).update({
-      status: 'cerrada', closed_at: trx.fn.now(), label_printed_at: trx.fn.now(), updated_at: trx.fn.now(),
+      status: 'cerrada', closed_at: trx.fn.now(), updated_at: trx.fn.now(),
     });
     return { id: caja.id, numero: Number(caja.numero), order_code: chk.order_code, destino: chk.destino_nombre, articulos: r3(Number(rows[0].articulos)), productos: Number(rows[0].productos) };
   }
@@ -558,7 +594,28 @@ export class ChecadoService {
       .del();
   }
 
-  private async etiquetasCJDe(trx: Knex.Transaction, checkId: string): Promise<ChecadoEtiquetaCJ[]> {
+  /** `[GP.ST.14]` Todas las etiquetas del pedido con una sola cuenta de bultos: lo cerrado y luego las cajas P. */
+  private async etiquetasDelPedido(
+    trx: Knex.Transaction,
+    chk: { id: string; order_code: string; destino_nombre: string | null },
+  ): Promise<{ etiquetas_cj: ChecadoEtiquetaCJ[]; cajas_p: ChecadoEtiquetaP[] }> {
+    const { rows } = await trx.raw(
+      `SELECT c.id, c.numero, coalesce(sum(s.qty_units), 0) AS articulos, count(DISTINCT s.line_id)::int AS productos
+         FROM commercial.check_packages c
+         LEFT JOIN commercial.check_scans s ON s.package_id = c.id AND s.undone_at IS NULL
+        WHERE c.check_id = ? AND c.status = 'cerrada'
+        GROUP BY c.id, c.numero ORDER BY c.numero`,
+      [chk.id],
+    );
+    const cajas: ChecadoEtiquetaP[] = (rows as Array<{ id: string; numero: number; articulos: string; productos: number }>).map((r) => ({
+      id: r.id, numero: Number(r.numero), order_code: chk.order_code, destino: chk.destino_nombre,
+      articulos: r3(Number(r.articulos)), productos: Number(r.productos),
+    }));
+    const etiquetas_cj = await this.etiquetasCJDe(trx, chk.id, cajas.length);
+    return { etiquetas_cj, cajas_p: etiquetasPEnPedido(cajas, etiquetas_cj.length) };
+  }
+
+  private async etiquetasCJDe(trx: Knex.Transaction, checkId: string, cajasP = 0): Promise<ChecadoEtiquetaCJ[]> {
     const { rows } = await trx.raw(
       `SELECT l.sku, l.product_name, s.unidad, sum(s.qty_units) AS cajas
          FROM commercial.check_scans s
@@ -569,7 +626,7 @@ export class ChecadoService {
       [checkId],
     );
     return etiquetasCJ((rows as Array<{ sku: string | null; product_name: string | null; unidad: string | null; cajas: string }>)
-      .map((r) => ({ sku: r.sku, producto: r.product_name, unidad: r.unidad, cajas: Number(r.cajas) })));
+      .map((r) => ({ sku: r.sku, producto: r.product_name, unidad: r.unidad, cajas: Number(r.cajas) })), cajasP);
   }
 
   /** Los renglones del checado: lo surtido (ya en Kepler) + la caja cerrada del producto en Kepler. */

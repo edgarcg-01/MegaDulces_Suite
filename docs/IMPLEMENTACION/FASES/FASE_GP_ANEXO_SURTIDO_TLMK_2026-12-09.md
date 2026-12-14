@@ -182,6 +182,8 @@ otro camión, *cuando* se escanea, *entonces* avisa y no la cuenta.
 | 2026-12-13 | **Simulador del flujo completo, fuera del repo** (scratchpad del dev): tres ventanas — surtidor (`/almacen/surtir`), checadora (`/almacen/checar`) y simulador (recorrido, botón de Facturación, hoja de códigos e impresora) — con las pantallas reales del view local y todo `/api` contestado en el navegador (websockets cerrados; nada llega a la API). Las reglas del checado se copiaron de `checado.service.ts` para imitarlo. Prueba automática de punta a punta: surtir 7 renglones con carreta → el checado dice que espera a Facturación → Facturación (simulada) → checar con un código ajeno, uno que sobra y dos cajas P → terminar → 3 trabajos a la impresora, cada uno junto a su etiqueta amarilla. Hallazgo: **Surtir con un solo almacén y una cuenta sin almacén asignado dice «Elige tu almacén» y no muestra con qué elegirlo** (el selector sólo sale con 2 o más y no toma el único, como sí hace Checar en `almacen-checar.component.ts:498`); no se tocó |
 | 2026-12-14 | **Surtir con un solo almacén ya no pide «Elige tu almacén» sin selector** (`bb3cae099`, GP.ST.1): sin almacén guardado ni uno de la cuenta que coincida, toma el único, igual que Checar. Con 2 o más sigue pidiendo elegir (la prueba negativa existente no cambió). Spec de Surtir 159/159; se agregó un `it.each` de 2 casos que sale rojo sin el arreglo (ley 16: prueba nueva, ninguna existente cambió). `check:pantalla almacen`: 0 nuevas. Mirado en local con `/api` simulado (view reiniciado, cuenta sin almacén, un almacén): sale «Padre Hidalgo» arriba y la lista de Telemarketing con su «Tomar», sin «Elige tu almacén». No mirado en prod con una cuenta real |
 | 2026-12-14 | **El recorrido de un pedido de Telemarketing por las ocho pantallas de Kepler, leído en el ODS** (§10, para el PM). Se hizo en el Kepler vivo de la 01, no en uno de pruebas, y la factura quedó timbrada: cancelarla lo decide Facturación. Lectura en sólo lectura, con el `system_identifier` de prod verificado, del pedido, su `U-D-41` y su `U-D-08`. Nuevo: el chofer está en `kdm1.c84`; las cantidades por etapa (`kdm2.c51`–`c54`) van en la presentación; los responsables son claves de Kepler. Todo indica que la guía nace en la asignación de transporte (P-GP.9), pero falta una foto antes y después para atribuir cada columna a su pantalla. Sin código. Abre D-K1–D-K4 para Edgar |
+| 2026-12-14 | **GP.ST.9 conectado en local, sin commit, y ficha §12 para Edgar.** «Sí» de Edgar a conectar la etiqueta amarilla, transmitido de palabra por el dev, sin texto escrito. En Checar (`almacen-checar.component.ts`): «Papel de etiquetas» por equipo (rollo de 3, amarillo 55 × 25 o 60 × 29; se recuerda en el navegador y lo que no se reconoce vuelve al rollo de 3); cerrar caja P, terminar y reimprimir mandan la amarilla con `bultoDeCajaP` / `bultoDeCerrada`; si no imprime, el aviso sugiere el rollo de 3. Además, el bloque de cantidad quedó como un grupo con rótulo y dice cuándo está armado («La próxima lectura cuenta 5 iguales»). Pruebas de Checar: 26 de 26 en verde sin cambiar ninguna; **faltan las del papel amarillo**. **No mirado**: el view local no compila por un export duplicado de otra sesión (`SIN_UNIDAD`, `libs/contracts/src/index.ts`). Al revisarlo con el dev salieron dos cambios de regla que mueven cuándo y con qué número se imprime: el «n/N» debe contar las cajas P y la caja se reconoce por la unidad del pedido → **§12, mediana, espera el «sí»**; GP.ST.9 no se commitea antes |
+| 2026-12-14 | **GP.ST.14 y GP.ST.15 construidos en local, con GP.ST.9** («sí» de Edgar de palabra, D-T17 a; §12). Servidor (`checado.service.ts`): `unidadDeLectura` cuenta como caja la pieza de un renglón pedido en CJA/BTO/CUB mientras falte una caja completa, con la excepción `sueltas` («Va suelta»); `como_cajas` se sigue aceptando. `etiquetasCJ(…, cajasP)` y `etiquetasPEnPedido` dan una sola cuenta de bultos («1/12 … 10/12», las cajas P al final «11/12»). Cerrar la caja P ya no la etiqueta: `label_printed_at` lo pone terminar, que devuelve `etiquetas_p` (campos nuevos opcionales en el contrato; el código de barras no cambia). Pantalla: sin «Son cajas cerradas»; todo se imprime en una sola tanda al terminar, en el papel del equipo; la caja P dice «3/3 · P1» (rollo de 3) o «3/3» y «PAQUETERÍA P1» (amarilla). Pruebas: servidor 38 (15 nuevas, dos mutaciones en rojo), pantalla y etiquetas 63 (7 nuevas, dos mutaciones en rojo); tipos de plantilla en verde; `check:pantalla almacen` 123 → 123, 0 nuevas. Etiqueta amarilla pintada con el peor caso («120/120», «PAQUETERÍA P12») en los dos rollos: nada se sale. **Ley 16: se cambiaron dos pruebas que ya existían** en `almacen-checar.component.spec.ts`, porque probaban la regla vieja («son cajas» y «cerrar la caja P imprime»). **No mirado**: ni la pantalla (el view local no compila por un export duplicado de otra sesión), ni contra base real, ni impreso en la TSC; el simulador del dev (fuera del repo) copia las reglas viejas del checado |
 
 ---
 
@@ -202,7 +204,7 @@ se cargue en el orden de la ruta: **el primer cliente, pegado a la puerta (se ca
 |---|---|---|---|---|
 | **GP.ST.7** | Carretas y carritos **libres** al pedir la carreta en Surtir | C3 | GP.11.5 | 🧪 local |
 | **GP.ST.8** | La **etiqueta del bulto** en el rollo amarillo (55 × 25 / 60 × 29) | C3 (papel) | — | 🧪 local, sin conectar |
-| **GP.ST.9** | La etiqueta sale **sola al cerrar** la bolsa, la paquetería o el bulto en el checado | C2→C3 | GP.ST.8, D-T12 | ⬜ |
+| **GP.ST.9** | La etiqueta sale **sola al cerrar** la bolsa, la paquetería o el bulto en el checado. Desde §12 (D-T17 a): todas salen al terminar, en el papel de cada equipo | C2→C3 | GP.ST.8, D-T12 | 🧪 local |
 | **GP.ST.10** | **Unidad y parada** de cada pedido abierto: `kdm1.c83` (unidad) y la ruta del domicilio de entrega (`kdm1.c10` + `c85` → `kdudent.c13`) con su orden en `kdm_rutas2.c4` (`ERP_KEPLER.md`, tabla de la guía). Hoy el orden sólo existe ya embarcado (`analytics.erp_shipment_stops.orden_visita`) | C0→C2 | D-T10, D-T11 | ⬜ |
 | **GP.ST.11** | **Ver qué lleva una paquetería** escaneando su etiqueta: los escaneos del checado ya guardan producto, unidad y cantidad por paquete (`commercial.check_scans`); falta el endpoint por código y la pantalla | C2→C3 | GP.ST.9, D-T13 | ⬜ |
 | **GP.ST.12** | **Plan de carga**: los bultos de la unidad en el orden inverso de las paradas (1.º en cargarse = última parada), con lo pendiente a la vista; el escaneo de carga es GP.ST.6 / GP.15.3 | C1→C3 | GP.ST.10, D-T6 | ⬜ |
@@ -330,3 +332,67 @@ FICHA: GP.12 — el estatus del pedido de Telemarketing en Kepler lo escribe la 
 
 **Antes de R1 hace falta:** tu «sí» a D-K1 y D-K2 · que el PM corra los permisos de GP.12.0e · la copia de Kepler (D-K2) ·
 y para D-K3, el catálogo de responsables de la 01.
+
+---
+
+## 12. Ficha para Edgar — el checado cuenta todos los bultos y reconoce la caja por el pedido (GP.ST.14, GP.ST.15)
+
+> **«Sí» de Edgar el 2026-12-14**, transmitido de palabra por el dev, con **D-T17 opción a**. D-T18 y D-T19 no se
+> firmaron aparte: se construyó con lo recomendado (la caja P sigue por triplicado; un pedido en piezas sale suelto).
+> Es **mediana**: cambia dos reglas del checado que ya leen la checadora, quien carga y el chofer, y
+> decide a qué bulto va cada cantidad. Sale de revisar con el dev la conexión de la etiqueta amarilla (GP.ST.9, con
+> «sí» de palabra para conectarla), y las dos cambian *cuándo* y *con qué número* se imprime. Por eso van juntas y
+> GP.ST.9 no se commitea hasta que firmes. Sin código todavía.
+
+**Lo que pasa hoy** (`libs/commercial/src/lib/commercial-picking/checado.service.ts`):
+
+- **Dos numeraciones en el mismo pedido.** Lo cerrado (CJA, BTO, CUB; `UNIDADES_CERRADAS` en `kdii-codigo.ts`) sale
+  «1/10 … 10/10» al terminar (`etiquetasCJ`, decisión del 2026-10-08 en GP.4). La paquetería —paquetes, bolsas y
+  piezas sueltas— va a la caja P y se etiqueta **al cerrarla**, a media revisión, como «P1», «P2», por triplicado.
+  Un pedido de 10 cajas y 2 cajas P lleva 12 bultos, pero las etiquetas dicen «de 10»: quien carga cuenta 10.
+- **La caja sin código propio depende de una casilla.** Si se escanea el código de la caja, el servidor ya sabe que
+  es caja. Si la caja no lo trae, la checadora escanea la pieza de adentro y, si no marca «Son cajas cerradas»
+  (`como_cajas`), se cuenta 1 pieza y va a la caja P.
+
+**Lo que se propone**
+
+| Item | Qué | Capas |
+|---|---|---|
+| **GP.ST.14** | «n/N» cuenta **todos** los bultos: N = cerradas + cajas P. Las cerradas primero; las de paquetería al final, con su marca: «11/12 · P1». El código de barras no cambia (`codigoEtiqueta`, tipo + número propio): hoy nadie lo vuelve a leer | C1 (`etiquetasCJ` y el cierre) → C3 (impresión) |
+| **GP.ST.15** | **La unidad del pedido decide si es caja.** Al escanear la pieza de un renglón pedido en CJA, BTO o CUB, mientras falte al menos una caja completa se cuenta 1 caja cerrada; lo que no completa una caja va suelto a la caja P. Pedido en PAQ, BOL o PZA: suelto, como hoy. La casilla «Son cajas cerradas» se quita y queda la excepción «Esta va suelta» | C1 (`escanear`) → C3 (el bloque de cantidad) |
+
+```
+FICHA: GP.ST.14 + GP.ST.15 — el checado cuenta todos los bultos y reconoce la caja por la unidad del pedido
+1. Acto:       que cada bulto de un pedido diga «n de N» con N = todos sus bultos, sin que la checadora marque si es caja
+2. Quién:      checadora de Padre Hidalgo (PC con pistola) · quien carga y el chofer, que cuentan los bultos ·
+               cuántas personas: NO MEDIDO
+3. Cuándo:     antes de que salgan pedidos de Telemarketing con la etiqueta amarilla (GP.ST.9). Sin evento con gente
+4. Tamaño:     MEDIANO. Dos papeles o más leen la etiqueta; decide a qué bulto va cada cantidad; cambia una regla
+               de GP.4 que ya existe
+5. Datos:      no hay tabla ni columna nueva. Lo que se lee ya está en order_check_lines (unidad_pedida, unidad_mayor,
+               factor_mayor), check_scans y check_packages. Testigo: lo que hay físicamente en la mesa del checado
+6. Heredado:   etiquetasCJ (numeración 1/N) · el cierre de la caja P, que hoy imprime en el momento · el «sobra» del
+               escaneo (lo que se pasa no se cuenta) · Deshacer, que ya existe y no deshace lo que va en una caja P
+               cerrada · la etiqueta amarilla de GP.ST.8 (bultoDeCajaP, bultoDeCerrada), que ya pinta lo que le dan
+7. Decisiones: D-T17 a D-T19 (abajo). No resuelve: la bolsa como bulto propio (D-T16) · la parada y la unidad en la
+               etiqueta (GP.ST.10)
+8. Rebanadas:  R1 GP.ST.15 en el servidor y la pantalla: la caja se reconoce sola; la numeración sigue como hoy
+               R2 GP.ST.14: numeración única y el momento de imprimir (D-T17)
+               R3 GP.ST.9 encima: el papel amarillo por equipo, ya escrito y sin commit
+9. Pruebas:    regla pura del servidor, con mutantes en rojo: pedido 2 CJA + pieza escaneada → 1 CJA · pedido
+               2 CJA con 1 caja ya contada y 10 piezas por checar → suelta · pedido en PAQ → suelto · «Esta va
+               suelta» → suelto aunque el pedido sea en cajas · 10 cerradas + 2 cajas P → 1/12 … 12/12 · sin cajas
+               P → 1/10 igual que hoy (negativa) · las barras no cambian. Contra la base local con el servicio real:
+               un pedido completo de punta a punta. Simulacro: el simulador de tres ventanas del dev (§8, 2026-12-13)
+               con un pedido de 10 cajas, paquetes y piezas, antes de que lo use una checadora
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-T17** | ¿Cuándo se imprime la etiqueta de la caja P, si su número depende del total? | a) todas juntas al terminar; al cerrar la caja P sólo se registra lo que lleva · b) al cerrarla sale «P1» y al terminar otra con «11/12» | **a)** | El total sólo se sabe al terminar, y las cerradas ya se imprimen ahí. b) imprime doble. Lo malo de a): con dos cajas P en la mesa, quedan sin etiqueta un rato |
+| **D-T18** | En el papel amarillo, ¿la caja P lleva 3 etiquetas (dos en la caja, una en la hoja del pedido, como el rollo de 3) o una? | 3 · 1 | **Preguntar al dueño de piso** con la hoja de prueba impresa en la TSC (D-T15) | Hoy se copió el triplicado; si la amarilla es una por bulto, sobran dos hojas por caja P |
+| **D-T19** | Pedido en piezas que justo completa cajas enteras (384 PZA = 2 CJA): ¿caja o suelto? | a) suelto: manda la unidad del pedido · b) caja, si la cantidad es múltiplo exacto | **a)** | Es lo que pidió el dev (manda la unidad del pedido). b) adivina por la cantidad, y se puede abrir después si la checadora lo pide |
+
+**Lo que no se midió:** cuántas veces la checadora usa hoy «Son cajas cerradas» o una cantidad mayor a 1 (se lee en
+`commercial.check_scans` en sólo lectura, con permiso); cuántos pedidos de Telemarketing se piden en CJA contra PAQ o PZA;
+si en la 01 hay cajas que traen su propio código de barras dado de alta en Kepler.

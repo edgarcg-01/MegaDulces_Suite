@@ -147,15 +147,17 @@ describe('AlmacenChecarComponent · la pantalla del checador (GP.4)', () => {
     expect(api['checadoEscanear']).toHaveBeenCalledTimes(2);
   });
 
-  it('cajas sin etiqueta: cantidad + "son cajas" viajan con el escaneo y luego se reinician', async () => {
+  // [GP.ST.15] (2026-12-14, «sí» de Edgar) Cambiada a pedido: «Son cajas cerradas» se quitó (la caja la reconoce el
+  // servidor por la unidad del pedido); lo que viaja con el escaneo ahora es la excepción «Va suelta».
+  it('cantidad + "va suelta" viajan con el escaneo y luego se reinician', async () => {
     await montar(P());
     c.paso(1);
     c.paso(1);
-    c.comoCajas.set(true);
+    c.sueltas.set(true);
     escanea('006001');
-    expect(api['checadoEscanear']).toHaveBeenCalledWith('chk-1', { code: '006001', cantidad: 3, como_cajas: true, peso_kg: undefined });
+    expect(api['checadoEscanear']).toHaveBeenCalledWith('chk-1', { code: '006001', cantidad: 3, sueltas: true, peso_kg: undefined });
     expect(c.cantidad()).toBe(1);
-    expect(c.comoCajas()).toBe(false);
+    expect(c.sueltas()).toBe(false);
   });
 
   it('⭐ prueba negativa: tras tocar "+" el foco regresa al escáner (si no, la lectura se perdía y su Enter volvía a sumar)', async () => {
@@ -252,14 +254,16 @@ describe('AlmacenChecarComponent · la pantalla del checador (GP.4)', () => {
     expect(api['checadoEscanear']).toHaveBeenLastCalledWith('chk-1', { code: '17083', cantidad: 1, como_cajas: undefined, peso_kg: 6.14 });
   });
 
-  it('⭐ cerrar la caja P imprime su etiqueta por TRIPLICADO (la fila de 3 del rollo)', async () => {
+  // [GP.ST.14] (2026-12-14, «sí» de Edgar, D-T17 a) Cambiada a pedido: cerrar la caja P ya NO imprime; su número
+  // «n/N» depende del total del pedido y sale al terminar (lo prueba checar-bultos.component.spec.ts).
+  it('⭐ cerrar la caja P la cierra y NO imprime: sus etiquetas salen al terminar', async () => {
     await montar(P({ cajas_p: [{ id: 'p1', numero: 1, status: 'abierta', contenido: [{ sku: '06001', producto: 'SNICKERS', unidad: 'PAQ', cantidad: 12 }] }] }));
     expect(texto()).toContain('Caja P1 abierta · 12 artículos');
-    boton('Cerrar caja P1 e imprimir sus 3 etiquetas')?.click();
+    boton('Cerrar caja P1')?.click();
     render();
-    const [lista] = imprimir.mock.calls[0];
-    expect(lista).toHaveLength(3);
-    expect(lista[0]).toMatchObject({ grande: 'P1', pedido: 'UD4001-0002781', codigo: '000278110001' });
+    expect(api['checadoCerrarCaja']).toHaveBeenCalledWith('chk-1');
+    expect(imprimir).not.toHaveBeenCalled();
+    expect(texto()).toContain('Caja P1 cerrada: apártala con el pedido. Sus etiquetas salen al terminar');
   });
 
   it('⭐ antes de terminar enseña qué no cuadra; al terminar las etiquetas 1/N salen solas', async () => {

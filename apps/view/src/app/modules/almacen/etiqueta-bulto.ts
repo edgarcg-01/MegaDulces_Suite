@@ -72,6 +72,11 @@ export interface EtiquetaBulto {
   numero: number;
   /** Cerrada: cuántas unidades cerradas lleva el pedido (el 7 de «3/7»). Paquetería: `null`. */
   total: number | null;
+  /**
+   * `[GP.ST.14]` Paquetería: su lugar entre TODOS los bultos del pedido («11/12»). Con él, el número grande es «11/12»
+   * y el rótulo dice «PAQUETERÍA P1». Sin él (o en lo cerrado), como siempre.
+   */
+  lugar?: { n: number; total: number } | null;
   /** Cerrada: la clave de su empaque (hoy CJA, BTO o CUB). Paquetería: `null`. */
   empaque: string | null;
   /** Qué lleva, en una línea: el producto (cerrada) o «12 artículos · 4 productos» (paquetería). */
@@ -101,6 +106,7 @@ export function bultoDeCajaP(e: ChecadoEtiquetaP, ruta: RutaDelBulto = SIN_RUTA)
     tipo: 'paqueteria',
     numero: e.numero,
     total: null,
+    lugar: e.n != null && e.total != null && e.total > 0 ? { n: e.n, total: e.total } : null,
     empaque: null,
     detalle: `${plural(e.articulos, 'artículo', 'artículos')} · ${plural(e.productos, 'producto', 'productos')}`,
     codigo: codigoEtiqueta(e.order_code, 'P', e.numero),
@@ -125,9 +131,16 @@ export function bultoDeCerrada(e: ChecadoEtiquetaCJ, orderCode: string, destino:
   };
 }
 
-/** Lo que se lee de lejos: «P3» o «3/7». */
-export function numeroGrande(e: Pick<EtiquetaBulto, 'tipo' | 'numero' | 'total'>): string {
+/** El rótulo del empaque; la paquetería con lugar dice cuál caja P es («PAQUETERÍA P1»), porque el número grande ya no. */
+export function rotuloDe(e: Pick<EtiquetaBulto, 'tipo' | 'empaque' | 'numero' | 'lugar'>): string {
+  const r = rotuloEmpaque(e.tipo, e.empaque);
+  return e.tipo === 'paqueteria' && e.lugar ? `${r} P${Math.max(0, Math.trunc(e.numero))}` : r;
+}
+
+/** Lo que se lee de lejos: «P3» o «3/7»; la paquetería con su lugar en el pedido, «11/12» (`[GP.ST.14]`). */
+export function numeroGrande(e: Pick<EtiquetaBulto, 'tipo' | 'numero' | 'total' | 'lugar'>): string {
   const n = Math.max(0, Math.trunc(e.numero));
+  if (e.tipo === 'paqueteria' && e.lugar) return `${Math.trunc(e.lugar.n)}/${Math.trunc(e.lugar.total)}`;
   if (e.tipo === 'paqueteria') return `P${n}`;
   return e.total != null && e.total > 0 ? `${n}/${Math.trunc(e.total)}` : String(n);
 }
@@ -206,7 +219,7 @@ export function etiquetaBultoHtml(e: EtiquetaBulto, qr: QrDibujado | null = null
   return `
           <div class="et eb eb-${e.tipo}">
             <div class="eb-top"><span class="eb-cli">${escHtml(e.cliente ?? '')}</span><span class="eb-fol">${escHtml(e.pedido)} · ${escHtml(unidad)}</span></div>
-            <div class="eb-mid"><span class="eb-num${clase ? ' ' + clase : ''}">${grande}</span><span class="eb-tipo"><b>${escHtml(rotuloEmpaque(e.tipo, e.empaque))}</b><span>${escHtml(e.detalle)}</span></span></div>
+            <div class="eb-mid"><span class="eb-num${clase ? ' ' + clase : ''}">${grande}</span><span class="eb-tipo"><b>${escHtml(rotuloDe(e))}</b><span>${escHtml(e.detalle)}</span></span></div>
             <div class="eb-bot">${barrasSvg(e.codigo, 'eb-bar', anchoBarrasMm(e.codigo))}<span class="eb-par"><span>PARADA</span><b>${parada}</b></span>${conQr ? `<span class="eb-qr" style="width:${qr.mm}mm;height:${qr.mm}mm">${qr.svg}</span>` : ''}</div>
           </div>`;
 }

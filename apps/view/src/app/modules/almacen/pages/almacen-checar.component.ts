@@ -10,6 +10,7 @@ import { ButtonModule } from 'primeng/button';
 import type {
   ChecadoCajaP,
   ChecadoEscaneoResultado,
+  ChecadoEtiquetaCJ,
   ChecadoEtiquetaP,
   ChecadoPedido,
   ChecadoRenglon,
@@ -19,6 +20,22 @@ import type {
 import { PickingService } from '../../reparto/picking.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { type Etiqueta, etiquetaDeCaja, etiquetaDeCajaP, imprimirEtiquetas } from '../checado-etiquetas';
+import { type EtiquetaBulto, bultoDeCajaP, bultoDeCerrada, imprimirEtiquetasBulto } from '../etiqueta-bulto';
+import type { RolloAmarillo } from '../anden/etiqueta-ubicacion';
+
+/**
+ * `[GP.ST.9]` El papel de las etiquetas lo elige CADA EQUIPO, porque depende del rollo que tenga puesto su
+ * impresora: el rollo de 3 de siempre (GP.4, `checado-etiquetas.ts`) o el amarillo de las ubicaciones con la
+ * etiqueta del bulto (GP.ST.8, `etiqueta-bulto.ts`). Sin elegir, sale la de siempre: si esto llega a un equipo
+ * cuya TSC sigue con el rollo de 3, no imprime en el papel equivocado. Si el amarillo queda para todos es D-T15.
+ */
+type Papel = 'tres' | RolloAmarillo;
+const PAPELES: readonly { v: Papel; l: string }[] = [
+  { v: 'tres', l: 'Rollo de 3' },
+  { v: '55x25', l: 'Amarillo 55 × 25' },
+  { v: '60x29', l: 'Amarillo 60 × 29' },
+];
+const PREF_PAPEL = 'gp.checar.papel';
 
 type Fase = 'cargando' | 'listo' | 'checando' | 'terminado';
 type Origen = '' | 'TELEMARK' | 'SUCURSAL';
@@ -27,7 +44,8 @@ type Tono = 'ok' | 'warn' | 'bad';
 interface EnCola {
   code: string;
   cantidad: number;
-  comoCajas: boolean;
+  /** `[GP.ST.15]` «Va suelta»: aunque el pedido sea en cajas, la lectura va a la caja P. */
+  sueltas: boolean;
 }
 
 const PREF_ALMACEN = 'gp.checar.almacen';
@@ -68,8 +86,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
  *
  * "Tomar siguiente" da un pedido surtido que Facturación ya pasó a SURTIDO en Kepler y que quien
  * checa no surtió (P4, lo cuida el servidor). Luego se **rastrilla**: lo que viene en caja cerrada
- * (CJA/BTO/CUB) cuenta una caja; lo demás entra a la caja P abierta. Cerrar la caja P imprime su
- * etiqueta por triplicado; terminar imprime las de las cajas "1/7…". Lo que sobra no se cuenta.
+ * (CJA/BTO/CUB) cuenta una caja, y desde `[GP.ST.15]` también la pieza de un renglón PEDIDO en cajas (lo
+ * decide el servidor por la unidad del pedido); lo demás entra a la caja P abierta. Lo que sobra no se cuenta.
+ * `[GP.ST.14]` (D-T17 a): cerrar la caja P sólo la aparta; TODAS las etiquetas salen al terminar, con una sola
+ * cuenta de bultos: «1/12 … 10/12» lo cerrado y «11/12 · P1» la paquetería (cada caja P por triplicado).
  *
  * ⭐ El escáner no espera: cada lectura entra a una cola y se manda una tras otra. El campo nunca se
  * bloquea, así que dos cajas pasadas seguidas son dos escaneos, no uno.
@@ -128,6 +148,16 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             @if (ultimo(); as u) {
               <button type="button" class="ck-sec ck-soltar" [disabled]="ocupado()" (click)="reimprimirUltimo()">Reimprimir etiquetas de {{ u.code }}</button>
             }
+            <!-- [GP.ST.9] Se elige una vez por equipo (el rollo que tiene puesto su impresora): plegado. -->
+            <details class="ck-papel">
+              <summary>Papel de etiquetas: <b>{{ papelTexto() }}</b></summary>
+              <div class="ck-seg" role="radiogroup" aria-label="Papel de etiquetas">
+                @for (o of papeles; track o.v) {
+                  <button type="button" role="radio" class="ck-seg-b" [class.on]="papel() === o.v" [attr.aria-checked]="papel() === o.v" (click)="elegirPapel(o.v)">{{ o.l }}</button>
+                }
+              </div>
+              <p class="ck-muted">Elige el rollo que tiene puesto la impresora de este equipo.</p>
+            </details>
           </section>
           @if (sinTrabajo(); as s) {
             <section class="ck-card ck-vacio" role="status">
@@ -161,20 +191,30 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                   <button type="submit" class="ck-btn" [disabled]="!codigo().trim()">Agregar</button>
                   <button type="button" class="ck-sec" [attr.aria-pressed]="teclado()" (click)="alternarTeclado()">{{ teclado() ? 'Ocultar teclado' : 'Teclado' }}</button>
                 </div>
-                <div class="ck-row ck-cant">
-                  <span class="ck-l">Cantidad</span>
-                  <!-- Ningún control de aquí se queda con el foco: el escáner teclea donde esté el foco, y en un
-                       botón la lectura se perdía y su Enter volvía a tocar el botón (prueba visual, 2026-10-10). -->
-                  <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(-1)" [disabled]="cantidad() <= 1" aria-label="Una menos">−</button>
-                  <span class="ck-n" aria-live="polite">{{ cantidad() }}</span>
-                  <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(1)" [disabled]="cantidad() >= 999" aria-label="Una más">+</button>
-                  <!-- +5 / +10 y no un campo escribible: con el teclado abierto se tapaba media pantalla y una
-                       lectura del escáner caía DENTRO de la cantidad ("20725226003894"; prueba visual 2026-10-10). -->
-                  <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(5)" [disabled]="cantidad() >= 999" aria-label="Cinco más">+5</button>
-                  <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(10)" [disabled]="cantidad() >= 999" aria-label="Diez más">+10</button>
-                  <label class="ck-check"><input type="checkbox" [ngModel]="comoCajas()" (ngModelChange)="comoCajas.set($event); enfocar()" name="cajas" /> Son cajas cerradas</label>
-                </div>
-                <p class="ck-hint">¿Varias iguales sin etiqueta? Pon cuántas (y marca "Son cajas cerradas" si lo son) ANTES de escanear la pieza.</p>
+                <!-- Formato (2026-12-14): la instrucción de dos renglones pasó a ser el título del grupo; − 1 + es un
+                     solo control; y cuando la próxima lectura va a contar más de una, el grupo se marca y lo dice. -->
+                <!-- [GP.ST.15] Ya no se marca «Son cajas cerradas»: si el renglón se pidió en cajas, la pieza cuenta
+                     caja (lo decide el servidor). Queda la excepción: «Va suelta». -->
+                <fieldset class="ck-varias" [class.ck-armada]="cantidad() > 1 || sueltas()">
+                  <legend class="ck-l"><b>¿Varias iguales?</b> Elige cuántas antes de escanear. Si el pedido es en cajas, cuentan cajas</legend>
+                  <div class="ck-row">
+                    <!-- Ningún control de aquí se queda con el foco: el escáner teclea donde esté el foco, y en un
+                         botón la lectura se perdía y su Enter volvía a tocar el botón (prueba visual, 2026-10-10). -->
+                    <div class="ck-stepper" role="group" aria-label="Cantidad">
+                      <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(-1)" [disabled]="cantidad() <= 1" aria-label="Una menos">−</button>
+                      <span class="ck-n" aria-live="polite">{{ cantidad() }}</span>
+                      <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(1)" [disabled]="cantidad() >= 999" aria-label="Una más">+</button>
+                    </div>
+                    <!-- +5 / +10 y no un campo escribible: con el teclado abierto se tapaba media pantalla y una
+                         lectura del escáner caía DENTRO de la cantidad ("20725226003894"; prueba visual 2026-10-10). -->
+                    <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(5)" [disabled]="cantidad() >= 999" aria-label="Cinco más">+5</button>
+                    <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(10)" [disabled]="cantidad() >= 999" aria-label="Diez más">+10</button>
+                    <label class="ck-check" [class.ck-check-on]="sueltas()"><input type="checkbox" [ngModel]="sueltas()" (ngModelChange)="sueltas.set($event); enfocar()" name="sueltas" /> Va suelta</label>
+                  </div>
+                  @if (cantidad() > 1 || sueltas()) {
+                    <p class="ck-armado">La próxima lectura cuenta <b>{{ cantidad() }} {{ cantidad() === 1 ? 'igual' : 'iguales' }}</b>{{ sueltas() ? ', sueltas a la caja P' : '' }}.</p>
+                  }
+                </fieldset>
               }
             </form>
 
@@ -210,7 +250,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                 @if (articulos(c) >= cajaPLlena) {
                   <p class="ck-llena">Lleva {{ articulos(c) }} artículos. Si ya no caben, ciérrala aquí: lo que sigas escaneando abre la P{{ c.numero + 1 }}.</p>
                 }
-                <button type="button" class="ck-btn" [disabled]="ocupado() || !c.contenido.length" (click)="cerrarCaja()">Cerrar caja P{{ c.numero }} e imprimir sus 3 etiquetas</button>
+                <button type="button" class="ck-btn" [disabled]="ocupado() || !c.contenido.length" (click)="cerrarCaja()">Cerrar caja P{{ c.numero }}</button>
               </section>
             } @else {
               <p class="ck-hint">La paquetería que escanees abre la caja P{{ siguienteP() }}.</p>
@@ -231,11 +271,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
 
             @if (cajasCerradas().length) {
               <details class="ck-cerradas">
-                <summary>{{ plural(cajasCerradas().length, 'caja P cerrada', 'cajas P cerradas') }}</summary>
+                <summary>{{ plural(cajasCerradas().length, 'caja P cerrada', 'cajas P cerradas') }} · sus etiquetas salen al terminar</summary>
                 @for (c of cajasCerradas(); track c.id) {
                   <div class="ck-cerrada">
                     <p><b>P{{ c.numero }}</b>: {{ contenidoTexto(c) }}</p>
-                    <button type="button" class="ck-sec" (click)="reimprimirCaja(c)">Reimprimir P{{ c.numero }}</button>
                   </div>
                 }
               </details>
@@ -278,8 +317,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
           @if (fin(); as f) {
             <section class="ck-card">
               <h2>{{ f.order_code }} checado</h2>
-              <p class="ck-muted">{{ f.destino || '—' }} · {{ plural(f.cajas_p, 'caja P', 'cajas P') }} · {{ cerradasTexto(f.etiquetas_cj) }}</p>
-              @if (f.etiqueta_p; as ep) { <p class="ck-muted">La caja P{{ ep.numero }} se cerró al terminar: se mandaron a imprimir sus 3 etiquetas.</p> }
+              <p class="ck-muted">{{ f.destino || '—' }} · {{ cargaTexto(f) }}</p>
               @if (f.diferencias.length) {
                 <p class="ck-warn">Sale con {{ plural(f.diferencias.length, 'diferencia', 'diferencias') }}:</p>
                 <ul class="ck-dif">
@@ -288,13 +326,12 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
               } @else {
                 <p class="ck-ok">Todo cuadró.</p>
               }
-              @if (f.etiquetas_cj.length) {
-                <p class="ck-muted">Se mandaron a imprimir sus {{ f.etiquetas_cj.length }} etiquetas (1/{{ f.etiquetas_cj.length }}…).</p>
+              @if (bultosDe(f)) {
+                <p class="ck-muted">Se mandaron a imprimir sus etiquetas, 1/{{ bultosDe(f) }} a {{ bultosDe(f) }}/{{ bultosDe(f) }}@if (cajasPDe(f).length) { (cada caja P por triplicado)}.</p>
+                <div class="ck-row">
+                  <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(f) }}</button>
+                </div>
               }
-              <div class="ck-row">
-                @if (f.etiquetas_cj.length) { <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ f.etiquetas_cj.length }}</button> }
-                @if (f.etiqueta_p; as ep) { <button type="button" class="ck-sec" (click)="imprimirP(ep)">Reimprimir P{{ ep.numero }}</button> }
-              </div>
               <button type="button" class="ck-go" [disabled]="ocupado()" (click)="tomar()"><i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span></button>
             </section>
           }
@@ -325,8 +362,19 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-select:focus-visible, .ck-input:focus-visible { outline:2px solid var(--action-ring); outline-offset:1px; }
     .ck-row { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
     .ck-row .ck-input { flex:1; min-width:10rem; }
-    .ck-cant { margin-top:.4rem; }
-    .ck-cant .ck-l { margin:0; }
+    /* El grupo «varias iguales»: un recuadro tenue; se marca con el color de acción cuando la próxima lectura cuenta más de una. */
+    .ck-varias { margin:var(--sp-2) 0 0; padding:.35rem var(--sp-2) var(--sp-2); border:1px solid var(--border-color); border-radius:var(--r-lg); min-width:0; }
+    .ck-varias legend { padding:0 .3rem; margin:0; }
+    .ck-armada { border-color:var(--action); box-shadow:inset 3px 0 0 var(--action); }
+    .ck-armado { margin:.45rem 0 0; font-size:var(--fs-body); color:var(--text-main); }
+    /* − 1 + es un solo control: un borde, los botones sin el suyo. */
+    .ck-stepper { display:inline-flex; align-items:center; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
+    .ck-stepper .ck-step { border:0; background:transparent; }
+    .ck-check-on { border-color:var(--action); font-weight:700; }
+    .ck-papel { margin-top:var(--sp-3); }
+    .ck-papel summary { min-height:var(--tap-min); display:flex; align-items:center; cursor:pointer; font-size:var(--fs-sm); color:var(--text-muted); }
+    .ck-papel summary b { color:var(--text-main); margin-left:.3rem; }
+    .ck-papel .ck-seg { margin:.4rem 0 .25rem; }
     /* --tap-min vale 0 con mouse: el botón de un solo signo necesita su propia medida o desaparece. */
     .ck-step { display:inline-flex; align-items:center; justify-content:center; width:max(2.75rem, var(--tap-min)); height:max(2.75rem, var(--tap-min)); padding:0; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); color:var(--text-main); font-size:var(--fs-lg); line-height:1; cursor:pointer; }
     .ck-step:disabled { color:var(--text-muted); cursor:not-allowed; }
@@ -339,7 +387,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-listo p { margin:0; font-size:var(--fs-lg); }
     /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */ .ck-llena { margin:0; font-size:var(--fs-body); color:var(--warn-soft-fg); font-weight:600; }
     .ck-n { min-width:2.5rem; text-align:center; font-family:var(--font-mono); font-size:var(--fs-lg); font-weight:800; }
-    .ck-check { display:inline-flex; align-items:center; gap:.4rem; min-height:var(--tap-min); font-size:var(--fs-sm); cursor:pointer; }
+    .ck-check { display:inline-flex; align-items:center; gap:.4rem; min-height:max(2.75rem, var(--tap-min)); padding:0 .7rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); font-size:var(--fs-body); cursor:pointer; }
     .ck-check input { width:1.25rem; height:1.25rem; }
     .ck-seg { display:flex; gap:.4rem; flex-wrap:wrap; margin-bottom:var(--sp-3); }
     .ck-seg-b { min-height:var(--tap-min); padding:0 1rem; border:1px solid var(--border-color); border-radius:var(--r-pill); background:var(--card-bg); color:var(--text-main); font:inherit; cursor:pointer; }
@@ -426,7 +474,8 @@ export class AlmacenChecarComponent implements OnInit {
   readonly enLinea = signal(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
   readonly codigo = signal('');
   readonly cantidad = signal(1);
-  readonly comoCajas = signal(false);
+  /** `[GP.ST.15]` «Va suelta» para la próxima lectura. */
+  readonly sueltas = signal(false);
   readonly teclado = signal(false);
   readonly pidePeso = signal<{ code: string; producto: string } | null>(null);
   /** Vacío al pedirlo: con un 0 puesto, teclear 2.5 dejaba "02.5". */
@@ -465,8 +514,15 @@ export class AlmacenChecarComponent implements OnInit {
   readonly cajasCerradas = computed(() => (this.pedido()?.cajas_p ?? []).filter((c) => c.status === 'cerrada'));
   readonly siguienteP = computed(() => (this.pedido()?.cajas_p ?? []).reduce((m, c) => Math.max(m, c.numero), 0) + 1);
 
+  readonly papeles = PAPELES;
+  readonly papel = signal<Papel>('tres');
+  readonly papelTexto = computed(() => PAPELES.find((p) => p.v === this.papel())?.l ?? '');
+
   ngOnInit(): void {
     this.origen.set(this.leer(PREF_ORIGEN) as Origen);
+    const papel = this.leer(PREF_PAPEL);
+    // Se valida contra la lista: un valor viejo o manipulado no manda una medida inventada a la TSC.
+    if (PAPELES.some((p) => p.v === papel)) this.papel.set(papel as Papel);
     try {
       const u = JSON.parse(this.leer(PREF_ULTIMO) || 'null') as { id?: string; code?: string } | null;
       if (u?.id && u.code) this.ultimo.set({ id: u.id, code: u.code });
@@ -521,6 +577,11 @@ export class AlmacenChecarComponent implements OnInit {
     this.sinTrabajo.set(null);
   }
 
+  elegirPapel(p: Papel): void {
+    this.papel.set(p);
+    this.guardar(PREF_PAPEL, p);
+  }
+
   elegirOrigen(o: Origen): void {
     this.origen.set(o);
     this.guardar(PREF_ORIGEN, o);
@@ -568,15 +629,15 @@ export class AlmacenChecarComponent implements OnInit {
     const pp = this.pidePeso();
     if (pp) {
       if (!this.pesoValido()) return;
-      this.mandar({ code: pp.code, cantidad: 1, comoCajas: false }, Number(this.peso()));
+      this.mandar({ code: pp.code, cantidad: 1, sueltas: false }, Number(this.peso()));
       return;
     }
     const code = this.codigo().trim();
     if (!code || !this.pedido()) return;
-    this.cola.update((c) => [...c, { code, cantidad: this.cantidad(), comoCajas: this.comoCajas() }]);
+    this.cola.update((c) => [...c, { code, cantidad: this.cantidad(), sueltas: this.sueltas() }]);
     this.codigo.set('');
     this.cantidad.set(1);
-    this.comoCajas.set(false);
+    this.sueltas.set(false);
     this.siguienteDeLaCola();
     this.enfocar();
   }
@@ -615,23 +676,15 @@ export class AlmacenChecarComponent implements OnInit {
       next: (r) => {
         this.ocupado.set(false);
         this.pedido.set(r.pedido);
-        this.aviso.set({ tono: 'ok', texto: `Caja P${r.etiqueta.numero} cerrada. Pega dos etiquetas en lados distintos de la caja y la tercera en la hoja del pedido.` });
-        this.imprimirP(r.etiqueta);
+        // [GP.ST.14] (D-T17 a) Su número «n/N» depende del total del pedido: la etiqueta sale al terminar.
+        this.aviso.set({ tono: 'ok', texto: `Caja P${r.etiqueta.numero} cerrada: apártala con el pedido. Sus etiquetas salen al terminar, con las de todo el pedido.` });
+        this.enfocar();
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
         this.aviso.set({ tono: 'bad', texto: this.mensaje(e, 'No se pudo cerrar la caja.') });
         this.enfocar();
       },
-    });
-  }
-
-  reimprimirCaja(c: ChecadoCajaP): void {
-    const p = this.pedido();
-    if (!p) return;
-    this.imprimirP({
-      id: c.id, numero: c.numero, order_code: p.order_code, destino: p.destino,
-      articulos: this.articulos(c), productos: new Set(c.contenido.map((x) => x.sku)).size,
     });
   }
 
@@ -674,12 +727,8 @@ export class AlmacenChecarComponent implements OnInit {
         this.confirmando.set(false);
         this.espera.set('');
         this.fase.set('terminado');
-        // La caja P que seguía abierta primero; luego las de cajas 1/N. Encadenadas: una sola
-        // impresión a la vez, y no se pierden con un toque a "Tomar siguiente".
-        const cajas = r.etiquetas_cj.map((e) => etiquetaDeCaja(e, r.order_code, r.destino));
-        const imprimirCajas = () => imprimirEtiquetas(cajas);
-        if (r.etiqueta_p) this.imprimirP(r.etiqueta_p, imprimirCajas);
-        else imprimirCajas();
+        // [GP.ST.14] Todas las etiquetas del pedido en UNA impresión: las cajas P (por triplicado) y lo cerrado.
+        this.imprimirTodo(r.etiquetas_cj, this.cajasPDe(r), r.order_code, r.destino);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -717,17 +766,11 @@ export class AlmacenChecarComponent implements OnInit {
     this.api.checadoEtiquetas(u.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
-        const lista: Etiqueta[] = [];
-        for (const p of r.cajas_p) {
-          const et = etiquetaDeCajaP(p);
-          lista.push(et, et, et);
-        }
-        lista.push(...r.etiquetas_cj.map((e) => etiquetaDeCaja(e, r.order_code, r.destino)));
-        if (!lista.length) {
+        if (!r.cajas_p.length && !r.etiquetas_cj.length) {
           this.sinTrabajo.set(`${r.order_code} no tiene etiquetas que imprimir.`);
           return;
         }
-        imprimirEtiquetas(lista);
+        this.imprimirTodo(r.etiquetas_cj, r.cajas_p, r.order_code, r.destino);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -736,16 +779,64 @@ export class AlmacenChecarComponent implements OnInit {
     });
   }
 
+  /** Reimprime todas las etiquetas del pedido recién terminado. */
   imprimirCajas(): void {
     const f = this.fin();
-    if (f) imprimirEtiquetas(f.etiquetas_cj.map((e) => etiquetaDeCaja(e, f.order_code, f.destino)));
+    if (f) this.imprimirTodo(f.etiquetas_cj, this.cajasPDe(f), f.order_code, f.destino);
   }
 
-  /** La etiqueta de la caja P por triplicado: llena la fila de 3 del rollo. */
-  imprimirP(e: ChecadoEtiquetaP, despues?: () => void): void {
-    const et: Etiqueta = etiquetaDeCajaP(e);
-    imprimirEtiquetas([et, et, et], () => {
-      this.enfocar();
+  /** `[GP.ST.14]` Cuántos bultos lleva el pedido terminado: lo cerrado más las cajas P. */
+  bultosDe(f: ChecadoTerminarResponse): number {
+    return f.etiquetas_cj.length + this.cajasPDe(f).length;
+  }
+
+  /** «12 en total: 10 cajas y 2 cajas P». No dice «bultos»: así se llama también una unidad (BTO). */
+  cargaTexto(f: ChecadoTerminarResponse): string {
+    const n = this.bultosDe(f);
+    if (!n) return 'Sin etiquetas que imprimir';
+    const partes: string[] = [];
+    if (f.etiquetas_cj.length) partes.push(cerradasTexto(f.etiquetas_cj));
+    const p = this.cajasPDe(f).length;
+    if (p) partes.push(plural(p, 'caja P', 'cajas P'));
+    return `${n} en total: ${partes.join(' y ')}`;
+  }
+
+  /** Las cajas P con su lugar «n/N». Un servidor anterior a GP.ST.14 sólo manda la que se cerró al terminar. */
+  cajasPDe(f: ChecadoTerminarResponse): ChecadoEtiquetaP[] {
+    return f.etiquetas_p ?? (f.etiqueta_p ? [f.etiqueta_p] : []);
+  }
+
+  /**
+   * `[GP.ST.14]` Todas las etiquetas del pedido, en el papel de este equipo y en una sola impresión: primero cada
+   * caja P por triplicado (dos en lados distintos de la caja y la tercera en la hoja del pedido; D-T18 decide si en
+   * el amarillo sigue siendo así), luego lo cerrado. En el rollo de 3 cada caja P llena una fila.
+   */
+  private imprimirTodo(cj: readonly ChecadoEtiquetaCJ[], cajasP: readonly ChecadoEtiquetaP[], orderCode: string, destino: string | null): void {
+    const listo = () => this.enfocar();
+    const papel = this.papel();
+    if (papel === 'tres') {
+      const lista: Etiqueta[] = [];
+      for (const p of cajasP) {
+        const et = etiquetaDeCajaP(p);
+        lista.push(et, et, et);
+      }
+      lista.push(...cj.map((e) => etiquetaDeCaja(e, orderCode, destino)));
+      if (lista.length) imprimirEtiquetas(lista, listo);
+      return;
+    }
+    const amarillas: EtiquetaBulto[] = [];
+    for (const p of cajasP) {
+      const b = bultoDeCajaP(p);
+      amarillas.push(b, b, b);
+    }
+    amarillas.push(...cj.map((e) => bultoDeCerrada(e, orderCode, destino)));
+    if (amarillas.length) this.imprimirAmarillas(amarillas, papel, listo);
+  }
+
+  /** `[GP.ST.9]` La etiqueta amarilla del bulto (GP.ST.8). El QR de la paquetería se dibuja antes: es diferido. */
+  private imprimirAmarillas(es: EtiquetaBulto[], rollo: RolloAmarillo, despues?: () => void): void {
+    imprimirEtiquetasBulto(es, rollo, despues).catch(() => {
+      this.aviso.set({ tono: 'bad', texto: 'No se pudieron preparar las etiquetas amarillas. Cambia a «Rollo de 3» en «Papel de etiquetas» y reimprime.' });
       despues?.();
     });
   }
@@ -800,7 +891,7 @@ export class AlmacenChecarComponent implements OnInit {
     if (!p) return;
     this.enviando = true;
     this.api
-      .checadoEscanear(p.id, { code: item.code, cantidad: item.cantidad, como_cajas: item.comoCajas || undefined, peso_kg: pesoKg })
+      .checadoEscanear(p.id, { code: item.code, cantidad: item.cantidad, sueltas: item.sueltas || undefined, peso_kg: pesoKg })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
