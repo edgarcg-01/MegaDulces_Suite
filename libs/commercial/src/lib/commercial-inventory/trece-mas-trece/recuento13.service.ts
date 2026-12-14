@@ -423,6 +423,11 @@ const MENSAJES: Record<string, string> = {
   CONTADOR_SIGUE_CONTANDO: 'Primero termina de contar tus anaqueles; después te tocan recuentos.',
   // `[ICR.13+13.E14]` La excepción a la regla 5.
   MOTIVO_REQUERIDO: 'Falta el motivo de la excepción.',
+  // `[ICR.RD2]` La hora de corte del reconteo de diferencias (D33).
+  NO_ES_FLUJO_DE_DIFERENCIAS: 'Este inventario no tiene hora de corte: se recuenta hasta terminar.',
+  NO_PUEDE_CORTAR: 'La hora de corte la da un supervisor de este inventario o el capitán.',
+  ANAQUELES_ABIERTOS: 'Todavía hay anaqueles sin cerrar: primero se termina de contar.',
+  YA_SE_CORTO: 'El reconteo ya se cortó.',
 };
 
 /**
@@ -870,6 +875,45 @@ export class Recuento13Service {
     });
   }
 
+  /**
+   * `[ICR.RD2]` La hora de corte del reconteo de diferencias (Edgar, 2026-12-14, D33): el supervisor del folio o el
+   * capitán la da con todo contado, una sola vez. Como cada acción, el modelo decide primero (`cortarReconteo`); sólo
+   * si acepta se escribe en el folio quién y cuándo, y el motor cancela con su motivo lo que no se alcanzó a recontar:
+   * esos productos pasan a Prevención con nombre. ⛔ Nunca es automática.
+   */
+  async cortarReconteo(countId: string): Promise<{ cortado: true; en: string; motor: Hecho13['motor'] }> {
+    const uid = this.userId();
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await this.folio13(trx, countId, true);
+      await candado13(trx, countId);
+      const { l, a, r } = await reconstruir13(trx, countId);
+      const puede = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid) || (!!l.folio.captain_user_id && l.folio.captain_user_id === uid);
+      if (!puede) throw rechazoHttp('NO_PUEDE_CORTAR');
+      const ahora: Date = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t;
+      try {
+        r.folio.cortarReconteo(uid, a.minuto(ahora));
+      } catch (e) {
+        if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
+        throw e;
+      }
+      const n = await trx('commercial.inventory_counts')
+        .where({ id: countId })
+        .whereNull('recount_cutoff_at')
+        .update({ recount_cutoff_at: ahora, recount_cutoff_by: uid, updated_at: ahora, updated_by: uid });
+      // Bajo el candado nadie más corta: si no se escribió, la base y el modelo no cuadran.
+      if (n !== 1) throw rechazoHttp('YA_SE_CORTO');
+      let motor: Hecho13['motor'] = 'al_dia';
+      try {
+        await trx.transaction((sp) => reconciliar13(sp, countId, uid));
+      } catch (e) {
+        motor = 'NO_MEDIDO';
+        this.logger.error(`[ICR.RD2] NO MEDIDO: el motor falló después de la hora de corte del folio ${countId}: ${(e as Error).message}. El corte quedó; la siguiente acción lo reintenta.`);
+      }
+      this.logger.log(`[ICR.RD2] folio ${countId}: hora de corte del reconteo, la dio ${uid}`);
+      return { cortado: true, en: new Date(ahora).toISOString(), motor };
+    });
+  }
+
   /** Devolver a la fila una tarea tomada (la mía, o la de cualquiera si soy supervisor del folio). */
   async soltar(countId: string, tareaId: string): Promise<{ soltada: true; tarea_id: string }> {
     const uid = this.userId();
@@ -1182,7 +1226,11 @@ export class Recuento13Service {
         pass: 1,
         signed_by: uid,
         read_at: trx.raw('clock_timestamp()'),
-        gate: JSON.stringify({ metodo: METODO_13_13, como: firmaComo, acta, con_salvedades: conSalvedades, salvedades: conSalvedades ? escritas : null }),
+        // `[ICR.RD2]` El acta del reconteo de diferencias lo declara: la base le exige tres condiciones, no cinco.
+        gate: JSON.stringify({
+          metodo: METODO_13_13, como: firmaComo, acta, con_salvedades: conSalvedades, salvedades: conSalvedades ? escritas : null,
+          ...(rec.a.cfg.parametros?.flujo_diferencias === 1 ? { flujo_diferencias: 1 } : {}),
+        }),
         // `[ICR.13+13.F.S]` El acta en sus columnas: la base vuelve a exigir lo que el modelo decidió (ck_inv_acts_13_13,
         // ck_inv_acts_cumple y ck_inv_acts_forzada). Un acta que dice cumplir sin cumplir, o forzada sin motivo, no entra.
         method: METODO_13_13,
