@@ -200,7 +200,8 @@ export const ARBITRO_MARCAS_SQL = `
 
 /**
  * `[CANON.6.14]` Códigos de barras: misma regla que `computeBarcodes` (`services/feeds-ingest/barcode-compute.js`)
- * — por plaza, slots BASE c7/c93 (unidad c11, PZA si falta), U2 c82/c95 (c80), U3 c85 (c83); código real = 8–14
+ * — por plaza, slots BASE c7/c93/c102 (unidad c11, PZA si falta), U2 c82/c95/c96 (c80), U3 c85 (c83) (`[GP.4.1]`,
+ * ERP_KEPLER §3.y.4: c102 y c96 desde el 2026-12-14); código real = 8–14
  * dígitos, no todo ceros, distinto del SKU; un (sku, código) en varios slots se queda con el de mayor precedencia.
  * Cuenta tres cosas que deben ser 0:
  *   · faltan  — Kepler trae el código, el producto vive, y no hay fila viva con ese (sku, código);
@@ -222,7 +223,8 @@ export const ARBITRO_CODIGOS_SQL = `
     SELECT DISTINCT btrim(k.c1) AS sku, upper(v.u) AS unit, btrim(v.bc) AS bc
       FROM kepler_ods.kdii k
       CROSS JOIN LATERAL (VALUES (k.c7, coalesce(nullif(btrim(k.c11), ''), 'PZA')), (k.c93, coalesce(nullif(btrim(k.c11), ''), 'PZA')),
-                                 (k.c82, nullif(btrim(k.c80), '')), (k.c95, nullif(btrim(k.c80), '')),
+                                 (k.c102, coalesce(nullif(btrim(k.c11), ''), 'PZA')),
+                                 (k.c82, nullif(btrim(k.c80), '')), (k.c95, nullif(btrim(k.c80), '')), (k.c96, nullif(btrim(k.c80), '')),
                                  (k.c85, nullif(btrim(k.c83), ''))) AS v(bc, u)
      WHERE btrim(coalesce(k.c1, '')) <> '' AND v.u IS NOT NULL),
   kep AS MATERIALIZED (
