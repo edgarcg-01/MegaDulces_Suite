@@ -1595,3 +1595,20 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 - **Arreglo, sin hacer:** limpiar `data()` y `lastId` cuando `customerId` es nulo. Y el vacío del
   panel dice «Sin datos de 360° todavía» también cuando nunca se preguntó y cuando la carga falló:
   los tres estados tienen que distinguirse (ley 12).
+
+## Addendum — `AUD-DAT.45`: la devolución de contado en caja mete la pieza devuelta a la factura global (2026-12-13)
+
+**Estado: medido en pg-prod (sólo lectura), sin arreglo. Lo encontró la fase [`NCC`](FASES/FASE_NCC_NOTAS_CREDITO_CLIENTES.md) §1.**
+
+- **Qué pasa:** en caja, la misma persona convierte el ticket (`U-D-10`) en factura no fiscal `U-D-12` y minutos
+  después hace la devolución no fiscal `U-A-25` contra ella. La global `U-D-6` de esa noche toma **exactamente las
+  piezas devueltas**.
+- **Cuánto:** del 1-oct al 12-dic-2026, 333 de 356 devoluciones `U-A-25` ligadas a una `U-D-12`, en 403 renglones.
+  Testigo: el XML timbrado de la global trae el ticket como concepto con el importe devuelto antes de impuestos en
+  28 de 29 casos de muestra. Ningún egreso se relaciona con una global desde octubre.
+- **Por qué importa (ley 4):** se declara al SAT venta que se devolvió, o la contabilidad queda por debajo de los CFDI
+  emitidos; cuál de las dos, lo dice el contador. El importe no se publica aquí: es una cifra del negocio.
+- **Toca a `[CSU.45]`:** su detector de doble factura cuenta estos casos. No es lo vendido facturado dos veces: es la
+  pieza devuelta en la global (NCC D6).
+- **NO MEDIDO:** el mecanismo interno de Kepler (se infiere que la devolución regresa `kdm2.c24` al ticket), la póliza
+  de la `U-A-25`, y lo anterior a oct-2026 (las `U-A-25` no tenían liga).

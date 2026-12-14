@@ -17597,3 +17597,18 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
 - [ ] ⬜ **[PDV.R3]** Catálogo versionado y usuarios (DF firmada: vencen a las 72 h sin central) por el nodo. Espera R2.
 - [ ] ⬜ **[PDV.R4]** Traductor a Kepler y conciliador. Espera DB.
 - [ ] ⬜ **[PDV.R5]** Piloto en Yurécuaro. Espera D0.
+
+## Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_NCC_NOTAS_CREDITO_CLIENTES.md)
+
+Pedido de Francisco (2026-12-13): *«tenemos que revisar y crear desde la Suite el módulo de notas de crédito de clientes»*. Grande (§A.5): ficha sin firmar, D1–D5 y D7 por firmar; D6 tomada por Claude (técnica). Arranca el 2026-12-14.
+
+- [ ] **[NCC.0.1]** 🧪 C0 medido en prod (sólo lectura, 2026-12-13): Kepler es el único emisor (1,380 de 1,380 `U-A-21` del SAT en Kepler); FE.12 con 0 usos; `NCRE` = sistema anterior a Kepler. **Hallazgo:** la devolución de contado ticket → `U-D-12` → `U-A-25` mete la pieza devuelta a la global de la noche: 333 de 356 desde el 1-oct, testigo XML 28 de 29, 0 egresos relacionados a una global. Scripts con montos fuera del repo (plan, cabecera). Se cierra cuando `[NCC.0.2]` lo re-mide desde el repo.
+- [ ] **[NCC.0.2]** ⬜ La cadena nota → `U-D-12` → ticket → renglón de la global en `database/scripts/ncc0-devoluciones-en-global-prod.js`, con su control (devolución cuya pieza no entró) y sin montos en lo que se publica.
+- [ ] **[NCC.0.3]** ⬜ Por qué la global toma la pieza: `kdm2.c24` del renglón del ticket, foto antes/después de una devolución real (sólo lectura; no se provoca una en prod).
+- [ ] **[NCC.0.4]** ⬜ ¿Kepler (`DocNew`, como `[CAU]`) puede timbrar una `U-A-21` con `CfdiRelacionado` a la global? Decide D2.
+- [ ] **[NCC.0.5]** ⬜ Reparto de las devoluciones por tamaño, sucursal y persona (para D5).
+- [ ] **[NCC.R1]** ⬜ Lista diaria «piezas devueltas que facturó la global» para Contabilidad (lectura). Espera NCC.0.2 y D7.
+- [ ] **[NCC.R2]** ⬜ Nota de compensación contra la global (escribe; interruptor por sucursal; ensayo en copia). Espera D1–D3 y NCC.0.4.
+- [ ] **[NCC.R3]** ⬜ Procedimiento de devolución en caja que no meta la pieza a la global. Espera D1 y NCC.0.3.
+- [ ] **[NCC.R4]** ⬜ Autorización de devolución y bonificación por regla con dueño. Espera D5.
+- [ ] **[NCC.D6]** ⬜ En `[CSU.45]`, separar del detector de doble factura los tickets cuya `U-D-12` tiene devolución `U-A-25` (clase «pieza devuelta en la global»). Lo hace CSU con su dueño; caso conocido: 03, caja 7, folio 0001906.
