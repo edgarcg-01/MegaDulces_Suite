@@ -252,6 +252,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // [GP.3c] Consola de surtido: una sola clave, que ve Y maneja (la pantalla existe para decidir).
           // [GP.4] Checado: pantalla de foco del checador. Una clave, que hace (no hay sólo-ver).
           { id: 'checar', label: 'Checar pedidos', route: '/almacen/checar', view: [Permission.ALMACEN_CHECADO_GESTIONAR], manage: [Permission.ALMACEN_CHECADO_GESTIONAR] },
+          // `[GP.15.4]` Embarque: cargar la unidad por escaneo. Una clave, que hace (no hay sólo-ver).
+          { id: 'embarque', label: 'Cargar unidades', route: '/almacen/embarque', view: [Permission.ALMACEN_EMBARQUE_GESTIONAR], manage: [Permission.ALMACEN_EMBARQUE_GESTIONAR] },
           // `[RE.ETQ.2.4]` Etiquetas de caja de la orden de entrada (Fase RE). Una clave, que hace: la pantalla
           // existe para imprimir. Repartida por migración en la misma entrega.
           { id: 'etiquetas-caja', label: 'Etiquetas de caja', route: '/almacen/etiquetas', view: [Permission.ALMACEN_ETIQUETAS_CAJA], manage: [Permission.ALMACEN_ETIQUETAS_CAJA] },

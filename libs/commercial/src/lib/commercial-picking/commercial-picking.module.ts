@@ -10,6 +10,9 @@ import { ChecadoService } from './checado.service';
 import { ChecadoKeplerService } from './checado-kepler.service';
 import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
 import { EmbarqueRutaModule } from './embarque-ruta.module';
+import { EmbarqueRutaService } from './embarque-ruta.service';
+import { EmbarqueCargaController } from './embarque-carga.controller';
+import { EMBARQUE_PARADAS, EmbarqueCargaService } from './embarque-carga.service';
 
 /**
  * Fase SU.2 — pool de pedidos por surtir y olas de surtido (ADR-067).
@@ -24,12 +27,14 @@ import { EmbarqueRutaModule } from './embarque-ruta.module';
   imports: [ScopeModule, EmbarqueRutaModule],
   // [GP.3c.2] La consola del coordinador va en su propio controlador y servicio: otro permiso
   // (ALMACEN_SURTIDO_COORDINAR) y otra persona que la del surtidor.
-  controllers: [PickingController, PickingConsolaController, ChecadoController],
+  controllers: [PickingController, PickingConsolaController, ChecadoController, EmbarqueCargaController],
   providers: [
     PickingService, PickingConsolaService, PickingCapturaService, ChecadoService,
     // [GP.12.4] El CHECADO hacia Kepler: la bandeja y su escritor (interruptor por sucursal, apagado al nacer).
     ChecadoKeplerService, KeplerPedidoChecadoAdapter,
+    // [GP.15] La carga por escaneo; la parada de cada pedido sale de embarque-ruta (GP.ST.10).
+    EmbarqueCargaService, { provide: EMBARQUE_PARADAS, useExisting: EmbarqueRutaService },
   ],
-  exports: [PickingService],
+  exports: [PickingService, EmbarqueCargaService],
 })
 export class CommercialPickingModule {}

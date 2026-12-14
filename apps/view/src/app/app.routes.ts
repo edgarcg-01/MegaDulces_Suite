@@ -2099,6 +2099,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.ALMACEN_CHECADO_GESTIONAR)]
       },
       {
+        // `[GP.15]` **Embarque**: cargar la unidad escaneando cada bulto (tipo piso). Clave propia ALMACEN_EMBARQUE_GESTIONAR.
+        path: 'embarque',
+        loadComponent: () => import('./modules/almacen/pages/almacen-embarque.component').then(m => m.AlmacenEmbarqueComponent),
+        canActivate: [permissionGuard(Permission.ALMACEN_EMBARQUE_GESTIONAR)]
+      },
+      {
         // WMS-BI.1 — detalle de UN documento, abierto en pestaña nueva desde Análisis BI.
         // Foco: sin barra de tabs. Ruta propia (no /almacen/movimientos) — ver el comentario
         // en AlmacenAnalisisBiComponent.openDocument().
