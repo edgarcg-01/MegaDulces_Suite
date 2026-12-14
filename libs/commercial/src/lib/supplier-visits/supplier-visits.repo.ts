@@ -9,7 +9,7 @@ import { isPlatformAdminRole, permisoEfectivoSql } from '@megadulces/platform-co
 import { areaDelPuesto } from '../supplier-meetings/supplier-meetings.domain';
 import { agendar, LLAVE_AGENDAR, relojMx, type Quien } from '../supplier-meetings/supplier-meetings.repo';
 import { mismoNombre } from '../supplier-contacts/supplier-contacts.domain';
-import { leerKepler, leerPapel, recordarContacto } from '../supplier-contacts/supplier-contacts.repo';
+import { leerEjecutivos, leerKepler, recordarContacto } from '../supplier-contacts/supplier-contacts.repo';
 import {
   exigirCancelar, exigirElegir, huecosLibres, porQueFaltanHuecos, situacionOferta, validarHorario, validarNota, validarOferta,
   VisitasError, type Ocupado,
@@ -168,9 +168,15 @@ async function exigirProveedor(trx: Knex.Transaction, tenant: string, code: stri
   return f.name;
 }
 
-/** `[PQ.3.32.1]` El ejecutivo es el papel `ejecutivo` del directorio. Sin nombre ni WhatsApp, no hay a quién escribirle. */
+/**
+ * `[PQ.3.32.1]` El ejecutivo es el papel `ejecutivo` del directorio. Sin nombre ni WhatsApp, no hay a quién escribirle.
+ * `[PQ.3.33]` Con varios ejecutivos no se adivina: no se propone ninguno (proponer el de la sucursal de quien recibe es
+ * PQ.3.33.1, DC71).
+ */
 async function leerEjecutivo(trx: Knex.Transaction, tenant: string, code: string): Promise<EjecutivoProveedor | null> {
-  const c = await leerPapel(trx, tenant, code, 'ejecutivo');
+  const xs = await leerEjecutivos(trx, tenant, code);
+  if (xs.length !== 1) return null;
+  const c = xs[0];
   if (!c.nombre && !c.whatsapp) return null;
   return { supplier_code: code, name: c.nombre ?? '', whatsapp: c.whatsapp, updated_by: c.actualizado_por, updated_at: c.actualizado ?? '' };
 }
@@ -280,8 +286,9 @@ export async function crearOferta(trx: Knex.Transaction, tenant: string, quien: 
   const h = await calcularHuecos(trx, tenant, { user_id: host.user_id, nombre: host.nombre }, o.kind);
   if (!h.huecos.length) throw new VisitasError('conflicto', h.falta ?? 'No hay huecos libres.');
 
-  // El ejecutivo se recuerda (uno por proveedor, DC58) en el directorio de la ficha (`[PQ.3.32.1]`): si es otra persona
-  // la reemplaza; si es la misma, le completa el WhatsApp sin borrarle el correo que le escribieron en la ficha.
+  // El ejecutivo se recuerda en el directorio de la ficha (`[PQ.3.32.1]`): si es la misma persona, le completa el
+  // WhatsApp sin borrarle el correo que le escribieron en la ficha; si es otra y hay uno solo, lo reemplaza. `[PQ.3.33]`
+  // Con varios ejecutivos, a quien no es ninguno no se le adivina lugar.
   await recordarContacto(trx, tenant, quien.userId, o.supplier_code, 'ejecutivo', { nombre: o.executive.name, whatsapp: o.executive.whatsapp });
 
   const yo: { nombre: string | null } | undefined = await trx('identity.users').where({ tenant_id: tenant, id: quien.userId }).first('nombre');
@@ -323,16 +330,16 @@ export async function elegir(trx: Knex.Transaction, tenant: string, quien: Quien
   const host = await persona(trx, tenant, o.host.user_id);
   // `[PQ.3.32.2]` El ejecutivo va con su papel y, si la ficha tiene a la MISMA persona con correo, con su correo: así la
   // invitación le llega. Si en la ficha ya es otra persona (se corrigió después de ofrecer), va sin papel ni correo, para
-  // no reescribir la ficha con el nombre viejo.
-  const ficha = await leerPapel(trx, tenant, o.supplier_code, 'ejecutivo');
-  const esElDeLaFicha = mismoNombre(ficha.nombre, o.executive_name);
+  // no reescribir la ficha con el nombre viejo. `[PQ.3.33]` Se busca entre TODOS los ejecutivos de la ficha (DC71).
+  const ficha = (await leerEjecutivos(trx, tenant, o.supplier_code)).find((e) => mismoNombre(e.nombre, o.executive_name));
+  const esElDeLaFicha = !!ficha;
   const reunion: AgendarReunionDto = {
     supplier_code: o.supplier_code, kind: o.kind, status: 'scheduled', date: h.date, start_time: h.start_time, end_time: h.end_time,
     mode: 'in_person', location: null, topics: o.reason ? [o.reason.slice(0, 200)] : [], work_plan_year: o.work_plan_year,
     participants: [
       { side: 'internal', user_id: host.user_id, area: areaDelPuesto(host.role_name) ?? 'compras' },
       esElDeLaFicha
-        ? { side: 'supplier', name: o.executive_name, contact_role: 'ejecutivo', email: ficha.email }
+        ? { side: 'supplier', name: o.executive_name, contact_role: 'ejecutivo', email: ficha?.email ?? null }
         : { side: 'supplier', name: o.executive_name },
     ],
   };

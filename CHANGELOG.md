@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Revisión: varios ejecutivos por proveedor, cada uno con las sucursales que atiende (PQ.3.33 · DC69–DC70 · 2026-12-14 · en código, sin soltar)
+- Pedido de Francisco: hay proveedores con más de un ejecutivo de ventas, cada uno con sus plazas (uno para La Piedad y Zamora, otro para Morelia). La ficha del proveedor guardaba uno por papel: capturar al segundo reemplazaba al primero.
+- Ahora la ficha de Revisión admite **varios ejecutivos**; cada uno marca las sucursales que atiende, con atajo por plaza (la zona de compra de cada almacén). **Una sucursal, un ejecutivo**: si ya la atiende otro, se dice quién. La ficha dice en palabras a quién atiende cada uno («Atiende La Piedad y Zamora») y qué sucursales quedan sin ejecutivo. Cobranza, Mercadotecnia y gerente siguen uno por proveedor (el aviso de pago manda a una sola cobranza).
+- Lo que no cambia todavía (R2, PQ.3.33.1): Citas y Visitas siguen proponiendo como hoy; con dos ejecutivos no adivinan.
+- Internal: `POST /compras/proveedores/contactos/:codigo/ejecutivos` y `PUT /compras/proveedores/contactos/:codigo/ejecutivos/:id` (la llave de agendar Citas; 409 que nombra a quién tiene la sucursal); `PUT …/:codigo/:papel` se queda. Migración `20261214125210`, aditiva: la llave «uno por papel salvo el ejecutivo» **junto a** la vieja, y `finance.supplier_contact_branches` (RLS forzada, sin `DELETE` para la app). Se aplica sola al soltar y el código de hoy sigue funcionando con ella. ⚠️ **Mientras la llave vieja siga, la ficha se ve y se corrige como antes** (sin casillas ni «Agregar otro ejecutivo»): lo nuevo aparece con la segunda migración, que la quita y va en otro PR cuando este código corra en prod. Sin permisos nuevos.
+
 ### Added — Ruta › Llevar pedidos: quien reparte para varias sucursales elige a cuál da servicio (MCP.40.4.7 · 2026-12-13 · en prod con #760)
 - Quien reparte para varias sucursales (el CEDIS) elige la sucursal a la que da servicio y ve sólo los pedidos de ésa; se le propone la que eligió la vez pasada o la de su ficha. Con una sola sucursal no hay nada que elegir: la pantalla dice cuál es. El vendedor que reparte sigue viendo sólo los suyos, y «Mis guías de hoy» muestra todas sus guías.
 - La guía, lo que hay que recolectar y las partes de los pedidos agrupados nombran la sucursal en vez de su número.

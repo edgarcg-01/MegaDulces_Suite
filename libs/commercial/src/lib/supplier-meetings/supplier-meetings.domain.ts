@@ -132,10 +132,11 @@ export function validarParticipantes(xs: unknown): ParticipanteNormalizado[] {
       const name = opcional(p.name, LIMITES_REUNION.nombre, 'El nombre de quien va por el proveedor');
       if (!name) throw invalida('Escribe el nombre de quien va por el proveedor.');
       const job_title = opcional(p.job_title, LIMITES_REUNION.puesto, 'El puesto');
-      // `[PQ.3.32.2]` Uno por papel (DC66): dos personas con el mismo papel no caben en la misma ficha.
+      // `[PQ.3.32.2]` Uno por papel (DC66): dos personas con el mismo papel no caben en la misma ficha. `[PQ.3.33]` Salvo
+      // el ejecutivo (DC69): un proveedor puede tener varios, y a la reunión pueden ir dos.
       const contact_role = papelOpcional(p.contact_role);
       if (contact_role) {
-        if (papeles.has(contact_role)) throw invalida(`Dos personas del proveedor con el papel «${ETIQUETA_PAPEL_CONTACTO[contact_role]}»: la ficha guarda una por papel.`);
+        if (contact_role !== 'ejecutivo' && papeles.has(contact_role)) throw invalida(`Dos personas del proveedor con el papel «${ETIQUETA_PAPEL_CONTACTO[contact_role]}»: la ficha guarda una por papel.`);
         papeles.add(contact_role);
       }
       return { id, side: 'supplier', user_id: null, area: null, name, job_title, email: correoOpcional(p.email, name), contact_role };
