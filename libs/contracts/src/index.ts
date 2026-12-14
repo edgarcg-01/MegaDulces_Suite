@@ -95,6 +95,7 @@ export * from './finance/traspasos-entre-cuentas.contract';
 export * from './http/traspasos-kepler.contract';
 // `[CB.103.1]` La lectura de los cobros de terminal que la Suite escribe en Kepler (la pasada del worker).
 export * from './http/cobros-terminal-kepler.contract';
+export * from './http/cobros-clientes.contract';
 export * from './http/efectivo-tienda.contract';
 // `[CB.113]` Las compras con la tarjeta empresarial: lo que se propone, lo escrito y lo que espera a una persona.
 export * from './http/compras-tarjeta.contract';
