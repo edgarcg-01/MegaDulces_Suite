@@ -325,6 +325,17 @@ const COMPUERTAS = [
   { nombre: 'norma fiscal', script: 'check-norma-fiscal.js', que: 'ningún estatus de CFDI imposible y ninguna regla NUEVA de la norma fiscal escrita a mano (normaFiscalDelCfdi)', push: true, ms: 1100 },
   { nombre: 'cifra recorrible', script: 'check-cifra-recorrible.js', que: 'ninguna lista NUEVA se topa en silencio: o manda limit, o declara que se topó (ESTANDAR §1.2)', push: true, ms: 900 },
   { nombre: 'búsqueda', script: 'check-busqueda.js', que: 'ningún buscador con .toLowerCase().includes() (DESIGN D.8)', push: true, ms: 198 },
+  /*
+   * `[ICR.13+13.TZ]` **El pipe `date` de Angular IGNORA un nombre de zona IANA** y cae a la zona del reloj de la
+   * máquina; sólo entiende desfase (`-0600`) o `UTC`/`GMT±n`. Medido el 2026-12-14 sobre el mismo instante: con
+   * `'America/Mexico_City'` da 12:30 en una máquina de México y 18:30 en el runner del CI. ⛔ Es invisible donde se
+   * desarrolla — lo delató el CI, que corre en UTC, con la prueba E14 del 13+13 roja días y verde en la laptop.
+   * Marca el nombre IANA, que siempre es un error; NO el pipe sin zona (346 usos, 113 sobre un sello de tiempo),
+   * que sólo a veces lo es: marcarlos enseñaría a ignorarla. Medido: 907 ms sobre 5,373 archivos. `--self-test` con
+   * 15 casos, 4 en rojo a propósito — dos de los verdes los encontró ella misma (`'s/d'` de un ternario tiene la
+   * forma `Region/Ciudad`), y por eso la región se ancla contra la lista real de la base IANA.
+   */
+  { nombre: 'zona-angular', script: 'check-zona-angular.js', que: 'nadie le pasa a Angular un nombre de zona IANA: el pipe date lo IGNORA y pinta la hora del reloj de quien mira', push: true, ms: 907 },
   // `[DS.1]` / `[DS.3]` Las dos de la auditoría del design system (2026-10-02/03). ⚠️ Nacieron
   // cableadas SÓLO en `ci.yml` — o sea que `npm run check` no las corría y el push tampoco, que
   // es **el mismo defecto que este archivo existe para que no se pueda escribir**, en el otro
