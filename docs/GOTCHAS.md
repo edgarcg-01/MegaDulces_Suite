@@ -5600,3 +5600,20 @@ git rev-parse "<tu-commit>:<archivo>"  # vos no lo tocaste
 ```
 
 ⛔ El rojo de uno **traba el sello de todos**: mientras `view` no compile, ningún frente suelta a prod.
+
+⭐⭐ **Y el error que lo causó NO lo ve ninguna compuerta del push.** Medido el 2026-12-14 con el
+error puesto a propósito en la plantilla:
+
+| instrumento | con el error presente |
+|---|---|
+| `npx tsc --noEmit -p apps/view/tsconfig.app.json` | **limpio** — TypeScript pelado nunca mira la plantilla de un componente |
+| `npm run check:pantalla -- comercial` | **«tipa (0 errores semánticos)»** |
+| `npx ngc -p apps/view/tsconfig.app.json --noEmit` | **TS2339**, con la línea exacta |
+
+**Si tocás una plantilla de `view`, ése es el único instrumento que la mira.** Verificado con prueba
+negativa en los dos sentidos: con la expresión rota da el error; al restaurarla, limpio.
+
+**Cerrado el 2026-12-14** en `4b696871`. ⚠️ Y la pieza que estaba atrás **no era el contrato**: declara
+`CifraDeCartera { valor, de }` sólo para `con_ruta` y `con_tienda`, y `number` plano para `activas` y
+`credito_asignado`; el servidor devuelve exactamente eso. Lo equivocado era la plantilla, que pedía
+`.valor` a las cuatro. El arreglo fueron 3 líneas de plantilla y 2 de su prueba: ni contrato ni backend.
