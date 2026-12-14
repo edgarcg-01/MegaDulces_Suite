@@ -68,6 +68,15 @@ describe('[PDV.R1b] actos de la caja de práctica', () => {
     expect((p[1]['terminal'] as Record<string, unknown>)['ultimos4']).toBe('4321');
   });
 
+  it('[PDV.CLI] el ticket lleva su cliente registrado, o null si es de público en general', async () => {
+    const con = actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [], { clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
+    expect(con.payload['cliente']).toEqual({ clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
+    expect(actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, []).payload['cliente']).toBeNull();
+    const { l } = libro();
+    await l.registrada('04', 'Caja 1');
+    expect(problemasDelEvento(await l.anotar(con))).toEqual([]);
+  });
+
   it('[PDV.TPV] NEGATIVA: una forma de pago que el catálogo no conoce no se sella', () => {
     expect(() => actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [{ forma: 'Vales' as never, recibido: 37.5, aplicado: 37.5, cambio: 0 }])).toThrow(/desconocida/);
   });
