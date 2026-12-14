@@ -51,7 +51,10 @@ if [ "${1:-}" = "--dentro" ]; then
   if command -v k3s >/dev/null 2>&1; then
     KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"; export KUBECONFIG
     if k3s kubectl -n prod get deploy pg-prod >/dev/null 2>&1; then
-      exec k3s kubectl -n prod exec deploy/pg-prod -- su postgres -c "$_cmd"
+      # [OPS.DOCK.3] Desde GOTCHAS §99 el pod corre YA como postgres (uid 999), y ahí `su` pide contraseña
+      # y falla («su: Authentication failure»): `pgbackrest info` llevaba días sin poder leerse por aquí.
+      # Si el pod corre como root se baja a postgres; si ya es postgres, se corre directo.
+      exec k3s kubectl -n prod exec deploy/pg-prod -- sh -c 'if [ "$(id -u)" = 0 ]; then exec su postgres -c "$1"; else exec sh -c "$1"; fi' _ "$_cmd"
     fi
   fi
   echo "⛔ pg-prod no está ni en Docker (corriendo) ni en K3s" >&2

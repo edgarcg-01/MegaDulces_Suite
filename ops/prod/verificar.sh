@@ -55,7 +55,11 @@ titulo "Contenedores"
 # el pod ya tiene montado no da un conflicto de puerto que avise: corrompe.
 # ⚠️ La rama entrante del merge (PR #213) todavía los listaba como contenedores a comprobar.
 # Esa intención —que alguien mire a pg-rag— se conserva acá, con el sentido invertido.
-for _pg in pg-prod pg-rag; do
+# [OPS.DOCK.3] Sin Docker en el host no puede haber un Postgres de Compose prendido: el riesgo desaparece.
+if ! command -v docker >/dev/null 2>&1; then
+  ok "sin Docker en el host: ningún Postgres de Compose puede pisar el datadir del pod"
+fi
+command -v docker >/dev/null 2>&1 && for _pg in pg-prod pg-rag; do
   _est=$(docker inspect -f '{{.State.Status}}' "$_pg" 2>/dev/null)
   case "$_est" in
     exited|created) ok "$_pg (contenedor): $_est — detenido a propósito, es la vuelta atrás" ;;
@@ -63,14 +67,12 @@ for _pg in pg-prod pg-rag; do
     *)              mal "⛔⛔ $_pg CORRIENDO en Docker ($_est) con el pod arriba: DOS Postgres sobre el mismo datadir" ;;
   esac
 done
-for c in prod-backup; do
-  est=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$c" 2>/dev/null)
-  case "$est" in
-    healthy|running) ok "$c: $est" ;;
-    '')              mal "$c: NO EXISTE" ;;
-    *)               mal "$c: $est" ;;
-  esac
-done
+# [OPS.DOCK.3] El respaldo es el deployment `backup` de k3s, no el contenedor `prod-backup` de Compose.
+_bk=$(KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl -n prod get deploy backup -o jsonpath="{.status.availableReplicas}" 2>/dev/null)
+case "$_bk" in
+  ""|0) mal "backup (k3s): sin réplica viva" ;;
+  *)    ok "backup (k3s): $_bk réplica(s) viva(s)" ;;
+esac
 
 titulo "La base: ¿se parece a producción?"
 # Los pisos salen de prod medido el 2026-09-22. Un restore incompleto abre perfecto y
@@ -296,8 +298,9 @@ titulo "La ingesta (no se toca desde acá, pero si la rompimos hay que saberlo)"
 # se exige que CADA deployment declarado tenga réplicas vivas y que CADA contenedor de Compose
 # que siga levantado esté sano. La expectativa sale de lo que hay declarado, no de la memoria
 # de quien lo escribió.
-viv=$(docker ps --filter "label=com.docker.compose.project=vl" --format '{{.Names}}' | wc -l)
-san=$(docker ps --filter "label=com.docker.compose.project=vl" --filter "health=healthy" --format '{{.Names}}' | wc -l)
+viv=0; san=0
+command -v docker >/dev/null 2>&1 && viv=$(docker ps --filter "label=com.docker.compose.project=vl" --format '{{.Names}}' | wc -l)
+command -v docker >/dev/null 2>&1 && san=$(docker ps --filter "label=com.docker.compose.project=vl" --filter "health=healthy" --format '{{.Names}}' | wc -l)
 if command -v k3s >/dev/null 2>&1; then
   KC=/etc/rancher/k3s/k3s.yaml
   _depl=$(KUBECONFIG=$KC k3s kubectl get deploy -n ingesta --no-headers 2>/dev/null | wc -l)
