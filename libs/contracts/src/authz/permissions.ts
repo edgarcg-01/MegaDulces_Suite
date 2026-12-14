@@ -899,6 +899,8 @@ export enum Permission {
   FISCAL_CFDI_VER = 'FISCAL_CFDI_VER',
   // FISCAL.5 = conciliación CFDI↔póliza + PUE/PPD↔REP (saldo insoluto).
   FISCAL_CONCILIACION_VER = 'FISCAL_CONCILIACION_VER',
+  // [PGP.259] = marcar «REP reclamado» a un proveedor (y deshacerlo). Lo hace Contabilidad.
+  FISCAL_REP_RECLAMAR = 'FISCAL_REP_RECLAMAR',
   // FISCAL.8 = DIOT + conciliación de IVA (efectivamente pagado).
   FISCAL_DIOT_VER = 'FISCAL_DIOT_VER',
   // FISCAL.9 = contabilidad electrónica (XMLs SAT: catálogo + balanza).

@@ -102,6 +102,59 @@ export function textoCorreo(p: Pick<FiscalProveedorRepDto, 'emisor_nombre' | 'em
   ].join('\n');
 }
 
+// ── R2: el reclamo ────────────────────────────────────────────────────────────────────────────
+
+/** Lo que dice la celda «Reclamo» de un proveedor: la línea del último reclamo y cuántas facturas son nuevas desde entonces. */
+export interface EstadoDelReclamo {
+  /** «Reclamado el 12 dic 2026 · alopez»; `null` = nunca se le reclamó. */
+  linea: string | null;
+  /** «2 facturas nuevas desde entonces»; `null` si no hay reclamo o no hay nuevas. */
+  nuevas: string | null;
+}
+
+export function estadoDelReclamo(p: Pick<FiscalProveedorRepDto, 'reclamo' | 'sin_reclamar'>): EstadoDelReclamo {
+  const r = p.reclamo;
+  if (!r) return { linea: null, nuevas: null };
+  const quien = r.claimed_by?.trim();
+  const linea = `Reclamado el ${fechaCorta(r.claimed_on)}${quien ? ` · ${quien}` : ''}`;
+  const n = num(p.sin_reclamar);
+  const nuevas = n > 0 ? (n === 1 ? '1 factura nueva desde entonces' : `${n} facturas nuevas desde entonces`) : null;
+  return { linea, nuevas };
+}
+
+/**
+ * ¿Se ofrece «Marcar reclamado»? Sí, salvo que ya tenga un reclamo vivo de HOY: el servidor no duplica el
+ * del mismo día (responde `ya_existia`) y tampoco le agrega facturas, así que el botón no haría nada.
+ * `hoy` es el que manda el servidor (`AAAA-MM-DD`, hora de México), no el reloj del equipo.
+ */
+export function puedeMarcarReclamado(p: Pick<FiscalProveedorRepDto, 'reclamo'>, hoy: string | null | undefined): boolean {
+  return !(p.reclamo && hoy && p.reclamo.claimed_on === hoy);
+}
+
+/** Las facturas que se le reclaman: las vencidas del proveedor, tal como las muestra la lista. */
+export function uuidsParaReclamar(p: Pick<FiscalProveedorRepDto, 'facturas'>): string[] {
+  return p.facturas.filter((f) => f.estado === 'vencida').map((f) => f.uuid);
+}
+
+/** Cuántos proveedores tienen al menos una factura que ningún reclamo vivo ha pedido. */
+export function proveedoresSinReclamar(lista: readonly Pick<FiscalProveedorRepDto, 'sin_reclamar'>[]): number {
+  return lista.reduce((n, p) => n + (num(p.sin_reclamar) > 0 ? 1 : 0), 0);
+}
+
+/** La línea de las facturas sin pago en Kepler, que aún no deben REP; `null` si no hay. */
+export function lineaSinPago(n: number | null | undefined): string | null {
+  const k = num(n);
+  if (k <= 0) return null;
+  return k === 1
+    ? '1 factura sin pago en Kepler: todavía no debe REP.'
+    : `${k.toLocaleString('es-MX')} facturas sin pago en Kepler: todavía no deben REP.`;
+}
+
+/** El motivo para deshacer un reclamo: obligatorio, de 4 caracteres o más (lo mismo que exige el servidor). */
+export function motivoValido(nota: string | null | undefined): boolean {
+  return (nota ?? '').trim().length >= 4;
+}
+
 function num(v: number | string | null | undefined): number {
   const n = Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;

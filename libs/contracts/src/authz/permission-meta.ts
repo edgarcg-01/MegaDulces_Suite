@@ -276,6 +276,7 @@ export const PERMISSION_META: Record<string, PermissionMetaEntry> = {
   [Permission.FISCAL_LISTAS_VER]: { label: 'Ver Listas SAT (EFOS 69-B / Art. 69)', description: 'Proyecto Finanzas: bandeja de proveedores del tenant que aparecen en las listas negras del SAT (EFOS 69-B, Art. 69) y RFCs con problema estructural, con drill a documentos.', category: 'Finanzas' },
   [Permission.FISCAL_LISTAS_GESTIONAR]: { label: 'Gestionar Listas SAT', description: 'Triage de coincidencias EFOS/Art.69, disparar el cruce/validación y refrescar las listas del SAT.', category: 'Finanzas' },
   [Permission.FISCAL_CFDI_VER]: { label: 'Ver CFDI', description: 'Almacén de CFDI 4.0 descargados del SAT: cabecera, impuestos, método de pago, estatus.', category: 'Finanzas' },
+  [Permission.FISCAL_REP_RECLAMAR]: { label: 'Reclamar REP a proveedores', description: 'Marca a un proveedor como «REP reclamado» con las facturas que se le pidieron, y lo deshace con su motivo.', category: 'Finanzas' },
   [Permission.FISCAL_CONCILIACION_VER]: { label: 'Ver Conciliación fiscal', description: 'Conciliación PUE/PPD ↔ REP (saldo insoluto, PPD sin complemento de pago) y CFDI ↔ póliza contable.', category: 'Finanzas' },
   [Permission.FISCAL_DIOT_VER]: { label: 'Ver DIOT / IVA', description: 'DIOT (operaciones con terceros) y conciliación de IVA con flujo efectivo (PUE/PPD).', category: 'Finanzas' },
   [Permission.FISCAL_CONTAB_VER]: { label: 'Ver Contabilidad electrónica', description: 'Generar los XML que exige el SAT: catálogo de cuentas y balanza de comprobación.', category: 'Finanzas' },
