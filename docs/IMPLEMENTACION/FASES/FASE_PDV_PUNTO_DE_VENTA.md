@@ -110,6 +110,54 @@ Edgar pidió cambiar el PIN de supervisor por el teléfono. Se compararon dos se
 | QR.3 | Códigos impresos de contingencia | ⬜ | un uso se ve en la central marcado como contingencia |
 | QR.4 | Quitar el PIN | ⬜ | ninguna autorización de la caja pide PIN |
 
+### 0.1c Lista para conectar la terminal bancaria (`[PDV.TPV]`, pedido de Edgar, 2026-12-14)
+
+**Por qué.** La solicitud de tienda del 2026-10-05 (punto 4) pide crédito y débito por separado y la referencia, como en
+Kepler. Además, en `[CB.101.6]` se midió que la cajera escoge mal entre crédito y débito: el depósito coincide con su
+columna sólo en el 8 % de los casos. Si la terminal habla con la caja, la forma, la autorización y el importe los dice
+ella, y el cobro se liga con su abono del banco sin que nadie lo teclee.
+
+**Lo que ya quedó en la caja (sin banco todavía):**
+
+- **Las formas de pago en un solo catálogo** (`caja-libro/formas-de-pago.ts`): Enter efectivo (SAT 01), F2 crédito
+  (04), F3 débito (28) y F4 transferencia (03). Todo lo que no es efectivo pide la referencia del comprobante: el número
+  de autorización o la clave de rastreo, de 4 a 30 letras o números. Una forma que el catálogo no conoce no se sella.
+- **Cada pago del ticket lleva** `forma` (el código), `forma_sat`, `referencia`, `origen` (`manual` o `terminal`) y
+  `terminal` (autorización, últimos 4, identificador de la terminal y afiliación, o `null`). Es el contrato que llenará
+  la terminal; hoy lo llena la cajera. ⚠️ Cambió la forma de los pagos de `ticket_cerrado`, que sólo tenía datos de
+  práctica, y ningún camino del servidor lee esos pagos todavía.
+- **El enchufe** (`caja-libro/terminal-de-pago.ts`): la interfaz `TerminalDePago` (`disponible()`, `cobrar()`), inyectada
+  con `TERMINAL_DE_PAGO`. Hoy vale `SIN_TERMINAL`: no está disponible y la caja pide la referencia a mano. Lo que conteste
+  una terminal sólo se aplica si está aprobado, trae autorización, es tarjeta y es **el importe pedido al centavo**. Si
+  la terminal no contesta, la caja vuelve a la referencia a mano: la terminal suelta sigue siendo el respaldo (DG).
+
+**Lo que falta, y de quién es:**
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| TPV.0 | Formas, referencia y enchufe en la caja de práctica | 🔨 en código, 12 pruebas | una venta de práctica con crédito, débito y transferencia queda en el libro con su referencia y su clave del SAT |
+| TPV.1 | **Tesorería pide a cada banco** la documentación de integración, un ambiente de pruebas, los modelos que aceptan y el costo (texto abajo) | ⬜ Tesorería | cada banco contesta por escrito |
+| TPV.2 | El agente local habla con la terminal por la red de la tienda y la caja lo llama (el mismo agente que el plan contempla para cajón e impresora, §9 D5) | ⬜ espera TPV.1 | un cobro en el ambiente de pruebas del banco entra al libro con `origen: terminal` |
+| TPV.3 | Censo de terminales: modelo, banco y conexión de cada una (el censo de cajas no las mide: son aparatos aparte) | ⬜ | la tabla del censo tiene todas las terminales |
+| TPV.4 | Encenderla en una caja real | ⬜ espera D0 y la firma de Edgar | una semana sin cobro sin referencia en esa caja |
+
+**El pedido a los bancos** (para que Tesorería lo mande a BBVA, por Total POS, y a Banorte, por Interredes / Payworks;
+puede ir junto con el pedido del detalle de liquidaciones, `[CB.101.5]`):
+
+> Buen día. En Mega Dulces estamos preparando nuestro sistema de punto de venta para que cobre con tarjeta en las
+> terminales que ya nos renta su banco, sin que la cajera teclee el importe en la terminal. Les pedimos:
+>
+> 1. La documentación técnica para integrar la terminal con un punto de venta propio (cómo se conecta, por red o por
+>    cable, y qué mensajes manda y recibe).
+> 2. Un ambiente de pruebas y una terminal de pruebas para ensayar antes de cobrar en real.
+> 3. Qué modelos de terminal aceptan esa integración y si las que tenemos hoy sirven o hay que cambiarlas.
+> 4. Qué datos regresa la terminal en cada cobro: crédito o débito, número de autorización, referencia, últimos cuatro
+>    dígitos, identificador de la terminal y afiliación.
+> 5. El costo, los cambios de contrato o de comisión, y si piden alguna certificación.
+> 6. Si la terminal puede seguir cobrando por su cuenta cuando no hay comunicación con el punto de venta.
+>
+> Quedamos atentos.
+
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
 **Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Con DD el nodo vive en el servidor de Kepler de la
@@ -828,3 +876,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-12 | R1 probada en prod con Playwright (pedido de Edgar): 10 actos de práctica en Yurécuaro, 2 sin red, llegaron todos sin hueco ni doble y con la cadena íntegra. Halló que sin red el aviso no decía «Sin conexión» (el service worker contesta 504): corregido. |
 | 2026-12-14 | Billetes y monedas en la caja (pedido de Edgar, tras auditar el Arqueo): apertura y retiro con el catálogo completo del arqueo, pieza por pieza, guardados con la llave del catálogo; el arreglo del 504, que no había llegado a `main`, entra con él |
 | 2026-12-14 | DH firmada (opción B): el supervisor autoriza con un QR que muestra su teléfono y lee el lector de la caja, en vez del PIN. QR.0 lista: el censo de cajas prueba si el lector lee QR desde una pantalla (script v2 y `qr-prueba.gif`) |
+| 2026-12-14 | `[PDV.TPV]` La caja queda lista para la terminal bancaria (plan §0.1c): crédito, débito y transferencia por separado (F2, F3, F4), con su clave del SAT y la referencia del comprobante; cada pago guarda su origen (`manual` o `terminal`) y los datos de la terminal; el enchufe `TerminalDePago` hoy vale «sin terminal». 12 pruebas nuevas, con mutación. El pedido para que Tesorería lo mande a BBVA y a Banorte quedó en §0.1c. |

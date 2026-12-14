@@ -21,6 +21,8 @@ import type { Acto } from '../caja-libro/libro-caja';
 import {
   actoRenglonQuitado, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
+import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
+import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, elegirTurnoDeCaja, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, pesos, precioRenglon, r2, totalesCaja,
@@ -45,7 +47,11 @@ import {
  * terciario = códigos, impuestos y teclas.
  */
 type Estado = 'venta' | 'cobro' | 'cobrado';
-interface Pago { forma: 'Efectivo' | 'Tarjeta' | 'Transferencia'; recibido: number; aplicado: number; cambio: number }
+/** `[PDV.TPV]` La referencia es la del comprobante; `origen` dice si la tecleó la cajera o la contestó la terminal. */
+interface Pago {
+  forma: EtiquetaForma; recibido: number; aplicado: number; cambio: number;
+  referencia: string | null; origen: 'manual' | 'terminal'; terminal: DatosTerminal | null;
+}
 interface Aviso { tipo: 'error' | 'aviso' | 'ok'; texto: string }
 interface Conteo { tipo: 'apertura' | 'retiro'; i: number; vals: number[]; pin: boolean }
 interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number; motivo: number }
@@ -285,9 +291,16 @@ function horaMx(): number {
             <div class="cj-fila"><span>Recibido</span><span class="cj-grande">{{ recibidoVivo() === null ? '—' : dinero(recibidoVivo()!) }}</span></div>
             <div class="cj-fila"><span>Cambio</span><span class="cj-grande">{{ cambioVivo() }}</span></div>
           </div>
+          @if (refPendiente(); as r) {
+            <div class="cj-box cj-box-act">
+              <span class="cj-lbl">{{ r.forma.etiqueta }} · {{ dinero(r.importe) }}</span>
+              <div class="cj-h3">{{ r.forma.tarjeta ? 'Cobra en la terminal y teclea el número de autorización del comprobante' : 'Teclea la clave de rastreo de la transferencia' }}</div>
+              <div class="cj-sub"><kbd>Enter</kbd> aplica el pago · <kbd>Esc</kbd> no lo aplica</div>
+            </div>
+          }
           @if (pagos().length) {
             <div class="cj-box"><span class="cj-lbl">Pagos aplicados</span>
-              @for (p of pagos(); track $index) { <div class="cj-fila"><span>{{ p.forma }}{{ p.cambio ? ' · cambio ' + dinero(p.cambio) : '' }}</span><span class="num">{{ dinero(p.aplicado) }}</span></div> }
+              @for (p of pagos(); track $index) { <div class="cj-fila"><span>{{ p.forma }}{{ p.referencia ? ' · ref. ' + p.referencia : '' }}{{ p.cambio ? ' · cambio ' + dinero(p.cambio) : '' }}</span><span class="num">{{ dinero(p.aplicado) }}</span></div> }
             </div>
           }
         } @else {
@@ -309,7 +322,7 @@ function horaMx(): number {
       @else if (auth()) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
       @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
-      @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> tarjeta</span><span><kbd>F3</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
+      @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> crédito</span><span><kbd>F3</kbd> débito</span><span><kbd>F4</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
       @else { <span>Escanea o teclea para el siguiente cliente</span> }
     </footer>
   </div>
@@ -518,6 +531,10 @@ export class TiendaCajaComponent implements OnDestroy {
   private readonly ultimo = signal<{ indice: number; en: number } | null>(null);
   readonly estado = signal<Estado>('venta');
   readonly pagos = signal<Pago[]>([]);
+  /** `[PDV.TPV]` Cobro con tarjeta o transferencia esperando la referencia de su comprobante (sin terminal conectada). */
+  readonly refPendiente = signal<{ forma: FormaDePago; importe: number } | null>(null);
+  /** La terminal bancaria de esta caja; hoy ninguna (`SIN_TERMINAL`): se cobra en la terminal suelta. */
+  private readonly terminal = inject(TERMINAL_DE_PAGO);
   private numero = 1;
   readonly folio = signal(this.folioDe(1));
 
@@ -549,7 +566,7 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly lineaSel = computed(() => this.lineas()[this.sel()] ?? null);
   readonly esUltimo = computed(() => this.ultimo()?.indice === this.sel());
   readonly saldo = computed(() => r2(Math.max(this.tot().total - this.pagos().reduce((a, p) => a + p.aplicado, 0), 0)));
-  readonly recibidoVivo = computed(() => (this.estado() === 'cobro' && this.texto() ? leerImporte(this.texto()) : null));
+  readonly recibidoVivo = computed(() => (this.estado() === 'cobro' && !this.refPendiente() && this.texto() ? leerImporte(this.texto()) : null));
   readonly cambioVivo = computed(() => {
     const r = this.recibidoVivo();
     if (r === null) return '—';
@@ -568,7 +585,7 @@ export class TiendaCajaComponent implements OnDestroy {
     const a = this.auth();
     if (a) return a.motivo ? 'PIN' : 'Motivo';
     if (this.verificando()) return 'Verificar';
-    if (this.estado() === 'cobro') return 'Recibido $';
+    if (this.estado() === 'cobro') return this.refPendiente() ? 'Referencia' : 'Recibido $';
     if (this.estado() === 'cobrado') return 'Siguiente';
     return /[a-zñ]/i.test(this.texto()) ? 'Buscar' : 'Escanear';
   });
@@ -580,7 +597,7 @@ export class TiendaCajaComponent implements OnDestroy {
     const a = this.auth();
     if (a) return a.motivo ? 'PIN del supervisor' : 'Elige 1, 2, 3 o 4';
     if (this.verificando()) return 'Código o nombre del producto';
-    if (this.estado() === 'cobro') return 'Importe recibido y Enter · vacío = exacto';
+    if (this.estado() === 'cobro') return this.refPendiente() ? 'Referencia del comprobante y Enter' : 'Importe recibido y Enter · vacío = exacto';
     if (this.estado() === 'cobrado') return 'Escanea el siguiente producto';
     return 'Escanea, teclea el código o escribe el nombre';
   });
@@ -896,7 +913,19 @@ export class TiendaCajaComponent implements OnDestroy {
   private teclaCobro(e: KeyboardEvent, k: string, v: string): void {
     // Pagado completo pero sin guardar (falló el libro): Enter vuelve a intentar cerrar el ticket.
     if (this.pagos().length && this.saldo() <= 0.004) { if (k === 'Enter') { e.preventDefault(); void this.cerrarTicket(); } return; }
-    if (k === 'Enter' || k === 'F2' || k === 'F3') {
+    // [PDV.TPV] Esperando la referencia del comprobante: Enter la aplica, Esc deja ese pago sin aplicar.
+    const ref = this.refPendiente();
+    if (ref) {
+      if (k === 'Escape') { e.preventDefault(); this.refPendiente.set(null); this.limpiar(); return; }
+      if (k !== 'Enter') return;
+      e.preventDefault();
+      const err = errorReferencia(ref.forma, v);
+      if (err) return this.avisar('error', err);
+      this.refPendiente.set(null);
+      this.pagar(ref.forma.etiqueta, ref.importe, { referencia: normalizarReferencia(v), origen: 'manual', terminal: null });
+      return;
+    }
+    if (k === 'Enter' || k === 'F2' || k === 'F3' || k === 'F4') {
       e.preventDefault();
       const rapido = this.teclas.length >= 4 && (this.teclas[this.teclas.length - 1] - this.teclas[0]) / (this.teclas.length - 1) < 35;
       this.teclas = [];
@@ -906,7 +935,10 @@ export class TiendaCajaComponent implements OnDestroy {
       }
       const imp = v ? leerImporte(v) : this.saldo();
       if (imp === null) return this.avisar('error', 'En el cobro sólo va el importe recibido.');
-      this.pagar(k === 'Enter' ? 'Efectivo' : k === 'F2' ? 'Tarjeta' : 'Transferencia', imp);
+      const forma = formaPorTecla(k)!;
+      if (!forma.pideReferencia) { this.pagar(forma.etiqueta, imp); return; }
+      if (imp > this.saldo()) return this.avisar('error', forma.etiqueta + ' no puede ser mayor que lo que falta (' + pesos(this.saldo()) + ').');
+      void this.cobrarConComprobante(forma, imp);
       return;
     }
     if (k === 'Escape') {
@@ -920,14 +952,42 @@ export class TiendaCajaComponent implements OnDestroy {
     if (k.length === 1 && !/[\d.,$]/.test(k) && !e.ctrlKey) { e.preventDefault(); this.avisar('aviso', 'En el cobro sólo va el importe recibido.'); }
   }
 
-  private pagar(forma: Pago['forma'], recibido: number): void {
+  /**
+   * `[PDV.TPV]` Tarjeta o transferencia. Con terminal conectada, cobra ella y dice crédito o débito y la autorización;
+   * sin terminal (hoy), la cajera cobra en la terminal suelta y teclea la referencia del comprobante.
+   */
+  private async cobrarConComprobante(forma: FormaDePago, importe: number): Promise<void> {
+    if (forma.tarjeta && (await this.terminal.disponible().catch(() => false))) {
+      if (this.ocupado()) return;
+      this.ocupado.set(true);
+      this.avisar('aviso', 'Cobrando ' + pesos(importe) + ' en la terminal: que el cliente pase su tarjeta.');
+      try {
+        const r = await this.terminal.cobrar({ importe, ticketId: this.ticketId, folio: this.folio() });
+        const p = pagoDesdeTerminal(r, importe);
+        if (!p.ok) return this.avisar('error', p.motivo);
+        this.pagar(p.forma.etiqueta, importe, { referencia: p.referencia, origen: 'terminal', terminal: p.datos });
+      } catch {
+        this.avisar('error', 'La terminal no contestó. Cobra en la terminal suelta y teclea la referencia.');
+        this.refPendiente.set({ forma, importe });
+        this.limpiar();
+      } finally {
+        this.ocupado.set(false);
+      }
+      return;
+    }
+    this.refPendiente.set({ forma, importe });
+    this.limpiar();
+  }
+
+  private pagar(forma: EtiquetaForma, recibido: number, comprobante?: Pick<Pago, 'referencia' | 'origen' | 'terminal'>): void {
     const g = bloqueoPorGaveta(this.cajon.estado());
     if (g) return this.avisar('error', g);
     const saldo = this.saldo();
     if (forma === 'Efectivo') { const err = errorEfectivo(recibido, saldo); if (err) return this.avisar('error', err); }
     else if (recibido > saldo) return this.avisar('error', forma + ' no puede ser mayor que lo que falta (' + pesos(saldo) + ').');
     const aplicado = Math.min(recibido, saldo);
-    this.pagos.update((p) => [...p, { forma, recibido, aplicado, cambio: forma === 'Efectivo' ? r2(recibido - aplicado) : 0 }]);
+    const c = comprobante ?? { referencia: null, origen: 'manual' as const, terminal: null };
+    this.pagos.update((p) => [...p, { forma, recibido, aplicado, cambio: forma === 'Efectivo' ? r2(recibido - aplicado) : 0, ...c }]);
     this.limpiar();
     this.aviso.set(null);
     if (this.saldo() <= 0.004) void this.cerrarTicket();

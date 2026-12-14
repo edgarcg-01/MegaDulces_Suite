@@ -9,11 +9,25 @@
  */
 import { totalDenominaciones } from '@megadulces/contracts';
 import { importeRenglon, precioRenglon, r2, type LineaCaja } from '../caja-motor';
+import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
+import type { DatosTerminal } from './terminal-de-pago';
 
 export const MONEDA = 'MXN';
 
-export interface PagoActo { forma: string; recibido: number; aplicado: number; cambio: number }
+/**
+ * Un pago del ticket. `forma` es la etiqueta de pantalla (`FORMAS_DE_PAGO`); al libro va su código y su clave del SAT.
+ * `origen`: «manual» si la cajera tecleó la referencia, «terminal» si la contestó la terminal conectada (`terminal`).
+ */
+export interface PagoActo {
+  forma: string;
+  recibido: number;
+  aplicado: number;
+  cambio: number;
+  referencia?: string | null;
+  origen?: 'manual' | 'terminal';
+  terminal?: DatosTerminal | null;
+}
 
 function renglon(l: LineaCaja) {
   return {
@@ -83,7 +97,22 @@ export function actoTicketCerrado(actor: string, ticketId: string, folio: string
       practica: true, moneda: MONEDA, ticket_id: ticketId, folio,
       total_con_impuestos: r2(total),
       renglones: lineas.map(renglon),
-      pagos: pagos.map((p) => ({ forma: p.forma, recibido: r2(p.recibido), aplicado: r2(p.aplicado), cambio: r2(p.cambio) })),
+      pagos: pagos.map((p) => {
+        const f = formaPorEtiqueta(p.forma);
+        return {
+          forma: f.codigo, forma_sat: f.sat,
+          recibido: r2(p.recibido), aplicado: r2(p.aplicado), cambio: r2(p.cambio),
+          referencia: p.referencia ?? null,
+          origen: p.origen ?? 'manual',
+          // Campo por campo y con null explícito: el libro rechaza un `undefined` (la huella no lo admite), y un agente
+          // de terminal puede omitir lo que su banco no da.
+          terminal: p.terminal ? {
+            forma: p.terminal.forma, autorizacion: p.terminal.autorizacion, referencia: p.terminal.referencia ?? null,
+            ultimos4: p.terminal.ultimos4 ?? null, terminal: p.terminal.terminal, afiliacion: p.terminal.afiliacion ?? null,
+            importe: r2(p.terminal.importe),
+          } : null,
+        };
+      }),
     },
   };
 }
