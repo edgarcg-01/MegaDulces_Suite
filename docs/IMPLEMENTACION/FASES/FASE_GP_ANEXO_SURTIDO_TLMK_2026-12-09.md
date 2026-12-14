@@ -282,13 +282,51 @@ Kepler de pruebas.
 - **Cantidades.** Cuando la Suite escriba `c52`–`c54`, va **en la presentación del renglón** (`c55`), como ya decía
   GP.12.1.
 
-**Decisiones para Edgar:**
+**Las decisiones que abre (D-K1 a D-K4)** están en la ficha de §11.
 
-| # | Decisión | Recomendación |
-|---|---|---|
-| D-K1 | Abrir E3 (GP.12.1 + GP.12.2) | Sí, empezando por SURTIDO sin diferencias, piloto en la 01 y el interruptor apagado |
-| D-K2 | Contra qué Kepler se prueba | Una copia de `md_01` levantada por Sistemas. Este recorrido muestra lo fácil que es acabar en el vivo |
-| D-K3 | Quién va como responsable cuando escribe la Suite (P-GP.11) | Un puente de la persona de la Suite a su clave de Kepler, no una clave fija «SUITE» |
-| D-K4 | ¿La asignación de transporte se queda en Kepler? (P-GP.9) | Sí, por ahora: la guía nace ahí y la salida sigue en Kepler |
+---
 
-**Además, el PM** tiene que correr el archivo de permisos de GP.12.0e.
+## 11. Ficha para Edgar — la Suite escribe en Kepler el estatus del pedido de Telemarketing (GP.12)
+
+> **Espera tu firma.** Es **grande**, así que no se escribe código antes del «sí». ADR-117 ya decidió *qué* se escribe; esta
+> ficha pide abrir *el cómo* y firmar D-K1 a D-K4. Evidencia: plan de GP §2.2 (GP.12.0a) y §10 de este anexo.
+
+```
+FICHA: GP.12 — el estatus del pedido de Telemarketing en Kepler lo escribe la Suite
+1. Acto:       que Kepler quede en SURTIDO, CHECADO o EMBARCADO cuando esa etapa termina en la Suite, sin recaptura
+2. Quién:      surtidor y checadora de Padre Hidalgo (piso; celular o PC con pistola) · Facturación, que da la salida
+               y la factura en Kepler · Crédito, indirecto. Cuántas personas: NO MEDIDO (falta contar los puestos en la 01)
+3. Cuándo:     sin fecha. Primero la copia de Kepler (D-K2), luego el piloto en la 01. No es un evento con gente a la vez
+4. Tamaño:     GRANDE. Escribe en Kepler, lo usan tres papeles o más y maneja cantidades e importes
+5. Datos:      columnas por etapa medidas en prod (71 cambios de estatus, 2026-11-19) y en un recorrido de punta a punta
+               (2026-12-14). La cantidad de cada etapa (kdm2.c51–c54) va EN LA PRESENTACIÓN (c55), y su equivalente
+               en la base es c9 con el factor c58. El importe lo calcula totalesCotizacion: 2,889 de 2,890 pedidos
+               embarcados al centavo. Testigo: la fila que Kepler deja cuando lo captura una persona
+6. Heredado:   ADR-086, enmendado por ADR-117 · el carril kepler_push con interruptor por sucursal (PQ.110 y GP.A.2
+               ya lo usan) · los permisos de GP.12.0e, escritos y sin aplicar · «Por capturar en Kepler», que pasa
+               a ser la bandeja de lo no escrito (GP.12.3) · Checar abre sólo con SURTIDO en Kepler (GP.13.1) ·
+               personas capturando el mismo pedido en Kepler: la Suite repite en el WHERE el estatus que leyó; si no
+               coincide, no pisa y va a la bandeja
+7. Decisiones: D-K1 a D-K4 (abajo). No resuelve: la salida por embarque ni la factura (siguen en Kepler, D26) ·
+               el costo kdm2.c62/c63 y kdm1.c30/c63/c88, que se imitan sin saber qué significan · cancelar la
+               factura de prueba del 14-dic (Facturación)
+8. Rebanadas:  R1 SURTIDO sin diferencias, en la 01, para un surtidor. Facturación confirma en Kepler que no recapturó
+               R2 SURTIDO con diferencias: borra los renglones en cero, renumera y recalcula el importe (D27)
+               R3 CHECADO (GP.12.4 + GP.13.1)
+               R4 EMBARCADO (GP.12.5; depende de GP.14 y GP.15)
+9. Pruebas:    el armador puro (pedido + surtido → columnas), con mutantes en rojo · contra la copia: interruptor
+               apagado → no escribe (prueba negativa) · doble envío → una sola escritura · alguien lo movió en Kepler
+               → 0 filas y bandeja · sucursal sin permiso → se niega · fila escrita por la Suite = fila que deja
+               Kepler, columna por columna · escala: un día de pedidos de la 01. Simulacro: sin fecha; con un
+               surtidor real sobre la copia, después de D-K2
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-K1** | ¿Se abre E3, primera parte (GP.12.1 + GP.12.2)? | a) sí, sólo R1 · b) esperar | **a)** | Es la única rebanada que no mueve dinero ni borra renglones; lo demás ya está medido y firmado |
+| **D-K2** | ¿Contra qué Kepler se prueba antes de la 01? | a) una copia de `md_01` levantada por Sistemas · b) ensayo con ROLLBACK en el vivo, como GP.A.2 | **a)** | El recorrido del 14-dic acabó en el vivo y dejó una factura timbrada. Con escritura en sitio y borrado de renglones, un ROLLBACK no prueba lo que pasa después del COMMIT |
+| **D-K3** | ¿Quién figura como responsable (`kdm1.c100`/`c102`/`c103`) cuando escribe la Suite? (P-GP.11) | a) la clave de Kepler de la persona que surtió o checó · b) una clave fija «SUITE» | **a)** | Kepler ya lleva la cuenta por persona en claves de dos dígitos, y con b) se pierde quién lo hizo. Pide el catálogo de responsables de la 01 y el puente persona → clave |
+| **D-K4** | ¿La asignación de transporte (unidad, chofer y guía) se queda en Kepler? (P-GP.9) | a) sí, por ahora · b) la hace la Suite y la escribe | **a)** | Todo indica que la guía nace ahí y que la salida, que sigue en Kepler, la copia. Moverla es otra escritura y otra decisión |
+
+**Antes de R1 hace falta:** tu «sí» a D-K1 y D-K2 · que el PM corra los permisos de GP.12.0e · la copia de Kepler (D-K2) ·
+y para D-K3, el catálogo de responsables de la 01.
