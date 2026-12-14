@@ -1289,7 +1289,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'Vistas',
         entries: [
-          { term: 'PUE/PPD ↔ REP', def: 'Verifica que las facturas a crédito (PPD) tengan su complemento de pago (REP) y sin saldo pendiente.' },
+          { term: 'REP por reclamar', def: 'Facturas a crédito (PPD) que ya pagamos y cuyo REP no ha llegado, por proveedor. «Copiar para el correo» arma el reclamo.' },
+          { term: 'Vista «Saldo insoluto»', def: 'Facturas PPD con pagos parciales y saldo pendiente.' },
           { term: 'CFDI ↔ póliza', def: 'Cruza los CFDI descargados contra los gastos registrados en la contabilidad (heurístico).' },
         ],
       },
@@ -1298,7 +1299,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         entries: [
           { term: 'PUE', def: 'Pago en Una Exhibición: se pagó de contado; no requiere REP.' },
           { term: 'PPD', def: 'Pago en Parcialidades o Diferido: a crédito; cada pago debe documentarse con un REP.' },
-          { term: 'PPD sin REP', def: 'Factura a crédito que aún no tiene su complemento de pago — hay que emitirlo/exigirlo.' },
+          { term: 'Sin ligar', def: 'Factura sin REP que no está ligada a un pago en Kepler: no se sabe si ya se pagó.' },
+          { term: 'Abierta', def: 'Factura sin REP que todavía no se paga: el proveedor aún no lo debe.' },
           { term: 'Saldo insoluto', def: 'Parte de una factura PPD que todavía no se ha pagado (total − pagado).' },
         ],
       },
