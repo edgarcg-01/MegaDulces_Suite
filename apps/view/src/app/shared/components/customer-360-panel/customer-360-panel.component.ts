@@ -95,10 +95,25 @@ export interface Customer360 {
       <div class="c3-foot">
         Último pedido {{ fmtDate(c.last_order_at) }} · cliente desde {{ fmtDate(c.first_order_at) }}
       </div>
+    } @else if (fallo()) {
+      <!-- [AUD-UI.13] Falló la carga. Antes decía lo mismo que «no hay movimientos», y quien
+           lo leía creía que el cliente no compra cuando en realidad no se pudo preguntar. -->
+      <div class="c3-empty is-bad">
+        <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+        <span>No se pudo cargar el 360° de este cliente.</span>
+        <button type="button" class="c3-retry" (click)="reintentar()">Reintentar</button>
+      </div>
+    } @else if (!customerId()) {
+      <!-- [AUD-UI.13] La clave existe en Kepler y no tiene ficha en la Suite: no hay a quién
+           pedirle el 360°. Decirlo es distinto de decir que no tiene movimientos. -->
+      <div class="c3-empty">
+        <i class="pi pi-link" aria-hidden="true"></i>
+        <span>Esta clave no tiene ficha en la Suite, así que todavía no hay 360° que mostrar.</span>
+      </div>
     } @else {
       <div class="c3-empty">
         <i class="pi pi-inbox" aria-hidden="true"></i>
-        <span>Sin datos de 360° para este cliente todavía.</span>
+        <span>Sin movimientos registrados para este cliente.</span>
       </div>
     }
   `,
@@ -225,6 +240,27 @@ export interface Customer360 {
         font-size: var(--fs-h2, 1.25rem);
         opacity: 0.5;
       }
+      /* [AUD-UI.13] El fallo se ve distinto del vacío, y el color NO es lo único que lo dice:
+         también cambian el icono y el texto, que es lo que lo sostiene en alto contraste. */
+      .c3-empty.is-bad {
+        color: var(--bad-fg);
+      }
+      .c3-empty.is-bad i {
+        opacity: 1;
+      }
+      .c3-retry {
+        margin-top: 0.25rem;
+        background: transparent;
+        border: 1px solid currentColor;
+        border-radius: var(--r-sm);
+        padding: 0.25rem 0.75rem;
+        font-size: var(--fs-xs);
+        color: inherit;
+        cursor: pointer;
+      }
+      .c3-retry:hover {
+        background: var(--overlay-hover);
+      }
     `,
   ],
 })
@@ -236,6 +272,12 @@ export class Customer360PanelComponent {
 
   readonly data = signal<Customer360 | null>(null);
   readonly loading = signal(false);
+  /**
+   * `[AUD-UI.13]` La carga falló. Sin esto, un 500 dejaba `data` en `null` y el panel pintaba el
+   * mismo texto que cuando el cliente simplemente no tiene movimientos: dos cosas distintas con
+   * la misma cara, que es la ley 12 rota.
+   */
+  readonly fallo = signal(false);
 
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/commercial/intelligence`;
@@ -244,21 +286,44 @@ export class Customer360PanelComponent {
   constructor() {
     effect(() => {
       const id = this.customerId();
-      if (!id || id === this.lastId) return;
+      if (!id) {
+        // ⛔ `[AUD-UI.13]` Antes esto era un `return` seco, y el panel se quedaba con las cifras
+        // del cliente ANTERIOR mientras el encabezado ya mostraba el nombre y la clave del nuevo.
+        // En `/comercial/customers` se alimenta con `peekRow()?.id || null`, y **1,667 de las
+        // 3,205 claves del maestro no tienen ficha** (prod, 2026-12-14): más de la mitad entra
+        // por acá. Lo que quedaba pintado era dinero atribuido a quien no es.
+        // `lastId` también se limpia: si no, volver al mismo cliente no volvería a pedir nada.
+        this.lastId = null;
+        this.data.set(null);
+        this.loading.set(false);
+        this.fallo.set(false);
+        return;
+      }
+      if (id === this.lastId) return;
       this.lastId = id;
       this.fetch(id);
     });
   }
 
+  /** Reintentar la carga que falló, sin tener que cerrar y volver a abrir el panel. */
+  reintentar(): void {
+    const id = this.customerId();
+    if (id) this.fetch(id);
+  }
+
   private fetch(id: string): void {
     this.data.set(null);
+    this.fallo.set(false);
     this.loading.set(true);
     this.http.get<Customer360>(`${this.base}/customer-360/${id}`).subscribe({
       next: (c) => {
         this.data.set(c);
         this.loading.set(false);
       },
-      error: () => this.loading.set(false),
+      error: () => {
+        this.fallo.set(true);
+        this.loading.set(false);
+      },
     });
   }
 

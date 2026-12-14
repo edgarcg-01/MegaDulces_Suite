@@ -290,8 +290,11 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
         `SELECT btrim(c1) sku, btrim(coalesce(c2, '')) nombre, c11, c18, c19, c77, c78, c79, c80, c81, c83, c84, c90, c91, c92
            FROM md.kdii WHERE btrim(c1) = ANY($1::text[])`, [skus])).rows as Record<string, unknown>[];
       const saldos = (await c.query(
+      // `[MCP.40.4.2]` `<> 0`, no `> 0`: con existencia NEGATIVA el cociente da el costo correcto (dos signos
+      // iguales), y descartarlo frenaba 541 de los 959 SKU negativos de la 01. Con existencia CERO sigue dando
+      // NULL, que es el único caso en que de verdad no se sabe a qué costo sale.
         `SELECT btrim(l.c3) AS sku, (l.c4 + l.c8 - l.c9)::numeric AS existencia,
-                CASE WHEN (k.c4 + k.c5 - k.c6) > 0 THEN (k.c7 + k.c8 - k.c9)::numeric / (k.c4 + k.c5 - k.c6) END AS promedio
+                CASE WHEN (k.c4 + k.c5 - k.c6) <> 0 THEN (k.c7 + k.c8 - k.c9)::numeric / (k.c4 + k.c5 - k.c6) END AS promedio
            FROM md.kdil l JOIN md.kdik k ON k.c1 = l.c1 AND btrim(k.c2) = btrim(l.c3)
           WHERE l.c1 = $1 AND btrim(l.c3) = ANY($2::text[])
             FOR UPDATE OF l, k`, [e.sucursal, skus])).rows as Record<string, unknown>[];

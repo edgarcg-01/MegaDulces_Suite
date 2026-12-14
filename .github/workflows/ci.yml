@@ -269,6 +269,20 @@ jobs:
       # (view, portal, vendor). Con parallel=2 dos de ellas pican a la vez y el
       # runner se queda sin RAM; el job muere sin imprimir error de TypeScript.
       # Mismo criterio que el Dockerfile raíz.
+      # `[OPS.CI.11]` ⛔ El caché remoto NO puede tumbar el build.
+      #
+      # El 2026-12-14 `cloud.nx.app` devolvió 502 a su endpoint de autorización durante ~40 min.
+      # Nx no lo degrada a «sigo sin caché»: imprime `Nx Cloud: Workspace is unable to be
+      # authorized. Exiting run.` y ABORTA la corrida. Como `build` es una de las dos compuertas
+      # que `sellar` exige (ADR-134 D5), CINCO commits seguidos quedaron sin sellar y producción
+      # se congeló en `f31177aec` — sin que un solo `.ts` del repo tuviera nada mal.
+      #
+      # Este paso pregunta ANTES y, si el servicio no contesta sano, apaga la nube para esta
+      # corrida (`NX_NO_CLOUD` gana sobre el token en Nx 23) y lo DECLARA (ADR-056). Nunca falla:
+      # protege la corrida, no la juzga. Su prueba negativa: `npm run check:nx-cloud:self`.
+      - name: ¿El caché remoto está vivo? (si no, el CI sigue sin él en vez de morir)
+        run: node scripts/nx-cloud-vivo.js
+
       - name: Build (affected)
         # ⛔ `set -o pipefail` NO es decorativo: el `run:` de Actions en Linux corre con
         # `bash -e`, SIN pipefail, así que el exit code de un pipe es el del ÚLTIMO comando.
@@ -995,6 +1009,20 @@ jobs:
       # `build` no dice nada sobre ellos. Las tres apps Angular sí typechequean en AOT. Este
       # target es el único que cubre ese hueco, y desde que vive en Nx es cacheable y entra en
       # `affected` (medido: 5.8 s en frío, 89 ms con caché).
+      # `[OPS.CI.11]` ⛔ El caché remoto NO puede tumbar el build.
+      #
+      # El 2026-12-14 `cloud.nx.app` devolvió 502 a su endpoint de autorización durante ~40 min.
+      # Nx no lo degrada a «sigo sin caché»: imprime `Nx Cloud: Workspace is unable to be
+      # authorized. Exiting run.` y ABORTA la corrida. Como `build` es una de las dos compuertas
+      # que `sellar` exige (ADR-134 D5), CINCO commits seguidos quedaron sin sellar y producción
+      # se congeló en `f31177aec` — sin que un solo `.ts` del repo tuviera nada mal.
+      #
+      # Este paso pregunta ANTES y, si el servicio no contesta sano, apaga la nube para esta
+      # corrida (`NX_NO_CLOUD` gana sobre el token en Nx 23) y lo DECLARA (ADR-056). Nunca falla:
+      # protege la corrida, no la juzga. Su prueba negativa: `npm run check:nx-cloud:self`.
+      - name: ¿El caché remoto está vivo? (si no, el CI sigue sin él en vez de morir)
+        run: node scripts/nx-cloud-vivo.js
+
       - name: Typecheck (affected)
         id: g-typecheck
         if: ${{ !cancelled() }}

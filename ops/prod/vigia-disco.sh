@@ -127,7 +127,10 @@ if [ "$ESCALAR" = 1 ] && [ "$SIMULAR" != 1 ]; then
       di "   libre ahora: $(libre_gb)GB"
     }
     paso "podar-disco (caché de build e imágenes)" sh "$HOME/ops/prod/podar-disco.sh"
-    paso "respaldo completo de pgBackRest (expira el WAL más viejo)" docker exec prod-backup /usr/local/bin/pgbackrest-run.sh full
+    # [OPS.DOCK.3] El respaldo vive en el pod `backup` de k3s desde el corte de octubre: el viejo
+    # `docker exec prod-backup` apuntaba a un contenedor que ya no existe, y este paso fallaba en silencio.
+    paso "respaldo completo de pgBackRest (expira el WAL más viejo)" \
+      env KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl -n prod exec deploy/backup -c backup -- /usr/local/bin/pgbackrest-run.sh full
     L2=$(libre_gb)
     NOTA="$NOTA · ESCALÓ: libre ${L}→${L2}GB"
     [ $(( L2 - UMBRAL )) -lt "$MARGEN_GB" ] && NOTA="$NOTA — SIGUE CORTO tras escalar todo: lo que ocupa no es basura, revisar a mano"
