@@ -444,10 +444,10 @@ planificador seguiría prefiriendo el recorrido completo; si duele, la opción b
 ### C1 · Dominio
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| CAH.1.0a | ⭐⭐ **Inscribir a un ahorrador**: número de ahorrador, cuota semanal, desde qué semana y quién lo autorizó (hechos 117–120) | 🔨 C0 en `CAH.0.6` | Dos altas no pueden tomar el mismo número; un alta sin cuota o sin autoridad es rechazada; la cuenta del libro se abre **dentro del alta**, no como efecto colateral de asentar |
-| CAH.1.0b | **Cambiar la cuota**, con vigencia y autor: dos cuotas no pueden valer a la vez para la misma persona | 🔨 C0 en `CAH.0.6` | `EXCLUDE` como el de `savings_loan_terms`; la semana asentada usa la cuota vigente **de esa semana**, no la de hoy |
-| CAH.1.0c | **Suspender y reanudar** (incapacidad): la persona sigue siendo socia y el sistema deja de esperarle descuento | 🔨 C0 en `CAH.0.6` | Una semana sin descuento dentro de una suspensión **no** se marca; fuera de ella, sí |
-| CAH.1.0d | ⭐ **El recibo como TESTIGO, no como fuente**: la semana marca cuando el descuento difiere de la cuota dictada | ⬜ | Cuota $500 y recibo $300 → la semana sale marcada con los dos importes; iguales → limpia. Es el control que invierte la flecha (hecho 118) |
+| CAH.1.0a | ⭐⭐ **Inscribir a un ahorrador**: número de ahorrador, cuota semanal, desde qué semana y quién lo autorizó (hechos 117–120) | 🔨 C1 en `main` | Dos altas no pueden tomar el mismo número; un alta sin cuota o sin autoridad es rechazada; la cuenta del libro se abre **dentro del alta**, no como efecto colateral de asentar |
+| CAH.1.0b | **Cambiar la cuota**, con vigencia y autor: dos cuotas no pueden valer a la vez para la misma persona | 🔨 C1 en `main` | `EXCLUDE` como el de `savings_loan_terms`; la semana asentada usa la cuota vigente **de esa semana**, no la de hoy |
+| CAH.1.0c | **Suspender y reanudar** (incapacidad): la persona sigue siendo socia y el sistema deja de esperarle descuento | 🔨 C1 en `main` | Una semana sin descuento dentro de una suspensión **no** se marca; fuera de ella, sí |
+| CAH.1.0d | ⭐ **El recibo como TESTIGO, no como fuente**: la semana marca cuando el descuento difiere de la cuota dictada | 🔨 C1 en `main` | Cuota $500 y recibo $300 → la semana sale marcada con los dos importes; iguales → limpia. Es el control que invierte la flecha (hecho 118) |
 | CAH.1.1 | **El estado de cada ahorrador**, derivado del recibo (hechos 94–95, 99–100) | 🔨 | C1 + C2 en `main`: `GET rh/caja-de-ahorro/ahorradores` y `…/ahorrador/:empleado`, los dos de sólo lectura. El padrón se agrega en la base (61,307 filas crudas = 15.2 MB) y la ficha corre el módulo puro; el umbral vive en un solo lugar y los dos caminos coinciden en los 8 campos (hecho 109). ⛔ Ningún campo se llama «saldo» y no hay ninguno de deuda (hechos 106–108). Falta **C3**. |
 | CAH.1.1b | **El envío semanal al fondo**, contra el movimiento del Santander (paso 2 del hecho 103) | ⬜ | `FONDO_CAJA_AHORRO` deja de crecer, y cada envío se casa con su movimiento del banco o se declara sin casar |
 | CAH.1.1c | **La baja**: entregar el ahorro y cerrar la cuenta (paso 3) | ⬜ | Lo entregado sale del libro y la cuenta cerrada no admite un asiento más; la pantalla dice que el pago lo hace el fondo y que la Suite no lo atestigua |
@@ -455,6 +455,20 @@ planificador seguiría prefiriendo el recorrido completo; si duele, la opción b
 | CAH.1.3 | **Revertir una semana** mal aplicada con un asiento contrario, nunca borrando | 🔨 **C1 + C2 + C3 listos** — y sin mecanismo nuevo: el reverso ya vivía en el libro, con sus cuatro candados dentro de Postgres (hecho 86). C1 decide qué se puede revertir hoy, en qué estado está la semana entera (`a medias` se nombra, no se promedia) y con qué llave se pide cada reversa; C2 agrega el **lote por semana** —120 asientos no se piden de a uno (ley 13)— con dos llaves nuevas, `HR_CAJA_AHORRO_REVERTIR` y `HR_CAJA_AHORRO_AUTORIZAR_REVERSA`, partidas porque **la base exige dos PERSONAS distintas**, no dos permisos. 32 pruebas, 10 mutaciones en rojo y 7 casos contra Postgres real (hecho 88). C3 pone el acto en la **misma pantalla** donde se registra, no se lo muestra a quien pidió la reversa y corrigió una promesa que `[CAH.1.2]` había dejado falsa en prod (hecho 89). El defecto del vencimiento, hallado leyendo la función de la base, está en el hecho 87; la ceguera de `check:pantalla` ante las plantillas, en el 90. ✅ Las dos llaves **ya están repartidas en prod** (migración `20261212092736`, derivada de D4; lote 1428, hechos 91 y 92): 12 pueden pedir, 15 firmar y **3 pueden firmar lo que pide tesorería**. ⬜ Falta que esas personas **vuelvan a entrar** (el JWT trae los permisos) y que una de tesorería y una de finanzas recorran el acto en prod con datos reales (ley 15): hasta eso, 🚀, no ✅ | El saldo vuelve al valor anterior y los dos asientos quedan |
 | CAH.1.4 | **Préstamo**: alta con plazo y tasa vigentes, abono semanal, saldo pendiente, saldo anticipado | ⬜ | Un préstamo saldado antes de tiempo no cobra las semanas que faltan |
 | CAH.1.5 | **Cierre de ciclo**: interés por persona según D3 y lo que se entrega, descontando el préstamo vivo | ⬜ | La suma de lo entregado + lo retenido = el fondo, al peso |
+
+
+⭐⭐ **`libs/hr/src/lib/caja-de-ahorro/padron.ts` (C1, en `main`)** — funciones puras: `inscribir`,
+`cambiarCuota`, `cambiarEstado` (suspender y reanudar son el mismo acto con dos destinos), `darDeBaja`,
+y las tres lecturas a una fecha (`cuotaVigenteA`, `estadoVigenteA`, `eraSocioA`). Cada vigencia nueva
+cierra la anterior **el día antes**: ni hueco ni solape, que es lo que el `EXCLUDE` de `CAH.0.6` exige.
+
+⭐⭐ **`contrastarRecibo` es el control que invierte la flecha** (`CAH.1.0d`): seis marcas, y la que más
+importa es **`no_es_socio`** — un descuento de caja de ahorro a alguien que nadie inscribió. Hoy ese caso
+le abre una cuenta **inmutable** del libro sin que nadie lo autorice (hecho 119).
+
+**30 casos, y la prueba puede dar rojo**: se mutaron tres cosas a propósito y las tres pusieron la batería
+en rojo — que el no-socio pase como «cuadra» (2 rojos), que el alta acepte autoridad vacía (1) y que la
+cuota nueva pueda empezar el mismo día que la vigente (1). Restaurado, 30 verdes.
 
 ### C2 · API
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |

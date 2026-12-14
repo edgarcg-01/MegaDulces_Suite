@@ -36,3 +36,5 @@ export * from './lib/caja-de-ahorro/semana-de-ahorro';
 // Fase RH · frente CAH — deshacer una semana asentada reusando el reverso del libro (`[CAH.1.3]`).
 export * from './lib/caja-de-ahorro/reverso-de-semana';
 export * from './lib/caja-de-ahorro/estado-de-ahorrador';
+// Fase RH · frente CAH — el PADRÓN: inscribir, dictar la cuota, suspender y dar de baja (`[CAH.1.0a-d]`).
+export * from './lib/caja-de-ahorro/padron';
