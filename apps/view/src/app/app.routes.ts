@@ -1204,6 +1204,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_CAJA_AHORRO_VER)],
         loadComponent: () => import('./modules/rh/pages/rh-caja-de-ahorro.component').then(m => m.RhCajaDeAhorroComponent),
       },
+      // `[NE.3.3]` / `[PGP.172]` R1 Cheques de nomina: RH confirma o descarta lo que la Suite propone y
+      // lleva la lista. La misma llave que todos los endpoints de `hr/nomina/cheques`.
+      {
+        path: 'cheques-de-nomina',
+        canActivate: [anyPermissionGuard(Permission.HR_NOMINA_CHEQUES)],
+        loadComponent: () => import('./modules/rh/pages/rh-cheques-nomina.component').then(m => m.RhChequesNominaComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

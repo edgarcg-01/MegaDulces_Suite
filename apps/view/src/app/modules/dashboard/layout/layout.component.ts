@@ -980,6 +980,14 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
       ],
     },
+    {
+      // `[NE.3.3]` / `[PGP.172]` R1 La lista semanal de cheques de nomina: la decide RH. Imprimir es
+      // de Tesoreria y llega con su propia entrada en R2.
+      title: 'Nómina',
+      items: [
+        { label: 'Cheques de nómina', icon: 'pi pi-wallet', route: '/rh/cheques-de-nomina', permission: Permission.HR_NOMINA_CHEQUES },
+      ],
+    },
   ];
 
   private contabilidadNavGroups: { title: string; items: NavItem[] }[] = [
