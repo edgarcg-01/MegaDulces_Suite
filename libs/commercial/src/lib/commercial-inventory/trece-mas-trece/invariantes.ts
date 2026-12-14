@@ -56,6 +56,8 @@ export interface Reconstruccion {
   veredictos: Map<Persona, string>;
   finales: Record<Sku, number>;
   exactitud: { medida: boolean; inferior: number | null; universo: number; verificados: number; aciertos: number; revisados: number };
+  /** `[ICR.RD1]` Sólo en el flujo de conteo y reconteo de diferencias: los productos que pasaron a Prevención. */
+  prevencion?: Sku[];
 }
 
 /** Reconstruye el folio desde la bitácora (hasta el evento `hasta`, sin incluirlo). */
@@ -72,6 +74,32 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
   };
   const envios = new Map<string, Extract<Evento, { e: 'enviar' }>>();
   const dirigidoX = new Map<Sku, { x: number; z: number }>();
+  /**
+   * `[ICR.RD1]` El flujo de conteo y reconteo de diferencias, recalculado aquí por su cuenta: lo que pasó a Prevención
+   * vale lo de Kepler (no se mueve) y no cuenta como verificado.
+   */
+  let flujo = false;
+  let cortado = false;
+  const enPrevencion = new Set<Sku>();
+  const sumaDe = (sku: Sku, revisado: boolean) => {
+    let t = 0;
+    for (const r of R.renglones.values()) if (r.sku === sku) t += revisado ? (r.revisado ?? r.capturado) : r.capturado;
+    return t;
+  };
+  const vivaDiferencia = (sku: Sku) => [...R.tareas.values()].some((t) => t.tipo === 'diferencia' && t.sku === sku && (t.estado === 'pendiente' || t.estado === 'tomada'));
+  const aPrevencion = (sku: Sku) => {
+    enPrevencion.add(sku);
+    R.resueltos.set(sku, R.kepler[sku] ?? 0);
+  };
+  /** Contado (x), recontado (z) y Kepler (y), sin tercer conteo: si ninguno coincide, a Prevención. */
+  const decidirDiferencia = (sku: Sku) => {
+    const x = sumaDe(sku, false);
+    const z = sumaDe(sku, true);
+    const y = R.kepler[sku] ?? 0;
+    if (igual(z, x)) R.resueltos.set(sku, x);
+    else if (igual(z, y)) R.resueltos.set(sku, y < 0 ? 0 : y);
+    else aPrevencion(sku);
+  };
   const contadoDe = (sku: Sku) => {
     let t = 0;
     for (const r of R.renglones.values()) if (r.sku === sku) t += r.revisado ?? r.capturado;
@@ -82,6 +110,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
     switch (ev.e) {
       case 'abrir':
         R.kepler = { ...ev.kepler };
+        flujo = ev.flujo_diferencias === 1;
         for (const a of ev.anaqueles) R.anaqueles.set(a.id, { niveles: [...a.niveles], cerrado: false });
         break;
       case 'enviar':
@@ -97,6 +126,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
         R.renglones.set(k, r);
         R.resueltos.delete(s.sku);
         dirigidoX.delete(s.sku);
+        enPrevencion.delete(s.sku);
         break;
       }
       case 'declarar_vacio':
@@ -121,8 +151,12 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
       case 'cancelar_tarea': {
         const t = R.tareas.get(ev.tarea);
         if (t) t.estado = 'cancelada';
+        if (t && cortado && t.tipo === 'diferencia' && t.sku) aPrevencion(t.sku);
         break;
       }
+      case 'cortar_reconteo':
+        cortado = true;
+        break;
       case 'recuento': {
         const t = R.tareas.get(ev.tarea);
         if (!t) break;
@@ -141,6 +175,14 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
           else if (igual(c, y)) R.resueltos.set(t.sku, y < 0 ? 0 : y);
           else if (p && igual(c, p.z)) R.resueltos.set(t.sku, p.z);
           else R.resueltos.set(t.sku, c);
+        } else if (t.tipo === 'diferencia' && t.renglon) {
+          const r = R.renglones.get(t.renglon);
+          if (r) {
+            R.exactitud.revisados++;
+            if (igual(r.capturado, ev.cantidad)) R.exactitud.aciertos++;
+            r.revisado = ev.cantidad;
+          }
+          if (t.sku && !vivaDiferencia(t.sku)) decidirDiferencia(t.sku);
         } else if (t.renglon) {
           const r = R.renglones.get(t.renglon);
           if (r) r.revisado = ev.cantidad;
@@ -184,6 +226,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
   }
   const skus = new Set<Sku>(Object.keys(R.kepler));
   for (const r of R.renglones.values()) if (r.sku !== VACIO) skus.add(r.sku);
+  if (flujo) return cerrarFlujo(R, [...skus].sort(), { enPrevencion, sumaDe, vivaDiferencia, aPrevencion });
   let universo = 0;
   let verificados = 0;
   for (const sku of [...skus].sort()) {
@@ -206,6 +249,40 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
       R.exactitud.inferior = (verificados + sinVerificar * w.inferior) / universo;
     }
   }
+  return R;
+}
+
+/**
+ * `[ICR.RD1]` El cierre de la reconstrucción en el flujo de diferencias: lo no encontrado y lo sobrante van a Prevención;
+ * lo verificado es lo decidido por dos testigos que coinciden (conteo = Kepler, o el reconteo con uno de los dos). La
+ * exactitud se MIDE sin muestra en cuanto todo está contado.
+ */
+function cerrarFlujo(
+  R: Reconstruccion,
+  skus: Sku[],
+  f: { enPrevencion: Set<Sku>; sumaDe: (sku: Sku, revisado: boolean) => number; vivaDiferencia: (sku: Sku) => boolean; aPrevencion: (sku: Sku) => void },
+): Reconstruccion {
+  const cerrado = [...R.anaqueles.values()].every((a) => a.cerrado);
+  let universo = 0;
+  let verificados = 0;
+  for (const sku of skus) {
+    const y = R.kepler[sku] ?? 0;
+    const contado = f.sumaDe(sku, true);
+    if (!R.resueltos.has(sku)) {
+      if (y <= 0 && contado > 0) f.aPrevencion(sku); // sobrante
+      else if (cerrado && y > 0 && contado === 0) f.aPrevencion(sku); // no se encontró
+    }
+    R.finales[sku] = R.resueltos.has(sku) ? R.resueltos.get(sku)! : contado;
+    if (y <= 0 && contado === 0 && !R.resueltos.has(sku)) continue;
+    universo++;
+    if (f.enPrevencion.has(sku) || f.vivaDiferencia(sku)) continue;
+    if (R.resueltos.has(sku) || (contado > 0 && igual(contado, y))) verificados++;
+  }
+  R.exactitud.universo = universo;
+  R.exactitud.verificados = verificados;
+  R.exactitud.medida = universo > 0 && cerrado;
+  R.exactitud.inferior = R.exactitud.medida ? verificados / universo : null;
+  R.prevencion = [...f.enPrevencion].sort();
   return R;
 }
 
@@ -399,6 +476,7 @@ export function excepcionesDeLaBitacora(bitacora: readonly Evento[]): Extract<Ev
 /** Regla 8 (y la 2 al firmar): la firma «cumple» sólo con las cinco condiciones medidas y cumplidas. */
 function revisarFirma(bitacora: readonly Evento[], i: number, ev: Extract<Evento, { e: 'firmar' }>, add: (r: Violacion['regla'], d: string) => void) {
   const R = reconstruir(bitacora, i);
+  if (R.prevencion) return revisarFirmaDelFlujo(R, i, ev, add);
   const vivas = (tipos: string[]) => [...R.tareas.values()].filter((t) => tipos.includes(t.tipo) && (t.estado === 'pendiente' || t.estado === 'tomada'));
   const abiertos = [...R.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
   const sinDecidir = Object.keys(R.finales).filter((sku) => {
@@ -428,6 +506,35 @@ function revisarFirma(bitacora: readonly Evento[], i: number, ev: Extract<Evento
     if ((R.kepler[sku] ?? 0) <= 0 || x !== 0) continue;
     const buscado = [...R.tareas.values()].some((t) => t.sku === sku && t.estado === 'hecha' && (t.tipo === 'busqueda' || t.tipo === 'dirigido' || t.tipo === 'tercer_conteo'));
     if (!buscado) add(2, `#${i} ${sku} pasa a cero (Kepler ${R.kepler[sku]}) sin que nadie lo buscara`);
+  }
+}
+
+/**
+ * `[ICR.RD1]` La firma del flujo de diferencias: las tres condiciones del acta, recalculadas. Lo de Prevención cuenta
+ * como decidido (queda con lo de Kepler) y no como verificado.
+ */
+function revisarFirmaDelFlujo(R: Reconstruccion, i: number, ev: Extract<Evento, { e: 'firmar' }>, add: (r: Violacion['regla'], d: string) => void) {
+  const prev = new Set(R.prevencion);
+  const vivas = [...R.tareas.values()].filter((t) => t.tipo === 'diferencia' && (t.estado === 'pendiente' || t.estado === 'tomada'));
+  const abiertos = [...R.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
+  const sinDecidir = Object.keys(R.finales).filter((sku) => {
+    if (R.resueltos.has(sku) || prev.has(sku)) return false;
+    const y = R.kepler[sku] ?? 0;
+    const x = R.finales[sku];
+    return y <= 0 ? x > 0 : x === 0 || !igual(x, y);
+  });
+  const fallas: string[] = [];
+  if (abiertos.length) fallas.push(`1: ${abiertos.length} anaqueles abiertos`);
+  if (vivas.length || sinDecidir.length) fallas.push(`2: ${vivas.length} ubicaciones por recontar, ${sinDecidir.length} productos sin decidir`);
+  if (!R.exactitud.medida) fallas.push('3: exactitud no medida');
+  else if ((R.exactitud.inferior ?? 0) < META) fallas.push(`3: exactitud ${(R.exactitud.inferior! * 100).toFixed(1)} % < meta`);
+  if (ev.cumple && fallas.length) v8(add, i, fallas);
+  if (!ev.cumple && !String(ev.forzada_motivo ?? '').trim()) add(8, `#${i} firma forzada SIN motivo`);
+  // Regla 2: nada con Kepler en positivo pasa a cero sin un reconteo hecho (lo no encontrado va a Prevención con lo de Kepler).
+  for (const [sku, x] of Object.entries(R.finales)) {
+    if ((R.kepler[sku] ?? 0) <= 0 || x !== 0) continue;
+    const recontado = [...R.tareas.values()].some((t) => t.sku === sku && t.estado === 'hecha' && t.tipo === 'diferencia');
+    if (!recontado) add(2, `#${i} ${sku} pasa a cero (Kepler ${R.kepler[sku]}) sin que nadie lo recontara`);
   }
 }
 

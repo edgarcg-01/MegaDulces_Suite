@@ -37,9 +37,23 @@ export const PARAMETROS_13_13 = {
   alto_pausa_min: 15,
   /** D-F3: exactitud del inventario, límite inferior ≥ 95 %. */
   meta_exactitud: 0.95,
+  /**
+   * ⭐ `[ICR.RD1]` (D30–D33, Edgar 2026-12-14) ¿Qué flujo sigue el folio?
+   *  · 0 — el 13+13 de La Piedad: muestra de 13 por contador, escalamiento, anaquel completo, búsqueda, barrido y tercer
+   *    conteo. Es lo que significan los folios de las versiones 1 y 2 del método.
+   *  · 1 — **conteo y reconteo de diferencias**: lo que no cuadra contra Kepler se recuenta a ciegas UNA vez, ubicación por
+   *    ubicación, por otra persona. Si el reconteo da lo del conteo o lo de Kepler, queda resuelto; si no, lo no
+   *    encontrado y los sobrantes, pasan a Prevención sin moverse. La calidad del conteo sale de esos reconteos.
+   * *Medido en La Piedad (INV-2026-00027): el flujo 0 generó ~3,000 tareas, se hicieron 534 y 2,284 se cancelaron al
+   * cerrar; 665 productos no cuadraron, en 1,000 ubicaciones.*
+   */
+  flujo_diferencias: 0 as 0 | 1,
 } as const;
 
 export type Parametros13 = typeof PARAMETROS_13_13;
+
+/** `[ICR.RD1]` Los parámetros con que se abre un folio desde la versión 3 del método: conteo y reconteo de diferencias. */
+export const PARAMETROS_DIFERENCIAS: Parametros13 = { ...PARAMETROS_13_13, flujo_diferencias: 1 };
 
 /** La tolerancia en piezas para una cantidad de referencia (D-F2). */
 export function tolerancia(referencia: number, p: Pick<Parametros13, 'tolerancia_pct' | 'tolerancia_min_piezas'> = PARAMETROS_13_13): number {

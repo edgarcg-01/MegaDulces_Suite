@@ -694,6 +694,6 @@ describe('[ICR.13+13.RC] method_params: la versión dice qué regla usó el foli
   });
   it('versión 2 SIN el parámetro no se rellena: se rechaza (ADR-056)', () => {
     rechaza(() => leerParametrosDelMetodo({ version: 2, parametros: sinElParametro, firmante_user_id: null }), 'METODO_PARAMETROS_INCOMPLETOS');
-    rechaza(() => leerParametrosDelMetodo({ version: 3, parametros: PARAMETROS_13_13, firmante_user_id: null }), 'METODO_VERSION');
+    rechaza(() => leerParametrosDelMetodo({ version: 4, parametros: PARAMETROS_13_13, firmante_user_id: null }), 'METODO_VERSION');
   });
 });
