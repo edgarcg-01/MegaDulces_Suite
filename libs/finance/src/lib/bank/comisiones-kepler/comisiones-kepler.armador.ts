@@ -382,7 +382,11 @@ export interface DepositoKepler { sucursal: string; folio: string; cuenta: strin
  *   sabe de qué día fue la venta, así que el gasto **no lo afirma**: dice «CARGO». Es la diferencia entre
  *   registrar con lo que se sabe y dibujar un día de venta que nadie midió.
  */
-export type OrigenDelDia = 'deposito' | 'terminal';
+/**
+ * `[CB.135]` `complemento`: los cargos de un día `deposito` que la Suite ya escribió y que se ubicaron después (ver
+ * `cargosDelComplemento`). Sólo sale de un día `deposito`, así que su gasto se rotula «VTA» como el de su día.
+ */
+export type OrigenDelDia = 'deposito' | 'terminal' | 'complemento';
 
 /** Un bloque resuelto: dónde se captura, con qué fecha, a qué acreedor, y con qué se supo. */
 export interface BloqueResuelto { sucursal: string; diaVenta: string; acreedor: string; origen: OrigenDelDia }

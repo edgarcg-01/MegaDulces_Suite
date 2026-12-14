@@ -153,6 +153,14 @@ export function escrituraDeComisionesEncendida(env: Readonly<Record<string, stri
   return (env['KEPLER_COMISIONES_TERMINAL'] ?? '').trim() === 'encendida';
 }
 
+/**
+ * `[CB.135]` El freno del COMPLEMENTO de un día ya escrito. Nace apagado y es distinto del general: encender la
+ * escritura de comisiones no enciende, de paso, escribir un segundo gasto para un día que ya tiene uno.
+ */
+export function complementoDeComisionesEncendido(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (env['KEPLER_COMISIONES_COMPLEMENTO'] ?? '').trim() === 'encendida';
+}
+
 /** Lo que pasó con un día. `apagado` NO cuenta como intento: el día sigue esperando a que lo enciendan. */
 export type ResultadoDia =
   | { estado: 'escrito'; llave: string; sucursal: string; dia_venta: string; solicitud: string; gasto: string; pagos: { cargo: string; folio: string }[]; total: number }
@@ -311,6 +319,10 @@ export class ComisionesKeplerEscritorService {
     const interruptores = await this.interruptores(tenantId);
 
     for (const d of candidatos) {
+      if (d.origen === 'complemento' && !complementoDeComisionesEncendido(this.env)) {
+        resultados.push(this.apagado(d, 'El complemento de un día ya escrito está apagado (KEPLER_COMISIONES_COMPLEMENTO)'));
+        continue;
+      }
       const r = await this.unDia(tenantId, d, diales, interruptores, hoy, esRetome.has(d), yaPagados.get(d) ?? new Map<string, string>(), gastoPropio.get(d) ?? null)
         .catch((e: unknown) => this.rechazo(d, `Falla inesperada: ${(e as Error)?.message ?? e}`));
       resultados.push(r);
