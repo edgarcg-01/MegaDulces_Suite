@@ -157,6 +157,21 @@ ON CONFLICT (tenant_id, job_key) DO UPDATE
 SQL
 }
 
+# [OPS.DOCK.4] Sin Docker no hay imágenes ni caché de construcción que podar: las imágenes de k3s las
+# poda el propio kubelet (recolector de imágenes por uso de disco), y el registro lo poda `podar-registro.sh` los domingos
+# Lo que queda es el testigo de siempre: el piso de disco libre, con su latido.
+if ! command -v docker >/dev/null 2>&1; then
+  l0=$(libre_gb)
+  if [ "${l0:-0}" -lt "$PISO_LIBRE_GB" ]; then
+    di "⛔ sin Docker; libre ${l0}GB, por debajo del piso de ${PISO_LIBRE_GB}GB"
+    latir error "sin Docker: nada que podar; libre ${l0}GB BAJO EL PISO de ${PISO_LIBRE_GB}GB — revisar a mano qué ocupa"
+    exit 1
+  fi
+  di "sin Docker: nada que podar; libre ${l0}GB"
+  latir ok "sin Docker: nada que podar; libre ${l0}GB"
+  exit 0
+fi
+
 c0=$(cache_gb); i0=$(imagenes_gb); l0=$(libre_gb)
 di "antes: caché ${c0}GB · imágenes ${i0}GB · libre ${l0}GB"
 
