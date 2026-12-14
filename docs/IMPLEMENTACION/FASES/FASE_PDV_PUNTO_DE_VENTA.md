@@ -74,7 +74,41 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DE** | **Precios y promociones** se siguen configurando en Kepler; la caja vende con la copia y dice su edad | ✅ Edgar, 2026-12-12 |
 | **DF** | **Usuarios para un día entero sin internet**, en el nodo de la sucursal (no en Kepler), sólo huellas, refrescados por evento y con **vencimiento de 72 h** sin hablar con la central — ver 0.2 | ✅ Edgar, 2026-12-12 («firmo DF con 72 h») |
 | **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
+| **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: códigos de un solo uso impresos por supervisor, cada uso marcado como contingencia | ✅ Edgar, 2026-12-14 (0.1b) |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
+
+### 0.1b DH — el supervisor autoriza con su teléfono (✅ firmada: opción B, 2026-12-14)
+
+Edgar pidió cambiar el PIN de supervisor por el teléfono. Se compararon dos sentidos y se firmó el B:
+
+| | A · la caja muestra el QR y el teléfono lo lee | **B · el teléfono muestra el QR y el lector de la caja lo lee** |
+|---|---|---|
+| Sin internet | sólo con red local, y la cámara del navegador exige https | **sí**: el teléfono firma y la caja comprueba con las llaves que ya trae con los usuarios (DF) |
+| Que esté presente | no lo prueba: una foto del QR se autoriza desde otro lado | **lo prueba**: el teléfono tiene que estar frente al lector |
+| Equipo | cámara del teléfono | que el lector lea QR desde una pantalla (**sin medir**) |
+
+- **Por qué cambia algo:** hoy el PIN de práctica no se valida (`pin_sin_validar`); con el teléfono, cada autorización
+  queda a nombre de la persona real (`authorized_by`).
+- **Cómo funciona:** el supervisor registra su teléfono una vez en la Suite (la llave de firma se genera en el teléfono y
+  no se puede exportar; la central guarda la pública y la reparte con los usuarios al nodo y a la caja). Para autorizar
+  abre «Autorizar» y el teléfono muestra un QR con su clave, la hora y un contador, firmado. La caja lo acepta si la
+  firma es buena, la persona tiene la llave del acto, no tiene más de unos segundos y el contador no se usó antes en
+  esa caja. Una captura del QR sirve una sola vez y sólo esos segundos.
+- **Alfabeto:** sólo `[A-Z0-9]`. El lector teclea como teclado, y un símbolo puede salir distinto según la
+  distribución del teclado de la caja.
+- **Dónde aplica:** quitar un renglón pasados los 15 s, cancelar un ticket y quien recibe un retiro.
+- **Sin teléfono (DG, siempre operativa):** códigos de un solo uso impresos por supervisor; cada uso queda marcado como
+  contingencia y se ve en la central.
+- **En la caja sin https** (nodo en http, DD): `crypto.subtle` no existe y la firma se comprueba con una librería chica,
+  como la huella del libro (R1a).
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| QR.0 | **¿El lector lee QR desde una pantalla?** Paso nuevo del censo (`ops/cajas/censo-caja.ps1` v2) con `ops/cajas/qr-prueba.gif`: 154 caracteres de `[A-Z0-9]`, el largo y el alfabeto del código real; la ficha dice si lo leyó completo, mal o nada, y en cuánto tiempo | 🔨 herramienta lista | una caja por sucursal probada; si algún lector no lee QR, se decide antes de QR.1 (cambiar lector o quedarse en A ahí) |
+| QR.1 | Registrar el teléfono y que muestre su código | ⬜ | el teléfono de un supervisor real muestra un código que la central comprueba |
+| QR.2 | La caja de práctica lee el código, lo comprueba sin red y anota la autorización con la persona | ⬜ | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
+| QR.3 | Códigos impresos de contingencia | ⬜ | un uso se ve en la central marcado como contingencia |
+| QR.4 | Quitar el PIN | ⬜ | ninguna autorización de la caja pide PIN |
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -793,3 +827,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-12 | R1b en código: `/tienda/caja` anota cada acto en el libro de la caja antes de confirmarlo, el aviso dice si ya se envió y por qué no, y registrar la caja es el interruptor caja por caja. Falta que Edgar la use en prod. |
 | 2026-12-12 | R1 probada en prod con Playwright (pedido de Edgar): 10 actos de práctica en Yurécuaro, 2 sin red, llegaron todos sin hueco ni doble y con la cadena íntegra. Halló que sin red el aviso no decía «Sin conexión» (el service worker contesta 504): corregido. |
 | 2026-12-14 | Billetes y monedas en la caja (pedido de Edgar, tras auditar el Arqueo): apertura y retiro con el catálogo completo del arqueo, pieza por pieza, guardados con la llave del catálogo; el arreglo del 504, que no había llegado a `main`, entra con él |
+| 2026-12-14 | DH firmada (opción B): el supervisor autoriza con un QR que muestra su teléfono y lee el lector de la caja, en vez del PIN. QR.0 lista: el censo de cajas prueba si el lector lee QR desde una pantalla (script v2 y `qr-prueba.gif`) |

@@ -15,6 +15,10 @@ decidir cómo maneja la gaveta y la impresora (D-I3 en
 
 3. Contestar sucursal, caja, nombre, si el cajón va a la impresora y si hay báscula, y **escanear un producto**
    cuando lo pida (así se mide si el lector termina con Enter).
+   Después, **pasar por el lector el QR de prueba en la pantalla de un teléfono** (`qr-prueba.gif`, mandado por
+   WhatsApp, con el brillo al máximo). Mide si el lector lee QR desde una pantalla y si lo teclea completo
+   (`[PDV.QR.0]`: el supervisor autorizará con un QR de su teléfono, DH). El texto esperado son 154 caracteres:
+   `MDQRPRUEBA` seguido de `0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ` cuatro veces.
 4. Mandar el `censo-<sucursal>-<caja>-<equipo>.json` que deja junto al script, con **una foto** de la impresora, el
    cajón y el lector.
 
