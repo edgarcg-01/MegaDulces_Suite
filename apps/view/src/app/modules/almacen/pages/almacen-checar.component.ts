@@ -240,7 +240,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             @if (todoListo() && !confirmando()) {
               <section class="ck-listo" role="status">
                 <p><b>Todo listo.</b> {{ cajaAbierta() ? 'Al terminar, la caja P' + cajaAbierta()?.numero + ' se cierra y se imprimen sus etiquetas.' : 'Ya puedes terminar.' }}</p>
-                <button type="button" class="ck-btn ck-grande" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="abrirTerminar()">Terminar checado</button>
+                <!-- [GP.CK.1] Con todo cuadrado no hay nada que confirmar: un toque termina. El lugar de espera vive aquí. -->
+                <label class="ck-l" for="ck-espera-ok">Dónde queda esperando la unidad (opcional)</label>
+                <input id="ck-espera-ok" class="ck-input" [ngModel]="espera()" (ngModelChange)="espera.set($event)" maxlength="40" placeholder="Ej. A2" />
+                <button type="button" class="ck-btn ck-grande" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="alTerminar()">Terminar checado</button>
               </section>
             }
 
@@ -281,13 +284,14 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             }
 
             @if (!confirmando()) {
-              <button type="button" class="ck-go ck-fin" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="abrirTerminar()"><span>Terminar checado</span></button>
+              <button type="button" class="ck-go ck-fin" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="alTerminar()"><span>Terminar checado</span></button>
               <button type="button" class="ck-sec ck-soltar" [disabled]="ocupado()" (click)="abrirSoltar()">Soltar este pedido</button>
               @if (soltando()) {
                 <section #confirmSoltar class="ck-confirm" role="group" aria-label="Soltar el pedido">
                   <p>¿Soltar {{ p.order_code }}? Vuelve a la fila y otro lo checa desde cero.</p>
                   <div class="ck-row ck-acciones">
-                    <button type="button" class="ck-btn ck-grande" [disabled]="ocupado()" (click)="soltar()">Sí, soltarlo</button>
+                    <button type="button" class="ck-btn ck-grande" [disabled]="ocupado()" (click)="soltar(true)">Soltar y tomar otro</button>
+                    <button type="button" class="ck-sec ck-grande" [disabled]="ocupado()" (click)="soltar()">Sí, soltarlo</button>
                     <button type="button" class="ck-sec ck-grande" (click)="soltando.set(false); enfocar()">Volver</button>
                   </div>
                 </section>
@@ -332,7 +336,8 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                   <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(f) }}</button>
                 </div>
               }
-              <button type="button" class="ck-go" [disabled]="ocupado()" (click)="tomar()"><i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span></button>
+              <!-- [GP.CK.1] Con el foco: el Enter de la pistola o del teclado toma el siguiente sin buscar el botón. -->
+              <button #siguienteBtn type="button" class="ck-go" [disabled]="ocupado()" (click)="tomar()"><i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span></button>
             </section>
           }
         }
@@ -452,6 +457,7 @@ export class AlmacenChecarComponent implements OnInit {
   private readonly confirmTerminar = viewChild<ElementRef<HTMLElement>>('confirmTerminar');
   private readonly siTerminar = viewChild<ElementRef<HTMLButtonElement>>('siTerminar');
   private readonly confirmSoltar = viewChild<ElementRef<HTMLElement>>('confirmSoltar');
+  private readonly siguienteBtn = viewChild<ElementRef<HTMLButtonElement>>('siguienteBtn');
 
   readonly plural = plural;
   readonly junto = junto;
@@ -588,20 +594,22 @@ export class AlmacenChecarComponent implements OnInit {
     this.sinTrabajo.set(null);
   }
 
-  tomar(): void {
+  /** `saltar`: el checado recién soltado («Soltar y tomar otro»); `antes`: lo que se dice si ya no hay otro. */
+  tomar(saltar?: string, antes?: string): void {
     const alm = this.almacenId();
     if (!alm || this.ocupado()) return;
     this.ocupado.set(true);
     this.error.set(null);
     this.sinTrabajo.set(null);
-    this.api.checadoSiguiente(alm, this.origen() || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const pedir = saltar ? this.api.checadoSiguiente(alm, this.origen() || undefined, saltar) : this.api.checadoSiguiente(alm, this.origen() || undefined);
+    pedir.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
         if (r.estado === 'asignado') {
           this.entrar(r.pedido, r.ya_era_tuyo ? 'Retomaste el pedido que traías.' : 'Empieza a escanear.');
         } else {
           this.fase.set('listo');
-          this.sinTrabajo.set(r.motivo);
+          this.sinTrabajo.set(antes ? `${antes} ${r.motivo}` : r.motivo);
         }
       },
       error: (e: unknown) => {
@@ -693,6 +701,12 @@ export class AlmacenChecarComponent implements OnInit {
    * el foco volvía al escáner (arriba) y la confirmación quedaba fuera de la pantalla. El aviso
    * del último escaneo se borra: ya no aplica y confundía ("ya no se deshace" junto a "Todo cuadra").
    */
+  /** `[GP.CK.1]` Todo cuadra: termina en un toque. Con algo pendiente o de más, pide confirmar y enseña qué. */
+  alTerminar(): void {
+    if (this.noCuadran().length) this.abrirTerminar();
+    else this.terminar();
+  }
+
   abrirTerminar(): void {
     this.confirmando.set(true);
     this.soltando.set(false);
@@ -727,6 +741,7 @@ export class AlmacenChecarComponent implements OnInit {
         this.confirmando.set(false);
         this.espera.set('');
         this.fase.set('terminado');
+        this.mostrar(() => undefined, this.siguienteBtn);
         // [GP.ST.14] Todas las etiquetas del pedido en UNA impresión: las cajas P (por triplicado) y lo cerrado.
         this.imprimirTodo(r.etiquetas_cj, this.cajasPDe(r), r.order_code, r.destino);
       },
@@ -738,7 +753,8 @@ export class AlmacenChecarComponent implements OnInit {
     });
   }
 
-  soltar(): void {
+  /** `[GP.CK.1]` `yOtro`: suelta y toma el siguiente en el mismo toque, sin que le vuelva a tocar el mismo pedido. */
+  soltar(yOtro = false): void {
     const p = this.pedido();
     if (!p || this.ocupado()) return;
     this.ocupado.set(true);
@@ -750,6 +766,7 @@ export class AlmacenChecarComponent implements OnInit {
         this.cola.set([]);
         this.fase.set('listo');
         this.sinTrabajo.set(`Soltaste ${p.order_code}: volvió a la fila.`);
+        if (yOtro) this.tomar(p.id, `Soltaste ${p.order_code}: volvió a la fila.`);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);

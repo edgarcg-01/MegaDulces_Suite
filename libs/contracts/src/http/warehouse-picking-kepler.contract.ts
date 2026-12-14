@@ -492,6 +492,11 @@ export interface ChecadoEscanearDto {
 export interface ChecadoSiguienteDto {
   warehouse_id: string;
   origen?: 'TELEMARK' | 'SUCURSAL';
+  /**
+   * `[GP.CK.1]` El checado que la persona acaba de soltar: su pedido no se le vuelve a dar en esta toma
+   * («Soltar y tomar otro»). Sólo cuenta si el checado es suyo; si no hay otro, «sin trabajo» como siempre.
+   */
+  skip_check_id?: string;
 }
 
 export interface ChecadoTerminarDto {

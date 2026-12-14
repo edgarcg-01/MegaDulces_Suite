@@ -400,5 +400,13 @@ agregarla · Agregar arqueos · Cobrar en Kepler automático al terminar de chec
 **Lo que se propone construir primero, con tu «sí»:** GP.CK.1, GP.CK.6 (ver) y GP.CK.7 (liga), que son chicos y no
 escriben nada, cuando la otra sesión commitee Checar. Lo demás, según D-CK1 a D-CK3 y lo que aclare el almacén.
 
+**Respuestas del almacén (2026-12-14, por David) y lo hecho:**
+- GP.CK.1: los toques estorban «en todo momento»: al terminar, al salir para revisar otro pedido y al soltar. **🧪 en
+  código el mismo día:** con todo cuadrado se termina en un toque, «Tomar siguiente» queda con el foco y «Soltar y tomar
+  otro» no devuelve el mismo pedido. De 3 toques a 2 en los dos caminos. Ver el tracker.
+- GP.CK.6: el método de entrega **no existe en Kepler**, y lo quieren **ver y cambiar** en Checar. Entonces es un dato
+  nuevo que captura la Suite sobre un pedido de Kepler: tabla o columna nueva (C0) y una escritura que otros leen
+  (quien carga, el chofer). Sale **mediano**: necesita su ficha y el «sí» de Edgar, más la lista de opciones del almacén.
+
 **Lo que no se midió:** cuántos pedidos viejos hay hoy en la fila de Checar; cuántas checadoras lo usan y en qué equipo;
 cuántos checados usan hoy el −/+ de «varias iguales» (se lee en `commercial.check_scans`, en sólo lectura y con permiso).

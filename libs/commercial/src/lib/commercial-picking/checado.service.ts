@@ -23,6 +23,9 @@ import { PickingConsolaService } from './picking-consola.service';
 import { esCerrada, resolverCodigo, unidadMayor } from '../shared/kdii-codigo';
 import { kdiiPorCodigo, kdiiPorSku } from '../shared/kdii-lectura';
 
+/** `[GP.CK.1]` Un id de checado bien formado (el de «Soltar y tomar otro»). */
+const UUID_SKIP = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Ventana de surtidos que se ofrecen para checar (igual que la bandeja de Facturación). */
 const DIAS = 30;
@@ -284,7 +287,11 @@ export class ChecadoService {
       );
       type Cand = { order_id: string; wave_id: string; kepler_sucursal: string; kepler_serie: number; kepler_folio: string; destino_nombre: string | null; order_code: string | null; estatus: string | null };
       const todos = rows as Cand[];
-      const listos = todos.filter((c) => c.estatus === 'SURTIDO');
+      // [GP.CK.1] «Soltar y tomar otro»: el pedido que esta persona acaba de soltar no se le vuelve a dar.
+      const skip = typeof dto?.skip_check_id === 'string' && UUID_SKIP.test(dto.skip_check_id)
+        ? ((await trx('commercial.order_checks').where({ id: dto.skip_check_id, assigned_to: userId }).first('order_id')) as { order_id: string } | undefined)?.order_id ?? null
+        : null;
+      const listos = todos.filter((c) => c.estatus === 'SURTIDO' && c.order_id !== skip);
       let esperando = todos.filter((c) => c.estatus === 'AUTORIZADO').length;
       const fuera = todos.filter((c) => c.estatus === 'CHECADO' || c.estatus === 'EMBARCADO').length;
 
