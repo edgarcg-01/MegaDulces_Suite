@@ -1,5 +1,3 @@
-import { describe, expect, it } from 'vitest';
-
 import { comoQuedo } from './pedidos-pasaron-solos.contract';
 
 const f = (o: Partial<{ folio: string; importe: number; cancelada: boolean; saldo: number | null }> = {}) =>

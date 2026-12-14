@@ -1,5 +1,3 @@
-import { describe, expect, it } from 'vitest';
-
 import { saldoAlDia, testigoDeKepler, type CobroKepler } from './sombra-cobro';
 
 describe('saldoAlDia', () => {

@@ -1,5 +1,3 @@
-import { describe, expect, it } from 'vitest';
-
 import { armarCobrosClientes } from './cobros-clientes.armado';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
 

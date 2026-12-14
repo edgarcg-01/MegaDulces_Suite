@@ -301,7 +301,7 @@ export function esperaDe(p: PedidoPorAutorizar): string {
                 <ng-template #header>
                   <tr>
                     <th>Cliente</th>
-                    <th>Pedido</th>
+                    <th>Folio del pedido</th>
                     <th class="comm-num">Importe con impuestos</th>
                     <th class="comm-num">Límite que vio</th>
                     <th>Cómo quedó</th>
