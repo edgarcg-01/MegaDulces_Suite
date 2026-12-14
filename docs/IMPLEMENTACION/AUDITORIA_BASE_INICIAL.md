@@ -1608,7 +1608,7 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 
 ## Addendum — `AUD-UI.13`: el panel 360° pinta las cifras del cliente anterior bajo el nombre del nuevo (2026-12-12)
 
-**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+**Estado: ✅ CERRADO el 2026-12-14** — item `[ALC.7.27]`, commit `5510bdc62`.
 
 - **Qué pasa:** `customer-360-panel.component.ts:244-250` tiene
   `effect(() => { const id = this.customerId(); if (!id || id === this.lastId) return; … })`. Con
@@ -1621,6 +1621,18 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 - **Arreglo, sin hacer:** limpiar `data()` y `lastId` cuando `customerId` es nulo. Y el vacío del
   panel dice «Sin datos de 360° todavía» también cuando nunca se preguntó y cuando la carga falló:
   los tres estados tienen que distinguirse (ley 12).
+
+- **Cómo quedó:** con el id nulo el efecto limpia `data()`, `loading`, `fallo` y `lastId` en vez de
+  salir seco. Y los cuatro estados se distinguen: cargando · con cifras · **falló** («No se pudo
+  cargar» + Reintentar) · **sin ficha** («esta clave no tiene ficha en la Suite») · **sin
+  movimientos**. El fallo no depende sólo del color: cambian icono y texto.
+- **La evidencia subió de B a A**: la prueba se escribió antes del arreglo y **reprodujo el
+  defecto** — 5 de 6 en rojo contra el código original, la primera con `expected { customer_id:
+  'c-1', …(11) } to be null`. Ya no es «por lectura».
+- ⛔ **Una cifra de esta ficha se corrige:** las claves sin ficha son **1,667, no 1,654** (medido el
+  2026-12-14; el maestro creció a 3,205).
+- ⛔ **NO MEDIDO: validación visual.** Nadie ha visto los cinco estados correr.
+- **Deuda ajena anotada, no tocada:** `command-center.component.ts` importa el panel y no lo usa.
 
 ## Addendum — `AUD-UI.14`: ninguna compuerta del push tipa las plantillas de Angular, y `nx affected` deja de mirar un proyecto roto (2026-12-14)
 
