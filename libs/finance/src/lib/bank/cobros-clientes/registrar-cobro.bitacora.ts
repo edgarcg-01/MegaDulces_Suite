@@ -1,4 +1,5 @@
 import type { Knex } from 'knex';
+import type { RegistroDeLaSuiteDto } from '@megadulces/contracts';
 
 import type { BitacoraAltas, CamposAlta, FilaAlta, NuevaAlta } from './registrar-cobro.motor';
 
@@ -86,4 +87,20 @@ export async function claveDeBancoEnSucursal(db: Db, statementLineId: string, su
 export async function nombreDeSucursalKepler(db: Db, sucursal: string): Promise<string | null> {
   const r = await db.raw(`SELECT btrim(c2) AS nombre FROM kepler_ods.kdms WHERE sucursal = ? AND btrim(c1) = sucursal LIMIT 1`, [sucursal]);
   return (r.rows[0]?.nombre as string | undefined) || null;
+}
+
+/**
+ * `[CAU.1.3]` Lo que la Suite hizo en Kepler con los depósitos del rango, por la llave del renglón (la de la bandeja).
+ * Sin la tabla (falta la migración) devuelve vacío: la bandeja sigue sirviendo, sólo sin registro.
+ */
+export async function registrosDelRango(db: Db, desde: string, hasta: string): Promise<Map<string, RegistroDeLaSuiteDto>> {
+  if (!(await db.raw('SELECT to_regclass(?) AS r', [TABLA_ALTAS])).rows[0]?.r) return new Map();
+  const r = await db.raw(
+    `SELECT l.line_key, w.status, w.kepler_folio, w.note
+       FROM ${TABLA_ALTAS} w JOIN finance.bank_statement_lines l ON l.id = w.statement_line_id
+      WHERE l.movement_date BETWEEN ?::date AND ?::date`,
+    [desde, hasta],
+  );
+  return new Map((r.rows as { line_key: string; status: RegistroDeLaSuiteDto['estado']; kepler_folio: string | null; note: string | null }[])
+    .map((x) => [x.line_key, { estado: x.status, folio: x.kepler_folio, nota: x.note }]));
 }

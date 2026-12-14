@@ -3,9 +3,10 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import type { CobrosClientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
-import { armarCobrosClientes, propuestaDelDeposito } from './cobros-clientes.armado';
+import { armarCobrosClientes, conRegistro, propuestaDelDeposito } from './cobros-clientes.armado';
 import { leerHechosCobrosClientes } from './cobros-clientes.query';
-import { bitacoraAltasKnex, claveDeBancoEnSucursal, leerRenglonParaAlta, nombreDeSucursalKepler } from './registrar-cobro.bitacora';
+import { bitacoraAltasKnex, claveDeBancoEnSucursal, leerRenglonParaAlta, nombreDeSucursalKepler, registrosDelRango } from './registrar-cobro.bitacora';
+import { FORMA_DE_PAGO_MEDIDA } from './peticion-alta';
 import { CobroClienteKeplerAdapter } from './registrar-cobro.kepler';
 import { registrarCobroCliente } from './registrar-cobro.motor';
 
@@ -45,8 +46,12 @@ export class CobrosClientesService {
     const dias = (Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000;
     if (dias > DIAS_MAXIMOS) throw new BadRequestException(`el rango es de ${DIAS_MAXIMOS} días como máximo`);
     const tenantId = this.tenantCtx.requireTenantId();
-    const hechos = await this.tk.run(tenantId, (trx) => leerHechosCobrosClientes(trx, tenantId, desde, hasta));
-    return armarCobrosClientes(hechos, desde, hasta);
+    const { hechos, registros } = await this.tk.run(tenantId, async (trx) => ({
+      hechos: await leerHechosCobrosClientes(trx, tenantId, desde, hasta),
+      registros: await registrosDelRango(trx, desde, hasta),
+    }));
+    const b = armarCobrosClientes(hechos, desde, hasta);
+    return conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(Object.keys(FORMA_DE_PAGO_MEDIDA)));
   }
 
   /** `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`). */

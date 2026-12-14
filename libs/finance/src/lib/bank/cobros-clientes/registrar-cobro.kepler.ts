@@ -67,6 +67,14 @@ export class CobroClienteKeplerAdapter {
     return { encendida: !motivos.length, motivo: motivos.length ? motivos.join(' · ') : null };
   }
 
+  /** Las sucursales donde hoy se registra: todas las del secreto con su interruptor y su sesión, no sólo las del periodo. */
+  encendidas(): string[] {
+    return Object.keys(this.env)
+      .map((k) => /^KEPLER_COBRO_CFDI_BANCO_ESCRITURA_(\d{2})$/.exec(k)?.[1])
+      .filter((s): s is string => !!s && this.encendida(s).encendida)
+      .sort();
+  }
+
   private async conKepler<T>(sucursal: string, fn: (c: Client) => Promise<T>): Promise<T> {
     const url = urlDeServidor(sucursal, this.env);
     if (!url.ok) throw new Error(url.motivo);

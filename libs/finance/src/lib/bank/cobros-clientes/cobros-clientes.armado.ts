@@ -1,4 +1,4 @@
-import type { CobroClienteDto, CobrosClientesDto, MotivoCobroAManoDto, TestigoKeplerDto } from '@megadulces/contracts';
+import type { CobroClienteDto, CobrosClientesDto, MotivoCobroAManoDto, RegistroDeLaSuiteDto, TestigoKeplerDto } from '@megadulces/contracts';
 
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
@@ -60,7 +60,7 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
         motivo: p.motivo, por: p.por, sucursal: una?.sucursal ?? null, cliente: una?.cliente ?? null,
         cliente_nombre: una ? nombreDe(una.sucursal, una.cliente) : null,
         cuentas: p.cuentas.map((c) => ({ ...c, nombre: nombreDe(c.sucursal, c.cliente) })),
-        factura: null, forma_pago: null, testigo: null, cobro_kepler: null,
+        factura: null, forma_pago: null, testigo: null, cobro_kepler: null, registro: null, registrable: false, bloqueo: null,
       });
       continue;
     }
@@ -74,11 +74,37 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
       cuentas: [{ sucursal: p.sucursal, cliente: p.cliente, nombre: nombreDe(p.sucursal, p.cliente) }],
       factura: { folio: p.factura.folio, fecha: p.factura.fecha ?? '', saldo: p.factura.saldo }, forma_pago: p.forma_pago,
       testigo: t.testigo, cobro_kepler: t.cobro ? { ...t.cobro, facturas: [...t.cobro.facturas] } : null,
+      registro: null, registrable: false, bloqueo: null,
     });
   }
 
   return {
-    desde, hasta, depositos: hechos.depositos.length, renglones,
+    desde, hasta, depositos: hechos.depositos.length, renglones, registro_activo: [],
     resumen: { listas, a_mano: aMano, testigo }, cartera_al: hechos.cartera_al,
   };
+}
+
+/**
+ * `[CAU.1.3]` La bandeja con lo que la Suite ya hizo en Kepler (su bitácora, por renglón del banco) y si cada depósito se
+ * puede registrar desde aquí. Puro: las sucursales activas las dice quien sabe del interruptor.
+ *  - Se registra sólo lo `lista` que Kepler no tiene (`sin_cobro`) y que la Suite no registró ya (`escrito`/`cedido`).
+ *  - `bloqueo` dice lo único que lo impide: la forma de pago sin medir antes que la sucursal (es lo que no se arregla
+ *    encendiendo nada).
+ */
+export function conRegistro(
+  b: CobrosClientesDto,
+  registros: ReadonlyMap<string, RegistroDeLaSuiteDto>,
+  activas: ReadonlySet<string>,
+  formasMedidas: ReadonlySet<string>,
+): CobrosClientesDto {
+  const renglones = b.renglones.map((x): CobroClienteDto => {
+    const registro = registros.get(x.renglon_banco) ?? null;
+    const hecho = registro?.estado === 'escrito' || registro?.estado === 'cedido';
+    const candidato = x.estado === 'lista' && x.testigo === 'sin_cobro' && !hecho && !!x.sucursal;
+    const bloqueo = !candidato ? null
+      : !x.forma_pago || !formasMedidas.has(x.forma_pago) ? 'forma_de_pago' as const
+        : !activas.has(x.sucursal as string) ? 'sucursal_inactiva' as const : null;
+    return { ...x, registro, registrable: candidato && !bloqueo, bloqueo };
+  });
+  return { ...b, renglones, registro_activo: [...activas].sort() };
 }
