@@ -55,6 +55,14 @@ function dobleDelLibro(opciones: {
         });
         return Promise.resolve({ rows });
       }
+      if (sql.includes('hr.savings_members')) {
+        // `[CAH.1.2b]` Estas pruebas son de la semana, no del padrón: todos los del recibo son socios
+        // desde siempre. El freno a quien no lo es se prueba en `caja-de-ahorro.sin-inscribir.spec.ts`.
+        const codigos = [...new Set((opciones.renglones ?? []).map((r) => String((r as Record<string, string>)['employee_code'])))];
+        return Promise.resolve({ rows: codigos.map((employee_code) => ({
+          employee_code, member_no: 1, joined_on: '2000-01-01', left_on: null, left_reason: null, authority: 'prueba',
+        })) });
+      }
       if (sql.includes('cashbook.entries')) {
         return Promise.resolve({ rows: (opciones.refsExistentes ?? []).map((event_ref) => ({ event_ref })) });
       }

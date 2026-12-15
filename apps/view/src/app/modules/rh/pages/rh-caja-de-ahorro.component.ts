@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { HttpErrorResponse } from '@angular/common/http';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TextareaModule } from 'primeng/textarea';
 import { TableModule } from 'primeng/table';
@@ -83,7 +84,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ConfirmationService, MessageService],
   imports: [
-    FormsModule, ButtonModule, TableModule, TagModule, TextareaModule, ConfirmDialogModule, ToastModule,
+    FormsModule, RouterLink, ButtonModule, TableModule, TagModule, TextareaModule, ConfirmDialogModule, ToastModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent,
   ],
   template: `
@@ -169,6 +170,24 @@ import {
                     }
                   </ul>
                   <p class="ca-c-pie">Mientras esto siga así, la semana no entra al libro.</p>
+                </section>
+              }
+
+              @if (sinInscribir().length) {
+                <section class="ca-conflictos ca-sin-inscribir">
+                  <h3>Falta inscribir</h3>
+                  <ul>
+                    @for (p of sinInscribir(); track p.employeeCode) {
+                      <li>
+                        <span class="ca-c-quien">{{ p.nombre || p.employeeCode }}</span>
+                        <span class="ca-c-motivo">Se le descontaron {{ dinero(p.centavos) }} y no estaba en Socios el día del pago.</span>
+                      </li>
+                    }
+                  </ul>
+                  <p class="ca-c-pie">
+                    Mientras no estén inscritas, la semana no entra al libro.
+                    <a routerLink="/rh/caja-de-ahorro/socios">Ir a Socios</a>
+                  </p>
                 </section>
               }
 
@@ -309,6 +328,8 @@ import {
     .ca-c-quien { font-weight: var(--fw-medium); color: var(--fg-1); font-variant-numeric: tabular-nums; }
     .ca-c-motivo { color: var(--bad-fg); }
     .ca-c-pie { margin: var(--sp-3) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
+    .ca-c-pie a { color: var(--action); font-weight: var(--fw-medium); }
+    .ca-c-pie a:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
     .ca-tabla { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
     .ca-tabla th { text-align: left; font-weight: var(--fw-medium); color: var(--text-muted);
                    padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-color); }
@@ -388,6 +409,11 @@ export class RhCajaDeAhorroComponent {
     stream: ({ params }) => this.svc.semana(params as string),
   });
   readonly detalle = computed<SemanaDeAhorroHttp | null>(() => this.detalleRes.value() ?? null);
+  /**
+   * `[CAH.1.2b]` A quién le descontó el recibo sin estar inscrito. ⛔ Con alguien aquí la semana no
+   * entra: el servidor la rechaza entera. `?? []` porque una API anterior a `CAH.1.2b` no lo manda.
+   */
+  readonly sinInscribir = computed(() => this.detalle()?.sinInscribir ?? []);
   readonly errorDetalle = computed(() => {
     const e = this.detalleRes.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar el detalle de la semana') : null;
@@ -473,6 +499,7 @@ export class RhCajaDeAhorroComponent {
   /** Por qué el botón está apagado, en palabras: un botón apagado sin razón es un callejón. */
   porQueNo(d: SemanaDeAhorroHttp): string {
     if (d.conflictos.length) return 'Primero hay que resolver lo que la detiene.';
+    if (d.sinInscribir?.length) return 'Primero hay que inscribirlas en Socios.';
     if (!d.asientos.length) return 'No hay nada que registrar en esta semana.';
     return 'Ya está registrada.';
   }
