@@ -363,8 +363,11 @@ export class PickingService {
     return this.http.get<ChecadoPedido | null>(`${this.baseChecado}/mio`);
   }
 
-  checadoSiguiente(warehouseId: string, origen?: string): Observable<ChecadoTomarResponse> {
-    return this.http.post<ChecadoTomarResponse>(`${this.baseChecado}/siguiente`, { warehouse_id: warehouseId, origen });
+  /** `[GP.CK.1]` `skipCheckId`: el checado que se acaba de soltar, para que no se vuelva a dar el mismo pedido. */
+  checadoSiguiente(warehouseId: string, origen?: string, skipCheckId?: string, carreta?: string): Observable<ChecadoTomarResponse> {
+    return this.http.post<ChecadoTomarResponse>(`${this.baseChecado}/siguiente`, {
+      warehouse_id: warehouseId, origen, ...(skipCheckId ? { skip_check_id: skipCheckId } : {}), ...(carreta ? { carreta } : {}),
+    });
   }
 
   checadoEscanear(id: string, dto: ChecadoEscanearDto): Observable<ChecadoEscaneoResponse> {

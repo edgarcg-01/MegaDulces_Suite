@@ -560,6 +560,10 @@ export enum Permission {
   // checador nunca checa lo que él surtió (P4), y eso lo cuida el sistema por pedido, no el perfil.
   // Rol `checador` + `almacenista` (mig 20261008143820).
   ALMACEN_CHECADO_GESTIONAR = 'ALMACEN_CHECADO_GESTIONAR',
+  // `[GP.15.4]` Cargar la unidad por escaneo (/almacen/embarque): posiciones de embarque, asignar el pedido checado
+  // a la unidad, subir cada bulto a su estiba y terminar la carga. Clave PROPIA (quien carga no es quien checa).
+  // Mig 20261214155909 la da a `almacenista` y `coordinador_embarques`; el reparto en prod es de Edgar.
+  ALMACEN_EMBARQUE_GESTIONAR = 'ALMACEN_EMBARQUE_GESTIONAR',
   // `[RE.ETQ.2.4]` Etiquetas de caja de la orden de entrada (/almacen/etiquetas, TSC TE200): ver la cola,
   // enviar a imprimir y reimprimir. Clave PROPIA: hoy la recepción cuelga de COMMERCIAL_INVENTORY_RECIBIR
   // (el Andén), que en Suc 08 no tiene nadie (medido: 0 almacenistas ahí; reciben los encargados de tienda),

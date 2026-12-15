@@ -400,3 +400,8 @@ export * from './finance/ajuste-abono.contract';
 export * from './finance/facturas-fuera-de-norma.contract';
 // `[ICR.Z7]` «Ajuste y exportación» de un inventario total: lotes N-A-30/N-D-30 contra la foto del corte, con acuse.
 export * from './http/inventory-adjustment-kepler.contract';
+export * from './http/embarque-ruta.contract';
+// `[GP.14]` `[GP.15]` `[GP.ST.6]` La carga del camión por escaneo: unidad, pedidos asignados, bulto y estiba.
+export * from './http/embarque-carga.contract';
+// `[GP.ST.11]` Qué lleva un bulto, escaneando su etiqueta.
+export * from './http/bulto-contenido.contract';

@@ -7,6 +7,16 @@ import { PickingConsolaService } from './picking-consola.service';
 import { PickingCapturaService } from './picking-captura.service';
 import { ChecadoController } from './checado.controller';
 import { ChecadoService } from './checado.service';
+import { ChecadoKeplerService } from './checado-kepler.service';
+import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
+import { EmbarcadoKeplerService } from './embarcado-kepler.service';
+import { KeplerPedidoEmbarcadoAdapter } from './kepler-pedido-embarcado.adapter';
+import { BultoContenidoController } from './bulto-contenido.controller';
+import { BultoContenidoService } from './bulto-contenido.service';
+import { EmbarqueRutaModule } from './embarque-ruta.module';
+import { EmbarqueRutaService } from './embarque-ruta.service';
+import { EmbarqueCargaController } from './embarque-carga.controller';
+import { EMBARQUE_PARADAS, EmbarqueCargaService } from './embarque-carga.service';
 
 /**
  * Fase SU.2 — pool de pedidos por surtir y olas de surtido (ADR-067).
@@ -18,11 +28,21 @@ import { ChecadoService } from './checado.service';
  * de las demás. Mismo criterio que `commercial-promo-sellout`.
  */
 @Module({
-  imports: [ScopeModule],
+  imports: [ScopeModule, EmbarqueRutaModule],
   // [GP.3c.2] La consola del coordinador va en su propio controlador y servicio: otro permiso
   // (ALMACEN_SURTIDO_COORDINAR) y otra persona que la del surtidor.
-  controllers: [PickingController, PickingConsolaController, ChecadoController],
-  providers: [PickingService, PickingConsolaService, PickingCapturaService, ChecadoService],
-  exports: [PickingService],
+  controllers: [PickingController, PickingConsolaController, ChecadoController, EmbarqueCargaController, BultoContenidoController],
+  providers: [
+    PickingService, PickingConsolaService, PickingCapturaService, ChecadoService,
+    // [GP.12.4] El CHECADO hacia Kepler: la bandeja y su escritor (interruptor por sucursal, apagado al nacer).
+    ChecadoKeplerService, KeplerPedidoChecadoAdapter,
+    // [GP.12.5] La bandeja de EMBARCADO hacia Kepler (se llena al terminar la carga).
+    EmbarcadoKeplerService, KeplerPedidoEmbarcadoAdapter,
+    // [GP.ST.11] Qué lleva un bulto, escaneando su etiqueta.
+    BultoContenidoService,
+    // [GP.15] La carga por escaneo; la parada de cada pedido sale de embarque-ruta (GP.ST.10).
+    EmbarqueCargaService, { provide: EMBARQUE_PARADAS, useExisting: EmbarqueRutaService },
+  ],
+  exports: [PickingService, EmbarqueCargaService],
 })
 export class CommercialPickingModule {}
