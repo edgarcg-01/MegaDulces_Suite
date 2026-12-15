@@ -938,7 +938,7 @@ compilado en local y las respuestas reales de prod (escrituras bloqueadas):
 dinero se nombra en el sub-rótulo («Se pueden convertir · importe») no cuenta, y quitarle el pie no da rojo. Rango,
 dirección, «N de M» y exportar (T.3 a T.6) siguen a mano.
 
-## 8i. La global de contado, pedida desde la Suite (CSU.GL) — ficha GRANDE · propuesta de Francisco, 2026-12-14; espera a Edgar
+## 8i. La global de contado, pedida desde la Suite (CSU.GL) — ficha GRANDE · propuesta de Francisco, 2026-12-14; ✅ firmada por Edgar el mismo día
 
 **El pedido literal** (Francisco, 2026-12-14): *«FACTURA GLOBAL CONTADO TIMBRADA DESDE LA SUITE»*. Reabre dos
 decisiones firmadas: la **D1 de este anexo** (§6, «no toca factura global») y la **DC de la fase PDV** (Edgar,
@@ -957,7 +957,7 @@ FICHA: CSU.GL — la global de contado, pedida desde la Suite y timbrada por Kep
                pestaña, NCC y las ventas: sí · evento: no
 5. Datos:      «Lo medido», abajo; testigo = el XML timbrado (`fiscal.cfdis`, serie {suc}UD0601) y la póliza de Kepler
 6. Heredado:   «Lo que toca», abajo
-7. Decisiones: D1–D7 y R0, abajo: propuesta de Francisco (2026-12-14), espera a Edgar
+7. Decisiones: D1–D7 y R0, abajo: propuesta de Francisco (2026-12-14), firmadas por Edgar el mismo día (PR #779)
 8. Rebanadas:  R0 medir → R1 sólo lectura → R2 armar el alta → R3 pedirla con interruptor → R4 botón y piloto
 9. Pruebas:    abajo; simulacro con Contabilidad antes del piloto, con fecha de Edgar
 ```
@@ -1053,16 +1053,16 @@ descifró con la contraseña tachada y se borró. Lo que contestó:
 
 **Decisiones.**
 
-| # | Decisión | Opciones | Propuesta de Francisco (2026-12-14) | Edgar |
+| # | Decisión | Opciones | Propuesta de Francisco (2026-12-14) | Edgar (2026-12-14, PR #779) |
 |---|---|---|---|---|
-| D1 | ¿Quién timbra? | A · B · C (arriba) | **A**, con C como primera rebanada | ⬜ |
-| D2 | ¿Qué tickets entran? | a) contado, de un corte cerrado, sin otra factura viva y sin lo devuelto · b) lo que toma Kepler hoy | **a**; si R0 dice que el alta no deja elegir, la Suite no la pide y avisa (C). **R0, 14-dic: la ventana sí deja escoger ticket por ticket** | ⬜ |
-| D3 | ¿Cuándo? | a) al día siguiente, con los cortes del día cerrados · b) el mismo día, al cerrar la última caja | **a**; mientras se arma y después de timbrada, la Suite ya no convierte tickets de ese día | ⬜ |
-| D4 | ¿Quién la pide? | a) Contabilidad, con un botón por sucursal y día · b) automática | **a**; automática, a decidir tras un mes sin fallas | ⬜ |
-| D5 | Nombre del receptor | a) «PUBLICO EN GENERAL» en las 8 · b) lo de hoy | **a**, con el visto bueno del contador; parece ser el nombre del cliente de contado en el catálogo de Kepler de cada sucursal: se corrige aparte, sin esperar | ⬜ |
-| D6 | ¿Usuario de Kepler propio? | a) sí, antes del piloto · b) el de una persona | **a**, el mismo que pide CC: es la marca para cuadrar lo que pidió la Suite, y la contraseña viaja sin cifrar | ⬜ |
-| D7 | Piloto | a) la 04, una global, fuera de horario, sin las del 30-dic al 2-ene · b) otra | **a**; pasadas las dos pruebas de R0, **de la sucursal de menor operación a la de mayor** (Francisco, 2026-12-14). Por tickets por día, medido del 14-nov al 14-dic: 04 (piloto) → 05 → 06 → 02 → 07 → 08 → 01 → 03. La 08 no es la de más tickets, pero sí la de la global con más renglones | ⬜ |
-| R0 | ¿Se mide el alta? | sí · lo platicamos | **sí**, cualquier día después del horario (Francisco, 2026-12-14): ya timbrada la global del día, se hacen **2 tickets de prueba** y se timbra una global sólo con esos 2, capturando el tráfico en la laptop. **Hecho el 2026-12-14 a las 21:35 (`0000312`), por decisión de Francisco, sin esperar el visto: ver «R0, medido».** La captura se borra (lleva la contraseña). Recomendación: en la 04 (la del piloto, donde Contabilidad ya timbra al día siguiente) y que los 2 tickets sean una venta real y chica, para no cancelar nada | ⬜ — ya no es sólo medir: timbra un CFDI real |
+| D1 | ¿Quién timbra? | A · B · C (arriba) | **A**, con C como primera rebanada | ✅ **A**, C primero. El emisor de la Suite sigue dormido; la DC de PDV se mantiene: la global la sigue timbrando Kepler |
+| D2 | ¿Qué tickets entran? | a) contado, de un corte cerrado, sin otra factura viva y sin lo devuelto · b) lo que toma Kepler hoy | **a**; si R0 dice que el alta no deja elegir, la Suite no la pide y avisa (C). **R0, 14-dic: la ventana sí deja escoger ticket por ticket** | ✅ **a** |
+| D3 | ¿Cuándo? | a) al día siguiente, con los cortes del día cerrados · b) el mismo día, al cerrar la última caja | **a**; mientras se arma y después de timbrada, la Suite ya no convierte tickets de ese día | ✅ **a** |
+| D4 | ¿Quién la pide? | a) Contabilidad, con un botón por sucursal y día · b) automática | **a**; automática, a decidir tras un mes sin fallas | ✅ **a** |
+| D5 | Nombre del receptor | a) «PUBLICO EN GENERAL» en las 8 · b) lo de hoy | **a**, con el visto bueno del contador; parece ser el nombre del cliente de contado en el catálogo de Kepler de cada sucursal: se corrige aparte, sin esperar | ✅ **a**, con el visto bueno del contador antes de cambiar el catálogo |
+| D6 | ¿Usuario de Kepler propio? | a) sí, antes del piloto · b) el de una persona | **a**, el mismo que pide CC: es la marca para cuadrar lo que pidió la Suite, y la contraseña viaja sin cifrar | ✅ **a**: no se usa la contraseña de ninguna persona |
+| D7 | Piloto | a) la 04, una global, fuera de horario, sin las del 30-dic al 2-ene · b) otra | **a**; pasadas las dos pruebas de R0, **de la sucursal de menor operación a la de mayor** (Francisco, 2026-12-14). Por tickets por día, medido del 14-nov al 14-dic: 04 (piloto) → 05 → 06 → 02 → 07 → 08 → 01 → 03. La 08 no es la de más tickets, pero sí la de la global con más renglones | ✅ **a**, en ese orden |
+| R0 | ¿Se mide el alta? | sí · lo platicamos | **sí**, cualquier día después del horario (Francisco, 2026-12-14): ya timbrada la global del día, se hacen **2 tickets de prueba** y se timbra una global sólo con esos 2, capturando el tráfico en la laptop. **Hecho el 2026-12-14 a las 21:35 (`0000312`), por decisión de Francisco, sin esperar el visto: ver «R0, medido».** La captura se borra (lleva la contraseña). Recomendación: en la 04 (la del piloto, donde Contabilidad ya timbra al día siguiente) y que los 2 tickets sean una venta real y chica, para no cancelar nada | ✅ **Dado por bueno**, pero timbró un CFDI real sin el visto: **el siguiente timbre real no sale sin el visto de Edgar**. Lo que falta medir (rechazo de un ticket ya facturado, tiempo con cientos de tickets) va contra una copia, nunca sobre lo vivo |
 
 **Lo que toca.** Esta pestaña (CSU.35–48): la conversión y la global no pueden tomar el mismo día a la vez (D3) · el
 cliente de Kepler de CC.40 (`libs/platform-core/src/lib/kepler/cliente/`) y su sesión por turnos · el timbrador de la
