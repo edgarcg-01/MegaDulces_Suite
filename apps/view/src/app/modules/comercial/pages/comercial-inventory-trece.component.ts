@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DatePipe } from '@angular/common';
+import { MxFechaPipe } from '../../../shared/pipes/mx-fecha.pipe';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { concat, interval } from 'rxjs';
@@ -65,7 +65,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [DatePipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  imports: [MxFechaPipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -98,7 +98,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           @if (e.pausa) {
             <p class="t13-pausa" role="alert">
               <i class="pi pi-pause-circle" aria-hidden="true"></i>
-              Conteo en pausa hasta las {{ e.pausa.hasta | date: 'HH:mm' : 'America/Mexico_City' }}@if (e.pausa.motivo) {: {{ e.pausa.motivo }}}.
+              Conteo en pausa hasta las {{ e.pausa.hasta | mxFecha: 'hora' }}@if (e.pausa.motivo) {: {{ e.pausa.motivo }}}.
             </p>
           }
 
@@ -134,7 +134,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             @if (e.firma; as fi) {
               @if (fi.firmada) {
                 <p class="t13-v-det"><b>{{ fi.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada' }}</b> por {{ fi.firmado_por || 'sin nombre' }}{{ fi.como === 'direccion' ? ' (Dirección)' : fi.como === 'capitan' ? ' (capitán)' : '' }}
-                  el {{ fi.firmado_en | date: 'dd/MM/yyyy HH:mm' : 'America/Mexico_City' }}. El conteo quedó cerrado.</p>
+                  el {{ fi.firmado_en | mxFecha }}. El conteo quedó cerrado.</p>
                 <!-- [ICR.13+13.F.S] Lo que no se terminó quedó escrito al firmar: se lee aquí, tal cual. -->
                 @if (fi.con_salvedades && fi.salvedades) { <p class="t13-v-det t13-salv-txt">Salvedades: {{ fi.salvedades }}</p> }
                 <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste. [O15.3] Quien cierra escoge cómo, viendo lo que mueve cada forma. -->
@@ -358,7 +358,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <h3 class="t13-h3">Excepciones autorizadas · {{ excepciones().length }}</h3>
               <ul class="t13-lista">
                 @for (x of excepciones(); track x.tarea_id + x.user_id) {
-                  <li><span>{{ x.texto }} · {{ x.en | date: 'HH:mm' : 'America/Mexico_City' }}</span></li>
+                  <li><span>{{ x.texto }} · {{ x.en | mxFecha: 'hora' }}</span></li>
                 }
               </ul>
             }
@@ -375,7 +375,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <ul class="t13-lista">
                   @for (c of contadores(); track c.user_id) {
                     <li>
-                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | date: 'HH:mm' : 'America/Mexico_City')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
+                      <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | mxFecha: 'hora')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                       <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
                       @if (c.recontar !== null) {

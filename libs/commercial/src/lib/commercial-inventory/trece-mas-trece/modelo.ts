@@ -62,13 +62,17 @@ export interface ConfiguracionFolio {
   capitan?: Persona | null;
 }
 
-export type TipoTarea = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido';
+/**
+ * `[ICR.RD1]` `diferencia`: el reconteo ciego de UNA ubicación (renglón) de un producto que no cuadró contra Kepler, en el
+ * flujo de conteo y reconteo de diferencias. Las demás son del flujo 0 (el 13+13 de La Piedad).
+ */
+export type TipoTarea = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido' | 'diferencia';
 
 export interface Tarea {
   id: string;
   tipo: TipoTarea;
   sku?: Sku;
-  /** Renglón `anaquel|nivel|sku` (muestra, escalamiento, anaquel). */
+  /** Renglón `anaquel|nivel|sku` (muestra, escalamiento, anaquel, diferencia). */
   renglon?: string;
   anaquel?: string;
   /**
@@ -103,7 +107,8 @@ export interface ExcepcionRegla5 {
 
 /** La bitácora: lo que pasó, en orden. Es lo que las reglas leen; nada más. */
 export type Evento =
-  | { e: 'abrir'; folio: string; semilla: string; kepler: Record<Sku, number>; anaqueles: { id: string; niveles: string[] }[] }
+  /** `[ICR.RD1]` `flujo_diferencias` sólo aparece en el flujo de conteo y reconteo de diferencias: la regla 7 lo lee de aquí. */
+  | { e: 'abrir'; folio: string; semilla: string; kepler: Record<Sku, number>; anaqueles: { id: string; niveles: string[] }[]; flujo_diferencias?: 1 }
   | { e: 'asignar_anaquel'; anaquel: string; a: Persona; en: number }
   | { e: 'ceder_nivel'; anaquel: string; nivel: string; de: Persona; a: Persona; en: number }
   | { e: 'enviar'; envio: string; por: Persona; anaquel: string; nivel: string; sku: Sku; cantidad: number }
@@ -126,6 +131,8 @@ export type Evento =
   | { e: 'alto_temprano'; hasta: number }
   /** ⭐ `[ICR.13+13.E14]` El supervisor (o el capitán) `por` levantó la regla 5 de una tarea para `persona`, que la contó. */
   | { e: 'excepcion_regla5'; tarea: string; persona: Persona; por: Persona; motivo: string; en: number }
+  /** `[ICR.RD1]` (D33) La hora de corte: lo que no se alcanzó a recontar pasa a Prevención, con nombre. */
+  | { e: 'cortar_reconteo'; por: Persona; en: number }
   | { e: 'firmar'; por: Persona; cumple: boolean; forzada_motivo: string | null; exactitud_inferior: number | null };
 
 export class Rechazo extends Error {
@@ -166,6 +173,42 @@ export interface EstadoActa {
   exactitud: { medida: boolean; inferior: number | null; verificados: number; sin_verificar: number; universo: number; muestra: { aciertos: number; revisados: number } };
   /** ⭐ `[ICR.13+13.E14]` Las excepciones a la regla 5 que se autorizaron: el acta las dice, nunca las esconde. */
   excepciones_regla5: ExcepcionRegla5[];
+}
+
+/**
+ * `[ICR.RD1]` (D31) Por qué un producto pasa a Prevención:
+ *  · `reconteo_no_cuadra` — el reconteo no dio lo del conteo ni lo de Kepler;
+ *  · `no_se_encontro` — Kepler tiene y nadie encontró nada, con todo cerrado;
+ *  · `sobrante` — Kepler no tiene (≤ 0) y se encontró algo;
+ *  · `corte` — no se alcanzó a recontar antes de la hora de corte (D33).
+ */
+export type MotivoPrevencion = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte';
+
+/** `[ICR.RD3b]` Por qué no se puede dar la hora de corte (los códigos de `cortarReconteo`). */
+export type NoCorta = 'NO_ES_FLUJO_DE_DIFERENCIAS' | 'NO_PUEDE_CORTAR' | 'ANAQUELES_ABIERTOS' | 'YA_SE_CORTO';
+const POR_QUE_NO_CORTA: Record<NoCorta, string> = {
+  NO_ES_FLUJO_DE_DIFERENCIAS: 'la hora de corte es del conteo y reconteo de diferencias',
+  NO_PUEDE_CORTAR: 'no es supervisor ni capitán del folio',
+  ANAQUELES_ABIERTOS: 'la hora de corte es después de contar todo',
+  YA_SE_CORTO: 'el reconteo ya se cortó',
+};
+
+/** `[ICR.RD1]` Un producto que pasa a Prevención: queda con lo de Kepler (no se mueve, D35) y lleva sus tres números. */
+export interface ProductoEnPrevencion {
+  sku: Sku;
+  motivo: MotivoPrevencion;
+  /** Lo contado (suma de lo capturado). */
+  contado: number;
+  /** Lo recontado (suma de las ubicaciones: lo recontado donde lo hay, lo capturado donde no). `null` sin reconteo. */
+  recontado: number | null;
+  kepler: number;
+}
+
+/** `[ICR.RD1]` (D32) La calidad del conteo de una persona: de sus ubicaciones recontadas, cuántas coincidieron. */
+export interface CalidadDelContador {
+  persona: Persona;
+  revisados: number;
+  aciertos: number;
 }
 
 const llaveRenglon = (anaquel: string, nivel: string, sku: Sku) => `${anaquel}|${nivel}|${sku}`;
@@ -240,9 +283,21 @@ export class Folio1313 {
   private secuencia = 0;
   /** `[ICR.13+13.E14]` Las excepciones a la regla 5, en el orden en que se autorizaron. */
   private readonly excepciones: ExcepcionRegla5[] = [];
+  /** `[ICR.RD1]` El folio sigue el flujo de conteo y reconteo de diferencias (`flujo_diferencias` = 1). */
+  private readonly flujo: boolean;
+  /** `[ICR.RD1]` Lo que pasó a Prevención, por producto. */
+  private readonly prevencion = new Map<Sku, ProductoEnPrevencion>();
+  /** `[ICR.RD1]` (D32) La calidad por persona: sus ubicaciones recontadas y cuántas coincidieron. */
+  private readonly calidad = new Map<Persona, { revisados: number; aciertos: number }>();
+  /** `[ICR.RD1]` (D32) Las ubicaciones recontadas y cuántas coincidieron con lo que se anotó (una vez por ubicación). */
+  private ubicacionesRecontadas = 0;
+  private ubicacionesQueCoinciden = 0;
+  /** `[ICR.RD1]` (D33) Ya pasó la hora de corte: no nace ningún reconteo más. */
+  private cortado = false;
 
   constructor(private readonly cfg: ConfiguracionFolio) {
     this.p = cfg.parametros ?? PARAMETROS_13_13;
+    this.flujo = this.p.flujo_diferencias === 1;
     const ids = new Set<string>();
     for (const a of cfg.anaqueles) {
       if (ids.has(a.id)) throw new Rechazo('ANAQUEL_REPETIDO', a.id);
@@ -254,7 +309,7 @@ export class Folio1313 {
     this.abiertos = this.anaqueles.size;
     // ⭐ `[ICR.13+13.E13]` Contador y recontador a la vez ya no se rechaza (antes `ROLES_CRUZADOS`): la regla 5 es
     // «quien contó ESO no lo recuenta», y la vigilan los excluidos de cada tarea y `contoLoDeLaTarea`, no el papel.
-    this.registrar({ e: 'abrir', folio: cfg.folio, semilla: cfg.semilla, kepler: { ...cfg.kepler }, anaqueles: cfg.anaqueles.map((a) => ({ id: a.id, niveles: [...a.niveles] })) });
+    this.registrar({ e: 'abrir', folio: cfg.folio, semilla: cfg.semilla, kepler: { ...cfg.kepler }, anaqueles: cfg.anaqueles.map((a) => ({ id: a.id, niveles: [...a.niveles] })), ...(this.flujo ? { flujo_diferencias: 1 as const } : {}) });
   }
 
   private registrar(ev: Evento) {
@@ -344,7 +399,7 @@ export class Folio1313 {
     this.aplicarCierre(anaquel);
     this.registrar({ e: 'cerrar_anaquel', anaquel, por: persona, por_subir: 0, en });
     this.repartir();
-    this.sortearBarrido(false);
+    if (!this.flujo) this.sortearBarrido(false);
     this.terminarATodosSiTodoCerro(en);
   }
 
@@ -452,6 +507,7 @@ export class Folio1313 {
     // Una captura NUEVA de un producto ya decidido (p. ej. recontado «de más» antes de que cerrara otro anaquel donde
     // también está): la decisión vieja no la cubre, así que el producto vuelve al reparto.
     if (this.resueltos.delete(sku)) this.recuentoDirigido.delete(sku);
+    this.prevencion.delete(sku);
   }
 
   terminarNivel(persona: Persona, anaquel: string, nivel: string): void {
@@ -497,7 +553,7 @@ export class Folio1313 {
     this.aplicarCierre(anaquel);
     this.registrar({ e: 'cerrar_anaquel', anaquel, por: persona, por_subir: porSubir, en });
     this.repartir();
-    this.sortearBarrido(false);
+    if (!this.flujo) this.sortearBarrido(false);
     this.terminarATodosSiTodoCerro(en);
   }
 
@@ -535,6 +591,8 @@ export class Folio1313 {
 
   private aplicarTermino(persona: Persona, en: number) {
     this.terminados.add(persona);
+    // `[ICR.RD1]` (D32) Sin muestra: la calidad sale de los reconteos de diferencias.
+    if (this.flujo) return;
     const suyos = this.renglonesDe(persona);
     if (!suyos.length) return;
     /*
@@ -592,6 +650,8 @@ export class Folio1313 {
    * ⛔ Quién puede ordenarlo (supervisor del folio) lo vigila la ruta; aquí se registra quién fue.
    */
   ordenarRecuentoCompleto(persona: Persona, por: Persona, en: number): void {
+    // `[ICR.RD1]` (D32) En el flujo de diferencias no hay muestra: la calidad sale del conteo y el reconteo.
+    this.exigir(!this.flujo, 'NO_APLICA_AL_FLUJO', `${this.cfg.folio}: el conteo y reconteo de diferencias no ordena recuentos completos`);
     this.exigir(this.p.recuento_completo_automatico !== 1, 'RECUENTO_COMPLETO_AUTOMATICO', `${this.cfg.folio}: este folio recuenta solo a quien contó poco`);
     this.exigir(this.terminados.has(persona), 'NO_HA_TERMINADO', `${persona} sigue contando: su muestra no se ha sorteado`);
     const m = this.muestras.get(persona);
@@ -695,6 +755,10 @@ export class Folio1313 {
     this.sucios.clear();
     for (const sku of lista) {
       const c = this.cajon(sku);
+      if (this.flujo) {
+        this.repartirDiferencia(sku, c);
+        continue;
+      }
       if ((c === 'recontar' || c === 'sobrante_por_verificar') && !this.tareaAbierta(['dirigido', 'tercer_conteo'], sku)) {
         this.nuevaTarea({ tipo: 'dirigido', sku, excluidos: this.quienesContaron(sku) });
       }
@@ -702,6 +766,46 @@ export class Folio1313 {
       // Con los papeles separados daba igual (el recontador nunca anotaba); con la misma gente, no.
       if (c === 'buscar' && !this.tareaAbierta(['busqueda'], sku)) this.nuevaTarea({ tipo: 'busqueda', sku, excluidos: this.quienesContaron(sku) });
     }
+  }
+
+  /**
+   * `[ICR.RD1]` (D30, D31) El reparto del flujo de diferencias: lo que no cuadra se recuenta por ubicación; lo no
+   * encontrado y lo sobrante van directo a Prevención. Después de la hora de corte no nace ningún reconteo.
+   */
+  private repartirDiferencia(sku: Sku, c: Cajon | 'resuelto') {
+    if (c === 'buscar') return this.aPrevencion(sku, 'no_se_encontro', null);
+    if (c === 'sobrante_por_verificar') return this.aPrevencion(sku, 'sobrante', null);
+    if (c !== 'recontar') return;
+    if (this.cortado) return this.aPrevencion(sku, 'corte', null);
+    let nacio = false;
+    for (const r of this.rPorSku.get(sku) ?? []) {
+      if (r.sku === VACIO || r.del_barrido || r.revisado !== null) continue;
+      if ((this.tPorRenglon.get(r.llave) ?? []).some((x) => x.tipo === 'diferencia' && (x.estado === 'pendiente' || x.estado === 'tomada'))) continue;
+      this.nuevaTarea({ tipo: 'diferencia', renglon: r.llave, anaquel: r.anaquel, sku: r.sku, excluidos: [...r.contadores] });
+      nacio = true;
+    }
+    // Todas sus ubicaciones ya tienen reconteo y sigue sin cuadrar (p. ej. una captura nueva lo reabrió): se decide.
+    if (!nacio && !this.tareaAbierta(['diferencia'], sku)) this.decidirDiferencia(sku);
+  }
+
+  /** `[ICR.RD1]` Contado (X), recontado (Z) y Kepler (Y), sin tercer conteo: si no se decide, pasa a Prevención. */
+  private decidirDiferencia(sku: Sku) {
+    const suyos = (this.rPorSku.get(sku) ?? []).filter((r) => r.sku !== VACIO);
+    const x = suyos.reduce((s, r) => s + r.capturado, 0);
+    const z = suyos.reduce((s, r) => s + (r.revisado ?? r.capturado), 0);
+    const y = this.cfg.kepler[sku] ?? 0;
+    this.recuentoDirigido.set(sku, { x, z });
+    const d = tresTestigos(x, z, y, null, this.p);
+    if (d.tipo === 'decidido') this.resueltos.set(sku, { valor: d.valor, por: d.por });
+    else this.aPrevencion(sku, 'reconteo_no_cuadra', z);
+  }
+
+  /** `[ICR.RD1]` (D31, D35) El producto pasa a Prevención y queda con lo de Kepler: no se mueve hasta su resultado. */
+  private aPrevencion(sku: Sku, motivo: MotivoPrevencion, recontado: number | null) {
+    const kepler = this.cfg.kepler[sku] ?? 0;
+    const contado = (this.rPorSku.get(sku) ?? []).filter((r) => r.sku !== VACIO).reduce((s, r) => s + r.capturado, 0);
+    this.prevencion.set(sku, { sku, motivo, contado, recontado, kepler });
+    this.resueltos.set(sku, { valor: kepler, por: `prevencion_${motivo}` });
   }
 
   private nuevaTarea(t: Omit<Tarea, 'id' | 'estado' | 'dueno'>) {
@@ -867,11 +971,12 @@ export class Folio1313 {
   /** Recuento ciego: dirigido y tercer conteo (producto), o muestra/escalamiento/anaquel/recuento completo (renglón). */
   recontar(persona: Persona, tareaId: string, cantidad: number, en: number): void {
     this.exigir(Number.isInteger(cantidad) && cantidad >= 0, 'CANTIDAD_INVALIDA', String(cantidad));
-    const t = this.exigirDueno(persona, tareaId, ['dirigido', 'tercer_conteo', 'muestra', 'escalamiento', 'anaquel', 'recuento_completo']);
+    const t = this.exigirDueno(persona, tareaId, ['dirigido', 'tercer_conteo', 'muestra', 'escalamiento', 'anaquel', 'recuento_completo', 'diferencia']);
     t.estado = 'hecha';
     if (t.sku !== undefined) this.sucios.add(t.sku);
     this.registrar({ e: 'recuento', tarea: tareaId, por: persona, cantidad });
     if (t.tipo === 'dirigido' || t.tipo === 'tercer_conteo') this.decidirProducto(t, cantidad);
+    else if (t.tipo === 'diferencia') this.revisarDiferencia(t, cantidad);
     else this.revisarRenglon(t, cantidad, en);
     this.repartir();
   }
@@ -893,6 +998,74 @@ export class Folio1313 {
     const prev = this.recuentoDirigido.get(sku)!;
     const d = tresTestigos(prev.x, prev.z, y, cantidad, this.p);
     if (d.tipo === 'decidido') this.resueltos.set(sku, { valor: d.valor, por: d.por });
+  }
+
+  /**
+   * `[ICR.RD1]` (D32) El reconteo de una ubicación: lo que dice de quien la contó (acertó si cae en la tolerancia de lo
+   * que anotó) y, cuando ya no queda ninguna ubicación del producto por recontar, la decisión del producto.
+   */
+  private revisarDiferencia(t: Tarea, cantidad: number) {
+    const r = this.renglones.get(t.renglon!)!;
+    const acierto = !esError(r.capturado, cantidad, this.p);
+    this.ubicacionesRecontadas++;
+    if (acierto) this.ubicacionesQueCoinciden++;
+    for (const c of r.contadores) {
+      const q = this.calidad.get(c) ?? { revisados: 0, aciertos: 0 };
+      q.revisados++;
+      if (acierto) q.aciertos++;
+      this.calidad.set(c, q);
+    }
+    r.revisado = cantidad;
+    if (!this.tareaAbierta(['diferencia'], r.sku)) this.decidirDiferencia(r.sku);
+  }
+
+  /**
+   * `[ICR.RD1]` (D33) La hora de corte. Con todo contado, el supervisor (o el capitán) corta: los reconteos que no se
+   * hicieron se cancelan con su motivo y sus productos pasan a Prevención; desde ahí no nace ningún reconteo más.
+   */
+  cortarReconteo(por: Persona, en: number): void {
+    const no = this.porQueNoCorta(por);
+    if (no) throw new Rechazo(no, `${this.cfg.folio}: ${POR_QUE_NO_CORTA[no]}`);
+    this.registrar({ e: 'cortar_reconteo', por, en });
+    this.aplicarCorte();
+  }
+
+  /**
+   * `[ICR.RD3b]` Si `por` puede dar la hora de corte; si no, el código con que `cortarReconteo` la rechaza. Una sola
+   * regla para la acción y para la pantalla que ofrece el botón.
+   */
+  porQueNoCorta(por: Persona): NoCorta | null {
+    if (!this.flujo) return 'NO_ES_FLUJO_DE_DIFERENCIAS';
+    if (!(this.cfg.supervisores.includes(por) || (!!this.cfg.capitan && this.cfg.capitan === por))) return 'NO_PUEDE_CORTAR';
+    // Sin anaqueles en el croquis (la cola aún no se siembra) no hay «todo contado»: cortar ahí mandaría a Prevención
+    // lo que nadie ha contado.
+    if (!this.anaqueles.size || !this.todoCerrado()) return 'ANAQUELES_ABIERTOS';
+    if (this.cortado) return 'YA_SE_CORTO';
+    return null;
+  }
+
+  /** `[ICR.RD3b]` El folio sigue el conteo y reconteo de diferencias (`flujo_diferencias` = 1). */
+  esDeDiferencias(): boolean {
+    return this.flujo;
+  }
+
+  /** `[ICR.RD1]` El corte que la base ya registró (repetición). */
+  hechoCorte(por: Persona, en: number): void {
+    this.exigir(this.flujo && !this.cortado, 'CORTE_INVALIDO', `${this.cfg.folio}`);
+    this.registrar({ e: 'cortar_reconteo', por, en });
+    this.aplicarCorte();
+  }
+
+  private aplicarCorte() {
+    this.cortado = true;
+    const skus = new Set<Sku>();
+    for (const t of this.tareas.values()) {
+      if (t.tipo !== 'diferencia' || (t.estado !== 'pendiente' && t.estado !== 'tomada')) continue;
+      t.estado = 'cancelada';
+      skus.add(t.sku!);
+      this.registrar({ e: 'cancelar_tarea', tarea: t.id, motivo: 'hora de corte: pasa a Prevención' });
+    }
+    for (const sku of [...skus].sort()) this.aPrevencion(sku, 'corte', null);
   }
 
   private revisarRenglon(t: Tarea, cantidad: number, en: number) {
@@ -1043,12 +1216,14 @@ export class Folio1313 {
   }
 
   private verificado(sku: Sku): boolean {
+    if (this.prevencion.has(sku)) return false;
     if (this.resueltos.has(sku)) return true;
     const suyos = this.rPorSku.get(sku) ?? [];
     return suyos.length > 0 && suyos.every((r) => r.revisado !== null);
   }
 
   exactitud(): EstadoActa['exactitud'] {
+    if (this.flujo) return this.exactitudDiferencias();
     let verificados = 0;
     let sinVerificar = 0;
     for (const sku of this.skus()) {
@@ -1071,8 +1246,75 @@ export class Folio1313 {
     return { medida: true, inferior: (verificados + sinVerificar * w.inferior) / universo, verificados, sin_verificar: sinVerificar, universo, muestra: { aciertos, revisados } };
   }
 
+  /** `[ICR.RD1]` Lo que pasó a Prevención, ordenado por producto. */
+  enPrevencion(): ProductoEnPrevencion[] {
+    return [...this.prevencion.values()].sort((a, b) => (a.sku < b.sku ? -1 : a.sku > b.sku ? 1 : 0)).map((x) => ({ ...x }));
+  }
+
+  /** `[ICR.RD1]` (D32) La calidad del conteo por persona, sacada de los reconteos de diferencias. */
+  calidadPorContador(): CalidadDelContador[] {
+    return [...this.calidad].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([persona, q]) => ({ persona, ...q }));
+  }
+
+  /**
+   * `[ICR.RD1]` La exactitud del flujo de diferencias, MEDIDA sin muestra: cada producto del universo está verificado si
+   * dos testigos coinciden — el conteo con Kepler, o el reconteo con uno de los dos —; lo de Prevención no lo está.
+   * `muestra` lleva aquí los reconteos de ubicación (aciertos de quien contó / recontadas): la calidad del conteo.
+   */
+  private exactitudDiferencias(): EstadoActa['exactitud'] {
+    let verificados = 0;
+    let sinVerificar = 0;
+    for (const sku of this.skus()) {
+      const y = this.cfg.kepler[sku] ?? 0;
+      if (y <= 0 && this.contado(sku) === 0 && !this.resueltos.has(sku)) continue; // cero solo: fuera del universo
+      const c = this.cajon(sku);
+      // Con una ubicación todavía por recontar, el producto no está verificado aunque la suma parcial ya cuadre.
+      if (!this.prevencion.has(sku) && !this.tareaAbierta(['diferencia'], sku) && (c === 'resuelto' || c === 'aceptado' || c === 'cero_solo')) verificados++;
+      else sinVerificar++;
+    }
+    const aciertos = this.ubicacionesQueCoinciden;
+    const revisados = this.ubicacionesRecontadas;
+    const universo = verificados + sinVerificar;
+    const medida = universo > 0 && this.todoCerrado();
+    return { medida, inferior: medida ? verificados / universo : null, verificados, sin_verificar: sinVerificar, universo, muestra: { aciertos, revisados } };
+  }
+
+  /** `[ICR.RD1]` El acta del flujo de diferencias: tres condiciones, las tres medidas. */
+  private actaDiferencias(): EstadoActa {
+    const abiertos = [...this.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
+    const sellos = [...(this.cfg.sellosPendientes ?? [])];
+    const vivas = this.pendientes().filter((t) => t.tipo === 'diferencia');
+    const enEspera = this.skus().filter((s) => this.cajon(s) === 'espera');
+    const ex = this.exactitudDiferencias();
+    const condiciones: CondicionActa[] = [
+      {
+        numero: 1,
+        nombre: 'Todos los anaqueles cerrados',
+        medida: true,
+        cumple: abiertos.length === 0 && sellos.length === 0,
+        detalle: [abiertos.length ? `abiertos: ${abiertos.join(', ')}` : '', sellos.length ? `sellos sin revisar: ${sellos.length}` : ''].filter(Boolean).join(' · ') || 'todos cerrados',
+      },
+      {
+        numero: 2,
+        nombre: 'Reconteo de diferencias terminado o cortado',
+        medida: abiertos.length === 0,
+        cumple: abiertos.length === 0 && vivas.length === 0 && enEspera.length === 0,
+        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${vivas.length} ubicaciones por recontar, ${enEspera.length} productos en espera, ${this.prevencion.size} a Prevención`,
+      },
+      {
+        numero: 3,
+        nombre: `Exactitud del inventario ≥ ${(this.p.meta_exactitud * 100).toFixed(0)} %`,
+        medida: ex.medida,
+        cumple: ex.medida && ex.inferior !== null && ex.inferior >= this.p.meta_exactitud,
+        detalle: ex.medida ? `${(ex.inferior! * 100).toFixed(1)} % de los productos con dos testigos que coinciden` : 'no medida: falta contar',
+      },
+    ];
+    return { cumple: condiciones.every((c) => c.medida && c.cumple), condiciones, exactitud: ex, excepciones_regla5: this.excepcionesRegla5() };
+  }
+
   /** Paso 8: las cinco condiciones. ⛔ «Cumple» sólo si las cinco están MEDIDAS y cumplidas (regla 8). */
   acta(): EstadoActa {
+    if (this.flujo) return this.actaDiferencias();
     const abiertos = [...this.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
     const sellos = [...(this.cfg.sellosPendientes ?? [])];
     const pend = this.pendientes();

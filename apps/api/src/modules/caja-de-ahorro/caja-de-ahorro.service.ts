@@ -818,7 +818,7 @@ export class CajaDeAhorroService {
       if (!nombre) {
         throw new UnprocessableEntityException({
           codigo: 'no_esta_en_nomina',
-          mensaje: `«${empleado}» no aparece en la nómina, y la cuota se descuenta del recibo. Verifica el código de empleado.`,
+          mensaje: `«${empleado}» no aparece en la nómina, y la cuota se descuenta del recibo. Verifica la clave de la persona.`,
         });
       }
 

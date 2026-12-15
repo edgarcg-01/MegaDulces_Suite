@@ -1,10 +1,7 @@
-import { Inject, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
 import { FINANCE_FINDINGS_SINK_PORT, FinanceFindingsSinkPort, FinanceFindingInput, FinanceRuleInput } from '@megadulces/contracts';
-import type { FiscalRepPorReclamarDto } from '@megadulces/contracts';
-import { todayMx } from '@megadulces/platform-core';
-import { SQL_REP_POR_RECLAMAR, armarRepPorReclamar, type FilaSinRep } from './rep-por-reclamar';
 
 export interface ConciliacionFilters {
   rol?: string; from?: string; to?: string; emisor_rfc?: string;
@@ -47,29 +44,6 @@ export class ConciliacionService {
     return this.tk.run(async (trx) =>
       this.ppdBase(trx, f).havingRaw('COUNT(l.id) = 0')
         .orderBy('c.fecha', 'asc').limit(limit).offset(Number(f.offset) || 0));
-  }
-
-  /**
-   * `[PGP.259]` Las PPD recibidas ya pagadas que no tienen su REP, por proveedor, para que Contabilidad
-   * lo reclame. `desde` (YYYY-MM-DD) por omisión es el 1 de enero del año en curso.
-   */
-  async repPorReclamar(desde?: string): Promise<FiscalRepPorReclamarDto> {
-    const hoy = todayMx();
-    const d = desde && /^\d{4}-\d{2}-\d{2}$/.test(desde) ? desde : `${hoy.slice(0, 4)}-01-01`;
-    return this.tk.run(async (trx) => {
-      // Sin alguna de las fuentes (dev, CI) no se mide nada: decir «0 por reclamar» sería pintar lo no medido.
-      const { rows: [f] } = await trx.raw(`SELECT array_remove(ARRAY[
-          CASE WHEN to_regclass('analytics.v_rep_de_factura') IS NULL THEN 'analytics.v_rep_de_factura' END,
-          CASE WHEN to_regclass('contpaqi_ods.add_pagos_doc_rel') IS NULL THEN 'contpaqi_ods.add_pagos_doc_rel' END,
-          CASE WHEN to_regclass('analytics.mv_supplier_invoice_application') IS NULL THEN 'analytics.mv_supplier_invoice_application' END,
-          CASE WHEN to_regclass('analytics.v_supplier_payables') IS NULL THEN 'analytics.v_supplier_payables' END], NULL) AS faltan`);
-      if (f?.faltan?.length) throw new ServiceUnavailableException(`No se puede medir: falta ${f.faltan.join(', ')} en esta base.`);
-      const { rows: [h] } = await trx.raw(`
-        SELECT (SELECT to_char(max(_synced_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM contpaqi_ods.add_pagos_doc_rel) AS replica,
-               (SELECT to_char(max(created_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM fiscal.cfdi_payment_links) AS sat`);
-      const filas = (await trx.raw(SQL_REP_POR_RECLAMAR, [d])).rows as FilaSinRep[];
-      return armarRepPorReclamar(filas, { desde: d, hoy, fuentes: { replica_contpaqi_hasta: h?.replica ?? null, descarga_sat_hasta: h?.sat ?? null } });
-    });
   }
 
   /** Resumen de conciliación del rango. */

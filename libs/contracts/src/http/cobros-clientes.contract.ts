@@ -61,6 +61,21 @@ export interface CobroClienteDto {
   /** El testigo de Kepler (sólo en `lista`). */
   testigo: TestigoKeplerDto | null;
   cobro_kepler: CobroKeplerDto | null;
+  /** `[CAU.1.3]` Lo que la Suite hizo con este depósito en Kepler (su bitácora); null = nada todavía. */
+  registro: RegistroDeLaSuiteDto | null;
+  /**
+   * `[CAU.1.3]` Si se puede registrar desde aquí: lista, Kepler sin cobro, sin registro previo de la Suite, forma de pago
+   * medida y la sucursal activa. Si no, `bloqueo` dice lo único que lo impide y que la persona necesita saber.
+   */
+  registrable: boolean;
+  bloqueo: 'sucursal_inactiva' | 'forma_de_pago' | null;
+}
+
+/** `[CAU.1.3]` El renglón de la bitácora del alta, como lo ve la pantalla. */
+export interface RegistroDeLaSuiteDto {
+  estado: 'escribiendo' | 'escrito' | 'cedido' | 'rechazado' | 'en_duda' | 'apagado';
+  folio: string | null;
+  nota: string | null;
 }
 
 export interface CobrosClientesDto {
@@ -70,6 +85,8 @@ export interface CobrosClientesDto {
   depositos: number;
   /** Sólo los que tienen propuesta, más los a mano que sí traen algo legible (no los `sin_referencia`). */
   renglones: CobroClienteDto[];
+  /** `[CAU.1.3]` Las sucursales donde hoy se puede registrar desde aquí. */
+  registro_activo: string[];
   resumen: {
     listas: number;
     a_mano: Partial<Record<MotivoCobroAManoDto, number>>;
@@ -77,4 +94,22 @@ export interface CobrosClientesDto {
   };
   /** Cuándo se recalculó la cartera de la que salen los saldos (`computed_at` más reciente). */
   cartera_al: string | null;
+}
+
+/**
+ * `[CAU.1.3]` Lo que contesta `POST finance/bank/cobros-clientes/:line_key/registrar`. `escrito`: la Suite lo dio de alta
+ * y Kepler lo timbró · `cedido`: Kepler ya lo tenía (lo tecleó una persona) · `ya_estaba`: se había registrado antes
+ * (doble clic) · `rechazado`: no se escribió nada, con su motivo · `en_duda`: se mandó y la respuesta no se leyó; se
+ * verifica en Kepler antes de repetir · `apagado`: el interruptor de la sucursal · `no_listo`: el depósito no tiene
+ * propuesta lista · `ocupado`: otra persona lo está registrando · `ensayado`: corrió sin `DocNew`.
+ */
+export type EstadoRegistroCobroDto =
+  | 'escrito' | 'cedido' | 'ya_estaba' | 'rechazado' | 'en_duda' | 'apagado' | 'no_listo' | 'ocupado' | 'ensayado';
+
+export interface RegistroCobroClienteDto {
+  estado: EstadoRegistroCobroDto;
+  /** El folio del cobro `U-A-7` en Kepler, 7 dígitos. */
+  folio: string | null;
+  uuid: string | null;
+  motivo: string | null;
 }

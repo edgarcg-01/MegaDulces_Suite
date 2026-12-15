@@ -37,7 +37,9 @@ export type Entrada =
    * ⭐ `[ICR.13+13.E14]` El supervisor (o el capitán) `por` levantó la regla 5 de la tarea `ref` para `persona`. Entra como
    * HECHO (`hechoExcepcion`): si había alguien más lo midió el servidor al autorizarla, con los papeles de ese momento.
    */
-  | { k: 'excepcion'; en: number; ref: string; llave: string; persona: Persona; por: Persona; motivo: string };
+  | { k: 'excepcion'; en: number; ref: string; llave: string; persona: Persona; por: Persona; motivo: string }
+  /** `[ICR.RD1]` (D33) El supervisor (o el capitán) `por` cortó el reconteo de diferencias. Entra como HECHO. */
+  | { k: 'corte'; en: number; por: Persona };
 
 export interface Inconsistencia {
   entrada: Entrada;
@@ -105,6 +107,9 @@ export function repetir(cfg: ConfiguracionFolio, entradas: readonly Entrada[]): 
           folio.hechoExcepcion(t.id, e.persona, e.por, e.motivo, e.en);
           break;
         }
+        case 'corte':
+          folio.hechoCorte(e.por, e.en);
+          break;
       }
     } catch (err) {
       if (!(err instanceof Rechazo)) throw err;
@@ -170,6 +175,9 @@ export function entradasDeLaBitacora(bitacora: readonly Evento[]): Entrada[] {
         break;
       case 'excepcion_regla5':
         out.push({ k: 'excepcion', en: ev.en, ref: ev.tarea, llave: llaves.get(ev.tarea)!, persona: ev.persona, por: ev.por, motivo: ev.motivo });
+        break;
+      case 'cortar_reconteo':
+        out.push({ k: 'corte', en: ev.en, por: ev.por });
         break;
       default:
         break;

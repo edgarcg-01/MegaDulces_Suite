@@ -12,6 +12,7 @@ import { importeRenglon, precioRenglon, r2, type LineaCaja } from '../caja-motor
 import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
 import type { DatosTerminal } from './terminal-de-pago';
+import type { ClienteTicket } from './clientes-caja';
 
 export const MONEDA = 'MXN';
 
@@ -90,11 +91,15 @@ export function actoRenglonQuitado(
   };
 }
 
-export function actoTicketCerrado(actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[]): Acto {
+/** `[PDV.CLI]` `cliente`: el cliente registrado del ticket (clave de Kepler, nombre y RFC), o `null` si es venta al público. */
+export function actoTicketCerrado(
+  actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[], cliente: ClienteTicket | null = null,
+): Acto {
   return {
     kind: 'ticket_cerrado', actor,
     payload: {
       practica: true, moneda: MONEDA, ticket_id: ticketId, folio,
+      cliente: cliente ? { clave: cliente.clave, nombre: cliente.nombre, rfc: cliente.rfc } : null,
       total_con_impuestos: r2(total),
       renglones: lineas.map(renglon),
       pagos: pagos.map((p) => {

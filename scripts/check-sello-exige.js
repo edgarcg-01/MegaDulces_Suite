@@ -68,11 +68,36 @@ function revisar(texto) {
       if (/\|\s*tee\b/.test(t) && !/^ {8}shell:\s*bash\s*$/m.test(t)) errores.push('⛔ el paso de la compuerta entuba a `tee` sin `shell: bash`: el código que cuenta sería el de `tee`');
     }
   }
+  // `[AUD-UI.14]` (2026-12-14) Un TS2339 DENTRO de una plantilla de Angular no lo ve ni `tsc`,
+  // ni `check:templates`, ni `check:pantalla`: solo `ngc`. Esa compuerta existia y corria, pero
+  // en `verify`, que no esta en el `needs:` del sello y encima lleva `continue-on-error`.
+  // Medido: nombro `comercial-customers.component.ts:162` en CUATRO commits seguidos y TRES de
+  // ellos movieron `ci-green` igual. Ahora vive en `build`, y esto vigila que siga ahi.
+  const bld = bloque(lineas, 'build');
+  if (!bld) errores.push('⛔ no hay job `build`');
+  else {
+    if (bld.some((x) => /^\s*continue-on-error:\s*(true|\$\{\{)/.test(x))) errores.push('⛔ `build` lleva continue-on-error: su rojo no frenaría el sello');
+    const k = bld.findIndex((x) => /^ {6}- name: Tipos dentro de plantillas Angular/.test(x));
+    if (k < 0) errores.push('⛔ falta el paso «Tipos dentro de plantillas Angular» en `build`: una plantilla rota sellaría igual');
+    else {
+      const paso = [bld[k]];
+      for (let m = k + 1; m < bld.length && !/^ {6}- /.test(bld[m]); m++) paso.push(bld[m]);
+      const t = paso.filter((x) => !/^\s*#/.test(x)).join('\n');
+      if (!/check-template-types\.js/.test(t)) errores.push('⛔ el paso de plantillas no corre check-template-types.js');
+      if (/\|\|\s*(true|:)\s*$/m.test(t)) errores.push('⛔ el paso de plantillas termina en `|| true`: su rojo no cuenta');
+      if (/^ {8}continue-on-error:\s*true/m.test(t)) errores.push('⛔ el paso de plantillas lleva continue-on-error: su rojo no cuenta');
+    }
+  }
   return errores;
 }
 
 function autoprueba() {
-  const real = fs.readFileSync(CI, 'utf8');
+  // `[AUD-UI.14]` Las mutaciones de abajo estan escritas con `\n`, y en Windows el arbol tiene el
+  // ci.yml en CRLF (git lo normaliza a LF al commitear, asi que en el CI coincide). Sin esta
+  // linea, en la maquina de un dev las 6 mutaciones no encontraban su objetivo y la prueba
+  // negativa se volvia inservible justo donde se la corre a mano. `revisar()` ya es indiferente:
+  // parte con /\r?\n/.
+  const real = fs.readFileSync(CI, 'utf8').replace(/\r\n/g, '\n');
   const casos = [
     ['CONTROL: el ci.yml de hoy', (t) => t, 0],
     ['sin la batería en el needs del sello', (t) => t.replace(/(\n  sellar:\n(?: {4}.*\n)*? {4}needs: \[)([^\]]*)\]/, (_, a, b) => `${a}${b.split(',').map((s) => s.trim()).filter((s) => s !== 'pruebas-inventario').join(', ')}]`), 1],
@@ -80,6 +105,9 @@ function autoprueba() {
     ['continue-on-error en el job de la batería', (t) => t.replace('\n  pruebas-inventario:\n', '\n  pruebas-inventario:\n    continue-on-error: true\n'), 1],
     ['|| true en el paso de la compuerta', (t) => t.replace(/(- name: La compuerta del inventario\n(?: {8}.*\n)*? {8}run: [^\n]*)/, '$1 || true'), 1],
     ['sin shell: bash en el paso de la compuerta', (t) => t.replace(/(- name: La compuerta del inventario\n(?: {8}.*\n)*?) {8}shell: bash\n/, '$1'), 1],
+    ['sin el paso de plantillas en build', (t) => t.replace('      - name: Tipos dentro de plantillas Angular (strictTemplates)\n', '      - name: Otra cosa\n'), 1],
+    ['|| true en el paso de plantillas', (t) => t.replace(/(- name: Tipos dentro de plantillas Angular[^\n]*\n(?: {8}.*\n)*? {8}run: [^\n]*)/, '$1 || true'), 1],
+    ['continue-on-error en el job build', (t) => t.replace('\n  build:\n', '\n  build:\n    continue-on-error: true\n'), 1],
     ['sin el paso de la compuerta', (t) => t.replace('- name: La compuerta del inventario\n', '- name: Otra cosa\n'), 1],
   ];
   let mal = 0;
@@ -102,4 +130,4 @@ if (errores.length) {
   console.log('Lo rojo no llega a prod: el sello (`ci-green`) tiene que esperar la batería del inventario (ADR-134 D5).');
   process.exit(1);
 }
-console.log(`✓ el sello exige ${EXIGE.join(' + ')}, y la batería no se puede saltar`);
+console.log(`✓ el sello exige ${EXIGE.join(' + ')}, y ni la batería del inventario ni los tipos de las plantillas se pueden saltar`);

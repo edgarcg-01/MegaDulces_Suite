@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -7,8 +7,13 @@ import { TableModule } from 'primeng/table';
 import { InputTextModule } from 'primeng/inputtext';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
+import { ButtonModule } from 'primeng/button';
+import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { ConfirmationService } from 'primeng/api';
 import type { CobroClienteDto, CobrosClientesDto } from '@megadulces/contracts';
 
+import { AuthService } from '../../../../core/services/auth.service';
+import { Permission } from '../../../../core/constants/permissions';
 import { LoadStateComponent } from '../../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent } from '../../../../shared/components/metric-strip/metric-strip.component';
@@ -18,8 +23,9 @@ import { ContextHelpComponent } from '../../../../shared/context-help/context-he
 import { CobrosClientesApi } from '../../cobros-clientes.service';
 import { rangoDelPeriodo } from './bancos-terminal';
 import {
-  MOTIVO, cifras, clienteEnPalabras, diaCorto, filas, formaDePago, noCoinciden, porEnPalabras, respuesta, sinReferenciaEnPalabras, sucursal,
-  testigoEnPalabras, vistaPorDefecto, type VistaCobros,
+  MOTIVO, alcanceEnPalabras, bloqueoEnPalabras, cifras, clienteEnPalabras, confirmacionEnPalabras, conResultado, errorDeRegistro,
+  diaCorto, filas, formaDePago, noCoinciden, porEnPalabras,
+  respuesta, resultadoEnPalabras, sinReferenciaEnPalabras, sucursal, testigoEnPalabras, vistaPorDefecto, type VistaCobros,
 } from './bancos-cobros-clientes';
 import { dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
@@ -30,12 +36,13 @@ import { BANCOS_STYLES } from './bancos.styles';
  *
  * Ficha: FASE_CC_COMPROBANTES_COBRANZA.md «CC.38 · La pantalla» y FASE_CAU_COBRANZA_AUTOMATICA.md R1. En R1 es tipo
  * `lista` (la semana EN SOMBRA, CAU.1.5): arriba la lectura y lo que Kepler registró distinto; luego los listos y los
- * que van a mano. Sólo lee: no hay botón de registrar hasta CAU.1.3, con su interruptor y su permiso.
+ * que van a mano. `[CAU.1.3]` En el panel de un depósito listo que Kepler no tiene, un solo botón, «Registrar en
+ * Kepler», si la sucursal está activa y la persona tiene la llave; si no, una línea dice por qué no.
  */
 @Component({
   selector: 'bancos-cobros-clientes',
   standalone: true,
-  imports: [CurrencyPipe, RouterLink, FormsModule, TableModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent,
+  imports: [CurrencyPipe, RouterLink, FormsModule, TableModule, InputTextModule, IconFieldModule, InputIconModule, ButtonModule, ConfirmDialogModule, LoadStateComponent,
     FreshnessPillComponent, MetricStripComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -48,7 +55,7 @@ import { BANCOS_STYLES } from './bancos.styles';
           <h3 id="cc-titulo" class="cc-q">Cobros de clientes <app-context-help topic="bancos_cobros_clientes" /></h3>
           <p class="cc-primary">{{ lectura() }}</p>
           <p class="cc-secondary muted">
-            Sólo muestra lo que la Suite registraría: todavía no registra nada.
+            {{ alcance() }}
             <app-freshness-pill measures="data" [since]="carteraAl()" label="saldos" [staleAfterSec]="86400" />
             <app-freshness-pill measures="fetch" [since]="leidoEn()" label="leído" [staleAfterSec]="900" />
           </p>
@@ -65,7 +72,7 @@ import { BANCOS_STYLES } from './bancos.styles';
                   <span class="cc-item-d mono">{{ dc(x.fecha_banco) }}</span>
                   <span class="cc-item-i mono">{{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</span>
                   <span class="cc-item-m">La Suite: factura {{ x.factura?.folio }} · {{ testigo(x).texto }}</span>
-                  <button type="button" class="p-button p-button-text p-button-sm cc-ver" (click)="sel.set(x)"
+                  <button type="button" class="p-button p-button-text p-button-sm cc-ver" (click)="ver(x)"
                           [attr.aria-label]="'Ver el depósito del ' + dc(x.fecha_banco) + ' de ' + cliente(x)">Ver</button>
                 </li>
               }
@@ -102,7 +109,7 @@ import { BANCOS_STYLES } from './bancos.styles';
               </ng-template>
               <ng-template #body let-x>
                 <tr class="fb-row-click" tabindex="0" [attr.aria-label]="'Ver el depósito del ' + dc(x.fecha_banco)"
-                    (click)="sel.set(x)" (keyup.enter)="sel.set(x)">
+                    (click)="ver(x)" (keyup.enter)="ver(x)">
                   <td data-label="Fecha" class="mono">{{ dc(x.fecha_banco) }}</td>
                   @if (vista() === 'lista') {
                     <td data-label="Cliente">{{ cliente(x) }} <span class="muted">· {{ suc(x.sucursal) }}</span></td>
@@ -149,6 +156,15 @@ import { BANCOS_STYLES } from './bancos.styles';
             <dt>Cliente que se leyó</dt><dd>{{ cuentas(x) || '—' }}</dd>
           }
         </dl>
+        @if (x.registrable && puedeRegistrar()) {
+          <button pButton type="button" class="cc-principal" icon="pi pi-check" label="Registrar en Kepler"
+                  [disabled]="!!registrandoEn()" [loading]="registrandoEn() === x.renglon_banco" (click)="pedirRegistro(x)"></button>
+        } @else if (x.registrable) {
+          <p class="cc-nota muted">Lo registra quien tiene la llave de registrar cobros de clientes.</p>
+        } @else if (bloqueo(x); as b) {
+          <p class="cc-nota muted">{{ b }}</p>
+        }
+        <p #msg class="cc-msg" role="status" tabindex="-1" [class.cc-msg--mal]="mensajeDe(x)?.mal">{{ mensajeDe(x)?.texto ?? '' }}</p>
         @if (x.sucursal && x.cliente) {
           <a class="p-button p-button-text p-button-sm" [routerLink]="['/finanzas/cartera']" [queryParams]="{ suc: x.sucursal, cliente: x.cliente }">
             Ver la cartera del cliente
@@ -156,6 +172,8 @@ import { BANCOS_STYLES } from './bancos.styles';
         }
       }
     </app-side-peek>
+
+    <p-confirmdialog key="registrar-cobro-cliente" defaultFocus="reject" [style]="{ width: 'min(32rem, 92vw)' }" />
   `,
   styles: [BANCOS_STYLES, `
     :host { display: block; container-type: inline-size; }
@@ -182,14 +200,20 @@ import { BANCOS_STYLES } from './bancos.styles';
     .cc-dl { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); }
     .cc-dl dt { color: var(--text-muted); }
     .cc-dl dd { margin: 0; word-break: break-word; }
+    .cc-nota { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); }
+    .cc-msg { margin: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--text-main); }
+    .cc-msg:empty { margin: 0; }
+    .cc-msg--mal { color: var(--bad-fg); }
     @media (pointer: coarse) {
-      .cc-ver { min-height: var(--tap-min); }
+      .cc-ver, .cc-principal { min-height: var(--tap-min); }
     }
   `],
 })
 export class BancosCobrosClientesComponent {
   private readonly api = inject(CobrosClientesApi);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly auth = inject(AuthService);
+  private readonly confirm = inject(ConfirmationService);
 
   /** El periodo de Bancos, `YYYY-MM`. */
   readonly periodo = input<string>('');
@@ -201,6 +225,12 @@ export class BancosCobrosClientesComponent {
   readonly elegida = signal<VistaCobros | null>(null);
   readonly busqueda = signal('');
   readonly sel = signal<CobroClienteDto | null>(null);
+  /** El renglón que se está registrando (uno a la vez). */
+  readonly registrandoEn = signal<string | null>(null);
+  readonly mensaje = signal<{ renglon: string; texto: string; mal: boolean } | null>(null);
+  private readonly msg = viewChild<ElementRef<HTMLElement>>('msg');
+  readonly puedeRegistrar = computed(() => this.auth.user()?.permissions?.[Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR] === true);
+  readonly alcance = computed(() => { const d = this.data(); return d ? alcanceEnPalabras(d) : ''; });
 
   readonly vista = computed<VistaCobros>(() => { const d = this.data(); return this.elegida() ?? (d ? vistaPorDefecto(d) : 'lista'); });
   readonly lectura = computed(() => { const d = this.data(); return d ? respuesta(d) : ''; });
@@ -237,11 +267,63 @@ export class BancosCobrosClientesComponent {
     this.loading.set(true);
     this.error.set(null);
     this.api.leer(rango.desde, rango.hasta).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => { this.data.set(d); this.leidoEn.set(new Date()); this.loading.set(false); },
+      next: (d) => {
+        this.data.set(d); this.leidoEn.set(new Date()); this.loading.set(false);
+        const s = this.sel(); // el panel abierto sigue mostrando su depósito, ya con lo que se leyó
+        if (s) this.sel.set(d.renglones.find((y) => y.renglon_banco === s.renglon_banco) ?? s);
+      },
       error: () => { this.error.set('No se pudieron leer los depósitos de clientes.'); this.loading.set(false); },
     });
   }
 
+  ver(x: CobroClienteDto): void { this.sel.set(x); }
+
+  /** `[CAU.1.3]` Una confirmación de una línea: Kepler timbra, y eso no se deshace desde aquí. */
+  pedirRegistro(x: CobroClienteDto): void {
+    if (!x.registrable || this.registrandoEn()) return;
+    this.confirm.confirm({
+      key: 'registrar-cobro-cliente', header: 'Registrar el cobro en Kepler', message: confirmacionEnPalabras(x),
+      acceptLabel: 'Registrar cobro', rejectLabel: 'Cancelar', rejectButtonStyleClass: 'p-button-text',
+      accept: () => this.registrar(x),
+    });
+  }
+
+  /**
+   * Uno a la vez y atado a SU renglón: el botón se apaga en el mismo clic, la respuesta cae en el panel de ese depósito
+   * (aunque la persona ya esté viendo otro) y se pone en la bandeja sin volver a leer. Un error de red o del servidor
+   * pudo haber timbrado: se dice así y se vuelve a leer.
+   */
+  registrar(x: CobroClienteDto): void {
+    if (this.registrandoEn()) return;
+    const renglon = x.renglon_banco;
+    this.registrandoEn.set(renglon);
+    this.mensaje.set(null);
+    this.api.registrar(renglon).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.registrandoEn.set(null);
+        this.decir(renglon, resultadoEnPalabras(r));
+        const d = this.data();
+        if (!d) return;
+        const nueva = conResultado(d, renglon, r);
+        this.data.set(nueva);
+        if (this.sel()?.renglon_banco === renglon) this.sel.set(nueva.renglones.find((y) => y.renglon_banco === renglon) ?? x);
+      },
+      error: (e: { status?: number }) => {
+        this.registrandoEn.set(null);
+        this.decir(renglon, { texto: errorDeRegistro(e?.status), mal: true });
+        if (e?.status !== 403) this.cargar();
+      },
+    });
+  }
+
+  /** El resultado en su renglón, y el foco a él (el botón desaparece y el foco no puede quedar en la nada). */
+  private decir(renglon: string, m: { texto: string; mal: boolean }): void {
+    this.mensaje.set({ renglon, ...m });
+    setTimeout(() => this.msg()?.nativeElement.focus());
+  }
+
+  bloqueo(x: CobroClienteDto): string | null { return bloqueoEnPalabras(x); }
+  mensajeDe(x: CobroClienteDto) { const m = this.mensaje(); return m?.renglon === x.renglon_banco ? m : null; }
   suc(c: string | null): string { return c ? sucursal(c) : '—'; }
   dc(f: string): string { return diaCorto(f); }
   dl(f: string): string { return dmy(f); }

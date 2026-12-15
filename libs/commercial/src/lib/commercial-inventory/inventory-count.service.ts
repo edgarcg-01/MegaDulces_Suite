@@ -73,6 +73,7 @@ import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono'
 import { cambiarEstado, todayMx, transicionPermitida } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
+import { PARAMETROS_DIFERENCIAS } from './trece-mas-trece/reglas';
 import { reservaExiste } from './reserva-por-tipo';
 import { INVENTORY_CLASSES } from '@megadulces/contracts';
 import { es1313, negarEn1313 } from './trece-mas-trece/no-aplica-al-13';
@@ -442,6 +443,12 @@ export interface OpenCountDto {
   method?: 'dos_vueltas' | 'trece_mas_trece';
   /** `[ICR.13+13]` Quién firma el acta (D-F13). Se congela en `method_params`. */
   signer_user_id?: string | null;
+  /**
+   * `[ICR.RD3b]` El 13+13 con conteo y reconteo de diferencias (Edgar, 2026-12-14, D30–D36): lo que no cuadra se recuenta
+   * una vez por ubicación y lo que no se resuelve pasa a Prevención. Sólo en un 13+13. Ausente = el 13+13 de siempre (la
+   * versión 2 del método): se elige al abrir y queda escrito en `method_params` (versión 3).
+   */
+  recount_flow?: 'differences' | null;
   /**
    * `[ICR.13+13]` La semilla del sorteo (muestra y barrido). Ausente = una al azar. Se guarda siempre: el sorteo
    * se puede repetir y auditar. No se devuelve al abrir (quien la conoce puede anticipar la muestra).
@@ -1228,6 +1235,8 @@ export class InventoryCountService {
         throw new BadRequestException('sample_seed debe tener al menos 8 caracteres');
       semilla13 = dto.sample_seed?.trim() || randomUUID();
     }
+    if (dto.recount_flow != null && dto.recount_flow !== 'differences') throw new BadRequestException(`recount_flow desconocido: ${String(dto.recount_flow)}`);
+    if (dto.recount_flow === 'differences' && !trece) throw new BadRequestException('El reconteo de diferencias es del inventario 13+13 (method trece_mas_trece).');
     const blind = trece ? false : dto.blind_double_count !== false; // default true
     // ⭐ `[ICR.PB.4]` El preconteo es del 13+13 total: ahí la bodega se cuenta un día antes y se sella.
     const precount = dto.precount === true;
@@ -1447,7 +1456,7 @@ export class InventoryCountService {
           // `[ICR.13+13.O6.C1]` Sólo se nombran las columnas en un 13+13: un folio de siempre no depende de la
           // migración 20261204163437 (su DEFAULT lo deja en `dos_vueltas`).
           ...(trece
-            ? { method: METODO_13_13, method_params: JSON.stringify(parametrosParaAbrir(dto.signer_user_id ?? null)), sample_seed: semilla13 }
+            ? { method: METODO_13_13, method_params: JSON.stringify(parametrosParaAbrir(dto.signer_user_id ?? null, dto.recount_flow === 'differences' ? PARAMETROS_DIFERENCIAS : undefined)), sample_seed: semilla13 }
             : {}),
           created_by: uid,
           updated_by: uid,

@@ -39,8 +39,11 @@ import { VACIO, type ConfiguracionFolio, type Persona, type Sku } from './modelo
 import { leerParametrosDelMetodo } from './metodo';
 import type { Entrada } from './repeticion';
 
-/** Las listas de tarea del 13+13 en `inventory_count_recounts`. */
-export const LISTAS_13 = ['dirigido', 'tercer_conteo', 'busqueda', 'muestra', 'recuento_completo', 'escalamiento', 'anaquel', 'barrido', 'barrido_hallazgo'] as const;
+/**
+ * Las listas de tarea del 13+13 en `inventory_count_recounts`. `[ICR.RD1b]` `diferencia`: el reconteo de una ubicación
+ * del conteo y reconteo de diferencias (flujo 1); sólo nace en los folios que lo abren (`method_params` versión 3).
+ */
+export const LISTAS_13 = ['dirigido', 'tercer_conteo', 'busqueda', 'muestra', 'recuento_completo', 'escalamiento', 'anaquel', 'barrido', 'barrido_hallazgo', 'diferencia'] as const;
 
 export interface FilaDeTarea {
   id: string;
@@ -88,6 +91,9 @@ export interface LecturaParaRepetir {
     cut_at?: Date | string | null;
     /** `[ICR.13+13.E14]` El capitán del folio: también autoriza la excepción a la regla 5. */
     captain_user_id?: string | null;
+    /** `[ICR.RD1b]` (D33) La hora de corte del reconteo de diferencias y quién cortó (sin la columna, ausentes). */
+    recount_cutoff_at?: Date | string | null;
+    recount_cutoff_by?: string | null;
   };
   /** `[ICR.13+13.RC]` `full_recount_*`: la orden del supervisor de recontar todo lo de ese contador (sin la columna, ausente). */
   roles: { user_id: string; rol: string; work_finished_at: Date | string | null; full_recount_ordered_by?: string | null; full_recount_ordered_at?: Date | string | null }[];
@@ -128,11 +134,35 @@ export async function ordenDeRecuentoExiste(db: Knex | Knex.Transaction): Promis
   return !!rows[0]?.ok;
 }
 
+/** `[ICR.RD1b]` ¿La base ya guarda la hora de corte del reconteo de diferencias? */
+export async function corteDelReconteoExiste(db: Knex | Knex.Transaction): Promise<boolean> {
+  const { rows } = (await db.raw(
+    `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_counts') AND attname = 'recount_cutoff_at' AND NOT attisdropped) AS ok`,
+  )) as { rows: { ok: boolean }[] };
+  return !!rows[0]?.ok;
+}
+
 /** Sólo lectura. La transacción y el tenant los pone quien llama (RLS). */
 export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: string): Promise<LecturaParaRepetir> {
+  // `[ICR.RD1b]` El corte del reconteo sólo se lee si la base ya tiene la columna (migración 20261214145104).
+  const conCorte = await corteDelReconteoExiste(db);
   const folio = await db('commercial.inventory_counts')
     .where({ id: countId })
-    .first('id', 'tenant_id', 'folio', 'status', 'method', 'method_params', 'sample_seed', 'started_at', 'created_at', 'paused_until', 'cut_at', 'captain_user_id');
+    .first(
+      'id',
+      'tenant_id',
+      'folio',
+      'status',
+      'method',
+      'method_params',
+      'sample_seed',
+      'started_at',
+      'created_at',
+      'paused_until',
+      'cut_at',
+      'captain_user_id',
+      ...(conCorte ? ['recount_cutoff_at', 'recount_cutoff_by'] : []),
+    );
   if (!folio) throw new Error(`folio ${countId} no existe`);
   // `[ICR.13+13.RC]` La orden del supervisor sólo se lee si la base ya tiene la columna (migración 20261207174528).
   const conOrden = await ordenDeRecuentoExiste(db);
@@ -267,7 +297,8 @@ export function llaveDeFila(f: Pick<FilaDeTarea, 'list' | 'item_id' | 'bin_id' |
     case 'muestra':
     case 'recuento_completo':
     case 'escalamiento':
-    case 'anaquel': {
+    case 'anaquel':
+    case 'diferencia': {
       const a = f.bin_id ? anaquelDeNivel.get(f.bin_id) : undefined;
       return a ? `${f.list}|${a}|${f.bin_id}|${f.item_id ?? VACIO}` : null;
     }
@@ -391,6 +422,10 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
     if (x.rol !== 'counter' || !x.full_recount_ordered_at || !x.full_recount_ordered_by) continue;
     poner(x.full_recount_ordered_at, 8, x.user_id, { k: 'ordenar_recuento', en: minuto(x.full_recount_ordered_at), persona: x.user_id, por: x.full_recount_ordered_by });
   }
+
+  // 4c · `[ICR.RD1b]` (D33) La hora de corte del reconteo de diferencias. Va DESPUÉS de los recuentos de ese instante (o = 9).
+  if (l.folio.recount_cutoff_at && l.folio.recount_cutoff_by)
+    poner(l.folio.recount_cutoff_at, 9, 'corte', { k: 'corte', en: minuto(l.folio.recount_cutoff_at), por: l.folio.recount_cutoff_by });
 
   // 5 · Quién vio el teórico (producto NULL = la lista completa: deja de ser ciego para todo).
   const itemDeProducto = new Map(l.items.filter((i) => i.product_id).map((i) => [i.product_id!, i.item_id]));

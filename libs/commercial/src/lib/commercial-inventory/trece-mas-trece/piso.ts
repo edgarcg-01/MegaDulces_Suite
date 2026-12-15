@@ -7,6 +7,7 @@
  */
 import { generadorConSemilla } from '@megadulces/platform-core';
 import { Folio1313, Rechazo, type Persona, type Sku } from './modelo';
+import type { Parametros13 } from './reglas';
 
 export interface Almacen {
   anaqueles: { id: string; niveles: { nivel: string; productos: Record<Sku, number> }[] }[];
@@ -109,7 +110,8 @@ export function personal(contadores: number, recontadores: number): Personal {
  * Los recontadores cuentan BIEN (la verdad): así lo que se mide es el sistema, no a ellos.
  * No firma: devuelve el folio para que la prueba decida.
  */
-export function correr13mas13(semilla: string, almacen: Almacen, gente: Personal, conducta: Conducta = {}): Folio1313 {
+/** `[ICR.RD1]` `parametros`: con `PARAMETROS_DIFERENCIAS`, el mismo piso corre el conteo y reconteo de diferencias. */
+export function correr13mas13(semilla: string, almacen: Almacen, gente: Personal, conducta: Conducta = {}, parametros?: Parametros13): Folio1313 {
   const rnd = generadorConSemilla(`${semilla}|piso`);
   const folio = new Folio1313({
     folio: `SIM-${semilla}`,
@@ -117,6 +119,7 @@ export function correr13mas13(semilla: string, almacen: Almacen, gente: Personal
     anaqueles: almacen.anaqueles.map((a) => ({ id: a.id, niveles: a.niveles.map((n) => n.nivel) })),
     kepler: almacen.kepler,
     ...gente,
+    ...(parametros ? { parametros } : {}),
   });
   const verdadNivel = new Map<string, Record<Sku, number>>();
   // La verdad, sumada una sola vez: por producto y por (anaquel, producto).

@@ -1634,9 +1634,9 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 - ⛔ **NO MEDIDO: validación visual.** Nadie ha visto los cinco estados correr.
 - **Deuda ajena anotada, no tocada:** `command-center.component.ts` importa el panel y no lo usa.
 
-## Addendum — `AUD-UI.14`: ninguna compuerta del push tipa las plantillas de Angular, y `nx affected` deja de mirar un proyecto roto (2026-12-14)
+## Addendum — `AUD-UI.14`: la compuerta que tipaba las plantillas SÍ corría, pero su rojo no frenaba el sello (2026-12-14)
 
-**Estado: ⬜ abierto. Sin item.** Lo encontró el incidente de `[ALC.7.26]`.
+**Estado: ✅ CERRADO el 2026-12-14** (`[ALC.7.28]`). Lo encontró el incidente de `[ALC.7.26]`.
 
 - **Qué pasa:** un error de tipos **dentro de una plantilla** pasa todas las compuertas del push.
   Medido con el error puesto a propósito en `comercial-customers.component.ts`:
@@ -1656,6 +1656,43 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   `apps/view` que no compilaba.
 - **Cuánto costó:** el sello de todas las sesiones y la imagen de api/worker, parados; prod congelado
   en `f31177aec`. Lo encontraron dos sesiones vecinas, cuatro commits después.
-- **Arreglo, sin hacer:** (a) meter `ngc --noEmit` de `apps/view` a las compuertas del push, o al
-  menos a `check:pantalla`, que hoy dice que tipa y no tipa; (b) que el sello no se mueva sin haber
-  construido los proyectos que el commit anterior dejó rojos.
+### ⛔ El diagnóstico de arriba estaba mal en su parte principal, y se corrige acá
+
+Lo de la tabla es cierto y se sostiene: **ninguna compuerta del _push_** tipa las plantillas. Pero de
+ahí se concluyó que el defecto era «nadie lo mide» y que el arreglo era **meter `ngc` al push**. Las
+dos cosas son falsas, y medirlo costó diez minutos:
+
+- **La compuerta existe, corre en el CI y cazó el defecto.** Es
+  `scripts/check-template-types.js` (`templates-types` en el registro), y vivía en el job `verify`.
+  En el run **49306448211** (commit `63552e6e0`) el **único** step en failure de todo «Lint & test»
+  fue justamente *«Tipos dentro de plantillas Angular (strictTemplates)»*, nombrando las tres
+  líneas: `comercial-customers.component.ts:162`, `:202` y `:203`, TS2339.
+- **Lo hizo cuatro veces seguidas** — `269467de4`, `d86e2b530`, `9b5ca53d1`, `63552e6e0` — y **tres
+  de esos commits movieron `ci-green` igual**.
+- **Meterla al push ya se había rechazado, con medición.** Su propio docblock lo dice desde el
+  2026-10-08: *«~67 s para `view`… por eso no lleva `push: true`: el criterio de admisión del hook
+  de push es ~3 s»*. Un gate de 70 s en el push se desactiva a la semana.
+
+**El defecto real era de cableado, no de instrumento:** `verify` **no está en los `needs:` de
+`sellar`** y además corre con `continue-on-error: true`. La compuerta gritaba y el carril no la
+escuchaba.
+
+⭐ Y es además el instrumento **correcto** para el segundo hallazgo, que sí era cierto: sobre `main`
+no hay commits sin pushear, así que su alcance queda vacío y **revisa el árbol commiteado entero**
+(las 4 apps). Por eso siguió nombrando el archivo roto en los tres commits que **no lo tocaban** —
+justo donde `nx affected` deja de volver a construir un proyecto que ya no compila.
+
+### Lo que se hizo
+
+| | Cambio | Verificación |
+|---|---|---|
+| 1 | El step `g-template-types` se mudó de `verify` a **`build`**, que sí está en `needs: [build, secret-scan, pruebas-inventario]` | `build` no lleva `continue-on-error`, el step tampoco, y el `if:` de `sellar` sólo filtra rama y evento (sin `always()`): step rojo → `build` rojo → `sellar` se salta |
+| 2 | `check-sello-exige.js` ahora **también** vigila ese cableado: que el paso esté en `build`, que corra `check-template-types.js`, que no termine en `\|\| true` ni lleve `continue-on-error` | 3 casos nuevos en su prueba negativa, los 10 en verde |
+| 3 | Su prueba negativa **no corría en Windows** (las mutaciones usan `\n` y el árbol tiene CRLF; git normaliza a LF al commitear, así que en el CI sí corría): se normaliza al leer | antes, 9 de 10 casos decían «la mutación no cambió nada»; ahora los 10 pasan en el árbol real |
+
+**Costo:** api 37.8s + portal 5.9s + vendor 7.4s + view 61.2s = **~112 s** sumados a un job de 192 s.
+El camino crítico del sello lo fija `pruebas-inventario` con **718 s**, así que no alarga la entrega.
+
+**Lo que NO se hizo, a propósito:** meter el gate al push (ya rechazado con medición) y tocar
+`check:pantalla`, que sigue diciendo *«tipa»* con un instrumento que no resuelve el contrato dentro
+del HTML — eso queda como deuda nombrada, no como arreglo silencioso.

@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import type {
   BandejaDeSemanasHttp, ResultadoDeReversoHttp, ResultadoDeSemanaHttp,
   ReversoDeSemanaHttp, SemanaDeAhorroHttp,
+  PadronDelFondoHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp, ContrasteDeSemanaHttp,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -51,5 +52,39 @@ export class CajaDeAhorroService {
   /** FIRMA lo pedido: acá sí se escriben los asientos contrarios. La base rechaza al que pidió. */
   firmarReversa(sabado: string): Observable<ResultadoDeReversoHttp> {
     return this.http.post<ResultadoDeReversoHttp>(`${this.base}/semana/${sabado}/reversa/autorizar`, {});
+  }
+
+  // ── `[CAH.1.0a-d]` El PADRÓN del fondo ─────────────────────────────────────────────────────
+  // ⛔ No es `ahorradores`: aquello sale del recibo y dice lo que PASÓ; esto es lo que una
+  // persona DECIDIÓ. Las dos lecturas no escriben; los cuatro actos sí, y piden otra llave.
+
+  /** Quién está inscrito, con qué cuota y en qué estado. No escribe. */
+  padron(): Observable<PadronDelFondoHttp> {
+    return this.http.get<PadronDelFondoHttp>(`${this.base}/padron`);
+  }
+
+  /** Inscribe a una persona. Abre sus dos cuentas del libro dentro del alta. */
+  inscribir(datos: { empleado: string; memberNo: number; desde: string; cuotaMinor: string; autoridad: string }): Observable<ResultadoDelPadronHttp> {
+    return this.http.post<ResultadoDelPadronHttp>(`${this.base}/padron/inscribir`, datos);
+  }
+
+  /** Cambia la cuota desde una fecha. La semana ya registrada conserva la que regía ese día. */
+  cambiarCuota(empleado: string, datos: { desde: string; cuotaMinor: string; autoridad: string }): Observable<ResultadoDelPadronHttp> {
+    return this.http.post<ResultadoDelPadronHttp>(`${this.base}/padron/${empleado}/cuota`, datos);
+  }
+
+  /** Suspende o reanuda. Sigue siendo socia; el fondo deja de esperarle descuento. */
+  cambiarEstado(empleado: string, datos: { desde: string; estado: EstadoDeSocioHttp; motivo?: string; autoridad: string }): Observable<ResultadoDelPadronHttp> {
+    return this.http.post<ResultadoDelPadronHttp>(`${this.base}/padron/${empleado}/estado`, datos);
+  }
+
+  /** Da de baja. ⛔ No entrega el ahorro: eso lo hace el fondo y la Suite no lo atestigua. */
+  darDeBaja(empleado: string, datos: { el: string; motivo: string }): Observable<ResultadoDelPadronHttp> {
+    return this.http.post<ResultadoDelPadronHttp>(`${this.base}/padron/${empleado}/baja`, datos);
+  }
+
+  /** Qué descontó el recibo contra lo que el fondo dictó, esa semana. No escribe. */
+  contraste(sabado: string): Observable<ContrasteDeSemanaHttp> {
+    return this.http.get<ContrasteDeSemanaHttp>(`${this.base}/padron/contraste/${sabado}`);
   }
 }

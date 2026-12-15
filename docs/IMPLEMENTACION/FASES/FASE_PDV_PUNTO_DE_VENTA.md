@@ -158,6 +158,44 @@ puede ir junto con el pedido del detalle de liquidaciones, `[CB.101.5]`):
 >
 > Quedamos atentos.
 
+### 0.1d Clientes registrados en la caja (`[PDV.CLI]`, pedido de Edgar, 2026-12-14)
+
+**Lo firmado** (Edgar, 2026-12-14, con las tres recomendaciones): aparecen **sólo los clientes de Alta de clientes ya
+ligados a Kepler** (sin clave, Kepler no puede facturarlos), **de todas las sucursales** (un cliente compra donde le
+queda) y la cajera ve **clave, nombre y RFC**; nada de dirección, teléfono, crédito ni constancia. Sin crédito ni precio
+especial: hoy ningún ligado los tiene aprobados. Es la decisión D7 (§6): opcional y con una tecla.
+
+**Lo que hace:**
+
+- **Servidor** — `GET commercial/pos/customers` (`libs/commercial/src/lib/commercial-pos/pos-clientes.ts`), con la llave
+  de la caja (`STORE_POS_LIBRO_SUBIR`), no la de Alta de clientes, que abre la bandeja entera. Lee
+  `commercial.customer_onboarding_requests` (estado `ligada`, una vez por clave: gana la liga más reciente) y, por cada
+  cliente, en qué bases de Kepler (`kepler_ods.kdud`) su clave tiene el **mismo RFC** y en cuáles es **otra persona**.
+  No copia nada. Medido en prod: 69 ms.
+- **Caja** — `F5 Cliente`: busca por nombre, nombre comercial, RFC o clave (sin acentos, cualquier orden), `↑↓` y
+  `Enter` lo pone en el ticket; `Enter` vacío lo regresa a público en general. Si en el Kepler de esa sucursal la clave
+  es de otra persona, **frena**; si su ficha no está, **avisa** y deja ponerlo. La lista se guarda en el equipo para
+  vender sin red y dice de cuándo es.
+- **Libro** — `ticket_cerrado` lleva `cliente: { clave, nombre, rfc }` o `null`. Cuando exista el paso que copia los
+  tickets a Kepler (R4), el ticket entra allá a su nombre y se puede facturar; ese paso vuelve a revisar clave y RFC en
+  la base de destino.
+
+**Pendiente:**
+
+| # | Qué | Estado | Se cierra cuando |
+|---|---|---|---|
+| CLI.0 | Lo de arriba, en la caja de práctica | 🔨 en código, 11 pruebas + 2 contra Postgres real | una venta de práctica a nombre de un cliente ligado queda en el libro con su clave y su RFC |
+| CLI.1 | El aviso de privacidad simplificado que pide D7, en el ticket o en el mostrador | ⬜ Jurídico | el texto aprobado está en la caja |
+| CLI.2 | El cliente en el ticket impreso y en la pantalla del cliente | 🔨 en código, 5 pruebas | el ticket impreso de práctica dice el nombre y el RFC |
+
+**CLI.2, cómo quedó.** Hasta hoy la caja no imprimía ningún ticket de venta. Ahora, ya cobrado, `F9` imprime el ticket de
+práctica en el mismo rollo de 80 mm de las reimpresiones de Kepler (`comercial/ticket-venta.ts`, un solo formato de ticket): arriba
+«TICKET DE PRÁCTICA» con la fecha y la hora, el cliente con su clave y su RFC (o «Público en general»), quién atendió, cada
+partida con su precio de mayoreo e impuesto, los totales (los mismos que la pantalla, de `totalesCaja`), cómo se pagó con su
+referencia, el cambio y al pie «no es comprobante». La pantalla del cliente muestra a nombre de quién va el ticket.
+⚠️ No es el ticket legal: le faltan el RFC y el régimen del emisor, el domicilio de la sucursal y un folio consecutivo
+(§12 R1), y el aviso de privacidad (CLI.1). Esos entran cuando la caja venda de verdad.
+
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
 **Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Con DD el nodo vive en el servidor de Kepler de la
@@ -877,3 +915,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-14 | Billetes y monedas en la caja (pedido de Edgar, tras auditar el Arqueo): apertura y retiro con el catálogo completo del arqueo, pieza por pieza, guardados con la llave del catálogo; el arreglo del 504, que no había llegado a `main`, entra con él |
 | 2026-12-14 | DH firmada (opción B): el supervisor autoriza con un QR que muestra su teléfono y lee el lector de la caja, en vez del PIN. QR.0 lista: el censo de cajas prueba si el lector lee QR desde una pantalla (script v2 y `qr-prueba.gif`) |
 | 2026-12-14 | `[PDV.TPV]` La caja queda lista para la terminal bancaria (plan §0.1c): crédito, débito y transferencia por separado (F2, F3, F4), con su clave del SAT y la referencia del comprobante; cada pago guarda su origen (`manual` o `terminal`) y los datos de la terminal; el enchufe `TerminalDePago` hoy vale «sin terminal». 12 pruebas nuevas, con mutación. El pedido para que Tesorería lo mande a BBVA y a Banorte quedó en §0.1c. |
+| 2026-12-14 | `[PDV.CLI]` Clientes registrados en la caja (plan §0.1d, las tres recomendaciones firmadas por Edgar): `F5` busca entre los ligados de Alta de clientes, de todas las sucursales, y el ticket guarda clave, nombre y RFC; frena si en el Kepler de esa sucursal la clave es de otra persona. `GET commercial/pos/customers` con la llave de la caja, 69 ms en prod. 11 pruebas y 2 contra Postgres real (corren en el CI); mutación del freno: rojo. |
+| 2026-12-14 | `[PDV.CLI]` CLI.2, el cliente en el ticket impreso: la caja no imprimía tickets de venta; ya cobrado, `F9` imprime el ticket de práctica en el rollo de las reimpresiones de Kepler, con el cliente, su RFC, cómo pagó y el cambio, y la pantalla del cliente dice a nombre de quién va. 5 pruebas con valores a mano; las del ticket de Kepler siguen igual; mutación (el renglón quitado en el papel): rojo. Falta lo legal del ticket (§12 R1). |

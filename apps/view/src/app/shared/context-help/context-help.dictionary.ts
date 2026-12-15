@@ -1289,7 +1289,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'Vistas',
         entries: [
-          { term: 'PUE/PPD ↔ REP', def: 'Verifica que las facturas a crédito (PPD) tengan su complemento de pago (REP) y sin saldo pendiente.' },
+          { term: 'REP por reclamar', def: 'Facturas a crédito (PPD) que ya pagamos y cuyo REP no ha llegado, por proveedor. «Copiar para el correo» arma el reclamo; «Marcar reclamado» deja constancia de que se pidió.' },
+          { term: 'Vista «Saldo insoluto»', def: 'Facturas PPD con pagos parciales y saldo pendiente.' },
           { term: 'CFDI ↔ póliza', def: 'Cruza los CFDI descargados contra los gastos registrados en la contabilidad (heurístico).' },
         ],
       },
@@ -1298,7 +1299,11 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         entries: [
           { term: 'PUE', def: 'Pago en Una Exhibición: se pagó de contado; no requiere REP.' },
           { term: 'PPD', def: 'Pago en Parcialidades o Diferido: a crédito; cada pago debe documentarse con un REP.' },
-          { term: 'PPD sin REP', def: 'Factura a crédito que aún no tiene su complemento de pago — hay que emitirlo/exigirlo.' },
+          { term: 'Sin ligar', def: 'Factura sin REP que no está ligada a un pago en Kepler: no se sabe si ya se pagó.' },
+          { term: 'Vencida', def: 'Factura con pago en Kepler cuyo REP no llegó y ya pasó su límite: el día 5 del mes siguiente al pago. Es lo que se reclama.' },
+          { term: 'Por vencer', def: 'Factura con pago en Kepler que todavía está dentro del plazo del REP. Se ve, no se reclama.' },
+          { term: 'Sin pago', def: 'Factura sin ningún pago registrado en Kepler: el proveedor todavía no debe REP.' },
+          { term: 'Reclamado', def: 'Contabilidad ya le pidió el REP al proveedor. «Facturas nuevas desde entonces» son las que ese reclamo no incluyó.' },
           { term: 'Saldo insoluto', def: 'Parte de una factura PPD que todavía no se ha pagado (total − pagado).' },
         ],
       },
