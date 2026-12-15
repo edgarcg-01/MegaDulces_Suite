@@ -796,6 +796,43 @@ entrega desde su celular y la cajera liquida. **Negativa:** un pedido sin ticket
 **NO MEDIDO:** guías por día y de quién son (vendedor o repartidor) · cuántos vendedores salen con dos rutas · sucursales que hoy
 usan la pesca. Se mide en prod, sólo lectura, antes de R3.
 
+## 15. Ficha MCP.60 — lo que el surtidor marcó en 0 ya no se le pide a la cajera (2026-12-15) · espera la firma de Edgar
+
+> Pedido del dev, entre tres opciones: que no le aparezca a la cajera. Nada de esto está en código.
+
+```
+1. Acto:       revisar un pedido sin volver a confirmar lo que el surtidor ya dijo que no hay
+2. Quién:      cajera. El dato lo da el surtidor
+3. Cuándo:     al revisar un pedido con faltantes
+4. Tamaño:     MEDIANO: dos papeles; maneja cantidades que se cobran; cambia «la cajera cuenta todo» (MCP.42)
+5. Datos:      el reporte del surtido (removed) y el resultado de la revisión. SIN migración
+6. Heredado:   faltante parcial, cambio hecho por el surtidor y negados (MV.5): no cambian
+7. Decisiones: D-60.1 a D-60.4
+8. Rebanadas:  R1 el servidor da por resuelto lo surtido en 0 → R2 sale de la lista de la cajera
+9. Pruebas:    al pie
+```
+
+**Hoy:** sale como «FALTÓ», la cajera lo busca, escribe 0 y toca «No hay». Sin eso no termina: el servidor exige cada renglón
+contado (`planearRevision`). El renglón en 0 ya no se cobra hoy; eso no cambia.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-60.1** | ¿Desaparece por completo? | a) no se pide, pero queda una línea al pie: «No hubo: 2 productos» · b) no se ve en ningún lado | **a)** Si el cliente pregunta, la cajera sabe qué faltó sin revisar nada |
+| **D-60.2** | ¿Y si el producto sí venía en el carrito? | a) al escanearlo se abre para contarlo · b) dice que no es de este pedido | **a)** Con b) se aparta mercancía que el cliente sí pidió |
+| **D-60.3** | ¿Y si surtió menos, pero no 0? | a) sigue saliendo · b) tampoco sale | **a)** Ahí sí hay piezas que contar y cobrar |
+| **D-60.4** | ¿Cómo queda registrado? | a) como dicho por el surtidor · b) como contado por la cajera | **a)** Nadie firma un conteo que no hizo |
+
+**Lo que se pierde:** hoy, con el faltante enfrente, la cajera puede pedírselo al surtidor o cambiarlo por otro producto. Con el
+cambio sólo lo hace si abre la línea «No hubo».
+
+**Pruebas:** 3 renglones y 1 en 0 → revisa 2 y termina · surtido parcial sigue saliendo · se escanea uno en 0 → se abre y se cobra lo
+contado · el registro dice que lo marcó el surtidor · negados da el mismo número antes y después. **Negativas:** el servidor no acepta
+omitir un renglón con piezas surtidas; el pedido todo en 0 no se cobra. Las pruebas de hoy que piden contar el 0 se listan y se
+cambian sólo con permiso (ley 16).
+
+**NO MEDIDO:** cuántos renglones en 0 pasan por caja al día, y cuántos rescata hoy la cajera. Se mide en prod, sólo lectura, antes
+de R2: si rescata muchos, conviene un solo toque en vez de quitarlo.
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
