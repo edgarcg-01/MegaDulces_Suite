@@ -317,6 +317,12 @@ interface CandidatoDeBusqueda {
             }
           </div>
         }
+        <!-- [ICR.R4b] (D37) Capturas de otra persona en este teléfono: esperan a que esa persona vuelva a entrar aquí. -->
+        @if (offline.deOtraPersona() > 0) {
+          <div class="ic-net" role="status">
+            <span><i class="pi pi-user" aria-hidden="true"></i> <b>{{ offline.deOtraPersona() }}</b> {{ offline.deOtraPersona() === 1 ? 'captura' : 'capturas' }} de otra persona en este teléfono: se suben cuando esa persona vuelva a entrar aquí. No borres la app.</span>
+          </div>
+        }
         <!--
           [ICR.M5] Este dispositivo llegó sin el catálogo y sin red: no puede reconocer ni un
           código. Se DICE antes de empezar, en vez de que se descubra escaneando.
