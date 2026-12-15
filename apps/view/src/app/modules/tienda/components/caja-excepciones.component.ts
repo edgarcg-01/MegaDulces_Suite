@@ -36,6 +36,7 @@ import { ExcepcionesCajaService, actosDe, claveCajera, textoDelActo, totalExcepc
       <app-load-state [loading]="cargando() && !res()" [error]="error()" [isEmpty]="!cargando() && !error() && !filas().length"
         emptyTitle="Sin actividad en la caja de la Suite" emptyIcon="pi-inbox"
         emptyHint="En este periodo ninguna cajera cobró en la caja de la Suite." (retry)="cargar()">
+        <div class="dt-scope">
         <p-table [value]="filas()" dataKey="clave" class="surf-table surf-table--plain dt-stack cx-tabla" size="small"
                  [class.cx-viejo]="cargando()" [attr.aria-busy]="cargando()">
           <ng-template #header>
@@ -51,10 +52,10 @@ import { ExcepcionesCajaService, actosDe, claveCajera, textoDelActo, totalExcepc
           </ng-template>
           <ng-template #body let-f>
             @if (f.primeraPractica) {
-              <tr class="cx-grupo"><td colspan="7">Práctica · no se suma con lo real</td></tr>
+              <tr class="cx-grupo"><td role="cell" colspan="7">Práctica · no se suma con lo real</td></tr>
             }
             <tr>
-              <td data-label="Cajera">
+              <td role="cell" data-label="Cajera">
                 <button type="button" class="cx-quien" (click)="alternar(f.clave)" [attr.aria-expanded]="abierta(f.clave)"
                         [attr.aria-controls]="abierta(f.clave) ? 'cx-det-' + f.clave : null" [disabled]="!f.total">
                   @if (f.total) { <i class="pi cx-chev" [class.pi-chevron-down]="abierta(f.clave)" [class.pi-chevron-right]="!abierta(f.clave)" aria-hidden="true"></i> }
@@ -63,22 +64,22 @@ import { ExcepcionesCajaService, actosDe, claveCajera, textoDelActo, totalExcepc
                 <span class="cx-suc">{{ f.c.warehouse_code | sucursal }}</span>
                 @if (f.c.practica) { <p-tag value="Práctica" severity="secondary" /> }
               </td>
-              <td class="comm-num" data-label="Tickets y lo vendido, con impuestos">{{ f.c.tickets }} <span class="cx-u">· {{ money(f.c.vendido_con_impuestos) }}</span></td>
-              <td class="comm-num" data-label="Quitados y su importe con impuestos" [class.cx-hay]="f.c.renglones_quitados > 0">
-                {{ f.c.renglones_quitados }} @if (f.c.renglones_quitados) { <span class="cx-u">· {{ money(f.c.quitado_con_impuestos) }}</span> }
+              <td role="cell" class="comm-num" data-label="Tickets y lo vendido, con impuestos"><span>{{ f.c.tickets }} <span class="cx-u">· {{ money(f.c.vendido_con_impuestos) }}</span></span></td>
+              <td role="cell" class="comm-num" data-label="Quitados y su importe con impuestos" [class.cx-hay]="f.c.renglones_quitados > 0">
+                <span>{{ f.c.renglones_quitados }} @if (f.c.renglones_quitados) { <span class="cx-u">· {{ money(f.c.quitado_con_impuestos) }}</span> }</span>
               </td>
-              <td class="comm-num" data-label="Corregidos en 15 s, sin supervisor">{{ f.c.correcciones_inmediatas }}</td>
-              <td class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
-                {{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }
+              <td role="cell" class="comm-num" data-label="Corregidos en 15 s, sin supervisor">{{ f.c.correcciones_inmediatas }}</td>
+              <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
+                <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }</span>
               </td>
-              <td class="comm-num" data-label="Gaveta abierta a mano" [class.cx-hay]="f.c.gaveta_sin_orden > 0">
+              <td role="cell" class="comm-num" data-label="Gaveta abierta a mano" [class.cx-hay]="f.c.gaveta_sin_orden > 0">
                 @if (f.c.gaveta_aperturas > 0) { {{ f.c.gaveta_sin_orden }} } @else { <span class="cx-sin">Sin dato</span> }
               </td>
-              <td class="comm-num" data-label="Retiros">{{ f.c.retiros }} @if (f.c.retiros) { <span class="cx-u">· {{ money(f.c.retirado) }}</span> }</td>
+              <td role="cell" class="comm-num" data-label="Retiros"><span>{{ f.c.retiros }} @if (f.c.retiros) { <span class="cx-u">· {{ money(f.c.retirado) }}</span> }</span></td>
             </tr>
             @if (abierta(f.clave)) {
               <tr class="cx-det-fila">
-                <td colspan="7" [id]="'cx-det-' + f.clave">
+                <td role="cell" colspan="7" [id]="'cx-det-' + f.clave">
                   <ul class="cx-det">
                     @for (x of f.actos; track $index) {
                       <li>
@@ -96,6 +97,7 @@ import { ExcepcionesCajaService, actosDe, claveCajera, textoDelActo, totalExcepc
             }
           </ng-template>
         </p-table>
+        </div>
       </app-load-state>
     </section>
   `,
