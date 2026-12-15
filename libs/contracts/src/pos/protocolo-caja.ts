@@ -385,6 +385,59 @@ export interface ExcepcionesCajaRespuesta {
   freshness: Freshness;
 }
 
+/**
+ * `[PDV.AUT]` AUT.2 R2 — Los cortes de la caja de la Suite por cajera, del acto `corte` de su libro. La cajera es quien
+ * abrió el turno (`payload.cajera`, DT3), no quien contó. El dinero es EFECTIVO FÍSICO en MXN: lo que hay en la gaveta
+ * ya trae dentro el impuesto que se cobró, así que no se separa.
+ *
+ * La diferencia es contado − esperado: `faltante` suma las negativas (en positivo) y `sobrante` las positivas, por
+ * separado. Una suma neta escondería un faltante tapado por un sobrante.
+ */
+export interface CortesCajera {
+  warehouse_code: string;
+  actor: string;
+  nombre: string | null;
+  practica: boolean;
+  cortes: number;
+  cortes_con_diferencia: number;
+  /** Cortes sin lo esperado en el libro: no se pueden comparar, y se dicen, no se cuentan como cuadrados. */
+  cortes_sin_esperado: number;
+  faltante: number;
+  sobrante: number;
+  /** El último corte de la cajera en el periodo (hora de la caja, ISO). */
+  ultimo_corte: string;
+}
+
+/** Un corte, para recorrer las cifras de {@link CortesCajera} hasta el acto. */
+export interface CorteCaja {
+  warehouse_code: string;
+  /** La cajera del turno. */
+  actor: string;
+  /** Quien contó la gaveta (puede ser otra persona). */
+  contado_por: string;
+  practica: boolean;
+  occurred_at: string;
+  contado: number;
+  esperado: number | null;
+  /** contado − esperado; negativa, faltó dinero. `null` si el corte no trae lo esperado. */
+  diferencia: number | null;
+}
+
+/** Tope de cortes de detalle por respuesta; si hay más, `cortes_completos` es `false` y la pantalla lo dice. */
+export const CORTES_CAJA_TOPE = 500;
+
+export interface CortesCajaRespuesta {
+  /** Fechas de México, `YYYY-MM-DD`, inclusivas, sobre la hora del corte. */
+  desde: string;
+  hasta: string;
+  cajeras: CortesCajera[];
+  /** Los cortes del periodo, del más nuevo al más viejo, hasta {@link CORTES_CAJA_TOPE}. */
+  cortes: CorteCaja[];
+  cortes_completos: boolean;
+  generated_at: string;
+  freshness: Freshness;
+}
+
 /** El cuerpo JSON de la API tiene tope (2 MB); se deja margen para el sobre. */
 export const LOTE_CAJA_MAX_BYTES = 1_500_000;
 

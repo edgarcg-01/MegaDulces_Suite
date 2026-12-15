@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PosCajaController } from './pos-caja.controller';
 import { PosCajaService } from './pos-caja.service';
 import { PosClientesController, PosClientesService } from './pos-clientes.controller';
+import { PosCortesController, PosCortesService } from './pos-cortes.controller';
 import { PosExcepcionesController, PosExcepcionesService } from './pos-excepciones.controller';
 
 /**
@@ -11,7 +12,7 @@ import { PosExcepcionesController, PosExcepcionesService } from './pos-excepcion
  * el toggle `ENABLE_MULTITENANT`, como el resto de `libs/commercial`.
  */
 @Module({
-  controllers: [PosCajaController, PosClientesController, PosExcepcionesController],
-  providers: [PosCajaService, PosClientesService, PosExcepcionesService],
+  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController],
+  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService],
 })
 export class CommercialPosModule {}

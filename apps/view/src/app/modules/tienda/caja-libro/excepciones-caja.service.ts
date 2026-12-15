@@ -1,7 +1,9 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { ExcepcionCaja, ExcepcionesCajaRespuesta, ExcepcionesCajera } from '@megadulces/contracts/pos/protocolo-caja';
+import type {
+  CorteCaja, CortesCajaRespuesta, CortesCajera, ExcepcionCaja, ExcepcionesCajaRespuesta, ExcepcionesCajera,
+} from '@megadulces/contracts/pos/protocolo-caja';
 import { environment } from '../../../../environments/environment';
 
 /**
@@ -16,6 +18,69 @@ export class ExcepcionesCajaService {
   listar(desde: string, hasta: string): Observable<ExcepcionesCajaRespuesta> {
     return this.http.get<ExcepcionesCajaRespuesta>(this.url, { params: new HttpParams().set('from', desde).set('to', hasta) });
   }
+
+  /** `[PDV.AUT]` AUT.2 R2 — Los cortes de la caja por cajera: contado contra lo esperado. */
+  cortes(desde: string, hasta: string): Observable<CortesCajaRespuesta> {
+    return this.http.get<CortesCajaRespuesta>(`${environment.apiUrl}/commercial/pos/shift-closings`, { params: new HttpParams().set('from', desde).set('to', hasta) });
+  }
+}
+
+/**
+ * `[PDV.AUT]` AUT.2 R2 — Las cajeras de las excepciones más las que sólo tienen un corte en el periodo (su turno se abrió
+ * antes y no vendieron en él): sin ellas, un faltante quedaría sin renglón. Las que faltan entran en cero y sin dato de
+ * gaveta. Lo real va antes que la práctica, como lo ordena el servidor.
+ */
+export function cajerasConCortes(cajeras: readonly ExcepcionesCajera[], cortes: readonly CortesCajera[]): ExcepcionesCajera[] {
+  const hay = new Set(cajeras.map(claveCajera));
+  const solas: ExcepcionesCajera[] = cortes.filter((c) => !hay.has(claveCajera(c))).map((c) => ({
+    warehouse_code: c.warehouse_code, actor: c.actor, nombre: c.nombre, practica: c.practica,
+    tickets: 0, vendido_con_impuestos: 0, renglones_quitados: 0, quitado_con_impuestos: 0, correcciones_inmediatas: 0,
+    tickets_cancelados: 0, cancelado_con_impuestos: 0, gaveta_aperturas: 0, gaveta_sin_orden: 0, retiros: 0, retirado: 0,
+    ultimo_evento: c.ultimo_corte,
+  }));
+  const todas = [...cajeras, ...solas];
+  return [...todas.filter((c) => !c.practica), ...todas.filter((c) => c.practica)];
+}
+
+/** El resumen de cortes de una cajera, o null si no cortó en el periodo. */
+export function corteDe(c: ExcepcionesCajera, cortes: readonly CortesCajera[]): CortesCajera | null {
+  const k = claveCajera(c);
+  return cortes.find((x) => claveCajera(x) === k) ?? null;
+}
+
+/** Los cortes de una cajera, del más nuevo al más viejo. */
+export function cortesDe(c: ExcepcionesCajera, todos: readonly CorteCaja[]): CorteCaja[] {
+  const k = claveCajera(c);
+  return todos.filter((x) => claveCajera(x) === k);
+}
+
+/** La celda: qué pasó en sus cortes, con las palabras de la encargada. Faltante y sobrante nunca se netean. */
+export function textoCorteCajera(x: CortesCajera): string {
+  const partes: string[] = [];
+  if (x.faltante > 0) partes.push('Faltan ' + pesosMx(x.faltante));
+  if (x.sobrante > 0) partes.push('sobran ' + pesosMx(x.sobrante));
+  if (x.cortes_sin_esperado > 0) partes.push(x.cortes_sin_esperado + ' sin lo esperado');
+  if (!partes.length) return x.cortes === 1 ? 'Cuadra' : 'Cuadran sus ' + x.cortes + ' cortes';
+  const t = partes.join(' · ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Un corte, en una línea: lo contado contra lo esperado, y quién contó si no fue la cajera. */
+export function textoDelCorte(x: CorteCaja): string {
+  const quien = x.contado_por !== x.actor ? ' · contó ' + x.contado_por : '';
+  if (x.esperado === null) return 'Corte: contó ' + pesosMx(x.contado) + ', sin lo esperado en el libro' + quien;
+  return 'Corte: contó ' + pesosMx(x.contado) + ' de ' + pesosMx(x.esperado) + ' esperados' + quien;
+}
+
+/** La diferencia de un corte con su signo: «−$30.00», «+$12.50» o «Cuadra»; null si no hay con qué comparar. */
+export function diferenciaDelCorte(x: CorteCaja): string | null {
+  if (x.diferencia === null) return null;
+  if (x.diferencia === 0) return 'Cuadra';
+  return (x.diferencia < 0 ? '−' : '+') + pesosMx(Math.abs(x.diferencia));
+}
+
+function pesosMx(v: number): string {
+  return Number(v || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** La llave de un renglón: la misma cajera en dos sucursales, o en práctica y en real, son renglones distintos. */

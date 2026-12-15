@@ -303,7 +303,7 @@ reemplaza:
 | # | Dependencia | Dónde | La reemplaza |
 |---|---|---|---|
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en código (abajo): la caja cobra de su copia, con las tasas, y la central sólo la refresca |
-| AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 en código (abajo): el turno, el retiro y el corte son de la caja y salen de su libro; R2, la diferencia del corte para la encargada |
+| AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en código (abajo): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
 | AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | Un dato de la Suite por caja, con dueño y vigencia (ley 5) |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
@@ -358,8 +358,34 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   solo, el acto que la central aceptaría y un monto faltante que frena en vez de sumarse como cero. También la poda:
   el turno abierto no se poda, y ya cerrado sí. Mutaciones (podar el turno abierto; contar como efectivo cualquier
   forma de pago): 4 en rojo. Toda la tienda: 39 archivos y 603 pruebas en verde.
-- **Falta:** R2, la columna del corte en «Excepciones de caja», con su diferencia por cajera y su prueba de paridad
-  contra Postgres. `elegirTurnoDeCaja` queda sin uso en la caja; se quita junto con su prueba cuando nadie más la pida.
+- **Falta:** la diferencia del corte para la encargada, que es R2 (abajo). `elegirTurnoDeCaja` queda sin uso en la caja;
+  se quita junto con su prueba cuando nadie más la pida.
+
+**AUT.2, R2: cómo quedó** (2026-12-15; la segunda rebanada de la misma ficha).
+
+- **Dónde se ve:** en Arqueos por cajera, la sección «Caja de la Suite» trae la columna **«Corte»**, con lo contado
+  contra lo esperado. Dice «Faltan $X», «sobran $Y», los dos por separado (nunca se netean: un faltante tapado por un
+  sobrante es justo lo que hay que ver), «Cuadra» o «Cuadran sus N cortes». Sin corte en el periodo dice «Sin corte»,
+  no «Cuadra», y un corte que no trae lo esperado se cuenta aparte («1 sin lo esperado»). Cada corte se abre en la
+  misma fila: hora, lo contado contra lo esperado, quién contó si no fue la cajera, y la diferencia con su signo.
+- **A quién se le atribuye:** a la cajera que abrió el turno (DT3), aunque haya contado otra persona. Una cajera que
+  sólo cortó en el periodo (su turno se abrió antes y no vendió en él) también tiene su renglón.
+- **De dónde sale:** `GET commercial/pos/shift-closings`, sólo del acto `corte` del libro, sin Kepler, con la misma
+  llave que las excepciones (`RECONCILIATION_VER`): lo ve quien supervisa los arqueos, nunca la cajera. La diferencia
+  se calcula una vez, en la consulta (contado − esperado). Va en su propio endpoint porque la prueba de llaves de las
+  excepciones fija las dos funciones que lee su servicio, y no se cambia una prueba que ya existe. Si los cortes no se
+  pueden leer, las excepciones se siguen viendo y la columna dice «No se leyó», con «Reintentar».
+- **Probado:** 5 pruebas de integración contra Postgres en el CI, con `app_runtime` y la transacción revertida:
+  - por cajera, con importes hechos a mano;
+  - el corte contado por otra persona se le atribuye a la cajera del turno;
+  - un corte sin lo esperado se cuenta aparte;
+  - el día de México, el alcance por sucursal y el tope;
+  - paridad entre las cifras de cada cajera y sus cortes;
+  - otro tenant no ve nada.
+
+  Además, 2 pruebas de la llave y 5 de la pantalla (faltante y sobrante sin netear, la cajera que sólo cortó, ningún
+  corte de otra sucursal mezclado). ngc de la sección: 0 errores, con un control que sí da rojo.
+- **Falta:** mirarla en prod con un corte de práctica hecho en la caja.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -1086,4 +1112,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-15 | `[PDV.VAL]` **DV2 medida** (§0.1e): lo que se deja de cobrar a proveedores por promociones no se puede medir porque los pactos (MKTN001) no están en ninguna base; V4 no sube hasta que trade marketing capture los pactos en MKT.1 | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.AUT]` **AUT.1 R1** (§0.1f): la caja cobra de la copia de precios del equipo (formato 6, con IVA e IEPS), la refresca cada 30 min (DA1 de Edgar) y sin tasas no cobra (DA2). Corregido: el precio nunca se le pedía a Kepler; el defecto real era el 0 % de impuestos anotado desde la copia | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.AUT]` **AUT.2 R1** (§0.1f, DT1–DT3 firmadas): el turno, el retiro y el corte son de la caja y salen de su libro; el turno se rearma al recargar, el corte es ciego y cierra el turno, y la caja ya no lee ni escribe turnos de Kepler | Claude (pedido de Edgar) |
+| 2026-12-15 | `[PDV.AUT]` **AUT.2 R2** (§0.1f): la columna «Corte» en «Caja de la Suite» de Arqueos por cajera, con faltante y sobrante por cajera del turno, sin netear, y cada corte desglosado; sale del acto `corte` del libro (`GET commercial/pos/shift-closings`) | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
