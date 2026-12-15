@@ -9,6 +9,7 @@ import { claveFicha } from '../../commercial-quotes/kepler-pedido-tlmk';
 import { factorPresentacionFicha, type FilaFichaKepler } from '../../commercial-replenishment/ficha-kepler';
 import { armarTicket, type ClienteTicket, type FichaTicket, type LineaPedidoTicket, type PlanTicket } from './ticket-kepler.armador';
 import { cuentaDeVentas, facturaDelTicket } from './ticket-kepler.factura';
+import { motivoTicketAMano, type TicketAMano } from './ticket-kepler.compuerta';
 
 /**
  * `[MCP.40.2.1]` — **Escribe en Kepler el ticket de caja (`U-D-10`) del pedido de preventa revisado, y su factura no
@@ -50,6 +51,12 @@ export interface EntregaTicket {
    * es lo que Kepler tiene escrito, no las ligas de la Suite (una liga que falla después del COMMIT no reabre el tope).
    */
   tope?: number | null;
+  /**
+   * `[TK.UI.1]` Buscar, bajo el candado de la apertura, tickets del cliente tecleados a mano en la caja desde `desde`
+   * (`YYYY-MM-DD`, la captura del pedido). `ignorar`: los que ya están ligados a OTRO pedido en la Suite. Si queda alguno,
+   * no se escribe. Ausente = no se busca (el ensayo).
+   */
+  aMano?: { desde: string; ignorar: string[] };
 }
 
 export interface KeplerTicketEscrito {
@@ -137,13 +144,19 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
   }
 
   /** Para la compuerta (sólo lectura): la apertura abierta de la caja y el ticket vivo con la marca. `null` = no se pudo preguntar. */
-  async estadoParaCobrar(sucursal: string, caja: number, marca: string): Promise<{ caja: CajaKepler | null; marcaEnKepler: string | null } | null> {
+  async estadoParaCobrar(
+    sucursal: string, caja: number, marca: string, aMano?: { cliente: string; desde: string },
+  ): Promise<{ caja: CajaKepler | null; marcaEnKepler: string | null; ticketsAMano?: TicketAMano[] } | null> {
     const srv = urlDeServidor(sucursal, this.env);
     if (!srv.ok) return null;
     try {
       const c = await this.poolDe(srv.valor).connect();
       try {
-        return { caja: await this.aperturaAbierta(c, sucursal, caja, false), marcaEnKepler: await this.ticketConMarca(c, sucursal, caja, marca) };
+        return {
+          caja: await this.aperturaAbierta(c, sucursal, caja, false),
+          marcaEnKepler: await this.ticketConMarca(c, sucursal, caja, marca),
+          ...(aMano ? { ticketsAMano: await this.ticketsAMano(c, sucursal, caja, aMano.cliente, aMano.desde) } : {}),
+        };
       } finally {
         c.release();
       }
@@ -173,6 +186,21 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
           AND coalesce(btrim(c43), '') <> 'C' ORDER BY c6 DESC LIMIT 1`, [sucursal, String(caja), marca]);
     const f = r.rows[0] as { folio: string } | undefined;
     return f ? `${sucursal}UD10${String(caja).padStart(2, '0')}-${f.folio}` : null;
+  }
+
+  /**
+   * `[TK.UI.1]` Los tickets vivos del cliente en la caja desde `desde` que NO escribió la Suite (sin la marca `PD-` en
+   * `c24`, que en los 754 tickets medidos tecleados en Kepler está vacía). `protected` para la prueba contra Postgres.
+   */
+  protected async ticketsAMano(c: PoolClient, sucursal: string, caja: number, cliente: string, desde: string): Promise<TicketAMano[]> {
+    const r = await c.query(
+      `SELECT btrim(c6) AS folio, to_char(c9::date, 'YYYY-MM-DD') AS fecha, c16 AS total FROM md.kdm1
+        WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10::numeric AND c5 = $2::numeric AND btrim(c10) = $3
+          AND c9::date >= $4::date AND coalesce(btrim(c24), '') NOT LIKE 'PD-%' AND coalesce(btrim(c43), '') <> 'C'
+        ORDER BY c6 DESC LIMIT 10`, [sucursal, String(caja), cliente, desde]);
+    return (r.rows as { folio: string; fecha: string; total: unknown }[]).map((f) => ({
+      folioDigital: `${sucursal}UD10${String(caja).padStart(2, '0')}-${f.folio}`, fecha: f.fecha, total: num(f.total),
+    }));
   }
 
   /**
@@ -240,6 +268,13 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       if (ya) {
         await c.query('ROLLBACK');
         return { estado: 'ya_estaba', folioDigital: ya };
+      }
+      // ── [TK.UI.1] Un ticket del cliente tecleado a mano, bajo el mismo candado: el que entró mientras se armaba la vista previa ─────
+      if (e.aMano) {
+        const ignorar = new Set(e.aMano.ignorar);
+        const otros = (await this.ticketsAMano(c, e.sucursal, e.caja, e.cliente, e.aMano.desde)).filter((x) => !ignorar.has(x.folioDigital));
+        const m = motivoTicketAMano(otros);
+        if (m) return await this.deshacer(c, rechazo(m));
       }
       // ── El tope del día, bajo el mismo candado: el segundo de dos clics simultáneos lo cuenta ya con el primero escrito ─────
       if (e.tope != null) {

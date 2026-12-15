@@ -9,7 +9,7 @@ import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
 import type { LineaPedidoTicket } from './ticket-kepler.armador';
-import { CAJA_RUTA_V1, motivosParaCobrar, type EstadoParaCobrar } from './ticket-kepler.compuerta';
+import { CAJA_RUTA_V1, motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
 import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
 /**
@@ -49,6 +49,8 @@ interface Reunido {
   interruptor: EstadoParaCobrar['interruptor'];
   escritosHoy: number;
   hoy: string;
+  /** `YYYY-MM-DD`: la captura del pedido. Desde ahí se buscan tickets a mano del cliente (`[TK.UI.1]`). */
+  desde: string;
 }
 
 @Injectable()
@@ -108,11 +110,29 @@ export class TicketKeplerService {
       interruptor: sw ? { encendida: !!sw.encendida, tope: sw.tope_dia == null ? null : Number(sw.tope_dia), escritosHoy } : null,
       escritosHoy,
       hoy,
+      desde: t(fila['created_date']) || hoy,
     };
   }
 
-  /** La compuerta: lo de la Suite + lo que se pregunta a Kepler (la caja y la marca). */
-  private async evaluar(r: Reunido): Promise<{ motivos: string[]; apertura: { number: number; opened_on: string } | null; marcaEnKepler: string | null }> {
+  /**
+   * `[TK.UI.1]` De los tickets a mano del cliente, cuáles ya están ligados a OTRO pedido vivo en la Suite: ésos son el cobro de
+   * otro pedido y no frenan éste.
+   */
+  private async ligadosAOtros(orderId: string, tickets: readonly TicketAMano[]): Promise<string[]> {
+    if (!tickets.length) return [];
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => (await trx.raw(
+      `SELECT DISTINCT d.folio_digital FROM commercial.order_kepler_documents d
+         JOIN commercial.orders o ON o.id = d.order_id AND o.tenant_id = d.tenant_id
+        WHERE d.tenant_id = ? AND d.folio_digital = ANY(?::text[]) AND d.unlinked_at IS NULL
+          AND o.status <> 'cancelled' AND d.order_id <> ?`,
+      [tenantId, tickets.map((x) => x.folioDigital), orderId])).rows.map((f: { folio_digital: string }) => f.folio_digital));
+  }
+
+  /** La compuerta: lo de la Suite + lo que se pregunta a Kepler (la caja, la marca y los tickets a mano del cliente). */
+  private async evaluar(r: Reunido): Promise<{
+    motivos: string[]; apertura: { number: number; opened_on: string } | null; marcaEnKepler: string | null; ajenos: string[];
+  }> {
     const motivos: string[] = [];
     // Del bloqueo de la Mesa sólo cuenta el del cliente de otra sucursal (el «sin clave» lo dice la compuerta). El de la
     // sucursal sin documentos en el ODS es de LIGAR un documento leído de la réplica; aquí la Suite escribe directo en Kepler.
@@ -121,12 +141,18 @@ export class TicketKeplerService {
     if (sinSku) motivos.push(`${sinSku} renglón(es) sin clave de producto`);
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
     motivos.push(...r.motivosPeso);
-    const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(r.sucursal, r.caja, t(r.fila['code']));
+    const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(
+      r.sucursal, r.caja, t(r.fila['code']), r.cliente ? { cliente: r.cliente, desde: r.desde } : undefined,
+    );
+    // [TK.UI.1] Lo tecleado a mano que ya es el cobro de otro pedido no frena éste.
+    const ajenos = await this.ligadosAOtros(t(r.fila['id']), kepler?.ticketsAMano ?? []);
+    const ticketsAMano = kepler?.ticketsAMano?.filter((x) => !ajenos.includes(x.folioDigital));
     if (r.caja != null && !kepler) motivos.push(`No se pudo preguntar a Kepler (${r.sucursal}) por la caja ${r.caja}: intenta de nuevo`);
     const estado: EstadoParaCobrar = {
       pedido: { folio: t(r.fila['code']), estado: t(r.fila['status']), sucursal: r.sucursal, revisadoEn: r.revisadoEn },
       ligado: r.ligado,
       marcaEnKepler: kepler?.marcaEnKepler ?? null,
+      ...(ticketsAMano ? { ticketsAMano } : {}),
       clienteKepler: r.cliente,
       vendedorKepler: r.vendedor,
       caja: {
@@ -146,6 +172,7 @@ export class TicketKeplerService {
       motivos,
       apertura: kepler?.caja ? { number: kepler.caja.apertura, opened_on: kepler.caja.abiertaEl } : null,
       marcaEnKepler: kepler?.marcaEnKepler ?? null,
+      ajenos,
     };
   }
 
@@ -193,6 +220,8 @@ export class TicketKeplerService {
       // La compuerta contó las ligas de hoy; el escritor vuelve a contar en Kepler bajo el candado de la apertura, que es lo
       // único que frena a dos clics de pedidos distintos en el mismo segundo (la transacción de `reunir` ya terminó).
       tope: r.interruptor?.tope ?? null,
+      // [TK.UI.1] Y otra vez, bajo el candado de la apertura, lo tecleado a mano mientras tanto.
+      aMano: { desde: r.desde, ignorar: e.ajenos },
     });
     if (w.estado === 'apagado') return { status: 'apagado', order_id: orderId, reasons: [w.motivo] };
     if (w.estado === 'rechazado') return { status: 'rechazado', order_id: orderId, reasons: w.motivos };

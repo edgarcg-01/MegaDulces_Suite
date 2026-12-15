@@ -1146,6 +1146,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
           : `${d.order.code} revisado. Total a cobrar: ${this.dinero(r.review.total_after)} (sin cambios)`;
         this.toast.add({ severity: 'success', summary: t, life: 7000 });
         this.anuncio.set(t);
+        // [MCP.51] Revisado = sale sola la etiqueta del pedido (QR + barras), sin tocar «Etiqueta» (el dev, 2026-12-14).
+        this.imprimirEtiqueta(d);
         const sig = this.otros()[0];
         this.cargar(true);
         if (sig) this.abrir(sig.order_id);
@@ -1180,6 +1182,9 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         const txt = `${d.order.code} ya está revisado: ${quien} a las ${hora.format(new Date(r.at))}.`;
         this.toast.add({ severity: 'info', summary: txt, life: 7000 });
         this.anuncio.set(txt);
+        // [MCP.51] Si el primer toque fue suyo, la respuesta se perdió y la etiqueta no salió: sale ahora. Si lo
+        // revisó otra caja, la imprimió esa caja.
+        if (r.user_id === this.auth.user()?.sub) this.imprimirEtiqueta(d);
         const sig = this.otros()[0];
         this.cargar(true);
         if (sig) this.abrir(sig.order_id);
