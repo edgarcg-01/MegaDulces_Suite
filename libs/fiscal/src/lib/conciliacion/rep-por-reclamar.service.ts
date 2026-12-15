@@ -23,26 +23,36 @@ export class RepPorReclamarService {
 
   /** `desde` (YYYY-MM-DD) por omisión es el 1 de enero del año en curso. */
   async lista(desde?: string): Promise<FiscalRepPorReclamarDto> {
+    return this.tk.run((trx) => this.leer(trx, desde));
+  }
+
+  /**
+   * `[CPAG.3]` La misma lista para un tenant dado, sin petición de por medio: la usa el barrido nocturno de Maat
+   * (`ConciliacionService.scanForTenant`), para que Maat marque exactamente las vencidas que ve la pantalla.
+   */
+  async listaDelTenant(tenantId: string, desde?: string): Promise<FiscalRepPorReclamarDto> {
+    return this.tk.run(tenantId, (trx) => this.leer(trx, desde));
+  }
+
+  private async leer(trx: Knex | Knex.Transaction, desde?: string): Promise<FiscalRepPorReclamarDto> {
     const hoy = todayMx();
     const d = desde && /^\d{4}-\d{2}-\d{2}$/.test(desde) ? desde : `${hoy.slice(0, 4)}-01-01`;
-    return this.tk.run(async (trx) => {
-      // Sin alguna de las fuentes (dev, CI) no se mide nada: decir «0 por reclamar» sería pintar lo no medido.
-      const { rows: [f] } = await trx.raw(`SELECT array_remove(ARRAY[
-          CASE WHEN to_regclass('analytics.v_rep_de_factura') IS NULL THEN 'analytics.v_rep_de_factura' END,
-          CASE WHEN to_regclass('contpaqi_ods.add_pagos_doc_rel') IS NULL THEN 'contpaqi_ods.add_pagos_doc_rel' END,
-          CASE WHEN to_regclass('analytics.mv_supplier_invoice_application') IS NULL THEN 'analytics.mv_supplier_invoice_application' END,
-          CASE WHEN to_regclass('kepler_ods.kdxf') IS NULL THEN 'kepler_ods.kdxf' END,
-          CASE WHEN to_regclass('fiscal.rep_claims') IS NULL THEN 'fiscal.rep_claims' END], NULL) AS faltan`);
-      if (f?.faltan?.length) throw new ServiceUnavailableException(`No se puede medir: falta ${f.faltan.join(', ')} en esta base.`);
-      const { rows: [h] } = await trx.raw(`
-        SELECT (SELECT to_char(max(_synced_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM contpaqi_ods.add_pagos_doc_rel) AS replica,
-               (SELECT to_char(max(created_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM fiscal.cfdi_payment_links) AS sat`);
-      const filas = (await trx.raw(SQL_REP_POR_RECLAMAR, [d])).rows as FilaSinRep[];
-      const reclamos = (await trx.raw(SQL_RECLAMOS_VIVOS)).rows as ReclamoVivo[];
-      return armarRepPorReclamar(filas, {
-        desde: d, hoy, reclamos,
-        fuentes: { replica_contpaqi_hasta: h?.replica ?? null, descarga_sat_hasta: h?.sat ?? null },
-      });
+    // Sin alguna de las fuentes (dev, CI) no se mide nada: decir «0 por reclamar» sería pintar lo no medido.
+    const { rows: [f] } = await trx.raw(`SELECT array_remove(ARRAY[
+        CASE WHEN to_regclass('analytics.v_rep_de_factura') IS NULL THEN 'analytics.v_rep_de_factura' END,
+        CASE WHEN to_regclass('contpaqi_ods.add_pagos_doc_rel') IS NULL THEN 'contpaqi_ods.add_pagos_doc_rel' END,
+        CASE WHEN to_regclass('analytics.mv_supplier_invoice_application') IS NULL THEN 'analytics.mv_supplier_invoice_application' END,
+        CASE WHEN to_regclass('kepler_ods.kdxf') IS NULL THEN 'kepler_ods.kdxf' END,
+        CASE WHEN to_regclass('fiscal.rep_claims') IS NULL THEN 'fiscal.rep_claims' END], NULL) AS faltan`);
+    if (f?.faltan?.length) throw new ServiceUnavailableException(`No se puede medir: falta ${f.faltan.join(', ')} en esta base.`);
+    const { rows: [h] } = await trx.raw(`
+      SELECT (SELECT to_char(max(_synced_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM contpaqi_ods.add_pagos_doc_rel) AS replica,
+             (SELECT to_char(max(created_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM fiscal.cfdi_payment_links) AS sat`);
+    const filas = (await trx.raw(SQL_REP_POR_RECLAMAR, [d])).rows as FilaSinRep[];
+    const reclamos = (await trx.raw(SQL_RECLAMOS_VIVOS)).rows as ReclamoVivo[];
+    return armarRepPorReclamar(filas, {
+      desde: d, hoy, reclamos,
+      fuentes: { replica_contpaqi_hasta: h?.replica ?? null, descarga_sat_hasta: h?.sat ?? null },
     });
   }
 
