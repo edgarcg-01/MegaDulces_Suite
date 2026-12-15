@@ -91,8 +91,10 @@ const FORMATO_CON_CODIGOS = 5;
  *
  *  - `live`     → lo contestó el ODS ahora mismo.
  *  - `respaldo` → salió del snapshot local; el precio puede haber cambiado.
+ *  - `equipo`   → `[PDV.AUT.1]` la caja de la Suite cobró desde su copia de precios, que es su fuente principal (decisión
+ *                 DI de Edgar, 2026-12-15): no es una caída, y su edad se declara aparte.
  */
-export type OrigenPrecio = 'live' | 'respaldo';
+export type OrigenPrecio = 'live' | 'respaldo' | 'equipo';
 
 /**
  * `[TDA.2]` Con qué se calculó el precio que se está mostrando (ADR-056).
@@ -243,6 +245,28 @@ const TIMEOUT_LIVE_MS = 2500;
 /** Un respaldo más viejo que esto se re-descarga solo al entrar (elección de Edgar, CV.24). */
 const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000;
 
+/** `[PDV.AUT.1]` Cada cuánto se refresca sola la copia de precios de la caja (decisión DA1 de Edgar, 2026-12-15). */
+export const REFRESCO_COPIA_CAJA_MS = 30 * 60 * 1000;
+/** `[PDV.AUT.1]` Pasado esto, la copia se perdió por lo menos un refresco y la caja lo dice: 30 min más 15 de holgura. */
+export const COPIA_CAJA_VIEJA_MS = 45 * 60 * 1000;
+
+/**
+ * `[PDV.AUT.1]` ¿Se puede cobrar desde la copia del equipo? Si es de esta sucursal, tiene productos y es del formato
+ * vigente (el 6 trae las tasas de IVA e IEPS). La EDAD no la invalida: sin red la caja sigue vendiendo con la última
+ * copia y la declara vieja (`COPIA_CAJA_VIEJA_MS`); bloquearla sería depender de la red en cada escaneo.
+ */
+export function copiaSirveParaCobrar(e: EstadoSnapshot | null, sucursal: string | null): boolean {
+  return !!e && !!sucursal && e.sucursal === sucursal && !e.formatoAnterior && e.total > 0;
+}
+
+/** `[PDV.AUT.1]` Las tasas de un renglón de la copia: `null` si es de un formato que no las trae (nunca un 0 inventado). */
+export function tasasDeItem(it: Pick<VerificadorSnapshotItem, 't'>): { iva_pct: number | null; ieps_pct: number | null } {
+  const t = it.t;
+  return Array.isArray(t) && t.length === 2 && t.every((x) => Number.isFinite(x))
+    ? { iva_pct: t[0], ieps_pct: t[1] }
+    : { iva_pct: null, ieps_pct: null };
+}
+
 /**
  * Verificador de precios de mostrador (`/tienda/verificador`).
  *
@@ -270,6 +294,11 @@ export class VerificadorService {
   /** Índice en memoria del snapshot cargado (clave interna y códigos de barras → producto). */
   private indice = new Map<string, SnapshotItem>();
   /** `[TDA.3]` código de barras → UNIDAD a la que pertenece. Ver `armarIndice`. */
+  /**
+   * `[PDV.AUT.1]` código → los productos DISTINTOS que lo tienen (clave o casilla). Con más de uno el código es ambiguo
+   * (`[TDA.9]`), igual que en la respuesta en vivo; antes la copia se quedaba con el primero y lo afirmaba.
+   */
+  private porCodigo = new Map<string, SnapshotItem[]>();
   private indiceUnidad = new Map<string, string>();
   private indiceDe: string | null = null;
   /** `[MOS.1]` Un renglón por producto (sin repetir por código), listo para buscar. */
@@ -356,6 +385,22 @@ export class VerificadorService {
     );
   }
 
+  /**
+   * `[PDV.AUT.1]` El precio desde la copia del equipo, SIN red: lo que usa la caja de la Suite para cobrar. `null` = no
+   * hay copia de esta sucursal con la que se pueda cobrar (ninguna, o de un formato sin tasas); entonces la caja pregunta
+   * a la central con `buscar`.
+   */
+  async buscarEnEquipo(codigo: string, sucursal: string | null): Promise<ResultadoBusqueda | null> {
+    const q = (codigo || '').trim();
+    if (!q || !sucursal) return null;
+    if (!(await this.cargarIndice(sucursal))) return null;
+    if (!copiaSirveParaCobrar(this.snapshot(), sucursal)) return null;
+    const r = await this.buscarEnRespaldo(q, sucursal, 'sin_red');
+    if (r.estado === 'sin_datos') return null;
+    const { motivoRespaldo: _sinCaida, ...resto } = r;
+    return { ...resto, origen: 'equipo' } as ResultadoBusqueda;
+  }
+
   /** Resuelve un código contra el snapshot local de esa sucursal. */
   private async buscarEnRespaldo(codigo: string, sucursal: string | null, motivoRespaldo: MotivoRespaldo): Promise<ResultadoBusqueda> {
     const suc = sucursal;
@@ -374,6 +419,9 @@ export class VerificadorService {
     // `[TDA.3]` La unidad del código escaneado, del segundo índice del snapshot. Se busca con las
     // mismas tres formas del código que el índice principal, o un pad distinto perdería la unidad
     // aunque el producto sí se haya encontrado.
+    // `[PDV.AUT.1]` / `[TDA.9]` El código en más de un producto: se declara con sus candidatos, como en vivo.
+    const varios = this.porCodigo.get(codigo) ?? this.porCodigo.get(codigo.replace(/^0+/, '')) ?? this.porCodigo.get(codigo.padStart(5, '0')) ?? [];
+    const codigoAmbiguo = varios.length > 1;
     const uEsc =
       this.indiceUnidad.get(codigo) ??
       this.indiceUnidad.get(codigo.replace(/^0+/, '')) ??
@@ -389,9 +437,8 @@ export class VerificadorService {
         codigo: item.c,
         nombre: item.n,
         unidades,
-        // El snapshot no lleva las tasas: el respaldo declara lo que tiene, no inventa un 0.
-        iva_pct: null,
-        ieps_pct: null,
+        // `[PDV.AUT.1]` Formato 6: las tasas de la copia. Un formato anterior no las trae y se declaran con null, no un 0.
+        ...tasasDeItem(item),
         // `[TDA.4]` Se expande con la inversa que vive junto a su compresora, en el contrato.
         mayoreo: (item.m || []).map(expandirTier),
         contenido: item.g ?? null,
@@ -409,6 +456,8 @@ export class VerificadorService {
       // `[ETQ-PROMO.2]` Formato 4. Un respaldo anterior no trae `pm`: ahí un código de promoción se ve como
       // siempre (por eso el formato anterior se DECLARA y se re-descarga en cuanto hay red).
       esPromocion: item.pm === 1,
+      codigoAmbiguo,
+      candidatos: codigoAmbiguo ? varios.map((x) => ({ codigo: x.c, nombre: x.n, precio_con_iva: x.u?.[0]?.p ?? null })) : [],
     };
   }
 
@@ -416,7 +465,7 @@ export class VerificadorService {
    * Deja el respaldo listo: lo lee de IndexedDB y lo re-descarga si falta o si ya pasó
    * su TTL de 12h. Devuelve el estado resultante (o `null` si no se pudo armar ninguno).
    */
-  asegurarSnapshot(sucursal: string): Observable<EstadoSnapshot | null> {
+  asegurarSnapshot(sucursal: string, ttlMs = SNAPSHOT_TTL_MS): Observable<EstadoSnapshot | null> {
     return from(this.offline.getSnapshotPrecios(sucursal)).pipe(
       switchMap((guardado) => {
         if (guardado?.datos) {
@@ -430,7 +479,7 @@ export class VerificadorService {
           };
           this.snapshot.set(estado);
           const edad = Date.now() - Date.parse(guardado.ultima_sincronizacion);
-          const vencido = !Number.isFinite(edad) || edad > SNAPSHOT_TTL_MS;
+          const vencido = !Number.isFinite(edad) || edad > ttlMs;
           // `[VAC.L11]` Un respaldo de formato anterior NO espera a las 12 h: en cuanto hay red se
           // re-descarga, porque le faltan campos que la pantalla ya sabe mostrar.
           if (!(vencido || estado.formatoAnterior) || !navigator.onLine) return of(estado);
@@ -532,7 +581,15 @@ export class VerificadorService {
   private armarIndice(sucursal: string, payload: SnapshotPayload): void {
     const m = new Map<string, SnapshotItem>();
     const u = new Map<string, string>();
+    const pc = new Map<string, SnapshotItem[]>();
+    const anotar = (k: string, it: SnapshotItem) => {
+      const l = pc.get(k);
+      if (!l) pc.set(k, [it]);
+      else if (!l.some((x) => x.c === it.c)) l.push(it);
+    };
     for (const it of payload.productos) {
+      if (it.c) { anotar(it.c, it); const corta = it.c.replace(/^0+/, ''); if (corta) anotar(corta, it); }
+      for (const b of it.b || []) if (b) anotar(b, it);
       if (it.c) {
         m.set(it.c, it);
         // La clave viaja con ceros a la izquierda (LPAD 5). El escáner y el teclado
@@ -554,6 +611,7 @@ export class VerificadorService {
     }
     this.indice = m;
     this.indiceUnidad = u;
+    this.porCodigo = pc;
     this.indiceDe = sucursal;
     this.codigosEnIndice = (payload.v ?? 1) >= FORMATO_CON_CODIGOS;
     // `[MOS.1]` Un renglón por PRODUCTO para buscar: el índice de arriba repite el mismo producto

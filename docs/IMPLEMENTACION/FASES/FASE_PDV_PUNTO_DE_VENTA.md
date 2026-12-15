@@ -302,12 +302,33 @@ reemplaza:
 
 | # | Dependencia | Dónde | La reemplaza |
 |---|---|---|---|
-| AUT.1 | El precio de cada escaneo sale del verificador, que pregunta a Kepler en vivo; sin respuesta usa un respaldo | `VerificadorService.buscar` | El catálogo y los precios guardados en la caja, que manda la central (el motor único, D8) |
+| AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en código (abajo): la caja cobra de su copia, con las tasas, y la central sólo la refresca |
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | El turno, el retiro y el corte de la propia caja, que ya están en su libro (`turno_abierto`, `retiro`, `turno_cerrado`) |
 | AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | Un dato de la Suite por caja, con dueño y vigencia (ley 5) |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
+
+**AUT.1, R1: cómo quedó** (2026-12-15; ficha mediana con el «sí» de Edgar y **DA1: la copia se refresca cada 30 min**).
+
+- **La caja cobra de su copia.** Cada escaneo, y el verificador de F6, se resuelven contra la copia de precios guardada
+  en el equipo, sin red. Sólo si no hay copia de esa sucursal con la que se pueda cobrar (ninguna, o de un formato
+  anterior) se le pregunta a la central, como antes. La edad no invalida la copia: sin red se sigue vendiendo y la
+  cabecera dice «Copia de precios hace N min»; pasados 45 min sin refrescarse dice «Precios de hace N: no se han
+  podido actualizar». «Turno y equipo» trae «Actualizar precios» para hacerlo al momento.
+- **La copia lleva las tasas** (formato 6): IVA e IEPS de cada producto, con la misma función que la respuesta en vivo
+  (`tasasDeFila`), así que con red y sin ella cobra lo mismo. Medido en prod antes de escribirla: ninguna ficha de las
+  sucursales revisadas trae la tasa vacía. **DA2**: si una copia no trae tasas, el producto no entra al ticket; nunca
+  más un 0 % inventado. Subir el formato hace que el verificador de tienda y el checador del vendedor vuelvan a bajar
+  su copia una vez.
+- **Un código en dos productos se declara** también desde la copia, con sus candidatos (`[TDA.9]`); antes la copia se
+  quedaba con el primero.
+- **Rótulos:** «Precios de Kepler» y «Kepler no contestó en vivo» ya no existen; lo que queda con «Kepler» en la caja
+  es el turno y el arqueo de AUT.2.
+- **Probado:** 10 pruebas de la copia (sin red no sale ninguna petición; las tasas, el 0 % medido contra el hueco, el
+  código ambiguo, el formato viejo, otra sucursal, el refresco de 30 min) y 3 de paridad de tasas en el servidor.
+  Mutaciones (quitar la ambigüedad, inventar el 0 %): rojo.
+- **Falta:** R2, que cada renglón del libro diga de qué copia salió su precio.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -1032,4 +1053,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-14 | `[PDV.CLI]` CLI.2, el cliente en el ticket impreso: la caja no imprimía tickets de venta; ya cobrado, `F9` imprime el ticket de práctica en el rollo de las reimpresiones de Kepler, con el cliente, su RFC, cómo pagó y el cambio, y la pantalla del cliente dice a nombre de quién va. 5 pruebas con valores a mano; las del ticket de Kepler siguen igual; mutación (el renglón quitado en el papel): rojo. Falta lo legal del ticket (§12 R1). |
 | 2026-12-15 | `[PDV.VAL]` El plan de valor de una caja propia (§0.1e, pedido de Edgar): nueve líneas ordenadas por dinero contra esfuerzo, cada una con el hecho medido que la justifica, lo ya hecho y lo que falta; orden recomendado efectivo → cliente y factura → promociones; DV1–DV3 esperan a Edgar. Sin código | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` **DV2 medida** (§0.1e): lo que se deja de cobrar a proveedores por promociones no se puede medir porque los pactos (MKTN001) no están en ninguna base; V4 no sube hasta que trade marketing capture los pactos en MKT.1 | Claude (pedido de Edgar) |
+| 2026-12-15 | `[PDV.AUT]` **AUT.1 R1** (§0.1f): la caja cobra de la copia de precios del equipo (formato 6, con IVA e IEPS), la refresca cada 30 min (DA1 de Edgar) y sin tasas no cobra (DA2). Corregido: el precio nunca se le pedía a Kepler; el defecto real era el 0 % de impuestos anotado desde la copia | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
