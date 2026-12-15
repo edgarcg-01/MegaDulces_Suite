@@ -25,7 +25,15 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, ReplaySubject, forkJoin, from, of, switchMap, catchError, map } from 'rxjs';
 import type { OfflinePedidoLine } from '../../../core/services/offline-database.service';
 import { VendorService, VendorCustomer, VendorOrder, FrequentProduct, type CatalogoAlAbrir } from '../vendor.service';
-import { type OrigenCatalogo, edadCatalogo, hayQueRefrescar } from '../catalogo-al-abrir';
+import {
+  type FallaCatalogo,
+  type OrigenCatalogo,
+  avisoFallaCatalogo,
+  edadCatalogo,
+  fallaCatalogoPorStatus,
+  hayQueRefrescar,
+} from '../catalogo-al-abrir';
+import { TelemetriaService } from '../../../core/telemetria/telemetria.service';
 import {
   ODS_HOT_TOLERANCIA_H,
   sinExistenciaAfirmada,
@@ -144,24 +152,42 @@ import {
 
     <!-- Estado de error: nunca dejar el cuerpo en blanco si la carga falló. -->
     @if (!loading() && !customer()) {
-      <div class="load-err">
-        <i class="pi pi-cloud"></i>
-        <p>No se pudo cargar el pedido de este cliente.</p>
-        <span class="le-sub">Puede ser un permiso o la conexión. Vuelve a intentar.</span>
-        <button class="le-retry" (click)="reload()"><i class="pi pi-refresh"></i> Reintentar</button>
-        <button class="le-back" (click)="back()">Volver</button>
-      </div>
+      @if (sinCopiaOffline()) {
+        <!-- [VTK.30] Sin señal y sin copia de este cliente: se dice la causa real, fija (antes era un
+             aviso de 6 s y quedaba «Puede ser un permiso o la conexión» con un Reintentar inútil). -->
+        <div class="load-err" role="alert">
+          <i class="pi pi-cloud" aria-hidden="true"></i>
+          <p>Este cliente no está guardado en tu teléfono.</p>
+          <span class="le-sub">Sin señal sólo se abren los clientes guardados. Al iniciar ruta con señal se guarda toda tu ruta; también se guarda un cliente al abrirlo con señal.</span>
+          <button class="le-retry" (click)="back()"><i class="pi pi-arrow-left" aria-hidden="true"></i> Volver a mi ruta</button>
+          <button class="le-back" (click)="reload()">Ya tengo señal: reintentar</button>
+        </div>
+      } @else {
+        <div class="load-err">
+          <i class="pi pi-cloud"></i>
+          <p>No se pudo cargar el pedido de este cliente.</p>
+          <span class="le-sub">Puede ser un permiso o la conexión. Vuelve a intentar.</span>
+          <button class="le-retry" (click)="reload()"><i class="pi pi-refresh"></i> Reintentar</button>
+          <button class="le-back" (click)="back()">Volver</button>
+        </div>
+      }
     }
 
     @if (!loading() && customer()) {
       <div class="scroll">
         <!-- Modo offline: el pedido se arma local y se sincroniza al reconectar -->
         @if (offlineMode()) {
-          <div class="offline-banner">
-            <i class="pi pi-cloud-upload"></i>
+          <div class="offline-banner" role="status">
+            <i class="pi pi-cloud-upload" aria-hidden="true"></i>
             <div class="ob-body">
-              <b>Sin conexión</b>
-              <span>El pedido se guarda y se envía solo al recuperar señal. El total puede ajustarse con promos al sincronizar. La existencia es la de la última lectura guardada; si tiene más de 6 h se muestra «Sin dato de existencia».</span>
+              @if (senalDeVuelta()) {
+                <!-- [VTK.32] Volvió la señal con el pedido armado sin ella: se dice, y al confirmar sale de inmediato. -->
+                <b>Ya hay señal</b>
+                <span>Este pedido se armó sin señal. Al confirmarlo se manda de inmediato, con sus indicaciones. El total puede ajustarse con promos al mandarse.</span>
+              } @else {
+                <b>Sin conexión</b>
+                <span>El pedido se guarda y se envía solo al recuperar señal. El total puede ajustarse con promos al sincronizar. La existencia es la de la última lectura guardada; si tiene más de 6 h se muestra «Sin dato de existencia».</span>
+              }
             </div>
           </div>
         }
@@ -286,6 +312,17 @@ import {
           @if (zonaAviso(); as za) {
             <p class="cat-age" [class.warn]="za.fallo" role="status"><i class="pi pi-building" aria-hidden="true"></i> {{ za.texto }}</p>
           }
+          <!-- [VTK.29] El catálogo no llegó: se dice por qué (con o sin búsqueda), en vez de parecer vacío. -->
+          @if (catalogoNoBajoAviso(); as cf) {
+            <div class="load-err cat-fail" role="alert">
+              <i class="pi pi-cloud" aria-hidden="true"></i>
+              <p>{{ cf.texto }}</p>
+              <span class="le-sub">{{ cf.detalle }}</span>
+              @if (cf.reintentable) {
+                <button class="le-retry" (click)="reload()"><i class="pi pi-refresh" aria-hidden="true"></i> Reintentar</button>
+              }
+            </div>
+          }
           <!-- Order pad: con búsqueda → resultados; sin búsqueda → Habituales + Catálogo -->
           @if (searchTerm().trim()) {
             <div class="list-head">
@@ -345,7 +382,7 @@ import {
                 }
               </div>
             }
-            @if (!habitualRows().length && !browseRows().length) {
+            @if (!catalogoNoBajo() && !habitualRows().length && !browseRows().length) {
               <div class="no-res">
                 <i class="pi pi-search"></i>
                 <p>Busca un producto para empezar el pedido.</p>
@@ -594,7 +631,8 @@ import {
                     <p class="ind-warn" role="note"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
                       <span><b>Eso cambia el producto.</b> Cada sabor es otro producto en Kepler: agrégalo por sabor desde el catálogo. Como texto, el ticket dirá un producto distinto del que se entrega.</span></p>
                   }
-                  @if (offlineMode() && indicaciones().trim()) { <p class="ind-err">Sin conexión: las indicaciones sólo se mandan con conexión.</p> }
+                  <!-- [VTK.32] Sin señal ya NO se pierden: se guardan con el pedido y se mandan con él. -->
+                  @if (offlineMode() && indicaciones().trim()) { <p class="ind-ok">Sin señal: se guardan con el pedido y se mandan con él cuando vuelva la señal.</p> }
                 </div>
                 @if (surteEn(); as se) {
                   <p class="se" role="note"><i class="pi pi-building" aria-hidden="true"></i> Se surte en
@@ -712,6 +750,9 @@ import {
       .load-err .le-sub { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.6rem; }
       .load-err .le-retry { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.6rem 1.3rem; border: none; border-radius: var(--r-md, 12px); background: var(--action); color: #fff; font-weight: 700; font-size: 0.9rem; }
       .load-err .le-back { border: none; background: none; color: var(--text-muted); font-weight: 600; font-size: 0.85rem; padding: 0.4rem; }
+      /* [VTK.29] El mismo estado de error, dentro del pedido: más compacto, el cliente sigue arriba. */
+      .load-err.cat-fail { padding: 1.5rem 1rem; }
+      .load-err .le-retry { min-height: 44px; }
       .edit-banner { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; padding: 0.6rem 0.75rem; border: 1px solid var(--action); border-radius: var(--r-md, 0.5rem); background: var(--ember-soft); color: var(--brand-900); font-size: 0.82rem; line-height: 1.3; }
       .edit-banner i { flex-shrink: 0; }
       .date-row { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.875rem; }
@@ -909,11 +950,18 @@ import {
       .cartbar .cb-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.55rem; border: none; background: none; color: #fff; text-align: left; padding: 0 0.2rem 0 0.4rem; }
       .cartbar .cb-count { width: 1.85rem; height: 1.85rem; flex-shrink: 0; border-radius: 999px; background: var(--action); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
       .cartbar .cb-info { flex: 1; min-width: 0; }
-      .cartbar .cb-info b { display: block; font-family: var(--font-mono); font-size: 1.05rem; font-variant-numeric: tabular-nums; line-height: 1.15; }
+      .cartbar .cb-info b { display: block; font-family: var(--font-mono); font-size: min(1.05rem, 5vw); font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap; }
       .cartbar .cb-info span { font-size: 0.67rem; color: var(--neutral-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
       .cartbar .cb-open > .pi-chevron-up { color: var(--neutral-400); font-size: 0.78rem; flex-shrink: 0; }
       .cartbar .cb-go { flex-shrink: 0; padding: 0 1.15rem; border: none; border-radius: var(--r-md, 12px); background: var(--action); color: #fff; font-weight: 700; font-size: 0.92rem; display: flex; align-items: center; gap: 0.45rem; transition: transform 0.07s var(--ease, ease); }
       .cartbar .cb-go:active { transform: scale(0.96); } .cartbar .cb-go:disabled { opacity: 0.7; }
+      /* [VTK.33] Celular angosto (320 px con la letra al 130 %, típico en OPPO): el total se encimaba sobre la flecha
+         y el botón. El monto NO se recorta con «…» (diría otra cifra): se quitan los adornos y el botón se angosta.
+         El ícono de «cargando» del botón se queda. */
+      @media (max-width: 24rem) {
+        .cartbar .cb-open > .pi-chevron-up, .cartbar .cb-go .pi-arrow-right { display: none; }
+        .cartbar .cb-go { padding: 0 0.8rem; }
+      }
 
       /* Sheet de pedido (bottom drawer) */
       .sheet-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50; animation: shfade 0.15s var(--ease, ease); }
@@ -967,6 +1015,8 @@ import {
       .ind-mic.on { border-color: var(--action); color: var(--action); }
       .ind-n { font-size: 0.72rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
       .ind-err { margin: 0; font-size: 0.76rem; color: var(--bad-fg); }
+      /* [VTK.32] Informa, no alarma: sin señal las indicaciones viajan con el pedido. */
+      .ind-ok { margin: 0; font-size: 0.76rem; color: var(--text-muted); }
       .ind-warn { margin: 0; display: flex; gap: 0.45rem; align-items: flex-start; font-size: 0.78rem; line-height: 1.4; padding: 0.55rem 0.65rem;
         border-radius: var(--r-md, 12px); background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
       .ind-warn i { margin-top: 0.1rem; }
@@ -1043,6 +1093,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly confirmSvc = inject(ConfirmationService);
   private readonly toast = inject(MessageService);
+  private readonly telemetria = inject(TelemetriaService);
   private readonly haptic = inject(HapticService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly doc = inject(DOCUMENT);
@@ -1123,6 +1174,10 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   /** La carga falló (ej. 403/red). Sin esto, un fallo dejaba el cuerpo en blanco
    *  (el template exige `customer()`), que el usuario percibe como "congelada". */
   readonly loadError = signal(false);
+  /** `[VTK.30]` Sin señal, este cliente no tiene copia en el teléfono (nunca se abrió con señal ni se precargó). */
+  readonly sinCopiaOffline = signal(false);
+  /** `[VTK.32]` El pedido se armó sin señal y la señal ya volvió: al confirmar se manda de inmediato. */
+  readonly senalDeVuelta = computed(() => this.offlineMode() && this.conn.online());
   readonly customer = signal<VendorCustomer | null>(null);
   readonly prices = signal<PriceRow[]>([]);
   /** `[VTK.11]` De dónde salió el catálogo que se ve y de cuándo es. */
@@ -1131,6 +1186,13 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   readonly catalogoRefrescando = signal(false);
   /** `[VTK.11]` La recarga de fondo falló: se sigue con la copia y se dice. */
   readonly catalogoFallo = signal(false);
+  /** `[VTK.29]` El catálogo no llegó al abrir (y no había copia): por qué. `null` = llegó. */
+  readonly catalogoNoBajo = signal<FallaCatalogo | null>(null);
+  /** `[VTK.29]` Lo que se le dice al vendedor en lugar de «Busca un producto…». */
+  readonly catalogoNoBajoAviso = computed(() => {
+    const f = this.catalogoNoBajo();
+    return f ? avisoFallaCatalogo(f) : null;
+  });
   /** `[MCP.3.12]` Existencias de las sucursales de la zona (null = aún no llega o no aplica). */
   readonly zona = signal<VendorZoneStockResponse | null>(null);
   /** `[MCP.3.12]` La consulta de la zona falló: se dice, no se pintan ceros. */
@@ -1938,6 +2000,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     // Ahora el único encadenado es catálogo ← (fuentes + cliente), y en el 2º cliente de la ruta
     // fuentes y listas ya están en memoria (VendorService.deSesion).
     this.loadError.set(false);
+    this.sinCopiaOffline.set(false);
     // El customer alimenta el catálogo sin re-pedirlo (antes se fetcheaba 2 veces).
     const cabecera$ = forkJoin({
       // warehouse NO es crítico: si falla, seguimos con almacén vacío (sin badges
@@ -1956,8 +2019,16 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
         // se renderiza el cliente y se avisa/reintenta.
         // [VTK.11] Con la copia que ya tiene el celular si sirve; la nueva se baja detrás.
         return this.api.catalogInstant(customer, warehouseId || undefined).pipe(
-          catchError(() =>
-            of<CatalogoAlAbrir>({ priceListId: '', prices: [], origen: 'servidor', at: Date.now() }),
+          // `[VTK.29]` El cliente se abre igual, pero el catálogo vacío lleva su porqué: antes salía
+          // en cero productos sin aviso, idéntico a un catálogo de verdad vacío.
+          catchError((e: { status?: number } | null) =>
+            of<CatalogoAlAbrir>({
+              priceListId: '',
+              prices: [],
+              origen: 'servidor',
+              at: Date.now(),
+              falla: fallaCatalogoPorStatus(e?.status),
+            }),
           ),
           map((catalog) => ({ sources, customer, warehouseId, catalog })),
         );
@@ -2000,6 +2071,15 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
           // copia guardada, se guarda sólo el cliente (reescribir ~10 MB iguales es trabajo de más).
           this.catalogo.set({ origen: catalog.origen, at: catalog.at });
           this.catalogoFallo.set(false);
+          const falla = catalog.falla ?? (catalog.prices.length === 0 ? 'vacio' : null);
+          this.catalogoNoBajo.set(falla);
+          if (falla) {
+            this.telemetria.reportar('error', 'catalogo_no_bajo', {
+              motivo: falla,
+              origen: catalog.origen,
+              con_sucursal: !!warehouseId,
+            });
+          }
           if (catalog.priceListId) {
             const guardar = catalog.origen === 'servidor'
               ? this.offlineApi.cacheContext(customerId, {
@@ -2133,17 +2213,15 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   /** Carga offline: del caché Dexie. Abre/crea el draft local del cliente. */
   private loadOffline(customerId: string): void {
     this.offlineMode.set(true);
+    this.sinCopiaOffline.set(false);
     this.offlineApi
       .getContext(customerId)
       .then(async (ctx) => {
         if (!ctx) {
+          // [VTK.30] El estado fijo de la pantalla lo dice (sinCopiaOffline); un aviso de 6 s se perdía.
           this.loading.set(false);
-          this.toast.add({
-            severity: 'warn',
-            summary: 'Sin datos offline',
-            detail: 'Este cliente no se cargó con conexión antes. Ábrelo una vez con señal.',
-            life: 6000,
-          });
+          this.sinCopiaOffline.set(true);
+          this.telemetria.reportar('event', 'cliente_sin_copia_offline', {});
           return;
         }
         this.customer.set(ctx.customer);
@@ -2688,7 +2766,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
         if (this.offlineMode()) {
           this.flushQty()
             .pipe(
-              switchMap(() => from(this.offlineApi.confirm(orderId, this.requestedDate))),
+              switchMap(() => from(this.offlineApi.confirm(orderId, this.requestedDate, this.indicaciones().trim()))),
               takeUntilDestroyed(this.destroyRef),
             )
             .subscribe({ next: () => this.onDoneOffline(), error: (err) => this.onError(err) });

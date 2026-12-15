@@ -1,5 +1,6 @@
 import Dexie, { Table } from 'dexie';
 import { Injectable } from '@angular/core';
+import { type PendientesAjenos, delUsuario, deOtrasPersonas } from './cola-del-usuario';
 
 // Interfaces basadas en tu modelo existente
 export interface TiendaOffline {
@@ -87,7 +88,9 @@ export interface CatalogoOffline {
   id: string;
   tipo: 'ubicaciones' | 'conceptos' | 'niveles' | 'scoring' | 'planograma' | 'stores' | 'daily-captures-today' | 'daily-assignment-today' | 'frecuentes'
     // `[VTK.17]` La copia de precios del checador, por sucursal (`verificador-precios:NN`).
-    | 'verificador-precios';
+    | 'verificador-precios'
+    // `[VTK.24]` La copia de «Mi ruta», por vendedor (`mi-ruta:<userId>`).
+    | 'mi-ruta';
   datos: any;
   version: string;
   ultima_sincronizacion: string;
@@ -163,8 +166,8 @@ export interface PendingCustomer {
 /**
  * v7: tickets de ruta capturados sin red (cierre de ruta: corte/carga/combustible).
  * Guardamos la FOTO (blob) + tipo; el OCR corre en el server, así que se DIFIERE
- * al sync: al reconectar → POST /route-tickets/procesar (OCR) → si la ruta matchea,
- * POST /route-tickets (guarda). Si el OCR no matchea la ruta, reintenta hasta el cap
+ * al sync: al reconectar → POST /commercial/route-tickets/procesar (OCR) → si la ruta matchea,
+ * POST /commercial/route-tickets (guarda). Si el OCR no matchea la ruta, reintenta hasta el cap
  * (queda como "muerto" para acción manual, igual que las visitas).
  */
 export interface RouteTicketPendiente {
@@ -174,6 +177,39 @@ export interface RouteTicketPendiente {
   ticketDate: string;       // fecha local fallback (YYYY-MM-DD) si el OCR no la detecta
   blob: Blob;               // foto comprimida del ticket
   mime: string;
+  sincronizado: boolean;
+  intentos_fallidos: number;
+  ultimo_intento: string;
+  createdAt: string;
+  /**
+   * `[VTK.19]` La respuesta del OCR ya leída (ruta reconocida). Si después falla el guardado, el
+   * reintento la reusa en vez de volver a subir la foto. Sin índice: no cambia el esquema de Dexie.
+   */
+  ocr?: unknown;
+}
+
+/**
+ * `[VTK.31]` v9: la llegada al cliente y el «no pidió nada» registrados SIN señal. Medido el 2026-11-23 en
+ * el emulador sin red: «No se pudo registrar la visita» y la visita se perdía. Se guardan aquí con su hora
+ * REAL y suben en orden (la llegada antes que su cierre) a los mismos endpoints, mandando esa hora
+ * (`visited_at` / `ended_at`): la API la usa y reconoce el reintento por la hora exacta. No es la tabla
+ * `visitas`: ésa es la captura de exhibición de Trade, con otro endpoint y otro conteo.
+ */
+export interface VisitaDeRutaPendiente {
+  id: string; // UUID v4 local
+  userId: string;
+  customerId: string;
+  tipo: 'llegada' | 'cierre';
+  /** Hora real de la llegada (ISO). En un cierre, la de la llegada que cierra, si se guardó aquí. */
+  visitedAt?: string;
+  /** Hora real del cierre (ISO). Sólo en `cierre`. */
+  endedAt?: string;
+  latitude?: number;
+  longitude?: number;
+  noSaleReason?: string;
+  notes?: string;
+  hadOrder?: boolean;
+  hadTicket?: boolean;
   sincronizado: boolean;
   intentos_fallidos: number;
   ultimo_intento: string;
@@ -230,6 +266,11 @@ export interface PedidoPendiente {
   requestedDeliveryDate: string;
   lines: OfflinePedidoLine[];
   status: 'building' | 'ready';
+  /**
+   * `[VTK.32]` Indicaciones para el surtidor capturadas sin señal. Viajan en el mismo `place` que con señal.
+   * Sin índice: no cambia el esquema de Dexie (no hace falta versión nueva).
+   */
+  notes?: string;
   serverOrderId?: string; // order.id real tras createDraft (guard de idempotencia)
   serverCode?: string; // folio real tras sync
   sincronizado: boolean;
@@ -252,6 +293,7 @@ export class OfflineDatabaseService extends Dexie {
   vendorCatalogCache!: Table<VendorCatalogCache, string>;
   vendorCustomerCache!: Table<VendorCustomerCache, string>;
   pedidosPendientes!: Table<PedidoPendiente, string>;
+  visitasDeRuta!: Table<VisitaDeRutaPendiente, string>;
 
   constructor() {
     super('TradeMarketingOfflineDB');
@@ -350,6 +392,24 @@ export class OfflineDatabaseService extends Dexie {
       pedidosPendientes: 'id, userId, customerId, sincronizado, status, intentos_fallidos',
     });
 
+    // [VTK.31] v9: visitas de ruta (llegada / no pidió nada) registradas sin señal. Sólo AGREGA una tabla:
+    // las de v8 se repiten tal cual (Dexie pide el esquema completo por versión) y no hay upgrade().
+    this.version(9).stores({
+      tiendas: 'id, nombre, zona, ultima_sincronizacion',
+      visitas: 'id, tiendaId, userId, sincronizado, fecha, intentos_fallidos',
+      catalogos: 'id, tipo, version, ultima_sincronizacion',
+      syncLogs: 'id, tipo, entidad_id, estado, fecha',
+      photos: 'id, visitaId, createdAt',
+      tiendasPendientes: 'id, nombre, sincronizado, intentos_fallidos',
+      routePings: 'id, userId, sincronizado, capturedAt, intentos_fallidos',
+      clientesPendientes: 'id, userId, sincronizado, intentos_fallidos',
+      routeTicketsPendientes: 'id, userId, sincronizado, ticketType, intentos_fallidos',
+      vendorCatalogCache: 'id, cachedAt',
+      vendorCustomerCache: 'id, cachedAt',
+      pedidosPendientes: 'id, userId, customerId, sincronizado, status, intentos_fallidos',
+      visitasDeRuta: 'id, userId, customerId, sincronizado, intentos_fallidos',
+    });
+
     // Hooks para auditoría
     this.visitas.hook('creating', (primKey, obj, trans) => {
       console.log(`[OfflineDB] Creando visita: ${obj.id}`);
@@ -444,6 +504,39 @@ export class OfflineDatabaseService extends Dexie {
     return await this.tiendas.get(id);
   }
 
+  // --- [VTK.31] Visitas de ruta registradas sin señal (llegada / no pidió nada) ---
+  async guardarVisitaDeRuta(
+    v: Omit<VisitaDeRutaPendiente, 'id' | 'sincronizado' | 'intentos_fallidos' | 'ultimo_intento' | 'createdAt'>,
+  ): Promise<VisitaDeRutaPendiente> {
+    const now = new Date().toISOString();
+    const fila: VisitaDeRutaPendiente = { ...v, id: crypto.randomUUID(), sincronizado: false, intentos_fallidos: 0, ultimo_intento: now, createdAt: now };
+    await this.visitasDeRuta.add(fila);
+    return fila;
+  }
+
+  /** Las que faltan por subir, en el orden en que se registraron (la llegada antes que su cierre). */
+  async getVisitasDeRutaPendientes(): Promise<VisitaDeRutaPendiente[]> {
+    const todas = await this.visitasDeRuta.toArray();
+    return todas.filter((v) => !v.sincronizado).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /** La llegada sin subir de esta persona a este cliente (para que su cierre cierre ÉSA). */
+  async llegadaPendiente(userId: string, customerId: string): Promise<VisitaDeRutaPendiente | undefined> {
+    const todas = await this.getVisitasDeRutaPendientes();
+    return todas.filter((v) => v.userId === userId && v.customerId === customerId && v.tipo === 'llegada').pop();
+  }
+
+  async marcarVisitaDeRutaSincronizada(id: string): Promise<void> {
+    await this.visitasDeRuta.update(id, { sincronizado: true, ultimo_intento: new Date().toISOString() });
+  }
+
+  async incrementarIntentoVisitaDeRuta(id: string, error: string): Promise<void> {
+    const v = await this.visitasDeRuta.get(id);
+    if (!v) return;
+    await this.visitasDeRuta.update(id, { intentos_fallidos: (v.intentos_fallidos || 0) + 1, ultimo_intento: new Date().toISOString() });
+    await this.addSyncLog({ tipo: 'visita', entidad_id: id, estado: 'error', mensaje: `visita-de-ruta: ${error}`, fecha: new Date().toISOString() });
+  }
+
   // --- Route tickets pendientes (cierre de ruta offline) ---
   async guardarRouteTicketPendiente(
     t: Omit<RouteTicketPendiente, 'id' | 'sincronizado' | 'intentos_fallidos' | 'ultimo_intento' | 'createdAt'>,
@@ -467,8 +560,33 @@ export class OfflineDatabaseService extends Dexie {
     return todos.filter((t) => t.sincronizado === false);
   }
 
-  async contarRouteTicketsPendientes(): Promise<number> {
-    return (await this.getRouteTicketsPendientes()).length;
+  /** `[VTK.23]` Los de esa persona: en un teléfono compartido no se cuentan los tickets de otra. */
+  async contarRouteTicketsPendientes(userId: string | null | undefined): Promise<number> {
+    return delUsuario(await this.getRouteTicketsPendientes(), userId).length;
+  }
+
+  /**
+   * `[VTK.26]` Lo que el teléfono guarda sin subir de OTRA(S) persona(s): visitas, pedidos confirmados,
+   * tickets de ruta y clientes nuevos (vivos o al tope de intentos: sólo su dueña los puede subir).
+   */
+  async getPendientesDeOtros(userId: string | null | undefined): Promise<PendientesAjenos> {
+    const [visitas, pedidos, tickets, clientes] = await Promise.all([
+      this.visitas.toArray(),
+      this.pedidosPendientes.toArray(),
+      this.routeTicketsPendientes.toArray(),
+      this.clientesPendientes.toArray(),
+    ]);
+    const v = deOtrasPersonas(visitas.filter((x) => x.sincronizado === false), userId);
+    const p = deOtrasPersonas(pedidos.filter((x) => !x.sincronizado && x.status === 'ready'), userId);
+    const t = deOtrasPersonas(tickets.filter((x) => x.sincronizado === false), userId);
+    const c = deOtrasPersonas(clientes.filter((x) => x.sincronizado === false), userId);
+    const personas = new Set([...v, ...p, ...t, ...c].map((x) => x.userId)).size;
+    return { pedidos: p.length, tickets: t.length, visitas: v.length, clientes: c.length, personas };
+  }
+
+  /** `[VTK.19]` Guarda la lectura del OCR para que un reintento del guardado no la repita. */
+  async guardarOcrRouteTicket(id: string, ocr: unknown): Promise<void> {
+    await this.routeTicketsPendientes.update(id, { ocr });
   }
 
   async marcarRouteTicketSincronizado(id: string): Promise<void> {
@@ -653,6 +771,31 @@ export class OfflineDatabaseService extends Dexie {
     return todas.sort((a, b) => String(b.ultima_sincronizacion).localeCompare(String(a.ultima_sincronizacion)))[0];
   }
 
+  // --- `[VTK.24]` Copia de «Mi ruta» (una por vendedor) ---
+  // La llave lleva el `userId`: en un teléfono compartido cada quien lee SÓLO la suya. Misma tabla que la
+  // copia de precios (`catalogos`, llave `id`): un valor nuevo de `tipo` no cambia el esquema de Dexie.
+
+  private static copiaMiRutaId(userId: string): string {
+    return `mi-ruta:${userId}`;
+  }
+
+  /** Guarda (reemplaza) la copia de «Mi ruta» de esa persona. `ultima_sincronizacion` = cuándo se leyó. */
+  async guardarCopiaMiRuta(userId: string, datos: unknown): Promise<void> {
+    const ahora = new Date().toISOString();
+    await this.catalogos.put({
+      id: OfflineDatabaseService.copiaMiRutaId(userId),
+      tipo: 'mi-ruta',
+      datos,
+      version: ahora,
+      ultima_sincronizacion: ahora,
+    });
+  }
+
+  /** La copia de «Mi ruta» de esa persona, o `undefined` si nunca se guardó. */
+  async getCopiaMiRuta(userId: string): Promise<CatalogoOffline | undefined> {
+    return await this.catalogos.get(OfflineDatabaseService.copiaMiRutaId(userId));
+  }
+
   // --- Sync Logs ---
   async addSyncLog(log: Omit<SyncLog, 'id'>): Promise<void> {
     await this.syncLogs.add({
@@ -680,7 +823,8 @@ export class OfflineDatabaseService extends Dexie {
 
   // --- Utilidades ---
   /**
-   * Estadísticas para la UI:
+   * Estadísticas para la UI (`[VTK.23]` sólo de `userId`: en un teléfono compartido no se
+   * cuentan las de otra persona; sin sesión, todo en cero):
    *   - `visitasPendientes` = ACTIVAS (intentos < MAX_RETRY_ATTEMPTS=5). Estas
    *     sí se reintentan en cada ciclo de sync.
    *   - `visitasMuertas` = visitas que llegaron al cap de reintentos y NO se
@@ -688,7 +832,7 @@ export class OfflineDatabaseService extends Dexie {
    *     "5 visitas pendientes" eternamente sin que el usuario supiera que
    *     ninguna era recuperable. Ahora separadas para acción manual.
    */
-  async getEstadisticasOffline(): Promise<{
+  async getEstadisticasOffline(userId: string | null | undefined): Promise<{
     visitasPendientes: number;
     visitasMuertas: number;
     pedidosPendientes: number;
@@ -699,10 +843,10 @@ export class OfflineDatabaseService extends Dexie {
   }> {
     const MAX_RETRIES = 5;
     const [todas, tiendas, catalogos, pedidos] = await Promise.all([
-      this.getVisitasPendientes(),
+      this.getVisitasPendientes().then((f) => delUsuario(f, userId)),
       this.getTiendas(),
       this.getCatalogos(),
-      this.pedidosPendientes.toArray(),
+      this.pedidosPendientes.toArray().then((f) => delUsuario(f, userId)),
     ]);
 
     const activas = todas.filter((v) => (v.intentos_fallidos || 0) < MAX_RETRIES).length;
@@ -988,8 +1132,9 @@ export class OfflineDatabaseService extends Dexie {
   }
 
   /** Marca el draft local como confirmado (entra a la cola de sync). */
-  async setPedidoReady(id: string, requestedDeliveryDate: string): Promise<void> {
-    await this.pedidosPendientes.update(id, { status: 'ready', requestedDeliveryDate });
+  async setPedidoReady(id: string, requestedDeliveryDate: string, notes?: string): Promise<void> {
+    // [VTK.32] Las indicaciones se guardan con el pedido (vacío = sin indicaciones, como con señal).
+    await this.pedidosPendientes.update(id, { status: 'ready', requestedDeliveryDate, notes: notes?.trim() || undefined });
   }
 
   /** Borra un draft local (cancelado por el vendedor). */
@@ -1050,10 +1195,10 @@ export class OfflineDatabaseService extends Dexie {
    * lo que estaba invisible (5 fallos, dinero/visita real) vuelve a intentarse.
    * Devuelve cuántos revivió.
    */
-  async revivirTodosMuertos(maxRetries = 5): Promise<number> {
+  async revivirTodosMuertos(maxRetries: number, userId: string | null | undefined): Promise<number> {
     const [visitas, pedidos] = await Promise.all([
-      this.visitas.toArray(),
-      this.pedidosPendientes.toArray(),
+      this.visitas.toArray().then((f) => delUsuario(f, userId)),
+      this.pedidosPendientes.toArray().then((f) => delUsuario(f, userId)),
     ]);
     const visitasMuertas = visitas.filter(
       (v) => v.sincronizado === false && (v.intentos_fallidos || 0) >= maxRetries,

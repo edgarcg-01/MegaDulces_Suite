@@ -15,6 +15,7 @@ import { isPlatformAdminRole } from '@megadulces/platform-core';
 import { vendorTodayRouteExistsSql, vendorTodayRouteIdsSql } from '../shared/vendor-cartera.sql';
 import { syncErpCarteraForToday, syncErpCarteraForRoutes, isErpGovernedRoute } from '../shared/vendor-cartera-erp';
 import { haversineM } from './visit-protocol.engine';
+import { diaMxSql, horaDelTelefono } from './hora-del-telefono';
 import { ResolvedRouteScope, resolveRouteScope } from './route-scope';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,6 +112,8 @@ export interface CheckInDto {
   notes?: string;
   latitude?: number;
   longitude?: number;
+  /** `[VTK.31]` Hora real de la llegada si el teléfono la guardó sin señal (ISO). Sin ella, `now()`. */
+  visited_at?: string;
 }
 
 export interface SetLocationDto {
@@ -142,6 +145,10 @@ export interface FinishVisitDto {
   notes?: string;
   latitude?: number;
   longitude?: number;
+  /** `[VTK.31]` Hora real del cierre si el teléfono lo guardó sin señal (ISO). Sin ella, `now()`. */
+  ended_at?: string;
+  /** `[VTK.31]` Hora real de la llegada que cierra (la que el teléfono subió antes), para cerrar ÉSA. */
+  visited_at?: string;
 }
 
 /** Alta rápida de cliente desde la app del vendedor (campo). */
@@ -1116,6 +1123,8 @@ export class CommercialVendorRoutesService {
   /** V.4 — Registra un check-in de visita del vendedor logueado a un cliente. */
   async checkIn(dto: CheckInDto) {
     if (!UUID_REGEX.test(dto.customer_id)) throw new BadRequestException('customer_id inválido');
+    // [VTK.31] La hora real si el teléfono la guardó sin señal; sin ella, now() como siempre.
+    const hora = horaDelTelefono(dto.visited_at, new Date(), 'visited_at');
     return this.tk.run(async (trx) => {
       const me = this.tenantCtx.get()?.userId;
       if (!me) throw new BadRequestException('Usuario no identificado');
@@ -1125,14 +1134,25 @@ export class CommercialVendorRoutesService {
         .first();
       if (!customer) throw new NotFoundException(`Customer ${dto.customer_id} no encontrado`);
 
+      // [VTK.31] Reintento de una llegada guardada sin señal: la MISMA hora exacta es la misma visita.
+      const yaSubida = hora
+        ? await trx('commercial.vendor_visits')
+            .where({ user_id: me, customer_id: dto.customer_id, visited_at: hora.toISOString() })
+            .first()
+        : undefined;
+
       // [MCP.3.7] Abrir al cliente REGISTRA la llegada. Abrirlo otra vez con la visita de hoy
       // todavía abierta NO crea otra: es la misma llegada (antes, cada toque era una visita más).
-      const open = await trx('commercial.vendor_visits')
-        .where({ user_id: me, customer_id: dto.customer_id })
-        .whereNull('ended_at')
-        .whereRaw(`(visited_at AT TIME ZONE 'America/Mexico_City')::date = (now() AT TIME ZONE 'America/Mexico_City')::date`)
-        .orderBy('visited_at', 'desc')
-        .first();
+      // [VTK.31] «Hoy» es el día de la llegada real, no el de la subida.
+      const dia = diaMxSql('visited_at', hora);
+      const open =
+        yaSubida ??
+        (await trx('commercial.vendor_visits')
+          .where({ user_id: me, customer_id: dto.customer_id })
+          .whereNull('ended_at')
+          .whereRaw(dia.sql, dia.bindings)
+          .orderBy('visited_at', 'desc')
+          .first());
       // Si la llegada abierta no tenía GPS y ahora sí lo hay, se completa (nunca se pisa uno que ya tenía).
       const row = open
         ? open.latitude == null && dto.latitude != null && dto.longitude != null
@@ -1147,6 +1167,7 @@ export class CommercialVendorRoutesService {
                 notes: dto.notes?.trim() || null,
                 latitude: dto.latitude ?? null,
                 longitude: dto.longitude ?? null,
+                ...(hora ? { visited_at: hora.toISOString() } : {}),
               })
               .returning('*')
           )[0];
@@ -1185,6 +1206,13 @@ export class CommercialVendorRoutesService {
     if (reason && !NO_SALE_REASONS.includes(reason)) {
       throw new BadRequestException('no_sale_reason inválido');
     }
+    // [VTK.31] Horas reales si el teléfono guardó la visita sin señal; sin ellas, now() como siempre.
+    const ahora = new Date();
+    const cierre = horaDelTelefono(dto.ended_at, ahora, 'ended_at');
+    const llegada = horaDelTelefono(dto.visited_at, ahora, 'visited_at');
+    if (cierre && llegada && llegada.getTime() > cierre.getTime()) {
+      throw new BadRequestException('visited_at es posterior a ended_at');
+    }
     return this.tk.run(async (trx) => {
       const me = this.tenantCtx.get()?.userId;
       if (!me) throw new BadRequestException('Usuario no identificado');
@@ -1194,17 +1222,32 @@ export class CommercialVendorRoutesService {
         .first();
       if (!customer) throw new NotFoundException(`Customer ${dto.customer_id} no encontrado`);
 
-      // Visita abierta de hoy (TZ MX) para reusar; si no hay, se crea.
-      const open = await trx('commercial.vendor_visits')
-        .where({ user_id: me, customer_id: dto.customer_id })
-        .whereNull('ended_at')
-        .whereRaw(`(visited_at AT TIME ZONE 'America/Mexico_City')::date = (now() AT TIME ZONE 'America/Mexico_City')::date`)
-        .orderBy('visited_at', 'desc')
-        .first();
+      // [VTK.31] Reintento de un cierre guardado sin señal: la MISMA hora de cierre es el mismo cierre.
+      if (cierre) {
+        const yaCerrada = await trx('commercial.vendor_visits')
+          .where({ user_id: me, customer_id: dto.customer_id, ended_at: cierre.toISOString() })
+          .first();
+        if (yaCerrada) return { ...yaCerrada, location: null, reused: true };
+      }
+
+      // Visita abierta de hoy (TZ MX) para reusar; si no hay, se crea. [VTK.31] Si el teléfono dice qué
+      // llegada cierra, ésa; si no, la abierta del día REAL del cierre (no el de la subida).
+      const dia = diaMxSql('visited_at', cierre);
+      const open = llegada
+        ? await trx('commercial.vendor_visits')
+            .where({ user_id: me, customer_id: dto.customer_id, visited_at: llegada.toISOString() })
+            .whereNull('ended_at')
+            .first()
+        : await trx('commercial.vendor_visits')
+            .where({ user_id: me, customer_id: dto.customer_id })
+            .whereNull('ended_at')
+            .whereRaw(dia.sql, dia.bindings)
+            .orderBy('visited_at', 'desc')
+            .first();
 
       let location: Awaited<ReturnType<typeof this.locate>> | null = null;
       const patch = {
-        ended_at: trx.fn.now(),
+        ended_at: cierre ? cierre.toISOString() : trx.fn.now(),
         had_order: hadOrder,
         had_ticket: hadTicket,
         no_sale_reason: reason,
@@ -1222,6 +1265,8 @@ export class CommercialVendorRoutesService {
             customer_id: dto.customer_id,
             latitude: dto.latitude ?? null,
             longitude: dto.longitude ?? null,
+            // [VTK.31] Sin llegada subida, la visita nace a la hora real (la de la llegada, si no la del cierre).
+            ...(llegada ?? cierre ? { visited_at: (llegada ?? cierre)!.toISOString() } : {}),
             ...patch,
           })
           .returning('*');

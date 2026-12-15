@@ -801,6 +801,16 @@ input[type="search"]:focus-visible {
   /* La señal de foco va en el MISMO bloque que apaga el contorno: el borde, en gris (check:estilos §4). */
   border-color: var(--text-muted) !important;
 }
+/*
+ * [VTK.33] Los BUSCADORES caben en celulares angostos (pedido de David, 2026-11-26: «no se ajusta al navegador»
+ * en OPPO). Un <input> dentro de una fila flex no se encoge por debajo de su ancho natural (~20 letras): la
+ * fila de «Tomar pedido» (lupa + campo + dictar + cámara) medía 368 px fijos, y como html/body cortan lo que
+ * sobra (overflow-x: hidden), en pantallas de 360 px o menos —o de 393 px con la letra al 130 %— la cámara
+ * quedaba fuera. Con min-width: 0 el campo cede el espacio y los botones quedan siempre a la vista.
+ */
+input[type="search"] {
+  min-width: 0;
+}
 .search:focus-within,
 .search-wrap input[type="search"]:focus,
 input[type="search"].search:focus {

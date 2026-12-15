@@ -7,6 +7,7 @@ import {
 } from './offline-database.service';
 import { OfflineSyncService } from './offline-sync.service';
 import { AuthService } from './auth.service';
+import { delUsuario } from './cola-del-usuario';
 import { OrderLine, PriceRow } from '../../modules/portal/portal.service';
 
 /**
@@ -83,8 +84,9 @@ export class OfflineOrderService {
   }
 
   /** Confirma el pedido offline → cola de sync. Intenta sincronizar si hay red. */
-  async confirm(id: string, requestedDeliveryDate: string): Promise<void> {
-    await this.db.setPedidoReady(id, requestedDeliveryDate);
+  async confirm(id: string, requestedDeliveryDate: string, notes?: string): Promise<void> {
+    // [VTK.32] Con sus indicaciones: antes sin señal se perdían («sólo se mandan con conexión»).
+    await this.db.setPedidoReady(id, requestedDeliveryDate, notes);
     if (typeof navigator !== 'undefined' && navigator.onLine) {
       setTimeout(() => void this.sync.sincronizarTodo().catch(() => {}), 500);
     }
@@ -102,7 +104,8 @@ export class OfflineOrderService {
 
   /** Resumen de los pedidos confirmados offline sin sincronizar (cola + muertos). */
   async pendingSummaries(): Promise<PendingOrderSummary[]> {
-    const pedidos = await this.db.getPedidosListos();
+    // [VTK.23] Sólo los de quien tiene la sesión: en un teléfono compartido no se ven los de otra persona.
+    const pedidos = delUsuario(await this.db.getPedidosListos(), this.userId);
     return pedidos
       .map((p) => {
         let total = 0;

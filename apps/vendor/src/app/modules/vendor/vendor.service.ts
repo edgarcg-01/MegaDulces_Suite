@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, map, of, switchMap, forkJoin, from, catchError, shareReplay, throwError } from 'rxjs';
+import { Observable, map, of, switchMap, forkJoin, from, catchError, shareReplay, throwError, firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   PortalService,
@@ -12,7 +12,8 @@ import { AuthService } from '../../core/services/auth.service';
 import type { MotivoElegido, OrderLineRemovalRequest, OrderModifyChange } from '@megadulces/contracts';
 import { OfflineDatabaseService } from '../../core/services/offline-database.service';
 import { VENDOR_CLIENT_BUILD } from '../../core/client-build';
-import { type OrigenCatalogo, sirveCopia } from './catalogo-al-abrir';
+import { type FallaCatalogo, type OrigenCatalogo, sirveCopia } from './catalogo-al-abrir';
+import { agruparPorLista, listaDeCliente, paginasDeCartera, type ResultadoPrecarga } from './precarga-de-ruta';
 
 /** `[VTK.11]` El catálogo con el que se abre un cliente, y de dónde salió. */
 export interface CatalogoAlAbrir {
@@ -21,6 +22,8 @@ export interface CatalogoAlAbrir {
   origen: OrigenCatalogo;
   /** Epoch ms en que se bajó del servidor. */
   at: number;
+  /** `[VTK.29]` Si no llegó, por qué. Un catálogo vacío nunca se presenta como si lo estuviera de verdad. */
+  falla?: FallaCatalogo;
 }
 
 /** Subconjunto de `AddressJsonb` (platform-core) que la app muestra. */
@@ -348,12 +351,13 @@ export class VendorService {
    * 'others' = todo el catálogo menos esa cartera, sin scope = todo el catálogo.
    */
   listCustomers(
-    opts: { search?: string; pageSize?: number; scope?: 'mine' | 'others' } = {},
+    opts: { search?: string; pageSize?: number; scope?: 'mine' | 'others'; page?: number } = {},
   ): Observable<{
     data: VendorCustomer[];
     total: number;
   }> {
     let p = new HttpParams().set('pageSize', String(opts.pageSize ?? 50));
+    if (opts.page && opts.page > 1) p = p.set('page', String(opts.page));
     if (opts.search) p = p.set('search', opts.search);
     if (opts.scope === 'mine') p = p.set('mine', 'true');
     if (opts.scope === 'others') p = p.set('exclude_mine', 'true');
@@ -471,10 +475,65 @@ export class VendorService {
     customer: VendorCustomer,
     priceLists: Array<{ id: string; is_default?: boolean }>,
   ): { id: string } | undefined {
-    return (
-      (customer.default_price_list_id && priceLists.find((p) => p.id === customer.default_price_list_id)) ||
-      priceLists.find((p) => p.is_default)
-    );
+    // `[VTK.30]` La regla vive en `precarga-de-ruta.ts`: la precarga y la toma de pedido eligen la misma lista.
+    return listaDeCliente(customer, priceLists);
+  }
+
+  /**
+   * `[VTK.30]` Guarda en el teléfono TODA la ruta de hoy para abrir cualquier cliente sin señal: las fichas
+   * (una petición por cada 200) y el catálogo de cada lista de precios (una vez por lista). Conserva los
+   * habituales de quien ya estaba guardado. Lanza si no se pudo leer la cartera; lo demás se cuenta.
+   */
+  async precargarRuta(): Promise<ResultadoPrecarga> {
+    const POR_PAGINA = 200;
+    const [sources, listas] = await Promise.all([
+      firstValueFrom(this.myStockSources().pipe(catchError(() => of({ sucursal: null, camioneta: null })))),
+      firstValueFrom(this.listasDePrecio()),
+    ]);
+    const wh = sources.sucursal?.id || '';
+    const primera = await firstValueFrom(this.listCustomers({ scope: 'mine', pageSize: POR_PAGINA, page: 1 }));
+    const clientes = [...(primera.data ?? [])];
+    const paginas = paginasDeCartera(primera.total, POR_PAGINA);
+    for (let p = 2; p <= paginas; p++) {
+      const r = await firstValueFrom(this.listCustomers({ scope: 'mine', pageSize: POR_PAGINA, page: p }));
+      clientes.push(...(r.data ?? []));
+    }
+    const { porLista, sinLista } = agruparPorLista(clientes, listas);
+    let guardados = 0;
+    let productos = 0;
+    let listasFallidas = 0;
+    for (const [, grupo] of porLista) {
+      try {
+        const cat = await firstValueFrom(this.catalogForCustomer(grupo[0], wh || undefined));
+        if (!cat.priceListId || !cat.prices.length) {
+          listasFallidas++;
+          continue;
+        }
+        const habituales = async (id: string) => (await this.offlineDb.vendorCustomerCache.get(id).catch(() => undefined))?.frequent ?? [];
+        await this.offlineDb.cacheVendorContext(grupo[0].id, {
+          customer: grupo[0],
+          priceListId: cat.priceListId,
+          warehouseId: wh,
+          prices: cat.prices,
+          frequent: await habituales(grupo[0].id),
+        });
+        for (const c of grupo.slice(1)) {
+          await this.offlineDb.cacheVendorCustomer(c.id, { customer: c, priceListId: cat.priceListId, frequent: await habituales(c.id) });
+        }
+        guardados += grupo.length;
+        productos += cat.prices.length;
+      } catch {
+        listasFallidas++;
+      }
+    }
+    return {
+      clientes: clientes.length,
+      guardados,
+      sinLista: sinLista.length,
+      listasFallidas,
+      productos,
+      incompleta: clientes.length < primera.total,
+    };
   }
 
   /**
@@ -488,7 +547,7 @@ export class VendorService {
     return this.listasDePrecio().pipe(
       switchMap((priceLists) => {
         const list = this.listaDelCliente(customer, priceLists);
-        if (!list) return of<CatalogoAlAbrir>({ priceListId: '', prices: [], origen: 'servidor', at: Date.now() });
+        if (!list) return of<CatalogoAlAbrir>({ priceListId: '', prices: [], origen: 'servidor', at: Date.now(), falla: 'sin_lista' });
         const mem = this.catalogosEnMemoria.get(`${list.id}|${wh}`);
         if (mem && sirveCopia({ warehouseId: wh, at: mem.at }, wh, Date.now())) {
           return of<CatalogoAlAbrir>({ priceListId: list.id, prices: mem.prices, origen: 'memoria', at: mem.at });
@@ -778,9 +837,18 @@ export class VendorService {
 
   // ─── Home "Mi ruta": feed unificado + autoventa ───
 
-  /** Feed del home "Mi ruta": cartera anotada (cobertura + actividad + pendientes) de un fetch. */
+  /**
+   * Feed del home "Mi ruta": cartera anotada (cobertura + actividad + pendientes) de un fetch.
+   *
+   * `[VTK.24]` Salta el service worker (`ngsw-bypass`, como parámetro y no como encabezado: un
+   * encabezado propio obligaría a un preflight de CORS en la app instalada). Su caché `vendor-freshness`
+   * servía la respuesta guardada sin decir de cuándo era; sin señal, Mi ruta usa la copia de Dexie, que
+   * sí lo dice (`mi-ruta-copia.ts`). El servidor ignora el parámetro.
+   */
   home(): Observable<HomeCustomer[]> {
-    return this.http.get<HomeCustomer[]>(`${this.base}/vendor-routes/home`);
+    return this.http.get<HomeCustomer[]>(`${this.base}/vendor-routes/home`, {
+      params: { 'ngsw-bypass': 'true' },
+    });
   }
 
   // ─── [VR.SUP.1] Ruta del día escogida por el supervisor ───

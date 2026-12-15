@@ -14,6 +14,16 @@ export class ConnectivityService {
   readonly online = this._online.asReadonly();
   readonly offline = computed(() => !this._online());
 
+  /**
+   * `[VTK.32]` Cuándo terminó el último ciclo de la cola sin señal (epoch ms; 0 = ninguno). Lo marca
+   * `OfflineSyncService`; las pantallas lo leen para ponerse al corriente sin inyectar ese servicio.
+   */
+  private readonly _ultimaSubida = signal<number>(0);
+  readonly ultimaSubida = this._ultimaSubida.asReadonly();
+  marcarSubida(): void {
+    this._ultimaSubida.set(Date.now());
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('online', () => this._online.set(true));

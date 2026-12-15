@@ -125,6 +125,14 @@ interface DiagProbe {
         </div>
       }
 
+      <!-- [VTK.26] Lo que otra persona dejó sin subir en este teléfono: sólo ella lo puede subir. -->
+      @if (pendientesAjenos(); as aviso) {
+        <div class="ajenos-banner" role="status">
+          <i class="pi pi-users" aria-hidden="true"></i>
+          <span>{{ aviso }}</span>
+        </div>
+      }
+
       <!-- Panel de configuración (modo oscuro + cerrar sesión) -->
       @if (settingsOpen()) {
         <div class="settings-backdrop" (click)="settingsOpen.set(false)"></div>
@@ -377,7 +385,10 @@ interface DiagProbe {
       .vendor-bottom-nav .nav-mas i { font-size: 1.4rem; }
       .vendor-bottom-nav .nav-mas.active { color: var(--brand-700); font-weight: 600; }
       .vendor-bottom-nav .nav-mas:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-      .mas-panel { top: auto; bottom: calc(env(safe-area-inset-bottom) + 4.6rem); }
+      /* [VTK.33] .settings-panel.mas-panel y no .mas-panel solo: .settings-panel va más abajo con la misma
+         especificidad y le volvía a fijar top, así que con top y bottom fijos el menú de 3 opciones se estiraba
+         del encabezado a la barra (medido en el emulador, cualquier ancho). */
+      .settings-panel.mas-panel { top: auto; bottom: calc(env(safe-area-inset-bottom) + 4.6rem); }
       .mas-panel a.set-row { text-decoration: none; min-height: var(--tap-min); }
       .vendor-bottom-nav a.active {
         color: var(--brand-700);
@@ -455,6 +466,16 @@ interface DiagProbe {
       }
       .dead-banner button:disabled { opacity: 0.6; }
 
+      /* [VTK.26] Pendientes de otra persona en este teléfono: atención, no error (nada está mal para quien está en sesión). */
+      .ajenos-banner {
+        display: flex; align-items: center; gap: 0.55rem;
+        padding: 0.55rem max(0.9rem, env(safe-area-inset-left)) 0.55rem max(0.9rem, env(safe-area-inset-right));
+        background: var(--warn-soft-bg); color: var(--warn-soft-fg);
+        border-bottom: 1px solid var(--warn-border); font-size: 0.8rem; line-height: 1.3;
+      }
+      .ajenos-banner > .pi { font-size: 1rem; flex-shrink: 0; }
+      .ajenos-banner span { flex: 1; min-width: 0; }
+
       /* Guía de ubicación en segundo plano */
       .bg-help .bg-intro { font-size: 0.85rem; color: var(--text-main); margin: 0 0 0.7rem; line-height: 1.4; }
       .bg-steps { margin: 0 0 0.9rem; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.5rem; }
@@ -521,6 +542,8 @@ export class VendorShellComponent {
   /** Transacciones muertas (visitas+pedidos al tope de reintentos) — dinero/visita real invisible. */
   readonly deadCount = signal(0);
   readonly retryingDead = signal(false);
+  /** [VTK.26] Aviso de lo que otra persona dejó sin subir en este teléfono; null = no hay. */
+  readonly pendientesAjenos = signal<string | null>(null);
 
   constructor() {
     // Tracking de jornada: arranca al entrar al modo vendedor.
@@ -563,6 +586,7 @@ export class VendorShellComponent {
   private refreshPendingBadge(): void {
     void this.offlineApi.count().then((n) => this.pendingOrders.set(n)).catch(() => void 0);
     void this.sync.getDeadCount().then((n) => this.deadCount.set(n)).catch(() => void 0);
+    void this.sync.avisoDePendientesAjenos().then((t) => this.pendientesAjenos.set(t)).catch(() => void 0);
     // Una consulta chica (sin ODS). Sin señal falla en silencio y el globito se queda como estaba.
     if (typeof navigator === 'undefined' || navigator.onLine) {
       this.presaleStatus.unseen().pipe(takeUntilDestroyed(this.destroyRef))
