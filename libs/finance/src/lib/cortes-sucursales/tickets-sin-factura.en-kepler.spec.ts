@@ -6,7 +6,7 @@ import {
 } from './tickets-sin-factura.pasada';
 
 /**
- * `[CSU.47]` C1 — **La baja en Kepler se ve en la Suite** (anexo TF §8g). La bitácora sigue diciendo `escrito`; lo que
+ * `[CSU.47]` C1 — **La baja en Kepler se ve en la Suite** (anexo TF §8j). La bitácora sigue diciendo `escrito`; lo que
  * dice Kepler de la `UD1201` se lee aparte y decide si cuenta. El caso real: la 01 del 11-dic, caja 3, el ticket
  * `UD1003-0027658` convertido a `UD1201-0004139`, que Contabilidad dio de baja el 13-dic porque la global `UD601-0000225`
  * ya lo cubría (medido en prod: la factura en `C`, el ticket saldado por la global).

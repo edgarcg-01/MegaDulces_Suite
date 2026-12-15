@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
@@ -28,6 +29,7 @@ import type {
   HallazgoEstadoCliente,
   ResultadoCambioFicha,
   ResumenDeCartera,
+  VistaDelMaestro,
 } from '@megadulces/contracts';
 import { warehouseName } from '@megadulces/contracts';
 import { LogisticaService, Route } from '../../logistica/logistica.service';
@@ -39,6 +41,8 @@ import { Customer360PanelComponent } from '../../../shared/components/customer-3
 import { CountUpDirective } from '../../../shared/directives/count-up.directive';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { CUSTOMERS_TABS } from '../customers-tabs';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
 
 /**
  * `[ALC.7.14]` + **D26 (a)** — una fila de esta pantalla es una **clave del maestro**, no una ficha
@@ -91,6 +95,7 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
   standalone: true,
   imports: [
     CommonModule,
+    RouterLink,
     FormsModule,
     ReactiveFormsModule,
     ButtonModule,
@@ -133,7 +138,9 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
         </div>
         <div class="cu-head-actions">
           <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()" pTooltip="Refrescar"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
-          <button pButton size="small" severity="contrast" (click)="openCreate()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Nuevo cliente</span></button>
+          @if (puedeGestionar()) {
+            <button pButton size="small" severity="contrast" (click)="openCreate()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Nuevo cliente</span></button>
+          }
         </div>
       </header>
     
@@ -235,22 +242,40 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
               <!-- Spacer -->
               <div class="cu-toolbar-spacer"></div>
     
-              <!-- [ALC.7.13] El filtro es el del LIBRO: todo el maestro, o sólo lo dado de baja. -->
-              <div class="cu-segment" role="group" aria-label="Filtro de estado">
-                <button
-                  type="button"
-                  class="cu-seg-btn"
-                  [class.active]="!soloBajas()"
-                  (click)="setSoloBajas(false)"
-                >Todos</button>
-                <button
-                  type="button"
-                  class="cu-seg-btn"
-                  [class.active]="soloBajas()"
-                  (click)="setSoloBajas(true)"
-                >Dados de baja</button>
+              <!--
+                [AUD-UI.12] Cada vista es un trabajo, no un adorno: sin ellas, las claves que no
+                cuadran sólo se encontraban recorriendo 128 páginas de 25. El conteo va en el botón
+                para que se vea cuánto hay detrás ANTES de entrar.
+              -->
+              <div class="cu-segment" role="group" aria-label="Qué claves se muestran">
+                @for (v of vistas; track v.valor) {
+                  <button
+                    type="button"
+                    class="cu-seg-btn"
+                    [class.active]="vista() === v.valor"
+                    [attr.aria-pressed]="vista() === v.valor"
+                    (click)="setVista(v.valor)"
+                  >{{ v.etiqueta }}
+                    @if (conteos(); as c) {
+                      <span class="cu-seg-n comm-num">{{ c[v.valor] | number }}</span>
+                    }
+                  </button>
+                }
               </div>
             </div>
+
+            <!--
+              [AUD-UI.12] El filtro mira nombre y RFC, que es lo que el maestro sabe decir de una
+              clave. La divergencia completa (teléfono, dirección, correo, CP) vive en su bandeja, y
+              es MÁS: decirlo acá evita leer 243 como si fueran todas.
+            -->
+            @if (vista() === 'no_coinciden') {
+              <p class="cu-aclara">
+                Esto mira el nombre y el RFC.
+                <a routerLink="/comercial/fichas-que-no-coinciden">Ver todas las diferencias</a>,
+                incluidas teléfono, dirección, correo y código postal.
+              </p>
+            }
           </article>
         </div>
     
@@ -284,9 +309,10 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                 </tr>
               </ng-template>
               <ng-template #body let-c>
-                <tr (click)="openCustomer(c)" (keydown.enter)="openCustomer(c)" (keydown.space)="$event.preventDefault(); openCustomer(c)"
-                  tabindex="0" role="button"
-                  [attr.aria-label]="'Ver 360° de ' + c.name" class="comm-row-clickable">
+                <tr (click)="abrir360(c)" (keydown.enter)="abrir360(c)" (keydown.space)="abrir360(c, $event)"
+                  [attr.tabindex]="puedeVer360() ? 0 : null" [attr.role]="puedeVer360() ? 'button' : null"
+                  [attr.aria-label]="puedeVer360() ? 'Ver 360° de ' + c.name : null"
+                  [class.comm-row-clickable]="puedeVer360()">
                   <td class="dt-id" data-label="Código" role="cell"><code class="comm-code">{{ c.code }}</code></td>
                   <td data-label="Cliente" role="cell">
                     <div class="comm-cell-strong">{{ c.name }}</div>
@@ -366,19 +392,28 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
                     }
                   </td>
                   <td class="comm-actions dt-actions" data-label="Acciones" role="cell" (click)="$event.stopPropagation()">
-                    <button pButton size="small" severity="secondary" [text]="true" [disabled]="!c.id" (click)="openEdit(c)" [pTooltip]="c.id ? 'Editar' : 'Esta clave sólo vive en Kepler: no hay ficha que editar'"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
-                    @if (c.id && c.active !== false) {
-                      @if (c.portal_username) {
-                        <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="resetPortalAccess(c)" [pTooltip]="'Resetear contraseña de ' + c.portal_username"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
-                      } @else {
-                        <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="createPortalAccess(c)" pTooltip="Crear acceso Portal B2B"><span class="p-button-icon p-button-icon-left pi pi-key" aria-hidden="true"></span></button>
+                    @if (puedeGestionar()) {
+                      <button pButton size="small" severity="secondary" [text]="true" [disabled]="!c.id" (click)="openEdit(c)" [pTooltip]="c.id ? 'Editar' : 'Esta clave sólo vive en Kepler: no hay ficha que editar'"><span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span></button>
+                      @if (c.id && c.active !== false) {
+                        @if (c.portal_username) {
+                          <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="resetPortalAccess(c)" [pTooltip]="'Resetear contraseña de ' + c.portal_username"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span></button>
+                        } @else {
+                          <button pButton size="small" severity="secondary" [text]="true" [disabled]="creatingAccessId() === c.id" (click)="createPortalAccess(c)" pTooltip="Crear acceso Portal B2B"><span class="p-button-icon p-button-icon-left pi pi-key" aria-hidden="true"></span></button>
+                        }
                       }
                     }
-                    <button pButton size="small" severity="secondary" [text]="true" (click)="pedirCorregir(c)" pTooltip="Corregir ficha"><span class="p-button-icon pi pi-id-card"></span></button>
-                    @if (c.estadoLibro === 'activo') {
-                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirBaja(c)" pTooltip="Dar de baja"><span class="p-button-icon p-button-icon-left pi pi-ban" aria-hidden="true"></span></button>
-                    } @else {
-                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirReactivacion(c)" pTooltip="Reactivar"><span class="p-button-icon p-button-icon-left pi pi-undo" aria-hidden="true"></span></button>
+                    @if (puedeCorregir()) {
+                      <button pButton size="small" severity="secondary" [text]="true" (click)="pedirCorregir(c)" pTooltip="Corregir ficha"><span class="p-button-icon pi pi-id-card"></span></button>
+                    }
+                    @if (puedeDarDeBaja()) {
+                      @if (c.estadoLibro === 'activo') {
+                        <button pButton size="small" severity="secondary" [text]="true" (click)="pedirBaja(c)" pTooltip="Dar de baja"><span class="p-button-icon p-button-icon-left pi pi-ban" aria-hidden="true"></span></button>
+                      } @else {
+                        <button pButton size="small" severity="secondary" [text]="true" (click)="pedirReactivacion(c)" pTooltip="Reactivar"><span class="p-button-icon p-button-icon-left pi pi-undo" aria-hidden="true"></span></button>
+                      }
+                    }
+                    @if (!puedeAlgunaAccion()) {
+                      <span class="comm-muted is-small">Sólo lectura</span>
                     }
                   </td>
                 </tr>
@@ -773,6 +808,20 @@ function aFila(m: FichaClienteMaestro): FilaMaestro {
       white-space: nowrap;
     }
     .cu-seg-btn:hover { color: var(--c-text-1); }
+    /* [AUD-UI.12] El conteo es terciario: acompaña a la etiqueta, no compite con ella. */
+    .cu-seg-n {
+      margin-left: .375rem;
+      color: var(--c-text-3);
+      font-weight: var(--fw-regular);
+      font-variant-numeric: tabular-nums;
+    }
+    .cu-seg-btn.active .cu-seg-n { color: inherit; opacity: .75; }
+    .cu-aclara {
+      margin: .5rem 0 0;
+      font-size: var(--fs-xs);
+      color: var(--c-text-2);
+    }
+    .cu-aclara a { color: var(--action); text-decoration: underline; }
     .cu-seg-btn.active {
       background: var(--c-surface-1);
       color: var(--c-text-1);
@@ -900,10 +949,37 @@ export class ComercialCustomersComponent {
   readonly customerTabs = CUSTOMERS_TABS;
   private readonly api = inject(ComercialService);
   private readonly logistica = inject(LogisticaService);
+  private readonly perms = inject(PermissionsService);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
+
+  /**
+   * `[AUD-UI.11]` — Una llave por ACTO, con el nombre del acto y no el de la llave.
+   *
+   * El controlador protege sus actos con cuatro llaves distintas y la pantalla pintaba
+   * los siete botones sin consultar ninguna. Medido en prod el 2026-12-12 (tres vías,
+   * sin `superadmin`): **82** personas entran aquí; de ellas **28** no pueden usar
+   * **ninguno** de los cinco botones de fila —en una página de 25 son 125 botones que
+   * devuelven 403— y **76** no pueden dar de baja ni corregir. Esconder lo que no se
+   * puede ejercer es la ley 2 de interfaz; deshabilitarlo sin decir por qué es peor.
+   *
+   * ⛔ Esto NO reemplaza al permiso del servidor: es lo que evita prometer el acto.
+   */
+  readonly puedeGestionar = this.perms.has$(Permission.COMMERCIAL_CUSTOMERS_GESTIONAR);
+  readonly puedeDarDeBaja = this.perms.has$(Permission.COMMERCIAL_CUSTOMERS_BAJA);
+  readonly puedeCorregir = this.perms.has$(Permission.COMMERCIAL_CUSTOMERS_CORREGIR);
+  /**
+   * La FILA entera es clicable y lleva al 360°, que vive tras su propia llave: medido el
+   * 2026-12-12, **66 de las 82** que entran aquí no la tienen y el guard las rebota. Sin
+   * esto la fila es un botón que no lleva a ningún lado para cuatro de cada cinco.
+   */
+  readonly puedeVer360 = this.perms.has$(Permission.COMMERCIAL_CUSTOMERS360_VER);
+  /** ¿Hay AL MENOS un acto de escritura a su alcance? Decide si la columna de acciones dice algo. */
+  readonly puedeAlgunaAccion = computed(
+    () => this.puedeGestionar() || this.puedeDarDeBaja() || this.puedeCorregir(),
+  );
 
   readonly page = signal(1);
   readonly pageSize = signal(25);
@@ -917,7 +993,7 @@ export class ComercialCustomersComponent {
       page: this.page(),
       pageSize: this.pageSize(),
       q: this.searchTerm() || undefined,
-      soloBajas: this.soloBajas(),
+      vista: this.vista(),
     }),
     stream: ({ params }) => this.api.buscarEnMaestro(params),
   });
@@ -927,7 +1003,21 @@ export class ComercialCustomersComponent {
   readonly total = computed(() => this.listRes.value()?.total ?? 0);
   /** `true` = la lista está cortada. Se dice, no se esconde. */
   readonly hayMas = computed(() => this.listRes.value()?.hay_mas === true);
-  readonly soloBajas = signal(false);
+
+  // ── [AUD-UI.12] Las cuatro vistas del maestro ────────────────────────────────────────
+  /** Las etiquetas dicen qué contiene cada vista, no cómo se llama el predicado. */
+  readonly vistas: ReadonlyArray<{ valor: VistaDelMaestro; etiqueta: string }> = [
+    { valor: 'todas', etiqueta: 'Todas' },
+    { valor: 'no_coinciden', etiqueta: 'No coinciden' },
+    { valor: 'sin_ficha', etiqueta: 'Sin ficha' },
+    { valor: 'bajas', etiqueta: 'Dadas de baja' },
+  ];
+  readonly vista = signal<VistaDelMaestro>('todas');
+  /**
+   * Los conteos los cuenta el SERVIDOR sobre el universo entero, no la página. `null` mientras no
+   * contestó: un conteo en cero que en realidad no se midió sería dibujar un cero (ley 12).
+   */
+  readonly conteos = computed(() => this.listRes.value()?.conteos ?? null);
   readonly loading = computed(() => this.listRes.isLoading());
 
   // Side-peek: drill-down 360° (contenido en Customer360PanelComponent)
@@ -1067,9 +1157,11 @@ export class ComercialCustomersComponent {
     this.page.set(1);
   }
 
-  setSoloBajas(solo: boolean): void {
-    if (this.soloBajas() === solo) return;
-    this.soloBajas.set(solo);
+  setVista(v: VistaDelMaestro): void {
+    if (this.vista() === v) return;
+    this.vista.set(v);
+    // Volver a la 1: quedarse en la página 7 de una vista que tiene 3 muestra una lista vacía que
+    // parece «no hay nada» cuando sí lo hay.
     this.page.set(1);
   }
 
@@ -1119,6 +1211,18 @@ export class ComercialCustomersComponent {
   });
 
   /** Abre el side-peek con el 360° del cliente (clic en fila). */
+  /**
+   * `[AUD-UI.11]` — La fila lleva al 360°, que vive tras su propia llave. Sin este
+   * guardia la fila es un botón que rebota a **66 de las 82** personas que entran aquí.
+   * El `preventDefault` sólo se llama cuando de verdad se va a abrir: la barra
+   * espaciadora tiene que seguir desplazando la página para quien no tiene la llave.
+   */
+  abrir360(c: Customer, ev?: Event): void {
+    if (!this.puedeVer360()) return;
+    ev?.preventDefault();
+    this.openCustomer(c);
+  }
+
   openCustomer(c: Customer): void {
     this.peekRow.set(c);
     this.peekOpen.set(true);

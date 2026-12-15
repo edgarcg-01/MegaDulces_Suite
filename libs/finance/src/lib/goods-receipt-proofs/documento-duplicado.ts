@@ -35,12 +35,19 @@
  * ──────────────────────────────────────────────────────────────────────────────────────────
  */
 import { parecidoNombre, rfcBienFormado, rfcComparable, UMBRAL_NOMBRE } from './receipt-match';
+import { diferenciasUuid, extraerUuid, UUID_MAX_DIFERENCIAS } from './expediente-verdict';
 
 /** Un papel del proveedor con todo lo que se sabe de él. Cualquier campo puede faltar. */
 export interface PapelProveedor {
   sha256?: string | null;
   /** Folio del proveedor leído del papel (remisión/factura). */
   folio?: string | null;
+  /**
+   * `[RE.42.3]` Folio fiscal (UUID del timbre) leído del papel. Es la ÚNICA llave que identifica una
+   * factura sin ambigüedad: la asigna el SAT y no se repite en todo el país. Cuando los dos papeles
+   * lo traen, decide él solo y ni el folio ni el emisor ni el importe opinan.
+   */
+  uuid?: string | null;
   /** RFC del EMISOR leído del papel. */
   rfc?: string | null;
   /** Nombre del emisor leído del papel. */
@@ -55,6 +62,9 @@ export interface PapelProveedor {
 export type NivelDuplicado = 'bloquea' | 'avisa' | 'distinto';
 export type MotivoDuplicado =
   | 'misma_hoja'               // mismo hash: es el mismo archivo
+  | 'mismo_cfdi'               // `[RE.42.3]` mismo folio fiscal: es LA MISMA factura, sin duda
+  | 'otro_cfdi'                // `[RE.42.3]` folios fiscales distintos: son facturas distintas, punto
+  | 'folio_no_identifica'      // `[RE.42.3]` el folio leído ya se repitió con importes distintos: no es folio
   | 'mismo_emisor_mismo_folio' // emisor probado + mismo folio + importe compatible
   | 'mismo_folio_otro_importe' // emisor probado + mismo folio, pero el total leído difiere
   | 'emisor_sin_confirmar'     // mismo folio, y no hay con qué probar quién lo emitió
@@ -76,6 +86,12 @@ export interface OpcionesDuplicado {
   rfcPropio?: string | null;
   /** Diferencia de importe por debajo de la cual dos totales son el mismo. */
   tolerancia?: number;
+  /**
+   * `[RE.42.3]` El folio leído YA se repitió, con este mismo emisor, en papeles de importes distintos
+   * (lo cuenta `folioQuemado()` sobre los candidatos). Entonces no es el folio de la factura: es un
+   * número del membrete que el lector agarra siempre. Degrada el bloqueo a aviso — nunca al revés.
+   */
+  folioQuemado?: boolean;
 }
 
 /** Largo mínimo del núcleo del folio. Por debajo, "12" o "7" chocan entre cualquiera. */
@@ -90,9 +106,51 @@ export const FOLIO_MINIMO = 3;
  * cambias uno, cambia el otro (hay un test que fija los casos).
  */
 export function folioNucleo(s?: string | null): string | null {
-  if (!s) return null;
+  if (!s || esFecha(s)) return null;
   const n = String(s).replace(/\D/g, '').replace(/^0+/, '');
   return n.length >= FOLIO_MINIMO ? n : null;
+}
+
+/** Meses como los imprime una factura mexicana, para reconocer una fecha disfrazada de folio. */
+const MESES = 'ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC';
+const FECHAS = [
+  /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/,                       // 04-12-26, 4/12/2026
+  /^\d{2,4}[-/.]\d{1,2}[-/.]\d{1,2}$/,                       // 2026-12-04
+  new RegExp(`^\\d{1,2}[-/. ](${MESES})[A-Z]*[-/. ]\\d{2,4}$`, 'i'), // 27-NOV-26
+];
+
+/**
+ * `[RE.42.3]` ¿Lo que el lector llamó «folio» es en realidad una FECHA? Medido en prod el 2026-12-14:
+ * el proveedor `CIS-030827-AF` tiene dos papeles guardados con folio `04-12-26` y otros dos con
+ * `27-NOV-26`, cada par con importes distintos. Una fecha no identifica una factura: identifica un día,
+ * y todas las de ese día chocan entre sí. Se descarta como folio en vez de bloquear con ella.
+ */
+export function esFecha(s?: string | null): boolean {
+  const t = (s || '').trim();
+  return t !== '' && FECHAS.some((re) => re.test(t));
+}
+
+/**
+ * `[RE.42.3]` ¿El folio está QUEMADO? Lo está cuando los papeles que lo comparten traen al menos
+ * {@link IMPORTES_PARA_QUEMAR} importes distintos: un folio real identifica UNA factura, así que si el
+ * mismo número cubre tres montos diferentes, el lector no está leyendo el folio.
+ *
+ * Medido en prod el 2026-12-14 sobre los 3,115 papeles capturados: 6 números cubren facturas de importes
+ * distintos, y el peor —`002777` de GRUPO INDUSTRIAL SWEETS (`GIS020419575`)— cubre **11 papeles con 11
+ * importes distintos**, de $3,450 a $136,857.60. Es un número del membrete del proveedor, no un folio:
+ * con la regla anterior frenaba once capturas legítimas, y la del 14-dic fue la que lo destapó.
+ */
+export const IMPORTES_PARA_QUEMAR = 3;
+
+export function folioQuemado(totales: Array<number | null | undefined>, tolerancia = 1): boolean {
+  const vistos: number[] = [];
+  for (const t of totales) {
+    const n = t != null && Number.isFinite(Number(t)) ? Number(t) : null;
+    if (n == null) continue;
+    if (!vistos.some((v) => Math.abs(v - n) <= Math.max(tolerancia, 0))) vistos.push(n);
+    if (vistos.length >= IMPORTES_PARA_QUEMAR) return true;
+  }
+  return false;
 }
 
 /** ¿Es nuestro RFC? Con tolerancia de UN carácter: el OCR ya leyó `…AG5` por `…AQ5`. */
@@ -151,6 +209,9 @@ export function mismoEmisor(
  * | emisor          | importe            | veredicto                            |
  * |-----------------|--------------------|--------------------------------------|
  * | (mismo hash)    | —                  | bloquea · misma_hoja                 |
+ * | (mismo UUID)    | —                  | bloquea · mismo_cfdi                 |
+ * | (UUID distinto) | —                  | distinto · otro_cfdi                 |
+ * | (folio quemado) | —                  | avisa · folio_no_identifica          |
  * | probado igual   | igual o sin leer   | bloquea · mismo_emisor_mismo_folio   |
  * | probado igual   | distinto           | avisa · mismo_folio_otro_importe     |
  * | sin saber (o sólo nombre) | igual o sin leer | avisa · emisor_sin_confirmar |
@@ -164,11 +225,34 @@ export function veredictoDuplicado(
   if (sha && sha === (existente.sha256 || '').trim()) {
     return { nivel: 'bloquea', motivo: 'misma_hoja', emisor: null };
   }
+  /**
+   * `[RE.42.3]` **El folio fiscal manda sobre todo lo demás.** Lo asigna el SAT al timbrar y no se
+   * repite en el país: si los dos papeles lo traen y difieren, son dos facturas distintas aunque
+   * compartan folio impreso, emisor e importe — y eso es exactamente lo que frenaba de más. Se
+   * compara con la tolerancia de OCR ya medida en `[RE.95]` (hasta {@link UUID_MAX_DIFERENCIAS}
+   * caracteres): dos UUID reales distintos difieren en ~32 de 36, así que la tolerancia no los
+   * confunde. Un UUID de relleno —el que el modelo inventa cuando no lo lee— no cuenta: `extraerUuid`
+   * lo descarta, y entonces se decide como antes.
+   */
+  const ua = extraerUuid(nuevo.uuid);
+  const ub = extraerUuid(existente.uuid);
+  if (ua && ub) {
+    return ua === ub || diferenciasUuid(ua, ub) <= UUID_MAX_DIFERENCIAS
+      ? { nivel: 'bloquea', motivo: 'mismo_cfdi', emisor: null }
+      : { nivel: 'distinto', motivo: 'otro_cfdi', emisor: null };
+  }
   const fa = folioNucleo(nuevo.folio);
   if (!fa || fa !== folioNucleo(existente.folio)) return { nivel: 'distinto', motivo: 'otro_folio', emisor: null };
 
   const { igual, fuente } = mismoEmisor(nuevo, existente, opts.rfcPropio);
   if (igual === false) return { nivel: 'distinto', motivo: 'otro_emisor', emisor: fuente };
+
+  /**
+   * `[RE.42.3]` El folio ya se delató (mismo número, importes distintos): no identifica nada. Sin UUID
+   * que lo arbitre no se puede afirmar que sea la misma factura, y la doctrina de arriba manda avisar,
+   * no bloquear. El revisor humano sigue siendo la compuerta.
+   */
+  if (opts.folioQuemado) return { nivel: 'avisa', motivo: 'folio_no_identifica', emisor: fuente };
 
   const tol = Math.max(opts.tolerancia ?? 1, 0);
   const ta = nuevo.total != null && Number.isFinite(Number(nuevo.total)) ? Number(nuevo.total) : null;
@@ -209,6 +293,7 @@ export function veredictoDuplicado(
  */
 export const SQL_CANDIDATOS_DUPLICADO = `WITH c AS MATERIALIZED (
   SELECT p.sucursal, p.folio, p.proveedor_nombre, p.ocr_proveedor,
+         p.ocr_raw->>'uuid' AS p_uuid,
          p.ocr_folio AS p_folio, p.ocr_rfc AS p_rfc, p.ocr_monto::float8 AS p_total,
          e->>'sha256' AS f_sha, e->>'role' AS f_role, e->>'ocr_folio' AS f_folio,
          e->>'ocr_rfc' AS f_rfc, e->>'ocr_total' AS f_total
@@ -230,6 +315,8 @@ SELECT c.*, g.proveedor_code, (g.folio IS NOT NULL) AS vigente
 /** Una fila de `SQL_CANDIDATOS_DUPLICADO`. */
 export interface FilaCandidataDup {
   sucursal: string; folio: string; proveedor_nombre: string | null; ocr_proveedor: string | null;
+  /** `[RE.42.3]` Folio fiscal que leyó el OCR de ESE papel (`ocr_raw->>'uuid'`). */
+  p_uuid: string | null;
   p_folio: string | null; p_rfc: string | null; p_total: number | null;
   f_sha: string | null; f_role: string | null; f_folio: string | null; f_rfc: string | null; f_total: string | null;
   proveedor_code: string | null; vigente: boolean;
@@ -242,7 +329,12 @@ export interface FilaCandidataDup {
  */
 export function papelesDeFila(r: FilaCandidataDup): PapelProveedor[] {
   const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-  const base = { nombre: r.ocr_proveedor, proveedorCode: r.proveedor_code, proveedorNombre: r.proveedor_nombre };
+  // `[RE.42.3]` El folio fiscal se guarda por PAPEL (`ocr_raw`), no por hoja: medido el 2026-12-14, de
+  // 3,233 hojas guardadas ninguna trae `ocr_uuid`. Las dos vistas del papel comparten el suyo.
+  const base = {
+    nombre: r.ocr_proveedor, proveedorCode: r.proveedor_code, proveedorNombre: r.proveedor_nombre,
+    uuid: r.p_uuid,
+  };
   const out: PapelProveedor[] = [];
   if (r.f_sha || r.f_folio) {
     out.push({
@@ -270,12 +362,20 @@ const pesos = (n: number) => n.toLocaleString('es-MX', { style: 'currency', curr
 export function mensajeDuplicado(h: {
   motivo: MotivoDuplicado; sucursal: string; folio: string; proveedor?: string | null;
   folioPapel?: string | null; monto?: number | null; montoNuevo?: number | null;
+  /** `[RE.42.3]` El folio fiscal que probó que es la misma factura. */
+  folioFiscal?: string | null;
 }): string {
   const donde = `la entrada ${h.sucursal}/${h.folio}${h.proveedor ? ` (${h.proveedor})` : ''}`;
   const folio = h.folioPapel ? `El folio ${h.folioPapel}` : 'Ese folio';
   switch (h.motivo) {
     case 'misma_hoja':
       return `Este PDF ya está subido en ${donde}. No se vuelve a guardar.`;
+    case 'mismo_cfdi':
+      return `Esta factura ya está subida en ${donde}: es el mismo folio fiscal${h.folioFiscal ? ` (${h.folioFiscal})` : ''}.`
+        + ' No se vuelve a guardar.';
+    case 'folio_no_identifica':
+      return `${folio} también aparece en ${donde}, pero ese número ya se repitió en facturas de importes`
+        + ' distintos de este proveedor, así que no identifica a ninguna. Revisa que no sea la misma antes de enviar.';
     case 'mismo_emisor_mismo_folio':
       return `${folio} de este mismo proveedor ya está subido en ${donde}. No se vuelve a guardar.`;
     case 'mismo_folio_otro_importe':

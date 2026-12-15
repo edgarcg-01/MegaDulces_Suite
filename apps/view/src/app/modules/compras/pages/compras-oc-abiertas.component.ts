@@ -29,14 +29,13 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { ComprasService, OpenOcRow, OpenOcResponse } from '../compras.service';
 import { generarOcPdf, OcDetalle } from '../oc-kepler-pdf';
+import { ESTATUS_KEPLER } from '../oc-kepler';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { RouterLink } from '@angular/router';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { SEGUIMIENTO_COMPRA_TABS } from '../seguimiento-compra-tabs';
 import { coincideOc, origenOc, ORIGEN_OC_LABEL, type OrigenOc } from '../oc-abiertas-filtros';
-
-type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 
 /**
  * `[RA-PRO.69]` La fila con su clase ya resuelta.
@@ -299,7 +298,7 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
             <td></td>
             <!-- [PQ.31] «esperado» va con el valor, no bajo «Estado». -->
             <td class="comm-num"><span class="is-strong">{{ money(filtroValor()) }}</span>
-              <div class="oa-muted" title="El total con IVA de cada orden por la probabilidad de que llegue según los días que lleva abierta (la tabla de abajo). No es el subtotal sin IVA.">probable que llegue {{ money(filtroEsperado()) }}</div></td>
+              <div class="oa-muted" title="El total con IVA de cada orden por la probabilidad de que llegue según los días que lleva abierta (la tabla de abajo). La orden que ya tiene vale cuenta completa, sin probabilidad. No es el subtotal sin IVA.">probable que llegue {{ money(filtroEsperado()) }}</div></td>
             <td></td>
           </tr>
         </ng-template>
@@ -737,7 +736,7 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
         <p class="oa-foot">
           Probabilidad medida sobre las órdenes de hace 180–400 días, ya resueltas:
           @for (c of curva(); track c.edad) {<span class="oa-cv">{{ c.edad }} d → <strong>{{ c.pct }}%</strong></span>}
-          Es la misma curva con la que el pedido descuenta lo que viene en camino.
+          En el pedido, lo que viene en camino sólo se muestra: no se descuenta.
         </p>
       }
     </div>
@@ -760,8 +759,6 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
     .oa-muted { color: var(--text-muted); }
     .oa-edad-warn { color: var(--warn-fg); font-weight: 600; }
     .oa-edad-bad { color: var(--bad-fg); font-weight: 700; }
-    .oa-prob-bad { color: var(--bad-fg); font-weight: 700; }
-    .oa-prob-warn { color: var(--warn-fg); font-weight: 600; }
     .oa-min { font-size: .9rem; margin-left: .1rem; color: var(--warn-fg); }
     .oa-hist { margin: .75rem 0 0; font-size: var(--fs-sm); }
     /* [PQ.31] Texto que se toca, sin pastilla de color: el seguimiento no es una alarma. */
@@ -1526,15 +1523,6 @@ export class ComprasOcAbiertasComponent implements OnInit {
   }
 
   edadCls(o: OpenOcRow): string { return o.dias > 30 ? 'oa-edad-bad' : o.dias > 14 ? 'oa-edad-warn' : ''; }
-  probCls(o: OpenOcRow): string {
-    const p = Number(o.prob ?? 0);
-    return p < 25 ? 'oa-prob-bad' : p < 60 ? 'oa-prob-warn' : '';
-  }
-  probTitle(o: OpenOcRow): string {
-    if (o.estatus === 'F' || o.estatus === 'R') return 'Kepler ya la marcó como terminada: la cadena de documentos quedó rota, pero no viene nada.';
-    if (o.estatus === 'C') return 'Cancelada en Kepler.';
-    return `Históricamente, ${o.prob}% de las órdenes que seguían abiertas a los ${o.dias} días terminaron recibiéndose.`;
-  }
   /**
    * `[PQ.28]` El estado en UNA frase: lo que la cadena de documentos demuestra y, sólo si sigue
    * pendiente en Kepler, la probabilidad de que llegue. Antes eran tres columnas con color
@@ -1546,11 +1534,9 @@ export class ComprasOcAbiertasComponent implements OnInit {
     const base = this.clasifOk() ? o._claseLabel : this.estLabel(o.estatus);
     return o.estatus === 'N' && o.prob != null ? `${base} · llega ${o.prob} %` : base;
   }
+  /** `[PQ.112.10]` El mismo mapa que el PDF (`ESTATUS_KEPLER`): R = «Parcial», no «Recibida». */
   estLabel(s: string): string {
-    return ({ N: 'Pendiente', F: 'Finalizada', C: 'Cancelada', R: 'Recibida', A: 'Otro' } as Record<string, string>)[s] || s;
-  }
-  estSev(s: string): Sev {
-    return ({ N: 'secondary', F: 'danger', C: 'danger', R: 'danger', A: 'secondary' } as Record<string, Sev>)[s] || 'secondary';
+    return ESTATUS_KEPLER[s] || s;
   }
   money(v: number | string | null | undefined) {
     return (Number(v ?? 0) || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });

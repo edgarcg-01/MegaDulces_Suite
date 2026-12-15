@@ -3,6 +3,7 @@ import {
   validarPagos, type ComprobanteBanco, type MovimientoBanco, type PagoAValidar, type ValidacionPago,
 } from '@megadulces/contracts/finance/validacion-pago';
 import { SQL_COBERTURA_CUENTAS, SQL_MOVIMIENTOS_BANCO, periodosDe } from './fuera-de-programa.sql';
+import { sqlSalidasDevueltas } from './pago-por-el-banco.sql';
 
 /**
  * `[PGP.104]` **La lectura de la validación banco + comprobante de los pagos de un día.** La regla
@@ -68,7 +69,7 @@ export async function leerValidacionDelDia(trx: Knex | Knex.Transaction, tenantI
 }
 
 /**
- * `[PGP.151]` La validación de los pagos de VARIOS días, con las cuatro lecturas UNA vez. Antes la bandeja la pedía día
+ * `[PGP.151]` La validación de los pagos de VARIOS días, con sus lecturas UNA vez. Antes la bandeja la pedía día
  * por día: 14 días × 4 consultas = ~1.3 s de sus ~2.8 s (medido en prod el 2026-11-18). Cada día se sigue validando
  * con SU ventana (±{@link MARGEN_VECINOS_DIAS} días de pagos y ±5 más de movimientos y comprobantes), filtrada en
  * memoria sobre lo leído para todos: el resultado es el mismo que pidiéndolo solo. La cobertura no depende del día
@@ -86,9 +87,13 @@ export async function leerValidacionDeLosDias(trx: Knex | Knex.Transaction, tena
   const cobertura = (await trx.raw(SQL_COBERTURA_CUENTAS, [hoy, hoy, periodosDe(gDesde, gHasta), tenantId])).rows as
     { cuenta_id: string; account_label: string | null; hasta: string | null }[];
   // Los movimientos van más allá de la ventana de pagos (±5) para que el uno a uno vea todo lo que compite.
+  // `[PGP.260]` Las salidas que el banco devolvió no validan ningún pago (la regla del pago por el banco y `[PGP.199]`).
+  // Sin esto, la salida de un pago que rebotó validaba al que se movió en su lugar (misma cuenta e importe, ±5 días), y
+  // «Pagado» escribía su `X-D-26` con dinero que regresó.
+  const devueltas = new Set(((await trx.raw(sqlSalidasDevueltas(), [tenantId, sumarDias(gDesde, -5), sumarDias(gHasta, 5)])).rows as { id: string }[]).map((r) => r.id));
   const movsTodos = ((await trx.raw(SQL_MOVIMIENTOS_BANCO, [tenantId, sumarDias(gDesde, -5), sumarDias(gHasta, 5)])).rows as
     { id: string; cuenta_id: string; fecha: string; salida: number; fecha_invalida: boolean }[])
-    .filter((m) => m.salida > 0)
+    .filter((m) => m.salida > 0 && !devueltas.has(m.id))
     .map<MovimientoBanco>((m) => ({ id: m.id, cuenta_id: m.cuenta_id, fecha: m.fecha, importe: Number(m.salida), fecha_invalida: !!m.fecha_invalida || m.fecha > hoy }));
   const compsTodos = ((await trx.raw(SQL_COMPROBANTES_A_VALIDAR, [tenantId, sumarDias(gDesde, -5), sumarDias(gHasta, 5)])).rows as
     { id: string; importe: number | null; fecha: string | null; origen: string }[])

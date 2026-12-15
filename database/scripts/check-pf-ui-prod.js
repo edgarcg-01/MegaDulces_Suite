@@ -57,7 +57,7 @@ const pesos = (v) => `$${Math.round(Number(v) || 0).toLocaleString('es-MX')}`;
     console.log(`\n[PF.UI] Tamaño de las observaciones — base «${id.db}» (system_identifier ${id.si}) · hoy ${hoy}\n`);
 
     // ── 1. Lo que ya viene ─────────────────────────────────────────────────────────────
-    console.log('1) PF.UI.1 — órdenes de compra abiertas (X-A-35, 120 días, sin entrada, estatus no F/C/R)');
+    console.log('1) PF.UI.1 — órdenes de compra en camino (X-A-35, 120 días, en_camino de la vista: sin orden de entrada viva, PQ.112.10)');
     const oc = await leer(trx, 'OC abiertas', `
       SELECT count(DISTINCT (oc.sucursal, oc.folio))::int AS ordenes, count(DISTINCT l.sku)::int AS skus,
              count(*)::int AS renglones,
@@ -65,7 +65,7 @@ const pesos = (v) => `$${Math.round(Number(v) || 0).toLocaleString('es-MX')}`;
              count(DISTINCT (oc.sucursal, oc.folio)) FILTER (WHERE oc.dias_abierta > 60)::int AS mas_de_60
         FROM analytics.erp_purchase_orders oc
         JOIN analytics.erp_purchase_doc_lines l ON l.doctype = 'XA3501' AND l.sucursal = oc.sucursal AND l.folio = oc.folio
-       WHERE oc.tenant_id = ? AND oc.doc_date >= CURRENT_DATE - 120 AND NOT oc.cerrada AND oc.estatus NOT IN ('F', 'C', 'R')`, [MEGA]);
+       WHERE oc.tenant_id = ? AND oc.doc_date >= CURRENT_DATE - 120 AND oc.en_camino`, [MEGA]);
     if (oc) console.log(`   ${JSON.stringify(oc.rows[0])} · ${oc.ms} ms`);
     const ident = await leer(trx, 'identidad c9 = c56 × c58 en X-A-35', `
       SELECT count(*)::int AS renglones,
@@ -85,7 +85,7 @@ const pesos = (v) => `$${Math.round(Number(v) || 0).toLocaleString('es-MX')}`;
     const t1 = await leer(trx, 'TRANSITO_SQL de un SKU con OC', `
       SELECT l.sku FROM analytics.erp_purchase_orders oc
         JOIN analytics.erp_purchase_doc_lines l ON l.doctype = 'XA3501' AND l.sucursal = oc.sucursal AND l.folio = oc.folio
-       WHERE oc.tenant_id = ? AND oc.doc_date >= CURRENT_DATE - 120 AND NOT oc.cerrada AND oc.estatus NOT IN ('F', 'C', 'R')
+       WHERE oc.tenant_id = ? AND oc.doc_date >= CURRENT_DATE - 120 AND oc.en_camino
        LIMIT 1`, [MEGA]);
     if (t1 && t1.rows[0]) {
       const r = await leer(trx, 'TRANSITO_SQL', SQL.TRANSITO_SQL, [t1.rows[0].sku]);

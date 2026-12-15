@@ -1420,6 +1420,14 @@ medición C0 de `[CAH.0.1]`, al cuadrar el descuento de caja de ahorro contra la
   `v_nomina_detalle_concepto`), y declarar cuál repositorio manda. ⛔ Agregar la columna cambia el contrato de
   dos vistas en uso: no se toca sin medir quién las consume.
 
+**2026-12-14 — medido otra vez, y el alcance era la mitad.** Sólo `v_nomina_pago_periodo` tiene el defecto: lee
+`contpaqi_nom.add_nomina`, que lleva los tres `_repo`. `v_nomina_empleado` **no**: lee `contpaqi_nom.nom_nom10001`,
+el padrón de la empresa en NomiPAQ, que es una sola fuente y ni siquiera tiene `_repo`. El arreglo es
+`20261214092837_aud_dat39_pago_periodo_expone_repo.js` (`[NE.3.1]`): `source_repo` al final de la vista, con la ACL
+intacta. Ensayado en prod dentro de una transacción deshecha: desde nov-2026 los dos repositorios vivos traen el
+mismo número de recibos y el mismo neto, así que filtrar por uno no pierde nada. Toda suma sigue teniendo que
+deduplicar por (persona, semana) por `AUD-DAT.41`.
+
 ---
 
 ## Addendum — `AUD-DAT.41`: una semana de nómina está cargada DOS VECES dentro del mismo repositorio (2026-12-11)
@@ -1548,7 +1556,7 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 
 ## Addendum — `AUD-UI.11`: ningún botón de `/comercial/customers` consulta su permiso, y la pantalla reparte cuatro llaves (2026-12-12)
 
-**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+**Estado: ✅ CERRADO el 2026-12-12 por `[ALC.7.24]`.** El «NO MEDIDO» quedó medido en prod, por las tres vías y sin `superadmin`: **82** personas entran a la pantalla, **28** de ellas no pueden usar ninguno de los cinco botones de fila —en una página de 25 son **125 botones que devuelven 403**— y **76 de 82** no pueden dar de baja ni corregir. Apareció además un caso que esta ficha no tenía: la **fila entera** era un botón (`role="button"`, `tabindex="0"`) hacia el 360°, que vive tras su propia llave, y **66 de las 82** no la tienen. Cada botón va ahora bajo la llave de su acto, la fila sólo es clicable con la llave del 360°, y cuando no queda ninguna acción la celda dice «Sólo lectura» en vez de quedarse vacía. 7 pruebas con negativa verificada: anular el `@if` de `CORREGIR` tumba 2 de las 7.
 
 - **Qué pasa:** el controlador protege sus actos con **cuatro llaves distintas** —
   `COMMERCIAL_CUSTOMERS_VER`, `_BAJA`, `_CORREGIR` y `_GESTIONAR`— y el componente pinta los cinco
@@ -1561,11 +1569,14 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   personas reales caen en ese caso.
 - **La pieza ya existe en esta misma pantalla:** `page-tabs.component.ts` filtra sus pestañas con
   `auth.user()?.permissions?.[p] === true`, y `CUSTOMERS_TABS` declara el permiso de cada una.
-- **Arreglo, sin hacer:** cada botón de fila se gatea con su llave. Ley 8.
+- **Arreglo, hecho:** cada botón va bajo la llave de su acto y la fila sólo es clicable con la del
+  360°. Ley 8. ⭐ Y la primera prueba que MONTA el componente encontró tres defectos que `AUD-UI.10`
+  había dejado en `main` el día anterior, entre ellos el monto de crédito pasado al pipe de moneda
+  como objeto: no se pintaba.
 
 ## Addendum — `AUD-UI.12`: las 458 claves que no coinciden entre sucursales no se pueden encontrar en `/comercial/customers` (2026-12-12)
 
-**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+**Estado: ✅ CERRADO el 2026-12-14** — item `[ALC.7.25]`, commit `19c0931d1`.
 
 - **Qué pasa:** la pantalla marca fila por fila «Se llama distinto según la sucursal» y «Sin ficha en
   Kepler», pero **ninguna columna es ordenable** (`grep pSortableColumn|sortField` → **0**) y el único
@@ -1577,9 +1588,27 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
   plausible del hecho ya medido de que **nadie la usó en 30 días**.
 - **Arreglo, sin hacer:** un segmentado que filtre por «no coinciden» y «sin ficha», con su conteo.
 
+- **Cómo quedó:** cuatro vistas —Todas, No coinciden, Sin ficha, Dadas de baja—, cada una con su
+  tamaño en el botón, contado por el **servidor** sobre el universo entero en la misma consulta que
+  las filas. Los conteos llevan el filtro de texto pero **no** el de la vista, para que cada pestaña
+  diga cuánto hay *dentro de lo que se busca*. Ejercido contra prod: sin búsqueda `3205 | 243 | 1667 |
+  0`; con «ABARROTES» `778 | 16 | 108 | 0`. Cuesta **+41 ms** sobre el `count(*)` de antes.
+- ⛔ **Dos cifras de esta ficha estaban mal y se corrigen acá.** Medido de nuevo el 2026-12-14: las
+  claves con una casilla de identidad divergente son **324, no 458**, y las que no tienen ficha en la
+  Suite son **1,667, no 1,654** (el maestro creció a 3,205 claves). La cifra de 458 nunca se re-midió
+  desde el 2026-12-12.
+- ⚠️ **El filtro alcanza 243 de esas 324**, porque mira lo que `v_cliente_maestro` sabe —nombre y
+  RFC—; teléfono, dirección, correo y CP sólo los ve `v_cliente_divergencia_kepler`. Unirla al
+  maestro costaba **854 ms por página contra 335**, y la pagaba toda búsqueda aunque nadie usara el
+  filtro: **la pantalla declara la diferencia** y ofrece el camino a
+  `/comercial/fichas-que-no-coinciden`, en vez de dejar leer 243 como si fueran todas (ley 12).
+- **Lo que NO se hizo:** las columnas siguen sin ordenar (`pSortableColumn` → 0). Las cuatro vistas
+  cubren el trabajo que la ficha describe; ordenar por columna queda como deuda, sin item.
+- ⛔ **NO MEDIDO: validación visual.** Nadie lo ha visto correr, ni en 390 px ni en escritorio.
+
 ## Addendum — `AUD-UI.13`: el panel 360° pinta las cifras del cliente anterior bajo el nombre del nuevo (2026-12-12)
 
-**Estado: ⬜ abierto. Sin item.** Misma auditoría.
+**Estado: ✅ CERRADO el 2026-12-14** — item `[ALC.7.27]`, commit `5510bdc62`.
 
 - **Qué pasa:** `customer-360-panel.component.ts:244-250` tiene
   `effect(() => { const id = this.customerId(); if (!id || id === this.lastId) return; … })`. Con
@@ -1592,3 +1621,95 @@ encontró.** Lo destapó la medición C0 de la rebanada R2 de caja de ahorro, al
 - **Arreglo, sin hacer:** limpiar `data()` y `lastId` cuando `customerId` es nulo. Y el vacío del
   panel dice «Sin datos de 360° todavía» también cuando nunca se preguntó y cuando la carga falló:
   los tres estados tienen que distinguirse (ley 12).
+
+- **Cómo quedó:** con el id nulo el efecto limpia `data()`, `loading`, `fallo` y `lastId` en vez de
+  salir seco. Y los cuatro estados se distinguen: cargando · con cifras · **falló** («No se pudo
+  cargar» + Reintentar) · **sin ficha** («esta clave no tiene ficha en la Suite») · **sin
+  movimientos**. El fallo no depende sólo del color: cambian icono y texto.
+- **La evidencia subió de B a A**: la prueba se escribió antes del arreglo y **reprodujo el
+  defecto** — 5 de 6 en rojo contra el código original, la primera con `expected { customer_id:
+  'c-1', …(11) } to be null`. Ya no es «por lectura».
+- ⛔ **Una cifra de esta ficha se corrige:** las claves sin ficha son **1,667, no 1,654** (medido el
+  2026-12-14; el maestro creció a 3,205).
+- ⛔ **NO MEDIDO: validación visual.** Nadie ha visto los cinco estados correr.
+- **Deuda ajena anotada, no tocada:** `command-center.component.ts` importa el panel y no lo usa.
+
+## Addendum — `AUD-UI.14`: la compuerta que tipaba las plantillas SÍ corría, pero su rojo no frenaba el sello (2026-12-14)
+
+**Estado: ✅ CERRADO el 2026-12-14** (`[ALC.7.28]`). Lo encontró el incidente de `[ALC.7.26]`.
+
+- **Qué pasa:** un error de tipos **dentro de una plantilla** pasa todas las compuertas del push.
+  Medido con el error puesto a propósito en `comercial-customers.component.ts`:
+
+  | Instrumento | Con el error puesto |
+  |---|---|
+  | `npx tsc --noEmit -p apps/view/tsconfig.app.json` | **limpio** |
+  | `npm run check:templates` | **✅ 666 componentes** |
+  | `npm run check:pantalla -- comercial` | **«✔ tipa (0 errores semanticos)»** |
+  | `npx ngc -p apps/view/tsconfig.app.json --noEmit` | **TS2339, con el renglón exacto** |
+
+  `tsc` no tipa plantillas; `check:templates` sólo verifica que el literal cierre y el CSS parsee;
+  `check:pantalla` «tipa» con un instrumento que no resuelve el contrato dentro del HTML.
+- **Y lo segundo, que es peor:** el commit que rompe un build sale rojo, pero **los siguientes salen
+  verdes y SELLAN**, porque `nx affected` sólo construye lo que el diff toca y nadie vuelve a tocar
+  el proyecto roto. El 2026-12-14, `ci-green` y `prod-release` se movieron **tres commits** sobre un
+  `apps/view` que no compilaba.
+- **Cuánto costó:** el sello de todas las sesiones y la imagen de api/worker, parados; prod congelado
+  en `f31177aec`. Lo encontraron dos sesiones vecinas, cuatro commits después.
+### ⛔ El diagnóstico de arriba estaba mal en su parte principal, y se corrige acá
+
+Lo de la tabla es cierto y se sostiene: **ninguna compuerta del _push_** tipa las plantillas. Pero de
+ahí se concluyó que el defecto era «nadie lo mide» y que el arreglo era **meter `ngc` al push**. Las
+dos cosas son falsas, y medirlo costó diez minutos:
+
+- **La compuerta existe, corre en el CI y cazó el defecto.** Es
+  `scripts/check-template-types.js` (`templates-types` en el registro), y vivía en el job `verify`.
+  En el run **49306448211** (commit `63552e6e0`) el **único** step en failure de todo «Lint & test»
+  fue justamente *«Tipos dentro de plantillas Angular (strictTemplates)»*, nombrando las tres
+  líneas: `comercial-customers.component.ts:162`, `:202` y `:203`, TS2339.
+- **Lo hizo cuatro veces seguidas** — `269467de4`, `d86e2b530`, `9b5ca53d1`, `63552e6e0` — y **tres
+  de esos commits movieron `ci-green` igual**.
+- **Meterla al push ya se había rechazado, con medición.** Su propio docblock lo dice desde el
+  2026-10-08: *«~67 s para `view`… por eso no lleva `push: true`: el criterio de admisión del hook
+  de push es ~3 s»*. Un gate de 70 s en el push se desactiva a la semana.
+
+**El defecto real era de cableado, no de instrumento:** `verify` **no está en los `needs:` de
+`sellar`** y además corre con `continue-on-error: true`. La compuerta gritaba y el carril no la
+escuchaba.
+
+⭐ Y es además el instrumento **correcto** para el segundo hallazgo, que sí era cierto: sobre `main`
+no hay commits sin pushear, así que su alcance queda vacío y **revisa el árbol commiteado entero**
+(las 4 apps). Por eso siguió nombrando el archivo roto en los tres commits que **no lo tocaban** —
+justo donde `nx affected` deja de volver a construir un proyecto que ya no compila.
+
+### Lo que se hizo
+
+| | Cambio | Verificación |
+|---|---|---|
+| 1 | El step `g-template-types` se mudó de `verify` a **`build`**, que sí está en `needs: [build, secret-scan, pruebas-inventario]` | `build` no lleva `continue-on-error`, el step tampoco, y el `if:` de `sellar` sólo filtra rama y evento (sin `always()`): step rojo → `build` rojo → `sellar` se salta |
+| 2 | `check-sello-exige.js` ahora **también** vigila ese cableado: que el paso esté en `build`, que corra `check-template-types.js`, que no termine en `\|\| true` ni lleve `continue-on-error` | 3 casos nuevos en su prueba negativa, los 10 en verde |
+| 3 | Su prueba negativa **no corría en Windows** (las mutaciones usan `\n` y el árbol tiene CRLF; git normaliza a LF al commitear, así que en el CI sí corría): se normaliza al leer | antes, 9 de 10 casos decían «la mutación no cambió nada»; ahora los 10 pasan en el árbol real |
+
+**Costo:** api 37.8s + portal 5.9s + vendor 7.4s + view 61.2s = **~112 s** sumados a un job de 192 s.
+El camino crítico del sello lo fija `pruebas-inventario` con **718 s**, así que no alarga la entrega.
+
+**Lo que NO se hizo, a propósito:** meter el gate al push (ya rechazado con medición) y tocar
+`check:pantalla`, que sigue diciendo *«tipa»* con un instrumento que no resuelve el contrato dentro
+del HTML — eso queda como deuda nombrada, no como arreglo silencioso.
+
+## Addendum — `AUD-DAT.45`: la devolución de contado en caja mete la pieza devuelta a la factura global (2026-12-13)
+
+**Estado: medido en pg-prod (sólo lectura), sin arreglo. Lo encontró la fase [`NCC`](FASES/FASE_NCC_NOTAS_CREDITO_CLIENTES.md) §1.**
+
+- **Qué pasa:** en caja, la misma persona convierte el ticket (`U-D-10`) en factura no fiscal `U-D-12` y minutos
+  después hace la devolución no fiscal `U-A-25` contra ella. La global `U-D-6` de esa noche toma **exactamente las
+  piezas devueltas**.
+- **Cuánto:** del 1-oct al 12-dic-2026, 333 de 356 devoluciones `U-A-25` ligadas a una `U-D-12`, en 403 renglones.
+  Testigo: el XML timbrado de la global trae el ticket como concepto con el importe devuelto antes de impuestos en
+  28 de 29 casos de muestra. Ningún egreso se relaciona con una global desde octubre.
+- **Por qué importa (ley 4):** se declara al SAT venta que se devolvió, o la contabilidad queda por debajo de los CFDI
+  emitidos; cuál de las dos, lo dice el contador. El importe no se publica aquí: es una cifra del negocio.
+- **Toca a `[CSU.45]`:** su detector de doble factura cuenta estos casos. No es lo vendido facturado dos veces: es la
+  pieza devuelta en la global (NCC D6).
+- **NO MEDIDO:** el mecanismo interno de Kepler (se infiere que la devolución regresa `kdm2.c24` al ticket), la póliza
+  de la `U-A-25`, y lo anterior a oct-2026 (las `U-A-25` no tenían liga).

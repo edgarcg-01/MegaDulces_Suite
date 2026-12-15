@@ -1,13 +1,15 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Location } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import type { Subscription } from 'rxjs';
+import { catchError, from, map, mergeMap, of, type Subscription } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
 import { SelectModule } from 'primeng/select';
+import { DatePickerModule } from 'primeng/datepicker';
 import { TagModule } from 'primeng/tag';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -36,7 +38,7 @@ import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, EN_KEPLER, ESTADO, avanceDelDia, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
+  CLASE, EN_KEPLER, ESTADO, SIN_RANGO, TODAS, avanceDelDia, conRango, fechaDeIso, hayRango, isoDeFecha, sumaImportes, asientosEnColumnas, totalPoliza, type AsientoEnColumnas, totalDias, totalSucursales, enRango, type Rango, camposBuscablesYa, estadoDeYaFacturado, filaDeSucursal, ordenarSucursales, textoDeTodas, type FilaSucursal, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
   estadoDeLaEscritura, etiquetaDeConversion, lineaDeValidacion, mesLargo, notaDeLaConversion, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia,
   respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
   textoDeConvertir, textoMarcarTodos, type FiltroDias, type RenglonDia, type Severidad, type ValidacionHecha,
@@ -67,7 +69,7 @@ type Vista = 'dias' | 'polizas';
   selector: 'app-finanzas-tickets-sin-factura',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, ButtonModule, TableModule, SelectModule, TagModule, ToastModule, ConfirmDialogModule, InputTextModule, IconFieldModule,
+  imports: [FormsModule, RouterLink, ButtonModule, TableModule, SelectModule, DatePickerModule, TagModule, ToastModule, ConfirmDialogModule, InputTextModule, IconFieldModule,
     InputIconModule, SucursalPipe, SidePeekComponent, MetricStripComponent, LoadStateComponent, FreshnessPillComponent, PageTabsComponent,
     SegmentedComponent, ContextHelpComponent],
   providers: [MessageService],
@@ -78,10 +80,10 @@ type Vista = 'dias' | 'polizas';
       <header class="surf-page-head">
         <div class="surf-page-head-text">
           <h1>Tickets sin factura</h1>
-          <p class="surf-page-sub">La venta de mostrador que ninguna factura cubrió, por día: qué se puede convertir en factura no fiscal y qué no, y por qué.</p>
+          <p class="surf-page-sub">La venta de mostrador sin factura, por día.</p>
         </div>
         <div class="ts-actions">
-          <app-freshness-pill measures="fetch" [since]="vista() === 'dias' ? cargadoEn() : polCargadoEn()" />
+          <app-freshness-pill measures="fetch" [since]="vista() === 'polizas' ? polCargadoEn() : todas() ? todasEn() : cargadoEn()" />
           <app-context-help topic="tickets-sin-factura" />
           <button pButton type="button" class="p-button-sm p-button-outlined ts-tap" [loading]="loading() || polLoading()" (click)="recargar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span></button>
         </div>
@@ -92,19 +94,72 @@ type Vista = 'dias' | 'polizas';
       <div class="ts-filters">
         @if (vista() === 'dias' && opcionesSucursal().length > 1) {
           <div class="ts-field"><label for="ts-suc">Sucursal</label>
-            <p-select inputId="ts-suc" [options]="opcionesSucursal()" optionLabel="label" optionValue="value" [ngModel]="data()?.sucursal ?? null"
+            <p-select inputId="ts-suc" [options]="opcionesSucursal()" optionLabel="label" optionValue="value" [ngModel]="todas() ? TODAS : (data()?.sucursal ?? null)"
                       (onChange)="pickSucursal($event.value)" appendTo="body" class="ts-sel" /></div>
         }
         @if (vista() === 'polizas') {
           <div class="ts-field"><label for="ts-mes">Mes de la póliza</label>
             <p-select inputId="ts-mes" [options]="opcionesMes()" optionLabel="label" optionValue="value" [ngModel]="mes()"
                       (onChange)="pickMes($event.value)" appendTo="body" class="ts-sel" /></div>
+          @if (opcionesSucPol().length > 2) {
+            <div class="ts-field"><label for="ts-psuc">Sucursal</label>
+              <p-select inputId="ts-psuc" [options]="opcionesSucPol()" optionLabel="label" optionValue="value" [ngModel]="polSuc()"
+                        (onChange)="polSuc.set($event.value ?? '')" appendTo="body" class="ts-sel" /></div>
+          }
+          <div class="ts-field ts-buscar-pol"><label for="ts-pq">Buscar</label>
+            <p-iconfield>
+              <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
+              <input pInputText id="ts-pq" type="search" class="ts-q" autocomplete="off" enterkeyhint="search" [ngModel]="polQ()" (ngModelChange)="polQ.set($event)"
+                     (keydown.escape)="polQ.set('')" placeholder="Factura, ticket o póliza" />
+            </p-iconfield></div>
         }
+        <!-- [CSU.48] El rango de la fecha del ticket: recorta la bandeja, los días (y su tira) y las pólizas. -->
+        <div class="ts-field"><label for="ts-rango">Fecha del ticket</label>
+          <p-datepicker inputId="ts-rango" selectionMode="range" [ngModel]="rangoSel()" (ngModelChange)="cambiarRango($event)" (onClose)="alCerrarRango()"
+                        (onClear)="quitarRango()" dateFormat="dd/mm/yy" [readonlyInput]="true" [showIcon]="true" [showClear]="true"
+                        appendTo="body" placeholder="Todas las fechas" class="ts-sel ts-rango" /></div>
         <div class="ts-field ts-vista"><span class="ts-lbl" id="ts-vista-l">Ver</span>
           <app-segmented [options]="vistas()" [value]="vista()" (valueChange)="ponerVista($any($event))" ariaLabel="Qué ver" /></div>
       </div>
 
-      @if (vista() === 'dias') {
+      @if (vista() === 'dias' && todas()) {
+        <!-- [CSU.47] Todas las sucursales: dónde está el trabajo. La que más importe tiene por convertir, primero. -->
+        <app-load-state [loading]="!filasTodas().length" [error]="err()" [isEmpty]="false" (retry)="cargar()">
+          <section class="ts-block dt-scope" aria-labelledby="ts-h-todas">
+            <div class="ts-bh"><h2 id="ts-h-todas">Por convertir, por sucursal</h2>
+              <span class="ts-hint" aria-live="polite">{{ avisoTodas() }}</span></div>
+            <p-table [value]="resumenTodas()" size="small" class="surf-table surf-table--sticky dt-stack" [rowHover]="true" dataKey="codigo" selectionMode="single"
+                     (selectionChange)="abrirSucursal($event)">
+              <ng-template #header><tr class="ts-thr">
+                <th scope="col" pSortableColumn="nombre">Sucursal <p-sort-icon field="nombre" /></th>
+                <th scope="col" class="ta-r comm-num" pSortableColumn="convertible.importe">Se pueden convertir <p-sort-icon field="convertible.importe" /> <span class="ts-th-de">tickets · importe con impuestos</span></th>
+                <th scope="col" pSortableColumn="diaMayor.fecha">El día con más <p-sort-icon field="diaMayor.fecha" /></th>
+                <th scope="col" pSortableColumn="noSeEscribieron">No se escribieron <p-sort-icon field="noSeEscribieron" /></th>
+              </tr></ng-template>
+              <ng-template #body let-r>
+                <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir ' + r.nombre">
+                  <td role="cell" data-label="Sucursal"><span class="ts-strong">{{ r.nombre }}</span></td>
+                  <td role="cell" class="ta-r num" data-label="Se pueden convertir">@switch (r.estado) {
+                    @case ('leyendo') { <span class="muted">leyendo…</span> }
+                    @case ('error') { <span class="muted">no se pudo leer</span> <button type="button" class="ts-link" (click)="$event.stopPropagation(); leerSucursal(r.codigo)">Reintentar</button> }
+                    @default { @if (r.convertible.tickets) { <div class="ts-celda-detalle"><span class="ts-strong">{{ r.convertible.tickets.toLocaleString('es-MX') }}</span> · {{ money(r.convertible.importe) }}</div> } @else { <span class="muted">ninguno</span> } }
+                  }</td>
+                  <td role="cell" data-label="El día con más">@if (r.diaMayor; as m) { {{ dmy(m.fecha) }} · {{ plural(m.tickets, 'ticket', 'tickets') }} } @else { <span class="muted">—</span> }</td>
+                  <td role="cell" data-label="No se escribieron">@if (r.noSeEscribieron) { <p-tag value="Revisar" severity="danger" /> {{ r.noSeEscribieron.toLocaleString('es-MX') }} } @else { <span class="muted">—</span> }</td>
+                </tr>
+              </ng-template>
+              <ng-template #footer>
+                <tr class="ts-total">
+                  <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(totalTodas().sucursales, 'sucursal leída', 'sucursales leídas') }}</span></td>
+                  <td role="cell" class="ta-r num" data-label="Se pueden convertir"><div class="ts-celda-detalle"><span class="ts-strong">{{ totalTodas().convertible.tickets.toLocaleString('es-MX') }}</span> · {{ money(totalTodas().convertible.importe) }}</div></td>
+                  <td role="cell" data-label="El día con más"><span class="muted">—</span></td>
+                  <td role="cell" class="num" data-label="No se escribieron">{{ totalTodas().noSeEscribieron.toLocaleString('es-MX') }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </section>
+        </app-load-state>
+      } @else if (vista() === 'dias') {
         <app-load-state [loading]="loading() && !data()" [error]="err()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
                         emptyTitle="Ningún ticket sin factura en esta sucursal" [emptyHint]="vacioDias()" (retry)="cargar()">
           @if (data(); as d) {
@@ -113,7 +168,7 @@ type Vista = 'dias' | 'polizas';
               <!-- [CSU.45] Sin espera de 3 días, lo único «reciente» es un ticket con fecha posterior a hoy. -->
               <p class="ts-resto">Además, {{ plural(resumen().reciente.tickets, 'ticket', 'tickets') }} con fecha posterior a hoy: su fecha se revisa en Kepler antes de convertir.</p>
             }
-            @if (escritura(); as e) {
+            @if (avisoEscritura(); as e) {
               <div class="ts-note" [class.ts-note-aviso]="e.tono === 'aviso'" role="note">
                 <i class="pi" [class.pi-info-circle]="e.tono === 'info'" [class.pi-exclamation-circle]="e.tono === 'aviso'" aria-hidden="true"></i>
                 <div><span>{{ e.texto }}</span>
@@ -123,15 +178,15 @@ type Vista = 'dias' | 'polizas';
 
             <section class="ts-block dt-scope" aria-labelledby="ts-h-dias">
               <div class="ts-bh"><h2 id="ts-h-dias">Días de {{ d.nombre }}</h2>
-                <span class="ts-hint" aria-live="polite">{{ plural(diasVisibles().length, 'día', 'días') }}@if (filtro() !== 'todos') { · {{ etiquetaFiltro() }} · <button type="button" class="ts-link" (click)="filtro.set('todos')">ver todos</button> } @else { · toca un día para ver sus tickets y lo que se escribiría }</span></div>
+                <span class="ts-hint" aria-live="polite">{{ plural(diasVisibles().length, 'día', 'días') }}@if (etiquetaRango()) { · {{ etiquetaRango() }} }@if (filtro() !== 'todos') { · {{ etiquetaFiltro() }} }@if (filtro() !== 'todos' || etiquetaRango()) { · <button type="button" class="ts-link" (click)="limpiarFiltros()">ver todos</button> } @else { · toca un día para ver sus tickets y lo que se escribiría }</span></div>
               @if (diasVisibles().length) {
                 <p-table [value]="diasVisibles()" size="small" class="surf-table dt-stack" [rowHover]="true" dataKey="fecha" selectionMode="single"
                          [selection]="diaSeleccionado()" (selectionChange)="abrirDia($event?.fecha ?? null)">
                   <ng-template #header><tr class="ts-thr">
-                    <th scope="col">Día del ticket</th>
-                    <th scope="col" class="ta-r">Se pueden convertir <span class="ts-th-de">tickets · importe con impuestos</span></th>
-                    <th scope="col">No se convierten</th>
-                    <th scope="col">Conversión</th>
+                    <th scope="col" pSortableColumn="fecha">Día del ticket <p-sort-icon field="fecha" /></th>
+                    <th scope="col" class="ta-r comm-num" pSortableColumn="importe">Se pueden convertir <p-sort-icon field="importe" /> <span class="ts-th-de">tickets · importe con impuestos</span></th>
+                    <th scope="col" pSortableColumn="noSeTickets">No se convierten <p-sort-icon field="noSeTickets" /></th>
+                    <th scope="col" pSortableColumn="escritas">Conversión <p-sort-icon field="escritas" /></th>
                   </tr></ng-template>
                   <ng-template #body let-r>
                     <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir el día ' + dmy(r.fecha)">
@@ -143,10 +198,18 @@ type Vista = 'dias' | 'polizas';
                       <td role="cell" data-label="Conversión">@if (r.conversion) { @if (r.conRechazo) { <p-tag value="Revisar" severity="danger" /> } {{ r.conversion }} } @else if (r.convertible) { <span class="muted">sin confirmar</span> } @else { <span class="muted">—</span> }</td>
                     </tr>
                   </ng-template>
+                  <ng-template #footer>
+                    <tr class="ts-total">
+                      <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(totalDiasV().dias, 'día', 'días') }}</span></td>
+                      <td role="cell" class="ta-r num" data-label="Se pueden convertir"><div class="ts-celda-detalle"><span class="ts-strong">{{ totalDiasV().tickets.toLocaleString('es-MX') }}</span> · {{ money(totalDiasV().importe) }}</div></td>
+                      <td role="cell" data-label="No se convierten">{{ plural(totalDiasV().noSeTickets, 'ticket', 'tickets') }}</td>
+                      <td role="cell" data-label="Conversión">{{ plural(totalDiasV().escritas, 'escrita', 'escritas') }}</td>
+                    </tr>
+                  </ng-template>
                 </p-table>
               } @else {
                 <div class="ts-empty"><i class="pi pi-filter-slash" aria-hidden="true"></i><span>Ningún día con este filtro.</span>
-                  <button type="button" class="ts-link" (click)="filtro.set('todos')">Ver todos</button></div>
+                  <button type="button" class="ts-link" (click)="limpiarFiltros()">Ver todos</button></div>
               }
               <p class="ts-hint ts-pad">{{ universoDias() }} Los importes son los del ticket, con impuestos. Un ticket ya facturado no se vuelve a facturar aunque Kepler le siga mostrando saldo: lo cubre una factura viva.</p>
             </section>
@@ -160,19 +223,32 @@ type Vista = 'dias' | 'polizas';
             <section class="ts-block dt-scope" aria-labelledby="ts-h-pol">
               <div class="ts-bh"><h2 id="ts-h-pol">Pólizas de {{ mesLargo(p.mes) }}</h2>
                 <button pButton type="button" class="p-button-sm p-button-outlined ts-tap" [loading]="exportando()" (click)="exportar()"><span class="p-button-icon p-button-icon-left pi pi-file-excel" aria-hidden="true"></span><span class="p-button-label">Excel</span></button></div>
-              <p-table [value]="p.polizas" size="small" class="surf-table dt-stack" [paginator]="p.polizas.length > 50" [rows]="50"
+              @if (!polizasVisibles().length) {
+                <div class="ts-empty"><i class="pi pi-filter-slash" aria-hidden="true"></i><span>Ninguna factura con este filtro.</span>
+                  <button type="button" class="ts-link" (click)="polQ.set(''); polSuc.set(''); quitarRango()">Ver todas</button></div>
+              }
+              <p-table [value]="polizasVisibles()" size="small" class="surf-table dt-stack" [paginator]="polizasVisibles().length > 50" [rows]="50"
                        [showCurrentPageReport]="true" currentPageReportTemplate="{first}–{last} de {totalRecords}">
                 <ng-template #header><tr class="ts-thr">
-                  <th scope="col">Factura en Kepler</th><th scope="col">Ticket</th><th scope="col">Fecha</th><th scope="col">Póliza de diario</th>
-                  <th scope="col" class="ta-r">Total con impuestos</th><th scope="col">Escrita</th></tr></ng-template>
+                  <th scope="col" pSortableColumn="documento">Factura en Kepler <p-sort-icon field="documento" /></th><th scope="col" pSortableColumn="ticket">Ticket <p-sort-icon field="ticket" /></th>
+                  <th scope="col" pSortableColumn="fecha">Fecha <p-sort-icon field="fecha" /></th><th scope="col" pSortableColumn="poliza">Póliza de diario <p-sort-icon field="poliza" /></th>
+                  <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th><th scope="col" pSortableColumn="escrito_en">Escrita <p-sort-icon field="escrito_en" /></th></tr></ng-template>
                 <ng-template #body let-x>
                   <tr>
                     <td role="cell" data-label="Factura en Kepler"><span class="ts-mono ts-strong">{{ x.documento }}</span>@if (fueraDeKepler(x)) { <p-tag [value]="keplerDe(x.en_kepler).label" [severity]="keplerDe(x.en_kepler).sev" /> }<span class="ts-sub">{{ x.sucursal | sucursal }}</span></td>
                     <td role="cell" class="ts-mono" data-label="Ticket">{{ x.ticket }}</td>
                     <td role="cell" class="num" data-label="Fecha">{{ dmy(x.fecha) }}</td>
-                    <td role="cell" data-label="Póliza de diario">@if (x.poliza !== null) { <span class="ts-mono">{{ x.poliza }}</span> <span class="ts-sub">{{ x.en_kepler === 'de_baja' ? 'se borró con la baja' : x.tabla_poliza }}</span> } @else { <span class="muted">no se halló en Kepler</span> }</td>
+                    <td role="cell" data-label="Póliza de diario">@if (x.poliza !== null) { <span class="ts-mono">{{ x.poliza }}</span>@if (x.en_kepler === 'de_baja') { <span class="ts-sub">se borró con la baja</span> } } @else { <span class="muted">no se halló en Kepler</span> }</td>
                     <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ money(x.total) }}</td>
                     <td role="cell" data-label="Escrita">{{ fechaHora(x.escrito_en) }}@if (x.mes_pasado) { <p-tag value="Mes pasado" severity="warn" /> }<span class="ts-sub">@if (x.confirmado_por) { confirmó {{ x.confirmado_por }} }</span></td>
+                  </tr>
+                </ng-template>
+                <ng-template #footer>
+                  <tr class="ts-total">
+                    <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(polizasVisibles().length, 'factura', 'facturas') }}</span></td>
+                    <td role="cell" colspan="3"></td>
+                    <td role="cell" class="ta-r num" data-label="Total con impuestos"><span class="ts-strong">{{ money(totalPolizas()) }}</span></td>
+                    <td role="cell"></td>
                   </tr>
                 </ng-template>
               </p-table>
@@ -236,25 +312,37 @@ type Vista = 'dias' | 'polizas';
               }
 
               @if (polizaVista(); as pv) {
-                <h3 class="ts-h3">{{ pv.titulo }} <span class="ts-hint">en {{ d.tabla_poliza }}, sumada por cuenta</span></h3>
+                <h3 class="ts-h3">{{ pv.titulo }} <span class="ts-hint">sumada por cuenta</span></h3>
                 <p-table [value]="pv.asientos" size="small" class="surf-table dt-stack">
-                  <ng-template #header><tr class="ts-thr"><th scope="col">Cuenta</th><th scope="col">Qué es</th><th scope="col" class="ta-r">Cargo</th><th scope="col" class="ta-r">Abono</th></tr></ng-template>
+                  <ng-template #header><tr class="ts-thr"><th scope="col" pSortableColumn="cuenta">Cuenta <p-sort-icon field="cuenta" /></th><th scope="col">Qué es</th>
+                    <th scope="col" class="ta-r comm-num" pSortableColumn="cargo">Cargo <p-sort-icon field="cargo" /></th><th scope="col" class="ta-r comm-num" pSortableColumn="abono">Abono <p-sort-icon field="abono" /></th></tr></ng-template>
                   <ng-template #body let-a>
                     <tr><td role="cell" class="ts-mono" data-label="Cuenta">{{ a.cuenta }}</td><td role="cell" data-label="Qué es">{{ queEsLaCuenta(a, cuentasConNombre()) }}</td>
-                      <td role="cell" class="ta-r num" data-label="Cargo">@if (a.cargo_abono === 'C') { {{ money(a.importe) }} }</td>
-                      <td role="cell" class="ta-r num" data-label="Abono">@if (a.cargo_abono === 'A') { {{ money(a.importe) }} }</td></tr>
+                      <td role="cell" class="ta-r num" data-label="Cargo">@if (a.cargo !== null) { {{ money(a.cargo) }} }</td>
+                      <td role="cell" class="ta-r num" data-label="Abono">@if (a.abono !== null) { {{ money(a.abono) }} }</td></tr>
+                  </ng-template>
+                  <ng-template #footer>
+                    <tr class="ts-total">
+                      <td role="cell" colspan="2"><span class="ts-strong">Total</span>
+                        @if (pv.total.diferencia) { <span class="ts-sub ts-mal">cargos y abonos difieren por {{ money(pv.total.diferencia) }}</span> } @else { <span class="ts-sub">cuadra</span> }</td>
+                      <td role="cell" class="ta-r num" data-label="Cargo"><span class="ts-strong">{{ money(pv.total.cargo) }}</span></td>
+                      <td role="cell" class="ta-r num" data-label="Abono"><span class="ts-strong">{{ money(pv.total.abono) }}</span></td>
+                    </tr>
                   </ng-template>
                 </p-table>
               }
 
-              <h3 class="ts-h3">{{ corteSel() ? 'Tickets del corte' : 'Tickets del día' }} <span class="ts-hint" aria-live="polite">{{ ticketsVisibles().length.toLocaleString('es-MX') }} de {{ ticketsDelGrupo().length.toLocaleString('es-MX') }}</span></h3>
-              <div class="ts-field ts-buscar"><label for="ts-q">Buscar ticket <kbd class="ts-kbd" aria-hidden="true">/</kbd></label>
-                <p-iconfield>
-                  <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
-                  <input #buscador pInputText id="ts-q" type="search" class="ts-q" autocomplete="off" enterkeyhint="search" [ngModel]="q()" (ngModelChange)="q.set($event)"
-                         (keydown.escape)="q.set('')" placeholder="Folio (20447), UD1001-0020447, cliente, monto…" />
-                </p-iconfield>
-              </div>
+              @if (ticketsDelGrupo().length || d.ya_convertidos.length) {
+                <div class="ts-field ts-buscar"><label for="ts-q">Buscar ticket <kbd class="ts-kbd" aria-hidden="true">/</kbd></label>
+                  <p-iconfield>
+                    <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
+                    <input #buscador pInputText id="ts-q" type="search" class="ts-q" autocomplete="off" enterkeyhint="search" [ngModel]="q()" (ngModelChange)="q.set($event)"
+                           (keydown.escape)="limpiarBusqueda($event)" placeholder="Folio (20447), UD1001-0020447, cliente, monto…" />
+                  </p-iconfield>
+                </div>
+              }
+              @if (ticketsDelGrupo().length) {
+              <h3 class="ts-h3">{{ corteSel() ? 'Tickets del corte' : 'Tickets del día' }} <span class="ts-hint">{{ ticketsVisibles().length.toLocaleString('es-MX') }} de {{ ticketsDelGrupo().length.toLocaleString('es-MX') }}</span></h3>
               @if (ticketsVisibles().length) {
                 <!-- [CSU.43] dataKey: la marca sigue al ticket cuando el día se vuelve a leer; rowSelectable: «marcar todos» del
                      encabezado deja fuera lo que no se convertiría (el mismo criterio que la casilla). -->
@@ -263,8 +351,11 @@ type Vista = 'dias' | 'polizas';
                          [selection]="seleccion()" (selectionChange)="ponerSeleccion($event)" [rowSelectable]="filaSeleccionable">
                   <ng-template #header><tr class="ts-thr">
                     @if (marca()) { <th scope="col" class="ts-chk"><p-table-header-checkbox ariaLabel="Marcar todos los que se pueden convertir (los que se ven)" /></th> }
-                    <th scope="col">Ticket en Kepler</th><th scope="col" class="ta-r">Total con impuestos</th><th scope="col" class="ta-r">IVA · IEPS</th>
-                    <th scope="col">Qué es</th><th scope="col">Conversión</th></tr></ng-template>
+                    <th scope="col" pSortableColumn="documento">Ticket en Kepler <p-sort-icon field="documento" /></th>
+                    <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th>
+                    <th scope="col" class="ta-r comm-num" pSortableColumn="iva">IVA · IEPS <p-sort-icon field="iva" /></th>
+                    <th scope="col" pSortableColumn="clase">Qué es <p-sort-icon field="clase" /></th>
+                    <th scope="col" pSortableColumn="conversion.estado">Conversión <p-sort-icon field="conversion.estado" /></th></tr></ng-template>
                   <ng-template #body let-t>
                     <tr [class.ts-marcado]="marcado(t)">
                       @if (marca()) {
@@ -304,19 +395,51 @@ type Vista = 'dias' | 'polizas';
                         } @else if (!veredictoDe(t)) { <span class="muted">—</span> }</td>
                     </tr>
                   </ng-template>
+                  <ng-template #footer>
+                    <tr class="ts-total">
+                      @if (marca()) { <td role="cell" aria-hidden="true"></td> }
+                      <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(ticketsVisibles().length, 'ticket', 'tickets') }}</span></td>
+                      <td role="cell" class="ta-r num" data-label="Total con impuestos"><span class="ts-strong">{{ money(totalTickets().total) }}</span></td>
+                      <td role="cell" class="ta-r num" data-label="IVA · IEPS">{{ money(totalTickets().iva) }} · {{ money(totalTickets().ieps) }}</td>
+                      <td role="cell" colspan="2"></td>
+                    </tr>
+                  </ng-template>
                 </p-table>
               } @else {
                 <div class="ts-empty"><span>Ningún ticket con «{{ q() }}».</span><button type="button" class="ts-link" (click)="q.set('')">Ver todos</button></div>
               }
+              }
 
               @if (d.ya_convertidos.length) {
-                <!-- Revisión: no todos los escribió la Suite (uno pudo convertirlo una persona en Kepler): cada uno dice su estado. -->
-                <h3 class="ts-h3">Ya facturados en Kepler <span class="ts-hint">la lista de Kepler ya no los ve sin factura; cada uno dice qué hizo la Suite</span></h3>
-                <ul class="ts-lista">
-                  @for (x of d.ya_convertidos; track x.documento) {
-                    <li><span class="ts-mono">{{ x.documento }}</span>@if (x.cliente; as c) { · {{ c.nombre ?? 'clave ' + c.clave }} } → @if (x.conversion.folio) { <span class="ts-mono">UD1201-{{ x.conversion.folio }}</span> } · {{ money(x.total) }} con impuestos · <p-tag [value]="etiquetaDeConversion(x.conversion).label" [severity]="etiquetaDeConversion(x.conversion).sev" />@if (etiquetaDeConversion(x.conversion).nota; as n) { <span class="ts-sub">{{ n }}</span> }</li>
-                  }
-                </ul>
+                <!-- Revisión: no todos los escribió la Suite (uno pudo convertirlo una persona en Kepler): cada uno dice su estado.
+                     [CSU.47] Tabla paginada y con la búsqueda del día (eran 546 renglones de lista sin paginar). -->
+                <h3 class="ts-h3">Ya facturados en Kepler <span class="ts-hint">{{ yaVisibles().length.toLocaleString('es-MX') }} de {{ d.ya_convertidos.length.toLocaleString('es-MX') }}</span></h3>
+                @if (yaVisibles().length) {
+                  <p-table [value]="yaVisibles()" size="small" class="surf-table dt-stack" [paginator]="yaVisibles().length > 25" [rows]="25"
+                           [showCurrentPageReport]="true" currentPageReportTemplate="{first}–{last} de {totalRecords}">
+                    <ng-template #header><tr class="ts-thr">
+                      <th scope="col" pSortableColumn="documento">Ticket en Kepler <p-sort-icon field="documento" /></th><th scope="col" pSortableColumn="conversion.folio">Factura <p-sort-icon field="conversion.folio" /></th>
+                      <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th><th scope="col" pSortableColumn="conversion.estado">Qué pasó <p-sort-icon field="conversion.estado" /></th></tr></ng-template>
+                    <ng-template #body let-x>
+                      <tr>
+                        <td role="cell" data-label="Ticket en Kepler"><div class="ts-celda-detalle"><span class="ts-mono">{{ x.documento }}</span>@if (x.cliente; as c) { <span class="ts-sub">{{ c.nombre ?? 'clave ' + c.clave }}</span> }</div></td>
+                        <td role="cell" data-label="Factura">@if (x.conversion.folio) { <span class="ts-mono">UD1201-{{ x.conversion.folio }}</span> } @else { <span class="muted">—</span> }</td>
+                        <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ money(x.total) }}</td>
+                        <td role="cell" data-label="Qué pasó"><div class="ts-celda-detalle"><p-tag [value]="yaDe(x).label" [severity]="yaDe(x).sev" />@if (yaDe(x).motivo; as m) { <span class="ts-sub">{{ m }}</span> }</div></td>
+                      </tr>
+                    </ng-template>
+                    <ng-template #footer>
+                      <tr class="ts-total">
+                        <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(yaVisibles().length, 'ticket', 'tickets') }}</span></td>
+                        <td role="cell"></td>
+                        <td role="cell" class="ta-r num" data-label="Total con impuestos"><span class="ts-strong">{{ money(totalYa()) }}</span></td>
+                        <td role="cell"></td>
+                      </tr>
+                    </ng-template>
+                  </p-table>
+                } @else {
+                  <div class="ts-empty"><span>Ninguno con «{{ q() }}».</span><button type="button" class="ts-link" (click)="q.set('')">Ver todos</button></div>
+                }
               }
 
               <p class="ts-hint ts-pie">El ticket es un documento de caja de Kepler sin archivo: se ubica por su folio en «Docto previo». Lo ya facturado se ve en
@@ -338,8 +461,19 @@ type Vista = 'dias' | 'polizas';
     .ts-field label, .ts-lbl { font-size:var(--fs-micro); letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
     .ts-sel { min-width:12rem; }
     .ts-corte { appearance:auto; }
-    .ts-buscar { margin:0 0 var(--sp-2); max-width:28rem; }
+    .ts-buscar { margin:var(--sp-4) 0 var(--sp-2); max-width:28rem; }
     .ts-buscar p-iconfield, .ts-q { width:100%; }
+    .ts-buscar-pol { min-width:14rem; }
+    /* [CSU.48] El renglón de total: separado por su borde, no por color. */
+    :host ::ng-deep tr.ts-total > td { border-top:2px solid var(--border-color); font-variant-numeric:tabular-nums; }
+    /* [CSU.48] dense-table.css esconde el pie al apilar (34rem): aquí el total sí se ve, como una ficha más con sus rótulos. */
+    @container densetable (max-width: 34rem) {
+      :host ::ng-deep .dt-stack tfoot { display:block; }
+      :host ::ng-deep .dt-stack tfoot > tr.ts-total { display:flex; flex-direction:column; gap:.25rem; padding:.5rem 0; border-top:2px solid var(--border-color); }
+      :host ::ng-deep .dt-stack tfoot > tr.ts-total > td { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:var(--sp-1) var(--sp-3); border:0; padding:0 .25rem; text-align:right; min-width:0; }
+      :host ::ng-deep .dt-stack tfoot > tr.ts-total > td:empty { display:none; }
+      :host ::ng-deep .dt-stack tfoot > tr.ts-total > td[data-label]::before { content:attr(data-label); flex:0 0 auto; max-width:45%; color:var(--text-muted); font-family:var(--font-body); font-size:var(--fs-xs); font-weight:500; line-height:1.3; text-align:left; }
+    }
     .ts-kbd { font:inherit; font-family:var(--font-mono); font-size:var(--fs-micro); border:1px solid var(--border-color); border-radius:var(--r-sm); padding:0 var(--sp-1); margin-left:var(--sp-1); color:var(--text-muted); }
     app-metric-strip { display:block; margin:.6rem 0 .3rem; }
     .ts-resto { display:flex; flex-wrap:wrap; align-items:baseline; gap:.15rem .4rem; margin:0 0 .8rem; font-size:var(--fs-sm); color:var(--text-main); }
@@ -361,6 +495,7 @@ type Vista = 'dias' | 'polizas';
       /* Prueba visual (Fold 7 y celular): el selector medía 35 px y el buscador 38 con el dedo. */
       .ts-sel, .ts-q { min-height:var(--tap-min); }
       .ts-sel { align-items:center; }
+      .ts-sel.ts-rango { align-items:stretch; }
       /* [CSU.43] La casilla: 44 px con el dedo. PrimeNG tiende su <input> invisible sobre todo .p-checkbox, así que crece el
          área que se toca y la caja sigue de 20 px, centrada. */
       :host ::ng-deep .ts-chk .p-checkbox { width:var(--tap-min); height:var(--tap-min); align-items:center; justify-content:center; }
@@ -376,6 +511,7 @@ type Vista = 'dias' | 'polizas';
     .ts-block .ta-r, .ts-dia .ta-r { text-align:right; }
     .num, .ts-mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
     .ts-strong { font-weight:600; }
+    .ts-sub.ts-mal { color:var(--bad-soft-fg); font-weight:600; }
     .muted { color:var(--text-muted); }
     .ts-empty { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--sp-2); padding:var(--sp-6); color:var(--text-muted); font-size:var(--fs-sm); }
     /* El día: la respuesta primero (Q.1), luego el único botón, la póliza y los tickets. */
@@ -400,7 +536,6 @@ type Vista = 'dias' | 'polizas';
     .ts-marcado > td { background:var(--overlay-selected); }
     .ts-sin-permiso { display:flex; align-items:center; gap:.4rem; margin:.2rem 0 .8rem; }
     .ts-h3 { display:flex; flex-wrap:wrap; align-items:baseline; gap:.5rem; font-size:var(--fs-sm); font-weight:700; margin:1rem 0 .4rem; }
-    .ts-lista { margin:0; padding-left:1.1rem; font-size:var(--fs-sm); line-height:1.7; }
     .ts-pie { margin-top:1rem; line-height:1.5; }
   `],
 })
@@ -413,7 +548,9 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   private readonly confirmar = inject(ConfirmationService);
   private readonly perms = inject(PermissionsService);
   private readonly url = `${environment.apiUrl}/finance/cortes-sucursales/tickets-sin-factura`;
+  private readonly location = inject(Location, { optional: true });
   private sub: Subscription | null = null;
+  private subTodas: Subscription | null = null;
   private subDia: Subscription | null = null;
   private subPol: Subscription | null = null;
   private readonly buscador = viewChild<ElementRef<HTMLInputElement>>('buscador');
@@ -424,6 +561,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly mesLargo = mesLargo;
   readonly queEsLaCuenta = queEsLaCuenta;
   readonly ESTADO = ESTADO;
+  readonly TODAS = TODAS;
   /** Dentro de p-table la fila no trae tipo: estos dos le ponen el tipo al índice (strict templates). */
   claseDe(c: ClaseTicketSinFactura) { return CLASE[c]; }
   causaDe(t: TicketSinFacturaDto) { return causaDeTicket(t); }
@@ -438,6 +576,42 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly err = signal<string | null>(null);
   readonly cargadoEn = signal<Date | null>(null);
   readonly filtro = signal<FiltroDias>('todos');
+
+  // ── [CSU.47] Todas las sucursales ──────────────────────────────────────────────────────────────────────────────
+  readonly todas = signal(false);
+  /** `[CSU.48]` Las sucursales de la bandeja y lo que contestó cada una (`undefined` = leyendo, `null` = no se pudo leer). */
+  private readonly listaTodas = signal<{ codigo: string; nombre: string }[]>([]);
+  private readonly respuestasTodas = signal<ReadonlyMap<string, TicketsSinFacturaDto | null>>(new Map());
+  /** Con el rango, cada sucursal cuenta sólo sus días dentro de él. */
+  readonly filasTodas = computed<FilaSucursal[]>(() => this.listaTodas().map((o) => {
+    const r = this.respuestasTodas();
+    return r.has(o.codigo) ? filaDeSucursal(o, r.get(o.codigo) ?? null, this.rango())
+      : { ...o, estado: 'leyendo' as const, convertible: { tickets: 0, importe: 0 }, diaMayor: null, noSeEscribieron: 0 };
+  }));
+  readonly todasEn = signal<Date | null>(null);
+  readonly resumenTodas = computed(() => ordenarSucursales(this.filasTodas()));
+  /** Mientras lee o si una falló: cuántas van. Con todas leídas lo dice el renglón de total, no se repite arriba. */
+  readonly avisoTodas = computed(() => {
+    const fs = this.filasTodas();
+    const r = this.etiquetaRango();
+    const avance = fs.some((x) => x.estado !== 'lista') ? textoDeTodas(fs) : '';
+    return [r ? `Tickets ${r}` : '', avance].filter(Boolean).join(' · ');
+  });
+  readonly totalTodas = computed(() => totalSucursales(this.filasTodas()));
+
+  // ── [CSU.48] El rango de la fecha del ticket ─────────────────────────────────────────────────────────────────
+  readonly rango = signal<Rango>(SIN_RANGO);
+  readonly rangoSel = signal<Date[] | null>(null);
+  readonly etiquetaRango = computed(() => {
+    const r = this.rango();
+    if (!hayRango(r)) return '';
+    if (r.desde && r.hasta) return r.desde === r.hasta ? `del ${dmy(r.desde)}` : `del ${dmy(r.desde)} al ${dmy(r.hasta)}`;
+    return r.desde ? `desde el ${dmy(r.desde)}` : `hasta el ${dmy(r.hasta as string)}`;
+  });
+  /** Tras convertir, el panel pasa al siguiente corte que tenga algo que marcar (lo dice un aviso). */
+  private avanzarCorte = false;
+  /** La dirección sigue a la pantalla (sucursal, día, vista, mes y filtro) sólo después de leer la que llegó. */
+  private urlLista = false;
 
   readonly diaSel = signal<string | null>(null);
   readonly dia = signal<DiaTicketsSinFacturaDto | null>(null);
@@ -463,28 +637,36 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly polErr = signal<string | null>(null);
   readonly polCargadoEn = signal<Date | null>(null);
   readonly exportando = signal(false);
+  /** `[CSU.47]` Pólizas: la sucursal (vacío = todas) y la búsqueda por factura, ticket o póliza. */
+  readonly polSuc = signal('');
+  readonly polQ = signal('');
 
   readonly puedeConvertir = this.perms.has$(Permission.FINANCE_CORTES_CONVERTIR);
 
   readonly vistas = computed<SegOption[]>(() => [
     { label: 'Días por convertir', value: 'dias' },
-    { label: 'Pólizas escritas', value: 'polizas', count: this.data() ? this.resumen().escritas : undefined },
+    // [CSU.47] Sin cifra: contaba las de la sucursal de siempre y la vista cuenta las del mes de todas (2,990 contra 1,987).
+    { label: 'Pólizas escritas', value: 'polizas' },
   ]);
 
   readonly opcionesSucursal = computed<{ label: string; value: string }[]>(() => {
     const d = this.data();
     if (!d) return [];
-    const lista = d.alcance.todas ? SUCURSALES_POS : d.alcance.sucursales;
-    return lista.map((s) => ({ label: s.nombre, value: s.codigo }));
+    const lista = (d.alcance.todas ? SUCURSALES_POS : d.alcance.sucursales).map((s) => ({ label: s.nombre, value: s.codigo }));
+    // [CSU.47] Con más de una sucursal, la bandeja de todas va primero.
+    return lista.length > 1 ? [{ label: 'Todas las sucursales', value: TODAS }, ...lista] : lista;
   });
 
-  readonly resumen = computed(() => {
+  /** `[CSU.48]` La sucursal recortada al rango: la tira, la tabla de días y su total cuentan lo mismo. */
+  private readonly enElRango = computed(() => {
     const d = this.data();
-    return resumenTickets(d ?? { por_clase: {}, dias: [] });
+    return d ? conRango(d, this.rango()) : null;
   });
+
+  readonly resumen = computed(() => resumenTickets(this.enElRango() ?? { por_clase: {}, dias: [] }));
 
   /** `[CSU.46]` De lo que se puede convertir, los tickets a nombre de un cliente. */
-  readonly conNombre = computed(() => (this.data()?.dias ?? []).reduce((s, d) => s + (d.con_nombre?.tickets ?? 0), 0));
+  readonly conNombre = computed(() => (this.enElRango()?.dias ?? []).reduce((s, d) => s + (d.con_nombre?.tickets ?? 0), 0));
   /**
    * `[CSU.46]` Qué tickets ve la lista (revisión de diseño de C3: los de un cliente con nombre se leen sólo donde la
    * sucursal tiene su interruptor, y eso no se decía).
@@ -512,6 +694,16 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return d ? estadoDeLaEscritura(d.configuracion, d.sucursal, d.nombre, this.nombreV1(), d.configuracion_con_nombre ?? null) : null;
   });
 
+  /**
+   * `[CSU.47]` El aviso de la escritura sólo cuando pide algo: apagada, fuera de la v1 o con tope al día. «La Suite escribe
+   * en Kepler…» sin tope no decide nada y ocupaba un renglón arriba del trabajo.
+   */
+  readonly avisoEscritura = computed(() => {
+    const e = this.escritura();
+    const d = this.data();
+    return e && d && (e.tono === 'aviso' || d.configuracion.tope_dia !== null) ? e : null;
+  });
+
   readonly kpis = computed<MetricStripItem[]>(() => {
     if (!this.data()) return [];
     const r = this.resumen();
@@ -528,7 +720,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
       {
         label: 'Excluidos o por revisar', value: r.revisar.tickets, format: 'number', drill: 'revisar', drillLabel: 'Ver los días con tickets excluidos o por revisar',
         // [CSU.35c] Dice de qué se compone: ya no sólo «no cuadran» (también hay productos sin costo estándar).
-        sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · ${desgloseRevisar(this.data()?.por_clase ?? {})}` : 'ninguno',
+        sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · ${desgloseRevisar(this.enElRango()?.por_clase ?? {})}` : 'ninguno',
       },
       {
         label: 'Escritas por la Suite', value: r.escritas, format: 'number', drill: 'escritas', drillLabel: 'Ver las pólizas que escribió la Suite',
@@ -539,8 +731,9 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     ];
   });
 
-  private readonly renglones = computed<RenglonDia[]>(() => ordenarDias((this.data()?.dias ?? []).map(renglonDia)));
+  private readonly renglones = computed<RenglonDia[]>(() => ordenarDias((this.enElRango()?.dias ?? []).map(renglonDia)));
   readonly diasVisibles = computed(() => this.renglones().filter((r) => cumpleFiltro(r, this.filtro())));
+  readonly totalDiasV = computed(() => totalDias(this.diasVisibles()));
   readonly diaSeleccionado = computed(() => this.renglones().find((r) => r.fecha === this.diaSel()) ?? null);
 
   readonly etiquetaFiltro = computed(() => ({ todos: '', convertible: 'con tickets por convertir', ya_facturado: 'con tickets ya facturados', revisar: 'con tickets para revisar' })[this.filtro()]);
@@ -562,6 +755,24 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return corte ? tickets.filter((t) => t.corte?.clave === corte) : tickets;
   });
   readonly ticketsVisibles = computed<TicketSinFacturaDto[]>(() => ordenarTickets(filtrarPorBusqueda(this.ticketsDelGrupo(), this.q(), camposBuscablesDeTicket)));
+  /** `[CSU.47]` Los ya facturados con la búsqueda del día. */
+  readonly yaVisibles = computed(() => filtrarPorBusqueda(this.dia()?.ya_convertidos ?? [], this.q(), camposBuscablesYa));
+  /** `[CSU.48]` Los renglones de total: suman todo lo que deja ver la búsqueda (todas las páginas). */
+  readonly totalYa = computed(() => sumaImportes(this.yaVisibles(), (x) => x.total));
+  readonly totalTickets = computed(() => {
+    const ts = this.ticketsVisibles();
+    return { total: sumaImportes(ts, (t) => t.total), iva: sumaImportes(ts, (t) => t.iva), ieps: sumaImportes(ts, (t) => t.ieps) };
+  });
+  /**
+   * `[CSU.47]` Lo que pasó con un ticket ya facturado: si la Suite escribió su UD1201 y Kepler ya dijo algo de ella,
+   * manda lo que dice Kepler (dada de baja, por revisar); si no, lo que dice la bitácora.
+   */
+  yaDe(x: DiaTicketsSinFacturaDto['ya_convertidos'][number]): { label: string; sev: Severidad; motivo: string | null } {
+    const c = x.conversion;
+    if (c.estado !== 'escrito' || !c.en_kepler) return estadoDeYaFacturado(c);
+    const e = etiquetaDeConversion(c);
+    return { label: e.label, sev: e.sev, motivo: e.nota };
+  }
 
   readonly subtituloDia = computed(() => {
     const d = this.dia();
@@ -612,15 +823,16 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   });
 
   /** La póliza que se muestra: la de los validados si la validación es de esta selección; si no, la de todo lo convertible. */
-  readonly polizaVista = computed<{ titulo: string; asientos: AsientoPolizaDto[] } | null>(() => {
+  readonly polizaVista = computed<{ titulo: string; asientos: AsientoEnColumnas[]; total: ReturnType<typeof totalPoliza> } | null>(() => {
     const d = this.dia();
     if (!d) return null;
     const v = this.validacion()?.r;
+    const con = (titulo: string, xs: AsientoPolizaDto[]) => { const asientos = asientosEnColumnas(xs); return { titulo, asientos, total: totalPoliza(asientos) }; };
     if (v && v.ok && this.validacionVigente() && v.listos.tickets) {
-      return { titulo: `La póliza de ${plural(v.listos.tickets, 'ticket validado', 'tickets validados')}`, asientos: v.poliza };
+      return con(`La póliza de ${plural(v.listos.tickets, 'ticket validado', 'tickets validados')}`, v.poliza);
     }
     if (this.corteSel() || !d.poliza_del_dia.length) return null;
-    return { titulo: this.marca() ? 'La póliza de todo lo convertible del día' : 'La póliza que se escribiría', asientos: d.poliza_del_dia };
+    return con(this.marca() ? 'La póliza de todo lo convertible del día' : 'La póliza que se escribiría', d.poliza_del_dia);
   });
 
   /** Lo que se dice de un ticket marcado en su renglón: lo que pasó al convertir, o lo que dijo la validación vigente. */
@@ -640,14 +852,34 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   veredictoDe(t: TicketSinFacturaDto) { return this.veredictos().get(t.documento) ?? null; }
   marcado(t: TicketSinFacturaDto): boolean { return this.marcados().has(t.documento); }
 
+  /** `[CSU.47]` Las sucursales que tienen pólizas este mes, por nombre; vacío = todas. */
+  readonly opcionesSucPol = computed(() => {
+    const cods = [...new Set((this.polizas()?.polizas ?? []).map((x) => x.sucursal))];
+    const nombre = (c: string) => SUCURSALES_POS.find((s) => s.codigo === c)?.nombre ?? c;
+    return [{ label: 'Todas', value: '' }, ...cods.map((c) => ({ label: nombre(c), value: c })).sort((a, b) => a.label.localeCompare(b.label, 'es'))];
+  });
+  readonly polizasVisibles = computed<PolizaEscritaDto[]>(() => {
+    const suc = this.polSuc();
+    const rango = this.rango();
+    const ps = (this.polizas()?.polizas ?? []).filter((x) => (!suc || x.sucursal === suc) && enRango(x.fecha, rango));
+    return filtrarPorBusqueda(ps, this.polQ(), (x) => [x.documento, x.ticket, x.poliza === null ? '' : String(x.poliza), money(x.total), String(x.total), x.confirmado_por ?? '']);
+  });
+
+  readonly totalPolizas = computed(() => sumaImportes(this.polizasVisibles(), (x) => x.total));
+
+  /** `[CSU.47]` Las cifras cuentan lo que se ve con el filtro: la tabla tiene que poder llegar a ellas. */
   readonly kpisPolizas = computed<MetricStripItem[]>(() => {
     const p = this.polizas();
     if (!p) return [];
-    const cuentan = p.polizas.filter((x) => cuentaComoEscrita(x.en_kepler));
-    const pasadas = cuentan.filter((x) => x.mes_pasado).length;
+    // [CSU.47] Las cifras cuentan lo que se ve con el filtro Y cuenta como escrita: una dada de baja no suma en el mes.
+    const visibles = this.polizasVisibles();
+    const ps = visibles.filter((x) => cuentaComoEscrita(x.en_kepler));
+    const total = ps.reduce((s, x) => s + Math.round(Number(x.total) * 100), 0) / 100;
+    const pasadas = ps.filter((x) => x.mes_pasado).length;
+    const filtro = visibles.length !== p.polizas.length ? ` · con el filtro (${p.polizas.length.toLocaleString('es-MX')} en el mes)` : '';
     const f = p.fuera;
     return [
-      { label: 'Facturas escritas', value: cuentan.length, format: 'number', sub: `${money(p.total)} con impuestos · ${mesLargo(p.mes)}` },
+      { label: 'Facturas escritas', value: ps.length, format: 'number', sub: `${money(total)} con impuestos · ${mesLargo(p.mes)}${filtro}` },
       { label: 'Escritas con el mes ya pasado', value: pasadas, format: 'number', sub: pasadas ? 'su póliza aparece en un mes que ya terminó' : 'ninguna' },
       ...(f?.de_baja ? [{ label: 'Dadas de baja en Kepler', value: f.de_baja, format: 'number' as const,
         sub: `${money(this.totalFuera('de_baja'))} con impuestos · fuera del total; su póliza se borró con la baja` }] : []),
@@ -675,11 +907,44 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     const m = qp?.get('mes');
     if (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) this.mes.set(m);
     const s = qp?.get('sucursal');
+    const fl = qp?.get('filtro');
+    if (fl === 'convertible' || fl === 'ya_facturado' || fl === 'revisar') this.filtro.set(fl);
+    if (s === TODAS) this.todas.set(true);
+    const desde = qp?.get('desde') ?? null;
+    const hasta = qp?.get('hasta') ?? null;
+    if (fechaDeIso(desde) || fechaDeIso(hasta)) {
+      const r = { desde: fechaDeIso(desde) ? desde : null, hasta: fechaDeIso(hasta) ? hasta : null };
+      this.rango.set(r);
+      this.rangoSel.set([fechaDeIso(r.desde ?? r.hasta), fechaDeIso(r.hasta)].filter((x): x is Date => !!x));
+    }
     this.cargar(s && /^\d{2}$/.test(s) ? s : null);
     if (this.vista() === 'polizas') this.cargarPolizas();
     const f = qp?.get('fecha');
-    if (f && /^\d{4}-\d{2}-\d{2}$/.test(f)) this.abrirDia(f);
+    if (f && /^\d{4}-\d{2}-\d{2}$/.test(f) && !this.todas()) this.abrirDia(f);
+    this.urlLista = true;
   }
+
+  /**
+   * `[CSU.47]` La dirección dice lo que se ve (sucursal o todas, día, vista, mes y filtro): se comparte, se recarga y vuelve
+   * al mismo lugar. Antes ningún filtro quedaba en la dirección.
+   */
+  readonly sincronizaUrl = effect(() => {
+    const p = new URLSearchParams();
+    const suc = this.todas() ? TODAS : this.data()?.sucursal;
+    const vista = this.vista();
+    const fecha = this.diaSel();
+    const filtro = this.filtro();
+    const mes = this.mes();
+    const rango = this.rango();
+    if (!this.urlLista || !this.location) return;
+    if (rango.desde) p.set('desde', rango.desde);
+    if (rango.hasta) p.set('hasta', rango.hasta);
+    if (suc) p.set('sucursal', suc);
+    if (vista === 'polizas') { p.set('vista', 'polizas'); p.set('mes', mes); }
+    if (fecha && vista === 'dias' && !this.todas()) p.set('fecha', fecha);
+    if (filtro !== 'todos') p.set('filtro', filtro);
+    this.location.replaceState(this.location.path().split('?')[0], p.toString());
+  });
 
   /** `/` enfoca el buscador del día cuando está abierto (como en las demás pestañas). */
   @HostListener('document:keydown', ['$event'])
@@ -697,21 +962,111 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.err.set(null);
     const qs = sucursal ? `?sucursal=${encodeURIComponent(sucursal)}` : '';
     this.sub = this.http.get<TicketsSinFacturaDto>(`${this.url}${qs}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => { this.data.set(d); this.cargadoEn.set(new Date()); this.loading.set(false); },
-      error: (e) => { this.err.set(e?.error?.message || 'No se pudieron leer los tickets sin factura'); this.loading.set(false); },
+      next: (d) => {
+        this.data.set(d); this.cargadoEn.set(new Date()); this.loading.set(false);
+        if (this.todas() && !this.filasTodas().length) this.cargarTodas();
+      },
+      // [CSU.47] El error del servidor no se pinta tal cual (regla 20).
+      error: () => { this.err.set('No se pudieron leer los tickets sin factura.'); this.loading.set(false); },
     });
   }
 
   recargar(): void {
-    if (this.vista() === 'polizas') this.cargarPolizas(); else this.cargar();
+    if (this.vista() === 'polizas') this.cargarPolizas(); else if (this.todas()) this.cargarTodas(); else this.cargar();
     if (this.diaSel()) this.cargarDia();
   }
 
   pickSucursal(s: string | null): void {
-    if (!s || s === this.data()?.sucursal) return;
-    this.cerrarDia();
+    if (!s) return;
+    if (s === TODAS) {
+      this.cerrarDia();
+      this.todas.set(true);
+      if (!this.filasTodas().length) this.cargarTodas();
+      return;
+    }
+    const deTodas = this.todas();
+    this.todas.set(false);
+    if (s === this.data()?.sucursal) return;
+    if (!deTodas) this.cerrarDia();
     this.filtro.set('todos');
     this.cargar(s);
+  }
+
+  /** `[CSU.47]` Desde la bandeja: abre la sucursal y, si tiene algo por convertir, su día más grande. */
+  abrirSucursal(r: FilaSucursal | null | undefined): void {
+    if (!r || r.estado !== 'lista') return;
+    this.cerrarDia();
+    this.pickSucursal(r.codigo);
+    if (r.diaMayor) this.abrirDiaDe(r.codigo, r.diaMayor.fecha);
+  }
+
+  /** Abre un día de una sucursal que todavía se está cargando: el día pide su sucursal por la dirección del panel. */
+  private abrirDiaDe(sucursal: string, fecha: string): void {
+    this.diaSuc = sucursal;
+    this.abrirDia(fecha);
+  }
+  private diaSuc: string | null = null;
+
+  /**
+   * `[CSU.47]` Lee todas las sucursales del alcance, tres a la vez, y cada fila se llena al llegar. Una que falla lo dice
+   * en su fila y se reintenta sola, sin tirar las demás.
+   */
+  cargarTodas(): void {
+    const lista = this.opcionesSucursal().filter((o) => o.value !== TODAS);
+    this.subTodas?.unsubscribe();
+    this.todasEn.set(null);
+    this.listaTodas.set(lista.map((o) => ({ codigo: o.value, nombre: o.label })));
+    this.respuestasTodas.set(new Map());
+    this.subTodas = from(lista).pipe(
+      mergeMap((o) => this.http.get<TicketsSinFacturaDto>(`${this.url}?sucursal=${encodeURIComponent(o.value)}`).pipe(
+        map((d) => ({ o, d })), catchError(() => of({ o, d: null as TicketsSinFacturaDto | null })),
+      ), 3),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: ({ o, d }) => this.respuestasTodas.update((m) => new Map(m).set(o.value, d)),
+      complete: () => this.todasEn.set(new Date()),
+    });
+  }
+
+  /** Vuelve a leer una sola sucursal de la bandeja (la que no se pudo leer). */
+  leerSucursal(codigo: string): void {
+    if (!this.listaTodas().some((x) => x.codigo === codigo)) return;
+    this.respuestasTodas.update((m) => { const n = new Map(m); n.delete(codigo); return n; });
+    this.http.get<TicketsSinFacturaDto>(`${this.url}?sucursal=${encodeURIComponent(codigo)}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => this.respuestasTodas.update((m) => new Map(m).set(codigo, d)),
+      error: () => this.respuestasTodas.update((m) => new Map(m).set(codigo, null)),
+    });
+  }
+
+  /** `[CSU.48]` El selector de rango: se aplica al elegir el segundo día; con uno solo, al cerrar, es ese día. */
+  cambiarRango(r: Date[] | null): void {
+    if (!r || !r[0]) { this.quitarRango(); return; }
+    this.rangoSel.set(r);
+    if (r[1]) this.rango.set({ desde: isoDeFecha(r[0]), hasta: isoDeFecha(r[1]) });
+  }
+  alCerrarRango(): void {
+    const r = this.rangoSel();
+    if (r?.[0] && !r[1]) {
+      this.rangoSel.set([r[0], r[0]]);
+      this.rango.set({ desde: isoDeFecha(r[0]), hasta: isoDeFecha(r[0]) });
+    }
+  }
+  quitarRango(): void {
+    this.rangoSel.set(null);
+    this.rango.set(SIN_RANGO);
+  }
+  /** «Ver todos» de la tabla de días: quita el filtro de las cifras y el rango. */
+  limpiarFiltros(): void {
+    this.filtro.set('todos');
+    this.quitarRango();
+  }
+
+  /** `[CSU.47]` Esc en la búsqueda con algo escrito la borra y el panel sigue abierto (antes cerraba el día y perdía las marcas). */
+  limpiarBusqueda(e: Event): void {
+    if (!this.q()) return;
+    e.stopPropagation();
+    e.preventDefault();
+    this.q.set('');
   }
 
   ponerVista(v: Vista): void {
@@ -738,6 +1093,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   cerrarDia(): void {
     this.subDia?.unsubscribe();
     this.diaSel.set(null);
+    this.diaSuc = null;
     this.dia.set(null);
     this.diaErr.set(null);
     this.limpiarSeleccion();
@@ -762,7 +1118,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.diaLoading.set(true);
     this.diaErr.set(null);
     const p = new URLSearchParams({ fecha });
-    const suc = this.data()?.sucursal ?? this.route?.snapshot.queryParamMap.get('sucursal');
+    const suc = this.diaSuc ?? this.data()?.sucursal ?? this.route?.snapshot.queryParamMap.get('sucursal');
     if (suc) p.set('sucursal', suc);
     this.subDia = this.http.get<DiaTicketsSinFacturaDto>(`${this.url}/dia?${p.toString()}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
@@ -770,10 +1126,20 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
         const marcados = this.marcados();
         if (!this.dia() && this.puedeConvertir() && this.esV1()) this.corteSel.set(d.tickets.find((t) => t.corte && seleccionable(t))?.corte?.clave ?? '');
         else if (this.corteSel() && !d.tickets.some((t) => t.corte?.clave === this.corteSel())) this.cambiarCorte('');
+        else if (this.avanzarCorte && this.corteSel() && !this.noEntraron().size
+          && !d.tickets.some((t) => t.corte?.clave === this.corteSel() && seleccionable(t))) {
+          // [CSU.47] El corte ya no tiene qué marcar: pasa al siguiente que sí, y lo dice.
+          const sig = d.tickets.find((t) => t.corte && seleccionable(t))?.corte;
+          if (sig) {
+            this.cambiarCorte(sig.clave);
+            this.toast.add({ severity: 'info', summary: `Sigue el corte ${this.nombreCorte(sig)}`, life: 6000 });
+          }
+        }
+        this.avanzarCorte = false;
         this.seleccion.set(d.tickets.filter((t) => marcados.has(t.documento) && this.sel(t)));
         this.dia.set(d); this.diaCargadoEn.set(new Date()); this.diaLoading.set(false);
       },
-      error: (e) => { this.diaErr.set(e?.error?.message || 'No se pudo leer el día'); this.diaLoading.set(false); },
+      error: () => { this.diaErr.set('No se pudo leer el día.'); this.diaLoading.set(false); },
     });
   }
 
@@ -808,7 +1174,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
       },
       error: (e) => {
         this.validando.set(false);
-        this.toast.add({ severity: 'error', summary: 'No se pudo validar', detail: e?.error?.message || 'Inténtalo otra vez; nada se escribió.', life: 9000 });
+        this.toast.add({ severity: 'error', summary: 'No se pudo validar', detail: e?.status === 403 ? 'Tu puesto no tiene el permiso para convertir.' : 'Inténtalo otra vez; nada se escribió.', life: 9000 });
       },
     });
   }
@@ -842,6 +1208,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
         this.validacion.set(null);
         const no = r.no_encolados ?? [];
         this.noEntraron.set(new Map(no.map((x) => [x.documento, x])));
+        this.avanzarCorte = true;
         const noTxt = no.length ? ` ${plural(no.length, 'marcado no entró', 'marcados no entraron')}: cada uno dice por qué en su renglón.` : '';
         if (r.ok) {
           this.toast.add({
@@ -856,7 +1223,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
       },
       error: (e) => {
         this.confirmando.set(false);
-        this.toast.add({ severity: 'error', summary: 'No se pudo convertir', detail: e?.error?.message || 'Inténtalo otra vez; nada se puso en cola.', life: 9000 });
+        this.toast.add({ severity: 'error', summary: 'No se pudo convertir', detail: e?.status === 403 ? 'Tu puesto no tiene el permiso para convertir.' : 'Inténtalo otra vez; nada se puso en cola.', life: 9000 });
       },
     });
   }
@@ -879,7 +1246,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.polErr.set(null);
     this.subPol = this.http.get<PolizasEscritasDto>(`${this.url}/polizas?mes=${encodeURIComponent(this.mes())}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (p) => { this.polizas.set(p); this.polCargadoEn.set(new Date()); this.polLoading.set(false); },
-      error: (e) => { this.polErr.set(e?.error?.message || 'No se pudieron leer las pólizas'); this.polLoading.set(false); },
+      error: () => { this.polErr.set('No se pudieron leer las pólizas.'); this.polLoading.set(false); },
     });
   }
 
@@ -912,12 +1279,14 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
         { header: 'Confirmó', get: (x: PolizaEscritaDto) => x.confirmado_por ?? '' },
         ...(conKepler ? [{ header: 'En Kepler', get: (x: PolizaEscritaDto) => (x.en_kepler ? EN_KEPLER[x.en_kepler].label : '') }] : []),
       ];
-      const fuera = p.polizas.filter((x) => !cuentaComoEscrita(x.en_kepler));
+      // [CSU.47] El Excel sale de lo que se ve con el filtro; las dadas de baja van a su propia hoja, fuera del total.
+      const visibles = this.polizasVisibles();
+      const fuera = visibles.filter((x) => !cuentaComoEscrita(x.en_kepler));
       await exportXlsx(`polizas-suite-${p.mes}`, [
         {
           name: mesLargo(p.mes),
           title: `Facturas no fiscales que escribió la Suite en Kepler — pólizas de ${mesLargo(p.mes)}`,
-          rows: p.polizas.filter((x) => cuentaComoEscrita(x.en_kepler)),
+          rows: visibles.filter((x) => cuentaComoEscrita(x.en_kepler)),
           cols: cols(false),
         },
         ...(fuera.length ? [{

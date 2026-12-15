@@ -6,7 +6,11 @@ import { environment } from '../../../environments/environment';
 import type { CasillaAntesDelCambio, CasillaPedida, ResultadoCambioFicha, Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
 import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
-import type { BusquedaMaestro, ResultadoCambioEstadoCliente } from '@megadulces/contracts';
+import type {
+  BusquedaMaestro,
+  ResultadoCambioEstadoCliente,
+  VistaDelMaestro,
+} from '@megadulces/contracts';
 import type { AltaPorDia, ResumenDeCartera } from '@megadulces/contracts';
 
 /** `[ICR.Z0.1]` Lo que devuelve abrir un folio (total o cíclico): un total trae sus negativos y su hora de corte. */
@@ -1095,10 +1099,13 @@ export class ComercialService {
    * Las claves del maestro de Kepler (3,177), con lo que la Suite guarda de cada una.
    * ⛔ No reemplaza a `listCustomers`: ése lo consume la app del vendedor y su respuesta no cambia.
    */
-  buscarEnMaestro(opts: { q?: string; soloBajas?: boolean; page?: number; pageSize?: number } = {}) {
+  buscarEnMaestro(
+    opts: { q?: string; vista?: VistaDelMaestro; page?: number; pageSize?: number } = {},
+  ) {
     let params = new HttpParams();
     if (opts.q) params = params.set('q', opts.q);
-    if (opts.soloBajas) params = params.set('solo_bajas', 'true');
+    // `todas` no se manda: es el valor por omisión del servidor y ensuciaría la URL.
+    if (opts.vista && opts.vista !== 'todas') params = params.set('vista', opts.vista);
     if (opts.page) params = params.set('page', String(opts.page));
     if (opts.pageSize) params = params.set('pageSize', String(opts.pageSize));
     return this.http.get<BusquedaMaestro>(`${this.base}/customers/maestro`, { params });
@@ -2091,8 +2098,9 @@ export class ComercialService {
     if (search) params = params.set('search', search);
     return this.http.get<ErpCustomerRow[]>(`${this.base}/analytics/erp-customers`, { params });
   }
+  /** `null` = la venta de esa clave está sumada con la de otra y no se separa (no es «sin compras»). */
   erpCustomerProducts(code: string) {
-    return this.http.get<ErpCustomerProduct[]>(`${this.base}/analytics/erp-customers/${encodeURIComponent(code)}/products`);
+    return this.http.get<ErpCustomerProduct[] | null>(`${this.base}/analytics/erp-customers/${encodeURIComponent(code)}/products`);
   }
   erpPromotions() {
     return this.http.get<ErpPromoRow[]>(`${this.base}/analytics/erp-promotions`);
@@ -3975,8 +3983,9 @@ export interface ErpCustomerRow {
   rfc: string | null;
   city: string | null;
   last_purchase: string | null;
-  rev_180d: number;
-  products: number;
+  /** null = sin dato: su venta está sumada con la de otra clave y no se reparte. */
+  rev_180d: number | null;
+  products: number | null;
 }
 export interface ErpCustomerProduct {
   sku: string;

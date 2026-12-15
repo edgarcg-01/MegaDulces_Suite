@@ -39,12 +39,12 @@
  */
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, cambiarEstado } from '@megadulces/platform-core';
 import { InventoryCountService, SIN_EQUIVALENCIA, TOPE_CANTIDAD_CONTADA, sinEquivalenciaPendiente } from '../inventory-count.service';
 import { costosDelInventario } from '../costo-del-inventario';
 import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre, elegirLectura, factoresDeEmpaque, type LecturaDelModelo, type ModoDeCierre } from './cierre-con-ajuste';
 import { repetir } from './repeticion';
-import { Rechazo, type EstadoActa, type Folio1313, type TipoTarea } from './modelo';
+import { Rechazo, type EstadoActa, type Folio1313, type MotivoPrevencion, type TipoTarea } from './modelo';
 import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
 import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
@@ -355,6 +355,22 @@ export interface Estado13 {
   excepciones: Excepcion13[];
   /** ⭐ `[ICR.13+13.E14]` Quien pregunta puede autorizarla: supervisor del folio o capitán, con el folio contándose. */
   puede_autorizar_excepcion: boolean;
+  /** `[ICR.RD3b]` El conteo y reconteo de diferencias; `null` en el 13+13 de La Piedad. ⛔ Sin cantidades. */
+  diferencias: Diferencias13 | null;
+}
+
+/** `[ICR.RD3b]` Lo que el supervisor ve del reconteo de diferencias: la hora de corte, Prevención y la calidad del conteo. */
+export interface Diferencias13 {
+  /** Quién dio la hora de corte y cuándo; `null` si no se ha cortado. */
+  corte: { en: string; user_id: string; nombre: string | null } | null;
+  /** Quien pregunta puede dar la hora de corte ahora (la misma regla que la acción). */
+  puede_cortar: boolean;
+  /** Por qué no, en palabras; `null` si puede o si ya se cortó. */
+  no_corta: string | null;
+  /** Lo que pasó a Prevención hasta ahora, por motivo (D31). */
+  prevencion: { total: number; por_motivo: Record<MotivoPrevencion, number> };
+  /** La calidad del conteo por persona, de los reconteos de diferencias (D32): ubicaciones recontadas y en cuántas acertó. */
+  calidad: { user_id: string; nombre: string | null; revisados: number; aciertos: number }[];
 }
 
 /** `[ICR.13+13.E14]` Una persona del folio por su nombre (el id se queda para la acción). */
@@ -423,6 +439,11 @@ const MENSAJES: Record<string, string> = {
   CONTADOR_SIGUE_CONTANDO: 'Primero termina de contar tus anaqueles; después te tocan recuentos.',
   // `[ICR.13+13.E14]` La excepción a la regla 5.
   MOTIVO_REQUERIDO: 'Falta el motivo de la excepción.',
+  // `[ICR.RD2]` La hora de corte del reconteo de diferencias (D33).
+  NO_ES_FLUJO_DE_DIFERENCIAS: 'Este inventario no tiene hora de corte: se recuenta hasta terminar.',
+  NO_PUEDE_CORTAR: 'La hora de corte la da un supervisor de este inventario o el capitán.',
+  ANAQUELES_ABIERTOS: 'Todavía hay anaqueles sin cerrar: primero se termina de contar.',
+  YA_SE_CORTO: 'El reconteo ya se cortó.',
 };
 
 /**
@@ -870,6 +891,45 @@ export class Recuento13Service {
     });
   }
 
+  /**
+   * `[ICR.RD2]` La hora de corte del reconteo de diferencias (Edgar, 2026-12-14, D33): el supervisor del folio o el
+   * capitán la da con todo contado, una sola vez. Como cada acción, el modelo decide primero (`cortarReconteo`); sólo
+   * si acepta se escribe en el folio quién y cuándo, y el motor cancela con su motivo lo que no se alcanzó a recontar:
+   * esos productos pasan a Prevención con nombre. ⛔ Nunca es automática.
+   */
+  async cortarReconteo(countId: string): Promise<{ cortado: true; en: string; motor: Hecho13['motor'] }> {
+    const uid = this.userId();
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await this.folio13(trx, countId, true);
+      await candado13(trx, countId);
+      const { l, a, r } = await reconstruir13(trx, countId);
+      const puede = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid) || (!!l.folio.captain_user_id && l.folio.captain_user_id === uid);
+      if (!puede) throw rechazoHttp('NO_PUEDE_CORTAR');
+      const ahora: Date = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t;
+      try {
+        r.folio.cortarReconteo(uid, a.minuto(ahora));
+      } catch (e) {
+        if (e instanceof Rechazo) throw rechazoHttp(e.codigo, e.message);
+        throw e;
+      }
+      const n = await trx('commercial.inventory_counts')
+        .where({ id: countId })
+        .whereNull('recount_cutoff_at')
+        .update({ recount_cutoff_at: ahora, recount_cutoff_by: uid, updated_at: ahora, updated_by: uid });
+      // Bajo el candado nadie más corta: si no se escribió, la base y el modelo no cuadran.
+      if (n !== 1) throw rechazoHttp('YA_SE_CORTO');
+      let motor: Hecho13['motor'] = 'al_dia';
+      try {
+        await trx.transaction((sp) => reconciliar13(sp, countId, uid));
+      } catch (e) {
+        motor = 'NO_MEDIDO';
+        this.logger.error(`[ICR.RD2] NO MEDIDO: el motor falló después de la hora de corte del folio ${countId}: ${(e as Error).message}. El corte quedó; la siguiente acción lo reintenta.`);
+      }
+      this.logger.log(`[ICR.RD2] folio ${countId}: hora de corte del reconteo, la dio ${uid}`);
+      return { cortado: true, en: new Date(ahora).toISOString(), motor };
+    });
+  }
+
   /** Devolver a la fila una tarea tomada (la mía, o la de cualquiera si soy supervisor del folio). */
   async soltar(countId: string, tareaId: string): Promise<{ soltada: true; tarea_id: string }> {
     const uid = this.userId();
@@ -1065,8 +1125,42 @@ export class Recuento13Service {
         })),
         puede_autorizar_excepcion:
           !!uid && CONTABLES.includes(folio.status) && (l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid) || l.folio.captain_user_id === uid),
+        diferencias: r.folio.esDeDiferencias() ? await this.diferenciasDelFolio(trx, r.folio, l.folio, folio.status, uid, nombres) : null,
       };
     });
+  }
+
+  /**
+   * `[ICR.RD3b]` El bloque del reconteo de diferencias para el supervisor. Quién puede cortar lo dice el modelo
+   * (`porQueNoCorta`, la misma regla que la acción); quién y cuándo cortó, el folio. Sin cantidades.
+   */
+  private async diferenciasDelFolio(
+    trx: Knex.Transaction,
+    modelo: Folio1313,
+    f: { recount_cutoff_at?: Date | string | null; recount_cutoff_by?: string | null },
+    status: string,
+    uid: string | null,
+    conocidos: ReadonlyMap<string, string | null>,
+  ): Promise<Diferencias13> {
+    const calidad = modelo.calidadPorContador();
+    const faltan = [...new Set([...calidad.map((c) => c.persona), ...(f.recount_cutoff_by ? [f.recount_cutoff_by] : [])])].filter((id) => !conocidos.has(id) && UUID.test(id));
+    const mas = new Map<string, string | null>(
+      faltan.length ? ((await trx('identity.users').whereIn('id', faltan).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[]).map((u) => [u.id, u.nombre ?? u.username]) : [],
+    );
+    const nombre = (id: string) => conocidos.get(id) ?? mas.get(id) ?? null;
+    const por_motivo: Record<MotivoPrevencion, number> = { reconteo_no_cuadra: 0, no_se_encontro: 0, sobrante: 0, corte: 0 };
+    const prev = modelo.enPrevencion();
+    for (const p of prev) por_motivo[p.motivo]++;
+    const no = uid ? modelo.porQueNoCorta(uid) : 'NO_PUEDE_CORTAR';
+    const contandose = CONTABLES.includes(status);
+    const cortado = !!f.recount_cutoff_at && !!f.recount_cutoff_by;
+    return {
+      corte: cortado ? { en: iso(f.recount_cutoff_at)!, user_id: f.recount_cutoff_by!, nombre: nombre(f.recount_cutoff_by!) } : null,
+      puede_cortar: contandose && no === null,
+      no_corta: cortado || (contandose && no === null) ? null : !contandose ? 'El folio ya no se está contando.' : MENSAJES[no!] ?? no,
+      prevencion: { total: prev.length, por_motivo },
+      calidad: calidad.map((c) => ({ user_id: c.persona, nombre: nombre(c.persona), revisados: c.revisados, aciertos: c.aciertos })),
+    };
   }
 
   // ── `[ICR.13+13.F]` La firma del acta ───────────────────────────────────────────────────────────────────────
@@ -1182,7 +1276,11 @@ export class Recuento13Service {
         pass: 1,
         signed_by: uid,
         read_at: trx.raw('clock_timestamp()'),
-        gate: JSON.stringify({ metodo: METODO_13_13, como: firmaComo, acta, con_salvedades: conSalvedades, salvedades: conSalvedades ? escritas : null }),
+        // `[ICR.RD2]` El acta del reconteo de diferencias lo declara: la base le exige tres condiciones, no cinco.
+        gate: JSON.stringify({
+          metodo: METODO_13_13, como: firmaComo, acta, con_salvedades: conSalvedades, salvedades: conSalvedades ? escritas : null,
+          ...(rec.a.cfg.parametros?.flujo_diferencias === 1 ? { flujo_diferencias: 1 } : {}),
+        }),
         // `[ICR.13+13.F.S]` El acta en sus columnas: la base vuelve a exigir lo que el modelo decidió (ck_inv_acts_13_13,
         // ck_inv_acts_cumple y ck_inv_acts_forzada). Un acta que dice cumplir sin cumplir, o forzada sin motivo, no entra.
         method: METODO_13_13,
@@ -1195,9 +1293,11 @@ export class Recuento13Service {
         created_by: uid,
         updated_by: uid,
       });
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({ status: 'ready_to_reconcile', updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'ready_to_reconcile', actor: uid, nombre: `El folio ${folio.folio}`,
+        reason: conSalvedades ? escritas : null,
+        set: { updated_at: trx.raw('clock_timestamp()'), updated_by: uid },
+      });
       this.logger.log(`[ICR.13+13.F] folio ${folio.folio}: acta 13+13 firmada (${firmaComo}${conSalvedades ? ', con salvedades' : ''})`);
     });
     return (await this.estado(countId, tieneClaveDeFirma)).firma;
@@ -1389,11 +1489,11 @@ export class Recuento13Service {
       const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
       // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre: si no, siguen vivos en un folio cerrado.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
-      await trx('commercial.inventory_counts').where({ id: countId }).update({
-        status: 'reconciled', reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
+      await cambiarEstado(trx, { machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'reconciled', actor: uid, nombre: `El folio ${folio.folio}`, set: {
+        reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
         updated_at: trx.fn.now(), updated_by: uid,
-      });
+      } });
       // `[ICR.SEG.2]` La lista que la sucursal busca y recuenta, sembrada con el folio ya cerrado. Si no se puede (las
       // reglas sin contestar), el cierre sigue y lo dice; la lista se siembra después.
       const seguimiento = await sembrarAlCerrar(trx, countId, uid, this.logger);

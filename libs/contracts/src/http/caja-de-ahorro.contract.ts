@@ -175,3 +175,191 @@ export function estadoDelReversoEnPalabras(e: EstadoDelReversoHttp): string {
     default: return 'Registrada';
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[CAH.1.1]` El ahorrador: lo que el recibo descontó, por persona.
+//
+// ⛔⛔ NINGÚN campo de acá se llama «saldo», y es a propósito. Medido en prod el 2026-12-12:
+//  · El recibo sólo ve ENTRAR. `056` y `057` son los dos deducciones (`detail_kind` 004); no
+//    existe un concepto de devolución, así que a quien ya retiró su ahorro el recibo lo sigue
+//    contando como si lo tuviera. La suma es lo DESCONTADO en nueve años, no lo que tiene.
+//  · La entrega la hace el fondo, que es externo a Mega Dulces, y ningún libro nuestro la
+//    atestigua. Por eso `entregadoConocido` es `false` y no hay un campo que lo niegue.
+//  · `057` es el ABONO semanal al préstamo, nunca el adeudo. El otorgamiento no está en el
+//    recibo (0 renglones) y la cuenta contable global lleva 3,095 movimientos con 20
+//    referencias distintas, así que tampoco se puede repartir por persona. Sumar `057` dice
+//    cuánto PAGÓ alguien, jamás cuánto debe — y por eso acá no hay ningún campo de deuda.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Dónde está una persona respecto de su ahorro, derivado de cuándo fue su último descuento. */
+export type EstadoDeAhorradorHttp = 'ahorrando' | 'pausado' | 'inactivo';
+
+/** Una persona en la lista. Trae sólo lo que el agregado puede sostener; el resto, en su detalle. */
+export interface AhorradorEnPadronHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  readonly estado: EstadoDeAhorradorHttp;
+  /** Días entre su último descuento de ahorro y el corte del repositorio. */
+  readonly diasSinDescuento: number;
+  /** Centavos. ⛔ Lo DESCONTADO por el recibo, sin impuestos; no es lo que la persona tiene. */
+  readonly descontado: string;
+  /** Centavos. Lo que abonó a su préstamo. ⛔ No es lo que debe. */
+  readonly abonadoAlPrestamo: string;
+  /** Semanas distintas con descuento de ahorro. Una semana recargada cuenta UNA vez. */
+  readonly semanas: number;
+  readonly desde: string | null;
+  readonly hasta: string | null;
+  /** Centavos del descuento más reciente. `null` si nunca tuvo uno. */
+  readonly cuotaVigente: string | null;
+  /** Cuántos importes distintos usó. 1 = cuota fija; más = la cambió. */
+  readonly cuotasDistintas: number;
+}
+
+/** La lista entera, con hasta dónde llegó el dato que la sostiene. */
+export interface PadronDeAhorradoresHttp {
+  readonly ahorradores: readonly AhorradorEnPadronHttp[];
+  /** El día de pago más reciente del repositorio vigente: el corte contra el que se midió el estado. */
+  readonly corte: string | null;
+  /** Cuándo llegó ese dato a la Suite. ⛔ Si está viejo, TODA la lista está vieja. */
+  readonly datoRecibidoEl: string | null;
+  /** ⛔ Siempre `false`: nadie registra las entregas del fondo (ver el aviso de arriba). */
+  readonly entregadoConocido: false;
+}
+
+/** Un movimiento del recibo, para que cada cifra se pueda recorrer hasta su documento (ley 12). */
+export interface MovimientoDeAhorradorHttp {
+  readonly semana: string;
+  readonly paidOn: string;
+  readonly concepto: '056' | '057';
+  /** Centavos, sin impuestos. */
+  readonly centavos: string;
+  readonly documento: string;
+}
+
+/** Una persona, con sus movimientos. */
+export interface AhorradorHttp extends AhorradorEnPadronHttp {
+  /** Desde cuándo repite el mismo importe sin cambiarlo. */
+  readonly cuotaDesde: string | null;
+  readonly corte: string | null;
+  readonly datoRecibidoEl: string | null;
+  readonly entregadoConocido: false;
+  /** Del más nuevo al más viejo. */
+  readonly movimientos: readonly MovimientoDeAhorradorHttp[];
+  /** Renglones que no se pudieron leer: se declaran, no se descartan en silencio. */
+  readonly renglonesIlegibles: number;
+}
+
+/** El estado del ahorrador, en palabras de quien lo opera. ⛔ Sin códigos internos (ley 18). */
+export function estadoDeAhorradorEnPalabras(e: EstadoDeAhorradorHttp): string {
+  switch (e) {
+    case 'ahorrando': return 'Ahorrando';
+    case 'pausado': return 'Sin descuento reciente';
+    default: return 'Dejó de ahorrar';
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[CAH.1.0a-d]` EL PADRÓN — lo que el fondo DICTA, no lo que el recibo contó
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+//
+// ⭐⭐ Todo lo de arriba es DERIVADO del recibo y contesta «qué pasó». Lo de acá abajo es lo que
+// una persona DECIDE: a quién se inscribe, con qué cuota y en qué estado. Son dos universos
+// distintos y la pantalla no los puede mezclar: `AhorradorEnPadronHttp` sale de la nómina y
+// `SocioHttp` sale del padrón del fondo. Que una persona esté en uno y no en el otro **es** el
+// hallazgo, no un error de la consulta.
+
+/** Los dos estados que puede tener un socio DENTRO de su membresía. La baja no es un estado. */
+export type EstadoDeSocioHttp = 'activo' | 'suspendido';
+
+/** Una persona inscrita en el fondo. */
+export interface SocioHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  /** El `No.` del libro. No se repite ni se reutiliza. */
+  readonly memberNo: number;
+  readonly joinedOn: string;
+  /** `null` = sigue siendo socio. */
+  readonly leftOn: string | null;
+  readonly leftReason: string | null;
+  /** El estado vigente hoy. `null` cuando ya salió del fondo. */
+  readonly estado: EstadoDeSocioHttp | null;
+  /** Por qué está suspendido, si lo está. */
+  readonly motivoDelEstado: string | null;
+  /** La cuota vigente hoy, en centavos. Es una RETENCIÓN NETA: no lleva impuestos. */
+  readonly cuotaMinor: string | null;
+  readonly cuotaDesde: string | null;
+  readonly autoridad: string;
+}
+
+/** El padrón del fondo, que NO es el padrón derivado del recibo. */
+export interface PadronDelFondoHttp {
+  readonly socios: readonly SocioHttp[];
+  /** Cuántos siguen siendo socios (sin `leftOn`). */
+  readonly activos: number;
+  /** Cuántos están suspendidos hoy. */
+  readonly suspendidos: number;
+  /** Cuántos salieron del fondo. */
+  readonly dadosDeBaja: number;
+  /**
+   * ⭐⭐ Cuántas personas el recibo le descuenta caja de ahorro y **no están inscritas**. Es el
+   * hueco que el frente tenía: a cada una, asentar la semana le abre una cuenta INMUTABLE del
+   * libro sin que nadie la haya autorizado.
+   */
+  readonly descuentanSinSerSocios: number;
+}
+
+/** Qué dice el contraste entre lo que el fondo dictó y lo que el recibo descontó. */
+export type MarcaDelReciboHttp =
+  | 'cuadra' | 'importe_distinto' | 'sin_descuento'
+  | 'descuento_en_suspension' | 'no_es_socio' | 'sin_cuota_dictada';
+
+/** Una semana de una persona, contrastada contra lo que el fondo dictó. */
+export interface ContrasteHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  readonly semana: string;
+  readonly marca: MarcaDelReciboHttp;
+  /** Centavos que el fondo dictó; `null` cuando no hay cuota que rija. */
+  readonly dictado: string | null;
+  /** Centavos que el recibo descontó; `null` cuando no descontó nada. */
+  readonly descontado: string | null;
+  /** En palabras, listo para mostrar: ya dice los dos importes. */
+  readonly explicacion: string;
+}
+
+/** El contraste de una semana entera. */
+export interface ContrasteDeSemanaHttp {
+  readonly semana: string;
+  readonly marcas: readonly ContrasteHttp[];
+  /** Cuántas cuadraron. No se listan: lo que es trabajo son las marcas. */
+  readonly cuadran: number;
+  /** El universo: cuántas personas se contrastaron en total. */
+  readonly personas: number;
+}
+
+/** Lo que devuelve cualquiera de los cuatro actos del padrón. */
+export interface ResultadoDelPadronHttp {
+  readonly socio: SocioHttp;
+  /** Qué se escribió, en palabras, para que quede en el aviso de la pantalla. */
+  readonly hecho: string;
+}
+
+/** El estado de un socio, en palabras de quien lo opera. ⛔ Sin códigos internos. */
+export function estadoDeSocioEnPalabras(e: EstadoDeSocioHttp | null, leftOn: string | null): string {
+  if (leftOn) return 'Dado de baja';
+  if (e === 'suspendido') return 'Suspendido';
+  if (e === 'activo') return 'Activo';
+  return 'Sin estado registrado';
+}
+
+/** La marca del contraste, en palabras. La que más importa es la de quien no es socio. */
+export function marcaDelReciboEnPalabras(m: MarcaDelReciboHttp): string {
+  switch (m) {
+    case 'cuadra': return 'Cuadra';
+    case 'importe_distinto': return 'Descontó otro importe';
+    case 'sin_descuento': return 'No se le descontó';
+    case 'descuento_en_suspension': return 'Se le descontó estando suspendido';
+    case 'no_es_socio': return 'No está inscrito en el fondo';
+    default: return 'El fondo no tenía cuota dictada';
+  }
+}

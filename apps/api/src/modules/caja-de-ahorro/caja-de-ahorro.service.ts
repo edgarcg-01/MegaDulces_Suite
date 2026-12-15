@@ -43,6 +43,16 @@ import {
   motivoDeReverso,
   planDeReverso,
   type AsientoDeLaSemana,
+  CONCEPTO_AHORRO,
+  CONCEPTO_PRESTAMO,
+  aCentavos,
+  derivarEstadoDeAhorrador,
+  estadoPorDiasSinDescuento,
+  // `[CAH.1.0a-d]` el dominio PURO del padron: aca no se repite ni una de sus validaciones.
+  inscribir, cambiarCuota, cambiarEstado, darDeBaja,
+  cuotaVigenteA, estadoVigenteA, contrastarRecibo, esMarcaQuePideAtencion,
+  type Socio, type Cuota, type TramoDeEstado, type EstadoDeSocio,
+  type ContrasteDelRecibo, type Resultado,
 } from '@megadulces/hr';
 import { semanaDeCajaDeAhorro, type Contexto } from '@megadulces/finance';
 // ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
@@ -50,7 +60,13 @@ import { semanaDeCajaDeAhorro, type Contexto } from '@megadulces/finance';
 import type {
   AsientoRevertibleHttp, BandejaDeSemanasHttp, ConceptoDeAhorro, ResultadoDeReversoHttp,
   ResultadoDeSemanaHttp, ReversoDeSemanaHttp, SemanaDeAhorroHttp, SemanaEnLaBandejaHttp,
+  AhorradorEnPadronHttp, AhorradorHttp, MovimientoDeAhorradorHttp, PadronDeAhorradoresHttp,
+  SocioHttp, PadronDelFondoHttp, ContrasteHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp,
+  EstadoDeSocioHttp,
 } from '@megadulces/contracts';
+// CUENTA arma las dos cuentas del ahorrador en el libro. Se usa en el ALTA, no al asentar:
+// hoy asentarSemana las abre de quien caiga en el recibo, y una cuenta del libro es inmutable.
+import { CUENTA } from '@megadulces/contracts';
 
 /**
  * Cuánto vive una solicitud de reversa antes de vencer. Es el mismo plazo que el resto del libro
@@ -541,6 +557,538 @@ export class CajaDeAhorroService {
     return new Set(rows.map((r: { event_ref: string }) => r.event_ref));
   }
 
+  /**
+   * `[CAH.1.1]` **El padrón**: una fila por persona.
+   *
+   * ── Por qué se agrega en la base y no en el módulo puro ───────────────────────────────────
+   * Traer los renglones crudos cuesta **61,307 filas y 15.2 MB** (medido en prod el 2026-12-12).
+   * El detalle de UNA persona sí los trae (538 filas la más antigua) y ahí sí corre el módulo
+   * puro. ⛔ Y como entonces el estado se calcula por dos caminos, el umbral NO se repite: los
+   * dos llaman a `estadoPorDiasSinDescuento`, que vive en `libs/hr`. Si se escribiera dos veces,
+   * la lista y el detalle de la misma persona podrían decir cosas distintas el mismo día.
+   *
+   * ── La conversión a centavos es la MISMA regla ────────────────────────────────────────────
+   * `aCentavos` trunca a dos decimales y **rechaza** un tercer decimal con valor. El agregado lo
+   * replica con `amount = trunc(amount,2)`: lo que no cumple no se suma, se **cuenta** como
+   * ilegible. Hoy son 0 de 61,307 — pero si mañana aparece uno, se declara en vez de redondearse
+   * en silencio.
+   */
+  async verPadron(tenantId?: string): Promise<PadronDeAhorradoresHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const { rows } = await trx.raw(
+        `WITH r AS (
+           SELECT d.employee_code, (d.concept_code = ?) AS es_ahorro, d.paid_on, d.amount,
+                  (d.amount IS NULL OR d.amount <> trunc(d.amount, 2)) AS ilegible
+             FROM contpaqi_ods.v_nomina_detalle_concepto d
+            WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?)
+         )
+         SELECT r.employee_code,
+                coalesce(e.full_name, r.employee_code) AS nombre,
+                round(coalesce(sum(r.amount) FILTER (WHERE r.es_ahorro AND NOT r.ilegible), 0) * 100)::bigint::text AS descontado,
+                round(coalesce(sum(r.amount) FILTER (WHERE NOT r.es_ahorro AND NOT r.ilegible), 0) * 100)::bigint::text AS abonado,
+                count(DISTINCT r.paid_on) FILTER (WHERE r.es_ahorro AND NOT r.ilegible) AS semanas,
+                to_char(min(r.paid_on) FILTER (WHERE r.es_ahorro AND NOT r.ilegible), 'YYYY-MM-DD') AS desde,
+                to_char(max(r.paid_on) FILTER (WHERE r.es_ahorro AND NOT r.ilegible), 'YYYY-MM-DD') AS hasta,
+                count(DISTINCT r.amount) FILTER (WHERE r.es_ahorro AND NOT r.ilegible) AS cuotas,
+                round(((array_agg(r.amount ORDER BY r.paid_on DESC)
+                        FILTER (WHERE r.es_ahorro AND NOT r.ilegible))[1]) * 100)::bigint::text AS cuota
+           FROM r LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = r.employee_code
+          GROUP BY r.employee_code, e.full_name`,
+        [CONCEPTO_AHORRO, REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO]],
+      );
+
+      // El corte es el día de pago más reciente del repositorio, igual que `ultimaSemanaDelRepositorio`
+      // del módulo puro. ⛔ Nunca el reloj: el día que la carga del recibo se atrase, medir contra hoy
+      // declararía inactivo al padrón entero sin que nadie se hubiera ido.
+      let corte: string | null = null;
+      for (const f of rows as Record<string, string | null>[]) {
+        const h = f['hasta'];
+        if (h && (corte === null || h > corte)) corte = h;
+      }
+
+      const ahorradores: AhorradorEnPadronHttp[] = (rows as Record<string, string | null>[]).map((f) => {
+        const hasta = f['hasta'] ?? null;
+        const dias = hasta && corte ? this.diasEntre(hasta, corte) : Number.MAX_SAFE_INTEGER;
+        return {
+          employeeCode: String(f['employee_code']),
+          nombre: String(f['nombre']),
+          estado: estadoPorDiasSinDescuento(dias),
+          diasSinDescuento: dias,
+          descontado: String(f['descontado'] ?? '0'),
+          abonadoAlPrestamo: String(f['abonado'] ?? '0'),
+          semanas: Number(f['semanas'] ?? 0),
+          desde: f['desde'] ?? null,
+          hasta,
+          cuotaVigente: f['cuota'] ?? null,
+          cuotasDistintas: Number(f['cuotas'] ?? 0),
+        };
+      });
+
+      // El mismo orden que el módulo puro: quien más lleva descontado, primero.
+      ahorradores.sort((a, b) => {
+        const x = BigInt(a.descontado), y = BigInt(b.descontado);
+        return x < y ? 1 : x > y ? -1 : a.employeeCode < b.employeeCode ? -1 : 1;
+      });
+
+      const { datoRecibidoEl } = await this.ultimoDato(trx);
+      return { ahorradores, corte, datoRecibidoEl, entregadoConocido: false as const };
+    });
+  }
+
+  /**
+   * `[CAH.1.1]` **Una persona**, con sus movimientos, para que cada cifra se recorra hasta su
+   * documento (ley 12). Acá sí corre el módulo puro sobre los renglones.
+   */
+  async verAhorrador(empleado: string, tenantId?: string): Promise<AhorradorHttp> {
+    const code = String(empleado ?? '').trim();
+    if (!code) throw new BadRequestException('Falta el número de empleado');
+    return this.enTenant(tenantId, async (trx) => {
+      const { rows } = await trx.raw(
+        `SELECT d.source_repo, d.employee_code, d.payroll_doc::text AS payroll_doc, d.concept_code,
+                d.amount::text AS amount,
+                to_char(d.period_from,'YYYY-MM-DD') AS period_from,
+                to_char(d.period_to,'YYYY-MM-DD')   AS period_to,
+                to_char(d.paid_on,'YYYY-MM-DD')     AS paid_on,
+                d.payroll_type, d.periodicity, e.full_name
+           FROM contpaqi_ods.v_nomina_detalle_concepto d
+           LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = d.employee_code
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?) AND d.employee_code = ?
+          ORDER BY d.paid_on DESC, d.concept_code`,
+        [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO], code],
+      );
+      const { renglones, nombres } = aLectura(rows);
+      const { ultimaSemanaConDato, datoRecibidoEl } = await this.ultimoDato(trx);
+
+      // ⛔ El corte lo fija el repositorio entero, no los renglones de esta persona: si se midiera
+      // contra su último descuento, todo el mundo saldría «ahorrando» el día de su baja.
+      const { rows: cr } = await trx.raw(
+        `SELECT to_char(max(d.paid_on),'YYYY-MM-DD') AS corte
+           FROM contpaqi_ods.v_nomina_detalle_concepto d
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ANY(?)`,
+        [REPO_NOMINA_VIGENTE, [...CONCEPTOS_DE_CAJA_DE_AHORRO]],
+      );
+      const corte = (cr[0]?.['corte'] as string | null) ?? null;
+      if (!corte) {
+        throw new UnprocessableEntityException(
+          'El recibo de nómina no tiene ningún descuento de caja de ahorro cargado todavía.',
+        );
+      }
+
+      const e = derivarEstadoDeAhorrador(code, renglones, corte);
+      const movimientos: MovimientoDeAhorradorHttp[] = [];
+      for (const r of renglones) {
+        if (r.sourceRepo !== REPO_NOMINA_VIGENTE) continue;
+        const c = aCentavos(r.amount);
+        if (c === null) continue;
+        if (r.conceptCode !== CONCEPTO_AHORRO && r.conceptCode !== CONCEPTO_PRESTAMO) continue;
+        movimientos.push({
+          semana: this.sabado(r.periodFrom),
+          paidOn: r.paidOn,
+          concepto: r.conceptCode === CONCEPTO_AHORRO ? CONCEPTO_AHORRO : CONCEPTO_PRESTAMO,
+          centavos: c.toString(),
+          documento: r.payrollDoc,
+        });
+      }
+
+      return {
+        employeeCode: code,
+        nombre: nombres.get(code) ?? code,
+        estado: e.estado,
+        diasSinDescuento: e.diasSinDescuento,
+        descontado: e.descontado.toString(),
+        abonadoAlPrestamo: e.abonadoAlPrestamo.toString(),
+        semanas: e.semanas,
+        desde: e.desde,
+        hasta: e.hasta,
+        cuotaVigente: e.cuotaVigente === null ? null : e.cuotaVigente.toString(),
+        cuotasDistintas: e.cuotasDistintas,
+        cuotaDesde: e.cuotaDesde,
+        corte: ultimaSemanaConDato ?? corte,
+        datoRecibidoEl,
+        entregadoConocido: false as const,
+        movimientos,
+        renglonesIlegibles: e.renglonesIlegibles,
+      };
+    });
+  }
+
+
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  // `[CAH.1.0a-d]` EL PADRÓN DEL FONDO — acá el fondo DICTA, y el recibo pasa a ser testigo
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  //
+  // ⭐⭐ Todo lo de arriba deriva del recibo. Esto no: son actos de una persona, con su autoridad
+  // y su fecha, sobre `hr.savings_members` + `…_quotas` + `…_periods` (`[CAH.0.6]`). Las reglas
+  // viven en `libs/hr/.../padron.ts` y son puras; acá sólo se leen filas, se llama a la regla y
+  // se escribe lo que la regla dijo. Si una validación aparece escrita de los dos lados, es un
+  // defecto: la regla manda.
+
+  /** Lee de la base las tres piezas de una persona. `null` si no está inscrita. */
+  private async leerSocio(trx: Knex.Transaction, empleado: string): Promise<{ socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[]; id: string } | null> {
+    const { rows } = await trx.raw(
+      `SELECT id, employee_code, member_no, to_char(joined_on,'YYYY-MM-DD') AS joined_on,
+              to_char(left_on,'YYYY-MM-DD') AS left_on, left_reason, authority
+         FROM hr.savings_members
+        WHERE employee_code = ? AND deleted_at IS NULL
+        ORDER BY joined_on DESC LIMIT 1`, [empleado]);
+    if (!rows.length) return null;
+    const f = rows[0] as Record<string, string | number | null>;
+    const id = String(f['id']);
+    const { rows: cq } = await trx.raw(
+      `SELECT weekly_amount_minor::text AS minor, to_char(valid_from,'YYYY-MM-DD') AS valid_from,
+              to_char(valid_to,'YYYY-MM-DD') AS valid_to, authority
+         FROM hr.savings_member_quotas WHERE member_id = ? AND deleted_at IS NULL
+        ORDER BY valid_from DESC`, [id]);
+    const { rows: tr } = await trx.raw(
+      `SELECT status, reason, to_char(valid_from,'YYYY-MM-DD') AS valid_from,
+              to_char(valid_to,'YYYY-MM-DD') AS valid_to, authority
+         FROM hr.savings_member_periods WHERE member_id = ? AND deleted_at IS NULL
+        ORDER BY valid_from DESC`, [id]);
+    return {
+      id,
+      socio: {
+        employeeCode: String(f['employee_code']), memberNo: Number(f['member_no']),
+        joinedOn: String(f['joined_on']), leftOn: f['left_on'] ? String(f['left_on']) : null,
+        leftReason: f['left_reason'] ? String(f['left_reason']) : null, authority: String(f['authority']),
+      },
+      cuotas: (cq as Record<string, string | null>[]).map((c) => ({
+        weeklyAmountMinor: BigInt(String(c['minor'])), validFrom: String(c['valid_from']),
+        validTo: c['valid_to'] ? String(c['valid_to']) : null, authority: String(c['authority']),
+      })),
+      tramos: (tr as Record<string, string | null>[]).map((t) => ({
+        status: String(t['status']) as EstadoDeSocio, reason: t['reason'] ? String(t['reason']) : null,
+        validFrom: String(t['valid_from']), validTo: t['valid_to'] ? String(t['valid_to']) : null,
+        authority: String(t['authority']),
+      })),
+    };
+  }
+
+  /** El nombre de la persona según la nómina. `null` si no aparece ahí. */
+  private async nombreDeNomina(trx: Knex.Transaction, empleado: string): Promise<string | null> {
+    const { rows } = await trx.raw(
+      `SELECT full_name FROM contpaqi_ods.v_nomina_empleado WHERE employee_code = ? LIMIT 1`, [empleado]);
+    return rows.length && rows[0].full_name ? String(rows[0].full_name) : null;
+  }
+
+  /** Arma lo que ve la pantalla a partir de las tres piezas. `hoy` fija qué vigencia rige. */
+  private aSocioHttp(p: { socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[] }, nombre: string, hoy: string): SocioHttp {
+    const tramo = p.socio.leftOn ? null : estadoVigenteA(hoy, p.tramos);
+    const cuota = p.socio.leftOn ? null : cuotaVigenteA(hoy, p.cuotas);
+    return {
+      employeeCode: p.socio.employeeCode, nombre, memberNo: p.socio.memberNo,
+      joinedOn: p.socio.joinedOn, leftOn: p.socio.leftOn, leftReason: p.socio.leftReason,
+      estado: tramo?.status ?? null, motivoDelEstado: tramo?.reason ?? null,
+      cuotaMinor: cuota ? cuota.weeklyAmountMinor.toString() : null,
+      cuotaDesde: cuota?.validFrom ?? null, autoridad: p.socio.authority,
+    };
+  }
+
+  /** Lo que la regla rechazó se devuelve como 422 con su motivo, nunca como un 500 sin explicación. */
+  private exigir<T>(r: Resultado<T>): T {
+    if (r.ok) return r.valor;
+    throw new UnprocessableEntityException({ codigo: r.motivo, mensaje: r.razon });
+  }
+
+  /** Hoy en `YYYY-MM-DD`, zona de México. Lo que decide qué vigencia rige. */
+  private hoy(): string {
+    return new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+  }
+
+  /**
+   * `[CAH.1.0a]` **Inscribir.** Las tres filas del alta Y las dos cuentas del libro, en UNA
+   * transacción.
+   *
+   * ⭐⭐ Que la cuenta se abra acá es el punto del item, no un detalle: hoy la abre `asentarSemana`
+   * como efecto colateral, de quien caiga en el recibo, sin que nadie lo autorice — y una cuenta
+   * del libro es **inmutable**. Abrirla dentro del alta la ata a una decisión con dueño y fecha.
+   */
+  async inscribir(datos: { empleado: string; memberNo: number; desde: string; cuotaMinor: string; autoridad: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const empleado = String(datos.empleado ?? '').trim();
+      const ya = await this.leerSocio(trx, empleado);
+      if (ya && ya.socio.leftOn === null) {
+        throw new UnprocessableEntityException({
+          codigo: 'ya_es_socio',
+          mensaje: `${empleado} ya está inscrito con el número ${ya.socio.memberNo} desde el ${ya.socio.joinedOn}.`,
+        });
+      }
+      // ⛔ No se inscribe a quien la nómina no conoce: la cuota se descuenta del recibo, así que
+      //    sin recibo el alta sería una promesa que nadie puede cumplir.
+      const nombre = await this.nombreDeNomina(trx, empleado);
+      if (!nombre) {
+        throw new UnprocessableEntityException({
+          codigo: 'no_esta_en_nomina',
+          mensaje: `«${empleado}» no aparece en la nómina, y la cuota se descuenta del recibo. Verifica la clave de la persona.`,
+        });
+      }
+
+      let minor: bigint;
+      try { minor = BigInt(String(datos.cuotaMinor ?? '')); }
+      catch { throw new BadRequestException({ codigo: 'cuota_invalida', mensaje: 'La cuota semanal va en centavos, como número entero.' }); }
+
+      const alta = this.exigir(inscribir({
+        employeeCode: empleado, memberNo: Number(datos.memberNo), joinedOn: String(datos.desde),
+        weeklyAmountMinor: minor, authority: String(datos.autoridad ?? ''),
+      }));
+
+      const { rows } = await trx.raw(
+        `INSERT INTO hr.savings_members (tenant_id, employee_code, member_no, joined_on, authority, decision_ref)
+         VALUES (current_tenant_id(), ?, ?, ?::date, ?, 'CAH.1.0a') RETURNING id`,
+        [alta.socio.employeeCode, alta.socio.memberNo, alta.socio.joinedOn, alta.socio.authority]);
+      const id = String(rows[0].id);
+      await trx.raw(
+        `INSERT INTO hr.savings_member_quotas (tenant_id, member_id, weekly_amount_minor, valid_from, authority, decision_ref)
+         VALUES (current_tenant_id(), ?, ?, ?::date, ?, 'CAH.1.0a')`,
+        [id, alta.cuota.weeklyAmountMinor.toString(), alta.cuota.validFrom, alta.cuota.authority]);
+      await trx.raw(
+        `INSERT INTO hr.savings_member_periods (tenant_id, member_id, status, valid_from, authority)
+         VALUES (current_tenant_id(), ?, 'activo', ?::date, ?)`,
+        [id, alta.tramo.validFrom, alta.tramo.authority]);
+
+      // Las dos cuentas del libro, acá y no al asentar. `open_account` es idempotente.
+      for (const c of [CUENTA.cajaDeAhorro(empleado, nombre), CUENTA.prestamoDeCajaDeAhorro(empleado, nombre)]) {
+        await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify(c)]);
+      }
+
+      this.logger.log(`[CAH.1.0a] inscrito ${empleado} (socio ${alta.socio.memberNo}) desde ${alta.socio.joinedOn}, cuota ${alta.cuota.weeklyAmountMinor} centavos, autoriza ${alta.socio.authority}`);
+      const leido = await this.leerSocio(trx, empleado);
+      return {
+        socio: this.aSocioHttp(leido as NonNullable<typeof leido>, nombre, this.hoy()),
+        hecho: `Inscrito como socio ${alta.socio.memberNo} desde el ${alta.socio.joinedOn}, y sus dos cuentas del libro quedaron abiertas.`,
+      };
+    });
+  }
+
+  /** `[CAH.1.0b]` **Cambiar la cuota**: cierra la vigente el día antes y abre la nueva. */
+  async cambiarCuotaDeSocio(empleado: string, cambio: { desde: string; cuotaMinor: string; autoridad: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const p = await this.socioOFalla(trx, empleado);
+      let minor: bigint;
+      try { minor = BigInt(String(cambio.cuotaMinor ?? '')); }
+      catch { throw new BadRequestException({ codigo: 'cuota_invalida', mensaje: 'La cuota semanal va en centavos, como número entero.' }); }
+
+      const r = this.exigir(cambiarCuota(p.socio, p.cuotas, {
+        desde: String(cambio.desde), weeklyAmountMinor: minor, authority: String(cambio.autoridad ?? ''),
+      }));
+      await trx.raw(
+        `UPDATE hr.savings_member_quotas SET valid_to = ?::date, updated_at = now()
+          WHERE member_id = ? AND valid_to IS NULL AND deleted_at IS NULL`,
+        [r.cierre.validTo, p.id]);
+      await trx.raw(
+        `INSERT INTO hr.savings_member_quotas (tenant_id, member_id, weekly_amount_minor, valid_from, authority, decision_ref)
+         VALUES (current_tenant_id(), ?, ?, ?::date, ?, 'CAH.1.0b')`,
+        [p.id, r.alta.weeklyAmountMinor.toString(), r.alta.validFrom, r.alta.authority]);
+
+      this.logger.log(`[CAH.1.0b] ${empleado}: cuota a ${r.alta.weeklyAmountMinor} centavos desde ${r.alta.validFrom}, autoriza ${r.alta.authority}`);
+      return this.respuesta(trx, empleado, `La cuota cambia desde el ${r.alta.validFrom}. La anterior cerró el ${r.cierre.validTo}.`);
+    });
+  }
+
+  /** `[CAH.1.0c]` **Suspender o reanudar.** Es el mismo acto con dos destinos. */
+  async cambiarEstadoDeSocio(empleado: string, cambio: { desde: string; estado: EstadoDeSocio; motivo?: string; autoridad: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const p = await this.socioOFalla(trx, empleado);
+      const r = this.exigir(cambiarEstado(p.socio, p.tramos, {
+        desde: String(cambio.desde), status: cambio.estado,
+        reason: cambio.motivo ?? null, authority: String(cambio.autoridad ?? ''),
+      }));
+      await trx.raw(
+        `UPDATE hr.savings_member_periods SET valid_to = ?::date, updated_at = now()
+          WHERE member_id = ? AND valid_to IS NULL AND deleted_at IS NULL`,
+        [r.cierre.validTo, p.id]);
+      await trx.raw(
+        `INSERT INTO hr.savings_member_periods (tenant_id, member_id, status, reason, valid_from, authority)
+         VALUES (current_tenant_id(), ?, ?, ?, ?::date, ?)`,
+        [p.id, r.alta.status, r.alta.reason, r.alta.validFrom, r.alta.authority]);
+
+      this.logger.log(`[CAH.1.0c] ${empleado}: ${r.alta.status} desde ${r.alta.validFrom}${r.alta.reason ? ` (${r.alta.reason})` : ''}, autoriza ${r.alta.authority}`);
+      const dicho = r.alta.status === 'suspendido'
+        ? `Suspendido desde el ${r.alta.validFrom}: el fondo deja de esperarle descuento.`
+        : `Activo otra vez desde el ${r.alta.validFrom}.`;
+      return this.respuesta(trx, empleado, dicho);
+    });
+  }
+
+  /**
+   * `[CAH.1.0c]` **Dar de baja.** Cierra la membresía y sus vigencias abiertas.
+   *
+   * ⛔ **No entrega el dinero.** Eso es `[CAH.1.1c]` y necesita el libro. Lo que esto garantiza es
+   * que, después de la baja, el fondo deja de esperarle descuento a esa persona — y que el recibo
+   * que le siga descontando sale marcado.
+   */
+  async darDeBajaSocio(empleado: string, baja: { el: string; motivo: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const p = await this.socioOFalla(trx, empleado);
+      const r = this.exigir(darDeBaja(p.socio, p.cuotas, p.tramos, { el: String(baja.el), reason: String(baja.motivo ?? '') }));
+      await trx.raw(
+        `UPDATE hr.savings_members SET left_on = ?::date, left_reason = ?, updated_at = now() WHERE id = ?`,
+        [r.socio.leftOn, r.socio.leftReason, p.id]);
+      await trx.raw(
+        `UPDATE hr.savings_member_periods SET valid_to = ?::date, updated_at = now()
+          WHERE member_id = ? AND valid_to IS NULL AND deleted_at IS NULL`,
+        [r.cierreDelTramo.validTo, p.id]);
+      if (r.cierreDeLaCuota) {
+        await trx.raw(
+          `UPDATE hr.savings_member_quotas SET valid_to = ?::date, updated_at = now()
+            WHERE member_id = ? AND valid_to IS NULL AND deleted_at IS NULL`,
+          [r.cierreDeLaCuota.validTo, p.id]);
+      }
+      this.logger.log(`[CAH.1.0c] ${empleado}: baja el ${r.socio.leftOn} — ${r.socio.leftReason}`);
+      return this.respuesta(trx, empleado,
+        `Dado de baja el ${r.socio.leftOn}. ⛔ Esto NO le entrega su ahorro: eso lo hace el fondo y la Suite todavía no lo atestigua.`);
+    });
+  }
+
+  /** `[CAH.1.0a-d]` El padrón del FONDO, que no es el padrón derivado del recibo. */
+  async verPadronDelFondo(tenantId?: string): Promise<PadronDelFondoHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const hoy = this.hoy();
+      const { rows } = await trx.raw(
+        `SELECT m.employee_code, m.member_no,
+                to_char(m.joined_on,'YYYY-MM-DD') AS joined_on,
+                to_char(m.left_on,'YYYY-MM-DD') AS left_on, m.left_reason, m.authority,
+                coalesce(e.full_name, m.employee_code) AS nombre,
+                q.weekly_amount_minor::text AS cuota, to_char(q.valid_from,'YYYY-MM-DD') AS cuota_desde,
+                p.status, p.reason
+           FROM hr.savings_members m
+           LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = m.employee_code
+           LEFT JOIN hr.savings_member_quotas q
+                  ON q.member_id = m.id AND q.deleted_at IS NULL
+                 AND daterange(q.valid_from, coalesce(q.valid_to, 'infinity'::date), '[]') @> ?::date
+           LEFT JOIN hr.savings_member_periods p
+                  ON p.member_id = m.id AND p.deleted_at IS NULL
+                 AND daterange(p.valid_from, coalesce(p.valid_to, 'infinity'::date), '[]') @> ?::date
+          WHERE m.deleted_at IS NULL
+          ORDER BY m.member_no`, [hoy, hoy]);
+
+      const socios: SocioHttp[] = (rows as Record<string, string | number | null>[]).map((f) => ({
+        employeeCode: String(f['employee_code']), nombre: String(f['nombre']),
+        memberNo: Number(f['member_no']), joinedOn: String(f['joined_on']),
+        leftOn: f['left_on'] ? String(f['left_on']) : null,
+        leftReason: f['left_reason'] ? String(f['left_reason']) : null,
+        estado: f['left_on'] ? null : (f['status'] ? String(f['status']) as EstadoDeSocioHttp : null),
+        motivoDelEstado: f['reason'] ? String(f['reason']) : null,
+        cuotaMinor: f['left_on'] || !f['cuota'] ? null : String(f['cuota']),
+        cuotaDesde: f['left_on'] || !f['cuota_desde'] ? null : String(f['cuota_desde']),
+        autoridad: String(f['authority']),
+      }));
+
+      // ⭐⭐ La cifra que da el tamaño del hueco: a quién le descuenta el recibo sin estar inscrito.
+      const { rows: fuera } = await trx.raw(
+        `SELECT count(DISTINCT d.employee_code)::int AS n
+           FROM contpaqi_ods.v_nomina_detalle_concepto d
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ?
+            AND NOT EXISTS (SELECT 1 FROM hr.savings_members m
+                             WHERE m.employee_code = d.employee_code AND m.deleted_at IS NULL AND m.left_on IS NULL)`,
+        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO]);
+
+      return {
+        socios,
+        activos: socios.filter((s) => !s.leftOn).length,
+        suspendidos: socios.filter((s) => !s.leftOn && s.estado === 'suspendido').length,
+        dadosDeBaja: socios.filter((s) => s.leftOn).length,
+        descuentanSinSerSocios: Number(fuera[0]?.n ?? 0),
+      };
+    });
+  }
+
+  /**
+   * `[CAH.1.0d]` ⭐⭐ **El recibo como TESTIGO.** Contrasta una semana del recibo contra lo que el
+   * fondo dictó, y devuelve sólo lo que es trabajo: las marcas. Lo que cuadra se cuenta, no se lista.
+   */
+  async contrastarSemana(fecha: string, tenantId?: string): Promise<ContrasteDeSemanaHttp> {
+    const semana = this.sabado(fecha);
+    return this.enTenant(tenantId, async (trx) => {
+      // Lo que el recibo descontó esa semana, por persona.
+      const { rows: rec } = await trx.raw(
+        `SELECT d.employee_code, coalesce(e.full_name, d.employee_code) AS nombre,
+                round(sum(d.amount) * 100)::bigint::text AS centavos
+           FROM contpaqi_ods.v_nomina_detalle_concepto d
+           LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = d.employee_code
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ? AND d.paid_on = ?::date
+            AND d.amount IS NOT NULL AND d.amount = trunc(d.amount, 2)
+          GROUP BY d.employee_code, e.full_name`,
+        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO, semana]);
+      const descontado = new Map<string, bigint>();
+      const nombres = new Map<string, string>();
+      for (const f of rec as Record<string, string>[]) {
+        descontado.set(String(f['employee_code']), BigInt(String(f['centavos'])));
+        nombres.set(String(f['employee_code']), String(f['nombre']));
+      }
+
+      // Y lo que el fondo dictó: todos los socios, estuvieran o no en el recibo.
+      const { rows: soc } = await trx.raw(
+        `SELECT m.id, m.employee_code, m.member_no,
+                to_char(m.joined_on,'YYYY-MM-DD') AS joined_on,
+                to_char(m.left_on,'YYYY-MM-DD') AS left_on, m.left_reason, m.authority,
+                coalesce(e.full_name, m.employee_code) AS nombre
+           FROM hr.savings_members m
+           LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = m.employee_code
+          WHERE m.deleted_at IS NULL`);
+
+      const marcas: ContrasteHttp[] = [];
+      let cuadran = 0;
+      const vistos = new Set<string>();
+
+      for (const f of soc as Record<string, string | number | null>[]) {
+        const code = String(f['employee_code']);
+        vistos.add(code);
+        const p = await this.leerSocio(trx, code);
+        if (!p) continue;
+        const c = contrastarRecibo({
+          employeeCode: code, semana,
+          descontado: descontado.get(code) ?? null,
+          socio: p.socio, cuotas: p.cuotas, tramos: p.tramos,
+        });
+        if (!esMarcaQuePideAtencion(c.marca)) { cuadran += 1; continue; }
+        marcas.push(this.aContrasteHttp(c, nombres.get(code) ?? String(f['nombre'])));
+      }
+
+      // ⭐⭐ Y los que el recibo descontó sin estar inscritos: la marca que el frente no tenía.
+      for (const [code, cent] of descontado) {
+        if (vistos.has(code)) continue;
+        const c = contrastarRecibo({ employeeCode: code, semana, descontado: cent, socio: null, cuotas: [], tramos: [] });
+        marcas.push(this.aContrasteHttp(c, nombres.get(code) ?? code));
+      }
+
+      marcas.sort((a, b) => (a.nombre < b.nombre ? -1 : a.nombre > b.nombre ? 1 : 0));
+      return { semana, marcas, cuadran, personas: cuadran + marcas.length };
+    });
+  }
+
+  private aContrasteHttp(c: ContrasteDelRecibo, nombre: string): ContrasteHttp {
+    return {
+      employeeCode: c.employeeCode, nombre, semana: c.semana, marca: c.marca,
+      dictado: c.dictado === null ? null : c.dictado.toString(),
+      descontado: c.descontado === null ? null : c.descontado.toString(),
+      explicacion: c.explicacion,
+    };
+  }
+
+  /** Lee el socio o falla con 404 en palabras: «no está inscrito» no es un error del servidor. */
+  private async socioOFalla(trx: Knex.Transaction, empleado: string) {
+    const p = await this.leerSocio(trx, String(empleado ?? '').trim());
+    if (!p) {
+      throw new UnprocessableEntityException({
+        codigo: 'no_es_socio',
+        mensaje: `${empleado} no está inscrito en el fondo. Inscribilo antes de dictarle una cuota.`,
+      });
+    }
+    return p;
+  }
+
+  /** La respuesta de un acto: el socio ya releído de la base, no el que se mandó. */
+  private async respuesta(trx: Knex.Transaction, empleado: string, hecho: string): Promise<ResultadoDelPadronHttp> {
+    const p = await this.leerSocio(trx, empleado);
+    const nombre = (await this.nombreDeNomina(trx, empleado)) ?? empleado;
+    return { socio: this.aSocioHttp(p as NonNullable<typeof p>, nombre, this.hoy()), hecho };
+  }
+
+  /** Días entre dos `YYYY-MM-DD`, sin husos: las dos fechas vienen del mismo repositorio. */
+  private diasEntre(a: string, b: string): number {
+    const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);
+    return Math.round(ms / 86400000);
+  }
   private enTenant<T>(tenantId: string | undefined, fn: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
     if (tenantId) return this.tenantCtx.run({ tenantId }, () => this.tk.run(fn));
     this.tenantCtx.requireTenantId();

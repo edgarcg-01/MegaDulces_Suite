@@ -269,6 +269,20 @@ jobs:
       # (view, portal, vendor). Con parallel=2 dos de ellas pican a la vez y el
       # runner se queda sin RAM; el job muere sin imprimir error de TypeScript.
       # Mismo criterio que el Dockerfile raíz.
+      # `[OPS.CI.11]` ⛔ El caché remoto NO puede tumbar el build.
+      #
+      # El 2026-12-14 `cloud.nx.app` devolvió 502 a su endpoint de autorización durante ~40 min.
+      # Nx no lo degrada a «sigo sin caché»: imprime `Nx Cloud: Workspace is unable to be
+      # authorized. Exiting run.` y ABORTA la corrida. Como `build` es una de las dos compuertas
+      # que `sellar` exige (ADR-134 D5), CINCO commits seguidos quedaron sin sellar y producción
+      # se congeló en `f31177aec` — sin que un solo `.ts` del repo tuviera nada mal.
+      #
+      # Este paso pregunta ANTES y, si el servicio no contesta sano, apaga la nube para esta
+      # corrida (`NX_NO_CLOUD` gana sobre el token en Nx 23) y lo DECLARA (ADR-056). Nunca falla:
+      # protege la corrida, no la juzga. Su prueba negativa: `npm run check:nx-cloud:self`.
+      - name: ¿El caché remoto está vivo? (si no, el CI sigue sin él en vez de morir)
+        run: node scripts/nx-cloud-vivo.js
+
       - name: Build (affected)
         # ⛔ `set -o pipefail` NO es decorativo: el `run:` de Actions en Linux corre con
         # `bash -e`, SIN pipefail, así que el exit code de un pipe es el del ÚLTIMO comando.
@@ -295,6 +309,34 @@ jobs:
       #
       # `if: always()` a propósito: cuando el build falla es justo cuando querés saber si
       # arrancó en frío. Y nunca falla el job — declara, no bloquea.
+      # -- `[AUD-UI.14]` LAS PLANTILLAS TIPAN **ACA**, PORQUE ESTE JOB ES EL QUE SELLA --
+      #
+      # Vivia en `verify` ("Lint & test"), que no esta en los `needs:` de `sellar` y ademas
+      # lleva `continue-on-error: true`: cazaba el defecto y nadie se enteraba.
+      #
+      # Medido el 2026-12-14. `comercial-customers.component.ts` quedo con 3 TS2339 dentro de
+      # su plantilla desde el commit `269467de4`. Esta compuerta los nombro, con archivo y
+      # linea, en CUATRO commits seguidos (`269467de4`, `d86e2b530`, `9b5ca53d1`,
+      # `63552e6e0`) y TRES de esos commits MOVIERON `ci-green` igual. En el run 49306448211,
+      # de `63552e6e0`, el unico step en failure de todo "Lint & test" fue justamente este.
+      #
+      # Y es el instrumento correcto para ese defecto, no un parche: sobre `main` no hay
+      # commits sin pushear, asi que su alcance queda vacio y revisa el ARBOL COMMITEADO
+      # ENTERO (las 4 apps). Por eso siguio nombrando el archivo roto en los tres commits que
+      # NO lo tocaban, que es justo donde `nx affected` deja de volver a construir un proyecto
+      # que ya no compila, y por eso los commits de encima salen verdes y sellan sobre el.
+      #
+      # Costo medido en ese run: api 37.8s + portal 5.9s + vendor 7.4s + view 61.2s = ~112s.
+      # Este job tarda 192s y el camino critico del sello lo fija `pruebas-inventario` con
+      # 718s: no alarga la entrega.
+      #
+      # `if: !cancelled()` a proposito: si el build falla, esta es justo la medicion que
+      # explica por que. Las dos diagnosis salen en la misma corrida.
+      - name: Tipos dentro de plantillas Angular (strictTemplates)
+        id: g-template-types
+        if: ${{ !cancelled() }}
+        run: node scripts/check-template-types.js
+
       - name: Declarar el caché (ADR-056 — medir ENTREGA, no configuración)
         if: always()
         run: |
@@ -583,10 +625,15 @@ jobs:
       #
       # Es el mismo patron que el bloque [IG.14.3] de aca abajo ya nombro:
       # un candado que nadie corre no es un candado, es un archivo.
-      - name: Tipos dentro de plantillas Angular (strictTemplates)
-        id: g-template-types
-        if: ${{ !cancelled() }}
-        run: node scripts/check-template-types.js
+      # -- `[AUD-UI.14]` ESTA COMPUERTA YA NO CORRE ACA: SE MUDO A `build` (2026-12-14) --
+      #
+      # Lo de arriba sigue valiendo para `check-powershell`, que se queda. Pero
+      # `check-template-types` tenia que salir de este job: `verify` NO esta en los `needs:`
+      # de `sellar` y ademas corre con `continue-on-error: true`. O sea que cazaba el defecto
+      # y su rojo no frenaba nada.
+      #
+      # Medido: nombro `comercial-customers.component.ts:162` (TS2339) en CUATRO commits
+      # seguidos y TRES de ellos movieron `ci-green` igual. El detalle, en el bloque de `build`.
 
       - name: Los .ps1 compilan (un ParserError los deja mudos, no rojos)
         id: g-powershell
@@ -995,6 +1042,20 @@ jobs:
       # `build` no dice nada sobre ellos. Las tres apps Angular sí typechequean en AOT. Este
       # target es el único que cubre ese hueco, y desde que vive en Nx es cacheable y entra en
       # `affected` (medido: 5.8 s en frío, 89 ms con caché).
+      # `[OPS.CI.11]` ⛔ El caché remoto NO puede tumbar el build.
+      #
+      # El 2026-12-14 `cloud.nx.app` devolvió 502 a su endpoint de autorización durante ~40 min.
+      # Nx no lo degrada a «sigo sin caché»: imprime `Nx Cloud: Workspace is unable to be
+      # authorized. Exiting run.` y ABORTA la corrida. Como `build` es una de las dos compuertas
+      # que `sellar` exige (ADR-134 D5), CINCO commits seguidos quedaron sin sellar y producción
+      # se congeló en `f31177aec` — sin que un solo `.ts` del repo tuviera nada mal.
+      #
+      # Este paso pregunta ANTES y, si el servicio no contesta sano, apaga la nube para esta
+      # corrida (`NX_NO_CLOUD` gana sobre el token en Nx 23) y lo DECLARA (ADR-056). Nunca falla:
+      # protege la corrida, no la juzga. Su prueba negativa: `npm run check:nx-cloud:self`.
+      - name: ¿El caché remoto está vivo? (si no, el CI sigue sin él en vez de morir)
+        run: node scripts/nx-cloud-vivo.js
+
       - name: Typecheck (affected)
         id: g-typecheck
         if: ${{ !cancelled() }}

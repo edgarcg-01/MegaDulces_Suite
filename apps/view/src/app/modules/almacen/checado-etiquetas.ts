@@ -45,12 +45,15 @@ export function codigoEtiqueta(orderCode: string, tipo: 'P' | 'C', numero: numbe
   return `${folio}${tipo === 'P' ? '1' : '2'}${String(Math.max(0, numero) % 10000).padStart(4, '0')}`;
 }
 
+/** `[GP.ST.14]` Con su lugar en el pedido, la caja P se lee como cualquier bulto («11/12») y dice cuál es abajo («P1 · …»). */
 export function etiquetaDeCajaP(e: ChecadoEtiquetaP): Etiqueta {
+  const lleva = `${e.articulos} ${e.articulos === 1 ? 'artículo' : 'artículos'} · ${e.productos} ${e.productos === 1 ? 'producto' : 'productos'}`;
+  const conLugar = e.n != null && e.total != null && e.total > 0;
   return {
     pedido: e.order_code,
     destino: e.destino,
-    grande: `P${e.numero}`,
-    detalle: `${e.articulos} ${e.articulos === 1 ? 'artículo' : 'artículos'} · ${e.productos} ${e.productos === 1 ? 'producto' : 'productos'}`,
+    grande: conLugar ? `${e.n}/${e.total}` : `P${e.numero}`,
+    detalle: conLugar ? `P${e.numero} · ${lleva}` : lleva,
     codigo: codigoEtiqueta(e.order_code, 'P', e.numero),
   };
 }

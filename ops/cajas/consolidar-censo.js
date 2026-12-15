@@ -74,22 +74,26 @@ const filas = buenas.map((f) => {
     etiquetas: imps.some((p) => ETIQUETAS.test(p.nombre)),
     cajon: f.encargado?.cajon_en_impresora,
     lector: f.lector?.probado ? f.lector.sufijo : null,
+    // [PDV.QR.0] La ficha v1 no traía la prueba: eso es «no probado», nunca «no lo lee».
+    qr: f.qr?.igual === true ? 'lee' : f.qr?.probado ? 'mal' : f.qr ? 'nada' : null,
+    qrMs: f.qr?.igual === true ? f.qr.ms_total ?? null : null,
     bascula: f.encargado?.bascula,
     ping: f.red?.ping_ms ?? null,
     suite: f.red?.salud_ms ?? null,
   };
 });
 
+const QR = { lee: 'lo lee', mal: 'lo lee MAL', nada: 'no leyó nada' };
 const si = (v) => (v === true ? 'sí' : v === false ? 'no' : 'NO DICHO');
 const nm = (v) => (v === null || v === undefined ? 'NO MEDIDO' : v);
 
 console.log(`# Censo de cajas (PDV.6) — ${buenas.length} fichas de ${universo} cajas` + (malas.length ? ` · ${malas.length} ilegibles` : ''));
 console.log('');
-console.log('| Sucursal | Caja | Equipo | Windows | RAM | Pantalla | 2ª | Navegador | Impresora de tickets | Puerto | Cajón | Lector | Báscula | md ms | Suite ms |');
-console.log('|---|---|---|---|--:|---|---|---|---|---|---|---|---|--:|--:|');
+console.log('| Sucursal | Caja | Equipo | Windows | RAM | Pantalla | 2ª | Navegador | Impresora de tickets | Puerto | Cajón | Lector | QR en pantalla | Báscula | md ms | Suite ms |');
+console.log('|---|---|---|---|--:|---|---|---|---|---|---|---|---|---|--:|--:|');
 for (const r of filas.sort((a, b) => (a.sucursal + a.caja).localeCompare(b.sucursal + b.caja))) {
   console.log(
-    `| ${r.sucursal} | ${r.caja} | ${r.equipo} | ${r.windows} | ${r.ram} | ${r.ancho ? r.ancho + '×' + r.alto : 'NO MEDIDO'} | ${r.segunda ? 'sí' : 'no'} | ${r.navegador} | ${r.ticket || 'no identificada'} | ${r.puerto || '—'} | ${si(r.cajon)} | ${r.lector || 'NO PROBADO'} | ${si(r.bascula)} | ${nm(r.ping)} | ${nm(r.suite)} |`,
+    `| ${r.sucursal} | ${r.caja} | ${r.equipo} | ${r.windows} | ${r.ram} | ${r.ancho ? r.ancho + '×' + r.alto : 'NO MEDIDO'} | ${r.segunda ? 'sí' : 'no'} | ${r.navegador} | ${r.ticket || 'no identificada'} | ${r.puerto || '—'} | ${si(r.cajon)} | ${r.lector || 'NO PROBADO'} | ${QR[r.qr] ?? 'NO PROBADO'}${r.qrMs != null ? ' (' + r.qrMs + ' ms)' : ''} | ${si(r.bascula)} | ${nm(r.ping)} | ${nm(r.suite)} |`,
   );
 }
 
@@ -104,6 +108,7 @@ console.log(`- Navegador apto (Chrome/Edge 89+): ${cuenta((r) => /^(Chrome|Edge)
 console.log(`- Ancho del navegador < 1280 px (PDV.UI.8): ${cuenta((r) => r.ancho && r.ancho < 1280)} · sin medir: ${cuenta((r) => !r.ancho)}`);
 console.log(`- Segunda pantalla para el cliente: ${cuenta((r) => r.segunda)}`);
 console.log(`- Lector que termina con Enter: ${cuenta((r) => r.lector === 'Enter')} · con otro: ${cuenta((r) => r.lector && r.lector !== 'Enter')} · no probado: ${cuenta((r) => !r.lector)}`);
+console.log(`- QR desde la pantalla de un teléfono (PDV.QR.0): lo lee completo ${cuenta((r) => r.qr === 'lee')} · lo lee mal ${cuenta((r) => r.qr === 'mal')} · no leyó nada ${cuenta((r) => r.qr === 'nada')} · no probado (ficha v1 o sin preguntas) ${cuenta((r) => !r.qr)}`);
 console.log(`- Cajón a la impresora: ${cuenta((r) => r.cajon === true)} · no: ${cuenta((r) => r.cajon === false)} · no dicho: ${cuenta((r) => r.cajon == null)}`);
 console.log(`- Báscula: ${cuenta((r) => r.bascula === true)}`);
 for (const m of malas) console.log(`- ⚠️ ${m.archivo}: no se pudo leer (${m.error})`);

@@ -69,7 +69,9 @@ export function marcaDeComisiones(sucursal: string, diaVenta: string, acreedor: 
  */
 export function llaveDelGrupo(sucursal: string, diaVenta: string, acreedor: string, origen: OrigenDelDia = 'deposito'): string {
   const base = `${String(sucursal).trim()}|${String(diaVenta).trim()}|${String(acreedor).trim()}`;
-  return origen === 'terminal' ? `${base}|terminal` : base;
+  // `[CB.135]` El complemento lleva su propia llave —y con ella su propia marca—: si compartiera la del grupo
+  // `deposito`, el escritor encontraría en Kepler la solicitud ya escrita y la daría por suya («ya estaba»).
+  return origen === 'deposito' ? base : `${base}|${origen}`;
 }
 
 /** Lo que el día necesita de su cargo para armar el pago. */

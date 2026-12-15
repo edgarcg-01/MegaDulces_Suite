@@ -1,0 +1,213 @@
+import {
+  warehouseName, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type RegistroCobroClienteDto,
+} from '@megadulces/contracts';
+import { coincideBusqueda } from '@megadulces/ui-web';
+
+import type { MetricStripItem } from '../../../../shared/components/metric-strip/metric-strip.component';
+
+/**
+ * `[CAU.1.4]` Bancos › Contra Kepler › **Cobros de clientes**: la lógica de la vista, pura (se prueba sin Angular).
+ * Ficha: FASE_CC_COMPROBANTES_COBRANZA.md «CC.38 · La pantalla» y FASE_CAU_COBRANZA_AUTOMATICA.md R1. En R1 es la
+ * semana EN SOMBRA: la Suite dice qué registraría y, al lado, lo que la persona ya tecleó en Kepler. No escribe.
+ */
+
+export type VistaCobros = 'lista' | 'a_mano';
+export type Tono = 'ok' | 'bad' | 'muted';
+
+/** La sucursal por su nombre (nunca «06»). */
+export const sucursal = (codigo: string): string => warehouseName(codigo);
+
+const dinero = (n: number): string => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' }).format(n);
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+/** `2026-12-11` → `11 dic`. */
+export const diaCorto = (f: string): string => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1] ?? ''}`;
+const pesos = (n: number): string[] => [n.toFixed(2), String(Math.round(n))];
+
+/** El cliente por su nombre; sin nombre en la ficha, su clave (es lo único que hay, y se dice que es una clave). */
+export function clienteEnPalabras(x: { cliente: string | null; cliente_nombre: string | null }): string {
+  if (x.cliente_nombre) return x.cliente_nombre;
+  return x.cliente ? `Cliente ${x.cliente} (sin nombre en Kepler)` : 'Sin cliente';
+}
+
+/** Cómo se reconoció al cliente, en palabras. */
+export function porEnPalabras(x: CobroClienteDto): string {
+  if (x.por === 'codigo') return 'por la referencia del depósito';
+  if (x.por === 'rfc') return 'por el RFC de quien transfirió';
+  return '';
+}
+
+export function formaDePago(f: string | null): string {
+  return f === '01' ? 'Efectivo' : f === '03' ? 'Transferencia' : '—';
+}
+
+/** Por qué un depósito va a mano: la pregunta que contesta la persona. */
+export const MOTIVO: Record<MotivoCobroAManoDto, string> = {
+  sin_referencia: 'No trae clave ni RFC',
+  varios_codigos: 'Trae claves de varios clientes',
+  codigo_desconocido: 'La clave no es de ningún cliente',
+  rfc_no_identifica: 'El RFC no es de ningún cliente',
+  sin_factura_exacta: 'Ninguna factura debe ese importe exacto',
+  varias_facturas_exactas: 'Varias facturas deben ese importe',
+  varias_cuentas: 'El RFC es de varias cuentas',
+  forma_de_pago_desconocida: 'El banco no dice si fue efectivo o transferencia',
+  importe_invalido: 'Importe que no se puede leer',
+};
+
+/**
+ * Lo que dice Kepler de una propuesta, en palabras. `[CAU.1.3]` Lo que Kepler dice DISTINTO gana siempre (puede ser un
+ * cobro duplicado). Luego lo que registró la Suite: el ODS tarda en ver el cobro, y la persona tiene que saber que ya
+ * se hizo. Un intento que quedó a medias (`escribiendo` sin fecha en el dato, o `en_duda`) se dice sin confirmar.
+ */
+export function testigoEnPalabras(x: CobroClienteDto): { texto: string; tono: Tono } {
+  const r = x.registro;
+  const distinto = x.testigo === 'otra_factura' || x.testigo === 'otro_cliente';
+  if (r && !distinto) {
+    if (r.estado === 'escrito') return { texto: `Registrado por la Suite${r.folio ? ` (${r.folio})` : ''}`, tono: 'ok' };
+    if (x.testigo !== 'coincide') {
+      if (r.estado === 'cedido') return { texto: `Ya lo tenía Kepler${r.folio ? ` (${r.folio})` : ''}`, tono: 'ok' };
+      if (sinConfirmar(x)) return { texto: 'Sin confirmar en Kepler', tono: 'bad' };
+      if (r.estado === 'rechazado') return { texto: 'Kepler no lo registró', tono: 'bad' };
+    }
+  }
+  const k = x.cobro_kepler;
+  switch (x.testigo) {
+    case 'coincide': return { texto: `Ya registrado igual en Kepler${k ? ` (${k.folio})` : ''}`, tono: 'ok' };
+    case 'otra_factura': return { texto: `Kepler lo aplicó a otra factura${k?.facturas.length ? ` (${k.facturas.join(', ')})` : ''}`, tono: 'bad' };
+    case 'otro_cliente': return { texto: `Kepler lo registró a otro cliente${k ? ` (${k.cliente})` : ''}`, tono: 'bad' };
+    case 'sin_cobro': return { texto: 'Nadie lo ha registrado en Kepler', tono: 'muted' };
+    default: return { texto: '—', tono: 'muted' };
+  }
+}
+
+/** Los listos cuya propuesta NO es lo que tecleó la persona: el dato de la semana en sombra, va arriba. */
+export function noCoinciden(d: CobrosClientesDto): CobroClienteDto[] {
+  return d.renglones.filter((x) => x.estado === 'lista' && (x.testigo === 'otra_factura' || x.testigo === 'otro_cliente'));
+}
+
+const sinReferencia = (d: CobrosClientesDto): number => d.resumen.a_mano.sin_referencia ?? 0;
+const aManoVisibles = (d: CobrosClientesDto): number => d.renglones.filter((x) => x.estado === 'a_mano').length;
+
+export function vistaPorDefecto(d: CobrosClientesDto): VistaCobros {
+  return d.resumen.listas ? 'lista' : 'a_mano';
+}
+
+/** `[CAU.1.3]` Un intento anterior de la Suite que no se sabe si quedó en Kepler. */
+export const sinConfirmar = (x: CobroClienteDto): boolean => x.registro?.estado === 'en_duda' || x.registro?.estado === 'escribiendo';
+
+/** Los listos que ya están en Kepler: tecleados igual por la persona o registrados por la Suite (se mueve al registrar). */
+const yaEnKepler = (d: CobrosClientesDto): number => d.renglones.filter((x) => x.estado === 'lista'
+  && (x.testigo === 'coincide' || x.registro?.estado === 'escrito' || x.registro?.estado === 'cedido')).length;
+
+export function cifras(d: CobrosClientesDto): MetricStripItem[] {
+  return [
+    { label: 'Se registrarían solos', format: 'number', value: d.resumen.listas,
+      sub: `${yaEnKepler(d)} ya están en Kepler`, drill: 'lista', drillLabel: 'Ver los que se registrarían solos' },
+    { label: 'A mano, con algo que leer', format: 'number', value: aManoVisibles(d), tone: 'muted',
+      sub: 'traen clave o RFC, falta decidir', drill: 'a_mano', drillLabel: 'Ver los depósitos que van a mano' },
+  ];
+}
+
+/** El orden: en «listos», lo que no coincide con Kepler, luego lo que nadie ha registrado, luego lo ya igual. */
+const PESO: Record<string, number> = { otra_factura: 0, otro_cliente: 0, sin_cobro: 1, coincide: 2 };
+
+/** La lista: vista + búsqueda (cliente, clave, importe, fecha, factura, folio de Kepler, texto del banco). */
+export function filas(d: CobrosClientesDto, v: VistaCobros, busqueda: string): CobroClienteDto[] {
+  return d.renglones
+    .filter((x) => x.estado === v)
+    .filter((x) => coincideBusqueda(busqueda, x.fecha_banco, x.evidencia, ...pesos(x.importe), x.factura?.folio, x.cobro_kepler?.folio, x.registro?.folio,
+      ...x.cuentas.flatMap((c) => [c.cliente, c.nombre, sucursal(c.sucursal)])))
+    .sort((a, b) => (PESO[a.testigo ?? ''] ?? 3) - (PESO[b.testigo ?? ''] ?? 3)
+      || b.fecha_banco.localeCompare(a.fecha_banco) || b.importe - a.importe);
+}
+
+/** La lectura de arriba: de los depósitos del periodo, cuántos saldría registrar solos y si Kepler dice lo mismo. */
+export function respuesta(d: CobrosClientesDto): string {
+  if (!d.depositos) return 'El banco no muestra depósitos en este periodo';
+  const l = d.resumen.listas;
+  if (!l) return `Ninguno de los ${d.depositos} depósitos se registraría solo`;
+  const mal = noCoinciden(d).length;
+  const base = `${l} de ${d.depositos} depósitos se registrarían solos`;
+  return mal ? `${base}; en ${mal} Kepler dice otra cosa` : `${base}, y Kepler no dice otra cosa en ninguno`;
+}
+
+/** Lo que no se muestra, dicho: los depósitos sin clave ni RFC (la mayoría) no tienen nada que leer aquí. */
+export function sinReferenciaEnPalabras(d: CobrosClientesDto): string {
+  const n = sinReferencia(d);
+  return n ? `${n} depósitos no traen clave ni RFC: no se muestran aquí (están en Ingresos y egresos)` : '';
+}
+
+/** `[CAU.1.3]` Dónde registra la Suite desde aquí, en una línea (las sucursales por su nombre). */
+export function alcanceEnPalabras(d: CobrosClientesDto): string {
+  const activas = d.registro_activo ?? [];
+  if (!activas.length) return 'Hoy se registran a mano en Kepler, en todas las sucursales.';
+  const n = d.renglones.filter((x) => x.registrable).length;
+  const donde = activas.map(sucursal).join(', ');
+  return n
+    ? `${n} por registrar desde aquí (${donde}); en las demás sucursales, a mano en Kepler.`
+    : `Se registran desde aquí en ${donde}; en las demás sucursales, a mano en Kepler.`;
+}
+
+/** `[CAU.1.3]` Por qué un depósito listo no se puede registrar desde aquí, en una línea (null = sí se puede, o no aplica). */
+export function bloqueoEnPalabras(x: CobroClienteDto): string | null {
+  if (x.bloqueo === 'forma_de_pago') return 'Las transferencias se registran a mano en Kepler.';
+  if (x.bloqueo === 'sucursal_inactiva') return `En ${x.sucursal ? sucursal(x.sucursal) : 'esta sucursal'} se registra a mano en Kepler.`;
+  return null;
+}
+
+/**
+ * `[CAU.1.3]` La confirmación, en una línea: qué timbra y que no se deshace. Si un intento anterior quedó sin confirmar,
+ * lo dice primero (el servidor busca en Kepler antes de repetir, pero la persona puede verlo antes).
+ */
+export function confirmacionEnPalabras(x: CobroClienteDto): string {
+  const suc = x.sucursal ? ` (${sucursal(x.sucursal)})` : '';
+  const base = `Kepler timbra el cobro de ${clienteEnPalabras(x)}${suc} por ${dinero(x.importe)} con impuestos a la factura ${x.factura?.folio ?? ''}; no se deshace desde aquí.`;
+  return sinConfirmar(x) ? `La vez anterior quedó sin confirmar: búscalo en Kepler antes de registrar otra vez. ${base}` : base;
+}
+
+/**
+ * `[CAU.1.3]` Lo que contestó el alta, en una línea y con texto propio por estado: el `motivo` del servidor lleva nombres
+ * internos y errores de Kepler, no se pinta. `mal` cuando la persona tiene algo que hacer.
+ */
+export function resultadoEnPalabras(r: RegistroCobroClienteDto): { texto: string; mal: boolean } {
+  switch (r.estado) {
+    case 'escrito': return { texto: `Registrado en Kepler: cobro ${r.folio}.`, mal: false };
+    case 'cedido':
+    case 'ya_estaba': return { texto: `Kepler ya lo tenía: cobro ${r.folio}. No se registró otra vez.`, mal: false };
+    case 'ocupado': return { texto: 'Ya se está registrando. Espera unos minutos y vuelve a abrirlo.', mal: true };
+    case 'en_duda': return { texto: 'No se supo si Kepler lo registró. Búscalo en Kepler antes de repetir.', mal: true };
+    case 'rechazado': return { texto: 'Kepler no lo registró. Revisa la factura y los cobros del cliente en Kepler.', mal: true };
+    case 'apagado': return { texto: 'En esta sucursal se registra a mano en Kepler.', mal: true };
+    case 'no_listo': return { texto: 'Este depósito ya no está listo para registrarse. Vuelve a cargar.', mal: true };
+    case 'ensayado': return { texto: 'Ensayo hecho: no se registró nada.', mal: false };
+    default: return { texto: 'No se supo si Kepler lo registró. Búscalo en Kepler antes de repetir.', mal: true };
+  }
+}
+
+/** `[CAU.1.3]` Un error de la petición: 403 es la llave; cualquier otro puede haber timbrado, y así se dice. */
+export function errorDeRegistro(status: number | undefined): string {
+  return status === 403
+    ? 'No tienes la llave de registrar cobros de clientes.'
+    : 'No se supo si Kepler lo registró. Vuelve a cargar y búscalo en Kepler antes de repetir.';
+}
+
+/**
+ * `[CAU.1.3]` La bandeja con la respuesta del alta ya puesta en su renglón, sin volver a leer: lo escrito deja de
+ * ofrecerse; lo rechazado o en duda se puede intentar otra vez (el servidor revisa Kepler antes de repetir).
+ */
+export function conResultado(d: CobrosClientesDto, renglon: string, r: RegistroCobroClienteDto): CobrosClientesDto {
+  const estado = r.estado === 'ya_estaba' ? 'escrito' : r.estado;
+  if (estado !== 'escrito' && estado !== 'cedido' && estado !== 'rechazado' && estado !== 'en_duda') return d;
+  const hecho = estado === 'escrito' || estado === 'cedido';
+  return {
+    ...d,
+    renglones: d.renglones.map((x) => x.renglon_banco !== renglon ? x : {
+      ...x,
+      registro: r.estado === 'ya_estaba' && x.registro ? x.registro : { estado, folio: r.folio, nota: r.motivo },
+      registrable: hecho ? false : x.registrable,
+    }),
+  };
+}
+
+export function importeConImpuestos(n: number): string {
+  return `${dinero(n)} con impuestos`;
+}

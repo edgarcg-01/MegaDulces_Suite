@@ -1,15 +1,15 @@
 import type { Knex } from 'knex';
 import type {
-  CobroDobleTerminalDto, CobrosTerminalKeplerDto, ConfiguracionCobroTerminalDto, CorteCobradoDeMasDto, EscrituraCobroTerminalDto,
+  CalendarioCobroTerminalDto, CobroDobleTerminalDto, CobrosTerminalKeplerDto, ConfiguracionCobroTerminalDto, CorteCobradoDeMasDto, EscrituraCobroTerminalDto,
 } from '@megadulces/contracts';
 
 import { referenciaDeCobroTerminal } from '../../customer-ledger/cobro.armador';
 import type {
   CancelacionDuplicado, EntregaCobroTerminal, ResultadoCancelacionKepler, ResultadoCobroTerminalKepler, ResultadoReasignacionKepler,
 } from '../../customer-ledger/kepler-cobro-sink.adapter';
-import { duplicadosQueSeCancelan } from './cancelar-duplicado';
+import { doblesQueSiguenAbiertos, duplicadosQueSeCancelan, type DuplicadoACancelar } from './cancelar-duplicado';
 import { detalleDeLaReasignacion, planDeReasignacion, type ReasignacionCorte } from './reasignar-corte-de-mas';
-import { depositosConDiaProbado, referenciaDeCorte, vecinosDelDeposito } from './detector';
+import { depositosConDiaProbado, referenciaDeCorte, vecinosDelDeposito, type CalendarioBancario } from './detector';
 import {
   cobrosDoblesDeLaSuite, cortesCobradosDeMas, entradaDelDetector, sucursalDelDeposito, type CobroDobleTerminal, type CorteCobradoDeMas, type DepositoLeido, type EscritoDeLaSuite,
   type HechosDepositosTerminal,
@@ -63,6 +63,8 @@ export interface FilaBitacora extends FilaBitacoraCobroTerminal {
   kepler_poliza: number | null;
   note: string | null;
   written_at: string | null;
+  /** `[CB.136.1]` `evidence->>'prueba'`: `calendario`, o `null` (lo probó la combinación banco–POS). */
+  prueba?: string | null;
 }
 
 export interface EscritorDeCobroTerminal {
@@ -250,7 +252,8 @@ export async function leerBitacora(db: Db, tenantId: string, f: { desde?: string
     'id', db.raw('statement_line_id::text AS statement_line_id'), db.raw('bank_movement_id::text AS bank_movement_id'), 'kepler_branch',
     'account_key', 'amount', 'reference', 'status', 'attempts', 'kepler_folio', 'kepler_poliza', 'note',
     db.raw(`to_char(deposit_date, 'YYYY-MM-DD') AS deposit_date`), db.raw(`to_char(sale_date, 'YYYY-MM-DD') AS sale_date`),
-    db.raw(`${ISO('next_at')} AS next_at`), db.raw(`${ISO('updated_at')} AS updated_at`), db.raw(`${ISO('written_at')} AS written_at`));
+    db.raw(`${ISO('next_at')} AS next_at`), db.raw(`${ISO('updated_at')} AS updated_at`), db.raw(`${ISO('written_at')} AS written_at`),
+    db.raw(`evidence->>'prueba' AS prueba`));
   if (f.desde) q.andWhere('sale_date', '>=', f.desde);
   if (f.hasta) q.andWhere('sale_date', '<=', f.hasta);
   if (f.id) q.andWhere('id', f.id);
@@ -286,7 +289,7 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
   if (vigia.fueraDeLaVentana) r.fallas.push(`${vigia.fueraDeLaVentana} cobro(s) de la Suite sin su depósito en lo leído: NO se vigilaron`);
   // [CB.103.5] Lo que la tienda tecleó de un depósito que la Suite ya cobró, y que es sólo ese depósito, se cancela del
   // lado de la tienda (Edgar, 2026-12-08). Corre también con la escritura apagada: lo escrito sigue ahí.
-  const canceladas = new Set<string>();
+  const resueltos: DuplicadoACancelar[] = [];
   for (const x of duplicadosQueSeCancelan(vigia, h).cancelar) {
     if (!dep.escritor.cancelarDuplicadoDeTienda || !dep.escritor.configuracionCancelador?.(x.sucursal).encendida) continue;
     let res: ResultadoCancelacionKepler;
@@ -297,16 +300,15 @@ export async function correrPasada(dep: DependenciasPasada, hoy: string): Promis
     } catch (e) {
       res = { estado: 'rechazado', reintentable: true, motivo: `el cancelador falló sin decir qué pasó (${(e as Error)?.message})` };
     }
-    if (res.estado === 'cancelado' || res.estado === 'ya_estaba') canceladas.add(`${x.sucursal}|${x.folioTienda}`);
+    if (res.estado === 'cancelado' || res.estado === 'ya_estaba') resueltos.push(x);
     if (res.estado === 'cancelado') {
       r.duplicados_cancelados.push(`${x.sucursal}/U-A-5/${x.folioTienda} de la tienda (${pesos(x.deposito.importe)}, depósito del ${x.deposito.fecha}) repetía el U-A-5 ${x.folioSuite} de la Suite`);
     } else if (res.estado === 'rechazado') {
       r.fallas.push(`${x.sucursal}/U-A-5/${x.folioTienda}: no se canceló el duplicado: ${res.motivo}`);
     }
   }
-  r.cobros_dobles = vigia.dobles
-    .filter((x) => !(x.cobrosTienda.length === 1 && canceladas.has(`${x.cobrosTienda[0].sucursal}|${x.cobrosTienda[0].folio}`)))
-    .map(detalleDelCobroDoble);
+  // [CB.103.9] Lo que esta pasada canceló ya no es un cobro doble abierto.
+  r.cobros_dobles = doblesQueSiguenAbiertos(vigia.dobles, resueltos).map(detalleDelCobroDoble);
   // [CB.103.6] El otro cobro de más: la tienda aplica su efectivo al corte completo encima de la tarjeta de la Suite.
   const deMas = cortesCobradosDeMas(h, escritosDeLaBitacora(filas), vigia.dobles);
   // [CB.103.7] Y la Suite lo corrige sola donde hay una sola caja destino con el mismo cobro (Edgar, 2026-12-09). Corre
@@ -371,8 +373,20 @@ const dto = (b: FilaBitacora): EscrituraCobroTerminalDto => ({
   id: b.id, renglon_banco: b.statement_line_id, movimiento: b.bank_movement_id, sucursal: b.kepler_branch, cuenta: b.account_key,
   fecha_banco: b.deposit_date, dia_venta: b.sale_date, importe_con_impuestos: Number(b.amount), referencia: b.reference, estado: b.status,
   folio: b.kepler_folio, poliza: b.kepler_poliza, nota: b.note, intentos: b.attempts, siguiente_intento: b.next_at, escrito_en: b.written_at,
-  actualizado_en: b.updated_at,
+  actualizado_en: b.updated_at, prueba: b.prueba === 'calendario' ? 'calendario' : 'combinacion',
 });
+
+/**
+ * `[CB.136.1]` El calendario del banco tal como lo usa el detector, para la pantalla. Sin calendario declarado, `desde` y
+ * `hasta` van en `null`; las sucursales encendidas se publican igual (con el interruptor puesto, la regla no se aplica).
+ */
+export function calendarioDelEstado(cal: CalendarioBancario | null | undefined, encendidas: ReadonlySet<string>): CalendarioCobroTerminalDto {
+  return {
+    desde: cal?.desde ?? null, hasta: cal?.hasta ?? null,
+    inhabiles: cal ? [...cal.inhabiles].sort() : [],
+    sucursales: [...encendidas].sort(),
+  };
+}
 
 /** `GET finance/bank/cobros-terminal`: el detector cruzado con la bitácora, para el rango de días de venta. Sólo lee. */
 export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: string): Promise<CobrosTerminalKeplerDto> {
@@ -384,7 +398,8 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
   const sucursales = [...new Set([...h.terminales.values()].map((x) => x.sucursal))].sort();
   const configuracion: ConfiguracionCobroTerminalDto[] = sucursales.map((s) => ({ sucursal: s, ...dep.escritor.configuracionTerminal(s) }));
   const encendidas = new Set(configuracion.filter((c) => c.encendida).map((c) => c.sucursal));
-  const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }, sucursalesConCalendario(dep, h)));
+  const conCalendario = sucursalesConCalendario(dep, h);
+  const det = depositosConDiaProbado(entradaDelDetector(h, { folios: foliosDeLaSuite(filas) }, conCalendario));
   const porRenglon = new Map(filas.map((b) => [b.statement_line_id, b]));
   const depositoDe = new Map(h.depositos.map((d) => [d.id, d]));
   // [CB.104] La tarjeta que registró el POS cada día (el arqueo), en centavos para sumar sin flotantes.
@@ -400,6 +415,7 @@ export async function leerEstado(dep: DependenciasPasada, desde: string, hasta: 
     desde, hasta, medido: hay,
     motivo: hay ? null : 'La bitácora de los cobros de terminal todavía no existe en esta base (falta la migración de CB.103.1).',
     configuracion,
+    calendario: calendarioDelEstado(h.calendario, conCalendario),
     resumen: {
       depositos: h.depositos.filter((d) => enRango(d.fecha)).length,
       con_dia_probado: conDia.length,

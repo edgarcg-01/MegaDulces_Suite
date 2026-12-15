@@ -471,6 +471,38 @@ reescribir su base: `surf-table--plain` ya es esa base, escrita una vez.
 
 ⚠️ `apps/portal` y `apps/vendor` tienen **0 componentes compartidos** — hueco declarado.
 
+## 5a. ⛔⛔ El contrato de tabla: lo que TODA tabla de operación lleva sin que nadie lo pida (Edgar, 2026-12-14)
+
+> *«Faltaron muchas cosas, como poner un rango de fechas, un total, poder ascendente o descendente las fechas…
+> ¿por qué esa falta de criterio al generar interfaces?»* — Edgar, sobre `/finanzas/cortes-sucursales/tickets-sin-factura`.
+
+**El caso (`[CSU.47]` → `[CSU.48]`).** Edgar pidió «filtros, buscadores, todo eso que le hace falta» y «corrígela». La
+sesión corrigió **la lista de hallazgos de su propia auditoría** y dio el resto por cubierto. Salió a prod con **seis
+tablas** y sólo **dos** columnas para ordenar, **ningún** renglón de total y **sin** rango de fechas. Las compuertas daban
+verde porque miden que existan las piezas, no que la tabla sirva. Y al cerrarlo, la compuerta nueva encontró una sexta
+tabla que nadie había contado: la póliza, con Cargo y Abono y sin decir si cuadraba.
+
+**El contrato.** Se recorre en **cada** tabla de la pantalla (las de un panel, un diálogo o una vista previa también),
+no sólo en la principal:
+
+| # | Lleva | Cuándo | Cómo, con las piezas de acá |
+|---|---|---|---|
+| T.1 | **Orden ascendente y descendente** | en cada columna con valor: fecha, importe, conteo, nombre, folio | `pSortableColumn="<campo>"` + `<p-sort-icon field="<campo>" />`. Si la celda pinta algo calculado, el renglón lleva ese campo calculado (ordenar por `importe` no sirve para «Cargo» y «Abono») |
+| T.2 | **Renglón de total** | si alguna columna es dinero o conteo | `<ng-template #footer>` que suma **lo que se ve con el filtro y la búsqueda, todas las páginas**, en centavos. Una póliza dice además si cuadra. ⚠️ A 390 px `dense-table.css` **esconde el `tfoot`** al apilar: la pantalla lo devuelve con su propia regla en `@container densetable (max-width: 34rem)` (copia la de `finanzas-tickets-sin-factura`) |
+| T.3 | **Rango de fechas** | si la tabla tiene fechas y puede pasar de un mes | `p-datepicker selectionMode="range"` en la barra de filtros. La tira de cifras, la tabla y su total cuentan **el mismo** universo recortado |
+| T.4 | **Búsqueda y «N de M»** | si pasa de una pantalla de filas | `filtrarPorBusqueda`; «12 de 340» al lado del título |
+| T.5 | **Los filtros en la dirección** | siempre | `Location.replaceState` con el rango, la búsqueda y la vista: un enlace compartido abre lo mismo |
+| T.6 | **Exportar** | si alguien concilia o firma con esa tabla | `exportXlsx` de **lo visible** |
+
+⛔⛔ **Corregir una auditoría no es parchar sólo sus hallazgos.** Una auditoría encuentra defectos; no enumera lo que
+toda tabla tiene que tener. Si la corrección sale sólo de la lista de hallazgos, lo que nunca se auditó nunca se
+construye. **Cuando Edgar nombra una familia** («filtros, buscadores, todo eso»), se entrega la familia completa o se le
+dice **por escrito, antes de empujar**, qué se recorta y por qué. Recortarla en silencio es decidir por él.
+
+**Instrumento:** `npm run check:contrato-tabla` frena una tabla NUEVA con una fecha o un monto sin orden, o con dinero y
+sin pie (T.1 y T.2; nace con 619 fallas selladas en 187 archivos). T.3–T.6 **no tienen compuerta**: se revisan a mano y
+se escriben en la ficha de pantalla (pregunta 3, «alcance»).
+
 ---
 
 ## 6. Tokens

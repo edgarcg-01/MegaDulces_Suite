@@ -57,7 +57,7 @@ export class ChecadoController {
 
   @Post(':id/escaneos/:scanId/deshacer')
   @RequirePermissions(Permission.ALMACEN_CHECADO_GESTIONAR)
-  @ApiOperation({ summary: 'Deshace un escaneo (no si su caja P ya se cerró y etiquetó).' })
+  @ApiOperation({ summary: 'Deshace un escaneo (no si su caja P ya se cerró).' })
   deshacer(@Param('id') id: string, @Param('scanId') scanId: string): Promise<ChecadoPedido> {
     return this.service.deshacer(id, scanId);
   }

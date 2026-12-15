@@ -141,6 +141,21 @@ export class Recuento13Controller {
   }
 
   /*
+    `[ICR.RD2]` La hora de corte del reconteo de diferencias (Edgar, 2026-12-14, D33): lo que no se alcanzó a recontar
+    pasa a Prevención con su nombre. Las claves abren la ruta como la excepción (el capitán puede no ser supervisor);
+    QUIÉN corta (supervisor del folio o capitán), si todo está contado y si ya se cortó lo decide el servicio con el folio
+    bloqueado, y el modelo antes de escribir. Sin cantidades en la respuesta.
+  */
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/reconteo/corte')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Hora de corte del reconteo de diferencias: lo no recontado pasa a Prevención — supervisor del folio o capitán; 409 si no aplica — ICR.RD2' })
+  cortarReconteo(@Param('id') id: string): Promise<{ cortado: true; en: string; motor: 'al_dia' | 'NO_MEDIDO' }> {
+    return this.service.cortarReconteo(id);
+  }
+
+  /*
     ⭐ `[ICR.13+13.E14]` La excepción a la regla 5 (Edgar, 2026-12-08: «si no existe más gente disponible, hacer la
     excepción … yo autorizo la excepción»): el supervisor del folio o el capitán autoriza a una persona que contó eso a
     hacer UNA tarea que nadie más puede hacer. Las claves abren la ruta como la de la firma (el capitán puede no ser

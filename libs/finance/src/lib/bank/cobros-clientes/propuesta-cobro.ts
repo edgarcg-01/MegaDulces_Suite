@@ -45,6 +45,8 @@ export interface ClienteDeSucursal {
   sucursal: string;
   codigo: string;
   rfc?: string | null;
+  /** `kdud.c3`: sólo para mostrar; la propuesta no lo usa. */
+  nombre?: string | null;
 }
 
 /** Cómo se reconoció al cliente. */

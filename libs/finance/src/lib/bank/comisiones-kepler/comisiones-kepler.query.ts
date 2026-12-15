@@ -111,7 +111,7 @@ export interface DiaPropuesta {
    * levantar el candado del armado (`esLaQueSeContinua`) y **nombrarlo** en la bitácora, para que no quede
    * una provisión abierta en silencio.
    */
-  continuar: { folio: string } | null;
+  continuar: { folio: string; propia?: true } | null;
 
   /**
    * `[CB.62.38]` **Los documentos que Finanzas tiene de esa fecha y que no casan con estos cargos.**
@@ -263,6 +263,43 @@ export function candadosDelDia(
   return null;
 }
 
+/** `[CB.135]` Lo que la bitácora dice del grupo `deposito` de un día: su estado, su gasto y los cargos que pagó. */
+export interface EscritoDelDia {
+  estado: string;
+  gasto_folio: string | null;
+  cargos: ReadonlySet<string>;
+}
+
+/**
+ * ⭐⭐ `[CB.135]` **Los cargos que van al complemento de un día, o `null` si ese día no se complementa.**
+ *
+ * Medido en prod el 2026-12-14: 5 días desde el 23-nov (la 06 y la 07) quedaron `parcial` con «la Suite ya escribió
+ * N de M comisiones». Los cargos llegan todos en el mismo archivo del banco; lo que llega después es la UBICACIÓN de
+ * sus bloques, cuando la tienda captura el depósito. El día ya estaba escrito y el candado lo frenaba para siempre.
+ *
+ * ⛔ Fail-closed. Sólo se complementa si TODO lo que hay del día es de la Suite:
+ *  - el grupo `deposito` está `escrito` en la bitácora, con su gasto y los cargos que pagó;
+ *  - esos cargos siguen siendo de este día (si el día cambió de forma, no se adivina);
+ *  - ningún documento de Finanzas de esa fecha (`capturas` ajenas);
+ *  - ninguna comisión en un gasto ajeno o de dueño desconocido, y ningún pago que no haya escrito la Suite.
+ * Lo que queda fuera del gasto escrito es el complemento.
+ */
+export function cargosDelComplemento(
+  cargos: readonly Pick<CargoPropuesta, 'id' | 'kepler_pago' | 'kepler_gasto' | 'kepler_gasto_propio'>[],
+  escrito: EscritoDelDia | null,
+  capturas: readonly CapturaDelDia[],
+  pagosDeLaSuite: { has(cargo: string): boolean },
+): string[] | null {
+  if (!escrito || escrito.estado !== 'escrito' || !String(escrito.gasto_folio ?? '').trim() || !escrito.cargos.size) return null;
+  const delDia = new Set(cargos.map((c) => c.id));
+  if ([...escrito.cargos].some((id) => !delDia.has(id))) return null;
+  if (capturas.some((c) => !c.propia)) return null;
+  if (cargos.some((c) => c.kepler_gasto && c.kepler_gasto_propio !== true)) return null;
+  if (cargos.some((c) => c.kepler_pago && !pagosDeLaSuite.has(c.id))) return null;
+  const resto = cargos.filter((c) => !escrito.cargos.has(c.id)).map((c) => c.id);
+  return resto.length ? resto : null;
+}
+
 /**
  * `[CB.62.25]` **La solicitud de Finanzas que hay de ese día, y que no lo frena.**
  *
@@ -286,6 +323,29 @@ export function candadosDelDia(
  * — $7,926.53 en solicitudes correctas que nadie convirtió en gasto, el montón más grande y el único en el
  * que no hay nada mal.* No confunde «incompleto» con «equivocado»: borrarlas destruiría trabajo bueno.
  */
+/**
+ * `[CB.136]` ¿La solicitud que se continúa la escribió la Suite? Pasa cuando la Suite escribió la solicitud y su gasto
+ * falló (el tope diario del servidor, por ejemplo): al reintentar, su propia solicitud aparece como la del día. Sólo
+ * `true` si TODAS las comisiones del día dicen que su documento es de la Suite; uno ajeno o sin dueño, `false`.
+ */
+/**
+ * `[CB.136]` Los cargos de un día cuyo gasto ya está en Kepler y a los que les falta su pago. ⛔ Sin los días `lista`:
+ * el que continúa una solicitud trae `kepler_gasto` en sus comisiones y ya se cuenta en `listos`. Medido en prod el
+ * 2026-12-14: 20 cargos contados dos veces, y «por revisar» daba −20.
+ */
+export function cargosConGastoSinPago(
+  dias: readonly { estado: DiaPropuesta['estado']; cargos: readonly Pick<CargoPropuesta, 'kepler_pago' | 'kepler_gasto'>[] }[],
+): number {
+  return dias
+    .filter((d) => d.estado !== 'lista' && d.cargos.some((c) => c.kepler_gasto))
+    .reduce((s, d) => s + d.cargos.filter((c) => !c.kepler_pago).length, 0);
+}
+
+export function solicitudPropia(cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_gasto_propio'>[]): boolean {
+  const comisiones = cargos.filter((c) => c.tipo === 'comision');
+  return comisiones.length > 0 && comisiones.every((c) => c.kepler_gasto_propio === true);
+}
+
 export function solicitudQueSeContinua(
   cargos: readonly Pick<CargoPropuesta, 'tipo' | 'kepler_pago' | 'kepler_gasto'>[],
 ): { folio: string; comisiones: number } | null {
@@ -570,13 +630,23 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // el `pagos` de cada grupo guarda `{cargo, folio}` con el `id` exacto de la línea del banco. ⛔ Si la tabla no
   // está (una base de prueba sin el módulo), queda vacío y el cruce se comporta como antes — no se inventa nada.
   const yaEscritos = new Map<string, string>();
+  // `[CB.135]` Y, del grupo `deposito` de cada día, qué cargos cubrió el gasto que la Suite ya escribió.
+  const escritoDelDia = new Map<string, EscritoDelDia>();
   if ((await db.raw(`SELECT to_regclass('finance.bank_commission_kepler_days') AS t`)).rows[0]?.t) {
     const filas = (await db.raw(`
-      SELECT gasto_folio, pagos FROM finance.bank_commission_kepler_days
+      SELECT gasto_folio, pagos, sucursal, to_char(dia_venta, 'YYYY-MM-DD') AS dia, acreedor, origen, estado
+        FROM finance.bank_commission_kepler_days
        WHERE tenant_id = ? AND gasto_folio IS NOT NULL AND pagos IS NOT NULL
          AND dia_venta BETWEEN ?::date - 7 AND ?::date + 7`, [tenantId, desde, hasta])).rows as
-      { gasto_folio: string; pagos: ReadonlyArray<{ cargo?: string }> | null }[];
-    for (const f of filas) for (const p of f.pagos ?? []) if (p?.cargo) yaEscritos.set(String(p.cargo), String(f.gasto_folio).trim());
+      { gasto_folio: string; pagos: ReadonlyArray<{ cargo?: string }> | null; sucursal: string; dia: string; acreedor: string; origen: string; estado: string }[];
+    for (const f of filas) {
+      for (const p of f.pagos ?? []) if (p?.cargo) yaEscritos.set(String(p.cargo), String(f.gasto_folio).trim());
+      if (t(f.origen) === 'deposito') {
+        escritoDelDia.set(`${t(f.sucursal)}|${t(f.dia)}|${t(f.acreedor)}`, {
+          estado: t(f.estado), gasto_folio: t(f.gasto_folio), cargos: new Set((f.pagos ?? []).map((p) => String(p?.cargo ?? '')).filter(Boolean)),
+        });
+      }
+    }
   }
   const enGasto = cruzarConGastos(grupos.flatMap((g) => g.cargos.filter((c) => c.tipo === 'comision')
     .map((c) => ({ id: c.id, importe: c.importe, sucursal: g.sucursal, diaVenta: g.diaVenta }))), renglones);
@@ -627,7 +697,9 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   };
 
   const pl = await plantillas(db, [...new Map(grupos.map((g) => [`${g.sucursal}|${g.acreedor}`, { sucursal: g.sucursal, acreedor: g.acreedor }])).values()], hasta);
-  const dias: DiaPropuesta[] = grupos.map((g) => {
+  // `[CB.135]` `soloAjenas`: el complemento no se frena por los documentos de la propia Suite de ese día (son el
+  // gasto que ya escribió); uno de Finanzas sí lo frena, y por eso ni siquiera se arma (`cargosDelComplemento`).
+  const armarDia = (g: (typeof grupos)[number], soloAjenas = false): DiaPropuesta => {
     const cargos = g.cargos.map(vista);
     const capturados = cargos.filter((c) => c.kepler_pago).length;
     const suma = (tipo?: 'iva') => cargos.filter((c) => !tipo || c.tipo === tipo).reduce((s, c) => s + cent(c.importe), 0) / 100;
@@ -637,11 +709,12 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     const continuar = solicitudQueSeContinua(cargos);
     // `[CB.62.38]` Los documentos que Finanzas tiene de esa fecha y que NO casan con estos cargos. Se publican
     // siempre, frenen o no: después del corte el día se escribe igual, y entonces son la anomalía que se reporta.
-    const capturas: CapturaDelDia[] = [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])].map(([etiqueta, propia]) => ({ etiqueta, propia }));
+    const capturas: CapturaDelDia[] = [...(delDia.get(`${g.sucursal}|${g.diaVenta}|${g.acreedor}`) ?? [])].map(([etiqueta, propia]) => ({ etiqueta, propia }))
+      .filter((c) => !soloAjenas || !c.propia);
     // ⛔ `[CB.62.36c]` Lo que se PUBLICA como ajeno es sólo lo de Finanzas: una solicitud nuestra de un
     // intento anterior frena igual (abajo), pero no se reporta como anomalía de nadie más.
     const ajenosDeFinanzas = capturas.filter((c) => !c.propia).map((c) => c.etiqueta);
-    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio } : null, ajenos_del_dia: ajenosDeFinanzas.length ? ajenosDeFinanzas : null };
+    const base: Omit<DiaPropuesta, 'estado' | 'motivos' | 'plan'> = { sucursal: g.sucursal, dia_venta: g.diaVenta, origen: g.origen, acreedor: g.acreedor, banco: bancoDe.get(g.cargos[0]?.cuenta ?? '') ?? g.acreedor, total: suma(), iva: suma('iva'), venta: ventaDelDia(g.cargos), cargos, plantilla: p ?? null, continuar: continuar ? { folio: continuar.folio, ...(solicitudPropia(cargos) ? { propia: true as const } : {}) } : null, ajenos_del_dia: ajenosDeFinanzas.length ? ajenosDeFinanzas : null };
     const paraMedir = (): PlanComisionesKepler | null => {
       if (!opciones.armarTodo || !p) return null;
       const r = armarComisionesKepler(g, p);
@@ -665,8 +738,25 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
     if (!p) return { ...base, estado: 'rechazada', motivos: ['Sin un gasto de comisiones anterior de esta sucursal y banco del cual copiar la plantilla'], plan: null };
     const r = armarComisionesKepler(g, p);
     return r.ok ? { ...base, estado: 'lista', motivos: [], plan: r.plan } : { ...base, estado: 'rechazada', motivos: r.motivos, plan: null };
+  };
+  // ⭐⭐ `[CB.135]` **El complemento de un día que la Suite ya escribió completo.** La Suite escribe un día con los
+  // bloques que ya puede ubicar; los demás se ubican después, cuando la tienda captura su depósito, y entonces el día
+  // queda `parcial` para siempre: «no se escribe encima». Si lo ya escrito es todo de la Suite —su gasto, cada pago,
+  // ningún documento de Finanzas—, lo que falta se separa en su propio grupo, `complemento`, con su llave y su marca.
+  const dias: DiaPropuesta[] = grupos.flatMap((g) => {
+    const dia = armarDia(g);
+    if (g.origen !== 'deposito' || dia.estado !== 'parcial') return [dia];
+    const k = `${g.sucursal}|${g.diaVenta}|${g.acreedor}`;
+    const capturas: CapturaDelDia[] = [...(delDia.get(k) ?? [])].map(([etiqueta, propia]) => ({ etiqueta, propia }));
+    const ids = cargosDelComplemento(dia.cargos, escritoDelDia.get(k) ?? null, capturas, yaEscritos);
+    if (!ids) return [dia];
+    const sel = new Set(ids);
+    return [
+      armarDia({ ...g, cargos: g.cargos.filter((c) => !sel.has(c.id)) }),
+      armarDia({ ...g, origen: 'complemento', cargos: g.cargos.filter((c) => sel.has(c.id)) }, true),
+    ];
   });
-  const antiguedad = (f: string): number => (Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${f}T00:00:00Z`)) / 86_400_000;
+  const antiguedad =(f: string): number => (Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${f}T00:00:00Z`)) / 86_400_000;
   const por_revisar: BloquePorRevisar[] = sinResolver.map(({ bloque, motivo }) => {
     const cargos = bloque.cargos.map(vista);
     const espera = motivo === MOTIVO_SIN_DEPOSITO && antiguedad(bloque.deposito.fecha) <= DIAS_DE_ESPERA && !cargos.some((c) => c.kepler_pago);
@@ -682,7 +772,7 @@ export async function leerPropuesta(db: Db, tenantId: string, desde: string, has
   // ni renglón de gasto), y un bloque en espera tampoco.
   const nListos = listos.reduce((s, d) => s + d.cargos.length, 0);
   const nKepler = todos.filter((c) => enKepler.has(c.id)).length;
-  const nGastoSinPago = dias.filter((d) => d.cargos.some((c) => c.kepler_gasto)).reduce((s, d) => s + d.cargos.filter((c) => !c.kepler_pago).length, 0);
+  const nGastoSinPago = cargosConGastoSinPago(dias);
   const nEspera = por_revisar.filter((b) => b.espera).reduce((s, b) => s + b.cargos.length, 0);
   return {
     medido: true, motivo: null, desde, hasta, descarga, dias, por_revisar, huerfanos: huerfanos.map(vista),

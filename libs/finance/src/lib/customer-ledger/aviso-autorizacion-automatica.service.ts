@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { MAILER_PORT, armarAvisoAutomatico, destinatariosDelAviso } from '@megadulces/contracts';
-import type { MailerPort, PedidoAutorizadoSolo, PersonaDeCredito } from '@megadulces/contracts';
+import type { MailerPort, PedidoAutorizadoSolo, PedidoPasoSolo, PedidosPasaronSolos, PersonaDeCredito } from '@megadulces/contracts';
 import { TenantKnexService } from '@megadulces/platform-core';
 
 /**
@@ -98,6 +98,29 @@ export class AvisoAutorizacionAutomaticaService {
   }
 
   /**
+   * `[GP.A.3.f]` Todo lo que pasó solo en el periodo, visto o no, con lo que le pasó después en Kepler: si se canceló,
+   * si se facturó y cuánto debe esa factura hoy. Sin esto, un pedido ya visto no se veía en ninguna pantalla.
+   */
+  async historial(dias = 30): Promise<PedidosPasaronSolos> {
+    const d = Math.min(Math.max(Math.trunc(Number(dias)) || 30, 1), 90);
+    const rows = await this.tk.run(async (trx) => (await trx.raw(HISTORIAL_SQL, [d, HISTORIAL_TOPE + 1])).rows as Array<Record<string, unknown>>);
+    const num = (v: unknown): number | null => (v == null ? null : Number(v));
+    const pedidos: PedidoPasoSolo[] = rows.slice(0, HISTORIAL_TOPE).map((r) => ({
+      ...filaAutorizadoSolo(r),
+      kepler_estado: r['kepler_estado'] == null ? null : String(r['kepler_estado']),
+      cancelado: r['kepler_doc_estado'] === 'C',
+      visto_nombre: r['visto_nombre'] == null ? null : String(r['visto_nombre']).trim(),
+      factura: r['factura_folio'] == null ? null : {
+        folio: String(r['factura_folio']),
+        importe: Number(r['factura_importe']),
+        cancelada: r['factura_doc_estado'] === 'C',
+        saldo: num(r['factura_saldo']),
+      },
+    }));
+    return { dias: d, pedidos, topado: rows.length > HISTORIAL_TOPE };
+  }
+
+  /**
    * El acuse. **Marca todo lo que esa persona tenía sin ver**, no un renglón: lo que acusa es «ya los
    * miré», y pedir un clic por pedido sería hacerle contar lo que ya contó el sistema.
    */
@@ -129,24 +152,72 @@ export class AvisoAutorizacionAutomaticaService {
 
   private async leer(trx: Knex.Transaction, filtro: string, limite: number): Promise<PedidoAutorizadoSolo[]> {
     const { rows } = await trx.raw(LEER_SQL.replace('__FILTRO__', filtro), [limite]);
-    return (rows as Array<Record<string, unknown>>).map((r) => ({
-      id: String(r['id']),
-      sucursal: String(r['sucursal']),
-      serie: Number(r['serie']),
-      folio: String(r['folio']),
-      cliente: String(r['cliente']),
-      cliente_nombre: r['cliente_nombre'] == null ? null : String(r['cliente_nombre']).trim(),
-      importe_con_iva: Number(r['importe_con_iva']),
-      cuando: new Date(r['cuando'] as string).toISOString(),
-      limite: r['limite'] == null ? null : Number(r['limite']),
-      comprometido: r['comprometido'] == null ? null : Number(r['comprometido']),
-      estado: String(r['estado']),
-      avisado_at: r['avisado_at'] == null ? null : new Date(r['avisado_at'] as string).toISOString(),
-      visto_at: r['visto_at'] == null ? null : new Date(r['visto_at'] as string).toISOString(),
-      visto_by: r['visto_by'] == null ? null : String(r['visto_by']),
-    }));
+    return (rows as Array<Record<string, unknown>>).map(filaAutorizadoSolo);
   }
 }
+
+/** Una fila de la bitácora (con las columnas de `LEER_SQL`) como la lee la banda, el correo y el historial. */
+function filaAutorizadoSolo(r: Record<string, unknown>): PedidoAutorizadoSolo {
+  return {
+    id: String(r['id']),
+    sucursal: String(r['sucursal']),
+    serie: Number(r['serie']),
+    folio: String(r['folio']),
+    cliente: String(r['cliente']),
+    cliente_nombre: r['cliente_nombre'] == null ? null : String(r['cliente_nombre']).trim(),
+    importe_con_iva: Number(r['importe_con_iva']),
+    cuando: new Date(r['cuando'] as string).toISOString(),
+    limite: r['limite'] == null ? null : Number(r['limite']),
+    comprometido: r['comprometido'] == null ? null : Number(r['comprometido']),
+    estado: String(r['estado']),
+    avisado_at: r['avisado_at'] == null ? null : new Date(r['avisado_at'] as string).toISOString(),
+    visto_at: r['visto_at'] == null ? null : new Date(r['visto_at'] as string).toISOString(),
+    visto_by: r['visto_by'] == null ? null : String(r['visto_by']),
+  };
+}
+
+/** Renglones del historial: 30 días de automáticos han sido 2 (2026-12-14); el tope es por si se encienden todas. */
+const HISTORIAL_TOPE = 500;
+
+/**
+ * `[GP.A.3.f]` El historial: las columnas de `LEER_SQL` más el destino del pedido en Kepler. La cadena es la de
+ * ERP_KEPLER.md §3.y: pedido `U-D-40` → embarque `U-D-41` (`c37 = 40`, `c39` = folio del pedido) → factura `U-D-8`
+ * (`c37 = 41`, `c39` = folio del embarque). El saldo de la factura sale de la cartera de la Suite (sin RLS: el
+ * tenant se filtra aquí). Medido en prod el 2026-12-14: 26 ms.
+ */
+export const HISTORIAL_SQL = `
+  SELECT a.id, a.sucursal, a.serie, a.folio, a.cliente_code AS cliente, a.importe AS importe_con_iva,
+         a.created_at AS cuando, a.estado, a.avisado_at, a.visto_at, a.visto_by,
+         u.c3 AS cliente_nombre,
+         (a.regla #>> '{numeros,limite}')::numeric AS limite,
+         coalesce((a.regla #>> '{numeros,por_cobrar_kepler}')::numeric, 0)
+           + coalesce((a.regla #>> '{numeros,otros_pedidos}')::numeric, 0) AS comprometido,
+         p.estado AS kepler_estado, p.doc_estado AS kepler_doc_estado,
+         f.folio AS factura_folio, f.total AS factura_importe, f.doc_estado AS factura_doc_estado,
+         r.saldo AS factura_saldo, vu.nombre AS visto_nombre
+    FROM finance.order_authorizations a
+    LEFT JOIN identity.users vu ON vu.tenant_id = a.tenant_id AND vu.username = a.visto_by
+    LEFT JOIN LATERAL (SELECT k.c3 FROM kepler_ods.kdud k
+                        WHERE k.sucursal = a.sucursal AND btrim(k.c2) = a.cliente_code LIMIT 1) u ON true
+    LEFT JOIN LATERAL (SELECT btrim(h.c11) AS estado, btrim(coalesce(h.c43, '')) AS doc_estado FROM kepler_ods.kdm1 h
+                        WHERE h.sucursal = a.sucursal AND btrim(h.c1) = a.sucursal AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 40
+                          AND h.c5 = a.serie AND btrim(h.c6) = a.folio LIMIT 1) p ON true
+    LEFT JOIN LATERAL (SELECT btrim(e.c6) AS folio FROM kepler_ods.kdm1 e
+                        WHERE e.sucursal = a.sucursal AND btrim(e.c1) = a.sucursal AND e.c2 = 'U' AND e.c3 = 'D' AND e.c4 = 41
+                          AND btrim(e.c37::text) = '40' AND btrim(e.c39::text) = a.folio AND btrim(e.c10) = a.cliente_code
+                          AND btrim(coalesce(e.c43, '')) <> 'C' LIMIT 1) em ON true
+    LEFT JOIN LATERAL (SELECT btrim(x.c6) AS folio, x.c16::numeric AS total, btrim(coalesce(x.c43, '')) AS doc_estado
+                         FROM kepler_ods.kdm1 x
+                        WHERE x.sucursal = a.sucursal AND btrim(x.c1) = a.sucursal AND x.c2 = 'U' AND x.c3 = 'D' AND x.c4 = 8
+                          AND btrim(x.c37::text) = '41' AND btrim(x.c39::text) = em.folio AND btrim(x.c10) = a.cliente_code
+                        ORDER BY (btrim(coalesce(x.c43, '')) = 'C'), x.c9 DESC LIMIT 1) f ON true
+    LEFT JOIN LATERAL (SELECT c.saldo_documento AS saldo FROM analytics.customer_receivables_current c
+                        WHERE c.tenant_id = a.tenant_id AND c.sucursal = a.sucursal AND c.cliente_code = a.cliente_code
+                          AND c.doc_tipo = 'factura' AND c.folio = f.folio AND c.doc_code LIKE 'UD08%' LIMIT 1) r ON true
+   WHERE a.automatica = true AND a.accion = 'autorizar' AND a.estado IN ('escrito', 'ya_estaba')
+     AND a.created_at >= now() - make_interval(days => ?::int)
+   ORDER BY a.created_at DESC
+   LIMIT ?`;
 
 /**
  * ⛔ Sólo lo que de verdad PASÓ en Kepler (`escrito` / `ya_estaba`). Un intento que el ERP rechazó no se

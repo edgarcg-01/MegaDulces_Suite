@@ -45,6 +45,7 @@ import { BancosComisionesComponent } from './bancos/bancos-comisiones.component'
 import { BancosTraspasosComponent } from './bancos/bancos-traspasos.component';
 import { BancosTerminalComponent } from './bancos/bancos-terminal.component';
 import { BancosEfectivoComponent } from './bancos/bancos-efectivo.component';
+import { BancosCobrosClientesComponent } from './bancos/bancos-cobros-clientes.component';
 import { BancosTarjetaComponent } from './bancos/bancos-tarjeta.component';
 import { rangoDelPeriodo, trabajoDeLaPestana } from './bancos/bancos-terminal';
 import { CobrosTerminalKeplerApi } from '../cobros-terminal-kepler.service';
@@ -104,7 +105,7 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
 @Component({
   selector: 'app-finanzas-bancos',
   standalone: true,
-  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, BancosEfectivoComponent, BancosTarjetaComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
+  imports: [DatePipe, FormsModule, ButtonModule, MenuModule, TableModule, ToastModule, SelectModule, CheckboxModule, InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, LoadStateComponent, FreshnessPillComponent, ContextHelpComponent, BancosConcentradoComponent, BancosConciliacionComponent, BancosCuentasComponent, BancosIngresosComponent, BancosEstadoBancoComponent, BancosDescargasAvisoComponent, BancosCierreComponent, BancosMovimientosComponent, BancosAdminComponent, BancosFactorajeComponent, BancosThreeWayComponent, BancosComisionesComponent, BancosTraspasosComponent, BancosTerminalComponent, BancosEfectivoComponent, BancosCobrosClientesComponent, BancosTarjetaComponent, PageTabsComponent, SidePeekComponent, DecimalPipe, ConfirmDialogModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService, ConfirmationService],
   template: `
@@ -256,6 +257,11 @@ export function avisoFechasFueraDelPeriodo(res: Pick<ImportResult, 'accounts' | 
       <!-- ── EFECTIVO DE TIENDA: cada depósito en efectivo, leído por la referencia de la tienda (CB.132.1, sólo lee). ── -->
       @if (view() === 'efectivo') {
         <bancos-efectivo [periodo]="period()" />
+      }
+
+      <!-- ── COBROS DE CLIENTES: lo que la Suite registraría sola y lo que tecleó la persona (CAU.1.4, semana en sombra, sólo lee). ── -->
+      @if (view() === 'cobros') {
+        <bancos-cobros-clientes [periodo]="period()" />
       }
 
       <!-- ── COMPRAS CON TARJETA: gasolina y casetas; lo completo se escribe solo, aquí lo que espera a una persona (CB.113). Carga sus propios datos. ── -->

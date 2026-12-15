@@ -12,8 +12,10 @@
 const knex = require('knex')(require('../knexfile-newdb.js').development);
 const T = '00000000-0000-0000-0000-00000000d01c';
 
-let pass = 0, fail = 0;
+let pass = 0, fail = 0, nm = 0;
 function ok(cond, msg) { if (cond) { pass++; console.log('  ✓', msg); } else { fail++; console.log('  ✗', msg); } }
+// [PQ.112.10] D2 (a): lo que no se pudo medir se DECLARA (exit 2 si no hubo fallas), no pasa como verde.
+function noMedido(msg) { nm++; console.log('  ⊘ NO MEDIDO —', msg); }
 
 (async () => {
   try {
@@ -90,17 +92,38 @@ function ok(cond, msg) { if (cond) { pass++; console.log('  ✓', msg); } else {
       ok(agg.efectivo === null || Number(agg.efectivo) <= Number(agg.papel) + 0.1,
         `efectivo ${agg.efectivo ?? '—'} ≤ papel ${agg.papel} cajas`);
 
-      // ── El ERP manda: F/C/R no deben aportar tránsito ──────────────────────
+      // ── [PQ.112.10] «En camino» = sin orden de entrada VIVA y no cancelada ──
+      // D2 (a), firmada por Edgar el 2026-12-13. Antes este bloque contaba las OC F/C/R de la ventana y
+      // afirmaba `n >= 0`, que pasa siempre (falso verde), y sin kepler_ods se daba por bueno solo. Ahora
+      // afirma lo que R1 promete, contra el TESTIGO (kdm1, consultado aparte de la vista): ninguna OC en
+      // camino tiene una orden de entrada viva de alguno de sus vales, ni está cancelada en Kepler. Sin
+      // con qué medir, lo declara. Los escenarios con documentos sembrados: test-newdb-pq112-10-llego.js.
       const hasOds = (await trx.raw(`SELECT to_regclass('kepler_ods.kdm1') AS t`)).rows[0]?.t;
-      if (hasOds) {
-        const cerradas = (await trx.raw(`
-          SELECT count(*)::int AS n FROM kepler_ods.kdm1 o
-           WHERE o.sucursal=o.c1 AND o.c2='X' AND o.c3='A' AND o.c4='35'
-             AND o.c9::date >= CURRENT_DATE - 120
-             AND COALESCE(o.c43,'N') IN ('F','C','R')`)).rows[0];
-        ok(Number(cerradas.n) >= 0, `OCs que el ERP ya cerró en la ventana: ${cerradas.n} (excluidas del tránsito)`);
+      if (!hasOds) {
+        noMedido('sin kepler_ods en esta base: no hay órdenes de compra contra las cuales medir «en camino»');
+      } else if (!vcols.includes('en_camino')) {
+        ok(false, 'la vista expone en_camino (migración 20261214203429 sin aplicar)');
       } else {
-        ok(true, 'sin kepler_ods (dev local) — se omite el chequeo del estatus c43');
+        const r = (await trx.raw(`
+          SELECT count(*)::int AS en_camino,
+                 count(*) FILTER (WHERE o.estatus = 'C')::int AS canceladas,
+                 count(*) FILTER (WHERE EXISTS (
+                   SELECT 1 FROM kepler_ods.kdm1 h
+                     JOIN kepler_ods.kdm1 v ON v.sucursal = h.sucursal AND v.c1 = h.c1 AND v.c2 = 'X' AND v.c3 = 'A'
+                                           AND v.c4 = '37' AND v.c37 = '35' AND v.c39 = h.c6
+                     JOIN kepler_ods.kdm1 e ON e.sucursal = v.sucursal AND e.c1 = v.c1 AND e.c2 = 'X' AND e.c3 = 'A'
+                                           AND e.c4 = '40' AND e.c37 = '37' AND e.c39 = v.c6
+                    WHERE h.sucursal = o.sucursal AND h.c1 = o.sucursal AND h.c2 = 'X' AND h.c3 = 'A' AND h.c4 = '35'
+                      AND btrim(h.c6::text) = o.folio
+                      AND COALESCE(NULLIF(btrim(e.c43::text),''),'N') <> 'C'))::int AS con_orden_viva
+            FROM analytics.erp_purchase_orders o
+           WHERE o.doc_date >= CURRENT_DATE - 120 AND o.en_camino`)).rows[0];
+        if (!r.en_camino) {
+          noMedido('0 órdenes de compra en camino en los últimos 120 días de esta base: no hay qué afirmar');
+        } else {
+          ok(r.con_orden_viva === 0, `ninguna de las ${r.en_camino} OC en camino tiene orden de entrada viva (${r.con_orden_viva} la tienen)`);
+          ok(r.canceladas === 0, `ninguna OC en camino está cancelada en Kepler (${r.canceladas})`);
+        }
       }
 
       throw new Error('rollback');   // nada persiste
@@ -110,6 +133,7 @@ function ok(cond, msg) { if (cond) { pass++; console.log('  ✓', msg); } else {
   } finally {
     await knex.destroy();
   }
-  console.log(`\nRA-PRO.45 supervivencia OC smoke: ${pass} OK, ${fail} fallidos`);
-  process.exit(fail ? 1 : 0);
+  console.log(`\nRA-PRO.45 supervivencia OC smoke: ${pass} OK, ${fail} fallidos${nm ? `, ${nm} NO MEDIDOS` : ''}`);
+  // exit 2 = NO MEDIDO (database/tests/_lib/no-medido.js): ni verde ni regresión.
+  process.exit(fail ? 1 : nm ? 2 : 0);
 })();

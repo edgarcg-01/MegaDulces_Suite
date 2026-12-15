@@ -10,6 +10,8 @@ interface Estado {
   estado: 'venta' | 'cobro' | 'cobrado';
   total: number; ahorro: number; saldo: number; recibido: number; cambio: number;
   sucursal: string; empujon: string;
+  /** `[PDV.CLI]` A nombre de quién va el ticket, para que el cliente lo confirme. Ausente o null = público en general. */
+  cliente?: { nombre: string; rfc: string } | null;
   /** Sin efectivo no hay cambio: se muestra lo pagado y con qué. */
   efectivo: boolean; formas: string;
   /** La cajera le está verificando un precio: gana sobre todo lo demás. */
@@ -57,6 +59,7 @@ interface Estado {
           <div class="cc-lbl">Pagaste con {{ e.formas }}</div>
           <div class="cc-total cc-gigante">{{ dinero(e.total) }}</div>
         }
+        @if (e.cliente; as c) { <div class="cc-tenue">A nombre de {{ c.nombre }} · RFC {{ c.rfc }}</div> }
       </div>
     } @else if (!e.lineas.length) {
       <div class="cc-centro"><div class="cc-total">Bienvenido a Mega Dulces</div><div class="cc-tenue">{{ e.sucursal }}</div></div>
@@ -75,6 +78,7 @@ interface Estado {
           <div class="cc-lbl">{{ e.estado === 'cobro' ? 'Por pagar' : 'Total a pagar' }}</div>
           <div class="cc-total">{{ dinero(e.estado === 'cobro' ? e.saldo : e.total) }}</div>
           <div class="cc-tenue">IVA e IEPS incluidos</div>
+          @if (e.cliente; as c) { <div class="cc-cliente"><div class="cc-lbl">A nombre de</div><div>{{ c.nombre }}</div><div class="cc-tenue">RFC {{ c.rfc }}</div></div> }
           @if (e.ahorro > 0) { <div class="cc-ahorro">Ahorraste por mayoreo {{ dinero(e.ahorro) }}</div> }
         </aside>
       </div>
@@ -105,6 +109,7 @@ interface Estado {
     .cc-v-may { display: flex; flex-direction: column; gap: var(--sp-2); width: min(100%, 36rem); margin-top: var(--sp-2); padding: var(--sp-4); border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); }
     .cc-v-fila { display: flex; justify-content: space-between; gap: var(--sp-4); width: min(100%, 36rem); font-size: var(--fs-h3); font-variant-numeric: tabular-nums; }
     .cc-ahorro-n { color: var(--ok-fg); }
+    .cc-cliente { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-4); font-size: var(--fs-lg); font-weight: 600; }
   `],
 })
 export class TiendaCajaClienteComponent implements OnDestroy {

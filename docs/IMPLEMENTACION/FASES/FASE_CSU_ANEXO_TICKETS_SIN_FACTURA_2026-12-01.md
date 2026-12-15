@@ -32,6 +32,8 @@ ESTADO:    🔨 — D1, D2, D3 y D5 elegidas por Francisco el 2026-12-01 («cont
            · 2026-12-10: CSU.46, los tickets de clientes con nombre (§8f) — ficha GRANDE, C0 medido; ✅ FIRMADA por Edgar el 2026-12-11
            · 2026-12-11: CSU.46 rebanada 1 (C0) en código, sólo lee: la consulta con nombre y su clasificador, arbitrados
            contra prod; sigue C1 (el armador). `c27` sigue sin descifrar
+           · 2026-12-14: CSU.GL, la global de contado pedida desde la Suite y timbrada por Kepler (§8i) — ficha GRANDE;
+           D1–D7 y R0 propuestas por Francisco; espera a Edgar. Reabre la D1 de este anexo y la DC de PDV
 ```
 
 Medido en `pg-prod` (`system_identifier` 7688376744939610156), un usuario de sólo lectura, `BEGIN READ ONLY`, el 2026-12-01.
@@ -144,7 +146,7 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 
 | # | Decisión | Opciones | Elegida / recomendación |
 |---|---|---|---|
-| D1 | ¿Global o no fiscal? | a) global (CFDI) · b) `UD1201` no fiscal | ✅ **b** — Francisco, 2026-12-01: *«no toca factura global, se concilia vs Caja General el ingreso»*. Falta que Edgar la ratifique |
+| D1 | ¿Global o no fiscal? | a) global (CFDI) · b) `UD1201` no fiscal | ✅ **b** — Francisco, 2026-12-01: *«no toca factura global, se concilia vs Caja General el ingreso»*. Falta que Edgar la ratifique · **2026-12-14: reabierta por CSU.GL (§8i)** — la conversión sigue siendo `UD1201`; la global se pediría desde la Suite y la timbraría Kepler |
 | D2 | ¿Fecha de la factura? | a) hoy · b) la del ticket | ✅ **b** — Francisco, 2026-12-01. Consecuencia medida: la póliza nace en el mes del ticket (marzo y abril); Contabilidad necesita la lista de pólizas de meses pasados que escribió la Suite (CSU.41). ✅ **ratificada por Edgar, 2026-12-11**: la factura lleva **la fecha del movimiento**, no la de hoy. Los primeros días se regulariza lo atrasado —está contemplado— y después no quedan rezagos entre meses, así que la lista de pólizas de meses pasados es del arranque, no del régimen |
 | D3 | ¿La Suite escribe en Kepler? | a) sí, con ADR-129 · b) sólo detectar | ✅ **a** — Francisco: *«lo creamos»*. ADR-129 ⏳ propuesto: lo ratifica Edgar |
 | D4 | ¿Una factura por ticket o por día? | a) por ticket · b) por día («Partidas previas») | **a** (Claude, por medición): en 9,260 `U-D-12` de la red nunca hay más de un ticket, y la baja es por documento: 41 de 46 bajas fueron para darle CFDI a un cliente; con una por día, eso exigiría cancelar el día |
@@ -155,7 +157,8 @@ incluyen tickets que ya están en una global, y convertirlos los facturaría dos
 
 ## 7. Qué NO incluye
 
-- La factura global, el CFDI o el timbrado (D1).
+- La factura global, el CFDI o el timbrado (D1). **CSU.GL (2026-12-14, §8i) propone pedir la global desde la Suite y
+  que la timbre Kepler; espera a Edgar.**
 - Clientes distintos de CONTADO: fuera de la 03, los tickets abiertos son casi todos de clientes con nombre.
   **CSU.46 (2026-12-10, §8f) propone incluirlos, con la UD1201 como resguardo; ✅ **firmada por Edgar el 2026-12-11** (D1–D8; D7 aceptada el 2026-12-11).**
 - ~~Tickets recientes (menos de 3 días): los cubre la global del día.~~ Desde CSU.45 (2026-12-07, §8e) el ticket del día
@@ -806,7 +809,287 @@ simulacro con gente es el canario de la 08.
 - las 7 facturas hechas a mano sin póliza;
 - el CFDI: la U-D-5 sigue en Kepler.
 
-## 8g. La baja en Kepler se ve en la Suite (CSU.47) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
+## 8g. La pestaña después del arranque: dónde está el trabajo hoy (CSU.47) — 2026-12-14
+
+> **Pedido** (Edgar, 2026-12-14, al auditar la pestaña): *«filtros, buscadores, todo eso que le hace falta»* · *«sí,
+> hazlo y corrígela»*. **Tamaño:** mediano (sólo la pestaña y un campo de lectura en la API; no escribe en Kepler, sin
+> migración, sin permiso nuevo). **Evidencia:** pantalla de prod con las respuestas reales de prod (nivel A, API simulada
+> con sólo lectura), base de prod en sólo lectura (nivel B) y el código (nivel C).
+
+La ficha de §8b se escribió para el rezago de tres días viejos de la 03. Con la escritura encendida en las ocho tiendas,
+el trabajo cambió de forma: es **el día de ayer, de cada tienda**. Los doce pasos, contra lo que se midió:
+
+| # | Paso | Lo medido y lo que se decide |
+|---|---|---|
+| 1 | Propósito | ¿Qué día de qué tienda convierto ahora? (una pregunta, sin «y») |
+| 2 | Quién entra | Desde el 11-dic, una persona de Finanzas convierte cada día, pero sólo en tres tiendas; antes convertían cuentas de administración. Entra en computadora (10 persona-días) y Dirección en celular (2) |
+| 3 | El estado real | Cinco tiendas tenían tickets por convertir que nadie abría: la pantalla muestra una sucursal a la vez. En la 01, el día de ayer (833 tickets) estaba en el renglón 43 de 57, porque los días se ordenaban del más viejo al más nuevo. 180 tickets del 11-dic de la 01 salían en rojo («No se escribió», «Revisar») aunque otra factura ya los cubría: la global del día, o Kepler ya los tenía facturados |
+| 4 | Qué ve primero | La bandeja de todas las sucursales (la de más importe, arriba) y, en una tienda, el día más nuevo con algo que convertir arriba |
+| 5 | Qué no ve | El nombre de la tabla de pólizas de Kepler (`kdc…`): sale de la pantalla y se queda en el Excel. Tampoco el aviso de la escritura cuando no pide nada (encendida y sin tope). La cifra del botón «Pólizas escritas» se quita: contaba otro universo que la vista (la sucursal, de siempre, contra el mes, de todas) |
+| 6 | Desglose | Bandeja → tienda (y su día más grande) → día → corte → ticket. Ya facturados: ticket → factura `UD1201` → qué pasó, con su motivo |
+| 7 | Accesibilidad | Columnas «Día» e «importe» ordenables. Lo ya facturado, en tabla paginada y con la búsqueda del día (eran 546 renglones de lista). La dirección guarda la sucursal (o «todas»), el día, la vista, el mes y el filtro. Esc en la búsqueda la borra sin cerrar el día |
+| 8 | Ligas | Ticket → factura `UD1201` → póliza (sin cambio) |
+| 9 | ¿Le toca? | Sí. Las pólizas son de Contabilidad: se quedan en su vista, ahora con filtro de sucursal y búsqueda, y sus cifras cuentan lo que se ve |
+| 10 | Maqueta | Abajo |
+| 11 | Criterios | Abajo |
+| 12 | Lo que la pantalla no resuelve | Quién convierte cada tienda (decisión de Edgar). La edad del dato de Kepler por tienda: la Suite la mide por tabla, no por tienda |
+
+```
+Tickets sin factura                         [cargado ahora] [?] [Actualizar]
+La venta de mostrador sin factura, por día.
+Sucursal [Todas las sucursales ▾]   Ver [Días por convertir | Pólizas escritas]
+
+Por convertir, por sucursal          N tickets por $X con impuestos
+Sucursal          Se pueden convertir   El día con más      No se escribieron
+Padre Hidalgo     924 · $…              13/12/26 · 833      —
+8 Esquinas        730 · $…              13/12/26 · 726      —
+Yurécuaro         311 · $…              …                   —
+…  (tocar una tienda abre la tienda y su día más grande)
+```
+
+**Decisiones de esta ficha** (de diseño, anunciadas; ninguna toca dinero ni escribe en Kepler):
+
+- Los días van **del más nuevo al más viejo**, primero los que tienen algo que convertir. Esto reemplaza el orden de §8b.
+- Un «no se escribió» que **ya cubrió otra factura** no pide nada: va en gris, con su motivo en palabras («Ya lo cubre
+  la factura global del día», «Kepler ya facturó sus renglones»). No suma a «Revisar» ni a «no se escribieron». La API
+  lo cuenta por día (`rechazado_cubierto`). En la lista de ya facturados, «Lo cubrió otra factura» se dice sólo si el
+  motivo lo dice; si no, «Ya no está sin factura».
+- **Todas las sucursales** es una opción del selector (`?sucursal=todas`). La pantalla abre en una sucursal, como
+  antes, para no cambiar el camino de quien convierte hoy. Que abra en «todas» lo decide Edgar.
+- Tras convertir, el panel pasa solo al siguiente corte que tenga algo que marcar, y lo dice con un aviso. No pasa si
+  algún marcado no entró: primero se lee por qué.
+- Los errores del servidor ya no se pintan tal cual (regla 20).
+
+**Criterios de aceptación** (verificables en la pantalla viva):
+
+1. En una tienda, el primer renglón es el día más nuevo con tickets por convertir.
+2. El 11-dic de la 01 no muestra «Revisar»: dice «366 escritas · 180 ya los cubrió otra factura».
+3. «Todas las sucursales» lista las tiendas del alcance, la de más importe arriba; una que no se pudo leer lo dice en
+   su fila y se reintenta sola, sin tirar las demás.
+4. Buscar un folio encuentra el ticket aunque ya esté facturado.
+5. Esc en la búsqueda con texto la borra y el día sigue abierto, con sus marcas.
+6. La dirección vuelve al mismo lugar al recargar.
+7. Ningún texto de la pantalla nombra una tabla de Kepler.
+
+**Rebanada 1 (CSU.47), 2026-12-14 🧪.** C2: `conRechazosCubiertos` en la pasada y el campo `rechazado_cubierto` del
+contrato (3 pruebas). C3: todo lo de arriba (20 pruebas nuevas; 3 pruebas de antes cambian, por el orden y el nombre de
+la tabla; la prueba negativa del rojo viejo falla como debe). Defecto de antes, hallado al mirar la bandeja: el selector
+pedía Morelia Madero como `32`, su alias de Wincaja, en vez de `07`; se corrige en `SUCURSALES_POS`, que también usa
+Facturas de contado. **Mirado** con el frente compilado en local y las respuestas reales de prod (API simulada, escrituras
+bloqueadas), en escritorio, oscuro y 390 px: los criterios 1 a 7 y convertir un corte (pasa solo al siguiente y lo
+dice). **No mirado:** Alto Contraste de Windows, lector de pantalla y el equipo de quien convierte. `ngc` sin errores, con su control; `check:pantalla`,
+`check:tipo-pantalla` (la pestaña se declara `bandeja`), `check:templates`, `check:texto`, `check:estilos` y
+`check:cifra` en verde.
+
+**Queda como deuda con nombre:** la edad del dato por tienda; buscar un ticket en toda la tienda (hoy, en el día); un
+endpoint de resumen por sucursal (la bandeja lee las tiendas de tres en tres con el endpoint de siempre); el selector de
+corte nativo (`<select>`) por `p-select`; aligerar el día (un día de 911 tickets pesa 521 KB, la tercera parte en la
+simulación por ticket, que no se pinta).
+
+## 8h. El contrato de tabla en las seis tablas (CSU.48) — 2026-12-14
+
+**Lo que pasó.** CSU.47 salió a prod el mismo día y Edgar preguntó: *«faltaron muchas cosas como poner un rango de
+fechas, un total, poder ascendente o descendente las fechas… ¿por qué esa falta de criterio al generar interfaces?»*.
+La causa: la corrección salió de la lista de hallazgos de la auditoría, no de lo que toda tabla tiene que tener. Ninguna
+compuerta lo vio. Él contestó *«sí, hazlo en las cinco tablas y la skill»*. Al hacerlo, la compuerta nueva encontró una
+sexta tabla: la póliza que se escribiría, con Cargo y Abono, sin orden y sin decir si cuadra.
+
+**Las seis tablas, y lo que lleva cada una:**
+
+| Tabla | Se ordena por | Renglón de total |
+|---|---|---|
+| Todas las sucursales | sucursal, lo que se puede convertir, el día con más, lo que no se escribió | sucursales leídas · tickets e importe · no escritos (una que no se pudo leer no suma un cero) |
+| Días de una sucursal | día, lo que se puede convertir, lo que no se convierte, la conversión | días · tickets e importe · no se convierten · escritas |
+| La póliza que se escribiría | cuenta, cargo, abono | cargos, abonos y **«cuadra»** o **«difieren por $…»** |
+| Tickets del corte o del día | ticket, total, IVA, qué es, conversión | tickets · total · IVA · IEPS de lo que deja ver la búsqueda, todas las páginas |
+| Ya facturados | ticket, factura, total, qué pasó | tickets · total |
+| Pólizas escritas | factura, ticket, fecha, póliza, total, escrita | facturas · total |
+
+**El rango de la fecha del ticket** va en la barra de filtros, con un solo selector para los días, la bandeja y las
+pólizas. Se guarda en la dirección (`desde`, `hasta`). Con rango, la tira de cifras, la tabla y su total cuentan **el
+mismo universo**: la respuesta de cada sucursal se recorta a sus días dentro del rango y su `por_clase` se vuelve a sumar
+de esos días (`conRango`). Sin rango manda el total del servidor, como antes. «Ver todos» quita el filtro y el rango.
+
+**Decisiones de diseño (de Claude, anunciadas):** el total suma en centavos; la casilla del renglón de total va vacía y
+oculta al lector; a 390 px el total sobrevive al apilado como una ficha más, porque `dense-table.css` esconde el pie y
+deja a cada pantalla traer el suyo; la regla global no se toca, porque cambiaría todas las pantallas a la vez.
+
+**Lo que va a quedar para todas las pantallas:**
+
+- la skill `diseno` §5a, «El contrato de tabla» (T.1 a T.6) y la lección, *corregir una auditoría no es parchar sólo sus
+  hallazgos*; tres renglones en `auditoria-diseno/VALORES.md` §8;
+- `npm run check:contrato-tabla`, que frena una tabla nueva con fecha o monto sin orden, o con dinero y sin pie. Nace
+  con 619 fallas selladas en 187 archivos (394 de orden y 225 sin total, sobre 559 tablas); `push: false`, como
+  `tipo-pantalla`, hasta que Edgar decida qué compuertas de interfaz frenan (D4 del anexo de EA).
+
+**Medido.** 14 pruebas nuevas de las reglas: rango, totales, póliza y fechas de ida y vuelta. Prueba negativa: si
+`conRango` no vuelve a sumar `por_clase`, 3 pruebas en rojo. La compuerta tiene 15 casos en su `--self-test`, y su
+control es esta pantalla: quitar el orden de «Fecha» o el pie de pólizas la pone en rojo. **Mirado** con el frente
+compilado en local y las respuestas reales de prod (escrituras bloqueadas):
+
+- en claro y oscuro: el total de la tira es igual al del pie con y sin rango, en los días, la bandeja y las pólizas;
+- el orden asc/desc en las seis tablas;
+- la póliza dice «cuadra»;
+- a 390 px, el campo de fechas y el total apilado.
+
+**No miré:** Alto Contraste de Windows, lector de pantalla, ni el equipo de quien convierte.
+
+**Límite de la compuerta, declarado:** sólo reconoce dinero y fechas por el rótulo de la columna. Una columna cuyo
+dinero se nombra en el sub-rótulo («Se pueden convertir · importe») no cuenta, y quitarle el pie no da rojo. Rango,
+dirección, «N de M» y exportar (T.3 a T.6) siguen a mano.
+
+## 8i. La global de contado, pedida desde la Suite (CSU.GL) — ficha GRANDE · propuesta de Francisco, 2026-12-14; ✅ firmada por Edgar el mismo día
+
+**El pedido literal** (Francisco, 2026-12-14): *«FACTURA GLOBAL CONTADO TIMBRADA DESDE LA SUITE»*. Reabre dos
+decisiones firmadas: la **D1 de este anexo** (§6, «no toca factura global») y la **DC de la fase PDV** (Edgar,
+2026-12-12: «la factura global la sigue haciendo Kepler; el emisor CFDI de la Suite sigue dormido»). Medido en
+`pg-prod`, sólo lectura, el 2026-12-14; los guiones, en `C:\DEV\_tmp\fg-suite\` (fuera del repo). Este documento no
+lleva importes: van en la tarjeta de decisiones, fuera del repo.
+
+```
+FICHA: CSU.GL — la global de contado, pedida desde la Suite y timbrada por Kepler
+1. Acto:       timbrar desde la Suite la factura global diaria (U-D-6) de los tickets de contado de una sucursal
+2. Quién:      Contabilidad la pide, en escritorio (D4) · Ingresos convierte tickets del mismo día en esta pestaña y ve
+               qué ya entró · las cajeras dejan de hacerla · Edgar enciende por sucursal
+3. Cuándo:     diario, al día siguiente del corte; no es un evento con gente a la vez; el cierre de año queda fuera
+               del piloto (D7)
+4. Tamaño:     GRANDE — tres papeles: sí · escribe en Kepler y timbra ante el SAT: sí · cambia lo que leen esta
+               pestaña, NCC y las ventas: sí · evento: no
+5. Datos:      «Lo medido», abajo; testigo = el XML timbrado (`fiscal.cfdis`, serie {suc}UD0601) y la póliza de Kepler
+6. Heredado:   «Lo que toca», abajo
+7. Decisiones: D1–D7 y R0, abajo: propuesta de Francisco (2026-12-14), firmadas por Edgar el mismo día (PR #779)
+8. Rebanadas:  R0 medir → R1 sólo lectura → R2 armar el alta → R3 pedirla con interruptor → R4 botón y piloto
+9. Pruebas:    abajo; simulacro con Contabilidad antes del piloto, con fecha de Edgar
+```
+
+**Lo medido (C0).**
+
+| Qué | Hoy |
+|---|---|
+| Cuántas | Una `U-D-6` por sucursal y día, con todas sus cajas: 244 vivas y 3 canceladas del 14-nov al 14-dic, capturadas por 22 usuarios de Kepler distintos |
+| Qué escribe Kepler en un paso | cabecera; renglones ligados al ticket (`c19`–`c23`); póliza D en `kdc2AAMM` (115 cargo; 205-001, 205-002 y 401-001 abono, la misma forma que la `UD1201`; 108 pólizas `U-D-6` en diciembre); el ticket a `F` con pendiente 0; y el CFDI con su PAC |
+| El CFDI | serie `{suc}UD0601`; **un concepto por ticket** (`NoIdentificacion` = `UD10cc-folio-nn`, `01010101`, `ACT`, «Venta», cantidad 1); IVA 16 %, IVA 0 % e IEPS 8 % dentro de cada concepto (IEPS en 228 de 229 globales); `InformacionGlobal` con periodicidad 01; forma 01, `PUE`; el total del CFDI difiere de `kdm1.c16` en centavos |
+| Nombre del receptor | depende de la sucursal: la 06 «PUBLICO EN GENERAL», la 04 «CLIENTE CONTADO», las otras seis «CONTADO» (229 XML desde el 14-nov) |
+| Quién la hace desde el acuerdo del 13-dic | el 14-dic, Contabilidad hizo las de 01–04 al día siguiente (un mismo usuario, de 16:40 a 17:05); en 05–08 la hizo la cajera el mismo día: la carrera de CSU.45 sigue abierta ahí |
+| El timbrador de la Suite | `libs/fiscal/src/lib/emision` (PAC SW): un emisor configurado y **0 CFDI timbrados**; no calcula IEPS ni mezcla tasas en un concepto, y pone `Meses` según la fecha del timbre |
+| Lo que la global hace mal | re-toma renglones ya facturados que quedaron con `c24` (detector de CSU.45) · factura la pieza devuelta (`AUD-DAT.45`, fase NCC) · choca con la conversión del mismo día (CSU.45, 11-dic) |
+
+**Cómo da de alta Kepler la global (lectura del programa, sin tráfico).** El cliente de Kepler guarda en su carpeta
+`temp` la pantalla «Factura global» (`md_fac_glob.kpl`, versión `9.5-1.07`). Su `Alta()` hace **la misma llamada que la
+Suite ya habla para los cobros** (CC.40): `AsXSP("libKDoc","DocNew", frn.dataPag())`, con `k_modo = f_global` y
+`k_cfdi` versión 4.0 («todo se ejecuta como 1 solo proceso en servidor»). Los tickets viajan como renglones del
+formulario (`k_mov`), cada uno con su documento previo (`k_natPrv`, `k_grpPrv`, `k_tipPrv`, `k_folPrv`); la persona
+los elige en el diálogo `md_FE4doc_prvGl`, que no está en la carpeta. La periodicidad y el mes (`k_periodo`,
+`k_meses`, `k_yearFG`) son campos de la pantalla. **Lo que contesta:** la lista de tickets va en el formulario, así que
+la opción A es posible en principio. **Lo que no contesta (R0):** si el servidor revisa el pendiente al guardar (la
+carrera del 11-dic dice que no), cómo se serializa el formulario byte por byte, cuánto tarda con miles de renglones y
+qué regla usa el diálogo para ofrecer tickets.
+
+**La ventana que escoge los tickets (2026-12-14, leída después de una global real).** Francisco timbró a las 21:15 la
+global del 14-dic de la 04 (`0000311`) desde la pantalla de Kepler; el cliente bajó el diálogo `md_FE4doc_prvGl`
+(«Documentos previos», `9.5-1.00`) y se leyó. Medido en prod, sólo lectura: entraron todos los tickets de contado del
+día, todos quedaron en `F` con pendiente 0, y los dos que no entraron ya tenían su factura. Lo que dice el programa:
+
+- **Sí deja escoger ticket por ticket.** La lista sale del procedimiento del servidor `k_doctosPrv`, filtrada por
+  cliente (`CONTADO`) y por un rango de fechas; todos llegan marcados en `S` y cada uno se puede pasar a `N`. Con esto,
+  la condición de D2 se cumple: la Suite puede pedir sólo los tickets que pasan su regla.
+- **El rango de fechas, si nadie lo cambia, es el mes entero** (del 1 al 31). Quien la hace lo acota al día. Qué
+  documentos ofrece `k_doctosPrv` (por saldo o por pendiente) está en el servidor y sigue sin leerse.
+- **Frena si alguna caja de los tickets sigue abierta** («Las siguientes cajas están abiertas, debe cerrarlas para
+  continuar»). El freno está en la pantalla, no en `DocNew`: la Suite tiene que hacer la misma revisión antes de pedir.
+- **Los renglones de cada ticket se agregan a la global, y abrir la ventana dos veces los repite** (lo dice el propio
+  código). La Suite arma la lista una sola vez y no repite un ticket.
+- El nombre del receptor es el del cliente `CONTADO` del catálogo de esa sucursal (en la 04, «CLIENTE CONTADO»): se
+  confirma lo inferido en D5.
+
+**R0, medido (2026-12-14, 21:30–21:36).** Francisco lo hizo esa noche, después del horario y sin esperar el visto de
+Edgar (decisión suya). Pasos: ya timbrada la global del día de la 04 (`0000311`), dos ventas reales y chicas en la
+caja 3, el corte de esa caja y la global `0000312` sólo con esas dos. La captura con `pktmon` corrió en la laptop; se
+descifró con la contraseña tachada y se borró. Lo que contestó:
+
+- **El alta es una sola llamada**, `libKDoc.DocNew`, con `k_modo = f_global` y `k_cfdi` 4.0 `f_global`: 13.5 KB para
+  2 renglones. Lleva la cabecera de la pantalla:
+  - sucursal, almacén, grupo y tipo;
+  - cliente `CONTADO` con su RFC, régimen y nombre;
+  - periodo, mes y año;
+  - uso, método y forma de pago;
+  - totales.
+
+  Lleva también **un renglón `k_mov` por partida de cada ticket**, con su referencia: `k_natPrv` = `D`,
+  `k_grpPrv` = `10`, `k_tipPrv` = la caja, `k_folPrv` y `k_parPrv`. Al final va la sesión (`k_session`).
+- **Kepler contestó en 2.4 s.** La respuesta trae `ok=1`, el folio, la póliza D (115 cargo, 401-001 abono) y el UUID
+  del timbre, más su propio registro para deshacer (`xmlRollback`) del documento y del CFDI. **Alta, póliza y timbre
+  son un solo paso del servidor**, como se esperaba en la forma A.
+- **En prod (sólo lectura):** la global tiene sus 2 renglones ligados a los tickets, los 2 tickets quedaron en `F` con
+  saldo y pendiente 0, y la póliza está en `kdc22612`.
+- ⚠️ **La sesión viaja con el usuario y el rol que manda el cliente.** D6 (un usuario de Kepler propio para la Suite)
+  aplica también a esto.
+- **Lo que esto le ahorra a R2:**
+  - La pieza del protocolo que la Suite ya usa para los cobros (CC.40) lee el alta real de la global y la vuelve a
+    escribir **byte por byte** (13,530 de 13,530; un byte cambiado sale distinto). Falta llenar la forma, no el
+    transporte.
+  - La pantalla no arma los renglones: le pide al servidor la lista (`k_doctosPrv`) y los renglones de cada ticket
+    (`k_docto`) con el mismo protocolo. R2 puede pedir lo mismo en vez de deducir el mapeo. Cruzados con el ticket en
+    el ODS (sólo 2 renglones sencillos, así que prueba poco), los campos coinciden con columnas de `kdm2`, salvo
+    `k_docto` (se arma con caja, folio y partida), `k_ivaDoc` y `k_doctoN` (configuración de documentos, `kdmm`) y
+    `k_inv` (parece la existencia del momento).
+  - **Falta capturar esas dos llamadas** (la primera captura no las guardó completas y ya se borró). Basta un ensayo en
+    seco: abrir la ventana, cargar la lista y cerrar la pantalla sin guardar. No timbra nada.
+- **Lo que R0 no contesta:**
+  - si el servidor rechaza un ticket ya facturado. No se prueba sobre lo vivo: va al ensayo de R3, en una copia;
+  - el tiempo con una global de cientos de tickets (R2, contra una copia);
+  - qué documentos ofrece `k_doctosPrv`.
+
+  En la captura se perdió una trama: la respuesta de 272 bytes al primer turno de la sesión. Esa trama no era del
+  alta.
+
+**Las tres formas.**
+
+| | A · la Suite elige y pide, Kepler timbra | B · la Suite timbra con su PAC | C · la Suite sólo prepara y revisa |
+|---|---|---|---|
+| Quién timbra | Kepler: su folio, su póliza, su PAC, su XML | la Suite (despierta el emisor dormido; el certificado de sello va al PAC SW, credencial de Edgar) | Kepler, como hoy |
+| Lo que falta | R0 | IEPS, tasas mezcladas, un concepto por ticket, el mes del periodo y, aparte, escribir en Kepler documento, póliza y ticket: dos escrituras que no pueden ser una (CFDI vivo sin documento si la segunda falla) | — |
+| Arregla la causa | sí | sí | no: detecta |
+
+**Decisiones.**
+
+| # | Decisión | Opciones | Propuesta de Francisco (2026-12-14) | Edgar (2026-12-14, PR #779) |
+|---|---|---|---|---|
+| D1 | ¿Quién timbra? | A · B · C (arriba) | **A**, con C como primera rebanada | ✅ **A**, C primero. El emisor de la Suite sigue dormido; la DC de PDV se mantiene: la global la sigue timbrando Kepler |
+| D2 | ¿Qué tickets entran? | a) contado, de un corte cerrado, sin otra factura viva y sin lo devuelto · b) lo que toma Kepler hoy | **a**; si R0 dice que el alta no deja elegir, la Suite no la pide y avisa (C). **R0, 14-dic: la ventana sí deja escoger ticket por ticket** | ✅ **a** |
+| D3 | ¿Cuándo? | a) al día siguiente, con los cortes del día cerrados · b) el mismo día, al cerrar la última caja | **a**; mientras se arma y después de timbrada, la Suite ya no convierte tickets de ese día | ✅ **a** |
+| D4 | ¿Quién la pide? | a) Contabilidad, con un botón por sucursal y día · b) automática | **a**; automática, a decidir tras un mes sin fallas | ✅ **a** |
+| D5 | Nombre del receptor | a) «PUBLICO EN GENERAL» en las 8 · b) lo de hoy | **a**, con el visto bueno del contador; parece ser el nombre del cliente de contado en el catálogo de Kepler de cada sucursal: se corrige aparte, sin esperar | ✅ **a**, con el visto bueno del contador antes de cambiar el catálogo |
+| D6 | ¿Usuario de Kepler propio? | a) sí, antes del piloto · b) el de una persona | **a**, el mismo que pide CC: es la marca para cuadrar lo que pidió la Suite, y la contraseña viaja sin cifrar | ✅ **a**: no se usa la contraseña de ninguna persona |
+| D7 | Piloto | a) la 04, una global, fuera de horario, sin las del 30-dic al 2-ene · b) otra | **a**; pasadas las dos pruebas de R0, **de la sucursal de menor operación a la de mayor** (Francisco, 2026-12-14). Por tickets por día, medido del 14-nov al 14-dic: 04 (piloto) → 05 → 06 → 02 → 07 → 08 → 01 → 03. La 08 no es la de más tickets, pero sí la de la global con más renglones | ✅ **a**, en ese orden |
+| R0 | ¿Se mide el alta? | sí · lo platicamos | **sí**, cualquier día después del horario (Francisco, 2026-12-14): ya timbrada la global del día, se hacen **2 tickets de prueba** y se timbra una global sólo con esos 2, capturando el tráfico en la laptop. **Hecho el 2026-12-14 a las 21:35 (`0000312`), por decisión de Francisco, sin esperar el visto: ver «R0, medido».** La captura se borra (lleva la contraseña). Recomendación: en la 04 (la del piloto, donde Contabilidad ya timbra al día siguiente) y que los 2 tickets sean una venta real y chica, para no cancelar nada | ✅ **Dado por bueno**, pero timbró un CFDI real sin el visto: **el siguiente timbre real no sale sin el visto de Edgar**. Lo que falta medir (rechazo de un ticket ya facturado, tiempo con cientos de tickets) va contra una copia, nunca sobre lo vivo |
+
+**Lo que toca.** Esta pestaña (CSU.35–48): la conversión y la global no pueden tomar el mismo día a la vez (D3) · el
+cliente de Kepler de CC.40 (`libs/platform-core/src/lib/kepler/cliente/`) y su sesión por turnos · el timbrador de la
+Suite, que sigue dormido con A · la fase NCC, que decide cómo se compensa lo ya devuelto · la DC de PDV y el ADR de
+PDV, que se enmiendan si Edgar firma D1.
+
+**Rebanadas.**
+
+| Item | Capa | Qué | La usa primero | Espera |
+|---|---|---|---|---|
+| CSU.GL.0 | C0 | R0: cómo da de alta Kepler la global (leído el programa; falta la captura) | — | — |
+| CSU.GL.1 | C0–C3 | R1: por sucursal y día, qué debe entrar y qué tomó Kepler; sólo lee | Contabilidad | D2, D3 y el «sí» |
+| CSU.GL.2 | C1 | R2: el armador del alta reproduce byte por byte una global ya timbrada, sin mandarla | — | D1 y CSU.GL.0 |
+| CSU.GL.3 | C2 | R3: pedir el alta, con interruptor por sucursal, tope 1 y usuario propio | — | D4, D6 |
+| CSU.GL.4 | C3–C4 | R4: el botón de Contabilidad y el piloto en la 04 | Contabilidad | D5, D7 |
+
+**Pruebas (A.3b).** Cada escenario con su respuesta: corte abierto → *frena* · ticket que se convierte mientras se
+arma → *frena* (se relee antes de pedir) · devolución del mismo día → *corrige* (entra sin lo devuelto, D2) · ticket con
+otra factura viva → *frena* ese ticket · la cajera ya hizo la global del día → *frena* · Kepler se cae a la mitad →
+se lee si timbró antes de reintentar · doble clic → una global viva por sucursal y día · la del 31 timbrada el 1 → el
+mes del periodo · escala de la 08 (la global con más renglones de la red) · el mismo ticket dos veces en la lista → *frena* (la pantalla de
+Kepler lo permite). Contra una copia, nunca sobre lo vivo; un
+control por familia de fallas.
+
+**No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R2 contra una copia); si el servidor revisa el pendiente; qué
+documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arriba).
+## 8j. La baja en Kepler se ve en la Suite (CSU.47) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
 
 **De dónde sale.** El 2026-12-13, 60 tickets de la 01 (Padre Hidalgo) del 11-dic tenían dos facturas vivas: la UD1201
 de la Suite y la global `UD601-0000225` que la sucursal timbró esa noche (CSU.45). Contabilidad dio de baja en Kepler
@@ -1036,3 +1319,23 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
   - 19 pruebas nuevas (una, la pasada contra un Postgres real con el rol de la app) y 15 mutantes muertos.
   - Falta lo de Edgar: la migración en prod, el permiso en la 08, el ensayo en `md` y la baja. Nada encola todavía un
     ticket con nombre (eso es C3), así que llega a prod apagado.
+- **2026-12-14** — **CSU.GL** (§8i): pedido de Francisco, *«factura global contado timbrada desde la Suite»*. C0 medido
+  (sólo lectura): una `U-D-6` por sucursal y día, un concepto por ticket con IVA e IEPS, póliza y ticket a `F` en el
+  mismo paso; el timbrador de la Suite nunca ha timbrado. Leído el programa de Kepler: la global se da de alta con la
+  misma llamada `DocNew` que CC.40, con los tickets como renglones. Ficha GRANDE; D1–D7 y R0 propuestos por Francisco
+  (todos como la recomendación); espera a Edgar. Sin código.
+- **2026-12-14** — **CSU.GL.0**: Francisco fija cómo se mide R0. Cualquier día después del horario se hacen 2 tickets
+  de prueba y se timbra una global sólo con esos 2, con la captura en la laptop; al día siguiente se timbra la global
+  del resto del día. Responde de paso si la pantalla de Kepler deja elegir los tickets (D2) y si la global del día
+  siguiente deja fuera los 2 ya facturados (el pendiente). Timbra un CFDI real: espera el visto de Edgar.
+- **2026-12-14** — **D7**: pasadas esas dos pruebas, se entra de la sucursal de menor operación a la de mayor
+  (Francisco). Medido en prod, sólo lectura, por tickets por día del 14-nov al 14-dic: 04 → 05 → 06 → 02 → 07 → 08 → 01 → 03.
+- **2026-12-14, 21:36** — **R0 medido** (`CSU.GL.0`). Francisco hace 2 ventas reales en la caja 3 de la 04, el corte y
+  la global `0000312` sólo con esas dos, con la captura corriendo. Resultado: `DocNew` en una sola llamada, respuesta en
+  2.4 s con el folio, la póliza y el UUID; en prod, los tickets quedaron en `F` con pendiente 0. Se hizo sin esperar el
+  visto de Edgar, por decisión de Francisco. Captura descifrada y borrada. En el decodificador: `pktmon` marca como
+  Ethernet las tramas Wi-Fi (802.11), y una trama sin importancia se perdió.
+- **2026-12-14, 21:15** — Francisco timbra desde Kepler la global del 14-dic de la 04 (`0000311`) y con eso el cliente
+  baja la ventana de tickets (`md_FE4doc_prvGl`), que se lee: deja escoger ticket por ticket, el rango por omisión es
+  el mes, frena con una caja abierta y repite renglones si se abre dos veces. En prod (sólo lectura): todos los tickets
+  de contado del día quedaron en `F` con pendiente 0. Sin captura del tráfico: eso sigue pendiente para R0.

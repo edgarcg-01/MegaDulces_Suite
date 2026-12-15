@@ -4,6 +4,7 @@
     "apps/vendor/src/app/modules/vendor/pages/vendor-carga.component.ts": "piso",
     "apps/vendor/src/app/modules/vendor/pages/vendor-take-order.component.ts": "captura",
     "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": "catalogo",
+    "apps/view/src/app/modules/almacen/pages/almacen-embarque.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-existencia-historico.component.ts": "lista",
     "apps/view/src/app/modules/almacen/pages/almacen-rutas-contar.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-seguimiento-contar.component.ts": "piso",
@@ -20,6 +21,7 @@
     "apps/view/src/app/modules/dashboard/admin-roles/admin-roles-permissions.component.ts": "captura",
     "apps/view/src/app/modules/dashboard/home/home.component.ts": "tablero",
     "apps/view/src/app/modules/finanzas/pages/finanzas-aprobacion-gastos.component.ts": "bandeja",
+    "apps/view/src/app/modules/finanzas/pages/finanzas-tickets-sin-factura.component.ts": "bandeja",
     "apps/view/src/app/modules/logistica/pages/logistica-fleet.component.ts": "catalogo",
     "apps/view/src/app/modules/rh/empleo/empleo-liga.component.ts": "captura",
     "apps/view/src/app/modules/rh/empleo/empleo.component.ts": "captura",
@@ -28,6 +30,8 @@
     "apps/view/src/app/modules/tienda/pages/tienda-caducidades-expediente.component.ts": "lista",
     "apps/view/src/app/modules/comercial/pages/comercial-customers.component.ts": "catalogo",
     "apps/view/src/app/modules/comercial/pages/comercial-fichas-que-no-coinciden.component.ts": "bandeja",
-    "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts": "bandeja"
+    "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts": "bandeja",
+    "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro-padron.component.ts": "catalogo",
+    "apps/view/src/app/modules/rh/pages/rh-cheques-nomina.component.ts": "bandeja"
   }
 }

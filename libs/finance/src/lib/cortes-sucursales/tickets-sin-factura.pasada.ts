@@ -94,7 +94,7 @@ export interface FilaConversion {
 }
 
 /**
- * `[CSU.47]` Lo que dice Kepler de la `UD1201` de un renglón `escrito` (anexo TF §8g). `null` = no aplica (no está
+ * `[CSU.47]` Lo que dice Kepler de la `UD1201` de un renglón `escrito` (anexo TF §8j). `null` = no aplica (no está
  * escrito o no tiene folio) o no se preguntó. Primero la liga: si el folio es de otro ticket, el estado de esa factura no
  * dice nada de la nuestra.
  */
@@ -533,6 +533,23 @@ export function diasConConversion(dias: readonly DiaSinFactura[], filas: readonl
     m.set(f.ticket_date, d);
   }
   return [...m.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+/**
+ * `[CSU.47]` De los que «no se escribieron», los que ya cubre otra factura: su ticket ya no está sin factura en CSU.35 (Kepler
+ * lo dejó en `F` o sus renglones ya están facturados) o está, pero como `ya_facturado`. Medido el 2026-12-14: 180 tickets
+ * de Padre Hidalgo del 11-dic, rechazados porque la factura global del día se adelantó; la pestaña los pintaba
+ * en rojo «Revisar» para siempre, sin nada que hacer. Los que siguen sin factura se quedan como rechazados vigentes.
+ */
+export function conRechazosCubiertos(
+  dias: readonly DiaSinFacturaDto[], filas: readonly FilaConversion[], tickets: readonly Pick<TicketSinFactura, 'sucursal' | 'caja' | 'folio' | 'clase'>[],
+): DiaSinFacturaDto[] {
+  const sinFactura = new Set(tickets.filter((t) => t.clase !== 'ya_facturado').map(llaveTicket));
+  const cubiertos = new Map<string, number>();
+  for (const f of filas) {
+    if (f.status === 'rechazado' && !sinFactura.has(llaveFila(f))) cubiertos.set(f.ticket_date, (cubiertos.get(f.ticket_date) ?? 0) + 1);
+  }
+  return dias.map((d) => (cubiertos.get(d.fecha) ? { ...d, rechazado_cubierto: cubiertos.get(d.fecha) } : d));
 }
 
 /** `YYYY-MM` de un instante, en México. */

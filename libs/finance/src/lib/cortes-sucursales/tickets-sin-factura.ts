@@ -137,7 +137,7 @@ SELECT 'c', f.sucursal || '|' || (f.c38)::integer || '|' || btrim(f.c39), NULL
 
 /**
  * `[CSU.47]` Consulta 3 (`parametrosEstadoEnKepler`): lo que dice Kepler de las `UD1201` que escribió la Suite (anexo TF
- * §8g). Una búsqueda por renglón con la llave primaria COMPLETA de `kdm1` (sucursal, `c1`, `U`, `D`, 12, serie 1 y
+ * §8j). Una búsqueda por renglón con la llave primaria COMPLETA de `kdm1` (sucursal, `c1`, `U`, `D`, 12, serie 1 y
  * folio): la Suite aparta siempre la serie 1, y el folio no lleva `btrim` porque no trae espacios (0 de 14,611) y con
  * `btrim` el índice no sirve. El `LIMIT 1` del `LATERAL` impide que el planeador la aplane en una unión por sucursal:
  * medido el 2026-12-13 con las 3,673 escritas, así tarda 59 ms; aplanada, 2.9 s. La liga al ticket (`c36`–`c39`) se

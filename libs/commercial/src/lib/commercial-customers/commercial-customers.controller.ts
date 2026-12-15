@@ -17,7 +17,7 @@ import {
 } from './commercial-customers.service';
 import { CustomerStatusService } from './customer-status.service';
 import { CustomerFieldService } from './customer-field.service';
-import { CustomerMaestroService } from './customer-maestro.service';
+import { CustomerMaestroService, normalizarVista } from './customer-maestro.service';
 import type {
   CasillaAntesDelCambio,
   CambioFichaClienteBody,
@@ -60,17 +60,22 @@ export class CommercialCustomersController {
   @RequireAnyPermission(Permission.COMMERCIAL_CUSTOMERS_VER, Permission.COMMERCIAL_CUSTOMERS_BAJA)
   @ApiOperation({
     summary:
-      '[ALC.7.14] Busca en el maestro (3,177 claves del ODS) por clave, nombre o RFC. Devuelve el total y el tope: una lista que se corta lo dice',
+      '[ALC.7.14] Busca en el maestro (3,205 claves del ODS) por clave, nombre o RFC. `vista` = todas | no_coinciden | sin_ficha | bajas. Devuelve el total, el tope y el tamaño de cada vista: una lista que se corta lo dice',
   })
   buscarEnMaestro(
     @Query('q') q?: string,
+    @Query('vista') vista?: string,
     @Query('solo_bajas') soloBajas?: string,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
   ): Promise<BusquedaMaestro> {
+    // `solo_bajas` es la forma vieja y sigue valiendo: una pantalla desplegada no se rompe porque
+    // el servidor aprendió un parámetro nuevo. `vista` gana cuando viene.
+    const pedida =
+      vista ?? (soloBajas === 'true' || soloBajas === '1' ? 'bajas' : 'todas');
     return this.maestro.buscar(
       q,
-      soloBajas === 'true' || soloBajas === '1',
+      normalizarVista(pedida),
       Number(page) || 1,
       Number(pageSize) || undefined,
     );

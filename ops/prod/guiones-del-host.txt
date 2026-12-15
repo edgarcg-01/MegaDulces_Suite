@@ -27,6 +27,7 @@ clasificar-migraciones.awk  auto
 soltar.sh                   auto
 pgprod.sh                   auto
 node.sh                     auto
+correr-pod.sh               auto
 
 # ── Lo que llama la agenda ───────────────────────────────────────────────────────────────
 termometro.sh               auto
@@ -42,6 +43,7 @@ verificar-arranque.sh       auto
 restaurar.sh                auto
 esperar-y-restaurar.sh      auto
 probar-pitr.sh              auto
+probar-correo.sh            auto
 ssh-llaves.sh               auto
 dev-ro.sql                  auto
 dev-ro-crear.sh             auto

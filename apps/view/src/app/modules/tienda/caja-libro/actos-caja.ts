@@ -7,12 +7,28 @@
  *
  * El dinero va con impuestos (`*_con_impuestos`, MXN), que es como lo cobra la caja; la cantidad, con su unidad.
  */
+import { totalDenominaciones } from '@megadulces/contracts';
 import { importeRenglon, precioRenglon, r2, type LineaCaja } from '../caja-motor';
+import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
+import type { DatosTerminal } from './terminal-de-pago';
+import type { ClienteTicket } from './clientes-caja';
 
 export const MONEDA = 'MXN';
 
-export interface PagoActo { forma: string; recibido: number; aplicado: number; cambio: number }
+/**
+ * Un pago del ticket. `forma` es la etiqueta de pantalla (`FORMAS_DE_PAGO`); al libro va su código y su clave del SAT.
+ * `origen`: «manual» si la cajera tecleó la referencia, «terminal» si la contestó la terminal conectada (`terminal`).
+ */
+export interface PagoActo {
+  forma: string;
+  recibido: number;
+  aplicado: number;
+  cambio: number;
+  referencia?: string | null;
+  origen?: 'manual' | 'terminal';
+  terminal?: DatosTerminal | null;
+}
 
 function renglon(l: LineaCaja) {
   return {
@@ -28,11 +44,31 @@ function renglon(l: LineaCaja) {
   };
 }
 
-/** Billetes por su valor y cuántos; las monedas, por su importe (así se cuentan en la caja). */
-export interface Billetes { valor: number; cantidad: number }
+/**
+ * Piezas por denominación, con la llave del catálogo (`DENOMINACIONES_MXN`): `{ '500': 3, '20m': 4, '0.5': 2 }`.
+ * Es la misma forma que `reconciliation.blind_counts.denominations` del Arqueo, así que los dos se leen igual. Con la
+ * llave, la moneda de $20 (`'20m'`) no se confunde con el billete de $20 (`'20'`), que valen lo mismo.
+ */
+export type Piezas = Record<string, number>;
 
-export function actoTurnoAbierto(actor: string, fondo: number, billetes: Billetes[], monedasImporte: number): Acto {
-  return { kind: 'turno_abierto', actor, payload: { practica: true, moneda: MONEDA, fondo: r2(fondo), billetes, monedas_importe: r2(monedasImporte) } };
+/**
+ * El importe sale de las piezas, con el catálogo y en un solo lugar. Sólo viajan las denominaciones con piezas. Una
+ * llave que el catálogo no conoce, o piezas que no son un entero, frenan el acto: no se suman en silencio.
+ */
+function desglose(piezas: Piezas): { importe: number; denominations: Piezas } {
+  const { total, desconocidas } = totalDenominaciones(piezas);
+  if (desconocidas.length) throw new Error('Denominación desconocida: ' + desconocidas.join(', '));
+  const denominations: Piezas = {};
+  for (const [k, n] of Object.entries(piezas)) {
+    if (!Number.isInteger(n) || n < 0) throw new Error('Piezas inválidas en ' + k + ': ' + n);
+    if (n > 0) denominations[k] = n;
+  }
+  return { importe: total, denominations };
+}
+
+export function actoTurnoAbierto(actor: string, piezas: Piezas): Acto {
+  const d = desglose(piezas);
+  return { kind: 'turno_abierto', actor, payload: { practica: true, moneda: MONEDA, fondo: d.importe, denominations: d.denominations } };
 }
 
 export function actoTurnoCerrado(actor: string, motivo: string): Acto {
@@ -55,14 +91,33 @@ export function actoRenglonQuitado(
   };
 }
 
-export function actoTicketCerrado(actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[]): Acto {
+/** `[PDV.CLI]` `cliente`: el cliente registrado del ticket (clave de Kepler, nombre y RFC), o `null` si es venta al público. */
+export function actoTicketCerrado(
+  actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[], cliente: ClienteTicket | null = null,
+): Acto {
   return {
     kind: 'ticket_cerrado', actor,
     payload: {
       practica: true, moneda: MONEDA, ticket_id: ticketId, folio,
+      cliente: cliente ? { clave: cliente.clave, nombre: cliente.nombre, rfc: cliente.rfc } : null,
       total_con_impuestos: r2(total),
       renglones: lineas.map(renglon),
-      pagos: pagos.map((p) => ({ forma: p.forma, recibido: r2(p.recibido), aplicado: r2(p.aplicado), cambio: r2(p.cambio) })),
+      pagos: pagos.map((p) => {
+        const f = formaPorEtiqueta(p.forma);
+        return {
+          forma: f.codigo, forma_sat: f.sat,
+          recibido: r2(p.recibido), aplicado: r2(p.aplicado), cambio: r2(p.cambio),
+          referencia: p.referencia ?? null,
+          origen: p.origen ?? 'manual',
+          // Campo por campo y con null explícito: el libro rechaza un `undefined` (la huella no lo admite), y un agente
+          // de terminal puede omitir lo que su banco no da.
+          terminal: p.terminal ? {
+            forma: p.terminal.forma, autorizacion: p.terminal.autorizacion, referencia: p.terminal.referencia ?? null,
+            ultimos4: p.terminal.ultimos4 ?? null, terminal: p.terminal.terminal, afiliacion: p.terminal.afiliacion ?? null,
+            importe: r2(p.terminal.importe),
+          } : null,
+        };
+      }),
     },
   };
 }
@@ -77,9 +132,10 @@ export function actoTicketCancelado(actor: string, ticketId: string, folio: stri
   };
 }
 
-export function actoRetiro(actor: string, folio: string, monto: number, billetes: Billetes[]): Acto {
+export function actoRetiro(actor: string, folio: string, piezas: Piezas): Acto {
+  const d = desglose(piezas);
   return {
     kind: 'retiro', actor, authorized_by: null,
-    payload: { practica: true, moneda: MONEDA, folio, monto: r2(monto), billetes, autorizacion: 'pin_sin_validar' },
+    payload: { practica: true, moneda: MONEDA, folio, monto: d.importe, denominations: d.denominations, autorizacion: 'pin_sin_validar' },
   };
 }

@@ -5,6 +5,7 @@ import { firstValueFrom, map } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
@@ -63,8 +64,11 @@ import { AndenCartelComponent, type CartelUbicacion, type FormatoCartel } from '
 import { ROLLO_POR_OMISION, type RolloAmarillo } from '../anden/etiqueta-ubicacion';
 import { UbicacionesEtiquetasNivelComponent } from '../components/ubicaciones-etiquetas-nivel.component';
 import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-tipo-inventario.component';
+import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.component';
+import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
+import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, type AlturaDeCara } from '../croquis/volumen.logica';
 
 /** Estado de un rack en el mapa: el más urgente de sus niveles. */
 export type EstadoRack = 'bloqueada' | 'contenido' | 'activa' | 'baja' | 'vacio';
@@ -295,7 +299,10 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   selector: 'app-almacen-ubicaciones-mapa',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent],
+  // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
+  // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
+  providers: [MessageService],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -382,6 +389,15 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
             </section>
           }
 
+          <!--
+            [UB.VN.10] ⛔ Esta pieza va FUERA de la cadena @if/@else, no dentro de una rama.
+            Nació dentro de @else if (enRevision()) y el botón que la abre vive en el panel del
+            rack, que está en el @else del mapa normal: dos ramas EXCLUYENTES. El botón ponía la
+            señal y no pasaba nada en pantalla, y así llegó a prod. El propio diálogo se esconde
+            solo cuando no hay alcance ([visible] ligado a alcance()), así que no estorba a nadie.
+          -->
+          <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
+            (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
           } @else if (enRevision()) {
@@ -567,7 +583,25 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                       (click)="verCapa('estado')">Estado</button>
                     <button type="button" [class.on]="capa() === 'trabajo'" [attr.aria-pressed]="capa() === 'trabajo'"
                       (click)="verCapa('trabajo')">Cuánto se trabaja</button>
+                    <!-- [UB.CR.5.2] La tercera opción, sobre los datos ya cargados: ninguna petición
+                         nueva. [UB.CR.5.6] Y no se ofrece donde no hay de dónde derivar la altura:
+                         una sucursal sin ubicaciones no dibuja un volumen inventado. -->
+                    @if (hayVolumen()) {
+                      <button type="button" [class.on]="capa() === 'volumen'" [attr.aria-pressed]="capa() === 'volumen'"
+                        (click)="verCapa('volumen')">En volumen</button>
+                    }
                   </div>
+                  @if (capa() === 'volumen') {
+                    <div class="ub-leyenda ub-leyenda-vol">
+                      <span class="ub-leyenda-t">Alto derivado de los niveles de cada rack; el más alto son {{ techoVolumen() }}</span>
+                      @if (avisoVolumen().frase) {
+                        <span class="ub-leyenda-i"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>{{ avisoVolumen().frase }}</span>
+                      }
+                    </div>
+                    @if (avisoMira(); as aviso) {
+                      <p class="ub-hint ub-mezcla"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ aviso }}</span></p>
+                    }
+                  }
                   @if (capa() === 'trabajo') {
                     @if (actividadCargando()) {
                       <span class="ub-hint">Midiendo…</span>
@@ -587,7 +621,8 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                     }
                   }
                 </div>
-                <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" role="group" aria-label="Croquis de la sucursal: toca un rack para ver sus niveles">
+                <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" [class.volumen]="capa() === 'volumen'"
+                  role="group" aria-label="Croquis de la sucursal: toca un rack para ver sus niveles">
                   @for (renglon of croquisDibujable(); track renglon.fila; let ri = $index) {
                     @if (ri > 0) {
                       <div class="ub-via" aria-hidden="true"><span>{{ renglon.corredor || 'corredor' }}</span></div>
@@ -600,8 +635,12 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                              cuadros dice cómo le va. Son dos canales distintos y no compiten. -->
                         <section class="ub-mueble ub-m-{{ m.tipo }}" [class.doble]="m.caras.length > 1" [attr.aria-label]="m.aria">
                           @for (cara of m.caras; track cara.id) {
-                            <div class="ub-cara-bloque">
-                              <h3 class="ub-ph">{{ cara.nombre }}</h3>
+                            <!-- [UB.CR.5.1] El alto de esta cara, derivado de sus racks: un número
+                                 entre 0 y 1, nulo cuando no se pudo medir. Entonces la cara se dibuja
+                                 rasa y lo dice, en vez de fingir que es un mueble bajo. -->
+                            <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
+                              [style.--ub-alto]="altoDe(cara.id)">
+                              <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
                               @if (cara.frente; as fr) {
                                 <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
                                      .ub-corredor, que vive dentro de la rejilla de pasillos. El
@@ -819,6 +858,18 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                     </div>
 
                     <div class="ub-acts ub-acts-start">
+                      @if (puedeGestionar() && s.celda.estado !== 'baja') {
+                        <!--
+                          [UB.VN.9] La baja del RACK va donde se ve el error: con el rack abierto en el
+                          mapa. Es la unica destructiva del renglon y va en rojo, separada de las dos de
+                          navegacion (ver en Asignacion, imprimir). Hasta hoy esto solo existia dentro de
+                          una revision de piso, que en prod nunca se abrio: las bajas se hacian por SQL.
+                        -->
+                        <button pButton type="button" class="p-button-sm p-button-text" severity="danger"
+                          (click)="pedirBajaRack(s.pasillo, s.celda)" [attr.aria-label]="'Dar de baja el rack ' + zona() + s.pasillo + dos(s.celda.rack)">
+                          <span class="p-button-icon pi pi-ban" aria-hidden="true"></span><span class="p-button-label">Dar de baja el rack</span>
+                        </button>
+                      }
                       <!-- [UB.RF.17] Q.4: el número del mapa lleva a donde se arregla — y desde
                            [UB.RF.30] el filtro por rack está en el repo, así que ya se puede prometer. -->
                       <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verAsignacion()"><span class="p-button-icon pi pi-sitemap" aria-hidden="true"></span><span class="p-button-label">Asignar productos</span></button>
@@ -1008,6 +1059,32 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     .ub-sw.ub-tsin { background:transparent; border:1px dashed var(--text-faint); }
     .ub-propuesto { display:flex; align-items:center; gap:.5rem; margin:0 .85rem .25rem; font-size:var(--fs-sm); color:var(--fg-2); }
     .ub-cara-bloque { display:flex; flex-direction:column; gap:.2rem; }
+
+    /* -- [UB.CR.5.2] El volumen: el MISMO marcado, otra pintura ----------------------------
+       Nada de 3D con transform sobre los botones: el hit-test, el foco y el orden del DOM
+       quedan intactos, que es lo que [UB.CR.5.4] exige. El alto se dibuja como la PARED del
+       mueble, inclinada, con un piso marcado por nivel. --ub-alto es 0..1; si la cara no se
+       pudo medir el estilo cae al 0 del var() y no hay pared, nunca una pared en cero que se
+       lea como «es un mueble raso». */
+    .ub-croquis.volumen { padding-top:2.25rem; }
+    .ub-croquis.volumen .ub-cara-bloque { position:relative; margin-bottom:calc(var(--ub-alto, 0) * 2.6rem); }
+    .ub-croquis.volumen .ub-cara-bloque .ub-celdas { position:relative; z-index:1; }
+    .ub-croquis.volumen .ub-cara-bloque::after {
+      content:''; position:absolute; inset-inline:0; top:100%;
+      height:calc(var(--ub-alto, 0) * 2.6rem);
+      background:repeating-linear-gradient(to bottom, var(--hover-bg) 0 .42rem, var(--border-color) .42rem .48rem);
+      border:1px solid var(--border-color); border-top:0;
+      transform:skewX(-34deg); transform-origin:top left; pointer-events:none;
+    }
+    /* Sin alto medido no hay pared: se dice con marco punteado, como [UB.CR.3.7] con el acomodo. */
+    .ub-croquis.volumen .ub-sin-alto { outline:1px dashed var(--text-faint); outline-offset:3px; border-radius:var(--r-sm); }
+    .ub-croquis.volumen .ub-sin-alto::after { content:none; }
+    .ub-vol-h { font-weight:400; text-transform:none; letter-spacing:0; color:var(--text-faint); }
+    .ub-leyenda-vol { display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-1) var(--sp-3); }
+    /* En Alto Contraste el degradado no sobrevive: la pared se dibuja con borde, que si. */
+    @media (forced-colors: active) {
+      .ub-croquis.volumen .ub-cara-bloque::after { background:none; border:1px solid CanvasText; }
+    }
     .ub-pieza { border:1px solid var(--border-color); border-radius:var(--r-md); padding:.5rem .6rem; display:flex; flex-direction:column; gap:.3rem; min-width:min-content; }
     /* Una cabecera es un mueble corto y de una cara: se ve distinta de un anaquel sin usar otro color. */
     .ub-pieza-cabecera { border-style:dashed; }
@@ -1161,6 +1238,23 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly sel = signal<{ pasillo: string; celda: Celda } | null>(null);
   /** `[UB.RF.30]` Los productos del rack seleccionado: se piden al seleccionarlo, no al cargar el mapa. */
   readonly prodRack = signal<ProductLocationsList | null>(null);
+
+  /** `[UB.VN.9]` Qué se está por dar de baja, y con qué contarlo antes de confirmar. */
+  readonly bajaAlcance = signal<Alcance | null>(null);
+  readonly bajaUbis = signal<readonly UbicacionDelAlcance[]>([]);
+
+
+  /**
+   * `[UB.VN.9]` Pide dar de baja un rack entero. La cuenta sale de los niveles que el mapa YA
+   * tiene —su estado y sus productos asignados—, así que el diálogo abre con la cifra puesta.
+   */
+  pedirBajaRack(pasillo: string, celda: Celda): void {
+    const rack = `${this.zona()}${pasillo}${this.dos(celda.rack)}`;
+    this.bajaUbis.set(celda.niveles.map((n): UbicacionDelAlcance => ({
+      code: n.code, estado: n.estado, productos: Number(n.productos_asignados ?? 0),
+    })));
+    this.bajaAlcance.set({ tipo: 'rack', rack });
+  }
   readonly cargandoProd = signal(false);
   readonly errProd = signal<string | null>(null);
   /**
@@ -1335,7 +1429,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly actividad = signal<ActividadResponse | null>(null);
   readonly actividadCargando = signal(false);
   /** Qué pinta el piso: el estado de cada ubicación (lo de siempre) o cuánto se trabaja. */
-  readonly capa = signal<'estado' | 'trabajo'>('estado');
+  readonly capa = signal<'estado' | 'trabajo' | 'volumen'>('estado');
 
   /** Para buscar en O(1) desde la plantilla: pasillo+rack → lo que se trabaja ese rack. */
   private readonly actividadPorRack = computed(() => {
@@ -1358,6 +1452,55 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 
   /** ⚠️ Cuántos racks dibujados no se pudieron medir, para decirlo y no pintarlos de un color. */
   readonly trabajoSinMedir = computed(() => this.actividad()?.sin_medir ?? 0);
+
+  // -- [UB.CR.5] El volumen: la misma tienda, con su tercera dimension derivada ----------------
+  /**
+   * [UB.CR.5.1] La altura de cada cara dibujada, por id de cara. Sale de Celda.niveles, que ya
+   * viaja en el mapa cargado: **ninguna peticion nueva**, que es el techo que puso el anexo (C5).
+   */
+  private readonly alturasPorCara = computed<Map<string, AlturaDeCara>>(() => {
+    const m = new Map<string, AlturaDeCara>();
+    for (const renglon of this.croquisDibujable()) {
+      for (const mu of renglon.muebles) for (const c of mu.caras) m.set(c.id, alturaDeCara(c.frente));
+    }
+    return m;
+  });
+
+  /** El rack mas alto de toda la pantalla: dos muebles iguales se ven iguales en cualquier renglon. */
+  readonly techoVolumen = computed(() => techoDeVolumen([...this.alturasPorCara().values()]));
+
+  /**
+   * [UB.CR.5.6] **Prueba negativa en la pantalla**: una sucursal sin una sola ubicacion no ofrece
+   * un volumen inventado. Sin techo no hay de donde derivar altura, y entonces el boton no aparece.
+   */
+  readonly hayVolumen = computed(() => this.techoVolumen() > 0);
+
+  /** [UB.CR.5.1] Lo que hay que declarar del volumen antes de que alguien lo crea. */
+  readonly avisoVolumen = computed(() => avisoDelVolumen([...this.alturasPorCara().values()]));
+
+  /** [UB.CR.5.3] La orientacion es una propuesta mientras falte una sola cara por medir. */
+  readonly avisoMira = computed(() => {
+    const dibujadas = this.alturasPorCara();
+    const conMira = this.caras().filter((c) => c.mira != null && dibujadas.has(c.id)).length;
+    return avisoDeOrientacion(conMira, dibujadas.size);
+  });
+
+  /**
+   * Que fraccion del alto maximo dibuja esta cara, como numero para el estilo.
+   * Devuelve null cuando no se pudo medir: el dibujo distingue «es bajo» de «no se».
+   */
+  altoDe(id: string): number | null {
+    const a = this.alturasPorCara().get(id);
+    return a ? fraccionDeAlto(a, this.techoVolumen()) : null;
+  }
+
+  /** Lo que oye quien no ve el dibujo: cuantos niveles tiene esta cara, o que no se pudo medir. */
+  altoAria(id: string): string {
+    const a = this.alturasPorCara().get(id);
+    if (!a || a.sinMedir) return 'sin ubicaciones, no se midio su altura';
+    const n = a.niveles === 1 ? '1 nivel de alto' : a.niveles + ' niveles de alto';
+    return a.pareja ? n : n + ' en su rack mas alto';
+  }
 
   /**
    * ⚠️ La advertencia de la capa, o `null`. Un producto que vive en dos muebles cuenta su venta en
@@ -1385,7 +1528,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     return t ?? -1;
   }
 
-  verCapa(c: 'estado' | 'trabajo'): void {
+  verCapa(c: 'estado' | 'trabajo' | 'volumen'): void {
     this.capa.set(c);
     if (c === 'trabajo' && !this.actividad() && !this.actividadCargando()) this.cargarActividad();
   }

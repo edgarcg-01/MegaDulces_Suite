@@ -363,3 +363,111 @@ GP.7 (indicadores) y GP.8 (piloto) siguen, después de GP.15.
 | 2026-11-13 | E0 (sólo lectura): unidad de cantidades resuelta, Kepler recalcula el importe al bajar una cantidad, Salida por Embarque separada del estatus, D21 y D23 medidas. D4/D15 interpretadas, D26–D28 decididas por encargo del PM ([plan §2.1](FASE_GP_PLAN_IMPLEMENTACION.md)) | Claude |
 | 2026-11-13 | GP.10.0 en código (los cancelados ya no se cuentan como vivos). GP.12.0d verificado. Borrador de ADR-117 para D13/D17. Nuevo pendiente P-GP.10 (agregar productos en piso) | Claude |
 | 2026-11-13 | Edgar firma ADR-117, decide D29 (agregar productos sólo en el checado) y abre E1 por encima del cupo (GP pasa a 🔨, 7ª fase). El push espera. GP.10.1 en 🧪 | Edgar, Claude |
+| 2026-12-14 | Notas del almacén sobre Checar (11 puntos, traídas por David): ficha para Edgar en §12, sin código. Dos ya tienen ficha propia en el anexo de Telemarketing (§11 GP.12 y §12 GP.ST.14–15); la de cobrar choca con D26 | David, Claude |
+
+## 12. Ficha para Edgar — las notas del almacén sobre Checar (GP.CK.1 a GP.CK.11, 2026-12-14)
+
+> **Espera tu «sí».** Son once notas del almacén sobre `/almacen/checar`, del 14-dic, traídas por David. Mezclan
+> ajustes chicos de pantalla con dos cosas grandes (escribir en Kepler y cobrar). Sin código todavía. ⚠️ El
+> componente de Checar tiene hoy trabajo sin commitear de otra sesión (GP.ST.9, el papel de etiquetas); nada de
+> esto se construye encima hasta que esa sesión commitee.
+
+**Las notas, tal como llegaron:** *«Que imprima el ticket directo con el de Kepler · Muchos clics para salir ·
+Método de entrega · Depurar lo viejo para iniciar de 0 hoy · Menos de 10 pz se rastrilla y si son más de 10 que sea
+una sola · Estatus de pedido · Pedidos de nivel pz en niveles; pedidos grandes de carretas en piso · Guía de carga
+agregarla · Agregar arqueos · Cobrar en Kepler automático al terminar de checar · Hacer conteo de los clientes»*.
+
+| Item | Nota | Lo que hay hoy (leído el 2026-12-14) | Tamaño | Qué falta |
+|---|---|---|---|---|
+| **GP.CK.1** | Muchos clics para salir | Terminar cuesta «Terminar checado» → «Sí, terminar» y deja una pantalla con «Tomar siguiente»; para irse hay que subir a «Salir» (`almacen-checar.component.ts`). GP.RF.30 ya arregló *a dónde* regresa, no cuántos pasos cuesta | Chico | Que alguien del almacén diga cuál es la salida que le cuesta |
+| **GP.CK.2** | Estatus de pedido | Es GP.12 (anexo de Telemarketing, §11): SURTIDO, CHECADO y EMBARCADO escritos en Kepler. Si sólo es *ver* el paso en Checar, es chico | Grande (escribir) / chico (ver) | Tu firma a D-K1–D-K4, o aclarar que sólo es verlo |
+| **GP.CK.3** | Depurar lo viejo para iniciar de 0 | Lo asentado no se borra (ley 3): se cancela o se cierra con su motivo. Hacerlo por la base con gente operando lo prohíbe el «Nunca» 11 | Mediano | D-CK1 |
+| **GP.CK.4** | Menos de 10 pz se rastrilla; más de 10, una sola lectura | Hoy se cuenta de una en una, con «¿Varias iguales sin etiqueta?» (−/+, +5, +10) para contar varias en una lectura. Se cruza con GP.ST.15 (anexo §12: la unidad del pedido decide si es caja) | Mediano | D-CK2 |
+| **GP.CK.5** | Piezas en niveles; carretas en piso | Separar el trabajo por dónde se arma. Se cruza con GP.ST.7 (carretas libres) y con Ubicaciones | Mediano | Quién define «pedido grande» y dónde se checa cada uno |
+| **GP.CK.6** | Método de entrega | ⚠️ *Corregido el mismo día:* Checar trabaja con pedidos de **Kepler** (Telemarketing y Sucursal), no con los de la Suite, así que `delivery_type` de `commercial.orders` no aplica. En Kepler no está documentada una columna de método de entrega; lo más cercano es la unidad de transporte (`kdm1.c83`) y la ruta del domicilio (`kdm1.c10` → `kdudent.c13`, GP.ST.10). Ley 1: la fuente no se adivina. El almacén respondió que **no existe en Kepler** y que lo quieren ver y cambiar en Checar | **Mediano** | Ficha en §12.1: tu «sí», las opciones del almacén (D-CK6.1) y quién lo lee después (D-CK6.3) |
+| **GP.CK.7** | Guía de carga | Ya existe: «Guías de carga», `/almacen/pedidos/guias` (MCP.5, `PREVENTA_GUIAS_GESTIONAR`). Se cruza con el acomodo en el camión (GP.ST, anexo §9) | Chico (liga) | Confirmar que es esa guía y que la checadora tiene la llave |
+| **GP.CK.8** | Agregar arqueos | NO DEFINIDO. Si es un arqueo de caja, primero hay que confirmar que no es Caja General (de Edgar) | ¿? | Que el almacén diga qué arqueo |
+| **GP.CK.9** | Cobrar en Kepler automático al terminar de checar | **Choca con D26**: la Salida por Embarque y la factura siguen en Kepler. Escribiría dinero en el ERP (ley 7: interruptor y ensayo). COT.7 hizo algo parecido y quedó construido y apagado | **Grande** | D-CK3 |
+| **GP.CK.10** | Que imprima el ticket directo con el de Kepler | NO DEFINIDO: ¿el mismo formato que Kepler, o imprimir sin el cuadro de diálogo del navegador? (lo segundo ya se hace en el ticket de venta: el equipo abre el navegador con `--kiosk-printing`, `apps/view/src/app/modules/comercial/ticket-venta.ts:41`; es configuración de cada PC, no código) | ¿? | Que el almacén lo aclare |
+| **GP.CK.11** | Hacer conteo de los clientes | NO DEFINIDO: ¿cuántos clientes hay en la fila, o los bultos por cliente? | ¿? | Que el almacén lo aclare |
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-CK1** | ¿Cómo se «inicia de 0» la fila de Checar? | a) un filtro: Checar sólo ofrece pedidos desde una fecha, sin tocar los viejos · b) cerrar los viejos en lote con su motivo, por una acción del sistema | **a)** | No cambia ningún documento y se deshace quitando el filtro; b) cierra pedidos que alguien podría seguir esperando |
+| **D-CK2** | ¿La regla de 10 piezas cambia el conteo? | a) no: «más de 10» sigue siendo una lectura con la cantidad, como hoy, y se hace más visible · b) sí: arriba de 10 piezas ya no se rastrilla ni se cuenta | **a)** | b) deja salir pedidos sin contar lo que llevan; el error del checado se encuentra cuando el cliente reclama |
+| **D-CK3** | ¿Se reabre D26 para cobrar en Kepler al terminar de checar? | a) no por ahora: primero GP.12 R1 (estatus), después se mide · b) sí, como fase propia, con ficha grande | **a)** | Es la escritura más riesgosa del ERP (dinero y factura), y ni la escritura de estatus tiene todavía la copia de Kepler para ensayar (D-K2) |
+
+**Lo que se propone construir primero, con tu «sí»:** GP.CK.1, GP.CK.6 (ver) y GP.CK.7 (liga), que son chicos y no
+escriben nada, cuando la otra sesión commitee Checar. Lo demás, según D-CK1 a D-CK3 y lo que aclare el almacén.
+
+**Respuestas del almacén (2026-12-14, por David) y lo hecho:**
+- GP.CK.1: los toques estorban «en todo momento»: al terminar, al salir para revisar otro pedido y al soltar. **🧪 en
+  código el mismo día:** con todo cuadrado se termina en un toque, «Tomar siguiente» queda con el foco y «Soltar y tomar
+  otro» no devuelve el mismo pedido. De 3 toques a 2 en los dos caminos. Ver el tracker.
+  Después, David: *«que tome el siguiente solo en un toque»*: al terminar entra solo el siguiente pedido, con una franja
+  arriba que dice cómo salió el anterior y reimprime sus etiquetas; si no hay otro, queda la tarjeta con el porqué.
+  Terminar + siguiente: **1 toque**. Cambió dos pruebas existentes con su autorización (ley 16, ver el tracker).
+- GP.CK.6: el método de entrega **no existe en Kepler**, y lo quieren **ver y cambiar** en Checar. Entonces es un dato
+  nuevo que captura la Suite sobre un pedido de Kepler: tabla o columna nueva (C0) y una escritura que otros leen
+  (quien carga, el chofer). Sale **mediano**: necesita su ficha y el «sí» de Edgar, más la lista de opciones del almacén.
+
+**Lo que no se midió:** cuántos pedidos viejos hay hoy en la fila de Checar; cuántas checadoras lo usan y en qué equipo;
+cuántos checados usan hoy el −/+ de «varias iguales» (se lee en `commercial.check_scans`, en sólo lectura y con permiso).
+
+### 12.1 Ficha GP.CK.6 — el método de entrega del pedido, en Checar (2026-12-14) · espera tu «sí»
+
+> Mediano: no se escribe código hasta tu «sí» y hasta tener la lista de opciones del almacén (D-CK6.1).
+
+```
+FICHA: GP.CK.6 · método de entrega del pedido, visto y corregido en Checar
+1. Acto:       la checadora sabe cómo sale el pedido que checa y lo corrige si viene mal
+2. Quién:      checadora (lo ve y lo cambia; PC del área de checado, con pistola) · Embarques (lo lee al
+               armar el viaje, si D-CK6.3 = a). Cuántas personas por papel: NO MEDIDO
+3. Cuándo:     sin fecha; arranca cuando el almacén dé las opciones (D-CK6.1). No es un evento con gente a la vez
+4. Tamaño:     MEDIANO — dos papeles · escribe un dato nuevo · Embarques lo va a leer. No escribe en Kepler.
+               Si además Telemarketing lo captura al tomar el pedido (D-CK6.2 = b), son tres papeles → GRANDE
+5. Datos:      en Kepler no existe (almacén, 14-dic). Lo más cercano: la ruta del domicilio de entrega
+               (kdm1.c85 → kdudent.c13 → kdm_rutas, ERP_KEPLER.md:864) y la unidad del pedido (kdm1.c83,
+               ERP_KEPLER.md:873); leído en el documento, NO MEDIDO hoy contra los pedidos de Checar.
+               Lo nuevo lo guarda la Suite, por pedido de Kepler (sucursal + folio), con quién, cuándo y por qué
+6. Heredado:   a) Embarques ya guarda delivery_type 'route' | 'long_trip' (commercial.orders y la toma del
+                  viaje, TomaKeplerBody en nuevo-embarque.contract.ts): es del VIAJE, no del pedido; el dato
+                  nuevo no lo reemplaza ni lo contradice
+               b) commercial.order_checks no sirve para guardarlo: un pedido tiene varios checados (al soltar
+                  queda uno 'cancelado'), y el método es del pedido
+               c) en este almacén «paquetería» ya es la caja P de piezas sueltas (GP.ST.8 y GP.ST.14): una
+                  opción de envío por paquetería necesita otro rótulo
+7. Decisiones: D-CK6.1 a D-CK6.4, abajo. Lo que esto no resuelve: si nadie lo lee después (D-CK6.3), es una nota
+8. Rebanadas:  R0 medir (sólo lectura) → R1 dato y API → R2 Checar → R3 Embarques (sólo si D-CK6.3 = a)
+9. Pruebas:    abajo; simulación en el CI o en una copia, nunca sobre lo vivo
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-CK6.1** | ¿Qué opciones hay, y quién es dueño de la lista? | La lista la da el almacén. Borrador para que la corrijan: «Va en ruta» · «Recoge en sucursal» · «Viaje largo» · «Envío externo» | **Lista guardada en la base, con dueño (jefe de almacén) y vigencia**, no escrita en el código | Ley 5: es una regla de negocio. Con la lista en la base, agregar una opción no pide un commit |
+| **D-CK6.2** | ¿Quién lo pone primero? | a) el sistema lo **propone** con lo que trae Kepler (si el domicilio tiene ruta → «Va en ruta») y la checadora sólo corrige · b) Telemarketing lo captura al tomar el pedido · c) la checadora lo elige en cada pedido | **a)** | Ley 13: lo que el sistema ya sabe no se pide. b) suma un tercer papel y lo vuelve grande; c) es un toque más por pedido, justo lo que el almacén se quejó |
+| **D-CK6.3** | ¿Quién lo lee después? | a) Embarques, al armar el viaje: lo que «Recoge en sucursal» no entra al camión · b) sólo Checar y la etiqueta del bulto | **Preguntarle a Logística antes de R1** | Si nadie lo lee, es un dato que se captura y no cambia nada. Es la pregunta de «¿para qué?» |
+| **D-CK6.4** | ¿Cambiarlo pide un motivo? | a) no, si es la primera vez o confirma lo propuesto; sí, si cambia lo que otra persona puso · b) siempre | **a)** | Ley 3 pide quién, cuándo y por qué en cada cambio; a) lo cumple sin pedir texto en el caso común |
+
+**Rebanadas, cada una probada antes de que la use alguien:**
+
+| | Qué | Capas | Quién la usa primero |
+|---|---|---|---|
+| **R0** | Medir, en sólo lectura, cuántos pedidos que pasan por Checar traen ruta en su domicilio y cuántos no. Eso dice si D-CK6.2 a) acierta | C0 | nadie (es la medición) |
+| **R1** | La lista de opciones (D-CK6.1) y el método por pedido con su historial (nada se borra: cada cambio es una fila nueva). Leer y cambiar con el permiso de Checar (`ALMACEN_CHECADO_GESTIONAR`); cambiar con llave de idempotencia (repetir no duplica) | C0 → C2 | nadie todavía |
+| **R2** | Checar enseña el método en la cabecera del pedido y lo cambia en un toque (las opciones como botones); lo propuesto se distingue de lo que ya confirmó una persona | C3 | una checadora, en su PC |
+| **R3** | Embarques lo ve al armar el viaje (sólo si D-CK6.3 = a) | C3 | coordinador de Embarques |
+
+**Pruebas (A.3b):**
+- R1, contra una base de prueba (no prod) y con el mismo cuerpo que va a mandar la pantalla: poner, cambiar y repetir
+  el mismo cambio (no duplica); sin permiso, 403; otro tenant no lo ve; un cambio sobre lo que puso otra persona sin
+  motivo, rechazado (si D-CK6.4 = a). Cada una vista en rojo una vez antes de darla por buena.
+- R0 → regla de la propuesta: una prueba con un pedido con ruta, uno sin ruta y uno con domicilio vacío (`c85` vacío =
+  domicilio 1, ERP_KEPLER.md:864).
+- R2: `check:pantalla -- almacen-checar` sin fallas nuevas; el método se lee sin color (texto) y el cambio no agrega
+  toques al terminar (GP.CK.1).
+- Simulación del proceso: en una copia, un turno de pedidos de Checar con el método propuesto, contando cuántos tuvo que
+  corregir la checadora. Si corrige más de lo que acierta, D-CK6.2 a) no sirve y se vuelve a ti.
+
+**Preguntas para el almacén (las lleva David):** las opciones exactas y cómo las llaman ellos (D-CK6.1); quién recibe
+el dato después y qué hace distinto con él (D-CK6.3).

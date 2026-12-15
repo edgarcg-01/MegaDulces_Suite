@@ -99,8 +99,10 @@ export const ErpCustomerRow = z.object({
   rfc: z.string().nullable(),
   city: z.string().nullable(),
   last_purchase: z.string().nullable(),
-  rev_180d: z.number(),
-  products: z.number(),
+  // [ALC.10.2b] NULL = sin dato: la venta de esta clave está sumada con la de otra en el historial
+  // (cubeta compartida) y no se reparte. Nunca se pinta como 0.
+  rev_180d: z.number().nullable(),
+  products: z.number().nullable(),
 });
 export type ErpCustomerRow = z.infer<typeof ErpCustomerRow>;
 

@@ -257,6 +257,17 @@ describe('[MCP.40.1.1] falla cerrada: lo que Kepler no habría escrito no se arm
     expect(motivos(armar({ fichas: conFicha('91100', { costoPromedio: null }) })).join()).toMatch(/91100: sin existencia/);
   });
 
+  it('`[MCP.40.4.2]` con existencia NEGATIVA y costo positivo SÍ se cobra; un costo imposible sigue frenando', () => {
+    // Medido en prod el 2026-12-14: el 92609 de la 01 está en −152 y su costo promedio es $18.64, el mismo que
+    // en otras cinco sucursales. El SQL lo descartaba con `> 0` y la pantalla decía «no hay costo promedio»,
+    // que era falso: de los 959 SKU negativos de la 01, 541 dan costo positivo.
+    expect(motivos(armar({ fichas: conFicha('91100', { costoPromedio: 18.64, existencia: -152 }) })).join())
+      .not.toMatch(/91100: sin existencia|91100: el costo promedio/);
+    // la prueba negativa: un costo que NO se puede usar sigue dando rojo, y lo dice sin inventar una causa
+    expect(motivos(armar({ fichas: conFicha('91100', { costoPromedio: -3, existencia: -152 }) })).join())
+      .toMatch(/91100: el costo promedio de Kepler/);
+  });
+
   it('a CONTADO, con un vendedor que no es de ruta, sin caja abierta o con descuento de canasta', () => {
     expect(motivos(armar({ cliente: { clave: 'CONTADO' } })).join()).toMatch(/no a CONTADO/);
     expect(motivos(armar({ captura: { vendedor: '00026' } })).join()).toMatch(/no es un vendedor de ruta/);

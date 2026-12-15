@@ -308,7 +308,40 @@ Medido antes, por otras sesiones, y citado acá sin importes (están en los docs
 | 103 | ⭐⭐ **El flujo completo, medido, son TRES pasos y el libro sólo tiene el primero.** (1) el descuento semanal: `AHORRO:persona +m` contra `FONDO_CAJA_AHORRO −m` — es `[CAH.1.2]`, ya en prod; (2) **el envío semanal al fondo**: `FONDO_CAJA_AHORRO +m` contra `BANCO:STDR 2169 −m` — **no existe**, y es el único de los tres con testigo bancario propio; (3) la entrega a la persona: `AHORRO:persona −m` contra el fondo — tampoco existe, y **no tiene testigo nuestro**. Sin el paso 2, `FONDO_CAJA_AHORRO` crece para siempre y el cuadre de tres vías nunca cierra. |
 | 104 | **La convención de signos del libro está medida, no supuesta.** Leyendo asientos reales de prod: `retiro_caos` pone la cuenta física en **−1,391,000** y su contrapartida en **+1,391,000**; `deposito_caos` al revés. En el código, `gasto` desde custodia hace `EGRESO +m` contra `CUSTODIA −m`, y `chequeDevuelto` —el único caso donde el dinero sale del banco— hace `BANCO −m`. O sea: **de donde sale el valor va en negativo**. Las piezas que los tres pasos necesitan **ya existen** (`CUENTA.cajaDeAhorro`, `CUENTA.banco`, `CUENTA.fondoDeCajaAhorro`): no hay que inventar ninguna (ley 9). |
 | 105 | ⭐ **El testigo bancario está vivo y es específico, pero incompleto.** `STDR 2169` tiene movimientos hasta el **2026-12-10** (2 días de atraso) y 7,481 en 2026. Pero de los meses de 2026, sólo **enero cuadra exacto**: en mayo y noviembre el estado de cuenta **no trae ningún** movimiento de caja de ahorro, y en febrero trae 1 donde la nómina tuvo 4. No se midió por qué — puede ser el concepto, puede ser el archivo. ⛔ El cuadre del paso 2 tiene que declarar el mes que no puede comprobar, nunca darlo por bueno. |
+| 106 | ⛔⛔ **«Cuánto lleva ahorrado cada quien» no es lo que el dato dice: es lo DESCONTADO.** Los dos únicos conceptos de caja de ahorro del recibo son `056` (45,452 renglones, $15,234,059.61) y `057` (15,855, $5,263,970.26), y los dos son **deducción** (`detail_kind` `004`): el recibo ve entrar y **nunca ve salir**. No existe un concepto de devolución. A quien ya retiró su ahorro, la suma lo sigue contando como si lo tuviera. Medido en prod el 2026-12-12. |
+| 107 | ⛔⛔ **«Cuánto debe de préstamo» NO se puede derivar, ni del recibo ni de la contabilidad.** `057` es el **abono semanal**, nunca el adeudo; el **otorgamiento** del préstamo no está en el recibo (0 renglones, y el catálogo sí tiene percepciones — `001` sueldos 180,825, `038` otros ingresos 66,869 —, así que no es una limitación de la vista: no está). Y la cuenta contable global `1040640000` lleva **3,095 movimientos con sólo 20 referencias distintas**, o sea que tampoco se reparte por persona. Sumar los `057` de alguien dice cuánto **pagó**, jamás cuánto debe. |
+| 108 | **Hay gente que abonó un préstamo sin haber ahorrado nunca.** En el padrón aparecen personas con `057` y **cero** `056` (una con 28 semanas de abono y $10,554.50). El préstamo es independiente del ahorro, lo que refuerza el hecho 107: lo abonado no se puede leer contra lo descontado. |
+| 109 | ⭐ **Los dos caminos de `[CAH.1.1]` dan lo mismo, medido contra prod.** El agregado en SQL (el padrón: 579 personas en 2,008 ms) y el módulo puro (la ficha de una persona) coinciden en los **8 campos** para las 12 personas de la muestra (las 4 más grandes, 4 del medio, las 4 más chicas). El umbral del estado vive en `estadoPorDiasSinDescuento` y **sólo ahí**: escribirlo a mano en el agregado pone el control en rojo. |
+| 110 | ⚠️ **NO MEDIDO con dato real: el guardia del tercer decimal.** El agregado rechaza un importe con un tercer decimal con valor, igual que `aCentavos`. Quitarle el guardia **no cambia ningún resultado**, porque en prod hay **0 filas** con más de dos decimales en 61,307. El guardia existe para el día que aparezca una; hoy no se puede ejercer. |
 
+
+### 1.12 Las reglas SÍ se podían leer del libro (`[CAH.1.6]`, el `.xlsx` celda por celda, 2026-12-14)
+
+> ⛔⛔ **Esta sección corrige el hecho 2 y la premisa de D3.** El 10-dic se midió que «7 fórmulas
+> clave apuntan a columnas con 0 celdas con dato» y de ahí se concluyó que *«lo vigente no se puede
+> leer del archivo»*. **La conclusión era falsa.** El archivo se llama `FORMATO CAJA DE AHORRO.xlsx`
+> y lo es: una **plantilla en blanco**. Las celdas de las personas están vacías porque todavía no hay
+> personas; las **fórmulas que definen las reglas están completas y se leen**. Dirección no tiene que
+> inventar las reglas: tiene que **ratificar** las que el libro ya aplica.
+
+| # | Hecho medido | Qué significa |
+|---|---|---|
+| 111 | ⭐⭐ **La tasa del préstamo está escrita y es de dos niveles.** `BJ = IF(C="SI", D × $BR$4, D × $BR$5)`, donde `C = IF(B=0,"NO","SI")` —o sea «¿tiene número de ahorrador?»— y `D` es el plazo en semanas. `BR4 = {=BT4/BU4}` resuelve a **0.004**; `BR5` es un literal: **0.008** | **0.4 % por semana para el socio, 0.8 % para quien no lo es**, multiplicado por el plazo. La tasa no es por persona: es por **condición y plazo** |
+| 112 | La tabla de plazos `BT4:BT7` está completa: **0.04 · 0.06 · 0.08 · 0.10** para 10, 15, 20 y 25 semanas | Es el mismo 0.4 % semanal en los cuatro: `0.04/10 = 0.06/15 = 0.08/20 = 0.10/25 = 0.004`. La regla es una sola, no cuatro |
+| 113 | El préstamo cobra **interés simple y por adelantado**: `BK = BI × BJ` (interés sobre el importe, no sobre saldos) y `BM = BI + BK + BL`, donde `BL` es el **cobro del cheque** | El abono semanal es `BM / plazo`. Saldar antes no debería cobrar las semanas que no corrieron — eso es `[CAH.1.4]`, y el libro no lo resuelve |
+| 114 | ⭐⭐ **El rendimiento del ahorro NO es una tasa pactada**: `BM = 'RETIRO'!$P$13`, y esa columna se rotula **DIFERENCIAS** — la diferencia entre el saldo bancario y lo ahorrado | Es **lo que el banco pagó de más**. Por eso el cierre de ciclo **no se puede calcular sin el estado de cuenta**, y cada peso repartido se recorre hasta su movimiento |
+| 115 | **El reparto es a prorrata**: `BI = BH × 100% / $BP$3` es el % de participación de cada quien (su ahorro activo entre el total del fondo) y `BL = BM × BK` su parte del rendimiento | Cada quien se lleva su ahorro más lo que le toca según cuánto puso. `BN = BL + BG` = ahorro más interés |
+| 116 | **La entrega descuenta el préstamo**: `G = H − SUMIFS(PRESTAMO!$BH, por número de ahorrador)`, y `I = IF(G<0, −G, 0)` recoge el caso contrario | A entregar = ahorro activo − lo que debe. Quien debe más de lo que ahorró **no recibe nada y queda con saldo en contra**: un estado que el frente no tenía previsto |
+| 117 | ⭐⭐ **El libro tiene padrón con estatus y el módulo no.** La columna `ESTATUS` toma `SI AHORRA`, `NO AHORRA`, `INACTIVO POR INCAPACIDAD`, `FUERA DE CAJA`, `AUTORIZADO`; y la columna `No.` es el **número de ahorrador**, del que depende hasta la tasa (hecho 111) | **El reemplazo no puede hacer algo que hacía lo reemplazado.** El módulo deriva tres estados de «días sin descuento»; ninguno lo decide una persona |
+| 118 | ⛔⛔ **Las cinco hojas son los cinco actos del fondo**: `DESCUENTO` (quién ahorra y cuánto, 50 semanas), `PRESTAMO` (otorgar y cobrar, con pagos realizados y faltantes), `RETIRO` (sacar a alguien antes del cierre), `ESTADO DE MOV` (el libro diario: ingreso, egreso, banco emisor y receptor, número de cheque), `ENTREGA` (el cierre del ciclo) | De los cinco, el módulo sólo cubre una parte de `DESCUENTO`. **Y de los 14 items de este plan, ninguno da de alta a nadie**: §7 C2 lista la *prueba* `CAH.2.1` «Alta/baja/cuota del ahorrador», la prueba de un acto que el plan nunca planeó construir |
+| 119 | ⛔⛔ **Hoy nadie puede entrar ni salir de la caja, medido en prod.** Los 8 endpoints publicados: 4 escriben y **los 4 son de semana**. Tablas de padrón o membresía en toda la base: **0**. Cuentas de empleado abiertas en el libro: **0** | Alguien «está» porque su recibo trajo un `056`; «se fue» porque dejaron de descontarle 90 días. Nadie firma nada, nadie dice por qué, y la baja de empleo **no toca la caja** |
+| 120 | ⛔ **La cuenta del libro se abre como EFECTO COLATERAL.** `asentarSemana` llama a `cashbook.open_account` por cada persona de la semana, sin que nadie lo autorice — y una cuenta del libro es **inmutable** | Contradice la decisión tomada en `[CAH.0.3]` de no sembrar 149 cuentas porque 61 serían de gente que ya no trabaja aquí: el alta automática no tiene ese cuidado |
+
+> ⭐ **La premisa que causó el hueco, en una línea.** Casi todos los items dicen *«derivado del
+> recibo»*. Bajo esa premisa el alta sobra por construcción: si el recibo ya sabe quién ahorra y
+> cuánto, inscribir a alguien no hace falta. **Un sistema que deriva puede decir qué pasó; no puede
+> decir qué debe pasar.** El recibo baja de fuente de verdad a **testigo**: lo que verifica que
+> nómina descontó lo que el fondo dictó.
 
 ## 2. Qué NO incluye
 
@@ -352,7 +385,7 @@ Medido antes, por otras sesiones, y citado acá sin importes (están en los docs
 |---|---|---|---|
 | **D1** | **De dónde sale el descuento semanal** | (a) de la nómina, cuando NE la mude del Access · (b) una captura semanal en la Suite, hecha por RH, mientras NE llega · (c) de una carga desde el libro actual | **(b)**. NE está ⬜ con capa tope C0 y `hr.employees` en 0 filas: amarrar la caja de ahorro a NE es amarrarla a algo sin fecha. Con (b) el libro nace registrado desde la semana 1 y, cuando NE llegue, el descuento pasa a venir de la nómina **sin cambiar el libro** — ✅ **FIRMADA por Edgar el 2026-12-11, con la recomendación corregida**: el descuento **se deriva del recibo, nadie captura**. Lo que queda abierto no es la fuente sino **quién se hace cargo de que la ingesta vuelva** (`AUD-DAT.40`). |
 | **D2** | **Dónde vive el saldo de cada ahorrador** | (a) una cuenta por ahorrador en `cashbook` (`class='custodia'`, `holder_kind='empleado'`) · (b) tablas propias en `hr.*` | **(a)**. Trae gratis lo que el Excel no tiene: consecutivo sin huecos, cadena de hashes, autorización a cuatro ojos, idempotencia por evento y la prohibición de editar lo asentado. 155 cuentas × 50 semanas son ~7,750 asientos al año: irrelevante para el candado por tenant |
-| **D3** | **La regla de interés y los plazos** | El libro vigente trae plazos de 10/15/20/25 semanas con tasas distintas y un «interés proporcional» por persona — **y las fórmulas que los aplican apuntan a celdas vacías**, así que lo vigente no se puede leer del archivo | **Edgar/Dirección las dicta por escrito**, y entran como dato con vigencia (ley 5), nunca como número en el código. Sin esto, R4 (la entrega) no se puede construir |
+| **D3** | **La regla de interés y los plazos** | ⭐⭐ **CORREGIDO el 2026-12-14 (hechos 111–116): las reglas SÍ se leen del archivo.** El libro aplica **0.4 % semanal al socio y 0.8 % a quien no lo es**, por el plazo (10/15/20/25 → 4/6/8/10 %), interés **simple y por adelantado** más el cobro del cheque; y el rendimiento del ahorro **no es una tasa**, es la diferencia entre el saldo bancario y lo ahorrado, repartida a prorrata. La premisa anterior —«apuntan a celdas vacías, no se puede leer»— era falsa: el archivo es un **FORMATO**, una plantilla sin personas | **Dirección RATIFICA** lo medido, no lo inventa, y entra como dato con vigencia (ley 5) en `hr.savings_loan_terms` — con una columna para la condición (socio / no socio), que hoy la tabla no tiene. Lo que el libro **no** dice y sigue siendo suyo: **quién puede ser socio**, **cuánto se puede pedir prestado** y **si hace falta aval** |
 | **D4** | **Quién hace cada acto** | — | Decisión de Edgar: quién da de alta, quién autoriza un préstamo, quién aplica la semana y quién paga. El permiso es una llave por acto (ley 8) y el módulo no se entrega hasta que esté repartido en prod — ✅ **FIRMADA por Edgar el 2026-12-11**: RH da de alta, cambia la cuota y da de baja · Tesorería aplica la semana y paga · **la autorización de lo que mueve dinero la firma Finanzas**, porque Tesorería y RH son **una sola persona cada una** y el libro exige dos personas distintas. |
 | **D5** | **Por dónde sale el dinero** de quien se da de baja, y contra qué testigo se comprueba | ✅ **FIRMADA 2026-12-12 (Edgar) — y corregida por lo medido ese mismo día** | Lo firmado: «la entrega se registra como salida del libro contra el banco, con el estado de cuenta del Santander como testigo». ⛔ La medición posterior (hechos 101–103) muestra que ese movimiento **es el envío semanal al fondo, no la entrega**. Entonces la decisión se aplica **al paso 2**, que es el que el banco sí atestigua, y la entrega (paso 3) se construye **declarando que no tiene testigo nuestro**. Queda abierto para Edgar: **quién confirma que el fondo le pagó a la persona** |
 | **D6** | **Cuándo arranca** | (a) con el ciclo nuevo, desde la semana 1 · (b) a mitad de ciclo, cargando saldos | **(a)**, y ahora con fecha: el hecho 19 muestra que **el ciclo cierra en diciembre y las entregas de 2026 ya se están registrando**, así que la ventana es **enero**. ⭐ Y la objeción que hacía cara la opción (b) **se cayó**: con `[CAH.0.1]` publicada no hay que cargar saldos a mano ni pedirle el Excel a nadie — el saldo de cualquier corte se **deriva** de los recibos. Si Edgar prefiere (b), ya es viable; (a) sigue siendo más limpio porque arranca en cero — ✅ **FIRMADA por Edgar el 2026-12-11**: arranca en **enero**, con la semana 1 del ciclo nuevo. |
@@ -363,14 +396,22 @@ Medido antes, por otras sesiones, y citado acá sin importes (están en los docs
 
 ## 6. El orden
 
+> ⛔⛔ **Reordenado el 2026-12-14.** El orden anterior tenía cinco rebanadas y **ninguna era el
+> alta**: se construyó sobre la premisa de que el recibo es la fuente de verdad sobre quién ahorra
+> y cuánto (hecho 118). Bajo esa premisa el alta sobra por construcción, y el resultado medido es
+> una caja de ahorro **de la que nadie puede entrar ni salir** (hechos 119–120). El alta pasa al
+> frente porque es lo que hace existir a todo lo demás: sin socio no hay cuota que verificar, sin
+> cuota no hay semana que contrastar, y sin número de ahorrador no hay ni tasa de préstamo.
+
 | orden | rebanada | por qué va ahí |
 |---|---|---|
-| 0 | ✅ **R0 · Que el banco lo llame por su nombre** (C0, esfuerzo S) — **en prod el 2026-12-10** | 22 de 34 movimientos estaban en la categoría equivocada y eso mandaba el 65 % del dinero a la cuenta contable que no es. **No dependía de ninguna decisión ni del padrón**: se arregló la regla, se reclasificó lo de 2026 y quedó con prueba negativa. Era el pedazo chico que se llevaba la mayor parte del dinero (criterios §1) |
-| 1 | **R1 · El saldo y el libro** (C0) — 🔨 **arrancada el 2026-12-10** | Se creía que era *«lo único que hoy no existe en ningún sistema»*. **Medido, era falso**: el descuento por persona está en los recibos de nómina (hecho 20) y lo que faltaba era publicarlo por vista. R1 arranca por ahí (`[CAH.0.1]`), y el saldo deja de ser algo que alguien captura para ser algo que se **deriva** del documento |
-| 2 | **R2 · El descuento semanal** (C1→C3) | Es el acto que ocurre 50 veces al año; convierte el 0 % de la métrica en 100 % |
-| 3 | **R3 · El préstamo** (C1→C3) | Depende del saldo (R1) y de la tasa (D3) |
-| 4 | **R4 · La entrega de fin de ciclo** (C1→C3) | Una vez al año, pero es cuando el dinero sale: no se construye antes de que R1 cuadre contra el banco |
-| 5 | **R5 · El estado de cuenta del ahorrador** (C3) | Lo que vuelve innecesario preguntarle a RH. Va al final porque sólo tiene sentido si lo de abajo es verdad |
+| 0 | ✅ **R0 · Que el banco lo llame por su nombre** (C0, esfuerzo S) — **en prod el 2026-12-10** | 22 de 34 movimientos estaban en la categoría equivocada |
+| 1 | ✅ **R1 · El saldo y el libro** (C0) — **en prod** | El descuento por persona ya existía; lo que faltaba era publicarlo y hacerlo barato |
+| 2 | ✅ **R2 · El descuento semanal** (C1→C3) — **en prod**, con su reverso | El acto que ocurre 50 veces al año |
+| 3 | ⭐⭐ **R2b · El padrón: inscribir, cuota, suspender, dar de baja** (C1→C3) — `CAH.1.0a`–`CAH.1.0d` | **La que faltaba.** Convierte el frente de «leer un fondo» en «ser el fondo»: el fondo dicta la cuota y el recibo pasa a **verificarla**. Nada de lo de abajo es auditable sin esto |
+| 4 | **R3 · El préstamo** (C1→C3) | Ya no espera a D3: las tasas están medidas (hechos 111–113). Espera a que Dirección ratifique, y al número de ahorrador de R2b, del que depende la tasa |
+| 5 | **R4 · El cierre de ciclo y la entrega** (C1→C3) | Una vez al año, y es cuando el dinero sale. Necesita el estado de cuenta: el rendimiento es la diferencia contra el banco (hecho 114) |
+| 6 | **R5 · El estado de cuenta del ahorrador** (C3) | Lo que vuelve innecesario preguntarle a RH. Va al final porque sólo tiene sentido si lo de arriba es verdad |
 
 ---
 
@@ -387,6 +428,7 @@ Medido antes, por otras sesiones, y citado acá sin importes (están en los docs
 | CAH.0.3 | **La forma de las dos cuentas** del ahorrador en `cashbook` — una de ahorro (`custodia`, nunca negativa) y una de préstamo (`por_rendir`, sí negativa) — publicadas como fábricas del contrato, para que el acto del alta las abra | 🧪 **probado contra base real** (CI del commit `e292002b4`, 2026-12-10): `caja-de-ahorro-cuentas.libro-real.spec.ts` corrió **5 ✓** y el log del propio Postgres trae el rechazo con su nombre — `new row for relation "accounts" violates check constraint "cashbook_cuenta_fisica_no_negativa"`. Más 10 pruebas de forma, verificadas en rojo por mutación. ⛔ **No se siembran las 149** (hechos 41–42): las cuentas nacen en el alta. ⚠️ El job que lo corre (`CGP-D.1`) está **rojo por deuda ajena** desde antes (26 fallas en `caja/` y `caos/`): el verde de esta rebanada hay que leerlo adentro del log, no en el semáforo | Cumplido: abrir la cuenta de ahorro con saldo negativo permitido **falla en la base** |
 | CAH.0.4 | **Catálogo de reglas con vigencia**: el plazo del préstamo y su tasa como dato con dueño, fecha de inicio y fecha de fin (ley 5) | ✅ **PROD (2026-12-11, lote 1413)** — `hr.savings_loan_terms`, vacía, con el invariante que a las nueve tablas con vigencia de esta base les falta: **dos reglas no pueden valer a la vez para el mismo plazo** (`EXCLUDE` con `btree_gist`). La migración **se prueba a sí misma**: intenta el solape a propósito y falla si la base lo acepta. Ensayada en prod con `ROLLBACK` (hecho 47). ⬜ Las **filas** esperan a **D3** | Cumplido en el ensayo: dos vigencias que se tocan para el mismo plazo son rechazadas; una sucesión cerrada entra |
 | CAH.0.5 | **El índice que hace barata la vista** | ✅ **el índice, en PROD** (`add_nomina_numempleado_repo_idx`, 2.1 MB, creado como `postgres` fuera del aplicador en 1.1 s) · ✅ la migración `20261210164940`, que **lo registra y no lo crea**, aplicada (lote 1403) | ⭐⭐ **La medición corrigió el item**: el índice que esta fila pedía —`add_nomina_detalle (guiddocument, _repo)`— **no entraba en el plan**, porque el lado de la cabecera ya tenía el suyo (`add_nomina_pkey` es justo esas dos columnas). Lo caro eran **60,457 pinchazos a la cabecera** para tirar el 99 % por empleado. El índice que los quita es el de la **cabecera por empleado**, y cuesta 2.1 MB, no 100. Medido con `EXPLAIN (ANALYZE, BUFFERS)`: el saldo de una persona pasa de **1,272 ms a ~285 ms**, y el plan ahora abre por los **483 documentos** de la persona. ⚠️ El reloj está sesgado (el «antes» corrió con caché más fría): **la evidencia dura es el cambio de plan**. ✅ Prueba negativa contra prod: la migración da verde con el índice puesto y **rojo** tanto si falta como si está `INVALID` |
+| CAH.0.6 | ⭐⭐ **Las tres tablas del padrón** — `hr.savings_members` (quién es socio, con su número), `hr.savings_member_quotas` (cuánto ahorra, con vigencia) y `hr.savings_member_periods` (en qué estado está, con vigencia). Son tres y no una porque inscribir, cambiar la cuota y suspender son tres actos con tres autoridades | 🔨 migración escrita | **Cuatro candados, los cuatro probados en rojo dentro de la propia migración**: el número de ahorrador no se repite · una persona no puede estar inscrita dos veces a la vez · dos cuotas no pueden valer a la vez · dos estados no pueden valer a la vez. Y una baja sin motivo la rechaza la base |
 
 ⛔ **Lo que se decidió NO indexar, con su motivo** (`[CAH.0.5]`, que un recorte es una
 afirmación): `add_nomina_detalle (guiddocument, _repo)` son **100 MB** y lo único que quitarían
@@ -402,7 +444,11 @@ planificador seguiría prefiriendo el recorrido completo; si duele, la opción b
 ### C1 · Dominio
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| CAH.1.1 | **El estado de cada ahorrador**, derivado del recibo (hechos 94–95, 99–100) | ⬜ | El padrón, la cuota vigente y lo acumulado por persona salen sin capturar nada, y quien paró se ve |
+| CAH.1.0a | ⭐⭐ **Inscribir a un ahorrador**: número de ahorrador, cuota semanal, desde qué semana y quién lo autorizó (hechos 117–120) | 🔨 C1 + C2 en `main` | Dos altas no pueden tomar el mismo número; un alta sin cuota o sin autoridad es rechazada; la cuenta del libro se abre **dentro del alta**, no como efecto colateral de asentar |
+| CAH.1.0b | **Cambiar la cuota**, con vigencia y autor: dos cuotas no pueden valer a la vez para la misma persona | 🔨 C1 + C2 en `main` | `EXCLUDE` como el de `savings_loan_terms`; la semana asentada usa la cuota vigente **de esa semana**, no la de hoy |
+| CAH.1.0c | **Suspender y reanudar** (incapacidad): la persona sigue siendo socia y el sistema deja de esperarle descuento | 🔨 C1 + C2 en `main` | Una semana sin descuento dentro de una suspensión **no** se marca; fuera de ella, sí |
+| CAH.1.0d | ⭐ **El recibo como TESTIGO, no como fuente**: la semana marca cuando el descuento difiere de la cuota dictada | 🔨 C1 + C2 en `main` | Cuota $500 y recibo $300 → la semana sale marcada con los dos importes; iguales → limpia. Es el control que invierte la flecha (hecho 118) |
+| CAH.1.1 | **El estado de cada ahorrador**, derivado del recibo (hechos 94–95, 99–100) | 🔨 | C1 + C2 en `main`: `GET rh/caja-de-ahorro/ahorradores` y `…/ahorrador/:empleado`, los dos de sólo lectura. El padrón se agrega en la base (61,307 filas crudas = 15.2 MB) y la ficha corre el módulo puro; el umbral vive en un solo lugar y los dos caminos coinciden en los 8 campos (hecho 109). ⛔ Ningún campo se llama «saldo» y no hay ninguno de deuda (hechos 106–108). Falta **C3**. |
 | CAH.1.1b | **El envío semanal al fondo**, contra el movimiento del Santander (paso 2 del hecho 103) | ⬜ | `FONDO_CAJA_AHORRO` deja de crecer, y cada envío se casa con su movimiento del banco o se declara sin casar |
 | CAH.1.1c | **La baja**: entregar el ahorro y cerrar la cuenta (paso 3) | ⬜ | Lo entregado sale del libro y la cuenta cerrada no admite un asiento más; la pantalla dice que el pago lo hace el fondo y que la Suite no lo atestigua |
 | CAH.1.2 | **Asentar la semana**: un asiento por ahorrador y semana, **derivado del recibo** (D1 firmada), idempotente por *(persona, semana, concepto)*; reaplicar no duplica | 🔨 **C1 listo** (`libs/hr/src/lib/caja-de-ahorro/semana-de-ahorro.ts`): la derivación como función pura, con la llave por **sábado de calendario** (hecho 55) y la regla que **detiene la semana entera** ante cualquier diferencia que no sea el `guiddocument`. **23 pruebas corriendo con la config del propio proyecto** (`libs/hr/vitest.config.ts`), verificadas en rojo por **tres mutaciones** (elegir el primer importe · asentar por recibo · usar `period_from` como semana). Ejercida contra los 60,457 renglones reales y cuadrada al centavo contra un testigo SQL (hecho 60). · 🔨 **C2 en código**: el asiento es una **regla más del libro** (`semanaDeCajaDeAhorro` en `libs/finance/src/lib/cashbook/reglas.ts`), no una pieza paralela — la cuenta de la persona contra `FONDO_CAJA_AHORRO`, con `event_ref` *(persona, semana, concepto)* y **huella obligatoria** (hechos 61–62). **9 pruebas** más, dos mutaciones en rojo. ⚠️ **NO MEDIDO hasta que corra el CI**: el spec contra Postgres real (`caja-de-ahorro-semana.libro-real.spec.ts`) no se puede ejercer desde la laptop —el rol de prod es de sólo lectura— y se lee en el job `CGP-D.1`. · ✅ **C2 completo**: el orquestador `apps/api/src/modules/caja-de-ahorro/` (hecho 66: no cabe en `hr` ni en `finance`), con `GET semana/:sabado` que **no escribe** y `POST semana/:sabado/asentar`. **14 pruebas** con un doble que **aplica la ventana de verdad** —si no, cambiar `period_from` por `period_to` sólo tumbaría la prueba que mira el texto del SQL—, verificadas en rojo por **tres mutaciones** (la ventana · no leer los `event_ref` previos · saltarse el conflicto). Las **dos llaves repartidas en prod el 2026-12-11** (migración `20261211122006`, lote `1419`, 0.7 s: `ASENTAR` sólo en `tesoreria` + `superadmin`, verificado leyendo `role_permissions`, no la salida de la migración), partidas desde el principio por lo que midió `[NE.2.6]`. ✅ **C3 en código** (`apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts`): bandeja de 26 semanas, la más nueva primero, con el aviso del dato detenido arriba de todo (hecho 76), el detalle persona por persona al lado y el acto **Registrar la semana** detrás de confirmación —que dice que no se puede deshacer, porque `[CAH.1.3]` no existe—. Quien no tiene `HR_CAJA_AHORRO_ASENTAR` **no ve el botón**. Declarada `bandeja` en `scripts/tipos-de-pantalla.json`, en el menú de RH **y** en el de Finanzas. 11 pruebas de pantalla + 15 de redacción, con sus mutaciones en rojo (hecho 81). 🚀 **En prod desde el 2026-12-11** (commit `8921f400a`): los dos endpoints contestan 401 sin credencial y un inventado da 404 (hecho 85). ⬜ **No cierra**: nadie la usó con su papel (ley 15). ⬜ Para cerrar el módulo falta `[CAH.1.3]` (hecho 71). — criterio corregido por el hecho 51: la llave **no es el recibo**, porque el ODS trae una semana repetida | Reaplicar la misma semana deja un solo asiento (prueba negativa) **y** una semana con el recibo duplicado asienta **una sola vez**; si los dos ejemplares difirieran en importe, se detiene y lo declara |
@@ -410,10 +456,48 @@ planificador seguiría prefiriendo el recorrido completo; si duele, la opción b
 | CAH.1.4 | **Préstamo**: alta con plazo y tasa vigentes, abono semanal, saldo pendiente, saldo anticipado | ⬜ | Un préstamo saldado antes de tiempo no cobra las semanas que faltan |
 | CAH.1.5 | **Cierre de ciclo**: interés por persona según D3 y lo que se entrega, descontando el préstamo vivo | ⬜ | La suma de lo entregado + lo retenido = el fondo, al peso |
 
+
+⭐⭐ **`libs/hr/src/lib/caja-de-ahorro/padron.ts` (C1, en `main`)** — funciones puras: `inscribir`,
+`cambiarCuota`, `cambiarEstado` (suspender y reanudar son el mismo acto con dos destinos), `darDeBaja`,
+y las tres lecturas a una fecha (`cuotaVigenteA`, `estadoVigenteA`, `eraSocioA`). Cada vigencia nueva
+cierra la anterior **el día antes**: ni hueco ni solape, que es lo que el `EXCLUDE` de `CAH.0.6` exige.
+
+⭐⭐ **`contrastarRecibo` es el control que invierte la flecha** (`CAH.1.0d`): seis marcas, y la que más
+importa es **`no_es_socio`** — un descuento de caja de ahorro a alguien que nadie inscribió. Hoy ese caso
+le abre una cuenta **inmutable** del libro sin que nadie lo autorice (hecho 119).
+
+**30 casos, y la prueba puede dar rojo**: se mutaron tres cosas a propósito y las tres pusieron la batería
+en rojo — que el no-socio pase como «cuadra» (2 rojos), que el alta acepte autoridad vacía (1) y que la
+cuota nueva pueda empezar el mismo día que la vigente (1). Restaurado, 30 verdes.
+
+⭐⭐ **C2 del padrón, en `main` (commit `a8fe0909d`, 2026-12-14)** — seis endpoints bajo
+`/caja-de-ahorro/padron`: el padrón vigente (que además nombra a **quienes descuentan sin ser
+socios**), inscribir, cambiar cuota, suspender o reanudar, dar de baja y el contraste de una semana.
+El alta abre las **dos cuentas del libro dentro de la misma transacción** —que es el criterio de
+`CAH.1.0a`—, rechaza a quien no está en la nómina (`no_esta_en_nomina`) y a quien ya es socio
+(`ya_es_socio`). La cuota viaja en centavos con su moneda y declara que es una **retención neta**:
+no lleva impuestos ni los causa (ley 2). Medido antes de empujar: `tsc` de `apps/api` en **0
+errores**; los 4 hallazgos de `eslint` del servicio son la dependencia circular preexistente,
+verificados idénticos contra la versión de `origin/main`.
+
+⭐ **Una sola llave para los cuatro actos** (`HR_CAJA_AHORRO_PADRON`): son la misma decisión —la
+membresía— y partirla dejaría a una persona sin poder corregir lo que ella misma dio de alta. No es
+el caso del reverso, donde las dos llaves están partidas porque **la base** exige dos personas
+distintas. La reparte la migración `20261214140936` a `recursos_humanos` y `superadmin`, que es
+literal lo que dice **D4** (firmada el 2026-12-11). Esa migración lleva dos controles, y el segundo
+es el que ninguna cuenta sola puede dar: que alguien la alcance, y que **todo el que administre el
+padrón pueda además verlo** —`PADRON` sin `VER` es escribir a ciegas—. Simulado contra prod en sólo
+lectura antes de aplicarla (clúster `7688376744939610156`): **13 personas** administrarían y las 13
+ya tienen `VER`, así que los dos controles pasarían.
+
+⬜ **Hueco declarado, no arreglado**: las 4 claves `HR_CAJA_AHORRO_*` que ya existían **no tienen
+entrada** en `permission-meta.ts`, así que en `/admin/roles` se ven con su clave cruda. La nueva sí
+la tiene.
+
 ### C2 · API
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
-| CAH.2.1 | Alta/baja/cuota del ahorrador | ⬜ | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla |
+| CAH.2.1 | Alta/baja/cuota del ahorrador | 🔨 **C2 + C3 en `main`**: los seis endpoints (`a8fe0909d`) y la pantalla «Socios de caja de ahorro», con sus 40 pruebas y tres mutaciones en rojo. ⬜ La llave **sigue sin repartirse en prod** (la migración `20261214140936` está empujada y sin aplicar), ⬜ nadie la recorrió con su papel y ⬜ falta la prueba contra base real: el rol de la laptop es de sólo lectura, así que el alta no se pudo ejercer desde aquí | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla — **NO MEDIDA todavía** |
 | CAH.2.2 | Aplicar y revertir la semana | ⬜ | sí | ⛔ obligatoria; incluye el segundo intento (idempotencia) |
 | CAH.2.3 | Préstamo: alta, abono, saldo | ⬜ | sí | ⛔ obligatoria |
 | CAH.2.4 | Lectura: saldo por persona y del fondo, con su recorrido hasta el asiento | ⬜ | no | |
@@ -423,6 +507,31 @@ No se planea en detalle hasta que C0 tenga árbitro. Las cuatro pantallas previs
 **Ahorradores** (lista de trabajo, RH) · **La semana** (acto único: aplicar/revertir, Tesorería) ·
 **Préstamos** (lista de trabajo + detalle) · **Mi caja de ahorro** (consulta, teléfono, para una
 persona sin capacitación). Cada una pasa por las cinco preguntas y por la skill `diseno`.
+
+⭐⭐ **C3 del padrón: «Socios de caja de ahorro»** (`/rh/caja-de-ahorro/socios`, tipo `catalogo`).
+Lo primero que se ve no es la lista, son **las personas a las que el recibo les descuenta sin estar
+inscritas**: a cada una, registrar la semana le abre una cuenta **inmutable** del libro que nadie
+autorizó, y hasta ahora no había dónde verlo. Después los socios, el suspendido primero y el resto
+por nombre; las bajas quedan a un clic, con su conteo. La fila abre la ficha al lado, y ahí viven
+los tres cambios: la cuota, suspender o reanudar, y dar de baja —separada, abajo y con
+confirmación—. ⛔ Esa confirmación dice lo que la Suite **no** hace: no le entrega su ahorro, lo
+paga el fondo y acá no queda registrado.
+
+El número de socio se propone hecho y **cuenta a los dados de baja**, porque el número no se
+reutiliza: proponer el de alguien que salió haría fallar el alta siempre. La cuota se teclea en
+pesos, acepta lo que sale de copiar una celda y viaja en centavos; dice su periodo y que es sin
+impuestos.
+
+**27 pruebas** del módulo de decisiones (`caja-de-ahorro-padron-formato.ts`) y **13 de pantalla**,
+con tres mutaciones verificadas en rojo: que el número reutilice el de quien se dio de baja, que
+las bajas se vean siempre y que una cuota de cero pase. ⭐ Dos defectos los encontró el
+instrumento, no la lectura: la búsqueda traía a quien tiene la clave `E12` al teclear «1» (ahora
+la clave y el número se buscan **exactos**; el nombre, por parte), y un `TS4104` de `p-table` con
+`readonly` que `check:pantalla` dio por «tipa, 0 errores» y sólo vio `ngc`.
+
+⬜ **Sin validación visual**: no se vio en pantalla, ni a 390 px ni en escritorio, ni con su papel
+(ley 15). ⬜ Y la llave `HR_CAJA_AHORRO_PADRON` **sigue sin repartirse en prod**: la migración
+`20261214140936` está empujada y sin aplicar, así que hoy nadie vería los botones de cambiar.
 
 ### C4 · Proceso
 | # | Item | Estado |

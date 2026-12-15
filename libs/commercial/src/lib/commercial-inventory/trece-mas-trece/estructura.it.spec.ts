@@ -10,6 +10,7 @@
 import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
+import { folioEnEstado } from '../folio-en-estado.arnes-it';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -55,8 +56,10 @@ suite('[ICR.13+13.O6.C0] La estructura del 13+13: lo que el método prohíbe, la
   const tarea = (o: Record<string, unknown>) => trx('commercial.inventory_count_recounts').insert({ tenant_id: M, count_id: folio, ...o }).returning('id');
   const acta = (o: Record<string, unknown>) =>
     trx('commercial.inventory_count_coverage_acts').insert({ tenant_id: M, count_id: folio, pass: 1, signed_by: U.sup, read_at: trx.fn.now(), gate: '{}', method: 'trece_mas_trece', ...o });
-  const nuevoFolio = (o: Record<string, unknown>) =>
-    trx('commercial.inventory_counts').insert({ tenant_id: M, warehouse_id: wh, folio: `T13-${++n}-${Date.now()}`, type: 'full', status: 'cancelled', ...o }).returning('id');
+  /** `[ICR.R3b]` Nace contando y llega a su estado por el mapa (un folio que nace cancelado lo rechaza la base). El ritmo
+   *  «mensual» lo separa del folio contando del almacén (uno abierto por almacén y ritmo). Un CHECK que falla, falla al nacer. */
+  const nuevoFolio = async (o: Record<string, unknown>) =>
+    [{ id: await folioEnEstado(trx, { tenant_id: M, warehouse_id: wh, folio: `T13-${++n}-${Date.now()}`, type: 'full', status: 'cancelled', ...(o.status ? {} : { ritmo: 'mensual' }), ...o }) }];
 
   beforeAll(async () => {
     knex = knexFactory({ client: 'pg', connection: URL, pool: { min: 1, max: 1 } });
@@ -141,7 +144,10 @@ suite('[ICR.13+13.O6.C0] La estructura del 13+13: lo que el método prohíbe, la
     it('una sola tarea VIVA por producto: la segunda se niega; hecha la primera, la siguiente entra', async () => {
       // Ya hay un dirigido pendiente de `item` (primera prueba).
       expect(await intento(() => tarea({ list: 'dirigido', item_id: item, status: 'pendiente' }))).toBe('uq_inv_recounts_13_viva_producto');
-      await trx('commercial.inventory_count_recounts').where({ count_id: folio, list: 'dirigido', item_id: item }).update({ status: 'hecha', quantity: 9, recounted_by: U.r1, recounted_at: trx.fn.now() });
+      // `[ICR.R3b]` Por el mapa: se toma y se hace (de «pendiente» a «hecha» de un salto la base lo rechaza).
+      const viva = () => trx('commercial.inventory_count_recounts').where({ count_id: folio, list: 'dirigido', item_id: item, status: 'pendiente' });
+      await viva().update({ status: 'tomada', taken_by: U.r1, taken_at: trx.fn.now() });
+      await trx('commercial.inventory_count_recounts').where({ count_id: folio, list: 'dirigido', item_id: item, status: 'tomada' }).update({ status: 'hecha', quantity: 9, recounted_by: U.r1, recounted_at: trx.fn.now() });
       expect(await intento(() => tarea({ list: 'dirigido', item_id: item, status: 'pendiente' }))).toBeNull();
     });
     it('la forma de cada tipo: muestra con ronda, de quién y renglón; barrido con anaquel; hallazgo con su barrido', async () => {

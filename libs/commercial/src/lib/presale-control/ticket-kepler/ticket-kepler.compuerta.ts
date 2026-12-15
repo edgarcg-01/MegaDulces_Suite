@@ -19,6 +19,21 @@ export const SUCURSALES_V1: readonly string[] = ['01'];
 export const CAJA_RUTA_V1: Readonly<Record<string, number>> = { '01': 4 };
 const VENDEDOR_RUTA = /^\d+V\d{3}$/;
 
+/** `[TK.UI.1]` Un ticket de Kepler que nadie escribió desde la Suite: `01UD1004-0004206`, `YYYY-MM-DD`, total con impuestos. */
+export interface TicketAMano { folioDigital: string; fecha: string; total: number }
+
+const pesosMx = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+
+/**
+ * `[TK.UI.1]` El motivo cuando Kepler ya tiene un ticket a mano del cliente: la auditoría del 2026-12-07 midió que mientras la
+ * cajera siga tecleando, 255 de 265 pedidos revisados ya estaban cobrados a mano, y cobrar escribía un SEGUNDO ticket.
+ */
+export function motivoTicketAMano(t: readonly TicketAMano[]): string | null {
+  if (!t.length) return null;
+  const lista = t.map((x) => `${x.folioDigital} del ${x.fecha} por ${pesosMx.format(x.total)}`).join('; ');
+  return `Kepler ya tiene ${t.length === 1 ? 'un ticket' : `${t.length} tickets`} de este cliente en la caja de la ruta, capturado${t.length === 1 ? '' : 's'} a mano: ${lista}. Si es de este pedido, lígalo en Pedidos › Preventa; la Suite no escribe otro`;
+}
+
 export interface EstadoParaCobrar {
   pedido: {
     folio: string;
@@ -33,6 +48,11 @@ export interface EstadoParaCobrar {
   ligado: string | null;
   /** Un ticket vivo en Kepler con la marca de este pedido. null = ninguno. */
   marcaEnKepler: string | null;
+  /**
+   * `[TK.UI.1]` Tickets vivos del mismo cliente en la caja de la ruta, desde la captura del pedido, SIN la marca de la Suite
+   * (los tecleó alguien en Kepler) y sin ligar a otro pedido. Leídos en vivo de Kepler. Ausente = no se preguntó.
+   */
+  ticketsAMano?: TicketAMano[];
   /** La clave del cliente en Kepler en esa sucursal. null = esperando alta. */
   clienteKepler: string | null;
   /** El vendedor de Kepler de la ruta del pedido (`1V001`). */
@@ -59,6 +79,8 @@ export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
   if (!p.revisadoEn) m.push('La revisión del pedido no está terminada');
   if (e.ligado) m.push(`El pedido ya tiene el documento de Kepler ${e.ligado} ligado`);
   if (e.marcaEnKepler) m.push(`Kepler ya tiene el ticket ${e.marcaEnKepler} de este pedido: se liga, no se escribe otro`);
+  const aMano = motivoTicketAMano(e.ticketsAMano ?? []);
+  if (aMano) m.push(aMano);
   if (!e.clienteKepler) m.push('El cliente no tiene clave de Kepler en la sucursal (esperando alta)');
   if (!e.vendedorKepler || !VENDEDOR_RUTA.test(e.vendedorKepler)) m.push('La ruta del pedido no tiene vendedor de Kepler (1V001…)');
 

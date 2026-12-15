@@ -21,6 +21,9 @@ import { FinanceCollectionDepositsModule } from '../collection-deposits/finance-
 import { CobrosTerminalKeplerService } from './depositos-terminal/cobros-terminal-kepler.service';
 import { CobrosTerminalKeplerAvisoService } from './depositos-terminal/cobros-terminal-kepler.aviso.service';
 import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-terminal-kepler.controller';
+import { CobrosClientesService } from './cobros-clientes/cobros-clientes.service';
+import { CobroClienteKeplerAdapter } from './cobros-clientes/registrar-cobro.kepler';
+import { CobrosClientesController } from './cobros-clientes/cobros-clientes.controller';
 import { EfectivoTiendaService } from './efectivo-tienda/efectivo-tienda.service';
 import { EfectivoTiendaController } from './efectivo-tienda/efectivo-tienda.controller';
 import { ComprasTarjetaService } from './compras-tarjeta/compras-tarjeta.service';
@@ -77,11 +80,14 @@ import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.cont
  */
 @Module({
   imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule, FinanceCollectionDepositsModule],
-  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, ComprasTarjetaController, EfectivoTiendaController],
+  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, CobrosClientesController, ComprasTarjetaController, EfectivoTiendaController],
   providers: [
     FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService,
     KeplerTraspasoSinkAdapter, TraspasosKeplerService, TraspasosKeplerAvisoService,
     CobrosTerminalKeplerService, CobrosTerminalKeplerAvisoService,
+    // [CAU.1.4] Los cobros de clientes que el banco prueba, en sombra; [CAU.1.3] y el alta de uno en Kepler, con su
+    // adaptador propio (una conexión por clic, sin pozo: no es el de terminal).
+    CobrosClientesService, CobroClienteKeplerAdapter,
     // [CB.132.1] El efectivo de las tiendas, leído por su llave (sólo lee; pide dos globales).
     EfectivoTiendaService,
     // [CB.112] Las compras con tarjeta: leer y confirmar (dos globales), escribir (los tres escritores de los módulos

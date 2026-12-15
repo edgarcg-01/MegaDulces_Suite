@@ -1,4 +1,5 @@
 import {
+  estadoPorDiasSinDescuento,
   derivarEstadoDeAhorrador, derivarPadronDeAhorradores, ultimaSemanaDelRepositorio,
   DIAS_PARA_SEGUIR_AHORRANDO, DIAS_PARA_PAUSADO,
 } from './estado-de-ahorrador';
@@ -177,5 +178,39 @@ describe('el padrón', () => {
 
   it('sin renglones devuelve una lista vacía, no una fila en cero', () => {
     expect(derivarPadronDeAhorradores([])).toEqual([]);
+  });
+});
+
+describe('[CAH.1.1] el umbral del estado vive en UN solo lugar', () => {
+  // ⛔ Dos caminos lo usan: el que recorre renglones (el detalle de una persona) y el que recibe
+  // la última fecha ya agregada por SQL (el padrón, 579 personas). Si el umbral se escribiera dos
+  // veces, la lista y la ficha de la misma persona podrían decir estados distintos el mismo día.
+  it('los tres estados, en sus bordes exactos', () => {
+    expect(estadoPorDiasSinDescuento(0)).toBe('ahorrando');
+    expect(estadoPorDiasSinDescuento(DIAS_PARA_SEGUIR_AHORRANDO)).toBe('ahorrando');
+    expect(estadoPorDiasSinDescuento(DIAS_PARA_SEGUIR_AHORRANDO + 1)).toBe('pausado');
+    expect(estadoPorDiasSinDescuento(DIAS_PARA_PAUSADO)).toBe('pausado');
+    expect(estadoPorDiasSinDescuento(DIAS_PARA_PAUSADO + 1)).toBe('inactivo');
+  });
+
+  it('quien nunca tuvo un descuento es inactivo, no «ahorrando»', () => {
+    // El derivador le pone MAX_SAFE_INTEGER a quien no tiene ninguna fecha. ⛔ Si el umbral se
+    // invirtiera, 579 personas del padrón —incluidas las 4 que sólo abonaron préstamo y nunca
+    // ahorraron— aparecerían como si siguieran ahorrando.
+    expect(estadoPorDiasSinDescuento(Number.MAX_SAFE_INTEGER)).toBe('inactivo');
+  });
+
+  it('el derivador completo usa ESTA función, no una copia del umbral', () => {
+    // Se compara el estado que sale del camino largo contra el que sale de la función, con los
+    // mismos días. Si alguien vuelve a escribir el umbral dentro del derivador, esto se cae.
+    for (const dias of [0, 21, 22, 90, 91, 365]) {
+      const hasta = new Date(Date.UTC(2026, 0, 1) + dias * 86400000).toISOString().slice(0, 10);
+      const e = derivarEstadoDeAhorrador(
+        'E1',
+        [r({ employeeCode: 'E1', conceptCode: CONCEPTO_AHORRO, amount: '100.00', paidOn: '2026-01-01' })],
+        hasta,
+      );
+      expect(e.estado).toBe(estadoPorDiasSinDescuento(dias));
+    }
   });
 });

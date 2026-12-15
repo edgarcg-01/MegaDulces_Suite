@@ -462,6 +462,10 @@ export type ChecadoTomarResponse =
       esperando_facturacion: number;
       /** Pedidos surtidos en la Suite que Kepler ya trae CHECADO o EMBARCADO sin haber pasado por aquí. */
       checados_fuera: number;
+      /** `[GP.13.2]` La carreta escaneada, cuando la toma fue por carreta: el motivo habla de ESE pedido. */
+      carreta?: string;
+      /** `[GP.13.3]` (UI.7) Hasta cuándo trae el ODS los pedidos de Kepler (ISO); `null` = no se pudo medir. */
+      kepler_al?: string | null;
     };
 
 /**
@@ -475,8 +479,16 @@ export interface ChecadoEscanearDto {
   code: string;
   /** Cuántas iguales (1 a 999). */
   cantidad?: number;
-  /** Cajas sin etiqueta: se escaneó la pieza pero son N CAJAS cerradas del producto. */
+  /**
+   * Cajas sin etiqueta: se escaneó la pieza pero son N CAJAS cerradas del producto. Desde `[GP.ST.15]` la pantalla
+   * ya no lo manda: el servidor reconoce la caja por la unidad del pedido. Se sigue aceptando.
+   */
   como_cajas?: boolean;
+  /**
+   * `[GP.ST.15]` «Esta va suelta»: el pedido es en cajas pero lo leído va suelto a la caja P. Sin esto, la pieza de
+   * un renglón pedido en CJA/BTO/CUB cuenta una caja mientras falte al menos una completa.
+   */
+  sueltas?: boolean;
   /** Kilos de la báscula, para lo que se vende por kilo y va suelto. */
   peso_kg?: number;
 }
@@ -484,6 +496,16 @@ export interface ChecadoEscanearDto {
 export interface ChecadoSiguienteDto {
   warehouse_id: string;
   origen?: 'TELEMARK' | 'SUCURSAL';
+  /**
+   * `[GP.CK.1]` El checado que la persona acaba de soltar: su pedido no se le vuelve a dar en esta toma
+   * («Soltar y tomar otro»). Sólo cuenta si el checado es suyo; si no hay otro, «sin trabajo» como siempre.
+   */
+  skip_check_id?: string;
+  /**
+   * `[GP.13.2]` El código de la carreta que se escaneó (`C012`). Se le abre el pedido que trae esa carreta, con
+   * las mismas reglas que «Tomar siguiente» (surtido en Kepler, cuadrado, y que no lo haya surtido quien checa).
+   */
+  carreta?: string;
 }
 
 export interface ChecadoTerminarDto {
@@ -497,7 +519,10 @@ export interface ChecadoEscaneoResponse {
   pedido: ChecadoPedido;
 }
 
-/** Lo que va en la etiqueta de una caja P (sale por triplicado al cerrarla). */
+/**
+ * Lo que va en la etiqueta de una caja P (por triplicado). Desde `[GP.ST.14]` (D-T17 a) sale al TERMINAR, junto con
+ * las de lo cerrado, y lleva su lugar en la cuenta de bultos del pedido: «11/12 · P1».
+ */
 export interface ChecadoEtiquetaP {
   id: string;
   numero: number;
@@ -505,9 +530,13 @@ export interface ChecadoEtiquetaP {
   destino: string | null;
   articulos: number;
   productos: number;
+  /** `[GP.ST.14]` Su lugar entre TODOS los bultos del pedido (el 11 de «11/12»). Sólo al terminar y al reimprimir. */
+  n?: number;
+  /** `[GP.ST.14]` Cuántos bultos lleva el pedido: cerrados + cajas P (el 12 de «11/12»). */
+  total?: number;
 }
 
-/** Una etiqueta de unidad mayor: "3/7". */
+/** Una etiqueta de unidad mayor: "3/7". Desde `[GP.ST.14]` el total cuenta también las cajas P del pedido. */
 export interface ChecadoEtiquetaCJ {
   n: number;
   total: number;
@@ -536,8 +565,10 @@ export interface ChecadoTerminarResponse {
     checado_texto: string;
   }>;
   etiquetas_cj: ChecadoEtiquetaCJ[];
-  /** La caja P que seguía abierta y se cerró al terminar (su etiqueta sale aquí). */
+  /** La caja P que seguía abierta y se cerró al terminar. */
   etiqueta_p: ChecadoEtiquetaP | null;
+  /** `[GP.ST.14]` TODAS las cajas P cerradas del pedido, con su lugar «n/N»: sus etiquetas salen al terminar. */
+  etiquetas_p?: ChecadoEtiquetaP[];
   cajas_p: number;
 }
 

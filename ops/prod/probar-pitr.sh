@@ -25,11 +25,20 @@
 # ⚠️ El clúster temporal arranca con `archive_mode=off`. Sin eso empujaría WAL de
 # una línea de tiempo nueva al MISMO repositorio y lo ensuciaría — el ensayo
 # contaminaría justo lo que vino a verificar.
+#
+# `[OPS.DOCK.4]` (2026-12-12): ya no usa Docker. Cada `docker run` es un pod de un
+# solo uso (`correr-pod.sh`) y el Postgres temporal es un pod en `prod` que se
+# consulta con `kubectl exec`, sin puerto publicado. Y usa las imágenes que
+# `backup` y `pg-prod` corren AHORA, no `trade-prod-backup:latest` ni
+# `trade-prod-pg:latest`, que eran las que Docker guardó la última vez que construyó.
 # ─────────────────────────────────────────────────────────────────────────────
 set -u
 
+export KUBECONFIG="${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}"
+k()   { k3s kubectl -n prod "$@"; }
+POD="$HOME/ops/prod/correr-pod.sh"
+
 DESTINO=/home/superoot/pitr-test
-PUERTO=5436
 CONT=pitr-test
 MARCA=analytics.pitr_probe
 fallas=0
@@ -44,15 +53,15 @@ ok()  { echo "   ✓ $*"; }
 conservar() {
   di "la evidencia queda para diagnosticar:"
   echo "     directorio restaurado : $DESTINO"
-  echo "     log del contenedor    : docker logs $CONT"
+  echo "     log del pod           : k3s kubectl -n prod logs $CONT"
   echo "     log de pgbackrest     : /home/superoot/pgbackrest-log/"
-  echo "     para limpiar a mano   : docker rm -f $CONT && sudo rm -rf $DESTINO"
+  echo "     para limpiar a mano   : k3s kubectl -n prod delete pod $CONT && sh $POD -u 0 -v /home/superoot:/h --entrypoint sh @backup -c 'rm -rf /h/$(basename $DESTINO)'"
   sh "$HOME/ops/prod/pgprod.sh" -q -c "DROP TABLE IF EXISTS $MARCA" >/dev/null 2>&1
 }
 
 limpiar() {
-  docker rm -f "$CONT" >/dev/null 2>&1
-  docker run --rm -v /home/superoot:/h alpine:3 sh -c "rm -rf /h/$(basename $DESTINO)" >/dev/null 2>&1
+  k delete pod "$CONT" --ignore-not-found --wait=true >/dev/null 2>&1
+  sh "$POD" -u 0 -v /home/superoot:/h --entrypoint sh @backup -c "rm -rf /h/$(basename $DESTINO)" >/dev/null 2>&1
   sh "$HOME/ops/prod/pgprod.sh" -q -c "DROP TABLE IF EXISTS $MARCA" >/dev/null 2>&1
 }
 trap 'di "interrumpido — limpiando"; limpiar; exit 130' INT TERM
@@ -90,20 +99,20 @@ sleep 3
 # puede recuperar en ninguna otra.
 di "── 2. restaurando a ese instante, en $DESTINO ──"
 mkdir -p "$DESTINO"
-docker run --rm -v "$DESTINO":/d alpine:3 sh -c 'chown 999:1000 /d && chmod 0700 /d'
+sh "$POD" -u 0 -v "$DESTINO":/d --entrypoint sh @backup -c 'chown 999:1000 /d && chmod 0700 /d'
 t0=$(date +%s)
-docker run --rm -u postgres \
+sh "$POD" -u 999 --sin-apparmor \
   -v /home/superoot/pgbackrest:/var/lib/pgbackrest \
   -v /home/superoot/pgbackrest-log:/var/log/pgbackrest \
   -v "$DESTINO":/var/lib/postgresql/18/docker \
-  --entrypoint pgbackrest trade-prod-backup:latest \
+  --entrypoint pgbackrest @backup \
     --stanza=prod --pg1-path=/var/lib/postgresql/18/docker --type=time --target="$OBJ" \
     --target-action=promote --log-level-console=warn restore
 rc=$?
 di "   pg_restore de pgBackRest: código $rc en $(( $(date +%s) - t0 ))s"
 [ "$rc" = 0 ] || { mal "la restauración falló"; conservar; exit 1; }
 
-di "── 3. levantando un Postgres temporal en :$PUERTO ──"
+di "── 3. levantando un Postgres temporal (pod $CONT) ──"
 # ⛔ CON LOS MISMOS PARÁMETROS DE RECURSOS QUE EL ORIGINAL, Y SE LEEN DE `pg-prod` EN VEZ DE
 # ESCRIBIRLOS A MANO. Postgres se NIEGA a recuperar si el clúster restaurado declara menos
 # recursos que el primario: medido el 2026-09-22,
@@ -121,29 +130,30 @@ done
 echo "   parámetros heredados de pg-prod:$PARAMS"
 
 # shellcheck disable=SC2086
-docker run -d --name "$CONT" \
+# ⛔ `-u 999 --sin-apparmor`, igual que `pg-prod`: con el kernel de `md`, AppArmor cuelga a `gosu`
+# (GOTCHAS §99) y el Postgres temporal se quedaría mudo hasta vencer la espera.
+sh "$POD" --fondo --nombre "$CONT" -u 999 --sin-apparmor \
   -v "$DESTINO":/var/lib/postgresql/18/docker \
   -v /home/superoot/pgbackrest:/var/lib/pgbackrest \
   -v /home/superoot/pgbackrest-log:/var/log/pgbackrest \
   -e PGDATA=/var/lib/postgresql/18/docker \
-  -p "$PUERTO":5432 \
-  trade-prod-pg:latest \
-  postgres -c archive_mode=off -c hot_standby=on $PARAMS >/dev/null || { mal "no arrancó el contenedor"; conservar; exit 1; }
+  @pg-prod \
+  postgres -c archive_mode=off -c hot_standby=on $PARAMS >/dev/null || { mal "no arrancó el pod"; conservar; exit 1; }
 
 # Esperar a que termine la recuperación. Se consulta al propio Postgres en vez de dormir
 # un tiempo fijo: cuánto tarda depende de cuánto WAL haya que reproducir.
 listo=0
 i=0
 while [ "$i" -lt 60 ]; do
-  if docker exec "$CONT" pg_isready -U postgres -q 2>/dev/null; then listo=1; break; fi
+  if k exec "$CONT" -- pg_isready -U postgres -q 2>/dev/null; then listo=1; break; fi
   i=$((i+1)); sleep 5
 done
-[ "$listo" = 1 ] || { mal "el clúster restaurado no llegó a aceptar conexiones en 5 min"; docker logs "$CONT" 2>&1 | tail -20; conservar; exit 1; }
+[ "$listo" = 1 ] || { mal "el clúster restaurado no llegó a aceptar conexiones en 5 min"; k logs "$CONT" 2>&1 | tail -20; conservar; exit 1; }
 ok "el clúster restaurado acepta conexiones"
 
 di "── 4. EL VEREDICTO: ¿A sí y B no? ──"
-hayA=$(docker exec "$CONT" psql -U postgres -d railway -At -c "SELECT count(*) FROM $MARCA WHERE marca='A'" 2>/dev/null)
-hayB=$(docker exec "$CONT" psql -U postgres -d railway -At -c "SELECT count(*) FROM $MARCA WHERE marca='B'" 2>/dev/null)
+hayA=$(k exec "$CONT" -- psql -U postgres -d railway -At -c "SELECT count(*) FROM $MARCA WHERE marca='A'" 2>/dev/null)
+hayB=$(k exec "$CONT" -- psql -U postgres -d railway -At -c "SELECT count(*) FROM $MARCA WHERE marca='B'" 2>/dev/null)
 echo "   marca A: ${hayA:-?}   ·   marca B: ${hayB:-?}"
 if [ "${hayA:-0}" = 1 ] && [ "${hayB:-0}" = 0 ]; then
   ok "recuperación a un punto en el tiempo CORRECTA: quedó lo de antes del objetivo y nada de después"
@@ -152,7 +162,7 @@ else
 fi
 
 # Y que la base restaurada sea una base de verdad, no un esqueleto que arranca.
-t=$(docker exec "$CONT" psql -U postgres -d railway -At -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kepler_ods' AND c.relkind IN ('r','p')" 2>/dev/null)
+t=$(k exec "$CONT" -- psql -U postgres -d railway -At -c "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kepler_ods' AND c.relkind IN ('r','p')" 2>/dev/null)
 [ "${t:-0}" -ge 200 ] && ok "y trae datos: $t tablas en kepler_ods" || mal "sólo ${t:-?} tablas en kepler_ods — restauró algo incompleto"
 
 di "── 5. limpiando ──"

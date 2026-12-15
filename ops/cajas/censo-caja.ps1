@@ -123,6 +123,31 @@ try {
 # ---- Lo que solo sabe quien esta en la caja ----
 $encargado = @{ sucursal = $null; caja = $null; quien = $null; cajon_en_impresora = $null; bascula = $null; bascula_modelo = $null; notas = $null }
 $lector = @{ probado = $false; codigo = $null; sufijo = $null; ms_entre_teclas_max = $null }
+# [PDV.QR.0] El supervisor autoriza con un QR que muestra su telefono y lee el lector de la caja (opcion B, Edgar
+# 2026-12-14). Antes de construirlo se mide si el lector lee un QR desde una pantalla y si lo teclea completo.
+# El texto esperado es el de ops/cajas/qr-prueba.gif: 154 caracteres de [A-Z0-9], el largo y el alfabeto del codigo real.
+$QR_ESPERADO = 'MDQRPRUEBA' + ('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ' * 4)
+$qr = @{ probado = $false; igual = $null; largo = $null; inicio = $null; sufijo = $null; ms_entre_teclas_max = $null; ms_total = $null }
+function Read-LectorCaja([int]$segundos) {
+  $r = @{ texto = ''; sufijo = $null; ms_max = 0; ms_total = $null }
+  while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
+  $primero = $null; $ultimo = $null; $inicio = Get-Date
+  while (((Get-Date) - $inicio).TotalSeconds -lt $segundos) {
+    if ([Console]::KeyAvailable) {
+      $k = [Console]::ReadKey($true); $ahora = Get-Date
+      if (-not $primero) { $primero = $ahora }
+      if ($ultimo) { $ms = ($ahora - $ultimo).TotalMilliseconds; if ($ms -gt $r.ms_max) { $r.ms_max = $ms } }
+      $ultimo = $ahora
+      if ($k.Key -eq 'Enter') { $r.sufijo = 'Enter'; break }
+      elseif ($k.Key -eq 'Tab') { $r.sufijo = 'Tab'; break }
+      else { $r.texto += $k.KeyChar }
+    } elseif ($ultimo -and ((Get-Date) - $ultimo).TotalMilliseconds -gt 1500) { $r.sufijo = 'ninguno'; break }
+    else { Start-Sleep -Milliseconds 5 }
+  }
+  if ($primero) { $r.ms_total = [int]($ultimo - $primero).TotalMilliseconds }
+  $r.ms_max = [int]$r.ms_max
+  return $r
+}
 function SiNo($t) { $x = (Read-Host ($t + ' (s/n)')); if ($x -match '^[sS]') { return $true } elseif ($x -match '^[nN]') { return $false } else { return $null } }
 
 if (-not $SinPreguntas) {
@@ -155,13 +180,28 @@ if (-not $SinPreguntas) {
     }
     if ($buf) { $lector.probado = $true; $lector.codigo = $buf; $lector.ms_entre_teclas_max = [int]$max }
   } catch { $encargado.notas = 'La prueba del lector no corre en esta ventana: abrir PowerShell normal, no ISE.' }
+
+  # [PDV.QR.0] Prueba del QR en pantalla: el mismo lector, ahora sobre el QR de prueba abierto en un telefono.
+  Write-Host ''
+  Write-Host 'Abre en tu telefono la imagen qr-prueba.gif (te la mandamos por WhatsApp), sube el brillo al maximo' -ForegroundColor Yellow
+  Write-Host 'y pasala por el lector como si fuera un producto. Tienes 45 segundos. (Si no tienes la imagen, solo espera.)' -ForegroundColor Yellow
+  try {
+    $l = Read-LectorCaja 45
+    if ($l.texto) {
+      $qr.probado = $true
+      $qr.igual = ($l.texto -ceq $QR_ESPERADO)
+      $qr.largo = $l.texto.Length
+      $qr.inicio = $l.texto.Substring(0, [Math]::Min(30, $l.texto.Length))
+      $qr.sufijo = $l.sufijo; $qr.ms_entre_teclas_max = $l.ms_max; $qr.ms_total = $l.ms_total
+    }
+  } catch { $encargado.notas = (([string]$encargado.notas) + ' La prueba del QR no corrio en esta ventana.').Trim() }
   $n = Read-Host 'Algo mas que debamos saber de esta caja? (Enter si no)'
   if ($n) { $encargado.notas = (([string]$encargado.notas) + ' ' + $n).Trim() }
 }
 
 $ficha = @{
   censo = 'PDV.6'
-  version_script = 1
+  version_script = 2
   fecha = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
   equipo = $equipo
   pantallas = $pantallas
@@ -174,6 +214,7 @@ $ficha = @{
   red = $red
   encargado = $encargado
   lector = $lector
+  qr = $qr
 }
 
 $limpio = { param($t) if ($t) { ([string]$t) -replace '[^A-Za-z0-9_-]', '' } else { 'x' } }
@@ -189,6 +230,7 @@ Write-Host ('Chrome:      ' + $(if ($navegadores.chrome) { $navegadores.chrome }
 foreach ($p in $impresoras) { Write-Host ('Impresora:   ' + $p.nombre + '  [' + $p.puerto + ']') }
 foreach ($c in $com) { Write-Host ('Puerto:      ' + $c.nombre) }
 Write-Host ('Lector:      ' + $(if ($lector.probado) { 'leyo ' + $lector.codigo + ' - termina con ' + $lector.sufijo } elseif ($SinPreguntas) { 'no probado' } else { 'no se escaneo nada' }))
+Write-Host ('QR pantalla: ' + $(if ($qr.igual) { 'LO LEE completo (' + $qr.ms_total + ' ms)' } elseif ($qr.probado) { 'lo leyo MAL: ' + $qr.largo + ' de ' + $QR_ESPERADO.Length + ' caracteres, empieza ' + $qr.inicio } elseif ($SinPreguntas) { 'no probado' } else { 'no leyo nada (lector sin QR, o no se probo)' }))
 Write-Host ('Red a md:    ' + $(if ($null -ne $red.ping_ms) { [string]$red.ping_ms + ' ms' } else { 'sin respuesta' }) + ' - Suite: ' + $(if ($red.salud_ms) { [string]$red.salud_ms + ' ms' } else { 'error: ' + $red.salud_error }))
 Write-Host ''
 Write-Host ('Ficha guardada en: ' + $archivo) -ForegroundColor Green

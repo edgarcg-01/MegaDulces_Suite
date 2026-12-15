@@ -41,6 +41,8 @@ export interface EscrituraCobroTerminalDto {
   siguiente_intento: string | null;
   escrito_en: string | null;
   actualizado_en: string;
+  /** `[CB.136.1]` Con qué se probó su día de venta; lo escrito antes de la regla de calendario es `combinacion`. */
+  prueba?: PruebaDelDiaDto;
 }
 
 /** `[CB.104]` Un depósito del banco que espera a que su día se pruebe (para abrir el día en la pantalla). */
@@ -85,6 +87,23 @@ export interface ConfiguracionCobroTerminalDto {
   encendida: boolean;
   motivos: string[];
 }
+
+/**
+ * `[CB.136.1]` **El calendario del banco** (`[CB.102.3]`): los días inhábiles declarados y hasta cuándo. Fuera de
+ * `desde`–`hasta` la regla no se aplica y el día sólo se prueba con el banco y el POS, sin aviso: por eso se publica.
+ * `desde`/`hasta` en `null` = nadie lo declaró (no es «sin feriados»).
+ */
+export interface CalendarioCobroTerminalDto {
+  desde: string | null;
+  hasta: string | null;
+  /** `YYYY-MM-DD` de lunes a viernes en que el banco no abona. */
+  inhabiles: string[];
+  /** Las sucursales con la regla de calendario encendida. */
+  sucursales: string[];
+}
+
+/** `[CB.136.1]` Con qué se probó el día de venta de un cobro escrito. */
+export type PruebaDelDiaDto = 'calendario' | 'combinacion';
 
 /** `[CB.103.3]` Con qué se vio que la tienda volvió a cobrar un depósito: las mismas tres reglas del candado, al revés. */
 export type ReglaCobroDobleDto = 'mismo_importe' | 'sumado' | 'rotulo_en_el_corte';
@@ -180,6 +199,8 @@ export interface CobrosTerminalKeplerDto {
   medido: boolean;
   motivo: string | null;
   configuracion: ConfiguracionCobroTerminalDto[];
+  /** `[CB.136.1]` El calendario del banco con que se prueba el día de venta, y dónde se usa. */
+  calendario?: CalendarioCobroTerminalDto;
   resumen: {
     /** Depósitos de terminal en la descarga del rango. */
     depositos: number;

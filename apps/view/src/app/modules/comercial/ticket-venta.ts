@@ -157,6 +157,15 @@ export interface TicketVenta {
    * `null`/ausente = no hay identidad configurada: el ticket omite el renglón, no lo inventa.
    */
   emisor_nombre?: string | null;
+  /**
+   * `[PDV.CLI]` Reemplaza a «REIMPRESIÓN» en el encabezado (la caja imprime «TICKET DE PRÁCTICA»).
+   * Ausente = es una reimpresión de Kepler, como siempre.
+   */
+  marca?: string | null;
+  /** `[PDV.CLI]` Cómo se pagó, debajo del TOTAL. Kepler no lo trae en la reimpresión: ausente = no se imprime. */
+  pagos?: { forma: string; importe: number; referencia: string | null; cambio: number }[];
+  /** `[PDV.CLI]` Leyenda al pie del rollo (p. ej. «no es comprobante»). Ausente = nada. */
+  pie?: string | null;
   lineas: TicketVentaLinea[];
   cascada: TicketVentaCascada;
   cuadra: boolean;
@@ -383,7 +392,7 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): str
   // ⚠️ La hora que se imprime es la de la REIMPRESIÓN, y va rotulada como tal. La de la venta
   // no existe: Kepler no la guarda (sus 10 columnas timestamp están en 00:00:00). Por eso la
   // fecha de abajo dice «Venta»: son dos fechas distintas y el papel no puede mezclarlas.
-  L.push(centro('REIMPRESIÓN ' + ahoraMx(ahora)));
+  L.push(centro((t.marca || 'REIMPRESIÓN') + ' ' + ahoraMx(ahora)));
   // La identidad COMPLETA (`05UD1005-0006440`) va arriba y no al pie: es lo que se vuelve a
   // teclear en la pantalla para encontrar este mismo documento.
   L.push(fila((t.caja != null ? 'Caja ' + t.caja : ''), 'Venta ' + fechaCorta(t.fecha)));
@@ -428,9 +437,17 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): str
   }
   L.push(fila('TOTAL', pesos(c.total)));
 
+  // `[PDV.CLI]` Cómo se pagó: cada pago con su referencia, y el cambio aparte.
+  for (const p of t.pagos ?? []) {
+    L.push(fila(p.referencia ? `${p.forma} ref. ${p.referencia}` : p.forma, pesos(p.importe)));
+  }
+  const cambio = r2((t.pagos ?? []).reduce((a, p) => a + (p.cambio || 0), 0));
+  if (cambio > 0) L.push(fila('Cambio', pesos(cambio)));
+
   if (c.descuento_total > 0) {
     L.push(centro(`AHORRASTE ${pesos(c.descuento_total)} (${c.descuento_total_pct}%)`));
   }
+  if (t.pie) { L.push(linea()); L.push(...envolver(t.pie).map(centro)); }
 
   // ⚠️ Acá iban el sello «No es comprobante fiscal · Reimpreso …» y el aviso del backend. Los
   // dos se quitaron del PAPEL por decisión del usuario (TK.5). El aviso sigue saliendo en

@@ -166,9 +166,14 @@ export function camposBuscablesDeFactura(f: FacturaContado, corte: FacturaCorte 
   ];
 }
 
-/** Las sucursales con caja POS, en el orden canónico de pantalla (`WAREHOUSE_DISPLAY_ORDER`; CEDIS no tiene caja). */
+/**
+ * Las sucursales con caja POS, en el orden canónico de pantalla (`WAREHOUSE_DISPLAY_ORDER`; CEDIS no tiene caja), con su
+ * código de Kepler (`01`–`09`). `[CSU.47]` Antes tomaba el primer código de dos dígitos, y en Morelia Madero ése es `32`,
+ * su alias de Wincaja (`['MD-32', '32', '07']`): elegirla pedía la sucursal `32` y no la `07` (medido el 2026-12-14 en la
+ * bandeja de todas las sucursales de «Tickets sin factura»).
+ */
 export const SUCURSALES_POS: ReadonlyArray<{ codigo: string; nombre: string }> = WAREHOUSE_DISPLAY_ORDER
-  .map((g) => ({ codigo: g.codes.find((c) => /^\d{2}$/.test(c) && c !== '00') ?? '', nombre: g.name }))
+  .map((g) => ({ codigo: g.codes.find((c) => /^0[1-9]$/.test(c)) ?? '', nombre: g.name }))
   .filter((s) => s.codigo);
 
 /** Un renglón de la lista: la factura con su corte y lo que se pinta, calculado una vez. */

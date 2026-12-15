@@ -10,6 +10,7 @@ import { ButtonModule } from 'primeng/button';
 import type {
   ChecadoCajaP,
   ChecadoEscaneoResultado,
+  ChecadoEtiquetaCJ,
   ChecadoEtiquetaP,
   ChecadoPedido,
   ChecadoRenglon,
@@ -19,6 +20,26 @@ import type {
 import { PickingService } from '../../reparto/picking.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { type Etiqueta, etiquetaDeCaja, etiquetaDeCajaP, imprimirEtiquetas } from '../checado-etiquetas';
+import { type EtiquetaBulto, bultoDeCajaP, bultoDeCerrada, imprimirEtiquetasBulto } from '../etiqueta-bulto';
+import type { RolloAmarillo } from '../anden/etiqueta-ubicacion';
+import { HapticService } from '../../../core/services/haptic.service';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { tocarSenal, type Reproductor } from '../../../shared/senal-de-escaneo';
+import type { TipoDeSenal } from '../../comercial/pages/conteo-senal';
+
+/**
+ * `[GP.ST.9]` El papel de las etiquetas lo elige CADA EQUIPO, porque depende del rollo que tenga puesto su
+ * impresora: el rollo de 3 de siempre (GP.4, `checado-etiquetas.ts`) o el amarillo de las ubicaciones con la
+ * etiqueta del bulto (GP.ST.8, `etiqueta-bulto.ts`). Sin elegir, sale la de siempre: si esto llega a un equipo
+ * cuya TSC sigue con el rollo de 3, no imprime en el papel equivocado. Si el amarillo queda para todos es D-T15.
+ */
+type Papel = 'tres' | RolloAmarillo;
+const PAPELES: readonly { v: Papel; l: string }[] = [
+  { v: 'tres', l: 'Rollo de 3' },
+  { v: '55x25', l: 'Amarillo 55 × 25' },
+  { v: '60x29', l: 'Amarillo 60 × 29' },
+];
+const PREF_PAPEL = 'gp.checar.papel';
 
 type Fase = 'cargando' | 'listo' | 'checando' | 'terminado';
 type Origen = '' | 'TELEMARK' | 'SUCURSAL';
@@ -27,7 +48,8 @@ type Tono = 'ok' | 'warn' | 'bad';
 interface EnCola {
   code: string;
   cantidad: number;
-  comoCajas: boolean;
+  /** `[GP.ST.15]` «Va suelta»: aunque el pedido sea en cajas, la lectura va a la caja P. */
+  sueltas: boolean;
 }
 
 const PREF_ALMACEN = 'gp.checar.almacen';
@@ -61,6 +83,8 @@ const junto = (...partes: Array<string | number | null | undefined>): string =>
 const TONO: Record<ChecadoEscaneoResultado, Tono> = {
   ok: 'ok', sobra: 'warn', pide_peso: 'warn', no_es_caja: 'warn', ajeno: 'bad', desconocido: 'bad', ambiguo: 'bad',
 };
+/** `[GP.13.3]` (UI.8) Cada aviso suena y vibra distinto: la checadora mira la mercancía, no la pantalla. */
+const SENAL: Record<Tono, TipoDeSenal> = { ok: 'anotado', warn: 'pregunta', bad: 'error' };
 const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta: 1, pendiente: 2, completo: 3 };
 
 /**
@@ -68,8 +92,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
  *
  * "Tomar siguiente" da un pedido surtido que Facturación ya pasó a SURTIDO en Kepler y que quien
  * checa no surtió (P4, lo cuida el servidor). Luego se **rastrilla**: lo que viene en caja cerrada
- * (CJA/BTO/CUB) cuenta una caja; lo demás entra a la caja P abierta. Cerrar la caja P imprime su
- * etiqueta por triplicado; terminar imprime las de las cajas "1/7…". Lo que sobra no se cuenta.
+ * (CJA/BTO/CUB) cuenta una caja, y desde `[GP.ST.15]` también la pieza de un renglón PEDIDO en cajas (lo
+ * decide el servidor por la unidad del pedido); lo demás entra a la caja P abierta. Lo que sobra no se cuenta.
+ * `[GP.ST.14]` (D-T17 a): cerrar la caja P sólo la aparta; TODAS las etiquetas salen al terminar, con una sola
+ * cuenta de bultos: «1/12 … 10/12» lo cerrado y «11/12 · P1» la paquetería (cada caja P por triplicado).
  *
  * ⭐ El escáner no espera: cada lectura entra a una cola y se manda una tras otra. El campo nunca se
  * bloquea, así que dos cajas pasadas seguidas son dos escaneos, no uno.
@@ -78,7 +104,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
   selector: 'app-almacen-checar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule, FreshnessPillComponent],
   template: `
     <div class="ck">
       <header class="ck-top">
@@ -125,19 +151,53 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
               <i class="pi pi-play" aria-hidden="true"></i><span>{{ ocupado() ? 'Buscando…' : 'Tomar siguiente' }}</span>
             </button>
             @if (!almacenId() && almacenes().length > 1) { <p class="ck-muted">Elige primero tu almacén.</p> }
+            <!-- [GP.13.2] La carreta trae su pedido: escanearla lo abre, con las mismas reglas que «Tomar siguiente». -->
+            <label class="ck-l" for="ck-carreta">O escanea la carreta</label>
+            <input id="ck-carreta" class="ck-input" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   placeholder="C012" [disabled]="!almacenId() || ocupado()" [ngModel]="carreta()" (ngModelChange)="carreta.set($event)"
+                   (keydown.enter)="$event.preventDefault(); tomarCarreta()" />
             @if (ultimo(); as u) {
               <button type="button" class="ck-sec ck-soltar" [disabled]="ocupado()" (click)="reimprimirUltimo()">Reimprimir etiquetas de {{ u.code }}</button>
             }
+            <!-- [GP.ST.9] Se elige una vez por equipo (el rollo que tiene puesto su impresora): plegado. -->
+            <details class="ck-papel">
+              <summary>Papel de etiquetas: <b>{{ papelTexto() }}</b></summary>
+              <div class="ck-seg" role="radiogroup" aria-label="Papel de etiquetas">
+                @for (o of papeles; track o.v) {
+                  <button type="button" role="radio" class="ck-seg-b" [class.on]="papel() === o.v" [attr.aria-checked]="papel() === o.v" (click)="elegirPapel(o.v)">{{ o.l }}</button>
+                }
+              </div>
+              <p class="ck-muted">Elige el rollo que tiene puesto la impresora de este equipo.</p>
+            </details>
           </section>
           @if (sinTrabajo(); as s) {
             <section class="ck-card ck-vacio" role="status">
-              <h2>No hay pedidos por checar</h2>
+              <h2>{{ carretaSin() ? 'La carreta ' + carretaSin() + ' no abrió un pedido' : 'No hay pedidos por checar' }}</h2>
               <p>{{ s }}</p>
+              <!-- [GP.13.3] (UI.7) «No hay trabajo» con Kepler atrasado no es lo mismo: se dice. -->
+              @if (keplerAtrasado(); as min) {
+                <p class="ck-warn">Kepler tiene {{ min }} min sin llegar: puede haber pedidos surtidos que todavía no se ven. Vuelve a intentar en un momento.</p>
+              } @else if (keplerSinMedir()) {
+                <p class="ck-muted">No se pudo medir qué tan al día está Kepler.</p>
+              }
+              @if (keplerAl(); as k) { <app-freshness-pill measures="data" [since]="k" label="Kepler" [staleAfterSec]="900" /> }
             </section>
           }
         }
 
         @case ('checando') {
+          <!-- [GP.CK.1] Al terminar entra solo el siguiente: lo que se acaba de terminar se dice aquí, con su reimpresión. -->
+          @if (anterior(); as a) {
+            <section class="ck-prev" role="status">
+              <p><b>{{ a.order_code }} checado</b> · {{ a.diferencias.length ? 'salió con ' + plural(a.diferencias.length, 'diferencia', 'diferencias') : 'todo cuadró' }}@if (bultosDe(a)) { · se mandaron a imprimir sus {{ bultosDe(a) }} etiquetas}</p>
+              @if (a.diferencias.length) {
+                <ul class="ck-dif">
+                  @for (d of a.diferencias; track $index) { <li>{{ d.producto ?? d.sku }}: pedido {{ d.pedido_texto }}, checado {{ d.checado_texto }}</li> }
+                </ul>
+              }
+              @if (bultosDe(a)) { <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(a) }}</button> }
+            </section>
+          }
           @if (pedido(); as p) {
             <section class="ck-head">
               <div><span class="ck-code">{{ p.order_code }}</span><span class="ck-dest">{{ p.destino || '—' }}</span></div>
@@ -161,20 +221,30 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                   <button type="submit" class="ck-btn" [disabled]="!codigo().trim()">Agregar</button>
                   <button type="button" class="ck-sec" [attr.aria-pressed]="teclado()" (click)="alternarTeclado()">{{ teclado() ? 'Ocultar teclado' : 'Teclado' }}</button>
                 </div>
-                <div class="ck-row ck-cant">
-                  <span class="ck-l">Cantidad</span>
-                  <!-- Ningún control de aquí se queda con el foco: el escáner teclea donde esté el foco, y en un
-                       botón la lectura se perdía y su Enter volvía a tocar el botón (prueba visual, 2026-10-10). -->
-                  <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(-1)" [disabled]="cantidad() <= 1" aria-label="Una menos">−</button>
-                  <span class="ck-n" aria-live="polite">{{ cantidad() }}</span>
-                  <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(1)" [disabled]="cantidad() >= 999" aria-label="Una más">+</button>
-                  <!-- +5 / +10 y no un campo escribible: con el teclado abierto se tapaba media pantalla y una
-                       lectura del escáner caía DENTRO de la cantidad ("20725226003894"; prueba visual 2026-10-10). -->
-                  <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(5)" [disabled]="cantidad() >= 999" aria-label="Cinco más">+5</button>
-                  <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(10)" [disabled]="cantidad() >= 999" aria-label="Diez más">+10</button>
-                  <label class="ck-check"><input type="checkbox" [ngModel]="comoCajas()" (ngModelChange)="comoCajas.set($event); enfocar()" name="cajas" /> Son cajas cerradas</label>
-                </div>
-                <p class="ck-hint">¿Varias iguales sin etiqueta? Pon cuántas (y marca "Son cajas cerradas" si lo son) ANTES de escanear la pieza.</p>
+                <!-- Formato (2026-12-14): la instrucción de dos renglones pasó a ser el título del grupo; − 1 + es un
+                     solo control; y cuando la próxima lectura va a contar más de una, el grupo se marca y lo dice. -->
+                <!-- [GP.ST.15] Ya no se marca «Son cajas cerradas»: si el renglón se pidió en cajas, la pieza cuenta
+                     caja (lo decide el servidor). Queda la excepción: «Va suelta». -->
+                <fieldset class="ck-varias" [class.ck-armada]="cantidad() > 1 || sueltas()">
+                  <legend class="ck-l"><b>¿Varias iguales?</b> Elige cuántas antes de escanear. Si el pedido es en cajas, cuentan cajas</legend>
+                  <div class="ck-row">
+                    <!-- Ningún control de aquí se queda con el foco: el escáner teclea donde esté el foco, y en un
+                         botón la lectura se perdía y su Enter volvía a tocar el botón (prueba visual, 2026-10-10). -->
+                    <div class="ck-stepper" role="group" aria-label="Cantidad">
+                      <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(-1)" [disabled]="cantidad() <= 1" aria-label="Una menos">−</button>
+                      <span class="ck-n" aria-live="polite">{{ cantidad() }}</span>
+                      <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(1)" [disabled]="cantidad() >= 999" aria-label="Una más">+</button>
+                    </div>
+                    <!-- +5 / +10 y no un campo escribible: con el teclado abierto se tapaba media pantalla y una
+                         lectura del escáner caía DENTRO de la cantidad ("20725226003894"; prueba visual 2026-10-10). -->
+                    <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(5)" [disabled]="cantidad() >= 999" aria-label="Cinco más">+5</button>
+                    <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(10)" [disabled]="cantidad() >= 999" aria-label="Diez más">+10</button>
+                    <label class="ck-check" [class.ck-check-on]="sueltas()"><input type="checkbox" [ngModel]="sueltas()" (ngModelChange)="sueltas.set($event); enfocar()" name="sueltas" /> Va suelta</label>
+                  </div>
+                  @if (cantidad() > 1 || sueltas()) {
+                    <p class="ck-armado">La próxima lectura cuenta <b>{{ cantidad() }} {{ cantidad() === 1 ? 'igual' : 'iguales' }}</b>{{ sueltas() ? ', sueltas a la caja P' : '' }}.</p>
+                  }
+                </fieldset>
               }
             </form>
 
@@ -200,7 +270,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             @if (todoListo() && !confirmando()) {
               <section class="ck-listo" role="status">
                 <p><b>Todo listo.</b> {{ cajaAbierta() ? 'Al terminar, la caja P' + cajaAbierta()?.numero + ' se cierra y se imprimen sus etiquetas.' : 'Ya puedes terminar.' }}</p>
-                <button type="button" class="ck-btn ck-grande" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="abrirTerminar()">Terminar checado</button>
+                <!-- [GP.CK.1] Con todo cuadrado no hay nada que confirmar: un toque termina. El lugar de espera vive aquí. -->
+                <label class="ck-l" for="ck-espera-ok">Dónde queda esperando la unidad (opcional)</label>
+                <input id="ck-espera-ok" class="ck-input" [ngModel]="espera()" (ngModelChange)="espera.set($event)" maxlength="40" placeholder="Ej. A2" />
+                <button type="button" class="ck-btn ck-grande" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="alTerminar()">Terminar checado</button>
               </section>
             }
 
@@ -210,7 +283,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                 @if (articulos(c) >= cajaPLlena) {
                   <p class="ck-llena">Lleva {{ articulos(c) }} artículos. Si ya no caben, ciérrala aquí: lo que sigas escaneando abre la P{{ c.numero + 1 }}.</p>
                 }
-                <button type="button" class="ck-btn" [disabled]="ocupado() || !c.contenido.length" (click)="cerrarCaja()">Cerrar caja P{{ c.numero }} e imprimir sus 3 etiquetas</button>
+                <button type="button" class="ck-btn" [disabled]="ocupado() || !c.contenido.length" (click)="cerrarCaja()">Cerrar caja P{{ c.numero }}</button>
               </section>
             } @else {
               <p class="ck-hint">La paquetería que escanees abre la caja P{{ siguienteP() }}.</p>
@@ -231,24 +304,24 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
 
             @if (cajasCerradas().length) {
               <details class="ck-cerradas">
-                <summary>{{ plural(cajasCerradas().length, 'caja P cerrada', 'cajas P cerradas') }}</summary>
+                <summary>{{ plural(cajasCerradas().length, 'caja P cerrada', 'cajas P cerradas') }} · sus etiquetas salen al terminar</summary>
                 @for (c of cajasCerradas(); track c.id) {
                   <div class="ck-cerrada">
                     <p><b>P{{ c.numero }}</b>: {{ contenidoTexto(c) }}</p>
-                    <button type="button" class="ck-sec" (click)="reimprimirCaja(c)">Reimprimir P{{ c.numero }}</button>
                   </div>
                 }
               </details>
             }
 
             @if (!confirmando()) {
-              <button type="button" class="ck-go ck-fin" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="abrirTerminar()"><span>Terminar checado</span></button>
+              <button type="button" class="ck-go ck-fin" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="alTerminar()"><span>Terminar checado</span></button>
               <button type="button" class="ck-sec ck-soltar" [disabled]="ocupado()" (click)="abrirSoltar()">Soltar este pedido</button>
               @if (soltando()) {
                 <section #confirmSoltar class="ck-confirm" role="group" aria-label="Soltar el pedido">
                   <p>¿Soltar {{ p.order_code }}? Vuelve a la fila y otro lo checa desde cero.</p>
                   <div class="ck-row ck-acciones">
-                    <button type="button" class="ck-btn ck-grande" [disabled]="ocupado()" (click)="soltar()">Sí, soltarlo</button>
+                    <button type="button" class="ck-btn ck-grande" [disabled]="ocupado()" (click)="soltar(true)">Soltar y tomar otro</button>
+                    <button type="button" class="ck-sec ck-grande" [disabled]="ocupado()" (click)="soltar()">Sí, soltarlo</button>
                     <button type="button" class="ck-sec ck-grande" (click)="soltando.set(false); enfocar()">Volver</button>
                   </div>
                 </section>
@@ -278,8 +351,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
           @if (fin(); as f) {
             <section class="ck-card">
               <h2>{{ f.order_code }} checado</h2>
-              <p class="ck-muted">{{ f.destino || '—' }} · {{ plural(f.cajas_p, 'caja P', 'cajas P') }} · {{ cerradasTexto(f.etiquetas_cj) }}</p>
-              @if (f.etiqueta_p; as ep) { <p class="ck-muted">La caja P{{ ep.numero }} se cerró al terminar: se mandaron a imprimir sus 3 etiquetas.</p> }
+              <p class="ck-muted">{{ f.destino || '—' }} · {{ cargaTexto(f) }}</p>
               @if (f.diferencias.length) {
                 <p class="ck-warn">Sale con {{ plural(f.diferencias.length, 'diferencia', 'diferencias') }}:</p>
                 <ul class="ck-dif">
@@ -288,14 +360,15 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
               } @else {
                 <p class="ck-ok">Todo cuadró.</p>
               }
-              @if (f.etiquetas_cj.length) {
-                <p class="ck-muted">Se mandaron a imprimir sus {{ f.etiquetas_cj.length }} etiquetas (1/{{ f.etiquetas_cj.length }}…).</p>
+              @if (bultosDe(f)) {
+                <p class="ck-muted">Se mandaron a imprimir sus etiquetas, 1/{{ bultosDe(f) }} a {{ bultosDe(f) }}/{{ bultosDe(f) }}@if (cajasPDe(f).length) { (cada caja P por triplicado)}.</p>
+                <div class="ck-row">
+                  <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(f) }}</button>
+                </div>
               }
-              <div class="ck-row">
-                @if (f.etiquetas_cj.length) { <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ f.etiquetas_cj.length }}</button> }
-                @if (f.etiqueta_p; as ep) { <button type="button" class="ck-sec" (click)="imprimirP(ep)">Reimprimir P{{ ep.numero }}</button> }
-              </div>
-              <button type="button" class="ck-go" [disabled]="ocupado()" (click)="tomar()"><i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span></button>
+              @if (sinTrabajo(); as s) { <p class="ck-muted" role="status">{{ s }}</p> }
+              <!-- [GP.CK.1] Con el foco: el Enter de la pistola o del teclado toma el siguiente sin buscar el botón. -->
+              <button #siguienteBtn type="button" class="ck-go" [disabled]="ocupado()" (click)="tomar()"><i class="pi pi-play" aria-hidden="true"></i><span>Tomar siguiente</span></button>
             </section>
           }
         }
@@ -306,6 +379,10 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     :host { display:block; }
     .ck { max-width:40rem; margin:0 auto; padding:var(--sp-3) var(--sp-3) var(--sp-6); }
     .ck-top { display:flex; align-items:center; gap:var(--sp-3); margin-bottom:var(--sp-3); flex-wrap:wrap; }
+    .ck-prev { display:grid; gap:var(--sp-2); padding:var(--sp-3); margin-bottom:var(--sp-3); border-radius:var(--r-lg);
+      background:var(--ok-soft-bg); color:var(--ok-soft-fg); font-size:var(--fs-body); }
+    .ck-prev p { margin:0; }
+    .ck-prev .ck-sec { justify-self:start; }
     .ck-top h1 { margin:0; font-size:var(--fs-h2); font-weight:700; }
     .ck-alm { margin-left:auto; font-size:var(--fs-sm); color:var(--text-muted); }
     .ck-salir { display:inline-flex; align-items:center; gap:.4rem; min-height:var(--tap-min); color:var(--text-muted); text-decoration:none; font-size:var(--fs-body); }
@@ -325,8 +402,19 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-select:focus-visible, .ck-input:focus-visible { outline:2px solid var(--action-ring); outline-offset:1px; }
     .ck-row { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
     .ck-row .ck-input { flex:1; min-width:10rem; }
-    .ck-cant { margin-top:.4rem; }
-    .ck-cant .ck-l { margin:0; }
+    /* El grupo «varias iguales»: un recuadro tenue; se marca con el color de acción cuando la próxima lectura cuenta más de una. */
+    .ck-varias { margin:var(--sp-2) 0 0; padding:.35rem var(--sp-2) var(--sp-2); border:1px solid var(--border-color); border-radius:var(--r-lg); min-width:0; }
+    .ck-varias legend { padding:0 .3rem; margin:0; }
+    .ck-armada { border-color:var(--action); box-shadow:inset 3px 0 0 var(--action); }
+    .ck-armado { margin:.45rem 0 0; font-size:var(--fs-body); color:var(--text-main); }
+    /* − 1 + es un solo control: un borde, los botones sin el suyo. */
+    .ck-stepper { display:inline-flex; align-items:center; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
+    .ck-stepper .ck-step { border:0; background:transparent; }
+    .ck-check-on { border-color:var(--action); font-weight:700; }
+    .ck-papel { margin-top:var(--sp-3); }
+    .ck-papel summary { min-height:var(--tap-min); display:flex; align-items:center; cursor:pointer; font-size:var(--fs-sm); color:var(--text-muted); }
+    .ck-papel summary b { color:var(--text-main); margin-left:.3rem; }
+    .ck-papel .ck-seg { margin:.4rem 0 .25rem; }
     /* --tap-min vale 0 con mouse: el botón de un solo signo necesita su propia medida o desaparece. */
     .ck-step { display:inline-flex; align-items:center; justify-content:center; width:max(2.75rem, var(--tap-min)); height:max(2.75rem, var(--tap-min)); padding:0; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); color:var(--text-main); font-size:var(--fs-lg); line-height:1; cursor:pointer; }
     .ck-step:disabled { color:var(--text-muted); cursor:not-allowed; }
@@ -339,7 +427,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-listo p { margin:0; font-size:var(--fs-lg); }
     /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */ .ck-llena { margin:0; font-size:var(--fs-body); color:var(--warn-soft-fg); font-weight:600; }
     .ck-n { min-width:2.5rem; text-align:center; font-family:var(--font-mono); font-size:var(--fs-lg); font-weight:800; }
-    .ck-check { display:inline-flex; align-items:center; gap:.4rem; min-height:var(--tap-min); font-size:var(--fs-sm); cursor:pointer; }
+    .ck-check { display:inline-flex; align-items:center; gap:.4rem; min-height:max(2.75rem, var(--tap-min)); padding:0 .7rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); font-size:var(--fs-body); cursor:pointer; }
     .ck-check input { width:1.25rem; height:1.25rem; }
     .ck-seg { display:flex; gap:.4rem; flex-wrap:wrap; margin-bottom:var(--sp-3); }
     .ck-seg-b { min-height:var(--tap-min); padding:0 1rem; border:1px solid var(--border-color); border-radius:var(--r-pill); background:var(--card-bg); color:var(--text-main); font:inherit; cursor:pointer; }
@@ -399,11 +487,21 @@ export class AlmacenChecarComponent implements OnInit {
    */
   readonly salida = this.router.parseUrl(destinoDeSalida(urlPrevia(this.router), puedeAbrirTablero(inject(PermissionsService))));
   private readonly destroyRef = inject(DestroyRef);
+  private readonly haptic = inject(HapticService);
+  private readonly reproductor: Reproductor = { audio: null };
+  /** `[GP.13.3]` (UI.8) Suena y vibra el aviso de un escaneo. */
+  private senal(tono: Tono): void {
+    tocarSenal(SENAL[tono], this.reproductor, (h) => {
+      if (h === 'light' || h === 'medium') void this.haptic.impact(h);
+      else void this.haptic.notification(h);
+    });
+  }
   private readonly codigoInput = viewChild<ElementRef<HTMLInputElement>>('codigoInput');
   private readonly pesoInput = viewChild<ElementRef<HTMLInputElement>>('pesoInput');
   private readonly confirmTerminar = viewChild<ElementRef<HTMLElement>>('confirmTerminar');
   private readonly siTerminar = viewChild<ElementRef<HTMLButtonElement>>('siTerminar');
   private readonly confirmSoltar = viewChild<ElementRef<HTMLElement>>('confirmSoltar');
+  private readonly siguienteBtn = viewChild<ElementRef<HTMLButtonElement>>('siguienteBtn');
 
   readonly plural = plural;
   readonly junto = junto;
@@ -422,11 +520,26 @@ export class AlmacenChecarComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly aviso = signal<{ tono: Tono; texto: string } | null>(null);
   readonly sinTrabajo = signal<string | null>(null);
+  /** `[GP.13.2]` Lo que va escaneando el campo de la carreta. */
+  readonly carreta = signal('');
+  /** `[GP.13.3]` (UI.7) Hasta cuándo trae el ODS los pedidos de Kepler, cuando no hubo trabajo. `undefined` = no aplica. */
+  readonly keplerAl = signal<string | null | undefined>(undefined);
+  readonly keplerSinMedir = computed(() => this.keplerAl() === null);
+  /** Minutos sin llegar Kepler, si pasan de 15 (umbral de esta pantalla, no medido contra el feed). */
+  readonly keplerAtrasado = computed(() => {
+    const k = this.keplerAl();
+    if (!k) return null;
+    const min = Math.floor((Date.now() - Date.parse(k)) / 60000);
+    return Number.isFinite(min) && min > 15 ? min : null;
+  });
+  /** La carreta cuyo pedido no se abrió: el aviso habla de ella, no de toda la sucursal. */
+  readonly carretaSin = signal<string | null>(null);
   readonly ocupado = signal(false);
   readonly enLinea = signal(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
   readonly codigo = signal('');
   readonly cantidad = signal(1);
-  readonly comoCajas = signal(false);
+  /** `[GP.ST.15]` «Va suelta» para la próxima lectura. */
+  readonly sueltas = signal(false);
   readonly teclado = signal(false);
   readonly pidePeso = signal<{ code: string; producto: string } | null>(null);
   /** Vacío al pedirlo: con un 0 puesto, teclear 2.5 dejaba "02.5". */
@@ -439,6 +552,8 @@ export class AlmacenChecarComponent implements OnInit {
   readonly soltando = signal(false);
   readonly espera = signal('');
   readonly fin = signal<ChecadoTerminarResponse | null>(null);
+  /** `[GP.CK.1]` El pedido recién terminado cuando ya entró el siguiente: se dice arriba, con su reimpresión. */
+  readonly anterior = signal<ChecadoTerminarResponse | null>(null);
   readonly ultimo = signal<{ id: string; code: string } | null>(null);
   private readonly cola = signal<EnCola[]>([]);
   private enviando = false;
@@ -465,8 +580,15 @@ export class AlmacenChecarComponent implements OnInit {
   readonly cajasCerradas = computed(() => (this.pedido()?.cajas_p ?? []).filter((c) => c.status === 'cerrada'));
   readonly siguienteP = computed(() => (this.pedido()?.cajas_p ?? []).reduce((m, c) => Math.max(m, c.numero), 0) + 1);
 
+  readonly papeles = PAPELES;
+  readonly papel = signal<Papel>('tres');
+  readonly papelTexto = computed(() => PAPELES.find((p) => p.v === this.papel())?.l ?? '');
+
   ngOnInit(): void {
     this.origen.set(this.leer(PREF_ORIGEN) as Origen);
+    const papel = this.leer(PREF_PAPEL);
+    // Se valida contra la lista: un valor viejo o manipulado no manda una medida inventada a la TSC.
+    if (PAPELES.some((p) => p.v === papel)) this.papel.set(papel as Papel);
     try {
       const u = JSON.parse(this.leer(PREF_ULTIMO) || 'null') as { id?: string; code?: string } | null;
       if (u?.id && u.code) this.ultimo.set({ id: u.id, code: u.code });
@@ -521,31 +643,60 @@ export class AlmacenChecarComponent implements OnInit {
     this.sinTrabajo.set(null);
   }
 
+  elegirPapel(p: Papel): void {
+    this.papel.set(p);
+    this.guardar(PREF_PAPEL, p);
+  }
+
   elegirOrigen(o: Origen): void {
     this.origen.set(o);
     this.guardar(PREF_ORIGEN, o);
     this.sinTrabajo.set(null);
   }
 
-  tomar(): void {
+  /**
+   * `saltar`: el checado recién soltado («Soltar y tomar otro»); `antes`: lo que se dice si ya no hay otro.
+   * `[GP.CK.1]` `previo`: el pedido que se acaba de terminar. Si entra otro, se dice arriba; si no, queda su tarjeta.
+   */
+  /** `[GP.13.2]` El escáner manda el código de la carreta y Enter: se abre el pedido que trae. */
+  tomarCarreta(): void {
+    const c = this.carreta().trim().toUpperCase();
+    if (!c) return;
+    this.carreta.set('');
+    this.tomar(undefined, undefined, undefined, c);
+  }
+
+  tomar(saltar?: string, antes?: string, previo?: ChecadoTerminarResponse, carreta?: string): void {
     const alm = this.almacenId();
     if (!alm || this.ocupado()) return;
     this.ocupado.set(true);
     this.error.set(null);
     this.sinTrabajo.set(null);
-    this.api.checadoSiguiente(alm, this.origen() || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.carretaSin.set(null);
+    this.keplerAl.set(undefined);
+    const pedir = carreta
+      ? this.api.checadoSiguiente(alm, undefined, undefined, carreta)
+      : saltar ? this.api.checadoSiguiente(alm, this.origen() || undefined, saltar) : this.api.checadoSiguiente(alm, this.origen() || undefined);
+    pedir.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
         if (r.estado === 'asignado') {
-          this.entrar(r.pedido, r.ya_era_tuyo ? 'Retomaste el pedido que traías.' : 'Empieza a escanear.');
+          this.entrar(r.pedido, r.ya_era_tuyo ? 'Retomaste el pedido que traías.' : previo ? `Ya va el siguiente: ${r.pedido.order_code}. Empieza a escanear.` : 'Empieza a escanear.');
+          this.anterior.set(previo ?? null);
+        } else if (previo) {
+          // No hay otro: se queda la tarjeta del que se terminó, con el porqué y «Tomar siguiente» a la mano.
+          this.fase.set('terminado');
+          this.sinTrabajo.set(r.motivo);
         } else {
           this.fase.set('listo');
-          this.sinTrabajo.set(r.motivo);
+          this.carretaSin.set(r.carreta ?? null);
+          this.keplerAl.set(r.kepler_al);
+          this.sinTrabajo.set(antes ? `${antes} ${r.motivo}` : r.motivo);
         }
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
-        this.fase.set('listo');
+        this.fase.set(previo ? 'terminado' : 'listo');
         this.error.set(this.mensaje(e, 'No se pudo tomar un pedido.'));
       },
     });
@@ -568,15 +719,15 @@ export class AlmacenChecarComponent implements OnInit {
     const pp = this.pidePeso();
     if (pp) {
       if (!this.pesoValido()) return;
-      this.mandar({ code: pp.code, cantidad: 1, comoCajas: false }, Number(this.peso()));
+      this.mandar({ code: pp.code, cantidad: 1, sueltas: false }, Number(this.peso()));
       return;
     }
     const code = this.codigo().trim();
     if (!code || !this.pedido()) return;
-    this.cola.update((c) => [...c, { code, cantidad: this.cantidad(), comoCajas: this.comoCajas() }]);
+    this.cola.update((c) => [...c, { code, cantidad: this.cantidad(), sueltas: this.sueltas() }]);
     this.codigo.set('');
     this.cantidad.set(1);
-    this.comoCajas.set(false);
+    this.sueltas.set(false);
     this.siguienteDeLaCola();
     this.enfocar();
   }
@@ -615,8 +766,9 @@ export class AlmacenChecarComponent implements OnInit {
       next: (r) => {
         this.ocupado.set(false);
         this.pedido.set(r.pedido);
-        this.aviso.set({ tono: 'ok', texto: `Caja P${r.etiqueta.numero} cerrada. Pega dos etiquetas en lados distintos de la caja y la tercera en la hoja del pedido.` });
-        this.imprimirP(r.etiqueta);
+        // [GP.ST.14] (D-T17 a) Su número «n/N» depende del total del pedido: la etiqueta sale al terminar.
+        this.aviso.set({ tono: 'ok', texto: `Caja P${r.etiqueta.numero} cerrada: apártala con el pedido. Sus etiquetas salen al terminar, con las de todo el pedido.` });
+        this.enfocar();
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -626,20 +778,17 @@ export class AlmacenChecarComponent implements OnInit {
     });
   }
 
-  reimprimirCaja(c: ChecadoCajaP): void {
-    const p = this.pedido();
-    if (!p) return;
-    this.imprimirP({
-      id: c.id, numero: c.numero, order_code: p.order_code, destino: p.destino,
-      articulos: this.articulos(c), productos: new Set(c.contenido.map((x) => x.sku)).size,
-    });
-  }
-
   /**
    * La confirmación sale al final de la lista: se lleva la vista a ella y el foco al botón. Antes
    * el foco volvía al escáner (arriba) y la confirmación quedaba fuera de la pantalla. El aviso
    * del último escaneo se borra: ya no aplica y confundía ("ya no se deshace" junto a "Todo cuadra").
    */
+  /** `[GP.CK.1]` Todo cuadra: termina en un toque. Con algo pendiente o de más, pide confirmar y enseña qué. */
+  alTerminar(): void {
+    if (this.noCuadran().length) this.abrirTerminar();
+    else this.terminar();
+  }
+
   abrirTerminar(): void {
     this.confirmando.set(true);
     this.soltando.set(false);
@@ -674,12 +823,12 @@ export class AlmacenChecarComponent implements OnInit {
         this.confirmando.set(false);
         this.espera.set('');
         this.fase.set('terminado');
-        // La caja P que seguía abierta primero; luego las de cajas 1/N. Encadenadas: una sola
-        // impresión a la vez, y no se pierden con un toque a "Tomar siguiente".
-        const cajas = r.etiquetas_cj.map((e) => etiquetaDeCaja(e, r.order_code, r.destino));
-        const imprimirCajas = () => imprimirEtiquetas(cajas);
-        if (r.etiqueta_p) this.imprimirP(r.etiqueta_p, imprimirCajas);
-        else imprimirCajas();
+        this.anterior.set(null);
+        // [GP.ST.14] Todas las etiquetas del pedido en UNA impresión: las cajas P (por triplicado) y lo cerrado.
+        this.imprimirTodo(r.etiquetas_cj, this.cajasPDe(r), r.order_code, r.destino);
+        // [GP.CK.1] Un toque: terminado, entra solo el siguiente (almacén, 2026-12-14). Si no hay, queda la tarjeta.
+        this.tomar(undefined, undefined, r);
+        if (this.fase() === 'terminado') this.mostrar(() => undefined, this.siguienteBtn);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -689,7 +838,8 @@ export class AlmacenChecarComponent implements OnInit {
     });
   }
 
-  soltar(): void {
+  /** `[GP.CK.1]` `yOtro`: suelta y toma el siguiente en el mismo toque, sin que le vuelva a tocar el mismo pedido. */
+  soltar(yOtro = false): void {
     const p = this.pedido();
     if (!p || this.ocupado()) return;
     this.ocupado.set(true);
@@ -697,10 +847,12 @@ export class AlmacenChecarComponent implements OnInit {
       next: () => {
         this.ocupado.set(false);
         this.soltando.set(false);
+        this.anterior.set(null);
         this.pedido.set(null);
         this.cola.set([]);
         this.fase.set('listo');
         this.sinTrabajo.set(`Soltaste ${p.order_code}: volvió a la fila.`);
+        if (yOtro) this.tomar(p.id, `Soltaste ${p.order_code}: volvió a la fila.`);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -717,17 +869,11 @@ export class AlmacenChecarComponent implements OnInit {
     this.api.checadoEtiquetas(u.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
-        const lista: Etiqueta[] = [];
-        for (const p of r.cajas_p) {
-          const et = etiquetaDeCajaP(p);
-          lista.push(et, et, et);
-        }
-        lista.push(...r.etiquetas_cj.map((e) => etiquetaDeCaja(e, r.order_code, r.destino)));
-        if (!lista.length) {
+        if (!r.cajas_p.length && !r.etiquetas_cj.length) {
           this.sinTrabajo.set(`${r.order_code} no tiene etiquetas que imprimir.`);
           return;
         }
-        imprimirEtiquetas(lista);
+        this.imprimirTodo(r.etiquetas_cj, r.cajas_p, r.order_code, r.destino);
       },
       error: (e: unknown) => {
         this.ocupado.set(false);
@@ -736,16 +882,64 @@ export class AlmacenChecarComponent implements OnInit {
     });
   }
 
+  /** Reimprime todas las etiquetas del pedido recién terminado. */
   imprimirCajas(): void {
-    const f = this.fin();
-    if (f) imprimirEtiquetas(f.etiquetas_cj.map((e) => etiquetaDeCaja(e, f.order_code, f.destino)));
+    const f = this.fin() ?? this.anterior();
+    if (f) this.imprimirTodo(f.etiquetas_cj, this.cajasPDe(f), f.order_code, f.destino);
   }
 
-  /** La etiqueta de la caja P por triplicado: llena la fila de 3 del rollo. */
-  imprimirP(e: ChecadoEtiquetaP, despues?: () => void): void {
-    const et: Etiqueta = etiquetaDeCajaP(e);
-    imprimirEtiquetas([et, et, et], () => {
-      this.enfocar();
+  /** `[GP.ST.14]` Cuántos bultos lleva el pedido terminado: lo cerrado más las cajas P. */
+  bultosDe(f: ChecadoTerminarResponse): number {
+    return f.etiquetas_cj.length + this.cajasPDe(f).length;
+  }
+
+  /** «12 en total: 10 cajas y 2 cajas P». No dice «bultos»: así se llama también una unidad (BTO). */
+  cargaTexto(f: ChecadoTerminarResponse): string {
+    const n = this.bultosDe(f);
+    if (!n) return 'Sin etiquetas que imprimir';
+    const partes: string[] = [];
+    if (f.etiquetas_cj.length) partes.push(cerradasTexto(f.etiquetas_cj));
+    const p = this.cajasPDe(f).length;
+    if (p) partes.push(plural(p, 'caja P', 'cajas P'));
+    return `${n} en total: ${partes.join(' y ')}`;
+  }
+
+  /** Las cajas P con su lugar «n/N». Un servidor anterior a GP.ST.14 sólo manda la que se cerró al terminar. */
+  cajasPDe(f: ChecadoTerminarResponse): ChecadoEtiquetaP[] {
+    return f.etiquetas_p ?? (f.etiqueta_p ? [f.etiqueta_p] : []);
+  }
+
+  /**
+   * `[GP.ST.14]` Todas las etiquetas del pedido, en el papel de este equipo y en una sola impresión: primero cada
+   * caja P por triplicado (dos en lados distintos de la caja y la tercera en la hoja del pedido; D-T18 decide si en
+   * el amarillo sigue siendo así), luego lo cerrado. En el rollo de 3 cada caja P llena una fila.
+   */
+  private imprimirTodo(cj: readonly ChecadoEtiquetaCJ[], cajasP: readonly ChecadoEtiquetaP[], orderCode: string, destino: string | null): void {
+    const listo = () => this.enfocar();
+    const papel = this.papel();
+    if (papel === 'tres') {
+      const lista: Etiqueta[] = [];
+      for (const p of cajasP) {
+        const et = etiquetaDeCajaP(p);
+        lista.push(et, et, et);
+      }
+      lista.push(...cj.map((e) => etiquetaDeCaja(e, orderCode, destino)));
+      if (lista.length) imprimirEtiquetas(lista, listo);
+      return;
+    }
+    const amarillas: EtiquetaBulto[] = [];
+    for (const p of cajasP) {
+      const b = bultoDeCajaP(p);
+      amarillas.push(b, b, b);
+    }
+    amarillas.push(...cj.map((e) => bultoDeCerrada(e, orderCode, destino)));
+    if (amarillas.length) this.imprimirAmarillas(amarillas, papel, listo);
+  }
+
+  /** `[GP.ST.9]` La etiqueta amarilla del bulto (GP.ST.8). El QR de la paquetería se dibuja antes: es diferido. */
+  private imprimirAmarillas(es: EtiquetaBulto[], rollo: RolloAmarillo, despues?: () => void): void {
+    imprimirEtiquetasBulto(es, rollo, despues).catch(() => {
+      this.aviso.set({ tono: 'bad', texto: 'No se pudieron preparar las etiquetas amarillas. Cambia a «Rollo de 3» en «Papel de etiquetas» y reimprime.' });
       despues?.();
     });
   }
@@ -800,13 +994,14 @@ export class AlmacenChecarComponent implements OnInit {
     if (!p) return;
     this.enviando = true;
     this.api
-      .checadoEscanear(p.id, { code: item.code, cantidad: item.cantidad, como_cajas: item.comoCajas || undefined, peso_kg: pesoKg })
+      .checadoEscanear(p.id, { code: item.code, cantidad: item.cantidad, sueltas: item.sueltas || undefined, peso_kg: pesoKg })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.enviando = false;
           this.pedido.set(r.pedido);
           this.aviso.set({ tono: TONO[r.resultado], texto: r.mensaje });
+          this.senal(TONO[r.resultado]);
           this.lecturas.update((n) => n + 1);
           if (pesoKg === undefined) this.cola.update((c) => c.slice(1));
           if (r.resultado === 'pide_peso') {
@@ -823,6 +1018,7 @@ export class AlmacenChecarComponent implements OnInit {
           this.enviando = false;
           if (pesoKg === undefined) this.cola.update((c) => c.slice(1));
           this.aviso.set({ tono: 'bad', texto: `${item.code}: ${this.mensaje(e, 'no se registró. Vuelve a escanearlo.')}` });
+          this.senal('bad');
           this.siguienteDeLaCola();
           this.enfocar();
         },

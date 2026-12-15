@@ -83,9 +83,10 @@ describe('[CSU.42] la pestaña Tickets sin factura', () => {
     expect(k[1].sub).toMatch(/saldo que Kepler sigue mostrando/);
   });
 
-  it('los días: primero lo que se convierte, del más viejo al más nuevo', () => {
+  // [CSU.47] Del más nuevo al más viejo (antes, del más viejo al más nuevo).
+  it('los días: primero lo que se convierte, del más nuevo al más viejo', () => {
     const { c, el } = montar({ FINANCE_CORTES_VER: true });
-    expect(c.diasVisibles().map((r) => r.fecha)).toEqual(['2026-03-13', '2026-04-26', '2026-08-15']);
+    expect(c.diasVisibles().map((r) => r.fecha)).toEqual(['2026-04-26', '2026-03-13', '2026-08-15']);
     expect(el.textContent).toMatch(/La Suite todavía no escribe en Kepler de 8 Esquinas/);
   });
 

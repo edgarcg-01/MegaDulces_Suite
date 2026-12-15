@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { computed, provideZonelessChangeDetection } from '@angular/core';
 import { Observable, of, throwError } from 'rxjs';
-import type { BandejaAutorizacion, DecisionVigente, PedidoPorAutorizar, ResultadoAutorizacion, ResultadoDecisionPedido } from '@megadulces/contracts';
+import type { BandejaAutorizacion, DecisionVigente, PedidoPasoSolo, PedidoPorAutorizar, PedidosPasaronSolos, ResultadoAutorizacion, ResultadoDecisionPedido } from '@megadulces/contracts';
 import { FinanzasPorAutorizarComponent, datoDe, etiquetaDe, fraseDe, hechosDe } from './finanzas-por-autorizar.component';
 import { AutorizacionPedidosService } from '../autorizacion-pedidos.service';
 import { CarteraService } from '../cartera.service';
@@ -40,6 +40,10 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
   let enviado: Array<{ sucursal: string; serie: number; folio: string; accion: string; motivo: string }>;
   /** `[GP.A.5c]` A quién se le pidió el auxiliar: sirve para probar que NO se pide al abrir el panel. */
   let detallePedido: Array<[string, string]>;
+  /** `[GP.A.3.f]` Lo que devuelve el historial de lo que pasó solo. Vacío salvo en sus pruebas. */
+  let historialSolos: PedidosPasaronSolos = { dias: 30, pedidos: [], topado: false };
+  let historialFalla = false;
+  afterEach(() => { historialSolos = { dias: 30, pedidos: [], topado: false }; historialFalla = false; });
   /** Dos facturas: una vencida vieja y una al corriente, para probar el orden. */
   const DETALLE = {
     hoy: '2026-11-23', saldo: 20_000, vencido: 12_000, saldo_a_favor: 0,
@@ -63,6 +67,8 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
       // reventaba y las 35 pruebas que montan el componente fallaban desde que se agregó la banda.
       automaticos: () => of([]),
       acusarAutomaticos: () => of({ vistos: 0 }),
+      // `[GP.A.3.f]` El historial de lo que pasó solo: también se pide al arrancar. Vacío aquí; sus casos van aparte.
+      historialAutomaticos: () => (historialFalla ? throwError(() => new Error('caído')) : of(historialSolos)),
       decidir: (p: PedidoPorAutorizar, accion: string, motivo: string) => {
         enviado.push({ sucursal: p.sucursal, serie: p.serie, folio: p.folio, accion, motivo });
         return of(opts.resultado ?? { id: 'x', accion, estado: 'escrito', mensaje: 'Autorizado en Kepler.', reintentable: false } as ResultadoDecisionPedido);
@@ -158,6 +164,69 @@ describe('FinanzasPorAutorizarComponent — [GP.A.4]', () => {
   it('sin pedidos de contado, la tarjeta no aparece: un cero no es trabajo', () => {
     const f = crear(bandeja([ped('1', 'A', [])]));
     expect(f.componentInstance.cifras().map((x) => x.label)).not.toContain('Pedidos de contado');
+  });
+
+  /**
+   * `[GP.A.3.f]` Lo que pasó solo y ya se vio no salía en ninguna lista (los dos del 12-dic de la 01: uno cancelado y
+   * otro facturado sin pagar). La cifra se abre a sus pedidos y cada uno dice cómo terminó.
+   */
+  const solo = (o: Partial<PedidoPasoSolo>): PedidoPasoSolo => ({
+    id: 'a', sucursal: '01', serie: 1, folio: '0005101', cliente: 'C1139', cliente_nombre: 'JOSE', importe_con_iva: 5001,
+    cuando: '2026-12-12T18:55:00Z', limite: 10_000, comprometido: 0, estado: 'escrito', avisado_at: null,
+    visto_at: '2026-12-12T19:30:00Z', visto_by: 'perla_garcia', visto_nombre: 'Perla García', kepler_estado: 'EMBARCADO',
+    cancelado: false, factura: { folio: '0002935', importe: 5001, cancelada: false, saldo: 5001 }, ...o,
+  });
+
+  it('⭐ «Pasaron solos» se abre a sus pedidos: el ya visto sigue ahí, con cómo terminó', () => {
+    historialSolos = { dias: 30, topado: false, pedidos: [
+      solo({}),
+      solo({ id: 'b', folio: '0005098', limite: 5002, cancelado: true, factura: null }),
+    ] };
+    const f = crear(bandeja([ped('1', 'A', [])]));
+    const c = f.componentInstance;
+    expect(el(f).textContent).toContain('Pasaron solos (2)');
+    // No es una cifra de la tira: la tira es lo que espera decisión.
+    expect(c.cifras().some((x) => x.drill === 'solos')).toBe(false);
+    c.verLista('solos');
+    f.detectChanges();
+    const t = el(f).textContent ?? '';
+    expect(t).toContain('Facturado (0002935), con saldo');
+    expect(t).toContain('Debe $5,001.00 con impuestos');
+    expect(t).toContain('Cancelado en Kepler');
+    expect(t).toContain('Perla García');
+    expect(t).not.toContain('perla_garcia');
+    // La lista de decidir no se pinta encima: es otra vista.
+    expect(c.lista()).toEqual([]);
+    expect(t).not.toContain('Por qué no pasó solo');
+    expect(t).toContain('Volver a pendientes');
+  });
+
+  it('sin pedidos que pasaran solos, el botón dice cero y abre la lista vacía con su porqué', () => {
+    const f = crear(bandeja([ped('1', 'A', [])]));
+    expect(el(f).textContent).toContain('Pasaron solos (0)');
+    f.componentInstance.verLista('solos');
+    f.detectChanges();
+    expect(el(f).textContent).toContain('Ningún pedido pasó solo en los últimos 30 días.');
+  });
+
+  it('⛔ si el historial no carga, el botón lo dice y la vista ofrece reintentar; nunca pinta un cero', () => {
+    historialFalla = true;
+    const f = crear(bandeja([ped('1', 'A', [])]));
+    const t0 = el(f).textContent ?? '';
+    expect(t0).toContain('Pasaron solos: sin dato');
+    expect(t0).not.toContain('Pasaron solos (0)');
+    f.componentInstance.verLista('solos');
+    f.detectChanges();
+    const t = el(f).textContent ?? '';
+    expect(t).toContain('No se pudo cargar.');
+    expect(t).toContain('Reintentar');
+    expect(t).not.toContain('Ningún pedido pasó solo');
+  });
+
+  it('con el historial topado, el botón dice «más de»', () => {
+    historialSolos = { dias: 30, topado: true, pedidos: [solo({})] };
+    const f = crear(bandeja([ped('1', 'A', [])]));
+    expect(el(f).textContent).toContain('Pasaron solos (más de 1)');
   });
 
   /**

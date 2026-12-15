@@ -271,6 +271,21 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(texto()).toContain('Elige tu almacén para ver los pedidos que te tocan');
   });
 
+  // Con UN solo almacén no hay selector: pedir «Elige tu almacén» dejaba al surtidor sin salida (simulador, 2026-12-13).
+  it.each([
+    ['sin almacén en la ficha', {}],
+    ['con un almacén en la ficha que no es el que le toca', { warehouse_code: '02' }],
+  ])('⭐ con un solo almacén y %s, toma ése y muestra sus pedidos (no «Elige tu almacén» sin con qué elegir)', async (_c, u) => {
+    user = u;
+    api.almacenesSurtido = vi.fn(() => of([ALMACENES[0]]));
+    await montar();
+    expect(c.almacenId()).toBe('w-ph');
+    expect(el().querySelector('#sr-alm')).toBeNull();
+    expect(texto()).not.toContain('Elige tu almacén');
+    expect(api.listaSurtidor).toHaveBeenCalled();
+    expect(texto()).toContain('Padre Hidalgo');
+  });
+
   // [GP.RF.27] Decisión de Edgar (2026-11-17): lo de Telemarketing a medias se AVISA, no se retoma solo.
   // Antes abrir la pantalla escribía (`waves/next`, hasta 21 s) y la lista de preventa esperaba detrás.
   it('⭐ si ya traía una ola, NO la retoma sola: avisa, y «Continuar» la retoma con tomarSiguiente (que la arranca)', async () => {
@@ -1668,6 +1683,19 @@ describe('AlmacenSurtirComponent · la pantalla del surtidor (GP.3b)', () => {
     expect(c.editando()).toBe('l2');
     expect(c.borrador()).toBeNull();
     expect(api.pick).not.toHaveBeenCalled();
+  });
+
+  it('[GP.ST.2] ⭐ escanear la presentación pedida en Telemarketing NO marca Completo: abre la cantidad vacía', async () => {
+    await surtiendo([L({ presentaciones: [{ unit: 'BTO', codigos: ['7500000000777'] }] })]);
+    c.busqueda.set('7500000000777');
+    fix.detectChanges();
+    c.enterBuscar();
+    fix.detectChanges();
+    expect(api.pick).not.toHaveBeenCalled();
+    expect(c.ola()!.lines[0].status).toBe('pendiente');
+    expect(c.editando()).toBe('l1');
+    expect(texto()).toContain('¿Cuánto surtiste? (BTO)');
+    expect(c.busqueda()).toBe('');
   });
 
   it('[GP.ST.2] ⭐ escanear la presentación pedida en Telemarketing NO marca Completo: abre la cantidad vacía', async () => {

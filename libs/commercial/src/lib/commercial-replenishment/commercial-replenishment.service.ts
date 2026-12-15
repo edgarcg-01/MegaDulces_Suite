@@ -3329,8 +3329,7 @@ export class CommercialReplenishmentService {
           JOIN analytics.erp_purchase_doc_lines l
             ON l.doctype='XA3501' AND l.sucursal=oc.sucursal AND l.folio=oc.folio
          WHERE oc.doc_date >= CURRENT_DATE - 120
-           AND NOT oc.cerrada
-           AND oc.estatus NOT IN ('F', 'C', 'R')   -- mismo criterio que el fact (RA-PRO.45)
+           AND oc.en_camino   -- [PQ.112.10] la regla única de la vista, la misma del plan nocturno
            AND l.sku = ?
          GROUP BY oc.folio, oc.sucursal, oc.doc_date, oc.dias_abierta, oc.proveedor_nombre, l.unidad
          ORDER BY oc.doc_date`,
@@ -3447,8 +3446,9 @@ export class CommercialReplenishmentService {
              AND NOT cerrada
              -- [PQ.29] Una OC CANCELADA en Kepler (c43 = 'C', monto en $0) no está abierta: no
              -- espera mercancía. Medido el 2026-10-29: 298 de las 447 que mostraba la bandeja
-             -- (67 %). El motor del pedido ya las sacaba (NOT IN ('F','C','R'), RA-PRO.45);
-             -- acá sólo C, porque F/R con vale vivo sí esperan su entrada.
+             -- (67 %). Acá sólo C, porque F/R con vale vivo sí esperan su entrada; desde [PQ.112.10]
+             -- el motor del pedido tampoco las saca (en_camino de la vista). Y cerrada ya no cuenta
+             -- una orden de entrada CANCELADA (+11 OC en esta bandeja el 2026-12-14).
              AND estatus <> 'C'
              AND dias_abierta >= :mind
              -- [RA-PRO.60] alcance: la lista viaja como texto ('01,08') para no depender de cómo
@@ -3461,8 +3461,13 @@ export class CommercialReplenishmentService {
                -- renglones sin impuestos: OC 00/0007265 decía $72,053 en la lista y $77,817.04 en
                -- Kepler (PM, 2026-10-29, captura lado a lado). Sin total en el documento, los renglones.
                v.lineas, round(COALESCE(NULLIF(oc.monto_doc, 0), v.valor)::numeric, 2) AS valor,
-               -- El ERP manda sobre la curva: si él ya la dio por cerrada/cancelada, no llega nada.
-               CASE WHEN oc.estatus IN ('F','C','R') THEN 0 ELSE round((sv.p * 100)::numeric, 1) END AS prob,
+               -- [PQ.112.10] Con un vale VIVO no hay probabilidad que dar: la mercancía se recibió en
+               -- papel y le falta la orden de entrada (la clase «Falta orden de entrada» lo dice). Antes
+               -- salía 0 %, «no llega nada», que es lo contrario. NULL = sin probabilidad: en el esperado
+               -- cuenta completa, como lo que ya llegó al andén.
+               -- Sin vale, el ERP manda sobre la curva: si él ya la dio por cerrada/cancelada, no llega nada.
+               CASE WHEN oc.estado_cadena = 'vale_vivo' THEN NULL
+                    WHEN oc.estatus IN ('F','C','R') THEN 0 ELSE round((sv.p * 100)::numeric, 1) END AS prob,
                oc.estado_cadena, oc.pendiente_en_erp,
                -- [PQ.30] De qué requisición salió (PM, 2026-10-29: «no puedo ver el folio de su
                -- requisición»). La de la Suite por su coordenada de OC (RQ.15); si la OC se hizo

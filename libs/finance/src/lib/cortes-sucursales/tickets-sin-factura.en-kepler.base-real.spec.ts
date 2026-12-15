@@ -4,7 +4,7 @@ import knexLib, { type Knex } from 'knex';
 import { TicketsSinFacturaService } from './tickets-sin-factura.service';
 
 /**
- * `[CSU.47]` C2 — **La baja en Kepler se ve en la Suite, contra un Postgres real** (anexo TF §8g; ley 6: con el rol de la
+ * `[CSU.47]` C2 — **La baja en Kepler se ve en la Suite, contra un Postgres real** (anexo TF §8j; ley 6: con el rol de la
  * app y con RLS, nunca como superusuario). Lo que se prueba es la consulta de verdad (`SQL_ESTADO_EN_KEPLER`: el `unnest`
  * con su posición, el `LATERAL` con `LIMIT 1` y la llave completa) y lo que el servicio hace con la respuesta en «Pólizas
  * escritas» y en los días. La réplica de Kepler es una `kepler_ods.kdm1` de prueba con sólo las columnas que se leen (si

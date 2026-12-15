@@ -9,6 +9,28 @@
 ---
 
 ## [Unreleased]
+### Fixed — Clientes: cada clave de Kepler con su nombre, y Cliente 360 ve lo que el cliente compra en Kepler (ALC.10.2b · ALC.10.2f · ALC.10.2g · D-f · 2026-12-14 · en código, sin soltar)
+- El nombre de un cliente por su clave (estado de cuenta, cartera, depósitos, promociones de ruta) salía de una lista que rellenaba la clave a 5 dígitos y juntaba clientes distintos: **351 claves no encontraban su nombre y 60 mostraban el de otra clave**. Ahora cada clave tiene su renglón. De paso, 49 claves que se veían sin RFC ahora lo muestran. Falta: una clave que es dos personas según la sucursal sigue mostrando un solo nombre (ALC.10.4).
+- Clientes 360 dice **«Sin dato»** donde la venta de una clave está sumada con la de otra y no se puede separar (206 claves), en vez de cargársela a una sola o mostrar $0. Esas filas quedan al final de la lista: se encuentran buscando el nombre.
+- Clientes 360: al abrir un segundo cliente, el primero mostraba las compras del segundo. Ahora se abre uno a la vez.
+- El depósito que se declara de un cliente muestra siempre el mismo nombre; antes podía cambiar entre dos consultas iguales (166 claves tienen más de un nombre según la sucursal).
+- La etapa del cliente (nuevo, activo, en riesgo, perdido) ya cuenta lo que compró en Kepler: antes no lo encontraba para ninguna ficha. **Habrá más alertas de abandono**, porque ahora se ven clientes que compraban y dejaron de comprar. No se manda ningún mensaje solo. Si la clave es dos personas según la sucursal, la venta no se le da a ninguna.
+- Internal: migración `20261208144243` (una vista, sin tabla; `sales_code` y `one_customer` al final); el cálculo de Cliente 360 la necesita aplicada. Tres candados contra Postgres con sus pruebas negativas. `rev_180d` y `products` de `GET commercial/analytics/erp-customers` pueden venir en `null`.
+
+### Changed — Compras › «En camino» y OC abiertas: una compra llegó cuando tiene orden de entrada viva (PQ.112.10 R1.a · 2026-12-14 · en código, sin soltar)
+- Una OC que Kepler pasó a «Finalizada» o «Parcial» porque se capturó su vale sigue «en camino» mientras nadie capture la orden de entrada. Antes salía en cuanto existía el vale. El 14-dic eran 24 OC.
+- Una orden de entrada cancelada ya no da la compra por llegada. El 14-dic había 11 OC «cerradas» sólo por eso, y vuelven a OC abiertas.
+- La OC que ya tiene vale no muestra probabilidad de llegar y cuenta completa en «probable que llegue»; antes contaba 0 %.
+- El estatus R de Kepler se lee «Parcial», no «Recibida», en la pantalla y en el PDF.
+- La cantidad sugerida no cambia: «en camino» sólo se muestra.
+- Internal: la migración `20261214203429` agrega `en_camino` a `analytics.erp_purchase_orders` y corrige `cerrada`. Al aplicarse compara las dos reglas sobre la misma foto y se niega si queda una diferencia sin explicar. Leen `en_camino` el plan nocturno, el diálogo «En camino», el flujo del producto y `check-pf-ui-prod.js`. Prueba nueva: `test-newdb-pq112-10-llego.js`.
+
+### Added — Compras › Revisión: varios ejecutivos por proveedor, cada uno con las sucursales que atiende (PQ.3.33 · DC69–DC70 · 2026-12-14 · en código, sin soltar)
+- Pedido de Francisco: hay proveedores con más de un ejecutivo de ventas, cada uno con sus plazas (uno para La Piedad y Zamora, otro para Morelia). La ficha del proveedor guardaba uno por papel: capturar al segundo reemplazaba al primero.
+- Ahora la ficha de Revisión admite **varios ejecutivos**; cada uno marca las sucursales que atiende, con atajo por plaza (la zona de compra de cada almacén). **Una sucursal, un ejecutivo**: si ya la atiende otro, se dice quién. La ficha dice en palabras a quién atiende cada uno («Atiende La Piedad y Zamora») y qué sucursales quedan sin ejecutivo. Cobranza, Mercadotecnia y gerente siguen uno por proveedor (el aviso de pago manda a una sola cobranza).
+- Lo que no cambia todavía (R2, PQ.3.33.1): Citas y Visitas siguen proponiendo como hoy; con dos ejecutivos no adivinan.
+- Internal: `POST /compras/proveedores/contactos/:codigo/ejecutivos` y `PUT /compras/proveedores/contactos/:codigo/ejecutivos/:id` (la llave de agendar Citas; 409 que nombra a quién tiene la sucursal); `PUT …/:codigo/:papel` se queda. Migración `20261214125210`, aditiva: la llave «uno por papel salvo el ejecutivo» **junto a** la vieja, y `finance.supplier_contact_branches` (RLS forzada, sin `DELETE` para la app). Se aplica sola al soltar y el código de hoy sigue funcionando con ella. ⚠️ **Mientras la llave vieja siga, la ficha se ve y se corrige como antes** (sin casillas ni «Agregar otro ejecutivo»): lo nuevo aparece con la segunda migración, que la quita y va en otro PR cuando este código corra en prod. Sin permisos nuevos.
+
 ### Added — Ruta › Llevar pedidos: quien reparte para varias sucursales elige a cuál da servicio (MCP.40.4.7 · 2026-12-13 · en prod con #760)
 - Quien reparte para varias sucursales (el CEDIS) elige la sucursal a la que da servicio y ve sólo los pedidos de ésa; se le propone la que eligió la vez pasada o la de su ficha. Con una sola sucursal no hay nada que elegir: la pantalla dice cuál es. El vendedor que reparte sigue viendo sólo los suyos, y «Mis guías de hoy» muestra todas sus guías.
 - La guía, lo que hay que recolectar y las partes de los pedidos agrupados nombran la sucursal en vez de su número.

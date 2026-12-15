@@ -1,9 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type { RequestConCabeceras } from '@megadulces/platform-core';
 // `import type`: con `emitDecoratorMetadata` + `isolatedModules`, un tipo en la firma de un método decorado entra así (TS1272).
-import type { DecisionPedidoBody, LimitesSinCapturar, PedidoAutorizadoSolo, ResultadoDecisionPedido } from '@megadulces/contracts';
+import type { DecisionPedidoBody, LimitesSinCapturar, PedidoAutorizadoSolo, PedidosPasaronSolos, ResultadoDecisionPedido } from '@megadulces/contracts';
 import { AutorizacionDecisionService } from './autorizacion-decision.service';
 import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automatica.service';
 import { LimitesSinCapturarService } from './limites-sin-capturar.service';
@@ -54,6 +54,14 @@ export class AutorizacionPedidosController {
   @ApiOperation({ summary: '[GP.A.3.c] Pedidos autorizados automáticamente que Crédito y cobranza todavía no acusó.' })
   automaticos(): Promise<PedidoAutorizadoSolo[]> {
     return this.aviso.sinVer();
+  }
+
+  /** `[GP.A.3.f]` Lo que pasó solo en el periodo, visto o no, con su estado de hoy en Kepler y el saldo de su factura. */
+  @Get('automaticos/historial')
+  @RequirePermissions(Permission.FINANCE_PEDIDOS_AUTORIZAR)
+  @ApiOperation({ summary: '[GP.A.3.f] Pedidos autorizados automáticamente en los últimos N días (30 por omisión, 90 a lo más), con su estado en Kepler y su factura. Sólo lee.' })
+  historialAutomaticos(@Query('dias') dias?: string): Promise<PedidosPasaronSolos> {
+    return this.aviso.historial(dias ? Number(dias) : 30);
   }
 
   /**

@@ -19,8 +19,9 @@ import {
 import { armarTicketsConNombre, clienteDto, type ClienteDelTicket, type TicketConNombreCrudo } from './tickets-con-nombre';
 import {
   CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TIPO_INTERRUPTOR_CON_NOMBRE, TOPE_POR_PASADA, avisoDeConfirmar,
-  camposDelResultado, candidatosDeLaPasada, conEstadoEnKepler, conNombrePorDia, configuracionDe, conversionDto, deMesPasado, diasConConversion,
-  disponiblesHoy, enKeplerDe, entregaDeLaFila, escritasConFolio, evaluarSeleccion, gruposDeLaPasada, llaveFila, planDeConfirmacion, puedeReencolar, simularTicket, sinLoQueYaEstaEnLaConversion,
+  camposDelResultado, candidatosDeLaPasada, conEstadoEnKepler, conNombrePorDia, conRechazosCubiertos, configuracionDe, conversionDto,
+  deMesPasado, diasConConversion, disponiblesHoy, enKeplerDe, entregaDeLaFila, escritasConFolio, evaluarSeleccion, gruposDeLaPasada,
+  llaveFila, planDeConfirmacion, puedeReencolar, simularTicket, sinLoQueYaEstaEnLaConversion,
   sucursalPorDefecto, sumaConteo, sumarAsientos, ticketsElegidos, type FilaConversion, type TicketDelDia, type TipoInterruptor,
 } from './tickets-sin-factura.pasada';
 
@@ -161,7 +162,7 @@ export class TicketsSinFacturaService {
   }
 
   /**
-   * `[CSU.47]` Lo que dice Kepler de las `UD1201` que escribió la Suite (anexo TF §8g; D1 de Edgar: se lee al mostrar y la
+   * `[CSU.47]` Lo que dice Kepler de las `UD1201` que escribió la Suite (anexo TF §8j; D1 de Edgar: se lee al mostrar y la
    * bitácora no cambia). Sólo pregunta por las `escrito` con folio: sin ninguna, no lee el ODS. La pasada no la usa.
    */
   private async estadoEnKepler(trx: Trx, filas: FilaConversion[]): Promise<FilaConversion[]> {
@@ -235,7 +236,8 @@ export class TicketsSinFacturaService {
     return {
       sucursal, nombre: branchName(sucursal), alcance, hoy, dias_de_gracia: DIAS_DE_GRACIA, configuracion,
       configuracion_con_nombre: configuracionConNombre,
-      por_clase: r.por_clase, dias: conNombrePorDia(diasConConversion(r.dias, filas), porConvertir),
+      // [CSU.47] Y de los que no se escribieron, cuántos ya cubre otra factura (no piden nada).
+      por_clase: r.por_clase, dias: conRechazosCubiertos(conNombrePorDia(diasConConversion(r.dias, filas), porConvertir), filas, tickets),
     };
   }
 

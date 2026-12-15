@@ -37,6 +37,8 @@ import type {
   RegisterLabelPrintsResult,
   SetInventoryClassBody,
   SetInventoryClassResult,
+  SetLocationEstadoBody,
+  SetLocationEstadoResult,
   MapReviewDeactivateResult,
   MapReviewFinishBody,
   MapReviewRack,
@@ -212,6 +214,14 @@ export class AlmacenUbicacionesCatalogoService {
   /** `[ICR.Z1.7]` El tipo para el inventario de racks enteros o niveles sueltos. */
   setInventoryClass(body: SetInventoryClassBody): Observable<SetInventoryClassResult> {
     return this.http.patch<SetInventoryClassResult>(`${this.base}/inventory-class`, body);
+  }
+
+  /**
+   * `[UB.VN.3]` `[UB.VN.4]` Baja, bloqueo y alta de nuevo: pasillos enteros, racks enteros o
+   * niveles sueltos, en una sola transacción. La baja exige motivo y `confirmo`.
+   */
+  setEstado(body: SetLocationEstadoBody): Observable<SetLocationEstadoResult> {
+    return this.http.patch<SetLocationEstadoResult>(`${this.base}/estado`, body);
   }
 
   assignmentsPreview(body: BulkAssignmentsBody): Observable<BulkAssignmentsPreview> {

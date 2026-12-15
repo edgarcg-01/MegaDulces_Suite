@@ -57,7 +57,7 @@ export interface ClienteDelTicketDto {
 export type EstadoConversionTicket = 'pendiente' | 'escribiendo' | 'escrito' | 'rechazado' | 'en_duda' | 'apagado';
 
 /**
- * `[CSU.47]` Lo que dice Kepler (su réplica, el ODS) de una `UD1201` que la Suite escribió (anexo TF §8g). La bitácora no
+ * `[CSU.47]` Lo que dice Kepler (su réplica, el ODS) de una `UD1201` que la Suite escribió (anexo TF §8j). La bitácora no
  * cambia: `escrito` dice lo que hizo la Suite, y esto dice si la factura sigue viva. Se busca por la llave completa de la
  * factura (sucursal, `U-D-12`, serie 1 y su folio) y se verifica que apunte a su ticket.
  *  · `viva`      está en Kepler y no está cancelada.
@@ -132,6 +132,11 @@ export interface DiaSinFacturaDto {
   en_kepler?: Partial<Record<EnKeplerUd1201, number>>;
   /** `[CSU.46]` De los que se pueden convertir, los de un cliente con nombre (ya contados en `por_clase.convertible`). */
   con_nombre?: ConteoClaseDto;
+  /**
+   * `[CSU.47]` De `conversion.rechazado`, los que ya cubre otra factura (la global del día o una hecha en Kepler): no piden
+   * nada. Ausente = 0 (una API anterior no lo manda).
+   */
+  rechazado_cubierto?: number;
 }
 
 /** `[CSU.47]` Las escritas de un día que cuentan: sin las que Kepler dio de baja ni las de liga rota. */
@@ -349,7 +354,7 @@ export interface PolizaEscritaDto {
   mes_pasado: boolean;
   /**
    * `[CSU.47]` Lo que dice Kepler de la factura. Una dada de baja se queda en la lista, marcada, para que Contabilidad la
-   * encuentre (anexo TF §8g, D3), y no cuenta en `total` ni en los conteos del mes. Ausente = no se preguntó.
+   * encuentre (anexo TF §8j, D3), y no cuenta en `total` ni en los conteos del mes. Ausente = no se preguntó.
    */
   en_kepler?: EnKeplerUd1201;
 }

@@ -2284,8 +2284,12 @@ export class AlmacenSurtirComponent implements OnInit {
         this.almacenes.set(suc);
         const guardado = this.leer(PREF_ALMACEN);
         const delUsuario = this.auth.user()?.warehouse_code;
+        // Con UN solo almacén no se pinta selector (su nombre va arriba): si la ficha no trae almacén, se toma ése.
+        // Antes decía «Elige tu almacén» sin nada con qué elegirlo (simulador de GP.ST, 2026-12-13). Igual que Checar.
         const def =
-          suc.find((w) => w.id === guardado) ?? (delUsuario ? suc.find((w) => w.code === delUsuario) : undefined);
+          suc.find((w) => w.id === guardado) ??
+          (delUsuario ? suc.find((w) => w.code === delUsuario) : undefined) ??
+          (suc.length === 1 ? suc[0] : undefined);
         this.almacenId.set(def?.id ?? '');
         // [GP.RF.27] Abrir NO escribe ni espera a Telemarketing (decisión de Edgar, 2026-11-17). Antes se
         // pedía «mis surtidos» y, si había uno a medias, se retomaba SOLO con «tomar siguiente» (una

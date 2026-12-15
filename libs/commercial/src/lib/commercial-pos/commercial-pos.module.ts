@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PosCajaController } from './pos-caja.controller';
 import { PosCajaService } from './pos-caja.service';
+import { PosClientesController, PosClientesService } from './pos-clientes.controller';
 
 /**
  * `[PDV.R0b]` — Las cajas de mostrador de la Suite y su libro de eventos (ADR-135).
@@ -9,7 +10,7 @@ import { PosCajaService } from './pos-caja.service';
  * el toggle `ENABLE_MULTITENANT`, como el resto de `libs/commercial`.
  */
 @Module({
-  controllers: [PosCajaController],
-  providers: [PosCajaService],
+  controllers: [PosCajaController, PosClientesController],
+  providers: [PosCajaService, PosClientesService],
 })
 export class CommercialPosModule {}

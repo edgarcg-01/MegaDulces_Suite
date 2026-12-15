@@ -21,6 +21,11 @@ import type { Acto } from '../caja-libro/libro-caja';
 import {
   actoRenglonQuitado, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
+import { ClientesCajaService, buscarClientes, clienteDelTicket, revisarClienteEnSucursal, type ClienteCaja } from '../caja-libro/clientes-caja';
+import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
+import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
+import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
+import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, elegirTurnoDeCaja, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, pesos, precioRenglon, r2, totalesCaja,
@@ -45,7 +50,11 @@ import {
  * terciario = códigos, impuestos y teclas.
  */
 type Estado = 'venta' | 'cobro' | 'cobrado';
-interface Pago { forma: 'Efectivo' | 'Tarjeta' | 'Transferencia'; recibido: number; aplicado: number; cambio: number }
+/** `[PDV.TPV]` La referencia es la del comprobante; `origen` dice si la tecleó la cajera o la contestó la terminal. */
+interface Pago {
+  forma: EtiquetaForma; recibido: number; aplicado: number; cambio: number;
+  referencia: string | null; origen: 'manual' | 'terminal'; terminal: DatosTerminal | null;
+}
 interface Aviso { tipo: 'error' | 'aviso' | 'ok'; texto: string }
 interface Conteo { tipo: 'apertura' | 'retiro'; i: number; vals: number[]; pin: boolean }
 interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number; motivo: number }
@@ -95,6 +104,7 @@ function horaMx(): number {
         @case ('sin_sensor') { <span class="cj-chip cj-chip-warn" role="status">La impresora no reporta la gaveta: no se sabe si está cerrada</span> }
       }
       <span class="cj-acciones">
+        <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="buscandoCliente()" (click)="abrirClientes()">Cliente <kbd>F5</kbd></button>
         <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="verificando()" (click)="abrirVerificador()">Verificar precio <kbd>F6</kbd></button>
         @if (puedeArqueo) { <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="!!arq()" (click)="irArqueo()">Mi arqueo <kbd>F7</kbd></button> }
         @if (turno()) { <button type="button" class="cj-hb" tabindex="-1" (click)="retiro()">Retiro <kbd>F8</kbd></button> }
@@ -132,7 +142,18 @@ function horaMx(): number {
                    [type]="ocultar() ? 'password' : 'text'" [placeholder]="placeholder()"
                    [value]="texto()" (input)="alTeclear($any($event.target).value)" (blur)="reenfocar()" />
           </label>
-          @if (resultados().length || buscandoTexto()) {
+          @if (buscandoCliente() && texto().trim()) {
+            <ul class="cj-res" role="listbox" aria-label="Clientes registrados">
+              @for (c of clientesHit(); track c.clave; let i = $index) {
+                <li role="option" [attr.aria-selected]="i === hitCliente()" class="cj-res-i" [class.cj-on]="i === hitCliente()" (mousedown)="elegirCliente(i, $event)">
+                  <span><b>{{ c.nombre }}</b>@if (c.nombre_comercial) { <span class="cj-sub"> · {{ c.nombre_comercial }}</span> }</span>
+                  <span class="cj-sub mono">{{ c.rfc }} · {{ c.clave }}</span>
+                </li>
+              } @empty { <li class="cj-res-i cj-sub">Ningún cliente registrado con «{{ texto().trim() }}».</li> }
+              @if (clientesTotal() > clientesHit().length) { <li class="cj-res-i cj-sub">{{ clientesHit().length }} de {{ clientesTotal() }}: escribe más para acotar.</li> }
+            </ul>
+          }
+          @if (!buscandoCliente() && (resultados().length || buscandoTexto())) {
             <ul class="cj-res" role="listbox" aria-label="Resultados de la búsqueda">
               @for (h of resultados(); track h.codigo; let i = $index) {
                 <li role="option" [attr.aria-selected]="i === hit()" class="cj-res-i" [class.cj-on]="i === hit()" (mousedown)="elegir(i, $event)">
@@ -149,7 +170,7 @@ function horaMx(): number {
         @if (aviso(); as a) { <div [class]="'cj-aviso ' + claseAviso(a.tipo)" role="status">{{ a.texto }}</div> }
 
         <div class="cj-ticket">
-          <div class="cj-cap"><b>Ticket {{ folio() }}</b><span>Público en general</span><span class="cj-der">{{ tot().renglones }} renglones</span></div>
+          <div class="cj-cap"><b>Ticket {{ folio() }}</b>@if (cliente(); as c) { <span><b>{{ c.nombre }}</b> · <span class="mono">{{ c.rfc }} · {{ c.clave }}</span></span> } @else { <span>Público en general</span> }<span class="cj-der">{{ tot().renglones }} renglones</span></div>
           <p-table [value]="lineas()" tableStyleClass="surf-table surf-table--plain surf-table--sticky" [scrollable]="true" scrollHeight="flex">
             <ng-template #header>
               <tr><th>Producto</th><th>Present.</th><th class="comm-num">Cantidad</th><th class="comm-num">Precio</th><th class="comm-num">Importe</th></tr>
@@ -220,14 +241,16 @@ function horaMx(): number {
           <div class="cj-box cj-box-act">
             <span class="cj-lbl">{{ c.tipo === 'apertura' ? 'Abrir turno · cuenta el fondo que recibes' : 'Retiro de efectivo · conteo ciego' }}</span>
             <div class="cj-sub">{{ c.tipo === 'apertura' ? 'Cuenta por pieza; la caja suma. Sin turno abierto no se vende.' : 'La caja no dice cuánto hay en la gaveta: lo cuentas tú y lo cuenta quien lo recibe.' }}</div>
-            @for (d of denominaciones(c.tipo); track d[1]; let i = $index) {
+            <div class="cj-dens">
+            @for (d of denomsMx; track d.key; let i = $index) {
               <div class="cj-fila cj-den" [class.cj-den-on]="i === c.i && !c.pin">
-                <span>{{ d[1] }}</span>
-                <span class="num">{{ c.vals[i] === undefined ? '—' : (d[0] ? c.vals[i] + ' = ' + dinero(c.vals[i] * d[0]) : dinero(c.vals[i])) }}</span>
+                <span>{{ d.label }} <span class="cj-sub">{{ d.familia }}</span></span>
+                <span class="num">{{ c.vals[i] === undefined ? '—' : c.vals[i] + ' = ' + dinero(c.vals[i] * d.valor) }}</span>
               </div>
             }
+            </div>
             <div class="cj-fila"><b>{{ c.tipo === 'apertura' ? 'Fondo contado' : 'Retiras' }}</b><span class="cj-grande">{{ dinero(sumaConteo()) }}</span></div>
-            @if (c.i >= denominaciones(c.tipo).length) {
+            @if (c.i >= denomsMx.length) {
               <div class="cj-h3">{{ c.tipo === 'apertura' ? 'Enter abre el turno con este fondo.' : 'Quien recibe teclea su PIN arriba y Enter.' }}</div>
             }
           </div>
@@ -240,6 +263,17 @@ function horaMx(): number {
               <div class="cj-opt" [class.cj-opt-on]="a.motivo === i + 1"><kbd>{{ i + 1 }}</kbd>{{ m }}</div>
             }
             <div class="cj-sub">{{ a.motivo ? 'El supervisor teclea su PIN arriba y Enter. En práctica el PIN no se valida todavía.' : 'Elige el motivo con su número.' }}</div>
+          </div>
+        } @else if (buscandoCliente()) {
+          <div class="cj-box cj-box-act">
+            <span class="cj-lbl">Cliente del ticket</span>
+            @if (cliente(); as c) {
+              <div class="cj-h2">{{ c.nombre }}</div>
+              <div class="cj-sub mono">{{ c.rfc }} · clave {{ c.clave }}</div>
+            } @else { <div class="cj-h2">Público en general</div> }
+            <div class="cj-sub">Busca por nombre, RFC o clave entre los clientes dados de alta.</div>
+            @if (edadClientes(); as e) { <div class="cj-sub">{{ e }}</div> }
+            @else { <div class="cj-chip cj-chip-warn" role="status">Este equipo no tiene la lista de clientes: se baja cuando haya red.</div> }
           </div>
         } @else if (verificando()) {
           <div class="cj-box cj-box-act">
@@ -283,9 +317,16 @@ function horaMx(): number {
             <div class="cj-fila"><span>Recibido</span><span class="cj-grande">{{ recibidoVivo() === null ? '—' : dinero(recibidoVivo()!) }}</span></div>
             <div class="cj-fila"><span>Cambio</span><span class="cj-grande">{{ cambioVivo() }}</span></div>
           </div>
+          @if (refPendiente(); as r) {
+            <div class="cj-box cj-box-act">
+              <span class="cj-lbl">{{ r.forma.etiqueta }} · {{ dinero(r.importe) }}</span>
+              <div class="cj-h3">{{ r.forma.tarjeta ? 'Cobra en la terminal y teclea el número de autorización del comprobante' : 'Teclea la clave de rastreo de la transferencia' }}</div>
+              <div class="cj-sub"><kbd>Enter</kbd> aplica el pago · <kbd>Esc</kbd> no lo aplica</div>
+            </div>
+          }
           @if (pagos().length) {
             <div class="cj-box"><span class="cj-lbl">Pagos aplicados</span>
-              @for (p of pagos(); track $index) { <div class="cj-fila"><span>{{ p.forma }}{{ p.cambio ? ' · cambio ' + dinero(p.cambio) : '' }}</span><span class="num">{{ dinero(p.aplicado) }}</span></div> }
+              @for (p of pagos(); track $index) { <div class="cj-fila"><span>{{ p.forma }}{{ p.referencia ? ' · ref. ' + p.referencia : '' }}{{ p.cambio ? ' · cambio ' + dinero(p.cambio) : '' }}</span><span class="num">{{ dinero(p.aplicado) }}</span></div> }
             </div>
           }
         } @else {
@@ -295,7 +336,7 @@ function horaMx(): number {
             <div class="cj-sub">Recibido {{ dinero(recibidoTotal()) }} · total {{ dinero(tot().total) }} · {{ formasTexto() }}</div>
           </div>
           @if (cajon.estado() === 'abierta') { <div class="cj-aviso cj-error" role="status">Entrega el cambio y cierra la gaveta: con la gaveta abierta no se cobra el siguiente ticket.</div> }
-          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se imprimió ni se mandó a Kepler. Escanea el siguiente producto para empezar otro ticket.</div>
+          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. <kbd>F9</kbd> imprime el ticket de práctica. Escanea el siguiente producto para empezar otro ticket.</div>
         }
       </aside>
     </main>
@@ -305,10 +346,11 @@ function horaMx(): number {
       @if (arq(); as q) { <span>{{ q.paso === 'tipo' ? '1 retiro · 2 corte · 3 relevo' : q.paso === 'listo' ? 'Enter: volver a vender' : q.paso === 'confirmar' ? 'Enter: guardar a nombre de ' + ajeno() : 'Teclea cuántas piezas y Enter (vacío = 0)' }}</span><span><kbd>Esc</kbd> {{ q.paso === 'listo' ? 'volver' : q.paso === 'confirmar' ? 'regresar al conteo' : 'no guardar' }}</span> }
       @else if (conteo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : 'no retirar' }}</span> }
       @else if (auth()) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
+      @else if (buscandoCliente()) { <span>Escribe nombre, RFC o clave y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ponerlo en el ticket</span><span><kbd>Enter</kbd> vacío = público en general</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
-      @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
-      @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> tarjeta</span><span><kbd>F3</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
-      @else { <span>Escanea o teclea para el siguiente cliente</span> }
+      @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>F5</kbd> cliente</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
+      @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> crédito</span><span><kbd>F3</kbd> débito</span><span><kbd>F4</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
+      @else { <span>Escanea o teclea para el siguiente cliente</span><span><kbd>F9</kbd> imprimir ticket de práctica</span> }
     </footer>
   </div>
   `,
@@ -481,12 +523,12 @@ export class TiendaCajaComponent implements OnDestroy {
     return this.gaveta() >= this.maximoGaveta ? 'maximo' : this.gaveta() >= this.avisoGaveta ? 'aviso' : 'ok';
   });
   /** El PIN (de supervisor o de quien recibe un retiro) no se ve al teclearlo. */
-  readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denominaciones(c.tipo).length); });
+  readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denomsMx.length); });
+  /** Lo que la pantalla suma mientras cuentas; lo que se guarda lo vuelve a calcular el acto con el catálogo. */
   readonly sumaConteo = computed(() => {
     const c = this.conteo();
     if (!c) return 0;
-    const den = this.denominaciones(c.tipo);
-    return r2(c.vals.reduce((a, n, i) => a + (den[i][0] ? n * den[i][0] : n), 0));
+    return r2(c.vals.reduce((a, n, i) => a + n * this.denomsMx[i].valor, 0));
   });
   readonly dinero = pesos;
 
@@ -516,6 +558,10 @@ export class TiendaCajaComponent implements OnDestroy {
   private readonly ultimo = signal<{ indice: number; en: number } | null>(null);
   readonly estado = signal<Estado>('venta');
   readonly pagos = signal<Pago[]>([]);
+  /** `[PDV.TPV]` Cobro con tarjeta o transferencia esperando la referencia de su comprobante (sin terminal conectada). */
+  readonly refPendiente = signal<{ forma: FormaDePago; importe: number } | null>(null);
+  /** La terminal bancaria de esta caja; hoy ninguna (`SIN_TERMINAL`): se cobra en la terminal suelta. */
+  private readonly terminal = inject(TERMINAL_DE_PAGO);
   private numero = 1;
   readonly folio = signal(this.folioDe(1));
 
@@ -527,6 +573,19 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly hit = signal(0);
   readonly auth = signal<Autorizacion | null>(null);
   readonly verificando = signal(false);
+  // [PDV.CLI] El cliente registrado del ticket (F5). La lista sale de Alta de clientes y se guarda en el equipo.
+  readonly clientesCaja = inject(ClientesCajaService);
+  readonly buscandoCliente = signal(false);
+  readonly cliente = signal<ClienteCaja | null>(null);
+  readonly clientesHit = signal<ClienteCaja[]>([]);
+  readonly clientesTotal = signal(0);
+  readonly hitCliente = signal(0);
+  readonly edadClientes = computed(() => {
+    const g = this.clientesCaja.generado();
+    if (!g) return null;
+    const n = this.clientesCaja.lista().length;
+    return n + ' clientes · ' + (this.clientesCaja.origen() === 'equipo' ? 'copia del equipo, de ' : 'al día, ') + new Date(g).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
+  });
   /** [PDV.UI.6] Menú «Turno y equipo»: lo que se usa una vez al día, fuera de la cabecera. */
   readonly menu = signal(false);
   readonly verificado = signal<ProductoPrecio | null>(null);
@@ -547,7 +606,7 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly lineaSel = computed(() => this.lineas()[this.sel()] ?? null);
   readonly esUltimo = computed(() => this.ultimo()?.indice === this.sel());
   readonly saldo = computed(() => r2(Math.max(this.tot().total - this.pagos().reduce((a, p) => a + p.aplicado, 0), 0)));
-  readonly recibidoVivo = computed(() => (this.estado() === 'cobro' && this.texto() ? leerImporte(this.texto()) : null));
+  readonly recibidoVivo = computed(() => (this.estado() === 'cobro' && !this.refPendiente() && this.texto() ? leerImporte(this.texto()) : null));
   readonly cambioVivo = computed(() => {
     const r = this.recibidoVivo();
     if (r === null) return '—';
@@ -562,11 +621,12 @@ export class TiendaCajaComponent implements OnDestroy {
     const q = this.arq();
     if (q) return q.paso === 'tipo' ? 'Elegir' : q.paso === 'listo' ? 'Listo' : q.paso === 'confirmar' ? 'Confirmar' : 'Piezas';
     const c = this.conteo();
-    if (c) return c.i >= this.denominaciones(c.tipo).length ? (c.tipo === 'retiro' ? 'PIN' : 'Confirmar') : 'Piezas';
+    if (c) return c.i >= this.denomsMx.length ? (c.tipo === 'retiro' ? 'PIN' : 'Confirmar') : 'Piezas';
     const a = this.auth();
     if (a) return a.motivo ? 'PIN' : 'Motivo';
+    if (this.buscandoCliente()) return 'Cliente';
     if (this.verificando()) return 'Verificar';
-    if (this.estado() === 'cobro') return 'Recibido $';
+    if (this.estado() === 'cobro') return this.refPendiente() ? 'Referencia' : 'Recibido $';
     if (this.estado() === 'cobrado') return 'Siguiente';
     return /[a-zñ]/i.test(this.texto()) ? 'Buscar' : 'Escanear';
   });
@@ -574,11 +634,12 @@ export class TiendaCajaComponent implements OnDestroy {
     const q = this.arq();
     if (q) return q.paso === 'tipo' ? '1 retiro · 2 corte · 3 relevo' : q.paso === 'conteo' && q.i < this.denomsMx.length ? (this.denomsMx[q.i].familia === 'moneda' ? 'Monedas de ' : 'Billetes de ') + this.denomsMx[q.i].label + ': cuántas, y Enter' : q.paso === 'listo' ? 'Enter para volver a vender' : q.paso === 'confirmar' ? 'Enter guarda a nombre de ' + this.ajeno() + ' · Esc regresa' : 'Enter entrega el conteo';
     const c = this.conteo();
-    if (c) return c.i < this.denominaciones(c.tipo).length ? this.denominaciones(c.tipo)[c.i][1] + ': cuántas, y Enter' : c.tipo === 'retiro' ? 'PIN de quien recibe' : 'Enter abre el turno';
+    if (c) return c.i < this.denomsMx.length ? (this.denomsMx[c.i].familia === 'moneda' ? 'Monedas de ' : 'Billetes de ') + this.denomsMx[c.i].label + ': cuántas, y Enter' : c.tipo === 'retiro' ? 'PIN de quien recibe' : 'Enter abre el turno';
     const a = this.auth();
     if (a) return a.motivo ? 'PIN del supervisor' : 'Elige 1, 2, 3 o 4';
+    if (this.buscandoCliente()) return 'Nombre, RFC o clave del cliente';
     if (this.verificando()) return 'Código o nombre del producto';
-    if (this.estado() === 'cobro') return 'Importe recibido y Enter · vacío = exacto';
+    if (this.estado() === 'cobro') return this.refPendiente() ? 'Referencia del comprobante y Enter' : 'Importe recibido y Enter · vacío = exacto';
     if (this.estado() === 'cobrado') return 'Escanea el siguiente producto';
     return 'Escanea, teclea el código o escribe el nombre';
   });
@@ -628,6 +689,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (!s) return;
     this.cargando.set(true);
     this.errorCarga.set(null);
+    void this.clientesCaja.cargar();
     this.svc.asegurarSnapshot(s).subscribe({
       next: () => { this.cargando.set(false); this.cargarTurnos(); if (!this.turno()) this.abrirApertura(); this.enfocar(); },
       error: () => { this.cargando.set(false); this.errorCarga.set('No se pudo descargar el catálogo de precios de ' + warehouseName(s) + '. La búsqueda por código sigue funcionando.'); },
@@ -655,8 +717,9 @@ export class TiendaCajaComponent implements OnDestroy {
 
     if (this.arq()) return this.teclaArqueo(e, k, v);
     if (this.conteo()) return this.teclaConteo(e, k, v);
-    if (!this.auth() && (k === 'F6' || k === 'F7')) { if (k === 'F6') this.abrirVerificador(); else void this.irArqueo(); return; }
+    if (!this.auth() && (k === 'F6' || k === 'F7')) { if (this.buscandoCliente()) this.cerrarClientes(); if (k === 'F6') this.abrirVerificador(); else void this.irArqueo(); return; }
     if (this.auth()) return this.teclaAutorizacion(e, k);
+    if (this.buscandoCliente()) return this.teclaCliente(e, k, v);
     if (this.verificando()) {
       // Mismas teclas que al vender: las letras abren la lista, las flechas eligen y Enter verifica la elegida.
       const res = this.resultados();
@@ -677,7 +740,11 @@ export class TiendaCajaComponent implements OnDestroy {
     if (this.estado() === 'cobro') return this.teclaCobro(e, k, v);
     // F8 (retiro) también justo después de cobrar: es el momento natural de vaciar la gaveta.
     if (k === 'F8' && this.estado() !== 'cobro') { void this.retiro(); return; }
-    if (this.estado() === 'cobrado') { if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault(); return; }
+    if (this.estado() === 'cobrado') {
+      if (k === 'F9') { e.preventDefault(); this.imprimirTicket(); return; }
+      if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault();
+      return;
+    }
 
     switch (k) {
       case 'Enter': e.preventDefault(); void this.entrar(v); this.teclas = []; return;
@@ -697,6 +764,7 @@ export class TiendaCajaComponent implements OnDestroy {
       case '+': if (v) return; e.preventDefault(); this.sumar(); return;
       case '-': if (v) return; e.preventDefault(); this.restar(); return;
       case 'F4': this.cambiarPresentacion(); return;
+      case 'F5': this.abrirClientes(); return;
       case 'F8': void this.retiro(); return;
       case 'F9': void this.buscarTexto(v || ' ', true); return;
       case 'F10': this.pedir('quitar', this.sel()); return;
@@ -709,6 +777,12 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   alTeclear(valor: string): void {
+    if (this.buscandoCliente()) {
+      this.texto.set(valor);
+      const r = buscarClientes(this.clientesCaja.lista(), valor);
+      this.clientesHit.set(r.hits); this.clientesTotal.set(r.total); this.hitCliente.set(0);
+      return;
+    }
     if (this.estado() === 'cobrado' && valor && !this.auth() && !this.verificando()) this.siguienteCliente();
     this.texto.set(valor);
     if ((this.estado() === 'venta' || this.verificando()) && !this.auth()) {
@@ -894,7 +968,19 @@ export class TiendaCajaComponent implements OnDestroy {
   private teclaCobro(e: KeyboardEvent, k: string, v: string): void {
     // Pagado completo pero sin guardar (falló el libro): Enter vuelve a intentar cerrar el ticket.
     if (this.pagos().length && this.saldo() <= 0.004) { if (k === 'Enter') { e.preventDefault(); void this.cerrarTicket(); } return; }
-    if (k === 'Enter' || k === 'F2' || k === 'F3') {
+    // [PDV.TPV] Esperando la referencia del comprobante: Enter la aplica, Esc deja ese pago sin aplicar.
+    const ref = this.refPendiente();
+    if (ref) {
+      if (k === 'Escape') { e.preventDefault(); this.refPendiente.set(null); this.limpiar(); return; }
+      if (k !== 'Enter') return;
+      e.preventDefault();
+      const err = errorReferencia(ref.forma, v);
+      if (err) return this.avisar('error', err);
+      this.refPendiente.set(null);
+      this.pagar(ref.forma.etiqueta, ref.importe, { referencia: normalizarReferencia(v), origen: 'manual', terminal: null });
+      return;
+    }
+    if (k === 'Enter' || k === 'F2' || k === 'F3' || k === 'F4') {
       e.preventDefault();
       const rapido = this.teclas.length >= 4 && (this.teclas[this.teclas.length - 1] - this.teclas[0]) / (this.teclas.length - 1) < 35;
       this.teclas = [];
@@ -904,7 +990,10 @@ export class TiendaCajaComponent implements OnDestroy {
       }
       const imp = v ? leerImporte(v) : this.saldo();
       if (imp === null) return this.avisar('error', 'En el cobro sólo va el importe recibido.');
-      this.pagar(k === 'Enter' ? 'Efectivo' : k === 'F2' ? 'Tarjeta' : 'Transferencia', imp);
+      const forma = formaPorTecla(k)!;
+      if (!forma.pideReferencia) { this.pagar(forma.etiqueta, imp); return; }
+      if (imp > this.saldo()) return this.avisar('error', forma.etiqueta + ' no puede ser mayor que lo que falta (' + pesos(this.saldo()) + ').');
+      void this.cobrarConComprobante(forma, imp);
       return;
     }
     if (k === 'Escape') {
@@ -918,14 +1007,42 @@ export class TiendaCajaComponent implements OnDestroy {
     if (k.length === 1 && !/[\d.,$]/.test(k) && !e.ctrlKey) { e.preventDefault(); this.avisar('aviso', 'En el cobro sólo va el importe recibido.'); }
   }
 
-  private pagar(forma: Pago['forma'], recibido: number): void {
+  /**
+   * `[PDV.TPV]` Tarjeta o transferencia. Con terminal conectada, cobra ella y dice crédito o débito y la autorización;
+   * sin terminal (hoy), la cajera cobra en la terminal suelta y teclea la referencia del comprobante.
+   */
+  private async cobrarConComprobante(forma: FormaDePago, importe: number): Promise<void> {
+    if (forma.tarjeta && (await this.terminal.disponible().catch(() => false))) {
+      if (this.ocupado()) return;
+      this.ocupado.set(true);
+      this.avisar('aviso', 'Cobrando ' + pesos(importe) + ' en la terminal: que el cliente pase su tarjeta.');
+      try {
+        const r = await this.terminal.cobrar({ importe, ticketId: this.ticketId, folio: this.folio() });
+        const p = pagoDesdeTerminal(r, importe);
+        if (!p.ok) return this.avisar('error', p.motivo);
+        this.pagar(p.forma.etiqueta, importe, { referencia: p.referencia, origen: 'terminal', terminal: p.datos });
+      } catch {
+        this.avisar('error', 'La terminal no contestó. Cobra en la terminal suelta y teclea la referencia.');
+        this.refPendiente.set({ forma, importe });
+        this.limpiar();
+      } finally {
+        this.ocupado.set(false);
+      }
+      return;
+    }
+    this.refPendiente.set({ forma, importe });
+    this.limpiar();
+  }
+
+  private pagar(forma: EtiquetaForma, recibido: number, comprobante?: Pick<Pago, 'referencia' | 'origen' | 'terminal'>): void {
     const g = bloqueoPorGaveta(this.cajon.estado());
     if (g) return this.avisar('error', g);
     const saldo = this.saldo();
     if (forma === 'Efectivo') { const err = errorEfectivo(recibido, saldo); if (err) return this.avisar('error', err); }
     else if (recibido > saldo) return this.avisar('error', forma + ' no puede ser mayor que lo que falta (' + pesos(saldo) + ').');
     const aplicado = Math.min(recibido, saldo);
-    this.pagos.update((p) => [...p, { forma, recibido, aplicado, cambio: forma === 'Efectivo' ? r2(recibido - aplicado) : 0 }]);
+    const c = comprobante ?? { referencia: null, origen: 'manual' as const, terminal: null };
+    this.pagos.update((p) => [...p, { forma, recibido, aplicado, cambio: forma === 'Efectivo' ? r2(recibido - aplicado) : 0, ...c }]);
     this.limpiar();
     this.aviso.set(null);
     if (this.saldo() <= 0.004) void this.cerrarTicket();
@@ -933,11 +1050,23 @@ export class TiendaCajaComponent implements OnDestroy {
 
   /** El ticket queda «cobrado» sólo después de guardarse en el libro de la caja. */
   private async cerrarTicket(): Promise<void> {
-    if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos())))) return;
+    if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos(), this.cliente() ? clienteDelTicket(this.cliente()!) : null)))) return;
     this.estado.set('cobrado');
     this.efectivoVendido.update((v) => r2(v + this.pagos().filter((p) => p.forma === 'Efectivo').reduce((a, p) => a + p.aplicado, 0)));
     if (abreGavetaAlCobrar(this.pagos())) void this.cajon.abrir();
     this.tono(1320, 60);
+  }
+
+  /** `[PDV.CLI]` F9 al terminar de cobrar: el ticket de práctica en el rollo de 80 mm, con el cliente y cómo pagó. */
+  imprimirTicket(): void {
+    if (this.estado() !== 'cobrado') return;
+    const s = this.suc();
+    const ok = imprimirTicketVenta(ticketDeCaja({
+      folio: this.folio(), fecha: todayMx(), sucursal: s || null, sucursalNombre: s ? warehouseName(s) : null, cajero: this.yo || null,
+      cliente: this.cliente() ? clienteDelTicket(this.cliente()!) : null, lineas: this.lineas(),
+      pagos: this.pagos().map((p) => ({ forma: p.forma, recibido: p.recibido, referencia: p.referencia, cambio: p.cambio })),
+    }));
+    if (!ok) this.avisar('error', 'No se pudo preparar la impresión. Vuelve a dar F9.');
   }
 
   private siguienteCliente(): void {
@@ -946,10 +1075,47 @@ export class TiendaCajaComponent implements OnDestroy {
     this.folio.set(this.folioDe(this.numero));
     this.lineas.set([]);
     this.pagos.set([]);
+    this.cliente.set(null);
     this.sel.set(-1);
     this.ultimo.set(null);
     this.estado.set('venta');
     this.aviso.set(null);
+  }
+
+  // ── Cliente del ticket (F5) ──
+  abrirClientes(): void {
+    if (this.estado() !== 'venta') return this.avisar('aviso', 'El cliente se elige antes de cobrar.');
+    this.cerrarResultados(); this.limpiar(); this.clientesHit.set([]); this.clientesTotal.set(0); this.hitCliente.set(0);
+    this.buscandoCliente.set(true); this.enfocar();
+    if (!this.clientesCaja.generado()) void this.clientesCaja.cargar();
+  }
+
+  private cerrarClientes(): void { this.buscandoCliente.set(false); this.clientesHit.set([]); this.clientesTotal.set(0); this.limpiar(); }
+
+  elegirCliente(i: number, e?: Event): void {
+    e?.preventDefault();
+    const c = this.clientesHit()[i];
+    if (!c) return;
+    const r = revisarClienteEnSucursal(c, this.suc() ?? '');
+    if (r?.tipo === 'frena') return this.avisar('error', r.texto);
+    this.cliente.set(c);
+    this.cerrarClientes();
+    this.avisar(r ? 'aviso' : 'ok', r ? r.texto : 'Ticket a nombre de ' + c.nombre + '.');
+  }
+
+  private teclaCliente(e: KeyboardEvent, k: string, v: string): void {
+    if (k === 'Escape') { e.preventDefault(); if (v) { this.limpiar(); this.clientesHit.set([]); this.clientesTotal.set(0); } else this.cerrarClientes(); return; }
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      e.preventDefault();
+      const n = this.clientesHit().length;
+      if (n) this.hitCliente.set((this.hitCliente() + (k === 'ArrowDown' ? 1 : -1) + n) % n);
+      return;
+    }
+    if (k !== 'Enter') return;
+    e.preventDefault();
+    if (!v) { const habia = !!this.cliente(); this.cliente.set(null); this.cerrarClientes(); if (habia) this.avisar('ok', 'Ticket de público en general.'); return; }
+    if (!this.clientesHit().length) return this.avisar('error', 'Ningún cliente registrado con «' + v + '».');
+    this.elegirCliente(this.hitCliente());
   }
 
   // ── Verificador (F6) y arqueo (F7) ──
@@ -1085,6 +1251,7 @@ export class TiendaCajaComponent implements OnDestroy {
       efectivo: this.hayEfectivo(), formas: this.formasTexto(),
       verificador: this.paraClienteVerificador(),
       sucursal: this.suc() ? warehouseName(this.suc()) : '',
+      cliente: this.cliente() ? { nombre: this.cliente()!.nombre, rfc: this.cliente()!.rfc } : null,
       empujon: p?.siguiente ? 'Llevando ' + (p.siguiente.desde - l!.cantidad) + ' más de ' + l!.nombre + ', te quedan en ' + pesos(p.siguiente.precio) + ' cada uno.' : '',
       lineas: this.lineas().map((x, i) => ({ nombre: x.nombre, cantidad: x.granel ? x.cantidad.toFixed(3) + ' kg' : x.cantidad + ' ' + x.unidad.toLowerCase(), importe: importeRenglon(x), quitado: !!x.quitado, sel: i === this.sel() })),
     };
@@ -1104,11 +1271,9 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   // ── Turno: apertura, retiro y cierre ──
-  denominaciones(tipo: 'apertura' | 'retiro'): readonly (readonly [number, string])[] {
-    return tipo === 'apertura'
-      ? [[500, 'Billetes de $500'], [200, 'Billetes de $200'], [100, 'Billetes de $100'], [50, 'Billetes de $50'], [20, 'Billetes de $20'], [0, 'Monedas (importe)']]
-      : [[1000, 'Billetes de $1,000'], [500, 'Billetes de $500'], [200, 'Billetes de $200'], [100, 'Billetes de $100']];
-  }
+  // La apertura y el retiro se cuentan con el MISMO catálogo que el arqueo (`DENOMINACIONES_MXN`: billetes de $1,000 a
+  // $20 y monedas de $20 a 50¢), pieza por pieza. Antes cada uno traía su lista escrita aquí: la apertura juntaba las
+  // monedas en un solo importe y el retiro no aceptaba billetes de $50 ni de $20.
 
   private abrirApertura(): void {
     if (this.turno() || this.conteo()) return;
@@ -1166,7 +1331,6 @@ export class TiendaCajaComponent implements OnDestroy {
 
   private teclaConteo(e: KeyboardEvent, k: string, v: string): void {
     const c = this.conteo()!;
-    const den = this.denominaciones(c.tipo);
     if (k === 'Escape') {
       e.preventDefault();
       this.limpiar();
@@ -1174,11 +1338,11 @@ export class TiendaCajaComponent implements OnDestroy {
       else this.conteo.set(null);
       return;
     }
-    if (k !== 'Enter') { if (k.length === 1 && !/[\d.,]/.test(k) && !e.ctrlKey) e.preventDefault(); return; }
+    if (k !== 'Enter') { if (k.length === 1 && !/[\d]/.test(k) && !e.ctrlKey) e.preventDefault(); return; }
     e.preventDefault();
-    if (c.i < den.length) {
-      const n = v === '' ? 0 : leerImporte(v);
-      if (n === null || (den[c.i][0] && n % 1)) return this.avisar('error', den[c.i][0] ? 'Teclea cuántas piezas (número entero).' : 'Teclea el importe en monedas, por ejemplo 36.50.');
+    if (c.i < this.denomsMx.length) {
+      const n = v === '' ? 0 : Number(v);
+      if (!Number.isInteger(n) || n < 0) return this.avisar('error', 'Teclea cuántas piezas (número entero).');
       this.conteo.set({ ...c, i: c.i + 1, vals: [...c.vals, n] });
       this.limpiar();
       return;
@@ -1187,13 +1351,12 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   private async confirmarConteo(c: Conteo, v: string): Promise<void> {
-    const den = this.denominaciones(c.tipo);
     const total = this.sumaConteo();
-    const billetes = den.map(([valor], i) => ({ valor, cantidad: c.vals[i] ?? 0 })).filter((p) => p.valor > 0);
+    const piezas: Record<string, number> = {};
+    this.denomsMx.forEach((d, i) => { piezas[d.key] = c.vals[i] ?? 0; });
     if (c.tipo === 'apertura') {
       if (!(total > 0)) return this.avisar('error', 'El fondo no puede ser cero: vuelve a contar (Esc).');
-      const monedas = den.reduce((a, [valor], i) => (valor ? a : a + (c.vals[i] ?? 0)), 0);
-      if (!(await this.anotar(actoTurnoAbierto(this.yo, total, billetes, monedas)))) return;
+      if (!(await this.anotar(actoTurnoAbierto(this.yo, piezas)))) return;
       this.turno.set({ desde: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }), fondo: total, retiros: [] });
       this.conteo.set(null);
       this.limpiar();
@@ -1204,7 +1367,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (v.length < 4) return this.avisar('error', 'Quien recibe el dinero teclea su PIN (al menos 4 dígitos). En práctica no se valida.');
     const t = this.turno()!;
     const folio = 'R-' + String(t.retiros.length + 1).padStart(4, '0');
-    if (!(await this.anotar(actoRetiro(this.yo, folio, total, billetes)))) return;
+    if (!(await this.anotar(actoRetiro(this.yo, folio, piezas)))) return;
     this.turno.set({ ...t, retiros: [...t.retiros, { folio, monto: total, hora: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }) }] });
     this.conteo.set(null);
     this.limpiar();

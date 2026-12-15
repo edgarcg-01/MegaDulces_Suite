@@ -140,6 +140,29 @@ export interface FichaEnLaSuite {
   portal_usuario: string | null;
 }
 
+/**
+ * `[AUD-UI.12]` — Por qué se mira el maestro. Cada vista es un trabajo distinto, no un adorno:
+ * sin ellas, las claves que no cuadran sólo se encuentran recorriendo 128 páginas de 25.
+ *
+ * ⚠️ `no_coinciden` filtra por lo que la vista del maestro expone —**nombre o RFC**—, que no es
+ * toda la divergencia: hay claves que difieren sólo en teléfono, dirección, correo o CP. El
+ * universo completo vive en `/comercial/fichas-que-no-coinciden`, y la pantalla lo declara en vez
+ * de dejar creer que éstas son todas. Unir la divergencia completa aquí costaba **854 ms por
+ * página contra 335** (medido en prod el 2026-12-14), y la pagaba toda búsqueda.
+ */
+export type VistaDelMaestro = 'todas' | 'no_coinciden' | 'sin_ficha' | 'bajas';
+
+/** Cuántas claves hay en cada vista, sobre el universo COMPLETO y no sobre la página. */
+export interface ConteosDelMaestro {
+  todas: number;
+  /** Difieren en **nombre o RFC** entre las bases donde viven. */
+  no_coinciden: number;
+  /** Viven en Kepler y **no tienen ficha** en la Suite. */
+  sin_ficha: number;
+  /** Tienen una baja asentada en el libro de `[ALC.7.13]`. */
+  bajas: number;
+}
+
 /** El resultado de buscar en el maestro. El total y la página se declaran: nada se corta en silencio. */
 export interface BusquedaMaestro {
   items: FichaClienteMaestro[];
@@ -149,4 +172,8 @@ export interface BusquedaMaestro {
   por_pagina: number;
   /** `true` = hay más que las que se ven. La pantalla lo dice, no lo esconde. */
   hay_mas: boolean;
+  /** La vista aplicada, dicha por el servidor: la pantalla no adivina cuál contestó. */
+  vista: VistaDelMaestro;
+  /** `[AUD-UI.12]` El tamaño de cada vista, para que su rótulo diga cuánto trabajo hay detrás. */
+  conteos: ConteosDelMaestro;
 }

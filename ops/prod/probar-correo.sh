@@ -123,8 +123,12 @@ if [ "$APAGADO" = 'si' ]; then
 fi
 
 echo "== 3. El envío de verdad, a $PARA =="
-# nodemailer en un contenedor efímero: el mismo cliente que usa el API, para que lo que acá
-# pase sea lo que va a pasar en la Suite. Las credenciales entran por STDIN.
+# nodemailer en un pod de un solo uso con la imagen del `worker` que sirve hoy: es el mismo
+# cliente, de la MISMA versión, que usa la Suite, así que lo que acá pase es lo que va a pasar
+# allá. Las credenciales entran por STDIN.
+# `[OPS.DOCK.4]` (2026-12-12): antes era `docker run node:22-alpine` + `npm i nodemailer@6` en
+# cada corrida, o sea OTRA versión de nodemailer bajada de internet en el momento. Ahora no se
+# instala nada: la imagen de la app ya lo trae.
 CODIGO='
 const nm = require("nodemailer");
 let bruto = "";
@@ -157,18 +161,15 @@ process.stdin.on("end", async () => {
 });
 '
 
-if ! command -v docker >/dev/null 2>&1; then
-  echo "   NO MEDIDO: no hay docker en esta máquina para correr la prueba"
+if [ ! -f "$HOME/ops/prod/correr-pod.sh" ]; then
+  echo "   NO MEDIDO: falta ~/ops/prod/correr-pod.sh para correr la prueba"
   exit 1
 fi
 
 printf '%s' "{\"host\":\"$HOST\",\"port\":${PORT:-465},\"user\":\"$USER\",\"pass\":\"$PASS\",\"from\":\"$FROM\",\"para\":\"$PARA\"}" \
-| docker run --rm -i --network host node:22-alpine sh -c \
-    "mkdir -p /app && cd /app && npm i --silent --no-fund --no-audit nodemailer@6 || { echo '   NO MEDIDO: npm no pudo instalar nodemailer en el contenedor (ver arriba)'; exit 1; }; node -e '$CODIGO'"
-# ⛔ 2026-12-03, las dos en el mismo renglón:
-#  · `npm i` SIN `cd` corre en `/`, y ahí truena con `Tracker "idealTree" already exists`;
-#  · su salida iba a `/dev/null`, así que el script salía en rojo **sin decir por qué** — el
-#    mismo pecado que este archivo arregló hace una hora en el bloque 2. Un instrumento que
-#    calla su propia falla se lee como «el correo no sale», y manda a buscar donde no es.
+| sh "$HOME/ops/prod/correr-pod.sh" -i --red-host -w /app --entrypoint node @worker -e "$CODIGO"
+# ⛔ 2026-12-03: la versión con `npm i` salía en rojo SIN decir por qué (su salida iba a
+#    `/dev/null`). Un instrumento que calla su propia falla se lee como «el correo no sale», y
+#    manda a buscar donde no es. Por eso la salida del pod llega entera aquí.
 
 echo "== listo: si dice SALIO, revisá la bandeja de $PARA =="

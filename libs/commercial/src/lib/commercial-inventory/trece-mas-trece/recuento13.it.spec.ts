@@ -330,12 +330,18 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     // Pasa de verdad: el 2.º error de una muestra cancela lo que faltaba de ella, y alguien puede traer una en la mano.
     // Antes: «Esa tarea no está tomada por ti» al hacerla y «no está tomada por nadie» al soltarla. Lo encontró el simulador.
     const tabla = () => trx('commercial.inventory_count_recounts').where({ id: dirigido.tarea_id });
-    await tabla().update({ status: 'cancelada', cancel_reason: 'prueba: el motor la canceló' });
-    expect(await rechazo(rec('r1').hacer(folio, dirigido.tarea_id, { cantidad: 12 }))).toMatchObject({ status: 409, code: 'TAREA_CANCELADA' });
-    expect(await rechazo(rec('r1').soltar(folio, dirigido.tarea_id))).toMatchObject({ status: 409, code: 'TAREA_CANCELADA' });
-    // CONTROL: nada se escribió, y la tarea vuelve a como estaba para lo que sigue.
-    expect(await filaDe(dirigido.tarea_id)).toMatchObject({ status: 'cancelada', taken_by: U.r1, quantity: null, recounted_by: null });
-    await tabla().update({ status: 'tomada', cancel_reason: null });
+    // `[ICR.R3b]` Una tarea cancelada no vuelve a «tomada» (la base lo rechaza): la cancelación va en un savepoint que
+    // se deshace, y la tarea queda como estaba para lo que sigue.
+    await trx.raw('SAVEPOINT r3b_tarea_cancelada');
+    try {
+      await tabla().update({ status: 'cancelada', cancel_reason: 'prueba: el motor la canceló' });
+      expect(await rechazo(rec('r1').hacer(folio, dirigido.tarea_id, { cantidad: 12 }))).toMatchObject({ status: 409, code: 'TAREA_CANCELADA' });
+      expect(await rechazo(rec('r1').soltar(folio, dirigido.tarea_id))).toMatchObject({ status: 409, code: 'TAREA_CANCELADA' });
+      // CONTROL: nada se escribió.
+      expect(await filaDe(dirigido.tarea_id)).toMatchObject({ status: 'cancelada', taken_by: U.r1, quantity: null, recounted_by: null });
+    } finally {
+      await trx.raw('ROLLBACK TO SAVEPOINT r3b_tarea_cancelada');
+    }
     expect(await filaDe(dirigido.tarea_id)).toMatchObject({ status: 'tomada', taken_by: U.r1, quantity: null });
   });
 

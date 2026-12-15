@@ -74,7 +74,127 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DE** | **Precios y promociones** se siguen configurando en Kepler; la caja vende con la copia y dice su edad | ✅ Edgar, 2026-12-12 |
 | **DF** | **Usuarios para un día entero sin internet**, en el nodo de la sucursal (no en Kepler), sólo huellas, refrescados por evento y con **vencimiento de 72 h** sin hablar con la central — ver 0.2 | ✅ Edgar, 2026-12-12 («firmo DF con 72 h») |
 | **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
+| **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: códigos de un solo uso impresos por supervisor, cada uso marcado como contingencia | ✅ Edgar, 2026-12-14 (0.1b) |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
+
+### 0.1b DH — el supervisor autoriza con su teléfono (✅ firmada: opción B, 2026-12-14)
+
+Edgar pidió cambiar el PIN de supervisor por el teléfono. Se compararon dos sentidos y se firmó el B:
+
+| | A · la caja muestra el QR y el teléfono lo lee | **B · el teléfono muestra el QR y el lector de la caja lo lee** |
+|---|---|---|
+| Sin internet | sólo con red local, y la cámara del navegador exige https | **sí**: el teléfono firma y la caja comprueba con las llaves que ya trae con los usuarios (DF) |
+| Que esté presente | no lo prueba: una foto del QR se autoriza desde otro lado | **lo prueba**: el teléfono tiene que estar frente al lector |
+| Equipo | cámara del teléfono | que el lector lea QR desde una pantalla (**sin medir**) |
+
+- **Por qué cambia algo:** hoy el PIN de práctica no se valida (`pin_sin_validar`); con el teléfono, cada autorización
+  queda a nombre de la persona real (`authorized_by`).
+- **Cómo funciona:** el supervisor registra su teléfono una vez en la Suite (la llave de firma se genera en el teléfono y
+  no se puede exportar; la central guarda la pública y la reparte con los usuarios al nodo y a la caja). Para autorizar
+  abre «Autorizar» y el teléfono muestra un QR con su clave, la hora y un contador, firmado. La caja lo acepta si la
+  firma es buena, la persona tiene la llave del acto, no tiene más de unos segundos y el contador no se usó antes en
+  esa caja. Una captura del QR sirve una sola vez y sólo esos segundos.
+- **Alfabeto:** sólo `[A-Z0-9]`. El lector teclea como teclado, y un símbolo puede salir distinto según la
+  distribución del teclado de la caja.
+- **Dónde aplica:** quitar un renglón pasados los 15 s, cancelar un ticket y quien recibe un retiro.
+- **Sin teléfono (DG, siempre operativa):** códigos de un solo uso impresos por supervisor; cada uso queda marcado como
+  contingencia y se ve en la central.
+- **En la caja sin https** (nodo en http, DD): `crypto.subtle` no existe y la firma se comprueba con una librería chica,
+  como la huella del libro (R1a).
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| QR.0 | **¿El lector lee QR desde una pantalla?** Paso nuevo del censo (`ops/cajas/censo-caja.ps1` v2) con `ops/cajas/qr-prueba.gif`: 154 caracteres de `[A-Z0-9]`, el largo y el alfabeto del código real; la ficha dice si lo leyó completo, mal o nada, y en cuánto tiempo | 🔨 herramienta lista | una caja por sucursal probada; si algún lector no lee QR, se decide antes de QR.1 (cambiar lector o quedarse en A ahí) |
+| QR.1 | Registrar el teléfono y que muestre su código | ⬜ | el teléfono de un supervisor real muestra un código que la central comprueba |
+| QR.2 | La caja de práctica lee el código, lo comprueba sin red y anota la autorización con la persona | ⬜ | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
+| QR.3 | Códigos impresos de contingencia | ⬜ | un uso se ve en la central marcado como contingencia |
+| QR.4 | Quitar el PIN | ⬜ | ninguna autorización de la caja pide PIN |
+
+### 0.1c Lista para conectar la terminal bancaria (`[PDV.TPV]`, pedido de Edgar, 2026-12-14)
+
+**Por qué.** La solicitud de tienda del 2026-10-05 (punto 4) pide crédito y débito por separado y la referencia, como en
+Kepler. Además, en `[CB.101.6]` se midió que la cajera escoge mal entre crédito y débito: el depósito coincide con su
+columna sólo en el 8 % de los casos. Si la terminal habla con la caja, la forma, la autorización y el importe los dice
+ella, y el cobro se liga con su abono del banco sin que nadie lo teclee.
+
+**Lo que ya quedó en la caja (sin banco todavía):**
+
+- **Las formas de pago en un solo catálogo** (`caja-libro/formas-de-pago.ts`): Enter efectivo (SAT 01), F2 crédito
+  (04), F3 débito (28) y F4 transferencia (03). Todo lo que no es efectivo pide la referencia del comprobante: el número
+  de autorización o la clave de rastreo, de 4 a 30 letras o números. Una forma que el catálogo no conoce no se sella.
+- **Cada pago del ticket lleva** `forma` (el código), `forma_sat`, `referencia`, `origen` (`manual` o `terminal`) y
+  `terminal` (autorización, últimos 4, identificador de la terminal y afiliación, o `null`). Es el contrato que llenará
+  la terminal; hoy lo llena la cajera. ⚠️ Cambió la forma de los pagos de `ticket_cerrado`, que sólo tenía datos de
+  práctica, y ningún camino del servidor lee esos pagos todavía.
+- **El enchufe** (`caja-libro/terminal-de-pago.ts`): la interfaz `TerminalDePago` (`disponible()`, `cobrar()`), inyectada
+  con `TERMINAL_DE_PAGO`. Hoy vale `SIN_TERMINAL`: no está disponible y la caja pide la referencia a mano. Lo que conteste
+  una terminal sólo se aplica si está aprobado, trae autorización, es tarjeta y es **el importe pedido al centavo**. Si
+  la terminal no contesta, la caja vuelve a la referencia a mano: la terminal suelta sigue siendo el respaldo (DG).
+
+**Lo que falta, y de quién es:**
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| TPV.0 | Formas, referencia y enchufe en la caja de práctica | 🔨 en código, 12 pruebas | una venta de práctica con crédito, débito y transferencia queda en el libro con su referencia y su clave del SAT |
+| TPV.1 | **Tesorería pide a cada banco** la documentación de integración, un ambiente de pruebas, los modelos que aceptan y el costo (texto abajo) | ⬜ Tesorería | cada banco contesta por escrito |
+| TPV.2 | El agente local habla con la terminal por la red de la tienda y la caja lo llama (el mismo agente que el plan contempla para cajón e impresora, §9 D5) | ⬜ espera TPV.1 | un cobro en el ambiente de pruebas del banco entra al libro con `origen: terminal` |
+| TPV.3 | Censo de terminales: modelo, banco y conexión de cada una (el censo de cajas no las mide: son aparatos aparte) | ⬜ | la tabla del censo tiene todas las terminales |
+| TPV.4 | Encenderla en una caja real | ⬜ espera D0 y la firma de Edgar | una semana sin cobro sin referencia en esa caja |
+
+**El pedido a los bancos** (para que Tesorería lo mande a BBVA, por Total POS, y a Banorte, por Interredes / Payworks;
+puede ir junto con el pedido del detalle de liquidaciones, `[CB.101.5]`):
+
+> Buen día. En Mega Dulces estamos preparando nuestro sistema de punto de venta para que cobre con tarjeta en las
+> terminales que ya nos renta su banco, sin que la cajera teclee el importe en la terminal. Les pedimos:
+>
+> 1. La documentación técnica para integrar la terminal con un punto de venta propio (cómo se conecta, por red o por
+>    cable, y qué mensajes manda y recibe).
+> 2. Un ambiente de pruebas y una terminal de pruebas para ensayar antes de cobrar en real.
+> 3. Qué modelos de terminal aceptan esa integración y si las que tenemos hoy sirven o hay que cambiarlas.
+> 4. Qué datos regresa la terminal en cada cobro: crédito o débito, número de autorización, referencia, últimos cuatro
+>    dígitos, identificador de la terminal y afiliación.
+> 5. El costo, los cambios de contrato o de comisión, y si piden alguna certificación.
+> 6. Si la terminal puede seguir cobrando por su cuenta cuando no hay comunicación con el punto de venta.
+>
+> Quedamos atentos.
+
+### 0.1d Clientes registrados en la caja (`[PDV.CLI]`, pedido de Edgar, 2026-12-14)
+
+**Lo firmado** (Edgar, 2026-12-14, con las tres recomendaciones): aparecen **sólo los clientes de Alta de clientes ya
+ligados a Kepler** (sin clave, Kepler no puede facturarlos), **de todas las sucursales** (un cliente compra donde le
+queda) y la cajera ve **clave, nombre y RFC**; nada de dirección, teléfono, crédito ni constancia. Sin crédito ni precio
+especial: hoy ningún ligado los tiene aprobados. Es la decisión D7 (§6): opcional y con una tecla.
+
+**Lo que hace:**
+
+- **Servidor** — `GET commercial/pos/customers` (`libs/commercial/src/lib/commercial-pos/pos-clientes.ts`), con la llave
+  de la caja (`STORE_POS_LIBRO_SUBIR`), no la de Alta de clientes, que abre la bandeja entera. Lee
+  `commercial.customer_onboarding_requests` (estado `ligada`, una vez por clave: gana la liga más reciente) y, por cada
+  cliente, en qué bases de Kepler (`kepler_ods.kdud`) su clave tiene el **mismo RFC** y en cuáles es **otra persona**.
+  No copia nada. Medido en prod: 69 ms.
+- **Caja** — `F5 Cliente`: busca por nombre, nombre comercial, RFC o clave (sin acentos, cualquier orden), `↑↓` y
+  `Enter` lo pone en el ticket; `Enter` vacío lo regresa a público en general. Si en el Kepler de esa sucursal la clave
+  es de otra persona, **frena**; si su ficha no está, **avisa** y deja ponerlo. La lista se guarda en el equipo para
+  vender sin red y dice de cuándo es.
+- **Libro** — `ticket_cerrado` lleva `cliente: { clave, nombre, rfc }` o `null`. Cuando exista el paso que copia los
+  tickets a Kepler (R4), el ticket entra allá a su nombre y se puede facturar; ese paso vuelve a revisar clave y RFC en
+  la base de destino.
+
+**Pendiente:**
+
+| # | Qué | Estado | Se cierra cuando |
+|---|---|---|---|
+| CLI.0 | Lo de arriba, en la caja de práctica | 🔨 en código, 11 pruebas + 2 contra Postgres real | una venta de práctica a nombre de un cliente ligado queda en el libro con su clave y su RFC |
+| CLI.1 | El aviso de privacidad simplificado que pide D7, en el ticket o en el mostrador | ⬜ Jurídico | el texto aprobado está en la caja |
+| CLI.2 | El cliente en el ticket impreso y en la pantalla del cliente | 🔨 en código, 5 pruebas | el ticket impreso de práctica dice el nombre y el RFC |
+
+**CLI.2, cómo quedó.** Hasta hoy la caja no imprimía ningún ticket de venta. Ahora, ya cobrado, `F9` imprime el ticket de
+práctica en el mismo rollo de 80 mm de las reimpresiones de Kepler (`comercial/ticket-venta.ts`, un solo formato de ticket): arriba
+«TICKET DE PRÁCTICA» con la fecha y la hora, el cliente con su clave y su RFC (o «Público en general»), quién atendió, cada
+partida con su precio de mayoreo e impuesto, los totales (los mismos que la pantalla, de `totalesCaja`), cómo se pagó con su
+referencia, el cambio y al pie «no es comprobante». La pantalla del cliente muestra a nombre de quién va el ticket.
+⚠️ No es el ticket legal: le faltan el RFC y el régimen del emisor, el domicilio de la sucursal y un folio consecutivo
+(§12 R1), y el aviso de privacidad (CLI.1). Esos entran cuando la caja venda de verdad.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -182,7 +302,7 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 | R0 | El libro de eventos en la central y su entrada idempotente; antes, el turno que elige la caja (punto 1 de la auditoría) | nadie en real: la ejerce el CI contra base real | ✅ en prod (0.6): 18 casos contra base en verde en el CI |
 | R0b | El libro por HTTP (`/api/commercial/pos/devices`): registrar, listar, dar de baja, leer el estado y subir un lote, con dos claves propias repartidas (PDV.26) | el CI, con el payload de la caja | ✅ en prod (0.6b): 7 casos contra base en verde, permisos medidos en prod, matriz regenerada |
 | R1a | Sin pantalla: cómo arma la caja cada evento (compartido con la central), el libro en IndexedDB y la subida que aplica la respuesta | las pruebas; en el navegador, con R1b | 🔨 en código (0.6c) |
-| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | 🔨 en código (0.6c) · falta que Edgar la use |
+| R1b | Los actos de la caja de práctica se anotan en el libro y la pantalla dice qué falta subir | Edgar, en una caja de prueba | 🧪 probada en prod con Playwright (0.6c) · falta la firma de Edgar |
 | R2 | El nodo en el servidor de Kepler (Postgres propio) y la doble confirmación; simulacro de fallas en una copia | Edgar y una encargada | ⬜ antes: medir los 9 servidores, acceso de administrador y aviso al proveedor (DD) |
 | R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
 | R2c | No-break y contingencia en papel: talonario preregistrado, evento de venta de contingencia, ensayo en la sucursal piloto | encargada de Yurécuaro | ⬜ (DG) · costo NO MEDIDO |
@@ -305,9 +425,27 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
   guardados en la caja», «Sesión vencida…», «Tu usuario no puede enviar la caja…» (no es lo mismo la red que el
   permiso) y, en rojo, «N rechazados: avisa a Sistemas».
 - **Pruebas:** caja 29 (actos 3, aviso 7, más las 19 de R1a) y las 542 de tienda en verde; la pantalla tipa sin errores.
-- ⬜ **No miré la pantalla:** no se levanta en local y la central de prod no tiene todavía este código. Se mira en prod,
-  en la caja de práctica, al soltarse: es el criterio de R1b. El uso actual de `/tienda/caja` quedó **sin medir**: el
-  instrumento de uso dio cero también para el arqueo, que se usa a diario.
+- ✅ **Probada en prod con Playwright (2026-12-12, pedido de Edgar)**, por la pantalla y con la sesión de `superoot`, en
+  Yurécuaro (prod `7755d5e92`): registrar «Caja 1» con un clic, abrir turno, 5 tickets (2 sin red), quitar un renglón
+  con autorización, cancelar un ticket, un retiro y cerrar turno. En la base de prod: 10 eventos, consecutivos 1–10 sin
+  hueco ni doble, cada huella recalculada con `node:crypto` igual a la guardada, la cadena íntegra y todos con
+  `practica: true`. Los dos tickets sin red ocurrieron a las 13:11:33 y 13:11:38 y llegaron a las 13:12:15, cuando volvió
+  la red; la pantalla dijo «2 movimientos guardados en la caja» mientras tanto y «Todo enviado» al volver.
+- ⛔ **Lo que la prueba halló:** sin red, el aviso decía «se reintenta solo» en vez de «Sin conexión»: el service worker
+  de la Suite contesta 504 cuando no hay red, no estado 0. Corregido (504 o `navigator.onLine` falso = sin red), con su
+  prueba y su negativa.
+- La caja de prueba («Caja 1», Yurécuaro) quedó registrada en prod y su identidad vive en el navegador de la prueba.
+- El uso actual de `/tienda/caja` quedó **sin medir**: el instrumento de uso dio cero también para el arqueo.
+- **Billetes y monedas (2026-12-14, pedido de Edgar).** La apertura y el retiro se cuentan con el mismo catálogo que el
+  arqueo (`DENOMINACIONES_MXN`: billetes de $1,000 a $20 y monedas de $20 a 50¢), pieza por pieza. Antes la apertura
+  juntaba las monedas en un solo importe y el retiro sólo aceptaba billetes de $1,000 a $100. El libro guarda
+  `denominations` con la llave del catálogo, la misma forma que `reconciliation.blind_counts.denominations` (así la
+  moneda de $20 no se confunde con el billete), y el importe lo calcula el acto con `totalDenominaciones`. Una llave
+  desconocida o piezas a medias frenan el acto (prueba negativa; el mutante sin el freno da rojo). Cambia la forma de
+  `turno_abierto` y `retiro` (`billetes`/`monedas_importe` → `denominations`): los 10 eventos de la prueba del 12-dic
+  llevan la forma vieja y son de práctica; quien lea el libro lee las dos.
+- ⛔ El arreglo del 504 se dio por empujado el 2026-12-14 (`b393ded86`) y **no estaba en `main`**: el commit existía sólo
+  en esta máquina. Entra junto con el de billetes y monedas.
 
 ---
 
@@ -773,3 +911,9 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-12 | Edgar firma **DF** (usuarios en el nodo, vencen a las 72 h sin central), cambia **DD** (el nodo es el servidor de Kepler de cada sucursal, con un Postgres propio de la Suite; medidos 3 de 9: Windows, PostgreSQL 16.4, replicación lógica activa, reinicios frecuentes) y firma **DG** (siempre operativa, nivel 3: réplica a caja vecina, no-break y talonario de contingencia preregistrado). Nuevas rebanadas R2b y R2c (§0.2b, §0.2c) |
 | 2026-12-12 | R0 y R0b en prod (las 18 y las 7 pruebas contra base en verde en el CI; matriz regenerada). R1a en código: el armado del evento en el contrato, el libro del equipo en IndexedDB con su subida, huella con respaldo para http en la LAN y candado entre pestañas; 19 pruebas de la caja, que hallaron una alarma pisada por la vuelta de huecos. |
 | 2026-12-12 | R1b en código: `/tienda/caja` anota cada acto en el libro de la caja antes de confirmarlo, el aviso dice si ya se envió y por qué no, y registrar la caja es el interruptor caja por caja. Falta que Edgar la use en prod. |
+| 2026-12-12 | R1 probada en prod con Playwright (pedido de Edgar): 10 actos de práctica en Yurécuaro, 2 sin red, llegaron todos sin hueco ni doble y con la cadena íntegra. Halló que sin red el aviso no decía «Sin conexión» (el service worker contesta 504): corregido. |
+| 2026-12-14 | Billetes y monedas en la caja (pedido de Edgar, tras auditar el Arqueo): apertura y retiro con el catálogo completo del arqueo, pieza por pieza, guardados con la llave del catálogo; el arreglo del 504, que no había llegado a `main`, entra con él |
+| 2026-12-14 | DH firmada (opción B): el supervisor autoriza con un QR que muestra su teléfono y lee el lector de la caja, en vez del PIN. QR.0 lista: el censo de cajas prueba si el lector lee QR desde una pantalla (script v2 y `qr-prueba.gif`) |
+| 2026-12-14 | `[PDV.TPV]` La caja queda lista para la terminal bancaria (plan §0.1c): crédito, débito y transferencia por separado (F2, F3, F4), con su clave del SAT y la referencia del comprobante; cada pago guarda su origen (`manual` o `terminal`) y los datos de la terminal; el enchufe `TerminalDePago` hoy vale «sin terminal». 12 pruebas nuevas, con mutación. El pedido para que Tesorería lo mande a BBVA y a Banorte quedó en §0.1c. |
+| 2026-12-14 | `[PDV.CLI]` Clientes registrados en la caja (plan §0.1d, las tres recomendaciones firmadas por Edgar): `F5` busca entre los ligados de Alta de clientes, de todas las sucursales, y el ticket guarda clave, nombre y RFC; frena si en el Kepler de esa sucursal la clave es de otra persona. `GET commercial/pos/customers` con la llave de la caja, 69 ms en prod. 11 pruebas y 2 contra Postgres real (corren en el CI); mutación del freno: rojo. |
+| 2026-12-14 | `[PDV.CLI]` CLI.2, el cliente en el ticket impreso: la caja no imprimía tickets de venta; ya cobrado, `F9` imprime el ticket de práctica en el rollo de las reimpresiones de Kepler, con el cliente, su RFC, cómo pagó y el cambio, y la pantalla del cliente dice a nombre de quién va. 5 pruebas con valores a mano; las del ticket de Kepler siguen igual; mutación (el renglón quitado en el papel): rojo. Falta lo legal del ticket (§12 R1). |

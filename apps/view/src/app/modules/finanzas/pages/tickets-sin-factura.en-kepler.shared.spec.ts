@@ -2,7 +2,7 @@ import type { DiaSinFacturaDto, DiaTicketsSinFacturaDto, EnKeplerUd1201 } from '
 import { EN_KEPLER, avanceDeLaConversion, avanceDelDia, etiquetaDeConversion, renglonDia, respuestaDelDia, resumenTickets } from './tickets-sin-factura.shared';
 
 /**
- * `[CSU.47]` C3 — **La pestaña dice lo que Kepler dio de baja** (anexo TF §8g). El caso real: la 01 del 11-dic, con 366
+ * `[CSU.47]` C3 — **La pestaña dice lo que Kepler dio de baja** (anexo TF §8j). El caso real: la 01 del 11-dic, con 366
  * escritas de las que Contabilidad dio de baja 60 (la global de la noche ya cubría esos tickets) y 180 que no se escribieron.
  */
 const DIA_11: DiaSinFacturaDto = {
