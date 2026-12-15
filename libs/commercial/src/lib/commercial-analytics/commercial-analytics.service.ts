@@ -5053,35 +5053,50 @@ export class CommercialAnalyticsService {
           trx.raw('max(last_purchase_date) AS last_purchase'),
         )
         .as('s');
+      // [ALC.10.2b] El historial guarda la clave rellenada a 5 dígitos (importer KV.3) y la vista ya
+      // no: se cruza por su puente `sales_code`. Si esa cubeta es de 2+ claves, el puente es NULL y
+      // la venta sale NULL («Sin dato»), nunca 0: es de varios clientes sumados y no se reparte.
       return trx('analytics.erp_customers AS c')
-        .leftJoin(agg, 's.erp_code', 'c.erp_code')
+        .leftJoin(agg, 's.erp_code', 'c.sales_code')
         .where('c.tenant_id', tenantId)
         .modify((qb) => { if (q.search) qb.whereRaw('c.name ILIKE ?', [`%${q.search}%`]); })
         .select(
           'c.erp_code', 'c.name', 'c.rfc', 'c.city', 's.last_purchase',
-          trx.raw('COALESCE(s.rev_180d,0)::numeric AS rev_180d'),
-          trx.raw('COALESCE(s.products,0)::int AS products'),
+          trx.raw('(CASE WHEN c.sales_code IS NULL THEN NULL ELSE COALESCE(s.rev_180d,0) END)::numeric AS rev_180d'),
+          trx.raw('(CASE WHEN c.sales_code IS NULL THEN NULL ELSE COALESCE(s.products,0) END)::int AS products'),
         )
         .orderByRaw('COALESCE(s.rev_180d,0) DESC')
         .limit(limit);
     });
   }
 
-  /** KV.3 — Productos comprados por un cliente Kepler (90/180d). */
+  /**
+   * KV.3 — Productos comprados por un cliente Kepler (90/180d).
+   *
+   * [ALC.10.2b] Se llega por el puente `sales_code` de `analytics.erp_customers`. Devuelve `null`
+   * cuando la venta de esa clave está sumada con la de otra en el historial: no se puede separar, y
+   * eso NO es «sin compras» (un `[]` lo diría).
+   */
   async erpCustomerProducts(erpCode: string) {
     const tenantId = this.tenantCtx.requireTenantId();
-    return this.tk.run(async (trx) =>
-      trx('analytics.customer_product_sales AS s')
+    return this.tk.run(async (trx) => {
+      const cliente = await trx('analytics.erp_customers')
+        .where({ tenant_id: tenantId, erp_code: erpCode })
+        .first('sales_code');
+      // Un código que no es clave del catálogo se busca tal cual, como antes.
+      const codigo: string | null = cliente ? cliente.sales_code : erpCode;
+      if (codigo === null) return null;
+      return trx('analytics.customer_product_sales AS s')
         .join('catalog.products AS p', 'p.id', 's.product_id')
         .where('s.tenant_id', tenantId)
-        .andWhere('s.erp_code', erpCode)
+        .andWhere('s.erp_code', codigo)
         .select(
           'p.sku', 'p.nombre AS product_name',
           's.units_90d', 's.revenue_90d', 's.units_180d', 's.revenue_180d', 's.last_purchase_date',
         )
         .orderBy('s.revenue_180d', 'desc')
-        .limit(500),
-    );
+        .limit(500);
+    });
   }
 
   /** KV.8 — Embarques reales del ERP (kdpord) agregados por dimensión. */

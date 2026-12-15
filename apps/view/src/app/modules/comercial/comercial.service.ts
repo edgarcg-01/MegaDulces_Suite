@@ -2098,8 +2098,9 @@ export class ComercialService {
     if (search) params = params.set('search', search);
     return this.http.get<ErpCustomerRow[]>(`${this.base}/analytics/erp-customers`, { params });
   }
+  /** `null` = la venta de esa clave está sumada con la de otra y no se separa (no es «sin compras»). */
   erpCustomerProducts(code: string) {
-    return this.http.get<ErpCustomerProduct[]>(`${this.base}/analytics/erp-customers/${encodeURIComponent(code)}/products`);
+    return this.http.get<ErpCustomerProduct[] | null>(`${this.base}/analytics/erp-customers/${encodeURIComponent(code)}/products`);
   }
   erpPromotions() {
     return this.http.get<ErpPromoRow[]>(`${this.base}/analytics/erp-promotions`);
@@ -3982,8 +3983,9 @@ export interface ErpCustomerRow {
   rfc: string | null;
   city: string | null;
   last_purchase: string | null;
-  rev_180d: number;
-  products: number;
+  /** null = sin dato: su venta está sumada con la de otra clave y no se reparte. */
+  rev_180d: number | null;
+  products: number | null;
 }
 export interface ErpCustomerProduct {
   sku: string;

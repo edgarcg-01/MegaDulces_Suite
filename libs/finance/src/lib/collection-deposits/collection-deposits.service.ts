@@ -2,6 +2,7 @@ import { Injectable, BadRequestException, Logger, Optional } from '@nestjs/commo
 import { TenantKnexService, TenantContextService, CloudinaryService, ObjectStorageService, applySmartSearch } from '@megadulces/platform-core';
 import { LlmExtractorService, OcrReadingsService, DepositSlipFields } from '@megadulces/platform-core';
 import { CobranzaGateway } from './cobranza.gateway';
+import { nombreDeLaClaveSql } from './nombre-de-la-clave';
 
 /**
  * Fase CC — Comprobantes de Cobranza. Adjunta el comprobante de DEPÓSITO
@@ -789,7 +790,7 @@ export class CollectionDepositsService {
           -- Si el codigo ya no existe en el catalogo, viaja el codigo pelado y NO se esconde:
           -- es la senal de que esa declaracion hay que revisarla.
           COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.movement_date DESC) FROM (
-              SELECT p.*, n.cliente_nombre AS customer_nombre
+              SELECT p.*, n.nombre AS customer_nombre
                 FROM (
                   SELECT id, movement_date, amount_in, concept, bank, account_label,
                          tiene_candidato, customer_code, customer_nota,
@@ -799,10 +800,7 @@ export class CollectionDepositsService {
                    ORDER BY movement_date DESC
                    LIMIT ${limit}
                 ) p
-                LEFT JOIN LATERAL (
-                  SELECT NULLIF(btrim(u.c3), '') AS cliente_nombre
-                    FROM kepler_ods.kdud u
-                   WHERE btrim(u.c2) = btrim(p.customer_code) LIMIT 1
+                LEFT JOIN LATERAL (${nombreDeLaClaveSql('p.customer_code')}
                 ) n ON p.customer_code IS NOT NULL
               ) x), '[]'::jsonb) AS rows`;
 
@@ -862,9 +860,7 @@ export class CollectionDepositsService {
         return { ok: true, bank_movement_id: bankMovementId, customer_code: null };
       }
 
-      const cli = (await trx.raw(
-        `SELECT NULLIF(btrim(u.c3), '') AS nombre FROM kepler_ods.kdud u
-          WHERE btrim(u.c2) = ? LIMIT 1`, [code])).rows[0];
+      const cli = (await trx.raw(nombreDeLaClaveSql('?'), [code])).rows[0];
       if (!cli) {
         throw new BadRequestException(
           `el cliente "${code}" no existe en el catálogo de Kepler. Una declaración con un `

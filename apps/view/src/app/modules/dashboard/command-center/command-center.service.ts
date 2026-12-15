@@ -147,8 +147,9 @@ export interface ErpCustomerRow {
   rfc: string | null;
   city: string | null;
   last_purchase: string | null;
-  rev_180d: number;
-  products: number;
+  /** null = sin dato: su venta está sumada con la de otra clave y no se reparte (se pinta «—»). */
+  rev_180d: number | null;
+  products: number | null;
 }
 
 export interface DailySeriesRow {
