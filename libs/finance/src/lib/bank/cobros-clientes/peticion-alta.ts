@@ -1,6 +1,6 @@
 import type { PeticionAltaCobroCfdi } from '../../customer-ledger/cobro-docnew.escritor';
 import { validarFechaDelCobro } from '../../customer-ledger/cobro-docnew.escritor';
-import type { PropuestaCobro } from './propuesta-cobro';
+import { esFacturaFiscal, type PropuestaCobro } from './propuesta-cobro';
 
 /**
  * `[CAU.1.3]` — **De la propuesta «lista» a la petición de alta que recibe el escritor de Kepler** (`cobro-docnew.escritor`).
@@ -44,6 +44,9 @@ export function peticionDeAlta(
   formas: Readonly<Record<string, string>>,
 ): ResultadoPeticion {
   if (propuesta.estado !== 'lista') return { ok: false, motivo: 'El depósito no tiene una propuesta lista: va a mano' };
+  if (!esFacturaFiscal(propuesta.factura.doc_code)) {
+    return { ok: false, motivo: `La factura ${propuesta.factura.doc_code}-${propuesta.factura.folio} no es fiscal: su cobro no es CFDI, va a mano` };
+  }
   const descripcion = (formas[propuesta.forma_pago] ?? '').trim();
   if (!descripcion) {
     return { ok: false, motivo: `La forma de pago ${propuesta.forma_pago || '(vacía)'} no está en el catálogo de Kepler: va a mano` };

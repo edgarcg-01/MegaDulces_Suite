@@ -47,6 +47,7 @@ describe('peticionDeAlta', () => {
   it.each([
     ['una propuesta a mano', { estado: 'a_mano', line_key: 'L1', motivo: 'sin_referencia', cuentas: [], por: null, evidencia: null, importe: 5 } as PropuestaCobro, '4', '2026-12-13', /a mano/],
     ['una forma de pago que no está en el catálogo', lista({ forma_pago: '28' }), '4', '2026-12-13', /forma de pago 28 no está en el catálogo/],
+    ['una factura no fiscal', lista({ factura: { doc_code: 'UD1301', folio: '0000951', importe: 1160, saldo: 1160, fecha: '2026-12-01', vencimiento: null } }), '4', '2026-12-13', /UD1301-0000951 no es fiscal/],
     ['una forma de pago vacía', lista({ forma_pago: '' }), '4', '2026-12-13', /forma de pago \(vacía\)/],
     ['una cuenta sin clave de Kepler', lista(), null, '2026-12-13', /no tiene su clave/],
     ['una cuenta con clave en blanco', lista(), '  ', '2026-12-13', /no tiene su clave/],

@@ -10,8 +10,8 @@ const hechos = (o: Partial<HechosCobrosClientes> = {}): HechosCobrosClientes => 
   clientes: [{ sucursal: '06', codigo: 'C1001' }],
   facturas: [
     // La persona ya la saldó el día 9: la cartera dice cero hoy, pero el día del depósito debía 1500.
-    { sucursal: '06', cliente: 'C1001', folio: '0000951', doc_code: 'U-A-1', importe: 1500, saldo: 0, fecha: '2026-12-01', vencimiento: null, aplicaciones: [{ fecha: '2026-12-09', monto: 1500 }] },
-    { sucursal: '06', cliente: 'C1001', folio: '0000960', doc_code: 'U-A-1', importe: 900, saldo: 900, fecha: '2026-12-02', vencimiento: null, aplicaciones: [] },
+    { sucursal: '06', cliente: 'C1001', folio: '0000951', doc_code: 'UD0801', importe: 1500, saldo: 0, fecha: '2026-12-01', vencimiento: null, aplicaciones: [{ fecha: '2026-12-09', monto: 1500 }] },
+    { sucursal: '06', cliente: 'C1001', folio: '0000960', doc_code: 'UD0801', importe: 900, saldo: 900, fecha: '2026-12-02', vencimiento: null, aplicaciones: [] },
   ],
   cobros: [{ sucursal: '06', folio: '0000671', cliente: 'C1001', total: 1500, fecha_pago: '2026-12-09', forma_pago: '03', facturas: ['0000951'] }],
   cartera_al: '2026-12-14T08:00',
@@ -59,7 +59,7 @@ describe('armarCobrosClientes', () => {
 
   it('una factura emitida después del depósito no se le propone', () => {
     const r = armarCobrosClientes(hechos({
-      facturas: [{ sucursal: '06', cliente: 'C1001', folio: '0000999', doc_code: 'U-A-1', importe: 1500, saldo: 1500, fecha: '2026-12-10', vencimiento: null, aplicaciones: [] }],
+      facturas: [{ sucursal: '06', cliente: 'C1001', folio: '0000999', doc_code: 'UD0801', importe: 1500, saldo: 1500, fecha: '2026-12-10', vencimiento: null, aplicaciones: [] }],
     }), '2026-12-08', '2026-12-08');
     expect(r.renglones.find((x) => x.renglon_banco === 'L1')).toMatchObject({ estado: 'a_mano', motivo: 'sin_factura_exacta' });
   });

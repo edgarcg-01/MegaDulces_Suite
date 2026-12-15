@@ -149,6 +149,20 @@ describe('[CAU.1.2] formaDePagoDelRenglon', () => {
     expect(p).toMatchObject({ estado: 'a_mano', motivo: 'forma_de_pago_desconocida', cuentas: [{ sucursal: '08', cliente: 'C1001' }] });
   });
 
+  it('[CAU.1.3] ⛔ la factura exacta no fiscal (U-D-13 o U-D-12) va a mano: el cobro CFDI no la salda', () => {
+    for (const doc_code of ['UD1301', 'UD1201', 'UD0501', 'UD4101']) {
+      const p = proponerCobro(renglon(['DEPOSITO EFECTIVO PRACTIC/******1234 C1001'], 777), CLIENTES,
+        (s, c) => (s === '08' && c === 'C1001' ? [{ ...factura('0000777', 777), doc_code }] : []));
+      expect(p).toMatchObject({ estado: 'a_mano', motivo: 'factura_no_fiscal', cuentas: [{ sucursal: '08', cliente: 'C1001' }] });
+    }
+  });
+
+  it('[CAU.1.3] ⛔ una fiscal y una no fiscal del mismo importe siguen siendo empate: no se escoge la fiscal', () => {
+    const p = proponerCobro(renglon(['DEPOSITO EFECTIVO PRACTIC/******1234 C1001'], 777), CLIENTES,
+      (s, c) => (s === '08' && c === 'C1001' ? [factura('0000777', 777), { ...factura('0000778', 777), doc_code: 'UD1301' }] : []));
+    expect(p).toMatchObject({ estado: 'a_mano', motivo: 'varias_facturas_exactas' });
+  });
+
   it('la propuesta lista lleva la forma de pago', () => {
     const p = proponerCobro(renglon(['DEPOSITO EN EFECTIVO POR 820.50 MXN C1001'], 820.5), CLIENTES, facturasDe);
     expect(p).toMatchObject({ estado: 'lista', forma_pago: '01' });

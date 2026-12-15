@@ -26,7 +26,17 @@ import { elegirFacturasQueCuadran, type FacturaQueCuadra } from '../../collectio
  * ── Cuando el mismo código existe en varias sucursales ───────────────────────────────────────────────────────────
  * Se propone sólo si **una sola** de esas cuentas tiene una factura exacta. Si dos la tienen, va a mano: elegir
  * entre dos clientes por el importe es adivinar.
+ *
+ * ── La factura tiene que ser fiscal ──────────────────────────────────────────────────────────────────────────────
+ * `[CAU.1.3]` El cobro que la Suite da de alta es el CFDI (`U-A-7`), y Kepler sólo lo aplica a la factura fiscal
+ * `U-D-8`: 8,357 de 8,357 aplicaciones, en seis sucursales (medido el 2026-12-15). Las facturas no fiscales (`U-D-12`
+ * de contado y `U-D-13` de crédito) se cobran con `U-A-5`, sin complemento, y `GetDatosCliente` no las ofrece. El
+ * cuadre se hace con todas las facturas (un empate con una no fiscal sigue siendo empate) y, si la exacta no es
+ * fiscal, el depósito va a mano.
  */
+
+/** `[CAU.1.3]` La clase de factura que salda el cobro CFDI de Kepler: `U-D-8` (`UD08` + el número de serie). */
+export const esFacturaFiscal = (docCode: string | null | undefined): boolean => /^UD08\d{2}$/.test(String(docCode ?? '').trim());
 
 /** Un renglón de depósito de la descarga del banco (`finance.bank_statement_lines`), lo que esta decisión lee. */
 export interface RenglonDeposito {
@@ -70,6 +80,8 @@ export type MotivoAMano =
   | 'varias_cuentas'
   /** Cliente y factura claros, pero el banco no dice si fue efectivo o transferencia: el complemento lo declara. */
   | 'forma_de_pago_desconocida'
+  /** `[CAU.1.3]` La factura exacta no es fiscal (`U-D-12`/`U-D-13`): su cobro no es CFDI, lo registra la persona. */
+  | 'factura_no_fiscal'
   /** Importe no positivo o no numérico. */
   | 'importe_invalido';
 
@@ -237,6 +249,7 @@ export function proponerCobro(
   if (exactas.length > 1 || (exactas.length === 1 && empate)) return aMano('varias_cuentas', candidatos, por, evidencia);
   if (exactas.length === 1) {
     const { cuenta, factura } = exactas[0];
+    if (!esFacturaFiscal(factura.doc_code)) return aMano('factura_no_fiscal', [cuenta], por, evidencia);
     const forma_pago = formaDePagoDelRenglon(renglon.textos);
     if (!forma_pago) return aMano('forma_de_pago_desconocida', [cuenta], por, evidencia);
     return { estado: 'lista', ...base, sucursal: cuenta.sucursal, cliente: cuenta.codigo, por, evidencia, factura, forma_pago };
