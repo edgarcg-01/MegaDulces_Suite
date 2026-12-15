@@ -327,6 +327,12 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
               <!-- [MCP.40.3.1] Quien tiene la clave cobra aquí el pedido ya revisado: la Suite escribe el ticket en Kepler. -->
               @if (puedeCobrarEnKepler) {
                 <app-cobrar-kepler [orderId]="d.order.order_id" [cliente]="d.order.customer_name || ''" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
+                <!-- [MCP.40.3.1] Al terminar la revisión se queda aquí para cobrar; de aquí se sigue. -->
+                @if (otros()[0]; as sig) {
+                  <button type="button" class="rv-btn" (click)="abrir(sig.order_id)">Seguir con el siguiente · {{ sig.code }}</button>
+                } @else {
+                  <button type="button" class="rv-btn" (click)="cerrarDetalle()">Volver a la lista</button>
+                }
               }
             } @else {
               <div class="rv-prog">
@@ -584,7 +590,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                   }
                   <button type="button" class="rv-btn rv-btn-ok" [disabled]="trabajando() || motivosSinCompletar().length > 0" (click)="terminar(d)">
                     @if (trabajando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
-                    Terminar y seguir con el siguiente
+                    {{ puedeCobrarEnKepler ? 'Terminar la revisión y cobrar' : 'Terminar y seguir con el siguiente' }}
                   </button>
                 </div>
               }
@@ -687,7 +693,11 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     .rv-lug-cuantas input:focus-visible { outline: none; border-color: var(--action); }
     .rv-lugar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
       border-radius: var(--r-md); border: 1px solid var(--ok-fg); background: var(--ok-soft-bg); color: var(--ok-soft-fg); font-size: var(--fs-lg); }
-    .rv-lugar > span { flex: 1; }
+    /* [MCP.54] El texto se lleva el ancho; «Ya lo acomodé» mide lo que su texto (el width:100% de .rv-btn aplastaba
+       el aviso a una palabra por renglón) y en el teléfono baja a su propio renglón (ver @container). */
+    .rv-lugar { flex-wrap: wrap; }
+    .rv-lugar > span { flex: 1 1 14rem; }
+    .rv-lugar > .rv-btn-sm { flex: none; width: auto; min-height: var(--tap-min); }
     .rv-lugar-sin { border-color: var(--info-fg); background: var(--info-soft-bg); color: var(--info-soft-fg); font-size: var(--fs-body); }
     .rv-banda { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
       border-radius: var(--r-md); border: 1px solid var(--warn-fg); color: var(--warn-soft-fg); font-size: var(--fs-body); } /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */
@@ -793,6 +803,12 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     .rv-item-n { flex: 1; min-width: 0; }
     .rv-item-ok { border-color: transparent; background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
     .rv-item-no { border-color: transparent; background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
+    /* [MCP.55] Con «Quitar del pedido» en la fila: el nombre se lleva el ancho, la cantidad no se parte y el botón
+       mide lo que su texto (el width:100% de .rv-btn aplastaba el nombre a una palabra por renglón). */
+    .rv-item { flex-wrap: wrap; }
+    .rv-item-n { flex: 1 1 14rem; }
+    .rv-item > .rv-mono { flex: none; white-space: nowrap; font-weight: 700; }
+    .rv-item > .rv-btn-sm { flex: none; width: auto; min-height: var(--tap-min); }
     /* [MCP.10.2] Lo que falta revisar es un botón: se toca el que se tiene en la mano. */
     .rv-items-tip { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
     .rv-item-tocar { width: 100%; min-height: var(--tap-min); text-align: left; cursor: pointer; border-width: 2px;
@@ -852,6 +868,8 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
       .rv-nombre { font-size: var(--fs-lg); }
       .rv-btns3 { grid-template-columns: minmax(0, 1fr); }
       .rv-actual { padding: var(--sp-3); }
+      /* [MCP.55] En el teléfono, «Quitar del pedido» baja a su propio renglón, a todo lo ancho, para el pulgar. */
+      .rv-item > .rv-btn-sm, .rv-lugar > .rv-btn-sm { flex-basis: 100%; }
     }
     @media (prefers-reduced-motion: reduce) { .rv-barra span { transition: none; } }
   `],
@@ -1715,6 +1733,13 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         if (tl) this.anuncio.set(`${t}. Déjalo en ${tl}.`);
         // [MCP.51] Revisado = sale sola la etiqueta del pedido (QR + barras), sin tocar «Etiqueta» (el dev, 2026-12-14).
         this.imprimirEtiqueta(d, lugar);
+        // [MCP.40.3.1] Quien cobra en Kepler se queda en el pedido ya revisado: ahí está «Cobrar en Kepler».
+        // Antes saltaba al siguiente y el botón no se veía nunca sin volver a abrirlo desde la lista.
+        if (this.puedeCobrarEnKepler) {
+          this.cargar(true);
+          this.abrir(d.order.order_id, false);
+          return;
+        }
         const sig = this.otros()[0];
         this.cargar(true);
         if (sig) this.abrir(sig.order_id);
