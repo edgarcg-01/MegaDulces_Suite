@@ -11,7 +11,7 @@ import type { CfdiDelRenglon } from '@megadulces/contracts/finance/cfdi-factura'
 import { PaymentCalendarDocumentService } from './payment-calendar-document.service';
 // `[PGP.257]` Sólo tipos: el cuerpo es un tipo de contrato (con `import type` no hay metadato que Nest resuelva).
 import type { CorteEvidenciaHttp, CorteLiberacionRow, LiberarCorteBody } from '@megadulces/contracts';
-import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarPartido, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
+import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarPartido, PaymentCalendarRebote, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
 
@@ -468,9 +468,16 @@ export class PaymentCalendarController {
     return this.svc.execute(id, req.user?.username || 'sistema');
   }
 
+  @Get('allocations/:id/rebote')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'PGP.260 — antes de marcar que un pago YA PAGADO rebotó: la devolución del banco de esa salida y su documento en Kepler. Sólo lee.' })
+  rebote(@Param('id') id: string): Promise<PaymentCalendarRebote> {
+    return this.svc.vistaDelRebote(id);
+  }
+
   @Post('allocations/:id/fallo')
   @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
-  @ApiOperation({ summary: 'Marca el pago como fallido — NO liquida la obligación, su saldo regresa a revisión.' })
+  @ApiOperation({ summary: 'Marca el pago como fallido — NO liquida la obligación, su saldo regresa a revisión. PGP.260: también el ya pagado que el banco devolvió (con motivo).' })
   fail(@Param('id') id: string, @Body() body: { reason?: string; aunque_salio?: string }, @Req() req: AuthedRequest) {
     return this.svc.fail(id, body?.reason, req.user?.username || 'sistema', body?.aunque_salio);
   }

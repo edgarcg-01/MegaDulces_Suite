@@ -52,6 +52,7 @@ import { CalendarioLiberarCorteDialogComponent } from '../components/calendario-
 import { SuficienciaCuentasPeekComponent } from '../components/suficiencia-cuentas-peek.component';
 import { avisoDelOrigen, lineaDeLaSemana, type AvisoDelOrigen } from './calendario-pagos-suficiencia';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
+import type { PaymentCalendarRebote } from '@megadulces/contracts';
 import { abrirPestanaParaPdf, cerrarPestanaDePdf, entregarUrl } from '../../../shared/util/abrir-pdf';
 import { firstValueFrom } from 'rxjs';
 import { PagosTabsComponent } from '../pagos-tabs.component';
@@ -1139,14 +1140,21 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                       } @else if (a.status === 'pending') {
                         <!-- [PGP.70] Abre el MISMO diálogo que el lote, con este pago solo: marcar no se deshace aquí. -->
                         <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [disabled]="!prepared(a) || !sePuedeMarcar(a) || saving()" (click)="abrirPagar(a)" [attr.aria-label]="'Marcar pagado el pago de ' + allocationTitle(a) + (sePuedeMarcar(a) ? '' : ': falta validarlo con el banco y su comprobante')">Pagado</button>
-                        <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [attr.aria-label]="'El pago de ' + allocationTitle(a) + ' rebotó'" (click)="openRebote(a)">Rebotó…</button>
-                      } @else if (a.status === 'failed') {
+                        <!-- [PGP.260] Marcar y mover piden la llave de gestionar, igual que su servidor. -->
+                        @if (canGestionar()) {
+                          <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" [attr.aria-label]="'El pago de ' + allocationTitle(a) + ' rebotó'" (click)="openRebote(a)">Rebotó…</button>
+                        }
+                      } @else if (a.status === 'failed' && canGestionar()) {
                         <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [attr.aria-label]="'Mover a otro día el pago de ' + allocationTitle(a)" (click)="openReprogram(a)"><span class="pi pi-calendar" aria-hidden="true"></span>&nbsp;Mover</button>
                       }
                       <!-- [PGP.194] Ya pagado: se le avisa al proveedor con el desglose y la transferencia (la celda estaba vacía). -->
                       @if (a.status === 'executed' && canGestionar()) {
                         <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" aria-haspopup="dialog" (click)="avisoProv.abrir(a.id, allocationTitle(a))"
                                 [attr.aria-label]="'Avisar al proveedor del pago de ' + allocationTitle(a)"><span class="pi pi-send" aria-hidden="true"></span>&nbsp;Avisar</button>
+                        <!-- [PGP.260] Ya pagado por el banco y el SPEI regresó: se marca con la devolución como prueba. -->
+                        @if (a.paid_bank_movement_id) {
+                          <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" aria-haspopup="dialog" [attr.aria-label]="'El pago de ' + allocationTitle(a) + ' rebotó'" (click)="openRebote(a)">Rebotó…</button>
+                        }
                       }
                     </td>
                   </tr>
@@ -1869,19 +1877,53 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     <p-dialog [(visible)]="reboteVisible" [modal]="true" header="El pago rebotó" [style]="{ width: '26rem' }">
       @if (reboteAllocation; as a) {
         <p class="cal-dlg-p"><strong>{{ allocationTitle(a) }}</strong> · {{ money(a.amount_assigned) }}</p>
+        <!-- [PGP.260] Ya pagado: primero lo que la Suite ve en el banco y en Kepler; el formulario, sólo si se puede marcar. -->
+        @if (a.status === 'executed') {
+          <div aria-live="polite">
+            @if (reboteVistaEstado() === 'cargando') {
+              <p class="cal-dlg-hint">Buscando la devolución en el banco…</p>
+            } @else if (reboteVistaEstado() === 'error') {
+              <p class="cal-dlg-p" role="alert">No se pudo revisar el banco: {{ reboteVistaError() }}</p>
+            } @else if (reboteVista(); as v) {
+              @if (v.motivo_no) {
+                <p class="cal-dlg-p"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ v.motivo_no }}</p>
+              } @else {
+                @if (v.devolucion; as d) {
+                  <p class="cal-dlg-p">El banco lo devolvió el {{ dayLong(d.fecha) }}: «{{ d.concepto || 'sin concepto' }}».</p>
+                }
+                <p class="cal-dlg-p">{{ v.kepler.documento ? 'Ya está cancelado en Kepler: X-D-26 ' + v.kepler.documento + '.' : 'La Suite no ligó un X-D-26 a este pago, y no ve uno vivo de sus facturas.' }} Al marcarlo, deja de contar como pagado.</p>
+                @if (v.cuenta_cancelada) {
+                  <p class="cal-dlg-hint cal-habito-nm"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> El banco dice que la cuenta destino está cancelada: el pago movido queda sin ella, para que lo prepares con otra.</p>
+                }
+              }
+            }
+          </div>
+        }
       }
-      <label class="cal-dlg-label" for="cal-reb-reason">Por qué rebotó</label>
-      <p-select appendTo="body" inputId="cal-reb-reason" [options]="reboteReasonOpts" [(ngModel)]="reboteReason" optionLabel="label" optionValue="value" placeholder="Motivo" [fluid]="true" class="cal-dlg-sel" />
-      @if (reboteReason === 'otro') {
-        <input pInputText type="text" [(ngModel)]="reboteDetail" placeholder="Detalle (obligatorio)" class="cal-dlg-full" aria-label="Detalle del motivo" />
+      @if (reboteSePuede()) {
+        <!-- Ya pagado: el motivo lo dice el banco (no se pregunta lo que la Suite ya sabe). -->
+        @if (reboteAllocation?.status !== 'executed') {
+          <label class="cal-dlg-label" for="cal-reb-reason">Por qué rebotó</label>
+          <p-select appendTo="body" inputId="cal-reb-reason" [options]="reboteReasonOpts" [(ngModel)]="reboteReason" optionLabel="label" optionValue="value" placeholder="Motivo" [fluid]="true" class="cal-dlg-sel" />
+          @if (reboteReason === 'otro') {
+            <input pInputText type="text" [(ngModel)]="reboteDetail" placeholder="Detalle (obligatorio)" class="cal-dlg-full" aria-label="Detalle del motivo" />
+          }
+        }
+        <label class="cal-dlg-label" for="cal-reb-date">Pagarlo el</label>
+        <input id="cal-reb-date" type="date" [(ngModel)]="reboteDate" [min]="todayIso" class="cal-date-input cal-dlg-full" />
+        <p class="cal-dlg-hint">Se marca como rebotado y se mueve a ese día con la misma preparación{{ reboteVista()?.cuenta_cancelada ? ', menos la cuenta destino' : '' }}. Si todavía no sabes cuándo, borra la fecha: queda rebotado en este día.</p>
+        <div class="cal-dlg-actions">
+          <button pButton type="button" class="p-button-text p-button-secondary" (click)="reboteVisible = false">Cancelar</button>
+          <button pButton type="button" [disabled]="saving() || !reboteReason || (reboteReason === 'otro' && !reboteDetail.trim())" [loading]="saving()" (click)="confirmRebote()">{{ reboteDate ? 'Mover al ' + dayLong(reboteDate) : 'Marcar que rebotó' }}</button>
+        </div>
+      } @else {
+        <div class="cal-dlg-actions">
+          <button pButton type="button" class="p-button-text p-button-secondary" (click)="reboteVisible = false">Cerrar</button>
+          @if (reboteAllocation && reboteVistaEstado() !== 'cargando') {
+            <button pButton type="button" class="p-button-outlined p-button-secondary" (click)="cargarVistaRebote(reboteAllocation)">Revisar otra vez</button>
+          }
+        </div>
       }
-      <label class="cal-dlg-label" for="cal-reb-date">Pagarlo el</label>
-      <input id="cal-reb-date" type="date" [(ngModel)]="reboteDate" [min]="todayIso" class="cal-date-input cal-dlg-full" />
-      <p class="cal-dlg-hint">Se marca como rebotado y se mueve a ese día con la misma preparación. Si todavía no sabes cuándo, borra la fecha: queda rebotado en este día.</p>
-      <div class="cal-dlg-actions">
-        <button pButton type="button" class="p-button-text p-button-secondary" (click)="reboteVisible = false">Cancelar</button>
-        <button pButton type="button" [disabled]="!reboteReason || (reboteReason === 'otro' && !reboteDetail.trim())" [loading]="saving()" (click)="confirmRebote()">{{ reboteDate ? 'Mover al ' + dayLong(reboteDate) : 'Marcar que rebotó' }}</button>
-      </div>
     </p-dialog>
 
     <!-- [PGP.257] Desbloquear a mano una factura «por confirmar»: vive en su componente (los estilos de la página pasaban el presupuesto). -->
@@ -4939,6 +4981,11 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   reboteDate = '';
   /** Los motivos de reprogramar que describen un rebote («presupuesto recortado» no lo es). */
   readonly reboteReasonOpts = REPROGRAM_REASON_OPTS.filter((o) => o.value !== 'presupuesto_recortado');
+  /** `[PGP.260]` De un pago ya pagado: lo que la Suite vio en el banco y en Kepler (`GET allocations/:id/rebote`). */
+  readonly reboteVista = signal<PaymentCalendarRebote | null>(null);
+  readonly reboteVistaEstado = signal<'no_aplica' | 'cargando' | 'error' | 'listo'>('no_aplica');
+  readonly reboteVistaError = signal('');
+  private reboteVistaSeq = 0;
 
   ngOnInit(): void {
     // `[TBL.1]` También el frame del ajuste de alto: si el componente se va con uno pendiente,
@@ -6700,6 +6747,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const fallas: string[] = [];
     // [PGP.184] Los movidos cuya factura ya debe menos en Kepler (una nota o devolución la bajó): bajaron solos o se avisa.
     const ajustes: PaymentCalendarAjusteAlSaldo[] = [];
+    // [PGP.260] Los que rebotaron por cuenta cancelada van sin cuenta destino: se dice cuáles hay que preparar otra vez.
+    const sinDestino: string[] = [];
     for (const a of pagos) {
       const fecha = this.fechaDeMover(a);
       try {
@@ -6708,6 +6757,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
         }));
         if (movido?.id) nuevosPorDia.set(fecha, [...(nuevosPorDia.get(fecha) ?? []), movido.id]);
         if (movido?.ajuste_al_saldo) ajustes.push(movido.ajuste_al_saldo);
+        if (movido?.cuenta_destino_quitada) sinDestino.push(this.allocationTitle(a));
       } catch (e) {
         fallas.push(`${this.allocationTitle(a)}: ${this.errMsg(e, 'error')}`);
       }
@@ -6723,6 +6773,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
       detail: (pagos.length === 1 ? `${this.allocationTitle(pagos[0])} pasó al ${this.dayLong(this.fechaDeMover(pagos[0]))}.` : `${ok} de ${this.pagos(pagos.length)} pasaron al ${dondeTxt}.`) + this.textoAjusteAlMover(ajustes) });
     const avisoMover = this.avisoNoAjustadoAlMover(ajustes);
     if (avisoMover) this.toast.add({ severity: 'warn', summary: 'Revisa el importe', detail: avisoMover, life: 12000 });
+    if (sinDestino.length) this.toast.add({ severity: 'warn', summary: 'Prepáralo con otra cuenta', life: 12000,
+      detail: `El banco devolvió ${sinDestino.join(', ')} por cuenta cancelada: el pago movido va sin cuenta destino.` });
     if (fallas.length) this.toast.add({ severity: 'error', summary: `${fallas.length} no se movieron`, detail: fallas.join(' · '), life: 10000 });
   }
 
@@ -6891,7 +6943,27 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   }
   openRebote(a: PaymentCalendarAllocation): void {
     this.reboteAllocation = a; this.reboteReason = null; this.reboteDetail = ''; this.reboteDate = this.siguienteHabil();
+    this.reboteVista.set(null);
+    this.reboteVistaEstado.set('no_aplica');
+    // `[PGP.260]` Ya pagado: lo devuelto lo dice el banco, así que el motivo ya viene puesto.
+    if (a.status === 'executed') { this.reboteReason = 'pago_devuelto'; this.cargarVistaRebote(a); }
     this.reboteVisible = true;
+  }
+  /** `[PGP.260]` Lee la devolución y el X-D-26 de un pago ya pagado; la acción se apaga hasta saber si se puede. */
+  cargarVistaRebote(a: PaymentCalendarAllocation): void {
+    const seq = ++this.reboteVistaSeq;
+    this.reboteVistaEstado.set('cargando');
+    this.http.get<PaymentCalendarRebote>(`${this.base}/allocations/${a.id}/rebote`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (v) => { if (seq !== this.reboteVistaSeq) return; this.reboteVista.set(v); this.reboteVistaEstado.set('listo'); },
+      error: (e) => { if (seq !== this.reboteVistaSeq) return; this.reboteVistaError.set(this.errMsg(e, 'error del servidor.')); this.reboteVistaEstado.set('error'); },
+    });
+  }
+  /** Un pendiente se marca siempre; uno ya pagado, sólo si la Suite vio la devolución y el X-D-26 cancelado. */
+  reboteSePuede(): boolean {
+    const estado = this.reboteVistaEstado();
+    const vista = this.reboteVista();
+    if (this.reboteAllocation?.status !== 'executed') return true;
+    return estado === 'listo' && !!vista?.puede;
   }
   /**
    * `[PGP.15]` **El rebote, en un paso: se marca y se mueve.** El backend ya tenía `fallo`, y la
@@ -6902,9 +6974,11 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   async confirmRebote(): Promise<void> {
     const a = this.reboteAllocation;
     const r = this.reboteReason;
-    if (!a || !r) return;
+    if (!a || !r || this.saving()) return;
+    if (!this.reboteSePuede()) return;
     const detalle = this.reboteDetail.trim();
-    const motivo = r === 'otro' ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r);
+    const causa = a.status === 'executed' ? this.reboteVista()?.devolucion?.causa?.trim() : '';
+    const motivo = (r === 'otro' ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r)) + (causa ? ` (el banco: ${causa})` : '');
     const fecha = this.reboteDate;
     this.saving.set(true);
     try {
@@ -6912,15 +6986,19 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     } catch (e) {
       this.saving.set(false);
       this.toast.add({ severity: 'error', summary: 'No se marcó el rebote', detail: this.errMsg(e, 'No se pudo marcar.') });
+      // `[PGP.260]` Lo que el servidor negó (Kepler, el banco) se vuelve a leer: el diálogo no se queda con un «se puede» viejo.
+      if (a.status === 'executed') this.cargarVistaRebote(a);
       return;
     }
     let movido = false;
+    let sinDestino = false;
     let ajusteRebote: PaymentCalendarAjusteAlSaldo | null = null;
     if (fecha) {
       try {
         const nuevo = await firstValueFrom(this.http.post<PaymentCalendarReprogramado | null>(`${this.base}/allocations/${a.id}/reprogramar`, { date: fecha, reason: r, reason_detail: r === 'otro' ? detalle : undefined }));
         await this.ordenarNuevos(fecha, nuevo?.id ? [nuevo.id] : []);
         movido = true;
+        sinDestino = !!nuevo?.cuenta_destino_quitada;
         if (nuevo?.ajuste_al_saldo) ajusteRebote = nuevo.ajuste_al_saldo;
       } catch (e) {
         this.toast.add({ severity: 'warn', summary: 'Quedó marcado que rebotó, pero no se movió', detail: this.errMsg(e, 'No se pudo mover.'), life: 10000 });
@@ -6930,8 +7008,9 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     this.reboteVisible = false;
     this.invalidarDeuda();
     this.reload();
-    if (movido) this.toast.add({ severity: 'success', summary: 'Rebotó y se movió', life: ajusteRebote?.ajustadas.length ? 10000 : undefined,
-      detail: `${this.allocationTitle(a)} pasó al ${this.dayLong(fecha)}.` + this.textoAjusteAlMover(ajusteRebote ? [ajusteRebote] : []) });
+    if (movido) this.toast.add({ severity: 'success', summary: 'Rebotó y se movió', life: ajusteRebote?.ajustadas.length || sinDestino ? 10000 : undefined,
+      detail: `${this.allocationTitle(a)} pasó al ${this.dayLong(fecha)}.` + (sinDestino ? ' Va sin cuenta destino: prepáralo con otra cuenta.' : '')
+        + this.textoAjusteAlMover(ajusteRebote ? [ajusteRebote] : []) });
     const avisoRebote = movido && ajusteRebote ? this.avisoNoAjustadoAlMover([ajusteRebote]) : '';
     if (avisoRebote) this.toast.add({ severity: 'warn', summary: 'Revisa el importe', detail: avisoRebote, life: 12000 });
     else if (!fecha) this.toast.add({ severity: 'info', summary: 'Marcado que rebotó', detail: `${this.allocationTitle(a)} queda en este día hasta que lo muevas.` });
