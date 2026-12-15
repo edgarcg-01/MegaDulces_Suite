@@ -336,6 +336,21 @@ const COMPUERTAS = [
    * forma `Region/Ciudad`), y por eso la región se ancla contra la lista real de la base IANA.
    */
   { nombre: 'zona-angular', script: 'check-zona-angular.js', que: 'nadie le pasa a Angular un nombre de zona IANA: el pipe date lo IGNORA y pinta la hora del reloj de quien mira', push: true, ms: 907 },
+
+  /*
+   * `[ICR.R1.1d]` **Un recorte de codigo fuente cuyo limite nadie comprobo.** Decenas de pruebas leen un archivo,
+   * recortan el cuerpo de una funcion y miran que hay dentro. `indexOf` devuelve **-1** cuando no encuentra, y
+   * `slice(i, -1)` NO falla: devuelve desde `i` hasta el final del archivo, asi que el instrumento mide todo lo
+   * que viene despues. Medido el 2026-12-15, los dos casos que la pagan: `precedencia-del-factor` acusaba a una
+   * funcion limpia por algo que estaba 200 lineas mas abajo (12,000 de 12,001 caracteres), y `anden-menu` media
+   * 4,817 donde el metodo tiene 368. Las dos eran rojas en la maquina de cada dev y verdes en el CI, porque la
+   * causa inmediata era el CRLF de Windows. ⚠️ Y como falla depende de la asercion: con `not.toContain` da falso
+   * ROJO; con `toContain`, falso VERDE, que no se ve nunca. Marca el `.slice(` que recibe un `indexOf(` dentro de
+   * sus propios argumentos: esa forma es justo la que impide comprobar el -1. Nace con 133 sellados en 59
+   * archivos, y la lista solo baja. Medido: 580 ms sobre 2,028 specs. `--self-test` con 14 casos, 6 en rojo a
+   * proposito; cuatro de los verdes existen porque estas pruebas CITAN codigo dentro de cadenas y comentarios.
+   */
+  { nombre: 'recorte-sin-control', script: 'check-recorte-sin-control.js', que: 'ningun recorte de codigo fuente calcula su limite con un indexOf sin comprobar el -1: slice(i, -1) devuelve el resto del archivo y la prueba mide otra cosa', push: true, ms: 580 },
   // `[DS.1]` / `[DS.3]` Las dos de la auditoría del design system (2026-10-02/03). ⚠️ Nacieron
   // cableadas SÓLO en `ci.yml` — o sea que `npm run check` no las corría y el push tampoco, que
   // es **el mismo defecto que este archivo existe para que no se pueda escribir**, en el otro
