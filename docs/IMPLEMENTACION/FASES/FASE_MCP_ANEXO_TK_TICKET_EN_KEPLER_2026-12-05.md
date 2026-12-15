@@ -463,6 +463,9 @@ revisa «el último».
 
 ## 10. Ficha MCP.53 — «Tu carga»: el vendedor recibe su carga con un toque y la guía le aparece a la cajera (2026-12-14) · espera tu firma
 
+> ⏸️ **Reemplazada el 2026-12-15 por MCP.59 (§14):** la guía la genera la cajera cuando el vendedor se la pide. Se conserva por lo
+> que documenta del flujo de hoy.
+>
 > Reemplaza a **R4 / D-52.5** de §9: en vez de adivinar cuál es «el último pedido» del vendedor, **lo dice él** al recibir la
 > carga. Pedido del dev: *«las guías tienen que valer hasta que el vendedor carga su mercancía… que le aparezca "esta es
 > tu carga", le dé el visto bueno y rápidamente le aparezca la guía a la cajera».*
@@ -676,7 +679,7 @@ SELECT CASE WHEN btrim(coalesce(d.c13, '')) = '' THEN 'sin grupo' WHEN j.c1 IS N
 | **A** | La cuenta sale del grupo (12.1) | la consulta no deja diferencias sin explicar |
 | **B** | Teclado, botones de guía y tickets; luego «No hubo» y códigos | la cajera revisa un pedido completo sin mouse |
 | **C** | Al dar «revisado» se cobra y sale el ticket (MCP.52) | 10 días sin capturas a mano |
-| **D** | El vendedor recibe su carga y la guía le aparece a la cajera con el total a entregar (MCP.53) | las guías cuadran contra sus tickets |
+| **D** | La cajera genera e imprime la guía del vendedor con el total a entregar (MCP.59, reemplaza MCP.53) | las guías cuadran contra sus tickets |
 | **E** | Si Kepler cae, las ventas se acumulan y suben solas | simulacro en copia: cae, vuelve, y no falta ni se repite ninguna |
 | **F** | Apertura y corte desde la Suite | su propia ficha |
 
@@ -739,6 +742,59 @@ doble clic y reintento → un ticket · app sin señal → no pierde el pedido �
 
 **NO MEDIDO:** cuántos de esos clientes están en ruta vecinal y en la 01 · cuántos tienen los dos registros en la misma
 sucursal · si sus listas de precio o su grupo difieren. La base local no sirve: su copia de `kdud` trae 12 clientes por sucursal.
+
+## 14. Ficha MCP.59 — la cajera genera la guía de carga cuando el vendedor termina sus tickets (2026-12-15) · espera la firma de Edgar
+
+> Pedido del dev: *«quiero que sea cuando el vendedor termine sus tickets, le diga a la cajera… que le genere su guía de carga
+> y se imprima; éste será el nuevo método en lugar del que ya usan»*. Reemplaza a MCP.53 (§10). Nada de esto está en código.
+
+```
+1. Acto:       generar e imprimir la guía de un vendedor con lo que ya se le cobró
+2. Quién:      cajera (PC de la caja). El vendedor sólo la pide de palabra y la firma
+3. Cuándo:     cuando el vendedor termina sus tickets, antes de salir a ruta
+4. Tamaño:     MEDIANO: dos papeles; cambia quién arma la guía, y contra ella se entrega y se liquida dinero (MCP.6, MCP.7)
+5. Datos:      commercial.load_guides y load_guide_orders, como están. SIN migración: `rider_user_id` = el vendedor,
+               `created_by` = la cajera
+6. Heredado:   cargar() (candado, sin duplicar, partes de otra sucursal), imprimir() (PDF, congelado, reimpresión),
+               «No entregado» y liquidación: no cambian
+7. Decisiones: D-59.1 a D-59.7
+8. Rebanadas:  R1 generar e imprimir en un paso, en el servidor → R2 botón en Revisión → R3 se quita la pesca
+9. Pruebas:    al pie
+```
+
+**Hoy:** el vendedor o repartidor escoge pedido por pedido en su celular (`/llevar`) y la cajera imprime lo que él juntó. Se
+puede pescar un pedido sin revisar ni cobrar, y la guía queda a nombre de quien la pescó.
+
+**Con el cambio:**
+1. El vendedor le dice a la cajera que ya terminó.
+2. En Revisión, junto al nombre del vendedor, ella ve «4 cobrados · $X» y **«Generar guía de carga»**.
+3. Ve la lista y el total a entregar. Si a ese vendedor le falta algo por revisar o cobrar, sale arriba, con su nombre.
+4. Un toque: se crea a nombre del vendedor, se congela y se imprime. Si el papel falla, se reimprime la misma.
+5. Al vendedor le aparece en el celular para entregar, igual que hoy. Lo que se cobre después va en otra guía.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-59.1** | ¿Qué entra? | a) sólo lo revisado y con ticket de Kepler, aún sin guía · b) también lo revisado sin cobrar | **a)** La liquidación suma tickets: sin ticket, el total a entregar sale corto |
+| **D-59.2** | ¿Y si le falta un pedido por revisar o cobrar? | a) se avisa cuáles y se puede generar sin ellos · b) no deja generar | **a)** Un pedido atorado no detiene la ruta; luego va en otra guía |
+| **D-59.3** | ¿Y si la mercancía la lleva un repartidor? | a) la guía sale a nombre del vendedor, y la cajera puede cambiar quién la lleva · b) siempre el vendedor | **a)** Quien la lleva firma, entrega y responde por el dinero |
+| **D-59.4** | ¿Qué pasa con escoger pedidos en el celular? | a) se quita por sucursal cuando la 01 lleve 5 días sin problema · b) se quita en todas el mismo día | **a)** Sólo la 01 cobra desde la Suite. En las demás el ticket se hace a mano y hay que ligarlo primero |
+| **D-59.5** | ¿Guías abiertas con el método anterior al cambiar? | a) se imprimen y liquidan como están · b) se cancelan | **a)** Ninguna se pierde |
+| **D-59.6** | ¿Cambia la firma o el papel? | a) no: el mismo PDF · b) ticket de 80 mm | **a)** Si la caja lo pide en la impresora de tickets, se hace aparte |
+| **D-59.7** | ¿Y si el cliente recoge en la sucursal un pedido ya cobrado? | a) la cajera lo quita de la lista antes de imprimir · b) entra siempre | **a)** Si entra, el vendedor firma por mercancía y dinero que no lleva |
+
+**Hallazgo al hacer la maqueta (2026-12-15):** Revisión sólo lista vendedores con pedidos por revisar, así que el nombre
+desaparece justo cuando pediría su guía. En R2 el vendedor se queda en la lista mientras tenga cobrados sin guía.
+
+**Reglas que no cambian:** un pedido va en una sola guía · una guía por sucursal y ruta, así que un vendedor con dos rutas
+imprime dos hojas en el mismo toque · quien se lleva la carga no puede liquidar su propia vuelta · entregar exige guía impresa.
+
+**Pruebas:** vendedor con 3 cobrados y 1 sin cobrar → entran 3 y se nombra el otro · doble clic o dos cajeras → una guía · pedido
+cancelado no entra · dos rutas → dos guías · falla el PDF → no queda guía a medias · otra sucursal → 404 · el vendedor
+entrega desde su celular y la cajera liquida. **Negativa:** un pedido sin ticket no entra. La simulación
+`preventa.simulacion.it.spec.ts` usa la pesca: se **agrega** el camino nuevo; la pesca se retira de ahí en R3, con permiso (ley 16).
+
+**NO MEDIDO:** guías por día y de quién son (vendedor o repartidor) · cuántos vendedores salen con dos rutas · sucursales que hoy
+usan la pesca. Se mide en prod, sólo lectura, antes de R3.
 
 ## Bitácora
 
@@ -863,6 +919,7 @@ sucursal · si sus listas de precio o su grupo difieren. La base local no sirve:
 - **2026-12-15** — **Revisión, probando con la cajera de prueba en local** (el dev). (1) `[MCP.40.3.1]` Quien tiene la clave de cobrar en Kepler, al terminar la revisión **se queda en el pedido revisado**, donde está «Cobrar en Kepler», con «Seguir con el siguiente · <folio>» o «Volver a la lista»; antes saltaba al siguiente y el botón no se veía nunca («cuando termino de revisar un solo pedido no me sale el botón»). El botón dice «Terminar la revisión y cobrar». Sin la clave (hoy, todo prod) el flujo no cambia. (2) `[MCP.55]` `[MCP.54]` «Quitar del pedido» y «Ya lo acomodé» medían todo el ancho y aplastaban el nombre a una palabra por renglón: ahora miden su texto y en el teléfono bajan a su propio renglón. Pruebas: `almacen-revision-preventa.cobrar-al-terminar.spec.ts` 3/3 (con la clave se queda; con otro pendiente se sigue; sin la clave, el flujo de siempre), mutante en rojo (2 de 3); la pantalla 74/74; `check:pantalla almacen` 0 nuevas. Miré: las filas con el CSS real de la pantalla en una página de prueba a 1000 y 390 px, y el flujo en la pantalla viva local en la captura del dev (se quedó en el pedido revisado con «Cobrar en Kepler»). Quedan para la firma de Edgar, con maqueta: granel pesado una sola vez en la Revisión (D10/D18), venta sin cliente registrado, ticket impreso de 80 mm (cabe en la ficha MCP.52 de §9), y la liquidación de rutas con el conteo y los medios de pago de `/tienda/arqueo`.
 - **2026-12-15** — **«Cobrar en Kepler» en uso real en Padre Hidalgo: dos frenos que no dejaban cobrar** (el dev, con capturas de prod; corrige el renglón de arriba: en prod ya hay quien tiene la clave). (1) `[TK.UI.1]` Los tickets a mano se buscaban desde la captura del pedido y las ventas viejas del cliente frenaban el cobro: ahora desde el día de la revisión (PR #788, mergeado). (2) `[MCP.40.2.2]` «1 renglón(es) sin clave de producto» no decía cuál: el motivo ahora nombra el producto y qué hacer, y la Revisión lo avisa ANTES de terminar (en el renglón y junto al botón), cuando todavía se puede «Quitar del pedido». Sólo a quien puede cobrar. Pruebas: `almacen-revision-preventa.sin-clave-kepler.spec.ts` 2/2 y mutante en rojo; caso nuevo en `ticket-kepler.ticket-a-mano.it.spec.ts`. NO MEDIDO: la pantalla viva con el aviso, y cuál fue el producto en prod (sin acceso a la base). Pendiente de Edgar: que el vendedor no pueda pedir un producto sin clave.
 - **2026-12-15** — **`[MCP.10.2]` 🧪 La Revisión ya no pierde el avance** (el dev: *«cuando actualizo se me borra todo el trabajo»*). El avance se guardaba en el navegador, pero la sesión vencida (401) vaciaba `localStorage` con él: es el defecto de COT.50 en otra pantalla. Ahora se conserva cuando la persona no cerró la sesión, y también se guardan los motivos elegidos y la cantidad a medio escribir. Lo guardado dice de quién es: no se le presenta a otra cajera. Pruebas: `almacen-revision-preventa.avance-guardado.spec.ts` 4/4, 3 en rojo sin el arreglo. NO MEDIDO: la pantalla viva. Límites: sin señal la pantalla no abre el pedido hasta que vuelve (lo contado sigue guardado), y si el pedido cambia de renglones se empieza de nuevo.
+- **2026-12-15** — **Ficha MCP.59** en §14: la guía la genera la cajera cuando el vendedor termina sus tickets (pedido del dev); reemplaza MCP.53. Mediana, sin migración: espera a Edgar.
 - **2026-12-15** — **Ficha MCP.58** en §13: cliente con doble registro (regla del dev). Grande: espera a Edgar. No corrige el rechazo de las dos cuentas (ése es D-57.1); usa las ligas que salgan de ALC.10.4 en vez de abrir otra lista.
 - **2026-12-15** — **MCP.57, lo chico de la rebanada B, en local** (commit local, sin PR): teclado en Revisión (cada botón dice su tecla), botones «Guías de carga» y «Tickets», la pantalla usa el ancho de la PC (dos columnas al revisar) y reimprimir el ticket, también escaneando el QR de un pedido de otro día (GET `warehouse/presale-review/ticket/:code`, sólo lee). 110 pruebas de pantalla en verde; el servicio nuevo corrió contra la base local con `app_runtime`. Miré las capturas con `/api` simulado. NO MEDIDO: impresora real, API local y prod. «Tickets» y «Reimprimir» no se ven hasta repartir `COMMERCIAL_TICKETS_VER`.
 - **2026-12-15** — **Ficha MCP.57** en §12 (el dev: *«que todo se haga con la interfaz de Suite y en Kepler se vaya generando por atrás»*): la ruta vecinal completa desde la Suite, en seis rebanadas, D-57.1 a D-57.7 para Edgar. Origen inmediato: un cobro frenado porque las facturas del cliente van a `401-001` y `401-004`; la regla por grupo de CSU.46 contesta N5. Sin código. NO MEDIDO: lo dice la ficha.
