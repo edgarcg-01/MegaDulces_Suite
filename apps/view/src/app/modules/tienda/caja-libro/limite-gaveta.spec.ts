@@ -19,6 +19,7 @@ const CAJA = '7b0e4a52-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
 const LIM: LimiteDelTurno = { id: 'regla-1', aviso: 1000, maximo: 1500, alcance: 'sucursal' };
 const resp = (o: Partial<NonNullable<LimiteGavetaRespuesta['limite']>> | null = {}): LimiteGavetaRespuesta => ({
   device_id: CAJA, warehouse_code: '04', fecha: '2026-12-15', generated_at: '2026-12-15T15:00:00.000Z',
+  freshness: { data_as_of: '2026-12-15T15:00:00.000Z', status: 'fresh', stale: false, age_human: 'segundos', inputs: [] },
   limite: o === null ? null : { id: 'regla-1', aviso: 1000, maximo: 1500, moneda: 'MXN', alcance: 'sucursal', vigente_desde: '2026-12-01', vigente_hasta: null, ...o },
 });
 

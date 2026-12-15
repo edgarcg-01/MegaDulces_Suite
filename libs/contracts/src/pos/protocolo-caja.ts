@@ -463,6 +463,8 @@ export interface LimiteGavetaRespuesta {
   fecha: string;
   limite: LimiteGaveta | null;
   generated_at: string;
+  /** La regla es de la Suite y se lee al momento (no pasa por una ingesta): su edad es la de esta lectura. */
+  freshness: Freshness;
 }
 
 /** El cuerpo JSON de la API tiene tope (2 MB); se deja margen para el sobre. */

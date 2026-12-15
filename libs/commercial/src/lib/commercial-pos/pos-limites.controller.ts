@@ -2,7 +2,8 @@ import { Controller, Get, Injectable, NotFoundException, Query, UseGuards } from
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { LimiteGavetaRespuesta } from '@megadulces/contracts/pos/protocolo-caja';
 import {
-  Permission, RequireAnyPermission, RolesGuard, ScopeService, TenantContextService, TenantKnexService, todayMx,
+  composeFreshness, evalInput, Permission, RequireAnyPermission, RolesGuard, ScopeService, TenantContextService,
+  TenantKnexService, todayMx,
 } from '@megadulces/platform-core';
 import { sucursalDeCaja } from './pos-libro';
 import { limiteVigente } from './pos-limites';
@@ -26,7 +27,12 @@ export class PosLimitesService {
     const fecha = todayMx();
     const r = await this.tk.run(tenantId, (trx) => limiteVigente(trx, tenantId, id, fecha));
     if (!r) throw new NotFoundException('Esa caja no está registrada.');
-    return { device_id: id, warehouse_code: r.warehouse_code, fecha, limite: r.limite, generated_at: new Date().toISOString() };
+    const leido = new Date().toISOString();
+    // La regla vive en una tabla de la Suite y se leyó en esta misma consulta: el dato es de este momento.
+    return {
+      device_id: id, warehouse_code: r.warehouse_code, fecha, limite: r.limite, generated_at: leido,
+      freshness: composeFreshness([evalInput('commercial.pos_cash_limits', 'Límite de gaveta de la caja', leido, 24)]),
+    };
   }
 }
 
