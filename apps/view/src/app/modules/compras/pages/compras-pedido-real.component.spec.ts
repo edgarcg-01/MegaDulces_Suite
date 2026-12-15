@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
@@ -1154,7 +1155,7 @@ describe('[SUC.2] la sucursal se nombra, no se numera', () => {
 
   it('⛔ la plantilla no pinta códigos de sucursal sueltos (el patrón viejo era la clase pr-mono con el código)', () => {
     const fuente = readFileSync(join(__dirname, 'compras-pedido-real.component.ts'), 'utf8');
-    const plantilla = fuente.slice(fuente.indexOf('template: `'), fuente.indexOf('styles: [`'));
+    const plantilla = tramoDe(fuente, 'template: `', 'styles: [`');
     expect(plantilla).not.toMatch(/\{\{\s*(b|e|z|u)\.(code|hubCode|warehouse_code|from_code)\s*\}\}/);
     expect(plantilla).not.toMatch(/todo a \{\{\s*z\.hubCode/);
   });

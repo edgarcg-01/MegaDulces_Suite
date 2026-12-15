@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -84,13 +85,13 @@ describe('[IC.F7] tras un código no reconocido, el foco vuelve al código', () 
   it('`[ICR.M49]` con varios candidatos también se devuelve el foco, después de mostrarlos', () => {
     const posAmbiguo = rama.indexOf("cuerpo['code'] === 'CODIGO_AMBIGUO'");
     expect(posAmbiguo, 'no se encontró la rama del código ambiguo').toBeGreaterThan(-1);
-    const tramo = rama.slice(posAmbiguo, rama.indexOf('return;', posAmbiguo));
+    const tramo = rama.slice(posAmbiguo, posicionDe(rama, 'return;', posAmbiguo));
     expect(tramo).toContain('this.candidatos.set(lista);');
     expect(tramo.indexOf('this.candidatos.set(lista);')).toBeLessThan(tramo.indexOf('this.devolverFocoAlCodigo();'));
   });
 
   it('⛔ SIN RED no se devuelve: ahí «no reconocido» significa «todavía no lo sé»', () => {
-    const metodo = CONTEO.slice(CONTEO.indexOf('private devolverFocoAlCodigo()'));
+    const metodo = tramoDe(CONTEO, 'private devolverFocoAlCodigo()');
     const posRed = metodo.indexOf('if (!this.offline.online()) return;');
     const posFoco = metodo.indexOf('this.focusCode();');
     expect(posRed, 'falta el freno por red').toBeGreaterThan(-1);
@@ -99,7 +100,7 @@ describe('[IC.F7] tras un código no reconocido, el foco vuelve al código', () 
   });
 
   it('no le arrebata el foco a quien ya está tecleando una cantidad', () => {
-    const metodo = CONTEO.slice(CONTEO.indexOf('private devolverFocoAlCodigo()'));
+    const metodo = tramoDe(CONTEO, 'private devolverFocoAlCodigo()');
     expect(metodo).toContain('if (this.qty() !== null && this.qty() !== undefined) return;');
     expect(metodo).toContain('document.activeElement !== campo');
   });

@@ -7,6 +7,7 @@
  * 3. Un rechazo se lee en cuanto la cola cambia, también cuando sube sola al volver la señal.
  */
 import { readFileSync } from 'fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signal } from '@angular/core';
@@ -133,7 +134,7 @@ describe('ICR.UI.18 · candados en la pantalla', () => {
   it('cualquier cambio de la cola relee lo rechazado y lo que espera a una persona', () => {
     const i = C.indexOf('private readonly releerAlCambiarLaCola = effect(');
     expect(i).toBeGreaterThan(0);
-    const cuerpo = C.slice(i, C.indexOf('\n  });\n', i));
+    const cuerpo = C.slice(i, posicionDe(C, '\n  });\n', i));
     for (const s of ['this.offline.pending();', 'this.offline.rechazadas();', 'this.offline.reemplazadas();', 'this.offline.esperandoEleccion();', 'this.refreshDiscarded();', 'this.refreshAmbiguos();']) {
       expect(cuerpo).toContain(s);
     }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -69,13 +70,13 @@ function afirmarPlantillaDeRotulos(fuente: string) {
 function afirmarProcedenciaDeLaUnidad(fuente: string) {
   const m = metodoDe(fuente, 'private resolveCode()', 'elegirProducto(c: CandidatoDeBusqueda)');
   expect(m, 'no se encontró resolveCode()').not.toBe('');
-  const inicio = m.slice(0, m.indexOf('this.svc.resolveInventoryProduct('));
+  const inicio = tramoDe(m, 0, 'this.svc.resolveInventoryProduct(');
   expect(inicio, 'la unidad del producto anterior se queda pegada').toContain('this.unidad.set(null);');
   expect(inicio).toContain('this.unidadConfirmada.set(false);');
-  const ok = m.slice(m.indexOf('next: (p) => {'), m.indexOf('error: async'));
+  const ok = tramoDe(m, 'next: (p) => {', 'error: async');
   expect(ok).toContain('this.unidadConfirmada.set(true);');
-  const local = m.slice(m.indexOf('const c = await this.offline.resolveLocal('));
-  expect(local.slice(0, local.indexOf('return;')), 'lo del catálogo local se da por confirmado')
+  const local = tramoDe(m, 'const c = await this.offline.resolveLocal(');
+  expect(tramoDe(local, 0, 'return;'), 'lo del catálogo local se da por confirmado')
     .toContain('this.unidadConfirmada.set(false);');
   expect(fuente, 'la decisión volvió a mirar la señal').not.toMatch(/rotulosDeUnidad[\s\S]{0,200}offline\.online\(\)/);
 }
@@ -163,7 +164,7 @@ function afirmarAvanceConectado(fuente: string) {
   expect(p).not.toContain('avance().llevas');
   expect(p).not.toContain('{{ avance().contados }}</b>/<b>{{ avance().total }}');
   const m = metodoDe(fuente, 'private refreshProgress()', 'reintentarAvance() {');
-  const rama = m.slice(m.indexOf('error: () => {'));
+  const rama = tramoDe(m, 'error: () => {');
   expect(rama, 'refreshProgress() no tiene rama de error').toContain('this.progresoFallo.set(true);');
   const timer = metodoDe(fuente, 'private startPeriodicFlush()', 'private stopPeriodicFlush()');
   expect(timer, 'el avance caído ya no se vuelve a pedir solo')
@@ -230,7 +231,7 @@ function afirmarCapturaSinFaseConectada(fuente: string) {
   const encola = submit.indexOf('await this.offline.queueScan(');
   expect(encola, 'submit() ya no guarda la captura').toBeGreaterThan(-1);
   // Entre calcular la fase y guardar NO hay un `return`: sin fase se guarda igual.
-  const entre = submit.slice(submit.indexOf('const capturePass = this.faseParaCapturar();'), encola);
+  const entre = submit.slice(posicionDe(submit, 'const capturePass = this.faseParaCapturar();'), encola);
   expect(entre, 'submit() vuelve a salirse sin guardar cuando no hay fase').not.toMatch(/\breturn\b/);
   // La lectura fresca le asigna la fase a lo guardado sin ella.
   const leer = metodoDe(fuente, 'private refreshProgress()', 'reintentarAvance() {');

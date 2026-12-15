@@ -35,6 +35,10 @@
       "@megadulces/contracts/authz/scope-areas": ["../../libs/contracts/src/authz/scope-areas.ts"],
       // [PDV.R1] El protocolo de la caja: la caja arma y sella cada evento con las mismas reglas que valida la central.
       "@megadulces/contracts/pos/protocolo-caja": ["../../libs/contracts/src/pos/protocolo-caja.ts"],
+      // [ICR.R1.1] SÓLO para los specs que leen código fuente: recorta con control del -1.
+      // Usa `node:fs`, así que NUNCA puede entrar a un chunk del navegador — y no entra, porque
+      // `tsconfig.app.json` deja fuera los `*.spec.ts`. Va acá y no sólo en la base por [ID.28].
+      "@megadulces/contracts/testing/recorte-de-fuente": ["../../libs/contracts/src/testing/recorte-de-fuente.ts"],
       // [EMB.24] Lo que el NAVEGADOR importa con valor (textos, validaciones) entra por subruta: por el
       // barrel caía en el chunk compartido que `main` carga al arrancar (+1.5 kB sobre el presupuesto).
       "@megadulces/contracts/http/cierre-viaje": ["../../libs/contracts/src/http/cierre-viaje.contract.ts"],

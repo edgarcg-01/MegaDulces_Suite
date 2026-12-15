@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import {
   cancelacionDelFolio,
@@ -52,7 +53,7 @@ describe('ICR.UI.17 · la jornada de un folio cerrado no sigue «Contando»', ()
 });
 
 describe('ICR.UI.17 · candados sobre la plantilla (con su mutante)', () => {
-  const kpi = DET.slice(DET.indexOf('readonly kpiItems'), DET.indexOf('readonly ciego'));
+  const kpi = tramoDe(DET, 'readonly kpiItems', 'readonly ciego');
 
   it('la tira pregunta si se calcularon ANTES de publicar discrepancias y valor', () => {
     const guardia = kpi.indexOf('if (!discrepanciasCalculadas(p.status)) {');
@@ -75,14 +76,14 @@ describe('ICR.UI.17 · candados sobre la plantilla (con su mutante)', () => {
   });
 
   it('el encabezado dice la sucursal y quién canceló; el recargar tiene nombre', () => {
-    const head = DET.slice(DET.indexOf('<header class="surf-page-head"'), DET.indexOf('</header>'));
+    const head = tramoDe(DET, '<header class="surf-page-head"', '</header>');
     expect(head).toContain('@if (sucursal(); as suc)');
     expect(head).toContain('@if (cancelacion(); as c)');
     expect(head).toContain('aria-label="Recargar el folio"');
   });
 
   it('las jornadas: con nombre, estado en palabras y sin sumar unidades distintas', () => {
-    const j = DET.slice(DET.indexOf('Jornadas de conteo</h2>'), DET.indexOf('<!-- Filtro -->'));
+    const j = tramoDe(DET, 'Jornadas de conteo</h2>', '<!-- Filtro -->');
     expect(j).toContain("{{ s.nombre || s.username || '—' }}");
     expect(j).toContain('estadoDeJornada(s.status, isTerminal())');
     expect(j).not.toContain('s.units_counted');
@@ -121,7 +122,7 @@ describe('ICR.UI.17 · lo que encontró la revisión con ojos nuevos (verificado
 describe('ICR.UI.17 · tiempos de carga: lo que sólo sirve con el folio abierto no se pide cerrado', () => {
   const metodo = (nombre: string) => {
     const i = DET.indexOf(`  private ${nombre}(`);
-    return DET.slice(i, DET.indexOf('\n  }\n', i));
+    return DET.slice(i, posicionDe(DET, '\n  }\n', i));
   };
   it('el tablero de anaqueles sólo se pide dentro de la decisión por estado (en cancelado daba 409)', () => {
     expect(DET.split('this.svc.rackBoard(').length - 1).toBe(1);

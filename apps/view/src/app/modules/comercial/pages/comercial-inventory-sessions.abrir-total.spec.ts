@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { LINEA_DEL_TOTAL, UMBRAL_TOTAL_PCT, hayCapturaAlAbrir, motivoParaNoAbrir, type FormAbrir } from './comercial-inventory-sessions.component';
 
@@ -67,7 +68,7 @@ describe('[ICR.UI.J] cerrar «Abrir folio» con algo capturado', () => {
 
 describe('[ICR.UI.J] la plantilla de «Abrir folio»', () => {
   const fuente = readFileSync(join(__dirname, 'comercial-inventory-sessions.component.ts'), 'utf8');
-  const dialogo = fuente.slice(fuente.indexOf('<!-- Dialog: abrir folio'), fuente.indexOf('</p-dialog>', fuente.indexOf('<!-- Dialog: abrir folio')));
+  const dialogo = fuente.slice(posicionDe(fuente, '<!-- Dialog: abrir folio'), posicionDe(fuente, '</p-dialog>', posicionDe(fuente, '<!-- Dialog: abrir folio')));
 
   it('no se cierra al tocar fuera ni con Esc sin preguntar', () => {
     expect(dialogo).toContain('[dismissableMask]="false"');

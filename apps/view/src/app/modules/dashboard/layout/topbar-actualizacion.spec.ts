@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -91,7 +92,7 @@ describe('[HF.1] el aviso de versión nueva', () => {
    * el chrome — o que lo discuta, pero no en silencio.
    */
   it('NEGATIVA: la barra no usa el ícono de actualizar para otra cosa', () => {
-    const chrome = layoutHtml.slice(0, layoutHtml.indexOf('<main'));
+    const chrome = tramoDe(layoutHtml, 0, '<main');
     expect(chrome).not.toMatch(/pi-refresh/);
   });
 });

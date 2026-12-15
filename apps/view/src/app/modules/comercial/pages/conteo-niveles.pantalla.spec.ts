@@ -4,6 +4,7 @@
  * Cada afirmación tiene su prueba NEGATIVA: se rompe la fuente a propósito y la afirmación truena.
  */
 import { readFileSync } from 'node:fs';
+import { posicionAtras, posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -94,11 +95,11 @@ function afirmarVentanaDeNiveles(fuente: string) {
   // «Todos están vacíos» es secundario, sólo con más de un nivel, y se apaga al marcar (un doble toque no confirma).
   const todos = p.indexOf('(click)="tocarTodosVacios()"');
   expect(todos, 'falta «Todos están vacíos»').toBeGreaterThan(-1);
-  const botonTodos = p.slice(p.lastIndexOf('<button', todos), p.indexOf('</button>', todos));
+  const botonTodos = p.slice(posicionAtras(p, '<button', todos), posicionDe(p, '</button>', todos));
   expect(botonTodos).toContain('Todos están vacíos');
   expect(botonTodos, '«Todos están vacíos» volvió a ser el botón principal').toContain('severity="secondary" [outlined]="true"');
   expect(botonTodos).toContain('[disabled]="!!textoConfirmar()"');
-  expect(p.slice(p.lastIndexOf('@if (', todos), todos)).toContain('@if (faltan.length > 1) {');
+  expect(p.slice(posicionAtras(p, '@if (', todos), todos)).toContain('@if (faltan.length > 1) {');
   // El que marca NO cierra…
   const tocar = metodoDe(fuente, '  tocarTodosVacios() {', '  confirmarVacios() {');
   expect(tocar, 'no se encontró tocarTodosVacios()').not.toBe('');
@@ -111,8 +112,8 @@ function afirmarVentanaDeNiveles(fuente: string) {
   const confirmar = p.indexOf('(click)="confirmarVacios()"');
   expect(confirmar, 'falta el botón que confirma los vacíos').toBeGreaterThan(-1);
   expect(confirmar, 'el botón que confirma quedó donde estaba «Todos están vacíos»').toBeGreaterThan(p.indexOf('</ul>', todos));
-  expect(p.slice(p.lastIndexOf('@if (', confirmar), p.indexOf('</button>', confirmar))).toContain('@if (textoConfirmar(); as t) {');
-  expect(p.slice(confirmar, p.indexOf('</button>', confirmar))).toContain('{{ t }}');
+  expect(p.slice(posicionAtras(p, '@if (', confirmar), posicionDe(p, '</button>', confirmar))).toContain('@if (textoConfirmar(); as t) {');
+  expect(p.slice(confirmar, posicionDe(p, '</button>', confirmar))).toContain('{{ t }}');
   expect(fuente).toContain('return p && todosMarcadosVacios(p, this.respuestasNiveles()) ? textoConfirmarVacios(p) : null;');
   const cierra = metodoDe(fuente, '  confirmarVacios() {', '  cancelarPreguntaNiveles() {');
   expect(cierra).toContain('if (!preguntados || !todosMarcadosVacios(preguntados, this.respuestasNiveles())) return;');
@@ -303,7 +304,7 @@ function afirmarNoPreguntaPorLoContado(fuente: string) {
   expect(frena, '«Sí, está vacío» cierra con una captura sin entrar').toBeGreaterThan(decide);
   expect(frena).toBeLessThan(cierra);
   expect(vacio.slice(frena, cierra), '«Sí, está vacío» cierra con una captura sin entrar').toContain('return;');
-  const faltaSubir = vacio.slice(vacio.indexOf('if (!alDia.ok) {'), cuenta);
+  const faltaSubir = vacio.slice(posicionDe(vacio, 'if (!alDia.ok) {'), cuenta);
   expect(faltaSubir, 'el aviso nombra «Sí, está vacío» y la pregunta se cerró: ese botón ya no está a la vista').not.toContain('this.confirmandoVacio.set(false)');
   // (segunda revisión, H-H) El servidor dice «ese anaquel ya no lo tienes tú»: se pide el que sí toca.
   const cierreNormal = metodoDe(fuente, '  private async enviarCierre(', '  soltarRack() {');
@@ -392,7 +393,7 @@ function afirmarAnotarNoGira(fuente: string) {
   expect(intento, 'guardar la captura no está protegido').toBeGreaterThan(-1);
   const falla = submit.indexOf('    } catch {', intento);
   expect(falla, 'guardar la captura no tiene qué hacer si falla').toBeGreaterThan(intento);
-  const rama = submit.slice(falla, submit.indexOf('\n    }\n', falla));
+  const rama = submit.slice(falla, posicionDe(submit, '\n    }\n', falla));
   expect(rama, 'si la base falla, «Anotar» se queda girando').toContain('this.submitting.set(false);');
   expect(rama, 'si la base falla, no se dice').toContain('this.noSeGuardo.set(true);');
   expect(rama).toContain('this.anotado.set(null);');

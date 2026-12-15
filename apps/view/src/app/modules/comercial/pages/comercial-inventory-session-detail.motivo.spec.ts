@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import {
   MOTIVO_MINIMO_PANTALLA,
@@ -76,11 +77,11 @@ describe('ICR.T0 · la pantalla manda el motivo (candado sobre la fuente)', () =
   });
 
   it('⛔ reabrir el diálogo de la MISMA decisión no borra lo escrito (Esc tras un rechazo)', () => {
-    const abrir = fuente.slice(fuente.indexOf('  private abrirMotivo('), fuente.indexOf('  cerrarMotivo() {'));
+    const abrir = tramoDe(fuente, '  private abrirMotivo(', '  cerrarMotivo() {');
     expect(abrir).toContain('if (this.ultimoModo !== modo) this.motivoTexto.set(');
     // y el error de cancelar NO limpia el texto: sólo el éxito lo hace
-    const cancelar = fuente.slice(fuente.indexOf('  private cancelar('), fuente.indexOf('  openResolve('));
-    const error = cancelar.slice(cancelar.indexOf('error: (e) =>'));
+    const cancelar = tramoDe(fuente, '  private cancelar(', '  openResolve(');
+    const error = tramoDe(cancelar, 'error: (e) =>');
     expect(error).not.toContain('motivoTexto.set');
   });
 
@@ -91,7 +92,7 @@ describe('ICR.T0 · la pantalla manda el motivo (candado sobre la fuente)', () =
 
   it('⛔ la destructiva (cancelar) va en rojo y no se confirma con un sí/no sin porqué', () => {
     expect(fuente).toContain(`[severity]="motivoModo() === 'cancelar' ? 'danger' : 'primary'"`);
-    const confirmCancel = fuente.slice(fuente.indexOf('  confirmCancel() {'), fuente.indexOf('  private cancelar('));
+    const confirmCancel = tramoDe(fuente, '  confirmCancel() {', '  private cancelar(');
     expect(confirmCancel.length).toBeGreaterThan(10);
     expect(confirmCancel).not.toContain('this.confirm.confirm');
   });

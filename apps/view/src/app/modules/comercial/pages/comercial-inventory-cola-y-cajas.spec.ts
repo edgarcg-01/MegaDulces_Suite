@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -177,7 +178,7 @@ describe('[ICR.M5] la cola se ve, y no se va con la persona', () => {
     expect(SOLO_CONTANDO).toContain('(tecla)="onQtyKey($event)"');
     expect(SOLO_CONTANDO).toContain('class="ic-submit');
     // Y el ancla no se confundió con su negación (`@if (!sessionActive())`), que va antes.
-    expect(PLANTILLA.slice(0, PLANTILLA.indexOf('@if (sessionActive()) {'))).not.toContain('onQtyKey(');
+    expect(tramoDe(PLANTILLA, 0, '@if (sessionActive()) {')).not.toContain('onQtyKey(');
   });
 
   it('⛔ el aviso de la cola NO cuelga de la jornada: se ve también al elegir folio y al terminar', () => {
@@ -206,7 +207,7 @@ describe('[ICR.M5] la cola se ve, y no se va con la persona', () => {
   });
 
   it('⛔ la cola se drena ANTES de terminar: terminar es el cambio de estado que rechaza lo nuevo', () => {
-    const metodo = CONTEO.slice(CONTEO.indexOf('async finishCount()'), CONTEO.indexOf('private refreshProgress()'));
+    const metodo = tramoDe(CONTEO, 'async finishCount()', 'private refreshProgress()');
     expect(metodo, 'no se encontró finishCount()').not.toBe('');
     const posFlush = metodo.indexOf('await this.offline.flush()');
     const posFin = metodo.indexOf('this.svc.inventoryFinishSession(id)');
@@ -216,7 +217,7 @@ describe('[ICR.M5] la cola se ve, y no se va con la persona', () => {
   });
 
   it('el drenado periódico ya no se apaga al terminar la jornada', () => {
-    const metodo = CONTEO.slice(CONTEO.indexOf('private startPeriodicFlush()'), CONTEO.indexOf('private stopPeriodicFlush()'));
+    const metodo = tramoDe(CONTEO, 'private startPeriodicFlush()', 'private stopPeriodicFlush()');
     expect(metodo, 'no se encontró startPeriodicFlush()').not.toBe('');
     // El guard del flush mira la red y la cola, nada más. (La descarga del catálogo sí mira la
     // jornada, y por eso la condición se ancla al `flush`, no al método entero.)
@@ -226,7 +227,7 @@ describe('[ICR.M5] la cola se ve, y no se va con la persona', () => {
       'el drenado volvió a colgar de la jornada: al terminar deja de reintentar',
     ).toBe(false);
     // Y el único apagado es el de destruir el componente.
-    const fin = CONTEO.slice(CONTEO.indexOf('async finishCount()'), CONTEO.indexOf('private refreshProgress()'));
+    const fin = tramoDe(CONTEO, 'async finishCount()', 'private refreshProgress()');
     expect(fin.includes('this.stopPeriodicFlush()'), 'terminar la jornada volvió a apagar el drenado').toBe(false);
   });
 
@@ -293,7 +294,7 @@ describe('[ICR.M10] el cero de más del escáner no pierde el producto sin red',
   });
 
   it('el cache local intenta EXACTO primero y normalizado después, nunca al revés', () => {
-    const metodo = SERVICIO.slice(SERVICIO.indexOf('async resolveLocal('), SERVICIO.indexOf('async catalogCountFor('));
+    const metodo = tramoDe(SERVICIO, 'async resolveLocal(', 'async catalogCountFor(');
     const posExacto = metodo.indexOf('const exacto = await this.db.inventoryCatalog.get(`${countId}:${barcode}`);');
     const posNorm = metodo.indexOf('normalizarCodigoDeBarras(barcode)');
     expect(posExacto, 'ya no busca el código tal cual').toBeGreaterThan(-1);
@@ -319,10 +320,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     // `[ICR.T0]` La decisión la toma `cola-de-captura.fallo.ts` (probada con su conducta en
     // `core/services/inventory-offline.service.spec.ts`); `flush()` la aplica con un `switch`.
     expect(SERVICIO).toContain("case 'ambiguo':");
-    const rama = SERVICIO.slice(
-      SERVICIO.indexOf("case 'ambiguo':"),
-      SERVICIO.indexOf("case 'sin-producto':"),
-    );
+    const rama = tramoDe(SERVICIO, "case 'ambiguo':", "case 'sin-producto':");
     expect(rama).toContain("estado: 'ambiguo',");
     expect(rama, 'un código ambiguo vuelve a morir como descarte').not.toContain("estado: 'descartado',");
     expect(rama).toContain('candidatos:');
@@ -335,7 +333,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
    * volvió invisible: tiene su propio contador y su propio aviso, y ensucia la cola al salir.
    */
   it('el ambiguo sigue CONTADO y a la vista: no llegó al folio y alguien tiene que actuar', () => {
-    const metodo = SERVICIO.slice(SERVICIO.indexOf('private async refreshPending()'), SERVICIO.indexOf('// ───── Sync ─────'));
+    const metodo = tramoDe(SERVICIO, 'private async refreshPending()', '// ───── Sync ─────');
     expect(metodo, 'no se encontró refreshPending()').not.toBe('');
     expect(metodo).toContain("const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');");
     // `[ICR.T0]` «Espera a una persona» es el ambiguo y la unidad sin declarar; la regla vive en
@@ -352,7 +350,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   });
 
   it('PRUEBA NEGATIVA — si el ambiguo deja de contarse en algún lado, el candado se pone ROJO', () => {
-    const metodo = SERVICIO.slice(SERVICIO.indexOf('private async refreshPending()'), SERVICIO.indexOf('// ───── Sync ─────'));
+    const metodo = tramoDe(SERVICIO, 'private async refreshPending()', '// ───── Sync ─────');
     const mutante = metodo.replace(/\n[^\n]*this\.esperandoEleccion\.set\([^\n]*/, '');
     expect(mutante, 'la mutación no aplicó').not.toBe(metodo);
     expect(mutante).not.toContain("s.estado === 'ambiguo'");
@@ -364,7 +362,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
   });
 
   it('al elegir candidato se reenvía con el MISMO scan_uuid, así que no puede duplicar', () => {
-    const metodo = SERVICIO.slice(SERVICIO.indexOf('async resolveAmbiguous('), SERVICIO.indexOf('private async refreshPending()'));
+    const metodo = tramoDe(SERVICIO, 'async resolveAmbiguous(', 'private async refreshPending()');
     expect(metodo).toContain('this.db.inventoryScans.update(scanUuid, {');
     expect(metodo).toContain('product_id: productId,');
     expect(metodo).toContain('barcode: null,');
@@ -381,7 +379,7 @@ describe('[ICR.M10] un código ambiguo detiene la captura, no la mata', () => {
     // 1) El sincronizador copia de lo ajeno SÓLO dos campos, uno por uno (lista blanca).
     const desde = SERVICIO.indexOf('other_captures: (res?.other_captures ?? []).map((c) => ({');
     expect(desde, 'no se encontró el mapeo de other_captures').toBeGreaterThan(-1);
-    const mapeo = SERVICIO.slice(desde, SERVICIO.indexOf('})),', desde));
+    const mapeo = SERVICIO.slice(desde, posicionDe(SERVICIO, '})),', desde));
     expect(mapeo).toContain('aisle_code: c?.aisle_code ?? null,');
     expect(mapeo).toContain('counted_by_name: c?.counted_by_name ?? null,');
     expect(mapeo, 'el aviso copia una cantidad ajena').not.toMatch(/quantity|qty|cantidad|\.\.\.c\b/i);
@@ -436,7 +434,7 @@ describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
   it('sin rack entregado no bloquea nada: se cuenta igual, en el montón, y el hueco se dice', () => {
     expect(CONTEO).toContain('readonly rackElegido = computed(() => this.rackActual()?.aisle_id ?? null);');
     expect(PLANTILLA).toContain('@if (rackActual(); as r) {');
-    const pedir = CONTEO.slice(CONTEO.indexOf('private pedirRack() {'), CONTEO.indexOf('private aplicarRespuestaDeLaCola('));
+    const pedir = tramoDe(CONTEO, 'private pedirRack() {', 'private aplicarRespuestaDeLaCola(');
     expect(pedir, 'no se encontró pedirRack()').not.toBe('');
     expect(pedir).toContain('this.rackActual.set(null);');
     // `[ICR.Z1.19]` Red lenta: si fue tiempo agotado, se dice y se ofrece «Reintentar»; si no, el aviso de siempre.
@@ -444,14 +442,14 @@ describe('[ICR.M3] la captura dice en qué rack se hizo', () => {
     expect(pedir).toContain("'No se pudo pedir tu anaquel: avisa al supervisor'");
     expect(pedir).toContain('this.pedirRackFallo.set(true);');
     // Y registrar NO exige rack: `submit()` no sale por no tenerlo.
-    const registrar = CONTEO.slice(CONTEO.indexOf('async submit() {'));
-    const cuerpo = registrar.slice(0, registrar.indexOf('\n  }\n'));
+    const registrar = tramoDe(CONTEO, 'async submit() {');
+    const cuerpo = tramoDe(registrar, 0, '\n  }\n');
     expect(cuerpo, 'no se encontró submit()').toContain('aisle_id: this.rackElegido(),');
     expect(cuerpo, 'registrar volvió a exigir rack').not.toMatch(/if \(!this\.(rackElegido|rackActual)\(\)\)/);
   });
 
   it('cambiar de folio suelta el rack: es de ESE almacén', () => {
-    const cambio = CONTEO.slice(CONTEO.indexOf('onFolioChange() {'), CONTEO.indexOf('startCount() {'));
+    const cambio = tramoDe(CONTEO, 'onFolioChange() {', 'startCount() {');
     expect(cambio, 'no se encontró onFolioChange()').not.toBe('');
     expect(cambio).toContain('this.rackActual.set(null);');
     // PRUEBA NEGATIVA: sin esa línea, el candado lo ve.

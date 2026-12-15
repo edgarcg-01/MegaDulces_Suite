@@ -3,6 +3,7 @@
  * anotación, con la cuenta en palabras y el cuerpo que espera el servidor (agente N2).
  */
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { admiteDecimales, agregarParte, cuentaDeLaMixta, cuerpoDeLaMixta, siguienteUnidad, textoDePartes } from './conteo-mixta';
 import { lineasDeAnotado, type Anotado } from './conteo-niveles';
@@ -46,7 +47,7 @@ describe('[ICR.Z1.4] la captura mixta', () => {
 describe('[ICR.Z1.4] conectada en la pantalla (fuente)', () => {
   const RET = String.fromCharCode(13);
   const C = readFileSync(join(__dirname, 'comercial-inventory-count.component.ts'), 'utf8').split(RET).join('');
-  const submit = C.slice(C.indexOf('  async submit() {'), C.indexOf('  private focusCode()'));
+  const submit = tramoDe(C, '  async submit() {', '  private focusCode()');
   const afirmar = (src: string, sub: string) => {
     expect(src).toContain('(click)="agregarOtraUnidad()"');
     expect(src).toContain('[admiteDecimales]="admiteDecimalesAhora()"');

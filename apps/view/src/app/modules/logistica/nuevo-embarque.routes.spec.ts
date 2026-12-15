@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import type { Route } from '@angular/router';
 import { routes } from '../../app.routes';
@@ -44,7 +45,7 @@ describe('rutas de «Nuevo embarque»', () => {
     const bloque = (path: string) => {
       const i = fuente.indexOf(`path: '${path}'`);
       expect(i).toBeGreaterThan(-1);
-      return fuente.slice(i, fuente.indexOf('}', fuente.indexOf('canActivate', i)));
+      return fuente.slice(i, posicionDe(fuente, '}', posicionDe(fuente, 'canActivate', i)));
     };
     expect(bloque('shipments/nuevo')).toContain('LogisticaNuevoEmbarqueComponent');
     expect(bloque('shipments/nuevo')).toContain('permissionGuard(Permission.LOGISTICS_SHIPMENTS_GESTIONAR)');

@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import {
   LINEA_DEL_13_13, LINEA_DEL_TOTAL, METODOS_DEL_TOTAL, lineaDelFolio, contadoresQueRecuentan, cuerpoDelTotal, hayCambiosAlAsignar, rutaDelFolio, rutaDeLaFirma, enPreconteoDeBodega,
@@ -73,7 +74,7 @@ describe('[ICR.13+13.O6.C3] «Asignar quién cuenta» en un 13+13', () => {
   it('la tercera lista sólo sale en un 13+13, y el guardado de un 13+13 va en el orden que el servidor acepta', () => {
     expect(fuente).toContain('@if (asignarFolio()?.method === metodo13) {');
     expect(fuente).toContain('Recontadores de fuera');
-    const guardar = fuente.slice(fuente.indexOf('  guardarAsignacion() {'), fuente.indexOf('  load() {'));
+    const guardar = tramoDe(fuente, '  guardarAsignacion() {', '  load() {');
     // Primero las salidas de recontadores, luego contadores y supervisores, y al final los recontadores completos.
     const iSalen = guardar.indexOf("this.svc.inventorySetAssignments(c.id, 'recounter', quedan)");
     const iEquipo = guardar.indexOf('          equipo,');
@@ -171,7 +172,7 @@ describe('[ICR.PB.4] (segunda auditoría) la lista no inventa el avance de un pr
     expect(enPreconteoDeBodega({ status: 'open', method: 'dos_vueltas' })).toBe(false);
     expect(enPreconteoDeBodega({ status: 'open', method: null })).toBe(false);
     // Y la plantilla lo pregunta ANTES que «Sin productos al abrir» (si no, el primer @if gana y miente).
-    const celda = fuente.slice(fuente.indexOf('data-label="Avance"'));
+    const celda = tramoDe(fuente, 'data-label="Avance"');
     const i = celda.indexOf('@if (enPreconteoDeBodega(c)) {');
     expect(i).toBeGreaterThan(0);
     expect(i).toBeLessThan(celda.indexOf('Sin productos al abrir'));

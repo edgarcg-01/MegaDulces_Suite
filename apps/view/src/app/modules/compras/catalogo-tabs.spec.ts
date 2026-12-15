@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, type Route, type UrlTree } from '@angular/router';
@@ -103,7 +104,7 @@ describe('CATALOGO_TABS', () => {
 
     const fuente = readFileSync(join(__dirname, '../../app.routes.ts'), 'utf8');
     const i = fuente.indexOf(`path: 'catalogo/costos'`);
-    const bloque = fuente.slice(i, fuente.indexOf('}', i));
+    const bloque = fuente.slice(i, posicionDe(fuente, '}', i));
     expect(bloque).toContain('ComprasCatalogoCostosComponent');
     expect(bloque).toContain('permissionGuard(Permission.COMPRAS_COSTO_ESTANDAR_VER)');
   });
@@ -141,7 +142,7 @@ describe('CATALOGO_TABS', () => {
     // El destino existe y pide el permiso del catálogo (el mismo que pedía la pantalla vieja).
     const fuente = readFileSync(join(__dirname, '../../app.routes.ts'), 'utf8');
     const i = fuente.indexOf(`path: 'catalogo',`);
-    expect(fuente.slice(i, fuente.indexOf('}', i))).toContain('permissionGuard(Permission.COMMERCIAL_PRODUCTS_VER)');
+    expect(fuente.slice(i, posicionDe(fuente, '}', i))).toContain('permissionGuard(Permission.COMMERCIAL_PRODUCTS_VER)');
     TestBed.resetTestingModule();
   });
 
@@ -158,7 +159,7 @@ describe('CATALOGO_TABS', () => {
     const fuente = readFileSync(join(__dirname, '../../app.routes.ts'), 'utf8');
     const i = fuente.indexOf(`path: 'catalogo/no-registrados'`);
     expect(i).toBeGreaterThan(-1);
-    const bloque = fuente.slice(i, fuente.indexOf('}', i));
+    const bloque = fuente.slice(i, posicionDe(fuente, '}', i));
     expect(bloque).toContain('ComprasCatalogoNoRegistradosComponent');
     expect(bloque).toContain('permissionGuard(Permission.COMMERCIAL_PRODUCTS_VER)');
 
