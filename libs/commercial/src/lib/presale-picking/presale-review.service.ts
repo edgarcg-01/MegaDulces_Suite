@@ -27,7 +27,8 @@ import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeF
 import { unidadesDeEscalera } from './presale-substitute.engine';
 import { kdiiPorSku } from '../shared/kdii-lectura';
 import { DiaInvalido, diaDeConsulta } from './bandeja-dia';
-import { MOTIVOS_CAJA, MOTIVOS_PEDIR_QUITAR, MOTIVO_OBLIGATORIO_EN_SERVIDOR, etiquetaDeMotivo } from '@megadulces/contracts';
+import { MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
 import { MotivoInvalido, armarJustificantes, conMotivosEnRevision, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
 
@@ -556,24 +557,16 @@ export class PresaleReviewService {
       // [MCP.56] La petición del vendedor de quitarlo, con quién la hizo.
       .leftJoin('identity.users as ru', 'ru.id', 'l.removal_requested_by')
       .select('l.id', 'l.product_id', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'p.nombre as product_name', 'p.sku',
-        'l.removal_requested_at', 'l.removal_reason', 'l.removal_reason_note',
-        trx.raw(`coalesce(nullif(btrim(ru.nombre), ''), ru.username) AS removal_by_name`));
-    type Fila = {
+        ...columnasPeticionQuitar(trx));
+    type Fila = FilaPeticionQuitar & {
       id: string; product_id: string; quantity: string | number; qty_unit: string | null; qty_factor: string | number | null;
       product_name: string | null; sku?: string | null;
-      removal_requested_at?: Date | string | null; removal_reason?: string | null; removal_reason_note?: string | null; removal_by_name?: string | null;
     };
     return (filas as Fila[])
       .map((l) => ({
         line_id: l.id, product_id: l.product_id, product_name: l.product_name ?? 'Producto', sku: l.sku ?? null,
         quantity: Number(l.quantity), qty_unit: l.qty_unit, qty_factor: l.qty_factor == null ? null : Number(l.qty_factor),
-        removal_request: l.removal_requested_at && l.removal_reason ? {
-          at: l.removal_requested_at instanceof Date ? l.removal_requested_at.toISOString() : String(l.removal_requested_at),
-          by_name: l.removal_by_name ?? null,
-          reason: l.removal_reason,
-          reason_label: etiquetaDeMotivo(MOTIVOS_PEDIR_QUITAR, l.removal_reason) ?? l.removal_reason,
-          reason_note: l.removal_reason_note ?? null,
-        } : null,
+        removal_request: peticionQuitarDe(l),
       }));
   }
 

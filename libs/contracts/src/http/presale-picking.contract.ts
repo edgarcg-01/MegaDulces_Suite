@@ -16,7 +16,7 @@
  * reporte del surtido: el reporte cuenta lo que pasó al surtir; la revisión, cómo quedó.
  */
 
-import type { PresaleReviewResult, PresaleReviewStock } from './presale-review.contract';
+import type { OrderLineRemovalRequest, PresaleReviewResult, PresaleReviewStock } from './presale-review.contract';
 import type { StockState } from './stock-state.contract';
 import type { OrderJustification } from './order-justification.contract';
 
@@ -130,6 +130,8 @@ export interface PresalePickLine {
    * `null` = sin ubicación dada de alta; ausente = no se pudo leer o servidor anterior.
    */
   ubicacion?: { code: string; orden: number | null } | null;
+  /** `[MCP.56]` El vendedor pidió quitarlo: el surtidor lo saca. Sólo mientras se surte; ausente = nadie lo pidió. */
+  removal_request?: OrderLineRemovalRequest | null;
 }
 
 export interface PresalePickDetail {

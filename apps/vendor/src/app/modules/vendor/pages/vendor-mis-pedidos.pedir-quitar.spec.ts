@@ -13,7 +13,7 @@ import { conPeticion, peticionDe, puedePedirQuitar } from '../pedir-quitar';
 
 /**
  * `[MCP.56]` «Pedir quitar» en Mis pedidos: con el surtido ya empezado, el vendedor pide que se quite un producto, con
- * su motivo; la caja lo quita al revisar. Qué se permite lo decide el servidor (`pedir-quitar.it.spec.ts`); aquí, lo
+ * su motivo; lo quita el surtidor o, si ya terminó, la caja. Qué se permite lo decide el servidor (`pedir-quitar.it.spec.ts`); aquí, lo
  * que la PANTALLA promete: cuándo se ofrece, qué se manda, cómo queda y cómo se retira.
  */
 const HOY = '2026-12-15';
@@ -94,7 +94,7 @@ describe('[MCP.56] Mis pedidos · pedir quitar', () => {
 
   it('⭐ surtiendo: «Pedir quitar un producto», se elige, con su motivo se manda, queda dicho y se puede retirar', async () => {
     await abrir(pedido());
-    expect(texto()).toContain('Ya lo están surtiendo: no se corrige, pero la caja quita lo que pidas al revisar.');
+    expect(texto()).toContain('Ya lo están surtiendo: no se corrige, pero el surtidor quita lo que pidas.');
     // La tabla sigue diciendo sólo lo pedido contra lo surtido: el botón no vive en la celda.
     expect(el().querySelector('.mp-art-t button')).toBeNull();
     expect(botonEn(el(), 'Pedir quitar PALETA PRUEBA')).toBeUndefined();
@@ -112,7 +112,7 @@ describe('[MCP.56] Mis pedidos · pedir quitar', () => {
     clic(botonEn(el().querySelector('app-vendor-motivo-sheet'), 'Pedir quitar'));
     expect(vendor['pedirQuitar']).toHaveBeenCalledWith('o-s', 'l2', expect.objectContaining({ reason_code: 'producto' }));
     expect(texto()).not.toContain('¿Por qué pides quitarlo?');
-    expect(texto()).toContain('Pediste quitar FLAN PRUEBA · Me equivoqué de producto. La caja lo quita al revisar.');
+    expect(texto()).toContain('Pediste quitar FLAN PRUEBA · Me equivoqué de producto. El surtidor lo quita.');
     // Ya pedido, no se ofrece otra vez en la lista.
     clic(botonEn(el(), 'Pedir quitar un producto'));
     expect(botonEn(el(), 'Pedir quitar FLAN PRUEBA')).toBeUndefined();
@@ -121,6 +121,18 @@ describe('[MCP.56] Mis pedidos · pedir quitar', () => {
     expect(vendor['pedirQuitar']).toHaveBeenLastCalledWith('o-s', 'l2', null);
     expect(texto()).not.toContain('Pediste quitar');
     expect(botonEn(el(), 'Pedir quitar FLAN PRUEBA')).toBeTruthy();
+  });
+
+  it('⭐ si el surtidor ya terminó, dice que lo quita la CAJA, en la nota, al pedirlo y en el aviso', async () => {
+    await abrir(pedido({ finished: { ...SURTIENDO, at: '2026-12-15T16:30:00.000Z' } }));
+    expect(texto()).toContain('Ya lo surtieron: no se corrige, pero la caja quita lo que pidas al revisar.');
+    expect(texto()).not.toContain('surtidor quita');
+    clic(botonEn(el(), 'Pedir quitar un producto'));
+    clic(botonEn(el(), 'Pedir quitar FLAN PRUEBA'));
+    expect(texto()).toContain('La caja lo quita al revisar y no se cobra');
+    clic(botonEn(el().querySelector('app-vendor-motivo-sheet'), 'Pedir quitar'));
+    expect(texto()).toContain('La caja lo quita al revisar.');
+    expect(toast.add).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Pedido a la caja' }));
   });
 
   it('la petición que ya estaba en el servidor se ve al abrir', async () => {

@@ -36,7 +36,8 @@ import { agruparPorVendedor } from '../pedidos-por-vendedor';
 import { deVendedor, etiquetaDia, pendientesDeOtrosDias, vendedoresDe } from '../pedidos-por-dia';
 import { avisoBuscarEnBodega, sistemaSinProducto, textoSistema } from '../existencia-surtido';
 import { todayMx } from '../../../core/utils/mx-date';
-import { MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, errorDeMotivo, textoDeMotivo, type OrderJustification } from '@megadulces/contracts';
+import { MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, NOTA_MOTIVO_MAX, errorDeMotivo, textoDeMotivo, type OrderJustification, type OrderLineRemovalRequest } from '@megadulces/contracts';
+import { motivoAlQuitar, textoPideQuitar } from '../revision-caja';
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import { JustificantesComponent } from '../shared/justificantes.component';
 import { SurtirCarretaComponent } from '../components/surtir-carreta.component';
@@ -83,6 +84,10 @@ const PREF_MOTIVO = 'gp.surtir.preventa.motivo.v1.';
 type OtraUnidad = { product_id: string; unit: string; quantity: number; otro?: boolean; product_name?: string };
 const sustitutoParaEnviar = (x: OtraUnidad): { product_id: string; unit: string; quantity: number } =>
   ({ product_id: x.product_id, unit: x.unit, quantity: x.quantity });
+
+/** `[MCP.56]` Lo que el vendedor pidió quitar, por renglón. */
+const peticionesDe = (d: PresalePickDetail): Record<string, OrderLineRemovalRequest> =>
+  Object.fromEntries(d.lines.flatMap((l) => (l.removal_request ? [[l.line_id, l.removal_request] as const] : [])));
 
 /** Cada cuánto se vuelve a pedir la lista de Sucursal mientras se está viendo. */
 const SUCURSAL_CADA_MS = 30_000;
@@ -585,6 +590,7 @@ function plural(n: number, uno: string, varios: string): string {
                 </div>
               </div>
               @if (cantidadBase(l); as b) { <span class="sr-cant-b">{{ b }}</span> }
+              @if (peticion(l); as rq) { <ng-container [ngTemplateOutlet]="pideQuitar" [ngTemplateOutletContext]="{ l: l, rq: rq }"></ng-container> }
               <!-- [GP.3c] Certeza antes de caminar: cuánto dice el sistema que hay. -->
               @if (!pedidoSucursal()) {
                 <div class="sr-datos">
@@ -689,7 +695,7 @@ function plural(n: number, uno: string, varios: string): string {
               <span class="sr-hecho-n">{{ l.product_name || l.sku }}</span>
               @switch (l.status) {
                 @case ('surtido') { <p-tag severity="success" value="Completo"></p-tag> }
-                @case ('agotado') { <p-tag severity="danger" value="No había"></p-tag> }
+                @case ('agotado') { <p-tag [severity]="quitadoPorPeticion(l) ? 'secondary' : 'danger'" [value]="quitadoPorPeticion(l) ? 'Quitado' : 'No había'"></p-tag> }
                 @default { <p-tag severity="warn" [value]="faltaronTexto(l)"></p-tag> }
               }
               @if (porEnviar().has(l.id)) {
@@ -699,20 +705,25 @@ function plural(n: number, uno: string, varios: string): string {
               <button pButton type="button" [text]="true" class="sr-tap" (click)="abrirFaltante(l)"
                       [attr.aria-label]="'Corregir ' + (l.product_name || l.sku)">Corregir</button>
             </article>
+            <!-- [MCP.56] Ya estaba surtido cuando el vendedor lo pidió quitar: el aviso llega igual, con su botón. -->
+            @if (peticion(l); as rq) {
+              @if (quitadoPorPeticion(l)) { <p class="sr-tip sr-quitado">{{ textoPideQuitar(rq) }}. Regrésalo a su lugar.</p> }
+              @else { <ng-container [ngTemplateOutlet]="pideQuitar" [ngTemplateOutletContext]="{ l: l, rq: rq }"></ng-container> }
+            }
             <!-- [MCP.23] Ya lo marcó con faltante y el sistema dice que hay: el aviso sigue a la vista para corregir. -->
-            @if (l.status !== 'surtido' && buscarEnBodega(l, l.qty_picked); as a) {
+            @if (l.status !== 'surtido' && !quitadoPorPeticion(l) && buscarEnBodega(l, l.qty_picked); as a) {
               <p class="sr-bodega" role="note"><i class="pi pi-search" aria-hidden="true"></i> {{ a }}</p>
             }
             <!-- [MCP.18] Por qué faltó: ya viene «No había en la sucursal» (lo que dice el botón); se cambia con un toque.
                  [GP.ST.3] En Telemarketing NO: el motivo se eligió dentro del editor y «Corregir» lo reabre con él.
                  Desplegados bajo cada renglón guardado, seis motivos por faltante empujaban la lista (visto a 390 px). -->
-            @if (l.status !== 'surtido' && !conteo()) {
+            @if (l.status !== 'surtido' && !conteo() && !quitadoPorPeticion(l)) {
               <app-motivo-chips class="sr-motivo" [opciones]="motivosSurtido" [valor]="motivoDeLinea(l.id)" [idBase]="'sr-mot-' + l.id"
                                 [etiqueta]="'Por qué faltó ' + (l.product_name || l.sku)" (cambio)="ponerMotivo(l.id, $event)"></app-motivo-chips>
             }
             <!-- [MCP.17] Pidieron 1 CJA y no hubo caja completa: lo que faltó se surte en una presentación más
                  chica del MISMO producto. Sólo en pedidos de Sucursal (los cierra el servidor de preventa). -->
-            @if (pedidoSucursal() && l.status !== 'surtido') {
+            @if (pedidoSucursal() && l.status !== 'surtido' && !quitadoPorPeticion(l)) {
               <div class="sr-otra-fila">
                 @if (otraUnidad()[l.id]; as ou) {
                   @if (ou.otro) {
@@ -916,6 +927,14 @@ function plural(n: number, uno: string, varios: string): string {
         </section>
       }
     </div>
+    <!-- [MCP.56] El vendedor pidió quitarlo: lo saca el surtidor, que trae el carrito. -->
+    <ng-template #pideQuitar let-l="l" let-rq="rq">
+      <div class="sr-pide" role="note">
+        <p><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}</p>
+        <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="cerrando()" (click)="quitarPorPeticion(l)"
+                [attr.aria-label]="'Quitar del pedido ' + (l.product_name || l.sku)">Quitar del pedido</button>
+      </div>
+    </ng-template>
   `,
   styles: [`
     /* [GP.RF.35] Sin el gap de .surf-page (1rem): los hijos ya traen su margen y cada componente VACÍO (rutas de
@@ -1214,6 +1233,12 @@ function plural(n: number, uno: string, varios: string): string {
     /* [MCP.23] «Búscalo en bodega». [GP.RF.35] Antes compartía la clase .sr-buscar con el escáner y le ponía su borde ámbar. */
     .sr-bodega { margin: 0; display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
       border: 1px solid var(--warn-fg); background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); font-weight: 600; }
+    /* [MCP.56] Lo que el vendedor pidió quitar: en ámbar, arriba de «Completo», con su botón a lo ancho del pulgar. */
+    .sr-pide { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--warn-fg); border-radius: var(--r-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-body); }
+    .sr-pide p { flex: 1 1 12rem; margin: 0; font-weight: 600; }
+    .sr-pide button { min-height: 44px; }
+    .sr-quitado { margin: 0 0 var(--sp-2) .75rem; }
     .sr-bodega i { margin-top: .2rem; color: var(--text-muted); }
     .sr-ped-cli { font-size: var(--fs-lg); line-height: 1.2; }
     .sr-tag-tarde { font-size: var(--fs-xs); font-weight: 700; color: var(--warn-soft-fg); }
@@ -1420,6 +1445,9 @@ export class AlmacenSurtirComponent implements OnInit {
   readonly motivosSurtido = MOTIVOS_SURTIDO;
   /** `[MCP.18]` Lo que cambió del pedido (quién y por qué) antes de que lo tomaran. D5: todo, no sólo la vendedora. */
   readonly justificantesPedido = signal<OrderJustification[]>([]);
+  /** `[MCP.56]` Lo que el vendedor pidió quitar, por renglón. Se relee mientras se surte: puede pedirlo con el pedido ya abierto. */
+  readonly peticiones = signal<Record<string, OrderLineRemovalRequest>>({});
+  readonly textoPideQuitar = textoPideQuitar;
   /** `[MCP.18]` Renglones con «Otro motivo» sin escribir: «Terminé de surtir» espera. */
   readonly motivosSinCompletar = computed(() => {
     const m = this.motivosLinea();
@@ -1528,6 +1556,8 @@ export class AlmacenSurtirComponent implements OnInit {
     const reloj = setInterval(() => {
       if (this.fase() === 'listo' && this.origen() === 'SUCURSAL' && this.enLinea() && !this.cargandoSucursal()) {
         this.cargarSucursal(true);
+      } else if (this.fase() === 'surtiendo' && this.pedidoSucursal() && this.enLinea() && !this.cerrando()) {
+        this.releerPeticiones();
       }
     }, SUCURSAL_CADA_MS);
     // [GP.ST.16] El evento «online» no siempre llega (la red dice que hay señal y no la hay): se reintenta solo.
@@ -1750,6 +1780,7 @@ export class AlmacenSurtirComponent implements OnInit {
     // [MCP.18] Los motivos ya elegidos (si se cerró la app a medio surtir) y por qué cambió el pedido.
     this.motivosLinea.set(this.motivosGuardados(d.order.order_id, new Set(ola.lines.map((l) => l.id))));
     this.justificantesPedido.set(d.justifications ?? []);
+    this.peticiones.set(peticionesDe(d));
     this.otraAbierta.set(null);
     this.ocultarHechos.set(false);
     this.fase.set('surtiendo');
@@ -1958,6 +1989,46 @@ export class AlmacenSurtirComponent implements OnInit {
     const u = x.units[0];
     const q = u && u.factor > 1 ? Math.floor((x.stock_qty + 1e-9) / u.factor) : x.stock_qty;
     return `hay ${this.fmtNum(q)} ${u?.unit ?? 'PZA'}`;
+  }
+
+  // ── [MCP.56] Lo que el vendedor pidió quitar ───────────────────────────────────────────────
+
+  peticion(l: PickerWaveLine): OrderLineRemovalRequest | null {
+    return this.pedidoSucursal() ? this.peticiones()[l.id] ?? null : null;
+  }
+
+  /** Ya lo sacó el surtidor porque se lo pidieron: no es «No había» ni se le busca otro en su lugar. */
+  quitadoPorPeticion(l: PickerWaveLine): boolean {
+    return !!this.peticion(l) && l.status === 'agotado' && this.motivosLinea()[l.id]?.reason === 'lo_pidio_quitar';
+  }
+
+  /** Un toque: queda en 0 con el motivo del vendedor. «Corregir» lo regresa. */
+  quitarPorPeticion(l: PickerWaveLine): void {
+    const rq = this.peticion(l);
+    if (!rq) return;
+    this.ponerMotivo(l.id, motivoAlQuitar(rq, NOTA_MOTIVO_MAX));
+    this.marcar(l, 0, 'agotado');
+    this.anuncio.set(`${l.product_name || l.sku || 'Renglón'}: quitado del pedido.`);
+  }
+
+  /** Sólo los avisos: lo que el surtidor ya marcó no se toca. Si falla, se queda lo último leído. */
+  private releerPeticiones(): void {
+    const id = this.pedidoSucursal()?.order_id;
+    if (!id) return;
+    this.preventa.detail(id).subscribe({
+      next: (d) => {
+        if (this.pedidoSucursal()?.order_id !== id || d.order.finished) return;
+        const antes = this.peticiones();
+        const ahora = peticionesDe(d);
+        // Se arrepintió y ya lo había quitado: hay que decírselo, o el cliente se queda sin el producto.
+        const devueltas = (this.ola()?.lines ?? []).filter((l) => !ahora[l.id] && this.quitadoPorPeticion(l));
+        this.peticiones.set(ahora);
+        for (const l of devueltas) this.avisar('warn', `El vendedor ya NO quiere quitar ${l.product_name || l.sku}: toca «Corregir» y súrtelo.`);
+        const nueva = d.lines.find((l) => ahora[l.line_id] && !antes[l.line_id]);
+        if (nueva) this.avisar('info', `El vendedor pidió quitar ${nueva.product_name}.`);
+      },
+      error: () => undefined,
+    });
   }
 
   // ── [MCP.18] El justificante de cada faltante ──────────────────────────────────────────────
@@ -3029,8 +3100,8 @@ export class AlmacenSurtirComponent implements OnInit {
     });
   }
 
-  private avisar(severity: 'info' | 'error', detail: string): void {
-    this.toast.add({ severity, summary: severity === 'error' ? 'Error' : 'Aviso', detail, life: 5000 });
+  private avisar(severity: 'info' | 'warn' | 'error', detail: string): void {
+    this.toast.add({ severity, summary: severity === 'error' ? 'Error' : 'Aviso', detail, life: severity === 'warn' ? 12000 : 5000 });
   }
 
   private mensaje(e: unknown, def: string): string {
