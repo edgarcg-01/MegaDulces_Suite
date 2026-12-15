@@ -196,6 +196,53 @@ referencia, el cambio y al pie «no es comprobante». La pantalla del cliente mu
 ⚠️ No es el ticket legal: le faltan el RFC y el régimen del emisor, el domicilio de la sucursal y un folio consecutivo
 (§12 R1), y el aviso de privacidad (CLI.1). Esos entran cuando la caja venda de verdad.
 
+### 0.1e Qué gana Mega Dulces con una caja propia — el plan de valor (`[PDV.VAL]`, pedido de Edgar, 2026-12-15)
+
+> Edgar preguntó *«¿qué valores agregados le podemos dar a un PDV generado por nosotros?»* y pidió dejarlo como plan.
+> Una caja que sólo cobra igual que la de Kepler no paga su costo: el valor está en lo que Kepler no deja hacer. Cada
+> línea sale de un hecho ya medido en §1 y §4; lo que no está medido lo dice. Es lo que sigue **después** de la primera
+> versión: no cambia el alcance de §7, lo ordena para cuando se abra.
+
+**La condición de todo el plan.** Nada de esto vale mientras la caja sea de práctica. El valor empieza cuando la caja
+manda el ticket a Kepler (D1, R4, con interruptor y ensayo: ley 7) y cuando el ticket impreso es el legal (§12 R1).
+Mientras convivan las dos cajas, la cajera hace doble trabajo, así que el piloto de Yurécuaro (D4) debe ser corto.
+
+**Las nueve líneas, ordenadas por dinero contra esfuerzo** (la regla de Edgar; el tamaño de cada una se cuenta con las
+cinco preguntas del [método §A.5](../../METODO_DE_TRABAJO.md#a5-el-tamaño-se-cuenta-no-se-supone) al abrirla, no antes):
+
+| # | Línea | Qué gana el negocio | El hecho que la justifica | Ya hecho en la caja | Lo que falta |
+|---|---|---|---|---|---|
+| **V1** | **Control del efectivo y excepciones por cajera** | Saber por primera vez el faltante real por cajera y por turno | En Kepler, borrar no deja huella: 0 tickets cancelados y 0 capturas en la bitácora manual en 28 días. El «contado» del corte es igual al esperado en el 92.2 % de los cortes: no es un conteo | Nada se borra; quitar pide supervisor y motivo; apertura y retiro pieza por pieza; libro con cadena íntegra (R1) | Un tablero que lea el libro de la caja: por cajera, cuánto quita, cuánto cancela, cuántas veces abre el cajón sin venta y la diferencia de su arqueo ciego. Hoy `/tienda/cajas` muestra quién cobra y `/tienda/retiros` es captura manual |
+| **V2** | **El efectivo, de la caja al banco** | Cada peso con un solo camino: retiro → Caja General → depósito → banco | El banco prueba el depósito de efectivo pero no dice de qué sucursal ni de qué cortes viene | El retiro de la caja tiene folio, piezas y autorización | Ligar el folio del retiro con su entrada a Caja General y con el depósito, y verlo en el Cuadre 3 vías |
+| **V3** | **El cliente identificado y la factura sin recaptura** | Historial de compra por cliente, precio o crédito por cliente, aviso al volver lo que suele comprar; la factura desde el ticket sin volver a teclear | 99.2 % de los tickets van a «CONTADO»; ~58 facturas al día se hacen desde un ticket y hoy se recapturan | `F5` pone al cliente ligado, el ticket lo guarda con clave y RFC (PDV.CLI) | Que el ticket a su nombre llegue a Kepler (R4) y se facture de ahí; después, el QR de autofactura (fuera de la primera versión, §7) y la meta de identificación (D7, Dirección) |
+| **V4** | **Evidencia de promociones para cobrarle al proveedor, y sell-out** | Cada promoción que paga un proveedor queda probada con ticket, sucursal y hora; el sell-out por producto y hora se le puede mostrar o vender | NO MEDIDO: cuánto se deja de cobrar hoy a los proveedores por promociones. Se mide antes de abrir la línea | El libro guarda cada renglón con su precio y su escalón | La medición de lo que se deja de cobrar; el reporte por proveedor y promoción, desde el libro y no desde Kepler |
+| V5 | **Un solo precio, explicado** | Menos diferencias en caja y en etiqueta; ticket promedio más alto con el aviso de mayoreo | Conviven cuatro resolvedores de precio que no coinciden (§4 #8); el gemelo reproduce el 99.74 % de los renglones (§17) | El motor de cotizaciones en la caja; «lleva N más» y la pantalla del cliente con el ahorro de cada renglón | Que etiqueta, verificador y caja usen el mismo resolvedor (`[VAC.L2]`) |
+| V6 | **Siempre vende** | La sucursal no deja de cobrar si se cae la red o el servidor de Kepler | Hoy la caja de Kepler depende del servidor de la sucursal (§1) | Vende sin red y envía sola al volver (R1, probado en prod); DG nivel 3 firmada | R2b y R2c (§0.2b, §0.2c) |
+| V7 | **Tarjeta sin doble captura** | Sin teclear el importe dos veces; cada cobro con tarjeta se casa solo con el abono del banco | La terminal hoy va suelta (§7) | La caja lista para la terminal (`[PDV.TPV]`, §0.1c) | TPV.1: Tesorería manda el pedido a los bancos; después, el agente local |
+| V8 | **El inventario se mueve al vender** | Faltantes por sucursal al momento, sugerido de pedido, aviso de caducidad al cobrar | El sugerido de Kepler nunca se configuró | La venta queda en el libro al momento | Leer el libro para faltantes y sugerido; cruzar con caducidades de Tienda |
+| V9 | **Cambios en días, sin el proveedor** | Lo que Edgar pide en la caja sale en días | El proveedor vuelve a descargar sus programas en cada apertura: nada se corrige desde fuera (§1) | La caja es código nuestro | Nada aparte: llega con la primera versión |
+
+**El orden que se recomienda:**
+
+1. **V1 y V2, efectivo.** Mueven dinero directo, la mitad ya está construida y no dependen de nadie fuera.
+   V1 se puede abrir con la caja de práctica: el tablero lee el libro que ya existe.
+2. **V3, cliente y factura.** Quita la recaptura diaria y abre el historial; depende de R4.
+3. **V4, promociones.** Es la que más encaja con trade marketing, pero primero se mide cuánto dinero hay.
+4. V5 a V8 avanzan con sus propios items (`[VAC.L2]`, R2b/R2c, `[PDV.TPV]`); V9 llega sola.
+
+**Lo que decide Edgar** (con recomendación):
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| DV1 | ¿Se abre V1 (tablero de excepciones por cajera) antes de que la caja venda de verdad? | **Sí**: lee el libro de práctica, sirve para el ensayo del piloto y no escribe nada en Kepler |
+| DV2 | ¿Se mide primero el dinero de V4 (promociones sin cobrar al proveedor)? | **Sí**: es lectura de prod, barata, y decide si V4 sube en el orden |
+| DV3 | ¿Qué meta de clientes identificados se pone para el piloto? | La pone Dirección (D7); sin meta, V3 no se puede medir |
+
+**Cómo se mide cada línea al cerrarla** (antes y después, en el mismo universo): V1, faltante por cajera y turno con su
+arqueo ciego; V2, depósitos ligados a su sucursal y corte; V3, tickets con cliente y facturas sin recaptura; V4, dinero
+cobrado a proveedores con evidencia del libro; V5, renglones al centavo entre caja, etiqueta y verificador; V6, minutos sin
+vender por falla; V7, cobros con tarjeta casados con el banco; V8, faltantes avisados antes de agotarse.
+
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
 **Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Con DD el nodo vive en el servidor de Kepler de la
@@ -917,3 +964,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-14 | `[PDV.TPV]` La caja queda lista para la terminal bancaria (plan §0.1c): crédito, débito y transferencia por separado (F2, F3, F4), con su clave del SAT y la referencia del comprobante; cada pago guarda su origen (`manual` o `terminal`) y los datos de la terminal; el enchufe `TerminalDePago` hoy vale «sin terminal». 12 pruebas nuevas, con mutación. El pedido para que Tesorería lo mande a BBVA y a Banorte quedó en §0.1c. |
 | 2026-12-14 | `[PDV.CLI]` Clientes registrados en la caja (plan §0.1d, las tres recomendaciones firmadas por Edgar): `F5` busca entre los ligados de Alta de clientes, de todas las sucursales, y el ticket guarda clave, nombre y RFC; frena si en el Kepler de esa sucursal la clave es de otra persona. `GET commercial/pos/customers` con la llave de la caja, 69 ms en prod. 11 pruebas y 2 contra Postgres real (corren en el CI); mutación del freno: rojo. |
 | 2026-12-14 | `[PDV.CLI]` CLI.2, el cliente en el ticket impreso: la caja no imprimía tickets de venta; ya cobrado, `F9` imprime el ticket de práctica en el rollo de las reimpresiones de Kepler, con el cliente, su RFC, cómo pagó y el cambio, y la pantalla del cliente dice a nombre de quién va. 5 pruebas con valores a mano; las del ticket de Kepler siguen igual; mutación (el renglón quitado en el papel): rojo. Falta lo legal del ticket (§12 R1). |
+| 2026-12-15 | `[PDV.VAL]` El plan de valor de una caja propia (§0.1e, pedido de Edgar): nueve líneas ordenadas por dinero contra esfuerzo, cada una con el hecho medido que la justifica, lo ya hecho y lo que falta; orden recomendado efectivo → cliente y factura → promociones; DV1–DV3 esperan a Edgar. Sin código | Claude (pedido de Edgar) |
