@@ -129,7 +129,9 @@ exports.up = async function up(knex) {
     [T, aviso, maximo, desde, hasta]);
   const rechaza = async (fn) => {
     await knex.raw('SAVEPOINT intento');
-    try { await fn(); } catch (e) { await knex.raw('ROLLBACK TO SAVEPOINT intento'); return String(e.message).split('\n')[0]; }
+    // Se lee el código y la restricción que da Postgres, no el texto: knex antepone el SQL (de varias líneas) al
+    // mensaje, y la primera línea del texto es el INSERT, nunca el error (medido al aplicarla en prod, 2026-12-15).
+    try { await fn(); } catch (e) { await knex.raw('ROLLBACK TO SAVEPOINT intento'); return `${e.code} ${e.constraint || '(sin restricción)'}`; }
     await knex.raw('ROLLBACK TO SAVEPOINT intento');
     return null;
   };
@@ -141,12 +143,12 @@ exports.up = async function up(knex) {
   const enCero = await rechaza(() => meter('2029-01-01', null, 0, 0));
   await knex.raw('ROLLBACK TO SAVEPOINT prueba_de_limites');
 
-  if (!solape || !/sin_solape|exclusion constraint/i.test(solape)) {
+  if (!solape || !/^23P01 pos_cash_limits_sin_solape$/.test(solape)) {
     throw new Error(`${TAG} ⛔ la base aceptó dos límites vigentes a la vez para la misma sucursal: ${solape}`);
   }
   if (contiguo) throw new Error(`${TAG} ⛔ la base rechazó un límite que empieza justo cuando el otro deja de regir: ${contiguo}`);
-  if (!avisoArriba || !/montos_chk/.test(avisoArriba)) throw new Error(`${TAG} ⛔ la base aceptó un aviso arriba del máximo: ${avisoArriba}`);
-  if (!enCero || !/montos_chk/.test(enCero)) throw new Error(`${TAG} ⛔ la base aceptó límites en cero: ${enCero}`);
+  if (!avisoArriba || !/^23514 pos_cash_limits_montos_chk$/.test(avisoArriba)) throw new Error(`${TAG} ⛔ la base aceptó un aviso arriba del máximo: ${avisoArriba}`);
+  if (!enCero || !/^23514 pos_cash_limits_montos_chk$/.test(enCero)) throw new Error(`${TAG} ⛔ la base aceptó límites en cero: ${enCero}`);
 
   const { rows: [fin] } = await knex.raw(`SELECT count(*)::int AS n FROM commercial.${TABLA}`);
   if (fin.n !== 0) throw new Error(`${TAG} la prueba dejó ${fin.n} fila(s): el rollback no limpió`);
