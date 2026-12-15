@@ -303,7 +303,7 @@ reemplaza:
 | # | Dependencia | Dónde | La reemplaza |
 |---|---|---|---|
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en código (abajo): la caja cobra de su copia, con las tasas, y la central sólo la refresca |
-| AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | El turno, el retiro y el corte de la propia caja, que ya están en su libro (`turno_abierto`, `retiro`, `turno_cerrado`) |
+| AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 en código (abajo): el turno, el retiro y el corte son de la caja y salen de su libro; R2, la diferencia del corte para la encargada |
 | AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | Un dato de la Suite por caja, con dueño y vigencia (ley 5) |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
@@ -329,6 +329,37 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   código ambiguo, el formato viejo, otra sucursal, el refresco de 30 min) y 3 de paridad de tasas en el servidor.
   Mutaciones (quitar la ambigüedad, inventar el 0 %): rojo.
 - **Falta:** R2, que cada renglón del libro diga de qué copia salió su precio.
+
+**AUT.2, R1: cómo quedó** (2026-12-15; ficha mediana con el «sí» de Edgar a DT1, DT2 y DT3).
+
+- **Lo medido antes de escribir:** desde la caja nunca se guardó un arqueo real. Su libro sólo lo usó la cuenta de
+  prueba, y esa cuenta no tiene ningún conteo en el Arqueo. El Arqueo de Tienda sí está vivo y no se toca. Además, el
+  turno de la caja vivía sólo en memoria: una recarga perdía el fondo y los retiros, aunque el libro sí los tenía.
+- **DT1 — dentro de la caja manda su propio turno.** F7, F8 y el cierre ya no leen los turnos de Kepler ni guardan
+  arqueos en ellos, y se quitaron los avisos «Kepler pide retiro», «retiros en Kepler sin contar» y «caja · folio» de
+  Kepler. El arqueo de un turno de Kepler se sigue capturando en Arqueo de Tienda hasta que la venta sea real (R4).
+- **El turno sale del libro.** Al abrir la pantalla con el libro activo, la caja busca el último `turno_abierto` sin
+  `corte` ni `turno_cerrado` después y rearma el fondo, los retiros y el efectivo cobrado (lo aplicado en efectivo;
+  el cambio ya va descontado). Mientras el turno siga abierto, sus actos no se podan de la copia local aunque pasen
+  los días de copia. Si el libro no se puede leer, la caja lo dice y no inventa un turno.
+- **DT2 — el corte se cuenta a ciegas.** F7, el botón «Corte» y «Corte y cierre del turno» abren el conteo pieza por
+  pieza. Al entregarlo se anota el acto `corte` con lo contado, lo esperado (fondo + efectivo cobrado − retiros,
+  calculado con el libro, no con la memoria de la pantalla) y la diferencia (contado − esperado: negativa, faltó
+  dinero), y el turno se cierra. El `corte` cierra el turno por sí solo: si `turno_cerrado` no alcanza a guardarse,
+  no queda abierto ni se cuenta dos veces. La cajera ve «contaste $X» y nunca la diferencia. No hizo falta migración:
+  el tipo `corte` ya estaba en el protocolo y en el CHECK de la base.
+- **DT3 — un turno, una cajera.** Salió «Relevo de cajera»: el relevo es un corte y una apertura nueva. El corte
+  guarda quién abrió el turno (`cajera`) y quién contó (`actor`). Para cortar ya no se pide el permiso del Arqueo:
+  quien abre el turno lo puede cerrar, y así ningún turno se queda sin salida.
+- **El límite de la gaveta** (aviso y máximo) ahora aplica siempre, porque el retiro propio siempre lo puede bajar.
+  Sigue escrito en el código: es AUT.3.
+- **Probado:** 8 pruebas nuevas, con los actos que arma la pantalla y sellados por el libro: el turno rearmado y su
+  esperado hecho a mano (efectivo, tarjeta y pago mixto), un turno anterior que no se mezcla, el corte que cierra
+  solo, el acto que la central aceptaría y un monto faltante que frena en vez de sumarse como cero. También la poda:
+  el turno abierto no se poda, y ya cerrado sí. Mutaciones (podar el turno abierto; contar como efectivo cualquier
+  forma de pago): 4 en rojo. Toda la tienda: 39 archivos y 603 pruebas en verde.
+- **Falta:** R2, la columna del corte en «Excepciones de caja», con su diferencia por cajera y su prueba de paridad
+  contra Postgres. `elegirTurnoDeCaja` queda sin uso en la caja; se quita junto con su prueba cuando nadie más la pida.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -1054,4 +1085,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-15 | `[PDV.VAL]` El plan de valor de una caja propia (§0.1e, pedido de Edgar): nueve líneas ordenadas por dinero contra esfuerzo, cada una con el hecho medido que la justifica, lo ya hecho y lo que falta; orden recomendado efectivo → cliente y factura → promociones; DV1–DV3 esperan a Edgar. Sin código | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` **DV2 medida** (§0.1e): lo que se deja de cobrar a proveedores por promociones no se puede medir porque los pactos (MKTN001) no están en ninguna base; V4 no sube hasta que trade marketing capture los pactos en MKT.1 | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.AUT]` **AUT.1 R1** (§0.1f): la caja cobra de la copia de precios del equipo (formato 6, con IVA e IEPS), la refresca cada 30 min (DA1 de Edgar) y sin tasas no cobra (DA2). Corregido: el precio nunca se le pedía a Kepler; el defecto real era el 0 % de impuestos anotado desde la copia | Claude (pedido de Edgar) |
+| 2026-12-15 | `[PDV.AUT]` **AUT.2 R1** (§0.1f, DT1–DT3 firmadas): el turno, el retiro y el corte son de la caja y salen de su libro; el turno se rearma al recargar, el corte es ciego y cierra el turno, y la caja ya no lee ni escribe turnos de Kepler | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
