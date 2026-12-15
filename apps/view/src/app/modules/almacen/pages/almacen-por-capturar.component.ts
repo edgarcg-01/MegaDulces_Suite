@@ -86,7 +86,7 @@ const ORDEN: Record<CapturaKeplerEstado, number> = {
                 <caption class="sr-only">Pedidos que la Suite no pudo escribir en Kepler</caption>
                 <thead>
                   <tr>
-                    <th scope="col">Pedido</th>
+                    <th scope="col">Folio</th>
                     <th scope="col">Etapa</th>
                     <th scope="col">Qué pasó</th>
                     <th scope="col" class="ta-r">Intentos</th>
@@ -97,7 +97,7 @@ const ORDEN: Record<CapturaKeplerEstado, number> = {
                 <tbody>
                   @for (f of n.filas; track f.etapa + f.id) {
                     <tr>
-                      <td class="dt-id" role="cell" data-label="Pedido">
+                      <td class="dt-id" role="cell" data-label="Folio">
                         <span class="mono gp-code">{{ f.code }}</span>
                         @if (multiSucursalNe()) { <span class="gp-sub muted">{{ branchName(f.sucursal) }}</span> }
                       </td>

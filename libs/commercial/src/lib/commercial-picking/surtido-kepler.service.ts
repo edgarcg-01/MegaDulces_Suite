@@ -10,7 +10,7 @@ import type { ClaveSurtida, ModoSurtido } from './kepler-pedido-surtido';
 export const TABLA_SURTIDO = 'commercial.order_pick_kepler_writes';
 export const TIPO_INTERRUPTOR_SURTIDO = 'surtido_pedido';
 export const TIPO_INTERRUPTOR_SURTIDO_DIFERENCIAS = 'surtido_pedido_diferencias';
-export const tipoDeModo = (m: ModoSurtido) => (m === 'completo' ? TIPO_INTERRUPTOR_SURTIDO : TIPO_INTERRUPTOR_SURTIDO_DIFERENCIAS);
+export const tipoDeModo = (m: ModoSurtido): string => (m === 'completo' ? TIPO_INTERRUPTOR_SURTIDO : TIPO_INTERRUPTOR_SURTIDO_DIFERENCIAS);
 
 /** Una clave de un pedido Kepler de la ola, al cerrarla: lo congelado, lo repartido y cómo quedó su renglón de la ola. */
 export interface FilaSurtidoDelPedido {

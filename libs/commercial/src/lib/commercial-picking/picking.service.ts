@@ -1935,7 +1935,7 @@ export class PickingService {
    * sucursal dentro del alcance de ESCRITURA de quien llama. `cancelWave` sigue sin alcance para sus llamadas
    * internas (la consola ya lo revisó en `olaViva`; tomar/arrancar cancelan la ola que el mismo surtidor armó).
    */
-  async cancelWaveEnAlcance(waveId: string, reason?: string) {
+  async cancelWaveEnAlcance(waveId: string, reason?: string): ReturnType<PickingService['cancelWave']> {
     if (!UUID_RE.test(waveId)) throw new BadRequestException('waveId inválido');
     await this.tk.run(async (trx) => {
       const wave = await trx('commercial.picking_waves').where({ id: waveId }).first('warehouse_id');
