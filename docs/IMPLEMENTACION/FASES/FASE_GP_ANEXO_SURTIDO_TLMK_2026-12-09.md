@@ -333,6 +333,47 @@ FICHA: GP.12 — el estatus del pedido de Telemarketing en Kepler lo escribe la 
 **Antes de R1 hace falta:** tu «sí» a D-K1 y D-K2 · que el PM corra los permisos de GP.12.0e · la copia de Kepler (D-K2) ·
 y para D-K3, el catálogo de responsables de la 01.
 
+### 11.1 Actualización del 2026-12-14 — lo que queda de GP.12 (R1, R2 y la bandeja GP.12.3)
+
+> **Para firmar por escrito.** El dev transmitió de palabra tu «sí» a todo el frente de embarque. Con ese «sí», R3
+> (CHECADO, GP.12.4) y R4 (EMBARCADO, GP.12.5) se construyeron y van en el PR #774. **Las dos nacen con el interruptor
+> apagado y no se ha escrito nada en Kepler.** Esta actualización pide la misma firma, por escrito, para lo que falta.
+
+**Lo que ya está y no se repite:**
+- El patrón de escritura: una regla pura que decide y arma las sentencias, y un adaptador común
+  (`KeplerPedidoEstatusBase`).
+- Cada escritura bloquea el pedido con `FOR UPDATE NOWAIT`, revisa los permisos por columna y exige que cada sentencia
+  afecte exactamente las filas esperadas: si no, todo se deshace.
+- La bandeja va por pedido, con interruptor y tope diario por sucursal (`pasadaDeBandeja`), y la regla de qué hacer con
+  cada resultado (escrito, rechazado, en duda, reintento).
+- La simulación por papeles de punta a punta: 10/10 contra Postgres real.
+
+**Lo que se construye ahora, con el mismo patrón:**
+
+| Rebanada | Qué escribe (plan §2.2, medido el 2026-11-19) | Interruptor |
+|---|---|---|
+| **R1 · GP.12.1 + GP.12.2** — SURTIDO sin diferencias | `kdm1.c11` = SURTIDO, `c69` = hora. `kdm2.c52` = `c56` (la cantidad vigente, en la presentación `c55`; es lo que hoy copia «Estatus Surtido», 45,320 de 45,551 renglones). Sólo si todos los renglones se surtieron completos y sin motivo. No recalcula ni borra nada | `surtido_pedido`, apagado, 01, tope 1 |
+| **R2** — SURTIDO con diferencias (D27, segundo tiempo) | Lo de R1, más la surtida real por renglón. Los renglones en cero se borran y los demás se renumeran (`c7`). Se recalculan `c13`–`c16` y `c42` con `totalesCotizacion` (GP.12.0d: 509 de 509 con diferencia, al centavo) | `surtido_pedido_diferencias`, **otro** interruptor, apagado |
+| **GP.12.3** — la bandeja | «Por capturar en Kepler» pasa a ser **una sola bandeja** de lo que la Suite no pudo escribir (SURTIDO, CHECADO y EMBARCADO), con su motivo y «Reintentar». Ley 9: no tres bandejas | — |
+
+**Lo que decido como herramienta (se anuncia, no se pregunta):**
+- **D-K2:** mientras no exista la copia de `md_01`, el ensayo corre con ROLLBACK sobre tablas temporales (como
+  GP.12.4) y sólo con `KEPLER_ENSAYO=1`. Nada se enciende sin la copia o sin tu firma.
+- **D-K3:** hasta tener el catálogo de responsables, la Suite **no escribe** `c67`, `c100`, `c102` ni `c103`. Es lo
+  mismo que hacen R3 y R4: lo que no tiene puente no se inventa.
+- **D-K4:** el transporte se queda en Kepler.
+- Las columnas sin decodificar (`kdm1.c30`, `c63`, `c83`/`c84`, `c88`; `kdm2.c59`, `c62`/`c63`) **no se imitan**:
+  se quedan como están. Si Facturación ve una diferencia contra lo que deja Kepler a mano, se agrega con su prueba.
+
+**Lo que NO entra, con su porqué:**
+- **CHECADO y EMBARCADO con diferencias.** Un cambio de unidad en el checado es borrar el renglón y volver a crearlo
+  (§2.2), y el renglón nuevo trae columnas sin decodificar. Hace falta otra foto antes/después.
+- **`c61` (estiba), `c85` (domicilio) y `c103` en EMBARCADO.** No se conoce el formato de `c61`, falta el puente a
+  `kdudent` para `c85`, y `c103` es P-GP.11.
+
+**Para firmar:** D-K1 (abrir R1) · R2 con su interruptor aparte · D-K3 con el catálogo de responsables de la 01, o la
+clave fija · que el PM corra GP.12.0e.
+
 ---
 
 ## 12. Ficha para Edgar — el checado cuenta todos los bultos y reconoce la caja por el pedido (GP.ST.14, GP.ST.15)
