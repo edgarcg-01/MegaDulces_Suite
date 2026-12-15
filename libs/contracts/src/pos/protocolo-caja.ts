@@ -438,6 +438,33 @@ export interface CortesCajaRespuesta {
   freshness: Freshness;
 }
 
+/**
+ * `[PDV.AUT]` AUT.3 — El aviso y el máximo de efectivo en la gaveta (ley 5: un dato con dueño y vigencia, no un número
+ * en el código). Efectivo físico en pesos. El aviso pide un retiro; el máximo frena el siguiente ticket hasta hacerlo.
+ */
+export interface LimiteGaveta {
+  id: string;
+  aviso: number;
+  maximo: number;
+  moneda: 'MXN';
+  /** `caja`: la regla de este equipo, que gana sobre la de la sucursal. */
+  alcance: 'sucursal' | 'caja';
+  /** `YYYY-MM-DD`, inclusivo. */
+  vigente_desde: string;
+  /** `YYYY-MM-DD`, EXCLUSIVO (el primer día que ya no rige); null = sigue vigente. */
+  vigente_hasta: string | null;
+}
+
+/** `GET commercial/pos/cash-limits/current`: el límite que rige hoy (México) para un equipo; null si nadie lo ha fijado. */
+export interface LimiteGavetaRespuesta {
+  device_id: string;
+  warehouse_code: string;
+  /** El día (México, `YYYY-MM-DD`) para el que se buscó la regla vigente. */
+  fecha: string;
+  limite: LimiteGaveta | null;
+  generated_at: string;
+}
+
 /** El cuerpo JSON de la API tiene tope (2 MB); se deja margen para el sobre. */
 export const LOTE_CAJA_MAX_BYTES = 1_500_000;
 

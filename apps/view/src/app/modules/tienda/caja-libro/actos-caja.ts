@@ -14,6 +14,7 @@ import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
 import type { DatosTerminal } from './terminal-de-pago';
 import type { ClienteTicket } from './clientes-caja';
+import { limiteEnElActo, type LimiteDelTurno } from './limite-gaveta';
 
 export const MONEDA = 'MXN';
 
@@ -67,9 +68,19 @@ function desglose(piezas: Piezas): { importe: number; denominations: Piezas } {
   return { importe: total, denominations };
 }
 
-export function actoTurnoAbierto(actor: string, piezas: Piezas): Acto {
+/**
+ * `[PDV.AUT]` AUT.3 (DL4): `limite` es el límite de gaveta que rige al abrir; viaja en el turno (null = no había
+ * ninguno fijado). Sin el argumento, el acto no lo menciona (turnos anteriores a AUT.3).
+ */
+export function actoTurnoAbierto(actor: string, piezas: Piezas, limite?: LimiteDelTurno | null): Acto {
   const d = desglose(piezas);
-  return { kind: 'turno_abierto', actor, payload: { practica: true, moneda: MONEDA, fondo: d.importe, denominations: d.denominations } };
+  return {
+    kind: 'turno_abierto', actor,
+    payload: {
+      practica: true, moneda: MONEDA, fondo: d.importe, denominations: d.denominations,
+      ...(limite === undefined ? {} : { limite_gaveta: limiteEnElActo(limite) }),
+    },
+  };
 }
 
 export function actoTurnoCerrado(actor: string, motivo: string): Acto {

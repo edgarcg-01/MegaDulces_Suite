@@ -21,6 +21,9 @@ import {
   actoCorte, actoGavetaAbierta, actoRenglonQuitado, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
 import { esperadoEnGaveta, type TurnoDelLibro } from '../caja-libro/turno-del-libro';
+import { limiteQueRige, nivelDeGaveta, type LimiteDelTurno, type NivelGaveta } from '../caja-libro/limite-gaveta';
+import { LimiteGavetaService } from '../caja-libro/limite-gaveta.service';
+import type { LimiteGavetaRespuesta } from '@megadulces/contracts/pos/protocolo-caja';
 import { ClientesCajaService, buscarClientes, clienteDelTicket, revisarClienteEnSucursal, type ClienteCaja } from '../caja-libro/clientes-caja';
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
 import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
@@ -99,6 +102,7 @@ function horaDelActo(iso: string): string {
       @if (turno()) {
         @if (nivelGaveta() === 'maximo') { <span class="cj-chip cj-chip-bad" role="status">La gaveta pasó el máximo: haz un retiro (F8) para seguir vendiendo</span> }
         @else if (nivelGaveta() === 'aviso') { <span class="cj-chip cj-chip-warn" role="status">Gaveta cerca del máximo: conviene un retiro (F8)</span> }
+        @else if (nivelGaveta() === 'sin_limite') { <span class="cj-sub" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> Sin límite de gaveta fijado</span> }
       }
       @switch (cajon.estado()) {
         @case ('abierta') { <span class="cj-chip cj-chip-bad" role="status">Gaveta abierta: ciérrala para cobrar</span> }
@@ -117,7 +121,7 @@ function horaDelActo(iso: string): string {
           @if (menu()) {
             <div class="cj-menu" role="menu">
               @if (turno(); as t) {
-                <div class="cj-menu-info">Turno de {{ t.cajera }} desde {{ t.desde }} · fondo {{ dinero(t.fondo) }} · {{ t.retiros.length }} retiro(s)</div>
+                <div class="cj-menu-info">Turno de {{ t.cajera }} desde {{ t.desde }} · fondo {{ dinero(t.fondo) }} · {{ t.retiros.length }} retiro(s) · {{ t.limite ? 'aviso ' + dinero(t.limite.aviso) + ', máximo ' + dinero(t.limite.maximo) : 'sin límite de gaveta' }}</div>
                 <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); cerrarTurno()">Corte y cierre del turno</button>
               }
               @if (puedeRegistrarCaja && suc() && !libro.resumen().identidad?.registrada) {
@@ -437,22 +441,28 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly denomsMx = DENOMINACIONES_MXN;
   private readonly yo = (inject(AuthService).user()?.username || '').trim().toUpperCase();
   // ── Turno de la caja: fondo, gaveta ciega, retiros y corte. Con el libro activo, se reconstruye de él al abrir ──
-  readonly turno = signal<{ desde: string; cajera: string; fondo: number; retiros: { folio: string; monto: number; hora: string }[] } | null>(null);
+  readonly turno = signal<{ desde: string; cajera: string; fondo: number; retiros: { folio: string; monto: number; hora: string }[]; limite: LimiteDelTurno | null } | null>(null);
   /** La sucursal cuyo turno ya se buscó en el libro (una vez por sucursal y por apertura de la pantalla). */
   private turnoBuscadoEn: string | null = null;
   readonly conteo = signal<Conteo | null>(null);
   private readonly efectivoVendido = signal(0);
-  /** Límites de Yurécuaro en Kepler (aviso $10,000 · máximo $15,000). Deuda con nombre: pasan a dato de la Suite con AUT.3. */
-  private readonly avisoGaveta = 10_000;
-  private readonly maximoGaveta = 15_000;
+  /**
+   * [PDV.AUT] AUT.3 — El límite de gaveta de este equipo, como lo dio la central (o lo guardado, sin red). Ya no hay
+   * números en la pantalla: la regla vive en la Suite, con dueño y vigencia.
+   */
+  readonly limiteCaja = signal<LimiteGavetaRespuesta | null>(null);
+  private readonly limites = inject(LimiteGavetaService);
+  private limiteBuscadoEn: string | null = null;
   private readonly gaveta = computed(() => {
     const t = this.turno();
     return t ? r2(t.fondo + this.efectivoVendido() - t.retiros.reduce((a, x) => a + x.monto, 0)) : 0;
   });
   // [PDV.AUT] AUT.2: el turno es siempre el de la caja, así que el límite siempre aplica y F8 (el retiro propio)
   // siempre lo puede bajar. Antes, con turnos de Kepler, no aplicaba para no trabar la caja (PDV.R0).
-  readonly nivelGaveta = computed(() => {
-    return this.gaveta() >= this.maximoGaveta ? 'maximo' : this.gaveta() >= this.avisoGaveta ? 'aviso' : 'ok';
+  // [PDV.AUT] AUT.3 (DL3, DL4): con el límite que regía al abrir el turno; sin límite fijado, se dice y no frena.
+  readonly nivelGaveta = computed((): NivelGaveta => {
+    const t = this.turno();
+    return t ? nivelDeGaveta(this.gaveta(), t.limite) : 'ok';
   });
   /** El PIN (de supervisor o de quien recibe un retiro) no se ve al teclearlo. */
   readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denomsMx.length); });
@@ -601,7 +611,7 @@ export class TiendaCajaComponent implements OnDestroy {
     void this.libro.iniciar(destruir);
     // [PDV.AUT.1] La copia de precios se refresca sola cada 30 min (DA1 de Edgar); sin red se queda la que hay.
     const reloj = setInterval(() => this.minuto.set(Date.now()), 60_000);
-    const refresco = setInterval(() => { if (navigator.onLine) void this.actualizarPrecios(true); }, REFRESCO_COPIA_CAJA_MS);
+    const refresco = setInterval(() => { if (navigator.onLine) { void this.actualizarPrecios(true); void this.refrescarLimite(); } }, REFRESCO_COPIA_CAJA_MS);
     destruir.onDestroy(() => { clearInterval(reloj); clearInterval(refresco); });
     // [PDV.AUT] AUT.2: en cuanto el libro de esta sucursal está activo, el turno abierto se toma de él (una vez).
     effect(() => {
@@ -609,6 +619,13 @@ export class TiendaCajaComponent implements OnDestroy {
       if (!this.libroActivo() || !s || this.turnoBuscadoEn === s) return;
       this.turnoBuscadoEn = s;
       untracked(() => void this.recuperarTurno());
+    });
+    // [PDV.AUT] AUT.3: con el libro activo, el límite de gaveta de este equipo: primero lo guardado, luego la central.
+    effect(() => {
+      const id = this.libro.resumen().identidad?.device_id;
+      if (!this.libroActivo() || !id || this.limiteBuscadoEn === id) return;
+      this.limiteBuscadoEn = id;
+      untracked(() => { this.limiteCaja.set(this.limites.guardado(id)); void this.refrescarLimite(); });
     });
     this.svc.sucursales().subscribe({ next: (s) => this.sucursales.set(s), error: () => this.sucursales.set([]) });
     effect(() => { if (this.suc()) this.prepararSucursal(); });
@@ -1197,6 +1214,23 @@ export class TiendaCajaComponent implements OnDestroy {
     this.enfocar();
   }
 
+  /** [PDV.AUT] AUT.3 — Pide el límite a la central; si no contesta, se queda lo guardado (la caja sigue sin red). */
+  private async refrescarLimite(): Promise<void> {
+    const id = this.libro.resumen().identidad?.device_id;
+    if (!this.libroActivo() || !id) return;
+    try {
+      this.limiteCaja.set(await this.limites.bajar(id));
+    } catch {
+      /* sin respuesta: lo guardado sigue rigiendo */
+    }
+  }
+
+  /** [PDV.AUT] AUT.3 (DL4) — El límite que rige hoy para este equipo, para anotarlo en el turno que se abre. */
+  private limiteParaAbrir(): LimiteDelTurno | null {
+    const id = this.libro.resumen().identidad?.device_id;
+    return this.libroActivo() && id ? limiteQueRige(this.limiteCaja(), id, todayMx()) : null;
+  }
+
   /**
    * [PDV.AUT] AUT.2 — Al abrir la pantalla con el libro activo, el turno sale del libro del equipo: una recarga ya no
    * pierde el fondo ni los retiros. Si el libro no se puede leer, se dice y no se inventa un turno.
@@ -1212,6 +1246,7 @@ export class TiendaCajaComponent implements OnDestroy {
     this.turno.set({
       desde: horaDelActo(t.abierto_at), cajera: t.cajera, fondo: t.fondo,
       retiros: t.retiros.map((r) => ({ folio: r.folio, monto: r.monto, hora: horaDelActo(r.at) })),
+      limite: t.limite,
     });
     this.efectivoVendido.set(t.efectivo_cobrado);
     const c = this.conteo();
@@ -1246,8 +1281,9 @@ export class TiendaCajaComponent implements OnDestroy {
     this.denomsMx.forEach((d, i) => { piezas[d.key] = c.vals[i] ?? 0; });
     if (c.tipo === 'apertura') {
       if (!(total > 0)) return this.avisar('error', 'El fondo no puede ser cero: vuelve a contar (Esc).');
-      if (!(await this.anotar(actoTurnoAbierto(this.yo, piezas)))) return;
-      this.turno.set({ desde: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }), cajera: this.yo, fondo: total, retiros: [] });
+      const limite = this.limiteParaAbrir();
+      if (!(await this.anotar(actoTurnoAbierto(this.yo, piezas, limite)))) return;
+      this.turno.set({ desde: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }), cajera: this.yo, fondo: total, retiros: [], limite });
       this.conteo.set(null);
       this.limpiar();
       void this.cajon.abrir('apertura_turno');

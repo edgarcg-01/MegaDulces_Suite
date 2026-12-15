@@ -304,7 +304,7 @@ reemplaza:
 |---|---|---|---|
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en prod y mirado (2026-12-15): la caja cobra de su copia, con las tasas, y la central sólo la refresca; 200 de 200 coinciden con la consulta en vivo |
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
-| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | Un dato de la Suite por caja, con dueño y vigencia (ley 5) |
+| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | 🔨 R1 en código (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. Falta R2: la pantalla para fijarla y su llave |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
@@ -386,6 +386,38 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   Además, 2 pruebas de la llave y 5 de la pantalla (faltante y sobrante sin netear, la cajera que sólo cortó, ningún
   corte de otra sucursal mezclado). ngc de la sección: 0 errores, con un control que sí da rojo.
 - **Falta:** mirarla en prod con un corte de práctica hecho en la caja.
+
+**AUT.3, R1: cómo quedó** (2026-12-15; ficha mediana con el «sí» de Edgar a DL1–DL4).
+
+- **Lo medido antes:** en Kepler el límite se teclea al abrir cada turno. Hay cajas con muchas combinaciones distintas
+  en tres meses, valores imposibles (cero, o el aviso arriba del máximo) y algunos diez veces mayores. El par más usado
+  es estable por sucursal, y en las dos tiendas grandes cambia de caja a caja. Por eso la regla es de la sucursal con
+  excepción por caja, y no se copia de Kepler.
+- **Las decisiones (Edgar):**
+  - **DL1:** la regla es de la sucursal; una caja puede tener la suya, y la de la caja gana.
+  - **DL2:** la fija quien supervisa (supervisor y Dirección), no la encargada. Con su propia llave, en R2.
+  - **DL3:** sin regla, la caja dice «Sin límite de gaveta fijado» y sigue vendiendo. No se inventa un número.
+  - **DL4:** cada turno usa la regla que regía al abrir y la guarda en `turno_abierto`.
+- **Dónde vive:** `commercial.pos_cash_limits`, con aviso y máximo en pesos, vigencia por fecha (desde incluido,
+  hasta excluido), quién la fijó y por qué. Las de una misma sucursal y caja no se pueden encimar en el tiempo (la base
+  lo impide). La app sólo la lee: cambiarla queda para R2, con su llave.
+- **Cómo llega a la caja:** `GET commercial/pos/cash-limits/current` da la regla que rige hoy para el equipo. La caja
+  la baja al abrir y cada 30 min, sin pasar por el service worker, y la guarda en el equipo para abrir turno sin red. Al
+  abrir el turno, la regla viaja dentro del acto: si después se cambia, ese turno no.
+- **En pantalla:** el menú dice el aviso y el máximo del turno, o «sin límite de gaveta». Sin regla, la caja dice
+  «Sin límite de gaveta fijado» y no frena. Con regla, el aviso y el freno de siempre. Los números que estaban escritos
+  en el código ya no existen.
+- **Probado:**
+  - 8 pruebas contra Postgres en el CI, con `app_runtime`: la vigencia que termina el día que empieza la siguiente, la
+    caja que gana sólo para sí, sin regla, equipo sin registrar, otro tenant, que la app no puede escribir, y que dos
+    reglas encimadas se rechazan mientras una de caja convive con la de su sucursal;
+  - la migración prueba sus propios casos negativos al aplicarse;
+  - 3 de la llave y 12 de la caja (umbrales exactos, la vigencia, el acto sellado por el libro y rearmado, el turno
+    viejo sin regla, la regla a medias que frena, lo guardado en el equipo y la descarga sin service worker);
+  - mutaciones (ignorar el límite al medir el nivel, no guardarlo en el acto, no revisar el alcance): rojo en las tres.
+    Toda la tienda: 42 archivos y 622 pruebas en verde.
+- **Falta:** R2, la pantalla para fijar la regla, con su llave repartida a supervisor y Dirección. Mientras no haya
+  regla, la caja dice que no la tiene.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -1115,4 +1147,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-15 | `[PDV.AUT]` **AUT.2 R2** (§0.1f): la columna «Corte» en «Caja de la Suite» de Arqueos por cajera, con faltante y sobrante por cajera del turno, sin netear, y cada corte desglosado; sale del acto `corte` del libro (`GET commercial/pos/shift-closings`) | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.AUT]` **AUT.1, defecto encontrado al medir en prod**: el service worker guarda `/kp/precios-todos` hasta 12 h (grupo `verificador-catalogo`, estrategia `performance`), así que el refresco de cada 30 min recibía la misma copia vieja y la guardaba con la hora de ahora. Medido: sin el header llegaba la copia de formato 5 armada antes del despliegue; con `ngsw-bypass`, la de formato 6 al momento. La descarga ya manda `ngsw-bypass`; sin red sigue la copia del equipo | Claude |
 | 2026-12-15 | `[PDV.AUT]` **AUT.1 y AUT.2 mirados en prod** (Yurécuaro, práctica): la copia de formato 6 llegó al momento y 200 de 200 productos coinciden con la consulta en vivo; turno con fondo, venta, retiro, dos recargas y corte ciego, y la columna «Corte» dice «Faltan $29.91», igual que la cuenta a mano. Hallazgo anterior a AUT.2: el folio del ticket vuelve a P-000001 al cargar la pantalla (contador en memoria) | Claude |
+| 2026-12-15 | `[PDV.AUT]` **AUT.3 R1** (§0.1f, DL1–DL4 firmadas): el límite de la gaveta sale de la Suite (`commercial.pos_cash_limits`, por sucursal con excepción por caja, con dueño y vigencia), la caja lo baja y lo guarda, y cada turno guarda el que regía al abrir; sin regla dice «Sin límite de gaveta fijado» | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |

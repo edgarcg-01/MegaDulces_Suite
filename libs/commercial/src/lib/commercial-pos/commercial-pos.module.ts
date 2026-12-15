@@ -4,6 +4,7 @@ import { PosCajaService } from './pos-caja.service';
 import { PosClientesController, PosClientesService } from './pos-clientes.controller';
 import { PosCortesController, PosCortesService } from './pos-cortes.controller';
 import { PosExcepcionesController, PosExcepcionesService } from './pos-excepciones.controller';
+import { PosLimitesController, PosLimitesService } from './pos-limites.controller';
 
 /**
  * `[PDV.R0b]` — Las cajas de mostrador de la Suite y su libro de eventos (ADR-135).
@@ -12,7 +13,7 @@ import { PosExcepcionesController, PosExcepcionesService } from './pos-excepcion
  * el toggle `ENABLE_MULTITENANT`, como el resto de `libs/commercial`.
  */
 @Module({
-  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController],
-  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService],
+  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController],
+  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService],
 })
 export class CommercialPosModule {}

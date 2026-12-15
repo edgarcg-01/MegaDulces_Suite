@@ -9,6 +9,7 @@
  */
 import type { EventoCaja, TipoEventoCaja } from '@megadulces/contracts/pos/protocolo-caja';
 import { r2 } from '../caja-motor';
+import { limiteDelActo, type LimiteDelTurno } from './limite-gaveta';
 
 /** Los actos que abren o cierran un turno. Un `corte` también lo cierra: si `turno_cerrado` no alcanzó a guardarse, no se cuenta dos veces. */
 export const BORDES_DE_TURNO: readonly TipoEventoCaja[] = ['turno_abierto', 'turno_cerrado', 'corte'];
@@ -31,6 +32,8 @@ export interface TurnoDelLibro {
   retiros: RetiroDelTurno[];
   /** Efectivo que se quedó en la gaveta por los tickets cobrados: lo aplicado en efectivo (el cambio ya va descontado). */
   efectivo_cobrado: number;
+  /** `[PDV.AUT]` AUT.3 (DL4): el límite de gaveta que regía al abrir el turno; null si no había (o es anterior a AUT.3). */
+  limite: LimiteDelTurno | null;
 }
 
 function numero(v: unknown): number {
@@ -52,7 +55,8 @@ export function turnoDelLibro(eventos: readonly EventoCaja[]): TurnoDelLibro | n
   const ab = orden[i];
   const fondo = numero((ab.payload as { fondo?: unknown }).fondo);
   if (Number.isNaN(fondo)) throw new Error('El turno ' + ab.seq + ' no dice su fondo.');
-  const t: TurnoDelLibro = { seq: ab.seq, abierto_at: ab.occurred_at, cajera: ab.actor, fondo, retiros: [], efectivo_cobrado: 0 };
+  const limite = limiteDelActo((ab.payload as { limite_gaveta?: unknown }).limite_gaveta);
+  const t: TurnoDelLibro = { seq: ab.seq, abierto_at: ab.occurred_at, cajera: ab.actor, fondo, retiros: [], efectivo_cobrado: 0, limite };
   for (const e of orden.slice(i + 1)) {
     if (e.kind === 'retiro') {
       const p = e.payload as { folio?: unknown; monto?: unknown };
