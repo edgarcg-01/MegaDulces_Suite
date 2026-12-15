@@ -156,7 +156,6 @@ export class TicketKeplerService {
     // [TK.UI.1] Lo tecleado a mano que ya es el cobro de otro pedido no frena éste.
     const ajenos = await this.ligadosAOtros(t(r.fila['id']), kepler?.ticketsAMano ?? []);
     const ticketsAMano = kepler?.ticketsAMano?.filter((x) => !ajenos.includes(x.folioDigital));
-    if (r.caja != null && !kepler) motivos.push(`No se pudo preguntar a Kepler (${r.sucursal}) por la caja ${r.caja}: intenta de nuevo`);
     const estado: EstadoParaCobrar = {
       pedido: { folio: t(r.fila['code']), estado: t(r.fila['status']), sucursal: r.sucursal, revisadoEn: r.revisadoEn },
       ligado: r.ligado,
@@ -169,6 +168,7 @@ export class TicketKeplerService {
         apertura: kepler?.caja?.apertura ?? null,
         abierta: !!kepler?.caja,
         abiertaEl: kepler?.caja?.abiertaEl ?? null,
+        sinRespuesta: r.caja != null && !kepler,
       },
       hoy: r.hoy,
       // D10: el kg suelto se pesa y se captura en «Cobrar en Kepler»; sin su peso se dice aquí y el armador lo frena.
