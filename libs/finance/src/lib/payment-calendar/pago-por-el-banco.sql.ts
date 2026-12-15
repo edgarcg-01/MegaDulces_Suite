@@ -76,7 +76,7 @@ function sqlDestinoLimpio(destino: string): string {
  * Cómo nombra el banco la devolución de una transferencia (Santander, BBVA, Banorte).
  *
  * `[PGP.260]` Banorte escribe «DEV.SPEI» pegado a la causa («DEV.SPEICUENTA CANCELADA», «DEV.SPEIESTRUCTURA INF ADIC…»), y
- * quien captura el libro a mano, «Dev Spei Ferrero». Ninguno casaba: el 8 y el 11-dic dos SPEI devueltos el mismo día se
+ * quien captura el libro a mano, «Dev Spei Proveedor». Ninguno casaba: el 8 y el 11-dic dos SPEI devueltos el mismo día se
  * tomaron como pagos (`pagarPorElBanco`) y la Suite escribió su `X-D-26` en Kepler. Medido en prod el 2026-12-14, libro
  * desde el 1-sep: 19 → 22 devoluciones reconocidas (las tres «DEV SPEI»); en todo el libro y la descarga agrega 15 renglones,
  * todos devoluciones por su texto, y 0 salidas dicen «DEV SPEI».
