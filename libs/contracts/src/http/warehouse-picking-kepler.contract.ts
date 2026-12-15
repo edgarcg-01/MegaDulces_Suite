@@ -378,6 +378,69 @@ export interface CapturaKeplerResponse {
   sin_congelado: number;
 }
 
+// ─── [GP.12.3] Lo que la Suite no pudo escribir en Kepler (SURTIDO, CHECADO, EMBARCADO) ──────────
+
+/** La etapa que la Suite intentó escribir en Kepler. Una sola bandeja para las tres (ley 9). */
+export type KeplerEtapa = 'surtido' | 'checado' | 'embarcado';
+
+/**
+ * Por qué está en la bandeja:
+ *  · `rechazado`: Kepler no lo aceptó (cambió, otro estatus, sin permiso) o se agotaron los reintentos.
+ *  · `en_duda`: Kepler ya lo traía en ese estatus: no se sabe si lo escribió la Suite o alguien a mano.
+ *  · `pendiente`: lleva más de `pendiente_min` minutos sin escribirse (interruptor apagado después de pedirlo,
+ *    Kepler sin contestar, tope del día).
+ */
+export type KeplerNoEscritoEstado = 'rechazado' | 'en_duda' | 'pendiente';
+
+export interface KeplerNoEscritoFila {
+  id: string;
+  etapa: KeplerEtapa;
+  sucursal: string;
+  /** Como se ve en Kepler: `UD4001-0002781`. */
+  code: string;
+  estado: KeplerNoEscritoEstado;
+  /** Qué pasó, en llano, tal como lo dejó el último intento. null = sin intento todavía. */
+  motivo: string | null;
+  intentos: number;
+  /** Cuándo terminó la etapa en la Suite (ISO). */
+  cuando: string;
+  /** Último reintento pedido desde esta pantalla: quién y cuándo. */
+  reintentado_por: string | null;
+  reintentado_en: string | null;
+  /** Sólo `rechazado` y `en_duda` se reintentan; un `pendiente` ya está en la fila. */
+  puede_reintentar: boolean;
+}
+
+/** El interruptor de una etapa en una sucursal (`commercial.kepler_push_switch`). */
+export interface KeplerInterruptorEstado {
+  sucursal: string;
+  etapa: KeplerEtapa;
+  /** `surtido_pedido`, `surtido_pedido_diferencias`, `checado_pedido`, `embarcado_pedido`. */
+  tipo: string;
+  encendida: boolean;
+  tope_dia: number | null;
+}
+
+export interface KeplerNoEscritoResponse {
+  generado_en: string;
+  /** false = la base todavía no tiene las bandejas (migraciones sin aplicar): NO MEDIDO, no «todo bien». */
+  medido: boolean;
+  sin_alcance: boolean;
+  /** Sucursales que ve quien consulta (vacío con `sin_alcance`). */
+  sucursales: string[];
+  /** Minutos tras los que un `pendiente` ya cuenta como atorado. */
+  pendiente_min: number;
+  filas: KeplerNoEscritoFila[];
+  /** Los interruptores de las sucursales visibles. Sin renglón = apagado. */
+  interruptores: KeplerInterruptorEstado[];
+}
+
+export interface KeplerReintentoResponse {
+  /** true = ya estaba en la fila (`pendiente`/`escribiendo`): no se hizo nada. */
+  ya_estaba: boolean;
+  estado: string;
+}
+
 // ─── [GP.4] El checado: rastrillar, cajas P y etiquetas ───────────────────────────────────────
 
 /** Un producto del pedido en el checado. Cantidades en la unidad BASE (`unidad`). */
@@ -430,6 +493,41 @@ export interface ChecadoCajaP {
   contenido: ChecadoContenido[];
 }
 
+/** `[GP.ST.5]` Lo que dice el checador de un cambio del surtido: «Cuadra» o «No cuadra» (con motivo de `MOTIVOS_CAJA`). */
+export type ChecadoVerdict = 'cuadra' | 'no_cuadra';
+
+/**
+ * `[GP.ST.5]` Un cambio del surtido: lo surtido no es lo pedido. Lo arma el servidor desde la ola (no se copia):
+ * *pedido → surtido → motivo* en la unidad en que se pidió, y la revisión del checador si ya la hizo.
+ */
+export interface ChecadoCambio {
+  product_id: string;
+  sku: string | null;
+  producto: string | null;
+  /** «1 CJA» — lo que pidió el cliente. */
+  pedido_texto: string;
+  /** «20 PZA» / «0 CJA» — lo que surtió el surtidor. */
+  surtido_texto: string;
+  /** El motivo del surtidor (`MOTIVOS_SURTIDO`), o «Sin motivo registrado». */
+  motivo_texto: string;
+  /** `null` = todavía no lo confirma: no se puede terminar el checado. */
+  revision: {
+    verdict: ChecadoVerdict;
+    /** Clave de `MOTIVOS_CAJA` si «No cuadra». */
+    reason_code: string | null;
+    /** «No venía en el carrito: …»; `null` si «Cuadra». */
+    motivo_texto: string | null;
+    revisado_at: string;
+  } | null;
+}
+
+/** `[GP.ST.5]` Lo que manda la pantalla al confirmar un cambio. «No cuadra» exige `reason_code` de `MOTIVOS_CAJA`. */
+export interface ChecadoRevisarCambioDto {
+  verdict: ChecadoVerdict;
+  reason_code?: string | null;
+  note?: string | null;
+}
+
 export interface ChecadoPedido {
   id: string;
   order_code: string;
@@ -439,6 +537,11 @@ export interface ChecadoPedido {
   started_at: string;
   renglones: ChecadoRenglon[];
   cajas_p: ChecadoCajaP[];
+  /**
+   * `[GP.ST.5]` Los cambios del surtido (sólo pedidos de Telemarketing): pedido → surtido → motivo, y si el
+   * checador ya los confirmó. Vacío = sin cambios. Ausente = servidor anterior o tabla sin migrar (no se pinta).
+   */
+  cambios?: ChecadoCambio[];
   /**
    * El último escaneo que CUENTA (lo ajeno no suma y no aparece aquí). Si se pesó, `cantidad` son
    * los kilos y `unidad` es "kg". `deshacible` = false si su caja P ya se cerró y etiquetó.
@@ -570,6 +673,11 @@ export interface ChecadoTerminarResponse {
   /** `[GP.ST.14]` TODAS las cajas P cerradas del pedido, con su lugar «n/N»: sus etiquetas salen al terminar. */
   etiquetas_p?: ChecadoEtiquetaP[];
   cajas_p: number;
+  /**
+   * `[GP.ST.5]` Los cambios del surtido que el checador marcó «No cuadra». Cuentan como diferencia: el pedido no se
+   * escribe CHECADO en Kepler todavía (D27, segundo tiempo).
+   */
+  cambios_no_cuadran?: Array<{ sku: string | null; producto: string | null; pedido_texto: string; surtido_texto: string; motivo_texto: string }>;
 }
 
 /** Para reimprimir las etiquetas de un pedido ya checado (la pantalla las perdió al recargar). */

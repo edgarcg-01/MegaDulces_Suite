@@ -10,6 +10,7 @@ import type {
   ChecadoEtiquetasResponse,
   ChecadoPedido,
   ChecadoRenglon,
+  ChecadoRevisarCambioDto,
   ChecadoSiguienteDto,
   ChecadoTerminarDto,
   ChecadoTerminarResponse,
@@ -19,8 +20,10 @@ import type {
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { PickingCapturaService } from './picking-captura.service';
 import { cabeceraVigenteSql } from './kepler-origen';
+import { hayTablaDeDevoluciones, sinDevolucionSql } from './devolucion.sql';
 import { PickingConsolaService } from './picking-consola.service';
 import { ChecadoKeplerService } from './checado-kepler.service';
+import { errorDeRevision, hayRevisiones, leerCambios, noCuadran, sinConfirmar, type ReglasDeCantidad } from './checado-cambios';
 import { esCerrada, resolverCodigo, unidadMayor } from '../shared/kdii-codigo';
 import { kdiiPorCodigo, kdiiPorSku } from '../shared/kdii-lectura';
 
@@ -221,6 +224,9 @@ export function textosRenglon(l: RenglonParaTexto): Pick<ChecadoRenglon, 'pedido
   return { pedido_texto: en(l.esperado), llevas_texto: llevas, diferencia_texto: diferencia };
 }
 
+/** `[GP.ST.5]` Las reglas de cantidad del checado, las mismas para decir qué es un cambio del surtido. */
+const REGLAS_CAMBIO: ReglasDeCantidad = { cuadra: cuadraChecado, enUnidad: cantidadEnUnidad };
+
 interface Linea {
   id: string;
   sku: string | null;
@@ -347,6 +353,8 @@ export class ChecadoService {
             AND (?::uuid IS NULL OR wo.order_id = ?::uuid)
             AND EXISTS (SELECT 1 FROM commercial.wave_order_lines wol WHERE wol.wave_id = pw.id AND wol.order_id = wo.order_id)
             AND NOT EXISTS (SELECT 1 FROM commercial.order_checks oc WHERE oc.order_id = wo.order_id AND oc.status <> 'cancelado')
+            -- [GP.16] Un pedido en devolución se regresa, no se checa.
+            AND ${sinDevolucionSql('wo.order_id', await hayTablaDeDevoluciones(trx))}
             -- P4: quien arrancó la ola, quien la terminó y a quien se la quitaron no la checan…
             AND pw.picked_by IS DISTINCT FROM ?::uuid
             AND pw.assigned_to IS DISTINCT FROM ?::uuid
@@ -551,6 +559,36 @@ export class ChecadoService {
     });
   }
 
+  /**
+   * `[GP.ST.5]` El checador confirma un cambio del surtido: «Cuadra» o «No cuadra» con motivo (`MOTIVOS_CAJA`).
+   * Sólo sobre un cambio que existe en ESTE checado abierto y suyo. Volver a confirmarlo cambia el veredicto (queda el
+   * último, con quién y cuándo): el checado sigue abierto.
+   */
+  async revisarCambio(checkId: string, productId: string, dto: ChecadoRevisarCambioDto): Promise<ChecadoPedido> {
+    if (!UUID_RE.test(productId || '')) throw new BadRequestException('Producto inválido.');
+    const err = errorDeRevision(dto);
+    if (err) throw new BadRequestException(err);
+    const userId = this.usuario();
+    return this.tk.run(async (trx) => {
+      const chk = await this.checadoMio(trx, checkId, userId);
+      if (!(await hayRevisiones(trx))) throw new ConflictException('La revisión de cambios todavía no está disponible en este servidor.');
+      const cambios = await leerCambios(trx, chk.id, REGLAS_CAMBIO);
+      if (!cambios?.some((c) => c.product_id === productId)) throw new NotFoundException('Ese producto no tiene un cambio del surtido en este pedido.');
+      const noCuadra = dto.verdict === 'no_cuadra';
+      const nota = noCuadra ? String(dto.note ?? '').trim() || null : null;
+      await trx.raw(
+        `INSERT INTO commercial.order_check_change_reviews
+           (check_id, product_id, verdict, reason_code, note, reviewed_by, reviewed_at, created_by, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, now(), ?, ?)
+         ON CONFLICT (tenant_id, check_id, product_id) DO UPDATE
+           SET verdict = EXCLUDED.verdict, reason_code = EXCLUDED.reason_code, note = EXCLUDED.note,
+               reviewed_by = EXCLUDED.reviewed_by, reviewed_at = now(), updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [chk.id, productId, dto.verdict, noCuadra ? String(dto.reason_code).trim() : null, nota, userId, userId, userId],
+      );
+      return this.cargar(trx, chk.id);
+    });
+  }
+
   async terminar(checkId: string, dto: ChecadoTerminarDto): Promise<ChecadoTerminarResponse> {
     const userId = this.usuario();
     const espera = dto?.wait_location ? String(dto.wait_location).trim().slice(0, 40) : null;
@@ -562,6 +600,16 @@ export class ChecadoService {
       await this.descartarCajaVacia(trx, chk.id);
 
       const pedido = await this.cargar(trx, chk.id);
+      // [GP.ST.5] Un cambio del surtido sin confirmar no deja terminar (la transacción se revierte entera).
+      const faltan = sinConfirmar(pedido.cambios);
+      if (faltan > 0) {
+        throw new ConflictException(faltan === 1
+          ? 'Falta confirmar 1 cambio del surtido: marca «Cuadra» o «No cuadra» antes de terminar.'
+          : `Faltan confirmar ${faltan} cambios del surtido: marca «Cuadra» o «No cuadra» en cada uno antes de terminar.`);
+      }
+      const cambiosNoCuadran = noCuadran(pedido.cambios).map((c) => ({
+        sku: c.sku, producto: c.producto, pedido_texto: c.pedido_texto, surtido_texto: c.surtido_texto, motivo_texto: c.revision?.motivo_texto ?? '',
+      }));
       const diferencias = pedido.renglones
         .filter((l) => l.estado !== 'completo')
         .map((l) => ({
@@ -580,7 +628,8 @@ export class ChecadoService {
       // en Kepler, en ESTA transacción (ley 6). Con diferencias no se escribe todavía (D27, segundo tiempo).
       aKepler = await this.keplerChecado.encolar(trx, tenantId, {
         check_id: chk.id, sucursal: chk.kepler_sucursal, serie: chk.kepler_serie, folio: chk.kepler_folio,
-        renglones: pedido.renglones.length, diferencias: diferencias.length, checked_by: userId,
+        // [GP.ST.5] «No cuadra» es diferencia: el checado no va a Kepler en el primer tiempo.
+        renglones: pedido.renglones.length, diferencias: diferencias.length + cambiosNoCuadran.length, checked_by: userId,
       });
       const { etiquetas_cj, cajas_p } = await this.etiquetasDelPedido(trx, chk);
       this.logger.log(`[GP.4] checado terminado ${chk.order_code}: ${diferencias.length} diferencia(s), ${cajasP} caja(s) P, ${etiquetas_cj.length + cajas_p.length} bulto(s)`);
@@ -592,6 +641,7 @@ export class ChecadoService {
         etiqueta_p: etiquetaP ? (cajas_p.find((c) => c.id === etiquetaP.id) ?? etiquetaP) : null,
         etiquetas_p: cajas_p,
         cajas_p: cajasP,
+        ...(cambiosNoCuadran.length ? { cambios_no_cuadran: cambiosNoCuadran } : {}),
       };
     });
     // Ya con el checado guardado: la pasada lleva a Kepler lo encolado. Si falla, la fila queda pendiente y la toma la
@@ -875,6 +925,7 @@ export class ChecadoService {
       started_at: new Date(chk.started_at).toISOString(),
       renglones,
       cajas_p: [...porCaja.values()],
+      cambios: await leerCambios(trx, checkId, REGLAS_CAMBIO),
       ultimo_escaneo: ultimo
         ? {
             id: ultimo.id,

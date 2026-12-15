@@ -40,6 +40,8 @@ export interface BandejaEstatus {
   ordenarPor: string;
   /** `[GP.12.4]`, para el log. */
   etiqueta: string;
+  /** `[GP.12.2]` Filtro extra de la tabla (p. ej. `{ mode: 'diferencias' }`): dos interruptores sobre una sola bandeja. */
+  donde?: Record<string, string>;
   escribir: (f: FilaBandejaEstatus, hora: string) => Promise<ResultadoEscritura>;
 }
 
@@ -62,7 +64,7 @@ export async function pasadaDeBandeja(tk: CorreEnTenant, tenantId: string, hoy: 
   const filas = await tk.run(tenantId, async (trx) => {
     if (!(await trx.raw(`SELECT to_regclass('${b.tabla}') IS NOT NULL AS hay`)).rows[0]?.hay) return [] as FilaBandejaEstatus[];
     // `escribiendo` de hace más de 10 min = una pasada que se cayó a media escritura: se vuelve a leer de Kepler.
-    return (await trx(b.tabla).where({ tenant_id: tenantId })
+    return (await trx(b.tabla).where({ tenant_id: tenantId, ...(b.donde ?? {}) })
       .where((q) => q.where('status', 'pendiente').orWhere((w) => w.where('status', 'escribiendo').where('updated_at', '<', trx.raw(`now() - interval '10 minutes'`))))
       .orderBy(b.ordenarPor).limit(200)
       .select('id', 'branch', 'order_series', 'order_folio', 'lines', 'status', 'attempts')) as FilaBandejaEstatus[];
@@ -75,7 +77,7 @@ export async function pasadaDeBandeja(tk: CorreEnTenant, tenantId: string, hoy: 
   for (const [sucursal, lista] of porSucursal) {
     const conf = await tk.run(tenantId, async (trx) => {
       const sw = await interruptorDe(trx, tenantId, b.tabla, b.tipo, sucursal);
-      const hoyEscritos = Number((await trx(b.tabla).where({ tenant_id: tenantId, branch: sucursal, status: 'escrito' })
+      const hoyEscritos = Number((await trx(b.tabla).where({ tenant_id: tenantId, branch: sucursal, status: 'escrito', ...(b.donde ?? {}) })
         .whereRaw(`(written_at AT TIME ZONE 'America/Mexico_City')::date = ?::date`, [hoy]).count('* as n').first())?.n ?? 0);
       return { sw, hoyEscritos };
     });

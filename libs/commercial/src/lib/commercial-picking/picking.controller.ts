@@ -308,9 +308,9 @@ export class PickingController {
 
   @Post('waves/:id/cancel')
   @RequirePermissions(Permission.COMMERCIAL_PICKING_GESTIONAR)
-  @ApiOperation({ summary: 'Cancela la ola; sus pedidos vuelven solos al pool.' })
+  @ApiOperation({ summary: 'Cancela la ola; sus pedidos vuelven solos al pool. Sólo en una sucursal de tu alcance ([GP.3c.4]).' })
   cancel(@Param('id') id: string, @Body() body: { reason?: string }) {
-    return this.service.cancelWave(id, body?.reason);
+    return this.service.cancelWaveEnAlcance(id, body?.reason);
   }
 
   // ─── Surtido (SU.4). Misma persona, misma pantalla: no hay permiso aparte de "surtidor" ───

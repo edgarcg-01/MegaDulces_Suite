@@ -170,7 +170,7 @@ export interface WarehouseOrdersQuery {
  * por pedido.
  */
 const PISO_KEPLER_SQL = `
-SELECT x.sucursal, x.serie, x.folio, x.ola_status, x.ola_stage, ck.status AS checado
+SELECT x.sucursal, x.serie, x.folio, x.ola_status, x.ola_stage, ck.status AS checado, ck.id AS check_id
   FROM (SELECT DISTINCT ON (wo.kepler_sucursal, wo.kepler_serie, wo.kepler_folio)
                wo.kepler_sucursal AS sucursal, wo.kepler_serie AS serie, wo.kepler_folio AS folio,
                pw.status AS ola_status, wo.stage AS ola_stage
@@ -179,7 +179,7 @@ SELECT x.sucursal, x.serie, x.folio, x.ola_status, x.ola_stage, ck.status AS che
          WHERE wo.source = 'kepler' AND wo.added_at >= ?::date
          ORDER BY wo.kepler_sucursal, wo.kepler_serie, wo.kepler_folio, wo.added_at DESC) x
   LEFT JOIN LATERAL (
-    SELECT oc.status FROM commercial.order_checks oc
+    SELECT oc.id, oc.status FROM commercial.order_checks oc
      WHERE oc.kepler_sucursal = x.sucursal AND oc.kepler_serie = x.serie AND oc.kepler_folio = x.folio
        AND oc.status <> 'cancelado'
      ORDER BY oc.created_at DESC LIMIT 1) ck ON true`;
@@ -220,7 +220,36 @@ SELECT o.id, o.code, o.status, to_char(o.requested_delivery_date, 'YYYY-MM-DD') 
    AND o.requested_delivery_date >= ?::date AND o.requested_delivery_date < (?::date + 1)
    AND (?::boolean OR (${SUCURSAL_PREVENTA_SQL}) = ANY(?::text[]))`;
 
-interface PisoKepler { ola_status: string; ola_stage: string | null; checado: string | null }
+interface PisoKepler {
+  ola_status: string;
+  ola_stage: string | null;
+  checado: string | null;
+  check_id: string | null;
+  /** `[GP.14.2]` `undefined` = la base no tiene las tablas de posiciones y carga (NO MEDIDO). */
+  embarque?: { posiciones: string[]; cargado: boolean };
+}
+/** Lo que sabe el piso, por clave, y si se pudo medir el embarque (`[GP.14.2]`: sin tablas, NO MEDIDO). */
+interface PisoDeKepler { porClave: Map<string, PisoKepler>; embarqueMedido: boolean }
+
+/**
+ * `[GP.14.2]` Del checado al camión, por checado: dónde esperan sus bultos AHORA (posición sin `moved_at`) y si
+ * ya subió completo a una unidad (`loaded_at`, en una carga viva no cancelada). Sólo los checados que pide la
+ * lista (`= ANY`): son pocos y las dos tablas tienen índice por checado vivo.
+ */
+const EMBARQUE_SQL = `
+SELECT c.id AS check_id,
+       coalesce((SELECT array_agg(DISTINCT b.code ORDER BY b.code)
+                   FROM commercial.staging_placements p
+                   JOIN commercial.warehouse_bins b ON b.tenant_id = p.tenant_id AND b.id = p.bin_id
+                  WHERE p.check_id = c.id AND p.moved_at IS NULL), '{}') AS posiciones,
+       EXISTS (SELECT 1 FROM commercial.vehicle_load_orders o
+                 JOIN commercial.vehicle_loads l ON l.id = o.load_id
+                WHERE o.check_id = c.id AND o.removed_at IS NULL AND o.loaded_at IS NOT NULL
+                  AND l.status <> 'cancelada') AS cargado
+  FROM unnest(?::uuid[]) AS c(id)`;
+const TABLAS_EMBARQUE_SQL = `
+SELECT to_regclass('commercial.staging_placements') IS NOT NULL
+   AND to_regclass('commercial.vehicle_load_orders') IS NOT NULL AS hay`;
 interface PreventaCruda {
   id: string; code: string; status: string; fecha: string; importe: string | number | null; sucursal: string | null;
   cliente_code: string | null; cliente_nombre: string | null; vendedor_nombre: string | null; renglones: number;
@@ -286,16 +315,17 @@ export class WarehouseOrdersService {
     };
   }
 
-  private aFila(r: Crudo, reloj: { fecha: string; minutos: number }, piso: Map<string, PisoKepler>): WarehouseOrderRow {
+  private aFila(r: Crudo, reloj: { fecha: string; minutos: number }, piso: PisoDeKepler): WarehouseOrderRow {
     const serie = Number(r.serie);
     const clave = `${r.sucursal}-${serie}-${r.folio}`;
-    const p = piso.get(clave);
+    const p = piso.porClave.get(clave);
     // [GP.10.2] La etapa sale de UNA función: Kepler (estatus vigente) contra lo que registró el piso.
     const e = etapaDePedido({
       origen: 'kepler',
       kepler: r.estatus,
       ola: p ? { status: p.ola_status, stage: p.ola_stage } : null,
       checado: p?.checado === 'en_checado' || p?.checado === 'checado' ? p.checado : null,
+      embarque: p?.embarque ?? null,
     });
     return {
       ...r,
@@ -312,6 +342,8 @@ export class WarehouseOrdersService {
       desfase: e.desfase,
       order_id: null,
       carretas: [],
+      // [GP.14.2] Sin las tablas de posiciones no se pinta «ninguna»: va ausente (NO MEDIDO).
+      ...(piso.embarqueMedido ? { posiciones: p?.embarque?.posiciones ?? [] } : {}),
     };
   }
 
@@ -380,13 +412,32 @@ export class WarehouseOrdersService {
   }
 
   /** `[GP.10.3]` Hechos de piso de los pedidos de Kepler, por clave (`<sucursal>-<serie>-<folio>`). */
-  private async pisoKepler(trx: Knex.Transaction, desde: string): Promise<Map<string, PisoKepler>> {
+  private async pisoKepler(trx: Knex.Transaction, desde: string): Promise<PisoDeKepler> {
     const { rows } = await trx.raw(PISO_KEPLER_SQL, [desde]);
     const m = new Map<string, PisoKepler>();
     for (const r of rows as Array<PisoKepler & { sucursal: string; serie: number | string; folio: string }>) {
-      m.set(`${r.sucursal}-${Number(r.serie)}-${r.folio}`, { ola_status: r.ola_status, ola_stage: r.ola_stage, checado: r.checado });
+      m.set(`${r.sucursal}-${Number(r.serie)}-${r.folio}`, { ola_status: r.ola_status, ola_stage: r.ola_stage, checado: r.checado, check_id: r.check_id ?? null });
     }
-    return m;
+    return { porClave: m, embarqueMedido: await this.ponerEmbarque(trx, m) };
+  }
+
+  /**
+   * `[GP.14.2]` Posiciones y carga de los checados TERMINADOS (sólo ellos pueden estar acomodados o cargados).
+   * Sin las tablas de GP.14/GP.15 (migración sin aplicar) no se consulta y devuelve `false` (NO MEDIDO).
+   */
+  private async ponerEmbarque(trx: Knex.Transaction, piso: Map<string, PisoKepler>): Promise<boolean> {
+    const hay = (await trx.raw(TABLAS_EMBARQUE_SQL)).rows[0]?.hay === true;
+    if (!hay) return false;
+    const ids = [...piso.values()].filter((p) => p.checado === 'checado' && p.check_id).map((p) => p.check_id as string);
+    for (const p of piso.values()) if (p.checado === 'checado') p.embarque = { posiciones: [], cargado: false };
+    if (!ids.length) return true;
+    const { rows } = await trx.raw(EMBARQUE_SQL, [ids]);
+    const porCheck = new Map((rows as Array<{ check_id: string; posiciones: string[]; cargado: boolean }>).map((r) => [r.check_id, r]));
+    for (const p of piso.values()) {
+      const e = p.check_id ? porCheck.get(p.check_id) : undefined;
+      if (e && p.embarque) p.embarque = { posiciones: e.posiciones ?? [], cargado: e.cargado === true };
+    }
+    return true;
   }
 
   /**

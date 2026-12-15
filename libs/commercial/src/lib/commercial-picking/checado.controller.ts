@@ -7,6 +7,7 @@ import type {
   ChecadoEscaneoResponse,
   ChecadoEtiquetasResponse,
   ChecadoPedido,
+  ChecadoRevisarCambioDto,
   ChecadoSiguienteDto,
   ChecadoTerminarDto,
   ChecadoTerminarResponse,
@@ -67,6 +68,13 @@ export class ChecadoController {
   @ApiOperation({ summary: 'Cierra la caja P abierta y devuelve su etiqueta.' })
   cerrarCaja(@Param('id') id: string): Promise<ChecadoCerrarCajaResponse> {
     return this.service.cerrarCaja(id);
+  }
+
+  @Post(':id/cambios/:productId')
+  @RequirePermissions(Permission.ALMACEN_CHECADO_GESTIONAR)
+  @ApiOperation({ summary: '[GP.ST.5] Confirma un cambio del surtido: «Cuadra» o «No cuadra» con motivo (MOTIVOS_CAJA).' })
+  revisarCambio(@Param('id') id: string, @Param('productId') productId: string, @Body() body: ChecadoRevisarCambioDto): Promise<ChecadoPedido> {
+    return this.service.revisarCambio(id, productId, body);
   }
 
   @Post(':id/terminar')

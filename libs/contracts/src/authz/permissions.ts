@@ -524,6 +524,10 @@ export enum Permission {
   // (no consulta Kepler); con ALMACEN_PEDIDOS_VER manda ésa. Nace SIN repartir: se da por persona desde
   // Personas › Acceso (medido el 2026-12-05: `cajero` tiene 28 personas activas y sólo una lo pidió).
   ALMACEN_PEDIDOS_PREVENTA_VER = 'ALMACEN_PEDIDOS_PREVENTA_VER',
+  // `[GP.12.3]` «Reintentar» una escritura a Kepler (SURTIDO, CHECADO, EMBARCADO) que la Suite no pudo hacer, en
+  // /almacen/pedidos-por-capturar. Clave PROPIA por acto (ley 8): ver la bandeja es ALMACEN_PEDIDOS_VER (lectura);
+  // reintentar manda otra vez una escritura al ERP. Nace SIN repartir: a quién se da lo decide Edgar.
+  ALMACEN_KEPLER_REINTENTAR = 'ALMACEN_KEPLER_REINTENTAR',
   // `[MCP.5]` Guías de carga de preventa (Fase MCP, ADR-089) — /almacen/pedidos/guias. Clave PROPIA:
   // la imprime la CAJERA (que no tiene ninguna clave de pedidos: medido, `cajero` sólo tiene el
   // arqueo) y en MCP.7 recibe contra ella la liquidación del repartidor. Se reparte por migración

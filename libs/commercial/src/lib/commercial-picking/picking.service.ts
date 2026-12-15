@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Knex } from 'knex';
 import type {
@@ -19,7 +20,7 @@ import type {
 } from '@megadulces/contracts';
 import { AVISO_PANTALLA_VIEJA, errorDeMotivo, MOTIVO_OBLIGATORIO_EN_SERVIDOR, MOTIVOS_SURTIDO } from '@megadulces/contracts';
 import { TenantKnexService } from '@megadulces/platform-core';
-import { TenantContextService, ScopeService } from '@megadulces/platform-core';
+import { TenantContextService, ScopeService, branchKeySql } from '@megadulces/platform-core';
 import { repartirOla, resumenPorPedido } from './allocation';
 import {
   ATORADOS_KEPLER_SQL,
@@ -36,6 +37,7 @@ import {
   type PedidoKeplerLlave,
 } from './kepler-origen';
 import { congelarPorPedido, presentacionDeProducto, type PedidoCongelado } from './congelar';
+import { SurtidoKeplerService } from './surtido-kepler.service';
 import { EXISTENCIA_ODS_SQL } from '../commercial-inventory/stock-state';
 import { avisoCaja, type CajaCapturada, type CambioFicha } from './aviso-caja';
 import {
@@ -286,6 +288,8 @@ export class PickingService {
     // [VEC.4] El recorte por sucursal de la bandeja de avisos. Primitivo existente — no se
     // reimplementa el alcance leyendo `users.warehouse_id` a mano.
     private readonly scope: ScopeService,
+    /** [GP.12.1] La bandeja de SURTIDO hacia Kepler. Opcional: sin ella, cerrar la ola no pide nada a Kepler. */
+    @Optional() private readonly keplerSurtido?: SurtidoKeplerService,
   ) {}
 
   /**
@@ -1914,6 +1918,7 @@ export class PickingService {
     return this.tk.run(async (trx) => {
       const wave = await trx('commercial.picking_waves').where({ id: waveId }).forUpdate().first();
       if (!wave) throw new NotFoundException(`Ola ${waveId} no encontrada`);
+      await this.assertOlaEnAlcance(trx, wave.warehouse_id); // [GP.3c.4]
       if (wave.status === 'cancelada') throw new ConflictException('La ola está cancelada');
       if (wave.status === 'surtida') throw new ConflictException('La ola ya se surtió');
 
@@ -1923,6 +1928,33 @@ export class PickingService {
         .returning('*');
       return upd;
     });
+  }
+
+  /**
+   * `[GP.3c.4]` Cancelar desde Reparto (`POST waves/:id/cancel`): como `cancelWave`, pero sólo una ola de una
+   * sucursal dentro del alcance de ESCRITURA de quien llama. `cancelWave` sigue sin alcance para sus llamadas
+   * internas (la consola ya lo revisó en `olaViva`; tomar/arrancar cancelan la ola que el mismo surtidor armó).
+   */
+  async cancelWaveEnAlcance(waveId: string, reason?: string): ReturnType<PickingService['cancelWave']> {
+    if (!UUID_RE.test(waveId)) throw new BadRequestException('waveId inválido');
+    await this.tk.run(async (trx) => {
+      const wave = await trx('commercial.picking_waves').where({ id: waveId }).first('warehouse_id');
+      if (!wave) throw new NotFoundException(`Ola ${waveId} no encontrada`);
+      await this.assertOlaEnAlcance(trx, wave.warehouse_id);
+    });
+    return this.cancelWave(waveId, reason);
+  }
+
+  /**
+   * `[GP.3c.4]` La clave (`COMMERCIAL_PICKING_GESTIONAR`) abre el endpoint; el alcance decide en qué sucursal se
+   * escribe — el mismo `assertCanWrite('warehouse', …, 'almacen')` que la consola, el checado y el embarque. La
+   * sucursal va en su llave canónica (`branchKeySql`), la misma con la que se reparte el alcance. Fuera: 403.
+   */
+  private async assertOlaEnAlcance(trx: Knex.Transaction, warehouseId: string): Promise<void> {
+    const w: { clave: string | null } | undefined = await trx('commercial.warehouses as w')
+      .where('w.id', warehouseId)
+      .first(trx.raw(`${branchKeySql('w')} AS clave`));
+    await this.scope.assertCanWrite('warehouse', String(w?.clave ?? '').trim(), 'almacen');
   }
 
   /**
@@ -2125,8 +2157,9 @@ export class PickingService {
   async finishPicking(waveId: string) {
     if (!UUID_RE.test(waveId)) throw new BadRequestException('waveId inválido');
     const userId = this.tenantCtx.get()?.userId || null;
+    let aKepler = 0;
 
-    return this.tk.run(async (trx) => {
+    const res = await this.tk.run(async (trx) => {
       const wave = await trx('commercial.picking_waves').where({ id: waveId }).forUpdate().first();
       if (!wave) throw new NotFoundException(`Ola ${waveId} no encontrada`);
       if (wave.status === 'cancelada') throw new ConflictException('La ola está cancelada');
@@ -2182,8 +2215,22 @@ export class PickingService {
         stage: 'desconsolidado',
         updated_at: trx.fn.now(),
       });
+      // [GP.12.1] SURTIDO hacia Kepler: en la MISMA transacción (ley 6). Sólo entra lo de Telemarketing con el
+      // interruptor de su modo encendido; lo demás sigue en «Por capturar en Kepler» como hoy.
+      if (this.keplerSurtido) {
+        aKepler = await this.keplerSurtido.encolar(trx, this.tenantCtx.requireTenantId(), {
+          wave_id: waveId, origen: wave.origen ?? null, cambios, user_id: userId,
+        });
+      }
       return { ...upd, reparto, cambios_en_kepler: cambios };
     });
+    // Ya con la ola cerrada: la pasada lleva a Kepler lo encolado; si falla, queda pendiente para la siguiente.
+    if (aKepler > 0 && this.keplerSurtido) {
+      const tenantId = this.tenantCtx.requireTenantId();
+      void this.keplerSurtido.pasada(tenantId)
+        .catch((e: unknown) => this.logger.error(`[GP.12.1] la pasada de surtido → Kepler falló: ${(e as Error)?.message}`));
+    }
+    return res;
   }
 
   /**

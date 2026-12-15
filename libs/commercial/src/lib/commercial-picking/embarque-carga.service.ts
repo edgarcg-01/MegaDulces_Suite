@@ -48,6 +48,8 @@ import {
   type PedidoEnCarga,
   type PedidoFuera,
 } from './embarque-carga.reglas';
+import { decidirSinCancelados } from './devolucion.reglas';
+import { checadosCancelados, hayTablaDeDevoluciones, sinDevolucionSql } from './devolucion.sql';
 
 /**
  * `[GP.ST.10]` La fuente de la unidad y la parada de cada pedido (la construye otra pieza: `embarque-ruta`). Va
@@ -239,6 +241,8 @@ export class EmbarqueCargaService {
           WHERE oc.warehouse_id = ? AND oc.status = 'checado'
             AND oc.finished_at >= now() - (? || ' days')::interval
             AND NOT EXISTS (SELECT 1 FROM commercial.vehicle_load_orders x WHERE x.check_id = oc.id AND x.removed_at IS NULL)
+            -- [GP.16] Lo que está en devolución se regresa, no se ofrece para cargar.
+            AND ${sinDevolucionSql('oc.order_id', await hayTablaDeDevoluciones(trx))}
           ORDER BY oc.finished_at, oc.order_code`,
         [c.warehouse_id, DIAS_SIN_UNIDAD],
       );
@@ -281,6 +285,9 @@ export class EmbarqueCargaService {
       });
       if (!d.ok) throw new HttpException(d.motivo, d.status);
       if (d.accion === 'asignar') {
+        // [GP.16] Un pedido cancelado en Kepler (o en devolución) no se asigna a una unidad: va a «Por regresar».
+        const dc = decidirSinCancelados(await checadosCancelados(trx, [checkId]));
+        if (!dc.ok) throw new HttpException(dc.motivo, dc.status);
         await trx('commercial.vehicle_load_orders')
           .insert({
             tenant_id: trx.raw('public.current_tenant_id()'), load_id: loadId, check_id: checkId, order_id: chk.order_id, order_code: chk.order_code,
@@ -420,6 +427,9 @@ export class EmbarqueCargaService {
       const antes = await this.armar(trx, loadId);
       const d = decidirTerminar(c.status === 'abierta', resumenCarga(antes.pedidos));
       if (!d.ok) throw new HttpException(d.motivo, d.status);
+      // [GP.16] La carga no se termina con un bulto de un pedido cancelado en Kepler o en devolución.
+      const dc = decidirSinCancelados(await checadosCancelados(trx, antes.pedidos.map((p) => p.check_id)));
+      if (!dc.ok) throw new HttpException(dc.motivo, dc.status);
       await trx('commercial.vehicle_loads').where({ id: loadId }).update({
         status: 'terminada', finished_at: trx.fn.now(), finished_by: userId, finished_by_name: nombre, updated_at: trx.fn.now(), updated_by: userId,
       });
@@ -667,10 +677,12 @@ export class EmbarqueCargaService {
          FROM commercial.order_checks oc
         WHERE oc.warehouse_id = ? AND oc.status <> 'cancelado'
           AND oc.started_at >= now() - (? || ' days')::interval
-          AND oc.order_code LIKE ?`,
+          AND oc.order_code LIKE ?
+          -- [GP.16] Lo que está en devolución ya no se acomoda para embarcar.
+          AND ${sinDevolucionSql('oc.order_id', await hayTablaDeDevoluciones(trx))}`,
       [warehouseId, DIAS_ETIQUETA, `%${folio.replace(/^0+/, '')}`],
     );
-    const fs = (rows as Array<{ check_id: string; order_code: string; status: string }>).filter((r) => folioDeEtiqueta(r.order_code) === folio);
+    const fs =(rows as Array<{ check_id: string; order_code: string; status: string }>).filter((r) => folioDeEtiqueta(r.order_code) === folio);
     const checados = fs.filter((f) => f.status === 'checado');
     const bultos = await this.bultosDe(trx, checados);
     const out: CandidatoAcomodo[] = [];
