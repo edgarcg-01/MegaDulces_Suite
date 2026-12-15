@@ -510,7 +510,7 @@ describe('Tomar pedido · captura libre [DN.11a] (ADR-115: ya no bloquea)', () =
         provideRouter([]),
         { provide: MessageService, useValue: { add: vi.fn() } },
         { provide: VendorService, useValue: {} },
-        { provide: ConnectivityService, useValue: { isOnline: () => false } },
+        { provide: ConnectivityService, useValue: { isOnline: () => false, online: () => false } },
         {
           provide: OfflineOrderService,
           useValue: {
@@ -558,7 +558,7 @@ describe('Tomar pedido · captura libre [DN.11a] (ADR-115: ya no bloquea)', () =
         provideRouter([]),
         { provide: MessageService, useValue: toast },
         { provide: VendorService, useValue: {} },
-        { provide: ConnectivityService, useValue: { isOnline: () => false } },
+        { provide: ConnectivityService, useValue: { isOnline: () => false, online: () => false } },
         {
           provide: OfflineOrderService,
           useValue: {

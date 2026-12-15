@@ -8,8 +8,10 @@ import {
   OnInit,
   ViewChild,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
   DOCUMENT
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -21,19 +23,26 @@ import { InputTextModule } from 'primeng/inputtext';
 import { ButtonModule } from 'primeng/button';
 import { MessageService } from 'primeng/api';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { forkJoin, of, catchError, timeout } from 'rxjs';
+import { forkJoin, of, catchError, map, timeout } from 'rxjs';
 import type { SellerRouteDay } from '@megadulces/contracts';
 import { VendorService, HomeCustomer, NearbyCustomer, DayPickState } from '../vendor.service';
 import { RouteDayService, horaMx } from '../route-day.service';
 import { Order } from '../../portal/portal.service';
 import { GeolocationService } from '../../../core/services/geolocation.service';
 import { AuthService } from '../../../core/services/auth.service';
+import { OfflineDatabaseService } from '../../../core/services/offline-database.service';
+import { esSinSenal } from '../../../core/http/sin-senal';
+import { type CopiaMiRuta, type FilaHistorial, esCopiaDeHoy, esCopiaValida, fechaCorta, filasDeHistorial } from '../mi-ruta-copia';
 import { MX_TZ } from '../../../core/utils/mx-date';
 import { VendorArrivalCardComponent } from '../components/vendor-arrival-card.component';
 import { VendorNoSaleSheetComponent } from '../components/vendor-no-sale-sheet.component';
 import { ArrivalResult, NoSaleKey, RecentFix, VisitProtocolService } from '../visit-protocol';
 import { anterioresPorEntregar, estadoDelCliente, montoPreventa, ventaDeHoyPorCliente, type EstadoCliente } from '../ruta-estado';
 import { hoyMx } from '../mis-pedidos-dia';
+import { type EstadoPrecarga, type ResultadoPrecarga, estadoDePrecarga, precargoHoy } from '../precarga-de-ruta';
+import { TelemetriaService } from '../../../core/telemetria/telemetria.service';
+import { ConnectivityService } from '../../../core/services/connectivity.service';
+import { alCambiarRed, alTerminarSubida, crearEstadoReconexion } from '../../../core/services/reconexion';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 
 /** [MCP.3.7] Lo que se dice junto a «Visita registrada»: a cuántos metros, o por qué no se sabe. */
@@ -132,8 +141,9 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
     }
     
     <div class="body-pad">
-      <!-- [MCP.3.6] Estado de la ruta del día -->
-      @if (routeDayStatus() === 'error') {
+      <!-- [MCP.3.6] Estado de la ruta del día. [VTK.30] Sin señal y con la copia a la vista, el aviso
+           «Sin señal: es tu ruta como estaba a las…» ya lo dice: éste sobraba y sonaba a falla. -->
+      @if (routeDayStatus() === 'error' && !copiaAl()) {
         <div class="rd-line rd-warn" role="status">
           <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
           <span class="rd-text">No pudimos saber si tu ruta está iniciada.</span>
@@ -154,6 +164,34 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
           <i class="pi pi-clock" aria-hidden="true"></i>
           <span class="rd-text">Ruta sin iniciar.</span>
           <button type="button" class="rd-act" [disabled]="starting()" (click)="startRoute()">Iniciar ruta</button>
+        </div>
+      }
+
+      <!-- [VTK.30] La ruta se guarda en el teléfono al iniciarla: se dice cómo va y qué faltó, con número. -->
+      @if (precarga(); as pc) {
+        @if (pc.estado === 'guardando') {
+          <div class="rd-line" role="status">
+            <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+            <span class="rd-text">Guardando tu ruta para trabajar sin señal…</span>
+          </div>
+        }
+        @if (pc.estado !== 'guardando') {
+          <div class="rd-line" [class.rd-warn]="pc.estado !== 'ok'" role="status">
+            <i class="pi" [class.pi-check-circle]="pc.estado === 'ok'" [class.pi-exclamation-circle]="pc.estado !== 'ok'" aria-hidden="true"></i>
+            <span class="rd-text">{{ pc.texto }} <b>{{ pc.hora }}</b></span>
+            @if (pc.estado !== 'ok') {
+              <button type="button" class="rd-act" (click)="precargarRuta()">Reintentar</button>
+            }
+          </div>
+        }
+      }
+
+      <!-- [VTK.24] Sin señal: la lista es la copia del teléfono y se dice de qué hora es (ADR-056). -->
+      @if (copiaAl(); as al) {
+        <div class="rd-line rd-warn" role="status">
+          <i class="pi pi-cloud" aria-hidden="true"></i>
+          <span class="rd-text">Sin señal: es tu ruta como estaba a las <b>{{ al }}</b>. Lo que hagas ahora se ve aquí cuando vuelva la señal.</span>
+          <button type="button" class="rd-act" [disabled]="refreshing()" (click)="load(true)">Reintentar</button>
         </div>
       }
 
@@ -212,11 +250,34 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
               <i class="pi pi-cloud"></i>
               <p>No se pudo cargar tu ruta.</p>
               <p class="hint">Revisa tu conexión e intenta de nuevo.</p>
+              @if (copiaVieja(); as dia) {
+                <!-- [VTK.24] La copia del teléfono es de otro día: no se pinta como de hoy; abajo va como historial. -->
+                <p class="hint">La copia guardada en el teléfono es del {{ dia }}: abajo, sólo como historial.</p>
+              }
               <button pButton (click)="load()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
             </div>
           </p-card>
         }
     
+        <!-- [VTK.24] Sin señal y sin copia de hoy: la de otro día, SÓLO como historial (nada se puede tocar). -->
+        @if (historial(); as h) {
+          <section class="hist" aria-labelledby="hist-t">
+            <h2 id="hist-t" class="hist-t">Historial: tu ruta del {{ h.dia }}, guardada a las {{ h.hora }}</h2>
+            <p class="hist-nota">No es la ruta de hoy: es sólo para consultar. Lo que dice de cada cliente pasó ese día.</p>
+            <ul class="hist-lista">
+              @for (f of h.filas; track f.id) {
+                <li class="hist-fila">
+                  <span class="hist-nombre">{{ f.nombre }} <span class="hist-clave">{{ f.clave }}</span></span>
+                  <span class="hist-estado">
+                    @if (f.icono) { <i class="pi {{ f.icono }}" aria-hidden="true"></i> }
+                    {{ f.texto }}
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
         <!-- Vacío real: sin clientes en la ronda de hoy -->
         @if (showEmpty()) {
           <p-card>
@@ -341,6 +402,11 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
               @case ('ok') {
                 <i class="pi pi-check-circle ok" aria-hidden="true"></i>
                 Visita registrada {{ arrival().at }}{{ arrival().detail }}
+              }
+              @case ('queued') {
+                <!-- [VTK.31] Sin señal la visita no se pierde: queda en el teléfono con su hora real. -->
+                <i class="pi pi-cloud" aria-hidden="true"></i>
+                Visita guardada en tu teléfono a las {{ arrival().at }}. Se sube sola cuando vuelva la señal.
               }
               @case ('error') {
                 <i class="pi pi-exclamation-circle bad" aria-hidden="true"></i>
@@ -539,6 +605,19 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
       .add-client { flex-shrink: 0; width: 2.9rem; height: 2.9rem; border-radius: var(--r-pill, 999px); border: none; background: var(--action); color: #fff; display: grid; place-items: center; font-size: 1.15rem; cursor: pointer; box-shadow: 0 1px 2px rgba(16,13,9,0.08); transition: transform 0.07s var(--ease, ease); }
       .add-client:active { transform: scale(0.94); }
       .empty { text-align: center; padding: 2rem 1rem; color: var(--text-muted); }
+      /* [VTK.24] Historial de una copia de otro día: sólo lectura, sin nada que parezca botón. */
+      .hist { margin-top: var(--sp-3); }
+      .hist-t { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
+      .hist-nota { margin: 0 0 var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }
+      .hist-lista { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-color); border-radius: var(--r-md); }
+      .hist-fila {
+        display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+        border-top: 1px solid var(--border-color); font-size: var(--fs-sm); color: var(--text-main);
+      }
+      .hist-fila:first-child { border-top: 0; }
+      .hist-nombre { flex: 1; min-width: 0; }
+      .hist-clave { font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted); }
+      .hist-estado { flex-shrink: 0; font-size: var(--fs-xs); color: var(--text-muted); }
       .empty i { font-size: 2.5rem; display: block; margin-bottom: 0.5rem; }
       .empty p { margin: 0 0 0.5rem; } .empty .hint { font-size: 0.8rem; margin-bottom: 1rem; }
       .empty-actions { display: flex; flex-direction: column; gap: 0.5rem; align-items: center; }
@@ -663,6 +742,43 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
   private readonly doc = inject(DOCUMENT);
   private readonly routeDays = inject(RouteDayService);
   private readonly auth = inject(AuthService);
+  private readonly offlineDb = inject(OfflineDatabaseService);
+  private readonly telemetria = inject(TelemetriaService);
+
+  // ── [VTK.32] Ponerse al corriente solo al volver la señal ──────────────────────────────────
+  private readonly conn = inject(ConnectivityService);
+  private reconexion = crearEstadoReconexion(this.conn.online());
+  private refrescoTrasSenal: ReturnType<typeof setTimeout> | null = null;
+  /** Al pasar de sin señal a con señal, se refresca solo (la cola arranca a los 2 s; se le da tiempo). */
+  private readonly vigilaRed = effect(() => {
+    const enLinea = this.conn.online();
+    untracked(() => {
+      const r = alCambiarRed(this.reconexion, enLinea);
+      this.reconexion = r.estado;
+      if (!r.refrescar) return;
+      if (this.refrescoTrasSenal) clearTimeout(this.refrescoTrasSenal);
+      this.refrescoTrasSenal = setTimeout(() => {
+        this.refrescoTrasSenal = null;
+        this.ponerseAlCorriente();
+      }, 3000);
+    });
+  });
+  /** Cuando la cola termina de subir lo pendiente tras volver la señal, se refresca UNA vez más. */
+  private readonly vigilaSubida = effect(() => {
+    const cuando = this.conn.ultimaSubida();
+    untracked(() => {
+      if (!cuando) return;
+      const r = alTerminarSubida(this.reconexion);
+      this.reconexion = r.estado;
+      if (r.refrescar) this.ponerseAlCorriente();
+    });
+  });
+
+  private ponerseAlCorriente(): void {
+    if (this.refreshing()) return;
+    this.load(true);
+    this.loadRouteDay(true);
+  }
 
   @ViewChild('sheetEl') private sheetEl?: ElementRef<HTMLElement>;
 
@@ -676,6 +792,15 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
   readonly sheetClosing = signal(false);
   /** [VR.SUP.1] Estado de la ruta del día (supervisor). null = no cargó / no aplica. */
   readonly dayPick = signal<DayPickState | null>(null);
+  /**
+   * [VTK.24] Sin señal se muestra la copia del teléfono: aquí la hora en que se leyó ("09:42"). null = la
+   * lista es la del servidor. Lo dice la pantalla: un dato viejo se declara (ADR-056).
+   */
+  readonly copiaAl = signal<string | null>(null);
+  /** [VTK.24] Hay copia pero no es de hoy (no se pinta como ruta): el día en que se guardó, para decirlo. */
+  readonly copiaVieja = signal<string | null>(null);
+  /** [VTK.24] Esa copia de otro día, sólo como historial (de sólo lectura). null = no hay que mostrarla. */
+  readonly historial = signal<{ dia: string; hora: string; filas: FilaHistorial[] } | null>(null);
 
   /** Elemento que tenía el foco antes de abrir el sheet (para restaurarlo). */
   private prevFocus: HTMLElement | null = null;
@@ -711,7 +836,7 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
   // ── [MCP.3.7] Protocolo de visitas ───────────────────────────────────────────────────────
   private readonly visits = inject(VisitProtocolService);
   /** La llegada al cliente abierto: abrirlo la registra. `error` se dice, nunca se da por hecha. */
-  readonly arrival = signal<{ state: 'idle' | 'saving' | 'ok' | 'error'; at: string; detail: string }>({
+  readonly arrival = signal<{ state: 'idle' | 'saving' | 'ok' | 'queued' | 'error'; at: string; detail: string }>({
     state: 'idle', at: '', detail: '',
   });
   /** Cliente al que se le está cerrando la visita sin pedido (abre la hoja de motivos). */
@@ -827,12 +952,63 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
         next: (rd) => {
           this.routeDay.set(rd);
           this.routeDayStatus.set('ok');
+          // [VTK.30] Ruta ya en curso (la inició antes de esta versión, o en otro teléfono) y hoy no se
+          // guardó en ÉSTE: se guarda ahora. Así «siempre al iniciar ruta» cubre también a quien ya inició.
+          if (rd?.state === 'en_ruta' && !precargoHoy(this.leerPrecarga(), hoyMx())) void this.precargarRuta();
         },
         error: () => {
           this.routeDay.set(null);
           this.routeDayStatus.set('error');
         },
       });
+  }
+
+  // ── [VTK.30] Precarga de la ruta para trabajar sin señal ─────────────────────────────────────
+  readonly precarga = signal<EstadoPrecarga | null>(null);
+  private precargando = false;
+
+  /** Guarda en el teléfono toda la ruta de hoy (fichas + catálogo). Nunca bloquea la ruta: sólo informa. */
+  async precargarRuta(): Promise<void> {
+    if (this.precargando) return;
+    this.precargando = true;
+    this.precarga.set({ estado: 'guardando' });
+    const inicio = Date.now();
+    let r: ResultadoPrecarga | null = null;
+    try {
+      r = await this.api.precargarRuta();
+    } catch {
+      r = null;
+    }
+    const est = estadoDePrecarga(r, horaMx(new Date().toISOString()));
+    this.precarga.set(est);
+    this.precargando = false;
+    if (est.estado !== 'fallo') this.marcarPrecarga();
+    if (est.estado !== 'guardando') {
+      this.telemetria.reportar(est.estado === 'ok' ? 'event' : 'error', 'precarga_ruta', { estado: est.estado, ...(r ?? {}) }, Date.now() - inicio);
+    }
+  }
+
+  private llavePrecarga(): string | null {
+    const yo = this.auth.user()?.sub;
+    return yo ? `vtk30.precarga.${yo}` : null;
+  }
+
+  private leerPrecarga(): string | null {
+    const k = this.llavePrecarga();
+    try {
+      return k ? localStorage.getItem(k) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private marcarPrecarga(): void {
+    const k = this.llavePrecarga();
+    try {
+      if (k) localStorage.setItem(k, hoyMx());
+    } catch {
+      /* sin almacenamiento: se volverá a precargar, que es lo seguro */
+    }
   }
 
   startRoute(): void {
@@ -847,6 +1023,8 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
           this.routeDay.set(rd);
           this.routeDayStatus.set('ok');
           this.starting.set(false);
+          // [VTK.30] Decisión de David (2026-11-23): siempre al iniciar ruta se guarda la ruta entera.
+          void this.precargarRuta();
         },
         error: (e) => {
           this.starting.set(false);
@@ -868,6 +1046,7 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     if (this.arrivalTimer) clearInterval(this.arrivalTimer);
+    if (this.refrescoTrasSenal) clearTimeout(this.refrescoTrasSenal);
     // Si el componente muere con el sheet abierto, no dejar el body bloqueado.
     this.doc.body.style.removeProperty('overflow');
   }
@@ -881,9 +1060,15 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
     if (silent) this.refreshing.set(true);
     else this.loading.set(true);
     this.loadError.set(false);
+    this.copiaVieja.set(null);
+    this.historial.set(null);
     forkJoin({
       home: this.api.home(),
-      today: this.api.myOrdersToday().pipe(catchError(() => of([] as Order[]))),
+      // [VTK.24] Se sabe si los pedidos de hoy SÍ se leyeron: la copia sólo se guarda con los dos.
+      today: this.api.myOrdersToday().pipe(
+        map((o) => ({ ok: true, o })),
+        catchError(() => of({ ok: false, o: [] as Order[] })),
+      ),
       // [VR.SUP.1] Best-effort: si falla, no hay botón "Cambiar ruta" pero la ruta carga.
       dayPick: this.api.dayPickState().pipe(catchError(() => of(null))),
     })
@@ -892,23 +1077,76 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
         next: ({ home, today, dayPick }) => {
           this.dayPick.set(dayPick);
           this.customers.set(home);
-          this.ordersToday.set(today);
+          this.ordersToday.set(today.o);
+          this.copiaAl.set(null);
           this.loading.set(false);
           this.refreshing.set(false);
+          if (today.ok) void this.guardarCopia({ home, today: today.o });
           // Autodetección de llegada una vez que tenemos cartera + pendientes.
           if (home.length) void this.detectArrival();
         },
-        error: () => {
-          this.loading.set(false);
-          this.refreshing.set(false);
-          this.loadError.set(true);
-          this.toast.add({
-            severity: 'error',
-            summary: 'No se pudo cargar tu ruta',
-            detail: 'Revisa tu conexión e intenta de nuevo.',
-          });
+        error: (e: unknown) => {
+          // [VTK.24] Sin señal se usa la copia del teléfono; cualquier otro error se dice como antes.
+          if (esSinSenal(e)) void this.usarCopia();
+          else this.mostrarError();
         },
       });
+  }
+
+  /** [VTK.24] Guarda lo leído con señal, por vendedor. Si Dexie falla, la pantalla ya está bien. */
+  private async guardarCopia(copia: CopiaMiRuta): Promise<void> {
+    const yo = this.auth.user()?.sub;
+    if (!yo) return;
+    try {
+      await this.offlineDb.guardarCopiaMiRuta(yo, copia);
+    } catch {
+      /* sin copia: sin señal se verá el aviso de siempre */
+    }
+  }
+
+  /**
+   * [VTK.24] Sin señal: la copia de HOY de esta vendedora, con la hora en que se leyó. Si no hay, o es
+   * de otro día, el error de siempre (y si es de otro día, se dice de cuál).
+   */
+  private async usarCopia(): Promise<void> {
+    const yo = this.auth.user()?.sub;
+    let fila: { datos: unknown; ultima_sincronizacion: string } | undefined;
+    try {
+      fila = yo ? await this.offlineDb.getCopiaMiRuta(yo) : undefined;
+    } catch {
+      fila = undefined;
+    }
+    const datos = fila?.datos;
+    if (fila && esCopiaValida(datos) && esCopiaDeHoy(fila.ultima_sincronizacion)) {
+      this.customers.set(datos.home);
+      this.ordersToday.set(datos.today);
+      this.copiaAl.set(horaMx(fila.ultima_sincronizacion));
+      this.loading.set(false);
+      this.refreshing.set(false);
+      return;
+    }
+    if (fila && esCopiaValida(datos)) {
+      // Decisión del 2026-11-16: la copia de otro día se ve sólo como historial, nunca como la ruta de hoy.
+      const dia = fechaCorta(fila.ultima_sincronizacion);
+      this.copiaVieja.set(dia);
+      this.historial.set({
+        dia,
+        hora: horaMx(fila.ultima_sincronizacion),
+        filas: filasDeHistorial(datos, (n) => this.fmtMoney(n)),
+      });
+    }
+    this.mostrarError();
+  }
+
+  private mostrarError(): void {
+    this.loading.set(false);
+    this.refreshing.set(false);
+    this.loadError.set(true);
+    this.toast.add({
+      severity: 'error',
+      summary: 'No se pudo cargar tu ruta',
+      detail: 'Revisa tu conexión e intenta de nuevo.',
+    });
   }
 
   /** Refresh manual desde el hero (no blanquea la pantalla). */
@@ -1052,7 +1290,11 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
     try {
       const res = await this.visits.registerArrival(c.id, this.lastFix);
       if (this.sheet()?.id !== c.id && this.noSaleFor()?.id !== c.id) return; // ya cambió de cliente
-      this.arrival.set({ state: 'ok', at: horaMx(new Date().toISOString()), detail: arrivalDetail(res) });
+      this.arrival.set(
+        res.queued
+          ? { state: 'queued', at: horaMx(res.at), detail: '' }
+          : { state: 'ok', at: horaMx(new Date().toISOString()), detail: arrivalDetail(res) },
+      );
       this.customers.set(
         this.customers().map((x) =>
           x.id === c.id ? { ...x, visited_today: true, last_visit_at: new Date().toISOString() } : x,
@@ -1078,12 +1320,17 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
       .closeWithoutOrder(c.id, e.reason, e.notes)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
+        next: (res) => {
           this.closingNoSale.set(false);
           this.noSaleFor.set(null);
           this.customers.set(this.customers().map((x) => (x.id === c.id ? { ...x, visited_today: true, no_sale_reason_today: e.reason } : x)));
           if (this.detected()?.id === c.id) this.detected.set(null);
-          this.toast.add({ severity: 'success', summary: 'Visita cerrada sin pedido', detail: c.name });
+          // [VTK.31] Sin señal se guardó en el teléfono: se dice así, no como si ya estuviera en el servidor.
+          this.toast.add(
+            res?.queued
+              ? { severity: 'info', summary: 'Guardada en tu teléfono', detail: `${c.name} · se sube sola cuando vuelva la señal` }
+              : { severity: 'success', summary: 'Visita cerrada sin pedido', detail: c.name },
+          );
         },
         error: (err) => {
           this.closingNoSale.set(false);

@@ -5,8 +5,14 @@ import { map, distinctUntilChanged, tap, filter, timeout, catchError } from 'rxj
 import { OfflineDatabaseService, VisitaPendiente, TiendaOffline } from './offline-database.service';
 import { GeoValidationService, Coordenada } from './geo-validation.service';
 import { buildVisitFormData } from '../http/visit-form-data';
+import { clasificarFallaDeSync, type FallaDeSync } from '../http/falla-de-sync';
 import { todayMx } from '../utils/mx-date';
 import { haversineMeters } from '../utils/geo';
+import { AuthService } from './auth.service';
+import { avisoPendientesAjenos, delUsuario } from './cola-del-usuario';
+import { bloqueadaPorAnterior, peticionDeVisitaDeRuta } from './visita-de-ruta';
+import { ConnectivityService } from './connectivity.service';
+import type { ProcesarRouteTicketResult, RouteTicketFields } from '../../modules/vendor/vendor.service';
 import { environment } from '../../../environments/environment';
 import { VENDOR_CLIENT_BUILD } from '../client-build';
 
@@ -46,6 +52,13 @@ export class OfflineSyncService {
   private http = inject(HttpClient);
   private db = inject(OfflineDatabaseService);
   private geoValidation = inject(GeoValidationService);
+  private auth = inject(AuthService);
+  private conn = inject(ConnectivityService);
+
+  /** `[VTK.23]` Dueño de lo que se sube y se cuenta: el `sub` de la sesión abierta, o nadie. */
+  private usuarioEnSesion(): string | null {
+    return this.auth.user()?.sub || null;
+  }
   private apiUrl = environment.apiUrl;
 
   // Estado de sincronización
@@ -99,6 +112,23 @@ export class OfflineSyncService {
    */
   private _sessionExpired$ = new Subject<void>();
   readonly sessionExpired$ = this._sessionExpired$.asObservable();
+
+  /**
+   * `[VTK.19]` Qué hacer con una falla al subir un elemento de la cola (`clave` = tipo:id). La regla es
+   * la de `clasificarFallaDeSync`, más el tope de las visitas: tras `MAX_TRANSIENT_RETRIES` transitorias
+   * SEGUIDAS se trata como permanente, para que un 500 que nunca se arregla termine «muerto» (visible)
+   * en vez de reintentarse para siempre.
+   */
+  private decidirFalla(clave: string, err: unknown): FallaDeSync {
+    const tipo = clasificarFallaDeSync(err);
+    if (tipo !== 'transitoria') {
+      this._transientCount.delete(clave);
+      return tipo;
+    }
+    const seguidas = (this._transientCount.get(clave) || 0) + 1;
+    this._transientCount.set(clave, seguidas);
+    return seguidas >= this.MAX_TRANSIENT_RETRIES ? 'permanente' : 'transitoria';
+  }
 
   /** Inicio del último ciclo de sync (epoch ms). 0 si no hay activo. */
   private _syncStartedAt = 0;
@@ -249,16 +279,60 @@ export class OfflineSyncService {
           !this._syncStatus.value.sincronizando &&
           this.hasAuthToken(), // audit #25
       ),
-      tap(() => {
-        const pendientes = this._syncStatus.value.visitasPendientes;
-        if (pendientes > 0) {
-          console.log(`[OfflineSync] Iniciando sincronización periódica (${pendientes} pendientes)`);
-          void this.sincronizarTodo().catch(() => {
-            /* errores ya quedan en _syncStatus.errores */
-          });
-        }
-      })
+      tap(() => void this.sincronizarSiHayPendientes()),
     ).subscribe();
+  }
+
+  /**
+   * `[VTK.21]` El ciclo de cada minuto sube lo que haya en la cola, no sólo visitas.
+   *
+   * Hasta el 2026-11-16 sólo arrancaba con `visitasPendientes > 0`: un pedido o un ticket de ruta
+   * guardados sin señal esperaban a que el evento `online` o una visita nueva dispararan el sync, y si
+   * la señal volvía sin ese evento (común en el celular) no subían hasta abrir la app otra vez.
+   * Se cuenta en la base, no en `_syncStatus`, porque ahí no están los tickets, los clientes ni las
+   * tiendas. Lo «muerto» (tope de intentos) no cuenta: eso espera el «Reintentar» del usuario.
+   */
+  private async sincronizarSiHayPendientes(): Promise<void> {
+    let pendientes = 0;
+    try {
+      pendientes = await this.contarPendientesDeSubir();
+    } catch (err) {
+      console.warn('[OfflineSync] No se pudo contar la cola (se intenta en el próximo ciclo):', err);
+      return;
+    }
+    if (pendientes === 0 || this._syncStatus.value.sincronizando) return;
+    console.log(`[OfflineSync] Iniciando sincronización periódica (${pendientes} pendientes)`);
+    await this.sincronizarTodo().catch(() => {
+      /* errores ya quedan en _syncStatus.errores */
+    });
+  }
+
+  /** `[VTK.21]` Cuántos elementos ACTIVOS (bajo el tope de intentos) esperan subir, de todas las colas. */
+  private async contarPendientesDeSubir(): Promise<number> {
+    const activo = (x: { intentos_fallidos?: number }) => (x.intentos_fallidos || 0) < this.MAX_RETRY_ATTEMPTS;
+    const yo = this.usuarioEnSesion();
+    const [visitas, pedidos, tickets, clientes, tiendas, todasLasVisitas, visitasDeRuta] = await Promise.all([
+      this.db.getVisitasPendientes().then((f) => delUsuario(f, yo)),
+      this.db.getPedidosListos().then((f) => delUsuario(f, yo)),
+      this.db.getRouteTicketsPendientes().then((f) => delUsuario(f, yo)),
+      this.db.getClientesPendientes().then((f) => delUsuario(f, yo)),
+      this.db.getTiendasPendientes(),
+      this.db.visitas.toArray().then((f) => delUsuario(f, yo)),
+      // [VTK.31] Sin esto el ciclo de cada minuto no arrancaría por una visita de ruta pendiente.
+      this.db.getVisitasDeRutaPendientes().then((f) => delUsuario(f, yo)),
+    ]);
+    const ventasHuerfanas = todasLasVisitas.filter(
+      (v) => v.pendingSale?.daily_capture_id && (v.pendingSale.lines?.length || 0) > 0,
+    ).length;
+    return (
+      visitas.filter(activo).length +
+      pedidos.filter(activo).length +
+      tickets.filter(activo).length +
+      clientes.filter(activo).length +
+      tiendas.filter(activo).length +
+      visitasDeRuta.filter(activo).length +
+      ventasHuerfanas
+    );
   }
 
   /**
@@ -266,7 +340,7 @@ export class OfflineSyncService {
    */
   private async actualizarEstadoInicial(): Promise<void> {
     try {
-      const estadisticas = await this.db.getEstadisticasOffline();
+      const estadisticas = await this.db.getEstadisticasOffline(this.usuarioEnSesion());
       this._syncStatus.next({
         ...this._syncStatus.value,
         visitasPendientes: estadisticas.visitasPendientes,
@@ -385,6 +459,13 @@ export class OfflineSyncService {
         console.warn('[OfflineSync] Clientes pendientes fallaron, continuando:', cliErr);
       }
 
+      // [VTK.31] Visitas de ruta sin señal (llegada / no pidió nada) → con su hora real. Best-effort.
+      try {
+        await this.sincronizarVisitasDeRuta();
+      } catch (vrErr) {
+        console.warn('[OfflineSync] Visitas de ruta fallaron, continuando:', vrErr);
+      }
+
       // Pedidos tomados offline → backend (createDraft→lines→place). Best-effort.
       try {
         await this.sincronizarPedidosPendientes();
@@ -428,7 +509,7 @@ export class OfflineSyncService {
       let pedPend = this._syncStatus.value.pedidosPendientes;
       let pedMuertos = this._syncStatus.value.pedidosMuertos;
       try {
-        const estadisticas = await this.db.getEstadisticasOffline();
+        const estadisticas = await this.db.getEstadisticasOffline(this.usuarioEnSesion());
         pendientes = estadisticas.visitasPendientes;
         muertas = estadisticas.visitasMuertas;
         pedPend = estadisticas.pedidosPendientes;
@@ -444,6 +525,8 @@ export class OfflineSyncService {
         pedidosPendientes: pedPend,
         pedidosMuertos: pedMuertos,
       });
+      // [VTK.32] Avisa a las pantallas que la cola terminó: se ponen al corriente sin tocar Reintentar.
+      this.conn.marcarSubida();
     }
   }
 
@@ -560,7 +643,7 @@ export class OfflineSyncService {
     };
 
     try {
-      const visitasPendientes = await this.db.getVisitasPendientes();
+      const visitasPendientes = delUsuario(await this.db.getVisitasPendientes(), this.usuarioEnSesion());
       console.log(`[OfflineSync] Encontradas ${visitasPendientes.length} visitas pendientes`);
 
       // Procesar en lotes para no sobrecargar el servidor
@@ -1032,7 +1115,7 @@ export class OfflineSyncService {
    */
   private async sincronizarVentasHuerfanas(): Promise<void> {
     try {
-      const todas = await this.db.visitas.toArray();
+      const todas = delUsuario(await this.db.visitas.toArray(), this.usuarioEnSesion());
       const huerfanas = todas.filter(
         (v) => v.pendingSale && v.pendingSale.daily_capture_id && (v.pendingSale.lines?.length || 0) > 0,
       );
@@ -1116,7 +1199,7 @@ export class OfflineSyncService {
    * Best-effort por cliente — un fallo no bloquea el resto ni el sync de visitas.
    */
   private async sincronizarClientesPendientes(): Promise<void> {
-    const pendientes = await this.db.getClientesPendientes();
+    const pendientes = delUsuario(await this.db.getClientesPendientes(), this.usuarioEnSesion());
     if (!pendientes.length) return;
     console.log(`[OfflineSync] Sincronizando ${pendientes.length} cliente(s) pendiente(s)`);
     for (const c of pendientes) {
@@ -1154,7 +1237,9 @@ export class OfflineSyncService {
    * son idempotentes server-side). Best-effort por pedido.
    */
   private async sincronizarPedidosPendientes(): Promise<void> {
-    const pendientes = await this.db.getPedidosListos();
+    // [VTK.23] Sólo los de quien tiene la sesión: en un teléfono compartido no se suben (ni se
+    // firman con otro token) los pedidos que dejó otra persona.
+    const pendientes = delUsuario(await this.db.getPedidosListos(), this.usuarioEnSesion());
     const activos = pendientes.filter((p) => (p.intentos_fallidos || 0) < this.MAX_RETRY_ATTEMPTS);
     if (!activos.length) return;
     console.log(`[OfflineSync] Sincronizando ${activos.length} pedido(s) offline`);
@@ -1197,6 +1282,8 @@ export class OfflineSyncService {
           this.http
             .post<any>(`${this.apiUrl}/commercial/orders/${serverOrderId}/place`, {
               requested_delivery_date: p.requestedDeliveryDate || undefined,
+              // [VTK.32] Las indicaciones capturadas sin señal, en el mismo campo que con señal.
+              notes: p.notes || undefined,
               // [DN.8] La versión que agenda: lo sincronizado también se mide por versión.
               client_build: VENDOR_CLIENT_BUILD,
             })
@@ -1207,12 +1294,21 @@ export class OfflineSyncService {
       } catch (err: any) {
         // Fix #2 integridad: NO consumir el contador de reintentos por errores
         // transitorios (red caída, timeout, gateway) — igual que las visitas. Un
-        // pedido no debe "morir" (dead tras MAX_RETRY) por mala red en ruta; solo
-        // los errores permanentes (validación/4xx/500) cuentan hacia el descarte.
+        // pedido no debe "morir" (dead tras MAX_RETRY) por mala red en ruta.
+        //
+        // `[VTK.22]` Hasta el 2026-11-16 el 500 contaba como permanente (las visitas no) y el 401 gastaba
+        // intento como cualquier 4xx: una sesión vencida a media ruta mataba los pedidos en 5 ciclos.
+        // Ahora la regla es la de las visitas (`decidirFalla`): 401 → se avisa y no gasta; 500 →
+        // transitorio con el tope de 20 seguidos; validación (400/403/404/409/422) → gasta intento.
         const status: number | undefined = err?.status;
-        const TRANSIENT_STATUSES = new Set([0, 408, 502, 503, 504, 522, 524]);
-        const isTransient = status === undefined || TRANSIENT_STATUSES.has(status);
-        if (isTransient) {
+        const falla = this.decidirFalla(`pedido:${p.id}`, err);
+        if (falla === 'sesion') {
+          // La sesión venció: el pedido queda intacto y los siguientes darían 401 igual.
+          console.warn(`[OfflineSync] Pedido offline ${p.id} · 401 → sesión expirada. Esperando re-login.`);
+          this._sessionExpired$.next();
+          return;
+        }
+        if (falla === 'transitoria') {
           // Transitorio: NO se consume intento; el pedido queda activo y reintenta
           // en el próximo ciclo cuando vuelva la red.
           console.warn(`[OfflineSync] Pedido offline ${p.id} transient (status=${status}): reintenta sin consumir intento`);
@@ -1223,18 +1319,59 @@ export class OfflineSyncService {
           );
           console.warn(`[OfflineSync] Pedido offline ${p.id} falló permanente (status=${status}): intento consumido`);
         }
+        continue;
       }
+      this._transientCount.delete(`pedido:${p.id}`);
     }
   }
 
   /**
    * Cierre de ruta offline: por cada ticket pendiente corre OCR
-   * (POST /route-tickets/procesar) y, si la ruta matcheó, lo guarda
-   * (POST /route-tickets). Best-effort por ticket. Si el OCR no resuelve la
+   * (POST /commercial/route-tickets/procesar) y, si la ruta matcheó, lo guarda
+   * (POST /commercial/route-tickets). Best-effort por ticket. Si el OCR no resuelve la
    * ruta (foto mala), incrementa intentos → eventual "muerto" para acción manual.
+   *
+   * `[VTK.19]` Hasta el 2026-11-16 posteaba a `/route-tickets/...`, que no existe (el controlador es
+   * `commercial/route-tickets`): todo ticket guardado sin señal recibía 404 y moría a los 5 intentos.
+   * Además gastaba intento con cualquier falla; ahora sólo con las permanentes (`decidirFalla`), y la
+   * lectura del OCR se guarda en el ticket para que un reintento del guardado no vuelva a subir la foto.
    */
+  /**
+   * `[VTK.31]` Visitas de ruta (llegada / no pidió nada) guardadas sin señal, en el orden en que se
+   * registraron y con su hora real. Si una no sube, las siguientes del MISMO cliente esperan al próximo
+   * ciclo (un cierre antes que su llegada duplicaría la visita).
+   */
+  private async sincronizarVisitasDeRuta(): Promise<void> {
+    const pendientes = delUsuario(await this.db.getVisitasDeRutaPendientes(), this.usuarioEnSesion());
+    const activas = pendientes.filter((v) => (v.intentos_fallidos || 0) < this.MAX_RETRY_ATTEMPTS);
+    if (!activas.length) return;
+    const bloqueados = new Set<string>();
+    for (const v of activas) {
+      const clave = `${v.userId}|${v.customerId}`;
+      if (bloqueadaPorAnterior(v, bloqueados)) continue;
+      try {
+        const { ruta, cuerpo } = peticionDeVisitaDeRuta(v);
+        await firstValueFrom(this.http.post<unknown>(`${this.apiUrl}${ruta}`, cuerpo).pipe(timeout(30_000)));
+        await this.db.marcarVisitaDeRutaSincronizada(v.id);
+        this._transientCount.delete(`visita-ruta:${v.id}`);
+      } catch (err: unknown) {
+        bloqueados.add(clave);
+        const falla = this.decidirFalla(`visita-ruta:${v.id}`, err);
+        if (falla === 'sesion') {
+          console.warn(`[OfflineSync] Visita de ruta ${v.id} · 401 → sesión expirada. Esperando re-login.`);
+          this._sessionExpired$.next();
+          return;
+        }
+        if (falla === 'permanente') {
+          const e = err as { error?: { message?: string }; message?: string; status?: number } | null;
+          await this.db.incrementarIntentoVisitaDeRuta(v.id, e?.error?.message || e?.message || `status ${e?.status}`);
+        }
+      }
+    }
+  }
+
   private async sincronizarRouteTickets(): Promise<void> {
-    const pendientes = await this.db.getRouteTicketsPendientes();
+    const pendientes = delUsuario(await this.db.getRouteTicketsPendientes(), this.usuarioEnSesion());
     const activos = pendientes.filter(
       (t) => (t.intentos_fallidos || 0) < this.MAX_RETRY_ATTEMPTS,
     );
@@ -1242,22 +1379,27 @@ export class OfflineSyncService {
     console.log(`[OfflineSync] Sincronizando ${activos.length} ticket(s) de ruta pendiente(s)`);
     for (const t of activos) {
       try {
-        // 1) OCR del ticket (el server sube a Cloudinary + lee con Claude vision).
-        const fd = new FormData();
-        fd.append('file', t.blob, 'ticket.jpg');
-        fd.append('ticket_type', t.ticketType);
-        const res: any = await firstValueFrom(
-          this.http
-            .post<any>(`${this.apiUrl}/route-tickets/procesar`, fd)
-            .pipe(timeout(this.VISIT_POST_TIMEOUT_MS)),
-        );
-        const fields = res?.fields || {};
+        // 1) OCR del ticket (el server sube a Cloudinary + lee con Claude vision). Si un ciclo
+        //    anterior ya lo leyó y lo que falló fue guardar, se reusa esa lectura.
+        let res = t.ocr as ProcesarRouteTicketResult | undefined;
+        if (!res) {
+          const fd = new FormData();
+          fd.append('file', t.blob, 'ticket.jpg');
+          fd.append('ticket_type', t.ticketType);
+          res = await firstValueFrom(
+            this.http
+              .post<ProcesarRouteTicketResult>(`${this.apiUrl}/commercial/route-tickets/procesar`, fd)
+              .pipe(timeout(this.VISIT_POST_TIMEOUT_MS)),
+          );
+        }
+        const fields: Partial<RouteTicketFields> = res?.fields ?? {};
         const ticketDate = fields.ticket_date || t.ticketDate;
         if (!res?.route_matched || !ticketDate) {
           // OCR no reconoció la ruta — no se puede guardar. Reintenta hasta el cap.
           await this.db.incrementarIntentoRouteTicket(t.id, 'ruta no reconocida por OCR');
           continue;
         }
+        if (!t.ocr) await this.db.guardarOcrRouteTicket(t.id, res);
         // 2) Guardar el ticket con los campos leídos.
         const lines =
           t.ticketType === 'carga'
@@ -1267,7 +1409,7 @@ export class OfflineSyncService {
             : undefined;
         await firstValueFrom(
           this.http
-            .post<any>(`${this.apiUrl}/route-tickets`, {
+            .post<unknown>(`${this.apiUrl}/commercial/route-tickets`, {
               ticket_type: t.ticketType,
               route_code: (fields.route_code ?? '').toString().trim(),
               ticket_date: ticketDate,
@@ -1288,11 +1430,27 @@ export class OfflineSyncService {
         await this.db.marcarRouteTicketSincronizado(t.id);
         console.log(`[OfflineSync] Ticket de ruta ${t.id} (${t.ticketType}) sincronizado`);
       } catch (err: any) {
-        await this.db.incrementarIntentoRouteTicket(t.id, err?.message || 'error sync ticket');
-        console.warn(
-          `[OfflineSync] Ticket de ruta ${t.id} falló (status=${err?.status}): reintenta en próximo ciclo`,
-        );
+        const falla = this.decidirFalla(`ticket:${t.id}`, err);
+        if (falla === 'sesion') {
+          // La sesión venció: el ticket queda intacto y los siguientes darían 401 igual.
+          console.warn(`[OfflineSync] Ticket de ruta ${t.id} · 401 → sesión expirada. Esperando re-login.`);
+          this._sessionExpired$.next();
+          return;
+        }
+        if (falla === 'permanente') {
+          await this.db.incrementarIntentoRouteTicket(
+            t.id,
+            err?.error?.message || err?.message || `status ${err?.status}`,
+          );
+          console.warn(`[OfflineSync] Ticket de ruta ${t.id} falló (status=${err?.status}): intento consumido`);
+        } else {
+          console.warn(
+            `[OfflineSync] Ticket de ruta ${t.id} transitorio (status=${err?.status}): reintenta sin consumir intento`,
+          );
+        }
+        continue;
       }
+      this._transientCount.delete(`ticket:${t.id}`);
     }
   }
 
@@ -1443,20 +1601,29 @@ export class OfflineSyncService {
     return await this.sincronizarTodo();
   }
 
+  /**
+   * `[VTK.26]` El aviso para la vendedora en sesión de lo que dejó OTRA persona sin subir en este
+   * teléfono, o `null` si no hay. Con `[VTK.23]` eso ya no se sube con el usuario equivocado; esto evita
+   * que se quede ahí sin que nadie se entere.
+   */
+  async avisoDePendientesAjenos(): Promise<string | null> {
+    return avisoPendientesAjenos(await this.db.getPendientesDeOtros(this.usuarioEnSesion()));
+  }
+
   /** Lista visitas atascadas (cap de reintentos) para la UI de revisión manual. */
   async getVisitasMuertas() {
-    return this.db.getVisitasMuertas(this.MAX_RETRY_ATTEMPTS);
+    return delUsuario(await this.db.getVisitasMuertas(this.MAX_RETRY_ATTEMPTS), this.usuarioEnSesion());
   }
 
   /** Cuántas transacciones (visitas + pedidos) quedaron muertas (cap de reintentos). */
   async getDeadCount(): Promise<number> {
-    const e = await this.db.getEstadisticasOffline();
+    const e = await this.db.getEstadisticasOffline(this.usuarioEnSesion());
     return (e.visitasMuertas || 0) + (e.pedidosMuertos || 0);
   }
 
   /** Revive TODO lo muerto y dispara sync — para el botón "Reintentar" del banner. */
   async retryAllDead(): Promise<number> {
-    const n = await this.db.revivirTodosMuertos(this.MAX_RETRY_ATTEMPTS);
+    const n = await this.db.revivirTodosMuertos(this.MAX_RETRY_ATTEMPTS, this.usuarioEnSesion());
     if (n > 0) await this.forzarSincronizacion();
     return n;
   }
@@ -1465,7 +1632,7 @@ export class OfflineSyncService {
   async reintentarVisitaMuerta(visitaId: string): Promise<void> {
     await this.db.reintentarVisitaMuerta(visitaId);
     // Refrescar contadores y forzar sync si online.
-    const estadisticas = await this.db.getEstadisticasOffline();
+    const estadisticas = await this.db.getEstadisticasOffline(this.usuarioEnSesion());
     const curr = this._syncStatus.value;
     this._syncStatus.next({
       ...curr,
@@ -1494,7 +1661,7 @@ export class OfflineSyncService {
    */
   async getEstadisticasDetalladas(): Promise<any> {
     const [estadisticas, logs] = await Promise.all([
-      this.db.getEstadisticasOffline(),
+      this.db.getEstadisticasOffline(this.usuarioEnSesion()),
       this.db.getSyncLogs(20)
     ]);
 

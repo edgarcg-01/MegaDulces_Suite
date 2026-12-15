@@ -36,8 +36,6 @@
         "/api/commercial/vendor-routes/**",
         "/api/commercial/orders/**",
         "/api/commercial/customers/**",
-        "/api/route-tickets",
-        "/api/route-tickets?**",
         "/api/daily-assignments/**",
         "/api/supervisor-ai/field/**"
       ],
@@ -51,7 +49,6 @@
     {
       "name": "vendor-catalog-performance",
       "urls": [
-        "/api/commercial/pricing/**",
         "/api/commercial/warehouses/**"
       ],
       "cacheConfig": {

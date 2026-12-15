@@ -88,7 +88,7 @@ interface Renglon {
         @if (compacto()) {
           <!-- En el encabezado no cabe el motivo entero: lo dice corto y completo al tocarlo/pasar encima. -->
           <p class="ck-sin" role="status" [attr.title]="motivoSinSucursal()">
-            <i class="pi pi-tag" aria-hidden="true"></i> Precios: sin sucursal
+            <i class="pi pi-tag" aria-hidden="true"></i> <span class="ck-sin-txt">Precios: sin sucursal</span>
           </p>
         } @else {
         <div class="ck-aviso" role="alert">
@@ -337,6 +337,10 @@ interface Renglon {
     }
     .ck-v-top { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
     .ck-sin { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; }
+    /* [VTK.33] En el encabezado de un celular angosto (320 px, letra al 130 %, típico en OPPO) el texto se montaba
+       sobre los iconos de cotizar y buscar: se recorta con «…» dentro de su espacio. El motivo completo sigue en el title. */
+    .ck-compacto .ck-sin { max-width: 100%; min-width: 0; }
+    .ck-sin-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .ck-copia {
       display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
       font-size: var(--fs-xs); color: var(--text-muted);

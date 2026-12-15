@@ -45,3 +45,48 @@ export function edadCatalogo(ms: number): string {
   if (min < 60) return `hace ${min} min`;
   return `hace ${Math.floor(min / 60)} h`;
 }
+
+/**
+ * `[VTK.29]` Por qué el catálogo NO llegó. Hasta el 2026-11-23 cualquier falla (sin red, el servidor
+ * tardó más de 30 s, 403, 429, cliente sin lista de precios) se convertía en un catálogo con cero
+ * productos y sin aviso: el vendedor veía «Busca un producto…» y luego «Sin resultados», igual que
+ * si el catálogo de verdad estuviera vacío. Eso era «el catálogo no sirve».
+ */
+export type FallaCatalogo =
+  | 'sin_conexion'
+  | 'tardo'
+  | 'sin_permiso'
+  | 'limite'
+  | 'sin_lista'
+  | 'vacio'
+  | 'error';
+
+/** La falla según el estado HTTP con que falló la descarga. */
+export function fallaCatalogoPorStatus(status: number | null | undefined): FallaCatalogo {
+  const s = Number(status ?? 0);
+  if (s === 0) return 'sin_conexion';
+  if (s === 502 || s === 503 || s === 504) return 'tardo';
+  if (s === 403) return 'sin_permiso';
+  if (s === 429) return 'limite';
+  return 'error';
+}
+
+/** Qué se le dice al vendedor, y si reintentar puede servir (o hay que avisar a oficina). */
+export function avisoFallaCatalogo(f: FallaCatalogo): { texto: string; detalle: string; reintentable: boolean } {
+  switch (f) {
+    case 'sin_conexion':
+      return { texto: 'No se pudo bajar el catálogo', detalle: 'No hay conexión. Busca señal y vuelve a intentar.', reintentable: true };
+    case 'tardo':
+      return { texto: 'No se pudo bajar el catálogo', detalle: 'El servidor tardó demasiado en contestar. Vuelve a intentar.', reintentable: true };
+    case 'limite':
+      return { texto: 'No se pudo bajar el catálogo', detalle: 'Hubo muchas consultas desde esta red. Espera un minuto y vuelve a intentar.', reintentable: true };
+    case 'sin_permiso':
+      return { texto: 'Tu usuario no puede ver el catálogo', detalle: 'Falta el permiso para ver precios. Avisa a oficina.', reintentable: false };
+    case 'sin_lista':
+      return { texto: 'Este cliente no tiene lista de precios', detalle: 'Sin lista no hay catálogo que mostrar. Avisa a oficina.', reintentable: false };
+    case 'vacio':
+      return { texto: 'El catálogo llegó vacío', detalle: 'No hay productos con precio para tu sucursal. Avisa a oficina.', reintentable: true };
+    default:
+      return { texto: 'No se pudo bajar el catálogo', detalle: 'Algo falló del lado del servidor. Vuelve a intentar.', reintentable: true };
+  }
+}

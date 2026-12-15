@@ -13,6 +13,7 @@ import { VendorService } from '../vendor.service';
 import { RouteDayService } from '../route-day.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { GeolocationService } from '../../../core/services/geolocation.service';
+import { OfflineDatabaseService } from '../../../core/services/offline-database.service';
 import { VendorRouteHomeComponent, arrivalDetail } from './vendor-route-home.component';
 import { noSaleIsValid } from '../visit-protocol';
 
@@ -22,7 +23,15 @@ const LUPITA = {
 };
 const CERCA = { id: 'c1', code: 'C1', name: 'ABARROTES LUPITA', address: 'Av. Juárez 12, Centro', latitude: 19.4, longitude: -99.1, distance_m: 23 };
 
-async function montar(o: { checkIn?: unknown; home?: unknown[]; nearby?: unknown[]; hoy?: unknown[] } = {}) {
+async function montar(o: { checkIn?: unknown; home?: unknown[]; nearby?: unknown[]; hoy?: unknown[]; dexie?: boolean } = {}) {
+  // [VTK.31] Una Dexie de mentira para ver qué se guarda sin señal (sin ella, la real de jsdom).
+  const guardadas: Array<Record<string, unknown>> = [];
+  const dexie = {
+    guardarVisitaDeRuta: vi.fn(async (v: Record<string, unknown>) => { guardadas.push(v); return v; }),
+    llegadaPendiente: vi.fn(async () => undefined),
+    guardarCopiaMiRuta: vi.fn(async () => undefined),
+    getCopiaMiRuta: vi.fn(async () => undefined),
+  };
   const vendor = {
     home: vi.fn(() => of(o.home ?? [LUPITA])),
     myOrdersToday: vi.fn(() => of(o.hoy ?? [])),
@@ -30,6 +39,8 @@ async function montar(o: { checkIn?: unknown; home?: unknown[]; nearby?: unknown
     nearbyCustomers: vi.fn(() => of(o.nearby ?? [CERCA])),
     checkIn: vi.fn(() => (o.checkIn instanceof Error ? throwError(() => o.checkIn) : of(o.checkIn ?? { id: 'v1', distance_m: 23 }))),
     finishVisit: vi.fn(() => of({ id: 'v1' })),
+    // [VTK.30] La ruta viene «en curso»: se precarga al abrir. Aquí termina bien para no pintar otro «Reintentar».
+    precargarRuta: vi.fn(async () => ({ clientes: 1, guardados: 1, sinLista: 0, listasFallidas: 0, productos: 1, incompleta: false })),
   };
   const geo = { supported: true, getCurrentPosition: vi.fn(async () => ({ lat: 19.4001, lng: -99.1, accuracy: 8 })) };
   await TestBed.configureTestingModule({
@@ -39,6 +50,7 @@ async function montar(o: { checkIn?: unknown; home?: unknown[]; nearby?: unknown
       MessageService,
       { provide: VendorService, useValue: vendor },
       { provide: GeolocationService, useValue: geo },
+      ...(o.dexie ? [{ provide: OfflineDatabaseService, useValue: dexie }] : []),
       { provide: AuthService, useValue: { user: () => ({ sub: 'u1', username: 'Rosa' }) } },
       {
         provide: RouteDayService,
@@ -61,7 +73,7 @@ async function montar(o: { checkIn?: unknown; home?: unknown[]; nearby?: unknown
       fix.detectChanges();
     }
   };
-  return { fix, el, texto, boton, vendor, geo, asentar };
+  return { fix, el, texto, boton, vendor, geo, asentar, guardadas };
 }
 
 describe('Protocolo de visitas (MCP.3.7)', () => {
@@ -97,6 +109,17 @@ describe('Protocolo de visitas (MCP.3.7)', () => {
     boton('Reintentar')!.click();
     await asentar();
     expect(vendor.checkIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('⭐ [VTK.31] sin señal la visita NO se pierde: queda guardada en el teléfono y se dice así', async () => {
+    const sinRed = Object.assign(new Error('sin red'), { status: 0 });
+    const { boton, texto, asentar, guardadas } = await montar({ checkIn: sinRed, dexie: true });
+    boton('Abrir cliente')!.click();
+    await asentar();
+    expect(texto()).toContain('Visita guardada en tu teléfono a las');
+    expect(texto()).not.toContain('No se pudo registrar la visita');
+    expect(guardadas).toHaveLength(1);
+    expect(guardadas[0]).toMatchObject({ customerId: 'c1', tipo: 'llegada' });
   });
 
   it('un cliente ya visitado hoy no registra otra visita al abrirlo', async () => {

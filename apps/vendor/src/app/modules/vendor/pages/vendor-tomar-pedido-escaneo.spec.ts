@@ -47,7 +47,7 @@ function montar(resolver: (codigo: string, sucursal: string | null) => Promise<C
       { provide: MessageService, useValue: { add: () => void 0 } },
       { provide: VendorService, useValue: api },
       { provide: ChecadorPreciosService, useValue: checador },
-      { provide: ConnectivityService, useValue: { isOnline: () => red.enLinea } },
+      { provide: ConnectivityService, useValue: { isOnline: () => red.enLinea, online: () => red.enLinea } },
       { provide: OfflineOrderService, useValue: { cacheContext: () => Promise.resolve(), cacheCustomer: () => Promise.resolve() } },
       { provide: HapticService, useValue: { selection: () => void 0, notification: () => void 0 } },
       { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: 'c1' }), queryParamMap: convertToParamMap({}) } } },

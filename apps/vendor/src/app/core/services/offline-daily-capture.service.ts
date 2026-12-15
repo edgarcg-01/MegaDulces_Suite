@@ -231,7 +231,7 @@ export class OfflineDailyCaptureService {
     try {
       const [estadoSync, estadisticasDB, tiendas] = await Promise.all([
         this.syncService.getEstadoActual(),
-        this.db.getEstadisticasOffline(),
+        this.db.getEstadisticasOffline(this.auth.user()?.sub ?? null),
         this.db.getTiendas()
       ]);
 
@@ -267,7 +267,7 @@ export class OfflineDailyCaptureService {
     try {
       const [estadoSync, estadisticasDB, logs] = await Promise.all([
         this.syncService.getEstadoActual(),
-        this.db.getEstadisticasOffline(),
+        this.db.getEstadisticasOffline(this.auth.user()?.sub ?? null),
         this.db.getSyncLogs(10)
       ]);
 

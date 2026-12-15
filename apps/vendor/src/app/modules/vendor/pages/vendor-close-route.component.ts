@@ -701,7 +701,7 @@ export class VendorCloseRouteComponent implements OnInit, OnDestroy {
 
   private refreshOfflinePending(): void {
     this.offlineDb
-      .contarRouteTicketsPendientes()
+      .contarRouteTicketsPendientes(this.auth.user()?.sub)
       .then((n) => this.offlinePending.set(n))
       .catch(() => undefined);
   }
