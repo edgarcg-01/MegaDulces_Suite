@@ -1204,15 +1204,15 @@ documentos; nivel B):
 | # | Decisión | Estado |
 |---|---|---|
 | **DR11** | CEDIS es el canario de la recepción por escaneo (DR4 sigue siendo la 08 para el vale) | ✅ pedido de Edgar, 2026-12-15 |
-| **DR12** | Exactamente 10 cajas: se escanean (recomendación) o se teclean | ⬜ |
-| **DR13** | Conteo ciego al teclear: no se muestra lo pedido (recomendación: sí) | ⬜ |
+| **DR12** | Exactamente 10 cajas: se escanean (recomendación) o se teclean | ✅ Edgar, 2026-12-15: se escanean |
+| **DR13** | Conteo ciego al teclear: no se muestra lo pedido (recomendación: sí) | ✅ Edgar, 2026-12-15: conteo ciego |
 | **DR14** | Quién da de alta el código en Kepler: Compras a mano (recomendación, para el canario) o la Suite escribe la casilla | ⬜ |
 | **DR15** | Qué caducidad va en la cabecera de la orden de entrada: la más próxima del documento (recomendación) | ⬜ |
-| **DR16** | Equipo: teléfono con lector en el andén y la PC con su TSC (recomendación) | ⬜ |
+| **DR16** | Equipo: teléfono con lector en el andén y la PC con su TSC (recomendación) | ✅ Edgar, 2026-12-15: teléfono + PC, la misma pantalla en los dos |
 | **DR17** | Al encender, Recepción deja de capturar la orden de entrada en Kepler: la escribe la Suite | ✅ pedido de Edgar, 2026-12-15 |
 | **DR18** | Etiqueta única por caja | ✅ Edgar, 2026-12-15 |
-| **DR19** | Vida mínima de caducidad: quién la captura; recomendación: el canario sólo anota la fecha | ⬜ |
-| **DR20** | Código de caja desconocido: lo liga quien recibe a un producto de la orden y Compras confirma (recomendación), o se aparta la caja | ⬜ |
+| **DR19** | Vida mínima de caducidad: quién la captura; recomendación: el canario sólo anota la fecha | ✅ Edgar, 2026-12-15: sólo se anota la fecha |
+| **DR20** | Código de caja desconocido: lo liga quien recibe a un producto de la orden y Compras confirma (recomendación), o se aparta la caja | ✅ Edgar, 2026-12-15: lo liga quien recibe |
 | **DR21** | El código de barras de la etiqueta es un número único de 10 dígitos; «C» + clave va en texto | ✅ Edgar, 2026-12-15 |
 | **DR22** | Imprime la PC del andén con su TSC, al escanear cada caja | ✅ Edgar, 2026-12-15 (hay PC con TSC en el andén) |
 | **DR23** | Etiqueta horizontal (mismo rollo, impresa girada, barra a 3 puntos por módulo) con caducidad en bloque negro y mes de recepción en recuadro; el color del rollo se conserva (mes de llegada) | ✅ Edgar, 2026-12-15 |
@@ -1222,10 +1222,66 @@ documentos; nivel B):
 | Rebanada | Item | Qué | Depende de |
 |---|---|---|---|
 | **E1** | `[PQ.112.12]` | La caja tiene número: la tabla de cajas con su número único, el color del rollo por mes como dato con dueño, la etiqueta horizontal y la lectura del número en el buscador de códigos | DR18, DR21–DR23 (firmadas) |
-| **E2** | `[PQ.112.13]` | El escaneo en el Andén de CEDIS **en sombra**: un producto a la vez, caducidad por caja, la regla de 10, kilos, la PC del andén imprimiendo, código sin producto. No escribe en Kepler: Recepción sigue capturando la orden de entrada, y se comparan | DR12, DR13, DR16, DR19, DR20 |
+| **E2** | `[PQ.112.13]` | El escaneo en el Andén de CEDIS **en sombra**: un producto a la vez, caducidad por caja, la regla de 10, kilos, la PC del andén imprimiendo y reimprimiendo (la etiqueta no tiene otra pantalla), código sin producto. No escribe en Kepler: Recepción sigue capturando la orden de entrada, y se comparan | DR12, DR13, DR16, DR19, DR20 (firmadas); DR24–DR27 |
 | **E3** | `[PQ.112.14]` | La bandeja de Compras para los códigos ligados en el andén | DR14, DR20 |
 | **E4** | `[PQ.112.6]` | El escritor de la orden de entrada (ya es item): unidad base con la caja al lado, interruptor por sucursal, tope diario, llave de idempotencia, ensayo contra el Kepler vivo sin guardar | DR15, DR17; la regla del costo medida (foto 31-dic, comparación 2-ene) |
 | **E5** | `[PQ.112.15]` | Encender en CEDIS: simulacro con Recepción, métrica de antes y después, Recepción deja de capturar la orden de entrada | todo lo anterior |
+
+> **La etiqueta no tiene pantalla propia** (Edgar, 2026-12-15: *«todo es sobre el mismo módulo de entradas»*). El área
+> «Etiquetas de caja» salió del menú y sus direcciones llevan al Andén (`435449aa8`). E2 imprime y reimprime ahí; el
+> catálogo de Kepler pasa a la bandeja de Compras (E3).
+
+### Ficha de E2 — `[PQ.112.13]` (2026-12-15, espera el «sí» de Edgar con DR24–DR27)
+
+```
+FICHA: E2 — Escaneo en el Andén de CEDIS, en sombra
+1. Acto:       recibir cada producto de un camión de CEDIS escaneándolo, con la caducidad de cada caja y su
+               etiqueta impresa, sin tocar Kepler.
+2. Quién:      Recepción de CEDIS: teléfono con lector en el andén y la PC del andén con su TSC (DR16: la misma
+               pantalla en los dos). Compras entra en E3. Medido: CEDIS tiene 6 cuentas activas y ninguna tiene,
+               por su puesto, la llave del Andén; en 30 días el Andén sólo lo abrió superadmin, en PC (DR24).
+3. Cuándo:     todos los días (~9 recepciones). La fecha del primer uso real y la del simulacro: DR27. Sin evento
+               con gente a la vez; se suelta fuera del horario del andén.
+4. Tamaño:     grande: escribe cantidades, es un acto nuevo dentro del Andén y la fase escribirá en Kepler.
+5. Datos:      la OC de CEDIS (kepler_ods.kdm1/kdm2, DR25); el código de la pieza y la escalera de unidades de la
+               ficha de CEDIS (kdii, sucursal 00; código de pieza en el 88 %, M1); la caja y su caducidad, de la
+               Suite (commercial.receiving_boxes, E1). Testigo: la X-A-40 que Recepción sigue capturando.
+               Escala: mediana de 78 cajas por recepción, ~30 escaneos con la regla de 10 (M4).
+6. Heredado:   el Andén de hoy recibe contra el VALE ya capturado en Kepler, no contra la OC, y choca con E2:
+               · muestra «Kepler manda N», precarga lo que falta y ofrece «Todo · N» (contra DR13);
+               · el escaneo sólo filtra renglones: no cuenta cajas y el factor de caja va vacío;
+               · el código desconocido sólo avisa «Ningún producto…», y la búsqueda usa el atajo
+                 «código o SKU, el primero» que el resto del servidor prohíbe porque liga mal;
+               · defecto vivo: la cantidad se lee con parseInt, y 12.5 kg se guarda como 125;
+               · la caja pide ALMACEN_ETIQUETAS_CAJA y el Andén COMMERCIAL_INVENTORY_RECIBIR.
+               Se reutiliza: la cola sin red con su client_uuid, el servidor de cajas con número (E1), la
+               lógica de cajas por mes y la impresión a la TSC de la pantalla retirada.
+7. Decisiones: firmadas DR12, DR13, DR16, DR19, DR20; abiertas DR24–DR27 (abajo). No resuelve el alta del
+               código en Kepler (DR14, E3) ni la caducidad de la cabecera (DR15, E4).
+8. Rebanadas:  cada una de C0 a C4; la siguiente cuando la anterior ya se usó.
+               E2a · teléfono: abrir la OC, escanear el producto, cajas (hasta 10 una por una, más de 10 el
+                     total), caducidad por caja, kilos con decimales, ligar el código desconocido a un
+                     producto de la OC. Sin impresión. Primero la usa una persona de Recepción de CEDIS.
+               E2b · la PC del andén imprime cada caja en cuanto el teléfono la registra, y reimprime ahí.
+               E2c · la comparación en sombra contra la X-A-40 del mismo camión, producto por producto.
+9. Pruebas:    automáticas: regla de 10, mes de caducidad, kilos y conversión a la unidad base, cada una con
+               un caso que la cumple y otro que la rompe; el servidor contra base real en pruebas-db, sin
+               duplicar al repetir. Simulación con su control: escaneo de más (deshacer la última), código
+               desconocido (se liga), producto fuera de la OC (DR26), sin red (se encola; la impresión espera
+               y lo dice), dos personas en la misma OC (el número de caja no se repite), kilos con decimal.
+               Escala: un camión de 78 cajas. Simulacro con Recepción en su teléfono y en la PC antes de E2c.
+```
+
+**Decisiones de diseño, anunciadas:** en sombra E2 **no mueve existencia** (el Andén de hoy da de alta en stock al
+cerrar; sumar la recepción en sombra la contaría dos veces); el defecto de los kilos se corrige en E2a; recibir contra
+la OC es un modo nuevo del Andén y el de hoy, contra el vale, no cambia.
+
+| # | Decisión | Estado |
+|---|---|---|
+| **DR24** | Quién recibe en CEDIS: la llave del Andén y la de cajas se dan a su **puesto** (recomendación), para que alcance a quien lo cubra | ⬜ |
+| **DR25** | Contra qué se recibe: la OC de Kepler de CEDIS, escogida del día o por su folio, con sus productos sin cantidades (recomendación), o el vale | ⬜ |
+| **DR26** | Un producto que no viene en la OC: se registra y se marca «no venía en la orden» (recomendación, en sombra), o se aparta | ⬜ |
+| **DR27** | La fecha del primer uso real y la del simulacro con Recepción de CEDIS | ⬜ |
 
 ## 10. Riesgos y bloqueos
 
