@@ -199,6 +199,9 @@ contra piezas, así que «hecho» puede estar subcontado.
 | 2026-12-13 | **Anexo T.5 (§10), pedido del dev en turno: la recepción del traspaso desde la Suite.** Ficha GRANDE (escribe en Kepler, en dos servidores), C0 medido en sólo lectura y cómo guarda Kepler una recepción: dos escrituras en dos servidores, y la segunda —el descuento en el embarque del origen— falla sin reintento (125 embarques de 90 días recibidos con el origen sin descontar). Decisiones DT9–DT16, items PQ.187–PQ.192. Sin código hasta el «sí» de Edgar |
 | 2026-12-13 | **Edgar valida DT9–DT16** en su tarjeta, tras discutirlas en persona con el dev en turno. Equipo: celular, tableta o PC; se recibe rastrillando caja por caja contra el código de barras, que es el modo de escaneo que el Andén ya tiene (ADR-044). Sigue PQ.187, que necesita una copia de Kepler |
 | 2026-12-13 | **No hay copia de Kepler** (dev en turno): la Suite avanza hasta que Edgar sólo pone la clave y corre el primer canario. **§10.7**. El testigo de la alta pasa a ser la captura de red de una recepción real; el descuento en el origen, la bandeja y su interruptor (apagado en la 07) quedan en código y probados, con su GRANT y su ensayo con ROLLBACK para la 08. Se mide la regla R/F y la unidad del pendiente sobre las recepciones parciales reales, y se destapan dos cosas para PQ.190: el escaneo suma 1 por lectura contra un esperado en unidad base, y el vale del Andén nunca ha cerrado un traspaso |
+| 2026-12-13 | **Escaneo con factor (PQ.193), ficha.** **§10.8**. Medido: el 80 % de los renglones de traspaso se embarca en empaque, y la ficha del origen trae esa presentación con el mismo factor y con código en el 99.2 %; los 148 que discrepan son sobre todo otra unidad base. Se reusa la pieza del checado (`kdii-codigo.ts`). DT17 y DT21 técnicas; DT18–DT20 y DT22 las decide el dev en turno (cuenta el embarque, caja sin factor se cuenta a mano, sólo traspasos, cada lectura se guarda con «deshacer»). Sin código hasta el «sí» de Edgar |
+| 2026-12-13 | **R2 en código** (§10.8): la tabla de lecturas, la vista del embarque con su presentación, el `scan()` del vale de traspaso y «deshacer». Al construirlo se halló que ninguna pantalla llama al `scan()` del servidor: el Andén cuenta al fechar con `setLine`. Contar caja por caja es un modo nuevo de la pantalla (PQ.190); por eso R3 va con ella |
+| 2026-12-13 | **Edgar valida DT17–DT22** en su tarjeta, sin condiciones. **R1 en código** (§10.8): `factorDeLaLectura`, pura, con 20 pruebas sobre fichas reales de la 08 y 8 mutantes rojos. Medido además: el mismo SKU viene en dos renglones de 29 embarques (misma unidad, otra presentación), y una caja con factor 1 en la ficha es «no capturado», así que no suma: va a mano (DT19) |
 
 ---
 
@@ -642,6 +645,7 @@ rastrillando caja por caja contra el código de barras. Falta saber cuántas per
 | **PQ.190** | C3 | **La pantalla**: el vale de traspaso del Andén en su modo de escaneo (ADR-044): rastrillar caja por caja contra el código de barras sin ver lo embarcado (DT11), diferencias al terminar y el freno de DT13; primero lo que espera recibirse. En celular, tableta y PC. Cinco preguntas por escrito | `check:pantalla`; prueba visual en los tres perfiles, con el lector de quien recibe |
 | **PQ.191** | C4 | **Piloto 08→07 y una sucursal a la vez** (DT14): ~~ensayo en la copia~~ el ensayo del descuento con ROLLBACK en la 08 y el canario de la alta con tope 1 (§10.7), simulacro con quien recibe en Madero, encender el interruptor de la 07 y medir una semana contra la pantalla de Kepler | Recepciones de la 07 hechas desde la Suite sobre el total; embarques recibidos sin descontar en el origen = 0 |
 | **PQ.192** | C0 | **Los 125 embarques recibidos sin descontar** (DT16): la lista por pareja de sucursales, a los almacenes | Cada uno saldado en Kepler o explicado; la Suite no escribe nada |
+| **PQ.193** | C0–C2 | **Escaneo con factor** (§10.8, DT17–DT22): cada lectura suma lo que trae lo escaneado en la unidad del renglón, con la ficha del origen y el embarque como testigo, y cada lectura guardada con «deshacer» | Pruebas con los testigos de §10.8, contra Postgres real con el rol de la app; el vale de compras sin cambio |
 
 ### 10.6 Lo NO medido
 
@@ -692,7 +696,7 @@ no, se deja listo para que Edgar sólo ponga la clave y corra el primer canario,
 
 **Lo que falta de la Suite, en orden:**
 
-1. **Escaneo con factor** (PQ.190, C1): cada lectura suma el factor de la presentación del código.
+1. **Escaneo con factor** (PQ.193, §10.8): cada lectura suma lo que trae lo escaneado, en la unidad del renglón.
 2. **Encolar al cerrar el vale** (C2): en la misma transacción del cierre, si el interruptor de la sucursal que
    recibe está encendido y algo de lo recibido va a Kepler (`seEncola`). Lo que Kepler ya recibió desde la pantalla lo
    frena la foto (DT13), antes de escribir en el destino.
@@ -711,3 +715,79 @@ no, se deja listo para que Edgar sólo ponga la clave y corra el primer canario,
 2. `pq189_descuento_embarque.sql` en la 08 y el ensayo del descuento con ROLLBACK (`ops/prod/ensayo-descuento-embarque-kepler/README.md`).
 3. Encender `recepcion_traspaso` en la 07 con tope 1 y correr el primer canario: un embarque 08→07 recibido desde
    la Suite, comparado contra una recepción de la pantalla.
+
+### 10.8 Escaneo con factor: cada lectura suma lo que trae (`[PQ.193]`, ficha, 2026-12-13)
+
+**Acto:** rastrillar un traspaso caja por caja en el vale del Andén (DT10, DT11) y que cada lectura sume lo que
+trae lo escaneado, **en la unidad de lo esperado** (`kdm2.c9`, unidad `c11`). **Quién:** quien recibe en la
+sucursal destino, en celular, tableta o PC; el supervisor ve las diferencias al terminar. **Cuándo:** al llegar el
+camión; el piloto es 08→07 (DT14). **Tamaño** (método §A.5): mediano por sí mismo (maneja cantidades con unidad y
+cambia la regla del escaneo que lee el vale) y parte de T.5, que es grande. Las decisiones se firman antes de la
+rebanada que las usa. **Edgar validó DT17–DT22 el 2026-12-13** en su tarjeta; R1 está en código.
+
+**Lo medido** (2026-12-13, ODS de `pg-prod`, `system_identifier` 7688376744939610156, sólo lectura; embarques TI de
+90 días, sin cancelados):
+
+- **El 80 % se embarca en empaque.** 24,132 de 30,060 renglones (3,476 SKUs) tienen `c58` > 1, casi todos `CJA`
+  sobre `PAQ` (factor medio 22) o sobre `PZA` (61). La identidad `c9 = c56 × c58` se cumple en el 100 %. El
+  `scan()` del servidor suma 1 por lectura (4 de cada 5 renglones saldrían mal), pero **ninguna pantalla lo llama**
+  (corregido el 2026-12-13 al construir R2): el Andén cuenta al fechar («fechar es contar»), con la cantidad que la
+  persona escribe por renglón (`setLine`). Contar caja por caja es un modo nuevo de la pantalla (PQ.190).
+- **La ficha del origen (`kdii`) trae esa presentación con el mismo factor** en 23,933 de esos 24,132 (99.2 %), y
+  con código en 23,926. El factor de cada presentación es igual en todas las sucursales: 0 SKUs distintos en la
+  presentación dos (1,447) y en la tres (2,048).
+- **Los 148 donde embarque y ficha dan otro factor para la misma unidad son, sobre todo, otra base.** El caso
+  mayor es `CJA` 96 en el embarque contra 12 en la ficha (41 renglones, 13 SKUs): el renglón va en `PZA` y la ficha
+  cuenta la base en `PAQ` (96 = 12 × 8). Cuadra con los 206 renglones (0.7 %) cuya unidad `c11` no es la base de
+  la ficha (`c11` de `kdii`). El factor del embarque está en la unidad de lo esperado; el de la ficha, no siempre.
+- **Sin factor:** 36 SKUs tienen código en la presentación dos sin factor > 1; 49 renglones van en una unidad que
+  la ficha no tiene; 222 SKUs sólo tienen código en la base (ahí escanear la pieza ya suma bien).
+- **Códigos en dos productos:** 10 de 91,198 en el mismo servidor.
+- **`catalog.product_barcodes` no sirve para cajas:** de 548 códigos `CJA` de esos SKUs, 26 traen factor.
+- **El mismo SKU en dos renglones del embarque:** 41 de 30,019 pares (29 embarques), siempre con la misma `c11` y
+  otra presentación (la caja en uno y la pieza en otro). Por eso la regla busca la presentación en todos los
+  renglones del SKU.
+- **Factor 1 en una presentación que no es la base = «no capturado»** (`ERP_KEPLER.md` §5, regla de oro 5): en la
+  08 hay cajas `CJA` con factor 1 sobre `PAQ`. Sumar 1 por una caja así cuadraría mal en silencio, así que la
+  ficha sólo cuenta con factor > 1, salvo la presentación que se llama igual que la base. Una ficha usa el mismo
+  nombre en la base y en la dos con factor > 1 (1 SKU, ningún traspaso en 90 días): va a mano.
+
+**Lo heredado (ley 9):** `libs/commercial/src/lib/shared/kdii-codigo.ts` (`[GP.4]`, código → producto, unidad y
+factor; desempata con lo que va en el documento) y `kdii-lectura.ts` (`kdiiPorCodigo`), que ya usa el checado de
+pedidos; el registro de cada lectura del checado (`commercial.check_scans`: código, unidad, factor, unidades y
+base) es el molde de las lecturas del vale.
+
+**La regla, siempre en la unidad del renglón:** la presentación con que se embarcó el renglón (`c55`) vale su
+`c58`; la unidad del renglón (`c11`) vale 1; otra presentación vale el factor de la ficha sólo si la base de la
+ficha es la del renglón; cualquier otro caso no suma y se cuenta a mano.
+
+| # | Decisión | Estado |
+|---|---|---|
+| **DT17** | **El factor sale de la ficha de Kepler del origen** por la ODS (`kepler_ods.kdii`, ley 1) con la pieza del checado (`kdii-codigo.ts`), no de `catalog.product_barcodes` | Técnica; **validada por Edgar**, 2026-12-13 |
+| **DT18** | **Si embarque y ficha discrepan para la caja con que se embarcó, cuenta el embarque** (`c58`), como en la pantalla de Kepler: el descuento en el origen cuadra con lo embarcado. El renglón queda marcado para que el supervisor lo vea | Dev en turno; **validada por Edgar**, 2026-12-13 |
+| **DT19** | **Una caja sin factor** (o una unidad que no se puede convertir) **no suma**: la pantalla pide la cantidad de ese producto en la unidad del renglón y lo marca para corregir la ficha | Dev en turno; **validada por Edgar**, 2026-12-13 |
+| **DT20** | **Sólo el vale de traspaso** (`erp_transfer`). El de compras sigue como hoy: lo rediseña PQ.112.4 («el vale primero», anexo R §8) y adopta la misma pieza | Dev en turno; **validada por Edgar**, 2026-12-13 |
+| **DT21** | **Un código en dos productos:** gana el que viene en el embarque; si aun así son dos, no suma y pide escanear otra etiqueta (la regla del checado) | Técnica; **validada por Edgar**, 2026-12-13 |
+| **DT22** | **Cada lectura se guarda** (código, unidad, factor, de dónde salió, cantidad y equivalente en la unidad del renglón), con «deshacer la última», como el checado. El total del renglón es la suma de sus lecturas vivas (ley 12) | Dev en turno; **validada por Edgar**, 2026-12-13 |
+
+**Rebanadas, cada una por las capas:**
+
+1. **R1, la regla** (C1) — **en código, 2026-12-13**: `factorDeLaLectura` pura en
+   `commercial-receiving/escaneo-con-factor.ts`, sobre `peldanoDelCodigo` de `kdii-codigo.ts`. 20 pruebas con fichas
+   reales de la 08: la caja de 40 sobre `PAQ`, la de 216 sobre `PZA` con su `PAQ` de 9, el renglón en `PAQ` con la
+   ficha en `PZA` (otra base), la caja con factor 1, el código `45300` de dos productos, y `20025`/`020025` (paquete y
+   pieza salvo ceros). 8 mutantes, todos rojos.
+2. **R2, escribir** (C0 y C2) — **en código, 2026-12-13**: mig `20261213120456` (la vista del embarque gana
+   `presentacion` y `factor_presentacion` al final; `commercial.receiving_scans` con tenant, auditoría, RLS forzada,
+   sin DELETE para la app, llave única por reintento y los CHECK de q × f y «a mano con factor 1»). `scan()` del vale
+   de traspaso guarda la lectura y deja el renglón en la suma de sus vivas (`receiving-transfer-scan.ts`); lo que no
+   suma contesta `codigo_desconocido` (404), `codigo_ambiguo` o `contar_a_mano` (409) sin escribir, y la cantidad a
+   mano llega como `line_qty`. `POST …/scans/:scanId/undo` deshace por id, como el checado. Un `setLine` sobre un
+   renglón que ya se cuenta por lecturas se frena (ley 13). Probado: migración real en una base desechable (25/25,
+   11 negativas, `down()` y `up()`); el servicio contra Postgres real como `app_runtime` (11/11, con la negativa de
+   DT20: el vale de compras suma como hoy y no guarda lecturas); 6 mutantes rojos.
+3. **R3, lo que ve quien recibe** (C3, con PQ.190): «+1 CJA = 22 PAQ» en cada lectura, sin mostrar lo esperado
+   (DT11), y la captura a mano cuando DT19 aplica.
+
+**Cierre:** una recepción 08→07 rastrillada en el equipo de quien recibe, donde lo sumado por renglón cuadra con
+lo que dice el embarque en `c9`.

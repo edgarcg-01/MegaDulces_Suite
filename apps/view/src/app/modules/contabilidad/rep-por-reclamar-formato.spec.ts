@@ -1,21 +1,27 @@
 import type { FiscalFacturaSinRepDto, FiscalProveedorRepDto } from '@megadulces/contracts';
 import {
-  avisoDeProveedor, dineroExacto, fechaCorta, lineaDeFactura, resumenRep, textoCorreo, ultimoRepEnPalabras,
+  avisoDeProveedor, dineroExacto, estadoDelReclamo, fechaCorta, lineaDeFactura, lineaSinPago, motivoValido,
+  proveedoresSinReclamar, puedeMarcarReclamado, resumenRep, textoCorreo, ultimoRepEnPalabras, uuidsParaReclamar,
 } from './rep-por-reclamar-formato';
 
+// R2: el fixture trae los campos nuevos del contrato (`primer_pago`, `limite_rep`, `reclamada_el`, `reclamo`,
+// `sin_reclamar`) y el estado `vencida`, que reemplazó a `pagada`. Ninguna expectativa de R1 cambió.
 function factura(p: Partial<FiscalFacturaSinRepDto> & { uuid: string }): FiscalFacturaSinRepDto {
   return {
     fecha: '2026-07-12', dias: 155, serie_folio: 'A-101', moneda: 'MXN', total: 1160, iva: 160, ieps: null,
-    estado: 'pagada', documentos: '01-X-A-10-500', ...p,
+    estado: 'vencida', documentos: '01-X-A-10-500', primer_pago: '2026-08-01', limite_rep: '2026-09-05', reclamada_el: null, ...p,
   };
 }
 
 function proveedor(p: Partial<FiscalProveedorRepDto> & { emisor_rfc: string }): FiscalProveedorRepDto {
   return {
     emisor_nombre: 'Proveedor de prueba', ultimo_rep: null, facturas: [factura({ uuid: 'U1' })],
-    total: 1160, iva: 160, ieps: 0, sin_desglose: 0, fuera_de_suma: 0, dias_mas_vieja: 155, ...p,
+    total: 1160, iva: 160, ieps: 0, sin_desglose: 0, fuera_de_suma: 0, dias_mas_vieja: 155,
+    reclamo: null, sin_reclamar: 1, ...p,
   };
 }
+
+const RECLAMO = { id: '00000000-0000-0000-0000-000000000001', claimed_on: '2026-12-10', claimed_by: 'alopez', facturas: 2 };
 
 /** `[PGP.259]` Lo que la vista «REP por reclamar» dice arriba y copia al correo. */
 describe('[PGP.259] REP por reclamar en pantalla', () => {
@@ -113,6 +119,62 @@ describe('[PGP.259] REP por reclamar en pantalla', () => {
     it('sin nombre, saluda con el RFC', () => {
       expect(textoCorreo(proveedor({ emisor_rfc: 'SINNOMBRE', emisor_nombre: null })).split('\n')[0])
         .toBe('Buen día, SINNOMBRE (RFC SINNOMBRE):');
+    });
+  });
+
+  describe('R2 · el reclamo', () => {
+    it('sin reclamo no dice nada: la celda pinta «Sin reclamar»', () => {
+      expect(estadoDelReclamo(proveedor({ emisor_rfc: 'A' }))).toEqual({ linea: null, nuevas: null });
+    });
+
+    it('con reclamo: fecha corta y quién; sin facturas nuevas no agrega la segunda línea', () => {
+      expect(estadoDelReclamo(proveedor({ emisor_rfc: 'A', reclamo: RECLAMO, sin_reclamar: 0 })))
+        .toEqual({ linea: 'Reclamado el 10 dic 2026 · alopez', nuevas: null });
+    });
+
+    it('cuenta las facturas nuevas desde el reclamo, en singular y en plural', () => {
+      expect(estadoDelReclamo(proveedor({ emisor_rfc: 'A', reclamo: RECLAMO, sin_reclamar: 1 })).nuevas).toBe('1 factura nueva desde entonces');
+      expect(estadoDelReclamo(proveedor({ emisor_rfc: 'A', reclamo: RECLAMO, sin_reclamar: 3 })).nuevas).toBe('3 facturas nuevas desde entonces');
+    });
+
+    it('si el usuario que reclamó ya no existe, no deja un «·» colgando', () => {
+      expect(estadoDelReclamo(proveedor({ emisor_rfc: 'A', reclamo: { ...RECLAMO, claimed_by: null }, sin_reclamar: 0 })).linea)
+        .toBe('Reclamado el 10 dic 2026');
+    });
+
+    it('«Marcar reclamado» se ofrece salvo con un reclamo vivo de hoy (el servidor no lo duplicaría)', () => {
+      expect(puedeMarcarReclamado({ reclamo: null }, '2026-12-14')).toBe(true);
+      expect(puedeMarcarReclamado({ reclamo: RECLAMO }, '2026-12-14')).toBe(true);
+      expect(puedeMarcarReclamado({ reclamo: { ...RECLAMO, claimed_on: '2026-12-14' } }, '2026-12-14')).toBe(false);
+      // Sin el «hoy» del servidor no se esconde: el servidor sigue sin duplicar.
+      expect(puedeMarcarReclamado({ reclamo: { ...RECLAMO, claimed_on: '2026-12-14' } }, null)).toBe(true);
+    });
+
+    it('se reclaman sólo las facturas vencidas del proveedor, en su orden', () => {
+      const p = proveedor({
+        emisor_rfc: 'A',
+        facturas: [factura({ uuid: 'V1' }), factura({ uuid: 'P1', estado: 'por_vencer' }), factura({ uuid: 'V2' }), factura({ uuid: 'S1', estado: 'sin_ligar' })],
+      });
+      expect(uuidsParaReclamar(p)).toEqual(['V1', 'V2']);
+    });
+
+    it('cuenta los proveedores con alguna factura sin reclamar', () => {
+      expect(proveedoresSinReclamar([{ sin_reclamar: 0 }, { sin_reclamar: 2 }, { sin_reclamar: 1 }])).toBe(2);
+      expect(proveedoresSinReclamar([])).toBe(0);
+    });
+
+    it('la línea de las facturas sin pago: nada en cero, singular y plural con su unidad', () => {
+      expect(lineaSinPago(0)).toBeNull();
+      expect(lineaSinPago(null)).toBeNull();
+      expect(lineaSinPago(1)).toBe('1 factura sin pago en Kepler: todavía no debe REP.');
+      expect(lineaSinPago(1250)).toBe('1,250 facturas sin pago en Kepler: todavía no deben REP.');
+    });
+
+    it('el motivo para deshacer pide 4 caracteres o más, sin contar espacios de las orillas', () => {
+      expect(motivoValido('')).toBe(false);
+      expect(motivoValido('  abc  ')).toBe(false);
+      expect(motivoValido('Error')).toBe(true);
+      expect(motivoValido(null)).toBe(false);
     });
   });
 });

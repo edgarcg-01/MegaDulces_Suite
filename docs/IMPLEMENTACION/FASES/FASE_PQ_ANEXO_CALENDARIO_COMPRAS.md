@@ -12,6 +12,8 @@
 > ⭐ **La invitación de Citas por correo y «agregar a mi calendario» (PQ.3.12, DC61–DC64), y la visita elegida por
 > WhatsApp que también invita (PQ.3.12.1): §10.26.**
 > ⭐ **Los contactos del proveedor en su ficha: ejecutivo, cobranza, Mercadotecnia y gerente (PQ.3.32, DC65–DC68): §10.27.**
+> ⭐ **Varios ejecutivos por proveedor, cada uno con sus sucursales (PQ.3.33, DC69–DC72): §10.28.** Validadas por
+> Edgar el 2026-12-14; R1 en código y con su prueba visual.
 > ⭐ **Cómo se revisa (reglas por alcance: corporativo, zona o sucursal) y las visitas por WhatsApp: §10.**
 > ⭐ **El apartado se llama «Proveedores» (DC32, 2026-11-24): Calendario · Citas · Revisión · Acuerdos · Listas de
 > precios. Cómo quedó en el menú y qué apartado es cada item: §10.14.**
@@ -278,6 +280,8 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | PQ.3.32 | **Los contactos del proveedor en su ficha** (§10.27; DC65–DC67): un directorio por papel (ejecutivo, cobranza, Mercadotecnia, gerente) sobre el contacto que ya existía (`[PGP.193]`), y la sección «Contactos» en la ficha de Revisión, con el correo y los teléfonos de Kepler como referencia | C0→C3 |
 | PQ.3.32.1 | **Visitas y el aviso de pago leen y escriben el directorio** (§10.27; DC58, DC67): el ejecutivo y la cobranza dejan de vivir aparte | C1–C2 |
 | PQ.3.32.2 | **Citas propone a la gente del proveedor desde la ficha** (§10.27; DC68): cada renglón del proveedor puede llevar su papel y lo escrito con papel se recuerda en la ficha | C0→C3 |
+| PQ.3.33 | **Varios ejecutivos en la ficha del proveedor** (§10.28; DC69, DC70): cada ejecutivo con las sucursales que atiende (atajo por plaza, la zona de compra), una sucursal un ejecutivo, y la ficha dice qué sucursales quedan sin ejecutivo | C0→C3 |
+| PQ.3.33.1 | **Citas y Visitas con varios ejecutivos** (§10.28; DC71, DC72): Citas los ofrece con su plaza, Visitas propone por la sucursal de quien recibe, y lo nuevo se agrega «sin plaza» | C1–C3 |
 
 ## 7. Definición de Terminado
 
@@ -336,6 +340,9 @@ las compras de tienda en Wincaja (`WIN_C`) **NO MEDIDAS** todavía para el calen
 | 2026-12-04 | **PQ.3.12 ✅ · PQ.3.12.1 ✅** en prod: #685 fusionado (`d7f024e59`), `/api/health` sirve `2edde801c` (lo contiene) y la migración `20261202160634` está aplicada (batch 1341) con su RLS forzada (sólo lectura). Las tres rutas nuevas contestan 401 sin sesión; una que no existe, 404. Todavía **0 invitaciones**: nadie agendó ni marcó una visita desde que arrancó esa versión, y la misma lectura ve las 11 reuniones de Citas, así que el cero no lo pone la RLS. La primera invitación real se mide cuando ocurra; no se supone. |
 | 2026-12-05 | **DC65–DC68 ✅ · PQ.3.32 ⬜** (§10.27): Francisco pidió los contactos en la ficha del proveedor. Medido antes: Kepler trae correo en 7 de 439 proveedores de compra; la Suite guarda pedazos del contacto en tres lugares (cobranza 14, ejecutivo 1, gente de reuniones 11 sin correo). Se decide un directorio por papel sobre el que ya existía, sin tabla nueva (ADR-056). |
 | 2026-12-05 | **PQ.3.32 🧪 · PQ.3.32.1 🧪 · PQ.3.32.2 🧪** (§10.27): el directorio por papel sobre la cobranza del aviso de pago (migración `20261205092958`), la sección «Contactos» en la ficha de Revisión, Visitas y el aviso de pago en el directorio, y Citas propone al ejecutivo con su correo. API 39/0, Visitas 57/0, aviso 22/0, 15 de 15 mutantes, vista 103/103. Prueba visual 135/0 (3 perfiles + oscuro): encontró 4 defectos de acomodo, corregidos. |
+| 2026-12-13 | **DC69–DC72 propuesta · PQ.3.33 ⬜ · PQ.3.33.1 ⬜** (§10.28): Francisco pidió varios ejecutivos por proveedor (uno atiende con dos: La Piedad y Zamora / Morelia) y propuso DC69–DC72; espera a Edgar. Medido: Kepler no distingue ejecutivos por sucursal (0 de 441 proveedores de compra); la ficha ya tiene 23 contactos, 8 desde que salió. Mediano: sin código hasta el «sí». |
+| 2026-12-14 | **DC69–DC72 ✅ · PQ.3.33 🔨** (§10.28): Edgar validó las cuatro y dio el «sí» a R1 (por Francisco). Zona de compra medida en prod: cuatro plazas cubren las 9 sucursales. R1 en código: la primera migración, agregar y corregir ejecutivos con sus sucursales, y la ficha. DC72 pasa a R2 porque rompía la prueba de Visitas que ya existía. Base efímera: 290/0 con la llave vieja, concurrencia 12/0, vista 91/91 (con Revisión y Citas); auditoría de la sección corregida en lo de R1. Falta la prueba visual. | Francisco + sesión Claude |
+| 2026-12-14 | **PQ.3.33 🧪 · prueba visual 255 ✓ · 0 ✗** (§10.28): escritorio, Fold 7, celular y oscuro, con el servicio real contra la base efímera y las dos llaves. Encontró las casillas de 20 px al dedo y «la atiende …» repetido en cada sucursal de una plaza; arreglados. | Francisco (pidió la prueba) + sesión Claude |
 
 ---
 
@@ -2406,3 +2413,100 @@ de una reunión no llega a nadie del proveedor.
 **Lo que no resuelve:** a la gente de Mega Dulces sin correo no le llega la invitación (DC63: lo escribe cada quien);
 el contacto del proveedor en los acuerdos sigue siendo un nombre suelto (8 acuerdos, 0 con contacto); la ficha no trae
 contactos que nadie ha escrito: hay que capturarlos (Kepler sólo trae correo de 7 proveedores de compra).
+
+### 10.28 Varios ejecutivos por proveedor (PQ.3.33 · DC69–DC72 · 2026-12-13)
+
+**El pedido (Francisco, 2026-12-13):** hay proveedores con más de un ejecutivo, y ya pasó: uno atiende con dos, uno
+para La Piedad y Zamora y otro para Morelia. La ficha de §10.27 guarda uno por papel (DC66): el segundo reemplaza al
+primero.
+
+**Medido en prod, sólo lectura (2026-12-13):**
+- **Kepler no lo sabe.** La ficha del acreedor existe por sucursal (`kdxd.sucursal`), pero ese proveedor tiene el mismo
+  agente (`c12`) en las 9 sucursales, sin correo ni teléfono, y de 441 proveedores de compra **0** cambian de correo o de
+  agente según la sucursal. Quién atiende cada plaza lo sabe Compras: hay que capturarlo.
+- **La ficha ya se usa:** 23 contactos (17 de cobranza, 3 ejecutivos, 2 gerentes, 1 de Mercadotecnia), 8 de ellos
+  capturados desde que salió §10.27. La migración `20261205092958` está en el ledger de prod.
+- En Citas, 1 de 11 proveedores con reuniones ya llevó a dos personas distintas; en Visitas, 1 proveedor y una persona.
+- **La plaza ya existe como dato editable:** la zona de compra de cada almacén (`commercial.warehouses.purchase_zone`,
+  `[RA-PRO.48]`). **Medida en prod el 2026-12-14**, sólo lectura: cuatro plazas que cubren las 9 sucursales —
+  Corporativo (00), La Piedad (01–04), Zamora (05–06) y Morelia (07–08)—, una base de compra por plaza (00, 01, 06, 08),
+  y ninguna sucursal con proveedores en Kepler queda sin plaza. Los 13 almacenes sin zona son camiones de reparto.
+  Un almacén dado de baja sigue con `active = true` y zona Morelia: la ficha lee `deleted_at IS NULL`, no sólo `active`.
+- **El caso del pedido ya está en la ficha:** el proveedor tiene sus cuatro papeles capturados desde el 8-dic, con un
+  ejecutivo. Con el código de hoy, capturar al segundo **reemplaza** al primero (DC66): hasta R1, el segundo no se captura.
+- **El CEDIS es su propia plaza** y el pedido no lo nombra (un ejecutivo para La Piedad y Zamora, otro para Morelia):
+  al capturar, Compras dice quién lo atiende; si nadie, la ficha lo marca «sin ejecutivo» (DC70).
+
+**Decisiones — propuesta de Francisco (2026-12-13); Edgar las validó el 2026-12-14, las cuatro, y dio el «sí» a R1
+(por Francisco, en la tarjeta de decisión). DC72 entra en R2 (ver «R1, en código»):**
+
+| | Propuesta |
+|---|---|
+| **DC69** | Sólo el **ejecutivo de ventas** puede ser más de uno. Cobranza, Mercadotecnia y gerente siguen uno por proveedor (DC66 sigue para ellos): el aviso de pago manda a una sola cobranza. |
+| **DC70** | Cada ejecutivo dice **qué sucursales atiende**, con atajo por plaza (la zona de compra). **Una sucursal, un ejecutivo** por proveedor, para que la Suite sepa a quién proponer. La ficha dice qué sucursales quedan sin ejecutivo. |
+| **DC71** | **Citas:** con un ejecutivo lo propone como hoy (DC68); con varios no adivina, porque la reunión no dice sucursal: los ofrece a un clic, cada uno con su plaza. **Visitas** propone al de la sucursal de quien recibe la visita; si no se sabe, los ofrece. «Eligió este» busca el correo entre todos los ejecutivos de la ficha. |
+| **DC72** | Lo que Citas o Visitas recuerdan con papel de ejecutivo: si el nombre coincide con uno de la ficha, completa su correo y su WhatsApp; si es otra persona, **se agrega «sin plaza»** y la ficha lo marca para asignarle sucursales. Ya no reemplaza: con varios no se sabe a cuál. |
+
+**La ficha (método §A.4):**
+- **Acto:** que la ficha del proveedor guarde a cada ejecutivo con las sucursales que atiende.
+- **Quién:** Compras y gerencia de Compras, que agendan Citas y Visitas, en su computadora. Finanzas no cambia (DC69).
+- **Cuándo:** al capturar o corregir la ficha y al agendar; no es un evento con gente a la vez.
+- **Tamaño: mediano.** Cambia la regla «uno por papel» que Citas y Visitas ya leen, y escribe. No es módulo nuevo ni
+  escribe en Kepler. No se escribe código sin el «sí» de Edgar.
+- **Heredado:** la llave (proveedor, papel) con la que el aviso de pago escribe la cobranza; Citas propone «al»
+  ejecutivo; Visitas precarga y recuerda «al» ejecutivo; «Eligió este» busca «su» correo; `fusionarContacto` reemplaza
+  a otra persona.
+- **Técnicas, que se anuncian:** dos migraciones. La primera agrega lo nuevo sin quitar la llave vieja; la segunda la
+  quita cuando el código nuevo ya corre en prod. Desde el 2026-12-08 una migración empujada se aplica sola, ya no se
+  elige el momento, y en §10.27 la llave nueva rompía «Avisar» en esa ventana. La cobertura se guarda por sucursal; la
+  plaza es el atajo para capturarla y sale de la zona de compra, no del código.
+- **No lo resuelve:** Kepler no dice quién atiende cada plaza; la reunión de Citas sigue sin sucursal.
+- **Rebanadas:** **R1 (PQ.3.33)**, la ficha acepta varios ejecutivos con sus sucursales; la usa primero alguien de
+  Compras con el proveedor de los dos ejecutivos. **R2 (PQ.3.33.1)**, Citas y Visitas los usan (DC71, DC72), después
+  de que R1 se use.
+- **Pruebas:** la regla «una sucursal, un ejecutivo» con un caso que la cumple y otro que la rompe; la API contra base
+  real con el rol de la app (dos ejecutivos, traslape rechazado, el aviso de pago intacto, la primera migración con el
+  código viejo corriendo); la simulación del proceso (dos personas corrigen la misma ficha, un ejecutivo sin plaza,
+  Citas con 0, 1 y 2 ejecutivos, una sucursal que nadie cubre); la prueba visual en los tres perfiles; y el ensayo, en
+  el que alguien de Compras captura a los dos ejecutivos.
+
+**R1, en código (2026-12-14):**
+- **C0.** Migración `20261214125210`: la llave parcial (uno por papel salvo el ejecutivo) **junto a** la vieja, que no
+  se quita; `finance.supplier_contact_branches` con su llave compuesta al contacto, RLS forzada y sin `DELETE` para la
+  app. Quitar una sucursal la suelta con quién y cuándo: nada se borra. La segunda migración (quitar la llave vieja)
+  queda fuera del repo hasta que el código de R1 corra en prod.
+- **C1–C2.** Agregar y corregir un ejecutivo por su id con sus sucursales (`POST …/ejecutivos`,
+  `PUT …/ejecutivos/:id`, la llave de agendar). Una sucursal, un ejecutivo: el 409 nombra a quién la tiene. El doble
+  envío no duplica; quitarlo suelta sus sucursales; agregar otro reusa la fila del quitado. Mientras la llave vieja
+  siga, agregar un segundo da 409 con qué hacer. El aviso de pago escribe la cobranza con el predicado de la llave
+  parcial: el mismo SQL corre antes y después de la segunda migración.
+- **DC72 pasa a R2.** Con DC72 (otra persona entra «sin plaza»), la prueba de Visitas que ya existía (DC58: el ejecutivo
+  se corrige en su lugar) falla. R1 deja la regla de antes mientras haya uno —la misma persona completa; con uno, otra
+  persona lo reemplaza— y con varios no adivina: no cambia nada.
+- **C3.** La ficha dice a quién atiende cada ejecutivo en palabras («Atiende La Piedad y Zamora»; una plaza de una sola
+  sucursal, por su sucursal: «CEDIS») y qué sucursales quedan sin ejecutivo. El diálogo marca por plaza o por sucursal;
+  la que atiende otro ejecutivo sale apagada y con su nombre (si atiende la plaza entera, se dice una vez, en la plaza);
+  sin ninguna marcada, una línea dice qué significa (el único
+  atiende todas). **Las casillas y «Agregar otro ejecutivo» aparecen cuando la base admite varios**; antes, la ficha se
+  ve y se corrige como en §10.27 (lo encontró la auditoría: unas casillas vacías decían «ninguna» donde la ficha dice
+  «todas», sin poder capturar al otro). Uno solo y sin sucursales se ve como antes.
+- **Auditoría de la sección entera** (agente nuevo, leyendo el código): se corrigieron lo de PQ.3.33 —las casillas
+  antes de tiempo, «Sin plaza asignada» → «Sin sucursales asignadas», botones neutros, el lector de pantalla distingue a
+  qué ejecutivo corrige cada botón, el alta se titula «Nuevo ejecutivo»—. Quedan, de §10.27 y ya en prod: quitar
+  vaciando los tres campos sin confirmar ni deshacer, Esc pierde lo escrito sin preguntar, «papeles» en la línea de
+  arriba, la línea de Kepler que explica, «Guardar» sin objeto. Son un item aparte, no de R1.
+- **Probado** en una base efímera propia (Postgres 18 con todas las migraciones), nunca en prod. Con la llave vieja,
+  siete baterías de base: **290 ✓ · 0 ✗**. Sin ella (como queda tras la segunda migración), verdes salvo un renglón de
+  la prueba de Visitas que afirma que la base rechaza dos ejecutivos: es justo lo que DC69 cambia, y se cambia en el PR
+  de la segunda migración, con permiso. Concurrencia, dos transacciones a la vez en los dos estados de la llave:
+  **12 ✓ · 0 ✗** (la segunda espera y ve lo que dejó la primera). Unitarias: dominio 94, contrato 17, vista 93 (con Revisión y Citas).
+- **Prueba visual (2026-12-14): 255 ✓ · 0 ✗**, sin servidor de API: la vista (build de una copia limpia del commit)
+  servida desde disco, y los contactos contestados por el servicio real contra la base efímera, con el rol de la app.
+  Escritorio, Fold 7, celular y oscuro; en cada uno, con la llave vieja (la ficha se ve y se guarda como antes, por el
+  camino de siempre) y sin ella (dos ejecutivos con «Atiende …» y «Sin ejecutivo: CEDIS»; agregar a otro con CEDIS;
+  quitarle a uno una sucursal deja su plaza a medias; dos personas a la vez: el 409 dice quién la tiene y lo capturado
+  se conserva; un ejecutivo solo atiende todas). Midió desborde, 44 px al dedo, que el diálogo quepa con «Guardar» a la
+  vista y el contraste (con sus controles), y que ninguna sucursal salga por su número. Encontró dos cosas, arregladas:
+  la casilla recibía el toque en 20 px (ahora su renglón entero) y «la atiende Ana López» se repetía en las seis
+  sucursales de sus dos plazas. La corrida negativa (defectos inyectados) dio 11 ✗, en lo inyectado.
+- **Falta:** el CI (el PR), el ensayo con Compras y la segunda migración.

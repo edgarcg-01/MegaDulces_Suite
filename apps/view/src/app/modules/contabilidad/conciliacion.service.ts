@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import type { FiscalRepPorReclamarDto } from '@megadulces/contracts';
+import type {
+  FiscalDeshacerReclamoRepDto, FiscalReclamarRepDto, FiscalReclamoHechoDto, FiscalRepPorReclamarDto,
+} from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /** FISCAL.5 — cliente de conciliación PUE/PPD↔REP + CFDI↔póliza. /fiscal/conciliacion. */
@@ -45,6 +47,14 @@ export class ConciliacionService {
   /** `[PGP.259]` PPD recibidas ya pagadas sin su REP, por proveedor. `desde` AAAA-MM-DD; sin él, el 1-ene del año. 503 = falta una fuente. */
   repPorReclamar(desde?: string): Observable<FiscalRepPorReclamarDto> {
     return this.http.get<FiscalRepPorReclamarDto>(`${this.base}/rep-por-reclamar${desde ? `?desde=${encodeURIComponent(desde)}` : ''}`);
+  }
+  /** Marca a un proveedor como reclamado con sus facturas. El mismo día no duplica: `ya_existia = true`. Llave `FISCAL_REP_RECLAMAR`. */
+  reclamar(dto: FiscalReclamarRepDto): Observable<FiscalReclamoHechoDto> {
+    return this.http.post<FiscalReclamoHechoDto>(`${this.base}/rep-por-reclamar/reclamar`, dto);
+  }
+  /** Deshace un reclamo vivo; el motivo es obligatorio. Llave `FISCAL_REP_RECLAMAR`. */
+  deshacer(dto: FiscalDeshacerReclamoRepDto): Observable<{ id: string; revertido: true }> {
+    return this.http.post<{ id: string; revertido: true }>(`${this.base}/rep-por-reclamar/deshacer`, dto);
   }
   saldoInsoluto(f: ConcFilters = {}): Observable<PpdRow[]> { return this.http.get<PpdRow[]>(`${this.base}/saldo-insoluto${this.qs(f, 'emisor_rfc')}`); }
 

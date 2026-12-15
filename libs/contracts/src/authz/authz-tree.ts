@@ -559,7 +559,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // el mismo defecto de gates mal partidos de `[IC.13]`.
           { id: 'contpaqi-puente', label: 'Puente ContPAQi (egresos → póliza)', route: '/contabilidad/contpaqi-puente', view: [Permission.FISCAL_CONTPAQI_BRIDGE_VER], manage: [Permission.FISCAL_CONTPAQI_BRIDGE_GESTIONAR, Permission.FISCAL_CONTPAQI_BRIDGE_CATEGORIZAR] },
           { id: 'facturar', label: 'Facturación (emisión CFDI)', route: '/contabilidad/facturar', view: [Permission.FISCAL_FACTURAR_VER], manage: [Permission.FISCAL_FACTURAR_GESTIONAR] },
-          { id: 'conciliacion', label: 'Conciliación fiscal', route: '/contabilidad/conciliacion', view: [Permission.FISCAL_CONCILIACION_VER], manage: [] },
+          { id: 'conciliacion', label: 'Conciliación fiscal', route: '/contabilidad/conciliacion', view: [Permission.FISCAL_CONCILIACION_VER], manage: [Permission.FISCAL_REP_RECLAMAR] },
           { id: 'diot', label: 'DIOT / IVA', route: '/contabilidad/diot', view: [Permission.FISCAL_DIOT_VER], manage: [] },
           { id: 'descarga', label: 'Descarga masiva CFDI', route: '/contabilidad/descarga', view: [Permission.FISCAL_DESCARGA_VER], manage: [Permission.FISCAL_DESCARGA_GESTIONAR] },
           { id: 'materialidad', label: 'Expediente de materialidad', route: '/contabilidad/materialidad', view: [Permission.FISCAL_MATERIALIDAD_VER], manage: [Permission.FISCAL_MATERIALIDAD_GESTIONAR] },

@@ -12,6 +12,8 @@
  *  4. El cierre «sólo lo confirmado»: P1 y P6 cierran como P, sin ajuste y con su motivo; lo que cuadró, B y ajusta.
  *  5. `[ICR.RD3a]` Lo de Prevención entra a la bandeja del seguimiento aunque Dirección pida sólo clase A desde $500:
  *     P6 (nadie lo encontró) a buscar, P1 a recontar sin quien lo anotó; lo que cuadró no entra.
+ *  6. `[ICR.RD3b]` El estado del supervisor: quién cortó, Prevención por motivo y la calidad, sin cantidades.
+ *  7. `[ICR.RD3b]` Un folio se abre con el reconteo de diferencias sólo si se pide (`recount_flow`), y sólo en un 13+13.
  *
  * Los valores esperados salen del piso (Kepler y lo anotado), no del cierre.
  * ⛔ Sólo corre con `TP_IT_DB` apuntando a una base LOCAL que no sea prod.
@@ -277,5 +279,32 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
     expect(lista.find((t: any) => t.product_id === P.P6)).toMatchObject({ list: 'seguimiento_buscar', status: 'pendiente', excluded_user_ids: [] });
     expect(lista.find((t: any) => t.product_id === P.P1)).toMatchObject({ list: 'seguimiento_recontar', status: 'pendiente', excluded_user_ids: quienAnotoP1 });
     expect(lista).toHaveLength(2);
+  });
+
+  it('6 · [ICR.RD3b] el estado del supervisor dice quién cortó, qué pasó a Prevención por motivo y la calidad, sin cantidades', async () => {
+    const e: any = await rec('s1').estado(folio);
+    expect(e.diferencias).toEqual({
+      corte: { en: expect.any(String), user_id: U.s1, nombre: 'RD S1' },
+      puede_cortar: false,
+      no_corta: null,
+      prevencion: { total: 2, por_motivo: { reconteo_no_cuadra: 0, no_se_encontro: 1, sobrante: 0, corte: 1 } },
+      calidad: [], // el único reconteo se canceló con la hora de corte: nadie fue revisado
+    });
+  });
+
+  it('7 · [ICR.RD3b] se abre con el reconteo de diferencias sólo si se pide, y sólo en un 13+13', async () => {
+    const abrir = (extra: Record<string, unknown>) =>
+      svc('cap').openCount({ warehouse_id: wh, type: 'full', freeze_movements: true, recount_threshold_pct: 5, captain_user_id: U.cap, ...extra } as never);
+    const codigo = (p: Promise<unknown>) => p.then(() => 'ACEPTÓ', (x) => (x as { status?: number }).status ?? (x as Error).message);
+    expect(await codigo(abrir({ recount_flow: 'differences' }))).toBe(400); // sin method: no es 13+13
+    expect(await codigo(abrir({ method: 'trece_mas_trece', recount_flow: 'otro' }))).toBe(400);
+    const r: any = await abrir({ method: 'trece_mas_trece', recount_flow: 'differences' });
+    const f = await trx('commercial.inventory_counts').where({ id: r.id }).first('method_params');
+    const mp = typeof f.method_params === 'string' ? JSON.parse(f.method_params) : f.method_params;
+    expect([mp.version, mp.parametros.flujo_diferencias]).toEqual([3, 1]);
+    const delCapitan: any = await rec('cap').estado(r.id);
+    expect(delCapitan.diferencias).toMatchObject({ corte: null, puede_cortar: false, no_corta: 'Todavía hay anaqueles sin cerrar: primero se termina de contar.' });
+    const deOtro: any = await rec('c1').estado(r.id);
+    expect(deOtro.diferencias.no_corta).toBe('La hora de corte la da un supervisor de este inventario o el capitán.');
   });
 });

@@ -184,6 +184,15 @@ export interface EstadoActa {
  */
 export type MotivoPrevencion = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte';
 
+/** `[ICR.RD3b]` Por qué no se puede dar la hora de corte (los códigos de `cortarReconteo`). */
+export type NoCorta = 'NO_ES_FLUJO_DE_DIFERENCIAS' | 'NO_PUEDE_CORTAR' | 'ANAQUELES_ABIERTOS' | 'YA_SE_CORTO';
+const POR_QUE_NO_CORTA: Record<NoCorta, string> = {
+  NO_ES_FLUJO_DE_DIFERENCIAS: 'la hora de corte es del conteo y reconteo de diferencias',
+  NO_PUEDE_CORTAR: 'no es supervisor ni capitán del folio',
+  ANAQUELES_ABIERTOS: 'la hora de corte es después de contar todo',
+  YA_SE_CORTO: 'el reconteo ya se cortó',
+};
+
 /** `[ICR.RD1]` Un producto que pasa a Prevención: queda con lo de Kepler (no se mueve, D35) y lleva sus tres números. */
 export interface ProductoEnPrevencion {
   sku: Sku;
@@ -1015,12 +1024,29 @@ export class Folio1313 {
    * hicieron se cancelan con su motivo y sus productos pasan a Prevención; desde ahí no nace ningún reconteo más.
    */
   cortarReconteo(por: Persona, en: number): void {
-    this.exigir(this.flujo, 'NO_ES_FLUJO_DE_DIFERENCIAS', `${this.cfg.folio}: la hora de corte es del conteo y reconteo de diferencias`);
-    this.exigir(this.cfg.supervisores.includes(por) || (!!this.cfg.capitan && this.cfg.capitan === por), 'NO_PUEDE_CORTAR', `${por} no es supervisor ni capitán del folio`);
-    this.exigir(this.todoCerrado(), 'ANAQUELES_ABIERTOS', 'la hora de corte es después de contar todo');
-    this.exigir(!this.cortado, 'YA_SE_CORTO', 'el reconteo ya se cortó');
+    const no = this.porQueNoCorta(por);
+    if (no) throw new Rechazo(no, `${this.cfg.folio}: ${POR_QUE_NO_CORTA[no]}`);
     this.registrar({ e: 'cortar_reconteo', por, en });
     this.aplicarCorte();
+  }
+
+  /**
+   * `[ICR.RD3b]` Si `por` puede dar la hora de corte; si no, el código con que `cortarReconteo` la rechaza. Una sola
+   * regla para la acción y para la pantalla que ofrece el botón.
+   */
+  porQueNoCorta(por: Persona): NoCorta | null {
+    if (!this.flujo) return 'NO_ES_FLUJO_DE_DIFERENCIAS';
+    if (!(this.cfg.supervisores.includes(por) || (!!this.cfg.capitan && this.cfg.capitan === por))) return 'NO_PUEDE_CORTAR';
+    // Sin anaqueles en el croquis (la cola aún no se siembra) no hay «todo contado»: cortar ahí mandaría a Prevención
+    // lo que nadie ha contado.
+    if (!this.anaqueles.size || !this.todoCerrado()) return 'ANAQUELES_ABIERTOS';
+    if (this.cortado) return 'YA_SE_CORTO';
+    return null;
+  }
+
+  /** `[ICR.RD3b]` El folio sigue el conteo y reconteo de diferencias (`flujo_diferencias` = 1). */
+  esDeDiferencias(): boolean {
+    return this.flujo;
   }
 
   /** `[ICR.RD1]` El corte que la base ya registró (repetición). */

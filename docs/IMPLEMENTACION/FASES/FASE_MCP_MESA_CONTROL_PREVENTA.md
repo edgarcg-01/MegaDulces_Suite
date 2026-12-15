@@ -699,7 +699,73 @@ pasa a venta en un toque con precios de hoy, y su catálogo dice la existencia.
   casi no se verá).
 - Telemarketing sigue pasando a pedido por COT.7 (Kepler), con la escritura apagada: decisión de Edgar, no se tocó.
 
-### 6.12 Ficha para Edgar — en Revisión, elegir la unidad del producto (MCP.49, MCP.50) (⬜ espera tu «sí», 2026-12-14)
+### 6.12 MCP.41 — la vendedora cancela el pedido en el que «no hubo nada» (⬜ ficha, 2026-12-14; espera el «sí» de Edgar)
+
+**Pedido de Francisco (2026-12-14, con la captura de «Pedidos» de un vendedor):** *«para cancelar pedidos por no tener
+existencia, desde la interfaz del vendedor»*. Al medirlo salió que el caso ya estaba decidido y que dos piezas chocan.
+
+**Lo medido (prod, sólo lectura, 2026-12-14):**
+
+| Hecho | Cifra |
+|---|---|
+| Avisos «no hubo nada» del surtidor desde MCP.27 (primero el 25-nov) | 32 |
+| De ellos, cancelados | **0**: los 32 siguen `confirmed` |
+| Con el día de entrega ya pasado | 29 de 32 |
+| Con más de 7 días desde el aviso | 19 de 32 |
+| Vendedores / almacenes | 7 / 5 |
+| En una guía de carga | 0 |
+| Surtidos de 30 días que terminaron con faltante parcial (fuera de esta ficha) | 849 de 2,906 (29 %); 0 cancelados después |
+
+**Por qué se atoran (leído en el código):**
+1. MCP.27 (decisión de Edgar, 20-nov: «botón de aviso»; el pedido no se cierra en cero, **lo cancela la vendedora**):
+   el surtidor marca «no hubo nada», `presale_picks.empty_reported_at` se llena y la vendedora recibe «cancélalo para
+   que no se quede abierto».
+2. MCP.18 D1 + MCP.21 (decisión de David, 11-nov): la vendedora no cancela **su** pedido desde la app en cuanto el
+   surtido empezó (`POLITICA_CORREGIR = 'hasta_que_empiece_el_surtido'`, `bloqueoParaCorregir(…, 'cancelar')`), y la
+   tarjeta sólo ofrece «Cancelar» si `!p.started` (`cambiable()`). El aviso vacío siempre llega con el surtido empezado,
+   así que la app nunca deja hacer lo que el aviso pide.
+3. `PresaleSellerOrder` no trae `empty_reported`: la tarjeta dice «Surtiendo» de un pedido en el que no hubo nada
+   (ley 12: el rótulo dice algo distinto de lo que pasó). Caso de la captura: PD-2026-03781.
+4. Comercial (`/comercial/orders`, `COMMERCIAL_ORDERS_CANCELAR`) no tiene ese freno (sólo aplica a «es suyo»), pero
+   nadie canceló ninguno de los 32.
+
+**Ficha (borrador; propuesta de Francisco, 2026-12-14):**
+
+| | |
+|---|---|
+| Acto | La vendedora cancela su pedido cuando el surtidor avisó que no hubo nada |
+| Quién | Vendedora (app de vendedores); el surtidor ya avisa (MCP.27) |
+| Cuándo | Al recibir el aviso, o al ver la tarjeta |
+| Tamaño | **Mediano** (§A.5): dos papeles, escribe (cancela y libera lo apartado) y cambia una regla que otra pieza lee (D1). Sin Kepler: el cobro en Kepler (MCP.40) ocurre en caja, después de la revisión, y estos pedidos nunca llegan ahí |
+| Datos | `presale_picks.empty_reported_at/by/by_name` (ya existen, MCP.27); sin migración |
+| Heredado | `cancel()` de `commercial-orders.service.ts`, `bloqueoParaCorregir` (`justificantes.engine.ts`), `vendor/presale-status`, tarjeta de `vendor-mis-pedidos`, hoja de motivo `vendor-motivo-sheet`, `MOTIVOS_CANCELAR` (`sin_existencia` = «No hay lo que pidió») |
+
+**D24 (propuesta de Francisco, 2026-12-14; espera a Edgar).** ¿Cuándo puede la vendedora cancelar con el surtido
+empezado? **Sólo si el surtidor avisó «no hubo nada», el surtido no se cerró y el pedido no tiene documento en Kepler.**
+Todo lo demás de D1 queda igual. *Por qué:* cumple la decisión de MCP.27 («lo cancela la vendedora») sin abrir lo que
+D1 cerró (renglones cambiando bajo la mano del surtidor), porque en este caso no hay nada que surtir. El motivo sigue
+obligatorio (D4) y llega ya marcado en «No hay lo que pidió».
+
+**Una rebanada, C1 → C4:**
+- **C1:** la excepción de D24 en `bloqueoParaCorregir` (o junto a ella), con sus negativas: surtido empezado sin aviso
+  → sigue bloqueado; aviso con el surtido cerrado → bloqueado; con documento en Kepler → bloqueado; de otra persona →
+  sin cambio.
+- **C2:** `PresaleSellerOrder.empty_reported` (aditivo: una app vieja lo ignora); el `cancel` sin cambio de ruta ni de
+  permiso.
+- **C3:** la tarjeta dice «No hubo nada · cancélalo» en lugar de «Surtiendo», con «Cancelar» y el motivo ya marcado.
+  Ficha de pantalla en el commit (skill `diseno`).
+- **C4:** las vendedoras cancelan los atorados desde su app (no se tocan por fuera: regla 11). Métrica: avisos sin
+  cancelar, 32 → 0.
+
+**Pruebas:** las unitarias de la regla con sus negativas y una mutante (quitar la condición del aviso pone en rojo);
+contra Postgres real con el rol de la app y el cuerpo que manda la pantalla (cancelar el pedido avisado libera lo
+apartado y escribe la historia con el motivo; el no avisado da 409 y no escribe); la tarjeta en el teléfono de una
+vendedora.
+
+**Fuera de esta ficha:** cancelar un pedido surtido a medias (849 en 30 días). La mercancía ya salió del anaquel y
+habría que regresarla (GP.16): es otra decisión.
+
+### 6.13 Ficha para Edgar — en Revisión, elegir la unidad del producto (MCP.49, MCP.50) (⬜ espera tu «sí», 2026-12-14)
 
 > **Espera tu «sí».** Es **mediana**: escribe cantidades que se cobran (método §A.5, pregunta 2) y la R2 cambia una regla
 > del servidor que hoy rechaza el caso. Sin código todavía.
