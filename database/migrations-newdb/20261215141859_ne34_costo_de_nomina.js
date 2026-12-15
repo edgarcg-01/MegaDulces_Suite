@@ -59,7 +59,7 @@ const VISTA = 'contpaqi_ods.v_nomipaq_movimiento_periodo';
 const T = '00000000-0000-0000-0000-00000000d01c';
 
 /**
- * La propuesta de los 41 departamentos que aparecen en los recibos de 2026 (repo vigente),
+ * La propuesta de los 40 departamentos que aparecen en los recibos de 2026 (repo vigente),
  * leída del nombre y respaldada por el registro patronal. [nombre, sucursal, área, nota].
  * ⛔ Es una PROPUESTA: nace `propuesto` y RH la confirma o la corrige (D3).
  */
