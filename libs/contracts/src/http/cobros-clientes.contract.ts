@@ -94,6 +94,41 @@ export interface CobrosClientesDto {
   };
   /** Cuándo se recalculó la cartera de la que salen los saldos (`computed_at` más reciente). */
   cartera_al: string | null;
+  /** `[CAU.1.6]` Los cobros de la Suite que Kepler no timbró, de cualquier fecha (no dependen del rango). */
+  sin_timbre: CobroSinTimbreDto[];
+}
+
+/**
+ * `[CAU.1.6]` Un cobro que la Suite registró en Kepler y que, pasadas las horas de `CobrosSinTimbreDto.desde_horas`,
+ * sigue sin timbre: no tiene su nodo de pago (`kdfe33pagm1`) en el ODS y Kepler no lo canceló. Kepler no vuelve a timbrar
+ * un cobro ya escrito: se cancela en Kepler y se registra a mano.
+ */
+export interface CobroSinTimbreDto {
+  /** La llave del renglón del banco (la de la bandeja). */
+  renglon_banco: string;
+  /** Fecha del depósito, `YYYY-MM-DD`. */
+  fecha_banco: string;
+  sucursal: string;
+  /** El folio del cobro `U-A-7` en Kepler, 7 dígitos. */
+  folio: string;
+  cliente: string;
+  cliente_nombre: string | null;
+  /** La factura que pagaba, `UD0801-0001234`. */
+  factura: string;
+  /** Con impuestos: lo que entró al banco. */
+  importe: number;
+  forma_pago: string;
+  /** Cuándo la Suite lo dio de alta (ISO). */
+  registrado_en: string;
+  /** Horas desde el alta, enteras. */
+  horas: number;
+}
+
+/** `[CAU.1.6]` Lo que contesta `GET finance/bank/cobros-clientes/sin-timbre` (la campana). */
+export interface CobrosSinTimbreDto {
+  cobros: CobroSinTimbreDto[];
+  /** A partir de cuántas horas sin timbre se avisa. */
+  desde_horas: number;
 }
 
 /**

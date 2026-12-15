@@ -69,6 +69,9 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // Cobros de clientes. Medido en prod el 2026-12-14 por las tres vías: 13 personas tienen la llave (credito_cobranza y
   // superadmin) y las 13 tienen FINANCE_BANK_VER, así que NINGUNA rebota.
   { perm: Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER (las 13 personas con la llave la tienen)' },
+  // `[CAU.1.6]` Atender los cobros sin timbre: la campana lleva a Bancos › Cobros de clientes. Se reparte a
+  // credito_cobranza, tesoreria y superadmin, los tres con FINANCE_BANK_VER: nadie rebota (se mide al aplicar la migración).
+  { perm: Permission.FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE, url: '/finanzas/bancos', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_BANK_VER' },
   // `[PGP.259]` Marcar «REP reclamado» es una ACCIÓN sobre la lista de Conciliación. Medido en prod el 2026-12-14: la llave
   // se reparte sólo al puesto contabilidad, que ya tiene FISCAL_CONCILIACION_VER, así que NADIE rebota.
   { perm: Permission.FISCAL_REP_RECLAMAR, url: '/contabilidad/conciliacion', motivo: 'llave de acción, no de entrada: la ruta exige FISCAL_CONCILIACION_VER (el puesto contabilidad la tiene)' },

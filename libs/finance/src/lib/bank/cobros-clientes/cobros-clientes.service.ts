@@ -1,13 +1,15 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import type { CobrosClientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
 import { armarCobrosClientes, conRegistro, propuestaDelDeposito } from './cobros-clientes.armado';
 import { leerHechosCobrosClientes } from './cobros-clientes.query';
 import {
-  bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerRenglonParaAlta, nombreDeSucursalKepler, registrosDelRango,
+  bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerAltasEscritas, leerRenglonParaAlta, nombreDeSucursalKepler,
+  registrosDelRango,
 } from './registrar-cobro.bitacora';
+import { cobrosSinTimbre, HORAS_PARA_AVISAR } from './sin-timbre';
 import { CobroClienteKeplerAdapter } from './registrar-cobro.kepler';
 import { registrarCobroCliente } from './registrar-cobro.motor';
 
@@ -47,13 +49,21 @@ export class CobrosClientesService {
     const dias = (Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000;
     if (dias > DIAS_MAXIMOS) throw new BadRequestException(`el rango es de ${DIAS_MAXIMOS} días como máximo`);
     const tenantId = this.tenantCtx.requireTenantId();
-    const { hechos, registros, formas } = await this.tk.run(tenantId, async (trx) => ({
+    const { hechos, registros, formas, escritas } = await this.tk.run(tenantId, async (trx) => ({
       hechos: await leerHechosCobrosClientes(trx, tenantId, desde, hasta),
       registros: await registrosDelRango(trx, desde, hasta),
       formas: await formasEnElCatalogo(trx),
+      escritas: await leerAltasEscritas(trx),
     }));
     const b = armarCobrosClientes(hechos, desde, hasta);
-    return conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas));
+    return { ...conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas)), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+  }
+
+  /** `[CAU.1.6]` Los cobros de la Suite que Kepler no timbró, a las 48 h: lo que cuenta la campana. */
+  async sinTimbre(): Promise<CobrosSinTimbreDto> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const escritas = await this.tk.run(tenantId, (trx) => leerAltasEscritas(trx));
+    return { cobros: cobrosSinTimbre(escritas, new Date()), desde_horas: HORAS_PARA_AVISAR };
   }
 
   /** `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`). */

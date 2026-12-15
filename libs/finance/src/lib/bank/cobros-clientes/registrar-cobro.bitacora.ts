@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import type { RegistroDeLaSuiteDto } from '@megadulces/contracts';
 
 import type { BitacoraAltas, CamposAlta, FilaAlta, NuevaAlta } from './registrar-cobro.motor';
+import type { AltaEscrita } from './sin-timbre';
 
 /**
  * `[CAU.1.3]` La bitácora del alta (`finance.bank_customer_payment_kepler_writes`, migración
@@ -137,4 +138,29 @@ export async function registrosDelRango(db: Db, desde: string, hasta: string): P
   );
   return new Map((r.rows as { line_key: string; status: RegistroDeLaSuiteDto['estado']; kepler_folio: string | null; note: string | null }[])
     .map((x) => [x.line_key, { estado: x.status, folio: x.kepler_folio, nota: x.note }]));
+}
+
+/**
+ * `[CAU.1.6]` Las altas `escrito` de la bitácora (de cualquier fecha) con lo que el ODS dice de su cobro: si tiene su
+ * nodo de pago (`kdfe33pagm1`, o sea timbrado) y si Kepler lo canceló (`kdm1.c43 = 'C'`). La decisión de avisar es de
+ * `cobrosSinTimbre`. Sin la tabla (falta la migración) devuelve vacío.
+ */
+export async function leerAltasEscritas(db: Db): Promise<AltaEscrita[]> {
+  if (!(await db.raw('SELECT to_regclass(?) AS r', [TABLA_ALTAS])).rows[0]?.r) return [];
+  const r = await db.raw(
+    `SELECT l.line_key AS renglon_banco, to_char(w.deposit_date, 'YYYY-MM-DD') AS fecha_banco, w.kepler_branch AS sucursal,
+            w.kepler_folio AS folio, w.customer_code AS cliente, w.invoice_docto AS factura, w.amount::float8 AS importe,
+            w.payment_form AS forma_pago, coalesce(w.written_at, w.updated_at) AS registrado_en,
+            (SELECT nullif(btrim(regexp_replace(coalesce(k.c3, ''), '[\\r\\n\\t]+', ' ', 'g')), '')
+               FROM kepler_ods.kdud k WHERE k.sucursal = w.kepler_branch AND btrim(k.c2) = w.customer_code
+              ORDER BY (nullif(btrim(k.c3), '') IS NULL) LIMIT 1) AS cliente_nombre,
+            EXISTS (SELECT 1 FROM kepler_ods.kdfe33pagm1 p
+                     WHERE p.sucursal = w.kepler_branch AND p.c2 = w.kepler_branch || 'UA0701' AND btrim(p.c3) = w.kepler_folio) AS timbrado,
+            EXISTS (SELECT 1 FROM kepler_ods.kdm1 h
+                     WHERE h.sucursal = w.kepler_branch AND btrim(h.c1) = w.kepler_branch AND h.c2 = 'U' AND h.c3 = 'A'
+                       AND h.c4::text = '7' AND btrim(h.c6::text) = w.kepler_folio AND btrim(h.c43) = 'C') AS cancelado
+       FROM ${TABLA_ALTAS} w JOIN finance.bank_statement_lines l ON l.id = w.statement_line_id
+      WHERE w.status = 'escrito' AND w.kepler_folio IS NOT NULL`,
+  );
+  return r.rows as AltaEscrita[];
 }

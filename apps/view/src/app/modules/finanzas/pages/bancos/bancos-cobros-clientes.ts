@@ -1,5 +1,5 @@
 import {
-  warehouseName, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type RegistroCobroClienteDto,
+  warehouseName, type CobroClienteDto, type CobroSinTimbreDto, type CobrosClientesDto, type MotivoCobroAManoDto, type RegistroCobroClienteDto,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 
@@ -212,3 +212,17 @@ export function conResultado(d: CobrosClientesDto, renglon: string, r: RegistroC
 export function importeConImpuestos(n: number): string {
   return `${dinero(n)} con impuestos`;
 }
+
+/**
+ * `[CAU.1.6]` Un cobro que la Suite registró y que Kepler no timbró, en una línea: cuándo se registró y hace cuánto.
+ * Las horas las cuenta el servidor (`horas`); aquí sólo se dicen en días cuando pasan de un día.
+ */
+export function sinTimbreEnPalabras(x: CobroSinTimbreDto): string {
+  const dias = Math.floor(x.horas / 24);
+  const hace = dias >= 2 ? `hace ${dias} días` : `hace ${x.horas} horas`;
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date(x.registrado_en));
+  return `Registrado el ${diaCorto(dia)}, ${hace}, y Kepler no lo timbró`;
+}
+
+/** Lo que se hace con un cobro sin timbre. Kepler no vuelve a timbrar uno ya escrito. */
+export const SIN_TIMBRE_QUE_HACER = 'Kepler no lo vuelve a timbrar: cancélalo en Kepler y regístralo a mano.';

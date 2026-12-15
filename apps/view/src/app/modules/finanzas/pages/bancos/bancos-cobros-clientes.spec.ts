@@ -24,7 +24,7 @@ const bandeja = (renglones: CobroClienteDto[], o: Partial<CobrosClientesDto> = {
     listas: renglones.filter((x) => x.estado === 'lista').length, a_mano: { sin_referencia: 110 },
     testigo: { coincide: renglones.filter((x) => x.testigo === 'coincide').length, otra_factura: 0, otro_cliente: 0, sin_cobro: 0 },
   },
-  cartera_al: '2026-12-14T08:00', ...o,
+  cartera_al: '2026-12-14T08:00', sin_timbre: [], ...o,
 });
 
 describe('[CAU.1.4] Cobros de clientes — la vista', () => {

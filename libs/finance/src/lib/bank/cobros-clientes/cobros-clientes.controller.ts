@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
-import type { CobrosClientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
 import { CobrosClientesService } from './cobros-clientes.service';
 
@@ -16,6 +16,7 @@ const haceUnaSemana = (hoy: string): string => {
  * en sombra (CAU.1.5). Ver = `FINANCE_BANK_VER`, como los demás de Bancos.
  * `[CAU.1.3]` Registrar = `FINANCE_BANK_COBRO_CLIENTE_REGISTRAR` (D4 de CC.38) y el interruptor de la sucursal, que
  * nace apagado. ⛔ `ensayo` habla con el puerto 1801 de la sucursal: sólo fuera de horario.
+ * `[CAU.1.6]` Los cobros sin timbre = `FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE` (Crédito y Tesorería).
  */
 @ApiTags('finance-bank')
 @ApiBearerAuth()
@@ -30,6 +31,13 @@ export class CobrosClientesController {
   bandeja(@Query('date_from') desde?: string, @Query('date_to') hasta?: string): Promise<CobrosClientesDto> {
     const hoy = todayMx();
     return this.svc.bandeja(desde || haceUnaSemana(hoy), hasta || hoy);
+  }
+
+  @Get('sin-timbre')
+  @RequirePermissions(Permission.FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE)
+  @ApiOperation({ summary: '[CAU.1.6] Los cobros que la Suite registró en Kepler y que, a las 48 h, Kepler sigue sin timbrar (ni los canceló). Sólo lee: lo cuenta la campana de Crédito y Tesorería.' })
+  sinTimbre(): Promise<CobrosSinTimbreDto> {
+    return this.svc.sinTimbre();
   }
 
   @Post(':lineKey/registrar')

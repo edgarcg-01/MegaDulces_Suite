@@ -80,7 +80,7 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
 
   return {
     desde, hasta, depositos: hechos.depositos.length, renglones, registro_activo: [],
-    resumen: { listas, a_mano: aMano, testigo }, cartera_al: hechos.cartera_al,
+    resumen: { listas, a_mano: aMano, testigo }, cartera_al: hechos.cartera_al, sin_timbre: [],
   };
 }
 

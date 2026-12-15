@@ -10,7 +10,7 @@ import { InputIconModule } from 'primeng/inputicon';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
-import type { CobroClienteDto, CobrosClientesDto } from '@megadulces/contracts';
+import type { CobroClienteDto, CobroSinTimbreDto, CobrosClientesDto } from '@megadulces/contracts';
 
 import { AuthService } from '../../../../core/services/auth.service';
 import { Permission } from '../../../../core/constants/permissions';
@@ -23,9 +23,9 @@ import { ContextHelpComponent } from '../../../../shared/context-help/context-he
 import { CobrosClientesApi } from '../../cobros-clientes.service';
 import { rangoDelPeriodo } from './bancos-terminal';
 import {
-  MOTIVO, alcanceEnPalabras, bloqueoEnPalabras, cifras, clienteEnPalabras, confirmacionEnPalabras, conResultado, errorDeRegistro,
+  MOTIVO, SIN_TIMBRE_QUE_HACER, alcanceEnPalabras, bloqueoEnPalabras, cifras, clienteEnPalabras, confirmacionEnPalabras, conResultado, errorDeRegistro,
   diaCorto, filas, formaDePago, noCoinciden, porEnPalabras,
-  respuesta, resultadoEnPalabras, sinReferenciaEnPalabras, sucursal, testigoEnPalabras, vistaPorDefecto, type VistaCobros,
+  respuesta, resultadoEnPalabras, sinReferenciaEnPalabras, sinTimbreEnPalabras, sucursal, testigoEnPalabras, vistaPorDefecto, type VistaCobros,
 } from './bancos-cobros-clientes';
 import { dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
@@ -37,7 +37,8 @@ import { BANCOS_STYLES } from './bancos.styles';
  * Ficha: FASE_CC_COMPROBANTES_COBRANZA.md «CC.38 · La pantalla» y FASE_CAU_COBRANZA_AUTOMATICA.md R1. En R1 es tipo
  * `lista` (la semana EN SOMBRA, CAU.1.5): arriba la lectura y lo que Kepler registró distinto; luego los listos y los
  * que van a mano. `[CAU.1.3]` En el panel de un depósito listo que Kepler no tiene, un solo botón, «Registrar en
- * Kepler», si la sucursal está activa y la persona tiene la llave; si no, una línea dice por qué no.
+ * Kepler», si la sucursal está activa y la persona tiene la llave; si no, una línea dice por qué no. `[CAU.1.6]` Arriba de
+ * todo, lo que la Suite registró y Kepler no timbró en 48 h: un cobro sin CFDI que hay que cancelar en Kepler.
  */
 @Component({
   selector: 'bancos-cobros-clientes',
@@ -61,6 +62,23 @@ import { BANCOS_STYLES } from './bancos.styles';
           </p>
           @if (sinRef()) { <p class="cc-secondary muted">{{ sinRef() }}</p> }
         </section>
+
+        @if (d.sin_timbre.length) {
+          <section class="cc-mal" aria-labelledby="cc-st-t">
+            <h4 id="cc-st-t" class="fb-card-title">Registrados sin timbre <span class="muted">· {{ d.sin_timbre.length }}</span></h4>
+            <p class="cc-nota">{{ queHacer }} No dependen del periodo: salen aquí hasta que Kepler los cancele.</p>
+            <ul class="cc-lista">
+              @for (s of d.sin_timbre; track s.renglon_banco) {
+                <li class="cc-item">
+                  <span class="cc-item-c">{{ s.cliente_nombre || 'Cliente ' + s.cliente }} <span class="muted">· {{ suc(s.sucursal) }}</span></span>
+                  <span class="cc-item-d mono">Cobro {{ s.folio }}</span>
+                  <span class="cc-item-i mono">{{ s.importe | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</span>
+                  <span class="cc-item-m">Factura {{ s.factura }} · {{ sinTimbre(s) }}</span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
 
         @if (distintos().length) {
           <section class="cc-mal" aria-labelledby="cc-mal-t">
@@ -331,6 +349,9 @@ export class BancosCobrosClientesComponent {
   por(x: CobroClienteDto): string { return porEnPalabras(x); }
   forma(f: string | null): string { return formaDePago(f); }
   testigo(x: CobroClienteDto) { return testigoEnPalabras(x); }
+  /** `[CAU.1.6]` */
+  readonly queHacer = SIN_TIMBRE_QUE_HACER;
+  sinTimbre(s: CobroSinTimbreDto): string { return sinTimbreEnPalabras(s); }
   motivo(x: CobroClienteDto): string { return x.motivo ? MOTIVO[x.motivo] : '—'; }
   cuentas(x: CobroClienteDto): string {
     return x.cuentas.map((c) => `${c.nombre ?? 'Cliente ' + c.cliente} · ${sucursal(c.sucursal)}`).join('; ');

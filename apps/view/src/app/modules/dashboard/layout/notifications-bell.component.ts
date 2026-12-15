@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, NgZone, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, NgZone, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
@@ -17,6 +17,7 @@ import { avisoDePrecio } from '../../tienda/aviso-precio';
 import { DesktopNoticeService } from '../../../core/services/desktop-notice.service';
 import { ComprasService } from '../../compras/compras.service';
 import { EntradasService } from '../../compras/entradas.service';
+import { CobrosClientesApi } from '../../finanzas/cobros-clientes.service';
 import { warehouseName } from '@megadulces/contracts/http/warehouse-order';
 
 interface FeedItem { type: string; severity: 'info' | 'warn' | 'critical'; title: string; message: string; at: number; route?: string }
@@ -120,6 +121,22 @@ const FINANCE_NOTIF_ENABLED = false;
                   <span class="block text-xs text-content-muted">Compras · tú las autorizas</span>
                 </span>
                 @if (rqMonto() > 0) { <span class="text-xs font-semibold text-content-main tabular-nums">{{ money(rqMonto()) }}</span> }
+                <i class="pi pi-angle-right text-content-muted" aria-hidden="true"></i>
+              </a>
+            </div>
+          }
+
+          <!-- [CAU.1.6] Un cobro que la Suite registró en Kepler y Kepler no timbró en 48 h: un cobro sin CFDI que hay que
+               cancelar en Kepler. Sólo aparece cuando hay alguno (o cuando no se pudo leer): casi siempre es cero. -->
+          @if (stActivo() && ((stN() ?? 0) > 0 || stFallo())) {
+            <div class="px-2 py-2 border-b border-divider">
+              <a routerLink="/finanzas/bancos" [queryParams]="{ view: 'cobros' }" (click)="close()"
+                 class="flex items-center gap-3 px-2 py-2 rounded-lg hover:bg-surface-hover text-left transition-colors">
+                <i class="pi pi-exclamation-triangle text-base" style="color: var(--bad-fg)" aria-hidden="true"></i>
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm text-content-main">{{ stN() === null ? 'Cobros sin timbre: sin medir' : stN() + ' cobro(s) de clientes sin timbre' }}</span>
+                  <span class="block text-xs text-content-muted">Bancos · cancélalos en Kepler y regístralos a mano</span>
+                </span>
                 <i class="pi pi-angle-right text-content-muted" aria-hidden="true"></i>
               </a>
             </div>
@@ -249,7 +266,19 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
    * uno de menos no existe.
    */
   private readonly misSucursales = signal<Set<string> | null>(null);
-  readonly attentionCount = computed(() => this.criticos() + this.accionesPend() + (this.rqN() ?? 0) + (this.devN() ?? 0));
+  readonly attentionCount = computed(() => this.criticos() + this.accionesPend() + (this.rqN() ?? 0) + (this.devN() ?? 0) + (this.stN() ?? 0));
+
+  /**
+   * `[CAU.1.6]` Cobros de clientes que la Suite registró y Kepler no timbró en 48 h. A quien tiene la llave de atenderlos
+   * (Crédito y Cobranza y Tesorería). La cuenta la hace el servidor al leer, sin cron. El servicio se pide al
+   * inyector sólo si la persona tiene la llave: quien no la tiene no carga nada de Bancos.
+   */
+  readonly stActivo = computed(() => this.perms.has(Permission.FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE));
+  readonly stN = signal<number | null>(null);
+  readonly stFallo = signal(false);
+  private stNegado = false;
+  private pararSinTimbre: PararEncuesta | null = null;
+  private readonly injector = inject(Injector);
 
   /**
    * [RE.83] Facturas devueltas (Edgar, 2026-11-19: «cada que se devuelve hay que notificar a los
@@ -347,6 +376,11 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
       // y 108 no eran de esa pantalla — 49 de ellas, éstas. En sucursal, con celular y datos, eso
       // es batería y plan que se van en una cifra que nadie está mirando.
       encuestarVisible(60_000, () => this.pollRequisiciones(), { destroyRef: this.destroyRef, zone: this.zone });
+    }
+    // `[CAU.1.6]` Cuenta horas (el aviso empieza a las 48): cada 5 min alcanza.
+    if (this.stActivo()) {
+      this.pollSinTimbre();
+      this.pararSinTimbre = encuestarVisible(300_000, () => this.pollSinTimbre(), { destroyRef: this.destroyRef, zone: this.zone });
     }
     if (this.devActivo()) {
       this.pollDevueltas();
@@ -446,6 +480,21 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
         }
       },
       error: () => undefined,
+    });
+  }
+
+  /**
+   * `[CAU.1.6]` Lee los cobros sin timbre. Un fallo deja el renglón en «sin medir» (nunca en cero); un 403 para la
+   * encuesta, como en las devueltas: el servidor dice que esta persona no puede, y reintentar no lo arregla.
+   */
+  private pollSinTimbre(): void {
+    if (this.stNegado) { this.pararSinTimbre?.(); this.pararSinTimbre = null; return; }
+    this.injector.get(CobrosClientesApi).sinTimbre().subscribe({
+      next: (r) => { this.stN.set(r.cobros.length); this.stFallo.set(false); },
+      error: (e: { status?: number } | null) => {
+        if (e?.status === 403) { this.stNegado = true; this.stN.set(null); this.stFallo.set(false); this.pararSinTimbre?.(); this.pararSinTimbre = null; return; }
+        this.stN.set(null); this.stFallo.set(true);
+      },
     });
   }
 
@@ -571,7 +620,7 @@ export class NotificationsBellComponent implements OnInit, OnDestroy {
   toggle(): void {
     const willOpen = !this.open();
     this.open.set(willOpen);
-    if (willOpen) { this.markRead(); if (this.canSeeFinance()) this.refresh(); if (this.rqActivo()) this.pollRequisiciones(); if (this.devActivo() && !this.devNegado) this.pollDevueltas(); }
+    if (willOpen) { this.markRead(); if (this.canSeeFinance()) this.refresh(); if (this.rqActivo()) this.pollRequisiciones(); if (this.devActivo() && !this.devNegado) this.pollDevueltas(); if (this.stActivo() && !this.stNegado) this.pollSinTimbre(); }
   }
   close(): void { this.open.set(false); }
 

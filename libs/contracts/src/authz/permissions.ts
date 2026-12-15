@@ -660,6 +660,9 @@ export enum Permission {
   // CFDI U-A-7 y Kepler lo TIMBRA ante el SAT (sin vuelta atrás; sólo la cancelación). D4 de [CC.38]: llave propia por
   // el acto, a credito_cobranza. Además exige el interruptor de la sucursal, que nace apagado.
   FINANCE_BANK_COBRO_CLIENTE_REGISTRAR = 'FINANCE_BANK_COBRO_CLIENTE_REGISTRAR',
+  // [CAU.1.6] Atender los cobros que la Suite registró en Kepler y Kepler no timbró: el aviso de la campana a las 48 h.
+  // Edgar, 2026-12-15: a Crédito y Cobranza y a Tesorería.
+  FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE = 'FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',
