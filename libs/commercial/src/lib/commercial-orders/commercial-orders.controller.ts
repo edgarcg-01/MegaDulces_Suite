@@ -26,9 +26,9 @@ import {
 import { RolesGuard } from '@megadulces/platform-core';
 import { RequirePermissions } from '@megadulces/platform-core';
 import { Permission } from '@megadulces/platform-core';
-import { MOTIVOS_CANCELAR, MOTIVOS_CORREGIR, MOTIVO_OBLIGATORIO_EN_SERVIDOR, type MotivoOpcion } from '@megadulces/contracts';
-import type { PasoAVenta, PasoAVentaBody } from '@megadulces/contracts';
-import { MotivoInvalido, motivoDelCuerpo } from './justificantes.engine';
+import { MOTIVOS_CANCELAR, MOTIVOS_CORREGIR, MOTIVOS_PEDIR_QUITAR, MOTIVO_OBLIGATORIO_EN_SERVIDOR, type MotivoOpcion } from '@megadulces/contracts';
+import type { OrderLineRemovalRequest, PasoAVenta, PasoAVentaBody } from '@megadulces/contracts';
+import { MotivoInvalido, motivoDelCuerpo, motivoDePeticion } from './justificantes.engine';
 
 /** `[MCP.18]` Cuerpo de «Corregir» y «Cancelar»: el motivo nuevo (clave + nota) o el texto de antes. */
 type CuerpoConMotivo = { reason?: string; reason_code?: string; note?: string | null; check_only?: boolean };
@@ -321,6 +321,37 @@ export class CommercialOrdersController {
     // [MCP.18] `check_only`: sólo pregunta si se puede (D1: no con el surtido empezado), sin escribir.
     if (body?.check_only === true) return this.service.reopen(id, undefined, { soloRevisar: true });
     return this.service.reopen(id, motivoO400(body, MOTIVOS_CORREGIR, MOTIVO_OBLIGATORIO_EN_SERVIDOR));
+  }
+
+  @Post(':id/lines/:lineId/removal-request')
+  @RequirePermissions(Permission.COMMERCIAL_ORDERS_CONFIRMAR)
+  @ApiOperation({
+    summary:
+      '[MCP.56] El vendedor pide quitar un producto de un pedido que ya se está surtiendo, con su motivo. No cambia cantidades: la cajera lo aplica en Revisión. Antes del surtido se usa modify; después de la revisión, ya no.',
+  })
+  pedirQuitar(
+    @Param('id') id: string,
+    @Param('lineId') lineId: string,
+    @Body() body: { reason_code?: unknown; note?: unknown } = {},
+  ): Promise<{ line_id: string; removal_request: OrderLineRemovalRequest | null }> {
+    let motivo: { reason: string; reason_note: string | null };
+    try {
+      motivo = motivoDePeticion(body, MOTIVOS_PEDIR_QUITAR);
+    } catch (e) {
+      if (e instanceof MotivoInvalido) throw new BadRequestException(e.message);
+      throw e;
+    }
+    return this.service.pedirQuitarRenglon(id, lineId, motivo);
+  }
+
+  @Delete(':id/lines/:lineId/removal-request')
+  @RequirePermissions(Permission.COMMERCIAL_ORDERS_CONFIRMAR)
+  @ApiOperation({ summary: '[MCP.56] El vendedor retira su petición de quitar (el cliente sí lo quiere). Idempotente.' })
+  retirarPeticionDeQuitar(
+    @Param('id') id: string,
+    @Param('lineId') lineId: string,
+  ): Promise<{ line_id: string; removal_request: OrderLineRemovalRequest | null }> {
+    return this.service.pedirQuitarRenglon(id, lineId, null);
   }
 
   @Post(':id/modify')

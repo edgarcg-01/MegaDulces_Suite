@@ -205,19 +205,119 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     expect(fix.componentInstance.metricas()[0].value).toBe(340);
   });
 
-  it('señala un producto a la vez: «Marcar bien a mano» (sin códigos) pasa al siguiente', async () => {
+  // ── [MCP.42] Como lo hace la cajera: identifica (escanea, escribe SKU o nombre, o toca en la lista) y TECLEA. ──
+  const campoLector = (): HTMLInputElement => el().querySelector('#rv-scan-in') as HTMLInputElement;
+  const casilla = (): HTMLInputElement | null => el().querySelector('#rv-conteo') as HTMLInputElement | null;
+  /** Lo que llega al lector (pistola o tecleado) + Enter. */
+  const buscar = (t: string): void => {
+    const c = campoLector();
+    c.value = t;
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    fix.detectChanges();
+  };
+  /** Escribe en «¿Cuántos vienen?» y presiona Enter. */
+  const teclear = (t: string): void => {
+    const c = casilla();
+    if (!c) throw new Error('no está abierta la casilla de la cantidad');
+    c.value = t;
+    c.dispatchEvent(new Event('input'));
+    fix.detectChanges();
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    fix.detectChanges();
+  };
+  const enGrande = (): string => (el().querySelector('.rv-actual')?.textContent ?? '').replace(/\s+/g, ' ');
+  /** El pedido de prueba completo: paleta bien (por SKU), mazapán completo (por nombre), salsa no vino. */
+  const revisarTodo = (): void => {
+    buscar('44340'); teclear('1');
+    buscar('mazapan'); teclear('3');
+    buscar('maga'); teclear('0');
+  };
+  const CIERRE = [
+    { key: 'l1', final: 1, counted: 1, identified_by: 'sku' },
+    { key: 'l2', final: 3, counted: 3, identified_by: 'busqueda' },
+    { key: 'borrado:0', final: 0, counted: 0, identified_by: 'no_vino' },
+  ];
+
+  it('⭐ [MCP.42] un producto a la vez: se identifica, se TECLEA cuántos vienen y pasa al siguiente; no hay botón que lo dé por bueno', async () => {
     await montar();
     await abrir();
     expect(api.detail).toHaveBeenCalledWith('o-carm');
     expect(texto()).toContain('Producto 1 de 3');
     expect(texto()).toContain('PALETA PAYASO GRANDE');
     expect(texto()).toContain('Deben ser 1 caja');
-    // [VTK.15] El SKU a la vista mientras revisa.
     expect(texto()).toContain('SKU 44340');
-    clic('Marcar bien a mano');
+    // Ni «Está bien», ni «Marcar bien a mano», ni «No coincide»: sin identificar no hay qué tocar.
+    expect(boton('Marcar bien a mano')).toBeUndefined();
+    expect(boton('Está bien')).toBeUndefined();
+    expect(boton('No coincide')).toBeUndefined();
+    expect(casilla()).toBeNull();
+    buscar('44340');
+    // La casilla nace VACÍA (no con lo pedido) y sin botón de guardar: se guarda con Enter.
+    expect(casilla()?.value).toBe('');
+    expect(texto()).toContain('Deben ser 1 caja');
+    expect(boton('Guardar')).toBeUndefined();
+    teclear('1');
     expect(texto()).toContain('Producto 2 de 3');
     expect(texto()).toContain('faltan 1 paquete');
     expect(texto()).toContain('El sistema dice que sí hay (65 paquetes)');
+  });
+
+  it('NEGATIVO [MCP.42]: Enter con la casilla vacía no guarda nada; un número inválido lo dice y tampoco', async () => {
+    await montar();
+    await abrir();
+    buscar('44340');
+    teclear('');
+    expect(texto()).toContain('Producto 1 de 3');
+    expect(casilla()).not.toBeNull();
+    teclear('1.5');
+    expect(texto()).toContain('En CJA va entero.');
+    expect(texto()).toContain('Producto 1 de 3');
+    expect(fix.componentInstance.progreso().marcas['l1'].contado ?? null).toBeNull();
+  });
+
+  it('⭐ [MCP.42] un código que el lector escribe en la casilla de la cantidad NO se guarda como cantidad', async () => {
+    await montar(() => {
+      const d = DETALLE();
+      d.lines[1].codes = [{ code: '7502000000050', factor: 20 }];
+      return d;
+    });
+    await abrir();
+    buscar('44340');
+    // La cajera no presionó Enter y escaneó el siguiente producto: el código cayó en la casilla.
+    teclear('7502000000050');
+    expect(fix.componentInstance.progreso().marcas['l1'].contado ?? null).toBeNull();
+    // Se trató como escaneo: ahora se cuenta el mazapán.
+    expect(enGrande()).toContain('MAZAPAN GIGANTE 50 G');
+    expect(casilla()?.value).toBe('');
+  });
+
+  it('⭐ [MCP.42] un código CORTO de Kepler escaneado en la casilla tampoco se guarda como cantidad', async () => {
+    await montar(() => {
+      const d = DETALLE();
+      d.lines[1].codes = [{ code: '06001', factor: 20 }];
+      return d;
+    });
+    await abrir();
+    buscar('44340');
+    teclear('06001'); // antes: 6001 cajas de paleta, que «Ya los devolví» cobraba como lo pedido
+    expect(fix.componentInstance.progreso().marcas['l1'].contado ?? null).toBeNull();
+    expect(enGrande()).toContain('MAZAPAN GIGANTE 50 G');
+    // Mientras se cuenta, el foco en la casilla no es «el lector no está listo».
+    expect(el().querySelector('.rv-scan')?.classList.contains('rv-contando')).toBe(true);
+  });
+
+  it('⭐ [MCP.42] un pedido a media revisión de ANTES del cambio (marcas sin conteo) se vuelve a contar, no queda en blanco', async () => {
+    await montar();
+    // Lo que dejó guardado la versión anterior: la paleta «bien» con un escaneo, sin conteo.
+    localStorage.setItem('mcp10:revision:o-carm', JSON.stringify({ hist: [], marcas: {
+      l1: { estado: 'bien', vienen: 1, despues: false },
+      l2: { estado: 'falta', vienen: 2, despues: false },
+      'borrado:0': { estado: 'falta', vienen: 0, despues: false },
+    } }));
+    await abrir();
+    expect(texto()).toContain('Producto 1 de 3');
+    expect(enGrande()).toContain('PALETA PAYASO GRANDE');
+    expect(enGrande()).toContain('Deben ser 1 caja');
   });
 
   it('[MCP.13] el producto que puso el surtidor en lugar de otro lo dice mientras se revisa', async () => {
@@ -228,28 +328,115 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     }));
     await abrir();
     expect(texto()).toContain('En lugar de VIT BANDERILLA GRANDE · lo cambió el surtidor');
-    clic('No coincide');
+    buscar('05190');
     // También mientras cuenta: sigue diciendo de dónde salió.
+    expect(casilla()).not.toBeNull();
     expect(texto()).toContain('En lugar de VIT BANDERILLA GRANDE');
   });
 
-  it('el faltante se completa con el surtidor; el borrado sin copia sólo deja «No hay»', async () => {
+  it('el faltante se completa contando lo que trajo el surtidor; el borrado sin copia se cuenta y no se cobra', async () => {
     await montar();
     await abrir();
-    clic('Marcar bien a mano');
-    clic('Ya se completó');
+    buscar('44340'); teclear('1');
+    buscar('mazapan'); teclear('3');
     expect(texto()).toContain('SALSA MAGA');
     expect(texto()).toContain('ya no se puede agregar desde aquí');
     expect(boton('Ya se completó')).toBeUndefined();
+    // Sin contar todavía, «No hay» no aparece: primero se cuenta (aunque sea 0).
+    expect(boton('No hay')).toBeUndefined();
     // Sin existencia leída se DECLARA, no se dibuja «no hay».
     expect(texto()).toContain('No se pudo saber si hay en el sistema');
-    clic('No hay');
+    buscar('maga'); teclear('0');
     expect(texto()).toContain('Pedido revisado');
     expect(texto()).toContain('No se cobra lo que no hubo: 1 caja de SALSA MAGA');
     clic('Terminar y seguir con el siguiente');
-    expect(api.finish).toHaveBeenCalledWith('o-carm', { lines: [
-      { key: 'l1', final: 1 }, { key: 'l2', final: 3 }, { key: 'borrado:0', final: 0 },
-    ] });
+    expect(api.finish).toHaveBeenCalledWith('o-carm', { lines: CIERRE });
+  });
+
+  it('⭐ [MCP.42] el bug: escanear una de las piezas del faltante NO cobra lo pedido; se cobra lo contado', async () => {
+    await montar(() => {
+      const d = DETALLE();
+      d.lines[0].codes = [{ code: '7501000044340', factor: 1 }];
+      d.lines[1].codes = [{ code: '7502000000050', factor: 20 }];
+      d.lines[2].codes = [];
+      return d;
+    });
+    await abrir();
+    buscar('7501000044340'); teclear('1');
+    // El mazapán: se pidieron 3 y el surtidor dejó 2. La cajera escanea una de las 2 que SÍ vinieron.
+    buscar('7502000000050');
+    expect(texto()).not.toContain('completo (3 paquetes)');
+    teclear('2');
+    expect(enGrande()).toContain('Se pidieron 3 y contaste 2');
+    clic('No hay');
+    buscar('maga'); teclear('0');
+    clic('Terminar y seguir con el siguiente');
+    expect(api.finish.mock.calls[0][1].lines[1]).toMatchObject({ key: 'l2', final: 2, counted: 2, identified_by: 'codigo' });
+  });
+
+  it('⭐ [MCP.42] escanear después de contar no pisa el conteo: abre la casilla para contar otra vez', async () => {
+    await montar(() => {
+      const d = DETALLE();
+      d.lines[1].codes = [{ code: '7502000000050', factor: 20 }];
+      return d;
+    });
+    await abrir();
+    buscar('7502000000050'); teclear('1');
+    expect(enGrande()).toContain('contaste 1');
+    // El surtidor trae lo que faltó: se vuelve a escanear y se cuenta TODO lo que hay.
+    buscar('7502000000050');
+    expect(fix.componentInstance.progreso().marcas['l2']).toMatchObject({ estado: 'falta', contado: 1 });
+    teclear('3');
+    expect(fix.componentInstance.progreso().marcas['l2']).toMatchObject({ estado: 'completo', contado: 3 });
+  });
+
+  describe('[MCP.46] para que la venta no se pierda', () => {
+    it('⭐ «Se queda con lo de más»: vino de más y se cobra todo lo contado', async () => {
+      await montar();
+      await abrir();
+      buscar('44340'); teclear('3'); // se pidió 1 caja, vinieron 3
+      expect(enGrande()).toContain('Se pidieron 1 y contaste 3: sobran 2 cajas');
+      clic('Se queda con lo de más');
+      buscar('mazapan'); teclear('3');
+      buscar('maga'); teclear('0');
+      clic('Terminar y seguir con el siguiente');
+      expect(api.finish.mock.calls[0][1].lines[0]).toEqual({ key: 'l1', final: 3, counted: 3, identified_by: 'sku', keep_extra: true });
+    });
+
+    it('⭐ un faltante se cambia por otro producto: se busca, se elige, se TECLEA cuántos y viaja aparte', async () => {
+      await montar();
+      const sugerido = {
+        product_id: 'p-otro', sku: '77777', product_name: 'MAZAPAN DE CACAHUATE', stock_qty: 30, stock_state: 'con_existencia', match: 'nombre',
+        units: [{ unit: 'PAQ', factor: 20, price: 52 }],
+      };
+      (api as unknown as Record<string, unknown>)['substitutes'] = vi.fn(() => of({ for_line_id: 'l2', for_product_name: 'MAZAPAN GIGANTE 50 G', missing: 1, unit: 'PAQ', data: [sugerido] }));
+      await abrir();
+      buscar('44340'); teclear('1');
+      buscar('mazapan'); teclear('2'); // de 3 llegaron 2
+      // Sin contar no aparece; ya contado, sí.
+      clic('Cambiar por otro producto');
+      expect((api as unknown as Record<string, ReturnType<typeof vi.fn>>)['substitutes']).toHaveBeenCalledWith('o-carm', 'l2', '');
+      expect(texto()).toContain('MAZAPAN DE CACAHUATE');
+      expect(texto()).toContain('(precio de Kepler)');
+      clic('MAZAPAN DE CACAHUATE');
+      const c = el().querySelector('#rv-sus-conteo') as HTMLInputElement;
+      expect(c.value).toBe(''); // nace vacía, como cualquier conteo
+      c.value = '1'; c.dispatchEvent(new Event('input')); fix.detectChanges();
+      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); fix.detectChanges();
+      buscar('maga'); teclear('0');
+      clic('Terminar y seguir con el siguiente');
+      const cuerpo = api.finish.mock.calls[0][1];
+      expect(cuerpo.lines[1]).toMatchObject({ key: 'l2', final: 2, counted: 2 });
+      expect(cuerpo.substitutes).toEqual([{ for_key: 'l2', product_id: 'p-otro', quantity: 1, qty_unit: 'PAQ', qty_factor: 20, identified_by: 'busqueda' }]);
+    });
+
+    it('NEGATIVO: el borrado sin copia no ofrece cambiarlo ni quedarse con lo de más', async () => {
+      await montar();
+      await abrir();
+      buscar('maga'); teclear('1'); // no puede volver al pedido: lo que llegue se devuelve
+      expect(boton('Cambiar por otro producto')).toBeUndefined();
+      expect(boton('Se queda con lo de más')).toBeUndefined();
+    });
   });
 
   describe('[MCP.18] el porqué de lo que la caja no cobra', () => {
@@ -259,13 +446,10 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     async function sinPaleta(): Promise<void> {
       await montar();
       await abrir();
-      clic('No coincide');
-      (el().querySelector('[aria-label="Uno menos"]') as HTMLButtonElement).click();
-      fix.detectChanges();
-      clic('Guardar');
-      clic('No hay');          // PALETA: la caja deja 0 de 1 surtido
-      clic('Ya se completó');  // MAZAPÁN: el surtidor trajo lo que faltó
-      clic('No hay');          // SALSA: ya venía quitada del surtido
+      buscar('44340'); teclear('0');
+      clic('No hay');                    // PALETA: la caja deja 0 de 1 surtido
+      buscar('mazapan'); teclear('3');   // MAZAPÁN: el surtidor trajo lo que faltó
+      buscar('maga'); teclear('0');      // SALSA: ya venía quitada del surtido
     }
 
     it('sólo lo que la CAJA deja por debajo de lo surtido pide motivo, con «No venía en el carrito» ya marcado', async () => {
@@ -277,7 +461,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
       expect(radio('No venía en el carrito').getAttribute('aria-checked')).toBe('true');
       clic('Terminar y seguir con el siguiente');
       expect(api.finish).toHaveBeenCalledWith('o-carm', { lines: [
-        { key: 'l1', final: 0, reason: 'no_venia' }, { key: 'l2', final: 3 }, { key: 'borrado:0', final: 0 },
+        { key: 'l1', final: 0, counted: 0, identified_by: 'no_vino', reason: 'no_venia' }, CIERRE[1], CIERRE[2],
       ] });
     });
 
@@ -286,7 +470,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
       radio('Lo pidió quitar el vendedor o el cliente').click();
       fix.detectChanges();
       clic('Terminar y seguir con el siguiente');
-      expect(api.finish.mock.calls[0][1].lines[0]).toEqual({ key: 'l1', final: 0, reason: 'lo_pidio_quitar' });
+      expect(api.finish.mock.calls[0][1].lines[0]).toEqual({ key: 'l1', final: 0, counted: 0, identified_by: 'no_vino', reason: 'lo_pidio_quitar' });
     });
 
     it('negativa: «Otro motivo» sin escribir no deja terminar', async () => {
@@ -311,57 +495,54 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     });
   });
 
-  it('«No coincide» abre el − / + y lo que falta se vuelve faltante', async () => {
+  it('contar menos de lo pedido lo vuelve faltante, y ya contado aparece «No hay»', async () => {
     await montar();
     await abrir();
-    clic('No coincide');
+    buscar('44340');
     expect(texto()).toContain('¿Cuántos vienen?');
-    (el().querySelector('[aria-label="Uno menos"]') as HTMLButtonElement).click();
-    fix.detectChanges();
-    clic('Guardar');
-    expect(texto()).toContain('Se pidieron 1 y vienen 0');
+    teclear('0');
+    expect(texto()).toContain('Se pidieron 1 y contaste 0');
+    expect(boton('No hay')).toBeDefined();
   });
 
-  it('«← Anterior» deshace el último toque', async () => {
+  it('«← Anterior» deshace el último conteo', async () => {
     await montar();
     await abrir();
     expect(boton('Anterior')).toBeUndefined();
-    clic('Marcar bien a mano');
+    buscar('44340'); teclear('1');
     clic('Anterior');
     expect(texto()).toContain('Producto 1 de 3');
     expect(texto()).toContain('Deben ser 1 caja');
   });
 
-  it('[MCP.10.2] se revisa el producto que se tiene en la mano, no sólo el que sigue', async () => {
+  it('[MCP.10.2] tocar en la lista el producto que se tiene en la mano lo identifica y pide la cantidad', async () => {
     await montar();
     await abrir();
-    const enGrande = (): string => (el().querySelector('.rv-actual')?.textContent ?? '').replace(/\s+/g, ' ');
     expect(enGrande()).toContain('PALETA PAYASO GRANDE');
     expect(texto()).toContain('Por revisar · 2');
     expect(texto()).toContain('o tócalo aquí');
     // El mazapán viene arriba en el carrito: la cajera lo toca aunque sea el 2º del pedido.
     clic('MAZAPAN GIGANTE 50 G');
     expect(enGrande()).toContain('MAZAPAN GIGANTE 50 G');
-    expect(enGrande()).toContain('faltan 1 paquete');
-    clic('Ya se completó');
+    expect(casilla()?.value).toBe('');
+    teclear('3');
     // Resuelto lo tocado, vuelve al primero pendiente.
     expect(enGrande()).toContain('PALETA PAYASO GRANDE');
     expect(texto()).toContain('Producto 2 de 3');
     // «Anterior» regresa a ESE producto, no al primero de la lista.
     clic('Anterior');
     expect(enGrande()).toContain('MAZAPAN GIGANTE 50 G');
-    clic('Ya se completó');
-    clic('Marcar bien a mano');
-    // NEGATIVO: lo ya revisado no se puede tocar (se corrige con «Anterior»).
+    buscar('mazapan'); teclear('3');
+    buscar('44340'); teclear('1');
+    // NEGATIVO: lo ya contado no se puede tocar (se corrige con «Anterior»).
     expect(boton('PALETA PAYASO GRANDE')).toBeUndefined();
     expect(boton('MAZAPAN GIGANTE 50 G')).toBeUndefined();
     expect(enGrande()).toContain('SALSA MAGA');
-    // Con uno solo pendiente ya no hay nada más que tocar: el aviso se va; lo revisado queda aparte.
     expect(texto()).not.toContain('Por revisar ·');
     expect(texto()).toContain('Ya revisados · 2');
-    // Sin códigos de Kepler se DECLARA: se revisa tocando.
+    // Sin códigos de Kepler se DECLARA: se busca por SKU o nombre.
     expect(texto()).toContain('No se pudieron leer los códigos de Kepler');
-    expect(el().querySelector('#rv-scan-in')).not.toBeNull(); // se sigue buscando por SKU o nombre
+    expect(campoLector()).not.toBeNull();
   });
 
   it('[MCP.38] la nota del vendedor se lee al abrir el pedido, en una línea arriba de los productos', async () => {
@@ -399,16 +580,14 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
       { order_id: 'o-lupi', code: 'PD-2026-00140', customer_name: 'MISCELANEA LUPITA', seller_name: 'Vendedor PH', product_name: 'CHICLE MOTITA', sku: '55555', match: 'nombre' },
     ] }));
     await abrir();
-    const campo = el().querySelector('#rv-scan-in') as HTMLInputElement;
-    const escribir = (t: string): void => { campo.value = t; campo.dispatchEvent(new Event('input')); fix.detectChanges(); };
-    const enter = (): void => { campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); fix.detectChanges(); };
-    const enGrande = (): string => (el().querySelector('.rv-actual')?.textContent ?? '').replace(/\s+/g, ' ');
+    const escribir = (t: string): void => { const c = campoLector(); c.value = t; c.dispatchEvent(new Event('input')); fix.detectChanges(); };
 
-    // [MCP.31] El SKU que se ve en pantalla lo da por bueno entero (un escaneo = todo el renglón); «Anterior» lo deshace.
-    escribir('44340'); enter();
-    expect(texto()).toContain('1 caja de PALETA PAYASO GRANDE · bien');
-    expect(texto()).toContain('Producto 2 de 3');
-    clic('Anterior');
+    // [MCP.42] El SKU identifica y pide la cantidad (ya no lo da por bueno). «Cancelar» regresa sin contar nada.
+    buscar('44340');
+    expect(texto()).toContain('PALETA PAYASO GRANDE: escribe cuántos vienen');
+    expect(casilla()).not.toBeNull();
+    clic('Cancelar');
+    expect(casilla()).toBeNull();
     expect(texto()).toContain('Producto 1 de 3');
 
     // Parte del nombre filtra «Por revisar» mientras se escribe, y lo DICE («1 de 2»).
@@ -419,11 +598,12 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     clic('Ver todos');
     expect(texto()).toContain('Por revisar · 2');
     expect(boton('MAZAPAN GIGANTE 50 G')).toBeDefined();
-    escribir('maga'); enter();
+    buscar('maga');
     expect(enGrande()).toContain('SALSA MAGA');
+    expect(casilla()).not.toBeNull();
 
     // Lo que no es de este pedido se busca en los otros por revisar y se puede abrir desde ahí.
-    escribir('chicle'); enter();
+    buscar('chicle');
     expect(api.search).toHaveBeenCalledWith('chicle');
     expect(texto()).toContain('«chicle» no es de este pedido');
     (el().querySelector('.rv-hit') as HTMLButtonElement).click();
@@ -432,7 +612,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     expect(api.detail).toHaveBeenLastCalledWith('o-lupi');
   });
 
-  it('[MCP.31] con lector: escanear da por bueno el renglón entero, el faltante se señala y lo ajeno se avisa', async () => {
+  it('[MCP.42] con lector: escanear identifica y pide la cantidad; lo ya contado y lo ajeno se avisan', async () => {
     await montar(() => {
       const d = DETALLE();
       d.lines[0].codes = [{ code: '7501000044340', factor: 1 }, { code: 'C44340', factor: 24 }];
@@ -441,76 +621,26 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
       return d;
     });
     await abrir();
-    const campo = el().querySelector('#rv-scan-in') as HTMLInputElement;
-    expect(campo).not.toBeNull();
-    const escanear = (codigo: string): void => {
-      campo.value = codigo;
-      campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      fix.detectChanges();
-    };
-    const enGrande = (): string => (el().querySelector('.rv-actual')?.textContent ?? '').replace(/\s+/g, ' ');
     expect(texto()).toContain('Escanéalo o escríbelo arriba');
-    // [MCP.31] Con códigos ya no hay «Está bien» ni «Marcar bien a mano»: se escanea.
-    expect(texto()).toContain('Escanéalo para marcarlo bien');
-    expect(boton('Está bien')).toBeUndefined();
+    expect(texto()).toContain('Escanéalo o escribe su SKU, y luego cuántos vienen');
     expect(boton('Marcar bien a mano')).toBeUndefined();
 
-    // [MCP.31] La PIEZA de la paleta (pedido de 1 caja de 24) también la da por buena: un escaneo = todo el renglón.
-    escanear('7501000044340');
-    expect(texto()).toContain('1 caja de PALETA PAYASO GRANDE · bien');
+    // La PIEZA de la paleta (pedido de 1 caja de 24) la identifica; NO da la caja por buena sin contarla.
+    buscar('7501000044340');
+    expect(texto()).toContain('Producto 1 de 3');
+    expect(texto()).not.toContain('Ya revisados');
+    expect(campoLector().value).toBe('');
+    teclear('1');
     expect(texto()).toContain('Producto 2 de 3');
     expect(texto()).toContain('Ya revisados · 1');
-    expect(campo.value).toBe('');
 
-    escanear('C44340');
+    buscar('C44340');
     expect(texto()).toContain('ya lo revisaste');
 
-    // Lo que no es del pedido se avisa, y como la salsa no tiene código, dice que puede ser ésa.
-    escanear('999');
+    buscar('999');
     expect(api.search).toHaveBeenCalledWith('999');
     expect(texto()).toContain('«999» no está en este pedido ni en los otros por revisar');
     expect(texto()).toContain('Producto 2 de 3');
-
-    // El mazapán (3 paquetes, faltó 1) NO está en grande (la cajera tocó la salsa): el primer escaneo sólo lo
-    // señala y lo trae al frente.
-    clic('SALSA MAGA');
-    expect(enGrande()).toContain('SALSA MAGA');
-    escanear('7502000000050');
-    expect(enGrande()).toContain('MAZAPAN GIGANTE 50 G');
-    expect(enGrande()).toContain('faltan 1 paquete');
-    expect(enGrande()).toContain('Cuando te lo traiga, escanéalo');
-    expect(texto()).toContain('Ya revisados · 1');
-    // Con su tarjeta abierta, cuando el surtidor trae el que faltó, UN escaneo lo completa.
-    escanear('7502000000050');
-    expect(texto()).toContain('MAZAPAN GIGANTE 50 G · completo (3 paquetes)');
-    expect(texto()).toContain('Ya revisados · 2');
-    // La salsa no tiene código: ahí sí aparece el botón a mano.
-    expect(enGrande()).toContain('SALSA MAGA');
-  });
-
-  it('[MCP.31] el faltante que ya está en grande se completa con UN escaneo (su tarjeta dice «escanéalo»)', async () => {
-    await montar(() => {
-      const d = DETALLE();
-      d.lines[0].codes = [{ code: '7501000044340', factor: 1 }];
-      d.lines[1].codes = [{ code: '7502000000050', factor: 20 }];
-      d.lines[2].codes = [];
-      return d;
-    });
-    await abrir();
-    const campo = el().querySelector('#rv-scan-in') as HTMLInputElement;
-    const escanear = (codigo: string): void => {
-      campo.value = codigo;
-      campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-      fix.detectChanges();
-    };
-    const enGrande = (): string => (el().querySelector('.rv-actual')?.textContent ?? '').replace(/\s+/g, ' ');
-    escanear('7501000044340');
-    // Después de la paleta, en grande queda el mazapán que faltó, pidiendo que lo escaneen.
-    expect(enGrande()).toContain('MAZAPAN GIGANTE 50 G');
-    expect(enGrande()).toContain('Cuando te lo traiga, escanéalo');
-    escanear('7502000000050');
-    expect(texto()).toContain('MAZAPAN GIGANTE 50 G · completo (3 paquetes)');
-    expect(texto()).toContain('Ya revisados · 2');
   });
 
   it('[MCP.33] la etiqueta de un pedido (QR o barras) lo abre desde la lista; lo que no está se dice', async () => {
@@ -523,7 +653,6 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     leer('gomitas');
     expect(texto()).toContain('«gomitas» no es la etiqueta de un pedido');
     expect(campo.value).toBe('');
-    // El código de barras de PD-2026-00140 (MISCELANEA LUPITA) abre ese pedido.
     leer('992026000140');
     await fix.whenStable();
     fix.detectChanges();
@@ -533,23 +662,21 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
   it('[MCP.33] dentro de un pedido, la etiqueta de OTRO pedido lo abre; la del mismo, lo dice', async () => {
     await montar();
     await abrir();
-    const campo = el().querySelector('#rv-scan-in') as HTMLInputElement;
-    const leer = (t: string): void => { campo.value = t; campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); fix.detectChanges(); };
-    leer('PD-2026-00138');
+    buscar('PD-2026-00138');
     expect(texto()).toContain('Ya estás en el pedido PD-2026-00138');
     expect(api.search).not.toHaveBeenCalled();
-    leer("PD'2026'00140");
+    buscar("PD'2026'00140");
     await fix.whenStable();
     fix.detectChanges();
     expect(api.detail).toHaveBeenLastCalledWith('o-lupi');
   });
 
-  it('[MCP.32] «Etiqueta» del pedido de la Suite; sin códigos, «Marcar bien a mano» con su porqué', async () => {
+  it('[MCP.32] «Etiqueta» del pedido de la Suite; sin códigos se busca por SKU o nombre (ya no hay «Marcar bien a mano»)', async () => {
     await montar();
     await abrir();
     expect(boton('Etiqueta')).toBeDefined();
-    expect(texto()).toContain('No se pudieron leer los códigos de Kepler. Revísalo a la vista.');
-    expect(boton('Marcar bien a mano')).toBeDefined();
+    expect(texto()).toContain('No se pudieron leer los códigos de Kepler. Escribe su SKU o búscalo, y luego cuántos vienen.');
+    expect(boton('Marcar bien a mano')).toBeUndefined();
   });
 
   it('se puede cambiar a otro pedido por revisar', async () => {
@@ -563,9 +690,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     await montar();
     await abrir();
     api.finish.mockReturnValueOnce(throwError(() => ({ error: { message: 'Este pedido ya lo revisó María Cajera a las 10:00.' } })));
-    clic('Marcar bien a mano');
-    clic('Ya se completó');
-    clic('No hay');
+    revisarTodo();
     clic('Terminar y seguir con el siguiente');
     expect(texto()).toContain('Pedido revisado');
     expect(boton('Terminar y seguir con el siguiente')?.disabled).toBe(false);
@@ -574,9 +699,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
   it('[GP.RF.42] un cierre aceptado no reporta nada', async () => {
     await montar();
     await abrir();
-    clic('Marcar bien a mano');
-    clic('Ya se completó');
-    clic('No hay');
+    revisarTodo();
     clic('Terminar y seguir con el siguiente');
     expect(api.finish).toHaveBeenCalledTimes(1);
     expect(uso.reportarIncidente).not.toHaveBeenCalled();
@@ -586,9 +709,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     await montar();
     await abrir();
     api.finish.mockReturnValueOnce(throwError(() => ({ status: 409, error: { message: 'Este pedido ya lo revisó María Cajera a las 10:00.' } })));
-    clic('Marcar bien a mano');
-    clic('Ya se completó');
-    clic('No hay');
+    revisarTodo();
     clic('Terminar y seguir con el siguiente');
     expect(uso.reportarIncidente).toHaveBeenCalledTimes(1);
     const [nombre, props] = uso.reportarIncidente.mock.calls[0];
@@ -609,13 +730,10 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     await montar();
     await abrir();
     api.finish.mockReturnValueOnce(throwError(() => ({ status: 409, error: { message: 'Este pedido ya lo revisó María Cajera a las 10:00.' } })));
-    // La relectura: ya quedó revisado (el primer toque se guardó).
     const d = DETALLE();
     api.detail.mockReturnValueOnce(of({ ...d, order: { ...d.order, state: 'revisado', reviewed: { user_id: 'c1', name: 'María Cajera', at: '2026-11-20T16:30:00.000Z' } } }));
     const antes = api.detail.mock.calls.length;
-    clic('Marcar bien a mano');
-    clic('Ya se completó');
-    clic('No hay');
+    revisarTodo();
     clic('Terminar y seguir con el siguiente');
     expect(api.detail.mock.calls.length).toBeGreaterThan(antes);
     expect(uso.reportarIncidente.mock.calls[0][1]).toMatchObject({ status: 409, ya_guardado: true });
@@ -627,9 +745,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     await abrir();
     api.finish.mockReturnValueOnce(throwError(() => ({ status: 422, error: { message: 'Falta el motivo' } })));
     const antes = api.detail.mock.calls.length;
-    clic('Marcar bien a mano');
-    clic('Ya se completó');
-    clic('No hay');
+    revisarTodo();
     clic('Terminar y seguir con el siguiente');
     expect(api.detail.mock.calls.length).toBe(antes);
     expect(uso.reportarIncidente.mock.calls[0][1]).not.toHaveProperty('ya_guardado');

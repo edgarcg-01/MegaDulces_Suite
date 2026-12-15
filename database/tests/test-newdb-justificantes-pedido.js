@@ -261,8 +261,8 @@ function cargar() {
       const porProd = new Map(rev.lines.map((l) => [l.product_id, l]));
       const kA3 = porProd.get(p3.id).key;
       const cuerpo = (r3) => ({ lines: rev.lines.map((l) => (l.key === kA3
-        ? { key: l.key, final: 1, ...r3 }
-        : { key: l.key, final: l.picked, ...(l.product_id === p2.id ? { reason: 'danado' } : {}) })) });
+        ? { key: l.key, final: 1, counted: 1, identified_by: 'codigo', ...r3 }
+        : { key: l.key, final: l.picked, counted: l.picked, identified_by: l.picked > 0 ? 'codigo' : 'no_vino', ...(l.product_id === p2.id ? { reason: 'danado' } : {}) })) });
       const nC = await falla(CAJA, () => review.finish(A, cuerpo({ reason: 'otro' })), 400, /escribe cuál/);
       ok(nC.ok, `«Otro motivo» sin nota → 400 (${nC.msg})`);
       const nC2 = await falla(CAJA, () => review.finish(A, cuerpo({})), 400, /Falta el porqué/);

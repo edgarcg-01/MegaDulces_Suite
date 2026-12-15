@@ -26,9 +26,10 @@ describe('[MCP.18] motivos-preventa', () => {
   it('en caja, sólo lo que la CAJA deja por debajo de lo surtido pide motivo', () => {
     const lines = [linea('caja_quita', 2, 2), linea('ya_faltaba', 2, 1), linea('bien', 1, 1), linea('sin_resolver', 1, 1)];
     const p: ProgresoPedido = { hist: [], marcas: {
-      caja_quita: { estado: 'nohay', vienen: 1, despues: false },
-      ya_faltaba: { estado: 'nohay', vienen: 1, despues: false },
-      bien: { estado: 'bien', vienen: 1, despues: false },
+      // [MCP.42] Resuelto = decidido y contado.
+      caja_quita: { estado: 'nohay', vienen: 1, despues: false, contado: 1, por: 'codigo' },
+      ya_faltaba: { estado: 'nohay', vienen: 1, despues: false, contado: 1, por: 'codigo' },
+      bien: { estado: 'bien', vienen: 1, despues: false, contado: 1, por: 'codigo' },
       sin_resolver: { estado: 'falta', vienen: 0, despues: false },
     } };
     expect(pidenMotivoEnCaja(lines, p).map((l) => l.key)).toEqual(['caja_quita']);

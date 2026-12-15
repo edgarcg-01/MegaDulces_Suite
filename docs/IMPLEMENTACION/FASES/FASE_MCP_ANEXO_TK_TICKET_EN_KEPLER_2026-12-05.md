@@ -518,6 +518,67 @@ revisa «el último».
 y se imprime la guía; cuántas guías se imprimieron a medio pescar. Se mide antes de R1, en sólo lectura, para tener el
 «antes».
 
+## 11. Ficha MCP.54 — la revisión cuenta pieza por pieza lo corto, y el pedido revisado sale con su lugar (piso o repisa) (2026-12-14) · firmada de palabra (Edgar vía el dev), en código local
+
+> Pedido de Dirección, transmitido por el dev: un área para dejar la mercancía de la ruta vecinal que ya pasó por la
+> caja, en **niveles**: lo grande (cajas, bultos) en el **piso**, lo chico (bolsas de 5 a 10 paquetes) en **repisa**; que
+> el sistema diga a qué nivel va cada pedido. Y en la revisión: *«cuando son 10 paquetes o 10 piezas, que pasen uno por
+> uno… si dice 3 paquetes de mazapán, tienen que escanear esos 3. Cuando son más de 10, o cajas o bultos, una sola pasada
+> y que confirmen la cantidad, como ahora»*. Alcance (dev, 2026-12-14): **la preventa de ruta vecinal y su revisión**
+> (`/almacen/pedidos/revision`), no el Checar de Telemarketing.
+
+**Cómo funciona hoy (leído en el código el 2026-12-14):**
+
+- La revisión de preventa (`presale-review.service.ts`, MCP.10/MCP.42) pide por renglón **cómo se identificó** el
+  producto (`identified_by`: escaneo, SKU o búsqueda) y **cuántos vinieron**, tecleado (`counted`). Un escaneo identifica;
+  no cuenta. Tres paquetes de mazapán se pueden dar por buenos con un escaneo y un «3».
+- No hay lugar para el pedido revisado. Las **posiciones de espera** `E01`–`E99` (GP.14,
+  `20261214155907_gp14_posiciones_de_embarque.js`) existen **sólo en local**, son de Telemarketing (la fila exige un
+  checado de `order_checks`) y la base **prohíbe** que una posición de espera tenga nivel (`ck_wh_bins_espera`). La
+  persona escoge la posición escaneándola: el sistema no decide.
+
+**La propuesta:**
+
+1. **Uno por uno** — renglón en paquete (PAQ) o pieza (PZA) con **10 o menos**: cada escaneo suma 1; la cantidad sale de
+   los escaneos, no se teclea. «Revisado» no se habilita hasta que cuadre o se diga el motivo de lo que falta.
+2. **Una pasada** — más de 10, o en caja, bulto o cubeta: se escanea una vez y se teclea la cantidad, como hoy.
+3. **El lugar** — al dar «revisado», si el pedido lleva al menos una caja, bulto o cubeta va al **N1 (piso)**; si todo va
+   en bolsa, a **N2 o N3 (repisa)**. La pantalla dice «Déjalo en N2 · E05» junto con la etiqueta (MCP.51), y el vendedor
+   lo ve en «Tu carga» (MCP.53): sabe dónde recogerlo.
+
+```text
+1. Acto:       que lo corto se cuente de verdad y que el pedido revisado tenga un lugar que el sistema decide
+2. Quién:      cajera / checadora de la revisión (PC con pistola) · quien acomoda · vendedor de ruta vecinal (celular) ·
+               cuántas personas: NO MEDIDO
+3. Cuándo:     al revisar cada pedido de preventa, antes de cobrar; el lugar, al dar «revisado»
+4. Tamaño:     MEDIANO. Contado (§A.5): tres papeles; cambia la regla de conteo que ya usan las cajeras (MCP.42) y
+               decide dónde queda la mercancía. No maneja dinero ni escribe en Kepler
+5. Datos:      sin tabla nueva (ley 2): las posiciones de espera de GP.14 (warehouse_bins familia `espera`) con su
+               nivel, y staging_placements que también acepte un pedido de preventa (hoy exige check_id). GP.14 no está
+               en prod: se ajusta antes de su primera migración. El «10» y el corte de nivel, como dato con dueño (ley 5)
+6. Heredado:   identified_by / counted de MCP.42 · lectura de códigos con su factor (MCP.10.3) · la etiqueta sola
+               (MCP.51) · GP.14 (posiciones, sólo local)
+7. Decisiones: D-54.1 a D-54.5, abajo
+8. Rebanadas:  R1 regla pura «¿uno por uno o una pasada?» (C1) → R2 la revisión la exige, servidor y pantalla (C2-C3) →
+               R3 nivel en la posición y asignación al revisar (C0-C2) → R4 «Déjalo en N2 · E05» y en «Tu carga» (C3)
+9. Pruebas:    3 PAQ exigen 3 escaneos (con 2 no se revisa) · 11 PAQ = una pasada con cantidad tecleada · 1 CJA = una
+               pasada · escanear la caja de un renglón en PAQ no suma 1 paquete · pedido con una caja → N1 · todo en
+               bolsa → N2/N3 · sin lugar libre en el nivel → lo dice y no inventa uno (negativa). Simulación de punta
+               a punta en el CI (como preventa.simulacion.it.spec.ts), antes de que lo use una cajera
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-54.1** | ¿El «10» se cuenta por renglón o por pedido? | a) por renglón (3 paquetes de mazapán) · b) por el pedido completo | **a)** | Es el ejemplo de Dirección, y un pedido de 40 paquetes en 8 productos sigue siendo corto por renglón |
+| **D-54.2** | ¿El corte es «10 o menos» uno por uno y «más de 10» una pasada? | sí · otro número | **Sí, como dato con dueño**, y se ajusta con lo medido | Ley 5: el número no va escrito en el código |
+| **D-54.3** | ¿Niveles? | a) N1 piso = lleva caja, bulto o cubeta; N2–N3 repisa = todo en bolsa · b) N1 y N2 para lo chico, N3 para cajas | **a)**, confirmar con Dirección (el pedido nombra los dos esquemas) | Lo pesado abajo; la repisa para lo que se carga con una mano |
+| **D-54.4** | Pedido mixto (2 cajas + 3 paquetes sueltos) | a) todo al N1 · b) se parte: cajas al piso, bolsa a la repisa | **a)** | Quien carga no debe juntar un pedido de dos lugares |
+| **D-54.5** | ¿Quién da de alta las posiciones y cuántas por nivel? | Gerencia de la 01 · almacén | **Gerencia de la 01**, contándolas en el andén | Es el espacio físico; el sistema sólo lo reparte |
+
+**Lo que no se midió:** cuántos renglones de preventa son de 10 o menos en paquetes o piezas (dice cuánto escaneo extra
+cae en la cajera); cuántos pedidos por día llevan caja; cuánto espacio hay en el andén. Se mide en prod en sólo lectura
+antes de R1, para tener el «antes».
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -633,3 +694,8 @@ y se imprime la guía; cuántas guías se imprimieron a medio pescar. Se mide an
 - **2026-12-14 (tarde)** — **TK.UI.1 🧪, el ticket doble** (el dev: *«arregla primero el ticket doble»*; R1 de la ficha §9). «Cobrar en Kepler» ya no escribe un segundo ticket a un pedido cobrado a mano: el adaptador le pregunta a Kepler en vivo por los tickets vivos del cliente en la caja de la ruta desde la captura del pedido, sin la marca `PD-` (`ticketsAMano`); el servicio descarta los ya ligados a otro pedido vivo y la compuerta dice cuál es, con su día y su total, y que se ligue en Pedidos › Preventa. La escritura lo vuelve a buscar bajo el candado de la apertura, para el ticket que entra mientras tanto. Sólo agrega un rechazo: nada nuevo se escribe. Pruebas: compuerta 3 (pura, corre en el CI) y de integración 6 contra Postgres local (el servicio con el escritor simulado; la consulta contra `md.kdm1` local con siete tickets de ejemplo; la escritura del adaptador real rechaza antes de escribir), 9/9; cuatro mutantes en rojo; `presale-control` sin base 174/174; `tsc` de libs/commercial 99 errores ajenos, 0 en estos archivos. NO MEDIDO: contra el Kepler de la 01 (ni lectura: lo decide el PM); la rama de la prueba que crea `md.kdm1` cuando la base no la tiene (la del CI). ⚠️ La prueba de integración que ya existía (`ticket-kepler.service.it.spec.ts`) compara exacto lo que recibe el escritor y ahora le llega `aMano`: espera la autorización del dev para cambiar esa línea (ley 16).
 - **2026-12-14 (noche)** — Pedido del dev: la guía debe valer desde que el vendedor carga, no desde que se imprime. Leído el flujo de hoy (pesca en `/llevar`, se pescan pedidos sin revisar ni cobrar, la cajera actualiza a mano, la impresión congela). Ficha **MCP.53 «Tu carga»** en §10, mediana, reemplaza R4/D-52.5; D-53.1 a D-53.5 para el PM y Gerencia de la 01. Sin código. NO MEDIDO: guías por día y espera entre revisado e impresión.
 - **2026-12-14 (noche)** — **Simulación por papeles de la preventa** (el dev: *«10 simulaciones donde juegues cada rol»*): `preventa.simulacion.it.spec.ts`, 10 escenarios encadenados con los servicios reales como `app_runtime`, en una transacción que se revierte: vendedora → surtidor → cajera que revisa → cobro en Kepler (escritor simulado) → pesca → cajera de guías → entrega → cajera que liquida. Local: **10/10**; 5 mutaciones del servicio de guías la ponen roja (liquidar la propia vuelta, entregar sin imprimir, reimprimir que recongela, imprimir un cancelado, quitar tras imprimir). **Sin fallas del producto.** Hallazgo de diseño, no de código: hoy se pescan e imprimen pedidos sin surtir, revisar ni cobrar (escenario 5) — lo resuelve MCP.53. NO MEDIDO: el job del CI y el escritor real de Kepler.
+- **2026-12-14 (noche)** — Pedido de Dirección vía el dev: área de espera en niveles (piso para lo que lleva caja, repisa para lo de bolsa) y revisión pieza por pieza en renglones de 10 o menos paquetes o piezas; alcance, la preventa de ruta vecinal y su revisión. Leído: la revisión pide `identified_by` + `counted` tecleado (MCP.42); las posiciones de espera de GP.14 son sólo locales, de Telemarketing y sin nivel. Ficha **MCP.54** en §11, mediana, D-54.1 a D-54.5. Sin código. NO MEDIDO: renglones de 10 o menos, pedidos con caja por día, espacio en el andén.
+- **2026-12-14 (noche)** — **MCP.54 🧪 en local** (el dev: *«Edgar ya me dio el sí y que terminemos todo ahora»*; D-54.1 a D-54.5 con la recomendación). C0: migración `20261214224033_mcp54_revision_pieza_por_pieza_y_lugar.js` (columnas `staging_*` en `presale_picks`, `ck_wh_bins_espera` admite nivel 1–3, la pregunta de la definición con sugerido 10). C1: `modoDeConteo` / `lugarDelPedido` / `elegirLugar` en contracts; `planearRevision` exige escaneos = contado sólo si el producto tiene código. C2: `finish` asigna lugar en savepoint; `GET/POST /presale-review/places` (`PREVENTA_GUIAS_GESTIONAR` / `ALMACEN_UBICACIONES_GESTIONAR`). C3: Revisión cuenta pieza por pieza (cada escaneo suma; teclear sólo admite 0), aviso «déjalo en N2 · E05 · repisa» hasta el siguiente cierre, y el lugar en la etiqueta. Pruebas: integración contra Postgres local como `app_runtime` 5/5; unitarias de contracts/engine; view 111/111 (6 archivos, 8 casos nuevos; uno atrapó que al completar con escaneos salía «completo» en vez de «bien»); `check:pantalla almacen` 0 nuevas. Mutantes en rojo (sin exigir escaneos, desempate de nivel al revés, todo a repisa, el «completo»). NO MEDIDO: CI; migración en prod; Edgar contestando la definición en /admin/definiciones (sin ella todo sigue en una pasada); dar de alta las posiciones de espera por nivel; reparto de `ALMACEN_UBICACIONES_GESTIONAR`; validación visual con la cuenta de la cajera. Límites: un escaneo de más sobre un renglón ya completo dice «ya lo revisaste» (no suma el sobrante); un código de caja escaneado en un renglón de paquetes cuenta 1; la familia «espera» la comparte Telemarketing (GP.14). No hecho: el lugar en la app del vendedor (MCP.53 «Tu carga» sigue en ficha).
+- **2026-12-14 (noche)** — **MCP.54 · panel «Lugares de espera»** (el dev: *«haz el panel para dar de alta las posiciones»*). Al pie de Revisión y cerrado (lo primero son los pedidos): N1 piso, N2 y N3 repisa, siempre los tres, con cuántos lugares, cuántos pedidos esperan y sus códigos; sin lugares lo dice y, sin permiso, manda a Gerencia. Dar de alta (1 a 20, nivel elegido) sólo con `ALMACEN_UBICACIONES_GESTIONAR` y con un segundo toque que confirma (ley 13); un error de carga se dice con «Reintentar», no como «sin lugares». Lo puro en `lugares-espera.ts`. Pruebas: `almacen-revision-preventa.lugares.spec.ts` 9/9 (incluye el lugar en el aviso y en la etiqueta al cerrar); Revisión completa 120/120; 2 mutantes en rojo (sin confirmar, error pintado como vacío); `check:pantalla almacen` 0 nuevas. NO MEDIDO: validación visual con la cuenta de Gerencia y de la cajera; el reparto del permiso en prod. No hecho: quitar o desactivar un lugar desde la pantalla.
+- **2026-12-15** — **MCP.55 🧪 «Quitar del pedido» en Revisión** (el dev, con el «sí» de Edgar según el dev; pidió los tres papeles). Surtidor y vendedor (antes del surtido) ya quitaban con motivo; la caja no. Ahora un producto contado se quita: no se cobra, se devuelve lo contado y lleva su porqué (por omisión «Lo pidió quitar el vendedor o el cliente»); «No quitar» lo deshace. Servidor `remove` en el cierre (`conteoQuitado`), pantalla y pruebas: integración 2/2, pantalla 4/4, almacén 1,521/1,521, 2 mutantes en rojo. Queda para decidir: el vendedor después de empezado el surtido (hoy bloqueado por `POLITICA_CORREGIR`, con su cifra).
+- **2026-12-15** — **MCP.56 🧪 El vendedor pide quitar y la caja lo aplica** (el dev, «opción A»). Con el surtido empezado el vendedor ya no corrige, pero ahora PIDE quitar un producto con su motivo (Mis pedidos › «Pedir quitar un producto»); queda en el renglón (`commercial.order_lines`, 4 columnas nuevas) y en la historia, y la cajera lo ve en Revisión y lo quita con «Quitar del pedido» (MCP.55), con lo dicho por el vendedor como nota. Pruebas: integración 5/5, reglas 8/8, caja 3/3, vendedor 6/6, 4 mutantes en rojo. Antes de soltar: aplicar la migración `20261215003847`.

@@ -243,7 +243,7 @@ function cargar() {
       ok(!rev.lines.some((l) => l.key.startsWith('borrado:')), 'no aparece ningún borrado que reponer');
 
       console.log('\n[3] La caja cierra con el payload de la pantalla');
-      const r = await como(CAJA, () => review.finish(A, { lines: rev.lines.map((l) => ({ key: l.key, final: l.ordered })) }));
+      const r = await como(CAJA, () => review.finish(A, { lines: rev.lines.map((l) => ({ key: l.key, final: l.ordered, counted: l.ordered, identified_by: 'codigo' })) }));
       ok(Math.abs(r.review.total_after - t1) < 0.005, `«Está bien» en todo: el total no se mueve (${r.review.total_before} → ${r.review.total_after})`);
       ok(r.review.lines.every((l) => l.resolution === 'bien'), `resoluciones: ${r.review.lines.map((l) => l.resolution)}`);
 
@@ -327,7 +327,7 @@ function cargar() {
         ok(revD.lines[0]?.substitutes_for === `${p1.nombre} en CJA`, `la caja lee «en lugar de ${revD.lines[0]?.substitutes_for}»`);
         ok(revD.lines.length === 1 && revD.lines[0].ordered === 8 && !revD.lines.some((l) => l.key.startsWith('borrado:')),
           `la caja revisa 8 PZA y no pide reponer la caja (${revD.lines.map((l) => `${l.key}:${l.ordered}`).join(', ')})`);
-        const rD = await como(CAJA, () => review.finish(D, { lines: revD.lines.map((l) => ({ key: l.key, final: l.ordered })) }));
+        const rD = await como(CAJA, () => review.finish(D, { lines: revD.lines.map((l) => ({ key: l.key, final: l.ordered, counted: l.ordered, identified_by: 'codigo' })) }));
         ok(Math.abs(rD.review.total_after - tD) < 0.005, `la caja cierra con el payload de la pantalla y el total no se mueve (${rD.review.total_after})`);
       }
 

@@ -3,11 +3,15 @@
  * revisando, qué hace cada botón y qué se manda al terminar. Se prueba sola (revision-caja.spec.ts).
  *
  * Pensado para cajeras mayores (David, 2026-10-29): UN producto a la vez, resaltado; los botones son para
- * cuando algo no cuadra. `[MCP.31]` (David, 2026-11-24): lo normal ya no es un toque sino ESCANEAR el producto;
- * a mano sólo lo que no se puede escanear ({@link sePuedeEscanear}).
+ * cuando algo no cuadra. `[MCP.31]` (David, 2026-11-24): lo normal ya no es un toque sino ESCANEAR el producto.
+ *
+ * `[MCP.42]` (David, 2026-12-09: «sin botón, no se lo pueden saltar»): escanear, teclear el SKU o buscar sólo
+ * IDENTIFICA el producto; la cantidad la teclea SIEMPRE la cajera, y lo que se cobra es lo que contó. Ya no hay
+ * «bien» ni «completar» de un toque. Hasta aquí un escaneo marcaba el renglón con lo PEDIDO: escanear una de las
+ * dos piezas que llegaron cobraba las tres pedidas, y escanear después de contar pisaba el conteo.
  */
-import type { PresaleReviewFinishRequest, PresaleReviewLine, PresaleReviewMatch } from '@megadulces/contracts';
-import { RANGO_COINCIDENCIA, coincidenciaDeCodigo } from '@megadulces/contracts';
+import type { OrderLineRemovalRequest, PresaleReviewFinishRequest, PresaleReviewIdentifiedBy, PresaleReviewLine, PresaleReviewMatch } from '@megadulces/contracts';
+import { RANGO_COINCIDENCIA, coincidenciaDeCodigo, identificacionDe } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 
 /**
@@ -16,16 +20,56 @@ import { coincideBusqueda } from '@megadulces/ui-web';
  *  · `falta` — vienen menos de lo pedido: pedírselo al surtidor o confirmar que no hay.
  *  · `sobra` — vinieron de más: devolverle lo que sobra al surtidor.
  *  · `bien` / `completo` / `nohay` / `devuelto` — ya resuelto.
+ *  · `vendido` — `[MCP.46]` vino de más y el cliente se lo quedó: se cobra todo lo contado.
  */
-export type EstadoRenglon = 'por_revisar' | 'falta' | 'sobra' | 'bien' | 'completo' | 'nohay' | 'devuelto';
+export type EstadoRenglon = 'por_revisar' | 'falta' | 'sobra' | 'bien' | 'completo' | 'nohay' | 'devuelto' | 'vendido' | 'quitado';
+
+/** `[MCP.46]` Lo que la caja pone EN LUGAR de un faltante (identificado y contado como cualquier renglón). */
+export interface SustitutoCaja {
+  product_id: string;
+  product_name: string;
+  sku: string | null;
+  unit: string;
+  factor: number;
+  /** Lo que contó, en `unit`. */
+  contado: number;
+  /** Cómo lo identificó. `null` sólo con `mismo`: es el renglón que ya se contó. */
+  por: Identificacion | null;
+  /** `[MCP.50]` El MISMO producto del renglón en una presentación más chica (no llegó la caja completa). */
+  mismo?: true;
+}
 
 export interface MarcaRenglon {
   estado: EstadoRenglon;
-  /** Cuántos vienen de verdad, en la unidad mostrada. */
+  /** Cuántos vienen de verdad, en la unidad mostrada. Antes de contar, lo que dejó el surtidor. */
   vienen: number;
   /** «Seguir con otro»: se espera al surtidor y el renglón pasa al final. */
   despues: boolean;
+  /** `[MCP.42]` Lo que tecleó la cajera; `null`/ausente = todavía no lo cuenta (y entonces no está resuelto). */
+  contado?: number | null;
+  /** `[MCP.42]` Cómo identificó el producto antes de contarlo. */
+  por?: Identificacion | null;
+  /** `[MCP.46]` Lo que se puso en su lugar (sólo en un faltante ya contado, que queda como «no hay»). */
+  sustituto?: SustitutoCaja | null;
+  /** `[MCP.54]` Pieza por pieza: cuántas veces se escaneó (cada escaneo es una pieza). Ausente = se tecleó. */
+  escaneos?: number;
 }
+
+/**
+ * `[MCP.54]` ¿Este renglón se cuenta escaneando pieza por pieza? Lo dice el servidor (`count_mode`, con el umbral que
+ * contestó Dirección) y sólo si el producto tiene código de barras: sin código no se le pide lo imposible y se teclea.
+ */
+export const cuentaPiezaPorPieza = (l: PresaleReviewLine): boolean =>
+  l.count_mode === 'pieza_por_pieza' && (l.codes?.length ?? 0) > 0;
+
+/** `[MCP.42]` Cómo se identifica un producto en caja: escaneándolo, tecleando su SKU o buscándolo. */
+export type Identificacion = Exclude<PresaleReviewIdentifiedBy, 'no_vino'>;
+
+/**
+ * `[MCP.42]` Hasta cuánto se puede cobrar de un renglón: lo pedido; si el surtido lo borró sin copia, sólo lo
+ * surtido (no puede volver al pedido). Lo contado arriba del tope se devuelve. Misma regla que el servidor.
+ */
+export const topeDe = (l: PresaleReviewLine): number => (l.restorable ? l.ordered : Math.min(l.ordered, l.picked));
 
 export interface ProgresoPedido {
   marcas: Record<string, MarcaRenglon>;
@@ -33,8 +77,41 @@ export interface ProgresoPedido {
   hist: Array<{ key: string; antes: MarcaRenglon }>;
 }
 
-const RESUELTOS: ReadonlySet<EstadoRenglon> = new Set(['bien', 'completo', 'nohay', 'devuelto']);
-export const resuelto = (m: MarcaRenglon | undefined): boolean => !!m && RESUELTOS.has(m.estado);
+const RESUELTOS: ReadonlySet<EstadoRenglon> = new Set(['bien', 'completo', 'nohay', 'devuelto', 'vendido', 'quitado']);
+
+/**
+ * `[MCP.55]` ¿Se puede quitar del pedido? Sólo lo que llegó y ya se contó (más de 0): quitar lo que no llegó es
+ * «No hay». Lo puesto en lugar de un faltante se deshace con «Anterior», no se quita aquí.
+ */
+export const puedeQuitarse = (m: MarcaRenglon | undefined): boolean =>
+  !!m && resuelto(m) && m.estado !== 'quitado' && m.estado !== 'nohay' && (m.contado ?? 0) > 0 && !m.sustituto;
+
+/** `[MCP.56]` La petición del vendedor, en una línea: «Pidió quitarlo Ana · Me equivoqué de producto: …». */
+export function textoPideQuitar(rq: OrderLineRemovalRequest | null | undefined): string {
+  if (!rq) return '';
+  const quien = String(rq.by_name ?? '').trim();
+  const nota = String(rq.reason_note ?? '').trim();
+  return `${quien ? `Pidió quitarlo ${quien}` : 'El vendedor pidió quitarlo'} · ${rq.reason_label}${nota ? `: ${nota}` : ''}`;
+}
+
+/**
+ * `[MCP.56]` El motivo con que la caja quita un renglón que el vendedor pidió quitar: «Lo pidió quitar el vendedor
+ * o el cliente», con lo que dijo el vendedor como nota (recortada al tope de la nota).
+ */
+export function motivoAlQuitar(rq: OrderLineRemovalRequest | null | undefined, tope: number): { reason: string; note: string } {
+  const nota = rq ? textoPideQuitar(rq) : '';
+  return { reason: 'lo_pidio_quitar', note: nota.length > tope ? nota.slice(0, tope) : nota };
+}
+
+/** `[MCP.46]` ¿Se puede cambiar este faltante por otro producto? Ya contado, corto y con renglón vivo. */
+export const puedeCambiarse = (l: PresaleReviewLine, m: MarcaRenglon | undefined): boolean =>
+  !!m && m.contado != null && m.estado === 'falta' && l.restorable && !l.key.startsWith('borrado:');
+
+/** `[MCP.46]` ¿Puede el cliente quedarse con lo que vino de más? Ya contado, sobra y con renglón vivo. */
+export const puedeQuedarse = (l: PresaleReviewLine, m: MarcaRenglon | undefined): boolean =>
+  !!m && m.contado != null && m.estado === 'sobra' && l.restorable && !l.key.startsWith('borrado:');
+/** `[MCP.42]` Resuelto = decidido Y contado: un renglón sin conteo (p. ej. de un progreso guardado antes) se vuelve a contar. */
+export const resuelto = (m: MarcaRenglon | undefined): boolean => !!m && RESUELTOS.has(m.estado) && m.contado != null;
 
 /** De dónde parte cada renglón: lo que dejó el surtidor contra lo pedido. */
 export function estadoPorCantidad(ordered: number, vienen: number, eraFalta: boolean): EstadoRenglon {
@@ -45,7 +122,7 @@ export function estadoPorCantidad(ordered: number, vienen: number, eraFalta: boo
 
 export function progresoInicial(lines: PresaleReviewLine[]): ProgresoPedido {
   const marcas: Record<string, MarcaRenglon> = {};
-  for (const l of lines) marcas[l.key] = { estado: l.picked < l.ordered ? 'falta' : 'por_revisar', vienen: l.picked, despues: false };
+  for (const l of lines) marcas[l.key] = { estado: l.picked < l.ordered ? 'falta' : 'por_revisar', vienen: l.picked, despues: false, contado: null, por: null };
   return { marcas, hist: [] };
 }
 
@@ -67,18 +144,14 @@ export const resueltos = (lines: PresaleReviewLine[], p: ProgresoPedido): number
 
 /**
  * `[MCP.10.3]` Lo que pasó con lo que se escaneó o escribió.
- *  · `confirmado` — `[MCP.31]` se escaneó (código o SKU) un renglón por revisar: quedó «bien» ENTERO.
- *  · `completado` — `[MCP.31]` se escaneó el faltante que ya se estaba atendiendo: quedó «completo».
- *  · `elegido` — es de este pedido pero hay que mirarlo: se encontró por nombre (escribir no es tener el
- *    producto en la mano), es un faltante que todavía no se atendía, vino de más, o no se puede volver al pedido.
+ *  · `identificado` — `[MCP.42]` es un producto pendiente de este pedido: la pantalla pide cuántos vienen. Nunca
+ *    marca nada solo, ni con lo pedido ni con lo surtido. `por` dice cómo se identificó (código, SKU o búsqueda).
  *  · `ya_revisado` · `varios` (más de un pendiente coincide: no se adivina) · `no_es` (no es de este pedido:
  *    la pantalla lo busca en los otros pedidos por revisar).
  */
 export type Escaneo =
   | { tipo: 'vacio' }
-  | { tipo: 'confirmado'; line: PresaleReviewLine }
-  | { tipo: 'completado'; line: PresaleReviewLine }
-  | { tipo: 'elegido'; line: PresaleReviewLine; match: PresaleReviewMatch }
+  | { tipo: 'identificado'; line: PresaleReviewLine; por: Identificacion }
   | { tipo: 'ya_revisado'; line: PresaleReviewLine }
   | { tipo: 'varios'; lines: PresaleReviewLine[]; match: PresaleReviewMatch }
   | { tipo: 'no_es' };
@@ -89,16 +162,12 @@ export type Escaneo =
  * código sin ceros a la izquierda) y, si nada coincide, por nombre con el buscador compartido de la suite
  * (cada palabra, sin acentos). Sólo cuenta la forma más segura que haya coincidido.
  *
- * `[MCP.31]` (David, 2026-11-24: se quita «Está bien»; **un escaneo = todo el renglón**). Lo que se ESCANEA —por
- * código, en cualquier unidad, o por SKU— marca el renglón por revisar como «bien» entero, aunque sean 12. Lo
- * encontrado por NOMBRE nunca confirma: escribir no prueba que el producto esté en la mano. Un faltante se
- * completa escaneándolo sólo si la cajera lo está atendiendo (`atendiendo`: la pantalla pasa el faltante que tiene
- * abierto en grande o el que ya señaló —escaneándolo, tocándolo o contándolo—) o lo dejó «esperando al surtidor».
- * Si no lo está atendiendo, el primer escaneo sólo lo señala y lo trae al frente. Un renglón que ya no puede volver
- * al pedido (`restorable: false`) sólo se señala.
+ * `[MCP.42]` (David, 2026-12-09) Lo escaneado o escrito SÓLO identifica: el producto pendiente que coincide se
+ * devuelve como `identificado` y la pantalla pide cuántos vienen. Ya no marca «bien» ni «completo» con lo pedido
+ * (eso era `[MCP.31]`, «un escaneo = todo el renglón», y cobraba lo que no llegó). El progreso no cambia aquí.
  */
 export function alEscanear(
-  lines: PresaleReviewLine[], p: ProgresoPedido, texto: string, atendiendo: string | null = null,
+  lines: PresaleReviewLine[], p: ProgresoPedido, texto: string,
 ): { escaneo: Escaneo; progreso: ProgresoPedido } {
   const q = String(texto ?? '').trim();
   if (!q) return { escaneo: { tipo: 'vacio' }, progreso: p };
@@ -120,15 +189,7 @@ export function alEscanear(
   if (!pendientes.length) return { escaneo: { tipo: 'ya_revisado', line: hallados[0].l }, progreso: p };
   if (pendientes.length > 1) return { escaneo: { tipo: 'varios', lines: pendientes.map((x) => x.l), match: pendientes[0].match }, progreso: p };
   const { l, match } = pendientes[0];
-  const m = p.marcas[l.key];
-  const estado = m?.estado ?? 'por_revisar';
-  if (match !== 'nombre' && l.restorable) {
-    if (estado === 'por_revisar') return { escaneo: { tipo: 'confirmado', line: l }, progreso: aplicar(p, l, { tipo: 'bien' }) };
-    if (estado === 'falta' && (l.key === atendiendo || !!m?.despues)) {
-      return { escaneo: { tipo: 'completado', line: l }, progreso: aplicar(p, l, { tipo: 'completar' }) };
-    }
-  }
-  return { escaneo: { tipo: 'elegido', line: l, match }, progreso: p };
+  return { escaneo: { tipo: 'identificado', line: l, por: identificacionDe(match) }, progreso: p };
 }
 
 /**
@@ -150,29 +211,68 @@ export function filtraLaLista(texto: string): boolean {
   return !!t && !/^\d{8,}$/.test(t);
 }
 
-/** Lo que hace cada botón sobre UN renglón. Devuelve un progreso nuevo (no muta). */
+/**
+ * Lo que hace cada botón sobre UN renglón. Devuelve un progreso nuevo (no muta). `[MCP.42]` Ya no hay «bien» ni
+ * «completar»: lo único que resuelve un renglón es CONTARLO (con cómo se identificó). «No hay» y «Ya los devolví»
+ * deciden sobre un renglón YA contado; sin conteo no hacen nada.
+ */
 export type Accion =
-  | { tipo: 'bien' | 'completar' | 'nohay' | 'devuelto' | 'despues' }
-  | { tipo: 'contar'; vienen: number };
+  | { tipo: 'nohay' | 'devuelto' | 'despues' | 'quedar' }
+  | { tipo: 'contar'; vienen: number; por: Identificacion }
+  /** `[MCP.54]` Un escaneo más del código de un renglón pieza por pieza: suma 1 a lo contado. */
+  | { tipo: 'pieza' }
+  /** `[MCP.55]` Llegó, pero el cliente o el vendedor ya no lo quiere: no se cobra y lo contado se devuelve. */
+  | { tipo: 'quitar' }
+  | { tipo: 'sustituir'; sustituto: SustitutoCaja };
 
 export function aplicar(p: ProgresoPedido, l: PresaleReviewLine, a: Accion): ProgresoPedido {
-  const antes = p.marcas[l.key] ?? { estado: 'por_revisar', vienen: l.picked, despues: false };
-  // Un renglón que el surtido borró sin copia no puede volver al pedido: sólo «No hay» o «después».
-  if (!l.restorable && (a.tipo === 'completar' || a.tipo === 'contar' || a.tipo === 'bien' || a.tipo === 'devuelto')) return p;
+  const antes = p.marcas[l.key] ?? { estado: 'por_revisar', vienen: l.picked, despues: false, contado: null, por: null };
   let despues: MarcaRenglon;
   switch (a.tipo) {
-    case 'bien': despues = { ...antes, estado: 'bien', vienen: l.ordered, despues: false }; break;
-    case 'completar':
-      despues = { ...antes, estado: 'completo', vienen: l.ordered, despues: false }; break;
-    case 'nohay': despues = { ...antes, estado: 'nohay', despues: false }; break;
-    case 'devuelto': despues = { ...antes, estado: 'devuelto', despues: false }; break;
+    case 'nohay':
+      if (antes.contado == null) return p;
+      despues = { ...antes, estado: 'nohay', despues: false }; break;
+    case 'devuelto':
+      if (antes.contado == null) return p;
+      despues = { ...antes, estado: 'devuelto', despues: false }; break;
+    case 'quedar':
+      // [MCP.46] Vino de más y el cliente se lo queda: se cobra todo lo contado.
+      if (!puedeQuedarse(l, antes)) return p;
+      despues = { ...antes, estado: 'vendido', despues: false }; break;
+    case 'sustituir': {
+      // [MCP.46] Lo que faltó se cambia por otro producto: el original queda en lo contado («no hay») y el otro se cobra.
+      if (!puedeCambiarse(l, antes)) return p;
+      const sus = a.sustituto;
+      if (!(Number(sus.contado) > 0) || !sus.product_id || !(sus.factor > 0)) return p;
+      despues = { ...antes, estado: 'nohay', despues: false, sustituto: { ...sus, contado: Number(sus.contado) } };
+      break;
+    }
     case 'despues':
       // No es una decisión: no entra al historial de «Anterior».
       return { ...p, marcas: { ...p.marcas, [l.key]: { ...antes, despues: true } } };
+    case 'quitar':
+      if (!puedeQuitarse(antes)) return p;
+      despues = { ...antes, estado: 'quitado', despues: false }; break;
+    case 'pieza': {
+      if (!cuentaPiezaPorPieza(l)) return p;
+      const n = (antes.escaneos ?? 0) + 1;
+      const tope = topeDe(l);
+      // Lo que dejó el surtidor, no los escaneos previos: con 1 de 3 el renglón ya está en «falta» y al completar
+      // saldría «completo» en vez de «bien».
+      const eraFalta = l.picked !== l.ordered;
+      const estado = !l.restorable && n <= tope ? 'nohay' : estadoPorCantidad(tope, n, eraFalta);
+      despues = { estado, vienen: n, despues: false, contado: n, por: 'codigo', escaneos: n };
+      break;
+    }
     case 'contar': {
-      const vienen = Math.max(0, a.vienen);
+      const vienen = Math.max(0, Number(a.vienen));
+      if (!Number.isFinite(vienen)) return p;
       const eraFalta = antes.estado === 'falta' || antes.estado === 'sobra' || l.picked < l.ordered;
-      despues = { estado: estadoPorCantidad(l.ordered, vienen, eraFalta), vienen, despues: false };
+      // Contra el tope: un renglón borrado sin copia no puede subir, así que lo que llegue de él se devuelve, y
+      // hasta el tope es «no hubo» (no «completo»: no se puede reponer lo que faltó).
+      const tope = topeDe(l);
+      const estado = !l.restorable && vienen <= tope ? 'nohay' : estadoPorCantidad(tope, vienen, eraFalta);
+      despues = { estado, vienen, despues: false, contado: vienen, por: a.por };
       break;
     }
   }
@@ -186,16 +286,47 @@ export function deshacer(p: ProgresoPedido): ProgresoPedido {
   return { marcas: { ...p.marcas, [ultimo.key]: ultimo.antes }, hist: p.hist.slice(0, -1) };
 }
 
-/** Lo que se manda al terminar: lo que se queda en el pedido y lo que se devolvió. */
+/**
+ * Lo que se manda al terminar. `[MCP.42]` Sale del CONTEO: se cobra lo contado hasta el tope y se devuelve lo que
+ * pase de él, con lo contado y cómo se identificó cada producto (el servidor lo exige y lo vuelve a calcular).
+ */
 export function cuerpoDeCierre(lines: PresaleReviewLine[], p: ProgresoPedido): PresaleReviewFinishRequest {
   return {
     lines: lines.map((l) => {
       const m = p.marcas[l.key];
-      if (!m || !resuelto(m)) throw new Error(`Falta revisar «${l.product_name}».`);
-      if (m.estado === 'nohay') return { key: l.key, final: Math.min(m.vienen, l.ordered) };
-      if (m.estado === 'devuelto') return { key: l.key, final: l.ordered, returned: Math.max(0, m.vienen - l.ordered) };
-      return { key: l.key, final: l.ordered };
+      if (!m || !resuelto(m) || m.contado == null) throw new Error(`Falta revisar «${l.product_name}».`);
+      const contado = m.contado;
+      // [MCP.46] «Se queda con lo de más»: se cobra todo lo contado y no se devuelve nada.
+      const tope = m.estado === 'vendido' ? contado : topeDe(l);
+      const final = Math.min(contado, tope);
+      const devuelto = Math.max(0, +(contado - tope).toFixed(3));
+      if (contado > 0 && !m.por) throw new Error(`Falta identificar «${l.product_name}»: escanéalo, escribe su SKU o búscalo.`);
+      const identified_by: PresaleReviewIdentifiedBy = contado > 0 && m.por ? m.por : 'no_vino';
+      // [MCP.55] Quitado: no se cobra nada y todo lo contado regresa al almacén.
+      if (m.estado === 'quitado') {
+        return {
+          key: l.key, final: 0, returned: contado, counted: contado, identified_by, remove: true,
+          ...(cuentaPiezaPorPieza(l) && m.escaneos != null && identified_by === 'codigo' ? { scans: m.escaneos } : {}),
+        };
+      }
+      return {
+        key: l.key, final, ...(devuelto > 0 ? { returned: devuelto } : {}), counted: contado, identified_by,
+        // [MCP.54] Pieza por pieza: el servidor exige que los escaneos sean lo contado.
+        ...(cuentaPiezaPorPieza(l) && m.escaneos != null && identified_by === 'codigo' ? { scans: m.escaneos } : {}),
+        ...(m.estado === 'vendido' ? { keep_extra: true } : {}),
+      };
     }),
+    // [MCP.46] Lo que se puso en lugar de un faltante.
+    ...(() => {
+      const substitutes = lines.flatMap((l) => {
+        const sus = p.marcas[l.key]?.sustituto;
+        if (!sus) return [];
+        const base = { for_key: l.key, product_id: sus.product_id, quantity: sus.contado, qty_unit: sus.unit, qty_factor: sus.factor };
+        // [MCP.50] El mismo producto en otra unidad no se identifica otra vez: lo dice `same_product`.
+        return [sus.mismo ? { ...base, same_product: true as const } : { ...base, identified_by: sus.por ?? undefined }];
+      });
+      return substitutes.length ? { substitutes } : {};
+    })(),
   };
 }
 
@@ -245,3 +376,51 @@ export function textoAtraso(dias: number): string | null {
 
 /** Paso del − / +: medio en lo que se pesa, uno en lo demás. */
 export const pasoDe = (unidad: string): number => (/^(KG|GR|LT|LTS|L|ML)$/i.test(unidad) ? 0.5 : 1);
+
+/** `[MCP.42]` ¿La unidad se pesa o se mide? Entonces el conteo admite decimales. Misma regla que el servidor. */
+export const esPesable = (unidad: string): boolean => /^(KG|GR|LT|LTS|L|ML)$/i.test(String(unidad ?? '').trim());
+
+/**
+ * `[MCP.42]` Lo que tecleó la cajera en «¿Cuántos vienen?». `null` = todavía nada (no se puede guardar).
+ * `codigo` = una ráfaga larga de dígitos: es el LECTOR, que escribió en la casilla de la cantidad el código del
+ * siguiente producto; no es una cantidad (un «7501234567890» no se guarda como piezas: se trata como escaneo).
+ */
+export function leerConteo(
+  texto: string, unidad: string, esCodigoDelPedido: (t: string) => boolean = () => false,
+): { n: number } | { error: string } | { codigo: string } | null {
+  const t = String(texto ?? '').trim();
+  if (!t) return null;
+  // Es el lector, no una cantidad: una ráfaga larga de dígitos, un número con ceros a la izquierda (`006001`, el
+  // código interno de Kepler de una pieza: ninguna cantidad se escribe así), o cualquier código o SKU de este pedido
+  // de 4 caracteres o más. Sin esto `006001` se guardaba como 6001 piezas y «Ya los devolví» cobraba lo pedido.
+  if (/^\d{8,}$/.test(t) || /^0\d/.test(t) || (t.length >= 4 && esCodigoDelPedido(t))) return { codigo: t };
+  if (!/^\d+([.,]\d+)?$/.test(t)) {
+    return /[A-Za-z]/.test(t) && esCodigoDelPedido(t) ? { codigo: t } : { error: 'Escribe sólo el número.' };
+  }
+  const n = Number(t.replace(',', '.'));
+  if (!Number.isFinite(n) || n < 0) return { error: 'Escribe sólo el número.' };
+  if (!esPesable(unidad) && !Number.isInteger(n)) return { error: `En ${unidad} va entero.` };
+  // Hasta 3 decimales: el servidor compara lo devuelto con esa precisión (con más, «se devuelven 0, no 0»).
+  if (/[.,]\d{4,}$/.test(t)) return { error: 'Hasta 3 decimales.' };
+  if (n > 99999) return { error: 'Revisa la cantidad: es demasiado.' };
+  return { n };
+}
+
+/**
+ * `[MCP.42]` Un progreso guardado en el navegador ANTES de que el conteo fuera obligatorio trae renglones «bien»,
+ * «completo», «no hay» o «devuelto» sin conteo: ya no cuentan como resueltos, pero la pantalla no tenía tarjeta para
+ * ellos y se quedaban en blanco. Se regresan a como empezaron (por revisar o faltante), para contarlos.
+ */
+export function sanearProgreso(lines: PresaleReviewLine[], p: ProgresoPedido): ProgresoPedido {
+  const inicial = progresoInicial(lines);
+  let cambio = false;
+  const marcas: Record<string, MarcaRenglon> = { ...p.marcas };
+  for (const l of lines) {
+    const m = marcas[l.key];
+    if (m && RESUELTOS.has(m.estado) && m.contado == null) {
+      marcas[l.key] = inicial.marcas[l.key];
+      cambio = true;
+    }
+  }
+  return cambio ? { marcas, hist: [] } : p;
+}

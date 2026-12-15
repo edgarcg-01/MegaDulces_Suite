@@ -771,7 +771,7 @@ vendedora.
 **Fuera de esta ficha:** cancelar un pedido surtido a medias (849 en 30 días). La mercancía ya salió del anaquel y
 habría que regresarla (GP.16): es otra decisión.
 
-### 6.13 Ficha para Edgar — en Revisión, elegir la unidad del producto (MCP.49, MCP.50) (⬜ espera tu «sí», 2026-12-14)
+### 6.13 En Revisión, elegir la unidad del producto (MCP.49, MCP.50) (🧪 en código, 2026-12-14)
 
 > **Espera tu «sí».** Es **mediana**: escribe cantidades que se cobran (método §A.5, pregunta 2) y la R2 cambia una regla
 > del servidor que hoy rechaza el caso. Sin código todavía.
@@ -828,6 +828,17 @@ FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que 
 |---|---|---|---|---|
 | **D26** | ¿Se abre MCP.49 + MCP.50? | a) las dos · b) sólo R1 · c) esperar | **a)** | Lo pidió David para los dos casos; la R1 casi no toca el servidor y la R2 copia lo que Surtir ya probó |
 | **D27** | En la R2, ¿se puede poner **más** de lo que faltó en otra unidad? (faltó 1 CJA de 24, vienen 3 PAQ de 10 = 30) | a) no: hasta lo que faltó, hacia abajo, como Surtir (`topeEnUnidad`) · b) sí, y el pedido sube | **a)** | Es la misma regla que el surtidor ya usa; si el cliente se queda con lo de más, ya existe «Se queda con lo de más» (MCP.46) |
+
+**Firmado (2026-12-14):** Edgar dio el «sí» a la ficha, comunicado por David; se tomaron las recomendaciones, D24 a) y
+D25 a). Construido el mismo día:
+
+| Capa | Estado | Verificado contra / Prueba |
+|---|---|---|
+| C0 | no aplica | Sin tabla, columna ni migración. Unidades y factor: la escalera de Kepler de la sucursal (`escalerasDeAlmacen`, la misma de Surtir) |
+| C1 | 🧪 | `validarSustitutos` acepta el mismo producto sólo con `same_product`; `unidadDelSustituto` (nueva) toma unidad y factor de la escalera y pone el tope. `presale-review.unidades.spec.ts` 9 casos, 2 mutantes en rojo |
+| C2 | 🧪 | `finish` escribe la unidad de la escalera (ya no la de la pantalla); ruta nueva `GET …/presale-review/:id/lines/:lineId/other-units` con `PREVENTA_GUIAS_GESTIONAR`. `test-newdb-revision-caja.js` §[8] contra Postgres local: 49/49 |
+| C3 | 🧪 · sin validación visual | Selector de unidad al cambiar de producto y «Contar en otra unidad». `almacen-revision-preventa.unidades.spec.ts` 5 casos, 2 mutantes en rojo; `check:pantalla` 0 fallas |
+| C4 | ⬜ | Sin migración ni permiso nuevo (la llave de la caja ya está repartida). Falta subirlo, CI y verlo en prod desde el menú |
 
 **Lo que no se midió:** cuántas revisiones terminan hoy con un faltante que se pudo cubrir en otra unidad (se lee en las
 revisiones guardadas, en sólo lectura y con permiso); si el precio de Kepler que muestra el selector lleva impuestos

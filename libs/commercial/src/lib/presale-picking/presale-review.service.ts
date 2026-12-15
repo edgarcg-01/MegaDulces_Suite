@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { ScopeService, TenantKnexService } from '@megadulces/platform-core';
+import { ScopeService, TenantKnexService, todayMx } from '@megadulces/platform-core';
 import type {
   PresalePickReport,
   PresaleReviewDetail,
@@ -11,15 +11,22 @@ import type {
   PresaleReviewLine,
   PresaleReviewResult,
   PresaleReviewSearchResponse,
+  PresaleSubstituteResponse,
+  PresaleOtherUnitsResponse,
+  PresaleReviewPlace,
+  PresaleStagingSpot,
+  PresaleStagingPlacesResponse,
 } from '@megadulces/contracts';
+import { DEFINICION_UMBRAL_PIEZA_POR_PIEZA, elegirLugar, lugarDelPedido, modoDeConteo, resolverDefinicion } from '@megadulces/contracts';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
 import { estadoDeProductos, type EstadoEnSucursal } from '../commercial-inventory/stock-state';
 import { PresalePickingService } from './presale-picking.service';
-import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeFicha, planearRevision, type RenglonVivo } from './presale-review.engine';
+import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeFicha, planearRevision, unidadDelSustituto, validarSustitutos, type RenglonVivo } from './presale-review.engine';
+import { unidadesDeEscalera } from './presale-substitute.engine';
 import { kdiiPorSku } from '../shared/kdii-lectura';
 import { DiaInvalido, diaDeConsulta } from './bandeja-dia';
-import { MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import { MOTIVOS_CAJA, MOTIVOS_PEDIR_QUITAR, MOTIVO_OBLIGATORIO_EN_SERVIDOR, etiquetaDeMotivo } from '@megadulces/contracts';
 import { MotivoInvalido, armarJustificantes, conMotivosEnRevision, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
 
@@ -103,17 +110,9 @@ export class PresaleReviewService {
       // [MCP.10.3] Los códigos de Kepler de la sucursal, para escanear. Ayuda, no requisito: si no se leen,
       // `codes` va ausente y la pantalla lo DECLARA (se toca en la lista). En un savepoint: una lectura que
       // falla no puede abortar la transacción de la que cuelga el resto del detalle.
-      let codigos: Map<string, PresaleReviewLine['codes']> | null = null;
-      const sucursal = String(fila['warehouse_code'] ?? '').trim();
-      const skus = [...new Set(renglones.map(skuDeRenglon).filter((s): s is string => !!s))];
-      if (sucursal && skus.length) {
-        try {
-          const fichas = await trx.transaction((sp) => kdiiPorSku(sp, sucursal, skus));
-          codigos = new Map(fichas.map((f) => [f.sku, codigosDeFicha(f)]));
-        } catch (e) {
-          this.logger.warn(`[MCP.10.3] no se pudieron leer los códigos de Kepler de ${fila['code']}: ${(e as Error).message}`);
-        }
-      }
+      const codigos = await this.codigosDeSkus(trx, fila, renglones.map(skuDeRenglon));
+      // [MCP.54] El umbral de «pieza por pieza» que contestó Dirección; sin él, todo de una pasada.
+      const regla = await this.umbralPiezaPorPieza(trx);
       const lines: PresaleReviewLine[] = renglones.map((r) => {
         let stock: PresaleReviewLine['stock'] = null;
         if (estado && r.product_id) {
@@ -127,6 +126,7 @@ export class PresaleReviewService {
           ordered: r.ordered, picked: r.picked, restorable: r.restorable, stock,
           ...(r.substitutes_for ? { substitutes_for: r.substitutes_for } : {}),
           ...(codigos ? { codes: sku ? codigos.get(sku) ?? [] : [] } : {}),
+          count_mode: modoDeConteo(r, regla.umbral),
         };
       });
       // [MCP.18] Por qué cambió antes de llegar a caja: lo que corrigió la vendedora y lo que quitó el surtido.
@@ -135,7 +135,7 @@ export class PresaleReviewService {
         reporte: (fila['report'] as PresalePickReport | null) ?? null,
         surtio: { name: (fila['finished_by_name'] as string) ?? null, at: fila['finished_at'] as string },
       });
-      return { order: this.aRenglon(fila), lines, justifications };
+      return { order: this.aRenglon(fila), lines, justifications, count_rule: regla };
     });
   }
 
@@ -189,6 +189,14 @@ export class PresaleReviewService {
     });
   }
 
+  /**
+   * `[MCP.46]` Qué poner en lugar de un faltante desde la caja: el MISMO buscador del surtidor (MCP.13) —con precio
+   * en la sucursal, sin promociones, sin lo que ya está en el pedido—, con la llave de la caja.
+   */
+  substitutes(orderId: string, lineId: string, q: string, query: Record<string, unknown> = {}): Promise<PresaleSubstituteResponse> {
+    return this.picking.substitutes(orderId, lineId, q, query);
+  }
+
   async finish(orderId: string, dto: PresaleReviewFinishRequest, query: Record<string, unknown> = {}): Promise<PresaleReviewFinishResponse> {
     if (!UUID_RE.test(orderId)) throw new BadRequestException('id inválido');
     const { userId, nombre } = await this.picking.quien();
@@ -209,9 +217,18 @@ export class PresaleReviewService {
         if (e instanceof MotivoInvalido) throw new BadRequestException(e.message);
         throw e;
       }
+      // [MCP.54] Pieza por pieza: el umbral vigente y qué renglones tienen código de barras en Kepler (sólo se exige
+      // escanear lo que se puede escanear; si los códigos no se leen, no se exige lo que no se puede comprobar).
+      const regla = await this.umbralPiezaPorPieza(trx);
+      let escaneables: Set<string> | null = null;
+      if (regla.umbral != null) {
+        const skuDe = await this.skusDeRenglones(trx, renglones);
+        const codigos = await this.codigosDeSkus(trx, fila, renglones.map(skuDe));
+        if (codigos) escaneables = new Set(renglones.filter((r) => (codigos.get(skuDe(r) ?? '') ?? []).length > 0).map((r) => r.key));
+      }
       let plan;
       try {
-        plan = planearRevision(renglones, dto?.lines ?? []);
+        plan = planearRevision(renglones, dto?.lines ?? [], { umbral: regla.umbral, escaneables });
       } catch (e) {
         if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
         throw e;
@@ -219,25 +236,65 @@ export class PresaleReviewService {
       // [MCP.18] D4: lo que la caja deja por debajo de lo surtido trae su porqué, o no se escribe nada.
       if (MOTIVO_OBLIGATORIO_EN_SERVIDOR) {
         try {
-          exigirMotivosDeRenglones(plan.lines.filter((l) => l.final < l.picked - 1e-9).map((l) => ({ id: l.key, product_name: l.product_name })), motivos);
+          // [MCP.55] Lo que se quita del pedido lleva su porqué siempre, aunque el surtidor no hubiera dejado nada.
+          exigirMotivosDeRenglones(plan.lines.filter((l) => l.final < l.picked - 1e-9 || l.removed).map((l) => ({ id: l.key, product_name: l.product_name })), motivos);
         } catch (e) {
           if (e instanceof MotivoInvalido) throw new BadRequestException(e.message);
           throw e;
         }
       }
+      // [MCP.46] Lo que la caja pone en lugar de un faltante: se valida ANTES de escribir nada.
+      let sustitutos: ReturnType<typeof validarSustitutos>;
+      try {
+        sustitutos = validarSustitutos((dto as { substitutes?: Array<Record<string, unknown>> })?.substitutes, plan, renglones);
+      } catch (e) {
+        if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
+        throw e;
+      }
+      // [MCP.49][MCP.50] La unidad y su factor salen de la escalera de Kepler de la sucursal, no de la pantalla.
+      const unidadesPuestas = await this.unidadesDeSustitutos(trx, String(fila['warehouse_id']), sustitutos, plan, renglones);
       let totales = { total_before: Number(fila['total']), total_after: Number(fila['total']) };
       if (plan.cambia) {
         totales = await this.orders.ajustarTrasRevision(trx, orderId, plan, `revisión en caja: ${nombre}`);
       }
-      const review: PresaleReviewResult = { lines: conMotivosEnRevision(plan.lines, motivos), ...totales };
+      const puestos: NonNullable<PresaleReviewResult['substitutes']> = [];
+      if (sustitutos.length) {
+        // El precio es el de Kepler de la sucursal (MCP.13): sin precio, se rechaza y no se escribe nada.
+        const escritos = await this.orders.agregarSustitutos(trx, orderId, sustitutos.map((x, i) => ({
+          product_id: x.product_id, quantity: x.quantity, qty_unit: unidadesPuestas[i].unit, qty_factor: unidadesPuestas[i].factor,
+          for_product_name: x.for_product_name,
+          notes: x.mismo
+            ? `En ${unidadesPuestas[i].unit}: no llegó ${renglones.find((r) => r.key === x.for_key)?.unit ?? 'la presentación pedida'} completa (contado en caja)`
+            : `En lugar de «${x.for_product_name}» (cambiado en caja)`,
+        })));
+        const nombres = new Map((await trx('catalog.products').whereIn('id', sustitutos.map((x) => x.product_id)).select('id', 'nombre'))
+          .map((p: { id: string; nombre: string }) => [p.id, p.nombre] as const));
+        sustitutos.forEach((x, i) => puestos.push({
+          for_key: x.for_key, for_product_name: x.for_product_name, product_id: x.product_id,
+          product_name: nombres.get(x.product_id) ?? '', quantity: x.quantity, unit: unidadesPuestas[i].unit, line_total: escritos[i]?.line_total ?? 0,
+        }));
+        totales = { total_before: totales.total_before, total_after: await this.orders.recalcularTotalEnTrx(trx, orderId) };
+      }
+      // [MCP.54] Dónde se deja: piso si lleva caja, bulto o cubeta; repisa si todo va en bolsa. No tumba la revisión.
+      const lugar = await this.asignarLugar(trx, String(fila['warehouse_id']), [
+        ...plan.lines.filter((l) => l.final > 1e-9).map((l) => l.unit), ...puestos.map((p) => p.unit),
+      ]);
+      const review: PresaleReviewResult = {
+        lines: conMotivosEnRevision(plan.lines, motivos), ...totales, ...(puestos.length ? { substitutes: puestos } : {}),
+        place: lugar.place,
+      };
       await trx('commercial.presale_picks').where({ id: pick.id }).update({
         reviewed_by: userId,
         reviewed_by_name: nombre,
         reviewed_at: trx.fn.now(),
         review: JSON.stringify(review),
+        ...(lugar.columnas ? {
+          staging_bin_id: lugar.bin_id, staging_tier: lugar.place.tier, staging_code: lugar.place.code,
+          staging_nivel: lugar.place.nivel, staging_note: lugar.place.note ?? null,
+        } : {}),
         updated_at: trx.fn.now(),
       });
-      if (plan.cambia) {
+      if (plan.cambia || puestos.length) {
         const completos = plan.lines.filter((l) => l.resolution === 'completo').length;
         const titulo = completos ? `La caja completó ${completos} ${completos === 1 ? 'producto' : 'productos'}` : 'La caja ajustó tu pedido';
         this.picking.avisarVendedora(fila, titulo, `${fila['customer_name'] ?? fila['code']} · nuevo total ${totales.total_after.toFixed(2)}`);
@@ -246,7 +303,214 @@ export class PresaleReviewService {
     });
   }
 
+  /**
+   * `[MCP.50]` Las presentaciones más chicas del mismo producto de un renglón que quedó corto, para contarlo en
+   * otra unidad desde la caja. Sólo lectura; es la misma lectura de Surtir (MCP.17) con la llave de la caja.
+   */
+  otherUnits(orderId: string, lineId: string, query: Record<string, unknown> = {}): Promise<PresaleOtherUnitsResponse> {
+    return this.picking.otherUnits(orderId, lineId, query);
+  }
+
+  /**
+   * `[MCP.54]` Las posiciones de espera de mi sucursal con nivel (N1 piso, N2–N3 repisa) y cuántos pedidos revisados
+   * esperan en cada una. Sólo lectura, con la llave de la caja.
+   */
+  async places(query: Record<string, unknown> = {}): Promise<PresaleStagingPlacesResponse> {
+    const almacenes = await this.scope.warehouseIds(query, RUTA);
+    const wh = this.almacenUnico(query, almacenes);
+    return this.tk.run(async (trx) => ({ warehouse_id: wh, data: await this.posiciones(trx, wh) }));
+  }
+
+  /**
+   * `[MCP.54]` Dar de alta posiciones de espera de un nivel: los siguientes códigos libres E01–E99 de la sucursal
+   * (los mismos de las posiciones de embarque, GP.14). Lo hace quien administra las ubicaciones (D-54.5).
+   */
+  async addPlaces(dto: { nivel?: unknown; cuantas?: unknown }, query: Record<string, unknown> = {}): Promise<PresaleStagingPlacesResponse> {
+    const nivel = Number(dto?.nivel);
+    const cuantas = Number(dto?.cuantas);
+    if (![1, 2, 3].includes(nivel)) throw new BadRequestException('El nivel es 1 (piso), 2 o 3 (repisa).');
+    if (!Number.isInteger(cuantas) || cuantas < 1 || cuantas > 20) throw new BadRequestException('Se dan de alta de 1 a 20 posiciones a la vez.');
+    const almacenes = await this.scope.warehouseIds(query, RUTA);
+    const wh = this.almacenUnico(query, almacenes);
+    const { userId } = await this.picking.quien();
+    return this.tk.run(async (trx) => {
+      // Un candado por sucursal: dos altas a la vez no toman el mismo código.
+      await trx.raw(`SELECT pg_advisory_xact_lock(hashtext('mcp54-espera:' || ?))`, [wh]);
+      const usados = new Set(((await trx('commercial.warehouse_bins').where({ warehouse_id: wh }).select('code')) as Array<{ code: string }>)
+        .map((b) => String(b.code).trim().toUpperCase()));
+      const libres: string[] = [];
+      for (let i = 1; i <= 99 && libres.length < cuantas; i++) {
+        const code = `E${String(i).padStart(2, '0')}`;
+        if (!usados.has(code)) libres.push(code);
+      }
+      if (libres.length < cuantas) throw new ConflictException(`Sólo quedan ${libres.length} códigos libres (E01–E99) en esta sucursal.`);
+      await trx('commercial.warehouse_bins').insert(libres.map((code) => ({
+        tenant_id: trx.raw('public.current_tenant_id()'), warehouse_id: wh, code, label: `Nivel ${nivel} · ${nivel === 1 ? 'piso' : 'repisa'}`,
+        familia: 'espera', nivel, estado: 'activa', active: true, created_by: userId, updated_by: userId,
+      })));
+      return { warehouse_id: wh, data: await this.posiciones(trx, wh), added: libres };
+    });
+  }
+
   // ───────────────────────────── Interno ─────────────────────────────
+
+  /** `[MCP.54]` La sucursal de la caja: la que pide (`warehouse_id`) si está en su alcance, o la única que tiene. */
+  private almacenUnico(query: Record<string, unknown>, almacenes: string[] | null): string {
+    const pedido = typeof query['warehouse_id'] === 'string' ? String(query['warehouse_id']) : null;
+    if (pedido) {
+      if (!UUID_RE.test(pedido)) throw new BadRequestException('warehouse_id inválido');
+      if (almacenes && !almacenes.includes(pedido)) throw new ForbiddenException('Esa sucursal no es tuya.');
+      return pedido;
+    }
+    if (almacenes?.length === 1) return almacenes[0];
+    throw new BadRequestException('Elige la sucursal (warehouse_id).');
+  }
+
+  /** `[MCP.54]` Posiciones de espera con nivel, y cuántos pedidos revisados esperan en cada una (aún sin cargar). */
+  private async posiciones(trx: Knex.Transaction, warehouseId: string): Promise<PresaleStagingSpot[]> {
+    const { rows } = await trx.raw(
+      `SELECT b.id, b.code, b.nivel::int AS nivel,
+              (SELECT count(*)::int FROM commercial.presale_picks p
+                WHERE p.staging_bin_id = b.id AND p.reviewed_at > now() - interval '2 days'
+                  AND NOT EXISTS (SELECT 1 FROM commercial.load_guide_orders g
+                                   WHERE g.order_id = p.order_id AND g.status <> 'quitado')) AS pedidos
+         FROM commercial.warehouse_bins b
+        WHERE b.warehouse_id = ? AND b.familia = 'espera' AND b.estado = 'activa' AND b.nivel BETWEEN 1 AND 3
+        ORDER BY b.nivel, b.code`,
+      [warehouseId],
+    );
+    return (rows as Array<{ id: string; code: string; nivel: number; pedidos: number }>).map((r) => ({
+      id: r.id, code: r.code, nivel: Number(r.nivel), pedidos: Number(r.pedidos),
+    }));
+  }
+
+  /**
+   * `[MCP.54]` El lugar del pedido revisado. En un savepoint: si la base todavía no tiene las columnas (migración sin
+   * aplicar) o la lectura falla, la revisión se cierra igual y el lugar lo DICE (`code: null` con su nota).
+   */
+  private async asignarLugar(trx: Knex.Transaction, warehouseId: string, unidades: string[]): Promise<{
+    place: PresaleReviewPlace; bin_id: string | null; columnas: boolean;
+  }> {
+    const tier = lugarDelPedido(unidades);
+    const nombre = tier === 'piso' ? 'N1 (piso)' : 'N2–N3 (repisa)';
+    try {
+      return await trx.transaction(async (sp) => {
+        const { rows } = await sp.raw(
+          `SELECT 1 FROM information_schema.columns WHERE table_schema = 'commercial' AND table_name = 'presale_picks' AND column_name = 'staging_bin_id'`,
+        );
+        if (!rows.length) {
+          return { place: { tier, code: null, nivel: null, note: 'Sin lugar asignado: déjalo donde siempre.' }, bin_id: null, columnas: false };
+        }
+        const spot = elegirLugar(tier, await this.posiciones(sp, warehouseId));
+        if (!spot) {
+          return {
+            place: { tier, code: null, nivel: null, note: `No hay posiciones ${nombre} dadas de alta en esta sucursal: déjalo donde siempre.` },
+            bin_id: null, columnas: true,
+          };
+        }
+        return { place: { tier, code: spot.code, nivel: spot.nivel }, bin_id: spot.id, columnas: true };
+      });
+    } catch (e) {
+      this.logger.warn(`[MCP.54] no se pudo asignar el lugar: ${(e as Error).message}`);
+      return { place: { tier, code: null, nivel: null, note: 'No se pudo asignar el lugar; déjalo donde siempre.' }, bin_id: null, columnas: false };
+    }
+  }
+
+  /**
+   * `[MCP.54]` Hasta cuántos paquetes o piezas por renglón se cuentan pieza por pieza: la respuesta VIGENTE de Dirección
+   * en `platform.business_definitions` (ley 5). Sin tabla, sin pregunta o sin respuesta → `umbral: null` con el motivo:
+   * todo de una pasada, como antes. En un savepoint: una lectura que falla no aborta la revisión.
+   */
+  private async umbralPiezaPorPieza(trx: Knex.Transaction): Promise<{ umbral: number | null; motivo?: string }> {
+    try {
+      return await trx.transaction(async (sp) => {
+        const { rows } = await sp.raw(`SELECT to_regclass('platform.business_definitions')::text AS t`);
+        if (!rows[0]?.t) return { umbral: null, motivo: 'las definiciones de negocio no existen en esta base' };
+        const def = (await sp('platform.business_definitions').where({ key: DEFINICION_UMBRAL_PIEZA_POR_PIEZA }).whereNull('deleted_at')
+          .first('id', 'status')) as { id: string; status: 'pendiente' | 'respondida' | 'descartada' } | undefined;
+        if (!def) return { umbral: null, motivo: 'falta la pregunta a Dirección' };
+        const resp = (await sp('platform.business_definition_answers').where({ definition_id: def.id })
+          .select('id', 'definition_id', 'value', sp.raw('valid_from::text AS valid_from'), 'note', 'answered_by', 'answered_at')) as Array<Record<string, unknown>>;
+        const respuestas = resp.map((r) => ({
+          id: String(r['id']), definition_id: String(r['definition_id']), value: r['value'], valid_from: String(r['valid_from']).slice(0, 10),
+          note: String(r['note'] ?? ''), answered_by: String(r['answered_by']), answered_at: new Date(String(r['answered_at'])).toISOString(),
+        }));
+        const v = resolverDefinicion(def, respuestas, todayMx());
+        if (v.estado !== 'definida') return { umbral: null, motivo: v.motivo === 'sin_respuesta' ? 'Dirección no la ha contestado' : v.motivo };
+        const n = Number(v.valor);
+        if (!Number.isFinite(n) || n < 1) return { umbral: null, motivo: 'la respuesta no es un número válido' };
+        return { umbral: Math.floor(n) };
+      });
+    } catch (e) {
+      this.logger.warn(`[MCP.54] no se pudo leer el umbral: ${(e as Error).message}`);
+      return { umbral: null, motivo: 'no se pudo leer la regla' };
+    }
+  }
+
+  /** `[VTK.15]` El SKU de cada renglón; el de los que el surtido borró sale del catálogo (ya no hay renglón). */
+  private async skusDeRenglones(
+    trx: Knex.Transaction, renglones: Array<{ sku?: string | null; product_id: string | null }>,
+  ): Promise<(r: { sku?: string | null; product_id: string | null }) => string | null> {
+    const sinSku = [...new Set(renglones.filter((r) => !r.sku && r.product_id).map((r) => r.product_id as string))];
+    const skuDe = new Map<string, string>(
+      sinSku.length
+        ? ((await trx('catalog.products').whereIn('id', sinSku).select('id', 'sku')) as Array<{ id: string; sku: string | null }>)
+            .filter((p) => !!p.sku).map((p) => [p.id, String(p.sku)])
+        : [],
+    );
+    return (r) => r.sku ?? (r.product_id ? skuDe.get(r.product_id) ?? null : null);
+  }
+
+  /**
+   * `[MCP.10.3]` Los códigos de Kepler de la sucursal por SKU. Ayuda, no requisito: `null` = no se pudieron leer. En un
+   * savepoint: una lectura que falla no puede abortar la transacción de la que cuelga el resto.
+   */
+  private async codigosDeSkus(
+    trx: Knex.Transaction, fila: Record<string, unknown>, skus: Array<string | null>,
+  ): Promise<Map<string, PresaleReviewLine['codes']> | null> {
+    const sucursal = String(fila['warehouse_code'] ?? '').trim();
+    const unicos = [...new Set(skus.filter((s): s is string => !!s))];
+    if (!sucursal || !unicos.length) return null;
+    try {
+      const fichas = await trx.transaction((sp) => kdiiPorSku(sp, sucursal, unicos));
+      return new Map(fichas.map((f) => [f.sku, codigosDeFicha(f)]));
+    } catch (e) {
+      this.logger.warn(`[MCP.10.3] no se pudieron leer los códigos de Kepler de ${fila['code']}: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
+
+  /** `[MCP.49][MCP.50]` Una unidad por sustituto, en el mismo orden, validada contra la escalera de la sucursal. */
+  private async unidadesDeSustitutos(
+    trx: Knex.Transaction,
+    warehouseId: string,
+    sustitutos: ReturnType<typeof validarSustitutos>,
+    plan: { lines: Array<{ key: string; ordered: number; final: number }> },
+    renglones: Array<{ key: string; unit: string; factor: number }>,
+  ): Promise<Array<{ unit: string; factor: number }>> {
+    if (!sustitutos.length) return [];
+    const prods = (await trx('catalog.products').whereIn('id', sustitutos.map((x) => x.product_id))
+      .select('id', 'sku', 'nombre')) as Array<{ id: string; sku: string | null; nombre: string | null }>;
+    const porId = new Map(prods.map((p) => [p.id, p]));
+    const skus = prods.map((p) => String(p.sku ?? '').trim()).filter(Boolean);
+    const escaleras = await this.orders.escalerasDeAlmacen(trx, warehouseId, skus);
+    try {
+      return sustitutos.map((x) => {
+        const p = porId.get(x.product_id);
+        if (!p) throw new RevisionInvalida(`El producto puesto en lugar de «${x.for_product_name}» no existe.`);
+        const unidades = unidadesDeEscalera(escaleras.get(String(p.sku ?? '').trim()));
+        const r = renglones.find((y) => y.key === x.for_key);
+        const l = plan.lines.find((y) => y.key === x.for_key);
+        const renglon = r && l ? { unit: r.unit, factor: Number(r.factor), ordered: l.ordered, final: l.final } : undefined;
+        const u = unidadDelSustituto(x, unidades, p.nombre ?? 'El producto', renglon);
+        return { unit: u.unit, factor: u.factor };
+      });
+    } catch (e) {
+      if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
 
   private async enAlcance(trx: Knex.Transaction, orderId: string, almacenes: string[] | null): Promise<Record<string, unknown>> {
     if (almacenes !== null && almacenes.length === 0) throw new ForbiddenException('Tu usuario no tiene una sucursal asignada.');
@@ -260,11 +524,27 @@ export class PresaleReviewService {
       .leftJoin('catalog.products as p', 'p.id', 'l.product_id')
       .where('l.order_id', orderId)
       .orderBy('l.line_number', 'asc')
-      .select('l.id', 'l.product_id', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'p.nombre as product_name', 'p.sku');
-    return (filas as Array<{ id: string; product_id: string; quantity: string | number; qty_unit: string | null; qty_factor: string | number | null; product_name: string | null; sku?: string | null }>)
+      // [MCP.56] La petición del vendedor de quitarlo, con quién la hizo.
+      .leftJoin('identity.users as ru', 'ru.id', 'l.removal_requested_by')
+      .select('l.id', 'l.product_id', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'p.nombre as product_name', 'p.sku',
+        'l.removal_requested_at', 'l.removal_reason', 'l.removal_reason_note',
+        trx.raw(`coalesce(nullif(btrim(ru.nombre), ''), ru.username) AS removal_by_name`));
+    type Fila = {
+      id: string; product_id: string; quantity: string | number; qty_unit: string | null; qty_factor: string | number | null;
+      product_name: string | null; sku?: string | null;
+      removal_requested_at?: Date | string | null; removal_reason?: string | null; removal_reason_note?: string | null; removal_by_name?: string | null;
+    };
+    return (filas as Fila[])
       .map((l) => ({
         line_id: l.id, product_id: l.product_id, product_name: l.product_name ?? 'Producto', sku: l.sku ?? null,
         quantity: Number(l.quantity), qty_unit: l.qty_unit, qty_factor: l.qty_factor == null ? null : Number(l.qty_factor),
+        removal_request: l.removal_requested_at && l.removal_reason ? {
+          at: l.removal_requested_at instanceof Date ? l.removal_requested_at.toISOString() : String(l.removal_requested_at),
+          by_name: l.removal_by_name ?? null,
+          reason: l.removal_reason,
+          reason_label: etiquetaDeMotivo(MOTIVOS_PEDIR_QUITAR, l.removal_reason) ?? l.removal_reason,
+          reason_note: l.removal_reason_note ?? null,
+        } : null,
       }));
   }
 

@@ -39,12 +39,15 @@ function armar(pick: Record<string, unknown> | null, almacenes: string[] | null 
   return { svc, orders, picking, updates };
 }
 
+// [MCP.42] Un renglón como lo manda la pantalla: lo contado y cómo se identificó; lo cobrado = lo contado.
+const c = (key: string, n: number) => ({ key, final: n, counted: n, identified_by: n > 0 ? ('codigo' as const) : ('no_vino' as const) });
+
 const surtido = { id: 'pk-1', finished_at: '2026-10-29T15:00:00Z', reviewed_at: null, report: REPORTE };
 
 describe('PresaleReviewService.finish', () => {
   it('todo bien: guarda la revisión y NO toca el pedido ni avisa', async () => {
     const { svc, orders, picking, updates } = armar(surtido);
-    const r = await svc.finish(PEDIDO, { lines: [{ key: 'l-a', final: 1 }, { key: 'l-b', final: 2 }] });
+    const r = await svc.finish(PEDIDO, { lines: [c('l-a', 1), c('l-b', 2)] });
     expect(orders.ajustarTrasRevision).not.toHaveBeenCalled();
     expect(picking.avisarVendedora).not.toHaveBeenCalled();
     expect(r.review).toMatchObject({ total_before: 200, total_after: 200 });
@@ -54,7 +57,7 @@ describe('PresaleReviewService.finish', () => {
 
   it('«Ya se completó»: corrige el pedido en la misma transacción y avisa a la vendedora', async () => {
     const { svc, orders, picking } = armar(surtido);
-    const r = await svc.finish(PEDIDO, { lines: [{ key: 'l-a', final: 1 }, { key: 'l-b', final: 3 }] });
+    const r = await svc.finish(PEDIDO, { lines: [c('l-a', 1), c('l-b', 3)] });
     expect(orders.ajustarTrasRevision).toHaveBeenCalledWith(
       expect.anything(), PEDIDO, expect.objectContaining({ poner: [{ line_id: 'l-b', quantity: 60 }], quitar: [], reponer: [] }), 'revisión en caja: María Cajera',
     );
@@ -75,7 +78,14 @@ describe('PresaleReviewService.finish', () => {
 
   it('NEGATIVO: cobrar más de lo pedido es un 400 y no escribe nada', async () => {
     const { svc, orders, updates } = armar(surtido);
-    await expect(svc.finish(PEDIDO, { lines: [{ key: 'l-a', final: 5 }, { key: 'l-b', final: 2 }] })).rejects.toThrow(BadRequestException);
+    await expect(svc.finish(PEDIDO, { lines: [c('l-a', 5), c('l-b', 2)] })).rejects.toThrow(BadRequestException);
+    expect(orders.ajustarTrasRevision).not.toHaveBeenCalled();
+    expect(updates).toHaveLength(0);
+  });
+
+  it('NEGATIVO [MCP.42]: sin lo contado (la pantalla de antes) es un 400 y no escribe nada', async () => {
+    const { svc, orders, updates } = armar(surtido);
+    await expect(svc.finish(PEDIDO, { lines: [{ key: 'l-a', final: 1 }, { key: 'l-b', final: 2 }] } as never)).rejects.toThrow(/Falta lo que contaste/);
     expect(orders.ajustarTrasRevision).not.toHaveBeenCalled();
     expect(updates).toHaveLength(0);
   });
