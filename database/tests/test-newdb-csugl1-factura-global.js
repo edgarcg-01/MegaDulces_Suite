@@ -222,7 +222,7 @@ correr(async () => {
     const ajeno = (await db.query(pg(S.SQL_GLOBALES), T.parametrosGlobales([SUC], DIA, DIA))).rows;
     check('con otro tenant, el CFDI no se ve', ajeno.length === 4 && ajeno.every((g) => g.uuid === null), JSON.stringify(ajeno));
   } finally {
-    await db.query('ROLLBACK').catch(() => {});
+    await db.query('ROLLBACK').catch(() => null);
     await db.end();
   }
   console.log(`\n${ok} bien, ${fail} mal`);

@@ -118,7 +118,7 @@ const control = (n, ok, detalle = '', hay = true) => {
     control('5 · (negativo) sin ver las otras facturas, lo de más baja', suma(dias, 'de_mas') === 0 || suma(sin, 'de_mas') < suma(dias, 'de_mas'),
       `de más ${suma(dias, 'de_mas')} → ${suma(sin, 'de_mas')} · quedan fuera ${suma(dias, 'fuera')} → ${suma(sin, 'fuera')}`);
   } finally {
-    await c.query('ROLLBACK').catch(() => {});
+    await c.query('ROLLBACK').catch(() => null);
     await c.end();
   }
   if (sinMedir) console.log(`\n${sinMedir} sin medir: los que comparan globales completas necesitan un rango de 5 días o más`);
