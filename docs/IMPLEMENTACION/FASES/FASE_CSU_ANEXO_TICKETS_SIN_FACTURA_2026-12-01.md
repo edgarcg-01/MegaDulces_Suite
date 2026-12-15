@@ -1002,6 +1002,36 @@ día, todos quedaron en `F` con pendiente 0, y los dos que no entraron ya tenía
 - El nombre del receptor es el del cliente `CONTADO` del catálogo de esa sucursal (en la 04, «CLIENTE CONTADO»): se
   confirma lo inferido en D5.
 
+**R0, medido (2026-12-14, 21:30–21:36).** Francisco lo hizo esa noche, después del horario y sin esperar el visto de
+Edgar (decisión suya). Pasos: ya timbrada la global del día de la 04 (`0000311`), dos ventas reales y chicas en la
+caja 3, el corte de esa caja y la global `0000312` sólo con esas dos. La captura con `pktmon` corrió en la laptop; se
+descifró con la contraseña tachada y se borró. Lo que contestó:
+
+- **El alta es una sola llamada**, `libKDoc.DocNew`, con `k_modo = f_global` y `k_cfdi` 4.0 `f_global`: 13.5 KB para
+  2 renglones. Lleva la cabecera de la pantalla:
+  - sucursal, almacén, grupo y tipo;
+  - cliente `CONTADO` con su RFC, régimen y nombre;
+  - periodo, mes y año;
+  - uso, método y forma de pago;
+  - totales.
+
+  Lleva también **un renglón `k_mov` por partida de cada ticket**, con su referencia: `k_natPrv` = `D`,
+  `k_grpPrv` = `10`, `k_tipPrv` = la caja, `k_folPrv` y `k_parPrv`. Al final va la sesión (`k_session`).
+- **Kepler contestó en 2.4 s.** La respuesta trae `ok=1`, el folio, la póliza D (115 cargo, 401-001 abono) y el UUID
+  del timbre, más su propio registro para deshacer (`xmlRollback`) del documento y del CFDI. **Alta, póliza y timbre
+  son un solo paso del servidor**, como se esperaba en la forma A.
+- **En prod (sólo lectura):** la global tiene sus 2 renglones ligados a los tickets, los 2 tickets quedaron en `F` con
+  saldo y pendiente 0, y la póliza está en `kdc22612`.
+- ⚠️ **La sesión viaja con el usuario y el rol que manda el cliente.** D6 (un usuario de Kepler propio para la Suite)
+  aplica también a esto.
+- **Lo que R0 no contesta:**
+  - si el servidor rechaza un ticket ya facturado. No se prueba sobre lo vivo: va al ensayo de R3, en una copia;
+  - el tiempo con una global de cientos de tickets (R2, contra una copia);
+  - qué documentos ofrece `k_doctosPrv`.
+
+  En la captura se perdió una trama: la respuesta de 272 bytes al primer turno de la sesión. Esa trama no era del
+  alta.
+
 **Las tres formas.**
 
 | | A · la Suite elige y pide, Kepler timbra | B · la Suite timbra con su PAC | C · la Suite sólo prepara y revisa |
@@ -1021,7 +1051,7 @@ día, todos quedaron en `F` con pendiente 0, y los dos que no entraron ya tenía
 | D5 | Nombre del receptor | a) «PUBLICO EN GENERAL» en las 8 · b) lo de hoy | **a**, con el visto bueno del contador; parece ser el nombre del cliente de contado en el catálogo de Kepler de cada sucursal: se corrige aparte, sin esperar | ⬜ |
 | D6 | ¿Usuario de Kepler propio? | a) sí, antes del piloto · b) el de una persona | **a**, el mismo que pide CC: es la marca para cuadrar lo que pidió la Suite, y la contraseña viaja sin cifrar | ⬜ |
 | D7 | Piloto | a) la 04, una global, fuera de horario, sin las del 30-dic al 2-ene · b) otra | **a**; pasadas las dos pruebas de R0, **de la sucursal de menor operación a la de mayor** (Francisco, 2026-12-14). Por tickets por día, medido del 14-nov al 14-dic: 04 (piloto) → 05 → 06 → 02 → 07 → 08 → 01 → 03. La 08 no es la de más tickets, pero sí la de la global con más renglones | ⬜ |
-| R0 | ¿Se mide el alta? | sí · lo platicamos | **sí**, cualquier día después del horario (Francisco, 2026-12-14): se hacen **2 tickets de prueba** y se timbra una global sólo con esos 2, capturando el tráfico en la laptop; **al día siguiente se timbra la global del resto del día**, como hoy. La captura se borra (lleva la contraseña). Recomendación: en la 04 (la del piloto, donde Contabilidad ya timbra al día siguiente) y que los 2 tickets sean una venta real y chica, para no cancelar nada | ⬜ — ya no es sólo medir: timbra un CFDI real |
+| R0 | ¿Se mide el alta? | sí · lo platicamos | **sí**, cualquier día después del horario (Francisco, 2026-12-14): ya timbrada la global del día, se hacen **2 tickets de prueba** y se timbra una global sólo con esos 2, capturando el tráfico en la laptop. **Hecho el 2026-12-14 a las 21:35 (`0000312`), por decisión de Francisco, sin esperar el visto: ver «R0, medido».** La captura se borra (lleva la contraseña). Recomendación: en la 04 (la del piloto, donde Contabilidad ya timbra al día siguiente) y que los 2 tickets sean una venta real y chica, para no cancelar nada | ⬜ — ya no es sólo medir: timbra un CFDI real |
 
 **Lo que toca.** Esta pestaña (CSU.35–48): la conversión y la global no pueden tomar el mismo día a la vez (D3) · el
 cliente de Kepler de CC.40 (`libs/platform-core/src/lib/kepler/cliente/`) y su sesión por turnos · el timbrador de la
@@ -1185,6 +1215,11 @@ documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arri
   siguiente deja fuera los 2 ya facturados (el pendiente). Timbra un CFDI real: espera el visto de Edgar.
 - **2026-12-14** — **D7**: pasadas esas dos pruebas, se entra de la sucursal de menor operación a la de mayor
   (Francisco). Medido en prod, sólo lectura, por tickets por día del 14-nov al 14-dic: 04 → 05 → 06 → 02 → 07 → 08 → 01 → 03.
+- **2026-12-14, 21:36** — **R0 medido** (`CSU.GL.0`). Francisco hace 2 ventas reales en la caja 3 de la 04, el corte y
+  la global `0000312` sólo con esas dos, con la captura corriendo. Resultado: `DocNew` en una sola llamada, respuesta en
+  2.4 s con el folio, la póliza y el UUID; en prod, los tickets quedaron en `F` con pendiente 0. Se hizo sin esperar el
+  visto de Edgar, por decisión de Francisco. Captura descifrada y borrada. En el decodificador: `pktmon` marca como
+  Ethernet las tramas Wi-Fi (802.11), y una trama sin importancia se perdió.
 - **2026-12-14, 21:15** — Francisco timbra desde Kepler la global del 14-dic de la 04 (`0000311`) y con eso el cliente
   baja la ventana de tickets (`md_FE4doc_prvGl`), que se lee: deja escoger ticket por ticket, el rango por omisión es
   el mes, frena con una caja abierta y repite renglones si se abre dos veces. En prod (sólo lectura): todos los tickets
