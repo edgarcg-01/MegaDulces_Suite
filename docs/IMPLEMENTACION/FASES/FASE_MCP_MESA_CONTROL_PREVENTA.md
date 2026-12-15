@@ -809,7 +809,7 @@ FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que 
 6. Heredado:   MCP.13 (sustituto con su unidad, al surtir) · MCP.17 (mismo producto en otra unidad, con topeEnUnidad y
                same_product) · MCP.46 (cambiar en Revisión, agregarSustitutos, la nota «cambiado en caja») ·
                «ya está en el pedido» de validarSustitutos
-7. Decisiones: D24 y D25 (abajo)
+7. Decisiones: D26 y D27 (abajo; eran D24 y D25, renumeradas porque D24 ya era la de MCP.41)
 8. Rebanadas:  R1 (MCP.49) selector de unidad al «Cambiar por otro producto»: botones con las unidades del candidato y
                   su precio; si tiene una sola, no aparece. El servidor valida que la unidad y el factor sean del
                   producto (los toma del catálogo, no de la pantalla)
@@ -826,8 +826,8 @@ FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que 
 
 | # | Decisión | Opciones | Recomendación | Por qué |
 |---|---|---|---|---|
-| **D24** | ¿Se abre MCP.49 + MCP.50? | a) las dos · b) sólo R1 · c) esperar | **a)** | Lo pidió David para los dos casos; la R1 casi no toca el servidor y la R2 copia lo que Surtir ya probó |
-| **D25** | En la R2, ¿se puede poner **más** de lo que faltó en otra unidad? (faltó 1 CJA de 24, vienen 3 PAQ de 10 = 30) | a) no: hasta lo que faltó, hacia abajo, como Surtir (`topeEnUnidad`) · b) sí, y el pedido sube | **a)** | Es la misma regla que el surtidor ya usa; si el cliente se queda con lo de más, ya existe «Se queda con lo de más» (MCP.46) |
+| **D26** | ¿Se abre MCP.49 + MCP.50? | a) las dos · b) sólo R1 · c) esperar | **a)** | Lo pidió David para los dos casos; la R1 casi no toca el servidor y la R2 copia lo que Surtir ya probó |
+| **D27** | En la R2, ¿se puede poner **más** de lo que faltó en otra unidad? (faltó 1 CJA de 24, vienen 3 PAQ de 10 = 30) | a) no: hasta lo que faltó, hacia abajo, como Surtir (`topeEnUnidad`) · b) sí, y el pedido sube | **a)** | Es la misma regla que el surtidor ya usa; si el cliente se queda con lo de más, ya existe «Se queda con lo de más» (MCP.46) |
 
 **Lo que no se midió:** cuántas revisiones terminan hoy con un faltante que se pudo cubrir en otra unidad (se lee en las
 revisiones guardadas, en sólo lectura y con permiso); si el precio de Kepler que muestra el selector lleva impuestos
