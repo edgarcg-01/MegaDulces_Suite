@@ -80,7 +80,12 @@ export const CLAVES_DEL_APARATO: readonly string[] = [
  * la siguiente persona no la ve (la clave lleva el usuario) y la caducan 7 días o el primer
  * cierre voluntario en ese navegador.
  */
-export const PREFIJOS_TRABAJO_SIN_ENVIAR: readonly string[] = ['cotizacion-a-medias:'];
+export const PREFIJOS_TRABAJO_SIN_ENVIAR: readonly string[] = [
+  'cotizacion-a-medias:',
+  // `[MCP.10.2]` Lo que la cajera lleva contado de un pedido en Revisión. La llave va por pedido y el valor dice de quién es:
+  // la pantalla no se lo muestra a otra persona.
+  'mcp10:revision:',
+];
 
 export interface RastroLimpiado {
   localStorage: number;

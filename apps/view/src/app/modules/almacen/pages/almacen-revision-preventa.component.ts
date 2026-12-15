@@ -72,6 +72,13 @@ import { Permission } from '../../../core/constants/permissions';
 const REFRESCO_MS = 20_000;
 /** Lo que lleva revisado cada pedido se guarda en el navegador: si se recarga la página no se pierde. */
 const LLAVE = 'mcp10:revision:';
+/**
+ * `[MCP.10.2]` Lo guardado: el avance, los motivos elegidos y la cantidad a medio escribir, con QUIÉN lo hizo (`de`): sobrevive
+ * a la sesión vencida, y en una PC compartida el conteo de una cajera no puede pasar por el de otra. Sin `de` = de antes.
+ */
+type AvanceGuardado = ProgresoPedido & {
+  de?: string | null; motivos?: Record<string, MotivoLinea>; conteo?: { key: string; texto: string; por: Identificacion } | null;
+};
 
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -1159,6 +1166,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   ponerMotivo(key: string, m: MotivoLinea): void {
     this.motivosLinea.update((x) => ({ ...x, [key]: m }));
+    this.guardarAvance();
   }
 
   readonly resuelto = resuelto;
@@ -1219,9 +1227,17 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         this.abiertoEn = Date.now();
         // [MCP.42] Un progreso de antes del conteo obligatorio se sanea: lo «resuelto» sin conteo se vuelve a contar.
         this.progreso.set(guardado ? sanearProgreso(d.lines, guardado) : progresoInicial(d.lines));
+        this.motivosLinea.set(guardado?.motivos ?? {});
         this.detalle.set(d);
         this.cargandoDetalle.set(false);
         this.listoParaEscanear();
+        // La cantidad que se quedó a medio escribir al recargar vuelve a su casilla, sin guardarse sola.
+        const c = guardado?.conteo;
+        const l = c?.texto ? d.lines.find((x) => x.key === c.key) : undefined;
+        if (c && l && !resuelto(this.progreso().marcas[l.key])) {
+          this.elegido.set(l.key);
+          this.abrirConteo(l, c.por, c.texto);
+        }
         // [MCP.10.3] Se abrió desde «está en otro pedido»: se vuelve a buscar aquí lo mismo.
         const q = this.buscarAlAbrir;
         this.buscarAlAbrir = null;
@@ -1438,8 +1454,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   }
 
   /** `[MCP.42]` Abre la casilla de la cantidad VACÍA (nunca con lo pedido ni lo surtido) y le da el foco. */
-  private abrirConteo(l: PresaleReviewLine, por: Identificacion): void {
-    this.editando.set({ key: l.key, texto: '', por });
+  private abrirConteo(l: PresaleReviewLine, por: Identificacion, texto = ''): void {
+    this.editando.set({ key: l.key, texto, por });
     afterNextRender(() => {
       const campo = this.conteoInput()?.nativeElement;
       campo?.scrollIntoView?.({ block: 'center' });
@@ -1450,6 +1466,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   alTeclearConteo(ev: Event): void {
     const e = this.editando();
     if (e) this.editando.set({ ...e, texto: (ev.target as HTMLInputElement).value });
+    this.guardarAvance();
   }
 
   /** `[MCP.42]` ¿Lo tecleado es un código o SKU de algún producto de este pedido? (el lector, no una cantidad). */
@@ -1881,9 +1898,14 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   private cambiar(p: ProgresoPedido): void {
     this.progreso.set(p);
+    this.guardarAvance();
+  }
+
+  private guardarAvance(): void {
     const id = this.abierto();
     if (!id) return;
-    try { localStorage.setItem(LLAVE + id, JSON.stringify(p)); } catch { /* sin almacenamiento: sólo se pierde al recargar */ }
+    const a: AvanceGuardado = { ...this.progreso(), de: this.auth.user()?.sub ?? null, motivos: this.motivosLinea(), conteo: this.editando() };
+    try { localStorage.setItem(LLAVE + id, JSON.stringify(a)); } catch { /* sin almacenamiento: sólo se pierde al recargar */ }
   }
 
   /**
@@ -1918,11 +1940,12 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   }
 
   /** Lo guardado sólo vale si es del mismo pedido tal como está hoy (mismos renglones). */
-  private leerGuardado(d: PresaleReviewDetail): ProgresoPedido | null {
+  private leerGuardado(d: PresaleReviewDetail): AvanceGuardado | null {
     try {
       const raw = localStorage.getItem(LLAVE + d.order.order_id);
       if (!raw) return null;
-      const p = JSON.parse(raw) as ProgresoPedido;
+      const p = JSON.parse(raw) as AvanceGuardado;
+      if (p?.de && p.de !== this.auth.user()?.sub) return null;
       const keys = d.lines.map((l) => l.key);
       return p?.marcas && keys.every((k) => p.marcas[k]) && Object.keys(p.marcas).length === keys.length ? p : null;
     } catch {
