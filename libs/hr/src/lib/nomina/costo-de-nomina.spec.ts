@@ -5,8 +5,11 @@
 import {
   CostoInvalido,
   costoDeNomina,
+  llaveDeCelda,
+  personasDeCelda,
   vigenteEn,
   type AsignacionDeDepartamento,
+  type MovimientoConRecibo,
   type ConceptoClasificado,
   type MovimientoDeCosto,
 } from './costo-de-nomina';
@@ -205,5 +208,44 @@ describe('[NE.3.4] costoDeNomina', () => {
     const v = { validFrom: '2026-01-01', validTo: '2026-01-31' };
     expect([vigenteEn(v, '2025-12-31'), vigenteEn(v, '2026-01-01'), vigenteEn(v, '2026-01-31'), vigenteEn(v, '2026-02-01')])
       .toEqual([false, true, true, false]);
+  });
+});
+
+describe('[NE.3.4] personasDeCelda — la celda se recorre hasta la persona, la semana y el recibo', () => {
+  const conR = (over: Partial<MovimientoConRecibo> = {}): MovimientoConRecibo => ({ ...mov(over), recibos: [], ...over });
+  const movs: MovimientoConRecibo[] = [
+    conR({ fecha: '2026-03-06', amount: '100.00', recibos: ['doc-a'] }),
+    conR({ fecha: '2026-03-06', conceptNumber: 7, conceptKind: 'O', concept: 'Enf. y Mat.', amount: '10.00', recibos: ['doc-a'] }),
+    conR({ fecha: '2026-03-06', conceptNumber: 96, conceptKind: 'O', concept: 'IMSS empresa', amount: '10.00', recibos: ['doc-a'] }),
+    conR({ fecha: '2026-03-13', amount: '200.00', recibos: ['doc-c', 'doc-b'] }),
+    conR({ employeeCode: 'E2', fecha: '2026-03-13', amount: '500.00', departmentSource: 'actual' }),
+    conR({ employeeCode: 'E3', fecha: '2026-03-13', department: 'Depto Nuevo', amount: '70.00' }),
+    conR({ employeeCode: 'E1', fecha: '2026-04-03', amount: '999.00' }),
+  ];
+
+  it('las personas de cada celda suman exactamente la celda', () => {
+    const tablero = costoDeNomina(movs, [asig()], CONCEPTOS);
+    for (const c of tablero.celdas) {
+      const ps = personasDeCelda(movs, [asig()], CONCEPTOS, llaveDeCelda(c.mes, c.branchCode, c.areaCode, c.asignacion === 'sin_asignar'));
+      expect(ps.reduce((t, p) => t + p.total, 0n)).toBe(c.total);
+      expect(ps).toHaveLength(c.personas);
+    }
+  });
+
+  it('agrupa por persona y semana, sin el subtotal, con sus recibos y del mayor al menor', () => {
+    const ps = personasDeCelda(movs, [asig()], CONCEPTOS, llaveDeCelda('2026-03', '01', 'telemarketing', false));
+    expect(ps.map((p) => [p.employeeCode, p.total])).toEqual([['E2', 50000n], ['E1', 31000n]]);
+    const e1 = ps[1];
+    expect(e1.semanas).toEqual([
+      { fecha: '2026-03-06', department: 'Depto Uno', departmentSource: 'recibo', percepciones: 10000n, cuotas: 1000n, total: 11000n, recibos: ['doc-a'] },
+      { fecha: '2026-03-13', department: 'Depto Uno', departmentSource: 'recibo', percepciones: 20000n, cuotas: 0n, total: 20000n, recibos: ['doc-b', 'doc-c'] },
+    ]);
+    expect(ps[0].semanas[0]).toMatchObject({ departmentSource: 'actual', recibos: [] });
+  });
+
+  it('la celda «sin asignar» es otra llave, aunque coincidan mes, sucursal y área vacías', () => {
+    const sin = personasDeCelda(movs, [asig()], CONCEPTOS, llaveDeCelda('2026-03', null, null, true));
+    expect(sin.map((p) => p.employeeCode)).toEqual(['E3']);
+    expect(personasDeCelda(movs, [asig()], CONCEPTOS, llaveDeCelda('2026-03', null, null, false))).toEqual([]);
   });
 });

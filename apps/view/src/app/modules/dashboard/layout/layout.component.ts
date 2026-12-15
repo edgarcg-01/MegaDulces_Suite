@@ -988,6 +988,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
       title: 'Nómina',
       items: [
         { label: 'Cheques de nómina', icon: 'pi pi-wallet', route: '/rh/cheques-de-nomina', permission: Permission.HR_NOMINA_CHEQUES },
+        // `[NE.3.4]` R2 Donde se va el dinero de la nomina, por sucursal y area. Direccion y RH.
+        { label: 'Costo de nómina', icon: 'pi pi-chart-bar', route: '/rh/costo-de-nomina', permission: Permission.HR_NOMINA_COSTO_VER },
       ],
     },
   ];

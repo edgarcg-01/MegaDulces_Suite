@@ -32,6 +32,7 @@ import { HrAttendanceSchedulesService } from './attendance/attendance-schedules.
 import { HrNominaController } from './nomina/nomina.controller';
 import { HrNominaColaService } from './nomina/nomina-cola.service';
 import { HrNominaChequesService } from './nomina/nomina-cheques.service';
+import { HrNominaCostoService } from './nomina/nomina-costo.service';
 import { HrNominaPeriodosService } from './nomina/nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina/nomina-puente.service';
 import { HrTalentController } from './talent/talent.controller';
@@ -93,7 +94,7 @@ import { HrDocumentRequestService } from './talent/bot/pedir-documentos.service'
     // `[NE.2.3]` puente de padrones de nómina · `[NE.2.2]` el periodo, derivado de ContPAQi ·
     // `[NE.2.5]` la cola de los que no ligaron.
     // ⚠️ Los TRES van acá: `HrNominaController` inyecta los tres. Sin uno, Nest no arranca (#414).
-    HrNominaPuenteService, HrNominaPeriodosService, HrNominaColaService, HrNominaChequesService,
+    HrNominaPuenteService, HrNominaPeriodosService, HrNominaColaService, HrNominaChequesService, HrNominaCostoService,
     // `[AU.45]` El expediente de una persona (ficha de Personas). Va con su controlador: sin él, Nest no arranca (#414).
     HrExpedientePersonaService,
   ],

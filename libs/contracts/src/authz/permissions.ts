@@ -147,6 +147,10 @@ export enum Permission {
   // propone (D6 (a), Edgar, 2026-12-14). Ver, decidir y llevar la lista son el mismo acto de RH.
   // Imprimir el cheque es de Tesorería y va con su propia clave en R2.
   HR_NOMINA_CHEQUES = 'HR_NOMINA_CHEQUES',
+  // Módulo: RH / Nómina — `[NE.3.4]` R2. Ver el costo de nómina (percepciones + cuotas patronales)
+  // por mes, sucursal y área, y bajar hasta la persona, su semana y su recibo. Sólo lee. Muestra
+  // sueldos por persona: la reciben Dirección y RH y nadie más (D4, Edgar, 2026-12-15).
+  HR_NOMINA_COSTO_VER = 'HR_NOMINA_COSTO_VER',
   // Módulo: RH / Reclutamiento — `[RH.2.2]`, lo que antes vivía en el portal de Mega Talento.
   // VER lee candidatos y vacantes; GESTIONAR mueve de etapa, registra eventos, marca (no
   // recontratable, spam), fusiona duplicados, manda a la papelera y publica vacantes. La pantalla es

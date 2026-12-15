@@ -1226,6 +1226,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_NOMINA_CHEQUES)],
         loadComponent: () => import('./modules/rh/pages/rh-cheques-nomina.component').then(m => m.RhChequesNominaComponent),
       },
+      // `[NE.3.4]` R2 Costo de nomina por mes, sucursal y area: lo ven Direccion y RH. Solo lee; la
+      // misma llave que los dos endpoints de `hr/nomina/costo`.
+      {
+        path: 'costo-de-nomina',
+        canActivate: [anyPermissionGuard(Permission.HR_NOMINA_COSTO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-costo-nomina.component').then(m => m.RhCostoNominaComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

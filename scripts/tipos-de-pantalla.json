@@ -34,6 +34,7 @@
     "apps/view/src/app/modules/comercial/pages/comercial-fichas-que-no-coinciden.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro-padron.component.ts": "catalogo",
-    "apps/view/src/app/modules/rh/pages/rh-cheques-nomina.component.ts": "bandeja"
+    "apps/view/src/app/modules/rh/pages/rh-cheques-nomina.component.ts": "bandeja",
+    "apps/view/src/app/modules/rh/pages/rh-costo-nomina.component.ts": "tablero"
   }
 }

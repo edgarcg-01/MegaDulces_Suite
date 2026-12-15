@@ -124,6 +124,67 @@ function agrupar<T, K>(xs: readonly T[], llave: (x: T) => K): Map<K, T[]> {
   return m;
 }
 
+/** Dónde cae un movimiento: la ÚNICA regla, que usan el tablero y el detalle por persona (ley 9). */
+export type UbicacionDeMovimiento =
+  | {
+      readonly entra: true;
+      readonly clase: 'percepcion' | 'cuota';
+      readonly importe: bigint;
+      readonly mes: string;
+      readonly branchCode: string | null;
+      readonly areaCode: string | null;
+      readonly asignacion: EstadoDeAsignacion;
+      /** La celda del tablero: mes, sucursal, área y si tiene asignación. */
+      readonly llave: string;
+    }
+  | {
+      readonly entra: false;
+      readonly importe: bigint;
+      /** `null` = sin clasificar. */
+      readonly costClass: ClaseDeCosto | null;
+    };
+
+/** La llave de una celda. Una propuesta y una confirmada comparten celda; «sin asignar» va aparte. */
+export function llaveDeCelda(mes: string, branchCode: string | null, areaCode: string | null, sinAsignar: boolean): string {
+  return `${mes}|${branchCode ?? ''}|${areaCode ?? ''}|${sinAsignar ? 's' : 'a'}`;
+}
+
+/** Prepara el catálogo una vez y devuelve la función que ubica cada movimiento. */
+export function ubicador(
+  asignaciones: readonly AsignacionDeDepartamento[],
+  conceptos: readonly ConceptoClasificado[],
+): (m: MovimientoDeCosto) => UbicacionDeMovimiento {
+  const porDepto = agrupar(asignaciones, (a) => a.departmentName);
+  const porConcepto = agrupar(conceptos, (c) => c.conceptNumber);
+  return (m) => {
+    if (!FECHA.test(m.fecha)) throw new CostoInvalido(`fecha inválida en ${m.employeeCode}: «${m.fecha}»`);
+    if (m.conceptKind !== 'P' && m.conceptKind !== 'O') {
+      throw new CostoInvalido(`concepto ${m.conceptNumber} de tipo «${String(m.conceptKind)}»: sólo entran P y O`);
+    }
+    if (typeof m.amount !== 'string') throw new CostoInvalido(`importe de ${m.employeeCode}: se esperaba texto, llegó ${typeof m.amount}`);
+    const importe = aCentavos(m.amount);
+    if (importe === null) throw new CostoInvalido(`importe de ${m.employeeCode}: «${m.amount}» no es un monto con hasta dos decimales`);
+
+    if (m.conceptKind === 'O') {
+      const c = unaVigente(porConcepto.get(m.conceptNumber), m.fecha, `concepto ${m.conceptNumber}`);
+      if (!c || c.costClass !== 'cuota_patronal') return { entra: false, importe, costClass: c ? c.costClass : null };
+    }
+    const asig = m.department === null
+      ? null
+      : unaVigente(porDepto.get(m.department), m.fecha, `departamento «${m.department}»`);
+    const mes = m.fecha.slice(0, 7);
+    const branchCode = asig ? asig.branchCode : null;
+    const areaCode = asig ? asig.areaCode : null;
+    const asignacion: EstadoDeAsignacion = asig ? asig.source : 'sin_asignar';
+    return {
+      entra: true,
+      clase: m.conceptKind === 'O' ? 'cuota' : 'percepcion',
+      importe, mes, branchCode, areaCode, asignacion,
+      llave: llaveDeCelda(mes, branchCode, areaCode, asignacion === 'sin_asignar'),
+    };
+  };
+}
+
 interface Acumulador {
   mes: string;
   branchCode: string | null;
@@ -141,54 +202,31 @@ export function costoDeNomina(
   asignaciones: readonly AsignacionDeDepartamento[],
   conceptos: readonly ConceptoClasificado[],
 ): CostoDeNomina {
-  const porDepto = agrupar(asignaciones, (a) => a.departmentName);
-  const porConcepto = agrupar(conceptos, (c) => c.conceptNumber);
+  const ubicar = ubicador(asignaciones, conceptos);
   const celdas = new Map<string, Acumulador>();
   const aparte = new Map<string, { conceptNumber: number; concept: string; costClass: ClaseDeCosto | null; importe: bigint }>();
 
   for (const m of movimientos) {
-    if (!FECHA.test(m.fecha)) throw new CostoInvalido(`fecha inválida en ${m.employeeCode}: «${m.fecha}»`);
-    if (m.conceptKind !== 'P' && m.conceptKind !== 'O') {
-      throw new CostoInvalido(`concepto ${m.conceptNumber} de tipo «${String(m.conceptKind)}»: sólo entran P y O`);
+    const u = ubicar(m);
+    if (!u.entra) {
+      const k = `${m.conceptNumber}|${u.costClass ?? ''}`;
+      const a = aparte.get(k);
+      if (a) a.importe += u.importe;
+      else aparte.set(k, { conceptNumber: m.conceptNumber, concept: m.concept, costClass: u.costClass, importe: u.importe });
+      continue;
     }
-    if (typeof m.amount !== 'string') throw new CostoInvalido(`importe de ${m.employeeCode}: se esperaba texto, llegó ${typeof m.amount}`);
-    const importe = aCentavos(m.amount);
-    if (importe === null) throw new CostoInvalido(`importe de ${m.employeeCode}: «${m.amount}» no es un monto con hasta dos decimales`);
-
-    let esCuota = false;
-    if (m.conceptKind === 'O') {
-      const c = unaVigente(porConcepto.get(m.conceptNumber), m.fecha, `concepto ${m.conceptNumber}`);
-      if (!c || c.costClass !== 'cuota_patronal') {
-        const clase = c ? c.costClass : null;
-        const k = `${m.conceptNumber}|${clase ?? ''}`;
-        const a = aparte.get(k);
-        if (a) a.importe += importe;
-        else aparte.set(k, { conceptNumber: m.conceptNumber, concept: m.concept, costClass: clase, importe });
-        continue;
-      }
-      esCuota = true;
-    }
-
-    const asig = m.department === null
-      ? null
-      : unaVigente(porDepto.get(m.department), m.fecha, `departamento «${m.department}»`);
-    const mes = m.fecha.slice(0, 7);
-    const branchCode = asig ? asig.branchCode : null;
-    const areaCode = asig ? asig.areaCode : null;
-    const asignacion: EstadoDeAsignacion = asig ? asig.source : 'sin_asignar';
-    const k = `${mes}|${branchCode ?? ''}|${areaCode ?? ''}|${asignacion === 'sin_asignar' ? 's' : 'a'}`;
-    let celda = celdas.get(k);
+    let celda = celdas.get(u.llave);
     if (!celda) {
       celda = {
-        mes, branchCode, areaCode, asignacion,
+        mes: u.mes, branchCode: u.branchCode, areaCode: u.areaCode, asignacion: u.asignacion,
         percepciones: 0n, cuotas: 0n,
         personas: new Set(), sinRecibo: new Set(), departamentos: new Set(),
       };
-      celdas.set(k, celda);
+      celdas.set(u.llave, celda);
     }
     // Una celda con una sola fila propuesta ya no es confirmada.
-    if (celda.asignacion === 'confirmado' && asignacion === 'propuesto') celda.asignacion = 'propuesto';
-    if (esCuota) celda.cuotas += importe; else celda.percepciones += importe;
+    if (celda.asignacion === 'confirmado' && u.asignacion === 'propuesto') celda.asignacion = 'propuesto';
+    if (u.clase === 'cuota') celda.cuotas += u.importe; else celda.percepciones += u.importe;
     celda.personas.add(m.employeeCode);
     if (m.departmentSource === 'actual') celda.sinRecibo.add(m.employeeCode);
     celda.departamentos.add(m.department ?? '(sin departamento)');
@@ -225,4 +263,69 @@ export function costoDeNomina(
     hayConceptosSinClasificar: fuera.some((a) => a.costClass === null),
     usaPropuestas: lista.some((c) => c.asignacion === 'propuesto'),
   };
+}
+
+/** Lo que trae cada movimiento además de lo que pide `costoDeNomina`, para el detalle por persona. */
+export interface MovimientoConRecibo extends MovimientoDeCosto {
+  /** Los `guiddocument` de los recibos timbrados de esa semana; vacío si no hubo. */
+  readonly recibos: readonly string[];
+}
+
+export interface SemanaDePersona {
+  readonly fecha: string;
+  readonly department: string | null;
+  readonly departmentSource: 'recibo' | 'actual';
+  readonly percepciones: bigint;
+  readonly cuotas: bigint;
+  readonly total: bigint;
+  readonly recibos: readonly string[];
+}
+
+export interface PersonaDeCelda {
+  readonly employeeCode: string;
+  readonly percepciones: bigint;
+  readonly cuotas: bigint;
+  readonly total: bigint;
+  readonly semanas: readonly SemanaDePersona[];
+}
+
+/**
+ * ⭐ Las personas de UNA celda del tablero, con sus semanas: la cifra de la celda se recorre hasta
+ * la persona, la semana y el recibo (ley 12). Usa el MISMO `ubicador`, así que la suma de las
+ * personas es, por construcción, la celda — y la prueba lo verifica.
+ */
+export function personasDeCelda(
+  movimientos: readonly MovimientoConRecibo[],
+  asignaciones: readonly AsignacionDeDepartamento[],
+  conceptos: readonly ConceptoClasificado[],
+  llave: string,
+): PersonaDeCelda[] {
+  const ubicar = ubicador(asignaciones, conceptos);
+  const porPersona = new Map<string, Map<string, { m: MovimientoConRecibo; p: bigint; c: bigint; recibos: Set<string> }>>();
+  for (const m of movimientos) {
+    const u = ubicar(m);
+    if (!u.entra || u.llave !== llave) continue;
+    let semanas = porPersona.get(m.employeeCode);
+    if (!semanas) { semanas = new Map(); porPersona.set(m.employeeCode, semanas); }
+    let s = semanas.get(m.fecha);
+    if (!s) { s = { m, p: 0n, c: 0n, recibos: new Set() }; semanas.set(m.fecha, s); }
+    if (u.clase === 'cuota') s.c += u.importe; else s.p += u.importe;
+    for (const r of m.recibos) s.recibos.add(r);
+  }
+  return [...porPersona].map(([employeeCode, semanas]) => {
+    const lista: SemanaDePersona[] = [...semanas.values()]
+      .map((s) => ({
+        fecha: s.m.fecha,
+        department: s.m.department,
+        departmentSource: s.m.departmentSource,
+        percepciones: s.p,
+        cuotas: s.c,
+        total: s.p + s.c,
+        recibos: [...s.recibos].sort(),
+      }))
+      .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const percepciones = lista.reduce((t, s) => t + s.percepciones, 0n);
+    const cuotas = lista.reduce((t, s) => t + s.cuotas, 0n);
+    return { employeeCode, percepciones, cuotas, total: percepciones + cuotas, semanas: lista };
+  }).sort((a, b) => (a.total === b.total ? a.employeeCode.localeCompare(b.employeeCode) : a.total > b.total ? -1 : 1));
 }

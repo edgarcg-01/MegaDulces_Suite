@@ -3759,4 +3759,41 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // `[NE.3.4]` R2 El costo de nomina por sucursal y area. Lo leen Direccion y RH: palabra llana. Cada
+  // definicion esta anclada a la cuenta real (`costoDeNomina` en libs/hr y `costo-nomina-formato`).
+  'rh-costo-nomina': {
+    title: 'Costo de nómina — cómo leer el tablero',
+    intro: 'Cuánto cuesta la nómina desde 2026, por mes, sucursal y área. Cada importe se abre a las personas que lo forman, y cada persona a sus semanas de pago.',
+    groups: [
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Costo', def: 'Percepciones más cuotas patronales. La nómina no lleva IVA. Es lo que le cuesta a la empresa, no el neto que recibe la persona.' },
+          { term: 'Percepciones', def: 'Lo que NomiPAQ registra como percepción de la persona, antes de deducciones. El ISR y el IMSS del trabajador salen de ahí: no se suman aparte.' },
+          { term: 'Cuotas patronales', def: 'Lo que la empresa paga encima del sueldo por cada persona, como las cuotas del IMSS a cargo de la empresa.' },
+          { term: 'Mes', def: 'Por la fecha de pago. La nómina se paga por semana, así que un mes con cinco viernes de pago cuesta más que uno con cuatro.' },
+          { term: 'Al día de corte', def: 'El último mes puede ir a medias: «al 11» bajo el mes dice que hay nómina hasta el día 11, y no se compara como un mes completo.' },
+          { term: 'Personas', def: 'Se cuentan dentro de cada celda (un mes, una sucursal y un área). No se suman entre celdas: la misma persona aparece en varios meses.' },
+        ],
+      },
+      {
+        heading: 'De dónde sale la sucursal y el área',
+        entries: [
+          { term: 'Departamento del recibo', def: 'Cada semana, la persona cuenta en el departamento de su recibo timbrado de esa semana. Si cambió de departamento, cada semana va a donde estaba.' },
+          { term: 'Departamento de hoy', def: 'Si esa semana no hubo recibo timbrado, se usa el departamento que la persona tiene hoy.' },
+          { term: 'Asignación propuesta', def: 'RH lleva qué sucursal y qué área corresponde a cada departamento. Mientras RH no la confirme, es una propuesta y las cifras pueden moverse.' },
+          { term: 'Sin área', def: 'Departamentos que sólo dicen la sucursal: esperan que RH diga a qué área van. No es cero: es dinero que todavía no tiene área.' },
+          { term: 'Sin sucursal', def: 'Departamentos que dicen el área pero no la sucursal.' },
+          { term: 'Sin asignar', def: 'Departamentos que no tienen sucursal ni área en la fecha del pago. Se muestran aparte y también cuentan en «Sin área» y «Sin sucursal».' },
+        ],
+      },
+      {
+        heading: 'Fuera del costo',
+        entries: [
+          { term: 'Subtotal', def: 'Un concepto que es la suma de otros, como «I.M.S.S. empresa». Sumarlo contaría dos veces el IMSS, por eso queda fuera.' },
+          { term: 'Sin clasificar', def: 'Una cuota de la empresa que RH no ha dicho si es costo. Mientras no se clasifique, el costo está incompleto y la pantalla lo avisa arriba.' },
+        ],
+      },
+    ],
+  },
 };
