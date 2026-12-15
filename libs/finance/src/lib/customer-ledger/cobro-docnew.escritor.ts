@@ -68,6 +68,8 @@ export interface ContextoAltaKepler {
   sesion: SesionKepler & { nombreUsuario: string };
   /** La fecha de hoy en el servidor, `YYYY-MM-DD`. */
   hoy: string;
+  /** El catálogo de regímenes fiscales de Kepler, del ODS (`kepler_ods.kdfe33satrf`): clave → descripción. */
+  regimenes: Readonly<Record<string, string>>;
   /** Para las pruebas. */
   enviar?: typeof enviarAKepler;
   /** Para las pruebas. */
@@ -184,6 +186,7 @@ export async function prepararAltaCobroCfdi(ctx: ContextoAltaKepler, p: Peticion
     pagos: p.pagos,
     pago: p.pago,
     sesion: { usuario: ctx.sesion.usuario, rol: ctx.sesion.rol, idioma: ctx.sesion.idioma, nombreUsuario: ctx.sesion.nombreUsuario, fechaServidor: ctx.hoy },
+    regimenes: ctx.regimenes,
   };
   const armado = armarDocNewCobro({ cliente, ...entrada });
   if (!armado.ok) return armado;

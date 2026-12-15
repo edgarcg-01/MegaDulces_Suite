@@ -129,6 +129,29 @@ suite('[TK.UI.1] el ticket tecleado a mano frena «Cobrar en Kepler» (Postgres 
     expect(preguntas.at(-1)).toEqual(['01', 4, 'PD-2026-94101', { cliente: '10449', desde: hoy }]);
   });
 
+  it('⭐ pedido capturado hace semanas y revisado hoy: busca desde la REVISIÓN, no desde la captura (prod, PD-2026-01220)', async () => {
+    const antes = (await trx('commercial.orders').where({ id: pedido }).first('created_at')).created_at;
+    const pick = await trx('commercial.presale_picks').where({ order_id: pedido }).first('started_at', 'finished_at', 'reviewed_at');
+    try {
+      aMano = [];
+      await trx('commercial.orders').where({ id: pedido }).update({ created_at: trx.raw(`now() - interval '22 days'`) });
+      await svc.vistaPrevia(pedido, {});
+      expect(preguntas.at(-1)).toEqual(['01', 4, 'PD-2026-94101', { cliente: '10449', desde: hoy }]);
+      // Revisado ayer y cobrado hoy: desde el día de la revisión, en hora de México.
+      // (la revisión no puede ser antes del surtido: el check `presale_picks_revision_ck`; se recorre todo un día)
+      await trx('commercial.presale_picks').where({ order_id: pedido }).update({
+        started_at: trx.raw(`now() - interval '1 day 10 minutes'`), finished_at: trx.raw(`now() - interval '1 day 5 minutes'`),
+        reviewed_at: trx.raw(`now() - interval '1 day'`),
+      });
+      const ayer = (await trx.raw(`SELECT to_char(((now() - interval '1 day') AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS d`)).rows[0].d;
+      await svc.vistaPrevia(pedido, {});
+      expect(preguntas.at(-1)).toEqual(['01', 4, 'PD-2026-94101', { cliente: '10449', desde: ayer }]);
+    } finally {
+      await trx('commercial.orders').where({ id: pedido }).update({ created_at: antes });
+      await trx('commercial.presale_picks').where({ order_id: pedido }).update(pick);
+    }
+  });
+
   it('⭐ con un ticket a mano del cliente: la vista previa no deja cobrar y cobrar NO llama al escritor', async () => {
     aMano = [{ ...T1, fecha: hoy }];
     const v = await svc.vistaPrevia(pedido, {});

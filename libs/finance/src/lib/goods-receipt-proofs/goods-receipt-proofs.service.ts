@@ -1991,6 +1991,23 @@ export class GoodsReceiptProofsService {
       const peor = masGrave(hits.filter((h) => h.r.vigente === true)) ?? masGrave(hits);
       if (!peor) return null;
       const { v, r, p } = peor;
+      /**
+       * `[RE.42.3]` **Por qué este renglón existe.** El 2026-12-15 el folio 002777 seguía frenando
+       * capturas en prod, y los tres instrumentos que había —el SQL corrido a mano con el rol de la
+       * app (11 candidatos vigentes, 11 importes distintos), el binario del pod (trae el arreglo) y
+       * la función ejercida con esos datos (`avisa`)— decían que NO debía frenar. Deducir dónde se
+       * rompe sin ver lo que el servidor tuvo en la mano es adivinar: cuando el veredicto frena por
+       * el folio impreso, se declara la medición que lo decidió.
+       */
+      if (v.nivel === 'bloquea' && v.motivo === 'mismo_emisor_mismo_folio') {
+        const delNucleo = candidatos.filter((c) => folioNucleo(c.p_folio) === nucleo);
+        const importes = new Set(delNucleo.filter((c) => c.vigente === true).map((c) => c.p_total).filter((t) => t != null));
+        this.logger.warn(
+          `[RE.42.3] frena por folio ${nucleo}: ${candidatos.length} candidatos, ${delNucleo.length} del nucleo, `
+          + `${delNucleo.filter((c) => c.vigente === true).length} vigentes, ${importes.size} importes distintos `
+          + `(+ el nuevo ${papel.total ?? 'sin total'}) -> quemado=${quemado}. Otra: ${r.sucursal}/${r.folio}, emisor por ${v.emisor ?? 'nada'}.`,
+        );
+      }
       // `[RE.88]` Sólo cuando frena de verdad y la otra entrada no es la misma: ¿citan las dos la misma factura?
       const misma = dSuc && dFol && r.vigente === true && v.nivel === 'bloquea' && !(r.sucursal === dSuc && r.folio === dFol)
         ? await trx.transaction((sp) => this.mismaFacturaDeDuplicado(sp, tid, { sucursal: dSuc, folio: dFol }, { sucursal: r.sucursal, folio: r.folio }, p.total ?? null))

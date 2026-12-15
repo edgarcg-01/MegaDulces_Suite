@@ -82,6 +82,8 @@ export interface DepositoAlta {
   propuesta: PropuestaCobro;
   /** La clave del banco en el catálogo de Kepler de la sucursal del cliente. */
   banco: string | null;
+  /** El catálogo de formas de pago de Kepler de esa sucursal (`kepler_ods.kdfe33satfopg`): clave → descripción. */
+  formas: Readonly<Record<string, string>>;
 }
 
 export type ResultadoRegistro =
@@ -107,7 +109,7 @@ const sin = (estado: Exclude<ResultadoRegistro['estado'], 'escrito' | 'cedido' |
 
 export async function registrarCobroCliente(d: DepositoAlta, dep: DependenciasRegistro, o: { ensayo: boolean }): Promise<ResultadoRegistro> {
   // 1. La petición.
-  const pet = peticionDeAlta(d.propuesta, { fecha: d.fecha, hora: d.hora }, d.banco, dep.ahora);
+  const pet = peticionDeAlta(d.propuesta, { fecha: d.fecha, hora: d.hora }, d.banco, dep.ahora, d.formas);
   if (!pet.ok) return sin('no_listo', pet.motivo);
   const p = pet.valor.peticion;
 

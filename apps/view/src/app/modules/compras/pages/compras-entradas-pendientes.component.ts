@@ -2164,7 +2164,7 @@ export class ComprasEntradasPendientesComponent {
     const destino = h?.entrada;
     if (!h || !destino || !h.sha256) return;
     this.svc.duplicateCheck({
-      sha256: h.sha256, folio: h.folioOcr ?? null, rfc: h.rfc ?? null, proveedor: h.ocr?.proveedor ?? null,
+      sha256: h.sha256, folio: h.folioOcr ?? null, uuid: h.ocr?.uuid ?? null, rfc: h.rfc ?? null, proveedor: h.ocr?.proveedor ?? null,
       total: h.total ?? null, role: h.role, entrada_sucursal: destino.sucursal, entrada_folio: destino.folio,
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: ({ duplicate: d }) => {

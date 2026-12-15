@@ -92,12 +92,18 @@ export class CobroClienteKeplerAdapter {
   }
 
   /** Prepara en una transacción de sólo lectura y, si se pudo, pide el alta (o el ensayo, sin `DocNew`). */
-  async alta(p: PeticionAltaCobroCfdi, o: { ensayo: boolean }, nombreSucursal: string, hoy: string): Promise<AltaEnKepler> {
+  async alta(
+    p: PeticionAltaCobroCfdi,
+    o: { ensayo: boolean },
+    nombreSucursal: string,
+    hoy: string,
+    regimenes: Readonly<Record<string, string>>,
+  ): Promise<AltaEnKepler> {
     const sesion = sesionDeCobro(p.sucursal, this.env);
     if (!sesion.ok) return { preparada: false, motivo: sesion.motivo };
     const encendida = altaDeCobroClienteEncendida(p.sucursal, this.env).ok;
     return this.conKepler(p.sucursal, async (c) => {
-      const ctx = { kepler: c, nombreSucursal, sesion: sesion.valor, hoy };
+      const ctx = { kepler: c, nombreSucursal, sesion: sesion.valor, hoy, regimenes };
       await c.query('BEGIN READ ONLY');
       let prep: Awaited<ReturnType<typeof prepararAltaCobroCfdi>>;
       try {

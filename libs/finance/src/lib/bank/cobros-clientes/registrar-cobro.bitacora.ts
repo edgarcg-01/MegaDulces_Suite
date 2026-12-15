@@ -89,6 +89,40 @@ export async function nombreDeSucursalKepler(db: Db, sucursal: string): Promise<
   return (r.rows[0]?.nombre as string | undefined) || null;
 }
 
+/** El catálogo SAT de Kepler, clave → descripción, como lo muestra Kepler. */
+export interface CatalogoSatKepler {
+  /** Regímenes fiscales (`kepler_ods.kdfe33satrf`). */
+  regimenes: Record<string, string>;
+  /** Formas de pago (`kepler_ods.kdfe33satfopg`). */
+  formas: Record<string, string>;
+}
+
+const aMapa = (rows: { clave: string; descripcion: string }[]): Record<string, string> =>
+  Object.fromEntries(rows.map((r) => [r.clave, r.descripcion]));
+
+/**
+ * `[CAU.1.3]` **Los catálogos SAT de Kepler de una sucursal, del ODS.** El alta lleva la descripción del régimen y de
+ * la forma de pago tal como Kepler la muestra en sus listas; Kepler la saca de `md.kdfe33satrf` y `md.kdfe33satfopg`,
+ * que `kepler_push` no puede leer y el ODS replica (19 regímenes y 22 formas, iguales en las nueve bases, medido el
+ * 2026-12-15). Una clave sin descripción no entra: el alta se niega antes que mandar un texto vacío.
+ */
+export async function catalogoSatKepler(db: Db, sucursal: string): Promise<CatalogoSatKepler> {
+  const leer = async (tabla: string) => aMapa((await db.raw(
+    `SELECT btrim(c1) AS clave, btrim(c2) AS descripcion FROM kepler_ods.${tabla}
+      WHERE sucursal = ? AND btrim(c1) <> '' AND btrim(c2) <> ''`, [sucursal])).rows);
+  return { regimenes: await leer('kdfe33satrf'), formas: await leer('kdfe33satfopg') };
+}
+
+/** `[CAU.1.3]` Las formas de pago que el catálogo de Kepler tiene en TODAS las sucursales: para avisar en la bandeja. */
+export async function formasEnElCatalogo(db: Db): Promise<string[]> {
+  const r = await db.raw(
+    `SELECT btrim(c1) AS clave FROM kepler_ods.kdfe33satfopg
+      WHERE btrim(c1) <> '' AND btrim(c2) <> ''
+      GROUP BY 1 HAVING count(DISTINCT sucursal) = (SELECT count(DISTINCT sucursal) FROM kepler_ods.kdfe33satfopg)
+      ORDER BY 1`);
+  return (r.rows as { clave: string }[]).map((x) => x.clave);
+}
+
 /**
  * `[CAU.1.3]` Lo que la Suite hizo en Kepler con los depósitos del rango, por la llave del renglón (la de la bandeja).
  * Sin la tabla (falta la migración) devuelve vacío: la bandeja sigue sirviendo, sólo sin registro.

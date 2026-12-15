@@ -106,7 +106,7 @@ function keplerDe(o = {}) {
       const falla = async (fn) => { try { await run(fn); return null; } catch (e) { return e.message; } };
       const b = bitacoraAltasKnex(run, T, USUARIO);
       const ahora = { hoy: '2026-12-14', hora: '19:05', iso: new Date().toISOString() };
-      const dep = (sid) => ({ statement_line_id: sid, fecha: '2026-12-13', hora: '09:16', propuesta: propuesta(), banco: '4166' });
+      const dep = (sid) => ({ statement_line_id: sid, fecha: '2026-12-13', hora: '09:16', propuesta: propuesta(), banco: '4166', formas: { '01': 'Efectivo' } });
       const correr = (sid, k) => registrarCobroCliente(dep(sid), { bitacora: b, kepler: k.api, ahora }, { ensayo: false });
       const crudo = async (sid) => (await trx.raw(`SELECT status, attempts, kepler_folio, kepler_uuid, created_by::text cb, amount::text amount,
         invoice_docto, bank_key, payment_form, evidence FROM ${TABLA_ALTAS} WHERE statement_line_id = ?`, [sid])).rows[0];

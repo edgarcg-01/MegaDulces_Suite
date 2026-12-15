@@ -6,6 +6,7 @@
     "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": "catalogo",
     "apps/view/src/app/modules/almacen/pages/almacen-embarque.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-existencia-historico.component.ts": "lista",
+    "apps/view/src/app/modules/almacen/pages/almacen-por-regresar.component.ts": "bandeja",
     "apps/view/src/app/modules/almacen/pages/almacen-rutas-contar.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-seguimiento-contar.component.ts": "piso",
     "apps/view/src/app/modules/almacen/pages/almacen-seguimiento.component.ts": "detalle",

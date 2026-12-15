@@ -140,18 +140,31 @@ export function armarPedidoTlmk(
     });
   }
   if (motivos.length) return { ok: false, motivos };
+  return { ok: true, renglones: out, cabecera: cabeceraKepler(out, pctCliente) };
+}
 
+/**
+ * `[COT.7.1]` `[GP.12.2]` La cabecera de un `U-D-40` (`kdm1.c13`–`c16`, `c19`) a partir de sus renglones: la cuenta
+ * de `totalesCotizacion`. Aparte para que el SURTIDO con diferencias (GP.12.2, `kepler-pedido-surtido.ts`) recalcule
+ * con la MISMA cuenta al quitar renglones (GP.12.0d: 509 de 509 al centavo), sin copiarla.
+ *
+ * @param renglones `c13` importe del renglón, `c17`/`c18` IVA/IEPS como los guarda Kepler (negativos = incluidos).
+ */
+export function cabeceraKepler(
+  renglones: ReadonlyArray<Pick<RenglonPedidoKepler, 'c13' | 'c17' | 'c18'>>,
+  pctCliente: number | null,
+): CabeceraPedidoKepler {
   const p = pctCliente !== null && Number.isFinite(pctCliente) && pctCliente > 0 ? pctCliente : 0;
   const t = totalesCotizacion(
-    out.map((l) => l.c13),
+    renglones.map((l) => l.c13),
     p || null,
-    out.map((l) => ({ iva: Math.abs(l.c17) / 100, ieps: Math.abs(l.c18) / 100 })),
+    renglones.map((l) => ({ iva: Math.abs(l.c17) / 100, ieps: Math.abs(l.c18) / 100 })),
   );
   // `c13` de Kepler: el descuento SOBRE LA BASE SIN IMPUESTOS (168/168). Los impuestos de
   // `totalesCotizacion` ya traen el % aplicado; antes del descuento eran ÷ (1 − %).
   const impuestosBrutos = p ? (t.iva + t.ieps) / (1 - p / 100) : t.iva + t.ieps;
   const c13 = p ? redondear2((t.importe - impuestosBrutos) * p / 100) : 0;
-  return { ok: true, renglones: out, cabecera: { c19: p, c13, c14: t.iva, c15: t.ieps, c16: t.total } };
+  return { c19: p, c13, c14: t.iva, c15: t.ieps, c16: t.total };
 }
 
 /** `[COT.28]` Largo de cada renglón de «Comentarios» en Kepler (`kdm1.c24`–`c26`, `varchar(60)` medido). */
