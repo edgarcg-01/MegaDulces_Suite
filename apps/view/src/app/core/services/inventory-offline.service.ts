@@ -5,6 +5,7 @@ import { environment } from '../../../environments/environment';
 import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry } from './offline-database.service';
 import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
 import { llavesDelCatalogo } from './catalogo-llaves';
+import { uuidV4 } from '../utils/uuid';
 import {
   CLASIFICADOR_DE_FALLOS, PISO_ENTRE_INTENTOS_MS, enOrdenDeCaptura, esperaTrasRechazoMs,
   hayCapturaMasNuevaSincronizada, rechazoVencido,
@@ -356,10 +357,13 @@ export class InventoryOfflineService {
     this.refreshPending();
   }
 
+  /**
+   * ⛔ `[ICR.R4a]` El identificador de cada captura, que hace que reenviarla no la duplique. Siempre un UUID: la columna
+   * del servidor es `uuid` y el servidor rechaza la captura sin uno. Antes, sin `crypto.randomUUID` (la Suite abierta por
+   * `http://` en la LAN) salía `<hora>-<hex>`, que la base no acepta: la captura se reintentaba para siempre.
+   */
   newScanUuid(): string {
-    return typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return uuidV4();
   }
 
   // ───── Catálogo offline (resolve sin red) ─────

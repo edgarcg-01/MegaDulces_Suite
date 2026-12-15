@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -54,6 +55,9 @@ import type { AnaquelParaPrueba } from './inventory-count.service';
  * sucursales y de oficinas (promotoras incluidas) que no tiene la clave — y la asignación se
  * apaga sola al cerrarse el folio. El teórico (`:id/items`) NO se movió: sigue en `SUPERVISAR`.
  */
+/** `[ICR.R4a]` El identificador de una captura: lo crea el teléfono al anotarla. */
+const UUID_CAPTURA = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @SinGodMode()
 @ApiTags('commercial-inventory-counts')
 @ApiBearerAuth()
@@ -239,6 +243,15 @@ export class InventoryCountController {
   @UseGuards(ContarOAsignadoGuard)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
   submit(@Param('id') id: string, @Body() body: SubmitCountDto) {
+    // ⛔ `[ICR.R4a]` (ley 6) Toda captura que llega por la red trae su identificador: es lo que hace que reenviarla no la
+    // duplique. Sin él, el servicio inventaba uno al azar y un reintento contaba dos veces. El teléfono siempre lo manda
+    // (la cola sin red lo crea al anotar); el único camino que no lo mandaba era un método de la pantalla sin llamador,
+    // que se quitó. Los caminos internos (el «sin nombre» que nombra el supervisor) llaman al servicio, no a esta ruta.
+    if (!body?.scan_uuid || !UUID_CAPTURA.test(String(body.scan_uuid)))
+      throw new BadRequestException({
+        statusCode: 400, error: 'Bad Request', code: 'CAPTURA_SIN_IDENTIFICADOR',
+        message: 'Esta captura llegó sin su identificador y no se guardó: actualiza la app y vuelve a anotarla.',
+      });
     // ⭐ `[ICR.Z1.17]` Un 404 `CODIGO_DESCONOCIDO` se guarda como «sin nombre» y se relanza igual.
     return this.service.submitCount(id, body).catch((e: unknown) => this.sinNombre.anotarSiDesconocido(id, body, e));
   }

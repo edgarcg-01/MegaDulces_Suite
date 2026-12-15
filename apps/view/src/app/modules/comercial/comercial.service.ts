@@ -1813,10 +1813,6 @@ export class ComercialService {
     return this.http.post<FolioAbierto>(`${this.base}/inventory/counts/open-cycle`, body);
   }
 
-  submitInventoryCount(countId: string, body: { product_id?: string; barcode?: string; quantity: number; recount?: boolean }) {
-    return this.http.post<InventoryCountResult>(`${this.base}/inventory/counts/${countId}/count`, body);
-  }
-
   inventoryCountProgress(countId: string) {
     return this.http.get<InventoryCounterProgress>(`${this.base}/inventory/counts/${countId}/count-progress`);
   }

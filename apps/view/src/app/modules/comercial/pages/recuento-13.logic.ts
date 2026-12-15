@@ -185,6 +185,9 @@ export function tareaRetirada(e: unknown): string | null {
   const codigo = (e as { error?: { code?: unknown } } | null)?.error?.code;
   if (codigo === 'TAREA_CANCELADA') return 'Esa tarea ya no hacía falta. Va la siguiente.';
   if (codigo === 'TAREA_NO_ES_TUYA' || codigo === 'TAREA_NO_TOMADA') return 'Esa tarea ya no la tienes tú. Va la siguiente.';
+  // `[ICR.R4a]` La reenviaste con otro número y ya estaba guardada: lo guardado se queda. Sin esto, la persona se
+  // quedaba en la tarea con el error en rojo y sin cómo avanzar (el mismo defecto que tuvo el Seguimiento, SEG.12).
+  if (codigo === 'TAREA_YA_HECHA') return 'Esa tarea ya estaba guardada. Si te equivocaste, avisa a tu supervisor. Va la siguiente.';
   return null;
 }
 
