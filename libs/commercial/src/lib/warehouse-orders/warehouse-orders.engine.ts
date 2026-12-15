@@ -1,5 +1,6 @@
 import {
   ETAPAS_PEDIDO,
+  ETAPAS_PEDIDO_EMBARQUE,
   WAREHOUSE_ORDER_CANCELADO,
   WAREHOUSE_ORDER_ESTATUS,
   type EtapaPedido,
@@ -235,7 +236,10 @@ export function armarRespuesta(
     if (r.desfase) c.con_desfase += 1;
     porEtapa.set(r.etapa, c);
   }
-  const conteos_etapa = [...porEtapa.entries()].map(([etapa, c]) => ({ etapa: etapa as EtapaPedido, ...c }));
+  // [GP.14.2] En posición y Cargado, en su lugar del flujo, sólo si hay: donde no se acomoda serían un cero perpetuo.
+  const conteos_etapa = [...porEtapa.entries()]
+    .filter(([etapa, c]) => c.pedidos > 0 || !ETAPAS_PEDIDO_EMBARQUE.includes(etapa as EtapaPedido))
+    .map(([etapa, c]) => ({ etapa: etapa as EtapaPedido, ...c }));
 
   const pasaEtapa = (r: WarehouseOrderRow): boolean =>
     filtros.estatus.length || filtros.etapa.length

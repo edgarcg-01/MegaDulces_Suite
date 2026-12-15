@@ -189,7 +189,7 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
      * entran aquí como tabs con su pantalla; no se declaran antes porque sin ruta el tab tiraría
      * 404. Permiso propio `ALMACEN_PEDIDOS_VER` (ver el comentario en `authz-tree.ts`).
      */
-    match: ['/almacen/pedidos', '/almacen/pedidos-por-capturar', '/almacen/surtido-consola', '/almacen/surtir', '/almacen/surtir-preventa', '/almacen/clientes-nuevos', '/almacen/checar', '/almacen/embarque'],
+    match: ['/almacen/pedidos', '/almacen/pedidos-por-capturar', '/almacen/surtido-consola', '/almacen/surtir', '/almacen/surtir-preventa', '/almacen/clientes-nuevos', '/almacen/checar', '/almacen/embarque', '/almacen/por-regresar'],
     tabs: [
       // [MCP.39] Quien lo ve sólo de preventa también tiene su pestaña (el servidor le recorta la lista).
       { label: 'Tablero', icon: 'pi pi-list-check', route: '/almacen/pedidos', anyOf: [Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_PEDIDOS_PREVENTA_VER], exact: true },
@@ -205,6 +205,8 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
       // [GP.15] Cargar la unidad escaneando cada bulto. Pestaña y no foco: la pantalla no tiene «Salir» propio, y
       // quien sólo carga aterriza aquí con la barra a la vista. Clave propia ALMACEN_EMBARQUE_GESTIONAR.
       { label: 'Embarque', icon: 'pi pi-truck', route: '/almacen/embarque', permission: Permission.ALMACEN_EMBARQUE_GESTIONAR, exact: true },
+      // [GP.16] Lo que Kepler canceló cuando ya estaba en el piso: se regresa a su lugar. Misma clave que Embarque.
+      { label: 'Por regresar', icon: 'pi pi-replay', route: '/almacen/por-regresar', permission: Permission.ALMACEN_EMBARQUE_GESTIONAR, exact: true },
     ],
     focusEntries: [
       // [GP.3b] Surtir desde el celular: foco, sin barra. Se entra directo (no hace falta elegir

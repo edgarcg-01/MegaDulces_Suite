@@ -302,7 +302,9 @@ describe('AlmacenPedidosComponent · preventa y etapa (GP.10.4a)', () => {
   // «Sólo autorizados en adelante».
   it('⭐ al entrar pide «Por hacer»: de autorizado a checado, sin creado ni embarcado', async () => {
     const { el, ultimoFiltro } = await montar();
-    expect(ultimoFiltro()['etapa']).toEqual(['autorizado', 'en_cola', 'surtiendo', 'surtido', 'checando', 'checado']);
+    // [GP.14.2] (ley 16: cambio pedido por David, 2026-12-15) «Por hacer» suma «En posición» y «Cargado»: lo acomodado
+    // o subido a la unidad sigue por hacer hasta que Kepler lo embarque; si no, desaparecería de la vista al acomodarlo.
+    expect(ultimoFiltro()['etapa']).toEqual(['autorizado', 'en_cola', 'surtiendo', 'surtido', 'checando', 'checado', 'en_posicion', 'cargado']);
     expect(el.querySelector('.gp-chip.on')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Por hacer 3');
     expect(el.querySelector('p-checkbox')).toBeNull();
   });
@@ -324,7 +326,7 @@ describe('AlmacenPedidosComponent · preventa y etapa (GP.10.4a)', () => {
     expect(c.hayFiltros()).toBe(true);
     c.limpiar();
     expect(c.etapa()).toBe('por_hacer');
-    expect(ultimoFiltro()['etapa']).toHaveLength(6);
+    expect(ultimoFiltro()['etapa']).toHaveLength(8); // [GP.14.2] +en_posicion +cargado (ley 16, pedido por David)
   });
 
   it('⭐ si la Suite va adelante, la fila dice lo que Kepler aún tiene', async () => {

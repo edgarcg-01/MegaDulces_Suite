@@ -36,6 +36,12 @@ export interface HechosPedido {
   pick?: { iniciado: boolean; terminado: boolean; revisado: boolean } | null;
   /** Preventa: ya salió del almacén (cobrado en Kepler, en una guía impresa o entregado). */
   salio?: boolean;
+  /**
+   * `[GP.14.2]` Kepler: el embarque del checado vivo. `posiciones` = dónde esperan sus bultos ahora
+   * (`commercial.staging_placements` sin `moved_at`); `cargado` = subió completo a una unidad
+   * (`vehicle_load_orders.loaded_at`). `null` = no se sabe (sin las tablas de GP.14/GP.15).
+   */
+  embarque?: { posiciones: string[]; cargado: boolean } | null;
 }
 
 /** Estatus de Kepler → etapa. Lo que Kepler traiga nuevo no se inventa: queda sin mapear (`null`). */
@@ -52,9 +58,22 @@ const HITOS_COMUNES: ReadonlySet<EtapaPedido> = new Set<EtapaPedido>(['surtido',
 
 const orden = (e: EtapaPedido | null): number => (e ? (ETAPAS_PEDIDO as readonly string[]).indexOf(e) : -1);
 
+/**
+ * `[GP.14.2]` Qué hitos de Kepler son CONGRUENTES con una etapa del piso que Kepler no registra: lo que espera
+ * en posición ya está checado (Kepler CHECADO, no más); lo cargado puede estar CHECADO o ya EMBARCADO (la
+ * pasada de embarcado escribe al terminar la carga). Las demás etapas sólo con su mismo hito.
+ */
+const RANGO_DE_HITOS: Partial<Record<EtapaPedido, readonly [EtapaPedido, EtapaPedido]>> = {
+  en_posicion: ['checado', 'checado'],
+  cargado: ['checado', 'embarcado'],
+};
+
 /** Lo que dice el piso (la Suite), o `null` si el pedido nunca pasó por ella. */
 export function etapaDelPiso(h: HechosPedido): EtapaPedido | null {
   if (h.salio) return 'embarcado';
+  // [GP.14.2] Del checado al camión: completo arriba manda sobre lo que quede acomodado.
+  if (h.checado === 'checado' && h.embarque?.cargado) return 'cargado';
+  if (h.checado === 'checado' && h.embarque?.posiciones.length) return 'en_posicion';
   if (h.checado === 'checado' || h.pick?.revisado) return 'checado';
   if (h.checado === 'en_checado') return 'checando';
   if (h.pick?.terminado) return 'surtido';
@@ -88,8 +107,11 @@ export function etapaDePedido(h: HechosPedido): EtapaPedidoResultado {
   const etapa = ip > ik && piso ? piso : deKepler;
   const fuente = ip > ik ? 'piso' : 'kepler';
 
+  // Desfase sólo en hitos que registran los dos. Una etapa del piso que Kepler no tiene se compara por el
+  // rango de hitos con que es congruente (`RANGO_DE_HITOS`); las demás, por sí mismas.
   let desfase: EtapaPedidoResultado['desfase'] = null;
-  if (piso && ip > ik && HITOS_COMUNES.has(piso)) desfase = 'piso_adelante';
-  else if (piso && ik > ip && HITOS_COMUNES.has(deKepler)) desfase = 'kepler_adelante';
+  const [desde, hasta] = piso ? (RANGO_DE_HITOS[piso] ?? [piso, piso]) : [null, null];
+  if (desde && orden(desde) > ik && HITOS_COMUNES.has(desde)) desfase = 'piso_adelante';
+  else if (hasta && ik > orden(hasta) && HITOS_COMUNES.has(deKepler)) desfase = 'kepler_adelante';
   return { etapa, fuente, desfase };
 }

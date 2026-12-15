@@ -4,8 +4,15 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
-import { WAREHOUSE_ORDER_CANCELADO, type CapturaKeplerEstado, type CapturaKeplerPedido, type CapturaKeplerResponse } from '@megadulces/contracts';
+import {
+  WAREHOUSE_ORDER_CANCELADO, type CapturaKeplerEstado, type CapturaKeplerPedido, type CapturaKeplerResponse,
+  type KeplerEtapa, type KeplerNoEscritoFila, type KeplerNoEscritoResponse,
+} from '@megadulces/contracts';
 import { PickingService } from '../../reparto/picking.service';
+import { motivoHttp, type ErrorHttpLike } from '../shared/http-motivo';
+import { KeplerNoEscritoApi } from '../shared/kepler-no-escrito.api';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
 import { encuestarVisible } from '../../../core/utils/poll-visible';
 import { branchName } from '../../../core/constants/store-branches';
 
@@ -54,6 +61,72 @@ const ORDEN: Record<CapturaKeplerEstado, number> = {
           <button pButton type="button" class="p-button-sm p-button-outlined gp-tap" [loading]="loading()" [disabled]="loading()" (click)="reload()" aria-label="Actualizar"><span class="p-button-icon pi pi-refresh" aria-hidden="true"></span></button>
         </div>
       </header>
+
+      <!-- [GP.12.3] Lo que la Suite pidió escribir en Kepler y no pudo: arriba, porque espera a alguien. -->
+      @if (neApi) {
+      <section class="gp-block gp-ne" aria-labelledby="gp-ne-h">
+        <div class="gp-bh">
+          <h2 id="gp-ne-h">La Suite no pudo escribir en Kepler</h2>
+          @if (ne(); as n) { @if (n.medido && !n.sin_alcance) { <span class="gp-sub muted">{{ escrituraTexto(n) }}</span> } }
+        </div>
+        @if (neErr(); as e) {
+          <div class="gp-ne-msg" role="alert"><i class="pi pi-exclamation-triangle gp-bad" aria-hidden="true"></i><span>{{ e }}</span><button pButton type="button" class="p-button-sm p-button-outlined" (click)="cargarNoEscrito()"><span class="p-button-label">Reintentar</span></button></div>
+        } @else if (!ne()) {
+          <div class="gp-skeleton gp-ne-skel" aria-busy="true"><div class="gp-skel-row"></div></div>
+        } @else if (ne(); as n) {
+          @if (!n.medido) {
+            <p class="gp-ne-msg muted">Sin dato: aquí no se puede saber qué escribió la Suite en Kepler.</p>
+          } @else if (n.sin_alcance) {
+            <p class="gp-ne-msg muted">Sin sucursal asignada.</p>
+          } @else if (!n.filas.length) {
+            <div class="gp-empty"><i class="pi pi-inbox" aria-hidden="true"></i><span>{{ neVacioTexto(n) }}</span></div>
+          } @else {
+            <div class="gp-scroll">
+              <table class="gp-table dt-stack">
+                <caption class="sr-only">Pedidos que la Suite no pudo escribir en Kepler</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Pedido</th>
+                    <th scope="col">Etapa</th>
+                    <th scope="col">Qué pasó</th>
+                    <th scope="col" class="ta-r">Intentos</th>
+                    <th scope="col">Cuándo</th>
+                    <th scope="col"><span class="sr-only">Acción</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of n.filas; track f.etapa + f.id) {
+                    <tr>
+                      <td class="dt-id" role="cell" data-label="Pedido">
+                        <span class="mono gp-code">{{ f.code }}</span>
+                        @if (multiSucursalNe()) { <span class="gp-sub muted">{{ branchName(f.sucursal) }}</span> }
+                      </td>
+                      <td role="cell" data-label="Etapa">{{ etapaTexto(f.etapa) }}</td>
+                      <td role="cell" data-label="Qué pasó">
+                        <span class="gp-badge" [ngClass]="'gp-ne-' + f.estado">{{ neEstadoTexto(f) }}</span>
+                        @if (f.motivo) { <span class="gp-sub gp-ne-motivo">{{ f.motivo }}</span> }
+                      </td>
+                      <td class="num ta-r" role="cell" data-label="Intentos">{{ f.intentos }}</td>
+                      <td role="cell" data-label="Cuándo">
+                        <span>{{ hace(f.cuando) }}</span>
+                        @if (f.reintentado_en) { <span class="gp-sub muted">Reintentado {{ hace(f.reintentado_en) }}@if (f.reintentado_por) { por {{ f.reintentado_por }} }</span> }
+                      </td>
+                      <td class="dt-actions gp-acts" role="cell" data-label="Acción">
+                        <!-- [GP.12.3] Reintentar escribe en Kepler: clave propia (ley 8). Sin ella se dice, no se esconde la fila. -->
+                        @if (f.puede_reintentar && puedeReintentar()) {
+                          <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="reintentando().has(f.id)" [loading]="reintentando().has(f.id)" (click)="reintentar(f)" [attr.aria-label]="'Reintentar ' + f.code"><span class="p-button-label">Reintentar</span></button>
+                        } @else if (f.puede_reintentar) { <span class="gp-sub muted">Lo reintenta quien tiene el permiso</span>
+                        } @else { <span class="gp-sub muted">En la fila</span> }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+      </section>
+      }
 
       <p class="gp-rule"><i class="pi pi-info-circle" aria-hidden="true"></i><span>Lo que se surtió en la Suite se cierra en Kepler: <b>corrige lo que faltó</b> y pasa el pedido a <b>SURTIDO</b>. Cuando Kepler lo refleja, el pedido sale solo de esta lista y queda listo para checar.</span></p>
 
@@ -219,6 +292,14 @@ const ORDEN: Record<CapturaKeplerEstado, number> = {
     .gp-b-con_diferencias { background:var(--bad-soft-bg); color:var(--bad-soft-fg); }
     .gp-b-por_avanzar, .gp-b-kepler_otro { background:var(--hover-bg); color:var(--text-main); }
     .gp-b-capturado { background:var(--ok-soft-bg); color:var(--ok-soft-fg); }
+    .gp-ne { margin:0 0 .75rem; }
+    .gp-ne-msg { display:flex; align-items:center; gap:.6rem; margin:0; padding:.6rem .85rem; font-size:var(--fs-sm); }
+    .gp-ne-msg span { flex:1; }
+    .gp-ne-skel { margin:0; padding:.6rem .85rem; }
+    .gp-ne-motivo { margin-top:.2rem; color:var(--text-main); max-width:32rem; white-space:normal; }
+    .gp-ne-rechazado { background:var(--bad-soft-bg); color:var(--bad-soft-fg); }
+    .gp-ne-en_duda { background:var(--warn-soft-bg); color:var(--warn-soft-fg); }
+    .gp-ne-pendiente { background:var(--hover-bg); color:var(--text-main); }
     .gp-acts { white-space:nowrap; text-align:right; }
     .gp-acts button { min-height:var(--tap-min); }
     .gp-trunc { display:block; max-width:18rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -244,6 +325,10 @@ const ORDEN: Record<CapturaKeplerEstado, number> = {
 })
 export class AlmacenPorCapturarComponent implements OnInit {
   private readonly api = inject(PickingService);
+  /** [GP.12.3] La bandeja de lo no escrito se provee en la ruta; sin ella la sección no se pinta. */
+  readonly neApi = inject(KeplerNoEscritoApi, { optional: true });
+  /** [GP.12.3] Reintentar vuelve a escribir en Kepler: su propia clave (ley 8), no la de ver. */
+  readonly puedeReintentar = inject(PermissionsService).has$(Permission.ALMACEN_KEPLER_REINTENTAR);
   private readonly destroyRef = inject(DestroyRef);
   private readonly zone = inject(NgZone);
 
@@ -261,6 +346,13 @@ export class AlmacenPorCapturarComponent implements OnInit {
   /** Hora de la última lectura buena; se muestra si un refresco de fondo falla. */
   private leidoEn: Date | null = null;
   readonly refrescoFallido = signal<string | null>(null);
+
+  /** [GP.12.3] Lo que la Suite no pudo escribir en Kepler. null = cargando. */
+  readonly ne = signal<KeplerNoEscritoResponse | null>(null);
+  readonly neErr = signal<string | null>(null);
+  /** Reintentos en vuelo: el botón se apaga en el primer clic (el doble clic no repite). */
+  readonly reintentando = signal<ReadonlySet<string>>(new Set());
+  readonly multiSucursalNe = computed(() => new Set((this.ne()?.filas ?? []).map((f) => f.sucursal)).size > 1);
 
   readonly sucursalOpts = computed(() => {
     const suc = this.data()?.sucursales ?? [];
@@ -299,7 +391,64 @@ export class AlmacenPorCapturarComponent implements OnInit {
     }, { destroyRef: this.destroyRef, zone: this.zone });
   }
 
+  /** [GP.12.3] Lee la bandeja de lo no escrito. Un fallo de fondo no tapa lo que ya se ve. */
+  cargarNoEscrito(silencioso = false): void {
+    if (!this.neApi) return;
+    if (!silencioso) this.neErr.set(null);
+    this.neApi.listar().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (n) => { this.ne.set(n); this.neErr.set(null); },
+      error: (e: unknown) => {
+        if (silencioso && this.ne()) return;
+        this.neErr.set(motivoHttp(e as ErrorHttpLike, 'leer lo que no se escribió en Kepler'));
+      },
+    });
+  }
+
+  reintentar(f: KeplerNoEscritoFila): void {
+    if (!this.neApi || this.reintentando().has(f.id)) return;
+    this.reintentando.set(new Set([...this.reintentando(), f.id]));
+    const soltar = () => { const s = new Set(this.reintentando()); s.delete(f.id); this.reintentando.set(s); };
+    this.neApi.reintentar(f.etapa, f.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { soltar(); this.cargarNoEscrito(true); },
+      error: (e: unknown) => { soltar(); this.neErr.set(motivoHttp(e as ErrorHttpLike, `reintentar ${f.code}`)); },
+    });
+  }
+
+  etapaTexto(e: KeplerEtapa): string {
+    return e === 'surtido' ? 'Surtido' : e === 'checado' ? 'Checado' : 'Embarque';
+  }
+
+  neEstadoTexto(f: KeplerNoEscritoFila): string {
+    if (f.estado === 'rechazado') return 'No se escribió';
+    if (f.estado === 'en_duda') return 'Kepler ya lo traía: revisar';
+    return 'Esperando turno';
+  }
+
+  /** Cómo está la escritura en cada sucursal: apagada se dice, nunca se pinta como «todo bien». */
+  escrituraTexto(n: KeplerNoEscritoResponse): string {
+    const porSuc = new Map<string, string[]>();
+    for (const i of n.interruptores) {
+      if (!i.encendida) continue;
+      const etapa = i.tipo === 'surtido_pedido_diferencias' ? 'surtido con faltantes' : this.etapaTexto(i.etapa).toLowerCase();
+      porSuc.set(i.sucursal, [...(porSuc.get(i.sucursal) ?? []), etapa]);
+    }
+    if (!porSuc.size) return 'Escritura en Kepler apagada en todas tus sucursales';
+    return [...porSuc].map(([s, e]) => `${branchName(s)}: escribe ${e.join(', ')}`).join(' · ');
+  }
+
+  neVacioTexto(n: KeplerNoEscritoResponse): string {
+    const encendidas = n.interruptores.filter((i) => i.encendida);
+    if (!encendidas.length) {
+      const sucs = [...new Set(n.interruptores.map((i) => i.sucursal))].map((s) => branchName(s));
+      return sucs.length
+        ? `La escritura en Kepler está apagada en ${sucs.join(', ')}: todo se captura en Kepler como hoy.`
+        : 'La escritura en Kepler está apagada: todo se captura en Kepler como hoy.';
+    }
+    return 'Nada pendiente: lo que la Suite pidió escribir ya está en Kepler.';
+  }
+
   reload(silencioso = false): void {
+    this.cargarNoEscrito(silencioso);
     if (silencioso) this.refrescando = true;
     else {
       this.loading.set(true);
