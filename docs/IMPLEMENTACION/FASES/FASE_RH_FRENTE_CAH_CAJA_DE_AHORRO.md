@@ -497,7 +497,7 @@ la tiene.
 ### C2 · API
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
-| CAH.2.1 | Alta/baja/cuota del ahorrador | 🔨 **C2 + C3 en `main`**: los seis endpoints (`a8fe0909d`) y la pantalla «Socios de caja de ahorro», con sus 40 pruebas y tres mutaciones en rojo. ⬜ La llave **sigue sin repartirse en prod** (la migración `20261214140936` está empujada y sin aplicar), ⬜ nadie la recorrió con su papel y ⬜ falta la prueba contra base real: el rol de la laptop es de sólo lectura, así que el alta no se pudo ejercer desde aquí | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla — **NO MEDIDA todavía** |
+| CAH.2.1 | Alta/baja/cuota del ahorrador | 🔨 **C2 + C3 en prod**: los seis endpoints (`a8fe0909d`) y la pantalla «Socios de caja de ahorro» (`878922020`), y el aviso corregido con la lista «por inscribir» (2026-12-14). ✅ La llave está repartida en prod, ⬜ nadie la recorrió con su papel y ⬜ falta la prueba contra base real: el rol de la laptop es de sólo lectura, así que el alta no se pudo ejercer desde aquí | sí | ⛔ obligatoria, con el rol de la app y el payload de la pantalla — **NO MEDIDA todavía** |
 | CAH.2.2 | Aplicar y revertir la semana | ⬜ | sí | ⛔ obligatoria; incluye el segundo intento (idempotencia) |
 | CAH.2.3 | Préstamo: alta, abono, saldo | ⬜ | sí | ⛔ obligatoria |
 | CAH.2.4 | Lectura: saldo por persona y del fondo, con su recorrido hasta el asiento | ⬜ | no | |
@@ -529,9 +529,25 @@ instrumento, no la lectura: la búsqueda traía a quien tiene la clave `E12` al 
 la clave y el número se buscan **exactos**; el nombre, por parte), y un `TS4104` de `p-table` con
 `readonly` que `check:pantalla` dio por «tipa, 0 errores» y sólo vio `ngc`.
 
-⬜ **Sin validación visual**: no se vio en pantalla, ni a 390 px ni en escritorio, ni con su papel
-(ley 15). ⬜ Y la llave `HR_CAJA_AHORRO_PADRON` **sigue sin repartirse en prod**: la migración
-`20261214140936` está empujada y sin aplicar, así que hoy nadie vería los botones de cambiar.
+Se miró en producción el 2026-12-14, en escritorio y a 390 px, como superusuario: carga, el aviso, el
+estado vacío y el alta. ⬜ Nadie la recorrió con su papel (ley 15) y ⬜ el modo oscuro no se validó. La
+llave `HR_CAJA_AHORRO_PADRON` **ya está repartida en prod** (la migración `20261214140936` la aplicó
+otra sesión el mismo día; lectura: RH y superadmin la tienen); quien ya tenía sesión abierta debe
+volver a entrar.
+
+⛔⛔ **Corrección del aviso (2026-12-14, la vio Edgar en la primera revisión).** El aviso contaba
+a quien el recibo le descontó caja de ahorro **en toda su historia**, con gente que ya no trabaja aquí:
+unas cinco veces el trabajo real. Defecto mío de universo (ley 12): el número no decía de qué periodo
+era. Ahora mira **las últimas cuatro semanas**, ancladas en la última con descuento (no en hoy: el
+recibo llega días después), **dice ese periodo** («entre el 14 de noviembre y el 11 de diciembre») y
+se abre a **la lista de esas personas**, cada una con «Inscribir», que abre el alta con su clave y,
+como cuota, **su último descuento** (retención neta, sin impuestos). La fecha y quién lo autorizó se
+repiten de la alta anterior de la sesión; la fecha **no** se inventa del primer descuento, porque el
+recibo no prueba desde cuándo es socia. El SQL se ejerció contra prod en sólo lectura antes de
+escribirlo: dio el mismo conteo y la misma ventana que la medición independiente, y la exclusión de
+inscritos se probó con un padrón simulado (socio vigente fuera; dado de baja y borrado, dentro).
+Pruebas: 44 de decisiones y 20 de pantalla, con cuatro mutaciones en rojo (aviso sin periodo, alta
+sin cuota propuesta, recordar lo tecleado aunque el alta falle, «Inscribir» sin la llave).
 
 ### C4 · Proceso
 | # | Item | Estado |

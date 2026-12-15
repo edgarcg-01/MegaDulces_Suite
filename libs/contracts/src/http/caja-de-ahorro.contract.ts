@@ -301,11 +301,38 @@ export interface PadronDelFondoHttp {
   /** Cuántos salieron del fondo. */
   readonly dadosDeBaja: number;
   /**
-   * ⭐⭐ Cuántas personas el recibo le descuenta caja de ahorro y **no están inscritas**. Es el
-   * hueco que el frente tenía: a cada una, asentar la semana le abre una cuenta INMUTABLE del
-   * libro sin que nadie la haya autorizado.
+   * ⭐⭐ Cuántas personas el recibo les descontó caja de ahorro **dentro de `ventana`** y **no están
+   * inscritas**: es `porInscribir.length`. A cada una, asentar la semana le abre una cuenta
+   * INMUTABLE del libro sin que nadie la haya autorizado.
+   * `[CAH.1.0a-d]` Hasta el 2026-12-14 contaba toda la historia del recibo, cinco veces más que las
+   * últimas cuatro semanas: el aviso decía un número que no era el trabajo.
    */
   readonly descuentanSinSerSocios: number;
+  /** Las cuatro semanas del recibo que se miraron (de la última con descuento hacia atrás). null si el recibo no trae ninguna. */
+  readonly ventana: VentanaDelReciboHttp | null;
+  /** Quiénes son, ordenados por nombre: la lista de trabajo de RH. */
+  readonly porInscribir: readonly PorInscribirHttp[];
+}
+
+/** El periodo del recibo que se miró, en fechas AAAA-MM-DD. */
+export interface VentanaDelReciboHttp {
+  /** Inicio de la primera semana de la ventana. */
+  readonly desde: string;
+  /** Fin de la última semana con descuento de caja de ahorro. */
+  readonly hasta: string;
+}
+
+/** Una persona a la que el recibo le descuenta caja de ahorro y que no está inscrita en el fondo. */
+export interface PorInscribirHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  /** Fin (AAAA-MM-DD) de la semana de su último descuento. */
+  readonly ultimaSemana: string;
+  /**
+   * Centavos de su último descuento: se propone como cuota al inscribirla. Retención neta del
+   * recibo, sin impuestos. null si el importe no se puede leer en centavos.
+   */
+  readonly ultimoDescuentoMinor: string | null;
 }
 
 /** Qué dice el contraste entre lo que el fondo dictó y lo que el recibo descontó. */

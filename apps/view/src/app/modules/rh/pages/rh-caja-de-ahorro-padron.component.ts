@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -10,16 +11,20 @@ import { TagModule } from 'primeng/tag';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
-import { estadoDeSocioEnPalabras, type PadronDelFondoHttp, type SocioHttp } from '@megadulces/contracts';
+import {
+  estadoDeSocioEnPalabras, type PadronDelFondoHttp, type PorInscribirHttp, type SocioHttp,
+} from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
+import { pesos } from '../caja-de-ahorro-formato';
 import {
-  avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, porQueNoSePuedeCambiar,
-  queLeFaltaAlAlta, siguienteNumeroDeSocio, sociosVisibles,
+  altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, porInscribirVisibles,
+  porQueNoSePuedeCambiar, primerCampoVacio, queLeFaltaAlAlta, semanaCorta,
+  siguienteNumeroDeSocio, sociosVisibles, type AltaDeSocio,
 } from '../caja-de-ahorro-padron-formato';
 
 /**
@@ -35,15 +40,20 @@ import {
  * ── Las cinco preguntas (skill `diseno` §0b), contestadas ANTES de la plantilla ──────────────
  *
  * 1. **Qué ve al entrar, y en qué orden.** Primero, si las hay, **las personas a las que el
- *    recibo les descuenta sin estar inscritas**: eso no es un detalle, es lo único urgente de
+ *    recibo les descontó en las últimas cuatro semanas sin estar inscritas**, con el periodo
+ *    dicho y **su lista**, cada una con «Inscribir»: eso no es un detalle, es lo único urgente de
  *    esta pantalla, porque registrar la semana le abre a cada una una cuenta **inmutable** del
- *    libro que nadie autorizó. Después la cuenta de socios, y la lista: **primero quien está
- *    suspendido** —que es a quien hay que resolverle algo— y luego el resto por nombre.
+ *    libro que nadie autorizó. «Inscribir» abre el alta con la clave y, como cuota, su último
+ *    descuento; la fecha y quién lo autorizó se repiten de la alta anterior de la sesión.
+ *    Después la cuenta de socios, y la lista: **primero quien está suspendido** —que es a quien
+ *    hay que resolverle algo— y luego el resto por nombre.
+ *    `[CAH.1.0a-d]` Hasta el 2026-12-14 el aviso contaba toda la historia del recibo, con gente
+ *    que ya no trabaja aquí, y no decía quiénes: Edgar lo vio en la primera revisión.
  * 2. **Qué NO ve.** Las bajas: son historia, no trabajo, y están a un clic con su conteo. Tampoco
  *    ve el número de empleado como si fuera el nombre, ni la clave del permiso, ni nada de lo que
  *    el libro guarda por dentro (regla 18).
- * 3. **Accesibilidad.** Se busca por nombre; la clave de la persona y el número de socio se
- *    buscan **exactos**, porque son identificadores. La fila abre al lado la ficha completa, y
+ * 3. **Accesibilidad.** Una sola búsqueda arriba filtra las dos listas: por nombre; la clave de
+ *    la persona y el número de socio, **exactos**, porque son identificadores. La fila abre al lado la ficha completa, y
  *    los tres cambios (cuota, suspender, dar de baja) viven ahí, sin perder la lista. La cuota
  *    dice su periodo —por semana— y que es una retención **neta**: un descuento de nómina no
  *    lleva impuestos.
@@ -90,6 +100,53 @@ import {
         </p>
       }
 
+      <div class="pd-filtros">
+        <input pInputText type="search" class="pd-buscar" [ngModel]="busqueda()"
+               (ngModelChange)="busqueda.set($event)" inputmode="search" enterkeyhint="search"
+               autocomplete="off" aria-label="Buscar por nombre, clave o número de socio"
+               placeholder="Buscar por nombre o clave" />
+      </div>
+
+      @if (porInscribirTodas().length) {
+        <section class="pd-pendientes" aria-labelledby="pd-pend-t">
+          <h2 id="pd-pend-t" class="pd-h2">
+            Por inscribir@if (cuentaFiltrada(); as c) { <span class="pd-desde-linea">· {{ c }}</span> }
+          </h2>
+          <p class="pd-nota pd-nota--arriba">Al inscribir se propone como cuota su último descuento, sin impuestos.</p>
+          <div class="dt-scope">
+          <p-table [value]="porInscribir()" dataKey="employeeCode" [scrollable]="true" scrollHeight="20rem"
+                   class="surf-table surf-table--plain surf-table--sticky dt-stack"
+                   [tableStyle]="{ 'min-width': '30rem' }">
+            <ng-template #header>
+              <tr>
+                <th scope="col">Persona</th>
+                <th scope="col" class="comm-num">Último descuento</th>
+                <th scope="col">Semana</th>
+                @if (puedeCambiar) { <th scope="col" class="pd-acc"><span class="sr-only">Inscribir</span></th> }
+              </tr>
+            </ng-template>
+            <ng-template #body let-f>
+              <tr>
+                <td data-label="Persona" role="cell">{{ f.nombre }}</td>
+                <td data-label="Último descuento sin impuestos" role="cell" class="comm-num">{{ dinero(f.ultimoDescuentoMinor) }}</td>
+                <td data-label="Semana" role="cell">al {{ semana(f.ultimaSemana) }}</td>
+                @if (puedeCambiar) {
+                  <td class="pd-acc dt-actions" role="cell">
+                    <button pButton type="button" size="small" severity="secondary" [outlined]="true"
+                            [attr.aria-label]="'Inscribir a ' + f.nombre"
+                            (click)="inscribirA(f)">Inscribir</button>
+                  </td>
+                }
+              </tr>
+            </ng-template>
+            <ng-template #emptymessage>
+              <tr><td [attr.colspan]="puedeCambiar ? 4 : 3" class="pd-porque">Nadie por inscribir con esa búsqueda.</td></tr>
+            </ng-template>
+          </p-table>
+          </div>
+        </section>
+      }
+
       <app-load-state [loading]="res.isLoading() && !padron()" [error]="error()"
                       [isEmpty]="!!padron() && !padron()!.socios.length" emptyIcon="pi-users"
                       emptyTitle="Nadie está inscrito todavía"
@@ -104,10 +161,6 @@ import {
         }
 
         <div class="pd-filtros">
-          <input pInputText type="search" class="pd-buscar" [ngModel]="busqueda()"
-                 (ngModelChange)="busqueda.set($event)" inputmode="search" enterkeyhint="search"
-                 autocomplete="off" aria-label="Buscar socio por nombre o número"
-                 placeholder="Buscar por nombre o número" />
           <button pButton type="button" size="small" [text]="true" severity="secondary"
                   (click)="verBajas.set(!verBajas())">
             {{ verBajas() ? 'Ocultar bajas' : 'Ver bajas (' + (padron()?.dadosDeBaja ?? 0) + ')' }}
@@ -238,7 +291,8 @@ import {
       </app-side-peek>
 
       <p-dialog [visible]="alta()" (visibleChange)="alta.set($event)" [modal]="true"
-                header="Inscribir socio" [style]="{ width: '30rem' }" [draggable]="false">
+                [header]="altaNombre() ? 'Inscribir a ' + altaNombre() : 'Inscribir socio'"
+                [style]="{ width: '30rem' }" [draggable]="false" (onShow)="enfocarAlta()">
         <div class="pd-form">
           <label for="pd-emp">Clave de la persona en la nómina</label>
           <input pInputText id="pd-emp" autocomplete="off" inputmode="numeric" autofocus
@@ -261,7 +315,7 @@ import {
           <span class="pd-porque">{{ faltaEnElAlta() }}</span>
           <button pButton type="button" [text]="true" severity="secondary"
                   (click)="alta.set(false)">Cancelar</button>
-          <button pButton type="button" [disabled]="!!faltaEnElAlta() || guardando()"
+          <button pButton type="button" id="pd-inscribir" [disabled]="!!faltaEnElAlta() || guardando()"
                   [loading]="guardando()" (click)="inscribir()">Inscribir</button>
         </ng-template>
       </p-dialog>
@@ -283,6 +337,10 @@ import {
     .pd-c-fuerte { color: var(--fg-1); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
     .pd-filtros { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center;
                   margin: var(--sp-2) 0 0; }
+    .pd-pendientes { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+    .pd-h2 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--fg-1); }
+    .pd-desde-linea { font-weight: var(--fw-regular); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .pd-nota--arriba { margin: 0; }
     .pd-buscar { min-width: 16rem; flex: 1 1 16rem; }
     .pd-fila { cursor: pointer; }
     .pd-fila:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
@@ -308,6 +366,10 @@ export class RhCajaDeAhorroPadronComponent {
   private readonly confirmacion = inject(ConfirmationService);
   private readonly avisos = inject(MessageService);
   private readonly perms = inject(PermissionsService);
+  private readonly doc = inject(DOCUMENT);
+
+  /** Lo que RH tecleó en su última alta de la sesión: se repite en la siguiente. */
+  private ultimo = { desde: '', autoridad: '' };
 
   /** Una sola llave para los cuatro actos: son la misma decisión, la membresía. */
   readonly puedeCambiar = this.perms.has(Permission.HR_CAJA_AHORRO_PADRON);
@@ -342,6 +404,26 @@ export class RhCajaDeAhorroPadronComponent {
   readonly socios = computed(() => this.padron()?.socios ?? []);
   readonly visibles = computed(() => sociosVisibles(this.socios(), this.verBajas(), this.busqueda()));
   readonly aviso = computed(() => avisoDeNoSocios(this.padron()));
+  readonly porInscribirTodas = computed(() => this.padron()?.porInscribir ?? []);
+  readonly porInscribir = computed(() => porInscribirVisibles(this.padron(), this.busqueda()));
+  /** «3 de 96» sólo mientras se busca: sin búsqueda la lista es la que dice el aviso. */
+  readonly cuentaFiltrada = computed(() => {
+    const visibles = this.porInscribir().length;
+    const todas = this.porInscribirTodas().length;
+    return this.busqueda().trim() ? `${visibles} de ${todas}` : '';
+  });
+
+  /** El alta tal como está en el formulario. */
+  readonly altaActual = computed<AltaDeSocio>(() => ({
+    empleado: this.altaEmpleado(), memberNo: Number(this.altaNumero()) || null,
+    desde: this.altaDesde(), cuota: this.altaCuota(), autoridad: this.altaAutoridad(),
+  }));
+  /** A quién se inscribe, si la clave es de la lista: el diálogo lo nombra en vez de mostrar sólo la clave. */
+  readonly altaNombre = computed(() => {
+    const code = this.altaEmpleado().trim();
+    const lista = this.porInscribirTodas();            // se lee SIEMPRE: si no, no recalcula
+    return code ? (lista.find((f) => f.employeeCode === code)?.nombre ?? '') : '';
+  });
 
   /**
    * La persona abierta, **tomada del padrón recién leído**: la fila sobre la que se hizo clic
@@ -359,10 +441,7 @@ export class RhCajaDeAhorroPadronComponent {
     return s ? `Socio ${s.memberNo} · ${estadoDeSocioEnPalabras(s.estado, s.leftOn)}` : '';
   });
 
-  readonly faltaEnElAlta = computed(() => queLeFaltaAlAlta({
-    empleado: this.altaEmpleado(), memberNo: Number(this.altaNumero()) || null,
-    desde: this.altaDesde(), cuota: this.altaCuota(), autoridad: this.altaAutoridad(),
-  }));
+  readonly faltaEnElAlta = computed(() => queLeFaltaAlAlta(this.altaActual()));
   readonly faltaEnLaCuota = computed(() => {
     if (!centavosDePesos(this.cuotaNueva())) return 'Escribe la cuota nueva.';
     if (!this.cuotaDesde()) return 'Escribe desde qué día rige.';
@@ -380,6 +459,8 @@ export class RhCajaDeAhorroPadronComponent {
     return s.estado === 'suspendido' ? 'warn' : 'success';
   }
   porQueNo(s: SocioHttp): string | null { return porQueNoSePuedeCambiar(s, this.puedeCambiar); }
+  dinero(minor: string | null): string { return pesos(minor); }
+  semana(iso: string): string { return semanaCorta(iso); }
 
   /** Una fecha en palabras de quien la lee. Sin hora: ninguna de estas decisiones la tiene. */
   fecha(iso: string | null): string {
@@ -405,23 +486,41 @@ export class RhCajaDeAhorroPadronComponent {
 
   /** El número se propone hecho: la persona sólo decide la excepción (hoja corta, regla 7). */
   abrirAlta(): void {
-    this.altaEmpleado.set('');
-    this.altaNumero.set(String(siguienteNumeroDeSocio(this.socios())));
-    this.altaDesde.set('');
-    this.altaCuota.set('');
-    this.altaAutoridad.set('');
+    this.llenarAlta({
+      empleado: '', memberNo: siguienteNumeroDeSocio(this.socios()),
+      desde: this.ultimo.desde, cuota: '', autoridad: this.ultimo.autoridad,
+    });
+  }
+
+  /** ⭐ Desde la lista: la clave y la cuota ya las sabe el sistema; no se vuelven a pedir. */
+  inscribirA(f: PorInscribirHttp): void {
+    this.llenarAlta(altaDesdeLaLista(f, this.socios(), this.ultimo));
+  }
+
+  private llenarAlta(a: AltaDeSocio): void {
+    this.altaEmpleado.set(a.empleado);
+    this.altaNumero.set(a.memberNo ? String(a.memberNo) : '');
+    this.altaDesde.set(a.desde);
+    this.altaCuota.set(a.cuota);
+    this.altaAutoridad.set(a.autoridad);
     this.alta.set(true);
+  }
+
+  /** El siguiente paso con el foco (regla 7): el primer campo que falta, o «Inscribir» si no falta nada. */
+  enfocarAlta(): void {
+    this.doc.getElementById(primerCampoVacio(this.altaActual()))?.focus();
   }
 
   inscribir(): void {
     const centavos = centavosDePesos(this.altaCuota());
     if (this.faltaEnElAlta() || !centavos || this.guardando()) return;
+    const tecleado = { desde: this.altaDesde(), autoridad: this.altaAutoridad().trim() };
     this.guardando.set(true);
     this.svc.inscribir({
       empleado: this.altaEmpleado().trim(), memberNo: Number(this.altaNumero()),
-      desde: this.altaDesde(), cuotaMinor: centavos, autoridad: this.altaAutoridad().trim(),
+      desde: tecleado.desde, cuotaMinor: centavos, autoridad: tecleado.autoridad,
     }).subscribe({
-      next: (r) => { this.listo(r.hecho); this.alta.set(false); },
+      next: (r) => { this.ultimo = tecleado; this.listo(r.hecho); this.alta.set(false); },
       error: (e: HttpErrorResponse) => this.fallo(e, 'inscribir a la persona'),
     });
   }
