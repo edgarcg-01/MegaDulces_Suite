@@ -2975,7 +2975,151 @@ Padre Hidalgo y Canindo); Edgar eligió quitarlas.
 
 ---
 
-## 22. La repartición se consulta después de generar el pedido (⬜ ficha, 2026-12-15; espera el «sí» de Edgar)
+## 22. La repartición de una compra, después de generar el pedido → `[PQ.196]` (2026-12-15) ⬜
+
+**El problema (Francisco, 2026-12-15):** el PDF de Pedido trae abajo la repartición, es decir, cuántas
+cajas le tocan a cada sucursal cuando la compra llega consolidada a un CEDIS. Ese PDF se arma en el
+navegador con lo que el comprador tiene en pantalla (`pedido-requisicion-pdf.ts`), y en cuanto se genera
+la requisición el pedido se limpia: **ese papel ya no se puede volver a sacar**. La orden de compra de
+Kepler sólo trae el total. Quien reparte en el CEDIS se queda sin el papel que le dice a quién le toca
+cada caja.
+
+**La propuesta:** una hoja «Repartición de la compra», sin precios, que se saca desde Seguimiento de
+compra (el panel de la orden y la ficha de la requisición). Maqueta con una orden real de Francisco:
+
+```text
+Repartición de la compra
+OC 0007678 · RQ-2026-04800 · llega a CEDIS
+Producto                  Llega   Padre Hidalgo  La Piedad  8 Esquinas  Yurécuaro
+83206 Palomita natural    37 cj   13 cj          10 cj      13 cj       1 cj
+Total                     37 cj   13 cj          10 cj      13 cj       1 cj
+```
+
+La repartición suma lo mismo que la orden en Kepler (1,850 piezas).
+
+### 22.1 Ficha
+
+```text
+FICHA: La repartición de una compra, después de generar el pedido
+1. Acto:       quien reparte en el CEDIS tiene en papel cuántas cajas de cada producto le tocan a cada
+               sucursal, aunque el pedido ya se haya limpiado.
+2. Quién:      la saca Compras (auxiliar_compras, compras, compras_operaciones, gerente_compras),
+               en la PC de la oficina, y la imprime en carta. La usa en papel quien recibe y reparte
+               en el CEDIS (almacenista / encargado_bodega), que HOY no tiene el permiso para verla
+               (ver D55). Cuántas cuentas: NO MEDIDO; se cuenta al repartir el permiso (ley 8).
+3. Cuándo:     no es un evento: se usa a diario, cada vez que llega una compra consolidada. Primer uso
+               real de R1: lo fija Edgar con su «sí» (propuesta: la semana del 2026-12-21).
+4. Tamaño:     MEDIANO. A.5: dos papeles (Compras y CEDIS) → sí · maneja cantidades → sí · cambia una
+               regla o un dato que otra pieza lee → no · módulo nuevo, tres papeles o escribe en
+               Kepler → no · evento con gente a la vez → no.
+5. Datos:      ver §22.2.
+6. Heredado:   ver §22.3.
+7. Decisiones: D51–D54 (aceptadas por Francisco), D55 y D56 (nuevas); ver §22.4.
+8. Rebanadas:  ver §22.5.
+9. Pruebas:    ver §22.6.
+```
+
+### 22.2 De dónde sale cada dato — medido en prod, sólo lectura, 2026-12-15 (por la sesión de Francisco)
+
+| Dato | Fuente | Unidad, factor y testigo |
+|---|---|---|
+| A qué sucursal va cada renglón | `commercial.purchase_requisition_lines.destination_warehouse_id` (existe desde la migración `20261019084231`, `[RA-FIX.1]`; por eso «desde el 19-oct») | — |
+| Cuántas cajas | `purchase_requisition_lines.final_qty` | **cajas** de compra |
+| Piezas por caja | `analytics.replenishment_plan.bf` del almacén que recibe (el mismo que ya usa el detalle de la requisición, `[PQ.166]`) | ⚠️ falta en ~5 % de los renglones: ahí las piezas dicen «sin factor», nunca 0 |
+| Cuántas piezas trae la orden | la OC de Kepler (`X-A-35`) por la llave de `oc-abiertas`: sucursal + folio | **testigo** de la suma de la repartición |
+| De qué orden salió la requisición | `purchase_requisitions.oc_folio` + `oc_sucursal` (225 de 227 casan así, medido el 2026-11-13, `[PQ.110]`) | — |
+
+**Medido:**
+
+- **386 de 608** órdenes vivas que salieron de una requisición de la Suite desde el 19-oct se reparten.
+- **383 de 386** reparticiones suman lo mismo que la orden en Kepler, producto por producto. Las 3 que no
+  (01/0001197, 08/0000617, 08/0000666) son el caso del aviso de D52.
+- **123 de 281** órdenes abiertas hoy en Seguimiento se reparten y no lo dicen. **64 de las 281** se
+  hicieron a mano en Kepler y no tienen repartición guardada.
+
+⚠️ **Hay dos formas guardadas de «a dónde va»:** el destino por renglón (`destination_warehouse_id`) y
+las bajadas, es decir, las requisiciones de traspaso hijas (`origin_requisition_id`, `[RQ.8]`). La
+ficha de la requisición ya considera las dos (`conDestino()`). La hoja lee el destino por renglón; si
+una requisición tiene las dos y no coinciden, **lo dice** y no elige una (ley 12). Antes de R1 se mide
+cuántas tienen las dos y cuántas no coinciden.
+
+### 22.3 Lo que ya existe y puede chocar
+
+- **El PDF de Pedido** (`pedido-requisicion-pdf.ts`, `[RA-PRO.53/54]`): se queda igual. La hoja nueva
+  no lo reemplaza; es su copia que sobrevive a la requisición.
+- **La ficha de la requisición** (`compras-requisicion-detalle.component.ts`): ya nombra las sucursales
+  destino y las bajadas (`[RQ.8]`, `[PQ.23]`). Se le agrega el botón, no otra lista.
+- **El panel de la orden en `oc-abiertas`**: hoy dice de qué requisición salió (`[PQ.30]`). Se le agrega
+  la sección «Repartición».
+- **Editar cantidades de la OC desde la Suite** (`[PQ.160]`): cambia la orden en Kepler, la requisición
+  se queda con sus cantidades y la diferencia lleva un motivo. Es una de las causas del aviso de D52:
+  cuando la diferencia vino de ahí, **el aviso muestra ese motivo**, no uno genérico.
+- **El permiso**: `COMPRAS_PEDIDO_VER` (Órdenes de compra) y `COMPRAS_REQUISICIONES_VER` (Requisiciones).
+  Por la matriz de accesos los tienen los cuatro roles de Compras, `encargado_tienda`, `finanzas`,
+  `marketing` y `direccion` (ver); **no** `almacenista`, `encargado_bodega` ni `coordinador_embarques`
+  (D55).
+- **Traspasos** (`[PQ.115]`, anexo T) y **cajas con número** (`[PQ.112.12]`): no se tocan en R1. R2
+  depende de PQ.115.
+
+### 22.4 Decisiones
+
+| # | Pregunta | Propuesta | Por qué | Estado |
+|---|---|---|---|---|
+| D51 | ¿En la hoja de la orden o aparte? | Aparte, sin precios | Es para quien reparte. En el PDF del proveedor, el proveedor se enteraría de cómo se surte cada sucursal | Francisco ✓ · Edgar ⬜ |
+| D52 | ¿Y si en Kepler le cambiaron la cantidad a la orden? | Muestra lo que se pidió y avisa: «la orden trae X y la repartición suma Y», con el motivo de `[PQ.160]` si lo hay | Recalcular sola sería decidir a quién se le quita, y esa regla no existe | Francisco ✓ · Edgar ⬜ |
+| D53 | ¿También en la ficha de la requisición? | Sí | Ahí se puede sacar antes de que exista la orden, y después de que ya se recibió | Francisco ✓ · Edgar ⬜ |
+| D54 | ¿En qué orden se hace? | Primero verla e imprimirla (R1); luego en qué va cada sucursal: salió, en camino, recibido (R2) | Lo primero ya tiene su dato. Lo segundo depende de los traspasos (`[PQ.115]`), que sigue en código | Francisco ✓ · Edgar ⬜ |
+| D55 | ¿Quién reparte la puede abrir? Hoy el CEDIS no tiene el permiso | **R1: la imprime Compras** y el papel viaja con la compra, como hoy el PDF de Pedido. Para R2, una llave propia de «ver la repartición», repartida a quien recibe (ley 8) | No se le abre al almacén toda la pantalla de órdenes (precios, cancelar, editar) para que vea un papel sin precios | nueva · Edgar ⬜ |
+| D56 | ¿La hoja dice sólo cajas? | Cajas por sucursal y, en el renglón de total, también las piezas; «sin factor» donde falta | Ley 2: la cantidad viaja con su unidad y su equivalente. El testigo (la OC de Kepler) se compara en piezas | nueva · Edgar ⬜ |
+
+**Sin decidir, y no estorba R1:** si llegan 30 de las 37 cajas, ¿a quién se le quita? Hará falta cuando
+el CEDIS vea la repartición al recibir (R2 o después). Es una regla de negocio con dueño y vigencia
+(ley 5), no un número en el código.
+
+### 22.5 Rebanadas
+
+| | Qué | Capas | Quién la usa primero |
+|---|---|---|---|
+| **R1** | Ver e imprimir la repartición: sección «Repartición» en el panel de la orden y el botón «PDF de repartición» ahí y en la ficha de la requisición. Sólo lee, sin migración, no escribe en Kepler | C0 (consulta) → C1 (armar la matriz y el cuadre contra la OC) → C2 (endpoint de lectura) → C3 (sección y PDF) | un comprador, con una compra consolidada real del día, y el papel en manos de quien reparte en el CEDIS |
+| **R2** | En qué va cada sucursal (salió, en camino, recibido) | depende de `[PQ.115]` y de D55 | quien recibe en el CEDIS |
+
+Lo que **no** cambia: una compra que llega directo a la sucursal que la pide no muestra nada nuevo. Una
+orden hecha a mano en Kepler, o de una requisición anterior al 19-oct, dice «no hay repartición
+guardada»; no se esconde y no se pinta vacía.
+
+### 22.6 Pruebas y simulación (R1)
+
+**Automáticas, en el CI:**
+
+1. La suma por sucursal es igual al total por producto, y el total de la hoja es igual a la suma de los
+   renglones (control con prueba negativa: un renglón de más debe dar rojo).
+2. Orden con la cantidad cambiada en Kepler (las 3 medidas como testigo): sale el aviso «la orden trae
+   X y la repartición suma Y», sin recalcular.
+3. Diferencia hecha desde `[PQ.160]`: el aviso trae su motivo.
+4. Orden hecha a mano en Kepler y requisición anterior al 19-oct: «no hay repartición guardada».
+5. Compra directa (un solo destino, que es quien recibe): no aparece la sección.
+6. Renglón sin factor: las piezas dicen «sin factor», nunca 0.
+7. Requisición con destino por renglón **y** bajadas que no coinciden: lo dice, no elige.
+8. El PDF no lleva ningún precio ni importe (se busca en el texto del PDF generado).
+9. El endpoint, contra base real con el rol de la app y un usuario con y sin el permiso (ley 8).
+10. Doble clic en «PDF de repartición»: un solo archivo (ley 13).
+
+**Simulación del proceso, con sus fallas y su control:** se recorren las 386 órdenes repartidas en
+modo lectura y se cuenta cuántas cuadran contra Kepler. El resultado debe repetir **383 de 386**; si
+da otro número, el control o el dato cambió y se explica antes de seguir.
+
+**Ensayo:** un comprador saca la hoja de una compra consolidada real y quien reparte en el CEDIS
+reparte con ella. Fecha: la pone Edgar junto con la de primer uso (§22.1, punto 3).
+
+**Cierre de R1:** la hoja impresa de una compra real, repartida con ella en el CEDIS, con la suma igual
+a la OC de Kepler, y «Miré:» con la cuenta de un comprador en su equipo.
+
+### 22.7 La propuesta de Francisco, como entró a `main` (PR #795)
+
+> Se conserva entera: las dos fichas se escribieron el mismo día, por separado, y ésta trae cifras que las
+> secciones de arriba no repiten (253 de 425, las 16 órdenes que van completas a otra sucursal, la negativa de
+> 4,875 renglones) y la rebanada 3. Lo que cambió después: Edgar firmó D51–D56 el 2026-12-15 (§22.4), y «383
+> de 386» no se reproduce con el servicio real (§22.2 y §22.6).
 
 **Pedido de Francisco (2026-12-15, con sus capturas y el PDF):** *«una vez que generamos la requisición desaparece la
 repartición para verla en una hoja; queremos que en el módulo de seguimiento de compra nos aparezca la repartición en pdf»*.
@@ -3030,10 +3174,13 @@ folio de la orden guardado sin ceros (2 casos, `00/7247`): hoy no liga, y debe d
 **Sin decidir:** si llegan menos cajas de las pedidas, a quién se le quita. Hoy se resuelve de palabra en el CEDIS; no estorba
 para PQ.196 y hace falta para la rebanada 3.
 
+---
+
 ## 10. Bitácora
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-15 | **§22 `[PQ.196]` ⬜**: la repartición de una compra se pierde al generar el pedido. Propuesta de Francisco (D51–D54) con la ficha completa; dos decisiones nuevas: D55 (el CEDIS no tiene el permiso) y D56 (piezas además de cajas). Espera el «sí» de Edgar | Francisco + sesión Claude |
 | 2026-12-03 | **§21.4 `[PQ.173]` 🧪**: las camionetas de ruta salen del desglose por sucursal (entraron con EX.9, siempre «sin venta · pedir 0»). Salen 3,123 renglones; el pedido no cambia | sesión Claude + PM |
 | 2026-11-30 | **§21.3 `[PQ.172]` 🧪**: «Sobrestock» también se pide con la selección de sucursales del pedido. Con Morelia Madero + Morelia Abastos, de 4,161 renglones (toda la red) a 879 | sesión Claude + PM |
 | 2026-11-30 | **§21.3 `[PQ.171]` 🧪**: los traspasos se piden con la misma selección de sucursales que el pedido (la que recibe o la que manda). Con Morelia Madero + Morelia Abastos, los traspasos detrás de «Ver N más» pasan de 3,380 a 0 | sesión Claude + PM |
