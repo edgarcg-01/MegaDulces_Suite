@@ -14,6 +14,10 @@
 - En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.
 - Antes de timbrar, dice qué tickets con devolución dejar fuera: hoy la global los vuelve a facturar.
 - Internal: sin migración ni permiso nuevo (usa el de ver Cortes). `GET finance/cortes-sucursales/factura-global` y `/dia`. Control contra prod: `database/scripts/csugl1-factura-global-prod.js`.
+### Fixed — Compras › Pedido: el precio por caja del PDF de requisición va sin impuestos (PQ.195 · 2026-12-15 · en código, sin soltar)
+- «Precio cj sin IVA» traía los impuestos incluidos: salía más alto que el costo de Kepler. Ahora es el costo de caja sin impuestos, en el PDF global y en el de cada producto. Los importes no cambian.
+- Si el costo cambia entre sucursales, el PDF dice que es un promedio; si a una le falta el costo en Kepler, lo dice en vez de promediar un cero.
+
 ### Added — Compras › Pedido: todo el pedido se puede entregar en cualquier CEDIS (PQ.194 · 2026-12-15 · en código, sin soltar)
 - «Entrega» ofrece «todo en Padre Hidalgo», «todo en Canindo» y «todo en Morelia Abastos», además de CEDIS, para el pedido completo y por producto.
 - «N con entrega propia» ya no cuenta al producto que sólo se vende en el almacén elegido, y sí cuenta lo escrito en una sucursal de unidad sin verificar.

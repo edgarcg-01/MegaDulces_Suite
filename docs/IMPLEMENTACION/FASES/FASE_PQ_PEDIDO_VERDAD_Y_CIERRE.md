@@ -2975,6 +2975,61 @@ Padre Hidalgo y Canindo); Edgar eligió quitarlas.
 
 ---
 
+## 22. La repartición se consulta después de generar el pedido (⬜ ficha, 2026-12-15; espera el «sí» de Edgar)
+
+**Pedido de Francisco (2026-12-15, con sus capturas y el PDF):** *«una vez que generamos la requisición desaparece la
+repartición para verla en una hoja; queremos que en el módulo de seguimiento de compra nos aparezca la repartición en pdf»*.
+
+**Qué pasa hoy.** El PDF de requisición de Pedido trae abajo «Repartición una vez recibida»: cuánto de lo que llega al CEDIS
+le toca a cada sucursal. Se arma en el navegador con lo que está en pantalla; al generar, el pedido se limpia y el papel no se
+puede volver a sacar. La orden de compra sólo dice el total. Quien recibe pregunta o busca el PDF de ese día.
+
+**Lo medido:**
+
+| Hecho | Cifra |
+|---|---|
+| Requisiciones de 30 días con renglones para otra sucursal (prod, 2026-11-25) | 253 de 425 |
+| El caso del pedido: repartición contra orden de compra | 13 + 10 + 13 + 1 = 37 cajas × 50 = 1,850 piezas, **cuadra** con Kepler |
+| Órdenes vivas en Kepler que salieron de una requisición de la Suite desde el 19-oct (prod, sólo lectura, 2026-12-15) | 608; **386 se reparten** (362 traen más de un producto) |
+| De esas 386, la repartición suma lo mismo que la orden, producto por producto | **383**; 3 no: `01/0001197`, `08/0000617` y `08/0000666` |
+| Órdenes abiertas hoy en Seguimiento que se reparten | 123 de 281; 64 de las 281 no tienen requisición de la Suite |
+
+Medido en cajas con la regla de la propia pantalla (`cajasDeRenglon`) y, donde la orden no da cajas verificadas, en la unidad del
+renglón (211 de 5,138). Control: el caso del pedido cuadra. Negativo: con una caja de más, se marcan 4,875 de 4,875 renglones.
+
+| | |
+|---|---|
+| **Acto** | ver e imprimir a qué sucursal va cada caja de una orden |
+| **Quién** | Compras, con el permiso que ya tiene (`COMPRAS_PEDIDO_VER`); después, quien recibe en el CEDIS |
+| **Cuándo** | al dar seguimiento a la orden y el día que llega |
+| **Tamaño** | mediano: un papel y sólo lee, pero maneja cantidades |
+| **Dato** | ya existe: `purchase_requisition_lines.destination_warehouse_id` + `final_qty` (desde el 2026-10-19), ligado a la orden por `oc_sucursal` + `oc_folio`. Sin tabla, sin copia y sin migración |
+| **Hereda** | el alcance por sucursal de la orden; las cajas son las de la sucursal **destino**, la orden puede venir en piezas, paquetes o kilos, así que se compara con `cajasDeRenglon`. Si una orden viniera de varias requisiciones se suman (hoy, ninguna de las 386) |
+
+**Rebanadas:**
+1. **PQ.196 — verla e imprimirla.** Sección «Repartición» en el panel de la orden (producto × sucursal, con su total) y botón
+   «PDF de repartición». El mismo botón en la ficha de la requisición. No escribe nada, ni en la Suite ni en Kepler.
+2. **Después — en qué va cada sucursal** (salió, en camino, recibido). Depende de PQ.115 ([anexo T](FASE_PQ_ANEXO_TRASPASOS.md)).
+3. **Después — que el CEDIS la vea al recibir**, en la pantalla de recepción.
+
+**Decisiones — propuesta de Francisco (2026-12-15); falta el «sí» de Edgar:**
+
+| # | Decisión | Propuesta |
+|---|---|---|
+| **D51** | ¿Va en la hoja de la orden o aparte? | Aparte, sin precios. Nunca en el PDF del proveedor |
+| **D52** | ¿Qué muestra si en Kepler le cambiaron la cantidad a la orden? | Lo que se pidió, con el aviso «la orden trae X y la repartición suma Y». No se recalcula sola |
+| **D53** | ¿También en la ficha de la requisición? | Sí: ahí se puede sacar aunque la orden todavía no exista |
+| **D54** | ¿En qué orden? | Primero PQ.196; luego el estado de cada traspaso |
+
+**Casos que PQ.196 tiene que cumplir:** todo se queda en la sucursal que recibe: no aparece el botón · va
+completa a **otra** sucursal (16 órdenes): sí aparece · orden hecha a mano en Kepler, o
+requisición anterior al 19-oct: dice que no hay repartición guardada · una orden ya recibida sale de la
+lista de abiertas: se consulta desde su requisición · lo recibido en parte muestra lo pedido, sin inventar quién se queda corto ·
+folio de la orden guardado sin ceros (2 casos, `00/7247`): hoy no liga, y debe decirlo.
+
+**Sin decidir:** si llegan menos cajas de las pedidas, a quién se le quita. Hoy se resuelve de palabra en el CEDIS; no estorba
+para PQ.196 y hace falta para la rebanada 3.
+
 ## 10. Bitácora
 
 | Fecha | Qué pasó | Quién |

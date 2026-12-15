@@ -25,7 +25,9 @@ export interface LineaCompra {
   branchCode: string; branchName: string;   // la sucursal que NECESITA la mercancía
   entregaCode: string; entregaName: string; // dónde la entrega el proveedor (= branch si es directo)
   cajas: number;
-  valor: number;
+  valor: number;        // con impuestos: lo que se va a pagar ([PQ.164])
+  /** `[PQ.195]` Costo de caja de esa sucursal, SIN impuestos. Sin él no hay precio: nunca se saca del importe. */
+  costoCaja?: number;
 }
 
 export interface PuntoEntrega {
@@ -37,6 +39,7 @@ export interface ProductoProveedor {
   productId: string; sku: string; nombre: string; uxc: number; unidad: string; et?: EtiquetaUnidades;
   porPunto: Record<string, number>;   // entregaCode → cajas
   cajas: number; valor: number;
+  precio: number | null;              // [PQ.195] por caja, SIN impuestos (ver `precioPorCaja`)
 }
 export interface RepartoPunto {
   code: string; name: string;
@@ -62,6 +65,18 @@ const COLLATOR = new Intl.Collator('es', { sensitivity: 'base', numeric: true })
 export const porNombre = (a: { nombre: string; sku: string }, b: { nombre: string; sku: string }) =>
   COLLATOR.compare((a.nombre || '').trim(), (b.nombre || '').trim()) || COLLATOR.compare(a.sku || '', b.sku || '');
 
+/**
+ * `[PQ.195]` El precio por caja que se le lee al proveedor: el costo de caja SIN impuestos, promediado según
+ * las cajas si cambia entre sucursales. No se saca del importe, que desde [PQ.164] lleva impuestos: dividirlo
+ * publicaba un precio más alto bajo el rótulo «sin IVA». `null` = sin cajas, o alguna sucursal no tiene costo (la
+ * pantalla lo trae en 0): promediarlo bajaría el precio, y «$0.00» diría que es gratis.
+ */
+export function precioPorCaja(renglones: { cajas: number; costoCaja?: number }[]): number | null {
+  const vivos = renglones.filter((l) => l.cajas > 0);
+  if (!vivos.length || vivos.some((l) => !(Number(l.costoCaja) > 0))) return null;
+  return vivos.reduce((s, l) => s + l.cajas * Number(l.costoCaja), 0) / vivos.reduce((s, l) => s + l.cajas, 0);
+}
+
 export function agruparPorProveedor(lineas: LineaCompra[]): HojaProveedor[] {
   const hojas = new Map<string, HojaProveedor>();
   const orden = (s: string | null, n: string) => `${s ?? 'none'}|${n}`;
@@ -85,7 +100,7 @@ export function agruparPorProveedor(lineas: LineaCompra[]): HojaProveedor[] {
 
     let pr = h.productos.find((x) => x.productId === l.productId);
     if (!pr) {
-      pr = { productId: l.productId, sku: l.sku, nombre: l.nombre, uxc: l.uxc, unidad: l.unidad, et: l.et, porPunto: {}, cajas: 0, valor: 0 };
+      pr = { productId: l.productId, sku: l.sku, nombre: l.nombre, uxc: l.uxc, unidad: l.unidad, et: l.et, porPunto: {}, cajas: 0, valor: 0, precio: null };
       h.productos.push(pr);
     }
     pr.porPunto[l.entregaCode] = (pr.porPunto[l.entregaCode] ?? 0) + l.cajas;
@@ -113,6 +128,10 @@ export function agruparPorProveedor(lineas: LineaCompra[]): HojaProveedor[] {
     // [RA-PRO.56] Productos en orden ALFABÉTICO, en el pedido y en cada repartición: con el papel
     // en la mano frente a la mercancía, se busca por nombre, no por cuánto se pidió.
     h.productos.sort(porNombre);
+    for (const pr of h.productos) {
+      pr.precio = precioPorCaja(lineas.filter((l) => l.productId === pr.productId
+        && orden(l.supplierId, l.supplierName) === orden(h.supplierId, h.supplierName)));
+    }
     for (const rp of h.repartos) rp.filas.sort(porNombre);
   }
 
