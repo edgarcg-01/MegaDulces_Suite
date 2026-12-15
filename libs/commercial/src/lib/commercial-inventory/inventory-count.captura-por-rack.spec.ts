@@ -246,6 +246,45 @@ function montar(opts: { factor?: number; unidad?: string } = {}) {
 const contar = (svc: InventoryCountService, extra: Record<string, any>) =>
   svc.submitCount(FOLIO, { product_id: PROD, ...extra } as any);
 
+/**
+ * ⛔⛔ `[ICR.M3]` **Dónde viaja un número — sin confundirlo con un identificador.**
+ *
+ * La primera versión de «el aviso NUNCA lleva la cantidad ajena» buscaba `'777'` dentro de
+ * `JSON.stringify(respuesta)`, y eso la volvía **inestable**: la respuesta lleva `capture_uuid`,
+ * que es un `randomUUID()`, y **1 de cada 217 UUID contiene la cadena `777`** (medido el
+ * 2026-12-15 sobre 2,000,000 de UUID: 9,196 = 0.46 %). Cuando salía uno, la batería del
+ * inventario —que **bloquea el sello de `ci-green`**— se ponía roja sin que nada estuviera mal:
+ * pasó en el CI del commit `95530a028`, y el re-corrido del MISMO commit, sin cambiar una línea,
+ * salió verde.
+ *
+ * ⭐ Una cantidad es un número, un número escrito como texto, o un número dentro de una frase —
+ * y las tres formas se buscan, porque el aviso podría filtrar la cantidad en cualquiera. ⛔ Un
+ * identificador y una marca de tiempo NO son cantidades: son la **única** exclusión, y es lo que
+ * hace que este control deje de medir el azar. Devuelve la RUTA de cada aparición, no un
+ * booleano, para que un rojo diga dónde.
+ */
+const ES_IDENTIFICADOR = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ES_INSTANTE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+function dondeViajaElNumero(valor: unknown, buscado: number, ruta = 'respuesta'): string[] {
+  if (valor === null || valor === undefined || typeof valor === 'boolean') return [];
+  if (valor instanceof Date) return []; // un instante no es una cantidad
+  if (typeof valor === 'number') return valor === buscado ? [ruta] : [];
+  if (typeof valor === 'string') {
+    if (ES_IDENTIFICADOR.test(valor) || ES_INSTANTE.test(valor)) return [];
+    return new RegExp(`(?:^|[^0-9.])${buscado}(?:$|[^0-9.])`).test(valor) ? [ruta] : [];
+  }
+  if (Array.isArray(valor)) {
+    return valor.flatMap((v, i) => dondeViajaElNumero(v, buscado, `${ruta}[${i}]`));
+  }
+  if (typeof valor === 'object') {
+    return Object.entries(valor as Record<string, unknown>).flatMap(([k, v]) =>
+      dondeViajaElNumero(v, buscado, `${ruta}.${k}`),
+    );
+  }
+  return [];
+}
+
 describe('[ICR.M3] la captura es la unidad del conteo', () => {
   // ── CONTROL del instrumento ────────────────────────────────────────────────────────────
   /**
@@ -327,11 +366,28 @@ describe('[ICR.M3] la captura es la unidad del conteo', () => {
     t.comoBeto();
     const r: any = await contar(t.svc, { quantity: 3, aisle_id: RACK_2 });
 
-    const serializada = JSON.stringify(r);
-    expect(serializada, 'la cantidad de la otra persona viajó a la pantalla').not.toContain('777');
-    // Control del propio control: el número PROPIO sí viaja (si no, la prueba de arriba pasaría
-    // porque la respuesta está vacía).
-    expect(serializada).toContain('3');
+    expect(
+      dondeViajaElNumero(r, 777),
+      'la cantidad de la otra persona viajó a la pantalla',
+    ).toEqual([]);
+
+    // Controles del propio control: una lista vacía también la da un detector ciego.
+    // ⭐ La prueba negativa va sobre la respuesta REAL con la fuga inyectada, no sobre un objeto
+    // de juguete: si el servidor empezara a mandar la cantidad ajena, esto es lo que vería.
+    const conLaFuga = { ...r, other_captures: [{ ...r.other_captures[0], quantity: 777 }] };
+    expect(
+      dondeViajaElNumero(conLaFuga, 777),
+      'el control no ve la fuga que dice vigilar',
+    ).toEqual(['respuesta.other_captures[0].quantity']);
+    expect(dondeViajaElNumero({ aviso: 'Ana ya contó 777 aquí' }, 777)).toEqual(['respuesta.aviso']);
+    expect(dondeViajaElNumero({ total: '777' }, 777)).toEqual(['respuesta.total']);
+    expect(
+      dondeViajaElNumero({ capture_uuid: '12db17d5-6116-46c4-9ddd-c29edb777670' }, 777),
+      '⛔ un identificador que contiene 777 NO es la cantidad: esto ponía roja la batería que bloquea el sello',
+    ).toEqual([]);
+
+    // Y lo PROPIO sí viaja (si no, lo de arriba pasaría porque la respuesta está vacía).
+    expect(Number(r.quantity), 'el número propio tiene que llegar').toBe(3);
     expect(r.other_captures[0].aisle_code, 'el DÓNDE sí tiene que llegar').toBe('R-1');
     expect(Object.keys(r.other_captures[0]).join(',')).not.toMatch(/quantity|qty|cantidad/i);
   });
