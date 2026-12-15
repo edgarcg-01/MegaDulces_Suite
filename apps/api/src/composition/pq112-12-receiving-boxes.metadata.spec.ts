@@ -36,17 +36,19 @@ describe('[PQ.112.12] CommercialReceivingModule arranca con las cajas con númer
     expect(tipos?.map((t) => t?.name)).toEqual(['TenantKnexService', 'TenantContextService', 'ScopeService']);
   });
 
-  it('las seis rutas piden la clave de etiquetar cajas, que ya está repartida', () => {
+  it('las ocho rutas piden la clave de etiquetar cajas, que ya está repartida', () => {
     const llave = (m: string) => Reflect.getMetadata(PERMISSIONS_KEY, ctrl().prototype[m] as object) as string[] | undefined;
-    for (const m of ['registrar', 'rollo', 'caja', 'reimprimir', 'corregirCaducidad', 'anular']) {
+    for (const m of ['registrar', 'delDia', 'productos', 'rollo', 'caja', 'reimprimir', 'corregirCaducidad', 'anular']) {
       expect(llave(m), m).toEqual([Permission.ALMACEN_ETIQUETAS_CAJA]);
     }
   });
 
-  it('«roll» se declara antes que «:numero»: si no, Nest mandaría /roll a buscar la caja «roll»', () => {
+  it('«roll» y «products» se declaran antes que «:numero»: si no, Nest mandaría /roll a buscar la caja «roll»', () => {
     const metodos = Object.getOwnPropertyNames(ctrl().prototype).filter((m) => m !== 'constructor');
     const rutas = metodos.map((m) => Reflect.getMetadata(PATH_KEY, ctrl().prototype[m] as object) as string);
     expect(rutas.indexOf('roll')).toBeGreaterThanOrEqual(0);
     expect(rutas.indexOf('roll')).toBeLessThan(rutas.indexOf(':numero'));
+    expect(rutas.indexOf('products')).toBeGreaterThanOrEqual(0);
+    expect(rutas.indexOf('products')).toBeLessThan(rutas.indexOf(':numero'));
   });
 });

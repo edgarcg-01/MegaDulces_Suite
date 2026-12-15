@@ -1,8 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   AnularCajaRequest,
+  BuscarProductoParaCajaResponse,
+  CajasDelDiaResponse,
   CajaConEtiquetaResponse,
   CorregirCaducidadRequest,
   RegistrarCajasRequest,
@@ -33,6 +35,22 @@ export class ReceivingBoxesController {
   })
   registrar(@Body() body: RegistrarCajasRequest): Promise<RegistrarCajasResponse> {
     return this.service.registrar(body);
+  }
+
+  @Get()
+  @RequirePermissions(Permission.ALMACEN_ETIQUETAS_CAJA)
+  @ApiOperation({ summary: 'Las cajas etiquetadas un día en la sucursal (hoy por omisión), lo más reciente primero, con total y tope.' })
+  delDia(@Query('sucursal') sucursal: string, @Query('dia') dia?: string): Promise<CajasDelDiaResponse> {
+    return this.service.cajasDelDia(sucursal, dia);
+  }
+
+  @Get('products')
+  @RequirePermissions(Permission.ALMACEN_ETIQUETAS_CAJA)
+  @ApiOperation({
+    summary: 'El producto de un código escaneado, un SKU o parte del nombre, en la ficha de la sucursal, con su caja (o por qué no tiene).',
+  })
+  productos(@Query('sucursal') sucursal: string, @Query('q') q: string): Promise<BuscarProductoParaCajaResponse> {
+    return this.service.buscarProducto(sucursal, q);
   }
 
   @Get('roll')

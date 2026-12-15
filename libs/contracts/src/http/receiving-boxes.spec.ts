@@ -94,7 +94,7 @@ describe('etiquetaDeCaja [PQ.112.12]', () => {
 
 describe('validarRegistroDeCajas [PQ.112.12]', () => {
   const bien: RegistrarCajasRequest = {
-    request_key: 'r-1', sucursal: '00', sku: '06001', nombre: 'PALETA', unidad: 'CJA', unidad_base: 'PZA', uxc: 40,
+    request_key: 'r-1', sucursal: '00', sku: '06001',
     cajas: [{ consecutivo: 1, caducidad: '2027-08-31' }, { consecutivo: 2, caducidad: '2027-11-30' }, { consecutivo: 3, caducidad: null }],
   };
 
@@ -106,8 +106,6 @@ describe('validarRegistroDeCajas [PQ.112.12]', () => {
     ['sin llave del envío', { request_key: ' ' }],
     ['la sucursal por nombre', { sucursal: 'CEDIS' }],
     ['sin producto', { sku: '' }],
-    ['sin unidad base', { unidad_base: '' }],
-    ['cero piezas por caja', { uxc: 0 }],
     ['sin cajas', { cajas: [] }],
     ['una caja repetida', { cajas: [{ consecutivo: 1, caducidad: null }, { consecutivo: 1, caducidad: null }] }],
     ['un consecutivo en cero', { cajas: [{ consecutivo: 0, caducidad: null }] }],

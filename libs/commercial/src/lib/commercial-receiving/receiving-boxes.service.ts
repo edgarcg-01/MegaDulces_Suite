@@ -1,14 +1,19 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
+import { ScopeService, TenantContextService, TenantKnexService, skusDeCodigoDeBarras } from '@megadulces/platform-core';
 import {
   colorDelRollo,
   diaMxDeInstante,
   etiquetaDeCaja,
+  MAX_CAJAS_DEL_DIA,
+  MAX_PRODUCTOS_POR_BUSQUEDA,
   mesCorto,
   validarRegistroDeCajas,
   warehouseName,
   type AnularCajaRequest,
+  type BuscarProductoParaCajaResponse,
+  type CajasDelDiaResponse,
+  type ProductoParaCaja,
   type CajaConEtiquetaResponse,
   type CajaRegistrada,
   type ColorDeRollo,
@@ -16,18 +21,55 @@ import {
   type RegistrarCajasRequest,
   type RegistrarCajasResponse,
 } from '@megadulces/contracts';
-import { esNumeroDeCaja } from '@megadulces/contracts/http/codigo-de-barras';
+import { esNumeroDeCaja, pareceCodigoDeBarras } from '@megadulces/contracts/http/codigo-de-barras';
+import { factorDeLaEscalera, type FilaDeEscalera } from '../commercial-inventory/presentaciones/presentaciones.lectura';
+import { unidadCanonica } from '../commercial-inventory/presentaciones/presentaciones';
 
 /** Columnas de `commercial.receiving_boxes` en la forma del contrato. Fechas como texto: sin corrimiento de zona. */
 const COLS = `id, numero::text AS numero, sucursal, sku, nombre, unidad, unidad_base, uxc::float8 AS uxc, consecutivo,
   to_char(caducidad, 'YYYY-MM-DD') AS caducidad, to_char(dia_recepcion, 'YYYY-MM-DD') AS dia_recepcion, color_rollo,
-  oc_folio, estado, anulada_motivo`;
+  oc_folio, estado, anulada_motivo,
+  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS registrada_at`;
 
 interface FilaCaja extends Omit<CajaRegistrada, 'sucursal_nombre'> {
   id: string;
 }
 
 const MAX_MOTIVO = 300;
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Una fila de la escalera de Kepler de UNA sucursal, con el nombre de la ficha. */
+export interface FilaDeFicha extends FilaDeEscalera {
+  sku: string;
+  nombre: string | null;
+}
+
+/**
+ * La caja de un producto según la ficha de la sucursal: el peldaño mayor cuyo factor CAPTURADO confirma el costo
+ * de ese peldaño (`factorDeLaEscalera`, el mismo árbitro del conteo). Si la ficha no lo confirma o se contradice,
+ * no hay caja: no se adivina cuántas piezas trae (en el catálogo el factor de la caja viene en cero en muchas fichas).
+ */
+export function productoDeLaFicha(f: FilaDeFicha): ProductoParaCaja {
+  const base = String(f.u1_label ?? '').trim() || 'PZA';
+  const resueltas: { unidad: string; uxc: number }[] = [];
+  const estados = new Set<string>();
+  for (const rotulo of [f.u3_label, f.u2_label]) {
+    const r = String(rotulo ?? '').trim();
+    if (!r || unidadCanonica(r) === unidadCanonica(base)) continue;
+    const e = factorDeLaEscalera([f], r);
+    if (e.estado === 'resuelto') resueltas.push({ unidad: r.toUpperCase(), uxc: e.factor });
+    else estados.add(e.estado);
+  }
+  const caja = resueltas.sort((a, b) => b.uxc - a.uxc)[0] ?? null;
+  const sinCaja = caja
+    ? null
+    : estados.has('en_disputa')
+      ? 'La ficha de Kepler dice dos cosas de cuántas piezas trae la caja. Pide a Compras que la corrija.'
+      : estados.size
+        ? 'La ficha de Kepler no confirma cuántas piezas trae la caja. Pide a Compras que la corrija.'
+        : 'En la ficha de Kepler este producto no tiene caja.';
+  return { sku: String(f.sku).trim(), nombre: f.nombre?.trim() || null, unidad_base: base, caja, sin_caja: sinCaja };
+}
 
 /**
  * `[PQ.112.12]` La caja tiene número (E1 de la recepción por escaneo en CEDIS, anexo R §9b).
@@ -78,15 +120,21 @@ export class ReceivingBoxesService {
       const previas = await this.porLlave(trx, tenantId, llave);
       if (previas.length) return this.respuestaRepetida(previas, pedidas, sucursal, body.sku, rollo);
 
+      const sku = String(body.sku).trim();
+      const [producto] = await this.fichas(trx, sucursal, [sku]);
+      if (!producto) throw new NotFoundException(`El SKU ${sku} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
+      const caja = producto.caja;
+      if (!caja) throw new ConflictException(producto.sin_caja ?? 'Este producto no tiene caja.');
+
       const filas = pedidas.map((c) => ({
         tenant_id: tenantId,
         request_key: llave,
         sucursal,
-        sku: String(body.sku).trim(),
-        nombre: body.nombre?.trim() || null,
-        unidad: String(body.unidad).trim(),
-        unidad_base: String(body.unidad_base).trim(),
-        uxc: Number(body.uxc),
+        sku,
+        nombre: producto.nombre,
+        unidad: caja.unidad,
+        unidad_base: producto.unidad_base,
+        uxc: caja.uxc,
         consecutivo: Number(c.consecutivo),
         caducidad: c.caducidad ?? null,
         dia_recepcion: dia,
@@ -196,6 +244,65 @@ export class ReceivingBoxesService {
     });
   }
 
+  /** `GET commercial/receiving/boxes/products?sucursal=&q=` — el producto de un código escaneado, un SKU o un nombre. */
+  async buscarProducto(sucursalRaw: string, qRaw: string): Promise<BuscarProductoParaCajaResponse> {
+    const sucursal = this.sucursal(sucursalRaw);
+    const q = String(qRaw ?? '').trim();
+    if (!q) return { productos: [], por: null, has_more: false };
+    if (q.length > 80) throw new BadRequestException('La búsqueda es muy larga.');
+    await this.scope.assertCanRead('warehouse', sucursal);
+    return this.tenantKnex.run(async (trx) => {
+      let por: BuscarProductoParaCajaResponse['por'];
+      let skus: string[];
+      if (pareceCodigoDeBarras(q)) {
+        por = 'codigo';
+        skus = await skusDeCodigoDeBarras(trx, q, sucursal);
+      } else {
+        const { rows: exacto } = await trx.raw(
+          `SELECT btrim(c1) AS sku FROM kepler_ods.kdii WHERE btrim(sucursal) = ? AND btrim(c1) = ? LIMIT 1`, [sucursal, q.toUpperCase()]);
+        if (exacto.length) {
+          por = 'sku';
+          skus = [exacto[0].sku];
+        } else {
+          por = 'nombre';
+          const palabras = q.split(/\s+/).filter(Boolean).slice(0, 6).map((p) => `%${p.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+          const { rows } = await trx.raw(
+            `SELECT btrim(c1) AS sku FROM kepler_ods.kdii
+              WHERE btrim(sucursal) = ? AND c2 ILIKE ALL (?::text[]) AND btrim(COALESCE(c1, '')) <> ''
+              ORDER BY btrim(c2) LIMIT ?`,
+            [sucursal, palabras, MAX_PRODUCTOS_POR_BUSQUEDA + 1],
+          );
+          skus = rows.map((r: { sku: string }) => r.sku);
+        }
+      }
+      const hasMore = skus.length > MAX_PRODUCTOS_POR_BUSQUEDA;
+      const fichas = await this.fichas(trx, sucursal, skus.slice(0, MAX_PRODUCTOS_POR_BUSQUEDA));
+      // En el orden en que se encontraron (el nombre ya viene ordenado).
+      const orden = new Map(skus.map((s, i) => [s, i]));
+      fichas.sort((a, b) => (orden.get(a.sku) ?? 0) - (orden.get(b.sku) ?? 0));
+      return { productos: fichas, por, has_more: hasMore };
+    });
+  }
+
+  /** `GET commercial/receiving/boxes?sucursal=&dia=` — lo etiquetado ese día en la sucursal, lo más reciente primero. */
+  async cajasDelDia(sucursalRaw: string, diaRaw?: string | null): Promise<CajasDelDiaResponse> {
+    const sucursal = this.sucursal(sucursalRaw);
+    const dia = String(diaRaw ?? '').trim() || diaMxDeInstante(new Date());
+    if (!dia || !DIA.test(dia) || mesCorto(dia) == null) throw new BadRequestException('El día va como AAAA-MM-DD.');
+    await this.scope.assertCanRead('warehouse', sucursal);
+    return this.tenantKnex.run(async (trx) => {
+      const { rows } = await trx.raw(
+        `SELECT ${COLS} FROM commercial.receiving_boxes WHERE sucursal = ? AND dia_recepcion = ?::date
+          ORDER BY created_at DESC, consecutivo DESC LIMIT ?`,
+        [sucursal, dia, MAX_CAJAS_DEL_DIA + 1],
+      );
+      const { rows: cuenta } = await trx.raw(
+        `SELECT count(*)::int AS n FROM commercial.receiving_boxes WHERE sucursal = ? AND dia_recepcion = ?::date`, [sucursal, dia]);
+      const cajas = (rows as FilaCaja[]).slice(0, MAX_CAJAS_DEL_DIA).map(conNombre);
+      return { dia, sucursal, cajas, total: Number(cuenta[0]?.n ?? 0), tope: MAX_CAJAS_DEL_DIA, has_more: rows.length > MAX_CAJAS_DEL_DIA };
+    });
+  }
+
   /** `GET commercial/receiving/boxes/roll` — el rollo que tiene que estar puesto hoy (la PC del andén lo muestra). */
   async rolloDeHoy(): Promise<{ dia: string; mes: string; color: string | null; hex: string | null }> {
     const dia = diaMxDeInstante(new Date());
@@ -205,6 +312,26 @@ export class ReceivingBoxesService {
   }
 
   // ── piezas ─────────────────────────────────────────────────────────────────────────────────────
+
+  private sucursal(s: string): string {
+    const v = String(s ?? '').trim();
+    if (!/^[0-9]{2}$/.test(v)) throw new BadRequestException('Falta la sucursal.');
+    return v;
+  }
+
+  /** Los productos de la ficha de UNA sucursal, con su caja. Los SKU que no están en la ficha no vuelven. */
+  private async fichas(trx: Knex, sucursal: string, skus: string[]): Promise<ProductoParaCaja[]> {
+    if (!skus.length) return [];
+    const { rows } = await trx.raw(
+      `SELECT l.sku, l.sucursal, l.u1_label, l.u2_label, l.u3_label, l.f2_cap, l.f3_cap, l.f2_costo, l.f3_costo,
+              (SELECT NULLIF(btrim(k.c2), '') FROM kepler_ods.kdii k
+                WHERE btrim(k.sucursal) = l.sucursal AND btrim(k.c1) = l.sku LIMIT 1) AS nombre
+         FROM analytics.v_kepler_unit_ladder l
+        WHERE l.sucursal = ? AND l.sku = ANY (?::text[])`,
+      [sucursal, skus],
+    );
+    return (rows as FilaDeFicha[]).map(productoDeLaFicha);
+  }
 
   private numero(numero: string): string {
     const n = String(numero ?? '').trim();
@@ -268,5 +395,8 @@ export class ReceivingBoxesService {
 /** La fila con el nombre de la sucursal (por nombre, nunca por número) y sin el id interno. */
 function conNombre(f: FilaCaja): CajaRegistrada {
   const { id: _id, ...resto } = f;
-  return { ...resto, numero: String(f.numero), uxc: Number(f.uxc), consecutivo: Number(f.consecutivo), sucursal_nombre: warehouseName(f.sucursal) };
+  return {
+    ...resto, numero: String(f.numero), uxc: Number(f.uxc), consecutivo: Number(f.consecutivo),
+    sucursal_nombre: warehouseName(f.sucursal), registrada_at: String(f.registrada_at),
+  };
 }
