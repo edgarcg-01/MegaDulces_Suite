@@ -157,6 +157,8 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
     :host { display: block; }
     .ck { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-4); margin-bottom: var(--sp-3);
       border: 1px solid var(--border-color); border-radius: var(--r-xl); background: var(--card-bg); }
+    /* Lo que va dentro del estado de carga no hereda la separación de la tarjeta: se la damos aquí. */
+    app-load-state { display: flex; flex-direction: column; gap: var(--sp-3); }
     .ck-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
     .ck-h { margin: 0; font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
     .ck-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -205,7 +207,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
     .ck-btn[data-tecla]::after { content: attr(data-tecla); padding: 0 var(--sp-2); border: 1px solid currentColor; border-radius: var(--r-md);
       font-family: var(--font-mono); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
     @media (pointer: coarse) { .ck-btn[data-tecla]::after { content: none; } }
-    app-ticket-del-pedido { display: block; margin-top: var(--sp-3); }
+    app-ticket-del-pedido { display: block; }
     .ck-btn:disabled { cursor: not-allowed; opacity: .6; }
     /* El botón que escribe va en el color de acción, el mismo de «Sí, cobrar»: el verde ya dice «revisado» justo arriba. */
     .ck-btn-ok { background: var(--action); border-color: var(--action); color: var(--action-ink); }
