@@ -227,21 +227,28 @@ Candado `test-newdb-alc10-2f-nombre-de-la-clave.js`, con el SQL del producto: **
 en riesgo, perdido) cruzaba la venta por el código entero de la ficha y no encontraba a nadie. Ahora
 cruza por el puente de 2b, sólo si la clave es de una ficha y sólo si es un solo cliente en todas sus
 sucursales (`one_customer`): la venta no dice sucursal.
-**Simulado en prod en sólo lectura**, con un control que reproduce lo guardado en 2,028 de 2,029 fichas:
+**Simulado en prod en sólo lectura el 2026-12-14**, con la regla final y un control que reproduce lo
+guardado en 2,052 de 2,054 fichas:
 
 | Etapa | Antes | Después |
 |---|---:|---:|
-| Nuevo | 1,437 | **997** |
-| Activo | 520 | **785** |
-| En riesgo | 59 | **146** |
-| Perdido | 22 | **110** |
+| Nuevo | 1,352 | **938** |
+| Activo | 585 | **834** |
+| En riesgo | 88 | **170** |
+| Perdido | 32 | **115** |
 
-⚠️ Estas cifras son del 2026-12-08, **antes de agregar `one_customer`**: son el techo. Con la regla nueva
-entran menos fichas; se vuelve a medir antes de fusionar.
+437 fichas cambian de etapa y entra la venta del ERP que faltaba (con o sin IVA: **NO MEDIDO**). Sin `one_customer`, 8 fichas
+quedarían en otra etapa con una venta que quizá no es suya.
 
-464 fichas cambian de etapa y entra la venta del ERP que faltaba (con o sin IVA: **NO MEDIDO**). Quien
-lee la etapa lo resiente: el motor de decisiones pasa de 579 a 931 clientes que puede proponer y los
-hallazgos de abandono de 81 a 256. Depende de que la migración de 2b esté aplicada. Candado
+⚠️ **Corrección (2026-12-14): las alertas de abandono NO suben.** Este anexo y la tarjeta de D-f decían
+«de 81 a 256» y «el motor de decisiones de 579 a 931»: eran **sumas de etapas** (en riesgo + perdido;
+activo + en riesgo), no alertas. La alerta (`churn_risk`) y los dos avisos de reorden exigen además un
+ritmo de pedidos **en la Suite** (`cadence_days`), que este cambio no toca. Para esos clientes la última
+compra sólo puede acercarse. Medido en prod el 2026-12-14: las alertas **bajan de 42 a 32** (se van 10, no
+nace ninguna; críticas 25 → 19) y los clientes por reordenar de 135 a 124. Control: las 45 que guarda
+`customer_360` son las 45 `churn_risk` abiertas.
+
+Depende de que la migración de 2b esté aplicada. Candado
 `test-newdb-alc10-2g-customer-360-venta-erp.js` (escribe en `customer_360`, como `app_runtime`): **19 ✓**, cinco negativas.
 
 ---
@@ -259,7 +266,7 @@ respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P
 | **D-c** | ¿Qué hacemos con Wincaja? | **Fuera por ahora; se liga sólo por RFC y se publica su fecha.** La copia no se carga desde el 22-sep. Retirarla borraría una tabla (regla 5): eso se decide en `[ALC.10.5]`, no aquí | Francisco, 2026-12-08: **fuera por ahora** (la recomendada) | ✅ **Validada**, Edgar, 2026-12-14 |
 | **D-d** | ¿Fase nueva o extensión? | **Extensión del anexo concentrador de ALC.** Es el mismo problema (el maestro de clientes) y ALC ya está 🔨 | — | ✅ Tomada (proceso), 2026-12-07 |
 | **D-e** | Dueño, meta y fecha | Las bandejas del paso 4 caen en Crédito y Cobranza (D12 del concentrador). Faltaba **quién** responde por ALC.10, **qué %** de identidad limpia y **para cuándo** | Francisco, 2026-12-08: **Perla**; **100 % de las claves con C** (crédito) **y 96 % de las numéricas**; **al 2026-12-24** (ver abajo) | ✅ **Validada**, Edgar, 2026-12-14, **con la fecha sin mover**: la tarjeta le decía que el 24-dic no alcanza |
-| **D-f** | ¿Se envían juntos `[ALC.10.2b]`, `[ALC.10.2f]` y `[ALC.10.2g]`? | **Sí, en un solo PR.** Los tres leen el mismo dato corregido y el de Cliente 360 no corre sin la migración del primero. Las alertas de abandono suben de 81 a 256 porque ahora se ven clientes que compraban y dejaron de comprar | Francisco, 2026-12-14: **los tres juntos** (la recomendada) | ✅ **Validada**, Edgar, 2026-12-14 |
+| **D-f** | ¿Se envían juntos `[ALC.10.2b]`, `[ALC.10.2f]` y `[ALC.10.2g]`? | **Sí, en un solo PR.** Los tres leen el mismo dato corregido y el de Cliente 360 no corre sin la migración del primero. ~~Las alertas de abandono suben de 81 a 256~~ ⚠️ Esta razón era falsa: las alertas bajan de 42 a 32 (§3.2, corregido después de validarse; la decisión no cambia) | Francisco, 2026-12-14: **los tres juntos** (la recomendada) | ✅ **Validada**, Edgar, 2026-12-14 |
 
 **D-e, medido el 2026-12-08** (activos = venta U-D en 90 días, en sólo lectura):
 
@@ -319,4 +326,4 @@ respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P
 | 2026-12-08 | Francisco respondió las cuatro decisiones en la tarjeta (D-a, D-b, D-c como se recomendaron; D-e: Perla, 100 % de las claves con C y 96 % de las numéricas, al 24-dic) y fijó cómo se decide: **el dev en turno propone, Edgar valida, negocia o impone**. Medida la meta partida: C 77.8 % (274 de 352), numéricas 86.2 % (1,566 de 1,817). | Francisco + Claude |
 | 2026-12-08 | «Arreglos menores»: `[ALC.10.2f]` (el nombre en los depósitos, el mismo cada vez) y `[ALC.10.2g]` (Cliente 360 encuentra la venta del ERP: 464 fichas cambian de etapa, simulado en prod), ambos 🧪 con su candado. De paso, la regla del RFC de `[ALC.10.2b]` no se cumplía (Kepler nunca deja el RFC nulo): corregida, 49 claves ganan su RFC. **Nada aplicado en prod.** | Francisco + Claude |
 | 2026-12-14 | **Edgar validó las cinco decisiones** en la tarjeta (D-a, D-b, D-c, D-e y la nueva D-f, «los tres juntos»), sin notas y con la fecha del 24-dic igual. Sigue: enviar `[ALC.10.2b]`+`[ALC.10.2f]`+`[ALC.10.2g]` en un PR y empezar el paso 4 (bandejas) antes que el 3. | Edgar + Francisco + Claude |
-| 2026-12-14 | Preparado el PR de 2b+2f+2g sobre el `main` del día. La revisión independiente encontró que Cliente 360 le habría dado a una ficha la venta de **dos personas con la misma clave** en sucursales distintas: corregido con `one_customer`. También el cruce de compras entre filas de Clientes 360 (ya estaba en prod). Las cuatro suites en verde (21, 13, 19 y 26) y la pantalla mirada (52 de 52). Falta volver a medir en prod. | Francisco + Claude |
+| 2026-12-14 | Preparado el PR de 2b+2f+2g sobre el `main` del día. La revisión independiente encontró que Cliente 360 le habría dado a una ficha la venta de **dos personas con la misma clave** en sucursales distintas: corregido con `one_customer`. También el cruce de compras entre filas de Clientes 360 (ya estaba en prod). Las cuatro suites en verde (21, 13, 19 y 26) y la pantalla mirada (52 de 52). PR #784 fusionado el mismo día; falta aplicar la migración en prod. Medido en prod con la regla final: 437 fichas cambian de etapa. **Corregida una cifra falsa**: las alertas de abandono no suben de 81 a 256, bajan de 42 a 32. | Francisco + Claude |
