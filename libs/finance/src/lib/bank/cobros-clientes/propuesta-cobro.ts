@@ -95,11 +95,13 @@ export type FormaDePago = '01' | '03';
 /**
  * Lee la forma de pago de lo que escribió el banco. Sólo las formas medidas en la descarga de noviembre-diciembre;
  * cualquier otra («ABONO POR COBRANZA», cheque, lo que no se reconozca) devuelve `null` y el depósito va a mano.
+ * «Abono Interbancario» es una transferencia entre bancos, `03` (2026-12-15: el único con cobro en Kepler desde
+ * septiembre, `01/U-A-7/0001557`, la persona lo capturó `03`).
  */
 export function formaDePagoDelRenglon(textos: Array<string | null | undefined>): FormaDePago | null {
   const s = textos.map((t) => String(t ?? '')).join(' | ').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
   const efectivo = /DEPOSITO (EN )?EFECTIVO|EFECTIVO PRACTIC/.test(s);
-  const transferencia = /SPEI RECIBIDO|PAGO CUENTA DE TERCERO|TRANSFERENCIA/.test(s);
+  const transferencia = /SPEI RECIBIDO|PAGO CUENTA DE TERCERO|TRANSFERENCIA|ABONO INTERBANCARIO/.test(s);
   if (efectivo === transferencia) return null; // ninguna, o las dos: no se adivina
   return efectivo ? '01' : '03';
 }
