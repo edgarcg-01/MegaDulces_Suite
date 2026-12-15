@@ -35,7 +35,7 @@ import { UsoService } from '../../../core/services/uso.service';
 import { analizarStack, capturarStack } from '../pedido-recursion';
 import { agruparPorProducto, filtrarPorTipo } from '../pedido-indices';
 import { generarRequisicionGlobalPdf, generarRequisicionPdf, ReqGlobalPdfData, ReqPdfData, ReqPdfFila, ReqPdfGrupo } from '../pedido-requisicion-pdf';
-import { agruparPorProveedor, LineaCompra, repartoProducto } from '../pedido-requisicion-global';
+import { agruparPorProveedor, LineaCompra, precioPorCaja, repartoProducto } from '../pedido-requisicion-global';
 import {
   ComprasService, PurchaseSuggestionRow, PurchaseSuggestionResponse, ReplenishmentFilters,
   DeadStockRow, DeudaAcreedor, PostmortemRow, PostmortemVeredicto, SobranteRow, SobranteTramo, CreateRequisitionDto, CreateRequisitionLine, PedidoExportLine, saveXlsxResponse,
@@ -3931,7 +3931,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       },
       resumen: {
         pedidoTxt: txt(cajas),
-        precio: cajas > 0 ? importe / cajas : null,
+        precio: precioPorCaja(rows.map((b) => ({ cajas: this.qtyOf(r, b), costoCaja: b.cc }))),   // [PQ.195]
         precioVaria: costos.size > 1,
         importe,
         entregas: entregas.map((e) => ({ code: e.code, name: e.name })),
@@ -3952,7 +3952,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
         uxc: Number(l.r.uxc), unidad: this.unidadBase(l.r), et: this.etOf(l.r),
         branchCode: l.b.code, branchName: l.b.name,
         entregaCode: to, entregaName: l.toCode ? this.nameOf(to) : l.b.name,
-        cajas: l.qty, valor: this.valorCI(l.r, l.b),   // [PQ.164]
+        cajas: l.qty, valor: this.valorCI(l.r, l.b), costoCaja: l.b.cc,   // [PQ.164] · [PQ.195]
       };
     });
     const avisos: string[] = [];

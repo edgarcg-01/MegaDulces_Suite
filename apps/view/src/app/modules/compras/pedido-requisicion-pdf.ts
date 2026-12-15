@@ -81,9 +81,9 @@ export interface ReqPdfData {
   };
   resumen: {
     pedidoTxt: string;        // "293 cj 5 pz"
-    precio: number | null;    // costo por caja; null si no hay pedido
+    precio: number | null;    // costo por caja SIN impuestos ([PQ.195]); null si falta el costo
     precioVaria: boolean;     // el costo de caja cambia entre sucursales -> es promedio ponderado
-    importe: number;
+    importe: number;          // con impuestos
     entregas: { code: string; name: string }[];   // puntos de entrega: un renglón cada uno, con la OC en blanco
   };
   grupos: ReqPdfGrupo[];
@@ -156,11 +156,11 @@ export async function generarRequisicionPdf(data: ReqPdfData): Promise<void> {
 
   // ── Renglón 3: recuadros + puntos de entrega (todos a la misma altura) ───────────────────
   const gap = 10;
-  const widths = [0.18, 0.18, 0.2, 0.44].map((f) => f * (W - 2 * M - gap * 3));
+  const widths = [0.18, 0.24, 0.2, 0.38].map((f) => f * (W - 2 * M - gap * 3));
   const cardH = altoPuntos(r.entregas.length);
   const cards: [string, string][] = [
     ['Pedido', r.pedidoTxt],
-    [r.precioVaria ? 'Precio por caja (prom.)' : 'Precio por caja', r.precio == null ? '-' : money(r.precio)],
+    ['Precio por caja sin impuestos', r.precio == null ? 'Falta costo en Kepler' : `${money(r.precio)}${r.precioVaria ? ' promedio' : ''}`],
     ['Importe con impuestos', money(r.importe)],
   ];
   let cx = M;
@@ -273,7 +273,7 @@ export async function generarRequisicionGlobalPdf(data: ReqGlobalPdfData): Promi
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...INK);
     doc.text('PEDIDO AL PROVEEDOR', M, y);
     const pts = h.puntos;
-    const head = ['Código', 'Producto', 'U/caja', 'Precio cj sin IVA', ...pts.map((p) => `Entrega ${p.code} ${p.name}`), 'Total', 'Importe c/imp'];
+    const head = ['Código', 'Producto', 'U/caja', 'Precio cj sin impuestos', ...pts.map((p) => `Entrega ${p.code} ${p.name}`), 'Total', 'Importe c/imp'];
     const nCols = head.length;
     // [RA-PRO.55] Dos renglones de total: lo pedido por almacén (cajas cerradas + piezas sueltas,
     // sin convertir piezas de productos distintos) y el importe por almacén, con el importe del
@@ -286,7 +286,7 @@ export async function generarRequisicionGlobalPdf(data: ReqGlobalPdfData): Promi
       head: [head],
       body: h.productos.map((pr) => [
         pr.sku, pr.nombre, `${pr.uxc.toLocaleString('es-MX')} ${pr.unidad}`,
-        money(pr.cajas > 0 ? pr.valor / pr.cajas : 0),
+        pr.precio == null ? 'falta costo' : money(pr.precio),
         ...pts.map((p) => (pr.porPunto[p.code] ? textoUnidades(pr.porPunto[p.code], pr.uxc, pr.et) : '-')),
         textoUnidades(pr.cajas, pr.uxc, pr.et), money(pr.valor),
       ]),
@@ -336,7 +336,7 @@ export async function generarRequisicionGlobalPdf(data: ReqGlobalPdfData): Promi
 
     const notas = [
       notaPrecio(data.datosAl),
-      'Precio cj = importe / cajas del producto (promedio si el costo de caja cambia entre sucursales).',
+      'Si el costo de caja cambia entre sucursales, el precio es el promedio según las cajas de cada sucursal.',
     ];
     if (h.nTraspasos) notas.push(`Esta requisición genera ${h.nTraspasos} traspaso${h.nTraspasos === 1 ? '' : 's'} CEDIS a sucursal.`);
     // [RA-PRO.69] Referencia, no condición: el "mínimo" del proveedor en el sistema es su pedido
