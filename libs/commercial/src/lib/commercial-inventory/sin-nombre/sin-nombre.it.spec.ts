@@ -24,6 +24,7 @@ import { evaluarCompuerta } from '../compuerta/compuerta';
 import { leerCompuertaConDetalle } from '../compuerta/compuerta.sql';
 import { InventorySinNombreService } from './sin-nombre.service';
 import { bloqueoSinNombre } from './sin-nombre';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -35,9 +36,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z1.17] NO MEDIDO: sin TP_IT_DB los productos sin nombre no se ejercen contra base real.');
+const suite = baseRealDisponible('los productos sin nombre no se ejercen contra base real', '[ICR.Z1.17]').medir ? describe : describe.skip;
 
 type Quien = 'laura' | 'sup' | 'zsup';
 interface Rechazo { status: number; code: string | null }

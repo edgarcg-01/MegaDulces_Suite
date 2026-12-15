@@ -43,11 +43,10 @@ import {
   MOTIVO_VENCIO,
 } from './seguimiento';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca } from './seguimiento.db';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.SEG.2] NO MEDIDO: sin TP_IT_DB la siembra del seguimiento no se ejerce.');
+const suite = baseRealDisponible('la siembra del seguimiento no se ejerce', '[ICR.SEG.2]').medir ? describe : describe.skip;
 
 const mig = (f: string) =>
   createRequire(__filename)(resolvePath(__dirname, '../../../../../../database/migrations-newdb/' + f)) as { up: (k: Knex) => Promise<void> };

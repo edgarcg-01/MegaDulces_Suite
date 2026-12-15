@@ -27,6 +27,7 @@ import { reconciliar13, reconstruir13 } from './reconciliador';
 import { Recuento13Service } from './recuento13.service';
 import { parametrosParaAbrir } from './metodo';
 import { PARAMETROS_DIFERENCIAS } from './reglas';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -41,9 +42,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.RD1b] NO MEDIDO: sin TP_IT_DB el conteo y reconteo de diferencias no se ejerce contra base real.');
+const suite = baseRealDisponible('el conteo y reconteo de diferencias no se ejerce contra base real', '[ICR.RD1b]').medir ? describe : describe.skip;
 
 type Quien = 'cap' | 'c1' | 'c2' | 'r1' | 's1';
 type Prod = 'P1' | 'P2' | 'P3' | 'P4' | 'P5' | 'P6';

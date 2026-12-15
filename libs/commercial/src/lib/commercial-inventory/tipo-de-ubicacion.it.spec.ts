@@ -27,6 +27,7 @@ import type { CountedByClassPart } from '@megadulces/contracts';
 import { WarehouseLocationsService } from '../warehouse-locations/warehouse-locations.service';
 import { leerLoContadoPorTipo, leerTiposDelAlmacen } from './tipo-de-ubicacion.lectura';
 import { separarLoContado } from './efecto-de-ubicacion';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -38,9 +39,7 @@ const MIGRACION = '../../../../../database/migrations-newdb/20261202072156_icr_z
 type Migracion = { up: (k: Knex) => Promise<void>; down: (k: Knex) => Promise<void> };
 const migracion = (): Migracion => createRequire(__filename)(resolvePath(__dirname, MIGRACION)) as Migracion;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z1.7] NO MEDIDO: sin TP_IT_DB el tipo de ubicación no se ejerce contra base real.');
+const suite = baseRealDisponible('el tipo de ubicación no se ejerce contra base real', '[ICR.Z1.7]').medir ? describe : describe.skip;
 
 suite('[ICR.Z1.7] el tipo de ubicación y su efecto, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

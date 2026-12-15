@@ -17,6 +17,7 @@
 import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -26,9 +27,7 @@ const MIG = resolvePath(__dirname, '../../../../../database/migrations-newdb/202
 type Mig = { up: (k: Knex) => Promise<void>; down: (k: Knex) => Promise<void> };
 const mig = (): Mig => createRequire(__filename)(MIG) as Mig;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CANON.7.4c] NO MEDIDO: sin TP_IT_DB la prueba de la migración de lotes no corre.');
+const suite = baseRealDisponible('la prueba de la migración de lotes no corre', '[CANON.7.4c]').medir ? describe : describe.skip;
 
 suite('[CANON.7.4c] lotes FEFO por evento del ODS, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

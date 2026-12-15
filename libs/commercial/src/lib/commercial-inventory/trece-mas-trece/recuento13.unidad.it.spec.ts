@@ -23,15 +23,14 @@ import { InventoryRackQueueService } from '../inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { enLaUnidadDelProducto } from '../presentaciones/presentaciones.lectura';
 import { Recuento13Service } from './recuento13.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const URL = process.env.TP_IT_DB ?? '';
 const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.R1.1b] NO MEDIDO: sin TP_IT_DB la unidad del recuento no se ejerce contra base real.');
+const suite = baseRealDisponible('la unidad del recuento no se ejerce contra base real', '[ICR.R1.1b]').medir ? describe : describe.skip;
 
 suite('[ICR.R1.1b] la unidad del recuento (Postgres real, transacción revertida)', () => {
   let knex: Knex;

@@ -21,6 +21,7 @@ import { InventoryRackQueueService } from '../inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { InventorySupervisorLecturaService } from './supervisor-lectura.service';
 import { horaDeLaCaptura } from './supervisor-lectura';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -32,9 +33,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.UI.S] NO MEDIDO: sin TP_IT_DB las lecturas del supervisor no se ejercen contra base real.');
+const suite = baseRealDisponible('las lecturas del supervisor no se ejercen contra base real', '[ICR.UI.S]').medir ? describe : describe.skip;
 
 type Quien = 'laura' | 'pedro' | 'sup' | 'zsup';
 interface Rechazo { status: number; code: string | null }

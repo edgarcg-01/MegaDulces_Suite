@@ -24,6 +24,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService } from './inventory-count.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -35,9 +36,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z1.18] NO MEDIDO: sin TP_IT_DB el buscador del folio no se ejerce contra base real.');
+const suite = baseRealDisponible('el buscador del folio no se ejerce contra base real', '[ICR.Z1.18]').medir ? describe : describe.skip;
 
 /** Lo que NUNCA puede viajar al contador. Cualquier llave que contenga uno de estos pedazos falla. */
 const PROHIBIDO = /expected|existen|stock|teoric|theoret|count_[0-9]|qty|cantidad|contad|price|precio|cost|kdil|on_hand|varian/i;

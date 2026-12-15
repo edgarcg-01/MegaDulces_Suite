@@ -21,6 +21,7 @@ import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService, type ResolucionDeRenglon, type SubmitCountDto } from '../inventory-count.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { claseDePeso, factorVerificado, olvidarVocabularioDeKepler, resolverFactorVerificado } from './presentaciones.lectura';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -33,9 +34,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z0.3] NO MEDIDO: sin TP_IT_DB las presentaciones verificadas no se ejercen contra base real.');
+const suite = baseRealDisponible('las presentaciones verificadas no se ejercen contra base real', '[ICR.Z0.3]').medir ? describe : describe.skip;
 
 interface Rechazo { status: number; code: string | null; message: string }
 

@@ -20,11 +20,11 @@ import { crearBaseDesechable, type BaseDesechable } from './base-desechable.arne
 import { VACIO } from './modelo';
 import { generarAlmacen, type Almacen } from './piso';
 import { contraLaVerdad, correrEscenario, leerElPiso, porQueNoEstaSano, type Escenario, type ResultadoDelPiso, type TareaLeida } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O4] NO MEDIDO: sin TP_IT_DB el simulador de piso no corre.');
+const suite = baseRealDisponible('el simulador de piso no corre', '[ICR.13+13.O4]').medir ? describe : describe.skip;
+
 const conK5 = process.env.SIM13_K5 === '1';
 /**
  * K5 tarda cinco minutos y se corre a pedido. Si no se pidió NO se registra: para la compuerta del inventario una prueba

@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { folioEnEstado } from '../folio-en-estado.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -18,8 +19,7 @@ const URL = process.env.TP_IT_DB ?? '';
 const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = '../../../../../../database/migrations-newdb/20261204163437_icr_13_13_estructura_cola_acta_y_teorico.js';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
+const suite = baseRealDisponible('la estructura del 13+13 no se ejerce contra base real: lo que el metodo prohibe, nadie comprueba que la base lo niegue', '[ICR.13+13.O6.C0]').medir ? describe : describe.skip;
 
 const PARAMS = { tolerancia_pct: 0.02, tolerancia_min: 1, muestra_por_ronda: 13, meta: 0.95 };
 const cinco = (cambiar?: (c: any[]) => void) => {

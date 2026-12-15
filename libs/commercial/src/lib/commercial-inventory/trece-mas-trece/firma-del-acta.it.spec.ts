@@ -22,11 +22,10 @@ import { crearBaseDesechable, type BaseDesechable } from './base-desechable.arne
 import { generarAlmacen, type Almacen } from './piso';
 import { CODIGOS_FIRMA_13, Recuento13Service } from './recuento13.service';
 import { correrEscenario, TENANT, type Escenario, type ResultadoDelPiso } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.F] NO MEDIDO: sin TP_IT_DB la firma del acta no se ejerce.');
+const suite = baseRealDisponible('la firma del acta no se ejerce', '[ICR.13+13.F]').medir ? describe : describe.skip;
 
 // El mismo K2 del simulador (`simulador-de-piso.it.spec.ts`): ahí se fija que su acta cumple las cinco condiciones.
 const A = 'P00001';

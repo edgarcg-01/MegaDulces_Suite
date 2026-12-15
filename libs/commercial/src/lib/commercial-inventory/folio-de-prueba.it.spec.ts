@@ -23,6 +23,7 @@ import { AjusteKeplerService } from './ajuste-kepler/ajuste-kepler.service';
 import { InventoryAbcService } from './inventory-abc.service';
 import { InventoryInformeService } from './informe/informe.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, no-console */
 
@@ -34,9 +35,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   const m = createRequire(__filename)(resolvePath(__dirname, rel)) as { up: (k: Knex) => Promise<void> };
   await m.up(k);
 }
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z.PRUEBA] NO MEDIDO: sin TP_IT_DB la prueba no corre.');
+const suite = baseRealDisponible('la prueba no corre', '[ICR.Z.PRUEBA]').medir ? describe : describe.skip;
 
 interface Rechazo { status: number; code: string | null; message: string }
 async function rechazo(p: Promise<unknown>): Promise<Rechazo | null> {

@@ -32,15 +32,14 @@ import { reconciliar13, reconstruir13 } from './reconciliador';
 import { verificarReglas } from './invariantes';
 import { Recuento13Service, PRODUCTO_FUERA_DEL_FOLIO, type HacerRecuento13Dto, type TareaCiega13 } from './recuento13.service';
 import { Recuento13Controller } from './recuento13.controller';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const URL = process.env.TP_IT_DB ?? '';
 const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O6.C2] NO MEDIDO: sin TP_IT_DB el recuento del 13+13 no se ejerce contra base real.');
+const suite = baseRealDisponible('el recuento del 13+13 no se ejerce contra base real', '[ICR.13+13.O6.C2]').medir ? describe : describe.skip;
 
 /** Llaves que una respuesta de recuento NUNCA trae (regla 6: quien recuenta no vio el primer conteo ni Kepler). */
 const PROHIBIDAS = ['expected_qty', 'esperado', 'count_1', 'quantity', 'cantidad', 'capturado', 'kepler', 'teorico', 'reviewed_user_id', 'de'];
@@ -164,7 +163,6 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
       quantity_native: q, quantity: q, aisle_id: rack, bin_id: niveles[rack][nivel - 1], capture_kind: 'add',
     });
   const filaDe = (id: string) => trx('commercial.inventory_count_recounts').where({ id }).first();
-
 
   it('el piso: c1 cuenta X de más (14, hay 10) e Y; c2 cuenta Z y declara vacío su nivel 2; los dos terminan', async () => {
     const t1 = await cola('c1').takeNext(folio);

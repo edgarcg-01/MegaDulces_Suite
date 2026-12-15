@@ -15,14 +15,14 @@ import { parametrosParaAbrir } from './metodo';
 /** `[ICR.13+13.RC]` Los parámetros de un folio nuevo, con la regla vieja: quien contó poco se recuenta completo solo. */
 const conReglaVieja = (m: ReturnType<typeof parametrosParaAbrir>) => ({ ...m, parametros: { ...m.parametros, recuento_completo_automatico: 1 } });
 import { reconciliar13 } from './reconciliador';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const URL = process.env.TP_IT_DB ?? '';
 const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
+const suite = baseRealDisponible('el reconciliador no se ejerce contra base real: lo que el modelo pide, nadie comprueba que se escriba', '[ICR.13+13.O6.C1]').medir ? describe : describe.skip;
 const T0 = Date.parse('2026-12-08T14:00:00Z');
 const t = (min: number) => new Date(T0 + min * 60000);
 

@@ -20,15 +20,14 @@ import { calcularIndicadores } from './indicadores';
 import { leerIndicadores } from './indicadores.lectura';
 import { CONSULTAS_CUADRILLA } from './indicadores.consultas';
 import { leerRastro } from './rastro.lectura';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = (f: string): string => resolvePath(__dirname, `../../../../../../database/migrations-newdb/${f}`);
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z.A3] NO MEDIDO: sin TP_IT_DB los indicadores no se ejercen contra base real.');
+const suite = baseRealDisponible('los indicadores no se ejercen contra base real', '[ICR.Z.A3]').medir ? describe : describe.skip;
 
 suite('[ICR.Z.A3] Indicadores y rastro del folio (Postgres real, transacción revertida)', () => {
   let knex: Knex;

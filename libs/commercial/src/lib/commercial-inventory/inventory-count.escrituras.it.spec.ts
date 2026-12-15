@@ -60,6 +60,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService, type OpenCountDto, type SubmitCountDto } from './inventory-count.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -71,9 +72,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.T0.RS] NO MEDIDO: sin TP_IT_DB los caminos que escriben del conteo no se ejercen contra base real.');
+const suite = baseRealDisponible('los caminos que escriben del conteo no se ejercen contra base real', '[ICR.T0.RS]').medir ? describe : describe.skip;
 
 /** Un producto del escenario. `erp` = lo que dice Kepler (`undefined`/`null` = sin fila en `kdil`). */
 interface ProdDef {

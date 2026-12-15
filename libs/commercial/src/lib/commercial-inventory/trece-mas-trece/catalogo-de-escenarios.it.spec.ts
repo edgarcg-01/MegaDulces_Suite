@@ -28,11 +28,10 @@ import { catalogo, seleccionar, type Entrada } from './catalogo-de-escenarios.ar
 import { RESPUESTAS, type Vista } from './respuestas-de-las-fallas.arnes-it';
 import { DEFECTOS_CONOCIDOS, explicar, renglonDe, revisar, type Renglon, type Revision } from './revision-del-catalogo.arnes-it';
 import { correrEscenario, type Escenario, type ResultadoDelPiso } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O7] NO MEDIDO: sin TP_IT_DB el catálogo de escenarios no corre.');
+const suite = baseRealDisponible('el catálogo de escenarios no corre', '[ICR.13+13.O7]').medir ? describe : describe.skip;
 
 const pedido = { completo: process.env.SIM13_CATALOGO === '1', pesado: process.env.SIM13_Y === '1', solo: process.env.SIM13_SOLO, parte: process.env.SIM13_PARTE };
 const todas = catalogo();

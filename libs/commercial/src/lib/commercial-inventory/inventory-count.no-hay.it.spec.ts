@@ -27,6 +27,7 @@ import { InventoryCountService, type SubmitCountDto } from './inventory-count.se
 import { InventoryRackQueueService } from './inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
 import { Recuento13Service } from './trece-mas-trece/recuento13.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -34,9 +35,7 @@ const URL = process.env.TP_IT_DB ?? '';
 const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = (f: string) => `../../../../../database/migrations-newdb/${f}`;
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.R2d] NO MEDIDO: sin TP_IT_DB «No hay» no se ejerce contra base real.');
+const suite = baseRealDisponible('«No hay» no se ejerce contra base real', '[ICR.R2d]').medir ? describe : describe.skip;
 
 async function migUp(rel: string, k: Knex): Promise<void> {
   const m = createRequire(__filename)(resolvePath(__dirname, rel)) as { up: (k: Knex) => Promise<void> };

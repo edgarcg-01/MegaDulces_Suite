@@ -26,6 +26,7 @@ import { InventoryRackQueueService } from '../inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { reconciliar13, reconstruir13 } from './reconciliador';
 import { Recuento13Service } from './recuento13.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -40,9 +41,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.RC] NO MEDIDO: sin TP_IT_DB la orden de recuento completo no se ejerce contra base real.');
+const suite = baseRealDisponible('la orden de recuento completo no se ejerce contra base real', '[ICR.13+13.RC]').medir ? describe : describe.skip;
 
 type Quien = 'cap' | 'c1' | 'c2' | 'r1' | 's1';
 type Prod = 'P1' | 'P2' | 'P3' | 'P4' | 'P5' | 'P6';

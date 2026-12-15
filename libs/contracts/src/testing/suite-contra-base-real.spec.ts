@@ -1,0 +1,106 @@
+// [CG.38.1] Sin `import … from 'vitest'`: la config usa `globals: true`. Importarlo hace que el
+// archivo NO CARGUE y entonces reporta **0 tests**, no sus casos fallando.
+import { baseRealDisponible, hostDe } from './suite-contra-base-real';
+
+/**
+ * `[ICR.R1.2]` La guardia que decide si una suite se ejerce contra Postgres real.
+ *
+ * ⛔ Lo que esta batería existe para impedir: que una suite entera se salte EN SILENCIO. Medido
+ * el 2026-12-15, de los 58 archivos del inventario que repetían la guardia a mano, **53 avisaban
+ * sólo cuando faltaba `TP_IT_DB`** y 2 no avisaban nunca — ninguno avisaba en el caso peligroso,
+ * que es la variable PUESTA apuntando a otro host. En una corrida local eso eran **645 de 1,564
+ * pruebas saltadas, el 41 %**, sin una línea que lo dijera.
+ */
+describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
+  const ANTES = process.env.TP_IT_DB;
+  const conUrl = (v: string | undefined) => {
+    if (v === undefined) delete process.env.TP_IT_DB;
+    else process.env.TP_IT_DB = v;
+  };
+  afterEach(() => conUrl(ANTES));
+
+  /** Lo escrito a stderr Y lo escrito por console.log, por separado: la diferencia es el punto. */
+  const loQueSeImprime = (fn: () => void) => {
+    const aStderr: string[] = [];
+    const aConsola: string[] = [];
+    const origErr = process.stderr.write.bind(process.stderr);
+    const origLog = console.log;
+    process.stderr.write = ((s: string) => {
+      aStderr.push(String(s));
+      return true;
+    }) as typeof process.stderr.write;
+    console.log = (...a: unknown[]) => void aConsola.push(a.join(' '));
+    try {
+      fn();
+    } finally {
+      process.stderr.write = origErr;
+      console.log = origLog;
+    }
+    return { stderr: aStderr.join(''), consola: aConsola.join('\n') };
+  };
+
+  it('sin TP_IT_DB NO mide, y lo DICE por una vía que SE VE (nunca se salta callada)', () => {
+    conUrl(undefined);
+    let r = { medir: true, URL: 'x' };
+    const dicho = loQueSeImprime(() => {
+      r = baseRealDisponible('el buscador del folio no se ejerce contra base real', '[ICR.Z1.18]');
+    });
+    expect(r.medir, 'sin base no se puede medir').toBe(false);
+    expect(r.URL).toBe('');
+    expect(dicho.stderr, 'se saltó sin declarar NO MEDIDO').toMatch(/NO MEDIDO/);
+    expect(dicho.stderr, 'el aviso no dice QUÉ queda sin medir').toContain('el buscador del folio');
+    expect(dicho.stderr, 'el aviso no se puede rastrear al item').toContain('[ICR.Z1.18]');
+    // ⛔⛔ Lo que hacía invisible la declaración vieja. Medido el 2026-12-15: de `console.log`,
+    // `console.warn` y `console.error` a nivel de módulo, vitest NO muestra ninguna cuando el
+    // archivo no ejecuta tests. Si alguien vuelve a mandar el aviso por ahí, esto da rojo.
+    expect(dicho.consola, '⛔ el aviso se fue por console.log: NO SE VE en la corrida').toBe('');
+  });
+
+  it('con una base LOCAL sí mide, y devuelve la URL para knex', () => {
+    for (const u of [
+      'postgresql://postgres:postgres@localhost:5432/postgres_platform',
+      'postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform',
+    ]) {
+      conUrl(u);
+      const r = baseRealDisponible('x', '[T]');
+      expect(r.medir, `${hostDe(u)} es local y tendría que medir`).toBe(true);
+      expect(r.URL).toBe(u);
+    }
+  });
+
+  it('⛔ NEGATIVA: con TP_IT_DB apuntando a OTRO host LANZA, no se salta', () => {
+    // Éste es el caso que antes daba verde sin medir nada: la variable puesta, pero a una base
+    // que no es local. En la máquina de un dev el `.env` apunta a prod viva.
+    for (const host of ['192.168.0.222:5434', 'db.interna:5432', 'localhost.ajeno.mx:5432']) {
+      conUrl(`postgresql://u:p@${host}/railway`);
+      expect(
+        () => baseRealDisponible('el corte del folio', '[T]'),
+        `con TP_IT_DB en ${host} la suite se saltaría en silencio`,
+      ).toThrow(/no es localhost/);
+    }
+  });
+
+  it('⛔ el error NUNCA imprime la URL: lleva credenciales', () => {
+    conUrl('postgresql://elusuario:LACLAVE@192.168.0.222:5434/railway');
+    let msg = '';
+    try {
+      baseRealDisponible('x', '[T]');
+    } catch (e) {
+      msg = String((e as Error).message);
+    }
+    expect(msg, 'el error no se lanzó').not.toBe('');
+    expect(msg, '⛔ la contraseña viajó al log').not.toContain('LACLAVE');
+    expect(msg, '⛔ el usuario viajó al log').not.toContain('elusuario');
+    expect(msg, 'tiene que decir a qué host apunta').toContain('192.168.0.222:5434');
+  });
+
+  it('hostDe saca el host sin credenciales, y no inventa cuando no puede', () => {
+    expect(hostDe('postgresql://u:p@localhost:5432/db')).toBe('localhost:5432');
+    expect(hostDe('postgresql://u:p@db.interna/x')).toBe('db.interna');
+    expect(hostDe('no-es-una-url')).toBe('?');
+    // CONTROL: lo que devuelve no puede contener la clave en NINGUNO de los casos de arriba.
+    for (const u of ['postgresql://u:SECRETO@localhost:5432/db', 'postgresql://u:SECRETO@db.interna/x']) {
+      expect(hostDe(u)).not.toContain('SECRETO');
+    }
+  });
+});

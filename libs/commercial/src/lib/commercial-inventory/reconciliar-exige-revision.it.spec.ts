@@ -17,6 +17,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService } from './inventory-count.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -26,15 +27,12 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = (f: string) => `../../../../../database/migrations-newdb/${f}`;
 const R3A = '20261211132045_icr_r3a_el_estado_del_folio_deja_rastro.js';
 const R3B = '20261214104058_icr_r3b_el_mapa_del_estado_frena.js';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.R3c] NO MEDIDO: sin TP_IT_DB la regla «sólo se concilia lo revisado» no se ejerce contra base real.');
+const suite = baseRealDisponible('la regla «sólo se concilia lo revisado» no se ejerce contra base real', '[ICR.R3c]').medir ? describe : describe.skip;
 
 async function migUp(rel: string, k: Knex): Promise<void> {
   const m = createRequire(__filename)(resolvePath(__dirname, rel)) as { up: (k: Knex) => Promise<void> };
   await m.up(k);
 }
-
 
 suite('[ICR.R3c] sólo se concilia un folio revisado (D25, Postgres real, transacción revertida)', () => {
   let knex: Knex;

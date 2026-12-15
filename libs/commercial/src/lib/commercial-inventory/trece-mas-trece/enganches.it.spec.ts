@@ -23,15 +23,14 @@ import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { PARAMETROS_13_13 } from './reglas';
 import { leerParaRepetir } from './entradas-de-la-base';
 import { reconciliar13 } from './reconciliador';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const URL = process.env.TP_IT_DB ?? '';
 const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O6.C1] NO MEDIDO: sin TP_IT_DB los enganches del 13+13 no se ejercen contra base real.');
+const suite = baseRealDisponible('los enganches del 13+13 no se ejercen contra base real', '[ICR.13+13.O6.C1]').medir ? describe : describe.skip;
 
 suite('[ICR.13+13.O6.C1] Los enganches del 13+13 en la cola y al abrir el folio (servicios reales, transacción revertida)', () => {
   let knex: Knex;

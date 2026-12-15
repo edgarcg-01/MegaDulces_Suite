@@ -26,11 +26,10 @@ import type { Almacen } from './piso';
 import { MOTIVO_FOLIO_CANCELADO, MOTIVO_FOLIO_CERRADO, reconciliar13 } from './reconciliador';
 import { Recuento13Service } from './recuento13.service';
 import { correrEscenario, TENANT, type Escenario, type ResultadoDelPiso } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.SEG.1.0] NO MEDIDO: sin TP_IT_DB no se ejerce que el cierre cancele los recuentos vivos.');
+const suite = baseRealDisponible('no se ejerce que el cierre cancele los recuentos vivos', '[ICR.SEG.1.0]').medir ? describe : describe.skip;
 
 // El K2 de la firma y del cierre: su acta cumple y tiene diferencias contra Kepler, así que deja recuentos.
 const ALMACEN_K2: Almacen = {

@@ -26,6 +26,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService } from './inventory-count.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -34,9 +35,7 @@ const SID_PROD = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const OTRO = '00000000-0000-0000-0000-0000000000ff';
 const MIG = (f: string) => `../../../../../database/migrations-newdb/${f}`;
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.R3a] NO MEDIDO: sin TP_IT_DB el rastro de estados no se ejerce contra base real.');
+const suite = baseRealDisponible('el rastro de estados no se ejerce contra base real', '[ICR.R3a]').medir ? describe : describe.skip;
 
 async function migUp(rel: string, k: Knex): Promise<void> {
   const m = createRequire(__filename)(resolvePath(__dirname, rel)) as { up: (k: Knex) => Promise<void> };
