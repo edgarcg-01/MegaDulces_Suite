@@ -67,6 +67,28 @@ export function formasEquivalentes(texto: string | null | undefined): string[] {
 }
 
 /**
+ * `[PQ.112.12]` **El número de caja de la recepción**: el código de 10 dígitos que la Suite imprime en la
+ * etiqueta de cada caja que llega a CEDIS (`commercial.receiving_boxes.numero`, DR21 del anexo R §9b).
+ *
+ * El rango sale de medir prod el 2026-12-15 (sólo lectura, las 9 casillas de código de `kdii`, todas las
+ * sucursales): de los códigos de Kepler cuyo núcleo sin ceros mide 10 dígitos, **ninguno empieza con 4 ni
+ * con 5**; los demás primeros dígitos sí tienen (54 empiezan con 2, el que se dibujó primero). En UPC el
+ * sistema 4 es el reservado para uso interno de la tienda.
+ *
+ * ⛔ Exactamente 10 dígitos, sin rellenar: `04000000123` no es un número de caja. El número se busca por
+ * igualdad, como lo imprime la Suite; las «formas equivalentes» son de los códigos del proveedor.
+ */
+export const NUMERO_DE_CAJA_MIN = 4000000001;
+export const NUMERO_DE_CAJA_MAX = 4999999999;
+
+export function esNumeroDeCaja(texto: string | null | undefined): boolean {
+  const t = String(texto ?? '').trim();
+  if (!/^4[0-9]{9}$/.test(t)) return false;
+  const n = Number(t);
+  return n >= NUMERO_DE_CAJA_MIN && n <= NUMERO_DE_CAJA_MAX;
+}
+
+/**
  * `[VAC.COD.1]` **¿Es un RELLENO que Kepler escribe solo, y no un código que alguien capturó?**
  *
  * Kepler llena las casillas de código que nadie usó con `CB` + la POSICIÓN de la casilla (presentación

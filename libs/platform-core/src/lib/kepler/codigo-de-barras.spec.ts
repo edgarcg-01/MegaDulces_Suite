@@ -151,6 +151,29 @@ describe('sqlSkuPorCodigoDeBarras · ceros a la izquierda [BU.4.3]', () => {
   });
 });
 
+describe('sqlSkuPorCodigoDeBarras · número de caja de la recepción [PQ.112.12]', () => {
+  it('⭐ el número de la etiqueta busca su caja vigente, tal cual, además de Kepler', () => {
+    const q = sqlSkuPorCodigoDeBarras('p.sku', ' 4000004716 ')!;
+    expect(q.sql).toContain('commercial.receiving_boxes');
+    expect(q.sql).toContain("b.estado = 'vigente'");
+    expect(q.bindings[q.bindings.length - 1]).toBe('4000004716');
+    expect(q.sql.split('?').length - 1).toBe(q.bindings.length);
+  });
+
+  it('con sucursal también filtra la caja por su sucursal', () => {
+    const q = sqlSkuPorCodigoDeBarras('p.sku', '4000004716', '00')!;
+    expect(q.sql).toContain('btrim(b.sucursal) = ?');
+    expect(q.bindings.slice(-2)).toEqual(['4000004716', '00']);
+    expect(q.sql.split('?').length - 1).toBe(q.bindings.length);
+  });
+
+  it('⛔ NEGATIVA: un EAN, un código de 10 dígitos fuera del rango o la etiqueta C + clave NO tocan las cajas', () => {
+    for (const t of ['7506174512248', '2000004716', '5000000000', '4000000000', 'C00066']) {
+      expect(sqlSkuPorCodigoDeBarras('p.sku', t)!.sql).not.toContain('receiving_boxes');
+    }
+  });
+});
+
 /**
  * `[VAC.COD.1]` Las casillas por presentación son las MISMAS que la lista plana: si alguien agrega una
  * casilla a una y no a la otra, el buscador encontraría un código cuya presentación nadie sabe decir.

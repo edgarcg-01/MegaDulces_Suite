@@ -1,6 +1,6 @@
 import type { Knex } from 'knex';
 import { applySmartSearch, type SmartSearchOptions } from '../search/smart-search';
-import { formasEquivalentes, normalizarCodigoDeBarras, pareceCodigoDeBarras } from '@megadulces/contracts/http/codigo-de-barras';
+import { esNumeroDeCaja, formasEquivalentes, normalizarCodigoDeBarras, pareceCodigoDeBarras } from '@megadulces/contracts/http/codigo-de-barras';
 
 /** Re-exportada para quien ya usa este modulo: la regla de las formas vive en el contrato. */
 export { formasEquivalentes };
@@ -72,13 +72,25 @@ export function sqlClavesDeCodigoDeBarras(
   // (medido 2026-11-14: `C00066` no aparece en `kdii`; `kdii-codigo.ts` la reconoce igual). Es la clave.
   const etiquetaCaja = /^C[0-9]{5}$/.test(codigo) ? codigo.slice(1) : null;
   const ramaCaja = etiquetaCaja ? '\n      UNION\n      SELECT ?::text' : '';
+  // [PQ.112.12] El número de caja que la Suite imprime al recibir es de la caja, y la caja es de un producto:
+  // escanear la etiqueta encuentra el producto en cualquier buscador. Sólo la caja vigente (la anulada ya no
+  // está pegada en nada). La tabla tiene RLS forzada: sin tenant puesto no devuelve nada, no truena.
+  const numeroCaja = esNumeroDeCaja(codigo) ? codigo : null;
+  const ramaNumeroCaja = numeroCaja
+    ? `\n      UNION\n      SELECT btrim(b.sku) FROM commercial.receiving_boxes b
+       WHERE b.numero = ?::bigint AND b.estado = 'vigente'${sucursal ? ' AND btrim(b.sucursal) = ?' : ''}`
+    : '';
   return {
     sql: `SELECT btrim(k.c1) AS sku FROM kepler_ods.kdii k
        WHERE ARRAY[btrim(k.c1), btrim(k.c7), btrim(k.c82), btrim(k.c93), btrim(k.c95), btrim(k.c96), btrim(k.c85)] && ?::text[]${porSucursal}
       UNION
       SELECT btrim(k.c1) FROM kepler_ods.kdii k
-       WHERE btrim(k.c102) = ANY(?::text[])${porSucursal}${ramaCaja}`,
-    bindings: [formas, ...sucBind, formas, ...sucBind, ...(etiquetaCaja ? [etiquetaCaja] : [])],
+       WHERE btrim(k.c102) = ANY(?::text[])${porSucursal}${ramaCaja}${ramaNumeroCaja}`,
+    bindings: [
+      formas, ...sucBind, formas, ...sucBind,
+      ...(etiquetaCaja ? [etiquetaCaja] : []),
+      ...(numeroCaja ? [numeroCaja, ...sucBind] : []),
+    ],
   };
 }
 
