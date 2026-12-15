@@ -100,6 +100,25 @@ export interface PaymentCalendarReprogramado {
   id: string;
   amount_assigned: number;
   ajuste_al_saldo: PaymentCalendarAjusteAlSaldo | null;
+  /** `[PGP.260]` El banco lo devolvió por cuenta cancelada: el pago movido va sin cuenta destino y hay que prepararlo. */
+  cuenta_destino_quitada?: true;
+}
+
+/**
+ * `[PGP.260]` R1 — `GET allocations/:id/rebote`: lo que la Suite ve antes de marcar que un pago YA PAGADO rebotó.
+ * `puede` = la devolución del banco es de ESTA salida (D1: misma cuenta e importe, hasta 3 días después, y su referencia
+ * o la única salida de ese importe) y el documento de pago de Kepler ya está cancelado o no existe (D2). Si no,
+ * `motivo_no` dice por qué en palabras de Tesorería. Marcarlo es `POST allocations/:id/fallo` con `reason` (obligatorio).
+ */
+export interface PaymentCalendarRebote {
+  puede: boolean;
+  motivo_no: string | null;
+  /** La devolución que se encontró (también cuando no alcanza: para decir cuál). */
+  devolucion: { fecha: string; importe: number; concepto: string | null; referencia: string | null; causa: string | null } | null;
+  /** `documento`: los `X-D-26` del pago (puede ser más de uno). `sin_ligar`: un pago vivo de sus facturas que la Suite no ligó. */
+  kepler: { estado: 'sin_documento' | 'escribiendo' | 'cancelado' | 'vivo' | 'no_se_ve' | 'sin_ligar'; documento: string | null };
+  /** La devolución dice CUENTA CANCELADA: al moverlo, el pago nuevo va sin cuenta destino (`cuenta_destino_quitada`). */
+  cuenta_cancelada: boolean;
 }
 
 /**

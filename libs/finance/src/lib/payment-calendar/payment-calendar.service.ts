@@ -29,7 +29,7 @@ import { avisoDeTope, excesoDeTope } from '@megadulces/contracts';
 import { folioDelCheque } from '@megadulces/contracts';
 // `[PGP.157]` La caja del anticipo en efectivo (la de su base) y los estados de un día ya autorizado.
 import { cajaDeSalidaTexto, ESTADOS_DIA_AUTORIZADO } from '@megadulces/contracts';
-import { cierreCompleto, type CierreKeplerPago } from '@megadulces/contracts';
+import { cierreCompleto, esPagoConDinero, type CierreKeplerPago } from '@megadulces/contracts';
 import { SQL_CIERRE_KEPLER, armarCierres, idsParaCierre, type FilaCierreKepler, type ItemParaCierre, type PagoParaCierre } from './cierre-kepler.sql';
 import { sqlEjecutadoSinKepler, type LlaveFacturaSql } from './pago-ya-en-kepler.sql';
 import { SALDADA_EN_KEPLER, conLlaveDeKepler, sqlDebeKeplerDeCapturada, sqlDisponibleDeCapturada, type LlaveDeCapturada } from './capturada-kepler.sql';
@@ -75,6 +75,9 @@ import {
 import { ErrorAlPartir, EVENTO_PARTIDO_EN_TRANSFERENCIAS, PALABRA_PARTE, PALABRA_TRANSFERENCIA, partirEnTransferencias, type ParteDelPago } from './partir-en-transferencias';
 import { SQL_CUBIERTO, TABLE_BY_SOURCE, recalcularObligacion, type ObligationSource } from './recalcular-obligacion';
 import { armarSuficiencia } from './suficiencia-de-cuentas';
+import { leerRebote, reboteParaLaPantalla, type DocumentoDePago, type PagoQueRebota } from './pago-rebotado.sql';
+import { EVENTO_REBOTADO } from './pago-rebotado';
+import type { PaymentCalendarRebote } from '@megadulces/contracts';
 import { leerEntradaDeSuficiencia } from './suficiencia-de-cuentas.query';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
 // `[PGP.231]` El tope de llaves de una consulta de evidencia (servidor y pantallas lo leen de aquí).
@@ -3253,7 +3256,8 @@ export class PaymentCalendarService {
     if (reason === 'otro' && !reasonDetail?.trim()) throw new BadRequestException('reasonDetail es requerido cuando reason = "otro"');
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
-      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
+      // `[PGP.260]` Bloqueada: dos «Mover» a la vez del mismo pago creaban dos, con las mismas facturas.
+      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).forUpdate().first();
       if (!allocation) throw new NotFoundException('Pago no encontrado');
       if (!['pending', 'failed'].includes(allocation.status)) throw new BadRequestException('Solo se puede reprogramar un pago pendiente o fallido');
       // `[PGP.199]` Un pago fallido ya rebotó (su salida se devolvió y no cuenta): la guarda sólo encuentra dinero que sí salió.
@@ -3268,13 +3272,21 @@ export class PaymentCalendarService {
       });
       const lot = await this.getOrCreateLot(trx, tenantId, newDate);
       if (LOCKED_LOT_STATUSES.has(lot.status)) throw new BadRequestException('El día destino ya fue autorizado/cerrado');
+      // `[PGP.260]` Si el banco lo devolvió porque la cuenta destino está cancelada, el pago movido no la copia: cae en
+      // «Preparar», con «Falta la cuenta destino», en vez de volver a mandarse a una cuenta que rebota.
+      const rebote = allocation.status === 'failed'
+        ? await trx('finance.payment_allocation_history').where({ tenant_id: tenantId, allocation_id: allocationId, event: EVENTO_REBOTADO })
+          .orderBy('created_at', 'desc').first('detail') as { detail: { banco?: { cuenta_cancelada?: boolean } } | null } | undefined
+        : undefined;
+      // La misma respuesta que vio la persona en el diálogo (se guardó al marcarlo): no se vuelve a deducir del texto.
+      const sinDestino = rebote?.detail?.banco?.cuenta_cancelada === true;
       const [newAllocation] = await trx('finance.payment_allocations').insert({
         tenant_id: tenantId, lot_id: lot.id, classification: allocation.classification,
         priority_rank: null, amount_assigned: allocation.amount_assigned,
         notes: allocation.notes, payment_method: allocation.payment_method,
-        bank_account_id: allocation.bank_account_id, destination_account_text: allocation.destination_account_text,
+        bank_account_id: allocation.bank_account_id, destination_account_text: sinDestino ? null : allocation.destination_account_text,
         cash_register_text: allocation.cash_register_text, reference_text: allocation.reference_text,
-        supplier_payment_account_id: allocation.supplier_payment_account_id,
+        supplier_payment_account_id: sinDestino ? null : allocation.supplier_payment_account_id,
         // `[PGP.234]` El cheque movido de día sigue a nombre de la misma persona.
         ...(allocation.payee_name_text ? { payee_name_text: allocation.payee_name_text } : {}),
         reprogrammed_from_id: allocation.id, created_by: username,
@@ -3327,6 +3339,7 @@ export class PaymentCalendarService {
         ...newAllocation,
         amount_assigned: ajuste ? ajuste.amount_assigned : Number(newAllocation.amount_assigned),
         ajuste_al_saldo: ajuste && (ajuste.ajustadas.length || ajuste.omitidas.length) ? ajuste : null,
+        ...(sinDestino ? { cuenta_destino_quitada: true } : {}),
       };
       return reprogramado;
     });
@@ -4114,10 +4127,7 @@ export class PaymentCalendarService {
       // `[PGP.256]` Con el destino del pago: la salida que el banco mandó a otra cuenta no lo prueba.
       ? ((await trx.raw(SQL_SALIDA_QUE_LO_PAGO, [tenantId, Number(allocation.amount_assigned), lot.dia, hoy, allocation.id, allocation.destination_account_text ?? null])).rows as SalidaQueLoPago[])[0] ?? null
       : null;
-    const items = (await trx('finance.payment_allocation_items').where({ tenant_id: tenantId, allocation_id: allocation.id })
-      .select('allocation_id', 'obligation_source', 'obligation_id')) as ItemParaCierre[];
-    const alta = new Date(allocation.created_at).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
-    const cierre = items.length ? (await this.cierresKepler(trx, [{ id: allocation.id, lotDate: lot.dia, alta }], items)).get(allocation.id) : null;
+    const cierre = await this.cierreDelPago(trx, tenantId, allocation);
     const motivo = motivoParaNoCambiar(accion, salida, cierre);
     if (!motivo) return;
     if (!motivoAunqueSalioValido(aunqueSalio)) throw new ConflictException(motivo);
@@ -4131,9 +4141,11 @@ export class PaymentCalendarService {
   async fail(allocationId: string, reason: string | undefined, username: string, aunqueSalio?: string) {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
-      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
+      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).forUpdate().first();
       if (!allocation) throw new NotFoundException('Pago no encontrado');
-      if (allocation.status !== 'pending') throw new BadRequestException('Solo se marca como fallido un pago pendiente (uno ejecutado no se revierte acá)');
+      // `[PGP.260]` R1: el ya pagado que el banco devolvió. La misma transición (→ failed), con su prueba y su bitácora.
+      if (allocation.status === 'executed') return this.marcarRebotado(trx, tenantId, allocation, reason, username);
+      if (allocation.status !== 'pending') throw new BadRequestException('Solo se marca como fallido un pago pendiente, o uno ya pagado que el banco devolvió');
       await this.assertNoSalio(trx, tenantId, allocation, 'marcar como fallido', username, aunqueSalio);
       const [updated] = await trx('finance.payment_allocations').where({ id: allocationId })
         .update({ status: 'failed', failure_reason: reason ?? null, updated_by: username, updated_at: trx.fn.now() }).returning('*');
@@ -4141,6 +4153,68 @@ export class PaymentCalendarService {
       for (const it of items as any[]) await this.recalcObligation(trx, it.obligation_source, it.obligation_id);
       return updated;
     });
+  }
+
+  /**
+   * `[PGP.260]` R1 — **El pago ya pagado que el banco devolvió.** Sólo con la devolución de ESTA salida (D1) y con el
+   * documento de pago de Kepler ya cancelado, o sin documento (D2): `leerRebote` / `motivoParaNoRebotar`. Exige motivo.
+   * Pasa a `failed` (deja de restarse de sus facturas: `sqlEjecutadoSinKepler` sólo cuenta los ejecutados) y la
+   * bitácora guarda la salida, la devolución —que con esto ya no sirve para otro pago— y lo que se vio en Kepler.
+   * La salida y su documento de Kepler se quedan en el pago, como evidencia. La fila ya viene bloqueada (`fail`): el
+   * worker reclama el pago antes de escribir en Kepler y no escribe uno que no esté pagado.
+   */
+  private async marcarRebotado(
+    trx: Knex.Transaction, tenantId: string, allocation: PagoQueRebota & { status: string }, reason: string | undefined, username: string,
+  ) {
+    const motivo = reason?.trim();
+    if (!motivo) throw new BadRequestException('Di por qué rebotó: queda en la bitácora del pago.');
+    const lectura = await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation));
+    if (lectura.motivo || lectura.devolucion.estado !== 'devuelta') throw new ConflictException(lectura.motivo ?? 'El banco no muestra la devolución de esta salida.');
+    const d = lectura.devolucion;
+    const [updated] = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocation.id, status: 'executed' })
+      .update({ status: 'failed', failure_reason: motivo, updated_by: username, updated_at: trx.fn.now() }).returning('*');
+    await trx('finance.payment_allocation_history').insert({
+      tenant_id: tenantId, allocation_id: allocation.id, event: EVENTO_REBOTADO, status_from: 'executed', status_to: 'failed', created_by: username,
+      detail: JSON.stringify({
+        regla: 'PGP.260', motivo,
+        banco: {
+          salida: lectura.salida,
+          devolucion: { id: d.devolucion.id, fecha: d.devolucion.fecha, importe: d.devolucion.importe, concepto: d.devolucion.concepto, referencia: d.referencia, causa: d.causa },
+          cuenta_cancelada: lectura.cuenta_cancelada,
+        },
+        kepler: lectura.kepler,
+      }),
+    });
+    const items = await trx('finance.payment_allocation_items').where({ allocation_id: allocation.id });
+    for (const it of items as { obligation_source: ObligationSource; obligation_id: string }[]) await this.recalcObligation(trx, it.obligation_source, it.obligation_id);
+    return updated;
+  }
+
+  /** `[PGP.260]` R1 — lo que la Suite ve antes de marcar que un pago ya pagado rebotó (`GET allocations/:id/rebote`). Sólo lee. */
+  async vistaDelRebote(allocationId: string): Promise<PaymentCalendarRebote> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
+      if (!allocation) throw new NotFoundException('Pago no encontrado');
+      return reboteParaLaPantalla(await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation)));
+    });
+  }
+
+  /** `[PGP.260]` Un pago con dinero, vivo en Kepler, de las facturas de este pago cuando la Suite no ligó ninguno. */
+  private async pagoDeKeplerSinLigar(trx: Knex.Transaction, tenantId: string, allocation: { id: string; lot_id: string; created_at: Date | string }): Promise<DocumentoDePago | null> {
+    const doc = (await this.cierreDelPago(trx, tenantId, allocation))?.pagos.find((p) => esPagoConDinero(p.tipo));
+    return doc ? { sucursal: doc.sucursal, prefijo: doc.doc_prefix, folio: doc.folio } : null;
+  }
+
+  /** El cierre de UN pago contra Kepler (`cierresKepler`), o null si no tiene renglones. */
+  private async cierreDelPago(trx: Knex.Transaction, tenantId: string, allocation: { id: string; lot_id: string; created_at: Date | string }): Promise<CierreKeplerPago | null> {
+    const lot = await trx('finance.payment_calendar_lots').where({ id: allocation.lot_id })
+      .first(trx.raw("to_char(lot_date, 'YYYY-MM-DD') AS dia")) as { dia: string } | undefined;
+    if (!lot) return null;
+    const items = (await trx('finance.payment_allocation_items').where({ tenant_id: tenantId, allocation_id: allocation.id })
+      .select('allocation_id', 'obligation_source', 'obligation_id')) as ItemParaCierre[];
+    const alta = new Date(allocation.created_at).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    return items.length ? (await this.cierresKepler(trx, [{ id: allocation.id, lotDate: lot.dia, alta }], items)).get(allocation.id) ?? null : null;
   }
 
   async cancelAllocation(allocationId: string, reason: string | undefined, username: string, aunqueSalio?: string) {

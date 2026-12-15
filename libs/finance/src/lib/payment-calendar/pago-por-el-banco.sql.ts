@@ -3,6 +3,7 @@
  * pagos del Calendario, el estado de cuenta (`finance.bank_movements`, sólo cuentas de banco) y las salidas que ya
  * son la prueba de otro pago.
  */
+import { EVENTO_REBOTADO } from './pago-rebotado';
 
 /**
  * Pagos pendientes de los últimos 60 días (hasta hoy) sin prueba de banco. Parámetros: `[tenant, hoy, hoy]`.
@@ -36,7 +37,42 @@ export function sqlLibroNoDevuelta(a = 'bm'): string {
                        WHERE dv.tenant_id = ${a}.tenant_id AND dv.bank_account_id = ${a}.bank_account_id
                          AND dv.movement_date BETWEEN ${a}.movement_date AND ${a}.movement_date + 3
                          AND dv.deleted_at IS NULL AND dv.amount_in = ${a}.amount_out
-                         AND (dv.raw_type = 'DS' OR dv.concept ~* '${RX_DEVOLUCION}'))`;
+                         AND (dv.raw_type = 'DS' OR dv.concept ~* '${RX_DEVOLUCION}')
+                         AND ${sqlNoEsDeOtraSalida('dv', a)})`;
+}
+/**
+ * `[PGP.260]` **Una devolución ya marcada es de UNA salida** (la bitácora `rebotado` guarda las dos). Sin esto, si Tesorería
+ * reenviaba el mismo importe desde la misma cuenta el mismo día, la devolución del primero también daba por devuelto el
+ * reenvío: «Mover» no veía que ese dinero ya había salido y el pago se podía hacer dos veces (revisión del PR, 2026-12-14).
+ */
+export function sqlNoEsDeOtraSalida(dv: string, salida: string): string {
+  return `NOT EXISTS (SELECT 1 FROM finance.payment_allocation_history hr
+                       WHERE hr.tenant_id = ${dv}.tenant_id AND hr.event = '${EVENTO_REBOTADO}'
+                         AND hr.detail -> 'banco' -> 'devolucion' ->> 'id' = ${dv}.id::text
+                         AND hr.detail -> 'banco' -> 'salida' ->> 'id' <> ${salida}.id::text)`;
+}
+/**
+ * `[PGP.260]` **La misma regla que {@link sqlLibroNoDevuelta}, leída desde la devolución**: las salidas del libro que el
+ * banco devolvió, de `desde` a `hasta`. Las devoluciones son pocas y las salidas muchas: medido en prod el 2026-12-14
+ * (sólo lectura), el mismo conjunto que `NOT sqlLibroNoDevuelta` en dos ventanas (0 de diferencia), en 21 ms contra
+ * 1,530 ms la forma de una consulta por salida. ⛔ Si cambia la regla de arriba, cambia aquí también.
+ * ⛔ Es función, como la de arriba: `RX_DEVOLUCION` se declara más abajo, y una constante la leía `undefined` sin error.
+ * Parámetros: `[tenant, desde, hasta]`.
+ */
+export function sqlSalidasDevueltas(): string {
+  return `
+WITH p AS (SELECT ?::uuid AS t, ?::date AS desde, ?::date AS hasta)
+SELECT DISTINCT s.id::text AS id
+  FROM p
+  JOIN finance.bank_movements dv
+    ON dv.tenant_id = p.t AND dv.deleted_at IS NULL AND dv.amount_in > 0
+   AND dv.movement_date BETWEEN p.desde AND p.hasta + 3
+   AND (dv.raw_type = 'DS' OR dv.concept ~* '${RX_DEVOLUCION}')
+  JOIN finance.bank_movements s
+    ON s.tenant_id = dv.tenant_id AND s.bank_account_id = dv.bank_account_id AND s.deleted_at IS NULL
+   AND s.amount_out = dv.amount_in AND s.movement_date BETWEEN dv.movement_date - 3 AND dv.movement_date
+   AND s.movement_date BETWEEN p.desde AND p.hasta
+   AND ${sqlNoEsDeOtraSalida('dv', 's')}`;
 }
 /** Lo mismo para una salida de la descarga del banco (`finance.bank_statement_lines`) con alias `a`. */
 export function sqlDescargaNoDevuelta(a = 's'): string {
