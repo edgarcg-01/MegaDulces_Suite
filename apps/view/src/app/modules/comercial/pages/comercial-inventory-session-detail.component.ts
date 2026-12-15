@@ -25,6 +25,7 @@ import { InventoryCutActComponent } from '../components/inventory-cut-act.compon
 import { InventorySupervisorPanelComponent } from '../components/inventory-supervisor-panel.component'; // [ICR.Z1.6] supervisor + compuerta
 import { InventoryGateApi } from '../components/inventory-gate.api';
 import { InventoryTrailComponent } from '../components/inventory-trail.component'; // [ICR.Z.A3] rastro por renglón (G)
+import { cancelacionDelHistorial, nombreDelEstado, renglonesDelHistorial } from './historial-del-folio.logic'; // [ICR.R3d]
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { InventoryMonitorSocketService } from '../inventory-monitor-socket.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -171,7 +172,7 @@ interface LiveCountEntry {
             @if (sucursal(); as suc) { <span class="in-suc">{{ suc }}</span> }
             <p-tag [value]="statusLabel($safeNavigationMigration(progress()?.status))" [severity]="statusSeverity($safeNavigationMigration(progress()?.status))"></p-tag>
             @if (cancelacion(); as c) {
-              <span class="in-cuando">el {{ c.cuando }} por {{ c.quien }}</span>
+              <span class="in-cuando">el {{ c.cuando }}@if (c.quien) { por {{ c.quien }} }</span>
             } @else if (isTerminal() && progress()?.closed_at) {
               <span class="in-cuando">el {{ progress()?.closed_at | date: 'dd/MM HH:mm' }}</span>
             }
@@ -310,13 +311,35 @@ interface LiveCountEntry {
         <app-inventory-cut-act [countId]="countId" />
       }
 
-      <!-- [ICR.T0] Las notas del folio, una por línea: el motivo de cada avance forzado y de la cancelación. -->
-      @if (notasDelFolio().length) {
-        <details class=in-notas>
-          <summary>Notas del folio: {{ notasDelFolio().length }}</summary>
-          <ul>
-            @for (n of notasDelFolio(); track $index) { <li>{{ n }}</li> }
-          </ul>
+      <!--
+        [ICR.R3d] Lo que le pasó al folio: cada cambio de estado con cuándo, quién y por qué (lo anota la base
+        en cada cambio), y abajo las notas del folio ([ICR.T0]: la descripción y cada avance forzado; en los
+        folios de antes del historial, también la cancelación). Un solo plegable, con su conteo.
+      -->
+      @if (historial().length || notasDelFolio().length) {
+        <details class="in-notas in-historial">
+          <summary class="in-hist-titulo">Historial del folio: {{ resumenDelHistorial() }}</summary>
+          @if (historial().length) {
+            <ol class="in-hist">
+              @for (h of historial(); track $index) {
+                <li>
+                  <span class="in-hist-cuando">{{ h.cuando }}</span>
+                  <span class="in-hist-que">{{ h.que }}</span>
+                  <span class="in-hist-quien">{{ h.quien }}</span>
+                  @if (h.motivo) { <span class="in-hist-motivo">Motivo: {{ h.motivo }}</span> }
+                </li>
+              }
+            </ol>
+          }
+          @if (!historialCompleto()) {
+            <p class="in-hist-nota">Sin registro de los cambios anteriores.</p>
+          }
+          @if (notasDelFolio().length) {
+            <h3 class="in-hist-h">Notas</h3>
+            <ul class="in-hist-notas">
+              @for (n of notasDelFolio(); track $index) { <li>{{ n }}</li> }
+            </ul>
+          }
         </details>
       }
 
@@ -930,6 +953,19 @@ interface LiveCountEntry {
     .in-cuando { color: var(--text-muted); font-size: var(--fs-sm); }
     .in-motivo-cancel { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-main); max-width: 90ch; }
     .in-cuerpo { margin-top: var(--sp-4); }
+    /* [ICR.R3d] El historial del folio: una lista que se lee en el teléfono, sin tabla. */
+    .in-historial { margin: var(--sp-4) 0; }
+    .in-hist-titulo { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600;
+      color: var(--text-muted); list-style: revert; }
+    .in-historial[open] > .in-hist-titulo { color: var(--text-main); }
+    .in-hist, .in-hist-notas { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-2); font-size: var(--fs-sm); }
+    .in-hist li { display: flex; flex-wrap: wrap; column-gap: var(--sp-2); }
+    .in-hist-cuando { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .in-hist-que { font-weight: 600; color: var(--text-main); }
+    .in-hist-quien { color: var(--text-muted); }
+    .in-hist-motivo { flex-basis: 100%; color: var(--text-main); max-width: 90ch; }
+    .in-hist-nota { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .in-hist-h { font-size: var(--fs-sm); font-weight: 600; margin: var(--sp-4) 0 var(--sp-2); }
 
     /* Feed en vivo (#1) — productos apareciendo uno a uno. Lateral sticky en
        laptop (≥1100px), tarjeta colapsable arriba en móvil/tablet. */
@@ -1117,10 +1153,25 @@ export class ComercialInventorySessionDetailComponent {
     const n = warehouseName(p.warehouse_code);
     return n !== p.warehouse_code ? n : (p.warehouse_name || n);
   });
-  /** `[ICR.UI.17]` Quién canceló, cuándo y por qué (de la nota que escribe el servidor). */
-  readonly cancelacion = computed(() =>
-    this.progress()?.status === 'cancelled' ? cancelacionDelFolio(this.progress()?.notes) : null,
-  );
+  /**
+   * `[ICR.UI.17]` Quién canceló, cuándo y por qué. ⭐ `[ICR.R3d]` Del historial de estados; si el folio es de
+   * antes del historial (11-dic-2026), de la nota que escribía el servidor (D28: sin relleno).
+   */
+  readonly cancelacion = computed(() => {
+    const p = this.progress();
+    if (p?.status !== 'cancelled') return null;
+    return cancelacionDelHistorial(p.historial) ?? cancelacionDelFolio(p.notes);
+  });
+  /** `[ICR.R3d]` Los cambios de estado del folio en palabras, viejo → nuevo. */
+  readonly historial = computed(() => renglonesDelHistorial(this.progress()?.historial));
+  /** `[ICR.R3d]` Sólo se declara incompleto lo que el servidor dice incompleto (un deploy viejo no manda nada). */
+  readonly historialCompleto = computed(() => this.progress()?.historial_completo !== false);
+  readonly resumenDelHistorial = computed(() => {
+    const c = this.historial().length;
+    const n = this.notasDelFolio().length;
+    return [c ? `${c} ${c === 1 ? 'cambio' : 'cambios'}` : '', n ? `${n} ${n === 1 ? 'nota' : 'notas'}` : '']
+      .filter(Boolean).join(' · ');
+  });
   readonly estadoDeJornada = estadoDeJornada;
   items = signal<InventoryCountItem[]>([]);
 
@@ -1786,7 +1837,7 @@ export class ComercialInventorySessionDetailComponent {
   }
 
   statusLabel(s?: string): string {
-    return { open: 'Abierto', counting: 'Contando', review: 'Revisión', ready_to_reconcile: 'Por reconciliar', reconciled: 'Reconciliado', cancelled: 'Cancelado' }[s || ''] || s || '';
+    return nombreDelEstado(s);
   }
   statusSeverity(s?: string): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
     if (s === 'reconciled') return 'success';
