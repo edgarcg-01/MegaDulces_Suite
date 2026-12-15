@@ -1,5 +1,5 @@
 import { fechaKepler } from './box-labels.contract';
-import { colorDelRollo, etiquetaDeCaja, fechaKeplerDeDia, mesCorto, type ColorDeRollo } from './receiving-boxes.contract';
+import { MAX_CAJAS_POR_ENVIO, colorDelRollo, etiquetaDeCaja, fechaKeplerDeDia, mesCorto, validarRegistroDeCajas, type ColorDeRollo, type RegistrarCajasRequest } from './receiving-boxes.contract';
 
 /**
  * `[PQ.112.12]` La etiqueta horizontal de la recepción. Los valores esperados salen de la maqueta que Edgar aprobó
@@ -89,5 +89,33 @@ describe('etiquetaDeCaja [PQ.112.12]', () => {
 
   it('por kilo: la cantidad conserva su fracción', () => {
     expect(etiquetaDeCaja({ ...caja, uxc: 2.5, unidad_base: 'KG' }).contenido).toBe('2.5 KG');
+  });
+});
+
+describe('validarRegistroDeCajas [PQ.112.12]', () => {
+  const bien: RegistrarCajasRequest = {
+    request_key: 'r-1', sucursal: '00', sku: '06001', nombre: 'PALETA', unidad: 'CJA', unidad_base: 'PZA', uxc: 40,
+    cajas: [{ consecutivo: 1, caducidad: '2027-08-31' }, { consecutivo: 2, caducidad: '2027-11-30' }, { consecutivo: 3, caducidad: null }],
+  };
+
+  it('CONTROL: el pedido de la pantalla pasa, con una caducidad distinta por caja y una sin caducidad', () => {
+    expect(validarRegistroDeCajas(bien)).toBeNull();
+  });
+
+  it.each<[string, Partial<RegistrarCajasRequest>]>([
+    ['sin llave del envío', { request_key: ' ' }],
+    ['la sucursal por nombre', { sucursal: 'CEDIS' }],
+    ['sin producto', { sku: '' }],
+    ['sin unidad base', { unidad_base: '' }],
+    ['cero piezas por caja', { uxc: 0 }],
+    ['sin cajas', { cajas: [] }],
+    ['una caja repetida', { cajas: [{ consecutivo: 1, caducidad: null }, { consecutivo: 1, caducidad: null }] }],
+    ['un consecutivo en cero', { cajas: [{ consecutivo: 0, caducidad: null }] }],
+    ['una caducidad que no es fecha', { cajas: [{ consecutivo: 1, caducidad: '31/08/2027' }] }],
+    ['más cajas que el tope', { cajas: Array.from({ length: MAX_CAJAS_POR_ENVIO + 1 }, (_, i) => ({ consecutivo: i + 1, caducidad: null })) }],
+  ])('⛔ [negativa] %s se rechaza con un mensaje', (_caso, cambio) => {
+    const msg = validarRegistroDeCajas({ ...bien, ...cambio });
+    expect(typeof msg).toBe('string');
+    expect(msg!.length).toBeGreaterThan(5);
   });
 });

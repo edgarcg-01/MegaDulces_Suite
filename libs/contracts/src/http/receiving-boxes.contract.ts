@@ -123,3 +123,97 @@ export function etiquetaDeCaja(c: CajaRecepcion): EtiquetaCajaRecepcion {
     nombre: String(c.nombre ?? '').trim() || clave,
   };
 }
+
+// ── Los endpoints de commercial/receiving/boxes ─────────────────────────────────────────────────────────────
+
+/** Una caja que se va a etiquetar: su consecutivo dentro del producto y SU caducidad (DR18: una por caja). */
+export interface CajaPedida {
+  consecutivo: number;
+  /** `AAAA-MM-DD` o `null` si el producto no lleva caducidad. */
+  caducidad: string | null;
+}
+
+/**
+ * `POST commercial/receiving/boxes` — da número a las cajas de UN producto y devuelve sus etiquetas.
+ * `request_key` la genera la pantalla una vez por envío: repetir el envío (doble toque, red que se cae y
+ * reintenta) devuelve las MISMAS cajas, no crea otras (ley 6).
+ */
+export interface RegistrarCajasRequest {
+  request_key: string;
+  sucursal: string;
+  sku: string;
+  nombre?: string | null;
+  /** La unidad de la caja tal como llegó (`CJA`). */
+  unidad: string;
+  unidad_base: string;
+  /** Piezas (en la unidad base) por caja. */
+  uxc: number;
+  cajas: CajaPedida[];
+  oc_folio?: string | null;
+  vale_folio?: string | null;
+  receiving_session_id?: string | null;
+}
+
+/** Una caja ya registrada, como la devuelve la API. */
+export interface CajaRegistrada extends CajaRecepcion {
+  sucursal: string;
+  unidad: string;
+  color_rollo: string;
+  estado: 'vigente' | 'anulada';
+  anulada_motivo: string | null;
+}
+
+export interface RegistrarCajasResponse {
+  cajas: CajaRegistrada[];
+  etiquetas: EtiquetaCajaRecepcion[];
+  /** El rollo que tiene que estar puesto (el del mes de llegada). */
+  rollo: { color: string; hex: string };
+  /** `true` si el envío ya se había registrado y se devolvió lo mismo. */
+  repetido: boolean;
+}
+
+/** `POST commercial/receiving/boxes/:numero/expiry` — corrige la caducidad de una caja ya etiquetada. */
+export interface CorregirCaducidadRequest {
+  caducidad: string | null;
+  motivo: string;
+}
+
+/** `POST commercial/receiving/boxes/:numero/void` — anula una caja (no se borra). */
+export interface AnularCajaRequest {
+  motivo: string;
+}
+
+/** `POST …/reprint` y las correcciones devuelven la caja y su etiqueta, para imprimirla de nuevo. */
+export interface CajaConEtiquetaResponse {
+  caja: CajaRegistrada;
+  etiqueta: EtiquetaCajaRecepcion;
+}
+
+/** El tope de cajas por envío: un producto de una recepción. Más que eso es un error de captura, no una entrega. */
+export const MAX_CAJAS_POR_ENVIO = 500;
+
+/**
+ * Lo que está mal en un pedido de registro, en palabras para la persona, o `null` si se puede registrar. Se valida
+ * igual en la pantalla (antes de mandar) y en el servidor (que no confía en la pantalla).
+ */
+export function validarRegistroDeCajas(b: Partial<RegistrarCajasRequest> | null | undefined): string | null {
+  if (!b) return 'Falta el pedido.';
+  if (!String(b.request_key ?? '').trim() || String(b.request_key).length > 80) return 'Falta la llave del envío.';
+  if (!/^[0-9]{2}$/.test(String(b.sucursal ?? '').trim())) return 'La sucursal va como su clave de dos dígitos.';
+  if (!String(b.sku ?? '').trim()) return 'Falta el producto.';
+  if (!String(b.unidad ?? '').trim() || !String(b.unidad_base ?? '').trim()) return 'Falta la unidad del producto.';
+  const uxc = Number(b.uxc);
+  if (!Number.isFinite(uxc) || uxc <= 0) return 'Las piezas por caja tienen que ser más de cero.';
+  const cajas = Array.isArray(b.cajas) ? b.cajas : [];
+  if (!cajas.length) return 'No hay cajas que etiquetar.';
+  if (cajas.length > MAX_CAJAS_POR_ENVIO) return `Son más de ${MAX_CAJAS_POR_ENVIO} cajas en un envío: revisa la cantidad.`;
+  const vistos = new Set<number>();
+  for (const c of cajas) {
+    const n = Number(c?.consecutivo);
+    if (!Number.isInteger(n) || n < 1) return 'Cada caja lleva su número de caja (1, 2, 3…).';
+    if (vistos.has(n)) return `La caja ${n} viene dos veces.`;
+    vistos.add(n);
+    if (c.caducidad != null && mesCorto(c.caducidad) == null) return `La caducidad de la caja ${n} no es una fecha.`;
+  }
+  return null;
+}
