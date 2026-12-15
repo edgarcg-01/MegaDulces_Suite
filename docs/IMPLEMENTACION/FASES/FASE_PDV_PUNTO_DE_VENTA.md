@@ -304,7 +304,7 @@ reemplaza:
 |---|---|---|---|
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en prod y mirado (2026-12-15): la caja cobra de su copia, con las tasas, y la central sólo la refresca; 200 de 200 coinciden con la consulta en vivo |
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
-| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | 🔨 R1 en código (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. Falta R2: la pantalla para fijarla y su llave |
+| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. Falta R2: la pantalla para fijarla y su llave |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
@@ -416,6 +416,10 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
     viejo sin regla, la regla a medias que frena, lo guardado en el equipo y la descarga sin service worker);
   - mutaciones (ignorar el límite al medir el nivel, no guardarlo en el acto, no revisar el alcance): rojo en las tres.
     Toda la tienda: 42 archivos y 622 pruebas en verde.
+- **En prod y mirado** (2026-12-15, Yurécuaro, práctica): sin regla fijada, la caja dice «Sin límite de gaveta fijado»,
+  el turno guarda `limite_gaveta: null` en la central y vuelve igual al recargar. Al aplicarla, la prueba negativa de la
+  migración la frenó sin defecto: leía la primera línea del error de knex, que es el SQL. Ahora compara el código y la
+  restricción de Postgres.
 - **Falta:** R2, la pantalla para fijar la regla, con su llave repartida a supervisor y Dirección. Mientras no haya
   regla, la caja dice que no la tiene.
 
