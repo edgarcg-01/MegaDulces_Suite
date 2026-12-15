@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Cortes y arqueos › Factura global: qué día falta timbrar y si Kepler tomó lo que debía (CSU.GL.1 · 2026-12-15 · en código, sin soltar)
+- Pestaña nueva, sólo lectura: por sucursal y día de venta, cuántos tickets de contado deben entrar en la global, cuáles esperan su corte y cuáles ya tienen factura, con su total con impuestos. La global se sigue haciendo en Kepler: aquí no hay botón de timbrar.
+- En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.
+- Antes de timbrar, dice qué tickets con devolución dejar fuera: hoy la global los vuelve a facturar.
+- Internal: sin migración ni permiso nuevo (usa el de ver Cortes). `GET finance/cortes-sucursales/factura-global` y `/dia`. Control contra prod: `database/scripts/csugl1-factura-global-prod.js`.
 ### Added — Compras › Pedido: todo el pedido se puede entregar en cualquier CEDIS (PQ.194 · 2026-12-15 · en código, sin soltar)
 - «Entrega» ofrece «todo en Padre Hidalgo», «todo en Canindo» y «todo en Morelia Abastos», además de CEDIS, para el pedido completo y por producto.
 - «N con entrega propia» ya no cuenta al producto que sólo se vende en el almacén elegido, y sí cuenta lo escrito en una sucursal de unidad sin verificar.

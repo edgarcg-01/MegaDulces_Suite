@@ -152,6 +152,8 @@ export * from './http/income.contract';
 export * from './http/cortes-sucursales.contract';
 // [CSU.41] Tickets de contado sin factura y su conversión a UD1201 escrita por la Suite en Kepler (ADR-129).
 export * from './http/tickets-sin-factura.contract';
+// [CSU.GL.1] La factura global de contado: por sucursal y día, qué debe entrar y qué tomó Kepler (sólo lee).
+export * from './http/factura-global.contract';
 // [ECA.1] Estado de cuenta de acreedores: documento de Kepler con sus pagos casados (kdxe + kdxf).
 export * from './http/creditor-statements.contract';
 // [ECA.10] Notas de crédito del SAT que Kepler no descontó (anexo NS de ECA).
