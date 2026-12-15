@@ -15,6 +15,16 @@ describe('[CAU.1.5] formaDePagoDelRenglon — abono interbancario', () => {
     expect(formaDePagoDelRenglon(['ABONO INTERBANCARIO DEPOSITO EN EFECTIVO'])).toBeNull();
   });
 
+  it('[decisión de Edgar 2026-12-15] el abono por cobranza (ventanilla) es efectivo, 01', () => {
+    expect(
+      formaDePagoDelRenglon(['Abono por cobranza Sucursal: 673 Referencia Númerica: Referencia Alfanúmerica: C2021 Autorización: 00503101', '00503101']),
+    ).toBe('01');
+  });
+
+  it('⛔ un abono por cobranza que además dice transferencia no se adivina', () => {
+    expect(formaDePagoDelRenglon(['ABONO POR COBRANZA TRANSFERENCIA'])).toBeNull();
+  });
+
   it('⛔ una devolución SPEI no es transferencia de un cliente: no se reconoce', () => {
     expect(formaDePagoDelRenglon(['ABONO POR DEVOLUCIONES SPEI Sucursal: 1'])).toBeNull();
   });

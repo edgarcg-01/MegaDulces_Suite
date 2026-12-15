@@ -139,13 +139,13 @@ describe('[CAU.1.2] formaDePagoDelRenglon', () => {
   });
 
   it('⛔ lo que no se reconoce, o dice las dos cosas, no se adivina', () => {
-    expect(formaDePagoDelRenglon(['ABONO POR COBRANZA SUCURSAL: 123 REFERENCIA ALFANÚMERICA: C1001'])).toBeNull();
+    expect(formaDePagoDelRenglon(['ABONO POR DEVOLUCION SUCURSAL: 123 REFERENCIA ALFANÚMERICA: C1001'])).toBeNull();
     expect(formaDePagoDelRenglon(['DEPOSITO EN EFECTIVO SPEI RECIBIDO'])).toBeNull();
     expect(formaDePagoDelRenglon([null, undefined])).toBeNull();
   });
 
   it('⛔ cliente y factura claros pero sin forma de pago: va a mano, con su cuenta', () => {
-    const p = proponerCobro(renglon(['ABONO POR COBRANZA REFERENCIA ALFANÚMERICA: C1001'], 999.99), CLIENTES, facturasDe);
+    const p = proponerCobro(renglon(['ABONO POR DEVOLUCION REFERENCIA ALFANÚMERICA: C1001'], 999.99), CLIENTES, facturasDe);
     expect(p).toMatchObject({ estado: 'a_mano', motivo: 'forma_de_pago_desconocida', cuentas: [{ sucursal: '08', cliente: 'C1001' }] });
   });
 
