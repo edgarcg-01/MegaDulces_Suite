@@ -44,9 +44,13 @@ export function cajasDeRenglon(r: Pick<RenglonOc, 'cantidad' | 'unidades_por_caj
   return cant / upc;
 }
 
-/** Etiquetas del estatus de la OC en Kepler (kdm1.c43), las mismas que pinta la pantalla. */
+/**
+ * Etiquetas del estatus de la OC en Kepler (kdm1.c43). Las lee el PDF y la pantalla de OC abiertas: un solo mapa.
+ * `[PQ.112.10]` R es la OC con algo recibido y algo pendiente (anexo R §3f): «Parcial». Decía «Recibida», que
+ * afirma que llegó todo.
+ */
 export const ESTATUS_KEPLER: Record<string, string> = {
-  N: 'Pendiente', F: 'Finalizada', C: 'Cancelada', R: 'Recibida', A: 'Otro',
+  N: 'Pendiente', F: 'Finalizada', C: 'Cancelada', R: 'Parcial', A: 'Otro',
 };
 
 /** La referencia de Kepler viene como '0' cuando no hay: eso no se imprime. */

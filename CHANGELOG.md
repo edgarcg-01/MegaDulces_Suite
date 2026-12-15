@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Changed — Compras › «En camino» y OC abiertas: una compra llegó cuando tiene orden de entrada viva (PQ.112.10 R1.a · 2026-12-14 · en código, sin soltar)
+- Una OC que Kepler pasó a «Finalizada» o «Parcial» porque se capturó su vale sigue «en camino» mientras nadie capture la orden de entrada. Antes salía en cuanto existía el vale. El 14-dic eran 24 OC.
+- Una orden de entrada cancelada ya no da la compra por llegada. El 14-dic había 11 OC «cerradas» sólo por eso, y vuelven a OC abiertas.
+- La OC que ya tiene vale no muestra probabilidad de llegar y cuenta completa en «probable que llegue»; antes contaba 0 %.
+- El estatus R de Kepler se lee «Parcial», no «Recibida», en la pantalla y en el PDF.
+- La cantidad sugerida no cambia: «en camino» sólo se muestra.
+- Internal: la migración `20261214203429` agrega `en_camino` a `analytics.erp_purchase_orders` y corrige `cerrada`. Al aplicarse compara las dos reglas sobre la misma foto y se niega si queda una diferencia sin explicar. Leen `en_camino` el plan nocturno, el diálogo «En camino», el flujo del producto y `check-pf-ui-prod.js`. Prueba nueva: `test-newdb-pq112-10-llego.js`.
+
 ### Added — Compras › Revisión: varios ejecutivos por proveedor, cada uno con las sucursales que atiende (PQ.3.33 · DC69–DC70 · 2026-12-14 · en código, sin soltar)
 - Pedido de Francisco: hay proveedores con más de un ejecutivo de ventas, cada uno con sus plazas (uno para La Piedad y Zamora, otro para Morelia). La ficha del proveedor guardaba uno por papel: capturar al segundo reemplazaba al primero.
 - Ahora la ficha de Revisión admite **varios ejecutivos**; cada uno marca las sucursales que atiende, con atajo por plaza (la zona de compra de cada almacén). **Una sucursal, un ejecutivo**: si ya la atiende otro, se dice quién. La ficha dice en palabras a quién atiende cada uno («Atiende La Piedad y Zamora») y qué sucursales quedan sin ejecutivo. Cobranza, Mercadotecnia y gerente siguen uno por proveedor (el aviso de pago manda a una sola cobranza).

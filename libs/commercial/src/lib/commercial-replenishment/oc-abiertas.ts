@@ -33,7 +33,11 @@ export interface OcAbierta {
   dias: number;
   lineas: number;
   valor: number;
-  /** Probabilidad de llegar, 0–100. `null` = la curva todavía no existe (no se inventa). */
+  /**
+   * Probabilidad de llegar, 0–100. `null` = no hay probabilidad que dar: la curva todavía no existe (no se
+   * inventa), o `[PQ.112.10]` la OC tiene un vale vivo (`estado_cadena = 'vale_vivo'`: se recibió en papel y
+   * le falta la orden de entrada). En el valor esperado, `null` cuenta completo.
+   */
   prob: number | null;
   /** `[RA-PRO.62]` Estatus de seguimiento de Compras. `null` = Sin revisar. */
   seguimiento?: OcSeguimiento | null;
@@ -98,7 +102,7 @@ export interface ResumenOcAbiertas {
   /** `true` si quedaron órdenes fuera de la tabla: la pantalla lo DECLARA. */
   truncado: boolean;
   total_valor: number;
-  /** Valor pesado por la probabilidad de llegar. Sin curva (`prob` null) cuenta completo. */
+  /** Valor pesado por la probabilidad de llegar. Sin probabilidad (`prob` null: sin curva, o con vale vivo) cuenta completo. */
   valor_esperado: number;
   /** Órdenes con más de `DIAS_PARA_BARRER` días abiertas, y su valor. */
   viejas: number;
