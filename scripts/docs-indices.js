@@ -74,6 +74,9 @@ const DOCS = [
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_LE_ANEXO_REGISTRO_DE_IRREGULARIDADES_2026-12-06.md', niveles: 3, omitir: [] },
   // [CAH.0.3] cruzo los 40 KB al documentarse la medicion de cashbook (§1.5).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_RH_FRENTE_CAH_CAJA_DE_AHORRO.md', niveles: 3, omitir: [] },
+  // [ECA.11] El anexo de las notas del SAT ya medía 66 KB sin índice; se registra al agregar el C3 de R6.1 (§8.11).
+  // Nivel 3: casi todo el peso está en el §8, que lleva una subsección por rebanada.
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_ECA_ANEXO_NOTAS_SAT_SIN_KEPLER_2026-12-04.md', niveles: 3, omitir: [] },
   // [PQ.187] El anexo T de traspasos ya medía 48 KB sin índice; se registra al agregarle la recepción desde la
   // Suite (§10, 2026-12-13).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_PQ_ANEXO_TRASPASOS.md', niveles: 2, omitir: [] },
