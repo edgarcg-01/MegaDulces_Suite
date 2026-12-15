@@ -80,6 +80,17 @@ describe('[CAH.1.2b] la semana con alguien sin inscribir', () => {
     expect(liga?.getAttribute('href')).toBe('/rh/caja-de-ahorro/socios');
   });
 
+  it('⛔ el porqué y la liga van ANTES de la lista: con cien personas no se baja hasta el final para saber qué hacer', async () => {
+    const muchas = Array.from({ length: 100 }, (_, i) => ({ employeeCode: `E${i}`, nombre: `Persona ${i}`, centavos: '20000', paidOn: '2026-12-11' }));
+    const { el } = await montar(detalle({ sinInscribir: muchas }));
+    const liga = el.querySelector('.ca-sin-inscribir a') as HTMLElement;
+    const lista = el.querySelector('.ca-sin-inscribir ul') as HTMLElement;
+    expect(liga.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('.ca-sin-inscribir h3')?.textContent).toContain('100 personas');
+    // la explicación se dice UNA vez, no en cada renglón
+    expect((el.querySelector('.ca-sin-inscribir')?.textContent?.match(/día del pago/g) ?? []).length).toBe(1);
+  });
+
   it('⛔ el botón de registrar está apagado y dice por qué', async () => {
     const { el } = await montar(detalle());
     expect(boton(el)?.disabled).toBe(true);
