@@ -14,7 +14,7 @@ const lista = (o: Partial<Extract<PropuestaCobro, { estado: 'lista' }>> = {}): P
   forma_pago: '01', ...o,
 });
 const deposito = (o: Partial<DepositoAlta> = {}): DepositoAlta =>
-  ({ statement_line_id: 'S1', fecha: '2026-12-13', hora: '09:16', propuesta: lista(), banco: '4166', ...o });
+  ({ statement_line_id: 'S1', fecha: '2026-12-13', hora: '09:16', propuesta: lista(), banco: '4166', formas: { '01': 'Efectivo' }, ...o });
 
 function bitacoraEnMemoria(inicial: FilaAlta[] = []) {
   const filas = new Map(inicial.map((f) => [f.statement_line_id, { ...f }]));

@@ -8,6 +8,12 @@ import type { KNodo } from '@megadulces/platform-core';
 import { at, clienteDePrueba as cliente } from './cobro-docnew.cliente-de-prueba';
 import { armarDocNewCobro, numeroKepler, type EntradaDocNewCobro } from './cobro-docnew.armador';
 
+/** Un tramo del catálogo de regímenes de Kepler (`kepler_ods.kdfe33satrf`), con su texto tal cual. */
+const REGIMENES = {
+  '616': 'Sin obligaciones fiscales',
+  '612': 'Personas Físicas con Actividades Empresariales y Profesionales',
+};
+
 const base = (cambios: Partial<EntradaDocNewCobro> = {}): EntradaDocNewCobro => ({
   cliente: cliente(),
   sucursal: { codigo: '08', nombre: 'Sucursal Prueba' },
@@ -17,6 +23,7 @@ const base = (cambios: Partial<EntradaDocNewCobro> = {}): EntradaDocNewCobro => 
   pagos: [{ docto: 'UD0801-0000001', monto: 580 }],
   pago: { fecha: '2026-12-08', hora: '14:54', formaPago: { clave: '01', descripcion: 'Efectivo' } },
   sesion: { usuario: 'U1', rol: 'ROL', nombreUsuario: 'Usuario Prueba', fechaServidor: '2026-12-10' },
+  regimenes: REGIMENES,
   ...cambios,
 });
 
@@ -81,6 +88,25 @@ describe('armarDocNewCobro', () => {
     const r = armarDocNewCobro(entrada);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.motivo).toMatch(motivo);
+  });
+
+  it('[CAU.1.3] el régimen y su descripción salen del catálogo de Kepler, no de una lista en el código', () => {
+    const r = armarDocNewCobro(base({ cliente: cliente('612') }));
+    if (!r.ok) throw new Error(r.motivo);
+    expect([valor(r.formulario, 'k_regimen'), valor(r.formulario, 'k_regimendsc')]).toEqual([
+      '612', 'Personas Físicas con Actividades Empresariales y Profesionales',
+    ]);
+  });
+
+  it.each([
+    ['un régimen que no está en el catálogo', base({ cliente: cliente('626') }), /régimen fiscal 626 que no está en el catálogo/],
+    ['un cliente sin régimen', base({ cliente: cliente('') }), /régimen fiscal \(vacío\)/],
+    ['un catálogo vacío', base({ regimenes: {} }), /régimen fiscal 616 que no está en el catálogo/],
+    ['una descripción en blanco', base({ regimenes: { '616': '  ' } }), /régimen fiscal 616/],
+  ])('[CAU.1.3] niega %s', (_n, e, motivo) => {
+    const r = armarDocNewCobro(e);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.motivo).toMatch(motivo);
   });
 
   it('numeroKepler escribe como el script: sin ceros de más y con su cero a la izquierda', () => {

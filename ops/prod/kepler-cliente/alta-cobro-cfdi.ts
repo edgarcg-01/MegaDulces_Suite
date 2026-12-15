@@ -16,7 +16,10 @@
  *   node ops/prod/kepler-cliente/empaquetar.js alta-cobro-cfdi.ts /tmp/alta.cjs
  *   printf '%s\n' '<contraseña del usuario de Kepler>' | \
  *     KEPLER_PG_URL=… KEPLER_HOST=… KEPLER_USUARIO=… KEPLER_ROL=… KEPLER_NOMBRE_USUARIO=… \
- *     NOMBRE_SUCURSAL=… HOY=YYYY-MM-DD node alta.cjs entrada.json [--ensayar | --dar-de-alta]
+ *     NOMBRE_SUCURSAL=… HOY=YYYY-MM-DD REGIMENES=regimenes.json node alta.cjs entrada.json [--ensayar | --dar-de-alta]
+ *
+ * `regimenes.json` es el catálogo de regímenes fiscales de Kepler de la sucursal, clave → descripción, sacado del ODS
+ * (`SELECT json_object_agg(btrim(c1), btrim(c2)) FROM kepler_ods.kdfe33satrf WHERE sucursal = '06'`).
  *
  * `entrada.json` es una `PeticionAltaCobroCfdi`. La contraseña entra por stdin y no se imprime; la URL de
  * Postgres sale del secreto `kepler-push` y tampoco se imprime.
@@ -62,6 +65,7 @@ function env(nombre: string): string {
       nombreSucursal: env('NOMBRE_SUCURSAL'),
       sesion: { host: env('KEPLER_HOST'), usuario: env('KEPLER_USUARIO'), contrasena, rol: env('KEPLER_ROL'), nombreUsuario: env('KEPLER_NOMBRE_USUARIO') },
       hoy: env('HOY'),
+      regimenes: JSON.parse(readFileSync(env('REGIMENES'), 'utf8')) as Record<string, string>,
     };
     const prep = await prepararAltaCobroCfdi(ctx, p);
     await pg.query('ROLLBACK');

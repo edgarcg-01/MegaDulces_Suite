@@ -48,6 +48,7 @@ function contexto(filas: { vivos?: unknown[]; banco?: unknown[] } = {}, enviar?:
     nombreSucursal: 'Sucursal de prueba',
     sesion: { host: '127.0.0.1', usuario: 'u', contrasena: 'x', rol: 'R', nombreUsuario: 'Prueba' },
     hoy: '2026-12-11',
+    regimenes: { '616': 'Sin obligaciones fiscales' },
     enviar,
   };
   return { ctx, llamadas };
@@ -175,6 +176,7 @@ const entrada = {
   pagos: [{ docto: 'UD0801-0000001', monto: 580 }],
   pago: { fecha: '2026-12-10', hora: '14:55', formaPago: { clave: '01', descripcion: 'Efectivo' } },
   sesion: { usuario: 'U1', rol: 'ROL', nombreUsuario: 'Usuario Prueba', fechaServidor: '2026-12-11' },
+  regimenes: { '616': 'Sin obligaciones fiscales' },
 };
 function preparada(): AltaPreparada {
   const r = armarDocNewCobro({ cliente: clienteDePrueba(), ...entrada });

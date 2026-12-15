@@ -5,8 +5,9 @@ import type { Knex } from 'knex';
 
 import { armarCobrosClientes, conRegistro, propuestaDelDeposito } from './cobros-clientes.armado';
 import { leerHechosCobrosClientes } from './cobros-clientes.query';
-import { bitacoraAltasKnex, claveDeBancoEnSucursal, leerRenglonParaAlta, nombreDeSucursalKepler, registrosDelRango } from './registrar-cobro.bitacora';
-import { FORMA_DE_PAGO_MEDIDA } from './peticion-alta';
+import {
+  bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerRenglonParaAlta, nombreDeSucursalKepler, registrosDelRango,
+} from './registrar-cobro.bitacora';
 import { CobroClienteKeplerAdapter } from './registrar-cobro.kepler';
 import { registrarCobroCliente } from './registrar-cobro.motor';
 
@@ -46,12 +47,13 @@ export class CobrosClientesService {
     const dias = (Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000;
     if (dias > DIAS_MAXIMOS) throw new BadRequestException(`el rango es de ${DIAS_MAXIMOS} días como máximo`);
     const tenantId = this.tenantCtx.requireTenantId();
-    const { hechos, registros } = await this.tk.run(tenantId, async (trx) => ({
+    const { hechos, registros, formas } = await this.tk.run(tenantId, async (trx) => ({
       hechos: await leerHechosCobrosClientes(trx, tenantId, desde, hasta),
       registros: await registrosDelRango(trx, desde, hasta),
+      formas: await formasEnElCatalogo(trx),
     }));
     const b = armarCobrosClientes(hechos, desde, hasta);
-    return conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(Object.keys(FORMA_DE_PAGO_MEDIDA)));
+    return conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas));
   }
 
   /** `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`). */
@@ -73,20 +75,21 @@ export class CobrosClientesService {
         renglon, propuesta,
         banco: lista ? await claveDeBancoEnSucursal(trx, renglon.id, propuesta.sucursal) : null,
         nombreSucursal: lista ? await nombreDeSucursalKepler(trx, propuesta.sucursal) : null,
+        catalogo: lista ? await catalogoSatKepler(trx, propuesta.sucursal) : { regimenes: {}, formas: {} },
       };
     });
     if (!leido) throw new NotFoundException('Ese depósito no está en la descarga del banco');
 
     const ahora = ahoraMx();
     const r = await registrarCobroCliente(
-      { statement_line_id: leido.renglon.id, fecha: leido.renglon.fecha, hora: leido.renglon.hora, propuesta: leido.propuesta, banco: leido.banco },
+      { statement_line_id: leido.renglon.id, fecha: leido.renglon.fecha, hora: leido.renglon.hora, propuesta: leido.propuesta, banco: leido.banco, formas: leido.catalogo.formas },
       {
         bitacora: bitacoraAltasKnex(run, tenantId, usuarioId),
         kepler: {
           encendida: (s) => this.kepler.encendida(s),
           vivos: (p) => this.kepler.vivos(p),
           alta: (p, o) => (leido.nombreSucursal
-            ? this.kepler.alta(p, o, leido.nombreSucursal, ahora.hoy)
+            ? this.kepler.alta(p, o, leido.nombreSucursal, ahora.hoy, leido.catalogo.regimenes)
             : Promise.resolve({ preparada: false as const, motivo: `Sin el nombre de la sucursal ${p.sucursal} en Kepler` })),
         },
         ahora,
