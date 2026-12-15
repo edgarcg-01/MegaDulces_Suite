@@ -1296,17 +1296,17 @@ export class Folio1313 {
       },
       {
         numero: 2,
-        nombre: 'Reconteo de diferencias terminado o cortado',
+        nombre: 'Recuento de diferencias terminado o cerrado',
         medida: abiertos.length === 0,
         cumple: abiertos.length === 0 && vivas.length === 0 && enEspera.length === 0,
-        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${vivas.length} ubicaciones por recontar, ${enEspera.length} productos en espera, ${this.prevencion.size} a Prevención`,
+        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${vivas.length} ubicaciones por recontar, ${enEspera.length} productos en espera, ${this.prevencion.size} productos a Prevención`,
       },
       {
         numero: 3,
         nombre: `Exactitud del inventario ≥ ${(this.p.meta_exactitud * 100).toFixed(0)} %`,
         medida: ex.medida,
         cumple: ex.medida && ex.inferior !== null && ex.inferior >= this.p.meta_exactitud,
-        detalle: ex.medida ? `${(ex.inferior! * 100).toFixed(1)} % de los productos con dos testigos que coinciden` : 'no medida: falta contar',
+        detalle: ex.medida ? `${(ex.inferior! * 100).toFixed(1)} % de los productos con conteo y Kepler iguales, o confirmados por el recuento` : 'no medida: falta contar',
       },
     ];
     return { cumple: condiciones.every((c) => c.medida && c.cumple), condiciones, exactitud: ex, excepciones_regla5: this.excepcionesRegla5() };

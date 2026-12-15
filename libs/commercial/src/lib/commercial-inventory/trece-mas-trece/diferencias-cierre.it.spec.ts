@@ -14,6 +14,8 @@
  *     P6 (nadie lo encontró) a buscar, P1 a recontar sin quien lo anotó; lo que cuadró no entra.
  *  6. `[ICR.RD3b]` El estado del supervisor: quién cortó, Prevención por motivo y la calidad, sin cantidades.
  *  7. `[ICR.RD3b]` Un folio se abre con el reconteo de diferencias sólo si se pide (`recount_flow`), y sólo en un 13+13.
+ *  8. `[ICR.RD3c]` El cuerpo EXACTO de «Abrir folio» con la casilla y el preconteo: abre, se corta el preconteo y el
+ *     folio sigue siendo de diferencias.
  *
  * Los valores esperados salen del piso (Kepler y lo anotado), no del cierre.
  * ⛔ Sólo corre con `TP_IT_DB` apuntando a una base LOCAL que no sea prod.
@@ -236,7 +238,7 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
     expect(r.por_clase).toEqual({ P: 2, B: 4 });
     const filas = await trx('commercial.inventory_count_items').where({ count_id: folio }).select('product_id', 'close_class', 'adjustment_action', 'adjustment_qty', 'final_qty', 'notes');
     const de = (p: Prod) => filas.find((x: any) => x.product_id === P[p]);
-    for (const [p, dice] of [['P1', 'no se recontó antes de la hora de corte'], ['P6', 'Kepler lo tiene y nadie lo encontró']] as [Prod, string][]) {
+    for (const [p, dice] of [['P1', 'no se recontó antes de cerrar el recuento'], ['P6', 'Kepler lo tiene y nadie lo encontró']] as [Prod, string][]) {
       expect(de(p)).toMatchObject({ close_class: 'P', adjustment_action: ACCION_SALVEDAD_13, final_qty: null });
       expect(Number(de(p).adjustment_qty)).toBe(0);
       expect(de(p).notes).toContain(`[13+13 · P] Salvedad, queda como Kepler: Pasa a Prevención: ${dice}`);
@@ -305,6 +307,28 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
     const delCapitan: any = await rec('cap').estado(r.id);
     expect(delCapitan.diferencias).toMatchObject({ corte: null, puede_cortar: false, no_corta: 'Todavía hay anaqueles sin cerrar: primero se termina de contar.' });
     const deOtro: any = await rec('c1').estado(r.id);
-    expect(deOtro.diferencias.no_corta).toBe('La hora de corte la da un supervisor de este inventario o el capitán.');
+    expect(deOtro.diferencias.no_corta).toBe('El recuento lo cierra un supervisor de este inventario o el capitán.');
+  });
+
+  it('8 · [ICR.RD3c] el cuerpo de «Abrir folio» con la casilla, en preconteo: se corta y sigue siendo de diferencias', async () => {
+    // El folio que abrió la prueba 7 sigue abierto en este almacén: se cancela (la transacción se revierte al final).
+    await trx('commercial.inventory_counts').where({ warehouse_id: wh }).whereNotIn('status', ['cancelled', 'reconciled', 'closed']).update({ status: 'cancelled' });
+    // ⛔ Regla 13: el MISMO literal que fija la pantalla en comercial-inventory-sessions.diferencias.spec.ts.
+    const cuerpo = {
+      warehouse_id: wh, type: 'full', freeze_movements: true, blind_double_count: false, recount_threshold_pct: 5,
+      captain_user_id: U.cap, method: 'trece_mas_trece', precount: true, recount_flow: 'differences',
+    };
+    const r: any = await svc('cap').openCount(cuerpo as never);
+    expect(r).toMatchObject({ status: 'open', precount: true });
+    const leer = async () => {
+      const f = await trx('commercial.inventory_counts').where({ id: r.id }).first('status', 'method_params');
+      const mp = typeof f.method_params === 'string' ? JSON.parse(f.method_params) : f.method_params;
+      return [f.status, mp.version, mp.parametros.flujo_diferencias];
+    };
+    expect(await leer()).toEqual(['open', 3, 1]);
+    await svc('cap').cortarPreconteo(r.id, {});
+    expect(await leer()).toEqual(['counting', 3, 1]);
+    const e: any = await rec('cap').estado(r.id);
+    expect(e.diferencias).toMatchObject({ corte: null, puede_cortar: false, prevencion: { total: 0 }, calidad: [] });
   });
 });

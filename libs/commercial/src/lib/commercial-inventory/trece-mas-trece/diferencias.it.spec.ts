@@ -232,6 +232,6 @@ suite('[ICR.RD1b] el conteo y reconteo de diferencias (Postgres real, transacciÃ
     expect(rr.r.folio.calidadPorContador()).toEqual([{ persona: quienContoP1, revisados: 1, aciertos: 0 }]);
     const e: any = await rec('s1').estado(folio);
     expect(e.acta.condiciones.map((c: any) => c.numero)).toEqual([1, 2, 3]);
-    expect(e.acta.condiciones[1]).toMatchObject({ nombre: 'Reconteo de diferencias terminado o cortado', cumple: true });
+    expect(e.acta.condiciones[1]).toMatchObject({ nombre: 'Recuento de diferencias terminado o cerrado', cumple: true });
   });
 });

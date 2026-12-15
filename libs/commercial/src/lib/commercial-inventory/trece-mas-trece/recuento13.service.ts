@@ -440,10 +440,11 @@ const MENSAJES: Record<string, string> = {
   // `[ICR.13+13.E14]` La excepción a la regla 5.
   MOTIVO_REQUERIDO: 'Falta el motivo de la excepción.',
   // `[ICR.RD2]` La hora de corte del reconteo de diferencias (D33).
-  NO_ES_FLUJO_DE_DIFERENCIAS: 'Este inventario no tiene hora de corte: se recuenta hasta terminar.',
-  NO_PUEDE_CORTAR: 'La hora de corte la da un supervisor de este inventario o el capitán.',
+  // `[ICR.RD3c]` En pantalla, «hora de corte» es cuando se toma lo que dice Kepler: el cierre del recuento se dice «cerrar».
+  NO_ES_FLUJO_DE_DIFERENCIAS: 'Este inventario no cierra el recuento: se recuenta hasta terminar.',
+  NO_PUEDE_CORTAR: 'El recuento lo cierra un supervisor de este inventario o el capitán.',
   ANAQUELES_ABIERTOS: 'Todavía hay anaqueles sin cerrar: primero se termina de contar.',
-  YA_SE_CORTO: 'El reconteo ya se cortó.',
+  YA_SE_CORTO: 'El recuento ya se cerró.',
 };
 
 /**

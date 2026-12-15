@@ -33,7 +33,8 @@ export function veredictoDelActa(acta: Pick<Estado13['acta'], 'cumple' | 'condic
   }
   const primera = condiciones.find((c) => !c.medida || !c.cumple);
   if (acta.cumple && !primera) {
-    return { tono: 'cumple', titulo: 'El acta cumple sus 5 condiciones.', detalle: null, numero: null };
+    // `[ICR.RD3c]` Las que publica el servidor: 5 en el 13+13 de siempre, 3 en el de diferencias.
+    return { tono: 'cumple', titulo: `El acta cumple sus ${condiciones.length} condiciones.`, detalle: null, numero: null };
   }
   if (!primera) {
     // El servidor dijo que no cumple y ninguna condición lo explica: se declara, no se adivina.
@@ -51,7 +52,7 @@ export function textoDeCondicion(c: Pick<CondicionActa13, 'medida' | 'cumple'>):
 }
 
 /** El orden en que el supervisor lee las tareas: las de producto primero (ahí se juega la exactitud), el barrido al final. */
-const ORDEN_DE_TIPOS = ['tercer_conteo', 'dirigido', 'busqueda', 'muestra', 'escalamiento', 'recuento_completo', 'anaquel', 'barrido'] as const;
+const ORDEN_DE_TIPOS = ['diferencia', 'tercer_conteo', 'dirigido', 'busqueda', 'muestra', 'escalamiento', 'recuento_completo', 'anaquel', 'barrido'] as const;
 
 const NOMBRE_DE_TIPO: Record<string, string> = {
   tercer_conteo: 'Terceros conteos',
@@ -62,6 +63,8 @@ const NOMBRE_DE_TIPO: Record<string, string> = {
   recuento_completo: 'Recuentos completos',
   anaquel: 'Recuentos de anaquel',
   barrido: 'Barridos',
+  // `[ICR.RD3c]` El reconteo ciego de una ubicación con diferencia (flujo de diferencias, D30).
+  diferencia: 'Recuentos de diferencias',
 };
 
 /** El nombre de un tipo de tarea para el supervisor. Un tipo que el servidor agregue después se dice tal cual, no se esconde. */

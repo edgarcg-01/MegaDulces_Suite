@@ -144,6 +144,14 @@ export const LINEA_DEL_13_13 =
   'Un 13+13 congela los movimientos del almacén desde el corte y se cuenta una sola vez; lo que haga falta lo recuentan a ciegas los recontadores de fuera, y el tercer conteo lo hace el supervisor del folio.';
 
 /**
+ * `[ICR.RD3c]` (D30, D31) La línea fija de un 13+13 con reconteo de diferencias: no hay tercer conteo ni muestra; lo que
+ * siga sin cuadrar después del reconteo pasa a Prevención con lo que dice Kepler.
+ */
+export function lineaConDiferencias(prueba: boolean): string {
+  return `Un 13+13 ${prueba ? 'de prueba no congela la tienda' : 'congela los movimientos del almacén desde el corte'} y se cuenta una sola vez; cada diferencia con Kepler la recuenta a ciegas otra persona, y lo que siga sin cuadrar pasa a Prevención.`;
+}
+
+/**
  * `[ICR.13+13.SIM]` La línea fija de un folio de PRUEBA. El simulacro del 7-dic: la línea decía «congela los movimientos»
  * junto a la casilla que dice «No congela la tienda» (el servidor no congela un folio de prueba: `freeze = es_prueba ?
  * false : …`). Las dos no pueden ser verdad a la vez.
@@ -189,6 +197,8 @@ export function cuerpoDelTotal(o: {
   anaqueles: string[];
   /** `[ICR.PB.4]` Abrir EN PRECONTEO: hoy sólo cuenta la bodega reservada; Kepler se toma al cortar. Sólo 13+13 real. */
   preconteo?: boolean;
+  /** `[ICR.RD3c]` (D30) Conteo y un reconteo ciego de diferencias; lo que no cuadre pasa a Prevención. Sólo 13+13. */
+  diferencias?: boolean;
 }) {
   const trece = o.metodo === METODO_13_13;
   return {
@@ -203,6 +213,8 @@ export function cuerpoDelTotal(o: {
     ...(o.prueba ? { aisle_ids: o.anaqueles } : {}),
     // `[ICR.PB.4]` El preconteo es del 13+13 de la tienda entera: con un folio de prueba no se manda.
     ...(trece && o.preconteo && !o.prueba ? { precount: true } : {}),
+    // `[ICR.RD3c]` Sin la casilla no se manda nada: el 13+13 de siempre.
+    ...(trece && o.diferencias ? { recount_flow: 'differences' as const } : {}),
   };
 }
 
@@ -550,7 +562,20 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             <p-select inputId="in-metodo" [options]="metodosDelTotal" [ngModel]="formMetodo()" (ngModelChange)="formMetodo.set($event)"
                       optionLabel="label" optionValue="value" placeholder="Elige el método" class="in-w-full" appendTo="body"></p-select>
             @if (formMetodo()) {
-              <p class="in-fijo">{{ lineaDelFolio(formMetodo(), formPrueba()) }}</p>
+              @if (conDiferencias()) {
+                <p class="in-fijo">{{ lineaConDiferencias(formPrueba()) }}</p>
+              } @else {
+                <p class="in-fijo">{{ lineaDelFolio(formMetodo(), formPrueba()) }}</p>
+              }
+            }
+            <!-- [ICR.RD3c] (D30) Conteo y un reconteo ciego de diferencias. Apagado por omisión: el 13+13 de siempre. -->
+            @if (formMetodo() === metodo13) {
+              <div class="in-toggle-row">
+                <p-toggleswitch inputId="in-diferencias" [ngModel]="formDiferencias()" (ngModelChange)="formDiferencias.set($event)"></p-toggleswitch>
+                <div>
+                  <label for="in-diferencias" class="in-toggle-label">Recuento de diferencias</label>
+                </div>
+              </div>
             }
             <!-- [ICR.PB.4] La bodega se cuenta un día antes: el folio se abre hoy y se corta el día del inventario. -->
             @if (formMetodo() === metodo13 && !formPrueba()) {
@@ -813,6 +838,10 @@ export class ComercialInventorySessionsComponent {
   formPrueba = signal(false);
   /** `[ICR.PB.4]` Abrir el 13+13 en preconteo (la bodega un día antes). */
   formPreconteo = signal(false);
+  /** `[ICR.RD3c]` (D30) Abrir con conteo y un reconteo de diferencias. */
+  formDiferencias = signal(false);
+  readonly conDiferencias = computed(() => this.formDiferencias() && this.formMetodo() === METODO_13_13);
+  readonly lineaConDiferencias = lineaConDiferencias;
   /** El preconteo vale sólo para un 13+13 que no es de prueba. */
   readonly conPreconteo = computed(() => this.formPreconteo() && this.formMetodo() === METODO_13_13 && !this.formPrueba());
   formAnaqueles = signal<string[]>([]);
@@ -1208,6 +1237,7 @@ export class ComercialInventorySessionsComponent {
     this.formThresholdAck.set(false);
     this.formPrueba.set(false);
     this.formPreconteo.set(false);
+    this.formDiferencias.set(false);
     this.formAnaqueles.set([]);
     this.formMetodo.set(null);
     this.confirmarDescarte.set(false);
@@ -1349,7 +1379,7 @@ export class ComercialInventorySessionsComponent {
           recount_threshold_pct: umbral,
           ...ack,
         })
-      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: metodo as NonNullable<typeof metodo>, capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles(), preconteo: this.conPreconteo() }));
+      : this.svc.openInventoryCount(cuerpoDelTotal({ warehouse_id, metodo: metodo as NonNullable<typeof metodo>, capitan: capitan ?? null, prueba: this.formPrueba(), anaqueles: this.formAnaqueles(), preconteo: this.conPreconteo(), diferencias: this.conDiferencias() }));
     peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
