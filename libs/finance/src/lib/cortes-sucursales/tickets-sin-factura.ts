@@ -135,6 +135,39 @@ SELECT 'c', f.sucursal || '|' || (f.c38)::integer || '|' || btrim(f.c39), NULL
    AND (f.sucursal || '|' || (f.c38)::integer || '|' || btrim(f.c39)) = ANY(?::text[])
 `;
 
+/**
+ * `[CSU.47]` Consulta 3 (`parametrosEstadoEnKepler`): lo que dice Kepler de las `UD1201` que escribió la Suite (anexo TF
+ * §8j). Una búsqueda por renglón con la llave primaria COMPLETA de `kdm1` (sucursal, `c1`, `U`, `D`, 12, serie 1 y
+ * folio): la Suite aparta siempre la serie 1, y el folio no lleva `btrim` porque no trae espacios (0 de 14,611) y con
+ * `btrim` el índice no sirve. El `LIMIT 1` del `LATERAL` impide que el planeador la aplane en una unión por sucursal:
+ * medido el 2026-12-13 con las 3,673 escritas, así tarda 59 ms; aplanada, 2.9 s. La liga al ticket (`c36`–`c39`) se
+ * verifica en la misma búsqueda y no en el `WHERE`: ahí le hacía creer al planeador que `kdm1` devolvía una fila.
+ * `n` es la posición en los parámetros (desde 1); sin `hallada`, la réplica todavía no trae esa factura.
+ */
+export const SQL_ESTADO_EN_KEPLER = `
+SELECT x.n::integer AS n, k.hallada, k.estado, k.liga
+  FROM unnest(?::text[], ?::integer[], ?::text[], ?::text[]) WITH ORDINALITY AS x(sucursal, caja, ticket_folio, folio, n)
+  LEFT JOIN LATERAL (
+    SELECT true AS hallada, btrim(coalesce(f.c43, '')) AS estado,
+           coalesce(btrim(f.c36) = 'D' AND f.c37 = 10 AND f.c38 = x.caja AND f.c39 = x.ticket_folio, false) AS liga
+      FROM kepler_ods.kdm1 f
+     WHERE f.sucursal = x.sucursal AND f.c1 = x.sucursal AND f.c2 = 'U' AND f.c3 = 'D' AND f.c4 = 12 AND f.c5 = 1
+       AND f.c6 = x.folio
+     LIMIT 1
+  ) k ON true
+`;
+
+/** `[CSU.47]` Los parámetros de `SQL_ESTADO_EN_KEPLER`, en el orden de `escritas` (`n` = posición + 1). */
+export function parametrosEstadoEnKepler(
+  escritas: readonly { sucursal: string; caja: number | string; ticket_folio: string; kepler_folio: string | null }[],
+): [string[], number[], string[], string[]] {
+  return [escritas.map((f) => f.sucursal), escritas.map((f) => Number(f.caja)), escritas.map((f) => f.ticket_folio),
+    escritas.map((f) => f.kepler_folio ?? '')];
+}
+
+/** `[CSU.47]` Un renglón crudo de la consulta 3. */
+export interface EstadoEnKeplerCrudo { n: number | string; hallada: boolean | null; estado: string | null; liga: boolean | null }
+
 /** Un renglón del ticket como lo trae la consulta 1 (pg devuelve `numeric` dentro del json como número). */
 export interface RenglonTicketCrudo {
   r: number; q: number | string; p: number | string; i: number | string;

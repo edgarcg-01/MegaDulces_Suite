@@ -1,14 +1,14 @@
 import type {
-  AsientoPolizaDto, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, EstadoConversionTicket, TicketElegidoDto,
-  VeredictoTicketDto,
+  AsientoPolizaDto, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, EnKeplerUd1201, EstadoConversionTicket,
+  TicketElegidoDto, VeredictoTicketDto,
 } from '@megadulces/contracts';
 import { CAPTURISTA_SUITE } from '@megadulces/platform-core';
 
 import { planFacturaNoFiscal, type CatalogoUD12, type TicketParaConvertir } from './factura-no-fiscal.armador';
 import type { EntregaFacturaNoFiscal, FacturaEncontrada, ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import {
-  DIAS_DE_GRACIA, documentoDelTicket, llaveTicket, type ClaseTicket, type DiaSinFactura, type RenglonTicketCrudo, type TicketSinFactura,
-  type TicketSinFacturaCrudo,
+  DIAS_DE_GRACIA, documentoDelTicket, llaveTicket, type ClaseTicket, type DiaSinFactura, type EstadoEnKeplerCrudo, type RenglonTicketCrudo,
+  type TicketSinFactura, type TicketSinFacturaCrudo,
 } from './tickets-sin-factura';
 
 /**
@@ -85,6 +85,45 @@ export interface FilaConversion {
   confirmed_by_name: string | null;
   /** ISO. */
   confirmed_at: string | null;
+  /**
+   * `[CSU.47]` El estado de su `UD1201` en el ODS (`kdm1.c43`, sin espacios), y si apunta a este ticket. `undefined` = no
+   * se preguntó (la pasada no pregunta); `null` = se preguntó y la réplica todavía no la trae.
+   */
+  kepler_estado?: string | null;
+  kepler_liga?: boolean | null;
+}
+
+/**
+ * `[CSU.47]` Lo que dice Kepler de la `UD1201` de un renglón `escrito` (anexo TF §8j). `null` = no aplica (no está
+ * escrito o no tiene folio) o no se preguntó. Primero la liga: si el folio es de otro ticket, el estado de esa factura no
+ * dice nada de la nuestra.
+ */
+export function enKeplerDe(f: Pick<FilaConversion, 'status' | 'kepler_folio' | 'kepler_estado' | 'kepler_liga'>): EnKeplerUd1201 | null {
+  if (f.status !== 'escrito' || !f.kepler_folio || f.kepler_estado === undefined) return null;
+  if (f.kepler_estado === null) return 'sin_ver';
+  if (f.kepler_liga === false) return 'liga_rota';
+  return f.kepler_estado === 'C' ? 'de_baja' : 'viva';
+}
+
+/** `[CSU.47]` Las que se le preguntan a Kepler: las `escrito` con folio (lo demás no tiene factura que buscar). */
+export function escritasConFolio<T extends Pick<FilaConversion, 'status' | 'kepler_folio'>>(filas: readonly T[]): T[] {
+  return filas.filter((f) => f.status === 'escrito' && !!f.kepler_folio);
+}
+
+/**
+ * `[CSU.47]` Le pone a cada renglón lo que contestó Kepler (`SQL_ESTADO_EN_KEPLER`, `n` = posición en `preguntadas` + 1).
+ * Una preguntada sin respuesta, o sin `hallada`, queda `null`: la réplica todavía no la trae. Las no preguntadas no cambian.
+ */
+export function conEstadoEnKepler(
+  filas: readonly FilaConversion[], preguntadas: readonly FilaConversion[], crudas: readonly EstadoEnKeplerCrudo[],
+): FilaConversion[] {
+  const porN = new Map(crudas.map((r) => [Number(r.n), r]));
+  const resp = new Map(preguntadas.map((f, i) => {
+    const r = porN.get(i + 1);
+    const hallada = !!r?.hallada;
+    return [f, { kepler_estado: hallada ? (r?.estado ?? '') : null, kepler_liga: hallada ? r?.liga === true : null }] as const;
+  }));
+  return filas.map((f) => { const k = resp.get(f); return k ? { ...f, ...k } : f; });
 }
 
 export function sinConfirmacionDeCorte(f: FilaConversion): boolean {
@@ -374,6 +413,10 @@ const MOTIVO_DE_CLASE: Record<Exclude<ClaseTicket, 'convertible'>, (t: TicketSin
 
 /** Lo que ya hizo la Suite con un ticket que está en la bitácora y no se vuelve a encolar. */
 function motivoDeLaBitacora(f: FilaConversion): string {
+  // [CSU.47] D6: la que Kepler dio de baja no se vuelve a convertir sola; se ve y se decide con el caso en la mano.
+  const k = enKeplerDe(f);
+  if (k === 'de_baja') return `Su UD1201-${f.kepler_folio} se dio de baja en Kepler: no se vuelve a convertir sola, se revisa con Contabilidad`;
+  if (k === 'liga_rota') return `En Kepler, el folio UD1201-${f.kepler_folio} es de otro ticket: se revisa en Kepler`;
   if (f.status === 'escrito') return `Ya se convirtió${f.kepler_folio ? `: UD1201-${f.kepler_folio}` : ''}`;
   return 'Ya está en cola para convertirse';
 }
@@ -465,9 +508,11 @@ export function avisoDeConfirmar(
 }
 
 export function conversionDto(f: FilaConversion): ConversionTicketDto {
+  const enKepler = enKeplerDe(f);
   return {
     ...(sinConfirmacionDeCorte(f) ? { requiere_confirmar_corte: true } : {}),
-    estado: f.status, folio: f.kepler_folio, poliza: f.kepler_poliza, tabla_poliza: f.kepler_poliza_table, nota: f.note,
+    estado: f.status,
+    ...(enKepler ? { en_kepler: enKepler } : {}), folio: f.kepler_folio, poliza: f.kepler_poliza, tabla_poliza: f.kepler_poliza_table, nota: f.note,
     intentos: f.attempts, escrito_en: f.written_at, confirmado_por: f.confirmed_by_name, confirmado_en: f.confirmed_at,
   };
 }
@@ -482,6 +527,9 @@ export function diasConConversion(dias: readonly DiaSinFactura[], filas: readonl
   for (const f of filas) {
     const d = m.get(f.ticket_date) ?? { fecha: f.ticket_date, por_clase: {}, conversion: {} };
     d.conversion[f.status] = (d.conversion[f.status] ?? 0) + 1;
+    // [CSU.47] Las escritas, además, por lo que dice Kepler: sólo si se le preguntó.
+    const k = enKeplerDe(f);
+    if (k) d.en_kepler = { ...d.en_kepler, [k]: (d.en_kepler?.[k] ?? 0) + 1 };
     m.set(f.ticket_date, d);
   }
   return [...m.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
