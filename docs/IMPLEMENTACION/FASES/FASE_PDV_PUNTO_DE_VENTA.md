@@ -235,7 +235,7 @@ cinco preguntas del [método §A.5](../../METODO_DE_TRABAJO.md#a5-el-tamaño-se-
 | # | Pregunta | Recomendación |
 |---|---|---|
 | DV1 | ¿Se abre V1 (tablero de excepciones por cajera) antes de que la caja venda de verdad? | ✅ **Sí**, firmada por Edgar el 2026-12-15 |
-| DV2 | ¿Se mide primero el dinero de V4 (promociones sin cobrar al proveedor)? | ✅ **Sí**, firmada por Edgar el 2026-12-15; la medición está pendiente |
+| DV2 | ¿Se mide primero el dinero de V4 (promociones sin cobrar al proveedor)? | ✅ **Sí**, firmada por Edgar el 2026-12-15; medida el mismo día: abajo |
 | DV3 | ¿Qué meta de clientes identificados se pone para el piloto? | La pone Dirección (D7); sin meta, V3 no se puede medir |
 
 **Cómo se mide cada línea al cerrarla** (antes y después, en el mismo universo): V1, faltante por cajera y turno con su
@@ -269,6 +269,23 @@ se muestra marcada y aparte, sin umbral).
   jornada da una cifra incompleta (el libro no registra cuándo hubo sensor). La página de arriba trae deuda propia que la
   auditoría también nombró (una falla de carga se pinta como «no hubo cortes», 600 cortes sin aviso de tope).
 - **Falta:** que Edgar la mire en prod con su cuenta; R2, quién autorizó (llega con el QR del supervisor, DH).
+
+**DV2, cómo salió la medición** (2026-12-15, prod en sólo lectura). Lo que se deja de cobrar a los proveedores por
+promociones **no se puede medir hoy**, y no por falta de consulta: el dato que decide qué promoción paga un proveedor
+no está en ninguna base.
+
+- **El pacto no existe como dato.** `commercial.promo_agreements` (el formato MKTN001 del módulo MKT.1) tiene cero
+  filas: los pactos viven en papel o en MDTask. Las promociones de Kepler (`kepler_ods.kdpv_descuxq`) dicen producto,
+  umbral, porcentaje y vigencia, pero no quién las paga, y el renglón de venta no dice qué promoción se le aplicó.
+- **Lo que sí se midió:** el descuento de mostrador (sólo desde el 2026-08-14, cuando Kepler empezó a guardar el precio
+  de lista en el renglón), la parte que se puede atribuir a una promoción vigente por sucursal, producto y unidad (casi
+  toda de una sucursal), y lo que ya se cobra con notas de proveedor por promoción o apoyo. Las cifras quedan fuera de
+  este documento, que es público.
+- **NO MEDIDO:** la venta de telemarketing y crédito (el cruce de documentos no terminó en tiempo razonable), el valor
+  de la mercancía «gratis» (sale a un centavo y no deja importe), y la resta entre lo pactado y lo cobrado.
+- **Decisión que se desprende:** V4 no sube en el orden. El paso barato es que trade marketing capture los MKTN001 en
+  MKT.1 (o se traigan de MDTask) y, con un mes de pactos capturados, se vuelve a medir. Con eso la caja de la Suite
+  podría ligar cada renglón a su promoción y a quién la paga; sin eso, ningún reporte puede decir cuánto se reclama de menos.
 
 ### 0.1f La caja no depende de Kepler (DI, Edgar, 2026-12-15)
 
@@ -1014,4 +1031,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-14 | `[PDV.CLI]` Clientes registrados en la caja (plan §0.1d, las tres recomendaciones firmadas por Edgar): `F5` busca entre los ligados de Alta de clientes, de todas las sucursales, y el ticket guarda clave, nombre y RFC; frena si en el Kepler de esa sucursal la clave es de otra persona. `GET commercial/pos/customers` con la llave de la caja, 69 ms en prod. 11 pruebas y 2 contra Postgres real (corren en el CI); mutación del freno: rojo. |
 | 2026-12-14 | `[PDV.CLI]` CLI.2, el cliente en el ticket impreso: la caja no imprimía tickets de venta; ya cobrado, `F9` imprime el ticket de práctica en el rollo de las reimpresiones de Kepler, con el cliente, su RFC, cómo pagó y el cambio, y la pantalla del cliente dice a nombre de quién va. 5 pruebas con valores a mano; las del ticket de Kepler siguen igual; mutación (el renglón quitado en el papel): rojo. Falta lo legal del ticket (§12 R1). |
 | 2026-12-15 | `[PDV.VAL]` El plan de valor de una caja propia (§0.1e, pedido de Edgar): nueve líneas ordenadas por dinero contra esfuerzo, cada una con el hecho medido que la justifica, lo ya hecho y lo que falta; orden recomendado efectivo → cliente y factura → promociones; DV1–DV3 esperan a Edgar. Sin código | Claude (pedido de Edgar) |
+| 2026-12-15 | `[PDV.VAL]` **DV2 medida** (§0.1e): lo que se deja de cobrar a proveedores por promociones no se puede medir porque los pactos (MKTN001) no están en ninguna base; V4 no sube hasta que trade marketing capture los pactos en MKT.1 | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
