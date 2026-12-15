@@ -493,9 +493,17 @@ export class VerificadorService {
     );
   }
 
-  /** Baja el catálogo completo de esa sucursal y lo persiste. Es la acción del botón. */
+  /**
+   * Baja el catálogo completo de esa sucursal y lo persiste. Es la acción del botón.
+   *
+   * `[PDV.AUT.1]` Va con `ngsw-bypass`: el service worker guarda `/kp/precios-todos` hasta 12 h con la estrategia
+   * `performance` (`ngsw-config.json`, grupo `verificador-catalogo`), así que sin el header el refresco de cada 30 min
+   * de la caja recibía la misma copia vieja y la guardaba con la hora de ahora. Medido en prod el 2026-12-15: sin el
+   * header llegaba la copia de formato 5 armada antes del despliegue; con él, la de formato 6 armada al momento. Sin
+   * red la petición falla y quien llama sigue con la copia que ya está en el equipo.
+   */
   descargarSnapshot(sucursal: string): Observable<EstadoSnapshot> {
-    return this.http.get<VerificadorSnapshot>(`${this.base}/kp/precios-todos`, { params: { sucursal } }).pipe(
+    return this.http.get<VerificadorSnapshot>(`${this.base}/kp/precios-todos`, { params: { sucursal }, headers: { 'ngsw-bypass': 'true' } }).pipe(
       switchMap((payload) => {
         if (!payload?.productos?.length) throw new Error('El catálogo llegó vacío');
         return from(
