@@ -125,8 +125,12 @@ export type {
  * de entrada (ADR-056). `[RE.ETQ.1.2]` la plantilla de caja y `[RE.ETQ.1.6]` su versión TSPL (vía B).
  */
 export {
-  PAGINA_TSC_3X, CSS_FILA_TSC_3X, MM_POR_MODULO, enFilas, escHtml, formatoCode128, modulosCode128, anchoBarrasMm,
-  barrasSvg, filasHtml,
+  PAGINA_TSC_3X, CSS_FILA_TSC_3X, MM_POR_MODULO, MM_POR_MODULO_3P, enFilas, escHtml, formatoCode128, modulosCode128,
+  anchoBarrasMm, barrasSvg, filasHtml,
 } from './etiquetera/etiquetera';
 export { etiquetaCajaHtml, etiquetasCajaHtml, CSS_ETIQUETA_CAJA, tamanoNombre, tamanoConsecutivo } from './etiquetera/etiqueta-caja';
+// `[PQ.112.12]` La etiqueta horizontal de la recepción por escaneo: el número de la caja a 3 puntos por módulo.
+export {
+  etiquetaCajaRecepcionHtml, etiquetasCajaRecepcionHtml, CSS_ETIQUETA_CAJA_RECEPCION, tamanoNombreH, tamanoConsecutivoH,
+} from './etiquetera/etiqueta-caja-recepcion';
 export { tsplEtiquetasCaja, tsplTexto, GEOMETRIA_TSC_3X, PUNTOS_POR_MM } from './etiquetera/tspl';

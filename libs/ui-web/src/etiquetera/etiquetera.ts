@@ -56,10 +56,16 @@ export function modulosCode128(codigo: string): number | null {
   }
 }
 
-/** El ancho de la barra a 2 puntos por módulo. `null` si no se puede representar. */
-export function anchoBarrasMm(codigo: string): number | null {
+/**
+ * `[PQ.112.12]` Un módulo a 3 puntos de 203 dpi: 0.375 mm. Lo usa la etiqueta horizontal de la recepción, que se lee
+ * con el equipo de mano a distancia de brazo y tiene 44.6 mm útiles (un número de 10 dígitos = 90 módulos = 33.75 mm).
+ */
+export const MM_POR_MODULO_3P = 0.375;
+
+/** El ancho de la barra a 2 puntos por módulo (u otro, si se pide). `null` si no se puede representar. */
+export function anchoBarrasMm(codigo: string, mmPorModulo = MM_POR_MODULO): number | null {
   const n = modulosCode128(codigo);
-  return n == null ? null : Math.round(n * MM_POR_MODULO * 100) / 100;
+  return n == null ? null : Math.round(n * mmPorModulo * 1000) / 1000;
 }
 
 /**
