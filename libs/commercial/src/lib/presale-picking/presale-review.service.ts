@@ -11,13 +11,14 @@ import type {
   PresaleReviewLine,
   PresaleReviewResult,
   PresaleReviewSearchResponse,
+  PresaleReviewTicketLookup,
   PresaleSubstituteResponse,
   PresaleOtherUnitsResponse,
   PresaleReviewPlace,
   PresaleStagingSpot,
   PresaleStagingPlacesResponse,
 } from '@megadulces/contracts';
-import { DEFINICION_UMBRAL_PIEZA_POR_PIEZA, elegirLugar, lugarDelPedido, modoDeConteo, resolverDefinicion } from '@megadulces/contracts';
+import { DEFINICION_UMBRAL_PIEZA_POR_PIEZA, elegirLugar, folioDeLectura, lugarDelPedido, modoDeConteo, resolverDefinicion } from '@megadulces/contracts';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
 import { estadoDeProductos, type EstadoEnSucursal } from '../commercial-inventory/stock-state';
@@ -80,6 +81,32 @@ export class PresaleReviewService {
       // Con un día pedido, `truncated` habla de ESE día: si se llegó al tope, la pantalla lo dice.
       const truncated = dia ? filas.length >= TOPE : pending > data.filter((d) => d.state === 'por_revisar').length;
       return { today: hoy, pending, truncated, data, scope: almacenes === null ? 'todos' : 'propios', ...conDia };
+    });
+  }
+
+  /**
+   * `[MCP.57]` El ticket de Kepler de un pedido, por su folio. Aparte de `detail`, que sólo abre lo confirmado: un pedido
+   * ya entregado también se reimprime. Fuera del alcance contesta lo mismo que si no existiera.
+   */
+  async ticketOf(code: string, query: Record<string, unknown> = {}): Promise<PresaleReviewTicketLookup> {
+    const folio = folioDeLectura(code);
+    if (!folio) throw new BadRequestException('Eso no es el folio de un pedido.');
+    const almacenes = await this.scope.warehouseIds(query, RUTA);
+    if (almacenes !== null && almacenes.length === 0) throw new ForbiddenException('Tu usuario no tiene una sucursal asignada.');
+    return this.tk.run(async (trx) => {
+      const qb = trx('commercial.orders as o')
+        .leftJoin('commercial.customers as c', function () { this.on('c.id', '=', 'o.customer_id').andOn('c.tenant_id', '=', 'o.tenant_id'); })
+        .leftJoin('commercial.presale_picks as pp', function () { this.on('pp.order_id', '=', 'o.id').andOn('pp.tenant_id', '=', 'o.tenant_id'); })
+        .leftJoin('commercial.order_kepler_documents as d', function () {
+          this.on('d.order_id', '=', 'o.id').andOn('d.tenant_id', '=', 'o.tenant_id').andOnNull('d.unlinked_at');
+        })
+        .where('o.code', folio)
+        .whereNotNull('o.requested_delivery_date');
+      if (almacenes !== null) qb.whereIn('o.warehouse_id', almacenes);
+      const f = await qb.first('o.id', 'o.code', 'c.name as customer_name', 'pp.reviewed_at', 'd.folio_digital') as
+        { id: string; code: string; customer_name: string | null; reviewed_at: unknown; folio_digital: string | null } | undefined;
+      if (!f) throw new NotFoundException('Pedido no encontrado en tu sucursal.');
+      return { order_id: f.id, code: f.code, customer_name: f.customer_name ?? null, reviewed: !!f.reviewed_at, ticket: f.folio_digital ?? null };
     });
   }
 

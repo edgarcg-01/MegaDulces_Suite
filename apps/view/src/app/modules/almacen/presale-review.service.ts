@@ -7,6 +7,7 @@ import type {
   PresaleReviewFinishResponse,
   PresaleReviewInboxResponse,
   PresaleReviewSearchResponse,
+  PresaleReviewTicketLookup,
   PresaleSubstituteResponse,
   PresaleOtherUnitsResponse,
   PresaleStagingPlacesResponse,
@@ -31,6 +32,11 @@ export class PresaleReviewService {
   /** `[MCP.10.3]` ¿En qué pedido por revisar de mi sucursal está este producto? Código, SKU o nombre. */
   search(q: string): Observable<PresaleReviewSearchResponse> {
     return this.http.get<PresaleReviewSearchResponse>(`${this.base}/search`, { params: { q } });
+  }
+
+  /** `[MCP.57]` El ticket de Kepler de un pedido por su folio (QR), de cualquier día. */
+  ticketOf(folio: string): Observable<PresaleReviewTicketLookup> {
+    return this.http.get<PresaleReviewTicketLookup>(`${this.base}/ticket/${encodeURIComponent(folio)}`);
   }
 
   /** `[MCP.46]` Qué poner en lugar de un faltante (el mismo buscador del surtidor): nombre, SKU o código. */

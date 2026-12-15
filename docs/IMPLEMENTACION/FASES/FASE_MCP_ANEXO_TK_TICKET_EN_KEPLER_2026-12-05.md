@@ -579,6 +579,167 @@ y se imprime la guía; cuántas guías se imprimieron a medio pescar. Se mide an
 cae en la cajera); cuántos pedidos por día llevan caja; cuánto espacio hay en el andén. Se mide en prod en sólo lectura
 antes de R1, para tener el «antes».
 
+## 12. Ficha MCP.57 — la ruta vecinal se cobra completa desde la Suite y Kepler se llena por detrás (2026-12-15) · espera la firma de Edgar
+
+> Pedido del dev, con sus respuestas del 2026-12-15. **Grande** (tres papeles, escribe dinero en Kepler, cambia D2, D11 y
+> D16). Junta MCP.52 y MCP.53, que siguen esperando firma; no las repite. Nada de esto está en código.
+
+```
+1. Acto:       cobrar, imprimir, entregar y liquidar la preventa de ruta vecinal sin que la cajera abra Kepler
+2. Quién:      cajera de la ruta (PC, lector, impresora de 80 mm) · quien lleva la carga (celular) · Contabilidad (lee Kepler)
+3. Cuándo:     todos los días; la 01 ya cobra así, con gente operando
+4. Tamaño:     GRANDE
+5. Datos:      pedido y revisión (commercial.*) · Kepler vivo de la sucursal · ligas en commercial.order_kepler_documents
+6. Heredado:   cobro MCP.40 · etiqueta MCP.51 · guía MCP.5 · liquidación MCP.7 · tickets y reimpresión TK.2 (`/comercial/tickets`)
+               · registro de códigos VJ.COD.3 · cuenta de ventas por grupo CSU.46
+7. Decisiones: D-57.1 a D-57.7
+8. Rebanadas:  A cuenta de ventas → B lo chico de pantalla → C cobro solo al revisar + ticket impreso → D «Tu carga» y guía
+               → E cola cuando Kepler no responde → F apertura y corte
+9. Pruebas:    al pie de cada rebanada; ninguna sobre el Kepler vivo sin autorización de ese ensayo
+```
+
+**Lo que contestó el dev:** sólo ruta vecinal · el ticket sale cuando el pedido está bien y con lo que de verdad quedó · la
+cajera ya no debe capturar en Kepler · al salir la mercancía se genera la guía con el total a entregar · al regreso se
+compara lo que salió contra lo que entregan (efectivo y, a veces, transferencia) · si Kepler falla, las ventas se acumulan.
+
+### 12.1 La cuenta de ventas (rebanada A, la más urgente: hoy frena cobros)
+
+**Qué pasa:** D11 deduce la cuenta de las facturas del cliente del mes en curso y los dos anteriores. Con dos cuentas
+distintas no cobra. Leído en el código, la regla tiene tres defectos, no uno:
+
+1. **Se atora:** una sola factura suelta a otra cuenta bloquea al cliente hasta que sale de esa ventana.
+2. **Puede equivocarse sin avisar:** el cliente sin facturas en la ventana va siempre a `401-004`, sin mirar qué dice Kepler
+   de él. Ese caso no se rechaza, así que nadie lo ve.
+3. **Dos escritores nuestros no coinciden:** para un cliente sin grupo y sin historia, «Cobrar en Kepler» usa `401-004` y
+   Cortes (CSU.46) usa `401-001`. Los dos están encendidos en la 01, así que la Suite misma puede crear la mezcla que
+   después la bloquea. Es una posibilidad leída en el código; no se comprobó que haya pasado.
+
+**La regla de Kepler**, medida en CSU.46: grupo del cliente (`kdud.c13`) → cuenta del grupo (`kduj.c3`), 5,592 de 5,596. Las 4
+restantes son facturas sueltas a `401-001` de clientes que en lo demás van a `401-004`: el mismo patrón de este rechazo.
+Sin grupo, la del catálogo (`401-001`), 52 de 52. Esto contesta N5 (§3.3).
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-57.1** | ¿De dónde sale la cuenta? (reemplaza D11) | a) del grupo, con la misma función de Cortes (`clienteDelTicket`), movida a `libs/platform-core` · b) la historia, y el grupo sólo si se mezcla · c) como hoy | **a)** Una sola regla para los dos escritores (ley 9). b) conserva el defecto 2 |
+
+- **Si el grupo falta, está repetido o no trae cuenta válida:** no se cobra y se dice qué corregir en Kepler y de quién.
+- **Compuerta:** el motivo se enseña **antes** de «Cobrar», en la vista previa, no después de confirmar.
+- **Antes de soltar, medir en prod (sólo lectura):** la consulta de abajo, sobre las facturas con nombre de la 01. Pasa si las
+  diferencias son facturas sueltas explicables. Si un cliente **sin grupo** va hoy a `401-004`, se trae a esta tabla antes de
+  cambiar nada.
+- **Facturas ya escritas por la Suite:** la misma consulta, acotada a las nuestras, dice si alguna cayó en la cuenta
+  equivocada por el defecto 2. Corregirlas es de Contabilidad.
+- **Prueba existente que cambia** (ley 16, necesita permiso): `ticket-kepler.factura.spec.ts`, bloque `cuentaDeVentas`.
+- Sin migración. `kepler_push` ya lee `kduj` en la 01 (CSU.46, 2026-12-13).
+
+```sql
+-- Sólo lectura. Cuenta que escribió Kepler contra la que dice el grupo del cliente (diciembre, 01).
+SELECT CASE WHEN btrim(coalesce(d.c13, '')) = '' THEN 'sin grupo' WHEN j.c1 IS NULL THEN 'grupo no existe' ELSE 'con grupo' END AS caso,
+       btrim(p.c3) AS cuenta_escrita, btrim(j.c3) AS cuenta_del_grupo, (btrim(m.c67) = 'SUITE') AS de_la_suite,
+       count(DISTINCT m.c6) AS facturas, count(DISTINCT m.c10) AS clientes
+  FROM kepler_ods.kdm1 m
+  JOIN kepler_ods.kdc22612 p ON p.sucursal = m.sucursal AND p.c8 = 'D' AND btrim(p.c15) = 'U' AND btrim(p.c16) = 'D'
+       AND btrim(p.c17::text) = '12' AND btrim(p.c19) = btrim(m.c6) AND btrim(p.c3) LIKE '401%'
+  LEFT JOIN kepler_ods.kdud d ON d.sucursal = m.sucursal AND btrim(d.c2) = btrim(m.c10)
+  LEFT JOIN kepler_ods.kduj j ON j.sucursal = d.sucursal AND btrim(j.c1) = btrim(d.c13)
+ WHERE m.sucursal = '01' AND m.c2 = 'U' AND m.c3 = 'D' AND m.c4 = 12 AND coalesce(btrim(m.c43), '') <> 'C'
+   AND m.c9::date >= DATE '2026-12-01' AND btrim(m.c10) <> 'CONTADO'
+ GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC;
+```
+
+### 12.2 Lo que pidió la caja en la pantalla (rebanada B)
+
+| Pedido | Qué hay hoy | Propuesta | Tamaño |
+|---|---|---|---|
+| Que todo se maneje con teclado | Enter y Esc en las casillas; lo demás pide mouse | Flechas para moverse entre pendientes y una tecla por acción, escrita en su botón. Lo que cobra conserva su confirmación | chico |
+| Guía de carga a la mano | Está en otra pestaña y sólo existe cuando el repartidor pesca sus pedidos en su celular | Botón en Revisión que abre las guías. Que aparezca sola y lista para imprimir es MCP.53 | botón: chico · MCP.53: mediano |
+| Historial y reimpresión de tickets | **Ya existe** en `/comercial/tickets`: busca por folio, fecha o cliente y reimprime en ticket o carta | Botón «Tickets» en Revisión y repartir `COMMERCIAL_TICKETS_VER` a la cajera, recortado a su sucursal. No se hace otra pantalla (ley 9) | botón: chico · permiso: Edgar |
+| Lo que el surtidor dio por «no hay» ya no se revisa | Sale como pendiente y la cajera tiene que escribir 0 | Se va solo a «No hubo», aparte y a la vista, con 0. Si aparece, se escanea y vuelve. Lo que llegó **a medias** sí se sigue contando | mediano (cantidades; cambia MCP.42) |
+| Que el código de barras se actualice solo | VJ.COD.3 ya decide a qué casilla de Kepler va un código nuevo, pero sólo en recepción y sin escribir en Kepler | D-57.2 | mediano |
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-57.2** | ¿Quién da por bueno un código nuevo? | a) la cajera escanea, identifica el producto por SKU o nombre y confirma «Este código es de …»; queda propuesto y otra persona lo aprueba · b) se guarda solo al instante | **a)** Un código pegado al producto equivocado cobra mal en cada venta siguiente. Se rechaza si el código ya es de otro producto |
+| **D-57.3** | ¿Lo que el surtidor no encontró cuenta como revisado? | a) sí, si dejó 0 y su motivo · b) no, la cajera confirma cada uno | **a)** |
+
+### 12.3 Que la cajera deje de capturar en Kepler (rebanadas C a F)
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-57.4** | ¿Cuándo se prohíbe capturar a mano? | a) cuando pasen 10 días hábiles seguidos sin un pedido que la Suite no pudo cobrar · b) desde ya | **a)** Hoy cada rechazo tiene una sola salida: Kepler a mano. Quitarla antes deja mercancía sin cobrar |
+| **D-57.5** | Kepler no responde | a) la venta queda «por pasar a Kepler» con folio de la Suite, se imprime un comprobante y sube sola en orden al volver · b) se espera | **a)**, en la rebanada E: antes hay que decidir a qué día, apertura y corte entra lo que sube tarde |
+| **D-57.6** | ¿La Suite abre la caja y hace el corte? (hoy no, D16) | a) al final, medido y con ensayo · b) ya · c) nunca | **a)** Mientras tanto la cajera abre Kepler dos veces al día |
+| **D-57.7** | Cliente que pide factura fiscal (hoy en Kepler, D4) | a) sigue en Kepler · b) la Suite | **a)** Es timbrado: otro proyecto |
+
+| Rebanada | Qué queda funcionando | Pasa a la siguiente cuando |
+|---|---|---|
+| **A** | La cuenta sale del grupo (12.1) | la consulta no deja diferencias sin explicar |
+| **B** | Teclado, botones de guía y tickets; luego «No hubo» y códigos | la cajera revisa un pedido completo sin mouse |
+| **C** | Al dar «revisado» se cobra y sale el ticket (MCP.52) | 10 días sin capturas a mano |
+| **D** | El vendedor recibe su carga y la guía le aparece a la cajera con el total a entregar (MCP.53) | las guías cuadran contra sus tickets |
+| **E** | Si Kepler cae, las ventas se acumulan y suben solas | simulacro en copia: cae, vuelve, y no falta ni se repite ninguna |
+| **F** | Apertura y corte desde la Suite | su propia ficha |
+
+**Control de salida contra entrega:** es la liquidación que ya existe (MCP.7): total de la guía − no entregado − transferencias
+comprobadas = efectivo a entregar, contado por denominación. Falta confirmar con Caja el comprobante de la transferencia.
+
+**Riesgo abierto (PR #788):** un ticket a mano tecleado **antes** del día de la revisión ya no frena el cobro. Mientras se
+permita capturar a mano, puede cobrarse dos veces. Propuesta: avisar si hay uno del mismo cliente con el mismo total y ofrecer ligarlo.
+
+**NO MEDIDO:** grupo del cliente rechazado · clientes de la ruta sin grupo · pedidos rechazados al día y por qué motivo · quién
+de la caja tiene ya la clave de Tickets · cuántas veces al mes no responde Kepler.
+
+## 13. Ficha MCP.58 — cliente con doble registro: uno solo en la app del vendedor, y al cobrar se elige a cuál va el ticket (2026-12-15) · espera la firma de Edgar
+
+> Regla que pasó el dev: *«aquellos que tengan dos registros o dos RFC, al momento de cobrar hay que darle la opción de que
+> escoja cuál de los dos RFC cargarán ese ticket… en los vendedores que salen a ruta… déjales un solo cliente, sólo aquellos
+> que tengan doble registro»*. Nada de esto está en código.
+
+```
+1. Acto:       cobrar el pedido al registro correcto cuando el cliente tiene dos
+2. Quién:      vendedor de ruta (ve un solo cliente) · cajera (elige el registro) · quien dictamina los repetidos
+3. Cuándo:     el vendedor, al levantar el pedido; la cajera, justo antes de «Cobrar en Kepler»
+4. Tamaño:     GRANDE (tres papeles, escribe dinero en Kepler, cambia a qué cliente va un documento)
+5. Datos:      claves de Kepler (kdud) · analytics.v_customer_identity (ALC.10.1) · customer_duplicate_reviews (ALC.6.2)
+6. Heredado:   bandejas de repetidos ALC.6.2 y ALC.10.4 · cobro MCP.40 · cuenta por grupo D-57.1
+7. Decisiones: D-58.1 a D-58.5
+8. Rebanadas:  A lista de registros ligados → B elegir al cobrar → C un solo cliente en la app
+9. Pruebas:    al pie; ninguna sobre el Kepler vivo
+```
+
+**No arregla el rechazo «van a 401-001 y 401-004».** Ese rechazo lee las facturas de **una sola clave** (`historiaDeCuentas`
+filtra por la clave del pedido): las del otro registro no entran. Lo corrige D-57.1. Las dos se complementan: elegido el
+registro, la cuenta sale del grupo de **ese** registro.
+
+**Ya medido en la fase ALC (prod, 2026-12-01 y 2026-12-07; no se volvió a medir):** 357 identidades comparten RFC en las 9
+bases · 52 claves traen dos RFC según la base · de 38 RFC repetidos en el concentrador, 17 tienen nombre distinto y son clientes legítimos ·
+120 nombres se repiten en 278 claves de negocios distintos · 69 % de las claves trae RFC genérico o vacío.
+Consecuencia: **ni el RFC ni el nombre bastan para juntar dos registros solos**. Quien tiene dos RFC distintos, además, no
+se detecta por RFC. Hace falta que una persona lo confirme.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-58.1** | ¿Quién dice que dos registros son el mismo cliente? | a) una persona, en la bandeja de repetidos (ALC.10.4) · b) el sistema, por RFC o nombre | **a)** b) cobraría a un cliente lo de otro |
+| **D-58.2** | ¿Se fusionan? | a) no: se ligan y las dos claves siguen vivas · b) sí | **a)** Respeta lo decidido (ALC.6.2, D12): hay pares donde las dos venden o tienen saldo |
+| **D-58.3** | ¿Quién elige al cobrar? | a) la cajera, sin opción marcada de antemano · b) el vendedor al levantar el pedido | **a)** Confirmado por el dev el 2026-12-15: se elige al cobrar; el vendedor sólo ve un cliente |
+| **D-58.4** | ¿Cambia el precio al elegir? | a) no, se cobra lo pactado en el pedido · b) se recalcula con la lista del elegido | **a)** (D3). Si las listas difieren, se avisa |
+| **D-58.5** | ¿Cuál registro ve el vendedor? | a) el que se marcó principal en la bandeja · b) el más reciente | **a)** Conserva historial, ubicación y ruta de los dos |
+
+**Reglas al cobrar:** sólo aparece si hay dos registros ligados **en esa sucursal** · se ve nombre, clave y RFC de cada uno ·
+no se cobra hasta elegir, y la confirmación repite a cuál va · el servidor rechaza una clave que no esté ligada a ese
+cliente · queda escrito quién eligió y cuándo · ya cobrado no se cambia: se corrige en Kepler · si la respuesta se pierde, reintentar conserva
+el registro elegido y no escribe otro ticket.
+
+**Reglas en la app del vendedor:** sólo se juntan los ligados; los demás no cambian · buscar por el nombre o la clave del que
+no se ve también lo encuentra · pedidos, visitas y saldo de los dos se ven juntos, diciendo de cuál son · lo guardado en el
+teléfono sin señal con el registro oculto se envía igual.
+
+**Pruebas:** dos ligados → exige elegir · uno solo → no pregunta · clave ajena → 400 · ligados de otra sucursal → no se ofrecen ·
+doble clic y reintento → un ticket · app sin señal → no pierde el pedido · **negativa:** mismo nombre sin ligar → siguen siendo dos.
+
+**NO MEDIDO:** cuántos de esos clientes están en ruta vecinal y en la 01 · cuántos tienen los dos registros en la misma
+sucursal · si sus listas de precio o su grupo difieren. La base local no sirve: su copia de `kdud` trae 12 clientes por sucursal.
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -702,3 +863,6 @@ antes de R1, para tener el «antes».
 - **2026-12-15** — **Revisión, probando con la cajera de prueba en local** (el dev). (1) `[MCP.40.3.1]` Quien tiene la clave de cobrar en Kepler, al terminar la revisión **se queda en el pedido revisado**, donde está «Cobrar en Kepler», con «Seguir con el siguiente · <folio>» o «Volver a la lista»; antes saltaba al siguiente y el botón no se veía nunca («cuando termino de revisar un solo pedido no me sale el botón»). El botón dice «Terminar la revisión y cobrar». Sin la clave (hoy, todo prod) el flujo no cambia. (2) `[MCP.55]` `[MCP.54]` «Quitar del pedido» y «Ya lo acomodé» medían todo el ancho y aplastaban el nombre a una palabra por renglón: ahora miden su texto y en el teléfono bajan a su propio renglón. Pruebas: `almacen-revision-preventa.cobrar-al-terminar.spec.ts` 3/3 (con la clave se queda; con otro pendiente se sigue; sin la clave, el flujo de siempre), mutante en rojo (2 de 3); la pantalla 74/74; `check:pantalla almacen` 0 nuevas. Miré: las filas con el CSS real de la pantalla en una página de prueba a 1000 y 390 px, y el flujo en la pantalla viva local en la captura del dev (se quedó en el pedido revisado con «Cobrar en Kepler»). Quedan para la firma de Edgar, con maqueta: granel pesado una sola vez en la Revisión (D10/D18), venta sin cliente registrado, ticket impreso de 80 mm (cabe en la ficha MCP.52 de §9), y la liquidación de rutas con el conteo y los medios de pago de `/tienda/arqueo`.
 - **2026-12-15** — **«Cobrar en Kepler» en uso real en Padre Hidalgo: dos frenos que no dejaban cobrar** (el dev, con capturas de prod; corrige el renglón de arriba: en prod ya hay quien tiene la clave). (1) `[TK.UI.1]` Los tickets a mano se buscaban desde la captura del pedido y las ventas viejas del cliente frenaban el cobro: ahora desde el día de la revisión (PR #788, mergeado). (2) `[MCP.40.2.2]` «1 renglón(es) sin clave de producto» no decía cuál: el motivo ahora nombra el producto y qué hacer, y la Revisión lo avisa ANTES de terminar (en el renglón y junto al botón), cuando todavía se puede «Quitar del pedido». Sólo a quien puede cobrar. Pruebas: `almacen-revision-preventa.sin-clave-kepler.spec.ts` 2/2 y mutante en rojo; caso nuevo en `ticket-kepler.ticket-a-mano.it.spec.ts`. NO MEDIDO: la pantalla viva con el aviso, y cuál fue el producto en prod (sin acceso a la base). Pendiente de Edgar: que el vendedor no pueda pedir un producto sin clave.
 - **2026-12-15** — **`[MCP.10.2]` 🧪 La Revisión ya no pierde el avance** (el dev: *«cuando actualizo se me borra todo el trabajo»*). El avance se guardaba en el navegador, pero la sesión vencida (401) vaciaba `localStorage` con él: es el defecto de COT.50 en otra pantalla. Ahora se conserva cuando la persona no cerró la sesión, y también se guardan los motivos elegidos y la cantidad a medio escribir. Lo guardado dice de quién es: no se le presenta a otra cajera. Pruebas: `almacen-revision-preventa.avance-guardado.spec.ts` 4/4, 3 en rojo sin el arreglo. NO MEDIDO: la pantalla viva. Límites: sin señal la pantalla no abre el pedido hasta que vuelve (lo contado sigue guardado), y si el pedido cambia de renglones se empieza de nuevo.
+- **2026-12-15** — **Ficha MCP.58** en §13: cliente con doble registro (regla del dev). Grande: espera a Edgar. No corrige el rechazo de las dos cuentas (ése es D-57.1); usa las ligas que salgan de ALC.10.4 en vez de abrir otra lista.
+- **2026-12-15** — **MCP.57, lo chico de la rebanada B, en local** (commit local, sin PR): teclado en Revisión (cada botón dice su tecla), botones «Guías de carga» y «Tickets», la pantalla usa el ancho de la PC (dos columnas al revisar) y reimprimir el ticket, también escaneando el QR de un pedido de otro día (GET `warehouse/presale-review/ticket/:code`, sólo lee). 110 pruebas de pantalla en verde; el servicio nuevo corrió contra la base local con `app_runtime`. Miré las capturas con `/api` simulado. NO MEDIDO: impresora real, API local y prod. «Tickets» y «Reimprimir» no se ven hasta repartir `COMMERCIAL_TICKETS_VER`.
+- **2026-12-15** — **Ficha MCP.57** en §12 (el dev: *«que todo se haga con la interfaz de Suite y en Kepler se vaya generando por atrás»*): la ruta vecinal completa desde la Suite, en seis rebanadas, D-57.1 a D-57.7 para Edgar. Origen inmediato: un cobro frenado porque las facturas del cliente van a `401-001` y `401-004`; la regla por grupo de CSU.46 contesta N5. Sin código. NO MEDIDO: lo dice la ficha.

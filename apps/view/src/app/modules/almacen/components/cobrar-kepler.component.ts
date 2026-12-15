@@ -3,6 +3,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
 import type { PresaleKeplerTicketPreview } from '@megadulces/contracts';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
+import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -36,7 +39,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
   selector: 'app-cobrar-kepler',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, ConfirmDialogModule, LoadStateComponent, FreshnessPillComponent, SucursalPipe],
+  imports: [NgTemplateOutlet, ConfirmDialogModule, LoadStateComponent, FreshnessPillComponent, SucursalPipe, TicketDelPedidoComponent],
   providers: [ConfirmationService],
   template: `
     <p-confirmdialog key="cobrar-kepler" />
@@ -62,6 +65,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
             <ul class="ck-motivos">@for (m of r.motivos; track m) { <li>{{ m }}</li> }</ul>
           }
         </div>
+        @if (puedeReimprimir && r.tono === 'ok' && folioCobrado(); as f) { <app-ticket-del-pedido [ticket]="f"></app-ticket-del-pedido> }
         @if (r.tono === 'mal') {
           <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
         }
@@ -75,6 +79,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
                   <b><i class="pi pi-check-circle" aria-hidden="true"></i> Este pedido ya está cobrado en Kepler</b>
                   <dl class="ck-datos"><div><dt>Ticket</dt><dd>{{ p.linked_document }}</dd></div></dl>
                 </div>
+                @if (puedeReimprimir) { <app-ticket-del-pedido [ticket]="p.linked_document ?? null"></app-ticket-del-pedido> }
               }
               @case ('no_se_puede') {
                 <div class="ck-veredicto ck-espera">
@@ -112,7 +117,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
                   <div class="ck-veredicto ck-mal" role="alert"><b><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</b></div>
                   <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
                 } @else if (!pesosCambiados()) {
-                  <button type="button" class="ck-btn ck-btn-ok" [disabled]="cobrando()" (click)="pedirConfirmacion(p)">
+                  <button type="button" class="ck-btn ck-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="cobrando()" (click)="pedirConfirmacion(p)">
                     @if (cobrando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Escribiendo en Kepler }
                     @else { Cobrar en Kepler · {{ dinero(p.total_with_taxes) }} }
                   </button>
@@ -142,7 +147,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
             </div>
           }
           @if (pesosCambiados() || vista()?.tipo !== 'listo') {
-            <button type="submit" class="ck-btn ck-btn-ok" [disabled]="!pesosListos() || cargando()">Calcular con este peso</button>
+            <button type="submit" class="ck-btn ck-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="!pesosListos() || cargando()">Calcular con este peso</button>
           }
         </form>
       </ng-template>
@@ -197,6 +202,10 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
       padding: 0 var(--sp-4); border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
       color: var(--text-main); font-size: var(--fs-lg); font-weight: 700; cursor: pointer; }
     .ck-btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .ck-btn[data-tecla]::after { content: attr(data-tecla); padding: 0 var(--sp-2); border: 1px solid currentColor; border-radius: var(--r-md);
+      font-family: var(--font-mono); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+    @media (pointer: coarse) { .ck-btn[data-tecla]::after { content: none; } }
+    app-ticket-del-pedido { display: block; margin-top: var(--sp-3); }
     .ck-btn:disabled { cursor: not-allowed; opacity: .6; }
     /* El botón que escribe va en el color de acción, el mismo de «Sí, cobrar»: el verde ya dice «revisado» justo arriba. */
     .ck-btn-ok { background: var(--action); border-color: var(--action); color: var(--action-ink); }
@@ -214,6 +223,10 @@ export class CobrarKeplerComponent {
   readonly cliente = input<string>('');
   /** Se escribió (o se ligó) el ticket: la pantalla que lo aloja refresca su lista. */
   readonly cobrado = output<string>();
+  /** `[MCP.57]` Reimprimir el ticket pide la clave de Tickets de venta: sin ella no se ofrece. */
+  readonly puedeReimprimir = inject(PermissionsService).has(Permission.COMMERCIAL_TICKETS_VER);
+  /** El ticket que se acaba de escribir. */
+  readonly folioCobrado = signal<string | null>(null);
 
   readonly previa = signal<PresaleKeplerTicketPreview | null>(null);
   readonly cargando = signal(false);
@@ -329,6 +342,7 @@ export class CobrarKeplerComponent {
         this.cobrando.set(false);
         if (id !== this.orderId()) return;
         const res = resultadoDe(r, (n) => this.dinero(n));
+        this.folioCobrado.set(r.status === 'escrito' || r.status === 'ya_estaba' ? r.folio_digital : null);
         this.resultado.set(res);
         this.anuncio.set(`${res.titulo}. ${res.datos.map((d) => `${d.etiqueta} ${d.valor}`).join('. ')} ${res.motivos.join('. ')}`);
         if (r.status === 'escrito' || r.status === 'ya_estaba') this.cobrado.emit(r.folio_digital);
