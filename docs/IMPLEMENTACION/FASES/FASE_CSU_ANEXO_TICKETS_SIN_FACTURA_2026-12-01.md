@@ -1024,6 +1024,17 @@ descifró con la contraseña tachada y se borró. Lo que contestó:
   saldo y pendiente 0, y la póliza está en `kdc22612`.
 - ⚠️ **La sesión viaja con el usuario y el rol que manda el cliente.** D6 (un usuario de Kepler propio para la Suite)
   aplica también a esto.
+- **Lo que esto le ahorra a R2:**
+  - La pieza del protocolo que la Suite ya usa para los cobros (CC.40) lee el alta real de la global y la vuelve a
+    escribir **byte por byte** (13,530 de 13,530; un byte cambiado sale distinto). Falta llenar la forma, no el
+    transporte.
+  - La pantalla no arma los renglones: le pide al servidor la lista (`k_doctosPrv`) y los renglones de cada ticket
+    (`k_docto`) con el mismo protocolo. R2 puede pedir lo mismo en vez de deducir el mapeo. Cruzados con el ticket en
+    el ODS (sólo 2 renglones sencillos, así que prueba poco), los campos coinciden con columnas de `kdm2`, salvo
+    `k_docto` (se arma con caja, folio y partida), `k_ivaDoc` y `k_doctoN` (configuración de documentos, `kdmm`) y
+    `k_inv` (parece la existencia del momento).
+  - **Falta capturar esas dos llamadas** (la primera captura no las guardó completas y ya se borró). Basta un ensayo en
+    seco: abrir la ventana, cargar la lista y cerrar la pantalla sin guardar. No timbra nada.
 - **Lo que R0 no contesta:**
   - si el servidor rechaza un ticket ya facturado. No se prueba sobre lo vivo: va al ensayo de R3, en una copia;
   - el tiempo con una global de cientos de tickets (R2, contra una copia);
