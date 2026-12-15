@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -24,7 +25,7 @@ describe('[GX.65.4a] la guarda está en aprobar, validar y rechazar', () => {
 
   /** ⛔ Sin identidad, NO pasa: el lado seguro. */
   it('⛔ sin identidad la guarda niega', () => {
-    const g = SERVICIO.slice(SERVICIO.indexOf('private async asegurarQueNoEsSuyo('));
+    const g = tramoDe(SERVICIO, 'private async asegurarQueNoEsSuyo(');
     expect(g).toContain("throw new ForbiddenException('No se pudo identificar quién decide sobre el vale.')");
   });
 
@@ -56,15 +57,13 @@ describe('[GX.65.4a] la guarda está en aprobar, validar y rechazar', () => {
 describe('[GX.65.4a] la guarda lee el nombre del padrón', () => {
   const soloCodigo = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const SERVICIO = soloCodigo(readFileSync(join(__dirname, 'expense-proofs.service.ts'), 'utf8'));
-  const guarda = SERVICIO.slice(SERVICIO.indexOf('private async asegurarQueNoEsSuyo('),
-    SERVICIO.indexOf('async reject(id: string'));
+  const guarda = tramoDe(SERVICIO, 'private async asegurarQueNoEsSuyo(', 'async reject(id: string');
   /**
    * `[GX.68]` La resolución salió de adentro de la guarda a `identidadConNombre()`, porque
    * ahora la usan DOS caminos: ésta (nadie decide su propio vale) y el alcance con que se
    * abre el expediente. Dos copias de esta resolución se desincronizan a la primera.
    */
-  const resolutor = SERVICIO.slice(SERVICIO.indexOf('private async identidadConNombre('),
-    SERVICIO.indexOf('private async asegurarQueNoEsSuyo('));
+  const resolutor = tramoDe(SERVICIO, 'private async identidadConNombre(', 'private async asegurarQueNoEsSuyo(');
 
   it('si el token no trae nombre, lo busca en el padrón por username', () => {
     expect(resolutor).toContain("trx('users')");

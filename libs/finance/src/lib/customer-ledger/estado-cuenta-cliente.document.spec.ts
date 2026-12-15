@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { resumenPeriodo } from '@megadulces/contracts';
 import { antiguedad, EstadoCuentaClienteDocument, resolverDesde, type DetalleEC } from './estado-cuenta-cliente.document';
 import { FinanceCustomerLedgerModule } from './finance-customer-ledger.module';
@@ -66,9 +67,9 @@ describe('[CXC.40] estado de cuenta del cliente', () => {
 
   it('la tabla de abiertas sólo trae abiertas, de la más NUEVA a la más vieja; la pagada va en su sección', () => {
     // `[CXC.47]` Antes la pagada no salía en el documento. Ahora sale, pero DESPUÉS de las abiertas, en «Facturas pagadas».
-    const abiertasTxt = t.slice(t.indexOf('Detalle de facturas abiertas'), t.indexOf('Facturas pagadas'));
+    const abiertasTxt = tramoDe(t, 'Detalle de facturas abiertas', 'Facturas pagadas');
     expect(abiertasTxt).not.toContain('0001111');
-    expect(t.slice(t.indexOf('Facturas pagadas'))).toContain('0001111');
+    expect(tramoDe(t, 'Facturas pagadas')).toContain('0001111');
     // `[CXC.50]` La más nueva primero (Edgar, 2026-11-23: «debería ver sus facturas nuevas»).
     const i = (f: string) => abiertasTxt.indexOf(f);
     expect(i('0009999')).toBeLessThan(i('0005449'));
@@ -151,7 +152,7 @@ describe('[CXC.40] estado de cuenta del cliente', () => {
     };
     const desde = resolverDesde(D47.hoy, undefined);
     const t47 = texto(doc.html(D47, EMISOR, '', null, desde));
-    const pag = t47.slice(t47.indexOf('Facturas pagadas'));
+    const pag = tramoDe(t47, 'Facturas pagadas');
 
     it('el periodo por defecto son 3 meses antes del corte, y se imprime', () => {
       expect(desde).toBe('2026-08-06');

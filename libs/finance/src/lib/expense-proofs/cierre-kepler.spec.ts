@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { cierraPorKepler, valesQueCierraKepler, ESTADOS_QUE_CIERRA_KEPLER } from './cierre-kepler';
 
@@ -68,8 +69,8 @@ describe('[GX.85] el cron', () => {
   });
 
   it('repite la condición de estado en el UPDATE (si alguien lo rechazó entre medio, gana su decisión)', () => {
-    const update = src.slice(src.indexOf('.update({'));
-    const antes = src.slice(0, src.indexOf('.update({'));
+    const update = tramoDe(src, '.update({');
+    const antes = tramoDe(src, 0, '.update({');
     expect(antes.lastIndexOf('.whereIn(\'status\'')).toBeGreaterThan(antes.lastIndexOf(".whereIn('id', ids)"));
     expect(update).toContain("status: 'validada'");
   });

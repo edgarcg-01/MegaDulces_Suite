@@ -196,58 +196,5 @@
     "1, ARBITRO_CARA_POR_SLOT.indexOf(')')",
     "definicion.indexOf('(') + 1, definicion.indexOf(')')",
     "i, sql.indexOf('`', i)"
-  ],
-  "libs/finance/src/lib/bank/comisiones-kepler/comisiones-kepler.escritor.service.spec.ts": [
-    "src.indexOf(\"estado: 'escrito', solicitud_folio: solicitud\")"
-  ],
-  "libs/finance/src/lib/customer-ledger/estado-cuenta-cliente.document.spec.ts": [
-    "t.indexOf('Detalle de facturas abiertas'), t.indexOf('Facturas pagadas')",
-    "t.indexOf('Facturas pagadas')",
-    "t47.indexOf('Facturas pagadas')"
-  ],
-  "libs/finance/src/lib/expense-proofs/atrasados-de-hoy.spec.ts": [
-    "i, SERVICIO.indexOf('\\n async ', i + 10)"
-  ],
-  "libs/finance/src/lib/expense-proofs/cierre-kepler.spec.ts": [
-    "0, src.indexOf('.update({')",
-    "src.indexOf('.update({')"
-  ],
-  "libs/finance/src/lib/expense-proofs/dueno-no-decide.spec.ts": [
-    "SERVICIO.indexOf('private async asegurarQueNoEsSuyo(')",
-    "SERVICIO.indexOf('private async asegurarQueNoEsSuyo('), SERVICIO.indexOf('async reject(id: string')",
-    "SERVICIO.indexOf('private async identidadConNombre('), SERVICIO.indexOf('private async asegurarQueNoEsSuyo(')"
-  ],
-  "libs/finance/src/lib/expense-proofs/esperan-kepler-importe.spec.ts": [
-    "SERVICIO.indexOf('async buscarGastos('), SERVICIO.indexOf('async buscarGastos(') + 3000",
-    "inicio, SERVICIO.indexOf('async buscarGastos(', inicio)"
-  ],
-  "libs/finance/src/lib/expense-proofs/respaldo-autorizacion.spec.ts": [
-    "SERVICIO.indexOf('function tieneRespaldo(')"
-  ],
-  "libs/finance/src/lib/expense-proofs/solicita-por-nombre.spec.ts": [
-    "i, SERVICIO.indexOf('\\n async ', i + 10)"
-  ],
-  "libs/finance/src/lib/expense-proofs/subida-declara-el-motivo.spec.ts": [
-    "SERVICIO.indexOf('async uploadFile(')",
-    "SERVICIO.indexOf('async uploadFile(')",
-    "SERVICIO.indexOf('async uploadFile(')"
-  ],
-  "libs/finance/src/lib/supplier-payment-proofs/cuenta-bajio.spec.ts": [
-    "EXTRACTOR.indexOf(\"name: 'extract_supplier_payment'\"), EXTRACTOR.indexOf(\"required: ['monto', 'fecha', 'concep",
-    "SERVICIO.indexOf('async recheck('), SERVICIO.indexOf('async detail(')",
-    "SERVICIO.indexOf(desde), SERVICIO.indexOf(hasta, SERVICIO.indexOf(desde) + 1)",
-    "i, tool.indexOf('},', i)"
-  ],
-  "libs/finance/src/lib/supplier-payment-proofs/dueno-no-valida.spec.ts": [
-    "SERVICIO.indexOf('private async asegurarQueNoEsSuyo('), SERVICIO.indexOf('async validate(')"
-  ],
-  "libs/finance/src/lib/supplier-payment-proofs/tiempos-lista.spec.ts": [
-    "SERVICIO.indexOf('async listPayments('), SERVICIO.indexOf('async uploadFile(')"
-  ],
-  "libs/finance/src/lib/supplier-payment-proofs/validacion-automatica.spec.ts": [
-    "SERVICIO.indexOf('async attach('), SERVICIO.indexOf('private async decidirAutomatico(')",
-    "SERVICIO.indexOf('async recheck('), SERVICIO.indexOf('async relectura(')",
-    "SERVICIO.indexOf('async relectura('), SERVICIO.indexOf('async detail(')",
-    "SERVICIO.indexOf('private async decidirAutomatico('), SERVICIO.indexOf('private async pagoParaCoincidir(')"
   ]
 }

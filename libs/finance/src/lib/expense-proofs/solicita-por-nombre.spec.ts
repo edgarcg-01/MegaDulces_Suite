@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import knexFactory from 'knex';
 import { nombreLigable, solicitaDe, sqlNombreNormalizado, SQL_MI_NOMBRE_LIGABLE, SQL_SOLICITA_COMO_NOMBRE } from './solicita-por-nombre';
@@ -63,8 +64,8 @@ describe('[GX.108] solicitaDe, compilado', () => {
 
 describe('[GX.108] el servicio liga por nombre sólo cuando es seguro', () => {
   const SERVICIO = readFileSync(join(__dirname, 'expense-proofs.service.ts'), 'utf8');
-  const i = SERVICIO.indexOf('async valesAsignados(');
-  const cuerpo = SERVICIO.slice(i, SERVICIO.indexOf('\n  async ', i + 10));
+  const i = posicionDe(SERVICIO, 'async valesAsignados(');
+  const cuerpo = tramoDe(SERVICIO, i, posicionDe(SERVICIO, '\n  async ', i + 10));
 
   it('lo asignado se busca con solicitaDe, y el nombre sólo pasa si es ligable', () => {
     expect(cuerpo).toContain('.modify(solicitaDe, u, miNombre)');

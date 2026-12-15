@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -9,7 +10,7 @@ import { join } from 'node:path';
 const soloCodigo = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const SERVICIO = soloCodigo(readFileSync(join(__dirname, 'supplier-payment-proofs.service.ts'), 'utf8'));
 const CONTROLLER = soloCodigo(readFileSync(join(__dirname, 'supplier-payment-proofs.controller.ts'), 'utf8'));
-const lista = SERVICIO.slice(SERVICIO.indexOf('async listPayments('), SERVICIO.indexOf('async uploadFile('));
+const lista = tramoDe(SERVICIO, 'async listPayments(', 'async uploadFile(');
 
 describe('[PC.8] tiempos de la lista de pagos', () => {
   it('mide las TRES consultas por separado', () => {

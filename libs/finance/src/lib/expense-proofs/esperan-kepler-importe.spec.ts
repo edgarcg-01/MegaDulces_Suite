@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -14,8 +15,8 @@ import { join } from 'node:path';
  */
 const soloCodigo = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const SERVICIO = soloCodigo(readFileSync(join(__dirname, 'expense-proofs.service.ts'), 'utf8'));
-const inicio = SERVICIO.indexOf('async esperanKepler(');
-const METODO = SERVICIO.slice(inicio, SERVICIO.indexOf('async buscarGastos(', inicio));
+const inicio = posicionDe(SERVICIO, 'async esperanKepler(');
+const METODO = tramoDe(SERVICIO, inicio, posicionDe(SERVICIO, 'async buscarGastos(', inicio));
 
 describe('[PGP.123] G.UI.2 esperanKepler: lo capturado viaja con la fila', () => {
   it('el método existe donde se busca (si se mueve, este candado se tiene que mover con él)', () => {
@@ -40,7 +41,8 @@ describe('[PGP.123] G.UI.2 esperanKepler: lo capturado viaja con la fila', () =>
  * O de `database/tests/test-newdb-comprobacion-gasto-suite.js`; esto cuida que la consulta no se reescriba sin ellos.
  */
 describe('[PGP.122] esperanKepler y buscarGastos: la solicitud sin escribir', () => {
-  const BUSCAR = SERVICIO.slice(SERVICIO.indexOf('async buscarGastos('), SERVICIO.indexOf('async buscarGastos(') + 3000);
+  const inicioBuscar = posicionDe(SERVICIO, 'async buscarGastos(');
+  const BUSCAR = tramoDe(SERVICIO, inicioBuscar, inicioBuscar + 3000);
 
   it('la cola pide la escritura de la solicitud, sólo si la columna existe', () => {
     expect(METODO).toContain(`hasColumn('expense_proofs', 'kepler_request_status')`);

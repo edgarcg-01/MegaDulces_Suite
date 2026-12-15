@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import knexFactory from 'knex';
 import { ESTADOS_ABIERTOS_SIN_FIRMA, ESTADOS_CERRADOS, ESTADOS_DECIDIDOS, filtroAtrasados } from './etapas-del-dia';
@@ -42,8 +43,8 @@ describe('[GX.109] filtroAtrasados, compilado', () => {
 
 describe('[GX.109] el servicio usa UN filtro para la lista y el total', () => {
   const SERVICIO = readFileSync(join(__dirname, 'expense-proofs.service.ts'), 'utf8');
-  const i = SERVICIO.indexOf('async delDia(');
-  const cuerpo = SERVICIO.slice(i, SERVICIO.indexOf('\n  async ', i + 10));
+  const i = posicionDe(SERVICIO, 'async delDia(');
+  const cuerpo = tramoDe(SERVICIO, i, posicionDe(SERVICIO, '\n  async ', i + 10));
 
   it('la lista Y el total pasan por filtroAtrasados (si no, el conteo no cuadra con la lista)', () => {
     expect(cuerpo.split('.modify(filtroAtrasados, desde, hasta)').length - 1).toBe(2);

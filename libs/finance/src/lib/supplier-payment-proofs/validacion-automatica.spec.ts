@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -9,14 +10,14 @@ import { join } from 'node:path';
  */
 const soloCodigo = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const SERVICIO = soloCodigo(readFileSync(join(__dirname, 'supplier-payment-proofs.service.ts'), 'utf8'));
-const decide = SERVICIO.slice(SERVICIO.indexOf('private async decidirAutomatico('), SERVICIO.indexOf('private async pagoParaCoincidir('));
-const attach = SERVICIO.slice(SERVICIO.indexOf('async attach('), SERVICIO.indexOf('private async decidirAutomatico('));
+const decide = tramoDe(SERVICIO, 'private async decidirAutomatico(', 'private async pagoParaCoincidir(');
+const attach = tramoDe(SERVICIO, 'async attach(', 'private async decidirAutomatico(');
 // ⚠️ `[AT.1]` El corte termina en `relectura(`, no en `detail(`. Al insertar `relectura()` entre
 // medio, este recorte pasó a abarcarla — y como la asercion de abajo es un `toContain`, el bloque
 // seguia VERDE mientras el metodo nuevo pone `verificada: true` sin mirar la columna. Es la
 // debilidad de un candado por texto: crece con el archivo y deja de decir lo que su nombre dice.
-const recheck = SERVICIO.slice(SERVICIO.indexOf('async recheck('), SERVICIO.indexOf('async relectura('));
-const relectura = SERVICIO.slice(SERVICIO.indexOf('async relectura('), SERVICIO.indexOf('async detail('));
+const recheck = tramoDe(SERVICIO, 'async recheck(', 'async relectura(');
+const relectura = tramoDe(SERVICIO, 'async relectura(', 'async detail(');
 
 describe('[PC.6] decidirAutomatico tiene las cinco guardas', () => {
   it('1 · las cuatro coincidencias, con la regla de libs/contracts', () => {

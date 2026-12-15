@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { faltaParaMandar } from '@megadulces/contracts';
 
@@ -103,7 +104,7 @@ describe('[GX.31] las tres guardas del servicio siguen en pie', () => {
    * comprobante); aceptar sólo la solicitud rompe todo lo de GX.18 en adelante. Van los dos.
    */
   it('el respaldo admite los DOS: la solicitud firmada vieja y la foto del vale', () => {
-    const cuerpo = SERVICIO.slice(SERVICIO.indexOf('function tieneRespaldo('));
+    const cuerpo = tramoDe(SERVICIO, 'function tieneRespaldo(');
     expect(cuerpo).toContain('role === REQUEST_ROLE');
     expect(cuerpo).toContain("role.startsWith('comprobante')");
   });

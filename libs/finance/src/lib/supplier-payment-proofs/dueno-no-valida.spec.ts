@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { esDuenoDelVale } from '@megadulces/contracts';
 
@@ -26,7 +27,7 @@ describe('[PC.4] la guarda está en validar y rechazar', () => {
     });
   }
 
-  const guarda = SERVICIO.slice(SERVICIO.indexOf('private async asegurarQueNoEsSuyo('), SERVICIO.indexOf('async validate('));
+  const guarda = tramoDe(SERVICIO, 'private async asegurarQueNoEsSuyo(', 'async validate(');
 
   it('⛔ sin identidad la guarda niega', () => {
     expect(guarda).toContain("throw new ForbiddenException('No se pudo identificar quién decide sobre el comprobante.')");

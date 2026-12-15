@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -9,7 +10,7 @@ import { join } from 'node:path';
  */
 const soloCodigo = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const SERVICIO = soloCodigo(readFileSync(join(__dirname, 'supplier-payment-proofs.service.ts'), 'utf8'));
-const tramo = (desde: string, hasta: string) => SERVICIO.slice(SERVICIO.indexOf(desde), SERVICIO.indexOf(hasta, SERVICIO.indexOf(desde) + 1));
+const tramo = (desde: string, hasta: string) => tramoDe(SERVICIO, desde, hasta);
 
 describe('[PC.7] cuentas propias con la regla de libs/contracts', () => {
   it('isOwnAccount (alerta «cuenta ajena») usa cuentaEsClave con el banco de cada cuenta', () => {
@@ -38,8 +39,8 @@ describe('[PC.7] cuentas propias con la regla de libs/contracts', () => {
  */
 describe('[PC.7] el OCR del comprobante lee la cuenta COMPLETA', () => {
   const EXTRACTOR = readFileSync(join(__dirname, '..', '..', '..', '..', 'platform-core', 'src', 'lib', 'ai', 'llm-extractor.service.ts'), 'utf8');
-  const tool = EXTRACTOR.slice(EXTRACTOR.indexOf("name: 'extract_supplier_payment'"), EXTRACTOR.indexOf("required: ['monto', 'fecha', 'concepto', 'cuenta_origen'"));
-  const campo = (k: string) => { const i = tool.indexOf(`${k}: {`); return tool.slice(i, tool.indexOf('},', i)); };
+  const tool = tramoDe(EXTRACTOR, "name: 'extract_supplier_payment'", "required: ['monto', 'fecha', 'concepto', 'cuenta_origen'");
+  const campo = (k: string) => { const i = posicionDe(tool, `${k}: {`); return tramoDe(tool, i, posicionDe(tool, '},', i)); };
 
   it.each(['cuenta_origen', 'cuenta_destino'])('⛔ %s ya no pide recortar a los últimos dígitos', (k) => {
     expect(campo(k)).toContain('COMPLETO');
@@ -52,7 +53,7 @@ describe('[PC.7] el OCR del comprobante lee la cuenta COMPLETA', () => {
   });
 
   it('«Volver a comparar» recalcula también la alerta de cuenta ajena con la regla vigente', () => {
-    const recheck = SERVICIO.slice(SERVICIO.indexOf('async recheck('), SERVICIO.indexOf('async detail('));
+    const recheck = tramoDe(SERVICIO, 'async recheck(', 'async detail(');
     expect(recheck).toContain('const tails = await this.ownBankTails(trx)');
     expect(recheck).toContain('cuenta_propia: this.isOwnAccount(p.ocr_cuenta_origen, tails)');
   });

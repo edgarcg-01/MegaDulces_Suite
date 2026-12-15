@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { conLaAjena, dialDeD3Cierra, diasARetomar, escrituraDeComisionesEncendida, ESTADOS_RETOMABLES, fechaDelDial, loAjenoDelDia, motivoDeNoReclamar, notaDeDocumentosAjenos, notaDeSolicitudAjena, TIPO_INTERRUPTOR_COMISIONES, type DialDeCuenta } from './comisiones-kepler.escritor.service';
 
@@ -365,7 +366,7 @@ describe('[CB.62.36b] el día que SE ESCRIBE no pierde el aviso del documento aj
    */
   it('⛔ el anotar del día ESCRITO del camino propio no puede volver a llevar nota: null', () => {
     const src = readFileSync(join(__dirname, 'comisiones-kepler.escritor.service.ts'), 'utf8');
-    const cierre = src.slice(src.indexOf("estado: 'escrito', solicitud_folio: solicitud"));
+    const cierre = tramoDe(src, "estado: 'escrito', solicitud_folio: solicitud");
     expect(cierre.slice(0, 400)).toContain('loAjenoDelDia');
     expect(cierre.slice(0, 400)).not.toContain('nota: null');
   });

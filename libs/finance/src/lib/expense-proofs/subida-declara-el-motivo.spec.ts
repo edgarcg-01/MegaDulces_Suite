@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -52,20 +53,20 @@ const motivo: (e: any) => string = (() => {
 describe('[GX.64] la subida fallida declara su causa', () => {
   /** ⭐ La frase repetida que vio el usuario no puede volver. */
   it('⛔ el servidor ya NO devuelve la misma frase que el cliente', () => {
-    const cuerpo = SERVICIO.slice(SERVICIO.indexOf('async uploadFile('));
+    const cuerpo = tramoDe(SERVICIO, 'async uploadFile(');
     expect(cuerpo).not.toMatch(/BadRequestException\('no se pudo subir el archivo'\)/);
     expect(cuerpo).toContain('motivoDeAlmacenamiento(e)');
   });
 
   /** La falla de configuración seguía viajando bien: no se rompió al arreglar la otra. */
   it('el 400 de «no configurado» se sigue re-lanzando tal cual', () => {
-    const cuerpo = SERVICIO.slice(SERVICIO.indexOf('async uploadFile('));
+    const cuerpo = tramoDe(SERVICIO, 'async uploadFile(');
     expect(cuerpo).toContain('if (e?.status === 400) throw e;');
   });
 
   /** Y la causa se sigue guardando en el log, que es donde cabe el detalle completo. */
   it('la causa completa queda en el log del servidor', () => {
-    const cuerpo = SERVICIO.slice(SERVICIO.indexOf('async uploadFile('));
+    const cuerpo = tramoDe(SERVICIO, 'async uploadFile(');
     expect(cuerpo).toContain('this.logger.error(');
   });
 
