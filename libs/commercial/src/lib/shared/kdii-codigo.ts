@@ -1,3 +1,4 @@
+import { UNIDADES_CERRADAS_KEPLER } from '@megadulces/contracts';
 /**
  * `[GP.4]` De un código escaneado a producto + unidad + factor, con el catálogo de Kepler de la
  * sucursal (`kepler_ods.kdii`). Puro: lo usa el checado y se prueba sin base.
@@ -79,7 +80,7 @@ export function resolverCodigo(codigo: string, filas: KdiiFila[], skusDelPedido:
  * "el factor más grande": un producto sin caja tendría su paquete como "mayor", y uno que se vende
  * por caja (base = CJA, factor 1) se metería a la caja P.
  */
-export const UNIDADES_CERRADAS: ReadonlySet<string> = new Set(['CJA', 'BTO', 'CUB']);
+export const UNIDADES_CERRADAS: ReadonlySet<string> = UNIDADES_CERRADAS_KEPLER; // [MCP.54] la misma lista que la revisión de preventa (ley 9)
 
 export function esCerrada(unidad: string | null | undefined): boolean {
   return UNIDADES_CERRADAS.has(String(unidad ?? '').trim().toUpperCase());

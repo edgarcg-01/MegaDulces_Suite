@@ -100,6 +100,22 @@ export interface PresaleReviewLine {
    * producto no tiene código en esa sucursal.
    */
   codes?: PresaleReviewCode[];
+  /** `[MCP.54]` Cómo se cuenta este renglón (`modoDeConteo`). Ausente = servidor anterior: una pasada. */
+  count_mode?: PresaleReviewCountMode;
+  /** `[MCP.56]` El vendedor pidió quitar este producto con el surtido ya empezado. Ausente = no lo pidió. */
+  removal_request?: OrderLineRemovalRequest | null;
+}
+
+/** `[MCP.56]` La petición del vendedor de quitar un renglón: la cajera la aplica con «Quitar del pedido». */
+export interface OrderLineRemovalRequest {
+  /** ISO. */
+  at: string;
+  by_name: string | null;
+  /** Clave de `MOTIVOS_PEDIR_QUITAR`. */
+  reason: string;
+  /** La etiqueta del motivo, en palabras. */
+  reason_label: string;
+  reason_note: string | null;
 }
 
 /** `[MCP.10.3]` Un código del producto y cuántas piezas base trae lo escaneado (`null` = Kepler no tiene ese factor capturado). */
@@ -163,6 +179,11 @@ export interface PresaleReviewDetail {
   lines: PresaleReviewLine[];
   /** `[MCP.18]` Por qué cambió el pedido antes de llegar a caja (vendedora, surtidor). Ausente = servidor anterior. */
   justifications?: OrderJustification[];
+  /**
+   * `[MCP.54]` El umbral de «pieza por pieza» vigente. `umbral: null` = Dirección no lo ha definido (`motivo`
+   * dice por qué) y todo se cuenta de una pasada. Ausente = servidor anterior.
+   */
+  count_rule?: { umbral: number | null; motivo?: string };
 }
 
 export interface PresaleReviewFinishRequest {
@@ -172,11 +193,154 @@ export interface PresaleReviewFinishRequest {
    * `[MCP.18]` `reason` (clave de `MOTIVOS_CAJA`) y `reason_note`: por qué la caja deja MENOS de lo que
    * surtió el surtidor. En cualquier otro renglón se ignora; ausente = sin motivo registrado.
    */
-  lines: Array<{ key: string; final: number; returned?: number; reason?: string | null; reason_note?: string | null }>;
+  lines: Array<{
+    key: string; final: number; returned?: number; reason?: string | null; reason_note?: string | null;
+    /**
+     * `[MCP.42]` Lo que la cajera CONTÓ y tecleó, en la unidad mostrada. Obligatorio: sin conteo no se cierra
+     * (David, 2026-12-09: «sin botón, no se lo pueden saltar»). `final` sale de aquí: lo contado, con tope en lo
+     * pedido (o en lo surtido si el renglón ya no se puede reponer); lo que pase del tope se devuelve.
+     */
+    counted: number;
+    /** `[MCP.42]` Cómo se identificó el producto antes de contarlo. `no_vino` sólo con `counted = 0`. */
+    identified_by: PresaleReviewIdentifiedBy;
+    /**
+     * `[MCP.46]` «Se queda con lo de más»: vino de más y el cliente lo compra. Entonces `final = counted` (aunque
+     * pase de lo pedido) y no se devuelve nada. Sin la bandera, lo de más se devuelve como siempre.
+     */
+    keep_extra?: boolean;
+    /**
+     * `[MCP.54]` En un renglón `pieza_por_pieza` identificado por código: cuántas veces se escaneó. El servidor
+     * exige que sea igual a lo contado (cada escaneo es una pieza).
+     */
+    scans?: number;
+    /**
+     * `[MCP.55]` «Quitar del pedido»: el producto SÍ llegó (se contó) pero el cliente o el vendedor ya no lo quiere.
+     * Entonces `final = 0`, `returned = counted` (regresa al almacén) y el motivo es obligatorio.
+     */
+    remove?: boolean;
+  }>;
+  /**
+   * `[MCP.46]` Lo que la caja puso EN LUGAR de un faltante para que la venta no se pierda: otro producto que sí
+   * está, identificado y contado como cualquier renglón. Se agrega al pedido con su precio de Kepler.
+   */
+  substitutes?: PresaleReviewSubstitute[];
 }
 
-/** Cómo se resolvió un renglón en caja. */
-export type PresaleReviewResolution = 'bien' | 'completo' | 'no_hubo' | 'devuelto';
+/** `[MCP.46]` Un producto que la caja pone en lugar de lo que faltó de un renglón. */
+export interface PresaleReviewSubstitute {
+  /** El renglón que faltó (`key` de la revisión; tiene que haber quedado corto). */
+  for_key: string;
+  product_id: string;
+  /** Cuánto se pone, en `qty_unit` (lo contado). */
+  quantity: number;
+  qty_unit: string;
+  /** Lo calcula el servidor con la escalera de Kepler de la sucursal (`[MCP.49]`): el que venga aquí se ignora. */
+  qty_factor: number;
+  /** Cómo se identificó (no `no_vino`: lo que se pone se tiene en la mano). Obligatorio salvo con `same_product`. */
+  identified_by?: Exclude<PresaleReviewIdentifiedBy, 'no_vino'>;
+  /**
+   * `[MCP.50]` Es el MISMO producto del renglón, en una presentación más chica (no llegó la caja completa y vienen
+   * paquetes). Sólo hasta lo que faltó. No se identifica otra vez: es el renglón que ya se contó.
+   */
+  same_product?: true;
+}
+
+/**
+ * `[MCP.42]` Cómo identificó la cajera el producto: escaneando su código, tecleando su SKU o buscándolo (por
+ * nombre o tocándolo en la lista). `no_vino` = contó cero: no hay pieza que escanear.
+ */
+export type PresaleReviewIdentifiedBy = 'codigo' | 'sku' | 'busqueda' | 'no_vino';
+export const IDENTIFICACIONES_REVISION: readonly PresaleReviewIdentifiedBy[] = ['codigo', 'sku', 'busqueda', 'no_vino'];
+
+/**
+ * `[MCP.54]` Cómo se cuenta un renglón en la revisión:
+ *  · `pieza_por_pieza` — lo corto en paquetes o piezas: cada escaneo suma 1 y la cantidad sale de los escaneos;
+ *  · `una_pasada` — lo demás: se escanea una vez y se teclea cuántos vienen (MCP.42, como siempre).
+ */
+export type PresaleReviewCountMode = 'pieza_por_pieza' | 'una_pasada';
+
+/**
+ * `[MCP.54]` Las unidades CERRADAS de Kepler (caja, bulto, cubeta): medido en prod (sucursal 01), Kepler usa
+ * exactamente estas claves. Una sola lista para el checado (GP, `kdii-codigo.ts`) y la revisión de preventa (ley 9).
+ */
+export const UNIDADES_CERRADAS_KEPLER: ReadonlySet<string> = new Set(['CJA', 'BTO', 'CUB']);
+const PESABLE_REVISION = /^(KG|GR|LT|LTS|L|ML)$/i;
+const claveUnidad = (u: string | null | undefined): string => String(u ?? '').trim().toUpperCase();
+export const esUnidadCerrada = (u: string | null | undefined): boolean => UNIDADES_CERRADAS_KEPLER.has(claveUnidad(u));
+
+/**
+ * `[MCP.54]` ¿Pieza por pieza o una pasada? Pieza por pieza sólo si hay umbral DEFINIDO (ley 5: lo contesta
+ * Dirección en `platform.business_definitions`; sin respuesta, todo es una pasada, como antes) y el renglón va en
+ * paquetes o piezas —ni caja, bulto o cubeta, ni algo que se pesa— con lo pedido hasta el umbral (por renglón,
+ * D-54.1: «si dice 3 paquetes de mazapán, se escanean los 3»). La comparten el servidor y la pantalla.
+ */
+export function modoDeConteo(l: { unit: string; ordered: number }, umbral: number | null | undefined): PresaleReviewCountMode {
+  if (umbral == null || !Number.isFinite(umbral) || umbral < 1) return 'una_pasada';
+  const u = claveUnidad(l.unit);
+  if (!u || UNIDADES_CERRADAS_KEPLER.has(u) || PESABLE_REVISION.test(u)) return 'una_pasada';
+  return Number(l.ordered) <= umbral ? 'pieza_por_pieza' : 'una_pasada';
+}
+
+/** `[MCP.54]` La clave de la pregunta a Dirección: hasta cuántos paquetes o piezas por renglón se cuentan pieza por pieza. */
+export const DEFINICION_UMBRAL_PIEZA_POR_PIEZA = 'preventa.revision_pieza_por_pieza_hasta';
+
+/**
+ * `[MCP.54]` Dónde se deja el pedido revisado (D-54.3, D-54.4): si lleva al menos una caja, bulto o cubeta, todo el
+ * pedido al **piso** (N1); si todo va en bolsa, a la **repisa** (N2 o N3). Un pedido no se parte en dos lugares.
+ */
+export type PresaleStagingTier = 'piso' | 'repisa';
+export const NIVELES_DEL_LUGAR: Readonly<Record<PresaleStagingTier, readonly number[]>> = { piso: [1], repisa: [2, 3] };
+
+export function lugarDelPedido(unidades: readonly string[]): PresaleStagingTier {
+  return unidades.some((u) => esUnidadCerrada(u)) ? 'piso' : 'repisa';
+}
+
+/** `[MCP.54]` Una posición de espera de la sucursal con su nivel y cuántos pedidos revisados esperan ahí. */
+export interface PresaleStagingSpot {
+  id: string;
+  code: string;
+  nivel: number;
+  pedidos: number;
+}
+
+/**
+ * `[MCP.54]` La posición que toca: del nivel que le corresponde al pedido, la que menos pedidos tiene esperando; a
+ * empate, el nivel más bajo (la repisa de abajo se alcanza mejor) y luego el código. `null` = la sucursal no tiene
+ * posiciones de ese nivel: se DICE, no se inventa una.
+ */
+export function elegirLugar(tier: PresaleStagingTier, spots: readonly PresaleStagingSpot[]): PresaleStagingSpot | null {
+  const niveles = NIVELES_DEL_LUGAR[tier];
+  const candidatos = spots.filter((s) => niveles.includes(Number(s.nivel)));
+  if (!candidatos.length) return null;
+  return [...candidatos].sort((a, b) => a.pedidos - b.pedidos || a.nivel - b.nivel || a.code.localeCompare(b.code))[0];
+}
+
+/** `[MCP.54]` `GET|POST warehouse/presale-review/places` — las posiciones de espera con nivel de la sucursal. */
+export interface PresaleStagingPlacesResponse {
+  warehouse_id: string;
+  data: PresaleStagingSpot[];
+  /** Sólo al dar de alta: los códigos nuevos. */
+  added?: string[];
+}
+
+/** `[MCP.54]` Lo que la revisión le asignó al pedido: dónde dejarlo. */
+export interface PresaleReviewPlace {
+  tier: PresaleStagingTier;
+  /** `null` = no hay posición de ese nivel dada de alta: `note` dice qué falta. */
+  code: string | null;
+  nivel: number | null;
+  note?: string;
+}
+
+/** `[MCP.42]` La forma de coincidir del escáner, traducida a cómo se identificó el producto. */
+export function identificacionDe(match: PresaleReviewMatch): Exclude<PresaleReviewIdentifiedBy, 'no_vino'> {
+  if (match === 'codigo' || match === 'codigo_sin_ceros') return 'codigo';
+  if (match === 'sku') return 'sku';
+  return 'busqueda';
+}
+
+/** Cómo se resolvió un renglón en caja. `[MCP.46]` `de_mas` = vino de más y el cliente se lo quedó (se cobra). */
+export type PresaleReviewResolution = 'bien' | 'completo' | 'no_hubo' | 'devuelto' | 'de_mas';
 
 export interface PresaleReviewResultLine {
   key: string;
@@ -193,6 +357,16 @@ export interface PresaleReviewResultLine {
   reason?: string;
   /** `[MCP.18]` Nota del motivo (obligatoria con «Otro motivo»). */
   reason_note?: string;
+  /** `[MCP.42]` Lo que contó la cajera. Ausente en revisiones anteriores a que el conteo fuera obligatorio. */
+  counted?: number;
+  /** `[MCP.42]` Cómo identificó el producto. Ausente en revisiones anteriores. */
+  identified_by?: PresaleReviewIdentifiedBy;
+  /** `[MCP.54]` Cómo se contó. Ausente en revisiones anteriores (una pasada). */
+  count_mode?: PresaleReviewCountMode;
+  /** `[MCP.54]` Cuántos escaneos se hicieron en pieza por pieza. */
+  scans?: number;
+  /** `[MCP.55]` La caja lo quitó del pedido aunque llegó: no se cobró y lo contado regresó al almacén. */
+  removed?: boolean;
 }
 
 /** Lo que se guarda en `presale_picks.review`. */
@@ -200,6 +374,10 @@ export interface PresaleReviewResult {
   lines: PresaleReviewResultLine[];
   total_before: number;
   total_after: number;
+  /** `[MCP.46]` Lo que la caja puso en lugar de un faltante. Ausente = no cambió nada. */
+  substitutes?: Array<{ for_key: string; for_product_name: string; product_id: string; product_name: string; quantity: number; unit: string; line_total: number }>;
+  /** `[MCP.54]` Dónde se deja el pedido revisado. Ausente = revisión anterior. */
+  place?: PresaleReviewPlace;
 }
 
 export interface PresaleReviewFinishResponse {

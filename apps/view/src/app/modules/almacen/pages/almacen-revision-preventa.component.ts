@@ -14,7 +14,7 @@ import type {
   PresaleReviewSearchHit,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
-import { MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION } from '@megadulces/contracts';
+import { MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION, NOTA_MOTIVO_MAX } from '@megadulces/contracts';
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import { JustificantesComponent } from '../shared/justificantes.component';
 import { camposDeMotivo, motivoDe, motivosIncompletos, pidenMotivoEnCaja, type MotivoLinea } from '../shared/motivos-preventa';
@@ -33,6 +33,7 @@ import { UsoService } from '../../../core/services/uso.service';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import {
   type Accion,
+  type Identificacion,
   type ProgresoPedido,
   alEscanear,
   aplicar,
@@ -40,18 +41,28 @@ import {
   cuerpoDeCierre,
   deshacer,
   diasSinRevisar,
+  esPesable,
+  leerConteo,
+  puedeCambiarse,
+  puedeQuedarse,
   noHubo,
-  pasoDe,
   progresoInicial,
+  sanearProgreso,
   renglonActual,
   resuelto,
   resueltos,
   textoAtraso,
   filtraLaLista,
   sePuedeEscanear,
+  cuentaPiezaPorPieza,
+  puedeQuitarse,
+  textoPideQuitar,
+  motivoAlQuitar,
 } from '../revision-caja';
-import { folioDeLectura } from '@megadulces/contracts';
+import { coincidenciaDeCodigo, folioDeLectura, topeEnUnidad, type PresaleReviewPlace, type PresaleSubstituteCandidate, type PresaleSubstituteUnit } from '@megadulces/contracts';
+import { motivoHttp } from '../shared/http-motivo';
 import { esFolioDeSuite } from '../pedido-etiqueta-impresion';
+import { cuantasValidas, nivelesDeEspera } from '../lugares-espera';
 import { EtiquetaPedidoService } from '../etiqueta-pedido.service';
 import { CobrarKeplerComponent } from '../components/cobrar-kepler.component';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -85,12 +96,19 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
  * una unidad, el escaneo ya lo confirma; si no, lo pone en grande; si no es del pedido, lo dice. Sin
  * lector (o un producto sin código) se toca en la lista, que ahora pone lo pendiente arriba.
  *
- * `[MCP.31]` (David, 2026-11-24): se quitan «Está bien» y «Ya se completó». Lo revisado se ESCANEA, y un
- * escaneo da por bueno el renglón entero (`alEscanear`). A mano sólo lo que no se puede escanear
- * (`sePuedeEscanear`): sin códigos de Kepler o sin código ni SKU.
+ * `[MCP.31]` (David, 2026-11-24): se quitan «Está bien» y «Ya se completó». Lo revisado se ESCANEA.
+ * `[MCP.42]` (David, 2026-12-09): escanear, escribir el SKU o buscar sólo IDENTIFICA; la cajera teclea SIEMPRE
+ * cuántos vienen (casilla vacía, Enter guarda, sin botón que lo dé por bueno) y se cobra lo contado. Se fueron
+ * «Marcar bien a mano» y «Ya se completó (a mano)»: escanear una pieza ya no cobra lo pedido.
  * `[MCP.32]` La cajera imprime la etiqueta del pedido en el ticket de 80 mm. `[MCP.33]` Escanear la etiqueta
  * de un pedido (QR o barras) lo abre, desde la lista o desde otro pedido.
  */
+/** `[MCP.54]` «N1 · E03 · piso» — lo que se imprime y se muestra. `null` si no hubo lugar asignado. */
+export function textoLugar(p: PresaleReviewPlace | null | undefined): string | null {
+  if (!p || !p.code || p.nivel == null) return null;
+  return `N${p.nivel} · ${p.code} · ${p.tier === 'piso' ? 'piso' : 'repisa'}`;
+}
+
 @Component({
   selector: 'app-almacen-revision-preventa',
   standalone: true,
@@ -101,6 +119,14 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     <div class="surf-page in rv-page">
       <p-toast position="top-center"></p-toast>
       <p class="rv-oculto" role="status" aria-live="polite">{{ anuncio() }}</p>
+      <!-- [MCP.54] Dónde dejar el último pedido revisado: a la vista (también con el siguiente abierto) hasta el próximo cierre. -->
+      @if (ultimoLugar(); as u) {
+        <div class="rv-lugar" [class.rv-lugar-sin]="!u.conLugar" role="status">
+          <i class="pi pi-map-marker" aria-hidden="true"></i>
+          <span><span class="rv-mono">{{ u.folio }}</span> · {{ u.conLugar ? 'déjalo en' : '' }} <strong>{{ u.texto }}</strong></span>
+          <button type="button" class="rv-btn rv-btn-sm" (click)="ultimoLugar.set(null)" aria-label="Ya lo acomodé">Ya lo acomodé</button>
+        </div>
+      }
 
       @if (!abierto()) {
         <header class="rv-top">
@@ -203,6 +229,67 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
             </ul>
           }
         </app-load-state>
+
+        <!-- [MCP.54] Lugares de espera, al pie y cerrado: lo primero son los pedidos. -->
+        <section class="rv-lug" aria-labelledby="rv-lug-t">
+          <button type="button" class="rv-lug-tog" id="rv-lug-t" [attr.aria-expanded]="verLugares()" aria-controls="rv-lug-cuerpo" (click)="alternarLugares()">
+            <i class="pi" [class.pi-chevron-right]="!verLugares()" [class.pi-chevron-down]="verLugares()" aria-hidden="true"></i>
+            Lugares de espera
+            <span class="rv-sub">dónde se deja cada pedido revisado</span>
+          </button>
+          @if (verLugares()) {
+            <div id="rv-lug-cuerpo" class="rv-lug-cuerpo">
+              @switch (lugares()?.estado) {
+                @case ('cargando') { <p class="rv-sub" role="status">Cargando los lugares…</p> }
+                @case ('error') {
+                  <p class="rv-lug-err" role="alert">{{ lugares()!.error }}
+                    <button type="button" class="rv-btn rv-btn-sm" (click)="cargarLugares()">Reintentar</button></p>
+                }
+                @case ('listo') {
+                  @if (sinLugares()) {
+                    <p class="rv-sub">Todavía no hay lugares de espera: al revisar, la pantalla dice «déjalo donde siempre».{{ puedeDarDeAltaLugares ? '' : ' Pide a Gerencia que los dé de alta.' }}</p>
+                  }
+                  <ul class="rv-lug-niveles">
+                    @for (n of lugares()!.niveles; track n.nivel) {
+                      <li class="rv-lug-nivel">
+                        <span class="rv-lug-n">N{{ n.nivel }} · {{ n.tier === 'piso' ? 'piso' : 'repisa' }}</span>
+                        <span class="rv-sub">{{ n.tier === 'piso' ? 'pedidos con caja, bulto o cubeta' : 'pedidos que van en bolsa' }}</span>
+                        @if (n.lugares.length) {
+                          <span>{{ n.lugares.length }} {{ n.lugares.length === 1 ? 'lugar' : 'lugares' }} · {{ n.pedidos }} {{ n.pedidos === 1 ? 'pedido esperando' : 'pedidos esperando' }}</span>
+                          <span class="rv-lug-codigos">
+                            @for (l of n.lugares; track l.id) { <span class="rv-lug-cod"><span class="rv-mono">{{ l.code }}</span> · {{ l.pedidos }}</span> }
+                          </span>
+                        } @else {
+                          <span class="rv-sub">Sin lugares</span>
+                        }
+                      </li>
+                    }
+                  </ul>
+                  @if (puedeDarDeAltaLugares) {
+                    <div class="rv-lug-alta">
+                      <span class="rv-lug-n">Dar de alta</span>
+                      <app-segmented [options]="opcionesNivel" [value]="'' + altaNivel()" ariaLabel="Nivel"
+                                     (valueChange)="altaNivel.set($any(+$event)); altaConfirmar.set(false)"></app-segmented>
+                      <label class="rv-lug-cuantas">Cuántos
+                        <input type="text" inputmode="numeric" maxlength="2" class="rv-mono" [value]="altaTexto()"
+                               (input)="altaTexto.set($any($event.target).value); altaConfirmar.set(false)" aria-describedby="rv-lug-ayuda" />
+                      </label>
+                      @if (altaConfirmar()) {
+                        <button type="button" class="rv-btn rv-btn-ok" [disabled]="dandoDeAlta()" (click)="darDeAltaLugares()">
+                          Sí, dar de alta {{ altaCuantas() }} en N{{ altaNivel() }}
+                        </button>
+                        <button type="button" class="rv-btn" (click)="altaConfirmar.set(false)">Cancelar</button>
+                      } @else {
+                        <button type="button" class="rv-btn" [disabled]="altaCuantas() === null" (click)="darDeAltaLugares()">Dar de alta</button>
+                      }
+                      <span id="rv-lug-ayuda" class="rv-sub">{{ altaCuantas() === null ? 'De 1 a 20 a la vez.' : 'Toman los siguientes códigos libres (E01 a E99). Todavía no se pueden quitar desde aquí: revisa bien el nivel.' }}</span>
+                    </div>
+                  }
+                }
+              }
+            </div>
+          }
+        </section>
       } @else {
         <!-- ─────────── UN PEDIDO ─────────── -->
         <header class="rv-top">
@@ -240,6 +327,12 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
               <!-- [MCP.40.3.1] Quien tiene la clave cobra aquí el pedido ya revisado: la Suite escribe el ticket en Kepler. -->
               @if (puedeCobrarEnKepler) {
                 <app-cobrar-kepler [orderId]="d.order.order_id" [cliente]="d.order.customer_name || ''" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
+                <!-- [MCP.40.3.1] Al terminar la revisión se queda aquí para cobrar; de aquí se sigue. -->
+                @if (otros()[0]; as sig) {
+                  <button type="button" class="rv-btn" (click)="abrir(sig.order_id)">Seguir con el siguiente · {{ sig.code }}</button>
+                } @else {
+                  <button type="button" class="rv-btn" (click)="cerrarDetalle()">Volver a la lista</button>
+                }
               }
             } @else {
               <div class="rv-prog">
@@ -248,7 +341,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
               </div>
               <!-- [MCP.10.3] El lector escribe aquí; también se escribe a mano: código, SKU o nombre. Si el campo
                    pierde el foco se dice: un escaneo perdido no avisa. -->
-              <div class="rv-scan">
+              <div class="rv-scan" [class.rv-contando]="!!editando()">
                 <label class="rv-scan-l" for="rv-scan-in"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea o escribe: código, SKU o nombre</label>
                 <input #escaner id="rv-scan-in" class="rv-scan-in" type="text" inputmode="search" autocomplete="off" enterkeyhint="search"
                        (input)="alEscribir($event)" (keydown.enter)="alEnter($event)" (keydown.escape)="limpiarBusqueda()" />
@@ -291,20 +384,27 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
               }
 
               @if (actual(); as l) {
-                @if (editando()) {
+                @if (editando(); as e) {
+                  <!-- [MCP.42] Identificado el producto, la cajera TECLEA cuántos vienen. La casilla nace vacía: no hay
+                       número que aceptar con Enter, ni botón que lo dé por bueno sin contar. -->
                   <section tabindex="-1" class="rv-actual" aria-live="polite">
                     <span class="rv-flecha">▶ REVISANDO · CONTAR</span>
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    <span class="rv-pregunta">¿Cuántos vienen?</span>
-                    <div class="rv-paso">
-                      <button type="button" (click)="mover(-1)" aria-label="Uno menos"><i class="pi pi-minus" aria-hidden="true"></i></button>
-                      <span class="rv-num">{{ editando()!.n }}<small>{{ unidadTexto(editando()!.n, l.unit) }} · deben ser {{ l.ordered }}</small></span>
-                      <button type="button" (click)="mover(1)" aria-label="Uno más"><i class="pi pi-plus" aria-hidden="true"></i></button>
-                    </div>
-                    <button type="button" class="rv-btn rv-btn-ok" (click)="guardarConteo(l)">Guardar</button>
-                    <button type="button" class="rv-btn" (click)="editando.set(null)">Cancelar</button>
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    <span class="rv-cant">Deben ser <span class="rv-mono">{{ cantidadTexto(l.ordered, l.unit) }}</span></span>
+                    <label class="rv-pregunta" for="rv-conteo">¿Cuántos vienen? <small>en {{ unidadTexto(2, l.unit) }}</small></label>
+                    <input #conteo id="rv-conteo" class="rv-conteo-in" type="text" autocomplete="off" enterkeyhint="done"
+                           [attr.inputmode]="esPesable(l.unit) ? 'decimal' : 'numeric'" [value]="e.texto"
+                           [attr.aria-invalid]="errorConteo(l) ? 'true' : null" [attr.aria-describedby]="errorConteo(l) ? 'rv-conteo-err' : null"
+                           (input)="alTeclearConteo($event)" (keydown.enter)="alEnterConteo($event, l)" (keydown.escape)="cancelarConteo()" />
+                    @if (errorConteo(l); as msg) {
+                      <p id="rv-conteo-err" class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>{{ msg }}</span></p>
+                    } @else {
+                      <p class="rv-conteo-tip">Escribe el número y presiona Enter.</p>
+                    }
+                    <button type="button" class="rv-btn" (click)="cancelarConteo()">Cancelar</button>
                   </section>
                 } @else if (estadoDe(l) === 'por_revisar') {
                   <section tabindex="-1" class="rv-actual">
@@ -312,15 +412,17 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
                     <span class="rv-cant">Deben ser <span class="rv-mono">{{ cantidadTexto(l.ordered, l.unit) }}</span></span>
-                    <!-- [MCP.31] Ya no hay «Está bien»: se escanea. A mano sólo lo que no se puede escanear. -->
-                    @if (sePuedeEscanear(l)) {
-                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanéalo para marcarlo bien.</span>
+                    <!-- [MCP.42] Ni «Está bien» ni «a mano»: se identifica y se cuenta, siempre. -->
+                    @if (cuentaPiezaPorPieza(l)) {
+                      <!-- [MCP.54] Lo corto se cuenta escaneando cada pieza. -->
+                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea cada pieza: son {{ l.ordered }}. Si no vino nada, tócalo y escribe 0.</span>
+                    } @else if (sePuedeEscanear(l)) {
+                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanéalo o escribe su SKU, y luego cuántos vienen.</span>
                     } @else {
-                      <span class="rv-espera">{{ hayCodigos() ? 'Este producto no tiene código de barras.' : 'No se pudieron leer los códigos de Kepler.' }} Revísalo a la vista.</span>
-                      <button type="button" class="rv-btn rv-btn-ok" (click)="hacer(l, { tipo: 'bien' })">Marcar bien a mano <i class="pi pi-check" aria-hidden="true"></i></button>
+                      <span class="rv-espera">{{ hayCodigos() ? 'Este producto no tiene código de barras.' : 'No se pudieron leer los códigos de Kepler.' }} Escribe su SKU o búscalo, y luego cuántos vienen.</span>
                     }
-                    <button type="button" class="rv-btn" (click)="contar(l)">No coincide</button>
                   </section>
                 } @else if (estadoDe(l) === 'falta') {
                   <section tabindex="-1" class="rv-actual rv-actual-falta">
@@ -328,23 +430,117 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    <span class="rv-falta">Se pidieron {{ l.ordered }} y vienen {{ marca(l)!.vienen }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}</span>
-                    <span class="rv-hay" [class.rv-hay-no]="l.stock?.state !== 'con_existencia'">{{ textoExistencia(l) }}</span>
-                    @if (l.restorable) {
-                      <!-- [MCP.31] Lo que trae el surtidor se escanea; a mano sólo si no se puede escanear. -->
-                      @if (sePuedeEscanear(l)) {
-                        <span class="rv-espera">Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, escanéalo.</span>
-                      } @else {
-                        <span class="rv-espera">Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, márcalo aquí.</span>
-                        <button type="button" class="rv-btn rv-btn-ok" (click)="hacer(l, { tipo: 'completar' })">Ya se completó (a mano) <i class="pi pi-check" aria-hidden="true"></i></button>
-                      }
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    @if (marca(l)?.contado == null) {
+                      <span class="rv-falta">Se pidieron {{ l.ordered }} y el surtidor dejó {{ l.picked }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}</span>
+                    } @else if (marca(l)?.escaneos != null) {
+                      <span class="rv-falta">Escaneaste {{ marca(l)!.escaneos }} de {{ l.ordered }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}. Si vienen más, escanea la siguiente pieza.</span>
                     } @else {
+                      <span class="rv-falta">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.contado }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}</span>
+                    }
+                    <span class="rv-hay" [class.rv-hay-no]="l.stock?.state !== 'con_existencia'">{{ textoExistencia(l) }}</span>
+                    <!-- [MCP.42] Lo que trae el surtidor se vuelve a identificar y se cuenta TODO lo que hay: no se completa de un toque. -->
+                    @if (!l.restorable) {
                       <span class="rv-espera">Este producto se quitó del pedido al surtir y ya no se puede agregar desde aquí. Avísale a la vendedora.</span>
                     }
+                    @if (marca(l)?.contado == null) {
+                      <span class="rv-espera">Primero {{ sePuedeEscanear(l) ? 'escanéalo o escribe su SKU' : 'escribe su SKU o búscalo' }}, y cuenta lo que vino (si no vino nada, escribe 0).</span>
+                    } @else if (l.restorable) {
+                      <span class="rv-espera">Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} y escribe cuántos vienen en total.</span>
+                    }
+                    <!-- [MCP.46] Cambiar lo que faltó por otro producto que sí está: se identifica y se cuenta como cualquiera. -->
+                    @if (cambiando(); as cb) {
+                      @if (cb.key === l.key) {
+                        <div class="rv-cambio" role="group" [attr.aria-label]="'Cambiar ' + l.product_name + ' por otro producto'">
+                          @if (cb.elegido; as e) {
+                            <!-- [MCP.49] La unidad en que viene lo que se pone: la que la cajera tiene en la mano. -->
+                            @if (e.c.units.length > 1) {
+                              <div class="rv-unidades" role="radiogroup" [attr.aria-label]="'Unidad de ' + e.c.product_name">
+                                @for (u of e.c.units; track u.unit) {
+                                  <button type="button" role="radio" class="rv-unidad" [class.on]="u.unit === e.unit" [attr.aria-checked]="u.unit === e.unit"
+                                          (pointerdown)="$event.preventDefault()" (click)="unidadDeSustituto(u)">
+                                    {{ u.unit }}@if (u.factor > 1) { <small>de {{ u.factor }}</small> }@if (u.price != null) { <small>{{ u.price | currency:'MXN':'symbol-narrow':'1.2-2' }}</small> }
+                                  </button>
+                                }
+                              </div>
+                            }
+                            <label class="rv-pregunta" for="rv-sus-conteo">¿Cuántos de {{ e.c.product_name }} pones? <small>en {{ unidadTexto(2, e.unit) }}</small></label>
+                            <input #susConteo id="rv-sus-conteo" class="rv-conteo-in" type="text" autocomplete="off" enterkeyhint="done"
+                                   [attr.inputmode]="esPesable(e.unit) ? 'decimal' : 'numeric'" [value]="cb.texto"
+                                   (input)="alTeclearSus($event)" (keydown.enter)="guardarSustituto($event, l)" (keydown.escape)="cancelarCambio()" />
+                            @if (errorSus(); as msg) { <p class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>{{ msg }}</span></p> }
+                            @else { <p class="rv-conteo-tip">Escribe el número y presiona Enter.</p> }
+                          } @else {
+                            <label class="rv-scan-l" for="rv-sus-q"><i class="pi pi-sync" aria-hidden="true"></i> ¿Qué pones en lugar de {{ l.product_name }}?</label>
+                            <input #susQ id="rv-sus-q" class="rv-scan-in" type="text" inputmode="search" autocomplete="off" enterkeyhint="search"
+                                   placeholder="Escanéalo, escribe el SKU o el nombre" (keydown.enter)="buscarSustituto($event)" (keydown.escape)="cancelarCambio()" />
+                            @if (cb.estado === 'buscando') {
+                              <p class="rv-scan-msg"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i><span>Buscando…</span></p>
+                            } @else if (cb.estado === 'error') {
+                              <p class="rv-scan-msg rv-scan-warn"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ cb.error }}</span></p>
+                            } @else if (!cb.candidatos.length) {
+                              <p class="rv-scan-msg"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ cb.q ? 'Nada coincide con «' + cb.q + '» (con precio en esta sucursal).' : 'Sin sugerencias: escanéalo o busca por nombre.' }}</span></p>
+                            } @else {
+                              <ul class="rv-hits">
+                                @for (c of cb.candidatos; track c.product_id) {
+                                  <li>
+                                    <button type="button" class="rv-hit" (click)="elegirSustituto(c)">
+                                      <span class="rv-hit-n">{{ c.product_name }}<small>{{ c.sku ? 'SKU ' + c.sku : '' }}@if (c.units[0]; as u) { · {{ u.price != null ? (u.price | currency:'MXN':'symbol-narrow':'1.2-2') + ' / ' + u.unit + ' (precio de Kepler)' : u.unit }} }</small></span>
+                                      <span class="rv-hit-go">Poner <i class="pi pi-arrow-right" aria-hidden="true"></i></span>
+                                    </button>
+                                  </li>
+                                }
+                              </ul>
+                            }
+                          }
+                          <button type="button" class="rv-btn rv-btn-sm" (click)="cancelarCambio()">Cancelar</button>
+                        </div>
+                      }
+                    }
+                    <!-- [MCP.50] No llegó la caja completa y vienen paquetes o piezas del MISMO producto. -->
+                    @if (otraUnidad(); as ou) {
+                      @if (ou.key === l.key) {
+                        <div class="rv-cambio" role="group" [attr.aria-label]="'Contar ' + l.product_name + ' en otra unidad'">
+                          @if (ou.estado === 'buscando') {
+                            <p class="rv-scan-msg"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i><span>Buscando sus otras presentaciones…</span></p>
+                          } @else if (ou.estado === 'error') {
+                            <p class="rv-scan-msg rv-scan-warn"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ ou.error }}</span></p>
+                          } @else if (!ou.units.length) {
+                            <p class="rv-scan-msg"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ l.product_name }} no tiene una presentación más chica que {{ l.unit }} con precio en esta sucursal.</span></p>
+                          } @else {
+                            <span class="rv-scan-l">¿En qué viene lo que llegó de {{ l.product_name }}?</span>
+                            <div class="rv-unidades" role="radiogroup" [attr.aria-label]="'Unidad de ' + l.product_name">
+                              @for (u of ou.units; track u.unit) {
+                                <button type="button" role="radio" class="rv-unidad" [class.on]="u.unit === ou.elegida?.unit" [attr.aria-checked]="u.unit === ou.elegida?.unit"
+                                        (pointerdown)="$event.preventDefault()" (click)="elegirOtraUnidad(u)">
+                                  {{ u.unit }}@if (u.factor > 1) { <small>de {{ u.factor }}</small> }@if (u.price != null) { <small>{{ u.price | currency:'MXN':'symbol-narrow':'1.2-2' }}</small> }
+                                </button>
+                              }
+                            </div>
+                            @if (ou.elegida; as u) {
+                              <label class="rv-pregunta" for="rv-ou-conteo">¿Cuántos {{ unidadTexto(2, u.unit) }} vienen? <small>caben hasta {{ topeOtraUnidad(l, u) }}</small></label>
+                              <input #ouConteo id="rv-ou-conteo" class="rv-conteo-in" type="text" autocomplete="off" enterkeyhint="done"
+                                     [attr.inputmode]="esPesable(u.unit) ? 'decimal' : 'numeric'" [value]="ou.texto"
+                                     (input)="alTeclearOtraUnidad($event)" (keydown.enter)="guardarOtraUnidad($event, l)" (keydown.escape)="cancelarOtraUnidad()" />
+                              @if (errorOtraUnidad(l); as msg) { <p class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>{{ msg }}</span></p> }
+                              @else { <p class="rv-conteo-tip">Escribe el número y presiona Enter.</p> }
+                            }
+                          }
+                          <button type="button" class="rv-btn rv-btn-sm" (click)="cancelarOtraUnidad()">Cancelar</button>
+                        </div>
+                      }
+                    }
                     <div class="rv-btns3">
-                      @if (l.restorable) { <button type="button" class="rv-btn rv-btn-sm" (click)="contar(l)">Trajo otra cantidad</button> }
                       <button type="button" class="rv-btn rv-btn-sm" (click)="hacer(l, { tipo: 'despues' })">Seguir con otro</button>
-                      <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" (click)="hacer(l, { tipo: 'nohay' })">No hay</button>
+                      @if (puedeCambiarse(l, marca(l)) && cambiando()?.key !== l.key) {
+                        <button type="button" class="rv-btn rv-btn-sm" (click)="abrirCambio(l)">Cambiar por otro producto</button>
+                      }
+                      @if (puedeCambiarse(l, marca(l)) && l.factor > 1 && otraUnidad()?.key !== l.key) {
+                        <button type="button" class="rv-btn rv-btn-sm" (click)="abrirOtraUnidad(l)">Contar en otra unidad</button>
+                      }
+                      @if (marca(l)?.contado != null) {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" (click)="hacer(l, { tipo: 'nohay' })">No hay</button>
+                      }
                     </div>
                   </section>
                 } @else if (estadoDe(l) === 'sobra') {
@@ -353,10 +549,14 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    <span class="rv-sobra">Se pidieron {{ l.ordered }} y vienen {{ marca(l)!.vienen }}: sobran {{ cantidadTexto(sobran(l), l.unit) }}</span>
-                    <span class="rv-espera">Devuélvele {{ cantidadTexto(sobran(l), l.unit) }} al surtidor.</span>
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    <span class="rv-sobra">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.vienen }}: sobran {{ cantidadTexto(sobran(l), l.unit) }}</span>
+                    <span class="rv-espera">Devuélvele {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
                     <button type="button" class="rv-btn rv-btn-ok" (click)="hacer(l, { tipo: 'devuelto' })">Ya los devolví <i class="pi pi-check" aria-hidden="true"></i></button>
-                    <button type="button" class="rv-btn rv-btn-sm" (click)="contar(l)">Contar otra vez</button>
+                    <!-- [MCP.46] Para que la venta no se pierda: el cliente se queda con lo de más y se cobra todo lo contado. -->
+                    @if (puedeQuedarse(l, marca(l))) {
+                      <button type="button" class="rv-btn" (click)="hacer(l, { tipo: 'quedar' })">Se queda con lo de más</button>
+                    }
                   </section>
                 }
               } @else {
@@ -366,8 +566,14 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                     <span class="rv-aviso">No se cobra lo que no hubo:
                       @for (x of faltantes(); track x.line.key; let ult = $last) { {{ cantidadTexto(x.faltan, x.line.unit) }} de {{ x.line.product_name }}{{ ult ? '.' : ', ' }} }
                     </span>
-                  } @else {
+                  } @else if (!quitados().length) {
                     <span>Todos los productos están bien.</span>
+                  }
+                  <!-- [MCP.55] Lo quitado se dice aparte: llegó, no se cobra y se devuelve. -->
+                  @if (quitados().length) {
+                    <span class="rv-aviso">Se quita del pedido y se devuelve al almacén:
+                      @for (x of quitados(); track x.key; let ult = $last) { {{ cantidadTexto(marca(x)?.contado ?? 0, x.unit) }} de {{ x.product_name }}{{ ult ? '.' : ', ' }} }
+                    </span>
                   }
                   <!-- [MCP.18] Lo que la CAJA deja por debajo de lo surtido lleva su porqué (ya viene «No venía en el carrito»). -->
                   @for (l of pidenMotivo(); track l.key) {
@@ -384,7 +590,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                   }
                   <button type="button" class="rv-btn rv-btn-ok" [disabled]="trabajando() || motivosSinCompletar().length > 0" (click)="terminar(d)">
                     @if (trabajando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
-                    Terminar y seguir con el siguiente
+                    {{ puedeCobrarEnKepler ? 'Terminar la revisión y cobrar' : 'Terminar y seguir con el siguiente' }}
                   </button>
                 </div>
               }
@@ -416,19 +622,26 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                 <h2 class="rv-items-h">Ya revisados · {{ revisadosLista().length }}</h2>
                 <ul class="rv-items">
                   @for (x of revisadosLista(); track x.key) {
-                    <li class="rv-item" [class.rv-item-ok]="estadoDe(x) !== 'nohay'" [class.rv-item-no]="estadoDe(x) === 'nohay'">
+                    <li class="rv-item" [class.rv-item-ok]="estadoDe(x) !== 'nohay' && estadoDe(x) !== 'quitado'" [class.rv-item-no]="estadoDe(x) === 'nohay' || estadoDe(x) === 'quitado'">
                       <ng-container *ngTemplateOutlet="renglon; context: { $implicit: x }"></ng-container>
+                      <!-- [MCP.55] Llegó pero ya no se quiere: se quita con su motivo, y se puede deshacer. -->
+                      @if (puedeQuitarse(marca(x))) {
+                        <button type="button" class="rv-btn rv-btn-sm" (click)="quitar(x)" [attr.aria-label]="'Quitar del pedido ' + x.product_name">Quitar del pedido</button>
+                      } @else if (estadoDe(x) === 'quitado') {
+                        <button type="button" class="rv-btn rv-btn-sm" (click)="noQuitar(x)" [attr.aria-label]="'No quitar ' + x.product_name">No quitar</button>
+                      }
                     </li>
                   }
                 </ul>
               }
               <ng-template #renglon let-x>
                 <span class="rv-item-n">
-                  @if (estadoDe(x) === 'nohay') { <i class="pi pi-times" aria-hidden="true"></i> }
+                  @if (estadoDe(x) === 'nohay' || estadoDe(x) === 'quitado') { <i class="pi pi-times" aria-hidden="true"></i> }
                   @else if (resuelto(marca(x))) { <i class="pi pi-check" aria-hidden="true"></i> }
                   {{ x.product_name }}{{ marca(x)?.despues && !resuelto(marca(x)) ? ' · esperando al surtidor' : '' }}
                   @if (x.sku) { <span class="rv-sku">SKU {{ x.sku }}</span> }
                   @if (x.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ x.substitutes_for }}</span> }
+                  @if (x.removal_request && estadoDe(x) !== 'quitado') { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(x.removal_request) }}</span> }
                 </span>
                 <span class="rv-mono">{{ textoRenglon(x) }}</span>
               </ng-template>
@@ -462,6 +675,30 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-h2 { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-lg); font-weight: 800; }
     .rv-sub { font-size: var(--fs-body); color: var(--text-muted); }
     .rv-folio, .rv-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .rv-lug { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
+    .rv-lug-tog { display: flex; align-items: baseline; gap: var(--sp-2); min-height: var(--tap-min); background: none; border: 0; padding: 0;
+      color: var(--text-main); font-size: var(--fs-lg); font-weight: 800; cursor: pointer; }
+    .rv-lug-tog:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    .rv-lug-cuerpo { display: grid; gap: var(--sp-3); margin-top: var(--sp-2); }
+    .rv-lug-err { color: var(--bad-soft-fg); display: flex; gap: var(--sp-2); align-items: center; }
+    .rv-lug-niveles { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+    .rv-lug-nivel { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); }
+    .rv-lug-n { font-weight: 800; }
+    .rv-lug-codigos { display: flex; flex-wrap: wrap; gap: var(--sp-2); width: 100%; }
+    .rv-lug-cod { padding: 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-md); }
+    .rv-lug-alta { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); align-items: center; }
+    .rv-lug-cuantas { display: flex; gap: var(--sp-2); align-items: center; }
+    .rv-lug-cuantas input { width: 4rem; min-height: var(--tap-min); padding: 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-md);
+      background: var(--card-bg); color: var(--text-main); font-size: var(--fs-lg); text-align: center; }
+    .rv-lug-cuantas input:focus-visible { outline: none; border-color: var(--action); }
+    .rv-lugar { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
+      border-radius: var(--r-md); border: 1px solid var(--ok-fg); background: var(--ok-soft-bg); color: var(--ok-soft-fg); font-size: var(--fs-lg); }
+    /* [MCP.54] El texto se lleva el ancho; «Ya lo acomodé» mide lo que su texto (el width:100% de .rv-btn aplastaba
+       el aviso a una palabra por renglón) y en el teléfono baja a su propio renglón (ver @container). */
+    .rv-lugar { flex-wrap: wrap; }
+    .rv-lugar > span { flex: 1 1 14rem; }
+    .rv-lugar > .rv-btn-sm { flex: none; width: auto; min-height: var(--tap-min); }
+    .rv-lugar-sin { border-color: var(--info-fg); background: var(--info-soft-bg); color: var(--info-soft-fg); font-size: var(--fs-body); }
     .rv-banda { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3);
       border-radius: var(--r-md); border: 1px solid var(--warn-fg); color: var(--warn-soft-fg); font-size: var(--fs-body); } /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */
     .rv-volver { min-width: var(--tap-min); min-height: var(--tap-min); border: 1px solid var(--border-color); border-radius: var(--r-md);
@@ -517,6 +754,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-sku { display: block; font-family: var(--font-mono); font-size: var(--fs-body); font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
     .rv-item .rv-sku { font-size: var(--fs-body); font-weight: 500; }
     /* [MCP.13] El surtidor puso este producto en lugar de otro que no hubo. */
+    .rv-pide-quitar { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--warn-soft-fg); }
     .rv-en-lugar { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--info-fg); }
     .rv-cant, .rv-pregunta { font-size: var(--fs-lg); font-weight: 700; }
     .rv-falta { font-size: var(--fs-lg); font-weight: 800; color: var(--warn-soft-fg); }
@@ -527,7 +765,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-btn { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 3.5rem; width: 100%;
       padding: 0 var(--sp-4); border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
       color: var(--text-main); font-size: var(--fs-lg); font-weight: 800; cursor: pointer; }
-    .rv-btn:focus-visible, .rv-card:focus-visible, .rv-pill:focus-visible, .rv-volver:focus-visible, .rv-paso button:focus-visible, .rv-item-tocar:focus-visible {
+    .rv-btn:focus-visible, .rv-card:focus-visible, .rv-pill:focus-visible, .rv-volver:focus-visible, .rv-item-tocar:focus-visible {
       outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .rv-btn:disabled { cursor: not-allowed; opacity: .6; }
     /* [GP.RF.13] «Está bien» llevaba blanco sobre --ok-fg: 3.30:1 (medido en el navegador). Con --ok-soft-fg, 7.13. */
@@ -536,11 +774,23 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-btn-mal { color: var(--bad-fg); border-color: var(--bad-border); }
     .rv-btn-atras { width: auto; align-self: flex-start; min-height: 3.25rem; font-size: var(--fs-body); margin-bottom: var(--sp-3); }
     .rv-btns3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--sp-2); }
-    .rv-paso { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) 4.5rem; gap: var(--sp-3); align-items: center; }
-    .rv-paso button { min-height: 4.5rem; border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
-      color: var(--text-main); font-size: var(--fs-h2); cursor: pointer; }
-    .rv-num { text-align: center; font-family: var(--font-mono); font-size: var(--fs-display); font-weight: 700; line-height: 1; }
-    .rv-num small { display: block; margin-top: var(--sp-1); font-family: inherit; font-size: var(--fs-body); font-weight: 700; color: var(--text-muted); }
+    /* [MCP.42] La cantidad se TECLEA: casilla grande, con número de caja de cobro, sin flechas. */
+    .rv-pregunta small { font-size: var(--fs-body); font-weight: 600; color: var(--text-muted); }
+    .rv-conteo-in { min-height: 4.5rem; width: 100%; padding: 0 var(--sp-4); border: 2px solid var(--border-color); border-radius: var(--r-lg);
+      background: var(--card-bg); color: var(--text-main); font-family: var(--font-mono); font-size: var(--fs-display); font-weight: 700; text-align: center; }
+    .rv-conteo-in:focus-visible { outline: none; border-color: var(--action); }
+    .rv-conteo-in[aria-invalid='true'] { border-color: var(--bad-fg); }
+    .rv-conteo-tip { margin: 0; font-size: var(--fs-body); color: var(--text-muted); }
+    /* [MCP.46] El panel de «Cambiar por otro producto», dentro de la tarjeta del faltante. */
+    .rv-cambio { display: grid; gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); }
+    /* [MCP.49][MCP.50] La unidad en que viene: botones grandes, la elegida con el color de acción. */
+    .rv-unidades { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+    .rv-unidad { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 6rem;
+      min-height: var(--tap-min); padding: var(--sp-2) var(--sp-3); border: 2px solid var(--border-color); border-radius: var(--r-lg);
+      background: var(--card-bg); color: var(--text-main); font-weight: 800; font-size: var(--fs-body); cursor: pointer; }
+    .rv-unidad small { font-weight: 500; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rv-unidad.on { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+    .rv-unidad:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
     .rv-fin { display: flex; flex-direction: column; gap: var(--sp-2); align-items: stretch; text-align: center; padding: var(--sp-4);
       border-radius: var(--r-xl); background: var(--ok-soft-bg); color: var(--ok-soft-fg); margin-bottom: var(--sp-3); font-size: var(--fs-body); }
     .rv-fin b { font-size: var(--fs-lg); }
@@ -553,6 +803,12 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-item-n { flex: 1; min-width: 0; }
     .rv-item-ok { border-color: transparent; background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
     .rv-item-no { border-color: transparent; background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
+    /* [MCP.55] Con «Quitar del pedido» en la fila: el nombre se lleva el ancho, la cantidad no se parte y el botón
+       mide lo que su texto (el width:100% de .rv-btn aplastaba el nombre a una palabra por renglón). */
+    .rv-item { flex-wrap: wrap; }
+    .rv-item-n { flex: 1 1 14rem; }
+    .rv-item > .rv-mono { flex: none; white-space: nowrap; font-weight: 700; }
+    .rv-item > .rv-btn-sm { flex: none; width: auto; min-height: var(--tap-min); }
     /* [MCP.10.2] Lo que falta revisar es un botón: se toca el que se tiene en la mano. */
     .rv-items-tip { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
     .rv-item-tocar { width: 100%; min-height: var(--tap-min); text-align: left; cursor: pointer; border-width: 2px;
@@ -573,6 +829,9 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .rv-scan-off { display: none; font-size: var(--fs-body); font-weight: 700; color: var(--warn-soft-fg); cursor: pointer; }
     .rv-scan:not(:focus-within) .rv-scan-off { display: block; }
     .rv-scan:not(:focus-within) .rv-scan-in { border-color: var(--warn-fg); }
+    /* [MCP.42] Mientras se cuenta, el foco está (a propósito) en la casilla de la cantidad: no es un lector perdido. */
+    .rv-scan.rv-contando .rv-scan-off { display: none; }
+    .rv-scan.rv-contando .rv-scan-in { border-color: var(--border-color); }
     .rv-scan-msg { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-lg); font-weight: 800; color: var(--text-main); }
     .rv-scan-ok { color: var(--ok-soft-fg); }
     .rv-scan-warn { color: var(--warn-soft-fg); }
@@ -609,6 +868,8 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
       .rv-nombre { font-size: var(--fs-lg); }
       .rv-btns3 { grid-template-columns: minmax(0, 1fr); }
       .rv-actual { padding: var(--sp-3); }
+      /* [MCP.55] En el teléfono, «Quitar del pedido» baja a su propio renglón, a todo lo ancho, para el pulgar. */
+      .rv-item > .rv-btn-sm, .rv-lugar > .rv-btn-sm { flex-basis: 100%; }
     }
     @media (prefers-reduced-motion: reduce) { .rv-barra span { transition: none; } }
   `],
@@ -631,6 +892,60 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
    * clave no se le ofrece un panel que le contestaría 403.
    */
   readonly puedeCobrarEnKepler = inject(PermissionsService).hasExplicit(Permission.PREVENTA_COBRAR_EN_KEPLER);
+
+  // ── [MCP.54] Lugares de espera: N1 piso (lleva caja), N2–N3 repisa (va en bolsa) ─────────────────────────────
+  /** Quien administra las ubicaciones (D-54.5: Gerencia) da de alta; los demás sólo ven. */
+  readonly puedeDarDeAltaLugares = inject(PermissionsService).has(Permission.ALMACEN_UBICACIONES_GESTIONAR);
+  readonly verLugares = signal(false);
+  readonly lugares = signal<{ estado: 'cargando' | 'listo' | 'error'; error?: string; niveles: ReturnType<typeof nivelesDeEspera> } | null>(null);
+  readonly altaNivel = signal<1 | 2 | 3>(1);
+  readonly altaTexto = signal('1');
+  readonly altaConfirmar = signal(false);
+  readonly dandoDeAlta = signal(false);
+  readonly altaCuantas = computed(() => cuantasValidas(this.altaTexto()));
+  readonly opcionesNivel = [
+    { value: '1', label: 'N1 · piso' },
+    { value: '2', label: 'N2 · repisa' },
+    { value: '3', label: 'N3 · repisa' },
+  ];
+  readonly sinLugares = computed(() => (this.lugares()?.niveles ?? []).every((n) => !n.lugares.length));
+
+  alternarLugares(): void {
+    const abrir = !this.verLugares();
+    this.verLugares.set(abrir);
+    if (abrir) this.cargarLugares();
+  }
+
+  cargarLugares(): void {
+    this.lugares.set({ estado: 'cargando', niveles: this.lugares()?.niveles ?? [] });
+    this.api.places().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => this.lugares.set({ estado: 'listo', niveles: nivelesDeEspera(r.data) }),
+      error: (e) => this.lugares.set({ estado: 'error', error: mensaje(e, 'No se pudieron cargar los lugares de espera.'), niveles: [] }),
+    });
+  }
+
+  /** Primer toque: pide confirmar (dar de alta no se deshace desde aquí). Segundo: los da de alta. */
+  darDeAltaLugares(): void {
+    const n = this.altaCuantas();
+    if (n === null || this.dandoDeAlta()) return;
+    if (!this.altaConfirmar()) { this.altaConfirmar.set(true); return; }
+    this.dandoDeAlta.set(true);
+    this.api.addPlaces(this.altaNivel(), n).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.dandoDeAlta.set(false);
+        this.altaConfirmar.set(false);
+        this.lugares.set({ estado: 'listo', niveles: nivelesDeEspera(r.data) });
+        const t = `Se dieron de alta en N${this.altaNivel()}: ${(r.added ?? []).join(', ')}. Ponle a cada lugar su letrero con ese código.`;
+        this.toast.add({ severity: 'success', summary: t, life: 9000 });
+        this.anuncio.set(t);
+      },
+      error: (e) => {
+        this.dandoDeAlta.set(false);
+        this.altaConfirmar.set(false);
+        this.toast.add({ severity: 'error', summary: mensaje(e, 'No se pudieron dar de alta los lugares.'), life: 8000 });
+      },
+    });
+  }
   /** `[GP.RF.42]` Cuándo se abrió el pedido y si la revisión venía guardada: dos causas candidatas de un rechazo. */
   private abiertoEn = 0;
   private retomado = false;
@@ -640,6 +955,35 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   /** `[MCP.32]` Mientras se arma la etiqueta (el QR se baja la primera vez): un toque, una impresión. */
   readonly imprimiendo = signal(false);
   readonly sePuedeEscanear = sePuedeEscanear;
+  readonly cuentaPiezaPorPieza = cuentaPiezaPorPieza;
+  readonly puedeQuitarse = puedeQuitarse;
+  readonly textoPideQuitar = textoPideQuitar;
+  /** `[MCP.55]` Lo que se quitó del pedido aunque llegó. */
+  readonly quitados = computed(() => (this.detalle()?.lines ?? []).filter((l) => this.progreso().marcas[l.key]?.estado === 'quitado'));
+
+  /**
+   * `[MCP.55]` «Quitar del pedido»: llegó pero ya no se quiere. Se marca con el motivo que casi siempre es
+   * («Lo pidió quitar el vendedor o el cliente»), que se puede cambiar abajo antes de terminar. Se deshace con
+   * «No quitar» o con «Anterior».
+   */
+  quitar(l: PresaleReviewLine): void {
+    if (!puedeQuitarse(this.marca(l))) return;
+    this.hacer(l, { tipo: 'quitar' });
+    // [MCP.56] Si el vendedor lo pidió, lo que dijo viaja como nota del motivo.
+    if (!this.motivosLinea()[l.key]) this.ponerMotivo(l.key, motivoAlQuitar(l.removal_request, NOTA_MOTIVO_MAX));
+    const t = `${l.product_name}: se quita del pedido. No se cobra; devuelve ${cantidadTexto(this.marca(l)?.contado ?? 0, l.unit)} al almacén.`;
+    this.anuncio.set(t);
+    this.toast.add({ severity: 'info', summary: t, life: 6000 });
+  }
+
+  /** `[MCP.55]` Deshace «Quitar del pedido»: vuelve a lo que se contó. */
+  noQuitar(l: PresaleReviewLine): void {
+    const m = this.marca(l);
+    if (m?.estado !== 'quitado' || m.contado == null) return;
+    this.hacer(l, { tipo: 'contar', vienen: m.contado, por: m.por ?? 'busqueda' });
+  }
+  /** `[MCP.54]` Dónde dejar el último pedido revisado: se queda a la vista hasta el siguiente cierre. */
+  readonly ultimoLugar = signal<{ folio: string; texto: string; conLugar: boolean } | null>(null);
   readonly esFolioDeSuite = esFolioDeSuite;
 
   readonly bandeja = signal<PresaleReviewInboxResponse | null>(null);
@@ -655,7 +999,10 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   readonly trabajando = signal(false);
   readonly progreso = signal<ProgresoPedido>({ marcas: {}, hist: [] });
   /** El − / + abierto sobre el producto actual. */
-  readonly editando = signal<{ key: string; n: number } | null>(null);
+  /** `[MCP.42]` El producto ya identificado que se está contando: lo tecleado (vacío al abrir) y cómo se identificó. */
+  readonly editando = signal<{ key: string; texto: string; por: Identificacion } | null>(null);
+  readonly esPesable = esPesable;
+  private readonly conteoInput = viewChild<ElementRef<HTMLInputElement>>('conteo');
   /** `[MCP.10.2]` El producto que la cajera tocó en la lista; `null` = el que sigue en el pedido. */
   readonly elegido = signal<string | null>(null);
   /** `[MCP.10.3]` Qué pasó con el último escaneo, junto al campo del lector. */
@@ -854,7 +1201,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         const guardado = this.leerGuardado(d);
         this.retomado = guardado != null;
         this.abiertoEn = Date.now();
-        this.progreso.set(guardado ?? progresoInicial(d.lines));
+        // [MCP.42] Un progreso de antes del conteo obligatorio se sanea: lo «resuelto» sin conteo se vuelve a contar.
+        this.progreso.set(guardado ? sanearProgreso(d.lines, guardado) : progresoInicial(d.lines));
         this.detalle.set(d);
         this.cargandoDetalle.set(false);
         this.listoParaEscanear();
@@ -920,39 +1268,36 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     const d = this.detalle();
     if (!d || d.order.state === 'revisado') return true;
     const q = String(texto ?? '').trim();
-    // [MCP.31] Un faltante se completa escaneándolo si la cajera lo está atendiendo: lo tiene abierto en grande (su
-    // tarjeta dice «cuando te lo traiga, escanéalo») o ya lo señaló (escaneado, tocado o contado). Antes contaba
-    // sólo lo tocado, y con la tarjeta ya abierta hacían falta DOS escaneos (David, 2026-11-24: «un escaneo basta»).
-    const a = this.actual();
-    const atendiendo = a && this.estadoDe(a) === 'falta' ? a.key : this.elegido();
-    const { escaneo, progreso } = alEscanear(d.lines, this.progreso(), q, atendiendo);
+    // [MCP.42] Escanear (o escribir SKU o nombre) sólo IDENTIFICA: el producto se abre para que la cajera teclee
+    // cuántos vienen. Hasta aquí un escaneo marcaba «bien» o «completo» con lo PEDIDO, y cobraba lo que no llegó.
+    const { escaneo } = alEscanear(d.lines, this.progreso(), q);
     if (escaneo.tipo === 'vacio') return true;
     this.editando.set(null);
     this.otrosPedidos.set(null);
     let aviso: { tono: 'ok' | 'info' | 'warn' | 'mal'; texto: string };
     let limpiar = true;
     switch (escaneo.tipo) {
-      case 'confirmado':
-        this.cambiar(progreso);
-        this.elegido.set(null);
-        // [MCP.31] Un escaneo da por bueno el renglón entero: se dice cuánto, para que se vea qué se aceptó.
-        aviso = { tono: 'ok', texto: `${cantidadTexto(escaneo.line.ordered, escaneo.line.unit)} de ${escaneo.line.product_name} · bien` };
-        break;
-      case 'completado':
-        this.cambiar(progreso);
-        this.elegido.set(null);
-        aviso = { tono: 'ok', texto: `${escaneo.line.product_name} · completo (${cantidadTexto(escaneo.line.ordered, escaneo.line.unit)})` };
-        break;
-      case 'elegido': {
+      case 'identificado': {
         const l = escaneo.line;
         this.elegido.set(l.key);
-        const estado = this.estadoDe(l);
-        aviso = { tono: 'info', texto: estado === 'falta' && l.restorable
-          ? `${l.product_name}: faltan ${cantidadTexto(this.faltan(l), l.unit)}. Pídeselo al surtidor y, cuando te lo traiga, escanéalo.`
-          : escaneo.match === 'nombre' && estado === 'por_revisar' && sePuedeEscanear(l)
-            ? `${l.product_name}: escanéalo para marcarlo bien.`
-            : `${l.product_name}: revísalo aquí abajo.` };
-        break;
+        // [MCP.54] Lo corto se cuenta escaneando cada pieza: cada lectura del código suma una.
+        if (cuentaPiezaPorPieza(l)) {
+          if (escaneo.por === 'codigo') {
+            this.hacer(l, { tipo: 'pieza' });
+            const n = this.marca(l)?.escaneos ?? 0;
+            aviso = { tono: n >= l.ordered ? 'ok' : 'info', texto: `${l.product_name}: ${n} de ${l.ordered}.${n < l.ordered ? ' Escanea la siguiente pieza.' : ''}` };
+          } else {
+            aviso = { tono: 'warn', texto: `${l.product_name}: son ${l.ordered} o menos; escanea el código de cada pieza.` };
+          }
+          this.avisoEscaneo.set(aviso);
+          this.anuncio.set(aviso.texto);
+          return true;
+        }
+        this.abrirConteo(l, escaneo.por);
+        aviso = { tono: 'info', texto: `${l.product_name}: escribe cuántos vienen y presiona Enter.` };
+        this.avisoEscaneo.set(aviso);
+        this.anuncio.set(aviso.texto);
+        return true;
       }
       case 'ya_revisado':
         aviso = { tono: 'warn', texto: `${escaneo.line.product_name} ya lo revisaste.` };
@@ -1023,12 +1368,12 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   }
 
   /** `[MCP.32]` La etiqueta del pedido en la impresora de tickets (80 mm). */
-  imprimirEtiqueta(d: PresaleReviewDetail): void {
+  imprimirEtiqueta(d: PresaleReviewDetail, lugar?: PresaleReviewPlace | null): void {
     if (this.imprimiendo()) return;
     this.imprimiendo.set(true);
     const o = d.order;
     this.etiquetas.imprimir(
-      { folio: o.code, cliente: o.customer_name, vendedor: o.seller_name, entrega: o.requested_delivery_date, productos: d.lines.length },
+      { folio: o.code, cliente: o.customer_name, vendedor: o.seller_name, entrega: o.requested_delivery_date, productos: d.lines.length, lugar: textoLugar(lugar) },
       () => { this.imprimiendo.set(false); this.listoParaEscanear(); },
     ).then((r) => {
       if (r === 'sin_liga') this.toast.add({ severity: 'warn', summary: 'La etiqueta salió sin la liga: la cámara del celular no abrirá el pedido (la pistola sí). Reimprímela cuando vuelva la red.', life: 8000 });
@@ -1063,33 +1408,265 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     });
   }
 
-  /** `[MCP.10.2]` La cajera toca en la lista el producto que tiene en la mano: ése se revisa ahora. */
+  /**
+   * `[MCP.10.2]` La cajera toca en la lista el producto que tiene en la mano. `[MCP.42]` Tocarlo es BUSCARLO: lo
+   * identifica (como `busqueda`) y abre «¿Cuántos vienen?». No lo marca: la cantidad la teclea ella.
+   */
   elegir(x: PresaleReviewLine): void {
     if (resuelto(this.marca(x))) return;
-    this.editando.set(null);
     this.elegido.set(x.key);
-    this.anuncio.set(`Ahora revisa: ${x.product_name}`);
-    this.enfocarActual();
+    this.abrirConteo(x, 'busqueda');
+    this.anuncio.set(cuentaPiezaPorPieza(x)
+      ? `${x.product_name}: escanea cada pieza. Si no vino nada, escribe 0.`
+      : `${x.product_name}: escribe cuántos vienen.`);
   }
 
-  contar(l: PresaleReviewLine): void {
-    this.editando.set({ key: l.key, n: this.marca(l)?.vienen ?? l.picked });
+  /** `[MCP.42]` Abre la casilla de la cantidad VACÍA (nunca con lo pedido ni lo surtido) y le da el foco. */
+  private abrirConteo(l: PresaleReviewLine, por: Identificacion): void {
+    this.editando.set({ key: l.key, texto: '', por });
+    afterNextRender(() => {
+      const campo = this.conteoInput()?.nativeElement;
+      campo?.scrollIntoView?.({ block: 'center' });
+      campo?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
-  mover(d: number): void {
+  alTeclearConteo(ev: Event): void {
     const e = this.editando();
-    const l = this.actual();
-    if (!e || !l) return;
-    this.editando.set({ ...e, n: Math.max(0, +(e.n + d * pasoDe(l.unit)).toFixed(3)) });
+    if (e) this.editando.set({ ...e, texto: (ev.target as HTMLInputElement).value });
+  }
+
+  /** `[MCP.42]` ¿Lo tecleado es un código o SKU de algún producto de este pedido? (el lector, no una cantidad). */
+  private readonly esCodigoDelPedido = (t: string): boolean =>
+    (this.detalle()?.lines ?? []).some((x) => coincidenciaDeCodigo(t, x.codes ?? [], x.sku ?? null) !== null);
+
+  private leer(l: PresaleReviewLine) {
+    return leerConteo(this.editando()?.texto ?? '', l.unit, this.esCodigoDelPedido);
+  }
+
+  /** `[MCP.42]` Lo tecleado, leído; `null` si todavía no hay nada que guardar. */
+  conteoListo(l: PresaleReviewLine): number | null {
+    const r = this.leer(l);
+    if (!r || !('n' in r)) return null;
+    // [MCP.54] Pieza por pieza sólo se teclea el 0 («no vino»); lo que vino se cuenta escaneando.
+    return cuentaPiezaPorPieza(l) && r.n > 0 ? null : r.n;
+  }
+
+  errorConteo(l: PresaleReviewLine): string | null {
+    const r = this.leer(l);
+    if (r && 'n' in r && r.n > 0 && cuentaPiezaPorPieza(l)) return `Son ${l.ordered} o menos: escanea cada pieza. Aquí sólo se escribe 0 si no vino.`;
+    return r && 'error' in r ? r.error : null;
+  }
+
+  /**
+   * `[MCP.42]` Enter en la casilla de la cantidad. Si lo que llegó es un código (el lector escribió ahí el del
+   * siguiente producto), no es una cantidad: se cancela este conteo y se trata como escaneo.
+   */
+  alEnterConteo(ev: Event, l: PresaleReviewLine): void {
+    ev.preventDefault();
+    const r = this.leer(l);
+    if (r && 'codigo' in r) {
+      this.editando.set(null);
+      this.escanear(r.codigo);
+      return;
+    }
+    this.guardarConteo(l);
   }
 
   guardarConteo(l: PresaleReviewLine): void {
     const e = this.editando();
-    if (!e) return;
+    const n = this.conteoListo(l);
+    if (!e || n === null) return;
     this.editando.set(null);
-    this.hacer(l, { tipo: 'contar', vienen: e.n });
-    // [MCP.31] Corregido y todavía falta: queda señalado, y escanear lo que traiga el surtidor lo completa.
-    if (this.estadoDe(l) === 'falta') this.elegido.set(l.key);
+    this.avisoEscaneo.set(null);
+    this.hacer(l, { tipo: 'contar', vienen: n, por: e.por });
+    // Contado y todavía falta: queda al frente para pedirlo al surtidor o confirmar «No hay».
+    if (this.estadoDe(l) === 'falta' || this.estadoDe(l) === 'sobra') this.elegido.set(l.key);
+  }
+
+  // ── [MCP.46] Cambiar un faltante por otro producto, para que la venta no se pierda ─────────────────────────
+  /** El faltante que se está cambiando: lo buscado, los candidatos (el buscador del surtidor) y el elegido a contar. */
+  readonly cambiando = signal<{
+    key: string; q: string; estado: 'buscando' | 'listo' | 'error'; error?: string;
+    candidatos: PresaleSubstituteCandidate[]; elegido?: { c: PresaleSubstituteCandidate; unit: string; factor: number; por: Identificacion }; texto: string;
+  } | null>(null);
+  readonly puedeCambiarse = puedeCambiarse;
+  readonly puedeQuedarse = puedeQuedarse;
+
+  /** Abre el panel con las sugerencias del buscador (mismo nombre o proveedor, con precio y sin estar agotado). */
+  abrirCambio(l: PresaleReviewLine): void {
+    this.editando.set(null);
+    this.otraUnidad.set(null);
+    this.cambiando.set({ key: l.key, q: '', estado: 'buscando', candidatos: [], texto: '' });
+    this.pedirSustitutos(l.key, '');
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('#rv-sus-q')?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  private pedirSustitutos(key: string, q: string): void {
+    const d = this.detalle();
+    if (!d) return;
+    this.api.substitutes(d.order.order_id, key, q).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        const cb = this.cambiando();
+        if (!cb || cb.key !== key) return;
+        // Lo escaneado o el SKU exacto se elige solo (se tiene en la mano); el nombre deja escoger.
+        const unico = q && r.data.length === 1 && (r.data[0].sku === q.trim() || /^\d{8,}$/.test(q.trim())) ? r.data[0] : null;
+        this.cambiando.set({ ...cb, estado: 'listo', candidatos: r.data });
+        if (unico) this.elegirSustituto(unico);
+      },
+      error: (e) => {
+        const cb = this.cambiando();
+        if (cb && cb.key === key) this.cambiando.set({ ...cb, estado: 'error', error: motivoHttp(e, 'buscar el producto') });
+      },
+    });
+  }
+
+  buscarSustituto(ev: Event): void {
+    ev.preventDefault();
+    const cb = this.cambiando();
+    const q = (ev.target as HTMLInputElement).value.trim();
+    if (!cb || !q) return;
+    this.cambiando.set({ ...cb, q, estado: 'buscando', candidatos: [] });
+    this.pedirSustitutos(cb.key, q);
+  }
+
+  /** Elige el producto que se pone en lugar del faltante y pide cuántos (casilla vacía, como siempre). */
+  elegirSustituto(c: PresaleSubstituteCandidate): void {
+    const cb = this.cambiando();
+    // [MCP.49] Arranca en la unidad del renglón que faltó si el sustituto la tiene (antes, siempre la primera).
+    const propia = this.detalle()?.lines.find((x) => x.key === cb?.key)?.unit?.trim().toUpperCase();
+    const u = c.units.find((x) => x.unit === propia) ?? c.units[0];
+    if (!cb || !u) return;
+    const q = cb.q.trim();
+    const por: Identificacion = q && c.sku === q ? 'sku' : /^\d{8,}$/.test(q) ? 'codigo' : 'busqueda';
+    this.cambiando.set({ ...cb, elegido: { c, unit: u.unit, factor: u.factor, por }, texto: '' });
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('#rv-sus-conteo')?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  alTeclearSus(ev: Event): void {
+    const cb = this.cambiando();
+    if (cb) this.cambiando.set({ ...cb, texto: (ev.target as HTMLInputElement).value });
+  }
+
+  errorSus(): string | null {
+    const cb = this.cambiando();
+    if (!cb?.elegido) return null;
+    const r = leerConteo(cb.texto, cb.elegido.unit);
+    if (r && 'codigo' in r) return 'Eso parece un código, no una cantidad.';
+    if (r && 'n' in r && r.n <= 0) return 'Pon al menos uno.';
+    return r && 'error' in r ? r.error : null;
+  }
+
+  guardarSustituto(ev: Event, l: PresaleReviewLine): void {
+    ev.preventDefault();
+    const cb = this.cambiando();
+    if (!cb?.elegido) return;
+    const r = leerConteo(cb.texto, cb.elegido.unit);
+    if (!r || !('n' in r) || r.n <= 0) return;
+    const e = cb.elegido;
+    this.cambiando.set(null);
+    this.hacer(l, { tipo: 'sustituir', sustituto: {
+      product_id: e.c.product_id, product_name: e.c.product_name, sku: e.c.sku, unit: e.unit, factor: e.factor, contado: r.n, por: e.por,
+    } });
+    this.anuncio.set(`${l.product_name}: en su lugar van ${cantidadTexto(r.n, e.unit)} de ${e.c.product_name}.`);
+  }
+
+  /** `[MCP.49]` Cambia la unidad de lo que se pone; lo tecleado se queda y el foco vuelve a la cantidad. */
+  unidadDeSustituto(u: PresaleSubstituteUnit): void {
+    const cb = this.cambiando();
+    if (!cb?.elegido) return;
+    this.cambiando.set({ ...cb, elegido: { ...cb.elegido, unit: u.unit, factor: u.factor } });
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('#rv-sus-conteo')?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  // ── [MCP.50] Contar el MISMO producto en una presentación más chica (no llegó la caja completa) ─────────────
+  readonly otraUnidad = signal<{
+    key: string; estado: 'buscando' | 'listo' | 'error'; error?: string; units: PresaleSubstituteUnit[]; elegida?: PresaleSubstituteUnit; texto: string;
+  } | null>(null);
+
+  abrirOtraUnidad(l: PresaleReviewLine): void {
+    const d = this.detalle();
+    if (!d) return;
+    this.cambiando.set(null);
+    this.editando.set(null);
+    this.otraUnidad.set({ key: l.key, estado: 'buscando', units: [], texto: '' });
+    this.api.otherUnits(d.order.order_id, l.key).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        const ou = this.otraUnidad();
+        if (!ou || ou.key !== l.key) return;
+        // Con una sola presentación no se pregunta cuál: ya se sabe.
+        this.otraUnidad.set({ ...ou, estado: 'listo', units: r.units, elegida: r.units.length === 1 ? r.units[0] : undefined });
+        if (r.units.length === 1) this.enfocarOtraUnidad();
+      },
+      error: (e) => {
+        const ou = this.otraUnidad();
+        if (ou && ou.key === l.key) this.otraUnidad.set({ ...ou, estado: 'error', error: motivoHttp(e, 'leer sus otras presentaciones') });
+      },
+    });
+  }
+
+  elegirOtraUnidad(u: PresaleSubstituteUnit): void {
+    const ou = this.otraUnidad();
+    if (!ou) return;
+    this.otraUnidad.set({ ...ou, elegida: u });
+    this.enfocarOtraUnidad();
+  }
+
+  private enfocarOtraUnidad(): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('#rv-ou-conteo')?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  /** Cuántas caben de lo que faltó, en la unidad elegida: la misma regla que el servidor y que Surtir. */
+  topeOtraUnidad(l: PresaleReviewLine, u: PresaleSubstituteUnit): number {
+    return topeEnUnidad(this.faltan(l) * Number(l.factor), u);
+  }
+
+  alTeclearOtraUnidad(ev: Event): void {
+    const ou = this.otraUnidad();
+    if (ou) this.otraUnidad.set({ ...ou, texto: (ev.target as HTMLInputElement).value });
+  }
+
+  errorOtraUnidad(l: PresaleReviewLine): string | null {
+    const ou = this.otraUnidad();
+    if (!ou?.elegida || !ou.texto.trim()) return null;
+    const r = leerConteo(ou.texto, ou.elegida.unit);
+    if (r && 'codigo' in r) return 'Eso parece un código, no una cantidad.';
+    if (r && 'error' in r) return r.error;
+    if (r && 'n' in r) {
+      if (r.n <= 0) return 'Pon al menos uno.';
+      const tope = this.topeOtraUnidad(l, ou.elegida);
+      if (r.n > tope) return `De lo que faltó caben ${tope} ${ou.elegida.unit}.`;
+    }
+    return null;
+  }
+
+  guardarOtraUnidad(ev: Event, l: PresaleReviewLine): void {
+    ev.preventDefault();
+    const ou = this.otraUnidad();
+    if (!ou?.elegida || !l.product_id || this.errorOtraUnidad(l)) return;
+    const r = leerConteo(ou.texto, ou.elegida.unit);
+    if (!r || !('n' in r) || r.n <= 0) return;
+    const u = ou.elegida;
+    this.otraUnidad.set(null);
+    this.hacer(l, { tipo: 'sustituir', sustituto: {
+      product_id: l.product_id, product_name: l.product_name, sku: l.sku ?? null, unit: u.unit, factor: u.factor, contado: r.n, por: null, mismo: true,
+    } });
+    this.anuncio.set(`${l.product_name}: van ${cantidadTexto(r.n, u.unit)} en lugar de ${l.unit} completa.`);
+  }
+
+  cancelarOtraUnidad(): void {
+    this.otraUnidad.set(null);
+    this.listoParaEscanear();
+  }
+
+  cancelarCambio(): void {
+    this.cambiando.set(null);
+    this.listoParaEscanear();
+  }
+
+  cancelarConteo(): void {
+    this.editando.set(null);
+    this.listoParaEscanear();
   }
 
   anterior(): void {
@@ -1113,6 +1690,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   textoRenglon(x: PresaleReviewLine): string {
     const m = this.marca(x);
     if (m?.estado === 'nohay') return `${m.vienen} de ${x.ordered} · no hubo`;
+    // [MCP.55]
+    if (m?.estado === 'quitado') return `quitado · devuelve ${cantidadTexto(m.contado ?? 0, x.unit)}`;
     return cantidadTexto(x.ordered, x.unit);
   }
 
@@ -1134,7 +1713,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     }
     // [MCP.18] El justificante va sólo en lo que la caja deja por debajo de lo surtido.
     const conMotivo = new Set(this.pidenMotivo().map((l) => l.key));
-    cuerpo = { lines: cuerpo.lines.map((x) => (conMotivo.has(x.key) ? { ...x, ...camposDeMotivo(this.motivoDeLinea(x.key)) } : x)) };
+    // [MCP.46] Sin perder lo demás del cuerpo (los productos puestos en lugar de un faltante).
+    cuerpo = { ...cuerpo, lines: cuerpo.lines.map((x) => (conMotivo.has(x.key) ? { ...x, ...camposDeMotivo(this.motivoDeLinea(x.key)) } : x)) };
     this.trabajando.set(true);
     this.api.finish(d.order.order_id, cuerpo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
@@ -1146,8 +1726,20 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
           : `${d.order.code} revisado. Total a cobrar: ${this.dinero(r.review.total_after)} (sin cambios)`;
         this.toast.add({ severity: 'success', summary: t, life: 7000 });
         this.anuncio.set(t);
+        // [MCP.54] Dónde dejarlo: a la vista hasta el siguiente cierre, y en la etiqueta.
+        const lugar = r.review.place ?? null;
+        const tl = textoLugar(lugar);
+        this.ultimoLugar.set({ folio: d.order.code, texto: tl ?? lugar?.note ?? 'Déjalo donde siempre.', conLugar: !!tl });
+        if (tl) this.anuncio.set(`${t}. Déjalo en ${tl}.`);
         // [MCP.51] Revisado = sale sola la etiqueta del pedido (QR + barras), sin tocar «Etiqueta» (el dev, 2026-12-14).
-        this.imprimirEtiqueta(d);
+        this.imprimirEtiqueta(d, lugar);
+        // [MCP.40.3.1] Quien cobra en Kepler se queda en el pedido ya revisado: ahí está «Cobrar en Kepler».
+        // Antes saltaba al siguiente y el botón no se veía nunca sin volver a abrirlo desde la lista.
+        if (this.puedeCobrarEnKepler) {
+          this.cargar(true);
+          this.abrir(d.order.order_id, false);
+          return;
+        }
         const sig = this.otros()[0];
         this.cargar(true);
         if (sig) this.abrir(sig.order_id);

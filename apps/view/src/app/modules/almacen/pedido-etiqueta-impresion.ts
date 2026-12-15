@@ -24,6 +24,8 @@ export interface DatosEtiquetaPedido {
   entrega: string | null;
   /** Cuántos productos (renglones) lleva. */
   productos?: number | null;
+  /** `[MCP.54]` Dónde se deja el pedido revisado («N2 · E05»). Ausente o `null` = no se imprime. */
+  lugar?: string | null;
 }
 
 /** Los códigos ya dibujados (SVG en texto). `null` = no se pudo dibujar ese código; la etiqueta sale sin él. */
@@ -59,6 +61,7 @@ export function ticketPedidoHtml(d: DatosEtiquetaPedido, c: CodigosEtiqueta): st
   return `
       <div class="pt">
         <div class="pt-t">Pedido de preventa</div>
+        ${d.lugar ? `<div class="pt-lugar">${esc(d.lugar)}</div>` : ''}
         <div class="pt-folio">${esc(d.folio)}</div>
         <div class="pt-cli">${esc(d.cliente || 'Cliente sin nombre')}</div>
         <div class="pt-dato">Vendedor: ${esc(d.vendedor || 'Sin vendedor')}</div>
@@ -74,6 +77,8 @@ export const PAGINA_TICKET_80 = 'size: 80mm auto; margin: 0;';
 export const CSS_TICKET_PEDIDO = [
   '.pt{box-sizing:border-box;width:72mm;padding:3mm;background:white;color:black;font-family:Arial,Helvetica,sans-serif;text-align:center}',
   '.pt-t{font-size:3.2mm;text-transform:uppercase;letter-spacing:.3mm}',
+  // [MCP.54] El lugar, lo primero que se lee al acomodarlo: en grande y en recuadro.
+  '.pt-lugar{font-size:8mm;font-weight:900;line-height:1.1;margin:1mm 0;padding:1mm;border:0.6mm solid black}',
   '.pt-folio{font-size:7mm;font-weight:900;line-height:1.15;margin-top:1mm}',
   '.pt-cli{font-size:5mm;font-weight:700;line-height:1.2;margin:1.5mm 0}',
   '.pt-dato{font-size:3.6mm;line-height:1.35}',

@@ -26,8 +26,8 @@ import { lineasConExistencia } from './lineas-con-existencia';
 import { completarRegistro, marcaDeVersion, marcarAlAgendar } from './order-stock-notices';
 import type { LineStockReview, PresalePickRestore, StockState } from '@megadulces/contracts';
 import { INVOICE_ISSUER_PORT, InvoiceIssuerPort, IssueInvoiceInput, IssueInvoiceResult } from '@megadulces/contracts';
-import { AVISO_PANTALLA_VIEJA, MAX_CAMBIOS_PEDIDO, POLITICA_CORREGIR, motivoDeHistoria, type OrderModifyChange } from '@megadulces/contracts';
-import { bloqueoParaCorregir, type SurtidoDelPedido } from './justificantes.engine';
+import { AVISO_PANTALLA_VIEJA, MAX_CAMBIOS_PEDIDO, MOTIVOS_PEDIR_QUITAR, POLITICA_CORREGIR, etiquetaDeMotivo, motivoDeHistoria, textoDeMotivo, type OrderLineRemovalRequest, type OrderModifyChange } from '@megadulces/contracts';
+import { bloqueoParaCorregir, bloqueoParaPedirQuitar, type SurtidoDelPedido } from './justificantes.engine';
 import { FechaDeEntregaInvalida, fechaDeEntregaNueva, razonDeHistoria } from './reagendar.engine';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import type { PasoAVenta } from '@megadulces/contracts';
@@ -1466,7 +1466,8 @@ export class CommercialOrdersService {
     trx: Knex.Transaction,
     orderId: string,
     plan: {
-      poner: Array<{ line_id: string; quantity: number }>;
+      /** `[MCP.46]` `mas`: la caja se queda con lo de más (sube por arriba de lo pedido; lo pedido sube también). */
+      poner: Array<{ line_id: string; quantity: number; mas?: boolean }>;
       quitar: string[];
       reponer: Array<{ restore: PresalePickRestore; quantity: number }>;
     },
@@ -1512,7 +1513,7 @@ export class CommercialOrdersService {
       const line = porId.get(r.line_id) as Renglon;
       const quantity = Number(r.quantity);
       const tope = line.requested_quantity == null ? Number(line.quantity) : Math.max(Number(line.requested_quantity), Number(line.quantity));
-      if (!(quantity > 0) || quantity > tope + 1e-6) {
+      if (!(quantity > 0) || (quantity > tope + 1e-6 && !r.mas)) {
         throw new BadRequestException('La caja no puede dejar más de lo que pidió el vendedor.');
       }
       const discount = Number(line.discount_percent) || 0;
@@ -1520,6 +1521,8 @@ export class CommercialOrdersService {
       await trx('commercial.order_lines').where({ id: line.id }).update({
         quantity, unit_price: p.unit_price, tax_rate: p.tax_rate, line_subtotal: p.line_subtotal,
         line_tax: p.line_tax, line_total: p.line_total, erp_gross_total: p.erp_gross_total,
+        // [MCP.46] Lo que el cliente se quedó de más pasa a ser lo pedido de ese renglón.
+        ...(r.mas && quantity > tope + 1e-6 ? { requested_quantity: quantity } : {}),
       });
     }
     let siguiente = lines.reduce((mx, l) => Math.max(mx, Number(l.line_number) || 0), 0);
@@ -1580,6 +1583,13 @@ export class CommercialOrdersService {
    *
    * No recalcula el total: lo hace quien llama al final (`recortarTrasSurtido`), una sola vez.
    */
+  /** `[MCP.46]` Recalcula el total del pedido y lo devuelve (la caja lo usa después de agregar sustitutos). */
+  async recalcularTotalEnTrx(trx: Knex.Transaction, orderId: string): Promise<number> {
+    await this.recalcOrderTotals(trx, orderId);
+    const o = await trx('commercial.orders').where({ id: orderId }).first('total');
+    return Number(o?.total ?? 0);
+  }
+
   async agregarSustitutos(
     trx: Knex.Transaction,
     orderId: string,
@@ -3070,6 +3080,74 @@ export class CommercialOrdersService {
     return trx('commercial.orders').where({ id: orderId }).first();
   }
 
+  /**
+   * `[MCP.56]` El vendedor PIDE quitar un renglón de un pedido que ya se está surtiendo (`motivo`) o retira
+   * su petición (`motivo = null`). No cambia cantidades: la cajera la aplica en Revisión con «Quitar del
+   * pedido» (MCP.55). Sólo el dueño del pedido; sólo con el surtido empezado (antes, «Modificar») y antes de
+   * que la caja lo revise. Queda en la historia del pedido (quién, cuándo, por qué).
+   */
+  async pedirQuitarRenglon(
+    orderId: string,
+    lineId: string,
+    motivo: { reason: string; reason_note: string | null } | null,
+  ): Promise<{ line_id: string; removal_request: OrderLineRemovalRequest | null }> {
+    if (!UUID_REGEX.test(orderId) || !UUID_REGEX.test(lineId)) throw new BadRequestException('Pedido o producto inválido.');
+    return this.tk.run(async (trx) => {
+      const order = await trx('commercial.orders').where({ id: orderId }).whereNull('deleted_at').forUpdate().first();
+      if (!order) throw new NotFoundException('Pedido no encontrado.');
+      await this.enforceOrderOwnership(trx, order);
+      const ctx = this.tenantCtx.get();
+      const userId = ctx?.userId || null;
+      if (!userId) throw new ForbiddenException('Sin usuario en la sesión.');
+      if (order.user_id && order.user_id !== userId && !isPlatformAdminRole(ctx?.roleName)) {
+        throw new ForbiddenException('Este pedido lo tomó otro vendedor');
+      }
+      if (order.status !== 'confirmed') {
+        throw new ConflictException(`Este pedido ya no se puede cambiar (está «${order.status}»).`);
+      }
+      const linea = await trx('commercial.order_lines as l')
+        .leftJoin('catalog.products as p', 'p.id', 'l.product_id')
+        .where({ 'l.id': lineId, 'l.order_id': orderId })
+        .forUpdate('l')
+        .first('l.id', 'l.removal_requested_at', 'p.nombre as product_name');
+      if (!linea) throw new NotFoundException('Ese producto ya no está en el pedido.');
+      const producto = String(linea.product_name ?? '').trim() || 'Producto';
+
+      const grupo = await this.surtidosDelGrupo(trx, order);
+      const propio = (grupo as Array<SurtidoDelPedido & { order_id?: string }>).find((s) => s.order_id === orderId) ?? null;
+      const bloqueo = bloqueoParaPedirQuitar(grupo, propio, POLITICA_CORREGIR);
+      if (bloqueo) throw new ConflictException(bloqueo);
+
+      if (motivo === null) {
+        if (!linea.removal_requested_at) return { line_id: lineId, removal_request: null }; // idempotente
+        await trx('commercial.order_lines').where({ id: lineId }).update({
+          removal_requested_at: null, removal_requested_by: null, removal_reason: null, removal_reason_note: null,
+        });
+        await this.recordHistory(trx, orderId, order.status, order.status, `Ya no pide quitar: ${producto}`, {
+          removal_request: { line_id: lineId, product: producto, action: 'retirada' },
+        });
+        return { line_id: lineId, removal_request: null };
+      }
+
+      const [fila] = await trx('commercial.order_lines').where({ id: lineId }).update({
+        removal_requested_at: trx.fn.now(), removal_requested_by: userId,
+        removal_reason: motivo.reason, removal_reason_note: motivo.reason_note,
+      }).returning(['removal_requested_at']);
+      await this.recordHistory(trx, orderId, order.status, order.status,
+        `Pide quitar ${producto}: ${textoDeMotivo(MOTIVOS_PEDIR_QUITAR, motivo.reason, motivo.reason_note)}`,
+        { removal_request: { line_id: lineId, product: producto, action: 'pedida', reason: motivo.reason } });
+      const at = fila?.removal_requested_at instanceof Date ? fila.removal_requested_at.toISOString() : String(fila?.removal_requested_at ?? new Date().toISOString());
+      return {
+        line_id: lineId,
+        removal_request: {
+          at, by_name: ctx?.username ?? null, reason: motivo.reason,
+          reason_label: etiquetaDeMotivo(MOTIVOS_PEDIR_QUITAR, motivo.reason) ?? motivo.reason,
+          reason_note: motivo.reason_note,
+        },
+      };
+    });
+  }
+
   async reopen(orderId: string, reason?: string, opts: { soloRevisar?: boolean } = {}): Promise<PedidoEscrito> {
     if (!UUID_REGEX.test(orderId))
       throw new BadRequestException('orderId inválido');
@@ -3179,7 +3257,7 @@ export class CommercialOrdersService {
           });
         }
       })
-      .select('pp.started_at', 'pp.started_by_name', 'pp.finished_at', 'pp.finished_by_name', 'pp.reviewed_at', 'pp.reviewed_by_name');
+      .select('pp.order_id', 'pp.started_at', 'pp.started_by_name', 'pp.finished_at', 'pp.finished_by_name', 'pp.reviewed_at', 'pp.reviewed_by_name');
   }
 
   /** Devuelve historial de cambios de status para un pedido. */

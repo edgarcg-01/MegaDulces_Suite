@@ -26,6 +26,30 @@ const enDisputa = [peldano('02', 'CJA', 24, 24), peldano('04', 'CJA', 12, 12)];
 const vigente = (factor: number): PresentacionGuardada => ({ id: 'p1', unit: 'CJA', factor, origin: 'verificado_en_conteo', status: 'vigente' });
 const conflicto: PresentacionGuardada = { id: 'p2', unit: 'CJA', factor: 30, origin: 'verificado_en_conteo', status: 'conflicto' };
 
+/**
+ * ⛔⛔ **El RECORTE de un instrumento es una afirmación, y éste se rompía en silencio.**
+ *
+ * Medido el 2026-12-15: en Windows el archivo está en CRLF (`core.autocrlf`), así que
+ * `indexOf('\n}\n')` daba **−1** y `slice(0, −1)` se llevaba **12,000 de 12,001 caracteres** — el
+ * archivo ENTERO, con las demás funciones adentro. Lo prohibido aparecía en las líneas 463 y 467
+ * (`registrarPresentacionVerificada`), donde es correcto, y la prueba acusaba a
+ * `resolverFactorVerificado`, cuyo cuerpo real son 1,106 caracteres y está limpio. Resultado: roja
+ * en la máquina de cada dev, verde en el CI (Linux, LF) — un rojo que no acusa a nadie y enseña a
+ * ignorar la batería.
+ *
+ * Por eso ahora los finales se normalizan y el recorte **revienta** si no encuentra su ancla, en
+ * vez de devolver de más.
+ */
+function cuerpoDeLaFuncion(ruta: string, firma: string): string {
+  const fuente = readFileSync(ruta, 'utf8').replace(/\r\n/g, '\n');
+  const desde = fuente.indexOf(firma);
+  if (desde < 0) throw new Error(`el recorte no halló «${firma}» en ${ruta}: mediría otra cosa`);
+  const resto = fuente.slice(desde);
+  const fin = resto.indexOf('\n}\n');
+  if (fin < 0) throw new Error(`el recorte no halló el cierre de «${firma}» en ${ruta}`);
+  return resto.slice(0, fin);
+}
+
 describe('[ICR.R1.1d] la precedencia del factor, en una sola pieza', () => {
   it('1 · una presentación en conflicto anula todo, aunque la escalera tenga testigo', () => {
     expect(factorConPrecedencia([conflicto, vigente(20)], conTestigo, 'CJA')).toEqual({ verificado: false, motivo: 'en_conflicto' });
@@ -88,10 +112,17 @@ describe('[ICR.R1.1d] el teléfono muestra el factor que el servidor guarda', ()
   });
 
   it('⛔ NEGATIVA: el servidor decide con las mismas dos piezas', () => {
-    const fuente = readFileSync(join(__dirname, 'presentaciones.lectura.ts'), 'utf8');
-    const cuerpo = fuente.slice(fuente.indexOf('export async function resolverFactorVerificado'));
-    const fin = cuerpo.indexOf('\n}\n');
-    const resolver = cuerpo.slice(0, fin);
+    const ruta = join(__dirname, 'presentaciones.lectura.ts');
+    const resolver = cuerpoDeLaFuncion(ruta, 'export async function resolverFactorVerificado');
+
+    // ⭐ CONTROL DEL PROPIO RECORTE, que es lo que faltaba: si vuelve a tragarse el archivo
+    // entero, esto grita en vez de acusar a la función equivocada.
+    const archivoEntero = readFileSync(ruta, 'utf8');
+    expect(resolver, 'el recorte se llevó funciones que vienen DESPUÉS').not.toContain(
+      'export async function factorVerificadoSiHayEscalera',
+    );
+    expect(resolver.length, 'el recorte devolvió casi todo el archivo').toBeLessThan(archivoEntero.length / 4);
+
     expect(resolver).toContain('decisionDeLasPresentaciones(');
     expect(resolver).toContain('decisionDeLaEscalera(');
     expect(resolver).not.toMatch(/status === 'conflicto'|factorDeLaEscalera\(/);

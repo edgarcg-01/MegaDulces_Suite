@@ -47,7 +47,10 @@ export function motivosIncompletos(
 export function pidenMotivoEnCaja(lines: readonly PresaleReviewLine[], p: ProgresoPedido): PresaleReviewLine[] {
   return lines.filter((l) => {
     const mk = p.marcas[l.key];
-    if (!mk || !resuelto(mk) || mk.estado !== 'nohay') return false;
+    if (!mk || !resuelto(mk)) return false;
+    // [MCP.55] Lo quitado del pedido lleva su porqué siempre.
+    if (mk.estado === 'quitado') return true;
+    if (mk.estado !== 'nohay') return false;
     return Math.min(mk.vienen, l.ordered) < l.picked - 1e-9;
   });
 }
