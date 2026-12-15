@@ -72,8 +72,17 @@ function sqlDestinoLimpio(destino: string): string {
   return `(${sinRuido} || ' | ' || regexp_replace(${sinRuido}, '([0-9])[ -]+([0-9])', '\\1\\2', 'g'))`;
 }
 
-/** Cómo nombra el banco la devolución de una transferencia (Santander, BBVA, Banorte). */
-export const RX_DEVOLUCION = 'DEVUEL|DEVOL|DEV\\. DEPOSITO|RECHAZ';
+/**
+ * Cómo nombra el banco la devolución de una transferencia (Santander, BBVA, Banorte).
+ *
+ * `[PGP.260]` Banorte escribe «DEV.SPEI» pegado a la causa («DEV.SPEICUENTA CANCELADA», «DEV.SPEIESTRUCTURA INF ADIC…»), y
+ * quien captura el libro a mano, «Dev Spei Ferrero». Ninguno casaba: el 8 y el 11-dic dos SPEI devueltos el mismo día se
+ * tomaron como pagos (`pagarPorElBanco`) y la Suite escribió su `X-D-26` en Kepler. Medido en prod el 2026-12-14, libro
+ * desde el 1-sep: 19 → 22 devoluciones reconocidas (las tres «DEV SPEI»); en todo el libro y la descarga agrega 15 renglones,
+ * todos devoluciones por su texto, y 0 salidas dicen «DEV SPEI».
+ * ⛔ Sin `?` en el texto: va dentro de consultas que corren con los `?` de knex como parámetros (por eso `{1,2}`).
+ */
+export const RX_DEVOLUCION = 'DEVUEL|DEVOL|DEV\\. DEPOSITO|DEV[. ]{1,2}SPEI|RECHAZ';
 
 /** `[PGP.202]` Cuántos días sin un pago de Kepler desde una cuenta sin descarga la vuelven «dormida». */
 export const DIAS_CUENTA_DORMIDA = 90;
