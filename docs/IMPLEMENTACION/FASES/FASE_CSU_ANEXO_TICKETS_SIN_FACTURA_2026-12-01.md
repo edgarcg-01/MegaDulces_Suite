@@ -1079,6 +1079,50 @@ PDV, que se enmiendan si Edgar firma D1.
 | CSU.GL.3 | C2 | R3: pedir el alta, con interruptor por sucursal, tope 1 y usuario propio | — | D4, D6 |
 | CSU.GL.4 | C3–C4 | R4: el botón de Contabilidad y el piloto en la 04 | Contabilidad | D5, D7 |
 
+**R1, construida (CSU.GL.1, 2026-12-15; sin soltar).** Sólo lee: la global se sigue haciendo en Kepler y la pantalla no
+ofrece timbrar. Control: `node database/scripts/csugl1-factura-global-prod.js <desde> <hasta>` (sólo lectura).
+
+La regla (D2 y D3), por ticket de contado del día de venta:
+
+1. otra factura viva lo cubre todo → **ya con factura**, también si esa factura tuvo una devolución, completa o parcial;
+2. su caja no ha cerrado → **espera su corte**;
+3. lo demás → **debe entrar**; si una factura cubre una parte, entra el resto.
+
+Contra eso se compara lo que llevan las globales vivas: lo que sobra es **de más** (facturado dos veces), lo que falta,
+**de menos**, y si la factura no suma lo que llevan sus tickets del día, **difiere**. Cada parte se mide con las cantidades
+del ticket y su total con impuestos, porque los renglones de la global van sin impuestos. Una global viva cuyos renglones
+no han llegado a la Suite se pone en su día, para que nadie la timbre dos veces. Hoy no se lee: se timbra al día siguiente.
+
+**Medido en prod, del 16-nov al 14-dic** (8 sucursales, 29 días, 200 globales completas dentro del rango; leído el 15-dic en
+la mañana):
+
+- La cabecera de cada global es lo que suman sus tickets y el XML (199 de 200) es la cabecera. Ninguna queda sin su día.
+- De 229 días con global, 149 cuadran, 77 llevan algo **de más** (113 tickets) y 5 algo **de menos** (7 tickets).
+- **Los 113 de más vienen de devoluciones.** Para devolver un ticket de contado, la caja primero lo convierte en factura y
+  devuelve contra ella; el ticket vuelve a quedar vivo y la global lo toma otra vez. La ventana de Kepler deja marcarlos en
+  `N` (arriba): se puede evitar hoy, sin esperar a R3. R3 los tiene que excluir. Cómo se corrige lo ya timbrado es de NCC.
+
+**Lo que R1 no ve, dicho en su ayuda:** una devolución hecha sin decir de qué factura salió (Kepler no guarda la liga).
+**Límites que no se construyen:** una factura con renglones de dos tickets (0 casos desde el 1-nov); si el SAT tiene viva la
+global (`estatus_sat` dice «desconocido» en todas); dos facturas vivas del mismo ticket cuentan como una (es de CSU.45). Una
+global del 2-nov difiere de sus tickets por unos pesos: la pantalla lo dice; la causa no está medida.
+
+**La pantalla de R1.** Pestaña «Factura global» en Cortes y arqueos, después de «Tickets sin factura» (idea de Francisco), en
+`/finanzas/cortes-sucursales/factura-global`, con el permiso y el alcance por sucursal de Cortes. Tipo `bandeja`.
+
+1. **Ve, en orden:** los días que ya se pueden timbrar, el más viejo primero; luego los que esperan un corte.
+2. **No ve:** lo ya timbrado (a un clic, con lo que sobró, faltó o difiere). Lo que no tiene nada que timbrar se cuenta al
+   pie, y la sucursal de la que no llegó venta se nombra.
+3. **Alcance:** del renglón al día en un clic; ahí, qué sigue, cada ticket con su motivo y sus documentos, el total por caja,
+   la factura y su XML. Orden, total, Excel y la dirección guarda los filtros. Rango de 31 días o menos, hasta ayer.
+4. **Ligas:** viene del corte de cada caja; lo que faltó lleva a «Tickets sin factura» con la sucursal y el día puestos.
+5. **Le toca:** a Contabilidad (D4).
+
+**La pantalla de R4: maqueta (2026-12-14, fuera del repo).** La misma pestaña, con el botón de timbrar dentro del detalle y
+arriba de todo la global que quedó sin respuesta de Kepler. Los cuatro caminos que no son el feliz: falta un corte → no hay
+botón · un ticket se facturó mientras se revisaba → no se timbra y pide confirmar el nuevo total · Kepler no contestó → sólo
+deja buscarla, no pedirla otra vez · sucursal fuera del piloto → «Se hace en Kepler».
+
 **Pruebas (A.3b).** Cada escenario con su respuesta: corte abierto → *frena* · ticket que se convierte mientras se
 arma → *frena* (se relee antes de pedir) · devolución del mismo día → *corrige* (entra sin lo devuelto, D2) · ticket con
 otra factura viva → *frena* ese ticket · la cajera ya hizo la global del día → *frena* · Kepler se cae a la mitad →
@@ -1339,3 +1383,6 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
   baja la ventana de tickets (`md_FE4doc_prvGl`), que se lee: deja escoger ticket por ticket, el rango por omisión es
   el mes, frena con una caja abierta y repite renglones si se abre dos veces. En prod (sólo lectura): todos los tickets
   de contado del día quedaron en `F` con pendiente 0. Sin captura del tráfico: eso sigue pendiente para R0.
+- **2026-12-15** — CSU.GL.1 (R1) 🧪: regla, API, pantalla y guion de control. Dos revisiones independientes encontraron lo que
+  las pruebas no veían: una global tardía seguía «por timbrar», una factura anterior a su ticket no se veía, lo de una caja
+  abierta se confundía con lo ya facturado, y la paginación y el foco de la pantalla. Corregido, cada caso con su prueba.

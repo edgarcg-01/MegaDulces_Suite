@@ -22,6 +22,7 @@
     "apps/view/src/app/modules/dashboard/admin-roles/admin-roles-permissions.component.ts": "captura",
     "apps/view/src/app/modules/dashboard/home/home.component.ts": "tablero",
     "apps/view/src/app/modules/finanzas/pages/finanzas-aprobacion-gastos.component.ts": "bandeja",
+    "apps/view/src/app/modules/finanzas/pages/finanzas-factura-global.component.ts": "bandeja",
     "apps/view/src/app/modules/finanzas/pages/finanzas-tickets-sin-factura.component.ts": "bandeja",
     "apps/view/src/app/modules/logistica/pages/logistica-fleet.component.ts": "catalogo",
     "apps/view/src/app/modules/rh/empleo/empleo-liga.component.ts": "captura",

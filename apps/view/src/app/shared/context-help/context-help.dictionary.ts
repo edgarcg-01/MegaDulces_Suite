@@ -3585,6 +3585,36 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  // [CSU.GL.1] Anexo TF §8i: la pestaña «Factura global», en sólo lectura (D2 y D3 firmadas el 2026-12-14).
+  'factura-global': {
+    title: 'Factura global',
+    intro: 'Cada sucursal factura una vez al día, en un solo documento, los tickets de contado que nadie pidió facturar. Aquí se ve qué día falta, qué tickets deben entrar y, en las ya timbradas, si Kepler tomó lo que debía. La factura se hace en Kepler.',
+    groups: [
+      {
+        heading: 'Qué tickets entran',
+        entries: [
+          { term: 'Deben entrar', def: 'Los tickets de contado del día cuya caja ya cerró y que ninguna otra factura viva cubre. Si una factura cubre sólo una parte del ticket, entra el resto.' },
+          { term: 'Esperan su corte', def: 'Los de una caja que no ha cerrado. Entran en cuanto cierre; mientras, el total del día es «hasta ahora».' },
+          { term: 'Ya con factura', def: 'Los que ya cubre otra factura. No entran en la global. Cada uno dice su motivo y sus documentos.' },
+          { term: 'Tuvo devolución', def: 'Cuando se devuelve algo de un ticket de contado, todo o una parte, la caja primero convierte el ticket en factura y luego hace la devolución contra ella. Ese ticket ya tiene factura: en la global quedaría facturado dos veces.' },
+          { term: 'Día de venta', def: 'La fecha del ticket, no la de la factura. La global se timbra al día siguiente, cuando todas las cajas cerraron; por eso el periodo termina ayer.' },
+        ],
+      },
+      {
+        heading: 'Cómo quedó la timbrada',
+        entries: [
+          { term: 'Cuadra', def: 'La global tomó los tickets que debían entrar y ninguno más.' },
+          { term: 'De más', def: 'Tickets que quedaron facturados dos veces: en la global y en su propia factura, o en dos globales. Casi siempre tuvieron una devolución.' },
+          { term: 'De menos', def: 'Tickets que debían entrar y no están en ninguna factura. En Kepler caben en otra global; en «Tickets sin factura» se convierten en factura no fiscal, sin CFDI.' },
+          { term: 'Difiere', def: 'El total de la factura no es lo que suman sus tickets de ese día. Puede traer tickets de otro día o que no son de contado. Hasta 1 peso, o 5 centavos por ticket, es el redondeo de impuestos de Kepler y no se marca.' },
+          { term: 'Sin renglones', def: 'La factura ya existe en Kepler, pero sus renglones no han llegado a la Suite: no se sabe qué tickets lleva. No la timbres otra vez.' },
+          { term: 'Sin XML', def: 'El CFDI de esa factura no ha llegado a la Suite: no se puede comparar su total ni abrir la factura desde aquí.' },
+          { term: 'Lo que no se ve', def: 'Una devolución hecha sin decir de qué factura salió: Kepler no guarda la liga y aquí no aparece.' },
+        ],
+      },
+    ],
+  },
+
   // `[GP.A.5]` Crédito de clientes › Por autorizar. Lo lee Crédito y cobranza al decidir un pedido de
   // telemarketing. Cada cifra está medida en producción (anexo EA de GP, 19 al 23 de noviembre de 2026).
   /** `[PGP.253]` La cola del gasto aplicado en Kepler que todavía no se pagó. */

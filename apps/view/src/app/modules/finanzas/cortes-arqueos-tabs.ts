@@ -8,6 +8,7 @@ import { Permission } from '../../core/constants/permissions';
  *   arqueo del turno.
  * - **Facturas de contado** (`[CSU.32]`): cada factura de contado → su ticket → el corte de su turno → el banco.
  * - **Tickets sin factura** (`[CSU.42]`): lo que ninguna factura cubrió, por día, y su conversión a factura no fiscal.
+ * - **Factura global** (`[CSU.GL.1]`): por sucursal y día, qué contado debe entrar en la global y qué tomó Kepler.
  * - **Cuadre de movimientos** (`[SM.9]`): el arqueo ciego contra el corte de caja (ADR-029).
  *
  * Eran dos renglones del sidebar de Finanzas (uno en «Ingresos» y otro en «Egresos y bancos»); los dos
@@ -36,6 +37,13 @@ export const CORTES_ARQUEOS_TABS: PageTab[] = [
     label: 'Tickets sin factura',
     route: '/finanzas/cortes-sucursales/tickets-sin-factura',
     icon: 'pi pi-ticket',
+    permission: Permission.FINANCE_CORTES_VER,
+  },
+  {
+    // [CSU.GL.1] Anexo TF §8i: la global diaria de contado, en sólo lectura. Mismo permiso que Cortes.
+    label: 'Factura global',
+    route: '/finanzas/cortes-sucursales/factura-global',
+    icon: 'pi pi-receipt',
     permission: Permission.FINANCE_CORTES_VER,
   },
   {

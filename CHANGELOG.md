@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Cortes y arqueos › Factura global: qué día falta timbrar y si Kepler tomó lo que debía (CSU.GL.1 · 2026-12-15 · en código, sin soltar)
+- Pestaña nueva, sólo lectura: por sucursal y día de venta, cuántos tickets de contado deben entrar en la global, cuáles esperan su corte y cuáles ya tienen factura, con su total con impuestos. La global se sigue haciendo en Kepler: aquí no hay botón de timbrar.
+- En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.
+- Antes de timbrar, dice qué tickets con devolución dejar fuera: hoy la global los vuelve a facturar.
+- Internal: sin migración ni permiso nuevo (usa el de ver Cortes). `GET finance/cortes-sucursales/factura-global` y `/dia`. Control contra prod: `database/scripts/csugl1-factura-global-prod.js`.
+
 ### Fixed — Clientes: cada clave de Kepler con su nombre, y Cliente 360 ve lo que el cliente compra en Kepler (ALC.10.2b · ALC.10.2f · ALC.10.2g · D-f · 2026-12-14 · en código, sin soltar)
 - El nombre de un cliente por su clave (estado de cuenta, cartera, depósitos, promociones de ruta) salía de una lista que rellenaba la clave a 5 dígitos y juntaba clientes distintos: **351 claves no encontraban su nombre y 59 mostraban el de otra clave**. Ahora cada clave tiene su renglón. De paso, 49 claves que se veían sin RFC ahora lo muestran. Falta: una clave que es dos personas según la sucursal sigue mostrando un solo nombre (ALC.10.4).
 - Clientes 360 dice **«Sin dato»** donde la venta de una clave está sumada con la de otra y no se puede separar (206 claves), en vez de cargársela a una sola o mostrar $0. Esas filas quedan al final de la lista: se encuentran buscando el nombre.
