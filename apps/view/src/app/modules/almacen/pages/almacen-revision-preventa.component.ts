@@ -442,7 +442,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <!-- [MCP.42] Ni «Está bien» ni «a mano»: se identifica y se cuenta, siempre. -->
                     @if (cuentaPiezaPorPieza(l)) {
                       <!-- [MCP.54] Lo corto se cuenta escaneando cada pieza. -->
-                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea cada pieza: son {{ l.ordered }}. Si no vino nada, tócalo y escribe 0.</span>
+                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea cada pieza: son {{ l.ordered }}. Si no vino nada, presiona «No vino nada» y escribe 0.</span>
+                      <!-- [MCP.63] El de adelante no sale en la lista: sin este botón no había dónde escribir el 0. -->
+                      <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+N" aria-keyshortcuts="Alt+N" (click)="elegir(l)">No vino nada</button>
                     } @else if (sePuedeEscanear(l)) {
                       <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanéalo o escribe su SKU, y luego cuántos vienen.</span>
                     } @else {
@@ -557,6 +559,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     }
                     <div class="rv-btns3">
                       <button type="button" class="rv-btn rv-btn-sm" data-tecla="F9" aria-keyshortcuts="F9" (click)="hacer(l, { tipo: 'despues' })">Seguir con otro</button>
+                      @if (marca(l)?.contado == null && cuentaPiezaPorPieza(l)) {
+                        <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+N" aria-keyshortcuts="Alt+N" (click)="elegir(l)">No vino nada</button>
+                      }
                       @if (puedeCambiarse(l, marca(l)) && cambiando()?.key !== l.key) {
                         <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+C" aria-keyshortcuts="Alt+C" (click)="abrirCambio(l)">Cambiar por otro producto</button>
                       }
