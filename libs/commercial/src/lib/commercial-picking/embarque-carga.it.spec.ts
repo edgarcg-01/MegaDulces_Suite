@@ -70,7 +70,7 @@ suite('[GP.15] Carga por escaneo, servicio real contra Postgres real como app_ru
   const P1 = 'UD4001-0099101';
   const P2 = 'UD4001-0099102';
   const P3 = 'UD4001-0099103';
-  let paradasPedidas: string[][] = [];
+  const paradasPedidas: string[][] = [];
 
   beforeAll(async () => {
     knex = knexFactory({ client: 'pg', connection: URL, pool: { min: 1, max: 1 } });
