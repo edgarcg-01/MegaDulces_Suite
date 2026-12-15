@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -43,8 +44,11 @@ const FUENTE = readFileSync(join(__dirname, 'inventory-count.service.ts'), 'utf8
 /** `[ICR.PB.4]` La foto del libro del folio total vive aquí: la comparten abrir y cortar un preconteo. */
 const FOTO = readFileSync(join(__dirname, 'preconteo.ts'), 'utf8').split(String.fromCharCode(13)).join('');
 const fotoDelLibro = (src: string) => {
-  const i = src.indexOf('export async function sembrarFotoDelLibro(');
-  return i < 0 ? '' : src.slice(i, src.indexOf('\n}\n', i));
+  // ⛔ Antes devolvía '' cuando no hallaba la firma, y un '' hace pasar en falso a
+  // `split(…).length - 1 === 0`, que es justo lo que la prueba negativa de más abajo mide.
+  // `posicionDe` lanza y nombra el ancla que se perdió.
+  const i = posicionDe(src, 'export async function sembrarFotoDelLibro(');
+  return src.slice(i, posicionDe(src, '\n}\n', i));
 };
 
 /** El cuerpo de un método del servicio, del `async <nombre>(` al `async ` siguiente. */

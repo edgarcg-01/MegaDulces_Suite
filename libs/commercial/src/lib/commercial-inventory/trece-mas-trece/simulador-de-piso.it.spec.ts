@@ -13,6 +13,7 @@
  * K5 (tamaño La Piedad) tarda minutos: sólo corre con `SIM13_K5=1`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { posicionAtras } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import type { Knex } from 'knex';
 import { crearBaseDesechable, type BaseDesechable } from './base-desechable.arnes-it';
@@ -93,7 +94,7 @@ const causaDe = (a: Almacen, r: ResultadoDelPiso, sku: string): { causa: Causa; 
     if (slot !== 'count_1' || s !== sku) continue;
     anotado.set(`${anaquel}|${nivel}`, (anotado.get(`${anaquel}|${nivel}`) ?? 0) + Number(q));
   }
-  const lugares = [...renglonesDe(a)].filter(([k]) => k.endsWith(`|${sku}`)).map(([k, q]) => ({ lugar: k.slice(0, k.lastIndexOf('|')), q }));
+  const lugares = [...renglonesDe(a)].filter(([k]) => k.endsWith(`|${sku}`)).map(([k, q]) => ({ lugar: k.slice(0, posicionAtras(k, '|')), q }));
   const sin = lugares.filter((l) => !anotado.has(l.lugar)).length;
   const causa: Causa = sin > 0 ? 'lugar_sin_anotar' : lugares.some((l) => anotado.get(l.lugar) !== l.q) ? 'anotado_mal' : 'otra';
   return { causa, lugares: lugares.length, sin_anotar: sin, perdidos: lugares.filter((l) => !anotado.has(l.lugar)).map((l) => l.lugar) };

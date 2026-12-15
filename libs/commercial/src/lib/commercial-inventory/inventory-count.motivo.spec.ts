@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { BadRequestException } from '@nestjs/common';
 import { InventoryCountService } from './inventory-count.service';
@@ -102,7 +103,7 @@ describe('ICR.T0 · el controlador pasa el motivo al servicio', () => {
   it('advance-pass manda `motivo` del body (antes el body era sólo {forzar})', () => {
     const i = fuente.indexOf("@Post(':id/advance-pass')");
     expect(i).toBeGreaterThan(0);
-    const bloque = fuente.slice(i, fuente.indexOf('@ContadorPuede()', i));
+    const bloque = fuente.slice(i, posicionDe(fuente, '@ContadorPuede()', i));
     expect(bloque).toContain('motivo: body?.motivo');
     expect(bloque).toContain('desde_fase: body?.desde_fase');
   });

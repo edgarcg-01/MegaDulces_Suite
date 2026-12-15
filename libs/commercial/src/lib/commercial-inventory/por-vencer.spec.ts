@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { declararFechado } from './por-vencer';
 
@@ -32,7 +33,7 @@ describe('[CE.1.7] declararFechado', () => {
 
 describe('[CE.1.7] la consulta de Por vencer deriva lo sin fecha del ODS', () => {
   const FUENTE = readFileSync(join(__dirname, 'commercial-inventory.service.ts'), 'utf8');
-  const bloque = FUENTE.slice(FUENTE.indexOf('async listExpiring('), FUENTE.indexOf('async listLotMovements('));
+  const bloque = tramoDe(FUENTE, 'async listExpiring(', 'async listLotMovements(');
 
   it('lo sin fecha sale del ODS (existencia Kepler de la celda) y lo fechado de la MISMA celda', () => {
     expect(bloque).toContain('FROM analytics.v_erp_stock_on_hand e');

@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import knexFactory from 'knex';
 import { APARTADO_VIVO_SQL, EXISTENCIA_ODS_CON_APARTADO_SQL, EXISTENCIA_ODS_SQL, existenciaOds } from './stock-state';
@@ -137,7 +138,7 @@ describe('[CANON.7.4a] la portada de Almacén: la existencia del ODS + el aparta
   it('listStock la usa y ya no lee la cantidad de la copia', () => {
     const f = readFileSync(join(LIB, 'commercial-inventory/commercial-inventory.service.ts'), 'utf8').split('\r\n').join('\n');
     const i = f.indexOf('async listStock(');
-    const cuerpo = f.slice(i, f.indexOf('\n  async ', i + 10));
+    const cuerpo = f.slice(i, posicionDe(f, '\n  async ', i + 10));
     expect(cuerpo).toContain('EXISTENCIA_ODS_CON_APARTADO_SQL');
     expect(lecturasDeLaCopia(cuerpo)).toEqual([]);
   });
@@ -154,7 +155,7 @@ describe('[CANON.7.4a] la portada de Almacén: la existencia del ODS + el aparta
     const f = readFileSync(join(LIB, 'commercial-inventory/commercial-inventory.service.ts'), 'utf8').split('\r\n').join('\n');
     const i = f.indexOf('async stockSummary(');
     expect(i).toBeGreaterThan(0);
-    const cuerpo = f.slice(i, f.indexOf('\n  async ', i + 10));
+    const cuerpo = f.slice(i, posicionDe(f, '\n  async ', i + 10));
     expect(cuerpo).toContain('EXISTENCIA_ODS_CON_APARTADO_SQL');
     expect(cuerpo).toContain('analytics.v_erp_unit_cost'); // el mismo costo arbitrado que valúa cada renglón
     expect(cuerpo).toMatch(/groupBy\('s\.warehouse_id'/);
@@ -181,10 +182,10 @@ describe('[CANON.7.4a] la portada de Almacén: la existencia del ODS + el aparta
   // check-dense-tables acepta la PALABRA dt-stack en cualquier parte (un comentario basta); esto exige la clase de verdad.
   it('en el teléfono cada renglón se apila: clase real (no styleClass, muerto en PrimeNG 22), rótulo por celda y la barra en ::after', () => {
     const c = readFileSync(join(RAIZ, 'apps/view/src/app/modules/comercial/pages/comercial-inventory.component.ts'), 'utf8').split('\r\n').join('\n');
-    const tabla = c.slice(c.indexOf('<p-table'), c.indexOf('</p-table>'));
+    const tabla = tramoDe(c, '<p-table', '</p-table>');
     expect(tabla).toMatch(/\n\s+class="dt-stack"\n/);
     expect(c).toMatch(/class="cell cell-span-12 is-flush dt-scope"/);
-    const celdas = tabla.slice(tabla.indexOf('#body'), tabla.indexOf('#emptymessage')).match(/<td\b[^>]*>/g) ?? [];
+    const celdas = tramoDe(tabla, '#body', '#emptymessage').match(/<td\b[^>]*>/g) ?? [];
     expect(celdas.length).toBe(9);
     for (const td of celdas) {
       expect(td).toContain('role="cell"');
