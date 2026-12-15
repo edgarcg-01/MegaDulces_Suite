@@ -5,7 +5,7 @@ import { CommonModule, Location } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { skip } from 'rxjs';
+import { skip, timeout } from 'rxjs';
 import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { destinoDeSalida, puedeAbrirTablero, urlPrevia } from '../salida-de-foco';
@@ -42,6 +42,7 @@ import { JustificantesComponent } from '../shared/justificantes.component';
 import { SurtirCarretaComponent } from '../components/surtir-carreta.component';
 import { SurtirListaTlmkComponent } from '../components/surtir-lista-tlmk.component';
 import { camposDeMotivo, motivoDe, motivosIncompletos, type MotivoLinea } from '../shared/motivos-preventa';
+import { ColaDeSurtido, esErrorDeRed, estadoMientrasEspera, type CuerpoRenglon, type RenglonEnCola } from '../shared/cola-de-surtido';
 
 /**
  * Preferencias guardadas en el dispositivo (almacén y origen elegidos): el surtidor no tiene por
@@ -91,6 +92,23 @@ const UNIDADES_DE_PESO = ['KG', 'GR', 'LT', 'L', 'G', 'ML'];
 
 /** `[GP.ST.3]` Cuánto se queda el aviso «Guardado · Corregir» después de guardar un renglón. */
 const AVISO_GUARDADO_MS = 8000;
+
+/**
+ * `[GP.ST.16]` La señal se corta unos segundos mientras el surtidor camina. Si guardar un renglón no
+ * contesta en este tiempo, se queda en el equipo y se reenvía solo (reenviar no duplica).
+ */
+const ESPERA_GUARDAR_MS = 10_000;
+/** `[GP.ST.16]` Cada cuánto se reintenta lo que quedó por enviar mientras hay señal. */
+const REINTENTO_COLA_MS = 5_000;
+
+/** El almacenamiento del equipo, o nada si el navegador lo bloquea. */
+function almacenLocal(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 
 /** "1 pedido" / "3 pedidos": nada de "pedido(s)" en una pantalla que se lee de reojo. */
 function plural(n: number, uno: string, varios: string): string {
@@ -163,7 +181,15 @@ function plural(n: number, uno: string, varios: string): string {
       @if (!enLinea()) {
         <div class="sr-banda sr-banda-bad" role="alert">
           <i class="pi pi-wifi" aria-hidden="true"></i>
-          <span>Sin conexión. Lo que marques no se va a guardar hasta que vuelva la señal.</span>
+          <!-- [GP.ST.16] Antes decía «no se va a guardar hasta que vuelva la señal», y no se reintentaba: se perdía.
+               Ahora cada camino dice lo que de verdad pasa. -->
+          @if (ola() && !pedidoSucursal()) {
+            <span>Sin conexión. Lo que marques se queda en este equipo y se envía solo cuando vuelva la señal. Para terminar hace falta señal.</span>
+          } @else if (ola()) {
+            <span>Sin conexión. Lo que marques se queda en este equipo; para terminar el pedido hace falta señal.</span>
+          } @else {
+            <span>Sin conexión. Para tomar un surtido hace falta señal.</span>
+          }
         </div>
       }
 
@@ -666,6 +692,10 @@ function plural(n: number, uno: string, varios: string): string {
                 @case ('agotado') { <p-tag severity="danger" value="No había"></p-tag> }
                 @default { <p-tag severity="warn" [value]="faltaronTexto(l)"></p-tag> }
               }
+              @if (porEnviar().has(l.id)) {
+                <!-- [GP.ST.16] Marcado sin señal: está en este equipo y se envía solo cuando vuelva. -->
+                <span class="sr-por-enviar" role="status"><i class="pi pi-cloud-upload" aria-hidden="true"></i> Por enviar</span>
+              }
               <button pButton type="button" [text]="true" class="sr-tap" (click)="abrirFaltante(l)"
                       [attr.aria-label]="'Corregir ' + (l.product_name || l.sku)">Corregir</button>
             </article>
@@ -813,6 +843,8 @@ function plural(n: number, uno: string, varios: string): string {
               <span class="sr-pend sr-pend-cero">Todos tocados</span>
             }
             @if (conFaltante()) { · <span class="sr-falt">{{ plural(conFaltante(), 'con faltante', 'con faltante') }}</span> }
+            <!-- [GP.ST.16] Lo marcado sin señal: mientras no llegue al servidor, no se puede terminar. -->
+            @if (porEnviar().size) { · <span class="sr-falt sr-por-enviar"><i class="pi pi-cloud-upload" aria-hidden="true"></i> {{ plural(porEnviar().size, 'por enviar', 'por enviar') }}: falta señal</span> }
             @if (faltaMarcarIndicaciones()) { · <span class="sr-falt">Falta marcar «Cumplí las indicaciones»</span> }
             @if (motivosSinCompletar().length) { · <span class="sr-falt">{{ conteo() ? 'Falta el motivo de ' + plural(motivosSinCompletar().length, 'renglón', 'renglones') : 'Escribe cuál fue el «Otro motivo»' }}</span> }
           </div>
@@ -824,7 +856,7 @@ function plural(n: number, uno: string, varios: string): string {
               <span>Avisar a la vendedora: no hubo nada</span>
             </button>
           } @else {
-          <button type="button" class="sr-btn sr-btn-go sr-btn-fin" [disabled]="pendientesTotal() > 0 || faltaMarcarIndicaciones() || motivosSinCompletar().length > 0 || cerrando()" (click)="cerrar()">
+          <button type="button" class="sr-btn sr-btn-go sr-btn-fin" [disabled]="pendientesTotal() > 0 || porEnviar().size > 0 || faltaMarcarIndicaciones() || motivosSinCompletar().length > 0 || cerrando()" (click)="cerrar()">
             <i class="pi" [class.pi-check]="!cerrando()" [class.pi-spin]="cerrando()" [class.pi-spinner]="cerrando()" aria-hidden="true"></i>
             <span>Terminé de surtir</span>
           </button>
@@ -1123,6 +1155,8 @@ function plural(n: number, uno: string, varios: string): string {
     .sr-otra-fila { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; margin: -.2rem 0 .5rem; }
     /* [MCP.18] El «¿Por qué?» del faltante, pegado a su renglón (proximidad: el motivo es de ESE producto). */
     .sr-motivo { margin: -.2rem 0 .4rem .75rem; }
+    /* [GP.ST.16] Marcado sin señal: se ve, pero no grita (sigue surtiendo); el texto lo dice, no sólo el color. */
+    .sr-por-enviar { display: inline-flex; align-items: center; gap: .3rem; font-size: var(--fs-sm); font-weight: 700; color: var(--warn-soft-fg); white-space: nowrap; }
     .sr-otra-tag { display: inline-flex; align-items: center; gap: .35rem; font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
     .sr-cambio-lista { list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .35rem; max-height: 50vh; overflow-y: auto; }
     .sr-cambio-item { display: grid; gap: .15rem; width: 100%; min-height: var(--tap-min); padding: .5rem .6rem; text-align: left; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); color: var(--text-main); font: inherit; cursor: pointer; }
@@ -1366,6 +1400,19 @@ export class AlmacenSurtirComponent implements OnInit {
   /** `[GP.ST.3]` Lo último que se guardó en Telemarketing, para corregirlo a un toque (se va a los 8 s). */
   readonly ultimoGuardado = signal<{ id: string; texto: string } | null>(null);
   private ultimoReloj: ReturnType<typeof setTimeout> | null = null;
+  /**
+   * `[GP.ST.16]` Lo marcado en Telemarketing que todavía no llega al servidor (se cortó la señal).
+   * Vive en el equipo: si se cierra la pestaña, al volver a tomar el surtido se reenvía (D-T20).
+   */
+  private readonly cola = new ColaDeSurtido(almacenLocal());
+  private readonly colaVista = signal<{ ola: string | null; ids: ReadonlySet<string> }>({ ola: null, ids: new Set() });
+  /** `[GP.ST.16]` Los renglones del surtido ABIERTO que esperan señal (lo de otro surtido no cuenta aquí). */
+  readonly porEnviar = computed<ReadonlySet<string>>(() => {
+    const v = this.colaVista();
+    return v.ola && v.ola === this.ola()?.id && !this.pedidoSucursal() ? v.ids : new Set<string>();
+  });
+  /** Los que van en camino ahora mismo: no se mandan dos veces a la vez. */
+  private readonly enVuelo = new Set<string>();
   /** `[MCP.17]` Por renglón: lo que faltó y se surte en una presentación más chica del mismo producto. */
   readonly otraUnidad = signal<Record<string, OtraUnidad>>({});
   /** `[MCP.18]` El motivo elegido por renglón con faltante; sin tocar = «No había en la sucursal». */
@@ -1465,7 +1512,10 @@ export class AlmacenSurtirComponent implements OnInit {
 
   ngOnInit(): void {
     if (typeof window !== 'undefined') {
-      const on = (): void => this.enLinea.set(true);
+      const on = (): void => {
+        this.enLinea.set(true);
+        this.enviarCola(); // [GP.ST.16] volvió la señal: sale lo que se marcó sin ella
+      };
       const off = (): void => this.enLinea.set(false);
       window.addEventListener('online', on);
       window.addEventListener('offline', off);
@@ -1480,8 +1530,13 @@ export class AlmacenSurtirComponent implements OnInit {
         this.cargarSucursal(true);
       }
     }, SUCURSAL_CADA_MS);
+    // [GP.ST.16] El evento «online» no siempre llega (la red dice que hay señal y no la hay): se reintenta solo.
+    const relojCola = setInterval(() => {
+      if (this.porEnviar().size && this.enLinea()) this.enviarCola();
+    }, REINTENTO_COLA_MS);
     this.destroyRef.onDestroy(() => {
       clearInterval(reloj);
+      clearInterval(relojCola);
       if (this.ultimoReloj) clearTimeout(this.ultimoReloj);
     });
     // [GP.RF.38] El gesto «atrás» del celular con un pedido abierto (Modern Web Guidance, «stack-drill-down»):
@@ -1944,9 +1999,9 @@ export class AlmacenSurtirComponent implements OnInit {
     const l = o?.lines.find((x) => x.id === id);
     if (o && l && !this.pedidoSucursal() && l.status !== 'surtido' && l.status !== 'pendiente' && l.qty_picked != null) {
       if (m.reason === 'otro' && !m.note.trim()) return;
-      this.api.pick(o.id, l.id, { qty_picked: Number(l.qty_picked), status: l.status, ...this.motivoParaEnviar(l, Number(l.qty_picked)) }).subscribe({
-        error: (e) => this.avisar('error', this.mensaje(e, 'No se guardó el motivo. Vuelve a intentar.')),
-      });
+      // [GP.ST.16] Por la misma cola: sin señal, el motivo también espera en el equipo.
+      this.encolar(l, { qty_picked: Number(l.qty_picked), status: l.status, ...this.motivoParaEnviar(l, Number(l.qty_picked)) });
+      this.enviarRenglon(l.id, false);
     }
   }
 
@@ -2422,6 +2477,9 @@ export class AlmacenSurtirComponent implements OnInit {
       this.alInicio();
       this.anuncio.set(`Surtido ${r.ola.code}: ${plural(r.ola.lines.length, 'renglón', 'renglones')}.`);
       if (r.ya_era_tuya) this.avisar('info', 'Sigues con el surtido que ya traías.');
+      // [GP.ST.16] Lo que se marcó sin señal (aunque se haya cerrado la pestaña) se ve y se reenvía.
+      const n = this.aplicarCola();
+      if (n) this.avisar('info', `${plural(n, 'renglón marcado sin señal se está', 'renglones marcados sin señal se están')} enviando.`);
     } else {
       this.sinTrabajo.set({ motivo: r.motivo, armado: r.armado });
       this.fase.set('listo');
@@ -2640,7 +2698,8 @@ export class AlmacenSurtirComponent implements OnInit {
 
   cerrar(): void {
     const o = this.ola();
-    if (!o || this.pendientesTotal() > 0) return;
+    // [GP.ST.16] Con renglones sin llegar al servidor no se termina: el servidor cerraría con lo viejo.
+    if (!o || this.pendientesTotal() > 0 || this.porEnviar().size > 0) return;
     if (this.pedidoSucursal()) {
       this.cerrarSucursal(o);
       return;
@@ -2793,66 +2852,173 @@ export class AlmacenSurtirComponent implements OnInit {
       this.marcarSucursal(l, qty);
       return;
     }
-    this.guardando.update((s) => new Set([...s, l.id]));
     // [GP.ST.2] Lo que no se surte completo viaja con su motivo (sin tocar = «No había en la sucursal»).
-    this.api.pick(o.id, l.id, { qty_picked: qty, status, ...this.motivoParaEnviar(l, qty) }).subscribe({
+    // [GP.ST.16] Primero al equipo, luego al servidor: si se corta la señal, no se pierde.
+    this.encolar(l, { qty_picked: qty, status, ...this.motivoParaEnviar(l, qty) });
+    this.enviarRenglon(l.id, true);
+  }
+
+  /** `[GP.ST.16]` Guarda en el equipo lo marcado de un renglón (sólo lo último cuenta). */
+  private encolar(l: PickerWaveLine, cuerpo: CuerpoRenglon): void {
+    const o = this.ola();
+    if (!o) return;
+    const limpio: CuerpoRenglon = { qty_picked: cuerpo.qty_picked };
+    if (cuerpo.status) limpio.status = cuerpo.status;
+    if (cuerpo.reason_code) limpio.reason_code = cuerpo.reason_code;
+    if (cuerpo.note) limpio.note = cuerpo.note;
+    this.cola.poner(o.id, l.id, limpio, { qty_picked: l.qty_picked ?? null, status: l.status }, Date.now());
+    this.refrescarPorEnviar();
+  }
+
+  /**
+   * `[GP.ST.16]` Manda al servidor lo último marcado de un renglón. `interactivo`: lo acaba de tocar el
+   * surtidor (spinner, aviso, foco al siguiente); si no, es un reintento callado.
+   */
+  private enviarRenglon(lineId: string, interactivo: boolean): void {
+    const o = this.ola();
+    if (!o) return;
+    const r = this.cola.de(o.id)[lineId];
+    const l = o.lines.find((x) => x.id === lineId);
+    if (!r || !l) {
+      if (r) this.cola.quitar(o.id, lineId); // un renglón que ya no está en el surtido
+      this.refrescarPorEnviar();
+      return;
+    }
+    if (this.enVuelo.has(lineId)) {
+      // Va uno en camino: lo nuevo se ve ya y sale en cuanto conteste el que va (no es falta de señal).
+      this.quedoEnElEquipo(l, r, interactivo, false);
+      return;
+    }
+    if (!this.enLinea()) {
+      this.quedoEnElEquipo(l, r, interactivo);
+      return;
+    }
+    this.enVuelo.add(lineId);
+    if (interactivo) this.guardando.update((s) => new Set([...s, lineId]));
+    this.api.pick(o.id, lineId, r.cuerpo).pipe(timeout(ESPERA_GUARDAR_MS)).subscribe({
       next: (upd) => {
-        this.quitarGuardando(l.id);
-        this.editando.set(null);
-        const venia = this.busqueda();
-        this.ola.update((w) =>
-          w
-            ? {
-                ...w,
-                lines: w.lines.map((x) =>
-                  x.id === l.id
-                    ? { ...x, qty_picked: Number(upd.qty_picked), status: upd.status as PickerWaveLine['status'] }
-                    : x,
-                ),
-              }
-            : w,
-        );
-        const nombre = l.product_name || l.sku || 'Renglón';
-        this.anuncio.set(
-          upd.status === 'surtido' ? `${nombre}: completo.` : upd.status === 'agotado' ? `${nombre}: no había.` : `${nombre}: con faltante.`,
-        );
-        // Si llegó por el buscador (escaneó la etiqueta), se limpia y el foco vuelve ahí para
-        // escanear el siguiente. Si no, el foco va al "Completo" del siguiente pendiente: el botón
-        // que se tocó desaparece y, sin esto, el foco quedaría perdido en la página.
-        if (venia || this.conteo()) {
-          // [GP.ST.2] Con cantidad, lo siguiente es escanear el próximo producto.
-          this.limpiarBusqueda();
-          if (this.conteo()) {
-            // [GP.ST.3] Lo guardado se ve 8 s con «Corregir»: el servidor no regresa un renglón a pendiente,
-            // así que no hay «deshacer»; corregir reabre el editor con lo que se guardó.
-            const guardada = { ...l, qty_picked: Number(upd.qty_picked), status: upd.status as PickerWaveLine['status'] };
-            const que = upd.status === 'surtido' ? 'completo' : upd.status === 'agotado' ? 'no había' : this.faltaronTexto(guardada).replace(/^F/, 'f');
-            this.ultimoGuardado.set({ id: l.id, texto: `${nombre}: ${que}` });
-            if (this.ultimoReloj) clearTimeout(this.ultimoReloj);
-            this.ultimoReloj = setTimeout(() => {
-              this.ultimoGuardado.set(null);
-              this.ultimoReloj = null;
-            }, AVISO_GUARDADO_MS);
-          }
-        } else {
-          const siguiente = this.pendientes()[0];
-          if (siguiente) {
-            setTimeout(() => (document.getElementById('sr-ok-' + siguiente.id) as HTMLButtonElement | null)?.focus());
-          }
+        this.enVuelo.delete(lineId);
+        this.quitarGuardando(lineId);
+        const igual = this.cola.quitarSiNoCambio(o.id, lineId, r);
+        this.refrescarPorEnviar();
+        if (!igual) {
+          // Lo volvió a marcar mientras iba en camino: lo de la pantalla es lo nuevo, y se manda.
+          this.enviarRenglon(lineId, false);
+          return;
         }
+        const guardada = { ...l, qty_picked: Number(upd.qty_picked), status: upd.status as PickerWaveLine['status'] };
+        this.ponerRenglon(guardada);
+        if (interactivo) this.despuesDeMarcar(l, guardada, false);
       },
       error: (e) => {
-        this.quitarGuardando(l.id);
-        this.avisar('error', this.mensaje(e, 'No se guardó. Vuelve a intentar.'));
-        // 409 = el surtido ya no está abierto (lo cancelaron o ya se cerró): seguir en él dejaría
-        // la pantalla sin salida. Se vuelve a "Tomar siguiente".
+        this.enVuelo.delete(lineId);
+        this.quitarGuardando(lineId);
+        if (esErrorDeRed(e, this.enLinea())) {
+          this.quedoEnElEquipo(l, r, interactivo);
+          return;
+        }
+        // 409 = el surtido ya no está abierto (lo cancelaron, ya se cerró o te lo quitaron): seguir en
+        // él dejaría la pantalla sin salida. Se vuelve a "Tomar siguiente", y se dice qué no entró.
         if ((e as { status?: number })?.status === 409) {
+          const perdidos = this.cola.borrar(o.id);
+          this.refrescarPorEnviar();
+          this.avisar('error', this.mensaje(e, 'No se guardó. Vuelve a intentar.'));
           this.ola.set(null);
           this.fase.set('listo');
-          this.error.set('Este surtido ya no está abierto. Toma el siguiente.');
+          this.error.set(perdidos > 1
+            ? `Este surtido ya no está abierto: ${plural(perdidos, 'renglón marcado sin señal no entró', 'renglones marcados sin señal no entraron')}. Toma el siguiente.`
+            : 'Este surtido ya no está abierto. Toma el siguiente.');
+          return;
         }
+        // El servidor contestó que no (un dato inválido, un 500): reenviar no lo arregla. El renglón
+        // vuelve a como estaba y se avisa; lo tecleado sigue en el editor para corregir.
+        this.cola.quitar(o.id, lineId);
+        this.refrescarPorEnviar();
+        const ahora = this.ola()?.lines.find((x) => x.id === lineId);
+        if (ahora && (ahora.status !== r.antes.status || (ahora.qty_picked ?? null) !== r.antes.qty_picked)) {
+          this.ponerRenglon({ ...ahora, qty_picked: r.antes.qty_picked, status: r.antes.status as PickerWaveLine['status'] });
+        }
+        this.avisar('error', this.mensaje(e, 'No se guardó. Vuelve a intentar.'));
       },
     });
+  }
+
+  /** `[GP.ST.16]` Sin señal: el renglón se ve como marcado («Por enviar») y el surtidor sigue. */
+  private quedoEnElEquipo(l: PickerWaveLine, r: RenglonEnCola, interactivo: boolean, sinSenal = true): void {
+    const visto = { ...l, qty_picked: r.cuerpo.qty_picked, status: estadoMientrasEspera(r.cuerpo, Number(l.qty_requested)) };
+    this.ponerRenglon(visto);
+    this.refrescarPorEnviar();
+    if (interactivo) this.despuesDeMarcar(l, visto, sinSenal);
+  }
+
+  /** Lo que sigue a marcar un renglón: aviso para el lector, «Corregir» 8 s y foco al siguiente. */
+  private despuesDeMarcar(l: PickerWaveLine, guardada: PickerWaveLine, sinSenal: boolean): void {
+    this.editando.set(null);
+    const venia = this.busqueda();
+    const nombre = l.product_name || l.sku || 'Renglón';
+    const enEquipo = sinSenal ? ' Sin señal: se envía cuando vuelva.' : '';
+    this.anuncio.set(
+      (guardada.status === 'surtido' ? `${nombre}: completo.` : guardada.status === 'agotado' ? `${nombre}: no había.` : `${nombre}: con faltante.`) + enEquipo,
+    );
+    // Si llegó por el buscador (escaneó la etiqueta), se limpia y el foco vuelve ahí para
+    // escanear el siguiente. Si no, el foco va al "Completo" del siguiente pendiente: el botón
+    // que se tocó desaparece y, sin esto, el foco quedaría perdido en la página.
+    if (venia || this.conteo()) {
+      // [GP.ST.2] Con cantidad, lo siguiente es escanear el próximo producto.
+      this.limpiarBusqueda();
+      if (this.conteo()) {
+        // [GP.ST.3] Lo guardado se ve 8 s con «Corregir»: el servidor no regresa un renglón a pendiente,
+        // así que no hay «deshacer»; corregir reabre el editor con lo que se guardó.
+        const que = guardada.status === 'surtido' ? 'completo' : guardada.status === 'agotado' ? 'no había' : this.faltaronTexto(guardada).replace(/^F/, 'f');
+        this.ultimoGuardado.set({ id: l.id, texto: `${nombre}: ${que}${sinSenal ? ' · por enviar' : ''}` });
+        if (this.ultimoReloj) clearTimeout(this.ultimoReloj);
+        this.ultimoReloj = setTimeout(() => {
+          this.ultimoGuardado.set(null);
+          this.ultimoReloj = null;
+        }, AVISO_GUARDADO_MS);
+      }
+    } else {
+      const siguiente = this.pendientes()[0];
+      if (siguiente) {
+        setTimeout(() => (document.getElementById('sr-ok-' + siguiente.id) as HTMLButtonElement | null)?.focus());
+      }
+    }
+  }
+
+  private ponerRenglon(nuevo: PickerWaveLine): void {
+    this.ola.update((w) => (w ? { ...w, lines: w.lines.map((x) => (x.id === nuevo.id ? nuevo : x)) } : w));
+  }
+
+  /** `[GP.ST.16]` Reintenta todo lo que quedó por enviar del surtido abierto. */
+  private enviarCola(): void {
+    const o = this.ola();
+    if (!o || this.pedidoSucursal()) return;
+    for (const id of Object.keys(this.cola.de(o.id))) this.enviarRenglon(id, false);
+  }
+
+  /** `[GP.ST.16]` Al abrir un surtido: lo pendiente en el equipo se pinta encima y se reenvía. Devuelve cuántos. */
+  private aplicarCola(): number {
+    const o = this.ola();
+    if (!o) return 0;
+    const pend = this.cola.de(o.id);
+    const ids = Object.keys(pend).filter((id) => o.lines.some((l) => l.id === id));
+    for (const id of Object.keys(pend)) if (!ids.includes(id)) this.cola.quitar(o.id, id);
+    if (ids.length) {
+      this.ola.set({
+        ...o,
+        lines: o.lines.map((l) => (pend[l.id]
+          ? { ...l, qty_picked: pend[l.id].cuerpo.qty_picked, status: estadoMientrasEspera(pend[l.id].cuerpo, Number(l.qty_requested)) }
+          : l)),
+      });
+    }
+    this.refrescarPorEnviar();
+    this.enviarCola();
+    return ids.length;
+  }
+
+  private refrescarPorEnviar(): void {
+    const o = this.ola();
+    this.colaVista.set(o ? { ola: o.id, ids: new Set(Object.keys(this.cola.de(o.id))) } : { ola: null, ids: new Set() });
   }
 
   private quitarGuardando(id: string): void {
