@@ -212,7 +212,7 @@ cinco preguntas del [método §A.5](../../METODO_DE_TRABAJO.md#a5-el-tamaño-se-
 
 | # | Línea | Qué gana el negocio | El hecho que la justifica | Ya hecho en la caja | Lo que falta |
 |---|---|---|---|---|---|
-| **V1** | **Control del efectivo y excepciones por cajera** | Saber por primera vez el faltante real por cajera y por turno | En Kepler, borrar no deja huella: 0 tickets cancelados y 0 capturas en la bitácora manual en 28 días. El «contado» del corte es igual al esperado en el 92.2 % de los cortes: no es un conteo | Nada se borra; quitar pide supervisor y motivo; apertura y retiro pieza por pieza; libro con cadena íntegra (R1) | Un tablero que lea el libro de la caja: por cajera, cuánto quita, cuánto cancela, cuántas veces abre el cajón sin venta y la diferencia de su arqueo ciego. Hoy `/tienda/cajas` muestra quién cobra y `/tienda/retiros` es captura manual |
+| **V1** | **Control del efectivo y excepciones por cajera** | Saber por primera vez el faltante real por cajera y por turno | En Kepler, borrar no deja huella: 0 tickets cancelados y 0 capturas en la bitácora manual en 28 días. El «contado» del corte es igual al esperado en el 92.2 % de los cortes: no es un conteo | Nada se borra; quitar pide supervisor y motivo; apertura y retiro pieza por pieza; libro con cadena íntegra (R1) | ⚠️ Corregido el 2026-12-15: el faltante por cajera **ya existe** (Arqueos por cajera y Revisión, del arqueo ciego, en las ocho sucursales). Lo que faltaba son las excepciones de la caja —quitados, cancelados, gaveta abierta a mano—, que sólo guarda el libro de la caja: R1 en código (abajo) |
 | **V2** | **El efectivo, de la caja al banco** | Cada peso con un solo camino: retiro → Caja General → depósito → banco | El banco prueba el depósito de efectivo pero no dice de qué sucursal ni de qué cortes viene | El retiro de la caja tiene folio, piezas y autorización | Ligar el folio del retiro con su entrada a Caja General y con el depósito, y verlo en el Cuadre 3 vías |
 | **V3** | **El cliente identificado y la factura sin recaptura** | Historial de compra por cliente, precio o crédito por cliente, aviso al volver lo que suele comprar; la factura desde el ticket sin volver a teclear | 99.2 % de los tickets van a «CONTADO»; ~58 facturas al día se hacen desde un ticket y hoy se recapturan | `F5` pone al cliente ligado, el ticket lo guarda con clave y RFC (PDV.CLI) | Que el ticket a su nombre llegue a Kepler (R4) y se facture de ahí; después, el QR de autofactura (fuera de la primera versión, §7) y la meta de identificación (D7, Dirección) |
 | **V4** | **Evidencia de promociones para cobrarle al proveedor, y sell-out** | Cada promoción que paga un proveedor queda probada con ticket, sucursal y hora; el sell-out por producto y hora se le puede mostrar o vender | NO MEDIDO: cuánto se deja de cobrar hoy a los proveedores por promociones. Se mide antes de abrir la línea | El libro guarda cada renglón con su precio y su escalón | La medición de lo que se deja de cobrar; el reporte por proveedor y promoción, desde el libro y no desde Kepler |
@@ -234,14 +234,63 @@ cinco preguntas del [método §A.5](../../METODO_DE_TRABAJO.md#a5-el-tamaño-se-
 
 | # | Pregunta | Recomendación |
 |---|---|---|
-| DV1 | ¿Se abre V1 (tablero de excepciones por cajera) antes de que la caja venda de verdad? | **Sí**: lee el libro de práctica, sirve para el ensayo del piloto y no escribe nada en Kepler |
-| DV2 | ¿Se mide primero el dinero de V4 (promociones sin cobrar al proveedor)? | **Sí**: es lectura de prod, barata, y decide si V4 sube en el orden |
+| DV1 | ¿Se abre V1 (tablero de excepciones por cajera) antes de que la caja venda de verdad? | ✅ **Sí**, firmada por Edgar el 2026-12-15 |
+| DV2 | ¿Se mide primero el dinero de V4 (promociones sin cobrar al proveedor)? | ✅ **Sí**, firmada por Edgar el 2026-12-15; la medición está pendiente |
 | DV3 | ¿Qué meta de clientes identificados se pone para el piloto? | La pone Dirección (D7); sin meta, V3 no se puede medir |
 
 **Cómo se mide cada línea al cerrarla** (antes y después, en el mismo universo): V1, faltante por cajera y turno con su
 arqueo ciego; V2, depósitos ligados a su sucursal y corte; V3, tickets con cliente y facturas sin recaptura; V4, dinero
 cobrado a proveedores con evidencia del libro; V5, renglones al centavo entre caja, etiqueta y verificador; V6, minutos sin
 vender por falla; V7, cobros con tarjeta casados con el banco; V8, faltantes avisados antes de agotarse.
+
+**V1, R1: cómo quedó** (2026-12-15; ficha mediana con el «sí» de Edgar a D1–D3: vive en Arqueos por cajera, la práctica
+se muestra marcada y aparte, sin umbral).
+
+- **La caja anota la gaveta.** Cada vez que el sensor ve la gaveta pasar de cerrada a abierta, la caja escribe
+  `gaveta_abierta` con su motivo: `cobro_efectivo`, `apertura_turno`, `retiro`, `arqueo` o `calibracion` si la abrió
+  la caja en los 3 s anteriores, y `sin_orden` si no: ésa es la excepción («abierta a mano»). Que la impresora vuelva a
+  contestar no cuenta como apertura. Sin sensor no hay aperturas, y la pantalla dice «Sin dato», no cero.
+- **La central lo cuenta del libro.** `GET commercial/pos/exceptions` (llave `RECONCILIATION_VER`, la de la pestaña,
+  recortado a las sucursales de cada quien): por sucursal y cajera de la Suite, tickets, quitados con supervisor y su
+  importe (bajar uno cuesta un precio), correcciones en 15 s, cancelados, gaveta abierta a mano y retiros, con impuestos;
+  práctica y real nunca se suman. Trae los actos detrás de cada cifra (tope 1,000, y lo dice si hay más) y la edad del
+  libro. Sólo lee `commercial.pos_events` e `identity.users`: nada de Kepler.
+- **La pantalla.** «Caja de la Suite», al final de Arqueos por cajera, con el periodo de la ventana de arriba; cada cajera
+  se abre a sus actos («Quitó Paleta · Cliente ya no lo quiere · ticket P-000001 −$37.50»).
+- **Probado:** 9 pruebas de la regla de la gaveta y del acto, 4 del texto en pantalla, 4 de la llave y el periodo, y 7
+  contra Postgres real (corren en el CI: importes a mano, día de México, alcance, tope y otro tenant). La consulta se
+  ejerció en prod con el rol de la app sobre los 17 actos de práctica y cuadró a mano. Mutación de la regla de la gaveta: rojo.
+- **Auditoría de diseño** (nivel C, agente que no la construyó): sus dos 🔴 se arreglaron antes de soltar —la sección
+  no se refrescaba con «Actualizar» ni con la encuesta de 60 s, y con más de 1,000 actos el aviso de tope no decía
+  cuántos faltaban de cada cajera (ahora «Se ven N de M», y una prueba contra Postgres real fija que las cifras de cada
+  cajera suman lo mismo que sus actos)—, y tres 🟠: la petición vieja se cancela, los rótulos dicen su base y la práctica
+  va en su propio grupo. **Deuda con nombre:** tickets y retiros todavía no se abren a sus actos; «Sin dato» en la gaveta
+  no distingue una caja sin sensor de una cajera que sólo cobró con tarjeta, y un sensor que se desconecta a media
+  jornada da una cifra incompleta (el libro no registra cuándo hubo sensor). La página de arriba trae deuda propia que la
+  auditoría también nombró (una falla de carga se pinta como «no hubo cortes», 600 cortes sin aviso de tope).
+- **Falta:** que Edgar la mire en prod con su cuenta; R2, quién autorizó (llega con el QR del supervisor, DH).
+
+### 0.1f La caja no depende de Kepler (DI, Edgar, 2026-12-15)
+
+> *«Nuestro PDV no debe depender de nada de Kepler, debe adaptarse en la estructura de la base de datos, pero debe
+> mantenerse su sistema autónomo y no deben abrir para nada Kepler.»* — Edgar, 2026-12-15.
+
+**Cómo se lee:** la caja y la central son el libro (DA); Kepler recibe una copia después (R4), y para eso el dato de la
+caja tiene la forma que Kepler necesita (claves de producto y cliente, unidades, formas de pago). Pero la caja **no
+consulta a Kepler para operar** y la cajera **no abre Kepler** en ningún momento: ni turno, ni retiro, ni corte, ni precio.
+Lo que la caja necesita le llega por la central y lo guarda en el equipo.
+
+**Lo que hoy todavía depende de Kepler** (medido en el código de `/tienda/caja` el 2026-12-15), cada una con lo que la
+reemplaza:
+
+| # | Dependencia | Dónde | La reemplaza |
+|---|---|---|---|
+| AUT.1 | El precio de cada escaneo sale del verificador, que pregunta a Kepler en vivo; sin respuesta usa un respaldo | `VerificadorService.buscar` | El catálogo y los precios guardados en la caja, que manda la central (el motor único, D8) |
+| AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | El turno, el retiro y el corte de la propia caja, que ya están en su libro (`turno_abierto`, `retiro`, `turno_cerrado`) |
+| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | Un dato de la Suite por caja, con dueño y vigencia (ley 5) |
+| AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
+
+AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -965,3 +1014,4 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-14 | `[PDV.CLI]` Clientes registrados en la caja (plan §0.1d, las tres recomendaciones firmadas por Edgar): `F5` busca entre los ligados de Alta de clientes, de todas las sucursales, y el ticket guarda clave, nombre y RFC; frena si en el Kepler de esa sucursal la clave es de otra persona. `GET commercial/pos/customers` con la llave de la caja, 69 ms en prod. 11 pruebas y 2 contra Postgres real (corren en el CI); mutación del freno: rojo. |
 | 2026-12-14 | `[PDV.CLI]` CLI.2, el cliente en el ticket impreso: la caja no imprimía tickets de venta; ya cobrado, `F9` imprime el ticket de práctica en el rollo de las reimpresiones de Kepler, con el cliente, su RFC, cómo pagó y el cambio, y la pantalla del cliente dice a nombre de quién va. 5 pruebas con valores a mano; las del ticket de Kepler siguen igual; mutación (el renglón quitado en el papel): rojo. Falta lo legal del ticket (§12 R1). |
 | 2026-12-15 | `[PDV.VAL]` El plan de valor de una caja propia (§0.1e, pedido de Edgar): nueve líneas ordenadas por dinero contra esfuerzo, cada una con el hecho medido que la justifica, lo ya hecho y lo que falta; orden recomendado efectivo → cliente y factura → promociones; DV1–DV3 esperan a Edgar. Sin código | Claude (pedido de Edgar) |
+| 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
