@@ -127,6 +127,8 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
       sucursal: '01', caja: 4, marca: codigo, vendedor: '9V901', cliente: '10449', descuentoCanasta: 0,
       // El tope del interruptor viaja al escritor: lo vuelve a contar en Kepler bajo el candado de la apertura.
       tope: 1,
+      // [TK.UI.1] El escritor vuelve a buscar, bajo su candado, un ticket tecleado a mano desde el día del pedido.
+      aMano: { desde: hoy, ignorar: [] },
       lineas: [
         { sku: 'MCP40IT1', cantidad: 3, presentacion: 'PZA', factor: 1, importe: 18.63 },
         { sku: 'MCP40IT2', cantidad: 1, presentacion: 'PZA', factor: 1, importe: 3.01 },

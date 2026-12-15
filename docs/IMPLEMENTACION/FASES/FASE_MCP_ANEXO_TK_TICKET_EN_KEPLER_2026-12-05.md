@@ -412,6 +412,112 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
 
 ---
 
+## 9. Ficha MCP.52 — al darle «revisado», cobrar solo en Kepler e imprimir juntos ticket, etiqueta y guía (2026-12-14) · espera tu firma
+
+> **Grande** (escribe en Kepler, mueve dinero, cambia D2 de este anexo y D12 de la fase MCP). No se escribe código
+> hasta tu firma, por escrito. Pedido del dev (2026-12-14), que dice que tú lo autorizaste: *«cuando ya esté bien
+> checado un pedido y le den en revisado… debe de pasarse en Kepler para que lo puedan cobrar»* y *«sale el ticket, sale
+> el QR, y si llega a ser el último pedido… el ticket, el QR y la guía de carga, que es la que tienen que firmar»*. La
+> «tanda» es **la de un vendedor** (el dev). Lo que no escribe ni cambia reglas ya se hizo: **MCP.51**, la etiqueta con
+> QR sale sola al dar «revisado».
+
+```
+FICHA: MCP.52 · revisado = cobrado en Kepler, y la última de un vendedor saca su guía
+1. Acto:       al darle «revisado», el pedido queda cobrado en Kepler sin otro toque
+2. Quién:      cajera de la ruta vecinal (revisa y entrega los papeles; PC de la caja 4 con impresora de 80 mm) ·
+               quien se lleva la carga (firma la guía) · Contabilidad (lee los tickets y facturas en Kepler)
+3. Cuándo:     sin fecha. La sucursal 01 cobra preventa todos los días: no es un evento, pero sí hay gente operando
+4. Tamaño:     GRANDE — tres papeles · escribe dinero en Kepler · cambia D2 (botón) y D12 de MCP (guía por ruta)
+5. Datos:      el ticket y la factura los arma lo que ya existe (MCP.40, §3); el «último del vendedor» sale de
+               commercial.orders (sus pedidos del día que aún no están revisados). Tickets tecleados a mano: los
+               candidatos de Kepler del pedido, el mismo dato que usa la Mesa para ligar (TK.UI.1)
+6. Heredado:   «Cobrar en Kepler» (botón, canario 01 · caja 4 · tope 1 al día; un ticket escrito el 2026-12-11) ·
+               la guía de carga MCP.5 (una por repartidor, ruta y día; la arma la pesca en el celular DESPUÉS de
+               cobrar; al imprimirse se congela) · la liquidación MCP.7 contra la guía · la etiqueta MCP.51
+7. Decisiones: D-52.1 a D-52.6, abajo
+8. Rebanadas:  R1 ticket doble (TK.UI.1) → R2 imprimir el ticket (TK.UI.2) → R3 cobro automático → R4 guía del vendedor
+9. Pruebas:    abajo; ninguna sobre el Kepler vivo sin tu autorización de ese ensayo
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-52.1** | ¿Se cambia D2 (Gerencia de la 01, 2026-12-05: «botón de la cajera») por cobro automático al dar «revisado»? | a) automático sólo cuando la compuerta pasa todo; lo que no pasa (granel sin pesar, cliente con factura fiscal, caja cerrada, ticket a mano) se queda con el botón y su motivo · b) automático siempre · c) sigue el botón | **a)** | b) escribiría tickets sin el peso real (D10) o a clientes con fiscal (D4). a) quita el toque en el caso común y no inventa nada |
+| **D-52.2** | Si la escritura automática falla (red, caja cerrada a media tarde) | a) el pedido queda revisado, la pantalla dice por qué no se cobró y ofrece el botón · b) reintentar solo | **a)** | Un reintento solo contra el ERP puede chocar con lo que la cajera teclea mientras tanto. La idempotencia de D8 evita el doble de la Suite, no el de la cajera |
+| **D-52.3** | Tope y alcance mientras se prueba | a) 01 · caja 4, 10 al día una semana, después sin tope · b) sin tope desde el día uno | **a)** | El tope ya existe (`tope_dia`); subirlo es configuración tuya, no código |
+| **D-52.4** | ¿De dónde sale el ticket impreso? (TK.UI.2, abierto) | a) lo imprime la Suite en el rollo de 80 mm con lo que escribió, junto con la etiqueta · b) la cajera lo reimprime en Kepler con el folio | **a)** | b) la obliga a abrir Kepler, justo lo que este pedido quita |
+| **D-52.5** | La guía «del vendedor» cambia D12 de MCP (una guía por repartidor y ruta, armada por la pesca) | a) al revisar el último pedido del día de un vendedor, se arma e imprime su guía con todos sus pedidos revisados; lo que llegue después va en una guía nueva (como hoy al congelarse) · b) sigue la pesca y la guía se imprime cuando el repartidor termina de pescar | **Preguntar a Gerencia de la 01** quién firma y quién liquida cuando el que carga no es el vendedor | La liquidación (MCP.7) se hace contra la guía: si la guía cambia de dueño, cambia quién responde por el dinero |
+| **D-52.6** | ¿En qué papel sale la guía? | a) en el rollo de 80 mm, con el ticket y la etiqueta · b) en carta, como hoy | **a)** | Con el navegador en modo kiosco todo sale en UNA impresora sin cuadro de diálogo; en carta haría falta otra impresora y un diálogo por guía |
+
+**Rebanadas, cada una probada antes de que la use la cajera:**
+
+| | Qué | Capas | Antes de usarla |
+|---|---|---|---|
+| **R1** | TK.UI.1: si Kepler ya tiene un ticket candidato del pedido (cliente, día, caja), no se ofrece cobrar: se ofrece ligar | C0 lee → C1 compuerta → C3 | prueba con un ticket tecleado a mano en el dato de prueba: no se cobra; sin él, sí. Va primero en cualquier caso: hoy el botón puede escribir un segundo ticket |
+| **R2** | El ticket impreso desde la Suite (D-52.4) en el mismo rollo que la etiqueta | C3 | el ticket contra el que imprime Kepler para el mismo pedido, renglón por renglón |
+| **R3** | Cobro automático al dar «revisado» (D-52.1, D-52.2), detrás del interruptor que ya existe, con su tope | C1 → C2 → C3 | ensayo con ROLLBACK contra la 01 como el del 2026-12-06, sólo con tu autorización; un día de pedidos simulado en el CI, con caja cerrada, granel sin pesar, cliente con fiscal y ticket a mano |
+| **R4** | La guía del vendedor (D-52.5, D-52.6): detectar su último pedido del día e imprimirla en la misma tanda | C1 → C2 → C3 | simulación: pedidos que llegan tarde, un pedido cancelado, dos vendedores en la misma ruta |
+
+**Lo que no se midió:** si hoy el interruptor de la 01 sigue encendido y con qué tope; si la PC de la caja 4 abre el
+navegador en modo kiosco; cuántos vendedores tienen pedidos en la 01 por día y cuántos pedidos llegan después de que se
+revisa «el último».
+
+## 10. Ficha MCP.53 — «Tu carga»: el vendedor recibe su carga con un toque y la guía le aparece a la cajera (2026-12-14) · espera tu firma
+
+> Reemplaza a **R4 / D-52.5** de §9: en vez de adivinar cuál es «el último pedido» del vendedor, **lo dice él** al recibir la
+> carga. Pedido del dev: *«las guías tienen que valer hasta que el vendedor carga su mercancía… que le aparezca "esta es
+> tu carga", le dé el visto bueno y rápidamente le aparezca la guía a la cajera».*
+
+**Cómo funciona hoy (leído en el código el 2026-12-14):**
+
+- El vendedor o el repartidor **pesca** pedido por pedido en `/llevar` (`LoadGuideService.campo` / `cargar`,
+  `load-guide.service.ts:119-215`). Cada toque agrega pedidos a su guía `abierta` del día (una por sucursal y ruta, D12).
+- Se pueden pescar **todos los pedidos confirmados con clave de cliente que no estén en otra guía**
+  (`presale-control.service.ts:642-697`, `paraPescar`). No se pide que ya estén surtidos, revisados ni cobrados: la guía
+  puede llevar un pedido que todavía no se le entregó.
+- La cajera **no se entera** de que la guía está lista: `/almacen/pedidos/guias` sólo se actualiza con el botón
+  «Actualizar» (`almacen-preventa-guias.component.ts:54`). Puede imprimir una guía a medio pescar, y **la impresión la
+  congela** (`imprimir`, `:259`): lo que se pesque después va a otra guía.
+- O sea: la guía vale **desde que se imprime**, no desde que el vendedor tiene la mercancía en la mano.
+
+**La forma más sencilla:**
+
+1. Cada pedido del vendedor que pasa por «revisado» **le aparece solo** en el celular, en «Tu carga · por recibir»,
+   con sus bultos. Ya no se pesca: el sistema sabe qué es suyo (ley 13).
+2. Cuando tiene todo en la camioneta, **un toque: «Recibí mi carga»**. Si le falta un bulto, destapa ese pedido con su
+   motivo y no entra.
+3. Ese toque **arma y congela la guía** con exactamente lo que recibió. Hoy se congela al imprimir; con esto, se congela
+   al recibir.
+4. La guía **sube sola** al principio de las Guías de carga de la cajera, como «Lista para imprimir», sin que ella
+   actualice la pantalla. Imprime y el vendedor firma. Lo que se revise después va en una guía nueva.
+
+```text
+1. Acto:       el vendedor recibe su carga; la cajera imprime la guía que él aceptó
+2. Quién:      vendedor (celular, en el andén) · cajera (PC de la caja) · repartidor si la ruta lo lleva (D-53.2)
+3. Cuándo:     al terminar de cargar la camioneta, antes de salir a ruta
+4. Tamaño:     MEDIANO. Contado (§A.5): dos papeles; cambia una regla que otra pieza lee (D12, y la liquidación de
+               MCP.7 se hace contra la guía). No escribe en Kepler ni maneja dinero nuevo
+5. Datos:      commercial.load_guides / load_guide_orders (existen); falta un dato «recibida» (quién y cuándo):
+               una columna nueva, sin tocar las demás
+6. Heredado:   cargar() ya arma la guía desde una lista de pedidos, con candado y sin duplicar; imprimir() ya hace el
+               PDF y el congelado. Se reusan, no se reescriben
+7. Decisiones: D-53.1 a D-53.5, abajo
+8. Rebanadas:  R1 dato + «mi carga» y «recibí» (C0-C2) → R2 «Tu carga» en el celular (C3) → R3 la cajera la ve sola (C3)
+9. Pruebas:    simulación en el CI de un día con dos vendedores, un pedido tardío, un cancelado y un bulto que falta;
+               prueba negativa: la cajera no puede imprimir una guía que nadie recibió
+```
+
+| # | Decisión | Opciones | Recomendación | Por qué |
+|---|---|---|---|---|
+| **D-53.1** | ¿Qué pedidos le aparecen como «su carga»? | a) revisados **y** cobrados en Kepler · b) revisados, aunque falte cobrar · c) los que hoy se pescan (sólo confirmados) | **a)**, y los revisados sin cobrar aparecen en gris: «la cajera lo está cobrando» | La liquidación (MCP.7) se hace contra el ticket de Kepler. Con R3 de §9 (cobro solo al revisar) la espera desaparece |
+| **D-53.2** | ¿Y cuando carga un repartidor y no el vendedor? | a) le aparecen los de su ruta del día y él recibe · b) sigue la pesca sólo para el repartidor | **Preguntar a Gerencia de la 01**, igual que D-52.5 | Quien recibe es quien firma y responde por el dinero |
+| **D-53.3** | ¿Puede recibir sólo una parte? | a) sí: destapa el pedido que no recibió, con motivo, y ese no entra · b) todo o nada | **a)** | Un bulto que falta no debe frenar la ruta entera; el motivo le dice a la cajera qué revisar |
+| **D-53.4** | ¿La pesca de hoy se queda? | a) se queda escondida un mes como respaldo y después se quita · b) se quita ya | **a)** | Si «Tu carga» falla en el andén, la ruta sale igual |
+| **D-53.5** | ¿Cómo se entera la cajera? | a) la lista se actualiza sola cada 20 s, con la guía nueva arriba · b) aviso en vivo por socket | **a)** | Es el cambio más chico y alcanza; el socket se agrega si 20 s resulta lento |
+
+**Lo que no se midió:** cuántas guías por día se imprimen hoy en la 01; cuánto pasa entre que se revisa el último pedido
+y se imprime la guía; cuántas guías se imprimieron a medio pescar. Se mide antes de R1, en sólo lectura, para tener el
+«antes».
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -523,3 +629,7 @@ impuestos» y toda cantidad su unidad. La sucursal va por nombre.
   Padre Hidalgo ve el selector, con su sucursal ya propuesta. Revisión visual en local con la API simulada (15
   escenas: celular, Fold y escritorio, claro y oscuro): las opciones de la lista medían 29 px con el dedo y se subieron a
   44; el texto del selector se centró. Testigos de sólo lectura fuera del repo.
+- **2026-12-14** — Pedido del dev (dice que con el «sí» del PM): cobrar solo en Kepler al dar «revisado» e imprimir juntos ticket, etiqueta y guía del vendedor. Revisado lo que existe: el cobro es un botón en canario (D2), TK.UI.1 y TK.UI.2 siguen abiertos y la guía hoy nace de la pesca, después de cobrar. Se hizo lo chico (MCP.51, la etiqueta sale sola); lo demás va como ficha grande en §9, D-52.1 a D-52.6, para el PM.
+- **2026-12-14 (tarde)** — **TK.UI.1 🧪, el ticket doble** (el dev: *«arregla primero el ticket doble»*; R1 de la ficha §9). «Cobrar en Kepler» ya no escribe un segundo ticket a un pedido cobrado a mano: el adaptador le pregunta a Kepler en vivo por los tickets vivos del cliente en la caja de la ruta desde la captura del pedido, sin la marca `PD-` (`ticketsAMano`); el servicio descarta los ya ligados a otro pedido vivo y la compuerta dice cuál es, con su día y su total, y que se ligue en Pedidos › Preventa. La escritura lo vuelve a buscar bajo el candado de la apertura, para el ticket que entra mientras tanto. Sólo agrega un rechazo: nada nuevo se escribe. Pruebas: compuerta 3 (pura, corre en el CI) y de integración 6 contra Postgres local (el servicio con el escritor simulado; la consulta contra `md.kdm1` local con siete tickets de ejemplo; la escritura del adaptador real rechaza antes de escribir), 9/9; cuatro mutantes en rojo; `presale-control` sin base 174/174; `tsc` de libs/commercial 99 errores ajenos, 0 en estos archivos. NO MEDIDO: contra el Kepler de la 01 (ni lectura: lo decide el PM); la rama de la prueba que crea `md.kdm1` cuando la base no la tiene (la del CI). ⚠️ La prueba de integración que ya existía (`ticket-kepler.service.it.spec.ts`) compara exacto lo que recibe el escritor y ahora le llega `aMano`: espera la autorización del dev para cambiar esa línea (ley 16).
+- **2026-12-14 (noche)** — Pedido del dev: la guía debe valer desde que el vendedor carga, no desde que se imprime. Leído el flujo de hoy (pesca en `/llevar`, se pescan pedidos sin revisar ni cobrar, la cajera actualiza a mano, la impresión congela). Ficha **MCP.53 «Tu carga»** en §10, mediana, reemplaza R4/D-52.5; D-53.1 a D-53.5 para el PM y Gerencia de la 01. Sin código. NO MEDIDO: guías por día y espera entre revisado e impresión.
+- **2026-12-14 (noche)** — **Simulación por papeles de la preventa** (el dev: *«10 simulaciones donde juegues cada rol»*): `preventa.simulacion.it.spec.ts`, 10 escenarios encadenados con los servicios reales como `app_runtime`, en una transacción que se revierte: vendedora → surtidor → cajera que revisa → cobro en Kepler (escritor simulado) → pesca → cajera de guías → entrega → cajera que liquida. Local: **10/10**; 5 mutaciones del servicio de guías la ponen roja (liquidar la propia vuelta, entregar sin imprimir, reimprimir que recongela, imprimir un cancelado, quitar tras imprimir). **Sin fallas del producto.** Hallazgo de diseño, no de código: hoy se pescan e imprimen pedidos sin surtir, revisar ni cobrar (escenario 5) — lo resuelve MCP.53. NO MEDIDO: el job del CI y el escritor real de Kepler.
