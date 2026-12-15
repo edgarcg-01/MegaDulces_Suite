@@ -246,6 +246,9 @@ export const ALMACEN_LANDING: LandingCandidate[] = withTreeCandidates('almacen',
   // en el árbol. Van AL FINAL: quien tiene cualquier clave de arriba no cambia de aterrizaje.
   { perm: Permission.COMMERCIAL_PICKING_GESTIONAR, url: '/almacen/surtir' },
   { perm: Permission.ALMACEN_CHECADO_GESTIONAR, url: '/almacen/checar' },
+  // `[GP.12.3]` «Reintentar» vive en Por capturar, no en el Tablero: el árbol lo mandaba a `/almacen/pedidos`,
+  // que no acepta esta clave, y quien sólo la tuviera rebotaba.
+  { perm: Permission.ALMACEN_KEPLER_REINTENTAR, url: '/almacen/pedidos-por-capturar' },
 ]);
 
 /** Landing de `/almacen`. */

@@ -437,3 +437,99 @@ FICHA: GP.ST.14 + GP.ST.15 — el checado cuenta todos los bultos y reconoce la 
 **Lo que no se midió:** cuántas veces la checadora usa hoy «Son cajas cerradas» o una cantidad mayor a 1 (se lee en
 `commercial.check_scans` en sólo lectura, con permiso); cuántos pedidos de Telemarketing se piden en CJA contra PAQ o PZA;
 si en la 01 hay cajas que traen su propio código de barras dado de alta en Kepler.
+
+## 13. Ficha para Edgar — surtir aguanta los cortes de señal (GP.ST.16)
+
+> **«Sí» de Edgar el 2026-12-15**, transmitido de palabra por el dev, con **D-T20 a)** y **D-T21 a)**. Pedido del dev ese
+> mismo día: el surtidor camina por la bodega y la señal se corta unos segundos. Es **mediana**: un solo papel, pero
+> escribe cantidades (método §A.5).
+>
+> **Lo que cambió al construir:** la cola vive en `localStorage`, no en IndexedDB: son pocos renglones, la pantalla ya
+> guardaba ahí lo de preventa y también sobrevive a cerrar la pestaña. Y la cola sólo hizo falta en Telemarketing: el
+> pedido de Sucursal (preventa) ya guardaba lo marcado en el equipo y lo manda todo al terminar.
+
+**Lo que pasa hoy** (`apps/view/src/app/modules/almacen/pages/almacen-surtir.component.ts`):
+
+- Cada renglón se guarda al marcarlo (`marcar` → `api.pick`). Sin señal, sale «No se guardó. Vuelve a intentar.» y lo
+  marcado **se pierde**: el surtidor tiene que acordarse y volver a marcarlo.
+- La banda de «Sin conexión» dice *«Lo que marques no se va a guardar hasta que vuelva la señal»*: **promete un
+  reintento que no existe** (ley 12). Se corrige con este item.
+- El servidor guarda la cantidad como valor fijo (`qty_picked` en `picking.service.ts`), no como suma: reenviar el mismo
+  renglón no duplica. El reintento es seguro sin cambiar C1 ni C2.
+
+| | |
+|---|---|
+| **Acto** | Lo que el surtidor marca sin señal se guarda solo cuando vuelve |
+| **Quién** | Surtidor, en el teléfono o la terminal, caminando por la bodega |
+| **Capas** | C3 toca (cola en el equipo) · C1/C2 sólo leen (el endpoint ya aguanta el reintento) · C0 y C4 no aplican |
+| **Plan** | Una cola por renglón en IndexedDB que guarda sólo la última cantidad. Se reintenta al volver la señal y cada pocos segundos. Cada renglón muestra «pendiente de enviar» y la banda dice cuántos faltan. «Terminar surtido» se bloquea mientras queden pendientes |
+| **Fuera** | Tomar un pedido y terminar el surtido siguen pidiendo señal: reparten trabajo entre personas y ahí chocarían. Checar y cargar, después y aparte |
+| **Pruebas** | Unitarias de la cola: corte, reintento, dos cambios al mismo renglón (gana el último), cerrar con pendientes, 409 al volver. Simulacro en el navegador con la red apagada a mitad de un surtido |
+| **Riesgo** | Sin señal, el surtido se canceló o lo tomó otro. Al volver, el 409 avisa qué renglones no entraron; nada se descarta en silencio |
+
+| | Pregunta | Opciones | Recomiendo |
+|---|---|---|---|
+| **D-T20** | Si cierra la pestaña o se apaga el equipo con pendientes, ¿se conservan? | a) sí, en IndexedDB · b) se pierden y se avisa | **a)** |
+| **D-T21** | ¿Qué surtidos? | a) Telemarketing, preventa y sucursal (mismo guardado) · b) sólo Telemarketing | **a)** |
+
+**Lo que no se midió:** cuántas veces falla hoy el guardado de un renglón por falta de red (se leería de la telemetría
+de errores de la pantalla, en sólo lectura) y en qué sucursal pasa más.
+
+## 14. Lo que falta para que la Suite escriba los estatus, y para checar y cargar con cortes de señal (2026-12-15)
+
+> **Para Edgar.** El código de SURTIDO, CHECADO y EMBARCADO sin diferencias ya está en producción (#774 y #787), con los
+> interruptores apagados de origen. Nunca se ha escrito un estatus en un Kepler real. §14.1 es el orden para encender lo que ya
+> existe; §14.2 a §14.4 son fichas de lo que falta construir y **esperan tu «sí»**. Sin código.
+
+### 14.1 Orden para encender, en la 01
+
+| # | Paso | Quién | Se sabe que quedó porque… |
+|---|---|---|---|
+| 1 | Firma escrita de §11.1 (R1 y, aparte, R2: borra renglones) | Edgar | Está escrita en §11.1 |
+| 2 | Correr `ops/prod/kepler-grants/gp120e_estatus_pedido.sql` | PM | La consulta «verificar» del archivo da verdadero. Comparado con el código el 2026-12-15: cubre todas las columnas que se escriben hoy. El `DELETE` en `kdm2` ya está desde D40, según el mismo archivo |
+| 3 | Copia de `md_01` y los tres ensayos (`kepler-pedido-{surtido,checado,embarcado}.ensayo.spec.ts`, `KEPLER_ENSAYO=1`) | PM | Los tres corren y no se saltan |
+| 4 | Confirmar en la base las cuatro migraciones del #787 | PM | Aparecen en `public.knex_migrations` |
+| 5 | Avisar a Almacén y Facturación desde qué día **ya no se captura en Kepler** el estatus de esos pedidos | Edgar | Sin este paso, el aviso «ya están checados en Kepler sin haber pasado por aquí» sigue saliendo |
+| 6 | Encender `surtido_pedido` con tope 1, y al día siguiente comparar el pedido en Kepler contra uno capturado a mano | Edgar | Mismo estatus, cantidades e importe |
+| 7 | Encender `checado_pedido`; después `embarcado_pedido`, que exige que el CHECADO lo haya escrito la Suite | Edgar | Igual que el 6 |
+| 8 | Subir el tope. `surtido_pedido_diferencias`, al final | Edgar | «Por capturar en Kepler» sin rechazos nuevos |
+
+Para detenerlo se apaga el interruptor: lo pendiente espera en la bandeja y Facturación captura en Kepler como hoy.
+
+### 14.2 GP.12.6 — Lo que no se pudo escribir se reintenta solo
+
+- **Hoy:** la pasada corre cuando alguien termina un surtido, un checado o una carga, o da «Reintentar». Si Kepler no
+  contesta en el último pedido del día, ese estatus espera hasta el siguiente, sin que nadie lo haya decidido.
+- **Acto:** un estatus pendiente llega a Kepler sin que una persona haga nada. **Tamaño: mediano** (escribe en Kepler por
+  un carril que ya existe; no cambia qué se escribe).
+- **Plan:** un reloj cada 5 minutos que llama a las tres pasadas en orden (surtido, checado, embarcado). Sólo toca lo
+  `pendiente`: lo rechazado y lo dudoso siguen pidiendo una persona. Respeta interruptor y tope, y el reclamo por fila ya
+  impide que dos pasadas escriban lo mismo.
+- **Pruebas:** con el interruptor apagado no llama a Kepler; dos relojes a la vez escriben una sola vez; Kepler caído y de vuelta.
+
+### 14.3 GP.12.7 — Escribir también los pedidos con diferencias
+
+- **Hoy se capturan a mano:** un renglón surtido en parte, y un checado o embarque con cambios.
+- **Tamaño: grande** (escribe en Kepler, mueve importes y pueden borrarse o agregarse renglones).
+- **Primero se mide.** Nadie ha visto qué deja Kepler en `c56`, `c9` y `c13` al surtir en parte. El medidor quedó hecho el
+  2026-12-15: `database/scripts/foto-estatus-pedido.js` (sólo lee; 7 controles, 3 roturas a propósito detectadas). Se corre
+  en horario de piso con la cuenta de sólo lectura: `--cada=5 --horas=3`. **No se ha corrido en producción.**
+- **Rebanadas:** R2b surtido en parte → R3b checado con cantidad menor o en cero → R4b embarque igual → al final, agregar
+  producto o cambiar de unidad, que en Kepler es borrar y volver a crear el renglón.
+- **Permisos:** si la foto confirma que Kepler cambia `kdm2.c56`, `c9` o `c13`, hace falta otro GRANT: gp120e no los da.
+
+### 14.4 GP.ST.17 y GP.ST.18 — Checar y cargar aguantan los cortes de señal
+
+| | **GP.ST.17 · Checar** | **GP.ST.18 · Cargar la unidad** |
+|---|---|---|
+| **¿Reenviar duplica?** | **Sí.** Cada escaneo suma: si se guardó y sólo se perdió la respuesta, reenviarlo cuenta doble | No: el servidor contesta «ya cargado», con índice único por bulto vivo |
+| **Plan** | C0: `commercial.check_scans` guarda una llave por escaneo, única. C2: una llave repetida devuelve lo ya guardado. C3: cola **en orden** con «por enviar», y no se termina con pendientes | Sólo C3: la misma cola en orden |
+| **Lo difícil** | El servidor es quien dice «no va en este pedido» o «ya están todas». Sin señal, la checadora no lo sabe | Sin señal no se sabe si el bulto es de esa unidad |
+| **Tamaño** | Mediano, con migración | Mediano |
+
+| | Pregunta | Opciones | Recomiendo |
+|---|---|---|---|
+| **D-K5** | ¿Se construye GP.12.6 antes de subir el tope? | a) sí · b) después | **a)**: sin él, un corte de Kepler deja estatus detenidos |
+| **D-T22** | Sin señal, ¿la checadora sigue escaneando? | a) sólo se guarda el escaneo que iba en camino y se espera la señal · b) sigue, y los errores salen al volver | **a)**: checar existe para encontrar el error con la caja en la mano; con b) aparecería cuando la caja ya se cerró |
+| **D-T23** | Sin señal, ¿quien carga sigue? | igual que D-T22 | **a)**: un bulto en la unidad equivocada cuesta bajarlo |
+| **D-T24** | ¿En qué orden? | a) GP.12.6, GP.ST.17, GP.ST.18, GP.12.7 · b) otro | **a)** |

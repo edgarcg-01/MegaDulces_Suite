@@ -2275,7 +2275,7 @@ export const routes: Routes = [
         // SURTIDO (lo detecta solo). Sólo lectura: misma clave que el Tablero.
         path: 'pedidos-por-capturar',
         loadComponent: () => import('./modules/almacen/pages/almacen-por-capturar.component').then(m => m.AlmacenPorCapturarComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_PEDIDOS_VER)],
+        canActivate: [anyPermissionGuard(Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_KEPLER_REINTENTAR)],
         // [GP.12.3] Arriba, lo que la Suite no pudo escribir en Kepler; «Reintentar» pide ALMACEN_KEPLER_REINTENTAR.
         providers: [KeplerNoEscritoApi]
       },
