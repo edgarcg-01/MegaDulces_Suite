@@ -20,6 +20,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
 import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
+import { renglonesDePrevencion, seOfreceCerrarReconteo, textoDeCalidad } from './reconteo-diferencias.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
@@ -79,6 +80,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             <p class="t13-meta">
               {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}@if (e.folio.status === 'ready_to_reconcile' && e.firma?.con_salvedades) { con salvedades }
               @if (e.folio.es_prueba) { · <b>PRUEBA</b> }
+              @if (e.diferencias) { · con recuento de diferencias }
             </p>
           }
         </div>
@@ -130,6 +132,23 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               {{ veredicto().titulo }}
             </p>
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
+            <!-- [ICR.RD3c] (D33) Cerrar el reconteo de diferencias: lo que falta recontar pasa a Prevención. Una sola vez. -->
+            @if (e.diferencias; as d) {
+              @if (d.corte) {
+                <p class="t13-v-det">Recuento cerrado a las {{ d.corte.en | mxFecha: 'hora' }} por {{ d.corte.nombre || 'sin nombre' }}.</p>
+              }
+              @if (ofreceCerrarReconteo()) {
+                @if (confirmarReconteo()) {
+                  <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del recuento">
+                    <span class="t13-gris">Lo que falta recontar pasa a Prevención y se queda como Kepler. No se deshace.</span>
+                    <p-button label="Cerrar el recuento" icon="pi pi-check" [loading]="cerrandoReconteo()" [disabled]="cerrandoReconteo()" (onClick)="cerrarReconteo()" styleClass="t13-rec-ok" />
+                    <p-button label="Todavía no" [text]="true" [disabled]="cerrandoReconteo()" (onClick)="confirmarReconteo.set(false)" />
+                  </div>
+                } @else {
+                  <p-button label="Cerrar recuento" icon="pi pi-stop-circle" (onClick)="pedirCerrarReconteo()" styleClass="t13-v-btn" />
+                }
+              }
+            }
             <!-- [ICR.13+13.F] La firma del acta: el capitán del folio o Dirección, una sola vez. El servidor la recalcula al firmar. -->
             @if (e.firma; as fi) {
               @if (fi.firmada) {
@@ -342,6 +361,20 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             }
           </section>
 
+          <!-- [ICR.RD3c] (D31, D34) Lo que el reconteo no resolvió: se queda como Kepler y lo trabaja Prevención. Sólo cuántos
+               y por qué: la pantalla del supervisor es ciega (ni cantidades ni Kepler); los productos los ve Prevención. -->
+          @if (prevencion().length) {
+            <section class="t13-sec" aria-labelledby="t13-prev">
+              <h2 id="t13-prev" class="t13-h2">Pasa a Prevención · {{ e.diferencias?.prevencion?.total }} {{ e.diferencias?.prevencion?.total === 1 ? 'producto' : 'productos' }}</h2>
+              <p class="t13-gris">Se quedan como Kepler.@if (e.cierre?.cerrado && puedeVerSeguimiento()) { <a [routerLink]="['/almacen/seguimiento']" [queryParams]="{ folio: countId }" class="t13-liga">Ver en Seguimiento</a> }</p>
+              <ul class="t13-lista">
+                @for (r of prevencion(); track r.motivo) {
+                  <li><b>{{ r.texto }}</b><span class="num">{{ r.productos }} {{ r.productos === 1 ? 'producto' : 'productos' }}</span></li>
+                }
+              </ul>
+            </section>
+          }
+
           <!-- Terciario: las condiciones del acta -->
           <section class="t13-sec t13-acta" aria-labelledby="t13-acta">
             <h2 id="t13-acta" class="t13-h2">El acta</h2>
@@ -377,6 +410,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                     <li>
                       <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | mxFecha: 'hora')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
+                      <!-- [ICR.RD3c] (D32) La calidad del conteo sale del reconteo de diferencias. -->
+                      @if (c.calidad) { <span class="t13-gris">{{ c.calidad }}</span> }
                       <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
                       @if (c.recontar !== null) {
                         @if (confirmarRecuento() === c.user_id) {
@@ -415,7 +450,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <h3 class="t13-h3">Supervisores · {{ e.supervisores.length }}</h3>
                 <ul class="t13-lista">
                   @for (s of e.supervisores; track s.user_id) { <li>{{ s.nombre || 'Sin nombre' }}</li> }
-                  @empty { <li class="t13-nada">Sin supervisor: nadie puede hacer el tercer conteo.</li> }
+                  @empty { <li class="t13-nada">{{ e.diferencias ? 'Sin supervisor.' : 'Sin supervisor: nadie puede hacer el tercer conteo.' }}</li> }
                 </ul>
               </div>
             </div>
@@ -683,6 +718,8 @@ export class ComercialInventoryTreceComponent {
   readonly avisoTeorico = computed(() =>
     !this.contandose()
       ? 'Queda registrado que lo viste.'
+      : this.estado()?.diferencias // [ICR.RD3c] En el flujo de diferencias no hay tercer conteo.
+      ? 'Queda registrado que lo viste, y ya no podrás recontar ese producto.'
       : this.unicoSupervisor()
       ? 'Eres el único supervisor de este folio. Si ves el teórico de un producto, nadie podrá hacer su tercer conteo y el acta no podrá cerrar. Antes pide que agreguen otro supervisor al folio.'
       : 'Queda registrado que lo viste, y ya no podrás recontar ese producto: su tercer conteo lo hará otro supervisor.',
@@ -726,6 +763,8 @@ export class ComercialInventoryTreceComponent {
         ultimo: ultimoCierre(c.user_id, mano),
         muestra: v ? { ronda: v.ronda, texto: nombreDeVeredicto(v.veredicto) + (v.errores ? ` (${v.errores} con error)` : '') } : null,
         bodega: this.bodega().includes(c.user_id),
+        /** `[ICR.RD3c]` (D32) De sus ubicaciones recontadas, en cuántas coincidió; `null` sin reconteo. */
+        calidad: textoDeCalidad(e.diferencias, c.user_id),
         /** `[ICR.13+13.RC]` Cuántos renglones contó, si el supervisor le puede ordenar recontar todo; si no, null. */
         recontar: this.puedeOrdenarRecuento() ? renglonesSiSePuedeRecontar(e.recuento_completo, c.user_id) : null,
       };
@@ -761,7 +800,9 @@ export class ComercialInventoryTreceComponent {
   /** La tira de cifras: lo que espera, el tercer conteo, lo atorado y los anaqueles. ⛔ Sin tablero, NO MEDIDO (no «0 de 0»). */
   readonly cifras = computed<MetricStripItem[]>(() => {
     const e = this.estado();
-    const tercer = (e?.tareas ?? []).find((t) => t.tipo === 'tercer_conteo')?.pendiente ?? 0;
+    // `[ICR.RD3c]` En el flujo de diferencias no hay terceros conteos: la cifra que decide es la de los reconteos.
+    const dif = !!e?.diferencias;
+    const tercer = (e?.tareas ?? []).find((t) => t.tipo === (dif ? 'diferencia' : 'tercer_conteo'))?.pendiente ?? 0;
     const b = this.tablero();
     const anaqueles: MetricStripItem = this.tableroFalla() || !b
       ? { label: 'Anaqueles cerrados', value: '—', format: 'text', state: 'no_medido', stateNote: 'No se pudo leer el tablero de anaqueles.' }
@@ -770,12 +811,12 @@ export class ComercialInventoryTreceComponent {
     if (!this.contandose())
       return [
         { label: 'Quedó sin hacer', value: this.espera(), format: 'number' },
-        { label: 'Terceros conteos sin hacer', value: tercer, format: 'number' },
+        { label: dif ? 'Recuentos sin hacer' : 'Terceros conteos sin hacer', value: tercer, format: 'number' },
         anaqueles,
       ];
     return [
       { label: 'Tareas que esperan', value: this.espera(), format: 'number' },
-      { label: 'Terceros conteos sin tomar', value: tercer, format: 'number', tone: tercer ? 'warn' : 'default' },
+      { label: dif ? 'Recuentos sin tomar' : 'Terceros conteos sin tomar', value: tercer, format: 'number', tone: tercer ? 'warn' : 'default' },
       { label: `Tomadas hace más de ${this.limite} min`, value: this.viejas().length, format: 'number', tone: this.viejas().length ? 'warn' : 'default' },
       anaqueles,
     ];
@@ -809,6 +850,17 @@ export class ComercialInventoryTreceComponent {
     () => this.enPreconteo() && (this.soySupervisor() || this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true),
   );
   readonly confirmarCorte = signal(false);
+  /** `[ICR.RD3c]` (D31) Lo que pasó a Prevención, por motivo. Vacío fuera del flujo de diferencias. */
+  readonly prevencion = computed(() => renglonesDePrevencion(this.estado()?.diferencias));
+  /** `[ICR.RD3c]` (D33) Cerrar el reconteo: lo decide el servidor; si el acta ya se puede firmar, firmar va primero. */
+  readonly ofreceCerrarReconteo = computed(() => {
+    const e = this.estado();
+    return this.contandose() && seOfreceCerrarReconteo(e?.diferencias, e?.acta?.cumple === true, e?.firma?.firmada === true);
+  });
+  readonly confirmarReconteo = signal(false);
+  readonly cerrandoReconteo = signal(false);
+  /** `[ICR.RD3c]` La bandeja de Prevención (Seguimiento) pide su propia llave. */
+  readonly puedeVerSeguimiento = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_PREVENTION_VER] === true);
   /** `[ICR.13+13.O15]` Cerrar con el ajuste: primero se confirma, después se manda. */
   readonly confirmarCierre = signal(false);
   readonly cerrando = signal(false);
@@ -989,6 +1041,43 @@ export class ComercialInventoryTreceComponent {
           this.cerrando.set(false);
           this.confirmarCierre.set(false);
           this.toast.add({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
+          this.cargar();
+        },
+      });
+  }
+
+  /** `[ICR.RD3c]` Abre la confirmación y le pasa el foco a «Cerrar el recuento». */
+  pedirCerrarReconteo(): void {
+    this.confirmarReconteo.set(true);
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>('button.t13-rec-ok, .t13-rec-ok button')?.focus(), { injector: this.injector });
+  }
+
+  /** `[ICR.RD3c]` (D33) Cerrar el reconteo de diferencias. El doble toque no repite: el botón se apaga y el servidor responde 409. */
+  cerrarReconteo(): void {
+    if (this.cerrandoReconteo()) return;
+    this.cerrandoReconteo.set(true);
+    this.api
+      .cerrarReconteo(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.cerrandoReconteo.set(false);
+          this.confirmarReconteo.set(false);
+          // Lo que respondió el servidor: si el reparto no corrió, el cierre quedó pero Prevención todavía no lo refleja.
+          this.toast.add({
+            severity: 'success',
+            summary: 'Recuento cerrado',
+            detail: r.motor === 'al_dia'
+              ? 'Lo que faltaba recontar pasó a Prevención.'
+              : 'Quedó cerrado; lo que pasa a Prevención aparece al actualizar. Si en un minuto no aparece, avisa a Sistemas.',
+            life: 8000,
+          });
+          this.cargar();
+        },
+        error: (e) => {
+          this.cerrandoReconteo.set(false);
+          this.confirmarReconteo.set(false);
+          this.toast.add({ severity: 'warn', summary: 'No se cerró el recuento', detail: motivoHttp(e, 'cerrar el recuento') });
           this.cargar();
         },
       });

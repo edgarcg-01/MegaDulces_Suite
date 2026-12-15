@@ -22,10 +22,10 @@ const producto = (kepler: number, m: LecturaDelModelo, extra: Partial<ProductoAl
 
 describe('[ICR.RD2] el cierre: lo que pasó a Prevención no mueve Kepler', () => {
   it.each([
-    ['prevencion_reconteo_no_cuadra', 'el reconteo ciego no cuadró'],
+    ['prevencion_reconteo_no_cuadra', 'el recuento ciego no cuadró'],
     ['prevencion_no_se_encontro', 'nadie lo encontró'],
     ['prevencion_sobrante', 'sobrante'],
-    ['prevencion_corte', 'hora de corte'],
+    ['prevencion_corte', 'cerrar el recuento'],
   ])('%s: clase P, sin ajuste, en los dos modos, y el motivo dice por qué', (por, dice) => {
     for (const modo of MODOS_DE_CIERRE) {
       const d = decidirAlCierre(producto(40, lectura(por, 40, 31)), modo);

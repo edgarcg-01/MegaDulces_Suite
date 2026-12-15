@@ -8,6 +8,7 @@
  * El dinero va con impuestos (`*_con_impuestos`, MXN), que es como lo cobra la caja; la cantidad, con su unidad.
  */
 import { totalDenominaciones } from '@megadulces/contracts';
+import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { importeRenglon, precioRenglon, r2, type LineaCaja } from '../caja-motor';
 import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
@@ -130,6 +131,14 @@ export function actoTicketCancelado(actor: string, ticketId: string, folio: stri
       total_con_impuestos: r2(total), renglones: lineas.map(renglon),
     },
   };
+}
+
+/**
+ * `[PDV.VAL]` V1 — Una apertura de la gaveta que vio el sensor, con su motivo. `sin_orden` es la excepción: la gaveta se
+ * abrió sin que la caja la mandara abrir. La anota la caja con la cajera que tiene la sesión.
+ */
+export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta): Acto {
+  return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo } };
 }
 
 export function actoRetiro(actor: string, folio: string, piezas: Piezas): Acto {

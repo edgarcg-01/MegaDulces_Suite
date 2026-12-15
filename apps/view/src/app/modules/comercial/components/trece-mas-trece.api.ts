@@ -12,7 +12,9 @@ import { environment } from '../../../../environments/environment';
  * ⛔ Ciego por contrato: ninguna respuesta de recuento ni del estado trae el teórico, el primer conteo ni cantidades
  * de nadie. La única excepción es `teorico`, que el servidor registra ANTES de responder (regla 6).
  */
-export type TipoTarea13 = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido';
+
+/** `[ICR.RD3c]` `diferencia`: el reconteo ciego de una ubicación (flujo de diferencias); en el piso se dice como un recuento en un nivel. */
+export type TipoTarea13 = 'dirigido' | 'tercer_conteo' | 'busqueda' | 'muestra' | 'recuento_completo' | 'escalamiento' | 'anaquel' | 'barrido' | 'diferencia';
 
 export interface Lugar13 {
   id: string;
@@ -154,6 +156,26 @@ export interface Estado13 {
   excepciones?: Excepcion13[];
   /** ⭐ `[ICR.13+13.E14]` Quien mira puede autorizar la excepción (supervisor del folio o capitán, con el folio contándose). */
   puede_autorizar_excepcion?: boolean;
+  /**
+   * `[ICR.RD3b]` Sólo en un folio de conteo y reconteo de diferencias (`null` en los demás; sin el campo: servidor anterior).
+   */
+  diferencias?: Diferencias13 | null;
+}
+
+/** `[ICR.RD3b]` (D33) Los motivos por los que un producto pasa a Prevención y se queda como Kepler. */
+export type MotivoPrevencion13 = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte';
+
+/** `[ICR.RD3b]` Lo que el supervisor ve del reconteo de diferencias: su cierre, lo que pasó a Prevención y la calidad del conteo. */
+export interface Diferencias13 {
+  /** Quién cerró el reconteo y cuándo; `null` mientras sigue abierto. */
+  corte: { en: string; user_id: string; nombre: string | null } | null;
+  /** Quien mira puede cerrar el reconteo ahora. */
+  puede_cortar: boolean;
+  /** Por qué no puede, en palabras; `null` si puede o si ya se cerró. */
+  no_corta: string | null;
+  prevencion: { total: number; por_motivo: Record<MotivoPrevencion13, number> };
+  /** (D32) Por contador: ubicaciones que le recontaron y en cuántas coincidió. */
+  calidad: { user_id: string; nombre: string | null; revisados: number; aciertos: number }[];
 }
 
 /** `[ICR.13+13.E14]` Una persona del folio por su nombre. */
@@ -293,6 +315,14 @@ export class TreceMasTreceApi {
    */
   cerrar(countId: string, modo: ModoDeCierre13, simular = false): Observable<Cierre13> {
     return this.http.post<Cierre13>(`${this.base}/${countId}/trece/cerrar`, simular ? { modo, simular: true } : { modo });
+  }
+
+  /**
+   * `[ICR.RD2]` (D33) Cerrar el reconteo de diferencias: lo que no se recontó pasa a Prevención y se queda como Kepler. Un
+   * supervisor del folio o el capitán, con todos los anaqueles cerrados; una sola vez.
+   */
+  cerrarReconteo(countId: string): Observable<{ cortado: true; en: string; motor: string }> {
+    return this.http.post<{ cortado: true; en: string; motor: string }>(`${this.base}/${countId}/trece/reconteo/corte`, {});
   }
 
   firmarActa(countId: string, salvedades?: string): Observable<Firma13> {

@@ -838,8 +838,8 @@ FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que 
 | **D26** | ¿Se abre MCP.49 + MCP.50? | a) las dos · b) sólo R1 · c) esperar | **a)** | Lo pidió David para los dos casos; la R1 casi no toca el servidor y la R2 copia lo que Surtir ya probó |
 | **D27** | En la R2, ¿se puede poner **más** de lo que faltó en otra unidad? (faltó 1 CJA de 24, vienen 3 PAQ de 10 = 30) | a) no: hasta lo que faltó, hacia abajo, como Surtir (`topeEnUnidad`) · b) sí, y el pedido sube | **a)** | Es la misma regla que el surtidor ya usa; si el cliente se queda con lo de más, ya existe «Se queda con lo de más» (MCP.46) |
 
-**Firmado (2026-12-14, ratificado el 15):** Edgar dio el «sí» a la ficha, comunicado por David; se tomaron las recomendaciones, D26 a) y
-D27 a). Construido el mismo día (las decisiones se renumeraron a D26 y D27: D24 ya era la de MCP.41):
+**Firmado (2026-12-14):** Edgar dio el «sí» a la ficha, comunicado por David; se tomaron las recomendaciones, D24 a) y
+D25 a). Construido el mismo día:
 
 | Capa | Estado | Verificado contra / Prueba |
 |---|---|---|

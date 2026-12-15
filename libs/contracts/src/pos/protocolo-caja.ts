@@ -23,6 +23,8 @@
  * un hueco al lado, el primero en llegar gana. Lo cierra la autenticación del dispositivo (HMAC o firma por caja) antes
  * de que la caja cobre en real; mientras tanto no hay endpoint (R0b) y nadie externo puede subir eventos.
  */
+// Sólo el tipo: se borra al compilar, así que este archivo sigue sin pegar nada al bundle de la caja.
+import type { Freshness } from '../http/provenance.contract';
 
 /** Sube cuando cambia la forma del evento o del texto canónico. La central rechaza versiones que no conoce. */
 export const PROTOCOLO_CAJA_VERSION = 1;
@@ -307,6 +309,80 @@ export function destinoDelResultado(r: ResultadoEventoCaja, marca: number): Dest
   if (r.motivo === 'base_rechazo') return 'reintentar';
   if (r.motivo === 'dispositivo_no_registrado') return 'esperar_registro';
   return 'alarma';
+}
+
+// ── `[PDV.VAL]` V1 · Las excepciones de la caja, leídas del libro ─────────────────────────────────────────────────
+
+/**
+ * Por qué se abrió la gaveta (`gaveta_abierta.payload.motivo`). Los cinco primeros los ordena la caja con su pulso;
+ * `sin_orden` es que el sensor la vio pasar de cerrada a abierta sin que la caja la mandara abrir (con la llave, o a
+ * mano): es la excepción que se cuenta.
+ */
+export const MOTIVOS_GAVETA = ['cobro_efectivo', 'apertura_turno', 'retiro', 'arqueo', 'calibracion', 'sin_orden'] as const;
+export type MotivoGaveta = (typeof MOTIVOS_GAVETA)[number];
+
+/**
+ * Lo que una cajera hizo en la caja de la Suite en un periodo, por sucursal. Sólo sale del libro de la caja
+ * (`commercial.pos_events`): nada de Kepler. Dinero en MXN con impuestos, como lo cobra la caja.
+ *
+ * ⚠️ `gaveta_aperturas = 0` no es «cero excepciones»: sin sensor la caja no ve la gaveta. La pantalla lo declara.
+ */
+export interface ExcepcionesCajera {
+  warehouse_code: string;
+  /** El usuario de la Suite que operó la caja (como lo guarda el libro, en mayúsculas). */
+  actor: string;
+  nombre: string | null;
+  /** `true`: actos de la caja de práctica. Nunca se suman con los reales. */
+  practica: boolean;
+  tickets: number;
+  vendido_con_impuestos: number;
+  /** Renglones quitados o bajados con supervisor (sin las correcciones inmediatas). */
+  renglones_quitados: number;
+  quitado_con_impuestos: number;
+  /** Quitados o bajados en los 15 s del escaneo, sin supervisor. */
+  correcciones_inmediatas: number;
+  tickets_cancelados: number;
+  cancelado_con_impuestos: number;
+  gaveta_aperturas: number;
+  gaveta_sin_orden: number;
+  retiros: number;
+  retirado: number;
+  /** El último acto de la cajera en el periodo (hora de la caja, ISO). */
+  ultimo_evento: string;
+}
+
+/** Un acto que es excepción, para recorrer las cifras de {@link ExcepcionesCajera} hasta su ticket. */
+export interface ExcepcionCaja {
+  warehouse_code: string;
+  actor: string;
+  practica: boolean;
+  /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden. */
+  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta';
+  occurred_at: string;
+  folio: string | null;
+  motivo: string | null;
+  /** `quitar` o `bajar` (uno), en renglones. */
+  accion: string | null;
+  correccion_inmediata: boolean;
+  producto: string | null;
+  /** Lo que salió del ticket: el renglón, un precio al bajar uno, o el ticket entero. `null` en la gaveta. */
+  importe_con_impuestos: number | null;
+}
+
+/** Tope de actos de detalle por respuesta; si hay más, `excepciones_completas` es `false` y la pantalla lo dice. */
+export const EXCEPCIONES_CAJA_TOPE = 1000;
+
+export interface ExcepcionesCajaRespuesta {
+  /** Fechas de México, `YYYY-MM-DD`, inclusivas. */
+  desde: string;
+  hasta: string;
+  cajeras: ExcepcionesCajera[];
+  /** Los actos de excepción del periodo, del más nuevo al más viejo, hasta {@link EXCEPCIONES_CAJA_TOPE}. */
+  excepciones: ExcepcionCaja[];
+  excepciones_completas: boolean;
+  generated_at: string;
+  /** La edad del libro: cuándo llegó a la central el último evento de las sucursales pedidas. */
+  freshness: Freshness;
 }
 
 /** El cuerpo JSON de la API tiene tope (2 MB); se deja margen para el sobre. */

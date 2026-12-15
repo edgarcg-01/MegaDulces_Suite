@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnDestroy, ViewChild, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnDestroy, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { TableModule } from 'primeng/table';
 import { firstValueFrom } from 'rxjs';
 import { DENOMINACIONES_MXN, warehouseName } from '@megadulces/contracts';
@@ -19,7 +19,7 @@ import { LibroCajaService } from '../caja-libro/libro-caja.service';
 import { avisoDelLibro } from '../caja-libro/aviso-libro';
 import type { Acto } from '../caja-libro/libro-caja';
 import {
-  actoRenglonQuitado, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
+  actoGavetaAbierta, actoRenglonQuitado, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
 import { ClientesCajaService, buscarClientes, clienteDelTicket, revisarClienteEnSucursal, type ClienteCaja } from '../caja-libro/clientes-caja';
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
@@ -673,6 +673,15 @@ export class TiendaCajaComponent implements OnDestroy {
       if (i < 0) return;
       setTimeout(() => this.host.nativeElement.querySelectorAll('.cj-ticket tbody tr')[i]?.scrollIntoView({ block: 'nearest' }));
     });
+    // [PDV.VAL] V1 — Cada apertura que ve el sensor va al libro con su motivo; 'sin_orden' es la excepción. Sólo las que
+    // pasan con esta pantalla abierta: el servicio vive más que la pantalla y su última apertura ya se anotó.
+    let gavetaVista = this.cajon.apertura()?.n ?? 0;
+    effect(() => {
+      const a = this.cajon.apertura();
+      if (!a || a.n <= gavetaVista) return;
+      gavetaVista = a.n;
+      untracked(() => void this.anotar(actoGavetaAbierta(this.yo, a.motivo)));
+    });
     effect((alLimpiar) => {
       if (this.cajon.abiertaDesde() === null) return;
       const t = setTimeout(() => this.avisar('error', 'La gaveta lleva 30 segundos abierta: ciérrala.'), 30_000);
@@ -1053,7 +1062,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos(), this.cliente() ? clienteDelTicket(this.cliente()!) : null)))) return;
     this.estado.set('cobrado');
     this.efectivoVendido.update((v) => r2(v + this.pagos().filter((p) => p.forma === 'Efectivo').reduce((a, p) => a + p.aplicado, 0)));
-    if (abreGavetaAlCobrar(this.pagos())) void this.cajon.abrir();
+    if (abreGavetaAlCobrar(this.pagos())) void this.cajon.abrir('cobro_efectivo');
     this.tono(1320, 60);
   }
 
@@ -1132,7 +1141,7 @@ export class TiendaCajaComponent implements OnDestroy {
     this.verificando.set(false);
     this.conteo.set(null);
     this.arq.set({ paso: tipo ? 'conteo' : 'tipo', tipo: tipo ?? 'cierre', i: 0, vals: [], resultado: null });
-    if (tipo) void this.cajon.abrir();
+    if (tipo) void this.cajon.abrir('arqueo');
     this.limpiar();
     this.enfocar();
   }
@@ -1187,7 +1196,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (q.paso === 'tipo') {
       if (k.length === 1) e.preventDefault();
       const tipo = ({ '1': 'retiro', '2': 'cierre', '3': 'relevo' } as Record<string, ArqueoTipo>)[k];
-      if (tipo) { this.arq.set({ ...q, paso: 'conteo', tipo }); void this.cajon.abrir(); }
+      if (tipo) { this.arq.set({ ...q, paso: 'conteo', tipo }); void this.cajon.abrir('arqueo'); }
       return;
     }
     if (q.paso === 'listo') return;
@@ -1301,7 +1310,7 @@ export class TiendaCajaComponent implements OnDestroy {
     this.cerrarResultados();
     this.verificando.set(false);
     this.conteo.set({ tipo: 'retiro', i: 0, vals: [], pin: false });
-    void this.cajon.abrir();
+    void this.cajon.abrir('retiro');
     this.limpiar();
     this.enfocar();
   }
@@ -1360,7 +1369,7 @@ export class TiendaCajaComponent implements OnDestroy {
       this.turno.set({ desde: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }), fondo: total, retiros: [] });
       this.conteo.set(null);
       this.limpiar();
-      void this.cajon.abrir();
+      void this.cajon.abrir('apertura_turno');
       return this.avisar('ok', 'Turno abierto con ' + pesos(total) + ' de fondo. Escanea el primer producto.');
     }
     if (!(total > 0)) return this.avisar('error', 'El retiro está en cero: cuenta lo que vas a retirar (Esc para no retirar).');
