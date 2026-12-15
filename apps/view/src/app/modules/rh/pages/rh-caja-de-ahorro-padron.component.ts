@@ -24,7 +24,7 @@ import { pesos } from '../caja-de-ahorro-formato';
 import {
   altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, porInscribirVisibles,
   porQueNoSePuedeCambiar, primerCampoVacio, queLeFaltaAlAlta, semanaCorta,
-  siguienteNumeroDeSocio, sociosVisibles, type AltaDeSocio,
+  sociosVisibles, type AltaDeSocio,
 } from '../caja-de-ahorro-padron-formato';
 
 /**
@@ -297,9 +297,6 @@ import {
           <label for="pd-emp">Clave de la persona en la nómina</label>
           <input pInputText id="pd-emp" autocomplete="off" inputmode="numeric" autofocus
                  [ngModel]="altaEmpleado()" (ngModelChange)="altaEmpleado.set($event)" />
-          <label for="pd-no">Número de socio</label>
-          <input pInputText id="pd-no" inputmode="numeric" autocomplete="off"
-                 [ngModel]="altaNumero()" (ngModelChange)="altaNumero.set($event)" />
           <label for="pd-desde">Desde qué día es socia</label>
           <input pInputText id="pd-desde" type="date"
                  [ngModel]="altaDesde()" (ngModelChange)="altaDesde.set($event)" />
@@ -388,7 +385,6 @@ export class RhCajaDeAhorroPadronComponent {
 
   readonly alta = signal(false);
   readonly altaEmpleado = signal('');
-  readonly altaNumero = signal('');
   readonly altaDesde = signal('');
   readonly altaCuota = signal('');
   readonly altaAutoridad = signal('');
@@ -415,7 +411,7 @@ export class RhCajaDeAhorroPadronComponent {
 
   /** El alta tal como está en el formulario. */
   readonly altaActual = computed<AltaDeSocio>(() => ({
-    empleado: this.altaEmpleado(), memberNo: Number(this.altaNumero()) || null,
+    empleado: this.altaEmpleado(),
     desde: this.altaDesde(), cuota: this.altaCuota(), autoridad: this.altaAutoridad(),
   }));
   /** A quién se inscribe, si la clave es de la lista: el diálogo lo nombra en vez de mostrar sólo la clave. */
@@ -484,22 +480,21 @@ export class RhCajaDeAhorroPadronComponent {
   }
   cerrar(abierto: boolean): void { if (!abierto) this.abiertoCode.set(null); }
 
-  /** El número se propone hecho: la persona sólo decide la excepción (hoja corta, regla 7). */
+  /** El número de socio no se pide: lo asigna el servidor al inscribir (hoja corta, regla 7). */
   abrirAlta(): void {
     this.llenarAlta({
-      empleado: '', memberNo: siguienteNumeroDeSocio(this.socios()),
+      empleado: '',
       desde: this.ultimo.desde, cuota: '', autoridad: this.ultimo.autoridad,
     });
   }
 
   /** ⭐ Desde la lista: la clave y la cuota ya las sabe el sistema; no se vuelven a pedir. */
   inscribirA(f: PorInscribirHttp): void {
-    this.llenarAlta(altaDesdeLaLista(f, this.socios(), this.ultimo));
+    this.llenarAlta(altaDesdeLaLista(f, this.ultimo));
   }
 
   private llenarAlta(a: AltaDeSocio): void {
     this.altaEmpleado.set(a.empleado);
-    this.altaNumero.set(a.memberNo ? String(a.memberNo) : '');
     this.altaDesde.set(a.desde);
     this.altaCuota.set(a.cuota);
     this.altaAutoridad.set(a.autoridad);
@@ -517,7 +512,7 @@ export class RhCajaDeAhorroPadronComponent {
     const tecleado = { desde: this.altaDesde(), autoridad: this.altaAutoridad().trim() };
     this.guardando.set(true);
     this.svc.inscribir({
-      empleado: this.altaEmpleado().trim(), memberNo: Number(this.altaNumero()),
+      empleado: this.altaEmpleado().trim(),
       desde: tecleado.desde, cuotaMinor: centavos, autoridad: tecleado.autoridad,
     }).subscribe({
       next: (r) => { this.ultimo = tecleado; this.listo(r.hecho); this.alta.set(false); },

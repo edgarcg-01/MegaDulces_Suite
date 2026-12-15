@@ -135,12 +135,12 @@ export class CajaDeAhorroController {
   @Post('padron/inscribir')
   @RequirePermissions(Permission.HR_CAJA_AHORRO_PADRON)
   @ApiOperation({
-    summary: '[CAH.1.0a] Inscribe a una persona: número de ahorrador, cuota semanal, desde cuándo y quién autoriza. ' +
-      'Abre sus dos cuentas del libro DENTRO del alta. Rechaza a quien no está en la nómina y a quien ya es socio.',
+    summary: '[CAH.1.0a] Inscribe a una persona: cuota semanal, desde cuándo y quién autoriza. El número de ahorrador ' +
+      'lo asigna el sistema. Abre sus dos cuentas del libro DENTRO del alta. Rechaza a quien no está en la nómina y a quien ya es socio.',
   })
-  inscribir(@Body() body: { empleado?: string; memberNo?: number; desde?: string; cuotaMinor?: string; autoridad?: string }): Promise<ResultadoDelPadronHttp> {
+  inscribir(@Body() body: { empleado?: string; desde?: string; cuotaMinor?: string; autoridad?: string }): Promise<ResultadoDelPadronHttp> {
     return this.svc.inscribir({
-      empleado: body?.empleado ?? '', memberNo: Number(body?.memberNo), desde: body?.desde ?? '',
+      empleado: body?.empleado ?? '', desde: body?.desde ?? '',
       cuotaMinor: body?.cuotaMinor ?? '', autoridad: body?.autoridad ?? '',
     });
   }

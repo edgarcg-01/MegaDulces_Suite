@@ -517,8 +517,8 @@ los tres cambios: la cuota, suspender o reanudar, y dar de baja —separada, aba
 confirmación—. ⛔ Esa confirmación dice lo que la Suite **no** hace: no le entrega su ahorro, lo
 paga el fondo y acá no queda registrado.
 
-El número de socio se propone hecho y **cuenta a los dados de baja**, porque el número no se
-reutiliza: proponer el de alguien que salió haría fallar el alta siempre. La cuota se teclea en
+El número de socio **lo asigna el servidor** al inscribir (Edgar, 2026-12-15; ver la corrección de abajo).
+La cuota se teclea en
 pesos, acepta lo que sale de copiar una celda y viaja en centavos; dice su periodo y que es sin
 impuestos.
 
@@ -530,7 +530,8 @@ la clave y el número se buscan **exactos**; el nombre, por parte), y un `TS4104
 `readonly` que `check:pantalla` dio por «tipa, 0 errores» y sólo vio `ngc`.
 
 Se miró en producción el 2026-12-14, en escritorio y a 390 px, como superusuario: carga, el aviso, el
-estado vacío y el alta. ⬜ Nadie la recorrió con su papel (ley 15) y ⬜ el modo oscuro no se validó. La
+estado vacío y el alta. ⬜ Nadie la recorrió con su papel (ley 15). El modo oscuro se miró el 2026-12-15 (escritorio, alta y
+390 px): ningún texto queda bajo el contraste mínimo y ninguna superficie se queda clara. La
 llave `HR_CAJA_AHORRO_PADRON` **ya está repartida en prod** (la migración `20261214140936` la aplicó
 otra sesión el mismo día; lectura: RH y superadmin la tienen); quien ya tenía sesión abierta debe
 volver a entrar.
@@ -548,6 +549,16 @@ escribirlo: dio el mismo conteo y la misma ventana que la medición independient
 inscritos se probó con un padrón simulado (socio vigente fuera; dado de baja y borrado, dentro).
 Pruebas: 44 de decisiones y 20 de pantalla, con cuatro mutaciones en rojo (aviso sin periodo, alta
 sin cuota propuesta, recordar lo tecleado aunque el alta falle, «Inscribir» sin la llave).
+
+⭐ **El número de socio ya no se pide (Edgar, 2026-12-15).** En el libro la columna `No.` sólo decía
+«es socio» —de ahí salía la tasa del préstamo (hecho 111)—, y eso ya lo dice el padrón; a la persona la
+identifica su clave de nómina. Ahora el servidor lo asigna al inscribir: el más alto que haya existido en
+el tenant más uno, contando bajas y borrados, así que no se reutiliza. Las altas del tenant van de una en
+una con un candado de la transacción, tomado antes de leer nada: dos altas a la vez no toman el mismo
+número, y el doble clic sobre la misma persona frena en «ya es socio». Consecuencia: quien tenía
+número en el Excel no lo conserva. El candado y la consulta se ejercieron contra prod en sólo lectura
+(con un padrón simulado da el siguiente correcto y no cuenta a otro tenant). Pruebas: 5 del servicio y
+una de pantalla (el alta no tiene el campo ni lo manda), con cuatro mutaciones en rojo.
 
 ### C4 · Proceso
 | # | Item | Estado |

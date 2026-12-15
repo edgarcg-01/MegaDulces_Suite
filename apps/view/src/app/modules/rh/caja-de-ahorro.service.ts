@@ -63,8 +63,8 @@ export class CajaDeAhorroService {
     return this.http.get<PadronDelFondoHttp>(`${this.base}/padron`);
   }
 
-  /** Inscribe a una persona. Abre sus dos cuentas del libro dentro del alta. */
-  inscribir(datos: { empleado: string; memberNo: number; desde: string; cuotaMinor: string; autoridad: string }): Observable<ResultadoDelPadronHttp> {
+  /** Inscribe a una persona. El número de socio lo asigna el servidor; abre sus dos cuentas del libro dentro del alta. */
+  inscribir(datos: { empleado: string; desde: string; cuotaMinor: string; autoridad: string }): Observable<ResultadoDelPadronHttp> {
     return this.http.post<ResultadoDelPadronHttp>(`${this.base}/padron/inscribir`, datos);
   }
 

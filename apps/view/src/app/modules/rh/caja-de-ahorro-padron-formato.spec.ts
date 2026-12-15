@@ -1,7 +1,7 @@
 import {
   altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, periodoEnPalabras,
   pesosParaTeclear, porInscribirVisibles, porQueNoSePuedeCambiar, primerCampoVacio,
-  queLeFaltaAlAlta, semanaCorta, siguienteNumeroDeSocio, sociosVisibles,
+  queLeFaltaAlAlta, semanaCorta, sociosVisibles,
 } from './caja-de-ahorro-padron-formato';
 import type { PadronDelFondoHttp, PorInscribirHttp, SocioHttp } from '@megadulces/contracts';
 
@@ -78,26 +78,25 @@ describe('[CAH.1.0a-d] el padrón de la caja de ahorro, en pantalla', () => {
   describe('el alta que se propone desde la lista', () => {
     const vacio = { desde: '', autoridad: '' };
     it('trae la clave y, como cuota, su último descuento', () => {
-      const a = altaDesdeLaLista(pendiente({ employeeCode: '1200', ultimoDescuentoMinor: '20000' }), [], vacio);
+      const a = altaDesdeLaLista(pendiente({ employeeCode: '1200', ultimoDescuentoMinor: '20000' }), vacio);
       expect(a.empleado).toBe('1200');
       expect(a.cuota).toBe('200.00');
     });
-    it('propone el número siguiente, contando las bajas', () => {
-      const salido = socio({ memberNo: 40, leftOn: '2026-05-01', estado: null });
-      expect(altaDesdeLaLista(pendiente(), [socio({ memberNo: 5 }), salido], vacio).memberNo).toBe(41);
+    it('⛔ NO lleva número de socio: lo asigna el servidor al inscribir', () => {
+      expect(Object.keys(altaDesdeLaLista(pendiente(), vacio))).not.toContain('memberNo');
     });
     it('⛔ en la primera alta NO inventa la fecha ni quién lo autorizó', () => {
-      const a = altaDesdeLaLista(pendiente(), [], vacio);
+      const a = altaDesdeLaLista(pendiente(), vacio);
       expect(a.desde).toBe('');
       expect(a.autoridad).toBe('');
     });
     it('repite la fecha y la autoridad de la alta anterior de la sesión', () => {
-      const a = altaDesdeLaLista(pendiente(), [], { desde: '2026-12-15', autoridad: 'Acuerdo del fondo' });
+      const a = altaDesdeLaLista(pendiente(), { desde: '2026-12-15', autoridad: 'Acuerdo del fondo' });
       expect(a.desde).toBe('2026-12-15');
       expect(a.autoridad).toBe('Acuerdo del fondo');
     });
     it('sin importe legible, la cuota queda vacía: no se propone un cero', () => {
-      expect(altaDesdeLaLista(pendiente({ ultimoDescuentoMinor: null }), [], vacio).cuota).toBe('');
+      expect(altaDesdeLaLista(pendiente({ ultimoDescuentoMinor: null }), vacio).cuota).toBe('');
     });
     it('lo propuesto es justo lo que se guarda: la cuota vuelve a los mismos centavos', () => {
       for (const c of ['1', '5', '99', '100', '20050', '123456789']) {
@@ -107,7 +106,7 @@ describe('[CAH.1.0a-d] el padrón de la caja de ahorro, en pantalla', () => {
   });
 
   describe('a dónde va el foco al abrir el alta', () => {
-    const lleno = { empleado: '1200', memberNo: 3, desde: '2026-12-15', cuota: '200.00', autoridad: 'Fondo' };
+    const lleno = { empleado: '1200', desde: '2026-12-15', cuota: '200.00', autoridad: 'Fondo' };
     it('desde la lista, la primera vez: a la fecha, que es lo primero que falta', () => {
       expect(primerCampoVacio({ ...lleno, desde: '', autoridad: '' })).toBe('pd-desde');
     });
@@ -116,19 +115,6 @@ describe('[CAH.1.0a-d] el padrón de la caja de ahorro, en pantalla', () => {
     });
     it('con todo puesto: al botón, para que baste Enter', () => {
       expect(primerCampoVacio(lleno)).toBe('pd-inscribir');
-    });
-  });
-
-  describe('el número que se propone para el alta', () => {
-    it('es el más alto más uno', () => {
-      expect(siguienteNumeroDeSocio([socio({ memberNo: 3 }), socio({ memberNo: 11 })])).toBe(12);
-    });
-    it('⛔ CUENTA a los dados de baja: su número NO se reutiliza', () => {
-      const salido = socio({ memberNo: 40, leftOn: '2026-05-01', leftReason: 'renuncia', estado: null });
-      expect(siguienteNumeroDeSocio([socio({ memberNo: 5 }), salido])).toBe(41);
-    });
-    it('empieza en 1 cuando el padrón está vacío', () => {
-      expect(siguienteNumeroDeSocio([])).toBe(1);
     });
   });
 
@@ -166,15 +152,12 @@ describe('[CAH.1.0a-d] el padrón de la caja de ahorro, en pantalla', () => {
   });
 
   describe('qué le falta al alta', () => {
-    const alta = { empleado: 'E9', memberNo: 5, desde: '2026-01-03', cuota: '500', autoridad: 'Dirección' };
+    const alta = { empleado: 'E9', desde: '2026-01-03', cuota: '500', autoridad: 'Dirección' };
     it('no le falta nada cuando está completa', () => {
       expect(queLeFaltaAlAlta(alta)).toBeNull();
     });
     it('nombra UNA sola cosa, la primera que falta', () => {
       expect(queLeFaltaAlAlta({ ...alta, empleado: '  ', autoridad: '' })).toBe('Elige a la persona.');
-    });
-    it('pide el número de socio cuando no hay', () => {
-      expect(queLeFaltaAlAlta({ ...alta, memberNo: null })).toBe('Escribe el número de socio.');
     });
     it('⛔ una cuota de cero NO es una cuota', () => {
       expect(queLeFaltaAlAlta({ ...alta, cuota: '0' })).toBe('Escribe la cuota semanal.');

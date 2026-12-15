@@ -5,7 +5,7 @@ import { pesos } from './caja-de-ahorro-formato';
  * `[CAH.1.0a-d]` — Las decisiones de la pantalla del **padrón**, fuera del componente.
  *
  * Acá vive lo que se puede equivocar sin que se note mirando: a quién se le muestra qué, qué
- * número se propone, qué falta para poder guardar y cómo se dice un estado. Separado porque un
+ * se propone en el alta, qué falta para poder guardar y cómo se dice un estado. Separado porque un
  * componente de Angular no se puede ejercer sin montarlo, y esto sí: cada función de abajo tiene
  * su caso en `caja-de-ahorro-padron-formato.spec.ts`.
  *
@@ -17,7 +17,6 @@ import { pesos } from './caja-de-ahorro-formato';
 /** Lo que la persona teclea para inscribir a alguien. Todo en texto: es lo que da un formulario. */
 export interface AltaDeSocio {
   readonly empleado: string;
-  readonly memberNo: number | null;
   readonly desde: string;
   /** Pesos, tal como se teclean: «500», «500.50». Se convierte a centavos al enviar. */
   readonly cuota: string;
@@ -89,12 +88,9 @@ export interface LoUltimoTecleado {
  * con el mismo acuerdo; en la primera van vacías. ⛔ El sistema NO inventa la fecha desde la que
  * es socia: la decide RH con el fondo, y el primer descuento del recibo no la prueba.
  */
-export function altaDesdeLaLista(
-  fila: PorInscribirHttp, socios: readonly SocioHttp[], ultimo: LoUltimoTecleado,
-): AltaDeSocio {
+export function altaDesdeLaLista(fila: PorInscribirHttp, ultimo: LoUltimoTecleado): AltaDeSocio {
   return {
     empleado: fila.employeeCode,
-    memberNo: siguienteNumeroDeSocio(socios),
     desde: ultimo.desde,
     cuota: pesosParaTeclear(fila.ultimoDescuentoMinor),
     autoridad: ultimo.autoridad,
@@ -107,7 +103,6 @@ export function altaDesdeLaLista(
  */
 export function primerCampoVacio(a: AltaDeSocio): string {
   if (!a.empleado.trim()) return 'pd-emp';
-  if (!a.memberNo || a.memberNo <= 0) return 'pd-no';
   if (!a.desde.trim()) return 'pd-desde';
   if (centavosDePesos(a.cuota) === null) return 'pd-cuo';
   if (!a.autoridad.trim()) return 'pd-aut';
@@ -124,17 +119,9 @@ export function porInscribirVisibles(p: PadronDelFondoHttp | null, busqueda: str
 }
 
 /**
- * El número de socio que se propone para el alta: el más alto que exista, más uno.
- *
- * ⛔ Mira **todos** los socios, incluidos los dados de baja: el número no se reutiliza nunca
- * (el índice único de la base no filtra por baja). Si se propusiera reusando el de alguien que
- * salió, el alta fallaría siempre y nadie entendería por qué.
+ * ⭐ El número de socio NO se propone ni se teclea: lo asigna el servidor al inscribir (Edgar,
+ * 2026-12-15). En el libro sólo servía para decir «es socio», y eso ya lo dice el padrón.
  */
-export function siguienteNumeroDeSocio(socios: readonly SocioHttp[]): number {
-  let mayor = 0;
-  for (const s of socios) if (s.memberNo > mayor) mayor = s.memberNo;
-  return mayor + 1;
-}
 
 /** Quien ya salió del fondo no admite cambio de cuota ni de estado: su membresía está cerrada. */
 export function sigueSiendoSocio(s: SocioHttp): boolean {
@@ -173,7 +160,6 @@ export function sociosVisibles(
  */
 export function queLeFaltaAlAlta(a: AltaDeSocio): string | null {
   if (!a.empleado.trim()) return 'Elige a la persona.';
-  if (!a.memberNo || a.memberNo <= 0) return 'Escribe el número de socio.';
   if (!a.desde.trim()) return 'Escribe desde qué día es socia.';
   if (centavosDePesos(a.cuota) === null) return 'Escribe la cuota semanal.';
   if (!a.autoridad.trim()) return 'Escribe quién lo autorizó.';

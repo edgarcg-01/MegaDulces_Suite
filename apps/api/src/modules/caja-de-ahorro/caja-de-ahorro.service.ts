@@ -811,8 +811,14 @@ export class CajaDeAhorroService {
    * como efecto colateral, de quien caiga en el recibo, sin que nadie lo autorice — y una cuenta
    * del libro es **inmutable**. Abrirla dentro del alta la ata a una decisión con dueño y fecha.
    */
-  async inscribir(datos: { empleado: string; memberNo: number; desde: string; cuotaMinor: string; autoridad: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
+  async inscribir(datos: { empleado: string; desde: string; cuotaMinor: string; autoridad: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
     return this.enTenant(tenantId, async (trx) => {
+      // ⭐ Las altas del tenant van de una en una, ANTES de leer nada: así dos altas a la vez no
+      //    toman el mismo número, y el doble clic sobre la misma persona ve la primera alta y frena
+      //    en «ya es socio» en vez de chocar contra el índice único. El candado se suelta solo al
+      //    terminar la transacción.
+      await trx.raw(
+        `SELECT pg_advisory_xact_lock(hashtext('hr.savings_members.member_no'), hashtext(current_tenant_id()::text))`);
       const empleado = String(datos.empleado ?? '').trim();
       const ya = await this.leerSocio(trx, empleado);
       if (ya && ya.socio.leftOn === null) {
@@ -835,8 +841,16 @@ export class CajaDeAhorroService {
       try { minor = BigInt(String(datos.cuotaMinor ?? '')); }
       catch { throw new BadRequestException({ codigo: 'cuota_invalida', mensaje: 'La cuota semanal va en centavos, como número entero.' }); }
 
+      // ⭐⭐ El número de ahorrador lo asigna el sistema (Edgar, 2026-12-15): el más alto que haya
+      //    existido en el tenant, más uno. Cuenta también a los dados de baja y a los borrados, así
+      //    que un número no se reutiliza nunca. Nadie lo teclea: en el libro sólo decía «es socio».
+      const { rows: num } = await trx.raw(
+        `SELECT coalesce(max(member_no), 0) + 1 AS siguiente
+           FROM hr.savings_members WHERE tenant_id = current_tenant_id()`);
+      const memberNo = Number(num[0]?.siguiente);
+
       const alta = this.exigir(inscribir({
-        employeeCode: empleado, memberNo: Number(datos.memberNo), joinedOn: String(datos.desde),
+        employeeCode: empleado, memberNo, joinedOn: String(datos.desde),
         weeklyAmountMinor: minor, authority: String(datos.autoridad ?? ''),
       }));
 

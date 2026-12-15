@@ -108,10 +108,20 @@ describe('[CAH.1.0a-d] la pantalla del padrón de caja de ahorro', () => {
     expect(texto()).toContain('Beto Paz');
   });
 
-  it('el número de socio se propone hecho: no se le pregunta lo que el sistema ya sabe', async () => {
-    const { cmp } = await montar({ socios: [socio({ memberNo: 31 })], puedeCambiar: true });
+  it('⛔ el número de socio NO se pide: el alta no tiene ese campo y no lo manda (lo asigna el servidor)', async () => {
+    const { fix, cmp, doble } = await montar({ socios: [socio({ memberNo: 31 })], puedeCambiar: true });
     cmp.abrirAlta();
-    expect(cmp.altaNumero()).toBe('32');
+    fix.detectChanges();
+    await fix.whenStable();
+    expect(document.getElementById('pd-emp')).not.toBeNull();
+    expect(document.getElementById('pd-no')).toBeNull();
+    cmp.altaEmpleado.set('E55');
+    cmp.altaDesde.set('2026-06-06');
+    cmp.altaCuota.set('500');
+    cmp.altaAutoridad.set('Dirección');
+    cmp.inscribir();
+    expect(doble.inscribir).toHaveBeenCalledTimes(1);
+    expect(Object.keys(doble.inscribir.mock.calls[0][0])).not.toContain('memberNo');
   });
 
   it('⛔ la baja se CONFIRMA, y la confirmación dice que el ahorro no se entrega desde aquí', async () => {
@@ -206,14 +216,13 @@ describe('[CAH.1.0a-d] la pantalla del padrón de caja de ahorro', () => {
       expect(botonDe(fix, 'Rosa Gil')).toBeNull();
     });
 
-    it('⭐ «Inscribir» en la fila abre el alta con la clave, el número y, como cuota, su último descuento', async () => {
+    it('⭐ «Inscribir» en la fila abre el alta con la clave y, como cuota, su último descuento', async () => {
       const { fix, cmp } = await montar({ pendientes: [rosa], puedeCambiar: true });
       const boton = botonDe(fix, 'Rosa Gil');
       expect(boton).not.toBeNull();
       boton?.click();
       expect(cmp.alta()).toBe(true);
       expect(cmp.altaEmpleado()).toBe('1200');
-      expect(cmp.altaNumero()).toBe('8');
       expect(cmp.altaCuota()).toBe('200.00');
       expect(cmp.altaNombre()).toBe('Rosa Gil');
       expect(cmp.faltaEnElAlta()).toBe('Escribe desde qué día es socia.');
