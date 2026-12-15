@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   RequireAuthGuard,
   RolesGuard,
+  RequireAnyPermission,
   RequirePermissions,
   Permission,
 } from '@megadulces/platform-core';
@@ -44,7 +45,8 @@ export class PickingController {
    * de pedidos, que Facturación ya tiene: no hace falta repartir un permiso nuevo.
    */
   @Get('por-capturar')
-  @RequirePermissions(Permission.ALMACEN_PEDIDOS_VER)
+  // [GP.12.3] También quien reintenta: es la misma pantalla, y sin la lista le saldría en error.
+  @RequireAnyPermission(Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_KEPLER_REINTENTAR)
   @ApiOperation({ summary: 'Pedidos surtidos en la Suite: qué corregir en Kepler y si Kepler ya los pasó a SURTIDO.' })
   porCapturar(): Promise<CapturaKeplerResponse> {
     return this.captura.porCapturar();

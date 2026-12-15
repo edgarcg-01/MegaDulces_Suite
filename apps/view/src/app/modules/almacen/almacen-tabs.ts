@@ -197,7 +197,7 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
       // preventa es un origen del Tablero y la Mesa de Control, el detalle de un PD-; la consola es su
       // vista «Fila de surtido», con ALMACEN_SURTIDO_COORDINAR.
       // [GP.3d] Lo que Facturación tiene que cerrar en Kepler después del surtido.
-      { label: 'Por capturar en Kepler', icon: 'pi pi-file-edit', route: '/almacen/pedidos-por-capturar', permission: Permission.ALMACEN_PEDIDOS_VER, exact: true },
+      { label: 'Por capturar en Kepler', icon: 'pi pi-file-edit', route: '/almacen/pedidos-por-capturar', anyOf: [Permission.ALMACEN_PEDIDOS_VER, Permission.ALMACEN_KEPLER_REINTENTAR], exact: true },
       // [MCP.5] La caja imprime aquí la guía de carga que firma el repartidor. Permiso propio.
       { label: 'Guías de carga', icon: 'pi pi-print', route: '/almacen/pedidos/guias', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
       // [MCP.10] Antes de cobrar, la caja revisa cada pedido de preventa surtido. Mismo permiso que las guías.
