@@ -263,7 +263,7 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
               </ng-template>
               <ng-template #footer>
                 <tr>
-                  <td colspan="2" data-label="Total" role="cell">Total</td>
+                  <td colspan="2" data-label="Total de cajas" role="cell">Total de cajas</td>
                   <td class="comm-num dt-num" data-label="Cajas" role="cell">{{ vigentesVisibles() }} {{ vigentesVisibles() === 1 ? 'caja' : 'cajas' }}</td>
                   <td colspan="3" role="cell" class="ar-ter">{{ hoyVisibles().length > vigentesVisibles() ? 'sin contar las anuladas' : '' }}</td>
                 </tr>

@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { productoDeLaFicha, type FilaDeFicha } from './receiving-boxes.service';
 
 /**
