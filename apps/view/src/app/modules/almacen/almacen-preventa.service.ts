@@ -83,8 +83,8 @@ export class AlmacenPreventaService {
    * Imprime (o reimprime) una guía. Llega como blob con su folio en un header: la primera vez la
    * congela el servidor; después devuelve la misma foto marcada REIMPRESIÓN.
    */
-  printGuide(id: string): Observable<HttpResponse<Blob>> {
-    return this.http.post(`${this.guias}/${id}/print`, {}, { responseType: 'blob', observe: 'response' });
+  printGuide(id: string, paper: 'ticket' | 'letter' = 'ticket'): Observable<HttpResponse<Blob>> {
+    return this.http.post(`${this.guias}/${id}/print`, {}, { params: { paper }, responseType: 'blob', observe: 'response' });
   }
 
   /** Un pedido de una guía impresa regresó sin entregarse: queda libre para salir otro día. */

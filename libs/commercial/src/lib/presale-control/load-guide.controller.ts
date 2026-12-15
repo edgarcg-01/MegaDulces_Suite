@@ -115,7 +115,7 @@ export class PresaleGuidesController {
 
   @Post(':id/print')
   @RequirePermissions(Permission.PREVENTA_GUIAS_GESTIONAR)
-  @ApiOperation({ summary: 'Imprime la guía en PDF. La primera vez la congela (lo que firma el repartidor); después reimprime esa misma foto marcada REIMPRESIÓN.' })
+  @ApiOperation({ summary: 'Imprime la guía en PDF. La primera vez la congela (lo que firma el repartidor); después reimprime esa misma foto marcada REIMPRESIÓN. `paper=ticket` la saca en rollo de 80 mm; sin él, en carta.' })
   async imprimir(@Param('id') id: string, @Query() query: Record<string, unknown>, @Req() req: ReqUsuario, @Res() res: Response): Promise<void> {
     const { pdf, guia } = await this.svc.imprimir(id, query, quienPide(req));
     res.setHeader('Content-Type', 'application/pdf');

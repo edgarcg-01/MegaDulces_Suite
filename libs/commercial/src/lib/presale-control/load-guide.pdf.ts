@@ -44,6 +44,10 @@ const dmy = (v: string | null | undefined): string => {
   return `${d}/${mo}/${y}`;
 };
 
+/** Lo que se firma y la nota del importe: una sola redacción para carta y ticket. */
+const LEGAL = 'Recibo la mercancía de los pedidos aquí listados y me comprometo a entregar al cajero el importe cobrado a los clientes o a devolver la mercancía que no se entregue. Reconozco la firma que imprimo en este documento y me hago responsable de la carga que ampara.';
+const NOTA = 'El importe es el del documento de Kepler cuando ya está ligado; si no, el del pedido. Lo que no se entregue regresa a la sucursal y sale en otra guía.';
+
 /** Pie de página del PDF (lo pinta Chromium en cada hoja). */
 export function pieGuiaCarga(folio: string, sello: string): string {
   return `<div style="width:100%;font-family:'Segoe UI',sans-serif;font-size:7.5pt;color:#8a8078;
@@ -116,13 +120,68 @@ td{padding:5px 6px;border-bottom:1px solid var(--line-2);vertical-align:top}
     <tr class="tot"><td colspan="5">Total a liquidar</td><td class="r mono">$${m(s.total)}</td></tr>
   </tbody>
 </table>
-<p class="nota">El importe es el del documento de Kepler cuando ya está ligado; si no, el del pedido. Lo que no se entregue regresa a la sucursal y sale en otra guía.</p>
+<p class="nota">${NOTA}</p>
 
-<p class="legal">Recibo la mercancía de los pedidos aquí listados y me comprometo a entregar al cajero el importe cobrado a los clientes o a devolver la mercancía que no se entregue. Reconozco la firma que imprimo en este documento y me hago responsable de la carga que ampara.</p>
+<p class="legal">${LEGAL}</p>
 
 <div class="firmas">
   <div><span class="quien">${esc(s.repartidor || '')}</span>Nombre y firma de quien recibe la carga</div>
   <div><span class="quien">${esc(s.impresa_por || '')}</span>Nombre y firma de quien entrega (caja)</div>
 </div>
+</body></html>`;
+}
+
+/**
+ * `[MCP.61]` La misma guía en el rollo de 80 mm (el dev, 2026-12-15: «el formato de guía también es en tamaño de
+ * ticket»). Mismos datos congelados, importes, texto legal y firmas que la carta; sólo cambia el acomodo: un pedido por
+ * bloque y las firmas una bajo la otra. Todo en negro: la térmica no pinta grises.
+ */
+export function htmlGuiaTicket(s: LoadGuideSnapshot, opts: { reimpresion: boolean; sello: string }): string {
+  const pedidos = s.pedidos
+    .map(
+      (p, i) => `<div class="p">
+  <div class="f"><b>${i + 1}. ${esc(p.code)}</b><b>$${m(p.document_total ?? p.total)}</b></div>
+  <div>${esc(p.cliente || '—')}${p.cliente_code ? ` · ${esc(p.cliente_code)}` : ''}</div>
+  <div>Kepler: ${p.folio_digital ? esc(p.folio_digital) : 'se elige al entregar'}</div>
+  ${p.entrega.slice(0, 10) === s.fecha.slice(0, 10) ? '' : `<div>Entrega: ${esc(dmy(p.entrega))}</div>`}
+</div>`,
+    )
+    .join('');
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(s.folio)}</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:72mm;padding:3mm;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;font-size:9pt;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.c{text-align:center}
+.emp{font-size:13pt;font-weight:700}
+.folio{font-size:12pt;font-weight:700}
+.reimp{display:inline-block;margin-top:1mm;padding:0 2mm;border:1px solid #000;font-weight:700}
+.datos,.p{padding:2mm 0;border-bottom:1px dashed #000}
+.f{display:flex;justify-content:space-between;gap:2mm}
+.f b:last-child{white-space:nowrap}
+.tot{padding:2mm 0;border-bottom:2px solid #000;font-size:12pt;font-weight:700}
+.chico{margin-top:2mm;font-size:7.5pt}
+.firma{margin-top:15mm;padding-top:1mm;border-top:1px solid #000;text-align:center;font-size:8pt}
+.firma b{display:block;font-size:9pt}
+</style></head><body>
+<div class="c">
+  <div class="emp">${esc(s.empresa)}</div>
+  <div>Guía de carga de preventa</div>
+  <div class="folio">${esc(s.folio)}</div>
+  ${opts.reimpresion ? '<div class="reimp">REIMPRESIÓN</div>' : ''}
+</div>
+<div class="datos">
+  <div><b>Repartidor:</b> ${esc(s.repartidor || '—')}</div>
+  <div><b>Ruta:</b> ${esc(s.ruta)}</div>
+  <div><b>Sucursal:</b> ${esc(s.sucursal)} ${esc(s.sucursal_nombre || '')}</div>
+  <div class="f"><span><b>Fecha:</b> ${esc(dmy(s.fecha))}</span><b>${s.pedidos.length} pedido${s.pedidos.length === 1 ? '' : 's'}</b></div>
+</div>
+${pedidos}
+<div class="f tot"><span>Total a liquidar</span><span>$${m(s.total)}</span></div>
+<p class="chico">${NOTA}</p>
+<p class="chico">${LEGAL}</p>
+<div class="firma"><b>${esc(s.repartidor || '')}</b>Nombre y firma de quien recibe la carga</div>
+<div class="firma"><b>${esc(s.impresa_por || '')}</b>Nombre y firma de quien entrega (caja)</div>
+<p class="chico c">${opts.reimpresion ? 'Reimpresa' : 'Impresa'} ${esc(opts.sello)} · documento interno</p>
 </body></html>`;
 }
