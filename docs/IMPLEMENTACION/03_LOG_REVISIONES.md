@@ -12,6 +12,41 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-14 — `[PQ.3.33]` Varios ejecutivos por proveedor, cada uno con las sucursales que atiende
+
+**Qué pasó.**
+- **El pedido** (Francisco, 2026-12-13): un proveedor ya atiende con dos ejecutivos, uno para La Piedad y Zamora y otro
+  para Morelia, y la ficha de §10.27 guardaba uno por papel: el segundo reemplazaba al primero.
+- **Medido antes, en prod y en sólo lectura:** Kepler no lo sabe (ningún proveedor de compra cambia de agente o de correo
+  por sucursal), y la plaza ya existe como dato editable: la zona de compra de cada almacén, cuatro plazas que cubren las
+  9 sucursales (el CEDIS es la suya).
+- **Las decisiones** (DC69–DC72, propuesta de Francisco, validadas por Edgar el 2026-12-14): sólo el ejecutivo puede ser
+  más de uno; cada uno dice qué sucursales atiende, con atajo por plaza; una sucursal, un ejecutivo; la ficha dice cuáles
+  quedan sin nadie. Citas y Visitas (DC71–DC72) van en R2, después de que R1 se use.
+- **Cómo quedó R1:** dos migraciones (expandir y contraer). La primera, en este PR, agrega la llave «uno por papel salvo
+  el ejecutivo» junto a la vieja y la tabla de sucursales; la segunda quita la vieja cuando este código ya corra. El
+  código pregunta a la base si admite varios: con la llave vieja la ficha se ve y se guarda como antes.
+- **Pruebas:** siete baterías contra Postgres 290/0 con la llave vieja; concurrencia 12/0 en los dos estados; dominio 94,
+  contrato 17, vista 93; prueba visual 255/0 (escritorio, Fold 7, celular y oscuro, con las dos llaves), con la corrida
+  negativa en rojo donde se inyectó.
+
+**Lecciones:**
+- **Cambiar la llave de una tabla viva se hace en dos tiempos.** En §10.27 la llave nueva rompía «Avisar» en la ventana
+  del despliegue; desde el 2026-12-08 una migración empujada se aplica sola y ya no se elige el momento. Ahora la llave
+  nueva entra junto a la vieja, el código lee cuál hay y el mismo SQL del aviso de pago corre en los dos estados.
+- **El instrumento de contraste tiene que componer capas.** Midió 1.46 un error con fondo traslúcido (`rgba` al 15 %)
+  que en realidad da 7.50: lo tomaba como opaco. Ahora compone el fondo y lleva su control (negro al 50 % sobre blanco
+  = 5.32), que se corre antes de creerle.
+- **La visual encontró lo que ninguna compuerta mide:** la casilla recibía el dedo en 20 px (el que tiene que llenar el
+  renglón es el rótulo, no la casilla), y «la atiende …» se repetía en cada sucursal de una plaza entera; se dice una
+  vez, en la plaza.
+- **Una prueba visual con escritura no necesita levantar la API.** La vista se construyó desde una copia limpia del
+  commit y las llamadas de los contactos las contestó el servicio real (ts-node) contra una base efímera, con el rol de
+  la app: la escritura real se probó sin backend local.
+- **Editar el tracker desde una copia vieja revierte a otra sesión.** El primer commit de documentación de PQ.3.33
+  regresó el renglón de `[PQ.193]` a una versión anterior; se restauró en el siguiente. Antes de commitear un doc
+  compartido, mirar que el diff toque sólo los renglones propios.
+
 ## 2026-12-12 — `[MSP.6]` `[MSP.7]` Presupuestos y Requerimientos: también levantan Logística y los puestos de mando
 
 Dos pedidos de Sistemas en una semana ampliaron quién puede levantar en el área (D1b y D1c del plan). Los dos son una
