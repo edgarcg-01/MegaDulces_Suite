@@ -1,6 +1,7 @@
 // [CG.38.1] Sin `import ... from 'vitest'`: la config usa `globals: true`. Importarlo hace que el
 // archivo NO CARGUE y entonces reporta **0 tests**, no sus casos fallando.
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { PROVEEDOR_NO_PEDIBLE_RX, proveedorEsPedible, proveedorPedibleSql } from './proveedor-no-pedible';
 
@@ -69,7 +70,7 @@ describe('[PQ.145] el reparto: los tres lugares que ofrecen un proveedor', () =>
 
   it('⛔ y NO se coló en Existencia Crítica ni en el workbook', () => {
     // `criticalFilters` y `workbook` anclan en el PRODUCTO: ahí esconder la fila esconde demanda.
-    const critical = fuente.slice(fuente.indexOf('private criticalFilters('), fuente.indexOf('async criticalStock('));
+    const critical = tramoDe(fuente, 'private criticalFilters(', 'async criticalStock(');
     expect(critical).not.toContain('proveedorPedibleSql');
   });
 });

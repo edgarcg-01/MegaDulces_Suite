@@ -154,47 +154,5 @@
   ],
   "libs/commercial/src/lib/commercial-inventory/trece-mas-trece/simulador-de-piso.it.spec.ts": [
     "0, k.lastIndexOf('|')"
-  ],
-  "libs/commercial/src/lib/commercial-movements/transfers-pairing-window.spec.ts": [
-    "0, SQL.indexOf('paired_all')",
-    "ini, SVC.indexOf('];', ini)"
-  ],
-  "libs/commercial/src/lib/commercial-quotes/v-label-presentations-nivel-publico.spec.ts": [
-    "sql.indexOf('\\n)\\nSELECT\\n')",
-    "sql.lastIndexOf('AS mayoreo_veredicto')"
-  ],
-  "libs/commercial/src/lib/commercial-receiving/receiving-expiry-ce.spec.ts": [
-    "AUDITOR.indexOf('async reject('), AUDITOR.indexOf('async listCaptures(')",
-    "SESION.indexOf('async close('), SESION.indexOf('private async renglonesParaFecha(')",
-    "reject.indexOf('this.tk.run(')"
-  ],
-  "libs/commercial/src/lib/commercial-receiving/receiving-idempotency.spec.ts": [
-    "evaluar.indexOf(\"status: 'rejected'\"), evaluar.indexOf(\"status: 'rejected'\") + 200",
-    "evaluar.indexOf('if (clientUuid) {'), evaluar.indexOf('const confirmedLot')"
-  ],
-  "libs/commercial/src/lib/commercial-receiving/receiving-offline-pack.spec.ts": [
-    "SESION.indexOf('async offlinePack(')",
-    "SESION.indexOf('private abrir('), SESION.indexOf('private async lineasEsperadas(')"
-  ],
-  "libs/commercial/src/lib/commercial-replenishment/pq76-productos.spec.ts": [
-    "0, sql.indexOf('FROM (SELECT x.product_id')"
-  ],
-  "libs/commercial/src/lib/commercial-replenishment/proveedor-no-pedible.spec.ts": [
-    "fuente.indexOf('private criticalFilters('), fuente.indexOf('async criticalStock(')"
-  ],
-  "libs/commercial/src/lib/commercial-replenishment/requisicion-oc.spec.ts": [
-    "CODIGO.indexOf('private async limpiarComprasSinDocumento('), CODIGO.indexOf('private async limpiarComprasSinDo",
-    "MOD.indexOf('export async function ligarAOcDeKepler(')",
-    "a, CODIGO.indexOf('private async reintentarKepler(', a)",
-    "a, CODIGO.indexOf('private async reintentarKepler(', a)"
-  ],
-  "libs/commercial/src/lib/product-sheets/revision.publicadas.spec.ts": [
-    "q.sql.lastIndexOf(' order by ') + ' order by '.length",
-    "sql.indexOf(' where ')"
-  ],
-  "libs/commercial/src/lib/warehouse-locations/warehouse-fixtures-arbitro.spec.ts": [
-    "1, ARBITRO_CARA_POR_SLOT.indexOf(')')",
-    "definicion.indexOf('(') + 1, definicion.indexOf(')')",
-    "i, sql.indexOf('`', i)"
   ]
 }

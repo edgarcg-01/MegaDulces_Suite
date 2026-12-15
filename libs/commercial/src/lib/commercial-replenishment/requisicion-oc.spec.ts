@@ -1,6 +1,7 @@
 // [CG.38.1] Sin `import ... from 'vitest'`: la config usa `globals: true`. Importarlo hace que el
 // archivo NO CARGUE y entonces reporta **0 tests**, no sus casos fallando.
 import { readFileSync } from 'fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 
 /**
@@ -235,7 +236,7 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     expect(bloque).toContain('Permission.COMPRAS_REQUISICIONES_GESTIONAR');
     expect(bloque).toContain('this.svc.ligarOcDeKepler(id, { sucursal: dto?.oc_sucursal, folio: dto?.oc_folio })');
     const MOD = sinComentarios(readFileSync(join(DIR, 'ya-en-kepler.ts'), 'utf8'));
-    const l = MOD.slice(MOD.indexOf('export async function ligarAOcDeKepler('));
+    const l = tramoDe(MOD, 'export async function ligarAOcDeKepler(');
     // vuelve a buscar los candidatos en el servidor: la pantalla no se cree
     expect(l).toContain('await docsYaEnKepler(db, tenantId, id)');
     expect(l).toContain('FOR UPDATE');
@@ -260,8 +261,8 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
   });
 
   it('⛔ [PQ.50] la lectura de la bandeja cierra el traspaso que no salió, en su PROPIA transacción', () => {
-    const a = CODIGO.indexOf('private async asociarOcDeKepler(');
-    const b = CODIGO.slice(a, CODIGO.indexOf('private async reintentarKepler(', a));
+    const a = posicionDe(CODIGO, 'private async asociarOcDeKepler(');
+    const b = tramoDe(CODIGO, a, posicionDe(CODIGO, 'private async reintentarKepler(', a));
     // Separada de PQ.25/PQ.26: si el cierre falla, no deshace lo que acaba de ligar.
     expect(b).toMatch(/\}\s*catch[\s\S]{0,200}\[PQ\.25\][\s\S]{0,200}this\.tk\.run\(\(trx\) => cerrarTraspasosNoEjecutados\(trx, tenantId\)\)/);
     const MOD = sinComentarios(readFileSync(join(DIR, 'traspaso-no-ejecutado.ts'), 'utf8'));
@@ -272,10 +273,11 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
   });
 
   it('⛔ [PQ.69][PQ.68] D32 corre fuera de la petición, a lo más cada 30 min, y liga por IMPORTE', () => {
-    const a = CODIGO.indexOf('private async asociarOcDeKepler(');
-    const b = CODIGO.slice(a, CODIGO.indexOf('private async reintentarKepler(', a));
+    const a = posicionDe(CODIGO, 'private async asociarOcDeKepler(');
+    const b = tramoDe(CODIGO, a, posicionDe(CODIGO, 'private async reintentarKepler(', a));
     expect(b).toContain('void this.limpiarComprasSinDocumento(tenantId);');
-    const m = CODIGO.slice(CODIGO.indexOf('private async limpiarComprasSinDocumento('), CODIGO.indexOf('private async limpiarComprasSinDocumento(') + 600);
+    const iLimpiar = posicionDe(CODIGO, 'private async limpiarComprasSinDocumento(');
+    const m = CODIGO.slice(iLimpiar, iLimpiar + 600);
     expect(m).toMatch(/30 \* 60_000\) return;/);
     const MOD = sinComentarios(readFileSync(join(DIR, 'compra-sin-documento.ts'), 'utf8'));
     // todos los renglones, por importe; un solo documento en toda la ventana de 90 días

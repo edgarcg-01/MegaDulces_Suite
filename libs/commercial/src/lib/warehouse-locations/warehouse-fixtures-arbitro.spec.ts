@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { dirname, join } from 'path';
 import { ARBITRO_CARA_POR_SLOT } from './warehouse-fixtures.arbitros';
 
@@ -41,11 +42,11 @@ describe('[UB.PL.14] el árbitro del ON CONFLICT describe al índice real', () =
 
   /** El `CREATE UNIQUE INDEX … commercial_faces_slot_unico …` tal como lo escribe la migración. */
   const definicion = (() => {
-    const i = sql.indexOf('commercial_faces_slot_unico');
     // ⛔ Un `expect` acá NO corre: fuera de un `it` no hay contexto y vitest muere antes de
-    // ejecutar una sola prueba, con «Cannot read properties of undefined». Se lanza a mano.
-    if (i < 0) throw new Error('la migración de [UB.PL.12] ya no crea commercial_faces_slot_unico');
-    return sql.slice(i, sql.indexOf('`', i)).replace(/\s+/g, ' ');
+    // ejecutar una sola prueba, con «Cannot read properties of undefined». Por eso el recorte
+    // se hace con `posicionDe`/`tramoDe`, que lanzan en vez de devolver -1.
+    const i = posicionDe(sql, 'commercial_faces_slot_unico');
+    return tramoDe(sql, i, posicionDe(sql, '`', i)).replace(/\s+/g, ' ');
   })();
 
   it('⭐ el índice es PARCIAL, que es de donde nace todo el problema', () => {
@@ -53,10 +54,10 @@ describe('[UB.PL.14] el árbitro del ON CONFLICT describe al índice real', () =
   });
 
   it('⭐ el árbitro nombra las MISMAS columnas que el índice, en el mismo orden', () => {
-    const delIndice = definicion.slice(definicion.indexOf('(') + 1, definicion.indexOf(')'));
+    const delIndice = tramoDe(definicion, posicionDe(definicion, '(') + 1, ')');
     const columnas = delIndice.split(',').map((c) => c.trim());
     expect(columnas).toEqual(['tenant_id', 'fixture_id', 'slot']);
-    const delArbitro = ARBITRO_CARA_POR_SLOT.slice(1, ARBITRO_CARA_POR_SLOT.indexOf(')'))
+    const delArbitro = tramoDe(ARBITRO_CARA_POR_SLOT, 1, ')')
       .split(',')
       .map((c) => c.trim());
     expect(delArbitro).toEqual(columnas);

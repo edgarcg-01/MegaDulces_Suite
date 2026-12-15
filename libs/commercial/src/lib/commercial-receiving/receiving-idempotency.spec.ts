@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { BadRequestException } from '@nestjs/common';
 import { UX_CAPTURAS_CLIENT_UUID, UX_SESIONES_CLIENT_UUID, conLlave, esChoqueDe } from './receiving-idempotency';
@@ -91,14 +92,15 @@ describe('[WMS-REC.19] fechar una caducidad', () => {
   });
 
   it('el reintento NO vuelve a escribir stock: devuelve la captura tal como está', () => {
-    const bloque = evaluar.slice(evaluar.indexOf('if (clientUuid) {'), evaluar.indexOf('const confirmedLot'));
+    const bloque = tramoDe(evaluar, 'if (clientUuid) {', 'const confirmedLot');
     expect(bloque).toContain('return this.getCapture(previa)');
     expect(bloque).not.toContain('writeStockForCapture');
   });
 
   it('si el alta de stock falla, la captura se revierte y SUELTA la llave', () => {
     // Sin soltarla, cada reintento recibiría la captura muerta y la mercancía no entraría nunca.
-    const comp = evaluar.slice(evaluar.indexOf("status: 'rejected'"), evaluar.indexOf("status: 'rejected'") + 200);
+    const iRechazo = posicionDe(evaluar, "status: 'rejected'");
+    const comp = evaluar.slice(iRechazo, iRechazo + 200);
     expect(comp).toContain('...(clientUuid ? { client_uuid: null } : {})');
   });
 

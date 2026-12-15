@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { claveDoc, docDeVale } from './receiving-session.service';
 
@@ -36,8 +37,8 @@ describe('[WMS-REC.20] la llave del documento', () => {
 });
 
 describe('[WMS-REC.20] una sola función arma los renglones', () => {
-  const abrir = SESION.slice(SESION.indexOf('private abrir('), SESION.indexOf('private async lineasEsperadas('));
-  const paquete = SESION.slice(SESION.indexOf('async offlinePack('));
+  const abrir = tramoDe(SESION, 'private abrir(', 'private async lineasEsperadas(');
+  const paquete = tramoDe(SESION, 'async offlinePack(');
 
   it('abrir el vale usa lineasEsperadas, sin consultas de producto por renglón', () => {
     expect(abrir.length).toBeGreaterThan(500);

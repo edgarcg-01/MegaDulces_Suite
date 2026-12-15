@@ -1,5 +1,6 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true`.
 import { BadRequestException, RequestMethod } from '@nestjs/common';
+import { posicionAtras, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import knexFactory, { type Knex } from 'knex';
 import { Permission } from '@megadulces/platform-core';
 import type { KdiiFila } from '../shared/kdii-codigo';
@@ -273,7 +274,7 @@ describe('[NP.7.L.5] el SQL que mandan publicadas() y bandeja() (knex real, cone
   );
   const deFichas = (c: Consulta) => /from "catalog"\."product_sheets"/.test(c.sql);
   /** El filtro: lo que va entre WHERE y ORDER BY / LIMIT. */
-  const whereDe = (sql: string) => sql.slice(sql.indexOf(' where ')).split(/ order by | limit /)[0];
+  const whereDe = (sql: string) => tramoDe(sql, ' where ').split(/ order by | limit /)[0];
   /** Los valores ligados a `<columna> in (…)`, en orden; null si la consulta no filtra esa columna. */
   const enDe = (c: Consulta, col: string): unknown[] | null => {
     const m = new RegExp(`${col.replace(/\./g, '\\.')} in \\(([^)]*)\\)`).exec(c.sql);
@@ -365,7 +366,7 @@ describe('[NP.7.L.5] el SQL que mandan publicadas() y bandeja() (knex real, cone
       : []);
     const b = await servicio().bandeja({});
     const q = consultas.find(deFichas)!;
-    expect(q.sql.slice(q.sql.lastIndexOf(' order by ') + ' order by '.length))
+    expect(q.sql.slice(posicionAtras(q.sql, ' order by ') + ' order by '.length))
       .toBe("coalesce((sheet #>> '{capturo,at}')::timestamptz, created_at) ASC, id ASC");
     expect(enDe(q, '"status"')).toEqual(['fotos_tomadas', 'analizada', 'por_revisar']); // CONTROL: es la consulta de la bandeja
     expect(b.rows.map((x) => x.id)).toEqual(['a', 'b', 'c']);

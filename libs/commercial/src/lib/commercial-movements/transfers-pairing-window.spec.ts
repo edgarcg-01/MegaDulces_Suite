@@ -1,6 +1,7 @@
 // [CG.38.1] Sin `import ... from 'vitest'`: la config usa `globals: true`. Importarlo hace que el
 // archivo NO CARGUE y entonces reporta **0 tests**, no sus casos fallando.
 import { readFileSync } from 'fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 
 /**
@@ -82,7 +83,7 @@ describe('[DM.22] ⛔ los CANDIDATOS se buscan fuera del rango', () => {
 
   it('⛔ NEGATIVA: ninguna CTE de candidatos usa el rango pelado', () => {
     // `BETWEEN ? AND ?` sin aritmética era la forma vieja. Si vuelve, vuelve el defecto.
-    const candidatos = SQL.slice(0, SQL.indexOf('paired_all'));
+    const candidatos = tramoDe(SQL, 0, 'paired_all');
     expect(candidatos).not.toMatch(/doc_date BETWEEN \?\s+AND \?/);
   });
 
@@ -132,10 +133,9 @@ describe('[DM.22] ⭐ los parámetros CUADRAN con los marcadores', () => {
    * contaba de más. La primera versión de este candado daba 16 — y la culpa era del candado.
    */
   function listaDeParams(): string {
-    const i = SVC.indexOf('const TRANSFER_PAIRING_PARAMS');
-    if (i < 0) throw new Error('No existe TRANSFER_PAIRING_PARAMS');
-    const ini = SVC.indexOf('[', i);
-    return SVC.slice(ini, SVC.indexOf('];', ini));
+    const i = posicionDe(SVC, 'const TRANSFER_PAIRING_PARAMS');
+    const ini = posicionDe(SVC, '[', i);
+    return tramoDe(SVC, ini, posicionDe(SVC, '];', ini));
   }
 
   it('⛔⛔ hay exactamente tantos marcadores en el template como parámetros en la lista', () => {
