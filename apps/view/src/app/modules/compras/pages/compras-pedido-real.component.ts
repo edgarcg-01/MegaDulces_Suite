@@ -155,10 +155,10 @@ interface AccionDesglose {
   /** `[RA-NEG.3]` Qué detalle abre en el panel lateral (sin salir del pedido). */
   detalle: 'historial' | 'descuentos' | null;
 }
-/** `[RA-NEG.2]` Dónde entrega el proveedor, para TODO el producto. `mixto` = cada sucursal la suya. */
-type EntregaModo = 'directo' | 'zona' | 'cedis' | 'mixto';
+/** `[RA-NEG.2]` Dónde entrega el proveedor, para TODO el producto. `cedis` = todo en el principal; `hub:<código>` = todo en ese CEDIS regional; `mixto` = cada sucursal la suya. */
+type EntregaModo = 'directo' | 'zona' | 'cedis' | `hub:${string}` | 'mixto';
 
-/** RA-PRO.48 — acuse de entrega: a dónde llega, en total, lo que se está pidiendo. */
+/** RA-PRO.48 — acuse de entrega: a dónde llega, en total, lo que se está pidiendo. `valor` va con impuestos. */
 interface Entrega { code: string; name: string; direct: boolean; cajas: number; valor: number; }
 
 /**
@@ -825,7 +825,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                                 <!-- ACUSE — sólo cuando algo se consolida: con todo directo repetiría la tabla. -->
                                 @if (hayConsolidado(r)) {
                                   <div class="pr-entregas">
-                                    <span class="pr-ent-lbl">Se entrega en</span>
+                                    <span class="pr-ent-lbl">Se entrega en · con impuestos</span>
                                     @for (e of entregas(r); track e.code) {
                                       <span class="pr-ent-chip" [class.pr-ent-dir]="e.direct">
                                         @if (!e.direct) { <i class="pi pi-building" aria-hidden="true"></i> }
@@ -834,10 +834,13 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                                         @if (e.direct) { <em>directo</em> }
                                       </span>
                                     }
+                                    @if (sinTasa(r)) {
+                                      <span class="pr-ent-warn"><i class="pi pi-info-circle" aria-hidden="true"></i> una parte va sin impuestos: no tiene tasa en Kepler</span>
+                                    }
                                     @if (traspasosGenerados(r); as n) {
-                                      <span class="pr-ent-warn" title="Consolidar significa que la mercancía llega al CEDIS y de ahí baja a la sucursal. Al armar la requisición se crean los dos documentos: la compra al CEDIS y el traspaso.">
+                                      <span class="pr-ent-warn" title="Consolidar significa que la mercancía llega al CEDIS elegido y de ahí baja a la sucursal. Al armar la requisición se crean los dos documentos: la compra en ese CEDIS y el traspaso.">
                                         <i class="pi pi-info-circle" aria-hidden="true"></i>
-                                        al armar se {{ n === 1 ? 'genera 1 traspaso' : 'generan ' + n + ' traspasos' }} CEDIS → sucursal
+                                        al armar se {{ n === 1 ? 'genera 1 traspaso a la sucursal' : 'generan ' + n + ' traspasos a las sucursales' }}
                                       </span>
                                     }
                                   </div>
@@ -2510,6 +2513,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const k = this.bkey();
     try { if (k) localStorage.removeItem(k); } catch { /* idem */ }
     this.buyQty.set({}); this.buyUnit.set({}); this.buyDeliver.set({});
+    this.olvidarNorma();
     this.borradorRecuperado.set(null);
     this.dirty.set(false);
     this.tick();
@@ -2540,6 +2544,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     const sel = new Set(this.selected());
     for (const p of pids) sel.delete(p);
     this.selected.set(sel);
+    if (!sel.size) this.olvidarNorma();
     this.queryEligible.set(null);   // «todo marcado» ya no describe esta selección
     this.borradorRecuperado.set(null);
     // Lo que queda escrito sigue protegido; si no queda nada, los dos guards se callan.
@@ -3534,15 +3539,18 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     });
     this.marcarSucio();
   }
-  zoneAllToHub(r: WorkbookRow, z: ZoneGroup): void {
-    if (!z.hubCode) return;
-    this.buyDeliver.update((m) => {
-      const n = { ...m };
-      // La sucursal que ES el CEDIS no se consolida en sí misma: se queda directa.
-      for (const b of z.rows) n[this.bk(r.product_id, b.code)] = b.code === z.hubCode ? null : z.hubCode;
+  private zoneAllToHubCode(r: WorkbookRow, z: ZoneGroup, hubCode: string): void {
+    this.buyDeliver.update((map) => {
+      const n = { ...map };
+      // El almacén destino no se consolida en sí mismo: se queda directo.
+      for (const b of z.rows) n[this.bk(r.product_id, b.code)] = b.code === hubCode ? null : hubCode;
       return n;
     });
     this.marcarSucio();
+  }
+  zoneAllToHub(r: WorkbookRow, z: ZoneGroup): void {
+    if (!z.hubCode) return;
+    this.zoneAllToHubCode(r, z, z.hubCode);
   }
   /**
    * El CEDIS PRINCIPAL de la empresa (hoy `00`, y se llama **«CEDIS»** a secas desde la mig
@@ -3561,18 +3569,6 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   showZoneToMain(z: ZoneGroup): boolean {
     const m = this.mainCedis();
     return !!m && z.hubCode !== m.code;
-  }
-  /** Atajo: toda la zona se consolida en el CEDIS principal (y de ahí baja por traspaso a cada sucursal). */
-  zoneAllToMain(r: WorkbookRow, z: ZoneGroup): void {
-    const m = this.mainCedis();
-    if (!m) return;
-    this.buyDeliver.update((map) => {
-      const n = { ...map };
-      // El CEDIS principal no se consolida en sí mismo: se queda directo.
-      for (const b of z.rows) n[this.bk(r.product_id, b.code)] = b.code === m.code ? null : m.code;
-      return n;
-    });
-    this.marcarSucio();
   }
   /** CEDIS elegibles para este renglón: todos menos él mismo (consolidarse en sí mismo no es nada). */
   cedisFor(b: BranchBuy): { code: string; name: string }[] { return this.cedisList().filter((cd) => cd.code !== b.code); }
@@ -3625,7 +3621,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       // Un mismo CEDIS puede recibir de varias sucursales: si alguna es directa y otra consolidada
       // sobre el mismo código, manda "consolidado" (es el caso del renglón que ES el CEDIS).
       if (to) e.direct = false;
-      e.cajas += q; e.valor += q * b.cc;
+      e.cajas += q; e.valor += this.valorCI(r, b);   // [PQ.194] la misma base que el total del producto
       m.set(code, e);
     }
     return [...m.values()].sort((a, b) => Number(a.direct) - Number(b.direct) || b.valor - a.valor);
@@ -4536,26 +4532,66 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   }
   hayConsolidado(r: WorkbookRow): boolean { return this.branchBuys(r).some((b) => this.qtyOf(r, b) > 0 && this.isConsolidated(r, b)); }
 
-  /** El modo que describe lo que hay hoy: todo directo, cada zona en su CEDIS, todo al principal, o mezclado. */
-  entregaModo(r: WorkbookRow): EntregaModo {
-    const filas = this.branchBuys(r).filter((b) => !b.rung);
-    if (filas.every((b) => !this.isConsolidated(r, b))) return 'directo';
+  /** Un «todo en…» por CEDIS de compra: el principal primero, los regionales en su orden. */
+  private entregaHubOpts(): { label: string; value: EntregaModo }[] {
     const main = this.mainCedis();
-    if (main && filas.every((b) => this.deliverOf(r, b) === (b.code === main.code ? null : main.code))) return 'cedis';
-    const zonaOk = this.branchZones(r).every((z) => z.rows.filter((b) => !b.rung).every((b) =>
-      this.deliverOf(r, b) === (!z.hubCode || b.code === z.hubCode ? null : z.hubCode)));
-    return zonaOk ? 'zona' : 'mixto';
+    const out: { label: string; value: EntregaModo }[] = [];
+    if (main) out.push({ label: 'todo en ' + this.sucNom(main.code), value: 'cedis' });
+    for (const h of this.cedisList()) {
+      if (main && h.code === main.code) continue;
+      out.push({ label: 'todo en ' + this.sucNom(h.code), value: `hub:${h.code}` as EntregaModo });
+    }
+    return out;
   }
+
+  /**
+   * Todo renglón con cantidad cuenta, porque se va a pedir: también el de unidad sin verificar (`rung`) al que
+   * el comprador le escribió. Sin cantidad, ése y el agregado a mano no dicen nada de dónde se entrega.
+   */
+  private cuentaEnEntrega(r: WorkbookRow, b: BranchBuy): boolean { return (!b.rung && !b.added) || this.qtyOf(r, b) > 0; }
+  /** ¿Alguna zona del producto tiene CEDIS? Sin ninguno, «cada zona en su CEDIS» no se ofrece. */
+  private hayZonaConCedis(r: WorkbookRow): boolean { return this.branchZones(r).some((z) => !!z.hubCode); }
+  /**
+   * ¿Lo que hay hoy en el producto cumple ese modo? Un producto puede cumplir VARIOS a la vez (si sólo se
+   * vende en Morelia Abastos, «directo» y «todo en Morelia Abastos» son lo mismo), así que «¿se salió de
+   * la norma?» se pregunta acá y no comparando el nombre que devuelve `entregaModo`.
+   */
+  private coincideConModo(r: WorkbookRow, modo: EntregaModo): boolean {
+    const filas = this.branchBuys(r).filter((b) => this.cuentaEnEntrega(r, b));
+    if (modo === 'directo') return filas.every((b) => !this.isConsolidated(r, b));
+    if (modo === 'zona') {
+      return this.branchZones(r).every((z) => z.rows.filter((b) => this.cuentaEnEntrega(r, b)).every((b) =>
+        this.deliverOf(r, b) === (!z.hubCode || b.code === z.hubCode ? null : z.hubCode)));
+    }
+    const hubCode = modo === 'cedis' ? this.mainCedis()?.code : (modo.startsWith('hub:') ? modo.slice(4) : null);
+    if (!hubCode) return false;
+    return filas.every((b) => this.deliverOf(r, b) === (b.code === hubCode ? null : hubCode));
+  }
+
+  /** El modo que describe lo que hay hoy: todo directo, cada zona en su CEDIS, todo en un CEDIS, o mezclado. */
+  entregaModo(r: WorkbookRow): EntregaModo {
+    // Si cumple varios, se dice el que la persona eligió: escoger «cada zona en su CEDIS» y leer «todo en
+    // Canindo» parece que no hizo caso. Sólo mientras siga siendo cierto.
+    const elegido = this.entregaElegida()[r.product_id];
+    if (elegido && (elegido !== 'zona' || this.hayZonaConCedis(r)) && this.coincideConModo(r, elegido)) return elegido;
+    if (this.coincideConModo(r, 'directo')) return 'directo';
+    if (this.coincideConModo(r, 'cedis')) return 'cedis';
+    if (this.coincideConModo(r, 'zona')) return 'zona';
+    return this.entregaHubOpts().find((o) => this.coincideConModo(r, o.value))?.value ?? 'mixto';
+  }
+  /** Lo último que se eligió en «Entrega» por producto. No decide nada: sólo desempata el nombre. */
+  private readonly entregaElegida = signal<Record<string, EntregaModo>>({});
   private entregaOptsCache = new Map<string, { label: string; value: EntregaModo }[]>();
   entregaOpts(r: WorkbookRow): { label: string; value: EntregaModo }[] {
     const main = this.mainCedis();
-    const conHub = this.branchZones(r).some((z) => !!z.hubCode);
-    const key = r.product_id + '|' + (main?.code ?? '') + '|' + conHub + '|' + (this.entregaModo(r) === 'mixto');
+    const hubs = this.cedisList().map((c) => c.code).join(',');
+    const conHub = this.hayZonaConCedis(r);
+    const key = r.product_id + '|' + (main?.code ?? '') + '|' + hubs + '|' + conHub + '|' + (this.entregaModo(r) === 'mixto');
     let v = this.entregaOptsCache.get(key);
     if (!v) {
       v = [{ label: 'directo a cada sucursal', value: 'directo' }];
       if (conHub) v.push({ label: 'cada zona en su CEDIS', value: 'zona' });
-      if (main) v.push({ label: 'todo en ' + this.sucNom(main.code), value: 'cedis' });
+      v.push(...this.entregaHubOpts());
       v.push({ label: 'por sucursal…', value: 'mixto' });
       this.entregaOptsCache.set(key, v);
     }
@@ -4563,10 +4599,12 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   }
   setEntregaModo(r: WorkbookRow, v: EntregaModo): void {
     if (v === 'mixto') { if (!this.verDetalle(r.product_id)) this.toggleDetalle(r.product_id); return; }
+    const hubCode = v === 'cedis' ? (this.mainCedis()?.code ?? null) : (v.startsWith('hub:') ? v.slice(4) : null);
+    this.entregaElegida.update((m) => ({ ...m, [r.product_id]: v }));
     for (const z of this.branchZones(r)) {
       if (v === 'directo') this.zoneAllDirect(r, z);
       else if (v === 'zona') { if (z.hubCode) this.zoneAllToHub(r, z); else this.zoneAllDirect(r, z); }
-      else this.zoneAllToMain(r, z);
+      else if (hubCode) this.zoneAllToHubCode(r, z, hubCode);
     }
   }
   /** La unidad de captura del producto: la de todas las sucursales, o «por sucursal» si difieren. */
@@ -4622,18 +4660,25 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
 
   /** Las opciones que TODOS los productos del carrito pueden cumplir; si una no aplica, no se ofrece. */
   entregaGlobalOpts(): { label: string; value: EntregaModo }[] {
-    const main = this.mainCedis();
     const filas = this.carritoRows();
-    const conHub = filas.some((r) => this.branchZones(r).some((z) => !!z.hubCode));
+    const conHub = filas.some((r) => this.hayZonaConCedis(r));
     const v: { label: string; value: EntregaModo }[] = [{ label: 'directo a cada sucursal', value: 'directo' }];
     if (conHub) v.push({ label: 'cada zona en su CEDIS', value: 'zona' });
-    if (main) v.push({ label: 'todo en ' + this.sucNom(main.code), value: 'cedis' });
+    v.push(...this.entregaHubOpts());
     return v;
   }
 
   /** Los productos que hoy tienen cantidad en el carrito: el universo sobre el que manda el global. */
   private carritoRows(): WorkbookRow[] {
     return this.selRows().filter((r) => this.branchBuys(r).some((b) => this.qtyOf(r, b) > 0));
+  }
+
+  /**
+   * `[PQ.194]` La entrega y la unidad elegidas son de ESTE pedido. Si se quedan puestas al terminarlo, el
+   * siguiente dice «todo en Morelia Abastos» mientras sus productos salen directo a cada sucursal.
+   */
+  private olvidarNorma(): void {
+    this.entregaGlobal.set(null); this.unidadGlobal.set(null); this.entregaElegida.set({});
   }
 
   aplicarEntregaGlobal(v: EntregaModo): void {
@@ -4658,14 +4703,14 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   difieren(): number {
     const g = this.entregaGlobal();
     if (!g) return 0;
-    return this.carritoRows().filter((r) => this.entregaModo(r) !== g).length;
+    return this.carritoRows().filter((r) => !this.coincideConModo(r, g)).length;
   }
 
   /** Lleva al primero que difiere y lo abre: el número denuncia y además resuelve (DESIGN Q.4). */
   verPrimerDiferente(): void {
     const g = this.entregaGlobal();
     if (!g) return;
-    const r = this.carritoRows().find((x) => this.entregaModo(x) !== g);
+    const r = this.carritoRows().find((x) => !this.coincideConModo(x, g));
     if (!r) return;
     // ⚠️ `isOpen`/`toggleRow` son los nombres reales de esta pantalla. Los que había inventado
     // (`expandido`/`toggleFila`) compilaban en la plantilla y fallaban en runtime.

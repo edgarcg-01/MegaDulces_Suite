@@ -6,10 +6,11 @@ import {
 
 // R2: el fixture trae los campos nuevos del contrato (`primer_pago`, `limite_rep`, `reclamada_el`, `reclamo`,
 // `sin_reclamar`) y el estado `vencida`, que reemplazó a `pagada`. Ninguna expectativa de R1 cambió.
+// R3: trae `pago_fuente` (de dónde sale `primer_pago`); por omisión, Kepler.
 function factura(p: Partial<FiscalFacturaSinRepDto> & { uuid: string }): FiscalFacturaSinRepDto {
   return {
     fecha: '2026-07-12', dias: 155, serie_folio: 'A-101', moneda: 'MXN', total: 1160, iva: 160, ieps: null,
-    estado: 'vencida', documentos: '01-X-A-10-500', primer_pago: '2026-08-01', limite_rep: '2026-09-05', reclamada_el: null, ...p,
+    estado: 'vencida', documentos: '01-X-A-10-500', primer_pago: '2026-08-01', pago_fuente: 'kepler', limite_rep: '2026-09-05', reclamada_el: null, ...p,
   };
 }
 
@@ -120,6 +121,28 @@ describe('[PGP.259] REP por reclamar en pantalla', () => {
       expect(textoCorreo(proveedor({ emisor_rfc: 'SINNOMBRE', emisor_nombre: null })).split('\n')[0])
         .toBe('Buen día, SINNOMBRE (RFC SINNOMBRE):');
     });
+
+    it('R3 · desde las vencidas afirma el pago (es el modo por omisión)', () => {
+      const p = proveedor({ emisor_rfc: 'VEN', facturas: [factura({ uuid: 'U-1' }), factura({ uuid: 'U-2' })] });
+      const t = textoCorreo(p, 'vencidas');
+      expect(t.split('\n')[2]).toBe('Ya pagamos las siguientes 2 facturas y no hemos recibido sus complementos de pago (REP). ¿Nos ayudan a emitirlos y enviarlos?');
+      expect(textoCorreo(p)).toBe(t);
+    });
+
+    it('R3 · desde «Sin ligar» no afirma el pago: lo pide «si ya se pagó», en singular y en plural', () => {
+      const uno = textoCorreo(proveedor({ emisor_rfc: 'SL1', facturas: [factura({ uuid: 'S-1', estado: 'sin_ligar', primer_pago: null, pago_fuente: null, limite_rep: null })] }), 'sin_ligar');
+      expect(uno.split('\n')[2]).toBe('Les pedimos el complemento de pago (REP) de la siguiente factura, si ya se pagó:');
+      expect(uno).not.toContain('Ya pagamos');
+      expect(uno).toContain('- S-1 · ');
+      const varias = textoCorreo(proveedor({
+        emisor_rfc: 'SL3', facturas: [factura({ uuid: 'S-1' }), factura({ uuid: 'S-2' }), factura({ uuid: 'S-3' })].map((f) => ({ ...f, estado: 'sin_ligar' as const, primer_pago: null, pago_fuente: null })),
+      }), 'sin_ligar');
+      const lineas = varias.split('\n');
+      expect(lineas[2]).toBe('Les pedimos los complementos de pago (REP) de las siguientes 3 facturas, si ya se pagaron:');
+      expect(varias).not.toMatch(/ya pagamos/i);
+      expect(lineas.filter((l) => l.startsWith('- '))).toHaveLength(3);
+      expect(lineas[lineas.length - 2]).toBe('Gracias, quedamos atentos.');
+    });
   });
 
   describe('R2 · el reclamo', () => {
@@ -166,8 +189,15 @@ describe('[PGP.259] REP por reclamar en pantalla', () => {
     it('la línea de las facturas sin pago: nada en cero, singular y plural con su unidad', () => {
       expect(lineaSinPago(0)).toBeNull();
       expect(lineaSinPago(null)).toBeNull();
-      expect(lineaSinPago(1)).toBe('1 factura sin pago en Kepler: todavía no debe REP.');
-      expect(lineaSinPago(1250)).toBe('1,250 facturas sin pago en Kepler: todavía no deben REP.');
+      // R3: «sin pago» ahora es sin pago en Kepler NI egreso en ContPAQi; la línea lo dice.
+      expect(lineaSinPago(1)).toBe('1 factura sin pago en Kepler ni en ContPAQi: todavía no debe REP.');
+      expect(lineaSinPago(1250)).toBe('1,250 facturas sin pago en Kepler ni en ContPAQi: todavía no deben REP.');
+    });
+
+    it('R3 · si la base no tiene las pólizas de egreso de ContPAQi, la línea sólo nombra Kepler', () => {
+      expect(lineaSinPago(1, false)).toBe('1 factura sin pago en Kepler: todavía no debe REP.');
+      expect(lineaSinPago(1250, false)).toBe('1,250 facturas sin pago en Kepler: todavía no deben REP.');
+      expect(lineaSinPago(0, false)).toBeNull();
     });
 
     it('el motivo para deshacer pide 4 caracteres o más, sin contar espacios de las orillas', () => {

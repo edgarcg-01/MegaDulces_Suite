@@ -15,6 +15,7 @@ import { AlmacenDexie } from './almacen-dexie';
 import { siguienteNombreDeCaja } from './aviso-libro';
 import { sha256Hex } from './huella';
 import { LibroCaja, type Acto, type DestinoEvento, type IdentidadCaja, type ResultadoSubida } from './libro-caja';
+import type { TurnoDelLibro } from './turno-del-libro';
 
 export interface ResumenLibro {
   identidad: IdentidadCaja | null;
@@ -115,6 +116,11 @@ export class LibroCajaService {
       }
     }
     throw ultimoError;
+  }
+
+  /** `[PDV.AUT]` AUT.2 — El turno abierto de esta caja según su libro; null si no hay. */
+  turnoAbierto(): Promise<TurnoDelLibro | null> {
+    return this.libro.turnoAbierto();
   }
 
   /** Registra esta caja en una sucursal (encargada). Si ya estaba en esa sucursal, no pasa nada. */

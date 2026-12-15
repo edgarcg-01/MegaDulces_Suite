@@ -70,7 +70,7 @@ import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type Re
 import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
-import { cambiarEstado, todayMx, transicionPermitida } from '@megadulces/platform-core';
+import { cambiarEstado, historialDeEstados, todayMx, transicionPermitida } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
 import { PARAMETROS_DIFERENCIAS } from './trece-mas-trece/reglas';
@@ -3914,9 +3914,18 @@ ${cal.nota}` : cal.nota } : {}),
 
       // `[ICR.UI.17]` El detalle es de UN folio: dice de qué sucursal es (tipo `detalle`, regla 17).
       const wh = await trx('commercial.warehouses').where({ id: count.warehouse_id }).first('code', 'name');
+      const historial = await historialDeEstados(trx, { tenantId: count.tenant_id as string, table: 'commercial.inventory_counts', id: countId });
       return {
         folio: count.folio,
         status: count.status,
+        /**
+         * ⭐ `[ICR.R3d]` (ley 3) Lo que le pasó al folio: cada cambio de estado con quién, cuándo y por qué,
+         * del rastro que escribe la base (`analytics.state_transitions`, R3a). Viejo → nuevo.
+         * `historial_completo = false`: el folio nació antes del rastro (11-dic-2026) y lo de antes vive
+         * sólo en `notes` (D28: sin relleno).
+         */
+        historial: historial.cambios,
+        historial_completo: historial.completo,
         warehouse_code: (wh?.code as string | undefined) ?? null,
         warehouse_name: (wh?.name as string | undefined) ?? null,
         /** `[ICR.UI.17]` Cuándo se cerró (reconciliado o cancelado). `null` mientras sigue abierto. */

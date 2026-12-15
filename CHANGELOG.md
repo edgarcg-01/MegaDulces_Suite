@@ -14,6 +14,11 @@
 - En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.
 - Antes de timbrar, dice qué tickets con devolución dejar fuera: hoy la global los vuelve a facturar.
 - Internal: sin migración ni permiso nuevo (usa el de ver Cortes). `GET finance/cortes-sucursales/factura-global` y `/dia`. Control contra prod: `database/scripts/csugl1-factura-global-prod.js`.
+### Added — Compras › Pedido: todo el pedido se puede entregar en cualquier CEDIS (PQ.194 · 2026-12-15 · en código, sin soltar)
+- «Entrega» ofrece «todo en Padre Hidalgo», «todo en Canindo» y «todo en Morelia Abastos», además de CEDIS, para el pedido completo y por producto.
+- «N con entrega propia» ya no cuenta al producto que sólo se vende en el almacén elegido, y sí cuenta lo escrito en una sucursal de unidad sin verificar.
+- Al generar o descartar el pedido, la entrega y la unidad elegidas se borran con él; antes se quedaban puestas para el siguiente, que salía directo.
+- «Se entrega en» muestra su importe con impuestos, igual que el total del producto, y avisa si a una parte le falta la tasa en Kepler. El aviso de traspasos ya no dice que salen del CEDIS cuando salen de otro almacén.
 
 ### Fixed — Clientes: cada clave de Kepler con su nombre, y Cliente 360 ve lo que el cliente compra en Kepler (ALC.10.2b · ALC.10.2f · ALC.10.2g · D-f · 2026-12-14 · en código, sin soltar)
 - El nombre de un cliente por su clave (estado de cuenta, cartera, depósitos, promociones de ruta) salía de una lista que rellenaba la clave a 5 dígitos y juntaba clientes distintos: **351 claves no encontraban su nombre y 59 mostraban el de otra clave**. Ahora cada clave tiene su renglón. De paso, 49 claves que se veían sin RFC ahora lo muestran. Falta: una clave que es dos personas según la sucursal sigue mostrando un solo nombre (ALC.10.4).

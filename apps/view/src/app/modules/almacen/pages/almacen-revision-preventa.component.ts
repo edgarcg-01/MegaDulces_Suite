@@ -588,6 +588,12 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                       <i class="pi pi-print" aria-hidden="true"></i> Imprimir la etiqueta del pedido
                     </button>
                   }
+                  <!-- [MCP.40.2.2] Lo que no tiene clave de Kepler no se puede cobrar: se dice ANTES de terminar, cuando aún se puede quitar. -->
+                  @if (puedeCobrarEnKepler && sinClaveKepler().length) {
+                    <p class="rv-aviso-clave" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                      {{ sinClaveKepler().length === 1 ? 'Un producto no tiene' : sinClaveKepler().length + ' productos no tienen' }} clave de Kepler: {{ nombresSinClave() }}.
+                      Con {{ sinClaveKepler().length === 1 ? 'él' : 'ellos' }} no se puede cobrar en Kepler: quítalo del pedido o cobra este pedido a mano en Kepler.</p>
+                  }
                   <button type="button" class="rv-btn rv-btn-ok" [disabled]="trabajando() || motivosSinCompletar().length > 0" (click)="terminar(d)">
                     @if (trabajando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
                     {{ puedeCobrarEnKepler ? 'Terminar la revisión y cobrar' : 'Terminar y seguir con el siguiente' }}
@@ -640,6 +646,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                   @else if (resuelto(marca(x))) { <i class="pi pi-check" aria-hidden="true"></i> }
                   {{ x.product_name }}{{ marca(x)?.despues && !resuelto(marca(x)) ? ' · esperando al surtidor' : '' }}
                   @if (x.sku) { <span class="rv-sku">SKU {{ x.sku }}</span> }
+                  @else if (puedeCobrarEnKepler && estadoDe(x) !== 'quitado' && estadoDe(x) !== 'nohay') { <span class="rv-sin-clave"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Sin clave de Kepler</span> }
                   @if (x.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ x.substitutes_for }}</span> }
                   @if (x.removal_request && estadoDe(x) !== 'quitado') { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(x.removal_request) }}</span> }
                 </span>
@@ -755,6 +762,8 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     .rv-item .rv-sku { font-size: var(--fs-body); font-weight: 500; }
     /* [MCP.13] El surtidor puso este producto en lugar de otro que no hubo. */
     .rv-pide-quitar { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--warn-soft-fg); }
+    .rv-sin-clave { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--warn-soft-fg); }
+    .rv-aviso-clave { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-weight: 600; }
     .rv-en-lugar { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--info-fg); }
     .rv-cant, .rv-pregunta { font-size: var(--fs-lg); font-weight: 700; }
     .rv-falta { font-size: var(--fs-lg); font-weight: 800; color: var(--warn-soft-fg); }
@@ -1132,6 +1141,13 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     const p = this.progreso();
     return d ? pidenMotivoEnCaja(d.lines, p) : [];
   });
+  /** [MCP.40.2.2] Renglones que quedan en el pedido y no tienen clave de Kepler: el ticket no se puede escribir con ellos. */
+  readonly sinClaveKepler = computed<PresaleReviewLine[]>(() => {
+    const d = this.detalle();
+    const p = this.progreso();
+    return d ? d.lines.filter((l) => !l.sku?.trim() && !['nohay', 'quitado'].includes(p.marcas[l.key]?.estado ?? '')) : [];
+  });
+  readonly nombresSinClave = computed(() => this.sinClaveKepler().map((l) => l.product_name).join(', '));
   readonly motivosSinCompletar = computed(() => {
     const m = this.motivosLinea();
     return motivosIncompletos(m, this.pidenMotivo().map((l) => l.key), MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION);

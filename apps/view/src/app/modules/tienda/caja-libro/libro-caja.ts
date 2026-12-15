@@ -12,6 +12,7 @@
  *  · **Nada se tira.** Un rechazo de la central se conserva con su motivo y se muestra (regla 6); lo único que se borra
  *    es lo confirmado bajo la marca de agua, y aun eso se guarda unos días.
  */
+import { BORDES_DE_TURNO, marcaDePoda, turnoDelLibro, type TurnoDelLibro } from './turno-del-libro';
 import {
   partirEnLotes, sellarEvento, siguienteEvento, destinoDelResultado, fechaHoraConZona, LOTE_CAJA_MAX,
   type DatosDeEvento, type DestinoLocal, type EventoCaja, type RespuestaLoteCaja, type Sha256Hex, type TipoEventoCaja,
@@ -54,6 +55,11 @@ export interface AlmacenLibro {
   /** Borra los confirmados con seq ≤ marca que ya se contestaron antes de `antesDe`. Devuelve cuántos. */
   borrarConfirmados(marca: number, antesDe: string): Promise<number>;
   conteo(): Promise<Partial<Record<DestinoEvento, number>>>;
+  /**
+   * `[PDV.AUT]` Los eventos desde el último cuyo tipo está en `tipos` (inclusive) hasta el final, en orden de consecutivo.
+   * Si ninguno es de esos tipos, todos.
+   */
+  desdeElUltimo(tipos: readonly TipoEventoCaja[]): Promise<EventoCaja[]>;
 }
 
 export interface DependenciasLibro {
@@ -172,7 +178,8 @@ export class LibroCaja {
       }
       if (ultima) {
         const corte = new Date(this.dep.ahora().getTime() - DIAS_DE_COPIA * 86_400_000);
-        await this.almacen.borrarConfirmados(ultima.marca, fechaHoraConZona(corte));
+        // [PDV.AUT] El turno abierto no se poda aunque pase de los días de copia: de sus actos sale lo esperado del corte.
+        await this.almacen.borrarConfirmados(marcaDePoda(ultima.marca, await this.turnoAbierto()), fechaHoraConZona(corte));
       }
       return { estado: 'subido', nuevos, alarmas, marca: ultima?.marca ?? 0, huecos: ultima?.huecos ?? [] };
     });
@@ -180,6 +187,11 @@ export class LibroCaja {
 
   conteo(): Promise<Partial<Record<DestinoEvento, number>>> {
     return this.almacen.conteo();
+  }
+
+  /** `[PDV.AUT]` AUT.2 — El turno abierto de esta caja, armado con su libro; null si no hay. */
+  async turnoAbierto(): Promise<TurnoDelLibro | null> {
+    return turnoDelLibro(await this.almacen.desdeElUltimo(BORDES_DE_TURNO));
   }
 }
 
@@ -224,5 +236,11 @@ export class AlmacenEnMemoria implements AlmacenLibro {
     const c: Partial<Record<DestinoEvento, number>> = {};
     for (const e of this.eventos.values()) c[e.destino] = (c[e.destino] ?? 0) + 1;
     return c;
+  }
+  async desdeElUltimo(tipos: readonly TipoEventoCaja[]) {
+    const orden = [...this.eventos.values()].sort((a, b) => a.ev.seq - b.ev.seq).map((e) => structuredClone(e.ev));
+    let i = 0;
+    for (let k = orden.length - 1; k >= 0; k--) if (tipos.includes(orden[k].kind)) { i = k; break; }
+    return orden.slice(i);
   }
 }

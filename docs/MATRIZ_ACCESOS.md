@@ -2,7 +2,7 @@
 
 > ⚙️ **Generado — no editar a mano.** Regenerar con `npm run docs:matriz-accesos` (lee prod en
 > sesión de sólo lectura + el árbol `libs/contracts/src/authz/authz-tree.ts`).
-> Generado el **2026-12-12** · última migración aplicada en prod: `20261212111808_pdv_r0b_el_libro_de_la_caja_no_se_edita_desde_la_app.js`.
+> Generado el **2026-12-15** · última migración aplicada en prod: `20261215000107_gp12_1_surtido_a_kepler.js`.
 > El repo es público: aquí sólo hay **conteos** de personas, nunca nombres.
 
 **Para qué sirve:** antes de construir un módulo nuevo, ver qué puesto/rol debe verlo y quién debe
@@ -111,8 +111,9 @@ personas activas en ese puesto (principal + complementos). Cuando no coinciden, 
 | Almacenista de Sucursal | operativo | almacenista | — | 7 | almacenista (7), surtidor (1) |
 | Bodeguero de Sucursal | operativo | almacenista | — | — | — |
 | Recepción de Mercancía de Sucursal | operativo | ⚠️ sin definir | — | 1 | administrativo (1) |
-| Surtidor de Sucursal | operativo | surtidor | — | 8 | surtidor (7), piso_tienda (1), almacenista (1), sin_acceso (1) |
+| Surtidor de Sucursal | operativo | surtidor | — | 8 | surtidor (7), sin_acceso (1), piso_tienda (1), almacenista (1) |
 | Checador de Pedidos | operativo | checador | — | — | — |
+| Cargador de Unidades | operativo | cargador | — | — | — |
 
 ### Logística · alcance natural: `red`
 
@@ -124,7 +125,7 @@ personas activas en ese puesto (principal + complementos). Cuando no coinciden, 
 | Auxiliar Administrativo de Logística | operativo | almacenista | — | 2 | encargado_bodega (1), administrativo (1), almacenista (1), auxiliar_tienda (1) |
 | Auxiliar de Chofer | operativo | ⚠️ sin definir | — | — | — |
 | Auxiliar de Logística – Flotilla | operativo | ⚠️ sin definir | — | — | — |
-| Chofer | operativo | ⚠️ sin definir | — | — | — |
+| Chofer | operativo | ⚠️ sin definir | — | 1 | chofer (1), sin_acceso (1) |
 | Repartidor | operativo | repartidor | — | — | — |
 | Auxiliar de Reparto | operativo | ⚠️ sin definir | — | — | — |
 | Chofer de Zona | operativo | ⚠️ sin definir | — | — | — |
@@ -242,23 +243,24 @@ personas activas en ese puesto (principal + complementos). Cuando no coinciden, 
 | Rol | Permisos | Personas (principal) | Personas (complemento) | Alcance (`role_scopes`) | Puestos que lo proponen |
 |---|---|---|---|---|---|
 | `administrativo` | 6 | 9 | 2 | brand:none/esc:none, customer:none/esc:none, expense_area:none/esc:none, route:none/esc:none, warehouse:all/esc:none, zone:all/esc:none | Auxiliar Administrativo de Zona |
-| `almacenista` | 22 | 10 | 3 | brand:all, customer:all, expense_area:none, route:all, warehouse:own/esc:own, warehouse:own, warehouse:all, zone:own | Surtidor de Zona, Almacenista de Sucursal, Bodeguero de Sucursal, Auxiliar Administrativo de Logística |
+| `almacenista` | 23 | 10 | 3 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, warehouse:all, warehouse:own/esc:own, zone:own | Surtidor de Zona, Almacenista de Sucursal, Bodeguero de Sucursal, Auxiliar Administrativo de Logística |
 | `analisis_ventas` | 8 | 0 | 5 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:own | Auxiliar Administrativo de Zona |
 | `auditor_externo` | 24 | 0 | 1 | brand:all/esc:none, customer:all/esc:none, expense_area:all/esc:none, route:all/esc:none, warehouse:all/esc:none, zone:all/esc:none | — |
 | `auxiliar_compras` | 52 | 5 | 3 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Analista de Órdenes de Entrada |
 | `auxiliar_tienda` | 30 | 7 | 4 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Auxiliar de Encargado |
 | `cajero` | 15 | 28 | 9 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Caja General, Cajero(a) de Sucursal, Coordinador de Cajas, Cajero Vecinal |
+| `cargador` | 2 | 0 | 0 | brand:none, customer:none, expense_area:none, route:none, warehouse:own, zone:own | Cargador de Unidades |
 | `checador` | 6 | 0 | 0 | brand:none, customer:none, expense_area:none, route:none, warehouse:own, zone:own | Checador CEDIS, Checador de Pedidos |
 | `checador_kiosco` | 1 | 2 | 3 | brand:none, customer:none, expense_area:none, route:none, warehouse:own, zone:own | — |
-| `chofer` | 1 | 0 | 0 | brand:none, customer:none, expense_area:none, route:none, warehouse:own, zone:own | — |
+| `chofer` | 1 | 1 | 0 | brand:none, customer:none, expense_area:none, route:none, warehouse:own, zone:own | — |
 | `compras` | 79 | 2 | 3 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Comprador |
 | `compras_operaciones` | 48 | 1 | 2 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Coordinador de Operaciones de Zona |
-| `contabilidad` | 44 | 4 | 2 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Analista Contable |
-| `coordinador_embarques` | 14 | 1 | 0 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Embarques |
-| `credito_cobranza` | 82 | 2 | 1 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Crédito y Cobranza |
+| `contabilidad` | 45 | 4 | 2 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Analista Contable |
+| `coordinador_embarques` | 15 | 1 | 0 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Embarques |
+| `credito_cobranza` | 83 | 2 | 1 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:all | Crédito y Cobranza |
 | `customer_b2b` | 9 | 3 | 1 | brand:all, customer:own, expense_area:none, route:all, warehouse:none, zone:none | — |
 | `direccion` | 156 | 3 | 1 | brand:all/esc:none, customer:all/esc:none, expense_area:all/esc:none, route:all/esc:none, warehouse:all/esc:all, warehouse:all/esc:none, zone:all/esc:none | Dirección General |
-| `encargado_bodega` | 14 | 2 | 1 | warehouse:listed | — |
+| `encargado_bodega` | 15 | 2 | 1 | warehouse:listed | — |
 | `encargado_tienda` | 110 | 10 | 9 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Encargado(a) de Sucursal |
 | `etiquetas_anaquel` | 5 | 8 | 5 | brand:none, customer:none, expense_area:none, route:none, warehouse:own, zone:own | — |
 | `facturacion` | 13 | 1 | 0 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Facturación, Facturación CEDIS |
@@ -273,10 +275,10 @@ personas activas en ese puesto (principal + complementos). Cuando no coinciden, 
 | `promotor` | 4 | 78 | 1 | brand:none, customer:none, expense_area:none, route:none, warehouse:all, zone:own | — |
 | `promotor_ruta` | 26 | 17 | 3 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | — |
 | `reclutamiento_asistencia` | 8 | 0 | 2 | brand:none, customer:none, expense_area:none, route:none, warehouse:all, zone:all | — |
-| `recursos_humanos` | 27 | 2 | 1 | brand:none, customer:none, expense_area:none, route:all, warehouse:all, zone:all | — |
+| `recursos_humanos` | 29 | 2 | 1 | brand:none, customer:none, expense_area:none, route:all, warehouse:all, zone:all | — |
 | `repartidor` | 35 | 2 | 1 | brand:all, customer:all, expense_area:none, route:all, warehouse:all, zone:own | Repartidor |
 | `servicio` | 0 | 2 | 1 | brand:none/esc:none, customer:none/esc:none, expense_area:none/esc:none, route:none/esc:none, warehouse:none/esc:none, zone:none/esc:none | — |
-| `sin_acceso` | 1 | 18 | 2 | brand:none, customer:none, expense_area:none, route:none, warehouse:none, zone:none | — |
+| `sin_acceso` | 1 | 18 | 3 | brand:none, customer:none, expense_area:none, route:none, warehouse:none, zone:none | — |
 | `superadmin` | TODOS (god-mode) | 7 | 3 | — (default) | Jefatura de Sistemas y Transformación Digital |
 | `supervisor` | 44 | 1 | 2 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Supervisor de inventarios |
 | `supervisor_ventas` | 43 | 5 | 2 | brand:all, customer:all, expense_area:none, route:all, warehouse:own, zone:own | Gerencia de Zona, Supervisor de Ventas Ruta Directa, Supervisor de Ventas Vecinal |
@@ -366,38 +368,39 @@ personas activas en ese puesto (principal + complementos). Cuando no coinciden, 
 
 #### Almacén · `/almacen`
 
-| Rol | Existencia | Existencia y apartados | Almacenes | Inventario físico | Recepción (caducidad) | Prevención de inventarios | Control de Caducidades | Stock muerto | Salud de inventario | Diario de movimientos | Pedidos | Guías de carga (preventa) | Revisión de pedidos (caja) | Llegadas al andén | Ubicaciones | Checar pedidos | Etiquetas de caja | Consola de surtido | Análisis BI | Autoabasto | Nivelación de inventarios | Catálogo interno (mostrador) |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `administrativo` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |
-| `almacenista` |  | V |  | G | G |  |  |  |  |  | V |  |  | V | G | G | G |  | V | G |  |  |
-| `auxiliar_compras` | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
-| `auxiliar_tienda` |  |  |  |  |  |  |  |  |  |  | V | G | G |  | G |  |  |  |  |  |  |  |
-| `cajero` |  |  |  |  |  |  |  |  |  |  |  | G | G |  |  |  |  |  |  |  |  |  |
-| `checador` |  |  |  |  |  |  |  |  |  |  |  |  |  |  | V | G |  |  |  |  |  |  |
-| `compras` | G | G | G | G | G |  |  | V | V | G | V |  |  |  | V |  |  |  | V | G |  |  |
-| `compras_operaciones` | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
-| `coordinador_embarques` |  |  |  |  |  |  |  |  |  |  | V |  |  |  | V |  |  | G |  |  |  |  |
-| `credito_cobranza` |  |  |  |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `customer_b2b` |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `direccion` | V | V | V | G |  | V | V | V | V | V | V |  |  |  | V |  |  |  | V | G |  |  |
-| `encargado_bodega` |  |  |  |  |  |  |  |  |  |  | V |  |  |  | G |  | G |  |  |  |  |  |
-| `encargado_tienda` | G | G | G | G |  |  | G |  |  | V | V | G | G |  | G |  | G | G | V | G |  |  |
-| `facturacion` |  |  |  |  |  |  |  |  |  |  | V |  |  |  | V |  |  |  |  |  |  |  |
-| `finanzas` | G |  |  |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  | G |  |  |
-| `gerente_compras` | G | G | G | G | G |  |  |  |  | G | V |  |  |  | V |  |  |  | V | G |  |  |
-| `jefe_marketing` |  |  | G |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `marketing` | G | G | G | G | G |  |  |  |  | G | V |  |  |  |  |  |  |  | V | G |  |  |
-| `piso_tienda` |  |  |  |  |  |  | G |  |  |  |  | G | G |  | G |  |  |  |  |  |  | G |
-| `prevencion` | V | V | V |  |  | G |  |  |  | G | V |  |  |  | V |  |  |  | V | V |  |  |
-| `prevencion_auxiliar` | V | V | G |  |  | G |  |  |  | G | V |  |  |  | V |  |  |  | V | V |  |  |
-| `promotor` |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `promotor_ruta` |  |  | V |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `repartidor` |  |  |  |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| `supervisor` | G | G | G | G | G |  |  | V | V | G | V |  |  | V | G |  | G | G | V | G |  |  |
-| `surtidor` |  |  |  |  |  |  |  |  |  |  |  |  |  |  | V |  |  |  |  |  |  |  |
-| `telemarketing` |  |  |  |  |  |  |  | V | V |  | V |  |  |  | V |  |  |  |  |  |  |  |
-| `tesoreria` | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
-| `vendedor_ruta` |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Rol | Existencia | Existencia y apartados | Almacenes | Inventario físico | Recepción (caducidad) | Prevención de inventarios | Control de Caducidades | Stock muerto | Salud de inventario | Diario de movimientos | Pedidos | Guías de carga (preventa) | Revisión de pedidos (caja) | Llegadas al andén | Ubicaciones | Checar pedidos | Cargar unidades | Etiquetas de caja | Consola de surtido | Análisis BI | Autoabasto | Nivelación de inventarios | Catálogo interno (mostrador) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `administrativo` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |
+| `almacenista` |  | V |  | G | G |  |  |  |  |  | V |  |  | V | G | G | G | G |  | V | G |  |  |
+| `auxiliar_compras` | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
+| `auxiliar_tienda` |  |  |  |  |  |  |  |  |  |  | V | G | G |  | G |  |  |  |  |  |  |  |  |
+| `cajero` |  |  |  |  |  |  |  |  |  |  |  | G | G |  |  |  |  |  |  |  |  |  |  |
+| `cargador` |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |  |  |  |  |
+| `checador` |  |  |  |  |  |  |  |  |  |  |  |  |  |  | V | G |  |  |  |  |  |  |  |
+| `compras` | G | G | G | G | G |  |  | V | V | G | V |  |  |  | V |  |  |  |  | V | G |  |  |
+| `compras_operaciones` | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
+| `coordinador_embarques` |  |  |  |  |  |  |  |  |  |  | V |  |  |  | V |  | G |  | G |  |  |  |  |
+| `credito_cobranza` |  |  |  |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `customer_b2b` |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `direccion` | V | V | V | G |  | V | V | V | V | V | V |  |  |  | V |  |  |  |  | V | G |  |  |
+| `encargado_bodega` |  |  |  |  |  |  |  |  |  |  | V |  |  |  | G |  | G | G |  |  |  |  |  |
+| `encargado_tienda` | G | G | G | G |  |  | G |  |  | V | V | G | G |  | G |  |  | G | G | V | G |  |  |
+| `facturacion` |  |  |  |  |  |  |  |  |  |  | V |  |  |  | V |  |  |  |  |  |  |  |  |
+| `finanzas` | G |  |  |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
+| `gerente_compras` | G | G | G | G | G |  |  |  |  | G | V |  |  |  | V |  |  |  |  | V | G |  |  |
+| `jefe_marketing` |  |  | G |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `marketing` | G | G | G | G | G |  |  |  |  | G | V |  |  |  |  |  |  |  |  | V | G |  |  |
+| `piso_tienda` |  |  |  |  |  |  | G |  |  |  |  | G | G |  | G |  |  |  |  |  |  |  | G |
+| `prevencion` | V | V | V |  |  | G |  |  |  | G | V |  |  |  | V |  |  |  |  | V | V |  |  |
+| `prevencion_auxiliar` | V | V | G |  |  | G |  |  |  | G | V |  |  |  | V |  |  |  |  | V | V |  |  |
+| `promotor` |  |  |  |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `promotor_ruta` |  |  | V |  |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `repartidor` |  |  |  |  |  |  |  | V | V |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `supervisor` | G | G | G | G | G |  |  | V | V | G | V |  |  | V | G |  |  | G | G | V | G |  |  |
+| `surtidor` |  |  |  |  |  |  |  |  |  |  |  |  |  |  | V |  |  |  |  |  |  |  |  |
+| `telemarketing` |  |  |  |  |  |  |  | V | V |  | V |  |  |  | V |  |  |  |  |  |  |  |  |
+| `tesoreria` | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | G |  |  |
+| `vendedor_ruta` |  |  | G |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
 #### Logística · `/logistica`
 
@@ -540,7 +543,7 @@ personas activas en ese puesto (principal + complementos). Cuando no coinciden, 
 | Rol | Listas SAT (EFOS 69-B / Art. 69) | CFDI | Libro de Compras (no asociados → TXT a ContPAQi) | Puente ContPAQi (egresos → póliza) | Facturación (emisión CFDI) | Conciliación fiscal | DIOT / IVA | Descarga masiva CFDI | Expediente de materialidad | Contabilidad electrónica | Cierre contable (qué mes falta) | Mi cierre (qué le toca a contabilidad) | Impuestos provisionales | Credenciales SAT (e.firma) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | `auditor_externo` | V | V | V | V | V | V | V | V | V | V | V | V | V |  |
-| `contabilidad` | G | V | G | G | G | V | V | G | G | G | V | G | V | G |
+| `contabilidad` | G | V | G | G | G | G | V | G | G | G | V | G | V | G |
 | `credito_cobranza` | G | V | G |  | G | V | V | G | G | G | V | G | V | G |
 | `direccion` | V | V | V | V | V | V | V | V | V | V | V | V | V |  |
 | `finanzas` | G | V | G | G | G | V | V | G | G | G | V | G | V | G |
@@ -612,6 +615,7 @@ _Ningún rol (salvo superadmin) tiene acceso._
 | `auxiliar_compras` | V |  |  |  |
 | `auxiliar_tienda` | V |  |  |  |
 | `cajero` | V |  |  |  |
+| `cargador` | V |  |  |  |
 | `checador` | V |  |  |  |
 | `compras` | V |  |  |  |
 | `compras_operaciones` | V |  |  |  |
@@ -738,12 +742,12 @@ Acceso único `PORTAL_B2B_ACCESS` → `customer_b2b`
 
 ### 5.3 Huecos medidos
 
-- **Puestos sin rol propuesto:** 50 de 96 (52 puestos tienen gente).
+- **Puestos sin rol propuesto:** 50 de 97 (53 puestos tienen gente).
   Mientras `default_role` esté vacío, dar de alta a alguien en ese puesto **no le propone nada**.
 - **Personas cuyo rol no es el que propone su puesto:** 38.
 - **Personas activas sin puesto:** 114.
-- **Roles sin ninguna persona (ni principal ni complemento):** `checador`, `chofer`.
-- **Ajustes por persona (`user_permissions`):** 1227 que agregan, 202 que quitan.
+- **Roles sin ninguna persona (ni principal ni complemento):** `cargador`, `checador`.
+- **Ajustes por persona (`user_permissions`):** 1241 que agregan, 202 que quitan.
   Cada uno es una excepción que no se ve en la matriz de roles.
 
 - **Permisos que ningún rol tiene (sólo superadmin):** 19. Si el módulo ya está en prod, nadie más lo puede abrir:

@@ -141,6 +141,24 @@ export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta): Acto {
   return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo } };
 }
 
+/**
+ * `[PDV.AUT]` AUT.2 — El corte del turno: conteo ciego de la gaveta, pieza por pieza (DT2). Cierra el turno por sí solo.
+ *
+ * `esperado` = fondo + efectivo cobrado − retiros, calculado con el libro (`esperadoEnGaveta`). `diferencia` =
+ * contado − esperado: **negativa, faltó dinero**; positiva, sobró. La cajera no la ve: la ve su encargada.
+ * `cajera` es quien abrió el turno (DT3: un turno, una cajera); `actor`, quien contó.
+ */
+export function actoCorte(actor: string, piezas: Piezas, turno: { seq: number; cajera: string; esperado: number }): Acto {
+  const d = desglose(piezas);
+  return {
+    kind: 'corte', actor,
+    payload: {
+      practica: true, moneda: MONEDA, turno_seq: turno.seq, cajera: turno.cajera,
+      contado: d.importe, esperado: r2(turno.esperado), diferencia: r2(d.importe - turno.esperado), denominations: d.denominations,
+    },
+  };
+}
+
 export function actoRetiro(actor: string, folio: string, piezas: Piezas): Acto {
   const d = desglose(piezas);
   return {

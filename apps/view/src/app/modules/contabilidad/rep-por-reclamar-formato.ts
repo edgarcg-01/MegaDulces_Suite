@@ -81,19 +81,31 @@ export function lineaDeFactura(f: Pick<FiscalFacturaSinRepDto, 'uuid' | 'serie_f
   return `- ${f.uuid} · ${folio} · ${fechaCorta(f.fecha)} · ${dineroExacto(f.total, f.moneda)} con impuestos`;
 }
 
+/** De qué sección se copia el correo: con pago visto (vencidas, por vencer) o sin ligar (no se sabe si se pagó). */
+export type ModoCorreoRep = 'vencidas' | 'por_vencer' | 'sin_ligar';
+
 /**
  * El texto que Contabilidad pega en el correo al proveedor: saludo corto, una línea por factura y el
  * cierre. Van TODAS las facturas del proveedor, en el orden en que llegan (la más vieja primero).
+ * Desde «Sin ligar» no se afirma el pago (ley 12): no lo ve Kepler ni ContPAQi, así que se pide «si ya se pagó».
  */
-export function textoCorreo(p: Pick<FiscalProveedorRepDto, 'emisor_nombre' | 'emisor_rfc' | 'facturas'>): string {
+export function textoCorreo(
+  p: Pick<FiscalProveedorRepDto, 'emisor_nombre' | 'emisor_rfc' | 'facturas'>,
+  modo: ModoCorreoRep = 'vencidas',
+): string {
   const quien = p.emisor_nombre?.trim() || p.emisor_rfc;
   const n = p.facturas.length;
   const cuales = n === 1 ? 'la siguiente factura' : `las siguientes ${n} facturas`;
   const pide = n === 1 ? 'su complemento de pago (REP)' : 'sus complementos de pago (REP)';
+  const cuerpo = modo === 'sin_ligar'
+    ? (n === 1
+      ? 'Les pedimos el complemento de pago (REP) de la siguiente factura, si ya se pagó:'
+      : `Les pedimos los complementos de pago (REP) de las siguientes ${n} facturas, si ya se pagaron:`)
+    : `Ya pagamos ${cuales} y no hemos recibido ${pide}. ¿Nos ayudan a emitirlo${n === 1 ? '' : 's'} y enviarlo${n === 1 ? '' : 's'}?`;
   return [
     `Buen día, ${quien} (RFC ${p.emisor_rfc}):`,
     '',
-    `Ya pagamos ${cuales} y no hemos recibido ${pide}. ¿Nos ayudan a emitirlo${n === 1 ? '' : 's'} y enviarlo${n === 1 ? '' : 's'}?`,
+    cuerpo,
     '',
     ...p.facturas.map(lineaDeFactura),
     '',
@@ -141,13 +153,18 @@ export function proveedoresSinReclamar(lista: readonly Pick<FiscalProveedorRepDt
   return lista.reduce((n, p) => n + (num(p.sin_reclamar) > 0 ? 1 : 0), 0);
 }
 
-/** La línea de las facturas sin pago en Kepler, que aún no deben REP; `null` si no hay. */
-export function lineaSinPago(n: number | null | undefined): string | null {
+/**
+ * La línea de las facturas sin pago en Kepler ni egreso en ContPAQi, que aún no deben REP; `null` si no hay.
+ * Si la base no tiene las pólizas de egreso (`egresosContpaqi` falso), sólo se nombra Kepler: no se afirma lo
+ * que no se consultó.
+ */
+export function lineaSinPago(n: number | null | undefined, egresosContpaqi = true): string | null {
   const k = num(n);
   if (k <= 0) return null;
+  const donde = egresosContpaqi ? 'en Kepler ni en ContPAQi' : 'en Kepler';
   return k === 1
-    ? '1 factura sin pago en Kepler: todavía no debe REP.'
-    : `${k.toLocaleString('es-MX')} facturas sin pago en Kepler: todavía no deben REP.`;
+    ? `1 factura sin pago ${donde}: todavía no debe REP.`
+    : `${k.toLocaleString('es-MX')} facturas sin pago ${donde}: todavía no deben REP.`;
 }
 
 /** El motivo para deshacer un reclamo: obligatorio, de 4 caracteres o más (lo mismo que exige el servidor). */

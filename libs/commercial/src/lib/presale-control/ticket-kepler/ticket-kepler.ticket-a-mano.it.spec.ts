@@ -152,6 +152,20 @@ suite('[TK.UI.1] el ticket tecleado a mano frena «Cobrar en Kepler» (Postgres 
     }
   });
 
+  it('[MCP.40.2.2] un renglón sin clave de Kepler: el motivo NOMBRA el producto y dice qué hacer', async () => {
+    aMano = [];
+    await trx('catalog.products').where({ tenant_id: M, sku: 'TKUI1IT1' }).update({ sku: null });
+    try {
+      const v = await svc.vistaPrevia(pedido, {});
+      expect(v.can_write).toBe(false);
+      const m = v.reasons.find((x) => x.includes('sin clave de producto')) ?? '';
+      expect(m).toContain('«TKUI1IT PAPA»');
+      expect(m).toContain('Cobra este pedido a mano en Kepler');
+    } finally {
+      await trx('catalog.products').where({ tenant_id: M, nombre: 'TKUI1IT PAPA' }).update({ sku: 'TKUI1IT1' });
+    }
+  });
+
   it('⭐ con un ticket a mano del cliente: la vista previa no deja cobrar y cobrar NO llama al escritor', async () => {
     aMano = [{ ...T1, fecha: hoy }];
     const v = await svc.vistaPrevia(pedido, {});

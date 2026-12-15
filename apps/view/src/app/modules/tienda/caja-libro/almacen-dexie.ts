@@ -7,6 +7,7 @@
  * segunda capa contra un doble cuando dos pestañas anotan a la vez sin Web Locks (http en la LAN).
  */
 import Dexie, { type EntityTable } from 'dexie';
+import type { EventoCaja, TipoEventoCaja } from '@megadulces/contracts/pos/protocolo-caja';
 import type { AlmacenLibro, DestinoEvento, EventoLocal, IdentidadCaja } from './libro-caja';
 
 interface FilaEvento extends EventoLocal {
@@ -72,6 +73,12 @@ export class AlmacenDexie implements AlmacenLibro {
     const c: Partial<Record<DestinoEvento, number>> = {};
     await this.db.eventos.each((f) => { c[f.destino] = (c[f.destino] ?? 0) + 1; });
     return c;
+  }
+
+  /** De atrás hacia adelante hasta el primer evento de esos tipos (incluido): sólo lee el turno, no todo el libro. */
+  async desdeElUltimo(tipos: readonly TipoEventoCaja[]): Promise<EventoCaja[]> {
+    const filas = await this.db.eventos.orderBy('seq').reverse().until((f) => tipos.includes(f.ev.kind), true).toArray();
+    return filas.reverse().map((f) => f.ev);
   }
 }
 

@@ -28,7 +28,17 @@ const SERVICIO = readFileSync(
   join(__dirname, '../../../../../../../libs/commercial/src/lib/commercial-receiving/receiving-session.service.ts'),
   'utf8',
 );
-const ORQUESTADOR = readFileSync(join(__dirname, 'anden.component.ts'), 'utf8');
+/**
+ * ⛔ Se le quita el retorno de carro ANTES de recortar nada. En Windows el archivo está en CRLF
+ * (`core.autocrlf`), y entonces un `indexOf('\n  }\n')` da −1 y el `slice` que lo usa devuelve de
+ * MÁS. Medido el 2026-12-15 acá mismo: el recorte del cuerpo de `cambiarDeCamion` devolvía 4,817
+ * caracteres donde el método tiene 368 — 13 veces de más, el resto del archivo. Pasaba en verde
+ * sólo porque en esos 4,449 caracteres de sobra no había un `.cancel(`: el día que alguien
+ * agregue uno en cualquier otro método, esta prueba acusa a `cambiarDeCamion`.
+ */
+const ORQUESTADOR = readFileSync(join(__dirname, 'anden.component.ts'), 'utf8')
+  .split(String.fromCharCode(13))
+  .join('');
 
 /** El acento grave, escrito así para no meterlo literal en este archivo. */
 const BT = String.fromCharCode(96);
@@ -146,7 +156,12 @@ describe('Andén · el menú de sucursales', () => {
     // Cambiar de camión NO cancela el vale: sale al menú y lo deja en curso.
     const i = ORQUESTADOR.indexOf('cambiarDeCamion(): void');
     expect(i).toBeGreaterThan(-1);
-    const cuerpo = ORQUESTADOR.slice(i, ORQUESTADOR.indexOf('\n  }\n', i));
+    const fin = ORQUESTADOR.indexOf('\n  }\n', i);
+    // ⭐ CONTROL DEL PROPIO RECORTE: con un −1 acá, el slice devuelve el resto del archivo y esta
+    // prueba pasa a acusar a `cambiarDeCamion` por lo que haga cualquier otro método.
+    expect(fin, 'el recorte no halló el cierre del método: mediría el resto del archivo').toBeGreaterThan(i);
+    const cuerpo = ORQUESTADOR.slice(i, fin);
+    expect(cuerpo.length, 'el recorte se llevó más que el método').toBeLessThan(1000);
     expect(cuerpo).not.toMatch(/\.cancel\(/);
   });
 

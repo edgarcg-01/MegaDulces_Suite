@@ -4380,6 +4380,13 @@ export interface InventorySupervisorProgress {
   puede_reconciliar?: boolean;
   /** `[ICR.T0]` Notas del folio, una por línea (`[Avance forzado]`, `[Cancelado]`). `null` = sin notas. */
   notes?: string | null;
+  /**
+   * `[ICR.R3d]` Cada cambio de estado del folio, viejo → nuevo: cuándo, de qué estado (`null` = nació), a cuál,
+   * quién (su nombre; `null` = nadie lo declaró) y por qué. Ausente en un deploy viejo.
+   */
+  historial?: { en: string; de: string | null; a: string; quien: string | null; motivo: string | null }[];
+  /** `[ICR.R3d]` `false` = el folio es de antes del historial: lo anterior no quedó registrado. */
+  historial_completo?: boolean;
   by_counter: { user_id: string; counts: number; discrepancies: number }[];
 }
 

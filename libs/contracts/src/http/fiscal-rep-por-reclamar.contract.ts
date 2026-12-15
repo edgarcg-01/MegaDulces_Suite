@@ -12,8 +12,12 @@
  * 94 % se les encuentra el pago y en casi todas a menos de 7 días de la fecha que dice el propio REP (mediana 0).
  * - **vencida**: con pago y ya pasó su límite → se reclama.
  * - **por_vencer**: con pago, todavía dentro del plazo → se ve, no se reclama.
- * - **sin_ligar**: no está ligada a Kepler: no se sabe si se pagó (ley 12), viaja aparte.
+ * - **sin_ligar**: no está ligada a Kepler ni tiene egreso en ContPAQi: no se sabe si se pagó (ley 12), viaja aparte.
  * - sin pago (con saldo, o saldada sólo con notas de crédito): no se debe REP; sólo se cuenta.
+ *
+ * **R3 (2026-12-15):** segundo testigo del pago, la póliza de EGRESO de ContPAQi que trae asociado el UUID de la
+ * factura. Cubre lo que Kepler no ve (gastos que no entran como X-A-20, facturas que la liga no alcanza). Donde hay
+ * los dos, coinciden a 7 días o menos en 236 de 237 (mediana 0). Kepler manda cuando existe; `pago_fuente` dice cuál.
  *
  * Montos en pesos, tal como los timbró el proveedor: `total` lleva impuestos; `iva` e `ieps` son los
  * trasladados de la factura (`null` = la factura no trae el desglose). Sólo se suman facturas en MXN.
@@ -37,8 +41,10 @@ export interface FiscalFacturaSinRepDto {
   estado: FiscalEstadoRepDto;
   /** Documentos de Kepler ligados, `sucursal-subtipo-folio`; `null` si no está ligada. */
   documentos: string | null;
-  /** Primer pago que Kepler le aplicó (`YYYY-MM-DD`); `null` si está sin ligar. */
+  /** Primer pago (`YYYY-MM-DD`): el de Kepler o, si Kepler no lo ve, el egreso de ContPAQi; `null` si está sin ligar. */
   primer_pago: string | null;
+  /** De dónde sale `primer_pago`; `null` si está sin ligar. */
+  pago_fuente: 'kepler' | 'contpaqi' | null;
   /** Hasta cuándo debe el proveedor el REP de ese pago; `null` si está sin ligar. */
   limite_rep: string | null;
   /** Día del último reclamo vivo que incluyó esta factura; `null` = nunca se reclamó. */
@@ -83,12 +89,17 @@ export interface FiscalRepPorReclamarDto {
   proveedores: FiscalProveedorRepDto[];
   /** Con pago y todavía dentro del plazo: se ven, no se reclaman. */
   por_vencer: FiscalProveedorRepDto[];
-  /** Sin REP y sin ligar a Kepler: no se sabe si se pagaron. Mismo formato, aparte. */
+  /** Sin REP, sin ligar a Kepler y sin egreso en ContPAQi: no se sabe si se pagaron. Mismo formato, aparte. */
   sin_ligar: FiscalProveedorRepDto[];
-  /** Sin REP y sin ningún pago en Kepler (con saldo, o saldadas con notas): no se debe REP. Sólo se cuentan. */
+  /** Sin REP, sin pago en Kepler ni egreso en ContPAQi (con saldo, o saldadas con notas): no se debe REP. Sólo se cuentan. */
   sin_pago: number;
   /** Hasta cuándo sabe cada fuente de REP (`YYYY-MM-DD`); `null` = la fuente no existe en esta base. */
-  fuentes: { replica_contpaqi_hasta: string | null; descarga_sat_hasta: string | null };
+  fuentes: {
+    replica_contpaqi_hasta: string | null;
+    descarga_sat_hasta: string | null;
+    /** `false` = la base no tiene las pólizas de ContPAQi: el pago se leyó sólo de Kepler (se declara, ley 12). */
+    egresos_contpaqi: boolean;
+  };
 }
 
 /** `POST /fiscal/conciliacion/rep-por-reclamar/reclamar` — permiso `FISCAL_REP_RECLAMAR`. */
