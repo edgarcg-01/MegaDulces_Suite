@@ -17,8 +17,9 @@ import { InputTextModule } from 'primeng/inputtext';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import { cuentaComoEscrita, type EnKeplerUd1201 } from '@megadulces/contracts';
 import type {
-  AsientoPolizaDto, ClaseTicketSinFactura, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, EstadoConversionTicket, PolizaEscritaDto,
+  AsientoPolizaDto, ClaseTicketSinFactura, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, PolizaEscritaDto,
   PolizasEscritasDto, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody, VeredictoTicketDto,
 } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
@@ -32,13 +33,13 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
-import { exportXlsx } from '../../../shared/export/xlsx-export';
+import { exportXlsx, type XlsxCol } from '../../../shared/export/xlsx-export';
 import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, ESTADO, SIN_RANGO, TODAS, avanceDelDia, conRango, fechaDeIso, hayRango, isoDeFecha, sumaImportes, asientosEnColumnas, totalPoliza, type AsientoEnColumnas, totalDias, totalSucursales, enRango, type Rango, camposBuscablesYa, estadoDeYaFacturado, filaDeSucursal, ordenarSucursales, textoDeTodas, type FilaSucursal, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
-  estadoDeLaEscritura, lineaDeValidacion, mesLargo, notaDeLaConversion, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia,
+  CLASE, EN_KEPLER, ESTADO, SIN_RANGO, TODAS, avanceDelDia, conRango, fechaDeIso, hayRango, isoDeFecha, sumaImportes, asientosEnColumnas, totalPoliza, type AsientoEnColumnas, totalDias, totalSucursales, enRango, type Rango, camposBuscablesYa, estadoDeYaFacturado, filaDeSucursal, ordenarSucursales, textoDeTodas, type FilaSucursal, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
+  estadoDeLaEscritura, etiquetaDeConversion, lineaDeValidacion, mesLargo, notaDeLaConversion, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia,
   respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
   textoDeConvertir, textoMarcarTodos, type FiltroDias, type RenglonDia, type Severidad, type ValidacionHecha,
 } from './tickets-sin-factura.shared';
@@ -234,10 +235,10 @@ type Vista = 'dias' | 'polizas';
                   <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th><th scope="col" pSortableColumn="escrito_en">Escrita <p-sort-icon field="escrito_en" /></th></tr></ng-template>
                 <ng-template #body let-x>
                   <tr>
-                    <td role="cell" data-label="Factura en Kepler"><span class="ts-mono ts-strong">{{ x.documento }}</span><span class="ts-sub">{{ x.sucursal | sucursal }}</span></td>
+                    <td role="cell" data-label="Factura en Kepler"><span class="ts-mono ts-strong">{{ x.documento }}</span>@if (fueraDeKepler(x)) { <p-tag [value]="keplerDe(x.en_kepler).label" [severity]="keplerDe(x.en_kepler).sev" /> }<span class="ts-sub">{{ x.sucursal | sucursal }}</span></td>
                     <td role="cell" class="ts-mono" data-label="Ticket">{{ x.ticket }}</td>
                     <td role="cell" class="num" data-label="Fecha">{{ dmy(x.fecha) }}</td>
-                    <td role="cell" data-label="Póliza de diario">@if (x.poliza !== null) { <span class="ts-mono">{{ x.poliza }}</span> } @else { <span class="muted">no se halló en Kepler</span> }</td>
+                    <td role="cell" data-label="Póliza de diario">@if (x.poliza !== null) { <span class="ts-mono">{{ x.poliza }}</span>@if (x.en_kepler === 'de_baja') { <span class="ts-sub">se borró con la baja</span> } } @else { <span class="muted">no se halló en Kepler</span> }</td>
                     <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ money(x.total) }}</td>
                     <td role="cell" data-label="Escrita">{{ fechaHora(x.escrito_en) }}@if (x.mes_pasado) { <p-tag value="Mes pasado" severity="warn" /> }<span class="ts-sub">@if (x.confirmado_por) { confirmó {{ x.confirmado_por }} }</span></td>
                   </tr>
@@ -256,7 +257,7 @@ type Vista = 'dias' | 'polizas';
           }
         </app-load-state>
         @if (polizas()?.meses?.length) {
-          <p class="ts-resto"><span>Meses con pólizas de la Suite:</span>@for (m of polizas()!.meses; track m.mes) {@if (!$first) {<span aria-hidden="true">·</span>}<button type="button" class="ts-link" [class.ts-link-on]="m.mes === mes()" [attr.aria-pressed]="m.mes === mes()" (click)="pickMes(m.mes)">{{ mesLargo(m.mes) }} ({{ m.polizas.toLocaleString('es-MX') }})</button>}</p>
+          <p class="ts-resto"><span>Meses con pólizas de la Suite:</span>@for (m of polizas()!.meses; track m.mes) {@if (!$first) {<span aria-hidden="true">·</span>}<button type="button" class="ts-link" [class.ts-link-on]="m.mes === mes()" [attr.aria-pressed]="m.mes === mes()" (click)="pickMes(m.mes)">{{ mesLargo(m.mes) }} ({{ m.polizas.toLocaleString('es-MX') }}@if (m.de_baja) { · {{ m.de_baja.toLocaleString('es-MX') }} de baja})</button>}</p>
         }
       }
 
@@ -376,8 +377,10 @@ type Vista = 'dias' | 'polizas';
                       <td role="cell" class="ta-r num" data-label="IVA · IEPS">{{ money(t.iva) }} · {{ money(t.ieps) }}</td>
                       <td role="cell" data-label="Qué es">
                         <div class="ts-celda-detalle">
-                          @if (t.conversion?.estado === 'escrito') { <span class="muted">ya convertido</span> } @else { <p-tag [value]="claseDe(t.clase).label" [severity]="claseDe(t.clase).sev" /> }
-                          <span class="ts-sub">@if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ causaDe(t) }} }</span>
+                          @if (t.conversion?.estado === 'escrito') {
+                            <span class="muted">{{ fueraDeKepler(t.conversion) ? 'convertido, sin factura en Kepler' : 'ya convertido' }}</span>
+                          } @else { <p-tag [value]="claseDe(t.clase).label" [severity]="claseDe(t.clase).sev" /> }
+                          <span class="ts-sub">@if (t.conversion?.en_kepler === 'de_baja') { Su UD1201-{{ t.conversion?.folio }} se dio de baja: se revisa con Contabilidad antes de volver a convertirlo } @else if (t.conversion?.en_kepler === 'liga_rota') { En Kepler, la UD1201-{{ t.conversion?.folio }} es de otro ticket } @else if (t.simulacion?.motivo) { No se escribiría: {{ t.simulacion.motivo }} } @else if (t.clase !== 'convertible') { {{ causaDe(t) }} }</span>
                         </div>
                       </td>
                       <td role="cell" data-label="Conversión">@if (veredictoDe(t); as v) {
@@ -386,8 +389,9 @@ type Vista = 'dias' | 'polizas';
                         }
                         @if (t.conversion; as c) {
                           @if (c.requiere_confirmar_corte) { <span class="ts-sub">Confirma de nuevo en su corte</span> }
-                          <p-tag [value]="estadoDe(c.estado).label" [severity]="estadoDe(c.estado).sev" />@if (c.folio) { <span class="ts-mono"> UD1201-{{ c.folio }}</span> }
-                          @if (notaDeLaConversion(t, d); as n) { <span class="ts-sub">{{ n }}</span> }
+                          <!-- [CSU.47] El estado es el de la bitácora o, si está escrita y se le preguntó a Kepler, el de su UD1201. -->
+                          <p-tag [value]="etiquetaDeConversion(c).label" [severity]="etiquetaDeConversion(c).sev" />@if (c.folio) { <span class="ts-mono"> UD1201-{{ c.folio }}</span> }
+                          @if (notaDeLaConversion(t, d) ?? etiquetaDeConversion(c).nota; as n) { <span class="ts-sub">{{ n }}</span> }
                         } @else if (!veredictoDe(t)) { <span class="muted">—</span> }</td>
                     </tr>
                   </ng-template>
@@ -561,7 +565,10 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   /** Dentro de p-table la fila no trae tipo: estos dos le ponen el tipo al índice (strict templates). */
   claseDe(c: ClaseTicketSinFactura) { return CLASE[c]; }
   causaDe(t: TicketSinFacturaDto) { return causaDeTicket(t); }
-  estadoDe(e: EstadoConversionTicket) { return ESTADO[e]; }
+  keplerDe(e: EnKeplerUd1201) { return EN_KEPLER[e]; }
+  readonly etiquetaDeConversion = etiquetaDeConversion;
+  /** `[CSU.47]` Escrita, pero ya no cuenta: Kepler la dio de baja o su folio es de otro ticket. */
+  fueraDeKepler(c: { en_kepler?: string } | null | undefined): boolean { return c?.en_kepler === 'de_baja' || c?.en_kepler === 'liga_rota'; }
 
   readonly vista = signal<Vista>('dias');
   readonly data = signal<TicketsSinFacturaDto | null>(null);
@@ -717,7 +724,8 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
       },
       {
         label: 'Escritas por la Suite', value: r.escritas, format: 'number', drill: 'escritas', drillLabel: 'Ver las pólizas que escribió la Suite',
-        sub: [r.enCurso ? `${r.enCurso.toLocaleString('es-MX')} en cola` : '', r.noSeEscribieron ? plural(r.noSeEscribieron, 'no se escribió', 'no se escribieron') : '']
+        sub: [r.enCurso ? `${r.enCurso.toLocaleString('es-MX')} en cola` : '', r.noSeEscribieron ? plural(r.noSeEscribieron, 'no se escribió', 'no se escribieron') : '',
+          r.deBaja ? plural(r.deBaja, 'dada de baja en Kepler', 'dadas de baja en Kepler') : '', r.ligaRota ? `${r.ligaRota.toLocaleString('es-MX')} por revisar en Kepler` : '']
           .filter(Boolean).join(' · ') || 'nada en cola',
       },
     ];
@@ -755,7 +763,16 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     const ts = this.ticketsVisibles();
     return { total: sumaImportes(ts, (t) => t.total), iva: sumaImportes(ts, (t) => t.iva), ieps: sumaImportes(ts, (t) => t.ieps) };
   });
-  yaDe(x: DiaTicketsSinFacturaDto['ya_convertidos'][number]) { return estadoDeYaFacturado(x.conversion); }
+  /**
+   * `[CSU.47]` Lo que pasó con un ticket ya facturado: si la Suite escribió su UD1201 y Kepler ya dijo algo de ella,
+   * manda lo que dice Kepler (dada de baja, por revisar); si no, lo que dice la bitácora.
+   */
+  yaDe(x: DiaTicketsSinFacturaDto['ya_convertidos'][number]): { label: string; sev: Severidad; motivo: string | null } {
+    const c = x.conversion;
+    if (c.estado !== 'escrito' || !c.en_kepler) return estadoDeYaFacturado(c);
+    const e = etiquetaDeConversion(c);
+    return { label: e.label, sev: e.sev, motivo: e.nota };
+  }
 
   readonly subtituloDia = computed(() => {
     const d = this.dia();
@@ -854,13 +871,20 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly kpisPolizas = computed<MetricStripItem[]>(() => {
     const p = this.polizas();
     if (!p) return [];
-    const ps = this.polizasVisibles();
+    // [CSU.47] Las cifras cuentan lo que se ve con el filtro Y cuenta como escrita: una dada de baja no suma en el mes.
+    const visibles = this.polizasVisibles();
+    const ps = visibles.filter((x) => cuentaComoEscrita(x.en_kepler));
     const total = ps.reduce((s, x) => s + Math.round(Number(x.total) * 100), 0) / 100;
     const pasadas = ps.filter((x) => x.mes_pasado).length;
-    const filtro = ps.length !== p.polizas.length ? ` · con el filtro (${p.polizas.length.toLocaleString('es-MX')} en el mes)` : '';
+    const filtro = visibles.length !== p.polizas.length ? ` · con el filtro (${p.polizas.length.toLocaleString('es-MX')} en el mes)` : '';
+    const f = p.fuera;
     return [
       { label: 'Facturas escritas', value: ps.length, format: 'number', sub: `${money(total)} con impuestos · ${mesLargo(p.mes)}${filtro}` },
       { label: 'Escritas con el mes ya pasado', value: pasadas, format: 'number', sub: pasadas ? 'su póliza aparece en un mes que ya terminó' : 'ninguna' },
+      ...(f?.de_baja ? [{ label: 'Dadas de baja en Kepler', value: f.de_baja, format: 'number' as const,
+        sub: `${money(this.totalFuera('de_baja'))} con impuestos · fuera del total; su póliza se borró con la baja` }] : []),
+      ...(f?.liga_rota ? [{ label: 'Por revisar en Kepler', value: f.liga_rota, format: 'number' as const,
+        sub: `${money(this.totalFuera('liga_rota'))} con impuestos · en Kepler el folio es de otro ticket` }] : []),
     ];
   });
 
@@ -1232,28 +1256,46 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     return d.toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
   }
 
+  /** `[CSU.47]` Lo que suman las de un estado de Kepler en el mes (con impuestos). */
+  totalFuera(k: 'de_baja' | 'liga_rota'): number {
+    return Math.round((this.polizas()?.polizas ?? []).filter((x) => x.en_kepler === k).reduce((s, x) => s + Math.round(x.total * 100), 0)) / 100;
+  }
+
   async exportar(): Promise<void> {
     const p = this.polizas();
     if (!p || this.exportando()) return;
     this.exportando.set(true);
     try {
-      await exportXlsx(`polizas-suite-${p.mes}`, [{
-        name: mesLargo(p.mes),
-        title: `Facturas no fiscales que escribió la Suite en Kepler — pólizas de ${mesLargo(p.mes)}`,
-        rows: this.polizasVisibles(),
-        cols: [
-          { header: 'Sucursal', get: (x: PolizaEscritaDto) => SUCURSALES_POS.find((s) => s.codigo === x.sucursal)?.nombre ?? x.sucursal },
-          { header: 'Factura en Kepler', get: (x: PolizaEscritaDto) => x.documento },
-          { header: 'Ticket', get: (x: PolizaEscritaDto) => x.ticket },
-          { header: 'Fecha', get: (x: PolizaEscritaDto) => x.fecha, type: 'date' },
-          { header: 'Tabla de pólizas', get: (x: PolizaEscritaDto) => x.tabla_poliza ?? '' },
-          { header: 'Póliza de diario', get: (x: PolizaEscritaDto) => x.poliza, type: 'int' },
-          { header: 'Total con impuestos', get: (x: PolizaEscritaDto) => x.total, type: 'money', total: true },
-          { header: 'Escrita', get: (x: PolizaEscritaDto) => this.fechaHora(x.escrito_en) },
-          { header: 'Mes pasado', get: (x: PolizaEscritaDto) => (x.mes_pasado ? 'sí' : 'no') },
-          { header: 'Confirmó', get: (x: PolizaEscritaDto) => x.confirmado_por ?? '' },
-        ],
-      }]);
+      const cols = (conKepler: boolean): XlsxCol<PolizaEscritaDto>[] => [
+        { header: 'Sucursal', get: (x: PolizaEscritaDto) => SUCURSALES_POS.find((s) => s.codigo === x.sucursal)?.nombre ?? x.sucursal },
+        { header: 'Factura en Kepler', get: (x: PolizaEscritaDto) => x.documento },
+        { header: 'Ticket', get: (x: PolizaEscritaDto) => x.ticket },
+        { header: 'Fecha', get: (x: PolizaEscritaDto) => x.fecha, type: 'date' },
+        { header: 'Tabla de pólizas', get: (x: PolizaEscritaDto) => x.tabla_poliza ?? '' },
+        { header: 'Póliza de diario', get: (x: PolizaEscritaDto) => x.poliza, type: 'int' },
+        { header: 'Total con impuestos', get: (x: PolizaEscritaDto) => x.total, type: 'money', total: true },
+        { header: 'Escrita', get: (x: PolizaEscritaDto) => this.fechaHora(x.escrito_en) },
+        { header: 'Mes pasado', get: (x: PolizaEscritaDto) => (x.mes_pasado ? 'sí' : 'no') },
+        { header: 'Confirmó', get: (x: PolizaEscritaDto) => x.confirmado_por ?? '' },
+        ...(conKepler ? [{ header: 'En Kepler', get: (x: PolizaEscritaDto) => (x.en_kepler ? EN_KEPLER[x.en_kepler].label : '') }] : []),
+      ];
+      // [CSU.47] El Excel sale de lo que se ve con el filtro; las dadas de baja van a su propia hoja, fuera del total.
+      const visibles = this.polizasVisibles();
+      const fuera = visibles.filter((x) => !cuentaComoEscrita(x.en_kepler));
+      await exportXlsx(`polizas-suite-${p.mes}`, [
+        {
+          name: mesLargo(p.mes),
+          title: `Facturas no fiscales que escribió la Suite en Kepler — pólizas de ${mesLargo(p.mes)}`,
+          rows: visibles.filter((x) => cuentaComoEscrita(x.en_kepler)),
+          cols: cols(false),
+        },
+        ...(fuera.length ? [{
+          name: 'Fuera del total',
+          title: `Escritas por la Suite que no cuentan en ${mesLargo(p.mes)}: dadas de baja en Kepler o por revisar`,
+          rows: fuera,
+          cols: cols(true),
+        }] : []),
+      ]);
     } finally {
       this.exportando.set(false);
     }

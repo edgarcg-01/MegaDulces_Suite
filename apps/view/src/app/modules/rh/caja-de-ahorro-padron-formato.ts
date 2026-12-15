@@ -1,4 +1,4 @@
-import type { PadronDelFondoHttp, SocioHttp } from '@megadulces/contracts';
+import type { PadronDelFondoHttp, PorInscribirHttp, SocioHttp, VentanaDelReciboHttp } from '@megadulces/contracts';
 import { pesos } from './caja-de-ahorro-formato';
 
 /**
@@ -32,11 +32,95 @@ export interface AltaDeSocio {
  * Devuelve `null` cuando no hay ninguna: un aviso que siempre está no se lee.
  */
 export function avisoDeNoSocios(p: PadronDelFondoHttp | null): string | null {
-  const n = p?.descuentanSinSerSocios ?? 0;
+  const n = p?.porInscribir?.length ?? 0;
   if (n <= 0) return null;
+  // ⛔ El número siempre dice de qué periodo es (ley 12). Hasta el 2026-12-14 contaba toda la
+  // historia del recibo, con gente que ya no trabaja aquí.
+  const cuando = p?.ventana ? ` ${periodoEnPalabras(p.ventana)},` : '';
   return n === 1
-    ? 'A 1 persona se le descuenta caja de ahorro y no está inscrita. Inscríbela antes de registrar la semana.'
-    : `A ${n} personas se les descuenta caja de ahorro y no están inscritas. Inscríbelas antes de registrar la semana.`;
+    ? `A 1 persona se le descontó caja de ahorro${cuando} y no está inscrita. Inscríbela antes de registrar la semana.`
+    : `A ${n} personas se les descontó caja de ahorro${cuando} y no están inscritas. Inscríbelas antes de registrar la semana.`;
+}
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+  'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** «2026-11-14» → «14 de noviembre» (o «14 de noviembre de 2026»). Se lee el texto, no un Date: sin zona que lo corra un día. */
+function diaEnPalabras(iso: string, conAnio: boolean): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  return `${d} de ${MESES[m - 1]}${conAnio ? ` de ${a}` : ''}`;
+}
+
+/**
+ * El periodo de la ventana como lo dice una persona: «entre el 14 de noviembre y el 11 de
+ * diciembre». Si cruza de año, las dos puntas llevan su año; si no, ninguna.
+ */
+export function periodoEnPalabras(v: VentanaDelReciboHttp): string {
+  const otroAnio = v.desde.slice(0, 4) !== v.hasta.slice(0, 4);
+  return `entre el ${diaEnPalabras(v.desde, otroAnio)} y el ${diaEnPalabras(v.hasta, otroAnio)}`;
+}
+
+/** «2026-12-11» → «11 dic»: la semana de la fila, corta, para una columna. */
+export function semanaCorta(iso: string): string {
+  const [, m, d] = iso.split('-').map(Number);
+  return `${d} ${MESES[m - 1].slice(0, 3)}`;
+}
+
+/**
+ * Centavos → pesos listos para el campo del alta: «20000» → «200.00». Vacío si no hay importe.
+ * Es la vuelta exacta de `centavosDePesos`: lo que se propone se guarda tal cual.
+ */
+export function pesosParaTeclear(minor: string | null): string {
+  if (!minor || !/^\d+$/.test(minor)) return '';
+  const c = BigInt(minor);
+  return `${c / 100n}.${String(c % 100n).padStart(2, '0')}`;
+}
+
+/** Lo que RH tecleó en su última alta de la sesión y se le repite en la siguiente. */
+export interface LoUltimoTecleado {
+  readonly desde: string;
+  readonly autoridad: string;
+}
+
+/**
+ * ⭐ El alta que se propone desde la lista «por inscribir»: la persona y su cuota ya los sabe el
+ * sistema (la clave y lo que el recibo le viene descontando), así que no se vuelven a pedir.
+ * La fecha y la autoridad se repiten de la última alta de la sesión, porque RH inscribe a varias
+ * con el mismo acuerdo; en la primera van vacías. ⛔ El sistema NO inventa la fecha desde la que
+ * es socia: la decide RH con el fondo, y el primer descuento del recibo no la prueba.
+ */
+export function altaDesdeLaLista(
+  fila: PorInscribirHttp, socios: readonly SocioHttp[], ultimo: LoUltimoTecleado,
+): AltaDeSocio {
+  return {
+    empleado: fila.employeeCode,
+    memberNo: siguienteNumeroDeSocio(socios),
+    desde: ultimo.desde,
+    cuota: pesosParaTeclear(fila.ultimoDescuentoMinor),
+    autoridad: ultimo.autoridad,
+  };
+}
+
+/**
+ * A dónde va el foco al abrir el alta: al primer campo que falta, en el orden del formulario; si
+ * no falta ninguno, al botón «Inscribir», para que baste Enter. Son los `id` de la plantilla.
+ */
+export function primerCampoVacio(a: AltaDeSocio): string {
+  if (!a.empleado.trim()) return 'pd-emp';
+  if (!a.memberNo || a.memberNo <= 0) return 'pd-no';
+  if (!a.desde.trim()) return 'pd-desde';
+  if (centavosDePesos(a.cuota) === null) return 'pd-cuo';
+  if (!a.autoridad.trim()) return 'pd-aut';
+  return 'pd-inscribir';
+}
+
+/** La lista «por inscribir», filtrada por la misma búsqueda que los socios: nombre por parte, clave exacta. */
+export function porInscribirVisibles(p: PadronDelFondoHttp | null, busqueda: string): PorInscribirHttp[] {
+  const q = busqueda.trim().toLocaleLowerCase('es-MX');
+  const lista = p?.porInscribir ?? [];
+  return lista.filter((f) => !q
+    || f.nombre.toLocaleLowerCase('es-MX').includes(q)
+    || f.employeeCode.toLocaleLowerCase('es-MX') === q);
 }
 
 /**
@@ -67,8 +151,8 @@ export function sociosVisibles(
   socios: readonly SocioHttp[], verBajas: boolean, busqueda: string,
 ): SocioHttp[] {
   const q = busqueda.trim().toLocaleLowerCase('es-MX');
-  // � El NOMBRE se busca por parte; la clave de la persona y el n�mero de socio, EXACTOS.
-  // Son identificadores: buscar �1� por parte devuelve a quien tiene la clave E12, que no es
+  // ⭐ El NOMBRE se busca por parte; la clave de la persona y el número de socio, EXACTOS.
+  // Son identificadores: buscar «1» por parte devuelve a quien tiene la clave E12, que no es
   // ninguna de las dos cosas que se buscaban. Medido con su caso en el spec.
   const calza = (s: SocioHttp) => !q
     || s.nombre.toLocaleLowerCase('es-MX').includes(q)

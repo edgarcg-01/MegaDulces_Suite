@@ -175,7 +175,7 @@ export async function registrarCobroCliente(d: DepositoAlta, dep: DependenciasRe
     let folio = res.estado === 'alta' ? folioDeKepler(res.folio) : null;
     const uuid = res.estado === 'alta' ? res.uuid : null;
     if (!folio) {
-      const ahora = (await dep.kepler.vivos(p).catch(() => [])).filter((v) => VIVO(v.estatus));
+      const ahora = (await dep.kepler.vivos(p).catch((): { folio: string; estatus: string }[] => [])).filter((v) => VIVO(v.estatus));
       folio = ahora.length === 1 ? folioDeKepler(ahora[0].folio) : null;
     }
     if (folio) {

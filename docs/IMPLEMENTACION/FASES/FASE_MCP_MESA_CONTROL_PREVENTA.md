@@ -271,6 +271,13 @@ documento al entregar. **MCP.7** (liquidación) es el que retira el papel de la 
 |---|---|
 | **D24** | La vendedora **puede cancelar desde su app con el surtido empezado sólo si** el surtidor avisó «no hubo nada» (MCP.27), el surtido no se cerró y el pedido no tiene documento en Kepler. Todo lo demás de la regla de MCP.18/MCP.21 queda igual, y el motivo sigue obligatorio, ya marcado en «No hay lo que pidió». Opción A de tres; se descartaron B (que lo cancele Comercial: ya puede y no lo hizo en 0 de 32) y C (que el aviso cancele solo: contradice MCP.27). Detalle en §6.12. |
 
+**Respondidas por Edgar (2026-12-15, MCP.49 y MCP.50, pedido de David):**
+
+| # | Decisión |
+|---|---|
+| **D26** | Se abren **las dos**: primero R1 (en Revisión, elegir la unidad del producto que reemplaza) y después R2 (contar el mismo producto en otra unidad). **Condición: primero MCP.46**, que el 2026-12-14 estaba probado sólo en la máquina de David y no en `main`; se sube, lo usa una cajera en su equipo y después arranca la R1. La unidad y el factor los pone el servidor desde el catálogo, también para el «cambiar por otro producto» de MCP.46. Detalle en §6.13. |
+| **D27** | En la R2 **no** se pone más de lo que faltó: hasta lo que faltó, hacia abajo, con `topeEnUnidad` como en Surtir; lo de más va por «Se queda con lo de más» (MCP.46). El precio del selector dice si lleva impuestos (medido antes de que lo vea una cajera; sin medir, no muestra precio). |
+
 Decisiones de implementación de Claude (anunciadas a David el 2026-11-24): los productos sin código de barras
 conservan «Marcar bien a mano» (sin eso el pedido no se podría terminar); el código de barras del pedido codifica
 sólo números (`99` + año + folio a 6) porque el folio completo no cabe en 32 mm, y el QR lleva el folio completo;
@@ -771,10 +778,12 @@ vendedora.
 **Fuera de esta ficha:** cancelar un pedido surtido a medias (849 en 30 días). La mercancía ya salió del anaquel y
 habría que regresarla (GP.16): es otra decisión.
 
-### 6.13 En Revisión, elegir la unidad del producto (MCP.49, MCP.50) (🧪 en código, 2026-12-14)
+### 6.13 En Revisión, elegir la unidad del producto (MCP.49, MCP.50) (🧪 en código, 2026-12-14; Edgar firmó D26 y D27 el 2026-12-15)
 
-> **Espera tu «sí».** Es **mediana**: escribe cantidades que se cobran (método §A.5, pregunta 2) y la R2 cambia una regla
-> del servidor que hoy rechaza el caso. Sin código todavía.
+> ✅ **Firmada por Edgar el 2026-12-15** (respuesta en el PR #774), con cuatro condiciones: primero MCP.46 en `main` y
+> usado por una cajera; unidad y factor desde el catálogo en el servidor; el precio del selector dice si lleva impuestos;
+> simulacro y uso por la cajera en su equipo antes de soltarlo. Queda en §4. Es **mediana**: escribe cantidades que se cobran (método §A.5, pregunta 2) y la R2 cambia una regla
+> del servidor que hoy rechaza el caso. El código ya está escrito (abajo); faltan las condiciones de la firma.
 
 **Pedido de David (2026-12-14), con una captura de Revisión («¿Cuántos vienen? 0 cajas · deben ser 1»):** *«cuando vayan a
 cambiar [o] modificar pedidos, hay que dejarlos seleccionar la unidad de medida que se maneje con ese producto»*. Al
@@ -829,8 +838,8 @@ FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que 
 | **D26** | ¿Se abre MCP.49 + MCP.50? | a) las dos · b) sólo R1 · c) esperar | **a)** | Lo pidió David para los dos casos; la R1 casi no toca el servidor y la R2 copia lo que Surtir ya probó |
 | **D27** | En la R2, ¿se puede poner **más** de lo que faltó en otra unidad? (faltó 1 CJA de 24, vienen 3 PAQ de 10 = 30) | a) no: hasta lo que faltó, hacia abajo, como Surtir (`topeEnUnidad`) · b) sí, y el pedido sube | **a)** | Es la misma regla que el surtidor ya usa; si el cliente se queda con lo de más, ya existe «Se queda con lo de más» (MCP.46) |
 
-**Firmado (2026-12-14):** Edgar dio el «sí» a la ficha, comunicado por David; se tomaron las recomendaciones, D24 a) y
-D25 a). Construido el mismo día:
+**Firmado (2026-12-14, ratificado el 15):** Edgar dio el «sí» a la ficha, comunicado por David; se tomaron las recomendaciones, D26 a) y
+D27 a). Construido el mismo día (las decisiones se renumeraron a D26 y D27: D24 ya era la de MCP.41):
 
 | Capa | Estado | Verificado contra / Prueba |
 |---|---|---|

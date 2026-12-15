@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Subject, of } from 'rxjs';
 import type { Confirmation } from 'primeng/api';
-import type { PadronDelFondoHttp, SocioHttp } from '@megadulces/contracts';
+import type { PadronDelFondoHttp, PorInscribirHttp, SocioHttp } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
@@ -22,18 +22,29 @@ const socio = (x: Partial<SocioHttp> = {}): SocioHttp => ({
 });
 const padron = (socios: SocioHttp[], x: Partial<PadronDelFondoHttp> = {}): PadronDelFondoHttp => ({
   socios, activos: socios.filter((s) => !s.leftOn).length, suspendidos: 0,
-  dadosDeBaja: socios.filter((s) => s.leftOn).length, descuentanSinSerSocios: 0, ...x,
+  dadosDeBaja: socios.filter((s) => s.leftOn).length, descuentanSinSerSocios: 0,
+  ventana: null, porInscribir: [], ...x,
 });
+const pendiente = (x: Partial<PorInscribirHttp> = {}): PorInscribirHttp => ({
+  employeeCode: '1200', nombre: 'Rosa Gil', ultimaSemana: '2026-12-11', ultimoDescuentoMinor: '20000', ...x,
+});
+const NOVIEMBRE_DICIEMBRE = { desde: '2026-11-14', hasta: '2026-12-11' };
 
 async function montar(opciones: {
   socios?: SocioHttp[];
   sinSocios?: number;
+  pendientes?: PorInscribirHttp[];
   puedeCambiar?: boolean;
   alta?: Subject<unknown>;
 } = {}) {
   const socios = opciones.socios ?? [socio()];
+  const pendientes = opciones.pendientes
+    ?? Array.from({ length: opciones.sinSocios ?? 0 }, (_, i) => pendiente({ employeeCode: String(2000 + i), nombre: `Persona ${i}` }));
   const doble = {
-    padron: vi.fn(() => of(padron(socios, { descuentanSinSerSocios: opciones.sinSocios ?? 0 }))),
+    padron: vi.fn(() => of(padron(socios, {
+      descuentanSinSerSocios: pendientes.length, porInscribir: pendientes,
+      ventana: pendientes.length ? NOVIEMBRE_DICIEMBRE : null,
+    }))),
     inscribir: vi.fn(() => opciones.alta ?? of({ socio: socios[0], hecho: 'Ana Ruiz quedó inscrita.' })),
     cambiarCuota: vi.fn(() => of({ socio: socios[0], hecho: 'Cuota nueva.' })),
     cambiarEstado: vi.fn(() => of({ socio: socios[0], hecho: 'Suspendida.' })),
@@ -80,7 +91,7 @@ describe('[CAH.1.0a-d] la pantalla del padrón de caja de ahorro', () => {
 
   it('⭐⭐ el aviso de quien descuenta sin estar inscrito abre la pantalla, con su número', async () => {
     const { texto } = await montar({ sinSocios: 3 });
-    expect(texto()).toContain('A 3 personas se les descuenta caja de ahorro y no están inscritas');
+    expect(texto()).toContain('A 3 personas se les descontó caja de ahorro entre el 14 de noviembre y el 11 de diciembre, y no están inscritas');
   });
 
   it('y calla cuando no hay ninguna', async () => {
@@ -174,5 +185,89 @@ describe('[CAH.1.0a-d] la pantalla del padrón de caja de ahorro', () => {
     cmp.estadoMotivo.set('incapacidad');
     cmp.guardarEstado(s);
     expect(doble.cambiarEstado).toHaveBeenCalledWith('E100', expect.objectContaining({ estado: 'suspendido' }));
+  });
+
+  describe('la lista de quien descuenta sin estar inscrito', () => {
+    const rosa = pendiente();
+    const luz = pendiente({ employeeCode: '12', nombre: 'Luz Vera', ultimoDescuentoMinor: '50000' });
+    const botonDe = (fix: { nativeElement: HTMLElement }, nombre: string) =>
+      fix.nativeElement.querySelector<HTMLButtonElement>(`button[aria-label="Inscribir a ${nombre}"]`);
+
+    it('⭐⭐ se ve debajo del aviso: quién es y su último descuento', async () => {
+      const { texto } = await montar({ pendientes: [rosa] });
+      expect(texto()).toContain('Por inscribir');
+      expect(texto()).toContain('Rosa Gil');
+      expect(texto()).toContain('$200.00');
+    });
+
+    it('⛔ sin la llave, la fila no trae «Inscribir»', async () => {
+      const { fix } = await montar({ pendientes: [rosa], puedeCambiar: false });
+      expect(fix.nativeElement.textContent).toContain('Rosa Gil');
+      expect(botonDe(fix, 'Rosa Gil')).toBeNull();
+    });
+
+    it('⭐ «Inscribir» en la fila abre el alta con la clave, el número y, como cuota, su último descuento', async () => {
+      const { fix, cmp } = await montar({ pendientes: [rosa], puedeCambiar: true });
+      const boton = botonDe(fix, 'Rosa Gil');
+      expect(boton).not.toBeNull();
+      boton?.click();
+      expect(cmp.alta()).toBe(true);
+      expect(cmp.altaEmpleado()).toBe('1200');
+      expect(cmp.altaNumero()).toBe('8');
+      expect(cmp.altaCuota()).toBe('200.00');
+      expect(cmp.altaNombre()).toBe('Rosa Gil');
+      expect(cmp.faltaEnElAlta()).toBe('Escribe desde qué día es socia.');
+    });
+
+    it('la siguiente alta repite la fecha y quién lo autorizó', async () => {
+      const { cmp, doble } = await montar({ pendientes: [rosa, luz], puedeCambiar: true });
+      cmp.inscribirA(rosa);
+      cmp.altaDesde.set('2026-12-15');
+      cmp.altaAutoridad.set('Acuerdo del fondo');
+      cmp.inscribir();
+      expect(doble.inscribir).toHaveBeenCalledTimes(1);
+      cmp.inscribirA(luz);
+      expect(cmp.altaEmpleado()).toBe('12');
+      expect(cmp.altaCuota()).toBe('500.00');
+      expect(cmp.altaDesde()).toBe('2026-12-15');
+      expect(cmp.altaAutoridad()).toBe('Acuerdo del fondo');
+      expect(cmp.faltaEnElAlta()).toBeNull();
+    });
+
+    it('⛔ si el alta falla, no se repite lo que no se guardó', async () => {
+      const fallida = new Subject<unknown>();
+      const { cmp } = await montar({ pendientes: [rosa, luz], puedeCambiar: true, alta: fallida });
+      cmp.inscribirA(rosa);
+      cmp.altaDesde.set('2026-12-15');
+      cmp.altaAutoridad.set('Acuerdo del fondo');
+      cmp.inscribir();
+      fallida.error({ status: 422, error: { message: 'No está en la nómina.' } });
+      cmp.inscribirA(luz);
+      expect(cmp.altaDesde()).toBe('');
+      expect(cmp.altaAutoridad()).toBe('');
+    });
+
+    it('la búsqueda de arriba filtra también esta lista, y lo dice', async () => {
+      const { fix, cmp, texto } = await montar({ pendientes: [rosa, luz] });
+      cmp.busqueda.set('vera');
+      fix.detectChanges();
+      expect(texto()).toContain('Luz Vera');
+      expect(texto()).not.toContain('Rosa Gil');
+      expect(texto()).toContain('1 de 2');
+    });
+
+    it('el foco va a lo primero que falta', async () => {
+      const { cmp } = await montar({ pendientes: [rosa], puedeCambiar: true });
+      const campo = document.createElement('input');
+      campo.id = 'pd-desde';
+      document.body.appendChild(campo);
+      try {
+        cmp.inscribirA(rosa);
+        cmp.enfocarAlta();
+        expect(document.activeElement).toBe(campo);
+      } finally {
+        campo.remove();
+      }
+    });
   });
 });

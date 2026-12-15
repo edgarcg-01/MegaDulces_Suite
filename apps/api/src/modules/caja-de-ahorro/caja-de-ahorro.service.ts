@@ -62,7 +62,7 @@ import type {
   ResultadoDeSemanaHttp, ReversoDeSemanaHttp, SemanaDeAhorroHttp, SemanaEnLaBandejaHttp,
   AhorradorEnPadronHttp, AhorradorHttp, MovimientoDeAhorradorHttp, PadronDeAhorradoresHttp,
   SocioHttp, PadronDelFondoHttp, ContrasteHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp,
-  EstadoDeSocioHttp,
+  EstadoDeSocioHttp, PorInscribirHttp,
 } from '@megadulces/contracts';
 // CUENTA arma las dos cuentas del ahorrador en el libro. Se usa en el ALTA, no al asentar:
 // hoy asentarSemana las abre de quien caiga en el recibo, y una cuenta del libro es inmutable.
@@ -76,6 +76,15 @@ import { CUENTA } from '@megadulces/contracts';
  * lee de ahí.
  */
 const VIGENCIA_DE_REVERSA = '72 hours';
+
+/**
+ * `[CAH.1.0a-d]` Cuántos días del recibo mira el aviso de «se les descuenta y no están inscritas»:
+ * cuatro semanas, de la última con descuento hacia atrás. Lo pidió Edgar el 2026-12-14 para que
+ * el aviso cuente a quien hoy trabaja aquí y no a toda la historia del recibo. ⚠️ Es un número
+ * escrito en el código (ley 5): no decide dinero ni a quién se le paga, sólo qué tan atrás mira
+ * una lista de trabajo; queda declarado y la pantalla dice el periodo que resulta.
+ */
+const DIAS_DE_LA_VENTANA = 28;
 
 /** Un usuario del libro se identifica por uuid; sin eso no se pide ni se firma nada. */
 const UUID_DE_USUARIO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -973,21 +982,55 @@ export class CajaDeAhorroService {
         autoridad: String(f['authority']),
       }));
 
-      // ⭐⭐ La cifra que da el tamaño del hueco: a quién le descuenta el recibo sin estar inscrito.
-      const { rows: fuera } = await trx.raw(
-        `SELECT count(DISTINCT d.employee_code)::int AS n
-           FROM contpaqi_ods.v_nomina_detalle_concepto d
-          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ?
-            AND NOT EXISTS (SELECT 1 FROM hr.savings_members m
-                             WHERE m.employee_code = d.employee_code AND m.deleted_at IS NULL AND m.left_on IS NULL)`,
-        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO]);
+      // ⭐⭐ El hueco, como lista de trabajo: a quién le descontó el recibo en las últimas cuatro
+      // semanas sin estar inscrito. La ventana se ancla en la última semana CON descuento, no en hoy:
+      // el recibo llega días después y anclarla en hoy dejaría fuera la semana recién pagada.
+      // ⛔ Hasta el 2026-12-14 se contaba toda la historia del recibo, con quien ya no trabaja aquí.
+      const { rows: ven } = await trx.raw(
+        `SELECT to_char(min(d.period_from)::date,'YYYY-MM-DD') AS desde, to_char(u.hasta,'YYYY-MM-DD') AS hasta
+           FROM (SELECT max(period_to)::date AS hasta FROM contpaqi_ods.v_nomina_detalle_concepto
+                  WHERE ${SQL_REPO_VIGENTE} AND concept_code = ? AND amount > 0) u
+           JOIN contpaqi_ods.v_nomina_detalle_concepto d
+             ON d.${SQL_REPO_VIGENTE} AND d.concept_code = ? AND d.amount > 0
+            AND d.period_to::date BETWEEN u.hasta - ${DIAS_DE_LA_VENTANA - 1} AND u.hasta
+          GROUP BY u.hasta`,
+        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO, REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO]);
+      const ventana = ven[0] ? { desde: String(ven[0].desde), hasta: String(ven[0].hasta) } : null;
+
+      let porInscribir: PorInscribirHttp[] = [];
+      if (ventana) {
+        // Su ÚLTIMO descuento de la ventana es la cuota que se le propone: el recibo ya la cobra.
+        const { rows: fuera } = await trx.raw(
+          `WITH ultimo AS (
+             SELECT DISTINCT ON (d.employee_code) d.employee_code, d.period_to::date AS semana, d.amount
+               FROM contpaqi_ods.v_nomina_detalle_concepto d
+              WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ? AND d.amount > 0
+                AND d.period_to::date BETWEEN ?::date - ${DIAS_DE_LA_VENTANA - 1} AND ?::date
+              ORDER BY d.employee_code, d.period_to DESC, d.paid_on DESC, d.payroll_doc)
+           SELECT x.employee_code, coalesce(e.full_name, x.employee_code) AS nombre,
+                  to_char(x.semana,'YYYY-MM-DD') AS semana,
+                  CASE WHEN x.amount = trunc(x.amount, 2) THEN round(x.amount * 100)::bigint::text END AS ultimo_minor
+             FROM ultimo x
+             LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = x.employee_code
+            WHERE NOT EXISTS (SELECT 1 FROM hr.savings_members m
+                               WHERE m.employee_code = x.employee_code AND m.deleted_at IS NULL AND m.left_on IS NULL)
+            ORDER BY nombre, x.employee_code`,
+          [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO, ventana.hasta, ventana.hasta]);
+        porInscribir = (fuera as Record<string, string | null>[]).map((f) => ({
+          employeeCode: String(f['employee_code']), nombre: String(f['nombre']),
+          ultimaSemana: String(f['semana']),
+          ultimoDescuentoMinor: f['ultimo_minor'] ? String(f['ultimo_minor']) : null,
+        }));
+      }
 
       return {
         socios,
         activos: socios.filter((s) => !s.leftOn).length,
         suspendidos: socios.filter((s) => !s.leftOn && s.estado === 'suspendido').length,
         dadosDeBaja: socios.filter((s) => s.leftOn).length,
-        descuentanSinSerSocios: Number(fuera[0]?.n ?? 0),
+        descuentanSinSerSocios: porInscribir.length,
+        ventana,
+        porInscribir,
       };
     });
   }
