@@ -15,9 +15,9 @@ import { EtiquetaPedidoService } from '../etiqueta-pedido.service';
  * sale en la lista y escanear sólo suma: no había dónde escribir el 0, y la única salida era escanear 1 y cobrarlo.
  */
 const fila = (p: Partial<PresaleReviewInboxRow> = {}): PresaleReviewInboxRow => ({
-  order_id: 'o-carm', code: 'PD-2026-00138', customer_name: 'ABARROTES CARMELITA', seller_name: 'Vendedor PH',
+  order_id: 'o-carm', code: 'PD-2026-00138', customer_name: 'ABARROTES PRUEBA', seller_name: 'Vendedor PH',
   warehouse_name: 'Padre Hidalgo', requested_delivery_date: '2026-10-29', lines: 2, total: 380,
-  finished: { user_id: 's1', name: 'Juan Surtidor', at: '2026-10-29T16:00:00.000Z' },
+  finished: { user_id: 's1', name: 'Surtidor Prueba', at: '2026-10-29T16:00:00.000Z' },
   pick_outcome: 'completo', state: 'por_revisar', reviewed: null, group_code: null, instructions: null, ...p,
 });
 const bandeja = (data: PresaleReviewInboxRow[]): PresaleReviewInboxResponse => ({ today: '2026-10-29', pending: data.length, truncated: false, scope: 'propios', data });
