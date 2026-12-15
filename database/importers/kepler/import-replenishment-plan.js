@@ -184,10 +184,12 @@ const trOds = `
     SELECT sucursal, folio, dias_abierta
       FROM analytics.erp_purchase_orders
      WHERE doc_date >= CURRENT_DATE - ${IN_TRANSIT_DAYS}
-       AND NOT cerrada
-       -- El propio ERP ya la dio por cerrada: F=finalizada, C=cancelada, R=recibida. La cadena de
-       -- documentos quedó rota pero no viene nada — 22 OCs / $1.28M de puro fantasma (2026-08-29).
-       AND estatus NOT IN ('F', 'C', 'R')
+       -- [PQ.112.10] «En camino» lo dice la vista, en UNA expresión (en_camino): sin orden de entrada
+       -- VIVA, no cancelada en Kepler y, si Kepler la dio por F o R, con un vale vivo. Antes aquí iba
+       -- NOT cerrada AND estatus NOT IN ('F','C','R'), que sacaba a la F/R con vale vivo aunque nadie
+       -- hubiera capturado su orden de entrada (24 OC el 2026-12-14). El «fantasma» del 2026-08-29 que
+       -- motivó ese filtro ya no resta: POLITICA_TRANSITO = 'ignorar' (transito.ts), sólo se muestra.
+       AND en_camino
   ),
   tr_ln AS (
     SELECT w.id AS warehouse_id, COALESCE(al.canonical_product_id, e.product_id) AS product_id,

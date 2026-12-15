@@ -150,6 +150,74 @@ Pruebas nuevas, que no tocan nada de `main`:
 - los escenarios: el vale y la orden cancelados juntos (§3h); la orden cancelada con el vale vivo; la OC con dos
   vales; la OC cancelada; y la OC de vuelta en A tras la baja.
 
+### R1.a construida (2026-12-14): «en camino» y OC abiertas
+
+**Lo que cambia, por capa:**
+- **C0.** La migración `20261214203429_pq112_10_cerrada_con_orden_viva` hace dos cosas:
+  - `cerrada` cuenta sólo la orden de entrada viva (H2). Una orden con el estatus vacío cuenta como viva.
+  - La vista publica `en_camino`, la regla única: la OC no tiene orden de entrada viva, no está cancelada en Kepler y,
+    si Kepler la dio por F o R, tiene un vale vivo.
+
+  Al aplicarse, la migración corre el control de D1 sobre la foto de ese momento y se niega si queda una diferencia
+  sin explicar.
+- **C1 y C2.** Los tres lectores de H1 leen `en_camino`: el plan nocturno, el diálogo «En camino» y el flujo del
+  producto. También lo lee la revisión `check-pf-ui-prod.js`. En OC abiertas, la OC con vale vivo queda sin
+  probabilidad (H3) y cuenta completa en el valor esperado. La clase «Falta orden de entrada» dice qué hacer.
+- **C3.** R se muestra como «Parcial» (H4). Lo da el mapa único `oc-kepler.ts`, que comparten la pantalla y el PDF.
+- **Pruebas.** D2 (a) y (b) se cambiaron como firmó Edgar. La prueba nueva `test-newdb-pq112-10-llego.js` cubre los
+  11 escenarios, el control de D1 y un lector real (`TRANSITO_SQL`). Contra una base armada como la del CI da
+  19 de 19. Con la regla vieja aplicada a la misma base da 7 fallas: ésa es su prueba negativa.
+
+**El control de D1, con las dos reglas sobre la misma foto** (14-dic, 120 días, `pg-prod` en sólo lectura):
+
+| Lector | Regla vieja | Regla nueva | Lo explica |
+|---|---|---|---|
+| «En camino», OC | 234 | **269** | **+24** en F o R con vale vivo y sin orden de entrada (20 F, 4 R). **+11** «cerradas» sólo por órdenes canceladas (7 en A o N, 4 en F o R). Salen 0. Sin explicar: 0 |
+| OC abiertas, filas (sin el piso de días de la pantalla) | 258 | **269** | las mismas +11 |
+| `cerrada`, en 365 días | — | — | 137 pasan de sí a no, todas explicadas. Ninguna pasa de no a sí y ninguna contradice al testigo |
+| (sucursal, producto) con algo en camino, en la fuente | 1,845 | **2,048** | +203 y 44 que suben, todos de las OC de arriba. No sale ninguno |
+| OC abiertas con vale vivo y sin orden | probabilidad 0 % | sin probabilidad | 28 (24 F, 4 R): ahora cuentan completas en el valor esperado |
+| Cantidad sugerida | — | sin cambio | `POLITICA_TRANSITO = 'ignorar'`: «en camino» sólo se muestra |
+
+El plan nocturno reparte el tránsito del CEDIS entre sus sucursales hijas, así que cuenta renglones y no pares. La
+corrida del 14-dic a las 20:50, antes de R1.a, tenía **5,777** renglones con tránsito. El después se mide con la
+primera corrida que siga a la migración.
+
+⚠️ **No es el 286 de la ficha.** El ODS es vivo, así que la foto del 13-dic ya no se puede volver a tomar. Desde ese
+día, 19 OC en F o R de la ventana recibieron su primera orden de entrada viva (8 F, 11 R). El mismo control, con el
+corte del 13-dic y los documentos de hoy, da 224 → 258. Lo que pidió Edgar se cumple: las dos reglas se comparan
+sobre la misma foto y no queda ninguna diferencia sin explicar. Además, la migración repite el control al aplicarse.
+
+**Hallazgo.** Hay 4 requisiciones «recibidas» (`[PQ.26]`, `marcarRecibidasSegunKepler`) con una OC que sólo tenía
+órdenes de entrada canceladas. Con R1 ya no se marcarían así, pero las 4 no regresan solas, porque no hay reversa.
+Regresarlas es una decisión aparte (ley 11).
+
+**La auditoría de la pantalla** (`auditoria-diseno`, nivel C, con otro agente) trajo 11 hallazgos. Lo que traía este
+cambio se corrigió en el mismo commit:
+- el title de «probable que llegue» ya no afirma que la mercancía «está apartada»;
+- se quitó «la misma curva con la que el pedido descuenta», porque el pedido no descuenta;
+- la acción de «Falta orden de entrada» ya no repite su rótulo;
+- salió `estSev`, código muerto que pintaba R en rojo.
+
+Lo demás era deuda de antes y queda declarado: el subtítulo, el tipo de pantalla, el ámbar como texto y el código muerto
+restante. Las OC de las 11 que vuelven a la bandeja se reparten así: 4 en F con vale vivo caen en «Falta orden de
+entrada», y 7 (6 en A y 1 en N) caen en «Compra abortada» porque su vale está cancelado.
+
+**Hallazgo para decidir.** Una OC en N con el vale cancelado se pinta «Compra abortada · llega X %» y suma su curva a
+«probable que llegue». Hoy son 2: una ya estaba y la otra la agrega R1. La contradicción es anterior a R1. La clase
+«abortada» (`[PQ.28]`) dice que la compra no va a ocurrir. Pero §3h midió que la baja del vale le regresa el pendiente
+a la OC, y por eso R1 cuenta como «en camino» la OC en A o N cuyo vale se canceló. No se corrige en silencio: es una
+decisión de dominio.
+
+**Lo que falta:**
+1. El PR y el CI.
+2. Aplicar la migración en prod fuera del horario de Compras. El código la necesita, y el vigía no despliega sin ella.
+3. Medir el plan después de la migración.
+4. La auditoría de la pantalla completa.
+5. El simulacro con Compras.
+
+R1.b va después. La prueba de existencia negativa se pide antes de tocarla.
+
 ## 1. El pedido, literal
 
 > «Trabajaremos en crear este módulo en la Suite. El proceso inicia en requisición de compra / orden de
@@ -968,7 +1036,7 @@ y su baja medidas.
 - **`[PQ.112.3]`** ⬜ **C0 — Preguntar a quien recibe** (como parámetro o por el canal del PM, no de
   memoria): a las seis claves de §3.8, por qué el Andén no se usa desde el 07-oct, quién captura la
   orden de entrada cuando no es quien hizo el vale (21.5 %), y qué es la maniobra.
-- **`[PQ.112.10]`** ⬜ ⭐ **firmada «sí, ya» por Edgar el 2026-12-13 (R1), y su ficha también (arriba del anexo)** — **C1–C3 — «Llegó» = la orden de
+- **`[PQ.112.10]`** 🔨 ⭐ **firmada «sí, ya» por Edgar el 2026-12-13 (R1), y su ficha también (arriba del anexo)**. R1.a está en código desde el 2026-12-14; R1.b, sin empezar — **C1–C3 — «Llegó» = la orden de
   entrada `X-A-40`.** Una sola pieza dice qué llegó y qué va en camino (lo pedido sin vale, más los vales sin
   orden de entrada), y la usan «en camino» (el sugerido, el libro y el plan nocturno `analytics.replenishment_plan`),
   OC abiertas y existencia negativa (§3i, filas 1–3). Es grande: la ficha se firma antes del código. **Control
@@ -1113,6 +1181,7 @@ y su baja medidas.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-14 | **R1.a construida** (arriba, en la ficha). La vista publica `en_camino` y `cerrada` cuenta sólo la orden de entrada viva. Con las dos reglas sobre la misma foto, «en camino» pasa de 234 a 269 y OC abiertas de 258 a 269, sin ninguna diferencia sin explicar. No es el 286 de la ficha porque el ODS es vivo y la foto del 13-dic ya no se repite. La prueba nueva da 19 de 19 y 7 fallas con la regla vieja. Falta el PR, la migración en prod y el simulacro | Francisco · Claude |
 | 2026-12-13 | ⭐ **Edgar firma la ficha de R1** (`MegaDulces_PM#138`). D1, sí: el antes y el después sobre el mismo corte de 120 días, con la cifra exacta (286 / 286 / 37) y cada diferencia explicada. D2, sí a las dos pruebas, y la de supervivencia ya no se salta sola sin datos. D3, sí. El simulacro lo propone Francisco cuando R1 esté probado en el CI. La prueba de existencia negativa se pide antes de cambiarla | Edgar · Francisco · Claude |
 | 2026-12-13 | **La ficha de R1** (arriba del anexo), con lo medido antes del código. La pieza de «llegó» ya existe a medias (`cerrada`), pero cuenta órdenes de entrada canceladas: 69 OC de 120 días, 12 de ellas no canceladas. Lo que saca hoy de «en camino» a una OC con vale sin orden es el estado de Kepler (F o R): son 37. Existencia negativa liga por SKU, y 22 de sus 59 negativos «por vale» tienen su orden de entrada (139 de sus 175 vales). Se corrige §3i: el sugerido no resta el tránsito, así que R1 no cambia ninguna cantidad sugerida. Esperan a Edgar D1 (el control con la cifra esperada), D2 (dos pruebas fuera del permiso) y D3 (lo por renglón, con R3) | Francisco · Claude |
 | 2026-12-13 | ⭐ **Edgar firma el vale primero** (§6, respuesta a los cinco pedidos en `MegaDulces_PM#138`): DR1 sí, en la 08, con el interruptor apagado y un tope diario; la orden de entrada sale de la misma entrega (cambia esa parte de D37) y se hace cuando su regla esté medida (foto el 31-dic, comparación el 2-ene). `[PQ.112.4]` sí, con condición: R3 no arranca hasta que Compras empareje facturas reales en la 08 (0 avisos en 7 días). DR7 sí. R1 sí, ya, con su ficha y su control de antes y después. Ley 16: sólo las pruebas de «vale vivo = falta la entrada». **Francisco es el dueño de ejecución.** Ese mismo día se reescribieron el §5, el §8, el §9 y el §10; nacen `[PQ.112.10]` (R1) y `[PQ.112.11]` (R2), y `[PQ.112.5]` pasa a ser «confirmar el aviso escribe el vale» | Edgar · Francisco · Claude |

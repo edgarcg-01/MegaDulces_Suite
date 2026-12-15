@@ -52,7 +52,9 @@ describe('[PQ.28] OC abiertas — el estado en una frase', () => {
     expect(src).not.toContain('<td class="oa-muted">esperado');
   });
 
+  // [PQ.112.10] D2 (b), firmada por Edgar el 2026-12-13: R es la OC con algo recibido y algo pendiente, «Parcial».
+  // Esperaba «Recibida», un rótulo que afirma que llegó todo (ley 12).
   it('NEGATIVA: sin la clasificación del servidor no inventa una: usa el estatus de Kepler', () => {
-    expect(comp(false).estadoTexto(fila({ estatus: 'R', prob: null }))).toBe('Recibida');
+    expect(comp(false).estadoTexto(fila({ estatus: 'R', prob: null }))).toBe('Parcial');
   });
 });

@@ -164,7 +164,8 @@ export const SALIDAS_RUTA_SQL = `
 /**
  * `[PF.13]` Lo que ya viene: órdenes de compra de Kepler (`X-A-35`) abiertas de UN SKU, por orden y unidad del
  * renglón. MISMO criterio que el diálogo «En camino» del Pedido (`commercial-replenishment.service`,
- * RA-PRO.45): de los últimos 120 días, sin orden de entrada (`NOT cerrada`) y sin estatus F/C/R. Sale de la
+ * RA-PRO.45): de los últimos 120 días y `en_camino` (`[PQ.112.10]`: sin orden de entrada VIVA, no cancelada y, si
+ * Kepler la dio por F o R, con un vale vivo; la regla vive en la vista, en una sola expresión). Sale de la
  * capa normalizada (`analytics.erp_purchase_orders` / `_doc_lines`), que es una VISTA sobre `kepler_ods`:
  * nada se copia. La vista no tiene RLS: el tenant se filtra explícito.
  * ⚠️ `cantidad` es `kdm2.c9`: en la venta es la unidad BASE (c9 = c56 × c58 al 99.99 %, UNIDADES §8octies.1);
@@ -178,8 +179,7 @@ export const TRANSITO_SQL = `
       ON l.doctype = 'XA3501' AND l.sucursal = oc.sucursal AND l.folio = oc.folio
    WHERE oc.tenant_id = public.current_tenant_id()
      AND oc.doc_date >= CURRENT_DATE - 120
-     AND NOT oc.cerrada
-     AND oc.estatus NOT IN ('F', 'C', 'R')
+     AND oc.en_camino
      AND l.sku = ?
    GROUP BY 1, 2, 3, 4`;
 

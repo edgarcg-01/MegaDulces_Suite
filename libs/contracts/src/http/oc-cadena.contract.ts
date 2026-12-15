@@ -42,7 +42,8 @@ export const CLASE_OC_LABEL: Record<ClaseOc, string> = {
 /** Qué hacer con cada una. Va en el `title` del chip: el nombre solo no dice a quién le toca. */
 export const CLASE_OC_ACCION: Record<ClaseOc, string> = {
   pendiente: 'Sigue en juego: reclamársela al proveedor.',
-  falta_entrada: 'Hay un vale vivo y la mercancía nunca se capturó: es de almacén, no de compras.',
+  // [PQ.112.10] La OC con vale y sin orden de entrada sigue «en camino»: si la mercancía ya llegó, falta capturarla.
+  falta_entrada: 'Si la mercancía ya llegó, almacén captura la orden de entrada en Kepler; si no, sigue en camino.',
   abortada: 'El vale está cancelado, la compra no va a ocurrir: cerrar la orden en Kepler.',
   cerrada_sin_rastro: 'El ERP ya no la tiene pendiente y no hay vale que lo explique: revisar en Kepler.',
 };
