@@ -142,8 +142,12 @@ export class TicketKeplerService {
     // Del bloqueo de la Mesa sólo cuenta el del cliente de otra sucursal (el «sin clave» lo dice la compuerta). El de la
     // sucursal sin documentos en el ODS es de LIGAR un documento leído de la réplica; aquí la Suite escribe directo en Kepler.
     if (r.bloqueo === 'cliente_de_otra_sucursal') motivos.push(BLOQUEO[r.bloqueo]);
-    const sinSku = r.lineas.filter((l) => !l.sku).length;
-    if (sinSku) motivos.push(`${sinSku} renglón(es) sin clave de producto`);
+    // [MCP.40.2.2] Se nombra cuál: «1 renglón sin clave» no le dice a la cajera qué buscar (prod, 2026-12-15).
+    const sinSku = r.lineas.filter((l) => !l.sku);
+    if (sinSku.length) {
+      const nombres = sinSku.map((l) => `«${l.descripcion?.trim() || 'sin nombre'}»`).join(', ');
+      motivos.push(`${sinSku.length} renglón(es) sin clave de producto en Kepler: ${nombres}. Cobra este pedido a mano en Kepler y lígalo en Pedidos › Preventa, o pide que le den clave en el catálogo`);
+    }
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
     motivos.push(...r.motivosPeso);
     const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(
