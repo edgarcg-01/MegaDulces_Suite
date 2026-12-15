@@ -103,7 +103,7 @@ export class AlmacenPreventaService {
 
   /** Liquida con el arqueo y devuelve el comprobante en PDF (folio en el header X-Liquidacion-Folio). */
   liquidate(req: PresaleLiquidateRequest): Observable<HttpResponse<Blob>> {
-    return this.http.post(`${this.guias}/liquidate`, req, { responseType: 'blob', observe: 'response' });
+    return this.http.post(`${this.guias}/liquidate`, req, { params: { paper: 'ticket' }, responseType: 'blob', observe: 'response' });
   }
 
   /** Liquidaciones del día (`YYYY-MM-DD`, default hoy). */
@@ -114,7 +114,7 @@ export class AlmacenPreventaService {
   }
 
   /** Reimprime el comprobante de una liquidación (marcado REIMPRESIÓN). */
-  reprintLiquidation(id: string): Observable<HttpResponse<Blob>> {
-    return this.http.post(`${this.guias}/liquidations/${id}/print`, {}, { responseType: 'blob', observe: 'response' });
+  reprintLiquidation(id: string, paper: 'ticket' | 'letter' = 'ticket'): Observable<HttpResponse<Blob>> {
+    return this.http.post(`${this.guias}/liquidations/${id}/print`, {}, { params: { paper }, responseType: 'blob', observe: 'response' });
   }
 }

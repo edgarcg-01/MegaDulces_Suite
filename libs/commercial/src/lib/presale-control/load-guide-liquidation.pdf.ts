@@ -6,6 +6,8 @@
  * mismo que el papel que se firmó. El PDF lo hace `AnexoVentaService.renderPdf`.
  */
 
+import { CSS_ROLLO } from './load-guide.pdf';
+
 export interface LiquidationSnapshotOrder {
   guia: string;
   code: string;
@@ -79,7 +81,15 @@ export function pieLiquidacion(folio: string, sello: string): string {
     <span>Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>`;
 }
 
-export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boolean; reimpresa_en?: string }): string {
+/** Una sola redacción para la carta y el ticket. */
+const LEGAL = 'Entrego a la caja el efectivo contado y las referencias de transferencia de los pedidos entregados que aquí se listan, y la mercancía de los que no se entregaron. Lo que no se entregó sale en otra guía o se devuelve en Kepler. Ambas partes reconocen las cifras de este comprobante.';
+const REGRESAN = 'No se cobran. Salen otro día en otra guía o, si ya agotaron sus intentos, van a devolución y nota de crédito en Kepler.';
+
+/** Lo que regresa vale su documento de Kepler; si todavía no tiene, el total del pedido (marcado). */
+const valorDe = (p: LiquidationSnapshotOrder): number | null => p.document_total ?? p.pedido_total ?? null;
+
+/** Lo que regresa y lo entregado, con sus subtotales: las mismas cuentas para la carta y el ticket. */
+function bloquesDe(s: LiquidationSnapshot) {
   // Arriba lo PENDIENTE (regresa a la sucursal): es lo primero que la caja tiene que revisar y
   // recibir de vuelta. Abajo lo entregado y liquidado, con su subtotal (pedido de Francisco, 2026-10-10).
   // Un pedido que salió en más de una guía de esta vuelta y volvió en cada una es UNA sola
@@ -94,9 +104,19 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
   }
   const pendientes = [...porPedido.values()];
   const entregados = s.pedidos.filter((p) => p.estado === 'entregado');
+  return {
+    pendientes,
+    entregados,
+    valorPendiente: pendientes.reduce((t, p) => t + Number(valorDe(p) ?? 0), 0),
+    sumaEnt: (k: 'document_total' | 'efectivo' | 'transferencia') => entregados.reduce((t, p) => t + Number(p[k] ?? 0), 0),
+  };
+}
 
-  // Lo que regresa vale su documento de Kepler; si todavía no tiene, el total del pedido (marcado).
-  const valorDe = (p: LiquidationSnapshotOrder): number | null => p.document_total ?? p.pedido_total ?? null;
+/** «Cuadra», «Faltante $X» o «Sobrante $X». */
+const difTexto = (dif: number): string => (dif === 0 ? 'Cuadra' : dif < 0 ? `Faltante $${m(-dif)}` : `Sobrante $${m(dif)}`);
+
+export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boolean; reimpresa_en?: string }): string {
+  const { pendientes, entregados, valorPendiente, sumaEnt } = bloquesDe(s);
   const filasPendientes = pendientes
     .map((p) => {
       const v = valorDe(p);
@@ -110,7 +130,6 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
       </tr>`;
     })
     .join('');
-  const valorPendiente = pendientes.reduce((t, p) => t + Number(valorDe(p) ?? 0), 0);
 
   const filasEntregados = entregados
     .map((p) => `<tr>
@@ -124,11 +143,10 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
         <td class="r mono">$${m(p.transferencia)}${p.referencia ? `<div class="nd">ref. ${esc(p.referencia)}</div>` : ''}</td>
       </tr>`)
     .join('');
-  const sumaEnt = (k: 'document_total' | 'efectivo' | 'transferencia') => entregados.reduce((t, p) => t + Number(p[k] ?? 0), 0);
 
   const bloquePendientes = pendientes.length
     ? `<h2 class="sec pend">Pendientes: regresan a la sucursal (${pendientes.length})</h2>
-<p class="sec-n">No se cobran. Salen otro día en otra guía o, si ya agotaron sus intentos, van a devolución y nota de crédito en Kepler.</p>
+<p class="sec-n">${REGRESAN}</p>
 <table>
   <thead><tr><th>Guía</th><th>Pedido</th><th>Cliente</th><th>Documento Kepler</th><th>Motivo</th><th class="r">Documento</th></tr></thead>
   <tbody>${filasPendientes}
@@ -150,7 +168,7 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
     .join('');
 
   const dif = s.cash_difference;
-  const difTxt = dif === 0 ? 'Cuadra' : dif < 0 ? `Faltante $${m(-dif)}` : `Sobrante $${m(dif)}`;
+  const difTxt = difTexto(dif);
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(s.folio)}</title>
 <style>
@@ -223,11 +241,82 @@ ${bloqueEntregados}
 </div>
 ${s.notas ? `<div class="notas"><b>Notas:</b> ${esc(s.notas)}</div>` : ''}
 
-<p class="legal">Entrego a la caja el efectivo contado y las referencias de transferencia de los pedidos entregados que aquí se listan, y la mercancía de los que no se entregaron. Lo que no se entregó sale en otra guía o se devuelve en Kepler. Ambas partes reconocen las cifras de este comprobante.</p>
+<p class="legal">${LEGAL}</p>
 
 <div class="firmas">
   <div><span class="quien">${esc(s.repartidor || '')}</span>Nombre y firma de quien entregó</div>
   <div><span class="quien">${esc(s.liquidada_por || '')}</span>Nombre y firma de quien recibe (caja)</div>
 </div>
+</body></html>`;
+}
+
+/**
+ * `[MCP.62]` El mismo comprobante en el rollo de 80 mm (el dev, 2026-12-15). Mismas cuentas (`bloquesDe`), avisos, texto
+ * que se firma y firmas que la carta; el orden también: primero lo que regresa, luego lo cobrado y al final el cuadre.
+ */
+export function htmlLiquidacionTicket(s: LiquidationSnapshot, opts: { reimpresion: boolean; sello: string }): string {
+  const { pendientes, entregados, valorPendiente, sumaEnt } = bloquesDe(s);
+  const f = (a: string, b: string): string => `<div class="f"><span>${a}</span><span>${b}</span></div>`;
+  const doc = (p: LiquidationSnapshotOrder): string => `<div>${esc(p.cliente || '—')}</div><div>${esc(p.guia)} · Kepler: ${p.folio_digital ? esc(p.folio_digital) : '—'}</div>`;
+  const $ = (n: number | null | undefined): string => '$' + m(n);
+
+  const regresan = pendientes
+    .map((p) => {
+      const v = valorDe(p);
+      return `<div class="p">${f(`<b>${esc(p.code)}</b>`, `<b>${v == null ? '—' : $(v)}</b>`)}${doc(p)}
+  <div>${esc(ESTADO[p.estado])}${p.nota ? `: ${esc(p.nota)}` : ''}${v != null && p.document_total == null ? ' (valor del pedido)' : ''}</div></div>`;
+    })
+    .join('');
+  const cobrados = entregados
+    .map((p) => `<div class="p">${f(`<b>${esc(p.code)}</b>`, `<b>${p.document_total == null ? '—' : $(p.document_total)}</b>`)}${doc(p)}
+  ${p.resultado === 'con_diferencia' || p.nota ? `<div>${p.resultado === 'con_diferencia' ? 'Con diferencia' : 'Entregado'}${p.nota ? `: ${esc(p.nota)}` : ''}</div>` : ''}
+  ${f('Efectivo', $(p.efectivo))}${f(`Transferencia${p.referencia ? ` · ref. ${esc(p.referencia)}` : ''}`, $(p.transferencia))}</div>`)
+    .join('');
+  const conteo = s.conteo.filter((c) => c.piezas > 0).map((c) => f(`${esc(c.label)} × ${c.piezas}`, $(c.importe))).join('');
+  const sucursales = (s.por_sucursal?.length ?? 0) > 1
+    ? (s.por_sucursal ?? []).map((b) => f(`Cobrado en el Kepler de ${esc(b.sucursal)}${b.sucursal_nombre ? ' ' + esc(b.sucursal_nombre) : ''} (${b.entregados})${b.documentos_sin_total ? ` · ${b.documentos_sin_total} sin total` : ''}`, $(b.documents_total))).join('')
+    : '';
+
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(s.folio)}</title>
+<style>
+${CSS_ROLLO}h2{margin-top:3mm;font-size:10pt}
+.f span:last-child{white-space:nowrap;text-align:right}
+.b{padding:2mm 0;border-bottom:1px solid #000}
+</style></head><body>
+<div class="c">
+  <div class="emp">${esc(s.empresa)}</div>
+  <div>Liquidación de guías de carga</div>
+  <div class="folio">${esc(s.folio)}</div>
+  ${opts.reimpresion ? '<div class="reimp">REIMPRESIÓN</div>' : ''}
+</div>
+<div class="datos">
+  <div><b>Entregó:</b> ${esc(s.repartidor || '—')}</div>
+  <div><b>Sucursal:</b> ${esc(s.sucursal)} ${esc(s.sucursal_nombre || '')}</div>
+  <div><b>Fecha:</b> ${esc(dmy(s.fecha))}</div>
+  <div><b>Guías:</b> ${s.guias.map((g) => `${esc(g.folio)} (${esc(g.ruta)})`).join(', ')}</div>
+</div>
+${pendientes.length ? `<h2>Pendientes: regresan a la sucursal (${pendientes.length})</h2>
+<p class="chico">${REGRESAN}</p>
+${regresan}<div class="b">${f('<b>Valor de lo que regresa</b>', `<b>${$(valorPendiente)}</b>`)}</div>` : ''}
+<h2>Entregados y liquidados (${entregados.length})</h2>
+${cobrados || '<div class="p">Ningún pedido entregado.</div>'}
+${entregados.length ? `<div class="b"><b>Subtotal entregado</b>${f('Documentos', $(sumaEnt('document_total')))}${f('Efectivo', $(sumaEnt('efectivo')))}${f('Transferencia', $(sumaEnt('transferencia')))}</div>` : ''}
+<h2>Efectivo contado</h2>
+${conteo || '<div>Sin efectivo.</div>'}
+<h2>Cuadre</h2>
+${f('Documentos de Kepler entregados', $(s.documents_total))}
+${sucursales}
+${s.documentos_sin_total ? `<div>${s.documentos_sin_total} documento(s) sin total en el sistema: no se suman.</div>` : ''}
+${f('Transferencias declaradas', $(s.declared_transfer))}
+${f('Efectivo declarado al entregar', $(s.declared_cash))}
+${f('Documentos − lo declarado', $(s.por_cobrar))}
+${s.sin_explicar ? `<div><b>Sin explicar por pedido: ${$(Math.abs(s.sin_explicar))}</b> (pedidos entregados "completo" cuyo cobro no cuadra con su documento; ver notas).</div>` : ''}
+${f('Efectivo contado en caja', $(s.counted_cash))}
+<div class="tot c">Efectivo: ${esc(difTexto(s.cash_difference))}</div>
+${s.notas ? `<p class="chico"><b>Notas:</b> ${esc(s.notas)}</p>` : ''}
+<p class="chico">${LEGAL}</p>
+<div class="firma"><b>${esc(s.repartidor || '')}</b>Nombre y firma de quien entregó</div>
+<div class="firma"><b>${esc(s.liquidada_por || '')}</b>Nombre y firma de quien recibe (caja)</div>
+<p class="chico c">${opts.reimpresion ? 'Reimpresa' : 'Liquidada'} ${esc(opts.sello)} · documento interno</p>
 </body></html>`;
 }

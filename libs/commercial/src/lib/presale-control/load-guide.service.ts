@@ -29,7 +29,7 @@ import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { AnexoVentaService } from '../commercial-sales-documents/anexo-venta.service';
 import { PresaleControlService } from './presale-control.service';
 import { htmlGuiaCarga, htmlGuiaTicket, pieGuiaCarga, type LoadGuideSnapshot } from './load-guide.pdf';
-import { htmlLiquidacion, pieLiquidacion, type LiquidationSnapshot } from './load-guide-liquidation.pdf';
+import { htmlLiquidacion, htmlLiquidacionTicket, pieLiquidacion, type LiquidationSnapshot } from './load-guide-liquidation.pdf';
 import {
   bloqueoSucursalesLiquidacion,
   completarGrupos,
@@ -574,6 +574,7 @@ export class LoadGuideService {
     query: Record<string, unknown> | undefined,
     quien: QuienPide,
   ): Promise<{ pdf: Buffer; liquidacion: LoadGuideLiquidation }> {
+    const papel = papelDe(query?.['paper']);
     const ids = this.idsGuias(body?.guide_ids);
     const conteo = this.conteo(body?.cash_breakdown);
     const notas = this.texto(body?.notes, 'La nota');
@@ -704,7 +705,9 @@ export class LoadGuideService {
       if (n !== ids.length) throw new ConflictException('Una de las guías cambió mientras se liquidaba: actualiza.');
 
       const sello = new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
-      const pdf = await this.pdf.renderPdf(htmlLiquidacion(snap, { reimpresion: false }), pieLiquidacion(folio, 'liquidada ' + sello));
+      const pdf = papel === 'ticket'
+        ? await this.pdf.renderRollo(htmlLiquidacionTicket(snap, { reimpresion: false, sello }))
+        : await this.pdf.renderPdf(htmlLiquidacion(snap, { reimpresion: false }), pieLiquidacion(folio, 'liquidada ' + sello));
       const [liquidacion] = await this.leerLiquidaciones(trx, { id: liqId, branches: null });
       this.logger.log(`[MCP.7] ${folio}: ${ids.length} guía(s) de ${p.rider_user_id}, contado ${contado} vs declarado ${p.declared_cash} (dif ${diferencia})`);
       return { pdf, liquidacion };
@@ -723,6 +726,7 @@ export class LoadGuideService {
 
   /** `[MCP.7]` Reimprime el comprobante desde su foto, marcado REIMPRESIÓN. */
   async reimprimirLiquidacion(id: string, query: Record<string, unknown> | undefined, quien: QuienPide): Promise<{ pdf: Buffer; liquidacion: LoadGuideLiquidation }> {
+    const papel = papelDe(query?.['paper']);
     if (!UUID_RE.test(id)) throw new BadRequestException('id de liquidación inválido');
     const branches = await this.sucursalesCaja(query, quien);
     if (branches !== null && branches.length === 0) throw new NotFoundException('Liquidación no encontrada.');
@@ -731,10 +735,12 @@ export class LoadGuideService {
       if (!visible) throw new NotFoundException('Liquidación no encontrada.');
       const fila = (await trx('commercial.load_guide_liquidations').where({ id }).first('snapshot')) as { snapshot: LiquidationSnapshot };
       const sello = new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
-      const pdf = await this.pdf.renderPdf(
-        htmlLiquidacion(fila.snapshot, { reimpresion: true, reimpresa_en: sello }),
-        pieLiquidacion(visible.folio, 'reimpresa ' + sello),
-      );
+      const pdf = papel === 'ticket'
+        ? await this.pdf.renderRollo(htmlLiquidacionTicket(fila.snapshot, { reimpresion: true, sello }))
+        : await this.pdf.renderPdf(
+            htmlLiquidacion(fila.snapshot, { reimpresion: true, reimpresa_en: sello }),
+            pieLiquidacion(visible.folio, 'reimpresa ' + sello),
+          );
       await trx('commercial.load_guide_liquidations').where({ id }).update({ print_count: trx.raw('print_count + 1') });
       const [liquidacion] = await this.leerLiquidaciones(trx, { id, branches: null });
       return { pdf, liquidacion };

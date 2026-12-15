@@ -19,6 +19,17 @@ describe('[MCP.61] en qué papel sale la guía', () => {
     http.verify();
   });
 
+  it('[MCP.62] el comprobante sale en ticket al liquidar y al reimprimir; en carta si se pide', () => {
+    const s = TestBed.inject(AlmacenPreventaService), http = TestBed.inject(HttpTestingController);
+    s.liquidate({ guide_ids: ['g1'] } as never).subscribe();
+    expect(http.expectOne((r) => r.url.endsWith('/liquidate')).request.params.get('paper')).toBe('ticket');
+    s.reprintLiquidation('l1').subscribe();
+    expect(http.expectOne((r) => r.url.endsWith('/l1/print')).request.params.get('paper')).toBe('ticket');
+    s.reprintLiquidation('l1', 'letter').subscribe();
+    expect(http.expectOne((r) => r.url.endsWith('/l1/print')).request.params.get('paper')).toBe('letter');
+    http.verify();
+  });
+
   it('«Imprimir guía» manda ticket y «En carta» manda carta', () => {
     const api = { printGuide: vi.fn(() => of(new HttpResponse({ body: new Blob(), headers: new HttpHeaders() }))), listGuides: vi.fn(() => of(null)), liquidationPreview: vi.fn(() => of(null)), liquidations: vi.fn(() => of(null)) };
     TestBed.overrideProvider(AlmacenPreventaService, { useValue: new Proxy(api, { get: (o, k) => (o as Record<string | symbol, unknown>)[k] ?? (() => of(null)) }) });

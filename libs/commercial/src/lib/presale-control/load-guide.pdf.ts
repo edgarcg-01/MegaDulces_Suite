@@ -131,6 +131,22 @@ td{padding:5px 6px;border-bottom:1px solid var(--line-2);vertical-align:top}
 </body></html>`;
 }
 
+/** `[MCP.61]` El estilo de lo que sale en el rollo de 80 mm (guía y liquidación): 72 mm útiles, todo en negro. */
+export const CSS_ROLLO = `*{box-sizing:border-box;margin:0;padding:0}
+body{width:72mm;padding:3mm;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;font-size:9pt;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.c{text-align:center}
+.emp{font-size:13pt;font-weight:700}
+.folio{font-size:12pt;font-weight:700}
+.reimp{display:inline-block;margin-top:1mm;padding:0 2mm;border:1px solid #000;font-weight:700}
+.datos,.p{padding:2mm 0;border-bottom:1px dashed #000}
+.f{display:flex;justify-content:space-between;gap:2mm}
+.f b:last-child{white-space:nowrap}
+.tot{padding:2mm 0;border-bottom:2px solid #000;font-size:12pt;font-weight:700}
+.chico{margin-top:2mm;font-size:7.5pt}
+.firma{margin-top:15mm;padding-top:1mm;border-top:1px solid #000;text-align:center;font-size:8pt}
+.firma b{display:block;font-size:9pt}
+`;
+
 /**
  * `[MCP.61]` La misma guía en el rollo de 80 mm (el dev, 2026-12-15: «el formato de guía también es en tamaño de
  * ticket»). Mismos datos congelados, importes, texto legal y firmas que la carta; sólo cambia el acomodo: un pedido por
@@ -150,20 +166,7 @@ export function htmlGuiaTicket(s: LoadGuideSnapshot, opts: { reimpresion: boolea
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(s.folio)}</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{width:72mm;padding:3mm;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;font-size:9pt;line-height:1.3;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.c{text-align:center}
-.emp{font-size:13pt;font-weight:700}
-.folio{font-size:12pt;font-weight:700}
-.reimp{display:inline-block;margin-top:1mm;padding:0 2mm;border:1px solid #000;font-weight:700}
-.datos,.p{padding:2mm 0;border-bottom:1px dashed #000}
-.f{display:flex;justify-content:space-between;gap:2mm}
-.f b:last-child{white-space:nowrap}
-.tot{padding:2mm 0;border-bottom:2px solid #000;font-size:12pt;font-weight:700}
-.chico{margin-top:2mm;font-size:7.5pt}
-.firma{margin-top:15mm;padding-top:1mm;border-top:1px solid #000;text-align:center;font-size:8pt}
-.firma b{display:block;font-size:9pt}
-</style></head><body>
+${CSS_ROLLO}</style></head><body>
 <div class="c">
   <div class="emp">${esc(s.empresa)}</div>
   <div>Guía de carga de preventa</div>

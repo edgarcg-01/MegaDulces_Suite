@@ -266,7 +266,8 @@ const dmy = (v: string | null | undefined): string => {
                       <span class="num" [class.gc-bad]="x.cash_difference < 0" [class.gc-warn]="x.cash_difference > 0">{{ x.cash_difference === 0 ? 'Cuadra' : (x.cash_difference < 0 ? 'Faltan ' : 'Sobran ') + money(abs(x.cash_difference)) }}</span>
                       @if (x.notes) { <span class="gc-cobro">{{ x.notes }}</span> }
                     </td>
-                    <td role="cell" data-label="Comprobante" class="ta-r"><button pButton type="button" class="p-button-sm p-button-outlined" [loading]="reimprimiendo() === x.id" [disabled]="!!reimprimiendo()" (click)="reimprimirLiquidacion(x.id)" [attr.aria-label]="'Reimprimir ' + x.folio"><span class="p-button-icon pi pi-print" aria-hidden="true"></span></button></td>
+                    <td role="cell" data-label="Comprobante" class="ta-r"><button pButton type="button" class="p-button-sm p-button-outlined" [loading]="reimprimiendo() === x.id" [disabled]="!!reimprimiendo()" (click)="reimprimirLiquidacion(x.id)" [attr.aria-label]="'Reimprimir ' + x.folio"><span class="p-button-icon pi pi-print" aria-hidden="true"></span></button>
+                      <button type="button" class="gc-link gc-carta" [disabled]="!!reimprimiendo()" (click)="reimprimirLiquidacion(x.id, 'letter')" [attr.aria-label]="'Reimprimir en carta ' + x.folio">En carta</button></td>
                   </tr>
                 }
               </tbody>
@@ -576,11 +577,11 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
     });
   }
 
-  reimprimirLiquidacion(id: string): void {
+  reimprimirLiquidacion(id: string, papel: 'ticket' | 'letter' = 'ticket'): void {
     const win = window.open('', '_blank');
     this.reimprimiendo.set(id);
     this.msg.set(null);
-    this.api.reprintLiquidation(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.reprintLiquidation(id, papel).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (res) => {
         this.reimprimiendo.set(null);
         this.abrirPdf(win, res.body as Blob, res.headers.get('X-Liquidacion-Folio') || 'comprobante');
