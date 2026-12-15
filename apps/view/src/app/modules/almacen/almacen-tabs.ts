@@ -366,6 +366,7 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
     match: ['/almacen/etiquetas'],
     tabs: [
       { label: 'Por etiquetar', icon: 'pi pi-print', route: '/almacen/etiquetas', permission: Permission.ALMACEN_ETIQUETAS_CAJA, exact: true },
+      { label: 'Al recibir', icon: 'pi pi-box', route: '/almacen/etiquetas/recibir', permission: Permission.ALMACEN_ETIQUETAS_CAJA, exact: true },
       { label: 'Catálogo de Kepler', icon: 'pi pi-exclamation-circle', route: '/almacen/etiquetas/catalogo', permission: Permission.ALMACEN_ETIQUETAS_CAJA, exact: true },
     ],
   },

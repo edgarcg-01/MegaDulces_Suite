@@ -2461,6 +2461,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
       },
       {
+        // `[PQ.112.12]` Etiquetar al recibir: la PC del andén da número a cada caja y le imprime su etiqueta con la
+        // caducidad de esa caja (recepción por escaneo, E1). Misma clave que la cola de Kepler.
+        path: 'etiquetas/recibir',
+        loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas-recibir.component').then(m => m.AlmacenEtiquetasRecibirComponent),
+        canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
+      },
+      {
         // `[RE.ETQ.3.2]` Lo que el catálogo de Kepler tiene mal en lo recibido en caja (para Compras). Misma clave.
         path: 'etiquetas/catalogo',
         loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas-catalogo.component').then(m => m.AlmacenEtiquetasCatalogoComponent),
