@@ -44,6 +44,23 @@ export interface FilaDeFicha extends FilaDeEscalera {
   nombre: string | null;
 }
 
+/** Lo que `registrarEn` necesita: ya validado, con el alcance revisado y dentro de la transacción de quien llama. */
+export interface RegistroDeCajasEnTransaccion {
+  tenantId: string;
+  quien: string | null;
+  /** Hoy en la Ciudad de México (`AAAA-MM-DD`). */
+  dia: string;
+  sucursal: string;
+  sku: string;
+  llave: string;
+  /** Ordenadas por consecutivo. */
+  pedidas: RegistrarCajasRequest['cajas'];
+  oc_folio: string | null;
+  vale_folio: string | null;
+  receiving_session_id: string | null;
+  scan_line_id: string | null;
+}
+
 /**
  * La caja de un producto según la ficha de la sucursal: el peldaño mayor cuyo factor CAPTURADO confirma el costo
  * de ese peldaño (`factorDeLaEscalera`, el mismo árbitro del conteo). Si la ficha no lo confirma o se contradice,
@@ -111,7 +128,24 @@ export class ReceivingBoxesService {
     const pasada = pedidas.find((c) => c.caducidad != null && mesPasado(c.caducidad, dia));
     if (pasada) throw new BadRequestException(`La caducidad ${mesCorto(pasada.caducidad)} ya pasó: no se etiqueta mercancía caducada.`);
 
-    return this.tenantKnex.run(async (trx) => {
+    return this.tenantKnex.run((trx) =>
+      this.registrarEn(trx, {
+        tenantId, quien: quien.nombre, dia, sucursal, sku: String(body.sku).trim(), llave, pedidas,
+        oc_folio: body.oc_folio?.trim() || null, vale_folio: body.vale_folio?.trim() || null,
+        receiving_session_id: body.receiving_session_id ?? null, scan_line_id: null,
+      }),
+    );
+  }
+
+  /**
+   * El registro de las cajas DENTRO de una transacción que ya abrió quien llama: lo usa `registrar` y lo usa la
+   * recepción contra la OC (`[PQ.112.13]`), que registra lo recibido y sus cajas en un solo acto (ley 6). Quien llama
+   * ya validó el pedido, el alcance y que ninguna caducidad haya pasado.
+   */
+  async registrarEn(trx: Knex, e: RegistroDeCajasEnTransaccion): Promise<RegistrarCajasResponse> {
+    const { tenantId, dia, sucursal, sku, llave, pedidas } = e;
+    const quien = { nombre: e.quien };
+    {
       const rollo = await this.rolloDelDia(trx, dia);
       if (!rollo) {
         throw new ConflictException(
@@ -122,11 +156,10 @@ export class ReceivingBoxesService {
       // Un envío a la vez por producto, sucursal y día: el número de caja del día lo da el servidor, así dos PC (o dos
       // pestañas) que etiquetan el mismo producto no imprimen las dos «caja 4». El consecutivo que manda la pantalla
       // sólo dice el orden de las cajas dentro del envío.
-      const sku = String(body.sku).trim();
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`pq112.12:${tenantId}:${sucursal}:${sku}:${dia}`]);
 
       const previas = await this.porLlave(trx, tenantId, llave);
-      if (previas.length) return this.respuestaRepetida(previas, pedidas, sucursal, body.sku, rollo);
+      if (previas.length) return this.respuestaRepetida(previas, pedidas, sucursal, sku, rollo);
 
       const [producto] = await this.fichas(trx, sucursal, [sku]);
       if (!producto) throw new NotFoundException(`El SKU ${sku} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
@@ -152,9 +185,11 @@ export class ReceivingBoxesService {
         caducidad: c.caducidad ?? null,
         dia_recepcion: dia,
         color_rollo: rollo.color,
-        oc_folio: body.oc_folio?.trim() || null,
-        vale_folio: body.vale_folio?.trim() || null,
-        receiving_session_id: body.receiving_session_id ?? null,
+        oc_folio: e.oc_folio,
+        vale_folio: e.vale_folio,
+        receiving_session_id: e.receiving_session_id,
+        // `[PQ.112.13]` la caja dice de qué producto recibido salió (sólo en la recepción contra la OC).
+        scan_line_id: e.scan_line_id,
         created_by: quien.nombre,
         updated_by: quien.nombre,
       }));
@@ -164,7 +199,8 @@ export class ReceivingBoxesService {
          SELECT ${columnas.map((c) => `x.${c}`).join(', ')}
            FROM jsonb_to_recordset(?::jsonb) AS x(tenant_id uuid, request_key text, sucursal text, sku text, nombre text,
                 unidad text, unidad_base text, uxc numeric, consecutivo int, caducidad date, dia_recepcion date,
-                color_rollo text, oc_folio text, vale_folio text, receiving_session_id uuid, created_by text, updated_by text)
+                color_rollo text, oc_folio text, vale_folio text, receiving_session_id uuid, scan_line_id uuid,
+                created_by text, updated_by text)
          ON CONFLICT (tenant_id, request_key, consecutivo) WHERE request_key IS NOT NULL DO NOTHING
          RETURNING id`,
         [JSON.stringify(filas)],
@@ -172,14 +208,14 @@ export class ReceivingBoxesService {
       if (insertadas.length !== filas.length) {
         // Otra solicitud con la misma llave entró en el mismo instante: ésta devuelve lo de aquélla.
         this.logger.warn(`[PQ.112.12] envío ${llave}: ${filas.length - insertadas.length} caja(s) ya las registró otra solicitud`);
-        return this.respuestaRepetida(await this.porLlave(trx, tenantId, llave), pedidas, sucursal, body.sku, rollo);
+        return this.respuestaRepetida(await this.porLlave(trx, tenantId, llave), pedidas, sucursal, sku, rollo);
       }
       await trx('commercial.receiving_box_events').insert(
         insertadas.map((r: { id: string }) => ({ tenant_id: tenantId, box_id: r.id, evento: 'impresa', created_by: quien.nombre })),
       );
       const cajas = (await this.porLlave(trx, tenantId, llave)).map(conNombre);
       return { cajas, etiquetas: cajas.map(etiquetaDeCaja), rollo: { color: rollo.color, hex: rollo.hex }, repetido: false };
-    });
+    }
   }
 
   /** `GET commercial/receiving/boxes/:numero` — la caja de una etiqueta. */
@@ -338,7 +374,7 @@ export class ReceivingBoxesService {
   }
 
   /** Los productos de la ficha de UNA sucursal, con su caja. Los SKU que no están en la ficha no vuelven. */
-  private async fichas(trx: Knex, sucursal: string, skus: string[]): Promise<ProductoParaCaja[]> {
+  async fichas(trx: Knex, sucursal: string, skus: string[]): Promise<ProductoParaCaja[]> {
     if (!skus.length) return [];
     const { rows } = await trx.raw(
       `SELECT l.sku, l.sucursal, l.u1_label, l.u2_label, l.u3_label, l.f2_cap, l.f3_cap, l.f2_costo, l.f3_costo,
@@ -411,7 +447,7 @@ export class ReceivingBoxesService {
 }
 
 /** El empaque dice el mes: una caducidad es «pasada» si su mes es anterior al de hoy (DIC 26 vale todo diciembre). */
-function mesPasado(caducidad: string, hoy: string): boolean {
+export function mesPasado(caducidad: string, hoy: string): boolean {
   return String(caducidad).slice(0, 7) < String(hoy).slice(0, 7);
 }
 

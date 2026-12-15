@@ -56,7 +56,7 @@ import { FRESHNESS_UNKNOWN, Freshness, composeFreshness, evalInput, laneAt } fro
 const AREA = 'compras';
 import {
   clasificarRecepciones, filtroSucursalOc, OcAbierta, OcDocRow, OcFollowupRow, OcHistoryRow, OcLineRow, OcReceiptRow,
-  resumenOcAbiertas, TOPE_CONSULTA_OC, EstadoCadena,
+  resumenOcAbiertas, SQL_OC_ABIERTA, TOPE_CONSULTA_OC, EstadoCadena,
 } from './oc-abiertas';
 
 /**
@@ -3442,14 +3442,14 @@ export class CommercialReplenishmentService {
                  to_jsonb(o.*)->>'pendiente_en_erp' AS pendiente_en_erp
             FROM analytics.erp_purchase_orders o
            WHERE tenant_id = :t   -- la vista no tiene RLS: el tenant se filtra explícito
-             AND doc_date >= CURRENT_DATE - 120
-             AND NOT cerrada
+             -- La regla de «OC abierta» (120 días, sin orden de entrada viva, no cancelada [PQ.29]) es UNA pieza:
+             -- SQL_OC_ABIERTA en oc-abiertas.ts, que comparte con la recepción del andén [PQ.112.13].
              -- [PQ.29] Una OC CANCELADA en Kepler (c43 = 'C', monto en $0) no está abierta: no
              -- espera mercancía. Medido el 2026-10-29: 298 de las 447 que mostraba la bandeja
              -- (67 %). Acá sólo C, porque F/R con vale vivo sí esperan su entrada; desde [PQ.112.10]
              -- el motor del pedido tampoco las saca (en_camino de la vista). Y cerrada ya no cuenta
              -- una orden de entrada CANCELADA (+11 OC en esta bandeja el 2026-12-14).
-             AND estatus <> 'C'
+             AND ${SQL_OC_ABIERTA}
              AND dias_abierta >= :mind
              -- [RA-PRO.60] alcance: la lista viaja como texto ('01,08') para no depender de cómo
              -- expande knex un arreglo en un raw con nombres. Vacía nunca llega (se corta antes).

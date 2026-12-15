@@ -1,0 +1,78 @@
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
+import type {
+  LecturaEnLaOc,
+  LigarCodigoRequest,
+  OcParaRecibirDetalle,
+  OcsParaRecibirResponse,
+  RecibidoRegistrado,
+  RegistrarRecibidoRequest,
+  RegistrarRecibidoResponse,
+} from '@megadulces/contracts';
+import { RecepcionPorOcService } from './recepcion-por-oc.service';
+
+/**
+ * `[PQ.112.13]` Recibir el camión contra la OC de Kepler, escaneando (E2a, anexo R §9b), en sombra: nada mueve
+ * existencia ni escribe en Kepler.
+ *
+ * La clave es la del Andén, `COMMERCIAL_INVENTORY_RECIBIR`: es el mismo acto —recibir lo que llegó—. Las cajas que se
+ * registran aquí no piden además `ALMACEN_ETIQUETAS_CAJA`: quien recibe etiqueta lo que recibe (DR24, ambas al puesto).
+ * El alcance por sucursal lo aplica el servicio.
+ */
+@ApiTags('commercial-receiving')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Controller('commercial/receiving/oc')
+export class RecepcionPorOcController {
+  constructor(private readonly service: RecepcionPorOcService) {}
+
+  @Get()
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Las OC abiertas de la sucursal, la más reciente primero, con cuántos productos traen y cuántos ya se recibieron. Con tope.' })
+  ocs(@Query('sucursal') sucursal: string): Promise<OcsParaRecibirResponse> {
+    return this.service.ocs(sucursal);
+  }
+
+  @Get(':folio')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Una OC para recibir: sus productos SIN la cantidad pedida (conteo ciego), lo recibido y lo que no venía en la OC.' })
+  oc(@Param('folio') folio: string, @Query('sucursal') sucursal: string): Promise<OcParaRecibirDetalle> {
+    return this.service.oc(folio, sucursal);
+  }
+
+  @Get(':folio/read')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Qué es un código escaneado dentro de esta OC: producto, ambiguo, desconocido o número de caja ya etiquetada.' })
+  leer(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Query('codigo') codigo: string): Promise<LecturaEnLaOc> {
+    return this.service.leer(folio, sucursal, codigo);
+  }
+
+  @Post(':folio/links')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Liga un código que Kepler no conoce a un producto de la OC; queda pendiente de Compras. Repetirla no duplica.' })
+  ligar(@Param('folio') folio: string, @Body() body: LigarCodigoRequest): Promise<LecturaEnLaOc> {
+    return this.service.ligar(folio, body);
+  }
+
+  @Post(':folio/received')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({
+    summary:
+      'Lo recibido de UN producto y sus cajas (cada una con su caducidad y su número) en un solo acto. ' +
+      'request_key: repetir el mismo envío devuelve lo mismo (repetido=true), no crea otro.',
+  })
+  registrar(@Param('folio') folio: string, @Body() body: RegistrarRecibidoRequest): Promise<RegistrarRecibidoResponse> {
+    return this.service.registrar(folio, body);
+  }
+
+  @Post('received/:id/void')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Anula lo recibido de un producto y sus cajas vigentes, con motivo. No borra; la segunda vez no hace nada.' })
+  anular(@Param('id') id: string, @Body() body: { motivo?: string | null }): Promise<RecibidoRegistrado> {
+    return this.service.anular(id, body?.motivo);
+  }
+}
