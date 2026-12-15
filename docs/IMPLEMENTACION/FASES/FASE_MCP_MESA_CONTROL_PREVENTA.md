@@ -265,6 +265,12 @@ documento al entregar. **MCP.7** (liquidación) es el que retira el papel de la 
 | **D22** | El catálogo de cotizar enseña la **existencia** de la sucursal. |
 | **D23** | El **QR de la etiqueta abre el pedido en la cámara de CUALQUIER celular**, con o sin usuario, y **con montos**: almacén, caja, vendedor, chofer y cliente (David, 2026-11-25: «quiero que funcione para todos sin excepciones»; aprobado por Edgar, comunicado por David). La autoridad es una liga **firmada que vence a los 30 días**. Advertencia dicha a David: la liga es una llave al portador; quien vea la bolsa ve lo que compró ese cliente y cuánto. |
 
+**Respondida por Edgar (2026-12-14, MCP.41, propuesta de Francisco):**
+
+| # | Decisión |
+|---|---|
+| **D24** | La vendedora **puede cancelar desde su app con el surtido empezado sólo si** el surtidor avisó «no hubo nada» (MCP.27), el surtido no se cerró y el pedido no tiene documento en Kepler. Todo lo demás de la regla de MCP.18/MCP.21 queda igual, y el motivo sigue obligatorio, ya marcado en «No hay lo que pidió». Opción A de tres; se descartaron B (que lo cancele Comercial: ya puede y no lo hizo en 0 de 32) y C (que el aviso cancele solo: contradice MCP.27). Detalle en §6.12. |
+
 Decisiones de implementación de Claude (anunciadas a David el 2026-11-24): los productos sin código de barras
 conservan «Marcar bien a mano» (sin eso el pedido no se podría terminar); el código de barras del pedido codifica
 sólo números (`99` + año + folio a 6) porque el folio completo no cabe en 32 mm, y el QR lleva el folio completo;
@@ -699,7 +705,7 @@ pasa a venta en un toque con precios de hoy, y su catálogo dice la existencia.
   casi no se verá).
 - Telemarketing sigue pasando a pedido por COT.7 (Kepler), con la escritura apagada: decisión de Edgar, no se tocó.
 
-### 6.12 MCP.41 — la vendedora cancela el pedido en el que «no hubo nada» (⬜ ficha, 2026-12-14; espera el «sí» de Edgar)
+### 6.12 MCP.41 — la vendedora cancela el pedido en el que «no hubo nada» (⬜ ficha aprobada, 2026-12-14: Edgar firmó D24)
 
 **Pedido de Francisco (2026-12-14, con la captura de «Pedidos» de un vendedor):** *«para cancelar pedidos por no tener
 existencia, desde la interfaz del vendedor»*. Al medirlo salió que el caso ya estaba decidido y que dos piezas chocan.
@@ -729,7 +735,7 @@ existencia, desde la interfaz del vendedor»*. Al medirlo salió que el caso ya 
 4. Comercial (`/comercial/orders`, `COMMERCIAL_ORDERS_CANCELAR`) no tiene ese freno (sólo aplica a «es suyo»), pero
    nadie canceló ninguno de los 32.
 
-**Ficha (borrador; propuesta de Francisco, 2026-12-14):**
+**Ficha (propuesta de Francisco, 2026-12-14; aprobada por Edgar el mismo día):**
 
 | | |
 |---|---|
@@ -740,7 +746,7 @@ existencia, desde la interfaz del vendedor»*. Al medirlo salió que el caso ya 
 | Datos | `presale_picks.empty_reported_at/by/by_name` (ya existen, MCP.27); sin migración |
 | Heredado | `cancel()` de `commercial-orders.service.ts`, `bloqueoParaCorregir` (`justificantes.engine.ts`), `vendor/presale-status`, tarjeta de `vendor-mis-pedidos`, hoja de motivo `vendor-motivo-sheet`, `MOTIVOS_CANCELAR` (`sin_existencia` = «No hay lo que pidió») |
 
-**D24 (propuesta de Francisco, 2026-12-14; espera a Edgar).** ¿Cuándo puede la vendedora cancelar con el surtido
+**D24 — ✅ firmada por Edgar el 2026-12-14 («sí», opción A; propuesta de Francisco; queda en §4).** ¿Cuándo puede la vendedora cancelar con el surtido
 empezado? **Sólo si el surtidor avisó «no hubo nada», el surtido no se cerró y el pedido no tiene documento en Kepler.**
 Todo lo demás de D1 queda igual. *Por qué:* cumple la decisión de MCP.27 («lo cancela la vendedora») sin abrir lo que
 D1 cerró (renglones cambiando bajo la mano del surtidor), porque en este caso no hay nada que surtir. El motivo sigue
