@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Pedido: todo el pedido se puede entregar en cualquier CEDIS (PQ.194 · 2026-12-15 · en código, sin soltar)
+- «Entrega» ofrece «todo en Padre Hidalgo», «todo en Canindo» y «todo en Morelia Abastos», además de CEDIS, para el pedido completo y por producto.
+- «N con entrega propia» ya no cuenta al producto que sólo se vende en el almacén elegido, y sí cuenta lo escrito en una sucursal de unidad sin verificar.
+- Al generar o descartar el pedido, la entrega y la unidad elegidas se borran con él; antes se quedaban puestas para el siguiente, que salía directo.
+- «Se entrega en» muestra su importe con impuestos, igual que el total del producto, y avisa si a una parte le falta la tasa en Kepler. El aviso de traspasos ya no dice que salen del CEDIS cuando salen de otro almacén.
+
 ### Fixed — Clientes: cada clave de Kepler con su nombre, y Cliente 360 ve lo que el cliente compra en Kepler (ALC.10.2b · ALC.10.2f · ALC.10.2g · D-f · 2026-12-14 · en código, sin soltar)
 - El nombre de un cliente por su clave (estado de cuenta, cartera, depósitos, promociones de ruta) salía de una lista que rellenaba la clave a 5 dígitos y juntaba clientes distintos: **351 claves no encontraban su nombre y 59 mostraban el de otra clave**. Ahora cada clave tiene su renglón. De paso, 49 claves que se veían sin RFC ahora lo muestran. Falta: una clave que es dos personas según la sucursal sigue mostrando un solo nombre (ALC.10.4).
 - Clientes 360 dice **«Sin dato»** donde la venta de una clave está sumada con la de otra y no se puede separar (206 claves), en vez de cargársela a una sola o mostrar $0. Esas filas quedan al final de la lista: se encuentran buscando el nombre.
