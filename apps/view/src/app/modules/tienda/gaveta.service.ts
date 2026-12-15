@@ -1,5 +1,6 @@
 import { Injectable, OnDestroy, signal } from '@angular/core';
-import { ESC_POS_ESTADO, EstadoGaveta, calibrarGaveta, escPosAbrirGaveta, leerEstadoGaveta } from './caja-motor';
+import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
+import { ESC_POS_ESTADO, EstadoGaveta, OrdenGaveta, aperturaDeGaveta, calibrarGaveta, escPosAbrirGaveta, leerEstadoGaveta } from './caja-motor';
 
 /**
  * [PDV.34] La gaveta de la caja, conectada a la impresora de tickets (el cajón va al puerto RJ11 de
@@ -41,6 +42,13 @@ export class GavetaService implements OnDestroy {
   readonly estado = signal<EstadoGaveta>('desconectada');
   /** Desde cuándo está abierta (ms), para avisar si se queda abierta. */
   readonly abiertaDesde = signal<number | null>(null);
+  /**
+   * `[PDV.VAL]` V1 — La última apertura que vio el sensor, con su motivo (`aperturaDeGaveta`). `n` sube en cada una para
+   * que la caja la anote aunque dos seguidas traigan el mismo motivo. Sin sensor no hay aperturas: la caja no ve la gaveta.
+   */
+  readonly apertura = signal<{ motivo: MotivoGaveta; at: number; n: number } | null>(null);
+  /** La última orden de abrir que mandó la caja. */
+  private orden: OrdenGaveta | null = null;
 
   private puerto: PuertoSerial | null = null;
   private escritor: WritableStreamDefaultWriter<Uint8Array> | null = null;
@@ -75,6 +83,7 @@ export class GavetaService implements OnDestroy {
       return 'Ese puerto no contesta como impresora de tickets. Si la impresora va por USB, esta caja necesita el agente de gaveta.';
     }
     // Calibración por ciclo (calibrarGaveta): se abre y se mira si el nivel cambió.
+    this.orden = { motivo: 'calibracion', at: Date.now() };
     await this.escritor?.write(escPosAbrirGaveta(0)).catch(() => undefined);
     const c = calibrarGaveta(antes, await this.esperarByte(CICLO_MS, (b) => ((b ^ antes) & 0x04) !== 0));
     if (c === 'sin_cambio') {
@@ -88,9 +97,13 @@ export class GavetaService implements OnDestroy {
     return null;
   }
 
-  /** Manda el pulso. No marca «abierta» por adelantado: eso lo dice el sensor (o, sin sensor, nadie). */
-  async abrir(): Promise<void> {
+  /**
+   * Manda el pulso. No marca «abierta» por adelantado: eso lo dice el sensor (o, sin sensor, nadie). `motivo` queda como la
+   * orden vigente: si el sensor ve la apertura dentro de la ventana, va al libro con ese motivo y no como `sin_orden`.
+   */
+  async abrir(motivo: OrdenGaveta['motivo']): Promise<void> {
     if (!this.escritor || !this.config) return;
+    this.orden = { motivo, at: Date.now() };
     await this.escritor.write(escPosAbrirGaveta(this.config.pin)).catch(() => this.cerrarPuerto());
   }
 
@@ -149,7 +162,11 @@ export class GavetaService implements OnDestroy {
   }
 
   private fijar(e: EstadoGaveta): void {
-    if (this.estado() === e) return;
+    const antes = this.estado();
+    if (antes === e) return;
+    const ahora = Date.now();
+    const motivo = aperturaDeGaveta(antes, e, this.orden, ahora);
+    if (motivo) { this.orden = null; this.apertura.set({ motivo, at: ahora, n: (this.apertura()?.n ?? 0) + 1 }); }
     this.estado.set(e);
     this.abiertaDesde.set(e === 'abierta' ? Date.now() : null);
   }

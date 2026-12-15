@@ -1,0 +1,153 @@
+import type { Knex } from 'knex';
+import type { ExcepcionCaja, ExcepcionesCajera } from '@megadulces/contracts/pos/protocolo-caja';
+
+/**
+ * `[PDV.VAL]` V1 — Las excepciones de la caja por cajera, leídas SÓLO del libro de la caja (`commercial.pos_events`).
+ *
+ * ── Por qué sólo del libro ───────────────────────────────────────────────────────────────────
+ * La caja de la Suite es autónoma (Edgar, 2026-12-15): no lee Kepler para operar ni para rendir cuentas. La cajera es el
+ * usuario de la Suite que firmó el acto (`actor`); su nombre sale de `identity.users`, no de los cajeros de Kepler. Lo
+ * que pasa en las cajas de Kepler no está aquí: Kepler no guarda lo que se borra.
+ *
+ * ── Qué cuenta cada columna ──────────────────────────────────────────────────────────────────
+ *  · `renglones_quitados`: `renglon_quitado` con supervisor; las correcciones de los 15 s van aparte. Bajar uno cuesta un
+ *    precio unitario; quitar, el importe del renglón.
+ *  · `gaveta_sin_orden`: `gaveta_abierta` con motivo `sin_orden`. Sin sensor no hay ningún `gaveta_abierta`, y la
+ *    pantalla lo declara en vez de pintar cero.
+ *  · Práctica y real nunca se suman: `practica` es parte del grupo.
+ *
+ * Las fechas son de México sobre la hora de la caja (`occurred_at`), inclusivas.
+ */
+export interface FiltroExcepciones {
+  desde: string;
+  hasta: string;
+  /** `null` = todas las del alcance; `[]` = ninguna (cero filas, no un error). */
+  warehouse_codes: string[] | null;
+}
+
+export async function excepcionesDeCaja(
+  trx: Knex | Knex.Transaction, tenantId: string, f: FiltroExcepciones,
+): Promise<{ cajeras: ExcepcionesCajera[]; ultimo_recibido: string | null }> {
+  if (f.warehouse_codes && f.warehouse_codes.length === 0) return { cajeras: [], ultimo_recibido: null };
+  const porSucursal = f.warehouse_codes ? 'AND e.warehouse_code = ANY(?::text[])' : '';
+  // En el orden de los ? del texto: el WITH (tenant, fechas, sucursales) y después el nombre (tenant).
+  const params: Knex.RawBinding[] = [tenantId, f.desde, f.hasta, ...(f.warehouse_codes ? [f.warehouse_codes] : []), tenantId];
+
+  const { rows } = await trx.raw(
+    `/* pdv:excepciones-de-caja */
+     WITH e AS (
+       SELECT e.warehouse_code, e.actor, e.kind, e.payload, e.occurred_at, e.received_at,
+              coalesce((e.payload->>'practica')::boolean, false) AS practica
+         FROM commercial.pos_events e
+        WHERE e.tenant_id = ?
+          AND (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN ?::date AND ?::date
+          ${porSucursal}
+     )
+     SELECT e.warehouse_code, e.actor, e.practica,
+            (SELECT nullif(btrim(u.nombre), '') FROM identity.users u
+              WHERE u.tenant_id = ? AND upper(btrim(u.username)) = e.actor AND u.deleted_at IS NULL
+              ORDER BY u.created_at DESC LIMIT 1) AS nombre,
+            count(*) FILTER (WHERE kind = 'ticket_cerrado')::int AS tickets,
+            coalesce(sum((payload->>'total_con_impuestos')::numeric) FILTER (WHERE kind = 'ticket_cerrado'), 0) AS vendido,
+            count(*) FILTER (WHERE kind = 'renglon_quitado' AND payload->>'autorizacion' IS DISTINCT FROM 'correccion_inmediata')::int AS quitados,
+            coalesce(sum(CASE WHEN payload->>'accion' = 'bajar' THEN (payload->'renglon'->>'precio_con_impuestos')::numeric
+                              ELSE (payload->'renglon'->>'importe_con_impuestos')::numeric END)
+                     FILTER (WHERE kind = 'renglon_quitado' AND payload->>'autorizacion' IS DISTINCT FROM 'correccion_inmediata'), 0) AS quitado,
+            count(*) FILTER (WHERE kind = 'renglon_quitado' AND payload->>'autorizacion' = 'correccion_inmediata')::int AS correcciones,
+            count(*) FILTER (WHERE kind = 'ticket_cancelado')::int AS cancelados,
+            coalesce(sum((payload->>'total_con_impuestos')::numeric) FILTER (WHERE kind = 'ticket_cancelado'), 0) AS cancelado,
+            count(*) FILTER (WHERE kind = 'gaveta_abierta')::int AS gaveta,
+            count(*) FILTER (WHERE kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')::int AS gaveta_sin_orden,
+            count(*) FILTER (WHERE kind = 'retiro')::int AS retiros,
+            coalesce(sum((payload->>'monto')::numeric) FILTER (WHERE kind = 'retiro'), 0) AS retirado,
+            max(occurred_at) AS ultimo_evento,
+            max(received_at) AS ultimo_recibido
+       FROM e
+      GROUP BY e.warehouse_code, e.actor, e.practica
+      ORDER BY e.practica, e.warehouse_code,
+               count(*) FILTER (WHERE kind IN ('renglon_quitado', 'ticket_cancelado')
+                                 OR (kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')) DESC,
+               e.actor`,
+    params,
+  );
+
+  const n = (v: unknown) => Math.round(Number(v ?? 0) * 100) / 100;
+  let ultimo: number | null = null;
+  const cajeras: ExcepcionesCajera[] = rows.map((r: Record<string, unknown>) => {
+    const rec = r['ultimo_recibido'] ? new Date(r['ultimo_recibido'] as string).getTime() : null;
+    if (rec !== null && (ultimo === null || rec > ultimo)) ultimo = rec;
+    return {
+      warehouse_code: String(r['warehouse_code']),
+      actor: String(r['actor']),
+      nombre: (r['nombre'] as string | null) ?? null,
+      practica: r['practica'] === true,
+      tickets: Number(r['tickets']),
+      vendido_con_impuestos: n(r['vendido']),
+      renglones_quitados: Number(r['quitados']),
+      quitado_con_impuestos: n(r['quitado']),
+      correcciones_inmediatas: Number(r['correcciones']),
+      tickets_cancelados: Number(r['cancelados']),
+      cancelado_con_impuestos: n(r['cancelado']),
+      gaveta_aperturas: Number(r['gaveta']),
+      gaveta_sin_orden: Number(r['gaveta_sin_orden']),
+      retiros: Number(r['retiros']),
+      retirado: n(r['retirado']),
+      ultimo_evento: new Date(r['ultimo_evento'] as string).toISOString(),
+    };
+  });
+  return { cajeras, ultimo_recibido: ultimo === null ? null : new Date(ultimo).toISOString() };
+}
+
+/**
+ * Los actos detrás de las cifras de {@link excepcionesDeCaja}: cada renglón quitado (con supervisor o corrección de 15 s),
+ * cada ticket cancelado y cada apertura de gaveta sin orden, del más nuevo al más viejo. Se pide uno más que el tope para
+ * saber si hubo más: la pantalla no puede decir «todos» si no lo son.
+ */
+export async function actosDeExcepcion(
+  trx: Knex | Knex.Transaction, tenantId: string, f: FiltroExcepciones, tope: number,
+): Promise<{ excepciones: ExcepcionCaja[]; completas: boolean }> {
+  if (f.warehouse_codes && f.warehouse_codes.length === 0) return { excepciones: [], completas: true };
+  const porSucursal = f.warehouse_codes ? 'AND e.warehouse_code = ANY(?::text[])' : '';
+  const params: Knex.RawBinding[] = [tenantId, f.desde, f.hasta, ...(f.warehouse_codes ? [f.warehouse_codes] : []), tope + 1];
+  const { rows } = await trx.raw(
+    `/* pdv:actos-de-excepcion */
+     SELECT e.warehouse_code, e.actor, e.kind, e.occurred_at,
+            coalesce((e.payload->>'practica')::boolean, false) AS practica,
+            nullif(e.payload->>'folio', '') AS folio,
+            nullif(e.payload->>'motivo', '') AS motivo,
+            e.payload->>'accion' AS accion,
+            (e.payload->>'autorizacion') = 'correccion_inmediata' AS inmediata,
+            e.payload->'renglon'->>'nombre' AS producto,
+            CASE e.kind
+              WHEN 'ticket_cancelado' THEN (e.payload->>'total_con_impuestos')::numeric
+              WHEN 'renglon_quitado' THEN CASE WHEN e.payload->>'accion' = 'bajar'
+                                               THEN (e.payload->'renglon'->>'precio_con_impuestos')::numeric
+                                               ELSE (e.payload->'renglon'->>'importe_con_impuestos')::numeric END
+            END AS importe
+       FROM commercial.pos_events e
+      WHERE e.tenant_id = ?
+        AND (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN ?::date AND ?::date
+        ${porSucursal}
+        AND (e.kind IN ('renglon_quitado', 'ticket_cancelado')
+             OR (e.kind = 'gaveta_abierta' AND e.payload->>'motivo' = 'sin_orden'))
+      ORDER BY e.occurred_at DESC, e.event_id
+      LIMIT ?`,
+    params,
+  );
+  const completas = rows.length <= tope;
+  const excepciones: ExcepcionCaja[] = rows.slice(0, tope).map((r: Record<string, unknown>) => ({
+    warehouse_code: String(r['warehouse_code']),
+    actor: String(r['actor']),
+    practica: r['practica'] === true,
+    kind: r['kind'] as ExcepcionCaja['kind'],
+    occurred_at: new Date(r['occurred_at'] as string).toISOString(),
+    folio: (r['folio'] as string | null) ?? null,
+    // En la gaveta el motivo es la clave técnica `sin_orden`: la pantalla dice qué fue, no la clave.
+    motivo: r['kind'] === 'gaveta_abierta' ? null : ((r['motivo'] as string | null) ?? null),
+    accion: (r['accion'] as string | null) ?? null,
+    correccion_inmediata: r['inmediata'] === true,
+    producto: (r['producto'] as string | null) ?? null,
+    importe_con_impuestos: r['importe'] == null ? null : Math.round(Number(r['importe']) * 100) / 100,
+  }));
+  return { excepciones, completas };
+}

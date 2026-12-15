@@ -142,10 +142,10 @@ export function diferenciaRelativa(a: number, b: number): number {
 
 /** `[ICR.RD2]` Por qué pasó a Prevención, en palabras (el modelo lo marca `prevencion_<motivo>`). */
 const QUE_P: Readonly<Record<string, string>> = {
-  prevencion_reconteo_no_cuadra: 'el reconteo ciego no cuadró',
+  prevencion_reconteo_no_cuadra: 'el recuento ciego no cuadró',
   prevencion_no_se_encontro: 'Kepler lo tiene y nadie lo encontró',
   prevencion_sobrante: 'sobrante, Kepler no lo tenía',
-  prevencion_corte: 'no se recontó antes de la hora de corte',
+  prevencion_corte: 'no se recontó antes de cerrar el recuento',
 };
 
 const pct = (x: number): string => String(Math.round(x * 100));

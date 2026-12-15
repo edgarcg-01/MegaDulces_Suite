@@ -1,8 +1,9 @@
 import {
-  avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, porQueNoSePuedeCambiar,
-  queLeFaltaAlAlta, siguienteNumeroDeSocio, sociosVisibles,
+  altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, periodoEnPalabras,
+  pesosParaTeclear, porInscribirVisibles, porQueNoSePuedeCambiar, primerCampoVacio,
+  queLeFaltaAlAlta, semanaCorta, siguienteNumeroDeSocio, sociosVisibles,
 } from './caja-de-ahorro-padron-formato';
-import type { PadronDelFondoHttp, SocioHttp } from '@megadulces/contracts';
+import type { PadronDelFondoHttp, PorInscribirHttp, SocioHttp } from '@megadulces/contracts';
 
 /** Un socio con lo mínimo; cada caso cambia sólo lo que mira. */
 function socio(p: Partial<SocioHttp> = {}): SocioHttp {
@@ -13,21 +14,108 @@ function socio(p: Partial<SocioHttp> = {}): SocioHttp {
   };
 }
 const padron = (p: Partial<PadronDelFondoHttp> = {}): PadronDelFondoHttp => ({
-  socios: [], activos: 0, suspendidos: 0, dadosDeBaja: 0, descuentanSinSerSocios: 0, ...p,
+  socios: [], activos: 0, suspendidos: 0, dadosDeBaja: 0, descuentanSinSerSocios: 0,
+  ventana: null, porInscribir: [], ...p,
 });
+/** Una persona por inscribir; cada caso cambia sólo lo que mira. */
+function pendiente(p: Partial<PorInscribirHttp> = {}): PorInscribirHttp {
+  return { employeeCode: '1200', nombre: 'Rosa Gil', ultimaSemana: '2026-12-11', ultimoDescuentoMinor: '20000', ...p };
+}
+const NOVIEMBRE_DICIEMBRE = { desde: '2026-11-14', hasta: '2026-12-11' };
+const cuatro = [pendiente({ employeeCode: '1' }), pendiente({ employeeCode: '2' }),
+  pendiente({ employeeCode: '3' }), pendiente({ employeeCode: '4' })];
 
 describe('[CAH.1.0a-d] el padrón de la caja de ahorro, en pantalla', () => {
   describe('el aviso de quien descuenta sin estar inscrito', () => {
     it('no dice nada cuando no hay ninguna: un aviso que siempre está no se lee', () => {
-      expect(avisoDeNoSocios(padron())).toBeNull();
+      expect(avisoDeNoSocios(padron({ ventana: NOVIEMBRE_DICIEMBRE }))).toBeNull();
       expect(avisoDeNoSocios(null)).toBeNull();
     });
-    it('dice cuántas son y qué hacer', () => {
-      expect(avisoDeNoSocios(padron({ descuentanSinSerSocios: 4 })))
-        .toBe('A 4 personas se les descuenta caja de ahorro y no están inscritas. Inscríbelas antes de registrar la semana.');
+    it('dice cuántas son, de qué periodo y qué hacer', () => {
+      expect(avisoDeNoSocios(padron({ ventana: NOVIEMBRE_DICIEMBRE, porInscribir: cuatro, descuentanSinSerSocios: 4 })))
+        .toBe('A 4 personas se les descontó caja de ahorro entre el 14 de noviembre y el 11 de diciembre, y no están inscritas. Inscríbelas antes de registrar la semana.');
     });
     it('habla en singular cuando es una sola', () => {
-      expect(avisoDeNoSocios(padron({ descuentanSinSerSocios: 1 }))).toContain('A 1 persona se le descuenta');
+      expect(avisoDeNoSocios(padron({ ventana: NOVIEMBRE_DICIEMBRE, porInscribir: [pendiente()] })))
+        .toContain('A 1 persona se le descontó caja de ahorro entre el 14 de noviembre');
+    });
+    it('⛔ cuenta a quien está en la lista, no un número aparte que pueda decir otra cosa', () => {
+      expect(avisoDeNoSocios(padron({ ventana: NOVIEMBRE_DICIEMBRE, porInscribir: cuatro, descuentanSinSerSocios: 500 })))
+        .toContain('A 4 personas');
+    });
+  });
+
+  describe('el periodo del aviso', () => {
+    it('sin año cuando las dos puntas son del mismo', () => {
+      expect(periodoEnPalabras(NOVIEMBRE_DICIEMBRE)).toBe('entre el 14 de noviembre y el 11 de diciembre');
+    });
+    it('con año en las dos puntas cuando cruza de año', () => {
+      expect(periodoEnPalabras({ desde: '2026-12-19', hasta: '2027-01-15' }))
+        .toBe('entre el 19 de diciembre de 2026 y el 15 de enero de 2027');
+    });
+    it('la semana de la fila, corta y sin correrse un día por la zona', () => {
+      expect(semanaCorta('2026-12-01')).toBe('1 dic');
+      expect(semanaCorta('2027-01-31')).toBe('31 ene');
+    });
+  });
+
+  describe('la lista por inscribir', () => {
+    const lista = [pendiente({ employeeCode: '12', nombre: 'Luz Vera' }), pendiente({ employeeCode: '1', nombre: 'Rosa Gil' })];
+    it('sin búsqueda, todas', () => {
+      expect(porInscribirVisibles(padron({ porInscribir: lista }), '  ')).toHaveLength(2);
+    });
+    it('busca por nombre por parte', () => {
+      expect(porInscribirVisibles(padron({ porInscribir: lista }), 'VERA').map((f) => f.employeeCode)).toEqual(['12']);
+    });
+    it('⛔ la clave se busca exacta: «1» no trae a la 12', () => {
+      expect(porInscribirVisibles(padron({ porInscribir: lista }), '1').map((f) => f.employeeCode)).toEqual(['1']);
+    });
+    it('sin padrón, vacía', () => {
+      expect(porInscribirVisibles(null, '')).toEqual([]);
+    });
+  });
+
+  describe('el alta que se propone desde la lista', () => {
+    const vacio = { desde: '', autoridad: '' };
+    it('trae la clave y, como cuota, su último descuento', () => {
+      const a = altaDesdeLaLista(pendiente({ employeeCode: '1200', ultimoDescuentoMinor: '20000' }), [], vacio);
+      expect(a.empleado).toBe('1200');
+      expect(a.cuota).toBe('200.00');
+    });
+    it('propone el número siguiente, contando las bajas', () => {
+      const salido = socio({ memberNo: 40, leftOn: '2026-05-01', estado: null });
+      expect(altaDesdeLaLista(pendiente(), [socio({ memberNo: 5 }), salido], vacio).memberNo).toBe(41);
+    });
+    it('⛔ en la primera alta NO inventa la fecha ni quién lo autorizó', () => {
+      const a = altaDesdeLaLista(pendiente(), [], vacio);
+      expect(a.desde).toBe('');
+      expect(a.autoridad).toBe('');
+    });
+    it('repite la fecha y la autoridad de la alta anterior de la sesión', () => {
+      const a = altaDesdeLaLista(pendiente(), [], { desde: '2026-12-15', autoridad: 'Acuerdo del fondo' });
+      expect(a.desde).toBe('2026-12-15');
+      expect(a.autoridad).toBe('Acuerdo del fondo');
+    });
+    it('sin importe legible, la cuota queda vacía: no se propone un cero', () => {
+      expect(altaDesdeLaLista(pendiente({ ultimoDescuentoMinor: null }), [], vacio).cuota).toBe('');
+    });
+    it('lo propuesto es justo lo que se guarda: la cuota vuelve a los mismos centavos', () => {
+      for (const c of ['1', '5', '99', '100', '20050', '123456789']) {
+        expect(centavosDePesos(pesosParaTeclear(c))).toBe(c);
+      }
+    });
+  });
+
+  describe('a dónde va el foco al abrir el alta', () => {
+    const lleno = { empleado: '1200', memberNo: 3, desde: '2026-12-15', cuota: '200.00', autoridad: 'Fondo' };
+    it('desde la lista, la primera vez: a la fecha, que es lo primero que falta', () => {
+      expect(primerCampoVacio({ ...lleno, desde: '', autoridad: '' })).toBe('pd-desde');
+    });
+    it('sin persona: a la clave', () => {
+      expect(primerCampoVacio({ ...lleno, empleado: ' ' })).toBe('pd-emp');
+    });
+    it('con todo puesto: al botón, para que baste Enter', () => {
+      expect(primerCampoVacio(lleno)).toBe('pd-inscribir');
     });
   });
 

@@ -4,6 +4,8 @@
 // ⚠️ Es la caja de PRÁCTICA: el precio sale del verificador (lista + escalera de Kepler), no del motor
 // único (PDV.11), y las promociones por cantidad no se aplican. Se declara en pantalla.
 
+import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
+
 export interface EscalonCaja {
   desde: number;
   precio: number;
@@ -169,6 +171,24 @@ export function leerEstadoGaveta(byte: number, nivelCerrada: boolean): 'cerrada'
 export function calibrarGaveta(antes: number, despues: number | null): { nivelCerrada: boolean } | 'sin_cambio' {
   if (despues === null || ((antes ^ despues) & 0x04) === 0) return 'sin_cambio';
   return { nivelCerrada: (antes & 0x04) !== 0 };
+}
+
+/** La orden de abrir que la caja mandó por última vez: el motivo y cuándo (ms). */
+export interface OrdenGaveta { motivo: Exclude<MotivoGaveta, 'sin_orden'>; at: number }
+
+/** Del pulso al cambio de nivel se vieron ~1.3 s en Yurécuaro; una apertura que llega después ya no es de esa orden. */
+export const VENTANA_ORDEN_GAVETA_MS = 3000;
+
+/**
+ * `[PDV.VAL]` V1 — Si un cambio de estado de la gaveta es una APERTURA que va al libro, y por qué. Sólo cuenta el paso
+ * de `cerrada` a `abierta`: de `sin_sensor` a `abierta` es la impresora que volvió a contestar, no una apertura nueva
+ * (salvo la calibración, que abre justo al conectar). Una apertura sin orden de la caja en la ventana es `sin_orden`.
+ */
+export function aperturaDeGaveta(antes: EstadoGaveta, despues: EstadoGaveta, orden: OrdenGaveta | null, ahora: number): MotivoGaveta | null {
+  if (despues !== 'abierta' || antes === 'abierta') return null;
+  const vigente = orden && ahora - orden.at >= 0 && ahora - orden.at <= VENTANA_ORDEN_GAVETA_MS ? orden : null;
+  if (antes === 'cerrada') return vigente ? vigente.motivo : 'sin_orden';
+  return vigente?.motivo === 'calibracion' ? 'calibracion' : null;
 }
 
 /** Con la gaveta abierta no se cobra: primero se entrega el cambio y se cierra. */

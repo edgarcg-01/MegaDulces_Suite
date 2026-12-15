@@ -16,6 +16,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { imprimirTicket } from '../ticket-arqueo';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ArqueoAvisoService } from '../arqueo-revision.service';
+import { CajaExcepcionesComponent } from '../components/caja-excepciones.component';
 
 /**
  * Tienda — Arqueos por cajera (/tienda/arqueos).
@@ -33,7 +34,7 @@ import { ArqueoAvisoService } from '../arqueo-revision.service';
 @Component({
   selector: 'app-tienda-arqueo-historial',
   standalone: true,
-  imports: [CommonModule, ButtonModule, ToastModule, TagModule, SegmentedComponent, FreshnessPillComponent, PageTabsComponent],
+  imports: [CommonModule, ButtonModule, ToastModule, TagModule, SegmentedComponent, FreshnessPillComponent, PageTabsComponent, CajaExcepcionesComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService],
   template: `
@@ -236,6 +237,9 @@ import { ArqueoAvisoService } from '../arqueo-revision.service';
           }
         </section>
       }
+
+      <!-- [PDV.VAL] V1: la caja de la Suite, de su propio libro; no se cruza con los cortes de Kepler de arriba. -->
+      @if (revela) { <app-caja-excepciones [desde]="cajaDesde()" [hasta]="cajaHasta()" [refresco]="refresco()" /> }
     </div>
   `,
   styles: [`
@@ -355,6 +359,11 @@ export class TiendaArqueoHistorialComponent implements OnInit {
   ];
   readonly ventana = signal<string>('7');
   readonly cump = signal<CumplimientoResp | null>(null);
+  /** [PDV.VAL] El mismo periodo de la ventana, para la caja de la Suite: de su inicio a hoy, en hora de México. */
+  /** Cada «Actualizar» y cada encuesta de 60 s: la caja de la Suite se vuelve a pedir y su periodo pasa la medianoche. */
+  readonly refresco = signal(0);
+  readonly cajaDesde = computed(() => { this.refresco(); return this.desdeTxt(); });
+  readonly cajaHasta = computed(() => { this.refresco(); this.ventana(); return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' }); });
 
   /** Con el filtro puesto, la tarjeta solo aparece si tiene pendientes. */
   readonly visibles = computed(() =>
@@ -429,6 +438,7 @@ export class TiendaArqueoHistorialComponent implements OnInit {
 
   load() {
     this.loading.set(true);
+    this.refresco.update((n) => n + 1);
     if (this.revela) {
       // Best-effort: si el tablero falla, la lista de cajeras igual se pinta.
       this.svc.cumplimiento({ from: this.desdeTxt() })

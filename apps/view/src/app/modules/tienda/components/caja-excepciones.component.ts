@@ -1,0 +1,197 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import type { Subscription } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
+import { TableModule } from 'primeng/table';
+import { TagModule } from 'primeng/tag';
+import type { ExcepcionCaja, ExcepcionesCajaRespuesta, ExcepcionesCajera } from '@megadulces/contracts/pos/protocolo-caja';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { ExcepcionesCajaService, actosDe, claveCajera, textoDelActo, totalExcepciones } from '../caja-libro/excepciones-caja.service';
+
+/**
+ * `[PDV.VAL]` V1 — Lo que cada cajera quitó, canceló y abrió a mano en la caja de la Suite, en Arqueos por cajera
+ * (decisión D1 de Edgar, 2026-12-15). Sale sólo del libro de la caja: no se cruza con los cortes de Kepler de arriba,
+ * porque la caja de la Suite no depende de Kepler. Los actos de práctica van marcados y nunca se suman con los reales
+ * (D2). Sin umbral: sólo conteos e importes (D3).
+ *
+ * Cada excepción (quitados, corregidos, cancelados, gaveta) se abre a sus actos en la misma fila (ley 12); tickets y
+ * retiros todavía no (deuda con nombre, plan §0.1e). La gaveta sin aperturas registradas no es cero: es «Sin dato».
+ */
+@Component({
+  selector: 'app-caja-excepciones',
+  standalone: true,
+  imports: [TableModule, TagModule, LoadStateComponent, FreshnessPillComponent, SucursalPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="cx" aria-labelledby="cx-titulo">
+      <header class="cx-h">
+        <h2 id="cx-titulo">Caja de la Suite</h2>
+        <span class="cx-sub">Tickets, quitados, cancelados, gaveta abierta a mano y retiros, por cajera</span>
+        @if (res(); as r) { <app-freshness-pill measures="data" [freshness]="r.freshness" label="Libro de las cajas" /> }
+      </header>
+
+      <app-load-state [loading]="cargando() && !res()" [error]="error()" [isEmpty]="!cargando() && !error() && !filas().length"
+        emptyTitle="Sin actividad en la caja de la Suite" emptyIcon="pi-inbox"
+        emptyHint="En este periodo ninguna cajera cobró en la caja de la Suite." (retry)="cargar()">
+        <div class="dt-scope">
+        <p-table [value]="filas()" dataKey="clave" class="surf-table surf-table--plain dt-stack cx-tabla" size="small"
+                 [class.cx-viejo]="cargando()" [attr.aria-busy]="cargando()">
+          <ng-template #header>
+            <tr>
+              <th scope="col">Cajera</th>
+              <th scope="col" class="comm-num">Tickets <span class="cx-u">y lo vendido, con impuestos</span></th>
+              <th scope="col" class="comm-num">Quitados <span class="cx-u">y su importe con impuestos</span></th>
+              <th scope="col" class="comm-num">Corregidos en 15 s <span class="cx-u">sin supervisor</span></th>
+              <th scope="col" class="comm-num">Cancelados <span class="cx-u">y su importe con impuestos</span></th>
+              <th scope="col" class="comm-num">Gaveta abierta a mano</th>
+              <th scope="col" class="comm-num">Retiros</th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-f>
+            @if (f.primeraPractica) {
+              <tr class="cx-grupo"><td role="cell" colspan="7">Práctica · no se suma con lo real</td></tr>
+            }
+            <tr>
+              <td role="cell" data-label="Cajera">
+                <button type="button" class="cx-quien" (click)="alternar(f.clave)" [attr.aria-expanded]="abierta(f.clave)"
+                        [attr.aria-controls]="abierta(f.clave) ? 'cx-det-' + f.clave : null" [disabled]="!f.total">
+                  @if (f.total) { <i class="pi cx-chev" [class.pi-chevron-down]="abierta(f.clave)" [class.pi-chevron-right]="!abierta(f.clave)" aria-hidden="true"></i> }
+                  <span class="cx-nombre">{{ f.c.nombre || f.c.actor }}</span>
+                </button>
+                <span class="cx-suc">{{ f.c.warehouse_code | sucursal }}</span>
+                @if (f.c.practica) { <p-tag value="Práctica" severity="secondary" /> }
+              </td>
+              <td role="cell" class="comm-num" data-label="Tickets y lo vendido, con impuestos"><span>{{ f.c.tickets }} <span class="cx-u">· {{ money(f.c.vendido_con_impuestos) }}</span></span></td>
+              <td role="cell" class="comm-num" data-label="Quitados y su importe con impuestos" [class.cx-hay]="f.c.renglones_quitados > 0">
+                <span>{{ f.c.renglones_quitados }} @if (f.c.renglones_quitados) { <span class="cx-u">· {{ money(f.c.quitado_con_impuestos) }}</span> }</span>
+              </td>
+              <td role="cell" class="comm-num" data-label="Corregidos en 15 s, sin supervisor">{{ f.c.correcciones_inmediatas }}</td>
+              <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
+                <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }</span>
+              </td>
+              <td role="cell" class="comm-num" data-label="Gaveta abierta a mano" [class.cx-hay]="f.c.gaveta_sin_orden > 0">
+                @if (f.c.gaveta_aperturas > 0) { {{ f.c.gaveta_sin_orden }} } @else { <span class="cx-sin">Sin dato</span> }
+              </td>
+              <td role="cell" class="comm-num" data-label="Retiros"><span>{{ f.c.retiros }} @if (f.c.retiros) { <span class="cx-u">· {{ money(f.c.retirado) }}</span> }</span></td>
+            </tr>
+            @if (abierta(f.clave)) {
+              <tr class="cx-det-fila">
+                <td role="cell" colspan="7" [id]="'cx-det-' + f.clave">
+                  <ul class="cx-det">
+                    @for (x of f.actos; track $index) {
+                      <li>
+                        <span class="cx-hora">{{ hora(x) }}</span>
+                        <span class="cx-que">{{ texto(x) }}</span>
+                        @if (x.importe_con_impuestos != null) { <span class="cx-monto">−{{ money(x.importe_con_impuestos) }}</span> }
+                      </li>
+                    }
+                  </ul>
+                  @if (f.actos.length < f.total) {
+                    <p class="cx-tope">Se ven {{ f.actos.length }} de {{ f.total }}: el periodo trae más de {{ tope() }} excepciones. Acorta el periodo para verlas todas.</p>
+                  }
+                </td>
+              </tr>
+            }
+          </ng-template>
+        </p-table>
+        </div>
+      </app-load-state>
+    </section>
+  `,
+  styles: [`
+    :host { display: block; }
+    .cx { margin-top: var(--sp-6); }
+    .cx-h { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
+    .cx-h h2 { font-size: var(--fs-h3); font-weight: var(--fw-bold); margin: 0; }
+    .cx-sub { font-size: var(--fs-sm); color: var(--text-muted); }
+    .cx-h app-freshness-pill { margin-left: auto; }
+    .cx-quien { display: inline-flex; align-items: center; gap: var(--sp-1); background: none; border: 0; padding: 0;
+                color: inherit; cursor: pointer; font: inherit; text-align: left; min-height: 32px; }
+    .cx-quien:disabled { cursor: default; }
+    .cx-quien:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+    .cx-nombre { font-weight: 600; }
+    .cx-chev { font-size: var(--fs-micro); color: var(--text-muted); }
+    .cx-suc { margin: 0 var(--sp-2); font-size: var(--fs-xs); color: var(--text-muted); }
+    .cx-u { font-size: var(--fs-xs); color: var(--text-muted); font-weight: 400; }
+    .cx-hay { font-weight: 700; }
+    .cx-sin { color: var(--text-muted); font-size: var(--fs-xs); }
+    .cx-det { list-style: none; margin: 0; padding: var(--sp-1) 0 var(--sp-2) var(--sp-5); display: grid; gap: var(--sp-1); }
+    .cx-det li { display: flex; gap: var(--sp-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; align-items: baseline; }
+    .cx-hora { flex: 0 0 auto; min-width: 6.5rem; color: var(--text-muted); }
+    .cx-que { flex: 1 1 auto; min-width: 0; }
+    .cx-monto { flex: 0 0 auto; font-weight: 600; }
+    .cx-tope { font-size: var(--fs-xs); color: var(--text-muted); margin: var(--sp-1) 0 0 var(--sp-5); }
+    .cx-viejo { opacity: .6; }
+    .cx-grupo td { font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--text-muted); padding-top: var(--sp-4); }
+    @media (pointer: coarse) { .cx-quien { min-height: 44px; } }
+  `],
+})
+export class CajaExcepcionesComponent {
+  private readonly svc = inject(ExcepcionesCajaService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  /** El periodo de la pantalla (fechas de México, inclusivas). */
+  readonly desde = input.required<string>();
+  readonly hasta = input.required<string>();
+  /** Lo sube la página en cada «Actualizar» y en cada encuesta: vuelve a pedir aunque el periodo no cambie. */
+  readonly refresco = input(0);
+
+  readonly res = signal<ExcepcionesCajaRespuesta | null>(null);
+  readonly cargando = signal(false);
+  readonly error = signal<string | null>(null);
+  private readonly abiertas = signal<ReadonlySet<string>>(new Set());
+
+  /** Las cajeras con más excepciones arriba, como las ordena el servidor; cada una con sus actos para el desglose. */
+  readonly filas = computed(() => {
+    const r = this.res();
+    if (!r) return [];
+    return r.cajeras.map((c: ExcepcionesCajera, i: number) => ({
+      clave: claveCajera(c), c, actos: actosDe(c, r.excepciones), total: totalExcepciones(c),
+      /** La práctica llega después de lo real (orden del servidor): la primera abre su grupo. */
+      primeraPractica: c.practica && (i === 0 || !r.cajeras[i - 1].practica),
+    }));
+  });
+  readonly tope = computed(() => this.res()?.excepciones.length ?? 0);
+
+  constructor() {
+    effect(() => { this.desde(); this.hasta(); this.refresco(); this.cargar(); });
+  }
+
+  private pedido: Subscription | null = null;
+
+  /** Una sola petición viva: la de un periodo anterior se cancela, para que «Hoy» nunca pinte los 30 días que llegaron tarde. */
+  cargar(): void {
+    const d = this.desde(), h = this.hasta();
+    this.pedido?.unsubscribe();
+    this.cargando.set(true);
+    this.error.set(null);
+    this.pedido = this.svc.listar(d, h).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.res.set(r); this.cargando.set(false); },
+      error: (e: HttpErrorResponse) => { this.cargando.set(false); this.error.set(motivoHttp(e, 'cargar la caja de la Suite')); },
+    });
+  }
+
+  abierta(k: string): boolean { return this.abiertas().has(k); }
+  alternar(k: string): void {
+    const s = new Set(this.abiertas());
+    if (s.has(k)) s.delete(k); else s.add(k);
+    this.abiertas.set(s);
+  }
+
+  texto(x: ExcepcionCaja): string { return textoDelActo(x); }
+
+  /** Con un solo día basta la hora; con más, el día va delante. Hora de México. */
+  hora(x: ExcepcionCaja): string {
+    const d = new Date(x.occurred_at);
+    const hora = d.toLocaleTimeString('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false });
+    if (this.desde() === this.hasta()) return hora;
+    return d.toLocaleDateString('es-MX', { timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit' }) + ' ' + hora;
+  }
+
+  money(v: number): string {
+    return Number(v || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+}
