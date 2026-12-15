@@ -17,9 +17,11 @@ export type MotivoCobroAManoDto =
  * - `coincide`: la persona registró ese cliente, esa factura y ese importe, dentro de ±5 días del depósito.
  * - `otra_factura`: la persona cobró a ese cliente ese importe, pero aplicado a otra factura.
  * - `otro_cliente`: un cobro de ese importe en esas fechas, pero a otro cliente.
+ * - `otra_forma_de_pago`: ese cliente, esa factura y ese importe, pero Kepler dice otra forma de pago que la que lee la
+ *   Suite del banco (2026-12-15: la persona capturó efectivo un «SPEI Recibido»). El complemento declara la forma.
  * - `sin_cobro`: todavía nadie lo registró (lo que la Suite cobraría primero).
  */
-export type TestigoKeplerDto = 'coincide' | 'otra_factura' | 'otro_cliente' | 'sin_cobro';
+export type TestigoKeplerDto = 'coincide' | 'otra_factura' | 'otro_cliente' | 'otra_forma_de_pago' | 'sin_cobro';
 
 /** El cobro de Kepler con el que se comparó la propuesta. */
 export interface CobroKeplerDto {

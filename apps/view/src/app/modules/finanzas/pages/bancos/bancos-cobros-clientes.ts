@@ -61,7 +61,7 @@ export const MOTIVO: Record<MotivoCobroAManoDto, string> = {
  */
 export function testigoEnPalabras(x: CobroClienteDto): { texto: string; tono: Tono } {
   const r = x.registro;
-  const distinto = x.testigo === 'otra_factura' || x.testigo === 'otro_cliente';
+  const distinto = esDistinto(x);
   if (r && !distinto) {
     if (r.estado === 'escrito') return { texto: `Registrado por la Suite${r.folio ? ` (${r.folio})` : ''}`, tono: 'ok' };
     if (x.testigo !== 'coincide') {
@@ -75,14 +75,19 @@ export function testigoEnPalabras(x: CobroClienteDto): { texto: string; tono: To
     case 'coincide': return { texto: `Ya registrado igual en Kepler${k ? ` (${k.folio})` : ''}`, tono: 'ok' };
     case 'otra_factura': return { texto: `Kepler lo aplicó a otra factura${k?.facturas.length ? ` (${k.facturas.join(', ')})` : ''}`, tono: 'bad' };
     case 'otro_cliente': return { texto: `Kepler lo registró a otro cliente${k ? ` (${k.cliente})` : ''}`, tono: 'bad' };
+    case 'otra_forma_de_pago': return { texto: `Kepler lo registró como ${formaDePago(k?.forma_pago?.trim() ?? null).toLowerCase()}${k ? ` (${k.folio})` : ''}; el banco dice ${formaDePago(x.forma_pago).toLowerCase()}`, tono: 'bad' };
     case 'sin_cobro': return { texto: 'Nadie lo ha registrado en Kepler', tono: 'muted' };
     default: return { texto: '—', tono: 'muted' };
   }
 }
 
+/** Kepler dice otra cosa que la propuesta: otra factura, otro cliente u otra forma de pago. */
+const esDistinto = (x: CobroClienteDto): boolean =>
+  x.testigo === 'otra_factura' || x.testigo === 'otro_cliente' || x.testigo === 'otra_forma_de_pago';
+
 /** Los listos cuya propuesta NO es lo que tecleó la persona: el dato de la semana en sombra, va arriba. */
 export function noCoinciden(d: CobrosClientesDto): CobroClienteDto[] {
-  return d.renglones.filter((x) => x.estado === 'lista' && (x.testigo === 'otra_factura' || x.testigo === 'otro_cliente'));
+  return d.renglones.filter((x) => x.estado === 'lista' && esDistinto(x));
 }
 
 const sinReferencia = (d: CobrosClientesDto): number => d.resumen.a_mano.sin_referencia ?? 0;
@@ -109,7 +114,7 @@ export function cifras(d: CobrosClientesDto): MetricStripItem[] {
 }
 
 /** El orden: en «listos», lo que no coincide con Kepler, luego lo que nadie ha registrado, luego lo ya igual. */
-const PESO: Record<string, number> = { otra_factura: 0, otro_cliente: 0, sin_cobro: 1, coincide: 2 };
+const PESO: Record<string, number> = { otra_factura: 0, otro_cliente: 0, otra_forma_de_pago: 0, sin_cobro: 1, coincide: 2 };
 
 /** La lista: vista + búsqueda (cliente, clave, importe, fecha, factura, folio de Kepler, texto del banco). */
 export function filas(d: CobrosClientesDto, v: VistaCobros, busqueda: string): CobroClienteDto[] {
