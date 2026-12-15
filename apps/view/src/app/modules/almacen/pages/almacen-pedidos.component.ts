@@ -46,6 +46,9 @@ const ETAPA: Record<EtapaPedido, { label: string; sev: Sev }> = {
   surtido: { label: 'Surtido', sev: 'warn' },
   checando: { label: 'Checando', sev: 'warn' },
   checado: { label: 'Checado', sev: 'warn' },
+  // [GP.14.2] Del checado al camión: lo decide el servidor (etapaDePedido); aquí sólo se nombra.
+  en_posicion: { label: 'En posición', sev: 'warn' },
+  cargado: { label: 'Cargado', sev: 'warn' },
   embarcado: { label: 'Embarcado', sev: 'success' },
   cancelado: { label: 'Cancelado', sev: 'secondary' },
   sin_dato: { label: 'Sin dato', sev: 'secondary' },
@@ -53,7 +56,7 @@ const ETAPA: Record<EtapaPedido, { label: string; sev: Sev }> = {
 const ORIGEN: Record<string, string> = { TELEMARK: 'Telemarketing', SUCURSAL: 'Sucursal', PREVENTA: 'Preventa' };
 const ORIGEN_PREVENTA = 'PREVENTA';
 /**
- * `[GP.RF.22]` «Por hacer»: lo que sigue en el almacén, de autorizado a checado. Sin Creado (aún no
+ * `[GP.RF.22]` «Por hacer»: lo que sigue en el almacén, de autorizado a cargado (GP.14.2). Sin Creado (aún no
  * autorizado), Embarcado (ya salió) ni Cancelado. Es lo que abre el Tablero (decisión de Edgar,
  * 2026-11-17): de 2,389 pedidos del mes, 1,396 ya estaban embarcados y abrían la lista.
  */
@@ -252,7 +255,7 @@ const dmy = (v: string | null | undefined): string => {
                   <td role="cell" data-label="Cliente / destino"><span class="gp-trunc">{{ r.destino_nombre || r.cliente_code || '—' }}</span>@if (r.destino_ciudad) { <span class="muted gp-sub">{{ r.destino_ciudad }}</span> }</td>
                   <td class="ta-r" role="cell" data-label="Reng. · volumen"><span class="num">{{ r.renglones }}</span><span class="muted gp-sub gp-vol">{{ volumenTexto(r.volumen) }}</span></td>
                   <!-- [GP.RF.22] La guía deja su columna (casi siempre «—»): va debajo de la etapa cuando existe. -->
-                  <td role="cell" data-label="Etapa"><p-tag [value]="etapaLabel(r.etapa)" [severity]="etapaSev(r.etapa)" />@if (desfaseTexto(r); as t) { <span class="gp-sub" [class.gp-warn]="r.desfase === 'piso_adelante'" [class.muted]="r.desfase !== 'piso_adelante'">{{ t }}</span> }@if (r.guia) { <span class="muted gp-sub mono">guía {{ r.guia }}</span> }@if (r.carretas?.length) { <span class="muted gp-sub mono">{{ (r.carretas.length === 1 ? 'carreta ' : 'carretas ') + r.carretas.join(', ') }}</span> }</td>
+                  <td role="cell" data-label="Etapa"><p-tag [value]="etapaLabel(r.etapa)" [severity]="etapaSev(r.etapa)" />@if (desfaseTexto(r); as t) { <span class="gp-sub" [class.gp-warn]="r.desfase === 'piso_adelante'" [class.muted]="r.desfase !== 'piso_adelante'">{{ t }}</span> }@if (r.guia) { <span class="muted gp-sub mono">guía {{ r.guia }}</span> }@if (r.carretas?.length) { <span class="muted gp-sub mono">{{ (r.carretas.length === 1 ? 'carreta ' : 'carretas ') + r.carretas.join(', ') }}</span> }@if (r.posiciones?.length) { <span class="gp-sub mono">{{ (r.posiciones.length === 1 ? 'posición ' : 'posiciones ') + r.posiciones.join(', ') }}</span> }</td>
                   <td class="ta-r num" role="cell" data-label="Importe">{{ r.importe === null ? '—' : money(r.importe) }}</td>
                 </tr>
               </ng-template>
@@ -315,6 +318,10 @@ const dmy = (v: string | null | undefined): string => {
               <div class="gp-step">
                 <div class="gp-row"><span>Cliente</span><span>{{ x.pedido.destino_nombre || x.pedido.cliente_code || '—' }}@if (x.pedido.destino_ciudad) { <span class="muted"> · {{ x.pedido.destino_ciudad }}</span> }</span></div>
                 <div class="gp-row"><span>Origen</span><span>{{ origenLabel(x.pedido.origen) }} · {{ x.pedido.sucursal_nombre }}</span></div>
+                @if (x.pedido.posiciones?.length) {
+                  <!-- [GP.14.2] Dónde esperan sus bultos ahora, para ir por ellos. -->
+                  <div class="gp-row"><span>Espera en</span><span class="mono">{{ x.pedido.posiciones.join(', ') }}</span></div>
+                }
                 @if (x.pedido.estatus !== cancelado) {
                   <!-- [GP.10.4a] La etapa de arriba junta Kepler y la Suite; aquí, lo que dice Kepler solo. -->
                   <div class="gp-row"><span>Estatus en Kepler</span><span>{{ estatusLabel(x.pedido.estatus) }}@if (desfaseDetalle(x.pedido); as t) { <span class="muted gp-sub">{{ t }}</span> }</span></div>

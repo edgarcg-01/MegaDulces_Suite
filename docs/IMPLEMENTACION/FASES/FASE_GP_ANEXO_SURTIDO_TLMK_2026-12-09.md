@@ -87,7 +87,7 @@ Códigos provisionales `GP.ST.n`. Cada uno se monta sobre el item de GP que se i
 | **GP.ST.2** | **Ajustes al surtir:** «Completo» con un toque; «Ajustar» = *no hubo* · *menos* · *caja por piezas*, siempre con motivo. Caja por piezas: sólo el mismo producto, el precio por pieza lo pone Kepler, y abajo del umbral (D-T3) pide confirmar con la vendedora. Lo pedido nunca se borra: se guarda junto a lo surtido, con quién y cuándo. Antes de terminar, un resumen de los cambios | C1→C3 | GP.12.1 | sí |
 | **GP.ST.3** | **Aviso a la vendedora** en el seguimiento de su cotización (`quote-tracking.service.ts`): qué cambió, el importe antes y después **con impuestos**, y «Ya le avisé al cliente» | C1→C3 | GP.10.1b | sí (acuse) |
 | **GP.ST.4** | **Hoja carta con QR**, una por carreta, carrito o tarima, al terminar de surtir. Arriba, el folio y «Tarima 1 de 2»; al centro, el QR; debajo, el cliente en la letra más grande. **Sin lista de productos y sin precios:** el detalle se ve escaneando. El QR es una liga firmada que abre el pedido **como está hoy**; extiende la de preventa (`etiqueta-pedido.service.ts`, `[MCP.36]`), que hoy sólo acepta folios `PD-`. Se vuelve a descargar desde el pedido; se guarda quién la imprimió y cuándo | C2/C3 | GP.11 | sí (registro de impresión) |
-| **GP.ST.5** | **Checado con los cambios primero:** el pedido llega «Con cambios (n)»; adentro, cada cambio muestra *pedido → surtido → motivo* y se confirma («Cuadra» / «No cuadra», con motivo). Lo que no cambió viene como «Está bien» y sólo se marca la excepción | C3 | GP.13.3 | — |
+| **GP.ST.5** | **Checado con los cambios primero:** el pedido llega «Con cambios (n)»; adentro, cada cambio muestra *pedido → surtido → motivo* y se confirma («Cuadra» / «No cuadra», con motivo). Lo que no cambió viene como «Está bien» y sólo se marca la excepción | C3 | GP.13.3 | 🧪 local 2026-12-14: el cambio se DERIVA de la ola (asignado ≠ pedido, motivo del surtidor), sólo en olas TELEMARK; la revisión del checador se guarda en `commercial.order_check_change_reviews` (mig. `20261214235707`, sin aplicar; sin ella la función queda apagada). `POST /almacen/checado/:id/cambios/:productId` (ALMACEN_CHECADO_GESTIONAR), «No cuadra» con el catálogo `MOTIVOS_CAJA`. «Terminar checado» no se habilita ni lo acepta el servidor (409) con un cambio sin confirmar; un «No cuadra» cuenta como diferencia y **no se encola CHECADO** a Kepler. 📏 9 IT (base local, app_runtime) + 23 unitarias + 9 de pantalla; 5 mutantes en rojo. Sin prod ni validación visual |
 | **GP.ST.6** | **Cargar escaneando la hoja** de cada carreta o tarima: sólo sube lo checado, avisa la hoja que va en otro camión o que ya se escaneó, y no deja terminar con hojas pendientes. Lo hace el almacén, no el chofer | C1→C3 | GP.15.2, GP.15.3 (ver D-T6) | 🧪 local 2026-12-14: `/almacen/embarque` escanea la etiqueta del bulto (`leerCodigoBulto`), sólo sube lo checado y asignado a esa unidad, avisa repetidos y de otra unidad, y no termina con pendientes |
 
 ### Criterios de aceptación (los que deciden si el item sirve)
@@ -208,7 +208,7 @@ se cargue en el orden de la ruta: **el primer cliente, pegado a la puerta (se ca
 | **GP.ST.10** | **Unidad y parada** de cada pedido abierto: `kdm1.c83` (unidad) y la ruta del domicilio de entrega (`kdm1.c10` + `c85` → `kdudent.c13`) con su orden en `kdm_rutas2.c4` (`ERP_KEPLER.md`, tabla de la guía). Hoy el orden sólo existe ya embarcado (`analytics.erp_shipment_stops.orden_visita`) | C0→C2 | D-T10, D-T11 | 🧪 local 2026-12-14: vista `analytics.erp_order_stops` (mig. `20261214155939`, sin aplicar) y `paradasDePedidos`. Simulada en base local (99 de 99 paradas = su embarque, sintéticos). ⚠️ NO MEDIDO contra el testigo en prod, y **riesgo D1:** el Surtido pone `c83` en 0 y el checado lo vacía, así que antes de embarcar casi ningún pedido trae unidad |
 | **GP.ST.11** | **Ver qué lleva una paquetería** escaneando su etiqueta: los escaneos del checado ya guardan producto, unidad y cantidad por paquete (`commercial.check_scans`); falta el endpoint por código y la pantalla | C2→C3 | GP.ST.9, D-T13 | 🧪 local 2026-12-14: `GET /almacen/bulto/contenido` (ALMACEN_EMBARQUE_GESTIONAR o ALMACEN_CHECADO_GESTIONAR, sólo lee) da pedido, etiqueta «n/N», dónde está (posición o unidad y estiba) y qué lleva; regla pura `contenidoDeBulto`. En /almacen/embarque, modo «Ver un bulto». 📏 8 + 7 pruebas (5 rojas a propósito); check:pantalla 0 nuevas. Sin base real ni validación visual |
 | **GP.ST.12** | **Plan de carga**: los bultos de la unidad en el orden inverso de las paradas (1.º en cargarse = última parada), con lo pendiente a la vista; el escaneo de carga es GP.ST.6 / GP.15.3 | C1→C3 | GP.ST.10, D-T6 | 🧪 local 2026-12-14 (C1–C2): `planDeCarga` (regla pura, 13 pruebas, 6 rotas a propósito) + `GET /reparto/embarque-ruta/plan-de-carga`. Sin pantalla. Depende de D1 (la unidad) |
-| **GP.ST.13** | **Los papeles**: quien carga no tiene rol en la Suite, y el puesto de checador no tiene personas (`MATRIZ_ACCESOS.md`) | C4 (permisos) | — | ⬜ |
+| **GP.ST.13** | **Los papeles**: quien carga no tiene rol en la Suite, y el puesto de checador no tiene personas (`MATRIZ_ACCESOS.md`) | C4 (permisos) | — | 🧪 local 2026-12-14: mig `20261214235847` (sólo datos, sin aplicar): rol `cargador` (`ALMACEN_EMBARQUE_GESTIONAR` + `SERVICIO_REPORTAR`, sin checar ni surtir) con alcance a su sucursal y zona, puesto `cargador_unidades` bajo Embarques **sin personas** (las asigna RH), y la clave a `encargado_bodega` (GP.15.4; `almacenista` y `coordinador_embarques` la reciben en `20261214155909`). `checador` ya tiene Checar y la API de «Ver un bulto», pero **no la pantalla** (está dentro de /almacen/embarque): decisión. 7 pruebas en base local (3 negativas), 3 mutantes en rojo. ⚠️ Sólo datos: aplicarla antes del merge. NO MEDIDO en prod; `MATRIZ_ACCESOS.md` sin regenerar (lee prod) |
 
 **Rebanadas** (cada una probada y simulada antes de que la use una persona, §A.3b): R1 GP.ST.10 (vista de unidad
 y parada, arbitrada contra la guía de reparto ya embarcada) → R2 GP.ST.9 + GP.ST.8 en el checado → R3 GP.ST.11 →
@@ -332,6 +332,47 @@ FICHA: GP.12 — el estatus del pedido de Telemarketing en Kepler lo escribe la 
 
 **Antes de R1 hace falta:** tu «sí» a D-K1 y D-K2 · que el PM corra los permisos de GP.12.0e · la copia de Kepler (D-K2) ·
 y para D-K3, el catálogo de responsables de la 01.
+
+### 11.1 Actualización del 2026-12-14 — lo que queda de GP.12 (R1, R2 y la bandeja GP.12.3)
+
+> **Para firmar por escrito.** El dev transmitió de palabra tu «sí» a todo el frente de embarque. Con ese «sí», R3
+> (CHECADO, GP.12.4) y R4 (EMBARCADO, GP.12.5) se construyeron y van en el PR #774. **Las dos nacen con el interruptor
+> apagado y no se ha escrito nada en Kepler.** Esta actualización pide la misma firma, por escrito, para lo que falta.
+
+**Lo que ya está y no se repite:**
+- El patrón de escritura: una regla pura que decide y arma las sentencias, y un adaptador común
+  (`KeplerPedidoEstatusBase`).
+- Cada escritura bloquea el pedido con `FOR UPDATE NOWAIT`, revisa los permisos por columna y exige que cada sentencia
+  afecte exactamente las filas esperadas: si no, todo se deshace.
+- La bandeja va por pedido, con interruptor y tope diario por sucursal (`pasadaDeBandeja`), y la regla de qué hacer con
+  cada resultado (escrito, rechazado, en duda, reintento).
+- La simulación por papeles de punta a punta: 10/10 contra Postgres real.
+
+**Lo que se construye ahora, con el mismo patrón:**
+
+| Rebanada | Qué escribe (plan §2.2, medido el 2026-11-19) | Interruptor |
+|---|---|---|
+| **R1 · GP.12.1 + GP.12.2** — SURTIDO sin diferencias | `kdm1.c11` = SURTIDO, `c69` = hora. `kdm2.c52` = `c56` (la cantidad vigente, en la presentación `c55`; es lo que hoy copia «Estatus Surtido», 45,320 de 45,551 renglones). Sólo si todos los renglones se surtieron completos y sin motivo. No recalcula ni borra nada | `surtido_pedido`, apagado, 01, tope 1 |
+| **R2** — SURTIDO con diferencias (D27, segundo tiempo) | Lo de R1, más la surtida real por renglón. Los renglones en cero se borran y los demás se renumeran (`c7`). Se recalculan `c13`–`c16` y `c42` con `totalesCotizacion` (GP.12.0d: 509 de 509 con diferencia, al centavo) | `surtido_pedido_diferencias`, **otro** interruptor, apagado |
+| **GP.12.3** — la bandeja | «Por capturar en Kepler» pasa a ser **una sola bandeja** de lo que la Suite no pudo escribir (SURTIDO, CHECADO y EMBARCADO), con su motivo y «Reintentar». Ley 9: no tres bandejas | — |
+
+**Lo que decido como herramienta (se anuncia, no se pregunta):**
+- **D-K2:** mientras no exista la copia de `md_01`, el ensayo corre con ROLLBACK sobre tablas temporales (como
+  GP.12.4) y sólo con `KEPLER_ENSAYO=1`. Nada se enciende sin la copia o sin tu firma.
+- **D-K3:** hasta tener el catálogo de responsables, la Suite **no escribe** `c67`, `c100`, `c102` ni `c103`. Es lo
+  mismo que hacen R3 y R4: lo que no tiene puente no se inventa.
+- **D-K4:** el transporte se queda en Kepler.
+- Las columnas sin decodificar (`kdm1.c30`, `c63`, `c83`/`c84`, `c88`; `kdm2.c59`, `c62`/`c63`) **no se imitan**:
+  se quedan como están. Si Facturación ve una diferencia contra lo que deja Kepler a mano, se agrega con su prueba.
+
+**Lo que NO entra, con su porqué:**
+- **CHECADO y EMBARCADO con diferencias.** Un cambio de unidad en el checado es borrar el renglón y volver a crearlo
+  (§2.2), y el renglón nuevo trae columnas sin decodificar. Hace falta otra foto antes/después.
+- **`c61` (estiba), `c85` (domicilio) y `c103` en EMBARCADO.** No se conoce el formato de `c61`, falta el puente a
+  `kdudent` para `c85`, y `c103` es P-GP.11.
+
+**Para firmar:** D-K1 (abrir R1) · R2 con su interruptor aparte · D-K3 con el catálogo de responsables de la 01, o la
+clave fija · que el PM corra GP.12.0e.
 
 ---
 

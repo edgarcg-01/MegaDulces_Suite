@@ -1,13 +1,15 @@
 import type { PeticionAltaCobroCfdi } from '../../customer-ledger/cobro-docnew.escritor';
 import { validarFechaDelCobro } from '../../customer-ledger/cobro-docnew.escritor';
-import type { PropuestaCobro } from './propuesta-cobro';
+import { esFacturaFiscal, type PropuestaCobro } from './propuesta-cobro';
 
 /**
  * `[CAU.1.3]` — **De la propuesta «lista» a la petición de alta que recibe el escritor de Kepler** (`cobro-docnew.escritor`).
  * Pura: sin red ni base. Lo que no está medido se niega aquí, antes de abrir una sesión con Kepler:
  *
- *  - **La forma de pago va con la descripción que Kepler muestra en su lista.** Sólo está medida la `01` («Efectivo»,
- *    el alta 08/U-A-7/0000671 del 2026-12-11). La `03` se niega hasta medir su texto en Kepler, fuera de horario.
+ *  - **La forma de pago va con la descripción que Kepler muestra en su lista**, y esa descripción sale del catálogo SAT
+ *    de Kepler que replica el ODS (`kepler_ods.kdfe33satfopg`, clave → descripción; el mismo en las nueve bases). Medido
+ *    letra por letra contra el alta 08/U-A-7/0000671 del 2026-12-11 (`01` «Efectivo») y contra su ensayo con `03`. Una
+ *    forma que no está en el catálogo se niega.
  *  - **La cuenta del banco necesita su clave en el catálogo de Kepler** (`kdb1.c1`). El escritor la vuelve a buscar en la
  *    base de la sucursal y niega si no está.
  *  - **La fecha del cobro** es la del depósito si Kepler la deja (hasta tres días atrás); si no, la de hoy. La fecha del
@@ -16,10 +18,6 @@ import type { PropuestaCobro } from './propuesta-cobro';
  *    hora del alta, que es lo que hace la persona: en los 1,832 cobros tecleados de 60 días las horas se reparten por la
  *    jornada, como la hora de captura (inferido, no medido en la pantalla). `hora_de` dice cuál de las dos fue.
  */
-
-export const FORMA_DE_PAGO_MEDIDA: Readonly<Record<string, string>> = {
-  '01': 'Efectivo',
-};
 
 export interface DepositoParaAlta {
   /** `movement_date`, `YYYY-MM-DD`. */
@@ -42,11 +40,16 @@ export function peticionDeAlta(
   deposito: DepositoParaAlta,
   banco: string | null | undefined,
   ahora: { hoy: string; hora: string },
+  /** El catálogo de formas de pago de Kepler de la sucursal (`kepler_ods.kdfe33satfopg`): clave → descripción. */
+  formas: Readonly<Record<string, string>>,
 ): ResultadoPeticion {
   if (propuesta.estado !== 'lista') return { ok: false, motivo: 'El depósito no tiene una propuesta lista: va a mano' };
-  const descripcion = FORMA_DE_PAGO_MEDIDA[propuesta.forma_pago];
+  if (!esFacturaFiscal(propuesta.factura.doc_code)) {
+    return { ok: false, motivo: `La factura ${propuesta.factura.doc_code}-${propuesta.factura.folio} no es fiscal: su cobro no es CFDI, va a mano` };
+  }
+  const descripcion = (formas[propuesta.forma_pago] ?? '').trim();
   if (!descripcion) {
-    return { ok: false, motivo: `La forma de pago ${propuesta.forma_pago} todavía no tiene medida su descripción en Kepler: va a mano` };
+    return { ok: false, motivo: `La forma de pago ${propuesta.forma_pago || '(vacía)'} no está en el catálogo de Kepler: va a mano` };
   }
   const clave = (banco ?? '').trim();
   if (!clave) return { ok: false, motivo: 'La cuenta del banco no tiene su clave en el catálogo de Kepler' };

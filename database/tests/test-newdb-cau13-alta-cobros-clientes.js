@@ -61,7 +61,7 @@ const USUARIO = '00000000-0000-0000-0000-0000000ca0a1';
 
 const propuesta = () => ({
   estado: 'lista', line_key: 'L', sucursal: '06', cliente: 'C9001', por: 'codigo', evidencia: 'MD06C9001', importe: 1160,
-  factura: { doc_code: 'UD0601', folio: '0000951', importe: 1160, saldo: 1160, fecha: '2026-12-01', vencimiento: null }, forma_pago: '01',
+  factura: { doc_code: 'UD0801', folio: '0000951', importe: 1160, saldo: 1160, fecha: '2026-12-01', vencimiento: null }, forma_pago: '01',
 });
 
 /** Kepler de mentira: `vivos` responde por vuelta; `alta` según el guion. */
@@ -106,7 +106,7 @@ function keplerDe(o = {}) {
       const falla = async (fn) => { try { await run(fn); return null; } catch (e) { return e.message; } };
       const b = bitacoraAltasKnex(run, T, USUARIO);
       const ahora = { hoy: '2026-12-14', hora: '19:05', iso: new Date().toISOString() };
-      const dep = (sid) => ({ statement_line_id: sid, fecha: '2026-12-13', hora: '09:16', propuesta: propuesta(), banco: '4166' });
+      const dep = (sid) => ({ statement_line_id: sid, fecha: '2026-12-13', hora: '09:16', propuesta: propuesta(), banco: '4166', formas: { '01': 'Efectivo' } });
       const correr = (sid, k) => registrarCobroCliente(dep(sid), { bitacora: b, kepler: k.api, ahora }, { ensayo: false });
       const crudo = async (sid) => (await trx.raw(`SELECT status, attempts, kepler_folio, kepler_uuid, created_by::text cb, amount::text amount,
         invoice_docto, bank_key, payment_form, evidence FROM ${TABLA_ALTAS} WHERE statement_line_id = ?`, [sid])).rows[0];
@@ -117,7 +117,7 @@ function keplerDe(o = {}) {
       const fA = await crudo(ids.a);
       ok(rA.estado === 'escrito' && rA.folio === '0000672' && kA.altas === 1, 'A. CONTROL: el alta queda escrita con su folio', rA);
       ok(fA && fA.status === 'escrito' && fA.kepler_uuid === 'AAAA-1111' && fA.cb === USUARIO && fA.amount === '1160.00'
-        && fA.invoice_docto === 'UD0601-0000951' && fA.bank_key === '4166' && fA.payment_form === '01' && fA.evidence.version === 'CAU.1.3',
+        && fA.invoice_docto === 'UD0801-0000951' && fA.bank_key === '4166' && fA.payment_form === '01' && fA.evidence.version === 'CAU.1.3',
         'A. el renglón guarda UUID, quién dio el clic, importe, factura, banco, forma y evidencia', fA);
 
       // B
@@ -149,7 +149,7 @@ function keplerDe(o = {}) {
       const kF = keplerDe({ alta: { preparada: true, resultado: { estado: 'rechazada', error: 'x' } } });
       await correr(ids.f, kF);
       const previo = await b.leer(ids.f);
-      const nueva = { statement_line_id: ids.f, kepler_branch: '06', customer_code: 'C9001', invoice_docto: 'UD0601-0000951', bank_key: '4166',
+      const nueva = { statement_line_id: ids.f, kepler_branch: '06', customer_code: 'C9001', invoice_docto: 'UD0801-0000951', bank_key: '4166',
         deposit_date: '2026-12-13', amount: 1160, payment_form: '01', evidence: {} };
       const uno = await b.reclamar(nueva, previo);
       const dos = await b.reclamar(nueva, previo);
@@ -157,7 +157,7 @@ function keplerDe(o = {}) {
 
       // G
       const base = (p = {}) => ({
-        tenant_id: T, statement_line_id: randomUUID(), kepler_branch: '06', customer_code: 'C9001', invoice_docto: 'UD0601-0000951',
+        tenant_id: T, statement_line_id: randomUUID(), kepler_branch: '06', customer_code: 'C9001', invoice_docto: 'UD0801-0000951',
         bank_key: '4166', deposit_date: '2026-12-13', amount: 10, payment_form: '01', status: 'rechazado', evidence: '{}', ...p,
       });
       const ins = (p) => falla((t) => t(TABLA_ALTAS).insert(base(p)));

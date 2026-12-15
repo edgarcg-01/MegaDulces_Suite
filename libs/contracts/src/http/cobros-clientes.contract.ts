@@ -10,7 +10,7 @@
 /** Por qué un depósito no tiene propuesta (`MotivoAMano` de `propuesta-cobro.ts`). */
 export type MotivoCobroAManoDto =
   | 'sin_referencia' | 'varios_codigos' | 'codigo_desconocido' | 'rfc_no_identifica' | 'sin_factura_exacta'
-  | 'varias_facturas_exactas' | 'varias_cuentas' | 'forma_de_pago_desconocida' | 'importe_invalido';
+  | 'varias_facturas_exactas' | 'varias_cuentas' | 'forma_de_pago_desconocida' | 'factura_no_fiscal' | 'importe_invalido';
 
 /**
  * Lo que dice Kepler de una propuesta (el testigo, CAU.1.5):

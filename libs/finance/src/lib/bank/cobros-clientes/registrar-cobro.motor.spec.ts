@@ -10,11 +10,11 @@ const AHORA = { hoy: '2026-12-14', hora: '19:05', iso: '2026-12-15T01:05:00.000Z
 
 const lista = (o: Partial<Extract<PropuestaCobro, { estado: 'lista' }>> = {}): PropuestaCobro => ({
   estado: 'lista', line_key: 'L1', sucursal: '06', cliente: 'C2023', por: 'codigo', evidencia: 'MD06C2023', importe: 1160,
-  factura: { doc_code: 'UD0601', folio: '0000951', importe: 1160, saldo: 1160, fecha: '2026-12-01', vencimiento: null },
+  factura: { doc_code: 'UD0801', folio: '0000951', importe: 1160, saldo: 1160, fecha: '2026-12-01', vencimiento: null },
   forma_pago: '01', ...o,
 });
 const deposito = (o: Partial<DepositoAlta> = {}): DepositoAlta =>
-  ({ statement_line_id: 'S1', fecha: '2026-12-13', hora: '09:16', propuesta: lista(), banco: '4166', ...o });
+  ({ statement_line_id: 'S1', fecha: '2026-12-13', hora: '09:16', propuesta: lista(), banco: '4166', formas: { '01': 'Efectivo' }, ...o });
 
 function bitacoraEnMemoria(inicial: FilaAlta[] = []) {
   const filas = new Map(inicial.map((f) => [f.statement_line_id, { ...f }]));
@@ -65,7 +65,7 @@ describe('registrarCobroCliente', () => {
     const r = await correr(deposito(), b, k);
     expect(r).toMatchObject({ estado: 'escrito', folio: '0000672', uuid: 'AAAA-BBBB' });
     expect(filas.get('S1')).toMatchObject({ status: 'escrito', kepler_folio: '0000672', attempts: 1, written_at: AHORA.iso });
-    expect(reclamos[0]).toMatchObject({ kepler_branch: '06', customer_code: 'C2023', invoice_docto: 'UD0601-0000951', bank_key: '4166', amount: 1160, payment_form: '01' });
+    expect(reclamos[0]).toMatchObject({ kepler_branch: '06', customer_code: 'C2023', invoice_docto: 'UD0801-0000951', bank_key: '4166', amount: 1160, payment_form: '01' });
     expect(llamadas).toHaveLength(1);
   });
 

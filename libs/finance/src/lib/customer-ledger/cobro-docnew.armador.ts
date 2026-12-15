@@ -30,17 +30,16 @@ export interface EntradaDocNewCobro {
   pagos: { docto: string; monto: number }[];
   pago: { fecha: string; hora: string; formaPago: { clave: string; descripcion: string } };
   sesion: { usuario: string; rol: string; idioma?: string; nombreUsuario: string; fechaServidor: string };
+  /**
+   * `[CAU.1.3]` El catálogo de regímenes fiscales DE KEPLER (`kepler_ods.kdfe33satrf`, clave → descripción): de ahí sale
+   * lo que la pantalla pone en `k_regimendsc`. Medido el 2026-12-15: el 616 del alta real de la 08 («Sin obligaciones
+   * fiscales») y las formas 01 y 03 coinciden letra por letra con los catálogos de Kepler. Antes era una lista a mano
+   * con un solo régimen, y negaba a todo cliente que no fuera 616.
+   */
+  regimenes: Readonly<Record<string, string>>;
 }
 
 export type ResultadoArmado = { ok: true; formulario: KNodo; monto: number } | { ok: false; motivo: string };
-
-/**
- * Descripción del régimen fiscal como la pone la pantalla (`k_regimendsc`). Sólo lo medido en la captura;
- * un régimen nuevo se agrega cuando se mida en un alta real, no copiado del catálogo del SAT.
- */
-const REGIMEN_MEDIDO: Readonly<Record<string, string>> = {
-  '616': 'Sin obligaciones fiscales',
-};
 
 /** Orden de las columnas de una fila de `k_movcartera` en el formulario (la rejilla de la pantalla). */
 const COLUMNAS_FILA = [
@@ -118,8 +117,8 @@ export function armarDocNewCobro(e: EntradaDocNewCobro): ResultadoArmado {
 
   const clave = att(cat, 'u2');
   const regimen = att(cat, 'Regimen');
-  const regimenDsc = REGIMEN_MEDIDO[regimen];
-  if (!regimenDsc) return { ok: false, motivo: `régimen fiscal ${regimen || '(vacío)'} sin descripción medida en un alta real` };
+  const regimenDsc = regimen ? (e.regimenes[regimen] ?? '').trim() : '';
+  if (!regimenDsc) return { ok: false, motivo: `régimen fiscal ${regimen || '(vacío)'} que no está en el catálogo de Kepler` };
 
   // Las facturas: la cartera del cliente, con lo que la pantalla les calcula (función `Suma`).
   const porDocto = new Map<string, number>();

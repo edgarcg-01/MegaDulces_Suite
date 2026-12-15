@@ -8,6 +8,7 @@ import type {
   ChecadoEscaneoResponse,
   ChecadoEtiquetasResponse,
   ChecadoPedido,
+  ChecadoRevisarCambioDto,
   ChecadoTerminarResponse,
   ChecadoTomarResponse,
   ConsolaSurtidoAlmacen,
@@ -386,6 +387,11 @@ export class PickingService {
     return this.http.post<ChecadoTerminarResponse>(`${this.baseChecado}/${id}/terminar`, { wait_location: waitLocation ?? null });
   }
 
+  /** `[GP.ST.5]` Confirma un cambio del surtido: «Cuadra» o «No cuadra» con motivo. Devuelve el pedido como queda. */
+  checadoRevisarCambio(id: string, productId: string, dto: ChecadoRevisarCambioDto): Observable<ChecadoPedido> {
+    return this.http.post<ChecadoPedido>(`${this.baseChecado}/${id}/cambios/${productId}`, dto);
+  }
+
   checadoSoltar(id: string): Observable<{ id: string; soltado: true }> {
     return this.http.post<{ id: string; soltado: true }>(`${this.baseChecado}/${id}/soltar`, {});
   }
@@ -398,7 +404,6 @@ export class PickingService {
   porCapturar(): Observable<CapturaKeplerResponse> {
     return this.http.get<CapturaKeplerResponse>(`${this.base}/por-capturar`);
   }
-
   /** `[GP.3]` Las olas abiertas o en surtido de quien consulta. */
   misOlas(): Observable<PickerWave[]> {
     return this.http.get<PickerWave[]>(`${this.base}/waves/mine`);

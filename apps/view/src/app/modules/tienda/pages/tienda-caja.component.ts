@@ -9,7 +9,7 @@ import { SucursalPickerComponent } from '../../../shared/components/sucursal-pic
 import { ArqueoResult, ArqueoService, ArqueoTipo, Turno } from '../arqueo.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
-import { HalladoCatalogo, ProductoPrecio, SucursalVerificador, VerificadorService } from '../verificador.service';
+import { COPIA_CAJA_VIEJA_MS, HalladoCatalogo, ProductoPrecio, REFRESCO_COPIA_CAJA_MS, ResultadoBusqueda, SucursalVerificador, VerificadorService, copiaSirveParaCobrar } from '../verificador.service';
 import { GavetaService } from '../gaveta.service';
 import { todayMx } from '../../../core/utils/mx-date';
 import { nombreDe } from '../mostrador-catalogo';
@@ -35,7 +35,8 @@ import {
  * [PDV.31] Caja de mostrador — MODO PRÁCTICA.
  *
  * Una sola pantalla para vender, buscar, cobrar y pedir autorización, operada sólo con teclado
- * (FASE_PDV_ANEXO_CAJERO.md). Precio real de Kepler vía el verificador de la sucursal.
+ * (FASE_PDV_ANEXO_CAJERO.md). [PDV.AUT.1] El precio sale de la copia de precios guardada en el equipo (la manda la Suite,
+ * que la arma del ODS; se refresca cada 30 min): la caja no le pregunta a nadie en cada escaneo.
  * Las 5 preguntas (diseno §0b) están contestadas en ese anexo, §10.
  *
  * [PDV.R1b] Cada acto (turno, ticket, renglón quitado, cancelación, retiro) se escribe primero en el libro de
@@ -87,8 +88,12 @@ function horaMx(): number {
         @if (al.tono === 'neutro') { <span class="cj-sub" role="status"><i [class]="al.icono" aria-hidden="true"></i> {{ al.texto }}</span> }
         @else { <span class="cj-chip cj-libro" [class.cj-chip-warn]="al.tono === 'aviso'" [class.cj-chip-bad]="al.tono === 'mal'" role="status"><i [class]="al.icono" aria-hidden="true"></i>{{ al.texto }}</span> }
       }
-      @if (respaldoEnTicket(); as r) { <span class="cj-chip cj-chip-warn" role="status">Precios del respaldo de {{ r }}: Kepler no contestó en vivo</span> }
-      @else if (datosAl(); as d) { <app-freshness-pill measures="data" [since]="d" label="Precios de Kepler" [staleAfterSec]="900" /> }
+      @if (respaldoEnTicket(); as r) { <span class="cj-chip cj-chip-warn" role="status">Precios del respaldo de {{ r }}: la Suite no contestó</span> }
+      @else if (copiaCaja(); as c) {
+        @if (c.vieja) { <span class="cj-chip cj-chip-warn" role="status">Precios de {{ c.edad }}: no se han podido actualizar</span> }
+        @else { <app-freshness-pill measures="data" [since]="c.generado" label="Copia de precios" [staleAfterSec]="2700" /> }
+      }
+      @else if (datosAl(); as d) { <app-freshness-pill measures="data" [since]="d" label="Precios de la Suite" [staleAfterSec]="900" /> }
       @if (turno() && !turnoK()) {
         @if (nivelGaveta() === 'maximo') { <span class="cj-chip cj-chip-bad" role="status">La gaveta pasó el máximo: haz un retiro (F8) para seguir vendiendo</span> }
         @else if (nivelGaveta() === 'aviso') { <span class="cj-chip cj-chip-warn" role="status">Gaveta cerca del máximo: conviene un retiro (F8)</span> }
@@ -119,6 +124,7 @@ function horaMx(): number {
               @if (puedeRegistrarCaja && suc() && !libro.resumen().identidad?.registrada) {
                 <button type="button" role="menuitem" class="cj-menu-op" [disabled]="registrando()" (click)="menu.set(false); registrarCaja()">Registrar caja</button>
               }
+              <button type="button" role="menuitem" class="cj-menu-op" [disabled]="actualizandoPrecios()" (click)="menu.set(false); actualizarPrecios()">Actualizar precios</button>
               <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); abrirCliente()">Abrir la pantalla del cliente</button>
               @if (!cajon.soportado) { <div class="cj-menu-info">Gaveta: este navegador no la maneja (usa Chrome o Edge)</div> }
               @else if (cajon.estado() === 'desconectada') {
@@ -550,6 +556,16 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly libroActivo = computed(() => { const id = this.libro.resumen().identidad; return !!id?.registrada && id.warehouse_code === this.suc(); });
   private ticketId = uuidV4();
   readonly datosAl = computed(() => this.sucursales().find((s) => s.codigo === this.suc())?.datos_al ?? null);
+  /** [PDV.AUT.1] La hora, de minuto en minuto: lo que hace que la copia de precios se declare vieja sin recargar. */
+  private readonly minuto = signal(Date.now());
+  readonly actualizandoPrecios = signal(false);
+  /** [PDV.AUT.1] La copia de precios con la que cobra esta caja, y si ya se perdió un refresco (más de 45 min). */
+  readonly copiaCaja = computed(() => {
+    const e = this.svc.snapshot();
+    if (!e || !copiaSirveParaCobrar(e, this.suc())) return null;
+    const ahora = this.minuto();
+    return { generado: e.generado, edad: edadTexto(e.generado, ahora), vieja: ahora - Date.parse(e.generado) > COPIA_CAJA_VIEJA_MS };
+  });
 
   // ── Ticket ──
   readonly lineas = signal<LineaCaja[]>([]);
@@ -659,7 +675,12 @@ export class TiendaCajaComponent implements OnDestroy {
   constructor() {
     // La sucursal del usuario, si la tiene: la caja es de UNA sucursal.
     if (this.sucursalPropia) this.sucursal.set(this.sucursalPropia);
-    void this.libro.iniciar(inject(DestroyRef));
+    const destruir = inject(DestroyRef);
+    void this.libro.iniciar(destruir);
+    // [PDV.AUT.1] La copia de precios se refresca sola cada 30 min (DA1 de Edgar); sin red se queda la que hay.
+    const reloj = setInterval(() => this.minuto.set(Date.now()), 60_000);
+    const refresco = setInterval(() => { if (navigator.onLine) void this.actualizarPrecios(true); }, REFRESCO_COPIA_CAJA_MS);
+    destruir.onDestroy(() => { clearInterval(reloj); clearInterval(refresco); });
     this.svc.sucursales().subscribe({ next: (s) => this.sucursales.set(s), error: () => this.sucursales.set([]) });
     effect(() => { if (this.suc()) this.prepararSucursal(); });
     // La pantalla del cliente escucha este canal (misma app, otra ventana).
@@ -699,10 +720,35 @@ export class TiendaCajaComponent implements OnDestroy {
     this.cargando.set(true);
     this.errorCarga.set(null);
     void this.clientesCaja.cargar();
-    this.svc.asegurarSnapshot(s).subscribe({
+    this.svc.asegurarSnapshot(s, REFRESCO_COPIA_CAJA_MS).subscribe({
       next: () => { this.cargando.set(false); this.cargarTurnos(); if (!this.turno()) this.abrirApertura(); this.enfocar(); },
       error: () => { this.cargando.set(false); this.errorCarga.set('No se pudo descargar el catálogo de precios de ' + warehouseName(s) + '. La búsqueda por código sigue funcionando.'); },
     });
+  }
+
+  /**
+   * [PDV.AUT.1] Baja otra vez la copia de precios de la sucursal. `solo` = el refresco de cada 30 min: no avisa si sale
+   * bien, y si falla se queda la copia que había (la cabecera dice su edad).
+   */
+  async actualizarPrecios(solo = false): Promise<void> {
+    const s = this.suc();
+    if (!s || this.actualizandoPrecios()) return;
+    this.actualizandoPrecios.set(true);
+    try {
+      const e = await firstValueFrom(this.svc.descargarSnapshot(s));
+      this.minuto.set(Date.now());
+      if (!solo) this.avisar('ok', 'Precios actualizados: ' + e.total.toLocaleString('es-MX') + ' productos de ' + warehouseName(s) + '.');
+    } catch {
+      if (!solo) this.avisar('error', 'No se pudieron actualizar los precios. Se sigue cobrando con la copia que hay.');
+    } finally {
+      this.actualizandoPrecios.set(false);
+      this.enfocar();
+    }
+  }
+
+  /** [PDV.AUT.1] El precio de un código: primero la copia del equipo; sólo si no hay copia con la que cobrar, la central. */
+  private async precioDe(codigo: string, s: string): Promise<ResultadoBusqueda> {
+    return (await this.svc.buscarEnEquipo(codigo, s)) ?? (await firstValueFrom(this.svc.buscar(codigo, s)));
   }
 
   // ── Teclado: todo pasa por aquí; el foco nunca sale de la línea de comandos ──
@@ -818,11 +864,13 @@ export class TiendaCajaComponent implements OnDestroy {
     if (!s) return this.avisar('error', 'Elige la sucursal de la caja.');
     if (!this.turno()) { this.abrirApertura(); return this.avisar('error', 'Abre el turno antes de vender: cuenta el fondo.'); }
     if (this.nivelGaveta() === 'maximo' && !this.lineas().length) return this.avisar('error', 'La gaveta pasó el máximo. Haz un retiro (F8) antes del siguiente ticket.');
-    const r = await firstValueFrom(this.svc.buscar(codigo, s));
+    const r = await this.precioDe(codigo, s);
     if (r.estado === 'no_encontrado') return this.avisar('error', 'No encontrado: ' + codigo + '. El producto NO entró al ticket.');
     if (r.estado === 'sin_datos') return this.avisar('error', 'Sin datos de precios para ' + codigo + ' (sin red y sin respaldo). El producto NO entró al ticket.');
-    if (r.esPromocion) return this.avisar('error', 'El código ' + codigo + ' es una promoción de Kepler, no un producto. No entró al ticket.');
+    if (r.esPromocion) return this.avisar('error', 'El código ' + codigo + ' es una promoción, no un producto. No entró al ticket.');
     if (r.codigoAmbiguo) return this.avisar('error', 'El código apunta a más de un producto (' + (r.candidatos ?? []).map((c) => c.nombre).join(' / ') + '). Búscalo por nombre.');
+    // [PDV.AUT.1] Sin las tasas no se cobra: antes un precio sin ellas entraba con 0 % de IVA e IEPS y así quedaba en el libro.
+    if (r.producto.iva_pct == null || r.producto.ieps_pct == null) return this.avisar('error', 'Los precios del equipo no traen los impuestos de ' + codigo + ': actualiza precios en «Turno y equipo». El producto NO entró al ticket.');
     const linea: LineaCaja = { ...this.lineaDe(r.producto, r.unidadEscaneada ?? null), respaldo: r.origen === 'respaldo' ? { al: r.snapshotAl } : null };
     if (linea.granel && !conCantidad) return this.avisar('error', 'A granel: teclea el peso, *, y el código. Ejemplo: 1.884*' + codigo);
     if (!linea.granel && cantidad % 1) return this.avisar('error', 'Este producto se vende por ' + linea.unidad + ': la cantidad va sin decimales.');
@@ -1244,7 +1292,7 @@ export class TiendaCajaComponent implements OnDestroy {
       if (!r?.length) return this.avisar('error', 'No encontrado: ' + v + '.');
       codigo = r[0].codigo;
     } else if (c.tipo === 'codigo') codigo = c.codigo;
-    const r = await firstValueFrom(this.svc.buscar(codigo, s));
+    const r = await this.precioDe(codigo, s);
     if (r.estado !== 'encontrado') return this.avisar('error', 'No encontrado: ' + v + '.');
     this.verificado.set(r.producto);
     this.verificadoRespaldo.set(r.origen === 'respaldo' ? edadTexto(r.snapshotAl, Date.now()) : null);

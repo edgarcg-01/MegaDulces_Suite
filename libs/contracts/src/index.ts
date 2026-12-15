@@ -405,3 +405,5 @@ export * from './http/embarque-ruta.contract';
 export * from './http/embarque-carga.contract';
 // `[GP.ST.11]` Qué lleva un bulto, escaneando su etiqueta.
 export * from './http/bulto-contenido.contract';
+// `[GP.16]` La devolución de un pedido cancelado a medio camino («Por regresar»).
+export * from './http/devolucion-pedido.contract';

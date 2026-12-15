@@ -64,8 +64,15 @@ export function estatusVigenteSql(alias = 'h'): string {
  * `[GP.10.2]` Etapa de ALMACÉN de un pedido, de Kepler (`U-D-40`) o de preventa (`PD-`), en el orden
  * en que avanza (FASE_GP §3, paso 3). `en_cola`, `surtiendo` y `checando` sólo existen en el piso
  * (la Suite); los demás también los registra Kepler. La deriva `etapaDePedido` (warehouse-orders).
+ * `[GP.14.2]` `en_posicion` y `cargado` también son sólo del piso: ver `ETAPAS_PEDIDO_EMBARQUE`.
  */
-export const ETAPAS_PEDIDO = ['creado', 'autorizado', 'en_cola', 'surtiendo', 'surtido', 'checando', 'checado', 'embarcado'] as const;
+export const ETAPAS_PEDIDO = ['creado', 'autorizado', 'en_cola', 'surtiendo', 'surtido', 'checando', 'checado', 'en_posicion', 'cargado', 'embarcado'] as const;
+/**
+ * `[GP.14.2]` Lo checado que espera en una posición de embarque (`E01`…) y lo que ya subió completo a la
+ * unidad. Sólo existen donde el almacén acomoda y carga escaneando (GP.14/GP.15): en los conteos por etapa
+ * van sólo si hay pedidos en ellas (donde no se acomoda serían un cero perpetuo).
+ */
+export const ETAPAS_PEDIDO_EMBARQUE: readonly EtapaPedido[] = ['en_posicion', 'cargado'];
 /** `cancelado` y `sin_dato` (sin cabecera en el ODS: nunca se pinta como «creado») van fuera del flujo. */
 export type EtapaPedido = (typeof ETAPAS_PEDIDO)[number] | 'cancelado' | 'sin_dato';
 /** Quién sabe la etapa: Kepler (su estatus) o el piso (lo que se registró en la Suite). */
@@ -127,6 +134,11 @@ export interface WarehouseOrderRow {
   order_id: string | null;
   /** `[GP.11.5]` Las carretas que trae el pedido ahora (`C07`); vacío = ninguna. */
   carretas: string[];
+  /**
+   * `[GP.14.2]` Las posiciones de embarque donde esperan sus bultos ahora (`E03`); vacío = ninguna. Ausente =
+   * NO MEDIDO: la base no tiene posiciones (migración GP.14 sin aplicar) o es un pedido de preventa.
+   */
+  posiciones?: string[];
   cliente_code: string | null;
   /** Nombre del destino tal como lo trae el pedido (`c32`). */
   destino_nombre: string | null;
@@ -198,6 +210,7 @@ export interface WarehouseOrdersResponse {
    * `[GP.10.3]` Pedidos por etapa de almacén (Kepler y preventa), con origen/sucursal/búsqueda
    * aplicados pero SIN los filtros de estatus ni de etapa. `con_desfase` = cuántos llevan Kepler y el
    * piso desfasados. En el orden de `ETAPAS_PEDIDO`, y al final `cancelado` y `sin_dato` si hay.
+   * `[GP.14.2]` Las de `ETAPAS_PEDIDO_EMBARQUE` van en su lugar del flujo sólo si hay pedidos en ellas.
    */
   conteos_etapa: Array<{ etapa: EtapaPedido; pedidos: number; con_desfase: number }>;
   /**

@@ -32,6 +32,15 @@ const NUMC_NULL = (col: string) =>
 /** Redondeo a 2 decimales, para que no se filtren artefactos de punto flotante. */
 const redondea = (n: number) => parseFloat((Number(n) || 0).toFixed(2));
 
+/**
+ * `[PDV.AUT.1]` Las tasas `[IVA, IEPS]` de una fila de `kdii`, en porciento: valor absoluto y entero, como las
+ * publica la respuesta en vivo desde siempre. UNA definición para el vivo y la copia del equipo: si discreparan, la
+ * caja cobraría distinto con red que sin ella.
+ */
+export function tasasDeFila(r: { iva_raw?: unknown; ieps_raw?: unknown }): [number, number] {
+  return [Math.round(Math.abs(Number(r.iva_raw))), Math.round(Math.abs(Number(r.ieps_raw)))];
+}
+
 
 /**
  * Descuento mínimo para PINTAR el mayoreo como oferta. Mismo valor y mismo motivo que
@@ -737,8 +746,9 @@ export class KpService {
         // Puede llegar `null`: si el código no casó una fila de etiqueta, la pantalla NO puede
         // saber si un aviso le habla a ella — y eso se declara, no se asume que no cambió.
         product_id: etiqueta.product_id,
-        iva_pct:  Math.round(Math.abs(Number(r.iva_raw))),
-        ieps_pct: Math.round(Math.abs(Number(r.ieps_raw))),
+        // `[PDV.AUT.1]` La misma función que pone las tasas en la copia del equipo (formato 6).
+        iva_pct:  tasasDeFila(r)[0],
+        ieps_pct: tasasDeFila(r)[1],
         // `[TDA.2]` Procedencia: de qué plaza salió, si el número varía entre plazas, y si lo
         // corrigió una persona. Sin esto el mostrador publicaba un número sin decir de dónde.
         sucursal_precio: r.sucursal || null,
@@ -881,6 +891,9 @@ export class KpService {
           ...(mayoreoPublicable.length ? { m: mayoreoPublicable.map(compactarTier) } : {}),
           ...(gramaje ? { g: gramaje } : {}),
           ...(pv !== undefined ? { pv } : {}),
+          // `[PDV.AUT.1]` Formato 6: las tasas, con la MISMA regla que la respuesta en vivo (`tasasDeFila`). La caja de la
+          // Suite cobra desde esta copia; sin ellas anotaba 0 % de IVA e IEPS en su libro.
+          t: tasasDeFila(r),
           // `[ETQ-PROMO.2]` Se OMITE cuando no es promoción: ~9,000 `pm: 0` serían peso muerto del kiosco.
           ...(esCodigoSimbolico(r.nombre, centavo.get(String(r.codigo)) ?? null) ? { pm: 1 as const } : {}),
         });

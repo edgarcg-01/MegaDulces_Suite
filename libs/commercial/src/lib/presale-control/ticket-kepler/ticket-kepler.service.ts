@@ -73,7 +73,9 @@ export class TicketKeplerService {
     const clave = t(fila['branch_key_code']) || (t(fila['erp_source_branch']) === sucursal ? t(fila['erp_customer_code']) : '');
     const extra = (await trx.raw(
       `SELECT coalesce(o.basket_discount_amount, 0)::float8 AS canasta, c.erp_vendor_code AS vendedor, c.erp_source_branch AS ruta_sucursal,
-              (SELECT to_char(pp.reviewed_at, 'YYYY-MM-DD"T"HH24:MI:SS') FROM commercial.presale_picks pp WHERE pp.order_id = o.id) AS revisado
+              (SELECT to_char(pp.reviewed_at, 'YYYY-MM-DD"T"HH24:MI:SS') FROM commercial.presale_picks pp WHERE pp.order_id = o.id) AS revisado,
+              (SELECT to_char((pp.reviewed_at AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD')
+                 FROM commercial.presale_picks pp WHERE pp.order_id = o.id) AS revisado_dia
          FROM commercial.orders o
          LEFT JOIN identity.users u ON u.id = o.user_id
          LEFT JOIN trade.catalogs c ON c.tenant_id = o.tenant_id AND c.id = u.route_id
@@ -110,7 +112,10 @@ export class TicketKeplerService {
       interruptor: sw ? { encendida: !!sw.encendida, tope: sw.tope_dia == null ? null : Number(sw.tope_dia), escritosHoy } : null,
       escritosHoy,
       hoy,
-      desde: t(fila['created_date']) || hoy,
+      // [TK.UI.1] Los tickets a mano se buscan desde el día en que se REVISÓ el pedido, no desde su captura: se revisa y se
+      // cobra uno por uno, y lo tecleado antes son ventas pasadas del cliente (PD-2026-01220, prod 2026-12-15: dos tickets
+      // del 23-nov y 1-dic frenaban el cobro de un pedido revisado hoy). Sin revisión, la compuerta ya frena.
+      desde: t(extra.revisado_dia) || hoy,
     };
   }
 

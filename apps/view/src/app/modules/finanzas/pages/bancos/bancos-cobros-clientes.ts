@@ -50,6 +50,7 @@ export const MOTIVO: Record<MotivoCobroAManoDto, string> = {
   varias_facturas_exactas: 'Varias facturas deben ese importe',
   varias_cuentas: 'El RFC es de varias cuentas',
   forma_de_pago_desconocida: 'El banco no dice si fue efectivo o transferencia',
+  factura_no_fiscal: 'La factura no es fiscal: su cobro no lleva CFDI',
   importe_invalido: 'Importe que no se puede leer',
 };
 

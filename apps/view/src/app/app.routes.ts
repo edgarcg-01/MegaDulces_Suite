@@ -13,6 +13,7 @@ import { televentaGuard } from './modules/televenta/televenta.guard';
 import { repartoGuard } from './modules/reparto/reparto.guard';
 import { storeEntryRedirect } from './modules/tienda/tienda.guards';
 import { AnalisisStateService } from './modules/tienda/analisis/analisis-state.service';
+import { KeplerNoEscritoApi } from './modules/almacen/shared/kepler-no-escrito.api';
 import { rutasDelPanel } from './core/panel/panel-routes';
 import { SplitShellComponent } from './core/panel/split-shell.component';
 import { countFocusGuard } from './core/guards/count-focus.guard';
@@ -2105,6 +2106,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.ALMACEN_EMBARQUE_GESTIONAR)]
       },
       {
+        // `[GP.16]` **Por regresar**: la devolución de un pedido que Kepler canceló a medio camino (tipo bandeja).
+        // Misma clave que Embarque: quien embarca es quien regresa lo que ya no sale.
+        path: 'por-regresar',
+        loadComponent: () => import('./modules/almacen/pages/almacen-por-regresar.component').then(m => m.AlmacenPorRegresarComponent),
+        canActivate: [permissionGuard(Permission.ALMACEN_EMBARQUE_GESTIONAR)]
+      },
+      {
         // WMS-BI.1 — detalle de UN documento, abierto en pestaña nueva desde Análisis BI.
         // Foco: sin barra de tabs. Ruta propia (no /almacen/movimientos) — ver el comentario
         // en AlmacenAnalisisBiComponent.openDocument().
@@ -2261,7 +2269,9 @@ export const routes: Routes = [
         // SURTIDO (lo detecta solo). Sólo lectura: misma clave que el Tablero.
         path: 'pedidos-por-capturar',
         loadComponent: () => import('./modules/almacen/pages/almacen-por-capturar.component').then(m => m.AlmacenPorCapturarComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_PEDIDOS_VER)]
+        canActivate: [permissionGuard(Permission.ALMACEN_PEDIDOS_VER)],
+        // [GP.12.3] Arriba, lo que la Suite no pudo escribir en Kepler; «Reintentar» pide ALMACEN_KEPLER_REINTENTAR.
+        providers: [KeplerNoEscritoApi]
       },
       {
         // [GP.3c.2] Consola de surtido: el coordinador ordena la fila de "Tomar siguiente".

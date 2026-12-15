@@ -7,8 +7,10 @@ import { Router, RouterLink } from '@angular/router';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { destinoDeSalida, puedeAbrirTablero, urlPrevia } from '../salida-de-foco';
 import { ButtonModule } from 'primeng/button';
+import { MOTIVOS_CAJA, errorDeMotivo } from '@megadulces/contracts';
 import type {
   ChecadoCajaP,
+  ChecadoCambio,
   ChecadoEscaneoResultado,
   ChecadoEtiquetaCJ,
   ChecadoEtiquetaP,
@@ -23,6 +25,9 @@ import { type Etiqueta, etiquetaDeCaja, etiquetaDeCajaP, imprimirEtiquetas } fro
 import { type EtiquetaBulto, bultoDeCajaP, bultoDeCerrada, imprimirEtiquetasBulto } from '../etiqueta-bulto';
 import type { RolloAmarillo } from '../anden/etiqueta-ubicacion';
 import { HapticService } from '../../../core/services/haptic.service';
+import { MotivoChipsComponent } from '../shared/motivo-chips.component';
+import type { MotivoLinea } from '../shared/motivos-preventa';
+import { motivoHttp } from '../shared/http-motivo';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { tocarSenal, type Reproductor } from '../../../shared/senal-de-escaneo';
 import type { TipoDeSenal } from '../../comercial/pages/conteo-senal';
@@ -104,7 +109,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
   selector: 'app-almacen-checar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule, FreshnessPillComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule, FreshnessPillComponent, MotivoChipsComponent],
   template: `
     <div class="ck">
       <header class="ck-top">
@@ -189,10 +194,11 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
           <!-- [GP.CK.1] Al terminar entra solo el siguiente: lo que se acaba de terminar se dice aquí, con su reimpresión. -->
           @if (anterior(); as a) {
             <section class="ck-prev" role="status">
-              <p><b>{{ a.order_code }} checado</b> · {{ a.diferencias.length ? 'salió con ' + plural(a.diferencias.length, 'diferencia', 'diferencias') : 'todo cuadró' }}@if (bultosDe(a)) { · se mandaron a imprimir sus {{ bultosDe(a) }} etiquetas}</p>
-              @if (a.diferencias.length) {
+              <p><b>{{ a.order_code }} checado</b> · {{ difsDe(a) ? 'salió con ' + plural(difsDe(a), 'diferencia', 'diferencias') : 'todo cuadró' }}@if (bultosDe(a)) { · se mandaron a imprimir sus {{ bultosDe(a) }} etiquetas}</p>
+              @if (difsDe(a)) {
                 <ul class="ck-dif">
                   @for (d of a.diferencias; track $index) { <li>{{ d.producto ?? d.sku }}: pedido {{ d.pedido_texto }}, checado {{ d.checado_texto }}</li> }
+                  @for (n of a.cambios_no_cuadran ?? []; track $index) { <li>{{ n.producto ?? n.sku }}: surtido {{ n.surtido_texto }} de {{ n.pedido_texto }}, no cuadra ({{ n.motivo_texto }})</li> }
                 </ul>
               }
               @if (bultosDe(a)) { <button type="button" class="ck-sec" (click)="imprimirCajas()">Reimprimir etiquetas 1/{{ bultosDe(a) }}</button> }
@@ -201,8 +207,43 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
           @if (pedido(); as p) {
             <section class="ck-head">
               <div><span class="ck-code">{{ p.order_code }}</span><span class="ck-dest">{{ p.destino || '—' }}</span></div>
+              @if (cambios().length) { <span class="ck-cambios-n">Con cambios ({{ cambios().length }})</span> }
               <span class="ck-prog">{{ completos() }} de {{ plural(p.renglones.length, 'producto', 'productos') }} listos</span>
             </section>
+
+            <!-- [GP.ST.5] Los cambios del surtido, primero: cada uno se confirma antes de poder terminar. -->
+            @if (cambios().length) {
+              <section class="ck-cambios" aria-labelledby="ck-cambios-t">
+                <h2 id="ck-cambios-t" class="ck-cambios-t">Cambios del surtido
+                  <span class="ck-cambios-s">{{ cambiosPendientes() ? 'faltan ' + cambiosPendientes() + ' por confirmar' : 'todos confirmados' }}</span>
+                </h2>
+                <ul class="ck-cambios-l">
+                  @for (c of cambios(); track c.product_id) {
+                    <li class="ck-cambio" [class.ck-cambio-hecho]="c.revision && abierto() !== c.product_id">
+                      <div class="ck-item-t"><span class="ck-prod">{{ c.producto ?? c.sku }}</span><span class="ck-sku">{{ c.sku }}</span></div>
+                      <p class="ck-cambio-n">Pedido <b>{{ c.pedido_texto }}</b> <i class="pi pi-arrow-right" aria-hidden="true"></i><span class="ck-sr">, </span> surtido <b>{{ c.surtido_texto }}</b></p>
+                      <p class="ck-cambio-m">Motivo del surtidor: {{ c.motivo_texto }}</p>
+                      @if (c.revision && abierto() !== c.product_id) {
+                        <div class="ck-row ck-cambio-v">
+                          <span class="ck-verdict"><i class="pi" [ngClass]="c.revision.verdict === 'cuadra' ? 'pi-check' : 'pi-times'" aria-hidden="true"></i>{{ revisionTexto(c) }}</span>
+                          <button type="button" class="ck-sec" [disabled]="ocupado()" (click)="reabrirCambio(c)">Cambiar</button>
+                        </div>
+                      } @else {
+                        <div class="ck-row ck-acciones" role="group" [attr.aria-label]="'¿Cuadra el cambio de ' + (c.producto ?? c.sku) + '?'">
+                          <button type="button" class="ck-sec ck-grande" [disabled]="ocupado()" (click)="confirmarCuadra(c)"><i class="pi pi-check" aria-hidden="true"></i> Cuadra</button>
+                          <button type="button" class="ck-sec ck-grande" [class.ck-on]="noCuadraDe() === c.product_id" [attr.aria-expanded]="noCuadraDe() === c.product_id" [disabled]="ocupado()" (click)="abrirNoCuadra(c)"><i class="pi pi-times" aria-hidden="true"></i> No cuadra</button>
+                        </div>
+                        @if (noCuadraDe() === c.product_id) {
+                          <app-motivo-chips [opciones]="motivosCaja" [valor]="motivoNoCuadra()" [idBase]="'ck-nc-' + $index"
+                                            [etiqueta]="'Por qué no cuadra ' + (c.producto ?? c.sku)" (cambio)="motivoNoCuadra.set($event)" />
+                          <button type="button" class="ck-btn ck-nc-ok" [disabled]="ocupado() || !!errorNoCuadra()" (click)="guardarNoCuadra(c)">Guardar «No cuadra»</button>
+                        }
+                      }
+                    </li>
+                  }
+                </ul>
+              </section>
+            }
 
             <form class="ck-scan" (ngSubmit)="enviar()" autocomplete="off">
               @if (pidePeso(); as pp) {
@@ -273,7 +314,8 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                 <!-- [GP.CK.1] Con todo cuadrado no hay nada que confirmar: un toque termina. El lugar de espera vive aquí. -->
                 <label class="ck-l" for="ck-espera-ok">Dónde queda esperando la unidad (opcional)</label>
                 <input id="ck-espera-ok" class="ck-input" [ngModel]="espera()" (ngModelChange)="espera.set($event)" maxlength="40" placeholder="Ej. A2" />
-                <button type="button" class="ck-btn ck-grande" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="alTerminar()">Terminar checado</button>
+                <button type="button" class="ck-btn ck-grande" [disabled]="ocupado() || pendientesEnCola() > 0 || cambiosPendientes() > 0" (click)="alTerminar()">Terminar checado</button>
+                @if (cambiosPendientes()) { <p class="ck-hint">Confirma {{ plural(cambiosPendientes(), 'cambio', 'cambios') }} del surtido para terminar.</p> }
               </section>
             }
 
@@ -314,7 +356,8 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             }
 
             @if (!confirmando()) {
-              <button type="button" class="ck-go ck-fin" [disabled]="ocupado() || pendientesEnCola() > 0" (click)="alTerminar()"><span>Terminar checado</span></button>
+              <button type="button" class="ck-go ck-fin" [disabled]="ocupado() || pendientesEnCola() > 0 || cambiosPendientes() > 0" (click)="alTerminar()"><span>Terminar checado</span></button>
+              @if (cambiosPendientes()) { <p class="ck-hint ck-hint-fin">Confirma {{ plural(cambiosPendientes(), 'cambio', 'cambios') }} del surtido para terminar.</p> }
               <button type="button" class="ck-sec ck-soltar" [disabled]="ocupado()" (click)="abrirSoltar()">Soltar este pedido</button>
               @if (soltando()) {
                 <section #confirmSoltar class="ck-confirm" role="group" aria-label="Soltar el pedido">
@@ -339,7 +382,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                 <label class="ck-l" for="ck-espera">Dónde queda esperando la unidad (opcional)</label>
                 <input id="ck-espera" class="ck-input" [ngModel]="espera()" (ngModelChange)="espera.set($event)" maxlength="40" placeholder="Ej. A2" />
                 <div class="ck-row ck-acciones">
-                  <button #siTerminar type="button" class="ck-btn ck-grande" [disabled]="ocupado()" (click)="terminar()">Sí, terminar</button>
+                  <button #siTerminar type="button" class="ck-btn ck-grande" [disabled]="ocupado() || cambiosPendientes() > 0" (click)="terminar()">Sí, terminar</button>
                   <button type="button" class="ck-sec ck-grande" [disabled]="ocupado()" (click)="confirmando.set(false); enfocar()">Volver</button>
                 </div>
               </section>
@@ -352,10 +395,11 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
             <section class="ck-card">
               <h2>{{ f.order_code }} checado</h2>
               <p class="ck-muted">{{ f.destino || '—' }} · {{ cargaTexto(f) }}</p>
-              @if (f.diferencias.length) {
-                <p class="ck-warn">Sale con {{ plural(f.diferencias.length, 'diferencia', 'diferencias') }}:</p>
+              @if (difsDe(f)) {
+                <p class="ck-warn">Sale con {{ plural(difsDe(f), 'diferencia', 'diferencias') }}:</p>
                 <ul class="ck-dif">
                   @for (d of f.diferencias; track $index) { <li>{{ d.producto ?? d.sku }}: pedido {{ d.pedido_texto }}, checado {{ d.checado_texto }}</li> }
+                  @for (n of f.cambios_no_cuadran ?? []; track $index) { <li>{{ n.producto ?? n.sku }}: surtido {{ n.surtido_texto }} de {{ n.pedido_texto }}, no cuadra ({{ n.motivo_texto }})</li> }
                 </ul>
               } @else {
                 <p class="ck-ok">Todo cuadró.</p>
@@ -474,6 +518,24 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-off { border-left:3px solid var(--warn-fg); }
     .ck-off .pi { color:var(--warn-fg); }
     .ck-dif { margin:0 0 var(--sp-3); padding-left:1.2rem; font-size:var(--fs-body); }
+    /* [GP.ST.5] Los cambios del surtido: arriba del escáner, cada uno con su confirmación. */
+    .ck-cambios-n { padding:.15rem .6rem; border:1px solid var(--border-color); border-radius:var(--r-pill); font-size:var(--fs-sm); font-weight:700; }
+    .ck-cambios { border:1px solid var(--border-color); border-left:3px solid var(--warn-fg); border-radius:var(--r-lg); background:var(--card-bg); padding:var(--sp-3); margin-bottom:var(--sp-3); }
+    .ck-cambios-t { margin:0; font-size:var(--fs-h3); font-weight:700; }
+    .ck-cambios-s { display:block; font-size:var(--fs-sm); font-weight:400; color:var(--text-muted); }
+    .ck-cambios-l { list-style:none; margin:var(--sp-2) 0 0; padding:0; display:flex; flex-direction:column; gap:var(--sp-2); }
+    .ck-cambio { border-top:1px solid var(--border-color); padding-top:var(--sp-2); }
+    .ck-cambio-n { margin:.3rem 0 0; font-size:var(--fs-body); }
+    .ck-cambio-n b { font-family:var(--font-mono); font-size:var(--fs-lg); }
+    .ck-cambio-n .pi { margin:0 .3rem; color:var(--text-muted); }
+    .ck-cambio-m { margin:.2rem 0 0; font-size:var(--fs-sm); color:var(--text-muted); }
+    .ck-cambio-v { justify-content:space-between; margin-top:.3rem; }
+    .ck-verdict { display:inline-flex; align-items:center; gap:.35rem; font-size:var(--fs-body); font-weight:700; }
+    .ck-cambio-hecho .ck-cambio-n, .ck-cambio-hecho .ck-cambio-m { color:var(--text-muted); }
+    .ck-sec.ck-on { border-color:var(--action); box-shadow:inset 0 0 0 1px var(--action); }
+    .ck-nc-ok { margin-top:var(--sp-2); min-height:max(2.75rem, var(--tap-min)); }
+    .ck-hint-fin { text-align:center; }
+    .ck-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   `],
 })
 export class AlmacenChecarComponent implements OnInit {
@@ -583,6 +645,24 @@ export class AlmacenChecarComponent implements OnInit {
   readonly papeles = PAPELES;
   readonly papel = signal<Papel>('tres');
   readonly papelTexto = computed(() => PAPELES.find((p) => p.v === this.papel())?.l ?? '');
+
+  // ── [GP.ST.5] Los cambios del surtido ────────────────────────────────────────────────────
+  /** El catálogo de motivos de quien revisa lo surtido (el de la caja de preventa): no se inventa otro. */
+  readonly motivosCaja = MOTIVOS_CAJA;
+  /** Los arma el servidor (sólo Telemarketing); ausentes = el pedido se checa como siempre. */
+  readonly cambios = computed<ChecadoCambio[]>(() => this.pedido()?.cambios ?? []);
+  /** Los que el servidor trae sin revisión. Con uno, «Terminar» no se habilita (y el servidor tampoco lo deja). */
+  readonly cambiosPendientes = computed(() => this.cambios().filter((c) => !c.revision).length);
+  /** El cambio ya confirmado que se volvió a abrir con «Cambiar». */
+  readonly abierto = signal<string | null>(null);
+  /** El cambio que tiene abiertos los motivos de «No cuadra». */
+  readonly noCuadraDe = signal<string | null>(null);
+  readonly motivoNoCuadra = signal<MotivoLinea>({ reason: '', note: '' });
+  /** El mismo validador que el servidor: sin motivo elegido no se guarda (no hay uno por omisión). */
+  readonly errorNoCuadra = computed(() => {
+    const m = this.motivoNoCuadra();
+    return errorDeMotivo(MOTIVOS_CAJA, { reason_code: m.reason, note: m.note });
+  });
 
   ngOnInit(): void {
     this.origen.set(this.leer(PREF_ORIGEN) as Origen);
@@ -785,6 +865,8 @@ export class AlmacenChecarComponent implements OnInit {
    */
   /** `[GP.CK.1]` Todo cuadra: termina en un toque. Con algo pendiente o de más, pide confirmar y enseña qué. */
   alTerminar(): void {
+    // [GP.ST.5] Con un cambio del surtido sin confirmar no se termina (el botón ya no se habilita).
+    if (this.cambiosPendientes() > 0) return;
     if (this.noCuadran().length) this.abrirTerminar();
     else this.terminar();
   }
@@ -944,6 +1026,63 @@ export class AlmacenChecarComponent implements OnInit {
     });
   }
 
+  // ── [GP.ST.5] Confirmar los cambios del surtido ──────────────────────────────────────────
+
+  confirmarCuadra(c: ChecadoCambio): void {
+    this.revisar(c, { verdict: 'cuadra' });
+  }
+
+  abrirNoCuadra(c: ChecadoCambio): void {
+    if (this.noCuadraDe() === c.product_id) {
+      this.noCuadraDe.set(null);
+      return;
+    }
+    this.noCuadraDe.set(c.product_id);
+    // Sin motivo por omisión: se elige (si ya tenía uno, se propone el suyo).
+    this.motivoNoCuadra.set({ reason: c.revision?.verdict === 'no_cuadra' ? (c.revision.reason_code ?? '') : '', note: '' });
+  }
+
+  guardarNoCuadra(c: ChecadoCambio): void {
+    if (this.errorNoCuadra()) return;
+    const m = this.motivoNoCuadra();
+    this.revisar(c, { verdict: 'no_cuadra', reason_code: m.reason, note: m.note.trim() || null });
+  }
+
+  reabrirCambio(c: ChecadoCambio): void {
+    this.abierto.set(c.product_id);
+    this.noCuadraDe.set(null);
+  }
+
+  revisionTexto(c: ChecadoCambio): string {
+    if (!c.revision) return '';
+    return c.revision.verdict === 'cuadra' ? 'Cuadra' : `No cuadra: ${c.revision.motivo_texto ?? ''}`;
+  }
+
+  /** Lo que salió distinto: lo contado que no cuadra y los cambios marcados «No cuadra». */
+  difsDe(f: ChecadoTerminarResponse): number {
+    return f.diferencias.length + (f.cambios_no_cuadran?.length ?? 0);
+  }
+
+  private revisar(c: ChecadoCambio, dto: { verdict: 'cuadra' | 'no_cuadra'; reason_code?: string; note?: string | null }): void {
+    const p = this.pedido();
+    if (!p || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.api.checadoRevisarCambio(p.id, c.product_id, dto).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (np) => {
+        this.ocupado.set(false);
+        this.pedido.set(np);
+        this.abierto.set(null);
+        this.noCuadraDe.set(null);
+        this.aviso.set({ tono: 'ok', texto: `${c.producto ?? c.sku}: ${dto.verdict === 'cuadra' ? 'cuadra' : 'no cuadra'}.` });
+        this.enfocar();
+      },
+      error: (e: unknown) => {
+        this.ocupado.set(false);
+        this.aviso.set({ tono: 'bad', texto: motivoHttp(e as never, 'confirmar el cambio') });
+      },
+    });
+  }
+
   // ── Textos ───────────────────────────────────────────────────────────────────────────────
 
   // Los textos de cantidad los arma el servidor, en la unidad pedida ("2 BOL"): así la lista, el
@@ -976,6 +1115,8 @@ export class AlmacenChecarComponent implements OnInit {
     this.pidePeso.set(null);
     this.confirmando.set(false);
     this.soltando.set(false);
+    this.abierto.set(null);
+    this.noCuadraDe.set(null);
     this.aviso.set({ tono: 'ok', texto });
     this.fase.set('checando');
     this.enfocar();

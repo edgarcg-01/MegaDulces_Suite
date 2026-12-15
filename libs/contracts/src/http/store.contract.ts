@@ -296,6 +296,12 @@ export interface VerificadorSnapshotItem {
    * sin proveedor en la ficha (o formato < 3).
    */
   pv?: number;
+  /**
+   * `[PDV.AUT.1]` Las tasas `[IVA, IEPS]` en porciento, de la misma fila y con la misma regla que la respuesta en vivo
+   * (`kdii.c18`/`c19`, en valor absoluto y redondeadas). Formato ≥ 6. Sin ellas la caja no puede cobrar desde la copia del
+   * equipo: antes anotaba 0 % en el libro. Ausente = respaldo anterior, que no sabe las tasas.
+   */
+  t?: [number, number];
 }
 
 /**
@@ -321,9 +327,12 @@ export interface VerificadorSnapshotItem {
  *        respaldo 4 no trae todos los códigos: la pantalla diría «sin código» de una presentación que sí
  *        lo tiene. Con formato < 5 los códigos por presentación NO se dibujan (no se sabe).
  *
+ *  · 6 = `[PDV.AUT.1]` además las tasas de IVA e IEPS de cada producto (`t`): la caja de la Suite cobra desde esta
+ *        copia (decisión DI de Edgar, 2026-12-15), y un precio sin sus tasas no se puede cobrar.
+ *
  * Se sube al CAMBIAR la forma del snapshot —o lo que garantizan sus campos—, no en cada release.
  */
-export const VERIFICADOR_SNAPSHOT_FORMATO = 5;
+export const VERIFICADOR_SNAPSHOT_FORMATO = 6;
 
 /** `GET /kp/precios-todos`. */
 export interface VerificadorSnapshot {
