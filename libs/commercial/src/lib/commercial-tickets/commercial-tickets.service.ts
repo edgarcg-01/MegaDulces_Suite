@@ -669,7 +669,12 @@ export class CommercialTicketsService {
           this.on('w.tenant_id', '=', 'o.tenant_id').andOn('w.id', '=', 'o.warehouse_id');
         })
         .where('o.tenant_id', tenantId).andWhere('o.code', code).whereNull('o.deleted_at')
-        .select('o.*', 'c.name as cliente_nombre', 'c.tax_id as cliente_rfc',
+        // `[TK.15]` La columna del RFC en `commercial.customers` se llama `rfc`, no `tax_id`:
+        // medido en prod el 2026-12-15 contra `information_schema.columns`. Mientras decía
+        // `tax_id`, CADA ticket de un pedido contestaba 500 (`42703`, column does not exist) —
+        // el único camino que lee la tabla directo, así que ninguna prueba de los otros dos
+        // (que leen vistas) lo tocaba.
+        .select('o.*', 'c.name as cliente_nombre', 'c.rfc as cliente_rfc',
           'w.code as sucursal', 'w.name as sucursal_nombre')
         .first();
       if (!o) throw new NotFoundException(`Pedido no encontrado: ${code}`);
