@@ -789,6 +789,13 @@ export class EntradasService {
   /** `[RE.42.2]` Revisa el duplicado de una hoja ya leída, con la entrada destino ya elegida. */
   duplicateCheck(b: {
     sha256?: string; folio?: string | null; rfc?: string | null; proveedor?: string | null; total?: number | null;
+    /**
+     * `[RE.42.3]` El folio fiscal del timbre. Va SIEMPRE: cuando los dos papeles lo traen, decide él
+     * y no hay que confiar en el folio impreso. El servidor lo acepta desde el 2026-12-14, pero este
+     * camino —el re-chequeo con la entrada ya elegida, el que de verdad frena al capturista— no lo
+     * mandaba, así que el arreglo del folio fiscal nunca se ejercía donde más hace falta.
+     */
+    uuid?: string | null;
     role?: string; entrada_sucursal: string; entrada_folio: string;
   }): Observable<{ duplicate: DuplicateHit | null }> {
     return this.http.post<{ duplicate: DuplicateHit | null }>(`${this.base}/duplicate-check`, b);
