@@ -176,6 +176,9 @@
 | Paginación | del lado del servidor; **25** por default, opciones 25 / 50 / 100 / 200; transaccional o auditable: 25–50 | C | a mano | TBL §3 · DS |
 | Virtualización | sólo listas exploratorias o **> 200 filas visibles** | C | a mano | DS |
 | Orden | flecha visible + `aria-sort` + operable con Enter/Espacio; orden por default **el de la tarea** (caso: `/compras/oc-abiertas` abría por la más vieja) | A | a mano | TBL §4.1 · `diseno` §0b |
+| Orden en cada columna con valor | fecha, importe, conteo, nombre y folio se ordenan **ascendente y descendente**, en **todas** las tablas de la pantalla (caso: tickets sin factura, 2 de 6 tablas) | C | `check:contrato-tabla` (fecha y dinero) | `diseno` §5a T.1 |
+| Renglón de total | toda tabla con dinero o conteo suma **lo visible con el filtro, todas las páginas**; una póliza dice si cuadra | C | `check:contrato-tabla` (que exista, no qué suma) | `diseno` §5a T.2 |
+| Rango de fechas | toda tabla con fechas que pueda pasar de un mes; la tira, la tabla y el total cuentan el mismo rango | A | a mano | `diseno` §5a T.3 |
 | Búsqueda | con *debounce* de **250 ms**, en vivo, sin botón; **nunca** `.toLowerCase().includes()` ni filtrar en el cliente una lista paginada | C | `check:busqueda` | TBL · DS D.8 |
 | Selección | casilla + fondo teñido; barra de lote desde **≥ 1** fila | A | `check:teclado` (`pSelectableRow`) | DS |
 | Acciones por fila | botones fantasma a la derecha, **≤ 3** compitiendo | A | a mano | DS · SKILL §3c |

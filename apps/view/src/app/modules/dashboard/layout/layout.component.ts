@@ -854,6 +854,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // `[CAH.1.2]` Tesoreria es la unica que REGISTRA la semana, y navega por Finanzas. La misma
         // entrada vive en RH; las dos filtran por `HR_CAJA_AHORRO_VER`.
         { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
+        { label: 'Socios de caja de ahorro', icon: 'pi pi-users', route: '/rh/caja-de-ahorro/socios', permission: Permission.HR_CAJA_AHORRO_VER },
       ],
     },
     {
@@ -978,6 +979,15 @@ export class LayoutComponent implements OnInit, OnDestroy {
       title: 'Prestaciones',
       items: [
         { label: 'Caja de ahorro', icon: 'pi pi-percentage', route: '/rh/caja-de-ahorro', permission: Permission.HR_CAJA_AHORRO_VER },
+        { label: 'Socios de caja de ahorro', icon: 'pi pi-users', route: '/rh/caja-de-ahorro/socios', permission: Permission.HR_CAJA_AHORRO_VER },
+      ],
+    },
+    {
+      // `[NE.3.3]` / `[PGP.172]` R1 La lista semanal de cheques de nomina: la decide RH. Imprimir es
+      // de Tesoreria y llega con su propia entrada en R2.
+      title: 'Nómina',
+      items: [
+        { label: 'Cheques de nómina', icon: 'pi pi-wallet', route: '/rh/cheques-de-nomina', permission: Permission.HR_NOMINA_CHEQUES },
       ],
     },
   ];

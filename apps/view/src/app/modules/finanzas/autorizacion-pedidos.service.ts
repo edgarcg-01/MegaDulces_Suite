@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
-  AccionDecisionPedido, BandejaAutorizacion, LimitesSinCapturar, PedidoAutorizadoSolo, PedidoPorAutorizar, ResultadoDecisionPedido,
+  AccionDecisionPedido, BandejaAutorizacion, LimitesSinCapturar, PedidoAutorizadoSolo, PedidoPorAutorizar, PedidosPasaronSolos, ResultadoDecisionPedido,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -46,6 +46,11 @@ export class AutorizacionPedidosService {
    */
   automaticos(): Observable<PedidoAutorizadoSolo[]> {
     return this.http.get<PedidoAutorizadoSolo[]>(`${this.decisionUrl}/automaticos`);
+  }
+
+  /** `[GP.A.3.f]` Lo que pasó solo en los últimos días, visto o no, con su estado de hoy en Kepler y su factura. */
+  historialAutomaticos(dias = 30): Observable<PedidosPasaronSolos> {
+    return this.http.get<PedidosPasaronSolos>(`${this.decisionUrl}/automaticos/historial`, { params: new HttpParams().set('dias', dias) });
   }
 
   /** El acuse: «ya los miré». Sin `ids` acusa toda la tanda pendiente. */

@@ -18,13 +18,16 @@ import { SegmentedComponent } from '../../../../shared/components/segmented/segm
 import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { CobrosTerminalKeplerApi } from '../../cobros-terminal-kepler.service';
 import {
-  cifras, cobrosDeLaTiendaEnPalabras, cobrosDobles, conteos, cortesDeMasParaLaTienda, cortesQueCorrigeLaSuite, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, motivoEnPalabras, paraAtender,
+  cifras, cobrosDeLaTiendaEnPalabras, cobrosDobles, conteos, cortesDeMasParaLaTienda, cortesQueCorrigeLaSuite, estadoEnPalabras, filasDetenidos, filasEscrituras, lineaDeConfiguracion, lineaDelCalendario, motivoEnPalabras, paraAtender, pruebaEnPalabras,
   depositosEnPalabras, rangoDelPeriodo, respuesta, sucursal, vistaPorDefecto, type VistaTerminal,
 } from './bancos-terminal';
 import { dmShort, dmy } from './bancos-shared';
 import { BANCOS_STYLES } from './bancos.styles';
 
-type Seleccion = { tipo: 'escritura'; x: EscrituraCobroTerminalDto } | { tipo: 'dia'; x: DiaDetenidoDto } | { tipo: 'doble'; x: CobroDobleTerminalDto }
+/** Hoy en la zona de las sucursales, `YYYY-MM-DD`. */
+const hoyMx = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+
+type Seleccion ={ tipo: 'escritura'; x: EscrituraCobroTerminalDto } | { tipo: 'dia'; x: DiaDetenidoDto } | { tipo: 'doble'; x: CobroDobleTerminalDto }
   | { tipo: 'corte'; x: CorteCobradoDeMasDto };
 
 const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
@@ -96,6 +99,12 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
             {{ linea().texto }}
             <app-freshness-pill measures="fetch" [since]="leidoEn()" label="leído" [staleAfterSec]="900" />
           </p>
+          @if (calendario(); as c) {
+            <p class="ct-secondary muted" [class.ct-apagada]="c.aviso">
+              <i class="pi" [class.pi-calendar]="!c.aviso" [class.pi-exclamation-circle]="c.aviso" aria-hidden="true"></i>
+              {{ c.texto }}
+            </p>
+          }
           @if (deMasDeLaSuite()) {
             <p class="ct-secondary muted"><i class="pi pi-sync" aria-hidden="true"></i>
               La Suite corrige sola {{ deMasDeLaSuite() === 1 ? '1 corte cobrado de más' : deMasDeLaSuite() + ' cortes cobrados de más' }} con la siguiente carga del banco.</p>
@@ -231,6 +240,7 @@ const REGLA_EN_PALABRAS: Record<ReglaCobroDobleDto, string> = {
             <dl class="ct-dl">
               <dt>Depósito del banco</dt><dd class="mono">{{ dmLargo(s.x.fecha_banco) }} · {{ s.x.importe_con_impuestos | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</dd>
               <dt>Día de venta</dt><dd class="mono">{{ dmLargo(s.x.dia_venta) }}</dd>
+              @if (prueba(s.x); as p) { <dt>Día probado con</dt><dd>{{ p }}</dd> }
               <dt>Folio del U-A-5</dt><dd class="mono">{{ s.x.folio ?? 'todavía no tiene' }}</dd>
               <dt>Póliza</dt><dd class="mono">{{ s.x.poliza ?? 'todavía no tiene' }}</dd>
               <dt>Referencia en Kepler</dt><dd class="mono">{{ s.x.referencia }}</dd>
@@ -369,6 +379,8 @@ export class BancosTerminalComponent {
   readonly vista = computed<VistaTerminal>(() => { const d = this.data(); return this.elegida() ?? (d ? vistaPorDefecto(d) : 'detenidos'); });
   readonly r = computed(() => { const d = this.data(); return d ? respuesta(d) : { escritos: null, probados: 0, depositos: 0, yaTecleados: 0 }; });
   readonly linea = computed(() => { const d = this.data(); return d ? lineaDeConfiguracion(d) : { texto: '', encendida: false }; });
+  /** `[CB.136.1]` Con qué se prueba el día y hasta cuándo; avisa antes de que el calendario del banco se acabe. */
+  readonly calendario = computed(() => { const d = this.data(); return d ? lineaDelCalendario(d, hoyMx()) : null; });
   readonly dobles = computed(() => { const d = this.data(); return d ? cobrosDobles(d) : []; });
   /** `[CB.103.6]` Los cortes cobrados de más: van primero en «Para atender» (dejan dinero mal aplicado en Kepler). */
   readonly deMas = computed(() => { const d = this.data(); return d ? cortesDeMasParaLaTienda(d) : []; });
@@ -433,6 +445,7 @@ export class BancosTerminalComponent {
   }
   suc(c: string): string { return sucursal(c); }
   estado(e: EscrituraCobroTerminalDto) { return estadoEnPalabras(e); }
+  prueba(e: EscrituraCobroTerminalDto): string | null { return pruebaEnPalabras(e); }
   motivo(x: DiaDetenidoDto) { return motivoEnPalabras(x.motivo); }
   deps(x: DiaDetenidoDto): string { return depositosEnPalabras(x); }
   regla(r: ReglaCobroDobleDto): string { return REGLA_EN_PALABRAS[r] ?? r; }

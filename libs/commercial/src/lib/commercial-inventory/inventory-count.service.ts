@@ -70,9 +70,10 @@ import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type Re
 import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
-import { todayMx } from '@megadulces/platform-core';
+import { cambiarEstado, todayMx, transicionPermitida } from '@megadulces/platform-core';
 // `[ICR.13+13.O6.C1]` El método 13+13: sus parámetros se congelan en el folio al abrirlo.
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
+import { PARAMETROS_DIFERENCIAS } from './trece-mas-trece/reglas';
 import { reservaExiste } from './reserva-por-tipo';
 import { INVENTORY_CLASSES } from '@megadulces/contracts';
 import { es1313, negarEn1313 } from './trece-mas-trece/no-aplica-al-13';
@@ -442,6 +443,12 @@ export interface OpenCountDto {
   method?: 'dos_vueltas' | 'trece_mas_trece';
   /** `[ICR.13+13]` Quién firma el acta (D-F13). Se congela en `method_params`. */
   signer_user_id?: string | null;
+  /**
+   * `[ICR.RD3b]` El 13+13 con conteo y reconteo de diferencias (Edgar, 2026-12-14, D30–D36): lo que no cuadra se recuenta
+   * una vez por ubicación y lo que no se resuelve pasa a Prevención. Sólo en un 13+13. Ausente = el 13+13 de siempre (la
+   * versión 2 del método): se elige al abrir y queda escrito en `method_params` (versión 3).
+   */
+  recount_flow?: 'differences' | null;
   /**
    * `[ICR.13+13]` La semilla del sorteo (muestra y barrido). Ausente = una al azar. Se guarda siempre: el sorteo
    * se puede repetir y auditar. No se devuelve al abrir (quien la conoce puede anticipar la muestra).
@@ -1228,6 +1235,8 @@ export class InventoryCountService {
         throw new BadRequestException('sample_seed debe tener al menos 8 caracteres');
       semilla13 = dto.sample_seed?.trim() || randomUUID();
     }
+    if (dto.recount_flow != null && dto.recount_flow !== 'differences') throw new BadRequestException(`recount_flow desconocido: ${String(dto.recount_flow)}`);
+    if (dto.recount_flow === 'differences' && !trece) throw new BadRequestException('El reconteo de diferencias es del inventario 13+13 (method trece_mas_trece).');
     const blind = trece ? false : dto.blind_double_count !== false; // default true
     // ⭐ `[ICR.PB.4]` El preconteo es del 13+13 total: ahí la bodega se cuenta un día antes y se sella.
     const precount = dto.precount === true;
@@ -1447,7 +1456,7 @@ export class InventoryCountService {
           // `[ICR.13+13.O6.C1]` Sólo se nombran las columnas en un 13+13: un folio de siempre no depende de la
           // migración 20261204163437 (su DEFAULT lo deja en `dos_vueltas`).
           ...(trece
-            ? { method: METODO_13_13, method_params: JSON.stringify(parametrosParaAbrir(dto.signer_user_id ?? null)), sample_seed: semilla13 }
+            ? { method: METODO_13_13, method_params: JSON.stringify(parametrosParaAbrir(dto.signer_user_id ?? null, dto.recount_flow === 'differences' ? PARAMETROS_DIFERENCIAS : undefined)), sample_seed: semilla13 }
             : {}),
           created_by: uid,
           updated_by: uid,
@@ -3008,9 +3017,10 @@ export class InventoryCountService {
         ? await leerProductosDeLosRacks(trx, count.test_aisle_ids as string[])
         : null;
       const freeze = count.es_prueba ? false : dto.freeze_movements !== false;
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({ status: 'counting', cut_at: trx.fn.now(), freeze_movements: freeze, updated_at: trx.fn.now(), updated_by: uid });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'counting', actor: uid, nombre: `El folio ${count.folio}`,
+        set: { cut_at: trx.fn.now(), freeze_movements: freeze, updated_at: trx.fn.now(), updated_by: uid },
+      });
       await sembrarFotoDelLibro(trx, { countId, warehouseId: count.warehouse_id, promociones, subsetIds, alCortar: true });
       const [{ n }] = await trx('commercial.inventory_count_items').where({ count_id: countId }).count<{ n: string }[]>('* as n');
       if (Number(n || 0) === 0)
@@ -3398,9 +3408,10 @@ ${cal.nota}` : cal.nota } : {}),
         }
       }
 
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({ status: 'review', updated_at: trx.fn.now(), updated_by: this.userId() });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'review', actor: this.userId() ?? null, nombre: `El folio ${count.folio}`,
+        set: { updated_at: trx.fn.now(), updated_by: this.userId() },
+      });
 
       /** `sin_equivalencia`: renglones que NO se calificaron por estar contados en una unidad sin
        *  equivalencia conocida. Se declara: no son resueltos ni discrepancias (regla 11). */
@@ -3898,6 +3909,7 @@ ${cal.nota}` : cal.nota } : {}),
         ? []
         : this.bloqueosParaReconciliar(count, await this.renglonesConEquivalencia(trx, countId), {
             acta: (await this.actaDeCoberturaFirmada(trx, countId)).firmada,
+            estadoConcilia: await this.estadoConcilia(trx, count),
           });
 
       // `[ICR.UI.17]` El detalle es de UN folio: dice de qué sucursal es (tipo `detalle`, regla 17).
@@ -5118,6 +5130,23 @@ ${cal.nota}` : cal.nota } : {}),
    * mismo array lo consume `reconcile()` para rechazar y `getProgress()` para avisar: si un día
    * divergen, es porque alguien tocó UNA línea, no dos.
    */
+/**
+   * `[ICR.R3c]` (D25) ¿El estado del folio permite conciliarlo? Lo dice el mapa
+   * (`analytics.state_machine_transitions`), no una lista de estados escrita aquí.
+   */
+  private estadoConcilia(trx: Knex.Transaction, count: { status: string; tenant_id: string }): Promise<boolean> {
+    return transicionPermitida(trx, { machine: 'inventory_count', tenantId: count.tenant_id, from: count.status, to: 'reconciled' });
+  }
+
+  /** `[ICR.R3c]` El porqué, en palabras y con la salida. Pura. */
+  static porQueElEstadoNoConcilia(status: string): string {
+    if (status === 'counting')
+      return 'El folio todavía se está contando: ciérralo con «Cerrar conteo y revisar» y después reconcílialo.';
+    if (status === 'open')
+      return 'El folio está en preconteo: el conteo todavía no empieza.';
+    return 'El folio no está en revisión: sólo un folio revisado se reconcilia.';
+  }
+
   private bloqueosParaReconciliar(
     count: Record<string, unknown>,
     itemsDelFolio: readonly Record<string, unknown>[],
@@ -5126,9 +5155,22 @@ ${cal.nota}` : cal.nota } : {}),
      * (`actaDeCoberturaFirmada(trx, id).firmada`). ⛔ Quien NO lo pasa (o pasa `false`) obtiene el
      * bloqueo `sin_acta_de_cobertura`: sin acta, nada pasa a cero. Los demás folios lo ignoran.
      */
-    ctx: { acta?: boolean } = {},
+    ctx: {
+      acta?: boolean;
+      /**
+       * ⛔ `[ICR.R3c]` (D25) Si el mapa deja pasar el folio de su estado a `reconciled`
+       * (`estadoConcilia()`). `false` = bloqueo `estado`, el PRIMERO: no se concilia un folio que
+       * todavía se cuenta. Quien no lo pasa no recibe el bloqueo, pero `cambiarEstado()` y la base
+       * lo frenan igual al escribir.
+       */
+      estadoConcilia?: boolean;
+    } = {},
   ): { code: string; items: number; mensaje: string }[] {
     const b: { code: string; items: number; mensaje: string }[] = [];
+    if (ctx.estadoConcilia === false) b.push({
+      code: 'estado', items: 0,
+      mensaje: InventoryCountService.porQueElEstadoNoConcilia(String(count.status ?? '')),
+    });
     const total = esCuadreACero(count);
     // ⛔⛔ `[ICR.Z1.1]` Inventario total: sin el acta de cobertura firmada no se cierra, y con ella
     // lo NO contado no bloquea — pasa a 0 con su causa al reconciliar (`cerrarNoContadosTrasActa`).
@@ -5615,10 +5657,9 @@ ${cal.nota}` : cal.nota } : {}),
         uid)
       : { created: 0, folios: [] as string[] };
     const corregirFactor = aj.filas.filter((x) => x.accion === 'ajusta_y_corrige_factor').map((x) => x.id);
-    await trx('commercial.inventory_counts')
-      .where({ id: count.id })
-      .update({
-        status: 'reconciled',
+    await cambiarEstado(trx, {
+      machine: 'inventory_count', table: 'commercial.inventory_counts', id: count.id, to: 'reconciled', actor: uid, nombre: `El folio ${count.folio}`,
+      set: {
         reconciled_at: trx.fn.now(),
         reconciled_by: uid,
         closed_at: trx.fn.now(),
@@ -5626,7 +5667,8 @@ ${cal.nota}` : cal.nota } : {}),
         variance_value_abs: aj.valor_abs,
         updated_at: trx.fn.now(),
         updated_by: uid,
-      });
+      },
+    });
     // ⭐ `[ICR.Z0.8]` (integración) El conteo completa el mapa: lo ENCONTRADO donde no estaba asignado
     // se agrega a `bin_assignments` (origen «encontrado en conteo», con el folio). Lo que se propone
     // QUITAR no se toca: lo aprueba el supervisor por rack. En un savepoint: si el mapa no se puede
@@ -5930,6 +5972,14 @@ ${cal.nota}` : cal.nota } : {}),
         throw new ConflictException('El folio ya fue reconciliado.');
       if (count.status === 'cancelled')
         throw new ConflictException('El folio fue cancelado.');
+      // ⛔ `[ICR.R3c]` (D25) Sólo se concilia lo revisado. Va ANTES de cargar renglones y calcular el
+      // ajuste: un folio que todavía se cuenta no llega a la cuenta. Es el mismo bloqueo que el avance
+      // (`getProgress`) muestra y que deshabilita el botón.
+      if (!(await this.estadoConcilia(trx, count)))
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: 'TRANSICION_NO_PERMITIDA', from: count.status, to: 'reconciled',
+          message: `No se puede reconciliar: ${InventoryCountService.porQueElEstadoNoConcilia(count.status)}`,
+        });
       // ⛔⛔ `[ICR.T1.D1]` **Un folio se ajusta UNA vez, diga lo que diga su estado.** El estado es
       // una columna que otro camino puede reescribir —así pasó: «calcular diferencias» regresaba
       // un `reconciled` a `review` y este método ajustaba otra vez—. El testigo de que el ajuste
@@ -6208,10 +6258,9 @@ ${cal.nota}` : cal.nota } : {}),
         );
       }
 
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({
-          status: 'reconciled',
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'reconciled', actor: uid, nombre: `El folio ${count.folio}`,
+        set: {
           reconciled_at: trx.fn.now(),
           reconciled_by: uid,
           closed_at: trx.fn.now(),
@@ -6219,7 +6268,8 @@ ${cal.nota}` : cal.nota } : {}),
           variance_value_abs: +absVarValue.toFixed(2),
           updated_at: trx.fn.now(),
           updated_by: uid,
-        });
+        },
+      });
 
       // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
@@ -6361,10 +6411,9 @@ ${cal.nota}` : cal.nota } : {}),
       // avance forzado (`[Etiqueta] … · quién · fecha · Motivo: …`). Antes se pegaba AL PRINCIPIO y
       // sin salto, así que el historial quedaba al revés y no se podía leer por línea.
       const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
-      await trx('commercial.inventory_counts')
-        .where({ id: countId })
-        .update({
-          status: 'cancelled',
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'cancelled', actor: this.userId() ?? quien, reason: motivo, nombre: `El folio ${count.folio}`,
+        set: {
           closed_at: trx.fn.now(),
           notes: trx.raw(
             `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
@@ -6372,7 +6421,8 @@ ${cal.nota}` : cal.nota } : {}),
           ),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
-        });
+        },
+      });
       // `[ICR.SEG.1.0]` Cancelar el folio cancela sus recuentos vivos: nadie los va a hacer.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CANCELADO, this.userId() ?? null);
       if (recuentosCancelados) this.logger.log(`[ICR.SEG.1.0] Folio ${count.folio}: ${recuentosCancelados} recuentos vivos cancelados al cancelar.`);
@@ -6954,7 +7004,10 @@ ${cal.nota}` : cal.nota } : {}),
         await trx('commercial.inventory_counts').where({ id: countId }).update({ current_pass: 2 });
         return { current_pass: 2, status: 'counting', next: 'count_pass_2' };
       }
-      await trx('commercial.inventory_counts').where({ id: countId }).update({ status: 'review' });
+      await cambiarEstado(trx, {
+        machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'review', actor: this.userId() ?? null, nombre: `El folio ${count.folio}`,
+        reason: motivoForzar || null,
+      });
       return { current_pass: pass, status: 'review', next: 'review' };
     });
 

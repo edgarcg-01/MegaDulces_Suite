@@ -230,6 +230,9 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
     svc(uid).submitCount(folio, { product_id: productId, quantity, ...extra });
 
   /** El folio pasa a la segunda vuelta, como lo deja `advancePass` (que no es de esta suite). */
+  /** `[ICR.R3b]` El supervisor terminó de contar: el folio pasa a revisión. Desde R3b (D25) sólo de ahí se concilia. */
+  const aRevision = (folio: string) => trx('commercial.inventory_counts').where({ id: folio, status: 'counting' }).update({ status: 'review' });
+
   const segundaVuelta = (folio: string) => trx('commercial.inventory_counts').where({ id: folio }).update({ current_pass: 2 });
 
   /** Los renglones del folio, por `product_id`. */
@@ -776,6 +779,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
 
     it('⛔ NEGATIVA: con un renglón sin contar NO se reconcilia', async () => {
       const { e, folio } = await folioListo([{ key: 'p', erp: 10 }, { key: 'nadie', erp: 4 }], { p: 10 });
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       // REGLA VIGENTE — cambia en T2 (cuadre a cero) sólo para folios full
@@ -789,6 +794,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       const e = await escenario([{ key: 'p', erp: 10 }]);
       const { id: folio } = await abrirCiclo(e);
       await contar(folio, U.ana, e.p['p'], 10);
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       expect(r.message).toMatch(/sin valor final/);
@@ -801,6 +808,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await contar(folio, U.ana, e.p['p'], 8);
       await segundaVuelta(folio);
       await contar(folio, U.beto, e.p['p'], 9);
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       expect(r.message).toMatch(/discrepancia\(s\) sin resolver/);
@@ -812,6 +821,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       await trx('commercial.stock_movements').insert({
         tenant_id: M, warehouse_id: e.wh, product_id: e.p['p'], movement_type: 'out', quantity: 1, reference_type: 'sale',
       });
+      // [ICR.R3c] (D25) Desde revisión: lo que se prueba es ESTE freno, no el de estado.
+      await aRevision(folio);
       const r = await rechazo(svc(U.rec).reconcile(folio));
       expect(r.status).toBe(409);
       expect(r.message).toMatch(/movimiento\(s\) de stock/);
@@ -834,6 +845,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect((await renglones(folio))[e.p['q']].counted_by_1).toBe(U.ana);
 
       for (const quien of [U.ana, U.beto, U.eli, U.sup]) {
+        await aRevision(folio);
         const r = await rechazo(svc(quien).reconcile(folio));
         expect(r.status).toBe(403);
         expect(r.message).toMatch(/Segregación de funciones/);
@@ -851,6 +863,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(it[e.p['p']].status).toBe('resolved');
       expect(it[e.p['q']].status).toBe('resolved');
 
+      await aRevision(folio);
       const r = await svc(U.rec).reconcile(folio);
       expect(r).toMatchObject({ status: 'reconciled', items_adjusted: 2, items_sin_costo: 2, net_variance_value: 0, costo_resolver: 'analytics.v_erp_unit_cost' });
 
@@ -977,7 +990,8 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(num(row.count_2)).toBe(125);
       expect(row.status).toBe('resolved');
       expect(num(row.final_qty)).toBe(125);
-      expect((await svc(U.sup).getProgress(folio)).bloqueos).toEqual([]);
+      // [ICR.R3c] (D25) Recapturar destraba el renglón: lo único que queda es cerrar el conteo.
+      expect(codigos((await svc(U.sup).getProgress(folio)).bloqueos)).toEqual(['estado']);
     });
 
     it('⛔ NEGATIVA `[ICR.T1.D1]`: calcular diferencias NO reabre un folio reconciliado ni cancelado, y un folio se ajusta UNA sola vez', async () => {
@@ -985,6 +999,7 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       // segundo reconciliar SUMARÍA otra vez — antes el saldo pasaba de 10 a 20.
       const { e, folio } = await folioListo([{ key: 'p', erp: 10 }], { p: 10 }, { freeze_movements: false });
       // CONTROL: el primer reconciliar sí ajusta.
+      await aRevision(folio);
       expect((await svc(U.rec).reconcile(folio)).status).toBe('reconciled');
       const saldo = async () => Number((await trx('commercial.stock').where({ warehouse_id: e.wh, product_id: e.p['p'] }).first('quantity')).quantity);
       const movs = async () => (await trx('commercial.stock_movements').where({ reference_id: folio }).select('id')).length;
@@ -1004,10 +1019,19 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect((await rechazo(svc(U.sup).computeDiscrepancies(otro.folio))).status).toBe(409);
       expect((await folioRow(otro.folio)).status).toBe('cancelled');
 
-      // ⭐ La segunda barrera: aunque OTRO camino regresara el estado a `review`, el ajuste ya
-      // aplicado (marca de reconciliación + sus movimientos) impide aplicarlo de nuevo.
-      await trx('commercial.inventory_counts').where({ id: folio }).update({ status: 'review' });
-      const dos = await rechazo(svc(U.rec).reconcile(folio));
+      // ⭐ `[ICR.R3b]` La primera barrera: la base ya no deja regresar un folio conciliado (FUERA_DEL_MAPA).
+      const regreso = await trx.transaction((sp) => sp('commercial.inventory_counts').where({ id: folio }).update({ status: 'review' })).then(() => null, (x) => x);
+      expect(regreso?.code).toBe('23514');
+      // ⭐ La segunda barrera: aunque OTRO camino regresara el estado a `review` (aquí, con el candado de la base
+      // apagado; la transacción de la prueba se revierte al final), el ajuste ya aplicado impide aplicarlo de nuevo.
+      await trx.raw(`ALTER TABLE commercial.inventory_counts DISABLE TRIGGER trg_state_transitions`);
+      let dos: Rechazo;
+      try {
+        await trx('commercial.inventory_counts').where({ id: folio }).update({ status: 'review' });
+        dos = await rechazo(svc(U.rec).reconcile(folio));
+      } finally {
+        await trx.raw(`ALTER TABLE commercial.inventory_counts ENABLE TRIGGER trg_state_transitions`);
+      }
       expect(dos.status).toBe(409);
       expect(dos.message).toMatch(/ya tiene su ajuste aplicado/);
       expect(await saldo()).toBe(10);

@@ -30,8 +30,11 @@ export * from './lib/nomina/sobre';
 export * from './lib/nomina/entrega';
 export * from './lib/nomina/puente-padrones';
 export * from './lib/nomina/repo-de-nomina';
+export * from './lib/nomina/cheques';
 // Fase RH · frente CAH — la semana de caja de ahorro, derivada del recibo (ley 9: el acto vive en un solo lugar).
 export * from './lib/caja-de-ahorro/semana-de-ahorro';
 // Fase RH · frente CAH — deshacer una semana asentada reusando el reverso del libro (`[CAH.1.3]`).
 export * from './lib/caja-de-ahorro/reverso-de-semana';
 export * from './lib/caja-de-ahorro/estado-de-ahorrador';
+// Fase RH · frente CAH — el PADRÓN: inscribir, dictar la cuota, suspender y dar de baja (`[CAH.1.0a-d]`).
+export * from './lib/caja-de-ahorro/padron';

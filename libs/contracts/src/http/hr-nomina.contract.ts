@@ -166,3 +166,87 @@ export interface HrPuenteRegistroDto extends HrPuenteNominaDto {
   /** ⛔ No se escribió ninguno de estos: el alias existente apunta a otra persona. */
   noTocados: number;
 }
+
+// ── `[NE.3.3]` / `[PGP.172]` R1 — la lista semanal de cheques de nómina ────────────────────────
+//
+// La Suite PROPONE (altas recientes y bajas) y RH CONFIRMA (D6 (a), 2026-12-14). El importe es el
+// neto del recibo timbrado (D2) y lo pone el servidor: la pantalla nunca manda un importe.
+// Todo detrás de `HR_NOMINA_CHEQUES`.
+
+export type HrMotivoChequeDto = 'en_lista' | 'alta_reciente' | 'baja';
+export type HrMotivoEnListaDto = 'alta_sin_cuenta' | 'permanente';
+export type HrDecisionChequeDto = 'confirmada' | 'descartada';
+export type HrEstadoChequeDto = 'propuesta' | HrDecisionChequeDto;
+export type HrBloqueoChequeDto = 'sin_recibo' | 'recibos_distintos';
+
+export interface HrRenglonChequeDto {
+  employeeCode: string;
+  nombre: string;
+  motivo: HrMotivoChequeDto;
+  motivoEnLista: HrMotivoEnListaDto | null;
+  estado: HrEstadoChequeDto;
+  /** Neto del recibo timbrado, en centavos de MXN (ya sin ISR ni IMSS). `null` si está bloqueado. */
+  netoCentavos: number | null;
+  /** El recibo de donde sale el importe (`guiddocument`), para recorrer la cifra. */
+  documento: string | null;
+  bloqueo: HrBloqueoChequeDto | null;
+  /** Días desde el alta (alta reciente) o hasta la baja (baja); `null` si está en lista. */
+  dias: number | null;
+}
+
+export interface HrSemanaChequesDto {
+  /** El viernes de pago que se muestra. */
+  pago: string;
+  /** Las últimas semanas con recibos, de la más nueva a la más vieja: para cambiar de semana. */
+  semanas: string[];
+  /** De qué repositorio de ContPAQi se leyeron los recibos (`AUD-DAT.39`). */
+  repo: string;
+  renglones: HrRenglonChequeDto[];
+  resumen: {
+    propuestas: number;
+    confirmadas: number;
+    descartadas: number;
+    bloqueadas: number;
+    /** Suma de los netos confirmados, en centavos de MXN. */
+    confirmadoCentavos: number;
+  };
+}
+
+/** Confirmar o descartar UN renglón. Repetirlo no duplica. */
+export interface HrDecideChequeDto {
+  pago: string;
+  employeeCode: string;
+  decision: HrDecisionChequeDto;
+  nota?: string;
+}
+
+/** Deshacer una decisión: no la borra, la marca revertida. La nota es obligatoria. */
+export interface HrRevierteChequeDto {
+  pago: string;
+  employeeCode: string;
+  nota: string;
+}
+
+export interface HrVigenciaChequeDto {
+  id: string;
+  employeeCode: string;
+  nombre: string;
+  motivo: HrMotivoEnListaDto;
+  desde: string;
+  hasta: string | null;
+  nota: string | null;
+  notaDeCierre: string | null;
+}
+
+/** Poner a alguien en la lista a mano (p. ej. el grupo que cobra siempre por cheque). */
+export interface HrAgregaAListaChequeDto {
+  employeeCode: string;
+  motivo: HrMotivoEnListaDto;
+  nota: string;
+}
+
+/** Sacar a alguien de la lista (p. ej. «ya tiene cuenta»). No se borra: se cierra su vigencia. */
+export interface HrCierraListaChequeDto {
+  employeeCode: string;
+  nota: string;
+}

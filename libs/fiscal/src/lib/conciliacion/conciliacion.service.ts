@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
 import { FINANCE_FINDINGS_SINK_PORT, FinanceFindingsSinkPort, FinanceFindingInput, FinanceRuleInput } from '@megadulces/contracts';
+import type { FiscalFacturaSinRepDto, FiscalProveedorRepDto } from '@megadulces/contracts';
+import { RepPorReclamarService } from './rep-por-reclamar.service';
 
 export interface ConciliacionFilters {
   rol?: string; from?: string; to?: string; emisor_rfc?: string;
@@ -27,6 +29,7 @@ export class ConciliacionService {
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
+    private readonly repPorReclamar: RepPorReclamarService,
     @Optional() @Inject(FINANCE_FINDINGS_SINK_PORT) private readonly sink?: FinanceFindingsSinkPort,
   ) {}
 
@@ -77,14 +80,35 @@ export class ConciliacionService {
   async scanForTenant(tenantId: string): Promise<{ pushed: number; inserted: number; skipped: number }> {
     if (!this.sink) { this.logger.debug('FINANCE_FINDINGS_SINK_PORT no ligado — scan no-op.'); return { pushed: 0, inserted: 0, skipped: 0 }; }
 
+    // ⛔ `[CPAG.3]` Las RECIBIDAS sin ningún REP ya no salen de aquí: la regla vieja las daba por vencidas a 40 días de la
+    // factura, pagadas o no. Van por la lista de `[PGP.259]` («REP por reclamar»), abajo, con la regla del pago en Kepler
+    // y las dos fuentes del complemento: Maat marca las mismas vencidas que ve Contabilidad. Emitidas y saldo insoluto
+    // siguen igual (D8, D9).
     const rows = await this.tk.run(tenantId, async (trx) =>
       this.ppdBase(trx, {})
-        .havingRaw(`c.fecha < (now() - interval '${DIAS_REP_VENCIDO} days') AND (COUNT(l.id) = 0 OR c.total - COALESCE(SUM(l.imp_pagado),0) > 0.01)`));
+        .havingRaw(`c.fecha < (now() - interval '${DIAS_REP_VENCIDO} days') AND (COUNT(l.id) = 0 OR c.total - COALESCE(SUM(l.imp_pagado),0) > 0.01)`)
+        .havingRaw(`NOT (c.rol = 'recibidas' AND COUNT(l.id) = 0)`));
+    // Si la lista de las recibidas falla (una fuente que falta, un tiempo agotado), se dice en el registro y las emitidas
+    // y el saldo insoluto se empujan igual: una no tumba a las otras.
+    let vencidas: FiscalProveedorRepDto[] = [];
+    try {
+      vencidas = (await this.repPorReclamar.listaDelTenant(tenantId)).proveedores;
+    } catch (e: unknown) {
+      this.logger.error(`conciliación tenant ${tenantId}: NO se leyeron los REP por reclamar de las recibidas (PGP.259): ${e instanceof Error ? e.message : String(e)}`);
+    }
 
     const findings: FinanceFindingInput[] = [];
     const rules = new Map<string, FinanceRuleInput>();
-    const rSinRep: FinanceRuleInput = { rule_key: 'ppd_sin_rep', nombre: 'Factura PPD sin complemento de pago (REP)', descripcion: 'CFDI con MetodoPago=PPD sin ningún REP que lo liquide; el SAT exige el complemento y sin él no procede la deducción/acreditamiento de IVA.', clase: 'riesgo' };
+    const rSinRep: FinanceRuleInput = { rule_key: 'ppd_sin_rep', nombre: 'Factura PPD sin complemento de pago (REP)', descripcion: 'Recibidas: CFDI PPD que Kepler ya pagó, sin complemento en la descarga del SAT ni en ContPAQi después del día 5 del mes siguiente al primer pago (la lista «REP por reclamar» de Conciliación); sin él no se acredita el IVA. Emitidas: CFDI PPD sin ningún REP a 40 días de la factura.', clase: 'riesgo' };
     const rSaldo: FinanceRuleInput = { rule_key: 'ppd_saldo_insoluto', nombre: 'Factura PPD con saldo insoluto', descripcion: 'CFDI PPD con pagos parciales pero saldo pendiente de liquidar/complementar.', clase: 'riesgo' };
+
+    for (const p of vencidas) {
+      for (const f of p.facturas) {
+        if (f.estado !== 'vencida') continue;
+        rules.set(rSinRep.rule_key, rSinRep);
+        findings.push(this.hallazgoRepVencido(p, f));
+      }
+    }
 
     for (const r of rows as any[]) {
       const total = Number(r.total || 0), pagado = Number(r.pagado || 0), saldo = Number(r.saldo || 0);
@@ -110,6 +134,31 @@ export class ConciliacionService {
     const res = await this.sink.pushFindings(tenantId, findings, Array.from(rules.values()));
     this.logger.log(`conciliación tenant ${tenantId}: ${findings.length} hallazgos → Maat (${res.inserted} nuevos, ${res.skipped} omitidos).`);
     return { pushed: findings.length, ...res };
+  }
+
+  /**
+   * `[CPAG.3]` El hallazgo de una recibida pagada con su REP vencido. Misma `dedup_key` que la regla vieja
+   * (`ppd_sin_rep|uuid`): la que ya estaba en Maat no se duplica. `importe` = el total de la factura, como antes.
+   */
+  private hallazgoRepVencido(p: FiscalProveedorRepDto, f: FiscalFacturaSinRepDto): FinanceFindingInput {
+    const quien = p.emisor_nombre || p.emisor_rfc;
+    const monto = Number(f.total || 0).toLocaleString('es-MX', { style: 'currency', currency: f.moneda || 'MXN', maximumFractionDigits: 2 });
+    return {
+      rule_key: 'ppd_sin_rep',
+      clase: 'riesgo',
+      severity: 'warn',
+      score: 0.75,
+      titulo: `REP vencido — ${quien}`,
+      resumen: `CFDI ${f.serie_folio ?? f.uuid} (${quien}, ${monto} con impuestos) PPD pagada en Kepler desde el ${f.primer_pago}${f.documentos ? ` (${f.documentos})` : ''}. El complemento de pago vencía el ${f.limite_rep}.${f.reclamada_el ? ` Se le reclamó el ${f.reclamada_el}.` : ''}`,
+      entity: { uuid: f.uuid, emisor_rfc: p.emisor_rfc, rol: 'recibidas', documentos: f.documentos },
+      periodo: f.fecha.slice(0, 7),
+      importe: f.total,
+      evidencia: {
+        regla: 'PGP.259', total: f.total, iva: f.iva, moneda: f.moneda, primer_pago: f.primer_pago, limite_rep: f.limite_rep,
+        reclamada_el: f.reclamada_el, fecha: f.fecha, fuentes: 'fiscal.cfdi_payment_links + analytics.v_rep_de_factura; pago: kepler_ods.kdxf',
+      },
+      dedup_key: `ppd_sin_rep|${f.uuid}`,
+    };
   }
 
   /** Query base: cada factura PPD (I/E) con su pagado/saldo/num_pagos. */

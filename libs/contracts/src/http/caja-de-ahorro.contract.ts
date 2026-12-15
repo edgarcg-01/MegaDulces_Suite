@@ -257,3 +257,109 @@ export function estadoDeAhorradorEnPalabras(e: EstadoDeAhorradorHttp): string {
     default: return 'Dejó de ahorrar';
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// `[CAH.1.0a-d]` EL PADRÓN — lo que el fondo DICTA, no lo que el recibo contó
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+//
+// ⭐⭐ Todo lo de arriba es DERIVADO del recibo y contesta «qué pasó». Lo de acá abajo es lo que
+// una persona DECIDE: a quién se inscribe, con qué cuota y en qué estado. Son dos universos
+// distintos y la pantalla no los puede mezclar: `AhorradorEnPadronHttp` sale de la nómina y
+// `SocioHttp` sale del padrón del fondo. Que una persona esté en uno y no en el otro **es** el
+// hallazgo, no un error de la consulta.
+
+/** Los dos estados que puede tener un socio DENTRO de su membresía. La baja no es un estado. */
+export type EstadoDeSocioHttp = 'activo' | 'suspendido';
+
+/** Una persona inscrita en el fondo. */
+export interface SocioHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  /** El `No.` del libro. No se repite ni se reutiliza. */
+  readonly memberNo: number;
+  readonly joinedOn: string;
+  /** `null` = sigue siendo socio. */
+  readonly leftOn: string | null;
+  readonly leftReason: string | null;
+  /** El estado vigente hoy. `null` cuando ya salió del fondo. */
+  readonly estado: EstadoDeSocioHttp | null;
+  /** Por qué está suspendido, si lo está. */
+  readonly motivoDelEstado: string | null;
+  /** La cuota vigente hoy, en centavos. Es una RETENCIÓN NETA: no lleva impuestos. */
+  readonly cuotaMinor: string | null;
+  readonly cuotaDesde: string | null;
+  readonly autoridad: string;
+}
+
+/** El padrón del fondo, que NO es el padrón derivado del recibo. */
+export interface PadronDelFondoHttp {
+  readonly socios: readonly SocioHttp[];
+  /** Cuántos siguen siendo socios (sin `leftOn`). */
+  readonly activos: number;
+  /** Cuántos están suspendidos hoy. */
+  readonly suspendidos: number;
+  /** Cuántos salieron del fondo. */
+  readonly dadosDeBaja: number;
+  /**
+   * ⭐⭐ Cuántas personas el recibo le descuenta caja de ahorro y **no están inscritas**. Es el
+   * hueco que el frente tenía: a cada una, asentar la semana le abre una cuenta INMUTABLE del
+   * libro sin que nadie la haya autorizado.
+   */
+  readonly descuentanSinSerSocios: number;
+}
+
+/** Qué dice el contraste entre lo que el fondo dictó y lo que el recibo descontó. */
+export type MarcaDelReciboHttp =
+  | 'cuadra' | 'importe_distinto' | 'sin_descuento'
+  | 'descuento_en_suspension' | 'no_es_socio' | 'sin_cuota_dictada';
+
+/** Una semana de una persona, contrastada contra lo que el fondo dictó. */
+export interface ContrasteHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  readonly semana: string;
+  readonly marca: MarcaDelReciboHttp;
+  /** Centavos que el fondo dictó; `null` cuando no hay cuota que rija. */
+  readonly dictado: string | null;
+  /** Centavos que el recibo descontó; `null` cuando no descontó nada. */
+  readonly descontado: string | null;
+  /** En palabras, listo para mostrar: ya dice los dos importes. */
+  readonly explicacion: string;
+}
+
+/** El contraste de una semana entera. */
+export interface ContrasteDeSemanaHttp {
+  readonly semana: string;
+  readonly marcas: readonly ContrasteHttp[];
+  /** Cuántas cuadraron. No se listan: lo que es trabajo son las marcas. */
+  readonly cuadran: number;
+  /** El universo: cuántas personas se contrastaron en total. */
+  readonly personas: number;
+}
+
+/** Lo que devuelve cualquiera de los cuatro actos del padrón. */
+export interface ResultadoDelPadronHttp {
+  readonly socio: SocioHttp;
+  /** Qué se escribió, en palabras, para que quede en el aviso de la pantalla. */
+  readonly hecho: string;
+}
+
+/** El estado de un socio, en palabras de quien lo opera. ⛔ Sin códigos internos. */
+export function estadoDeSocioEnPalabras(e: EstadoDeSocioHttp | null, leftOn: string | null): string {
+  if (leftOn) return 'Dado de baja';
+  if (e === 'suspendido') return 'Suspendido';
+  if (e === 'activo') return 'Activo';
+  return 'Sin estado registrado';
+}
+
+/** La marca del contraste, en palabras. La que más importa es la de quien no es socio. */
+export function marcaDelReciboEnPalabras(m: MarcaDelReciboHttp): string {
+  switch (m) {
+    case 'cuadra': return 'Cuadra';
+    case 'importe_distinto': return 'Descontó otro importe';
+    case 'sin_descuento': return 'No se le descontó';
+    case 'descuento_en_suspension': return 'Se le descontó estando suspendido';
+    case 'no_es_socio': return 'No está inscrito en el fondo';
+    default: return 'El fondo no tenía cuota dictada';
+  }
+}

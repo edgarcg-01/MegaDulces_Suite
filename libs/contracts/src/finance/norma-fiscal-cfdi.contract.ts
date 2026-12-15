@@ -77,6 +77,18 @@ export type ReglaNorma = 'cancelada' | 'rol' | 'pue_mes_anterior' | 'ppd_ejercic
 export const limiteRecepcionPpd = (ejercicio: string): string => `${Number(ejercicio) + 1}-01-15`;
 export const limitePagoPpd = (ejercicio: string): string => `${Number(ejercicio) + 1}-03-31`;
 
+/**
+ * `[PGP.259]` **Hasta cuándo debe el proveedor el REP de un pago**: el complemento de pago se emite a más tardar el
+ * **día 5 del mes siguiente** al del pago (regla 2.7.1.32 de la RMF, CFDI 4.0). Un pago del 23-nov se debe hasta el
+ * 5-dic; uno del 2-dic, hasta el 5-ene. `fechaPago` y la respuesta son `YYYY-MM-DD` de México.
+ */
+export function limiteDelRep(fechaPago: string): string {
+  const [a, m] = fechaPago.slice(0, 10).split('-').map(Number);
+  const anio = m === 12 ? a + 1 : a;
+  const mes = m === 12 ? 1 : m + 1;
+  return `${anio}-${String(mes).padStart(2, '0')}-05`;
+}
+
 /** `31-mar-2027`: en una ventana ANUAL el año es parte del dato, y `fechaCortaMx` sola no lo dice. */
 const conAnio = (dia: string): string => `${fechaCortaMx(dia)}-${dia.slice(0, 4)}`;
 

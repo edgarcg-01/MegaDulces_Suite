@@ -142,6 +142,11 @@ export enum Permission {
   // ⛔ Lo que NO entra acá y se queda en `HR_NOMINA_GESTIONAR`: el puente (escribe identidad por
   // empate de NOMBRE) y la cola (muestra nombres y pide firma). Ésos sí esperan la pantalla.
   HR_NOMINA_CALENDARIO = 'HR_NOMINA_CALENDARIO',
+  // Módulo: RH / Nómina — `[NE.3.3]` / `[PGP.172]` R1. Llevar la lista de quién cobra la nómina por
+  // cheque (con motivo y vigencia) y confirmar o descartar, semana por semana, lo que la Suite
+  // propone (D6 (a), Edgar, 2026-12-14). Ver, decidir y llevar la lista son el mismo acto de RH.
+  // Imprimir el cheque es de Tesorería y va con su propia clave en R2.
+  HR_NOMINA_CHEQUES = 'HR_NOMINA_CHEQUES',
   // Módulo: RH / Reclutamiento — `[RH.2.2]`, lo que antes vivía en el portal de Mega Talento.
   // VER lee candidatos y vacantes; GESTIONAR mueve de etapa, registra eventos, marca (no
   // recontratable, spam), fusiona duplicados, manda a la papelera y publica vacantes. La pantalla es
@@ -175,6 +180,14 @@ export enum Permission {
   HR_CAJA_AHORRO_ASENTAR = 'HR_CAJA_AHORRO_ASENTAR',
   HR_CAJA_AHORRO_REVERTIR = 'HR_CAJA_AHORRO_REVERTIR',
   HR_CAJA_AHORRO_AUTORIZAR_REVERSA = 'HR_CAJA_AHORRO_AUTORIZAR_REVERSA',
+  // ⭐⭐ `PADRON` administra QUIÉNES son socios: inscribir, dictar y cambiar la cuota, suspender
+  // por incapacidad y dar de baja (`[CAH.1.0a-d]`). Va aparte de `ASENTAR` porque son dos riesgos
+  // distintos: asentar mueve dinero de una semana ya descontada; el padrón decide a quién se le
+  // descuenta de aquí en adelante. Los cuatro actos comparten una sola llave a propósito: son la
+  // misma decisión —la membresía— y partirlos en cuatro dejaría a una persona sin poder corregir
+  // lo que ella misma dio de alta. ⛔ Ninguno de los cuatro mueve un peso: eso sigue siendo
+  // `ASENTAR` y, para la entrega, `[CAH.1.1c]`.
+  HR_CAJA_AHORRO_PADRON = 'HR_CAJA_AHORRO_PADRON',
 
   // Módulo: Tienda — verificador de precios de mostrador (kiosco con lector de barras).
   // Sólo lectura de precio de venta: nunca costo ni margen. Los endpoints que consume
@@ -635,6 +648,10 @@ export enum Permission {
   // documentos con póliza en el ERP. Y distinta de ella: confirmar un traspaso no decide a qué departamento va la
   // gasolina.
   FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR = 'FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR',
+  // [CAU.1.3] Registrar el cobro de un cliente desde un depósito del banco: la Suite le pide a Kepler el alta de un cobro
+  // CFDI U-A-7 y Kepler lo TIMBRA ante el SAT (sin vuelta atrás; sólo la cancelación). D4 de [CC.38]: llave propia por
+  // el acto, a credito_cobranza. Además exige el interruptor de la sucursal, que nace apagado.
+  FINANCE_BANK_COBRO_CLIENTE_REGISTRAR = 'FINANCE_BANK_COBRO_CLIENTE_REGISTRAR',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',
@@ -882,6 +899,8 @@ export enum Permission {
   FISCAL_CFDI_VER = 'FISCAL_CFDI_VER',
   // FISCAL.5 = conciliación CFDI↔póliza + PUE/PPD↔REP (saldo insoluto).
   FISCAL_CONCILIACION_VER = 'FISCAL_CONCILIACION_VER',
+  // [PGP.259] = marcar «REP reclamado» a un proveedor (y deshacerlo). Lo hace Contabilidad.
+  FISCAL_REP_RECLAMAR = 'FISCAL_REP_RECLAMAR',
   // FISCAL.8 = DIOT + conciliación de IVA (efectivamente pagado).
   FISCAL_DIOT_VER = 'FISCAL_DIOT_VER',
   // FISCAL.9 = contabilidad electrónica (XMLs SAT: catálogo + balanza).

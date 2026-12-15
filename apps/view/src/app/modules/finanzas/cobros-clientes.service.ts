@@ -1,0 +1,29 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import type { Observable } from 'rxjs';
+import type { CobrosClientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+
+import { environment } from '../../../environments/environment';
+
+/**
+ * `[CAU.1.4]` Los cobros de clientes que el banco prueba (`finance/bank/cobros-clientes`). Lee la bandeja y, desde CAU.1.3, registra el cobro; antes era la semana en
+ * sombra de CAU.1.5. La forma es el contrato de `@megadulces/contracts`: la misma que arma el servidor.
+ */
+@Injectable({ providedIn: 'root' })
+export class CobrosClientesApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/finance/bank/cobros-clientes`;
+
+  /** Los depósitos del rango (fecha del banco, 62 días a lo más) con su propuesta y lo que tecleó la persona. */
+  leer(desde: string, hasta: string): Observable<CobrosClientesDto> {
+    return this.http.get<CobrosClientesDto>(this.base, { params: { date_from: desde, date_to: hasta } });
+  }
+
+  /**
+   * `[CAU.1.3]` Registra en Kepler el cobro de un depósito listo (timbra ante el SAT). Repetirlo no duplica: el servidor
+   * revisa su bitácora y lo que Kepler ya tiene antes de dar de alta. `ensayo` sólo prepara, sin escribir.
+   */
+  registrar(renglon: string, ensayo = false): Observable<RegistroCobroClienteDto> {
+    return this.http.post<RegistroCobroClienteDto>(`${this.base}/${encodeURIComponent(renglon)}/registrar`, { ensayo });
+  }
+}

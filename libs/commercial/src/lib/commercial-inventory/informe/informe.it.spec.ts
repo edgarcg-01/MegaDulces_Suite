@@ -28,6 +28,7 @@ import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { InventoryInformeService } from './informe.service';
 import { InventoryInformeController } from './inventory-informe.controller';
 import { CLASE_DE_MERMA_POR_CAUSA, ROTULO_DE_CLASE } from './clase-de-merma';
+import { folioEnEstado } from '../folio-en-estado.arnes-it';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -99,11 +100,12 @@ suite('[ICR.Z.K] Informe final contra Postgres real', () => {
     const kc = `K${s}`.slice(0, 10);
     const [w] = await trx('commercial.warehouses').insert({ tenant_id: M, code: `ICRK-${s}`, name: `ICR.K ${s}`, kepler_code: kc }).returning('id');
     const [b] = await trx('catalog.brands').insert({ tenant_id: M, nombre: `ICR.K marca ${s}` }).returning('id');
-    const [c] = await trx('commercial.inventory_counts').insert({
+    // `[ICR.R3b]` Nace contando y llega a `status` por el mapa: un folio que nace conciliado lo rechaza la base.
+    const c = { id: await folioEnEstado(trx, {
       tenant_id: M, warehouse_id: w.id, folio: `INV-K-${s}`, type: 'full', status, ritmo: 'trimestral', stock_source: 'erp_libro',
       created_by: U.sup, captain_user_id: U.cap, cut_at: '2026-12-02T13:00:00Z', recount_threshold_pct: 5,
       ...(status === 'reconciled' ? { reconciled_by: U.ap, reconciled_at: trx.fn.now() } : {}),
-    }).returning('id');
+    }) };
     const sku: Record<string, string> = {};
     const item: Record<string, string> = {};
     for (const [p, libro, fin, costo, causa, aj, accion] of HOJA) {

@@ -286,6 +286,33 @@ export function tituloDeTarea(t: Pick<MyFollowUpTask, 'kind'>): string {
   return t.kind === 'buscar' ? 'Búscalo' : 'Recuéntalo';
 }
 
+/**
+ * `[ICR.SEG.11]` Un renglón de «Qué pasó» sin la clave interna del cierre del 13+13 (`[13+13 · CX] `): la clave
+ * es del motor, la frase que le sigue ya dice lo que pasó. Las notas con palabras (`[Cuadre a cero]`) se quedan.
+ */
+export function lineaDeHistoria(linea: string): string {
+  const l = (linea ?? '').replace(/^\[13\+13 · [A-Z0-9]+\]\s*/, '');
+  // La nota que escribe el servidor al recontar: «2026-12-14 contó 2 CJA (60 PZA) en TA033, por <uuid>». En pantalla, el
+  // día corto y la unidad del vocabulario; sin el uuid de quién (la ficha ya dice «Quién», con su nombre).
+  const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+) (\S+) \(([\d.]+) (\S+)\)( en \S+)?, por [0-9a-f-]{36}$/i);
+  if (!r) return l;
+  const tecleado = cantidad(Number(r[2]), r[3]);
+  const base = cantidad(Number(r[4]), r[5]);
+  return `${diaCorto(r[1] + 'T12:00:00')}: contó ${tecleado}${base !== tecleado ? ` (${base})` : ''}${r[6] ?? ''}`;
+}
+
+/** `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada. */
+export function vacioDeLaLista(hecho: boolean, terminada: boolean): { titulo: string; pista: string } {
+  if (terminada) return { titulo: 'Tu lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' };
+  if (hecho) return { titulo: 'Terminaste tu lista.', pista: 'Prevención revisa lo que contaste.' };
+  return { titulo: 'No tienes productos por buscar.', pista: 'Prevención te los asigna después de un inventario.' };
+}
+
+/** `[ICR.SEG.12]` La captura ya estaba guardada (la respuesta anterior no llegó): se dice, y la persona sigue. */
+export function yaEstabaGuardado(nombre: string): string {
+  return `${nombre} ya estaba guardado; si te equivocaste, avisa a Prevención`;
+}
+
 /** El código de ubicación como lo escribe la etiqueta (sin espacios, en mayúsculas). */
 export function leerUbicacion(texto: string): string | null {
   const t = (texto ?? '').trim().toUpperCase().replace(/\s+/g, '');

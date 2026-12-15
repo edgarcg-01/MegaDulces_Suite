@@ -18,7 +18,8 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   AhorradorHttp,
-  PadronDeAhorradoresHttp, ResultadoDeReversoHttp, ReversoDeSemanaHttp } from '@megadulces/contracts';
+  PadronDeAhorradoresHttp, ResultadoDeReversoHttp, ReversoDeSemanaHttp,
+  PadronDelFondoHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp } from '@megadulces/contracts';
 import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
 
 /** Lo mínimo que hace falta del usuario: su uuid. Lo demás no se mira. */
@@ -107,6 +108,87 @@ export class CajaDeAhorroController {
   })
   autorizarReversa(@Param('sabado') sabado: string, @Req() req: PeticionConUsuario): Promise<ResultadoDeReversoHttp> {
     return this.svc.autorizarReversaDeSemana(sabado, this.usuario(req));
+  }
+
+
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  // `[CAH.1.0a-d]` EL PADRÓN — los cuatro actos que le faltaban al módulo
+  // ───────────────────────────────────────────────────────────────────────────────────────────
+  //
+  // ⭐⭐ Hasta acá, los cuatro verbos que escriben eran de SEMANA: ninguno tocaba a una persona.
+  // Una caja de ahorro a la que nadie puede entrar ni salir no es una caja de ahorro. Estos cinco
+  // cierran el ciclo (crear, leer, cambiar, dar de baja) sobre la membresía, y ninguno mueve un peso.
+  //
+  // Una sola llave para los cuatro: son la misma decisión —quién es socio y con qué cuota—, y
+  // partirla en cuatro dejaría a una persona sin poder corregir lo que ella misma dio de alta.
+
+  @Get('padron')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.0a] El padrón del FONDO: quién está inscrito, con qué cuota y en qué estado. NO escribe. ' +
+      '⛔ No es el mismo que /ahorradores, que sale del recibo. Dice también a cuántos les descuenta el recibo SIN estar inscritos.',
+  })
+  verPadronDelFondo(): Promise<PadronDelFondoHttp> {
+    return this.svc.verPadronDelFondo();
+  }
+
+  @Post('padron/inscribir')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_PADRON)
+  @ApiOperation({
+    summary: '[CAH.1.0a] Inscribe a una persona: número de ahorrador, cuota semanal, desde cuándo y quién autoriza. ' +
+      'Abre sus dos cuentas del libro DENTRO del alta. Rechaza a quien no está en la nómina y a quien ya es socio.',
+  })
+  inscribir(@Body() body: { empleado?: string; memberNo?: number; desde?: string; cuotaMinor?: string; autoridad?: string }): Promise<ResultadoDelPadronHttp> {
+    return this.svc.inscribir({
+      empleado: body?.empleado ?? '', memberNo: Number(body?.memberNo), desde: body?.desde ?? '',
+      cuotaMinor: body?.cuotaMinor ?? '', autoridad: body?.autoridad ?? '',
+    });
+  }
+
+  @Post('padron/:empleado/cuota')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_PADRON)
+  @ApiOperation({
+    summary: '[CAH.1.0b] Cambia la cuota desde una fecha. Cierra la vigente el día antes: ni hueco ni solape. ' +
+      'La semana ya asentada sigue usando la cuota que regía ese día.',
+  })
+  cambiarCuota(@Param('empleado') empleado: string, @Body() body: { desde?: string; cuotaMinor?: string; autoridad?: string }): Promise<ResultadoDelPadronHttp> {
+    return this.svc.cambiarCuotaDeSocio(empleado, {
+      desde: body?.desde ?? '', cuotaMinor: body?.cuotaMinor ?? '', autoridad: body?.autoridad ?? '',
+    });
+  }
+
+  @Post('padron/:empleado/estado')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_PADRON)
+  @ApiOperation({
+    summary: '[CAH.1.0c] Suspende o reanuda. La persona sigue siendo socia y el fondo deja de esperarle descuento. ' +
+      'Suspender exige motivo; una semana sin descuento dentro de una suspensión NO se marca.',
+  })
+  cambiarEstado(@Param('empleado') empleado: string, @Body() body: { desde?: string; estado?: EstadoDeSocioHttp; motivo?: string; autoridad?: string }): Promise<ResultadoDelPadronHttp> {
+    return this.svc.cambiarEstadoDeSocio(empleado, {
+      desde: body?.desde ?? '', estado: (body?.estado ?? 'activo') as EstadoDeSocioHttp,
+      motivo: body?.motivo, autoridad: body?.autoridad ?? '',
+    });
+  }
+
+  @Post('padron/:empleado/baja')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_PADRON)
+  @ApiOperation({
+    summary: '[CAH.1.0c] Da de baja: cierra la membresía y sus vigencias. Exige motivo. ' +
+      '⛔ NO le entrega su ahorro: eso lo hace el fondo y la Suite todavía no lo atestigua.',
+  })
+  darDeBaja(@Param('empleado') empleado: string, @Body() body: { el?: string; motivo?: string }): Promise<ResultadoDelPadronHttp> {
+    return this.svc.darDeBajaSocio(empleado, { el: body?.el ?? '', motivo: body?.motivo ?? '' });
+  }
+
+  @Get('padron/contraste/:sabado')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.0d] ⭐ El recibo como TESTIGO: qué descontó la nómina contra lo que el fondo dictó, esa semana. ' +
+      'NO escribe. Lo que cuadra se cuenta y no se lista; lo que no, sale con los dos importes. ' +
+      'La marca que más importa es la de quien NO está inscrito: hoy, asentar le abre una cuenta inmutable del libro.',
+  })
+  contrastarSemana(@Param('sabado') sabado: string): Promise<ContrasteDeSemanaHttp> {
+    return this.svc.contrastarSemana(sabado);
   }
 
   /** El uuid de quien pide o firma. El servicio decide si alcanza; acá sólo se lee. */

@@ -23,7 +23,7 @@ import {
   SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpRow,
 } from '../seguimiento/seguimiento.api';
 import {
-  cantidad, cantidadConSigno, coincide, conteos, diaYHora, dinero, filtrar, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
+  cantidad, cantidadConSigno, coincide, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
   rectificable, resultado, resumen, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
 } from '../seguimiento/seguimiento.logic';
 
@@ -242,7 +242,7 @@ import {
           @if (f.history.length) {
             <section class="sg-sec" aria-labelledby="sg-hist">
               <h3 id="sg-hist" class="sg-h">Qué pasó</h3>
-              <ol class="sg-hist">@for (h of f.history; track $index) { <li>{{ h }}</li> }</ol>
+              <ol class="sg-hist">@for (h of f.history; track $index) { <li>{{ historia(h) }}</li> }</ol>
             </section>
           }
         } @else if (!errorFicha()) {
@@ -403,6 +403,7 @@ export class AlmacenSeguimientoComponent {
   readonly puedeDesignar = computed(() => this.elegidas().length >= 1 && this.elegidas().length <= 2 && this.motivo().trim().length >= 3);
 
   readonly cant = cantidad;
+  readonly historia = lineaDeHistoria;
   readonly signo = cantidadConSigno;
   readonly pesos = (n: number | null | undefined) => dinero(n);
   readonly pesos2 = (n: number | null | undefined) => dinero(n, true);

@@ -143,6 +143,46 @@ export function lineaDeConfiguracion(d: CobrosTerminalKeplerDto): { texto: strin
   return { texto: `La Suite escribe sola en ${lista}${apagadas}, con cada carga del banco.`, encendida: true };
 }
 
+/** `[CB.136.1]` Cuántos días antes de que termine el calendario del banco se avisa. */
+export const AVISO_CALENDARIO_DIAS = 21;
+
+const fechaCorta = (f: string): string => { const [a, m, d] = f.split('-'); return `${d}/${m}/${a.slice(2)}`; };
+const diasEntre = (desde: string, hasta: string): number => Math.round((Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86400000);
+const enLista = (xs: string[]): string => (xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
+
+/**
+ * `[CB.136.1]` La línea del calendario del banco: con qué se prueba el día de venta, hasta cuándo, y el aviso antes de que
+ * se acabe. ⛔ Fuera del calendario declarado la Suite prueba cada día sólo con el banco y el POS, y eso no avisaba nada:
+ * medido el 2026-12-14, el calendario probaba la mayoría de lo escrito en diciembre y llegaba al 31/12. `null` = el
+ * servidor no mandó el calendario (no se dice nada que no se sabe).
+ */
+export function lineaDelCalendario(d: CobrosTerminalKeplerDto, hoy: string): { texto: string; aviso: boolean } | null {
+  const cal = d.calendario;
+  if (!cal) return null;
+  if (!cal.sucursales.length) return { texto: 'El calendario del banco no está encendido en ninguna sucursal.', aviso: false };
+  if (!cal.hasta) {
+    return { texto: `Sin días inhábiles del banco: cada día se prueba sólo con el banco y el POS. Pasa a Sistemas los de ${hoy.slice(0, 4)}.`, aviso: true };
+  }
+  const siguiente = Number(cal.hasta.slice(0, 4)) + 1;
+  if (hoy > cal.hasta) {
+    return { texto: `El calendario del banco terminó el ${fechaCorta(cal.hasta)}: cada día se prueba sólo con el banco y el POS. Pasa a Sistemas los días inhábiles de ${siguiente}.`, aviso: true };
+  }
+  const escritos = d.escrituras.filter((e) => e.estado === 'escrito' && e.prueba);
+  const porCalendario = escritos.filter((e) => e.prueba === 'calendario').length;
+  const cuantos = escritos.length ? `prueba ${porCalendario} de ${escritos.length} cobros escritos del mes` : '';
+  if (diasEntre(hoy, cal.hasta) <= AVISO_CALENDARIO_DIAS) {
+    return { texto: `El calendario del banco llega al ${fechaCorta(cal.hasta)}${cuantos ? ' y ' + cuantos : ''}: pasa a Sistemas los días inhábiles de ${siguiente}.`, aviso: true };
+  }
+  return { texto: `Calendario del banco hasta el ${fechaCorta(cal.hasta)} en ${enLista(cal.sucursales.map(sucursal))}${cuantos ? ' · ' + cuantos : ''}.`, aviso: false };
+}
+
+/** `[CB.136.1]` Con qué se probó el día de venta de un cobro, en palabras; `null` si el servidor no lo dijo. */
+export function pruebaEnPalabras(e: EscrituraCobroTerminalDto): string | null {
+  if (e.prueba === 'calendario') return 'el calendario del banco';
+  if (e.prueba === 'combinacion') return 'el banco y el POS al centavo';
+  return null;
+}
+
 /** La franja de cifras: cada una lleva a su lista (drill = la vista). Lo que no se midió va como «no medido». */
 export function cifras(d: CobrosTerminalKeplerDto): MetricStripItem[] {
   const noMedido = { state: 'no_medido' as const, stateNote: 'la bitácora no existe en esta base' };

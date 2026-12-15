@@ -3,6 +3,7 @@ import { ConciliacionService } from './conciliacion.service';
 import { PolizaCruceService } from './poliza-cruce.service';
 import { ConciliacionController } from './conciliacion.controller';
 import { FiscalConciliacionScannerService } from './fiscal-conciliacion-scanner.service';
+import { RepPorReclamarService } from './rep-por-reclamar.service';
 
 /**
  * FISCAL.5 (libs/fiscal) — Conciliación.
@@ -12,7 +13,7 @@ import { FiscalConciliacionScannerService } from './fiscal-conciliacion-scanner.
  */
 @Module({
   controllers: [ConciliacionController],
-  providers: [ConciliacionService, PolizaCruceService, FiscalConciliacionScannerService],
+  providers: [ConciliacionService, PolizaCruceService, FiscalConciliacionScannerService, RepPorReclamarService],
   exports: [ConciliacionService, PolizaCruceService],
 })
 export class FiscalConciliacionModule {}

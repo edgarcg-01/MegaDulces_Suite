@@ -39,8 +39,9 @@ describe('[CSU.42] la respuesta de arriba', () => {
 
 describe('[CSU.42] la tabla de días', () => {
   const rs = ordenarDias(DIAS.map(renglonDia));
-  it('primero lo que se puede convertir, del día más viejo al más nuevo; después lo demás', () => {
-    expect(rs.map((r) => r.fecha)).toEqual(['2026-03-13', '2026-04-25', '2026-04-26', '2026-08-15']);
+  // [CSU.47] Del más nuevo al más viejo: el trabajo es el día de ayer (antes, del más viejo al más nuevo).
+  it('primero lo que se puede convertir, del día más nuevo al más viejo; después lo demás', () => {
+    expect(rs.map((r) => r.fecha)).toEqual(['2026-04-26', '2026-04-25', '2026-03-13', '2026-08-15']);
   });
   it('cada día dice lo que no se convierte con su causa y lo que va de la conversión', () => {
     const d = rs.find((r) => r.fecha === '2026-04-26')!;
@@ -53,7 +54,7 @@ describe('[CSU.42] la tabla de días', () => {
   it('los filtros de las cifras de arriba', () => {
     expect(rs.filter((r) => cumpleFiltro(r, 'convertible')).length).toBe(3);
     expect(rs.filter((r) => cumpleFiltro(r, 'ya_facturado')).map((r) => r.fecha)).toEqual(['2026-08-15']);
-    expect(rs.filter((r) => cumpleFiltro(r, 'revisar')).map((r) => r.fecha)).toEqual(['2026-04-25', '2026-04-26']);
+    expect(rs.filter((r) => cumpleFiltro(r, 'revisar')).map((r) => r.fecha)).toEqual(['2026-04-26', '2026-04-25']);
     expect(rs.filter((r) => cumpleFiltro(r, 'todos')).length).toBe(4);
   });
 });
@@ -110,7 +111,9 @@ describe('[CSU.42] la póliza y la confirmación', () => {
     const t = textoDeConfirmar({ fecha: '2026-04-26', nombre: '8 Esquinas', mes_contable: '2026-04', tabla_poliza: 'kdc22604', mes_pasado: true }, 595, 141895.37, dmy);
     expect(t).toMatch(/595 tickets del 26\/04\/26 de 8 Esquinas/);
     expect(t).toMatch(/\$141,895\.37 con impuestos/);
-    expect(t).toMatch(/abril de 2026 \(kdc22604\), un mes que ya pasó/);
+    // [CSU.47] Sin el nombre de la tabla de Kepler (kdc22604): no le dice nada a quien convierte.
+    expect(t).toMatch(/abril de 2026, un mes que ya pasó/);
+    expect(t).not.toMatch(/kdc/);
     expect(t).toMatch(/se da de baja en Kepler/);
   });
   it('mesLargo', () => {
@@ -266,7 +269,7 @@ describe('[CSU.43] marcar, validar y convertir', () => {
     const t = textoDeConvertir({ fecha: '2026-04-26', nombre: '8 Esquinas', mes_contable: '2026-04', tabla_poliza: 'kdc22604', mes_pasado: true },
       VAL as Extract<ValidacionSeleccionSinFacturaDto, { ok: true }>, dmy);
     expect(t).toContain('Se ponen en cola 2 tickets del 26/04/26 de 8 Esquinas, por $236.63 con impuestos');
-    expect(t).toContain('abril de 2026 (kdc22604), un mes que ya pasó');
+    expect(t).toContain('abril de 2026, un mes que ya pasó');
     expect(t.endsWith('1 marcado no pasó la validación y no se manda.')).toBe(true);
   });
 

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
+import { MxFechaPipe } from '../../../shared/pipes/mx-fecha.pipe';
 import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -73,7 +74,7 @@ import {
   selector: 'app-comercial-inventory-informe-final',
   standalone: true,
   imports: [
-    DatePipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, DialogModule, InputTextModule, TextareaModule, SelectModule, DatePickerModule, TagModule, TableModule, MetricStripComponent,
+    MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, DialogModule, InputTextModule, TextareaModule, SelectModule, DatePickerModule, TagModule, TableModule, MetricStripComponent,
     LoadStateComponent, FreshnessPillComponent, SucursalPipe, ContextHelpComponent, InventoryTrailComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,7 +91,7 @@ import {
               {{ i.portada.estado }} · versión {{ i.portada.version }}
               @if (i.version.medido) { ({{ textoVersion(i) }}) }
             </p>
-            <p class="inf-meta">Corte: {{ i.portada.corte_en ? (i.portada.corte_en | date: 'd MMM y, HH:mm' : 'America/Mexico_City') : 'sin hora de corte' }}
+            <p class="inf-meta">Corte: {{ i.portada.corte_en ? (i.portada.corte_en | mxFecha: 'diaMesHora') : 'sin hora de corte' }}
               @if (i.portada.corte_origen === 'apertura') { <span>(es la apertura del folio: no tiene hora de corte propia)</span> }
               · {{ i.portada.metodo }}</p>
             <p class="inf-meta">Distribución: {{ i.portada.distribucion.join(' · ') }}</p>
@@ -376,7 +377,7 @@ import {
                 <ng-container *ngTemplateOutlet="productos; context: { ind: i.anexos.diferencias, pre: 'anx' }" />
                 <h3>A.2 · Actas de cobertura</h3>
                 @if (i.anexos.actas_de_cobertura.medido) {
-                  <ul class="inf-lista">@for (a of i.anexos.actas_de_cobertura.valor; track $index) { <li>Vuelta {{ a.vuelta }} · firmó {{ a.firmo || 'sin nombre' }} · {{ a.en | date: 'd MMM y, HH:mm' : 'America/Mexico_City' }}</li> }</ul>
+                  <ul class="inf-lista">@for (a of i.anexos.actas_de_cobertura.valor; track $index) { <li>Vuelta {{ a.vuelta }} · firmó {{ a.firmo || 'sin nombre' }} · {{ a.en | mxFecha: 'diaMesHora' }}</li> }</ul>
                 } @else { <p class="inf-nm-b">No medido: {{ i.anexos.actas_de_cobertura.motivo }}.</p> }
                 <h3>A.3 · Definiciones</h3>
                 <dl class="inf-defs">@for (d of i.anexos.definiciones; track d.termino) { <dt>{{ d.termino }}</dt><dd>{{ d.significa }}</dd> }</dl>
@@ -397,7 +398,7 @@ import {
                 <div class="inf-firmas">
                   @for (f of firmas(); track f.papel) {
                     <div class="inf-firma">
-                      @if (f.firma; as x) { <b>{{ x.persona || 'Sin nombre' }}</b><span class="inf-sub">Firmó {{ x.firmado_en | date: 'd MMM y, HH:mm' : 'America/Mexico_City' }}@if (x.nota) { · {{ x.nota }} }</span> }
+                      @if (f.firma; as x) { <b>{{ x.persona || 'Sin nombre' }}</b><span class="inf-sub">Firmó {{ x.firmado_en | mxFecha: 'diaMesHora' }}@if (x.nota) { · {{ x.nota }} }</span> }
                       @else { <span class="inf-sub">Sin firma</span> }
                       <span class="inf-firma-papel">{{ f.rotulo }}</span>
                     </div>

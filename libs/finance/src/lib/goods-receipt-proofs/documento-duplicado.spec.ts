@@ -1,5 +1,6 @@
 import {
-  esRfcPropio, folioNucleo, masGrave, mensajeDuplicado, mismoEmisor, veredictoDuplicado, type PapelProveedor,
+  esFecha, esRfcPropio, folioNucleo, folioQuemado, masGrave, mensajeDuplicado, mismoEmisor,
+  veredictoDuplicado, type PapelProveedor,
 } from './documento-duplicado';
 
 const PROPIO = 'LOGL851014AQ5';
@@ -105,5 +106,91 @@ describe('[RE.42] identidad de un papel del proveedor = emisor + folio', () => {
     expect(m).toContain('01/0000589');
     expect(m).toContain('DULCELICIAS');
     expect(m).toContain('No se pudo confirmar');
+  });
+});
+
+/**
+ * `[RE.42.3]` El caso de prod del 2026-12-14. El folio `002777` de GRUPO INDUSTRIAL SWEETS
+ * (`GIS020419575`) está guardado en **11 entradas con 11 importes distintos**, de $3,450 a
+ * $136,857.60: no es el folio de ninguna factura, es un número del membrete que el lector agarra
+ * siempre. Con la regla anterior —emisor probado + mismo folio + mismo importe— frenaba capturas
+ * legítimas, y la del 14-dic (entrada 08/0938 contra 08/0000622, las dos de $3,450) fue la que lo
+ * destapó. El folio fiscal es la única llave que no se confunde.
+ */
+describe('[RE.42.3] el folio fiscal manda, y un folio que no identifica deja de bloquear', () => {
+  const UNO = '23405ADB-39A3-4950-87F8-3A065087ABAF';
+  const OTRO = '03216D07-5E37-4BED-9665-DA70B3372240';
+  // Las dos entradas reales de Sweets: mismo proveedor, mismo "folio" leído, mismo importe.
+  const sweets = { folio: '002777', rfc: 'GIS020419575', proveedorCode: 'CG001', total: 3450 };
+
+  describe('el caso que lo motivó', () => {
+    it('mismo proveedor, mismo folio leído y mismo importe, pero OTRO folio fiscal → NO es duplicado', () => {
+      const v = veredictoDuplicado({ ...sweets, uuid: UNO }, { ...sweets, uuid: OTRO }, opts);
+      expect(v).toEqual({ nivel: 'distinto', motivo: 'otro_cfdi', emisor: null });
+    });
+    it('sin folio fiscal, pero el folio ya se quemó (11 importes distintos) → avisa, no bloquea', () => {
+      const v = veredictoDuplicado(sweets, sweets, { ...opts, folioQuemado: true });
+      expect(v.nivel).toBe('avisa');
+      expect(v.motivo).toBe('folio_no_identifica');
+    });
+    it('folioQuemado se mide con los importes: tres distintos lo queman, dos no', () => {
+      expect(folioQuemado([3450, 67655, 136857.6])).toBe(true);
+      expect(folioQuemado([3450, 67655])).toBe(false);
+      // El mismo importe repetido NO quema: un folio real puede estar dos veces (el mismo papel releído).
+      expect(folioQuemado([3450, 3450, 3450, 3450])).toBe(false);
+      expect(folioQuemado([3450, null, undefined, 3450.5])).toBe(false); // dentro de la tolerancia
+    });
+  });
+
+  describe('⛔ las pruebas negativas: lo que NO puede dejar de bloquear', () => {
+    it('el MISMO folio fiscal bloquea, aunque el folio impreso y el importe difieran', () => {
+      const v = veredictoDuplicado({ folio: '111', total: 10, uuid: UNO }, { folio: '999', total: 99999, uuid: UNO }, opts);
+      expect(v).toEqual({ nivel: 'bloquea', motivo: 'mismo_cfdi', emisor: null });
+    });
+    it('el mismo folio fiscal mal leído por el OCR (hasta 3 caracteres) sigue bloqueando', () => {
+      const casi = '23405ADB-39A3-4950-87F8-3A065087ABAE'; // 1 carácter distinto
+      expect(veredictoDuplicado({ uuid: UNO, folio: '1' }, { uuid: casi, folio: '2' }, opts).motivo).toBe('mismo_cfdi');
+    });
+    it('un folio quemado NO levanta el bloqueo del mismo PDF (hash) ni del mismo folio fiscal', () => {
+      const quemado = { ...opts, folioQuemado: true };
+      expect(veredictoDuplicado({ sha256: 'x', ...sweets }, { sha256: 'x', ...sweets }, quemado).motivo).toBe('misma_hoja');
+      expect(veredictoDuplicado({ ...sweets, uuid: UNO }, { ...sweets, uuid: UNO }, quemado).motivo).toBe('mismo_cfdi');
+    });
+    it('un UUID de RELLENO (el que inventa el modelo) no decide nada: se cae a la regla de siempre', () => {
+      const relleno = '45678901-2345-6789-0123-456789012345';
+      const v = veredictoDuplicado({ ...sweets, uuid: relleno }, { ...sweets, uuid: OTRO }, opts);
+      expect(v).toEqual({ nivel: 'bloquea', motivo: 'mismo_emisor_mismo_folio', emisor: 'proveedor_kepler' });
+    });
+    it('si SÓLO uno trae folio fiscal, no decide: manda la regla de emisor + folio', () => {
+      expect(veredictoDuplicado({ ...sweets, uuid: UNO }, sweets, opts).motivo).toBe('mismo_emisor_mismo_folio');
+    });
+    it('el caso de DULCELICIAS/FAROLITO sigue resolviéndose igual sin folios fiscales', () => {
+      expect(veredictoDuplicado(farolito, dulcelicias, opts).motivo).toBe('otro_emisor');
+    });
+  });
+
+  describe('una FECHA no es un folio', () => {
+    it('los dos casos de prod (CIS-030827-AF): `04-12-26` y `27-NOV-26` no comparan', () => {
+      expect(folioNucleo('04-12-26')).toBeNull();
+      expect(folioNucleo('27-NOV-26')).toBeNull();
+      expect(veredictoDuplicado({ folio: '04-12-26', proveedorCode: 'C1' }, { folio: '04-12-26', proveedorCode: 'C1' }, opts).nivel)
+        .toBe('distinto');
+    });
+    it('esFecha reconoce los formatos que imprime una factura, y no se come un folio real', () => {
+      for (const f of ['04-12-26', '4/12/2026', '2026-12-04', '27-NOV-26', '27 nov 2026']) expect(esFecha(f)).toBe(true);
+      // ⛔ prueba negativa: un folio de verdad NO puede leerse como fecha
+      for (const f of ['002777', 'A-0666', '1004103', '38110', 'AA-4277706']) expect(esFecha(f)).toBe(false);
+      expect(folioNucleo('AA-4277706')).toBe('4277706');
+    });
+  });
+
+  it('el mensaje del folio fiscal lo nombra, y el del folio quemado explica por qué no decide', () => {
+    const m = mensajeDuplicado({ motivo: 'mismo_cfdi', sucursal: '08', folio: '0000622', proveedor: 'SWEETS', folioFiscal: UNO });
+    expect(m).toContain('08/0000622');
+    expect(m).toContain(UNO);
+    const q = mensajeDuplicado({ motivo: 'folio_no_identifica', sucursal: '08', folio: '0000622', folioPapel: '002777' });
+    expect(q).toContain('002777');
+    expect(q).toContain('importes');
+    expect(q).not.toContain('No se vuelve a guardar');
   });
 });

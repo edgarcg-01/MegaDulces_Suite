@@ -54,6 +54,33 @@ describe('[PDV.R1b] actos de la caja de práctica', () => {
     expect(a.payload['moneda']).toBe('MXN');
   });
 
+  it('[PDV.TPV] cada pago lleva su código, su clave del SAT, su referencia y de dónde salió', () => {
+    const datos = { forma: 'tarjeta_credito' as const, autorizacion: '0A1B2C', referencia: null, ultimos4: '4321', terminal: 'T-1', afiliacion: null, importe: 47.5 };
+    const a = actoTicketCerrado('C', 't', 'P-1', [linea(), linea({ cantidad: 10 })], 147.5, [
+      { forma: 'Efectivo', recibido: 100, aplicado: 100, cambio: 0 },
+      { forma: 'Tarjeta de crédito', recibido: 47.5, aplicado: 47.5, cambio: 0, referencia: '0A1B2C', origen: 'terminal', terminal: datos },
+    ]);
+    const p = a.payload['pagos'] as Record<string, unknown>[];
+    expect(p.map((x) => [x['forma'], x['forma_sat'], x['referencia'], x['origen']])).toEqual([
+      ['efectivo', '01', null, 'manual'], ['tarjeta_credito', '04', '0A1B2C', 'terminal'],
+    ]);
+    expect(p[0]['terminal']).toBeNull();
+    expect((p[1]['terminal'] as Record<string, unknown>)['ultimos4']).toBe('4321');
+  });
+
+  it('[PDV.CLI] el ticket lleva su cliente registrado, o null si es de público en general', async () => {
+    const con = actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [], { clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
+    expect(con.payload['cliente']).toEqual({ clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
+    expect(actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, []).payload['cliente']).toBeNull();
+    const { l } = libro();
+    await l.registrada('04', 'Caja 1');
+    expect(problemasDelEvento(await l.anotar(con))).toEqual([]);
+  });
+
+  it('[PDV.TPV] NEGATIVA: una forma de pago que el catálogo no conoce no se sella', () => {
+    expect(() => actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [{ forma: 'Vales' as never, recibido: 37.5, aplicado: 37.5, cambio: 0 }])).toThrow(/desconocida/);
+  });
+
   it('la apertura guarda las piezas con la llave del catálogo: la moneda de $20 no se vuelve billete', () => {
     // 2 × $500 + 1 billete de $20 + 3 monedas de $20 + 4 de 50¢ = 1,000 + 20 + 60 + 2 = $1,082.00 (hecho a mano)
     const a = actoTurnoAbierto('C', { '500': 2, '200': 0, '20': 1, '20m': 3, '0.5': 4 });

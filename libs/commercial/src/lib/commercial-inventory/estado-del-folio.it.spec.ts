@@ -8,13 +8,13 @@
  *
  *  A. El folio (`commercial.inventory_counts`):
  *     1. abrir y cancelar por el servicio dejan su rastro, dentro del mapa, con quién;
- *     2. ⛔ un folio que pasa de «contando» a «conciliado» queda anotado FUERA del mapa (D25);
+ *     2. ⛔ un folio que pasa de «contando» a «conciliado» no pasa: desde R3b la base lo rechaza (D25, D29);
  *     3. CONTROL: un UPDATE que no cambia el estado no deja rastro;
  *     4. lo que declara el método (`app.actor`, `app.reason`) gana sobre lo que trae la fila;
  *     5. CONTROL del instrumento: sin el disparador, el cambio no deja rastro (la prueba 1 distingue).
  *  B. Los recuentos (`commercial.inventory_count_recounts`):
  *     6. nace, se toma, se suelta, se toma y se hace: todo dentro del mapa; cancelar anota su motivo;
- *     7. ⛔ «hecha» → «pendiente» queda FUERA del mapa.
+ *     7. ⛔ «hecha» → «pendiente» no pasa: la base lo rechaza (R3b).
  *  C. Con el rol de la app (`app_runtime`), no como superusuario (ley 8):
  *     8. el cambio de estado pasa y deja su rastro; ⛔ el rastro no se puede editar ni borrar;
  *     9. ⛔ con otro tenant en la sesión, el rastro de éste no se ve.
@@ -91,6 +91,8 @@ suite('[ICR.R3a] el estado del folio deja rastro (Postgres real, transacción re
       ? Number((await trx.raw(`SELECT count(*) AS n FROM analytics.state_machine_transitions WHERE tenant_id = ?`, [M])).rows[0].n) > 0
       : false;
     if (!hayRastro || !hayMapa) await migUp(MIG('20261211132045_icr_r3a_el_estado_del_folio_deja_rastro.js'), trx);
+    // R3b (D29): el mismo disparador rechaza lo que cae fuera del mapa. CREATE OR REPLACE, dentro de la transacción revertida.
+    await migUp(MIG('20261214104058_icr_r3b_el_mapa_del_estado_frena.js'), trx);
     await asegurarVistasDelCorte(trx);
     for (const p of ['sup', 'ana', 'c1']) {
       const [u] = await trx('identity.users').insert({ tenant_id: M, username: `r3a_${p}_${s().toLowerCase()}`, nombre: `R3a ${p}`, password_hash: 'x', role_name: 'admin' }).returning('id');
@@ -115,10 +117,12 @@ suite('[ICR.R3a] el estado del folio deja rastro (Postgres real, transacción re
       expect(r[0]).toMatchObject({ machine: 'inventory_count', actor: U.sup, actor_source: 'created_by' });
     });
 
-    it('2 · ⛔ «contando» → «conciliado» queda anotado FUERA del mapa (D25: conciliar exige el estado correcto)', async () => {
+    it('2 · ⛔ «contando» → «conciliado» no pasa: desde R3b la base lo rechaza (D25: conciliar exige el estado correcto)', async () => {
       const f = await folioAbierto();
-      await trx.raw(`UPDATE commercial.inventory_counts SET status = 'reconciled' WHERE id = ?`, [f]);
-      expect(await pares(f)).toEqual(['∅→counting', 'counting→reconciled (fuera)']);
+      // Desde R3b (D29) lo que cae fuera del mapa no ocurre: el rechazo va en un savepoint para que la prueba siga.
+      const e = await trx.transaction((sp) => sp.raw(`UPDATE commercial.inventory_counts SET status = 'reconciled' WHERE id = ?`, [f])).then(() => null, (x) => x);
+      expect([e?.code, String(e?.message).includes('FUERA_DEL_MAPA')]).toEqual(['23514', true]);
+      expect(await pares(f)).toEqual(['∅→counting']);
     });
 
     it('3 · CONTROL: un UPDATE que no cambia el estado no deja rastro', async () => {
@@ -187,12 +191,13 @@ suite('[ICR.R3a] el estado del folio deja rastro (Postgres real, transacción re
       expect((await rastro(t2))[1]).toMatchObject({ from_status: 'pendiente', to_status: 'cancelada', in_map: true, reason: 'el folio se cerró' });
     });
 
-    it('7 · ⛔ «hecha» → «pendiente» queda FUERA del mapa', async () => {
+    it('7 · ⛔ «hecha» → «pendiente» no pasa: la base lo rechaza (R3b)', async () => {
       const t = await tarea();
       await mover(t, { status: 'tomada', taken_by: U.c1, taken_at: trx.fn.now() });
       await mover(t, { status: 'hecha', quantity: 1, recounted_by: U.c1, recounted_at: trx.fn.now() });
-      await mover(t, { status: 'pendiente', taken_by: null, taken_at: null });
-      expect((await pares(t)).at(-1)).toBe('hecha→pendiente (fuera)');
+      const e = await trx.transaction((sp) => sp('commercial.inventory_count_recounts').where({ id: t }).update({ status: 'pendiente', taken_by: null, taken_at: null })).then(() => null, (x) => x);
+      expect([e?.code, String(e?.message).includes('FUERA_DEL_MAPA')]).toEqual(['23514', true]);
+      expect((await pares(t)).at(-1)).toBe('tomada→hecha');
     });
   });
 

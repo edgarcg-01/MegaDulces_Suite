@@ -10,6 +10,71 @@
 
 export const MX_TZ = 'America/Mexico_City';
 
+/**
+ * [ICR.13+13.TZ] **La hora del negocio, no la del navegador.**
+ *
+ * Medido el 2026-12-14: `formatDate(v, 'HH:mm', 'en-US', 'America/Mexico_City')` de Angular
+ * **ignora el nombre de zona IANA** y usa la zona del sistema. Con el reloj en México da 12:30 y
+ * con el reloj en UTC da 18:30, con el mismo dato y el mismo codigo. Angular solo entiende un
+ * desfase (`-0600`) o `UTC`; un nombre IANA cae en silencio a la hora local.
+ *
+ * `Intl.DateTimeFormat` si respeta el nombre IANA, y es el que usa el resto de este archivo. Por
+ * eso la hora se formatea aca y no con el pipe `date` de Angular.
+ *
+ * ⛔ Un acta dice quien autorizo que **y a que hora**: pintarla en la zona del navegador es una
+ * cifra que miente a quien abra la suite desde otra zona (ley 2, y ley 12 de [ADR-134]).
+ */
+function partesMx(valor: Date | string | null | undefined): Intl.DateTimeFormatPart[] | null {
+  if (valor == null || valor === '') return null;
+  const d = valor instanceof Date ? valor : new Date(valor);
+  if (isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat('es-MX', {
+    timeZone: MX_TZ,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(d);
+}
+
+const de = (p: Intl.DateTimeFormatPart[], t: string) => p.find((x) => x.type === t)?.value ?? '';
+
+/**
+ * La hora en punto de México, `HH:mm`. Cadena vacia si no hay fecha o no se puede leer: nunca
+ * una hora inventada.
+ */
+export function horaMx(valor: Date | string | null | undefined): string {
+  const p = partesMx(valor);
+  if (!p) return '';
+  // Intl puede devolver '24' por la medianoche con hour12:false; se normaliza a '00'.
+  const h = de(p, 'hour') === '24' ? '00' : de(p, 'hour');
+  return h + ':' + de(p, 'minute');
+}
+
+/** La fecha y la hora de México, `dd/MM/yyyy HH:mm`. Cadena vacia si no se puede leer. */
+export function fechaHoraMx(valor: Date | string | null | undefined): string {
+  const p = partesMx(valor);
+  if (!p) return '';
+  return de(p, 'day') + '/' + de(p, 'month') + '/' + de(p, 'year') + ' ' + horaMx(valor);
+}
+
+/**
+ * El dia, el mes abreviado, el anio y la hora de Mexico: `8 dic 2026, 12:30`.
+ * Es el mismo texto que pintaba `| date: 'd MMM y, HH:mm'` con el locale `es-MX` de la app
+ * (`app.config.ts` registra `localeEsMx` y provee `LOCALE_ID: 'es-MX'`), sin el punto que
+ * `Intl` le pone al mes. Cadena vacia si no se puede leer.
+ */
+export function diaMesHoraMx(valor: Date | string | null | undefined): string {
+  if (valor == null || valor === '') return '';
+  const d = valor instanceof Date ? valor : new Date(valor);
+  if (isNaN(d.getTime())) return '';
+  const p = new Intl.DateTimeFormat('es-MX', {
+    timeZone: MX_TZ,
+    day: 'numeric', month: 'short', year: 'numeric',
+  }).formatToParts(d);
+  // `es-MX` escribe los meses cortos con punto ("8 dic. 2026"); Angular no lo ponia.
+  const mes = de(p, 'month').replace(/\.$/, '');
+  return de(p, 'day') + ' ' + mes + ' ' + de(p, 'year') + ', ' + horaMx(d);
+}
+
 /** "Hoy" en MX como `YYYY-MM-DD`. */
 export function todayMx(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: MX_TZ });

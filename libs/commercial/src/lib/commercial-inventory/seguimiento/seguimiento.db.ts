@@ -103,7 +103,7 @@ export async function sembrarSeguimiento(trx: Knex.Transaction, countId: string,
   const reglas = leidas.reglas;
 
   const renglones = (await trx(VISTA).where({ count_id: countId, warehouse_id: folio.warehouse_id })
-    .select('item_id', 'product_id', 'follow_up_group', 'abc_class', 'variance_value', 'counted_by')) as RenglonDelCierre[];
+    .select('item_id', 'product_id', 'follow_up_group', 'abc_class', 'variance_value', 'counted_by', 'counted_qty')) as RenglonDelCierre[];
   if (!renglones.length) return { estado: 'sin_sembrar', motivo: 'el folio no guardó la clase de su cierre (no se cerró con el 13+13)' };
   const lista = elegirLaLista(renglones.map((r) => ({ ...r, variance_value: r.variance_value === null ? null : Number(r.variance_value) })), reglas);
   const buscar = lista.filter((t) => t.lista === LISTA_BUSCAR).length;

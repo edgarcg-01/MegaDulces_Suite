@@ -806,6 +806,135 @@ simulacro con gente es el canario de la 08.
 - las 7 facturas hechas a mano sin póliza;
 - el CFDI: la U-D-5 sigue en Kepler.
 
+## 8g. La pestaña después del arranque: dónde está el trabajo hoy (CSU.47) — 2026-12-14
+
+> **Pedido** (Edgar, 2026-12-14, al auditar la pestaña): *«filtros, buscadores, todo eso que le hace falta»* · *«sí,
+> hazlo y corrígela»*. **Tamaño:** mediano (sólo la pestaña y un campo de lectura en la API; no escribe en Kepler, sin
+> migración, sin permiso nuevo). **Evidencia:** pantalla de prod con las respuestas reales de prod (nivel A, API simulada
+> con sólo lectura), base de prod en sólo lectura (nivel B) y el código (nivel C).
+
+La ficha de §8b se escribió para el rezago de tres días viejos de la 03. Con la escritura encendida en las ocho tiendas,
+el trabajo cambió de forma: es **el día de ayer, de cada tienda**. Los doce pasos, contra lo que se midió:
+
+| # | Paso | Lo medido y lo que se decide |
+|---|---|---|
+| 1 | Propósito | ¿Qué día de qué tienda convierto ahora? (una pregunta, sin «y») |
+| 2 | Quién entra | Desde el 11-dic, una persona de Finanzas convierte cada día, pero sólo en tres tiendas; antes convertían cuentas de administración. Entra en computadora (10 persona-días) y Dirección en celular (2) |
+| 3 | El estado real | Cinco tiendas tenían tickets por convertir que nadie abría: la pantalla muestra una sucursal a la vez. En la 01, el día de ayer (833 tickets) estaba en el renglón 43 de 57, porque los días se ordenaban del más viejo al más nuevo. 180 tickets del 11-dic de la 01 salían en rojo («No se escribió», «Revisar») aunque otra factura ya los cubría: la global del día, o Kepler ya los tenía facturados |
+| 4 | Qué ve primero | La bandeja de todas las sucursales (la de más importe, arriba) y, en una tienda, el día más nuevo con algo que convertir arriba |
+| 5 | Qué no ve | El nombre de la tabla de pólizas de Kepler (`kdc…`): sale de la pantalla y se queda en el Excel. Tampoco el aviso de la escritura cuando no pide nada (encendida y sin tope). La cifra del botón «Pólizas escritas» se quita: contaba otro universo que la vista (la sucursal, de siempre, contra el mes, de todas) |
+| 6 | Desglose | Bandeja → tienda (y su día más grande) → día → corte → ticket. Ya facturados: ticket → factura `UD1201` → qué pasó, con su motivo |
+| 7 | Accesibilidad | Columnas «Día» e «importe» ordenables. Lo ya facturado, en tabla paginada y con la búsqueda del día (eran 546 renglones de lista). La dirección guarda la sucursal (o «todas»), el día, la vista, el mes y el filtro. Esc en la búsqueda la borra sin cerrar el día |
+| 8 | Ligas | Ticket → factura `UD1201` → póliza (sin cambio) |
+| 9 | ¿Le toca? | Sí. Las pólizas son de Contabilidad: se quedan en su vista, ahora con filtro de sucursal y búsqueda, y sus cifras cuentan lo que se ve |
+| 10 | Maqueta | Abajo |
+| 11 | Criterios | Abajo |
+| 12 | Lo que la pantalla no resuelve | Quién convierte cada tienda (decisión de Edgar). La edad del dato de Kepler por tienda: la Suite la mide por tabla, no por tienda |
+
+```
+Tickets sin factura                         [cargado ahora] [?] [Actualizar]
+La venta de mostrador sin factura, por día.
+Sucursal [Todas las sucursales ▾]   Ver [Días por convertir | Pólizas escritas]
+
+Por convertir, por sucursal          N tickets por $X con impuestos
+Sucursal          Se pueden convertir   El día con más      No se escribieron
+Padre Hidalgo     924 · $…              13/12/26 · 833      —
+8 Esquinas        730 · $…              13/12/26 · 726      —
+Yurécuaro         311 · $…              …                   —
+…  (tocar una tienda abre la tienda y su día más grande)
+```
+
+**Decisiones de esta ficha** (de diseño, anunciadas; ninguna toca dinero ni escribe en Kepler):
+
+- Los días van **del más nuevo al más viejo**, primero los que tienen algo que convertir. Esto reemplaza el orden de §8b.
+- Un «no se escribió» que **ya cubrió otra factura** no pide nada: va en gris, con su motivo en palabras («Ya lo cubre
+  la factura global del día», «Kepler ya facturó sus renglones»). No suma a «Revisar» ni a «no se escribieron». La API
+  lo cuenta por día (`rechazado_cubierto`). En la lista de ya facturados, «Lo cubrió otra factura» se dice sólo si el
+  motivo lo dice; si no, «Ya no está sin factura».
+- **Todas las sucursales** es una opción del selector (`?sucursal=todas`). La pantalla abre en una sucursal, como
+  antes, para no cambiar el camino de quien convierte hoy. Que abra en «todas» lo decide Edgar.
+- Tras convertir, el panel pasa solo al siguiente corte que tenga algo que marcar, y lo dice con un aviso. No pasa si
+  algún marcado no entró: primero se lee por qué.
+- Los errores del servidor ya no se pintan tal cual (regla 20).
+
+**Criterios de aceptación** (verificables en la pantalla viva):
+
+1. En una tienda, el primer renglón es el día más nuevo con tickets por convertir.
+2. El 11-dic de la 01 no muestra «Revisar»: dice «366 escritas · 180 ya los cubrió otra factura».
+3. «Todas las sucursales» lista las tiendas del alcance, la de más importe arriba; una que no se pudo leer lo dice en
+   su fila y se reintenta sola, sin tirar las demás.
+4. Buscar un folio encuentra el ticket aunque ya esté facturado.
+5. Esc en la búsqueda con texto la borra y el día sigue abierto, con sus marcas.
+6. La dirección vuelve al mismo lugar al recargar.
+7. Ningún texto de la pantalla nombra una tabla de Kepler.
+
+**Rebanada 1 (CSU.47), 2026-12-14 🧪.** C2: `conRechazosCubiertos` en la pasada y el campo `rechazado_cubierto` del
+contrato (3 pruebas). C3: todo lo de arriba (20 pruebas nuevas; 3 pruebas de antes cambian, por el orden y el nombre de
+la tabla; la prueba negativa del rojo viejo falla como debe). Defecto de antes, hallado al mirar la bandeja: el selector
+pedía Morelia Madero como `32`, su alias de Wincaja, en vez de `07`; se corrige en `SUCURSALES_POS`, que también usa
+Facturas de contado. **Mirado** con el frente compilado en local y las respuestas reales de prod (API simulada, escrituras
+bloqueadas), en escritorio, oscuro y 390 px: los criterios 1 a 7 y convertir un corte (pasa solo al siguiente y lo
+dice). **No mirado:** Alto Contraste de Windows, lector de pantalla y el equipo de quien convierte. `ngc` sin errores, con su control; `check:pantalla`,
+`check:tipo-pantalla` (la pestaña se declara `bandeja`), `check:templates`, `check:texto`, `check:estilos` y
+`check:cifra` en verde.
+
+**Queda como deuda con nombre:** la edad del dato por tienda; buscar un ticket en toda la tienda (hoy, en el día); un
+endpoint de resumen por sucursal (la bandeja lee las tiendas de tres en tres con el endpoint de siempre); el selector de
+corte nativo (`<select>`) por `p-select`; aligerar el día (un día de 911 tickets pesa 521 KB, la tercera parte en la
+simulación por ticket, que no se pinta).
+
+## 8h. El contrato de tabla en las seis tablas (CSU.48) — 2026-12-14
+
+**Lo que pasó.** CSU.47 salió a prod el mismo día y Edgar preguntó: *«faltaron muchas cosas como poner un rango de
+fechas, un total, poder ascendente o descendente las fechas… ¿por qué esa falta de criterio al generar interfaces?»*.
+La causa: la corrección salió de la lista de hallazgos de la auditoría, no de lo que toda tabla tiene que tener. Ninguna
+compuerta lo vio. Él contestó *«sí, hazlo en las cinco tablas y la skill»*. Al hacerlo, la compuerta nueva encontró una
+sexta tabla: la póliza que se escribiría, con Cargo y Abono, sin orden y sin decir si cuadra.
+
+**Las seis tablas, y lo que lleva cada una:**
+
+| Tabla | Se ordena por | Renglón de total |
+|---|---|---|
+| Todas las sucursales | sucursal, lo que se puede convertir, el día con más, lo que no se escribió | sucursales leídas · tickets e importe · no escritos (una que no se pudo leer no suma un cero) |
+| Días de una sucursal | día, lo que se puede convertir, lo que no se convierte, la conversión | días · tickets e importe · no se convierten · escritas |
+| La póliza que se escribiría | cuenta, cargo, abono | cargos, abonos y **«cuadra»** o **«difieren por $…»** |
+| Tickets del corte o del día | ticket, total, IVA, qué es, conversión | tickets · total · IVA · IEPS de lo que deja ver la búsqueda, todas las páginas |
+| Ya facturados | ticket, factura, total, qué pasó | tickets · total |
+| Pólizas escritas | factura, ticket, fecha, póliza, total, escrita | facturas · total |
+
+**El rango de la fecha del ticket** va en la barra de filtros, con un solo selector para los días, la bandeja y las
+pólizas. Se guarda en la dirección (`desde`, `hasta`). Con rango, la tira de cifras, la tabla y su total cuentan **el
+mismo universo**: la respuesta de cada sucursal se recorta a sus días dentro del rango y su `por_clase` se vuelve a sumar
+de esos días (`conRango`). Sin rango manda el total del servidor, como antes. «Ver todos» quita el filtro y el rango.
+
+**Decisiones de diseño (de Claude, anunciadas):** el total suma en centavos; la casilla del renglón de total va vacía y
+oculta al lector; a 390 px el total sobrevive al apilado como una ficha más, porque `dense-table.css` esconde el pie y
+deja a cada pantalla traer el suyo; la regla global no se toca, porque cambiaría todas las pantallas a la vez.
+
+**Lo que va a quedar para todas las pantallas:**
+
+- la skill `diseno` §5a, «El contrato de tabla» (T.1 a T.6) y la lección, *corregir una auditoría no es parchar sólo sus
+  hallazgos*; tres renglones en `auditoria-diseno/VALORES.md` §8;
+- `npm run check:contrato-tabla`, que frena una tabla nueva con fecha o monto sin orden, o con dinero y sin pie. Nace
+  con 619 fallas selladas en 187 archivos (394 de orden y 225 sin total, sobre 559 tablas); `push: false`, como
+  `tipo-pantalla`, hasta que Edgar decida qué compuertas de interfaz frenan (D4 del anexo de EA).
+
+**Medido.** 14 pruebas nuevas de las reglas: rango, totales, póliza y fechas de ida y vuelta. Prueba negativa: si
+`conRango` no vuelve a sumar `por_clase`, 3 pruebas en rojo. La compuerta tiene 15 casos en su `--self-test`, y su
+control es esta pantalla: quitar el orden de «Fecha» o el pie de pólizas la pone en rojo. **Mirado** con el frente
+compilado en local y las respuestas reales de prod (escrituras bloqueadas):
+
+- en claro y oscuro: el total de la tira es igual al del pie con y sin rango, en los días, la bandeja y las pólizas;
+- el orden asc/desc en las seis tablas;
+- la póliza dice «cuadra»;
+- a 390 px, el campo de fechas y el total apilado.
+
+**No miré:** Alto Contraste de Windows, lector de pantalla, ni el equipo de quien convierte.
+
+**Límite de la compuerta, declarado:** sólo reconoce dinero y fechas por el rótulo de la columna. Una columna cuyo
+dinero se nombra en el sub-rótulo («Se pueden convertir · importe») no cuenta, y quitarle el pie no da rojo. Rango,
+dirección, «N de M» y exportar (T.3 a T.6) siguen a mano.
+
 ## 9. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |

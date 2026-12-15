@@ -1511,6 +1511,68 @@ Propuesta: *pendiente* desde el pago, *atrasado* desde el día 6 del mes siguien
 
 **No incluye:** emitir nuestros complementos a clientes (lo timbra Kepler: `kdfe33pagm1`).
 
+### 2026-12-13 — la ficha, medida y firmada (reto de Francisco: proveedores C y acreedores G)
+
+> Francisco retomó el pedido el 2026-12-13. Ficha mediana (§A.5: dos papeles, toca el IVA, cambia una regla que
+> ya leen la vista «REP» de Conciliación y el barrido de Maat). Medido en prod, sólo lectura, el mismo día; **las
+> cifras viven en la tarjeta privada de decisiones de Francisco, no aquí** (el repo es público). Francisco propuso
+> y **Edgar validó las nueve decisiones y dio el «sí» a la rebanada 1** en la tarjeta, el 2026-12-13.
+
+**Lo que cambió desde octubre:** los complementos ya llegan, por dos fuentes al día —la descarga del SAT
+(`fiscal.cfdi_payment_links`, completa desde enero por `[PGP.164]`) y el ADD de ContPAQi
+(`analytics.v_rep_de_factura`, `[PGP.110]`)—, así que `CPAG.1` quedó resuelto por otro camino. El hueco ahora es
+la regla: `/contabilidad/conciliacion` (FISCAL.5.1, `ConciliacionService.ppdBase`) cuenta como «sin complemento»
+toda PPD sin REP, **pagada o no**, la da por vencida a 40 días **de la factura** y sólo lee la descarga del SAT; el
+barrido de Maat (`ppd_sin_rep`) repite esa regla y mezcla las emitidas. Medido: de cada siete que la vista marca,
+falta de verdad una; los hallazgos de Maat están todos en «nuevo».
+
+**La regla (de las mediciones `c0`/`c1`):** la factura PPD recibida se liga a UN documento de Kepler con la regla de
+`[PGP.108]` (`cfdisDeFacturas`: mismo RFC de `v_supplier_rfc`, ±$1, ±45 días, uno a uno); «pagada» es la de
+`[PGP.178]` (aplicación `kdxf` de un X-D-25/26/60, sin los cancelados de `kdm1`, como `[PGP.67]`); compra = X-A-20,
+gasto = X-A-10.
+
+| # | Decisión | Quién | Resultado |
+|---|---|---|---|
+| D1 | Dónde se ve: la vista «REP» de Conciliación, corregida, con el estado real de cada PPD (pagada y vencida, pagada en plazo, sin pagar, sin liga, con complemento). No nace la pantalla aparte de `CPAG.3` | Claude, anunciada | ✅ Edgar valida |
+| D2 | De dónde sale el complemento: de las dos fuentes, y la vista dice de cuál; que falte en una se reporta aparte como falla de esa descarga | Claude, anunciada | ✅ Edgar valida |
+| D3 | Atrasado desde el **día 6 del mes siguiente al pago** (plazo del SAT; reemplaza los 40 días desde la factura; firma la D2 de octubre) | Francisco | ✅ Edgar valida |
+| D4 | Cómo se pide: **un botón por proveedor** que arma el WhatsApp o correo con sus facturas y guarda quién lo pidió y cuándo; lo manda una persona; pide el contacto la primera vez (reusa `[PGP.193]`/`[PGP.194]`; firma la D1 de octubre) | Francisco | ✅ Edgar valida |
+| D5 | Quién lo pide: **quien paga (Cuentas por pagar)**; la persona está nombrada en la tarjeta | Francisco | ✅ Edgar valida |
+| D6 | Las PPD que no se ligan a Kepler van aparte, «no se sabe si se pagó», y no se piden | Claude, anunciada | ✅ Edgar valida |
+| D7 | Se le pide ya al proveedor que concentra la mayoría de los vencidos, con la lista de sus facturas, sin esperar la pantalla | Francisco | ✅ Edgar valida |
+| D8 | Los hallazgos `ppd_sin_rep` que ya no aplican se cierran con una **acción del sistema** y nota; los de emitidas pasan a la fase CC; escritura grande: ensayo en copia y fuera de horario | Francisco | ✅ Edgar valida |
+| D9 | Los complementos que declaran menos de lo pagado son item aparte: primero se mide la causa (¿pronto pago?) | Francisco | ✅ Edgar valida |
+| R1 | Se construye la rebanada 1 | Edgar | ✅ «Sí, adelante» |
+
+**Rebanadas:** 1 = `CPAG.2` + `CPAG.3` (la vista dice la verdad; Maat con la misma regla; sólo lee) · 2 = `CPAG.4`
+(pedirlo por proveedor) · 3 = `[PGP.195]` («Esperando complemento» en el Calendario) · aparte: `CPAG.5` (D8) y
+`CPAG.6` (D9). **No resuelve:** las PPD sin liga a Kepler (es la liga de `[PGP.108]`); si además de IVA está en juego
+la deducción del costo (NO MEDIDO: Contabilidad); los complementos que emitimos nosotros (fase CC).
+
+### 2026-12-14 — la vista y el reclamo son los de `[PGP.259]`; de esta ficha entra Maat
+
+Mientras la rebanada 1 esperaba su envío (PR #773), Edgar soltó a prod `[PGP.259]` «REP por reclamar» en la misma
+pantalla y con la misma regla en lo que importa: pagada en Kepler (basta un pago, sin los cancelados), vencida desde el
+día 6 del mes siguiente al primer pago (`limiteDelRep`), el complemento de cualquiera de las dos fuentes, y lo que no
+se liga a Kepler aparte. Las dos mediciones, hechas por separado, dieron casi el mismo número de vencidas. Para no tener
+dos piezas del mismo acto (ley 9), **Francisco decidió el 2026-12-14**: la vista y el reclamo son los de `[PGP.259]`,
+el PR #773 se cierra sin entrar, y de esta ficha entra lo que `[PGP.259]` no cubría: **el barrido de Maat**.
+
+| # | Qué queda |
+|---|---|
+| D1 | La vista es «REP por reclamar» (`[PGP.259]`), no la vista «REP» corregida |
+| D2, D3, D6 | Las cumple `[PGP.259]`. Su liga a Kepler es `analytics.mv_supplier_invoice_application`, no la de `[PGP.108]` que midió esta ficha |
+| D4, D5 | `[PGP.259]` arma el correo y guarda el reclamo con deshacer. Falta decidir con Edgar el WhatsApp, el contacto de `[PGP.193]` y que lo use primero Cuentas por pagar (`CPAG.4`) |
+| D7 | La lista del proveedor se armó el 2026-12-13, fuera del repo; mandarla es de Cuentas por pagar |
+| D8 | Maat marca `ppd_sin_rep` de las recibidas con la lista de `[PGP.259]` (`CPAG.3`); cerrar los viejos sigue en `CPAG.5` |
+| D9 | Sin cambio: `CPAG.6` |
+
+**Maat, desde el 2026-12-14:** `scanForTenant` ya no marca las recibidas sin ningún REP con la regla de 40 días; toma
+las vencidas de `RepPorReclamarService.listaDelTenant` —la misma lectura que la pantalla— con la misma llave de antes
+(`ppd_sin_rep|uuid`), así que lo que ya estaba en Maat no se duplica. Si esa lectura falla, las emitidas y el saldo
+insoluto se empujan igual. La ventana es la de la pantalla (desde el 1 de enero del año en curso): en los primeros
+días de enero, lo de diciembre sale de las dos a la vez.
+
 ---
 
 ## Observaciones de diseño UI — revisión del plan (2026-10-26)

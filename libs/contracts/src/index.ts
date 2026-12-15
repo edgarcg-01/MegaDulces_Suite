@@ -95,6 +95,7 @@ export * from './finance/traspasos-entre-cuentas.contract';
 export * from './http/traspasos-kepler.contract';
 // `[CB.103.1]` La lectura de los cobros de terminal que la Suite escribe en Kepler (la pasada del worker).
 export * from './http/cobros-terminal-kepler.contract';
+export * from './http/cobros-clientes.contract';
 export * from './http/efectivo-tienda.contract';
 // `[CB.113]` Las compras con la tarjeta empresarial: lo que se propone, lo escrito y lo que espera a una persona.
 export * from './http/compras-tarjeta.contract';
@@ -157,6 +158,7 @@ export * from './http/creditor-statements.contract';
 export * from './http/sat-credit-notes.contract';
 // [PGP.1] A quién le falta cuenta de pago — la llave que destraba el Calendario de Pagos.
 export * from './http/cuentas-pago-faltantes.contract';
+export * from './http/fiscal-rep-por-reclamar.contract';
 // [PGP.154] El buscador de proveedores de Pago a proveedor: sólo los que existen en Kepler, con su clave.
 export * from './http/proveedor-selector.contract';
 // [PGP.6] La deuda viva que todavía no está programada, y cómo se programa un documento.
@@ -300,6 +302,7 @@ export * from './finance/cierre-kepler.contract';
 export * from './finance/autorizacion-pedido.contract';
 export * from './finance/autorizacion-por-evento.contract';
 export * from './finance/aviso-autorizacion-automatica.contract';
+export * from './finance/pedidos-pasaron-solos.contract';
 export * from './finance/limites-sin-capturar.contract';
 // [PGP.97] Lo que salió del banco a un proveedor, contra Kepler y contra el programa de pagos.
 export * from './finance/salida-proveedor.contract';

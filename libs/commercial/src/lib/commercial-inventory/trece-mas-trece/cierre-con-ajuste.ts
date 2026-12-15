@@ -34,9 +34,14 @@
  *   · D  — a **cero**, salvo que se haya vendido después del corte → **DV**, como Kepler (la venta prueba que existe).
  *          Si la venta no se pudo medir, el servicio no cierra en este modo (no adivina).
  *   · E1, U, N, X, K — igual que en «sólo lo confirmado»: no se ajustan.
+ *
+ * ── `[ICR.RD2]` El conteo y reconteo de diferencias (Edgar, 2026-12-14, D31 y D35) ─────────────────────────────────
+ *   · P  — pasó a Prevención (el reconteo no cuadró, nadie lo encontró, sobrante o la hora de corte): se queda como
+ *          Kepler en CUALQUIER modo. El modelo le pone el valor de Kepler como final; sin esta clase caería en A1 y se
+ *          escribiría como «confirmado» con ajuste cero, que es afirmar lo que nadie verificó.
  */
 
-export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'CX' | 'D' | 'DV' | 'E1' | 'E0' | 'N' | 'X' | 'K';
+export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'CX' | 'D' | 'DV' | 'E1' | 'E0' | 'N' | 'X' | 'K' | 'P';
 
 /** `[ICR.13+13.O15.3]` Qué ajusta el cierre: sólo lo confirmado (default) o tal cual salió el inventario. */
 export type ModoDeCierre = 'solo_confirmado' | 'tal_cual';
@@ -135,6 +140,14 @@ export function diferenciaRelativa(a: number, b: number): number {
   return base ? Math.abs(a - b) / base : 0;
 }
 
+/** `[ICR.RD2]` Por qué pasó a Prevención, en palabras (el modelo lo marca `prevencion_<motivo>`). */
+const QUE_P: Readonly<Record<string, string>> = {
+  prevencion_reconteo_no_cuadra: 'el reconteo ciego no cuadró',
+  prevencion_no_se_encontro: 'Kepler lo tiene y nadie lo encontró',
+  prevencion_sobrante: 'sobrante, Kepler no lo tenía',
+  prevencion_corte: 'no se recontó antes de la hora de corte',
+};
+
 const pct = (x: number): string => String(Math.round(x * 100));
 
 /** La clase y el número de UN producto al cierre. */
@@ -143,6 +156,9 @@ export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_
   const no = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
   const m = p.modelo;
   if (!m) return no('X', 'Sin teórico y sin captura: no está en el conteo');
+  // `[ICR.RD2]` Antes que la clave y la unidad: lo que pasó a Prevención lo ve Prevención, tenga el otro defecto que tenga.
+  if (m.cajon === 'resuelto' && m.por?.startsWith('prevencion_'))
+    return no('P', `Pasa a Prevención: ${QUE_P[m.por] ?? m.por.slice('prevencion_'.length)}; se queda como Kepler`);
   if (p.sin_clave) return no('K', 'Sin clave de Kepler: Kepler no lo puede recibir');
   if (p.sin_equivalencia) return no('N', 'Capturado en caja o paquete sin equivalencia: no se compara con Kepler');
 

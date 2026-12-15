@@ -163,6 +163,7 @@ export * from './lib/observability/usage-metrics.interceptor';
 // estaba bien resuelto en UN servicio (`commercial-bi-almacen`) mientras el de al lado tenía la
 // vista viva clavada a mano en tres lugares, quemando el 16.4 % del SQL de prod.
 export * from './lib/provenance/materialized';
+export * from './lib/state-machine/cambiar-estado';
 // [OBS.0.3] De qué buzón sale un correo de la Suite. Vive acá y no dentro de Mesa de Servicio porque lo
 // necesitan tres frentes a la vez: los avisos de Mesa de Servicio, las invitaciones de Citas y las
 // alarmas de Salud BD. El correo de la empresa está organizado por PUESTO y por SUCURSAL —37 de sus 50

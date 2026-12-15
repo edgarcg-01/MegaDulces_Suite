@@ -1,0 +1,42 @@
+import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
+import type { CobrosClientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+
+import { CobrosClientesService } from './cobros-clientes.service';
+
+const haceUnaSemana = (hoy: string): string => {
+  const x = new Date(`${hoy}T12:00:00Z`);
+  x.setUTCDate(x.getUTCDate() - 7);
+  return x.toISOString().slice(0, 10);
+};
+
+/**
+ * `[CAU.1.4]` — **Los cobros de clientes que el banco prueba** (`finance/bank/cobros-clientes`). Sólo lee: es la semana
+ * en sombra (CAU.1.5). Ver = `FINANCE_BANK_VER`, como los demás de Bancos.
+ * `[CAU.1.3]` Registrar = `FINANCE_BANK_COBRO_CLIENTE_REGISTRAR` (D4 de CC.38) y el interruptor de la sucursal, que
+ * nace apagado. ⛔ `ensayo` habla con el puerto 1801 de la sucursal: sólo fuera de horario.
+ */
+@ApiTags('finance-bank')
+@ApiBearerAuth()
+@UseGuards(RolesGuard)
+@Controller('finance/bank/cobros-clientes')
+export class CobrosClientesController {
+  constructor(private readonly svc: CobrosClientesService) {}
+
+  @Get()
+  @RequirePermissions(Permission.FINANCE_BANK_VER)
+  @ApiOperation({ summary: '[CAU.1.4] Los depósitos del rango con su propuesta de cobro (cliente, factura exacta, forma de pago) o por qué van a mano, y lo que la persona ya tecleó en Kepler. Sólo lee.' })
+  bandeja(@Query('date_from') desde?: string, @Query('date_to') hasta?: string): Promise<CobrosClientesDto> {
+    const hoy = todayMx();
+    return this.svc.bandeja(desde || haceUnaSemana(hoy), hasta || hoy);
+  }
+
+  @Post(':lineKey/registrar')
+  @HttpCode(200)
+  @RequirePermissions(Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR)
+  @ApiOperation({ summary: '[CAU.1.3] Registra en Kepler el cobro CFDI del depósito (Kepler lo timbra). La propuesta la recalcula el servidor; repetirlo no duplica. Con { ensayo: true } corre los pasos previos sin DocNew.' })
+  registrar(@Param('lineKey') lineKey: string, @Body() body?: { ensayo?: boolean }): Promise<RegistroCobroClienteDto> {
+    return this.svc.registrar(lineKey, body?.ensayo === true);
+  }
+}

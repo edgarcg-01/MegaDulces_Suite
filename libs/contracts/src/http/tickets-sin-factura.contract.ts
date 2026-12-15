@@ -106,6 +106,11 @@ export interface DiaSinFacturaDto {
   conversion: Partial<Record<EstadoConversionTicket, number>>;
   /** `[CSU.46]` De los que se pueden convertir, los de un cliente con nombre (ya contados en `por_clase.convertible`). */
   con_nombre?: ConteoClaseDto;
+  /**
+   * `[CSU.47]` De `conversion.rechazado`, los que ya cubre otra factura (la global del día o una hecha en Kepler): no piden
+   * nada. Ausente = 0 (una API anterior no lo manda).
+   */
+  rechazado_cubierto?: number;
 }
 
 /**
