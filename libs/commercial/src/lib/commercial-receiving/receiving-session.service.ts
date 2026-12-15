@@ -22,7 +22,15 @@ import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
 import { CommercialInventoryService } from '../commercial-inventory/commercial-inventory.service';
 import { classifyReceivingOrigin } from './receiving-origin';
 import { ReceivingClaimsService } from './receiving-claims.service';
-import { UX_SESIONES_CLIENT_UUID, conLlave, esChoqueDe } from './receiving-idempotency';
+import { UX_LECTURAS_CLIENT_UUID, UX_SESIONES_CLIENT_UUID, conLlave, esChoqueDe } from './receiving-idempotency';
+import {
+  deshacerLectura,
+  lecturaPorLlave,
+  registrarLectura,
+  renglonConLecturas,
+  type ContextoDeLectura,
+  type LecturaGuardada,
+} from './receiving-transfer-scan';
 import { perfilesDeCaducidad } from './receiving-expiry-profile';
 import { almacenDeSucursal, sugerenciasDeOrigen, type SugerenciaOrigen } from './receiving-transfer-expiry';
 import { motivoValido, renglonesSinFecha, type RenglonParaFecha } from './receiving-expiry-gate';
@@ -188,6 +196,10 @@ export interface ScanDto {
   barcode?: string;
   product_id?: string;
   qty?: number; // default 1
+  /** `[PQ.193]` Vale de traspaso: llave de reintento de la lectura (WMS-REC.19). */
+  client_uuid?: string;
+  /** `[PQ.193]` Vale de traspaso, DT19: la cantidad en la unidad del renglón, dada a mano. */
+  line_qty?: number;
 }
 
 /**
@@ -1427,10 +1439,31 @@ export class ReceivingSessionService {
   async scan(sessionId: string, dto: ScanDto) {
     if (!UUID.test(sessionId)) throw new BadRequestException('session_id inválido');
     const qty = Number(dto.qty) > 0 ? Number(dto.qty) : 1;
+    const clientUuid: string | null = conLlave(dto.client_uuid) ? dto.client_uuid : null;
+    try {
+      return await this.escanear(sessionId, dto, qty, clientUuid);
+    } catch (e) {
+      // `[PQ.193]` Dos envíos de la MISMA lectura a la vez: el segundo choca con el índice único y se le
+      // contesta con la lectura del primero, sin sumar otra vez (ley 6).
+      if (clientUuid && esChoqueDe(e, UX_LECTURAS_CLIENT_UUID)) {
+        const ya = await this.tk.run(async (trx) => {
+          const l = await lecturaPorLlave(trx, clientUuid);
+          return l ? { ...(await this.detailTx(trx, sessionId)), scan: l } : null;
+        });
+        if (ya) return ya;
+      }
+      throw e;
+    }
+  }
+
+  private escanear(sessionId: string, dto: ScanDto, qty: number, clientUuid: string | null) {
     return this.tk.run(async (trx) => {
       const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first();
       if (!session) throw new NotFoundException('Sesión no encontrada');
       if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
+
+      // `[PQ.193]` DT20: sólo el vale de traspaso cuenta con factor y guarda cada lectura; el de compras sigue igual.
+      if (session.source_kind === 'erp_transfer') return this.lecturaDeTraspaso(trx, session, dto, qty, clientUuid);
 
       // Resolver producto por barcode o sku (public.products), o por product_id directo.
       let productId = dto.product_id || null;
@@ -1495,6 +1528,45 @@ export class ReceivingSessionService {
     });
   }
 
+  /** `[PQ.193]` Una lectura del vale de traspaso: la guarda, recalcula su renglón y devuelve el vale con la lectura. */
+  private async lecturaDeTraspaso(
+    trx: Knex.Transaction,
+    session: { id: string; source_ref: string | null },
+    dto: ScanDto,
+    qty: number,
+    clientUuid: string | null,
+  ): Promise<Record<string, unknown>> {
+    const code = String(dto.barcode || '').trim();
+    if (!code) throw new BadRequestException('En un traspaso se escanea el código: de él sale cuánto trae (DT17)');
+    const lineQty = dto.line_qty == null ? null : Number(dto.line_qty);
+    if (lineQty != null && !(Number.isFinite(lineQty) && lineQty > 0)) throw new BadRequestException('line_qty debe ser mayor que 0');
+    const scan: LecturaGuardada = await registrarLectura(trx, session, { barcode: code, qty, lineQty, clientUuid }, this.contextoDeLectura(trx));
+    return { ...(await this.detailTx(trx, session.id)), scan };
+  }
+
+  private contextoDeLectura(trx: Knex.Transaction): ContextoDeLectura {
+    return {
+      userId: this.tenantCtx.get()?.userId || null,
+      tenantId: this.tenantCtx.get()?.tenantId || null,
+      productoDe: async (sku: string): Promise<string | null> => (await this.productosPorSku(trx, [sku])).get(sku)?.id ?? null,
+      discrepancia: (esperado: number, recibido: number, previa?: string): string =>
+        ReceivingSessionService.discrepancyFor(esperado, recibido, previa as DiscrepancyKind | undefined),
+    };
+  }
+
+  /** `[PQ.193]` Deshace una lectura del vale de traspaso (DT22): queda marcada con quién y cuándo; no se borra. */
+  async undoScan(sessionId: string, scanId: string): Promise<Record<string, unknown>> {
+    if (!UUID.test(sessionId) || !UUID.test(scanId)) throw new BadRequestException('id inválido');
+    return this.tk.run(async (trx): Promise<Record<string, unknown>> => {
+      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first('id', 'status', 'source_kind');
+      if (!session) throw new NotFoundException('Sesión no encontrada');
+      if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
+      if (session.source_kind !== 'erp_transfer') throw new BadRequestException('Sólo el vale de traspaso guarda lecturas');
+      const scan: LecturaGuardada = await deshacerLectura(trx, sessionId, scanId, this.contextoDeLectura(trx));
+      return { ...(await this.detailTx(trx, sessionId)), scan };
+    });
+  }
+
   /** Ajuste manual de una línea (cantidad recibida, discrepancia tipificada, notas). */
   async setLine(sessionId: string, lineId: string, patch: { received_qty?: number; discrepancy_kind?: DiscrepancyKind; notes?: string }) {
     if (!UUID.test(sessionId) || !UUID.test(lineId)) throw new BadRequestException('id inválido');
@@ -1504,6 +1576,10 @@ export class ReceivingSessionService {
       if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
       const line = await trx('commercial.receiving_lines').where({ id: lineId, session_id: sessionId }).forUpdate().first();
       if (!line) throw new NotFoundException('Línea no encontrada');
+      // `[PQ.193]` Un renglón que se cuenta por lecturas vale la suma de ellas: un total escrito a mano se perdería en la
+      // siguiente lectura (ley 13). Se corrige deshaciendo la lectura equivocada o con una lectura a mano.
+      if (patch.received_qty != null && session.source_kind === 'erp_transfer' && (await renglonConLecturas(trx, lineId)))
+        throw new ConflictException('Este renglón se cuenta por lecturas: deshaz la equivocada o agrega la cantidad a mano.');
 
       const received = patch.received_qty != null ? Number(patch.received_qty) : Number(line.received_qty);
       if (received < 0) throw new BadRequestException('received_qty no puede ser negativo');

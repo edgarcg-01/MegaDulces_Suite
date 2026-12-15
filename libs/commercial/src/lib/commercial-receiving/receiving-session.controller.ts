@@ -174,6 +174,13 @@ export class ReceivingSessionController {
     return this.service.scan(id, body);
   }
 
+  @Post(':id/scans/:scanId/undo')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: '[PQ.193] Deshacer una lectura del vale de traspaso: queda marcada con quién y cuándo, no se borra' })
+  undoScan(@Param('id') id: string, @Param('scanId') scanId: string): Promise<Record<string, unknown>> {
+    return this.service.undoScan(id, scanId);
+  }
+
   @Post(':id/lines/:lineId')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
   @ApiOperation({ summary: 'Ajuste manual de una línea (cantidad recibida, discrepancia tipificada, notas)' })
