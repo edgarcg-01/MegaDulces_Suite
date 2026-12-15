@@ -2975,7 +2975,7 @@ Padre Hidalgo y Canindo); Edgar eligió quitarlas.
 
 ---
 
-## 22. La repartición de una compra, después de generar el pedido → `[PQ.196]` (2026-12-15) ⬜
+## 22. La repartición de una compra, después de generar el pedido → `[PQ.196]` (2026-12-15) 🔨 R1
 
 **El problema (Francisco, 2026-12-15):** el PDF de Pedido trae abajo la repartición, es decir, cuántas
 cajas le tocan a cada sucursal cuando la compra llega consolidada a un CEDIS. Ese PDF se arma en el
@@ -3043,6 +3043,21 @@ ficha de la requisición ya considera las dos (`conDestino()`). La hoja lee el d
 una requisición tiene las dos y no coinciden, **lo dice** y no elige una (ley 12). Antes de R1 se mide
 cuántas tienen las dos y cuántas no coinciden.
 
+**Medido antes de R1 (prod, sólo lectura, 2026-12-15, sesión Claude):**
+
+- **Las dos formas nunca se contradicen en cantidad.** De 407 compras con destino por renglón desde el 19-oct,
+  402 tienen también bajadas; en 7,733 celdas producto × sucursal, **0** dan otra cantidad. En 10 compras
+  faltan bajadas (189 celdas sólo están en el renglón). El destino por renglón es la forma completa y la hoja
+  lee sólo esa; cruzar con las bajadas pasa a R2, donde importa en qué va cada traspaso.
+- **Cuántas cajas trae la orden** no se lee por el nombre de la unidad: `c9 / c58` (la invariante de
+  `[PQ.160]`), salvo dos casos que escribe la propia Suite: el renglón en `CJA` con `c58 = 1` ya está en cajas,
+  y la caja fraccionada (0.4 cj) va en unidad base con `c58 = 1`, que se lee con el factor del plan. Con
+  sólo `c9 / c58` cuadraban 377; con los dos casos, **385 de 389** repartidas con orden viva.
+- ⚠️ **La cifra de la propuesta (383 de 386) no se reproduce**: con su regla no publicada no hay cómo
+  arbitrarla. Las 3 que no cuadraban según la propuesta (01/0001197, 08/0000617, 08/0000666) están entre las
+  **4** de esta medición; la cuarta es RQ-2026-01584 (00/0007252). La cifra que vale es la reproducible.
+- Algunas requisiciones guardaron el folio de la orden sin ceros («7247»): la hoja lo completa a 7 dígitos.
+
 ### 22.3 Lo que ya existe y puede chocar
 
 - **El PDF de Pedido** (`pedido-requisicion-pdf.ts`, `[RA-PRO.53/54]`): se queda igual. La hoja nueva
@@ -3065,12 +3080,12 @@ cuántas tienen las dos y cuántas no coinciden.
 
 | # | Pregunta | Propuesta | Por qué | Estado |
 |---|---|---|---|---|
-| D51 | ¿En la hoja de la orden o aparte? | Aparte, sin precios | Es para quien reparte. En el PDF del proveedor, el proveedor se enteraría de cómo se surte cada sucursal | Francisco ✓ · Edgar ⬜ |
-| D52 | ¿Y si en Kepler le cambiaron la cantidad a la orden? | Muestra lo que se pidió y avisa: «la orden trae X y la repartición suma Y», con el motivo de `[PQ.160]` si lo hay | Recalcular sola sería decidir a quién se le quita, y esa regla no existe | Francisco ✓ · Edgar ⬜ |
-| D53 | ¿También en la ficha de la requisición? | Sí | Ahí se puede sacar antes de que exista la orden, y después de que ya se recibió | Francisco ✓ · Edgar ⬜ |
-| D54 | ¿En qué orden se hace? | Primero verla e imprimirla (R1); luego en qué va cada sucursal: salió, en camino, recibido (R2) | Lo primero ya tiene su dato. Lo segundo depende de los traspasos (`[PQ.115]`), que sigue en código | Francisco ✓ · Edgar ⬜ |
-| D55 | ¿Quién reparte la puede abrir? Hoy el CEDIS no tiene el permiso | **R1: la imprime Compras** y el papel viaja con la compra, como hoy el PDF de Pedido. Para R2, una llave propia de «ver la repartición», repartida a quien recibe (ley 8) | No se le abre al almacén toda la pantalla de órdenes (precios, cancelar, editar) para que vea un papel sin precios | nueva · Edgar ⬜ |
-| D56 | ¿La hoja dice sólo cajas? | Cajas por sucursal y, en el renglón de total, también las piezas; «sin factor» donde falta | Ley 2: la cantidad viaja con su unidad y su equivalente. El testigo (la OC de Kepler) se compara en piezas | nueva · Edgar ⬜ |
+| D51 | ¿En la hoja de la orden o aparte? | Aparte, sin precios | Es para quien reparte. En el PDF del proveedor, el proveedor se enteraría de cómo se surte cada sucursal | Francisco ✓ · **Edgar ✓ 2026-12-15** |
+| D52 | ¿Y si en Kepler le cambiaron la cantidad a la orden? | Muestra lo que se pidió y avisa: «la orden trae X y la repartición suma Y», con el motivo de `[PQ.160]` si lo hay | Recalcular sola sería decidir a quién se le quita, y esa regla no existe | Francisco ✓ · **Edgar ✓ 2026-12-15** |
+| D53 | ¿También en la ficha de la requisición? | Sí | Ahí se puede sacar antes de que exista la orden, y después de que ya se recibió | Francisco ✓ · **Edgar ✓ 2026-12-15** |
+| D54 | ¿En qué orden se hace? | Primero verla e imprimirla (R1); luego en qué va cada sucursal: salió, en camino, recibido (R2) | Lo primero ya tiene su dato. Lo segundo depende de los traspasos (`[PQ.115]`), que sigue en código | Francisco ✓ · **Edgar ✓ 2026-12-15** |
+| D55 | ¿Quién reparte la puede abrir? Hoy el CEDIS no tiene el permiso | **R1: la imprime Compras** y el papel viaja con la compra, como hoy el PDF de Pedido. Para R2, una llave propia de «ver la repartición», repartida a quien recibe (ley 8) | No se le abre al almacén toda la pantalla de órdenes (precios, cancelar, editar) para que vea un papel sin precios | **Edgar ✓ 2026-12-15** |
+| D56 | ¿La hoja dice sólo cajas? | Cajas por sucursal y, en el renglón de total, también las piezas; «sin factor» donde falta | Ley 2: la cantidad viaja con su unidad y su equivalente. El testigo (la OC de Kepler) se compara en piezas | **Edgar ✓ 2026-12-15** |
 
 **Sin decidir, y no estorba R1:** si llegan 30 de las 37 cajas, ¿a quién se le quita? Hará falta cuando
 el CEDIS vea la repartición al recibir (R2 o después). Es una regla de negocio con dueño y vigencia
@@ -3104,9 +3119,32 @@ guardada»; no se esconde y no se pinta vacía.
 9. El endpoint, contra base real con el rol de la app y un usuario con y sin el permiso (ley 8).
 10. Doble clic en «PDF de repartición»: un solo archivo (ley 13).
 
-**Simulación del proceso, con sus fallas y su control:** se recorren las 386 órdenes repartidas en
-modo lectura y se cuenta cuántas cuadran contra Kepler. El resultado debe repetir **383 de 386**; si
-da otro número, el control o el dato cambió y se explica antes de seguir.
+**Simulación del proceso, con sus fallas y su control:** se recorren las órdenes repartidas en
+modo lectura y se cuenta cuántas cuadran contra Kepler. ~~El resultado debe repetir 383 de 386~~ (no se
+reproduce, ver §22.2).
+
+**Corrida el 2026-12-15** con el servicio real (`ReparticionCompraService`) contra prod, cuenta de sólo
+lectura, sobre las **693** requisiciones con orden desde el 19-oct: **385 cuadran**, **4 no cuadran** (las de
+§22.2), 18 con la orden cancelada en Kepler (no se comparan), 284 no se reparten y 2 sin repartición guardada.
+La más lenta tardó 212 ms. La misma regla escrita en SQL aparte daba 385 de 389. ⚠️ Las dos lecturas usan la
+misma regla: la paridad no ve un defecto compartido; el testigo independiente son las 3 de la propuesta.
+
+**Segunda corrida, después de la auditoría de diseño (mismo día):** 385 cuadran y 4 no, igual que antes; 53
+quedan como `cancelada` (las 18 órdenes canceladas en Kepler y 35 requisiciones canceladas, que antes contaban
+como «no se reparte»), 249 no se reparten y 2 sin repartición guardada; la más lenta, 120 ms. El total en la
+unidad de Kepler sale ahora en paq, pz, kg y cub (de la unidad base de la ficha, `v_kepler_unit_ladder`,
+que coincide con la del renglón de la orden en 2,024 de 2,064 renglones con caja): 153 productos, en todas las
+compras, no entran a ese total porque Kepler no dice su unidad (gramajes, o una «CJA» con varias por caja), y
+la hoja lo dice.
+
+**Cómo quedaron las 10 (2026-12-15):** 1–6 en `reparticion-compra.spec.ts` (con la negativa del renglón de
+más y dos mutantes vistos en rojo: la tolerancia y la agrupación por unidad) · **7 no se construyó**: las dos
+formas guardadas no se contradicen en ninguna de 7,733 celdas, así que R1 lee sólo el destino por renglón; si
+llega a haber contradicción, vuelve como prueba · 8 sobre el modelo de la hoja (`reparticion-pdf.spec.ts`),
+no sobre el texto del PDF ya generado · **9 parcial**: el permiso de cada ruta, en la spec del módulo;
+`app_runtime` tiene SELECT sobre las 8 tablas y vistas que lee (medido en prod; el negativo, TRUNCATE, sale
+falso); la llamada con el rol de la app no se ejerció porque la cuenta de lectura no puede asumirlo, y se
+mira al primer uso · 10 por los candados `pdfFolio` y `repartiendo`, sin prueba automática.
 
 **Ensayo:** un comprador saca la hoja de una compra consolidada real y quien reparte en el CEDIS
 reparte con ella. Fecha: la pone Edgar junto con la de primer uso (§22.1, punto 3).
@@ -3180,6 +3218,7 @@ para PQ.196 y hace falta para la rebanada 3.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-15 | **§22 `[PQ.196]` 🧪 R1**: Edgar firma D51–D56. La repartición en el panel de la orden de `oc-abiertas` y la hoja sin precios desde ahí y desde la requisición. Ejercido con el servicio real contra prod (sólo lectura): 385 de 389 cuadran. Una auditoría de diseño con un agente nuevo encontró que el total juntaba pz y kg y que una orden cancelada imprimía hoja; corregido. Falta la llamada con el rol de la app, mirar la pantalla en su equipo y el ensayo en el CEDIS | sesión Claude + PM |
 | 2026-12-15 | **§22 `[PQ.196]` ⬜**: la repartición de una compra se pierde al generar el pedido. Propuesta de Francisco (D51–D54) con la ficha completa; dos decisiones nuevas: D55 (el CEDIS no tiene el permiso) y D56 (piezas además de cajas). Espera el «sí» de Edgar | Francisco + sesión Claude |
 | 2026-12-03 | **§21.4 `[PQ.173]` 🧪**: las camionetas de ruta salen del desglose por sucursal (entraron con EX.9, siempre «sin venta · pedir 0»). Salen 3,123 renglones; el pedido no cambia | sesión Claude + PM |
 | 2026-11-30 | **§21.3 `[PQ.172]` 🧪**: «Sobrestock» también se pide con la selección de sucursales del pedido. Con Morelia Madero + Morelia Abastos, de 4,161 renglones (toda la red) a 879 | sesión Claude + PM |

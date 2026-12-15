@@ -10,6 +10,8 @@ import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { bannerKepler, cancelacionEnFicha, docFreno, type BannerKepler, type CancelacionFicha, type DocFreno, sinSalidaDelFreno } from '../requisicion-en-kepler';
 import { avisoVigencia, type AvisoVigencia } from '../requisicion-vigencia';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { generarReparticionPdf } from '../reparticion-pdf';
+import type { ReparticionCompraDto } from '@megadulces/contracts';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
@@ -70,6 +72,10 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
         @if (req(); as r) {
           <div class="rd-actions">
             <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [loading]="exporting()" (click)="exportXlsx()"><span class="p-button-icon p-button-icon-left pi pi-file-excel" aria-hidden="true"></span><span class="p-button-label">Exportar Excel</span></button>
+            <!-- [PQ.196] La hoja para quien reparte, sin precios (D51, D53). -->
+            @if (seReparte(r) && reparto()?.estado !== 'cancelada') {
+              <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [loading]="repartiendo()" [disabled]="repartiendo()" (click)="imprimirReparticion()"><span class="p-button-icon p-button-icon-left pi pi-sitemap" aria-hidden="true"></span><span class="p-button-label">PDF de repartición</span></button>
+            }
             @if (canManage) {
               @if (r.estado === 'pending_approval' || r.estado === 'approved') {
                 <!-- [RQ.1] La salida del freno, y de UN clic. Trae los costos de hoy sin tocar las
@@ -112,6 +118,13 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
             <span>Su orden de compra <strong>{{ r.oc_folio }}</strong> de {{ r.oc_sucursal | sucursal }} <strong>se canceló en Kepler</strong>
               desde la Suite el {{ c.en | date:'dd/MM/yy HH:mm' }} por {{ c.por || 'alguien sin nombre registrado' }}: «{{ c.motivo }}».
               @if (c.requisicion_reabierta) { En Kepler, esta requisición volvió a pendiente; en la Suite se queda como está. }</span>
+          </div>
+        }
+        <!-- [PQ.196] D52: si la orden de Kepler ya no suma lo que se repartió, se ve aquí, antes de imprimir. -->
+        @if (seReparte(r) && reparto()?.cuadre?.cuadra === false) {
+          <div class="rd-ruta" role="status">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            <span>La orden de Kepler <strong>no suma lo mismo</strong> que la repartición: la hoja imprime lo que se pidió.</span>
           </div>
         }
         <!-- [RQ.8] DE DÓNDE VIENE Y A DÓNDE VA. Se DERIVA de la FK bajada→compra, no se copia:
@@ -438,7 +451,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
     :host { display: block; }
     .rd-back { margin-bottom: .25rem; margin-left: -.5rem; }
     .surf-page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-    .rd-actions { display: flex; gap: .5rem; }
+    .rd-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     app-metric-strip { display:block; margin: 1rem 0; }
     .rd-table { font-size: .84rem; }
     .rd-r { text-align: right; font-variant-numeric: tabular-nums; }
@@ -556,6 +569,49 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
     });
   }
 
+  /**
+   * `[PQ.196]` D53: la hoja de repartición también desde aquí, antes de que exista la orden y después de recibir.
+   * Sólo si algún renglón va a otra sucursal que la que recibe (un destino igual al que recibe no se reparte).
+   */
+  seReparte(r: RequisitionDetail): boolean {
+    // Cancelada (aquí, o su orden desde la Suite): no hay hoja que mandar al CEDIS.
+    if (r.estado === 'cancelled' || r.oc_cancelada) return false;
+    return r.lines.some((l) => !!l.destination_warehouse_code && l.destination_warehouse_code !== r.warehouse_code);
+  }
+  /** La repartición, leída al abrir la ficha para decir sin clic si la orden de Kepler ya no suma lo mismo. */
+  readonly reparto = signal<ReparticionCompraDto | null>(null);
+  private cargarReparto(r: RequisitionDetail): void {
+    this.reparto.set(null);
+    if (!this.seReparte(r)) return;
+    this.api.requisicionReparticion(r.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { if (this.req()?.id === r.id) this.reparto.set(d); },
+      error: () => { /* El botón la vuelve a pedir y ahí se dice el error. */ },
+    });
+  }
+  repartiendo = signal(false);
+  imprimirReparticion(): void {
+    const r = this.req();
+    if (!r || this.repartiendo()) return;
+    this.repartiendo.set(true);
+    this.api.requisicionReparticion(r.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        if (d.estado !== 'repartida') {
+          this.toast.add({ severity: 'info', summary: 'Sin hoja de repartición', detail: d.motivo ?? 'Esta compra no se reparte.' });
+          this.repartiendo.set(false);
+          return;
+        }
+        this.reparto.set(d);
+        generarReparticionPdf(d, this.auth.user()?.username || 'Compras', 'requisicion')
+          .catch(() => this.toast.add({ severity: 'error', summary: 'No se generó el PDF de repartición', detail: 'Vuelve a intentar.' }))
+          .finally(() => this.repartiendo.set(false));
+      },
+      error: (e) => {
+        this.repartiendo.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se cargó la repartición', detail: motivoHttp(e, 'cargar la repartición') });
+      },
+    });
+  }
+
   ngOnInit(): void {
     this.id = this.route.snapshot.paramMap.get('id') || '';
     this.load();
@@ -564,7 +620,7 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
   private load(): void {
     this.loading.set(true);
     this.api.getRequisition(this.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => { this.req.set(r); this.loading.set(false); this.revisarCancelacionRq(r); },
+      next: (r) => { this.req.set(r); this.loading.set(false); this.revisarCancelacionRq(r); this.cargarReparto(r); },
       error: () => { this.loading.set(false); this.req.set(null); },
     });
   }

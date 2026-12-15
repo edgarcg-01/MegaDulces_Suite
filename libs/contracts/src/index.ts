@@ -236,6 +236,8 @@ export * from './http/oc-cancelacion.contract';
 export * from './http/requisicion-ya-en-kepler.contract';
 // `[PQ.160]` Editar las cantidades de una OC de Kepler, con motivo.
 export * from './http/oc-edicion.contract';
+// `[PQ.196]` La repartición de una compra por sucursal, sin precios.
+export * from './http/reparticion-compra.contract';
 export * from './http/oc-cadena.contract';
 export * from './http/flujo-compras.contract';
 export * from './http/replenishment-monthly.contract';

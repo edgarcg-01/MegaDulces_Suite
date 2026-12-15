@@ -20,6 +20,7 @@ import {
   OC_CANCELAR_MOTIVO_MIN, type OcCancelacionDisponibleDto, type OcCancelacionDto,
   OC_EDITAR_MOTIVO_MIN, type OcEdicionDisponibleDto, type OcEdicionDto, type OcEdicionRenglonDto,
   anticiposDeOc, ETAPA_ANTICIPO_TEXTO, PERMISOS_PEDIR_ANTICIPO, type AnticipoSolicitadoRow, type EtapaSolicitudAnticipo,
+  type ReparticionCompraDto,
 } from '@megadulces/contracts';
 import { PedirAnticipoDialogComponent } from '../../finanzas/components/pedir-anticipo-dialog.component';
 import { OcFacturasProveedorComponent } from '../components/oc-facturas-proveedor.component';
@@ -30,6 +31,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { ComprasService, OpenOcRow, OpenOcResponse } from '../compras.service';
 import { generarOcPdf, OcDetalle } from '../oc-kepler-pdf';
 import { ESTATUS_KEPLER } from '../oc-kepler';
+import { cj, generarReparticionPdf, textoEdicion, textoEnUnidad } from '../reparticion-pdf';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { RouterLink } from '@angular/router';
@@ -197,7 +199,7 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
           @if (fBuscar() || fOrigen()) { La búsqueda y el origen también recorren sólo las órdenes mostradas. }
         </p>
       }
-      @if (pdfError()) {
+      @if (pdfError() && !peekOpen()) {
         <p class="oa-aviso oa-aviso-err" role="alert">
           <span class="pi pi-exclamation-triangle" aria-hidden="true"></span> {{ pdfError() }}
         </p>
@@ -430,6 +432,71 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
             </div>
           } @else { <p class="oa-pk-msg oa-muted">La orden no trae renglones.</p> }
 
+          <!-- [PQ.196] La repartición: a qué sucursal le toca cada caja, sin precios (D51). Si la compra no se
+               reparte, no aparece nada; si la orden se hizo a mano en Kepler, se dice. -->
+          @if (repartoCargando()) {
+            <h3 class="oa-pk-h">Repartición</h3>
+            <p class="oa-pk-msg oa-muted" aria-live="polite">Leyendo la repartición…</p>
+          } @else if (reparto(); as rp) {
+            @if (rp.estado === 'repartida' && canceladaAqui()) {
+              <h3 class="oa-pk-h">Repartición</h3>
+              <p class="oa-pk-msg oa-muted">La orden se canceló: no se reparte.</p>
+            } @else if (rp.estado === 'repartida') {
+              <h3 class="oa-pk-h">Repartición <span class="oa-muted">(cajas por sucursal)</span></h3>
+              @if (rp.cuadre.cuadra === false) {
+                <p class="oa-pk-warn" role="status">
+                  <span class="pi pi-exclamation-triangle" aria-hidden="true"></span>
+                  <span>La orden de Kepler no suma lo mismo: aquí está lo que se pidió.
+                  @if (rp.cuadre.edicion; as ed) { {{ textoEdicion(ed) }}. }</span>
+                </p>
+              } @else if (rp.cuadre.cuadra === true) {
+                <p class="oa-pk-msg oa-rp-ok"><span class="pi pi-check" aria-hidden="true"></span> Cuadra con la orden de Kepler.</p>
+              }
+              @if (rp.cuadre.sin_medir) {
+                <p class="oa-pk-msg oa-muted">{{ rp.cuadre.sin_medir }}</p>
+              }
+              <div class="oa-pk-scroll">
+                <table class="oa-pk-tbl oa-rp-tbl" aria-label="Repartición de la compra: cajas por sucursal">
+                  <thead><tr>
+                    <th scope="col">Producto</th>
+                    <th scope="col" class="comm-num">Pedido (cj)</th>
+                    @for (s of rp.sucursales; track s.code) {
+                      <th scope="col" class="comm-num">{{ s.nombre }}@if (s.recibe) { <span class="oa-muted">(se queda)</span> }</th>
+                    }
+                  </tr></thead>
+                  <tbody>
+                    @for (r of rp.renglones; track r.sku) {
+                      <tr>
+                        <td>
+                          <span class="comm-code">{{ r.sku }}</span> {{ r.nombre }}
+                          @if (r.aviso) { <span class="oa-rp-aviso"><span class="pi pi-exclamation-triangle" aria-hidden="true"></span> {{ r.aviso }}</span> }
+                        </td>
+                        <td class="comm-num is-strong">{{ cj(r.cajas) }} cj</td>
+                        @for (s of rp.sucursales; track s.code) { <td class="comm-num">{{ celdaReparto(r, s.code) }}</td> }
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot><tr>
+                    <th scope="row">Total (cj)</th>
+                    <td class="comm-num is-strong">{{ cj(rp.total.cajas) }} cj
+                      @if (enUnidad(rp)) { <span class="oa-rp-unidad">{{ enUnidad(rp) }}</span> }</td>
+                    @for (s of rp.sucursales; track s.code) { <td class="comm-num is-strong">{{ cj(rp.total.por_sucursal[s.code ?? ''] ?? 0) }} cj</td> }
+                  </tr></tfoot>
+                </table>
+              </div>
+              @if (sinUnidad(rp)) { <p class="oa-pk-msg oa-muted">El total en la unidad de Kepler no cuenta {{ sinUnidad(rp) }}.</p> }
+              @for (p of rp.cuadre.solo_en_orden; track p.sku) {
+                <p class="oa-rp-aviso"><span class="pi pi-exclamation-triangle" aria-hidden="true"></span> {{ p.sku }} {{ p.nombre }}: la orden lo trae y no está en la repartición.</p>
+              }
+            } @else if (rp.estado === 'sin_reparticion' || rp.estado === 'cancelada') {
+              <h3 class="oa-pk-h">Repartición</h3>
+              <p class="oa-pk-msg oa-muted">{{ rp.motivo }}</p>
+            }
+          } @else if (repartoError()) {
+            <p class="oa-pk-msg oa-muted" role="status">No se pudo cargar la repartición.
+              <button pButton type="button" class="p-button-sm p-button-text" (click)="cargarReparticion(peekOrden()!)"><span class="p-button-label">Reintentar</span></button></p>
+          }
+
           <!-- Lo que ya llego contra esta orden. -->
           <h3 class="oa-pk-h">Recepciones <span class="oa-muted">({{ d.recepciones.length | number }} · montos con IVA)</span></h3>
           @if (d.recepciones.length) {
@@ -526,7 +593,20 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
               <span class="p-button-icon p-button-icon-left pi pi-lock" aria-hidden="true"></span>
               <span class="p-button-label">PDF interno</span>
             </button>
+            <!-- [PQ.196] La hoja para quien reparte: sin precios (D51). Sólo si la compra se reparte. -->
+            @if (reparto()?.estado === 'repartida' && !canceladaAqui()) {
+              <button pButton type="button" class="p-button-sm p-button-text" [disabled]="pdfFolio() !== null"
+                      [loading]="pdfFolio()?.startsWith('rep-') ?? false" (click)="imprimirReparticion()">
+                <span class="p-button-icon p-button-icon-left pi pi-sitemap" aria-hidden="true"></span>
+                <span class="p-button-label">PDF de repartición</span>
+              </button>
+            }
           </div>
+          @if (pdfError()) {
+            <p class="oa-aviso oa-aviso-err" role="alert">
+              <span class="pi pi-exclamation-triangle" aria-hidden="true"></span> {{ pdfError() }}
+            </p>
+          }
 
           <!-- [PQ.110] Cancelar en Kepler: acción destructiva, separada de las de todos los días y en
                --bad-fg. Sólo se ofrece si el servidor dice que se puede (interruptor, tope, regla de
@@ -795,7 +875,7 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
                  overflow: hidden; margin-top: .45rem; }
     .oa-pk-bar i { display: block; height: 100%; background: var(--ok-fg); }
     .oa-pk-warn { display: flex; gap: .5rem; align-items: flex-start; font-size: .78rem;
-                  color: var(--warn-fg); border-left: 3px solid var(--warn-fg);
+                  color: var(--warn-soft-fg); border-left: 3px solid var(--warn-fg);
                   padding: .5rem .7rem; margin: 0 0 .9rem; line-height: 1.45; }
     .oa-pk-dl { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem .9rem; margin: 0 0 1rem; }
     .oa-pk-dl > div { min-width: 0; }
@@ -812,6 +892,16 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
                     padding: .3rem .4rem; border-bottom: 1px solid var(--border-color); }
     .oa-pk-tbl th.comm-num { text-align: right; }
     .oa-pk-tbl td { padding: .3rem .4rem; border-bottom: 1px solid var(--border-color); }
+    /* [PQ.196] La repartición: el total pesa más que los renglones; la diferencia con Kepler, con icono y palabra. */
+    .oa-pk-tbl tfoot th, .oa-pk-tbl tfoot td { border-bottom: 0; border-top: 1px solid var(--text-muted); }
+    .oa-pk-tbl tfoot th { color: var(--text-main); }
+    .oa-rp-aviso { display: block; margin: var(--sp-1) 0 0; font-size: var(--fs-xs); color: var(--warn-soft-fg); }
+    .oa-rp-ok { color: var(--text-main); }
+    .oa-rp-ok .pi { color: var(--ok-fg); }
+    .oa-rp-unidad { display: block; font-weight: 400; color: var(--text-muted); }
+    /* En angosto, el producto se queda a la vista al desplazar las sucursales. */
+    .oa-rp-tbl th:first-child, .oa-rp-tbl td:first-child { position: sticky; left: 0; background: var(--card-bg);
+                                                           min-width: 9rem; }
     .oa-pk-list, .oa-pk-hist { list-style: none; margin: 0; padding: 0; }
     .oa-pk-list li { display: flex; align-items: center; gap: .6rem; font-size: .8rem;
                      padding: .35rem 0; border-bottom: 1px solid var(--border-color); }
@@ -1151,6 +1241,51 @@ export class ComprasOcAbiertasComponent implements OnInit {
       });
     this.revisarCancelacion(o);
     this.revisarEdicion(o);
+    this.cargarReparticion(o);
+  }
+
+  // ── [PQ.196] La repartición de la compra: a qué sucursal le toca cada caja, sin precios ───────
+  // Sólo lee. Si la compra no se reparte (todo se queda en la que recibe), el panel no muestra nada nuevo;
+  // si la orden se hizo a mano en Kepler, lo dice. El PDF es para quien reparte (D51).
+  readonly reparto = signal<ReparticionCompraDto | null>(null);
+  readonly repartoError = signal(false);
+  readonly repartoCargando = signal(false);
+  private repartoSeq = 0;
+  cargarReparticion(o: FilaOc): void {
+    const seq = ++this.repartoSeq;
+    this.reparto.set(null);
+    this.repartoError.set(false);
+    this.repartoCargando.set(true);
+    this.api.ocReparticion(o.almacen, o.folio).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { if (seq === this.repartoSeq) { this.reparto.set(d); this.repartoCargando.set(false); } },
+      error: () => { if (seq === this.repartoSeq) { this.repartoError.set(true); this.repartoCargando.set(false); } },
+    });
+  }
+  /** Cancelada desde aquí: la réplica de Kepler tarda en decirlo, así que la hoja se quita ya. */
+  canceladaAqui(): boolean {
+    const p = this.peekOrden();
+    return !!p && this.canceladasAqui().has(this.llaveOc(p));
+  }
+  readonly cj = cj;
+  readonly textoEdicion = textoEdicion;
+  enUnidad(d: ReparticionCompraDto): string { return textoEnUnidad(d); }
+  sinUnidad(d: ReparticionCompraDto): string {
+    const n = d.total.sin_factor;
+    return n ? (n === 1 ? '1 producto: Kepler no dice su unidad' : `${n} productos: Kepler no dice su unidad`) : '';
+  }
+  /** Cajas de un producto en una sucursal; vacío si no le toca nada. */
+  celdaReparto(r: ReparticionCompraDto['renglones'][number], code: string | null): string {
+    const v = r.por_sucursal[code ?? ''];
+    return v ? `${cj(v)} cj` : '';
+  }
+  imprimirReparticion(): void {
+    const d = this.reparto();
+    if (!d || d.estado !== 'repartida' || this.pdfFolio()) return;
+    this.pdfFolio.set(`rep-${d.orden?.folio ?? d.requisicion?.id ?? ''}`);
+    this.pdfError.set(null);
+    generarReparticionPdf(d, this.auth.user()?.username || 'Compras', 'oc-abiertas')
+      .catch(() => this.pdfError.set('No se generó el PDF de repartición. Vuelve a intentar.'))
+      .finally(() => this.pdfFolio.set(null));
   }
 
   // ── [PQ.110] Cancelar la OC en Kepler ────────────────────────────────────────────────────
@@ -1222,7 +1357,7 @@ export class ComprasOcAbiertasComponent implements OnInit {
         if (r.estado === 'cancelada') this.canceladasAqui.update((s) => new Set(s).add(this.llaveOc(o)));
         // El detalle abierto se vuelve a preguntar: ya no ofrece el botón y dice quién y cuándo.
         const p = this.peekOrden();
-        if (p && this.llaveOc(p) === this.llaveOc(o)) this.revisarCancelacion(p);
+        if (p && this.llaveOc(p) === this.llaveOc(o)) { this.revisarCancelacion(p); this.cargarReparticion(p); }
       },
       error: (e) => {
         if (req !== this.cancReq) return;
