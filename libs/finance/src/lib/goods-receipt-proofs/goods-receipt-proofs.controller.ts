@@ -184,6 +184,8 @@ export class GoodsReceiptProofsController {
   duplicateCheck(
     @Body() body: {
       sha256?: string; folio?: string | null; rfc?: string | null; proveedor?: string | null; total?: number | null;
+      /** `[RE.42.3]` Folio fiscal leído del papel: si los dos lo traen, decide él y nada más. */
+      uuid?: string | null;
       role?: string; entrada_sucursal?: string; entrada_folio?: string;
     },
   ): ReturnType<GoodsReceiptProofsService['checkDuplicate']> {

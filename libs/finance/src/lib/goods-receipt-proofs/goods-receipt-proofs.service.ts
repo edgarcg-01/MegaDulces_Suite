@@ -24,7 +24,7 @@ import {
 import { AJUSTES_KEPLER_POR_ENTRADA_SQL } from './ajustes-kepler';
 // `[RE.42]` Si un papel ya se subió: emisor + folio, nunca el folio solo. Puro y medido.
 import {
-  folioNucleo, masGrave, mensajeDuplicado, papelesDeFila, veredictoDuplicado, SQL_CANDIDATOS_DUPLICADO,
+  folioNucleo, folioQuemado, masGrave, mensajeDuplicado, papelesDeFila, veredictoDuplicado, SQL_CANDIDATOS_DUPLICADO,
   type FilaCandidataDup, type FuenteEmisor, type MotivoDuplicado, type PapelProveedor, type VeredictoDuplicado,
 } from './documento-duplicado';
 // `[RE.43]` De qué entrada es un papel: el folio del proveedor va contra `referencia`. Puro y medido.
@@ -1898,7 +1898,9 @@ export class GoodsReceiptProofsService {
     // El dedup por FOLIO aplica al documento del proveedor (remisión/factura); el de HASH, a cualquier hoja.
     const checkFolio = !role || role === 'remision' || role === 'factura';
     const duplicate = await this.findDuplicate(
-      { sha256, folio: checkFolio ? fields.folio : null, rfc: fields.rfc, nombre: fields.proveedor, total: fields.total },
+      // `[RE.42.3]` El folio fiscal va SIEMPRE, aunque la hoja no sea remisión/factura: si los dos
+      // papeles lo traen, decide él y no hace falta confiar en el folio impreso.
+      { sha256, folio: checkFolio ? fields.folio : null, uuid: fields.uuid ?? null, rfc: fields.rfc, nombre: fields.proveedor, total: fields.total },
       destino,
     );
     return { ...fields, ocr_status, sha256, duplicate };
@@ -1913,13 +1915,13 @@ export class GoodsReceiptProofsService {
    * EL FAROLITO (`CE011`). No vuelve a leer el PDF: usa lo que ya se leyó.
    */
   async checkDuplicate(b: {
-    sha256?: string; folio?: string | null; rfc?: string | null; proveedor?: string | null;
+    sha256?: string; folio?: string | null; uuid?: string | null; rfc?: string | null; proveedor?: string | null;
     total?: number | null; role?: string; entrada_sucursal?: string; entrada_folio?: string;
   }): Promise<{ duplicate: DuplicateHit | null }> {
     const fiscal = !b?.role || b.role === 'remision' || b.role === 'factura';
     const total = b?.total != null && Number.isFinite(Number(b.total)) ? Number(b.total) : null;
     const duplicate = await this.findDuplicate(
-      { sha256: b?.sha256, folio: fiscal ? b?.folio : null, rfc: b?.rfc, nombre: b?.proveedor, total },
+      { sha256: b?.sha256, folio: fiscal ? b?.folio : null, uuid: b?.uuid ?? null, rfc: b?.rfc, nombre: b?.proveedor, total },
       { sucursal: b?.entrada_sucursal, folio: b?.entrada_folio },
     );
     return { duplicate };
@@ -1963,9 +1965,20 @@ export class GoodsReceiptProofsService {
       // Candidatos (mismo hash o mismo núcleo de folio) con el proveedor de su entrada. El SQL y
       // por qué está armado así (11.7 s → 129 ms) viven en `documento-duplicado.ts`.
       const { rows } = await trx.raw(SQL_CANDIDATOS_DUPLICADO, [sha, sha, nucleo, nucleo, nucleo, nucleo, tid]);
-      const opts = { rfcPropio: emisora?.rfc ?? null, tolerancia: TOLERANCIA_DEFAULT };
+      /**
+       * `[RE.42.3]` ¿Ese número identifica una factura, o es del membrete? Se mide con los candidatos
+       * que ya están en la mano: si el mismo núcleo de folio cubre papeles de importes distintos, no
+       * identifica nada y deja de bloquear (sigue avisando). Se cuenta sobre los VIGENTES y sumando el
+       * importe del papel nuevo, porque el que se está subiendo también es evidencia.
+       */
+      const candidatos = (rows || []) as FilaCandidataDup[];
+      const quemado = nucleo !== '' && folioQuemado([
+        papel.total,
+        ...candidatos.filter((r) => r.vigente === true && folioNucleo(r.p_folio) === nucleo).map((r) => r.p_total),
+      ], TOLERANCIA_DEFAULT);
+      const opts = { rfcPropio: emisora?.rfc ?? null, tolerancia: TOLERANCIA_DEFAULT, folioQuemado: quemado };
       const hits: { v: VeredictoDuplicado; r: FilaCandidataDup; p: PapelProveedor; nivel: VeredictoDuplicado['nivel'] }[] = [];
-      for (const r of (rows || []) as FilaCandidataDup[]) {
+      for (const r of candidatos) {
         for (const p of papelesDeFila(r)) {
           const v = veredictoDuplicado(papel, p, opts);
           if (v.nivel !== 'distinto') hits.push({ v, r, p, nivel: v.nivel });
@@ -1996,6 +2009,7 @@ export class GoodsReceiptProofsService {
         mensaje: mensajeDuplicado({
           motivo: v.motivo, sucursal: r.sucursal, folio: r.folio, proveedor: r.proveedor_nombre,
           folioPapel: nuevo.folio ?? null, monto: p.total ?? null, montoNuevo: nuevo.total ?? null,
+          folioFiscal: v.motivo === 'mismo_cfdi' ? p.uuid ?? null : null,
         }),
       };
     });
@@ -2083,6 +2097,9 @@ export class GoodsReceiptProofsService {
       const dup = await this.findDuplicate({
         sha256: f.sha256,
         folio: fiscal ? (leida?.folio ?? f.ocr_folio) : null,
+        // `[RE.42.3]` El folio fiscal va SIEMPRE (no sólo en hojas fiscales): es la llave que no se
+        // confunde, y éste es el camino que de verdad frena al capturista.
+        uuid: leida?.uuid ?? null,
         rfc: leida?.rfc ?? f.ocr_rfc,
         nombre: leida?.proveedor ?? null,
         total: leida?.total ?? f.ocr_total,
