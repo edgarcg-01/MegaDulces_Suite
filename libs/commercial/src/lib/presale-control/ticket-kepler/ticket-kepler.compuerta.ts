@@ -49,7 +49,7 @@ export interface EstadoParaCobrar {
   /** Un ticket vivo en Kepler con la marca de este pedido. null = ninguno. */
   marcaEnKepler: string | null;
   /**
-   * `[TK.UI.1]` Tickets vivos del mismo cliente en la caja de la ruta, desde la captura del pedido, SIN la marca de la Suite
+   * `[TK.UI.1]` Tickets vivos del mismo cliente en la caja de la ruta, desde el día en que se revisó el pedido, SIN la marca de la Suite
    * (los tecleó alguien en Kepler) y sin ligar a otro pedido. Leídos en vivo de Kepler. Ausente = no se preguntó.
    */
   ticketsAMano?: TicketAMano[];
