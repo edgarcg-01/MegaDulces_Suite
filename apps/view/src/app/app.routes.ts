@@ -2453,26 +2453,12 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/almacen/pages/almacen-llegadas.component').then(m => m.AlmacenLlegadasComponent),
         canActivate: [permissionGuard(Permission.ALMACEN_LLEGADAS_VER)]
       },
-      {
-        // `[RE.ETQ.3.1]` Etiquetas de caja de la orden de entrada (TSC TE200), dentro de Recepción (D1): la cola
-        // de órdenes de Kepler para imprimir y reimprimir. Clave propia ALMACEN_ETIQUETAS_CAJA.
-        path: 'etiquetas',
-        loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas.component').then(m => m.AlmacenEtiquetasComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
-      },
-      {
-        // `[PQ.112.12]` Etiquetar al recibir: la PC del andén da número a cada caja y le imprime su etiqueta con la
-        // caducidad de esa caja (recepción por escaneo, E1). Misma clave que la cola de Kepler.
-        path: 'etiquetas/recibir',
-        loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas-recibir.component').then(m => m.AlmacenEtiquetasRecibirComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
-      },
-      {
-        // `[RE.ETQ.3.2]` Lo que el catálogo de Kepler tiene mal en lo recibido en caja (para Compras). Misma clave.
-        path: 'etiquetas/catalogo',
-        loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas-catalogo.component').then(m => m.AlmacenEtiquetasCatalogoComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
-      },
+      // `[PQ.112.12]` Las etiquetas de caja NO tienen módulo propio (Edgar, 2026-12-15: «todo es sobre el mismo
+      // módulo de entradas»): se imprimen en el Andén al recibir cada producto (E2, `[PQ.112.13]`). Las direcciones
+      // viejas de «Etiquetas de caja» (`[RE.ETQ]`, usada un solo día en prod) llevan al Andén.
+      { path: 'etiquetas', redirectTo: '/almacen/anden', pathMatch: 'full' },
+      { path: 'etiquetas/recibir', redirectTo: '/almacen/anden', pathMatch: 'full' },
+      { path: 'etiquetas/catalogo', redirectTo: '/almacen/anden', pathMatch: 'full' },
       {
         // P2.6 — Control de Caducidades: lista de hojas de inspección de anaquel
         path: 'inventory/caducidades',
