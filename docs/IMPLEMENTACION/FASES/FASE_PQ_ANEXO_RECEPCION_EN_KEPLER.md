@@ -1231,7 +1231,7 @@ documentos; nivel B):
 > «Etiquetas de caja» salió del menú y sus direcciones llevan al Andén (`435449aa8`). E2 imprime y reimprime ahí; el
 > catálogo de Kepler pasa a la bandeja de Compras (E3).
 
-### Ficha de E2 — `[PQ.112.13]` (2026-12-15, espera el «sí» de Edgar con DR24–DR27)
+### Ficha de E2 — `[PQ.112.13]` (firmada por Edgar el 2026-12-15, con DR24–DR27 como se recomendaron)
 
 ```
 FICHA: E2 — Escaneo en el Andén de CEDIS, en sombra
@@ -1278,10 +1278,10 @@ la OC es un modo nuevo del Andén y el de hoy, contra el vale, no cambia.
 
 | # | Decisión | Estado |
 |---|---|---|
-| **DR24** | Quién recibe en CEDIS: la llave del Andén y la de cajas se dan a su **puesto** (recomendación), para que alcance a quien lo cubra | ⬜ |
-| **DR25** | Contra qué se recibe: la OC de Kepler de CEDIS, escogida del día o por su folio, con sus productos sin cantidades (recomendación), o el vale | ⬜ |
-| **DR26** | Un producto que no viene en la OC: se registra y se marca «no venía en la orden» (recomendación, en sombra), o se aparta | ⬜ |
-| **DR27** | La fecha del primer uso real y la del simulacro con Recepción de CEDIS | ⬜ |
+| **DR24** | Quién recibe en CEDIS: la llave del Andén y la de cajas se dan a su **puesto** (recomendación), para que alcance a quien lo cubra | ✅ Edgar, 2026-12-15: al puesto. Falta el dato: qué puesto recibe en CEDIS (se usa en C4) |
+| **DR25** | Contra qué se recibe: la OC de Kepler de CEDIS, escogida del día o por su folio, con sus productos sin cantidades (recomendación), o el vale | ✅ Edgar, 2026-12-15: la OC |
+| **DR26** | Un producto que no viene en la OC: se registra y se marca «no venía en la orden» (recomendación, en sombra), o se aparta | ✅ Edgar, 2026-12-15: se registra y se marca |
+| **DR27** | La fecha del primer uso real y la del simulacro con Recepción de CEDIS | ✅ Edgar, 2026-12-15: las pone Edgar. Falta el dato: las dos fechas (se usan en C4) |
 
 ## 10. Riesgos y bloqueos
 
