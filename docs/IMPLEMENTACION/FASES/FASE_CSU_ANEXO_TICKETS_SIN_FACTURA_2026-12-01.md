@@ -985,6 +985,23 @@ la opción A es posible en principio. **Lo que no contesta (R0):** si el servido
 carrera del 11-dic dice que no), cómo se serializa el formulario byte por byte, cuánto tarda con miles de renglones y
 qué regla usa el diálogo para ofrecer tickets.
 
+**La ventana que escoge los tickets (2026-12-14, leída después de una global real).** Francisco timbró a las 21:15 la
+global del 14-dic de la 04 (`0000311`) desde la pantalla de Kepler; el cliente bajó el diálogo `md_FE4doc_prvGl`
+(«Documentos previos», `9.5-1.00`) y se leyó. Medido en prod, sólo lectura: entraron todos los tickets de contado del
+día, todos quedaron en `F` con pendiente 0, y los dos que no entraron ya tenían su factura. Lo que dice el programa:
+
+- **Sí deja escoger ticket por ticket.** La lista sale del procedimiento del servidor `k_doctosPrv`, filtrada por
+  cliente (`CONTADO`) y por un rango de fechas; todos llegan marcados en `S` y cada uno se puede pasar a `N`. Con esto,
+  la condición de D2 se cumple: la Suite puede pedir sólo los tickets que pasan su regla.
+- **El rango de fechas, si nadie lo cambia, es el mes entero** (del 1 al 31). Quien la hace lo acota al día. Qué
+  documentos ofrece `k_doctosPrv` (por saldo o por pendiente) está en el servidor y sigue sin leerse.
+- **Frena si alguna caja de los tickets sigue abierta** («Las siguientes cajas están abiertas, debe cerrarlas para
+  continuar»). El freno está en la pantalla, no en `DocNew`: la Suite tiene que hacer la misma revisión antes de pedir.
+- **Los renglones de cada ticket se agregan a la global, y abrir la ventana dos veces los repite** (lo dice el propio
+  código). La Suite arma la lista una sola vez y no repite un ticket.
+- El nombre del receptor es el del cliente `CONTADO` del catálogo de esa sucursal (en la 04, «CLIENTE CONTADO»): se
+  confirma lo inferido en D5.
+
 **Las tres formas.**
 
 | | A · la Suite elige y pide, Kepler timbra | B · la Suite timbra con su PAC | C · la Suite sólo prepara y revisa |
@@ -998,7 +1015,7 @@ qué regla usa el diálogo para ofrecer tickets.
 | # | Decisión | Opciones | Propuesta de Francisco (2026-12-14) | Edgar |
 |---|---|---|---|---|
 | D1 | ¿Quién timbra? | A · B · C (arriba) | **A**, con C como primera rebanada | ⬜ |
-| D2 | ¿Qué tickets entran? | a) contado, de un corte cerrado, sin otra factura viva y sin lo devuelto · b) lo que toma Kepler hoy | **a**; si R0 dice que el alta no deja elegir, la Suite no la pide y avisa (C) | ⬜ |
+| D2 | ¿Qué tickets entran? | a) contado, de un corte cerrado, sin otra factura viva y sin lo devuelto · b) lo que toma Kepler hoy | **a**; si R0 dice que el alta no deja elegir, la Suite no la pide y avisa (C). **R0, 14-dic: la ventana sí deja escoger ticket por ticket** | ⬜ |
 | D3 | ¿Cuándo? | a) al día siguiente, con los cortes del día cerrados · b) el mismo día, al cerrar la última caja | **a**; mientras se arma y después de timbrada, la Suite ya no convierte tickets de ese día | ⬜ |
 | D4 | ¿Quién la pide? | a) Contabilidad, con un botón por sucursal y día · b) automática | **a**; automática, a decidir tras un mes sin fallas | ⬜ |
 | D5 | Nombre del receptor | a) «PUBLICO EN GENERAL» en las 8 · b) lo de hoy | **a**, con el visto bueno del contador; parece ser el nombre del cliente de contado en el catálogo de Kepler de cada sucursal: se corrige aparte, sin esperar | ⬜ |
@@ -1025,12 +1042,12 @@ PDV, que se enmiendan si Edgar firma D1.
 arma → *frena* (se relee antes de pedir) · devolución del mismo día → *corrige* (entra sin lo devuelto, D2) · ticket con
 otra factura viva → *frena* ese ticket · la cajera ya hizo la global del día → *frena* · Kepler se cae a la mitad →
 se lee si timbró antes de reintentar · doble clic → una global viva por sucursal y día · la del 31 timbrada el 1 → el
-mes del periodo · escala de la 08 (la global con más renglones de la red). Contra una copia, nunca sobre lo vivo; un
+mes del periodo · escala de la 08 (la global con más renglones de la red) · el mismo ticket dos veces en la lista → *frena* (la pantalla de
+Kepler lo permite). Contra una copia, nunca sobre lo vivo; un
 control por familia de fallas.
 
-**No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R2 contra una copia); si el servidor revisa el pendiente; la regla de
-`md_FE4doc_prvGl`; el nombre del receptor como dato del catálogo de Kepler (inferido: es igual en todas las globales de
-una misma sucursal).
+**No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R2 contra una copia); si el servidor revisa el pendiente; qué
+documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arriba).
 
 ## 9. Riesgos y bloqueos
 
@@ -1168,3 +1185,7 @@ una misma sucursal).
   siguiente deja fuera los 2 ya facturados (el pendiente). Timbra un CFDI real: espera el visto de Edgar.
 - **2026-12-14** — **D7**: pasadas esas dos pruebas, se entra de la sucursal de menor operación a la de mayor
   (Francisco). Medido en prod, sólo lectura, por tickets por día del 14-nov al 14-dic: 04 → 05 → 06 → 02 → 07 → 08 → 01 → 03.
+- **2026-12-14, 21:15** — Francisco timbra desde Kepler la global del 14-dic de la 04 (`0000311`) y con eso el cliente
+  baja la ventana de tickets (`md_FE4doc_prvGl`), que se lee: deja escoger ticket por ticket, el rango por omisión es
+  el mes, frena con una caja abierta y repite renglones si se abre dos veces. En prod (sólo lectura): todos los tickets
+  de contado del día quedaron en `F` con pendiente 0. Sin captura del tráfico: eso sigue pendiente para R0.
