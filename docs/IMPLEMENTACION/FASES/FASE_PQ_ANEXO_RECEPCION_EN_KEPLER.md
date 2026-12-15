@@ -44,7 +44,111 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            R1 = PQ.112.10 arranca ya, con su ficha antes del código; R2 = PQ.112.11 tampoco espera. R3, el escritor
            (PQ.112.4), espera a que Compras empareje facturas reales en la 08. La orden de entrada (PQ.112.6) sale
            de la misma entrega: se hace cuando su regla esté medida (foto el 31-dic, comparación el 2-ene).
+           2026-12-13: ⭐ la ficha de R1 (abajo) FIRMADA por Edgar: D1 con el corte fijo y la cifra exacta, D2 sin
+           saltarse sola, D3 sí. Ya se puede escribir el código de R1.
 ```
+
+## Ficha de R1 — `[PQ.112.10]` «llegó» = la orden de entrada (firmada por Edgar el 2026-12-13)
+
+> Edgar, 2026-12-13 (§6): *«Sí, ya. Como es grande, empieza con su ficha firmada y no se escribe código antes»*.
+> Medido en `pg-prod` en sólo lectura (scripts `m36`–`m40` de la sesión) y en el código de `main`.
+
+```
+FICHA: R1 · «llegó» = la orden de entrada X-A-40
+1. Acto:       que la Suite dé por llegada una compra sólo cuando tiene orden de entrada viva.
+2. Quién:      Compras, en «en camino» del sugerido, en el libro y en OC abiertas (13 y 11 roles en 30 días, §3i);
+               prevención, en existencia negativa (732 llamadas en 30 días). Personas y equipo: NO MEDIDO, se miden
+               con uso.js y uso-movil.js antes de C3.
+3. Cuándo:     todos los días, sin evento con gente a la vez y sin veda. Se suelta fuera del horario de Compras.
+4. Tamaño:     grande: tres papeles o más, y cambia una regla que otras piezas leen (§8).
+5. Datos:      kepler_ods.kdm1 de la OC (X-A-35), del vale (X-A-37; liga c37 = 35, c39) y de la orden de entrada
+               (X-A-40; liga c37 = 37, c39), con su estado c43. R1 no suma cantidades entre documentos: sólo pregunta
+               si existe la orden. Por eso no le toca la unidad (ley 2), y las cajas «en camino» siguen saliendo
+               de la conversión del plan nocturno, igual que hoy. Testigo: la cabecera de la orden de entrada en
+               Kepler.
+6. Heredado:   la pieza ya existe a medias: analytics.erp_purchase_orders.cerrada = «algún vale tiene orden de
+               entrada» (mig 20261002183000). Lo que hoy la contradice va abajo. POLITICA_TRANSITO = 'ignorar':
+               «en camino» se MUESTRA y no se resta del sugerido, así que R1 no cambia ninguna cantidad sugerida.
+7. Decisiones: D1 y D2 de Edgar, abajo; las de rótulo y diseño las toma quien construye y las anuncia.
+8. Rebanadas:  R1.a «en camino» y OC abiertas (las usa Compras primero) · R1.b existencia negativa (prevención).
+               Cada una de C0 a C4.
+9. Pruebas:    la pieza contra su testigo, en las 9 sucursales y 120 días; los escenarios de abajo; el control de
+               Edgar como prueba. Simulacro con gente: Compras y prevención, con su cuenta y en su equipo, antes de
+               anunciarlo. La fecha la propone Francisco cuando R1 esté probado en el CI, y Edgar la confirma.
+```
+
+**Lo que hoy dice «llegó» sin orden de entrada viva**, con lo que cambia R1:
+
+| # | Dónde | Hoy | Con R1 |
+|---|---|---|---|
+| H1 | «en camino»: el plan nocturno (`import-replenishment-plan.js:190`), el diálogo «En camino» (`commercial-replenishment.service.ts:3333`) y el flujo del producto (`product-flow.sql.ts:182`) | `estatus NOT IN ('F','C','R')`: en cuanto hay vale, Kepler pone la OC en F o R y ésta sale de «en camino», tenga o no orden de entrada | `estatus <> 'C'`; «llegó» lo dice la pieza |
+| H2 | la pieza: `cerrada` (mig `20261002183000`, renglones 104–108) | basta una orden de entrada **cancelada** para dar la OC por cerrada | sólo cuenta la orden de entrada viva (`c43 <> 'C'`) |
+| H3 | OC abiertas: probabilidad de llegar (`commercial-replenishment.service.ts:3465`) | F o R con vale vivo = 0 %, «no llega nada» | sin probabilidad, con el motivo dicho: tiene vale |
+| H4 | OC abiertas: rótulo del estado R (`compras-oc-abiertas.component.ts:1550`) | «Recibida» | «Parcial»: R es la OC con algo recibido y algo pendiente (§3f) |
+| H5 | existencia negativa: `analytics.v_kepler_unapplied_receipts` (mig `20261103112931`) | liga renglón por renglón por SKU: un producto que la orden de entrada no trajo cuenta como «vale sin orden de entrada» | la misma pieza de cabecera: el vale no tiene orden de entrada viva |
+| H6 | existencia negativa: el rótulo de la causa (`existencia-negativa.contract.ts:40`) | «Entrada recibida sin aplicar» | «Vale sin orden de entrada» |
+
+**El control de Edgar, medido antes de construir.** Edgar pidió parar si las cifras se mueven más de lo que
+explican los vales vivos sin orden. Esto es lo que se va a mover, y por qué:
+
+| Lector | Hoy (13-dic, 120 días) | Con R1 | Lo explica |
+|---|---|---|---|
+| «En camino», OC | 237 | **286** (exacto sobre el mismo corte, D1) | **+37** OC en F o R con un vale vivo sin orden de entrada (29 F, 8 R): son los vales sin orden. **+7** abiertas (6 en A, 1 en N) y **hasta +5** en F, que hoy cuentan como «cerradas» sólo por una orden de entrada cancelada (H2) |
+| «En camino», (almacén, producto) con algo en camino | 5,720 | NO MEDIDO | se mide en la C0 de R1.a, con el plan nocturno de prueba |
+| OC abiertas, filas (sin el piso de días de la pantalla) | 274 (229 pendientes, 37 con vale sin orden, 8 abortadas) | **286** (exacto, D1) | las mismas +12 de H2; las 37 ya estaban listadas |
+| Existencia negativa | 3,498 negativos; 59 con «vale sin orden» como causa | 3,498; **37** con esa causa | **−22**: su vale sí tiene orden de entrada, que no trajo ese producto (H5). Pasan a la causa siguiente. De los 175 vales que lee hoy la vista, 139 tienen orden de entrada |
+
+⇒ Lo que no explican los vales sin orden son **las 12 de H2 y los 22 de H5**. Por eso van como D1, antes del
+código, y no como sorpresa en el «después».
+
+**Decisiones de Edgar**
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D1** | ¿El control de R1 es la tabla de arriba? Es decir, +37 por vales sin orden, +12 por órdenes canceladas y −22 negativos por productos que la orden no trajo, con el «después» medido igual que el «antes» | **Sí.** Las 12 y los 22 son defectos de hoy que la pieza única corrige. Si el «después» se sale de la tabla, se para y se mira, como pidió Edgar |
+| **D2** | ¿Me deja cambiar dos pruebas que no son de «vale vivo = falta la entrada»? (a) `database/tests/test-newdb-oc-survival.js:93-104`, «OCs que el ERP ya cerró en la ventana (excluidas del tránsito)», que hoy afirma `n >= 0` y pasa siempre (falso verde); pasaría a afirmar que toda OC en tránsito no tiene orden de entrada viva y no está cancelada. (b) `apps/view/src/app/modules/compras/pages/compras-oc-abiertas.estado.spec.ts:55-57`, que espera «Recibida» para R; pasaría a «Parcial» (H4) | **Sí a las dos.** La (a) es una prueba que no prueba nada; la (b) es un rótulo que dice algo distinto de lo que muestra (ley 12) |
+| **D3** | La OC con varios vales: con R1 sigue siendo por documento, y basta que un vale tenga orden de entrada para darla por llegada. Hoy son 9 OC de 120 días con un vale con orden y otro sin ella. ¿Lo por renglón, que necesita la unidad (ley 2), va con la ficha de R3? | **Sí.** Sólo el vale primero lo vuelve frecuente (un vale por cada cita), y por renglón hay que convertir unidades (la `CJA` que hoy se convierte a mano en la orden de entrada) |
+
+> ⭐⭐ **FIRMADA POR EDGAR EL 2026-12-13** (`MegaDulces_PM#138`): *«la ficha de R1 queda firmada… Puedes empezar el
+> código»*.
+> - **D1, sí, con un ajuste:** el antes y el después se miden **sobre el mismo corte de 120 días**, para que lo que
+>   entre entre una medición y otra no mueva la cifra. Con ese corte, lo esperado es **exacto, no un techo**: 286 OC
+>   en camino, 286 filas de OC abiertas y 37 negativos con «vale sin orden» como causa. Cada diferencia se explica
+>   una por una, y la que no se explique para el trabajo. ⇒ El control corre las dos reglas, la vieja y la nueva,
+>   sobre la misma foto de los mismos documentos, y no compara dos días distintos.
+> - **D2, sí a las dos, con un ajuste en la (a):** además de su aserción nueva, la prueba **no se salta sola**
+>   cuando no hay datos. Falla, o declara que no midió, pero no pasa como verde (ley 16). La (b), tal como se
+>   propuso.
+> - **D3, sí.**
+> - Lo que decide quien construye (los rótulos, la OC con vale sin «0 %» y la OC cerrada sin vale fuera de «en
+>   camino»): **de acuerdo**.
+> - La prueba de existencia negativa que podría romperse **se pide antes de cambiarla**: el permiso del 13-dic no
+>   la cubre.
+
+**Lo que decide quien construye** (se anuncia): los rótulos de H4 y H6; que la clase «Falta orden de entrada»
+de OC abiertas se quede con su nombre y cambie su acción («Tiene vale y le falta la orden de entrada: si la
+mercancía ya llegó, la captura almacén en Kepler; si no, sigue en camino»); y que una OC cerrada por Kepler sin
+ningún vale siga fuera de «en camino» (hoy hay 0).
+
+**Las pruebas que ya existen**, con su valor antes y después (ley 16; permiso de Edgar del 13-dic sólo para las
+de «vale vivo = falta la entrada»):
+
+| Prueba | Hoy | Con R1 |
+|---|---|---|
+| `libs/commercial/src/lib/commercial-replenishment/oc-abiertas.spec.ts:114-117`, «vale vivo sin entrada = mercancía apartada que nadie capturó» | `clasificarOc('vale_vivo', …)` = `'falta_entrada'` | **no cambia**: la clase se queda y cambia su texto de acción, que ninguna prueba afirma |
+| `…/oc-abiertas.spec.ts:119-122` y `:138-166` | las clases y el resumen | **no cambian** |
+| `apps/view/…/compras-oc-abiertas.estado.spec.ts:17-19`, «una OC ya convertida en Kepler NO lleva la probabilidad» | `'Falta orden de entrada'` | **no cambia** (sigue sin probabilidad, ahora con motivo) |
+| `…/compras-oc-abiertas.estado.spec.ts:55-57` | `'Recibida'` | `'Parcial'`: **D2 (b)** |
+| `database/tests/test-newdb-oc-survival.js:93-104` | `n >= 0` | la aserción real: **D2 (a)** |
+| `database/tests/test-newdb-mx-existencia-negativa.js:112-113`, el control del `EXCEPT` y «vale sin aplicar → queda en 1» | causa `entrada_sin_aplicar`, `quedaria = 1` | **NO MEDIDO**: si su caso sólo arma renglones y no la cabecera de la orden de entrada, la liga de cabecera lo rompe. Si hay que cambiarla, se pide antes |
+| `libs/contracts/src/work/existencia-negativa.contract.spec.ts` | la causa y sus frases | **no cambia**: no afirma el rótulo |
+
+Pruebas nuevas, que no tocan nada de `main`:
+- la pieza contra su testigo en prod, con los 3,352 casos que hoy cuadran y los 69 de H2 como control;
+- el control de D1 como prueba: toda OC que entra a «en camino» tiene un vale vivo sin orden de entrada o sólo
+  órdenes canceladas;
+- los escenarios: el vale y la orden cancelados juntos (§3h); la orden cancelada con el vale vivo; la OC con dos
+  vales; la OC cancelada; y la OC de vuelta en A tras la baja.
 
 ## 1. El pedido, literal
 
@@ -588,7 +692,7 @@ día. La captura la misma clave en el 91–100 % de las sucursales, salvo la 00 
 
 | Lector | Qué toma del vale | Uso | Si el vale nace en la cita | Peso |
 |---|---|---|---|---|
-| «En camino» del pedido sugerido, el libro y el plan nocturno (`analytics.replenishment_plan`, al día) | la OC sale de «en camino» si tiene orden de entrada o su `c43` es `R`, `F` o `C` | 23,703 llamadas, 31 de 31 días, 13 roles | la OC sale de «en camino» con la cita, y el sugerido vuelve a pedir lo anunciado | **Alto** |
+| «En camino» del pedido sugerido, el libro y el plan nocturno (`analytics.replenishment_plan`, al día) | la OC sale de «en camino» si tiene orden de entrada o su `c43` es `R`, `F` o `C` | 23,703 llamadas, 31 de 31 días, 13 roles | la OC sale de «en camino» con la cita, y el comprador deja de ver lo anunciado. ⚠️ *Corregido el 13-dic:* el sugerido **no** cambia, porque no resta el tránsito (`POLITICA_TRANSITO = 'ignorar'`); lo que se pierde es lo que el comprador lee antes de pedir | **Alto** |
 | OC abiertas | vale vivo sin orden = «falta la entrada: es de almacén»; probabilidad de llegar 0 si `R` o `F` | 2,777, 28 días, 11 roles | toda OC con cita se rotula como falla de almacén | **Alto** |
 | Existencia negativa | «vale sin orden de entrada» como causa del negativo | 732, 14 días, prevención | cada vale de cita se vuelve una causa falsa | **Alto** |
 | Aviso de entrega (`[PQ.151]`) | pendiente = pedido − vales vivos − avisos confirmados | 238, 9 días, 5 roles | el aviso que escribe su vale se resta dos veces | **Alto** (es nuestro) |
@@ -864,7 +968,7 @@ y su baja medidas.
 - **`[PQ.112.3]`** ⬜ **C0 — Preguntar a quien recibe** (como parámetro o por el canal del PM, no de
   memoria): a las seis claves de §3.8, por qué el Andén no se usa desde el 07-oct, quién captura la
   orden de entrada cuando no es quien hizo el vale (21.5 %), y qué es la maniobra.
-- **`[PQ.112.10]`** ⬜ ⭐ **firmada «sí, ya» por Edgar el 2026-12-13 (R1)** — **C1–C3 — «Llegó» = la orden de
+- **`[PQ.112.10]`** ⬜ ⭐ **firmada «sí, ya» por Edgar el 2026-12-13 (R1), y su ficha también (arriba del anexo)** — **C1–C3 — «Llegó» = la orden de
   entrada `X-A-40`.** Una sola pieza dice qué llegó y qué va en camino (lo pedido sin vale, más los vales sin
   orden de entrada), y la usan «en camino» (el sugerido, el libro y el plan nocturno `analytics.replenishment_plan`),
   OC abiertas y existencia negativa (§3i, filas 1–3). Es grande: la ficha se firma antes del código. **Control
@@ -1009,6 +1113,8 @@ y su baja medidas.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-13 | ⭐ **Edgar firma la ficha de R1** (`MegaDulces_PM#138`). D1, sí: el antes y el después sobre el mismo corte de 120 días, con la cifra exacta (286 / 286 / 37) y cada diferencia explicada. D2, sí a las dos pruebas, y la de supervivencia ya no se salta sola sin datos. D3, sí. El simulacro lo propone Francisco cuando R1 esté probado en el CI. La prueba de existencia negativa se pide antes de cambiarla | Edgar · Francisco · Claude |
+| 2026-12-13 | **La ficha de R1** (arriba del anexo), con lo medido antes del código. La pieza de «llegó» ya existe a medias (`cerrada`), pero cuenta órdenes de entrada canceladas: 69 OC de 120 días, 12 de ellas no canceladas. Lo que saca hoy de «en camino» a una OC con vale sin orden es el estado de Kepler (F o R): son 37. Existencia negativa liga por SKU, y 22 de sus 59 negativos «por vale» tienen su orden de entrada (139 de sus 175 vales). Se corrige §3i: el sugerido no resta el tránsito, así que R1 no cambia ninguna cantidad sugerida. Esperan a Edgar D1 (el control con la cifra esperada), D2 (dos pruebas fuera del permiso) y D3 (lo por renglón, con R3) | Francisco · Claude |
 | 2026-12-13 | ⭐ **Edgar firma el vale primero** (§6, respuesta a los cinco pedidos en `MegaDulces_PM#138`): DR1 sí, en la 08, con el interruptor apagado y un tope diario; la orden de entrada sale de la misma entrega (cambia esa parte de D37) y se hace cuando su regla esté medida (foto el 31-dic, comparación el 2-ene). `[PQ.112.4]` sí, con condición: R3 no arranca hasta que Compras empareje facturas reales en la 08 (0 avisos en 7 días). DR7 sí. R1 sí, ya, con su ficha y su control de antes y después. Ley 16: sólo las pruebas de «vale vivo = falta la entrada». **Francisco es el dueño de ejecución.** Ese mismo día se reescribieron el §5, el §8, el §9 y el §10; nacen `[PQ.112.10]` (R1) y `[PQ.112.11]` (R2), y `[PQ.112.5]` pasa a ser «confirmar el aviso escribe el vale» | Edgar · Francisco · Claude |
 | 2026-12-13 | **El vale primero, contado** (§8): el escritor `[PQ.112.4]` más los ocho lectores de §3i salen grandes en los tres bloques, de 4 a 7 semanas estimadas por analogía, en cinco rebanadas: R1 «llegó» = orden de entrada (M), R2 lectores de peso medio (M), R3 el escritor (L), R4 la pantalla (S–M) y R5 el piloto en la 08 (NO MEDIDO). R1 va primero aunque no se firme el vale primero: hoy casi no mueve cifras, y ése es su control. Agregado a `MegaDulces_PM#138` para Edgar | Francisco · Claude |
 | 2026-12-13 | **`[PQ.112.1]` quién lee el vale hoy, antes de voltearlo** (§3i, condición de DR0): en Kepler, quien captura la orden de entrada (mediana 3 minutos después del vale); en la Suite, cuatro lectores de peso alto —«en camino» del sugerido (23,703 llamadas en 30 días), OC abiertas, existencia negativa y el propio aviso de entrega—, cuatro de peso medio y el resto sólo muestra el folio. El volteo exige una sola definición de «llegó»: la orden de entrada | Francisco · Claude |
