@@ -453,6 +453,7 @@ planificador seguiría prefiriendo el recorrido completo; si duele, la opción b
 | CAH.1.1c | **La baja**: entregar el ahorro y cerrar la cuenta (paso 3) | ⬜ | Lo entregado sale del libro y la cuenta cerrada no admite un asiento más; la pantalla dice que el pago lo hace el fondo y que la Suite no lo atestigua |
 | CAH.1.2 | **Asentar la semana**: un asiento por ahorrador y semana, **derivado del recibo** (D1 firmada), idempotente por *(persona, semana, concepto)*; reaplicar no duplica | 🔨 **C1 listo** (`libs/hr/src/lib/caja-de-ahorro/semana-de-ahorro.ts`): la derivación como función pura, con la llave por **sábado de calendario** (hecho 55) y la regla que **detiene la semana entera** ante cualquier diferencia que no sea el `guiddocument`. **23 pruebas corriendo con la config del propio proyecto** (`libs/hr/vitest.config.ts`), verificadas en rojo por **tres mutaciones** (elegir el primer importe · asentar por recibo · usar `period_from` como semana). Ejercida contra los 60,457 renglones reales y cuadrada al centavo contra un testigo SQL (hecho 60). · 🔨 **C2 en código**: el asiento es una **regla más del libro** (`semanaDeCajaDeAhorro` en `libs/finance/src/lib/cashbook/reglas.ts`), no una pieza paralela — la cuenta de la persona contra `FONDO_CAJA_AHORRO`, con `event_ref` *(persona, semana, concepto)* y **huella obligatoria** (hechos 61–62). **9 pruebas** más, dos mutaciones en rojo. ⚠️ **NO MEDIDO hasta que corra el CI**: el spec contra Postgres real (`caja-de-ahorro-semana.libro-real.spec.ts`) no se puede ejercer desde la laptop —el rol de prod es de sólo lectura— y se lee en el job `CGP-D.1`. · ✅ **C2 completo**: el orquestador `apps/api/src/modules/caja-de-ahorro/` (hecho 66: no cabe en `hr` ni en `finance`), con `GET semana/:sabado` que **no escribe** y `POST semana/:sabado/asentar`. **14 pruebas** con un doble que **aplica la ventana de verdad** —si no, cambiar `period_from` por `period_to` sólo tumbaría la prueba que mira el texto del SQL—, verificadas en rojo por **tres mutaciones** (la ventana · no leer los `event_ref` previos · saltarse el conflicto). Las **dos llaves repartidas en prod el 2026-12-11** (migración `20261211122006`, lote `1419`, 0.7 s: `ASENTAR` sólo en `tesoreria` + `superadmin`, verificado leyendo `role_permissions`, no la salida de la migración), partidas desde el principio por lo que midió `[NE.2.6]`. ✅ **C3 en código** (`apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts`): bandeja de 26 semanas, la más nueva primero, con el aviso del dato detenido arriba de todo (hecho 76), el detalle persona por persona al lado y el acto **Registrar la semana** detrás de confirmación —que dice que no se puede deshacer, porque `[CAH.1.3]` no existe—. Quien no tiene `HR_CAJA_AHORRO_ASENTAR` **no ve el botón**. Declarada `bandeja` en `scripts/tipos-de-pantalla.json`, en el menú de RH **y** en el de Finanzas. 11 pruebas de pantalla + 15 de redacción, con sus mutaciones en rojo (hecho 81). 🚀 **En prod desde el 2026-12-11** (commit `8921f400a`): los dos endpoints contestan 401 sin credencial y un inventado da 404 (hecho 85). ⬜ **No cierra**: nadie la usó con su papel (ley 15). ⬜ Para cerrar el módulo falta `[CAH.1.3]` (hecho 71). — criterio corregido por el hecho 51: la llave **no es el recibo**, porque el ODS trae una semana repetida | Reaplicar la misma semana deja un solo asiento (prueba negativa) **y** una semana con el recibo duplicado asienta **una sola vez**; si los dos ejemplares difirieran en importe, se detiene y lo declara |
 | CAH.1.3 | **Revertir una semana** mal aplicada con un asiento contrario, nunca borrando | 🔨 **C1 + C2 + C3 listos** — y sin mecanismo nuevo: el reverso ya vivía en el libro, con sus cuatro candados dentro de Postgres (hecho 86). C1 decide qué se puede revertir hoy, en qué estado está la semana entera (`a medias` se nombra, no se promedia) y con qué llave se pide cada reversa; C2 agrega el **lote por semana** —120 asientos no se piden de a uno (ley 13)— con dos llaves nuevas, `HR_CAJA_AHORRO_REVERTIR` y `HR_CAJA_AHORRO_AUTORIZAR_REVERSA`, partidas porque **la base exige dos PERSONAS distintas**, no dos permisos. 32 pruebas, 10 mutaciones en rojo y 7 casos contra Postgres real (hecho 88). C3 pone el acto en la **misma pantalla** donde se registra, no se lo muestra a quien pidió la reversa y corrigió una promesa que `[CAH.1.2]` había dejado falsa en prod (hecho 89). El defecto del vencimiento, hallado leyendo la función de la base, está en el hecho 87; la ceguera de `check:pantalla` ante las plantillas, en el 90. ✅ Las dos llaves **ya están repartidas en prod** (migración `20261212092736`, derivada de D4; lote 1428, hechos 91 y 92): 12 pueden pedir, 15 firmar y **3 pueden firmar lo que pide tesorería**. ⬜ Falta que esas personas **vuelvan a entrar** (el JWT trae los permisos) y que una de tesorería y una de finanzas recorran el acto en prod con datos reales (ley 15): hasta eso, 🚀, no ✅ | El saldo vuelve al valor anterior y los dos asientos quedan |
+| CAH.1.2b | ⛔ **Registrar la semana frena si el recibo descuenta a alguien que no está inscrito** (hallado al escribir el guion de `[CAH.4.1]`, 2026-12-15): hoy `asentarSemana` asienta a todos los del recibo y les abre su cuenta, sin mirar el padrón | ⬜ | Con alguien descontado y sin inscribir, la semana entera queda detenida y lo dice por nombre; inscrito, entra. Va antes del ensayo y de la semana 1 |
 | CAH.1.4 | **Préstamo**: alta con plazo y tasa vigentes, abono semanal, saldo pendiente, saldo anticipado | ⬜ | Un préstamo saldado antes de tiempo no cobra las semanas que faltan |
 | CAH.1.5 | **Cierre de ciclo**: interés por persona según D3 y lo que se entrega, descontando el préstamo vivo | ⬜ | La suma de lo entregado + lo retenido = el fondo, al peso |
 
@@ -563,9 +564,86 @@ una de pantalla (el alta no tiene el campo ni lo manda), con cuatro mutaciones e
 ### C4 · Proceso
 | # | Item | Estado |
 |---|---|---|
-| CAH.4.1 | Ensayo con RH y Tesorería sobre una copia, con el padrón real y una semana completa | ⬜ |
+| CAH.4.1 | Ensayo con RH, Tesorería y Finanzas, con el padrón real y una semana completa — **guion abajo** | 🔨 guion escrito (2026-12-15) · ⬜ D9 (dónde) y la fecha, de Edgar |
 | CAH.4.2 | Interruptor por si hay que volver al Excel durante el primer mes | ⬜ |
 | CAH.4.3 | Apagado del Excel, con acta de qué saldo quedó como verdad y quién lo firmó | ⬜ |
+
+#### `[CAH.4.1]` El guion del ensayo
+
+> Para quien lo corre y para quien participa. Lo escribió Claude el 2026-12-15, a pedido de Edgar
+> («arranca con el guion del ensayo»). Dónde se corre es **D9**, abajo; los pasos son los mismos en
+> cualquiera de las dos opciones, salvo donde se indica.
+
+**Para qué.** Que cada papel haga su acto **con su cuenta, en su equipo y con datos reales** antes de
+la semana 1 de enero (D6), y que lo que falle se arregle antes y no en vivo (método §A.3b, nivel 3).
+Las piezas ya están probadas por la máquina; lo que nunca se ha probado es **la gente usándolas**: el
+alta contra la base real, registrar una semana y deshacerla entre dos personas.
+
+**Quién.** RH (inscribe) · Tesorería (registra la semana y pide deshacerla) · Finanzas (firma
+deshacerla; D4) · Claude o Sistemas mirando, sin tocar nada · Edgar aprueba por escrito al final.
+
+**Cuándo.** A más tardar dos días antes de registrar la semana 1 de enero (D-2 del método). La fecha
+y la hora las pone Edgar con RH, Tesorería y Finanzas.
+
+**Antes de empezar** (lo prepara Claude y lo confirma en voz alta):
+
+1. La migración `20261215141110_cah15` aplicada: le da `HR_CAJA_AHORRO_VER` al puesto **finanzas**.
+   Sin ella, de quienes pueden firmar sin poder pedir, sólo una persona podía abrir la pantalla donde
+   se firma (medido el 2026-12-15; la migración se niega a aplicarse si alguien queda escribiendo a
+   ciegas).
+2. Las tres personas **salen y vuelven a entrar** a la Suite: el permiso viaja en la sesión.
+3. Se anota el commit que sirve `/api/health`: la aprobación es de ese commit.
+4. RH trae la lista de socios del fondo (la columna `ESTATUS` del libro): es el testigo de a quién se
+   inscribe. La lista «por inscribir» de la Suite dice a quién le descuenta el recibo, que no es lo
+   mismo.
+5. ⛔ **Lo que hoy frena la opción (b):** *registrar la semana* no consulta el padrón: asienta a todos
+   los que el recibo descuenta y les abre su cuenta del libro —que no se borra—, estén inscritos o no
+   (medido leyendo `asentarSemana`, 2026-12-15). Antes del ensayo, y sobre todo antes de la semana 1
+   de enero, registrar tiene que **frenar la semana entera** si el recibo descuenta a alguien que no
+   está inscrito, igual que ya frena ante un conflicto de importe: así ningún peso queda sin su
+   explicación y nadie recibe una cuenta que RH no autorizó. Pendiente como `[CAH.1.2b]`.
+
+**Los pasos.** Cada uno dice qué se hace, qué se tiene que ver y qué cuenta como falla. Se cronometra
+cada papel.
+
+| # | Quién | Qué hace | Qué tiene que ver | Falla si… |
+|---|---|---|---|---|
+| 1 | RH | Abre **Socios de caja de ahorro** | El aviso con su periodo y la lista «Por inscribir» | no carga, o el aviso no dice de qué semanas es |
+| 2 | RH | En cada persona que sí es socia según el libro: **Inscribir** en su fila, escribe *desde qué día* y *quién lo autorizó*, y **Inscribir** | El diálogo trae la clave y, como cuota, su último descuento; al guardar, «Inscrito como socio N…» y la persona pasa a la lista de socios. La segunda persona ya trae la fecha y la autoridad de la primera | pide un dato que el sistema ya sabe, o la cuota propuesta no es la del libro (anotar cuál) |
+| 3 | RH | Intenta inscribir **otra vez** a alguien ya inscrito, y una clave que no existe | «… ya está inscrito con el número …» y «… no aparece en la nómina …»; no se guarda nada | se guarda, o el mensaje no dice qué pasó |
+| 4 | RH | Al terminar, vuelve a mirar el aviso | Ya no lo cuenta quien quedó inscrito; los que quedan son los que el libro dice que **no** son socios | sigue contando a alguien inscrito |
+| 5 | Tesorería | Abre **Caja de ahorro** y la semana más nueva | «Lo que se registraría», persona por persona, con su nombre y su importe; con `[CAH.1.2b]`, la semana dice si alguien del recibo no está inscrito | aparece alguien sin nombre, alguien que no está inscrito, o un importe que no cuadra con el recibo |
+| 6 | Tesorería | **Sólo en la opción (b):** **Registrar la semana** y confirma | «Van al libro N movimientos por $…»; la semana queda registrada | el importe confirmado no es el que mostraba |
+| 7 | Tesorería | **(b):** intenta registrar **otra vez** la misma semana (y antes, en el paso 6, el doble clic) | El botón dice «Ya está registrada.»; el doble clic del paso 6 no registró dos veces | entra un solo movimiento dos veces |
+| 8 | Tesorería | **(b):** **Deshacer esta semana**, con un motivo («ensayo del 2026-12-…») | La semana queda «Espera otra firma»; a ella no se le muestra el botón de firmar | se deshace sin firma, o le aparece el botón de firmar |
+| 9 | Finanzas | **(b):** abre la misma semana y **Firmar y deshacer**, y confirma | «Vuelven atrás N movimientos por $…», el mismo importe del paso 6; la semana queda «Deshecha» | no puede abrir la pantalla, o el importe no es el del paso 6 |
+| 10 | Claude | Lee el libro en sólo lectura | Cada cuenta de caja de ahorro en cero; cada movimiento con su contrario | queda un peso fuera de cero |
+
+**Lo que este ensayo NO cubre** (se declara, no se calla): la baja con entrega del ahorro
+(`[CAH.1.1c]`, no existe), el envío al fondo contra el banco (`[CAH.1.1b]`) y los préstamos
+(`[CAH.1.4]`), que siguen en el Excel hasta que existan.
+
+**Aprobado** cuando los diez pasos dieron lo que dicen (en la opción (c), del 1 al 5 y el 10), con los
+tiempos anotados, y Edgar lo firma por escrito con el commit que corrió. Sin firma, se mueve la fecha
+del arranque o se recorta el alcance.
+
+##### D9 · Dónde se corre el ensayo — decisión de Edgar (`[MET.PRECEDENTE.20]`)
+
+No existe una copia de la Suite que la gente pueda abrir desde su equipo: en el clúster sólo viven
+`prod` e `ingesta` (método §A.3b). Las opciones, con lo que cuesta cada una:
+
+| | Opción | Cubre | Cuesta |
+|---|---|---|---|
+| (a) | Montar una copia de la Suite | todo, sin tocar lo vivo | infraestructura nueva en `md`, que ya anda justo de memoria; no llega antes de enero |
+| **(b)** | **En producción, con la semana más reciente de diciembre: se registra y se deshace en el mismo ensayo** | los diez pasos, con las tres personas | quedan en el libro, para siempre, los movimientos y sus contrarios de esa semana, con el motivo «ensayo». El saldo vuelve a cero; la historia no se borra (el libro no borra) |
+| (c) | En producción, sin escribir en el libro: RH inscribe de verdad y Tesorería sólo mira lo que se registraría | pasos 1 a 5 | registrar y deshacer entre dos personas se haría por primera vez con la semana 1 de enero, con Claude mirando |
+
+**Recomendación: (b).** Es lo que el método manda mientras no haya copia —el simulacro en producción,
+cancelado con una acción del propio sistema—, y es la única opción que ensaya **deshacer**, que es
+justo la red de la semana 1: si la red falla, que falle en el ensayo y no con la primera semana real.
+El costo son movimientos de ensayo que quedan a la vista con su motivo y suman cero. Inscribir a los
+socios (pasos 1 a 4) es el acto real en las dos opciones de producción, no un ensayo: lo que RH
+inscribe ahí se queda.
 
 ---
 
