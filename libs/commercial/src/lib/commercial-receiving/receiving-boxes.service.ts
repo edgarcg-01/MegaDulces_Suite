@@ -108,24 +108,37 @@ export class ReceivingBoxesService {
     if (!dia) throw new Error('[PQ.112.12] no se pudo calcular el día de hoy en la Ciudad de México');
     const llave = String(body.request_key).trim();
     const pedidas = [...body.cajas].sort((a, b) => a.consecutivo - b.consecutivo);
+    const pasada = pedidas.find((c) => c.caducidad != null && mesPasado(c.caducidad, dia));
+    if (pasada) throw new BadRequestException(`La caducidad ${mesCorto(pasada.caducidad)} ya pasó: no se etiqueta mercancía caducada.`);
 
     return this.tenantKnex.run(async (trx) => {
       const rollo = await this.rolloDelDia(trx, dia);
       if (!rollo) {
         throw new ConflictException(
-          `No hay color de rollo para ${mesCorto(dia)}: Almacén tiene que darlo de alta antes de imprimir.`,
+          `No hay color de rollo para ${mesCorto(dia)}: pide a Sistemas que lo dé de alta antes de imprimir.`,
         );
       }
+
+      // Un envío a la vez por producto, sucursal y día: el número de caja del día lo da el servidor, así dos PC (o dos
+      // pestañas) que etiquetan el mismo producto no imprimen las dos «caja 4». El consecutivo que manda la pantalla
+      // sólo dice el orden de las cajas dentro del envío.
+      const sku = String(body.sku).trim();
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`pq112.12:${tenantId}:${sucursal}:${sku}:${dia}`]);
 
       const previas = await this.porLlave(trx, tenantId, llave);
       if (previas.length) return this.respuestaRepetida(previas, pedidas, sucursal, body.sku, rollo);
 
-      const sku = String(body.sku).trim();
       const [producto] = await this.fichas(trx, sucursal, [sku]);
       if (!producto) throw new NotFoundException(`El SKU ${sku} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
       const caja = producto.caja;
       if (!caja) throw new ConflictException(producto.sin_caja ?? 'Este producto no tiene caja.');
 
+      const { rows: ultima } = await trx.raw(
+        `SELECT COALESCE(max(consecutivo), 0)::int AS n FROM commercial.receiving_boxes
+          WHERE sucursal = ? AND sku = ? AND dia_recepcion = ?::date`,
+        [sucursal, sku, dia],
+      );
+      let siguiente = Number(ultima[0]?.n ?? 0);
       const filas = pedidas.map((c) => ({
         tenant_id: tenantId,
         request_key: llave,
@@ -135,7 +148,7 @@ export class ReceivingBoxesService {
         unidad: caja.unidad,
         unidad_base: producto.unidad_base,
         uxc: caja.uxc,
-        consecutivo: Number(c.consecutivo),
+        consecutivo: ++siguiente,
         caducidad: c.caducidad ?? null,
         dia_recepcion: dia,
         color_rollo: rollo.color,
@@ -173,7 +186,9 @@ export class ReceivingBoxesService {
   async caja(numero: string): Promise<CajaConEtiquetaResponse> {
     const n = this.numero(numero);
     return this.tenantKnex.run(async (trx) => {
-      const caja = conNombre(await this.unaCaja(trx, n));
+      const fila = await this.unaCaja(trx, n);
+      await this.scope.assertCanRead('warehouse', fila.sucursal);
+      const caja = conNombre(fila);
       return { caja, etiqueta: etiquetaDeCaja(caja) };
     });
   }
@@ -200,6 +215,8 @@ export class ReceivingBoxesService {
     const motivo = this.motivo(body?.motivo);
     const nueva = body?.caducidad ?? null;
     if (nueva != null && mesCorto(nueva) == null) throw new BadRequestException('La caducidad no es una fecha.');
+    const hoy = diaMxDeInstante(new Date());
+    if (nueva != null && hoy && mesPasado(nueva, hoy)) throw new BadRequestException(`La caducidad ${mesCorto(nueva)} ya pasó.`);
     const quien = this.usuario();
     return this.tenantKnex.run(async (trx) => {
       const fila = await this.unaCaja(trx, n, true);
@@ -297,9 +314,10 @@ export class ReceivingBoxesService {
         [sucursal, dia, MAX_CAJAS_DEL_DIA + 1],
       );
       const { rows: cuenta } = await trx.raw(
-        `SELECT count(*)::int AS n FROM commercial.receiving_boxes WHERE sucursal = ? AND dia_recepcion = ?::date`, [sucursal, dia]);
+        `SELECT count(*)::int AS n, (count(*) FILTER (WHERE estado = 'vigente'))::int AS vigentes
+           FROM commercial.receiving_boxes WHERE sucursal = ? AND dia_recepcion = ?::date`, [sucursal, dia]);
       const cajas = (rows as FilaCaja[]).slice(0, MAX_CAJAS_DEL_DIA).map(conNombre);
-      return { dia, sucursal, cajas, total: Number(cuenta[0]?.n ?? 0), tope: MAX_CAJAS_DEL_DIA, has_more: rows.length > MAX_CAJAS_DEL_DIA };
+      return { dia, sucursal, cajas, total: Number(cuenta[0]?.n ?? 0), vigentes: Number(cuenta[0]?.vigentes ?? 0), tope: MAX_CAJAS_DEL_DIA, has_more: rows.length > MAX_CAJAS_DEL_DIA };
     });
   }
 
@@ -375,7 +393,7 @@ export class ReceivingBoxesService {
     return fila;
   }
 
-  /** La misma llave con OTRO pedido no se devuelve como si fuera el mismo: se rechaza. */
+  /** La misma llave con OTRO pedido (otro producto, otra cantidad u otras caducidades) no se devuelve como si fuera el mismo. */
   private respuestaRepetida(
     previas: FilaCaja[],
     pedidas: RegistrarCajasRequest['cajas'],
@@ -385,11 +403,16 @@ export class ReceivingBoxesService {
   ): RegistrarCajasResponse {
     const mismo =
       previas.length === pedidas.length &&
-      previas.every((p, i) => p.sucursal === sucursal && p.sku === String(sku).trim() && p.consecutivo === Number(pedidas[i].consecutivo));
-    if (!mismo) throw new ConflictException('Ese envío ya se registró con otras cajas: recarga la pantalla.');
+      previas.every((p, i) => p.sucursal === sucursal && p.sku === String(sku).trim() && (p.caducidad ?? null) === (pedidas[i].caducidad ?? null));
+    if (!mismo) throw new ConflictException('Ese envío ya se registró con otras cajas: revisa «Etiquetadas hoy» antes de imprimir otra vez.');
     const cajas = previas.map(conNombre);
     return { cajas, etiquetas: cajas.map(etiquetaDeCaja), rollo: { color: rollo.color, hex: rollo.hex }, repetido: true };
   }
+}
+
+/** El empaque dice el mes: una caducidad es «pasada» si su mes es anterior al de hoy (DIC 26 vale todo diciembre). */
+function mesPasado(caducidad: string, hoy: string): boolean {
+  return String(caducidad).slice(0, 7) < String(hoy).slice(0, 7);
 }
 
 /** La fila con el nombre de la sucursal (por nombre, nunca por número) y sin el id interno. */

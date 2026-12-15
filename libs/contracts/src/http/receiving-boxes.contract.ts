@@ -126,8 +126,12 @@ export function etiquetaDeCaja(c: CajaRecepcion): EtiquetaCajaRecepcion {
 
 // ── Los endpoints de commercial/receiving/boxes ─────────────────────────────────────────────────────────────
 
-/** Una caja que se va a etiquetar: su consecutivo dentro del producto y SU caducidad (DR18: una por caja). */
+/** Una caja que se va a etiquetar, con SU caducidad (DR18: una por caja). */
 export interface CajaPedida {
+  /**
+   * El orden de la caja dentro del envío (1, 2, 3…). El número de caja del día (la «caja 4» de la etiqueta) lo da el
+   * servidor, que sigue después de la última de ese producto en la sucursal ese día: dos PC no repiten número.
+   */
   consecutivo: number;
   /** `AAAA-MM-DD` o `null` si el producto no lleva caducidad. */
   caducidad: string | null;
@@ -192,6 +196,8 @@ export interface CajasDelDiaResponse {
   cajas: CajaRegistrada[];
   /** Cuántas cajas hay ese día en total (vigentes y anuladas), aunque la lista se corte en `tope`. */
   total: number;
+  /** De ese total, las que siguen valiendo (sin las anuladas): las cajas que de verdad llevan etiqueta. */
+  vigentes: number;
   tope: number;
   has_more: boolean;
 }

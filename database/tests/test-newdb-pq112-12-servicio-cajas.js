@@ -234,6 +234,23 @@ const cuerpo = (o = {}) => ({
     ok((await rechazo(() => s.cajasDelDia(SUC, '15/12/2026')))?.status === 400, '⛔ un día mal escrito → 400');
     ok((await rechazo(() => s.cajasDelDia('07')))?.status === 403, '⛔ otra sucursal fuera del alcance → 403');
 
+    console.log(' 8. El número de caja del día lo da el servidor');
+    const tanda2 = [{ consecutivo: 1, caducidad: '2027-08-31' }, { consecutivo: 2, caducidad: null }];
+    const r3 = await s.registrar(cuerpo({ request_key: 'pq112-12-prueba-2', cajas: tanda2 }));
+    ok(r3.cajas.map((c) => c.consecutivo).join() === '4,5',
+      `⭐⛔ la segunda tanda del producto sigue en la 4 aunque la pantalla mande 1 y 2 (${r3.cajas.map((c) => c.consecutivo).join()})`);
+    ok(r3.cajas[0].caducidad === '2027-08-31' && r3.cajas[1].caducidad === null, 'cada caja conserva su caducidad, en el orden del envío');
+    const r3b = await s.registrar(cuerpo({ request_key: 'pq112-12-prueba-2', cajas: tanda2 }));
+    ok(r3b.repetido === true && r3b.cajas.map((c) => c.numero).join() === r3.cajas.map((c) => c.numero).join(), 'repetir la tanda devuelve las mismas cajas');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'pq112-12-prueba-2', cajas: [tanda2[1], tanda2[0]].map((c, i) => ({ ...c, consecutivo: i + 1 })) }))))?.status === 409,
+      '⛔ la misma llave con las caducidades en otro orden → 409');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'pq112-12-pasada', cajas: [{ consecutivo: 1, caducidad: '2001-01-31' }] }))))?.status === 400,
+      '⛔ una caducidad de un mes que ya pasó no se etiqueta, aunque la pantalla la mande → 400');
+    ok((await rechazo(() => s.corregirCaducidad(r3.cajas[0].numero, { caducidad: '2001-01-31', motivo: 'prueba' })))?.status === 400,
+      '⛔ ni se corrige a un mes que ya pasó → 400');
+    const hoy2 = await s.cajasDelDia(SUC);
+    ok(hoy2.total === 5 && hoy2.vigentes === 4, `⭐ el día cuenta 5 cajas y 4 vigentes: la anulada no se cuenta como caja etiquetada (${hoy2.total}/${hoy2.vigentes})`);
+
     console.log(' 6. Otro tenant');
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [OTRO]);
     const so = servicio(trx, OTRO);
