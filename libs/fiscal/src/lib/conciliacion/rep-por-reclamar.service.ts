@@ -4,7 +4,7 @@ import { TenantContextService, TenantKnexService, todayMx } from '@megadulces/pl
 import type {
   FiscalDeshacerReclamoRepDto, FiscalReclamarRepDto, FiscalReclamoHechoDto, FiscalReclamoRepDto, FiscalRepPorReclamarDto,
 } from '@megadulces/contracts';
-import { SQL_RECLAMOS_VIVOS, SQL_REP_POR_RECLAMAR, armarRepPorReclamar, type FilaSinRep, type ReclamoVivo } from './rep-por-reclamar';
+import { SQL_RECLAMOS_VIVOS, sqlRepPorReclamar, armarRepPorReclamar, type FilaSinRep, type ReclamoVivo } from './rep-por-reclamar';
 
 const RFC = /^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/;
 const MAX_FACTURAS = 500;
@@ -47,12 +47,13 @@ export class RepPorReclamarService {
     if (f?.faltan?.length) throw new ServiceUnavailableException(`No se puede medir: falta ${f.faltan.join(', ')} en esta base.`);
     const { rows: [h] } = await trx.raw(`
       SELECT (SELECT to_char(max(_synced_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM contpaqi_ods.add_pagos_doc_rel) AS replica,
-             (SELECT to_char(max(created_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM fiscal.cfdi_payment_links) AS sat`);
-    const filas = (await trx.raw(SQL_REP_POR_RECLAMAR, [d])).rows as FilaSinRep[];
+             (SELECT to_char(max(created_at) AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') FROM fiscal.cfdi_payment_links) AS sat,
+             to_regclass('analytics.v_contpaqi_cfdi_poliza') IS NOT NULL AS egresos`);
+    const filas = (await trx.raw(sqlRepPorReclamar(!!h?.egresos), [d])).rows as FilaSinRep[];
     const reclamos = (await trx.raw(SQL_RECLAMOS_VIVOS)).rows as ReclamoVivo[];
     return armarRepPorReclamar(filas, {
       desde: d, hoy, reclamos,
-      fuentes: { replica_contpaqi_hasta: h?.replica ?? null, descarga_sat_hasta: h?.sat ?? null },
+      fuentes: { replica_contpaqi_hasta: h?.replica ?? null, descarga_sat_hasta: h?.sat ?? null, egresos_contpaqi: !!h?.egresos },
     });
   }
 

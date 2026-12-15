@@ -38,7 +38,7 @@ type ModoRep = 'vencidas' | 'por_vencer' | 'sin_ligar';
  *  - `[PGP.259]` **REP por reclamar** (la primera y por omisión): las PPD recibidas que ya pagamos y no
  *    tienen su complemento de pago, por proveedor, para que Contabilidad se lo pida. Sin REP no se
  *    acredita el IVA ni el IEPS. «Copiar para el correo» deja listo el texto para el proveedor.
- *    R2: la lista principal es sólo lo VENCIDO (pago en Kepler y ya pasó el día 5 del mes siguiente);
+ *    R2: la lista principal es sólo lo VENCIDO (pago en Kepler, o egreso en ContPAQi desde R3, y ya pasó el día 5 del mes siguiente);
  *    lo que sigue en plazo va plegado en «Por vencer». Quien tiene `FISCAL_REP_RECLAMAR` marca al
  *    proveedor como reclamado (después de copiar se le ofrece, nunca en automático) y lo deshace con motivo.
  *  - **Saldo insoluto**: PPD con pagos parciales.
@@ -123,7 +123,7 @@ type ModoRep = 'vencidas' | 'por_vencer' | 'sin_ligar';
                         (retry)="cargarReclamar()">
           @if (repData(); as d) {
             <app-metric-strip [items]="reclamarItems()" ariaLabel="REP por reclamar" />
-            <p class="co-linea">REP vistos hasta: ContPAQi {{ fechaCorta(d.fuentes.replica_contpaqi_hasta) }} · descarga del SAT {{ fechaCorta(d.fuentes.descarga_sat_hasta) }} · facturas desde {{ fechaCorta(d.desde) }}</p>
+            <p class="co-linea">REP vistos hasta: ContPAQi {{ fechaCorta(d.fuentes.replica_contpaqi_hasta) }} · descarga del SAT {{ fechaCorta(d.fuentes.descarga_sat_hasta) }} · facturas desde {{ fechaCorta(d.desde) }}@if (d.fuentes.egresos_contpaqi === false) { · sin pólizas de ContPAQi: el pago sólo se leyó de Kepler }</p>
             @if (sinPagoLinea(); as a) { <p class="co-linea co-muted">{{ a }}</p> }
 
             <section class="co-block dt-scope" aria-labelledby="co-h-pag">
@@ -351,7 +351,7 @@ type ModoRep = 'vencidas' | 'por_vencer' | 'sin_ligar';
                     <td class="ta-r comm-num" data-label="IVA">@if (f.iva === null) { <span class="co-muted">Sin desglose</span> } @else { {{ dineroExacto(f.iva, f.moneda) }} }</td>
                     <td class="ta-r comm-num" data-label="IEPS">@if (f.ieps === null) { <span class="co-muted">Sin desglose</span> } @else { {{ dineroExacto(f.ieps, f.moneda) }} }</td>
                     @if (modo !== 'sin_ligar') {
-                      <td data-label="Fecha de pago">{{ fechaCorta(f.primer_pago) }}</td>
+                      <td data-label="Fecha de pago">{{ fechaCorta(f.primer_pago) }}@if (f.pago_fuente === 'contpaqi') { <div class="co-aviso">ContPAQi</div> }</td>
                       <td data-label="Límite del REP">{{ fechaCorta(f.limite_rep) }}</td>
                     }
                     @if (modo === 'vencidas') {
@@ -481,7 +481,10 @@ export class ContabilidadConciliacionComponent implements OnInit {
       { label: 'IEPS en juego', value: r.ieps, format: 'currency' },
     ];
   });
-  readonly sinPagoLinea = computed(() => lineaSinPago(this.repData()?.sin_pago));
+  readonly sinPagoLinea = computed(() => {
+    const d = this.repData();
+    return lineaSinPago(d?.sin_pago, d?.fuentes.egresos_contpaqi !== false);
+  });
 
   // ── R2 · el reclamo ─────────────────────────────────────────────────────────────────────────
   /** Sólo el puesto con la llave ve las acciones que escriben; el servidor la vuelve a exigir. */
@@ -577,7 +580,7 @@ export class ContabilidadConciliacionComponent implements OnInit {
    */
   async copiar(p: FiscalProveedorRepDto, modo: ModoRep = 'vencidas'): Promise<void> {
     const n = p.facturas.length;
-    const texto = textoCorreo(p);
+    const texto = textoCorreo(p, modo);
     let ok = false;
     // Por http (la Suite en la red local) `navigator.clipboard` no existe: plan B con un textarea.
     try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(texto); ok = true; } } catch { ok = false; }

@@ -1,12 +1,12 @@
-import { armarRepPorReclamar, type FilaSinRep, type ReclamoVivo } from './rep-por-reclamar';
+import { armarRepPorReclamar, sqlRepPorReclamar, type FilaSinRep, type ReclamoVivo } from './rep-por-reclamar';
 
-/** `[PGP.259]` El armado de la lista de REP por reclamar. Las filas imitan las de `SQL_REP_POR_RECLAMAR`. */
+/** `[PGP.259]` El armado de la lista de REP por reclamar. Las filas imitan las de `sqlRepPorReclamar`. */
 const f = (o: Partial<FilaSinRep>): FilaSinRep => ({
   uuid: 'U-1', fecha: '2026-06-01', serie_folio: 'A-1', moneda: 'MXN', total: 116, iva: 16, ieps: 0,
-  emisor_rfc: 'AAA010101AAA', emisor_nombre: 'PROVEEDOR A', estado: 'con_pago', primer_pago: '2026-06-10',
+  emisor_rfc: 'AAA010101AAA', emisor_nombre: 'PROVEEDOR A', estado: 'con_pago', primer_pago: '2026-06-10', pago_fuente: 'kepler',
   documentos: '00-1-0000001', ultimo_rep: null, estatus_sat: 'vigente', ...o,
 });
-const CTX = { desde: '2026-01-01', hoy: '2026-12-14', fuentes: { replica_contpaqi_hasta: '2026-12-14', descarga_sat_hasta: '2026-12-14' } };
+const CTX = { desde: '2026-01-01', hoy: '2026-12-14', fuentes: { replica_contpaqi_hasta: '2026-12-14', descarga_sat_hasta: '2026-12-14', egresos_contpaqi: true } };
 const uuidsDe = (ps: { facturas: { uuid: string }[] }[]) => ps.flatMap((p) => p.facturas.map((x) => x.uuid));
 
 describe('armarRepPorReclamar · el plazo del REP', () => {
@@ -25,6 +25,16 @@ describe('armarRepPorReclamar · el plazo del REP', () => {
   it('el día del límite todavía está en plazo; el siguiente ya venció', () => {
     expect(armarRepPorReclamar([f({ primer_pago: '2026-11-30' })], { ...CTX, hoy: '2026-12-05' }).por_vencer).toHaveLength(1);
     expect(armarRepPorReclamar([f({ primer_pago: '2026-11-30' })], { ...CTX, hoy: '2026-12-06' }).proveedores).toHaveLength(1);
+  });
+
+  it('pagada según el egreso de ContPAQi (Kepler no la ve): se vence igual y dice de dónde salió la fecha', () => {
+    const r = armarRepPorReclamar([
+      f({ uuid: 'U-1', primer_pago: '2026-10-20', pago_fuente: 'contpaqi', documentos: null }),
+      f({ uuid: 'U-2', primer_pago: '2026-10-20' }),
+    ], CTX);
+    expect(r.proveedores[0].facturas.map((x) => [x.uuid, x.estado, x.pago_fuente, x.limite_rep])).toEqual([
+      ['U-1', 'vencida', 'contpaqi', '2026-11-05'], ['U-2', 'vencida', 'kepler', '2026-11-05'],
+    ]);
   });
 
   it('sin ningún pago en Kepler no se debe REP: se cuenta y no se lista', () => {
@@ -130,5 +140,14 @@ describe('armarRepPorReclamar · las sumas y el orden', () => {
       f({ uuid: 'U-1', emisor_nombre: null, ultimo_rep: '2026-06-30' }), f({ uuid: 'U-2', ultimo_rep: null }), f({ uuid: 'U-3', ultimo_rep: '2026-07-02' }),
     ], CTX).proveedores[0];
     expect(p).toMatchObject({ ultimo_rep: '2026-07-02', emisor_nombre: 'PROVEEDOR A' });
+  });
+});
+
+describe('sqlRepPorReclamar · el egreso de ContPAQi es opcional', () => {
+  it('con la vista, la consulta lee las pólizas de egreso; sin ella, no la nombra y no deja el marcador', () => {
+    expect(sqlRepPorReclamar(true)).toContain('analytics.v_contpaqi_cfdi_poliza');
+    expect(sqlRepPorReclamar(false)).not.toContain('v_contpaqi_cfdi_poliza');
+    expect(sqlRepPorReclamar(false)).not.toContain('/*EGRESOS*/');
+    expect(sqlRepPorReclamar(false)).toContain('eg AS (SELECT NULL::text');
   });
 });

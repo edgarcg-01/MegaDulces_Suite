@@ -149,13 +149,13 @@ export class ConciliacionService {
       severity: 'warn',
       score: 0.75,
       titulo: `REP vencido — ${quien}`,
-      resumen: `CFDI ${f.serie_folio ?? f.uuid} (${quien}, ${monto} con impuestos) PPD pagada en Kepler desde el ${f.primer_pago}${f.documentos ? ` (${f.documentos})` : ''}. El complemento de pago vencía el ${f.limite_rep}.${f.reclamada_el ? ` Se le reclamó el ${f.reclamada_el}.` : ''}`,
+      resumen: `CFDI ${f.serie_folio ?? f.uuid} (${quien}, ${monto} con impuestos) PPD pagada ${f.pago_fuente === 'contpaqi' ? 'según el egreso de ContPAQi' : 'en Kepler'} desde el ${f.primer_pago}${f.documentos ? ` (${f.documentos})` : ''}. El complemento de pago vencía el ${f.limite_rep}.${f.reclamada_el ? ` Se le reclamó el ${f.reclamada_el}.` : ''}`,
       entity: { uuid: f.uuid, emisor_rfc: p.emisor_rfc, rol: 'recibidas', documentos: f.documentos },
       periodo: f.fecha.slice(0, 7),
       importe: f.total,
       evidencia: {
-        regla: 'PGP.259', total: f.total, iva: f.iva, moneda: f.moneda, primer_pago: f.primer_pago, limite_rep: f.limite_rep,
-        reclamada_el: f.reclamada_el, fecha: f.fecha, fuentes: 'fiscal.cfdi_payment_links + analytics.v_rep_de_factura; pago: kepler_ods.kdxf',
+        regla: 'PGP.259', total: f.total, iva: f.iva, moneda: f.moneda, primer_pago: f.primer_pago, pago_fuente: f.pago_fuente, limite_rep: f.limite_rep,
+        reclamada_el: f.reclamada_el, fecha: f.fecha, fuentes: 'fiscal.cfdi_payment_links + analytics.v_rep_de_factura; pago: kepler_ods.kdxf o el egreso de analytics.v_contpaqi_cfdi_poliza',
       },
       dedup_key: `ppd_sin_rep|${f.uuid}`,
     };

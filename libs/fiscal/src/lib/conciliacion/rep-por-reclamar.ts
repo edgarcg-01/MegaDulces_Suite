@@ -13,7 +13,7 @@ import { limiteDelRep, normaFiscalDelCfdi } from '@megadulces/contracts/finance/
  * «pagada»: escondía las de pago parcial, que también deben su REP, y contaba las saldadas sólo con notas.
  */
 
-/** Una fila de `SQL_REP_POR_RECLAMAR`. */
+/** Una fila de `sqlRepPorReclamar`. */
 export interface FilaSinRep {
   uuid: string;
   fecha: string;
@@ -24,9 +24,11 @@ export interface FilaSinRep {
   ieps: number | string | null;
   emisor_rfc: string;
   emisor_nombre: string | null;
-  /** `con_pago`: Kepler le aplicó al menos un pago; la vence o no la regla del plazo, en TS. */
+  /** `con_pago`: Kepler le aplicó un pago o ContPAQi tiene su egreso; la vence o no la regla del plazo, en TS. */
   estado: 'con_pago' | 'sin_pago' | 'sin_ligar';
   primer_pago: string | null;
+  /** De dónde sale `primer_pago`: Kepler manda; si no lo ve, la póliza de egreso de ContPAQi. */
+  pago_fuente: 'kepler' | 'contpaqi' | null;
   documentos: string | null;
   ultimo_rep: string | null;
   estatus_sat: string | null;
@@ -48,8 +50,25 @@ export interface ReclamoVivo {
  * El pago: las aplicaciones de `kdxf` (cargo `X-D-25/26/60` → abono `X-A-20`, la entrada a la que se liga la
  * factura), sin las de un pago cancelado (`kdm1.c43 = 'C'`). La liga entra por el índice de `kdxf` (sucursal,
  * almacén, acreedor).
+ *
+ * El segundo testigo del pago (R3, 2026-12-15): la póliza de EGRESO de ContPAQi (`tipo_pol = 2`) que trae asociado
+ * el UUID de la factura. Sirve donde Kepler no ve el pago: gastos que no entran como `X-A-20`, facturas que la liga
+ * no alcanza. Medido: donde hay los dos, 236 de 237 egresos caen a 7 días o menos del pago de Kepler (mediana 0).
+ * Kepler manda cuando existe. El arreglo `= ANY(...)` deja que el filtro baje a los índices por UUID de la vista
+ * (con `IN (SELECT ...)` tardaba 11 s; así, menos de 2).
  */
-export const SQL_REP_POR_RECLAMAR = `
+/** El egreso de ContPAQi por factura. Si la base no tiene la vista (dev, CI), se usa `EGRESOS_VACIO` y se declara. */
+const EGRESOS = `eg AS (
+  SELECT e.cfdi_uuid AS uk, min(e.fecha) AS primero
+    FROM analytics.v_contpaqi_cfdi_poliza e
+   WHERE e.tipo_pol = 2 AND e.cfdi_uuid = ANY((SELECT array_agg(uk) FROM sin)::text[])
+   GROUP BY e.cfdi_uuid)`;
+const EGRESOS_VACIO = `eg AS (SELECT NULL::text AS uk, NULL::date AS primero WHERE false)`;
+
+/** La consulta, con o sin el egreso de ContPAQi como segundo testigo del pago. */
+export const sqlRepPorReclamar = (conEgresos: boolean): string => SQL_BASE.replace('/*EGRESOS*/', conEgresos ? EGRESOS : EGRESOS_VACIO);
+
+const SQL_BASE = `
 WITH u AS (
   SELECT c.uuid::text AS uuid, upper(c.uuid::text) AS uk, c.fecha, c.estatus_sat, c.emisor_rfc::text AS emisor_rfc, c.emisor_nombre,
          NULLIF(concat_ws('-', NULLIF(btrim(c.serie), ''), NULLIF(btrim(c.folio), '')), '') AS serie_folio,
@@ -77,6 +96,7 @@ pag AS (
       WHERE m.sucursal = x.sucursal AND m.c1 = x.c1 AND m.c2 = 'X' AND m.c3 = 'D'
         AND m.c4 = x.c4 AND m.c5 = x.c5 AND m.c6 = x.c6 AND m.c10 = x.c2 AND m.c43 = 'C')
    GROUP BY l.uk),
+/*EGRESOS*/,
 ult AS (
   SELECT e.emisor_rfc, max(e.f) AS f FROM (
     SELECT r.emisor_rfc, r.rep_timbrado AS f FROM analytics.v_rep_de_factura r WHERE r.emisor_rfc IN (SELECT emisor_rfc FROM sin)
@@ -86,12 +106,14 @@ ult AS (
    GROUP BY e.emisor_rfc)
 SELECT s.uuid, s.estatus_sat, to_char(s.fecha AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS fecha, s.serie_folio, s.moneda,
        s.total::float8 AS total, s.iva::float8 AS iva, s.ieps::float8 AS ieps, s.emisor_rfc, s.emisor_nombre,
-       CASE WHEN NOT EXISTS (SELECT 1 FROM lig WHERE lig.uk = s.uk) THEN 'sin_ligar'
-            WHEN p.uk IS NULL THEN 'sin_pago' ELSE 'con_pago' END AS estado,
-       to_char(p.primero, 'YYYY-MM-DD') AS primer_pago,
+       CASE WHEN p.uk IS NOT NULL OR eg.uk IS NOT NULL THEN 'con_pago'
+            WHEN NOT EXISTS (SELECT 1 FROM lig WHERE lig.uk = s.uk) THEN 'sin_ligar'
+            ELSE 'sin_pago' END AS estado,
+       to_char(COALESCE(p.primero, eg.primero), 'YYYY-MM-DD') AS primer_pago,
+       CASE WHEN p.uk IS NOT NULL THEN 'kepler' WHEN eg.uk IS NOT NULL THEN 'contpaqi' END AS pago_fuente,
        (SELECT string_agg(DISTINCT l.sucursal || '-' || l.subtipo || '-' || l.folio, ', ') FROM lig l WHERE l.uk = s.uk) AS documentos,
        to_char(ult.f, 'YYYY-MM-DD') AS ultimo_rep
-  FROM sin s LEFT JOIN pag p ON p.uk = s.uk LEFT JOIN ult ON ult.emisor_rfc = s.emisor_rfc`;
+  FROM sin s LEFT JOIN pag p ON p.uk = s.uk LEFT JOIN eg ON eg.uk = s.uk LEFT JOIN ult ON ult.emisor_rfc = s.emisor_rfc`;
 
 /** Los reclamos vivos del tenant (RLS), el más nuevo primero, con quién los marcó. */
 export const SQL_RECLAMOS_VIVOS = `
@@ -159,7 +181,7 @@ function porProveedor(filas: FilaConEstado[], hoy: string, rec: Reclamos): Fisca
         uuid: f.uuid, fecha: f.fecha, dias, serie_folio: f.serie_folio, moneda,
         total: t / 100, iva: i == null ? null : i / 100, ieps: e == null ? null : e / 100,
         estado: f.estadoRep, documentos: f.documentos,
-        primer_pago: f.primer_pago, limite_rep: f.limite, reclamada_el: reclamada,
+        primer_pago: f.primer_pago, pago_fuente: f.pago_fuente ?? null, limite_rep: f.limite, reclamada_el: reclamada,
       };
     });
     const r = rec.porRfc.get(rfc);
