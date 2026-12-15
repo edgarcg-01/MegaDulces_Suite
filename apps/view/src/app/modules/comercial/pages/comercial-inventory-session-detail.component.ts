@@ -89,7 +89,8 @@ export function notasDelFolio(notas: string | null | undefined): string[] {
 
 /**
  * `[ICR.UI.17]` Quién canceló el folio, cuándo y por qué, desarmado de su nota
- * (`[Cancelado] <quién> · <AAAA-MM-DD HH:MM> · Motivo: <motivo>`, la escribe `cancelCount`). Manda
+ * (`[Cancelado] <quién> · <AAAA-MM-DD HH:MM> · Motivo: <motivo>`, la escribía `cancelCount` hasta D26,
+ * 2026-12-15; desde entonces la cancelación vive en el historial y esto es el respaldo de los folios viejos). Manda
  * la ÚLTIMA línea de cancelación. Una nota de antes de `[ICR.T0]` (sin ese formato) da `null`: la
  * pantalla dice entonces sólo «Cancelado», sin inventar quién. Pura.
  */

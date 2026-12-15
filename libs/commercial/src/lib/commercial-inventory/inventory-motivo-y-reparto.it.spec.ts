@@ -379,13 +379,12 @@ suite('[ICR.T0] Motivo escrito y cadena reparto→captura, contra Postgres real'
     expect(r.status).toBe('cancelled');
     const fila = await leerFolio(f);
     expect(fila.status).toBe('cancelled');
-    // La línea de cancelar se AGREGA al final (como «[Avance forzado]»), con quién y cuándo.
-    const lineas = String(fila.notes).split('\n');
-    expect(lineas).toHaveLength(2);
-    expect(lineas[0]).toBe('Conteo total de prueba');
-    expect(lineas[1]).toMatch(
-      /^\[Cancelado\] .+ · \d{4}-\d{2}-\d{2} \d{2}:\d{2} · Motivo: se abrió por error sobre el almacén equivocado$/,
-    );
+    // `[ICR.R3d]` (D26, firmado por Edgar el 2026-12-15): el motivo queda en el historial de estados, con quién
+    // y cuándo; las notas no cambian.
+    expect(fila.notes).toBe('Conteo total de prueba');
+    const ultimo = (await conteo('sup').getProgress(f)).historial.at(-1);
+    expect(ultimo).toMatchObject({ a: 'cancelled', motivo: 'se abrió por error sobre el almacén equivocado' });
+    expect(ultimo?.quien).toBeTruthy();
 
     await expect(conteo('sup2').cancel(f, 'otra vez por las dudas', { soloSiEstaAbandonado: false })).rejects.toThrow(
       ConflictException,

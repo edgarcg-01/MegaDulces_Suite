@@ -1126,7 +1126,9 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
       expect(corr.variance).toBe(1);
     });
 
-    it('⭐ `getProgress` devuelve las notas; `cancel` agrega su motivo AL FINAL, en su línea, después del avance forzado', async () => {
+    // `[ICR.R3d]` (D26, firmado por Edgar el 2026-12-15): el motivo de cancelar ya no se pega a las notas; vive en
+    // el historial de estados con quién y cuándo. Las notas conservan la descripción y el avance forzado.
+    it('⭐ `getProgress` devuelve las notas; `cancel` deja su motivo en el historial, no en las notas', async () => {
       const e = await escenario([{ key: 'a', erp: 3 }, { key: 'b', erp: 4 }]);
       // `[ICR.13+13.O5]` Cíclico: la línea «[Avance forzado]» de producto por producto ya no la escribe un
       // folio total (desde `[ICR.Z1.24]` su vuelta termina por anaqueles cerrados).
@@ -1139,23 +1141,24 @@ suite('[ICR.T0.RS] Los caminos que ESCRIBEN del conteo, contra Postgres real (tr
 
       const notas = String((await folioRow(folio)).notes);
       const lineas = notas.split('\n');
-      expect(lineas).toHaveLength(3);
+      expect(lineas).toHaveLength(2);
       expect(lineas[0]).toBe('Conteo total de prueba');
       expect(lineas[1].startsWith('[Avance forzado] ')).toBe(true);
-      expect(lineas[2]).toMatch(/^\[Cancelado\] icr-it · \d{4}-\d{2}-\d{2} \d{2}:\d{2} · Motivo: se abrió sobre el almacén equivocado$/);
-      // ⛔ NEGATIVA: el formato viejo («Cancelado: …» pegado al principio) no vuelve.
-      expect(notas.startsWith('Cancelado:')).toBe(false);
-      // El avance lo sigue publicando con el folio cancelado.
-      expect((await svc(U.sup).getProgress(folio)).notes).toBe(notas);
+      // ⛔ NEGATIVA: ni la línea de antes ni el formato viejo («Cancelado: …» pegado al principio).
+      expect(notas).not.toContain('Cancelado');
+      // El avance lo sigue publicando con el folio cancelado, y el motivo sale del historial, con quién.
+      const p = await svc(U.sup).getProgress(folio);
+      expect(p.notes).toBe(notas);
+      expect(p.historial.at(-1)).toMatchObject({ a: 'cancelled', motivo: 'se abrió sobre el almacén equivocado' });
+      expect(p.historial.at(-1)?.quien).toBeTruthy();
 
-      // Sin notas previas: UNA línea, sin un salto suelto al principio (`NULLIF` + `concat_ws`).
+      // Sin notas previas: cancelar no inventa una nota; el motivo está en el historial.
       const otro = await escenario([{ key: 'c', erp: 2 }]);
       const { id: f2 } = await abrir(otro);
       expect((await svc(U.sup).getProgress(f2)).notes).toBeNull();
       await svc(U.sup).cancel(f2, 'no se va a contar');
-      const n2 = String((await folioRow(f2)).notes);
-      expect(n2).toMatch(/^\[Cancelado\] icr-it · .* · Motivo: no se va a contar$/);
-      expect(n2).not.toContain('\n');
+      expect((await folioRow(f2)).notes).toBeNull();
+      expect((await svc(U.sup).getProgress(f2)).historial.at(-1)).toMatchObject({ a: 'cancelled', motivo: 'no se va a contar' });
     });
 
     it('⛔ el log del avance a revisión DICE cuántos no se compararon por la unidad (un cero redondo no se publica)', async () => {

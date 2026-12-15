@@ -3947,7 +3947,8 @@ ${cal.nota}` : cal.nota } : {}),
         bloqueos,
         /**
          * `[ICR.T0]` Las notas del folio: la descripción con que se abrió y, una por línea
-         * (`\n`), cada `[Avance forzado] …` y el `[Cancelado] …`. `null` = el folio no tiene notas.
+         * (`\n`), cada `[Avance forzado] …` y, en los folios de antes del historial, el `[Cancelado] …`
+         * (`[ICR.R3d]`: desde D26 la cancelación vive en `historial`). `null` = el folio no tiene notas.
          */
         notes: (count.notes as string | null) ?? null,
         /** Vacio + folio abierto = se puede reconciliar. No es una opinion de la pantalla. */
@@ -6371,8 +6372,8 @@ ${cal.nota}` : cal.nota } : {}),
    *
    * ⭐ `[ICR.T0]` El motivo es OBLIGATORIO para todos, no sólo para la llave acotada: el flujo
    * documentado dice «con el motivo registrado» y el detalle del folio cancelaba sin mandar
-   * ninguno. Queda en `notes` del folio, en su propia línea al final
-   * (`[Cancelado] <quién> · <fecha> · Motivo: <motivo>`).
+   * ninguno. ⭐ `[ICR.R3d]` (D26) Queda en el historial de estados del folio, con quién y cuándo; ya no
+   * en `notes` (los folios cancelados antes del 2026-12-15 conservan ahí su línea `[Cancelado] …`).
    */
   async cancel(
     countId: string,
@@ -6416,18 +6417,15 @@ ${cal.nota}` : cal.nota } : {}),
           );
         }
       }
-      // ⭐ `[ICR.T0]` El motivo va AL FINAL, en su propia línea y con el mismo formato que el
-      // avance forzado (`[Etiqueta] … · quién · fecha · Motivo: …`). Antes se pegaba AL PRINCIPIO y
-      // sin salto, así que el historial quedaba al revés y no se podía leer por línea.
-      const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
+      // ⭐ `[ICR.R3d]` (D26) Quién, cuándo y por qué quedan en el historial de estados (`cambiarEstado` →
+      // `analytics.state_transitions`), que es lo que lee el detalle. Ya no se pegan como texto a `notes`:
+      // el motivo vivía dos veces y la copia de texto no tiene dueño. Los folios cancelados antes del
+      // historial conservan su línea `[Cancelado] …` y la pantalla la usa de respaldo (D28: sin relleno).
+      const quien = this.tenantCtx.get()?.username || 'sin usuario';
       await cambiarEstado(trx, {
         machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'cancelled', actor: this.userId() ?? quien, reason: motivo, nombre: `El folio ${count.folio}`,
         set: {
           closed_at: trx.fn.now(),
-          notes: trx.raw(
-            `concat_ws(chr(10), NULLIF(notes, ''), ?::text || to_char(now() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') || ?::text)`,
-            [`[Cancelado] ${quien} · `, ` · Motivo: ${motivo}`],
-          ),
           updated_at: trx.fn.now(),
           updated_by: this.userId(),
         },
