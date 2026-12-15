@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Fixed — Clientes: cada clave de Kepler con su nombre, y Cliente 360 ve lo que el cliente compra en Kepler (ALC.10.2b · ALC.10.2f · ALC.10.2g · D-f · 2026-12-14 · en código, sin soltar)
+- El nombre de un cliente por su clave (estado de cuenta, cartera, depósitos, promociones de ruta) salía de una lista que rellenaba la clave a 5 dígitos y juntaba clientes distintos: **351 claves no encontraban su nombre y 60 mostraban el de otra clave**. Ahora cada clave tiene su renglón. De paso, 49 claves que se veían sin RFC ahora lo muestran. Falta: una clave que es dos personas según la sucursal sigue mostrando un solo nombre (ALC.10.4).
+- Clientes 360 dice **«Sin dato»** donde la venta de una clave está sumada con la de otra y no se puede separar (206 claves), en vez de cargársela a una sola o mostrar $0. Esas filas quedan al final de la lista: se encuentran buscando el nombre.
+- Clientes 360: al abrir un segundo cliente, el primero mostraba las compras del segundo. Ahora se abre uno a la vez.
+- El depósito que se declara de un cliente muestra siempre el mismo nombre; antes podía cambiar entre dos consultas iguales (166 claves tienen más de un nombre según la sucursal).
+- La etapa del cliente (nuevo, activo, en riesgo, perdido) ya cuenta lo que compró en Kepler: antes no lo encontraba para ninguna ficha. **Habrá más alertas de abandono**, porque ahora se ven clientes que compraban y dejaron de comprar. No se manda ningún mensaje solo. Si la clave es dos personas según la sucursal, la venta no se le da a ninguna.
+- Internal: migración `20261208144243` (una vista, sin tabla; `sales_code` y `one_customer` al final); el cálculo de Cliente 360 la necesita aplicada. Tres candados contra Postgres con sus pruebas negativas. `rev_180d` y `products` de `GET commercial/analytics/erp-customers` pueden venir en `null`.
+
 ### Changed — Compras › «En camino» y OC abiertas: una compra llegó cuando tiene orden de entrada viva (PQ.112.10 R1.a · 2026-12-14 · en código, sin soltar)
 - Una OC que Kepler pasó a «Finalizada» o «Parcial» porque se capturó su vale sigue «en camino» mientras nadie capture la orden de entrada. Antes salía en cuanto existía el vale. El 14-dic eran 24 OC.
 - Una orden de entrada cancelada ya no da la compra por llegada. El 14-dic había 11 OC «cerradas» sólo por eso, y vuelven a OC abiertas.

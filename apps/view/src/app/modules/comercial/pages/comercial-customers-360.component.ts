@@ -7,7 +7,7 @@ import { TableModule } from 'primeng/table';
 import { InputTextModule } from 'primeng/inputtext';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { Subject, debounceTime, distinctUntilChanged } from 'rxjs';
+import { Subject, Subscription, debounceTime, distinctUntilChanged } from 'rxjs';
 import { ComercialService, ErpCustomerRow, ErpCustomerProduct } from '../comercial.service';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { CUSTOMERS_TABS } from '../customers-tabs';
@@ -42,7 +42,7 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
         </div>
       </header>
 
-      <p-table [value]="rows()" [loading]="loading()" dataKey="erp_code" styleClass="p-datatable-sm surf-table"
+      <p-table [value]="rows()" [loading]="loading()" dataKey="erp_code" rowExpandMode="single" styleClass="p-datatable-sm surf-table"
                [scrollable]="true" scrollHeight="flex" [paginator]="true" [rows]="25" [rowsPerPageOptions]="[25,50,100]">
         <ng-template #header>
           <tr>
@@ -61,8 +61,13 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
             <td class="c3-mono">{{ c.erp_code }}</td>
             <td class="c3-mono">{{ c.rfc || '—' }}</td>
             <td>{{ c.city || '—' }}</td>
-            <td class="c3-num">{{ c.products }}</td>
-            <td class="c3-num">{{ c.rev_180d | currency:'MXN':'symbol-narrow':'1.0-0' }}</td>
+            <td class="c3-num">
+              @if (c.products === null) { <span class="c3-nodato">—</span> } @else { {{ c.products }} }
+            </td>
+            <td class="c3-num">
+              @if (c.rev_180d === null) { <span class="c3-nodato">Sin dato</span> }
+              @else { {{ c.rev_180d | currency:'MXN':'symbol-narrow':'1.0-0' }} }
+            </td>
             <td>{{ c.last_purchase ? (c.last_purchase | date:'dd/MM/yy') : '—' }}</td>
           </tr>
         </ng-template>
@@ -70,8 +75,9 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
           <tr>
             <td colspan="8" class="c3-detail">
               @if (productsLoading()) { <div class="c3-loading"><i class="pi pi-spin pi-spinner"></i> Cargando productos…</div> }
+              @else if (products() === null) { <div class="c3-muted">Sin dato</div> }
               @else {
-                <p-table [value]="products()" styleClass="p-datatable-sm" [scrollable]="true" scrollHeight="320px">
+                <p-table [value]="products() ?? []" styleClass="p-datatable-sm" [scrollable]="true" scrollHeight="320px">
                   <ng-template #header>
                     <tr><th scope="col">SKU</th><th scope="col">Producto</th>
                       <th scope="col" class="c3-num">U. 90d</th><th scope="col" class="c3-num">$ 90d</th>
@@ -110,6 +116,7 @@ import { CUSTOMERS_TABS } from '../customers-tabs';
     .c3-num { text-align: right; font-variant-numeric: tabular-nums; }
     .c3-detail { background: var(--surface-50,var(--c-surface-2)); padding: .75rem 1rem; }
     .c3-loading, .c3-muted { color: var(--text-muted,var(--c-text-2)); padding: .5rem; font-size: .85rem; }
+    .c3-nodato { color: var(--text-muted); }
   `],
 })
 export class ComercialCustomers360Component {
@@ -122,8 +129,11 @@ export class ComercialCustomers360Component {
   loading = signal(false);
   search = '';
   search$ = new Subject<string>();
-  products = signal<ErpCustomerProduct[]>([]);
+  /** null = sin dato: la venta de esa clave está sumada con la de otra y no se separa. */
+  products = signal<ErpCustomerProduct[] | null>([]);
   productsLoading = signal(false);
+  /** El historial en camino: se corta al abrir otra fila, para no pintar las compras de un cliente en otro. */
+  private pedido?: Subscription;
 
   constructor() {
     this.search$
@@ -143,9 +153,12 @@ export class ComercialCustomers360Component {
   }
 
   onExpand(c: ErpCustomerRow) {
+    this.pedido?.unsubscribe();
+    // Sin dato en la fila: no hay historial que se pueda separar, no se pide.
+    if (c.rev_180d === null) { this.products.set(null); this.productsLoading.set(false); return; }
     this.products.set([]);
     this.productsLoading.set(true);
-    this.svc.erpCustomerProducts(c.erp_code)
+    this.pedido = this.svc.erpCustomerProducts(c.erp_code)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (p) => { this.products.set(p); this.productsLoading.set(false); },

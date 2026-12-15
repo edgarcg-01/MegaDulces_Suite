@@ -333,7 +333,9 @@ export class ThotToolsService implements ThotToolProvider {
           return await this.analytics.erpCustomers({ search: args.search, limit: args.limit });
         case 'thot_customer_products':
           if (!args.erp_code) return { error: 'Falta erp_code. Usa thot_erp_customers o thot_resolve_entity para obtenerlo.' };
-          return await this.analytics.erpCustomerProducts(String(args.erp_code));
+          // [ALC.10.2b] null = su venta está sumada con la de otra clave: no es «no compró nada».
+          return (await this.analytics.erpCustomerProducts(String(args.erp_code)))
+            ?? { measured: false, error: 'Sin dato: la venta de esta clave está sumada con la de otra clave en el historial y no se puede separar. No digas que no compró.' };
         case 'thot_get_sales_overview':
           return await this.analytics.overview({ from: args.from, to: args.to });
         case 'thot_top_customers':
