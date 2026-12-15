@@ -112,6 +112,37 @@ export function bloqueoParaCorregir(
     + `si quiere quitar algo, pídele ${terminado ? 'a la caja' : 'al surtidor'} que lo quite con el motivo «Lo pidió quitar el vendedor o el cliente».`;
 }
 
+/**
+ * `[MCP.56]` ¿El vendedor puede PEDIR quitar un renglón? `null` = sí; si no, por qué y qué hacer.
+ *  · si todavía se puede «Corregir», no se pide: se quita con «Modificar» (un solo camino por momento);
+ *  · si la caja ya revisó ESTE pedido, la petición ya no tiene quién la aplique.
+ * `grupo` = los surtidos del pedido y de su grupo (lo que decide «Corregir»); `propio` = el de este pedido.
+ */
+export function bloqueoParaPedirQuitar(
+  grupo: SurtidoDelPedido[],
+  propio: SurtidoDelPedido | null,
+  politica: PoliticaCorregir,
+): string | null {
+  if (!bloqueoParaCorregir(grupo, politica)) return 'Todavía no empiezan a surtirlo: quítalo tú con «Modificar».';
+  if (propio?.reviewed_at) {
+    const quien = String(propio.reviewed_by_name ?? '').trim() || 'la cajera';
+    return `Ya lo revisó la caja (${quien}, ${horaMx(propio.reviewed_at)}): ya no se pide quitar. Si el cliente no lo quiere, avísale a la caja antes de cobrar.`;
+  }
+  return null;
+}
+
+/** `[MCP.56]` El motivo de la petición, validado contra `catalogo` (obligatorio). Lanza `MotivoInvalido`. */
+export function motivoDePeticion(
+  body: { reason_code?: unknown; note?: unknown } | null | undefined,
+  catalogo: readonly MotivoOpcion[],
+): { reason: string; reason_note: string | null } {
+  const code = typeof body?.reason_code === 'string' ? body.reason_code.trim() : '';
+  const err = errorDeMotivo(catalogo, { reason_code: code, note: body?.note as string | null | undefined });
+  if (err) throw new MotivoInvalido(err);
+  const nota = String(body?.note ?? '').trim();
+  return { reason: code, reason_note: nota || null };
+}
+
 type Motivo = { reason: string; reason_note?: string };
 
 /**
@@ -150,7 +181,8 @@ export function conMotivosEnReporte(report: PresalePickReport | null, motivos: M
  */
 export function conMotivosEnRevision(lines: PresaleReviewResultLine[], motivos: Map<string, Motivo>): PresaleReviewResultLine[] {
   if (!motivos.size) return lines;
-  return lines.map((l) => (l.final < l.picked - 1e-9 && motivos.has(l.key) ? { ...l, ...motivos.get(l.key) } : l));
+  // [MCP.55] Lo quitado del pedido también guarda su porqué.
+  return lines.map((l) => ((l.final < l.picked - 1e-9 || l.removed) && motivos.has(l.key) ? { ...l, ...motivos.get(l.key) } : l));
 }
 
 /** Una fila de `commercial.order_status_history` con el nombre de quien la hizo. */

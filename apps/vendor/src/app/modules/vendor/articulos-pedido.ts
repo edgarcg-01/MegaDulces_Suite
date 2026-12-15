@@ -23,6 +23,10 @@ export interface LineaDelPedido {
   quantity: number | string;
   qty_unit?: string | null;
   qty_factor?: number | string | null;
+  /** `[MCP.56]` La petición de quitarlo (con el surtido ya empezado). Ausente = servidor anterior. */
+  removal_requested_at?: string | null;
+  removal_reason?: string | null;
+  removal_reason_note?: string | null;
 }
 
 export interface Articulo {

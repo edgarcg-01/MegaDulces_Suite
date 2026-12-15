@@ -7,6 +7,9 @@ import type {
   PresaleReviewFinishResponse,
   PresaleReviewInboxResponse,
   PresaleReviewSearchResponse,
+  PresaleSubstituteResponse,
+  PresaleOtherUnitsResponse,
+  PresaleStagingPlacesResponse,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -28,6 +31,26 @@ export class PresaleReviewService {
   /** `[MCP.10.3]` ¿En qué pedido por revisar de mi sucursal está este producto? Código, SKU o nombre. */
   search(q: string): Observable<PresaleReviewSearchResponse> {
     return this.http.get<PresaleReviewSearchResponse>(`${this.base}/search`, { params: { q } });
+  }
+
+  /** `[MCP.46]` Qué poner en lugar de un faltante (el mismo buscador del surtidor): nombre, SKU o código. */
+  substitutes(orderId: string, lineId: string, q = ''): Observable<PresaleSubstituteResponse> {
+    return this.http.get<PresaleSubstituteResponse>(`${this.base}/${orderId}/lines/${lineId}/substitutes`, q.trim() ? { params: { q: q.trim() } } : {});
+  }
+
+  /** `[MCP.50]` Las presentaciones más chicas del mismo producto, para contar en otra unidad lo que no llegó completo. */
+  otherUnits(orderId: string, lineId: string): Observable<PresaleOtherUnitsResponse> {
+    return this.http.get<PresaleOtherUnitsResponse>(`${this.base}/${orderId}/lines/${lineId}/other-units`);
+  }
+
+  /** `[MCP.54]` Los lugares de espera de mi sucursal por nivel, con cuántos pedidos revisados esperan en cada uno. */
+  places(): Observable<PresaleStagingPlacesResponse> {
+    return this.http.get<PresaleStagingPlacesResponse>(`${this.base}/places`);
+  }
+
+  /** `[MCP.54]` Dar de alta lugares de un nivel (los siguientes códigos libres E01–E99). Pide `ALMACEN_UBICACIONES_GESTIONAR`. */
+  addPlaces(nivel: 1 | 2 | 3, cuantas: number): Observable<PresaleStagingPlacesResponse> {
+    return this.http.post<PresaleStagingPlacesResponse>(`${this.base}/places`, { nivel, cuantas });
   }
 
   finish(orderId: string, body: PresaleReviewFinishRequest): Observable<PresaleReviewFinishResponse> {

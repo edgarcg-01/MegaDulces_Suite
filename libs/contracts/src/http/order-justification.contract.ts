@@ -45,6 +45,14 @@ export const MOTIVOS_CORREGIR: readonly MotivoOpcion[] = [
   { key: MOTIVO_OTRO, label: 'Otro motivo' },
 ];
 
+/**
+ * `[MCP.56]` Por qué el vendedor PIDE quitar un producto de un pedido que ya se está surtiendo. Son los de
+ * «Corregir» que quitan (no un catálogo nuevo): agregar, fecha y entrega no aplican a quitar un renglón.
+ */
+export const MOTIVOS_PEDIR_QUITAR: readonly MotivoOpcion[] = MOTIVOS_CORREGIR.filter((m) =>
+  ['quitar', 'cantidad', 'producto', MOTIVO_OTRO].includes(m.key),
+);
+
 /** D2 · Por qué la vendedora cancela un pedido que ya estaba agendado. */
 export const MOTIVOS_CANCELAR: readonly MotivoOpcion[] = [
   { key: 'ya_no_quiere', label: 'El cliente ya no lo quiere' },

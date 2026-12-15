@@ -194,7 +194,7 @@ function cargar() {
 
       console.log('\n[2] La caja revisa uno (completa lo que faltó); el otro queda por revisar');
       const rev = await como(CAJA, () => review.detail(B));
-      const r = await como(CAJA, () => review.finish(B, { lines: rev.lines.map((l) => ({ key: l.key, final: l.ordered })) }));
+      const r = await como(CAJA, () => review.finish(B, { lines: rev.lines.map((l) => ({ key: l.key, final: l.ordered, counted: l.ordered, identified_by: 'codigo' })) }));
       const c1 = await como(CAJA, () => monitor.cashiers(q));
       const caja1 = fila(c1.rows, CAJA);
       ok(d(caja1, caja0, 'reviewed') === 1, `la cajera suma 1 revisado (${d(caja1, caja0, 'reviewed')})`);

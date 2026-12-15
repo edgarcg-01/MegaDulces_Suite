@@ -189,3 +189,20 @@ pistola. Los lectores de la Suite y de la app del vendedor leen la liga y tambi�
 
 **Por qué.** «Cuando escaneen cualquiera de los dos códigos debe mostrar el pedido de ese cliente… para todos sin
 excepciones» (David). NO MEDIDO: impresión real y lectura del QR impreso con un celular.
+
+## Corrección (2026-12-14, [MCP.49] [MCP.50]) — lo que llegó, en la unidad que la cajera tiene en la mano
+
+**Problema.** Al «Cambiar por otro producto», la pantalla tomaba siempre la primera unidad del producto (casi siempre
+la pieza), y no había forma de decir «no llegó la caja completa, vienen 3 paquetes»: la cajera sólo podía poner 0 cajas.
+Además, el servidor confiaba en el factor que mandaba la pantalla.
+
+**Solución.** Al cambiar por otro producto se elige la unidad (arranca en la del renglón que faltó). En un renglón que
+quedó corto aparece «Contar en otra unidad»: las presentaciones más chicas del mismo producto, con su precio, y hasta
+lo que faltó.
+
+**Implementada.** La unidad y su factor los pone el servidor con la escalera de Kepler de la sucursal; lo que mande la
+pantalla se ignora. El mismo producto entra con su nota («En PAQ: no llegó CJA completa») y el total se recalcula.
+Es la misma regla que ya usaba Surtir (MCP.17).
+
+**Por qué.** «Cuando vayan a cambiar [o] modificar pedidos, hay que dejarlos seleccionar la unidad de medida que se
+maneje con ese producto» (David, «las dos»; firmado por Edgar). NO MEDIDO: la pantalla con una cajera real.

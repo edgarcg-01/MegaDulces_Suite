@@ -193,18 +193,25 @@ function cargar() {
       ok(por.get(l2.id)?.sku === (await skuDe(p2)) && por.get('borrado:0')?.sku === (await skuDe(p3)),
         '[VTK.15] cada renglón trae su SKU, también el que el surtido borró (del catálogo)');
 
+      // [MCP.42] Como lo manda la pantalla: lo contado, cómo se identificó, y lo cobrado = lo contado.
+      const c = (key, n, extra = {}) => ({ key, final: n, counted: n, identified_by: n > 0 ? 'codigo' : 'no_vino', ...extra });
       console.log('\n[3] Negativas que no escriben');
       const total0 = Number((await trx('commercial.orders').where({ id: A }).first('total')).total);
-      const n1 = await falla(CAJA, () => review.finish(A, { lines: [{ key: l1.id, final: 5 }, { key: l2.id, final: 2 }, { key: 'borrado:0', final: 0 }] }), 400, /no se cobra más de lo pedido/);
+      const n1 = await falla(CAJA, () => review.finish(A, { lines: [c(l1.id, 5), c(l2.id, 2), c('borrado:0', 0)] }), 400, /no se cobra más de lo pedido/);
       ok(n1.ok, `cobrar más de lo pedido → 400 (${n1.msg})`);
-      const n2 = await falla(CAJA, () => review.finish(A, { lines: [{ key: l1.id, final: 1 }] }), 400, /Falta revisar/);
+      const n2 = await falla(CAJA, () => review.finish(A, { lines: [c(l1.id, 1)] }), 400, /Falta revisar/);
       ok(n2.ok, `sin revisar todo → 400 (${n2.msg})`);
+      // [MCP.42] El payload de antes (sin conteo) ya no cierra, y escanear no cobra lo que no se contó.
+      const n2b = await falla(CAJA, () => review.finish(A, { lines: [{ key: l1.id, final: 1 }, { key: l2.id, final: 3 }, { key: 'borrado:0', final: 2 }] }), 400, /Falta lo que contaste/);
+      ok(n2b.ok, `[MCP.42] sin lo contado → 400 (${n2b.msg})`);
+      const n2c = await falla(CAJA, () => review.finish(A, { lines: [c(l1.id, 1), c(l2.id, 2, { final: 3 }), c('borrado:0', 2)] }), 400, /se cobra lo que contaste/);
+      ok(n2c.ok, `[MCP.42] contó 2 y se quería cobrar 3 → 400 (${n2c.msg})`);
       const tras = await trx('commercial.presale_picks').where({ order_id: A }).first('reviewed_at');
       ok(!tras.reviewed_at && Number((await trx('commercial.orders').where({ id: A }).first('total')).total) === total0, 'nada quedó escrito');
 
       console.log('\n[4] El cierre con el payload de la pantalla');
       avisos.length = 0;
-      const r = await como(CAJA, () => review.finish(A, { lines: [{ key: l1.id, final: 1 }, { key: l2.id, final: 3 }, { key: 'borrado:0', final: 2 }] }));
+      const r = await como(CAJA, () => review.finish(A, { lines: [c(l1.id, 1), c(l2.id, 3), c('borrado:0', 2, { identified_by: 'busqueda' })] }));
       const despues = await lineas(A);
       const de = (p) => despues.find((l) => l.product_id === p);
       ok(Number(de(p2)?.quantity) === 3, `el mazapán subió a 3 (vino ${de(p2)?.quantity})`);
@@ -217,10 +224,12 @@ function cargar() {
       ok(JSON.stringify(r.review.lines.map((l) => l.resolution)) === '["bien","completo","completo"]', `resoluciones: ${r.review.lines.map((l) => l.resolution)}`);
       const pk = await trx('commercial.presale_picks').where({ order_id: A }).first('reviewed_by', 'reviewed_at', 'review');
       ok(pk.reviewed_by === CAJA && !!pk.reviewed_at && pk.review?.lines?.length === 3, 'queda quién revisó, cuándo y el detalle');
+      const contados = JSON.stringify(pk.review.lines.map((l) => [l.counted, l.identified_by]));
+      ok(contados === '[[1,"codigo"],[3,"codigo"],[2,"busqueda"]]', `[MCP.42] la revisión guardada dice lo contado y cómo se identificó (${contados})`);
       const hist = await trx('commercial.order_status_history').where({ order_id: A }).whereRaw(`reason LIKE 'revisión en caja:%'`).count({ n: '*' }).first();
       ok(Number(hist.n) === 1, 'el historial del pedido registra la revisión');
       ok(avisos.some((a) => /La caja completó 2 productos/.test(a.title)), `la vendedora recibe el aviso (${avisos.map((a) => a.title).join(' | ') || 'ninguno'})`);
-      const n3 = await falla(CAJA, () => review.finish(A, { lines: [{ key: l1.id, final: 1 }] }), 409, /ya lo revisó/);
+      const n3 = await falla(CAJA, () => review.finish(A, { lines: [c(l1.id, 1)] }), 409, /ya lo revisó/);
       ok(n3.ok, `revisar dos veces → 409 (${n3.msg})`);
       const bandeja2 = await como(CAJA, () => review.inbox());
       ok(bandeja2.data.find((x) => x.order_id === A)?.state === 'revisado', 'en la bandeja pasa a «revisado»');
@@ -229,9 +238,9 @@ function cargar() {
       const B = await pedido([{ product_id: p1, quantity: 2 }, { product_id: p2, quantity: 1 }]);
       await surtir(B, (l) => Number(l.quantity));
       const [b1, b2] = await lineas(B);
-      const n4 = await falla(CAJA, () => review.finish(B, { lines: [{ key: b1.id, final: 0 }, { key: b2.id, final: 0 }] }), 400, /quedaría vacío/);
+      const n4 = await falla(CAJA, () => review.finish(B, { lines: [c(b1.id, 0), c(b2.id, 0)] }), 400, /quedaría vacío/);
       ok(n4.ok, `dejar el pedido vacío → 400 (${n4.msg})`);
-      const rB = await como(CAJA, () => review.finish(B, { lines: [{ key: b1.id, final: 1, reason: 'no_venia' }, { key: b2.id, final: 1 }] })); // [MCP.18] D4
+      const rB = await como(CAJA, () => review.finish(B, { lines: [c(b1.id, 1, { reason: 'no_venia' }), c(b2.id, 1)] })); // [MCP.18] D4
       const bDespues = await lineas(B);
       ok(Number(bDespues.find((l) => l.id === b1.id)?.quantity) === 1, 'el renglón que dio completo el surtidor se recorta a 1');
       ok(rB.review.lines[0].resolution === 'no_hubo' && rB.review.total_after < rB.review.total_before, `no_hubo y el total baja (${rB.review.total_before} → ${rB.review.total_after})`);
@@ -253,6 +262,83 @@ function cargar() {
       const mostrados = b3.data.filter((x) => x.state === 'por_revisar').length;
       ok(b3.pending === mostrados && b3.truncated === false,
         `el pendiente contado (${b3.pending}) = las filas por revisar de la lista (${mostrados}): dos caminos, el mismo número`);
+
+      console.log('\n[7] [MCP.46] La caja se queda con lo de más y cambia un faltante por otro producto');
+      // Un motor de Kepler que SÍ tarifica (el sustituto se cobra con el precio de la sucursal, MCP.13).
+      const sku3 = (await trx('catalog.products').where({ id: p3 }).first('sku')).sku;
+      const motor = {
+        ladders: async (_t, _b, skus) => new Map((skus || []).map((s) => [s, { rungs: {} }])),
+        priceLine: async () => ({ line_total: 23.2, unit_price: 20, tax_rate: 0.16, line_subtotal: 20, line_tax: 3.2 }),
+      };
+      const orders46 = new S.Orders(tk, tenantCtx, pricing, {}, alerts, push, stock, motor);
+      const review46 = new S.Review(tk, scope, orders46, picking);
+      const F = await pedido([{ product_id: p1, quantity: 1 }, { product_id: p2, quantity: 3 }]);
+      const [f1, f2] = await lineas(F);
+      await surtir(F, (l) => (l.id === f2.id ? 2 : Number(l.quantity))); // al mazapán le faltó 1
+      const totalF0 = Number((await trx('commercial.orders').where({ id: F }).first('total')).total);
+      const cuerpoF = {
+        lines: [
+          c(f1.id, 2, { final: 2, keep_extra: true }), // vino 2 de 1 pedido: el cliente se queda con los 2
+          c(f2.id, 2),                                // de 3 pedidos llegaron 2 (no hay el otro)
+        ],
+        substitutes: [{ for_key: f2.id, product_id: p3, quantity: 1, qty_unit: 'PZA', qty_factor: 1, identified_by: 'sku' }],
+      };
+      // NEGATIVA: cobrar de más SIN la bandera sigue prohibido, y no escribe nada.
+      const n46 = await falla(CAJA, () => review46.finish(F, { lines: [c(f1.id, 2, { final: 2 }), c(f2.id, 2)] }), 400, /no se cobra más de lo pedido/);
+      ok(n46.ok, `sin «se queda con lo de más», cobrar 2 de 1 → 400 (${n46.msg})`);
+      const rF = await como(CAJA, () => review46.finish(F, cuerpoF));
+      const lsF = await trx('commercial.order_lines').where({ order_id: F }).orderBy('line_number').select('product_id', 'quantity', 'requested_quantity', 'notes', 'line_total');
+      const deF = (p) => lsF.find((l) => l.product_id === p);
+      ok(Number(deF(p1)?.quantity) === 2 && Number(deF(p1)?.requested_quantity) === 2, `la paleta queda en 2 (lo que el cliente se quedó) y lo pedido sube a 2 (vino ${deF(p1)?.quantity}/${deF(p1)?.requested_quantity})`);
+      ok(Number(deF(p2)?.quantity) === 2, `el mazapán se cobra 2, lo que llegó (vino ${deF(p2)?.quantity})`);
+      ok(deF(p3) && Number(deF(p3).quantity) === 1 && /En lugar de .*cambiado en caja/.test(deF(p3).notes || ''),
+        `⭐ el sustituto entra al pedido con su nota (${deF(p3) && deF(p3).notes})`);
+      ok(deF(p3) && Number(deF(p3).line_total) === 23.2, `y con el precio de Kepler de la sucursal (${deF(p3) && deF(p3).line_total})`);
+      const sumaF = +lsF.reduce((s, l) => s + Number(l.line_total), 0).toFixed(2);
+      const totalF = Number((await trx('commercial.orders').where({ id: F }).first('total')).total);
+      ok(Math.abs(totalF - sumaF) < 0.005 && Math.abs(rF.review.total_after - totalF) < 0.005,
+        `el total (${totalF}) = la suma de renglones (${sumaF}) = lo que dijo la revisión (${rF.review.total_after}); antes ${totalF0}`);
+      ok(rF.review.lines[0].resolution === 'de_mas' && rF.review.substitutes?.length === 1 && rF.review.substitutes[0].for_key === f2.id,
+        `la revisión guardada dice «de más» y el cambio de producto (${rF.review.lines[0].resolution}, ${rF.review.substitutes?.length})`);
+      void sku3;
+
+      console.log('\n[8] [MCP.49][MCP.50] La unidad sale de la escalera de Kepler; el mismo producto, en otra unidad');
+      // La paleta se vende en pieza, paquete de 6 y caja de 24 en la sucursal (la escalera que da el motor de Kepler).
+      const sku1 = await skuDe(p1);
+      const escalera = { unit_base: 'PZA', rungs: { base: { label: 'PZA', price: 3, size: 1 }, pack: { label: 'PAQ', price: 17, size: 6 }, box: { label: 'CJA', price: 66, size: 24 } } };
+      const motor50 = {
+        ladders: async (_t, _b, skus) => new Map((skus || []).map((s) => [s, s === sku1 ? escalera : { rungs: {} }])),
+        priceLine: async () => ({ line_total: 59.16, unit_price: 17, tax_rate: 0.16, line_subtotal: 51, line_tax: 8.16 }),
+      };
+      const orders50 = new S.Orders(tk, tenantCtx, pricing, {}, alerts, push, stock, motor50);
+      const review50 = new S.Review(tk, scope, orders50, picking);
+      const G = await pedido([{ product_id: p1, quantity: 1 }, { product_id: p2, quantity: 2 }]);
+      const [g1, g2] = await lineas(G);
+      // El renglón de paleta, en CAJA de 24 (la forma en que la app lo deja con la escalera de Kepler).
+      await trx('commercial.order_lines').where({ id: g1.id }).update({ quantity: 24, requested_quantity: 24, qty_unit: 'CJA', qty_factor: 24 });
+      await surtir(G, (l) => (l.id === g1.id ? 1 : Number(l.quantity)));
+      // Lo que manda la pantalla: la caja de paleta no llegó (0, con su motivo) y vienen 3 paquetes de la misma paleta.
+      const cuerpoG = (sus) => ({ lines: [c(g1.id, 0, { reason: 'no_venia' }), c(g2.id, 2)], substitutes: [sus] });
+      const mismo = { for_key: g1.id, product_id: p1, quantity: 3, qty_unit: 'PAQ', qty_factor: 6, same_product: true };
+      const n50a = await falla(CAJA, () => review50.finish(G, cuerpoG({ ...mismo, quantity: 5 })), 400, /caben 4 PAQ; pusiste 5/);
+      ok(n50a.ok, `NEGATIVA: de 1 caja de 24 no caben 5 paquetes de 6 → 400 (${n50a.msg})`);
+      const n50b = await falla(CAJA, () => review50.finish(G, cuerpoG({ ...mismo, qty_unit: 'BOL' })), 400, /no se vende en BOL/);
+      ok(n50b.ok, `NEGATIVA: una unidad que la escalera no tiene → 400 (${n50b.msg})`);
+      const n50c = await falla(CAJA, () => review50.finish(G, cuerpoG({ ...mismo, same_product: undefined, identified_by: 'sku' })), 400, /ya está en el pedido/);
+      ok(n50c.ok, `NEGATIVA: el mismo producto sin same_product sigue rechazado (${n50c.msg})`);
+      ok(!(await trx('commercial.presale_picks').where({ order_id: G }).first('reviewed_at')).reviewed_at, 'las negativas no dejaron la revisión cerrada');
+      // ⭐ La pantalla manda un factor alterado (1): se escribe el de la escalera (6).
+      const rG = await como(CAJA, () => review50.finish(G, cuerpoG({ ...mismo, qty_factor: 1 })));
+      const lsG = await trx('commercial.order_lines').where({ order_id: G }).select('product_id', 'quantity', 'qty_unit', 'qty_factor', 'notes', 'line_total');
+      const paq = lsG.find((l) => l.product_id === p1 && l.qty_unit === 'PAQ');
+      ok(paq && Number(paq.qty_factor) === 6 && Number(paq.quantity) === 18,
+        `⭐ la paleta entra en PAQ con el factor de Kepler (6), no el de la pantalla (1): ${paq && paq.quantity} piezas`);
+      ok(/En PAQ: no llegó CJA completa/.test((paq && paq.notes) || ''), `y dice por qué (${paq && paq.notes})`);
+      ok(!lsG.some((l) => l.product_id === p1 && l.qty_unit === 'CJA'), 'la caja que no llegó ya no se cobra');
+      const sumaG = +lsG.reduce((s, l) => s + Number(l.line_total), 0).toFixed(2);
+      const totalG = Number((await trx('commercial.orders').where({ id: G }).first('total')).total);
+      ok(Math.abs(totalG - sumaG) < 0.005 && Math.abs(rG.review.total_after - totalG) < 0.005 && rG.review.substitutes?.[0]?.unit === 'PAQ',
+        `el total (${totalG}) = la suma de renglones (${sumaG}) = lo que dijo la revisión (${rG.review.total_after}), en PAQ`);
 
       throw new Error(RB);
     });

@@ -9,7 +9,7 @@ import {
   OrderLine,
 } from '../portal/portal.service';
 import { AuthService } from '../../core/services/auth.service';
-import type { MotivoElegido, OrderModifyChange } from '@megadulces/contracts';
+import type { MotivoElegido, OrderLineRemovalRequest, OrderModifyChange } from '@megadulces/contracts';
 import { OfflineDatabaseService } from '../../core/services/offline-database.service';
 import { VENDOR_CLIENT_BUILD } from '../../core/client-build';
 import { type OrigenCatalogo, sirveCopia } from './catalogo-al-abrir';
@@ -648,6 +648,18 @@ export class VendorService {
       reason_code: motivo.reason_code, note: motivo.note ?? null, changes, ...(keepOpen ? { keep_open: true } : {}),
       ...(nuevaEntrega ? { requested_delivery_date: nuevaEntrega } : {}),
     });
+  }
+
+  /**
+   * `[MCP.56]` Pide quitar un producto de un pedido que ya se está surtiendo (`motivo`), o retira la petición
+   * (`null`). En línea, como «Corregir»: la respuesta del servidor dice si todavía se puede.
+   */
+  pedirQuitar(orderId: string, lineId: string, motivo: MotivoElegido | null): Observable<{ line_id: string; removal_request: OrderLineRemovalRequest | null }> {
+    const url = `${this.base}/orders/${orderId}/lines/${lineId}/removal-request`;
+    type R = { line_id: string; removal_request: OrderLineRemovalRequest | null };
+    return motivo
+      ? this.http.post<R>(url, { reason_code: motivo.reason_code, note: motivo.note ?? null })
+      : this.http.delete<R>(url);
   }
 
   cancelarConMotivo(orderId: string, motivo: MotivoElegido): Observable<Order> {

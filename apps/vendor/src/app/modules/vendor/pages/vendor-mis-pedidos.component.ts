@@ -5,7 +5,7 @@ import { Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
 import type {
   PresaleSellerOrder, PresaleSellerSearchOrder, PresaleSellerSearchResponse, PresaleSellerStatusResponse, SellerDayRecap,
 } from '@megadulces/contracts';
-import { MOTIVOS_CAJA, MOTIVOS_CANCELAR, MOTIVOS_CORREGIR, MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, textoDeJustificante, textoDeMotivo, type MotivoElegido } from '@megadulces/contracts';
+import { MOTIVOS_CAJA, MOTIVOS_CANCELAR, MOTIVOS_CORREGIR, MOTIVOS_PEDIR_QUITAR, MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION, textoDeJustificante, textoDeMotivo, type MotivoElegido } from '@megadulces/contracts';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.component';
 import { RouteDayService } from '../route-day.service';
@@ -15,6 +15,7 @@ import { VendorService } from '../vendor.service';
 import { RecuentoDiaService } from '../recuento-dia.service';
 import { articulosDelPedido, enOrdenDeCaptura, filtrarPedidos, type Articulo, type FiltroMisPedidos, type LineaDelPedido } from '../articulos-pedido';
 import { ajustar, cambiosDe, cuentaDe, deshacer, motivoSugerido, quitar, renglonEditable, type Edicion, type RenglonEditable } from '../editar-pedido';
+import { conPeticion, esRenglonVivo, peticionDe, puedePedirQuitar } from '../pedir-quitar';
 import { diasALaMano, esDia, hoyMx, nombreCorto as diaCorto, nombreLargo, sinVerFuera } from '../mis-pedidos-dia';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { VendorMisCotizacionesComponent } from './vendor-mis-cotizaciones.component';
@@ -78,6 +79,13 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
         [sub]="c.code + ' · ' + (c.customer_name || 'Cliente') + ' · ' + dinero(c.total) + ' · no se surte ni se cobra'"
         [opciones]="motivosCancelar" confirmarTexto="Cancelar el pedido" [busy]="guardandoMotivo()"
         (confirm)="confirmarCancelar(c, $event)" (cancel)="cancelando.set(null)"></app-vendor-motivo-sheet>
+    }
+    <!-- [MCP.56] Pedir quitar un producto de un pedido que ya se surte: la caja lo quita al revisar. -->
+    @if (pidiendoQuitar(); as pq) {
+      <app-vendor-motivo-sheet titulo="¿Por qué pides quitarlo?"
+        [sub]="pq.a.producto + ' · ' + pq.p.code + ' · la caja lo quita al revisar y no se cobra'"
+        [opciones]="motivosPedirQuitar" inicial="quitar" confirmarTexto="Pedir quitar" [busy]="guardandoMotivo()"
+        (confirm)="confirmarPedirQuitar(pq.p, pq.a, $event)" (cancel)="pidiendoQuitar.set(null)"></app-vendor-motivo-sheet>
     }
     <section class="mp">
       <!-- [MCP.16] Pedidos | Cotizaciones: la cotización tiene su lugar a la vista (antes, sólo un chip dentro de «Tomar pedido»). -->
@@ -374,6 +382,32 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                         }
                       </tbody>
                     </table>
+                    <!-- [MCP.56] Ya en surtido no se corrige, pero se PIDE quitar: la caja lo quita al revisar. Fuera de la
+                         tabla, para que la tabla siga diciendo sólo lo pedido contra lo surtido. -->
+                    @if (puedePedirQuitar(p)) {
+                      <div class="mp-pq">
+                        @for (a of arts; track a.clave) {
+                          @if (peticionDe(lineasArr(p), a.clave); as pq) {
+                            <p class="mp-pq-ya" role="status">Pediste quitar <b>{{ a.producto }}</b> · {{ pq.motivo }}@if (pq.nota) {: {{ pq.nota }}}. La caja lo quita al revisar.
+                              <button type="button" class="mp-art-re" [disabled]="ocupado() === p.order_id" (click)="retirarPeticion(p, a)" [attr.aria-label]="'Ya no quitar ' + a.producto">Ya no</button></p>
+                          }
+                        }
+                        @if (eligiendoQuitar() === p.order_id) {
+                          <b>¿Cuál quiere quitar el cliente?</b>
+                          @for (a of arts; track a.clave) {
+                            @if (esRenglonVivo(lineasArr(p), a.clave) && !peticionDe(lineasArr(p), a.clave)) {
+                              <button type="button" class="mp-acc-b mp-pq-b" [disabled]="ocupado() === p.order_id" (click)="pidiendoQuitar.set({ p: p, a: a })" [attr.aria-label]="'Pedir quitar ' + a.producto">{{ a.producto }}</button>
+                            }
+                          }
+                          <button type="button" class="mp-art-re" (click)="eligiendoQuitar.set(null)">No quitar nada</button>
+                        } @else {
+                          <button type="button" class="mp-acc-b" [disabled]="ocupado() === p.order_id" (click)="eligiendoQuitar.set(p.order_id)">
+                            <i class="pi pi-minus-circle" aria-hidden="true"></i> Pedir quitar un producto
+                          </button>
+                          <span class="mp-nota">Ya lo están surtiendo: no se corrige, pero la caja quita lo que pidas al revisar.</span>
+                        }
+                      </div>
+                    }
                   } @else if (lineasDe()[p.order_id] === 'error') {
                     <span class="mp-nota">No se pudieron cargar los artículos. <button type="button" class="mp-art-re" (click)="cargarLineas(p.order_id)">Reintentar</button></span>
                   } @else {
@@ -455,6 +489,9 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .mp-art-t .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .mp-art-cambio td { color: var(--warn-fg); font-weight: 600; }
     .mp-art-n { font-weight: 400; color: var(--text-muted); }
+    .mp-pq { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .mp-pq-ya { margin: 0; font-weight: 600; color: var(--warn-soft-fg); }
+    .mp-pq-b { flex: none; width: 100%; justify-content: flex-start; }
     .mp-art-re { border: 0; background: none; color: var(--brand-700); font-family: inherit; font-size: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
     .mp-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-lg); overflow: hidden; }
     .mp-card-nuevo { border-left: 4px solid var(--warn-fg); }
@@ -630,6 +667,15 @@ export class VendorMisPedidosComponent implements OnInit {
   private readonly rutaDia = inject(RouteDayService);
   readonly motivosCorregir = MOTIVOS_CORREGIR;
   readonly motivosCancelar = MOTIVOS_CANCELAR;
+  // ─── [MCP.56] Pedir quitar (con el surtido ya empezado) ───
+  readonly motivosPedirQuitar = MOTIVOS_PEDIR_QUITAR;
+  readonly puedePedirQuitar = puedePedirQuitar;
+  readonly peticionDe = peticionDe;
+  readonly esRenglonVivo = esRenglonVivo;
+  /** La hoja del motivo de «Pedir quitar»; `null` = cerrada. */
+  readonly pidiendoQuitar = signal<{ p: PresaleSellerOrder; a: Articulo } | null>(null);
+  /** El pedido cuya lista «¿Cuál quiere quitar?» está abierta. */
+  readonly eligiendoQuitar = signal<string | null>(null);
   /** Lo que la vendedora va cambiando de cada pedido: se conserva si cierra la tarjeta o se refresca la lista. */
   readonly ediciones = signal<Readonly<Record<string, Edicion>>>({});
   /** La hoja del motivo de «Guardar cambios» / «Agregar otro producto»; `null` = cerrada. */
@@ -1030,6 +1076,61 @@ export class VendorMisPedidosComponent implements OnInit {
         this.toast.add({ severity: 'error', summary: 'No se canceló', detail: e?.error?.message || 'Intenta de nuevo.', life: 12000 });
         this.actualizar();
       },
+    });
+  }
+
+  /** `[MCP.56]` Los renglones vivos ya cargados del pedido; `null` = todavía no (o falló). */
+  lineasArr(p: PresaleSellerOrder): LineaDelPedido[] | null {
+    const l = this.lineasDe()[p.order_id];
+    return Array.isArray(l) ? l : null;
+  }
+
+  /** `[MCP.56]` Manda la petición con su motivo; el servidor dice si todavía se puede. */
+  confirmarPedirQuitar(p: PresaleSellerOrder, a: Articulo, motivo: MotivoElegido): void {
+    if (this.guardandoMotivo()) return;
+    this.guardandoMotivo.set(true);
+    this.ocupado.set(p.order_id);
+    this.vendor.pedirQuitar(p.order_id, a.clave, motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.guardandoMotivo.set(false);
+        this.ocupado.set(null);
+        this.pidiendoQuitar.set(null);
+        this.eligiendoQuitar.set(null);
+        this.ponerPeticion(p.order_id, a.clave, r.removal_request);
+        this.toast.add({ severity: 'info', summary: 'Pedido a la caja', detail: `${a.producto}: la caja lo quita al revisar.` });
+      },
+      error: (e) => {
+        this.guardandoMotivo.set(false);
+        this.ocupado.set(null);
+        this.pidiendoQuitar.set(null);
+        this.toast.add({ severity: 'error', summary: 'No se pidió', detail: e?.error?.message || 'Intenta de nuevo.', life: 12000 });
+        this.actualizar();
+      },
+    });
+  }
+
+  /** `[MCP.56]` El cliente sí lo quiere: retira la petición. Se puede volver a pedir. */
+  retirarPeticion(p: PresaleSellerOrder, a: Articulo): void {
+    if (this.ocupado() === p.order_id) return;
+    this.ocupado.set(p.order_id);
+    this.vendor.pedirQuitar(p.order_id, a.clave, null).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.ocupado.set(null);
+        this.ponerPeticion(p.order_id, a.clave, null);
+        this.toast.add({ severity: 'info', summary: 'Ya no se quita', detail: a.producto });
+      },
+      error: (e) => {
+        this.ocupado.set(null);
+        this.toast.add({ severity: 'error', summary: 'No se pudo', detail: e?.error?.message || 'Intenta de nuevo.', life: 12000 });
+        this.actualizar();
+      },
+    });
+  }
+
+  private ponerPeticion(orderId: string, clave: string, rq: { at: string; reason: string; reason_note: string | null } | null): void {
+    this.lineasDe.update((m) => {
+      const l = m[orderId];
+      return Array.isArray(l) ? { ...m, [orderId]: conPeticion(l, clave, rq) } : m;
     });
   }
 
