@@ -1153,6 +1153,80 @@ y su baja medidas.
   noviembre contra 875 aplicaciones). Cierre: recepciones con piezas y peso validados, antes y después en la
   piloto (DR4).
 
+## 9b. La recepción por escaneo en CEDIS (Edgar, 2026-12-15)
+
+> Edgar, 2026-12-15: *«necesito que toda la mercancía que llegue se haga mediante código de barras, así validaremos que
+> la mercancía llegó […] a esta entrada se le agregará la fecha de caducidad de cada producto […] empezaremos con CEDIS
+> como canario e insertaremos los datos en la orden de entrada de Kepler»*, y a mitad del análisis: *«nosotros no
+> tomaremos la orden de entrada: nosotros vamos a generar la orden de entrada escribiéndola en Kepler con lo
+> necesario»*. Es el escalón 2 de este anexo (§5) con forma concreta: Recepción escribe la orden de entrada, como firmó
+> Edgar el 2026-12-05, pero escaneando en la Suite y no tecleando en Kepler. La maqueta (12 pantallas y la etiqueta),
+> auditada a 390 px en claro y oscuro: artefacto «Recepción por escaneo — CEDIS» de Edgar.
+
+```
+FICHA: Recepción por escaneo en CEDIS
+1. Acto:       recibir un camión validando cada producto con su código de barras, con la caducidad de cada caja,
+               y que la Suite escriba la orden de entrada X-A-40 en Kepler al cerrar.
+2. Quién:      Recepción de CEDIS en el andén (teléfono con lector + la PC del andén con su TSC); Compras, para los
+               códigos que Kepler no conoce. Personas: NO MEDIDO, se miden con uso.js y uso-movil.js antes de C3.
+3. Cuándo:     todos los días (CEDIS recibe ~9 aplicaciones al día). Sin evento con gente; se suelta fuera del horario
+               del andén y nunca en la veda de un inventario.
+4. Tamaño:     grande: tres papeles (Recepción, Compras, Kepler), escribe en Kepler y cambia lo que otras piezas leen.
+5. Datos:      la OC y el vale de kepler_ods.kdm1/kdm2 (el vale lo sigue capturando quien hoy lo captura, §3c); la
+               escalera de unidades de la ficha de CEDIS (kdii, sucursal 00); la caducidad y la caja, de la Suite.
+               Testigo: la orden de entrada que hoy captura Recepción en Kepler (en sombra, las dos a la vez).
+6. Heredado:   el Andén (/almacen/anden: escaneo, caducidad, sin red, Incompletos), escaneo-con-factor.ts, la
+               etiquetera de caja (RE.ETQ, en prod), la bandeja de código desconocido del 13+13 y kdii-codigo.ts.
+7. Decisiones: DR11–DR23, abajo.
+8. Rebanadas:  E1–E5, abajo. Cada una de C0 a C4.
+9. Pruebas:    cada pieza contra su testigo (la orden de entrada de Kepler en sombra); la etiqueta, con la prueba
+               física de RE.ETQ.3.5 en CEDIS; simulacro con Recepción en su equipo antes de encender.
+```
+
+**Lo medido el 2026-12-15** (prod, sólo lectura, 90 días de órdenes de entrada de CEDIS: 4,518 renglones en 794
+documentos; nivel B):
+
+| # | Hallazgo | Qué cambia en el diseño |
+|---|---|---|
+| M1 | La caja casi nunca trae un código que Kepler conozca: de 1,715 productos que llegan en caja, **8** tienen el código de su caja en la ficha; el «C» + clave lo pone Mega Dulces al etiquetar. El código de la pieza sí está en el 88 % | Al arrancar, casi todo producto pasa una vez por «código sin producto» (DR20). El código de 14 dígitos de la caja contiene el de la pieza en 22 de 35 productos con los dos (control cruzado: 0 de 38): sirve para **proponer** el producto, no para asignarlo |
+| M2 | En la orden de entrada de CEDIS, el renglón va en la unidad base con la caja al lado (`c55`/`c56`/`c58`) y `c9 = c56 × c58` en 4,518 de 4,518. El factor es el de la ficha en casi todos (3 productos cambiaron de caja en 90 días); ninguna caja partida | La Suite escribe igual: unidad base, cajas y factor de la ficha. La «caja» no siempre es la misma casilla (unidad dos en 1,122 renglones, tres en 2,203): se resuelve por la escalera |
+| M3 | Renglones que dicen «CJA» con la cantidad en paquetes: 17 % de los renglones con caja en 90 días, 46 % en diciembre (las OC de la Suite van en cajas, `[PQ.112.7]`) | Escribiendo en la unidad base desaparece |
+| M4 | La regla de 10: 56 % de los renglones traen 10 cajas o menos; con la regla se escanea 1 de cada 5 cajas (mediana por recepción: 78 cajas, 30 escaneos) | DR12 y DR13 |
+| M5 | Lo que llega por kilo: 135 renglones (3 %), casi todos con fracción. Los bultos sí se cuentan | Se teclean los kilos |
+| M6 | Vida mínima de caducidad: 9 de 1,853 productos con días en la ficha; las reglas de recepción son 2, por categoría y sin mínimo | DR19 |
+| M7 | 10 códigos están en dos productos de la ficha de CEDIS | Se desempata con la orden |
+| M8 | La orden de entrada de Kepler acepta **una** caducidad por documento (captura de Edgar del 15-dic) y casi nunca repite producto (6 de 4,515 renglones) | Un renglón por producto; la caducidad por caja vive en la Suite (DR15) |
+| M9 | La etiquetera de la Suite (RE.ETQ) está en prod y se usó una vez (12 etiquetas, 2-dic). La de Kepler no se lee. En la etiqueta de 32 mm el código cabe hasta 29 mm: `C70106` mide 22.5 mm; un número de 10 dígitos, 22.5 mm; «C» + clave + 6 dígitos ya no cabe | DR21: el número único |
+| M10 | El color del rollo es el **mes en que llega** la mercancía, en ciclo de 4 colores (cartel del andén, foto de Edgar del 15-dic) | Un rollo por mes: no se cambia de rollo entre productos |
+
+**Decisiones** (siguen la numeración del anexo; las de esta sección se pidieron el 2026-12-15):
+
+| # | Decisión | Estado |
+|---|---|---|
+| **DR11** | CEDIS es el canario de la recepción por escaneo (DR4 sigue siendo la 08 para el vale) | ✅ pedido de Edgar, 2026-12-15 |
+| **DR12** | Exactamente 10 cajas: se escanean (recomendación) o se teclean | ⬜ |
+| **DR13** | Conteo ciego al teclear: no se muestra lo pedido (recomendación: sí) | ⬜ |
+| **DR14** | Quién da de alta el código en Kepler: Compras a mano (recomendación, para el canario) o la Suite escribe la casilla | ⬜ |
+| **DR15** | Qué caducidad va en la cabecera de la orden de entrada: la más próxima del documento (recomendación) | ⬜ |
+| **DR16** | Equipo: teléfono con lector en el andén y la PC con su TSC (recomendación) | ⬜ |
+| **DR17** | Al encender, Recepción deja de capturar la orden de entrada en Kepler: la escribe la Suite | ✅ pedido de Edgar, 2026-12-15 |
+| **DR18** | Etiqueta única por caja | ✅ Edgar, 2026-12-15 |
+| **DR19** | Vida mínima de caducidad: quién la captura; recomendación: el canario sólo anota la fecha | ⬜ |
+| **DR20** | Código de caja desconocido: lo liga quien recibe a un producto de la orden y Compras confirma (recomendación), o se aparta la caja | ⬜ |
+| **DR21** | El código de barras de la etiqueta es un número único de 10 dígitos; «C» + clave va en texto | ✅ Edgar, 2026-12-15 |
+| **DR22** | Imprime la PC del andén con su TSC, al escanear cada caja | ✅ Edgar, 2026-12-15 (hay PC con TSC en el andén) |
+| **DR23** | Etiqueta horizontal (mismo rollo, impresa girada, barra a 3 puntos por módulo) con caducidad en bloque negro y mes de recepción en recuadro; el color del rollo se conserva (mes de llegada) | ✅ Edgar, 2026-12-15 |
+
+**Rebanadas**, en orden. La E1 sirve sola y no depende de ninguna decisión abierta:
+
+| Rebanada | Item | Qué | Depende de |
+|---|---|---|---|
+| **E1** | `[PQ.112.12]` | La caja tiene número: la tabla de cajas con su número único, el color del rollo por mes como dato con dueño, la etiqueta horizontal y la lectura del número en el buscador de códigos | DR18, DR21–DR23 (firmadas) |
+| **E2** | `[PQ.112.13]` | El escaneo en el Andén de CEDIS **en sombra**: un producto a la vez, caducidad por caja, la regla de 10, kilos, la PC del andén imprimiendo, código sin producto. No escribe en Kepler: Recepción sigue capturando la orden de entrada, y se comparan | DR12, DR13, DR16, DR19, DR20 |
+| **E3** | `[PQ.112.14]` | La bandeja de Compras para los códigos ligados en el andén | DR14, DR20 |
+| **E4** | `[PQ.112.6]` | El escritor de la orden de entrada (ya es item): unidad base con la caja al lado, interruptor por sucursal, tope diario, llave de idempotencia, ensayo contra el Kepler vivo sin guardar | DR15, DR17; la regla del costo medida (foto 31-dic, comparación 2-ene) |
+| **E5** | `[PQ.112.15]` | Encender en CEDIS: simulacro con Recepción, métrica de antes y después, Recepción deja de capturar la orden de entrada | todo lo anterior |
+
 ## 10. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
@@ -1181,6 +1255,7 @@ y su baja medidas.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-15 | ⭐ **Edgar pide la recepción por escaneo en CEDIS** (§9b): todo producto se valida con su código de barras, con la caducidad de cada caja, y la Suite escribe la orden de entrada en Kepler. Maqueta de 12 pantallas y la etiqueta, auditada a 390 px. Medido en prod (90 días de CEDIS): la caja casi nunca trae un código que Kepler conozca (8 de 1,715 productos), la orden de entrada va en unidad base con la caja al lado (4,518 de 4,518), la regla de 10 deja 1 de cada 5 cajas por escanear. Firma DR11, DR17, DR18 y DR21–DR23; quedan DR12–DR16, DR19 y DR20 con su recomendación. Nacen `[PQ.112.12]`–`[PQ.112.15]`; E1 (la caja tiene número) arranca ya | Edgar · Claude |
 | 2026-12-14 | **R1.a construida** (arriba, en la ficha). La vista publica `en_camino` y `cerrada` cuenta sólo la orden de entrada viva. Con las dos reglas sobre la misma foto, «en camino» pasa de 234 a 269 y OC abiertas de 258 a 269, sin ninguna diferencia sin explicar. No es el 286 de la ficha porque el ODS es vivo y la foto del 13-dic ya no se repite. La prueba nueva da 19 de 19 y 7 fallas con la regla vieja. Falta el PR, la migración en prod y el simulacro | Francisco · Claude |
 | 2026-12-13 | ⭐ **Edgar firma la ficha de R1** (`MegaDulces_PM#138`). D1, sí: el antes y el después sobre el mismo corte de 120 días, con la cifra exacta (286 / 286 / 37) y cada diferencia explicada. D2, sí a las dos pruebas, y la de supervivencia ya no se salta sola sin datos. D3, sí. El simulacro lo propone Francisco cuando R1 esté probado en el CI. La prueba de existencia negativa se pide antes de cambiarla | Edgar · Francisco · Claude |
 | 2026-12-13 | **La ficha de R1** (arriba del anexo), con lo medido antes del código. La pieza de «llegó» ya existe a medias (`cerrada`), pero cuenta órdenes de entrada canceladas: 69 OC de 120 días, 12 de ellas no canceladas. Lo que saca hoy de «en camino» a una OC con vale sin orden es el estado de Kepler (F o R): son 37. Existencia negativa liga por SKU, y 22 de sus 59 negativos «por vale» tienen su orden de entrada (139 de sus 175 vales). Se corrige §3i: el sugerido no resta el tránsito, así que R1 no cambia ninguna cantidad sugerida. Esperan a Edgar D1 (el control con la cifra esperada), D2 (dos pruebas fuera del permiso) y D3 (lo por renglón, con R3) | Francisco · Claude |
