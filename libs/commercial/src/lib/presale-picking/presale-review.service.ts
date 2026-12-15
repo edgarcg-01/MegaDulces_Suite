@@ -152,6 +152,8 @@ export class PresaleReviewService {
           sku, unit: r.unit, factor: r.factor,
           ordered: r.ordered, picked: r.picked, restorable: r.restorable, stock,
           ...(r.substitutes_for ? { substitutes_for: r.substitutes_for } : {}),
+          // [MCP.56] La petición del vendedor de quitarlo: sin esto la cajera nunca la veía.
+          ...(r.removal_request ? { removal_request: r.removal_request } : {}),
           ...(codigos ? { codes: sku ? codigos.get(sku) ?? [] : [] } : {}),
           count_mode: modoDeConteo(r, regla.umbral),
         };
