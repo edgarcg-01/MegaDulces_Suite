@@ -24,6 +24,8 @@ suite('[PQ.112.6] E4d — la pasada de la orden de entrada (rol de la app, base 
   let base: BaseDesechable;
   let respuestas: Map<string, () => Promise<IntentoDeOrden>>;
   let llamadas: string[];
+  /** El freno con que la pasada llamó al escritor, por OC. */
+  let frenos: Map<string, boolean>;
   let pasada: OrdenEntradaKeplerService;
 
   const comoApp = <R>(fn: (trx: Knex.Transaction) => Promise<R>) =>
@@ -40,8 +42,9 @@ suite('[PQ.112.6] E4d — la pasada de la orden de entrada (rol de la app, base 
     get global() { return base.knex; },
   });
   const kepler = {
-    escribir: async (sucursal: string, oc: string): Promise<IntentoDeOrden> => {
+    escribir: async (sucursal: string, oc: string, _recibido: unknown, opciones?: { frenoPorMes: boolean }): Promise<IntentoDeOrden> => {
       llamadas.push(`${sucursal}/${oc}`);
+      frenos.set(oc, opciones?.frenoPorMes ?? true);
       const r = respuestas.get(oc);
       if (!r) throw new Error(`el doble no sabe qué contestar para la OC ${oc}`);
       return r();
@@ -58,19 +61,20 @@ suite('[PQ.112.6] E4d — la pasada de la orden de entrada (rol de la app, base 
   const fila = async (oc: string) =>
     (await base.knex('commercial.purchase_entry_kepler_writes').where({ oc_folio: oc }).first('status', 'attempts', 'note', 'entry_folio', 'voucher_folio', 'entry_captured_by')) as
       { status: string; attempts: number; note: string | null; entry_folio: string | null; voucher_folio: string | null; entry_captured_by: string | null };
-  const interruptor = (sucursal: string, encendida: boolean, tope_dia: number | null) =>
-    base.knex('commercial.kepler_push_switch').insert({ tenant_id: T, sucursal, tipo: 'orden_entrada', encendida, tope_dia })
-      .onConflict(['tenant_id', 'sucursal', 'tipo']).merge(['encendida', 'tope_dia']);
+  const interruptor = (sucursal: string, encendida: boolean, tope_dia: number | null, reinicia_acumulados = true) =>
+    base.knex('commercial.kepler_push_switch').insert({ tenant_id: T, sucursal, tipo: 'orden_entrada', encendida, tope_dia, reinicia_acumulados })
+      .onConflict(['tenant_id', 'sucursal', 'tipo']).merge(['encendida', 'tope_dia', 'reinicia_acumulados']);
 
   beforeAll(async () => {
     base = await crearBaseDesechable(URL, 'oe4d');
-    const ocupado = await base.knex('commercial.purchase_entry_kepler_writes').whereIn('sucursal', ['84', '85', '86']).first();
-    if (ocupado) throw new Error('La base ya tiene recepciones cerradas de 84-86: esta prueba necesita esos códigos libres.');
+    const ocupado = await base.knex('commercial.purchase_entry_kepler_writes').whereIn('sucursal', ['83', '84', '85', '86']).first();
+    if (ocupado) throw new Error('La base ya tiene recepciones cerradas de 83-86: esta prueba necesita esos códigos libres.');
     pasada = new OrdenEntradaKeplerService(tk() as never, kepler as never);
   });
 
   beforeEach(() => {
     llamadas = [];
+    frenos = new Map();
     // La OC de la 85 que espera su vale sigue en cada pasada desde que se encola: siempre contesta «esperar».
     respuestas = new Map([['8500001', async (): Promise<IntentoDeOrden> => ({ tipo: 'sin_vale', caso: 'esperar', motivo: 'Recepción todavía no captura el vale de esta OC en Kepler: se escribe cuando esté' })]]);
   });
@@ -153,6 +157,38 @@ suite('[PQ.112.6] E4d — la pasada de la orden de entrada (rol de la app, base 
     await Promise.all([a, b]);
     expect(llamadas.filter((x) => x.startsWith('84/'))).toEqual(['84/8400003']);
     expect(await fila('8400003')).toMatchObject({ status: 'escrito', attempts: 2, entry_folio: '0001201' });
+  });
+
+  it('sucursal medida sin reinicio: sin freno por mes si el acumulado cuadra con su kardex; si no cuadra, a mano sin llamar a Kepler', async () => {
+    await interruptor('83', true, null, false);
+    // Lo que el ODS trae de Kepler: el acumulado de entradas del producto y su kardex, que hoy suman lo mismo (anexo R §3g).
+    await base.knex('kepler_ods.kdik').insert({ sucursal: '83', c1: '83', c2: 'A1', c5: 30 });
+    await base.knex('kepler_ods.kdij').insert({
+      sucursal: '83', c1: '83', c2: 1, c3: 'A1', c4: 'X', c5: 'A', c6: 40, c7: 1, c8: '0000001', c9: 1, c10: '2026-12-01', c11: 30, c30: 'E',
+    });
+    await encolar('83', '8300001', 20);
+    respuestas.set('8300001', escrita('0001600', '0001300'));
+    await pasada.pasada(T, HOY);
+    expect(frenos.get('8300001')).toBe(false);
+    expect(await fila('8300001')).toMatchObject({ status: 'escrito', entry_folio: '0001300' });
+
+    // Kepler reinició el acumulado (quedó por debajo de su kardex): la OC va a mano y el escritor ni se llama.
+    await base.knex('kepler_ods.kdik').where({ sucursal: '83', c2: 'A1' }).update({ c5: 10 });
+    await encolar('83', '8300002', 10);
+    respuestas.set('8300002', escrita('0001601', '0001301'));
+    await pasada.pasada(T, HOY);
+    expect(llamadas).not.toContain('83/8300002');
+    const f = await fila('8300002');
+    expect(f.status).toBe('a_mano');
+    expect(f.note).toContain('A1: sus entradas acumuladas no son la suma de su kardex');
+  });
+
+  it('con el dato por defecto (la sucursal puede reiniciar), el escritor frena por mes', async () => {
+    await interruptor('86', true, null);
+    await encolar('86', '8600003', 5);
+    respuestas.set('8600003', escrita('0001302', '0001102'));
+    await pasada.pasada(T, '2099-01-02');
+    expect(frenos.get('8600003')).toBe(true);
   });
 
   it('la firma del oyente cambia cuando el ODS trae el vale de una OC pendiente, y no cambia sin nada nuevo', async () => {

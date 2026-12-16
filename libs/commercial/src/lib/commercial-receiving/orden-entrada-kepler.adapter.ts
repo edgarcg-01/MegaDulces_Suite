@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { urlDeServidor, type Env } from '@megadulces/platform-core';
 
-import { escribirOrdenEntrada, renglonesDelVale, valesDeLaOc } from './kepler-orden-entrada';
+import { escribirOrdenEntrada, renglonesDelVale, valesDeLaOc, type OpcionesDeLaOrden } from './kepler-orden-entrada';
 import { cuadrarConElVale, valeParaEscribir, type IntentoDeOrden, type RecibidoDelProducto, type ValeDeLaOc } from './orden-entrada-kepler.pasada';
 
 /**
@@ -37,7 +37,7 @@ export class KeplerOrdenEntradaAdapter implements OnModuleDestroy {
     await Promise.all([...this.pools.values()].map((p) => p.end().catch(() => undefined)));
   }
 
-  async escribir(sucursal: string, ocFolio: string, recibido: readonly RecibidoDelProducto[]): Promise<IntentoDeOrden> {
+  async escribir(sucursal: string, ocFolio: string, recibido: readonly RecibidoDelProducto[], opciones: OpcionesDeLaOrden = { frenoPorMes: true }): Promise<IntentoDeOrden> {
     const srv = urlDeServidor(sucursal, this.env);
     if (!srv.ok) return { tipo: 'no_conecta', motivo: srv.motivo, reintentable: false };
 
@@ -58,7 +58,7 @@ export class KeplerOrdenEntradaAdapter implements OnModuleDestroy {
       if (!cuadre.ok) {
         return { tipo: 'vale', vale, res: { ok: false, motivo: `Lo recibido no cuadra con el vale ${vale.folio} (se captura a mano): ${cuadre.diferencias.join('; ')}`, reintentable: false } };
       }
-      const res = await escribirOrdenEntrada(c, v, cuadre.valor);
+      const res = await escribirOrdenEntrada(c, v, cuadre.valor, opciones);
       if (res.ok && !res.yaExistia) {
         await c.query('COMMIT');
         abierta = false;
