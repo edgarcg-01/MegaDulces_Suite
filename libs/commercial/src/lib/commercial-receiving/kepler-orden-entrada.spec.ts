@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 
 import { diferenciasConElVale, reinicioPosible, selectConCambios, type RenglonDelVale } from './kepler-orden-entrada';
 
