@@ -36,6 +36,17 @@ export function altaSinClicEncendida(sucursal: string, env: Env): Resolucion<str
 }
 
 /**
+ * `[CAU.1.8]` Cuántos cobros puede registrar la Suite SOLA en un día, contando todas las sucursales:
+ * `KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA` (entero ≥ 0). Un dato del secreto, no un número del código (ley 5): lo
+ * fijó Edgar en 50 el 2026-12-16. ⛔ Sin la línea, o ilegible, el tope es 0: sin tope declarado no se registra nada solo.
+ */
+export function topeSinClicPorDia(env: Env): number {
+  const v = valorDeEnv(env, 'KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA');
+  if (!v || !/^\d{1,4}$/.test(v.trim())) return 0;
+  return Number(v.trim());
+}
+
+/**
  * La sesión del programa Kepler con la que se pide el alta. El servidor de Kepler escucha en el mismo equipo que su
  * Postgres (medido el 2026-12-14: el puerto 1801 contesta en el host de `KEPLER_PUSH_URL_<NN>` de la 01, la 06 y la
  * 08), así que el host sale de esa URL. Usuario, contraseña, rol y nombre: `KEPLER_COBRO_*` del secreto (D12).
@@ -84,6 +95,11 @@ export class CobroClienteKeplerAdapter {
   /** `[CAU.1.7]` Registra sola (sin clic): su interruptor propio Y el de escritura con su sesión. */
   sinClic(sucursal: string): boolean {
     return altaSinClicEncendida(sucursal, this.env).ok && this.encendida(sucursal).encendida;
+  }
+
+  /** `[CAU.1.8]` El tope diario de lo que se registra sin clic (0 = nada). */
+  topeSinClic(): number {
+    return topeSinClicPorDia(this.env);
   }
 
   /** Las sucursales donde hoy se registra: todas las del secreto con su interruptor y su sesión, no sólo las del periodo. */

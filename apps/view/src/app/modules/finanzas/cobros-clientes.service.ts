@@ -1,7 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type {
+  CobrosClientesDto, CobrosDeClienteDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto,
+} from '@megadulces/contracts';
 
 import { environment } from '../../../environments/environment';
 
@@ -40,5 +42,10 @@ export class CobrosClientesApi {
   /** `[CAU.1.7]` Los clientes con pagos del banco por registrar (30 días), para la lista de Crédito. Tarda lo que la bandeja. */
   pendientes(): Observable<PagosPendientesDto> {
     return this.http.get<PagosPendientesDto>(`${this.base}/pendientes`);
+  }
+
+  /** `[CAU.1.8]` Lo que la Suite registró (o intentó) en Kepler en los últimos `dias`, sola o con clic, y el tope de hoy. */
+  escritas(dias = 30): Observable<CobrosEscritosPorSuiteDto> {
+    return this.http.get<CobrosEscritosPorSuiteDto>(`${this.base}/escritas`, { params: { dias } });
   }
 }

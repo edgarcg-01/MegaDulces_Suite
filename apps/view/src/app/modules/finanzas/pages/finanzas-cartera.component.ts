@@ -46,6 +46,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { CarteraSegmentsComponent } from '../cartera-segments.component';
 import { CarteraPagosBancoComponent } from '../components/cartera-pagos-banco.component';
 import { CarteraPagosPendientesComponent } from '../components/cartera-pagos-pendientes.component';
+import { CarteraEscritasSuiteComponent } from '../components/cartera-escritas-suite.component';
 import { mensajeEstadoCuenta, mensajeVendedor, pdfPublicoDelEnlace, type PeriodoMensaje } from '../estado-cuenta-mensaje';
 import { MESES_ESTADO_CUENTA_POR_DEFECTO, PERIODOS_ESTADO_CUENTA, dateFromDelPeriodo, masNuevaPrimero, pagadaEnPeriodo, proximoVencimiento, resumenPeriodo, type PeriodoEstadoCuenta } from '@megadulces/contracts';
 import { abrirPestanaParaPdf, cerrarPestanaDePdf, entregarPdf } from '../../../shared/util/abrir-pdf';
@@ -62,7 +63,7 @@ import { mensajeDeErrorBlob } from '../../../core/http/blob-error';
   selector: 'app-finanzas-cartera',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, CarteraSegmentsComponent, CommonModule, FormsModule, RouterModule, ButtonModule, SelectModule, InputTextModule, DialogModule, DatePickerModule, ToggleSwitchModule, MetricStripComponent, FreshnessPillComponent, LoadStateComponent, SucursalPipe, ContextHelpComponent, CarteraPagosBancoComponent, CarteraPagosPendientesComponent],
+  imports: [RouterLink, CarteraSegmentsComponent, CommonModule, FormsModule, RouterModule, ButtonModule, SelectModule, InputTextModule, DialogModule, DatePickerModule, ToggleSwitchModule, MetricStripComponent, FreshnessPillComponent, LoadStateComponent, SucursalPipe, ContextHelpComponent, CarteraPagosBancoComponent, CarteraPagosPendientesComponent, CarteraEscritasSuiteComponent],
   template: `
     <div class="surf-page in">
       <!-- La barra de Finanzas FALTABA acá: esta pantalla era la única del proyecto sin
@@ -140,6 +141,8 @@ import { mensajeDeErrorBlob } from '../../../core/http/blob-error';
       <!-- [CAU.1.7] Lo que espera a Crédito, antes de la lista: los clientes con pagos del banco que Kepler no tiene.
            Un clic abre el detalle, donde se registran. Llega después de la lista (tarda lo que la bandeja de Bancos). -->
       <app-cartera-pagos-pendientes (abrir)="abrirCuenta($event.sucursal, $event.cliente, $event.cliente_nombre || $event.cliente)" />
+      <!-- [CAU.1.8] Lo que la Suite ya registró en Kepler (sola o con el botón); lo que pide revisión, siempre a la vista. -->
+      <app-cartera-escritas-suite (abrir)="abrirCuenta($event.sucursal, $event.cliente, $event.cliente_nombre || $event.cliente)" />
 
       @if (csvAviso(); as av) {
         <p class="ct-csv-aviso" [class.ct-pdf-err]="av.error" role="status"><i class="pi" [class.pi-info-circle]="!av.error" [class.pi-exclamation-triangle]="av.error" aria-hidden="true"></i> {{ av.texto }}</p>
@@ -565,7 +568,7 @@ import { mensajeDeErrorBlob } from '../../../core/http/blob-error';
         </div>
         <!-- [CAU.1.7] Edgar, 2026-12-16: «la menor cantidad de clics y de interfaces». Crédito abre este detalle y nunca
              abrió Bancos: los depósitos del banco de este cliente (30 días) se ven y se registran en Kepler aquí. -->
-        <app-cartera-pagos-banco [sucursal]="det.cliente.sucursal" [cliente]="det.cliente.cliente_code" (registrado)="pagosPendientes()?.cargar()" />
+        <app-cartera-pagos-banco [sucursal]="det.cliente.sucursal" [cliente]="det.cliente.cliente_code" (registrado)="pagosPendientes()?.cargar(); escritasSuite()?.cargar()" />
         <!-- [GP.R.4] Los centavos sueltos del cliente. El acto va DONDE EL RESTO YA SE VE: la ficha se abre
              867 veces al mes (medido), asi que una bandeja aparte seria una segunda lista del mismo hecho. -->
         @if (restosCliente(); as rs) {
@@ -1050,6 +1053,7 @@ export class FinanzasCarteraComponent implements OnInit {
   readonly data = signal<CarteraResp | null>(null);
   /** [CAU.1.7] La línea de pagos del banco por registrar: se vuelve a leer cuando el detalle registra uno. */
   readonly pagosPendientes = viewChild(CarteraPagosPendientesComponent);
+  readonly escritasSuite = viewChild(CarteraEscritasSuiteComponent);
   readonly detalle = signal<CarteraDetalle | null>(null);
   /** Estado del drill: el diálogo abre al click y dice si carga o si falló (antes callaba). */
   readonly detalleOpen = signal(false);

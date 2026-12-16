@@ -7,7 +7,7 @@ import { candidatosSinClic } from './cobros-clientes.armado';
 import { CobrosClientesSinClicAvisoService } from './cobros-clientes-sin-clic.aviso.service';
 import { CANAL_COBROS_CLIENTES } from './aviso-cobros-clientes';
 import { FinanceBankModule } from '../finance-bank.module';
-import { CobroClienteKeplerAdapter, altaSinClicEncendida } from './registrar-cobro.kepler';
+import { CobroClienteKeplerAdapter, altaSinClicEncendida, topeSinClicPorDia } from './registrar-cobro.kepler';
 
 /**
  * `[CAU.1.7]` Registrar sin clic: al subir el estado de cuenta, los depósitos nuevos pasan por el motor del botón, sólo
@@ -59,7 +59,7 @@ describe('[CAU.1.7] candidatosSinClic', () => {
 });
 
 describe('[CAU.1.7] pasadaSinClic', () => {
-  const servicio = (env: Record<string, string>, renglones: CobroClienteDto[], respuesta: (key: string) => RegistroCobroClienteDto | Error) => {
+  const servicio = (env: Record<string, string>, renglones: CobroClienteDto[], respuesta: (key: string) => RegistroCobroClienteDto | Error, hechosHoy = 0) => {
     const llamadas: Array<[string, boolean, string]> = [];
     const rangos: string[][] = [];
     const svc = new (class extends CobrosClientesService {
@@ -73,6 +73,7 @@ describe('[CAU.1.7] pasadaSinClic', () => {
         if (r instanceof Error) throw r;
         return r;
       }
+      protected override async intentosSinClicDeHoy(): Promise<number> { return hechosHoy; }
     })({} as TenantKnexService, {} as TenantContextService, adaptador(env));
     return { svc, llamadas, rangos };
   };
@@ -85,13 +86,54 @@ describe('[CAU.1.7] pasadaSinClic', () => {
   });
 
   it('encendido: 7 días, cada candidato por el motor sin ensayo y marcado sin clic; un error no detiene a los demás', async () => {
-    const { svc, llamadas, rangos } = servicio({ ...escritura06, KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_06: 'encendida' },
+    const { svc, llamadas, rangos } = servicio({ ...escritura06, KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_06: 'encendida', KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: '50' },
       [renglon({ renglon_banco: 'A', fecha_banco: '2026-12-10' }), renglon({ renglon_banco: 'B', fecha_banco: '2026-12-11' }), renglon({ renglon_banco: 'C', fecha_banco: '2026-12-12' }), renglon({ renglon_banco: 'D', testigo: 'coincide' })],
       (k) => (k === 'B' ? new Error('Kepler no contestó') : res(k === 'A' ? 'escrito' : 'cedido')));
     expect(await svc.pasadaSinClic()).toEqual({ apagado: false, candidatos: 3, cuenta: { escrito: 1, error: 1, cedido: 1 } });
     expect(llamadas).toEqual([['A', false, 'sin_clic'], ['B', false, 'sin_clic'], ['C', false, 'sin_clic']]);
     const [desde, hasta] = rangos[0];
     expect((Date.parse(hasta) - Date.parse(desde)) / 86_400_000).toBe(7);
+  });
+});
+
+describe('[CAU.1.8] el tope diario de lo que se registra solo', () => {
+  const sinClic06 = { ...escritura06, KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_06: 'encendida' };
+  const tres = [renglon({ renglon_banco: 'A', fecha_banco: '2026-12-10' }), renglon({ renglon_banco: 'B', fecha_banco: '2026-12-11' }), renglon({ renglon_banco: 'C', fecha_banco: '2026-12-12' })];
+  const servicio = (env: Record<string, string>, hechosHoy: number) => {
+    const llamadas: string[] = [];
+    const svc = new (class extends CobrosClientesService {
+      override async bandeja(): Promise<CobrosClientesDto> { return { renglones: tres } as CobrosClientesDto; }
+      override async registrar(key: string): Promise<RegistroCobroClienteDto> { llamadas.push(key); return { estado: 'escrito', folio: 'F', uuid: null, motivo: null }; }
+      protected override async intentosSinClicDeHoy(): Promise<number> { return hechosHoy; }
+    })({} as TenantKnexService, {} as TenantContextService, adaptador(env));
+    return { svc, llamadas };
+  };
+
+  it('el tope es un entero del secreto; sin la línea o ilegible es 0', () => {
+    expect(topeSinClicPorDia({ KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: '50' })).toBe(50);
+    expect(topeSinClicPorDia({ KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: ' 7 ' })).toBe(7);
+    expect(topeSinClicPorDia({ KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: 'cincuenta' })).toBe(0);
+    expect(topeSinClicPorDia({ KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: '-5' })).toBe(0);
+    expect(topeSinClicPorDia({})).toBe(0);
+  });
+
+  it('⛔ sin tope declarado no registra nada solo: todo se queda por registrar', async () => {
+    const { svc, llamadas } = servicio(sinClic06, 0);
+    expect(await svc.pasadaSinClic()).toEqual({ apagado: false, candidatos: 3, cuenta: { tope: 3 } });
+    expect(llamadas).toEqual([]);
+  });
+
+  it('lo ya intentado hoy cuenta: con tope 2 y uno hecho, registra sólo el más viejo', async () => {
+    const { svc, llamadas } = servicio({ ...sinClic06, KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: '2' }, 1);
+    expect(await svc.pasadaSinClic()).toEqual({ apagado: false, candidatos: 3, cuenta: { tope: 2, escrito: 1 } });
+    expect(llamadas).toEqual(['A']);
+  });
+
+  it('tope gastado: nada; con lugar de sobra: todos', async () => {
+    expect((await servicio({ ...sinClic06, KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: '50' }, 50).svc.pasadaSinClic()).cuenta).toEqual({ tope: 3 });
+    const libre = servicio({ ...sinClic06, KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA: '50' }, 10);
+    expect((await libre.svc.pasadaSinClic()).cuenta).toEqual({ escrito: 3 });
+    expect(libre.llamadas).toEqual(['A', 'B', 'C']);
   });
 });
 

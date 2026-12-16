@@ -1,13 +1,15 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type {
+  CobrosClientesDto, CobrosDeClienteDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto,
+} from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
 import { armarCobrosClientes, candidatosSinClic, conRegistro, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
 import { leerCodigosDeCliente, rfcQueIdentifica } from './propuesta-cobro';
 import {
-  bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerAltasEscritas, leerRenglonParaAlta, nombreDeSucursalKepler,
+  TABLA_ALTAS, bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerAltasEscritas, leerCobrosEscritos, leerRenglonParaAlta, nombreDeSucursalKepler,
   registrosDelRango,
 } from './registrar-cobro.bitacora';
 import { cobrosSinTimbre, HORAS_PARA_AVISAR } from './sin-timbre';
@@ -127,6 +129,20 @@ export class CobrosClientesService {
   }
 
   /** `[CAU.1.6]` Los cobros de la Suite que Kepler no timbró, a las 48 h: lo que cuenta la campana. */
+  /**
+   * `[CAU.1.8]` «Escritas por la Suite»: lo que la Suite intentó registrar en Kepler en los últimos `dias` (sola o con
+   * clic), con lo que pasó, y cuánto del tope de hoy ya se usó. Sólo lee.
+   */
+  async escritas(dias: number): Promise<CobrosEscritosPorSuiteDto> {
+    const n = Math.trunc(Number(dias));
+    if (!Number.isFinite(n) || n < 1 || n > DIAS_MAXIMOS) throw new BadRequestException(`dias: de 1 a ${DIAS_MAXIMOS}`);
+    const hasta = ahoraMx().hoy;
+    const desde = restarDias(hasta, n - 1);
+    const tenantId = this.tenantCtx.requireTenantId();
+    const cobros = await this.tk.run(tenantId, (trx) => leerCobrosEscritos(trx, desde));
+    return { desde, hasta, cobros, hoy: { tope: this.kepler.topeSinClic(), usados: await this.intentosSinClicDeHoy(hasta) }, desde_horas: HORAS_PARA_AVISAR };
+  }
+
   async sinTimbre(): Promise<CobrosSinTimbreDto> {
     const tenantId = this.tenantCtx.requireTenantId();
     const escritas = await this.tk.run(tenantId, (trx) => leerAltasEscritas(trx));
@@ -146,7 +162,11 @@ export class CobrosClientesService {
     const hasta = ahoraMx().hoy;
     const b = await this.bandeja(restarDias(hasta, DIAS_SIN_CLIC), hasta);
     const candidatos = candidatosSinClic(b.renglones, (s) => this.kepler.sinClic(s));
-    for (const key of candidatos) {
+    // `[CAU.1.8]` El tope del día: lo que la Suite ya intentó sola hoy cuenta, salga como salga. Lo que no cabe se queda
+    // «por registrar», con su botón, y entra mañana o con un clic.
+    const restan = Math.max(0, this.kepler.topeSinClic() - (candidatos.length ? await this.intentosSinClicDeHoy(hasta) : 0));
+    if (candidatos.length > restan) cuenta['tope'] = candidatos.length - restan;
+    for (const key of candidatos.slice(0, restan)) {
       let estado: string;
       try {
         estado = (await this.registrar(key, false, 'sin_clic')).estado;
@@ -157,6 +177,22 @@ export class CobrosClientesService {
       cuenta[estado] = (cuenta[estado] ?? 0) + 1;
     }
     return { apagado: false, candidatos: candidatos.length, cuenta };
+  }
+
+  /**
+   * `[CAU.1.8]` Cuántos registros empezó hoy la Suite sola (sin persona: `created_by` nulo), en todas las sucursales.
+   * Cuenta el intento, no el resultado: un rechazado también gastó su lugar del día.
+   */
+  protected async intentosSinClicDeHoy(hoy: string): Promise<number> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(tenantId, async (trx) => {
+      const r = await trx.raw(
+        `SELECT count(*)::int AS n FROM ${TABLA_ALTAS}
+          WHERE created_by IS NULL AND created_at >= (?::date)::timestamp AT TIME ZONE 'America/Mexico_City'`,
+        [hoy],
+      );
+      return Number(r.rows[0]?.n ?? 0);
+    });
   }
 
   /** `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`). */

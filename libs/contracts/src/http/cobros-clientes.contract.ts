@@ -207,3 +207,48 @@ export interface PagosPendientesDto {
   dias: number;
   clientes: PagoPendienteDeClienteDto[];
 }
+
+/**
+ * `[CAU.1.8]` Un cobro que la Suite intentó registrar en Kepler (la bitácora), con lo que pasó. `escrito`: lo registró
+ * la Suite · `cedido`: Kepler ya lo tenía · `rechazado`: no se escribió nada · `en_duda`: se mandó y no se leyó la
+ * respuesta · `escribiendo`: va en camino. `timbrado` y `cancelado` los dice Kepler (el ODS), no la Suite.
+ */
+export interface CobroEscritoPorSuiteDto {
+  renglon_banco: string;
+  fecha_banco: string;
+  sucursal: string;
+  cliente: string;
+  cliente_nombre: string | null;
+  /** La factura que pagaba, `UD0801-0001234`. */
+  factura: string;
+  /** Con impuestos: lo que entró al banco. */
+  importe: number;
+  forma_pago: string;
+  estado: 'escribiendo' | 'escrito' | 'cedido' | 'rechazado' | 'en_duda' | 'apagado';
+  /** El folio del cobro `U-A-7` en Kepler, cuando lo hay. */
+  folio: string | null;
+  /** Kepler ya tiene el nodo de pago del CFDI (`kdfe33pagm1`). `null` = no aplica (sin folio). */
+  timbrado: boolean | null;
+  /** Kepler lo canceló. */
+  cancelado: boolean;
+  /** `sola`: lo registró la Suite al subir el estado de cuenta; `clic`: una persona apretó el botón. */
+  origen: 'sola' | 'clic';
+  /** Quién apretó el botón (sólo con `origen` = `clic`). */
+  quien: string | null;
+  intentos: number;
+  /** Cuándo se intentó la última vez (ISO). */
+  registrado_en: string;
+  /** El motivo de un rechazo o lo que dijo Kepler. */
+  nota: string | null;
+}
+
+/** `[CAU.1.8]` Lo que contesta `GET finance/bank/cobros-clientes/escritas?dias=`. */
+export interface CobrosEscritosPorSuiteDto {
+  desde: string;
+  hasta: string;
+  cobros: CobroEscritoPorSuiteDto[];
+  /** El tope diario de lo que se registra solo y cuánto se ha usado hoy. `tope` 0 = la Suite no registra sola. */
+  hoy: { tope: number; usados: number };
+  /** A partir de cuántas horas un `escrito` sin timbre es un problema (el mismo umbral de la campana). */
+  desde_horas: number;
+}
