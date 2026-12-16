@@ -136,7 +136,16 @@ jobs:
         with:
           fetch-depth: 1
 
+      # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+      # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+      # BuildKit sale del espejo, y lo que el Dockerfile baja de docker.io (node, postgres, caddy) va primero al
+      # espejo; si el espejo no lo tiene, BuildKit cae solo a Docker Hub.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - uses: docker/login-action@v3
         with:
@@ -194,7 +203,16 @@ jobs:
           echo "sha9=$(git rev-parse HEAD | cut -c1-9)" >> "$GITHUB_OUTPUT"
           echo "iso=$(TZ=UTC git show -s --date=format-local:'%Y-%m-%dT%H:%M:%SZ' --format=%cd HEAD)" >> "$GITHUB_OUTPUT"
 
+      # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+      # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+      # BuildKit sale del espejo, y lo que el Dockerfile baja de docker.io (node, postgres, caddy) va primero al
+      # espejo; si el espejo no lo tiene, BuildKit cae solo a Docker Hub.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - uses: docker/login-action@v3
         with:
@@ -337,7 +355,16 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "sha9=$(git rev-parse HEAD | cut -c1-9)" >> "$GITHUB_OUTPUT"
 
+      # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+      # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+      # BuildKit sale del espejo, y lo que el Dockerfile baja de docker.io (node, postgres, caddy) va primero al
+      # espejo; si el espejo no lo tiene, BuildKit cae solo a Docker Hub.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - uses: docker/login-action@v3
         with:
@@ -389,7 +416,16 @@ jobs:
           # 2: hace falta el commit anterior para saber si la etiqueta base cambió en este push.
           fetch-depth: 2
 
+      # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+      # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+      # BuildKit sale del espejo, y lo que el Dockerfile baja de docker.io (node, postgres, caddy) va primero al
+      # espejo; si el espejo no lo tiene, BuildKit cae solo a Docker Hub.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - uses: docker/login-action@v3
         with:

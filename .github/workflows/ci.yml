@@ -1220,7 +1220,9 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+        # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+        image: mirror.gcr.io/pgvector/pgvector:pg18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -1494,7 +1496,9 @@ jobs:
       postgres:
         # La MISMA imagen que `docker-compose.dev.yml`: varias suites usan pgvector.
         # Un `postgres:18` pelado las pondria rojas por una razon que no es la suya.
-        image: pgvector/pgvector:pg18
+        # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+        # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+        image: mirror.gcr.io/pgvector/pgvector:pg18
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
@@ -1728,7 +1732,9 @@ jobs:
       cancel-in-progress: false
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+        # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+        image: mirror.gcr.io/pgvector/pgvector:pg18
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
@@ -1829,7 +1835,9 @@ jobs:
       cancel-in-progress: false
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+        # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+        image: mirror.gcr.io/pgvector/pgvector:pg18
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_USER: postgres
