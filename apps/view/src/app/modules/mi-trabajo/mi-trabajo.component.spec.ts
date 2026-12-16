@@ -1851,7 +1851,10 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
   // de sus ASIGNACIONES (`trece/mios`), no de sus permisos. Se mide con la pantalla pintada.
   describe('[ICR.13+13.O6.C3] entrada al recuento del 13+13', () => {
     const F = { id: 'f13', folio: 'INV-2026-00042', status: 'counting', sucursal: 'La Piedad Abastos', es_prueba: false };
+    // `[ICR.R5a]` (D40, cambio autorizado por Edgar) Desde D40 «Mi trabajo» pregunta también por el conteo propio a quien no
+    // trae la clave: por omisión contesta «sin folio», como `montar` cuando el inventario no va a mano.
     const contestar = (cuerpo: object | null, falla?: { status: number; statusText: string }) => {
+      for (const m of TestBed.inject(HttpTestingController).match((req) => req.url.endsWith('/commercial/inventory/counts/mine'))) m.flush([]);
       const r = TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/commercial/inventory/counts/trece/mios'));
       if (falla) r.flush({ message: 'x' }, falla);
       else r.flush(cuerpo);
@@ -1861,8 +1864,9 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
 
     it('⭐ se pregunta SIN la clave de contar, y a quien recuenta lo lleva a «Recontar»', async () => {
       await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
-      // Sin la clave CONTAR no se pregunta por conteos propios; por recuentos sí.
-      TestBed.inject(HttpTestingController).expectNone((req) => req.url.endsWith('/commercial/inventory/counts/mine'));
+      // `[ICR.R5a]` (D40) Sin la clave CONTAR también se pregunta por conteos propios (la asignación es la llave); y por
+      // recuentos, como siempre. Antes de D40 esta línea esperaba que NO se preguntara.
+      TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/commercial/inventory/counts/mine')).flush([]);
       contestar([{ ...F, papeles: ['recounter'] }]);
       expect(entradas().length).toBe(1);
       expect(entradas()[0].textContent).toContain('Tienes recuentos en el inventario 13+13');
@@ -1958,6 +1962,50 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       contestar([]);
       seguimiento(null, { status: 500, statusText: 'Server Error' });
       expect(navigate, 'con la consulta caída la mandó a su puerta').not.toHaveBeenCalled();
+    });
+
+    /*
+     * ⭐ `[ICR.R5a]` (D40, Edgar 2026-12-16) Estar asignado abre «Contar», también sin la clave y también en preconteo.
+     * Antes, «Mi trabajo» sólo preguntaba por el conteo propio a quien traía CONTAR: el contador asignado sin la clave
+     * nunca veía la puerta (se tapó repartiendo la clave a mano, 51 personas en prod).
+     */
+    const mine = (cuerpo: object | null, falla?: { status: number; statusText: string }) => {
+      const r = TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/commercial/inventory/counts/mine'));
+      if (falla) r.flush({ message: 'x' }, falla);
+      else r.flush(cuerpo);
+      fix.detectChanges();
+    };
+
+    it('⭐ [ICR.R5a] el contador asignado SIN la clave ve «Contar» con su folio, y con una sola puerta entra a contar', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      mine([{ folio: 'INV-2026-00030' }]);
+      contestar([]);
+      expect(entradas().length).toBe(1);
+      expect(entradas()[0].textContent).toContain('Tienes el conteo INV-2026-00030 abierto');
+      expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/count');
+      expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/count']);
+    });
+
+    it('[ICR.R5a] sin la clave y sin asignación el servidor contesta 403: es «sin folio», y la auto-entrada sigue a su puerta', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      mine(null, { status: 403, statusText: 'Forbidden' });
+      contestar([]);
+      expect(entradas().length).toBe(0);
+      expect(navigate).toHaveBeenCalledWith(['/almacen']);
+    });
+
+    it('⛔ [ICR.R5a] un 500 sí es falla: no se sabe si cuenta, y no se auto-entra', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      mine(null, { status: 500, statusText: 'Server Error' });
+      contestar([]);
+      expect(navigate, 'con la consulta caída la mandó a su puerta').not.toHaveBeenCalled();
+    });
+
+    it('CONTROL [ICR.R5a]: quien SÍ trae la clave y recibe 403 sigue siendo una falla (no debería pasar), y no se auto-entra', async () => {
+      await montar({ perms: [...UNA_PUERTA, Permission.COMMERCIAL_INVENTORY_CONTAR], inventarioAMano: true });
+      mine(null, { status: 403, statusText: 'Forbidden' });
+      contestar([]);
+      expect(navigate).not.toHaveBeenCalled();
     });
   });
 });

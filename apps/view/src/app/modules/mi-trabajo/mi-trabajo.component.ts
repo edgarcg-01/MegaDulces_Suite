@@ -275,8 +275,8 @@ export class MiTrabajoComponent {
   );
   /** `[EA.1.5]` Cuántas de las consultas del inventario ya contestaron (o fallaron): la auto-entrada las espera. */
   private readonly inventarioLeido = signal(0);
-  // `[ICR.SEG.8]` Dos siempre: el recuento 13+13 y el seguimiento; tres con la llave de contar.
-  private inventarioPorLeer = 2;
+  // `[ICR.SEG.8]` El recuento 13+13, el seguimiento y —`[ICR.R5a]` (D40), a todos— el conteo propio.
+  private readonly inventarioPorLeer = 3;
   /** `[EA.1.6]` Una de las consultas del inventario falló: no se sabe si hay folio, así que no se auto-entra. */
   private readonly inventarioFallo = signal(false);
   /*
@@ -1010,12 +1010,20 @@ export class MiTrabajoComponent {
   constructor() {
     // `[EA.1.5]` Con tiempo límite: la auto-entrada las espera, y una consulta colgada no puede dejar a nadie sin entrar.
     const leido = () => this.inventarioLeido.update((n) => n + 1);
-    if (this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR)) {
-      this.inventarioPorLeer = 3;
-      this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
-        .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
-        .subscribe({ next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); }, error: () => { this.folioDeConteo.set(null); this.inventarioFallo.set(true); leido(); } });
-    }
+    // ⭐ `[ICR.R5a]` (D40, Edgar 2026-12-16) Se pregunta a TODOS, no sólo a quien trae la clave CONTAR: estar asignado
+    // al folio es la llave (`[IC.27]`), y sin esta consulta el contador sin la clave nunca veía «Contar» aquí. Quien no
+    // trae la clave ni está asignado recibe 403 de la puerta del servidor: eso es «sin folio», no una falla, y no frena
+    // la auto-entrada.
+    this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
+      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); },
+        error: (e: { status?: number }) => {
+          this.folioDeConteo.set(null);
+          if (e?.status !== 403 || this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR)) this.inventarioFallo.set(true);
+          leido();
+        },
+      });
     this.http.get<{ id: string; folio: string; papeles: string[] }[]>(`${environment.apiUrl}/commercial/inventory/counts/trece/mios`)
       .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
       .subscribe({

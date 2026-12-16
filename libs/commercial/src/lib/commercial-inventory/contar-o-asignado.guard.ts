@@ -16,9 +16,18 @@ import {
   isPlatformAdminRole,
   CUENTA_LLAVE_MAESTRA,
 } from '@megadulces/platform-core';
+import { METODO_13_13 } from './trece-mas-trece/metodo';
 
 /** Los estados en que un folio todavía se cuenta. Misma lista que `myCountingFolios`. */
 const CONTABLES = ['counting', 'review'];
+/**
+ * ⭐ `[ICR.R5a]` (D40, Edgar 2026-12-16) **Y un 13+13 en preconteo**: nace `open`, sin corte, y SE CUENTA (la bodega
+ * reservada). `myCountingFolios` ya lo listaba desde `[ICR.PB.4]`, pero esta puerta no: quien estaba asignado sin la
+ * clave CONTAR veía su folio en la lista y caía en «Sin acceso» al entrar, y el supervisor del folio no podía reabrir
+ * un anaquel (`rack/reopen` es sólo de preconteo). Se tapó repartiendo CONTAR persona por persona (51 en prod el
+ * 2026-12-16), que es justo lo que `[IC.27]` quería evitar. Misma condición que `myCountingFolios`.
+ */
+const PRECONTEO = { 'c.status': 'open', 'c.method': METODO_13_13 } as const;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -130,17 +139,23 @@ export class ContarOAsignadoGuard implements CanActivate {
     const marcados = handler ? (Reflect.getMetadata?.(PAPELES_DEL_FOLIO_KEY, handler) as PapelDelFolio[] | undefined) : undefined;
     const papeles: PapelDelFolio[] = marcados?.length ? marcados : ['counter'];
     const soloContador = papeles.length === 1 && papeles[0] === 'counter';
-    const query = this.knex('commercial.inventory_count_assignments as a')
-      .join('commercial.inventory_counts as c', 'c.id', 'a.count_id')
-      .where({
-        'a.tenant_id': tenantId,
-        'a.user_id': userId,
-        ...(soloContador ? { 'a.assignment_role': 'counter' } : {}),
-      })
-      .whereIn('c.status', CONTABLES);
-    if (!soloContador) query.whereIn('a.assignment_role', papeles);
-    if (countId) query.andWhere('a.count_id', countId);
-    const asignado = await query.first('a.count_id');
+    const asignacion = (estado: (q: Knex.QueryBuilder) => void) => {
+      const query = this.knex('commercial.inventory_count_assignments as a')
+        .join('commercial.inventory_counts as c', 'c.id', 'a.count_id')
+        .where({
+          'a.tenant_id': tenantId,
+          'a.user_id': userId,
+          ...(soloContador ? { 'a.assignment_role': 'counter' } : {}),
+        });
+      estado(query);
+      if (!soloContador) query.whereIn('a.assignment_role', papeles);
+      if (countId) query.andWhere('a.count_id', countId);
+      return query.first('a.count_id');
+    };
+    // `[ICR.R5a]` (D40) Primero lo de siempre; sólo si no hay, el preconteo (una consulta más, y sólo para quien no
+    // trae la clave ni está contando un folio ya cortado).
+    const asignado =
+      (await asignacion((q) => q.whereIn('c.status', CONTABLES))) ?? (await asignacion((q) => q.where(PRECONTEO)));
     if (!asignado) {
       this.logger.warn(
         `Bloqueo 403 al contar. Usuario: ${user.username} (rol ${user.role_name}). `
