@@ -110,7 +110,11 @@ describe('AJE-2a · ninguna ruta sin candado', () => {
     // `@RequirePermissions(SUPERVISAR)` + `@SupervisorDelFolioPuede()` como abrir; y `POST :id/seal` (revisar el
     // sello de un anaquel preconteado), con `@ContadorPuede` + `ContarOAsignadoGuard`: lo revisa cualquiera del
     // folio MENOS quien lo preconteó (403 `SELLO_PROPIO`, prueba en preconteo.it.spec.ts). No revela teórico.
-    expect(RUTAS.length).toBe(40);
+    // `[ICR.R6c]` 40 → 42 (D43; cambio de esta prueba autorizado por Edgar el 2026-12-16): `GET real/:warehouseId`, con
+    // `@RequirePermissions(SUPERVISAR)` como abrir (sólo dice si el inventario real está encendido en esa sucursal), y
+    // `PUT real/:warehouseId`, con `@RequirePermissions(HABILITAR_REAL)` (enciende o apaga el interruptor). Ninguna
+    // revela teórico ni cantidades (prueba en inventario-real.it.spec.ts).
+    expect(RUTAS.length).toBe(42);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(

@@ -288,6 +288,10 @@ export enum Permission {
   // Al capitán lo dice el folio (`captain_user_id`); a Dirección, esta clave, que se reparte por migración al
   // rol `direccion`. Abre el panel 13+13 (sin cantidades) para firmar; no supervisa ni recuenta.
   COMMERCIAL_INVENTORY_FIRMAR_ACTA = 'COMMERCIAL_INVENTORY_FIRMAR_ACTA',
+  // `[ICR.R6c]` (D43, Edgar 2026-12-16) Encender o apagar el inventario real de una sucursal: un TOTAL que no es de prueba
+  // sólo se abre donde está encendido, y se enciende cuando el simulacro de esa sucursal está aprobado. Nace sin
+  // repartir: la tienen sólo admin y superadmin (acceso total), hasta que Edgar decida a qué papel se le da.
+  COMMERCIAL_INVENTORY_HABILITAR_REAL = 'COMMERCIAL_INVENTORY_HABILITAR_REAL',
   // Auditor de recepción por caducidad (Fase WMS-REC, ADR-044): captura foto+OCR + semáforo en la puerta
   COMMERCIAL_INVENTORY_RECIBIR = 'COMMERCIAL_INVENTORY_RECIBIR',
   // Control de Caducidades (Fase P2.6): inspección de anaquel + captura de caducidad → FEFO

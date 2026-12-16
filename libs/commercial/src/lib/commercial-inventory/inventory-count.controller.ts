@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -42,6 +43,7 @@ import { ContarOAsignadoGuard, PapelesDelFolio } from './contar-o-asignado.guard
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
 import type { AnaquelParaPrueba } from './inventory-count.service';
+import type { EstadoDeLaSucursal } from './inventario-real';
 
 /**
  * Inventario físico (Fase I). Endpoints gateados por la jerarquía:
@@ -180,6 +182,22 @@ export class InventoryCountController {
   @ApiOperation({ summary: 'Anaqueles del mapa (racks activos) con sus niveles y productos asignados, para el folio de prueba (?warehouse_id=) — ICR.Z.PRUEBA' })
   testAisles(@Query('warehouse_id') warehouseId: string): Promise<AnaquelParaPrueba[]> {
     return this.service.anaquelesParaPrueba(warehouseId);
+  }
+
+  /** ⭐ `[ICR.R6c]` (D43) Si el inventario real está encendido en la sucursal de este almacén (mismo permiso que abrir). */
+  @Get('real/:warehouseId')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Si el inventario real (un total que no es de prueba) se puede abrir en la sucursal de este almacén, con quién lo movió y por qué — ICR.R6c' })
+  inventarioReal(@Param('warehouseId') warehouseId: string): Promise<EstadoDeLaSucursal> {
+    return this.service.inventarioReal(warehouseId);
+  }
+
+  /** ⭐ `[ICR.R6c]` (D43) Encender o apagar el inventario real de una sucursal: se enciende con su simulacro aprobado. */
+  @Put('real/:warehouseId')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_HABILITAR_REAL)
+  @ApiOperation({ summary: 'Enciende o apaga el inventario real de la sucursal de este almacén. Body: { encendida, nota } (la nota es obligatoria al encender) — ICR.R6c' })
+  cambiarInventarioReal(@Param('warehouseId') warehouseId: string, @Body() body: { encendida?: boolean; nota?: string }): Promise<EstadoDeLaSucursal> {
+    return this.service.cambiarInventarioReal(warehouseId, body ?? {});
   }
 
   @Post('open')

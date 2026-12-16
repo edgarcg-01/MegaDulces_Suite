@@ -23,6 +23,7 @@ export const MAX_ANAQUELES_PRUEBA = 3;
 import type { ViajesTlmkResponse } from '@megadulces/contracts';
 // `[ICR.Z1.16]` Ayuda por niveles: los tipos viven con sus reglas (sin Angular, probadas).
 import type { AyudaDeLaCola, MiParteCerrada, RepartoDeLaCola } from './pages/conteo-ayuda';
+import type { EstadoDeLaSucursal } from './pages/inventario-real';
 import type { CatalogoDelTelefono } from '../../core/services/inventory-offline.service';
 import type { IncomeGroupBy as IncomeGroupByT, IncomeReport as IncomeReportT, IncomeTree as IncomeTreeT, IncomeTreeChildren as IncomeTreeChildrenT, IncomeDocumento as IncomeDocumentoT, IncomeSources as IncomeSourcesT, IncomeRecon as IncomeReconT, IncomeReconDetalle as IncomeReconDetalleT, IncomeGrain as IncomeGrainT } from '@megadulces/contracts';
 
@@ -1803,6 +1804,16 @@ export class ComercialService {
   /** `[ICR.Z.PRUEBA]` Los anaqueles del mapa del almacén, para elegir los del folio de prueba. */
   inventoryTestAisles(warehouseId: string) {
     return this.http.get<AnaquelParaPrueba[]>(`${this.base}/inventory/counts/test-aisles`, { params: new HttpParams().set('warehouse_id', warehouseId) });
+  }
+
+  /** `[ICR.R6c]` (D43) Si el inventario real está encendido en la sucursal de este almacén. */
+  inventarioReal(warehouseId: string) {
+    return this.http.get<EstadoDeLaSucursal>(`${this.base}/inventory/counts/real/${encodeURIComponent(warehouseId)}`);
+  }
+
+  /** `[ICR.R6c]` (D43) Encender (con su porqué) o apagar el inventario real de la sucursal de este almacén. */
+  cambiarInventarioReal(warehouseId: string, body: { encendida: boolean; nota: string | null }) {
+    return this.http.put<EstadoDeLaSucursal>(`${this.base}/inventory/counts/real/${encodeURIComponent(warehouseId)}`, body);
   }
 
   /**

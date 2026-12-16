@@ -12,6 +12,7 @@ import { DialogModule } from 'primeng/dialog';
 import { ToggleSwitchModule } from 'primeng/toggleswitch';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { MultiSelectModule } from 'primeng/multiselect';
+import { InputTextModule } from 'primeng/inputtext';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
@@ -22,6 +23,7 @@ import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
 import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { MOTIVO_REAL_APAGADO, realApagadoParaEsteFolio, type EstadoDeLaSucursal } from './inventario-real';
 
 /**
  * Los estados en que un folio todavía ocupa su almacén. `open` y `ready_to_reconcile`
@@ -235,6 +237,8 @@ export interface FormAbrir {
   anaquelesPrueba?: number;
   /** `[ICR.13+13.E1]` La lista de personas no cargó: no hay capitán que elegir todavía. */
   personasFallo?: boolean;
+  /** `[ICR.R6c]` (D43) Se sabe que el inventario real está apagado en la sucursal de este almacén. */
+  realApagado?: boolean;
 }
 
 /**
@@ -246,6 +250,8 @@ export function motivoParaNoAbrir(f: FormAbrir): string | null {
   if (f.tipo === 'full') {
     // `[EA-C1]` Antes nacía en «Dos vueltas»: quien no lo cambiaba abría el método equivocado y nada lo avisaba después.
     if (!f.metodo) return 'Elige el método: 13+13 o dos vueltas.';
+    // `[ICR.R6c]` (D43) Un real donde está apagado no se abre: se dice antes de pedir lo demás.
+    if (f.realApagado && !f.prueba) return MOTIVO_REAL_APAGADO;
     // `[ICR.13+13.F]` (D-FIRMA, 2026-12-08) En un 13+13 el acta la firma el capitán o Dirección; `cuerpoDelTotal` sigue sin
     // mandar firmante: al capitán lo dice el folio (`captain_user_id`).
     if (!f.capitan && f.personasFallo) return 'No se cargó la lista de personas: toca «Reintentar».';
@@ -314,7 +320,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
   standalone: true,
   imports: [RouterLink, 
     CommonModule, FormsModule, RouterModule,
-    ButtonModule, TableModule, TagModule, SelectModule, DialogModule, ToggleSwitchModule, InputNumberModule, MultiSelectModule, ToastModule,
+    ButtonModule, TableModule, TagModule, SelectModule, DialogModule, ToggleSwitchModule, InputNumberModule, MultiSelectModule, InputTextModule, ToastModule,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -650,6 +656,33 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                 <small>{{ resumenAnaqueles() }}</small>
               }
             }
+
+            <!-- [ICR.R6c] (D43) Un real se abre solo donde el inventario real esta encendido. -->
+            @if (formWarehouse() && !formPrueba()) {
+              @if (realEstado()?.estado === 'apagado' || realEstado()?.estado === 'sin_tabla') {
+                <div class="in-aviso" role="alert">
+                  <i class="pi pi-lock" aria-hidden="true"></i>
+                  <span>El inventario real está <b>apagado</b> en este almacén: aquí sólo se abre un folio de prueba. Se enciende cuando su simulacro está aprobado.</span>
+                </div>
+                @if (puedeHabilitarReal() && realEstado()?.estado === 'apagado') {
+                  <label for="in-real-nota">Por qué se enciende</label>
+                  <input pInputText id="in-real-nota" class="in-w-full" autocomplete="off" maxlength="300" enterkeyhint="done"
+                         placeholder="Simulacro aprobado el…" [ngModel]="realNota()" (ngModelChange)="realNota.set($event)" />
+                  <button pButton type="button" [outlined]="true" class="in-real-btn" [loading]="realGuardando()" [disabled]="!realNota().trim()" (click)="cambiarReal(true)">
+                    <span class="p-button-icon p-button-icon-left pi pi-lock-open" aria-hidden="true"></span><span class="p-button-label">Encender el inventario real aquí</span>
+                  </button>
+                }
+              } @else if (realEstado()?.estado === 'encendido' && puedeHabilitarReal()) {
+                <small class="in-dim">Inventario real encendido aquí{{ realEstado()?.updated_by ? ' por ' + realEstado()?.updated_by : '' }}{{ realEstado()?.nota ? ': ' + realEstado()?.nota : '' }}.
+                  <button pButton type="button" [text]="true" size="small" [loading]="realGuardando()" (click)="cambiarReal(false)"><span class="p-button-label">Apagar</span></button>
+                </small>
+              } @else if (realError()) {
+                <div class="in-aviso" role="alert">
+                  <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                  <span>No se pudo leer si el inventario real está encendido aquí. <button pButton type="button" [text]="true" size="small" (click)="cargarReal()"><span class="p-button-label">Reintentar</span></button></span>
+                </div>
+              }
+            }
           }
 
           <!-- [IC.13] El cíclico de verdad: acotado por clase ABC. Antes esta opción
@@ -780,6 +813,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
 
     .in-aviso { display: flex; gap: .5rem; align-items: flex-start; font-size: .78rem; line-height: 1.35; color: var(--warn-soft-fg); background: var(--warn-soft-bg); padding: .5rem .6rem; border-radius: var(--r-md, 8px); }
     .in-aviso i { margin-top: .1rem; }
+    .in-real-btn { align-self: flex-start; min-height: 44px; }
 
     .in-head-actions { display: flex; gap: .5rem; }
     .in-form { display: flex; flex-direction: column; gap: .4rem; }
@@ -845,6 +879,13 @@ export class ComercialInventorySessionsComponent {
   /** El preconteo vale sólo para un 13+13 que no es de prueba. */
   readonly conPreconteo = computed(() => this.formPreconteo() && this.formMetodo() === METODO_13_13 && !this.formPrueba());
   formAnaqueles = signal<string[]>([]);
+  /** `[ICR.R6c]` (D43) El inventario real en la sucursal del almacén elegido; null = no se ha leído. */
+  realEstado = signal<EstadoDeLaSucursal | null>(null);
+  realError = signal(false);
+  realGuardando = signal(false);
+  /** Por qué se enciende: la nota que queda en el interruptor. */
+  realNota = signal('');
+  puedeHabilitarReal = computed(() => this.auth.user()?.permissions?.[Permission.COMMERCIAL_INVENTORY_HABILITAR_REAL] === true);
   anaquelesPrueba = signal<AnaquelParaPrueba[]>([]);
   anaquelesCargando = signal(false);
   anaquelesError = signal(false);
@@ -908,6 +949,7 @@ export class ComercialInventorySessionsComponent {
     prueba: this.formPrueba(),
     anaquelesPrueba: this.formAnaqueles().length,
     personasFallo: this.personasFallo(),
+    realApagado: realApagadoParaEsteFolio({ tipo: this.formType(), prueba: this.formPrueba(), estado: this.realEstado()?.estado }),
   }));
   puedeAbrir = computed(() => this.porQueNoAbre() === null);
 
@@ -1300,6 +1342,41 @@ export class ComercialInventorySessionsComponent {
     // `[ICR.Z.PRUEBA]` Los anaqueles son del almacén: otro almacén, otra lista y nada elegido.
     this.formAnaqueles.set([]);
     if (this.formPrueba()) this.cargarAnaqueles();
+    this.cargarReal();
+  }
+
+  /** `[ICR.R6c]` (D43) Lee si el inventario real está encendido en la sucursal del almacén elegido. */
+  cargarReal(): void {
+    const wh = this.formWarehouse();
+    this.realEstado.set(null);
+    this.realError.set(false);
+    this.realNota.set('');
+    if (!wh) return;
+    this.svc.inventarioReal(wh).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { if (this.formWarehouse() === wh) this.realEstado.set(r); },
+      // Un error no se pinta como «encendido» ni como «apagado»: se dice, y el servidor decide al abrir.
+      error: () => { if (this.formWarehouse() === wh) this.realError.set(true); },
+    });
+  }
+
+  /** `[ICR.R6c]` (D43) Encender (con su porqué) o apagar el inventario real de esta sucursal. */
+  cambiarReal(encendida: boolean): void {
+    const wh = this.formWarehouse();
+    if (!wh || this.realGuardando()) return;
+    const nota = this.realNota().trim();
+    if (encendida && !nota) return;
+    this.realGuardando.set(true);
+    this.svc.cambiarInventarioReal(wh, { encendida, nota: encendida ? nota : null }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.realGuardando.set(false);
+        if (this.formWarehouse() === wh) { this.realEstado.set(r); this.realNota.set(''); }
+        this.toast.add({ severity: 'success', summary: encendida ? 'Inventario real encendido' : 'Inventario real apagado' });
+      },
+      error: (e) => {
+        this.realGuardando.set(false);
+        this.toast.add({ severity: 'warn', summary: 'No se cambió', detail: motivoHttp(e, encendida ? 'encender el inventario real' : 'apagar el inventario real') });
+      },
+    });
   }
 
   /** `[ICR.Z.PRUEBA]` Al prender la casilla se leen los anaqueles del mapa; al apagarla se olvida la elección. */

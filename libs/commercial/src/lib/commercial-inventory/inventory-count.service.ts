@@ -82,6 +82,10 @@ import {
   SELLO_NO_PRECONTEADO, SELLO_PROPIO, SELLO_SIN_CORTE, SELLO_YA_REVISADO,
 } from './preconteo';
 import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
+import {
+  CODIGO_INVENTARIO_REAL_APAGADO, inventarioRealPermite, leerInventarioReal, mensajeInventarioRealApagado,
+  TIPO_INVENTARIO_REAL, type EstadoDeLaSucursal,
+} from './inventario-real';
 import { cancelarRecuentosVivos, MOTIVO_FOLIO_CANCELADO, MOTIVO_FOLIO_CERRADO, reconciliar13 } from './trece-mas-trece/reconciliador';
 
 /**
@@ -1282,6 +1286,14 @@ export class InventoryCountService {
         .first();
       if (!wh) throw new NotFoundException('Almacén no encontrado');
 
+      // ⭐ `[ICR.R6c]` (D43) Un TOTAL real se abre sólo donde el inventario real está encendido: la veda hecha candado.
+      // La prueba y el cíclico no se frenan. Va antes de todo lo que escribe.
+      if (type === 'full' && !esPrueba) {
+        const real = await leerInventarioReal(trx, wh);
+        if (!inventarioRealPermite({ type, esPrueba, estado: real.estado }))
+          throw new ConflictException(cuerpoConCodigo(409, 'Conflict', mensajeInventarioRealApagado(wh.name), CODIGO_INVENTARIO_REAL_APAGADO));
+      }
+
       // `[ICR.Z0.4]` El capitán tiene que ser una persona que existe (la llave lo exigiría igual,
       // pero con un 500 que nadie sabe leer).
       if (captainId) {
@@ -1741,6 +1753,44 @@ export class InventoryCountService {
     return this.tk.run(async (trx) => {
       const rows = await leerAnaquelesParaPrueba(trx, warehouseId);
       return rows.map((r) => ({ ...r, niveles: Number(r.niveles), productos: Number(r.productos) }) as AnaquelParaPrueba);
+    });
+  }
+
+  /** ⭐ `[ICR.R6c]` (D43) Si el inventario real está encendido en la sucursal de este almacén, y quién lo movió. */
+  async inventarioReal(warehouseId: string): Promise<EstadoDeLaSucursal> {
+    if (!UUID.test(warehouseId ?? '')) throw new BadRequestException('warehouse_id inválido');
+    return this.tk.run(async (trx) => {
+      const wh = await trx('commercial.warehouses').where({ id: warehouseId }).first('id', 'code', 'kepler_code');
+      if (!wh) throw new NotFoundException('Almacén no encontrado');
+      return leerInventarioReal(trx, wh);
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.R6c]` (D43) Encender o apagar el inventario real de la sucursal de este almacén. Se enciende cuando su
+   * simulacro está aprobado; la nota dice por qué y queda con quién y cuándo. Una sucursal que el interruptor no
+   * conoce no se enciende: ahí el candado no aplica.
+   */
+  async cambiarInventarioReal(warehouseId: string, dto: { encendida?: unknown; nota?: unknown }): Promise<EstadoDeLaSucursal> {
+    if (!UUID.test(warehouseId ?? '')) throw new BadRequestException('warehouse_id inválido');
+    if (typeof dto?.encendida !== 'boolean') throw new BadRequestException('Falta encendida (true/false).');
+    const encendida = dto.encendida;
+    const nota = typeof dto.nota === 'string' && dto.nota.trim() ? dto.nota.trim().slice(0, 300) : null;
+    if (encendida && !nota) throw new BadRequestException('Para encenderlo, di por qué (por ejemplo, el simulacro que se aprobó).');
+    const uid = this.userId();
+    return this.tk.run(async (trx) => {
+      const wh = await trx('commercial.warehouses').where({ id: warehouseId }).first('id', 'code', 'kepler_code', 'name');
+      if (!wh) throw new NotFoundException('Almacén no encontrado');
+      const antes = await leerInventarioReal(trx, wh);
+      if (antes.estado === 'sin_tabla') throw new ConflictException('El interruptor no existe todavía en esta base.');
+      if (antes.estado === 'no_aplica' || !antes.sucursal)
+        throw new BadRequestException(`${wh.name} no es una sucursal del interruptor: ahí el inventario real no se frena.`);
+      await trx('commercial.kepler_push_switch')
+        .insert({ tenant_id: trx.raw('public.current_tenant_id()'), sucursal: antes.sucursal, tipo: TIPO_INVENTARIO_REAL, encendida, nota, created_by: uid, updated_by: uid })
+        .onConflict(['tenant_id', 'sucursal', 'tipo'])
+        .merge({ encendida, nota, updated_by: uid, updated_at: trx.fn.now() });
+      this.logger.log(`[ICR.R6c] Inventario real ${antes.sucursal} (${wh.name}) → ${encendida ? 'ENCENDIDO' : 'apagado'} por ${uid ?? 'system'}: ${nota ?? '—'}`);
+      return leerInventarioReal(trx, wh);
     });
   }
 
