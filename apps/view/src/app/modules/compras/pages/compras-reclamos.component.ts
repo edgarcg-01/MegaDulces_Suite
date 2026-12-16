@@ -127,7 +127,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                       [emptyTitle]="filtered() ? 'Ningún reclamo con estos filtros' : 'Sin reclamos'"
                       [emptyHint]="filtered()
                         ? 'Prueba con el estado en Todos, o limpia la búsqueda.'
-                        : 'Los reclamos se levantan solos al cerrar un vale con faltante, dañado o producto incorrecto en el Andén.'"
+                        : 'Los reclamos se levantan solos al cerrar un vale con faltante, dañado o producto incorrecto en Entradas.'"
                       [emptyCta]="filtered() ? 'Limpiar filtros' : null"
                       emptyCtaIcon="pi pi-filter-slash"
                       (retry)="reload()" (cta)="clearFilters()" class="dt-scope">

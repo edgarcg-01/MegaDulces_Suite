@@ -281,7 +281,7 @@ export function resumenDeContenido(activas: number, conProducto: number, medido:
               [emptyTitle]="filas().length ? 'Nada coincide' : 'Sin ubicaciones todavía'"
               [emptyHint]="filas().length
                 ? 'Prueba con otro código o quita el filtro de tipo.'
-                : 'Ninguna ubicación dada de alta en este almacén. Se crean desde el Andén al acomodar, o acá con Administrar.'"
+                : 'Ninguna ubicación dada de alta en este almacén. Se crean desde Entradas al acomodar, o acá con Administrar.'"
               (retry)="reload()">
               <ul class="ub-lista">
                 @for (b of filasVisibles(); track b.id) {

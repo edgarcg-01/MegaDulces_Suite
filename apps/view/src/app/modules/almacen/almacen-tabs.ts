@@ -345,14 +345,14 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
   },
   {
     key: 'anden',
-    label: 'Andén',
-    // El Andén es pantalla de FOCO: no tiene tabs propios. Se declara como área
-    // para que el sidebar lo resalte y para que el resolvedor no lo tire dentro
-    // de Entrada, que sí tiene barra.
-    match: ['/almacen/anden'],
+    label: 'Entradas',
+    // Entradas (antes «Andén») es pantalla de FOCO: no tiene tabs propios. Se declara como
+    // área para que el sidebar la resalte y para que el resolvedor no la tire dentro
+    // de Entrada (la oculta de Caducidad), que sí tiene barra.
+    match: ['/almacen/entradas'],
     tabs: [],
     focusEntries: [
-      { label: 'Andén', icon: 'pi pi-truck', route: '/almacen/anden', permission: Permission.COMMERCIAL_INVENTORY_RECIBIR, exact: true },
+      { label: 'Entradas', icon: 'pi pi-truck', route: '/almacen/entradas', permission: Permission.COMMERCIAL_INVENTORY_RECIBIR, exact: true },
     ],
   },
   {

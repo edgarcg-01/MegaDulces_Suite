@@ -80,16 +80,16 @@ describe('[WMS-REC.22] AlmacenLlegadasComponent', () => {
     const c = await montar({ llegadas: () => of(DATA) });
     const r = c.resumen();
     expect(r).toMatchObject({ llegaron: 3, sin_abrir: 1, a_medias: 1, completas: 1, en_camino: 1, anteriores: 1, sin_caducidad: 1 });
-    expect(kpi('Sin abrir en el Andén').textContent).toContain('$18,420.50');
+    expect(kpi('Sin abrir en Entradas').textContent).toContain('$18,420.50');
     expect(c.filas().map((l) => l.clave)[0]).toBe('01/0004128');
   });
 
   it('un mosaico filtra la tabla, y tocarlo otra vez quita el filtro', async () => {
     const c = await montar({ llegadas: () => of(DATA) });
-    kpi('Sin abrir en el Andén').click();
+    kpi('Sin abrir en Entradas').click();
     fix.detectChanges();
     expect(c.filas().map((l) => l.clave)).toEqual(['01/0004128']);
-    kpi('Sin abrir en el Andén').click();
+    kpi('Sin abrir en Entradas').click();
     fix.detectChanges();
     expect(c.filas().length).toBe(4);
   });

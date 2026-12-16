@@ -99,7 +99,7 @@ const dmy = (v: string | null | undefined): string => {
             <span class="ll-kpi-s">{{ r.proveedor }} de proveedor · {{ r.traspaso }} traspasos@if (r.manual) { · {{ r.manual }} manuales }@if (periodo() === 'hoy' && r.anteriores) { · {{ r.anteriores }} de días anteriores }</span>
           </button>
           <button type="button" class="ll-kpi ll-kpi-bad" [class.on]="estado() === 'sin_abrir'" [attr.aria-pressed]="estado() === 'sin_abrir'" (click)="toggle('sin_abrir')">
-            <span class="ll-kpi-l">Sin abrir en el Andén</span><span class="ll-kpi-v num">{{ r.sin_abrir }}</span>
+            <span class="ll-kpi-l">Sin abrir en Entradas</span><span class="ll-kpi-v num">{{ r.sin_abrir }}</span>
             <span class="ll-kpi-s">@if (r.sin_abrir) { {{ money(r.importe_sin_abrir) }} de mercancía sin caducidad } @else { Ninguno }</span>
           </button>
           <button type="button" class="ll-kpi ll-kpi-warn" [class.on]="estado() === 'a_medias'" [attr.aria-pressed]="estado() === 'a_medias'" (click)="toggle('a_medias')">
@@ -176,11 +176,11 @@ const dmy = (v: string | null | undefined): string => {
         <details class="ll-legend">
           <summary>Cómo se lee</summary>
           <ul>
-            <li><b>Llegó</b> quiere decir que Kepler registró la entrada: la orden de entrada del proveedor, o el traspaso recibido en la sucursal. Kepler sólo guarda el día; la hora sale del Andén, cuando alguien abre el vale.</li>
+            <li><b>Llegó</b> quiere decir que Kepler registró la entrada: la orden de entrada del proveedor, o el traspaso recibido en la sucursal. Kepler sólo guarda el día; la hora sale de Entradas, cuando alguien abre el vale.</li>
             <li><b>Sin abrir</b>: Kepler ya lo tiene y nadie abrió el vale. Esa mercancía está en el inventario sin lote ni caducidad.</li>
             <li><b>A medias</b>: hay vale y le faltan renglones por fechar. Si el vale ya se cerró, lo que falta está en Por fechar.</li>
             <li><b>Sin caducidad</b>: quien recibió declaró que el producto no tiene caducidad. Entra como lote NA y no cuenta en el semáforo.</li>
-            <li><b>Hoy</b> también muestra lo de días anteriores que sigue sin terminar, igual que el menú del Andén.</li>
+            <li><b>Hoy</b> también muestra lo de días anteriores que sigue sin terminar, igual que el menú de Entradas.</li>
           </ul>
         </details>
 
@@ -463,7 +463,7 @@ export class AlmacenLlegadasComponent implements OnInit {
     const f = x.resumen.faltan;
     const rojos = x.resumen.por_autorizar ? ` ${x.resumen.por_autorizar === 1 ? 'Un lote en rojo espera' : `${x.resumen.por_autorizar} lotes en rojo esperan`} autorización.` : '';
     if (x.estado === 'sin_abrir') {
-      return `Kepler ya le dio entrada y nadie abrió el vale en el Andén: ${x.resumen.renglones === 1 ? 'el renglón entró' : `los ${x.resumen.renglones} renglones entraron`} al inventario sin caducidad.`;
+      return `Kepler ya le dio entrada y nadie abrió el vale en Entradas: ${x.resumen.renglones === 1 ? 'el renglón entró' : `los ${x.resumen.renglones} renglones entraron`} al inventario sin caducidad.`;
     }
     if (x.estado === 'en_camino') return `Salió de ${x.origen_code ?? ''} ${x.origen_nombre ?? ''} y todavía no se recibe.`.replace(/\s+/g, ' ');
     if (x.estado === 'a_medias' && x.vale?.cerrado_en) return `El vale se cerró con ${f === 1 ? 'un renglón' : `${f} renglones`} sin caducidad. Están en Por fechar.${rojos}`;

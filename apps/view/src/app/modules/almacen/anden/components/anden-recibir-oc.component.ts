@@ -58,7 +58,7 @@ const REFRESCO_MS = 30_000;
     <div class="ro">
       @if (!sucursal()) {
         <header class="ro-hd">
-          <button type="button" class="ro-back" aria-label="Volver al menú del andén" (click)="volver.emit()">←</button>
+          <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
           <div class="ro-id"><h2 class="ro-t">Recibir camión</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
         </header>
         <ul class="ro-lista">
@@ -69,7 +69,7 @@ const REFRESCO_MS = 30_000;
       } @else if (!folio()) {
         <!-- Paso 1: qué orden trae el camión. -->
         <header class="ro-hd">
-          <button type="button" class="ro-back" aria-label="Volver al menú del andén" (click)="volver.emit()">←</button>
+          <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
           <div class="ro-id">
             <h2 class="ro-t">Recibir camión</h2>
             <p class="ro-sub">{{ nombreSucursal() }} · órdenes de compra abiertas</p>

@@ -908,7 +908,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                   <!-- [UB.RF.17] Antes decía «se recodifican desde Mantenimiento», y esa pantalla no existe
                        (UB.4 no tiene código ni endpoint). Un texto que manda a un lugar inexistente es peor
                        que no decir nada: la persona lo busca. -->
-                  <p class="ub-hint">Las dio de alta el Andén antes del formato nuevo. Siguen valiendo y se pueden usar; todavía no hay forma de recodificarlas desde la suite.</p>
+                  <p class="ub-hint">Se dieron de alta en Entradas antes del formato nuevo. Siguen valiendo y se pueden usar; todavía no hay forma de recodificarlas desde la suite.</p>
                   <ul class="ub-levels">
                     @for (n of legado(); track n.id) {
                       <li class="ub-level"><span class="ub-code mono">{{ n.code }}</span><span class="ub-level-txt">{{ n.label || 'Sin nombre' }}@if (n.renglones_con_cantidad) { · <b>{{ n.renglones_con_cantidad }} con mercancía</b> }</span><span class="ub-chip ub-chip-{{ n.estado }}">{{ estadoTxt(n.estado) }}</span></li>

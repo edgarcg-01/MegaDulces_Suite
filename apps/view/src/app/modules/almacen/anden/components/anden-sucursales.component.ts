@@ -31,7 +31,7 @@ import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
     <div class="su">
       <header class="su-hd">
         <div>
-          <h2 class="su-t">Andén de Entrada</h2>
+          <h2 class="su-t">Entradas</h2>
           <p class="su-s">¿A qué sucursal entra la mercancía?</p>
         </div>
         <span class="su-dia">{{ hoy() }}</span>

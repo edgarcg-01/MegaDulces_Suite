@@ -2046,7 +2046,7 @@ export const routes: Routes = [
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
         // una sola fecha. El vale se trabaja en el Andén; la URL vieja queda viva como redirect.
         path: 'inventory/recepcion-sesiones/:id',
-        redirectTo: '/almacen/anden',
+        redirectTo: '/almacen/entradas',
       },
       {
         /**
@@ -2136,12 +2136,11 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.ALMACEN_BI_VER)]
       },
       {
-        // WMS-REC — **Andén de Entrada**: las dos puertas (cotejo+acceso, y
-        // fechado+acomodo) en una sola pasada junto al camión. Reemplaza el
-        // recorrido de 4 pantallas: 79 toques por vale de 5 líneas → 24.
-        // Pantalla de foco: el operario entra escaneando el folio del papel, no
-        // eligiendo de una lista, así que no lleva barra de tabs.
-        path: 'anden',
+        // WMS-REC — **Entradas** (antes «Andén de Entrada»; renombrado el 2026-12-16): las dos
+        // puertas (cotejo+acceso, y fechado+acomodo) en una sola pasada junto al camión, y desde
+        // [PQ.112.13] recibir contra la OC. Reemplaza el recorrido de 4 pantallas: 79 toques por
+        // vale de 5 líneas → 24. Pantalla de foco: no lleva barra de tabs.
+        path: 'entradas',
         loadComponent: () => import('./modules/almacen/anden/anden.component').then(m => m.AndenComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_RECIBIR)]
       },
@@ -2165,14 +2164,12 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.COMMERCIAL_MOVEMENTS_VER, Permission.RECONCILIATION_VER)]
       },
       {
-        // WMS-REC — **Andén de Entrada**: las dos puertas (cotejo+acceso, y
-        // fechado+acomodo) en una sola pasada junto al camión. Reemplaza el
-        // recorrido de 4 pantallas: 79 toques por vale de 5 líneas → 24.
-        // Pantalla de foco: se entra escaneando el folio del papel, no eligiendo
-        // de una lista, así que no lleva barra de tabs.
+        // La dirección vieja del Andén (renombrado «Entradas» el 2026-12-16) sigue viva: está en
+        // marcadores, en la PC del andén y en avisos ya enviados. Misma llave que el destino
+        // (COMMERCIAL_INVENTORY_RECIBIR), así que no deja a nadie sin puerta.
         path: 'anden',
-        loadComponent: () => import('./modules/almacen/anden/anden.component').then(m => m.AndenComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_RECIBIR)]
+        redirectTo: '/almacen/entradas',
+        pathMatch: 'full',
       },
       {
         /**
@@ -2435,7 +2432,7 @@ export const routes: Routes = [
       {
         // `[CE.2.2]` La lista vieja de vales se retiró (Anexo CE, D5): una sola interfaz por flujo.
         path: 'inventory/recepcion-sesiones',
-        redirectTo: '/almacen/anden',
+        redirectTo: '/almacen/entradas',
       },
       {
         // WMS-REC Pieza 3 (ADR-044) — Ubicaciones bin-level (auxiliar + put-away + FEFO)
@@ -2465,9 +2462,9 @@ export const routes: Routes = [
       // `[PQ.112.12]` Las etiquetas de caja NO tienen módulo propio (Edgar, 2026-12-15: «todo es sobre el mismo
       // módulo de entradas»): se imprimen en el Andén al recibir cada producto (E2, `[PQ.112.13]`). Las direcciones
       // viejas de «Etiquetas de caja» (`[RE.ETQ]`, usada un solo día en prod) llevan al Andén.
-      { path: 'etiquetas', redirectTo: '/almacen/anden', pathMatch: 'full' },
-      { path: 'etiquetas/recibir', redirectTo: '/almacen/anden', pathMatch: 'full' },
-      { path: 'etiquetas/catalogo', redirectTo: '/almacen/anden', pathMatch: 'full' },
+      { path: 'etiquetas', redirectTo: '/almacen/entradas', pathMatch: 'full' },
+      { path: 'etiquetas/recibir', redirectTo: '/almacen/entradas', pathMatch: 'full' },
+      { path: 'etiquetas/catalogo', redirectTo: '/almacen/entradas', pathMatch: 'full' },
       {
         // P2.6 — Control de Caducidades: lista de hojas de inspección de anaquel
         path: 'inventory/caducidades',

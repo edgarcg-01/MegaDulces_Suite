@@ -233,7 +233,7 @@ interface ValePendiente extends ReceivingLine {
       <!-- Administración de políticas (SUPERVISAR) -->
       <p-dialog [visible]="policyOpen()" (visibleChange)="policyOpen.set($event)" [modal]="true" [style]="{ width: '660px' }"
         header="Políticas de caducidad en recepción" [dismissableMask]="true">
-        <p class="rec-hint rec-pol-intro">Define si el producto caduca, su vida útil y la mínima que se le acepta al recibirlo, por producto, departamento de Kepler o proveedor. Se resuelve campo por campo: producto → departamento → proveedor. Lo que no caduca no pide fecha en el Andén. Una fecha ya vencida siempre queda retenida, haya o no política.</p>
+        <p class="rec-hint rec-pol-intro">Define si el producto caduca, su vida útil y la mínima que se le acepta al recibirlo, por producto, departamento de Kepler o proveedor. Se resuelve campo por campo: producto → departamento → proveedor. Lo que no caduca no pide fecha en Entradas. Una fecha ya vencida siempre queda retenida, haya o no política.</p>
 
         <div class="rec-pol-form">
           <div class="rec-row">

@@ -43,7 +43,7 @@ describe('almacen-tabs · el tab de Análisis BI cruza las áreas', () => {
 
   // Prueba negativa 1 — sin esto, el operario ve una barra a media tarima.
   it('las pantallas de FOCO siguen sin barra', () => {
-    for (const url of ['/almacen/anden', '/almacen/inventory/count', '/almacen/surtir']) {
+    for (const url of ['/almacen/entradas', '/almacen/inventory/count', '/almacen/surtir']) {
       expect(almacenTabsForUrl(url)).toEqual([]);
     }
   });

@@ -45,14 +45,14 @@ export const COLAS_SUCURSAL: readonly ColaDef[] = [
   // ── Recibir ───────────────────────────────────────────────────────────────────────────────
   {
     id: 'llegadas-sin-vale', grupo: 'recibir', de: 'sucursal',
-    label: 'Compras que llegaron sin vale en el Andén', accion: 'Abre el vale y captura la caducidad',
-    ruta: '/almacen/anden', ventana: 'últimos 7 días', anyOf: [Permission.COMMERCIAL_INVENTORY_RECIBIR],
+    label: 'Compras que llegaron sin vale en Entradas', accion: 'Abre el vale y captura la caducidad',
+    ruta: '/almacen/entradas', ventana: 'últimos 7 días', anyOf: [Permission.COMMERCIAL_INVENTORY_RECIBIR],
     sql: Q.SQL_LLEGADAS_SIN_VALE, fuente: 'receiving-session.service.ts arrivals (cascada de almacén, VENTANA_MX, sin vale vivo)', pesada: true,
   },
   {
     id: 'vales-abiertos', grupo: 'recibir', de: 'sucursal',
     label: 'Vales de recepción sin cerrar', accion: 'Termina o cancela el vale',
-    ruta: '/almacen/anden', ventana: null, anyOf: [Permission.COMMERCIAL_INVENTORY_RECIBIR],
+    ruta: '/almacen/entradas', ventana: null, anyOf: [Permission.COMMERCIAL_INVENTORY_RECIBIR],
     sql: Q.SQL_VALES_ABIERTOS, fuente: "receiving_sessions.status IN ('open','validating') (en-curso)",
   },
   {
