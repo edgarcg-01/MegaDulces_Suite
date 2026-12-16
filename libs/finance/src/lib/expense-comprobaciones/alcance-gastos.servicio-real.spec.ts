@@ -46,7 +46,6 @@ const scopeDe = (mode: string, values: string[] = []) =>
 describe.skipIf(!URL)('[GZ.3] Gastos sólo muestra y deja tocar las sucursales que la persona alcanza', () => {
   let knex: Knex;
   let ctx: TenantContextService;
-  let listo = false;
   const ids: Record<string, string> = {};
 
   /** Un usuario sin la llave «ver los gastos de todos»: el caso que se quiere acotar. */
@@ -83,11 +82,16 @@ describe.skipIf(!URL)('[GZ.3] Gastos sólo muestra y deja tocar las sucursales q
 
   beforeAll(async () => {
     knex = knexFactory({ client: 'pg', connection: URL as string, pool: { min: 0, max: 4 } });
-    listo = (await knex.raw(`SELECT to_regclass('finance.expense_comprobaciones') IS NOT NULL AS ok`)).rows[0].ok === true;
-    if (!listo) {
-      // eslint-disable-next-line no-console
-      console.warn('[GZ.3] NO MEDIDO: la base de prueba no tiene finance.expense_comprobaciones.');
-      return;
+    /**
+     * ⛔⛔ Si la tabla no está, esto REVIENTA con su frase. Antes avisaba por `console.warn` y
+     * hacía `return`: `listo` no la leía ninguna prueba, así que las seis corrían igual con
+     * `ctx` en `undefined` y salían con «Cannot read properties of undefined (reading
+     * 'requireTenantId')» — un error que no nombra la causa. Medido el 2026-12-16: 6 de las 26
+     * rojas del job `CGP-D.1` eran eso, y el aviso que lo explicaba estaba enterrado en el log.
+     */
+    const hayTabla = (await knex.raw(`SELECT to_regclass('finance.expense_comprobaciones') IS NOT NULL AS ok`)).rows[0].ok === true;
+    if (!hayTabla) {
+      throw new Error('[GZ.3] la base de prueba no tiene finance.expense_comprobaciones: agregala a LEE_EL_SERVICIO en database/tests/caja/preparar-base-caja.js.');
     }
     ctx = { requireTenantId: () => T, get: () => ({ tenantId: T, userId: encargado.sub, roleName: 'encargado_tienda' }) } as unknown as TenantContextService;
     const tk = new TenantKnexService(knex, ctx);

@@ -91,7 +91,22 @@ const LEE_EL_SERVICIO = ['analytics.caos_cash_movements', 'analytics.v_caja_repa
   // `[RE.53]` `[PQ.148]` Las equivalencias del proveedor: `aprender-alias.servicio-real` corre en este job
   // desde el 2026-10-29 y SIN la tabla fallaba sus 3 pruebas («relation … does not exist»), escondidas
   // por el `| tee` del paso (medido en la corrida 45495471825 de `main`, 2026-11-24).
-  'commercial.supplier_item_aliases'];
+  'commercial.supplier_item_aliases',
+  /**
+   * ⛔ `[CGP-D.1.4]` Lo que leen los specs que el job AGREGÓ a su lista sin agregar su tabla acá.
+   * Medido el 2026-12-16 en la corrida 49886350830: el job lleva rojo desde su PRIMER run (9-dic)
+   * con **26 de 153** pruebas en rojo, y éstas son las tres relaciones que faltaban:
+   *
+   *   · `finance.expense_comprobaciones`        -> `alcance-gastos.servicio-real` (6 rojas). No decía
+   *     «does not exist»: el spec comprobaba la tabla, avisaba por `console.warn` y seguía igual, así
+   *     que salía como «Cannot read properties of undefined (reading 'requireTenantId')».
+   *   · `finance.v_caja_movimientos_pendientes` -> `caos-ingreso-recon.libro-real`.
+   *   · `analytics.bank_movement_legs`          -> `caos-deposito-cobros.servicio-real`.
+   *
+   * Es el mismo caso que `commercial.supplier_item_aliases` arriba, y por la misma razón: agregar
+   * un spec a la lista del job no agrega lo que ese spec lee.
+   */
+  'finance.expense_comprobaciones', 'finance.v_caja_movimientos_pendientes', 'analytics.bank_movement_legs'];
 /**
  * `[CGA-A.55]` Migraciones que ALTERAN una tabla de `LEE_EL_SERVICIO` con REGLAS (no con datos).
  * De esas tablas sólo se trae la migración que las crea; una regla agregada después no entraba, y
