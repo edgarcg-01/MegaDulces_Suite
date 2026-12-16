@@ -1,0 +1,315 @@
+/**
+ * `[CSU.GL.3.1]` **El escritor de la factura global: la Suite le pide a Kepler el alta que hace su pantalla, y Kepler la
+ * escribe, arma la póliza y la timbra.** Anexo TF §8i, R3. ⛔ Nada de la API lo llama todavía: faltan el interruptor por
+ * sucursal, la bitácora y el usuario propio de Kepler (`[CSU.GL.3.2]`), y el ensayo en una copia antes del primer timbre.
+ *
+ *  1. `prepararFacturaGlobal` — sólo LEE. En el Postgres de la sucursal: que el día no tenga ya una global viva, que los
+ *     tickets por facturar de Kepler sean los que la Suite conoce, y el folio que sigue. Al servidor de Kepler, en la conexión
+ *     de consultas de la ventana que escoge los tickets: cada ticket con lo que le queda pendiente y si su caja cerró.
+ *  2. `pedirFacturaGlobal` — abre la conexión de las librerías, pide la configuración del documento, **vuelve a preparar** y, si
+ *     nada cambió, manda `DocNew`. ⛔ Timbra un CFDI ante el SAT: no hay ROLLBACK, sólo la cancelación de Kepler.
+ *  3. `concluirFacturaGlobal` — lo que contestó Kepler contra lo que quedó en su base (`globalesDelDia`). La respuesta sola no
+ *     basta: sin respuesta legible el alta pudo haber ocurrido, y repetirla timbraría dos veces la misma venta.
+ *
+ * La secuencia es la de la captura del 2026-12-14 (dos conexiones; entre la configuración y `DocNew` no va un `rst`, como sí va
+ * en el cobro). ⛔ La respuesta de `DocNew` no se guarda ni se registra: trae la configuración de timbrado de la sucursal. De
+ * ella sólo salen el resultado, el folio, la póliza y el UUID.
+ */
+import {
+  abrirSesionKepler, comandoAbrirTablas, comandoEjecutarConsulta, comandoProcedimiento, comandosXsp, decidirFolio, elementos, hijoKepler,
+  leerContador, leerRespuesta, llaveDelContador, SERVICIO_CONSULTA, valorKepler,
+  type ConsultaKepler, type KComando, type KHijo, type KNodo, type SesionAbiertaKepler, type SesionKepler,
+} from '@megadulces/platform-core';
+
+import { leerResultadoDocNew } from '../customer-ledger/cobro-docnew.escritor';
+import { decidir, type HechosTicketFacturaGlobal } from './factura-global';
+import {
+  armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, PAGINA_FACTURA_GLOBAL, POR_FACTURAR,
+  type EntradaDocNewGlobal, type GlobalArmada, type TicketPedido, type TicketPorFacturar,
+} from './factura-global-docnew.armador';
+
+/** La ventana que escoge los tickets, desde la que se le pregunta al servidor. */
+export const PAGINA_ESCOGE_TICKETS = 'md_FE4doc_prvGl.kpl';
+/** El documento: `U-D-6` serie 1, «Factura global». */
+const GLOBAL = { grupo: 'U' as const, naturaleza: 'D' as const, tipo: 6, serie: 1 };
+/**
+ * La pantalla pregunta por todos los tickets en un turno; aquí van por partes, en la misma conexión. Cada ticket pesa unos 11 KB
+ * de vuelta (medido con dos): los 1,061 de la global más grande serían 12 MB de una sola vez, que hay que leer sin soltar la API.
+ */
+export const TICKETS_POR_TURNO = 50;
+/** `DocNew` con dos tickets tardó 2.4 s. Con cientos no está medido: pasado este tope no se supone nada, se verifica. */
+const ESPERA_DEL_ALTA_MS = 600_000;
+
+export interface PeticionFacturaGlobal {
+  /** Servidor de Kepler, dos dígitos. */
+  sucursal: string;
+  /** El día de la venta, `AAAA-MM-DD`. */
+  dia: string;
+  /** Lo que la regla de `[CSU.GL.1]` dice que debe entrar, con lo que falta facturar de cada uno. */
+  tickets: readonly TicketPorFacturar[];
+  /** Los demás tickets de contado del día que la Suite conoce y que la regla deja fuera (ya tienen su factura). */
+  fuera: readonly TicketPedido[];
+}
+
+export interface ContextoFacturaGlobal {
+  /** Conexión de SÓLO LECTURA al Postgres de la sucursal. */
+  kepler: ConsultaKepler;
+  /** El usuario del PROGRAMA Kepler con que se pide, y su nombre como lo muestra Kepler. */
+  sesion: SesionKepler & { nombreUsuario: string };
+  encabezado: EncabezadoFacturaGlobal;
+  /** La fecha de hoy en el servidor, `AAAA-MM-DD`. */
+  hoy: string;
+  /** Para las pruebas. */
+  abrirSesion?: typeof abrirSesionKepler;
+}
+
+export type EncabezadoFacturaGlobal = Pick<EntradaDocNewGlobal, 'almacen' | 'cliente' | 'regimenes'> & { nombreSucursal: string };
+
+export interface GlobalPreparada extends GlobalArmada {
+  peticion: PeticionFacturaGlobal;
+  /** El que sigue en Kepler; el definitivo lo asigna Kepler al dar de alta. */
+  folioPrevisto: string;
+}
+
+/** `motivo` lo lee la persona; `detalle` es lo técnico (el mensaje de la red) y sólo queda en la historia del pedido. */
+type Negado = { ok: false; motivo: string; detalle?: string };
+export type PreparacionGlobal = { ok: true; valor: GlobalPreparada } | Negado;
+
+export type RespuestaFacturaGlobal =
+  | { estado: 'alta'; folio: string | null; uuid: string | null; poliza: string | null }
+  | { estado: 'rechazada'; error: string }
+  /** No se sabe si ocurrió: no se repite sin verificar. */
+  | { estado: 'incierta'; motivo: string; detalle?: string }
+  /** Ensayo: todo lo previo contestó y nada cambió; `DocNew` no se mandó. */
+  | { estado: 'ensayada'; motivo: string }
+  /** `DocNew` no se llegó a mandar: en Kepler no se escribió nada. */
+  | { estado: 'sin_enviar'; motivo: string; detalle?: string }
+  | { estado: 'apagada'; motivo: string };
+
+/** Una global viva del día en la base de Kepler, con cuántos tickets lleva. */
+export interface GlobalEnKepler { folio: string; total: string; tickets: number }
+
+export type ConclusionFacturaGlobal =
+  | { estado: 'escrita'; folio: string; uuid: string | null; poliza: string | null; total: number; avisos: string[] }
+  | { estado: 'rechazada'; error: string }
+  | { estado: 'en_duda'; motivo: string; detalle?: string }
+  | { estado: 'sin_enviar'; motivo: string; detalle?: string };
+
+const no = (motivo: string): Negado => ({ ok: false, motivo });
+const llave = (t: TicketPedido): string => `${Number(t.caja)}|${t.folio}`;
+const nombre = (t: TicketPedido): string => `${t.caja}-${t.folio}`;
+const lista = (ts: readonly TicketPedido[]): string => ts.slice(0, 5).map(nombre).join(', ') + (ts.length > 5 ? ` y ${ts.length - 5} más` : '');
+const nTickets = (n: number): string => `${n.toLocaleString('es-MX')} ${n === 1 ? 'ticket' : 'tickets'}`;
+const mensajeDe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+// ── de la regla a la petición ────────────────────────────────────────────────────────────
+
+/** Los tickets del día (`SQL_TICKETS_FACTURA_GLOBAL`) → los que van en la global y los que no, con la regla de `[CSU.GL.1]`. */
+export function ticketsDeLaGlobal(hechos: readonly HechosTicketFacturaGlobal[]): { ok: true; tickets: TicketPorFacturar[]; fuera: TicketPedido[] } | Negado {
+  const tickets: TicketPorFacturar[] = [];
+  const fuera: TicketPedido[] = [];
+  const sinCorte = new Set<number>();
+  for (const h of hechos) {
+    if (h.globales.length > 0) return no(`La global ${h.globales.join(', ')} ya tomó tickets de ese día: lo que falte se completa en Kepler`);
+    const x = decidir(h);
+    const t = { caja: String(Number(h.caja)), folio: h.folio };
+    if (x.fuera === 'sin_corte') sinCorte.add(Number(h.caja));
+    else if (x.fuera === null && Number(h.falta) > 0) tickets.push({ ...t, importe: Number(h.falta) });
+    else fuera.push(t);
+  }
+  if (sinCorte.size) return no(`Falta el corte de la caja ${[...sinCorte].sort((a, b) => a - b).join(', ')}`);
+  if (!tickets.length) return no('Ese día no tiene tickets de contado por facturar');
+  return { ok: true, tickets, fuera };
+}
+
+// ── 1. preparar ──────────────────────────────────────────────────────────────────────────
+
+/** Las globales vivas de ese día en la base de Kepler. Es el candado contra la segunda y el testigo de que la nuestra quedó. */
+export async function globalesDelDia(kepler: ConsultaKepler, sucursal: string, dia: string): Promise<GlobalEnKepler[]> {
+  const r = await kepler.query(
+    `SELECT btrim(h.c6) AS folio, round(h.c16::numeric, 2)::text AS total,
+            (SELECT count(DISTINCT (l.c21::int, btrim(l.c22))) FROM md.kdm2 l
+              WHERE l.c1 = h.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 6 AND l.c5 = h.c5 AND l.c6 = h.c6
+                AND btrim(l.c19) = 'D' AND l.c20 = 10)::int AS tickets
+       FROM md.kdm1 h
+      WHERE h.c1 = $1 AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c9::date = $2::date AND btrim(coalesce(h.c43, '')) <> 'C'
+      ORDER BY h.c6`,
+    [sucursal, dia],
+  );
+  return r.rows as unknown as GlobalEnKepler[];
+}
+
+/**
+ * Los tickets por facturar que Kepler tiene de ese día contra los que la Suite conoce. El ODS llega con retraso: uno que
+ * todavía no llega se quedaría sin facturar y nadie lo vería.
+ */
+async function compararTickets(kepler: ConsultaKepler, p: PeticionFacturaGlobal): Promise<string | null> {
+  const r = await kepler.query(
+    `SELECT c5::int::text AS caja, btrim(c6) AS folio FROM md.kdm1
+      WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND c9::date = $2::date AND btrim(c10) = 'CONTADO' AND btrim(c43) = ANY($3)`,
+    [p.sucursal, p.dia, POR_FACTURAR],
+  );
+  const vivos = r.rows as unknown as TicketPedido[];
+  const conocidos = new Set([...p.tickets, ...p.fuera].map(llave));
+  const nuevos = vivos.filter((t) => !conocidos.has(llave(t)));
+  if (nuevos.length) return `Kepler tiene ${nTickets(nuevos.length)} de ese día que todavía no ${nuevos.length === 1 ? 'llega' : 'llegan'} a la Suite (${lista(nuevos)}): espera unos minutos`;
+  const enKepler = new Set(vivos.map(llave));
+  const ya = p.tickets.filter((t) => !enKepler.has(llave(t)));
+  if (ya.length) return `${nTickets(ya.length)} ya no ${ya.length === 1 ? 'está' : 'están'} por facturar en Kepler (${lista(ya)})`;
+  return null;
+}
+
+async function folioQueSigue(kepler: ConsultaKepler, sucursal: string): Promise<{ ok: true; folio: string } | Negado> {
+  const k = llaveDelContador({ sucursal, ...GLOBAL });
+  if (!k.ok) return k;
+  const contador = await kepler.query(`SELECT c4 FROM md.sqliov WHERE c1 = $1 AND c2 = 0 AND c3 = 0`, [k.valor]);
+  if (contador.rowCount !== 1) return no(`Kepler no tiene el contador ${k.valor}`);
+  const max = await kepler.query(
+    `SELECT coalesce(max(c6::int), 0)::int AS m FROM md.kdm1 WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 6 AND c5 = 1 AND c6 ~ '^[0-9]+$'`,
+    [sucursal],
+  );
+  const f = decidirFolio({ contador: leerContador(contador.rows[0].c4), maximo: Number(max.rows[0]?.m ?? 0) });
+  return f.ok ? { ok: true, folio: f.valor.folio } : f;
+}
+
+/** El primer turno de la ventana: abre las tablas y pide la lista de tickets del día. */
+const primerTurno = (p: PeticionFacturaGlobal): KComando[] => [
+  comandoAbrirTablas('m,kdmm'),
+  comandoAbrirTablas('c,kdm1,z,kdpv_folio_caja'),
+  comandoProcedimiento('k_doctosPrv', 'dat', [`fec:'${p.dia}'-'${p.dia}'`, p.sucursal, 'CONTADO', 'U', 'D', '10', '', '', '', '', '']),
+  comandoEjecutarConsulta(),
+];
+
+class SinRespuesta extends Error {
+  constructor(que: string, readonly detalle: string) { super(`Kepler no contestó ${que}`); }
+}
+async function turno(ses: SesionAbiertaKepler, que: string, comandos: KComando[]): Promise<KNodo> {
+  try {
+    return leerRespuesta(await ses.pedir(comandos));
+  } catch (e) {
+    throw new SinRespuesta(que, mensajeDe(e));
+  }
+}
+
+/** Lo que contesta el servidor por cada ticket, y con eso el formulario. La conexión de consultas se abre y se cierra aquí. */
+async function armarConKepler(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlobal, folio: string): Promise<{ ok: true; valor: GlobalArmada } | Negado> {
+  const ses = (ctx.abrirSesion ?? abrirSesionKepler)(ctx.sesion, PAGINA_ESCOGE_TICKETS, SERVICIO_CONSULTA);
+  try {
+    if (valorKepler(await turno(ses, 'al abrir la consulta de tickets', primerTurno(p)), 'ok')?.trim() !== '1') return no(`Kepler no abrió la consulta de tickets`);
+    const hijos: KHijo[] = [];
+    for (let desde = 0; desde < p.tickets.length; desde += TICKETS_POR_TURNO) {
+      const tickets = p.tickets.slice(desde, desde + TICKETS_POR_TURNO);
+      const r = await turno(ses, `los tickets ${desde + 1} a ${desde + tickets.length}`, consultaDeTickets({ sucursal: p.sucursal, almacen: ctx.encabezado.almacen.codigo, tickets, desde }));
+      hijos.push(...r.hijos);
+    }
+    const { nombreSucursal, ...encabezado } = ctx.encabezado;
+    const armada = armarDocNewGlobal({
+      ...encabezado,
+      sucursal: { codigo: p.sucursal, nombre: nombreSucursal },
+      folioSiguiente: `UD0601-${folio}`,
+      dia: p.dia,
+      tickets: p.tickets,
+      respuesta: { nombre: '', valor: '', hijos },
+      sesion: { usuario: ctx.sesion.usuario, rol: ctx.sesion.rol, idioma: ctx.sesion.idioma, nombreUsuario: ctx.sesion.nombreUsuario, fechaServidor: ctx.hoy },
+    });
+    if (!armada.ok) return armada;
+    const { cajas } = armada.valor;
+    const abiertas = cajasAbiertas(await turno(ses, 'si las cajas cerraron', consultaDeCajas(p.sucursal, cajas)), cajas);
+    if (abiertas.length) return no(`En Kepler, ${abiertas.map((c) => `la caja ${c.caja} ${c.estado === 'abierta' ? 'sigue abierta' : 'no dice si cerró'}`).join('; ')}`);
+    return armada;
+  } catch (e) {
+    if (e instanceof SinRespuesta) return { ...no(e.message), detalle: e.detalle };
+    throw e;
+  } finally {
+    ses.cerrar();
+  }
+}
+
+/** Paso 1: todo lo que se puede saber sin escribir, y el formulario listo. No escribe nada, ni en Kepler ni en la Suite. */
+export async function prepararFacturaGlobal(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlobal): Promise<PreparacionGlobal> {
+  if (!p.tickets.length) return no('Sin tickets que facturar');
+  const hay = await globalesDelDia(ctx.kepler, p.sucursal, p.dia);
+  if (hay.length) return no(`Ese día ya tiene global en Kepler (${hay.map((g) => g.folio).join(', ')}): no se pide otra`);
+  const distinto = await compararTickets(ctx.kepler, p);
+  if (distinto) return no(distinto);
+  const folio = await folioQueSigue(ctx.kepler, p.sucursal);
+  if (!folio.ok) return folio;
+  const armada = await armarConKepler(ctx, p, folio.folio);
+  return armada.ok ? { ok: true, valor: { ...armada.valor, peticion: p, folioPrevisto: folio.folio } } : armada;
+}
+
+// ── 2. pedir ─────────────────────────────────────────────────────────────────────────────
+
+/** Paso 2: pide el alta con la secuencia de la pantalla. **Timbra ante el SAT.** Sin el interruptor no manda nada. */
+export async function pedirFacturaGlobal(ctx: ContextoFacturaGlobal, a: GlobalPreparada, o: { encendida: boolean; ensayo?: boolean }): Promise<RespuestaFacturaGlobal> {
+  const suc = a.peticion.sucursal;
+  if (!o.encendida && !o.ensayo) return { estado: 'apagada', motivo: 'La factura global desde la Suite está apagada en esa sucursal' };
+  const ses = (ctx.abrirSesion ?? abrirSesionKepler)(ctx.sesion, PAGINA_FACTURA_GLOBAL);
+  try {
+    try {
+      const r = await turno(ses, 'la configuración de la factura global', comandosXsp({ libreria: 'FE4LibPr', funcion: 'ObtenConfiguracion', argumentos: [suc, 'U', 'D', '6', '1', '0'] }));
+      if (valorKepler(hijoKepler(r, 'resLib'), 'ok')?.trim() !== '1') return { estado: 'sin_enviar', motivo: 'Kepler no dio la configuración de la factura global' };
+      // Desde que se preparó, alguien pudo timbrarla en Kepler, facturar un ticket o abrir una caja: se revisa todo otra vez.
+      const otra = await prepararFacturaGlobal(ctx, a.peticion);
+      if (!otra.ok) return { estado: 'sin_enviar', motivo: `Al revisar antes de pedirla: ${otra.motivo}`, detalle: otra.detalle };
+      if (JSON.stringify(otra.valor.formulario) !== JSON.stringify(a.formulario)) {
+        return { estado: 'sin_enviar', motivo: 'Los tickets o el folio cambiaron desde que se preparó: hay que volver a prepararla' };
+      }
+      if (o.ensayo) return { estado: 'ensayada', motivo: 'Kepler contestó todo lo previo y nada cambió; el alta no se mandó' };
+    } catch (e) {
+      return e instanceof SinRespuesta ? { estado: 'sin_enviar', motivo: e.message, detalle: e.detalle } : { estado: 'sin_enviar', motivo: 'Falló al revisar el día en Kepler', detalle: mensajeDe(e) };
+    }
+    let respuesta: KNodo;
+    try {
+      respuesta = leerRespuesta(await ses.pedir(comandosXsp({ libreria: 'libKDoc', funcion: 'DocNew', argumentos: [a.formulario] }), ESPERA_DEL_ALTA_MS));
+    } catch (e) {
+      return { estado: 'incierta', motivo: 'Kepler no contestó si la hizo', detalle: mensajeDe(e) };
+    }
+    const r = leerResultadoDocNew(respuesta);
+    if (r.estado === 'alta') {
+      const doc = hijoKepler(elementos(respuesta).find((n) => n.nombre === 'resLib'), 'resDoc');
+      return { estado: 'alta', folio: r.folio, uuid: r.uuid, poliza: valorKepler(doc, 'npoliza')?.trim() || null };
+    }
+    return r.estado === 'rechazada' ? { estado: 'rechazada', error: r.error.slice(0, 300) } : { estado: 'incierta', motivo: 'La respuesta de Kepler no dice si la dio de alta' };
+  } finally {
+    ses.cerrar();
+  }
+}
+
+// ── 3. concluir ──────────────────────────────────────────────────────────────────────────
+
+/**
+ * Paso 3: qué pasó, con la base de Kepler como testigo. Antes de pedirla no había global de ese día, así que la que aparece es
+ * ésta (o la que alguien timbró en Kepler en ese mismo momento: por eso se comparan sus tickets). Lo que no se puede afirmar
+ * queda `en_duda`, que bloquea repetirla.
+ */
+export function concluirFacturaGlobal(a: Pick<GlobalPreparada, 'peticion' | 'totales'>, r: RespuestaFacturaGlobal, enKepler: readonly GlobalEnKepler[]): ConclusionFacturaGlobal {
+  const pedidos = a.peticion.tickets.length;
+  const folios = enKepler.map((g) => g.folio).join(', ');
+  const escrita = (g: GlobalEnKepler, uuid: string | null, poliza: string | null): ConclusionFacturaGlobal => {
+    const total = Number(g.total);
+    const avisos = [
+      ...(g.tickets !== pedidos ? [`Kepler le puso ${g.tickets} tickets y se pidieron ${pedidos}`] : []),
+      ...(Math.abs(total - a.totales.total) > 0.01 ? [`Kepler la dejó en ${total.toFixed(2)} y se pidió por ${a.totales.total.toFixed(2)}`] : []),
+      ...(uuid ? [] : ['Kepler no dijo su UUID: falta comprobar que se timbró']),
+      ...(enKepler.length > 1 ? [`Ese día quedó con ${enKepler.length} globales vivas (${folios})`] : []),
+    ];
+    return { estado: 'escrita', folio: g.folio, uuid, poliza, total, avisos };
+  };
+  switch (r.estado) {
+    case 'alta': {
+      const g = r.folio ? enKepler.find((x) => x.folio === r.folio) : enKepler.length === 1 ? enKepler[0] : undefined;
+      return g ? escrita(g, r.uuid, r.poliza) : { estado: 'en_duda', motivo: `Kepler dijo que la dio de alta (folio ${r.folio ?? 'sin decir'}) y en su base ${folios ? `están ${folios}` : 'no está'}` };
+    }
+    case 'rechazada':
+      return enKepler.length ? { estado: 'en_duda', motivo: `Kepler contestó «${r.error}», pero en su base está la global ${folios}` } : { estado: 'rechazada', error: r.error };
+    case 'incierta':
+      return enKepler.length === 1 && enKepler[0].tickets === pedidos
+        ? escrita(enKepler[0], null, null)
+        : { estado: 'en_duda', motivo: `${r.motivo}. ${folios ? `Kepler tiene la global ${folios}, con otros tickets` : 'No aparece en Kepler'}`, detalle: r.detalle };
+    case 'sin_enviar':
+      return { estado: 'sin_enviar', motivo: r.motivo, detalle: r.detalle };
+    default:
+      return { estado: 'sin_enviar', motivo: r.motivo };
+  }
+}

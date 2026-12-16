@@ -642,6 +642,9 @@ export enum Permission {
   // día-sucursal y la Suite lo escribe. Propia y no VER: ver es leer; esto escribe un documento con póliza en el ERP.
   // ⛔ D7 (anexo TF): a quién se reparte lo decide Edgar. Sin repartirla en prod, el módulo no está entregado (regla 20).
   FINANCE_CORTES_CONVERTIR = 'FINANCE_CORTES_CONVERTIR',
+  // [CSU.GL.4] Pedirle a Kepler la factura global de contado de un día, que Kepler TIMBRA ante el SAT (sin vuelta atrás; sólo la
+  // cancelación). Propia y no CONVERTIR: aquélla escribe facturas no fiscales, y la hace Ingresos; ésta, Contabilidad (D4).
+  FINANCE_CORTES_TIMBRAR_GLOBAL = 'FINANCE_CORTES_TIMBRAR_GLOBAL',
   // MAAT (ADR-028) — chat AI de finanzas + gestión de hallazgos/conocimiento
   FINANCE_AI_CHAT = 'FINANCE_AI_CHAT',
   FINANCE_FINDINGS_GESTIONAR = 'FINANCE_FINDINGS_GESTIONAR',

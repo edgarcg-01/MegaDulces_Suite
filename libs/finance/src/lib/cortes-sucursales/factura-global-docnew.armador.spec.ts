@@ -5,7 +5,7 @@
  * total de cada global ya timbrada, contra prod (`database/scripts/csugl2-cuentas-global-prod.js`).
  */
 import { atributo, campoKepler as v, atributoDeCampo as a, elementos, escribirComandos, hijoKepler as hijo, valorKepler as valor, type KHijo, type KNodo } from '@megadulces/platform-core';
-import { armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, type EntradaDocNewGlobal } from './factura-global-docnew.armador';
+import { armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, motivoDeLaFecha, primerDiaTimbrable, type EntradaDocNewGlobal } from './factura-global-docnew.armador';
 
 interface R { precio?: string; q?: string; qo?: string; iva?: string; ieps?: string; desc?: string; moneda?: string }
 interface T { caja?: string; folio: string; importe?: number; total?: string; iva?: string; ieps?: string; desc?: string; estado?: string; cliente?: string; fecha?: string; moneda?: string; docto?: string; renglones?: R[] }
@@ -145,6 +145,15 @@ describe('armarDocNewGlobal', () => {
   ])('se niega con %s', (_n, e, motivo) => {
     const r = armarDocNewGlobal(e);
     expect(r).toMatchObject({ ok: false, motivo: expect.stringMatching(motivo) });
+  });
+
+  it('[CSU.GL.4] el primer día que se puede timbrar: ése sí, y el de antes ya no', () => {
+    const antes = (d: string): string => new Date(Date.parse(`${d}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    for (const [hoy, primero] of [['2026-12-16', '2026-12-14'], ['2026-12-02', '2026-12-01'], ['2026-12-01', '2026-12-01'], ['2027-03-03', '2027-03-01'], ['2028-03-01', '2028-03-01']]) {
+      expect(primerDiaTimbrable(hoy)).toBe(primero);
+      expect(motivoDeLaFecha(primero, hoy)).toBeNull();
+      expect(motivoDeLaFecha(antes(primero), hoy)).not.toBeNull();
+    }
   });
 
   it('se niega si el IVA de la caja no es por producto', () => {

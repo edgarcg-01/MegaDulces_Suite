@@ -27,6 +27,8 @@ import {
 } from './mensaje';
 
 export const PUERTO_CLIENTE_KEPLER = 1801;
+/** El servicio con que se abre la conexión de las librerías (`xsp`). */
+export const SERVICIO_LIBRERIAS = 'Servicio80';
 
 /** Usuario de Kepler con el que la Suite habla con el servidor de una sucursal. */
 export interface SesionKepler {
@@ -75,10 +77,12 @@ export function comandoReinicio(): KComando {
  * Una sesión: la cabecera (usuario, rol, página) una sola vez y luego los comandos en orden. Medido el
  * 2026-12-11: la pantalla de Cobros manda en la MISMA conexión `ObtenConfiguracion` del documento antes de
  * `DocNew`; `DocNew` sola, en una conexión nueva, se queda sin respuesta (el servidor cierra sin contestar).
+ *
+ * `servicio`: las librerías (`xsp`) van por `Servicio80`; las consultas de una pantalla, por `SERVICIO_CONSULTA`.
  */
-export function mensajeSesion(s: SesionKepler, pagina: string, comandos: KComando[]): KMensaje {
+export function mensajeSesion(s: SesionKepler, pagina: string, comandos: KComando[], servicio = SERVICIO_LIBRERIAS): KMensaje {
   return {
-    servicio: 'Servicio80',
+    servicio,
     marcas: [0, 0],
     cabecera: [
       att('usr', s.usuario),
@@ -157,6 +161,46 @@ function respuestaCompleta(buf: Buffer): Uint8Array | null {
   }
 }
 
+/**
+ * Lo que va llegando de una respuesta. Sólo se junta y se lee cuando terminó de llegar una trama: intentarlo con cada pedazo
+ * copiaba todo lo anterior cada vez, y la respuesta de una factura global grande (80 MB) congelaba el proceso 10 segundos.
+ */
+class Recibido {
+  private partes: Buffer[] = [];
+  private largo = 0;
+  /** Dónde termina la trama que está llegando; mientras no se conozca, dónde termina su encabezado. */
+  private meta = 8;
+  private encabezado = true;
+
+  /** La respuesta, si con este pedazo quedó completa. */
+  llego(d: Buffer): Uint8Array | null {
+    this.partes.push(d);
+    this.largo += d.length;
+    while (this.largo >= this.meta) {
+      if (!this.encabezado) {
+        this.encabezado = true;
+        const fin = this.largo === this.meta;
+        this.meta += 8;
+        if (fin) return respuestaCompleta(this.junto());
+        continue;
+      }
+      this.encabezado = false;
+      this.meta += this.junto().readUInt32LE(this.meta - 8);
+    }
+    return null;
+  }
+  vaciar(): void {
+    this.partes = [];
+    this.largo = 0;
+    this.meta = 8;
+    this.encabezado = true;
+  }
+  private junto(): Buffer {
+    if (this.partes.length > 1) this.partes = [Buffer.concat(this.partes, this.largo)];
+    return this.partes[0];
+  }
+}
+
 /** Una sesión abierta con el servidor: se piden turnos uno por uno, cada uno con su respuesta. */
 export interface SesionAbiertaKepler {
   pedir(comandos: KComando[], tiempoMaximoMs?: number): Promise<Uint8Array>;
@@ -172,9 +216,9 @@ export interface SesionAbiertaKepler {
  *
  * Si un turno se queda sin respuesta, la sesión se cierra: lo que ese turno pedía pudo haberse ejecutado.
  */
-export function abrirSesionKepler(s: SesionKepler, pagina: string): SesionAbiertaKepler {
+export function abrirSesionKepler(s: SesionKepler, pagina: string, servicio = SERVICIO_LIBRERIAS): SesionAbiertaKepler {
   let sock: Socket | undefined;
-  let buf = Buffer.alloc(0);
+  const recibido = new Recibido();
   let cerrada = false;
   let primero = true;
   let espera: { resolve: (b: Uint8Array) => void; reject: (e: Error) => void; reloj: NodeJS.Timeout } | undefined;
@@ -191,10 +235,9 @@ export function abrirSesionKepler(s: SesionKepler, pagina: string): SesionAbiert
   const conectar = (): Socket => {
     const k = connect({ host: s.host, port: s.puerto ?? PUERTO_CLIENTE_KEPLER });
     k.on('data', (d: Buffer) => {
-      buf = Buffer.concat([buf, d]);
-      const r = respuestaCompleta(buf);
+      const r = recibido.llego(d);
       if (!r || !espera) return;
-      buf = Buffer.alloc(0);
+      recibido.vaciar();
       const w = espera;
       espera = undefined;
       clearTimeout(w.reloj);
@@ -209,7 +252,7 @@ export function abrirSesionKepler(s: SesionKepler, pagina: string): SesionAbiert
       if (cerrada) return Promise.reject(new Error(`Kepler ${s.host}: la sesión ya está cerrada`));
       if (espera) return Promise.reject(new Error(`Kepler ${s.host}: hay un turno esperando respuesta`));
       if (!sock) sock = conectar();
-      const bytes = primero ? escribirMensaje(mensajeSesion(s, pagina, comandos)) : escribirComandos(comandos);
+      const bytes = primero ? escribirMensaje(mensajeSesion(s, pagina, comandos, servicio)) : escribirComandos(comandos);
       primero = false;
       return new Promise((resolve, reject) => {
         const reloj = setTimeout(

@@ -8,6 +8,7 @@ import type {
 } from '@megadulces/contracts';
 
 import { tablaPolizaDelMes } from '../shared/kepler-contable';
+import { candadoDelDia, globalEnCurso } from './factura-global.bitacora';
 import { CortesSucursalesService } from './cortes-sucursales.service';
 import type { CatalogoUD12 } from './factura-no-fiscal.armador';
 import { KeplerFacturaNoFiscalSinkAdapter, type ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
@@ -374,6 +375,11 @@ export class TicketsSinFacturaService {
     const { sucursal, fecha, hoy, elegidos, corte } = pre;
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(tenantId, async (trx) => {
+      // [CSU.GL.3.2] La global y la conversión toman los mismos tickets: con una en curso, la otra espera.
+      await candadoDelDia(trx, tenantId, sucursal, fecha);
+      if (await globalEnCurso(trx, tenantId, sucursal, fecha)) {
+        return { ok: false as const, motivo: 'La factura global de ese día está en proceso: sus tickets no se pueden convertir hasta que termine' };
+      }
       const conf = await this.configuracion(trx, tenantId, sucursal, hoy);
       const confConNombre = await this.configuracionConNombre(trx, tenantId, sucursal, hoy);
       const { delDia, porLlave } = await this.leerDia(trx, tenantId, sucursal, fecha, hoy, !!confConNombre.habilitada);

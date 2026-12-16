@@ -76,6 +76,10 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // se reparte sólo al puesto contabilidad, que ya tiene FISCAL_CONCILIACION_VER, así que NADIE rebota.
   { perm: Permission.FISCAL_REP_RECLAMAR, url: '/contabilidad/conciliacion', motivo: 'llave de acción, no de entrada: la ruta exige FISCAL_CONCILIACION_VER (el puesto contabilidad la tiene)' },
   { perm: Permission.FINANCE_CORTES_CONVERTIR, url: '/finanzas/cortes-sucursales', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_CORTES_VER (hoy ningún rol tiene la llave: D7)' },
+  // `[CSU.GL.4]` Timbrar la factura global es una ACCIÓN sobre un día que la persona ya ve en Cortes › Factura global. Se
+  // reparte a contabilidad (D4) y a dos cuentas por su nombre. Medido en prod el 2026-12-15: las 6 personas con ese puesto y
+  // las dos cuentas ya tienen FINANCE_CORTES_VER, así que NADIE rebota. La migración lo vuelve a contar y se detiene si no hay ninguna.
+  { perm: Permission.FINANCE_CORTES_TIMBRAR_GLOBAL, url: '/finanzas/cortes-sucursales', motivo: 'llave de acción, no de entrada: la ruta exige FINANCE_CORTES_VER' },
   // `[ALC]` Escribir la ficha del cliente en Kepler es una ACCIÓN sobre una solicitud ya lista:
   // sin ver el alta no hay nada que escribir. Medido en prod el 2026-11-15: los 42 roles que
   // tienen la llave tienen además una de las tres de entrada, así que NINGUNO rebota.

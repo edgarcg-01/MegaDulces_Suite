@@ -5,6 +5,7 @@
  */
 import { createServer, type Server } from 'node:net';
 import { abrirSesionKepler, comandoReinicio, comandosXsp } from './conexion';
+import { SERVICIO_CONSULTA, comandoEjecutarConsulta } from './consultas';
 import { CODIGO_COMANDO, CODIGO_RESET, desenmarcar, enmarcar, leerMensaje } from './mensaje';
 
 // Una respuesta `u32 u32 hijos end` con `resLib/ok`, codificada aquí aparte.
@@ -88,6 +89,38 @@ describe('[CC.40] la sesión con Kepler va por turnos', () => {
     ses.cerrar();
     srv.close();
   });
+
+  it('la conexión de consultas se abre con su servicio; la de las librerías, con el suyo', async () => {
+    const { srv, puerto, turnos } = await servidor(() => true);
+    for (const servicio of [undefined, SERVICIO_CONSULTA]) {
+      const ses = abrirSesionKepler(sesion(puerto), 'p', servicio);
+      await ses.pedir([comandoEjecutarConsulta()]);
+      ses.cerrar();
+    }
+    srv.close();
+    expect(turnos.map((x) => leerMensaje(x).servicio)).toEqual(['Servicio80', 'Servicio7']);
+  });
+
+  it.each([['una trama', Number.POSITIVE_INFINITY, 1], ['una trama, de 7 en 7 bytes', Number.POSITIVE_INFINITY, 7], ['tramas de 24 bytes, de 5 en 5', 24, 5], ['tramas de 24 bytes, de golpe', 24, 9999]])(
+    'junta la respuesta como llegue: %s', async (_n, trama, pedazo) => {
+      const srv = createServer((c) => {
+        c.setNoDelay(true);
+        let turno = 0;
+        c.on('data', async () => {
+          const t = enmarcar(respuestaOk(++turno), trama);
+          for (let p = 0; p < t.length; p += pedazo) {
+            c.write(t.subarray(p, p + pedazo));
+            await new Promise((r) => setImmediate(r));
+          }
+        });
+      });
+      await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', () => ok()));
+      const ses = abrirSesionKepler(sesion((srv.address() as { port: number }).port), 'p');
+      const r = [await ses.pedir(llamada('Uno')), await ses.pedir(llamada('Dos'))];
+      ses.cerrar();
+      srv.close();
+      expect(r.map((x) => Buffer.from(x))).toEqual([1, 2].map((n) => Buffer.from(respuestaOk(n))));
+    });
 
   it('un turno sin respuesta cierra la sesión y avisa que pudo haberse ejecutado', async () => {
     const { srv, puerto } = await servidor((n) => n === 1);

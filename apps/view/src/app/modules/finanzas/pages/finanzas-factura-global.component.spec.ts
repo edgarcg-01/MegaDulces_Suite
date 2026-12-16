@@ -49,6 +49,8 @@ function montar({ query = {}, permisos = { FINANCE_CORTES_VER: true }, lista = L
   const esLista = (u: string) => u.endsWith(RUTA);
   const req = http.expectOne((r) => esLista(r.url));
   if (lista) req.flush(lista);
+  // [CSU.GL.4] Los pedidos llegan aparte. Aquí, sin ninguna sucursal encendida: la pantalla es la de siempre.
+  http.expectOne((r) => r.url.endsWith(`${RUTA}/pedidos`)).flush({ sucursales: [], desde: '2026-12-13', pedidos: [] });
   fixture.detectChanges();
   const c = fixture.componentInstance;
   const abrir = (sucursal: string, fecha: string, det: DiaFacturaGlobalDetalleDto) => {

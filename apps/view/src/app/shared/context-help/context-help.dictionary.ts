@@ -3586,10 +3586,10 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
-  // [CSU.GL.1] Anexo TF §8i: la pestaña «Factura global», en sólo lectura (D2 y D3 firmadas el 2026-12-14).
+  // [CSU.GL.1] y [CSU.GL.4] Anexo TF §8i: la pestaña «Factura global» (D2, D3 y D4 firmadas el 2026-12-14).
   'factura-global': {
     title: 'Factura global',
-    intro: 'Cada sucursal factura una vez al día, en un solo documento, los tickets de contado que nadie pidió facturar. Aquí se ve qué día falta, qué tickets deben entrar y, en las ya timbradas, si Kepler tomó lo que debía. La factura se hace en Kepler.',
+    intro: 'Cada sucursal factura una vez al día, en un solo documento, los tickets de contado que nadie pidió facturar. Aquí se ve qué día falta, qué tickets deben entrar y, en las ya timbradas, si Kepler tomó lo que debía. La factura la hace Kepler; en las sucursales encendidas, Contabilidad se la pide desde aquí.',
     groups: [
       {
         heading: 'Qué tickets entran',
@@ -3599,6 +3599,15 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Ya con factura', def: 'Los que ya cubre otra factura. No entran en la global. Cada uno dice su motivo y sus documentos.' },
           { term: 'Tuvo devolución', def: 'Cuando se devuelve algo de un ticket de contado, todo o una parte, la caja primero convierte el ticket en factura y luego hace la devolución contra ella. Ese ticket ya tiene factura: en la global quedaría facturado dos veces.' },
           { term: 'Día de venta', def: 'La fecha del ticket, no la de la factura. La global se timbra al día siguiente, cuando todas las cajas cerraron; por eso el periodo termina ayer.' },
+        ],
+      },
+      {
+        heading: 'Timbrarla desde aquí',
+        entries: [
+          { term: 'Timbrar global', def: 'Le pide a Kepler la factura del día con los tickets que deben entrar, ni uno más. Kepler la hace con su folio y su póliza, y la timbra ante el SAT. Pide el permiso «Timbrar la factura global». Se puede desde el día siguiente a la venta y hasta 2 días después, dentro del mismo mes. Antes de mandarla se vuelve a revisar el día: si algo cambió, no se pide y dice qué.' },
+          { term: 'Timbrando', def: 'Ya se pidió y Kepler la está haciendo; un día con cientos de tickets tarda minutos. Puedes cerrar la pantalla. Si en una hora no se mandó, se cancela sola y no se timbra nada.' },
+          { term: 'Por confirmar', def: 'Se mandó y Kepler no alcanzó a contestar: puede estar hecha o no. No se vuelve a pedir sola. «Buscar en Kepler» lo aclara. Sólo se puede descartar 15 minutos después y si Kepler dice que no la tiene.' },
+          { term: 'Recién timbrada', def: 'Kepler ya contestó con su folio y la factura todavía viene en camino a la Suite.' },
         ],
       },
       {
