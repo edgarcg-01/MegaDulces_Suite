@@ -4,6 +4,7 @@
  *
  *  · D51: hoja aparte y SIN precios. El modelo no recibe ni escribe ningún importe.
  *  · D52: si la orden de Kepler no suma lo mismo, se imprime lo pedido y la nota lo dice, producto por producto.
+ *    `[PQ.196.1]` Y un aviso arriba de la tabla: quien reparte lee la tabla primero, y la nota quedaba en la última hoja.
  *  · D56: cajas por sucursal y, en el renglón de total, la cantidad en la unidad de Kepler.
  *  · Una orden o requisición cancelada no tiene hoja: el servidor la devuelve como `cancelada` y aquí no llega.
  *
@@ -12,7 +13,7 @@
  */
 import type { ReparticionCompraDto } from '@megadulces/contracts';
 import {
-  alinearTitulos, dibujarEncabezado, dibujarFirmas, dibujarNotas, dibujarPies, fecha, fechaHoraArchivo, lastY,
+  alinearTitulos, dibujarAviso, dibujarEncabezado, dibujarFirmas, dibujarNotas, dibujarPies, fecha, fechaHoraArchivo, lastY,
   INK, loadLibs, loadLogo, tablaBase, textoParaArchivo,
 } from './compras-pdf-comun';
 
@@ -38,6 +39,19 @@ export function textoEdicion(e: { motivo: string; en: string }): string {
   return `La orden se cambió el ${fecha(new Date(e.en))}: ${e.motivo}`;
 }
 
+/** `[PQ.196.1]` Lo que hay que saber antes de repartir, en una frase. `null` = nada que revisar. */
+export function avisoAntesDeRepartir(d: Pick<ReparticionCompraDto, 'renglones' | 'cuadre'>): string | null {
+  const partes: string[] = [];
+  if (d.cuadre.cuadra === false) {
+    const n = d.renglones.filter((r) => r.aviso).length + d.cuadre.solo_en_orden.length;
+    partes.push(`la orden de Kepler no suma lo mismo en ${n} ${n === 1 ? 'producto' : 'productos'} (la diferencia, al final).`);
+  }
+  if (d.cuadre.edicion_sin_reflejar) partes.push('la orden se cambió y Kepler aún muestra la cantidad anterior. Vuelve a sacar la hoja.');
+  if (!partes.length) return null;
+  const [primera, ...resto] = partes;
+  return ['Revisa antes de repartir: ' + primera, ...resto.map((t) => t[0].toUpperCase() + t.slice(1)), 'Las cajas de esta hoja son las que se pidieron.'].join(' ');
+}
+
 /** De dónde sale la hoja, para el pie. */
 export type OrigenReparticion = 'oc-abiertas' | 'requisicion';
 const ORIGEN: Record<OrigenReparticion, string> = {
@@ -55,6 +69,8 @@ export interface ModeloReparticionPdf {
   foot: string[];
   /** Columnas numéricas (para alinearlas a la derecha). */
   numericas: number[];
+  /** Va arriba de la tabla (`[PQ.196.1]`). */
+  aviso: string | null;
   notas: string[];
   archivo: string;
   horizontal: boolean;
@@ -100,6 +116,7 @@ export function modeloReparticionPdf(d: ReparticionCompraDto, emitido: Date): Mo
     recibe,
     head, body, foot,
     numericas: head.map((_, i) => i).filter((i) => i > 0),
+    aviso: avisoAntesDeRepartir(d),
     notas,
     archivo: ['REPARTICION', d.orden ? `OC-${d.orden.folio}` : (d.requisicion?.folio ?? ''), textoParaArchivo(recibe, 20), fechaHoraArchivo(emitido)]
       .filter(Boolean).join('-') + '.pdf',
@@ -113,12 +130,13 @@ export async function generarReparticionPdf(d: ReparticionCompraDto, elaboro: st
   const m = modeloReparticionPdf(d, emitido);
   const [{ jsPDF, autoTable }, logo] = await Promise.all([loadLibs(), loadLogo()]);
   const doc = new jsPDF({ orientation: m.horizontal ? 'landscape' : 'portrait', unit: 'pt', format: 'letter' });
-  const y = dibujarEncabezado(doc, logo, {
+  let y = dibujarEncabezado(doc, logo, {
     titulo: m.titulo,
     cajaTitulo: m.orden,
     cajaTitulo2: m.requisicion || undefined,
     cajaLineas: [`Llega a ${m.recibe}`, `Emitido: ${fecha(emitido)}`],
   });
+  if (m.aviso) y = dibujarAviso(doc, y, m.aviso);
   autoTable(doc, {
     ...tablaBase,
     startY: y,

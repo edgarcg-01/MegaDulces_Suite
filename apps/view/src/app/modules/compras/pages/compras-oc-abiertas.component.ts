@@ -447,12 +447,19 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
                 <p class="oa-pk-warn" role="status">
                   <span class="pi pi-exclamation-triangle" aria-hidden="true"></span>
                   <span>La orden de Kepler no suma lo mismo: aquí está lo que se pidió.
-                  @if (rp.cuadre.edicion; as ed) { {{ textoEdicion(ed) }}. }</span>
+                  @if (!rp.cuadre.edicion_sin_reflejar && rp.cuadre.edicion; as ed) { {{ textoEdicion(ed) }}. }</span>
                 </p>
               } @else if (rp.cuadre.cuadra === true) {
                 <p class="oa-pk-msg oa-rp-ok"><span class="pi pi-check" aria-hidden="true"></span> Cuadra con la orden de Kepler.</p>
               }
-              @if (rp.cuadre.sin_medir) {
+              @if (rp.cuadre.edicion_sin_reflejar) {
+                <!-- [PQ.196.1] Recién cambiada: no se dice «Cuadra» con la cantidad de antes. -->
+                <p class="oa-pk-warn" role="status">
+                  <span class="pi pi-exclamation-triangle" aria-hidden="true"></span>
+                  <span>{{ rp.cuadre.sin_medir }} @if (rp.cuadre.edicion; as ed) { {{ textoEdicion(ed) }}. }
+                    <button pButton type="button" class="p-button-sm p-button-text" (click)="abrirDetalle(peekOrden()!)"><span class="p-button-label">Volver a leer</span></button></span>
+                </p>
+              } @else if (rp.cuadre.sin_medir) {
                 <p class="oa-pk-msg oa-muted">{{ rp.cuadre.sin_medir }}</p>
               }
               <div class="oa-pk-scroll">
@@ -1278,14 +1285,30 @@ export class ComprasOcAbiertasComponent implements OnInit {
     const v = r.por_sucursal[code ?? ''];
     return v ? `${cj(v)} cj` : '';
   }
+  /**
+   * `[PQ.196.1]` Se vuelve a leer al imprimir, como ya hace la ficha de la requisición: la hoja dice la hora en que se
+   * consultaron los datos, y el panel puede llevar rato abierto (o la orden, recién cambiada).
+   */
   imprimirReparticion(): void {
-    const d = this.reparto();
-    if (!d || d.estado !== 'repartida' || this.pdfFolio()) return;
-    this.pdfFolio.set(`rep-${d.orden?.folio ?? d.requisicion?.id ?? ''}`);
+    const o = this.peekOrden();
+    if (!o || this.reparto()?.estado !== 'repartida' || this.pdfFolio()) return;
+    this.pdfFolio.set(`rep-${o.folio}`);
     this.pdfError.set(null);
-    generarReparticionPdf(d, this.auth.user()?.username || 'Compras', 'oc-abiertas')
-      .catch(() => this.pdfError.set('No se generó el PDF de repartición. Vuelve a intentar.'))
-      .finally(() => this.pdfFolio.set(null));
+    const seq = ++this.repartoSeq;
+    this.api.ocReparticion(o.almacen, o.folio).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => {
+        if (seq === this.repartoSeq) { this.reparto.set(d); this.repartoCargando.set(false); }
+        if (d.estado !== 'repartida') {
+          this.pdfError.set(`Sin hoja de repartición. ${d.motivo ?? 'Esta compra no se reparte.'}`);
+          this.pdfFolio.set(null);
+          return;
+        }
+        generarReparticionPdf(d, this.auth.user()?.username || 'Compras', 'oc-abiertas')
+          .catch(() => this.pdfError.set('No se generó el PDF de repartición. Vuelve a intentar.'))
+          .finally(() => this.pdfFolio.set(null));
+      },
+      error: () => { this.pdfError.set('No se generó el PDF de repartición. Vuelve a intentar.'); this.pdfFolio.set(null); },
+    });
   }
 
   // ── [PQ.110] Cancelar la OC en Kepler ────────────────────────────────────────────────────

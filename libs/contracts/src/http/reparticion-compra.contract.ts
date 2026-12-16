@@ -84,5 +84,10 @@ export interface ReparticionCompraDto {
     solo_en_orden: Array<{ sku: string; nombre: string | null }>;
     /** La última edición de cantidades hecha desde la Suite (`[PQ.160]`), si la hay. */
     edicion: { motivo: string; por: string | null; en: string } | null;
+    /**
+     * `[PQ.196.1]` `true` = la orden se cambió desde la Suite y la copia de Kepler que leemos aún trae la cantidad
+     * anterior: esos productos no se comparan (`cuadra` nunca es `true`) y `sin_medir` lo dice.
+     */
+    edicion_sin_reflejar?: boolean;
   };
 }

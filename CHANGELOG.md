@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Fixed — Compras › Seguimiento y Requisiciones: la hoja de repartición avisa antes de repartir (PQ.196.1 · 2026-12-15 · en código, sin soltar)
+- Recién cambiadas las cantidades de una orden desde la Suite, ya no dice «Cuadra con la orden de Kepler» con la cantidad de antes: dice que Kepler aún muestra la anterior y deja volver a leer.
+- Si la orden de Kepler no suma lo mismo, el aviso va en un recuadro arriba de la tabla. El detalle por producto sigue al final.
+- Al sacar la hoja desde la orden se vuelve a leer: imprime lo de ese momento, no lo que el panel traía abierto.
+- En hoja vertical, la hora de la consulta ya no se encima con el número de página. Es el pie compartido de los PDF de Compras, Almacén, Comercial y Logística: sólo cambia donde no cabía.
+
 ### Added — Finanzas › Cortes y arqueos › Factura global: qué día falta timbrar y si Kepler tomó lo que debía (CSU.GL.1 · 2026-12-15 · en código, sin soltar)
 - Pestaña nueva, sólo lectura: por sucursal y día de venta, cuántos tickets de contado deben entrar en la global, cuáles esperan su corte y cuáles ya tienen factura, con su total con impuestos. La global se sigue haciendo en Kepler: aquí no hay botón de timbrar.
 - En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.

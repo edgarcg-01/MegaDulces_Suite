@@ -126,6 +126,11 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
             <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
             <span>La orden de Kepler <strong>no suma lo mismo</strong> que la repartición: la hoja imprime lo que se pidió.</span>
           </div>
+        } @else if (seReparte(r) && reparto()?.cuadre?.edicion_sin_reflejar) {
+          <div class="rd-ruta" role="status">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            <span>La orden se cambió y Kepler aún muestra la cantidad anterior: la hoja imprime lo que se pidió.</span>
+          </div>
         }
         <!-- [RQ.8] DE DÓNDE VIENE Y A DÓNDE VA. Se DERIVA de la FK bajada→compra, no se copia:
              las sucursales destino de una compra consolidada SON los destinos de sus bajadas. -->

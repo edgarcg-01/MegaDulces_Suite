@@ -4,7 +4,9 @@ import { ScopeService, TenantContextService, TenantKnexService } from '@megadulc
 import type { ReparticionCompraDto } from '@megadulces/contracts';
 
 import { filtroSucursalOc } from './oc-abiertas';
-import { armarReparticion, type EntradaReparticion, type RenglonOrdenReparto, type RenglonRequisicionReparto } from './reparticion-compra';
+import {
+  armarReparticion, type CambioOrdenReparto, type EntradaReparticion, type RenglonOrdenReparto, type RenglonRequisicionReparto,
+} from './reparticion-compra';
 
 const AREA = 'compras';
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -123,6 +125,7 @@ export class ReparticionCompraService {
     let ordenReplica: EntradaReparticion['orden_replica'] = null;
     let ordenRenglones: RenglonOrdenReparto[] = [];
     let edicion: EntradaReparticion['edicion'] = null;
+    let cambiosEdiciones: CambioOrdenReparto[][] = [];
     if (orden) {
       const d = (await trx('analytics.erp_purchase_docs')
         .where({ tenant_id: tenantId, doctype: 'XA3501', sucursal: orden.sucursal, folio: orden.folio })
@@ -131,11 +134,12 @@ export class ReparticionCompraService {
         ordenReplica = { estatus_kepler: d.estatus != null ? String(d.estatus).trim() : null };
         ordenRenglones = ((await trx('analytics.erp_purchase_doc_lines')
           .where({ tenant_id: tenantId, doctype: 'XA3501', sucursal: orden.sucursal, folio: orden.folio })
-          .select('sku', 'nombre', 'cantidad', 'unidad', 'unidades_por_caja')) as Array<{
-          sku: string | null; nombre: string | null; cantidad: string | number | null; unidad: string | null; unidades_por_caja: string | number | null;
+          .select('linea', 'sku', 'nombre', 'cantidad', 'unidad', 'unidades_por_caja')) as Array<{
+          linea: string | null; sku: string | null; nombre: string | null; cantidad: string | number | null; unidad: string | null; unidades_por_caja: string | number | null;
         }>)
           .filter((l) => l.sku)
           .map((l) => ({
+            renglon: l.linea == null || !Number.isFinite(Number(l.linea)) ? null : Number(l.linea),
             sku: String(l.sku).trim(), nombre: l.nombre ?? null, cantidad: Number(l.cantidad) || 0,
             unidad: l.unidad ? String(l.unidad).trim() : null,
             unidades_por_caja: l.unidades_por_caja == null ? null : Number(l.unidades_por_caja),
@@ -143,19 +147,25 @@ export class ReparticionCompraService {
       } else if (!requisicion) {
         return null;
       }
-      // `[PQ.160]` La última edición aplicada desde la Suite: es una de las causas del aviso de D52.
+      // `[PQ.160]` La última edición aplicada desde la Suite: es una de las causas del aviso de D52. Y lo que cambió
+      // cada una (`[PQ.196.1]`): con eso se sabe si la copia de Kepler ya trae la cantidad nueva.
       if ((await trx.raw(`SELECT to_regclass('commercial.purchase_order_edits') AS t`)).rows[0]?.t) {
-        const ed = (await trx('commercial.purchase_order_edits')
+        const eds = (await trx('commercial.purchase_order_edits')
           .where({ tenant_id: tenantId, sucursal: orden.sucursal, estado: 'aplicada' })
           .whereIn('oc_folio', [orden.folio, orden.folio.replace(/^0+(?=\d)/, '')])
           .whereNull('deleted_at')
           .orderBy('created_at', 'desc')
-          .first('motivo', 'created_by_username', 'created_at')) as
-          { motivo: string; created_by_username: string | null; created_at: string | Date } | undefined;
+          .select('motivo', 'created_by_username', 'created_at', 'cambios')) as
+          Array<{ motivo: string; created_by_username: string | null; created_at: string | Date; cambios: CambioOrdenReparto[] | null }>;
+        const ed = eds[0];
+        cambiosEdiciones = eds.map((x) => (Array.isArray(x.cambios) ? x.cambios : []));
         if (ed) edicion = { motivo: ed.motivo, por: ed.created_by_username ?? null, en: new Date(ed.created_at).toISOString() };
       }
     }
-    return { requisicion, orden, orden_replica: ordenReplica, renglones, orden_renglones: ordenRenglones, edicion };
+    return {
+      requisicion, orden, orden_replica: ordenReplica, renglones, orden_renglones: ordenRenglones, edicion,
+      cambios_ediciones: cambiosEdiciones,
+    };
   }
 }
 

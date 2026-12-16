@@ -3056,6 +3056,8 @@ cuántas tienen las dos y cuántas no coinciden.
 - ⚠️ **La cifra de la propuesta (383 de 386) no se reproduce**: con su regla no publicada no hay cómo
   arbitrarla. Las 3 que no cuadraban según la propuesta (01/0001197, 08/0000617, 08/0000666) están entre las
   **4** de esta medición; la cuarta es RQ-2026-01584 (00/0007252). La cifra que vale es la reproducible.
+  Aclaración (sesión de Francisco, 2026-12-15): aquel conteo apartó por folio las dos órdenes guardadas sin ceros (`00/7247` y
+  `00/7252`), que aquí sí entran; la segunda es la cuarta que no cuadra. Queda 1 orden de diferencia sin explicar.
 - Algunas requisiciones guardaron el folio de la orden sin ceros («7247»): la hoja lo completa a 7 dígitos.
 
 ### 22.3 Lo que ya existe y puede chocar
@@ -3212,12 +3214,31 @@ folio de la orden guardado sin ceros (2 casos, `00/7247`): hoy no liga, y debe d
 **Sin decidir:** si llegan menos cajas de las pedidas, a quién se le quita. Hoy se resuelve de palabra en el CEDIS; no estorba
 para PQ.196 y hace falta para la rebanada 3.
 
+### 22.8 `[PQ.196.1]` — tres arreglos de la revisión de R1 (2026-12-15) 🧪
+
+| Qué pasaba | Qué hace ahora |
+|---|---|
+| Al editar cantidades desde la Suite (`[PQ.160]`) la orden cambia en Kepler al momento, pero la copia que lee la Suite tarda. En ese rato la copia trae la cantidad de antes, que es la que se pidió, y la hoja decía «Cuadra» | Esos productos no se comparan: «Kepler aún muestra la cantidad anterior de N productos», con «Volver a leer» en el panel. Nunca dice «Cuadra» con una edición en camino |
+| El aviso de D52 salía en las notas, en gris y al final de la última página. Quien reparte lee la tabla primero | Un recuadro en negritas arriba de la tabla, en la primera página. El detalle por producto sigue al final |
+| En hoja vertical (hasta 4 sucursales) el pie se encimaba con «Página N de M» | Si no cabe en una línea, va en dos |
+
+**Cómo se sabe que una edición no ha llegado:** el renglón de la copia trae una cantidad **anterior** a la última edición, según lo
+que cada edición guardó (`purchase_order_edits.cambios`, por renglón y producto). No se usa un plazo en minutos: si la copia trae
+otra cantidad cualquiera, alguien la cambió después en Kepler y se compara como siempre.
+
+**Al sacar la hoja desde la orden se vuelve a leer**, como ya hacía la ficha de la requisición: el pie dice a qué hora se
+consultaron los datos y el panel puede llevar rato abierto.
+
+**Límite declarado:** si la hoja se imprime antes de que la edición llegue a la copia, la hoja lo dice y pide sacarla otra vez;
+no calcula la diferencia con la cantidad nueva.
+
 ---
 
 ## 10. Bitácora
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-15 | **§22.8 `[PQ.196.1]` 🧪**: tres arreglos de la revisión de R1: no decir «Cuadra» con una edición en camino, el aviso arriba de la tabla y el pie sin encimar. Falta usarlo con una orden real recién editada | Francisco + sesión Claude |
 | 2026-12-15 | **§22 `[PQ.196]` 🧪 R1**: Edgar firma D51–D56. La repartición en el panel de la orden de `oc-abiertas` y la hoja sin precios desde ahí y desde la requisición. Ejercido con el servicio real contra prod (sólo lectura): 385 de 389 cuadran. Una auditoría de diseño con un agente nuevo encontró que el total juntaba pz y kg y que una orden cancelada imprimía hoja; corregido. Falta la llamada con el rol de la app, mirar la pantalla en su equipo y el ensayo en el CEDIS | sesión Claude + PM |
 | 2026-12-15 | **§22 `[PQ.196]` ⬜**: la repartición de una compra se pierde al generar el pedido. Propuesta de Francisco (D51–D54) con la ficha completa; dos decisiones nuevas: D55 (el CEDIS no tiene el permiso) y D56 (piezas además de cajas). Espera el «sí» de Edgar | Francisco + sesión Claude |
 | 2026-12-03 | **§21.4 `[PQ.173]` 🧪**: las camionetas de ruta salen del desglose por sucursal (entraron con EX.9, siempre «sin venta · pedir 0»). Salen 3,123 renglones; el pedido no cambia | sesión Claude + PM |

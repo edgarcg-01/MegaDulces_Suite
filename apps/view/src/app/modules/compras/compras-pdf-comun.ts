@@ -173,6 +173,22 @@ export function dibujarPuntos(doc: jsPDFType, x: number, y: number, w: number, h
   });
 }
 
+/**
+ * `[PQ.196.1]` Aviso que se lee ANTES de la tabla: recuadro con el texto en negritas (se distingue en blanco y
+ * negro). Para lo que cambia lo que la persona hace con la hoja; lo demás va en las notas. Devuelve la y donde sigue.
+ */
+export function dibujarAviso(doc: jsPDFType, y: number, texto: string): number {
+  const W = doc.internal.pageSize.getWidth();
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(...INK);
+  const lineas = doc.splitTextToSize(texto, W - 2 * M - 20) as string[];
+  const alto = lineas.length * 12 + 10;
+  doc.setFillColor(...ZEBRA); doc.setDrawColor(...INK); doc.setLineWidth(1);
+  doc.roundedRect(M, y, W - 2 * M, alto, 4, 4, 'FD');
+  doc.setLineWidth(0.5);
+  doc.text(lineas, M + 10, y + 15);
+  return y + alto + 10;
+}
+
 /** Notas al pie del contenido. Devuelve la y donde terminan. */
 export function dibujarNotas(doc: jsPDFType, y: number, notas: string[]): number {
   const W = doc.internal.pageSize.getWidth();
@@ -207,12 +223,16 @@ export function dibujarPies(doc: jsPDFType, etiqueta: string, datosAl: Date | nu
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const total = doc.getNumberOfPages();
+  const quien = `${EMPRESA} · ${etiqueta}`;
+  const origen = `Generado desde ${pantalla}` + (datosAl ? ` · datos consultados ${fecha(datosAl)}` : '');
   for (let i = 1; i <= total; i++) {
     doc.setPage(i);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...MUTED);
-    const origen = `${EMPRESA} · ${etiqueta} · Generado desde ${pantalla}`
-      + (datosAl ? ` · datos consultados ${fecha(datosAl)}` : '');
-    doc.text(origen, M, H - 18);
+    // `[PQ.196.1]` Si no cabe en una línea junto al número de página, va en dos: en hoja vertical se encimaban.
+    const libre = W - 2 * M - doc.getTextWidth(`Página ${total} de ${total}`) - 12;
+    const cabe = doc.getTextWidth(`${quien} · ${origen}`) <= libre;
+    if (cabe) doc.text(`${quien} · ${origen}`, M, H - 18);
+    else { doc.text(quien, M, H - 27); doc.text(origen, M, H - 18); }
     doc.text(`Página ${i} de ${total}`, W - M, H - 18, { align: 'right' });
   }
 }
