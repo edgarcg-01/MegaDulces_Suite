@@ -162,3 +162,82 @@ servidor** (requiere credenciales; DA3).
   una transferencia distinta a la del banco; eran **dos pagos distintos** (otra factura, otro día). No hay diferencia.
 - **2026-11-22** — De paso, en `[PGP.191]`: la pantalla aceptaba PNG/JPG, pero el comprobante sólo se guarda en PDF
   (`putPdf`) y la foto habría fallado al subirse. Ahora se rechaza antes de leerla, en la pantalla y en el servidor.
+
+## 9. `[PGP.261]` Soltar todos los comprobantes del día y avisar a todos los proveedores — con el «sí»; R3a en local
+
+**Pedido (Francisco, 2026-12-15):** soltar en «Comprobantes PDF» del día todos los PDF como los arroja el banco, que
+cada uno siga el mismo protocolo que si se cargara pago por pago, y avisar a los proveedores en bloque. Hoy el botón
+conserva el carril del módulo de Comprobantes, que ya no es donde se trabaja.
+
+| | |
+|---|---|
+| **Acto / quién / cuándo** | Tesorería cierra el día de pagos: liga los comprobantes y avisa. Cada día con transferencias |
+| **Tamaño** | **Grande** (§A.5): mueve dinero y su efecto llega a Kepler por el escritor que ya existe (no se crea otro) |
+| **Heredado** | `comprobanteDelRenglon` (`[PGP.191]`), `AvisoDePagoService` (`[PGP.194]`), contacto de cobranza (`[PGP.193]`), `MAILER_PORT` |
+
+**La causa, probada con la regla real y sin base (2026-12-15).** `casarComprobantesConPagos` exige que el pago ya tenga su
+cuenta de origen; un pago sin preparar no la tiene. Con los 5 pagos visibles en la captura, los 5 sin preparar y los 5 con
+su PDF en la carpeta: la carga masiva contesta `sin_pago` en **5 de 5** y el mismo PDF soltado en su renglón liga en
+**5 de 5**. Control: con la cuenta preparada, la carga masiva casa 5 de 5. Al no casar, la pantalla busca en Kepler.
+
+**Lo que trae la carpeta de un día:** 17 PDF de 2 bancos, los 17 con texto digital (no son imagen), con importe, cuenta
+de origen, beneficiario y concepto; el concepto trae casi siempre los folios de las facturas. Son 15 beneficiarios: dos
+reciben 2 pagos. Un traspaso al mismo banco no trae clave de rastreo: ahí el freno de repetidos por clave no aplica.
+
+**Rebanadas**
+
+- **R1 · La carga masiva usa el protocolo del renglón.** Un pago sin preparar casa si coinciden importe (±$1), fecha
+  (±5 días) y cuenta nuestra, **más una segunda prueba**: la cuenta destino o un folio de factura en el concepto. Fija la
+  cuenta de origen, lo da por pagado y sigue a Kepler igual que hoy. Sin la segunda prueba, o con dos pagos posibles, pregunta.
+- **R2 · Lo que no casó se resuelve ahí mismo**, eligiendo entre los pagos del Calendario; deja de mandar a Comprobantes.
+- **R3 · «Avisar a los N proveedores».** Una lista con un renglón por proveedor, su contacto y su estado. Con correo, sale
+  del servidor con la liga de cada pago; sólo con WhatsApp, se abre uno por uno; sin contacto, se captura y se recuerda.
+  Lo ya avisado no se repite. Nada sale sin que una persona revise la lista y presione el botón.
+
+**Decisiones** — validadas por Edgar el 2026-12-15, según lo confirmó Francisco. Orden: **R3 → R1 → R2**.
+
+| | Pregunta | Decisión |
+|---|---|---|
+| **DA5** | ¿Un comprobante da por pagado un pago sin preparar, en bloque? | Sí, con la segunda prueba de R1; si falta, pregunta |
+| **DA6** | ¿El correo lo manda la Suite? Cambia DA3 («no se usa el correo del servidor») | Sí, con respuesta al correo de Tesorería |
+
+**Medido en prod (sólo lectura, 2026-12-15, 19:29; autorizado por Francisco)** con las consultas y la regla del código:
+
+- Los 17 PDF tienen **un solo pago posible** cada uno (importe, fecha y cuenta); ninguno paga dos renglones.
+- Con la regla actual y los 17 juntos: 13 `casa`, 1 `ya_tiene`, 3 `sin_pago` (los 3 sin preparar). Los 13 casan porque el
+  estado de cuenta los dio por pagados a las 19:12 y les fijó la cuenta: **lo que R1 gana es el rato entre bajar los PDF y
+  cargar el estado de cuenta**.
+- Folio en el concepto: completo en 14 de 15 pagos con factura; el otro trae los últimos 3 dígitos de la **referencia** del
+  proveedor (`kdxe.c16`), no el folio de Kepler. Los 2 anticipos no tienen factura. 6 de 127 pagos tienen otro de importe
+  igual a ±5 días: la segunda prueba hace falta.
+- **Contacto de cobranza: 0 de 13** proveedores de los PDF; de 63 con pago del 10 al 20 de diciembre, 3 con correo y 2 sólo
+  con WhatsApp. **R3 no sirve sin capturar contactos primero**: R3 se parte en **R3a** (los contactos) y **R3b** (avisar juntos).
+- Kepler ayuda poco: de esos 13 trae correo en 1 y teléfono en 4; de los 63, correo en 3 y teléfono en 18. Se propone, no se guarda solo.
+
+### 9.1 R3a — los contactos de cobranza del día, en una sola captura
+
+Es el MISMO directorio de la ficha del proveedor (`finance.supplier_collection_contacts`, papel «cobranza», `[PQ.3.32]`): sin
+tabla ni migración nueva. API `finance/payment-contacts` (`GET :date` con ver pagos; `PUT` con gestionarlos) y el diálogo
+«Contactos de cobranza», que se abre desde una franja propia bajo la barra del día (la barra ya no tiene ancho a 1440 px).
+
+**Ficha de pantalla:** `/finanzas/calendario-pagos` (tipo `captura`, en un diálogo)
+
+1. **Ve, en orden:** a cuántos proveedores no hay a dónde avisarles; luego un renglón por proveedor, los que no tienen nada arriba.
+2. **No ve:** importes ni facturas (aquí no se decide un pago) ni los otros papeles de la ficha, que viven en Compras.
+3. **Alcance:** un clic desde el día; todo con teclado; lo que trae Kepler se copia con un botón.
+4. **Ligas:** lo que se guarda sale en la ficha del proveedor y en «Avisar»; R3b usará esta lista.
+5. **Le toca:** sí; Tesorería avisa desde aquí y es quien nota que falta el contacto.
+
+**Reglas:** viaja sólo el campo que cambió (guardar el correo no borra el WhatsApp que capturó otra persona) · cada proveedor se
+acepta o se rechaza por su cuenta · con cambios sin guardar pregunta antes de cerrar
+(`app-descartar-cambios`; el Escape de PrimeNG no se puede atar a «hay cambios», lo lee sólo al abrir) · lo que no es de un proveedor (un gasto) se cuenta y
+se nombra. Entran los pagos por transferencia y los que aún no tienen método; un anticipo toma el proveedor de su obligación.
+
+**Probado el 2026-12-15 (local):** base real con el rol de la app (la lectura de la ficha de Compras da el mismo contacto), y la pantalla compilada contra el servicio real en escritorio,
+oscuro, Fold y celular: guardar varios a la vez, un dato malo, Escape con y sin cambios, y la carga que falla. No la ha usado
+Tesorería todavía.
+
+**NO MEDIDO:** si el correo del servidor está configurado en prod (frena el envío de R3).
+
+**Pruebas:** la regla con los casos buenos y sus negativas (mismo importe a dos proveedores, cuenta ajena, otro día,
+repetido), base real en el CI, y un ensayo en copia con los PDF de un día completo contra la lista de Tesorería.

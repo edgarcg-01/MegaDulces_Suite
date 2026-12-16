@@ -48,6 +48,7 @@ import { nombreDeBase } from '@megadulces/contracts';
 import { anticiposDelDia, PERMISOS_PEDIR_ANTICIPO, type AnticipoSolicitadoRow } from '@megadulces/contracts';
 import { PedirAnticipoDialogComponent, diaInicialDelAnticipo, type AnticipoPedido } from '../components/pedir-anticipo-dialog.component';
 import { AvisoProveedorDialogComponent } from '../components/aviso-proveedor-dialog.component';
+import { ContactosCobranzaDialogComponent } from '../components/contactos-cobranza-dialog.component';
 import { CalendarioLiberarCorteDialogComponent } from '../components/calendario-liberar-corte-dialog.component';
 import { SuficienciaCuentasPeekComponent } from '../components/suficiencia-cuentas-peek.component';
 import { avisoDelOrigen, lineaDeLaSemana, type AvisoDelOrigen } from './calendario-pagos-suficiencia';
@@ -211,7 +212,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
   selector: 'app-finanzas-calendario-pagos',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, SuficienciaCuentasPeekComponent],
+  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, ContactosCobranzaDialogComponent, SuficienciaCuentasPeekComponent],
   providers: [MessageService],
   template: `
     <!-- [TP.20.3] Las cuatro pantallas de Pagos son un ciclo, no cuatro reportes sueltos. -->
@@ -266,6 +267,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
       <app-pedir-anticipo-dialog #pedirAnt (pedido)="alPedirAnticipo($event)" />
       <!-- [PGP.194] El aviso de pago al proveedor (su desglose y la transferencia), desde el renglón de un pago pagado. -->
       <app-aviso-proveedor-dialog #avisoProv />
+      <!-- [PGP.261] A quién de cobranza se le avisa: los proveedores del día, en una sola captura. -->
+      <app-contactos-cobranza-dialog #contactosCob />
       <!-- [PGP.218] El desglose de «qué cuenta se queda corta»: se abre desde su línea en la barra de la semana. -->
       <app-suficiencia-cuentas-peek [open]="panelCuentas()" (openChange)="panelCuentas.set($event)" [suficiencia]="suficiencia()" [error]="suficienciaError()" (reintentar)="reintentarSuficiencia()" />
 
@@ -886,6 +889,14 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                   <span class="pg-aa-n">{{ resumenSugerencias() }}</span>
                 }
                 <!-- [PGP.62] Sin el renglón «El destino sale de la cuenta favorita…»: al aplicar, el aviso nombra a los que no tienen. -->
+              </div>
+            }
+
+            <!-- [PGP.261] Para avisarles hace falta a quién: se captura una vez por proveedor, no pago por pago. -->
+            @if (day && canGestionar() && porTransferencia()) {
+              <div class="pg-applyall">
+                <span class="pg-aa-lb">{{ porTransferencia() === 1 ? '1 pago por transferencia' : porTransferencia() + ' pagos por transferencia' }}:</span>
+                <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" aria-haspopup="dialog" (click)="contactosCob.abrir(day.date, dayShort(day.date))"><span class="pi pi-address-book" aria-hidden="true"></span>&nbsp;Contactos de cobranza</button>
               </div>
             }
 
@@ -2961,6 +2972,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    * días que ya pasaron (ésos se mueven, no se preparan) y los autorizados (congelados).
    */
   readonly porPrepararAplicables = computed(() => this.allocations().filter((a) => this.etapa(a) === 'preparar' && !this.pasado(a) && !this.autorizadoFila(a)));
+  /** `[PGP.261]` Los pagos a los que se les avisa al proveedor: vivos y por transferencia (o todavía sin método), igual que los lee la API. */
+  readonly porTransferencia = computed(() => this.allocations().filter((a) => (a.status === 'pending' || a.status === 'executed') && (a.payment_method ?? 'transferencia') === 'transferencia').length);
   readonly totalVisible = computed(() => this.allocations().reduce((s, a) => s + Number(a.amount_assigned || 0), 0));
   /** «10 nov, 14:32» en hora de la Ciudad de México. */
   fechaHora(iso: string | null | undefined): string {

@@ -60,6 +60,7 @@
       "@megadulces/contracts/finance/clabe": ["./libs/contracts/src/finance/clabe.contract.ts"],
       "@megadulces/contracts/finance/validacion-pago": ["./libs/contracts/src/finance/validacion-pago.contract.ts"],
       "@megadulces/contracts/finance/aviso-de-pago": ["./libs/contracts/src/finance/aviso-de-pago.contract.ts"],
+      "@megadulces/contracts/finance/contactos-de-cobranza": ["./libs/contracts/src/finance/contactos-de-cobranza.contract.ts"],
       "@megadulces/contracts/finance/cfdi-factura": ["./libs/contracts/src/finance/cfdi-factura.contract.ts"],
       "@megadulces/contracts/finance/norma-fiscal-cfdi": ["./libs/contracts/src/finance/norma-fiscal-cfdi.contract.ts"],
       "@megadulces/contracts/finance/momento-poliza": ["./libs/contracts/src/finance/momento-poliza.contract.ts"],
