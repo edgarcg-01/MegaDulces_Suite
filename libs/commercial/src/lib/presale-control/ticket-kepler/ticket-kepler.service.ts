@@ -9,7 +9,7 @@ import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
 import type { LineaPedidoTicket } from './ticket-kepler.armador';
-import { CAJA_RUTA_V1, motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
+import { motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
 import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
 /**
@@ -88,8 +88,8 @@ export class TicketKeplerService {
         WHERE ol.order_id = ? AND ol.quantity > 0
         ORDER BY ol.line_number`, [orderId])).rows as Array<{ id: string; sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
     const sw = sucursal ? (await trx.raw(
-      `SELECT encendida, tope_dia FROM commercial.kepler_push_switch WHERE tenant_id = ? AND sucursal = ? AND tipo = ?`,
-      [tenantId, sucursal, TIPO_INTERRUPTOR])).rows[0] as { encendida: boolean; tope_dia: number | null } | undefined : undefined;
+      `SELECT encendida, tope_dia, caja FROM commercial.kepler_push_switch WHERE tenant_id = ? AND sucursal = ? AND tipo = ?`,
+      [tenantId, sucursal, TIPO_INTERRUPTOR])).rows[0] as { encendida: boolean; tope_dia: number | null; caja: number | null } | undefined : undefined;
     const escritosHoy = sucursal ? Number((await trx.raw(
       `SELECT count(*)::int AS n FROM commercial.order_kepler_documents
         WHERE tenant_id = ? AND sucursal = ? AND link_source = 'suite'
@@ -103,7 +103,8 @@ export class TicketKeplerService {
     return {
       fila, bloqueo, ligado, sucursal,
       motivosPeso: [...capturado.motivos, ...pesado.motivos],
-      caja: CAJA_RUTA_V1[sucursal] ?? null,
+      // [MCP.64] La caja de la ruta es un dato de la sucursal (ley 5), no una constante del código.
+      caja: sw?.caja == null ? null : Number(sw.caja),
       cliente: clave || null,
       vendedor: extra.vendedor && t(extra.ruta_sucursal) === sucursal ? t(extra.vendedor) : null,
       revisadoEn: extra.revisado ?? null,
@@ -163,8 +164,9 @@ export class TicketKeplerService {
       ...(ticketsAMano ? { ticketsAMano } : {}),
       clienteKepler: r.cliente,
       vendedorKepler: r.vendedor,
+      motivoCuenta: kepler?.motivoCuenta ?? null,
       caja: {
-        numero: r.caja ?? 0,
+        numero: r.caja,
         apertura: kepler?.caja?.apertura ?? null,
         abierta: !!kepler?.caja,
         abiertaEl: kepler?.caja?.abiertaEl ?? null,
