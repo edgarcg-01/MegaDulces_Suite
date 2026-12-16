@@ -1935,6 +1935,122 @@ jobs:
           [ -s "$GITHUB_WORKSPACE/escala.jsonl" ] || { echo "Ningún escenario dejó su renglón." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
           node -e 'for (const l of require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)) { const r = JSON.parse(l); console.log(`- ${r.id} · ${r.pasa ? "pasa" : "NO pasa"} · ${r.productos} productos, ${r.en_su_verdad} en su verdad · ${Math.round(r.ms / 1000)} s${r.problemas.length ? " · " + r.problemas.slice(0, 3).join(" | ") : ""}`); }' "$GITHUB_WORKSPACE/escala.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # ═══ `[ICR.R6a]` (D44, Edgar 2026-12-16) LAS PANTALLAS DEL INVENTARIO, EN EL CI ═══════════════════════════════
+  # Hasta hoy las e2e de `e2e/inventario-fisico` sólo corrían a mano, contra el bundle de PRODUCCIÓN: medían lo ya
+  # desplegado y nadie las corría antes de soltar. Medido el 2026-12-16: 66 rojas y 17 saltadas, y nada frenaba.
+  # Este job arma el bundle de `view` del COMMIT, lo sirve en el runner y corre playwright contra él, con la API
+  # simulada dentro del navegador (nada sale a la red). Mide sólo cuando hay algo de las pantallas del inventario sin
+  # sellar (`escala-del-inventario.js --pantallas`) y FRENA el sello. Las rojas que se aceptan por ahora están
+  # declaradas en `scripts/check-e2e-del-inventario.deuda.json`, que sólo baja.
+  # ⚠️ (D51, Edgar 2026-12-16) Esta PRIMERA corrida mide SIN frenar: todavía no está en el `needs` de `sellar`. Las e2e
+  # del celular miden píxeles y las fuentes del Linux del runner no son las de Windows, donde se midió la deuda. El commit
+  # siguiente la mete al sello con la deuda que mida ESTA corrida. Hasta entonces, su rojo no frena nada.
+  e2e-inventario:
+    name: Pantallas del inventario (e2e, bloquea si las toca)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: e2e-inventario-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+      cancel-in-progress: false
+    env:
+      NX_DAEMON: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: La decisión se pone en rojo (prueba negativa)
+        run: node scripts/escala-del-inventario.js --self
+
+      - name: ¿Hay algo de las pantallas del inventario sin sellar?
+        id: toca
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'ci-green' }}
+        shell: bash
+        run: |
+          # Si la API no contesta, el archivo queda vacío y la decisión es MEDIR.
+          gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE}...${GITHUB_SHA}" > "$RUNNER_TEMP/cmp.json" 2>/dev/null || : > "$RUNNER_TEMP/cmp.json"
+          node scripts/escala-del-inventario.js --pantallas --compare "$RUNNER_TEMP/cmp.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Node 22
+        if: steps.toca.outputs.toca == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache de node_modules (clave exacta por package-lock)
+        if: steps.toca.outputs.toca == 'true'
+        id: cache-nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.toca.outputs.toca == 'true' && steps.cache-nm.outputs.cache-hit != 'true'
+        run: npm ci
+        env:
+          npm_config_onnxruntime_node_install_cuda: 'skip'
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+          CI: 'true'
+
+      - name: Caché de tareas de Nx
+        if: steps.toca.outputs.toca == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .nx/cache
+          key: nx-${{ runner.os }}-node22-${{ github.sha }}
+          restore-keys: |
+            nx-${{ runner.os }}-node22-
+
+      - name: Armar el bundle de la pantalla (view, producción)
+        if: steps.toca.outputs.toca == 'true'
+        shell: bash
+        run: |
+          node scripts/nx-cloud-vivo.js
+          npx nx run view:build:production 2>&1 | tail -40
+          test -f dist/apps/view/index.html
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096 --import file://${{ github.workspace }}/load-compiler.mjs"
+
+      - name: El navegador de playwright
+        if: steps.toca.outputs.toca == 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Servir el bundle del commit
+        if: steps.toca.outputs.toca == 'true'
+        shell: bash
+        run: |
+          nohup node e2e/inventario-fisico/apoyo/servir-bundle.cjs dist/apps/view 4300 > "$RUNNER_TEMP/bundle.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:4300/ && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/bundle.log"; exit 1
+
+      - name: Las e2e de las pantallas del inventario
+        if: steps.toca.outputs.toca == 'true'
+        shell: bash
+        env:
+          SUITE_URL: http://127.0.0.1:4300
+          CONTADOR_URL: http://127.0.0.1:4300
+          MOVIL_SALIDA: ${{ runner.temp }}/movil
+          MOVIL_CAPTURAS: ${{ runner.temp }}/movil-panel
+          EA_SALIDA: ${{ runner.temp }}/ea
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/e2e-inventario.json
+        run: |
+          # Igual que la batería: el código de playwright no decide, decide la compuerta que lee el JSON.
+          npx playwright test -c e2e/inventario-fisico/playwright.config.ts --reporter=json,list --workers=2 --trace off \
+            --output "$RUNNER_TEMP/pw" 2>&1 | tail -200 || true
+
+      - name: La compuerta de las pantallas
+        if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
+        shell: bash
+        run: node scripts/check-pruebas-del-inventario.js --reporte "$GITHUB_WORKSPACE/e2e-inventario.json" --playwright --deuda scripts/check-e2e-del-inventario.deuda.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Lo que llegó al servidor del bundle
+        if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
+        shell: bash
+        run: grep "⛔" "$RUNNER_TEMP/bundle.log" | sort | uniq -c | tee -a "$GITHUB_STEP_SUMMARY" || echo "Nada pidió /api fuera del navegador." | tee -a "$GITHUB_STEP_SUMMARY"
+
   sellar:
     name: Sellar CI verde (ci-green)
     # ⛔ `[MET.PRECEDENTE.13]` (ADR-134 D5, Edgar 2026-12-08) La batería del inventario ENTRA al sello: del 7 al
