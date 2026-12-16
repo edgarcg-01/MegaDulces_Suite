@@ -51,7 +51,7 @@ import { pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
               <li class="pb-fila" [attr.data-tono]="p.tono">
                 <span class="pb-dia">{{ dia(p.x.fecha_banco) }}</span>
                 <span class="pb-imp">{{ p.x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
-                <span class="pb-fac">@if (p.x.factura; as f) { Factura {{ f.folio }} · } {{ forma(p.x.forma_pago) }}</span>
+                <span class="pb-fac">@if (p.x.factura; as f) { Factura {{ f.folio }} · {{ forma(p.x.forma_pago) }} }</span>
                 <span class="pb-txt">@if (p.tono === 'bad') { <i class="pi pi-exclamation-triangle" aria-hidden="true"></i> } {{ p.texto }}</span>
                 @if (p.x.registrable && puede()) {
                   <button pButton type="button" class="p-button-sm pb-btn" [disabled]="!!registrandoEn()" [loading]="registrandoEn() === p.x.renglon_banco"
