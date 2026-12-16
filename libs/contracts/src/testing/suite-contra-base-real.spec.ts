@@ -17,7 +17,15 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
     if (v === undefined) delete process.env.TP_IT_DB;
     else process.env.TP_IT_DB = v;
   };
-  afterEach(() => conUrl(ANTES));
+  const ANTES_RB = process.env.TP_IT_PROD_ROLLBACK;
+  const conBandera = (v: string | undefined) => {
+    if (v === undefined) delete process.env.TP_IT_PROD_ROLLBACK;
+    else process.env.TP_IT_PROD_ROLLBACK = v;
+  };
+  afterEach(() => {
+    conUrl(ANTES);
+    conBandera(ANTES_RB);
+  });
 
   /**
    * ⛔ Las URL de prueba se ARMAN, nunca se escriben enteras. Una cadena
@@ -112,5 +120,67 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
     for (const u of [url('SECRETO', 'localhost:5432', 'db'), url('SECRETO', 'db.interna', 'x')]) {
       expect(hostDe(u)).not.toContain('SECRETO');
     }
+  });
+
+  /**
+   * ⛔⛔ La excepción de prod revertida — `[ICR.PB.4]`, autorizada por Edgar el 2026-12-07. Es la
+   * única puerta que deja ESCRIBIR contra una base que no es local, así que cada uno de sus
+   * cuatro caminos tiene su prueba, y dos de ellas son negativas: lo que NO se puede abrir.
+   */
+  describe('⛔ la excepción de prod revertida', () => {
+    const PROD = () => url('LACLAVE', '192.168.0.222:5434', 'railway', 'elusuario');
+
+    it('admiteProdRevertida: con la bandera mide contra la base no local, Y LO DICE', () => {
+      conUrl(PROD());
+      conBandera('revertir');
+      const dicho = loQueSeImprime(() => {
+        const r = baseRealDisponible('x', '[ICR.PB.4]', { admiteProdRevertida: true });
+        expect(r.medir, 'con la bandera tendría que medir').toBe(true);
+      });
+      expect(dicho.stderr, 'escribir contra una base no local no puede pasar callado').toContain('192.168.0.222:5434');
+      expect(dicho.stderr, 'tiene que decir que ESCRIBE').toContain('ESCRIBE');
+      expect(dicho.stderr, '⛔ la clave viajó al log').not.toContain('LACLAVE');
+      expect(dicho.consola, '⛔ el aviso se fue por console.log: NO SE VE').toBe('');
+    });
+
+    it('⛔ NEGATIVA: admiteProdRevertida SIN la bandera sigue lanzando', () => {
+      conUrl(PROD());
+      conBandera(undefined);
+      expect(
+        () => baseRealDisponible('x', '[ICR.PB.4]', { admiteProdRevertida: true }),
+        'sin la bandera la opción no puede abrir nada',
+      ).toThrow(/no es localhost/);
+    });
+
+    it('admiteProdRevertida con base LOCAL mide igual, con o sin bandera', () => {
+      for (const b of ['revertir', undefined]) {
+        conUrl(url('p', 'localhost:5432', 'db'));
+        conBandera(b);
+        expect(baseRealDisponible('x', '[T]', { admiteProdRevertida: true }).medir).toBe(true);
+      }
+    });
+
+    it('exigeProdRevertida: sin la bandera NO mide y lo declara; con ella mide', () => {
+      conUrl(PROD());
+      conBandera(undefined);
+      const sin = loQueSeImprime(() => {
+        expect(baseRealDisponible('el preconteo de La Piedad no corre', '[ICR.PB.4]', { exigeProdRevertida: true }).medir).toBe(false);
+      });
+      expect(sin.stderr, 'saltarse sin declarar es justo lo que esta guardia existe para impedir').toMatch(/NO MEDIDO/);
+      expect(sin.stderr).toContain('TP_IT_PROD_ROLLBACK=revertir');
+      expect(sin.consola, '⛔ el aviso se fue por console.log: NO SE VE').toBe('');
+
+      conBandera('revertir');
+      expect(baseRealDisponible('x', '[ICR.PB.4]', { exigeProdRevertida: true }).medir).toBe(true);
+    });
+
+    it('⛔ NEGATIVA: sin opciones, la bandera sola NO abre nada', () => {
+      conUrl(PROD());
+      conBandera('revertir');
+      expect(
+        () => baseRealDisponible('x', '[T]'),
+        'la bandera no puede valer para una suite que no la pidió',
+      ).toThrow(/no es localhost/);
+    });
   });
 });

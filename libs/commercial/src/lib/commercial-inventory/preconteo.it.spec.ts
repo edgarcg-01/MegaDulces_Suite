@@ -27,6 +27,7 @@ import { InventoryRackQueueService } from './inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
 import { reconstruir13 } from './trece-mas-trece/reconciliador';
 import { armarRepeticion, leerParaRepetir } from './trece-mas-trece/entradas-de-la-base';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -40,16 +41,22 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
 /**
  * Excepción autorizada por Edgar el 2026-12-07 («yo apruebo que se use prod»): con `TP_IT_PROD_ROLLBACK=revertir`
  * la prueba corre también contra prod, TODO en UNA transacción que se revierte al final (ni una fila queda; el
  * contador de folios es una tabla y se revierte también), con `lock_timeout` corto para no hacer cola delante de
  * nadie. Fuera de horario hábil: las migraciones de la prueba toman candado de tablas del inventario mientras dura.
+ *
+ * ⛔ Antes, con `TP_IT_DB` apuntando a otra base y SIN la bandera, esta suite entera se saltaba en silencio y la
+ * corrida se leía verde. Ahora `baseRealDisponible` lanza en ese caso, y cuando la bandera sí está declara por
+ * stderr contra qué host va a escribir.
  */
 const contraProdRevertida = process.env.TP_IT_PROD_ROLLBACK === 'revertir';
-const suite = URL && (local || contraProdRevertida) ? describe : describe.skip;
-if (!URL) console.log('[ICR.PB.4] NO MEDIDO: sin TP_IT_DB el preconteo de bodega no se ejerce contra base real.');
+const suite = baseRealDisponible('el preconteo de bodega no se ejerce contra base real', '[ICR.PB.4]', {
+  admiteProdRevertida: true,
+}).medir
+  ? describe
+  : describe.skip;
 
 type Quien = 'cap' | 'b1' | 'b2' | 'c1' | 'c2' | 'r1' | 's1';
 type Prod = 'P1' | 'P2' | 'P3' | 'P4' | 'P5' | 'P6';

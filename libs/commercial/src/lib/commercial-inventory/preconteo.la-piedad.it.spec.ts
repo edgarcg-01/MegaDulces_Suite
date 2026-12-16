@@ -14,6 +14,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService } from './inventory-count.service';
 import { InventoryRackQueueService } from './inventory-rack-queue.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -22,7 +23,15 @@ const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const KEPLER = '02';
 const MIG = (f: string) => `../../../../../database/migrations-newdb/${f}`;
-const suite = URL && process.env.TP_IT_PROD_ROLLBACK === 'revertir' ? describe : describe.skip;
+/**
+ * ⛔ Antes, sin la bandera esta suite se saltaba SIN DECIRLO: ni un renglón en la corrida. Ahora declara por
+ * stderr qué queda sin medir, y cuando la bandera sí está dice contra qué host va a escribir.
+ */
+const suite = baseRealDisponible('el preconteo sobre La Piedad real no corre', '[ICR.PB.4]', {
+  exigeProdRevertida: true,
+}).medir
+  ? describe
+  : describe.skip;
 
 suite('[ICR.PB.4] preconteo sobre La Piedad REAL (prod, transacción revertida)', () => {
   let knex: Knex;

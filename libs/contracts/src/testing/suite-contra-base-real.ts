@@ -53,17 +53,53 @@ export interface BaseReal {
 }
 
 /**
+ * ⛔⛔ La ÚNICA excepción al rojo de arriba, y existe porque la autorizó Edgar el 2026-12-07
+ * («yo apruebo que se use prod») para el preconteo de bodega `[ICR.PB.4]`: con
+ * `TP_IT_PROD_ROLLBACK=revertir` la suite corre también contra una base que NO es local, TODO
+ * en UNA transacción que se revierte y fuera de horario hábil.
+ *
+ * Son dos permisos distintos y no se confunden:
+ *
+ * | Opción | Qué hace | Para qué suite |
+ * |---|---|---|
+ * | `admiteProdRevertida` | local SIEMPRE mide; una base no local mide **sólo** con la bandera, y si no, LANZA | la que corre en local y además puede ir a prod |
+ * | `exigeProdRevertida` | mide **sólo** con la bandera; sin ella NO mide y lo declara, nunca lanza | la que sólo tiene sentido contra prod |
+ *
+ * ⛔ Ninguna de las dos abre nada nuevo: sin la bandera, el comportamiento es exactamente el de
+ * arriba. Y cuando la bandera sí está, se **declara en voz alta por stderr** contra qué host se
+ * va a escribir — antes eso pasaba sin una sola línea.
+ */
+export interface OpcionesBaseReal {
+  /** Una base no local se acepta con `TP_IT_PROD_ROLLBACK=revertir`; sin la bandera, lanza. */
+  admiteProdRevertida?: boolean;
+  /** La suite SÓLO corre con `TP_IT_PROD_ROLLBACK=revertir`; sin la bandera, no mide y lo declara. */
+  exigeProdRevertida?: boolean;
+}
+
+/**
  * @param queNoSeMide Qué queda sin medir, EN LA FRASE COMPLETA que irá tras «sin TP_IT_DB,» —
  *   «el buscador del folio no se ejerce contra base real», «la simulación no corre». Se imprime
  *   tal cual, sin recortarle nada, para que el aviso sirva leído suelto en el log.
  * @param etiqueta Código del tracker, para poder rastrear el aviso.
- * @param variable `[CAH.2.2]` De qué variable sale la URL. Por omisión `TP_IT_DB`; las pruebas del job
- *   `caja-db` leen `CAJA_TEST_DB_URL` (el rol de la app) y alguna necesita además otra conexión para
- *   sembrar lo que la app no escribe. La MISMA decisión para todas, en vez de una guardia copiada a mano.
+ * @param opciones Sólo para la excepción de prod revertida; ver `OpcionesBaseReal`.
  */
-export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, variable = 'TP_IT_DB'): BaseReal {
-  const URL = process.env[variable] ?? '';
+export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, opciones: OpcionesBaseReal = {}): BaseReal {
+  const URL = process.env.TP_IT_DB ?? '';
   const marca = etiqueta ? `${etiqueta} ` : '';
+  const revertida = process.env.TP_IT_PROD_ROLLBACK === 'revertir';
+  const avisoDeEscritura = (): void =>
+    void process.stderr.write(
+      `${marca}⚠️ corriendo contra «${hostDe(URL)}» con TP_IT_PROD_ROLLBACK=revertir: ESCRIBE, en una transacción que se revierte.\n`,
+    );
+
+  if (URL && opciones.exigeProdRevertida) {
+    if (!revertida) {
+      process.stderr.write(`${marca}NO MEDIDO: sin TP_IT_PROD_ROLLBACK=revertir, ${queNoSeMide}.\n`);
+      return { medir: false, URL };
+    }
+    avisoDeEscritura();
+    return { medir: true, URL };
+  }
 
   if (!URL) {
     // ⛔⛔ `process.stderr.write`, NO `console.log`. Medido el 2026-12-15 con un spec que
@@ -73,15 +109,19 @@ export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, varia
     // llegan a la salida. Los 58 archivos del inventario declaraban con `console.log`: la
     // declaración estaba escrita en el código y era **invisible** para quien corría las
     // pruebas — 645 saltadas sin una línea en pantalla, que se leen como verde.
-    process.stderr.write(`${marca}NO MEDIDO: sin ${variable}, ${queNoSeMide}.\n`);
+    process.stderr.write(`${marca}NO MEDIDO: sin TP_IT_DB, ${queNoSeMide}.\n`);
     return { medir: false, URL };
   }
   if (!PATRON_LOCAL.test(URL)) {
+    if (opciones.admiteProdRevertida && revertida) {
+      avisoDeEscritura();
+      return { medir: true, URL };
+    }
     throw new Error(
-      `${marca}${variable} apunta a «${hostDe(URL)}», que no es localhost ni 127.0.0.1.\n` +
+      `${marca}TP_IT_DB apunta a «${hostDe(URL)}», que no es localhost ni 127.0.0.1.\n` +
         `Estas pruebas ESCRIBEN: contra esa base no se corren.\n` +
         `Antes esto se saltaba en silencio y la corrida se leía verde; ahora es un rojo a propósito.\n` +
-        `Para saltarlas, quita ${variable} del entorno; para correrlas, apúntala a un Postgres local.`,
+        `Para saltarlas, quita TP_IT_DB del entorno; para correrlas, apúntala a un Postgres local.`,
     );
   }
   return { medir: true, URL };
