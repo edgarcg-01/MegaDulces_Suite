@@ -10,8 +10,11 @@ el 2026-12-16): la cabecera cambia sólo `c4`, `c6`, `c31`, `c37`, `c39`, `c63` 
 la liga `c19`–`c23`, `c24 = c9` y `c26 = c13`; el kardex sale entero del renglón y su cabecera, con `c17` = la
 existencia antes (`kdil` `c4 + c8 − c9`) y `c30 = 'E'`; el vale queda en `F` con saldo y pendiente en cero.
 
-**Lo que NO escribe:** existencia ni costo (`kdil.c8`, `kdik.c8`, `kdik.c16`). `kepler_push` no tiene permiso, y
-el ensayo lo prueba con dos controles negativos que tienen que rebotar.
+**Existencia y costo** (desde que la 01 tiene `kepler-grants/pq1126_orden_entrada_existencia.sql`, 2026-12-16), con
+las reglas de §3g sin reinicio: `kdil.c8` y `kdik.c5` suben la cantidad cruda, `kdik.c8` el importe a costo,
+`kdik.c16` queda en el costo de esta entrada y `kdil.c6`/`kdik.c14` en su fecha. Si el último movimiento del producto
+es de otro mes, avisa `REINICIO POSIBLE`: la regla del reinicio por periodo NO está medida y el ensayo no la
+reproduce. Los controles negativos son lo que NO se dio (`kdik.c15`, `kdil.c4`): tienen que rebotar por permiso.
 
 ## Cómo se corre
 
@@ -25,12 +28,13 @@ scp ops/prod/ensayo-orden-entrada-kepler/correr.sh  superoot@192.168.0.222:/tmp/
 ssh superoot@192.168.0.222 'sh /tmp/correr-xa40.sh; rm -f /tmp/correr-xa40.sh'
 ```
 
-Verde = `KDM1 insertadas 1`, los renglones y su kardex leídos de vuelta, los dos `CONTROL NEGATIVO` en
-«rebotó por permiso» **mientras no se den esos permisos**, y en `CONTROL (otra conexión)` el contador y el vale
-como estaban, con cero órdenes y cero kardex ligados al vale.
+Verde = `KDM1 insertadas 1`, los renglones y su kardex leídos de vuelta, `EXISTENCIA … cuadra` en cada renglón,
+los dos `CONTROL NEGATIVO` en «rebotó por permiso», y `CONTROL (otra conexión)` idéntico a `ANTES` (contador, vale,
+`kdil`, `kdik`), con cero órdenes y cero kardex ligados al vale.
 
 ## Resultado
 
 | Fecha | Resultado |
 |---|---|
+| 2026-12-16 (2ª) | 01 **verde con existencia y costo**, mismo vale, tras aplicar `pq1126`. La existencia subió exactamente lo recibido (cuadra); entradas y su valor subieron crudos; el costo quedó igual al anterior porque la entrada llegó al mismo costo (no distingue promedio de última entrada); fecha de la última entrada al día de la orden. Controles negativos `kdik.c15` y `kdil.c4`: rebotaron. Tras el `ROLLBACK`, `kdil` y `kdik` idénticos a antes. Avisó `REINICIO POSIBLE` (último movimiento en noviembre). Indicio contra un reinicio **mensual**: el 83006 de la 01 entró el 16-dic con un movimiento previo en noviembre y sus entradas acumuladas siguen muy por encima de esa entrada, o sea que diciembre no lo reinició. **NO MEDIDO:** cuál es el periodo (la foto del 31-dic lo dirá), una entrada a costo distinto, varios renglones, unidad mayor que la base. |
 | 2026-12-16 | 01 **verde**, vale `0001208` (1 renglón, PAQ). Folio del contador `0001069` (el siguiente libre); cabecera, renglón y kardex insertados y leídos con la liga `A-37-1-0001208`; el vale pasó a `F` con saldo 0; existencia previa hallada en `kdil`. Controles negativos: `kdil.c8` y `kdik.c16` rebotaron por permiso. Tras el `ROLLBACK`, contador, vale, órdenes y kardex como antes. **NO MEDIDO:** existencia y costo (sin permiso), el reinicio por periodo de los acumulados, una orden de varios renglones y una en unidad mayor que la base. |
