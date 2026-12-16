@@ -4,7 +4,12 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import type {
   HrConflictoAliasDto, HrMotivoRechazoPuente, HrPuenteNominaDto, HrPuenteRegistroDto, HrRechazoPuenteDto,
 } from '@megadulces/contracts';
-import { notaDelAlias, tiendePuente, type PersonaDeLaSuite, type PersonaDeNomina } from './puente-padrones';
+import { notaDelAlias, tiendePuente, type MotivoDeRechazo, type PersonaDeLaSuite, type PersonaDeNomina } from './puente-padrones';
+
+/** Cómo se liga un código de NomiPAQ en sombra: a una persona (y por qué vía) o a nadie (y por qué). */
+export type LigaEnSombra =
+  | { readonly userId: string; readonly via: 'alias' | 'nombre' }
+  | { readonly userId: null; readonly motivo: MotivoDeRechazo };
 
 /**
  * Fase RH · frente NE · `[NE.2.3]` — EL SERVICIO DEL PUENTE: quién escribe `hr.person_aliases`.
@@ -124,6 +129,22 @@ export class HrNominaPuenteService {
         conflictos,
       };
     });
+  }
+
+  /**
+   * `[NE.4.1]` R1 en sombra — a quién de la Suite corresponde cada código de NomiPAQ, **sin
+   * escribir**. El alias registrado manda; si no hay, el empate por nombre de `tiendePuente` (el
+   * mismo de `calcula`, no un segundo emparejador). Corre dentro de la transacción de quien lo pide.
+   */
+  async ligasEnSombra(trx: Knex.Transaction, tenant: string, gente: PersonaDeNomina[]): Promise<Map<string, LigaEnSombra>> {
+    const suite = await this.suite(trx, tenant);
+    const puente = tiendePuente(gente, suite);
+    const registrados = await this.yaRegistrados(trx, tenant, gente.map((g) => g.codigo));
+    const out = new Map<string, LigaEnSombra>();
+    for (const r of puente.rechazos) out.set(r.codigo, { userId: null, motivo: r.motivo });
+    for (const e of puente.empates) out.set(e.codigo, { userId: e.userId, via: 'nombre' });
+    for (const [codigo, userId] of registrados) out.set(codigo, { userId, via: 'alias' });
+    return out;
   }
 
   /**

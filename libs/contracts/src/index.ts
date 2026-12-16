@@ -259,6 +259,7 @@ export * from './http/hr-liderazgo.contract';
 export * from './http/hr-aptitudes.contract';
 export * from './http/hr-nomina.contract';
 export * from './http/hr-nomina-costo.contract';
+export * from './http/hr-prenomina.contract';
 // [EMB.12] «Nuevo embarque» desde Kepler: la hoja del viaje, la lista y la toma. Sólo tipos.
 export * from './http/nuevo-embarque.contract';
 export * from './http/viaticos-guia.contract';

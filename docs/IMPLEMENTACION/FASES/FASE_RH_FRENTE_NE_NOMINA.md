@@ -26,6 +26,53 @@ ESTADO:    ⬜
 
 ---
 
+## 0. ⭐⭐ Ficha firmada (2026-12-16): la nómina sale sola hacia NomiPAQ y se junta con el efectivo
+
+> Pedido de Edgar: *«necesito dos entregables. Uno, que se puedan generar las nóminas en automático y
+> mandarlas a NomiPAQ. Dos, juntarlas con las que se perciben en efectivo.»* Ficha presentada y
+> **firmada por Edgar el 2026-12-16** («sí, firmo, arranca R1 y R2 en sombra»).
+
+| | |
+|---|---|
+| **Acto** | Al cerrar la semana de pago, la Suite arma las incidencias de cada persona y las entrega a NomiPAQ; después junta en un solo recibo lo que NomiPAQ paga por banco y lo que se paga en efectivo |
+| **Quién** | RH arma, revisa y manda · Contabilidad/Nóminas recibe en NomiPAQ · Dirección lee la nómina completa |
+| **Cuándo** | Cada viernes, al cerrar la semana de pago (sábado a viernes) |
+| **Tamaño** | **Grande** (contado con §A.5): tres papeles, maneja dinero y escribe en un sistema de afuera |
+| **Datos** | La tarjeta de incidencias de NomiPAQ (`nom_nom10009`, replicada en prod) es el testigo; la asistencia y las incidencias calificadas de `/rh/asistencia`; el neto de NomiPAQ (`v_nomina_pago_periodo`); el efectivo y el sueldo pactado sólo viven en el Access |
+| **Heredado** | El cálculo de asistencia (`calcularAsistencia`), el puente de padrones (`tiendePuente`), el recibo, el sobre y la entrega en `libs/hr/src/lib/nomina/` |
+
+**Lo medido antes de firmar (prod, sólo lectura, 2026-12-16):**
+
+- RH **teclea a mano** en NomiPAQ las incidencias de cada semana. Desde 2025 usa 11 de los 24 tipos
+  (falta injustificada, vacaciones, incapacidades, permisos, semana reducida, castigo…), un renglón
+  por persona y día. Horas extra y retardos **nunca** pasan por NomiPAQ: se pagan en efectivo.
+- La Suite y NomiPAQ **no dicen lo mismo** de la misma semana: en la del 5 al 11 de diciembre,
+  NomiPAQ marca falta injustificada a casi el triple de personas que la Suite, y en vacaciones la
+  relación es la inversa. Los dos registros no se conocen.
+- El puente de padrones está desplegado pero sus tablas siguen **en cero** (su clave no está
+  repartida), y ninguna semana de asistencia se ha cerrado nunca.
+
+**Rebanadas** (cada una C0 → C4 antes de abrir la siguiente):
+
+| # | Item | Qué | Escribe afuera |
+|---|---|---|---|
+| R1 | `[NE.4.1]` | La llave de persona NomiPAQ ↔ Suite ↔ reloj, **en sombra** (sin escribir alias) | no |
+| R2 | `[NE.4.2]` | La prenómina de la semana **en sombra**, comparada cada semana contra lo que RH tecleó | no |
+| R3 | `[NE.4.3]` | Mandar a NomiPAQ con un botón de RH | sí — interruptor y ensayo (ley 7) |
+| R4 | `[NE.4.4]` | El sueldo pactado en la Suite, una sola vez desde el Access, con vigencia y dueño RH | no |
+| R5 | `[NE.4.5]` | El recibo consolidado banco + efectivo, con sobre y acuse; 4 semanas en paralelo contra el Access | no |
+
+**Decisiones abiertas** (las de R1 y R2 no las necesitan):
+
+| | Decisión | Recomendación | De quién |
+|---|---|---|---|
+| D1 | Cómo entra a NomiPAQ | Primero un archivo que RH importa; escribir directo en su base, con interruptor, cuando 4 semanas cuadren | Edgar |
+| D2 | Qué semana manda | Alinear el cierre de asistencia a sábado–viernes | RH + Contabilidad |
+| D3 | Quién cierra la semana y firma la prenómina | RH, con el cierre de asistencia como firma | RH |
+| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección |
+| D5 | Quien no checa (rutas, promotoría, oficina) | RH captura sus incidencias en la Suite | RH |
+| D6 | Quién resuelve la cola del puente | Una persona de RH/Nóminas, con la clave de gestionar | Edgar |
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que

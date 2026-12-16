@@ -4,13 +4,14 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import type {
   HrAgregaAListaChequeDto, HrCierraListaChequeDto, HrDecideChequeDto, HrRenglonChequeDto, HrRevierteChequeDto,
   HrSemanaChequesDto, HrVigenciaChequeDto,
-  HrColaNominaDto, HrCostoNominaDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
+  HrColaNominaDto, HrCostoNominaDto, HrPrenominaSombraDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaColaService } from './nomina-cola.service';
 import { HrNominaChequesService } from './nomina-cheques.service';
 import { HrNominaCostoService } from './nomina-costo.service';
 import { HrNominaPeriodosService } from './nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina-puente.service';
+import { HrNominaPrenominaService } from './nomina-prenomina.service';
 
 /**
  * Fase RH · frente NE · `[NE.2.3]` — el puente entre el padrón de nómina y el de la Suite.
@@ -43,6 +44,7 @@ export class HrNominaController {
     private readonly colaSrv: HrNominaColaService,
     private readonly cheques: HrNominaChequesService,
     private readonly costo: HrNominaCostoService,
+    private readonly prenomina: HrNominaPrenominaService,
   ) {}
 
   // ⭐ El único verbo del módulo que NO toca personas: por eso lleva su propia clave y puede
@@ -94,6 +96,16 @@ export class HrNominaController {
   })
   resuelve(@Body() b: HrResuelveCasoDto): Promise<HrResolucionDto> {
     return this.colaSrv.resuelve(b);
+  }
+
+  // ── [NE.4.1] + [NE.4.2] R1 y R2 en sombra — la prenómina contra lo que RH tecleó en NomiPAQ ──
+  // ⚠️ Devuelve nombres (como la cola): va con la clave de gestionar, que sigue sin repartir.
+
+  @Get('prenomina/sombra')
+  @RequirePermissions(Permission.HR_NOMINA_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — la prenómina EN SOMBRA de una semana de pago (sábado a viernes, por su viernes; la última si no se dice): qué incidencias mandaría la Suite a NomiPAQ y en qué coincide con lo que RH tecleó. No escribe nada.' })
+  prenominaEnSombra(@Query('viernes') viernes?: string): Promise<HrPrenominaSombraDto> {
+    return this.prenomina.sombra(viernes || undefined);
   }
 
   // ── [NE.3.4] R2 — el costo de nómina por mes, sucursal y área ───────────────────────────

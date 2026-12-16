@@ -33,6 +33,8 @@ export * from './lib/nomina/repo-de-nomina';
 export * from './lib/nomina/cheques';
 // Fase RH · frente NE — el costo de nómina por sucursal y área (`[NE.3.4]`).
 export * from './lib/nomina/costo-de-nomina';
+// [NE.4.2] la prenómina en sombra contra NomiPAQ.
+export * from './lib/nomina/prenomina';
 // Fase RH · frente CAH — la semana de caja de ahorro, derivada del recibo (ley 9: el acto vive en un solo lugar).
 export * from './lib/caja-de-ahorro/semana-de-ahorro';
 // Fase RH · frente CAH — deshacer una semana asentada reusando el reverso del libro (`[CAH.1.3]`).
