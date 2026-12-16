@@ -5,6 +5,7 @@ import type {
   BandejaDeSemanasHttp, ResultadoDeReversoHttp, ResultadoDeSemanaHttp,
   ReversoDeSemanaHttp, SemanaDeAhorroHttp,
   PadronDelFondoHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp, ContrasteDeSemanaHttp,
+  LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -86,5 +87,19 @@ export class CajaDeAhorroService {
   /** Qué descontó el recibo contra lo que el fondo dictó, esa semana. No escribe. */
   contraste(sabado: string): Observable<ContrasteDeSemanaHttp> {
     return this.http.get<ContrasteDeSemanaHttp>(`${this.base}/padron/contraste/${sabado}`);
+  }
+
+  // ── `[CAH.2.4]` Lo que la Suite tiene REGISTRADO de cada socio ─────────────────────────────
+  // ⛔ No es su saldo en el fondo: la entrega del ahorro y el otorgamiento del préstamo no se
+  // registran todavía. Las dos lecturas no escriben y piden la misma llave que mirar.
+
+  /** Lo registrado de todos los socios, el total y los tres controles del cuadre. No escribe. */
+  verLibro(): Observable<LibroDeCajaDeAhorroHttp> {
+    return this.http.get<LibroDeCajaDeAhorroHttp>(`${this.base}/libro`);
+  }
+
+  /** Los movimientos de un socio, semana por semana, con lo que se deshizo. No escribe. */
+  verLibroDelAhorrador(empleado: string): Observable<LibroDelAhorradorHttp> {
+    return this.http.get<LibroDelAhorradorHttp>(`${this.base}/libro/${encodeURIComponent(empleado)}`);
   }
 }

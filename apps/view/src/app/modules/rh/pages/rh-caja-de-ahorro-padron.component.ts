@@ -12,7 +12,8 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
 import {
-  estadoDeSocioEnPalabras, type PadronDelFondoHttp, type PorInscribirHttp, type SocioHttp,
+  estadoDeSocioEnPalabras, type LibroDeCajaDeAhorroHttp, type PadronDelFondoHttp,
+  type PorInscribirHttp, type SocioHttp,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
@@ -26,6 +27,10 @@ import {
   porQueNoSePuedeCambiar, primerCampoVacio, queLeFaltaAlAlta, semanaCorta,
   sociosVisibles, type AltaDeSocio,
 } from '../caja-de-ahorro-padron-formato';
+import {
+  cuadreEnPalabras, movimientosPorCuenta, registradoDelSocio, semanasEnPalabras, todoCuadra,
+  type RegistradoDelSocio,
+} from '../caja-de-ahorro-libro-formato';
 
 /**
  * `[CAH.1.0a-d]` **Socios de caja de ahorro** — quién está inscrito en el fondo.
@@ -71,6 +76,15 @@ import {
  * ⛔ Dar de baja **no entrega** el ahorro de la persona ni cierra su cuenta del libro: cierra su
  * membresía. Decirlo en la confirmación es la diferencia entre un sistema honesto y uno que deja
  * a alguien esperando un depósito que nadie hizo.
+ *
+ * ── `[CAH.2.4]` Lo REGISTRADO de cada socio ─────────────────────────────────────────────────
+ *
+ * Una columna «Ahorro registrado» por socio; arriba, lo registrado de todos y si cuadra con el
+ * recibo de nómina; y en la ficha, sus movimientos semana por semana, con lo que se deshizo y de
+ * qué recibo salió cada uno. ⭐ Es la excepción, firmada por Edgar en la ficha de CAH.2.4, a «un
+ * catálogo no lleva cifras»: sin ella, el dinero de un socio no se ve en ningún lado.
+ * ⛔ Nunca «saldo» (la entrega del ahorro no se registra), nunca «debe» (el préstamo otorgado
+ * tampoco): lo abonado se dice abonado, y lo que no se registra dice «Sin dato».
  */
 @Component({
   selector: 'app-rh-caja-de-ahorro-padron',
@@ -160,6 +174,39 @@ import {
           </p>
         }
 
+        @if (libro(); as l) {
+          <section class="pd-libro" aria-labelledby="pd-libro-t">
+            <h2 id="pd-libro-t" class="pd-h2">Registrado en la Suite</h2>
+            @if (!l.asientosVivos) {
+              <p class="pd-porque">Ninguna semana registrada todavía. Aparece aquí cuando Tesorería registre la primera en Caja de ahorro.</p>
+            } @else {
+              <dl class="pd-totales">
+                <div><dt>Ahorro</dt><dd class="comm-num pd-c-fuerte">{{ dinero(l.ahorradoMinor) }}</dd></div>
+                <div><dt>Abonado al préstamo</dt><dd class="comm-num">{{ dinero(l.abonadoAlPrestamoMinor) }}</dd></div>
+                <div><dt>Retenido de nómina</dt><dd class="comm-num">{{ dinero(l.retenidoNoEnviadoMinor) }}</dd></div>
+                <div><dt>Enviado al banco</dt><dd class="pd-sin-dato">Sin dato</dd></div>
+              </dl>
+              <p class="pd-nota pd-nota--arriba">{{ semanas() }}. Son retenciones de nómina: sin impuestos.</p>
+              @if (cuadraTodo()) {
+                <p class="pd-cuadre"><i class="pi pi-check" aria-hidden="true"></i> Todo cuadra con el recibo de nómina.</p>
+              } @else {
+                <ul class="pd-cuadre-lista">
+                  @for (c of cuadre(); track c.texto) {
+                    <li [class.pd-mal]="c.cuadra === false">
+                      <i class="pi" aria-hidden="true"
+                         [class.pi-check]="c.cuadra === true" [class.pi-times]="c.cuadra === false"
+                         [class.pi-minus]="c.cuadra === null"></i>
+                      <span>{{ c.cuadra === false ? 'No cuadra: ' : c.cuadra === null ? 'No aplica: ' : '' }}{{ c.texto }}</span>
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </section>
+        } @else if (errorLibro(); as e) {
+          <p class="pd-porque" role="status">No se pudo leer lo registrado de cada socio: {{ e }}</p>
+        }
+
         <div class="pd-filtros">
           <button pButton type="button" size="small" [text]="true" severity="secondary"
                   (click)="verBajas.set(!verBajas())">
@@ -170,12 +217,13 @@ import {
         <div class="dt-scope">
         <p-table [value]="visibles()" dataKey="employeeCode" [scrollable]="true" scrollHeight="flex"
                  class="surf-table surf-table--plain surf-table--sticky dt-stack"
-                 [tableStyle]="{ 'min-width': '40rem' }">
+                 [tableStyle]="{ 'min-width': '48rem' }">
           <ng-template #header>
             <tr>
               <th scope="col" class="comm-num">No.</th>
               <th scope="col">Persona</th>
               <th scope="col" class="comm-num">Cuota</th>
+              <th scope="col" class="comm-num">Ahorro registrado</th>
               <th scope="col">Estado</th>
               <th scope="col">Socia desde</th>
               <th scope="col" class="pd-acc"><span class="sr-only">Abrir</span></th>
@@ -187,6 +235,11 @@ import {
               <td role="cell" class="dt-id comm-num">{{ s.memberNo }}</td>
               <td data-label="Persona" role="cell">{{ s.nombre }}</td>
               <td data-label="Cuota sin impuestos" role="cell" class="comm-num">{{ cuota(s) }}</td>
+              <td data-label="Ahorro registrado" role="cell" class="comm-num">
+                @let r = registrado(s);
+                <span [class.pd-sin-dato]="r.texto === '—'">{{ r.texto }}</span>
+                @if (r.noCuadra) { <span class="pd-no-cuadra">No cuadra con el recibo</span> }
+              </td>
               <td data-label="Estado" role="cell">
                 <p-tag [value]="estado(s)" [severity]="severidad(s)" />
               </td>
@@ -215,6 +268,52 @@ import {
             }
             <dt>Lo autorizó</dt><dd>{{ s.autoridad }}</dd>
           </dl>
+
+          <section class="pd-movs" aria-labelledby="pd-movs-t">
+            <h3 id="pd-movs-t">Lo registrado</h3>
+            <app-load-state [loading]="resMovs.isLoading()" [error]="errorMovs()" [skeletonRows]="3"
+                            [isEmpty]="!!movs() && !movs()!.ahorro.length && !movs()!.prestamo.length"
+                            emptyIcon="pi-calendar" emptyTitle="Ninguna semana registrada"
+                            emptyHint="Aparece cuando Tesorería registre su primera semana en Caja de ahorro."
+                            (retry)="resMovs.reload()">
+              @if (movsLeidos(); as la) {
+                <dl class="pd-ficha">
+                  <dt>Ahorro registrado</dt><dd class="comm-num">{{ dinero(la.ahorradoMinor) }}</dd>
+                  <dt>Abonado al préstamo</dt><dd class="comm-num">{{ dinero(la.abonadoAlPrestamoMinor) }}</dd>
+                  <dt>Lo que debe del préstamo</dt><dd class="pd-sin-dato">Sin dato</dd>
+                </dl>
+              }
+              @for (g of gruposDeMovimientos(); track g.titulo) {
+                <h4 class="pd-h4">{{ g.titulo }}</h4>
+                <div class="dt-scope">
+                <p-table [value]="g.filas" dataKey="id"
+                         class="surf-table surf-table--plain dt-stack"
+                         [tableStyle]="{ 'min-width': '28rem' }">
+                  <ng-template #header>
+                    <tr>
+                      <th scope="col">Semana</th>
+                      <th scope="col">Movimiento</th>
+                      <th scope="col" class="comm-num">Importe</th>
+                      <th scope="col" class="comm-num">Acumulado</th>
+                    </tr>
+                  </ng-template>
+                  <ng-template #body let-m>
+                    <tr [class.pd-deshecho]="m.deshecho">
+                      <td data-label="Semana" role="cell">{{ m.semana }}</td>
+                      <td data-label="Movimiento" role="cell">
+                        {{ m.que }}
+                        @if (m.nota) { <span class="pd-desde">{{ m.nota }}</span> }
+                        @if (m.recibos) { <span class="pd-desde">{{ m.recibos }}</span> }
+                      </td>
+                      <td data-label="Importe" role="cell" class="comm-num">{{ m.importe }}</td>
+                      <td data-label="Acumulado" role="cell" class="comm-num">{{ m.queda }}</td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+                </div>
+              }
+            </app-load-state>
+          </section>
 
           @if (porQueNo(s); as motivo) {
             <p class="pd-porque">{{ motivo }}</p>
@@ -355,6 +454,23 @@ import {
                    margin: var(--sp-2) 0 0; }
     .pd-porque { font-size: var(--fs-sm); color: var(--text-muted); margin: 0; }
     .pd-baja { margin: var(--sp-5) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--border-color); }
+    .pd-libro { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+    .pd-totales { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: 0; }
+    .pd-totales div { display: flex; flex-direction: column; gap: var(--sp-1); }
+    .pd-totales dt { font-size: var(--fs-xs); color: var(--text-muted); }
+    .pd-totales dd { margin: 0; font-size: var(--fs-body); color: var(--fg-1); font-variant-numeric: tabular-nums; }
+    .pd-sin-dato { color: var(--text-muted); }
+    .pd-cuadre { display: flex; gap: var(--sp-2); align-items: center; margin: 0;
+                 font-size: var(--fs-sm); color: var(--fg-2); }
+    .pd-cuadre-lista { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; padding: 0;
+                       list-style: none; font-size: var(--fs-sm); color: var(--fg-2); }
+    .pd-cuadre-lista li { display: flex; gap: var(--sp-2); align-items: baseline; }
+    .pd-mal { color: var(--bad-fg); font-weight: var(--fw-medium); }
+    .pd-no-cuadra { display: block; font-size: var(--fs-xs); color: var(--bad-fg); }
+    .pd-movs { margin: 0 0 var(--sp-5); }
+    .pd-movs h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); }
+    .pd-h4 { margin: var(--sp-3) 0 var(--sp-1); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--fg-2); }
+    .pd-deshecho td { color: var(--text-muted); }
     @media (pointer: coarse) { .pd-fila td { min-height: 44px; } }
   `],
 })
@@ -376,6 +492,44 @@ export class RhCajaDeAhorroPadronComponent {
   readonly error = computed(() => {
     const e = this.res.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar el padrón de caja de ahorro') : null;
+  });
+
+  // ── `[CAH.2.4]` Lo registrado: su lectura falla aparte y NO tumba el padrón ──────────────────
+  readonly resLibro = rxResource({ stream: () => this.svc.verLibro() });
+  // ⛔ `value()` de un recurso en error LANZA: leído sin `hasValue()`, un 403 de esta lectura tumbaba la
+  // pantalla entera (lo midió su prueba). Se lee sólo si hay valor.
+  readonly libro = computed<LibroDeCajaDeAhorroHttp | null>(() => (this.resLibro.hasValue() ? this.resLibro.value() : null));
+  readonly errorLibro = computed(() => {
+    const e = this.resLibro.error() as HttpErrorResponse | undefined;
+    return e ? motivoHttp(e, 'leer lo registrado de cada socio') : null;
+  });
+  readonly cuadre = computed(() => { const l = this.libro(); return l ? cuadreEnPalabras(l) : []; });
+  readonly cuadraTodo = computed(() => { const l = this.libro(); return !!l && todoCuadra(l); });
+  readonly semanas = computed(() => { const l = this.libro(); return l ? semanasEnPalabras(l) : ''; });
+  /** Lo registrado de cada socio, por su clave: una sola búsqueda por lectura, no una por fila y por ciclo. */
+  readonly registrados = computed(() => {
+    const l = this.libro();
+    return new Map(this.socios().map((s) => [s.employeeCode, registradoDelSocio(l, s.employeeCode)]));
+  });
+
+  /** Los movimientos del socio abierto. Sin nadie abierto la lectura no corre. */
+  readonly resMovs = rxResource({
+    params: () => this.abiertoCode() ?? undefined,
+    stream: ({ params }) => this.svc.verLibroDelAhorrador(params),
+  });
+  readonly movsLeidos = computed(() => (this.resMovs.hasValue() ? this.resMovs.value() : null));
+  readonly movs = computed(() => { const v = this.movsLeidos(); return v ? movimientosPorCuenta(v) : null; });
+  readonly gruposDeMovimientos = computed(() => {
+    const m = this.movs();
+    if (!m) return [];
+    return [
+      { titulo: 'Ahorro', filas: m.ahorro },
+      { titulo: 'Abonos al préstamo', filas: m.prestamo },
+    ].filter((g) => g.filas.length);
+  });
+  readonly errorMovs = computed(() => {
+    const e = this.resMovs.error() as HttpErrorResponse | undefined;
+    return e ? motivoHttp(e, 'leer sus movimientos') : null;
   });
 
   readonly busqueda = signal('');
@@ -449,6 +603,9 @@ export class RhCajaDeAhorroPadronComponent {
   readonly bajaLista = computed(() => !!this.bajaEl() && !!this.bajaMotivo().trim());
 
   cuota(s: SocioHttp): string { return cuotaEnPalabras(s); }
+  registrado(s: SocioHttp): RegistradoDelSocio {
+    return this.registrados().get(s.employeeCode) ?? { texto: '—', noCuadra: false };
+  }
   estado(s: SocioHttp): string { return estadoDeSocioEnPalabras(s.estado, s.leftOn); }
   severidad(s: SocioHttp): 'success' | 'warn' | 'secondary' {
     if (s.leftOn) return 'secondary';
@@ -576,6 +733,7 @@ export class RhCajaDeAhorroPadronComponent {
     this.guardando.set(false);
     this.avisos.add({ severity: 'success', summary: 'Listo', detail: detalle, life: 6000 });
     this.res.reload();
+    this.resLibro.reload();                            // inscribir abre sus cuentas: ya sale en cero
   }
 
   private fallo(e: HttpErrorResponse, que: string): void {
