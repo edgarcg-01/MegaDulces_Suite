@@ -3806,4 +3806,36 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // `[NE.4.1]` La cola del puente de nomina: la atiende RH (D6). Palabra llana; cada definicion esta
+  // anclada a `nomina-cola-formato.ts` y a `HrNominaColaService`.
+  'rh-nomina-sin-persona': {
+    title: 'Nómina sin persona — qué es ligar',
+    intro: 'Quién cobra en NomiPAQ y la Suite no sabe quién es. Mientras no se liga, su asistencia no llega a su nómina.',
+    groups: [
+      {
+        heading: 'Por qué aparece',
+        entries: [
+          { term: 'Nadie se llama así en la Suite', def: 'Ninguna persona de la Suite tiene ese nombre. Puede estar escrito distinto (sin segundo apellido, con otro orden) o no estar dada de alta.' },
+          { term: 'Varias personas se llaman así', def: 'Hay más de una persona con ese nombre y la Suite no sabe cuál es. Hay que elegir.' },
+          { term: 'En la Suite está de baja', def: 'Sigue cobrando, pero en la Suite figura como baja. Se puede ligar igual; conviene revisar su baja.' },
+        ],
+      },
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Último pago', def: 'La fecha de su pago de nómina más reciente en los últimos 90 días.' },
+          { term: 'Pagos en 90 días', def: 'Cuántas fechas de pago tuvo en los últimos 90 días. Quien cobra cada semana tiene 13 o 14.' },
+          { term: 'Cobraron en la última semana', def: 'Quienes cobraron en la semana del último pago de nómina: son los que la nómina de esta semana necesita primero.' },
+        ],
+      },
+      {
+        heading: 'Ligar',
+        entries: [
+          { term: 'Ligar', def: 'Decir que ese código de nómina es esa persona de la Suite. Lo que la persona checa en el reloj se cruza desde entonces con su nómina, también lo de semanas anteriores.' },
+          { term: 'La nota', def: 'Es la firma: por qué es esa persona (por ejemplo, la misma CURP en su expediente). Queda guardada con tu nombre y la fecha.' },
+          { term: 'Corregir', def: 'Si se ligó a quien no era, se corrige desde «Ligadas». La liga anterior no se borra: queda guardada como corregida.' },
+        ],
+      },
+    ],
+  },
 };

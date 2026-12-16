@@ -2,9 +2,21 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type {
-  HrCandidatoDeLaSuiteDto, HrCasoDeLaColaDto, HrColaNominaDto, HrResolucionDto, HrResuelveCasoDto,
+  HrCandidatoDeLaSuiteDto, HrCasoDeLaColaDto, HrCasoResueltoDto, HrColaNominaDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaPuenteService } from './nomina-puente.service';
+import { separaCola } from './cola';
+
+/** `[NE.4.1]` Un alias vigente con lo que hace falta para revisarlo. */
+interface AliasConFirma {
+  codigo: string;
+  userId: string;
+  nombre: string;
+  status: string;
+  nota: string | null;
+  ligadoPor: string;
+  ligadoEl: string | null;
+}
 
 /**
  * Fase RH · frente NE · `[NE.2.5]` — LA COLA DE LOS QUE NO LIGARON, Y CÓMO SE RESUELVEN A MANO.
@@ -76,10 +88,11 @@ export class HrNominaColaService {
     const candidatos = [...new Set(calculado.rechazos.flatMap((r) => r.candidatos))];
 
     return this.run(async (trx, tenant) => {
-      const [deNomina, deLaSuite] = await Promise.all([
-        this.datosDeNomina(trx, codigos, calculado.resumen.dias),
-        this.datosDeLaSuite(trx, tenant, candidatos),
-      ]);
+      // En serie: una transacción es una conexión (`Promise.all` sobre la misma `trx` encola igual
+      // y pg avisa que lo dejará de permitir).
+      const deNomina = await this.datosDeNomina(trx, codigos, calculado.resumen.dias);
+      const deLaSuite = await this.datosDeLaSuite(trx, tenant, candidatos);
+      const vigentes = await this.aliasVigentes(trx, tenant, codigos);
 
       const casos: HrCasoDeLaColaDto[] = calculado.rechazos.map((r) => {
         const n = deNomina.get(r.codigo);
@@ -95,8 +108,54 @@ export class HrNominaColaService {
         };
       });
 
-      return { resumen: calculado.resumen, porMotivo: calculado.porMotivo, casos };
+      // `[NE.4.1]` Lo que ya tiene alias vigente no espera a nadie: sale de la cola y queda aparte,
+      // para revisarlo o corregirlo. Sin esto, lo ligado a mano reaparecía en cada lectura.
+      const { pendientes, resueltos } = separaCola(casos, vigentes.map((v) => ({ codigo: v.codigo, userId: v.userId })));
+      const porCodigo = new Map(vigentes.map((v) => [v.codigo, v]));
+      return {
+        resumen: calculado.resumen,
+        porMotivo: calculado.porMotivo,
+        casos: pendientes,
+        resueltos: resueltos.map(({ caso }): HrCasoResueltoDto => {
+          const v = porCodigo.get(caso.codigo) as AliasConFirma;
+          return {
+            ...caso,
+            persona: { userId: v.userId, nombre: v.nombre, status: v.status },
+            nota: v.nota,
+            ligadoPor: v.ligadoPor,
+            ligadoEl: v.ligadoEl,
+          };
+        }),
+      };
     });
+  }
+
+  /**
+   * `[NE.4.1]` El alias vigente de cada código, con a quién apunta, la firma y quién la puso.
+   * Sólo `is_active`: uno desactivado ya fue corregido y no resuelve nada.
+   */
+  private async aliasVigentes(trx: Knex.Transaction, tenant: string, codigos: string[]): Promise<AliasConFirma[]> {
+    if (!codigos.length) return [];
+    const rows = await trx('hr.person_aliases as a')
+      .leftJoin('identity.users as u', function () { this.on('u.id', 'a.user_id').andOn('u.tenant_id', 'a.tenant_id'); })
+      .leftJoin('identity.users as f', function () { this.on('f.id', 'a.created_by').andOn('f.tenant_id', 'a.tenant_id'); })
+      .where({ 'a.tenant_id': tenant, 'a.system': 'contpaqi', 'a.is_active': true })
+      .whereIn('a.external_code', codigos)
+      .orderBy('a.created_at', 'desc')
+      .select(trx.raw(
+        `a.external_code AS codigo, a.user_id::text AS user_id, coalesce(u.nombre, '') AS nombre,
+         coalesce(u.status, '') AS status, a.matched_note AS nota, coalesce(f.nombre, '') AS ligado_por,
+         to_char(a.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS ligado_el`,
+      ));
+    return (rows as Array<Record<string, unknown>>).map((r) => ({
+      codigo: String(r['codigo']),
+      userId: String(r['user_id']),
+      nombre: String(r['nombre'] ?? ''),
+      status: String(r['status'] ?? ''),
+      nota: r['nota'] == null ? null : String(r['nota']),
+      ligadoPor: String(r['ligado_por'] ?? ''),
+      ligadoEl: r['ligado_el'] == null ? null : String(r['ligado_el']),
+    }));
   }
 
   /** Nombre, último pago y cuántas veces cobró en la ventana, por código. */

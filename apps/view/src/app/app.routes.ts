@@ -1233,6 +1233,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_NOMINA_COSTO_VER)],
         loadComponent: () => import('./modules/rh/pages/rh-costo-nomina.component').then(m => m.RhCostoNominaComponent),
       },
+      // `[NE.4.1]` Nomina sin persona: la cola del puente de nomina, la atiende RH (D6). La misma llave
+      // que los endpoints de `hr/nomina/cola`.
+      {
+        path: 'nomina-sin-persona',
+        canActivate: [anyPermissionGuard(Permission.HR_NOMINA_GESTIONAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-nomina-sin-persona.component').then(m => m.RhNominaSinPersonaComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

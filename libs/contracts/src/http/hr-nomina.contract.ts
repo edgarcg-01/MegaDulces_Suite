@@ -126,10 +126,29 @@ export interface HrCasoDeLaColaDto {
   candidatos: HrCandidatoDeLaSuiteDto[];
 }
 
+/**
+ * `[NE.4.1]` Un caso que el puente sigue sin poder ligar por nombre, pero que **ya tiene alias
+ * vigente**: alguien lo ligó a mano. Sale de `casos` (ya no espera a nadie) y queda aquí, para
+ * poder revisarlo y corregirlo.
+ */
+export interface HrCasoResueltoDto extends HrCasoDeLaColaDto {
+  /** A quién quedó ligado. Si la persona ya no existe en la Suite, `nombre` viene vacío. */
+  persona: { userId: string; nombre: string; status: string };
+  /** La firma: por qué es esa persona. */
+  nota: string | null;
+  /** Quién lo ligó, por su nombre en la Suite; vacío si no se sabe. */
+  ligadoPor: string;
+  /** Cuándo, `YYYY-MM-DD`. */
+  ligadoEl: string | null;
+}
+
 export interface HrColaNominaDto {
   resumen: HrResumenPuenteDto;
   porMotivo: Record<HrMotivoRechazoPuente, number>;
+  /** Lo que espera a alguien: el puente no lo liga por nombre y nadie lo ha ligado a mano. */
   casos: HrCasoDeLaColaDto[];
+  /** `[NE.4.1]` Lo que el puente no liga por nombre pero ya tiene alias vigente. */
+  resueltos: HrCasoResueltoDto[];
 }
 
 /** Lo que manda la pantalla para resolver UN caso. */
