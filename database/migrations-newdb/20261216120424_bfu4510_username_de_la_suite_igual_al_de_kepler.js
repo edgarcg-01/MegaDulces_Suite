@@ -77,6 +77,13 @@ exports.up = async function up(knex) {
       console.log(`[BFU.4.5.10] «${c.a}» ya es ${c.nombre}: no se toca.`);
       continue;
     }
+    // Ni el viejo ni el nuevo: es una base sin estas personas (la del CI, que nace vacía, o una de desarrollo). No hay
+    // testigo de a quién renombrar, así que no se toca y se declara. En prod ya se aplicó con las dos personas. Sin esto
+    // el CI no levanta la base: el arranque no salta una migración cuyo nombre dice «user» (dev-bootstrap-empty-db).
+    if (!yaEsta && !viejo) {
+      console.log(`[BFU.4.5.10] no existe «${c.de}» ni «${c.a}»: base sin esta persona, no se renombra (NO MEDIDO aquí).`);
+      continue;
+    }
     if (!viejo) throw new Error(`[BFU.4.5.10] no existe el usuario «${c.de}»: no hay a quién renombrar.`);
     if (viejo.nombre !== c.nombre) {
       throw new Error(`[BFU.4.5.10] «${c.de}» es ${viejo.nombre}, no ${c.nombre}: no se renombra a ciegas.`);
@@ -112,7 +119,11 @@ exports.up = async function up(knex) {
     console.log(`[BFU.4.5.10] «${c.de}» -> «${c.a}» (${c.nombre}, sucursal ${c.sucursal}). Tiene que volver a entrar.`);
   }
 
-  // Las ligas con Kepler van por user_id: se comprueba que siguieran en pie.
+  // Las ligas con Kepler van por user_id: se comprueba que siguieran en pie (si la tabla existe: en el CI puede faltar).
+  if (!(await knex.schema.withSchema('identity').hasTable('user_kepler_logins'))) {
+    console.log(`[BFU.4.5.10] ${movidos} usuario(s) renombrado(s). Sin identity.user_kepler_logins en esta base: ligas NO MEDIDAS.`);
+    return;
+  }
   const { rows: ligas } = await knex.raw(
     `SELECT k.kepler_login, u.username FROM identity.user_kepler_logins k JOIN identity.users u ON u.id = k.user_id
       WHERE k.tenant_id = ? AND k.deleted_at IS NULL ORDER BY 1`, [TENANT]);
