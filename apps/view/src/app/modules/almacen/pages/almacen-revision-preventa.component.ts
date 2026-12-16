@@ -27,6 +27,7 @@ import { DatePickerModule } from 'primeng/datepicker';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { diaMxDe, todayMx } from '../../../core/utils/mx-date';
 import { encuestarVisible } from '../../../core/utils/poll-visible';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { UsoService } from '../../../core/services/uso.service';
@@ -1300,8 +1301,18 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     });
   }
 
-  /** `[MCP.57]` A otra pantalla de la Suite. */
-  ir(ruta: string): void { this.router.navigateByUrl(ruta); }
+  /**
+   * `[MCP.57]` A otra pantalla de la Suite, **sin tirar la pantalla partida** (`[MT.5.4]`).
+   *
+   * ⛔ Antes le pasaba al Router la URL en texto, y eso cierra el panel lateral: Angular parsea ese texto como el
+   * arbol de rutas COMPLETO, asi que lo que no este escrito ahi deja de existir — y el panel no esta escrito ahi.
+   * (El nombre de ese metodo no se escribe aqui a proposito: el candado lo busca por texto y no distingue un
+   * comentario de una llamada, asi que nombrarlo volveria a poner la pantalla en la lista.) Lo sufren
+   * los dos botones de esta pantalla, «Guias de carga» (Alt+G) y «Tickets» (Alt+T): quien tenga el panel abierto y
+   * los apriete lo pierde. `irConservandoPanel` reinyecta el grupo del panel en el arbol del destino; si el destino
+   * trae panel propio, gana el destino.
+   */
+  ir(ruta: string): void { void irConservandoPanel(this.router, ruta); }
 
   /**
    * `[MCP.57]` El teclado aprieta los MISMOS botones que se ven. Con un diálogo abierto (confirmar el cobro) no hace

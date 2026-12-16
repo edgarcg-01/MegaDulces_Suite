@@ -83,7 +83,8 @@ describe('AlmacenRevisionPreventaComponent · teclado, guías y tickets (MCP.57)
     const ir = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     tecla('g', null, { altKey: true });
     tecla('t', null, { altKey: true });
-    expect(ir.mock.calls.map((c) => c[0])).toEqual(['/almacen/pedidos/guias', '/comercial/tickets']);
+    // `[MT.5.4]` El helper navega con un UrlTree (conserva el panel): `String()` lo vuelve a la URL.
+    expect(ir.mock.calls.map((c) => String(c[0]))).toEqual(['/almacen/pedidos/guias', '/comercial/tickets']);
     fix.nativeElement.remove(); TestBed.resetTestingModule(); vi.restoreAllMocks();
     await montar(false);
     expect(el().querySelector('[data-tecla="Alt+G"]')).toBeTruthy();
