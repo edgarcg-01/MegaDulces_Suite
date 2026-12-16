@@ -1,16 +1,30 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   LecturaEnLaOc,
   LigarCodigoRequest,
+  LoRecibidoEnLaOcResponse,
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
 } from '@megadulces/contracts';
-import { RecepcionPorOcService } from './recepcion-por-oc.service';
+import { RecepcionPorOcService, type QuienPide } from './recepcion-por-oc.service';
+
+/** El request ya pasó por el RolesGuard, que deja los permisos FRESCOS de la base (no los del token). */
+interface ConPermisos {
+  user?: { permissions?: Record<string, boolean> };
+}
+
+/**
+ * Supervisar la recepción es la clave del mapa, sin el atajo de admin: anular lo que registró otra persona es un acto del
+ * jefe de recepción, no de quien administra la plataforma.
+ */
+const quienPide = (req: ConPermisos): QuienPide => ({
+  supervisa: req?.user?.permissions?.[Permission.COMMERCIAL_INVENTORY_SUPERVISAR] === true,
+});
 
 /**
  * `[PQ.112.13]` Recibir el camión contra la OC de Kepler, escaneando (E2a, anexo R §9b), en sombra: nada mueve
@@ -48,6 +62,15 @@ export class RecepcionPorOcController {
     return this.service.leer(folio, sucursal, codigo);
   }
 
+  @Get(':folio/received')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({
+    summary: 'Lo recibido de la OC renglón por renglón (quién, cuándo, cajas vigentes, si quien pide puede anularlo) y quién está recibiendo ahora. Con tope.',
+  })
+  recibido(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Req() req: ConPermisos): Promise<LoRecibidoEnLaOcResponse> {
+    return this.service.recibido(folio, sucursal, quienPide(req));
+  }
+
   @Post(':folio/links')
   @HttpCode(200)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
@@ -71,8 +94,10 @@ export class RecepcionPorOcController {
   @Post('received/:id/void')
   @HttpCode(200)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
-  @ApiOperation({ summary: 'Anula lo recibido de un producto y sus cajas vigentes, con motivo. No borra; la segunda vez no hace nada.' })
-  anular(@Param('id') id: string, @Body() body: { motivo?: string | null }): Promise<RecibidoRegistrado> {
-    return this.service.anular(id, body?.motivo);
+  @ApiOperation({
+    summary: 'Anula lo recibido de un producto y sus cajas vigentes, con motivo. Lo de otra persona sólo con COMMERCIAL_INVENTORY_SUPERVISAR (403). No borra; la segunda vez no hace nada.',
+  })
+  anular(@Param('id') id: string, @Body() body: { motivo?: string | null }, @Req() req: ConPermisos): Promise<RecibidoRegistrado> {
+    return this.service.anular(id, body?.motivo, quienPide(req));
   }
 }

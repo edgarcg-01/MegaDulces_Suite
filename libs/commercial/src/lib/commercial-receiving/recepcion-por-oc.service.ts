@@ -1,14 +1,18 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
   diaMxDeInstante,
   leerKilos,
+  MAX_RENGLONES_RECIBIDOS,
+  MINUTOS_RECIBIENDO,
   mesCorto,
   validarLiga,
   validarRecibido,
   warehouseName,
+  type CajaYaRecibida,
   type LecturaEnLaOc,
+  type LoRecibidoEnLaOcResponse,
   type LigarCodigoRequest,
   type OcParaRecibir,
   type OcParaRecibirDetalle,
@@ -17,11 +21,20 @@ import {
   type RecibidoRegistrado,
   type RegistrarRecibidoRequest,
   type RegistrarRecibidoResponse,
+  type RenglonRecibido,
 } from '@megadulces/contracts';
 import { kdiiPorCodigo } from '../shared/kdii-lectura';
 import { SQL_OC_ABIERTA } from '../commercial-replenishment/oc-abiertas';
 import { resolverLecturaEnLaOc, type LigaViva } from './recepcion-por-oc.lectura';
 import { mesPasado, ReceivingBoxesService } from './receiving-boxes.service';
+
+/**
+ * Lo que el servidor sabe de quien pide, más allá de su usuario: si supervisa la recepción
+ * (`COMMERCIAL_INVENTORY_SUPERVISAR`). Lo resuelve el controller con los permisos FRESCOS del guard.
+ */
+export interface QuienPide {
+  supervisa: boolean;
+}
 
 /** Cuántas OC abiertas se listan en el andén; más que eso se busca por folio. */
 export const MAX_OCS_PARA_RECIBIR = 50;
@@ -216,24 +229,86 @@ export class RecepcionPorOcService {
   }
 
   /**
+   * `GET commercial/receiving/oc/:folio/received?sucursal=` — lo recibido de la OC renglón por renglón (quién, cuándo,
+   * cuántas cajas vigentes), lo más reciente primero, y quién está recibiendo ahora. Varias personas pueden recibir la
+   * misma OC a la vez (Edgar, 2026-12-16): lo de cada una se suma, y cada quien ve lo de las demás.
+   */
+  async recibido(folioRaw: string, sucursalRaw: string, pide: QuienPide): Promise<LoRecibidoEnLaOcResponse> {
+    const sucursal = this.sucursal(sucursalRaw);
+    const folio = this.folio(folioRaw);
+    await this.scope.assertCanRead('warehouse', sucursal);
+    const yo = this.quien();
+    return this.tenantKnex.run(async (trx) => {
+      await this.cabeza(trx, sucursal, folio);
+      const { rows } = await trx.raw(
+        `SELECT s.id, s.sku, s.nombre, s.fuera_de_oc, s.sueltas, s.kilos, s.estado, s.created_by, s.anulada_by, s.anulada_motivo,
+                to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS recibido_at,
+                b.n AS cajas, count(*) OVER () AS total
+           FROM commercial.receiving_scan_lines s
+           LEFT JOIN LATERAL (SELECT count(*)::int AS n FROM commercial.receiving_boxes b
+                               WHERE b.scan_line_id = s.id AND b.estado = 'vigente') b ON true
+          WHERE s.sucursal = ? AND s.oc_folio = ?
+          ORDER BY s.created_at DESC, s.id
+          LIMIT ?`,
+        [sucursal, folio, MAX_RENGLONES_RECIBIDOS + 1],
+      );
+      type Fila = FilaRecibido & { created_by: string; anulada_by: string | null; anulada_motivo: string | null; recibido_at: string; cajas: number; total: string | number };
+      const filas = rows as Fila[];
+      const renglones: RenglonRecibido[] = filas.slice(0, MAX_RENGLONES_RECIBIDOS).map((f) => ({
+        ...recibidoDeFila(f),
+        cajas: Number(f.cajas ?? 0),
+        recibido_por: f.created_by,
+        recibido_at: f.recibido_at,
+        anulada_por: f.anulada_by,
+        anulada_motivo: f.anulada_motivo,
+        puede_anular: f.estado === 'vigente' && (pide.supervisa || (yo != null && f.created_by === yo)),
+      }));
+      const { rows: gente } = await trx.raw(
+        `SELECT created_by AS usuario, count(*)::int AS renglones,
+                to_char(max(created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ultimo_at
+           FROM commercial.receiving_scan_lines
+          WHERE sucursal = ? AND oc_folio = ? AND estado = 'vigente'
+            AND created_at >= now() - make_interval(mins => ?)
+          GROUP BY created_by
+          ORDER BY max(created_at) DESC`,
+        [sucursal, folio, MINUTOS_RECIBIENDO],
+      );
+      return {
+        sucursal, folio, renglones,
+        total: filas.length ? Number(filas[0].total) : 0,
+        tope: MAX_RENGLONES_RECIBIDOS,
+        has_more: filas.length > MAX_RENGLONES_RECIBIDOS,
+        recibiendo: (gente as Array<{ usuario: string; renglones: number; ultimo_at: string }>).map((g) => ({
+          usuario: g.usuario, renglones: Number(g.renglones), ultimo_at: g.ultimo_at, soy_yo: yo != null && g.usuario === yo,
+        })),
+      };
+    });
+  }
+
+  /**
    * `POST commercial/receiving/oc/received/:id/void` — anula lo recibido de un producto (kilos mal tecleados, producto
    * equivocado) y sus cajas vigentes. No se borra nada; cada caja deja su evento. La segunda vez no hace nada.
+   * Cada quien anula lo suyo; lo que registró otra persona sólo lo anula quien supervisa la recepción (Edgar, 2026-12-16).
    */
-  async anular(idRaw: string, motivoRaw: string | null | undefined): Promise<RecibidoRegistrado> {
+  async anular(idRaw: string, motivoRaw: string | null | undefined, pide: QuienPide): Promise<RecibidoRegistrado> {
     const id = String(idRaw ?? '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('No es un registro válido.');
     const motivo = String(motivoRaw ?? '').trim();
     if (!motivo) throw new BadRequestException('Escribe por qué.');
     if (motivo.length > MAX_MOTIVO) throw new BadRequestException(`El motivo pasa de ${MAX_MOTIVO} letras.`);
     const tenantId = this.tenantCtx.requireTenantId();
-    const quien = this.quien() ?? 'sin usuario';
+    const yo = this.quien();
+    const quien = yo ?? 'sin usuario';
     return this.tenantKnex.run(async (trx) => {
       const { rows } = await trx.raw(
-        `SELECT id, sucursal, sku, nombre, fuera_de_oc, sueltas, kilos, estado FROM commercial.receiving_scan_lines WHERE id = ? FOR UPDATE`, [id]);
-      const fila = rows[0] as FilaRecibido | undefined;
+        `SELECT id, sucursal, sku, nombre, fuera_de_oc, sueltas, kilos, estado, created_by FROM commercial.receiving_scan_lines WHERE id = ? FOR UPDATE`, [id]);
+      const fila = rows[0] as (FilaRecibido & { created_by: string }) | undefined;
       if (!fila) throw new NotFoundException('No existe ese registro.');
       await this.scope.assertCanWrite('warehouse', fila.sucursal);
       if (fila.estado === 'anulada') return recibidoDeFila(fila);
+      if (!pide.supervisa && (yo == null || fila.created_by !== yo)) {
+        throw new ForbiddenException(`Esto lo registró ${fila.created_by}: sólo lo anula quien lo registró o quien supervisa la recepción.`);
+      }
       await trx('commercial.receiving_scan_lines').where({ id }).update({
         estado: 'anulada', anulada_at: trx.fn.now(), anulada_by: quien, anulada_motivo: motivo, updated_by: quien, updated_at: trx.fn.now(),
       });
@@ -261,6 +336,7 @@ export class RecepcionPorOcService {
     const filas = await kdiiPorCodigo(trx, sucursal, codigo, { tresCompleta: true });
     const viva = await this.ligaViva(trx, sucursal, codigo);
     const r = resolverLecturaEnLaOc(codigo, filas, new Set(renglones.map((x) => x.sku)), viva ? [viva] : []);
+    if (r.tipo === 'caja_etiquetada') return { tipo: 'caja_etiquetada', numero: r.numero, caja: await this.cajaYaRecibida(trx, r.numero) };
     if (r.tipo !== 'producto') return r;
     const [ficha] = await this.cajas.fichas(trx, sucursal, [r.sku]);
     return {
@@ -273,6 +349,18 @@ export class RecepcionPorOcService {
       liga_pendiente: r.liga_pendiente,
       fuera_de_oc: r.fuera_de_oc,
     };
+  }
+
+  /** La caja de una etiqueta escaneada otra vez (RLS: sólo las del tenant). */
+  private async cajaYaRecibida(trx: Knex, numero: string): Promise<CajaYaRecibida | null> {
+    const { rows } = await trx.raw(
+      `SELECT sku, nombre, consecutivo, oc_folio, estado, created_by AS registrada_por,
+              to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS registrada_at
+         FROM commercial.receiving_boxes WHERE numero = ?::bigint`,
+      [numero],
+    );
+    const c = rows[0] as CajaYaRecibida | undefined;
+    return c ? { ...c, consecutivo: Number(c.consecutivo) } : null;
   }
 
   /** La OC de la sucursal, no cancelada y de los últimos 120 días. Cerrada en Kepler sí se abre (en sombra). */

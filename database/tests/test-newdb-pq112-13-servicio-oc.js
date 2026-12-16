@@ -19,7 +19,14 @@
  *   5. La OC después: cajas y kilos recibidos por producto, y lo que no venía en la OC aparte.
  *   6. Anular lo recibido: exige motivo; anula la línea y sus cajas vigentes con su evento; dos veces no deja otro
  *      evento; la OC deja de contarlas.
+ *   8. Dos personas en la misma OC (Edgar, 2026-12-16): lo de cada una se suma; sus cajas del mismo producto siguen la
+ *      numeración del día sin chocar; lo recibido sale renglón por renglón con quién y cuándo; «recibiendo» nombra a
+ *      las dos; la caja ya etiquetada vuelve con su producto, su OC y quién la registró; cada quien anula lo suyo, lo
+ *      de otra persona → 403, y quien supervisa la recepción sí lo anula.
  *   7. Otro tenant no ve lo recibido ni las ligas.
+ *
+ * ⚠️ Las dos personas se ejercen en serie, en la misma transacción: esto prueba la regla, no la carrera de dos envíos
+ * simultáneos (eso lo cuidan los candados consultivos del servicio, sin prueba concurrente todavía).
  *
  * Las OC son sintéticas y de respuesta conocida: si la base trae las vistas de Kepler, se apartan con un RENAME dentro
  * de la transacción y se ponen tablas con sus columnas (todo se revierte). La ficha (kdii y la vista de escalera) se
@@ -82,8 +89,13 @@ const salir = async () => {
 const CARTEL = { 1: 'verde', 2: 'rosa', 3: 'gris', 4: 'amarillo', 5: 'verde', 6: 'rosa', 7: 'gris', 8: 'amarillo', 9: 'verde', 10: 'rosa', 11: 'gris', 12: 'amarillo' };
 const HEX = { verde: '#B9DC7A', rosa: '#F2A7C3', gris: '#B4B4B8', amarillo: '#FFF3A3' };
 
-function servicio(trx, tenant, sucursalesPermitidas = [SUC]) {
-  const ctx = { requireTenantId: () => tenant, get: () => ({ tenantId: tenant, userId: null, username: 'prueba_pq112_13' }) };
+const YO = 'prueba_pq112_13';
+const OTRA = 'prueba_pq112_13_otra';
+const NO_SUPERVISA = { supervisa: false };
+const SUPERVISA = { supervisa: true };
+
+function servicio(trx, tenant, sucursalesPermitidas = [SUC], usuario = YO) {
+  const ctx = { requireTenantId: () => tenant, get: () => ({ tenantId: tenant, userId: null, username: usuario }) };
   const fuera = async (_dim, v) => {
     if (!sucursalesPermitidas.includes(v)) { const e = new Error(`warehouse ${v} fuera de tu alcance`); e.status = 403; throw e; }
   };
@@ -211,7 +223,8 @@ async function tablaDePrueba(trx, nombre, ddl) {
     ok(l2.tipo === 'producto' && l2.sku === SKU_FUERA && l2.fuera_de_oc === true, '⭐ un producto que no viene en la OC se reconoce y se marca fuera de la OC (DR26)');
     const l3 = await s.leer(OC, SUC, COD_NUEVO);
     ok(l3.tipo === 'desconocido' && l3.codigo === COD_NUEVO, '⭐ un código que nadie conoce: desconocido');
-    ok((await s.leer(OC, SUC, '4000000123')).tipo === 'caja_etiquetada', 'el número de una caja: caja ya etiquetada');
+    const l4 = await s.leer(OC, SUC, '4000000123');
+    ok(l4.tipo === 'caja_etiquetada' && l4.caja === null, 'el número de una caja que no existe: caja etiquetada, sin datos (no se inventan)');
     ok((await rechazo(() => s.leer(OC, SUC, 'a b')))?.status === 400, '⛔ un código con espacios → 400');
 
     console.log(' 3. Ligar un código desconocido');
@@ -261,18 +274,47 @@ async function tablaDePrueba(trx, nombre, ddl) {
     ok(d2.fuera_de_oc.length === 1 && d2.fuera_de_oc[0].sku === SKU_FUERA && d2.fuera_de_oc[0].cajas_recibidas === 1, 'lo que no venía en la OC, aparte');
     ok((await s.ocs(SUC)).ocs.find((o) => o.folio === OC)?.recibidos === 3, 'la lista dice 3 productos de la OC recibidos (el de fuera no cuenta)');
 
+    console.log(' 8. Dos personas en la misma OC');
+    const sOtra = servicio(trx, T, [SUC], OTRA);
+    const rOtra = await sOtra.registrar(OC, recibido({ cajas: [{ consecutivo: 1, caducidad: '2027-09-30' }, { consecutivo: 2, caducidad: null }] }));
+    ok(rOtra.cajas.map((c) => c.consecutivo).join() === '4,5', `⭐ la otra persona recibe el mismo producto y sus cajas siguen en la 4 y la 5, sin chocar (${rOtra.cajas.map((c) => c.consecutivo).join()})`);
+    ok((await s.oc(OC, SUC)).productos.find((x) => x.sku === SKU_CAJA)?.cajas_recibidas === 5, '⭐ la OC suma lo de las dos: 5 cajas');
+    const lr = await s.recibido(OC, SUC, NO_SUPERVISA);
+    ok(lr.total === 5 && lr.renglones.length === 5 && !lr.has_more, `⭐ lo recibido sale renglón por renglón (${lr.total})`);
+    // En una sola transacción now() es el mismo para todas las filas: se mide que el orden no suba, no quién va primero.
+    ok(lr.renglones.every((x, i, xs) => /^\d{4}-\d{2}-\d{2}T/.test(x.recibido_at) && (i === 0 || xs[i - 1].recibido_at >= x.recibido_at)),
+      'lo más reciente primero, cada renglón con su hora');
+    ok(lr.renglones.find((x) => x.id === rOtra.recibido.id)?.recibido_por === OTRA, 'cada renglón dice quién lo recibió');
+    const mio = lr.renglones.find((x) => x.id === r1.recibido.id);
+    const suyo = lr.renglones.find((x) => x.id === rOtra.recibido.id);
+    ok(mio?.cajas === 3 && mio?.recibido_por === YO && mio?.puede_anular === true, 'mi renglón: 3 cajas, mío, lo puedo anular');
+    ok(suyo?.cajas === 2 && suyo?.puede_anular === false, '⛔ el de la otra persona: no lo puedo anular');
+    ok((await s.recibido(OC, SUC, SUPERVISA)).renglones.find((x) => x.id === rOtra.recibido.id)?.puede_anular === true, '⭐ quien supervisa sí puede anularlo');
+    const gente = lr.recibiendo.map((g) => `${g.usuario}${g.soy_yo ? '*' : ''}`).sort().join();
+    ok(gente === [`${YO}*`, OTRA].sort().join(), `⭐ «recibiendo» nombra a las dos, y marca a quien pide (${gente})`);
+    ok((await rechazo(() => s.recibido(OC, '08', NO_SUPERVISA)))?.status === 403, '⛔ lo recibido de otra sucursal fuera del alcance → 403');
+    const lc = await sOtra.leer(OC, SUC, r1.cajas[0].numero);
+    ok(lc.tipo === 'caja_etiquetada' && lc.caja?.sku === SKU_CAJA && lc.caja?.oc_folio === OC && lc.caja?.registrada_por === YO && lc.caja?.estado === 'vigente',
+      '⭐ escanear una caja ya etiquetada dice qué producto es, de qué OC y quién la registró: no se cuenta otra vez');
+    const ajeno = await rechazo(() => sOtra.anular(r1.recibido.id, 'no es mío', NO_SUPERVISA));
+    ok(ajeno?.status === 403 && ajeno.msg.includes(YO), `⛔ anular lo que registró otra persona → 403, y dice quién lo registró (${ajeno?.status})`);
+    const sup = await s.anular(rOtra.recibido.id, 'lo contó dos veces', SUPERVISA);
+    ok(sup.estado === 'anulada', '⭐ quien supervisa anula lo de la otra persona');
+    ok((await s.recibido(OC, SUC, NO_SUPERVISA)).renglones.find((x) => x.id === rOtra.recibido.id)?.anulada_por === YO,
+      'lo anulado sigue en la lista, con quién lo anuló');
+
     console.log(' 6. Anular lo recibido');
-    ok((await rechazo(() => s.anular(r1.recibido.id, ' ')))?.status === 400, '⛔ anular sin motivo → 400');
-    const a1 = await s.anular(r1.recibido.id, 'se escaneó el producto equivocado');
+    ok((await rechazo(() => s.anular(r1.recibido.id, ' ', NO_SUPERVISA)))?.status === 400, '⛔ anular sin motivo → 400');
+    const a1 = await s.anular(r1.recibido.id, 'se escaneó el producto equivocado', NO_SUPERVISA);
     ok(a1.estado === 'anulada', '⭐ la línea se anula (no se borra)');
     const vivas = Number((await trx('commercial.receiving_boxes').where({ scan_line_id: r1.recibido.id, estado: 'vigente' }).count({ n: '*' }).first()).n);
     const evAnul = async () => Number((await trx('commercial.receiving_box_events as e').join('commercial.receiving_boxes as b', 'b.id', 'e.box_id')
       .where({ 'b.scan_line_id': r1.recibido.id, 'e.evento': 'anulada' }).count({ n: '*' }).first()).n);
     ok(vivas === 0 && await evAnul() === 3, '⭐ y sus 3 cajas, cada una con su evento «anulada»');
-    await s.anular(r1.recibido.id, 'doble toque');
+    await s.anular(r1.recibido.id, 'doble toque', NO_SUPERVISA);
     ok(await evAnul() === 3, 'anular dos veces no deja otro evento');
-    ok((await s.oc(OC, SUC)).productos.find((x) => x.sku === SKU_CAJA)?.cajas_recibidas === 0, 'la OC deja de contarlas');
-    ok((await rechazo(() => s.anular('no-es-un-id', 'x')))?.status === 400, '⛔ un id mal formado → 400');
+    ok((await s.oc(OC, SUC)).productos.find((x) => x.sku === SKU_CAJA)?.cajas_recibidas === 0, 'la OC deja de contarlas (las dos líneas del producto, anuladas)');
+    ok((await rechazo(() => s.anular('no-es-un-id', 'x', NO_SUPERVISA)))?.status === 400, '⛔ un id mal formado → 400');
 
     console.log(' 7. Otro tenant');
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [OTRO]);

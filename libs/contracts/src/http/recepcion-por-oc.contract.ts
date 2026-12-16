@@ -106,7 +106,8 @@ export interface OcParaRecibirDetalle {
  *    `fuera_de_oc` si el producto existe pero no viene en esta OC (se registra y se marca, DR26).
  *  · `ambiguo`: el código está en varios productos y la OC no desempata: la persona escoge.
  *  · `desconocido`: Kepler no lo conoce: la persona lo liga a un producto de la OC (DR20).
- *  · `caja_etiquetada`: es el número de una caja que ya tiene etiqueta de la Suite.
+ *  · `caja_etiquetada`: es el número de una caja que ya tiene etiqueta de la Suite: ya se recibió y no se cuenta otra
+ *    vez. `caja` dice de qué producto y OC es y quién la registró (null si ese número no es de una caja de la Suite).
  */
 export type LecturaEnLaOc =
   | {
@@ -122,7 +123,20 @@ export type LecturaEnLaOc =
     }
   | { tipo: 'ambiguo'; candidatos: Array<{ sku: string; nombre: string | null }> }
   | { tipo: 'desconocido'; codigo: string }
-  | { tipo: 'caja_etiquetada'; numero: string };
+  | { tipo: 'caja_etiquetada'; numero: string; caja: CajaYaRecibida | null };
+
+/** La caja de una etiqueta que se volvió a escanear: lo que la pantalla necesita para decir «esta caja ya se recibió». */
+export interface CajaYaRecibida {
+  sku: string;
+  nombre: string | null;
+  /** El número de caja del día de ese producto (la «caja 4»). */
+  consecutivo: number;
+  oc_folio: string | null;
+  estado: 'vigente' | 'anulada';
+  registrada_por: string | null;
+  /** ISO-8601 en UTC. */
+  registrada_at: string;
+}
 
 /** `POST commercial/receiving/oc/:folio/links` — liga un código desconocido a un producto de la OC (DR20). */
 export interface LigarCodigoRequest {
@@ -205,6 +219,57 @@ export function validarRecibido(b: Partial<RegistrarRecibidoRequest> | null | un
     if (c.caducidad != null && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.caducidad))) return `La caducidad de la caja ${n} no es una fecha.`;
   }
   return null;
+}
+
+/** Cuántos renglones de lo recibido de una OC se devuelven; más que eso se declara con `has_more`. */
+export const MAX_RENGLONES_RECIBIDOS = 200;
+
+/**
+ * Quién «está recibiendo» una OC: quien registró algo en ella en estos últimos minutos. Es una señal para la pantalla
+ * («También recibe: …»), no una regla del negocio: nadie queda fuera por ella.
+ */
+export const MINUTOS_RECIBIENDO = 120;
+
+/** Un renglón de lo recibido en una OC: qué, quién y cuándo. Lo anulado también vuelve (no se borra nada). */
+export interface RenglonRecibido {
+  id: string;
+  sku: string;
+  nombre: string | null;
+  fuera_de_oc: boolean;
+  /** Las cajas VIGENTES de este renglón. */
+  cajas: number;
+  sueltas: number;
+  kilos: number | null;
+  estado: 'vigente' | 'anulada';
+  recibido_por: string;
+  /** ISO-8601 en UTC. */
+  recibido_at: string;
+  anulada_por: string | null;
+  anulada_motivo: string | null;
+  /** Quien pide puede anularlo: lo registró él, o supervisa la recepción. */
+  puede_anular: boolean;
+}
+
+/** Una persona que registró algo en la OC en los últimos `MINUTOS_RECIBIENDO`. */
+export interface PersonaRecibiendo {
+  usuario: string;
+  /** ISO-8601 en UTC. */
+  ultimo_at: string;
+  renglones: number;
+  /** Es quien pide. */
+  soy_yo: boolean;
+}
+
+/** `GET commercial/receiving/oc/:folio/received?sucursal=` — lo recibido de la OC, lo más reciente primero. */
+export interface LoRecibidoEnLaOcResponse {
+  sucursal: string;
+  folio: string;
+  renglones: RenglonRecibido[];
+  /** Todos los renglones de la OC, aunque la lista se tope. */
+  total: number;
+  tope: number;
+  has_more: boolean;
+  recibiendo: PersonaRecibiendo[];
 }
 
 /** Lo validado para ligar un código, o el motivo. */
