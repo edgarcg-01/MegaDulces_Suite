@@ -34,7 +34,7 @@ import { SQL_CIERRE_KEPLER, armarCierres, idsParaCierre, type FilaCierreKepler, 
 import { sqlEjecutadoSinKepler, type LlaveFacturaSql } from './pago-ya-en-kepler.sql';
 import { SALDADA_EN_KEPLER, conLlaveDeKepler, sqlDebeKeplerDeCapturada, sqlDisponibleDeCapturada, type LlaveDeCapturada } from './capturada-kepler.sql';
 import {
-  DIAS_ANTES, EVENTO_AUNQUE_SALIO, SQL_SALIDA_QUE_LO_PAGO, motivoAunqueSalioValido, motivoParaNoCambiar,
+  DIAS_ANTES, EVENTO_AUNQUE_SALIO, EVENTO_SALIDA_AMBIGUA, SQL_SALIDA_QUE_LO_PAGO, avisoSalidaAmbigua, motivoAunqueSalioValido, motivoParaNoCambiar,
   type AccionSobreElPago, type SalidaQueLoPago,
 } from './salio-antes-de-cambiar';
 import { leerCoberturaDelPrograma, leerGuiaFueraDePrograma, ventanaDeCobertura, ventanaFueraDePrograma } from './fuera-de-programa.sql';
@@ -3261,7 +3261,7 @@ export class PaymentCalendarService {
       if (!allocation) throw new NotFoundException('Pago no encontrado');
       if (!['pending', 'failed'].includes(allocation.status)) throw new BadRequestException('Solo se puede reprogramar un pago pendiente o fallido');
       // `[PGP.199]` Un pago fallido ya rebotó (su salida se devolvió y no cuenta): la guarda sólo encuentra dinero que sí salió.
-      await this.assertNoSalio(trx, tenantId, allocation, 'reprogramar', username, aunqueSalio, hoy);
+      const avisoSalida = await this.assertNoSalio(trx, tenantId, allocation, 'reprogramar', username, aunqueSalio, hoy);
       const items = await trx('finance.payment_allocation_items').where({ allocation_id: allocationId });
       // `[PGP.225]` Moverlo de día también es programarlo: una PUE no se pasa a un mes que ya no es el suyo.
       await this.assertNormaFiscal(trx, tenantId, items as { obligation_source: string; obligation_id: string }[], newDate, 'programar', hoy);
@@ -3340,6 +3340,8 @@ export class PaymentCalendarService {
         amount_assigned: ajuste ? ajuste.amount_assigned : Number(newAllocation.amount_assigned),
         ajuste_al_saldo: ajuste && (ajuste.ajustadas.length || ajuste.omitidas.length) ? ajuste : null,
         ...(sinDestino ? { cuenta_destino_quitada: true } : {}),
+        // `[PGP.262]` Se movió, pero había una salida del banco que otros pagos pendientes también pueden reclamar.
+        aviso_salida_ambigua: avisoSalida,
       };
       return reprogramado;
     });
@@ -4113,15 +4115,19 @@ export class PaymentCalendarService {
    * las salidas de otros pagos, o varias con la misma referencia) o Kepler (todas sus facturas pagadas con dinero) lo
    * prueban, se niega con lo que se vio; una persona sigue sólo diciendo por qué esa salida no es de este pago
    * (`aunqueSalio`), y queda en la bitácora con la evidencia. La regla es pura (`motivoParaNoCambiar`).
+   *
+   * `[PGP.262]` **Una salida que más de un pago abierto puede reclamar no frena**: devuelve el aviso para que la
+   * pantalla lo diga, y lo deja escrito en la bitácora (`EVENTO_SALIDA_AMBIGUA`). Devuelve `null` cuando no hay nada
+   * que avisar.
    */
   private async assertNoSalio(
     trx: Knex.Transaction, tenantId: string,
     allocation: { id: string; lot_id: string; amount_assigned: string | number; created_at: Date | string; destination_account_text?: string | null },
     accion: AccionSobreElPago, username: string, aunqueSalio?: string, hoy: string = todayMx(),
-  ): Promise<void> {
+  ): Promise<string | null> {
     const lot = await trx('finance.payment_calendar_lots').where({ id: allocation.lot_id })
       .first(trx.raw("to_char(lot_date, 'YYYY-MM-DD') AS dia")) as { dia: string } | undefined;
-    if (!lot) return;
+    if (!lot) return null;
     const desde = new Date(Date.parse(`${lot.dia}T12:00:00Z`) - DIAS_ANTES * 86_400_000).toISOString().slice(0, 10);
     const salida = desde <= hoy
       // `[PGP.256]` Con el destino del pago: la salida que el banco mandó a otra cuenta no lo prueba.
@@ -4129,13 +4135,28 @@ export class PaymentCalendarService {
       : null;
     const cierre = await this.cierreDelPago(trx, tenantId, allocation);
     const motivo = motivoParaNoCambiar(accion, salida, cierre);
-    if (!motivo) return;
-    if (!motivoAunqueSalioValido(aunqueSalio)) throw new ConflictException(motivo);
-    await trx('finance.payment_allocation_history').insert({
-      tenant_id: tenantId, allocation_id: allocation.id, event: EVENTO_AUNQUE_SALIO, created_by: username,
-      detail: JSON.stringify({ regla: 'PGP.199', accion, motivo_de_la_persona: aunqueSalio!.trim(), lo_que_se_vio: motivo, banco: salida ?? null,
-        kepler: cierre ? { estado: cierre.estado, pagos: cierre.pagos.map((p) => `${p.doc_prefix}-${p.folio}`) } : null }),
-    });
+    if (motivo) {
+      // `[PGP.262]` La pantalla no adivina por el texto: el 409 dice que de ACÁ se puede seguir diciendo por qué.
+      // `message` va igual, para que `motivoHttp` siga leyendo la frase que escribió quien conoce la regla.
+      if (!motivoAunqueSalioValido(aunqueSalio)) throw new ConflictException({ message: motivo, puede_seguir_aunque_salio: true });
+      await trx('finance.payment_allocation_history').insert({
+        tenant_id: tenantId, allocation_id: allocation.id, event: EVENTO_AUNQUE_SALIO, created_by: username,
+        detail: JSON.stringify({ regla: 'PGP.199', accion, motivo_de_la_persona: aunqueSalio!.trim(), lo_que_se_vio: motivo, banco: salida ?? null,
+          kepler: cierre ? { estado: cierre.estado, pagos: cierre.pagos.map((p) => `${p.doc_prefix}-${p.folio}`) } : null }),
+      });
+      return null;
+    }
+    // `[PGP.262]` No frena, pero no pasa callado: la salida que se vio la pueden reclamar otros pagos abiertos, y eso
+    // queda escrito con su evidencia para que se pueda recorrer después (ley 12: toda cifra llega a su documento).
+    const aviso = avisoSalidaAmbigua(salida);
+    if (aviso) {
+      await trx('finance.payment_allocation_history').insert({
+        tenant_id: tenantId, allocation_id: allocation.id, event: EVENTO_SALIDA_AMBIGUA, created_by: username,
+        detail: JSON.stringify({ regla: 'PGP.262', accion, lo_que_se_vio: aviso, banco: salida,
+          otros_pagos_que_la_reclaman: Number(salida?.otros ?? 0) }),
+      });
+    }
+    return aviso;
   }
 
   async fail(allocationId: string, reason: string | undefined, username: string, aunqueSalio?: string) {
@@ -4146,12 +4167,13 @@ export class PaymentCalendarService {
       // `[PGP.260]` R1: el ya pagado que el banco devolvió. La misma transición (→ failed), con su prueba y su bitácora.
       if (allocation.status === 'executed') return this.marcarRebotado(trx, tenantId, allocation, reason, username);
       if (allocation.status !== 'pending') throw new BadRequestException('Solo se marca como fallido un pago pendiente, o uno ya pagado que el banco devolvió');
-      await this.assertNoSalio(trx, tenantId, allocation, 'marcar como fallido', username, aunqueSalio);
+      const aviso = await this.assertNoSalio(trx, tenantId, allocation, 'marcar como fallido', username, aunqueSalio);
       const [updated] = await trx('finance.payment_allocations').where({ id: allocationId })
         .update({ status: 'failed', failure_reason: reason ?? null, updated_by: username, updated_at: trx.fn.now() }).returning('*');
       const items = await trx('finance.payment_allocation_items').where({ allocation_id: allocationId });
       for (const it of items as any[]) await this.recalcObligation(trx, it.obligation_source, it.obligation_id);
-      return updated;
+      // `[PGP.262]` Si la salida que se vio la pueden reclamar otros pagos, la pantalla lo dice.
+      return { ...updated, aviso_salida_ambigua: aviso };
     });
   }
 
@@ -4223,14 +4245,15 @@ export class PaymentCalendarService {
       const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
       if (!allocation) throw new NotFoundException('Pago no encontrado');
       if (allocation.status !== 'pending') throw new BadRequestException('Solo se puede cancelar un pago pendiente');
-      await this.assertNoSalio(trx, tenantId, allocation, 'cancelar', username, aunqueSalio);
+      const aviso = await this.assertNoSalio(trx, tenantId, allocation, 'cancelar', username, aunqueSalio);
       const [updated] = await trx('finance.payment_allocations').where({ id: allocationId }).update({
         status: 'cancelled', notes: reason ? `${allocation.notes ?? ''}\n[cancelado] ${reason}`.trim() : allocation.notes,
         updated_by: username, updated_at: trx.fn.now(),
       }).returning('*');
       const items = await trx('finance.payment_allocation_items').where({ allocation_id: allocationId });
       for (const it of items as any[]) await this.recalcObligation(trx, it.obligation_source, it.obligation_id);
-      return updated;
+      // `[PGP.262]` Si la salida que se vio la pueden reclamar otros pagos, la pantalla lo dice.
+      return { ...updated, aviso_salida_ambigua: aviso };
     });
   }
 

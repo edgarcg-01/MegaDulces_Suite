@@ -25,6 +25,8 @@ import { textoPolizaEgreso } from '@megadulces/contracts/finance/momento-poliza'
 import { cierreCompleto, faltaParaCerrar, nombreTipoPagoKepler, sinComprobantePorque, textoCierre, type CierreKeplerPago, type PagoKeplerDelCierre } from '@megadulces/contracts';
 import { folioDelCheque } from '@megadulces/contracts';
 import { EVIDENCIA_REFS_POR_CONSULTA } from '@megadulces/contracts';
+// `[PGP.262]` El mínimo del motivo lo dicta el contrato: el botón se habilita con la misma cuenta que acepta el servidor.
+import { MIN_MOTIVO_AUNQUE_SALIO } from '@megadulces/contracts';
 import { PagosComprobantesService } from '../pagos-comprobantes.service';
 import type { CreditoPorSucursal, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 import { anteriorAlCorte, bloqueadaPorCorte, type CorteSueltaRow } from '@megadulces/contracts';
@@ -1931,6 +1933,23 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
           @if (reboteAllocation && reboteVistaEstado() !== 'cargando') {
             <button pButton type="button" class="p-button-outlined p-button-secondary" (click)="cargarVistaRebote(reboteAllocation)">Revisar otra vez</button>
           }
+        </div>
+      }
+    </p-dialog>
+
+    <!-- [PGP.262] El banco dice que ya salió. El servidor deja seguir desde [PGP.199] diciendo por qué esa salida no es
+         de este pago, pero ninguna pantalla lo ofrecía: el mensaje mandaba a pedírselo a Sistemas, que tampoco tenía
+         dónde hacerlo. Acá se sigue, con el motivo escrito, y queda en el historial del pago. -->
+    <p-dialog [visible]="!!salioObjetivo()" (visibleChange)="$event || salioObjetivo.set(null)" [modal]="true" header="El banco dice que ya salió" [style]="{ width: '32rem', maxWidth: 'calc(100vw - 2rem)' }">
+      @if (salioObjetivo(); as s) {
+        <p class="cal-dlg-p"><strong>{{ s.titulo }}</strong></p>
+        <p class="cal-dlg-hint">{{ s.loQueSeVio }}</p>
+        <label class="cal-dlg-label" for="cal-salio-motivo">Por qué esa salida no es de este pago</label>
+        <input pInputText type="text" id="cal-salio-motivo" class="cal-dlg-full" [(ngModel)]="salioMotivo" placeholder="De qué pago es esa salida" />
+        <p class="cal-dlg-hint">@if (salioFaltan() > 0) {<span>Faltan {{ salioFaltan() }} letras.</span>} @else {<span>Queda en el historial del pago con tu nombre.</span>}</p>
+        <div class="cal-dlg-actions">
+          <button pButton type="button" class="p-button-text p-button-secondary" (click)="salioObjetivo.set(null)">Cancelar</button>
+          <button pButton type="button" class="p-button-danger" [disabled]="!salioMotivoValido() || saving()" [loading]="saving()" (click)="seguirAunqueSalio()">{{ s.boton }}</button>
         </div>
       }
     </p-dialog>
@@ -4997,6 +5016,41 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   readonly reboteVistaError = signal('');
   private reboteVistaSeq = 0;
 
+  /**
+   * `[PGP.262]` **El acto que el banco frenó, y cómo seguir sin salir del sistema.** El servidor acepta desde
+   * `[PGP.199]` que una persona siga diciendo por qué esa salida no es de este pago, pero eso no existía en ninguna
+   * pantalla: el mensaje mandaba a «pedirle a Sistemas», y Sistemas tampoco tenía dónde hacerlo. Guarda qué se
+   * intentaba, lo que el sistema vio y cómo repetirlo con el motivo escrito.
+   */
+  readonly salioObjetivo = signal<{ titulo: string; loQueSeVio: string; boton: string; seguir: (motivo: string) => Promise<void> } | null>(null);
+  salioMotivo = '';
+  /** El motivo alcanza con la MISMA cuenta que usa el servidor (el contrato es su dueño). */
+  salioMotivoValido(): boolean { return this.salioMotivo.trim().length >= MIN_MOTIVO_AUNQUE_SALIO; }
+  /** Cuántas letras faltan para poder seguir; 0 cuando ya alcanza. */
+  salioFaltan(): number { return Math.max(0, MIN_MOTIVO_AUNQUE_SALIO - this.salioMotivo.trim().length); }
+
+  /**
+   * `[PGP.262]` ¿El servidor frenó el acto y deja seguir diciendo por qué? Abre el diálogo y devuelve `true`; con
+   * cualquier otro error devuelve `false` y lo atiende quien llamó. La marca viaja en el 409 (`puede_seguir_aunque_salio`),
+   * no en el texto: leer el mensaje para decidir se rompe en cuanto alguien cambia una palabra.
+   */
+  private ofrecerSeguirAunqueSalio(e: unknown, titulo: string, boton: string, seguir: (motivo: string) => Promise<void>): boolean {
+    const cuerpo = (e as { error?: { puede_seguir_aunque_salio?: boolean; message?: string } } | null)?.error;
+    if (!cuerpo?.puede_seguir_aunque_salio) return false;
+    this.salioMotivo = '';
+    this.salioObjetivo.set({ titulo, loQueSeVio: String(cuerpo.message ?? ''), boton, seguir });
+    return true;
+  }
+
+  /** `[PGP.262]` Repite el acto con el motivo escrito. Lo que pase después lo dice quien lo repitió. */
+  async seguirAunqueSalio(): Promise<void> {
+    const s = this.salioObjetivo();
+    if (!s || !this.salioMotivoValido() || this.saving()) return;
+    const motivo = this.salioMotivo.trim();
+    this.salioObjetivo.set(null);
+    await s.seguir(motivo);
+  }
+
   ngOnInit(): void {
     // `[TBL.1]` También el frame del ajuste de alto: si el componente se va con uno pendiente,
     // `fijarAlto()` corre sobre un elemento ya desconectado y mide ceros.
@@ -6745,8 +6799,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    * Mueve uno o varios, uno por uno: si uno falla, los demás siguen y se dice cuáles sí y cuáles
    * no (DESIGN §10, fallos parciales). Lo movido se forma al final del orden del día destino.
    */
-  async confirmReprogram(): Promise<void> {
-    const pagos = this.reprogramTodos;
+  async confirmReprogram(aunqueSalio?: string, soloEstos?: PaymentCalendarAllocation[]): Promise<void> {
+    const pagos = soloEstos ?? this.reprogramTodos;
     if (!this.reprogramValido()) return;
     const motivo = this.reprogramReason;
     const detalle = this.reprogramReasonDetail.trim();
@@ -6759,25 +6813,34 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const ajustes: PaymentCalendarAjusteAlSaldo[] = [];
     // [PGP.260] Los que rebotaron por cuenta cancelada van sin cuenta destino: se dice cuáles hay que preparar otra vez.
     const sinDestino: string[] = [];
+    // [PGP.262] Los movidos con una salida del banco que otros pagos pendientes también pueden reclamar: no frena, se avisa.
+    const ambiguos: string[] = [];
+    // [PGP.262] Los que el banco SÍ frenó y se pueden seguir diciendo por qué: se ofrece al final, una sola vez.
+    const frenadosPorElBanco: { a: PaymentCalendarAllocation; loQueSeVio: string }[] = [];
     for (const a of pagos) {
       const fecha = this.fechaDeMover(a);
       try {
         const movido = await firstValueFrom(this.http.post<PaymentCalendarReprogramado | null>(`${this.base}/allocations/${a.id}/reprogramar`, {
-          date: fecha, reason: motivo, reason_detail: detalle || undefined,
+          date: fecha, reason: motivo, reason_detail: detalle || undefined, aunque_salio: aunqueSalio,
         }));
         if (movido?.id) nuevosPorDia.set(fecha, [...(nuevosPorDia.get(fecha) ?? []), movido.id]);
         if (movido?.ajuste_al_saldo) ajustes.push(movido.ajuste_al_saldo);
         if (movido?.cuenta_destino_quitada) sinDestino.push(this.allocationTitle(a));
+        if (movido?.aviso_salida_ambigua) ambiguos.push(`${this.allocationTitle(a)}: ${movido.aviso_salida_ambigua}`);
       } catch (e) {
-        fallas.push(`${this.allocationTitle(a)}: ${this.errMsg(e, 'error')}`);
+        // [PGP.262] El banco lo frenó y se puede seguir diciendo por qué: no es una falla muda, es una decisión pendiente.
+        const cuerpo = (e as { error?: { puede_seguir_aunque_salio?: boolean; message?: string } } | null)?.error;
+        if (cuerpo?.puede_seguir_aunque_salio) frenadosPorElBanco.push({ a, loQueSeVio: String(cuerpo.message ?? '') });
+        else fallas.push(`${this.allocationTitle(a)}: ${this.errMsg(e, 'error')}`);
       }
     }
     for (const [fecha, ids] of nuevosPorDia) await this.ordenarNuevos(fecha, ids);
     this.saving.set(false);
     this.invalidarDeuda();
     this.reload();
-    const ok = pagos.length - fallas.length;
+    const ok = pagos.length - fallas.length - frenadosPorElBanco.length;
     const dondeTxt = this.diasDestino(new Map(pagos.map((a) => [a.id, this.fechaDeMover(a)])));
+    // [PGP.262] Los frenados por el banco NO dejan abierto «Mover»: su pregunta se hace en su propio diálogo.
     if (!fallas.length) this.reprogramVisible = false;
     if (ok) this.toast.add({ severity: 'success', summary: 'Movido', life: ajustes.some((x) => x.ajustadas.length) ? 10000 : undefined,
       detail: (pagos.length === 1 ? `${this.allocationTitle(pagos[0])} pasó al ${this.dayLong(this.fechaDeMover(pagos[0]))}.` : `${ok} de ${this.pagos(pagos.length)} pasaron al ${dondeTxt}.`) + this.textoAjusteAlMover(ajustes) });
@@ -6785,7 +6848,22 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     if (avisoMover) this.toast.add({ severity: 'warn', summary: 'Revisa el importe', detail: avisoMover, life: 12000 });
     if (sinDestino.length) this.toast.add({ severity: 'warn', summary: 'Prepáralo con otra cuenta', life: 12000,
       detail: `El banco devolvió ${sinDestino.join(', ')} por cuenta cancelada: el pago movido va sin cuenta destino.` });
+    // [PGP.262] Se movió, pero hay una salida del banco que más de un pago pendiente puede reclamar: se dice, no se frena.
+    if (ambiguos.length) this.toast.add({ severity: 'warn', summary: 'Revisa el banco', detail: ambiguos.join(' · '), life: 14000 });
     if (fallas.length) this.toast.add({ severity: 'error', summary: `${fallas.length} no se movieron`, detail: fallas.join(' · '), life: 10000 });
+    // [PGP.262] Los que el banco frenó no quedan como un error sin salida: se pregunta una vez por qué esa salida no
+    // es de ellos, y el mismo motivo mueve a todos los frenados de esta tanda.
+    if (frenadosPorElBanco.length) {
+      const unos = frenadosPorElBanco.map((f) => f.a);
+      this.salioMotivo = '';
+      this.salioObjetivo.set({
+        titulo: unos.length === 1 ? this.allocationTitle(unos[0]) : this.pagos(unos.length),
+        loQueSeVio: frenadosPorElBanco.length === 1 ? frenadosPorElBanco[0].loQueSeVio
+          : frenadosPorElBanco.map((f) => `${this.allocationTitle(f.a)}: ${f.loQueSeVio}`).join(' · '),
+        boton: unos.length === 1 ? 'Moverlo igual' : 'Moverlos igual',
+        seguir: (m) => this.confirmReprogram(m, unos),
+      });
+    }
   }
 
   /**
@@ -6981,7 +7059,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    * regresa) y, si hay fecha, se mueve con su misma preparación y se forma al final del orden de
    * ese día. Si moverlo falla, queda marcado y se dice.
    */
-  async confirmRebote(): Promise<void> {
+  async confirmRebote(aunqueSalio?: string): Promise<void> {
     const a = this.reboteAllocation;
     const r = this.reboteReason;
     if (!a || !r || this.saving()) return;
@@ -6991,10 +7069,17 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const motivo = (r === 'otro' ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r)) + (causa ? ` (el banco: ${causa})` : '');
     const fecha = this.reboteDate;
     this.saving.set(true);
+    let ambiguo: string | null = null;
     try {
-      await firstValueFrom(this.http.post(`${this.base}/allocations/${a.id}/fallo`, { reason: motivo }));
+      const marcado = await firstValueFrom(this.http.post<{ aviso_salida_ambigua?: string | null } | null>(`${this.base}/allocations/${a.id}/fallo`, { reason: motivo, aunque_salio: aunqueSalio }));
+      ambiguo = marcado?.aviso_salida_ambigua ?? null;
     } catch (e) {
       this.saving.set(false);
+      // [PGP.262] Si el banco lo frenó, se sigue acá diciendo por qué; el diálogo del rebote se cierra para no apilarlos.
+      if (this.ofrecerSeguirAunqueSalio(e, this.allocationTitle(a), 'Marcarlo igual', (m) => this.confirmRebote(m))) {
+        this.reboteVisible = false;
+        return;
+      }
       this.toast.add({ severity: 'error', summary: 'No se marcó el rebote', detail: this.errMsg(e, 'No se pudo marcar.') });
       // `[PGP.260]` Lo que el servidor negó (Kepler, el banco) se vuelve a leer: el diálogo no se queda con un «se puede» viejo.
       if (a.status === 'executed') this.cargarVistaRebote(a);
@@ -7005,7 +7090,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     let ajusteRebote: PaymentCalendarAjusteAlSaldo | null = null;
     if (fecha) {
       try {
-        const nuevo = await firstValueFrom(this.http.post<PaymentCalendarReprogramado | null>(`${this.base}/allocations/${a.id}/reprogramar`, { date: fecha, reason: r, reason_detail: r === 'otro' ? detalle : undefined }));
+        // [PGP.262] El mismo motivo vale para el movimiento: si esa salida no era de este pago, tampoco frena moverlo.
+        const nuevo = await firstValueFrom(this.http.post<PaymentCalendarReprogramado | null>(`${this.base}/allocations/${a.id}/reprogramar`, { date: fecha, reason: r, reason_detail: r === 'otro' ? detalle : undefined, aunque_salio: aunqueSalio }));
         await this.ordenarNuevos(fecha, nuevo?.id ? [nuevo.id] : []);
         movido = true;
         sinDestino = !!nuevo?.cuenta_destino_quitada;
@@ -7024,15 +7110,38 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const avisoRebote = movido && ajusteRebote ? this.avisoNoAjustadoAlMover([ajusteRebote]) : '';
     if (avisoRebote) this.toast.add({ severity: 'warn', summary: 'Revisa el importe', detail: avisoRebote, life: 12000 });
     else if (!fecha) this.toast.add({ severity: 'info', summary: 'Marcado que rebotó', detail: `${this.allocationTitle(a)} queda en este día hasta que lo muevas.` });
+    // [PGP.262] La salida del banco que más de un pago abierto puede reclamar no frenó el rebote, pero se dice.
+    if (ambiguo) this.toast.add({ severity: 'warn', summary: 'Revisa el banco', detail: ambiguo, life: 14000 });
   }
   /** `[PGP.70]` Quitar del día, ya confirmado; `saving` apaga la ✕ y el botón desde el primer clic. */
   confirmarQuitar(): void {
     const a = this.quitarObjetivo();
     if (!a || this.saving()) return;
+    this.quitarAhora(a);
+  }
+
+  /**
+   * `[PGP.70]` El cuerpo de quitar del día. `[PGP.262]` `aunqueSalio` lo repite cuando una persona ya explicó por qué
+   * la salida del banco que lo frenó no es de este pago.
+   */
+  private quitarAhora(a: PaymentCalendarAllocation, aunqueSalio?: string): void {
     this.saving.set(true);
-    this.http.post(`${this.base}/allocations/${a.id}/cancelar`, {}).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.saving.set(false); this.quitarObjetivo.set(null); this.invalidarDeuda(); this.reload(); this.toast.add({ severity: 'info', summary: 'Quitado del día', detail: `${this.allocationTitle(a)} regresa a lo que se debe.` }); },
-      error: (e) => { this.saving.set(false); this.toast.add({ severity: 'error', summary: 'No se quitó', detail: e?.error?.message || 'No se pudo quitar.' }); },
+    this.http.post<{ aviso_salida_ambigua?: string | null } | null>(`${this.base}/allocations/${a.id}/cancelar`, aunqueSalio ? { aunque_salio: aunqueSalio } : {}).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (quitado) => {
+        this.saving.set(false); this.quitarObjetivo.set(null); this.invalidarDeuda(); this.reload();
+        this.toast.add({ severity: 'info', summary: 'Quitado del día', detail: `${this.allocationTitle(a)} regresa a lo que se debe.` });
+        // [PGP.262] Se quitó, pero hay una salida del banco que más de un pago pendiente puede reclamar: se dice, no se frena.
+        if (quitado?.aviso_salida_ambigua) this.toast.add({ severity: 'warn', summary: 'Revisa el banco', detail: quitado.aviso_salida_ambigua, life: 14000 });
+      },
+      error: (e) => {
+        this.saving.set(false);
+        // [PGP.262] Si el banco lo frenó, se sigue acá diciendo por qué, en vez de mandar a la persona con Sistemas.
+        if (this.ofrecerSeguirAunqueSalio(e, this.allocationTitle(a), 'Quitarlo igual', async (motivo) => this.quitarAhora(a, motivo))) {
+          this.quitarObjetivo.set(null);
+          return;
+        }
+        this.toast.add({ severity: 'error', summary: 'No se quitó', detail: this.errMsg(e, 'No se pudo quitar.') });
+      },
     });
   }
 

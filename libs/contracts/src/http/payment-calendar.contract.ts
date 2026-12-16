@@ -96,12 +96,24 @@ export interface PaymentCalendarAjusteAlSaldo {
  * `ajuste_al_saldo` null = nada de más · con `ajustadas` = bajó solo (a un día por venir, D19 b) · sólo `omitidas` =
  * lleva de más y NO se bajó solo (a hoy o a un día pasado, o venía autorizado), con el motivo: lo decide una persona.
  */
+/**
+ * `[PGP.199]` Lo mínimo que tiene que explicar quien sigue aunque el banco diga que el dinero ya salió. Vive acá, y no
+ * del lado del servidor, porque `[PGP.262]` lo pide también la pantalla: el botón se habilita con la MISMA cuenta con
+ * la que el servidor acepta, y no con un 10 copiado que puede quedarse viejo.
+ */
+export const MIN_MOTIVO_AUNQUE_SALIO = 10;
+
 export interface PaymentCalendarReprogramado {
   id: string;
   amount_assigned: number;
   ajuste_al_saldo: PaymentCalendarAjusteAlSaldo | null;
   /** `[PGP.260]` El banco lo devolvió por cuenta cancelada: el pago movido va sin cuenta destino y hay que prepararlo. */
   cuenta_destino_quitada?: true;
+  /**
+   * `[PGP.262]` El pago se movió, pero el banco tiene una salida por su importe que **otros pagos pendientes también
+   * pueden reclamar**: no se sabe de cuál es, así que no frena y se avisa. `null`/ausente = nada que avisar.
+   */
+  aviso_salida_ambigua?: string | null;
 }
 
 /**
