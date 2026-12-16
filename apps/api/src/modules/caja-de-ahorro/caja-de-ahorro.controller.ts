@@ -19,7 +19,8 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import type {
   AhorradorHttp,
   PadronDeAhorradoresHttp, ResultadoDeReversoHttp, ReversoDeSemanaHttp,
-  PadronDelFondoHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp } from '@megadulces/contracts';
+  PadronDelFondoHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp,
+  LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp } from '@megadulces/contracts';
 import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
 
 /** Lo mínimo que hace falta del usuario: su uuid. Lo demás no se mira. */
@@ -189,6 +190,30 @@ export class CajaDeAhorroController {
   })
   contrastarSemana(@Param('sabado') sabado: string): Promise<ContrasteDeSemanaHttp> {
     return this.svc.contrastarSemana(sabado);
+  }
+
+  // `[CAH.2.4]` Cuánto lleva cada socio en el LIBRO, con sus tres controles, y de dónde sale cada
+  // peso. Sólo leen, con la misma llave `VER`: mirar nunca cuesta un permiso aparte.
+
+  @Get('libro')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.2.4] El libro de la caja de ahorro: lo REGISTRADO de cada socio, el fondo y los tres controles ' +
+      '(cuentas contra asientos, suma cero, registrado contra el recibo). NO escribe. ⛔ No es su saldo en el fondo: ' +
+      'el libro todavía no ve la entrega, el rendimiento, el otorgamiento del préstamo ni el envío al banco.',
+  })
+  verLibro(): Promise<LibroDeCajaDeAhorroHttp> {
+    return this.svc.verLibro();
+  }
+
+  @Get('libro/:empleado')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.2.4] Los movimientos de una persona en el libro, con cómo quedó su cuenta después de cada uno, ' +
+      'quién deshizo cada semana y por qué, y el recibo del que salió. NO escribe.',
+  })
+  verLibroDelAhorrador(@Param('empleado') empleado: string): Promise<LibroDelAhorradorHttp> {
+    return this.svc.verLibroDelAhorrador(empleado);
   }
 
   /** El uuid de quien pide o firma. El servicio decide si alcanza; acá sólo se lee. */

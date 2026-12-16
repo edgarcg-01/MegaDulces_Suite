@@ -389,6 +389,98 @@ export interface ResultadoDelPadronHttp {
   readonly hecho: string;
 }
 
+// ── `[CAH.2.4]` Cuánto lleva cada socio en el LIBRO, y si cuadra ───────────────────────────────
+//
+// ⛔ Ningún campo se llama «saldo»: es lo REGISTRADO en el libro de la Suite. El libro todavía no ve
+// la entrega (`[CAH.1.1c]`), ni el rendimiento, ni el otorgamiento del préstamo (`[CAH.1.4]`), ni el
+// envío al banco (`[CAH.1.1b]`). Esas tres ausencias viajan como constantes `false` para que la
+// pantalla las DIGA, no para que las adivine.
+
+/** Un control de la ley 4. `cuadra: null` = no aplica, y `explicacion` dice por qué. */
+export interface ControlDelLibroHttp {
+  readonly cuadra: boolean | null;
+  /** En centavos, con signo. */
+  readonly diferenciaMinor: string;
+  readonly explicacion: string;
+}
+
+/** Una persona con cuentas en el libro (las abre la inscripción, así que puede estar en cero). */
+export interface PersonaEnElLibroHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  /** Ahorro registrado (`056`), en centavos. NO es su saldo en el fondo. */
+  readonly ahorradoMinor: string;
+  /** Lo abonado al préstamo (`057`), en centavos. ⛔ NO es lo que debe: el otorgamiento no se registra todavía. */
+  readonly abonadoAlPrestamoMinor: string;
+  /** Semanas con asiento vivo. */
+  readonly semanas: number;
+  readonly ultimaSemana: string | null;
+  /** Lo que el recibo descontó en esas mismas semanas y conceptos, en centavos. */
+  readonly enReciboMinor: string;
+  readonly cuadraConRecibo: boolean;
+  /** Lo registrado menos lo que descontó el recibo. Positivo = el libro tiene de más. */
+  readonly diferenciaConReciboMinor: string;
+  /** Que su cuenta diga lo mismo que la suma de sus asientos vivos. */
+  readonly cuadraConAsientos: boolean;
+}
+
+export interface LibroDeCajaDeAhorroHttp {
+  readonly personas: readonly PersonaEnElLibroHttp[];
+  readonly ahorradoMinor: string;
+  readonly abonadoAlPrestamoMinor: string;
+  /** Lo retenido de la nómina que el libro no ve enviado al banco, en centavos. */
+  readonly retenidoNoEnviadoMinor: string;
+  readonly asientosVivos: number;
+  readonly semanasRegistradas: number;
+  readonly ultimaSemana: string | null;
+  readonly controles: {
+    readonly cuentasContraAsientos: ControlDelLibroHttp;
+    readonly sumaCero: ControlDelLibroHttp;
+    readonly reciboContraLibro: ControlDelLibroHttp;
+  };
+  /** El envío semanal al banco todavía no se registra (`[CAH.1.1b]`). */
+  readonly envioAlBancoRegistrado: false;
+  /** El adeudo del préstamo todavía no se mide (`[CAH.1.4]`). */
+  readonly adeudoDePrestamoMedido: false;
+}
+
+/** Un movimiento de la cuenta de una persona: una semana registrada, o su reversa. */
+export interface MovimientoEnElLibroHttp {
+  readonly entryId: string;
+  readonly seq: string;
+  readonly tipo: 'semana' | 'reversa';
+  /** El sábado de la semana del recibo (también en una reversa: la de la semana que deshace). */
+  readonly semana: string | null;
+  readonly concepto: ConceptoDeAhorro | null;
+  readonly cuenta: 'ahorro' | 'prestamo';
+  /** Lo que movió en la cuenta de la persona, en centavos, con signo (una reversa resta). */
+  readonly centavos: string;
+  /** Cómo quedó esa cuenta después de este movimiento, en centavos. */
+  readonly acumuladoMinor: string;
+  /** La jornada del libro en que se registró (no la semana). */
+  readonly registradoEl: string;
+  /** El asiento que la deshizo, si se deshizo. */
+  readonly deshechoPor: string | null;
+  /** En una reversa, el asiento que deshace. */
+  readonly deshaceA: string | null;
+  /** En una reversa, por qué. */
+  readonly motivo: string | null;
+  /** Los documentos del recibo de nómina de los que salió (en una reversa, los de la semana que deshace). */
+  readonly recibos: readonly string[];
+}
+
+export interface LibroDelAhorradorHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
+  /** `false` = nunca se inscribió: no tiene cuentas en el libro. */
+  readonly tieneCuentas: boolean;
+  readonly ahorradoMinor: string;
+  readonly abonadoAlPrestamoMinor: string;
+  /** Del más viejo al más nuevo: así el acumulado se lee hacia abajo. */
+  readonly movimientos: readonly MovimientoEnElLibroHttp[];
+  readonly adeudoDePrestamoMedido: false;
+}
+
 /** El estado de un socio, en palabras de quien lo opera. ⛔ Sin códigos internos. */
 export function estadoDeSocioEnPalabras(e: EstadoDeSocioHttp | null, leftOn: string | null): string {
   if (leftOn) return 'Dado de baja';

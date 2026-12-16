@@ -42,3 +42,5 @@ export * from './lib/caja-de-ahorro/reverso-de-semana';
 export * from './lib/caja-de-ahorro/estado-de-ahorrador';
 // Fase RH · frente CAH — el PADRÓN: inscribir, dictar la cuota, suspender y dar de baja (`[CAH.1.0a-d]`).
 export * from './lib/caja-de-ahorro/padron';
+// Fase RH · frente CAH — cuánto lleva cada socio en el libro y sus tres controles (`[CAH.2.4]`).
+export * from './lib/caja-de-ahorro/libro-del-ahorrador';

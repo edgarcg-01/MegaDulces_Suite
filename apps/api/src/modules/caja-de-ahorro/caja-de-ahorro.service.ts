@@ -53,6 +53,8 @@ import {
   cuotaVigenteA, estadoVigenteA, contrastarRecibo, esMarcaQuePideAtencion, sinSerSociosAlPagar,
   type Socio, type Cuota, type TramoDeEstado, type EstadoDeSocio,
   type ContrasteDelRecibo, type Resultado,
+  // `[CAH.2.4]` los tres controles del libro, puros.
+  cuadrarLibro, type PersonaDelLibro,
 } from '@megadulces/hr';
 import { semanaDeCajaDeAhorro, traducirErrorDelLibro, type Contexto } from '@megadulces/finance';
 // ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
@@ -63,6 +65,7 @@ import type {
   AhorradorEnPadronHttp, AhorradorHttp, MovimientoDeAhorradorHttp, PadronDeAhorradoresHttp,
   SocioHttp, PadronDelFondoHttp, ContrasteHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp,
   EstadoDeSocioHttp, PorInscribirHttp,
+  LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp, MovimientoEnElLibroHttp,
 } from '@megadulces/contracts';
 // CUENTA arma las dos cuentas del ahorrador en el libro. Se usa en el ALTA, no al asentar:
 // una cuenta del libro es inmutable. Desde `[CAH.1.2b]` asentar ya no llega a abrirla para quien no
@@ -1192,6 +1195,202 @@ export class CajaDeAhorroService {
       descontado: c.descontado === null ? null : c.descontado.toString(),
       explicacion: c.explicacion,
     };
+  }
+
+  // ── `[CAH.2.4]` Cuánto lleva cada socio en el LIBRO, y de dónde sale cada peso ─────────────────
+
+  /**
+   * `[CAH.2.4]` **El libro de la caja de ahorro**: cada persona con cuentas, el fondo y los tres
+   * controles de la ley 4. Sólo lee. Las cifras salen del LIBRO (las cuentas y sus asientos); el
+   * recibo entra sólo como testigo, en las semanas que el libro ya tiene.
+   *
+   * ⛔ No es el padrón del recibo (`verPadron`, que suma lo DESCONTADO desde 2017): esto es lo
+   * REGISTRADO en la Suite, y empieza en cero.
+   */
+  async verLibro(tenantId?: string): Promise<LibroDeCajaDeAhorroHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      // Las cuentas: las abre la inscripción, así que una persona puede estar aquí en cero.
+      const { rows: cuentas } = await trx.raw(
+        `SELECT a.code, a.holder_ref, a.name, coalesce(b.balance_minor, 0)::text AS saldo
+           FROM cashbook.accounts a
+           LEFT JOIN cashbook.account_balances b ON b.account_id = a.id
+          WHERE (a.holder_kind = 'empleado' AND (a.code LIKE 'AHORRO:%' OR a.code LIKE 'PRESTAMO\\_AHORRO:%'))
+             OR a.code = 'FONDO_CAJA_AHORRO'`);
+
+      // Los asientos VIVOS (una semana que no se deshizo), con lo que el recibo descontó en esa misma
+      // semana y concepto. La ventana es la de `renglones`: `period_from` en [sábado, sábado + 7).
+      const { rows: vivos } = await trx.raw(
+        `WITH vivos AS (
+           SELECT split_part(e.event_ref, ':', 2) AS empleado,
+                  split_part(e.event_ref, ':', 3)::date AS semana,
+                  split_part(e.event_ref, ':', 4) AS concepto,
+                  (SELECT sum(l.amount_minor) FROM cashbook.entry_lines l WHERE l.entry_id = e.id AND l.amount_minor > 0) AS centavos
+             FROM cashbook.entries e
+            WHERE e.event_kind = 'caja_ahorro_semana' AND e.reverses_entry_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM cashbook.entries r WHERE r.reverses_entry_id = e.id)
+         ), rec AS (
+           SELECT v.empleado, v.semana, v.concepto, round(sum(d.amount) * 100)::bigint AS centavos
+             FROM (SELECT DISTINCT empleado, semana, concepto FROM vivos) v
+             JOIN contpaqi_ods.v_nomina_detalle_concepto d
+               ON d.employee_code = v.empleado AND d.concept_code = v.concepto
+              AND d.period_from >= v.semana AND d.period_from < v.semana + 7
+            WHERE d.${SQL_REPO_VIGENTE} AND d.amount IS NOT NULL AND d.amount = trunc(d.amount, 2)
+            GROUP BY v.empleado, v.semana, v.concepto
+         )
+         SELECT v.empleado,
+                coalesce(sum(v.centavos) FILTER (WHERE v.concepto = ?), 0)::text AS ahorro,
+                coalesce(sum(v.centavos) FILTER (WHERE v.concepto = ?), 0)::text AS prestamo,
+                coalesce(sum(rec.centavos), 0)::text AS en_recibo,
+                count(*)::int AS asientos,
+                count(DISTINCT v.semana)::int AS semanas,
+                to_char(max(v.semana), 'YYYY-MM-DD') AS ultima
+           FROM vivos v LEFT JOIN rec USING (empleado, semana, concepto)
+          GROUP BY v.empleado`,
+        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO, CONCEPTO_PRESTAMO]);
+
+      // Lo que movió el fondo y NO es una semana ni la reversa de una: si hay algo, la suma cero ya
+      // no tiene por qué cuadrar, y se declara que no aplica.
+      const { rows: ajenos } = await trx.raw(
+        `SELECT count(*)::int AS n
+           FROM cashbook.entry_lines l
+           JOIN cashbook.accounts a ON a.id = l.account_id AND a.code = 'FONDO_CAJA_AHORRO'
+           JOIN cashbook.entries e ON e.id = l.entry_id
+           LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
+          WHERE NOT (e.event_kind = 'caja_ahorro_semana' AND e.reverses_entry_id IS NULL)
+            AND NOT (e.reverses_entry_id IS NOT NULL AND o.event_kind = 'caja_ahorro_semana')`);
+
+      const porPersona = new Map<string, { nombre: string; ahorro: bigint; prestamo: bigint }>();
+      let fondo = 0n;
+      for (const c of cuentas as { code: string; holder_ref: string; name: string; saldo: string }[]) {
+        if (c.code === 'FONDO_CAJA_AHORRO') { fondo = BigInt(c.saldo); continue; }
+        const p = porPersona.get(c.holder_ref) ?? { nombre: c.holder_ref, ahorro: 0n, prestamo: 0n };
+        if (c.code.startsWith('AHORRO:')) {
+          p.ahorro = BigInt(c.saldo);
+          p.nombre = c.name.replace(/^Caja de ahorro · /, '') || c.holder_ref;
+        } else {
+          p.prestamo = BigInt(c.saldo);
+        }
+        porPersona.set(c.holder_ref, p);
+      }
+      const vivosPor = new Map((vivos as Record<string, string | number | null>[]).map((v) => [String(v['empleado']), v]));
+      // Quien tenga asientos sin cuenta no debería existir; si existe, entra igual y el control lo marca.
+      for (const e of vivosPor.keys()) if (!porPersona.has(e)) porPersona.set(e, { nombre: e, ahorro: 0n, prestamo: 0n });
+
+      const personas: PersonaDelLibro[] = [...porPersona.entries()].map(([code, p]) => {
+        const v = vivosPor.get(code);
+        return {
+          employeeCode: code, nombre: p.nombre,
+          ahorroEnCuenta: p.ahorro, prestamoEnCuenta: p.prestamo,
+          ahorroEnAsientos: BigInt(String(v?.['ahorro'] ?? '0')), prestamoEnAsientos: BigInt(String(v?.['prestamo'] ?? '0')),
+          enRecibo: BigInt(String(v?.['en_recibo'] ?? '0')),
+          semanas: Number(v?.['semanas'] ?? 0), ultimaSemana: (v?.['ultima'] as string | null) ?? null,
+        };
+      });
+      const c = cuadrarLibro(personas, fondo, Number(ajenos[0]?.n ?? 0));
+
+      // Quien más lleva registrado, primero; empate por nombre.
+      const orden = [...c.personas].sort((a, b) => {
+        const x = a.ahorroEnCuenta + a.prestamoEnCuenta, y = b.ahorroEnCuenta + b.prestamoEnCuenta;
+        return x < y ? 1 : x > y ? -1 : a.nombre.localeCompare(b.nombre, 'es');
+      });
+      let asientosVivos = 0;
+      let ultima: string | null = null;
+      for (const v of vivosPor.values()) {
+        asientosVivos += Number(v['asientos'] ?? 0);
+        const u = (v['ultima'] as string | null) ?? null;
+        if (u && (ultima === null || u > ultima)) ultima = u;
+      }
+      const { rows: sem } = await trx.raw(
+        `SELECT count(DISTINCT split_part(e.event_ref, ':', 3))::int AS n FROM cashbook.entries e
+          WHERE e.event_kind = 'caja_ahorro_semana' AND e.reverses_entry_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM cashbook.entries r WHERE r.reverses_entry_id = e.id)`);
+
+      const control = (k: { cuadra: boolean | null; diferencia: bigint; explicacion: string }) =>
+        ({ cuadra: k.cuadra, diferenciaMinor: k.diferencia.toString(), explicacion: k.explicacion });
+      return {
+        personas: orden.map((p) => ({
+          employeeCode: p.employeeCode, nombre: p.nombre,
+          ahorradoMinor: p.ahorroEnCuenta.toString(), abonadoAlPrestamoMinor: p.prestamoEnCuenta.toString(),
+          semanas: p.semanas, ultimaSemana: p.ultimaSemana,
+          enReciboMinor: p.enRecibo.toString(), cuadraConRecibo: p.cuadraConRecibo,
+          diferenciaConReciboMinor: p.diferenciaConRecibo.toString(), cuadraConAsientos: p.cuadraConAsientos,
+        })),
+        ahorradoMinor: c.ahorrado.toString(),
+        abonadoAlPrestamoMinor: c.abonadoAlPrestamo.toString(),
+        retenidoNoEnviadoMinor: c.retenidoNoEnviado.toString(),
+        asientosVivos,
+        semanasRegistradas: Number(sem[0]?.n ?? 0),
+        ultimaSemana: ultima,
+        controles: {
+          cuentasContraAsientos: control(c.controles.cuentasContraAsientos),
+          sumaCero: control(c.controles.sumaCero),
+          reciboContraLibro: control(c.controles.reciboContraLibro),
+        },
+        envioAlBancoRegistrado: false as const,
+        adeudoDePrestamoMedido: false as const,
+      };
+    });
+  }
+
+  /**
+   * `[CAH.2.4]` **Los movimientos de una persona en el libro**, del más viejo al más nuevo, con cómo
+   * quedó su cuenta después de cada uno y el recibo del que salió (ley 12: toda cifra se recorre
+   * hasta su documento). Una semana deshecha aparece con quién la deshizo, y su reversa con el motivo.
+   */
+  async verLibroDelAhorrador(empleado: string, tenantId?: string): Promise<LibroDelAhorradorHttp> {
+    const code = String(empleado ?? '').trim();
+    if (!code) throw new BadRequestException({ codigo: 'empleado_vacio', mensaje: 'Falta el número de empleado.' });
+    return this.enTenant(tenantId, async (trx) => {
+      const { rows: cuentas } = await trx.raw(
+        `SELECT a.code, a.name, coalesce(b.balance_minor, 0)::text AS saldo
+           FROM cashbook.accounts a LEFT JOIN cashbook.account_balances b ON b.account_id = a.id
+          WHERE a.holder_kind = 'empleado' AND a.holder_ref = ?
+            AND (a.code LIKE 'AHORRO:%' OR a.code LIKE 'PRESTAMO\\_AHORRO:%')`, [code]);
+      const { rows } = await trx.raw(
+        `SELECT e.id, e.seq::text AS seq, to_char(e.business_date, 'YYYY-MM-DD') AS registrado_el,
+                e.reverses_entry_id AS deshace_a, e.reason,
+                coalesce(o.event_ref, e.event_ref) AS ref,
+                coalesce(e.meta->>'folio', o.meta->>'folio') AS folio,
+                a.code AS cuenta, l.amount_minor::text AS centavos,
+                sum(l.amount_minor) OVER (PARTITION BY a.id ORDER BY e.seq, l.line_no)::text AS acumulado,
+                (SELECT r.id FROM cashbook.entries r WHERE r.reverses_entry_id = e.id ORDER BY r.seq LIMIT 1) AS deshecho_por
+           FROM cashbook.accounts a
+           JOIN cashbook.entry_lines l ON l.account_id = a.id
+           JOIN cashbook.entries e ON e.id = l.entry_id
+           LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
+          WHERE a.holder_kind = 'empleado' AND a.holder_ref = ?
+            AND (a.code LIKE 'AHORRO:%' OR a.code LIKE 'PRESTAMO\\_AHORRO:%')
+          ORDER BY e.seq, l.line_no`, [code]);
+
+      const movimientos: MovimientoEnElLibroHttp[] = (rows as Record<string, string | null>[]).map((r) => {
+        const ref = String(r['ref'] ?? '');
+        const partes = ref.startsWith('cah:') ? ref.split(':') : [];
+        const concepto = partes[3] === CONCEPTO_AHORRO || partes[3] === CONCEPTO_PRESTAMO ? (partes[3] as ConceptoDeAhorro) : null;
+        return {
+          entryId: String(r['id']), seq: String(r['seq']),
+          tipo: r['deshace_a'] ? 'reversa' : 'semana',
+          semana: partes[2] ?? null, concepto,
+          cuenta: String(r['cuenta']).startsWith('AHORRO:') ? 'ahorro' : 'prestamo',
+          centavos: String(r['centavos']), acumuladoMinor: String(r['acumulado']),
+          registradoEl: String(r['registrado_el']),
+          deshechoPor: r['deshecho_por'] ? String(r['deshecho_por']) : null,
+          deshaceA: r['deshace_a'] ? String(r['deshace_a']) : null,
+          motivo: r['deshace_a'] ? (r['reason'] ? String(r['reason']) : null) : null,
+          recibos: r['folio'] ? String(r['folio']).split(',').filter(Boolean) : [],
+        };
+      });
+
+      let ahorro = 0n, prestamo = 0n, nombre = code;
+      for (const c of cuentas as { code: string; name: string; saldo: string }[]) {
+        if (c.code.startsWith('AHORRO:')) { ahorro = BigInt(c.saldo); nombre = c.name.replace(/^Caja de ahorro · /, '') || code; }
+        else prestamo = BigInt(c.saldo);
+      }
+      return {
+        employeeCode: code, nombre, tieneCuentas: cuentas.length > 0,
+        ahorradoMinor: ahorro.toString(), abonadoAlPrestamoMinor: prestamo.toString(),
+        movimientos, adeudoDePrestamoMedido: false as const,
+      };
+    });
   }
 
   /**
