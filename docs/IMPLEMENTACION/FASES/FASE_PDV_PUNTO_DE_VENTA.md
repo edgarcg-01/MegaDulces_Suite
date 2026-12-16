@@ -497,7 +497,9 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
     (10 de 10 y 8 de 8). La de AUT.4 truena al sembrar: un RFC de prueba de 14 caracteres en una columna de 13. Era
     defecto de la prueba, no de la caja; se corrige en el commit de este renglón. **NO MEDIDO** hasta la siguiente corrida.
 
-**AUT.4, R2: cómo quedó** (2026-12-16; pedido de Edgar: «haz 1 y 3 y la lista para Comercial»).
+**AUT.4, R2: cómo quedó** (2026-12-16; pedido de Edgar: «haz 1 y 3 y la lista para Comercial»). ✅ En prod y mirado
+(`b1ec27ec6`): la caja de Yurécuaro pidió la lista y cada cliente llegó sólo con `id`, `clave`, `nombre`,
+`nombre_comercial` y `rfc`.
 
 - **Por qué no se hizo la revisión al copiar a Kepler:** ese paso es R4, que no ha empezado (espera DB: el ticket llega a
   Kepler por un servicio del proveedor, con costo y plazo NO MEDIDOS). Sin traductor no hay dónde revisar.
