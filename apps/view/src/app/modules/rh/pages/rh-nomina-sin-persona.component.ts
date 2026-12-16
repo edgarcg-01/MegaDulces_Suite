@@ -400,13 +400,19 @@ export class RhNominaSinPersonaComponent {
   readonly notaOk = computed(() => this.nota().trim().length >= NOTA_MINIMA);
   readonly listo = computed(() =>
     puedeLigar({ userId: this.elegido(), nota: this.nota(), actual: this.corrigiendo()?.persona.userId ?? null }));
-  readonly sucio = computed(() => !!this.nota().trim() || (!!this.elegido() && this.elegido() !== this.propuestoAlAbrir));
+  readonly sucio = computed(() => {
+    // Las tres se leen siempre: un || que corte antes dejaría al computed sin rastrear las demás.
+    const propuesto = this.propuestoAlAbrir();
+    const elegido = this.elegido();
+    const nota = this.nota().trim();
+    return !!nota || (!!elegido && elegido !== propuesto);
+  });
   readonly subtituloPeek = computed(() => {
     const c = this.abierto();
     return c ? `Código de nómina ${c.codigo}` : null;
   });
 
-  private propuestoAlAbrir: string | null = null;
+  private readonly propuestoAlAbrir = signal<string | null>(null);
   private busquedaVigente = 0;
 
   abrir(c: HrCasoDeLaColaDto): void {
@@ -422,7 +428,7 @@ export class RhNominaSinPersonaComponent {
   private prepararVentana(c: HrCasoDeLaColaDto, propuesto: string | null): void {
     this.abierto.set(c);
     this.elegido.set(propuesto);
-    this.propuestoAlAbrir = propuesto;
+    this.propuestoAlAbrir.set(propuesto);
     this.nota.set('');
     this.encontradas.set(null);
     this.buscado.set('');
