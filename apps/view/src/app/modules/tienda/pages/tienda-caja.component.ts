@@ -31,7 +31,7 @@ import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
-  leerImporte, pesos, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
+  leerImporte, pesos, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
 } from '../caja-motor';
 
 /**
@@ -59,7 +59,8 @@ interface Pago {
   forma: EtiquetaForma; recibido: number; aplicado: number; cambio: number;
   referencia: string | null; origen: 'manual' | 'terminal'; terminal: DatosTerminal | null;
 }
-interface Aviso { tipo: 'error' | 'aviso' | 'ok'; texto: string }
+/** `escaneo`: lo dijo un escaneo; el siguiente producto que entra al ticket lo deja sin efecto y lo quita. */
+interface Aviso { tipo: 'error' | 'aviso' | 'ok'; texto: string; escaneo?: boolean }
 /** [PDV.AUT] AUT.2: `corte` es el conteo ciego que cierra el turno (DT2). */
 interface Conteo { tipo: 'apertura' | 'retiro' | 'corte'; i: number; vals: number[]; pin: boolean }
 interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number; motivo: number }
@@ -800,37 +801,38 @@ export class TiendaCajaComponent implements OnDestroy {
     const res = this.resultados();
     if (res.length) { const h = res[this.hit()]; this.cerrarResultados(); this.limpiar(); await this.agregarPorCodigo(h.codigo, 1, false); return; }
     const c = leerComando(v);
-    if (c.tipo === 'vacio') return this.avisar('aviso', 'Escanea un producto. Para cobrar: F12.');
-    if (c.tipo === 'invalido') return this.avisar('error', c.razon);
-    if (c.tipo === 'texto') return this.avisar('error', 'Sin resultados para «' + c.texto + '». Prueba con otra palabra o con el código.');
+    if (c.tipo === 'vacio') return this.avisarEscaneo('aviso', 'Escanea un producto. Para cobrar: F12.');
+    if (c.tipo === 'invalido') return this.avisarEscaneo('error', c.razon);
+    if (c.tipo === 'texto') return this.avisarEscaneo('error', 'Sin resultados para «' + c.texto + '». Prueba con otra palabra o con el código.');
     this.limpiar();
     await this.agregarPorCodigo(c.codigo, c.cantidad, c.conCantidad);
   }
 
   private async agregarPorCodigo(codigo: string, cantidad: number, conCantidad: boolean): Promise<void> {
     const s = this.suc();
-    if (!s) return this.avisar('error', 'Elige la sucursal de la caja.');
-    if (!this.turno()) { this.abrirApertura(); return this.avisar('error', 'Abre el turno antes de vender: cuenta el fondo.'); }
-    if (this.nivelGaveta() === 'maximo' && !this.lineas().length) return this.avisar('error', 'La gaveta pasó el máximo. Haz un retiro (F8) antes del siguiente ticket.');
+    if (!s) return this.avisarEscaneo('error', 'Elige la sucursal de la caja.');
+    if (!this.turno()) { this.abrirApertura(); return this.avisarEscaneo('error', 'Abre el turno antes de vender: cuenta el fondo.'); }
+    if (this.nivelGaveta() === 'maximo' && !this.lineas().length) return this.avisarEscaneo('error', 'La gaveta pasó el máximo. Haz un retiro (F8) antes del siguiente ticket.');
     const r = await this.precioDe(codigo, s);
-    if (r.estado === 'no_encontrado') return this.avisar('error', 'No encontrado: ' + codigo + '. El producto NO entró al ticket.');
-    if (r.estado === 'sin_datos') return this.avisar('error', 'Sin datos de precios para ' + codigo + ' (sin red y sin respaldo). El producto NO entró al ticket.');
-    if (r.esPromocion) return this.avisar('error', 'El código ' + codigo + ' es una promoción, no un producto. No entró al ticket.');
-    if (r.codigoAmbiguo) return this.avisar('error', 'El código apunta a más de un producto (' + (r.candidatos ?? []).map((c) => c.nombre).join(' / ') + '). Búscalo por nombre.');
+    if (r.estado === 'no_encontrado') return this.avisarEscaneo('error', 'No encontrado: ' + codigo + '. El producto NO entró al ticket.');
+    if (r.estado === 'sin_datos') return this.avisarEscaneo('error', 'Sin datos de precios para ' + codigo + ' (sin red y sin respaldo). El producto NO entró al ticket.');
+    if (r.esPromocion) return this.avisarEscaneo('error', 'El código ' + codigo + ' es una promoción, no un producto. No entró al ticket.');
+    if (r.codigoAmbiguo) return this.avisarEscaneo('error', 'El código apunta a más de un producto (' + (r.candidatos ?? []).map((c) => c.nombre).join(' / ') + '). Búscalo por nombre.');
     // [PDV.AUT.1] Sin las tasas no se cobra: antes un precio sin ellas entraba con 0 % de IVA e IEPS y así quedaba en el libro.
-    if (r.producto.iva_pct == null || r.producto.ieps_pct == null) return this.avisar('error', 'Los precios del equipo no traen los impuestos de ' + codigo + ': actualiza precios en «Turno y equipo». El producto NO entró al ticket.');
+    if (r.producto.iva_pct == null || r.producto.ieps_pct == null) return this.avisarEscaneo('error', 'Los precios del equipo no traen los impuestos de ' + codigo + ': actualiza precios en «Turno y equipo». El producto NO entró al ticket.');
     const linea: LineaCaja = {
       ...this.lineaDe(r.producto, r.unidadEscaneada ?? null),
       respaldo: r.origen === 'respaldo' ? { al: r.snapshotAl } : null,
       precioDe: precioDeOrigen(r.origen, r.snapshotAl),
     };
-    if (linea.granel && !conCantidad) return this.avisar('error', 'A granel: teclea el peso, *, y el código. Ejemplo: 1.884*' + codigo);
-    if (!linea.granel && cantidad % 1) return this.avisar('error', 'Este producto se vende por ' + linea.unidad + ': la cantidad va sin decimales.');
+    if (linea.granel && !conCantidad) return this.avisarEscaneo('error', 'A granel: teclea el peso, *, y el código. Ejemplo: 1.884*' + codigo);
+    if (!linea.granel && cantidad % 1) return this.avisarEscaneo('error', 'Este producto se vende por ' + linea.unidad + ': la cantidad va sin decimales.');
     const ls = [...this.lineas()];
     const i = linea.granel ? -1 : ls.findIndex((l) => !l.quitado && l.codigo === linea.codigo && l.unidad === linea.unidad);
     if (i >= 0) ls[i] = { ...ls[i], cantidad: ls[i].cantidad + cantidad };
     else ls.push({ ...linea, cantidad });
     this.lineas.set(ls);
+    this.aviso.set(avisoTrasEntrar(this.aviso()));
     this.tocar(i >= 0 ? i : ls.length - 1);
     this.tono(1320, 60);
   }
@@ -1381,7 +1383,9 @@ export class TiendaCajaComponent implements OnDestroy {
   }
   claseAviso(t: Aviso['tipo']): string { return t === 'error' ? 'cj-error' : t === 'aviso' ? 'cj-warn' : 'cj-ok'; }
   private folioDe(n: number): string { return 'P-' + String(n).padStart(6, '0'); }
-  private avisar(tipo: Aviso['tipo'], texto: string): void { this.aviso.set({ tipo, texto }); if (tipo === 'error') this.tono(180, 260, 'square'); }
+  private avisar(tipo: Aviso['tipo'], texto: string, escaneo = false): void { this.aviso.set({ tipo, texto, escaneo }); if (tipo === 'error') this.tono(180, 260, 'square'); }
+  /** El aviso de un escaneo: el siguiente producto que entra al ticket lo quita (`avisoTrasEntrar`). */
+  private avisarEscaneo(tipo: Aviso['tipo'], texto: string): void { this.avisar(tipo, texto, true); }
   private limpiar(): void { this.texto.set(''); this.teclas = []; if (this.cmd) this.cmd.nativeElement.value = ''; }
   private enfocar(): void { setTimeout(() => this.cmd?.nativeElement.focus(), 0); }
   reenfocar(): void { this.enfocar(); }
