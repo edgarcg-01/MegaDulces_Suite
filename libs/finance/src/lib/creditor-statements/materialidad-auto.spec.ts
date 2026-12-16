@@ -1,5 +1,6 @@
 // [CG.38.1] Sin `import ... from 'vitest'`: la config usa `globals: true`. Importarlo hace que el
 // archivo NO CARGUE y entonces reporta **0 tests**, no sus casos fallando.
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -65,7 +66,7 @@ describe('[MAT.5] ⛔ la máquina PROPONE, nunca confirma', () => {
     // ⚠️ La primera versión barría todo el INSERT y salía roja con el código correcto: los
     // `NOT EXISTS` de idempotencia nombran 'confirmed' legítimamente — están COMPROBANDO filas
     // existentes, no insertando una. Se acota a la lista de valores, que es lo que se escribe.
-    const sel = c.slice(c.indexOf('SELECT :tid,'), c.indexOf('FROM par p'));
+    const sel = tramoDe(c, 'SELECT :tid,', 'FROM par p');
     expect(sel.length).toBeGreaterThan(40);
     expect(sel).toContain(`'auto'`);
     expect(sel).not.toContain(`'confirmed'`);

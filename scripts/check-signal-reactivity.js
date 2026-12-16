@@ -43,48 +43,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { blanqueaCadenasYComentarios } = require('./lib/blanquea-fuente');
+
 const RAICES = ['apps', 'libs'];
 const IGNORAR = /(node_modules|dist|\.angular|\.nx|coverage)/;
 const BARRA = String.fromCharCode(92); // backslash, sin escribirlo literal
 
 /** Productores reactivos: leerlos dentro de un computed SÍ crea dependencia. */
 const REACTIVO = /^(signal|computed|input|inject|toSignal|model|linkedSignal|viewChild|viewChildren|contentChild|contentChildren|output|toObservable)\b|^signal</;
-
-/** Reemplaza comentarios y literales por espacios, CONSERVANDO offsets y saltos de línea. */
-function blanquear(src) {
-  const out = src.split('');
-  let i = 0;
-  const n = src.length;
-  const borrar = (desde, hasta) => {
-    for (let k = desde; k < hasta && k < n; k++) if (out[k] !== '\n') out[k] = ' ';
-  };
-  while (i < n) {
-    const c = src[i];
-    const d = src[i + 1];
-    if (c === '/' && d === '/') {
-      let j = i;
-      while (j < n && src[j] !== '\n') j++;
-      borrar(i, j); i = j; continue;
-    }
-    if (c === '/' && d === '*') {
-      let j = i + 2;
-      while (j < n && !(src[j] === '*' && src[j + 1] === '/')) j++;
-      borrar(i, Math.min(j + 2, n)); i = j + 2; continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      let j = i + 1;
-      while (j < n) {
-        if (src[j] === BARRA) { j += 2; continue; }
-        if (src[j] === c) break;
-        if (c !== '`' && src[j] === '\n') break;
-        j++;
-      }
-      borrar(i + 1, j); i = j + 1; continue;
-    }
-    i++;
-  }
-  return out.join('');
-}
 
 /** Declaraciones de campo de clase: nombre -> { reactivo } */
 function camposDeClase(code) {
@@ -192,7 +158,7 @@ function plantillaDe(archivo, src) {
 function revisar(archivo) {
   const src = fs.readFileSync(archivo, 'utf8');
   if (!src.includes('computed(')) return [];
-  const code = blanquear(src);
+  const code = blanqueaCadenasYComentarios(src);
   const campos = camposDeClase(code);
   const hallazgos = [];
 

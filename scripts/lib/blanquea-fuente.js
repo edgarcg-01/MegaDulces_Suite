@@ -9,10 +9,26 @@
  *
  * Conservar la longitud es lo que permite seguir reportando la línea real del hallazgo.
  *
- * ⚠️ **Deuda con nombre (ley 9, ADR-056):** esta misma función está copiada hoy en
- * `check-recorte-sin-control.js`, `check-css-tokens.js` y `check-signal-reactivity.js`. Se extrajo
- * acá al escribir `check-guardia-base-real.js` para no sumar una cuarta copia; migrar a las tres
- * existentes queda pendiente y no se hizo en el mismo commit para no tocar compuertas ajenas.
+ * ── ⛔⛔ Una comilla dentro de un literal de expresión regular ──────────────────────────────
+ * Este lector **no entiende** `/…/` como literal de regex: no se puede sin parsear TypeScript, y
+ * `/` es ambiguo (división o regex) sin saber el contexto. Así que un `s.replace(/"/g, '&quot;')`
+ * le parece el comienzo de una cadena.
+ *
+ * ⭐ Lo que **sí** se puede, y es la regla real del lenguaje: una cadena con `'` o `"` **no cruza
+ * el salto de línea** —sólo los template literals con `` ` `` lo hacen—, así que el estrago se
+ * acota a esa línea en vez de llevarse el resto del archivo.
+ *
+ * Medido el 2026-12-16 sobre los 7,297 `.ts`/`.js` de `apps/` y `libs/`: **94 archivos** tienen una
+ * regex con comilla, y sin esta regla se borraban **349,217 caracteres de código**; el peor,
+ * `libs/trade/src/lib/reports/reports.service.ts`, perdía **35,326** y quedaba ciego casi entero.
+ * Una compuerta que lee este texto no encuentra nada ahí y lo reporta como limpio.
+ *
+ * ⛔ **Lo que sigue sin cubrir, declarado:** tras `/"/g` el resto de ESA línea se blanquea igual, y
+ * un `` ` `` dentro de una regex sí puede llevarse varias líneas. Para eso hace falta un parser.
+ *
+ * ⚠️ `check-css-tokens.js` tiene su propia `sinComentarios()` y **no es esta función**: es para
+ * CSS, no toca cadenas (a propósito, para no romper un `https://`) y borra líneas enteras, así que
+ * no conserva offsets. No se migra: son dos actos distintos, no dos copias (ley 9).
  */
 function blanqueaCadenasYComentarios(src) {
   const out = src.split('');
@@ -45,6 +61,10 @@ function blanqueaCadenasYComentarios(src) {
           i++;
           break;
         }
+        // ⛔ Una cadena con `'` o `"` NO cruza el salto de línea. Sin esto, la comilla de un
+        // `/"/g` abre una «cadena» que se come el resto del archivo: 349,217 caracteres en 94
+        // archivos, medido el 2026-12-16. El backtick sí puede, y por eso se excluye.
+        if (src[i] === '\n' && c !== '`') break;
         if (src[i] !== '\n') out[i] = ' ';
         i++;
       }

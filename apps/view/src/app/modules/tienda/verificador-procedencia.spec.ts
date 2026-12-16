@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { posicionAtras, posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
+
 /**
  * `[TDA.2]` — El mostrador dice DE DÓNDE salió el precio, y ya no publica una fila arbitraria.
  *
@@ -391,7 +393,9 @@ describe('verificador · el mayoreo', () => {
   // esa excepción se retiró. Ahora se vigila lo contrario: que los estilos de la pantalla NO
   // traigan colores crudos, tipografía propia ni fondo propio, y por lo tanto sigan el tema
   // claro/oscuro de la Suite como cualquier otra pantalla.
-  const ESTILOS = PAGE.slice(PAGE.indexOf('styles: [`'), PAGE.lastIndexOf('`],'));
+  // El recorte revienta nombrando el ancla que falte: a nivel de módulo no hay `expect`, y un
+  // `slice` sobre un −1 devolvería el resto del archivo con todas las aserciones midiendo otra cosa.
+  const ESTILOS = tramoDe(PAGE, posicionDe(PAGE, 'styles: [`'), posicionAtras(PAGE, '`],'));
 
   it('los estilos no traen la paleta --vf-* ni colores hex crudos: siguen el tema', () => {
     expect(ESTILOS.length).toBeGreaterThan(1000); // el recorte encontró el bloque de verdad
@@ -523,7 +527,7 @@ describe('verificador · el mayoreo', () => {
    */
   it('la condición no se susurra, y los clamp respetan el techo de zoom', () => {
     const clampDe = (clase: string) => {
-      const bloque = PAGE.slice(PAGE.indexOf(`.${clase} {`));
+      const bloque = tramoDe(PAGE, `.${clase} {`);
       const m = bloque.match(/font-size:\s*clamp\(([^)]+)\)/);
       expect(m).not.toBeNull();
       const partes = m![1].split(',').map((s) => s.trim());
@@ -565,7 +569,10 @@ describe('verificador · el mayoreo', () => {
       ESCALA_PX.set(m[1], m[3] === 'rem' ? parseFloat(m[2]) * 16 : parseFloat(m[2]));
     }
     const pxDeToken = (nombre: string): number => ESCALA_PX.get(nombre) ?? 0;
-    const bloque = (clase: string) => PAGE.slice(PAGE.indexOf(`.${clase} {`), PAGE.indexOf(`.${clase} {`) + 220);
+    const bloque = (clase: string) => {
+      const ini = posicionDe(PAGE, `.${clase} {`);
+      return PAGE.slice(ini, ini + 220);
+    };
     const pxDe = (bloqueCss: string): number => {
       const lit = bloqueCss.match(/font-size:\s*([\d.]+)px/);
       if (lit) return parseFloat(lit[1]);

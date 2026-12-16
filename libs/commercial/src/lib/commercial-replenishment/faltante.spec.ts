@@ -1,4 +1,5 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true` (ver requisicion-oc.spec.ts).
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { bajoReorden, frenadoPorReorden, segunReorden } from './faltante';
@@ -51,7 +52,7 @@ describe('[PQ.44] la regla de reorden (D33)', () => {
   it('⛔ [PQ.172] el sobrestock recibe la selección del Pedido y la filtra por el alcance (whIds)', () => {
     const CTL = readFileSync(join(__dirname, 'commercial-replenishment.controller.ts'), 'utf8');
     expect(CTL).toContain('this.svc.overstockList({ warehouse_id, warehouse_ids, supplier_id');
-    const ov = SVC.slice(SVC.indexOf('async overstockList('));
+    const ov = tramoDe(SVC, 'async overstockList(');
     expect(ov).toContain('const whIds = await this.whIds(q);');
     expect(ov).toContain('filters.push(`ov.wh IN (${whIds.map((_, i) => `:zw${i}`).join(\',\')})`);');
     // La interfaz lo declara: sin el campo, TS no deja pasarlo y `whIds` nunca lo vería.
@@ -61,7 +62,7 @@ describe('[PQ.44] la regla de reorden (D33)', () => {
   it('⛔ [PQ.173] las camionetas de ruta no entran al desglose por sucursal (sí al agregado GENERAL)', () => {
     expect(SVC).toContain("if (!general) whFilter += ` AND rp.warehouse_id NOT IN (SELECT id FROM commercial.warehouses WHERE tenant_id = :t AND kind = 'truck')`;");
     // El filtro va DESPUÉS de armar whFilter (si no, la selección lo pisaría) y lo usan las filas y las columnas.
-    const wb = SVC.slice(SVC.indexOf("const general = q.group === 'general';"));
+    const wb = tramoDe(SVC, "const general = q.group === 'general';");
     expect(wb.indexOf("kind = 'truck'")).toBeGreaterThan(wb.indexOf('whFilter = ` AND rp.warehouse_id IN'));
     expect(wb).toMatch(/WHERE \$\{where\}\$\{whFilter\}\s+AND \$\{VIVO_O_FUERA\}/);
   });

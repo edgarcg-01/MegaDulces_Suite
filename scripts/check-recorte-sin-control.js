@@ -50,58 +50,11 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { blanqueaCadenasYComentarios } = require('./lib/blanquea-fuente');
 
 const RAIZ = path.resolve(__dirname, '..');
 const RAICES = ['apps', 'libs'];
 const DEUDA_FILE = path.join(__dirname, 'check-recorte-sin-control.deuda.json');
-
-/**
- * Deja el texto con la MISMA longitud pero con el contenido de cadenas y comentarios en blanco.
- *
- * ⛔ Sin esto la compuerta sería inservible justo acá: estas pruebas citan código como texto todo
- * el tiempo, y un `'…slice(x.indexOf(…))…'` dentro de comillas se marcaría como si fuera código.
- * Mantener la longitud es lo que permite seguir reportando la línea real.
- */
-function enBlancoCadenasYComentarios(src) {
-  const out = src.split('');
-  let i = 0;
-  while (i < src.length) {
-    const c = src[i];
-    const d = src[i + 1];
-    if (c === '/' && d === '/') {
-      while (i < src.length && src[i] !== '\n') out[i++] = ' ';
-      continue;
-    }
-    if (c === '/' && d === '*') {
-      const fin = src.indexOf('*/', i + 2);
-      const hasta = fin < 0 ? src.length : fin + 2;
-      for (; i < hasta; i++) if (src[i] !== '\n') out[i] = ' ';
-      continue;
-    }
-    if (c === "'" || c === '"' || c === '`') {
-      out[i] = ' ';
-      i++;
-      while (i < src.length) {
-        if (src[i] === '\\') {
-          out[i] = ' ';
-          if (i + 1 < src.length && src[i + 1] !== '\n') out[i + 1] = ' ';
-          i += 2;
-          continue;
-        }
-        if (src[i] === c) {
-          out[i] = ' ';
-          i++;
-          break;
-        }
-        if (src[i] !== '\n') out[i] = ' ';
-        i++;
-      }
-      continue;
-    }
-    i++;
-  }
-  return out.join('');
-}
 
 /** El paréntesis que cierra al que abre en `abre`, o −1. (Y sí: este −1 se comprueba.) */
 function cierreDe(limpio, abre) {
@@ -120,7 +73,7 @@ const BUSCA_INDICE = /\.(?:lastIndexOf|indexOf)\s*\(/;
 
 /** Devuelve `[{ linea, firma }]` — un hallazgo por `slice` cuyo límite nace dentro de él. */
 function analizar(src) {
-  const limpio = enBlancoCadenasYComentarios(src.replace(/\r\n/g, '\n'));
+  const limpio = blanqueaCadenasYComentarios(src.replace(/\r\n/g, '\n'));
   const hallazgos = [];
   const MARCA = '.slice(';
   let desde = 0;

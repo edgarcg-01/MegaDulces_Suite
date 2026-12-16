@@ -318,9 +318,7 @@ describe('[CANON.7.5] el importer de la copia, fuera del carril', () => {
   });
 
   it('el carril `stock` NO desaparece: sigue refrescando el fact del pedido', () => {
-    const i = feeds.indexOf('  stock:   [');
-    expect(i).toBeGreaterThan(0);
-    expect(feeds.slice(i, feeds.indexOf('\n  ],', i))).toContain('import-replenishment-plan.js');
+    expect(tramoDe(feeds, '  stock:   [', '\n  ],')).toContain('import-replenishment-plan.js');
   });
 
   it('el propio importer avisa que está retirado, por si alguien lo corre a mano', () => {

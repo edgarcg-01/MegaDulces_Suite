@@ -53,13 +53,13 @@ describe('[WMS-REC.20] una sola función arma los renglones', () => {
   });
 
   it('el producto por SKU se elige igual siempre: el vivo primero y desempate por id', () => {
-    const f = SESION.slice(SESION.indexOf('private async productosPorSku('));
+    const f = tramoDe(SESION, 'private async productosPorSku(');
     expect(f).toContain(".distinctOn('sku')");
     expect(f).toContain("orderByRaw('(deleted_at IS NOT NULL), id')");
   });
 
   it('los servicios (SER) quedan fuera en los dos documentos', () => {
-    const f = SESION.slice(SESION.indexOf('private async lineasEsperadas('), SESION.indexOf('private async productosPorSku('));
+    const f = tramoDe(SESION, 'private async lineasEsperadas(', 'private async productosPorSku(');
     expect(f.split(`COALESCE(TRIM(unidad),'') <> 'SER'`).length - 1).toBe(2);
   });
 });

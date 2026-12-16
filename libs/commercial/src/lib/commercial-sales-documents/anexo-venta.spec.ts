@@ -11,6 +11,7 @@ import { AnexoVentaService, cuentasDeposito, TODAS_LAS_CUENTAS } from './anexo-v
 import { CommercialSalesDocumentsService } from './commercial-sales-documents.service';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 
 /**
  * AX.10 — candados del anexo imprimible. Tres cosas que salieron mal en producción y que
@@ -115,11 +116,11 @@ describe('AX.10 · el RFC del cliente no se disfraza', () => {
 
   it('el pagaré OMITE el RFC cuando es el genérico, y lo pone cuando es real', () => {
     const generico = render({ cliente_rfc: 'XAXX010101000' });
-    const pagareGen = generico.slice(generico.indexOf('Suscriptor (deudor)'));
+    const pagareGen = tramoDe(generico, 'Suscriptor (deudor)');
     expect(pagareGen).not.toContain('XAXX010101000');
 
     const real = render({ cliente_rfc: 'RUMR7604069M8' });
-    const pagareReal = real.slice(real.indexOf('Suscriptor (deudor)'));
+    const pagareReal = tramoDe(real, 'Suscriptor (deudor)');
     expect(pagareReal).toContain('RUMR7604069M8');
     expect(real).not.toContain('público en general');
   });
@@ -142,7 +143,7 @@ describe('AX.10 · membrete y aceptación del pagaré', () => {
 
   it('el pagaré lleva el apartado ACEPTAMOS con sus dos firmas', () => {
     const html = render();
-    const pagare = html.slice(html.indexOf('hoja-pagare'));
+    const pagare = tramoDe(html, 'hoja-pagare');
     expect(pagare).toContain('Aceptamos');
     expect(pagare).toContain('Firma del suscriptor (deudor)');
     expect(pagare).toContain('Aval u obligado solidario');
@@ -152,7 +153,7 @@ describe('AX.10 · membrete y aceptación del pagaré', () => {
 
   it('la línea del aval va EN BLANCO: vacía no obliga a nadie', () => {
     const html = render();
-    const aval = html.slice(html.indexOf('Aval u obligado solidario'));
+    const aval = tramoDe(html, 'Aval u obligado solidario');
     expect(aval).toContain('Nombre y firma');
     expect(aval).not.toContain('JUAN PABLO FONSECA'); // el deudor no firma por el aval
   });

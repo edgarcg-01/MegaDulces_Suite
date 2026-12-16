@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
+
 /**
  * Candado de la geometría de la etiquetera (`/tienda/etiquetas`).
  *
@@ -608,11 +610,7 @@ describe('etiquetera · el tamaño de los números no se decide por accidente', 
  */
 describe('etiquetera · lo que la revisión del 2026-09-08 encontró', () => {
   /** Cuerpo de un método de la página: desde su FIRMA (para no chocar con el template) hasta el cierre con sangría de clase. */
-  const metodo = (src: string, firma: string): string => {
-    const ini = src.indexOf(firma);
-    expect(ini).toBeGreaterThan(-1);
-    return src.slice(ini, src.indexOf('\n  }', ini));
-  };
+  const metodo = (src: string, firma: string): string => tramoDe(src, firma, '\n  }');
   /** Luminancia relativa (WCAG) de un #rrggbb. */
   const lum = (hex: string): number => {
     const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
