@@ -304,7 +304,7 @@ reemplaza:
 |---|---|---|---|
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en prod y mirado (2026-12-15): la caja cobra de su copia, con las tasas, y la central sólo la refresca; 200 de 200 coinciden con la consulta en vivo |
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
-| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. 🔨 R2 en código: la pantalla «Límites de la gaveta» para fijarla, con su llave |
+| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. ✅ R2 en prod y mirado (2026-12-16): la pantalla «Límites de la gaveta» para fijarla, con su llave |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
@@ -445,7 +445,18 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   - 10 pruebas contra Postgres como `app_runtime`: fijar, anular el mismo día, terminar otro día, la regla de caja,
     quitarla, el envío repetido, montos imposibles, cajas ajenas o dadas de baja, reabrir lo terminado y otro tenant;
   - 8 de las llaves y del alcance;
-  - 10 de la pantalla (renglones, cuenta, montos tecleados, el doble clic y el identificador del reintento).
+  - 12 de la pantalla (renglones, cuenta, montos tecleados, el doble clic, el identificador del reintento, que la
+    tabla no se descuadre y que quitar pida confirmación con el botón de peligro).
+- **Mirado en prod (2026-12-16, con superadmin):** se fijó un límite de prueba muy alto para toda la sucursal de
+  Yurécuaro, tecleado con `$` y comas y con doble clic. Quedó una sola regla y la caja de Yurécuaro la bajó con la
+  misma id. Después se quitó desde la ficha: como empezó ese día quedó anulada, con su motivo, y la ficha la muestra en
+  «Antes». La tabla quedó sin reglas vivas.
+  - **Dos defectos encontrados al mirar y arreglados:** en los renglones «Sin límite» las celdas «—» llevaban una
+    clase con `display: block` y se apilaban en una columna; y la confirmación de quitar pintaba «Cancelar» y «Quitar
+    límite» iguales. Ahora quitar va en rojo de peligro y «Cancelar» discreto. Cada uno tiene su prueba, que da rojo
+    con la versión anterior.
+  - **No mirado con supervisor ni con Dirección**, que son los papeles que la usan: falta que una persona de cada uno
+    entre de nuevo (la llave llega con el siguiente inicio de sesión) y la abra.
 - **Fuera de R2:** programar una regla para otro día y ver qué límite tuvo cada turno pasado. El límite de cada turno
   ya está en su `turno_abierto` y en el menú de la caja.
 
@@ -1179,4 +1190,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-15 | `[PDV.AUT]` **AUT.1 y AUT.2 mirados en prod** (Yurécuaro, práctica): la copia de formato 6 llegó al momento y 200 de 200 productos coinciden con la consulta en vivo; turno con fondo, venta, retiro, dos recargas y corte ciego, y la columna «Corte» dice «Faltan $29.91», igual que la cuenta a mano. Hallazgo anterior a AUT.2: el folio del ticket vuelve a P-000001 al cargar la pantalla (contador en memoria) | Claude |
 | 2026-12-15 | `[PDV.AUT]` **AUT.3 R1** (§0.1f, DL1–DL4 firmadas): el límite de la gaveta sale de la Suite (`commercial.pos_cash_limits`, por sucursal con excepción por caja, con dueño y vigencia), la caja lo baja y lo guarda, y cada turno guarda el que regía al abrir; sin regla dice «Sin límite de gaveta fijado» | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.AUT]` **AUT.3 R2 en código** (§0.1f): «Límites de la gaveta» (`/tienda/limites-gaveta`) para fijar y quitar el límite por sucursal o por caja, con la llave `STORE_POS_LIMITE_FIJAR` repartida a supervisor y Dirección (DL2); cambiar es fijar otra desde hoy (la anterior termina o, si empezó hoy, se anula) | Claude (pedido de Edgar) |
+| 2026-12-16 | `[PDV.AUT]` **AUT.3 R2 en prod y mirado** (§0.1f): migración aplicada (la llave llega a supervisor, Dirección y superadmin); en Yurécuaro se fijó un límite de prueba, la caja lo bajó y se quitó, y quedó anulado con su motivo. Al mirar salieron dos defectos de la pantalla, arreglados con su prueba: los «—» de los renglones sin límite se apilaban, y la confirmación de quitar no distinguía el botón de peligro. Falta verla con supervisor y Dirección | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
+import { ConfirmationService } from 'primeng/api';
 import type { LimitesGavetaRespuesta, ReglaGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { environment } from '../../../environments/environment';
 import { TiendaLimitesGavetaComponent } from './pages/tienda-limites-gaveta.component';
@@ -127,6 +128,30 @@ describe('[PDV.AUT] AUT.3 R2 — TiendaLimitesGavetaComponent', () => {
     expect(texto).toContain('1 sin límite');
     expect(texto).toContain('Sin límite');
     expect(texto).toContain('$2,000.00');
+  });
+
+  it('NEGATIVA: cada renglón tiene una celda por columna y ninguna se sale de la tabla (visto en prod: los «—» se apilaban)', async () => {
+    const { fixture } = await montar();
+    const raiz = fixture.nativeElement as HTMLElement;
+    const columnas = raiz.querySelectorAll('thead th').length;
+    const filas = [...raiz.querySelectorAll('tbody tr')];
+    expect(filas.length).toBeGreaterThan(0);
+    for (const tr of filas) {
+      const celdas = [...tr.querySelectorAll(':scope > td')];
+      expect(celdas.length).toBe(columnas);
+      for (const td of celdas) expect(getComputedStyle(td).display).not.toBe('block');
+    }
+  });
+
+  it('quitar pide confirmación con el botón de peligro y «Cancelar» discreto', async () => {
+    const { fixture, comp } = await montar();
+    const conf = fixture.debugElement.injector.get(ConfirmationService);
+    let pedido: Parameters<ConfirmationService['confirm']>[0] | undefined;
+    conf.confirm = (c) => { pedido = c; return conf; };
+    comp.motivoQuitar.set('ya no aplica');
+    comp.confirmarQuitar(RESP.sucursales[0].reglas[0]);
+    expect(pedido?.acceptButtonProps).toMatchObject({ severity: 'danger' });
+    expect(pedido?.rejectButtonProps).toMatchObject({ severity: 'secondary', text: true });
   });
 
   it('desde un renglón la sucursal y la caja vienen puestas; el envío lleva los pesos como número', async () => {

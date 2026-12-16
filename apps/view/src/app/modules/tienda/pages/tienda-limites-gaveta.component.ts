@@ -115,9 +115,9 @@ import {
                   <td data-label="Aviso, en efectivo" role="cell" class="comm-num">
                     <span class="lg-sin"><i class="pi pi-minus-circle" aria-hidden="true"></i> Sin límite</span>
                   </td>
-                  <td data-label="Máximo, en efectivo" role="cell" class="comm-num lg-terc">—</td>
-                  <td data-label="Desde" role="cell" class="lg-terc">—</td>
-                  <td data-label="Lo fijó" role="cell" class="lg-terc">—</td>
+                  <td data-label="Máximo, en efectivo" role="cell" class="comm-num lg-vacio">—</td>
+                  <td data-label="Desde" role="cell" class="lg-vacio">—</td>
+                  <td data-label="Lo fijó" role="cell" class="lg-vacio">—</td>
                 }
                 <td class="lg-acc dt-actions" role="cell">
                   <button pButton type="button" size="small" [text]="true"
@@ -233,6 +233,7 @@ import {
     .lg-fila:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
     .lg-monto { color: var(--fg-1); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
     .lg-terc { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
+    .lg-vacio { color: var(--text-muted); }
     .lg-sin { display: inline-flex; gap: var(--sp-1); align-items: center; color: var(--fg-2); }
     .lg-acc { width: 4rem; }
     .lg-nota { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
@@ -389,6 +390,7 @@ export class TiendaLimitesGavetaComponent {
       header: 'Quitar el límite',
       message: `${a?.para ?? ''} de ${a ? warehouseName(a.warehouse_code) : ''}: deja de regir hoy. Los turnos abiertos siguen con el suyo.`,
       acceptLabel: 'Quitar límite', rejectLabel: 'Cancelar',
+      acceptButtonProps: { severity: 'danger' }, rejectButtonProps: { severity: 'secondary', text: true },
       accept: () => this.quitar(g),
     });
   }
