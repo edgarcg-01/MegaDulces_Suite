@@ -151,7 +151,7 @@ interface FilaValeLlegada {
   abierto_por: string | null;
 }
 
-interface FilaEmbarque {
+export interface FilaEmbarque {
   origen: string;
   serie: number;
   folio: string;
@@ -373,8 +373,6 @@ export class ReceivingSessionService {
 
   private abrir(dto: OpenSessionDto, sourceKind: NonNullable<OpenSessionDto['source_kind']>, clientUuid: string | null) {
     return this.tk.run(async (trx) => {
-      const userId = this.tenantCtx.get()?.userId || null;
-
       // `[WMS-REC.19]` Reintento de una apertura que ya entró: se devuelve ESE vale. Va antes del
       // guardia de "folio ya recibido", que si no le contestaría al equipo con su propio vale.
       if (clientUuid) {
@@ -392,6 +390,7 @@ export class ReceivingSessionService {
       // `[WMS-REC.17]` Traspaso: el vale se abre desde el EMBARQUE de quien manda.
       let embarque: FilaEmbarque | null = null;
       if (sourceKind === 'erp_transfer') {
+        await this.candadoDeTraspaso(trx, String(dto.erp_sucursal).trim());
         const [e] = await this.embarques(trx, {
           key: { origen: String(dto.erp_sucursal).trim(), serie: Number(dto.erp_serie), folio: String(dto.erp_folio).trim() },
         });
@@ -463,17 +462,6 @@ export class ReceivingSessionService {
           'No pude determinar el almacén de destino: configura el mapa sucursal→almacén ("Almacenes×sucursal")',
         );
 
-      const year = new Date().getFullYear();
-      const seqRes = await trx.raw(
-        `INSERT INTO commercial.receiving_session_sequences (tenant_id, year, last_seq)
-           VALUES (public.current_tenant_id(), ?, 1)
-         ON CONFLICT (tenant_id, year)
-           DO UPDATE SET last_seq = commercial.receiving_session_sequences.last_seq + 1
-         RETURNING last_seq`,
-        [year],
-      );
-      const folio = `VE-${year}-${String(seqRes.rows[0].last_seq).padStart(5, '0')}`;
-
       // El proveedor se AUTOLLENA desde la orden del ERP (código o razón social). En un
       // traspaso es el código `TI###` con que Kepler nombra a la sucursal que EMBARCA, sólo
       // si el mapa lo resuelve sin ambigüedad; si no, queda vacío. El origen del vale no
@@ -484,22 +472,16 @@ export class ReceivingSessionService {
           ? await this.codigoTraspasoDe(trx, embarque.origen_warehouse_id)
           : (dto.supplier_code || null);
 
-      const [session] = await trx('commercial.receiving_sessions')
-        .insert({
-          tenant_id: trx.raw('public.current_tenant_id()'),
-          folio,
-          warehouse_id: warehouseId,
-          supplier_code: supplierCode,
-          source_kind: sourceKind,
-          source_ref: sourceRef,
-          status: 'open',
-          notes: dto.notes || null,
-          created_by: userId,
-          // Sólo con llave: así el código no depende de que la migración ya esté aplicada
-          // para los equipos que todavía no la mandan.
-          ...(clientUuid ? { client_uuid: clientUuid } : {}),
-        })
-        .returning('*');
+      const sessionId = await this.altaDeVale(trx, {
+        warehouse_id: warehouseId,
+        supplier_code: supplierCode,
+        source_kind: sourceKind,
+        source_ref: sourceRef,
+        notes: dto.notes || null,
+        // Sólo con llave: así el código no depende de que la migración ya esté aplicada
+        // para los equipos que todavía no la mandan.
+        ...(clientUuid ? { client_uuid: clientUuid } : {}),
+      });
 
       // Precarga de lo que el vale espera: de la orden de entrada o, en un traspaso
       // (`[WMS-REC.17]`), de lo que la sucursal de origen subió al camión.
@@ -510,24 +492,80 @@ export class ReceivingSessionService {
         : embarque
           ? { tipo: 'traspaso', sucursal: embarque.origen, serie: embarque.serie, folio: embarque.folio }
           : null;
-      if (doc) {
-        const lineas = (await this.lineasEsperadas(trx, [doc])).get(claveDoc(doc)) ?? [];
-        if (lineas.length)
-          await trx('commercial.receiving_lines').insert(
-            lineas.map((el) => ({
-              tenant_id: trx.raw('public.current_tenant_id()'),
-              session_id: session.id,
-              product_id: el.product_id,
-              expected_sku: el.expected_sku,
-              expected_name: el.expected_name,
-              expected_qty: el.expected_qty,
-              received_qty: 0,
-              discrepancy_kind: 'pending',
-            })),
-          );
-      }
-      return this.detailTx(trx, session.id);
+      if (doc) await this.precargarRenglones(trx, sessionId, (await this.lineasEsperadas(trx, [doc])).get(claveDoc(doc)) ?? []);
+      return this.detailTx(trx, sessionId);
     });
+  }
+
+  /** `[PQ.190]` Abrir un embarque solo y abrir su carga hacen fila: si no, los dos no ven vale y el embarque queda con dos. */
+  async candadoDeTraspaso(trx: Knex.Transaction, origen: string): Promise<void> {
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`recepcion-traspaso:${origen}`]);
+  }
+
+  /** Da de alta el vale con su folio `VE-AAAA-NNNNN`. Todos los caminos que abren pasan por aquí. */
+  private async altaDeVale(
+    trx: Knex.Transaction,
+    vale: {
+      warehouse_id: string; supplier_code: string | null; source_kind: NonNullable<OpenSessionDto['source_kind']>;
+      source_ref: string | null; notes: string | null; client_uuid?: string;
+    },
+  ): Promise<string> {
+    const year = new Date().getFullYear();
+    const seqRes = await trx.raw(
+      `INSERT INTO commercial.receiving_session_sequences (tenant_id, year, last_seq)
+         VALUES (public.current_tenant_id(), ?, 1)
+       ON CONFLICT (tenant_id, year)
+         DO UPDATE SET last_seq = commercial.receiving_session_sequences.last_seq + 1
+       RETURNING last_seq`,
+      [year],
+    );
+    const [session] = await trx('commercial.receiving_sessions')
+      .insert({
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        folio: `VE-${year}-${String(seqRes.rows[0].last_seq).padStart(5, '0')}`,
+        status: 'open',
+        created_by: this.tenantCtx.get()?.userId || null,
+        ...vale,
+      })
+      .returning('id');
+    return String(session.id);
+  }
+
+  /** Lo que el vale espera, un renglón por renglón del documento. */
+  private async precargarRenglones(trx: Knex.Transaction, sessionId: string, lineas: AndenLineaOffline[]): Promise<void> {
+    if (!lineas.length) return;
+    await trx('commercial.receiving_lines').insert(
+      lineas.map((el) => ({
+        tenant_id: trx.raw('public.current_tenant_id()'),
+        session_id: sessionId,
+        product_id: el.product_id,
+        expected_sku: el.expected_sku,
+        expected_name: el.expected_name,
+        expected_qty: el.expected_qty,
+        received_qty: 0,
+        discrepancy_kind: 'pending',
+      })),
+    );
+  }
+
+  /**
+   * `[PQ.190]` Un vale por embarque, todos en la transacción de quien llama (la carga se abre completa o no se abre). Quien
+   * llama ya comprobó el alcance, que tienen almacén y que nadie los abrió.
+   */
+  async abrirValesDeTraspaso(trx: Knex.Transaction, embarques: FilaEmbarque[]): Promise<void> {
+    if (!embarques.length) return;
+    const docs = embarques.map((e): DocErp => ({ tipo: 'traspaso', sucursal: e.origen, serie: e.serie, folio: e.folio }));
+    const lineas = await this.lineasEsperadas(trx, docs);
+    const codigo = new Map<string | null, string | null>();
+    for (const [i, e] of embarques.entries()) {
+      if (!e.warehouse_id) throw new BadRequestException(`El embarque ${e.folio} no tiene almacén de destino configurado`);
+      if (!codigo.has(e.origen_warehouse_id)) codigo.set(e.origen_warehouse_id, await this.codigoTraspasoDe(trx, e.origen_warehouse_id));
+      const id = await this.altaDeVale(trx, {
+        warehouse_id: e.warehouse_id, supplier_code: codigo.get(e.origen_warehouse_id) ?? null, source_kind: 'erp_transfer',
+        source_ref: transferRef(e), notes: null,
+      });
+      await this.precargarRenglones(trx, id, lineas.get(claveDoc(docs[i])) ?? []);
+    }
   }
 
   /**
@@ -987,7 +1025,7 @@ export class ReceivingSessionService {
    * expresiones que los índices que ya existen: `ix_kdm1_venta_fecha` para la ventana,
    * `ix_kdm1_venta_doc` para un embarque exacto y `ix_kdm1_abono_doc` para la recepción.
    */
-  private async embarques(
+  async embarques(
     trx: Knex.Transaction,
     f: { key?: TransferKey; folio?: string; ventana?: boolean; conRenglones?: boolean },
   ): Promise<Array<FilaEmbarque & { line_count?: number }>> {
@@ -1458,7 +1496,7 @@ export class ReceivingSessionService {
 
   private escanear(sessionId: string, dto: ScanDto, qty: number, clientUuid: string | null) {
     return this.tk.run(async (trx) => {
-      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first();
+      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).forShare().first();
       if (!session) throw new NotFoundException('Sesión no encontrada');
       if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
 
@@ -1544,7 +1582,7 @@ export class ReceivingSessionService {
     return { ...(await this.detailTx(trx, session.id)), scan };
   }
 
-  private contextoDeLectura(trx: Knex.Transaction): ContextoDeLectura {
+  contextoDeLectura(trx: Knex.Transaction): ContextoDeLectura {
     return {
       userId: this.tenantCtx.get()?.userId || null,
       tenantId: this.tenantCtx.get()?.tenantId || null,
@@ -1558,7 +1596,7 @@ export class ReceivingSessionService {
   async undoScan(sessionId: string, scanId: string): Promise<Record<string, unknown>> {
     if (!UUID.test(sessionId) || !UUID.test(scanId)) throw new BadRequestException('id inválido');
     return this.tk.run(async (trx): Promise<Record<string, unknown>> => {
-      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first('id', 'status', 'source_kind');
+      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).forShare().first('id', 'status', 'source_kind');
       if (!session) throw new NotFoundException('Sesión no encontrada');
       if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
       if (session.source_kind !== 'erp_transfer') throw new BadRequestException('Sólo el vale de traspaso guarda lecturas');
@@ -1571,7 +1609,7 @@ export class ReceivingSessionService {
   async setLine(sessionId: string, lineId: string, patch: { received_qty?: number; discrepancy_kind?: DiscrepancyKind; notes?: string }) {
     if (!UUID.test(sessionId) || !UUID.test(lineId)) throw new BadRequestException('id inválido');
     return this.tk.run(async (trx) => {
-      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first();
+      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).forShare().first();
       if (!session) throw new NotFoundException('Sesión no encontrada');
       if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
       const line = await trx('commercial.receiving_lines').where({ id: lineId, session_id: sessionId }).forUpdate().first();
@@ -1642,149 +1680,156 @@ export class ReceivingSessionService {
     const motivo = expiryWaiver ? motivoValido(expiryWaiver.reason) : null;
     if (expiryWaiver && !motivo)
       throw new BadRequestException('Escribe por qué se cierra sin fecha (al menos 5 letras)');
-    return this.tk.run(async (trx) => {
-      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first();
-      if (!session) throw new NotFoundException('Sesión no encontrada');
-      if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
+    return this.tk.run((trx) => this.cerrarEnTx(trx, sessionId, motivo));
+  }
 
-      // ADR-044 — guard de cierre: un vale NO se cierra con mercancía retenida por un
-      // rojo sin resolver. Cerrarlo declararía como recibido algo que nunca entró al
-      // inventario (el rojo no escribe stock hasta que un supervisor autoriza).
-      const held = await trx('commercial.receiving_lot_captures as c')
-        .join('commercial.receiving_lines as l', function () {
-          this.on('l.tenant_id', '=', 'c.tenant_id').andOn('l.id', '=', 'c.receiving_line_id');
-        })
+  /**
+   * El cierre, en la transacción de quien llama: `close()` o la carga de traspaso (`[PQ.190]`), que cierra varios vales y
+   * comprueba en la misma transacción que nadie contó nada más. `motivo`: por qué se cierra sin fechas, ya validado.
+   * Toma el vale en exclusivo: espera lo que se esté contando, que si no entraría después de dar de alta la existencia.
+   */
+  async cerrarEnTx(trx: Knex.Transaction, sessionId: string, motivo: string | null): Promise<Record<string, unknown>> {
+    const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).forUpdate().first();
+    if (!session) throw new NotFoundException('Sesión no encontrada');
+    if (session.status !== 'open') throw new ConflictException(`La sesión está ${session.status}`);
+
+    // ADR-044 — guard de cierre: un vale NO se cierra con mercancía retenida por un
+    // rojo sin resolver. Cerrarlo declararía como recibido algo que nunca entró al
+    // inventario (el rojo no escribe stock hasta que un supervisor autoriza).
+    const held = await trx('commercial.receiving_lot_captures as c')
+      .join('commercial.receiving_lines as l', function () {
+        this.on('l.tenant_id', '=', 'c.tenant_id').andOn('l.id', '=', 'c.receiving_line_id');
+      })
+      .where('l.session_id', sessionId)
+      .where('c.status', 'pending_authorization')
+      .count({ n: '*' })
+      .first();
+    const heldCount = Number(held?.n || 0);
+    if (heldCount > 0)
+      throw new ConflictException(
+        `El vale tiene ${heldCount} captura(s) de lote pendientes de autorización: autoriza o rechaza antes de cerrar`,
+      );
+
+    const userId = this.tenantCtx.get()?.userId || null;
+
+    // ── [CE.2.1] Toda entrada con caducidad ────────────────────────────────
+    const sinFecha = renglonesSinFecha(await this.renglonesParaFecha(trx, sessionId, session.supplier_code ?? null));
+    if (sinFecha.length && !motivo) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'expiry_missing',
+        message:
+          `Faltan fechas de caducidad en ${sinFecha.length} renglón(es). Captúralas (o márcalas «sin caducidad») ` +
+          'antes de cerrar; si no se puede, un supervisor puede cerrarlo dejando el motivo.',
+        lines: sinFecha,
+      });
+    }
+    if (sinFecha.length && motivo) {
+      await trx('commercial.receiving_sessions').where({ id: sessionId }).update({
+        expiry_waiver_reason: motivo,
+        expiry_waiver_by: userId,
+        expiry_waiver_at: trx.fn.now(),
+      });
+      this.logger.warn(`Vale ${session.folio}: cerrado con ${sinFecha.length} renglón(es) sin fecha — motivo: ${motivo}`);
+    }
+
+    // ── LUZ VERDE: la mercancía confirmada entra a inventario ──────────────
+    //
+    // Un movimiento 'in' por renglón recibido, en el lote 'NA' (sin fecha). El
+    // trigger trg_rebalance_stock_lots mantiene el invariante solo; la fecha se
+    // agrega después en Caducidades reclasificando NA → lote fechado.
+    //
+    // Idempotente sin columna nueva: si ya existen movimientos de esta sesión en
+    // el ledger, el stock ya se dio de alta y no se repite. Así un reintento del
+    // cierre (timeout, doble clic) no duplica existencia.
+    const yaDadoDeAlta = await trx('commercial.stock_movements')
+      .where({ reference_type: 'receiving_session', reference_id: sessionId })
+      .first('id');
+
+    if (!yaDadoDeAlta) {
+      // Se descuenta lo que una captura de lote ya haya dado de alta ANTES del
+      // cierre (la pantalla del auditor permite capturar con el vale abierto). Sin
+      // esto, capturar primero y cerrar después contaría la mercancía dos veces.
+      const recibidos = await trx('commercial.receiving_lines as l')
         .where('l.session_id', sessionId)
-        .where('c.status', 'pending_authorization')
+        .whereNotNull('l.product_id')
+        .where('l.received_qty', '>', 0)
+        .select(
+          'l.product_id',
+          'l.received_qty',
+          trx.raw(`COALESCE((
+            SELECT SUM(c.quantity)
+              FROM commercial.receiving_lot_captures c
+              JOIN commercial.stock_movements m ON m.id = c.stock_movement_id
+             WHERE c.receiving_line_id = l.id
+               AND m.movement_type = 'in'
+          ), 0)::numeric AS ya_dado_de_alta`),
+        );
+
+      for (const l of recibidos) {
+        const falta = Number(l.received_qty) - Number(l.ya_dado_de_alta || 0);
+        if (falta <= 0) continue;
+        await this.inventory.recordMovementInTx(trx, {
+          warehouse_id: session.warehouse_id,
+          product_id: l.product_id,
+          movement_type: 'in',
+          quantity: falta,
+          reference_type: 'receiving_session',
+          reference_id: sessionId,
+          notes: `Recepción ${session.folio}${session.source_ref ? ` · ERP ${session.source_ref}` : ''}`,
+        });
+      }
+      this.logger.log(
+        `Vale ${session.folio}: ${recibidos.length} renglón(es) dados de alta en ${session.warehouse_id}`,
+      );
+
+      // Lo que se recibió pero no tiene producto del catálogo queda FUERA del alta.
+      // Se avisa fuerte: es mercancía física que el inventario no va a conocer.
+      const huerfanos = await trx('commercial.receiving_lines')
+        .where({ session_id: sessionId })
+        .whereNull('product_id')
+        .where('received_qty', '>', 0)
         .count({ n: '*' })
         .first();
-      const heldCount = Number((held as any)?.n || 0);
-      if (heldCount > 0)
-        throw new ConflictException(
-          `El vale tiene ${heldCount} captura(s) de lote pendientes de autorización: autoriza o rechaza antes de cerrar`,
+      const nHuerfanos = Number(huerfanos?.n || 0);
+      if (nHuerfanos > 0)
+        this.logger.warn(
+          `Vale ${session.folio}: ${nHuerfanos} renglón(es) recibidos SIN producto en el catálogo — ` +
+            'esa mercancía NO entró a inventario. Hay que darla de alta en el catálogo y recibirla aparte.',
         );
+    }
 
-      const userId = this.tenantCtx.get()?.userId || null;
+    await trx('commercial.receiving_lines')
+      .where({ session_id: sessionId, discrepancy_kind: 'pending' })
+      .where('expected_qty', '>', 0)
+      .update({ discrepancy_kind: 'faltante', updated_at: trx.fn.now() });
+    // pending con expected=0 y received=0 → ok (línea vacía)
+    await trx('commercial.receiving_lines')
+      .where({ session_id: sessionId, discrepancy_kind: 'pending' })
+      .update({ discrepancy_kind: 'ok', updated_at: trx.fn.now() });
 
-      // ── [CE.2.1] Toda entrada con caducidad ────────────────────────────────
-      const sinFecha = renglonesSinFecha(await this.renglonesParaFecha(trx, sessionId, session.supplier_code ?? null));
-      if (sinFecha.length && !motivo) {
-        throw new ConflictException({
-          statusCode: 409,
-          code: 'expiry_missing',
-          message:
-            `Faltan fechas de caducidad en ${sinFecha.length} renglón(es). Captúralas (o márcalas «sin caducidad») ` +
-            'antes de cerrar; si no se puede, un supervisor puede cerrarlo dejando el motivo.',
-          lines: sinFecha,
-        });
-      }
-      if (sinFecha.length && motivo) {
-        await trx('commercial.receiving_sessions').where({ id: sessionId }).update({
-          expiry_waiver_reason: motivo,
-          expiry_waiver_by: userId,
-          expiry_waiver_at: trx.fn.now(),
-        });
-        this.logger.warn(`Vale ${session.folio}: cerrado con ${sinFecha.length} renglón(es) sin fecha — motivo: ${motivo}`);
-      }
+    // ── WMS-REC.8 — el reclamo del faltante (ADR-053) ─────────────────────
+    //
+    // Acá, y no antes: recién en las dos sentencias de arriba el `pending` se volvió
+    // `faltante`, así que este es el momento en que el faltante queda FIRME. Y acá, y
+    // no en la Puerta 1: el cotejo corre contra el chofer y el andén ocupado es el
+    // recurso caro — el reclamo no le agrega un solo toque al camión esperando.
+    //
+    // Va en la MISMA trx que el cierre a propósito: un vale que cierra sin dejar el
+    // reclamo es exactamente el bug que este item viene a arreglar (el faltante se
+    // detectaba, se mostraba, y se evaporaba). Si no se puede escribir, no se cierra.
+    //
+    // El faltante NO se recalcula: se lee de `discrepancy_kind`, que es la autoridad.
+    const reclamos = await this.claims.raiseForSessionInTx(trx, session);
 
-      // ── LUZ VERDE: la mercancía confirmada entra a inventario ──────────────
-      //
-      // Un movimiento 'in' por renglón recibido, en el lote 'NA' (sin fecha). El
-      // trigger trg_rebalance_stock_lots mantiene el invariante solo; la fecha se
-      // agrega después en Caducidades reclasificando NA → lote fechado.
-      //
-      // Idempotente sin columna nueva: si ya existen movimientos de esta sesión en
-      // el ledger, el stock ya se dio de alta y no se repite. Así un reintento del
-      // cierre (timeout, doble clic) no duplica existencia.
-      const yaDadoDeAlta = await trx('commercial.stock_movements')
-        .where({ reference_type: 'receiving_session', reference_id: sessionId })
-        .first('id');
-
-      if (!yaDadoDeAlta) {
-        // Se descuenta lo que una captura de lote ya haya dado de alta ANTES del
-        // cierre (la pantalla del auditor permite capturar con el vale abierto). Sin
-        // esto, capturar primero y cerrar después contaría la mercancía dos veces.
-        const recibidos = await trx('commercial.receiving_lines as l')
-          .where('l.session_id', sessionId)
-          .whereNotNull('l.product_id')
-          .where('l.received_qty', '>', 0)
-          .select(
-            'l.product_id',
-            'l.received_qty',
-            trx.raw(`COALESCE((
-              SELECT SUM(c.quantity)
-                FROM commercial.receiving_lot_captures c
-                JOIN commercial.stock_movements m ON m.id = c.stock_movement_id
-               WHERE c.receiving_line_id = l.id
-                 AND m.movement_type = 'in'
-            ), 0)::numeric AS ya_dado_de_alta`),
-          );
-
-        for (const l of recibidos) {
-          const falta = Number(l.received_qty) - Number(l.ya_dado_de_alta || 0);
-          if (falta <= 0) continue;
-          await this.inventory.recordMovementInTx(trx, {
-            warehouse_id: session.warehouse_id,
-            product_id: l.product_id,
-            movement_type: 'in',
-            quantity: falta,
-            reference_type: 'receiving_session',
-            reference_id: sessionId,
-            notes: `Recepción ${session.folio}${session.source_ref ? ` · ERP ${session.source_ref}` : ''}`,
-          });
-        }
-        this.logger.log(
-          `Vale ${session.folio}: ${recibidos.length} renglón(es) dados de alta en ${session.warehouse_id}`,
-        );
-
-        // Lo que se recibió pero no tiene producto del catálogo queda FUERA del alta.
-        // Se avisa fuerte: es mercancía física que el inventario no va a conocer.
-        const huerfanos = await trx('commercial.receiving_lines')
-          .where({ session_id: sessionId })
-          .whereNull('product_id')
-          .where('received_qty', '>', 0)
-          .count({ n: '*' })
-          .first();
-        const nHuerfanos = Number((huerfanos as any)?.n || 0);
-        if (nHuerfanos > 0)
-          this.logger.warn(
-            `Vale ${session.folio}: ${nHuerfanos} renglón(es) recibidos SIN producto en el catálogo — ` +
-              'esa mercancía NO entró a inventario. Hay que darla de alta en el catálogo y recibirla aparte.',
-          );
-      }
-
-      await trx('commercial.receiving_lines')
-        .where({ session_id: sessionId, discrepancy_kind: 'pending' })
-        .where('expected_qty', '>', 0)
-        .update({ discrepancy_kind: 'faltante', updated_at: trx.fn.now() });
-      // pending con expected=0 y received=0 → ok (línea vacía)
-      await trx('commercial.receiving_lines')
-        .where({ session_id: sessionId, discrepancy_kind: 'pending' })
-        .update({ discrepancy_kind: 'ok', updated_at: trx.fn.now() });
-
-      // ── WMS-REC.8 — el reclamo del faltante (ADR-053) ─────────────────────
-      //
-      // Acá, y no antes: recién en las dos sentencias de arriba el `pending` se volvió
-      // `faltante`, así que este es el momento en que el faltante queda FIRME. Y acá, y
-      // no en la Puerta 1: el cotejo corre contra el chofer y el andén ocupado es el
-      // recurso caro — el reclamo no le agrega un solo toque al camión esperando.
-      //
-      // Va en la MISMA trx que el cierre a propósito: un vale que cierra sin dejar el
-      // reclamo es exactamente el bug que este item viene a arreglar (el faltante se
-      // detectaba, se mostraba, y se evaporaba). Si no se puede escribir, no se cierra.
-      //
-      // El faltante NO se recalcula: se lee de `discrepancy_kind`, que es la autoridad.
-      const reclamos = await this.claims.raiseForSessionInTx(trx, session);
-
-      await trx('commercial.receiving_sessions').where({ id: sessionId }).update({
-        status: 'closed', closed_at: trx.fn.now(), closed_by: userId, updated_at: trx.fn.now(),
-      });
-      const detalle = await this.detailTx(trx, sessionId);
-      // El andén decía "El proveedor lo va a ver en su scorecard" sin que existiera
-      // registro alguno. Ahora el cierre devuelve QUÉ se levantó y a quién, así que la
-      // pantalla puede decir la verdad en vez de una promesa.
-      return { ...detalle, claims: reclamos };
+    await trx('commercial.receiving_sessions').where({ id: sessionId }).update({
+      status: 'closed', closed_at: trx.fn.now(), closed_by: userId, updated_at: trx.fn.now(),
     });
+    const detalle = await this.detailTx(trx, sessionId);
+    // El andén decía "El proveedor lo va a ver en su scorecard" sin que existiera
+    // registro alguno. Ahora el cierre devuelve QUÉ se levantó y a quién, así que la
+    // pantalla puede decir la verdad en vez de una promesa.
+    return { ...detalle, claims: reclamos };
   }
 
   /**
@@ -1984,9 +2029,12 @@ export class ReceivingSessionService {
   async cancel(sessionId: string) {
     if (!UUID.test(sessionId)) throw new BadRequestException('session_id inválido');
     return this.tk.run(async (trx) => {
-      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).first();
+      const session = await trx('commercial.receiving_sessions').where({ id: sessionId }).forUpdate().first();
       if (!session) throw new NotFoundException('Sesión no encontrada');
       if (session.status === 'closed') throw new ConflictException('No se puede cancelar una sesión cerrada');
+      // `[PQ.190]` Mientras se cuenta una carga, en este vale puede haber cajas de otro embarque: cancelarlo las perdería.
+      const leido = await trx('commercial.receiving_scans').where({ session_id: sessionId }).whereNull('undone_at').first('id');
+      if (leido) throw new ConflictException('Este vale tiene cajas contadas. Bórralas con «Recontar» antes de cancelarlo.');
       await trx('commercial.receiving_sessions').where({ id: sessionId }).update({
         status: 'cancelled', updated_at: trx.fn.now(),
       });
