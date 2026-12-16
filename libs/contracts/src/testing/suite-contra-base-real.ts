@@ -70,6 +70,11 @@ export interface BaseReal {
  * va a escribir — antes eso pasaba sin una sola línea.
  */
 export interface OpcionesBaseReal {
+  /**
+   * `[CAH.2.2]` De qué variable de entorno sale la URL. Por omisión `TP_IT_DB`. Como atajo, el 3er
+   * parámetro acepta directamente el NOMBRE de la variable: `baseRealDisponible(q, e, 'CAH_IT_DB')`.
+   */
+  variable?: string;
   /** Una base no local se acepta con `TP_IT_PROD_ROLLBACK=revertir`; sin la bandera, lanza. */
   admiteProdRevertida?: boolean;
   /** La suite SÓLO corre con `TP_IT_PROD_ROLLBACK=revertir`; sin la bandera, no mide y lo declara. */
@@ -81,10 +86,18 @@ export interface OpcionesBaseReal {
  *   «el buscador del folio no se ejerce contra base real», «la simulación no corre». Se imprime
  *   tal cual, sin recortarle nada, para que el aviso sirva leído suelto en el log.
  * @param etiqueta Código del tracker, para poder rastrear el aviso.
- * @param opciones Sólo para la excepción de prod revertida; ver `OpcionesBaseReal`.
+ * @param opciones El NOMBRE de la variable de entorno (atajo de `[CAH.2.2]`) o un
+ *   `OpcionesBaseReal`. Las dos formas conviven a propósito: `[CAH.2.2]` ya llamaba con el
+ *   nombre suelto y ese contrato no se rompe.
  */
-export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, opciones: OpcionesBaseReal = {}): BaseReal {
-  const URL = process.env.TP_IT_DB ?? '';
+export function baseRealDisponible(
+  queNoSeMide: string,
+  etiqueta?: string,
+  opciones: string | OpcionesBaseReal = {},
+): BaseReal {
+  const o: OpcionesBaseReal = typeof opciones === 'string' ? { variable: opciones } : opciones;
+  const variable = o.variable ?? 'TP_IT_DB';
+  const URL = process.env[variable] ?? '';
   const marca = etiqueta ? `${etiqueta} ` : '';
   const revertida = process.env.TP_IT_PROD_ROLLBACK === 'revertir';
   const avisoDeEscritura = (): void =>
@@ -92,7 +105,7 @@ export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, opcio
       `${marca}⚠️ corriendo contra «${hostDe(URL)}» con TP_IT_PROD_ROLLBACK=revertir: ESCRIBE, en una transacción que se revierte.\n`,
     );
 
-  if (URL && opciones.exigeProdRevertida) {
+  if (URL && o.exigeProdRevertida) {
     if (!revertida) {
       process.stderr.write(`${marca}NO MEDIDO: sin TP_IT_PROD_ROLLBACK=revertir, ${queNoSeMide}.\n`);
       return { medir: false, URL };
@@ -109,19 +122,19 @@ export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, opcio
     // llegan a la salida. Los 58 archivos del inventario declaraban con `console.log`: la
     // declaración estaba escrita en el código y era **invisible** para quien corría las
     // pruebas — 645 saltadas sin una línea en pantalla, que se leen como verde.
-    process.stderr.write(`${marca}NO MEDIDO: sin TP_IT_DB, ${queNoSeMide}.\n`);
+    process.stderr.write(`${marca}NO MEDIDO: sin ${variable}, ${queNoSeMide}.\n`);
     return { medir: false, URL };
   }
   if (!PATRON_LOCAL.test(URL)) {
-    if (opciones.admiteProdRevertida && revertida) {
+    if (o.admiteProdRevertida && revertida) {
       avisoDeEscritura();
       return { medir: true, URL };
     }
     throw new Error(
-      `${marca}TP_IT_DB apunta a «${hostDe(URL)}», que no es localhost ni 127.0.0.1.\n` +
+      `${marca}${variable} apunta a «${hostDe(URL)}», que no es localhost ni 127.0.0.1.\n` +
         `Estas pruebas ESCRIBEN: contra esa base no se corren.\n` +
         `Antes esto se saltaba en silencio y la corrida se leía verde; ahora es un rojo a propósito.\n` +
-        `Para saltarlas, quita TP_IT_DB del entorno; para correrlas, apúntala a un Postgres local.`,
+        `Para saltarlas, quita ${variable} del entorno; para correrlas, apúntala a un Postgres local.`,
     );
   }
   return { medir: true, URL };
