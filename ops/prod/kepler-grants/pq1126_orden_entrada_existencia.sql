@@ -13,7 +13,9 @@
 --   kdik.c5              cantidad de entradas acumuladas, cruda                               (126 de 142)
 --   kdik.c8              valor de las entradas acumuladas                                     (126 de 142)
 --   kdik.c16             costo unitario de la última entrada (importe a costo ÷ cantidad)     (142 de 142)
---   kdik.c14, kdik.c15   fecha de la última entrada
+--   kdik.c14             fecha de la última entrada (en el 83006 de la 01: 16-dic, la de su orden 0001068)
+--   ⛔ kdik.c15 NO va: el anexo R §3g la daba como fecha de la última entrada, y en el 83006 de la 01 dice
+--      15-sep con una entrada del 16-dic (medido el 2026-12-16). Qué guarda, NO MEDIDO.
 --   `kepler_push` ya tiene, por la venta y la salida: kdil.c7, kdil.c9, kdik.c6, kdik.c9 (no se repiten aquí).
 --
 -- ⛔ Lo que NO se da, a propósito:
@@ -33,13 +35,13 @@
 --   node /tmp/k.js /tmp/g.sql --usuario sa --servidores 01 --aplicar    (aplica y comprueba)
 -- Después, el ensayo otra vez: los dos controles negativos tienen que dejar de rebotar (y el ensayo se amplía para
 -- escribir existencia y costo, siempre con ROLLBACK).
--- verificar: SELECT has_column_privilege('kepler_push', 'md.kdil', 'c8', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdil', 'c6', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c5', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c8', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c14', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c15', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c16', 'UPDATE')
+-- verificar: SELECT has_column_privilege('kepler_push', 'md.kdil', 'c8', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdil', 'c6', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c5', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c8', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c14', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdik', 'c16', 'UPDATE')
 
 GRANT USAGE ON SCHEMA md TO kepler_push;
 GRANT SELECT ON md.kdil, md.kdik TO kepler_push;
 GRANT UPDATE (c6, c8) ON md.kdil TO kepler_push;
-GRANT UPDATE (c5, c8, c14, c15, c16) ON md.kdik TO kepler_push;
+GRANT UPDATE (c5, c8, c14, c16) ON md.kdik TO kepler_push;
 
 -- Para revertir:
 -- REVOKE UPDATE (c6, c8) ON md.kdil FROM kepler_push;
--- REVOKE UPDATE (c5, c8, c14, c15, c16) ON md.kdik FROM kepler_push;
+-- REVOKE UPDATE (c5, c8, c14, c16) ON md.kdik FROM kepler_push;
