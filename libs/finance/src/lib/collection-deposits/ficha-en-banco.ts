@@ -87,6 +87,15 @@ export function clasificarFichaEnBanco(f: FilaFichaEnBanco, diaDeposito: string 
   return { ...base, estado: cubre ? 'no_aparece' : 'banco_sin_cargar' };
 }
 
+/**
+ * `[CAU.1.9]` ¿La ficha se liga sola a su cobro? Sólo cuando las tres pruebas dicen lo mismo: el cliente la mandó, el
+ * banco tiene UN abono que le corresponde y la conciliación ya ligó ese abono a un cobro de Kepler del MISMO cliente; y
+ * ninguna otra ficha reclama ese abono. Es la misma regla del botón «Ligar las N que el banco confirma». Pura.
+ */
+export function seLigaSola(b: FichaEnBanco | null | undefined): b is FichaEnBanco & { cobro: CobroLigado } {
+  return !!b && b.estado === 'aplicado' && !!b.cobro && !b.disputado_con;
+}
+
 /** Marca las fichas que apuntan al mismo abono único: un depósito no paga dos fichas. */
 export function marcarDisputas(porFicha: Map<string, FichaEnBanco>): void {
   const dueno = new Map<string, string>();

@@ -8,6 +8,7 @@ import { CobranzaGateway } from './cobranza.gateway';
 import { CobranzaGapScannerService } from './cobranza-gap-scanner.service';
 import { CustomerDepositsService } from './customer-deposits.service';
 import { FichasAvisoBancoService } from './fichas-aviso-banco.service';
+import { FichasLigaAutomaticaService } from './fichas-liga-automatica.service';
 import { CustomerDepositPublicController, CustomerDepositsController } from './customer-deposits.controller';
 
 /**
@@ -34,7 +35,9 @@ import { CustomerDepositPublicController, CustomerDepositsController } from './c
   // [CC.33] Y desde hoy SÍ escribe un cobro en Kepler, bajo interruptor por sucursal y bandera de proceso.
   // ⛔ Escribir no es timbrar: el complemento lo emite el programa de Kepler (CC.26).
   providers: [CollectionDepositsService, CobranzaGateway, CobranzaGapScannerService, CustomerDepositsService,
-    PgListenService, FichasAvisoBancoService, KeplerCobroSinkAdapter],
+    PgListenService, FichasAvisoBancoService, KeplerCobroSinkAdapter,
+    // [CAU.1.9] La ficha del cliente se liga sola cuando el banco y Kepler la confirman (sólo en el worker).
+    FichasLigaAutomaticaService],
   // [CB.103.1] El escritor se EXPORTA para que la pasada de los cobros de terminal (FinanceBankModule) use esta misma
   // instancia: declararlo otra vez allá abriría un segundo pozo de conexiones contra cada Kepler de sucursal.
   exports: [CollectionDepositsService, CustomerDepositsService, KeplerCobroSinkAdapter],

@@ -10,8 +10,13 @@ import { CollectionDepositsService } from './collection-deposits.service';
 import { CobranzaGateway } from './cobranza.gateway';
 import { KeplerCobroSinkAdapter, escrituraDeCobroEncendida, type ResultadoCobroKepler } from '../customer-ledger/kepler-cobro-sink.adapter';
 import {
-  FichaEnBanco, FilaFichaEnBanco, clasificarFichaEnBanco, marcarDisputas, sqlFichaEnBanco,
+  FichaEnBanco, FilaFichaEnBanco, clasificarFichaEnBanco, marcarDisputas, seLigaSola, sqlFichaEnBanco,
 } from './ficha-en-banco';
+
+/** `[CAU.1.9]` Quién firma la liga que hace la Suite sola: se distingue de la de una persona. */
+export const ACTOR_LIGA_AUTOMATICA = 'suite:automatica';
+/** `[CAU.1.9]` Lo que reporta una pasada de liga automática. */
+export interface LigaAutomaticaResp { revisadas: number; ligadas: string[]; fallaron: Array<{ id: string; motivo: string }> }
 // `[CC.31]` La decisión de qué factura cuadra vive en su propio archivo puro (`[CAU.1.2]`); se reexporta más abajo
 // para que nada de lo que la importaba de este servicio cambie.
 import { elegirFacturasQueCuadran, type FacturaQueCuadra, type FacturasQueCuadran } from './facturas-que-cuadran';
@@ -316,6 +321,12 @@ export class CustomerDepositsService {
           });
         } catch (e: unknown) { this.logger.warn(`aviso a Cobranza falló: ${mensajeDe(e)}`); }
         this.logger.log(`ficha del cliente ${cta.sucursal}/${cta.cliente}: $${monto} del ${fecha} (lectura ${lectura?.ocr_status || 'ninguna'})`);
+        // `[CAU.1.9]` Si el banco y Kepler ya la confirman (el cliente la mandó días después), se liga sola ahora.
+        // Lo demás lo recoge la pasada de la conciliación cuando llegue el banco o el cobro. Un fallo aquí no tumba el envío.
+        try {
+          const auto = await this.ligarConfirmadas([res.id]);
+          if (auto.ligadas.length) return { id: res.id, status: 'validado', ya_estaba: false };
+        } catch (e: unknown) { this.logger.warn(`liga automática al recibir la ficha falló: ${mensajeDe(e)}`); }
       }
       return { id: res.id, status: res.status, ya_estaba: res.ya_estaba };
     });
@@ -614,6 +625,42 @@ export class CustomerDepositsService {
       this.gateway?.emitChange(tenantId, { action: 'validated', sucursal, folio, status: 'validado', cliente: out.cliente_nombre, monto: Number(out.monto) || null, actor: actor || null });
     } catch { /* aviso best-effort */ }
     return { id: out.id, status: out.status };
+  }
+
+  /**
+   * `[CAU.1.9]` **La ficha del cliente se liga sola a su cobro** (Edgar, 2026-12-16: «la liga se tiene que hacer en
+   * auto»). Mira las fichas por revisar (o sólo `soloIds`), y liga las que `seLigaSola` acepta, por el mismo `ligar` del
+   * botón, firmadas `suite:automatica`. Lo que no se liga solo se queda por revisar, igual que antes.
+   *  · Sin reloj: la llama la conciliación al terminar (`BankReconPorAvisoService`, que despierta con el banco y con la
+   *    ingesta de Kepler) y `enviar` al recibir una ficha.
+   *  · Repetirla no duplica: `ligar` sólo toca fichas por revisar; una ya ligada contesta error y se cuenta como falla.
+   *  · ⛔ Nunca liga una rechazada: la rechazó una persona.
+   *  · `DISABLE_FICHAS_LIGA_AUTOMATICA=true` la apaga (el botón sigue).
+   */
+  async ligarConfirmadas(soloIds?: readonly string[]): Promise<LigaAutomaticaResp> {
+    this.tenantCtx.requireTenantId();
+    const vacia: LigaAutomaticaResp = { revisadas: 0, ligadas: [], fallaron: [] };
+    if (process.env.DISABLE_FICHAS_LIGA_AUTOMATICA === 'true') return vacia;
+    const { revisadas, porLigar } = await this.tk.run(async (trx) => {
+      let q = trx('finance.collection_deposits').where({ origen: 'cliente', status: 'recibido' });
+      if (soloIds) q = q.whereIn('id', [...soloIds]);
+      const ids = ((await q.pluck('id')) as unknown[]).map(String);
+      if (!ids.length) return { revisadas: 0, porLigar: [] as Array<{ id: string; sucursal: string; folio: string }> };
+      const mapa = await this.bancoDe(trx, ids);
+      const lista = [...mapa].filter(([, b]) => seLigaSola(b)).map(([id, b]) => ({ id, sucursal: b.cobro!.sucursal, folio: b.cobro!.folio }));
+      return { revisadas: ids.length, porLigar: lista };
+    });
+    const r: LigaAutomaticaResp = { ...vacia, revisadas };
+    for (const p of porLigar) {
+      try {
+        await this.ligar(p.id, { sucursal: p.sucursal, folio: p.folio }, ACTOR_LIGA_AUTOMATICA);
+        r.ligadas.push(p.id);
+        this.logger.log(`ficha ${p.id} ligada sola al cobro ${p.sucursal}/${p.folio}`);
+      } catch (e: unknown) {
+        r.fallaron.push({ id: p.id, motivo: mensajeDe(e) });
+      }
+    }
+    return r;
   }
 
   /** Rechaza con un motivo que el CLIENTE va a leer en su enlace. */
