@@ -627,7 +627,7 @@ Sólo la **forma**, no el nivel: en 2026 entra al banco menos por cada peso vend
 mientras la venta creció ~16 %. La carga 2026 está completa, así que la diferencia entra por otro
 camino; coincide con el paso de las sucursales a Kepler. Lo tiene que explicar Tesorería.
 
-**Diferido:** subir una versión nueva desde la pantalla (hoy sólo por migración).
+**Subir una versión nueva desde la pantalla:** [`[PU.22]`](#pu22--subir-el-estimado-de-ingresos-desde-la-pantalla-2026-12-15-).
 
 ## PU.14 — El Calendario de Pagos estima su capacidad con el ingreso (2026-10-14) 🧪
 
@@ -694,3 +694,77 @@ rejilla semana × día · terciario = los parámetros del método.
 **Lo que esta revisión no cubre:** la pestaña «Campañas» (Capa 4, sin diseño en el plan) y la de
 «Conciliación» más allá de su universo; contraste, pliegue, foco y teclado reales (exigen nivel A), y
 si el puesto `direccion` ya tiene personas hoy, que es un dato de base y no del plan.
+
+---
+
+## PU.22 — Subir el estimado de ingresos desde la pantalla (2026-12-15) 🧪
+
+**Pedido (Francisco):** el presupuesto de ingresos de enero a abril de 2027, hecho como el de octubre a diciembre de 2026.
+El cálculo es un Excel que se entrega fuera del repo; esto es cómo entra a la Suite. **«Sí» de Edgar: 2026-12-15.**
+
+**Por qué hace falta:** el estimado vigente termina el 31 de diciembre. Sin otro, el tope del Calendario de pagos se propone
+desde el 4 de enero con la cobranza de la cartera, y los depósitos de terminal se quedan sin sus días inhábiles. Hasta hoy una
+versión sólo entraba por migración, escrita por un desarrollador.
+
+### La ficha
+
+| | |
+|---|---|
+| Acto | Finanzas entrega lo que espera cobrar cada día; Dirección lo pone a trabajar |
+| Quién, cuándo | `finanzas` sube (dos o tres veces al año); `direccion` lo pone vigente; lo leen Presupuesto, el Calendario de pagos y Bancos |
+| Tamaño | Mediano: una pantalla que ya existe, dos tablas que ya existen, un permiso nuevo, una migración chica |
+| Datos | Un plan propio: no se puede derivar de Kepler ni del banco. Por eso Edgar autorizó la carga por archivo (regla 1) |
+| Heredado | `[PU.13]` (versiones y días), `[PU.14]` (el tope lo lee), `[CB.102.3]` (los inhábiles de las terminales) |
+
+### Decisiones (Edgar, 2026-12-15)
+
+| # | Decisión |
+|---|---|
+| **DI1** | El tope de pago trabaja con la **parte baja** del rango de cada día; el presupuesto se queda en el punto medio. Si entra más, Dirección sube el tope de ese día. |
+| **DI2** | Entra por un **Excel que sube Finanzas** en Presupuesto › Ingresos, con seis columnas: Fecha, Bancos, Caja general, Tope bancos, Tope caja general, Inhábil. |
+| **DI3** | Finanzas sube con un **permiso nuevo** (`PRESUPUESTOS_INGRESOS_SUBIR`); **Dirección** lo pone vigente (`PRESUPUESTOS_APROBAR`). Quien lo subió no puede ponerlo vigente. |
+| **DI4** | Entra **antes del lunes 4 de enero de 2027**. Si no llega, Dirección captura los topes a mano con la hoja «Tope por día». |
+
+### Cómo funciona
+
+- **Estados:** borrador → vigente → reemplazado; o borrador → descartado. Un reemplazado se puede volver a poner vigente, con su
+  porqué. Uno solo vigente y un solo borrador a la vez, garantizado en la base. Cada cambio guarda quién, cuándo y por qué.
+- **Un borrador no mueve nada.** Al ponerlo vigente, los topes que ya estaban confirmados no cambian: sólo cambia lo que se propone.
+- **Los topes se confirman después, en Presupuesto › Capacidad de pago.** Mientras falte alguno, Ingresos dice a Dirección cuántos días
+  son y lleva a ese rango. Confirmar escribe sólo los días sin tope; para cambiar uno que ya tiene hay que pedirlo con una casilla.
+- **Lo que el archivo no trae se conserva** de la versión vigente, día por día. Si la vigente cambió después de subirlo, el
+  borrador ya no se puede poner vigente: se descarta y se vuelve a subir.
+- **El archivo se rechaza completo** si trae un día repetido, uno que falta, un monto vacío o con texto, un tope mayor que lo
+  estimado, un día que ya pasó, un inhábil bancario sin marcar, o un renglón «Total» que no da la suma. Cada error dice su renglón.
+- **Los inhábiles** salen de una función (`inhabilesBancarios`, calendario de la CNBV), contrastada con 2025, 2026 y 2027.
+
+### Lo que enseñó
+
+- **La librería de Excel pierde una fórmula cuyo resultado es 0.** Con el Excel entregado, 19 días buenos (la caja de los domingos)
+  salían como «fórmula sin resultado». Se lee `cell.result`, no `cell.value`. Lo encontró subir el archivo de verdad, no las pruebas.
+- `aCentavos` (Bancos) ya leía montos con comas, signos y paréntesis: se reusó.
+
+### Lo que encontró la revisión antes del PR (2026-12-15)
+
+Una revisión independiente, sobre la pantalla y los pasos que siguen, con esto como cierto y corregido:
+
+- **«Los topes ya confirmados no cambian» era falso un paso después.** Poner vigente no los tocaba, pero «Confirmar capacidad
+  propuesta» los sobrescribía todos. Ahora la propuesta enseña el tope actual y el servidor respeta los que ya están.
+- **El aviso de los topes se perdía al recargar, y la liga sólo abría 30 días** de los cuatro meses. Ahora se cuenta en el servidor,
+  se queda hasta que no falte ninguno y la liga lleva el rango.
+- **«Del X al Y no cambia nada» incluía los días que sí cambian** si el archivo caía en medio de la versión. Ahora son dos tramos.
+- Capacidad llamaba «estimado» a la parte baja, Dirección no leía cómo se calculó el archivo y Finanzas no leía por qué se descartó.
+
+Refutado: «Dirección no se entera». El borrador ya sale en «Mi trabajo»; no se agrega a «Por autorizar», que es de pagos.
+Sin tocar, porque es de toda la Suite: las tablas alinean las cifras a la izquierda (`styles.css`).
+
+### No incluye
+
+Los topes de diciembre (Francisco decidió dejarlos como están), el efectivo real de Caja General en la pantalla de Ingresos, ni
+separar créditos y traspasos que Bancos clasifica como cobranza: van en sus propios items.
+
+### Al soltar
+
+1. La migración `20261215215632` **antes** que el código (tablas chicas, sin montos; con el código anterior sigue funcionando).
+2. Las personas de `finanzas` tienen que **volver a entrar** para ver «Subir estimado». Regenerar [`MATRIZ_ACCESOS.md`](../../MATRIZ_ACCESOS.md).
+3. **Ensayo:** Finanzas sube el Excel como borrador y Dirección lo revisa antes de ponerlo vigente.

@@ -30,6 +30,10 @@ export interface CapacityProposalItem {
   origen?: CapacityOrigen;
   /** Estado del lote si ese día ya pasó a Pagos (released/executing/closed): la confirmación lo salta. */
   bloqueado?: string | null;
+  /** `[PU.22]` El tope que ese día ya tiene autorizado. `null` = todavía no tiene. */
+  tope_actual?: number | null;
+  /** `[PU.22]` Lo estimado de ese día es la parte baja del rango, no el estimado que muestra Ingresos. */
+  parte_baja?: boolean;
 }
 
 export interface CapacityCobranzaCobertura {
@@ -65,8 +69,20 @@ export interface CapacityProposal {
   items: CapacityProposalItem[];
 }
 
-/** Respuesta de `POST …/capacity/confirm`: lo que se escribió y lo que se saltó por estar ya en Pagos. */
+/**
+ * Cuerpo de `POST …/capacity/confirm`. Con `only_missing` los días que ya tienen tope no se tocan (`[PU.22]`): así lo pide la
+ * pantalla, salvo que la persona elija cambiarlos también.
+ */
+export interface CapacityConfirmBody {
+  items: Array<{ date: string; amount: number }>;
+  reason?: string;
+  only_missing?: boolean;
+}
+
+/** Respuesta de `POST …/capacity/confirm`: lo que se escribió, y lo que se saltó por estar ya en Pagos o por tener tope. */
 export interface CapacityConfirmResult {
   written: number;
   omitidos: Array<{ date: string; status: string; motivo: string }>;
+  /** Con `only_missing`: los días que ya tenían tope y se quedaron igual. */
+  ya_tenian: string[];
 }

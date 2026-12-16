@@ -146,6 +146,8 @@ export const PRESUPUESTO_STYLES = `
     .pres-neg { color:var(--bad-fg,#b42318); }
     .pres-table { font-size:.84rem; margin-top:.4rem; }
     .pres-muted { color:var(--text-muted); }
+    .pres-topes { margin-block-end: var(--sp-2); font-size: var(--fs-sm); }
+    @media (pointer: coarse) { .pres-topes, .pres-topes button { min-height: var(--tap-min); } }
     .pres-hint { font-size:.76rem; color:var(--text-muted); margin-top:.5rem; display:flex; align-items:center; gap:.35rem; }
     /* [PU.V6] El aviso de que el total cubre PARTE del ejercicio. No es un hint apagado: una
        persona esta por aprobar un presupuesto al que le falta su mejor trimestre. */

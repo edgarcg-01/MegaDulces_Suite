@@ -1441,6 +1441,28 @@ export const BANDEJAS: readonly BandejaDef[] = [
       });
     },
   },
+
+  /**
+   * `[PU.22]` El estimado de ingresos que Finanzas subió y Dirección no ha puesto vigente. Mientras espera, los topes de
+   * pago siguen saliendo del estimado anterior, o de ninguno si ya se acabó. Hay uno a la vez: el desglose sobra.
+   */
+  {
+    id: 'ingresos-estimado',
+    label: 'Estimado de ingresos por poner vigente',
+    detalle: 'estimados que subió Finanzas: hasta ponerlos vigentes, el tope de pago no los usa',
+    ruta: '/presupuesto/ingresos',
+    icono: 'pi pi-chart-line',
+    alcance: 'bandeja',
+    responsabilidad: 'finanzas.presupuesto',
+    acotablePorSucursal: false,
+    umbral_dias: 2,
+    // La ruta pide `PRESUPUESTOS_VER`; ponerlo vigente, además, `PRESUPUESTOS_APROBAR` (igual que los ejercicios, arriba).
+    anyOf: [Permission.PRESUPUESTOS_VER],
+    medir: (knex, { tenantId }) =>
+      medirCola(knex, knex('budget.income_forecasts').where({ tenant_id: tenantId }), {
+        estadoCol: 'status', estadoAbierto: 'draft', fecha: 'created_at', cierre: 'updated_at',
+      }),
+  },
   {
     id: 'presupuesto-obligaciones',
     label: 'Obligaciones de gasto por autorizar',

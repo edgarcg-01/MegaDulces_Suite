@@ -83,6 +83,8 @@ const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', '
 
 export function meses(dias: IncomeForecastDay[]): MesFila[] {
   const claves = [...new Set(dias.map((d) => d.fecha.slice(0, 7)))];
+  // La versión vigente junta varios años en cuanto se le suma un periodo: ahí «enero» solo ya no dice cuál.
+  const variosAnios = new Set(claves.map((m) => m.slice(0, 4))).size > 1;
   return claves.map((mes) => {
     const del = dias.filter((d) => d.fecha.startsWith(mes));
     const canal = {} as Record<IncomeChannel, MesCanal>;
@@ -97,7 +99,7 @@ export function meses(dias: IncomeForecastDay[]): MesFila[] {
         desvio: ambos.length && e > 0 ? { real: r, estimado: e, pct: ((r - e) / e) * 100 } : null,
       };
     }
-    return { mes, etiqueta: MESES[Number(mes.slice(5, 7)) - 1], canal,
+    return { mes, etiqueta: MESES[Number(mes.slice(5, 7)) - 1] + (variosAnios ? ` ${mes.slice(0, 4)}` : ''), canal,
       total: suma([canal.bancos.proyectado, canal.caja_general.proyectado]) };
   });
 }

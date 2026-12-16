@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Presupuesto › Ingresos: el estimado nuevo se sube desde la pantalla (PU.22 · 2026-12-15 · en código, sin soltar)
+- Finanzas sube un Excel con lo que espera cobrar cada día y queda como borrador; Dirección lo revisa por mes y por día y lo pone vigente. Quien lo subió no puede ponerlo vigente. Se puede regresar a la versión anterior, con su porqué.
+- Si el archivo trae un día repetido, uno que falta, un texto donde va un monto o un inhábil sin marcar, no se guarda nada y dice en qué renglón está cada error. La plantilla se descarga con las fechas y los inhábiles puestos.
+- El tope de pago del Calendario se propone con la parte baja de cada día cuando el estimado la trae. Mientras falte alguno por confirmar, Ingresos dice a Dirección cuántos días son y lleva a confirmarlos.
+- Presupuesto › Capacidad de pago enseña el tope que cada día ya tiene y, al confirmar, ya no lo cambia: antes lo sobrescribía. Para cambiarlo hay que pedirlo con una casilla.
+- La pantalla abre en el mes en curso; las semanas anteriores quedan a un clic. «Mi trabajo» avisa cuando hay un estimado por poner vigente.
+- Internal: migración `20261215215632` (antes de soltar). Permiso nuevo `PRESUPUESTOS_INGRESOS_SUBIR` para `finanzas`: tienen que volver a entrar.
+
 ### Fixed — Compras › Seguimiento y Requisiciones: la hoja de repartición avisa antes de repartir (PQ.196.1 · 2026-12-15 · en código, sin soltar)
 - Recién cambiadas las cantidades de una orden desde la Suite, ya no dice «Cuadra con la orden de Kepler» con la cantidad de antes: dice que Kepler aún muestra la anterior y deja volver a leer.
 - Si la orden de Kepler no suma lo mismo, el aviso va en un recuadro arriba de la tabla. El detalle por producto sigue al final.

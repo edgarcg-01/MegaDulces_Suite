@@ -20,7 +20,7 @@ import { MetricStripComponent, MetricStripItem } from '../../../shared/component
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import type { Freshness, Coverage, BudgetResult, BudgetResultMonth, BudgetResultAnnual,
   ExpensePlanCoverage, ExpenseRhythm, ExpenseRhythmRow, ExpenseRhythmState, BudgetLineMovement, ExpenseConcentration,
-  CapacityProposal, CapacityProposalItem, CapacityConfirmResult }
+  CapacityProposal, CapacityProposalItem, CapacityConfirmBody, CapacityConfirmResult }
   from '@megadulces/contracts'; // solo tipos → cero bytes al bundle
 import { environment } from '../../../../environments/environment';
 // `[PVI.9]` La vista Ventas salió a su propio componente. Los tipos y los estilos quedan en
@@ -30,6 +30,7 @@ import { PresupuestoVentasComponent } from './presupuesto/presupuesto-ventas.com
 import { PresupuestoDireccionComponent } from './presupuesto/presupuesto-direccion.component';
 import { leyendaRespaldo, resumenFirma, type Completeness, type ProcedenciaCanal } from './presupuesto/presupuesto-firma';
 import { ejercicioInicial } from './presupuesto/presupuesto-seleccion';
+import { rangoDeLaUrl, repartoDeTopes, textosDelReparto } from './presupuesto/topes-propuestos';
 import { motivoSinResultado, resultadoEjercicio, tipoLabel, type FilaPorTipo } from './presupuesto/presupuesto-resultado';
 import { PRESUPUESTO_STYLES } from './presupuesto/presupuesto.styles';
 import type {
@@ -1152,33 +1153,47 @@ const VISTA_DEFAULT: PresView = 'direccion';
               @if (p.respaldo_de) {
                 <p class="pres-nodata"><span class="pi pi-exclamation-triangle"></span> Se usó la cartera de clientes porque {{ p.respaldo_de }}</p>
               }
-              <p class="pres-hint"><span class="pi pi-info-circle"></span> {{ p.note }} · <strong>{{ p.items.length }}</strong> días · total <strong class="pres-mono">{{ money(capProposalTotal()) }}</strong>.
-                <button pButton type="button" class="p-button-sm" (click)="confirmCapacity()" [loading]="confirmingCap()">Confirmar capacidad propuesta</button></p>
+              <p class="pres-hint"><span class="pi pi-info-circle"></span> {{ p.note }}</p>
+              <!-- [PU.22] Confirmar no pisa un tope que ya estaba: si alguien quiere cambiarlos, lo pide. -->
+              @if (capReparto(); as r) {
+                @if (capTextos().casilla; as casilla) {
+                  <label class="pres-check pres-topes"><p-checkbox [ngModel]="capCambiar()" (ngModelChange)="capCambiar.set($event)" [binary]="true" [disabled]="confirmingCap()" /> {{ casilla }}</label>
+                }
+                <div class="pres-cap-form pres-topes">
+                  <button pButton type="button" class="p-button-sm" (click)="confirmCapacity()" [loading]="confirmingCap()" [disabled]="!r.escribir.length || confirmingCap()">{{ capTextos().boton }}</button>
+                  <span class="pres-muted">@if (r.escribir.length) { Suman {{ money(r.total) }}. } {{ capTextos().nota }}</span>
+                </div>
+              }
               @if (p.sin_estimado?.length) {
                 <p class="pres-nodata"><span class="pi pi-info-circle"></span> Sin estimado ni real (no se proponen en cero): {{ p.sin_estimado!.join(', ') }}</p>
               }
               @if (capPorIngreso(p)) {
                 <p-table [value]="p.items" styleClass="p-datatable-sm surf-table pres-table" [scrollable]="true" scrollHeight="16rem">
                   <ng-template #header><tr>
-                    <th>Día</th><th class="ta-r">Capacidad propuesta</th><th class="ta-r">Ingreso del día</th>
-                    <th class="ta-r">Fin de semana / feriado</th><th>Origen</th><th>Pagos</th>
+                    <th pSortableColumn="date">Día <p-sort-icon field="date" /></th>
+                    <th class="ta-r" pSortableColumn="amount">Capacidad propuesta <p-sort-icon field="amount" /></th>
+                    <th class="ta-r" pSortableColumn="tope_actual">Tope actual <p-sort-icon field="tope_actual" /></th>
+                    <th class="ta-r" pSortableColumn="ingreso_dia">Ingreso del día <p-sort-icon field="ingreso_dia" /></th>
+                    <th class="ta-r" pSortableColumn="arrastre">Fin de semana / feriado <p-sort-icon field="arrastre" /></th><th>Origen</th><th>Pagos</th>
                   </tr></ng-template>
                   <ng-template #body let-it>
                     <tr>
                       <td class="pres-mono">{{ it.date }}</td>
                       <td class="ta-r pres-mono">{{ money(it.amount) }}</td>
+                      <td class="ta-r pres-mono">{{ dash(it.tope_actual) }}</td>
                       <td class="ta-r pres-mono">{{ dash(it.ingreso_dia) }}</td>
                       <td class="ta-r pres-mono">{{ it.arrastre ? money(it.arrastre) : '—' }}</td>
-                      <td>{{ it.origen === 'real' ? 'Ya entró' : it.origen === 'mixto' ? 'Real y estimado' : 'Estimado' }}</td>
+                      <td>{{ capOrigen(it) }}</td>
                       <td>@if (it.bloqueado) { <p-tag severity="secondary" value="Ya en Pagos" /> } @else { — }</td>
                     </tr>
                   </ng-template>
+                  <ng-template #footer><tr><td>Total</td><td class="ta-r pres-mono">{{ money(capProposalTotal()) }}</td><td colspan="5"></td></tr></ng-template>
                 </p-table>
               } @else {
                 <p-table [value]="p.items" styleClass="p-datatable-sm surf-table pres-table" [scrollable]="true" scrollHeight="16rem">
-                  <ng-template #header><tr><th>Día</th><th class="ta-r">Capacidad propuesta</th><th class="ta-r">Cobranza de la semana</th></tr></ng-template>
+                  <ng-template #header><tr><th>Día</th><th class="ta-r">Capacidad propuesta</th><th class="ta-r">Tope actual</th><th class="ta-r">Cobranza de la semana</th></tr></ng-template>
                   <ng-template #body let-it>
-                    <tr><td class="pres-mono">{{ it.date }}</td><td class="ta-r pres-mono">{{ money(it.amount) }}</td><td class="ta-r pres-mono">{{ dash(it.cobros_week) }}</td></tr>
+                    <tr><td class="pres-mono">{{ it.date }}</td><td class="ta-r pres-mono">{{ money(it.amount) }}</td><td class="ta-r pres-mono">{{ dash(it.tope_actual) }}</td><td class="ta-r pres-mono">{{ dash(it.cobros_week) }}</td></tr>
                   </ng-template>
                 </p-table>
               }
@@ -1196,7 +1211,7 @@ const VISTA_DEFAULT: PresView = 'direccion';
           </div>
           @if (capDayEstimate(); as e) {
             <p class="pres-current">
-              Estimado de ingresos para el {{ capDate }}: <strong class="pres-mono">{{ money(e.amount) }}</strong>
+              {{ e.parte_baja ? 'Parte baja del estimado' : 'Estimado' }} de ingresos para el {{ capDate }}: <strong class="pres-mono">{{ money(e.amount) }}</strong>
               ({{ e.origen === 'real' ? 'ya entró' : e.origen === 'mixto' ? 'parte ya entró' : 'estimado' }}@if (e.arrastre) {, incluye {{ money(e.arrastre) }} del fin de semana o feriado}).
               @if (capDayBloqueado()) { <p-tag severity="secondary" value="Ya en Pagos" /> }
             </p>
@@ -1687,7 +1702,11 @@ export class FinanzasPresupuestoComponent implements OnInit {
     // `loadBudgets()` ya habría resuelto con la vista por default y el bloque que la selección de
     // ejercicio dispara por vista (`loadResultado` para flujo) saldría para la vista equivocada:
     // la pantalla terminaría en el lugar correcto, con el dato del lugar anterior.
-    const v = this.route.snapshot.queryParamMap.get('view');
+    const q = this.route.snapshot.queryParamMap;
+    // `[PU.22]` Ingresos manda aquí con los días a los que les falta tope: sin el rango, la propuesta sale de hoy a 30 días.
+    const r = rangoDeLaUrl(q);
+    if (r) { this.capProposeFrom = r.from; this.capProposeTo = r.to; }
+    const v = q.get('view');
     if (v && this.VIEWS.includes(v as PresView)) this.applyView(v);
     this.loadBudgets(); this.loadCapacity(); this.loadExpenses(); this.loadFirmas();
   }
@@ -2633,13 +2652,13 @@ export class FinanzasPresupuestoComponent implements OnInit {
       return [
         p
           ? { label: 'Capacidad propuesta', value: total, format: 'currency-short', state: 'derivado',
-              method: 'Ingreso de cada día hábil (real si ya entró, si no el estimado) + fines de semana y feriados anteriores' }
+              method: `Ingreso de cada día hábil (real si ya entró, si no ${p.items.some((i) => i.parte_baja) ? 'la parte baja del' : 'el'} estimado) + fines de semana y feriados anteriores` }
           : { label: 'Capacidad propuesta', value: '—', format: 'text', state: 'no_medido', stateNote: sinPropuesta },
         p && dias > 0
           ? { label: 'Por día hábil', value: total / dias, format: 'currency-short', state: 'derivado', method: `Promedio de ${dias} días hábiles` }
           : { label: 'Por día hábil', value: '—', format: 'text', state: 'no_medido', stateNote: p ? 'Sin días hábiles en el rango' : sinPropuesta },
         p
-          ? { label: 'De lo que ya entró', value: real, format: 'currency-short', state: 'medido', stateNote: 'El resto de la propuesta es estimado' }
+          ? { label: 'De lo que ya entró', value: real, format: 'currency-short', state: 'medido', stateNote: `El resto de la propuesta es ${p.items.some((i) => i.parte_baja) ? 'la parte baja del estimado' : 'estimado'}` }
           : { label: 'De lo que ya entró', value: '—', format: 'text', state: 'no_medido', stateNote: sinPropuesta },
         cur
           ? { label: `Autorizado el ${this.capDate}`, value: cur.authorized_amount, format: 'currency-short', state: 'medido',
@@ -2727,20 +2746,36 @@ export class FinanzasPresupuestoComponent implements OnInit {
     if (!this.capProposeFrom || !this.capProposeTo) { this.toast.add({ severity: 'warn', summary: 'Fechas', detail: 'Elige desde y hasta.' }); return; }
     this.loadingCapProp.set(true);
     this.http.get<CapacityProposal>(`${this.base}/capacity/propose`, { params: { from: this.capProposeFrom, to: this.capProposeTo } }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (r) => { this.capProposal.set(r); this.loadingCapProp.set(false); },
+      next: (r) => { this.capProposal.set(r); this.capCambiar.set(false); this.loadingCapProp.set(false); },
       error: (e) => { this.loadingCapProp.set(false); this.toast.add({ severity: 'error', summary: 'Error', detail: e?.error?.message || 'No se pudo proponer la capacidad.' }); },
     });
   }
   capProposalTotal(): number { const p = this.capProposal(); return p && p.items ? Math.round(p.items.reduce((s, i) => s + Number(i.amount), 0) * 100) / 100 : 0; }
+  /** `[PU.22]` De dónde sale el ingreso de ese día. Con parte baja se dice: no es el número que se ve en Ingresos. */
+  capOrigen(i: CapacityProposalItem): string {
+    if (i.origen === 'real') return 'Ya entró';
+    const est = i.parte_baja ? 'parte baja del estimado' : 'estimado';
+    return i.origen === 'mixto' ? `Real y ${est}` : est.charAt(0).toUpperCase() + est.slice(1);
+  }
+  /** `[PU.22]` Sólo si la persona lo pide se cambian los días que ya tienen tope. */
+  readonly capCambiar = signal(false);
+  readonly capReparto = computed(() => repartoDeTopes(this.capProposal(), this.capCambiar()));
+  readonly capTextos = computed(() => textosDelReparto(this.capReparto(), this.capCambiar()));
   confirmCapacity(): void {
-    const p = this.capProposal(); if (!p || !p.available || !p.items.length) return;
+    const p = this.capProposal(); const { escribir } = this.capReparto();
+    if (!p || !p.available || !escribir.length || this.confirmingCap()) return;
     this.confirmingCap.set(true);
     // [PU.14] El motivo dice de qué base salió; los días que ya pasaron a Pagos el servidor los salta y los devuelve.
     const reason = this.capPorIngreso(p) ? 'Capacidad desde el estimado de ingresos' : 'Capacidad propuesta desde el flujo';
-    this.http.post<CapacityConfirmResult>(`${this.base}/capacity/confirm`, { items: p.items.map((i) => ({ date: i.date, amount: i.amount })), reason }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const body: CapacityConfirmBody = { items: escribir, reason, only_missing: !this.capCambiar() };
+    this.http.post<CapacityConfirmResult>(`${this.base}/capacity/confirm`, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.confirmingCap.set(false); this.capProposal.set(null);
-        this.toast.add({ severity: 'success', summary: 'Capacidad confirmada', detail: `${r.written} días escritos.` });
+        this.toast.add({ severity: r.written ? 'success' : 'info', summary: 'Topes confirmados', detail: r.written === 1 ? '1 día con su tope.' : `${r.written} días con su tope.` });
+        if (r.ya_tenian?.length) {
+          this.toast.add({ severity: 'warn', summary: 'Ya tenían tope', sticky: true,
+            detail: `Alguien les puso tope mientras revisabas y se quedaron así: ${r.ya_tenian.join(', ')}.` });
+        }
         if (r.omitidos?.length) {
           this.toast.add({ severity: 'warn', summary: 'Días ya en Pagos', sticky: true,
             detail: `No se cambiaron ${r.omitidos.length} día(s) que ya pasaron a Pagos: ${r.omitidos.map((o) => o.date).join(', ')}.` });

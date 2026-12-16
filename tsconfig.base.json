@@ -84,6 +84,9 @@
       "@megadulces/contracts/finance/norma-fiscal-cfdi": ["libs/contracts/src/finance/norma-fiscal-cfdi.contract.ts"],
       // [PGP.109] Cuándo se genera la póliza de egreso (PUE al pagar, PPD con el REP).
       "@megadulces/contracts/finance/momento-poliza": ["libs/contracts/src/finance/momento-poliza.contract.ts"],
+      // [PU.22] Subir el estimado de ingresos: las columnas del Excel y los días que el banco no abre (API y pantalla).
+      "@megadulces/contracts/finance/inhabiles-bancarios": ["libs/contracts/src/finance/inhabiles-bancarios.ts"],
+      "@megadulces/contracts/http/budget-income-versions": ["libs/contracts/src/http/budget-income-versions.contract.ts"],
       "@megadulces/finance": ["libs/finance/src/index.ts"],
       "@megadulces/fiscal": ["libs/fiscal/src/index.ts"],
       "@megadulces/logistics": ["libs/logistics/src/index.ts"],

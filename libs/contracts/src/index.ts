@@ -103,6 +103,7 @@ export * from './http/compras-tarjeta.contract';
 export * from './finance/interes-del-credito.contract';
 // `[CSU.49]` El plazo para capturar en Kepler (5 días hábiles): uno solo para Bancos, Cortes y Facturas de contado.
 export * from './finance/plazo-de-captura';
+export * from './finance/inhabiles-bancarios';
 // [PGP.97] la guía «pagado en el banco, falta en Kepler».
 export * from './http/fuera-de-programa.contract';
 // [OR.4] Trabajo: el vocabulario común de una tarea asignada. El reparto se construyó CUATRO veces
@@ -225,6 +226,7 @@ export * from './http/budget-direccion.contract';
 export * from './http/budget-result.contract';
 // [PU.13] El estimado de ingresos por día (bancos y caja general), con lo real al lado.
 export * from './http/budget-income-forecast.contract';
+export * from './http/budget-income-versions.contract';
 // [PU.14] La propuesta de capacidad de pago (por default desde el estimado de ingresos).
 export * from './http/budget-capacity-proposal.contract';
 // [CAT-COSTO.6–7] Los tres costos de Kepler (estándar · último · promedio) y la vista «Contra último costo».

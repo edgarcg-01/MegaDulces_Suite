@@ -12,6 +12,9 @@ import type { IncomeChannel } from '@megadulces/contracts';
  *  · estimado: `budget.income_forecast_days` de la versión vigente (dato propio).
  *  · real: cobranza de `finance.bank_movements` (`bank` → bancos, `cash` → caja general), sumada en
  *    el momento. `null` después del último día cargado de cada canal; `0` = cargado y no entró nada.
+ *
+ * `[PU.22]` Cada día trae además el `tope`: la parte baja del rango, con la que trabaja el tope de pago. La pantalla
+ * muestra el estimado; la capacidad usa el tope (`paraElTope`). Si la versión no trae parte baja, son el mismo número.
  */
 
 export interface IngresoVersion {
@@ -32,6 +35,16 @@ export interface IngresoDiaRow {
   semana_anio: number;
   est: Record<IncomeChannel, number | null>;
   real: Record<IncomeChannel, number | null>;
+}
+
+/** `[PU.22]` El día con su parte baja: lo que se autoriza si todavía no entra. */
+export interface IngresoDiaConTope extends IngresoDiaRow {
+  tope: Record<IncomeChannel, number | null>;
+}
+
+/** Los mismos días con la parte baja en lugar del estimado. Lo real no cambia: si ya entró, se usa lo que entró. */
+export function paraElTope(rows: IngresoDiaConTope[]): IngresoDiaRow[] {
+  return rows.map(({ tope, ...r }) => ({ ...r, est: tope }));
 }
 
 const KIND_A_CANAL: Record<string, IncomeChannel> = { bank: 'bancos', cash: 'caja_general' };
@@ -108,13 +121,13 @@ export async function ingresoPorDia(
   desde: string,
   hasta: string,
   tope: Record<IncomeChannel, string | null>,
-): Promise<IngresoDiaRow[]> {
+): Promise<IngresoDiaConTope[]> {
   const filas = (
     await trx.raw(
       `WITH d AS (
          SELECT g::date AS fecha FROM generate_series(?::date, ?::date, interval '1 day') g
        ), est AS (
-         SELECT fecha, canal, monto
+         SELECT fecha, canal, monto, coalesce(cap_amount, monto) AS tope
            FROM budget.income_forecast_days
           WHERE tenant_id = ? AND forecast_id = ?::uuid
        ), real AS (
@@ -131,7 +144,7 @@ export async function ingresoPorDia(
               extract(isodow FROM d.fecha)::int AS dia_semana,
               extract(week FROM d.fecha)::int AS semana,
               extract(isoyear FROM d.fecha)::int AS semana_anio,
-              eb.monto AS est_bancos, ec.monto AS est_caja,
+              eb.monto AS est_bancos, ec.monto AS est_caja, eb.tope AS tope_bancos, ec.tope AS tope_caja,
               rb.monto AS real_bancos, rc.monto AS real_caja
          FROM d
          LEFT JOIN est eb ON eb.fecha = d.fecha AND eb.canal = 'bancos'
@@ -157,6 +170,7 @@ export async function ingresoPorDia(
       semana: Number(r['semana']),
       semana_anio: Number(r['semana_anio']),
       est: { bancos: num(r['est_bancos']), caja_general: num(r['est_caja']) },
+      tope: { bancos: num(r['tope_bancos']), caja_general: num(r['tope_caja']) },
       real: { bancos: real('bancos', r['real_bancos']), caja_general: real('caja_general', r['real_caja']) },
     };
   });

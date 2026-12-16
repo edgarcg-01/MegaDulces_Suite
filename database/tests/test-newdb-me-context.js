@@ -369,8 +369,9 @@ const tieneDecoradorPermisos = (tramo) =>
   // `[AB.32]` +1 cola y +1 clave: «Requisiciones de sucursal por aprobar» (`compras.requisiciones_sucursal`). 29.
   // `[PGP.124]` +1 cola y +1 clave: «Anticipos sin factura, con más de 90 días» (`compras.anticipos`). 30.
   // `[PQ.132]` +1 cola y +1 clave: «Temporadas por confirmar» (`compras.temporadas`). 31.
+  // `[PU.22]` +1 cola, sin clave nueva: «Estimado de ingresos por poner vigente» (`finanzas.presupuesto`). 32.
   check('cada cola declara su responsabilidad (21 bandejas + 1 tarea + 4 ciclos + 3 canales + dirección)',
-    declaradas.length === 31, declaradas);
+    declaradas.length === 32, declaradas);
   const sinCatalogo = declaradas.filter((k) => !catalogo.includes(k));
   const sinCola = catalogo.filter((k) => !declaradas.includes(k));
   check('ninguna cola usa una clave que el catálogo no declara', sinCatalogo.length === 0, sinCatalogo);

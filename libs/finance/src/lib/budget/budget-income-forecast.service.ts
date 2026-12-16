@@ -39,7 +39,7 @@ export class BudgetIncomeForecastService {
       if (!version) {
         return {
           version: null,
-          vacia_porque: 'No hay ningún estimado de ingresos vigente. Se carga como versión en budget.income_forecasts.',
+          vacia_porque: 'Finanzas lo sube con «Subir estimado» y Dirección lo pone vigente.',
           real_hasta: tope,
           dias: [],
           definicion_real: DEFINICION_REAL,
