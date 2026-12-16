@@ -22,12 +22,15 @@ describe('[PDV.CLI] clientes de la caja', () => {
     const usados: string[] = [];
     const tk = { run: async (t: string, f: (trx: unknown) => unknown) => { usados.push(t); return f({}); } };
     const ctx = { requireTenantId: () => T };
-    vi.mocked(clientesDeCaja).mockResolvedValue([{ clave: '10001', nombre: 'X', nombre_comercial: null, rfc: 'XAXX010101000', sucursales: ['04'], otra_persona: [] }]);
+    vi.mocked(clientesDeCaja).mockResolvedValue([{ id: '7b1c0e2a-0000-4000-8000-000000000001', clave: '10001', nombre: 'X', nombre_comercial: null, rfc: 'XAXX010101000', sucursales: [], otra_persona: [] }]);
     const r = await new PosClientesService(tk as never, ctx as never).listar();
     expect(usados).toEqual([T]);
     expect(vi.mocked(clientesDeCaja).mock.calls[0][1]).toBe(T);
     expect(r.clientes).toHaveLength(1);
     expect(Number.isNaN(Date.parse(r.generated_at))).toBe(false);
+    // [PDV.AUT] AUT.4: la lista sale de la Suite; la frescura ya no habla de las fichas de Kepler.
+    expect(JSON.stringify(r.freshness)).not.toMatch(/kepler/i);
+    expect(JSON.stringify(r.freshness)).toContain('customer_onboarding_requests');
   });
 
   it('NEGATIVA: sin tenant en la sesión no lee nada', async () => {

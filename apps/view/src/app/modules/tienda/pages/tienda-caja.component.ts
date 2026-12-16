@@ -24,7 +24,7 @@ import { esperadoEnGaveta, type TurnoDelLibro } from '../caja-libro/turno-del-li
 import { limiteQueRige, nivelDeGaveta, type LimiteDelTurno, type NivelGaveta } from '../caja-libro/limite-gaveta';
 import { LimiteGavetaService } from '../caja-libro/limite-gaveta.service';
 import type { LimiteGavetaRespuesta } from '@megadulces/contracts/pos/protocolo-caja';
-import { ClientesCajaService, buscarClientes, clienteDelTicket, revisarClienteEnSucursal, type ClienteCaja } from '../caja-libro/clientes-caja';
+import { ClientesCajaService, buscarClientes, clienteDelTicket, identidadDeCliente, type ClienteCaja } from '../caja-libro/clientes-caja';
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
 import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
 import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
@@ -153,10 +153,10 @@ function horaDelActo(iso: string): string {
           </label>
           @if (buscandoCliente() && texto().trim()) {
             <ul class="cj-res" role="listbox" aria-label="Clientes registrados">
-              @for (c of clientesHit(); track c.clave; let i = $index) {
+              @for (c of clientesHit(); track c.id ?? c.clave; let i = $index) {
                 <li role="option" [attr.aria-selected]="i === hitCliente()" class="cj-res-i" [class.cj-on]="i === hitCliente()" (mousedown)="elegirCliente(i, $event)">
                   <span><b>{{ c.nombre }}</b>@if (c.nombre_comercial) { <span class="cj-sub"> · {{ c.nombre_comercial }}</span> }</span>
-                  <span class="cj-sub mono">{{ c.rfc }} · {{ c.clave }}</span>
+                  <span class="cj-sub mono">{{ identidad(c) }}</span>
                 </li>
               } @empty { <li class="cj-res-i cj-sub">Ningún cliente registrado con «{{ texto().trim() }}».</li> }
               @if (clientesTotal() > clientesHit().length) { <li class="cj-res-i cj-sub">{{ clientesHit().length }} de {{ clientesTotal() }}: escribe más para acotar.</li> }
@@ -179,7 +179,7 @@ function horaDelActo(iso: string): string {
         @if (aviso(); as a) { <div [class]="'cj-aviso ' + claseAviso(a.tipo)" role="status">{{ a.texto }}</div> }
 
         <div class="cj-ticket">
-          <div class="cj-cap"><b>Ticket {{ folio() }}</b>@if (cliente(); as c) { <span><b>{{ c.nombre }}</b> · <span class="mono">{{ c.rfc }} · {{ c.clave }}</span></span> } @else { <span>Público en general</span> }<span class="cj-der">{{ tot().renglones }} renglones</span></div>
+          <div class="cj-cap"><b>Ticket {{ folio() }}</b>@if (cliente(); as c) { <span><b>{{ c.nombre }}</b> · <span class="mono">{{ identidad(c) }}</span></span> } @else { <span>Público en general</span> }<span class="cj-der">{{ tot().renglones }} renglones</span></div>
           <p-table [value]="lineas()" tableStyleClass="surf-table surf-table--plain surf-table--sticky" [scrollable]="true" scrollHeight="flex">
             <ng-template #header>
               <tr><th>Producto</th><th>Present.</th><th class="comm-num">Cantidad</th><th class="comm-num">Precio</th><th class="comm-num">Importe</th></tr>
@@ -240,7 +240,7 @@ function horaDelActo(iso: string): string {
             <span class="cj-lbl">Cliente del ticket</span>
             @if (cliente(); as c) {
               <div class="cj-h2">{{ c.nombre }}</div>
-              <div class="cj-sub mono">{{ c.rfc }} · clave {{ c.clave }}</div>
+              <div class="cj-sub mono">{{ identidad(c) }}</div>
             } @else { <div class="cj-h2">Público en general</div> }
             <div class="cj-sub">Busca por nombre, RFC o clave entre los clientes dados de alta.</div>
             @if (edadClientes(); as e) { <div class="cj-sub">{{ e }}</div> }
@@ -532,6 +532,7 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly clientesHit = signal<ClienteCaja[]>([]);
   readonly clientesTotal = signal(0);
   readonly hitCliente = signal(0);
+  readonly identidad = identidadDeCliente;
   readonly edadClientes = computed(() => {
     const g = this.clientesCaja.generado();
     if (!g) return null;
@@ -1098,11 +1099,10 @@ export class TiendaCajaComponent implements OnDestroy {
     e?.preventDefault();
     const c = this.clientesHit()[i];
     if (!c) return;
-    const r = revisarClienteEnSucursal(c, this.suc() ?? '');
-    if (r?.tipo === 'frena') return this.avisar('error', r.texto);
+    // [PDV.AUT] AUT.4 (D2): la caja no revisa el maestro de clientes de Kepler; ese choque se revisa al copiar a Kepler.
     this.cliente.set(c);
     this.cerrarClientes();
-    this.avisar(r ? 'aviso' : 'ok', r ? r.texto : 'Ticket a nombre de ' + c.nombre + '.');
+    this.avisar('ok', 'Ticket a nombre de ' + c.nombre + '.');
   }
 
   private teclaCliente(e: KeyboardEvent, k: string, v: string): void {

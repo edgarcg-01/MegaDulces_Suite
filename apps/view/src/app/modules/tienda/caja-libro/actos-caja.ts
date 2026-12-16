@@ -103,7 +103,7 @@ export function actoRenglonQuitado(
   };
 }
 
-/** `[PDV.CLI]` `cliente`: el cliente registrado del ticket (clave de Kepler, nombre y RFC), o `null` si es venta al público. */
+/** `[PDV.CLI]` `cliente`: el cliente registrado del ticket (alta de la Suite, clave de Kepler si ya la tiene, nombre y RFC), o `null` si es venta al público. */
 export function actoTicketCerrado(
   actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[], cliente: ClienteTicket | null = null,
 ): Acto {
@@ -111,7 +111,7 @@ export function actoTicketCerrado(
     kind: 'ticket_cerrado', actor,
     payload: {
       practica: true, moneda: MONEDA, ticket_id: ticketId, folio,
-      cliente: cliente ? { clave: cliente.clave, nombre: cliente.nombre, rfc: cliente.rfc } : null,
+      cliente: cliente ? { id: cliente.id ?? null, clave: cliente.clave ?? null, nombre: cliente.nombre, rfc: cliente.rfc } : null,
       total_con_impuestos: r2(total),
       renglones: lineas.map(renglon),
       pagos: pagos.map((p) => {

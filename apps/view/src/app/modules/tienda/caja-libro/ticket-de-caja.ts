@@ -77,7 +77,7 @@ export function ticketDeCaja(d: DatosTicketCaja): TicketVenta {
     id: d.folio, origen: 'caja', origen_label: 'Caja de práctica', doc_label: 'Caja de práctica',
     sucursal: d.sucursal, sucursal_nombre: d.sucursalNombre, caja: null, folio: d.folio,
     fecha: d.fecha, hora: null, hora_motivo: null,
-    cliente_nombre: d.cliente ? `${d.cliente.nombre} (${d.cliente.clave})` : 'Público en general',
+    cliente_nombre: d.cliente ? (d.cliente.clave ? `${d.cliente.nombre} (${d.cliente.clave})` : d.cliente.nombre) : 'Público en general',
     cliente_rfc: d.cliente?.rfc || null,
     atendio: d.cajero, atendio_rol: null, impuestos_incluidos: true, emisor_nombre: null,
     marca: MARCA_PRACTICA, pie: PIE_PRACTICA,

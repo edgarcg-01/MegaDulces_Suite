@@ -1,7 +1,9 @@
 /**
  * `[PDV.CLI]` Los clientes registrados en la caja (pedido de Edgar, 2026-12-14): la cajera busca por nombre, RFC o clave
- * y el ticket queda a nombre de ese cliente. Salen de Alta de clientes, sólo los ligados a Kepler, de todas las
- * sucursales; la cajera ve clave, nombre y RFC, nada más.
+ * y el ticket queda a nombre de ese cliente. Salen de Alta de clientes, de todas las sucursales; la cajera ve clave,
+ * nombre y RFC, nada más. `[PDV.AUT]` AUT.4 (D1 y D2 de Edgar, 2026-12-16): la caja no depende de Kepler. Entran también
+ * los que esperan su clave (`clave: null`), y la caja ya no frena ni avisa por el maestro de clientes de Kepler de su
+ * sucursal: ese choque se revisa al copiar el ticket a Kepler, y le toca a Comercial.
  *
  * La lista se guarda en el equipo (la base offline de la app) para vender sin red, y dice de cuándo es.
  */
@@ -14,18 +16,17 @@ import { OfflineDatabaseService } from '../../../core/services/offline-database.
 
 /** Como lo contesta `GET commercial/pos/customers`. */
 export interface ClienteCaja {
-  clave: string;
+  /** El alta en la Suite. Puede faltar en una copia del equipo bajada antes de AUT.4. */
+  id?: string | null;
+  /** Clave de Kepler; `null` mientras Comercial se la da. */
+  clave: string | null;
   nombre: string;
   nombre_comercial: string | null;
   rfc: string;
-  /** Bases de Kepler donde esa clave tiene el mismo RFC. */
-  sucursales: string[];
-  /** Bases de Kepler donde esa clave es de otra persona. */
-  otra_persona: string[];
 }
 
-/** Lo que el ticket guarda del cliente. */
-export interface ClienteTicket { clave: string; nombre: string; rfc: string }
+/** Lo que el ticket guarda del cliente: el alta de la Suite y, si ya la tiene, su clave de Kepler. Sin `undefined`: el libro no lo admite. */
+export interface ClienteTicket { id: string | null; clave: string | null; nombre: string; rfc: string }
 
 export const MAX_RESULTADOS_CLIENTE = 8;
 
@@ -36,21 +37,10 @@ export function buscarClientes(lista: readonly ClienteCaja[], q: string): { hits
   return { hits: todos.slice(0, MAX_RESULTADOS_CLIENTE), total: todos.length };
 }
 
-/**
- * Si el cliente se puede poner en un ticket de esta sucursal. En Kepler cada sucursal tiene su propio maestro de
- * clientes: si ahí la clave es de otra persona, el ticket iría a nombre equivocado y se frena; si no está, se avisa.
- */
-export function revisarClienteEnSucursal(c: ClienteCaja, suc: string): { tipo: 'frena' | 'avisa'; texto: string } | null {
-  if (c.otra_persona.includes(suc)) {
-    return { tipo: 'frena', texto: 'En el Kepler de esta sucursal la clave ' + c.clave + ' es de otra persona. Pide a Comercial que lo revise.' };
-  }
-  if (!c.sucursales.includes(suc)) {
-    return { tipo: 'avisa', texto: 'Su ficha no está en el Kepler de esta sucursal: el ticket queda a su nombre, pero para facturarlo pide su alta aquí.' };
-  }
-  return null;
-}
+export const clienteDelTicket = (c: ClienteCaja): ClienteTicket => ({ id: c.id ?? null, clave: c.clave ?? null, nombre: c.nombre, rfc: c.rfc });
 
-export const clienteDelTicket = (c: ClienteCaja): ClienteTicket => ({ clave: c.clave, nombre: c.nombre, rfc: c.rfc });
+/** Cómo se identifica al cliente en una fila: el RFC y la clave, o «clave pendiente» si aún no la tiene. */
+export const identidadDeCliente = (c: { rfc: string; clave: string | null }): string => c.rfc + ' · ' + (c.clave ? 'clave ' + c.clave : 'clave pendiente');
 
 const ID_RESPALDO = 'caja-clientes';
 

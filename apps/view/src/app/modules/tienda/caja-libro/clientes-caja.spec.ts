@@ -1,12 +1,12 @@
 /**
- * `[PDV.CLI]` La búsqueda de clientes de la caja y la revisión por sucursal. Los clientes son inventados; lo esperado está
- * escrito a mano.
+ * `[PDV.CLI]` La búsqueda de clientes de la caja. Los clientes son inventados; lo esperado está escrito a mano.
+ * `[PDV.AUT]` AUT.4 (D2 de Edgar, 2026-12-16): la revisión por el Kepler de cada sucursal salió de la caja.
  */
-import { buscarClientes, clienteDelTicket, MAX_RESULTADOS_CLIENTE, revisarClienteEnSucursal, type ClienteCaja } from './clientes-caja';
+import { buscarClientes, clienteDelTicket, identidadDeCliente, MAX_RESULTADOS_CLIENTE, type ClienteCaja } from './clientes-caja';
+import * as modulo from './clientes-caja';
 
 const c = (o: Partial<ClienteCaja>): ClienteCaja => ({
-  clave: '10001', nombre: 'ABARROTES LA PIÑA SA DE CV', nombre_comercial: 'La Piña', rfc: 'ALP010101AA1',
-  sucursales: ['01', '04'], otra_persona: [], ...o,
+  id: 'alta-1', clave: '10001', nombre: 'ABARROTES LA PIÑA SA DE CV', nombre_comercial: 'La Piña', rfc: 'ALP010101AA1', ...o,
 });
 const LISTA = [
   c({}),
@@ -35,21 +35,28 @@ describe('clientes de la caja', () => {
     expect([r.hits.length, r.total]).toEqual([MAX_RESULTADOS_CLIENTE, 12]);
   });
 
-  it('en una sucursal donde su ficha existe con el mismo RFC, pasa sin aviso', () => {
-    expect(revisarClienteEnSucursal(c({}), '04')).toBeNull();
+  it('el que espera su clave se encuentra por nombre y RFC, y no truena la búsqueda', () => {
+    const lista = [...LISTA, c({ id: 'alta-9', clave: null, nombre: 'ESPERA SU CLAVE', nombre_comercial: null, rfc: 'XAXX010101000' })];
+    expect(buscarClientes(lista, 'espera').hits.map((x) => x.id)).toEqual(['alta-9']);
+    expect(buscarClientes(lista, 'xaxx').hits.map((x) => x.id)).toEqual(['alta-9']);
   });
 
-  it('donde su ficha no está, avisa pero deja ponerlo', () => {
-    expect(revisarClienteEnSucursal(c({}), '07')?.tipo).toBe('avisa');
+  it('NEGATIVA: la caja ya no revisa el Kepler de su sucursal (AUT.4, D2)', () => {
+    expect('revisarClienteEnSucursal' in modulo).toBe(false);
   });
 
-  it('NEGATIVA: donde su clave es de otra persona, frena', () => {
-    const r = revisarClienteEnSucursal(c({ sucursales: ['01'], otra_persona: ['04'] }), '04');
-    expect(r?.tipo).toBe('frena');
-    expect(r?.texto).toContain('10001');
+  it('el ticket guarda el alta, la clave, el nombre y el RFC; sin clave, null', () => {
+    expect(clienteDelTicket(c({}))).toEqual({ id: 'alta-1', clave: '10001', nombre: 'ABARROTES LA PIÑA SA DE CV', rfc: 'ALP010101AA1' });
+    expect(clienteDelTicket(c({ id: 'alta-9', clave: null }))).toMatchObject({ id: 'alta-9', clave: null });
   });
 
-  it('el ticket guarda sólo clave, nombre y RFC', () => {
-    expect(clienteDelTicket(c({}))).toEqual({ clave: '10001', nombre: 'ABARROTES LA PIÑA SA DE CV', rfc: 'ALP010101AA1' });
+  it('una copia del equipo bajada antes de AUT.4 (sin alta) da null, nunca undefined', () => {
+    const viejo = { clave: '10001', nombre: 'X', nombre_comercial: null, rfc: 'ALP010101AA1', sucursales: ['04'], otra_persona: [] } as unknown as ClienteCaja;
+    expect(clienteDelTicket(viejo)).toEqual({ id: null, clave: '10001', nombre: 'X', rfc: 'ALP010101AA1' });
+  });
+
+  it('la fila dice la clave, o «clave pendiente» si aún no la tiene', () => {
+    expect(identidadDeCliente(c({}))).toBe('ALP010101AA1 · clave 10001');
+    expect(identidadDeCliente(c({ clave: null }))).toBe('ALP010101AA1 · clave pendiente');
   });
 });

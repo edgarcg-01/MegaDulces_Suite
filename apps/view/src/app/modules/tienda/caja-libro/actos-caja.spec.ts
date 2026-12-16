@@ -69,12 +69,23 @@ describe('[PDV.R1b] actos de la caja de práctica', () => {
   });
 
   it('[PDV.CLI] el ticket lleva su cliente registrado, o null si es de público en general', async () => {
-    const con = actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [], { clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
-    expect(con.payload['cliente']).toEqual({ clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
+    const con = actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [], { id: 'alta-1', clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
+    expect(con.payload['cliente']).toEqual({ id: 'alta-1', clave: '10001', nombre: 'ABARROTES LA PIÑA', rfc: 'ALP010101AA1' });
     expect(actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, []).payload['cliente']).toBeNull();
     const { l } = libro();
     await l.registrada('04', 'Caja 1');
     expect(problemasDelEvento(await l.anotar(con))).toEqual([]);
+  });
+
+  it('[PDV.AUT] AUT.4: el cliente que espera su clave, o de una copia vieja sin alta, se sella con null y no con undefined', async () => {
+    const sinClave = actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [], { id: 'alta-2', clave: null, nombre: 'ESPERA SU CLAVE', rfc: 'XAXX010101000' });
+    expect(sinClave.payload['cliente']).toEqual({ id: 'alta-2', clave: null, nombre: 'ESPERA SU CLAVE', rfc: 'XAXX010101000' });
+    const vieja = actoTicketCerrado('C', 't', 'P-1', [linea()], 37.5, [], { clave: '10001', nombre: 'X', rfc: 'ALP010101AA1' } as never);
+    expect(vieja.payload['cliente']).toEqual({ id: null, clave: '10001', nombre: 'X', rfc: 'ALP010101AA1' });
+    const { l } = libro();
+    await l.registrada('04', 'Caja 1');
+    expect(problemasDelEvento(await l.anotar(sinClave))).toEqual([]);
+    expect(problemasDelEvento(await l.anotar(vieja))).toEqual([]);
   });
 
   it('[PDV.TPV] NEGATIVA: una forma de pago que el catálogo no conoce no se sella', () => {

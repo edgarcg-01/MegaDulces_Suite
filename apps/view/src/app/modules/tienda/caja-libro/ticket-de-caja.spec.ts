@@ -16,7 +16,7 @@ const ln = (o: Partial<LineaCaja>): LineaCaja => ({
 
 const datos = (o: Partial<DatosTicketCaja> = {}): DatosTicketCaja => ({
   folio: 'P-000007', fecha: '2026-12-14', sucursal: '05', sucursalNombre: 'Zamora', cajero: 'CAJERA1',
-  cliente: { clave: '10839', nombre: 'ABARROTES LA PIÑA SA DE CV', rfc: 'ALP010101AA1' },
+  cliente: { id: 'alta-1', clave: '10839', nombre: 'ABARROTES LA PIÑA SA DE CV', rfc: 'ALP010101AA1' },
   lineas: [
     ln({ cantidad: 4, escalera: [{ desde: 3, precio: 18 }], ivaPct: 16 }),
     ln({ codigo: '00102', nombre: 'CHICLE MENTA', lista: 12.5, cantidad: 2, iepsPct: 8 }),
@@ -63,6 +63,14 @@ describe('[PDV.CLI] ticketDeCaja', () => {
     expect(papel).toContain('no es comprobante');
     expect(papel).not.toContain('QUITADO');
     for (const r of papel.split('\n')) expect(r.replace(/&amp;|&lt;|&gt;/g, '_').length).toBeLessThanOrEqual(45);
+  });
+
+  it('[PDV.AUT] AUT.4: el cliente que espera su clave sale con su nombre y RFC, sin paréntesis vacíos', () => {
+    const papel = cuerpoTicketVenta(ticketDeCaja(datos({ cliente: { id: 'alta-2', clave: null, nombre: 'ESPERA SU CLAVE', rfc: 'EEE010101EE1' } })), AHORA);
+    expect(papel).toContain('Cliente: ESPERA SU CLAVE');
+    expect(papel).not.toContain('(null)');
+    expect(papel).not.toMatch(/ESPERA SU CLAVE \(/);
+    expect(papel).toContain('RFC: EEE010101EE1');
   });
 
   it('sin cliente dice público en general; la tarjeta lleva su referencia y no hay cambio', () => {
