@@ -76,6 +76,8 @@
       "@megadulces/contracts/finance/validacion-pago": ["libs/contracts/src/finance/validacion-pago.contract.ts"],
       // [PGP.194] El aviso de pago al proveedor (qué lleva, su mensaje y sus ligas): la leen la API y la pantalla de Pagos.
       "@megadulces/contracts/finance/aviso-de-pago": ["libs/contracts/src/finance/aviso-de-pago.contract.ts"],
+      // [PGP.261] Los contactos de cobranza de los proveedores del día: la leen la API y la pantalla de Pagos.
+      "@megadulces/contracts/finance/contactos-de-cobranza": ["libs/contracts/src/finance/contactos-de-cobranza.contract.ts"],
       // [PGP.108] La factura del pago con su CFDI (PUE/PPD): la leen la API y la pantalla de Pagos.
       "@megadulces/contracts/finance/cfdi-factura": ["libs/contracts/src/finance/cfdi-factura.contract.ts"],
       // [PGP.223] La norma fiscal del CFDI (qué factura sirve para pagar, comprar, gastar o vender): API y pantallas.
