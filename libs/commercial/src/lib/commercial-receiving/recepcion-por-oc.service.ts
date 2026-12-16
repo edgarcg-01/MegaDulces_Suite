@@ -199,6 +199,7 @@ export class RecepcionPorOcService {
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`pq112.13:envio:${tenantId}:${llave}`]);
       const previa = await this.recibidoPorLlave(trx, llave);
       if (previa) return this.repetido(trx, previa, { tenantId, quien, dia, sucursal, sku, folio, llave, pedidas });
+      await this.asegurarAbierta(trx, tenantId, sucursal, folio);
 
       await this.cabeza(trx, sucursal, folio);
       const renglones = await this.renglones(trx, sucursal, folio);
@@ -300,6 +301,9 @@ export class RecepcionPorOcService {
     const yo = this.quien();
     const quien = yo ?? 'sin usuario';
     return this.tenantKnex.run(async (trx) => {
+      // [PQ.112.6] Primero el candado del cierre (sin tomar la fila): cerrar toma ese candado y después nada más.
+      const { rows: [donde] } = await trx.raw(`SELECT sucursal, oc_folio FROM commercial.receiving_scan_lines WHERE id = ?`, [id]);
+      if (donde) await this.asegurarAbierta(trx, tenantId, String(donde.sucursal), String(donde.oc_folio));
       const { rows } = await trx.raw(
         `SELECT id, sucursal, sku, nombre, fuera_de_oc, sueltas, kilos, estado, created_by FROM commercial.receiving_scan_lines WHERE id = ? FOR UPDATE`, [id]);
       const fila = rows[0] as (FilaRecibido & { created_by: string }) | undefined;
@@ -442,6 +446,18 @@ export class RecepcionPorOcService {
     return { recibido, cajas: r.cajas, etiquetas: r.etiquetas, repetido: true };
   }
 
+  /**
+   * `[PQ.112.6]` Lo recibido de una OC cerrada ya no cambia: se congeló en la bandeja de la orden de entrada. El candado
+   * es COMPARTIDO (varias personas registran la misma OC a la vez, DR28); `cerrar` toma el mismo EXCLUSIVO, así que un
+   * registro que llega mientras se cierra espera y después ve la OC cerrada.
+   */
+  private async asegurarAbierta(trx: Knex, tenantId: string, sucursal: string, folio: string): Promise<void> {
+    await trx.raw('SELECT pg_advisory_xact_lock_shared(hashtext(?))', [llaveDelCierre(tenantId, sucursal, folio)]);
+    const { rows } = await trx.raw(
+      `SELECT closed_by FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ?`, [sucursal, folio]);
+    if (rows.length) throw new ConflictException(`La recepción de esta OC ya la cerró ${rows[0].closed_by}: ya no se registra ni se anula nada.`);
+  }
+
   private quien(): string | null {
     const ctx = this.tenantCtx.get();
     return ctx?.username ?? null;
@@ -464,6 +480,11 @@ export class RecepcionPorOcService {
     if (!/^[0-9A-Za-z]{1,40}$/.test(v)) throw new BadRequestException('El código escaneado no es válido.');
     return v;
   }
+}
+
+/** `[PQ.112.6]` La llave del candado del cierre de una OC: la comparten registrar, anular (compartido) y cerrar (exclusivo). */
+export function llaveDelCierre(tenantId: string, sucursal: string, folio: string): string {
+  return `pq112.6:cierre:${tenantId}:${sucursal}:${folio}`;
 }
 
 function recibidoDeFila(f: FilaRecibido): RecibidoRegistrado {

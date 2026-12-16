@@ -9,6 +9,7 @@ import {
   TOPE_DE_ESCANEO,
   warehouseName,
   type CajaYaRecibida,
+  type CierreDeLaOcResponse,
   type LecturaEnLaOc,
   type LoRecibidoEnLaOcResponse,
   type OcParaRecibir,
@@ -24,6 +25,7 @@ import {
   anotarMes, armarPedido, cajasARegistrar, cajasSinMes, formatoKilos, mesEnEtiqueta, nuevoEnCurso, quitarUltimaCaja,
   sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
 } from '../recibir-oc';
+import { cantidadConUnidad, planDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
 
 type Aviso =
   | { tipo: 'desconocido'; codigo: string }
@@ -144,11 +146,20 @@ const REFRESCO_MS = 30_000;
           </div>
         }
 
-        <app-scan-field
-          [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
-          [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
-          [placeholder]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
-          [refocoTick]="refoco()" (sinCamara)="avisarSinCamara($event)" />
+        @if (cerrada(); as c) {
+          <!-- [PQ.112.6] Cerrada: ya no se escanea; lo que sigue es la orden de entrada en Kepler. -->
+          <section class="ro-cerrada" aria-labelledby="ro-cerrada-t">
+            <p id="ro-cerrada-t" class="ro-aviso-t"><i class="pi pi-lock" aria-hidden="true"></i> Recepción cerrada</p>
+            <p>{{ c.cerrada_por }} · {{ hora(c.cerrada_at) }}</p>
+            <p>{{ textoDelCierre(c) }}</p>
+          </section>
+        } @else {
+          <app-scan-field
+            [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
+            [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
+            [placeholder]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
+            [refocoTick]="refoco()" (sinCamara)="avisarSinCamara($event)" />
+        }
 
         <p class="ro-vivo" aria-live="polite">{{ anuncio() }}</p>
 
@@ -322,7 +333,7 @@ const REFRESCO_MS = 30_000;
                     @if (x.estado === 'anulada') {
                       <span class="ro-row-s ro-der">Anulado por {{ x.anulada_por }}</span>
                       <span class="ro-row-s ro-motivo">{{ x.anulada_motivo }}</span>
-                    } @else if (x.puede_anular) {
+                    } @else if (x.puede_anular && !cerrada()) {
                       <button type="button" class="ro-anular" (click)="pedirAnular(x)">Anular</button>
                     }
                   </li>
@@ -332,7 +343,56 @@ const REFRESCO_MS = 30_000;
             }
           </section>
         }
+
+        @if (!cerrada() && !enCurso() && hayRecibido()) {
+          <button pButton type="button" class="ro-principal ro-cerrar" (click)="abrirCierre()">Cerrar recepción</button>
+        }
       }
+
+      <!-- [PQ.112.6] Antes de cerrar: lo recibido contra el vale de Kepler, renglón por renglón (DR29). -->
+      <p-dialog [visible]="revisandoCierre()" (visibleChange)="!$event && salirDelCierre()" [modal]="true" [draggable]="false"
+        header="Cerrar recepción" [style]="{ width: '34rem' }">
+        @if (cierreVista(); as v) {
+          <p class="ro-dlg">
+            @if (v.vale) { <span class="ro-mono">Vale {{ v.vale.folio }}</span> de Kepler · OC {{ v.folio }} }
+            @else if (!v.vales) { Recepción todavía no captura el vale de la OC {{ v.folio }} en Kepler, o tarda unos minutos en verse. }
+            @else { OC {{ v.folio }} · {{ v.vales }} vales en Kepler }
+          </p>
+          <ul class="ro-prods" aria-label="Lo recibido contra el vale">
+            @for (x of v.renglones; track x.sku) {
+              <li class="ro-prod">
+                <span class="ro-prod-t">{{ x.nombre || x.sku }}</span>
+                <span class="ro-prod-n">{{ cantidadConUnidad(x.recibido, x.unidad_base) }}</span>
+                <span class="ro-row-s">{{ textoDelVale(x, !!v.vale) }}</span>
+                @if (v.vale) {
+                  <span class="ro-row-s ro-der" [class.ro-no-cuadra]="!x.cuadra">
+                    <i class="pi" [class.pi-check]="x.cuadra" [class.pi-exclamation-triangle]="!x.cuadra" aria-hidden="true"></i>
+                    {{ x.cuadra ? 'Cuadra' : 'No cuadra' }}
+                  </span>
+                }
+              </li>
+            }
+          </ul>
+          @if (diferenciasSinRenglon().length) {
+            <ul class="ro-difs" aria-label="Diferencias con el vale">
+              @for (d of diferenciasSinRenglon(); track $index) { <li>{{ d }}</li> }
+            </ul>
+          }
+          @if (planCierre(); as p) { <p class="ro-dlg">{{ p.consecuencia }} Después ya no se registra ni se anula nada.</p> }
+        } @else if (cargandoCierre()) {
+          <p class="ro-nota">Buscando el vale en Kepler…</p>
+        }
+        @if (errorCierre(); as e) { <p class="ro-error" role="alert">{{ e }}</p> }
+        <ng-template #footer>
+          <button pButton type="button" [text]="true" severity="secondary" (click)="salirDelCierre()">Seguir recibiendo</button>
+          @if (errorCierre() && !cierreVista()) {
+            <button pButton type="button" [outlined]="true" (click)="cargarCierre(false)">Reintentar</button>
+          } @else {
+            <button pButton type="button" [loading]="cerrando()" [disabled]="!planCierre()?.sePuede || cerrando() || cargandoCierre()"
+              (click)="cerrarRecepcion()">{{ planCierre()?.boton ?? 'Cerrar recepción' }}</button>
+          }
+        </ng-template>
+      </p-dialog>
 
       <p-dialog [visible]="!!anulando()" (visibleChange)="!$event && anulando.set(null)" [modal]="true" [draggable]="false"
         [header]="'Anular ' + (anulando()?.nombre || anulando()?.sku || '')" [style]="{ width: '28rem' }">
@@ -452,6 +512,15 @@ const REFRESCO_MS = 30_000;
       font: inherit; font-size: var(--fs-sm); color: var(--text-muted); background: none; border: 1px solid var(--border-color); border-radius: var(--r-sm);
     }
     .ro-dlg { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-cerrada {
+      display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3);
+      border: 2px solid var(--text-main); border-radius: var(--r-md); background: var(--card-bg);
+    }
+    .ro-cerrada p { margin: 0; font-size: var(--fs-sm); }
+    .ro-cerrada .ro-aviso-t { font-size: var(--fs-lg); font-weight: var(--fw-black); }
+    .ro-cerrar { margin-top: var(--sp-3); }
+    .ro-no-cuadra { color: var(--bad-fg); font-weight: var(--fw-bold); }
+    .ro-difs { margin: var(--sp-2) 0 var(--sp-3); padding-left: var(--sp-4); font-size: var(--fs-sm); color: var(--text-main); }
   `],
 })
 export class AndenRecibirOcComponent {
@@ -530,6 +599,26 @@ export class AndenRecibirOcComponent {
   readonly mesDelCampo = computed(() => this.mesActual() ?? '');
   readonly mesDelCampoEsNulo = computed(() => this.mesActual() === null);
 
+  // ── cerrar la recepción ([PQ.112.6]) ──
+  readonly textoDelCierre = textoDelCierre;
+  readonly textoDelVale = textoDelVale;
+  readonly cantidadConUnidad = cantidadConUnidad;
+  readonly cierreVista = signal<CierreDeLaOcResponse | null>(null);
+  readonly revisandoCierre = signal(false);
+  readonly cargandoCierre = signal(false);
+  readonly errorCierre = signal<string | null>(null);
+  readonly cerrando = signal(false);
+  readonly cerrada = computed(() => this.cierreVista()?.cierre ?? null);
+  readonly planCierre = computed(() => { const v = this.cierreVista(); return v ? planDelCierre(v) : null; });
+  /** Las diferencias que ningún renglón explica (dos vales abiertos, un producto en dos renglones): los demás ya dicen «No cuadra». */
+  readonly diferenciasSinRenglon = computed(() => {
+    const v = this.cierreVista();
+    if (!v) return [];
+    if (!v.vale) return v.diferencias;
+    return v.renglones.some((r) => !r.cuadra) ? [] : v.diferencias;
+  });
+  readonly hayRecibido = computed(() => (this.recibido()?.renglones ?? []).some((x) => x.estado !== 'anulada'));
+
   // ── anular ──
   readonly anulando = signal<RenglonRecibido | null>(null);
   readonly motivoAnular = signal('');
@@ -576,6 +665,7 @@ export class AndenRecibirOcComponent {
     this.folio.set(folio);
     this.detalle.set(null);
     this.recibido.set(null);
+    this.cierreVista.set(null);
     this.enCurso.set(null);
     this.aviso.set(null);
     void this.cargarOc();
@@ -609,6 +699,65 @@ export class AndenRecibirOcComponent {
       this.errorOc.set(null);
     } catch (e) {
       if (!silencioso) this.errorOc.set(motivoHttp(e as ErrorHttpLike, 'cargar la orden'));
+    }
+    // Si otra persona la cerró, se ve aquí en la siguiente vuelta. Sin esto, la orden se sigue viendo abierta (no se pierde nada:
+    // el servidor rechaza registrar en una recepción cerrada).
+    if (!this.revisandoCierre()) await this.cargarCierre(true);
+  }
+
+  // ── cerrar la recepción ──
+
+  async cargarCierre(silencioso: boolean): Promise<void> {
+    const f = this.folio();
+    const s = this.sucursal();
+    if (!f || !s) return;
+    if (!silencioso) { this.cargandoCierre.set(true); this.errorCierre.set(null); }
+    try {
+      const v = await firstValueFrom(this.api.cierre(f, s));
+      if (this.folio() !== f) return;
+      const antes = this.cerrada();
+      this.cierreVista.set(v);
+      if (!antes && v.cierre) this.anuncio.set(`Recepción cerrada por ${v.cierre.cerrada_por}.`);
+    } catch (e) {
+      if (!silencioso) this.errorCierre.set(motivoHttp(e as ErrorHttpLike, 'leer el vale de Kepler'));
+    } finally {
+      if (!silencioso) this.cargandoCierre.set(false);
+    }
+  }
+
+  abrirCierre(): void {
+    this.errorCierre.set(null);
+    this.revisandoCierre.set(true);
+    void this.cargarCierre(false);
+  }
+
+  salirDelCierre(): void {
+    if (this.cerrando()) return;
+    this.revisandoCierre.set(false);
+    this.errorCierre.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  /** Cerrar manda la confirmación sólo si la pantalla mostró diferencias; si aparecieron otras, el servidor se niega y se releen. */
+  async cerrarRecepcion(): Promise<void> {
+    const f = this.folio();
+    const s = this.sucursal();
+    const plan = this.planCierre();
+    if (!f || !s || !plan?.sePuede || this.cerrando()) return;
+    this.cerrando.set(true);
+    this.errorCierre.set(null);
+    try {
+      const v = await firstValueFrom(this.api.cerrar(f, { sucursal: s, confirmo_diferencias: plan.conDiferencias }));
+      this.cierreVista.set(v);
+      this.revisandoCierre.set(false);
+      this.toast?.add({ severity: 'success', summary: 'Recepción cerrada', detail: `OC ${f}`, life: 4000 });
+      this.anuncio.set('Recepción cerrada.');
+      void this.cargarOc(true);
+    } catch (e) {
+      this.errorCierre.set(motivoHttp(e as ErrorHttpLike, 'cerrar la recepción'));
+      if ((e as { status?: number })?.status === 409) await this.cargarCierre(true);
+    } finally {
+      this.cerrando.set(false);
     }
   }
 

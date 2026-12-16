@@ -13,6 +13,7 @@ import { ReceivingBoxesService } from './receiving-boxes.service';
 import { ReceivingBoxesController } from './receiving-boxes.controller';
 import { ReceivingLoadService } from './receiving-load.service';
 import { ReceivingLoadController } from './receiving-load.controller';
+import { RecepcionPorOcCierreService } from './recepcion-por-oc.cierre.service';
 import { RecepcionPorOcService } from './recepcion-por-oc.service';
 import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 
@@ -30,7 +31,7 @@ import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 @Module({
   imports: [CloudinaryModule, AiProductMatcherModule, CommercialInventoryModule],
   controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController, RecepcionPorOcController, ReceivingLoadController],
-  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, ReceivingLoadService],
+  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, RecepcionPorOcCierreService, ReceivingLoadService],
   exports: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService],
 })
 export class CommercialReceivingModule {}

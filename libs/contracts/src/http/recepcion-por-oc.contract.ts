@@ -281,3 +281,59 @@ export function validarLiga(b: Partial<LigarCodigoRequest> | null | undefined): 
   if (!String(b.sku ?? '').trim()) return 'Escoge el producto al que pertenece el código.';
   return null;
 }
+
+// ── [PQ.112.6] Cerrar la recepción de la OC (E4c, anexo R §9b, DR29–DR31) ─────────────────────────────────────
+
+/** Cómo va la orden de entrada de una OC cerrada (`commercial.purchase_entry_kepler_writes.status`). */
+export type EstadoDelCierre = 'pendiente' | 'escribiendo' | 'escrito' | 'rechazado' | 'en_duda' | 'apagado' | 'a_mano';
+
+/** Un producto recibido contra el vale de Kepler, en la unidad base. `en_vale` null = el vale no lo trae (o no hay vale). */
+export interface RenglonDelCierre {
+  sku: string;
+  nombre: string | null;
+  recibido: number;
+  unidad_base: string;
+  en_vale: number | null;
+  unidad_vale: string | null;
+  cuadra: boolean;
+}
+
+/** El cierre ya hecho: quién, cuándo y cómo va la orden de entrada. */
+export interface CierreHecho {
+  estado: EstadoDelCierre;
+  nota: string | null;
+  cerrada_por: string;
+  /** ISO. */
+  cerrada_at: string;
+  vale_folio: string | null;
+  orden_folio: string | null;
+}
+
+/**
+ * `GET commercial/receiving/oc/:folio/closing?sucursal=` — lo que se va a cerrar: lo recibido por producto contra el
+ * vale que Recepción capturó en Kepler (leído del ODS, que no dice cuándo copió cada documento: puede venir unos minutos
+ * atrasado, y la pantalla lo dice en texto), las
+ * diferencias renglón por renglón (DR29) y si la Suite escribirá la orden o la captura Recepción (interruptor, DR31).
+ */
+export interface CierreDeLaOcResponse {
+  sucursal: string;
+  folio: string;
+  /** null = todavía abierta. */
+  cierre: CierreHecho | null;
+  /** El interruptor `orden_entrada` de la sucursal: con él apagado la recepción se cierra en sombra (Recepción captura la orden). */
+  escribe_la_suite: boolean;
+  vale: { folio: string; estado: string } | null;
+  /** Cuántos vales tiene la OC en Kepler (más de uno abierto: a mano). */
+  vales: number;
+  renglones: RenglonDelCierre[];
+  /** En llano, una por renglón que no cuadra. Vacía = cuadra con el vale. */
+  diferencias: string[];
+  /** DR15: la caducidad más próxima de las cajas (`YYYY-MM-DD`). */
+  caducidad_mas_proxima: string | null;
+}
+
+/** `POST commercial/receiving/oc/:folio/close`. Con diferencias, `confirmo_diferencias` tiene que venir en true (DR29). */
+export interface CerrarRecepcionRequest {
+  sucursal: string;
+  confirmo_diferencias?: boolean;
+}

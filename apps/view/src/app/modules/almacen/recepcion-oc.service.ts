@@ -2,6 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import type { Observable } from 'rxjs';
 import type {
+  CerrarRecepcionRequest,
+  CierreDeLaOcResponse,
   LecturaEnLaOc,
   LigarCodigoRequest,
   LoRecibidoEnLaOcResponse,
@@ -49,5 +51,17 @@ export class RecepcionOcService {
 
   anular(id: string, motivo: string): Observable<RecibidoRegistrado> {
     return this.http.post<RecibidoRegistrado>(`${this.base}/received/${encodeURIComponent(id)}/void`, { motivo });
+  }
+
+  /** `[PQ.112.6]` Lo que se va a cerrar contra el vale de Kepler, o el cierre ya hecho. */
+  cierre(folio: string, sucursal: string): Observable<CierreDeLaOcResponse> {
+    return this.http.get<CierreDeLaOcResponse>(`${this.base}/${encodeURIComponent(folio)}/closing`, {
+      params: new HttpParams().set('sucursal', sucursal),
+    });
+  }
+
+  /** `[PQ.112.6]` Cerrar la recepción: repetirlo devuelve el mismo cierre. */
+  cerrar(folio: string, pedido: CerrarRecepcionRequest): Observable<CierreDeLaOcResponse> {
+    return this.http.post<CierreDeLaOcResponse>(`${this.base}/${encodeURIComponent(folio)}/close`, pedido);
   }
 }

@@ -107,7 +107,7 @@ export async function ordenDelVale(c: ConsultaKepler, v: ValeDeLaOrden): Promise
 export async function valesDeLaOc(c: ConsultaKepler, sucursal: string, ocFolio: string): Promise<Array<{ serie: number; folio: string; estado: string }>> {
   const r = await c.query(
     `SELECT c5::int AS serie, btrim(c6) AS folio, btrim(c43) AS estado FROM md.kdm1
-      WHERE c1 = $1 AND c2 = 'X' AND c3 = 'A' AND c4 = 37::numeric AND c37 = 35::numeric AND c38 = 1::numeric AND btrim(c39) = $2
+      WHERE c1 = $1 AND c2 = 'X' AND c3 = 'A' AND c4 = 37::numeric AND c39 = $2 AND c37 = 35::numeric AND c38 = 1::numeric
       ORDER BY c6`, [sucursal, ocFolio.trim()]);
   return r.rows.map((x) => ({ serie: Number(x['serie']), folio: String(x['folio']), estado: String(x['estado']) }));
 }

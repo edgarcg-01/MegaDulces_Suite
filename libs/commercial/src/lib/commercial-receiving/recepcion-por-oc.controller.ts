@@ -2,6 +2,8 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query, Req, UseGuards } f
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
+  CerrarRecepcionRequest,
+  CierreDeLaOcResponse,
   LecturaEnLaOc,
   LigarCodigoRequest,
   LoRecibidoEnLaOcResponse,
@@ -11,6 +13,7 @@ import type {
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
 } from '@megadulces/contracts';
+import { RecepcionPorOcCierreService } from './recepcion-por-oc.cierre.service';
 import { RecepcionPorOcService, type QuienPide } from './recepcion-por-oc.service';
 
 /** El request ya pasó por el RolesGuard, que deja los permisos FRESCOS de la base (no los del token). */
@@ -39,7 +42,10 @@ const quienPide = (req: ConPermisos): QuienPide => ({
 @UseGuards(RolesGuard)
 @Controller('commercial/receiving/oc')
 export class RecepcionPorOcController {
-  constructor(private readonly service: RecepcionPorOcService) {}
+  constructor(
+    private readonly service: RecepcionPorOcService,
+    private readonly cierre: RecepcionPorOcCierreService,
+  ) {}
 
   @Get()
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
@@ -69,6 +75,27 @@ export class RecepcionPorOcController {
   })
   recibido(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Req() req: ConPermisos): Promise<LoRecibidoEnLaOcResponse> {
     return this.service.recibido(folio, sucursal, quienPide(req));
+  }
+
+  @Get(':folio/closing')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({
+    summary: '[PQ.112.6] Antes de cerrar: lo recibido por producto en unidad base contra el vale de Kepler (del ODS), las diferencias renglón por renglón y si la Suite escribirá la orden de entrada.',
+  })
+  vistaDelCierre(@Param('folio') folio: string, @Query('sucursal') sucursal: string): Promise<CierreDeLaOcResponse> {
+    return this.cierre.vista(folio, sucursal);
+  }
+
+  @Post(':folio/close')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({
+    summary:
+      '[PQ.112.6] Cierra la recepción de la OC: congela lo recibido y encola la orden de entrada X-A-40. Con diferencias contra el vale pide confirmo_diferencias (409). ' +
+      'Repetirlo devuelve el mismo cierre. Después ya no se registra ni se anula nada de esa OC.',
+  })
+  cerrar(@Param('folio') folio: string, @Body() body: CerrarRecepcionRequest): Promise<CierreDeLaOcResponse> {
+    return this.cierre.cerrar(folio, body);
   }
 
   @Post(':folio/links')
