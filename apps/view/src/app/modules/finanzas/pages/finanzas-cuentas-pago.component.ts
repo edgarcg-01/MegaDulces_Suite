@@ -493,9 +493,9 @@ export class FinanzasCuentasPagoComponent implements OnInit {
   }
 
   /**
-   * `[PGP.262]` **Carga diferida de las pistas.** Medida contra prod el 2026-12-16: ~85 s, porque
-   * pasa por la misma vista sin materializar que `faltantes`. No bloquea nada: la columna dice
-   * «buscando…» y el resto de la pantalla ya está servido.
+   * `[PGP.262]` **Carga diferida de las pistas**, igual que las propuestas: la pantalla pinta primero y la columna
+   * dice «buscando…». Medida contra prod el 2026-12-16, con un control de 0,7 ms en la misma sesión: **158 ms**.
+   * ⛔ Una versión anterior decía ~85 s; era una medición tomada bajo mi propia carga, y se retractó en `AUD-DAT.46`.
    */
   loadPistas(): void {
     this.loadingPistas.set(true);

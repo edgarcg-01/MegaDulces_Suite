@@ -1765,19 +1765,34 @@ en 365 días**, y lo que manda no es a cuántos se reconoce sino **cuánto diner
 derivar un primer padrón desde los 873 pares proveedor-cuenta del OCR; eso contradice `[PGP.1]`, y la forma correcta es
 proponer con su evidencia para que una persona firme, nunca cargar.
 
-⛔⛔ **Y al ir a construir la ayuda apareció la causa más probable de todo esto: la pantalla tarda 75 segundos en abrir.**
-Medido el 2026-12-16 contra prod: `SQL_FALTANTES` tarda **75 s**, y la consulta de la pista, **85 s**. Las dos pasan por
-`analytics.erp_supplier_payments`, que **no está materializada**: es una vista sobre otra vista sobre `kepler_ods.kdm1`
-(1,065,693 filas) con el filtro `c2='X' AND c3='D'`, y **no hay ningún índice para ese predicado** — mientras que el
-gemelo de compras (`ix_kdm1_compra_fecha`, `c2='X' AND c3='A'`) sí existe, junto con otros diez. Una pantalla que tarda
-más de un minuto en pintar no se usa: arriba de 400 ms se suelta el hilo. Esto explica mejor que ninguna otra cosa por
-qué se cargaron nueve proveedores en siete semanas, y es la misma lección de `[PGP.22]`: *cero filas por un defecto es
-indistinguible de cero filas por desuso, y el defecto se descarta antes de culpar a nadie.*
+⛔⛔ **RETRACTADO el 2026-12-16, el mismo día: «la pantalla tarda 75 segundos» era falso.** Esta sección decía que
+`SQL_FALTANTES` tardaba 75 s y la consulta de la pista 85 s, que la causa era un índice que falta en `kepler_ods.kdm1`
+para `c2='X' AND c3='D'`, y que el arreglo era crearlo de noche. **Nada de eso se sostiene.** Remedido con un control
+cuya respuesta se conoce de antemano —un `SELECT 1` antes y después, que dio 0,7 ms— las tres consultas de la pantalla
+miden:
 
-**El arreglo es un índice que falta, no un rediseño.** Un índice parcial sobre `kepler_ods.kdm1` para `c2='X' AND
-c3='D'`, hermano del que ya existe para compras. Es DDL sobre un millón de filas: va **fuera de horario** y con el
-procedimiento de `CREATE INDEX CONCURRENTLY` de la skill `entrega` — el aplicador fija `lock_timeout` en 15 s y lo haría
-fallar dejando un índice `INVALID`. **NO MEDIDO:** cuánto baja. Pendiente de autorización.
+| Consulta | Tiempo |
+|---|---:|
+| `SQL_FALTANTES`, la que abre la pantalla | **157 ms** |
+| `SQL_PROPUESTAS`, el REP | **1,4 s** |
+| `SQL_PISTAS_DE_CUENTA`, la pista nueva | **158 ms** |
+
+Y `EXPLAIN (ANALYZE)` sobre la vista da **4,9 ms de planificación y 122 ms de ejecución**, con el índice `kdm1_pkey` ya
+resolviendo el predicado (`sucursal`, `c2`, `c3`) y 14,656 buffers, todos de memoria.
+
+**Qué pasó, y la lección.** Las cifras de 60–160 s salieron de una tanda de mediciones en la que yo mismo estaba
+corriendo contra `kepler_ods.kdm1` (1,065,693 filas) una consulta que **sí** hacía recorrido completo: la primera
+versión de la pista, que ligaba el comprobante contra `kdm1` en vez de contra el espejo. Medí la pantalla mientras mi
+propia consulta pesada competía por la base, y le atribuí a la pantalla un tiempo que había causado yo. ⭐ **El control
+barato que lo habría evitado desde el primer minuto es el que al final lo descubrió: un `SELECT 1` en la misma sesión.
+Una medición de tiempo sin un testigo de la carga del momento no mide la consulta: mide el rato.** Es la misma
+disciplina que esta suite ya exige para las cifras de negocio, aplicada al reloj.
+
+**Lo que esto cancela:** no hace falta ningún índice, y la operación de DDL sobre un millón de filas que se había
+propuesto para la noche del 2026-12-16 **no se hizo** — se canceló antes, al remedir. Y lo que **no** cambia: las
+razones por las que el padrón sigue en nueve proveedores son las de arriba (el REP no alcanza a los grandes y las altas
+no tienen dueño asignado), no el rendimiento.
+
 
 **Dos cosas más de la misma vista, que no se ven desde la pantalla.** `computed_at` es literalmente `now()`: la píldora
 de frescura dirá **«hace un momento» siempre**, aunque la ingesta del ODS lleve días detenida — mide cuándo corrió la

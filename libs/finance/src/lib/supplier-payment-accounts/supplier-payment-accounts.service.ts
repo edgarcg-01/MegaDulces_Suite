@@ -160,13 +160,13 @@ export const SQL_PROPUESTAS = `
  * ⛔ Y sólo lecturas de **10 dígitos o más**. Una lectura a medias (medidas: 14 de 873) daría
  * cuatro dígitos que parecen una cuenta y no lo son — un rótulo que afirma lo que no es.
  *
- * ⚠️ **Llamada DIFERIDA, como `listAccountProposals`.** Medido el 2026-12-16 contra prod: esta
- * consulta tarda **~85 s**, y la de `faltantes` **~75 s**, porque las dos pasan por
- * `analytics.erp_supplier_payments`, que es una vista sin materializar sobre `kepler_ods.kdm1`
- * (1,065,693 filas) y **no hay índice para `c2='X' AND c3='D'`** — el gemelo de compras
- * (`ix_kdm1_compra_fecha`, X-A) sí existe. Por eso la pantalla pinta primero y la pista llega
- * después: sumarla a la carga la haría inusable. El índice que falta está declarado en
- * `AUD-DAT.46`; hasta que exista, esto es lento a propósito y no en silencio.
+ * ⚠️ **Llamada DIFERIDA, como `listAccountProposals`**, por el patrón de la pantalla y no por lentitud: pinta primero
+ * y las dos columnas de apoyo llegan después. Medido el 2026-12-16 contra prod, con un `SELECT 1` de control en la
+ * misma sesión (0,7 ms): esta consulta **158 ms**, `faltantes` **157 ms**, las propuestas del REP **1,4 s**.
+ *
+ * ⛔ Una versión anterior de este comentario decía **~85 s**, y culpaba a un índice que falta en `kepler_ods.kdm1`.
+ * Era falso: esa medición se tomó mientras otra consulta mía recorría `kdm1` entera, así que midió el rato, no la
+ * consulta. Se retractó en `AUD-DAT.46`. ⭐ Un tiempo sin un testigo de la carga del momento no mide nada.
  */
 export const SQL_PISTAS_DE_CUENTA = `
   WITH ligados AS (
