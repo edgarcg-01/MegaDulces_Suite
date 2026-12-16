@@ -3478,6 +3478,10 @@ export class ComercialInventoryCountComponent {
       if (otro) {
         this.confirmandoVacio.set(false);
         this.anaquelPorConfirmar.set(r.rack);
+        // ⭐ `[ICR.R5b]` (D41, Edgar 2026-12-16) Y se OYE: el anaquel nuevo suena y vibra con la señal de pregunta (hay que
+        //    contestar antes de seguir). Antes la ventana se abría en silencio y, con el teléfono en la bolsa o la vista
+        //    en el anaquel, la persona seguía escaneando sin saber que ya le tocaba otro.
+        this.senal('pregunta');
         this.etiquetaEscaneada.set('');
         this.etiquetaNoEs.set(null);
         setTimeout(() => this.etiquetaInput?.nativeElement?.focus(), 50);
@@ -3621,6 +3625,9 @@ export class ComercialInventoryCountComponent {
     const deOtro = this.deOtro(n);
     if (deOtro) { this.avisarNivelDeOtro(deOtro); return; }
     this.nivelActual.set(n.bin_id);
+    // ⭐ `[ICR.R5b]` (D41) Tocar el nivel en la tira suena igual que escanear su etiqueta: antes era el único cambio de
+    //    nivel en silencio.
+    this.senal('reconocido');
     this.focusCode();
   }
 
